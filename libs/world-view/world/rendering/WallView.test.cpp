@@ -31,6 +31,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <initializer_list>
 #include <iterator>
 #include <limits>
 #include <map>
@@ -89,6 +90,22 @@ namespace {
 			return result.id;
 		}
 
+		/// A built foundation, and a wall on it.
+		construction::FoundationId foundation(const geometry::Ring& ring) {
+			const construction::CommitResult result = world.commitFoundation(ring, "Wood");
+			EXPECT_TRUE(result.ok());
+			world.setState(result.id, FoundationState::Built);
+			return result.id;
+		}
+		SegmentId wallOn(
+			construction::FoundationId host, Vec2i64 from, Vec2i64 to, const std::string& thickness = "Standard", FoundationState state = FoundationState::Built
+		) {
+			const construction::SegmentCommitResult result = world.commitSegment(from, to, "Wood", thickness, host, world.version());
+			EXPECT_TRUE(result.ok());
+			world.setSegmentState(result.id, state);
+			return result.id;
+		}
+
 		/// The view of the world's first graph, every segment in `wallColor`, every opening in `openingColor`.
 		worldview::WallView view(
 			float		  lift = -1.0F,
@@ -108,7 +125,11 @@ namespace {
 				const std::uint16_t whole = build.shape.built[index] != 0 ? fullHeightSteps : 0;
 				steps.push_back(raised != heightStepsOf.end() ? raised->second : whole);
 			}
-			build.regions = construction::wallRegions(build.shape, steps);
+			std::vector<std::uint8_t> goingDown;
+			for (const SegmentId segment : build.shape.segments) {
+				goingDown.push_back(takenDown.contains(segment) ? 1 : 0);
+			}
+			build.regions = construction::wallRegions(build.shape, steps, goingDown);
 			build.config = config;
 			build.look = look;
 			build.wallLift = lift >= 0.0F ? lift : worldview::wallLiftFor(look, config);
@@ -200,6 +221,8 @@ namespace {
 		/// A wall's height in steps of `fullHeightSteps` where it is not a built wall's, whole, or a blueprint's, none.
 		std::map<SegmentId, std::uint16_t> heightStepsOf;
 		std::uint16_t					   fullHeightSteps = 1;
+		/// The blueprints being taken down again.
+		std::set<SegmentId> takenDown;
 		Vec2i64							origin;
 		construction::WallGraphShape	shape; // of the last view built
 		std::shared_ptr<const assets::StripCut> cut; // and its depth strips
@@ -3597,10 +3620,21 @@ namespace {
 		static constexpr std::array kDegrees{301.3};
 		static constexpr std::array kThicknesses{"Standard"};
 		static constexpr std::array kDensities{48.0F};
-		enum class Plan : std::uint8_t { Alone, Corner, Tee, Crossing, InLineUnlike, DescendingChain, NarrowU, Openings, TornDown, TornDownOpenings };
-		static constexpr std::array kPlans{
-			Plan::Corner, Plan::Crossing, Plan::InLineUnlike, Plan::DescendingChain, Plan::NarrowU, Plan::Openings, Plan::TornDownOpenings
+		enum class Plan : std::uint8_t {
+			Alone,
+			Corner,
+			Tee,
+			Crossing,
+			InLineUnlike,
+			DescendingChain,
+			NarrowU,
+			Openings,
+			TornDown,
+			TornDownOpenings,
+			AcrossASeam
 		};
+		static constexpr std::array kPlans{Plan::Corner,  Plan::Crossing,		  Plan::InLineUnlike, Plan::DescendingChain,
+										   Plan::NarrowU, Plan::Openings, Plan::TornDownOpenings, Plan::AcrossASeam};
 		fullHeightSteps = 50;
 		const assets::StyleColor& glassStyle = assets::ConstructionRegistry::Get().rendering().opening.glassColor;
 		const cedar::Color		  glass{glassStyle.r, glassStyle.g, glassStyle.b, glassStyle.a};
@@ -3621,6 +3655,15 @@ namespace {
 				  };
 			};
 			Laid laid;
+			if (plan == Plan::AcrossASeam) {
+				// Section 5.7: two walls in one line on two foundations, their ends a seam closure apart.
+				const double inset = static_cast<double>(assets::ConstructionRegistry::Get().getThicknessPreset("Wood", thickness)->halfThicknessMm + 2);
+				const construction::FoundationId first = foundation({at(0.0, -1500.0), at(2600.0, -1500.0), at(2600.0, 1500.0), at(0.0, 1500.0)});
+				const construction::FoundationId second = foundation({at(2600.0, -1500.0), at(5200.0, -1500.0), at(5200.0, 1500.0), at(2600.0, 1500.0)});
+				laid.leading = {wallOn(first, at(400.0, 0.0), at(2600.0 - inset, 0.0), thickness, state)};
+				laid.joining = {wallOn(second, at(2600.0 + inset, 0.0), at(4800.0, 0.0), thickness, state)};
+				return laid;
+			}
 			if (plan == Plan::Tee || plan == Plan::Crossing) {
 				laid.leading = {wall(at(0.0, 0.0), at(2500.0, 0.0), thickness, state), wall(at(2500.0, 0.0), at(5000.0, 0.0), thickness, state)};
 				laid.joining = {wall(at(2500.0, 0.0), at(2500.0, 3000.0), thickness, state)};
@@ -3816,6 +3859,662 @@ namespace {
 		EXPECT_EQ(counts.wireframeMoved, 0U);
 		EXPECT_EQ(counts.wireframeOnATeardown, 0U);
 		EXPECT_EQ(counts.lastStepNotBuilt, 0U);
+	}
+
+	// Section 5.7: 4 m square foundations in a frame turned about its origin, each walled flush on the sides named
+	// (0 south, 1 east, 2 north, 3 west, in the frame): a wall's centre line a half thickness and 2 mm in from the edge.
+	class WallSeamViewTest : public WallViewTest {
+	  protected:
+		static constexpr double kSide = 4000.0;
+		static constexpr double kInset = 102.0; // a Standard wall's
+
+		[[nodiscard]] Vec2i64 at(double along, double across) const {
+			const double radians = degrees * std::numbers::pi / 180.0;
+			return {
+				originMm + std::llround(10000.0 + along * std::cos(radians) - across * std::sin(radians)),
+				originMm + std::llround(10000.0 + along * std::sin(radians) + across * std::cos(radians))
+			};
+		}
+
+		construction::FoundationId floored(double left, double bottom) {
+			return foundation({at(left, bottom), at(left + kSide, bottom), at(left + kSide, bottom + kSide), at(left, bottom + kSide)});
+		}
+
+		std::vector<SegmentId> walled(
+			double left, double bottom, std::initializer_list<int> sides, FoundationState state = FoundationState::Built, const std::string& thickness = "Standard"
+		) {
+			const construction::FoundationId host = floored(left, bottom);
+			const double inset = static_cast<double>(assets::ConstructionRegistry::Get().getThicknessPreset("Wood", thickness)->halfThicknessMm + 2);
+			const std::array<Vec2i64, 4> corners{
+				at(left + inset, bottom + inset),
+				at(left + kSide - inset, bottom + inset),
+				at(left + kSide - inset, bottom + kSide - inset),
+				at(left + inset, bottom + kSide - inset)
+			};
+			std::vector<SegmentId> made;
+			for (const int side : sides) {
+				made.push_back(wallOn(host, corners[static_cast<std::size_t>(side)], corners[static_cast<std::size_t>(side + 1) % 4], thickness, state));
+			}
+			return made;
+		}
+
+		/// How high a wall of `steps` is drawn, in metres up the screen.
+		[[nodiscard]] double liftOf(std::uint16_t steps) const {
+			return static_cast<double>(worldview::wallLiftFor(look, config)) *
+				   static_cast<double>(assets::ConstructionRegistry::Get().constraints().wallHeightMeters) * static_cast<double>(steps) /
+				   static_cast<double>(fullHeightSteps);
+		}
+
+		/// The frame's point at `liftMeters` up, in the view's own metres.
+		[[nodiscard]] glm::dvec2 drawnAt(double along, double across, double liftMeters) const {
+			const double radians = degrees * std::numbers::pi / 180.0;
+			return {
+				(10000.0 + along * std::cos(radians) - across * std::sin(radians) - static_cast<double>(origin.x - originMm)) * 0.001,
+				(10000.0 + along * std::sin(radians) + across * std::cos(radians) - static_cast<double>(origin.y - originMm)) * 0.001 - liftMeters
+			};
+		}
+
+		/// What is drawn over the frame's point at `liftMeters` up: whether a cap is (a triangle in the wall's own
+		/// colour), and whether a line of the outline is. Five points within 4 mm are read, since one may lie on the
+		/// edge two triangles share, which holds for neither: the cap is over four of them, an outline over any.
+		struct Over {
+			bool cap = false;
+			bool outline = false;
+			bool line = false; // a wall drawn as a line is over four of them
+			bool wire = false; // a blueprint's line is over four of them
+		};
+		[[nodiscard]] Over overPoint(const worldview::WallView& drawn, double along, double across, double liftMeters) const {
+			static constexpr std::array<std::array<double, 2>, 5> kProbes{{{0.0, 0.0}, {3.1, 2.3}, {-2.3, 3.1}, {2.3, -3.1}, {-3.1, -2.3}}};
+			std::array<bool, 5> capped{};
+			std::array<bool, 5> lined{};
+			std::array<bool, 5> wired{};
+			Over				over;
+			eachStripTriangle(drawn, [&](std::size_t, const std::array<DrawnVertex, 3>& corners) {
+				const auto all = [&](const cedar::Color& color) {
+					return std::all_of(corners.begin(), corners.end(), [&](const DrawnVertex& corner) { return sameTint(corner.color, color); });
+				};
+				const bool cap = all(wallColor) && corners[0].color.a > 0.99F;
+				const bool outline = all(config.outlineColor) || all(config.outlineTopColor);
+				const bool line = all(lineColor()) && corners[0].color.a > 0.99F;
+				const bool wire = all(blueprintLineColor);
+				if (!cap && !outline && !line && !wire) {
+					return;
+				}
+				for (std::size_t probe = 0; probe < kProbes.size(); ++probe) {
+					const glm::dvec2 point = drawnAt(along + kProbes[probe][0], across + kProbes[probe][1], liftMeters);
+					if (holdsWithin(corners, static_cast<float>(point.x), static_cast<float>(point.y))) {
+						capped[probe] = capped[probe] || cap;
+						lined[probe] = lined[probe] || line;
+						wired[probe] = wired[probe] || wire;
+						over.outline = over.outline || outline;
+					}
+				}
+			});
+			over.cap = std::count(capped.begin(), capped.end(), true) >= 4;
+			over.line = std::count(lined.begin(), lined.end(), true) >= 4;
+			over.wire = std::count(wired.begin(), wired.end(), true) >= 4;
+			return over;
+		}
+
+		double		 degrees = 0.0;
+		std::int64_t originMm = 0;
+	};
+
+	// Two foundations side by side, each walled on its three sides away from the seam: the south walls end 204 mm
+	// apart across it. The ground between the ends is cap as the walls are, with no line of the outline across it.
+	TEST_F(WallSeamViewTest, WallsEndToEndAcrossASeamAreOneWall) {
+		walled(0.0, 0.0, {3, 0, 2});
+		walled(kSide, 0.0, {0, 1, 2});
+		for (const worldview::WallLook wallLook : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
+			look = wallLook;
+			const worldview::WallView drawn = view();
+			ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+			EXPECT_EQ(shape.segments.size(), 6U) << "the walls of both foundations are one graph";
+			for (const double along : {kSide - 60.0, kSide, kSide + 60.0}) {
+				const Over over = overPoint(drawn, along, kInset, liftOf(1));
+				EXPECT_TRUE(over.cap) << along;
+				EXPECT_FALSE(over.outline) << along;
+			}
+			pixelsPerMeter = 8.0F;
+			const worldview::WallView farOut = view();
+			ASSERT_TRUE(farOut.error.empty()) << farOut.error;
+			for (const double along : {kSide - 60.0, kSide, kSide + 60.0}) {
+				EXPECT_TRUE(overPoint(farOut, along, kInset, liftOf(1)).line) << along << ": far out the two lines are one";
+			}
+			pixelsPerMeter = 24.0F;
+		}
+	}
+
+	// The left foundation walled all round, the right on its three other sides: the right's south wall ends 104 mm
+	// short of the face of the left's east wall. That ground is cap, with no line across it or along the face there.
+	// Far out, where the walls are lines, the south wall's line runs on over that ground to the east wall's, which is
+	// the older wall and has no end there to draw it from.
+	TEST_F(WallSeamViewTest, AWallEndingAgainstAWallAcrossASeamJoinsIt) {
+		walled(0.0, 0.0, {0, 1, 2, 3});
+		walled(kSide, 0.0, {0, 1, 2});
+		for (const worldview::WallLook wallLook : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
+			look = wallLook;
+			pixelsPerMeter = 24.0F;
+			const worldview::WallView drawn = view();
+			ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+			EXPECT_EQ(shape.segments.size(), 7U);
+			for (const double along : {kSide - 10.0, kSide + 50.0, kSide + 95.0}) {
+				const Over over = overPoint(drawn, along, kInset, liftOf(1));
+				EXPECT_TRUE(over.cap) << along;
+				EXPECT_FALSE(over.outline) << along;
+			}
+			pixelsPerMeter = 8.0F;
+			const worldview::WallView farOut = view();
+			ASSERT_TRUE(farOut.error.empty()) << farOut.error;
+			for (const double along : {kSide + 20.0, kSide + 50.0, kSide + 80.0}) {
+				EXPECT_TRUE(overPoint(farOut, along, kInset, liftOf(1)).line) << along;
+			}
+		}
+	}
+
+	// Both walled all round: their walls on the seam stand back to back, 4 mm apart. One cap runs over the two, with no
+	// line down the seam between them.
+	TEST_F(WallSeamViewTest, WallsBackToBackAcrossASeamAreOneWall) {
+		walled(0.0, 0.0, {0, 1, 2, 3});
+		walled(kSide, 0.0, {0, 1, 2, 3});
+		for (const worldview::WallLook wallLook : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
+			look = wallLook;
+			const worldview::WallView drawn = view();
+			ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+			EXPECT_EQ(shape.segments.size(), 8U);
+			for (const double across : {1000.0, 2000.0, 3000.0}) {
+				for (const double along : {kSide - 30.0, kSide, kSide + 30.0}) {
+					const Over over = overPoint(drawn, along, across, liftOf(1));
+					EXPECT_TRUE(over.cap) << along << ", " << across;
+					EXPECT_FALSE(over.outline) << along << ", " << across;
+				}
+			}
+		}
+	}
+
+	// Line walls of one region that share no end, far out in the full-height view: two sets of lines, which are
+	// painted nearer over farther where their drawings overlap, as two walls are.
+	//
+	// A seam closure makes two such sets: two rooms back to back at an angle, their walls lines. The two walls on the
+	// seam share a depth strip along their whole length: between the two lines nothing of the farther room is painted
+	// after the nearer wall's band, and nothing of it over the nearer room's south face beside the seam. Painted in
+	// the order of the walls' indices, the face colour under the farther wall's band lay over the nearer band's edge,
+	// a ladder of dark pixels down the divider, and the farther wall's face lay over the nearer room's front face.
+	//
+	// So does a standing wall with no seam anywhere: two Light walls 0.6 m apart joined at one end by a Heavy one, at
+	// 16 px a metre, where a Light wall is a line and the Heavy one stands between them. Those two sets share no
+	// strip where they overlap on the screen: with no fill between them each Light wall is an interval of its own in
+	// every band beside the Heavy wall, and the strips' own order, by anchor, puts the nearer over the farther as it
+	// did before there were sets. The nearer line and its face are over the farther wall's face whichever of the two
+	// was built first, there and at 2, 4, and 8 px a metre, where the Heavy wall is a line too and the three are one
+	// set.
+	TEST_F(WallSeamViewTest, LinesThatShareNoEndArePaintedNearerOverFarther) {
+		look = worldview::WallLook::FullHeight;
+		const cedar::Color leftColor{0.70F, 0.50F, 0.30F, 1.0F};
+		const cedar::Color rightColor{0.30F, 0.50F, 0.70F, 1.0F};
+		const auto		   ofRoom = [&](const cedar::Color& drawn, const cedar::Color& room) {
+			const float		   mix = config.walls.lineOutlineMix;
+			const cedar::Color line{
+				room.r + (config.outlineColor.r - room.r) * mix, room.g + (config.outlineColor.g - room.g) * mix,
+				room.b + (config.outlineColor.b - room.b) * mix, room.a
+			};
+			return sameTint(drawn, line, 1e-3F) || tonedFrom(drawn, room);
+		};
+		// How opaque a triangle is over a point, none where it does not hold the point.
+		const auto alphaOver = [](const std::array<DrawnVertex, 3>& corners, glm::dvec2 point) -> std::optional<double> {
+			const glm::dvec2 first{corners[0].x, corners[0].y};
+			const glm::dvec2 second{corners[1].x, corners[1].y};
+			const glm::dvec2 third{corners[2].x, corners[2].y};
+			const double	 doubled = (second.x - first.x) * (third.y - first.y) - (second.y - first.y) * (third.x - first.x);
+			if (std::abs(doubled) < 1e-12) {
+				return std::nullopt;
+			}
+			const double toSecond = ((point.x - first.x) * (third.y - first.y) - (point.y - first.y) * (third.x - first.x)) / doubled;
+			const double toThird = ((second.x - first.x) * (point.y - first.y) - (second.y - first.y) * (point.x - first.x)) / doubled;
+			if (toSecond < 0.0 || toThird < 0.0 || toSecond + toThird > 1.0) {
+				return std::nullopt;
+			}
+			return corners[0].color.a * (1.0 - toSecond - toThird) + corners[1].color.a * toSecond + corners[2].color.a * toThird;
+		};
+		// Over each point, whether the nearer colour's walls paint it, whether the farther's do, and whether the
+		// farther's do after the nearer's have; and how many points both paint within one strip.
+		struct Painted {
+			std::vector<std::uint8_t> nearer;
+			std::vector<std::uint8_t> farther;
+			std::string				  fartherOver; // the points, by index
+			std::size_t				  inOneStrip = 0;
+		};
+		const auto paintedOver = [&](const worldview::WallView& drawn, const std::vector<glm::dvec2>& points, const cedar::Color& nearer, const cedar::Color& farther) {
+			static constexpr double kSeen = 0.05; // less of a ramp than this over a point is not seen there
+			Painted painted{.nearer = std::vector<std::uint8_t>(points.size(), 0), .farther = std::vector<std::uint8_t>(points.size(), 0)};
+			std::vector<std::uint8_t>		   over(points.size(), 0);
+			std::vector<std::set<std::size_t>> nearerStrips(points.size());
+			std::vector<std::set<std::size_t>> fartherStrips(points.size());
+			eachStripTriangle(drawn, [&](std::size_t strip, const std::array<DrawnVertex, 3>& corners) {
+				const bool ofNearer = ofRoom(corners[0].color, nearer);
+				if (!ofNearer && !ofRoom(corners[0].color, farther)) {
+					return;
+				}
+				for (std::size_t index = 0; index < points.size(); ++index) {
+					const std::optional<double> alpha = alphaOver(corners, points[index]);
+					if (!alpha.has_value() || *alpha <= kSeen) {
+						continue;
+					}
+					(ofNearer ? nearerStrips : fartherStrips)[index].insert(strip);
+					if (ofNearer) {
+						painted.nearer[index] = 1;
+					} else {
+						painted.farther[index] = 1;
+						over[index] = painted.nearer[index];
+					}
+				}
+			});
+			for (std::size_t index = 0; index < points.size(); ++index) {
+				if (over[index] != 0) {
+					painted.fartherOver += " " + std::to_string(index);
+				}
+				painted.inOneStrip += std::any_of(nearerStrips[index].begin(), nearerStrips[index].end(), [&](std::size_t strip) {
+					return fartherStrips[index].contains(strip);
+				}) ? 1 : 0;
+			}
+			return painted;
+		};
+		const auto bothOver = [](const Painted& painted, std::size_t from, std::size_t to) {
+			std::size_t both = 0;
+			for (std::size_t index = from; index < to; ++index) {
+				both += painted.nearer[index] != 0 && painted.farther[index] != 0 ? 1 : 0;
+			}
+			return both;
+		};
+
+		for (const double turned : {-61.3, -28.7, -10.0, 10.0, 28.7, 61.3}) {
+			for (const float density : {2.0F, 4.0F, 8.0F}) { // the levels a Standard wall is a line at
+				SCOPED_TRACE(testing::Message() << "back to back, " << turned << " degrees, " << density << " px a metre");
+				degrees = turned;
+				pixelsPerMeter = density;
+				world = construction::ConstructionWorld();
+				segmentColor.clear();
+				for (const SegmentId wall : walled(0.0, 0.0, {0, 1, 2, 3})) {
+					segmentColor[wall] = leftColor;
+				}
+				for (const SegmentId wall : walled(kSide, 0.0, {0, 1, 2, 3})) {
+					segmentColor[wall] = rightColor;
+				}
+				const worldview::WallView drawn = view();
+				ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+				ASSERT_EQ(shape.segments.size(), 8U);
+				// The right room is along the frame's first axis from the left, and nearer where that axis runs down the screen.
+				const bool			rightIsNearer = std::sin(turned * std::numbers::pi / 180.0) > 0.0;
+				std::vector<glm::dvec2> points;
+				// Between the two lines, at the height their bands are drawn.
+				for (const double across : {800.0, 1400.0, 2000.0, 2600.0, 3200.0}) {
+					for (const double along : {-60.0, -30.0, 0.0, 30.0, 60.0}) {
+						points.push_back(drawnAt(kSide + along, across, liftOf(1)));
+					}
+				}
+				const std::size_t betweenTheLines = points.size();
+				// On the nearer room's south face beside the seam, part of the way up it.
+				for (const double beside : {60.0, 150.0, 240.0}) {
+					for (const double share : {0.25, 0.5, 0.75}) {
+						points.push_back(drawnAt(rightIsNearer ? kSide + 2.0 + beside : kSide - 2.0 - beside, kSide - 2.0, liftOf(1) * share));
+					}
+				}
+				const Painted painted = paintedOver(drawn, points, rightIsNearer ? rightColor : leftColor, rightIsNearer ? leftColor : rightColor);
+				EXPECT_GE(bothOver(painted, 0, betweenTheLines), betweenTheLines / 2) << "points between the lines that both rooms paint";
+				EXPECT_GE(painted.inOneStrip, betweenTheLines / 2) << "points both rooms paint within one strip";
+				EXPECT_EQ(std::count(painted.nearer.begin() + static_cast<std::ptrdiff_t>(betweenTheLines), painted.nearer.end(), 1), 9)
+					<< "points on the nearer room's south face";
+				EXPECT_EQ(painted.fartherOver, "") << "points with the farther room painted over the nearer";
+			}
+		}
+
+		// No seam: one foundation, a Light wall, a Heavy wall 0.6 m long from its east end, and a Light wall back from
+		// there, the second Light wall the nearer. Either Light wall is built first.
+		const cedar::Color heavyColor{0.40F, 0.70F, 0.40F, 1.0F};
+		for (const double turned : {-28.7, 0.0, 28.7}) {
+			for (const float density : {2.0F, 4.0F, 8.0F, 16.0F}) {
+				for (const bool nearerFirst : {false, true}) {
+					SCOPED_TRACE(
+						testing::Message() << "no seam, " << turned << " degrees, " << density << " px a metre, the " << (nearerFirst ? "nearer" : "farther")
+										   << " wall built first"
+					);
+					static constexpr double kFarther = 1500.0;
+					static constexpr double kNearer = 2100.0;
+					degrees = turned;
+					pixelsPerMeter = density;
+					world = construction::ConstructionWorld();
+					segmentColor.clear();
+					const construction::FoundationId host = floored(0.0, 0.0);
+					const double					 first = nearerFirst ? kNearer : kFarther;
+					const double					 second = nearerFirst ? kFarther : kNearer;
+					const SegmentId					 firstWall = wallOn(host, at(500.0, first), at(3000.0, first), "Light");
+					const SegmentId					 joining = wallOn(host, at(3000.0, first), at(3000.0, second), "Heavy");
+					const SegmentId					 secondWall = wallOn(host, at(3000.0, second), at(500.0, second), "Light");
+					const cedar::Color& nearer = leftColor;
+					const cedar::Color& farther = rightColor;
+					segmentColor = {{firstWall, nearerFirst ? nearer : farther}, {joining, heavyColor}, {secondWall, nearerFirst ? farther : nearer}};
+					const worldview::WallView drawn = view();
+					ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+					ASSERT_EQ(shape.segments.size(), 3U);
+					ASSERT_TRUE(shape.fills.empty());
+					// The Heavy wall stands at 16 px a metre and is a line below: only a wall that stands has a cap, whole
+					// triangles in its own colour untoned.
+					std::size_t capTriangles = 0;
+					eachStripTriangle(drawn, [&](std::size_t, const std::array<DrawnVertex, 3>& corners) {
+						capTriangles += std::all_of(corners.begin(), corners.end(), [&](const DrawnVertex& corner) {
+							return sameTint(corner.color, heavyColor) && corner.color.a > 0.99F;
+						}) ? 1 : 0;
+					});
+					const bool heavyStands = density >= 16.0F;
+					ASSERT_EQ(capTriangles > 0, heavyStands);
+					std::vector<glm::dvec2> points;
+					// On the nearer wall's line, which is drawn over the farther wall's face.
+					for (const double along : {900.0, 1400.0, 1900.0, 2400.0}) {
+						for (const double across : {-40.0, 0.0, 40.0}) {
+							points.push_back(drawnAt(along, kNearer + across, liftOf(1)));
+						}
+					}
+					const std::size_t onTheLine = points.size();
+					// On the nearer wall's face under its line, where the farther wall's face is behind it.
+					for (const double along : {900.0, 1400.0, 1900.0, 2400.0}) {
+						for (const double share : {0.85, 0.95}) {
+							points.push_back(drawnAt(along, kNearer + 75.0, liftOf(1) * share));
+						}
+					}
+					const Painted painted = paintedOver(drawn, points, nearer, farther);
+					EXPECT_EQ(painted.inOneStrip, 0U) << "points both walls paint within one strip";
+					EXPECT_EQ(bothOver(painted, 0, onTheLine), onTheLine) << "points on the nearer line that both walls paint";
+					EXPECT_EQ(bothOver(painted, onTheLine, points.size()), points.size() - onTheLine) << "points on the nearer face that both walls paint";
+					EXPECT_EQ(painted.fartherOver, "") << "points with the farther wall painted over the nearer";
+				}
+			}
+		}
+	}
+
+	// A seam end whose point to run on to lies behind its wall's own end and off its line, which no closure gives today.
+	// The turn back to it is past what a mitre allows, so the line makes none and ends at its wall's end: nothing is
+	// drawn further out than with the seam ends as the sim gave them. A turn the limit allows is made, and its corner
+	// stays as near. Mitred with no limit, the corner of the face at a turn a hair short of a half turn stood hundreds
+	// of half widths out.
+	TEST_F(WallSeamViewTest, ALineMakesNoTurnPastTheMitreLimit) {
+		walled(0.0, 0.0, {0, 1, 2, 3});
+		walled(kSide, 0.0, {0, 1, 2});
+		pixelsPerMeter = 8.0F;
+		struct Box {
+			float minX = std::numeric_limits<float>::max();
+			float maxX = std::numeric_limits<float>::lowest();
+			float minY = std::numeric_limits<float>::max();
+			float maxY = std::numeric_limits<float>::lowest();
+		};
+		const auto boxOf = [](const worldview::WallView& drawn) {
+			Box box;
+			eachStripTriangle(drawn, [&](std::size_t, const std::array<DrawnVertex, 3>& corners) {
+				for (const DrawnVertex& corner : corners) {
+					box.minX = std::min(box.minX, corner.x);
+					box.maxX = std::max(box.maxX, corner.x);
+					box.minY = std::min(box.minY, corner.y);
+					box.maxY = std::max(box.maxY, corner.y);
+				}
+			});
+			return box;
+		};
+		// How far behind the end along the wall, and how far off its line, in millimetres.
+		static constexpr std::array<std::array<double, 2>, 5> kBehind{{{1000.0, 3.0}, {1000.0, -3.0}, {1.0e6, 2.5}, {0.0, 30.0}, {40.0, 30.0}}};
+		for (const worldview::WallLook wallLook : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
+			look = wallLook;
+			reshape = nullptr;
+			const worldview::WallView asGiven = view();
+			ASSERT_TRUE(asGiven.error.empty()) << asGiven.error;
+			ASSERT_EQ(shape.seamEnds.size(), 2U);
+			const Box given = boxOf(asGiven);
+			for (const std::array<double, 2>& behind : kBehind) {
+				SCOPED_TRACE(testing::Message() << behind[0] << " mm behind, " << behind[1] << " mm off the line");
+				reshape = [&](construction::WallGraphShape& changed) {
+					for (construction::WallSeamEnd& end : changed.seamEnds) {
+						const geometry::WallSegment& wall = changed.geometrySegments[end.segment];
+						const Vec2i64				 from = end.atB ? wall.b : wall.a;
+						const Vec2i64				 other = end.atB ? wall.a : wall.b;
+						const glm::dvec2 back = glm::normalize(glm::dvec2{static_cast<double>(other.x - from.x), static_cast<double>(other.y - from.y)});
+						end.reachTo = {
+							from.x + std::llround(back.x * behind[0] - back.y * behind[1]), from.y + std::llround(back.y * behind[0] + back.x * behind[1])
+						};
+					}
+				};
+				const worldview::WallView drawn = view();
+				ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+				const Box box = boxOf(drawn);
+				static constexpr float kWithin = 0.001F;
+				EXPECT_GE(box.minX, given.minX - kWithin);
+				EXPECT_LE(box.maxX, given.maxX + kWithin);
+				EXPECT_GE(box.minY, given.minY - kWithin);
+				EXPECT_LE(box.maxY, given.maxY + kWithin);
+			}
+		}
+		reshape = nullptr;
+	}
+
+	// Two foundations that touch at one corner, both walled all round: the ground between the two rooms' corners is cap,
+	// at a level whose outline is thinner than that ground is wide.
+	TEST_F(WallSeamViewTest, WallsCornerToCornerAcrossASeamAreJoined) {
+		pixelsPerMeter = 160.0F;
+		walled(0.0, 0.0, {0, 1, 2, 3});
+		walled(kSide, kSide, {0, 1, 2, 3});
+		for (const worldview::WallLook wallLook : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
+			look = wallLook;
+			const worldview::WallView drawn = view();
+			ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+			EXPECT_EQ(shape.segments.size(), 8U);
+			const Over over = overPoint(drawn, kSide, kSide, liftOf(1));
+			EXPECT_TRUE(over.cap);
+			EXPECT_FALSE(over.outline);
+		}
+	}
+
+	// A seam at 28.7 degrees, where the corners of two foundations round to different millimetres: the three joins
+	// along a shared edge are cap with no line across, at every level a Standard wall stands at, in both views; and
+	// every level builds, the two where walls are lines among them.
+	TEST_F(WallSeamViewTest, ASeamAtAnAngleIsDrawnWhole) {
+		degrees = 28.7;
+		struct Join {
+			bool   leftClosed = false;
+			bool   rightClosed = false;
+			double along = 0.0;
+			double across = 0.0;
+		};
+		for (const Join& join : {Join{false, false, kSide, kInset}, Join{true, false, kSide + 50.0, kInset}, Join{true, true, kSide, 2000.0}}) {
+			world = construction::ConstructionWorld();
+			if (join.leftClosed) {
+				walled(0.0, 0.0, {0, 1, 2, 3});
+			} else {
+				walled(0.0, 0.0, {3, 0, 2});
+			}
+			if (join.rightClosed) {
+				walled(kSide, 0.0, {0, 1, 2, 3});
+			} else {
+				walled(kSide, 0.0, {0, 1, 2});
+			}
+			for (const worldview::WallLook wallLook : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
+				for (const float density : {8.0F, 16.0F, 24.0F, 48.0F, 96.0F, 160.0F}) {
+					SCOPED_TRACE(testing::Message() << "join at " << join.along << ", " << join.across << ", " << density << " px a metre");
+					look = wallLook;
+					pixelsPerMeter = density;
+					const worldview::WallView drawn = view();
+					ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+					if (density >= 24.0F) {
+						const Over over = overPoint(drawn, join.along, join.across, liftOf(1));
+						EXPECT_TRUE(over.cap);
+						EXPECT_FALSE(over.outline);
+					}
+				}
+			}
+		}
+	}
+
+	// Walls end to end across a seam at two heights. The ground between them is wall as high as the lower one: under a
+	// built wall and one half built, cap at half height and none at the full one. With the second wall not started, no
+	// cap is there at all, and its wireframe runs across the ground to the built wall's end.
+	TEST_F(WallSeamViewTest, TheGroundBetweenWallsOfTwoHeightsIsTheLowerWalls) {
+		fullHeightSteps = 4;
+		walled(0.0, 0.0, {0});
+		const std::vector<SegmentId> planned = walled(kSide, 0.0, {0}, FoundationState::Blueprint);
+
+		heightStepsOf[planned.front()] = 2;
+		worldview::WallView drawn = view();
+		ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+		EXPECT_TRUE(overPoint(drawn, kSide, kInset, liftOf(2)).cap);
+		EXPECT_FALSE(overPoint(drawn, kSide, kInset, liftOf(4)).cap);
+		EXPECT_TRUE(overPoint(drawn, kSide - 300.0, kInset, liftOf(4)).cap) << "the built wall's own cap";
+
+		heightStepsOf[planned.front()] = 0;
+		drawn = view();
+		ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+		for (const std::uint16_t steps : {std::uint16_t{0}, std::uint16_t{2}, std::uint16_t{4}}) {
+			EXPECT_FALSE(overPoint(drawn, kSide, kInset, liftOf(steps)).cap) << steps;
+		}
+		// The built wall ends 102 mm before the seam and the blueprint starts 102 mm after it. A line at this level is
+		// a pixel wide, 0.042 m, and feathered a pixel more.
+		const float builtEnd = static_cast<float>(10000.0 + kSide - kInset) * 0.001F;
+		EXPECT_LT(reachOf(drawn, blueprintLineColor).minX, builtEnd + 0.03F);
+		EXPECT_GT(reachOf(drawn, blueprintLineColor).minX, builtEnd - 0.07F);
+	}
+
+	// Two blueprints end to end across a seam, far out in the full-height view, where each is the lines of a box as
+	// tall as the wall will be: the two are one box. A line stands up its west end, and none where the walls meet.
+	TEST_F(WallSeamViewTest, BlueprintsAcrossASeamAreOneWireframe) {
+		look = worldview::WallLook::FullHeight;
+		pixelsPerMeter = 8.0F;
+		walled(0.0, 0.0, {0}, FoundationState::Blueprint);
+		walled(kSide, 0.0, {0}, FoundationState::Blueprint);
+		const worldview::WallView drawn = view();
+		ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+		const double halfway = liftOf(fullHeightSteps) * 0.5;
+		EXPECT_TRUE(overPoint(drawn, kInset, kInset + 100.0, halfway).wire);
+		for (const double along : {kSide - kInset, kSide, kSide + kInset}) {
+			EXPECT_FALSE(overPoint(drawn, along, kInset + 100.0, halfway).wire) << along;
+		}
+	}
+
+	// A wall that meets the seam at a slant, 30 and 55 degrees off square. Its end against the side of the wall across
+	// the seam, and its end at the end of a wall across the seam, whichever of the two was drawn first: the ground
+	// between is cap, and far out, where the walls are lines, the line runs on over that ground along the way the two
+	// walls are joined, to the face or the end of the wall there, not on along the slanted wall's own way. A blueprint's
+	// line does the same.
+	TEST_F(WallSeamViewTest, ASlantedEndIsDrawnToTheWallAcrossTheSeam) {
+		enum class Site { AgainstASide, EndToEnd, EndToEndSlantedFirst };
+		for (const double slant : {30.0, 55.0}) {
+			const double radians = slant * std::numbers::pi / 180.0;
+			for (const Site site : {Site::AgainstASide, Site::EndToEnd, Site::EndToEndSlantedFirst}) {
+				for (const FoundationState state : {FoundationState::Built, FoundationState::Blueprint}) {
+					world = construction::ConstructionWorld();
+					const double		 across = site == Site::AgainstASide ? 2000.0 : kInset;
+					const Vec2i64		 far = at(4102.0 + 1500.0 * std::cos(radians), across + 1500.0 * std::sin(radians));
+					std::vector<double> between{4002.0, 4030.0, 4060.0, 4090.0};
+					if (site == Site::AgainstASide) {
+						walled(0.0, 0.0, {1});
+						wallOn(floored(kSide, 0.0), at(4102.0, across), far, "Standard", state);
+					} else {
+						between.insert(between.end(), {3910.0, 3950.0});
+						const construction::FoundationId west = floored(0.0, 0.0);
+						const construction::FoundationId east = floored(kSide, 0.0);
+						if (site == Site::EndToEnd) {
+							wallOn(west, at(kInset, across), at(kSide - kInset, across));
+						}
+						wallOn(east, at(4102.0, across), far, "Standard", state);
+						if (site == Site::EndToEndSlantedFirst) {
+							wallOn(west, at(kInset, across), at(kSide - kInset, across));
+						}
+					}
+					for (const worldview::WallLook wallLook : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
+						SCOPED_TRACE(testing::Message() << slant << " degrees, site " << static_cast<int>(site) << ", built " << (state == FoundationState::Built)
+														<< ", look " << static_cast<int>(wallLook));
+						look = wallLook;
+						pixelsPerMeter = 24.0F;
+						const worldview::WallView drawn = view();
+						ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+						EXPECT_EQ(shape.fills.size(), 1U);
+						pixelsPerMeter = 8.0F;
+						const worldview::WallView farOut = view();
+						ASSERT_TRUE(farOut.error.empty()) << farOut.error;
+						for (const double along : between) {
+							if (state == FoundationState::Built) {
+								EXPECT_TRUE(overPoint(drawn, along, across, liftOf(1)).cap) << along;
+								EXPECT_TRUE(overPoint(farOut, along, across, liftOf(1)).line) << along;
+							} else {
+								EXPECT_FALSE(overPoint(drawn, along, across, liftOf(1)).cap) << along;
+								EXPECT_TRUE(overPoint(farOut, along, across, liftOf(1)).wire) << along;
+							}
+						}
+						if (state == FoundationState::Built && slant == 30.0) {
+							EXPECT_FALSE(overPoint(drawn, 4050.0, across, liftOf(1)).outline) << "no line of the outline across the ground between";
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// Walls of two thicknesses across a seam, a Heavy wall's foundation beside a Light one's: end to end, and back to
+	// back. The ground between is cap with no line across it.
+	TEST_F(WallSeamViewTest, WallsOfTwoThicknessesAcrossASeamAreOneWall) {
+		for (const bool backToBack : {false, true}) {
+			SCOPED_TRACE(backToBack);
+			world = construction::ConstructionWorld();
+			if (backToBack) {
+				walled(0.0, 0.0, {0, 1, 2, 3}, FoundationState::Built, "Heavy");
+				walled(kSide, 0.0, {0, 1, 2, 3}, FoundationState::Built, "Light");
+			} else {
+				walled(0.0, 0.0, {3, 0, 2}, FoundationState::Built, "Heavy");
+				walled(kSide, 0.0, {0, 1, 2}, FoundationState::Built, "Light");
+			}
+			const worldview::WallView drawn = view();
+			ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+			EXPECT_EQ(shape.segments.size(), backToBack ? 8U : 6U);
+			// The Light wall's centre line is 77 mm in from the edge, inside the Heavy wall's 300 mm too.
+			const Over over = backToBack ? overPoint(drawn, kSide, 2000.0, liftOf(1)) : overPoint(drawn, kSide, 77.0, liftOf(1));
+			EXPECT_TRUE(over.cap);
+			EXPECT_FALSE(over.outline);
+		}
+	}
+
+	// A built wall and, end to end with it across a seam, a blueprint half built and being taken down again: the
+	// ground between is wall as high as the lower one, as it is while that wall goes up.
+	TEST_F(WallSeamViewTest, TheGroundBesideAWallBeingTakenDownIsTheLowerWalls) {
+		fullHeightSteps = 4;
+		walled(0.0, 0.0, {0});
+		const std::vector<SegmentId> planned = walled(kSide, 0.0, {0}, FoundationState::Blueprint);
+		heightStepsOf[planned.front()] = 2;
+		takenDown.insert(planned.front());
+		const worldview::WallView drawn = view();
+		ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+		EXPECT_TRUE(overPoint(drawn, kSide, kInset, liftOf(2)).cap);
+		EXPECT_FALSE(overPoint(drawn, kSide, kInset, liftOf(2)).outline);
+		EXPECT_FALSE(overPoint(drawn, kSide, kInset, liftOf(4)).cap);
+		EXPECT_TRUE(overPoint(drawn, kSide - 300.0, kInset, liftOf(4)).cap) << "the built wall's own cap";
+		EXPECT_TRUE(overPoint(drawn, kSide + 300.0, kInset, liftOf(2)).cap) << "what stands of the wall being taken down";
+	}
+
+	// The joins 40 000 km from the origin: walls end to end across a seam there are one wall, close and far out.
+	TEST_F(WallSeamViewTest, SeamJoinsAreDrawnFarFromTheOrigin) {
+		originMm = 40'000'000'000;
+		degrees = 28.7;
+		walled(0.0, 0.0, {3, 0, 2});
+		walled(kSide, 0.0, {0, 1, 2});
+		for (const worldview::WallLook wallLook : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
+			look = wallLook;
+			pixelsPerMeter = 24.0F;
+			const worldview::WallView drawn = view();
+			ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+			EXPECT_EQ(shape.segments.size(), 6U);
+			pixelsPerMeter = 8.0F;
+			const worldview::WallView farOut = view();
+			ASSERT_TRUE(farOut.error.empty()) << farOut.error;
+			for (const double along : {kSide - 60.0, kSide, kSide + 60.0}) {
+				const Over over = overPoint(drawn, along, kInset, liftOf(1));
+				EXPECT_TRUE(over.cap) << along;
+				EXPECT_FALSE(over.outline) << along;
+				EXPECT_TRUE(overPoint(farOut, along, kInset, liftOf(1)).line) << along;
+			}
+		}
 	}
 
 	struct GlFixture {
