@@ -59,7 +59,7 @@ void TimeSystem::togglePause() {
 }
 
 worldgen::ClockReading TimeSystem::clockReading() const {
-	return worldgen::readClock(*orbit, clockStart, elapsedSimulationSeconds);
+	return worldgen::readClock(*orbit, clockStart, planetTime().secondsSinceStart);
 }
 
 ClockTime TimeSystem::clockTime() const {
@@ -100,6 +100,9 @@ bool TimeSystem::advanceToClock(double secondsSinceMidnight) {
 		return false;
 	}
 	double ahead = secondsSinceMidnight - clockReading().secondsSinceMidnight;
+	if (std::fabs(ahead) < worldgen::kClockRoundingSeconds) {
+		return true;
+	}
 	if (ahead < 0.0) {
 		ahead += solarDay;
 	}

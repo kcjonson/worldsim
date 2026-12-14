@@ -43,13 +43,44 @@ namespace ecs {
 			EXPECT_DOUBLE_EQ(time.simulationSeconds(), 660.0);
 		}
 
+		// The test planet lands a quarter of the way through its day: 10:00 on a 40-hour day.
 		TEST(TimeSystemTest, ALongDayReadsPastTwentyFourHours) {
 			World		world;
 			TimeSystem& time = world.registerSystem<TimeSystem>(testPlanetClockOn(testPlanetOrbit(40.0 * kHour)));
-			time.skipTime(30.0 * kHour);
+			EXPECT_EQ(time.clockTime(), (ClockTime{.day = 1, .minuteOfDay = 10 * 60}));
+			time.skipTime(26.0 * kHour);
 			EXPECT_EQ(time.clockTime(), (ClockTime{.day = 1, .minuteOfDay = 36 * 60}));
 			time.skipTime(5.0 * kHour);
-			EXPECT_EQ(time.clockTime().day, 2);
+			EXPECT_EQ(time.clockTime(), (ClockTime{.day = 2, .minuteOfDay = 60}));
+		}
+
+		// The game's own start: the clock and the sun agree at the landing site from the first moment, on a long day too.
+		TEST(TimeSystemTest, AClockStartedAtTheLandingReadsTheSunsTimeThere) {
+			for (const double solarDayHours : {24.0, 40.0}) {
+				const std::shared_ptr<const worldgen::PlanetOrbit> orbit = testPlanetOrbit(solarDayHours * kHour);
+				const worldgen::LatLon							   site{.latDeg = 0.0, .lonDeg = 0.0};
+				World											   world;
+				TimeSystem& time = world.registerSystem<TimeSystem>(TimeSystem::Args{
+					.orbit = orbit,
+					.clockStart = worldgen::startClock(*orbit, worldgen::landingOrbitFraction(*orbit, site), site),
+					.locator = world::PlanetLocator(kTestPlanetRadiusMeters, site),
+				});
+				for (int step = 0; step < 4; ++step) {
+					EXPECT_NEAR(time.localHoursAt({0.0F, 0.0F}) * kHour, time.clockReading().secondsSinceMidnight, 1e-3)
+						<< solarDayHours << "-hour day, step " << step;
+					time.skipTime(7.0 * kHour);
+				}
+			}
+		}
+
+		TEST(TimeSystemTest, SettingTheClockToTheTimeItReadsMovesNothing) {
+			World		world;
+			TimeSystem& time = world.registerSystem<TimeSystem>(testPlanetClockOn(testPlanetOrbit(86400.02246721434)));
+			time.skipTime(1234.567891);
+			ASSERT_TRUE(time.advanceToClock(7.0 * kHour));
+			const double then = time.simulationSeconds();
+			ASSERT_TRUE(time.advanceToClock(7.0 * kHour));
+			EXPECT_DOUBLE_EQ(time.simulationSeconds(), then);
 		}
 
 		TEST(TimeSystemTest, AdvancingToAClockTimeOnlyGoesForwardAndStaysInTheDay) {

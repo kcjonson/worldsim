@@ -12,7 +12,7 @@ colonist, or mope among them, each with a warning toast as it starts, and leave 
 doing what they were doing. The food and property ones stress eat, eat the last of a food, hoard food, scatter a
 storage container's goods, or relieve themselves at a station, each with a warning toast, taking from colony stock
 even what another colonist was on his way to. A behavior he keeps coming back to becomes a tendency, named in his
-dossier's Bio with how often he did it this season. Specs: [Mood](../../design/game-systems/colonists/mood.md)
+dossier's Bio with how often he did it in the last 15 days. Specs: [Mood](../../design/game-systems/colonists/mood.md)
 (Behaviors, Where it shows in the UI, Toasts and alerts) and
 [Behavior data migration](../../technical/behavior-data-migration.md) (ticket 43, stage 3 design).
 
@@ -200,7 +200,7 @@ Content, so she rolls nothing of her own. Her dossier: select her and press the 
 Close it before each dev call and open it again to read it, or leave it open: it updates as she changes.
 
 115. Her picks are counted over the last 15 days (24-hour days), so the steps below run well inside that.
-116. Tess's Bio: a TENDENCIES divider under her traits, and "None" under it.
+116. Set her work ethic to the middle of its range (`/api/dev/attribute?colonist=TESS&attribute=work_ethic&value=10`), since dawdle's baseline follows it and her spawn rolled it between 4 and 16. Her Bio: a TENDENCIES divider under her traits, and "None" under it.
 117. `/api/state?what=colonists`: each of Tess's `affinities` has `"tendency":null` and `"recentPicks":0`.
 118. `/api/dev/episode?colonist=TESS&behavior=human/hold_it_together` 6 times: her `human/hold_it_together` affinity reads 1.9 with `"tendency":null` and `"recentPicks":6`; her Bio still reads "None".
 119. Once more: it reads 2.05, `"tendency":"Bottles things up"`, `"recentPicks":7`; her Bio has a "Bottles things up" row with "7 times in the last 15 days" at its right, and no "None".

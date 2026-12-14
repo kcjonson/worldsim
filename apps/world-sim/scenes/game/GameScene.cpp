@@ -1503,7 +1503,7 @@ namespace {
 			auto& assetRegistry = assets::AssetRegistry::Get();
 			auto& recipeRegistry = assets::RecipeRegistry::Get();
 			ecsWorld->registerSystem<ecs::TimeSystem>(ecs::TimeSystem::Args{
-				.orbit = std::shared_ptr<const worldgen::PlanetOrbit>(m_planet, &m_planet->orbit),
+				.orbit = std::make_shared<const worldgen::PlanetOrbit>(m_planet->orbit),
 				.clockStart = clockStart,
 				.locator = world::PlanetLocator(m_planet->derived.planetRadiusMeters, landingSite.origin),
 			}); // Priority 10 - runs first

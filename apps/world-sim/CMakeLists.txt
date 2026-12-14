@@ -201,6 +201,7 @@ if(BUILD_TESTING)
         scenes/game/ui/adapters/GlobalTaskAdapter.test.cpp
         scenes/game/ui/adapters/SelectionAdapter.test.cpp
         scenes/game/ui/adapters/TaskRowText.test.cpp
+        scenes/game/ui/adapters/TimeAdapter.test.cpp
         scenes/game/ui/dialogs/ColonistDetailsModel.test.cpp
         scenes/game/ui/dialogs/CraftingDialogModel.test.cpp
         scenes/game/ui/dialogs/StorageConfigDialogModel.test.cpp

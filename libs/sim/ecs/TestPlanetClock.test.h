@@ -30,11 +30,14 @@ namespace ecs {
 		return std::make_shared<const worldgen::PlanetOrbit>(std::move(orbit));
 	}
 
-	/// TimeSystem's Args on `orbit`, landed at 0, 0 at 06:00.
+	/// TimeSystem's Args on `orbit`, landed at 0, 0 a quarter of the way through its day (06:00 on the 24-hour
+	/// planet), where the sun stands, or at 06:00 on a planet whose sun stands still.
 	[[nodiscard]] inline TimeSystem::Args testPlanetClockOn(std::shared_ptr<const worldgen::PlanetOrbit> orbit) {
+		const double clockSecondsAtStart =
+			orbit->solarDaysPerOrbit == 0.0 ? worldgen::kMorningClockSeconds : 0.25 * orbit->solarDaySeconds;
 		return {
 			.orbit = std::move(orbit),
-			.clockStart = {.planetTimeOrigin = {}, .clockSecondsAtStart = worldgen::kMorningClockSeconds, .timeZoneLongitudeDegrees = 0.0},
+			.clockStart = {.planetTimeOrigin = {}, .clockSecondsAtStart = clockSecondsAtStart, .timeZoneLongitudeDegrees = 0.0},
 			.locator = world::PlanetLocator(kTestPlanetRadiusMeters, {.latDeg = 0.0, .lonDeg = 0.0}),
 		};
 	}

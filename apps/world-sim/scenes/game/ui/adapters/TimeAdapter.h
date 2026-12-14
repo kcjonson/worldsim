@@ -11,6 +11,9 @@
 
 namespace world_sim::adapters {
 
+/// `hourAngleRadians` turned so that it is negative before local noon on any planet.
+[[nodiscard]] double morningSideNegative(double hourAngleRadians, const worldgen::PlanetOrbit& orbit);
+
 /// The clock and the sun at the centre of the view.
 struct TimeData {
 	int			   day = 1;		 // Day 1 is the landing day
@@ -18,7 +21,7 @@ struct TimeData {
 	int			   minute = 0;
 	ecs::DayPhase  phase = ecs::DayPhase::Day;
 	float		   sunElevationRadians = 0.0F;
-	float		   sunHourAngleRadians = 0.0F;  // 0 at local noon, negative before it
+	float		   sunHourAngleRadians = 0.0F;  // 0 at local noon, negative before it whichever way the planet spins
 	ecs::GameSpeed speed = ecs::GameSpeed::Normal;
 	bool		   isPaused = false;
 };

@@ -27,8 +27,11 @@ namespace conditions {
 			if (position == nullptr) {
 				return TermValue::unknown();
 			}
-			const auto& time = call.context.world.getSystem<ecs::TimeSystem>();
-			return TermValue::fromNumber(time.localHoursAt(worldPositionOf(*position)));
+			const auto* time = call.context.world.tryGetSystem<ecs::TimeSystem>();
+			if (time == nullptr) {
+				return TermValue::unknown();
+			}
+			return TermValue::fromNumber(time->localHoursAt(worldPositionOf(*position)));
 		});
 		if (hourRefused.has_value()) {
 			errors.push_back(*hourRefused);
@@ -39,8 +42,11 @@ namespace conditions {
 			if (position == nullptr) {
 				return TermValue::unknown();
 			}
-			const auto& time = call.context.world.getSystem<ecs::TimeSystem>();
-			const ecs::DayPhase phase = ecs::dayPhaseOf(time.sunAt(worldPositionOf(*position)), ecs::kCivilTwilightElevationRadians);
+			const auto* time = call.context.world.tryGetSystem<ecs::TimeSystem>();
+			if (time == nullptr) {
+				return TermValue::unknown();
+			}
+			const ecs::DayPhase phase = ecs::dayPhaseOf(time->sunAt(worldPositionOf(*position)), ecs::kCivilTwilightElevationRadians);
 			return TermValue::fromTruth(ecs::isNight(phase));
 		});
 		if (nightRefused.has_value()) {

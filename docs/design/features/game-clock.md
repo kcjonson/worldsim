@@ -133,18 +133,15 @@ The game's orbit starts where the player left the [orbital position slider](./se
 
 Day length, daylight, year length and seasons are not tuning: they come from the planet.
 
-## Effect on the code
+## In the code
 
-For the build (WOR-749, time-of-day and season simulation and day/night visuals):
+WOR-749 built this in three parts; the first two are in, and the third darkens the world at night.
 
-- `simulationSeconds` becomes what it says, game seconds. In the code this spec replaces, one simulation second is a game minute ([Main loop timing](../../technical/main-loop-timing.md#clocks-and-units)), and action times are authored in those compressed seconds (sleep lasts 480, 8 game hours, eating 2, a recipe 1 to 5, berry regrowth an hour). Every action duration, work rate and `regrowthTime` is re-authored in honest game time in the same change. One path: no compressed unit survives beside the new one.
-- The time system's one multiplier splits in two: the player's speed (0, 1, 3, 10) and the clock rate. Movement and physics read the speed only, so walking keeps its on-screen pace; everything on game time reads speed times clock rate. Every reader of `effectiveTimeScale()` takes one or the other: `MovementSystem` (its fast-forward test), `PhysicsSystem`, `ActionSystem`, `NeedsDecaySystem`, and the vision and player-visibility code that turns a scaled interval into metres walked (`VisionSystem`'s pass interval and forest arrival, `PlayerVisibilitySystem`, `SightFeed`'s leg tolerance). No world reads time without a time system: the code and tests that treated one with none as scale 1 register one.
-- Need drains are already per game minute and keep their units; the Energy drain is retuned to about 0.073 % a game minute so a colonist is tired after about 16 waking hours rather than 23.
-- Everything fixed at a 24-hour day goes: `kSimulationSecondsPerGameHour` (60, read by mood, thoughts, low-mood episodes and chain options) becomes 3600; `ClockTime`'s last minute of the day comes from the solar day; the thought log, the top bar's time adapter, `GameTimeSnapshot`, and the dev `time` view and its `set` and `skip` verbs take the solar day and local hours.
-- The time system reads the solar day and the year from the planet model instead of a fixed 24 hours, 60 days and four 15-day seasons, and reads its day number and hours through `readClock` ([Planet orbit and rotation](../../technical/planet-orbit-and-rotation.md#8-the-c-surface)), with the landing's `ClockStart` in the save. Time of day, daylight and season become a query by position, not a global value. `daysPerSeason`, the hard-coded `Season` cycle and the unused `setBaseTimeScale` go.
-- The condition terms `hour` and `is_night`, which read the global time of day against a fixed night of 20:00 to 06:00, read the asking colonist's position instead, with night from the sun there.
-- The top bar drops "Sol N" and shows the local time and the dial. It shows no season.
-- [Main loop timing](../../technical/main-loop-timing.md)'s clocks and worked examples are updated with the change.
+- `simulationSeconds` is game seconds. The player's speed (0, 1, 3, 10) and the clock rate (`kClockRate`, 60) are separate: movement and physics read the speed only, so walking keeps its on-screen pace, and everything on game time reads speed times clock rate ([Main loop timing](../../technical/main-loop-timing.md#clocks-and-units)). Action durations, work rates and `regrowthTime` are authored in game seconds; `kSimulationSecondsPerGameHour` is 3600.
+- `TimeSystem` is built from the planet's orbit, the landing's `ClockStart` and a `PlanetLocator`. It reads the day number and the time through the orbit library's `readClock` ([Planet orbit and rotation](../../technical/planet-orbit-and-rotation.md#8-the-c-surface)), so a day is the planet's solar day and the hours run past 23 on a longer one, and it answers the sun at a place (`sunAt`, `localHoursAt`). There is no session save yet, so `ClockStart` lives in `GameWorldState`, passed from the loading scene to the game scene.
+- A landing starts a fifth of the year before the landing site's longest day (`worldgen::landingOrbitFraction`), or at the start of the orbit on a planet with no tilt, then snaps to the nearest sunrise there.
+- The condition terms `hour` and `is_night` read the asking colonist's own place: the hours since local mean midnight there, and night while the sun there is more than 6 degrees under the horizon (`DayPhase`).
+- The top bar shows the day, the time in the landing's time zone and a day dial for the sun at the centre of the view, and no season. The dev `time` view, its `set` (forward only) and `skip` (minutes, hours or solar days) verbs, and the thought log's stamps take the planet clock.
 
 ## Related
 

@@ -21,25 +21,25 @@ namespace ecs {
 	inline constexpr double kCivilTwilightElevationRadians = -6.0 * std::numbers::pi / 180.0;
 
 	/// Day with the sun's centre up, Dawn and Dusk from there down to `twilightElevationRadians` (before and after
-	/// noon), Night below. A place whose sun doesn't rise or set today is in PolarNight or PolarDay whatever its
-	/// elevation.
+	/// local noon), Night below. A place whose sun doesn't set today is in PolarDay; one whose sun doesn't rise is in
+	/// twilight while the sun is above `twilightElevationRadians`, and in PolarNight below it.
 	[[nodiscard]] inline DayPhase dayPhaseOf(const worldgen::SunState& sun, double twilightElevationRadians) {
 		if (sun.sunriseHourAngleRadians >= std::numbers::pi) {
 			return DayPhase::PolarDay;
 		}
-		if (sun.sunriseHourAngleRadians <= 0.0) {
-			return DayPhase::PolarNight;
-		}
-		if (sun.elevationRadians >= 0.0) {
+		const bool risesToday = sun.sunriseHourAngleRadians > 0.0;
+		if (risesToday && sun.elevationRadians >= 0.0) {
 			return DayPhase::Day;
 		}
 		if (sun.elevationRadians >= twilightElevationRadians) {
-			return sun.hourAngleRadians < 0.0 ? DayPhase::Dawn : DayPhase::Dusk;
+			// The mean time, not the hour angle's sign: the hour angle runs backwards on a planet spinning against its
+			// orbit faster than it goes round.
+			return sun.localMeanTimeFraction < 0.5 ? DayPhase::Dawn : DayPhase::Dusk;
 		}
-		return DayPhase::Night;
+		return risesToday ? DayPhase::Night : DayPhase::PolarNight;
 	}
 
-	/// Night for a colonist: the sun well down, or not rising today.
+	/// Night for a colonist: the sun below twilight.
 	[[nodiscard]] inline bool isNight(DayPhase phase) { return phase == DayPhase::Night || phase == DayPhase::PolarNight; }
 
 	[[nodiscard]] inline const char* dayPhaseName(DayPhase phase) {

@@ -2273,7 +2273,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
             a behavior with one), starting it whatever its requirements, his roll, and his cooldown, and in
             `what=colonists` each colonist's `episode` (behavior, target, act begun) and
             `affinities` (whole, with the baseline). Testing every behavior. Small to medium.
-        13. Tendency counts: `MoodTendencies` counts each behavior's picks in the current season for the Bio line.
+        13. Tendency counts: `MoodTendencies` counts each behavior's picks in the last 15 days for the Bio line.
             The Bio's tendencies. Small.
         Not needed by stage 3: hours counted after a condition (Oversleep's "4 h past rested" is its chain, a full sleep
         then a 4 h lie-in, with no `<ends hours>`; the form waits for Walk into the unknown's "1 day, or lost"), and the

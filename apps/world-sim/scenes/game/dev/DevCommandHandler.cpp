@@ -700,7 +700,7 @@ namespace world_sim {
 		if (unit == "h" || unit == "H") {
 			return amount * ecs::kSimulationSecondsPerGameHour;
 		}
-		if ((unit == "d" || unit == "D") && std::isfinite(solarDaySeconds)) {
+		if ((unit == "d" || unit == "D") && std::isfinite(amount * solarDaySeconds)) {
 			return amount * solarDaySeconds;
 		}
 		return std::nullopt;
