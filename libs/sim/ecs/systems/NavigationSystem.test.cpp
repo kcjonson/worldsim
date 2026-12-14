@@ -697,7 +697,7 @@ TEST_F(NavigationSystemTest, WallGapNarrowerThanAColonistIsRefused) {
 	buildWall(cw, {0, 3000}, {0, 0});
 
 	World			  world;
-	world.registerSystem<TimeSystem>();
+	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
 	wireArea(world, sys);
 	sys.setConstructionWorld(&cw);
