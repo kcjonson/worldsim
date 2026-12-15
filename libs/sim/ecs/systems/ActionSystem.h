@@ -332,7 +332,7 @@ private:
 	/// The creature an action's effect rows apply to.
 	struct Actor {
 		EntityID			   entity;
-		glm::vec2			   position;
+		world::WorldPoint	   position;
 		struct NeedsComponent& needs;
 		struct Inventory&	   inventory;
 		struct Memory&		   memory;
@@ -380,7 +380,7 @@ private:
 	/// finish reported when every row took. True when they all took.
 	bool finishAction(
 		EntityID			   entity,
-		const struct Position& position,
+		world::WorldPoint	   position,
 		struct Action&		   action,
 		struct NeedsComponent& needs,
 		struct Task&		   task,
@@ -411,7 +411,7 @@ private:
 	/// The creature's components the runner reads and changes.
 	struct ChainActor {
 		EntityID			   entity;
-		struct Position&	   position;
+		world::WorldPoint	   position;
 		struct Task&		   task;
 		struct Action&		   action;
 		struct NeedsComponent& needs;
@@ -576,7 +576,7 @@ private:
 	[[nodiscard]] bool goTargetTaken(const ChainActor& actor, const ChainTarget& target);
 
 	/// Where `target` stands now: its entity's position while it exists, else where it was resolved.
-	[[nodiscard]] glm::vec2 standingAt(const ChainTarget& target) const;
+	[[nodiscard]] world::WorldPoint standingAt(const ChainTarget& target) const;
 
 	/// The decision system whose claim index and storage container list the runner reads, found once; none in a world without one.
 	[[nodiscard]] AIDecisionSystem* decisionSystem();
@@ -590,7 +590,7 @@ private:
 	/// a burst of the episode `entity` holds: each thought given to another is sized by the bursts its receiver has heard,
 	/// this run's counted once however many of its thoughts reach him. Whether one was given to another.
 	bool giveThought(
-		EntityID entity, glm::vec2 standing, const ChainTarget& target, assets::ThoughtRecipient to, ThoughtEventTypeId thought, bool bursts
+		EntityID entity, world::WorldPoint standing, const ChainTarget& target, assets::ThoughtRecipient to, ThoughtEventTypeId thought, bool bursts
 	);
 
 	/// `<drop>`: what the chain's takes lifted set down by the drop path, or `toGround` as a pile where he stands whatever
@@ -619,7 +619,7 @@ private:
 	/// Point the task at its next leg's target, Moving, for the AI to route: its MovementTarget follows,
 	/// and the old leg's route and any route still out for it are dropped. Every change of a task's
 	/// target in action code goes through here.
-	void headTo(EntityID entity, struct Task& task, glm::vec2 target);
+	void headTo(EntityID entity, struct Task& task, world::WorldPoint target);
 
 	// --- The primitive effects: one per effect row kind, the only implementation of each. ---
 
@@ -654,7 +654,7 @@ private:
 	bool applyTake(
 		const TakeRow&		 row,
 		const struct Action& action,
-		glm::vec2			 colonistPosition,
+		world::WorldPoint	 colonistPosition,
 		struct Inventory&	 inventory,
 		struct Memory&		 memory
 	);
@@ -663,7 +663,7 @@ private:
 	bool takeFromSource(
 		bool				 clears,
 		const struct Action& action,
-		glm::vec2			 colonistPosition,
+		world::WorldPoint	 colonistPosition,
 		struct Inventory&	 inventory,
 		struct Memory&		 memory
 	);
@@ -675,7 +675,7 @@ private:
 	/// blueprint's manifest), metered to what it still needs and has room for. What the target does not take goes
 	/// back to the hands and pack it left, and what fits nowhere on the creature is put away or dropped at
 	/// `colonistPosition`: a put never takes goods out of the world. False when the target took nothing.
-	bool applyPut(const struct Action& action, glm::vec2 colonistPosition, struct Inventory& inventory);
+	bool applyPut(const struct Action& action, world::WorldPoint colonistPosition, struct Inventory& inventory);
 
 	/// `<work>` completing: the bound is crossed, so the structure is built, or torn down and refunded. False when the
 	/// action has no work target.
@@ -689,7 +689,7 @@ private:
 
 	/// `<spawn>`: a thing of the row's definition where the creature stood when the action started (`standing`), or
 	/// with `into="hands"` given to it, hands first, then belt, pack, and stored or dropped, as a crafted output is.
-	bool applySpawn(const SpawnRow& row, glm::vec2 standing, struct Inventory& inventory);
+	bool applySpawn(const SpawnRow& row, world::WorldPoint standing, struct Inventory& inventory);
 
 	/// `<install>`: put the packaged item the creature carries down at its placement target and unpackage it. False
 	/// when the package is gone or already placed.
@@ -746,7 +746,7 @@ private:
 	/// @param dropPosition Position to drop items that can't be stowed
 	void clearHandsForTwoHandedPickup(
 		struct Inventory& inventory,
-		glm::vec2 dropPosition
+		world::WorldPoint dropPosition
 	);
 
 	/// Stow any held ONE-hand tool out of the hands (belt -> pack -> drop) so both hands are free
@@ -756,7 +756,7 @@ private:
 	/// item already held is left alone.
 	void stowHeldToolsForArmful(
 		struct Inventory& inventory,
-		glm::vec2 dropPosition
+		world::WorldPoint dropPosition
 	);
 
 	/// Clear a single hand slot
@@ -768,7 +768,7 @@ private:
 	void clearHandItem(
 		std::optional<struct ItemStack>& handSlot,
 		struct Inventory& inventory,
-		glm::vec2 dropPosition,
+		world::WorldPoint dropPosition,
 		const char* handName
 	);
 

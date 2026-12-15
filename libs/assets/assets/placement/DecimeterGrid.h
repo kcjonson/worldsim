@@ -1,8 +1,8 @@
 #pragma once
 
-// The 0.1 m grid that identifies a world entity by position: colonist memory keys
-// placed entities on it, and per-tree traits are computed from it, so both name a
-// tree by the same cell.
+// The 0.1 m grid that identifies a world entity by position: colonist memory and the
+// harvest records key placed entities on it. A tree's traits are drawn from a cell cut
+// the same way (assets::traitCell), which is generation's own.
 
 #include <glm/vec2.hpp>
 

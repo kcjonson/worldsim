@@ -191,37 +191,36 @@ namespace {
 
 		[[nodiscard]] ChunkSampleResult sampleChunk(ChunkCoordinate coord) const override {
 			ChunkSampleResult result;
-			const std::array<ChunkCorner, 4> corners = {
-				ChunkCorner::NorthWest, ChunkCorner::NorthEast, ChunkCorner::SouthWest, ChunkCorner::SouthEast
-			};
+			const std::array<ChunkPlace, 4> corners = chunkCornerPlaces(coord);
 			for (size_t i = 0; i < 4; ++i) {
-				result.cornerBiomes[i]	   = biomeAtWorld(coord.corner(corners[i]));
-				result.cornerElevations[i] = sampleElevation(coord.corner(corners[i]));
+				result.cornerBiomes[i]	   = biomeAtWorld(corners[i]);
+				result.cornerElevations[i] = elevationAtWorld(corners[i]);
 			}
 			fillNeighborhoodCorners(
 				result,
 				coord,
-				[this](WorldPosition p) { return biomeAtWorld(p); },
-				[this](WorldPosition p) { return sampleElevation(p); }
+				[this](const ChunkPlace& p) { return biomeAtWorld(p); },
+				[this](const ChunkPlace& p) { return elevationAtWorld(p); }
 			);
 			return result;
-		}
-
-		[[nodiscard]] float sampleElevation(WorldPosition pos) const override {
-			const auto [lx, ly] = lattice(pos);
-			return m_elevationAt(lx, ly);
 		}
 
 		[[nodiscard]] uint64_t getWorldSeed() const override { return m_seed; }
 
 	  private:
-		static std::pair<int32_t, int32_t> lattice(WorldPosition pos) {
+		static std::pair<int32_t, int32_t> lattice(const ChunkPlace& place) {
+			const glm::dvec2 pos = sheetMeters(place);
 			return {
 				static_cast<int32_t>(std::lround(pos.x / kChunkWorldSize)), static_cast<int32_t>(std::lround(pos.y / kChunkWorldSize))
 			};
 		}
 
-		[[nodiscard]] BiomeWeights biomeAtWorld(WorldPosition pos) const {
+		[[nodiscard]] float elevationAtWorld(const ChunkPlace& pos) const {
+			const auto [lx, ly] = lattice(pos);
+			return m_elevationAt(lx, ly);
+		}
+
+		[[nodiscard]] BiomeWeights biomeAtWorld(const ChunkPlace& pos) const {
 			const auto [lx, ly] = lattice(pos);
 			return BiomeWeights::single(m_biomeAt(lx, ly));
 		}

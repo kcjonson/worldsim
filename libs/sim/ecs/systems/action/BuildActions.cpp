@@ -77,7 +77,7 @@ namespace ecs {
 		return !construction::standServesBuilderSpot(
 			goal->builderSpots,
 			static_cast<std::size_t>(spot.key),
-			spot.goal,
+			playFrameMeters(spot.goal),
 			foundation != nullptr ? &foundation->ring : nullptr,
 			assets::ConstructionRegistry::Get().constraints().builderSpotMinSpacingMeters
 		);
@@ -185,7 +185,7 @@ namespace ecs {
 			if (!task.isActive() || task.navState == NavState::CantFindWayTo) {
 				return false;
 			}
-			if (!closure.shutsIn(task.targetPosition)) {
+			if (!closure.shutsIn(playFrameMeters(task.targetPosition))) {
 				return true;
 			}
 			if (!task.chain.active() || task.chain.entryKind != ChainEntryKind::Work || !task.chain.destination.resolved()) {
@@ -198,7 +198,7 @@ namespace ecs {
 			// A placement: work on a packaged thing, whose destination is its spot.
 			const EntityID thing = task.chain.target.entity;
 			const bool	   places = thing != kInvalidEntity && world.hasComponent<Packaged>(thing);
-			return (delivers || places) && !closure.shutsIn(task.chain.destination.position);
+			return (delivers || places) && !closure.shutsIn(playFrameMeters(task.chain.destination.position));
 		}
 	} // namespace
 

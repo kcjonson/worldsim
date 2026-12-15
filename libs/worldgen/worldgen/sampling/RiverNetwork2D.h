@@ -8,16 +8,18 @@
 // chunk-time model in the 2026-06-15 water-availability dev-log entry.
 //
 // Each river tile drains one step to neighbors()[downhill]; projecting that
-// tile-center chain through the landing SphericalProjection gives a coarse
+// tile-center chain through the sheet mapping gives a coarse
 // polyline (~km between vertices). We meander it deterministically at sub-tile
 // scale and size each point by accumulated flow (hydraulic geometry, w ~ sqrt Q).
 // The result is a set of 2D channel segments the chunk layer rasterizes to water.
 //
-// Unit contract matches PlanetSampler: 2D positions are meters from the landing
-// site (+x east, +y north); widths are meters.
+// Unit contract matches PlanetSampler: 2D positions are sheet meters (+x east, +y
+// north); widths are meters. On a sheet that wraps, each segment is worked out
+// relative to its upstream tile and moved into the query box's frame by a
+// whole-metre shift, so every box that gathers it gets the same sums.
 
 #include "worldgen/data/GeneratedWorld.h"
-#include "worldgen/sampling/SphericalProjection.h"
+#include "worldgen/sampling/SheetMapping.h"
 
 #include <cstdint>
 #include <memory>
@@ -54,6 +56,9 @@ class RiverNetwork2D {
     };
 
     // Requires Elevation, Flags, FlowAccum, and Downhill valid in world.validFields.
+    RiverNetwork2D(std::shared_ptr<const GeneratedWorld> world, SheetMapping sheetMapping);
+
+    // The landing-laid sheet, until the main sheet replaces it.
     RiverNetwork2D(std::shared_ptr<const GeneratedWorld> world,
                    double landingLatDeg, double landingLonDeg);
 
@@ -91,7 +96,7 @@ class RiverNetwork2D {
                      std::vector<Segment>& out) const;
 
     std::shared_ptr<const GeneratedWorld> world;
-    SphericalProjection projection;
+    SheetMapping mapping;
     float seaLevelMeters{};
 };
 

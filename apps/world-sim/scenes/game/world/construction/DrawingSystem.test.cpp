@@ -991,7 +991,6 @@ namespace {
 											.s1 = length});
 			return result;
 		}
-		[[nodiscard]] float	   sampleElevation(world::WorldPosition) const override { return 1.0F; }
 		[[nodiscard]] uint64_t getWorldSeed() const override { return 7; }
 	};
 
@@ -2572,8 +2571,8 @@ namespace {
 			ecs::ChainTarget destination;
 			destination.kind = ecs::ChainTarget::Kind::Entity;
 			destination.entity = structure;
-			destination.position = at;
-			destination.goal = at;
+			destination.position = ecs::playFramePoint(at);
+			destination.goal = ecs::playFramePoint(at);
 			const ecs::GoalTask* goal = goalOn(structure);
 			EXPECT_EQ(
 				ecs::testing::startChainAt(

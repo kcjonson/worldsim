@@ -15,6 +15,7 @@
 #include "world/chunk/SurfaceField.h"
 #include "world/camera/WorldCamera.h"
 #include "world/rendering/GroundTileBank.h"
+#include "world/rendering/TileNoiseLattices.h"
 
 #include <cedar/backend/gl/GLBuffer.h>
 #include <cedar/backend/gl/GLTexture.h>
@@ -127,7 +128,12 @@ class ChunkRenderer {
 	/// SurfaceFieldParams, so the shader gets the exact values an evaluation on the
 	/// CPU uses, seeded from the world, and the fine warp octaves worth drawing at
 	/// this pixel size.
-	void applyLandUniforms(uint64_t worldSeed, float metersPerPixel) const;
+	/// Returns the warp's fine and low wavelengths, whole meters, which each chunk's
+	/// lattice origins are worked out on.
+	glm::ivec2 applyLandUniforms(uint64_t worldSeed, float metersPerPixel) const;
+
+	/// The water noises' cells and drifts from their tunables.
+	[[nodiscard]] WaterNoiseLook waterNoiseLook() const;
 
 	/// Bind the ground tile arrays and set the ground's uniforms (once per frame):
 	/// each surface's layers and mip level at this many screen pixels a meter, the
@@ -161,7 +167,6 @@ class ChunkRenderer {
 		int projection = -1;
 		int chunkOrigin = -1;
 		int chunkWorldSize = -1;
-		int chunkTileOrigin = -1;
 		int cameraPos = -1;
 		int cameraZoom = -1;
 		int pixelsPerMeter = -1;
@@ -175,6 +180,10 @@ class ChunkRenderer {
 		int groundFloorTint = -1;
 		int groundSeed = -1;
 		int groundCellOrigin = -1;
+		int groundHexAround = -1;
+		int waterNoiseCell = -1;
+		int waterNoiseFraction = -1;
+		int waterNoiseCellsPerMeter = -1;
 		int groundMacroValue = -1;
 		int groundHex = -1;
 		int groundBlendGainK = -1;
@@ -198,6 +207,9 @@ class ChunkRenderer {
 		int landThinCeil = -1;
 		int landWarpFineOctaves = -1;
 		int landPair = -1;
+		int landWarpCell = -1;
+		int landWarpRemainder = -1;
+		int landWarpAround = -1;
 	};
 	UniformLocations loc;
 
@@ -212,6 +224,18 @@ class ChunkRenderer {
 		const float* macroFineAmp = nullptr;	 ///< and of its fine one
 	};
 	GroundTunables groundLook;
+
+	/// The water noises' tunables, which the CPU turns into each chunk's lattice origins.
+	struct WaterNoiseTunables {
+		const float* wobbleWavelength = nullptr;
+		const float* alongWavelength = nullptr;
+		const float* patchWavelength = nullptr;
+		const float* shimmerFreq = nullptr; ///< cells a meter
+		const float* shimmerDrift = nullptr; ///< cells a second
+		const float* foamWavelength = nullptr;
+		const float* foamDrift = nullptr; ///< cells a second
+	};
+	WaterNoiseTunables waterNoise;
 
 	/// A tunable's uniform: its location and the registry storage it reads.
 	struct TunableUniform {

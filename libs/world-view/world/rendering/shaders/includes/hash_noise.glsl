@@ -80,13 +80,22 @@ vec2 noiseCornerPair(ivec2 cell, vec2 d, uint seed) {
 	return vec2(g1.x * d.x + g1.y * d.y, g2.x * d.x + g2.y * d.y);
 }
 
-vec2 gradientNoise2PairCell(ivec2 cell, vec2 f, uint seed) {
+/// A lattice column taken round a sheet `period` columns wide, from within one period
+/// either side of it; a period of 0 is a sheet that doesn't wrap.
+int noiseWrapColumn(int column, int period) {
+	return period > 0 ? column + (column >= period ? -period : (column < 0 ? period : 0)) : column;
+}
+
+/// gradientNoise2PairCell on a lattice whose columns close after `period` (0: never).
+vec2 gradientNoise2PairCell(ivec2 cell, vec2 f, uint seed, int period) {
+	int	  west = noiseWrapColumn(cell.x, period);
+	int	  east = noiseWrapColumn(cell.x + 1, period);
 	float ux  = noiseQuintic(f.x);
 	float uy  = noiseQuintic(f.y);
-	vec2  g00 = noiseCornerPair(cell, f, seed);
-	vec2  g10 = noiseCornerPair(cell + ivec2(1, 0), vec2(f.x - 1.0, f.y), seed);
-	vec2  g01 = noiseCornerPair(cell + ivec2(0, 1), vec2(f.x, f.y - 1.0), seed);
-	vec2  g11 = noiseCornerPair(cell + ivec2(1, 1), vec2(f.x - 1.0, f.y - 1.0), seed);
+	vec2  g00 = noiseCornerPair(ivec2(west, cell.y), f, seed);
+	vec2  g10 = noiseCornerPair(ivec2(east, cell.y), vec2(f.x - 1.0, f.y), seed);
+	vec2  g01 = noiseCornerPair(ivec2(west, cell.y + 1), vec2(f.x, f.y - 1.0), seed);
+	vec2  g11 = noiseCornerPair(ivec2(east, cell.y + 1), vec2(f.x - 1.0, f.y - 1.0), seed);
 	vec2  x0  = g00 + ux * (g10 - g00);
 	vec2  x1  = g01 + ux * (g11 - g01);
 	return x0 + uy * (x1 - x0);
@@ -100,16 +109,23 @@ int noiseFloorDiv(int a, int b) {
 }
 
 // fractalNoise2SplitPair's position, split into whole wavelengths `q` and the
-// remainder `base`, in [0, wavelength).
+// remainder `base`, in [0, wavelength), with the lattice's cells round the sheet.
 struct SplitNoisePoint {
 	ivec2 q;
 	vec2  base;
+	int	  around;
 };
 
-SplitNoisePoint splitNoisePoint(ivec2 whole, vec2 frac, int wavelength) {
+/// A point `whole` meters plus `frac` from a chunk's corner, on a lattice of whole-meter
+/// cells where the corner sits `remainder` meters into cell `cellOrigin` (worked out on
+/// the CPU, TileNoiseLattices.h), `around` cells round the sheet (0: it doesn't wrap).
+SplitNoisePoint splitNoisePoint(ivec2 cellOrigin, ivec2 remainder, int around, ivec2 whole, vec2 frac, int wavelength) {
+	ivec2			at = remainder + whole;
+	ivec2			k  = ivec2(noiseFloorDiv(at.x, wavelength), noiseFloorDiv(at.y, wavelength));
 	SplitNoisePoint p;
-	p.q		= ivec2(noiseFloorDiv(whole.x, wavelength), noiseFloorDiv(whole.y, wavelength));
-	p.base	= vec2(whole - p.q * wavelength) + frac;
+	p.q		 = cellOrigin + k;
+	p.base	 = vec2(at - k * wavelength) + frac;
+	p.around = around;
 	return p;
 }
 
@@ -119,17 +135,14 @@ vec2 splitNoiseOctave(SplitNoisePoint p, float invWavelength, uint seed, int i) 
 	vec2  u		= p.base * (invWavelength * float(cells));
 	vec2  cell	= floor(u);
 	ivec2 c		= ivec2(roundToInt(cell.x), roundToInt(cell.y));
-	return gradientNoise2PairCell(p.q * cells + c, u - cell, seed + uint(i));
+	return gradientNoise2PairCell(p.q * cells + c, u - cell, seed + uint(i), p.around * cells);
 }
 
 // fractalNoise2SplitPair with lacunarity 2, summing only the first `summed` of its
 // `octaves` (a far-zoom LOD drops the finer ones) but normalizing over all of them,
 // so each kept octave weighs what it does in the full sum. `invWavelength` must be
 // the CPU's 1.0F / float(wavelength), passed in so both sides scale by the same float.
-vec2 fractalNoise2SplitPair(
-	ivec2 whole, vec2 frac, int wavelength, float invWavelength, uint seed, int octaves, float gain, int summed
-) {
-	SplitNoisePoint p	  = splitNoisePoint(whole, frac, wavelength);
+vec2 fractalNoise2SplitPair(SplitNoisePoint p, float invWavelength, uint seed, int octaves, float gain, int summed) {
 	vec2			value = vec2(0.0);
 	float			amp	  = 1.0;
 	float			norm  = 0.0;

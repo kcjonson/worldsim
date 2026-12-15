@@ -390,8 +390,8 @@ namespace world_sim {
 				if (entity != nullptr) {
 					MemoryEntity memEntity;
 					memEntity.name = assetRegistry.getDefName(entity->defNameId);
-					memEntity.x = entity->position.x;
-					memEntity.y = entity->position.y;
+					memEntity.x = ecs::playFrameMeters(entity->position).x;
+					memEntity.y = ecs::playFrameMeters(entity->position).y;
 					category.entities.push_back(memEntity);
 					++displayed;
 				}
@@ -428,8 +428,8 @@ namespace world_sim {
 			const auto*	 colonist = world.getComponent<ecs::Colonist>(sighting->entityId);
 			MemoryEntity memEntity;
 			memEntity.name = colonist != nullptr ? colonist->name : assetRegistry.getDefName(sighting->defNameId);
-			memEntity.x = sighting->lastKnownPosition.x;
-			memEntity.y = sighting->lastKnownPosition.y;
+			memEntity.x = ecs::playFrameMeters(sighting->lastKnownPosition).x;
+			memEntity.y = ecs::playFrameMeters(sighting->lastKnownPosition).y;
 			others.entities.push_back(memEntity);
 		}
 		memoryData.categories.push_back(others);

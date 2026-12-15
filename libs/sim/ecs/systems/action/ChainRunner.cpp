@@ -28,6 +28,7 @@
 #include "../../components/Task.h"
 #include "../../components/Thoughts.h"
 #include "../../components/Traits.h"
+#include "../../components/Location.h"
 #include "../../components/Transform.h"
 #include "../../components/WorkQueue.h"
 #include "../AIDecisionSystem.h"
@@ -199,7 +200,7 @@ namespace ecs {
 	ChainRun ActionSystem::startChain(EntityID entity, const ChainStart& start) {
 		auto* task = world->getComponent<Task>(entity);
 		auto* action = world->getComponent<Action>(entity);
-		auto* position = world->getComponent<Position>(entity);
+		auto* position = world->getComponent<Location>(entity);
 		auto* needs = world->getComponent<NeedsComponent>(entity);
 		auto* memory = world->getComponent<Memory>(entity);
 		auto* inventory = world->getComponent<Inventory>(entity);
@@ -220,7 +221,7 @@ namespace ecs {
 		}
 		const ChainActor actor{
 			.entity = entity,
-			.position = *position,
+			.position = position->point,
 			.task = *task,
 			.action = *action,
 			.needs = *needs,
@@ -396,7 +397,7 @@ namespace ecs {
 	bool ActionSystem::moveGoTarget(EntityID entity, const ChainTarget& target) {
 		auto* task = world->getComponent<Task>(entity);
 		auto* action = world->getComponent<Action>(entity);
-		auto* position = world->getComponent<Position>(entity);
+		auto* position = world->getComponent<Location>(entity);
 		auto* needs = world->getComponent<NeedsComponent>(entity);
 		auto* memory = world->getComponent<Memory>(entity);
 		auto* inventory = world->getComponent<Inventory>(entity);
@@ -406,7 +407,7 @@ namespace ecs {
 			return false;
 		}
 		const ChainActor actor{
-			.entity = entity, .position = *position, .task = *task, .action = *action, .needs = *needs, .memory = *memory, .inventory = *inventory
+			.entity = entity, .position = position->point, .task = *task, .action = *action, .needs = *needs, .memory = *memory, .inventory = *inventory
 		};
 		ChainTarget&   walked = task->chain.stepTarget;
 		const uint64_t oldKey = walked.resolved() ? claimOn(walked, false, 0).target() : 0U;
@@ -476,19 +477,19 @@ namespace ecs {
 
 	bool ActionSystem::usedFromUseArea(const ChainTarget& target) const {
 		const PlacedItemSystem*		  items = world->tryGetSystem<PlacedItemSystem>();
-		const PlacedItemIndex::Entry* item = items != nullptr ? items->items().installedAt(target.position) : nullptr;
+		const PlacedItemIndex::Entry* item = items != nullptr ? items->items().installedAt(playFrameMeters(target.position)) : nullptr;
 		return item != nullptr && !item->world.useAreas.empty();
 	}
 
 	bool ActionSystem::besideCreature(const ChainActor& actor, const ChainTarget& target, bool follows) const {
-		const auto* at = target.kind == ChainTarget::Kind::Mover && world->isAlive(target.entity) ? world->getComponent<Position>(target.entity) : nullptr;
+		const auto* at = target.kind == ChainTarget::Kind::Mover && world->isAlive(target.entity) ? world->getComponent<Location>(target.entity) : nullptr;
 		if (at == nullptr) {
 			return false;
 		}
 		const auto* own = world->getComponent<AgentRadius>(actor.entity);
 		const auto* theirs = world->getComponent<AgentRadius>(target.entity);
 		const float apart = (own != nullptr ? own->radiusMeters : 0.0F) + (theirs != nullptr ? theirs->radiusMeters : 0.0F);
-		return glm::distance(actor.position.value, follows ? at->value : target.position) <= apart + kActionReachMeters;
+		return world::distanceMeters(actor.position, follows ? at->point : target.position) <= apart + kActionReachMeters;
 	}
 
 	bool ActionSystem::claimForGo(const ChainActor& actor, const ChainTarget& target) {
@@ -567,10 +568,10 @@ namespace ecs {
 				// A walk to a creature sets off toward where it stands, not where it was drawn or last walked to (a burst's walk
 				// after its target has moved); one that does not follow ends beside that spot.
 				if (const auto* at = target.kind == ChainTarget::Kind::Mover && world->isAlive(target.entity)
-										 ? world->getComponent<Position>(target.entity)
+										 ? world->getComponent<Location>(target.entity)
 										 : nullptr) {
-					target.goal += at->value - target.position;
-					target.position = at->value;
+					target.goal = target.goal + world::offsetExact(target.position, at->point);
+					target.position = at->point;
 				}
 				nameEpisodeTarget(actor, progress.stepTarget, target);
 				progress.stepTarget = target;
@@ -589,7 +590,7 @@ namespace ecs {
 				// At a stand point in an item's use area only standing on it counts, not coming within reach of it; a walk
 				// the chain ends with is done only within the movement's arrival, as on the way.
 				const float done = walkEndsChain(task) ? MovementSystem::kArrivalMeters : usedFromUseArea(target) ? 0.0F : kActionReachMeters;
-				if ((!walkEndsChain(task) && besideCreature(actor, target, go->follow)) || glm::distance(actor.position.value, target.goal) <= done) {
+				if ((!walkEndsChain(task) && besideCreature(actor, target, go->follow)) || world::distanceMeters(actor.position, target.goal) <= done) {
 					nextStep(task);
 					continue;
 				}
@@ -618,7 +619,7 @@ namespace ecs {
 				}
 				// Where the creature stands: nothing moves it while it acts.
 				task.state = TaskState::Arrived;
-				task.targetPosition = actor.position.value;
+				task.targetPosition = actor.position;
 				if (auto* movementTarget = world->getComponent<MovementTarget>(actor.entity)) {
 					movementTarget->active = false;
 				}
@@ -674,7 +675,7 @@ namespace ecs {
 				const bool	inBursts = episode != nullptr && episode->behavior == progress.lowMood && episode->bursts > 0 && !inFetch(progress);
 				// A run lands once, as its first thought is given to another, however many of its steps give one; the episode
 				// is looked up again, as the thought may add a record to its receiver. A fetch's thought is no burst's.
-				const bool thoughtGiven = giveThought(actor.entity, actor.position.value, about, think->to, stepValues.thought, inBursts);
+				const bool thoughtGiven = giveThought(actor.entity, actor.position, about, think->to, stepValues.thought, inBursts);
 				auto*	   landing = inBursts ? world->getComponent<LowMoodEpisode>(actor.entity) : nullptr;
 				if (thoughtGiven && landing != nullptr && !landing->runLanded) {
 					landing->runLanded = true;
@@ -699,7 +700,7 @@ namespace ecs {
 					if (++unseenSpells > kUnseenSpellsAnUpdate) {
 						landing->unseenWaitUntil = clockSeconds() + kBurstWalkCheckSeconds;
 						task.state = TaskState::Arrived;
-						task.targetPosition = actor.position.value;
+						task.targetPosition = actor.position;
 						if (auto* movementTarget = world->getComponent<MovementTarget>(actor.entity)) {
 							movementTarget->active = false;
 						}
@@ -814,16 +815,16 @@ namespace ecs {
 				// option named ends the chain. One a route found no known way to is asked again only when a query picked it:
 				// a target the option named keeps its task, which holds only the goods it carries until a route is found.
 				const auto* live = target.entity != kInvalidEntity && world->isAlive(target.entity)
-									   ? world->getComponent<Position>(target.entity)
+									   ? world->getComponent<Location>(target.entity)
 									   : nullptr;
 				const bool gone =
 					(target.kind == ChainTarget::Kind::Thing && actor.memory.getWorldEntity(target.key) == nullptr) ||
 					((target.kind == ChainTarget::Kind::StorageContainer || target.kind == ChainTarget::Kind::Entity) &&
-					 (live == nullptr || glm::distance(live->value, task.chain.targetAtStepStart) > kSameSpotMeters)) ||
+					 (live == nullptr || world::distanceMeters(live->point, task.chain.targetAtStepStart) > kSameSpotMeters)) ||
 					(target.kind == ChainTarget::Kind::Mover && live == nullptr);
 				const auto*	   memo = world->getComponent<SourceReachMemo>(actor.entity);
 				const bool	   keyed = target.kind == ChainTarget::Kind::Thing || target.kind == ChainTarget::Kind::StorageContainer;
-				const uint64_t verdictKey = keyed ? target.key : hashWorldEntity(target.position, 0);
+				const uint64_t verdictKey = keyed ? target.key : placeKey(target.position, 0);
 				const bool	   picked = go->query.has_value();
 				const char*	   why = gone ? "the target it walked to is gone"
 									 : picked && memo != nullptr && memo->hasVerdict(verdictKey) ? "no known way to the target it walked to"
@@ -837,10 +838,10 @@ namespace ecs {
 				}
 				// A creature target is followed, walking on toward where it stands, unless its walk ends where it stood.
 				if (go->follow && target.kind == ChainTarget::Kind::Mover && world->isAlive(target.entity)) {
-					if (const auto* at = world->getComponent<Position>(target.entity);
-						at != nullptr && glm::distance(at->value, target.position) > kSameSpotMeters) {
-						target.goal += at->value - target.position;
-						target.position = at->value;
+					if (const auto* at = world->getComponent<Location>(target.entity);
+						at != nullptr && world::distanceMeters(at->point, target.position) > kSameSpotMeters) {
+						target.goal = target.goal + world::offsetExact(target.position, at->point);
+						target.position = at->point;
 						headToTarget(actor.entity, task, target);
 					}
 				}
@@ -848,7 +849,7 @@ namespace ecs {
 				// each other apart, and beside a creature it walks to; a walk the chain ends with (a wander) ends where the
 				// movement does.
 				const bool inReach = besideCreature(actor, target, go->follow) ||
-									 (!task.standsInUseArea && glm::distance(actor.position.value, task.targetPosition) <= kActionReachMeters);
+									 (!task.standsInUseArea && world::distanceMeters(actor.position, task.targetPosition) <= kActionReachMeters);
 				if (!walkEndsChain(task) && inReach) {
 					task.state = TaskState::Arrived;
 				}
@@ -905,11 +906,11 @@ namespace ecs {
 
 		// Every action's first tick: where it started is where its spawn lands.
 		if (action.state == ActionState::Starting) {
-			action.startPosition = actor.position.value;
+			action.startPosition = actor.position;
 		}
 		const Actor rows{
 			.entity = actor.entity,
-			.position = actor.position.value,
+			.position = actor.position,
 			.needs = actor.needs,
 			.inventory = actor.inventory,
 			.memory = actor.memory
@@ -965,7 +966,7 @@ namespace ecs {
 		queries::QueryRequest request;
 		request.query = step.query->handle;
 		request.creature = actor.entity;
-		request.position = actor.position.value;
+		request.position = actor.position;
 		if (const auto* radius = world->getComponent<AgentRadius>(actor.entity)) {
 			request.agentRadius = radius->radiusMeters;
 		}
@@ -1007,9 +1008,9 @@ namespace ecs {
 		};
 	}
 
-	glm::vec2 ActionSystem::standingAt(const ChainTarget& target) const {
-		const auto* live = target.entity != kInvalidEntity && world->isAlive(target.entity) ? world->getComponent<Position>(target.entity) : nullptr;
-		return live != nullptr ? live->value : target.position;
+	world::WorldPoint ActionSystem::standingAt(const ChainTarget& target) const {
+		const auto* live = target.entity != kInvalidEntity && world->isAlive(target.entity) ? world->getComponent<Location>(target.entity) : nullptr;
+		return live != nullptr ? live->point : target.position;
 	}
 
 	AIDecisionSystem* ActionSystem::decisionSystem() {
@@ -1128,7 +1129,7 @@ namespace ecs {
 	}
 
 	float ActionSystem::burstWalkMeters(const ChainActor& actor, const assets::GoStep& go, const ChainTarget& walked) const {
-		return glm::distance(actor.position.value, go.follow ? standingAt(walked) : walked.goal);
+		return world::distanceMeters(actor.position, go.follow ? standingAt(walked) : walked.goal);
 	}
 
 	void ActionSystem::startBurstWalk(const ChainActor& actor, const assets::GoStep& go, const ChainTarget& walked) {
@@ -1152,9 +1153,9 @@ namespace ecs {
 		const float					off = burstWalkMeters(actor, go, walked);
 		const bool					closing = episode->walkCheckMeters - off >= kBurstWalkClosingMeters;
 		const std::optional<float>	range = rangeOf(chainWiring.library->queries[go.query->handle.index]);
-		const auto*					standing = world->getComponent<Position>(walked.entity);
+		const auto*					standing = world->getComponent<Location>(walked.entity);
 		const bool					inRange =
-			!range.has_value() || (standing != nullptr && glm::distance(actor.position.value, standing->value) <= *range);
+			!range.has_value() || (standing != nullptr && world::distanceMeters(actor.position, standing->point) <= *range);
 		if (inRange && closing) {
 			episode->walkCheckedAt = clockSeconds();
 			episode->walkCheckMeters = off;
@@ -1211,7 +1212,7 @@ namespace ecs {
 		const ChainTarget again = go.query ? goTarget(actor, go) : ChainTarget{};
 		// A place's key is only its draw index and it has no entity: a place is the same one within kSameSpotMeters.
 		const bool same = again.resolved() && again.kind == walked.kind &&
-						  (walked.kind == ChainTarget::Kind::Place ? glm::distance(again.position, walked.position) <= kSameSpotMeters
+						  (walked.kind == ChainTarget::Kind::Place ? world::distanceMeters(again.position, walked.position) <= kSameSpotMeters
 																   : again.key == walked.key && again.entity == walked.entity);
 		if (!again.resolved() || same) {
 			endChain(actor, why);
@@ -1553,7 +1554,7 @@ namespace ecs {
 			return true;
 		}
 		const auto* live =
-			target.entity != kInvalidEntity && world->isAlive(target.entity) ? world->getComponent<Position>(target.entity) : nullptr;
+			target.entity != kInvalidEntity && world->isAlive(target.entity) ? world->getComponent<Location>(target.entity) : nullptr;
 		if (names(ends, assets::EndEvent::TargetGone)) {
 			switch (target.kind) {
 				case ChainTarget::Kind::Thing:
@@ -1563,7 +1564,7 @@ namespace ecs {
 					break;
 				case ChainTarget::Kind::StorageContainer:
 				case ChainTarget::Kind::Entity:
-					if (live == nullptr || glm::distance(live->value, progress.targetAtStepStart) > kSameSpotMeters) {
+					if (live == nullptr || world::distanceMeters(live->point, progress.targetAtStepStart) > kSameSpotMeters) {
 						return true;
 					}
 					break;
@@ -1587,8 +1588,8 @@ namespace ecs {
 		if (!names(ends, assets::EndEvent::TargetLeft) || doStep == nullptr || target.kind != ChainTarget::Kind::Mover || live == nullptr) {
 			return false;
 		}
-		return step.leftBeyond.has_value() ? glm::distance(live->value, actor.position.value) > *step.leftBeyond
-										   : glm::distance(live->value, progress.targetAtStepStart) > kSameSpotMeters;
+		return step.leftBeyond.has_value() ? world::distanceMeters(live->point, actor.position) > *step.leftBeyond
+										   : world::distanceMeters(live->point, progress.targetAtStepStart) > kSameSpotMeters;
 	}
 
 	uint32_t ActionSystem::heldUnits(const ChainActor& actor, uint32_t item) {
@@ -1606,9 +1607,9 @@ namespace ecs {
 				return true;
 			}
 			if (const auto* packaged = world.getComponent<Packaged>(packagedEntity)) {
-				const auto* at = world.getComponent<Position>(packagedEntity);
+				const auto* at = world.getComponent<Location>(packagedEntity);
 				return packaged->targetPosition.has_value() && at != nullptr &&
-					   glm::distance(at->value, *packaged->targetPosition) <= ActionSystem::kSameSpotMeters;
+					   world::distanceMeters(at->point, playFramePoint(*packaged->targetPosition)) <= ActionSystem::kSameSpotMeters;
 			}
 		}
 		const auto& registry = assets::AssetRegistry::Get();
@@ -1651,7 +1652,7 @@ namespace ecs {
 	}
 
 	void ActionSystem::giveThoughts(EntityID entity, const ChainTarget& target, assets::EntryHandle<assets::ChainEntry> chain) {
-		const auto* position = world->getComponent<Position>(entity);
+		const auto* position = world->getComponent<Location>(entity);
 		if (chainWiring.library == nullptr || chainWiring.chains == nullptr || position == nullptr || !chain.valid()) {
 			LOG_ERROR(
 				Engine, "[Chain] Entity %llu: a chain's thoughts are not given: the chain runner is not wired, or he has no position",
@@ -1662,13 +1663,13 @@ namespace ecs {
 		const assets::ChainEntry& entry = chainWiring.library->chains[chain.index];
 		for (std::size_t step = 0; step < entry.steps.size(); ++step) {
 			if (const auto* think = std::get_if<assets::ThinkStep>(&entry.steps[step].step)) {
-				giveThought(entity, position->value, target, think->to, chainWiring.chains->of(chain, static_cast<uint8_t>(step)).thought, false);
+				giveThought(entity, position->point, target, think->to, chainWiring.chains->of(chain, static_cast<uint8_t>(step)).thought, false);
 			}
 		}
 	}
 
 	bool ActionSystem::giveThought(
-		EntityID entity, glm::vec2 standing, const ChainTarget& target, assets::ThoughtRecipient to, ThoughtEventTypeId thought, bool bursts
+		EntityID entity, world::WorldPoint standing, const ChainTarget& target, assets::ThoughtRecipient to, ThoughtEventTypeId thought, bool bursts
 	) {
 		auto* thoughts = world->tryGetSystem<ThoughtSystem>();
 		if (thoughts == nullptr) {
@@ -1721,7 +1722,7 @@ namespace ecs {
 						continue;
 					}
 					const auto sight = witness != entity ? vision->sightShape(witness) : std::nullopt;
-					if (sight.has_value() && sight->holds(witnessAt.value, standing)) {
+					if (sight.has_value() && sight->holds(witnessAt.value, playFrameMeters(standing))) {
 						witnesses.push_back(witness);
 					}
 				}
@@ -1747,7 +1748,7 @@ namespace ecs {
 			const uint32_t	   quantity = std::min(progress.takenQuantity, ecs::availableQuantity(actor.inventory, name));
 			const uint32_t	   removed = ecs::removeAvailable(actor.inventory, name, quantity);
 			if (removed > 0) {
-				ecs::storeOrDrop(*world, name, removed, actor.position.value, m_onDropResource);
+				ecs::storeOrDrop(*world, name, removed, playFrameMeters(actor.position), m_onDropResource);
 			}
 		}
 		if (auto* episode = progress.entryKind == ChainEntryKind::LowMood ? world->getComponent<LowMoodEpisode>(actor.entity) : nullptr;
@@ -1771,7 +1772,7 @@ namespace ecs {
 
 	uint32_t ActionSystem::dropOnGround(EntityID entity, uint32_t item, uint32_t quantity) {
 		auto*		inventory = world->getComponent<Inventory>(entity);
-		const auto* position = world->getComponent<Position>(entity);
+		const auto* position = world->getComponent<Location>(entity);
 		if (inventory == nullptr || position == nullptr || item == 0 || quantity == 0) {
 			return 0;
 		}
@@ -1786,7 +1787,8 @@ namespace ecs {
 		}
 		const uint32_t removed = ecs::removeAvailable(*inventory, name, std::min(quantity, ecs::availableQuantity(*inventory, name)));
 		if (removed > 0) {
-			m_onDropResource(name, position->value.x, position->value.y, removed, position->value);
+			const glm::vec2 standing = playFrameMeters(position->point);
+			m_onDropResource(name, standing.x, standing.y, removed, standing);
 		}
 		return removed;
 	}

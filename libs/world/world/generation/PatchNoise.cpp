@@ -18,8 +18,9 @@ namespace world::generation {
 
 	} // namespace
 
-	PatchNoise::PatchNoise(ChunkCoordinate chunk, uint64_t seed)
-		: coord(chunk),
+	PatchNoise::PatchNoise(const WorldGrid& sheetGrid, ChunkCoordinate chunk, uint64_t seed)
+		: grid(sheetGrid),
+		  coord(chunk),
 		  worldSeed(seed) {}
 
 	PatchNoise::Octaves PatchNoise::build(PatchField field) const {
@@ -30,24 +31,22 @@ namespace world::generation {
 			static_cast<int32_t>(field),
 			static_cast<uint32_t>(worldSeed)
 		);
-		const int64_t originX = static_cast<int64_t>(coord.x) * kChunkSize;
-		const int64_t originY = static_cast<int64_t>(coord.y) * kChunkSize;
 		// The second octave's lattice is shifted a quarter of the first's spacing, so the two
 		// octaves' zeros don't coincide.
 		const int32_t shift = wavelength / 4;
 		return {
 			.first = NoiseOctaveGrid({
-				.originX = originX,
-				.originY = originY,
+				.lattice = grid.lattice(wavelength),
+				.chunk = coord,
 				.side = kChunkSize,
-				.wavelengthM = wavelength,
 				.seed = seed,
 			}),
 			.second = NoiseOctaveGrid({
-				.originX = originX + shift,
-				.originY = originY + shift,
+				.lattice = grid.lattice(wavelength / 2),
+				.chunk = coord,
+				.offsetX = shift,
+				.offsetY = shift,
 				.side = kChunkSize,
-				.wavelengthM = wavelength / 2,
 				.seed = seed + 1U,
 			}),
 		};

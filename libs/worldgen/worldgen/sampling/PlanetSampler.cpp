@@ -13,8 +13,12 @@ constexpr float kBlendDistanceMeters = 500.0f;
 
 PlanetSampler::PlanetSampler(std::shared_ptr<const GeneratedWorld> generatedWorld,
                              double landingLatDeg, double landingLonDeg)
+    : PlanetSampler(generatedWorld,
+                    SheetMapping::landingLaid(generatedWorld->derived.planetRadiusMeters, landingLatDeg, landingLonDeg)) {}
+
+PlanetSampler::PlanetSampler(std::shared_ptr<const GeneratedWorld> generatedWorld, SheetMapping sheetMapping)
     : world(std::move(generatedWorld)),
-      projection(world->derived.planetRadiusMeters, landingLatDeg, landingLonDeg) {
+      mapping(sheetMapping) {
     constexpr uint32_t kRequiredFields =
         static_cast<uint32_t>(WorldField::Elevation) |
         static_cast<uint32_t>(WorldField::Biome) |
@@ -51,7 +55,7 @@ PlanetSampler::TileSample PlanetSampler::resolveTile(TileId t) const {
 PlanetSampler::PositionSample PlanetSampler::sampleAt(double xMeters, double yMeters) const {
     const SphereGrid& grid = *world->grid;
 
-    LatLon latLon = projection.worldToLatLon(xMeters, yMeters);
+    LatLon latLon = mapping.toLatLon(xMeters, yMeters);
     SphereGrid::HexSample hex = grid.locateHex(latLon.latDeg, latLon.lonDeg);
     TileId tile = hex.tile;
 
@@ -105,7 +109,7 @@ float PlanetSampler::elevationAt(double xMeters, double yMeters) const {
 }
 
 TileId PlanetSampler::tileAt(double xMeters, double yMeters) const {
-    return world->grid->fromUnitVector(projection.worldToUnitVector(xMeters, yMeters));
+    return world->grid->fromUnitVector(mapping.toUnitVector(xMeters, yMeters));
 }
 
 } // namespace worldgen

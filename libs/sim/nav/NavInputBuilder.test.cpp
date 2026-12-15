@@ -1141,7 +1141,6 @@ namespace {
 			return world::makeUniformChunkSampleResult(BiomeWeights::single(water ? Biome::Lake : Biome::TemperateGrassland), 1.0F);
 		}
 
-		[[nodiscard]] float	   sampleElevation(WorldPosition) const override { return 1.0F; }
 		[[nodiscard]] uint64_t getWorldSeed() const override { return 99u; }
 
 	  private:

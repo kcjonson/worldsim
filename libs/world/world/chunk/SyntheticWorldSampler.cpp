@@ -29,11 +29,9 @@ namespace world {
 	ChunkSampleResult SyntheticWorldSampler::sampleChunk(ChunkCoordinate coord) const {
 		ChunkSampleResult result = makeUniformChunkSampleResult(BiomeWeights::single(map.biome), kGroundElevationM);
 		if (map.pond.has_value()) {
-			const WorldPosition origin = coord.origin();
-			const double		nearestX =
-				std::clamp(map.pond->cx, static_cast<double>(origin.x), static_cast<double>(origin.x + kChunkWorldSize));
-			const double nearestY =
-				std::clamp(map.pond->cy, static_cast<double>(origin.y), static_cast<double>(origin.y + kChunkWorldSize));
+			const glm::dvec2 origin = sheetMeters({coord});
+			const double	 nearestX = std::clamp(map.pond->cx, origin.x, origin.x + static_cast<double>(kChunkSize));
+			const double	 nearestY = std::clamp(map.pond->cy, origin.y, origin.y + static_cast<double>(kChunkSize));
 			const double dx = map.pond->cx - nearestX;
 			const double dy = map.pond->cy - nearestY;
 			if (dx * dx + dy * dy <= pondReachM * pondReachM) {
@@ -41,10 +39,6 @@ namespace world {
 			}
 		}
 		return result;
-	}
-
-	float SyntheticWorldSampler::sampleElevation(WorldPosition /*pos*/) const {
-		return kGroundElevationM;
 	}
 
 } // namespace world

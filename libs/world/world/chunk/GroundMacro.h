@@ -11,6 +11,7 @@
 // row and column are its neighbor's first and a bilinear read matches across the border.
 
 #include "world/chunk/ChunkCoordinate.h"
+#include "world/coordinates/WorldGrid.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -33,6 +34,8 @@ namespace world {
 	/// A is the canopy weight, for `canopyCover` the canopy cover of each texel's biome (kGroundMacroSide
 	/// squared, rows top to bottom). A pure function of the world position, seed and biome, so neighbors
 	/// agree on shared texels.
-	void fillGroundMacro(ChunkCoordinate coord, uint64_t worldSeed, std::span<const float> canopyCover, std::span<uint8_t> rgba);
+	void fillGroundMacro(
+		const WorldGrid& grid, ChunkCoordinate coord, uint64_t worldSeed, std::span<const float> canopyCover, std::span<uint8_t> rgba
+	);
 
 } // namespace world

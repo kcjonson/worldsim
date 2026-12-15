@@ -4,8 +4,11 @@
 // the chunks and cells around it. docs/technical/world-coordinates.md sections 2 and 3.
 
 #include "world/chunk/ChunkCoordinate.h"
+#include "world/coordinates/Lattice.h"
 #include "world/coordinates/Sheet.h"
 #include "world/coordinates/WorldPoint.h"
+
+#include <worldgen/sampling/SheetMapping.h>
 
 #include <glm/vec2.hpp>
 
@@ -93,6 +96,17 @@ namespace world {
 		std::vector<ChunkCoordinate>   chunksCovering(const PointRing& ring) const;
 		WorldCell					   cell(WorldPoint point, CellSize cellSize) const;
 		std::vector<WorldCell>		   cellsNear(WorldPoint point, float radiusMeters, CellSize cellSize) const;
+
+		// The lattice of cells of a nominal size (section 8). Where the sheet wraps, a size that
+		// divides the width into a multiple of closingMultiple cells is kept; any other takes the
+		// nearest whole multiple of closingMultiple cells around (a lattice read at several
+		// frequencies passes the multiple that closes them all). North to south, and on a sheet
+		// that does not wrap, the nominal size stands.
+		Lattice lattice(double nominalCellMeters, std::int32_t closingMultiple = 1) const;
+
+		// Where the sheet's metres are on the planet: the landing projection on the landing-laid sheet,
+		// the main sheet's cylinder on one that wraps (which ignores the landing).
+		worldgen::SheetMapping sheetMapping(double planetRadiusMeters, double landingLatDeg, double landingLonDeg) const;
 
 		// Whether adding the offset would carry the point past its sheet's edge.
 		bool leaves(WorldPoint point, glm::vec2 offsetMeters) const;
