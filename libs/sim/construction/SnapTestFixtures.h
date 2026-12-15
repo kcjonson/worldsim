@@ -4,6 +4,7 @@
 // the drawing aids the tuned prototype's cases run with, its polar and rectangle helpers,
 // the worked example's points, and a world committed the way the tools commit one.
 
+#include "ConstructionPoints.test.h"
 #include "ConstructionWorld.h"
 #include "DrawingAids.h"
 #include "SnapEngine.h"
@@ -87,17 +88,17 @@ namespace construction::snap_test {
 	}
 
 	/// The frame at the landing's chunk, whose metres are the play frame's: the tests' float points read as both.
-	inline const ToolFrame& landingFrame() {
-		static const ToolFrame frame = ToolFrame::at(world::WorldPoint{});
+	inline const world::Frame& landingFrame() {
+		static const world::Frame frame = world::Frame::at(world::WorldPoint{});
 		return frame;
 	}
 
-	/// Landing-frame metres as stored millimetres, as a tool hands them to the validator.
+	/// Landing-frame metres as landing-frame millimetres, as a tool hands them to the validator.
 	inline geometry::Vec2i64 stored(Vec2 point) {
-		return landingFrame().stored(point);
+		return nearestMillimeter(point);
 	}
 	inline geometry::Ring stored(const std::vector<Vec2>& points) {
-		return landingFrame().stored(points);
+		return nearestMillimeters(points);
 	}
 
 	/// The ring (x, y), then `length` along `angleDegrees`, then `depth` along the angle plus
@@ -156,7 +157,7 @@ namespace construction::snap_test {
 		ConstructionWorld world;
 
 		FoundationId addFoundation(const geometry::Ring& ring) {
-			const CommitResult result = world.commitFoundation(ring, "Wood");
+			const CommitResult result = world.commitFoundation(construction::test::points(ring), "Wood");
 			EXPECT_TRUE(result.ok());
 			return result.id;
 		}
@@ -174,7 +175,7 @@ namespace construction::snap_test {
 			const std::uint64_t placementOrder = world.version();
 			for (std::size_t index = 0; index + 1 < chain.size(); ++index) {
 				EXPECT_TRUE(
-					world.commitSegment(chain[index], chain[index + 1], "Wood", "Standard", kInvalidFoundation, placementOrder).ok()
+					world.commitSegment(construction::test::at(chain[index]), construction::test::at(chain[index + 1]), "Wood", "Standard", kInvalidFoundation, placementOrder).ok()
 				);
 			}
 		}

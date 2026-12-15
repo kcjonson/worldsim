@@ -1,4 +1,5 @@
 #include "scenes/game/ui/models/EntityInfoModel.h"
+#include <construction/ConstructionPoints.test.h>
 
 #include <assets/AssetRegistry.h>
 #include <assets/RecipeRegistry.h>
@@ -18,11 +19,11 @@ namespace {
 	  protected:
 		void SetUp() override {
 			const auto foundation = topology.commitFoundation(
-				std::vector<cedar::Vec2>{{0.0F, 0.0F}, {10.0F, 0.0F}, {10.0F, 10.0F}, {0.0F, 10.0F}}, "Wood"
+				construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {10.0F, 0.0F}, {10.0F, 10.0F}, {0.0F, 10.0F}}), "Wood"
 			);
 			ASSERT_TRUE(foundation.ok());
 			foundationId = foundation.id;
-			const auto wall = topology.commitSegment({1000, 1000}, {9000, 1000}, "Wood", "Standard", foundationId, topology.version());
+			const auto wall = topology.commitSegment(construction::test::at({1000, 1000}), construction::test::at({9000, 1000}), "Wood", "Standard", foundationId, topology.version());
 			ASSERT_TRUE(wall.ok());
 			wallId = wall.id;
 			openingId = topology.addOpening(wallId, 0.5F, "Door", "Wood", "Regular");

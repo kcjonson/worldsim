@@ -1,5 +1,7 @@
 #include "ConstructionWorld.h"
 
+#include "ConstructionPoints.test.h"
+
 #include "FloorShape.h"
 
 #include <assets/ConstructionRegistry.h>
@@ -24,6 +26,9 @@ using cw::kInvalidSegment;
 using cw::kInvalidVertex;
 using cw::SegmentCommitResult;
 using cw::SegmentStatus;
+using construction::test::at;
+using construction::test::millimeters;
+using construction::test::points;
 using geometry::Ring;
 using geometry::Vec2i64;
 
@@ -51,7 +56,7 @@ namespace {
 
 TEST(ConstructionWorldTests, CommitValidSquareReturnsId) {
 	ConstructionWorld world;
-	CommitResult	  result = world.commitFoundation(box(0, 0, 4000, 4000), "wood");
+	CommitResult	  result = world.commitFoundation(points(box(0, 0, 4000, 4000)), "wood");
 
 	ASSERT_TRUE(result.ok());
 	EXPECT_NE(result.id, kInvalidFoundation);
@@ -61,36 +66,24 @@ TEST(ConstructionWorldTests, CommitValidSquareReturnsId) {
 	EXPECT_EQ(foundation->material, "wood");
 	EXPECT_EQ(foundation->state, FoundationState::Blueprint);
 	EXPECT_EQ(foundation->entity, ecs::kInvalidEntity);
-	EXPECT_EQ(geometry::windingOrder(foundation->ring), geometry::Winding::CounterClockwise);
+	EXPECT_EQ(geometry::windingOrder(millimeters(foundation->ring)), geometry::Winding::CounterClockwise);
 	EXPECT_FLOAT_EQ(world.areaSquareMeters(result.id), 16.0F);
 }
 
 TEST(ConstructionWorldTests, ClockwiseInputIsNormalizedToCcw) {
 	ConstructionWorld world;
-	CommitResult	  result = world.commitFoundation(boxCw(0, 0, 4000, 4000), "stone");
+	CommitResult	  result = world.commitFoundation(points(boxCw(0, 0, 4000, 4000)), "stone");
 
 	ASSERT_TRUE(result.ok());
 	const FoundationRecord* foundation = world.get(result.id);
 	ASSERT_NE(foundation, nullptr);
-	EXPECT_EQ(geometry::windingOrder(foundation->ring), geometry::Winding::CounterClockwise);
-}
-
-TEST(ConstructionWorldTests, MetersOverloadQuantizesToMillimeters) {
-	ConstructionWorld				world;
-	std::vector<::cedar::Vec2> meters = {{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 4.0F}, {0.0F, 4.0F}};
-	CommitResult					result = world.commitFoundation(meters, "wood");
-
-	ASSERT_TRUE(result.ok());
-	const FoundationRecord* foundation = world.get(result.id);
-	ASSERT_NE(foundation, nullptr);
-	EXPECT_EQ(foundation->ring.front(), Vec2i64(0, 0));
-	EXPECT_FLOAT_EQ(world.areaSquareMeters(result.id), 16.0F);
+	EXPECT_EQ(geometry::windingOrder(millimeters(foundation->ring)), geometry::Winding::CounterClockwise);
 }
 
 TEST(ConstructionWorldTests, RejectsFewerThanThreeVertices) {
 	ConstructionWorld world;
 	Ring			  two = {{0, 0}, {1000, 0}};
-	EXPECT_EQ(world.commitFoundation(two, "wood").status, CommitStatus::TooFewVertices);
+	EXPECT_EQ(world.commitFoundation(points(two), "wood").status, CommitStatus::TooFewVertices);
 	EXPECT_EQ(world.foundations().size(), 0u);
 }
 
@@ -98,7 +91,7 @@ TEST(ConstructionWorldTests, RejectsNonSimpleRing) {
 	ConstructionWorld world;
 	// Bow-tie / figure-eight: edges cross.
 	Ring bowtie = {{0, 0}, {4000, 4000}, {4000, 0}, {0, 4000}};
-	EXPECT_EQ(world.commitFoundation(bowtie, "wood").status, CommitStatus::NotSimple);
+	EXPECT_EQ(world.commitFoundation(points(bowtie), "wood").status, CommitStatus::NotSimple);
 	EXPECT_EQ(world.foundations().size(), 0u);
 }
 
@@ -106,7 +99,7 @@ TEST(ConstructionWorldTests, RejectsZeroAreaRing) {
 	ConstructionWorld world;
 	// Three collinear points: zero signed area.
 	Ring collinear = {{0, 0}, {2000, 0}, {4000, 0}};
-	EXPECT_EQ(world.commitFoundation(collinear, "wood").status, CommitStatus::DegenerateArea);
+	EXPECT_EQ(world.commitFoundation(points(collinear), "wood").status, CommitStatus::DegenerateArea);
 	EXPECT_EQ(world.foundations().size(), 0u);
 }
 
@@ -116,29 +109,29 @@ TEST(ConstructionWorldTests, RejectsZeroAreaRing) {
 
 TEST(ConstructionWorldTests, RejectsInteriorOverlap) {
 	ConstructionWorld world;
-	ASSERT_TRUE(world.commitFoundation(box(0, 0, 4000, 4000), "wood").ok());
+	ASSERT_TRUE(world.commitFoundation(points(box(0, 0, 4000, 4000)), "wood").ok());
 
-	CommitResult overlapping = world.commitFoundation(box(2000, 2000, 6000, 6000), "wood");
+	CommitResult overlapping = world.commitFoundation(points(box(2000, 2000, 6000, 6000)), "wood");
 	EXPECT_EQ(overlapping.status, CommitStatus::OverlapsExisting);
 	EXPECT_EQ(world.foundations().size(), 1u);
 }
 
 TEST(ConstructionWorldTests, AllowsEdgeAdjacentFoundation) {
 	ConstructionWorld world;
-	ASSERT_TRUE(world.commitFoundation(box(0, 0, 4000, 4000), "wood").ok());
+	ASSERT_TRUE(world.commitFoundation(points(box(0, 0, 4000, 4000)), "wood").ok());
 
 	// Shares the full x=4000 edge: no interior overlap, the legal snapped case.
-	CommitResult adjacent = world.commitFoundation(box(4000, 0, 8000, 4000), "stone");
+	CommitResult adjacent = world.commitFoundation(points(box(4000, 0, 8000, 4000)), "stone");
 	EXPECT_TRUE(adjacent.ok());
 	EXPECT_EQ(world.foundations().size(), 2u);
 }
 
 TEST(ConstructionWorldTests, AllowsVertexAdjacentFoundation) {
 	ConstructionWorld world;
-	ASSERT_TRUE(world.commitFoundation(box(0, 0, 4000, 4000), "wood").ok());
+	ASSERT_TRUE(world.commitFoundation(points(box(0, 0, 4000, 4000)), "wood").ok());
 
 	// Touches only at the (4000,4000) corner: no interior overlap.
-	CommitResult adjacent = world.commitFoundation(box(4000, 4000, 8000, 8000), "stone");
+	CommitResult adjacent = world.commitFoundation(points(box(4000, 4000, 8000, 8000)), "stone");
 	EXPECT_TRUE(adjacent.ok());
 	EXPECT_EQ(world.foundations().size(), 2u);
 }
@@ -149,50 +142,50 @@ TEST(ConstructionWorldTests, AllowsVertexAdjacentFoundation) {
 
 TEST(ConstructionWorldTests, ReshapeGrowsTheRingAndBumpsVersion) {
 	ConstructionWorld world;
-	CommitResult	  base = world.commitFoundation(box(0, 0, 4000, 4000), "wood");
+	CommitResult	  base = world.commitFoundation(points(box(0, 0, 4000, 4000)), "wood");
 	ASSERT_TRUE(base.ok());
 
 	const std::uint64_t before = world.version();
-	EXPECT_EQ(world.reshapeFoundation(base.id, box(0, 0, 8000, 4000)), CommitStatus::Ok);
+	EXPECT_EQ(world.reshapeFoundation(base.id, points(box(0, 0, 8000, 4000))), CommitStatus::Ok);
 	EXPECT_GT(world.version(), before);
 	EXPECT_FLOAT_EQ(world.areaSquareMeters(base.id), 32.0F);
 }
 
 TEST(ConstructionWorldTests, ReshapeShrinksTheRingAndNormalizesItsWinding) {
 	ConstructionWorld world;
-	CommitResult	  base = world.commitFoundation(box(0, 0, 8000, 4000), "wood");
+	CommitResult	  base = world.commitFoundation(points(box(0, 0, 8000, 4000)), "wood");
 	ASSERT_TRUE(base.ok());
 
 	const Ring			notched{{0, 0}, {0, 4000}, {8000, 4000}, {8000, 0}, {6000, 0}, {6000, 2000}, {2000, 2000}, {2000, 0}};
 	const std::uint64_t before = world.version();
-	EXPECT_EQ(world.reshapeFoundation(base.id, notched), CommitStatus::Ok);
+	EXPECT_EQ(world.reshapeFoundation(base.id, points(notched)), CommitStatus::Ok);
 	EXPECT_GT(world.version(), before);
 	EXPECT_FLOAT_EQ(world.areaSquareMeters(base.id), 24.0F);
-	EXPECT_GT(geometry::signedAreaDoubled(world.get(base.id)->ring).sign(), 0) << "stored counter-clockwise";
+	EXPECT_GT(geometry::signedAreaDoubled(millimeters(world.get(base.id)->ring)).sign(), 0) << "stored counter-clockwise";
 }
 
 TEST(ConstructionWorldTests, ReshapeThatCrossesItselfOrOverlapsAnotherIsRejectedAndLeavesTheRing) {
 	ConstructionWorld world;
-	CommitResult	  base = world.commitFoundation(box(0, 0, 4000, 4000), "wood");
+	CommitResult	  base = world.commitFoundation(points(box(0, 0, 4000, 4000)), "wood");
 	ASSERT_TRUE(base.ok());
-	ASSERT_TRUE(world.commitFoundation(box(6000, 0, 10000, 4000), "wood").ok());
+	ASSERT_TRUE(world.commitFoundation(points(box(6000, 0, 10000, 4000)), "wood").ok());
 
-	const Ring			before = world.get(base.id)->ring;
+	const Ring			before = millimeters(world.get(base.id)->ring);
 	const std::uint64_t versionBefore = world.version();
-	EXPECT_EQ(world.reshapeFoundation(base.id, Ring{{0, 0}, {4000, 4000}, {4000, 0}, {0, 4000}}), CommitStatus::NotSimple);
-	EXPECT_EQ(world.reshapeFoundation(base.id, box(0, 0, 8000, 4000)), CommitStatus::OverlapsExisting);
-	EXPECT_EQ(world.get(base.id)->ring, before);
+	EXPECT_EQ(world.reshapeFoundation(base.id, points(Ring{{0, 0}, {4000, 4000}, {4000, 0}, {0, 4000}})), CommitStatus::NotSimple);
+	EXPECT_EQ(world.reshapeFoundation(base.id, points(box(0, 0, 8000, 4000))), CommitStatus::OverlapsExisting);
+	EXPECT_EQ(millimeters(world.get(base.id)->ring), before);
 	EXPECT_EQ(world.version(), versionBefore);
 }
 
 TEST(ConstructionWorldTests, ReshapeOfAnUnknownFoundationIsRejected) {
 	ConstructionWorld world;
-	EXPECT_EQ(world.reshapeFoundation(999, box(0, 0, 1000, 1000)), CommitStatus::UnknownFoundation);
+	EXPECT_EQ(world.reshapeFoundation(999, points(box(0, 0, 1000, 1000))), CommitStatus::UnknownFoundation);
 }
 
 TEST(ConstructionWorldTests, RemoveFoundation) {
 	ConstructionWorld world;
-	CommitResult	  base = world.commitFoundation(box(0, 0, 4000, 4000), "wood");
+	CommitResult	  base = world.commitFoundation(points(box(0, 0, 4000, 4000)), "wood");
 	ASSERT_TRUE(base.ok());
 
 	const std::uint64_t before = world.version();
@@ -210,33 +203,33 @@ TEST(ConstructionWorldTests, RemoveFoundation) {
 
 TEST(ConstructionWorldTests, FoundationAtHitMissBoundary) {
 	ConstructionWorld world;
-	CommitResult	  base = world.commitFoundation(box(0, 0, 4000, 4000), "wood");
+	CommitResult	  base = world.commitFoundation(points(box(0, 0, 4000, 4000)), "wood");
 	ASSERT_TRUE(base.ok());
 
-	EXPECT_EQ(world.foundationAt({2000, 2000}), base.id);			 // interior hit
-	EXPECT_EQ(world.foundationAt({9000, 9000}), kInvalidFoundation); // miss
-	EXPECT_EQ(world.foundationAt({0, 2000}), base.id);				 // on boundary edge
+	EXPECT_EQ(world.foundationAt(at({2000, 2000})), base.id);			 // interior hit
+	EXPECT_EQ(world.foundationAt(at({9000, 9000})), kInvalidFoundation); // miss
+	EXPECT_EQ(world.foundationAt(at({0, 2000})), base.id);				 // on boundary edge
 }
 
 TEST(ConstructionWorldTests, APointOnASharedEdgeIsOnBothAndFoundationAtTieBreaksToHighestId) {
 	ConstructionWorld world;
-	CommitResult	  first = world.commitFoundation(box(0, 0, 4000, 4000), "wood");
-	CommitResult	  second = world.commitFoundation(box(4000, 0, 8000, 4000), "stone");
+	CommitResult	  first = world.commitFoundation(points(box(0, 0, 4000, 4000)), "wood");
+	CommitResult	  second = world.commitFoundation(points(box(4000, 0, 8000, 4000)), "stone");
 	ASSERT_TRUE(first.ok());
 	ASSERT_TRUE(second.ok());
 	EXPECT_GT(second.id, first.id);
 
 	// The shared x=4000 edge is a boundary of both; tie-break is the highest id.
-	EXPECT_EQ(world.foundationAt({4000, 2000}), second.id);
-	EXPECT_TRUE(world.isOnFoundation(first.id, {4000, 2000}));
-	EXPECT_TRUE(world.isOnFoundation(second.id, {4000, 2000}));
-	EXPECT_FALSE(world.isOnFoundation(first.id, {4001, 2000}));
-	EXPECT_EQ(world.foundationsAt({4000, 2000}), (std::vector{first.id, second.id}));
-	EXPECT_EQ(world.foundationsAt({4001, 2000}), std::vector{second.id});
-	EXPECT_EQ(world.lowestFoundationAt({4000, 2000}), first.id);
+	EXPECT_EQ(world.foundationAt(at({4000, 2000})), second.id);
+	EXPECT_TRUE(world.isOnFoundation(first.id, at({4000, 2000})));
+	EXPECT_TRUE(world.isOnFoundation(second.id, at({4000, 2000})));
+	EXPECT_FALSE(world.isOnFoundation(first.id, at({4001, 2000})));
+	EXPECT_EQ(world.foundationsAt(at({4000, 2000})), (std::vector{first.id, second.id}));
+	EXPECT_EQ(world.foundationsAt(at({4001, 2000})), std::vector{second.id});
+	EXPECT_EQ(world.lowestFoundationAt(at({4000, 2000})), first.id);
 
 	// A wall vertex is on the foundation its walls are hosted on, wherever it lies.
-	const SegmentCommitResult wall = world.commitSegment({3900, 1000}, {3900, 3000}, "wood", "Standard", first.id, world.version());
+	const SegmentCommitResult wall = world.commitSegment(at({3900, 1000}), at({3900, 3000}), "wood", "Standard", first.id, world.version());
 	ASSERT_TRUE(wall.ok());
 	const auto* end = world.getVertex(world.getSegment(wall.createdSegments.front())->v0);
 	ASSERT_NE(end, nullptr);
@@ -265,29 +258,29 @@ TEST(ConstructionWorldTests, FloorSpeedModifierIsTheTopmostBuiltFloors) {
 	ASSERT_NE(registry.getMaterial("Plain"), nullptr);
 
 	ConstructionWorld  world;
-	const CommitResult first = world.commitFoundation(box(0, 0, 4000, 4000), "Wood");
-	const CommitResult second = world.commitFoundation(box(4000, 0, 8000, 4000), "Plain");
+	const CommitResult first = world.commitFoundation(points(box(0, 0, 4000, 4000)), "Wood");
+	const CommitResult second = world.commitFoundation(points(box(4000, 0, 8000, 4000)), "Plain");
 	ASSERT_TRUE(first.ok());
 	ASSERT_TRUE(second.ok());
-	EXPECT_EQ(world.floorSpeedModifierAt({2.0F, 2.0F}), std::nullopt) << "a blueprint is not floor";
+	EXPECT_EQ(world.floorSpeedModifierAt(ecs::playFramePoint(glm::vec2{2.0F, 2.0F})), std::nullopt) << "a blueprint is not floor";
 
 	ASSERT_TRUE(world.setState(first.id, FoundationState::Built));
-	EXPECT_EQ(world.floorSpeedModifierAt({2.0F, 2.0F}), wood->speedModifier);
-	EXPECT_EQ(world.floorSpeedModifierAt({0.0F, 2.0F}), wood->speedModifier) << "on the outline";
-	EXPECT_EQ(world.floorSpeedModifierAt({9.0F, 9.0F}), std::nullopt) << "off every floor";
-	EXPECT_EQ(world.foundationAt({4000, 2000}), second.id);
-	EXPECT_EQ(world.floorSpeedModifierAt({4.0F, 2.0F}), wood->speedModifier) << "a higher blueprint on the edge is not floor";
+	EXPECT_EQ(world.floorSpeedModifierAt(ecs::playFramePoint(glm::vec2{2.0F, 2.0F})), wood->speedModifier);
+	EXPECT_EQ(world.floorSpeedModifierAt(ecs::playFramePoint(glm::vec2{0.0F, 2.0F})), wood->speedModifier) << "on the outline";
+	EXPECT_EQ(world.floorSpeedModifierAt(ecs::playFramePoint(glm::vec2{9.0F, 9.0F})), std::nullopt) << "off every floor";
+	EXPECT_EQ(world.foundationAt(at({4000, 2000})), second.id);
+	EXPECT_EQ(world.floorSpeedModifierAt(ecs::playFramePoint(glm::vec2{4.0F, 2.0F})), wood->speedModifier) << "a higher blueprint on the edge is not floor";
 
 	// Built on both sides of a shared edge, the higher id answers, whichever material that is.
 	ASSERT_TRUE(world.setState(second.id, FoundationState::Built));
-	EXPECT_EQ(world.floorSpeedModifierAt({4.0F, 2.0F}), 1.0F) << "the higher id is Plain, a floor that leaves the pace alone";
-	const CommitResult third = world.commitFoundation(box(8000, 0, 12000, 4000), "Wood");
+	EXPECT_EQ(world.floorSpeedModifierAt(ecs::playFramePoint(glm::vec2{4.0F, 2.0F})), 1.0F) << "the higher id is Plain, a floor that leaves the pace alone";
+	const CommitResult third = world.commitFoundation(points(box(8000, 0, 12000, 4000)), "Wood");
 	ASSERT_TRUE(third.ok());
 	ASSERT_TRUE(world.setState(third.id, FoundationState::Built));
-	EXPECT_EQ(world.floorSpeedModifierAt({8.0F, 2.0F}), wood->speedModifier) << "the higher id is Wood";
+	EXPECT_EQ(world.floorSpeedModifierAt(ecs::playFramePoint(glm::vec2{8.0F, 2.0F})), wood->speedModifier) << "the higher id is Wood";
 
 	ASSERT_TRUE(world.removeFoundation(first.id));
-	EXPECT_EQ(world.floorSpeedModifierAt({2.0F, 2.0F}), std::nullopt) << "a removed floor";
+	EXPECT_EQ(world.floorSpeedModifierAt(ecs::playFramePoint(glm::vec2{2.0F, 2.0F})), std::nullopt) << "a removed floor";
 	registry.clear();
 }
 
@@ -297,7 +290,7 @@ TEST(ConstructionWorldTests, FloorSpeedModifierIsTheTopmostBuiltFloors) {
 
 TEST(ConstructionWorldTests, SetStateAndEntity) {
 	ConstructionWorld world;
-	CommitResult	  base = world.commitFoundation(box(0, 0, 4000, 4000), "wood");
+	CommitResult	  base = world.commitFoundation(points(box(0, 0, 4000, 4000)), "wood");
 	ASSERT_TRUE(base.ok());
 
 	const std::uint64_t v0 = world.version();
@@ -323,28 +316,28 @@ TEST(ConstructionWorldTests, VersionBumpsOnMutationNotOnQuery) {
 	ConstructionWorld world;
 	EXPECT_EQ(world.version(), 0u);
 
-	CommitResult base = world.commitFoundation(box(0, 0, 4000, 4000), "wood");
+	CommitResult base = world.commitFoundation(points(box(0, 0, 4000, 4000)), "wood");
 	ASSERT_TRUE(base.ok());
 	const std::uint64_t afterCommit = world.version();
 	EXPECT_GT(afterCommit, 0u);
 
 	// Pure queries do not bump the version.
-	(void)world.foundationAt({2000, 2000});
+	(void)world.foundationAt(at({2000, 2000}));
 	(void)world.areaSquareMeters(base.id);
 	(void)world.get(base.id);
 	(void)world.foundations();
 	EXPECT_EQ(world.version(), afterCommit);
 
 	// A rejected commit does not bump the version either.
-	(void)world.commitFoundation(box(1000, 1000, 3000, 3000), "wood"); // overlaps
+	(void)world.commitFoundation(points(box(1000, 1000, 3000, 3000)), "wood"); // overlaps
 	EXPECT_EQ(world.version(), afterCommit);
 }
 
 TEST(ConstructionWorldTests, DeterministicInsertionOrder) {
 	ConstructionWorld world;
-	CommitResult	  a = world.commitFoundation(box(0, 0, 1000, 1000), "wood");
-	CommitResult	  b = world.commitFoundation(box(2000, 0, 3000, 1000), "wood");
-	CommitResult	  c = world.commitFoundation(box(4000, 0, 5000, 1000), "wood");
+	CommitResult	  a = world.commitFoundation(points(box(0, 0, 1000, 1000)), "wood");
+	CommitResult	  b = world.commitFoundation(points(box(2000, 0, 3000, 1000)), "wood");
+	CommitResult	  c = world.commitFoundation(points(box(4000, 0, 5000, 1000)), "wood");
 	ASSERT_TRUE(a.ok());
 	ASSERT_TRUE(b.ok());
 	ASSERT_TRUE(c.ok());
@@ -374,7 +367,7 @@ namespace {
 	// Most wall tests need a foundation to host segments. A generous 100x100 m
 	// box covers every coordinate used below.
 	cw::FoundationId makeHost(ConstructionWorld& world) {
-		CommitResult host = world.commitFoundation(box(-10000, -10000, 100000, 100000), "wood");
+		CommitResult host = world.commitFoundation(points(box(-10000, -10000, 100000, 100000)), "wood");
 		EXPECT_TRUE(host.ok());
 		return host.id;
 	}
@@ -382,7 +375,7 @@ namespace {
 	// Degree (incident-segment count) of the vertex at an exact position, or 0
 	// if there is no vertex there.
 	std::size_t degreeAt(const ConstructionWorld& world, const Vec2i64& pos) {
-		const cw::VertexId vid = world.vertexAt(pos);
+		const cw::VertexId vid = world.vertexAt(at(pos));
 		return vid == kInvalidVertex ? 0u : world.segmentsOfVertex(vid).size();
 	}
 
@@ -396,7 +389,7 @@ TEST(ConstructionWorldWallTests, CommitSegmentCreatesIdsAndVertices) {
 	ConstructionWorld	   world;
 	const cw::FoundationId host = makeHost(world);
 
-	SegmentCommitResult result = world.commitSegment({0, 0}, {4000, 0}, "wood", "thin", host, world.version());
+	SegmentCommitResult result = world.commitSegment(at({0, 0}), at({4000, 0}), "wood", "thin", host, world.version());
 	ASSERT_TRUE(result.ok());
 	EXPECT_NE(result.id, kInvalidSegment);
 
@@ -425,7 +418,7 @@ TEST(ConstructionWorldWallTests, RejectsZeroLength) {
 	const cw::FoundationId host = makeHost(world);
 
 	const std::uint64_t before = world.version();
-	SegmentCommitResult result = world.commitSegment({2000, 2000}, {2000, 2000}, "wood", "thin", host, world.version());
+	SegmentCommitResult result = world.commitSegment(at({2000, 2000}), at({2000, 2000}), "wood", "thin", host, world.version());
 	EXPECT_EQ(result.status, SegmentStatus::ZeroLength);
 	EXPECT_EQ(result.id, kInvalidSegment);
 	EXPECT_EQ(world.segments().size(), 0u);
@@ -434,7 +427,7 @@ TEST(ConstructionWorldWallTests, RejectsZeroLength) {
 
 TEST(ConstructionWorldWallTests, RejectsUnknownHost) {
 	ConstructionWorld	world;
-	SegmentCommitResult result = world.commitSegment({0, 0}, {4000, 0}, "wood", "thin", 999, world.version());
+	SegmentCommitResult result = world.commitSegment(at({0, 0}), at({4000, 0}), "wood", "thin", 999, world.version());
 	EXPECT_EQ(result.status, SegmentStatus::UnknownHost);
 	EXPECT_EQ(world.segments().size(), 0u);
 }
@@ -443,8 +436,8 @@ TEST(ConstructionWorldWallTests, SharedEndpointMergesVertex) {
 	ConstructionWorld	   world;
 	const cw::FoundationId host = makeHost(world);
 
-	SegmentCommitResult first = world.commitSegment({0, 0}, {4000, 0}, "wood", "thin", host, world.version());
-	SegmentCommitResult second = world.commitSegment({4000, 0}, {4000, 4000}, "wood", "thin", host, world.version());
+	SegmentCommitResult first = world.commitSegment(at({0, 0}), at({4000, 0}), "wood", "thin", host, world.version());
+	SegmentCommitResult second = world.commitSegment(at({4000, 0}), at({4000, 4000}), "wood", "thin", host, world.version());
 	ASSERT_TRUE(first.ok());
 	ASSERT_TRUE(second.ok());
 
@@ -458,13 +451,13 @@ TEST(ConstructionWorldWallTests, RejectsExactDuplicate) {
 	ConstructionWorld	   world;
 	const cw::FoundationId host = makeHost(world);
 
-	ASSERT_TRUE(world.commitSegment({0, 0}, {4000, 0}, "wood", "thin", host, world.version()).ok());
+	ASSERT_TRUE(world.commitSegment(at({0, 0}), at({4000, 0}), "wood", "thin", host, world.version()).ok());
 	const std::uint64_t before = world.version();
 
 	// Same endpoints (either order) join the same vertex pair: a duplicate.
-	SegmentCommitResult dupForward = world.commitSegment({0, 0}, {4000, 0}, "stone", "thick", host, world.version());
+	SegmentCommitResult dupForward = world.commitSegment(at({0, 0}), at({4000, 0}), "stone", "thick", host, world.version());
 	EXPECT_EQ(dupForward.status, SegmentStatus::Duplicate);
-	SegmentCommitResult dupReverse = world.commitSegment({4000, 0}, {0, 0}, "stone", "thick", host, world.version());
+	SegmentCommitResult dupReverse = world.commitSegment(at({4000, 0}), at({0, 0}), "stone", "thick", host, world.version());
 	EXPECT_EQ(dupReverse.status, SegmentStatus::Duplicate);
 
 	EXPECT_EQ(world.segments().size(), 1u);
@@ -476,7 +469,7 @@ TEST(ConstructionWorldWallTests, RejectedDuplicateRequiringSplitIsAtomic) {
 	const cw::FoundationId host = makeHost(world);
 
 	// One long base wall (0,0)->(8000,0).
-	SegmentCommitResult base = world.commitSegment({0, 0}, {8000, 0}, "stone", "thick", host, world.version());
+	SegmentCommitResult base = world.commitSegment(at({0, 0}), at({8000, 0}), "stone", "thick", host, world.version());
 	ASSERT_TRUE(base.ok());
 	const cw::SegmentId baseId = base.id;
 
@@ -489,14 +482,14 @@ TEST(ConstructionWorldWallTests, RejectedDuplicateRequiringSplitIsAtomic) {
 	// it would split the base into (0,0)..(4000,0) and (4000,0)..(8000,0). But the
 	// span (0,0)..(4000,0) then duplicates the first half, so the commit creates
 	// nothing and must reject Duplicate -- WITHOUT having performed the split.
-	SegmentCommitResult rejected = world.commitSegment({0, 0}, {4000, 0}, "wood", "thin", host, world.version());
+	SegmentCommitResult rejected = world.commitSegment(at({0, 0}), at({4000, 0}), "wood", "thin", host, world.version());
 	EXPECT_EQ(rejected.status, SegmentStatus::Duplicate);
 	EXPECT_EQ(rejected.id, kInvalidSegment);
 
 	// The split must not have happened: the base segment still exists by its
 	// original id, no new vertex at (4000,0), and counts + version are unchanged.
 	EXPECT_NE(world.getSegment(baseId), nullptr);
-	EXPECT_EQ(world.vertexAt({4000, 0}), kInvalidVertex);
+	EXPECT_EQ(world.vertexAt(at({4000, 0})), kInvalidVertex);
 	EXPECT_EQ(world.segments().size(), beforeSegments);
 	EXPECT_EQ(world.vertices().size(), beforeVertices);
 	EXPECT_EQ(world.version(), beforeVersion);
@@ -512,11 +505,11 @@ TEST(ConstructionWorldWallTests, TJunctionSplitsHostSegment) {
 
 	// Horizontal host wall, then a perpendicular wall whose endpoint lands on its
 	// interior at the midpoint.
-	SegmentCommitResult base = world.commitSegment({0, 0}, {8000, 0}, "stone", "thick", host, world.version());
+	SegmentCommitResult base = world.commitSegment(at({0, 0}), at({8000, 0}), "stone", "thick", host, world.version());
 	ASSERT_TRUE(base.ok());
 	const cw::SegmentId baseId = base.id;
 
-	SegmentCommitResult branch = world.commitSegment({4000, 0}, {4000, 5000}, "wood", "thin", host, world.version());
+	SegmentCommitResult branch = world.commitSegment(at({4000, 0}), at({4000, 5000}), "wood", "thin", host, world.version());
 	ASSERT_TRUE(branch.ok());
 
 	// Three segments: the base split into two halves plus the branch.
@@ -530,8 +523,8 @@ TEST(ConstructionWorldWallTests, TJunctionSplitsHostSegment) {
 	// Both halves carry the original base's material/thickness/host.
 	int halvesFound = 0;
 	for (const cw::WallSegment& s : world.segments()) {
-		const Vec2i64 p0 = world.getVertex(s.v0)->pos;
-		const Vec2i64 p1 = world.getVertex(s.v1)->pos;
+		const Vec2i64 p0 = millimeters(world.getVertex(s.v0)->point);
+		const Vec2i64 p1 = millimeters(world.getVertex(s.v1)->point);
 		const bool	  isHalf = (p0 == Vec2i64(0, 0) && p1 == Vec2i64(4000, 0)) || (p0 == Vec2i64(4000, 0) && p1 == Vec2i64(8000, 0));
 		if (isHalf) {
 			++halvesFound;
@@ -550,10 +543,10 @@ TEST(ConstructionWorldWallTests, NewSegmentSplitsAtExistingVertex) {
 	// A T-stem rising from (4000,0) creates an isolated junction vertex there
 	// (degree 1). Then a horizontal wall drawn straight through that vertex must
 	// split into two halves at it.
-	ASSERT_TRUE(world.commitSegment({4000, 0}, {4000, 5000}, "wood", "thin", host, world.version()).ok());
+	ASSERT_TRUE(world.commitSegment(at({4000, 0}), at({4000, 5000}), "wood", "thin", host, world.version()).ok());
 	EXPECT_EQ(degreeAt(world, {4000, 0}), 1u);
 
-	SegmentCommitResult through = world.commitSegment({0, 0}, {8000, 0}, "stone", "thick", host, world.version());
+	SegmentCommitResult through = world.commitSegment(at({0, 0}), at({8000, 0}), "stone", "thick", host, world.version());
 	ASSERT_TRUE(through.ok());
 
 	// The horizontal wall is two segments (0..4000 and 4000..8000) plus the stem.
@@ -567,10 +560,10 @@ TEST(ConstructionWorldWallTests, RejectsXCrossing) {
 	const cw::FoundationId host = makeHost(world);
 
 	// Two segments whose interiors properly cross at (4000,4000).
-	ASSERT_TRUE(world.commitSegment({0, 4000}, {8000, 4000}, "wood", "thin", host, world.version()).ok());
+	ASSERT_TRUE(world.commitSegment(at({0, 4000}), at({8000, 4000}), "wood", "thin", host, world.version()).ok());
 	const std::uint64_t before = world.version();
 
-	SegmentCommitResult crossing = world.commitSegment({4000, 0}, {4000, 8000}, "wood", "thin", host, world.version());
+	SegmentCommitResult crossing = world.commitSegment(at({4000, 0}), at({4000, 8000}), "wood", "thin", host, world.version());
 	EXPECT_EQ(crossing.status, SegmentStatus::XCrossing);
 	EXPECT_EQ(crossing.id, kInvalidSegment);
 	EXPECT_EQ(world.segments().size(), 1u);
@@ -600,8 +593,8 @@ namespace {
 			if (s == nullptr) {
 				continue;
 			}
-			const Vec2i64 a = world.getVertex(s->v0)->pos;
-			const Vec2i64 b = world.getVertex(s->v1)->pos;
+			const Vec2i64 a = millimeters(world.getVertex(s->v0)->point);
+			const Vec2i64 b = millimeters(world.getVertex(s->v1)->point);
 			if ((a == p0 && b == p1) || (a == p1 && b == p0)) {
 				return true;
 			}
@@ -615,7 +608,7 @@ TEST(ConstructionWorldWallTests, ReportsSingleCreatedSegmentForSimpleCommit) {
 	ConstructionWorld	   world;
 	const cw::FoundationId host = makeHost(world);
 
-	SegmentCommitResult r = world.commitSegment({0, 0}, {4000, 0}, "wood", "thin", host, world.version());
+	SegmentCommitResult r = world.commitSegment(at({0, 0}), at({4000, 0}), "wood", "thin", host, world.version());
 	ASSERT_TRUE(r.ok());
 	ASSERT_EQ(r.createdSegments.size(), 1u);
 	EXPECT_TRUE(isLiveSegment(world, r.createdSegments.front()));
@@ -629,9 +622,9 @@ TEST(ConstructionWorldWallTests, ReportsBothSegmentsWhenSpanCrossesExistingVerte
 	// A stem creates an isolated junction vertex at (4000,0). A horizontal wall
 	// drawn straight through it splits into two new segments at that vertex; both
 	// must be reported so each gets its own entity.
-	ASSERT_TRUE(world.commitSegment({4000, 0}, {4000, 5000}, "wood", "thin", host, world.version()).ok());
+	ASSERT_TRUE(world.commitSegment(at({4000, 0}), at({4000, 5000}), "wood", "thin", host, world.version()).ok());
 
-	SegmentCommitResult through = world.commitSegment({0, 0}, {8000, 0}, "stone", "thick", host, world.version());
+	SegmentCommitResult through = world.commitSegment(at({0, 0}), at({8000, 0}), "stone", "thick", host, world.version());
 	ASSERT_TRUE(through.ok());
 
 	ASSERT_EQ(through.createdSegments.size(), 2u);
@@ -651,11 +644,11 @@ TEST(ConstructionWorldWallTests, ReportsSplitHalvesAndNewSegmentForTJunction) {
 	// A long base wall; then a branch whose endpoint lands on the base interior.
 	// The commit splits the base into two halves AND adds the branch: three new
 	// segments, all reported (the base's old id and its entity are orphaned).
-	SegmentCommitResult base = world.commitSegment({0, 0}, {8000, 0}, "stone", "thick", host, world.version());
+	SegmentCommitResult base = world.commitSegment(at({0, 0}), at({8000, 0}), "stone", "thick", host, world.version());
 	ASSERT_TRUE(base.ok());
 	const cw::SegmentId baseId = base.id;
 
-	SegmentCommitResult branch = world.commitSegment({4000, 0}, {4000, 5000}, "wood", "thin", host, world.version());
+	SegmentCommitResult branch = world.commitSegment(at({4000, 0}), at({4000, 5000}), "wood", "thin", host, world.version());
 	ASSERT_TRUE(branch.ok());
 
 	// The two split halves plus the branch == three created segments.
@@ -682,7 +675,7 @@ TEST(ConstructionWorldWallTests, OpeningsReattachByParamRangeAcrossSplit) {
 	ConstructionWorld	   world;
 	const cw::FoundationId host = makeHost(world);
 
-	SegmentCommitResult base = world.commitSegment({0, 0}, {8000, 0}, "stone", "thick", host, world.version());
+	SegmentCommitResult base = world.commitSegment(at({0, 0}), at({8000, 0}), "stone", "thick", host, world.version());
 	ASSERT_TRUE(base.ok());
 
 	// Two openings: one in each half once the segment is split at t=0.5.
@@ -692,15 +685,15 @@ TEST(ConstructionWorldWallTests, OpeningsReattachByParamRangeAcrossSplit) {
 	ASSERT_NE(high, kInvalidOpening);
 
 	// Split at the midpoint (param 0.5 along the 8 m base).
-	ASSERT_TRUE(world.commitSegment({4000, 0}, {4000, 5000}, "wood", "thin", host, world.version()).ok());
+	ASSERT_TRUE(world.commitSegment(at({4000, 0}), at({4000, 5000}), "wood", "thin", host, world.version()).ok());
 
 	// The low opening (t=0.25) maps to the first half (0..4000), rescaled to 0.5.
 	const cw::Opening* lowAfter = world.getOpening(low);
 	ASSERT_NE(lowAfter, nullptr);
 	const cw::WallSegment* lowSeg = world.getSegment(lowAfter->segment);
 	ASSERT_NE(lowSeg, nullptr);
-	EXPECT_EQ(world.getVertex(lowSeg->v0)->pos, Vec2i64(0, 0));
-	EXPECT_EQ(world.getVertex(lowSeg->v1)->pos, Vec2i64(4000, 0));
+	EXPECT_EQ(millimeters(world.getVertex(lowSeg->v0)->point), Vec2i64(0, 0));
+	EXPECT_EQ(millimeters(world.getVertex(lowSeg->v1)->point), Vec2i64(4000, 0));
 	EXPECT_FLOAT_EQ(lowAfter->t, 0.5F);
 
 	// The high opening (t=0.75) maps to the second half (4000..8000), rescaled to
@@ -709,8 +702,8 @@ TEST(ConstructionWorldWallTests, OpeningsReattachByParamRangeAcrossSplit) {
 	ASSERT_NE(highAfter, nullptr);
 	const cw::WallSegment* highSeg = world.getSegment(highAfter->segment);
 	ASSERT_NE(highSeg, nullptr);
-	EXPECT_EQ(world.getVertex(highSeg->v0)->pos, Vec2i64(4000, 0));
-	EXPECT_EQ(world.getVertex(highSeg->v1)->pos, Vec2i64(8000, 0));
+	EXPECT_EQ(millimeters(world.getVertex(highSeg->v0)->point), Vec2i64(4000, 0));
+	EXPECT_EQ(millimeters(world.getVertex(highSeg->v1)->point), Vec2i64(8000, 0));
 	EXPECT_FLOAT_EQ(highAfter->t, 0.5F);
 }
 
@@ -718,13 +711,13 @@ TEST(ConstructionWorldWallTests, SplitKeepsOpeningThickness) {
 	ConstructionWorld	   world;
 	const cw::FoundationId host = makeHost(world);
 
-	SegmentCommitResult base = world.commitSegment({0, 0}, {8000, 0}, "stone", "thick", host, world.version());
+	SegmentCommitResult base = world.commitSegment(at({0, 0}), at({8000, 0}), "stone", "thick", host, world.version());
 	ASSERT_TRUE(base.ok());
 	const cw::OpeningId low = world.addOpening(base.id, 0.25F, "door", "wood", "Thin");
 	const cw::OpeningId high = world.addOpening(base.id, 0.75F, "window", "glass", "Thick");
 	ASSERT_EQ(world.getOpening(low)->thicknessPreset, "Thin");
 
-	ASSERT_TRUE(world.commitSegment({4000, 0}, {4000, 5000}, "wood", "thin", host, world.version()).ok());
+	ASSERT_TRUE(world.commitSegment(at({4000, 0}), at({4000, 5000}), "wood", "thin", host, world.version()).ok());
 
 	// Each is on its own half of the split wall, with the thickness it was placed with.
 	ASSERT_NE(world.getOpening(low), nullptr);
@@ -739,11 +732,11 @@ TEST(ConstructionWorldWallTests, SplitClearsOldSegmentEntity) {
 	ConstructionWorld	   world;
 	const cw::FoundationId host = makeHost(world);
 
-	SegmentCommitResult base = world.commitSegment({0, 0}, {8000, 0}, "stone", "thick", host, world.version());
+	SegmentCommitResult base = world.commitSegment(at({0, 0}), at({8000, 0}), "stone", "thick", host, world.version());
 	ASSERT_TRUE(base.ok());
 	ASSERT_TRUE(world.setSegmentEntity(base.id, ecs::makeEntityID(42, 1)));
 
-	ASSERT_TRUE(world.commitSegment({4000, 0}, {4000, 5000}, "wood", "thin", host, world.version()).ok());
+	ASSERT_TRUE(world.commitSegment(at({4000, 0}), at({4000, 5000}), "wood", "thin", host, world.version()).ok());
 
 	// The old segment id no longer resolves; its entity is not carried onto
 	// either half (both halves start with kInvalidEntity for the caller to wire).
@@ -761,19 +754,19 @@ TEST(ConstructionWorldWallTests, SegmentAtHitMissAndRadiusBoundary) {
 	ConstructionWorld	   world;
 	const cw::FoundationId host = makeHost(world);
 
-	SegmentCommitResult seg = world.commitSegment({0, 0}, {8000, 0}, "wood", "thin", host, world.version());
+	SegmentCommitResult seg = world.commitSegment(at({0, 0}), at({8000, 0}), "wood", "thin", host, world.version());
 	ASSERT_TRUE(seg.ok());
 
 	// On the centerline: hit at any radius.
-	EXPECT_EQ(world.segmentAt({4000, 0}, 100), seg.id);
+	EXPECT_EQ(world.segmentAt(at({4000, 0}), 100), seg.id);
 	// 200 mm off, radius 300: within tolerance, hit.
-	EXPECT_EQ(world.segmentAt({4000, 200}, 300), seg.id);
+	EXPECT_EQ(world.segmentAt(at({4000, 200}), 300), seg.id);
 	// 200 mm off, radius 100: outside tolerance, miss.
-	EXPECT_EQ(world.segmentAt({4000, 200}, 100), kInvalidSegment);
+	EXPECT_EQ(world.segmentAt(at({4000, 200}), 100), kInvalidSegment);
 	// Exactly at the radius boundary: at-threshold passes (<=).
-	EXPECT_EQ(world.segmentAt({4000, 200}, 200), seg.id);
+	EXPECT_EQ(world.segmentAt(at({4000, 200}), 200), seg.id);
 	// Far away: miss.
-	EXPECT_EQ(world.segmentAt({4000, 5000}, 300), kInvalidSegment);
+	EXPECT_EQ(world.segmentAt(at({4000, 5000}), 300), kInvalidSegment);
 }
 
 TEST(ConstructionWorldWallTests, SegmentAtTieBreaksToHighestId) {
@@ -782,13 +775,13 @@ TEST(ConstructionWorldWallTests, SegmentAtTieBreaksToHighestId) {
 
 	// Two parallel segments equidistant (500 mm each) from y=500: tie-break to the
 	// higher id (committed second).
-	SegmentCommitResult lower = world.commitSegment({0, 0}, {8000, 0}, "wood", "thin", host, world.version());
-	SegmentCommitResult upper = world.commitSegment({0, 1000}, {8000, 1000}, "wood", "thin", host, world.version());
+	SegmentCommitResult lower = world.commitSegment(at({0, 0}), at({8000, 0}), "wood", "thin", host, world.version());
+	SegmentCommitResult upper = world.commitSegment(at({0, 1000}), at({8000, 1000}), "wood", "thin", host, world.version());
 	ASSERT_TRUE(lower.ok());
 	ASSERT_TRUE(upper.ok());
 	EXPECT_GT(upper.id, lower.id);
 
-	EXPECT_EQ(world.segmentAt({4000, 500}, 600), upper.id);
+	EXPECT_EQ(world.segmentAt(at({4000, 500}), 600), upper.id);
 }
 
 // ============================================================================
@@ -799,8 +792,8 @@ TEST(ConstructionWorldWallTests, RemoveSegmentCleansAdjacencyAndOrphans) {
 	ConstructionWorld	   world;
 	const cw::FoundationId host = makeHost(world);
 
-	SegmentCommitResult a = world.commitSegment({0, 0}, {4000, 0}, "wood", "thin", host, world.version());
-	SegmentCommitResult b = world.commitSegment({4000, 0}, {4000, 4000}, "wood", "thin", host, world.version());
+	SegmentCommitResult a = world.commitSegment(at({0, 0}), at({4000, 0}), "wood", "thin", host, world.version());
+	SegmentCommitResult b = world.commitSegment(at({4000, 0}), at({4000, 4000}), "wood", "thin", host, world.version());
 	ASSERT_TRUE(a.ok());
 	ASSERT_TRUE(b.ok());
 	ASSERT_EQ(world.vertices().size(), 3u);
@@ -812,7 +805,7 @@ TEST(ConstructionWorldWallTests, RemoveSegmentCleansAdjacencyAndOrphans) {
 	// Segment a is gone; its lone endpoint (0,0) is now orphaned and pruned. The
 	// shared vertex (4000,0) survives (still held by b) and drops to degree 1.
 	EXPECT_EQ(world.getSegment(a.id), nullptr);
-	EXPECT_EQ(world.vertexAt({0, 0}), kInvalidVertex);
+	EXPECT_EQ(world.vertexAt(at({0, 0})), kInvalidVertex);
 	EXPECT_EQ(degreeAt(world, {4000, 0}), 1u);
 	EXPECT_EQ(world.vertices().size(), 2u);
 
@@ -824,7 +817,7 @@ TEST(ConstructionWorldWallTests, RemoveSegmentDropsItsOpenings) {
 	ConstructionWorld	   world;
 	const cw::FoundationId host = makeHost(world);
 
-	SegmentCommitResult seg = world.commitSegment({0, 0}, {4000, 0}, "wood", "thin", host, world.version());
+	SegmentCommitResult seg = world.commitSegment(at({0, 0}), at({4000, 0}), "wood", "thin", host, world.version());
 	ASSERT_TRUE(seg.ok());
 	cw::OpeningId opening = world.addOpening(seg.id, 0.5F, "door", "wood", "Regular");
 	ASSERT_NE(opening, kInvalidOpening);
@@ -839,7 +832,7 @@ TEST(ConstructionWorldWallTests, RemoveSegmentSurfacesOpeningEntitiesForDespawn)
 	ConstructionWorld	   world;
 	const cw::FoundationId host = makeHost(world);
 
-	SegmentCommitResult seg = world.commitSegment({0, 0}, {4000, 0}, "wood", "thin", host, world.version());
+	SegmentCommitResult seg = world.commitSegment(at({0, 0}), at({4000, 0}), "wood", "thin", host, world.version());
 	ASSERT_TRUE(seg.ok());
 	const cw::OpeningId linked = world.addOpening(seg.id, 0.4F, "door", "wood", "Regular");
 	const cw::OpeningId unlinked = world.addOpening(seg.id, 0.7F, "window", "wood", "Regular");
@@ -861,14 +854,14 @@ TEST(ConstructionWorldWallTests, SegmentsOnFoundationReturnsHostedInStableOrder)
 	ConstructionWorld world;
 	// Two non-overlapping host foundations and a freestanding (host=0) wall.
 	const cw::FoundationId hostA = makeHost(world);
-	CommitResult		   b = world.commitFoundation(box(200000, 0, 240000, 40000), "wood");
+	CommitResult		   b = world.commitFoundation(points(box(200000, 0, 240000, 40000)), "wood");
 	ASSERT_TRUE(b.ok());
 	const cw::FoundationId hostB = b.id;
 
-	SegmentCommitResult a0 = world.commitSegment({0, 0}, {4000, 0}, "wood", "thin", hostA, world.version());
-	SegmentCommitResult a1 = world.commitSegment({4000, 0}, {4000, 4000}, "wood", "thin", hostA, world.version());
-	SegmentCommitResult onB = world.commitSegment({201000, 1000}, {205000, 1000}, "wood", "thin", hostB, world.version());
-	SegmentCommitResult free = world.commitSegment({0, 20000}, {4000, 20000}, "wood", "thin", kInvalidFoundation, world.version());
+	SegmentCommitResult a0 = world.commitSegment(at({0, 0}), at({4000, 0}), "wood", "thin", hostA, world.version());
+	SegmentCommitResult a1 = world.commitSegment(at({4000, 0}), at({4000, 4000}), "wood", "thin", hostA, world.version());
+	SegmentCommitResult onB = world.commitSegment(at({201000, 1000}), at({205000, 1000}), "wood", "thin", hostB, world.version());
+	SegmentCommitResult free = world.commitSegment(at({0, 20000}), at({4000, 20000}), "wood", "thin", kInvalidFoundation, world.version());
 	ASSERT_TRUE(a0.ok());
 	ASSERT_TRUE(a1.ok());
 	ASSERT_TRUE(onB.ok());
@@ -902,7 +895,7 @@ TEST(ConstructionWorldWallTests, SegmentsOnFoundationReturnsHostedInStableOrder)
 TEST(ConstructionWorldWallTests, SegmentStateAndEntityMutators) {
 	ConstructionWorld	   world;
 	const cw::FoundationId host = makeHost(world);
-	SegmentCommitResult	   seg = world.commitSegment({0, 0}, {4000, 0}, "wood", "thin", host, world.version());
+	SegmentCommitResult	   seg = world.commitSegment(at({0, 0}), at({4000, 0}), "wood", "thin", host, world.version());
 	ASSERT_TRUE(seg.ok());
 
 	const std::uint64_t v0 = world.version();
@@ -925,23 +918,23 @@ TEST(ConstructionWorldWallTests, VersionBumpsOnWallMutationNotOnQuery) {
 	const cw::FoundationId host = makeHost(world);
 
 	const std::uint64_t v0 = world.version();
-	SegmentCommitResult seg = world.commitSegment({0, 0}, {4000, 0}, "wood", "thin", host, world.version());
+	SegmentCommitResult seg = world.commitSegment(at({0, 0}), at({4000, 0}), "wood", "thin", host, world.version());
 	ASSERT_TRUE(seg.ok());
 	const std::uint64_t afterCommit = world.version();
 	EXPECT_GT(afterCommit, v0);
 
 	// Pure wall queries do not bump the version.
-	(void)world.segmentAt({2000, 0}, 100);
-	(void)world.vertexAt({0, 0});
+	(void)world.segmentAt(at({2000, 0}), 100);
+	(void)world.vertexAt(at({0, 0}));
 	(void)world.getSegment(seg.id);
-	(void)world.getVertex(world.vertexAt({0, 0}));
-	(void)world.segmentsOfVertex(world.vertexAt({0, 0}));
+	(void)world.getVertex(world.vertexAt(at({0, 0})));
+	(void)world.segmentsOfVertex(world.vertexAt(at({0, 0})));
 	(void)world.segments();
 	(void)world.vertices();
 	EXPECT_EQ(world.version(), afterCommit);
 
 	// A rejected commit (zero-length) does not bump either.
-	(void)world.commitSegment({1000, 0}, {1000, 0}, "wood", "thin", host, world.version());
+	(void)world.commitSegment(at({1000, 0}), at({1000, 0}), "wood", "thin", host, world.version());
 	EXPECT_EQ(world.version(), afterCommit);
 
 	// addOpening bumps; split (a real commit) bumps.
@@ -954,9 +947,9 @@ TEST(ConstructionWorldWallTests, DeterministicIterationAcrossInsertionOrders) {
 	ConstructionWorld	   world;
 	const cw::FoundationId host = makeHost(world);
 
-	SegmentCommitResult a = world.commitSegment({0, 0}, {1000, 0}, "wood", "thin", host, world.version());
-	SegmentCommitResult b = world.commitSegment({2000, 0}, {3000, 0}, "wood", "thin", host, world.version());
-	SegmentCommitResult c = world.commitSegment({4000, 0}, {5000, 0}, "wood", "thin", host, world.version());
+	SegmentCommitResult a = world.commitSegment(at({0, 0}), at({1000, 0}), "wood", "thin", host, world.version());
+	SegmentCommitResult b = world.commitSegment(at({2000, 0}), at({3000, 0}), "wood", "thin", host, world.version());
+	SegmentCommitResult c = world.commitSegment(at({4000, 0}), at({5000, 0}), "wood", "thin", host, world.version());
 	ASSERT_TRUE(a.ok());
 	ASSERT_TRUE(b.ok());
 	ASSERT_TRUE(c.ok());
@@ -983,7 +976,7 @@ TEST(ConstructionWorldWallTests, FoundationAndWallIdSpacesAreIndependent) {
 
 	// First segment gets SegmentId 1 even though FoundationId 1 is already taken:
 	// separate counters, separate id spaces.
-	SegmentCommitResult seg = world.commitSegment({0, 0}, {4000, 0}, "wood", "thin", host, world.version());
+	SegmentCommitResult seg = world.commitSegment(at({0, 0}), at({4000, 0}), "wood", "thin", host, world.version());
 	ASSERT_TRUE(seg.ok());
 	EXPECT_EQ(seg.id, 1u);
 	EXPECT_EQ(host, 1u);
@@ -996,7 +989,7 @@ TEST(ConstructionWorldWallTests, FoundationAndWallIdSpacesAreIndependent) {
 namespace {
 
 	cw::FoundationId builtBox(ConstructionWorld& world, std::int64_t x0, std::int64_t y0, std::int64_t x1, std::int64_t y1) {
-		const CommitResult r = world.commitFoundation(box(x0, y0, x1, y1), "Stone");
+		const CommitResult r = world.commitFoundation(points(box(x0, y0, x1, y1)), "Stone");
 		EXPECT_TRUE(r.ok());
 		world.setState(r.id, FoundationState::Built);
 		return r.id;
@@ -1008,7 +1001,7 @@ TEST(ConstructionWorldExtensionTests, CommitExtensionTakesTargetMaterialAndLinks
 	ConstructionWorld	   world;
 	const cw::FoundationId target = builtBox(world, 0, 0, 4000, 4000);
 
-	const CommitResult ext = world.commitExtension(target, box(4000, 0, 7000, 4000));
+	const CommitResult ext = world.commitExtension(target, points(box(4000, 0, 7000, 4000)));
 	ASSERT_TRUE(ext.ok());
 	const FoundationRecord* record = world.get(ext.id);
 	ASSERT_NE(record, nullptr);
@@ -1026,13 +1019,13 @@ TEST(ConstructionWorldExtensionTests, PlacementOrderIsTheVersionAPlacementBegan)
 
 	// An extension is a placement of its own; an edit in place and a merge are not.
 	std::uint64_t	   before = world.version();
-	const CommitResult ext = world.commitExtension(target, box(4000, 0, 7000, 4000));
+	const CommitResult ext = world.commitExtension(target, points(box(4000, 0, 7000, 4000)));
 	ASSERT_TRUE(ext.ok());
 	EXPECT_EQ(world.get(ext.id)->placementOrder, before);
 	before = world.version();
-	const CommitResult shed = world.commitFoundation(box(0, 10000, 3000, 13000), "Wood");
+	const CommitResult shed = world.commitFoundation(points(box(0, 10000, 3000, 13000)), "Wood");
 	EXPECT_EQ(world.get(shed.id)->placementOrder, before);
-	ASSERT_EQ(world.reshapeFoundation(shed.id, box(0, 10000, 5000, 13000)), CommitStatus::Ok);
+	ASSERT_EQ(world.reshapeFoundation(shed.id, points(box(0, 10000, 5000, 13000))), CommitStatus::Ok);
 	EXPECT_EQ(world.get(shed.id)->placementOrder, before);
 	world.setState(ext.id, FoundationState::Built);
 	ASSERT_EQ(world.mergeExtension(ext.id), CommitStatus::Ok);
@@ -1043,11 +1036,11 @@ TEST(ConstructionWorldExtensionTests, PlacementOrderIsTheVersionAPlacementBegan)
 	constexpr std::uint64_t kStub = 7;
 	constexpr std::uint64_t kChain = 40;
 	constexpr std::uint64_t kTee = 60;
-	ASSERT_TRUE(world.commitSegment({10000, 0}, {10000, 3000}, "Wood", "Standard", kInvalidFoundation, kStub).ok());
+	ASSERT_TRUE(world.commitSegment(at({10000, 0}), at({10000, 3000}), "Wood", "Standard", kInvalidFoundation, kStub).ok());
 	// Drawn through the stub's vertex, so split there: both pieces are the chain's.
-	const SegmentCommitResult through = world.commitSegment({8000, 0}, {14000, 0}, "Wood", "Standard", kInvalidFoundation, kChain);
+	const SegmentCommitResult through = world.commitSegment(at({8000, 0}), at({14000, 0}), "Wood", "Standard", kInvalidFoundation, kChain);
 	ASSERT_EQ(through.createdSegments.size(), 2U);
-	const SegmentCommitResult onward = world.commitSegment({14000, 0}, {14000, 4000}, "Wood", "Standard", kInvalidFoundation, kChain);
+	const SegmentCommitResult onward = world.commitSegment(at({14000, 0}), at({14000, 4000}), "Wood", "Standard", kInvalidFoundation, kChain);
 	ASSERT_TRUE(onward.ok());
 	for (const cw::SegmentId id : through.createdSegments) {
 		EXPECT_EQ(world.getSegment(id)->placementOrder, kChain);
@@ -1056,42 +1049,42 @@ TEST(ConstructionWorldExtensionTests, PlacementOrderIsTheVersionAPlacementBegan)
 	EXPECT_EQ(world.getSegment(world.segments().front().id)->placementOrder, kStub);
 
 	// A T-junction's split halves keep the split segment's order; the new segment takes its own.
-	const SegmentCommitResult tee = world.commitSegment({12000, -2000}, {12000, 0}, "Wood", "Standard", kInvalidFoundation, kTee);
+	const SegmentCommitResult tee = world.commitSegment(at({12000, -2000}), at({12000, 0}), "Wood", "Standard", kInvalidFoundation, kTee);
 	ASSERT_EQ(tee.createdSegments.size(), 3U);
 	for (const cw::SegmentId id : tee.createdSegments) {
-		const bool split = world.getSegment(id)->v0 != world.vertexAt({12000, -2000}) && world.getSegment(id)->v1 != world.vertexAt({12000, -2000});
+		const bool split = world.getSegment(id)->v0 != world.vertexAt(at({12000, -2000})) && world.getSegment(id)->v1 != world.vertexAt(at({12000, -2000}));
 		EXPECT_EQ(world.getSegment(id)->placementOrder, split ? kChain : kTee) << id;
 	}
 }
 
 TEST(ConstructionWorldExtensionTests, CommitExtensionRejectsBlueprintUnknownAndSecondPending) {
 	ConstructionWorld  world;
-	const CommitResult blueprint = world.commitFoundation(box(0, 0, 4000, 4000), "Wood");
+	const CommitResult blueprint = world.commitFoundation(points(box(0, 0, 4000, 4000)), "Wood");
 	ASSERT_TRUE(blueprint.ok());
-	EXPECT_EQ(world.commitExtension(blueprint.id, box(4000, 0, 7000, 4000)).status, CommitStatus::TargetNotBuilt);
-	EXPECT_EQ(world.commitExtension(999, box(4000, 0, 7000, 4000)).status, CommitStatus::UnknownFoundation);
+	EXPECT_EQ(world.commitExtension(blueprint.id, points(box(4000, 0, 7000, 4000))).status, CommitStatus::TargetNotBuilt);
+	EXPECT_EQ(world.commitExtension(999, points(box(4000, 0, 7000, 4000))).status, CommitStatus::UnknownFoundation);
 
 	const cw::FoundationId target = builtBox(world, 20000, 0, 24000, 4000);
-	ASSERT_TRUE(world.commitExtension(target, box(24000, 0, 27000, 4000)).ok());
-	EXPECT_EQ(world.commitExtension(target, box(20000, 4000, 24000, 7000)).status, CommitStatus::ExtensionPending);
+	ASSERT_TRUE(world.commitExtension(target, points(box(24000, 0, 27000, 4000))).ok());
+	EXPECT_EQ(world.commitExtension(target, points(box(20000, 4000, 24000, 7000))).status, CommitStatus::ExtensionPending);
 }
 
 TEST(ConstructionWorldExtensionTests, CommitExtensionRejectsDisjointAndOverlapWithOthers) {
 	ConstructionWorld	   world;
 	const cw::FoundationId target = builtBox(world, 0, 0, 4000, 4000);
-	EXPECT_EQ(world.commitExtension(target, box(6000, 0, 9000, 4000)).status, CommitStatus::BooleanDisjoint);
+	EXPECT_EQ(world.commitExtension(target, points(box(6000, 0, 9000, 4000))).status, CommitStatus::BooleanDisjoint);
 
-	ASSERT_TRUE(world.commitFoundation(box(0, 6000, 4000, 9000), "Wood").ok());
-	EXPECT_EQ(world.commitExtension(target, box(0, 4000, 4000, 7000)).status, CommitStatus::OverlapsExisting);
+	ASSERT_TRUE(world.commitFoundation(points(box(0, 6000, 4000, 9000)), "Wood").ok());
+	EXPECT_EQ(world.commitExtension(target, points(box(0, 4000, 4000, 7000))).status, CommitStatus::OverlapsExisting);
 	EXPECT_EQ(world.pendingExtensionOf(target), kInvalidFoundation);
 }
 
 TEST(ConstructionWorldExtensionTests, MergeUnionsRingRehostsWallsAndRemovesExtension) {
 	ConstructionWorld	   world;
 	const cw::FoundationId target = builtBox(world, 0, 0, 4000, 4000);
-	const CommitResult	   ext = world.commitExtension(target, box(4000, 0, 7000, 4000));
+	const CommitResult	   ext = world.commitExtension(target, points(box(4000, 0, 7000, 4000)));
 	ASSERT_TRUE(ext.ok());
-	const SegmentCommitResult wall = world.commitSegment({4500, 1000}, {6500, 1000}, "Stone", "Standard", ext.id, world.version());
+	const SegmentCommitResult wall = world.commitSegment(at({4500, 1000}), at({6500, 1000}), "Stone", "Standard", ext.id, world.version());
 	ASSERT_TRUE(wall.ok());
 
 	EXPECT_EQ(world.mergeExtension(ext.id), CommitStatus::ExtensionNotBuilt);
@@ -1117,7 +1110,7 @@ TEST(ConstructionWorldExtensionTests, MergeRejectsOrdinaryFoundation) {
 TEST(ConstructionWorldExtensionTests, RemovingTargetDetachesExtension) {
 	ConstructionWorld	   world;
 	const cw::FoundationId target = builtBox(world, 0, 0, 4000, 4000);
-	const CommitResult	   ext = world.commitExtension(target, box(4000, 0, 7000, 4000));
+	const CommitResult	   ext = world.commitExtension(target, points(box(4000, 0, 7000, 4000)));
 	ASSERT_TRUE(ext.ok());
 
 	ASSERT_TRUE(world.removeFoundation(target));
@@ -1141,55 +1134,55 @@ TEST(ConstructionWorldRemovalTests, CommitKeepsTheOutlineUntilTheRemovalComplete
 	ConstructionWorld			  world;
 	const cw::FoundationId		  target = builtBox(world, 0, 0, 4000, 4000);
 	const auto					  before = world.version();
-	const cw::RemovalCommitResult removal = world.commitRemoval(target, kCornerPiece, kCornerOutline);
+	const cw::RemovalCommitResult removal = world.commitRemoval(target, points(kCornerPiece), points(kCornerOutline));
 	ASSERT_TRUE(removal.ok());
 	EXPECT_GT(world.version(), before);
 	EXPECT_EQ(world.pendingRemovalOf(target), removal.id);
 	EXPECT_FLOAT_EQ(world.areaSquareMeters(target), 16.0F) << "the floor stays whole while the order is pending";
-	EXPECT_EQ(world.removalAt({3500, 1000}), removal.id);
-	EXPECT_EQ(world.removalAt({2000, 1000}), cw::kInvalidRemoval);
-	EXPECT_EQ(world.removalAt({3000, 1000}), cw::kInvalidRemoval) << "on the cut line";
-	EXPECT_EQ(world.removalMeeting(box(2500, 500, 3500, 1500)), removal.id);
-	EXPECT_EQ(world.removalMeeting(box(2000, 500, 3000, 1500)), cw::kInvalidRemoval) << "flush along the cut line";
+	EXPECT_EQ(world.removalAt(at({3500, 1000})), removal.id);
+	EXPECT_EQ(world.removalAt(at({2000, 1000})), cw::kInvalidRemoval);
+	EXPECT_EQ(world.removalAt(at({3000, 1000})), cw::kInvalidRemoval) << "on the cut line";
+	EXPECT_EQ(world.removalMeeting(points(box(2500, 500, 3500, 1500))), removal.id);
+	EXPECT_EQ(world.removalMeeting(points(box(2000, 500, 3000, 1500))), cw::kInvalidRemoval) << "flush along the cut line";
 
 	ASSERT_EQ(world.completeRemoval(removal.id), CommitStatus::Ok);
 	EXPECT_EQ(world.pendingRemovalOf(target), cw::kInvalidRemoval);
 	EXPECT_EQ(world.getRemoval(removal.id), nullptr);
-	EXPECT_EQ(world.get(target)->ring, kCornerOutline);
+	EXPECT_EQ(millimeters(world.get(target)->ring), kCornerOutline);
 	EXPECT_FLOAT_EQ(world.areaSquareMeters(target) + 2.0F, 16.0F) << "the areas sum to the whole";
 	EXPECT_EQ(world.completeRemoval(removal.id), CommitStatus::UnknownRemoval);
 }
 
 TEST(ConstructionWorldRemovalTests, CommitRefusesAnUnbuiltOrBusyTargetAndABadOutline) {
 	ConstructionWorld  world;
-	const CommitResult blueprint = world.commitFoundation(box(10000, 0, 14000, 4000), "Stone");
+	const CommitResult blueprint = world.commitFoundation(points(box(10000, 0, 14000, 4000)), "Stone");
 	ASSERT_TRUE(blueprint.ok());
-	EXPECT_EQ(world.commitRemoval(blueprint.id, kCornerPiece, kCornerOutline).status, CommitStatus::TargetNotBuilt);
-	EXPECT_EQ(world.commitRemoval(999, kCornerPiece, kCornerOutline).status, CommitStatus::UnknownFoundation);
+	EXPECT_EQ(world.commitRemoval(blueprint.id, points(kCornerPiece), points(kCornerOutline)).status, CommitStatus::TargetNotBuilt);
+	EXPECT_EQ(world.commitRemoval(999, points(kCornerPiece), points(kCornerOutline)).status, CommitStatus::UnknownFoundation);
 
 	const cw::FoundationId target = builtBox(world, 0, 0, 4000, 4000);
 	const Ring			   bowtie{{0, 0}, {4000, 4000}, {4000, 0}, {0, 4000}};
-	EXPECT_EQ(world.commitRemoval(target, kCornerPiece, bowtie).status, CommitStatus::NotSimple);
+	EXPECT_EQ(world.commitRemoval(target, points(kCornerPiece), points(bowtie)).status, CommitStatus::NotSimple);
 
-	ASSERT_TRUE(world.commitRemoval(target, kCornerPiece, kCornerOutline).ok());
-	EXPECT_EQ(world.commitRemoval(target, kCornerPiece, kCornerOutline).status, CommitStatus::RemovalPending) << "one at a time";
-	EXPECT_EQ(world.commitExtension(target, box(4000, 2000, 7000, 4000)).status, CommitStatus::RemovalPending)
+	ASSERT_TRUE(world.commitRemoval(target, points(kCornerPiece), points(kCornerOutline)).ok());
+	EXPECT_EQ(world.commitRemoval(target, points(kCornerPiece), points(kCornerOutline)).status, CommitStatus::RemovalPending) << "one at a time";
+	EXPECT_EQ(world.commitExtension(target, points(box(4000, 2000, 7000, 4000))).status, CommitStatus::RemovalPending)
 		<< "the outline is frozen while the order is pending";
 
 	const cw::FoundationId extended = builtBox(world, 0, 10000, 4000, 14000);
-	ASSERT_TRUE(world.commitExtension(extended, box(4000, 10000, 7000, 14000)).ok());
-	EXPECT_EQ(world.commitRemoval(extended, kCornerPiece, kCornerOutline).status, CommitStatus::ExtensionPending);
+	ASSERT_TRUE(world.commitExtension(extended, points(box(4000, 10000, 7000, 14000))).ok());
+	EXPECT_EQ(world.commitRemoval(extended, points(kCornerPiece), points(kCornerOutline)).status, CommitStatus::ExtensionPending);
 }
 
 TEST(ConstructionWorldRemovalTests, RemovingTheTargetOrTheOrderLeavesNoRemoval) {
 	ConstructionWorld	   world;
 	const cw::FoundationId target = builtBox(world, 0, 0, 4000, 4000);
-	const cw::RemovalId	   removal = world.commitRemoval(target, kCornerPiece, kCornerOutline).id;
+	const cw::RemovalId	   removal = world.commitRemoval(target, points(kCornerPiece), points(kCornerOutline)).id;
 	ASSERT_TRUE(world.removeRemoval(removal));
 	EXPECT_FALSE(world.removeRemoval(removal));
 	EXPECT_FLOAT_EQ(world.areaSquareMeters(target), 16.0F) << "the floor left whole";
 
-	ASSERT_TRUE(world.commitRemoval(target, kCornerPiece, kCornerOutline).ok());
+	ASSERT_TRUE(world.commitRemoval(target, points(kCornerPiece), points(kCornerOutline)).ok());
 	ASSERT_TRUE(world.removeFoundation(target));
 	EXPECT_TRUE(world.removals().empty()) << "the removal goes with its foundation";
 }
@@ -1209,8 +1202,8 @@ namespace {
 
 TEST(ConstructionWorldFloorDirectionTests, FloorDirectionSetAtCommit) {
 	ConstructionWorld  world;
-	const CommitResult wide = world.commitFoundation(box(0, 0, 9000, 7000), "wood");
-	const CommitResult tall = world.commitFoundation(box(20000, 0, 24000, 6000), "wood");
+	const CommitResult wide = world.commitFoundation(points(box(0, 0, 9000, 7000)), "wood");
+	const CommitResult tall = world.commitFoundation(points(box(20000, 0, 24000, 6000)), "wood");
 	ASSERT_TRUE(wide.ok() && tall.ok());
 	EXPECT_DOUBLE_EQ(bearingOf(world, wide.id), 90.0);
 	EXPECT_DOUBLE_EQ(bearingOf(world, tall.id), 0.0);
@@ -1218,9 +1211,9 @@ TEST(ConstructionWorldFloorDirectionTests, FloorDirectionSetAtCommit) {
 
 TEST(ConstructionWorldFloorDirectionTests, BlueprintReshapeRetakesIt) {
 	ConstructionWorld  world;
-	const CommitResult blueprint = world.commitFoundation(box(0, 0, 9000, 7000), "wood");
+	const CommitResult blueprint = world.commitFoundation(points(box(0, 0, 9000, 7000)), "wood");
 	ASSERT_TRUE(blueprint.ok());
-	ASSERT_EQ(world.reshapeFoundation(blueprint.id, box(0, 0, 5000, 7000)), CommitStatus::Ok);
+	ASSERT_EQ(world.reshapeFoundation(blueprint.id, points(box(0, 0, 5000, 7000))), CommitStatus::Ok);
 	EXPECT_DOUBLE_EQ(bearingOf(world, blueprint.id), 0.0);
 }
 
@@ -1228,7 +1221,7 @@ TEST(ConstructionWorldFloorDirectionTests, BuiltCutKeepsIt) {
 	// A cut that leaves the 7 m sides longest: the boards already laid keep running east to west.
 	ConstructionWorld			  world;
 	const cw::FoundationId		  target = builtBox(world, 0, 0, 9000, 7000);
-	const cw::RemovalCommitResult removal = world.commitRemoval(target, box(5000, 0, 9000, 7000), box(0, 0, 5000, 7000));
+	const cw::RemovalCommitResult removal = world.commitRemoval(target, points(box(5000, 0, 9000, 7000)), points(box(0, 0, 5000, 7000)));
 	ASSERT_TRUE(removal.ok());
 	ASSERT_EQ(world.completeRemoval(removal.id), CommitStatus::Ok);
 	EXPECT_FLOAT_EQ(world.areaSquareMeters(target), 35.0F);
@@ -1239,7 +1232,7 @@ TEST(ConstructionWorldFloorDirectionTests, ExtensionTakesItsTargetsDirection) {
 	// Alone, the 4 by 6 m extension would run north to south.
 	ConstructionWorld	   world;
 	const cw::FoundationId target = builtBox(world, 0, 0, 9000, 7000);
-	const CommitResult	   extension = world.commitExtension(target, box(0, 7000, 4000, 13000));
+	const CommitResult	   extension = world.commitExtension(target, points(box(0, 7000, 4000, 13000)));
 	ASSERT_TRUE(extension.ok());
 	EXPECT_EQ(world.get(extension.id)->floorDirection, world.get(target)->floorDirection);
 	EXPECT_DOUBLE_EQ(bearingOf(world, extension.id), 90.0);
@@ -1253,9 +1246,9 @@ TEST(ConstructionWorldFloorDirectionTests, ExtensionReshapeKeepsItsDirection) {
 	// reshapeFoundation called on the pending extension itself, with no validator before it.
 	ConstructionWorld	   world;
 	const cw::FoundationId target = builtBox(world, 0, 0, 9000, 7000);
-	const CommitResult	   extension = world.commitExtension(target, box(0, 7000, 4000, 13000));
+	const CommitResult	   extension = world.commitExtension(target, points(box(0, 7000, 4000, 13000)));
 	ASSERT_TRUE(extension.ok());
-	ASSERT_EQ(world.reshapeFoundation(extension.id, box(0, 7000, 4000, 14000)), CommitStatus::Ok);
+	ASSERT_EQ(world.reshapeFoundation(extension.id, points(box(0, 7000, 4000, 14000))), CommitStatus::Ok);
 	EXPECT_DOUBLE_EQ(bearingOf(world, extension.id), 90.0);
 }
 
@@ -1263,7 +1256,7 @@ TEST(ConstructionWorldFloorDirectionTests, MergeKeepsIt) {
 	// The merged outline's longest run is its 13 m west side, north to south.
 	ConstructionWorld	   world;
 	const cw::FoundationId target = builtBox(world, 0, 0, 9000, 7000);
-	const CommitResult	   extension = world.commitExtension(target, box(0, 7000, 4000, 13000));
+	const CommitResult	   extension = world.commitExtension(target, points(box(0, 7000, 4000, 13000)));
 	ASSERT_TRUE(extension.ok());
 	ASSERT_TRUE(world.setState(extension.id, FoundationState::Built));
 	ASSERT_EQ(world.mergeExtension(extension.id), CommitStatus::Ok);

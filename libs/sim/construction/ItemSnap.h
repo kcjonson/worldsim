@@ -4,13 +4,13 @@
 // foundation edge, else to the angle step, and the position slides flush against a wall face or another item's
 // reserved region. Alt drops the turn snaps and keeps the slide, as the wall tools keep their geometry snaps
 // under Alt (SnapEngine.h). Pure logic over the construction world and the drawing tools' SnappingConfig, so it
-// is tested without the app. Positions are metres in a ToolFrame at the pointer. Turns are whole quanta (assets::kTurnQuantumDegrees), degrees clockwise on the
+// is tested without the app. Positions are metres in a world::Frame at the pointer. Turns are whole quanta (assets::kTurnQuantumDegrees), degrees clockwise on the
 // screen, the front down the screen at 0.
 
 #include "ConstructionWorld.h"
-#include "ToolFrame.h"
 
 #include <assets/ConstructionRegistry.h>
+#include <world/coordinates/Frame.h>
 
 #include <cedar/math/Types.h>
 
@@ -31,7 +31,7 @@ namespace construction {
 	/// itemAlignRangeMeters: the edge's run from its first point to its second, degrees clockwise from +X. Nothing
 	/// when none is in range.
 	[[nodiscard]] std::optional<uint32_t>
-	itemAlignmentQuanta(const ConstructionWorld& world, const ToolFrame& frame, ::cedar::Vec2 pivot, const assets::SnappingConfig& snapping);
+	itemAlignmentQuanta(const ConstructionWorld& world, const world::Frame& frame, ::cedar::Vec2 pivot, const assets::SnappingConfig& snapping);
 
 	/// A raw turn snapped: to the alignment direction or one of its quarter turns when within the angle catch
 	/// window of one, else to the nearest multiple of the angle step. Under `freeform` it is the raw turn, rounded
@@ -55,7 +55,7 @@ namespace construction {
 	/// Both faces of every wall segment, blueprint or built, whose centreline passes within `rangeMeters` of
 	/// `point`, each at its half thickness off the centreline, facing away from it.
 	[[nodiscard]] std::vector<FlushFace>
-	wallFaces(const ConstructionWorld& world, const ToolFrame& frame, ::cedar::Vec2 point, float rangeMeters);
+	wallFaces(const ConstructionWorld& world, const world::Frame& frame, ::cedar::Vec2 point, float rangeMeters);
 
 	/// The edges of a ring (either winding) as faces facing out of it.
 	void appendRingFaces(const std::vector<::cedar::Vec2>& ring, std::vector<FlushFace>& faces);

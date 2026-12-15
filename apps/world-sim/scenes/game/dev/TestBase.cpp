@@ -6,8 +6,11 @@
 #include <assets/ConstructionRegistry.h>
 #include <construction/ConstructionValidator.h>
 #include <core/Vec2i64.h>
+#include <ecs/EntityPosition.h>
 #include <ecs/World.h>
 #include <ecs/systems/ConstructionSystem.h>
+#include <world/coordinates/Frame.h>
+#include <world/coordinates/WorldPoint.h>
 
 #include <algorithm>
 #include <array>
@@ -60,8 +63,10 @@ namespace world_sim {
 				if (start == nullptr || end == nullptr) {
 					continue;
 				}
-				const double middleX = (static_cast<double>(start->pos.x) + static_cast<double>(end->pos.x)) * 0.5e-3;
-				const double middleY = (static_cast<double>(start->pos.y) + static_cast<double>(end->pos.y)) * 0.5e-3;
+				const glm::vec2 from = ecs::playFrameMeters(start->point);
+				const glm::vec2 to = ecs::playFrameMeters(end->point);
+				const double	middleX = (static_cast<double>(from.x) + static_cast<double>(to.x)) * 0.5;
+				const double	middleY = (static_cast<double>(from.y) + static_cast<double>(to.y)) * 0.5;
 				const double distance = std::hypot(middleX - static_cast<double>(point.x), middleY - static_cast<double>(point.y));
 				if (distance < bestDistance) {
 					bestDistance = distance;
@@ -76,14 +81,14 @@ namespace world_sim {
 		}
 
 
-		// Play-frame metres as the play-frame millimetres construction stores.
-		geometry::Ring millimetersOf(const std::vector<cedar::Vec2>& ring) {
-			geometry::Ring millimeters;
-			millimeters.reserve(ring.size());
+		// Play-frame metres as the lattice points construction stores.
+		world::PointRing pointsOf(const std::vector<cedar::Vec2>& ring) {
+			world::PointRing points;
+			points.reserve(ring.size());
 			for (const cedar::Vec2 point : ring) {
-				millimeters.push_back(geometry::quantize(point));
+				points.push_back(ecs::playFramePoint(geometry::quantize(point)));
 			}
-			return millimeters;
+			return points;
 		}
 	} // namespace
 
@@ -129,7 +134,9 @@ namespace world_sim {
 		TestBaseResult result;
 		auto&		constructionWorld = drawing.world();
 		const auto& registry = assets::ConstructionRegistry::Get();
-		const construction::ConstructionValidator validator(registry.constraints(), constructionWorld);
+		// The base is judged in a frame at its centre.
+		const world::Frame						  frame = world::Frame::at(ecs::playFramePoint(geometry::quantize(at)));
+		const construction::ConstructionValidator validator(registry.constraints(), constructionWorld, frame);
 		std::vector<TestBaseBuilding> plan;
 		const std::vector<cedar::Vec2> cells = testBaseCells(at, wanted);
 		for (int rank = 0; rank < wanted; ++rank) {
@@ -138,7 +145,7 @@ namespace world_sim {
 			if (reason.empty()) {
 				if (const std::string material = foundationMaterialRefusal("Wood"); !material.empty()) {
 					reason = "foundation: " + material;
-				} else if (const construction::ValidationResult ring = validator.validateRing(millimetersOf(building.footprint)); !ring.ok()) {
+				} else if (const construction::ValidationResult ring = validator.validateRing(frame.millimeters(pointsOf(building.footprint))); !ring.ok()) {
 					reason = "foundation: " + construction::validationReason(ring.code);
 				}
 			}
@@ -158,7 +165,7 @@ namespace world_sim {
 		};
 
 		for (const TestBaseBuilding& building : plan) {
-			const construction::CommitResult foundation = constructionWorld.commitFoundation(building.footprint, "Wood");
+			const construction::CommitResult foundation = constructionWorld.commitFoundation(pointsOf(building.footprint), "Wood");
 			if (!foundation.ok()) {
 				return stop(building, "the foundation was rejected (status " + std::to_string(static_cast<int>(foundation.status)) + ")");
 			}

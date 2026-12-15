@@ -1,7 +1,7 @@
 #include "RoomOverlay.h"
 
 #include <construction/RoomHitTest.h>
-#include <construction/ToolFrame.h>
+#include <construction/SnapEngine.h>
 #include <core/Vec2i64.h>
 #include <ecs/EntityPosition.h>
 #include <cedar/primitives/Primitives.h>
@@ -45,9 +45,13 @@ namespace world_sim {
 			return std::nullopt;
 		}
 
-		// The rings are play-frame millimetres until construction holds points: the pointer's point, there.
-		const geometry::Vec2i64 clickMm =
-			ecs::playFrameMillimeters(camera->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter));
+		// The rings are in the rooms' frame: the pointer's point there, or no room where it doesn't reach.
+		const world::Frame		frame = roomDetection->roomsFrame();
+		const world::WorldPoint click = camera->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter);
+		if (!frame.reaches(click)) {
+			return std::nullopt;
+		}
+		const geometry::Vec2i64 clickMm = frame.millimeters(click);
 
 		std::vector<construction::RoomHitCandidate> candidates;
 		candidates.reserve(roomDetection->rooms().size());
@@ -108,8 +112,9 @@ namespace world_sim {
 
 		syncFills();
 
-		const auto project = [&](const geometry::Vec2i64& point) {
-			return camera->worldToScreen(ecs::playFramePoint(point), viewportW, viewportH, kPixelsPerMeter);
+		const world::Frame frame = roomDetection->roomsFrame();
+		const auto		   project = [&](const geometry::Vec2i64& point) {
+			return camera->worldToScreen(frame.point(point), viewportW, viewportH, kPixelsPerMeter);
 		};
 
 		const auto& rooms = roomDetection->rooms();
@@ -131,13 +136,12 @@ namespace world_sim {
 
 			// The selected room gets a brighter tint at a higher z so it reads as picked.
 			if (fill.mesh.indices.size() >= 3) {
-				const construction::ToolFrame frame = construction::ToolFrame::at(ecs::playFramePoint(fill.origin));
-				const cedar::Vec2			  origin = frame.metersFloat(fill.origin);
+				const cedar::Vec2 origin = construction::metersFloatOf(fill.origin);
 				screenPoints.clear();
 				screenPoints.reserve(fill.mesh.vertices.size());
 				for (const auto& vertex : fill.mesh.vertices) {
 					screenPoints.push_back(camera->worldToScreen(
-						frame.point(cedar::Vec2{origin.x + vertex.x, origin.y + vertex.y}), viewportW, viewportH, kPixelsPerMeter
+						frame.point(glm::vec2{origin.x + vertex.x, origin.y + vertex.y}), viewportW, viewportH, kPixelsPerMeter
 					));
 				}
 				cedar::Primitives::drawTriangles(

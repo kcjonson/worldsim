@@ -5,6 +5,7 @@
 // dialogs are the game's GameUI over a small world of their own.
 
 #include "GameStartConfig.h"
+#include <construction/ConstructionPoints.test.h>
 #include "NewGameSetup.h"
 #include "SceneTesting.test.h"
 #include "UserSettings.h"
@@ -507,7 +508,7 @@ namespace world_sim::testing {
 
 		construction::FoundationId commitFloor(DrawingSystem& drawing) {
 			const auto floor = drawing.world().commitFoundation(
-				std::vector<cedar::Vec2>{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 4.0F}, {0.0F, 4.0F}}, "Wood"
+				construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 4.0F}, {0.0F, 4.0F}}), "Wood"
 			);
 			EXPECT_TRUE(floor.ok());
 			return floor.id;
@@ -814,7 +815,7 @@ namespace world_sim::testing {
 	TEST_F(SceneLayout, ModifyShowsItsToggleAndNoToolPickerOrMaterials) {
 		HudScene&  scene = openHud();
 		const auto floor = scene.drawing().world().commitFoundation(
-			std::vector<cedar::Vec2>{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 4.0F}, {0.0F, 4.0F}}, "Wood"
+			construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 4.0F}, {0.0F, 4.0F}}), "Wood"
 		);
 		ASSERT_TRUE(floor.ok());
 		UserSettings::Get().drawing.foundationTool = assets::FoundationTool::Rectangle;
@@ -862,10 +863,10 @@ namespace world_sim::testing {
 		HudScene& scene = openHud([](HudScene& opened) {
 			construction::ConstructionWorld& built = opened.drawing().world();
 			const auto						 floor =
-				built.commitFoundation(std::vector<cedar::Vec2>{{-3.0F, -8.0F}, {3.0F, -8.0F}, {3.0F, -4.0F}, {-3.0F, -4.0F}}, "Wood");
+				built.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{-3.0F, -8.0F}, {3.0F, -8.0F}, {3.0F, -4.0F}, {-3.0F, -4.0F}}), "Wood");
 			ASSERT_TRUE(floor.ok());
 			built.setState(floor.id, construction::FoundationState::Built);
-			const auto wall = built.commitSegment({-2000, -6000}, {2000, -6000}, "Wood", "Standard", floor.id, built.version());
+			const auto wall = built.commitSegment(construction::test::at({-2000, -6000}), construction::test::at({2000, -6000}), "Wood", "Standard", floor.id, built.version());
 			ASSERT_TRUE(wall.ok());
 			built.setSegmentState(wall.id, construction::FoundationState::Built);
 			opened.drawing().activateOpeningTool("Door");

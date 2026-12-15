@@ -1,4 +1,5 @@
 #include "world/rendering/WallView.h"
+#include <construction/ConstructionPoints.test.h>
 
 #include "BaseShader.h"
 #include "world/rendering/ColorShades.h"
@@ -84,7 +85,7 @@ namespace {
 
 		SegmentId wall(Vec2i64 from, Vec2i64 to, const std::string& thickness = "Standard", FoundationState state = FoundationState::Built) {
 			const construction::SegmentCommitResult result =
-				world.commitSegment(from, to, "Wood", thickness, construction::kInvalidFoundation, world.version());
+				world.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", thickness, construction::kInvalidFoundation, world.version());
 			EXPECT_TRUE(result.ok());
 			world.setSegmentState(result.id, state);
 			return result.id;
@@ -92,7 +93,7 @@ namespace {
 
 		/// A built foundation, and a wall on it.
 		construction::FoundationId foundation(const geometry::Ring& ring) {
-			const construction::CommitResult result = world.commitFoundation(ring, "Wood");
+			const construction::CommitResult result = world.commitFoundation(construction::test::points(ring), "Wood");
 			EXPECT_TRUE(result.ok());
 			world.setState(result.id, FoundationState::Built);
 			return result.id;
@@ -100,7 +101,7 @@ namespace {
 		SegmentId wallOn(
 			construction::FoundationId host, Vec2i64 from, Vec2i64 to, const std::string& thickness = "Standard", FoundationState state = FoundationState::Built
 		) {
-			const construction::SegmentCommitResult result = world.commitSegment(from, to, "Wood", thickness, host, world.version());
+			const construction::SegmentCommitResult result = world.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", thickness, host, world.version());
 			EXPECT_TRUE(result.ok());
 			world.setSegmentState(result.id, state);
 			return result.id;
@@ -112,7 +113,7 @@ namespace {
 			std::uint32_t chunkVertexBudget = worldview::kWallChunkVertexBudget,
 			std::uint32_t chunkVertexLimit = worldview::kWallChunkVertexLimit
 		) {
-			const std::vector<construction::WallGraphShape> shapes = construction::wallGraphShapes(world, config.walls.taperFraction);
+			const std::vector<construction::WallGraphShape> shapes = construction::wallGraphShapes(world, construction::test::playFrame(), config.walls.taperFraction);
 			EXPECT_FALSE(shapes.empty());
 			worldview::WallBuild build;
 			build.shape = shapes.front();
@@ -3688,7 +3689,7 @@ namespace {
 			laid.leading = {wall(at(0.0, 0.0), at(5000.0, 0.0), thickness, state)};
 			if (plan == Plan::NarrowU) {
 				const double apart =
-					static_cast<double>(construction::wallGraphShapes(world, config.walls.taperFraction).front().geometrySegments.front().halfThicknessMm) * 2.0 +
+					static_cast<double>(construction::wallGraphShapes(world, construction::test::playFrame(), config.walls.taperFraction).front().geometrySegments.front().halfThicknessMm) * 2.0 +
 					50.0;
 				laid.joining = {wall(at(0.0, 0.0), at(0.0, apart), thickness, state)};
 				laid.trailing = {wall(at(0.0, apart), at(5000.0, apart), thickness, state)};

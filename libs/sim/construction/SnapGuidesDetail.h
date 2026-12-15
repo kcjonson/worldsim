@@ -5,8 +5,8 @@
 // stage decided (how many corners were used, which nearby directions were kept, why a
 // crossing was rejected). Not for use outside SnapEngine.cpp and the tests.
 //
-// Positions are double metres in the snap's ToolFrame; committed geometry is read as
-// integer millimetres through it. The vectors in GuideStudy are cleared, never shrunk, so a study
+// Positions are double metres in the snap's world::Frame; committed geometry is read into it as
+// integer frame millimetres, and what the frame does not reach is skipped. The vectors in GuideStudy are cleared, never shrunk, so a study
 // reused across calls stops allocating once it has seen its largest input.
 
 #include "ConstructionWorld.h"
@@ -67,7 +67,7 @@ namespace construction::snap_guides {
 	struct GuideContext {
 		const assets::SnappingConfig*		   snapping = nullptr;
 		const ConstructionWorld*			   world = nullptr;
-		const ToolFrame*					   frame = nullptr;
+		const world::Frame*				   frame = nullptr;
 		const std::vector<::cedar::Vec2>* points = nullptr;
 		Vec2d								   cursor;
 		DrawingAids							   aids;
@@ -221,7 +221,7 @@ namespace construction::snap_guides {
 	[[nodiscard]] double distanceToBox(Vec2d point, Vec2d low, Vec2d high);
 	/// From `point` to the axis-aligned bounds of `ring`: no ring vertex or edge is nearer,
 	/// so a ring farther than a range is out of it whole.
-	[[nodiscard]] double distanceToBounds(const ToolFrame& frame, Vec2d point, const geometry::Ring& ring);
+	[[nodiscard]] double distanceToBounds(Vec2d point, const geometry::Ring& ring);
 
 	// --- The stages, in order ---------------------------------------------------
 

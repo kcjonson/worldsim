@@ -1,4 +1,5 @@
 #include "scenes/game/world/WorldPointer.h"
+#include <construction/ConstructionPoints.test.h>
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/construction/DrawingSystemFixture.test.h"
 
@@ -164,7 +165,7 @@ namespace {
 			}
 			construction::ConstructionWorld& built = drawing->world();
 			const auto						 place = [&](const geometry::Ring& ring) {
-				  const auto foundation = built.commitFoundation(ring, "Wood");
+				  const auto foundation = built.commitFoundation(construction::test::points(ring), "Wood");
 				  EXPECT_TRUE(foundation.ok());
 				  built.setState(foundation.id, construction::FoundationState::Built);
 				  return foundation.id;
@@ -508,7 +509,7 @@ TEST_F(DrawingWallNeighboursTest, EachFoundationOfAPairIsWalledWholeAndItsNeighb
 						EXPECT_TRUE(
 							construction::seamState(
 								drawing->world(),
-								construction::SeamWalls::Every,
+								construction::test::playFrame(), construction::SeamWalls::Every,
 								assets::ConstructionRegistry::Get().constraints().minParallelClearanceMm
 							)
 								.unclosed.empty()
@@ -530,7 +531,7 @@ namespace {
 			freshTool(96.0F);
 			construction::ConstructionWorld& built = drawing->world();
 			const auto						 place = [&built](std::vector<cedar::Vec2> corners) {
-				  const auto foundation = built.commitFoundation(corners, "Wood");
+				  const auto foundation = built.commitFoundation(construction::test::pointsAtMeters(corners), "Wood");
 				  EXPECT_TRUE(foundation.ok());
 				  built.setState(foundation.id, construction::FoundationState::Built);
 				  return foundation.id;
@@ -589,7 +590,7 @@ namespace {
 			geometry::nav::NavMeshInput input;
 			input.polygons.push_back(nav::borderRing({-10000, -10000}, {10000, 10000}));
 			nav::extractWalls(drawing->world(), assets::ConstructionRegistry::Get(), input.polygons, input.doors);
-			nav::appendSeamClosures(drawing->world(), input.polygons);
+			nav::appendSeamClosures(drawing->world(), construction::test::playFrame(), input.polygons);
 			return geometry::nav::buildNavMesh(input);
 		}
 
@@ -603,8 +604,8 @@ namespace {
 			construction::SegmentId				   nearest = construction::kInvalidSegment;
 			double								   best = 0.0;
 			for (const construction::WallSegment& wall : built.segments()) {
-				const cedar::Vec2 start = geometry::dequantize(built.getVertex(wall.v0)->pos);
-				const cedar::Vec2 end = geometry::dequantize(built.getVertex(wall.v1)->pos);
+				const cedar::Vec2 start = geometry::dequantize(construction::test::millimeters(built.getVertex(wall.v0)->point));
+				const cedar::Vec2 end = geometry::dequantize(construction::test::millimeters(built.getVertex(wall.v1)->point));
 				const glm::vec2	  middle{(start.x + end.x) / 2.0F, (start.y + end.y) / 2.0F};
 				const double	  distance = glm::length(middle - point);
 				if (nearest == construction::kInvalidSegment || distance < best) {
@@ -632,14 +633,14 @@ namespace {
 					const glm::vec2	  place = turned(corner, degrees);
 					geometry::Vec2i64 point = geometry::quantize(cedar::Vec2{place.x, place.y});
 					for (const construction::FoundationId earlier : ids) {
-						if (geometry::pointInPolygon(point, built.get(earlier)->ring) == geometry::PointInPolygon::Inside) {
-							point = besideRing(place, built.get(earlier)->ring);
+						if (geometry::pointInPolygon(point, construction::test::millimeters(built.get(earlier)->ring)) == geometry::PointInPolygon::Inside) {
+							point = besideRing(place, construction::test::millimeters(built.get(earlier)->ring));
 						}
 					}
 					placed[key] = point;
 					ring.push_back(point);
 				}
-				const auto foundation = built.commitFoundation(ring, "Wood");
+				const auto foundation = built.commitFoundation(construction::test::points(ring), "Wood");
 				EXPECT_TRUE(foundation.ok());
 				built.setState(foundation.id, construction::FoundationState::Built);
 				ids.push_back(foundation.id);
@@ -739,7 +740,7 @@ TEST_F(DrawingSeamRoomTest, OneSquareWalledOnTheSeamMakesTwoRoomsADoorJoins) {
 	EXPECT_FALSE(reachable(mesh(), kEast, kOutside));
 
 	const construction::SegmentId			  seamWall = wallNear({0.0F, 0.0F});
-	const construction::ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), drawing->world());
+	const construction::ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), drawing->world(), construction::test::playFrame());
 	const construction::ValidationResult	  verdict = validator.validateOpening(seamWall, 0.5F, "Door", "Wood", "Regular");
 	ASSERT_TRUE(verdict.ok()) << construction::validationReason(verdict.code);
 	ASSERT_NE(drawing->world().addOpening(seamWall, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
@@ -811,12 +812,12 @@ TEST_F(DrawingWallNeighboursTest, AFirstClickSnappedOntoAWallEndFromOutsideTheFo
 	freshTool(pixelsPerMeter);
 	construction::ConstructionWorld& built = drawing->world();
 	const auto						 foundation =
-		built.commitFoundation(std::vector<cedar::Vec2>{{-20.0F, -10.0F}, {20.0F, -10.0F}, {20.0F, 10.0F}, {-20.0F, 10.0F}}, "Wood");
+		built.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{-20.0F, -10.0F}, {20.0F, -10.0F}, {20.0F, 10.0F}, {-20.0F, 10.0F}}), "Wood");
 	ASSERT_TRUE(foundation.ok());
 	built.setState(foundation.id, construction::FoundationState::Built);
 	const std::int64_t inset = assets::ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard")->halfThicknessMm + 2;
 	ASSERT_TRUE(
-		built.commitSegment({-5000, -10000 + inset}, {5000, -10000 + inset}, "Wood", "Standard", foundation.id, built.version()).ok()
+		built.commitSegment(construction::test::at({-5000, -10000 + inset}), construction::test::at({5000, -10000 + inset}), "Wood", "Standard", foundation.id, built.version()).ok()
 	);
 	const glm::vec2 pointer{5.0F, -10.0F - 13.0F / pixelsPerMeter}; // 13 px past the edge, outside its 12 px catch
 	drawing->activateWallTool();
@@ -1049,7 +1050,7 @@ TEST_F(DrawingSeamRoomTest, AChainConvergingOnTheSeamIsTakenDrawnEitherWayRound)
 		EXPECT_EQ(drawing->world().segments().size(), before + 2U);
 		EXPECT_TRUE(
 			construction::seamState(
-				drawing->world(), construction::SeamWalls::Every, assets::ConstructionRegistry::Get().constraints().minParallelClearanceMm
+				drawing->world(), construction::test::playFrame(), construction::SeamWalls::Every, assets::ConstructionRegistry::Get().constraints().minParallelClearanceMm
 			)
 				.unclosed.empty()
 		);
@@ -1065,8 +1066,8 @@ TEST_F(DrawingSeamRoomTest, AWallClosingOnABuiltDoorIsRefused) {
 		ASSERT_TRUE(chain({{0.0F, -2.0F}, {-4.0F, -2.0F}, {-4.0F, 2.0F}, {0.0F, 2.0F}, {0.0F, -2.0F}}).empty());
 		construction::ConstructionWorld& built = drawing->world();
 		const construction::SegmentId	 seamWall = wallNear({-0.1F, 0.0F});
-		const float						 startY = geometry::dequantize(built.getVertex(built.getSegment(seamWall)->v0)->pos).y;
-		const float						 endY = geometry::dequantize(built.getVertex(built.getSegment(seamWall)->v1)->pos).y;
+		const float						 startY = geometry::dequantize(construction::test::millimeters(built.getVertex(built.getSegment(seamWall)->v0)->point)).y;
+		const float						 endY = geometry::dequantize(construction::test::millimeters(built.getVertex(built.getSegment(seamWall)->v1)->point)).y;
 		const float						 doorAt = (-0.759F - startY) / (endY - startY);
 		const construction::OpeningId	 door = built.addOpening(seamWall, doorAt, "Door", "Wood", "Regular");
 		ASSERT_NE(door, construction::kInvalidOpening);
@@ -1078,13 +1079,13 @@ TEST_F(DrawingSeamRoomTest, AWallClosingOnABuiltDoorIsRefused) {
 		EXPECT_TRUE(std::ranges::none_of(built.segments(), [&built](const construction::WallSegment& wall) {
 			return glm::length(
 					   glm::vec2{
-						   geometry::dequantize(built.getVertex(wall.v0)->pos).x, geometry::dequantize(built.getVertex(wall.v0)->pos).y
+						   geometry::dequantize(construction::test::millimeters(built.getVertex(wall.v0)->point)).x, geometry::dequantize(construction::test::millimeters(built.getVertex(wall.v0)->point)).y
 					   } -
 					   glm::vec2{0.102F, -0.759F}
 				   ) < 0.2F ||
 				   glm::length(
 					   glm::vec2{
-						   geometry::dequantize(built.getVertex(wall.v1)->pos).x, geometry::dequantize(built.getVertex(wall.v1)->pos).y
+						   geometry::dequantize(construction::test::millimeters(built.getVertex(wall.v1)->point)).x, geometry::dequantize(construction::test::millimeters(built.getVertex(wall.v1)->point)).y
 					   } -
 					   glm::vec2{0.102F, -0.759F}
 				   ) < 0.2F;
@@ -1113,8 +1114,8 @@ TEST_F(DrawingSeamRoomTest, ADoorKeepsTheOpeningMarginFromAClosure) {
 				ASSERT_TRUE(chain({{0.0F, -2.0F}, {-4.0F, -2.0F}, {-4.0F, 2.0F}, {0.0F, 2.0F}, {0.0F, -2.0F}}).empty());
 				construction::ConstructionWorld& built = drawing->world();
 				const construction::SegmentId	 seamWall = wallNear({-0.1F, 0.0F});
-				const std::int64_t				 startMm = built.getVertex(built.getSegment(seamWall)->v0)->pos.y;
-				const std::int64_t				 endMm = built.getVertex(built.getSegment(seamWall)->v1)->pos.y;
+				const std::int64_t				 startMm = construction::test::millimeters(built.getVertex(built.getSegment(seamWall)->v0)->point).y;
+				const std::int64_t				 endMm = construction::test::millimeters(built.getVertex(built.getSegment(seamWall)->v1)->point).y;
 				const float doorAt = static_cast<float>(static_cast<double>(centreMm - startMm) / static_cast<double>(endMm - startMm));
 				const bool	taken = centreMm < touchingMm;
 				const auto	eastWalls = [&] {
@@ -1135,7 +1136,7 @@ TEST_F(DrawingSeamRoomTest, ADoorKeepsTheOpeningMarginFromAClosure) {
 					}
 				} else {
 					ASSERT_TRUE(eastWalls().empty());
-					const construction::ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), built);
+					const construction::ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), built, construction::test::playFrame());
 					const construction::ValidationResult verdict = validator.validateOpening(seamWall, doorAt, "Door", "Wood", "Regular");
 					EXPECT_EQ(verdict.ok(), taken) << construction::validationReason(verdict.code);
 				}
@@ -1155,7 +1156,7 @@ TEST_F(DrawingSeamRoomTest, ADoorOnAThirdWallAtACornerClosureRefusesTheNeighbour
 	ASSERT_TRUE(wallRound(ids[0], 0, 1, std::nullopt).refusals.empty());
 	ASSERT_TRUE(wallRound(ids[1], 0, 1, std::nullopt).refusals.empty());
 	const construction::ConstructionWorld&		 walled = drawing->world();
-	const std::vector<construction::SeamClosure> closures = construction::seamClosures(walled, construction::SeamWalls::Every);
+	const std::vector<construction::SeamClosure> closures = construction::seamClosures(walled, construction::test::playFrame(), construction::SeamWalls::Every);
 	const auto									 corner = std::ranges::find_if(closures, [](const construction::SeamClosure& closure) {
 		  return closure.shape == construction::SeamClosureShape::CornerToCorner;
 	  });
@@ -1171,11 +1172,11 @@ TEST_F(DrawingSeamRoomTest, ADoorOnAThirdWallAtACornerClosureRefusesTheNeighbour
 		}
 	}
 	ASSERT_NE(third, construction::kInvalidSegment);
-	const std::optional<std::pair<double, double>> stretch = construction::seamClosureStretch(walled, *corner, third);
+	const std::optional<std::pair<double, double>> stretch = construction::seamClosureStretch(walled, construction::test::playFrame(), *corner, third);
 	ASSERT_TRUE(stretch.has_value()) << "the closure reaches the third wall";
 	const construction::WallSegment& thirdWall = *walled.getSegment(third);
-	const cedar::Vec2				 first = geometry::dequantize(walled.getVertex(thirdWall.v0)->pos);
-	const cedar::Vec2				 second = geometry::dequantize(walled.getVertex(thirdWall.v1)->pos);
+	const cedar::Vec2				 first = geometry::dequantize(construction::test::millimeters(walled.getVertex(thirdWall.v0)->point));
+	const cedar::Vec2				 second = geometry::dequantize(construction::test::millimeters(walled.getVertex(thirdWall.v1)->point));
 	const glm::vec2					 start{first.x, first.y};
 	const glm::vec2					 end{second.x, second.y};
 	const double					 length = glm::distance(start, end) * 1000.0;
@@ -1388,7 +1389,7 @@ TEST_F(DrawingSeamRoomTest, EndingAChainAtTheSeamDropsOnlyTheSegmentLeftOpen) {
 	const auto endsNear = [&built](glm::vec2 aim, float within) {
 		return std::ranges::count_if(built.segments(), [&](const construction::WallSegment& wall) {
 			const auto near = [&](construction::VertexId vertex) {
-				const cedar::Vec2 point = geometry::dequantize(built.getVertex(vertex)->pos);
+				const cedar::Vec2 point = geometry::dequantize(construction::test::millimeters(built.getVertex(vertex)->point));
 				return glm::length(glm::vec2{point.x, point.y} - aim) < within;
 			};
 			return near(wall.v0) || near(wall.v1);

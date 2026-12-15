@@ -1,4 +1,5 @@
 #include "UserSettings.h"
+#include <construction/ConstructionPoints.test.h>
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/construction/DrawingSystemFixture.test.h"
 
@@ -38,7 +39,7 @@ class DrawingByHandAlongAFoundationTest : public DrawingWallChainTest {
 		seen.camera.setZoom(kCloseZoom);
 		seen.visibility.revealLanding(centre, 15.0F);
 		restartDrawing();
-		const auto foundation = drawing->world().commitFoundation(std::vector<cedar::Vec2>(ring.begin(), ring.end()), "Wood");
+		const auto foundation = drawing->world().commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>(ring.begin(), ring.end())), "Wood");
 		ASSERT_TRUE(foundation.ok());
 		drawing->world().setState(foundation.id, construction::FoundationState::Built);
 		drawing->activateWallTool();

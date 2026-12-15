@@ -1,4 +1,5 @@
 #include "NavInputBuilder.h"
+#include <construction/ConstructionPoints.test.h>
 
 #include "NavCoords.h"
 
@@ -91,7 +92,7 @@ namespace {
 
 	// Build a built wall segment (all created sub-segments marked Built).
 	SegmentId buildWall(ConstructionWorld& cw, Vec2i64 a, Vec2i64 b, const std::string& thickness = "Standard") {
-		SegmentCommitResult r = cw.commitSegment(a, b, "Wood", thickness, kInvalidFoundation, cw.version());
+		SegmentCommitResult r = cw.commitSegment(construction::test::at(a), construction::test::at(b), "Wood", thickness, kInvalidFoundation, cw.version());
 		EXPECT_TRUE(r.ok());
 		for (SegmentId id : r.createdSegments) {
 			cw.setSegmentState(id, FoundationState::Built);
@@ -555,7 +556,7 @@ TEST_F(NavWallTest, LShape_TwoBandsPlusJunction_AreasSumToUnion) {
 	}
 	EXPECT_EQ(polys[0].provenanceId, static_cast<std::int64_t>(a));
 	EXPECT_EQ(polys[1].provenanceId, static_cast<std::int64_t>(b));
-	EXPECT_EQ(polys[2].provenanceId, junctionTag(cw.vertexAt({4000, 0})));
+	EXPECT_EQ(polys[2].provenanceId, junctionTag(cw.vertexAt(construction::test::at({4000, 0}))));
 	std::vector<std::int64_t> group = polys[2].blockerGroup;
 	std::sort(group.begin(), group.end());
 	EXPECT_EQ(group, (std::vector<std::int64_t>{static_cast<std::int64_t>(a), static_cast<std::int64_t>(b)}));
@@ -809,7 +810,7 @@ TEST_F(NavWallTest, NearStraightLightIntoHeavy_CoversBothFootprints) {
 
 TEST_F(NavWallTest, BlueprintSegment_EmitsNothing) {
 	ConstructionWorld cw;
-	SegmentCommitResult r = cw.commitSegment({0, 0}, {4000, 0}, "Wood", "Standard", kInvalidFoundation, cw.version());
+	SegmentCommitResult r = cw.commitSegment(construction::test::at({0, 0}), construction::test::at({4000, 0}), "Wood", "Standard", kInvalidFoundation, cw.version());
 	ASSERT_TRUE(r.ok());
 	// Leave state at Blueprint (do not mark Built).
 
@@ -1200,7 +1201,7 @@ namespace {
 		BuildingLayout	  out;
 		ConstructionWorld cw;
 		auto			  wall = [&](Vec2i64 a, Vec2i64 b) {
-			 SegmentCommitResult r = cw.commitSegment(a, b, "Wood", "Standard", kInvalidFoundation, cw.version());
+			 SegmentCommitResult r = cw.commitSegment(construction::test::at(a), construction::test::at(b), "Wood", "Standard", kInvalidFoundation, cw.version());
 			 if (!r.ok()) {
 				 return;
 			 }
@@ -1260,7 +1261,7 @@ namespace {
 		}
 		out.input.polygons.push_back(borderRing({-3000, -3000}, {15000, 11000}));
 		extractWalls(cw, ConstructionRegistry::Get(), out.input.polygons, out.input.doors);
-		appendSeamClosures(cw, out.input.polygons);
+		appendSeamClosures(cw, construction::test::playFrame(), out.input.polygons);
 		return out;
 	}
 

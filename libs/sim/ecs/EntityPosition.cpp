@@ -27,6 +27,15 @@ namespace ecs {
 		return point.millimeters();
 	}
 
+	std::vector<geometry::Vec2i64> playFrameMillimeters(const world::PointRing& ring) {
+		std::vector<geometry::Vec2i64> millimeters;
+		millimeters.reserve(ring.size());
+		for (const world::WorldPoint& point : ring) {
+			millimeters.push_back(point.millimeters());
+		}
+		return millimeters;
+	}
+
 	void setPosition(World& world, EntityID entity, world::WorldPoint point) {
 		assert(world.isAlive(entity) && "setPosition on an entity that is not alive");
 		const glm::vec2 meters = playFrameMeters(point);

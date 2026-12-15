@@ -1,9 +1,11 @@
 #include "ItemClearance.h"
 
 #include "SeamClosure.h"
+#include "StructureFrame.h"
 
 #include <assets/ConstructionRegistry.h>
 #include <boolean/RingBoolean.h>
+#include <ecs/EntityPosition.h>
 #include <core/Vec2i64.h>
 #include <offset/WallOffset.h>
 #include <polygon/Polygon.h>
@@ -63,7 +65,8 @@ namespace construction {
 			out.reserve(ring.size());
 			for (const glm::vec2 point : ring) {
 				const geometry::Vec2i64 rounded{
-					std::llround(static_cast<double>(point.x) * kUnitsPerMeter), std::llround(static_cast<double>(point.y) * kUnitsPerMeter)
+					geometry::roundHalfUp(static_cast<double>(point.x) * kUnitsPerMeter),
+					geometry::roundHalfUp(static_cast<double>(point.y) * kUnitsPerMeter)
 				};
 				if (out.empty() || out.back() != rounded) {
 					out.push_back(rounded);
@@ -111,9 +114,7 @@ namespace construction {
 				if (miterLength > kMiterLimit * inset) {
 					miter *= kMiterLimit * inset / miterLength;
 				}
-				const geometry::Vec2i64 moved{
-					std::llround(static_cast<double>(ring[index].x) + miter.x), std::llround(static_cast<double>(ring[index].y) + miter.y)
-				};
+				const geometry::Vec2i64 moved = ring[index] + geometry::Vec2i64{geometry::roundHalfUp(miter.x), geometry::roundHalfUp(miter.y)};
 				if (out.empty() || out.back() != moved) {
 					out.push_back(moved);
 				}
@@ -135,26 +136,32 @@ namespace construction {
 			return ring;
 		}
 
-		// Every wall segment of `world` with a thickness that `which` takes, as the offsetter takes it.
-		std::vector<geometry::WallSegment> wallSegmentsOf(const ConstructionWorld& world, WallsOf which = WallsOf::Every) {
+		// Every wall segment of `world` with a thickness that `which` takes, as the offsetter takes it, in `frame`'s
+		// millimetres; those it does not reach are left out.
+		std::vector<geometry::WallSegment> wallSegmentsOf(const ConstructionWorld& world, const world::Frame& frame, WallsOf which) {
 			std::vector<geometry::WallSegment> segments;
 			for (const WallSegment& segment : world.segments()) {
 				if (which == WallsOf::Built && !isBuilt(segment)) {
 					continue;
 				}
-				const Vertex*					first = world.getVertex(segment.v0);
-				const Vertex*					second = world.getVertex(segment.v1);
+				const std::optional<geometry::Vec2i64> first = vertexInFrame(frame, world, segment.v0);
+				const std::optional<geometry::Vec2i64> second = vertexInFrame(frame, world, segment.v1);
 				const assets::ThicknessPreset* preset = assets::ConstructionRegistry::Get().getThicknessPreset(segment.material, segment.thicknessPreset);
-				if (first == nullptr || second == nullptr || preset == nullptr || preset->halfThicknessMm <= 0 || first->pos == second->pos) {
+				if (!first || !second || preset == nullptr || preset->halfThicknessMm <= 0 || *first == *second) {
 					continue;
 				}
-				segments.push_back({first->pos, second->pos, preset->halfThicknessMm});
+				segments.push_back({*first, *second, preset->halfThicknessMm});
 			}
 			return segments;
 		}
 
-		std::vector<glm::vec2> millimetersToMeters(const geometry::Ring& ring) {
-			return toMeters(ring, static_cast<double>(geometry::kMillimetersPerMeter));
+		// A ring in a frame's millimetres, in the play frame's metres, the frame `offset` from the play frame.
+		std::vector<glm::vec2> millimetersToMeters(const geometry::Ring& ring, const geometry::Vec2i64& offset) {
+			geometry::Ring shifted = ring;
+			for (geometry::Vec2i64& point : shifted) {
+				point = point + offset;
+			}
+			return toMeters(shifted, static_cast<double>(geometry::kMillimetersPerMeter));
 		}
 
 		// A ring in millimetres, as it is wound, in the lattice's micrometres.
@@ -263,7 +270,9 @@ namespace construction {
 	}
 
 	std::vector<std::vector<glm::vec2>> wallOutlines(const ConstructionWorld& world, WallsOf which) {
-		const std::vector<geometry::WallSegment> segments = wallSegmentsOf(world, which);
+		const world::Frame						 frame = world.frame();
+		const geometry::Vec2i64					 offset = playFrameOffsetMillimeters(frame);
+		const std::vector<geometry::WallSegment> segments = wallSegmentsOf(world, frame, which);
 		std::vector<std::vector<glm::vec2>>		 outlines;
 		for (const std::vector<std::size_t>& graph : geometry::connectedWallGraphs(segments)) {
 			std::vector<geometry::WallSegment> members;
@@ -274,28 +283,30 @@ namespace construction {
 			const geometry::WallBands bands = geometry::resolveWallBands(members, geometry::kDefaultMiterLimit);
 			if (!geometry::bandsAccepted(bands)) {
 				for (const geometry::WallSegment& member : members) {
-					outlines.push_back(millimetersToMeters(geometry::band(member.a, member.b, member.halfThicknessMm)));
+					outlines.push_back(millimetersToMeters(geometry::band(member.a, member.b, member.halfThicknessMm), offset));
 				}
 				continue;
 			}
 			for (const std::vector<geometry::Ring>* rings : {&bands.bands, &bands.junctions}) {
 				for (const geometry::Ring& ring : *rings) {
-					outlines.push_back(millimetersToMeters(ring));
+					outlines.push_back(millimetersToMeters(ring, offset));
 				}
 			}
 		}
-		for (const SeamClosure& closure : seamClosures(world, which == WallsOf::Built ? SeamWalls::Built : SeamWalls::Every)) {
-			outlines.push_back(millimetersToMeters(closure.fill));
+		for (const SeamClosure& closure : seamClosures(world, frame, which == WallsOf::Built ? SeamWalls::Built : SeamWalls::Every)) {
+			outlines.push_back(millimetersToMeters(closure.fill, offset));
 		}
 		return outlines;
 	}
 
-	std::vector<std::vector<glm::vec2>>
-	drawnWallOutline(const ConstructionWorld& world, const geometry::Ring& chain, std::int64_t halfThicknessMm) {
+	std::vector<std::vector<glm::vec2>> drawnWallOutline(
+		const ConstructionWorld& world, const world::Frame& frame, const geometry::Ring& chain, std::int64_t halfThicknessMm
+	) {
 		if (chain.size() < 2 || halfThicknessMm <= 0 || chain[chain.size() - 2] == chain.back()) {
 			return {};
 		}
-		std::vector<geometry::WallSegment> segments = wallSegmentsOf(world);
+		const geometry::Vec2i64			   offset = playFrameOffsetMillimeters(frame);
+		std::vector<geometry::WallSegment> segments = wallSegmentsOf(world, frame, WallsOf::Every);
 		for (std::size_t index = 0; index + 1 < chain.size(); ++index) {
 			const geometry::Vec2i64 from = chain[index];
 			const geometry::Vec2i64 to = chain[index + 1];
@@ -317,12 +328,12 @@ namespace construction {
 			}
 			const geometry::WallBands bands = geometry::resolveWallBands(members, geometry::kDefaultMiterLimit);
 			if (!geometry::bandsAccepted(bands)) {
-				return {millimetersToMeters(geometry::band(segments[drawn].a, segments[drawn].b, segments[drawn].halfThicknessMm))};
+				return {millimetersToMeters(geometry::band(segments[drawn].a, segments[drawn].b, segments[drawn].halfThicknessMm), offset)};
 			}
-			std::vector<std::vector<glm::vec2>> outline{millimetersToMeters(bands.bands[position])};
+			std::vector<std::vector<glm::vec2>> outline{millimetersToMeters(bands.bands[position], offset)};
 			for (std::size_t junction = 0; junction < bands.junctions.size(); ++junction) {
 				if (std::ranges::find(bands.junctionSegments[junction], position) != bands.junctionSegments[junction].end()) {
-					outline.push_back(millimetersToMeters(bands.junctions[junction]));
+					outline.push_back(millimetersToMeters(bands.junctions[junction], offset));
 				}
 			}
 			return outline;
@@ -348,8 +359,13 @@ namespace construction {
 		return std::llround(static_cast<double>(itemHeightMeters) * static_cast<double>(geometry::kMillimetersPerMeter)) > wallHeightMm;
 	}
 
-	std::optional<PlacementRefusal>
-	indoorHeightRefusal(const ecs::ItemOutlines& held, float itemHeightMeters, std::span<const RoomFace> rooms, std::int64_t wallHeightMm) {
+	std::optional<PlacementRefusal> indoorHeightRefusal(
+		const ecs::ItemOutlines&  held,
+		float					  itemHeightMeters,
+		std::span<const RoomFace> rooms,
+		const world::Frame&		  roomsFrame,
+		std::int64_t			  wallHeightMm
+	) {
 		if (!isOverWallHeight(itemHeightMeters, wallHeightMm) || rooms.empty()) {
 			return std::nullopt;
 		}
@@ -372,11 +388,21 @@ namespace construction {
 				footprints.push_back({.box = boxOf(ring), .lattice = std::move(lattice)});
 			}
 		}
+		// The rooms are read in the play frame, as the footprints are.
+		const geometry::Vec2i64 offset = playFrameOffsetMillimeters(roomsFrame);
+		const auto				shifted = [&offset](const geometry::Ring& ring) {
+			geometry::Ring out = ring;
+			for (geometry::Vec2i64& point : out) {
+				point = point + offset;
+			}
+			return out;
+		};
 		for (const RoomFace& room : rooms) {
 			if (room.ring.size() < 3) {
 				continue;
 			}
-			const Box roomBox = boxOfMillimeters(room.ring);
+			const geometry::Ring ring = shifted(room.ring);
+			const Box			 roomBox = boxOfMillimeters(ring);
 			// The room's fill, built for the first footprint near it: its ring with its holes wound against it.
 			std::vector<geometry::Ring> fill;
 			for (const Footprint& footprint : footprints) {
@@ -387,9 +413,9 @@ namespace construction {
 					return PlacementRefusal::TooTallIndoors;
 				}
 				if (fill.empty()) {
-					fill.push_back(latticeOfMillimeters(room.ring));
+					fill.push_back(latticeOfMillimeters(ring));
 					for (const geometry::Ring& hole : room.holes) {
-						fill.push_back(latticeOfMillimeters(hole));
+						fill.push_back(latticeOfMillimeters(shifted(hole)));
 					}
 				}
 				if (!geometry::regionOfFills({{*footprint.lattice}, fill}, {}).empty()) {
@@ -440,9 +466,8 @@ namespace construction {
 		for (const FloorRemoval& removal : world.removals()) {
 			std::vector<glm::vec2> piece;
 			piece.reserve(removal.piece.size());
-			for (const geometry::Vec2i64& point : removal.piece) {
-				const ::cedar::Vec2 meters = geometry::dequantize(point);
-				piece.emplace_back(meters.x, meters.y);
+			for (const world::WorldPoint& point : removal.piece) {
+				piece.push_back(ecs::playFrameMeters(point));
 			}
 			if (anyMeet({piece}, held.collider) || anyMeet({piece}, held.flat)) {
 				return true;

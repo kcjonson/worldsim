@@ -40,12 +40,15 @@ namespace construction {
 	// face order (deterministic across platforms; safe for multiplayer). An open
 	// chain or a loop with no built segments yields an empty result.
 	// `takenAsBuilt` counts as built whatever its state: the rooms there would be
-	// once that segment completes.
+	// once that segment completes. Faces are in the millimetres of the store's frame
+	// (ConstructionWorld::frame()); walls it does not reach play no part.
 	std::vector<RoomFace> detectRooms(const ConstructionWorld& world, SegmentId takenAsBuilt = kInvalidSegment);
 
-	// The same over seam closures already worked out for the built walls and `takenAsBuilt`
-	// (seamClosures(world, SeamWalls::Built, takenAsBuilt)).
-	std::vector<RoomFace> detectRooms(const ConstructionWorld& world, const std::vector<SeamClosure>& closures, SegmentId takenAsBuilt);
+	// The same in `frame`, over seam closures already worked out in it for the built walls and `takenAsBuilt`
+	// (seamClosures(world, frame, SeamWalls::Built, takenAsBuilt)).
+	std::vector<RoomFace> detectRooms(
+		const ConstructionWorld& world, const world::Frame& frame, const std::vector<SeamClosure>& closures, SegmentId takenAsBuilt
+	);
 
 	// Exact containment of `point` in a room: Inside when strictly inside `ring` and
 	// strictly outside every hole, OnBoundary when on the ring or on any hole's

@@ -56,8 +56,13 @@ namespace ecs {
 		reconcile();
 	}
 
+	world::Frame RoomDetectionSystem::roomsFrame() const {
+		return constructionWorld != nullptr ? constructionWorld->frame() : world::Frame::at(world::WorldPoint{});
+	}
+
 	void RoomDetectionSystem::reconcile() {
 		const std::vector<construction::RoomFace> faces = construction::detectRooms(*constructionWorld);
+		const world::Frame						  frame = constructionWorld->frame();
 
 		// Identity matching (D6 "names survive edits"), each existing record inherited
 		// by at most one face. First, a face whose outer ring is a record's stored
@@ -150,7 +155,7 @@ namespace ecs {
 					room->boundingSegmentIds = face.boundingSegmentIds;
 				}
 				if (world->hasComponent<Position>(rec.entity)) {
-					setPosition(*world, rec.entity, geometry::dequantize(face.representativePoint));
+					setPosition(*world, rec.entity, frame.point(face.representativePoint));
 				}
 
 				next.push_back(std::move(rec));
@@ -167,7 +172,7 @@ namespace ecs {
 			rec.areaDoubled = face.areaDoubled;
 			rec.entity = world->createEntity();
 
-			setPosition(*world, rec.entity, geometry::dequantize(face.representativePoint));
+			setPosition(*world, rec.entity, frame.point(face.representativePoint));
 			world->addComponent<Structure>(rec.entity, Structure{StructureKind::Room, rec.roomId});
 			world->addComponent<Room>(rec.entity, Room{rec.roomId, face.area, face.boundingSegmentIds, rec.name});
 

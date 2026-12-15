@@ -1,4 +1,5 @@
 #include "ItemSnap.h"
+#include <construction/ConstructionPoints.test.h>
 
 #include "ConstructionWorld.h"
 #include "SnapTestFixtures.h"
@@ -42,7 +43,7 @@ namespace {
 			ASSERT_TRUE(ConstructionRegistry::Get().load(folder.string()));
 			const Vec2 end = polar({0.0F, 0.0F}, kWallDegrees, 6.0);
 			ASSERT_TRUE(
-				world.commitSegment(millimeters(0.0, 0.0), millimeters(end.x, end.y), "Wood", "Standard", kInvalidFoundation, 0).ok()
+				world.commitSegment(construction::test::at(millimeters(0.0, 0.0)), construction::test::at(millimeters(end.x, end.y)), "Wood", "Standard", kInvalidFoundation, 0).ok()
 			);
 		}
 		void TearDown() override { ConstructionRegistry::Get().clear(); }
@@ -93,7 +94,7 @@ TEST_F(ItemSnapTest, AWallInRangeTurnsTheItemSquareToIt) {
 
 TEST_F(ItemSnapTest, AFoundationEdgeInRangeTurnsTheItemSquareToIt) {
 	ConstructionWorld foundations;
-	ASSERT_TRUE(foundations.commitFoundation(snap_test::rectangle(0.0, 0.0, 35.0, 5.0, 4.0), "Wood").ok());
+	ASSERT_TRUE(foundations.commitFoundation(construction::test::points(snap_test::rectangle(0.0, 0.0, 35.0, 5.0, 4.0)), "Wood").ok());
 	const std::optional<uint32_t> alignment = itemAlignmentQuanta(foundations, snap_test::landingFrame(), polar({0.0F, 0.0F}, 35.0, 2.5), snapping());
 	ASSERT_TRUE(alignment.has_value());
 	EXPECT_NEAR(static_cast<double>(*alignment % (90 * kQuantaPerDegree)), static_cast<double>(quanta(35.0)), 1.0)

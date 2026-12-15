@@ -1,4 +1,5 @@
 #include "SelectionAdapter.h"
+#include <construction/ConstructionPoints.test.h>
 
 #include "ColonistAdapter.h"
 
@@ -152,7 +153,7 @@ namespace world_sim {
 	TEST_F(SelectionAdapterTest, TheFoundationPanelOffersModifyButNotWhileDemolishingOrOnAnExtension) {
 		construction::ConstructionWorld topology;
 		const auto						foundation =
-			topology.commitFoundation(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}, "Wood");
+			topology.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}), "Wood");
 		ASSERT_TRUE(foundation.ok());
 		const ecs::EntityID entity = world.createEntity();
 		world.addComponent<ecs::StructureBlueprint>(entity, ecs::StructureBlueprint{});
@@ -167,7 +168,7 @@ namespace world_sim {
 		topology.setState(foundation.id, construction::FoundationState::Built);
 		EXPECT_TRUE(offersModify(adaptFoundation(world, topology, {foundation.id}, actions, {}))) << "built";
 		const auto extension =
-			topology.commitExtension(foundation.id, geometry::Ring{{8000, 2000}, {12000, 2000}, {12000, 6000}, {8000, 6000}});
+			topology.commitExtension(foundation.id, construction::test::points(geometry::Ring{{8000, 2000}, {12000, 2000}, {12000, 6000}, {8000, 6000}}));
 		ASSERT_TRUE(extension.ok());
 		EXPECT_TRUE(offersModify(adaptFoundation(world, topology, {foundation.id}, actions, {})))
 			<< "built, an extension pending: the tool says so";
@@ -203,7 +204,7 @@ namespace world_sim {
 	TEST_F(SelectionAdapterTest, TheRemovalPanelReadsItsStateWhatComesBackAndCancelUntilTheFloorIsBeingTakenUp) {
 		construction::ConstructionWorld topology;
 		const auto						floor =
-			topology.commitFoundation(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}, "Wood");
+			topology.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}), "Wood");
 		ASSERT_TRUE(floor.ok());
 		ASSERT_TRUE(topology.setState(floor.id, construction::FoundationState::Built));
 		const ecs::EntityID floorEntity = world.createEntity();
@@ -214,13 +215,13 @@ namespace world_sim {
 			}
 		);
 		topology.setEntity(floor.id, floorEntity);
-		const auto inPart = topology.commitSegment({5000, 1000}, {7000, 1000}, "Wood", "Standard", floor.id, topology.version());
-		const auto across = topology.commitSegment({5000, 3000}, {7000, 3000}, "Wood", "Standard", floor.id, topology.version());
+		const auto inPart = topology.commitSegment(construction::test::at({5000, 1000}), construction::test::at({7000, 1000}), "Wood", "Standard", floor.id, topology.version());
+		const auto across = topology.commitSegment(construction::test::at({5000, 3000}), construction::test::at({7000, 3000}), "Wood", "Standard", floor.id, topology.version());
 		ASSERT_TRUE(inPart.ok() && across.ok());
 		ASSERT_NE(topology.addOpening(across.id, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
 		const auto removal = topology.commitRemoval(
-			floor.id, geometry::Ring{{4000, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}},
-			geometry::Ring{{0, 0}, {4000, 0}, {4000, 4000}, {8000, 4000}, {8000, 8000}, {0, 8000}}
+			floor.id, construction::test::points(geometry::Ring{{4000, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}}),
+			construction::test::points(geometry::Ring{{0, 0}, {4000, 0}, {4000, 4000}, {8000, 4000}, {8000, 8000}, {0, 8000}})
 		);
 		ASSERT_TRUE(removal.ok());
 		const ecs::EntityID orderEntity = world.createEntity();
@@ -301,7 +302,7 @@ namespace world_sim {
 		}
 
 		construction::FoundationId commitFoundation(const std::vector<cedar::Vec2>& meters) {
-			const auto made = topology.commitFoundation(meters, "Wood");
+			const auto made = topology.commitFoundation(construction::test::pointsAtMeters(meters), "Wood");
 			EXPECT_TRUE(made.ok());
 			return made.id;
 		}
@@ -330,7 +331,7 @@ namespace world_sim {
 		std::vector<construction::SegmentId> wallLoop(const geometry::Ring& corners, construction::FoundationId host) {
 			std::vector<construction::SegmentId> walls;
 			for (std::size_t index = 0; index < corners.size(); ++index) {
-				const auto wall = topology.commitSegment(corners[index], corners[(index + 1) % corners.size()], "Wood", "Standard", host, topology.version());
+				const auto wall = topology.commitSegment(construction::test::at(corners[index]), construction::test::at(corners[(index + 1) % corners.size()]), "Wood", "Standard", host, topology.version());
 				EXPECT_TRUE(wall.ok());
 				EXPECT_TRUE(topology.setSegmentState(wall.id, construction::FoundationState::Built));
 				walls.push_back(wall.id);
@@ -365,7 +366,7 @@ namespace world_sim {
 	// built, reads Demolish segment. A built wall reads its own hit points, its preset's insulation, and its material's
 	// flammability.
 	TEST_F(StructurePanelTest, TheWallPanelReadsCancelOnABlueprintAndItsMaterialOnceBuilt) {
-		const auto wall = topology.commitSegment({1000, 1000}, {5000, 1000}, "Wood", "Standard", foundation, topology.version());
+		const auto wall = topology.commitSegment(construction::test::at({1000, 1000}), construction::test::at({5000, 1000}), "Wood", "Standard", foundation, topology.version());
 		ASSERT_TRUE(wall.ok());
 		const ecs::EntityID entity = structureEntity(ecs::StructureBlueprint{.workTotal = kWork}, kWallHitPoints);
 		ASSERT_TRUE(topology.setSegmentEntity(wall.id, entity));
@@ -397,7 +398,7 @@ namespace world_sim {
 	// An opening names the wall it is in by material and thickness; a blueprint reads Cancel, a worked blueprint and a
 	// built one Demolish, and a built one its own hit points and its material's flammability.
 	TEST_F(StructurePanelTest, TheOpeningPanelNamesItsWallAndReadsCancelOnABlueprint) {
-		const auto wall = topology.commitSegment({1000, 1000}, {5000, 1000}, "Wood", "Standard", foundation, topology.version());
+		const auto wall = topology.commitSegment(construction::test::at({1000, 1000}), construction::test::at({5000, 1000}), "Wood", "Standard", foundation, topology.version());
 		ASSERT_TRUE(wall.ok());
 		ASSERT_TRUE(topology.setSegmentEntity(wall.id, structureEntity(ecs::StructureBlueprint{}, kWallHitPoints)));
 		const construction::OpeningId door = topology.addOpening(wall.id, 0.5F, "Door", "Wood", "Regular");
@@ -537,12 +538,12 @@ namespace world_sim {
 	TEST_F(SelectionAdapterTest, TheModelShowsARemovalAndHidesItOnceItIsGone) {
 		construction::ConstructionWorld topology;
 		const auto						floor =
-			topology.commitFoundation(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}, "Wood");
+			topology.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}), "Wood");
 		ASSERT_TRUE(floor.ok());
 		ASSERT_TRUE(topology.setState(floor.id, construction::FoundationState::Built));
 		const auto removal = topology.commitRemoval(
-			floor.id, geometry::Ring{{4000, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}},
-			geometry::Ring{{0, 0}, {4000, 0}, {4000, 4000}, {8000, 4000}, {8000, 8000}, {0, 8000}}
+			floor.id, construction::test::points(geometry::Ring{{4000, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}}),
+			construction::test::points(geometry::Ring{{0, 0}, {4000, 0}, {4000, 4000}, {8000, 4000}, {8000, 8000}, {0, 8000}})
 		);
 		ASSERT_TRUE(removal.ok());
 		EntityInfoModel model;

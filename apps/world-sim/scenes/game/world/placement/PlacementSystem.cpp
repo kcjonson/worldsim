@@ -10,7 +10,7 @@
 #include <construction/ConstructionWorld.h>
 #include <construction/ItemSnap.h>
 #include <construction/RoomDetection.h>
-#include <construction/ToolFrame.h>
+#include <world/coordinates/Frame.h>
 #include <core/Vec2i64.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Inventory.h>
@@ -59,13 +59,13 @@ namespace world_sim {
 			if (world == nullptr) {
 				return std::nullopt;
 			}
-			const construction::ToolFrame frame = construction::ToolFrame::at(point);
+			const world::Frame frame = world::Frame::at(point);
 			return construction::itemAlignmentQuanta(*world, frame, frame.meters(point), snapping);
 		}
 
 		// Frame metres as the play-frame metres the placed-item index still reads (it takes points at step 16).
-		cedar::Vec2 playMeters(const construction::ToolFrame& frame, cedar::Vec2 frameMeters) {
-			const glm::vec2 play = ecs::playFrameMeters(frame.point(frameMeters));
+		cedar::Vec2 playMeters(const world::Frame& frame, cedar::Vec2 frameMeters) {
+			const glm::vec2 play = ecs::playFrameMeters(frame.point(glm::vec2{frameMeters.x, frameMeters.y}));
 			return {play.x, play.y};
 		}
 	} // namespace
@@ -103,10 +103,10 @@ namespace world_sim {
 		const std::int64_t wallHeightMm = assets::ConstructionRegistry::Get().constraints().wallHeightMm;
 		const float		   heightMeters = assets::partsHeightMeters(*def->parts);
 		// Only an item over the wall height reads the rooms, so nothing shorter pays for finding them.
-		if (!construction::isOverWallHeight(heightMeters, wallHeightMm)) {
+		if (!construction::isOverWallHeight(heightMeters, wallHeightMm) || constructionWorld == nullptr) {
 			return std::nullopt;
 		}
-		return construction::indoorHeightRefusal(held, heightMeters, rooms(), wallHeightMm);
+		return construction::indoorHeightRefusal(held, heightMeters, rooms(), constructionWorld->frame(), wallHeightMm);
 	}
 
 	std::vector<std::vector<glm::vec2>> PlacementSystem::footprintAt(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta) const {
@@ -320,7 +320,7 @@ namespace world_sim {
 				std::vector<construction::FlushFace> faces;
 				if (constructionWorld != nullptr) {
 					// Found in a frame at the pointer, then handed to the item side's play-frame metres.
-					const construction::ToolFrame frame = construction::ToolFrame::at(rawPoint);
+					const world::Frame frame = world::Frame::at(rawPoint);
 					faces = construction::wallFaces(*constructionWorld, frame, frame.meters(rawPoint), reach);
 					for (construction::FlushFace& face : faces) {
 						face.start = playMeters(frame, face.start);

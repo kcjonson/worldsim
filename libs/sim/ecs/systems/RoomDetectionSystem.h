@@ -27,6 +27,7 @@
 
 #include <core/Vec2i64.h>
 #include <polygon/Polygon.h>
+#include <world/coordinates/Frame.h>
 
 #include <cstdint>
 #include <functional>
@@ -62,7 +63,8 @@ namespace ecs {
 
 		/// A persistent room: its identity (id/name) and the geometry that lets the
 		/// next reconcile recognize it. `entity` is the ECS mirror. The room is `ring`
-		/// (CCW) minus `holes` (each CW); test points with construction::pointInRoom.
+		/// (CCW) minus `holes` (each CW), in the construction store's frame (ConstructionWorld::frame()); test
+		/// points with construction::pointInRoom.
 		struct RoomRecord {
 			uint64_t					roomId = 0;
 			std::string					name;
@@ -78,6 +80,9 @@ namespace ecs {
 		/// room overlay/selection: the Room ECS component carries no polygon, so the
 		/// fill ring and label anchor come from here. Live view; ids are monotonic.
 		[[nodiscard]] const std::vector<RoomRecord>& rooms() const { return roomRecords; }
+
+		/// The frame the records' rings are in.
+		[[nodiscard]] world::Frame roomsFrame() const;
 
 	  private:
 		// Re-detect rooms and reconcile against roomRecords: match, update, spawn, retire.

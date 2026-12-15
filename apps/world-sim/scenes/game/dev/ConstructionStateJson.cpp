@@ -4,6 +4,8 @@
 
 #include <assets/ConstructionRegistry.h>
 #include <construction/ConstructionValidator.h>
+#include <construction/StructureFrame.h>
+#include <ecs/EntityPosition.h>
 
 #include <cstdint>
 #include <sstream>
@@ -28,12 +30,13 @@ namespace world_sim {
 
 	} // namespace
 
-	std::string cornersJson(const geometry::Ring& ring) {
+	std::string cornersJson(const world::PointRing& ring) {
 		std::ostringstream out;
 		out << "[";
 		for (std::size_t corner = 0; corner < ring.size(); ++corner) {
-			out << (corner == 0 ? "" : ",") << "{\"x\":" << jsonNumber(toMeters(static_cast<double>(ring[corner].x)))
-				<< ",\"y\":" << jsonNumber(toMeters(static_cast<double>(ring[corner].y))) << "}";
+			const geometry::Vec2i64 millimeters = ecs::playFrameMillimeters(ring[corner]);
+			out << (corner == 0 ? "" : ",") << "{\"x\":" << jsonNumber(toMeters(static_cast<double>(millimeters.x)))
+				<< ",\"y\":" << jsonNumber(toMeters(static_cast<double>(millimeters.y))) << "}";
 		}
 		out << "]";
 		return out.str();
@@ -83,9 +86,11 @@ namespace world_sim {
 			const auto* start = segment != nullptr ? world.getVertex(segment->v0) : nullptr;
 			const auto* end = segment != nullptr ? world.getVertex(segment->v1) : nullptr;
 			if (start != nullptr && end != nullptr) {
-				const double along = static_cast<double>(opening.t);
-				out << ",\"x\":" << jsonNumber(toMeters(static_cast<double>(start->pos.x) + (static_cast<double>(end->pos.x) - static_cast<double>(start->pos.x)) * along))
-					<< ",\"y\":" << jsonNumber(toMeters(static_cast<double>(start->pos.y) + (static_cast<double>(end->pos.y) - static_cast<double>(start->pos.y)) * along));
+				const double			along = static_cast<double>(opening.t);
+				const geometry::Vec2i64 from = ecs::playFrameMillimeters(start->point);
+				const geometry::Vec2i64 run = construction::millimetersBetween(start->point, end->point);
+				out << ",\"x\":" << jsonNumber(toMeters(static_cast<double>(from.x) + static_cast<double>(run.x) * along))
+					<< ",\"y\":" << jsonNumber(toMeters(static_cast<double>(from.y) + static_cast<double>(run.y) * along));
 			}
 
 			if (opening.entity != ecs::kInvalidEntity) {

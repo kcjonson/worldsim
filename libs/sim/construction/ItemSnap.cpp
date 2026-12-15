@@ -1,6 +1,7 @@
 #include "ItemSnap.h"
 
 #include "SnapEngine.h"
+#include "StructureFrame.h"
 #include "WallSides.h"
 #include "WallStand.h"
 
@@ -47,12 +48,16 @@ namespace construction {
 			return assets::turnQuantaFromDegrees(degrees);
 		}
 
-		// A wall's band with its centreline read in `frame`.
-		std::optional<WallBand> bandInFrame(const ConstructionWorld& world, const ToolFrame& frame, const WallSegment& wall) {
+		// A wall's band with its centreline read in `frame`; nothing where the frame does not reach it.
+		std::optional<WallBand> bandInFrame(const ConstructionWorld& world, const world::Frame& frame, const WallSegment& wall) {
+			const std::optional<WallInFrame> inReach = inFrame(frame, world, wall);
+			if (!inReach) {
+				return std::nullopt;
+			}
 			std::optional<WallBand> band = wallBand(world, wall);
 			if (band.has_value()) {
-				band->start = frame.metersFloat(world.getVertex(wall.v0)->pos);
-				band->end = frame.metersFloat(world.getVertex(wall.v1)->pos);
+				band->start = metersFloatOf(inReach->start);
+				band->end = metersFloatOf(inReach->end);
 			}
 			return band;
 		}
@@ -60,13 +65,13 @@ namespace construction {
 	} // namespace
 
 	std::optional<uint32_t>
-	itemAlignmentQuanta(const ConstructionWorld& world, const ToolFrame& frame, ::cedar::Vec2 pivot, const assets::SnappingConfig& snapping) {
+	itemAlignmentQuanta(const ConstructionWorld& world, const world::Frame& frame, ::cedar::Vec2 pivot, const assets::SnappingConfig& snapping) {
 		const float				range = snapping.itemAlignRangeMeters;
 		std::optional<uint32_t> direction;
 		float					best = std::numeric_limits<float>::infinity();
 		if (const std::optional<FoundationEdgeHit> edge = nearestFoundationEdge(world, frame, pivot, range)) {
-			const geometry::Ring& ring = world.get(edge->foundation)->ring;
-			direction = directionQuanta(frame.metersFloat(ring[edge->edgeIndex]), frame.metersFloat(ring[(edge->edgeIndex + 1) % ring.size()]));
+			const geometry::Ring ring = *inFrame(frame, world.get(edge->foundation)->ring);
+			direction = directionQuanta(metersFloatOf(ring[edge->edgeIndex]), metersFloatOf(ring[(edge->edgeIndex + 1) % ring.size()]));
 			best = edge->distanceMeters;
 		}
 		for (const WallSegment& wall : world.segments()) {
@@ -154,7 +159,7 @@ namespace construction {
 		return std::atan2(-across, down) * 180.0 / std::numbers::pi;
 	}
 
-	std::vector<FlushFace> wallFaces(const ConstructionWorld& world, const ToolFrame& frame, ::cedar::Vec2 point, float rangeMeters) {
+	std::vector<FlushFace> wallFaces(const ConstructionWorld& world, const world::Frame& frame, ::cedar::Vec2 point, float rangeMeters) {
 		std::vector<FlushFace> faces;
 		for (const WallSegment& wall : world.segments()) {
 			const std::optional<WallBand> band = bandInFrame(world, frame, wall);

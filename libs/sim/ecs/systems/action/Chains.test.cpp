@@ -4,6 +4,7 @@
 // R01 to R22, then every step kind, every way a step ends, every primitive started from a `do`, and the claims.
 
 #include "../AIDecisionSystem.h"
+#include <construction/ConstructionPoints.test.h>
 #include "../ActionSystem.h"
 #include "../ChainWiring.test.h"
 #include "../../ColonyMembership.h"
@@ -5487,7 +5488,7 @@ namespace ecs::test {
 				geometry::Vec2i64					   from = low;
 				for (const geometry::Vec2i64 to : corners) {
 					const auto commit =
-						construction.commitSegment(from, to, "Wood", "Standard", construction::kInvalidFoundation, construction.version());
+						construction.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", "Standard", construction::kInvalidFoundation, construction.version());
 					EXPECT_TRUE(commit.ok());
 					for (const auto segment : commit.createdSegments) {
 						construction.setSegmentState(segment, construction::FoundationState::Built);

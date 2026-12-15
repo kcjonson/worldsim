@@ -1,6 +1,7 @@
 #pragma once
 
 #include <polygon/Polygon.h>
+#include <world/coordinates/Frame.h>
 
 #include <glm/vec2.hpp>
 
@@ -59,6 +60,12 @@ namespace construction {
 		std::vector<geometry::Ring> holes;
 	};
 
+	// The rooms a closing wall would shut in, in the millimetres of `frame`.
+	struct ShutRegion {
+		world::Frame		  frame;
+		std::vector<ShutRoom> rooms;
+	};
+
 	// One side of a wall segment a builder may stand on, beside its midpoint; `outward` is the unit normal
 	// pointing to that side.
 	struct WallStand {
@@ -68,7 +75,7 @@ namespace construction {
 		float	  halfLengthMeters = 0.0F;
 		// The rooms completing the wall would shut in, when it closes one with no way out; no stand point lies
 		// in them. Shared, not copied, by every copy of the stand. Null otherwise.
-		std::shared_ptr<const std::vector<ShutRoom>> shutRegion;
+		std::shared_ptr<const ShutRegion> shutRegion;
 
 		// How far off the centreline a builder of `agentRadiusMeters` stands: half the wall's thickness, his
 		// radius, and kStandMarginMeters.

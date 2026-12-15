@@ -1,6 +1,7 @@
 #include "RoomDetection.h"
 
 #include "SnapGuidesDetail.h"
+#include "StructureFrame.h"
 
 #include <arrangement/Arrangement.h>
 #include <arrangement/HalfEdge.h>
@@ -42,8 +43,10 @@ namespace construction {
 			const double			alongX = static_cast<double>(end.x - start.x);
 			const double			alongY = static_cast<double>(end.y - start.y);
 			const double			scale = static_cast<double>(kClosedGapGrowthMm) / std::hypot(alongX, alongY);
-			const geometry::Vec2i64 past{std::llround(alongX * scale), std::llround(alongY * scale)};
-			return geometry::band(start - past, end + past, halfThicknessMm + kClosedGapGrowthMm);
+			const geometry::Vec2d past{alongX * scale, alongY * scale};
+			return geometry::band(
+				world::rounded(start, {-past.x, -past.y}), world::rounded(end, past), halfThicknessMm + kClosedGapGrowthMm
+			);
 		}
 
 		std::pair<geometry::Vec2i64, geometry::Vec2i64> boundsOf(const geometry::Ring& ring) {
@@ -152,10 +155,13 @@ namespace construction {
 	}
 
 	std::vector<RoomFace> detectRooms(const ConstructionWorld& world, SegmentId takenAsBuilt) {
-		return detectRooms(world, seamClosures(world, SeamWalls::Built, takenAsBuilt), takenAsBuilt);
+		const world::Frame frame = world.frame();
+		return detectRooms(world, frame, seamClosures(world, frame, SeamWalls::Built, takenAsBuilt), takenAsBuilt);
 	}
 
-	std::vector<RoomFace> detectRooms(const ConstructionWorld& world, const std::vector<SeamClosure>& closures, SegmentId takenAsBuilt) {
+	std::vector<RoomFace> detectRooms(
+		const ConstructionWorld& world, const world::Frame& frame, const std::vector<SeamClosure>& closures, SegmentId takenAsBuilt
+	) {
 		// Where a seam link ends part way along a wall, the room's outline turns there, so the wall goes in split.
 		std::unordered_map<SegmentId, std::vector<geometry::Vec2i64>> feetOn;
 		for (const SeamClosure& closure : closures) {
@@ -180,15 +186,17 @@ namespace construction {
 			if (seg.state != FoundationState::Built && seg.id != takenAsBuilt) {
 				continue;
 			}
-			const Vertex* v0 = world.getVertex(seg.v0);
-			const Vertex* v1 = world.getVertex(seg.v1);
-			if (v0 == nullptr || v1 == nullptr) {
+			const std::optional<geometry::Vec2i64> start = vertexInFrame(frame, world, seg.v0);
+			const std::optional<geometry::Vec2i64> finish = vertexInFrame(frame, world, seg.v1);
+			if (!start || !finish) {
 				continue;
 			}
+			const geometry::Vec2i64& v0 = *start;
+			const geometry::Vec2i64& v1 = *finish;
 			const assets::ThicknessPreset* preset =
 				assets::ConstructionRegistry::Get().getThicknessPreset(seg.material, seg.thicknessPreset);
-			if (preset != nullptr && preset->halfThicknessMm > 0 && v0->pos != v1->pos) {
-				solid.push_back(grownBand(v0->pos, v1->pos, preset->halfThicknessMm));
+			if (preset != nullptr && preset->halfThicknessMm > 0 && v0 != v1) {
+				solid.push_back(grownBand(v0, v1, preset->halfThicknessMm));
 			}
 			// SegmentId is uint64 but InputSegment::index is int64. SegmentIds are
 			// allocated from a counter starting at 1 and never approach INT64_MAX, so
@@ -197,22 +205,22 @@ namespace construction {
 			const auto provenance = static_cast<std::int64_t>(seg.id);
 			const auto feet = feetOn.find(seg.id);
 			if (feet == feetOn.end()) {
-				inputs.push_back({v0->pos, v1->pos, provenance});
+				inputs.push_back({v0, v1, provenance});
 				continue;
 			}
 			std::vector<geometry::Vec2i64>& stops = feet->second;
-			const geometry::Vec2i64			 direction = v1->pos - v0->pos;
+			const geometry::Vec2i64			 direction = v1 - v0;
 			std::ranges::sort(stops, [&](const geometry::Vec2i64& first, const geometry::Vec2i64& second) {
-				return std::tuple(geometry::dot(first - v0->pos, direction), first) < std::tuple(geometry::dot(second - v0->pos, direction), second);
+				return std::tuple(geometry::dot(first - v0, direction), first) < std::tuple(geometry::dot(second - v0, direction), second);
 			});
-			geometry::Vec2i64 from = v0->pos;
+			geometry::Vec2i64 from = v0;
 			for (const geometry::Vec2i64& stop : stops) {
-				if (stop != from && stop != v1->pos) {
+				if (stop != from && stop != v1) {
 					inputs.push_back({from, stop, provenance});
 					from = stop;
 				}
 			}
-			inputs.push_back({from, v1->pos, provenance});
+			inputs.push_back({from, v1, provenance});
 		}
 		for (std::size_t index = 0; index < closures.size(); ++index) {
 			const SeamClosure& closure = closures[index];

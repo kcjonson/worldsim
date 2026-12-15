@@ -224,7 +224,7 @@ namespace ecs {
 		// Headless (no topology wired) there is no part to clear, as there is no footprint to bare.
 		const auto* removal = m_constructionWorld != nullptr ? m_constructionWorld->getRemoval(structure.graphId) : nullptr;
 		if (removal != nullptr) {
-			partsOpeningForRemoval.emplace_back(removal->piece);
+			partsOpeningForRemoval.emplace_back(playFrameMillimeters(removal->piece));
 		}
 	}
 
@@ -414,18 +414,18 @@ namespace ecs {
 		std::vector<FootprintBounds> sites;
 		for (const auto& foundation : world.foundations()) {
 			if (foundation.state != construction::FoundationState::Built) {
-				sites.emplace_back(foundation.ring);
+				sites.emplace_back(playFrameMillimeters(foundation.ring));
 			}
 		}
 		for (const auto& removal : world.removals()) {
-			sites.emplace_back(removal.piece);
+			sites.emplace_back(playFrameMillimeters(removal.piece));
 		}
 		return sites;
 	}
 
 	FootprintBounds ConstructionSystem::footprintBounds(uint64_t foundationId) const {
 		const auto* foundation = m_constructionWorld->get(foundationId);
-		return FootprintBounds{foundation != nullptr ? foundation->ring : geometry::Ring{}};
+		return FootprintBounds{foundation != nullptr ? playFrameMillimeters(foundation->ring) : geometry::Ring{}};
 	}
 
 	void ConstructionSystem::gatherSpawnedHarvestables() {
@@ -626,15 +626,17 @@ namespace ecs {
 		if (foundation == nullptr) {
 			return {};
 		}
-		const auto& constraints = assets::ConstructionRegistry::Get().constraints();
-		const int	count = construction::builderSpotCount(
-			  geometry::signedAreaSquareMeters(foundation->ring),
-			  construction::ringPerimeterMeters(foundation->ring),
+		// Builder spots are play-frame metres, as the tasks that read them are.
+		const geometry::Ring ring = playFrameMillimeters(foundation->ring);
+		const auto&			 constraints = assets::ConstructionRegistry::Get().constraints();
+		const int			 count = construction::builderSpotCount(
+			 geometry::signedAreaSquareMeters(ring),
+			 construction::ringPerimeterMeters(ring),
 			  constraints.builderCapBase,
 			  constraints.builderCapPerSquareMeter,
 			  constraints.builderSpotMinSpacingMeters
 		  );
-		return construction::builderSpots(foundation->ring, count, kBuilderSpotInsetMeters);
+		return construction::builderSpots(ring, count, kBuilderSpotInsetMeters);
 	}
 
 	std::vector<construction::WallStand> ConstructionSystem::wallStandsFor(const Structure& structure) const {
@@ -680,7 +682,7 @@ namespace ecs {
 		wallSidesHash = inputs;
 		auto&																	registry = GoalTaskRegistry::Get();
 		std::vector<std::pair<uint64_t, std::vector<construction::WallStand>>> refreshed;
-		const construction::BuiltSeamClosures									builtClosures(*m_constructionWorld);
+		const construction::BuiltSeamClosures builtClosures(*m_constructionWorld, m_constructionWorld->frame());
 		registry.forEachGoalOfType(GoalType::Build, [&](const GoalTask& goal) {
 			const auto* structure = world->getComponent<Structure>(goal.destinationEntity);
 			if (goal.owner == GoalOwner::ConstructionGoalSystem && goal.status == GoalStatus::Available && structure != nullptr &&

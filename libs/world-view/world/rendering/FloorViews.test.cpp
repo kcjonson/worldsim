@@ -1,4 +1,5 @@
 #include "world/rendering/FloorViews.h"
+#include <construction/ConstructionPoints.test.h>
 
 #include "BaseShader.h"
 #include "world/rendering/RenderBudgets.h"
@@ -63,7 +64,7 @@ namespace {
 
 		FoundationId foundation(Vec2i64 least, Vec2i64 most, FoundationState state = FoundationState::Built) {
 			const construction::CommitResult result =
-				world.commitFoundation(geometry::Ring{least, {most.x, least.y}, most, {least.x, most.y}}, "Wood");
+				world.commitFoundation(construction::test::points(geometry::Ring{least, {most.x, least.y}, most, {least.x, most.y}}), "Wood");
 			EXPECT_TRUE(result.ok());
 			world.setState(result.id, state);
 			return result.id;
@@ -184,9 +185,9 @@ namespace {
 		// A wall, and a blueprint's new shape, move the world's version and no built floor: nothing is grouped again.
 		const std::uint64_t					   before = world.version();
 		const construction::SegmentCommitResult wall =
-			world.commitSegment({0, 0}, {6000, 0}, "Wood", "Standard", construction::kInvalidFoundation, world.version());
+			world.commitSegment(construction::test::at({0, 0}), construction::test::at({6000, 0}), "Wood", "Standard", construction::kInvalidFoundation, world.version());
 		ASSERT_TRUE(wall.ok());
-		ASSERT_EQ(world.reshapeFoundation(blueprint, geometry::Ring{{0, 7000}, {6000, 7000}, {6000, 12000}, {0, 12000}}), construction::CommitStatus::Ok);
+		ASSERT_EQ(world.reshapeFoundation(blueprint, construction::test::points(geometry::Ring{{0, 7000}, {6000, 7000}, {6000, 12000}, {0, 12000}})), construction::CommitStatus::Ok);
 		ASSERT_GT(world.version(), before);
 		frame(24.0F);
 		EXPECT_EQ(views->report().groupings, 1U);
@@ -241,7 +242,7 @@ namespace {
 	TEST_F(FloorViewsTest, WallViewSwitchRebuildsNoFloor) {
 		buildBase();
 		const construction::SegmentCommitResult wall =
-			world.commitSegment({0, 0}, {6000, 0}, "Wood", "Standard", construction::kInvalidFoundation, world.version());
+			world.commitSegment(construction::test::at({0, 0}), construction::test::at({6000, 0}), "Wood", "Standard", construction::kInvalidFoundation, world.version());
 		ASSERT_TRUE(wall.ok());
 		world.setSegmentState(wall.id, FoundationState::Built);
 		worldview::WallViews walls;
@@ -270,7 +271,7 @@ namespace {
 	TEST_F(FloorViewsTest, PatternReloadRebuildsEveryGroup) {
 		buildBase();
 		const construction::SegmentCommitResult wall =
-			world.commitSegment({0, 0}, {6000, 0}, "Wood", "Standard", construction::kInvalidFoundation, world.version());
+			world.commitSegment(construction::test::at({0, 0}), construction::test::at({6000, 0}), "Wood", "Standard", construction::kInvalidFoundation, world.version());
 		ASSERT_TRUE(wall.ok());
 		world.setSegmentState(wall.id, FoundationState::Built);
 		worldview::WallViews walls;

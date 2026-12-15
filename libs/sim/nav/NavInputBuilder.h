@@ -23,6 +23,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/placement/SpatialIndex.h>
 #include <construction/ConstructionWorld.h>
+#include <world/coordinates/Frame.h>
 
 #include <nav/NavMesh.h>
 #include <nav/PatchableMesh.h>
@@ -139,22 +140,34 @@ namespace nav {
 	// Blueprints (state != Built) contribute nothing.
 	//
 	// `outJunctions`, when given, gets each junction as its ring's index in outPolys and every wall
-	// that meets there.
+	// that meets there. Rings and portals are in `frame`'s millimetres; walls it does not reach give nothing.
 	struct WallJunction {
 		std::size_t							 polygon = 0;
 		std::vector<construction::SegmentId> walls;
 	};
+	void extractWalls(const construction::ConstructionWorld& world, const world::Frame& frame, const assets::ConstructionRegistry& registry,
+					  std::vector<geometry::nav::NavInputPolygon>& outPolys, std::vector<geometry::nav::DoorPortal>& outDoors,
+					  std::vector<WallJunction>* outJunctions = nullptr);
+
+	// The same in the play frame's millimetres, for the visibility system, which reads walls there until it adopts world
+	// points (world-coordinates.md 13.1, step 14).
 	void extractWalls(const construction::ConstructionWorld& world, const assets::ConstructionRegistry& registry,
 					  std::vector<geometry::nav::NavInputPolygon>& outPolys, std::vector<geometry::nav::DoorPortal>& outDoors,
 					  std::vector<WallJunction>* outJunctions = nullptr);
+
+	// Moves the rings from `firstPolygon` on and the portals from `firstDoor` on by `offsetMm`, exactly.
+	void shiftWalls(std::vector<geometry::nav::NavInputPolygon>& polys, std::size_t firstPolygon,
+					std::vector<geometry::nav::DoorPortal>& doors, std::size_t firstDoor, const geometry::Vec2i64& offsetMm);
 
 	// Over the BUILT walls, one blocked ring per seam closure (construction::seamClosures): where two
 	// foundations meet, the ground between two wall ends facing each other across the seam, between a
 	// wall end and the side of the neighbour's wall, between two walls back to back, or between two
 	// junctions at a corner. Each carries a blocker group of its two walls, so a belief knowing either
 	// sees it, tagged seamEndTag of the free end, seamBackToBackTag of the pair, or seamCornerTag of the
-	// junctions. Called after extractWalls; the fills overlap the bands they join.
-	void appendSeamClosures(const construction::ConstructionWorld& world, std::vector<geometry::nav::NavInputPolygon>& outPolys);
+	// junctions. Called after extractWalls; the fills overlap the bands they join. In `frame`'s millimetres.
+	void appendSeamClosures(
+		const construction::ConstructionWorld& world, const world::Frame& frame, std::vector<geometry::nav::NavInputPolygon>& outPolys
+	);
 
 	// --- Border ------------------------------------------------------------------
 

@@ -1,5 +1,7 @@
 #include "SnapLengthsDetail.h"
 
+#include "StructureFrame.h"
+
 #include <assets/ConstructionRegistry.h>
 
 #include <algorithm>
@@ -19,13 +21,13 @@ namespace construction::snap_lengths {
 	namespace {
 
 		// The wall tool's chains: segments() grouped by placement order, each chain at the
-		// position of its first segment, its segments in id order.
-		void collectWallChains(const ConstructionWorld& world, LengthStudy& study) {
+		// position of its first segment, its segments in id order. A segment `frame` does not reach is left out.
+		void collectWallChains(const ConstructionWorld& world, const world::Frame& frame, LengthStudy& study) {
 			study.chainSegments.clear();
 			study.chains.clear();
 			const std::vector<WallSegment>& segments = world.segments();
 			for (std::size_t index = 0; index < segments.size(); ++index) {
-				if (world.getVertex(segments[index].v0) != nullptr && world.getVertex(segments[index].v1) != nullptr) {
+				if (vertexInFrame(frame, world, segments[index].v0) && vertexInFrame(frame, world, segments[index].v1)) {
 					study.chainSegments.emplace_back(segments[index].placementOrder, index);
 				}
 			}
@@ -52,7 +54,7 @@ namespace construction::snap_lengths {
 
 		const assets::SnappingConfig& snapping = *context.snapping;
 		const ConstructionWorld&	  world = *context.world;
-		const ToolFrame&			  frame = *context.frame;
+		const world::Frame&			  frame = *context.frame;
 		const double				  minimum = static_cast<double>(snapping.commonLengthMinimumMeters);
 		const double				  range = static_cast<double>(snapping.commonLengthRangeMeters);
 		const bool					  everywhere = snapping.commonLengthAllBuildings;
@@ -81,7 +83,7 @@ namespace construction::snap_lengths {
 		if (snapping.commonLengthSourceShape) {
 			const std::vector<::cedar::Vec2>& points = *context.points;
 			for (std::size_t index = 0; index + 1 < points.size(); ++index) {
-				add(context.frame->placed(points[index]), context.frame->placed(points[index + 1]), false, kShapeRecency, 0.0);
+				add(placedMeters(points[index]), placedMeters(points[index + 1]), false, kShapeRecency, 0.0);
 			}
 		}
 
@@ -89,19 +91,23 @@ namespace construction::snap_lengths {
 			const bool wallTool = context.tool == snap_guides::SnapTool::Wall;
 			const bool inset = wallTool && context.wallHalfThicknessMm > 0 && snapping.commonLengthWallsReadInsetFoundation;
 			for (const Foundation& foundation : world.foundations()) {
-				const geometry::Ring& ring = foundation.ring;
+				const std::optional<geometry::Ring> inReach = inFrame(frame, foundation.ring);
+				if (!inReach) {
+					continue;
+				}
+				const geometry::Ring& ring = *inReach;
 				const std::size_t	  count = ring.size();
-				if (count == 0 || (culling && distanceToBounds(frame, context.cursor, ring) > cullBeyond)) {
+				if (count == 0 || (culling && distanceToBounds(context.cursor, ring) > cullBeyond)) {
 					continue;
 				}
 				double				  ownerMeters = std::numeric_limits<double>::infinity();
 				for (std::size_t index = 0; index < count; ++index) {
-					ownerMeters = std::min(ownerMeters, distanceToSegment(context.cursor, frame.meters(ring[index]), frame.meters(ring[(index + 1) % count])));
+					ownerMeters = std::min(ownerMeters, distanceToSegment(context.cursor, metersOf(ring[index]), metersOf(ring[(index + 1) % count])));
 				}
 				// Only an owner in reach pays for its insets; the others are dropped whatever their length.
 				const bool reachable = everywhere || ownerMeters <= range;
 				const auto corner = [&](std::size_t index) {
-					return frame.meters(inset && reachable ? outerFaceFlushCorner(ring, index, context.wallHalfThicknessMm) : ring[index]);
+					return metersOf(inset && reachable ? outerFaceFlushCorner(ring, index, context.wallHalfThicknessMm) : ring[index]);
 				};
 				const Vec2d first = corner(0);
 				Vec2d		start = first;
@@ -113,11 +119,12 @@ namespace construction::snap_lengths {
 			}
 
 			if (wallTool) {
-				collectWallChains(world, study);
+				collectWallChains(world, frame, study);
 				const std::vector<WallSegment>& segments = world.segments();
 				const auto						endpoints = [&](std::size_t segmentIndex) {
 					   return std::pair{
-						   frame.meters(world.getVertex(segments[segmentIndex].v0)->pos), frame.meters(world.getVertex(segments[segmentIndex].v1)->pos)
+						   metersOf(*vertexInFrame(frame, world, segments[segmentIndex].v0)),
+						   metersOf(*vertexInFrame(frame, world, segments[segmentIndex].v1))
 					   };
 				};
 				for (const ChainRun& chain : study.chains) {
@@ -239,7 +246,7 @@ namespace construction::snap_lengths {
 			step.study = &scratch;
 		}
 		if (!context.points->empty()) {
-			step.segmentStart = context.frame->placed(context.points->back());
+			step.segmentStart = placedMeters(context.points->back());
 		}
 		return step;
 	}
