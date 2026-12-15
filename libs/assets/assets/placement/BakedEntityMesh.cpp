@@ -38,7 +38,7 @@ namespace assets {
 
 		/// A sub-region with its culling bounds set and nothing baked into it yet
 		BakedSubChunkCPUData emptySubChunk(world::ChunkCoordinate coord, int subIndex) {
-			const world::WorldPosition chunkOrigin = coord.origin();
+			const glm::vec2			   chunkOrigin(world::sheetMeters({coord}));
 			BakedSubChunkCPUData	   subChunk;
 			subChunk.minX = chunkOrigin.x + static_cast<float>(subIndex % kSubChunkGridSize) * kSubChunkWorldSize;
 			subChunk.minY = chunkOrigin.y + static_cast<float>(subIndex / kSubChunkGridSize) * kSubChunkWorldSize;

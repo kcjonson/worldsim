@@ -157,7 +157,8 @@ class Chunk {
 	/// Get the chunk's grid coordinate
 	[[nodiscard]] ChunkCoordinate coordinate() const { return m_coord; }
 
-	/// Get the chunk's origin in world space
+	/// The sheet the chunk is laid on, whose lattices its generation reads.
+	[[nodiscard]] const WorldGrid& worldGrid() const { return grid; }
 
 	/// Get tile data at local coordinates (0-511, 0-511)
 	/// Returns pre-computed tile from flat array (requires isReady() == true)
