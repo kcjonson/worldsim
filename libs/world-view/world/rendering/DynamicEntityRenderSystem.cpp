@@ -6,6 +6,7 @@
 #include <ecs/components/AnimationState.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/FacingDirection.h>
+#include <ecs/components/Location.h>
 #include <ecs/components/Movement.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
@@ -39,15 +40,18 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
     // render frame's own seconds would keep the legs going.
     const float timeScale = world->getSystem<ecs::TimeSystem>().speedScale();
 
+    const world::WorldPoint originPoint(origin, glm::dvec2(0.0));
+
     // Collect all entities with position and appearance
-    for (auto [entity, pos, rot, appearance] :
-         world->view<ecs::Position, ecs::Rotation, ecs::Appearance>()) {
+    for (auto [entity, location, rot, appearance] :
+         world->view<ecs::Location, ecs::Rotation, ecs::Appearance>()) {
         // A thing that moves by itself shows only while a colonist can see it (player-visibility.md 3.6);
-        // colonists always draw.
+        // colonists always draw. Sight answers in the play frame until it moves to points (world-coordinates.md 13, step 14).
         if (visibility != nullptr && world->getComponent<ecs::AgentRadius>(entity) != nullptr &&
-            !ecs::isColonyMember(*world, entity) && !visibility->isVisible(pos.value)) {
+            !ecs::isColonyMember(*world, entity) && !visibility->isVisible(world->getComponent<ecs::Position>(entity)->value)) {
             continue;
         }
+        const glm::vec2 position = world::offset(originPoint, location.point);
 
         // Check if entity is packaged
         auto* packaged = world->getComponent<ecs::Packaged>(entity);
@@ -72,7 +76,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
             // shared layout, so the packaged hit-test/outline match the drawn sprites. Pushed back,
             // item, front: equal anchorY + the stable depth sort keep that order.
             const worldview::PackagedLayout pl = worldview::packagedLayout(
-                pos.value, appearance.defName, appearance.scale, appearance.colorTint,
+                position, appearance.defName, appearance.scale, appearance.colorTint,
                 worldview::templateBounds(assetRegistry.getTemplate(packagedTemplate))
             );
             renderData.push_back(pl.crateBack);
@@ -98,7 +102,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         // template's def, read with its mesh under the one lock that lookup always took.
         const assets::AssetRegistry::TemplateRecord templateRecord = assetRegistry.templateRecord(placed.templateId);
         if (templateRecord.def != nullptr && templateRecord.def->parts != nullptr) {
-            pushItemStrips(placed.templateId, appearance, pos.value, assets::turnQuantaFromRadians(rot.radians));
+            pushItemStrips(placed.templateId, appearance, position, assets::turnQuantaFromRadians(rot.radians));
             continue;
         }
         placed.defName = defName;
@@ -112,7 +116,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         // layout so the hit-test and outline match what's drawn.
         if (const auto* stack = world->getComponent<ecs::ResourceStack>(entity)) {
             const worldview::PileLayout pile = worldview::pileLayout(
-                pos.value, defName, placed.templateId, appearance.scale, appearance.colorTint, bounds,
+                position, defName, placed.templateId, appearance.scale, appearance.colorTint, bounds,
                 worldview::pileItem(assetRegistry.getDefinition(appearance.defName)), stack->quantity
             );
             for (std::size_t i = 0; i < pile.count; ++i) {
@@ -121,7 +125,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
             continue;
         }
 
-        placed.position = pos.value;
+        placed.position = position;
         placed.rotation = 0.0F;  // Dynamic entities don't rotate - use FacingDirection for sprites
         placed.scale = appearance.scale;
         placed.colorTint = appearance.colorTint;
