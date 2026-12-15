@@ -2,6 +2,7 @@
 
 #include <construction/RoomHitTest.h>
 #include <core/Vec2i64.h>
+#include <ecs/EntityPosition.h>
 #include <cedar/primitives/Primitives.h>
 #include <cedar/utils/Log.h>
 #include <cedar/vector/Tessellator.h>
@@ -45,7 +46,7 @@ namespace world_sim {
 
 		// Same inversion the SelectionSystem uses: screen -> world meters, then
 		// quantize to the integer-mm grid the rings live on.
-		const auto world = camera->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter);
+		const auto world = ecs::playFrameMeters(camera->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter));
 		const auto clickMm = geometry::quantize(cedar::Vec2{world.x, world.y});
 
 		std::vector<construction::RoomHitCandidate> candidates;
