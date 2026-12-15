@@ -36,10 +36,10 @@ struct ChunkPlace {
     double          northMeters = 0.0;
 };
 
-// Meters east and north of the landing: the landing-laid sheet's chunk (0, 0) is at the landing, and
-// the planet's samplers, rivers, and ponds are laid out from it until the game moves to the planet's
-// sheet (docs/technical/world-coordinates.md section 13).
-[[nodiscard]] inline glm::dvec2 landingMeters(const ChunkPlace& place) {
+// Metres east and north of the sheet's zero, where the samplers, rivers, and ponds are laid out: the
+// landing on the landing-laid sheet, longitude 0 on the equator on the main sheet. A double holds them
+// to a few nanometres anywhere on a planet.
+[[nodiscard]] inline glm::dvec2 sheetMeters(const ChunkPlace& place) {
     const auto size = static_cast<double>(kChunkSize);
     return {static_cast<double>(place.chunk.x) * size + place.eastMeters, static_cast<double>(place.chunk.y) * size + place.northMeters};
 }

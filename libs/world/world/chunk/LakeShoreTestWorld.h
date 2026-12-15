@@ -22,7 +22,7 @@ namespace world::shore_test {
 	/// The planet's weights at `p` across a cell edge through the chunk's center at 0.6 rad: Lake on the
 	/// side the edge's normal points to, grassland on the other, 50/50 on the edge and pure 500 m out.
 	inline BiomeWeights lakeShoreWeights(const ChunkPlace& place) {
-		const glm::dvec2 p = landingMeters(place);
+		const glm::dvec2 p = sheetMeters(place);
 		constexpr double kAngle = 0.6;
 		const double	 x0 = (static_cast<double>(kLakeShoreChunk.x) + 0.5) * kChunkWorldSize;
 		const double	 y0 = (static_cast<double>(kLakeShoreChunk.y) + 0.5) * kChunkWorldSize;

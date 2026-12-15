@@ -50,11 +50,11 @@ namespace world {
 			ChunkSampleResult				 sample;
 			const std::array<ChunkPlace, 4>	 corners = chunkCornerPlaces(coord);
 			for (size_t i = 0; i < corners.size(); ++i) {
-				sample.cornerBiomes[i] = biomeAt(landingMeters(corners[i]));
+				sample.cornerBiomes[i] = biomeAt(sheetMeters(corners[i]));
 				sample.cornerElevations[i] = 10.0F;
 			}
 			fillNeighborhoodCorners(
-				sample, coord, [&biomeAt](const ChunkPlace& place) { return biomeAt(landingMeters(place)); }, [](const ChunkPlace&) { return 10.0F; }
+				sample, coord, [&biomeAt](const ChunkPlace& place) { return biomeAt(sheetMeters(place)); }, [](const ChunkPlace&) { return 10.0F; }
 			);
 			return sample;
 		}

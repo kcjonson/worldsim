@@ -8,6 +8,8 @@
 #include "world/coordinates/Sheet.h"
 #include "world/coordinates/WorldPoint.h"
 
+#include <worldgen/sampling/SheetMapping.h>
+
 #include <glm/vec2.hpp>
 
 #include <cstddef>
@@ -101,6 +103,10 @@ namespace world {
 		// frequencies passes the multiple that closes them all). North to south, and on a sheet
 		// that does not wrap, the nominal size stands.
 		Lattice lattice(double nominalCellMeters, std::int32_t closingMultiple = 1) const;
+
+		// Where the sheet's metres are on the planet: the landing projection on the landing-laid sheet,
+		// the main sheet's cylinder on one that wraps (which ignores the landing).
+		worldgen::SheetMapping sheetMapping(double planetRadiusMeters, double landingLatDeg, double landingLonDeg) const;
 
 		// Whether adding the offset would carry the point past its sheet's edge.
 		bool leaves(WorldPoint point, glm::vec2 offsetMeters) const;

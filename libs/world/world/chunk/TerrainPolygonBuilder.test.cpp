@@ -209,7 +209,7 @@ namespace {
 
 	  private:
 		static std::pair<int32_t, int32_t> lattice(const ChunkPlace& place) {
-			const glm::dvec2 pos = landingMeters(place);
+			const glm::dvec2 pos = sheetMeters(place);
 			return {
 				static_cast<int32_t>(std::lround(pos.x / kChunkWorldSize)), static_cast<int32_t>(std::lround(pos.y / kChunkWorldSize))
 			};
