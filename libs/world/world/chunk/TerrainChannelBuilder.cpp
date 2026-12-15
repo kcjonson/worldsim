@@ -132,9 +132,9 @@ namespace world::terrain_detail {
 		}
 
 		TerrainRing vectorTerrainRing(Ring ring, TerrainRingKind kind, WaterKind water, std::span<const Vec2i64> cutEdges,
-									  const ExtendedGrid& grid, const Region& region, uint64_t worldSeed) {
+									  const ExtendedGrid& grid, const Region& region, uint64_t worldSeed, const WorldGrid& sheet) {
 			TerrainRing terrain;
-			terrain.profiles = shoreProfiles(ring, water, grid, SideRule::VectorWater, worldSeed);
+			terrain.profiles = shoreProfiles(ring, water, grid, SideRule::VectorWater, worldSeed, sheet);
 			for (size_t i = 0; i < ring.size(); ++i) {
 				if (isOnExtendedSide(ring[i], ring[(i + 1) % ring.size()], region)) {
 					terrain.profiles[i].flags |= ShoreProfile::kFlagSynthetic;
@@ -155,7 +155,7 @@ namespace world::terrain_detail {
 
 	// Each vertex's radius is perturbed by world-space noise read at the
 	// unperturbed rim point. A radial perturbation of a star-shaped rim stays simple.
-	Ring pondRim(const Builder::Pond& pond, uint64_t worldSeed) {
+	Ring pondRim(const Builder::Pond& pond, uint64_t worldSeed, const WorldGrid& sheet) {
 		const uint32_t	 seed		   = purposeSeed(worldSeed, kSaltPondRim);
 		constexpr double kTwoPi		   = 2.0 * std::numbers::pi;
 		const double	 circumference = kTwoPi * static_cast<double>(pond.radius);
@@ -169,7 +169,7 @@ namespace world::terrain_detail {
 			const double s		= foundation::det_math::sin(theta);
 			const Vec2d	 rim{pond.cx + radius * c, pond.cy + radius * s};
 			const double noise = noiseAmpM * static_cast<double>(worldNoise(
-												 toMm(rim), Builder::kBankNoiseWavelengthM, seed, Builder::kBankNoiseOctaves
+												 sheet, toMm(rim), Builder::kBankNoiseWavelengthM, seed, Builder::kBankNoiseOctaves
 											 ));
 			ring[k] = toMm({pond.cx + (radius + noise) * c, pond.cy + (radius + noise) * s});
 		}
@@ -316,10 +316,10 @@ namespace world::terrain_detail {
 		// pond rims (D8). Both sit within a few cm of the rings built from them.
 		class ReceivingWater {
 		  public:
-			ReceivingWater(const WaterlineField& waterline, std::span<const Builder::Pond> ponds, uint64_t worldSeed)
+			ReceivingWater(const WaterlineField& waterline, std::span<const Builder::Pond> ponds, uint64_t worldSeed, const WorldGrid& sheet)
 				: m_waterline(waterline) {
 				for (const Builder::Pond& pond : ponds) {
-					Rim rim{pondRim(pond, worldSeed), {}, {}};
+					Rim rim{pondRim(pond, worldSeed, sheet), {}, {}};
 					rim.lo = rim.hi = rim.ring.front();
 					for (const Vec2i64& v : rim.ring) {
 						rim.lo = {std::min(rim.lo.x, v.x), std::min(rim.lo.y, v.y)};
@@ -606,6 +606,7 @@ namespace world::terrain_detail {
 			uint32_t leftLow;
 			uint32_t rightFine;
 			uint32_t rightLow;
+			WorldGrid sheet;
 		};
 
 		// One centerline point with everything the stroke and the thalweg need.
@@ -647,12 +648,12 @@ namespace world::terrain_detail {
 			const Vec2i64 mm	 = toMm(p.position);
 			const double  turn	 = kAbs * Builder::kChannelBankNoiseWavelengthM;
 			const double  damp	 = std::max(Builder::kNoiseDampFloor, 1.0 - turn / Builder::kNoiseDampTurnRad);
-			auto		  noise	 = [&mm, hw](uint32_t fineSeed, uint32_t lowSeed) {
+			auto		  noise	 = [&mm, hw, &seeds](uint32_t fineSeed, uint32_t lowSeed) {
 				 const double fine = static_cast<double>(worldNoise(
-					 mm, Builder::kChannelBankNoiseWavelengthM, fineSeed, Builder::kChannelBankNoiseOctaves
+					 seeds.sheet, mm, Builder::kChannelBankNoiseWavelengthM, fineSeed, Builder::kChannelBankNoiseOctaves
 				 ));
 				 const double low = static_cast<double>(worldNoise(
-					 mm, Builder::kChannelLowNoiseWavelengthM, lowSeed, Builder::kChannelLowNoiseOctaves
+					 seeds.sheet, mm, Builder::kChannelLowNoiseWavelengthM, lowSeed, Builder::kChannelLowNoiseOctaves
 				 ));
 				 return (Builder::kChannelBankNoiseFrac * fine + Builder::kChannelLowNoiseFrac * low) * hw;
 			};
@@ -978,25 +979,25 @@ namespace world::terrain_detail {
 	} // namespace
 
 	void buildPonds(std::vector<TerrainRing>& rings, std::span<const Builder::Pond> ponds, const ExtendedGrid& grid,
-					const Region& region, uint64_t worldSeed, ChunkCoordinate coord) {
+					const Region& region, uint64_t worldSeed, const WorldGrid& sheet, ChunkCoordinate coord) {
 		for (const Builder::Pond& pond : ponds) {
-			for (Ring& ring : finishVectorRing(pondRim(pond, worldSeed), {}, region, coord, "pond ring")) {
-				rings.push_back(vectorTerrainRing(std::move(ring), TerrainRingKind::Pond, WaterKind::Pond, {}, grid, region, worldSeed));
+			for (Ring& ring : finishVectorRing(pondRim(pond, worldSeed, sheet), {}, region, coord, "pond ring")) {
+				rings.push_back(vectorTerrainRing(std::move(ring), TerrainRingKind::Pond, WaterKind::Pond, {}, grid, region, worldSeed, sheet));
 			}
 		}
 	}
 
 	void buildChannels(ChunkTerrainPolygons& out, std::span<const Builder::RiverSegment> segments,
 					   std::span<const Builder::Pond> ponds, const WaterlineField& waterline, const ExtendedGrid& grid,
-					   const Region& region, uint64_t worldSeed, ChunkCoordinate coord) {
+					   const Region& region, uint64_t worldSeed, const WorldGrid& sheet, ChunkCoordinate coord) {
 		if (segments.empty()) {
 			return;
 		}
 		const ChannelSeeds seeds{
 			purposeSeed(worldSeed, kSaltLeftBankFine), purposeSeed(worldSeed, kSaltLeftBankLow),
-			purposeSeed(worldSeed, kSaltRightBankFine), purposeSeed(worldSeed, kSaltRightBankLow)
+			purposeSeed(worldSeed, kSaltRightBankFine), purposeSeed(worldSeed, kSaltRightBankLow), sheet
 		};
-		const ReceivingWater	 water(waterline, ponds, worldSeed);
+		const ReceivingWater	 water(waterline, ponds, worldSeed, sheet);
 		std::vector<TerrainRing> channels;
 
 		for (Chain& chain : joinChains(segments)) {
@@ -1026,7 +1027,7 @@ namespace world::terrain_detail {
 				for (ChannelPiece& piece : strokeReach(reach, ribbon)) {
 					for (Ring& ring : finishVectorRing(piece.ring, piece.cuts, region, coord, "channel ring")) {
 						TerrainRing terrain = vectorTerrainRing(
-							std::move(ring), TerrainRingKind::Channel, WaterKind::River, piece.cuts, grid, region, worldSeed
+							std::move(ring), TerrainRingKind::Channel, WaterKind::River, piece.cuts, grid, region, worldSeed, sheet
 						);
 						terrain.blocksMovement = piece.blocksMovement;
 						terrain.meanHalfWidthM = piece.meanHalfWidthM;

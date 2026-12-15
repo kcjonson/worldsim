@@ -400,7 +400,7 @@ namespace {
 		const Builder::ExtendedTileFn		 fn		= tiles.fn();
 		const Builder::BiomeWaterFn			 water	= tiles.waterFn();
 		const terrain_detail::ExtendedGrid	 grid(fn, water, region);
-		geometry::ScalarField				 fine = terrain_detail::waterlineFineField(grid, region, kWorldSeed);
+		geometry::ScalarField				 fine = terrain_detail::waterlineFineField(grid, region, kWorldSeed, WorldGrid::landingLaid());
 		return {std::move(tiles), region, std::move(fine)};
 	}
 
@@ -414,7 +414,7 @@ TEST(TerrainPolygonSeamsTest, PointFieldIsTheLatticeFormulaBitForBit) {
 	const ChunkCoordinate		coord{2, -1};
 	const FieldBuild			build = fineFieldOf(coord, kApronTiles);
 	const Builder::BiomeWaterFn water = build.tiles.waterFn();
-	const terrain_detail::WaterlineField field(water, kWorldSeed);
+	const terrain_detail::WaterlineField field(water, kWorldSeed, WorldGrid::landingLaid());
 	auto unwarped = [&water](Vec2i64 p) {
 		auto coarse = [&water](int64_t gx, int64_t gy) { return terrain_detail::coarseWaterValue(water, gx, gy); };
 		return geometry::warpedBilinear(coarse, terrain_detail::kCoarsePhaseMm, Builder::kTileMm, p, {});

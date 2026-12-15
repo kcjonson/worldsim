@@ -340,9 +340,9 @@ namespace world::terrain_detail {
 
 		// ============ Waterline (D5, D6) ============
 
-		void buildWaterlines(std::vector<TerrainRing>& rings, const ExtendedGrid& grid, const Region& region, uint64_t worldSeed,
+		void buildWaterlines(std::vector<TerrainRing>& rings, const ExtendedGrid& grid, const Region& region, uint64_t worldSeed, const WorldGrid& sheet,
 							 ChunkCoordinate coord) {
-			geometry::ScalarField fine = waterlineFineField(grid, region, worldSeed);
+			geometry::ScalarField fine = waterlineFineField(grid, region, worldSeed, sheet);
 			// marchingSquares needs an all-outside border so every loop closes; the
 			// closure it makes along the extended boundary is the synthetic edge (D4).
 			const int32_t samples = fineSamples(region);
@@ -360,7 +360,7 @@ namespace world::terrain_detail {
 				}
 				TerrainRing terrain;
 				terrain.water	 = waterKindOf(*ring, grid);
-				terrain.profiles = shoreProfiles(*ring, terrain.water, grid, SideRule::BiomeWater, worldSeed);
+				terrain.profiles = shoreProfiles(*ring, terrain.water, grid, SideRule::BiomeWater, worldSeed, sheet);
 				for (size_t i = 0; i < ring->size(); ++i) {
 					if (isSyntheticEdge((*ring)[i], (*ring)[(i + 1) % ring->size()], region)) {
 						terrain.profiles[i].flags |= ShoreProfile::kFlagSynthetic;
@@ -467,29 +467,29 @@ namespace world::terrain_detail {
 		};
 	}
 
-	WarpSeeds warpSeeds(uint64_t worldSeed) {
+	WarpSeeds warpSeeds(uint64_t worldSeed, const WorldGrid& sheet) {
 		return {
 			purposeSeed(worldSeed, kSaltBankX), purposeSeed(worldSeed, kSaltBankY), purposeSeed(worldSeed, kSaltLowX),
-			purposeSeed(worldSeed, kSaltLowY)
+			purposeSeed(worldSeed, kSaltLowY), sheet
 		};
 	}
 
 	geometry::WarpOffsetMm shoreWarpOffset(Vec2i64 worldMm, const WarpSeeds& seeds) {
-		auto component = [worldMm](uint32_t bankSeed, uint32_t lowSeed) {
+		auto component = [worldMm, &seeds](uint32_t bankSeed, uint32_t lowSeed) {
 			const double bank = static_cast<double>(
-				worldNoise(worldMm, Builder::kBankNoiseWavelengthM, bankSeed, Builder::kBankNoiseOctaves)
+				worldNoise(seeds.sheet, worldMm, Builder::kBankNoiseWavelengthM, bankSeed, Builder::kBankNoiseOctaves)
 			);
 			const double low = static_cast<double>(
-				worldNoise(worldMm, Builder::kShoreLowWavelengthM, lowSeed, Builder::kShoreLowOctaves)
+				worldNoise(seeds.sheet, worldMm, Builder::kShoreLowWavelengthM, lowSeed, Builder::kShoreLowOctaves)
 			);
 			return static_cast<double>(Builder::kBankNoiseAmpMm) * bank + static_cast<double>(Builder::kShoreLowAmpMm) * low;
 		};
 		return {component(seeds.bankX, seeds.lowX), component(seeds.bankY, seeds.lowY)};
 	}
 
-	geometry::ScalarField waterlineFineField(const ExtendedGrid& grid, const Region& region, uint64_t worldSeed) {
+	geometry::ScalarField waterlineFineField(const ExtendedGrid& grid, const Region& region, uint64_t worldSeed, const WorldGrid& sheet) {
 		const geometry::ScalarField coarse = buildCoarseField(grid, region);
-		const WarpSeeds				seeds  = warpSeeds(worldSeed);
+		const WarpSeeds				seeds  = warpSeeds(worldSeed, sheet);
 		const int32_t				samples = fineSamples(region);
 		return geometry::warpField(
 			coarse,
@@ -619,7 +619,7 @@ namespace world::terrain_detail {
 			   (a.y == region.extMin.y && b.y == region.extMin.y) || (a.y == region.extMax.y && b.y == region.extMax.y);
 	}
 
-	std::vector<ShoreProfile> shoreProfiles(const Ring& ring, WaterKind water, const ExtendedGrid& grid, SideRule rule, uint64_t worldSeed) {
+	std::vector<ShoreProfile> shoreProfiles(const Ring& ring, WaterKind water, const ExtendedGrid& grid, SideRule rule, uint64_t worldSeed, const WorldGrid& sheet) {
 		const size_t			  n			  = ring.size();
 		const std::vector<float>  exposureCon = concavity(ring, Builder::kExposureWindowMm, Builder::kExposureBulgeFullScaleMm);
 		const std::vector<float>  bend		  = water == WaterKind::River
@@ -697,7 +697,7 @@ namespace world::terrain_detail {
 					break;
 			}
 			const float noise =
-				Builder::kSlopeNoiseAmp * worldNoise(ring[i], Builder::kSlopeNoiseWavelengthM, slopeSeed, Builder::kSlopeNoiseOctaves);
+				Builder::kSlopeNoiseAmp * worldNoise(sheet, ring[i], Builder::kSlopeNoiseWavelengthM, slopeSeed, Builder::kSlopeNoiseOctaves);
 			profiles[i].slope = toByte(std::clamp(base + rise[i] + noise, Builder::kSlopeMin, Builder::kSlopeMax));
 		}
 		return profiles;
@@ -722,7 +722,8 @@ namespace world {
 		const BiomeWaterFn&			  biomeWater,
 		std::span<const RiverSegment> riverSegments,
 		std::span<const Pond>		  ponds,
-		int32_t						  apronTiles
+		int32_t						  apronTiles,
+		const WorldGrid&			  sheet
 	) {
 		using namespace terrain_detail;
 		ChunkTerrainPolygons out;
@@ -730,12 +731,12 @@ namespace world {
 		const ExtendedGrid	 grid(tiles, biomeWater, region);
 		// An all-land field marches to nothing; skip the fine lattice outright.
 		if (grid.anyWater()) {
-			buildWaterlines(out.rings, grid, region, worldSeed, coord);
+			buildWaterlines(out.rings, grid, region, worldSeed, sheet, coord);
 		}
-		buildPonds(out.rings, ponds, grid, region, worldSeed, coord);
-		const WaterlineField waterline(biomeWater, worldSeed);
+		buildPonds(out.rings, ponds, grid, region, worldSeed, sheet, coord);
+		const WaterlineField waterline(biomeWater, worldSeed, sheet);
 		out.barTiles = {.originX = region.extendedTileOrigin().x, .originY = region.extendedTileOrigin().y, .size = region.extendedSize};
-		buildChannels(out, riverSegments, ponds, waterline, grid, region, worldSeed, coord);
+		buildChannels(out, riverSegments, ponds, waterline, grid, region, worldSeed, sheet, coord);
 		buildNavRings(out, region, coord);
 		out.edgeIndex	= TerrainPolygonQuery::buildIndex(out.rings, region.extendedRect());
 		out.shorePoints = shorePoints(out, region);
