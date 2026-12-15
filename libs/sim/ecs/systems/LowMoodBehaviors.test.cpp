@@ -42,6 +42,7 @@
 #include "../components/StorageConfiguration.h"
 #include "../components/Task.h"
 #include "../components/Thoughts.h"
+#include "../components/Location.h"
 #include "../components/Transform.h"
 
 #include <ecs/EntityPosition.h>
@@ -345,8 +346,8 @@ namespace ecs::test {
 			ChainTarget		here;
 			const glm::vec2 at = world->getComponent<Position>(entity)->value;
 			here.kind = ChainTarget::Kind::Place;
-			here.position = at;
-			here.goal = at;
+			here.position = ecs::playFramePoint(at);
+			here.goal = ecs::playFramePoint(at);
 			ASSERT_EQ(ai.issueOrder(entity, loaded.library.findOrder("carry_here"), here), AIDecisionSystem::OrderRefusal::None);
 			world->update(0.016F);
 			ASSERT_TRUE(running(entity, "build"));
@@ -622,7 +623,7 @@ namespace ecs::test {
 			queries::QueryRequest request;
 			request.query = loaded.library.findQuery(query);
 			request.creature = asker;
-			request.position = world->getComponent<Position>(asker)->value;
+			request.position = world->getComponent<Location>(asker)->point;
 			request.memory = world->getComponent<Memory>(asker);
 			request.alternates = 15;
 			queries::QueryWorld reading;
@@ -800,7 +801,7 @@ namespace ecs::test {
 			EXPECT_EQ(thoughtsOf(walker, "wandered_off"), 1U);
 			Task&			task = *world->getComponent<Task>(walker);
 			const glm::vec2 from = world->getComponent<Position>(walker)->value;
-			const float		off = glm::distance(task.targetPosition, from);
+			const float		off = glm::distance(ecs::playFrameMeters(task.targetPosition), from);
 			EXPECT_GE(off, 15.0F - 0.5F);
 			EXPECT_LE(off, 30.0F + 0.5F);
 			ecs::setPosition(*world, walker, task.targetPosition);
@@ -1204,7 +1205,7 @@ namespace ecs::test {
 			}
 			const Task& task = *world->getComponent<Task>(bob);
 			if (movedOff && landed == 1 && task.state == TaskState::Moving) {
-				followed = followed || glm::distance(task.targetPosition, walkedTo) < 1.5F;
+				followed = followed || glm::distance(ecs::playFrameMeters(task.targetPosition), walkedTo) < 1.5F;
 			}
 			if (landed == 3 && !walkedAway) {
 				walkedAway = true;
@@ -2193,7 +2194,7 @@ namespace ecs::test {
 		const auto	onTheStore = [&](const Claim& claim) { return claim.target() == static_cast<uint64_t>(store); };
 		EXPECT_TRUE(running(rin, "human/fetch_food")) << "he goes for food all the same";
 		EXPECT_EQ(rinsTask.chain.stepTarget.kind, ChainTarget::Kind::Thing) << "the pile he knows, not the storage container";
-		EXPECT_EQ(rinsTask.chain.stepTarget.position, world->getComponent<Position>(pile)->value);
+		EXPECT_EQ(rinsTask.chain.stepTarget.position, world->getComponent<Location>(pile)->point);
 		EXPECT_TRUE(std::ranges::none_of(rinsTask.claims, onTheStore));
 		updateUntil([&] { return !inEpisode(bob); }, 100, 0.2F);
 		EXPECT_EQ(stockOf(store, "Berry"), 0U) << "Bob ate both";
@@ -2634,7 +2635,7 @@ namespace ecs::test {
 		haulTo(store, {"Berry"});
 		world->update(0.016F);
 		ASSERT_TRUE(running(hauler, "haul_from_pile"));
-		ASSERT_EQ(world->getComponent<Task>(hauler)->chain.source.position, glm::vec2(0.0F, 0.0F)) << "the pile";
+		ASSERT_EQ(ecs::playFrameMeters(world->getComponent<Task>(hauler)->chain.source.position), glm::vec2(0.0F, 0.0F)) << "the pile";
 		ASSERT_GE(sourceClaimedBy(hauler), 2U) << "a load, more than the binge leaves";
 
 		lookNow(bob);

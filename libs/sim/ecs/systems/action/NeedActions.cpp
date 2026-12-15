@@ -65,13 +65,13 @@ namespace ecs {
 		return true;
 	}
 
-	bool ActionSystem::applySpawn(const SpawnRow& row, glm::vec2 standing, Inventory& inventory) {
+	bool ActionSystem::applySpawn(const SpawnRow& row, world::WorldPoint standing, Inventory& inventory) {
 		auto&		registry = assets::AssetRegistry::Get();
 		const auto* def = registry.getDefinition(row.def);
 		const char* name = def != nullptr ? def->label.c_str() : row.def.c_str();
 		if (row.intoHands) {
 			giveItemToColonist(inventory, registry, row.def, 1, [&](const std::string& defName, uint32_t quantity) {
-				storeOrDrop(*world, defName, quantity, standing, m_onDropResource);
+				storeOrDrop(*world, defName, quantity, playFrameMeters(standing), m_onDropResource);
 			});
 			LOG_INFO(Engine, "[Action] Spawned %s into the hands", name);
 			return true;
@@ -80,7 +80,7 @@ namespace ecs {
 		setPosition(*world, spawned, standing);
 		world->addComponent<Rotation>(spawned, Rotation{0.0F});
 		world->addComponent<Appearance>(spawned, Appearance{row.def, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
-		LOG_INFO(Engine, "[Action] Spawned %s at (%.1f, %.1f)", name, standing.x, standing.y);
+		LOG_INFO(Engine, "[Action] Spawned %s at (%.1f, %.1f)", name, playFrameMeters(standing).x, playFrameMeters(standing).y);
 		return true;
 	}
 

@@ -24,7 +24,7 @@
 
 namespace ecs {
 
-	bool ActionSystem::applyPut(const Action& action, glm::vec2 colonistPosition, Inventory& inventory) {
+	bool ActionSystem::applyPut(const Action& action, world::WorldPoint colonistPosition, Inventory& inventory) {
 		if (!action.hasPutReceiver()) {
 			return refuseWithoutTarget(action, "put");
 		}
@@ -52,7 +52,7 @@ namespace ecs {
 				}
 			}
 			if (returned < leftover) {
-				ecs::storeOrDrop(*world, receiver.itemDefName, leftover - returned, colonistPosition, m_onDropResource);
+				ecs::storeOrDrop(*world, receiver.itemDefName, leftover - returned, playFrameMeters(colonistPosition), m_onDropResource);
 			}
 		};
 
@@ -264,8 +264,8 @@ namespace ecs {
 				Engine,
 				"[Action] Placed entity %llu at (%.1f, %.1f)",
 				static_cast<unsigned long long>(installed.packagedEntityId),
-				installed.targetPosition.x,
-				installed.targetPosition.y
+				playFrameMeters(installed.targetPosition).x,
+				playFrameMeters(installed.targetPosition).y
 			);
 		}
 		world->removeComponent<Packaged>(packagedEntity);
@@ -275,7 +275,7 @@ namespace ecs {
 	void ActionSystem::clearHandItem(
 		std::optional<ItemStack>& handSlot,
 		Inventory&				  inventory,
-		glm::vec2				  dropPosition,
+		world::WorldPoint		  dropPosition,
 		const char*				  handName
 	) {
 		if (!handSlot.has_value()) {
@@ -304,19 +304,19 @@ namespace ecs {
 			} else {
 				// Backpack full - put away or drop what couldn't fit
 				const uint32_t toDispose = quantity - added;
-				ecs::storeOrDrop(*world, itemName, toDispose, dropPosition, m_onDropResource);
+				ecs::storeOrDrop(*world, itemName, toDispose, playFrameMeters(dropPosition), m_onDropResource);
 				LOG_DEBUG(Engine, "[Action] Got rid of %u x %s from %s hand (backpack full)", toDispose, itemName.c_str(), handName);
 			}
 		} else {
 			// 2-handed item in hand - can't be packed, so put away or drop
-			ecs::storeOrDrop(*world, itemName, quantity, dropPosition, m_onDropResource);
+			ecs::storeOrDrop(*world, itemName, quantity, playFrameMeters(dropPosition), m_onDropResource);
 			LOG_DEBUG(Engine, "[Action] Got rid of %u x %s from %s hand (2-handed item)", quantity, itemName.c_str(), handName);
 		}
 
 		handSlot.reset();
 	}
 
-	void ActionSystem::stowHeldToolsForArmful(Inventory& inventory, glm::vec2 dropPosition) {
+	void ActionSystem::stowHeldToolsForArmful(Inventory& inventory, world::WorldPoint dropPosition) {
 		// A held one-hand tool blocks a two-hand armful (both hands needed). Move it out of the way
 		// (belt -> pack -> storage within reach -> drop). A tool is quantity 1, so a drop is a
 		// single loose axe at the colonist's feet.
@@ -324,12 +324,12 @@ namespace ecs {
 			inventory,
 			assets::AssetRegistry::Get(),
 			[this, dropPosition](const std::string& defName, uint32_t count) {
-				ecs::storeOrDrop(*world, defName, count, dropPosition, m_onDropResource);
+				ecs::storeOrDrop(*world, defName, count, playFrameMeters(dropPosition), m_onDropResource);
 			}
 		);
 	}
 
-	void ActionSystem::clearHandsForTwoHandedPickup(Inventory& inventory, glm::vec2 dropPosition) {
+	void ActionSystem::clearHandsForTwoHandedPickup(Inventory& inventory, world::WorldPoint dropPosition) {
 		// A two-hand armful mirrors one stack across both hands; clearing each hand
 		// independently would get rid of it twice. Handle the mirror once: put the whole
 		// armful away (or drop it as one loose pile), free both hands.
@@ -338,7 +338,7 @@ namespace ecs {
 			&& ecs::itemIsTwoHand(assets::AssetRegistry::Get(), inventory.leftHand->defName)) {
 			const std::string defName  = inventory.leftHand->defName;
 			const uint32_t	  quantity = inventory.leftHand->quantity;
-			ecs::storeOrDrop(*world, defName, quantity, dropPosition, m_onDropResource);
+			ecs::storeOrDrop(*world, defName, quantity, playFrameMeters(dropPosition), m_onDropResource);
 			inventory.leftHand.reset();
 			inventory.rightHand.reset();
 			return;
