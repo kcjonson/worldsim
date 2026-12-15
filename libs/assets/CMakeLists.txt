@@ -146,8 +146,12 @@ if(BUILD_TESTING)
         else()
             target_compile_options(assets-tests PRIVATE -O0 -g)
         endif()
-        worldsim_add_test(assets-tests assets-tests)
+        # The Quick Start pin runs in a process of its own: placement's spawn order follows the
+        # registry's unordered containers, so defs another test loaded first change what it places.
+        worldsim_add_test(assets-tests assets-tests --gtest_filter=-QuickStartChunks.*)
         worldsim_test_data(assets-tests assets)
+        worldsim_add_test(assets-quickstart-chunks assets-tests --gtest_filter=QuickStartChunks.*)
+        worldsim_test_data(assets-quickstart-chunks assets)
         # TIMEOUT is the only hang guard: the async-load and chunk-placement waits
         # have no deadline of their own (AssetRegistry.test.h).
         # Calibration (2026-11-29, Debug): the Windows runner is the slow one,
