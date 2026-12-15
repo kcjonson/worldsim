@@ -56,7 +56,7 @@ namespace ecs {
 
 		constexpr const char* kTreeDefName = "Test_TranslationGateRect";
 		// Padded by nav's 50 mm, the box's corners are half a metre out: exact floats 3,000 km out too, where nav
-		// still builds the ring from play-frame floats (world-coordinates.md 13, step 16).
+		// still builds the ring from play-frame floats (world-coordinates.md 13, step 11).
 		constexpr float		  kTreeHalfExtent = 0.45F;
 		constexpr float		  kTickSeconds = 0.05F;
 		constexpr int		  kTicks = 160;

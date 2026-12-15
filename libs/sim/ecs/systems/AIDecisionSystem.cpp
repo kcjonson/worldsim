@@ -434,7 +434,7 @@ namespace ecs {
 			// A "fresh route" (a valid NavPath stamped to the current mesh generation) does NOT
 			// prove on-mesh: a teleport can leave a current-version path under a colonist that is
 			// itself off-mesh. So recovery keys ONLY on isOnMesh.
-			// Nav's queries take play-frame floats until world coordinates step 16.
+			// Nav's snap reads the play frame until it holds points (step 11).
 			const glm::vec2 standing = playFrameMeters(location.point);
 			if (m_navSystem != nullptr && m_navSystem->inSimArea(standing)) {
 				if (!m_navSystem->isOnMesh(standing)) {
@@ -1313,7 +1313,7 @@ namespace ecs {
 	}
 
 	StandPoints AIDecisionSystem::standPointFor(world::WorldPoint target, world::WorldPoint from, float radius, bool placedTarget) const {
-		// Nav's stand points are play-frame floats until world coordinates step 16.
+		// Nav's stand points are play-frame floats until it takes points (step 11).
 		const glm::vec2 targetMeters = playFrameMeters(target);
 		const glm::vec2 fromMeters	 = playFrameMeters(from);
 		StandPoints		stands;

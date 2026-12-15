@@ -5067,6 +5067,30 @@ TEST_F(NavigationSystemTest, TeleportOntoUnmeshedGroundMeshesOnArrival) {
 	EXPECT_TRUE(rig.nav.inSimArea(at + glm::vec2{kDefaultSightRadius, 0.0F})) << "what he sees is not meshed";
 }
 
+// The same 3,100 km away: his offset from where his limit was taken, squared, passes int64, and he still
+// takes a limit where he lands.
+TEST_F(NavigationSystemTest, FarTeleportMeshesOnArrival) {
+	const glm::vec2 far{3100000.0F, 0.0F};
+	const ChunkCoordinate farChunk = world::worldToChunk({far.x, far.y});
+	world::ChunkManager	  chunks(landSampler());
+	chunks.setLoadRadius(2);
+	chunks.setUnloadRadius(1 << 20);
+	chunks.update({0.0F, 0.0F});
+	chunks.update({far.x, far.y});
+	chunks.finishPendingGeneration();
+	WalkRig rig({0.0F, 0.0F}, &chunks);
+	placeNothingElsewhere(rig.executor, &rig.processed, {farChunk.x - kFixtureChunkReach, farChunk.y - kFixtureChunkReach},
+						  {farChunk.x + kFixtureChunkReach, farChunk.y + kFixtureChunkReach});
+	rig.start();
+	const EntityID colonist = needyColonist(rig, {0.0F, 0.0F}, "thirst", 100.0F);
+	rig.world.update(0.1F);
+	ASSERT_FALSE(rig.nav.inSimArea(far));
+	ecs::setPosition(rig.world, colonist, far);
+	rig.world.update(0.1F);
+	const glm::vec2 at = rig.world.getComponent<Position>(colonist)->value;
+	EXPECT_TRUE(rig.nav.isValidPosition(at)) << "not meshed a tick after the teleport";
+}
+
 // A walker's route is restamped as ground lands round it, never asked for again: his own limits go
 // in as he walks past what the lookout meshed, and a lookout's far off, and the order is his only
 // request.

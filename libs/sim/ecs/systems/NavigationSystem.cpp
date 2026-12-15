@@ -933,6 +933,14 @@ namespace ecs {
 		}
 		++moverPass;
 		const std::int64_t periodMm = detailMesh.period();
+		// Whether an offset reaches `reach`: the box test first, so a teleport thousands of kilometres
+		// away never squares past int64.
+		const auto reaches = [](const geometry::Vec2i64& offset, std::int64_t reach) {
+			if (reach <= 0 || std::abs(offset.x) >= reach || std::abs(offset.y) >= reach) {
+				return true;
+			}
+			return offset.x * offset.x + offset.y * offset.y >= reach * reach;
+		};
 		// Offsets between points, in sheet millimetres the short way round.
 		const auto offsetMm = [periodMm](const world::WorldPoint& from, const geometry::Vec2i64& toMm) {
 			return geometry::relative(toMm, nav::sheetMillimeters(from), periodMm);
@@ -946,7 +954,7 @@ namespace ecs {
 			disc.seen					   = moverPass;
 			disc.sightMm				   = radiusMm(range - kSightBufferMeters);
 			const geometry::Vec2i64 moved  = offsetMm(disc.at, hereMm);
-			if (fresh || moved.x * moved.x + moved.y * moved.y >= kLimitRetakeStepMm * kLimitRetakeStepMm || disc.rangeMeters != range) {
+			if (fresh || reaches(moved, kLimitRetakeStepMm) || disc.rangeMeters != range) {
 				disc.at			 = location.point;
 				disc.rangeMeters = range;
 				MeshLimit limit	 = makeLimit(entity, location.point, range);
@@ -961,7 +969,7 @@ namespace ecs {
 			if (disc.served.has_value()) {
 				const std::int64_t margin = disc.served->rangeMm - disc.sightMm - kLimitRetakeStepMm;
 				const geometry::Vec2i64 fromServed = offsetMm(disc.served->centre, hereMm);
-				disc.urgent = margin <= 0 || fromServed.x * fromServed.x + fromServed.y * fromServed.y >= margin * margin;
+				disc.urgent = reaches(fromServed, margin);
 			}
 		}
 		std::erase_if(moverDiscs, [this](const auto& entry) { return entry.second.seen != moverPass; });
