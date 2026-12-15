@@ -189,21 +189,27 @@ namespace {
 				EXPECT_TRUE(uploads.take(worldview::kUploadVertexBudget));
 			}
 			const assets::RenderFrame								renderFrame(camera, viewportPixels, viewportPixels, kBasePixelsPerMeter);
-			const std::span<const std::span<const assets::Upright>> stretches = views->beginFrame({
+			const std::span<const assets::WallStretch>				stretches = views->beginFrame({
 				.frame = renderFrame,
 				.uploads = uploads,
 			});
 			graphsInView = stretches.size();
 			gathered.clear();
-			for (const std::span<const assets::Upright>& stretch : stretches) {
-				gathered.insert(gathered.end(), stretch.begin(), stretch.end());
+			// Kept in the play frame, where the tests' walls and camera are: each stretch is measured from its graph's chunk.
+			for (const assets::WallStretch& stretch : stretches) {
+				const glm::vec2 toPlay = stretch.origin - renderFrame.playOrigin();
+				for (assets::Upright upright : stretch.uprights) {
+					upright.position += toPlay;
+					upright.anchorY += toPlay.y;
+					gathered.push_back(upright);
+				}
 			}
 			// Every strip that draws something, one draw each, as the depth-sorted pass draws them.
 			const cedar::Primitives::WorldCamera drawCamera = renderFrame.camera();
-			for (const std::span<const assets::Upright>& stretch : stretches) {
-				for (const assets::Upright& upright : stretch) {
+			for (const assets::WallStretch& stretch : stretches) {
+				for (const assets::Upright& upright : stretch.uprights) {
 					if (views->strip(upright.wallGraph, upright.strip) != nullptr) {
-						views->drawStrips(upright.wallGraph, upright.strip, 1, drawCamera, renderFrame.playOrigin());
+						views->drawStrips(upright.wallGraph, upright.strip, 1, drawCamera, stretch.origin);
 					}
 				}
 			}
@@ -1153,6 +1159,49 @@ namespace {
 			drawn += view->chunks.empty() ? 0 : 1;
 		}
 		EXPECT_EQ(drawn, 2U) << "the room and the lone wall keep their views";
+	}
+
+	// The translation gate for walls (world-coordinates.md sections 7 and 13): the same walls and camera moved by whole
+	// chunks, near the landing and about 10,000 km out, stream the same strips at the same places and keys in the render
+	// frame, and draw with the same origin. The room straddles a chunk corner, so its strips lie in four chunks.
+	TEST_F(WallLevelsTest, TheSameWallsStreamTheSameAtAnyWholeChunkShift) {
+		struct Streamed {
+			glm::vec2	  position{0.0F, 0.0F};
+			float		  anchorY = 0.0F;
+			std::uint32_t strip = 0;
+			glm::vec2	  origin{0.0F, 0.0F};
+			bool		  operator==(const Streamed&) const = default;
+		};
+		const auto chunkMillimeters = static_cast<std::int64_t>(world::kChunkWorldSize) * 1000;
+		const auto streamedAt = [&](std::int64_t columns, std::int64_t rows) {
+			const Vec2i64 shift{columns * chunkMillimeters, rows * chunkMillimeters};
+			views = std::make_unique<worldview::WallViews>();
+			world = construction::ConstructionWorld{};
+			const Vec2i64 corners[] = {{-2000, -1500}, {2000, -1500}, {2000, 1500}, {-2000, 1500}};
+			for (std::size_t corner = 0; corner < 4; ++corner) {
+				wall(corners[corner] + shift, corners[(corner + 1) % 4] + shift);
+			}
+			settle();
+			camera.setCenter(world::WorldPoint::fromMillimeters(world::Sheet::Main, Vec2i64{250, -125} + shift));
+			camera.setZoom(24.0F / kBasePixelsPerMeter);
+			worldview::UploadBudget				 uploads;
+			const assets::RenderFrame			 renderFrame(camera, 1600, 1200, kBasePixelsPerMeter);
+			std::vector<Streamed>				 streamed;
+			for (const assets::WallStretch& stretch : views->beginFrame({.frame = renderFrame, .uploads = uploads})) {
+				for (const assets::Upright& upright : stretch.uprights) {
+					streamed.push_back({upright.position + stretch.origin, upright.anchorY + stretch.origin.y, upright.strip, stretch.origin});
+				}
+			}
+			views->endFrame();
+			return streamed;
+		};
+
+		const std::vector<Streamed> near = streamedAt(0, 0);
+		ASSERT_FALSE(near.empty());
+		EXPECT_EQ(streamedAt(3, -2), near);
+		EXPECT_EQ(streamedAt(19532, 0), near);
+		EXPECT_EQ(streamedAt(0, -19532), near);
+		EXPECT_EQ(streamedAt(-15000, 11000), near);
 	}
 
 } // namespace

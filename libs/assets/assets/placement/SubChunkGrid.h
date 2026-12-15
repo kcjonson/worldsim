@@ -4,6 +4,7 @@
 // and re-baked by, and what PlacementExecutor counts removals by.
 
 #include "world/chunk/ChunkCoordinate.h"
+#include "world/chunk/ChunkSampleResult.h"
 
 #include <glm/vec2.hpp>
 
@@ -20,7 +21,7 @@ inline constexpr int kSubChunkCount = kSubChunkGridSize * kSubChunkGridSize;
 
 /// The sub-region of chunk `coord` a static at `position` belongs to.
 [[nodiscard]] inline int subChunkIndexOf(world::ChunkCoordinate coord, glm::vec2 position) {
-	const world::WorldPosition origin = coord.origin();
+	const glm::vec2 origin(world::sheetMeters({coord}));
 	const int subX = std::clamp(static_cast<int>((position.x - origin.x) / kSubChunkWorldSize), 0, kSubChunkGridSize - 1);
 	const int subY = std::clamp(static_cast<int>((position.y - origin.y) / kSubChunkWorldSize), 0, kSubChunkGridSize - 1);
 	return subY * kSubChunkGridSize + subX;
