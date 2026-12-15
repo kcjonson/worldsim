@@ -2931,7 +2931,6 @@ namespace {
 			r.riverSegments			   = segments;
 			return r;
 		}
-		[[nodiscard]] float	   sampleElevation(world::WorldPosition) const override { return 1.0F; }
 		[[nodiscard]] uint64_t getWorldSeed() const override { return kWorldSeed; }
 
 	  private:
@@ -7116,7 +7115,6 @@ namespace {
 			r.riverSegments.push_back({.x0 = -4096.0, .y0 = 256.0, .x1 = 4096.0, .y1 = 256.0, .halfWidth0 = 3.0F, .halfWidth1 = 3.0F, .s0 = 0.0, .s1 = 8192.0});
 			return r;
 		}
-		[[nodiscard]] float	   sampleElevation(world::WorldPosition) const override { return 1.0F; }
 		[[nodiscard]] uint64_t getWorldSeed() const override { return kWorldSeed; }
 	};
 
@@ -7138,7 +7136,6 @@ namespace {
 			);
 			return r;
 		}
-		[[nodiscard]] float	   sampleElevation(world::WorldPosition) const override { return 1.0F; }
 		[[nodiscard]] uint64_t getWorldSeed() const override { return kWorldSeed; }
 
 	  private:

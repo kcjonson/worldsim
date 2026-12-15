@@ -647,7 +647,7 @@ namespace worldview {
 				continue;
 			}
 
-			world::WorldPosition origin = chunk->worldOrigin();
+			world::WorldPosition origin = chunk->coordinate().origin();
 			const std::optional<assets::VisibleBounds> shown = drawBound.within(
 				{std::max(origin.x, visibleRect.x),
 				 std::min(origin.x + world::kChunkWorldSize, visibleRect.x + visibleRect.width),
