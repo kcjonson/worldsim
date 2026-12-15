@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cedar/primitives/Primitives.h>
+#include <glm/vec2.hpp>
 #include <utility>
 #include <vector>
 
@@ -74,13 +75,8 @@ void GroundcoverRenderer::buildGroundcoverChunk(
 	cache.byDef.clear();
 	cache.built = true;
 
-	world::WorldPosition chunkOrigin = coord.origin();
-	cache.minX = chunkOrigin.x;
-	cache.minY = chunkOrigin.y;
-	cache.maxX = chunkOrigin.x + world::kChunkWorldSize;
-	cache.maxY = chunkOrigin.y + world::kChunkWorldSize;
-
-	const auto* index = executor.getChunkIndex(coord);
+	const world::WorldPosition chunkOrigin = coord.origin();
+	const auto*				   index = executor.getChunkIndex(coord);
 	if (index == nullptr) {
 		return;
 	}
@@ -89,7 +85,9 @@ void GroundcoverRenderer::buildGroundcoverChunk(
 	cache.removals = removals != nullptr ? removals->groundcover : assets::PlacementExecutor::SubRegionCounts{};
 
 	auto&					registry = assets::AssetRegistry::Get();
-	auto					entities = index->queryRect(cache.minX, cache.minY, cache.maxX, cache.maxY);
+	auto					entities = index->queryRect(
+		   chunkOrigin.x, chunkOrigin.y, chunkOrigin.x + world::kChunkWorldSize, chunkOrigin.y + world::kChunkWorldSize
+	   );
 	const world::WorldGrid& grid = world::WorldGrid::active();
 	for (const auto* e : entities) {
 		const auto* def = registry.getDefinition(e->defName);
@@ -103,14 +101,14 @@ void GroundcoverRenderer::buildGroundcoverChunk(
 		}
 		// The variant from the instance's quarter-meter cell, taken round the sheet, so a chunk
 		// rebuilds identically and the cell is the same at any distance.
-		const GroundcoverCell cell = groundcoverVariantCell(
-			grid, coord, {e->position.x - chunkOrigin.x, e->position.y - chunkOrigin.y}
-		);
+		// Kept from the chunk's corner, so the list never changes as the camera moves.
+		const glm::vec2		  local{e->position.x - chunkOrigin.x, e->position.y - chunkOrigin.y};
+		const GroundcoverCell cell = groundcoverVariantCell(grid, coord, local);
 		const auto hx = static_cast<uint32_t>(cell.column);
 		const auto hy = static_cast<uint32_t>(cell.row);
 		uint32_t   v = ((hx * 73856093u) ^ (hy * 19349663u)) % variantCount;
 		buckets[v].emplace_back(
-			cedar::Vec2(e->position.x, e->position.y), e->rotation, e->scale, cedar::Color(e->colorTint)
+			cedar::Vec2(local.x, local.y), e->rotation, e->scale, cedar::Color(e->colorTint)
 		);
 	}
 }
@@ -126,6 +124,7 @@ void GroundcoverRenderer::dropRemovedGroundcover(
 	if (index == nullptr) {
 		return;
 	}
+	const world::WorldPosition				 chunkOrigin = coord.origin();
 	std::array<bool, assets::kSubChunkCount> edited{};
 	for (size_t subIndex = 0; subIndex < edited.size(); ++subIndex) {
 		edited[subIndex] = removals->groundcover[subIndex] != cache.removals[subIndex];
@@ -133,7 +132,7 @@ void GroundcoverRenderer::dropRemovedGroundcover(
 	for (auto& [defName, buckets] : cache.byDef) {
 		for (auto& instances : buckets) {
 			std::erase_if(instances, [&](const cedar::InstanceData& instance) {
-				const glm::vec2 position{instance.worldPosition.x, instance.worldPosition.y};
+				const glm::vec2 position{instance.worldPosition.x + chunkOrigin.x, instance.worldPosition.y + chunkOrigin.y};
 				return edited[static_cast<size_t>(assets::subChunkIndexOf(coord, position))] && !index->contains(position, defName);
 			});
 		}
@@ -150,19 +149,15 @@ void GroundcoverRenderer::render(const assets::RenderContext& ctx, RenderStats& 
 		return;
 	}
 
-	// The instance lists are in the play frame until they move to their own chunks (world-coordinates.md 13, step 7):
-	// culled where they are measured, and drawn with the camera shifted to there.
-	const glm::vec2				listOrigin = ctx.frame.playOrigin();
-	const assets::VisibleBounds frameView = ctx.frame.visible(assets::kMinCullMarginMeters);
-	const assets::VisibleBounds vis{
-		frameView.minX - listOrigin.x, frameView.maxX - listOrigin.x, frameView.minY - listOrigin.y, frameView.maxY - listOrigin.y
-	};
+	// Each chunk's instances are kept from its corner (world-coordinates.md 13): it is culled where that corner is in the
+	// render frame, and drawn with the camera shifted to it.
+	const assets::VisibleBounds vis = ctx.frame.visible(assets::kMinCullMarginMeters);
+	constexpr float				kSize = world::kChunkWorldSize;
 
 	// Full-size clumps at rest, no interaction deform yet (cursor radius 0)
 	setGroundcoverUniforms({.enabled = 1, .openness = 1.0F, .reach = kGroundcoverReachM, .cursorRadius = 0.0F});
 	cedar::Primitives::setBakedAlpha(lodAlpha);
 
-	const cedar::Primitives::WorldCamera camera = ctx.frame.cameraFrom(listOrigin);
 	for (const auto& coord : ctx.processedChunks) {
 		auto& cache = m_groundcoverChunkCache[coord];
 		cache.lastAccessFrame = ctx.frameCounter;
@@ -171,13 +166,14 @@ void GroundcoverRenderer::render(const assets::RenderContext& ctx, RenderStats& 
 		} else {
 			dropRemovedGroundcover(ctx.executor, coord, cache);
 		}
-		if (cache.maxX < vis.minX || cache.minX > vis.maxX || cache.maxY < vis.minY || cache.minY > vis.maxY ||
+		const glm::vec2 origin = ctx.frame.origin(coord);
+		if (origin.x + kSize < vis.minX || origin.x > vis.maxX || origin.y + kSize < vis.minY || origin.y > vis.maxY ||
 			!ctx.drawBound.meets(
-				{cache.minX + listOrigin.x, cache.maxX + listOrigin.x, cache.minY + listOrigin.y, cache.maxY + listOrigin.y},
-				std::max(kGroundcoverReachM, assets::kMinCullMarginMeters)
+				{origin.x, origin.x + kSize, origin.y, origin.y + kSize}, std::max(kGroundcoverReachM, assets::kMinCullMarginMeters)
 			)) {
 			continue;
 		}
+		const cedar::Primitives::WorldCamera camera = ctx.frame.cameraFrom(origin);
 		for (auto& [defName, buckets] : cache.byDef) {
 			const auto&	 handles = ensureGroundcoverVariants(defName);
 			const size_t count = std::min(buckets.size(), handles.size());
