@@ -188,11 +188,9 @@ namespace {
 			if (spent) {
 				EXPECT_TRUE(uploads.take(worldview::kUploadVertexBudget));
 			}
+			const assets::RenderFrame								renderFrame(camera, viewportPixels, viewportPixels, kBasePixelsPerMeter);
 			const std::span<const std::span<const assets::Upright>> stretches = views->beginFrame({
-				.camera = camera,
-				.viewportWidth = viewportPixels,
-				.viewportHeight = viewportPixels,
-				.pixelsPerMeter = kBasePixelsPerMeter,
+				.frame = renderFrame,
 				.uploads = uploads,
 			});
 			graphsInView = stretches.size();
@@ -201,13 +199,11 @@ namespace {
 				gathered.insert(gathered.end(), stretch.begin(), stretch.end());
 			}
 			// Every strip that draws something, one draw each, as the depth-sorted pass draws them.
-			const cedar::Primitives::WorldCamera drawCamera{
-				.position = {camera.position().x, camera.position().y}, .zoom = camera.zoom(), .pixelsPerMeter = kBasePixelsPerMeter
-			};
+			const cedar::Primitives::WorldCamera drawCamera = renderFrame.camera();
 			for (const std::span<const assets::Upright>& stretch : stretches) {
 				for (const assets::Upright& upright : stretch) {
 					if (views->strip(upright.wallGraph, upright.strip) != nullptr) {
-						views->drawStrips(upright.wallGraph, upright.strip, 1, drawCamera);
+						views->drawStrips(upright.wallGraph, upright.strip, 1, drawCamera, renderFrame.playOrigin());
 					}
 				}
 			}

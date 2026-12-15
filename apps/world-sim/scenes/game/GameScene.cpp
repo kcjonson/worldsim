@@ -965,7 +965,7 @@ namespace {
 					return true;
 				}
 				if (const auto goal = ai.issuePlayerMoveOrder(m_controlledColonist, *ordered)) {
-					m_moveMarkerWorld = *goal;
+					m_moveMarkerWorld = ecs::playFramePoint(*goal);
 					m_moveMarkerTtl = 1.0F;
 				}
 				return true;
@@ -1133,6 +1133,8 @@ namespace {
 			cleanupUnloadedChunks();
 
 			// Update ECS world (movement, physics, render system)
+			// The entities are drawn from the camera's chunk, so their floats are small where it looks.
+			ecsWorld->getSystem<worldview::DynamicEntityRenderSystem>().setOrigin(m_camera->currentChunk());
 			ecsWorld->update(dt);
 
 			// A selected pile drains away as colonists haul from it; when it's gone, the
@@ -1217,8 +1219,13 @@ namespace {
 			// Physical viewport is 2x on Retina displays, which causes coordinate mismatches
 			cedar::Primitives::getLogicalViewport(w, h);
 
-			// Everything outside it is under the cover's opaque fill, so the world culls to it as to the view.
+			// Everything outside it is under the cover's opaque fill, so the world culls to it as to the view. The cover
+			// measures it in the play frame until it moves to points (world-coordinates.md 13, step 14).
 			const assets::DrawBound drawBound = worldview::coverDrawBound(*ecsWorld, *m_camera, w, h, kPixelsPerMeter);
+
+			// The frame this frame is drawn in, at the camera's chunk (world-coordinates.md section 7).
+			const assets::RenderFrame renderFrame(*m_camera, w, h, kPixelsPerMeter);
+			const assets::DrawBound	  frameBound = drawBound.shifted(renderFrame.playOrigin().x, renderFrame.playOrigin().y);
 
 			// Time tile rendering
 			auto tileStart = Clock::now();
@@ -1235,7 +1242,7 @@ namespace {
 			// whose view cannot be built draws flat, as a rejected graph.
 			m_entityRenderer->syncWalls(m_drawingSystem->world(), *ecsWorld, m_wallLook);
 			m_entityRenderer->syncFloors(m_drawingSystem->world());
-			m_entityRenderer->drawFloors(*m_camera, w, h);
+			m_entityRenderer->drawFloors(renderFrame);
 			m_drawingSystem->renderCommitted(w, h, m_entityRenderer->wallsDrawnFlat());
 			cedar::Primitives::flush();
 
@@ -1246,7 +1253,9 @@ namespace {
 			// Feed the selected entity's outline into the depth-sort pass so nearer
 			// entities occlude it (construction outlines still draw flat below).
 			m_entityRenderer->setSelectionOutline(m_selectionSystem->buildEntityOutline());
-			m_entityRenderer->render(*m_placementExecutor, m_processedChunks, dynamicEntities, drawBound, *m_camera, w, h);
+			m_entityRenderer->render(
+				*m_placementExecutor, m_processedChunks, dynamicEntities, renderSystem.renderDataOrigin(), frameBound, renderFrame
+			);
 			float entityMs = elapsedMs(entityStart, Clock::now());
 			if (!m_silhouettesRequested) {
 				m_silhouettesRequested = true;
@@ -1309,7 +1318,7 @@ namespace {
 			// target for the controlled colonist. Drawn in world-space (converted to screen), fading
 			// via its TTL. Radius is in screen pixels so it stays a constant size across zoom.
 			if (m_moveMarkerTtl > 0.0F) {
-				const auto s = m_camera->worldToScreen(m_moveMarkerWorld.x, m_moveMarkerWorld.y, w, h, kPixelsPerMeter);
+				const auto s = m_camera->worldToScreen(m_moveMarkerWorld, w, h, kPixelsPerMeter);
 				cedar::Primitives::drawCircle(
 					cedar::Primitives::CircleArgs{
 						.center = cedar::Vec2{s.x, s.y},
@@ -2443,7 +2452,7 @@ namespace {
 		// selection changes away from it). The move marker is a short-lived gold ring at the last
 		// right-click walk target, fading via its TTL (seconds).
 		ecs::EntityID m_controlledColonist = 0;
-		glm::vec2	  m_moveMarkerWorld{0.0F, 0.0F};
+		world::WorldPoint m_moveMarkerWorld;
 		float		  m_moveMarkerTtl = 0.0F;
 		// Planet forwarded from GameWorldState for the /api/state?what=landing readback.
 		std::shared_ptr<const worldgen::GeneratedWorld> m_planet;
