@@ -13,6 +13,7 @@
 // shade) lies where the trees stand, so trees and floor agree by construction.
 
 #include "world/Biome.h"
+#include "world/coordinates/WorldGrid.h"
 
 #include <array>
 #include <cstddef>
@@ -36,6 +37,15 @@ namespace world::grove {
 
 	/// Domain-warped two-octave value noise in [0,1], with features about `featureMeters` across.
 	[[nodiscard]] float warpedNoise(float worldX, float worldY, float featureMeters, uint64_t seed);
+
+	/// The lattices warpedNoise reads close round a wrapping sheet at a tenth of a cell: it reads
+	/// them at 0.6 and 2.1 cells to the cell.
+	inline constexpr std::int32_t kClosingMultiple = 10;
+
+	/// warpedNoise on a sheet that wraps, read through `lattice` (WorldGrid::lattice(featureMeters,
+	/// kClosingMultiple)) at a point in the sheet's nanometres: the same sums in each cell, with
+	/// the cell found in integers and wrapped round the sheet.
+	[[nodiscard]] float warpedNoise(const Lattice& lattice, std::int64_t xNanometers, std::int64_t yNanometers, uint64_t seed);
 
 	/// The raw grove field at a world position: warpedNoise at kFeatureMeters.
 	[[nodiscard]] float groveValue(float worldX, float worldY, uint64_t seed);
@@ -75,5 +85,21 @@ namespace world::grove {
 	/// floor), for a biome whose canopy cover is `cover`: exactly 0 where cover is 0 or the grove
 	/// field opens a glade.
 	[[nodiscard]] float canopyWeight(float worldX, float worldY, uint64_t seed, float cover);
+
+	/// The grove field's reads on a sheet that wraps, at a point in the sheet's nanometres.
+	class SheetGroveField {
+	  public:
+		SheetGroveField(const WorldGrid& sheet, uint64_t seed);
+
+		[[nodiscard]] float groveValue(std::int64_t xNanometers, std::int64_t yNanometers) const;
+		[[nodiscard]] float gapWeight(std::int64_t xNanometers, std::int64_t yNanometers) const;
+		[[nodiscard]] float spawnScale(float grove, std::int64_t xNanometers, std::int64_t yNanometers) const;
+		[[nodiscard]] float canopyWeight(std::int64_t xNanometers, std::int64_t yNanometers, float cover) const;
+
+	  private:
+		Lattice	 grove;
+		Lattice	 gap;
+		uint64_t seed;
+	};
 
 } // namespace world::grove

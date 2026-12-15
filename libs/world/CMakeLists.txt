@@ -4,6 +4,7 @@ add_library(world
     world/chunk/ChunkManager.cpp
     world/chunk/GroundMacro.cpp
     world/chunk/NoiseLattice.cpp
+    world/chunk/LatticeNoise.cpp
     world/chunk/TilePostProcessor.cpp
     world/chunk/MockWorldSampler.cpp
     world/chunk/SyntheticWorldSampler.cpp
