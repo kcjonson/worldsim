@@ -18,6 +18,7 @@
 
 #include <construction/RectangleSnap.h>
 #include <construction/SnapEngine.h>
+#include <construction/ToolFrame.h>
 
 #include <cedar/graphics/Color.h>
 #include <cedar/graphics/PrimitiveStyles.h>
@@ -54,13 +55,14 @@ namespace world_sim {
 	struct DrawingFeedbackInput {
 		ToolKind							 tool;
 		const construction::SnapResult&		 snap;
-		const std::vector<cedar::Vec2>& points; // placed points, world meters
-		cedar::Vec2					 cursor; // the snapped cursor, world meters
+		const std::vector<cedar::Vec2>& points; // placed points, frame meters
+		cedar::Vec2					 cursor; // the snapped cursor, frame meters
 		std::optional<cedar::Vec2>		 pointer;		   // the raw pointer, world meters, whenever one is followed: its ring always, the pull line while the snap moved the point
 		bool								 freeform = false; // Alt held for the snap: no angle readout
 		const DrawingSettings&				 display;
 		const assets::PreviewStyle&			 style;
 		const world::WorldCamera&			 camera;
+		const construction::ToolFrame&		 frame; // what the points are measured in
 		int									 viewportWidth;
 		int									 viewportHeight;
 		float								 uiScale; // screen pixels per ui px, the interface size's scale, positive; sizes the labels only

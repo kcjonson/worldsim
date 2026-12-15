@@ -1600,12 +1600,12 @@ namespace world_sim {
 			if (!point.point) {
 				return refuse("opening: " + point.error);
 			}
-			const std::vector<cedar::Vec2> pts{playFrameVec(*point.point)};
-			// The opening tool's catch at the camera's zoom, as the tool snaps.
+			// The opening tool's catch at the camera's zoom, as the tool snaps, in a frame at the point.
 			const float pixelsPerMeter = m_ctx.camera != nullptr ? m_ctx.pixelsPerMeter * m_ctx.camera->zoom() : assets::kSnapTuningPixelsPerMeter;
 			const assets::SnappingConfig   snapping = assets::snappingAtScale(registry.snapping(), pixelsPerMeter);
-			const construction::SnapEngine snap(snapping, constructionWorld);
-			const auto					   os = snap.snapOpening(pts.front(), typeDef->widthMeters);
+			const construction::ToolFrame  frame = construction::ToolFrame::at(*point.point);
+			const construction::SnapEngine snap(snapping, constructionWorld, frame);
+			const auto					   os = snap.snapOpening(frame.meters(*point.point), typeDef->widthMeters);
 			if (!os.valid) {
 				return refuse("opening: no wall near pt that can hold a " + type);
 			}

@@ -10,6 +10,7 @@
 #include <construction/SnapEngine.h>
 #include <construction/WallHostInvariant.test.h>
 #include <ecs/components/AgentRadius.h>
+#include <ecs/EntityPosition.h>
 #include <nav/NavInputBuilder.h>
 #include <nav/NavMesh.h>
 #include <nav/PathQuery.h>
@@ -204,7 +205,9 @@ namespace {
 			const Refusal refused{
 				.onOwnCorner = shown.wallHost == foundation && onInsetCorner(foundation, geometry::quantize(shown.snap->point)),
 				.shownHost = shown.wallHost,
-				.pointerNamed = construction::pointedFoundation(drawing->world(), cedar::Vec2{aimed.x, aimed.y}, snapping, {}),
+				.pointerNamed = construction::pointedFoundation(
+					drawing->world(), drawing->toolFrame(), drawing->toolFrame().meters(ecs::playFramePoint(aimed)), snapping, {}
+				),
 			};
 			if (toasts.size() == toastsBefore && !shown.verdict.proposed) {
 				refusals.push_back(refused);
