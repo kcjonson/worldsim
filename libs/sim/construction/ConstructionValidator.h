@@ -202,9 +202,13 @@ namespace construction {
 	inline constexpr std::size_t kMinClosingWallChainPoints = 3;
 
 	// Whether `candidate` closes the wall chain `points`: it lands on the chain's
-	// first point (equal in integer mm) and the chain has at least
-	// kMinClosingWallChainPoints points. The wall tool ends the chain there.
-	[[nodiscard]] bool closesWallChain(const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 candidate);
+	// first point and the chain has at least kMinClosingWallChainPoints points. The
+	// wall tool ends the chain there.
+	//
+	// The validator takes stored millimetres: what ConstructionWorld holds, measured
+	// from the landing until construction stores world points. A tool hands it the
+	// points it worked out in its frame through ToolFrame::stored.
+	[[nodiscard]] bool closesWallChain(const geometry::Ring& points, geometry::Vec2i64 candidate);
 
 	class ConstructionValidator {
 	  public:
@@ -225,11 +229,11 @@ namespace construction {
 		// self-intersection of the open chain, edge clearance, point cap). Area is
 		// not checked here (the shape isn't closed yet). `points` may be empty (the
 		// first click is always allowed) or hold the already-committed vertices.
-		[[nodiscard]] ValidationResult validatePoint(const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 candidate) const;
+		[[nodiscard]] ValidationResult validatePoint(const geometry::Ring& points, geometry::Vec2i64 candidate) const;
 
 		// Validate the closed polygon `ring` (>= 3 points, closing edge implicit)
 		// against every constraint including area and overlap. Used to gate commit.
-		[[nodiscard]] ValidationResult validateRing(const std::vector<::cedar::Vec2>& ring) const;
+		[[nodiscard]] ValidationResult validateRing(const geometry::Ring& ring) const;
 
 		// --- Foundation Modify -----------------------------------------------
 
@@ -276,8 +280,7 @@ namespace construction {
 
 		// --- Walls ----------------------------------------------------------
 
-		// Validate the in-progress open chain `points` with `candidate` appended
-		// (world meters). Live as the cursor moves; checks the things that must
+		// Validate the in-progress open chain `points` with `candidate` appended. Live as the cursor moves; checks the things that must
 		// hold for the NEXT wall vertex: the new segment's length (>= min segment
 		// length), the junction angle at the previous vertex (>= min junction
 		// angle), the chain stays simple (no self-cross), and the new segment's
@@ -294,24 +297,24 @@ namespace construction {
 		// check, for the freestanding-wall future). `vertexIndex` in a failure
 		// indexes into `points`+candidate (candidate is the last index).
 		[[nodiscard]] ValidationResult validateWallPoint(
-			const std::vector<::cedar::Vec2>& points,
-			::cedar::Vec2					   candidate,
+			const geometry::Ring&		   points,
+			geometry::Vec2i64			   candidate,
 			const assets::ThicknessPreset&		   thickness,
 			FoundationId						   host
 		) const;
 
-		// Validate a single segment a->b (world meters) standing alone: validateWallSpan, then the clearance
+		// Validate a single segment a->b standing alone: validateWallSpan, then the clearance
 		// (checkWallClearance) and the seam rule (checkSeamClosures) with the segment committed. The gate for a wall
 		// placed by itself.
 		[[nodiscard]] ValidationResult
-		validateWallSegment(::cedar::Vec2 a, ::cedar::Vec2 b, const assets::ThicknessPreset& thickness, FoundationId host) const;
+		validateWallSegment(geometry::Vec2i64 a, geometry::Vec2i64 b, const assets::ThicknessPreset& thickness, FoundationId host) const;
 
-		// Every rule for a segment a->b (world meters) but the two a chain takes whole, the clearance and the seam
+		// Every rule for a segment a->b but the two a chain takes whole, the clearance and the seam
 		// rule: length, host containment, off any part being removed, X-crossing against existing wall centerlines,
 		// overlap against existing wall footprints, and the openings' clearance. Two walls that join (WallJoin.h)
 		// legitimately touch and are exempt from the overlap check. The per-segment commit gate of a chain.
 		[[nodiscard]] ValidationResult
-		validateWallSpan(::cedar::Vec2 a, ::cedar::Vec2 b, const assets::ThicknessPreset& thickness, FoundationId host) const;
+		validateWallSpan(geometry::Vec2i64 a, geometry::Vec2i64 b, const assets::ThicknessPreset& thickness, FoundationId host) const;
 
 		// The clearance rule for the walls `added` (matched to the walls of `after` they run along, so a wall a commit
 		// split is the same wall), `after` being the world with them committed: every pair of walls, one of them
@@ -328,9 +331,9 @@ namespace construction {
 		// point landing on the interior of a wall within an opening's half width plus openingMargin of
 		// the opening's centre, since no trim can be less than none. `measuredValue` is the gap in meters
 		// from the opening's edge to the point.
-		[[nodiscard]] ValidationResult checkPointClearOfOpenings(::cedar::Vec2 point) const;
+		[[nodiscard]] ValidationResult checkPointClearOfOpenings(geometry::Vec2i64 point) const;
 
-		// The full rule for a span a->b (world meters) with `thickness`'s material and preset: an opening
+		// The full rule for a span a->b with `thickness`'s material and preset: an opening
 		// keeps its clearance from a wall junction whichever is placed first. When the span touches a wall
 		// that carries an opening (an end on its interior, an end on or a pass through one of its vertices),
 		// the span is committed into a copy of the world and validateOpening runs on each such opening as it
@@ -343,7 +346,7 @@ namespace construction {
 		// carries validateOpening's `measuredValue`. Called by both wall validators with the span's ends known, so a
 		// split's real band trim at the junction is the one the opening tool uses.
 		[[nodiscard]] ValidationResult
-		checkSpanClearOfOpenings(::cedar::Vec2 a, ::cedar::Vec2 b, const assets::ThicknessPreset& thickness, FoundationId host) const;
+		checkSpanClearOfOpenings(geometry::Vec2i64 a, geometry::Vec2i64 b, const assets::ThicknessPreset& thickness, FoundationId host) const;
 
 		// The seam rule for the walls `added` to this validator's world, `after` being that world with them committed,
 		// every wall counted as built (SeamClosure.h): every pair of walls across a seam that come within the

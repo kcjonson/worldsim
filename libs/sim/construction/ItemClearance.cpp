@@ -291,14 +291,14 @@ namespace construction {
 	}
 
 	std::vector<std::vector<glm::vec2>>
-	drawnWallOutline(const ConstructionWorld& world, const std::vector<glm::vec2>& chain, std::int64_t halfThicknessMm) {
-		if (chain.size() < 2 || halfThicknessMm <= 0 || geometry::quantize(chain[chain.size() - 2]) == geometry::quantize(chain.back())) {
+	drawnWallOutline(const ConstructionWorld& world, const geometry::Ring& chain, std::int64_t halfThicknessMm) {
+		if (chain.size() < 2 || halfThicknessMm <= 0 || chain[chain.size() - 2] == chain.back()) {
 			return {};
 		}
 		std::vector<geometry::WallSegment> segments = wallSegmentsOf(world);
 		for (std::size_t index = 0; index + 1 < chain.size(); ++index) {
-			const geometry::Vec2i64 from = geometry::quantize(chain[index]);
-			const geometry::Vec2i64 to = geometry::quantize(chain[index + 1]);
+			const geometry::Vec2i64 from = chain[index];
+			const geometry::Vec2i64 to = chain[index + 1];
 			if (from != to) {
 				segments.push_back({from, to, halfThicknessMm});
 			}

@@ -32,15 +32,6 @@ namespace construction {
 
 	namespace {
 
-		geometry::Ring quantizeRing(const std::vector<::cedar::Vec2>& meters) {
-			geometry::Ring ring;
-			ring.reserve(meters.size());
-			for (const auto& p : meters) {
-				ring.push_back(geometry::quantize(p));
-			}
-			return ring;
-		}
-
 		// The angle (degrees) between directions `u` and `v`. Float math from integer mm vectors; thresholds are
 		// coarse (~30 deg) so this matches geometry::minInteriorAngle. Returns 0 for a zero direction.
 		double angleBetweenDegrees(const geometry::Vec2i64& u, const geometry::Vec2i64& v) {
@@ -1127,13 +1118,13 @@ namespace construction {
 	}
 
 	ValidationResult
-	ConstructionValidator::validatePoint(const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 candidate) const {
+	ConstructionValidator::validatePoint(const geometry::Ring& points, geometry::Vec2i64 candidate) const {
 		// First point is always placeable.
 		if (points.empty()) {
 			return {};
 		}
 
-		std::vector<::cedar::Vec2> chain = points;
+		geometry::Ring chain = points;
 		chain.push_back(candidate);
 
 		const auto& c = *constraints_;
@@ -1141,16 +1132,15 @@ namespace construction {
 			return {ValidationCode::TooManyPoints, chain.size() - 1, 0, static_cast<double>(chain.size())};
 		}
 
-		const geometry::Ring ring = quantizeRing(chain);
-		return checkShape(ring, /*closed=*/false);
+		return checkShape(chain, /*closed=*/false);
 	}
 
-	ValidationResult ConstructionValidator::validateRing(const std::vector<::cedar::Vec2>& ringMeters) const {
-		if (ringMeters.size() < 3) {
-			return {ValidationCode::TooFewPoints, 0, 0, static_cast<double>(ringMeters.size())};
+	ValidationResult ConstructionValidator::validateRing(const geometry::Ring& ring) const {
+		if (ring.size() < 3) {
+			return {ValidationCode::TooFewPoints, 0, 0, static_cast<double>(ring.size())};
 		}
 
-		return checkOutline(quantizeRing(ringMeters), kInvalidFoundation);
+		return checkOutline(ring, kInvalidFoundation);
 	}
 
 	ValidationResult ConstructionValidator::checkOutline(geometry::Ring ring, FoundationId ignore) const {
@@ -1401,20 +1391,20 @@ namespace construction {
 		return f != nullptr && bandContainedInRing(a, b, halfThicknessMillimeters, f->ring);
 	}
 
-	bool closesWallChain(const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 candidate) {
-		return points.size() >= kMinClosingWallChainPoints && geometry::quantize(candidate) == geometry::quantize(points.front());
+	bool closesWallChain(const geometry::Ring& points, geometry::Vec2i64 candidate) {
+		return points.size() >= kMinClosingWallChainPoints && candidate == points.front();
 	}
 
 	ValidationResult ConstructionValidator::validateWallPoint(
-		const std::vector<::cedar::Vec2>& points,
-		::cedar::Vec2					   candidate,
+		const geometry::Ring&		   points,
+		geometry::Vec2i64			   candidate,
 		const assets::ThicknessPreset& thickness,
 		FoundationId						   host
 	) const {
 		// First point: no direction yet, so only the lower bound applies (matches foundation
 		// validatePoint otherwise: always placeable).
 		if (points.empty()) {
-			if (world_->removalAt(geometry::quantize(candidate)) != kInvalidRemoval) {
+			if (world_->removalAt(candidate) != kInvalidRemoval) {
 				return {ValidationCode::BeingRemoved, 0, 0, 0.0};
 			}
 			if (const ValidationResult onOpening = checkPointClearOfOpenings(candidate); !onOpening.ok()) {
@@ -1424,8 +1414,8 @@ namespace construction {
 		}
 
 		const auto&				c = *constraints_;
-		const geometry::Vec2i64 prev = geometry::quantize(points.back());
-		const geometry::Vec2i64 cand = geometry::quantize(candidate);
+		const geometry::Vec2i64 prev = points.back();
+		const geometry::Vec2i64 cand = candidate;
 		const std::size_t		candIndex = points.size();
 
 		// Min segment length: the new segment prev->candidate. Strict-< so a segment
@@ -1440,7 +1430,7 @@ namespace construction {
 		// Junction angle at the previous vertex, between the prior segment and the
 		// new one. Only when there is a prior segment to turn off of.
 		if (points.size() >= 2) {
-			const geometry::Vec2i64 before = geometry::quantize(points[points.size() - 2]);
+			const geometry::Vec2i64 before = points[points.size() - 2];
 			const double			angle = cornerAngleDegrees(before, prev, cand);
 			if (tighterThanJunction(angle, c)) {
 				return {ValidationCode::AngleTooSharp, points.size() - 1, 0, angle};
@@ -1451,7 +1441,7 @@ namespace construction {
 		// the chain's first segment.
 		const bool closing = closesWallChain(points, candidate);
 		if (closing) {
-			const double angle = cornerAngleDegrees(prev, cand, geometry::quantize(points[1]));
+			const double angle = cornerAngleDegrees(prev, cand, points[1]);
 			if (tighterThanJunction(angle, c)) {
 				return {ValidationCode::AngleTooSharp, 0, 0, angle};
 			}
@@ -1467,8 +1457,8 @@ namespace construction {
 			if (adjacent) {
 				continue;
 			}
-			const geometry::Vec2i64 e0 = geometry::quantize(points[i]);
-			const geometry::Vec2i64 e1 = geometry::quantize(points[i + 1]);
+			const geometry::Vec2i64 e0 = points[i];
+			const geometry::Vec2i64 e1 = points[i + 1];
 			const WallContact		contact = meetWall(prev, cand, e0, e1);
 			if (closing && i == 0 && contact.meeting == WallMeeting::Joined && contact.meetingPoint == e0) {
 				continue;
@@ -1495,16 +1485,16 @@ namespace construction {
 	}
 
 	ValidationResult ConstructionValidator::validateWallSegment(
-		::cedar::Vec2					   a,
-		::cedar::Vec2					   b,
+		geometry::Vec2i64			   a,
+		geometry::Vec2i64			   b,
 		const assets::ThicknessPreset& thickness,
 		FoundationId						   host
 	) const {
 		if (const ValidationResult span = validateWallSpan(a, b, thickness, host); !span.ok()) {
 			return span;
 		}
-		const geometry::Vec2i64		 start = geometry::quantize(a);
-		const geometry::Vec2i64		 end = geometry::quantize(b);
+		const geometry::Vec2i64		 start = a;
+		const geometry::Vec2i64		 end = b;
 		const std::vector<AddedWall> added{{.start = start, .end = end, .halfThicknessMm = thickness.halfThicknessMm, .host = host}};
 		ConstructionWorld			 trial = *world_;
 		if (!trial.commitSegment(start, end, thickness.material, thickness.name, host, trial.version()).ok()) {
@@ -1520,17 +1510,15 @@ namespace construction {
 	}
 
 	ValidationResult ConstructionValidator::validateWallSpan(
-		::cedar::Vec2					 a,
-		::cedar::Vec2					 b,
+		geometry::Vec2i64				 a,
+		geometry::Vec2i64				 b,
 		const assets::ThicknessPreset&	 thickness,
 		FoundationId					 host
 	) const {
 		const auto&				c = *constraints_;
-		const geometry::Vec2i64 qa = geometry::quantize(a);
-		const geometry::Vec2i64 qb = geometry::quantize(b);
 
 		// Length (strict-< at-threshold passes).
-		const auto d = qb - qa;
+		const auto d = b - a;
 		const auto sq = geometry::dot(d, d);
 		if (sq < geometry::Int128::product(c.minSegmentLengthMm, c.minSegmentLengthMm)) {
 			const double mm = std::sqrt(sq.toDouble());
@@ -1538,20 +1526,20 @@ namespace construction {
 		}
 
 		// Host containment.
-		if (!bandContainedInFoundation(qa, qb, thickness.halfThicknessMm, host)) {
+		if (!bandContainedInFoundation(a, b, thickness.halfThicknessMm, host)) {
 			return {ValidationCode::NotContainedInHostFoundation, 0, 0, 0.0};
 		}
-		if (bandMeetsRemoval(qa, qb, thickness.halfThicknessMm)) {
+		if (bandMeetsRemoval(a, b, thickness.halfThicknessMm)) {
 			return {ValidationCode::BeingRemoved, 0, 0, 0.0};
 		}
 
 		// The candidate footprint, built once.
 		const std::int64_t	 half = thickness.halfThicknessMm;
-		const geometry::Ring candBand = half > 0 ? geometry::band(qa, qb, half) : geometry::Ring{qa, qb};
+		const geometry::Ring candBand = half > 0 ? geometry::band(a, b, half) : geometry::Ring{a, b};
 
-		const geometry::Vec2i64		   low{std::min(qa.x, qb.x), std::min(qa.y, qb.y)};
-		const geometry::Vec2i64		   high{std::max(qa.x, qb.x), std::max(qa.y, qb.y)};
-		const std::vector<WallContact> contacts = meetWalls(*world_, qa, qb);
+		const geometry::Vec2i64		   low{std::min(a.x, b.x), std::min(a.y, b.y)};
+		const geometry::Vec2i64		   high{std::max(a.x, b.x), std::max(a.y, b.y)};
+		const std::vector<WallContact> contacts = meetWalls(*world_, a, b);
 		for (std::size_t index = 0; index < contacts.size(); ++index) {
 			const WallSegment& s = world_->segments()[index];
 			const Vertex*	   sv0 = world_->getVertex(s.v0);
@@ -1594,7 +1582,7 @@ namespace construction {
 			// its foundation, or none is placed.
 			if (contacts[index].meeting == WallMeeting::Joined) {
 				const geometry::Vec2i64& joint = contacts[index].meetingPoint;
-				if (const double angle = joinAngleDegrees(qa, qb, s, e0, e1, joint); tighterThanJunction(angle, c)) {
+				if (const double angle = joinAngleDegrees(a, b, s, e0, e1, joint); tighterThanJunction(angle, c)) {
 					return {ValidationCode::AngleTooSharp, 0, 0, angle};
 				}
 				if (joint != e0 && joint != e1 &&
@@ -1602,8 +1590,8 @@ namespace construction {
 					 !bandContainedInFoundation(joint, e1, otherHalf, s.hostFoundation))) {
 					return {ValidationCode::NotContainedInHostFoundation, 0, 0, 0.0};
 				}
-				if (joint != qa && joint != qb &&
-					(!bandContainedInFoundation(qa, joint, half, host) || !bandContainedInFoundation(joint, qb, half, host))) {
+				if (joint != a && joint != b &&
+					(!bandContainedInFoundation(a, joint, half, host) || !bandContainedInFoundation(joint, b, half, host))) {
 					return {ValidationCode::NotContainedInHostFoundation, 0, 0, 0.0};
 				}
 				continue;
@@ -1843,8 +1831,7 @@ namespace construction {
 
 	// --- Openings -----------------------------------------------------------
 
-	ValidationResult ConstructionValidator::checkPointClearOfOpenings(::cedar::Vec2 point) const {
-		const geometry::Vec2i64 joint = geometry::quantize(point);
+	ValidationResult ConstructionValidator::checkPointClearOfOpenings(geometry::Vec2i64 joint) const {
 		const SegmentId			landsOn = wallUnderEnd(*world_, joint);
 		if (landsOn == kInvalidSegment) {
 			return {};
@@ -1866,10 +1853,8 @@ namespace construction {
 	}
 
 	ValidationResult ConstructionValidator::checkSpanClearOfOpenings(
-		::cedar::Vec2 a, ::cedar::Vec2 b, const assets::ThicknessPreset& thickness, FoundationId host
+		geometry::Vec2i64 spanStart, geometry::Vec2i64 spanEnd, const assets::ThicknessPreset& thickness, FoundationId host
 	) const {
-		const geometry::Vec2i64 spanStart = geometry::quantize(a);
-		const geometry::Vec2i64 spanEnd = geometry::quantize(b);
 		const auto&				registry = assets::ConstructionRegistry::Get();
 		const double			marginMeters = static_cast<double>(constraints_->openingMarginMeters);
 

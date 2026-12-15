@@ -1,5 +1,7 @@
 #pragma once
 
+#include <core/Vec2i64.h>
+
 #include <cmath>
 #include <cstdint>
 
@@ -26,23 +28,8 @@ namespace world::nanometers {
 		return value - floorDivide(value, divisor) * divisor;
 	}
 
-	// Nearest integer, ties toward +infinity. Saturates far outside any place's range so
-	// the conversion is always defined; callers clamp to their sheet afterwards.
-	inline std::int64_t roundHalfUp(double value) {
-		constexpr double kSaturation = 4.0e18;
-		if (value >= kSaturation) {
-			return static_cast<std::int64_t>(kSaturation);
-		}
-		if (value <= -kSaturation) {
-			return -static_cast<std::int64_t>(kSaturation);
-		}
-		const double floored = std::floor(value);
-		const double fraction = value - floored;
-		return static_cast<std::int64_t>(floored) + (fraction >= 0.5 ? 1 : 0);
-	}
-
 	inline std::int64_t fromMeters(double meters) {
-		return roundHalfUp(meters * static_cast<double>(kPerMeter));
+		return geometry::roundHalfUp(meters * static_cast<double>(kPerMeter));
 	}
 
 	// Whole metres and the remainder convert separately, so the result rounds once.

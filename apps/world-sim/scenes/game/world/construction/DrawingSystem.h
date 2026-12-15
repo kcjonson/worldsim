@@ -46,6 +46,7 @@
 #include <construction/ConstructionValidator.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/SnapEngine.h>
+#include <construction/ToolFrame.h>
 
 #include <ecs/EntityID.h>
 #include <ecs/World.h>
@@ -268,6 +269,9 @@ namespace world_sim {
 		[[nodiscard]] std::uint64_t snapEvaluationCount() const { return snapEvaluationCount_; }
 
 		[[nodiscard]] bool isActive() const { return state_ == DrawingState::Drawing; }
+		/// The frame the tool's points are measured in: anchored at the pointer's chunk while no gesture is in
+		/// progress, held through one.
+		[[nodiscard]] const construction::ToolFrame& toolFrame() const { return frame_; }
 		/// The tool on, while one is.
 		[[nodiscard]] std::optional<ToolKind> activeTool() const { return isActive() ? std::optional<ToolKind>(activeTool_) : std::nullopt; }
 		[[nodiscard]] bool isWallTool() const { return activeTool_ == ToolKind::Wall; }
@@ -574,6 +578,20 @@ namespace world_sim {
 		/// placeable.
 		[[nodiscard]] bool pointOnBuildableGround(cedar::Vec2 p) const;
 
+		/// Frame metres as play-frame metres, for the systems that still take them (player visibility, the nav mesh,
+		/// the placed-item index, the dev state view). Exact only near the landing; each goes when its owner's step
+		/// moves it to points.
+		[[nodiscard]] glm::vec2				 playMeters(cedar::Vec2 frameMeters) const;
+		[[nodiscard]] std::vector<glm::vec2> playMeters(const std::vector<cedar::Vec2>& frameMeters) const;
+		[[nodiscard]] cedar::Vec2			 playMetersFloat(cedar::Vec2 frameMeters) const;
+		[[nodiscard]] cedar::Vec2			 screenOf(cedar::Vec2 frameMeters, int viewportWidth, int viewportHeight) const;
+		/// Takes the pointer's world point into the tool's frame, first moving the frame to the pointer's chunk when
+		/// no gesture holds it. Empty when a gesture holds a frame that does not reach the pointer.
+		[[nodiscard]] std::optional<cedar::Vec2> followPointer(world::WorldPoint pointer);
+		/// The millimetre point a click on `snap` places, in frame metres: built from its construction, the same
+		/// whatever frame it was snapped in.
+		[[nodiscard]] cedar::Vec2 placedPoint(const construction::SnapResult& snap) const;
+
 		/// True when the WHOLE `footprint` may be placed (placementRefusal is empty). On
 		/// failure toasts "Can't build here" and returns false so the caller commits NOTHING --
 		/// no partial structure.
@@ -814,11 +832,11 @@ namespace world_sim {
 		/// toggle on Subtract.
 		[[nodiscard]] bool modifySubtracting() const { return subtractHeld_ || subtractToggle_; }
 
-		/// Where `point` lands on foundation `target`, in millimetres (geometry::attachPoint, in doubles):
+		/// Where `pointMillimeters` (stored millimetres, in doubles) lands on foundation `target` (geometry::attachPoint):
 		/// within the edge catch of its outline, on the corner nearest it within the vertex catch or the
 		/// minimum vertex spacing, whichever is larger, else on the edge. Nothing when it is off the outline.
 		[[nodiscard]] std::optional<geometry::Vec2i64>
-		landOnTarget(construction::FoundationId target, cedar::Vec2 point, const assets::SnappingConfig& snapping) const;
+		landOnTarget(construction::FoundationId target, geometry::Vec2d pointMillimeters, const assets::SnappingConfig& snapping) const;
 
 		/// Land the snapped point on Modify's target (landOnTarget), moving it there, and return the
 		/// millimetre it landed on: the chain keeps that, and the float is for drawing.
@@ -877,11 +895,11 @@ namespace world_sim {
 		/// cut leaves would need (sizeFoundation), so the remainder keeps exactly its own share.
 		ecs::EntityID spawnRemovalOrder(construction::RemovalId removal);
 
-		/// Whether the span `start`->`end` (world meters) would split a wall of `world` marked for
+		/// Whether the span `start`->`end` (stored millimetres) would split a wall of `world` marked for
 		/// demolition, an end landing on its interior. The split halves would come back unmarked with
 		/// full work, so such a join is refused ("the wall is being demolished").
 		[[nodiscard]] bool
-		spanSplitsDemolishingWall(const construction::ConstructionWorld& world, cedar::Vec2 start, cedar::Vec2 end) const;
+		spanSplitsDemolishingWall(const construction::ConstructionWorld& world, const geometry::Vec2i64& start, const geometry::Vec2i64& end) const;
 
 		// --- Wall tool ---
 
@@ -1022,7 +1040,8 @@ namespace world_sim {
 
 		DrawingState						   state_ = DrawingState::Idle;
 		ToolKind							   activeTool_ = ToolKind::Foundation;
-		std::vector<cedar::Vec2>		   points_;				// placed vertices, world meters
+		construction::ToolFrame				   frame_ = construction::ToolFrame::at(world::WorldPoint{});
+		std::vector<cedar::Vec2>		   points_;				// placed vertices, frame_ meters
 		cedar::Vec2					   cursor_{0.0F, 0.0F}; // snapped cursor, read only while followingPointer_
 		construction::SnapResult			   lastSnap_;
 		// A move has proposed something since the tool started or last paused. It holds over the

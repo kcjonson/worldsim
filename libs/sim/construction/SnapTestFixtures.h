@@ -86,6 +86,20 @@ namespace construction::snap_test {
 		return geometry::dequantize(point);
 	}
 
+	/// The frame at the landing's chunk, whose metres are the play frame's: the tests' float points read as both.
+	inline const ToolFrame& landingFrame() {
+		static const ToolFrame frame = ToolFrame::at(world::WorldPoint{});
+		return frame;
+	}
+
+	/// Landing-frame metres as stored millimetres, as a tool hands them to the validator.
+	inline geometry::Vec2i64 stored(Vec2 point) {
+		return landingFrame().stored(point);
+	}
+	inline geometry::Ring stored(const std::vector<Vec2>& points) {
+		return landingFrame().stored(points);
+	}
+
 	/// The ring (x, y), then `length` along `angleDegrees`, then `depth` along the angle plus
 	/// 90 degrees, then back, each corner rounded to the millimeter. Counter-clockwise.
 	inline geometry::Ring rectangle(double x, double y, double angleDegrees, double length, double depth) {
@@ -177,7 +191,7 @@ namespace construction::snap_test {
 	) {
 		const snap_guides::GuideContext context{
 			.snapping = &snapping,
-			.world = &world,
+			.world = &world, .frame = &snap_test::landingFrame(),
 			.points = &points,
 			.cursor = {static_cast<double>(cursor.x), static_cast<double>(cursor.y)},
 			.aids = aids,

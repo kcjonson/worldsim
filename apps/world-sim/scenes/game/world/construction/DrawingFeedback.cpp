@@ -683,8 +683,12 @@ namespace world_sim {
 			DrawingFeedbackPlan							 result;
 			std::vector<FeedbackBox>					 placedLabels;
 
+			// A non-finite point stays non-finite on screen, which the callers skip.
 			cedar::Vec2 toScreen(cedar::Vec2 world) const {
-				return input.camera.worldToScreen(world.x, world.y, input.viewportWidth, input.viewportHeight, input.pixelsPerMeter);
+				if (!isFinite(world)) {
+					return world;
+				}
+				return input.camera.worldToScreen(input.frame.point(world), input.viewportWidth, input.viewportHeight, input.pixelsPerMeter);
 			}
 
 			std::optional<cedar::Vec2> firstPointOnScreen() const {
