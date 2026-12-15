@@ -1,6 +1,7 @@
 #include "world/chunk/GroundMacro.h"
 
 #include "world/chunk/NoiseLattice.h"
+#include "world/coordinates/Nanometers.h"
 #include "world/generation/GroveField.h"
 
 #include <random/HashNoise.h>
@@ -8,6 +9,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <optional>
 
 namespace world {
 
@@ -56,6 +58,18 @@ namespace world {
 		const NoiseOctaveGrid mixFine = octave(kGroundMacroMixWavelengthsM[1], 1);
 		const NoiseOctaveGrid mid = octave(kGroundMacroMidWavelengthM, 2);
 		const NoiseOctaveGrid fine = octave(kGroundMacroFineWavelengthM, 3);
+		std::optional<grove::SheetGroveField> sheetGrove;
+		if (grid.wraps()) {
+			sheetGrove.emplace(grid, worldSeed);
+		}
+		auto canopy = [&](int32_t i, int32_t j, float cover) {
+			const int64_t texelX = originX + static_cast<int64_t>(i) * kGroundMacroMetersPerTexel;
+			const int64_t texelY = originY + static_cast<int64_t>(j) * kGroundMacroMetersPerTexel;
+			if (sheetGrove) {
+				return sheetGrove->canopyWeight(texelX * nanometers::kPerMeter, texelY * nanometers::kPerMeter, cover);
+			}
+			return grove::canopyWeight(static_cast<float>(texelX), static_cast<float>(texelY), worldSeed, cover);
+		};
 
 		for (int32_t j = 0; j < kGroundMacroSide; ++j) {
 			uint8_t* row = rgba.data() + static_cast<size_t>(j) * kGroundMacroSide * 4;
@@ -65,9 +79,7 @@ namespace world {
 				texel[0] = unitByte(0.5F + kMixContrast * mix);
 				texel[1] = unitByte(0.5F + 0.5F * mid.at(i, j) / kValueRange);
 				texel[2] = unitByte(0.5F + 0.5F * fine.at(i, j) / kValueRange);
-				const float x = static_cast<float>(originX + static_cast<int64_t>(i) * kGroundMacroMetersPerTexel);
-				const float y = static_cast<float>(originY + static_cast<int64_t>(j) * kGroundMacroMetersPerTexel);
-				texel[3] = unitByte(grove::canopyWeight(x, y, worldSeed, canopyCover[static_cast<size_t>(j) * kGroundMacroSide + static_cast<size_t>(i)]));
+				texel[3] = unitByte(canopy(i, j, canopyCover[static_cast<size_t>(j) * kGroundMacroSide + static_cast<size_t>(i)]));
 			}
 		}
 	}
