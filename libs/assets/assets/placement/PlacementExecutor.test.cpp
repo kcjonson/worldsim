@@ -697,11 +697,13 @@ TEST(PlacementExecutorTests, RemovingABakedStaticCallsForItsSubRegionToBeBakedAg
 	PlacementExecutor executor(registry);
 	executor.initialize();
 
-	const world::ChunkCoordinate coord{0, 0};
-	const glm::vec2				 bush{70.0F, 10.0F};
-	const glm::vec2				 neighbour{100.0F, 20.0F};
-	const glm::vec2				 tree{10.0F, 10.0F};
-	const glm::vec2				 tuft{80.0F, 30.0F};
+	// Away from the play frame's zero, so the rebake's query and the bake's corner are both measured.
+	const world::ChunkCoordinate coord{3, -2};
+	const glm::vec2				 corner(world::sheetMeters({coord}));
+	const glm::vec2				 bush = corner + glm::vec2{70.0F, 10.0F};
+	const glm::vec2				 neighbour = corner + glm::vec2{100.0F, 20.0F};
+	const glm::vec2				 tree = corner + glm::vec2{10.0F, 10.0F};
+	const glm::vec2				 tuft = corner + glm::vec2{80.0F, 30.0F};
 	AssetDefinition				 grass;
 	grass.defName = "TestGrass";
 	grass.role = AssetRole::Groundcover;
@@ -743,8 +745,8 @@ TEST(PlacementExecutorTests, RemovingABakedStaticCallsForItsSubRegionToBeBakedAg
 	const BakedSubChunkCPUData rebaked = bakeSubChunkEntities(*executor.getChunkIndex(coord), coord, bushRegion, lookup);
 	EXPECT_EQ(rebaked.floraMesh.entityCount, 1U) << "only the neighbour is left to draw";
 	ASSERT_EQ(rebaked.floraMesh.vertices.size(), 3U);
-	EXPECT_FLOAT_EQ(rebaked.floraMesh.vertices[0].position.x, neighbour.x);
-	EXPECT_FLOAT_EQ(rebaked.floraMesh.vertices[0].position.y, neighbour.y);
+	EXPECT_FLOAT_EQ(rebaked.floraMesh.vertices[0].position.x, neighbour.x - corner.x) << "measured from the chunk's corner";
+	EXPECT_FLOAT_EQ(rebaked.floraMesh.vertices[0].position.y, neighbour.y - corner.y);
 
 	executor.unloadChunk(coord);
 	EXPECT_EQ(executor.staticRemovals(coord), nullptr) << "a reloaded chunk starts level with its new bake";
