@@ -930,8 +930,8 @@ it: the mesh ends at the meshed edge with no links, and a goal past it reads "no
 
 ### 4.13 A sheet that wraps
 
-Status: the path search, widths, and constructed points are built (entry 120); the patchable
-mesh's period and the sim's book-keeping are not yet.
+Status: the path search, widths, and constructed points are built (entry 120), and the patchable
+mesh's period (entry 121); the sim's book-keeping is not yet.
 
 [World coordinates](./world-coordinates.md) section 6 sets the rules; this is how the mesh and its
 book-keeping carry them. The mesh stays in `libs/geometry` as `Vec2i64` millimetres and learns one
@@ -960,19 +960,22 @@ difference brought into `-P/2` up to `P/2`: one subtraction and two comparisons,
 
 | Operation | Its reference | What it lifts |
 |---|---|---|
-| A patch | The first vertex of its first edit (an add's or a move's new outline, else a removed ring's) | Every vertex and ring it touches, once, into its scratch frame; the arrangement, triangulation, covers and splice all run there, and new vertices are reduced as they are written back |
-| Point location | The query point | The corners of each candidate, and the tie between triangles sharing an edge or corner sorts their lifted corners |
+| A patch | The first vertex of its first edit (an add's or a move's new outline, else a removed ring's), reduced | Every ring it reads, as a whole-period copy kept for the patch; every triangle and edge it reads, from its first corner; the arrangement, triangulation, covers and splice all run there, and new vertices are reduced, and changed rings shifted back to their stored form, as they are written back |
+| Point location | The query point | Each candidate's first corner, and its other corners from that one; the tie between triangles sharing an edge or corner sorts those corners |
 | A corridor width | The apex | Every vertex the width search reads |
 | The width refresh's grid of seed edges | Each edge's first end | The edge's cells |
 | A path search | Its start | The start and every goal once, and every vertex it reads; see below |
 
-That holds while everything an operation touches lies within a quarter of the period of its reference,
-and the limits below bound it. Component labels read no coordinates.
+A triangle or an edge is read from its own first corner, then placed whole: read corner by corner
+against a far reference, a triangle near half the period away would come apart across the seam. That
+holds while everything an operation touches lies within a quarter of the period of its reference, and
+the limits below bound it. Component labels read no coordinates.
 
-**Boxes** are a low corner and a size, the corner reduced, never a low and a high corner. The box grids
-(triangles, rings, ring edges) reduce the cell column: at every level up to 2^20 mm (1,048.576 m) the
-cell divides the period; a coarser level has one short column at the seam, and a query that reaches the
-seam visits both sides of it, so an entry there can sit in three columns.
+**Boxes** are held as a low corner and a size, the corner reduced. The box grids (triangles, rings,
+ring edges) file an entry at its held copy, and a query with a period moves its own low corner into the
+first period and looks at its box and the copies a period either side, so an entry astride the seam is
+found from either side; one that is found twice is visited once where the caller asks for that. The
+width refresh's seed grid does the same with each seed held from its reduced first end.
 
 **Path search.** The search works in coordinates relative to its start: it lifts each vertex it reads and
 subtracts the start in integers before anything becomes a double, so the funnel, the scores, the lower
@@ -997,17 +1000,23 @@ capped search answers "no known way" like an exhausted one, and the route queue 
 
 **Limits.** A ground outline as wide as a frame's reach or wider on an axis is refused
 (`PatchReport::refusedRings`): with a period that is 2^29 mm, or just under a quarter of the period where
-that is smaller. A plane keeps `kMaxGroundExtentMm` (2^30 mm), the triangulator's own bound. A triangle
-lies inside one ground outline, so it spans less than the reach, and a search read stays within a quarter
-of the period of its start plus one outline: under half the period, where `lift` is exact.
+that is smaller. A plane keeps `kMaxGroundExtentMm` (2^30 mm), the triangulator's own bound. With a
+period an obstacle outline is held to the same limit. A patch re-makes the triangles its edits reach,
+and with a period everything it re-makes must lie within a quarter of the period of its reference, and
+every triangle it makes must span under a quarter of the period, which a debug build asserts. Ordinary
+ground stays far inside both, but a merge can re-make the whole face it joins when the ground's edges
+line up: a straight band of square outlines, its corners cocircular, re-makes the whole band at every
+merge, on a plane as well. A search read then stays within a quarter of the period of its start plus
+one triangle: under half the period, where `lift` is exact.
 
 **Constructed points.** The arrangement's crossing is an input vertex plus a rounded difference, with the
 one tie rule (nearest, ties up), never a rounding of a frame coordinate, so a crossing is the same lattice
 point in every patch's frame and under every whole-chunk shift (world coordinates section 4).
 
 **A mesh that closes round the planet** needs nothing more: every operation reads within a quarter of the
-period of its reference. The tests build ordinary ground astride the seam and one closed ring of ground on
-the 256-chunk test sheet, from overlapping outlines each under a quarter of its width.
+period of its reference. The tests (`NavTranslation`) build the translation scene astride the seam and
+at shifts round the 256-chunk test sheet, routes the same to the bit as on a plane, and close a band of
+ground round that sheet from 64 overlapping outlines, each in its own patch, whose edges don't line up.
 
 **The book-keeping in `libs/sim/nav` and `NavigationSystem`** (world coordinates section 5's nav row) holds
 world points for places and sheet millimetres for what it hands the mesh:
@@ -1379,3 +1388,4 @@ mesh).
 118. **Nothing else is built in a ford either (WOR-848, walls, stations, and storage can still be placed in a fordable stream; 2026-11-13).** Kevin, asked whether walls, stations, and storage should refuse a ford as foundations do: "Shouldn't build things in a stream." The wall chain gate and the furniture gate asked `isValidPosition`, which a ford passes. They now ask `isLineBuildableNow` and `isAreaBuildableNow` (with `isPointBuildableNow` for a wall vertex and the cursor): the same clear ground, out of any ford, read by the face walk of entry 117 (`shapeOnFaces`, shared with `areaOnFaces`; a line walks the triangles each segment meets). `isPolylineWalkable` and `isAreaWalkable` are gone, and the wall chain no longer samples. Furniture tests its collision outline where its def has a rect or polygon one, else its centre; the Storage Box, Shelf, and Crafting Area declare none today, so for them it is the centre. A wall is gated along its centreline, so a freestanding wall (the dev verb only: a wall drawn with the tool sits inside a foundation, which cannot cover a ford) can have up to half its thickness over a ford's edge. A crafted crate has no install target: it is set down by the station where a colonist would set one down (`PlacementSystem::crateSetDownSpot`) and waits for the player to place it, and the spot the player picks passes the same furniture gate; the install step itself has no gate. Loose drops, colonist spawns, and teleports still take a ford: putting something down is not building. A crate is the exception: its set-down takes ground buildable now on the colonist's side, connected to him over the mesh and in a straight line from him that crosses no built wall but the one he stands in, a doorway (`PlacementSystem::crateSetDownSpot`), so a colonist wading with one puts it on the nearest bank spot on his own side, and only with no such ground in reach does it fall back to reachable clear ground, then any clear ground. The dev `foundation` and `walls` verbs, and `spawn` of a station or storage container (`PlacementSystem::isFurniture`), take the same gates; `spawn` of anything else keeps `isValidPosition`, a ford included. All three answer a refusal as a 400, and `spawn` does when every scattered spot is refused. `isSegmentWalkable` and its sampling pitch, left with no caller, are gone. Tests: `NavigationSystemTest.LineBuildableNowRefusesACreekWaterObstaclesAndUnmeshedGround`, `NavigationSystemTest.LineBuildableNowOnTheMeshesOwnSidesAndVertices`, `PlacementFordTest` (the footprint, the shipped box, and a move), `DrawingFordTest` (the wall tool at a vertex and at commit), `GroundRefusalTest` (the dev verbs' gates; the verbs themselves need the scene), and the creek fixture, which checks its creek is a ford in the mesh. Entry 117's `isAreaBuildable` and `isPointBuildable` are renamed `isAreaBuildableOnceCleared` and `isPointBuildableOnceCleared`, and the new ones are the `BuildableNow` family, so each name says whether the site is cleared before building.
 119. **A wall reads only the terrain, like its foundation (WOR-1243, a wall along a foundation edge refused for a trunk over it; 2026-11-30).** Entry 118's wall chain gate, `isLineBuildableNow`, refused a wall whose line met a placed obstacle. A wall stands on its host foundation, which clears what is on it before anything is built there, so the gate is now `isLineBuildableOnceCleared`: the terrain faces of entry 117 read along the line, water, a ford, and unmeshed ground still refusing it. The case that showed it was a trunk standing outside the foundation with its padded outline over the edge, which the foundation had left because it judged by the trunk's centre; the foundation now clears a harvestable whose outline as this mesh cuts it, pad included, meets its footprint. `isPointBuildableNow` went with it; the dev `ground` readout asks `isAreaBuildableNow` of the one point.
 120. **Path searches read relative to their start, the first part of a sheet that wraps (world coordinates, step 11; 2026-12-14).** Section 4.13 is the rule set for a mesh on the planet's sheet, which wraps east to west. Built so far: a view carries the period (zero for a plane) and reads its vertices relative to an origin it names; the path search reads everything relative to its start, in integers before doubles, so its tie key and its funnel are the same wherever the scene sits; a corridor width with a period reads relative to its apex; and the search's cost is capped below a quarter of the period, a goal beyond the cap answering `LimitReached`. A constructed crossing point now rounds its offset from the first segment's start, ties up, instead of the absolute coordinate (world-coordinates.md section 4). Together they make a route come out bit-identical after a whole-chunk shift, near the landing and 10,000 chunks out (`NavTranslation`), which the old search failed in the last bits of a cost and in one equal-cost tie. The same two changes mean a route at period zero can differ from before in exactly those ways; one pinned sight scene moved with the rounding and was taken again. Work counts on the search benchmarks are unchanged and times are level within noise. Still to come: the patchable mesh holding a period, and the sim's book-keeping on world points.
+121. **The patchable mesh holds a period (world coordinates, step 11; 2026-12-14).** `PatchableMeshArgs::periodMm` is the second part of section 4.13. A vertex is stored reduced and a registered ring with its first vertex reduced and the rest beside it; the box grids file an entry at its held copy and a query looks a period either side; vertex identity and the door map key on reduced points. A patch reads from a frame at its first edit's first vertex: rings as whole-period copies it keeps for the patch, triangles and edges from their first corner, and it reduces what it writes back. Point location reads a candidate from its first corner against the query point, the width refresh files each seed from its reduced first end, and validation reads each triangle, ring and vertex from itself. Reading a triangle corner by corner against a far reference tore it across the seam in the first build, which is why triangles are read from their first corner everywhere. With a period, an obstacle outline is held to the ground's extent limit, and a debug build asserts that a patch re-makes nothing past a quarter period from its frame and makes no triangle a quarter period wide. The second assert came from a finding: a straight band of square outlines has cocircular corners, and on a plane as on the sheet every merge re-makes the whole band, so a long enough straight band breaks the frame; ground whose edges don't line up stays local. `NavTranslation` now runs its scene astride the seam and round the 256-chunk test sheet, the same to the bit as on a plane, and closes a band of ground round that sheet from 64 outlines, routing across the seam; the existing tests pass unchanged at period zero.

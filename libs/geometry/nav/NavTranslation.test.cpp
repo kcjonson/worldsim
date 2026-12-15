@@ -1,7 +1,8 @@
 // The translation gate for the nav mesh (world-coordinates.md section 10,
 // nav-mesh-variable-resolution.md 4.13): one scenario of ground, obstacles, patches and
 // routes, built again shifted by whole chunks, gives the same routes to the bit once the
-// shift is taken back off.
+// shift is taken back off: on a plane, and on the 256-chunk sheet that wraps, across its
+// wrap. A band of ground closed round that sheet routes across the wrap too.
 
 #include "nav/PatchableMesh.h"
 #include "nav/PathQuery.h"
@@ -18,6 +19,8 @@ using namespace geometry::nav;
 namespace {
 
 	constexpr std::int64_t kChunkMm = 512'000;
+	// The small wrapping sheet tests use: 256 chunks round.
+	constexpr std::int64_t kPeriodMm = 256 * kChunkMm;
 
 	struct Route {
 		SearchProgress		 progress = SearchProgress::Running;
@@ -39,11 +42,19 @@ namespace {
 		return out;
 	}
 
-	NavInputPolygon ring(std::vector<Vec2i64> outline, bool blocked, std::int64_t provenance, Vec2i64 shift) {
-		NavInputPolygon polygon;
+	// The outline moved by the shift and, with a period, by whole periods so its first
+	// vertex is reduced, as the game hands one over.
+	std::vector<Vec2i64> placed(std::vector<Vec2i64> outline, Vec2i64 shift, std::int64_t period) {
+		const Vec2i64 by{shift.x + (geometry::reduceX(outline.front().x + shift.x, period) - (outline.front().x + shift.x)), shift.y};
 		for (Vec2i64& p : outline) {
-			p = p + shift;
+			p = p + by;
 		}
+		return outline;
+	}
+
+	NavInputPolygon ring(std::vector<Vec2i64> outline, bool blocked, std::int64_t provenance, Vec2i64 shift, std::int64_t period) {
+		NavInputPolygon polygon;
+		outline = placed(std::move(outline), shift, period);
 		polygon.ring		 = std::move(outline);
 		polygon.blocked		 = blocked;
 		polygon.provenanceId = provenance;
@@ -68,18 +79,22 @@ namespace {
 	// Two overlapping ground outlines, obstacles that cross each other and the ground's edge
 	// (two of them at crossings an exact half millimetre off the lattice), water, a patch
 	// that removes one obstacle and moves another, and routes for several movers.
-	std::vector<Route> runScenario(Vec2i64 shift) {
-		PatchableMesh mesh;
+	// The scene runs from 100 m west of the shift to 100 m east of it, so at a shift of whole
+	// periods it lies astride the wrap. Route points come back with the shift taken off and,
+	// with a period, reduced.
+	std::vector<Route> runScenario(Vec2i64 at, std::int64_t period) {
+		const Vec2i64 shift = at - Vec2i64{100'000, 0};
+		PatchableMesh mesh({.periodMm = period});
 		PatchEdits	  first;
-		first.adds.push_back(ring(box({0, 0}, {120'000, 80'000}), false, -100, shift));
-		first.adds.push_back(ring(box({90'000, 30'000}, {200'000, 140'000}), false, -100, shift));
-		first.adds.push_back(ring(diamond({40'000, 40'000}, 9'000), true, -2, shift));
-		first.adds.push_back(ring(diamond({47'000, 47'001}, 6'000), true, -2, shift));
-		first.adds.push_back(ring(box({60'001, 10'000}, {61'000, 70'000}), true, -2, shift));
-		first.adds.push_back(ring({{60'000, 20'000}, {62'001, 20'001}, {62'000, 21'000}}, true, -2, shift));
-		first.adds.push_back(ring(diamond({118'000, 60'000}, 7'000), true, -2, shift));
-		first.adds.push_back(ring(box({140'000, 90'000}, {170'000, 120'000}), true, -1, shift));
-		first.adds.push_back(ring(diamond({100'000, 100'000}, 4'333), true, -2, shift));
+		first.adds.push_back(ring(box({0, 0}, {120'000, 80'000}), false, -100, shift, period));
+		first.adds.push_back(ring(box({90'000, 30'000}, {200'000, 140'000}), false, -100, shift, period));
+		first.adds.push_back(ring(diamond({40'000, 40'000}, 9'000), true, -2, shift, period));
+		first.adds.push_back(ring(diamond({47'000, 47'001}, 6'000), true, -2, shift, period));
+		first.adds.push_back(ring(box({60'001, 10'000}, {61'000, 70'000}), true, -2, shift, period));
+		first.adds.push_back(ring({{60'000, 20'000}, {62'001, 20'001}, {62'000, 21'000}}, true, -2, shift, period));
+		first.adds.push_back(ring(diamond({118'000, 60'000}, 7'000), true, -2, shift, period));
+		first.adds.push_back(ring(box({140'000, 90'000}, {170'000, 120'000}), true, -1, shift, period));
+		first.adds.push_back(ring(diamond({100'000, 100'000}, 4'333), true, -2, shift, period));
 		const PatchReport added = mesh.applyPatch(first);
 		EXPECT_EQ(added.refusedRings, 0);
 
@@ -87,11 +102,9 @@ namespace {
 		second.removes.push_back(added.added[8]);
 		RingMove move;
 		move.ring = added.added[6];
-		for (const Vec2i64& p : diamond({116'500, 61'250}, 7'000)) {
-			move.outline.push_back(p + shift);
-		}
+		move.outline = placed(diamond({116'500, 61'250}, 7'000), shift, period);
 		second.moves.push_back(move);
-		second.adds.push_back(ring(diamond({150'000, 60'000}, 3'000), true, -2, shift));
+		second.adds.push_back(ring(diamond({150'000, 60'000}, 3'000), true, -2, shift, period));
 		mesh.applyPatch(second);
 		mesh.refreshWidths();
 		EXPECT_EQ(mesh.validate(), "");
@@ -106,9 +119,9 @@ namespace {
 		std::vector<Route> routes;
 		for (const Mover& mover : movers) {
 			SearchArgs args;
-			args.start = mover.start + shift;
+			args.start = geometry::reduce(mover.start + shift, period);
 			for (const Vec2i64& goal : mover.goals) {
-				args.goals.push_back(goal + shift);
+				args.goals.push_back(geometry::reduce(goal + shift, period));
 			}
 			args.agentRadiusMm = mover.radiusMm;
 			SearchState search(std::move(args));
@@ -120,7 +133,7 @@ namespace {
 			route.cost				= result.cost;
 			route.expansions		= search.expansions();
 			for (const Vec2i64& p : result.points) {
-				route.points.push_back(p - shift);
+				route.points.push_back(geometry::reduce(p - at, kPeriodMm));
 			}
 			routes.push_back(std::move(route));
 		}
@@ -130,7 +143,7 @@ namespace {
 } // namespace
 
 TEST(NavTranslation, RoutesAreTheSameUnderWholeChunkShifts) {
-	const std::vector<Route> home = runScenario({0, 0});
+	const std::vector<Route> home = runScenario({0, 0}, 0);
 	for (const Route& route : home) {
 		ASSERT_EQ(route.progress, SearchProgress::Found) << describe(route);
 	}
@@ -142,11 +155,88 @@ TEST(NavTranslation, RoutesAreTheSameUnderWholeChunkShifts) {
 		{-20'000 * kChunkMm, 9'000 * kChunkMm}, // 10,240 km west
 	};
 	for (const Vec2i64& shift : shifts) {
-		const std::vector<Route> moved = runScenario(shift);
+		const std::vector<Route> moved = runScenario(shift, 0);
 		ASSERT_EQ(moved.size(), home.size());
 		for (std::size_t i = 0; i < home.size(); ++i) {
 			EXPECT_EQ(moved[i], home[i]) << "shift (" << shift.x << ", " << shift.y << ") mover " << i << "\nhome:  " << describe(home[i])
 										 << "\nmoved: " << describe(moved[i]);
 		}
 	}
+}
+
+// On the wrapping sheet the scene gives the plane's routes wherever it lies: astride the wrap
+// at shifts of whole periods, and anywhere else round the sheet.
+TEST(NavTranslation, RoutesAreTheSameAcrossTheWrap) {
+	const std::vector<Route>   plane = runScenario({0, 0}, 0);
+	const std::vector<Vec2i64> shifts = {
+		{0, 0},
+		{kPeriodMm, 0},
+		{-2 * kPeriodMm, 3 * kChunkMm},
+		{kChunkMm, 0},
+		{-kChunkMm, kChunkMm},
+		{128 * kChunkMm, -2 * kChunkMm},
+		{255 * kChunkMm, 0},
+	};
+	for (const Vec2i64& shift : shifts) {
+		const std::vector<Route> moved = runScenario(shift, kPeriodMm);
+		ASSERT_EQ(moved.size(), plane.size());
+		for (std::size_t i = 0; i < plane.size(); ++i) {
+			EXPECT_EQ(moved[i], plane[i]) << "shift (" << shift.x << ", " << shift.y << ") mover " << i << "\nplane: " << describe(plane[i])
+										  << "\nmoved: " << describe(moved[i]);
+		}
+	}
+}
+
+// A band of ground closed round the wrapping sheet, laid in overlapping pieces each in its own
+// patch, with obstacles astride the wrap: the mesh holds, a walk crosses the wrap the short
+// way, and a goal past a quarter of the period is beyond the search's reach. The pieces are as
+// tall as they are wide and their edges don't line up, so each patch stays near its piece (a
+// straight band's cocircular corners make every merge re-make the whole band).
+TEST(NavTranslation, GroundClosedRoundTheSheet) {
+	PatchableMesh		   mesh({.periodMm = kPeriodMm});
+	constexpr std::int64_t kPieces = 64;
+	constexpr std::int64_t kPiece = kPeriodMm / kPieces;
+	for (std::int64_t k = 0; k < kPieces; ++k) {
+		PatchEdits edits;
+		edits.adds.push_back(ring(
+			{{k * kPiece - 1'000, -kPiece / 2 - (k % 3) * 37'000},
+			 {(k + 1) * kPiece + 1'000, -kPiece / 2 + (k % 2) * 51'000},
+			 {(k + 1) * kPiece + 3'000, kPiece / 2 + (k % 4) * 29'000},
+			 {k * kPiece - 2'000, kPiece / 2 - (k % 3) * 43'000}},
+			false,
+			-100,
+			{0, 0},
+			kPeriodMm
+		));
+		const PatchReport report = mesh.applyPatch(edits);
+		ASSERT_EQ(report.refusedRings, 0);
+		ASSERT_LT(report.hi.x - report.lo.x, 4 * kPiece) << "piece " << k;
+		ASSERT_EQ(mesh.validate(), "") << "piece " << k;
+	}
+	PatchEdits obstacles;
+	obstacles.adds.push_back(ring(diamond({0, 10'000}, 3'000), true, -2, {0, 0}, kPeriodMm));
+	obstacles.adds.push_back(ring(box({-6'000, 2'000}, {-5'000, 18'000}), true, -2, {0, 0}, kPeriodMm));
+	obstacles.adds.push_back(ring(box({4'000, 0}, {5'000, 15'000}), true, -1, {0, 0}, kPeriodMm));
+	mesh.applyPatch(obstacles);
+	mesh.refreshWidths();
+	ASSERT_EQ(mesh.validate(), "");
+
+	auto route = [&](Vec2i64 start, Vec2i64 goal) {
+		SearchArgs args;
+		args.start = geometry::reduce(start, kPeriodMm);
+		args.goals.push_back(geometry::reduce(goal, kPeriodMm));
+		args.agentRadiusMm = 250;
+		SearchState search(std::move(args));
+		search.step(mesh.view(), kRunToEnd);
+		return search.result();
+	};
+	const PathResult across = route({-20'000, 10'000}, {20'000, 10'000});
+	EXPECT_EQ(across.stop, PathStop::Found);
+	EXPECT_GT(across.cost, 40'000.0);
+	EXPECT_LT(across.cost, 60'000.0);
+	const PathResult far = route({-10'000'000, 10'000}, {10'000'000, 10'000});
+	EXPECT_EQ(far.stop, PathStop::Found);
+	EXPECT_LT(far.cost, 20'100'000.0);
+	const PathResult beyond = route({1'000, 10'000}, {kPeriodMm / 2, 10'000});
+	EXPECT_EQ(beyond.stop, PathStop::LimitReached);
 }
