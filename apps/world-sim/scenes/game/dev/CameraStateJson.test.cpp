@@ -1,5 +1,6 @@
 #include "scenes/game/dev/CameraStateJson.h"
 
+#include <ecs/EntityPosition.h>
 #include <world/camera/WorldCamera.h>
 
 #include <gtest/gtest.h>
@@ -54,7 +55,7 @@ TEST(CameraStateJson, TheReadmeFormulasMatchTheCamerasOwnTransform) {
 	EXPECT_NEAR(pixelX, screen.x, 1e-3);
 	EXPECT_NEAR(pixelY, screen.y, 1e-3);
 	const auto world =
-		camera.screenToWorld(static_cast<float>(pixelX), static_cast<float>(pixelY), kWindowWidth, kWindowHeight, kPixelsPerMeter);
+		ecs::playFrameMeters(camera.screenToWorld(static_cast<float>(pixelX), static_cast<float>(pixelY), kWindowWidth, kWindowHeight, kPixelsPerMeter));
 	EXPECT_NEAR(centerX + (pixelX - width / 2.0) / scale, world.x, 1e-3);
 	EXPECT_NEAR(centerY + (pixelY - height / 2.0) / scale, world.y, 1e-3);
 	EXPECT_NEAR(world.x, 103.5, 1e-3);

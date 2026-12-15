@@ -35,19 +35,20 @@ namespace world {
 
 	} // namespace
 
-	void fillGroundMacro(ChunkCoordinate coord, uint64_t worldSeed, std::span<const float> canopyCover, std::span<uint8_t> rgba) {
+	void fillGroundMacro(
+		const WorldGrid& grid, ChunkCoordinate coord, uint64_t worldSeed, std::span<const float> canopyCover, std::span<uint8_t> rgba
+	) {
 		assert(rgba.size() == kGroundMacroBytes);
 		assert(canopyCover.size() == static_cast<size_t>(kGroundMacroSide) * kGroundMacroSide);
 		const int64_t	 originX = static_cast<int64_t>(coord.x) * kChunkSize;
 		const int64_t	 originY = static_cast<int64_t>(coord.y) * kChunkSize;
 		auto octave = [&](int32_t wavelengthM, int32_t field) {
 			return NoiseOctaveGrid({
-				.originX = originX,
-				.originY = originY,
+				.lattice = grid.lattice(wavelengthM),
+				.chunk = coord,
 				.side = kGroundMacroSide,
 				.stepM = kGroundMacroMetersPerTexel,
 				.phaseM = kNoisePhaseM,
-				.wavelengthM = wavelengthM,
 				.seed = fieldSeed(worldSeed, field),
 			});
 		};

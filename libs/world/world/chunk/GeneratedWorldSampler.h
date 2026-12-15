@@ -25,14 +25,13 @@ class GeneratedWorldSampler : public IWorldSampler {
 	/// Sample biome and elevation data for a chunk from the generated planet
 	[[nodiscard]] ChunkSampleResult sampleChunk(ChunkCoordinate coord) const override;
 
-	/// Sample elevation (meters above sea level) at a world position
-	[[nodiscard]] float sampleElevation(WorldPosition pos) const override;
-
 	/// Get the world seed (GeneratedWorld::params.seed)
 	[[nodiscard]] uint64_t getWorldSeed() const override { return sampler.seed(); }
 
   private:
-	[[nodiscard]] BiomeWeights sampleBiomeAt(WorldPosition pos) const;
+	/// Elevation, metres above sea level, and biome weights at a place.
+	[[nodiscard]] float		   sampleElevation(const ChunkPlace& place) const;
+	[[nodiscard]] BiomeWeights sampleBiomeAt(const ChunkPlace& place) const;
 
 	worldgen::PlanetSampler sampler;
 	// Present only when the world carries drainage data (FlowAccum + Downhill).

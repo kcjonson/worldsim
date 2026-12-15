@@ -73,6 +73,7 @@
 #include <ecs/ChainEntries.h>
 #include <ecs/ColonistRules.h>
 #include <ecs/ColonyMembership.h>
+#include <ecs/components/Location.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/SystemSeeds.h>
 #include <ecs/World.h>
@@ -214,8 +215,8 @@ namespace {
 				.onColonistFollowed =
 					[this](ecs::EntityID entityId) {
 						// Center camera on colonist position
-						if (auto* pos = ecsWorld->getComponent<ecs::Position>(entityId)) {
-							m_camera->setPosition({pos->value.x, pos->value.y});
+						if (const auto* location = ecsWorld->getComponent<ecs::Location>(entityId)) {
+							m_camera->setCenter(location->point);
 						}
 					},
 				.onColonistControlToggle =
@@ -957,7 +958,7 @@ namespace {
 			// (snapped to the nearest walkable spot inside issuePlayerMoveOrder). Return before the
 			// selection dispatch so right-click never changes the selection or falls through.
 			if (event.mouseButton == sitka::MouseButton::Right && m_controlledColonist != 0) {
-				const auto worldPt = m_camera->screenToWorld(event.position.x, event.position.y, logicalW, logicalH, kPixelsPerMeter);
+				const auto worldPt = ecs::playFrameMeters(m_camera->screenToWorld(event.position.x, event.position.y, logicalW, logicalH, kPixelsPerMeter));
 				auto&	   ai = ecsWorld->getSystem<ecs::AIDecisionSystem>();
 				const auto ordered = world_sim::moveOrderGoal(*ecsWorld, m_controlledColonist, glm::vec2{worldPt.x, worldPt.y});
 				if (!ordered.has_value()) {
@@ -1079,8 +1080,7 @@ namespace {
 			if (m_pendingCamera) {
 				const world_sim::CameraCommand& cmd = *m_pendingCamera;
 				if (cmd.center) {
-					const glm::vec2 center = ecs::playFrameMeters(*cmd.center);
-					m_camera->setPosition({center.x, center.y});
+					m_camera->setCenter(*cmd.center);
 				}
 				if (cmd.hasZoom) {
 					m_camera->setZoom(cmd.zoom);
@@ -1725,7 +1725,7 @@ namespace {
 			LOG_INFO(Game, "Colony origin set to (%.2f, %.2f)", m_colony.originPosition.x, m_colony.originPosition.y);
 
 			// Keep the camera (set from the spawn in GameLoadingScene) in sync with the clearing.
-			m_camera->setPosition({m_spawnPosition.x, m_spawnPosition.y});
+			m_camera->setCenter(ecs::playFramePoint(m_spawnPosition));
 
 			// The clearing center is also the region minimap's fixed window center;
 			// hand it over with the landing coordinates once, here, where it is final.
@@ -2045,8 +2045,8 @@ namespace {
 						return;
 					}
 					m_selectionSystem->selectColonist(colonist);
-					if (const auto* position = ecsWorld->getComponent<ecs::Position>(colonist)) {
-						m_camera->setPosition({position->value.x, position->value.y});
+					if (const auto* location = ecsWorld->getComponent<ecs::Location>(colonist)) {
+						m_camera->setCenter(location->point);
 					}
 				}
 			);

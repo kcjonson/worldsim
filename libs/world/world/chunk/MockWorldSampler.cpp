@@ -8,27 +8,30 @@ namespace world {
 	ChunkSampleResult MockWorldSampler::sampleChunk(ChunkCoordinate coord) const {
 		ChunkSampleResult result;
 
-		result.cornerBiomes[0] = sampleBiomeAt(coord.corner(ChunkCorner::NorthWest));
-		result.cornerBiomes[1] = sampleBiomeAt(coord.corner(ChunkCorner::NorthEast));
-		result.cornerBiomes[2] = sampleBiomeAt(coord.corner(ChunkCorner::SouthWest));
-		result.cornerBiomes[3] = sampleBiomeAt(coord.corner(ChunkCorner::SouthEast));
-
-		result.cornerElevations[0] = sampleElevation(coord.corner(ChunkCorner::NorthWest));
-		result.cornerElevations[1] = sampleElevation(coord.corner(ChunkCorner::NorthEast));
-		result.cornerElevations[2] = sampleElevation(coord.corner(ChunkCorner::SouthWest));
-		result.cornerElevations[3] = sampleElevation(coord.corner(ChunkCorner::SouthEast));
+		const std::array<ChunkPlace, 4> corners = chunkCornerPlaces(coord);
+		for (size_t i = 0; i < corners.size(); ++i) {
+			result.cornerBiomes[i] = sampleBiomeAt(corners[i]);
+		}
+		for (size_t i = 0; i < corners.size(); ++i) {
+			result.cornerElevations[i] = sampleElevation(corners[i]);
+		}
 
 		fillNeighborhoodCorners(result, coord,
-		                         [this](WorldPosition p) { return sampleBiomeAt(p); },
-		                         [this](WorldPosition p) { return sampleElevation(p); });
+		                         [this](const ChunkPlace& p) { return sampleBiomeAt(p); },
+		                         [this](const ChunkPlace& p) { return sampleElevation(p); });
 
 		return result;
 	}
 
-	float MockWorldSampler::sampleElevation(WorldPosition pos) const {
+	float MockWorldSampler::sampleElevation(ChunkPlace place) const {
+		const glm::dvec2 meters = landingMeters(place);
+		return elevationAt(static_cast<float>(meters.x), static_cast<float>(meters.y));
+	}
+
+	float MockWorldSampler::elevationAt(float x, float y) const {
 		constexpr float kElevationScale = 0.001F;
 		constexpr float kMaxElevation   = 100.0F;
-		float noise = fractalNoise(pos.x * kElevationScale, pos.y * kElevationScale, m_seed + 1, 4, 0.5F);
+		float noise = fractalNoise(x * kElevationScale, y * kElevationScale, m_seed + 1, 4, 0.5F);
 		return noise * kMaxElevation;
 	}
 
@@ -39,7 +42,7 @@ namespace world {
 		constexpr float kNoiseScale = 1.0F / kSphericalTileSize;
 		float moisture    = fractalNoise(centerX * kNoiseScale,        centerY * kNoiseScale,        m_seed + 100, 3, 0.5F);
 		float temperature = fractalNoise(centerX * kNoiseScale * 0.7F, centerY * kNoiseScale * 0.7F, m_seed + 200, 2, 0.6F);
-		float elevation   = sampleElevation({centerX, centerY}) / 100.0F;
+		float elevation   = elevationAt(centerX, centerY) / 100.0F;
 
 		// Mapping from old 8-value logic to new 21-value taxonomy.
 		// Thresholds are unchanged — only the returned enum value changes.
@@ -53,9 +56,9 @@ namespace world {
 		return Biome::TemperateGrassland;                                                      // was Grassland
 	}
 
-	float MockWorldSampler::distanceToTileBoundary(WorldPosition pos) const {
-		float localX = std::fmod(pos.x, kSphericalTileSize);
-		float localY = std::fmod(pos.y, kSphericalTileSize);
+	float MockWorldSampler::distanceToTileBoundary(float x, float y) const {
+		float localX = std::fmod(x, kSphericalTileSize);
+		float localY = std::fmod(y, kSphericalTileSize);
 		if (localX < 0) localX += kSphericalTileSize;
 		if (localY < 0) localY += kSphericalTileSize;
 		float distX = std::min(localX, kSphericalTileSize - localX);
@@ -63,11 +66,14 @@ namespace world {
 		return std::min(distX, distY);
 	}
 
-	BiomeWeights MockWorldSampler::sampleBiomeAt(WorldPosition pos) const {
-		auto tileX = static_cast<int32_t>(std::floor(pos.x / kSphericalTileSize));
-		auto tileY = static_cast<int32_t>(std::floor(pos.y / kSphericalTileSize));
+	BiomeWeights MockWorldSampler::sampleBiomeAt(ChunkPlace place) const {
+		const glm::dvec2 meters = landingMeters(place);
+		const auto		 x = static_cast<float>(meters.x);
+		const auto		 y = static_cast<float>(meters.y);
+		auto tileX = static_cast<int32_t>(std::floor(x / kSphericalTileSize));
+		auto tileY = static_cast<int32_t>(std::floor(y / kSphericalTileSize));
 		Biome primaryBiome = getSphericalTileBiome(tileX, tileY);
-		float distToBoundary = distanceToTileBoundary(pos);
+		float distToBoundary = distanceToTileBoundary(x, y);
 		if (distToBoundary > kBlendDistance)
 			return BiomeWeights::single(primaryBiome);
 		// Slow path: pure biome for now (blending added in M4).

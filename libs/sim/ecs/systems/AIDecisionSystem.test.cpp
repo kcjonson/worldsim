@@ -4886,7 +4886,6 @@ namespace ecs::test {
 				}
 				return r;
 			}
-			[[nodiscard]] float	   sampleElevation(world::WorldPosition) const override { return 1.0F; }
 			[[nodiscard]] uint64_t getWorldSeed() const override { return 7U; }
 		};
 
@@ -8314,7 +8313,6 @@ namespace ecs::test {
 										   .s1 = 2048.0 + static_cast<double>(kFordX)});
 				return r;
 			}
-			[[nodiscard]] float	   sampleElevation(world::WorldPosition) const override { return 1.0F; }
 			[[nodiscard]] uint64_t getWorldSeed() const override { return 7U; }
 		};
 
@@ -9064,7 +9062,6 @@ namespace ecs::test {
 				r.riverSegments.push_back({.x0 = -2048.0, .y0 = 4.0, .x1 = 600.0, .y1 = 4.0, .halfWidth0 = 1.0F, .halfWidth1 = 1.0F, .s0 = 0.0, .s1 = 2648.0});
 				return r;
 			}
-			[[nodiscard]] float	   sampleElevation(world::WorldPosition) const override { return 1.0F; }
 			[[nodiscard]] uint64_t getWorldSeed() const override { return 7U; }
 		};
 	} // namespace
@@ -11801,7 +11798,6 @@ namespace ecs::test {
 										   .halfWidth1 = kRiverHalfWidth, .s0 = 0.0, .s1 = 2648.0});
 				return r;
 			}
-			[[nodiscard]] float	   sampleElevation(world::WorldPosition) const override { return 1.0F; }
 			[[nodiscard]] uint64_t getWorldSeed() const override { return 7U; }
 		};
 	} // namespace
