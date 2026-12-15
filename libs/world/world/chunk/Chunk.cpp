@@ -36,11 +36,12 @@ namespace world {
 		}
 	} // namespace
 
-	Chunk::Chunk(ChunkCoordinate coord, ChunkSampleResult biomeData, uint64_t worldSeed, grove::CanopyCover canopyCover)
+	Chunk::Chunk(ChunkCoordinate coord, ChunkSampleResult biomeData, uint64_t worldSeed, grove::CanopyCover canopyCover, WorldGrid sheetGrid)
 		: m_coord(coord),
 		  m_biomeData(std::move(biomeData)),
 		  m_worldSeed(worldSeed),
 		  m_canopyCover(canopyCover),
+		  grid(sheetGrid),
 		  m_tiles{},
 		  m_generationComplete(false) {
 		touch();
@@ -61,7 +62,7 @@ namespace world {
 		// below) reads only the segments near the chunk via this hydrology-only
 		// result; the builder reads the whole gather off m_biomeData directly.
 		const ChunkSampleResult raster = m_biomeData.rasterHydrology(m_coord);
-		ChunkNeighborhood		neighborhood(m_coord, m_biomeData, m_worldSeed);
+		ChunkNeighborhood		neighborhood(m_coord, m_biomeData, m_worldSeed, grid);
 		const ChunkBiomes&		biomes = neighborhood.biomes(0, 0);
 		const generation::PatchNoise& patchNoise = neighborhood.patchNoise(0, 0);
 		for (uint16_t y = 0; y < kChunkSize; ++y) {
@@ -133,7 +134,7 @@ namespace world {
 					cover[static_cast<size_t>(j) * kGroundMacroSide + static_cast<size_t>(i)] = m_canopyCover.at(biome);
 				}
 			}
-			fillGroundMacro(m_coord, m_worldSeed, cover, m_groundMacro);
+			fillGroundMacro(grid, m_coord, m_worldSeed, cover, m_groundMacro);
 		}
 		const double macroMs = stageMs();
 		// Permanent worker-thread generation cost by stage. DEBUG: dev-tools log server.
@@ -214,10 +215,13 @@ namespace world {
 		// below so streams render shallow and trunks deep.
 		uint8_t depth = (tile.surface == Surface::Water) ? kDeepWaterDepth : 0;
 
-		// World position of this tile (meters), shared by the water overrides.
-		const WorldPosition origin = args.coord.origin();
-		const double worldXMeters = static_cast<double>(origin.x) + static_cast<double>(args.localX) * static_cast<double>(kTileSize);
-		const double worldYMeters = static_cast<double>(origin.y) + static_cast<double>(args.localY) * static_cast<double>(kTileSize);
+		// This tile's place in meters from the landing, the frame the gathered rivers and ponds are in,
+		// shared by the water overrides.
+		const glm::dvec2 tileMeters = landingMeters(
+			{args.coord, static_cast<double>(args.localX) * static_cast<double>(kTileSize), static_cast<double>(args.localY) * static_cast<double>(kTileSize)}
+		);
+		const double worldXMeters = tileMeters.x;
+		const double worldYMeters = tileMeters.y;
 
 		// River channels from the coarse 3D drainage graph override the biome
 		// surface. Continuous across chunk seams: the channel geometry is a

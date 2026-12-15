@@ -27,7 +27,7 @@ namespace world {
 						coverAt((coord.x * kChunkSize) + (i * kGroundMacroMetersPerTexel), (coord.y * kChunkSize) + (j * kGroundMacroMetersPerTexel));
 				}
 			}
-			fillGroundMacro(coord, kSeed, cover, rgba);
+			fillGroundMacro(WorldGrid::landingLaid(), coord, kSeed, cover, rgba);
 			return rgba;
 		}
 

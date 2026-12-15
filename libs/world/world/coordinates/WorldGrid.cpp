@@ -280,6 +280,21 @@ namespace world {
 		return result;
 	}
 
+	Lattice WorldGrid::lattice(double nominalCellMeters, std::int32_t closingMultiple) const {
+		const std::int64_t nominal = fromMeters(nominalCellMeters);
+		assert(nominal > 0 && closingMultiple > 0);
+		if (!wraps()) {
+			return Lattice(nominal, 0, 0);
+		}
+		const std::int64_t width = widthNanometers();
+		if (width % nominal == 0 && (width / nominal) % closingMultiple == 0) {
+			return Lattice(nominal, width, width / nominal);
+		}
+		const std::int64_t step = nominal * closingMultiple;
+		const std::int64_t groups = std::max<std::int64_t>(1, (width + step / 2) / step);
+		return Lattice(nominal, width, groups * closingMultiple);
+	}
+
 	bool WorldGrid::leaves(WorldPoint point, glm::vec2 offsetMeters) const {
 		return leaves(point, glm::dvec2(offsetMeters));
 	}

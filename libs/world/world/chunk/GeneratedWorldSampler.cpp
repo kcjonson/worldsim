@@ -31,29 +31,27 @@ namespace world {
 	ChunkSampleResult GeneratedWorldSampler::sampleChunk(ChunkCoordinate coord) const {
 		ChunkSampleResult result;
 
-		result.cornerBiomes[0] = sampleBiomeAt(coord.corner(ChunkCorner::NorthWest));
-		result.cornerBiomes[1] = sampleBiomeAt(coord.corner(ChunkCorner::NorthEast));
-		result.cornerBiomes[2] = sampleBiomeAt(coord.corner(ChunkCorner::SouthWest));
-		result.cornerBiomes[3] = sampleBiomeAt(coord.corner(ChunkCorner::SouthEast));
-
-		result.cornerElevations[0] = sampleElevation(coord.corner(ChunkCorner::NorthWest));
-		result.cornerElevations[1] = sampleElevation(coord.corner(ChunkCorner::NorthEast));
-		result.cornerElevations[2] = sampleElevation(coord.corner(ChunkCorner::SouthWest));
-		result.cornerElevations[3] = sampleElevation(coord.corner(ChunkCorner::SouthEast));
+		const std::array<ChunkPlace, 4> corners = chunkCornerPlaces(coord);
+		for (size_t i = 0; i < corners.size(); ++i) {
+			result.cornerBiomes[i] = sampleBiomeAt(corners[i]);
+		}
+		for (size_t i = 0; i < corners.size(); ++i) {
+			result.cornerElevations[i] = sampleElevation(corners[i]);
+		}
 
 		fillNeighborhoodCorners(result, coord,
-		                         [this](WorldPosition p) { return sampleBiomeAt(p); },
-		                         [this](WorldPosition p) { return sampleElevation(p); });
+		                         [this](const ChunkPlace& p) { return sampleBiomeAt(p); },
+		                         [this](const ChunkPlace& p) { return sampleElevation(p); });
 
 		// Gather any river channels and ponds touching this chunk, padded by
 		// kRiverGatherMarginM beyond the chunk square (see its comment).
 		if (riverNetwork || pondNetwork) {
-			const WorldPosition origin = coord.origin();
-			const double minX = static_cast<double>(origin.x) - kRiverGatherMarginM;
-			const double minY = static_cast<double>(origin.y) - kRiverGatherMarginM;
-			const double maxX = static_cast<double>(origin.x) +
+			const glm::dvec2 origin = landingMeters({coord});
+			const double minX = origin.x - kRiverGatherMarginM;
+			const double minY = origin.y - kRiverGatherMarginM;
+			const double maxX = origin.x +
 			                    static_cast<double>(kChunkSize) * static_cast<double>(kTileSize) + kRiverGatherMarginM;
-			const double maxY = static_cast<double>(origin.y) +
+			const double maxY = origin.y +
 			                    static_cast<double>(kChunkSize) * static_cast<double>(kTileSize) + kRiverGatherMarginM;
 			if (riverNetwork) riverNetwork->gatherSegments(minX, minY, maxX, maxY, result.riverSegments);
 			if (pondNetwork) pondNetwork->gatherPonds(minX, minY, maxX, maxY, result.pondBlobs);
@@ -62,12 +60,14 @@ namespace world {
 		return result;
 	}
 
-	float GeneratedWorldSampler::sampleElevation(WorldPosition pos) const {
-		return sampler.elevationAt(static_cast<double>(pos.x), static_cast<double>(pos.y));
+	float GeneratedWorldSampler::sampleElevation(const ChunkPlace& place) const {
+		const glm::dvec2 meters = landingMeters(place);
+		return sampler.elevationAt(meters.x, meters.y);
 	}
 
-	BiomeWeights GeneratedWorldSampler::sampleBiomeAt(WorldPosition pos) const {
-		auto sample = sampler.sampleAt(static_cast<double>(pos.x), static_cast<double>(pos.y));
+	BiomeWeights GeneratedWorldSampler::sampleBiomeAt(const ChunkPlace& place) const {
+		const glm::dvec2 meters = landingMeters(place);
+		auto sample = sampler.sampleAt(meters.x, meters.y);
 		BiomeWeights weights;
 		for (uint32_t i = 0; i < sample.weightCount; ++i)
 			weights.set(sample.weights[i].biome, sample.weights[i].weight);

@@ -21,7 +21,8 @@ namespace world::shore_test {
 
 	/// The planet's weights at `p` across a cell edge through the chunk's center at 0.6 rad: Lake on the
 	/// side the edge's normal points to, grassland on the other, 50/50 on the edge and pure 500 m out.
-	inline BiomeWeights lakeShoreWeights(WorldPosition p) {
+	inline BiomeWeights lakeShoreWeights(const ChunkPlace& place) {
+		const glm::dvec2 p = landingMeters(place);
 		constexpr double kAngle = 0.6;
 		const double	 x0 = (static_cast<double>(kLakeShoreChunk.x) + 0.5) * kChunkWorldSize;
 		const double	 y0 = (static_cast<double>(kLakeShoreChunk.y) + 0.5) * kChunkWorldSize;
@@ -36,13 +37,13 @@ namespace world::shore_test {
 
 	/// kLakeShoreChunk's sample: its corners and its neighborhood's, land at 10 m and the lake bed at 0.
 	inline ChunkSampleResult lakeShoreSample() {
-		const auto elevation = [](WorldPosition p) {
-			return 10.0F * (1.0F - lakeShoreWeights(p).get(Biome::Lake));
+		const auto elevation = [](const ChunkPlace& place) {
+			return 10.0F * (1.0F - lakeShoreWeights(place).get(Biome::Lake));
 		};
 		ChunkSampleResult				 sample;
-		const std::array<ChunkCorner, 4> corners = {ChunkCorner::NorthWest, ChunkCorner::NorthEast, ChunkCorner::SouthWest, ChunkCorner::SouthEast};
+		const std::array<ChunkPlace, 4> corners = chunkCornerPlaces(kLakeShoreChunk);
 		for (size_t i = 0; i < corners.size(); ++i) {
-			const WorldPosition corner = kLakeShoreChunk.corner(corners[i]);
+			const ChunkPlace& corner = corners[i];
 			sample.cornerBiomes[i] = lakeShoreWeights(corner);
 			sample.cornerElevations[i] = elevation(corner);
 		}
