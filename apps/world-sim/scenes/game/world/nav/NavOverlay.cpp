@@ -99,9 +99,7 @@ namespace world_sim {
 			std::vector<cedar::Vec2> screen;
 			screen.reserve(navPath.waypoints.size());
 			for (std::size_t index = 0; index < navPath.waypoints.size(); ++index) {
-				const glm::vec2 w = navPath.playFrameWaypoint(index);
-				const auto		s = camera->worldToScreen(w.x, w.y, viewportW, viewportH, kPixelsPerMeter);
-				screen.push_back(cedar::Vec2{s.x, s.y});
+				screen.push_back(camera->worldToScreen(navPath.waypoints[index], viewportW, viewportH, kPixelsPerMeter));
 			}
 
 			const std::string idBase = "nav_path_" + std::to_string(static_cast<unsigned long long>(entity));

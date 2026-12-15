@@ -878,26 +878,27 @@ namespace ecs {
 		}
 	}
 
-	glm::vec2 NavigationSystem::stepWithinSight(EntityID mover, glm::vec2 from, glm::vec2 to) const {
+	// Read as offsets from the served limit's centre.
+	world::WorldPoint NavigationSystem::stepWithinSight(EntityID mover, world::WorldPoint from, world::WorldPoint to) const {
 		const auto disc = moverDiscs.find(mover);
 		if (disc == moverDiscs.end() || !disc->second.served.has_value()) {
 			return from;
 		}
-		const glm::vec2 centre = playFrameMeters(disc->second.served->centre);
-		const float		reach  = static_cast<float>(std::max<std::int64_t>(0, disc->second.served->rangeMm - disc->second.sightMm)) /
+		const world::WorldPoint& centre = disc->second.served->centre;
+		const float reach = static_cast<float>(std::max<std::int64_t>(0, disc->second.served->rangeMm - disc->second.sightMm)) /
 							static_cast<float>(geometry::kMillimetersPerMeter);
-		const glm::vec2 out	 = to - centre;
+		const glm::vec2 out	 = world::offset(centre, to);
 		const float		outD = glm::dot(out, out);
 		if (outD <= reach * reach) {
 			return to;
 		}
-		const glm::vec2 in	= from - centre;
+		const glm::vec2 in	= world::offset(centre, from);
 		const float		inD = glm::dot(in, in);
 		if (inD >= reach * reach) {
 			return outD <= inD ? to : from;
 		}
 		// Where from + t (to - from) meets the circle, t in (0, 1).
-		const glm::vec2 d	 = to - from;
+		const glm::vec2 d	 = world::offset(from, to);
 		const float		a	 = glm::dot(d, d);
 		const float		half = glm::dot(in, d);
 		const float		t	 = (-half + std::sqrt(half * half - a * (inD - reach * reach))) / a;
@@ -1888,25 +1889,29 @@ namespace ecs {
 			return;
 		}
 		const std::uint64_t previous = routeGeneration - 1;
-		// A route current before the change stays current unless ground closed across its rest.
-		for (auto [entity, position, path] : world->view<Position, NavPath>()) {
+		// A route current before the change stays current unless ground closed across its rest. Each
+		// leg is read in metres from the box's low corner, the short way round.
+		const std::int64_t period  = detailMesh.period();
+		const auto		   fromBox = [period](const nav::SheetBox& box, world::WorldPoint point) {
+			return nav::toMeters(geometry::relative(nav::sheetMillimeters(point), box.low, period));
+		};
+		for (auto [entity, location, path] : world->view<Location, NavPath>()) {
 			if (!path.valid || path.builtNavVersion != previous) {
 				continue;
 			}
-			const AgentRadius* agent  = world->getComponent<AgentRadius>(entity);
-			const float		   radius = agent != nullptr ? agent->radiusMeters : AgentRadius{}.radiusMeters;
+			const AgentRadius* agent   = world->getComponent<AgentRadius>(entity);
+			const float		   radius  = agent != nullptr ? agent->radiusMeters : AgentRadius{}.radiusMeters;
 			bool			   crossed = false;
-			glm::vec2		   from	   = position.value;
+			world::WorldPoint  from	   = location.point;
 			for (std::size_t next = path.current; next < path.waypoints.size() && !crossed; ++next) {
 				for (const nav::SheetBox& box : closed) {
-					const glm::vec2 lo = nav::toMeters(box.low);
-					const glm::vec2 hi = nav::toMeters(box.high());
-					if (clipToRect(from, path.playFrameWaypoint(next), lo - glm::vec2{radius}, hi + glm::vec2{radius}).has_value()) {
+					const glm::vec2 size = nav::toMeters(box.size);
+					if (clipToRect(fromBox(box, from), fromBox(box, path.waypoints[next]), -glm::vec2{radius}, size + glm::vec2{radius}).has_value()) {
 						crossed = true;
 						break;
 					}
 				}
-				from = path.playFrameWaypoint(next);
+				from = path.waypoints[next];
 			}
 			if (!crossed) {
 				path.builtNavVersion = routeGeneration;
@@ -1920,18 +1925,19 @@ namespace ecs {
 		}
 		const float			kOff2	= static_cast<float>(kOffRouteMm * kOffRouteMm) / 1.0e6F;
 		const std::uint64_t current = generation();
-		for (auto [entity, position, path] : world->view<Position, NavPath>()) {
+		for (auto [entity, location, path] : world->view<Location, NavPath>()) {
 			(void)entity;
 			if (path.done() || path.builtNavVersion != current) {
 				continue;
 			}
-			// The leg it is on runs from the waypoint it last passed to the one it steers for.
-			const glm::vec2 to	 = path.playFrameWaypoint(path.current);
-			const glm::vec2 from = path.current > 0 ? path.playFrameWaypoint(path.current - 1) : to;
+			// The leg it is on runs from the waypoint it last passed to the one it steers for, read
+			// in metres from where it stands.
+			const glm::vec2 to	 = world::offset(location.point, path.waypoints[path.current]);
+			const glm::vec2 from = path.current > 0 ? world::offset(location.point, path.waypoints[path.current - 1]) : to;
 			const glm::vec2 leg	 = to - from;
 			const float		len2 = dist2(from, to);
-			const float		t	 = len2 > 0.0F ? std::clamp(glm::dot(position.value - from, leg) / len2, 0.0F, 1.0F) : 0.0F;
-			if (dist2(position.value, from + leg * t) > kOff2) {
+			const float		t	 = len2 > 0.0F ? std::clamp(glm::dot(-from, leg) / len2, 0.0F, 1.0F) : 0.0F;
+			if (glm::dot(from + leg * t, from + leg * t) > kOff2) {
 				path.builtNavVersion = kStaleRoute;
 			}
 		}
@@ -2022,8 +2028,8 @@ namespace ecs {
 				// heading: the leg of a stale route it steers along, else its velocity.
 				glm::vec2 heading{0.0F, 0.0F};
 				if (path != nullptr && !path->done()) {
-					const glm::vec2 to = path->playFrameWaypoint(path->current);
-					heading			   = to - (path->current > 0 ? path->playFrameWaypoint(path->current - 1) : position.value);
+					const world::WorldPoint here = playFramePoint(position.value);
+					heading = world::offset(path->current > 0 ? path->waypoints[path->current - 1] : here, path->waypoints[path->current]);
 				} else if (const Velocity* velocity = world->getComponent<Velocity>(entity); velocity != nullptr) {
 					heading = velocity->value;
 				}
@@ -2060,8 +2066,10 @@ namespace ecs {
 			bool	  moved	  = false;
 			bool	  stopped = false;
 			glm::vec2 from	  = position.value;
+			// Walked in the play frame the snap tests read, each waypoint placed by its offset from him.
+			const world::WorldPoint here = playFramePoint(position.value);
 			for (std::size_t next = path->current; next < path->waypoints.size() && !moved && !stopped; ++next) {
-				const glm::vec2 to	   = path->playFrameWaypoint(next);
+				const glm::vec2 to	   = position.value + world::offset(here, path->waypoints[next]);
 				const float		length = std::sqrt(dist2(from, to));
 				const int		steps  = std::max(1, static_cast<int>(std::ceil(length / step)));
 				for (int i = 1; i <= steps && !moved && !stopped; ++i) {
@@ -2220,12 +2228,11 @@ namespace ecs {
 		return detailMesh.locate(nav::toMm(meters)) >= 0;
 	}
 
-	nav::RouteTicket NavigationSystem::requestRoute(glm::vec2 startMeters, std::span<const glm::vec2> goalsMeters, float agentRadiusMeters,
+	nav::RouteTicket NavigationSystem::requestRoute(world::WorldPoint start, std::span<const world::WorldPoint> goals, float agentRadiusMeters,
 												   const gnav::BeliefFilter& belief) {
 		join();
 		const nav::RouteTicket ticket = nextRouteTicket++;
 		++routeStatsTotal.requests;
-		const world::WorldPoint start		= playFramePoint(startMeters);
 		const geometry::Vec2i64 startMm		= nav::sheetMillimeters(start);
 		const bool				startOnMesh = detailMesh.locate(startMm) >= 0;
 		nav::RouteRequestArgs	args{.start = start, .agentRadiusMm = radiusMm(agentRadiusMeters), .belief = belief};
@@ -2235,8 +2242,8 @@ namespace ecs {
 		const std::int32_t		  startTri	 = startOnMesh ? gnav::standingTriangle(view, startMm, belief) : -1;
 		if (startTri >= 0) {
 			const gnav::MeshComponents& labels = detailMesh.components();
-			for (std::size_t i = 0; i < goalsMeters.size(); ++i) {
-				const world::WorldPoint goal	= playFramePoint(goalsMeters[i]);
+			for (std::size_t i = 0; i < goals.size(); ++i) {
+				const world::WorldPoint goal	= goals[i];
 				const geometry::Vec2i64 goalMm	= nav::sheetMillimeters(goal);
 				const std::int32_t		goalTri = gnav::standingTriangle(view, goalMm, belief);
 				if (goalTri >= 0 && labels.sameComponent(startTri, goalTri)) {
@@ -2258,7 +2265,7 @@ namespace ecs {
 			return ticket;
 		}
 		const nav::RouteTicket queued = routes.request(args);
-		queuedRoutes.emplace(ticket, QueuedRoute{.queued = queued, .goalIndices = std::move(goalIndices), .goalComing = goalComing});
+		queuedRoutes.emplace(ticket, QueuedRoute{.queued = queued, .sheet = start.sheet(), .goalIndices = std::move(goalIndices), .goalComing = goalComing});
 		byQueueTicket.emplace(queued, ticket);
 		countOutstandingRoutes();
 		return ticket;
@@ -2291,7 +2298,7 @@ namespace ecs {
 			answer.waypoints.reserve(found->path.points.size());
 			double lengthMm = 0.0;
 			for (std::size_t i = 0; i < found->path.points.size(); ++i) {
-				answer.waypoints.push_back(nav::toMeters(found->path.points[i]));
+				answer.waypoints.push_back(nav::sheetPoint(queued->second.sheet, found->path.points[i]));
 				if (i > 0) {
 					const geometry::Vec2i64& a = found->path.points[i - 1];
 					const geometry::Vec2i64& b = found->path.points[i];

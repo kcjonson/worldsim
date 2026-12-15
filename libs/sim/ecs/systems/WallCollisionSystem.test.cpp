@@ -11,6 +11,7 @@
 #include "../components/Transform.h"
 
 #include <ecs/EntityPosition.h>
+#include <ecs/RouteMeters.test.h>
 #include <ecs/TestPlanetClock.test.h>
 
 #include <assets/ConstructionRegistry.h>
@@ -309,7 +310,7 @@ TEST_F(WallCollisionSystemTest, RouteRoundAFreeEndArrives) {
 			world.addComponent<Velocity>(colonist, Velocity{{0.0F, 0.0F}});
 			world.addComponent<MovementTarget>(colonist, MovementTarget{playFramePoint(goal), 2.0F, true});
 			NavPath route;
-			route.setPlayFrameWaypoints({
+			route.waypoints = test::playFramePointsOf({
 				start,
 				atWallEnd({-0.118F, -0.376F}, byTheEnd),
 				atWallEnd({-0.236F, -0.285F}, byTheEnd),

@@ -484,7 +484,7 @@ namespace queries {
 			  plan(newEvaluator.plans[newRequest.query.index]),
 			  memory(*newRequest.memory) {
 			haveMesh = world.navigation != nullptr && world.navigation->hasMesh();
-			// Nav reads the play frame until it holds points (step 11).
+			// Nav's queries read the play frame until world coordinates step 16.
 			standingAt = ecs::playFrameMeters(request.position);
 			hisLabel = haveMesh ? world.navigation->componentAt(standingAt) : geometry::nav::kNoComponent;
 			cellFrame = CellFrame(request.position);

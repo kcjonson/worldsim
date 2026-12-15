@@ -461,7 +461,7 @@ namespace {
 
 		// The route by ticket, ticking the world (no gap) until it is answered; `ticks` counts them.
 		std::optional<ecs::NavigationSystem::RouteAnswer> route(glm::vec2 a, glm::vec2 b, const geometry::nav::BeliefFilter& belief, int& ticks) {
-			const nav::RouteTicket ticket = nav.requestRoute(a, std::array{b}, kAgentRadius, belief);
+			const nav::RouteTicket ticket = nav.requestRoute(ecs::playFramePoint(a), std::array{ecs::playFramePoint(b)}, kAgentRadius, belief);
 			for (ticks = 0; ticks < 6000; ++ticks) {
 				if (std::optional<ecs::NavigationSystem::RouteAnswer> answer = nav.takeRouteAnswer(ticket)) {
 					return answer;
@@ -601,7 +601,7 @@ namespace {
 				for (const ecs::EntityID mover : rig.movers) {
 					const glm::vec2 at		= rig.world.getComponent<ecs::Position>(mover)->value;
 					const glm::vec2 to		= at + glm::vec2{stride, 0.0F};
-					const glm::vec2 reached = rig.nav.stepWithinSight(mover, at, to);
+					const glm::vec2 reached = ecs::playFrameMeters(rig.nav.stepWithinSight(mover, ecs::playFramePoint(at), ecs::playFramePoint(to)));
 					++strides;
 					stopped += reached != to ? 1U : 0U;
 					ecs::setPosition(rig.world, mover, reached);
@@ -890,7 +890,7 @@ namespace {
 				const Clock::time_point start = Clock::now();
 				while (open.size() < pending) {
 					const glm::vec2 a = roundColony();
-					open.push_back(rig.nav.requestRoute(a, std::array{roundColony()}, kAgentRadius));
+					open.push_back(rig.nav.requestRoute(ecs::playFramePoint(a), std::array{ecs::playFramePoint(roundColony())}, kAgentRadius));
 				}
 				requestUs.push_back(std::chrono::duration<double, std::micro>(Clock::now() - start).count());
 				const std::uint64_t slicesBefore = rig.nav.routeStats().slices;

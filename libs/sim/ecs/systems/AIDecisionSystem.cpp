@@ -434,7 +434,7 @@ namespace ecs {
 			// A "fresh route" (a valid NavPath stamped to the current mesh generation) does NOT
 			// prove on-mesh: a teleport can leave a current-version path under a colonist that is
 			// itself off-mesh. So recovery keys ONLY on isOnMesh.
-			// Nav's snap reads the play frame until it holds points (step 11).
+			// Nav's queries take play-frame floats until world coordinates step 16.
 			const glm::vec2 standing = playFrameMeters(location.point);
 			if (m_navSystem != nullptr && m_navSystem->inSimArea(standing)) {
 				if (!m_navSystem->isOnMesh(standing)) {
@@ -1153,9 +1153,8 @@ namespace ecs {
 		// side he can get to as he now believes. Nowhere to stand there is no way. Several sources' goals were
 		// found when they were chosen.
 		static_assert(StandPoints::kCapacity <= SourceChoices::kCapacity, "a target's stand points fit the goals");
-		// Nav asks and answers in the play frame until it takes points (step 11).
-		std::array<glm::vec2, SourceChoices::kCapacity> goals{playFrameMeters(task.targetPosition)};
-		std::size_t										   goalCount = 1;
+		std::array<world::WorldPoint, SourceChoices::kCapacity> goals{task.targetPosition};
+		std::size_t												goalCount = 1;
 		// A stand point in a use area is picked again at every request: the region it was picked from may have shrunk.
 		const bool standChosen = task.obstructedTarget.has_value() && !task.standsInUseArea &&
 								 !m_navSystem->isValidPosition(playFrameMeters(*task.obstructedTarget));
@@ -1175,7 +1174,7 @@ namespace ecs {
 			movementTarget.target = stand;
 			goalCount			  = stands.size();
 			for (std::size_t index = 0; index < goalCount; ++index) {
-				goals[index] = stands[index];
+				goals[index] = index == 0 ? stand : playFramePoint(stands[index]);
 			}
 		}
 		// Planned over what he remembers: unseen walls are absent, seen walls block, known doors pass.
@@ -1185,10 +1184,10 @@ namespace ecs {
 		if (!task.sourceChoices.empty()) {
 			goalCount = task.sourceChoices.size();
 			for (std::uint8_t index = 0; index < task.sourceChoices.size(); ++index) {
-				goals[index] = playFrameMeters(task.sourceChoices[index].goal);
+				goals[index] = task.sourceChoices[index].goal;
 			}
 		}
-		task.routeTicket = m_navSystem->requestRoute(playFrameMeters(position), std::span<const glm::vec2>(goals.data(), goalCount), radius, belief);
+		task.routeTicket = m_navSystem->requestRoute(position, std::span<const world::WorldPoint>(goals.data(), goalCount), radius, belief);
 		task.routeGoal			= task.targetPosition;
 		task.routeBeliefVersion = memory.beliefVersion;
 		task.routeWaitTicks		= 0;
@@ -1256,16 +1255,11 @@ namespace ecs {
 					task.sourceChoices.clear();
 				} else if (answer->goalIndex > 0 && !answer->waypoints.empty()) {
 					// Of the stand points either side of a target in a wall, the one the route reached.
-					task.targetPosition	  = playFramePoint(answer->waypoints.back());
+					task.targetPosition	  = answer->waypoints.back();
 					movementTarget.target = task.targetPosition;
 				}
-				std::vector<world::WorldPoint> waypoints;
-				waypoints.reserve(answer->waypoints.size());
-				for (const glm::vec2 waypoint : answer->waypoints) {
-					waypoints.push_back(playFramePoint(waypoint));
-				}
 				NavPath route;
-				route.waypoints			 = joinRoute(std::move(waypoints), position);
+				route.waypoints			 = joinRoute(std::move(answer->waypoints), position);
 				route.current			 = route.waypoints.size() >= 2 ? 1 : 0;
 				route.valid				 = true;
 				route.builtBeliefVersion = task.routeBeliefVersion;
@@ -1319,7 +1313,7 @@ namespace ecs {
 	}
 
 	StandPoints AIDecisionSystem::standPointFor(world::WorldPoint target, world::WorldPoint from, float radius, bool placedTarget) const {
-		// Nav's stand points are play-frame floats until it takes points (step 11).
+		// Nav's stand points are play-frame floats until world coordinates step 16.
 		const glm::vec2 targetMeters = playFrameMeters(target);
 		const glm::vec2 fromMeters	 = playFrameMeters(from);
 		StandPoints		stands;

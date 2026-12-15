@@ -16,6 +16,7 @@
 #include "../components/Transform.h"
 
 #include <ecs/EntityPosition.h>
+#include <ecs/RouteMeters.test.h>
 #include <assets/ConstructionRegistry.h>
 #include <construction/ConstructionWorld.h>
 #include <world/chunk/ChunkManager.h>
@@ -147,7 +148,7 @@ TEST_F(MovementTimeScaleTest, FastForwardFollowsNavPathAndArrives) {
 	auto			entity = createMover({0.0F, 0.0F}, goal);
 
 	NavPath path;
-	path.setPlayFrameWaypoints({{3.0F, 0.0F}, {3.0F, 3.0F}, goal}); // right, down, right -- two corners to round
+	path.waypoints = test::playFramePointsOf({{3.0F, 0.0F}, {3.0F, 3.0F}, goal}); // right, down, right -- two corners to round
 	path.valid	   = true;
 	world->addComponent<NavPath>(entity, path);
 
@@ -225,7 +226,7 @@ TEST_F(MovementTimeScaleTest, PausedRouteHoldsStill) {
 	timeSystem->setSpeed(GameSpeed::Paused);
 	auto	entity = createMover({0.0F, 0.0F}, {0.0F, 5.0F});
 	NavPath path;
-	path.setPlayFrameWaypoints({{0.0F, 5.0F}});
+	path.waypoints = test::playFramePointsOf({{0.0F, 5.0F}});
 	path.valid	   = true;
 	world->addComponent<NavPath>(entity, path);
 	world->addComponent<FacingDirection>(entity, FacingDirection{});
@@ -272,7 +273,7 @@ TEST_F(MovementTimeScaleTest, SingleWaypointIsWalkedStraight) {
 		const glm::vec2 goal = kTarget + glm::vec2{0.0F, y};
 		auto			entity = createMover({0.0F, y}, goal);
 		NavPath			path;
-		path.setPlayFrameWaypoints({goal});
+		path.waypoints = test::playFramePointsOf({goal});
 		path.valid	   = true;
 		world->addComponent<NavPath>(entity, path);
 
@@ -353,7 +354,7 @@ TEST_F(MovementTimeScaleTest, TerrainSetsThePaceAndABuiltFloorWinsOverIt) {
 		const glm::vec2 goal = start + kTarget;
 		auto			entity = createMover(start, goal);
 		NavPath			path;
-		path.setPlayFrameWaypoints({goal});
+		path.waypoints = test::playFramePointsOf({goal});
 		path.valid	   = true;
 		world->addComponent<NavPath>(entity, path);
 

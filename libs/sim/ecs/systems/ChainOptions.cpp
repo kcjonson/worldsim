@@ -2153,7 +2153,7 @@ namespace ecs {
 			structurePlace = first.position;
 			option.targetPosition = first.position;
 			option.distanceToTarget = metersApart(decision.position, first.position);
-			// Nav answers in the play frame until it takes points (step 11).
+			// Nav's queries answer in the play frame until world coordinates step 16.
 			const std::optional<glm::vec2> standMeters = m_navSystem->nearestPathablePoint(playFrameMeters(first.position));
 			if (!standMeters.has_value()) {
 				return;

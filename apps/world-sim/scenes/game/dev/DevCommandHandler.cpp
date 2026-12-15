@@ -1947,14 +1947,16 @@ namespace world_sim {
 			out << ",\"route\":{\"valid\":" << (route->valid ? "true" : "false") << ",\"waypoints\":" << route->waypoints.size()
 				<< ",\"current\":" << route->current << ",\"builtNavVersion\":" << route->builtNavVersion << ",\"points\":[";
 			for (std::size_t index = 0; index < route->waypoints.size(); ++index) {
-				out << (index > 0 ? "," : "") << "[" << route->playFrameWaypoint(index).x << "," << route->playFrameWaypoint(index).y << "]";
+				const glm::vec2 waypoint = ecs::playFrameMeters(route->waypoints[index]);
+				out << (index > 0 ? "," : "") << "[" << waypoint.x << "," << waypoint.y << "]";
 			}
 			out << "]";
 			if (!route->done()) {
-				const glm::vec2 next = route->playFrameWaypoint(route->current);
+				const glm::vec2 next = ecs::playFrameMeters(route->waypoints[route->current]);
 				out << ",\"next\":[" << next.x << "," << next.y << "]";
 				if (m_ctx.navigation != nullptr) {
-					const glm::vec2 sightStop = m_ctx.navigation->stepWithinSight(colonist, position, next);
+					const glm::vec2 sightStop = ecs::playFrameMeters(
+						m_ctx.navigation->stepWithinSight(colonist, ecs::playFramePoint(position), route->waypoints[route->current]));
 					out << ",\"sightStop\":[" << sightStop.x << "," << sightStop.y << "]";
 				}
 			}

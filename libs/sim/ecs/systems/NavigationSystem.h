@@ -175,7 +175,7 @@ class NavigationSystem : public ISystem {
 	// the point where the step leaves it, or, already past it, `to` only when that comes no farther
 	// out. `from` for a mover with no limit in the mesh yet: he stands until his first one lands.
 	// Movement takes each stride through it.
-	[[nodiscard]] glm::vec2 stepWithinSight(EntityID mover, glm::vec2 from, glm::vec2 to) const;
+	[[nodiscard]] world::WorldPoint stepWithinSight(EntityID mover, world::WorldPoint from, world::WorldPoint to) const;
 
 	// Detail comes from `executor`'s chunk indices, and only for chunks in `processed` (the
 	// chunks that have finished entity placement; null reads every indexed chunk as finished).
@@ -189,7 +189,7 @@ class NavigationSystem : public ISystem {
 
 	// Routes under the time budget, asked for by ticket and answered on a later tick.
 	//
-	// requestRoute asks for the shortest walk from `startMeters` to whichever of `goalsMeters` is
+	// requestRoute asks for the shortest walk from `start` to whichever of `goals` is
 	// nearest on foot, for a disc of `agentRadiusMeters` under `belief` (a default BeliefFilter routes
 	// over truth, one built from a colonist's known walls and openings over what he remembers). The
 	// belief's sets are copied at the call. A placed obstacle blocks a route. Answered at once, with no search, when the start is off meshed ground or no goal stands on meshed ground
@@ -214,7 +214,7 @@ class NavigationSystem : public ISystem {
 	struct RouteAnswer {
 		nav::RouteOutcome	   outcome	 = nav::RouteOutcome::NoKnownWay;
 		std::int32_t		   goalIndex = -1; // into the request's goals; -1 unless Routed
-		std::vector<glm::vec2> waypoints;	   // start to goal, metres; empty unless Routed
+		std::vector<world::WorldPoint> waypoints; // start to goal; empty unless Routed
 		float				   lengthMeters = 0.0F;
 		// The mesh the answer holds for: its component labels' epoch and its patch epoch when the
 		// search last read it (at the call, for an answer given at once).
@@ -223,7 +223,7 @@ class NavigationSystem : public ISystem {
 		std::uint32_t restarts	 = 0; // patches that changed what the search had read
 		std::int64_t  expansions = 0; // of the search that answered, since its last restart
 	};
-	[[nodiscard]] nav::RouteTicket requestRoute(glm::vec2 startMeters, std::span<const glm::vec2> goalsMeters, float agentRadiusMeters,
+	[[nodiscard]] nav::RouteTicket requestRoute(world::WorldPoint start, std::span<const world::WorldPoint> goals, float agentRadiusMeters,
 												const geometry::nav::BeliefFilter& belief = {});
 	// The answer once takeable, removed by the take; nothing before then, or for a ticket that is not
 	// live.
@@ -773,6 +773,7 @@ class NavigationSystem : public ISystem {
 	// by labels are not).
 	struct QueuedRoute {
 		nav::RouteTicket		  queued = nav::kNoRouteTicket;
+		world::Sheet			  sheet	 = world::Sheet::Main; // the start's: the answer's waypoints are on it
 		std::vector<std::int32_t> goalIndices;
 		// A goal not passed on is off meshed ground in a limit on its way: no goal found is AwaitingMesh.
 		bool					  goalComing = false;
