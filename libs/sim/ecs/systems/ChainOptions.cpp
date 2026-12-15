@@ -2153,12 +2153,11 @@ namespace ecs {
 			structurePlace = first.position;
 			option.targetPosition = first.position;
 			option.distanceToTarget = metersApart(decision.position, first.position);
-			// Nav answers in the play frame until it takes points (step 11).
-			const std::optional<glm::vec2> standMeters = m_navSystem->nearestPathablePoint(playFrameMeters(first.position));
-			if (!standMeters.has_value()) {
+			const std::optional<world::WorldPoint> standing = m_navSystem->nearestPathablePoint(first.position);
+			if (!standing.has_value()) {
 				return;
 			}
-			const world::WorldPoint stand = playFramePoint(*standMeters);
+			const world::WorldPoint stand = *standing;
 			first.position = stand;
 			first.goal = stand;
 			ChainTarget& walked = reached.go == nullptr || !reached.go->to || *reached.go->to == assets::StepTarget::Target ? offer.target
@@ -2264,7 +2263,7 @@ namespace ecs {
 			.sourceReach = *sourceReach,
 			.agentRadius = radius != nullptr ? radius->radiusMeters : 0.3F,
 			.haveMesh = haveMesh,
-			.hisLabel = haveMesh ? m_navSystem->componentAt(playFrameMeters(position->point)) : geometry::nav::kNoComponent,
+			.hisLabel = haveMesh ? m_navSystem->componentAt(position->point) : geometry::nav::kNoComponent,
 			.actions = actions,
 			.now = world->getSystem<TimeSystem>().simulationSeconds(),
 		};

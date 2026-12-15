@@ -3726,6 +3726,59 @@ TEST_F(NavigationSystemTest, RecoverySnapClearsWallCollisionBand) {
 	EXPECT_LT(std::abs(nearWall.y), kClearance) << "test setup: the input point should start inside the band";
 }
 
+// The queries' point forms answer as their float forms do, over a room with a door, a heavy wall, and
+// the ground round them, sampled where a point's float and its millimetres agree exactly. A search's answer
+// agrees to well under a micrometre: the float forms answer in play-frame floats, the point forms to the nanometre.
+TEST_F(NavigationSystemTest, PointFormsAnswerAsTheFloatForms) {
+	ConstructionWorld cw;
+	const SegmentId	  south = buildRoom(cw, /*withOpening=*/false, /*pathableOpening=*/false);
+	ASSERT_NE(cw.addOpening(south, 0.5F, "Door", "Wood", "Regular"), kInvalidOpening);
+	buildWall(cw, {0, -6000}, {4000, -6000});
+	World			  world;
+	world.registerSystem<TimeSystem>(testPlanetClock());
+	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
+	wireArea(world, sys);
+	sys.setConstructionWorld(&cw);
+	settle(sys);
+	ASSERT_TRUE(sys.hasMesh()) << "navmesh never built";
+
+	const auto agree = [](const std::optional<world::WorldPoint>& point, const std::optional<glm::vec2>& meters) {
+		if (point.has_value() != meters.has_value()) {
+			return false;
+		}
+		return !point.has_value() || glm::length(world::offset(*point, playFramePoint(*meters))) < 1e-6F;
+	};
+	const glm::vec2 from{2.0F, -3.0F};
+	int			   onMesh = 0;
+	for (float y = -9.0F; y <= 5.0F; y += 0.5F) {
+		for (float x = -4.0F; x <= 8.0F; x += 0.5F) {
+			const glm::vec2			p{x, y};
+			const world::WorldPoint point = playFramePoint(p);
+			SCOPED_TRACE(::testing::Message() << x << ", " << y);
+			ASSERT_EQ(sys.inSimArea(point), sys.inSimArea(p));
+			ASSERT_EQ(sys.isOnMesh(point), sys.isOnMesh(p));
+			ASSERT_EQ(sys.componentAt(point), sys.componentAt(p));
+			ASSERT_EQ(sys.isPointBuildableOnceCleared(point), sys.isPointBuildableOnceCleared(p));
+			ASSERT_TRUE(agree(sys.nearestPathablePoint(point), sys.nearestPathablePoint(p)));
+			ASSERT_TRUE(agree(sys.nearestPathablePoint(point, kAgentRadius), sys.nearestPathablePoint(p, kAgentRadius)));
+			ASSERT_EQ(sys.discFitsAt(point, kAgentRadius), sys.discFitsAt(p, kAgentRadius));
+			const StandPoints	   stands	   = sys.standPointsBeside(p, from, kAgentRadius);
+			const WorldStandPoints worldStands = sys.standPointsBeside(point, playFramePoint(from), kAgentRadius);
+			ASSERT_EQ(worldStands.size(), stands.size());
+			for (std::size_t index = 0; index < stands.size(); ++index) {
+				ASSERT_TRUE(agree(worldStands[index], stands[index]));
+			}
+			const std::vector<glm::vec2> square{p, p + glm::vec2{1.0F, 0.0F}, p + glm::vec2{1.0F, 1.0F}, p + glm::vec2{0.0F, 1.0F}};
+			const std::vector<world::WorldPoint> squarePoints = test::playFramePointsOf(square);
+			ASSERT_EQ(sys.isAreaBuildableNow(squarePoints), sys.isAreaBuildableNow(square));
+			ASSERT_EQ(sys.isAreaBuildableOnceCleared(squarePoints), sys.isAreaBuildableOnceCleared(square));
+			ASSERT_EQ(sys.isLineBuildableOnceCleared(squarePoints), sys.isLineBuildableOnceCleared(square));
+			onMesh += sys.isOnMesh(p) ? 1 : 0;
+		}
+	}
+	EXPECT_GT(onMesh, 100) << "the samples should mostly stand on the mesh";
+}
+
 // A target inside a built wall (a door not yet built in a sealed room's wall, a thick wall's centreline)
 // is stood beside, one spot each side of the wall, nearest the asker first, each clear of the wall as
 // the recovery snap reads it. Open ground the disc fits, a wall still a blueprint's included, is its own stand
@@ -5089,6 +5142,75 @@ TEST_F(NavigationSystemTest, FarTeleportMeshesOnArrival) {
 	rig.world.update(0.1F);
 	const glm::vec2 at = rig.world.getComponent<Position>(colonist)->value;
 	EXPECT_TRUE(rig.nav.isValidPosition(at)) << "not meshed a tick after the teleport";
+}
+
+// Points a few millimetres into a pond 3,100 km out, where a float holds a quarter of a metre: the
+// mesh test and the searches agree that each is off the mesh and where the nearest ground is, and a
+// colonist set down on one is moved onto ground. In play-frame floats most of them read as land, so a
+// search in floats keeps them where they are.
+TEST_F(NavigationSystemTest, FarPointsJustOffTheMeshAreSnappedOnto) {
+	const glm::vec2		  far{3100000.0F, 0.0F};
+	const ChunkCoordinate farChunk = world::worldToChunk({far.x, far.y});
+	world::ChunkManager	  chunks(std::make_unique<world::SyntheticWorldSampler>(
+		  kWorldSeed, world::SyntheticMap{.pond = worldgen::PondNetwork2D::Pond{
+										  .cx = 3100040.0, .cy = 40.0, .radius = 8.0F, .phaseA = 0.0F, .phaseB = 0.0F, .depth = 120}}));
+	chunks.setLoadRadius(2);
+	chunks.setUnloadRadius(1 << 20);
+	chunks.update({0.0F, 0.0F});
+	chunks.update({far.x, far.y});
+	chunks.finishPendingGeneration();
+	WalkRig rig({0.0F, 0.0F}, &chunks);
+	placeNothingElsewhere(rig.executor, &rig.processed, {farChunk.x - kFixtureChunkReach, farChunk.y - kFixtureChunkReach},
+						  {farChunk.x + kFixtureChunkReach, farChunk.y + kFixtureChunkReach});
+	rig.start();
+	const EntityID colonist = needyColonist(rig, {0.0F, 0.0F}, "thirst", 100.0F);
+	rig.world.update(0.1F);
+	const world::WorldPoint base = playFramePoint(far);
+	const auto				at	 = [&base](std::int64_t xMillimeters, double y) {
+		  return base + glm::dvec2{static_cast<double>(xMillimeters) / 1000.0, y};
+	};
+	ecs::setPosition(rig.world, colonist, at(20000, 40.0));
+	rig.world.update(0.1F);
+	ASSERT_TRUE(rig.nav.isOnMesh(at(20000, 40.0))) << "not meshed a tick after the teleport";
+
+	std::optional<world::WorldPoint> firstOff;
+	int								 misreads = 0;
+	for (int row = 0; row < 16; ++row) {
+		const double y = 36.0 + 0.5 * row;
+		// The shore along this row: the first millimetre off the mesh walking east from land.
+		std::int64_t land  = 20000;
+		std::int64_t water = 40000;
+		ASSERT_FALSE(rig.nav.isOnMesh(at(water, y))) << "the pond's centre row " << y;
+		while (water - land > 1) {
+			const std::int64_t mid = (land + water) / 2;
+			(rig.nav.isOnMesh(at(mid, y)) ? land : water) = mid;
+		}
+		const world::WorldPoint off = at(water + 3, y);
+		SCOPED_TRACE(::testing::Message() << "row " << y << ", " << water + 3 << " mm east");
+		ASSERT_FALSE(rig.nav.isOnMesh(off));
+		const std::optional<world::WorldPoint> snapped = rig.nav.nearestPathablePoint(off, kAgentRadius);
+		ASSERT_TRUE(snapped.has_value());
+		EXPECT_NE(*snapped, off);
+		EXPECT_TRUE(rig.nav.isOnMesh(*snapped));
+		EXPECT_LT(glm::length(world::offset(off, *snapped)), 2.0F * kAgentRadius);
+		const std::optional<world::WorldPoint> ground = rig.nav.nearestPathablePoint(off);
+		ASSERT_TRUE(ground.has_value());
+		EXPECT_NE(*ground, off);
+		EXPECT_TRUE(rig.nav.isOnMesh(*ground));
+		EXPECT_LT(glm::length(world::offset(off, *ground)), 0.05F);
+		// What a search in play-frame floats answers, brought back to a point: off the mesh, or the point itself.
+		const glm::vec2				   offMeters = playFrameMeters(off);
+		const std::optional<glm::vec2> inFloats	 = rig.nav.nearestPathablePoint(offMeters);
+		misreads += !inFloats.has_value() || *inFloats == offMeters || !rig.nav.isOnMesh(playFramePoint(*inFloats)) ? 1 : 0;
+		firstOff = firstOff.value_or(off);
+	}
+	EXPECT_GT(misreads, 0) << "test setup: no row reads as land in floats, so nothing here tells the frames apart";
+
+	ecs::setPosition(rig.world, colonist, *firstOff);
+	rig.world.update(0.1F);
+	const world::WorldPoint after = rig.world.getComponent<Location>(colonist)->point;
+	EXPECT_NE(after, *firstOff) << "the snap left him in the pond";
+	EXPECT_TRUE(rig.nav.isOnMesh(after));
 }
 
 // A walker's route is restamped as ground lands round it, never asked for again: his own limits go

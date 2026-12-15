@@ -429,7 +429,10 @@ The visibility system (`libs/sim/vision`, `VisionSystem`, `PlayerVisibilitySyste
 | `PlacedEntity::position`, the chunk index's radius queries, the set of chunks it has processed | Points, and queries that take a point | 5 |
 | Chunk coordinates worked out from float positions, by `world::worldToChunk` and by hand | `point.chunk()` and `WorldGrid::chunksNear` | 1 and 5 |
 | The float `world::WorldCamera` and its `worldToScreen` | The camera's point and the render frame | 6 and 7 |
-| Wall and obstacle outlines from nav, `nav::toMm(glm::vec2)`, `construction::Vertex::pos` | Lattice world points and point rings | 11 and 12 |
+| Placed obstacles' outlines from nav (`placedOccluders()`), rings in nav's sheet millimetres | The same rings, exact, read into its own frame from each ring's first vertex; reduced by the sheet's period once nav has one | 11, reduced from 17 |
+| `nav::toMm(glm::vec2)` | `nav::sheetMillimeters(WorldPoint)` | 11 |
+| `construction::Vertex::pos` and the wall rings `extractWalls` builds | Point rings | 12 |
+| Placed obstacles' occluder outlines, as precise as the entity's float position | As precise as its point | 5 |
 | Shore points from terrain, in landing millimetres | The chunk's rings in its own frame | 12 |
 | Its own copy of the rule for which chunks the camera loads | A question to the chunk manager | 18 |
 
@@ -477,3 +480,4 @@ Kevin's words are quoted exactly. Items marked "chosen in the build" were decide
 27. On what the player sees at a join line before the caps exist: "Leave it for now." and "I meant don't worry about the join to the caps yet." (Kevin, 2026-12-12.) Sections 2.3 and 2.4 fix only what the main sheet must leave room for; the join's own design is done with the caps, in step 19.
 28. On the latitude where the planet is life size, shown the scale table for 45 degrees, 35 degrees, Quick Start's own latitude, and the equator: "Keep 45 for now". (Kevin, 2026-12-12.) It is the constant `c` of section 2.1. Changing it before the game runs on the main sheet costs nothing; after that it changes every world.
 29. On refusing anything built across a join line, told that the two sheets disagree by about 1 mm across a 100 m building, that the refusal is the simple answer and not the only one, and that a building could instead sit wholly on the sheet it was started on with that sheet's ground running past the line, and asked whether to reword the ban as temporary and settle it with the polar maps: "Yes, make it temporary". (Kevin, 2026-12-13.) The refusal holds until the join is designed in step 19 (section 2.4).
+30. On section 13.1, which had nav handing the visibility system wall and obstacle outlines as lattice world points: asked "Can I correct section 13.1 to say nav hands vision only its obstacle outlines, in nav's own exact millimetres, and record your answer in the spec's Decisions section?", he answered "Go". (Kevin, 2026-12-15.) Vision reads placed obstacles' outlines from nav (`placedOccluders()`) as exact sheet-millimetre rings, read into its frame from each ring's first vertex and reduced from step 17; walls reach it from construction, at step 12.
