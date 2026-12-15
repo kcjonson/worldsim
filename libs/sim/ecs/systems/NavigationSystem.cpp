@@ -2009,7 +2009,7 @@ namespace ecs {
 			return !gnav::truthTraversable(t) && !isDetailTag(t.faceBlocker);
 		};
 
-		for (auto [entity, position, agent] : world->view<Position, AgentRadius>()) {
+		for (auto [entity, position, location, agent] : world->view<Position, Location, AgentRadius>()) {
 			const std::int32_t tri = detailMesh.locate(nav::toMm(position.value));
 			if (tri < 0 || !isDetailTag(detailMesh.triangles()[static_cast<std::size_t>(tri)].faceBlocker)) {
 				continue;
@@ -2031,7 +2031,7 @@ namespace ecs {
 				// heading: the leg of a stale route it steers along, else its velocity.
 				glm::vec2 heading{0.0F, 0.0F};
 				if (path != nullptr && !path->done()) {
-					const world::WorldPoint here = playFramePoint(position.value);
+					const world::WorldPoint here = location.point;
 					heading = world::offset(path->current > 0 ? path->waypoints[path->current - 1] : here, path->waypoints[path->current]);
 				} else if (const Velocity* velocity = world->getComponent<Velocity>(entity); velocity != nullptr) {
 					heading = velocity->value;
@@ -2070,7 +2070,7 @@ namespace ecs {
 			bool	  stopped = false;
 			glm::vec2 from	  = position.value;
 			// Walked in the play frame the snap tests read, each waypoint placed by its offset from him.
-			const world::WorldPoint here = playFramePoint(position.value);
+			const world::WorldPoint here = location.point;
 			for (std::size_t next = path->current; next < path->waypoints.size() && !moved && !stopped; ++next) {
 				const glm::vec2 to	   = position.value + world::offset(here, path->waypoints[next]);
 				const float		length = std::sqrt(dist2(from, to));
