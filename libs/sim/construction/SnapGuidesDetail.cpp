@@ -157,11 +157,6 @@ namespace construction::snap_guides {
 		return geometry::length(first - second);
 	}
 
-	Vec2d meters(const geometry::Vec2i64& millimeters) {
-		const auto perMeter = static_cast<double>(geometry::kMillimetersPerMeter);
-		return {static_cast<double>(millimeters.x) / perMeter, static_cast<double>(millimeters.y) / perMeter};
-	}
-
 	Vec2d toVec2d(::cedar::Vec2 point) {
 		return {static_cast<double>(point.x), static_cast<double>(point.y)};
 	}
@@ -218,7 +213,7 @@ namespace construction::snap_guides {
 		return std::sqrt(outsideX * outsideX + outsideY * outsideY);
 	}
 
-	double distanceToBounds(Vec2d point, const geometry::Ring& ring) {
+	double distanceToBounds(const ToolFrame& frame, Vec2d point, const geometry::Ring& ring) {
 		std::int64_t minimumX = std::numeric_limits<std::int64_t>::max();
 		std::int64_t minimumY = std::numeric_limits<std::int64_t>::max();
 		std::int64_t maximumX = std::numeric_limits<std::int64_t>::min();
@@ -229,18 +224,14 @@ namespace construction::snap_guides {
 			maximumX = std::max(maximumX, vertex.x);
 			maximumY = std::max(maximumY, vertex.y);
 		}
-		return distanceToBox(point, meters({minimumX, minimumY}), meters({maximumX, maximumY}));
-	}
-
-	double roundHalfUp(double value) {
-		return std::floor(value + 0.5);
+		return distanceToBox(point, frame.meters({minimumX, minimumY}), frame.meters({maximumX, maximumY}));
 	}
 
 	void collectShapeNodes(const GuideContext& context, GuideStudy& study) {
 		study.shapePoints.clear();
 		study.shapeNodes.clear();
 		for (const ::cedar::Vec2& point : *context.points) {
-			study.shapePoints.push_back(toVec2d(point));
+			study.shapePoints.push_back(context.frame->placed(point)); // placed points are millimetre points
 		}
 		const std::size_t count = study.shapePoints.size();
 		const auto		  maxPoints = static_cast<std::size_t>(std::max(2, context.maxPoints));
@@ -284,21 +275,21 @@ namespace construction::snap_guides {
 		for (const Foundation& foundation : context.world->foundations()) {
 			const geometry::Ring& ring = foundation.ring;
 			const std::size_t	  count = ring.size();
-			if (distanceToBounds(context.cursor, ring) > range) {
+			if (distanceToBounds(*context.frame, context.cursor, ring) > range) {
 				order += count;
 				continue;
 			}
 			for (std::size_t index = 0; index < count; ++index, ++order) {
-				const Vec2d raw = meters(ring[index]);
-				const Vec2d previous = meters(ring[(index + count - 1) % count]);
-				const Vec2d next = meters(ring[(index + 1) % count]);
+				const Vec2d raw = context.frame->meters(ring[index]);
+				const Vec2d previous = context.frame->meters(ring[(index + count - 1) % count]);
+				const Vec2d next = context.frame->meters(ring[(index + 1) % count]);
 				Vec2d		point = raw;
 				if (inset) {
 					// Only a corner that could be in range pays for its inset (two point-in-polygon tests).
 					if (distanceBetween(context.cursor, raw) - insetReach(previous, raw, next, insetMeters) > range) {
 						continue;
 					}
-					point = meters(outerFaceFlushCorner(ring, index, context.wallHalfThicknessMm));
+					point = context.frame->meters(outerFaceFlushCorner(ring, index, context.wallHalfThicknessMm));
 				}
 				const double distance = distanceBetween(context.cursor, point);
 				if (distance > range) {
@@ -315,7 +306,7 @@ namespace construction::snap_guides {
 
 		if (wallTool) {
 			for (const Vertex& vertex : context.world->vertices()) {
-				const Vec2d	 point = meters(vertex.pos);
+				const Vec2d	 point = context.frame->meters(vertex.pos);
 				const double distance = distanceBetween(context.cursor, point);
 				if (distance <= range) {
 					push(point, distance);
@@ -331,7 +322,7 @@ namespace construction::snap_guides {
 							continue;
 						}
 						study.cornerStructures.push_back({StructureKind::WallSegment, segmentId});
-						study.cornerEdgeDirections.push_back(unit(meters(other->pos) - point));
+						study.cornerEdgeDirections.push_back(unit(context.frame->meters(other->pos) - point));
 					}
 					GuideCorner& corner = study.corners.back();
 					corner.structureCount = study.cornerStructures.size() - corner.firstStructure;
@@ -379,12 +370,12 @@ namespace construction::snap_guides {
 		for (const Foundation& foundation : context.world->foundations()) {
 			const geometry::Ring& ring = foundation.ring;
 			const std::size_t	  count = ring.size();
-			if (distanceToBounds(context.cursor, ring) > range) {
+			if (distanceToBounds(*context.frame, context.cursor, ring) > range) {
 				order += count;
 				continue;
 			}
 			for (std::size_t index = 0; index < count; ++index) {
-				addEdge({StructureKind::Foundation, foundation.id}, meters(ring[index]), meters(ring[(index + 1) % count]));
+				addEdge({StructureKind::Foundation, foundation.id}, context.frame->meters(ring[index]), context.frame->meters(ring[(index + 1) % count]));
 			}
 		}
 		if (context.tool == SnapTool::Wall) {
@@ -392,7 +383,7 @@ namespace construction::snap_guides {
 				const Vertex* start = context.world->getVertex(segment.v0);
 				const Vertex* end = context.world->getVertex(segment.v1);
 				if (start != nullptr && end != nullptr) {
-					addEdge({StructureKind::WallSegment, segment.id}, meters(start->pos), meters(end->pos));
+					addEdge({StructureKind::WallSegment, segment.id}, context.frame->meters(start->pos), context.frame->meters(end->pos));
 				}
 			}
 		}

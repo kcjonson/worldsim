@@ -82,33 +82,33 @@ TEST_F(ItemSnapTest, BesideNothingTheTurnRoundsToTheAngleStep) {
 }
 
 TEST_F(ItemSnapTest, AWallInRangeTurnsTheItemSquareToIt) {
-	const std::optional<uint32_t> alignment = itemAlignmentQuanta(world, besideWall(3.0, 1.0), snapping());
+	const std::optional<uint32_t> alignment = itemAlignmentQuanta(world, snap_test::landingFrame(), besideWall(3.0, 1.0), snapping());
 	ASSERT_TRUE(alignment.has_value());
 	EXPECT_EQ(*alignment, quanta(kWallDegrees));
 	EXPECT_EQ(snapItemTurn(108.0, alignment, snapping(), false), quanta(110.0)) << "a quarter turn of the wall";
 	EXPECT_EQ(snapItemTurn(195.0, alignment, snapping(), false), quanta(200.0));
 	EXPECT_EQ(snapItemTurn(60.0, alignment, snapping(), false), quanta(60.0)) << "outside the window: the angle step";
-	EXPECT_FALSE(itemAlignmentQuanta(world, besideWall(3.0, 2.5), snapping()).has_value()) << "2.4 m from its face";
+	EXPECT_FALSE(itemAlignmentQuanta(world, snap_test::landingFrame(), besideWall(3.0, 2.5), snapping()).has_value()) << "2.4 m from its face";
 }
 
 TEST_F(ItemSnapTest, AFoundationEdgeInRangeTurnsTheItemSquareToIt) {
 	ConstructionWorld foundations;
 	ASSERT_TRUE(foundations.commitFoundation(snap_test::rectangle(0.0, 0.0, 35.0, 5.0, 4.0), "Wood").ok());
-	const std::optional<uint32_t> alignment = itemAlignmentQuanta(foundations, polar({0.0F, 0.0F}, 35.0, 2.5), snapping());
+	const std::optional<uint32_t> alignment = itemAlignmentQuanta(foundations, snap_test::landingFrame(), polar({0.0F, 0.0F}, 35.0, 2.5), snapping());
 	ASSERT_TRUE(alignment.has_value());
 	EXPECT_NEAR(static_cast<double>(*alignment % (90 * kQuantaPerDegree)), static_cast<double>(quanta(35.0)), 1.0)
 		<< "corners rounded to the mm";
 }
 
 TEST_F(ItemSnapTest, AltLeavesTheRawTurn) {
-	const std::optional<uint32_t> alignment = itemAlignmentQuanta(world, besideWall(3.0, 1.0), snapping());
+	const std::optional<uint32_t> alignment = itemAlignmentQuanta(world, snap_test::landingFrame(), besideWall(3.0, 1.0), snapping());
 	EXPECT_EQ(snapItemTurn(92.0, std::nullopt, snapping(), true), quanta(92.0));
 	EXPECT_EQ(snapItemTurn(108.0, alignment, snapping(), true), quanta(108.0));
 	EXPECT_EQ(snapItemTurn(92.004, std::nullopt, snapping(), true), quanta(92.0)) << "rounded to the quantum";
 }
 
 TEST_F(ItemSnapTest, QAndEStepThroughTheAngleStepAndTheWallsQuarterTurns) {
-	const std::optional<uint32_t> alignment = itemAlignmentQuanta(world, besideWall(3.0, 1.0), snapping());
+	const std::optional<uint32_t> alignment = itemAlignmentQuanta(world, snap_test::landingFrame(), besideWall(3.0, 1.0), snapping());
 	uint32_t					  turn = 0;
 	turn = stepItemTurn(turn, 1, alignment, snapping(), false);
 	EXPECT_EQ(turn, quanta(15.0));
@@ -135,7 +135,7 @@ TEST_F(ItemSnapTest, TheFlushSlidePutsTheBackEdgeOnTheWallFace) {
 	const double				 wallFace = 0.1;
 	const Vec2					 pivot = besideWall(3.0, wallFace + 0.15 + 0.3);
 	const std::vector<Vec2>		 item = itemRect(pivot, kWallDegrees);
-	const std::vector<FlushFace> faces = wallFaces(world, pivot, 2.0F);
+	const std::vector<FlushFace> faces = wallFaces(world, snap_test::landingFrame(), pivot, 2.0F);
 	ASSERT_EQ(faces.size(), 2U);
 
 	const Vec2 slide = flushSlide({item}, faces, snapping());
@@ -149,7 +149,7 @@ TEST_F(ItemSnapTest, TheFlushSlidePutsTheBackEdgeOnTheWallFace) {
 }
 
 TEST_F(ItemSnapTest, TheFlushSlideNeedsTheEdgeNearParallelAndFacingTheWall) {
-	const std::vector<FlushFace> faces = wallFaces(world, besideWall(3.0, 1.0), 3.0F);
+	const std::vector<FlushFace> faces = wallFaces(world, snap_test::landingFrame(), besideWall(3.0, 1.0), 3.0F);
 	const Vec2					 near = besideWall(3.0, 0.1 + 0.15 + 0.3);
 	EXPECT_EQ(flushSlide({itemRect(near, kWallDegrees + 5.0)}, faces, snapping()), Vec2(0.0F, 0.0F)) << "5 degrees off";
 	EXPECT_EQ(flushSlide({itemRect(besideWall(3.0, 0.1 + 0.5 + 0.3), kWallDegrees)}, faces, snapping()), Vec2(0.0F, 0.0F)) << "0.5 m off";
@@ -168,7 +168,7 @@ namespace {
 // A 3 m back edge 0.8 degrees off the wall (inside the 1 degree tolerance, 42 mm out over its length): the end that
 // reaches furthest in goes onto the face, so neither end ends up inside it.
 TEST_F(ItemSnapTest, TheFlushSlideKeepsBothEndsOfANearlyParallelEdgeOutOfTheFace) {
-	const std::vector<FlushFace> faces = wallFaces(world, besideWall(3.0, 1.0), 3.0F);
+	const std::vector<FlushFace> faces = wallFaces(world, snap_test::landingFrame(), besideWall(3.0, 1.0), 3.0F);
 	for (const double off : {0.1 + 0.2 + 0.3, 0.1 - 0.1 + 0.3}) {
 		const std::vector<Vec2> item = itemRect(besideWall(3.0, off), kWallDegrees + 0.8, 1.5F, 0.3F);
 		const auto [first, second] = backCornerOffsets(item, flushSlide({item}, faces, snapping()), kWallDegrees);
@@ -179,7 +179,7 @@ TEST_F(ItemSnapTest, TheFlushSlideKeepsBothEndsOfANearlyParallelEdgeOutOfTheFace
 
 // An edge already in the wall by 0.20 or 0.25 m is pushed back out onto the face.
 TEST_F(ItemSnapTest, TheFlushSlidePushesAPenetratingEdgeBackOntoTheFace) {
-	const std::vector<FlushFace> faces = wallFaces(world, besideWall(3.0, 1.0), 3.0F);
+	const std::vector<FlushFace> faces = wallFaces(world, snap_test::landingFrame(), besideWall(3.0, 1.0), 3.0F);
 	for (const double inside : {0.20, 0.25}) {
 		const std::vector<Vec2> item = itemRect(besideWall(3.0, 0.1 - inside + 0.3), kWallDegrees);
 		const auto [first, second] = backCornerOffsets(item, flushSlide({item}, faces, snapping()), kWallDegrees);
@@ -190,12 +190,12 @@ TEST_F(ItemSnapTest, TheFlushSlidePushesAPenetratingEdgeBackOntoTheFace) {
 
 // Under Alt the turn is free, and an edge it happens to leave parallel still slides flush (rotatable-placed-items 20).
 TEST_F(ItemSnapTest, UnderAltTheFlushSlideStillPutsAParallelEdgeOnTheWall) {
-	const std::optional<uint32_t> alignment = itemAlignmentQuanta(world, besideWall(3.0, 0.6), snapping());
+	const std::optional<uint32_t> alignment = itemAlignmentQuanta(world, snap_test::landingFrame(), besideWall(3.0, 0.6), snapping());
 	const uint32_t				  turn = snapItemTurn(kWallDegrees + 0.4, alignment, snapping(), true);
 	EXPECT_EQ(turn, quanta(kWallDegrees + 0.4)) << "no snap under Alt";
 	const std::vector<Vec2> item = itemRect(besideWall(3.0, 0.1 + 0.2 + 0.3), static_cast<double>(turn) / kQuantaPerDegree);
 	const auto [first, second] =
-		backCornerOffsets(item, flushSlide({item}, wallFaces(world, besideWall(3.0, 0.6), 3.0F), snapping()), kWallDegrees);
+		backCornerOffsets(item, flushSlide({item}, wallFaces(world, snap_test::landingFrame(), besideWall(3.0, 0.6), 3.0F), snapping()), kWallDegrees);
 	EXPECT_NEAR(std::min(first, second), 0.1, 0.001);
 }
 

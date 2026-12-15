@@ -1,6 +1,7 @@
 #include "FloorShape.h"
 
 #include "ConstructionValidator.h"
+#include "SnapTestFixtures.h"
 #include "ConstructionWorld.h"
 
 #include <assets/ConstructionRegistry.h>
@@ -123,7 +124,7 @@ namespace {
 		// The pair is still one the player may place: the corner touches, so it is no sliver.
 		const assets::ConstraintConfig			   constraints;
 		const construction::ConstructionValidator validator(constraints, world);
-		EXPECT_TRUE(validator.validateRing({{4.0F, 4.0F}, {8.0F, 4.0F}, {8.0F, 8.0F}, {4.0F, 8.0F}}).ok());
+		EXPECT_TRUE(validator.validateRing(construction::snap_test::stored({{4.0F, 4.0F}, {8.0F, 4.0F}, {8.0F, 8.0F}, {4.0F, 8.0F}})).ok());
 		place(world, second);
 		EXPECT_EQ(construction::floorGroups(world, kFaceReachMm).size(), 2U);
 	}

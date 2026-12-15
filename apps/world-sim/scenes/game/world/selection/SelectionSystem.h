@@ -120,7 +120,7 @@ class SelectionSystem {
 	/// highest-priority-first. Runs the same hit-tests as a single-pick click but
 	/// appends each level's best hit instead of returning on the first. Re-gathered
 	/// every click; never caches entity pointers across clicks.
-	[[nodiscard]] std::vector<Selection> gatherCandidates(glm::vec2 worldPos);
+	[[nodiscard]] std::vector<Selection> gatherCandidates(world::WorldPoint point);
 
 	/// Re-resolve the live PlacedEntity a WorldEntitySelection refers to (it carries no
 	/// id): scan the selection's chunk + its 8 neighbors for a matching defName at
