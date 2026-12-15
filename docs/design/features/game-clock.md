@@ -91,7 +91,7 @@ Colonists are human. Their needs, sleep and waking hours follow a body clock of 
 
 The sun matters to them through the world, not through their bodies:
 
-- Sleeping in light is worse sleep, and in time colonists resent it, so the player manages where and when they sleep (dark rooms, shutters, a shift through the night). Light is the light level at the colonist's own position, after any roof, wall or shutter between him and the sun. Colonist sleep is WOR-750 (colonist sleep).
+- Sleeping in light is worse sleep, and in time colonists resent it, so the player manages where and when they sleep (dark rooms, shutters, a shift through the night; see [Schedules](../game-systems/colonists/schedules.md)). Light is the light level at the colonist's own position, after any roof, wall or shutter between him and the sun. Colonist sleep is WOR-750 (colonist sleep).
 - Night is dark and colder, and working out in the dark is slower and riskier until there are lights. Light sources come with the Lighting epic.
 
 That tension, a sun on its own schedule against people who need eight hours, is a gameplay element on purpose, and it scales with how far the planet's day is from 24 hours.

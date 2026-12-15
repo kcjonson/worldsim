@@ -55,6 +55,8 @@ Clean vs dirty water affects health. **Drinking accelerates bladder need** (biol
 
 A sleep lasts 8 game hours, and his Energy rises steadily through it: a full night adds 100 times the place's sleep quality, so a night on a Straw Bed restores 70, on a Sleeping Spot 55, and on the ground 50. Woken early, he keeps what he has slept so far. While he sleeps his Energy doesn't otherwise fall, his other needs fall at half speed, and he doesn't get bored. Better sleeping spots = more recovery + mood bonus.
 
+How strongly a colonist wants to sleep is to become a weighted curve over Energy, guaranteed only at its ends (asleep where they stand at 0, no sleep at 100), which a Sleep block in a [schedule](./schedules.md#how-much-a-colonist-wants-to-sleep) swaps for a stronger one. The thresholds above are what decides today.
+
 ### Bladder / Poop
 
 | Property | Value |
