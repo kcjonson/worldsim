@@ -194,9 +194,55 @@ namespace worldview {
 		}
 	} // namespace
 
-	ChunkRenderer::ChunkRenderer(float pixelsPerMeter, const GroundTileBank& tiles)
-		: groundTiles(&tiles),
-		  pixelsPerMeterValue(pixelsPerMeter) {}
+	std::vector<world::ChunkCoordinate> chunksInView(const assets::RenderFrame& frame) {
+		const assets::VisibleBounds			view = frame.visible(0.0F);
+		const world::ChunkCoordinate		anchor = frame.anchor();
+		const auto							chunksFrom = [](float meters) { return static_cast<int32_t>(std::floor(meters / world::kChunkWorldSize)); };
+		std::vector<world::ChunkCoordinate> chunks;
+		for (int32_t row = chunksFrom(view.minY); row <= chunksFrom(view.maxY); ++row) {
+			for (int32_t column = chunksFrom(view.minX); column <= chunksFrom(view.maxX); ++column) {
+				chunks.emplace_back(anchor.x + column, anchor.y + row);
+			}
+		}
+		return chunks;
+	}
+
+	std::optional<ChunkDraw> chunkDraw(
+		const assets::RenderFrame& frame, world::ChunkCoordinate chunk, const assets::DrawBound& drawBound, int framebufferWidth, int framebufferHeight
+	) {
+		const assets::VisibleBounds				   view = frame.visible(0.0F);
+		const glm::vec2							   origin = frame.origin(chunk);
+		const std::optional<assets::VisibleBounds> shown = drawBound.within(
+			{std::max(origin.x, view.minX),
+			 std::min(origin.x + world::kChunkWorldSize, view.maxX),
+			 std::max(origin.y, view.minY),
+			 std::min(origin.y + world::kChunkWorldSize, view.maxY)}
+		);
+		if (!shown.has_value() || shown->minX >= shown->maxX || shown->minY >= shown->maxY) {
+			return std::nullopt;
+		}
+		const int	viewportWidth = frame.viewportWidth();
+		const int	viewportHeight = frame.viewportHeight();
+		const float scaleX = viewportWidth > 0 ? static_cast<float>(framebufferWidth) / static_cast<float>(viewportWidth) : 1.0F;
+		const float scaleY = viewportHeight > 0 ? static_cast<float>(framebufferHeight) / static_cast<float>(viewportHeight) : 1.0F;
+		const float left = frame.toScreen({shown->minX, 0.0F}).x * scaleX;
+		const float right = frame.toScreen({shown->maxX, 0.0F}).x * scaleX;
+		const float top = frame.toScreen({0.0F, shown->minY}).y * scaleY;
+		const float bottom = frame.toScreen({0.0F, shown->maxY}).y * scaleY;
+		const glm::ivec4 scissor{
+			std::max(0, static_cast<int>(std::floor(left)) - 1),
+			std::max(0, static_cast<int>(std::floor(top)) - 1),
+			std::min(framebufferWidth, static_cast<int>(std::ceil(right)) + 1),
+			std::min(framebufferHeight, static_cast<int>(std::ceil(bottom)) + 1),
+		};
+		if (scissor.z <= scissor.x || scissor.w <= scissor.y) {
+			return std::nullopt;
+		}
+		return ChunkDraw{.origin = origin, .cameraPosition = frame.cameraPosition(), .scissor = scissor, .shown = *shown};
+	}
+
+	ChunkRenderer::ChunkRenderer(const GroundTileBank& tiles)
+		: groundTiles(&tiles) {}
 
 	bool ChunkRenderer::initGL() {
 		if (glInitAttempted) {
@@ -605,16 +651,21 @@ namespace worldview {
 	}
 
 	void ChunkRenderer::render(
-		const world::ChunkManager& chunkManager, const assets::DrawBound& drawBound, const world::WorldCamera& camera, int viewportWidth, int viewportHeight
+		const world::ChunkManager& chunkManager, const assets::DrawBound& drawBound, const assets::RenderFrame& frame
 	) {
+		const int viewportWidth = frame.viewportWidth();
+		const int viewportHeight = frame.viewportHeight();
 		lastTiles = 0;
 		lastChunks = 0;
 		staleBytesThisFrame = 0;
 		frameCounter++;
 
-		cedar::Rect visibleRect = camera.getVisibleRect(viewportWidth, viewportHeight, pixelsPerMeterValue);
-		auto [minCorner, maxCorner] = camera.getVisibleCorners(viewportWidth, viewportHeight, pixelsPerMeterValue);
-		std::vector<const world::Chunk*> visibleChunks = chunkManager.getVisibleChunks(minCorner, maxCorner);
+		std::vector<const world::Chunk*> visibleChunks;
+		for (const world::ChunkCoordinate coord : chunksInView(frame)) {
+			if (const world::Chunk* chunk = chunkManager.getChunk(coord); chunk != nullptr) {
+				visibleChunks.push_back(chunk);
+			}
+		}
 		if (visibleChunks.empty()) {
 			return;
 		}
@@ -643,11 +694,10 @@ namespace worldview {
 		glm::mat4 projection =
 			glm::ortho(0.0F, static_cast<float>(viewportWidth), static_cast<float>(viewportHeight), 0.0F, -1.0F, 1.0F);
 		glUniformMatrix4fv(loc.projection, 1, GL_FALSE, glm::value_ptr(projection));
-		glUniform2f(loc.cameraPos, camera.position().x, camera.position().y);
-		glUniform1f(loc.cameraZoom, camera.zoom());
-		glUniform1f(loc.pixelsPerMeter, pixelsPerMeterValue);
+		glUniform1f(loc.cameraZoom, frame.zoom());
+		glUniform1f(loc.pixelsPerMeter, frame.pixelsPerMeter());
 		glUniform2f(loc.viewportSize, static_cast<float>(viewportWidth), static_cast<float>(viewportHeight));
-		const float metersPerPixel = 1.0F / (pixelsPerMeterValue * camera.zoom());
+		const float metersPerPixel = 1.0F / frame.scale();
 		glUniform1f(loc.metersPerPixel, metersPerPixel);
 		const double seconds = std::fmod(std::chrono::duration<double>(std::chrono::steady_clock::now() - startTime).count(), kTimeWrapSeconds);
 		glUniform1f(loc.time, static_cast<float>(seconds));
@@ -673,40 +723,20 @@ namespace worldview {
 		quadVAO.bind();
 
 		// Each chunk shades only the pixels of the box the bound holds of it in view, so ground under
-		// the cover's opaque fill costs no fragments. The box is rounded out to whole framebuffer
-		// pixels and a pixel more, so a pixel the bound's edge crosses is always shaded.
+		// the cover's opaque fill costs no fragments.
 		glEnable(GL_SCISSOR_TEST);
-		const float scale = pixelsPerMeterValue * camera.zoom();
-		const float scaleX = viewportWidth > 0 ? static_cast<float>(framebufferWidth) / static_cast<float>(viewportWidth) : 1.0F;
-		const float scaleY = viewportHeight > 0 ? static_cast<float>(framebufferHeight) / static_cast<float>(viewportHeight) : 1.0F;
 
 		for (const world::Chunk* chunk : visibleChunks) {
 			if (!chunk->isReady()) {
 				continue;
 			}
 
-			world::WorldPosition origin = chunk->coordinate().origin();
-			const std::optional<assets::VisibleBounds> shown = drawBound.within(
-				{std::max(origin.x, visibleRect.x),
-				 std::min(origin.x + world::kChunkWorldSize, visibleRect.x + visibleRect.width),
-				 std::max(origin.y, visibleRect.y),
-				 std::min(origin.y + world::kChunkWorldSize, visibleRect.y + visibleRect.height)}
-			);
-			if (!shown.has_value() || shown->minX >= shown->maxX || shown->minY >= shown->maxY) {
+			const std::optional<ChunkDraw> draw = chunkDraw(frame, chunk->coordinate(), drawBound, framebufferWidth, framebufferHeight);
+			if (!draw.has_value()) {
 				continue;
 			}
-			const float left = ((shown->minX - camera.position().x) * scale + static_cast<float>(viewportWidth) * 0.5F) * scaleX;
-			const float right = ((shown->maxX - camera.position().x) * scale + static_cast<float>(viewportWidth) * 0.5F) * scaleX;
-			const float top = ((shown->minY - camera.position().y) * scale + static_cast<float>(viewportHeight) * 0.5F) * scaleY;
-			const float bottom = ((shown->maxY - camera.position().y) * scale + static_cast<float>(viewportHeight) * 0.5F) * scaleY;
-			const int	scissorLeft = std::max(0, static_cast<int>(std::floor(left)) - 1);
-			const int	scissorRight = std::min(framebufferWidth, static_cast<int>(std::ceil(right)) + 1);
-			const int	scissorTop = std::max(0, static_cast<int>(std::floor(top)) - 1);
-			const int	scissorBottom = std::min(framebufferHeight, static_cast<int>(std::ceil(bottom)) + 1);
-			if (scissorRight <= scissorLeft || scissorBottom <= scissorTop) {
-				continue;
-			}
-			glScissor(scissorLeft, framebufferHeight - scissorBottom, scissorRight - scissorLeft, scissorBottom - scissorTop);
+			const assets::VisibleBounds& shown = draw->shown;
+			glScissor(draw->scissor.x, framebufferHeight - draw->scissor.w, draw->scissor.z - draw->scissor.x, draw->scissor.w - draw->scissor.y);
 
 			const ChunkTextures& entry = ensureTextures(*chunk);
 			bindUnit(kUnitTileData, entry.tileData.handle());
@@ -714,7 +744,8 @@ namespace worldview {
 			bindWater(entry);
 
 			world::ChunkCoordinate coord = chunk->coordinate();
-			glUniform2f(loc.chunkOrigin, origin.x, origin.y);
+			glUniform2f(loc.chunkOrigin, draw->origin.x, draw->origin.y);
+			glUniform2f(loc.cameraPos, draw->cameraPosition.x, draw->cameraPosition.y);
 			glUniform1f(loc.chunkWorldSize, world::kChunkWorldSize);
 			const LandWarpOrigin warp = landWarpOrigin(grid, coord, warpWavelengthM.x, warpWavelengthM.y);
 			glUniform4iv(loc.landWarpCell, 1, glm::value_ptr(warp.cell));
@@ -734,7 +765,7 @@ namespace worldview {
 			lastChunks++;
 
 			// Tiles shaded, for metrics: the box the chunk was cut to, in tiles
-			lastTiles += static_cast<uint32_t>(std::ceil(shown->maxX - shown->minX) * std::ceil(shown->maxY - shown->minY));
+			lastTiles += static_cast<uint32_t>(std::ceil(shown.maxX - shown.minX) * std::ceil(shown.maxY - shown.minY));
 		}
 		glDisable(GL_SCISSOR_TEST);
 

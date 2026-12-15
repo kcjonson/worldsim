@@ -60,7 +60,7 @@ namespace worldview {
 		// ascending by ground-contact anchorY, then emitted in that order so
 		// submission order == depth order (larger anchorY drawn later / in front).
 		// The floors, the walls, and the uprights spend one upload budget.
-		const std::span<const std::span<const assets::Upright>> wallStrips = walls.beginFrame({
+		const std::span<const assets::WallStretch> wallStrips = walls.beginFrame({
 			.frame = frame,
 			.uploads = uploads,
 		});

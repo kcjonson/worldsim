@@ -105,7 +105,7 @@ namespace assets {
 		}
 	} // namespace
 
-	void WorldDepthGather::gather(const RenderContext& ctx, std::span<const std::span<const Upright>> wallStretches, std::vector<DepthSortItem>& out) {
+	void WorldDepthGather::gather(const RenderContext& ctx, std::span<const WallStretch> wallStretches, std::vector<DepthSortItem>& out) {
 		out.clear();
 		++frame;
 		// Padded by the farthest any template draws from its origin: statics and dynamic entities
@@ -195,16 +195,15 @@ namespace assets {
 		// dynamic entities. The stretches are merged among themselves first, so the walls are one stretch of
 		// the stream however many graphs are in view.
 		stripUprights = 0;
-		const glm::vec2 wallOrigin = ctx.frame.playOrigin(); // walls are in the play frame until their views move
-		const size_t	wallSegment = segmentEnds.size();
-		for (const std::span<const Upright>& stretch : wallStretches) {
-			if (stretch.empty()) {
+		const size_t wallSegment = segmentEnds.size();
+		for (const WallStretch& stretch : wallStretches) {
+			if (stretch.uprights.empty()) {
 				continue;
 			}
-			for (const Upright& strip : stretch) {
-				out.push_back({strip.anchorY + wallOrigin.y, &strip, wallOrigin});
+			for (const Upright& strip : stretch.uprights) {
+				out.push_back({strip.anchorY + stretch.origin.y, &strip, stretch.origin});
 			}
-			stripUprights += static_cast<uint32_t>(stretch.size());
+			stripUprights += static_cast<uint32_t>(stretch.uprights.size());
 			segmentEnds.push_back(out.size());
 		}
 		mergeFrom(wallSegment);
