@@ -23,6 +23,7 @@ namespace ecs {
 	[[nodiscard]] world::WorldPoint playFramePoint(glm::vec2 meters);
 	[[nodiscard]] world::WorldPoint playFramePoint(geometry::Vec2i64 millimeters);
 	[[nodiscard]] glm::vec2			playFrameMeters(world::WorldPoint point);
+	[[nodiscard]] geometry::Vec2i64 playFrameMillimeters(world::WorldPoint point); // nearest, ties up
 
 	// Sets the entity's Location and, in the same call, its Position to the Location's play-frame value, adding
 	// either one the entity lacks.

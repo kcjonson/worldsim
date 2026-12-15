@@ -1578,8 +1578,10 @@ namespace world_sim {
 			// The opening tool's catch at the camera's zoom, as the tool snaps.
 			const float pixelsPerMeter = m_ctx.camera != nullptr ? m_ctx.pixelsPerMeter * m_ctx.camera->zoom() : assets::kSnapTuningPixelsPerMeter;
 			const assets::SnappingConfig   snapping = assets::snappingAtScale(registry.snapping(), pixelsPerMeter);
-			const construction::SnapEngine snap(snapping, constructionWorld);
-			const auto					   os = snap.snapOpening(pts.front(), typeDef->widthMeters);
+			const world::WorldPoint		   at = ecs::playFramePoint(glm::vec2{pts.front().x, pts.front().y});
+			const construction::ToolFrame  frame = construction::ToolFrame::at(at);
+			const construction::SnapEngine snap(snapping, constructionWorld, frame);
+			const auto					   os = snap.snapOpening(frame.meters(at), typeDef->widthMeters);
 			if (!os.valid) {
 				return refuse("opening: no wall near pt that can hold a " + type);
 			}

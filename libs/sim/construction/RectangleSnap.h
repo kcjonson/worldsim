@@ -12,6 +12,7 @@
 
 #include "ConstructionWorld.h"
 #include "DrawingAids.h"
+#include "ToolFrame.h"
 
 #include <cedar/math/Types.h>
 #include <polygon/Polygon.h>
@@ -42,6 +43,7 @@ namespace construction {
 	/// placed, from which the second corner's sides round; none while placing the first.
 	[[nodiscard]] RectangleCornerSnap snapRectangleCorner(
 		const ConstructionWorld&		  world,
+		const ToolFrame&				  frame,
 		const assets::SnappingConfig&	  snapping,
 		const DrawingAids&				  aids,
 		::cedar::Vec2				  cursor,
@@ -50,7 +52,7 @@ namespace construction {
 	);
 
 	struct RectangleShape {
-		geometry::Ring ring;				 // (left, bottom) first, counter-clockwise, millimetres
+		geometry::Ring ring;				 // (left, bottom) first, counter-clockwise, stored millimetres
 		float		   widthMeters = 0.0F;	 // along x
 		float		   depthMeters = 0.0F;	 // along y
 		std::string	   label;				 // "4 m x 3 m"
@@ -60,6 +62,6 @@ namespace construction {
 	/// either side is not longer than 1 mm. The label rounds each side to the millimetre
 	/// and prints it without trailing zeros.
 	[[nodiscard]] std::optional<RectangleShape>
-	rectangleFromCorners(::cedar::Vec2 firstCorner, ::cedar::Vec2 secondCorner);
+	rectangleFromCorners(const ToolFrame& frame, ::cedar::Vec2 firstCorner, ::cedar::Vec2 secondCorner);
 
 } // namespace construction

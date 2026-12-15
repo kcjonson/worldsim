@@ -1,6 +1,7 @@
 #include "RoomOverlay.h"
 
 #include <construction/RoomHitTest.h>
+#include <construction/ToolFrame.h>
 #include <core/Vec2i64.h>
 #include <ecs/EntityPosition.h>
 #include <cedar/primitives/Primitives.h>
@@ -44,10 +45,9 @@ namespace world_sim {
 			return std::nullopt;
 		}
 
-		// Same inversion the SelectionSystem uses: screen -> world meters, then
-		// quantize to the integer-mm grid the rings live on.
-		const auto world = ecs::playFrameMeters(camera->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter));
-		const auto clickMm = geometry::quantize(cedar::Vec2{world.x, world.y});
+		// The rings are play-frame millimetres until construction holds points: the pointer's point, there.
+		const geometry::Vec2i64 clickMm =
+			ecs::playFrameMillimeters(camera->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter));
 
 		std::vector<construction::RoomHitCandidate> candidates;
 		candidates.reserve(roomDetection->rooms().size());
@@ -75,9 +75,8 @@ namespace world_sim {
 				continue;
 			}
 
-			// Relative to the ring's first vertex, which only keeps the tessellator's input
-			// small; each frame the origin is added back in float before projecting, so
-			// on-screen precision is no better than the outline's. The ring is CCW and
+			// Relative to the ring's first vertex, which keeps the tessellator's input small and
+			// the mesh in a frame at that vertex, where it is projected. The ring is CCW and
 			// every hole CW, so the nonzero rule cuts the holes out; the camera projection
 			// is affine, so the triangles stay valid on screen.
 			fill.origin = room.ring.front();
@@ -110,8 +109,7 @@ namespace world_sim {
 		syncFills();
 
 		const auto project = [&](const geometry::Vec2i64& point) {
-			const auto world = geometry::dequantize(point);
-			return camera->worldToScreen(world.x, world.y, viewportW, viewportH, kPixelsPerMeter);
+			return camera->worldToScreen(ecs::playFramePoint(point), viewportW, viewportH, kPixelsPerMeter);
 		};
 
 		const auto& rooms = roomDetection->rooms();
@@ -133,13 +131,14 @@ namespace world_sim {
 
 			// The selected room gets a brighter tint at a higher z so it reads as picked.
 			if (fill.mesh.indices.size() >= 3) {
-				const auto originWorld = geometry::dequantize(fill.origin);
+				const construction::ToolFrame frame = construction::ToolFrame::at(ecs::playFramePoint(fill.origin));
+				const cedar::Vec2			  origin = frame.metersFloat(fill.origin);
 				screenPoints.clear();
 				screenPoints.reserve(fill.mesh.vertices.size());
 				for (const auto& vertex : fill.mesh.vertices) {
-					screenPoints.push_back(
-						camera->worldToScreen(originWorld.x + vertex.x, originWorld.y + vertex.y, viewportW, viewportH, kPixelsPerMeter)
-					);
+					screenPoints.push_back(camera->worldToScreen(
+						frame.point(cedar::Vec2{origin.x + vertex.x, origin.y + vertex.y}), viewportW, viewportH, kPixelsPerMeter
+					));
 				}
 				cedar::Primitives::drawTriangles(
 					cedar::Primitives::TrianglesArgs{

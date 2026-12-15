@@ -115,6 +115,7 @@ namespace {
 		world_sim::DrawingSettings		display;
 		assets::PreviewStyle			style;
 		world::WorldCamera				camera;
+		construction::ToolFrame			landingFrame = construction::ToolFrame::at(world::WorldPoint{});
 		float							closeRadiusMeters = 0.5F;
 		bool							canClose = false;
 		bool							willClose = false;
@@ -167,6 +168,7 @@ namespace {
 				.display = display,
 				.style = style,
 				.camera = camera,
+				.frame = landingFrame,
 				.viewportWidth = viewportWidth,
 				.viewportHeight = viewportHeight,
 				.uiScale = uiScale,
@@ -2929,7 +2931,7 @@ namespace {
 		void cornerAt(cedar::Vec2 snappedScreen, cedar::Vec2 towardFirstCorner = {-4.0F, -3.0F}) {
 			cursor = worldAt(snappedScreen);
 			points = {{cursor.x + towardFirstCorner.x, cursor.y + towardFirstCorner.y}};
-			sizeLabel = construction::rectangleFromCorners(points.front(), cursor)->label;
+			sizeLabel = construction::rectangleFromCorners(landingFrame, points.front(), cursor)->label;
 		}
 
 		// The two strokes of a cross centered on `center`, if the plan has them.

@@ -46,6 +46,7 @@ namespace construction {
 
 	RectangleCornerSnap snapRectangleCorner(
 		const ConstructionWorld&		  world,
+		const ToolFrame&				  frame,
 		const assets::SnappingConfig&	  snapping,
 		const DrawingAids&				  aids,
 		::cedar::Vec2				  cursor,
@@ -57,10 +58,10 @@ namespace construction {
 		}
 		// The freeform tool's own queries and radii, so both tools land on existing geometry alike, an
 		// exact tie included (the last of the equal hits).
-		if (const auto corner = nearestFoundationCorner(world, cursor, snapping.vertexSnapRadiusMeters)) {
+		if (const auto corner = nearestFoundationCorner(world, frame, cursor, snapping.vertexSnapRadiusMeters)) {
 			return {corner->point, RectangleSnapKind::Vertex};
 		}
-		if (const auto edge = nearestFoundationEdge(world, cursor, snapping.edgeSnapRadiusMeters)) {
+		if (const auto edge = nearestFoundationEdge(world, frame, cursor, snapping.edgeSnapRadiusMeters)) {
 			return {edge->point, RectangleSnapKind::Edge};
 		}
 		const double increment = static_cast<double>(snapping.lengthIncrementMeters);
@@ -76,7 +77,7 @@ namespace construction {
 		};
 	}
 
-	std::optional<RectangleShape> rectangleFromCorners(::cedar::Vec2 firstCorner, ::cedar::Vec2 secondCorner) {
+	std::optional<RectangleShape> rectangleFromCorners(const ToolFrame& frame, ::cedar::Vec2 firstCorner, ::cedar::Vec2 secondCorner) {
 		const double width = std::abs(static_cast<double>(secondCorner.x) - static_cast<double>(firstCorner.x));
 		const double depth = std::abs(static_cast<double>(secondCorner.y) - static_cast<double>(firstCorner.y));
 		if (!(width > kMinimumSideMeters && depth > kMinimumSideMeters)) {
@@ -89,10 +90,10 @@ namespace construction {
 
 		RectangleShape shape;
 		shape.ring = {
-			geometry::quantize({left, bottom}),
-			geometry::quantize({right, bottom}),
-			geometry::quantize({right, top}),
-			geometry::quantize({left, top}),
+			frame.stored(::cedar::Vec2{left, bottom}),
+			frame.stored(::cedar::Vec2{right, bottom}),
+			frame.stored(::cedar::Vec2{right, top}),
+			frame.stored(::cedar::Vec2{left, top}),
 		};
 		shape.widthMeters = static_cast<float>(width);
 		shape.depthMeters = static_cast<float>(depth);

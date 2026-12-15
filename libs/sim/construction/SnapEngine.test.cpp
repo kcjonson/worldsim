@@ -10,6 +10,7 @@
 
 #include <assets/ConstructionRegistry.h>
 #include <core/Vec2i64.h>
+#include <ecs/EntityPosition.h>
 #include <offset/WallOffset.h>
 #include <predicates/Predicates.h>
 
@@ -75,7 +76,7 @@ TEST(SnapEngine, InputBuiltFromATemporaryAidsSurvivesACopy) {
 	built.aids = DrawingAids{};
 	SnappingConfig	  cfg = defaults();
 	ConstructionWorld world;
-	SnapEngine		  engine(cfg, world);
+	SnapEngine		  engine(cfg, world, snap_test::landingFrame());
 	const auto		  r = engine.snap({{0.0F, 0.0F}}, {5.0F, 0.4F}, copy);
 	EXPECT_EQ(r.kind, SnapKind::Angle);
 }
@@ -83,7 +84,7 @@ TEST(SnapEngine, InputBuiltFromATemporaryAidsSurvivesACopy) {
 TEST(SnapEngine, FirstPointFreeWhenNoGeometry) {
 	SnappingConfig	  cfg = defaults();
 	ConstructionWorld world;
-	SnapEngine		  engine(cfg, world);
+	SnapEngine		  engine(cfg, world, snap_test::landingFrame());
 	auto			  r = engine.snap({}, {3.3F, 2.7F}, input(/*freeform=*/false));
 	EXPECT_EQ(r.kind, SnapKind::None);
 	EXPECT_FLOAT_EQ(r.point.x, 3.3F);
@@ -93,7 +94,7 @@ TEST(SnapEngine, FirstPointFreeWhenNoGeometry) {
 TEST(SnapEngine, AngleSnapsToAxis) {
 	SnappingConfig	  cfg = defaults();
 	ConstructionWorld world;
-	SnapEngine		  engine(cfg, world);
+	SnapEngine		  engine(cfg, world, snap_test::landingFrame());
 	// One point at origin; cursor near +x but a few degrees off. With no previous
 	// segment the reference is the +x axis, so it should snap to 0 deg.
 	std::vector<Vec2> points = {{0.0F, 0.0F}};
@@ -109,7 +110,7 @@ TEST(SnapEngine, AngleSnapsToAxis) {
 TEST(SnapEngine, GuideRightAngleOffPreviousSegment) {
 	SnappingConfig	  config = defaults();
 	ConstructionWorld world;
-	SnapEngine		  engine(config, world);
+	SnapEngine		  engine(config, world, snap_test::landingFrame());
 	// The 90-degree turn off the previous edge is the shape's perpendicular through the
 	// previous point, caught by angle (2.9 degrees off it as seen from (6, 0)).
 	std::vector<Vec2> points = {{0.0F, 0.0F}, {6.0F, 0.0F}};
@@ -125,7 +126,7 @@ TEST(SnapEngine, GuideRightAngleOffPreviousSegment) {
 TEST(SnapEngine, FreeformSuppressesGuidesAndAngleSteps) {
 	SnappingConfig	  config = defaults();
 	ConstructionWorld world;
-	SnapEngine		  engine(config, world);
+	SnapEngine		  engine(config, world, snap_test::landingFrame());
 	// One cursor on the north-south guide through the point, one a few degrees off +x that
 	// only the angle step takes. Freeform (Alt) leaves both raw.
 	const std::vector<Vec2>			points = {{0.0F, 0.0F}};
@@ -143,7 +144,7 @@ TEST(SnapEngine, FreeformSuppressesGuidesAndAngleSteps) {
 TEST(SnapEngine, OriginCloseWithinRadius) {
 	SnappingConfig	  cfg = defaults();
 	ConstructionWorld world;
-	SnapEngine		  engine(cfg, world);
+	SnapEngine		  engine(cfg, world, snap_test::landingFrame());
 	std::vector<Vec2> points = {{0.0F, 0.0F}, {5.0F, 0.0F}, {5.0F, 5.0F}};
 	// Cursor 0.3 m from origin, inside the 0.5 m close radius.
 	auto r = engine.snap(points, {0.3F, 0.0F}, input(/*freeform=*/false));
@@ -156,7 +157,7 @@ TEST(SnapEngine, OriginCloseWithinRadius) {
 TEST(SnapEngine, NoOriginCloseBeforeThreePoints) {
 	SnappingConfig	  config = defaults();
 	ConstructionWorld world;
-	SnapEngine		  engine(config, world);
+	SnapEngine		  engine(config, world, snap_test::landingFrame());
 	// The shape's first edge line catches it instead.
 	std::vector<Vec2> points = {{0.0F, 0.0F}, {6.0F, 0.0F}};
 	auto			  result = engine.snap(points, {0.3F, 0.2F}, input(/*freeform=*/false));
@@ -168,7 +169,7 @@ TEST(SnapEngine, NoOriginCloseBeforeThreePoints) {
 TEST(SnapEngine, OriginCloseRadiusOverrideEnlargesCatchRange) {
 	SnappingConfig	  cfg = defaults(); // originCloseRadius 0.5 m
 	ConstructionWorld world;
-	SnapEngine		  engine(cfg, world);
+	SnapEngine		  engine(cfg, world, snap_test::landingFrame());
 	std::vector<Vec2> points = {{0.0F, 0.0F}, {5.0F, 0.0F}, {5.0F, 5.0F}};
 	// 0.7 m from origin: outside the 0.5 m default, inside a 1.5 m override (the
 	// zoom-stable radius the foundation tool passes so closing stays reachable when
@@ -181,7 +182,7 @@ TEST(SnapEngine, OriginCloseRadiusOverrideEnlargesCatchRange) {
 TEST(SnapEngine, OriginCloseRadiusDefaultIgnoresOverride) {
 	SnappingConfig	  cfg = defaults();
 	ConstructionWorld world;
-	SnapEngine		  engine(cfg, world);
+	SnapEngine		  engine(cfg, world, snap_test::landingFrame());
 	std::vector<Vec2> points = {{0.0F, 0.0F}, {5.0F, 0.0F}, {5.0F, 5.0F}};
 	// Same 0.7 m cursor with no override (negative -> config 0.5 m): no close. Proves
 	// the wider radius is an explicit per-call override, not a silent global change.
@@ -196,7 +197,7 @@ TEST(SnapEngine, SnapsToExistingVertex) {
 	std::vector<Vec2> sq = {{0.0F, 0.0F}, {5.0F, 0.0F}, {5.0F, 5.0F}, {0.0F, 5.0F}};
 	ASSERT_TRUE(world.commitFoundation(sq, "Wood").ok());
 
-	SnapEngine engine(cfg, world);
+	SnapEngine engine(cfg, world, snap_test::landingFrame());
 	// Cursor 0.2 m from the (5,5) corner, inside the 0.4 m vertex radius. No
 	// in-progress points, so vertex snap wins.
 	auto r = engine.snap({}, {5.15F, 5.1F}, input(/*freeform=*/false));
@@ -211,7 +212,7 @@ TEST(SnapEngine, SnapsToExistingEdge) {
 	std::vector<Vec2> sq = {{0.0F, 0.0F}, {5.0F, 0.0F}, {5.0F, 5.0F}, {0.0F, 5.0F}};
 	ASSERT_TRUE(world.commitFoundation(sq, "Wood").ok());
 
-	SnapEngine engine(cfg, world);
+	SnapEngine engine(cfg, world, snap_test::landingFrame());
 	// Cursor just outside the bottom edge midpoint (y = -0.2), within 0.3 m edge
 	// radius but outside any vertex radius.
 	auto r = engine.snap({}, {2.5F, -0.2F}, input(/*freeform=*/false));
@@ -228,7 +229,7 @@ TEST(SnapEngine, SnapsToExistingEdge) {
 TEST(SnapEngine, GuideShapeLinesCrossAtSquareCorner) {
 	SnappingConfig	  config = defaults();
 	ConstructionWorld world;
-	SnapEngine		  engine(config, world);
+	SnapEngine		  engine(config, world, snap_test::landingFrame());
 	std::vector<Vec2> points = {{0.0F, 0.0F}, {6.0F, 0.0F}, {6.0F, 6.0F}};
 	auto			  result = engine.snap(points, {0.15F, 5.9F}, input());
 	EXPECT_EQ(result.kind, SnapKind::GuideCrossing);
@@ -242,7 +243,7 @@ TEST(SnapEngine, GuideShapeLinesCrossAtSquareCorner) {
 TEST(SnapEngine, GuideToleranceBoundary) {
 	SnappingConfig	  config = defaults(); // tolerance 0.3 m
 	ConstructionWorld world;
-	SnapEngine		  engine(config, world);
+	SnapEngine		  engine(config, world, snap_test::landingFrame());
 	// 0.35 m off the north-south line through the point: past the tolerance, so the angle step.
 	auto result = engine.snap({{0.0F, 0.0F}}, {0.35F, 5.0F}, input());
 	EXPECT_EQ(result.kind, SnapKind::Angle);
@@ -254,7 +255,7 @@ TEST(SnapEngine, GuideCommittedCornersFollowAlignToExisting) {
 	SnappingConfig	  config = defaults();
 	ConstructionWorld world;
 	ASSERT_TRUE(world.commitFoundation(std::vector<Vec2>{{3.0F, 10.0F}, {6.0F, 10.0F}, {6.0F, 12.0F}, {3.0F, 12.0F}}, "Wood").ok());
-	SnapEngine engine(config, world);
+	SnapEngine engine(config, world, snap_test::landingFrame());
 	auto	   result = engine.snap({}, {-2.0F, 10.2F}, input());
 	EXPECT_EQ(result.kind, SnapKind::GuideLine);
 	EXPECT_NEAR(result.point.x, -2.0F, 1e-4F);
@@ -268,7 +269,7 @@ TEST(SnapEngine, GuideRangeExcludesFarCorners) {
 	SnappingConfig	  config = defaults(); // guide range 8 m
 	ConstructionWorld world;
 	ASSERT_TRUE(world.commitFoundation(std::vector<Vec2>{{3.0F, 10.0F}, {6.0F, 10.0F}, {6.0F, 12.0F}, {3.0F, 12.0F}}, "Wood").ok());
-	SnapEngine engine(config, world);
+	SnapEngine engine(config, world, snap_test::landingFrame());
 	// The nearest corner, (3, 10), is 9 m away.
 	EXPECT_EQ(engine.snap({}, {-6.0F, 10.2F}, input()).kind, SnapKind::None);
 }
@@ -276,7 +277,7 @@ TEST(SnapEngine, GuideRangeExcludesFarCorners) {
 TEST(SnapEngine, AngleStepsOffFallsToRaw) {
 	SnappingConfig	  config = defaults();
 	ConstructionWorld world;
-	SnapEngine		  engine(config, world);
+	SnapEngine		  engine(config, world, snap_test::landingFrame());
 	// The AngleSnapsToAxis cursor, 5 degrees off +x: with angle steps off it stays raw.
 	std::vector<Vec2> points = {{0.0F, 0.0F}};
 	const Vec2		  cursor{5.0F * std::cos(0.0873F), 5.0F * std::sin(0.0873F)};
@@ -292,7 +293,7 @@ TEST(SnapEngine, AngleStepsOffFallsToRaw) {
 TEST(SnapEngine, WorldGuidesOffLeaveTheAngleStep) {
 	SnappingConfig	  config = defaults();
 	ConstructionWorld world;
-	SnapEngine		  engine(config, world);
+	SnapEngine		  engine(config, world, snap_test::landingFrame());
 	// 0.15 m off the north-south line through the only point: with the world guides off
 	// nothing else draws a line there, and the angle step takes it (90 degrees off +x,
 	// distance kept).
@@ -320,19 +321,19 @@ TEST(SnapEngine, NearestFoundationCornerAndEdgeNameTheirFoundation) {
 	const auto second = world.commitFoundation(std::vector<Vec2>{{10.0F, 0.0F}, {15.0F, 0.0F}, {15.0F, 5.0F}, {10.0F, 5.0F}}, "Wood");
 	ASSERT_TRUE(second.ok());
 
-	const auto corner = nearestFoundationCorner(world, {15.1F, 5.2F}, 0.4F);
+	const auto corner = nearestFoundationCorner(world, snap_test::landingFrame(), {15.1F, 5.2F}, 0.4F);
 	ASSERT_TRUE(corner.has_value());
 	EXPECT_EQ(corner->foundation, second.id);
 	EXPECT_EQ(geometry::quantize(corner->point), world.get(second.id)->ring[corner->vertexIndex]);
-	EXPECT_FALSE(nearestFoundationCorner(world, {7.5F, 2.5F}, 0.4F).has_value());
+	EXPECT_FALSE(nearestFoundationCorner(world, snap_test::landingFrame(), {7.5F, 2.5F}, 0.4F).has_value());
 
-	const auto edge = nearestFoundationEdge(world, {12.5F, -0.2F}, 0.3F);
+	const auto edge = nearestFoundationEdge(world, snap_test::landingFrame(), {12.5F, -0.2F}, 0.3F);
 	ASSERT_TRUE(edge.has_value());
 	EXPECT_EQ(edge->foundation, second.id);
 	EXPECT_NEAR(edge->point.x, 12.5F, 1e-4F);
 	EXPECT_NEAR(edge->point.y, 0.0F, 1e-4F);
 	EXPECT_NEAR(edge->distanceMeters, 0.2F, 1e-4F);
-	EXPECT_FALSE(nearestFoundationEdge(world, {7.5F, 2.5F}, 0.3F).has_value());
+	EXPECT_FALSE(nearestFoundationEdge(world, snap_test::landingFrame(), {7.5F, 2.5F}, 0.3F).has_value());
 }
 
 // --- Wall snapping --------------------------------------------------------
@@ -359,7 +360,7 @@ namespace {
 TEST(SnapEngine, WallSnapFirstPointFreeWhenNoGeometry) {
 	SnappingConfig	  cfg = defaults();
 	ConstructionWorld world;
-	SnapEngine		  engine(cfg, world);
+	SnapEngine		  engine(cfg, world, snap_test::landingFrame());
 	auto			  r = engine.snapWall({}, {3.3F, 7.1F}, wallInput(/*freeform=*/false, /*wallHalfThicknessMm=*/100));
 	EXPECT_EQ(r.kind, SnapKind::None);
 	EXPECT_FLOAT_EQ(r.point.x, 3.3F);
@@ -372,7 +373,7 @@ TEST(SnapEngine, WallSnapsToWallEndpoint) {
 	FoundationId	  host = kInvalidFoundation;
 	buildHostAndWall(world, host);
 
-	SnapEngine engine(cfg, world);
+	SnapEngine engine(cfg, world, snap_test::landingFrame());
 	// Cursor 0.2 m from the wall endpoint (8,2), inside the 0.4 m vertex radius.
 	auto r = engine.snapWall({}, {8.15F, 2.1F}, wallInput(/*freeform=*/false, /*wallHalfThicknessMm=*/100));
 	EXPECT_EQ(r.kind, SnapKind::WallEndpoint);
@@ -393,7 +394,7 @@ TEST(SnapEngine, WallEndpointBeatsFoundationVertex) {
 	ASSERT_TRUE(world.commitFoundation(sq, "Wood").ok());
 	ASSERT_TRUE(world.commitSegment(mm(0.0F, 0.0F), mm(5.0F, 3.0F), "Wood", "Standard", 1, world.version()).ok());
 
-	SnapEngine engine(cfg, world);
+	SnapEngine engine(cfg, world, snap_test::landingFrame());
 	auto	   r = engine.snapWall({}, {0.1F, 0.1F}, wallInput(/*freeform=*/false, /*wallHalfThicknessMm=*/100));
 	EXPECT_EQ(r.kind, SnapKind::WallEndpoint);
 	EXPECT_FLOAT_EQ(r.point.x, 0.0F);
@@ -406,7 +407,7 @@ TEST(SnapEngine, WallSnapsToFoundationVertexWhenNoWallNear) {
 	FoundationId	  host = kInvalidFoundation;
 	buildHostAndWall(world, host); // wall is at y=2, far from the (10,10) corner
 
-	SnapEngine engine(cfg, world);
+	SnapEngine engine(cfg, world, snap_test::landingFrame());
 	// Cursor near the (10,10) foundation corner, no wall vertex within radius. The
 	// wall tool insets the corner to the outer-face-flush miter (inward by the
 	// 0.1 m half-thickness plus a small safety bias), so the snapped centerline sits
@@ -427,7 +428,7 @@ TEST(SnapEngine, WallSnapsToPointOnWallSegment) {
 	FoundationId	  host = kInvalidFoundation;
 	buildHostAndWall(world, host); // wall (2,2)->(8,2)
 
-	SnapEngine engine(cfg, world);
+	SnapEngine engine(cfg, world, snap_test::landingFrame());
 	// Cursor 0.2 m off the wall midpoint (5,2), within edge radius, far from both
 	// endpoints and from any foundation vertex/edge. T-junction target.
 	auto r = engine.snapWall({}, {5.0F, 2.2F}, wallInput(/*freeform=*/false, /*wallHalfThicknessMm=*/100));
@@ -445,7 +446,7 @@ TEST(SnapEngine, WallSegmentEndpointDoesNotReportTJunction) {
 	FoundationId	  host = kInvalidFoundation;
 	buildHostAndWall(world, host); // wall (2,2)->(8,2)
 
-	SnapEngine engine(cfg, world);
+	SnapEngine engine(cfg, world, snap_test::landingFrame());
 	// Cursor just past the (8,2) endpoint along the wall's axis (8.2,2): beyond the
 	// 0.4 m vertex radius (0.2 m away, in radius -> would be an endpoint hit), so
 	// move it OUTSIDE the vertex radius but still within edge radius of the segment's
@@ -463,7 +464,7 @@ TEST(SnapEngine, WallSegmentMidSpanReportsTJunction) {
 	FoundationId	  host = kInvalidFoundation;
 	buildHostAndWall(world, host); // wall (2,2)->(8,2)
 
-	SnapEngine engine(cfg, world);
+	SnapEngine engine(cfg, world, snap_test::landingFrame());
 	// Mid-span (5,2), perpendicular foot strictly interior: a genuine T-junction.
 	auto r = engine.snapWall({}, {5.0F, 2.25F}, wallInput(/*freeform=*/false, /*wallHalfThicknessMm=*/100));
 	EXPECT_EQ(r.kind, SnapKind::WallSegment);
@@ -479,7 +480,7 @@ TEST(SnapEngine, WallVertexBeatsPointOnSegment) {
 	FoundationId	  host = kInvalidFoundation;
 	buildHostAndWall(world, host); // endpoints (2,2) and (8,2)
 
-	SnapEngine engine(cfg, world);
+	SnapEngine engine(cfg, world, snap_test::landingFrame());
 	// Near the (2,2) endpoint: both a wall-vertex and a point-on-segment target are
 	// in range, the endpoint must win.
 	auto r = engine.snapWall({}, {2.1F, 2.1F}, wallInput(/*freeform=*/false, /*wallHalfThicknessMm=*/100));
@@ -491,7 +492,7 @@ TEST(SnapEngine, WallVertexBeatsPointOnSegment) {
 TEST(SnapEngine, WallGuideRightAngleOffPreviousChainPoint) {
 	SnappingConfig	  config = defaults();
 	ConstructionWorld world; // empty: only the chain's own lines
-	SnapEngine		  engine(config, world);
+	SnapEngine		  engine(config, world, snap_test::landingFrame());
 	// Chain heading +y; a cursor heading +x 0.8 m off the corner's east-west line, 5.7
 	// degrees off it as seen from the corner, is caught by angle on the chain's
 	// perpendicular: a 90-degree turn flat off the corner.
@@ -507,7 +508,7 @@ TEST(SnapEngine, WallGuideRightAngleOffPreviousChainPoint) {
 TEST(SnapEngine, WallFreeformSuppressesGuidesAndAngleSteps) {
 	SnappingConfig	  config = defaults();
 	ConstructionWorld world;
-	SnapEngine		  engine(config, world);
+	SnapEngine		  engine(config, world, snap_test::landingFrame());
 	// As FreeformSuppressesGuidesAndAngleSteps, for the wall tool.
 	const std::vector<Vec2>			points = {{1.0F, 1.0F}};
 	const std::pair<Vec2, SnapKind> cases[] = {{{1.2F, 6.0F}, SnapKind::GuideLine}, {{6.0F, 1.44F}, SnapKind::Angle}};
@@ -537,7 +538,7 @@ TEST(SnapEngine, WallChainStartedOnAFoundationEdgeSnapsBackToItsFirstPoint) {
 	ConstructionWorld world;
 	std::vector<Vec2> sq = {{0.0F, 0.0F}, {10.0F, 0.0F}, {10.0F, 10.0F}, {0.0F, 10.0F}};
 	ASSERT_TRUE(world.commitFoundation(sq, "Wood").ok());
-	SnapEngine engine(cfg, world);
+	SnapEngine engine(cfg, world, snap_test::landingFrame());
 
 	const SnapResult start = engine.snapWall({}, {5.0F, -0.2F}, wallInput(/*freeform=*/false, /*wallHalfThicknessMm=*/100));
 	ASSERT_EQ(start.kind, SnapKind::Edge);
@@ -550,19 +551,19 @@ TEST(SnapEngine, WallChainStartedOnAFoundationEdgeSnapsBackToItsFirstPoint) {
 	EXPECT_TRUE(r.closesShape());
 	EXPECT_EQ(r.point.x, chain.front().x);
 	EXPECT_EQ(r.point.y, chain.front().y);
-	EXPECT_TRUE(closesWallChain(chain, r.point));
+	EXPECT_TRUE(closesWallChain(snap_test::stored(chain), snap_test::stored(r.point)));
 }
 
 TEST(SnapEngine, WallOriginCloseHonorsTheRadius) {
 	SnappingConfig			cfg = defaults(); // originCloseRadius 0.5 m
 	ConstructionWorld		world;
-	SnapEngine				engine(cfg, world);
+	SnapEngine				engine(cfg, world, snap_test::landingFrame());
 	const std::vector<Vec2> chain = chainFrom({2.0F, 2.0F});
 	// 0.6 m off in x, 0.4 m off in y: outside the radius and both axis locks.
 	const Vec2		 cursor{2.6F, 1.6F};
 	const SnapResult outside = engine.snapWall(chain, cursor, wallInput(/*freeform=*/false, /*wallHalfThicknessMm=*/100));
 	EXPECT_NE(outside.kind, SnapKind::Origin);
-	EXPECT_FALSE(closesWallChain(chain, outside.point));
+	EXPECT_FALSE(closesWallChain(snap_test::stored(chain), snap_test::stored(outside.point)));
 	// The wall tool passes its zoom-stable radius, as the foundation tool does.
 	const SnapResult enlarged =
 		engine.snapWall(chain, cursor, wallInput(/*freeform=*/false, /*wallHalfThicknessMm=*/100, /*originCloseRadiusMeters=*/1.0F));
@@ -572,7 +573,7 @@ TEST(SnapEngine, WallOriginCloseHonorsTheRadius) {
 TEST(SnapEngine, WallNoOriginCloseBeforeMinClosingPoints) {
 	SnappingConfig	  cfg = defaults();
 	ConstructionWorld world;
-	SnapEngine		  engine(cfg, world);
+	SnapEngine		  engine(cfg, world, snap_test::landingFrame());
 	// 0.35 m from the first point: inside the radius, outside the X axis lock.
 	const std::vector<Vec2> chain = {{2.0F, 2.0F}, {6.0F, 2.0F}};
 	ASSERT_LT(chain.size(), kMinClosingWallChainPoints);
@@ -584,14 +585,14 @@ TEST(SnapEngine, WallNoOriginCloseBeforeMinClosingPoints) {
 TEST(SnapEngine, WallFreeformSkipsOriginClose) {
 	SnappingConfig			cfg = defaults();
 	ConstructionWorld		world;
-	SnapEngine				engine(cfg, world);
+	SnapEngine				engine(cfg, world, snap_test::landingFrame());
 	const std::vector<Vec2> chain = chainFrom({2.0F, 2.0F});
 	const Vec2				cursor{2.35F, 2.1F};
 	ASSERT_LT(dist(cursor, chain.front()), cfg.originCloseRadiusMeters);
 	const SnapResult r = engine.snapWall(chain, cursor, wallInput(/*freeform=*/true, /*wallHalfThicknessMm=*/100));
 	EXPECT_NE(r.kind, SnapKind::Origin);
 	EXPECT_FALSE(r.closesShape());
-	EXPECT_FALSE(closesWallChain(chain, r.point));
+	EXPECT_FALSE(closesWallChain(snap_test::stored(chain), snap_test::stored(r.point)));
 	EXPECT_EQ(r.point.x, cursor.x);
 	EXPECT_EQ(r.point.y, cursor.y);
 }
@@ -599,7 +600,7 @@ TEST(SnapEngine, WallFreeformSkipsOriginClose) {
 TEST(SnapEngine, FoundationOriginCloseIgnoresFreeform) {
 	SnappingConfig			cfg = defaults();
 	ConstructionWorld		world;
-	SnapEngine				engine(cfg, world);
+	SnapEngine				engine(cfg, world, snap_test::landingFrame());
 	const std::vector<Vec2> points = {{0.0F, 0.0F}, {5.0F, 0.0F}, {5.0F, 5.0F}};
 	EXPECT_EQ(engine.snap(points, {0.3F, 0.0F}, input(/*freeform=*/true)).kind, SnapKind::Origin);
 	EXPECT_EQ(engine.snap(points, {0.3F, 0.0F}, input(/*freeform=*/false)).kind, SnapKind::Origin);
@@ -610,7 +611,7 @@ TEST(SnapEngine, WallOriginCloseBeatsFoundationVertex) {
 	ConstructionWorld world;
 	std::vector<Vec2> sq = {{0.0F, 0.0F}, {10.0F, 0.0F}, {10.0F, 10.0F}, {0.0F, 10.0F}};
 	ASSERT_TRUE(world.commitFoundation(sq, "Wood").ok());
-	SnapEngine engine(cfg, world);
+	SnapEngine engine(cfg, world, snap_test::landingFrame());
 	// The cursor is 0.35 m from both the (0,0) corner and the first point.
 	const std::vector<Vec2> chain = chainFrom({0.5F, 0.5F});
 	const SnapResult		r = engine.snapWall(chain, {0.25F, 0.25F}, wallInput(/*freeform=*/false, /*wallHalfThicknessMm=*/100));
@@ -624,7 +625,7 @@ TEST(SnapEngine, WallOriginCloseBeatsWallEndpointAndSegment) {
 	ConstructionWorld world;
 	FoundationId	  host = kInvalidFoundation;
 	buildHostAndWall(world, host); // wall (2,2)->(8,2)
-	SnapEngine engine(cfg, world);
+	SnapEngine engine(cfg, world, snap_test::landingFrame());
 
 	// 0.25 m from the (2,2) endpoint and from the first point.
 	const std::vector<Vec2> nearEndpoint = chainFrom({2.4F, 2.3F});
@@ -650,7 +651,7 @@ TEST(SnapEngine, WallSnapInsetsFromFoundationEdge) {
 	auto			  f = world.commitFoundation(sq, "Wood");
 	ASSERT_TRUE(f.ok());
 
-	SnapEngine engine(cfg, world);
+	SnapEngine engine(cfg, world, snap_test::landingFrame());
 	// Cursor 0.2 m below the bottom-edge midpoint, within edge radius and far from
 	// corners. The wall snap insets inward (+y) by ~0.1 m so the band sits ON the
 	// foundation, instead of landing the centerline on the perimeter (y = 0).
@@ -668,7 +669,7 @@ TEST(SnapEngine, WallSnapZeroThicknessDoesNotInset) {
 	std::vector<Vec2> sq = {{0.0F, 0.0F}, {10.0F, 0.0F}, {10.0F, 10.0F}, {0.0F, 10.0F}};
 	ASSERT_TRUE(world.commitFoundation(sq, "Wood").ok());
 
-	SnapEngine engine(cfg, world);
+	SnapEngine engine(cfg, world, snap_test::landingFrame());
 	// A zero-thickness preset has no band to keep inside, so the snap lands exactly on
 	// the edge (no inset) -- the degenerate case the validator accepts as on-boundary.
 	auto r = engine.snapWall({}, {5.0F, -0.2F}, wallInput(/*freeform=*/false, /*wallHalfThicknessMm=*/0));
@@ -774,7 +775,7 @@ TEST(SnapEngine, WallEndNearAFoundationCornerLandsFlushSoTheRoomCloses) {
 
 	for (const float pixelsPerMeter : {24.0F, 40.0F, 160.0F}) {
 		const SnappingConfig snapping = assets::snappingAtScale(defaults(), pixelsPerMeter);
-		const SnapEngine	 engine(snapping, built.world);
+		const SnapEngine	 engine(snapping, built.world, snap_test::landingFrame());
 		int					 shortOfFlush = 0;
 		for (int column = -30; column <= 30; ++column) {
 			for (int row = -30; row <= 30; ++row) {
@@ -805,7 +806,7 @@ TEST(SnapEngine, WallEndNearAFoundationCornerLandsFlushSoTheRoomCloses) {
 	// would catch the neighbour's 4.451 m, 5 cm past the inset corner. At the default view's
 	// 24 px/m, as scenario 20 draws it.
 	const SnappingConfig snapping = assets::snappingAtScale(defaults(), 24.0F);
-	const SnapEngine	 engine(snapping, built.world);
+	const SnapEngine	 engine(snapping, built.world, snap_test::landingFrame());
 	const SnapResult	 end = engine.snapWall(chain, {-33.085F, -16.175F}, everyAid);
 	EXPECT_LT(dist(end.point, farCorner), 0.001F);
 	EXPECT_NEAR(dist(chain[1], end.point), 4.3967F, 0.0005F);
@@ -824,11 +825,11 @@ TEST(SnapEngine, WallEndNearAFoundationCornerLandsFlushSoTheRoomCloses) {
 			.commitSegment(geometry::quantize(firstCorner), geometry::quantize(lastCorner), "Wood", "Standard", host, built.world.version())
 			.ok()
 	);
-	const SnapResult closing = SnapEngine(snapping, built.world).snapWall({lastCorner}, {farCorner.x - 0.1F, farCorner.y}, everyAid);
+	const SnapResult closing = SnapEngine(snapping, built.world, snap_test::landingFrame()).snapWall({lastCorner}, {farCorner.x - 0.1F, farCorner.y}, everyAid);
 	EXPECT_EQ(closing.kind, SnapKind::WallEndpoint);
 	const assets::ConstraintConfig constraints;
 	const ConstructionValidator	   validator(constraints, built.world);
-	EXPECT_TRUE(validator.validateWallPoint({lastCorner}, closing.point, presetOfHalfThickness(kHalfThicknessMm), host).ok());
+	EXPECT_TRUE(validator.validateWallPoint(snap_test::stored(std::vector<Vec2>{lastCorner}), snap_test::stored(closing.point), presetOfHalfThickness(kHalfThicknessMm), host).ok());
 }
 
 // Where a point lands in an edge's band, it goes to the inset line: 2 mm short of flush, 0.2 m from
@@ -845,7 +846,7 @@ TEST(SnapEngine, WallEndInAnEdgeBandGoesToTheInsetLine) {
 		const auto&					   ring = built.world.get(host)->ring;
 		const Vec2					   start = insetCornerAt(ring, 0.0, 0.0, kHalfThicknessMm);
 		const Vec2					   corner = insetCornerAt(ring, 4.602, 0.0, kHalfThicknessMm);
-		const SnapEngine			   engine(snapping, built.world);
+		const SnapEngine			   engine(snapping, built.world, snap_test::landingFrame());
 		const SnapInput				   aids = wallAids(kAngleAndRounding, kHalfThicknessMm);
 		const assets::ConstraintConfig constraints;
 		const ConstructionValidator	   validator(constraints, built.world);
@@ -869,7 +870,7 @@ TEST(SnapEngine, WallEndInAnEdgeBandGoesToTheInsetLine) {
 		const std::uint64_t version = built.world.version();
 		ASSERT_TRUE(built.world.commitSegment(geometry::quantize(start), geometry::quantize(pastFlush.point), "Wood", "Standard", host, version).ok());
 		const Vec2 farCorner = insetCornerAt(ring, 4.602, 3.0, kHalfThicknessMm);
-		EXPECT_TRUE(validator.validateWallPoint({farCorner}, corner, presetOfHalfThickness(kHalfThicknessMm), host).ok());
+		EXPECT_TRUE(validator.validateWallPoint(snap_test::stored(std::vector<Vec2>{farCorner}), snap_test::stored(corner), presetOfHalfThickness(kHalfThicknessMm), host).ok());
 	}
 	{
 		// The 30 degree corner at (6, 0): its inset corner is 0.567 m in along the bottom edge.
@@ -879,7 +880,7 @@ TEST(SnapEngine, WallEndInAnEdgeBandGoesToTheInsetLine) {
 		const auto&			   ring = built.world.get(host)->ring;
 		const Vec2			   start = insetCornerAt(ring, 0.0, 0.0, kHeavyHalfThicknessMm);
 		const Vec2			   corner = insetCornerAt(ring, 6.0, 0.0, kHeavyHalfThicknessMm);
-		const SnapEngine	   engine(snapping, built.world);
+		const SnapEngine	   engine(snapping, built.world, snap_test::landingFrame());
 		const assets::ConstraintConfig constraints;
 		const ConstructionValidator	   validator(constraints, built.world);
 		const SnapInput				   aids = wallAids(kAngleAndRounding, kHeavyHalfThicknessMm);
@@ -887,7 +888,7 @@ TEST(SnapEngine, WallEndInAnEdgeBandGoesToTheInsetLine) {
 		// A rounded 5.3 m lands 0.010 m short of the hypotenuse's inset line.
 		const SnapResult rounded = engine.snapWall({start}, {5.5F, start.y}, aids);
 		EXPECT_LT(dist(rounded.point, corner), 0.0005F) << rounded.point.x << ", " << rounded.point.y;
-		EXPECT_TRUE(validator.validateWallPoint({start}, rounded.point, presetOfHalfThickness(kHeavyHalfThicknessMm), host).ok());
+		EXPECT_TRUE(validator.validateWallPoint(snap_test::stored(std::vector<Vec2>{start}), snap_test::stored(rounded.point), presetOfHalfThickness(kHeavyHalfThicknessMm), host).ok());
 
 		// A rounded 4.8 m lands 0.392 m from the hypotenuse; coming in at 30 degrees, the end face's near
 		// corner is 0.262 m from it, inside a flush wall's 0.302. It slides out 0.481 m.
@@ -905,7 +906,7 @@ TEST(SnapEngine, WallEndInAnEdgeBandGoesToTheInsetLine) {
 		// the 0.567 m reach a 30 degree corner sets.
 		SnappingConfig edgeOnly = snapping;
 		edgeOnly.vertexSnapRadiusMeters = 0.001F;
-		const SnapResult nearReach = SnapEngine(edgeOnly, built.world).snapWall({start}, {5.99F, 0.0F}, aids);
+		const SnapResult nearReach = SnapEngine(edgeOnly, built.world, snap_test::landingFrame()).snapWall({start}, {5.99F, 0.0F}, aids);
 		EXPECT_EQ(nearReach.kind, SnapKind::Edge);
 		EXPECT_LT(dist(nearReach.point, corner), 0.0005F) << nearReach.point.x << ", " << nearReach.point.y;
 	}
@@ -917,7 +918,7 @@ TEST(SnapEngine, WallEndInAnEdgeBandGoesToTheInsetLine) {
 		snap_test::SnapWorld   built;
 		built.addFoundation({{0.0, 0.0}, {6.0, 0.0}, {6.0, 3.0}, {3.0, 3.0}, {3.0, 6.0}, {0.0, 6.0}});
 		const SnapResult result =
-			SnapEngine(snapping, built.world).snapWall({{3.1F, 0.05F}}, {3.1F, 2.92F}, wallAids(kAngleAndRounding, kHalfThicknessMm));
+			SnapEngine(snapping, built.world, snap_test::landingFrame()).snapWall({{3.1F, 0.05F}}, {3.1F, 2.92F}, wallAids(kAngleAndRounding, kHalfThicknessMm));
 		EXPECT_NEAR(result.point.x, 3.1F, 0.0005F);
 		EXPECT_NEAR(result.point.y, 2.898F, 0.0005F);
 	}
@@ -941,7 +942,7 @@ TEST(SnapEngine, WallEndInTwoBandsTakesTheOtherLineOrTheInsetCorner) {
 		const auto&		 ring = built.world.get(host)->ring;
 		const Vec2		 start = geometry::dequantize(outerFaceFlushCorner(ring, 0, kHalfThicknessMm));
 		const Vec2		 target = geometry::dequantize(outerFaceFlushCorner(ring, 3, kHalfThicknessMm));
-		const SnapEngine engine(assets::snappingAtScale(defaults(), 160.0F), built.world);
+		const SnapEngine engine(assets::snappingAtScale(defaults(), 160.0F), built.world, snap_test::landingFrame());
 		const ConstructionValidator validator(constraints, built.world);
 		int							crossings = 0;
 		for (int column = -15; column <= 15; ++column) {
@@ -954,7 +955,7 @@ TEST(SnapEngine, WallEndInTwoBandsTakesTheOtherLineOrTheInsetCorner) {
 				if (result.kind == SnapKind::GuideLine && result.guideCount == 1 && result.guides[0].source == GuideSource::NearbyStructure) {
 					++crossings;
 				}
-				EXPECT_TRUE(validator.validateWallPoint({start}, result.point, standard, host).ok())
+				EXPECT_TRUE(validator.validateWallPoint(snap_test::stored(std::vector<Vec2>{start}), snap_test::stored(result.point), standard, host).ok())
 					<< "pointer (" << pointer.x << ", " << pointer.y << ") lands at (" << result.point.x << ", " << result.point.y << ")";
 			}
 		}
@@ -973,7 +974,7 @@ TEST(SnapEngine, WallEndInTwoBandsTakesTheOtherLineOrTheInsetCorner) {
 		const Vec2			 inward{std::cos(slope), -std::sin(slope)};
 		const Vec2			 previous{end.x - inward.x * 3.0F, end.y - inward.y * 3.0F};
 		const Vec2			 pointer{end.x + inward.x * 0.004F, end.y + inward.y * 0.004F};
-		const SnapResult result = SnapEngine(assets::snappingAtScale(defaults(), 160.0F), built.world)
+		const SnapResult result = SnapEngine(assets::snappingAtScale(defaults(), 160.0F), built.world, snap_test::landingFrame())
 									  .snapWall({previous}, pointer, wallAids(DrawingAids{.roundLengths = true}, kHalfThicknessMm));
 		EXPECT_EQ(result.kind, SnapKind::Vertex);
 		EXPECT_LT(dist(result.point, corner), 0.0005F) << result.point.x << ", " << result.point.y;
@@ -1000,11 +1001,11 @@ TEST(SnapEngine, WallEndNoBandMoveFitsStillGoesOntoTheInsetLine) {
 		const FoundationId	 host = built.addFoundation({{0.0, 0.0}, {4.0, 0.0}, {4.0, 4.0}, {0.0, 4.0}});
 		const Vec2			 start{2.0F, 0.6F};
 		const SnapResult	 result =
-			SnapEngine(snapping, built.world).snapWall({start}, {2.0F, 0.09F}, wallAids(DrawingAids{.angleSteps = true}, kHalfThicknessMm));
+			SnapEngine(snapping, built.world, snap_test::landingFrame()).snapWall({start}, {2.0F, 0.09F}, wallAids(DrawingAids{.angleSteps = true}, kHalfThicknessMm));
 		EXPECT_EQ(result.kind, SnapKind::Edge);
 		EXPECT_NEAR(result.point.y, 0.102F, 0.0005F);
 		EXPECT_EQ(
-			ConstructionValidator(constraints, built.world).validateWallPoint({start}, result.point, standard, host).code,
+			ConstructionValidator(constraints, built.world).validateWallPoint(snap_test::stored(std::vector<Vec2>{start}), snap_test::stored(result.point), standard, host).code,
 			ValidationCode::SegmentTooShort
 		);
 	}
@@ -1017,11 +1018,11 @@ TEST(SnapEngine, WallEndNoBandMoveFitsStillGoesOntoTheInsetLine) {
 		const double		 angle = 2.0 * snap_test::kRadiansPerDegree;
 		const Vec2			 start{0.5F, static_cast<float>(0.08 + 5.0 * std::sin(angle))};
 		const Vec2			 pointer{static_cast<float>(0.5 + 5.0 * std::cos(angle)), 0.08F};
-		const SnapResult result = SnapEngine(snapping, built.world).snapWall({start}, pointer, wallAids(roundingOnly, kHalfThicknessMm));
+		const SnapResult result = SnapEngine(snapping, built.world, snap_test::landingFrame()).snapWall({start}, pointer, wallAids(roundingOnly, kHalfThicknessMm));
 		EXPECT_EQ(result.kind, SnapKind::Edge);
 		EXPECT_EQ(result.lengthSnap, LengthSnapKind::None);
 		EXPECT_LT(dist(result.point, {pointer.x, 0.102F}), 0.001F);
-		EXPECT_TRUE(ConstructionValidator(constraints, built.world).validateWallPoint({start}, result.point, standard, host).ok());
+		EXPECT_TRUE(ConstructionValidator(constraints, built.world).validateWallPoint(snap_test::stored(std::vector<Vec2>{start}), snap_test::stored(result.point), standard, host).ok());
 	}
 	{
 		// A foundation 0.8 degrees off the axes: the 0 degree angle step from its inset corner drifts into the
@@ -1032,10 +1033,10 @@ TEST(SnapEngine, WallEndNoBandMoveFitsStillGoesOntoTheInsetLine) {
 		const Vec2			 start = geometry::dequantize(outerFaceFlushCorner(built.world.get(host)->ring, 0, kHalfThicknessMm));
 		const Vec2			 pointer{start.x + 3.0F, start.y + 0.15F};
 		const SnapResult	 result =
-			SnapEngine(snapping, built.world).snapWall({start}, pointer, wallAids(DrawingAids{.angleSteps = true}, kHalfThicknessMm));
+			SnapEngine(snapping, built.world, snap_test::landingFrame()).snapWall({start}, pointer, wallAids(DrawingAids{.angleSteps = true}, kHalfThicknessMm));
 		EXPECT_EQ(result.kind, SnapKind::Edge);
 		EXPECT_GT(result.point.x, start.x + 2.9F);
-		EXPECT_TRUE(ConstructionValidator(constraints, built.world).validateWallPoint({start}, result.point, standard, host).ok());
+		EXPECT_TRUE(ConstructionValidator(constraints, built.world).validateWallPoint(snap_test::stored(std::vector<Vec2>{start}), snap_test::stored(result.point), standard, host).ok());
 	}
 	{
 		// A raw line along the bottom edge 0.08 m from it, past its edge catch: the end goes onto the inset line,
@@ -1043,11 +1044,11 @@ TEST(SnapEngine, WallEndNoBandMoveFitsStillGoesOntoTheInsetLine) {
 		snap_test::SnapWorld built;
 		const FoundationId	 host = built.addFoundation({{0.0, 0.0}, {8.0, 0.0}, {8.0, 4.0}, {0.0, 4.0}});
 		const SnapResult	 result =
-			SnapEngine(snapping, built.world).snapWall({{1.0F, 0.08F}}, {4.0F, 0.08F}, wallAids(roundingOnly, kHalfThicknessMm));
+			SnapEngine(snapping, built.world, snap_test::landingFrame()).snapWall({{1.0F, 0.08F}}, {4.0F, 0.08F}, wallAids(roundingOnly, kHalfThicknessMm));
 		EXPECT_NEAR(result.point.x, 4.0F, 0.0005F);
 		EXPECT_NEAR(result.point.y, 0.102F, 0.0005F);
 		EXPECT_EQ(
-			ConstructionValidator(constraints, built.world).validateWallPoint({{1.0F, 0.08F}}, result.point, standard, host).code,
+			ConstructionValidator(constraints, built.world).validateWallPoint(snap_test::stored({{1.0F, 0.08F}}), snap_test::stored(result.point), standard, host).code,
 			ValidationCode::NotContainedInHostFoundation
 		);
 	}
@@ -1063,7 +1064,7 @@ TEST(SnapEngine, WallEndOutsideTheInsetRingGoesOntoIt) {
 	SnappingConfig		   snapping = assets::snappingAtScale(defaults(), 160.0F);
 	snapping.vertexSnapRadiusMeters = 0.001F;
 	snapping.edgeSnapRadiusMeters = 0.001F;
-	const SnapEngine engine(snapping, built.world);
+	const SnapEngine engine(snapping, built.world, snap_test::landingFrame());
 	const SnapInput	 helpersOff = wallAids(DrawingAids{}, kHalfThicknessMm);
 	const Vec2		 corner = insetCornerAt(built.world.get(host)->ring, 4.0, 0.0, kHalfThicknessMm);
 
@@ -1089,7 +1090,7 @@ TEST(SnapEngine, WallEndOutsideTheInsetRingGoesOntoIt) {
 	// near it, the end goes onto it; deep in the tip, farther than the flush inset from the inset ring, it stays.
 	snap_test::SnapWorld triangle;
 	const FoundationId	 sharp = triangle.addFoundation({{0.0, 0.0}, {6.0, 0.0}, {0.0, 3.464}});
-	const SnapEngine	 sharpEngine(snapping, triangle.world);
+	const SnapEngine	 sharpEngine(snapping, triangle.world, snap_test::landingFrame());
 	const Vec2			 tipCorner = insetCornerAt(triangle.world.get(sharp)->ring, 6.0, 0.0, kHalfThicknessMm);
 	const SnapResult	 nearTheCorner = sharpEngine.snapWall({}, {tipCorner.x + 0.03F, tipCorner.y - 0.02F}, helpersOff);
 	EXPECT_EQ(nearTheCorner.kind, SnapKind::Vertex);
@@ -1224,7 +1225,7 @@ namespace {
 		for (const geometry::Ring& ring : {turnedU(), deepCut(), farOffT()}) {
 			snap_test::SnapWorld built;
 			built.addFoundation(ring);
-			const SnapEngine engine(snapping, built.world);
+			const SnapEngine engine(snapping, built.world, snap_test::landingFrame());
 			for (const std::int64_t halfThicknessMm : kSweptHalfThicknessesMm) {
 				visit(ring, engine, halfThicknessMm, insetRingOf(ring, halfThicknessMm));
 			}
@@ -1250,7 +1251,7 @@ TEST(SnapEngine, TheMoveOntoTheInsetRingNeverUnfitsAWallPastAnLsInnerCorner) {
 	snap_test::SnapWorld		   built;
 	const FoundationId			   host = built.addFoundation({{0.0, 0.0}, {6.0, 0.0}, {6.0, 3.0}, {3.0, 3.0}, {3.0, 6.0}, {0.0, 6.0}});
 	const geometry::Ring&		   ring = built.world.get(host)->ring;
-	const SnapEngine			   engine(catchesOutOfTheWay(), built.world);
+	const SnapEngine			   engine(catchesOutOfTheWay(), built.world, snap_test::landingFrame());
 	const SnapInput				   helpersOff = wallAids(DrawingAids{}, kHalfThicknessMm);
 	const assets::ConstraintConfig constraints;
 	const ConstructionValidator	   validator(constraints, built.world);
@@ -1258,7 +1259,7 @@ TEST(SnapEngine, TheMoveOntoTheInsetRingNeverUnfitsAWallPastAnLsInnerCorner) {
 	const Vec2		 previous{2.6F, 5.2F};
 	const Vec2		 pointer{3.3F, 0.05F};
 	const SnapResult result = engine.snapWall({previous}, pointer, helpersOff);
-	EXPECT_TRUE(validator.validateWallPoint({previous}, result.point, presetOfHalfThickness(kHalfThicknessMm), host).ok())
+	EXPECT_TRUE(validator.validateWallPoint(snap_test::stored(std::vector<Vec2>{previous}), snap_test::stored(result.point), presetOfHalfThickness(kHalfThicknessMm), host).ok())
 		<< result.point.x << ", " << result.point.y;
 	EXPECT_NEAR(result.point.y, 0.102F, 0.0005F);
 	EXPECT_LT(dist(result.point, pointer), 0.053F) << "5.2 cm back along its line";
@@ -1449,10 +1450,10 @@ TEST(SnapEngine, TheSettleAfterTheInsetRingMoveKeepsTheArrivingWallFitting) {
 		snap_test::SnapWorld built;
 		const FoundationId	 host = built.addFoundation(tried.outline);
 		const SnapResult	 result =
-			SnapEngine(snapping, built.world).snapWall({tried.previous}, tried.pointer, wallAids(DrawingAids{}, kHalfThicknessMm));
+			SnapEngine(snapping, built.world, snap_test::landingFrame()).snapWall({tried.previous}, tried.pointer, wallAids(DrawingAids{}, kHalfThicknessMm));
 		EXPECT_EQ(geometry::quantize(result.point), tried.lands) << result.point.x << ", " << result.point.y;
 		EXPECT_TRUE(ConstructionValidator(constraints, built.world)
-						.validateWallPoint({tried.previous}, result.point, presetOfHalfThickness(kHalfThicknessMm), host)
+						.validateWallPoint(snap_test::stored(std::vector<Vec2>{tried.previous}), snap_test::stored(result.point), presetOfHalfThickness(kHalfThicknessMm), host)
 						.ok());
 	}
 }
@@ -1466,7 +1467,7 @@ TEST(SnapEngine, AnEndBehindAnInnerCornerGoesOntoTheNearerInsetLine) {
 	snap_test::SnapWorld   built;
 	const FoundationId	   host = built.addFoundation({{0.0, 0.0}, {6.0, 0.0}, {6.0, 3.0}, {3.0, 3.0}, {3.0, 6.0}, {0.0, 6.0}});
 	const geometry::Ring&  ring = built.world.get(host)->ring;
-	const SnapEngine	   engine(catchesOutOfTheWay(), built.world);
+	const SnapEngine	   engine(catchesOutOfTheWay(), built.world, snap_test::landingFrame());
 	const SnapInput		   helpersOff = wallAids(DrawingAids{}, kHalfThicknessMm);
 
 	const SnapResult underTheLine = engine.snapWall({}, {2.95F, 2.905F}, helpersOff);
@@ -1537,11 +1538,11 @@ TEST(SnapEngine, AnEndIsNotSlidBackFartherThanTheBandMovesReach) {
 	const Vec2			 previous{82.32952880859375F, 138.1048126220703F};
 	const Vec2			 pointer{77.21487426757812F, 141.27455139160156F};
 	const SnapResult	 result =
-		SnapEngine(catchesOutOfTheWay(), built.world).snapWall({previous}, pointer, wallAids(DrawingAids{}, kHeavyHalfThicknessMm));
+		SnapEngine(catchesOutOfTheWay(), built.world, snap_test::landingFrame()).snapWall({previous}, pointer, wallAids(DrawingAids{}, kHeavyHalfThicknessMm));
 	EXPECT_EQ(result.kind, SnapKind::None);
 	EXPECT_EQ(geometry::quantize(result.point), geometry::quantize(pointer));
 	EXPECT_TRUE(ConstructionValidator(assets::ConstraintConfig{}, built.world)
-					.validateWallPoint({previous}, result.point, presetOfHalfThickness(kHeavyHalfThicknessMm), host)
+					.validateWallPoint(snap_test::stored(std::vector<Vec2>{previous}), snap_test::stored(result.point), presetOfHalfThickness(kHeavyHalfThicknessMm), host)
 					.ok());
 }
 
@@ -1557,7 +1558,7 @@ TEST(SnapEngine, AnEndTheInsetRingMovedJoinsTheWallEndBesideIt) {
 	ASSERT_TRUE(
 		built.world.commitSegment(geometry::quantize(start), geometry::quantize(wallEnd), "Wood", "Heavy", host, built.world.version()).ok()
 	);
-	const SnapResult result = SnapEngine(assets::snappingAtScale(defaults(), 160.0F), built.world)
+	const SnapResult result = SnapEngine(assets::snappingAtScale(defaults(), 160.0F), built.world, snap_test::landingFrame())
 								  .snapWall({}, {wallEnd.x + 0.11F, wallEnd.y - 0.02F}, wallAids(DrawingAids{}, kHeavyHalfThicknessMm));
 	EXPECT_EQ(result.kind, SnapKind::WallEndpoint);
 	EXPECT_EQ(geometry::quantize(result.point), geometry::quantize(wallEnd));
@@ -1579,6 +1580,9 @@ class WallRoomDrawing : public ::testing::Test {
 	// The Wood thickness preset every wall here is drawn at.
 	std::string preset = "Standard";
 
+	// The frame the tool draws in: the landing's, unless a test moves it to its room as the tool would.
+	ToolFrame frame = snap_test::landingFrame();
+
 	[[nodiscard]] const assets::ThicknessPreset& thickness() const { return *ConstructionRegistry::Get().getThicknessPreset("Wood", preset); }
 
 	[[nodiscard]] SnapInput aidsFor(const DrawingAids& aids) const {
@@ -1596,15 +1600,15 @@ class WallRoomDrawing : public ::testing::Test {
 	[[nodiscard]] std::optional<std::string>
 	refusal(ConstructionWorld& world, const std::vector<Vec2>& chain, Vec2 end, FoundationId host, bool commit) const {
 		const ConstructionValidator validator(ConstructionRegistry::Get().constraints(), world);
-		if (const ValidationResult point = validator.validateWallPoint(chain, end, thickness(), host); !point.ok()) {
+		if (const ValidationResult point = validator.validateWallPoint(frame.stored(chain), frame.stored(end), thickness(), host); !point.ok()) {
 			return "point refused, code " + std::to_string(static_cast<int>(point.code));
 		}
-		if (const ValidationResult segment = validator.validateWallSegment(chain.back(), end, thickness(), host); !segment.ok()) {
+		if (const ValidationResult segment = validator.validateWallSegment(frame.stored(chain.back()), frame.stored(end), thickness(), host); !segment.ok()) {
 			return "segment refused, code " + std::to_string(static_cast<int>(segment.code));
 		}
 		ConstructionWorld  trial = world;
 		ConstructionWorld& into = commit ? world : trial;
-		if (!into.commitSegment(geometry::quantize(chain.back()), geometry::quantize(end), "Wood", preset, host, into.version()).ok()) {
+		if (!into.commitSegment(frame.stored(chain.back()), frame.stored(end), "Wood", preset, host, into.version()).ok()) {
 			return std::string("not committed");
 		}
 		return std::nullopt;
@@ -1617,7 +1621,7 @@ class WallRoomDrawing : public ::testing::Test {
 		const geometry::Ring& ring = world.get(host)->ring;
 		std::vector<Vec2>	  corners;
 		for (std::size_t index = 0; index < ring.size(); ++index) {
-			corners.push_back(geometry::dequantize(outerFaceFlushCorner(ring, index, thickness().halfThicknessMm)));
+			corners.push_back(frame.metersFloat(outerFaceFlushCorner(ring, index, thickness().halfThicknessMm)));
 		}
 		return corners;
 	}
@@ -1657,6 +1661,225 @@ class WallRoomDrawing : public ::testing::Test {
 		}
 		return rooms;
 	}
+
+	// `outline` moved by `shift`, with the tool's frame moved to it as the pointer there moves it.
+	geometry::Ring movedTo(geometry::Ring outline, const geometry::Vec2i64& shift) {
+		for (geometry::Vec2i64& vertex : outline) {
+			vertex = vertex + shift;
+		}
+		frame = ToolFrame::at(ecs::playFramePoint(outline.front()));
+		return outline;
+	}
+
+	// What one sweep tried and what came of each try, its points measured from the room so that sweeps of the
+	// same room in different places compare.
+	struct Sweep {
+		int						 tried = 0;
+		int						 refused = 0;
+		int						 leaningTooNearASide = 0;
+		std::vector<std::string> verdicts; // what was tried and what came of it
+		std::vector<std::pair<geometry::Vec2i64, geometry::Vec2i64>> ends; // each try's start and end, from the room
+	};
+
+	[[nodiscard]] static std::string fromRoom(const geometry::Vec2i64& point, const geometry::Vec2i64& shift) {
+		const geometry::Vec2i64 relative = point - shift;
+		return "(" + std::to_string(relative.x) + ", " + std::to_string(relative.y) + ")";
+	}
+
+	// A walled room at every rotation through 90 degrees in steps of 1.7, and the 4 by 3 m room at 28.7, with
+	// walls 0.15, 0.2, and 0.3 m thick, all moved by `shift`: a partition from inside, square to a wall or leaning
+	// 35 degrees off square, with the pointer on that wall's centre line at up to six places along its middle
+	// third, those far enough from the corners that the partition keeps the clearance from the side walls.
+	Sweep partitionSweep(const geometry::Vec2i64& shift) {
+		Sweep		 sweep;
+		const double clearanceMeters =
+			static_cast<double>(ConstructionRegistry::Get().constraints().minParallelClearanceMm) / static_cast<double>(geometry::kMillimetersPerMeter);
+		for (const char* thicknessName : {"Light", "Standard", "Heavy"}) {
+			preset = thicknessName;
+			const SnapInput aids = aidsFor(snap_test::everyAidOn());
+			const double	thicknessMeters = static_cast<double>(thickness().thicknessMeters);
+			for (const auto& [unmoved, name] : rotatedRooms()) {
+				const geometry::Ring outline = movedTo(unmoved, shift);
+				snap_test::SnapWorld walled;
+				const FoundationId	 host = walled.addFoundation(outline);
+				wallTheRoom(walled.world, host);
+				const std::vector<Vec2> corners = insetCorners(walled.world, host);
+				const SnapEngine		engine(assets::snappingAtScale(defaults(), 96.0F), walled.world, frame);
+				for (std::size_t edge = 0; edge < corners.size(); ++edge) {
+					const Vec2	from = corners[edge];
+					const Vec2	to = corners[(edge + 1) % corners.size()];
+					const float span = dist(from, to);
+					const Vec2	along{(to.x - from.x) / span, (to.y - from.y) / span};
+					const Vec2	inward{-along.y, along.x}; // the ring is counter-clockwise
+					for (const float fraction : {0.37F, 0.42F, 0.47F, 0.53F, 0.58F, 0.63F}) {
+						const auto clearOfTheSides = [&](float alongMeters) {
+							return static_cast<double>(std::min(alongMeters, span - alongMeters)) - thicknessMeters >= clearanceMeters + 0.005;
+						};
+						if (!clearOfTheSides(fraction * span)) {
+							continue;
+						}
+						const Vec2 onWall{from.x + along.x * span * fraction, from.y + along.y * span * fraction};
+						// Leaning with its start toward the middle of the wall, away from the nearer corner, sometimes on
+						// past the middle toward the other.
+						const float toMiddle = fraction < 0.5F ? 1.0F : -1.0F;
+						for (const double leanDegrees : {0.0, 35.0}) {
+							const auto lean = static_cast<float>(leanDegrees * snap_test::kRadiansPerDegree);
+							if (!clearOfTheSides(fraction * span + toMiddle * 0.9F * std::sin(lean))) {
+								++sweep.leaningTooNearASide;
+								continue;
+							}
+							const Vec2 out{
+								inward.x * std::cos(lean) + along.x * toMiddle * std::sin(lean),
+								inward.y * std::cos(lean) + along.y * toMiddle * std::sin(lean)
+							};
+							// The start as a click places it: on the millimetre.
+							const Vec2		 start = frame.metersFloat(frame.stored(Vec2{onWall.x + out.x * 0.9F, onWall.y + out.y * 0.9F}));
+							const SnapResult end = engine.snapWall({start}, onWall, aids);
+							ConstructionWorld world = walled.world;
+							++sweep.tried;
+							std::optional<std::string> why;
+							if (end.kind != SnapKind::WallSegment) {
+								why = "snapped as kind " + std::to_string(static_cast<int>(end.kind));
+							} else if (auto refusedWhy = refusal(world, {start}, end.point, host, true)) {
+								why = std::move(refusedWhy);
+							} else {
+								why = notJoinedAt(world, frame.stored(end.point), 3);
+							}
+							if (!why && !wall_host_test::wallsInsideHostsAndOpeningsOnWalls(world)) {
+								why = "a split wall reaches outside the foundation";
+							}
+							const std::string label = preset + ", " + name + ", wall " + std::to_string(edge) + " at " + std::to_string(fraction) +
+													  ", leaning " + std::to_string(leanDegrees) + ": from " + fromRoom(frame.stored(start), shift) +
+													  " to " + fromRoom(frame.stored(end.point), shift);
+							sweep.verdicts.push_back(
+								preset + ", " + name + ", wall " + std::to_string(edge) + " at " + std::to_string(fraction) + ", leaning " +
+								std::to_string(leanDegrees) + (why ? ": " + *why : std::string(": joined"))
+							);
+							sweep.ends.emplace_back(frame.stored(start) - shift, frame.stored(end.point) - shift);
+							if (why && sweep.refused++ < 8) {
+								ADD_FAILURE() << "shifted " << fromRoom(shift, {}) << ": " << label << " " << *why;
+							}
+						}
+					}
+				}
+			}
+		}
+		return sweep;
+	}
+
+	// Partitions drawn out to an edge's flush line first, to every millimetre point within rounding of it,
+	// then the wall flush along that edge corner to corner, on the 4 by 3 m room at 28.7 degrees and at 30,
+	// with walls 0.15, 0.2, and 0.3 m thick, all moved by `shift`.
+	Sweep flushWallSweep(const geometry::Vec2i64& shift) {
+		Sweep sweep;
+		for (const char* thicknessName : {"Light", "Standard", "Heavy"}) {
+			preset = thicknessName;
+			const std::int64_t insetMm = thickness().halfThicknessMm + snap_guides::kFlushInsetSafetyMm;
+			for (const auto& [unmoved, name] : std::vector<std::pair<geometry::Ring, std::string>>{
+					 {roomAt28Point7Degrees(), "28.7 degrees"},
+					 {snap_test::rectangle(-30.0, -20.0, 30.0, 4.0, 3.0), "30 degrees"},
+				 }) {
+				const geometry::Ring	outline = movedTo(unmoved, shift);
+				snap_test::SnapWorld	bare;
+				const FoundationId		host = bare.addFoundation(outline);
+				const std::vector<Vec2> corners = insetCorners(bare.world, host);
+				for (std::size_t edge = 0; edge < unmoved.size(); ++edge) {
+					// The flush line, exactly: the ring edge moved in by the inset, worked out where the room was drawn.
+					const geometry::Vec2i64& edgeStart = unmoved[edge];
+					const geometry::Vec2i64& edgeEnd = unmoved[(edge + 1) % unmoved.size()];
+					const double			 alongX = static_cast<double>(edgeEnd.x - edgeStart.x);
+					const double			 alongY = static_cast<double>(edgeEnd.y - edgeStart.y);
+					const double			 length = std::hypot(alongX, alongY);
+					const double			 normalX = -alongY / length;
+					const double			 normalY = alongX / length;
+					const double			 lineX = static_cast<double>(edgeStart.x) + normalX * static_cast<double>(insetMm);
+					const double			 lineY = static_cast<double>(edgeStart.y) + normalY * static_cast<double>(insetMm);
+					const auto				 offLine = [&](double x, double y) { return std::abs((x - lineX) * normalX + (y - lineY) * normalY); };
+
+					std::vector<geometry::Vec2i64> ends;
+					for (double along = 0.2 * length; along <= 0.8 * length; along += 50.0) {
+						const double x = lineX + alongX / length * along;
+						const double y = lineY + alongY / length * along;
+						for (const double cornerX : {std::floor(x), std::ceil(x)}) {
+							for (const double cornerY : {std::floor(y), std::ceil(y)}) {
+								const geometry::Vec2i64 lattice{static_cast<std::int64_t>(cornerX), static_cast<std::int64_t>(cornerY)};
+								if (offLine(cornerX, cornerY) <= 0.71 && std::find(ends.begin(), ends.end(), lattice) == ends.end()) {
+									ends.push_back(lattice);
+								}
+							}
+						}
+					}
+					for (const geometry::Vec2i64& unmovedEnd : ends) {
+						const geometry::Vec2i64 end = unmovedEnd + shift;
+						ConstructionWorld		world = bare.world;
+						++sweep.tried;
+						const Vec2 start = frame.metersFloat(
+							{end.x + static_cast<std::int64_t>(std::lround(normalX * 900.0)), end.y + static_cast<std::int64_t>(std::lround(normalY * 900.0))}
+						);
+						std::optional<std::string> why = refusal(world, {start}, frame.metersFloat(end), host, true);
+						if (why) {
+							why = "partition " + *why;
+						} else if (auto outer = refusal(world, {corners[edge]}, corners[(edge + 1) % corners.size()], host, true)) {
+							why = "flush wall " + *outer;
+						} else {
+							why = notJoinedAt(world, end, 3);
+						}
+						if (!why && !wall_host_test::wallsInsideHostsAndOpeningsOnWalls(world)) {
+							why = "the flush wall reaches outside the foundation";
+						}
+						const std::string label = preset + ", " + name + ", edge " + std::to_string(edge) + ": partition to " + fromRoom(end, shift);
+						sweep.verdicts.push_back(label + (why ? " " + *why : std::string(" joined")));
+						sweep.ends.emplace_back(end - shift, end - shift);
+						if (why && sweep.refused++ < 8) {
+							ADD_FAILURE() << "shifted " << fromRoom(shift, {}) << ": " << label << " " << *why;
+						}
+					}
+				}
+			}
+		}
+		return sweep;
+	}
+
+	// Fails with the tries of `far` whose verdict differs from `here`'s, or whose ends are more than
+	// `toleranceMm` from `here`'s, the first few of them.
+	static void expectSameOutcomes(const Sweep& far, const Sweep& here, const std::string& place, std::int64_t toleranceMm) {
+		ASSERT_EQ(far.verdicts.size(), here.verdicts.size()) << place;
+		const auto apart = [toleranceMm](const geometry::Vec2i64& a, const geometry::Vec2i64& b) {
+			return std::abs(a.x - b.x) > toleranceMm || std::abs(a.y - b.y) > toleranceMm;
+		};
+		int			differ = 0;
+		std::string shown;
+		for (std::size_t index = 0; index < far.verdicts.size(); ++index) {
+			const auto& [farStart, farEnd] = far.ends[index];
+			const auto& [hereStart, hereEnd] = here.ends[index];
+			if ((far.verdicts[index] != here.verdicts[index] || apart(farStart, hereStart) || apart(farEnd, hereEnd)) && differ++ < 4) {
+				shown += "\n  here: " + here.verdicts[index] + " " + fromRoom(hereStart, {}) + " to " + fromRoom(hereEnd, {}) + "\n  " + place +
+						 ": " + far.verdicts[index] + " " + fromRoom(farStart, {}) + " to " + fromRoom(farEnd, {});
+			}
+		}
+		EXPECT_EQ(differ, 0) << place << ", of " << far.verdicts.size() << shown;
+	}
+
+	// Where the drawing tools are tested away from the landing: 5 km, 50 km, and 5,000 km out, each the nearest
+	// whole number of chunks, where the room stands in its chunk as it does at the landing and every point comes
+	// out the same, and each exactly, where the tool's frame meets the room elsewhere in its chunk: a point the
+	// pointer places, a float in that frame, can then round 1 mm the other way.
+	struct FarPlace {
+		geometry::Vec2i64 shift;
+		std::string		  name;
+		std::int64_t	  toleranceMm = 0;
+	};
+	static std::vector<FarPlace> farPlaces() {
+		constexpr std::int64_t kChunkMm = 512'000;
+		std::vector<FarPlace>  places;
+		for (const std::int64_t kilometres : {5, 50, 5'000}) {
+			const std::int64_t exact = kilometres * 1'000'000;
+			const std::int64_t chunks = (exact + kChunkMm / 2) / kChunkMm * kChunkMm;
+			places.push_back({{chunks, -chunks}, std::to_string(kilometres) + " km in whole chunks", 0});
+			places.push_back({{exact, exact / 2}, std::to_string(kilometres) + " km", 1});
+		}
+		return places;
+	}
 };
 
 
@@ -1693,7 +1916,7 @@ TEST_F(WallRoomDrawing, ClosesWhereverThePointerMeetsEachCorner) {
 								  (clockwise ? ", clockwise" : ", counter-clockwise") + (wallByWall ? ", wall by wall" : ", one chain");
 		std::vector<Vec2> chain{corners[0]};
 		for (std::size_t next = 1; next <= corners.size(); ++next) {
-			const SnapEngine engine(assets::snappingAtScale(defaults(), pixelsPerMeter), built.world);
+			const SnapEngine engine(assets::snappingAtScale(defaults(), pixelsPerMeter), built.world, snap_test::landingFrame());
 			const Vec2		 lastEnd = chain.back();
 			if (wallByWall) {
 				chain = {engine.snapWall({}, corners[next - 1], aids).point};
@@ -1776,7 +1999,7 @@ TEST_F(WallRoomDrawing, ClosesOnARotatedRectangle) {
 			if (next >= 2) {
 				const Vec2 from = chain.back();
 				const float span = dist(from, target);
-				end = SnapEngine(snapping, built.world)
+				end = SnapEngine(snapping, built.world, snap_test::landingFrame())
 						  .snapWall(chain, {target.x + (target.x - from.x) / span * 0.02F, target.y + (target.y - from.y) / span * 0.02F}, aids)
 						  .point;
 			}
@@ -1815,7 +2038,7 @@ TEST_F(WallRoomDrawing, WallEndBesideAReflexCornerClearsBothFlushWalls) {
 		  if (start.x == 0.0F && start.y == 0.0F) {
 			  start = corners[0];
 		  }
-		  const SnapResult result = SnapEngine(snapping, built.world).snapWall({start}, pointer, aidsFor(aids));
+		  const SnapResult result = SnapEngine(snapping, built.world, snap_test::landingFrame()).snapWall({start}, pointer, aidsFor(aids));
 		  EXPECT_EQ(geometry::quantize(result.point), geometry::quantize(corners[1])) << label << ": " << result.point.x << ", " << result.point.y;
 		  ASSERT_FALSE(refusal(built.world, {start}, result.point, host, true)) << label;
 		  // A wall drawn along an edge is that edge's flush wall.
@@ -1839,7 +2062,7 @@ TEST_F(WallRoomDrawing, AFortyFiveDegreeWallEndingPastAReflexCornerLeavesBothFlu
 	const FoundationId		host = built.addFoundation(kReflexL);
 	const std::vector<Vec2> corners = insetCorners(built.world, host);
 	const Vec2				start{-1.221F, 1.606F};
-	const SnapResult		result = SnapEngine(snapping, built.world).snapWall({start}, {0.1927F, 0.192F}, aidsFor(DrawingAids{.angleSteps = true}));
+	const SnapResult		result = SnapEngine(snapping, built.world, snap_test::landingFrame()).snapWall({start}, {0.1927F, 0.192F}, aidsFor(DrawingAids{.angleSteps = true}));
 	EXPECT_EQ(result.kind, SnapKind::Angle);
 	EXPECT_EQ(geometry::quantize(result.point), (geometry::Vec2i64{102, 283}));
 	EXPECT_EQ(geometry::quantize(corners[1]), (geometry::Vec2i64{102, 102}));
@@ -1903,7 +2126,7 @@ TEST_F(WallRoomDrawing, ClosingWallIsPlacedWhereverThePointerMeetsTheLastCorner)
 				ASSERT_FALSE(refusal(built.world, {corner[1]}, corner[2], host, true));
 				ASSERT_FALSE(refusal(built.world, {corner[0]}, corner[3], host, true));
 
-				const SnapEngine engine(assets::snappingAtScale(defaults(), pixelsPerMeter), built.world);
+				const SnapEngine engine(assets::snappingAtScale(defaults(), pixelsPerMeter), built.world, snap_test::landingFrame());
 				const float		 span = dist(corner[3], corner[2]);
 				const Vec2		 along{(corner[2].x - corner[3].x) / span, (corner[2].y - corner[3].y) / span};
 				for (int step = -7; step <= 7; ++step) {
@@ -1954,155 +2177,41 @@ TEST_F(WallRoomDrawing, ClosingWallIsPlacedWhereverThePointerMeetsTheLastCorner)
 	EXPECT_LE(stoppedShort, 28) << "stopped short:" << stoppedShortLabels;
 }
 
-// A walled room at every rotation through 90 degrees in steps of 1.7, and the 4 by 3 m room at 28.7, with
-// walls 0.15, 0.2, and 0.3 m thick: a partition from inside, square to a wall or leaning 35 degrees off
-// square, with the pointer on that wall's centre line at up to six places along its middle third, those
-// far enough from the corners that the partition, both its end and its free start, keeps the clearance
-// from the side walls.
-// The end lands on the wall to the millimetre, almost never exactly on the line between its rounded ends,
-// and the partition joins it: the wall is split there.
+// A partition from inside to the middle of every wall of a rotated room (partitionSweep). The end lands on the wall to the millimetre, almost never exactly on the line between its
+// rounded ends, and the partition joins it: the wall is split there.
 TEST_F(WallRoomDrawing, PartitionsJoinTheMiddleOfEveryWallOfARotatedRoom) {
-	const double clearanceMeters =
-		static_cast<double>(ConstructionRegistry::Get().constraints().minParallelClearanceMm) / static_cast<double>(geometry::kMillimetersPerMeter);
-	int tried = 0;
-	int refused = 0;
-	int leaningTooNearASide = 0;
-	for (const char* thicknessName : {"Light", "Standard", "Heavy"}) {
-		preset = thicknessName;
-		const SnapInput aids = aidsFor(snap_test::everyAidOn());
-		const double	thicknessMeters = static_cast<double>(thickness().thicknessMeters);
-		for (const auto& [outline, name] : rotatedRooms()) {
-			snap_test::SnapWorld walled;
-			const FoundationId	 host = walled.addFoundation(outline);
-			wallTheRoom(walled.world, host);
-			const std::vector<Vec2> corners = insetCorners(walled.world, host);
-			const SnapEngine		engine(assets::snappingAtScale(defaults(), 96.0F), walled.world);
-			for (std::size_t edge = 0; edge < corners.size(); ++edge) {
-				const Vec2	from = corners[edge];
-				const Vec2	to = corners[(edge + 1) % corners.size()];
-				const float span = dist(from, to);
-				const Vec2	along{(to.x - from.x) / span, (to.y - from.y) / span};
-				const Vec2	inward{-along.y, along.x}; // the ring is counter-clockwise
-				for (const float fraction : {0.37F, 0.42F, 0.47F, 0.53F, 0.58F, 0.63F}) {
-					const auto clearOfTheSides = [&](float alongMeters) {
-						return static_cast<double>(std::min(alongMeters, span - alongMeters)) - thicknessMeters >= clearanceMeters + 0.005;
-					};
-					if (!clearOfTheSides(fraction * span)) {
-						continue;
-					}
-					const Vec2 onWall{from.x + along.x * span * fraction, from.y + along.y * span * fraction};
-					// Leaning with its start toward the middle of the wall, away from the nearer corner, sometimes on
-					// past the middle toward the other.
-					const float toMiddle = fraction < 0.5F ? 1.0F : -1.0F;
-					for (const double leanDegrees : {0.0, 35.0}) {
-						const auto lean = static_cast<float>(leanDegrees * snap_test::kRadiansPerDegree);
-						if (!clearOfTheSides(fraction * span + toMiddle * 0.9F * std::sin(lean))) {
-							++leaningTooNearASide;
-							continue;
-						}
-						const Vec2 out{
-							inward.x * std::cos(lean) + along.x * toMiddle * std::sin(lean),
-							inward.y * std::cos(lean) + along.y * toMiddle * std::sin(lean)
-						};
-						const Vec2		 start = snap_test::placed({onWall.x + out.x * 0.9F, onWall.y + out.y * 0.9F});
-						const SnapResult end = engine.snapWall({start}, onWall, aids);
-						ConstructionWorld world = walled.world;
-						++tried;
-						std::optional<std::string> why;
-						if (end.kind != SnapKind::WallSegment) {
-							why = "snapped as kind " + std::to_string(static_cast<int>(end.kind));
-						} else if (auto refusedWhy = refusal(world, {start}, end.point, host, true)) {
-							why = std::move(refusedWhy);
-						} else {
-							why = notJoinedAt(world, geometry::quantize(end.point), 3);
-						}
-						if (!why && !wall_host_test::wallsInsideHostsAndOpeningsOnWalls(world)) {
-							why = "a split wall reaches outside the foundation";
-						}
-						if (why && refused++ < 8) {
-							ADD_FAILURE() << preset << ", " << name << ", wall " << edge << " at " << fraction << ", leaning " << leanDegrees
-										  << ": from (" << start.x << ", " << start.y << ") to (" << end.point.x << ", " << end.point.y << ") " << *why;
-						}
-					}
-				}
-			}
-		}
-	}
-	EXPECT_EQ(refused, 0) << "of " << tried;
+	const Sweep sweep = partitionSweep({0, 0});
+	EXPECT_EQ(sweep.refused, 0) << "of " << sweep.tried;
 	// The leaning partitions left out are the ones whose start would come within the clearance of a side wall: 648
 	// against 6696 tried. More would mean the sweep had stopped trying what it says it tries.
-	EXPECT_EQ(tried, 6696);
-	EXPECT_EQ(leaningTooNearASide, 648);
+	EXPECT_EQ(sweep.tried, 6696);
+	EXPECT_EQ(sweep.leaningTooNearASide, 648);
 }
 
-// Partitions drawn out to an edge's flush line first, to every millimetre point within rounding of it,
-// then the wall flush along that edge corner to corner: it runs past the partition's end, which sits up to
-// a rounding off its line, and joins the partition there. On the 4 by 3 m room at 28.7 degrees and at 30,
-// with walls 0.15, 0.2, and 0.3 m thick.
+// Partitions drawn out to an edge's flush line, then the wall flush along that edge (flushWallSweep): it runs
+// past the partition's end, which sits up to a rounding off its line, and joins the partition there.
 TEST_F(WallRoomDrawing, FlushWallJoinsEveryPartitionDrawnOutToItsLine) {
-	int tried = 0;
-	int refused = 0;
-	for (const char* thicknessName : {"Light", "Standard", "Heavy"}) {
-		preset = thicknessName;
-		const std::int64_t insetMm = thickness().halfThicknessMm + snap_guides::kFlushInsetSafetyMm;
-		for (const auto& [outline, name] : std::vector<std::pair<geometry::Ring, std::string>>{
-				 {roomAt28Point7Degrees(), "28.7 degrees"},
-				 {snap_test::rectangle(-30.0, -20.0, 30.0, 4.0, 3.0), "30 degrees"},
-			 }) {
-			snap_test::SnapWorld	bare;
-			const FoundationId		host = bare.addFoundation(outline);
-			const std::vector<Vec2> corners = insetCorners(bare.world, host);
-			for (std::size_t edge = 0; edge < outline.size(); ++edge) {
-				// The flush line, exactly: the ring edge moved in by the inset.
-				const geometry::Vec2i64& edgeStart = outline[edge];
-				const geometry::Vec2i64& edgeEnd = outline[(edge + 1) % outline.size()];
-				const double			 alongX = static_cast<double>(edgeEnd.x - edgeStart.x);
-				const double			 alongY = static_cast<double>(edgeEnd.y - edgeStart.y);
-				const double			 length = std::hypot(alongX, alongY);
-				const double			 normalX = -alongY / length;
-				const double			 normalY = alongX / length;
-				const double			 lineX = static_cast<double>(edgeStart.x) + normalX * static_cast<double>(insetMm);
-				const double			 lineY = static_cast<double>(edgeStart.y) + normalY * static_cast<double>(insetMm);
-				const auto				 offLine = [&](double x, double y) { return std::abs((x - lineX) * normalX + (y - lineY) * normalY); };
+	const Sweep sweep = flushWallSweep({0, 0});
+	EXPECT_EQ(sweep.refused, 0) << "of " << sweep.tried;
+}
 
-				std::vector<geometry::Vec2i64> ends;
-				for (double along = 0.2 * length; along <= 0.8 * length; along += 50.0) {
-					const double x = lineX + alongX / length * along;
-					const double y = lineY + alongY / length * along;
-					for (const double cornerX : {std::floor(x), std::ceil(x)}) {
-						for (const double cornerY : {std::floor(y), std::ceil(y)}) {
-							const geometry::Vec2i64 lattice{static_cast<std::int64_t>(cornerX), static_cast<std::int64_t>(cornerY)};
-							if (offLine(cornerX, cornerY) <= 0.71 && std::find(ends.begin(), ends.end(), lattice) == ends.end()) {
-								ends.push_back(lattice);
-							}
-						}
-					}
-				}
-				for (const geometry::Vec2i64& end : ends) {
-					ConstructionWorld world = bare.world;
-					++tried;
-					const Vec2 start = geometry::dequantize(
-						{end.x + static_cast<std::int64_t>(std::lround(normalX * 900.0)), end.y + static_cast<std::int64_t>(std::lround(normalY * 900.0))}
-					);
-					std::optional<std::string> why = refusal(world, {start}, geometry::dequantize(end), host, true);
-					if (why) {
-						why = "partition " + *why;
-					} else if (auto outer = refusal(world, {corners[edge]}, corners[(edge + 1) % corners.size()], host, true)) {
-						why = "flush wall " + *outer;
-					} else {
-						why = notJoinedAt(world, end, 3);
-					}
-					if (!why && !wall_host_test::wallsInsideHostsAndOpeningsOnWalls(world)) {
-						why = "the flush wall reaches outside the foundation";
-					}
-					if (why && refused++ < 8) {
-						ADD_FAILURE() << preset << ", " << name << ", edge " << edge << ": partition to (" << end.x << ", " << end.y << ") " << *why;
-					}
-				}
-			}
-		}
+// Both sweeps with the room far from the landing, the tool's frame at the room as the pointer puts it there:
+// nothing is refused, every try comes out as it does at the landing, and its points, measured from the room,
+// are the landing's (farPlaces).
+TEST_F(WallRoomDrawing, PartitionsAndFlushWallsJoinAsAtTheLandingFarFromIt) {
+	const Sweep partitionsHere = partitionSweep({0, 0});
+	const Sweep flushHere = flushWallSweep({0, 0});
+	for (const auto& [shift, place, toleranceMm] : farPlaces()) {
+		const Sweep partitions = partitionSweep(shift);
+		EXPECT_EQ(partitions.refused, 0) << place << ", of " << partitions.tried;
+		EXPECT_EQ(partitions.tried, partitionsHere.tried) << place;
+		EXPECT_EQ(partitions.leaningTooNearASide, partitionsHere.leaningTooNearASide) << place;
+		expectSameOutcomes(partitions, partitionsHere, place, toleranceMm);
+
+		const Sweep flush = flushWallSweep(shift);
+		EXPECT_EQ(flush.refused, 0) << place << ", of " << flush.tried;
+		expectSameOutcomes(flush, flushHere, place, toleranceMm);
 	}
-	EXPECT_EQ(refused, 0) << "of " << tried;
 }
 
 // A walled room at every rotation through 90 degrees in steps of 1.7, and the 4 by 3 m room at 28.7, with a door
@@ -2144,15 +2253,15 @@ TEST_F(WallRoomDrawing, APartitionAcrossARotatedRoomMakesTwoRoomsAndLeavesItsOpe
 			openings.push_back({id, where(built.world, id)});
 		}
 
-		const SnapEngine engine(assets::snappingAtScale(defaults(), 96.0F), built.world);
+		const SnapEngine engine(assets::snappingAtScale(defaults(), 96.0F), built.world, snap_test::landingFrame());
 		const SnapResult start = engine.snapWall({}, middleOf(0), aids);
 		const SnapResult end = engine.snapWall({start.point}, middleOf(2), aids);
 		ASSERT_EQ(start.kind, SnapKind::WallSegment) << name;
 		ASSERT_EQ(end.kind, SnapKind::WallSegment) << name;
 		const auto refused = refusal(built.world, {start.point}, end.point, host, true);
 		ASSERT_FALSE(refused) << name << ": " << *refused;
-		EXPECT_FALSE(notJoinedAt(built.world, geometry::quantize(start.point), 3)) << name;
-		EXPECT_FALSE(notJoinedAt(built.world, geometry::quantize(end.point), 3)) << name;
+		EXPECT_FALSE(notJoinedAt(built.world, frame.stored(start.point), 3)) << name;
+		EXPECT_FALSE(notJoinedAt(built.world, frame.stored(end.point), 3)) << name;
 		EXPECT_TRUE(wall_host_test::wallsInsideHostsAndOpeningsOnWalls(built.world)) << name;
 
 		const ConstructionValidator validator(ConstructionRegistry::Get().constraints(), built.world);
@@ -2255,7 +2364,7 @@ TEST_F(WallRoomDrawing, WallsJoinedAlongAWallStayOnTheLineItWasDrawnAs) {
 					const double side = layout.flush || index % 2 == 0 ? 1.0 : -1.0;
 					// Stubs of slightly different lengths, each landing at its own angle.
 					const Vec2		 start = snap_test::placed(onLine(alongMm, side * (600.0 + 7.0 * static_cast<double>(index % 5))));
-					const SnapEngine engine(assets::snappingAtScale(defaults(), 160.0F), built.world);
+					const SnapEngine engine(assets::snappingAtScale(defaults(), 160.0F), built.world, snap_test::landingFrame());
 					std::optional<Vec2> end;
 					double				farthest = -1e9;
 					for (int nudge = -10; nudge <= 10; ++nudge) {
@@ -2360,7 +2469,7 @@ TEST(SnapEngine, OpeningSnapsToNearestBuiltWall) {
 	ConstructionWorld world;
 	SegmentId		  seg = buildBuiltWall(world, 8.0F); // (2,6)->(10,6)
 
-	SnapEngine engine(cfg, world);
+	SnapEngine engine(cfg, world, snap_test::landingFrame());
 	// Cursor 0.2 m off the wall at x=6 (midpoint), within edge radius. A 0.9 m door.
 	auto r = engine.snapOpening({6.0F, 6.2F}, 0.9F);
 	ASSERT_TRUE(r.valid);
@@ -2376,7 +2485,7 @@ TEST(SnapEngine, OpeningFarFromAnyWallInvalid) {
 	ConstructionWorld world;
 	buildBuiltWall(world, 8.0F); // wall at y=6
 
-	SnapEngine engine(cfg, world);
+	SnapEngine engine(cfg, world, snap_test::landingFrame());
 	// Cursor 2 m off the wall, far outside the 0.3 m edge radius.
 	auto r = engine.snapOpening({6.0F, 8.0F}, 0.9F);
 	EXPECT_FALSE(r.valid);
@@ -2387,7 +2496,7 @@ TEST(SnapEngine, OpeningTClampedAwayFromEnds) {
 	ConstructionWorld world;
 	SegmentId		  seg = buildBuiltWall(world, 6.0F); // (2,6)->(8,6)
 
-	SnapEngine engine(cfg, world);
+	SnapEngine engine(cfg, world, snap_test::landingFrame());
 	// Cursor right at the v0 end (x=2). Raw projection t=0, but the clamp must push
 	// it inward so a 0.9 m door (half 0.45) honors the 0.3 m end margin:
 	// minimum t = (0.45 + 0.3) / 6 = 0.125.
@@ -2409,7 +2518,7 @@ TEST(SnapEngine, OpeningSnapsToBlueprintWall) {
 	auto seg = world.commitSegment(mm(2.0F, 6.0F), mm(10.0F, 6.0F), "Wood", "Standard", f.id, world.version());
 	ASSERT_TRUE(seg.ok());
 
-	SnapEngine engine(cfg, world);
+	SnapEngine engine(cfg, world, snap_test::landingFrame());
 	auto r = engine.snapOpening({6.0F, 6.1F}, 0.9F);
 	ASSERT_TRUE(r.valid);
 	EXPECT_EQ(r.segment, seg.id);
@@ -2422,7 +2531,7 @@ TEST(SnapEngine, OpeningSkipsWallTooShortForOpening) {
 	// A 1.0 m built wall cannot host a 0.9 m door + 2*0.3 m margins (needs 1.5 m).
 	buildBuiltWall(world, 1.0F);
 
-	SnapEngine engine(cfg, world);
+	SnapEngine engine(cfg, world, snap_test::landingFrame());
 	// Cursor on it: no valid placement exists, so snap is invalid.
 	auto r = engine.snapOpening({2.5F, 6.1F}, 0.9F);
 	EXPECT_FALSE(r.valid);
@@ -2472,7 +2581,7 @@ class OpeningSnapAtCorners : public ::testing::Test {
 		const double margin = static_cast<double>(cfg.constraints().openingMarginMeters);
 		const double half = 0.45;
 		const auto [trimV0, trimV1] = drawnTrims(world, segment);
-		SnapEngine			  engine(cfg.snapping(), world);
+		SnapEngine			  engine(cfg.snapping(), world, snap_test::landingFrame());
 		ConstructionValidator validator(cfg.constraints(), world);
 
 		for (float along = 0.05F; along < length - 0.04F; along += 0.05F) {
@@ -2539,7 +2648,7 @@ TEST_F(OpeningSnapAtCorners, FreeEndAndStraightJoinSnapMarginPlusHalfWidthFromTh
 	ASSERT_TRUE(world.setSegmentState(first.id, FoundationState::Built));
 	ASSERT_TRUE(world.setSegmentState(second.id, FoundationState::Built));
 
-	const SnapEngine engine(ConstructionRegistry::Get().snapping(), world);
+	const SnapEngine engine(ConstructionRegistry::Get().snapping(), world, snap_test::landingFrame());
 	// Cursor at each wall's ends: the free end at x=2, the join at x=6 (either wall), the free end at x=10.
 	const auto nearestCentre = [&](Vec2 cursor, SegmentId segment) {
 		const OpeningSnap snap = engine.snapOpening(cursor, 0.9F);
@@ -2578,7 +2687,7 @@ TEST(SnapEngine, FoundationSnapUnaffectedByWalls) {
 	FoundationId	  host = kInvalidFoundation;
 	buildHostAndWall(world, host);
 
-	SnapEngine engine(cfg, world);
+	SnapEngine engine(cfg, world, snap_test::landingFrame());
 	// Cursor right on the wall endpoint (8,2). snap() (foundation) must NOT report a
 	// wall kind; the nearest foundation feature is the bottom edge, ~2 m away and
 	// outside edge radius, so it falls through to angle/none, never WallEndpoint.

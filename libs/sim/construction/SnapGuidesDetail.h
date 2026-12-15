@@ -5,8 +5,8 @@
 // stage decided (how many corners were used, which nearby directions were kept, why a
 // crossing was rejected). Not for use outside SnapEngine.cpp and the tests.
 //
-// Positions are double world meters; committed geometry is read as integer millimeters
-// and converted exactly. The vectors in GuideStudy are cleared, never shrunk, so a study
+// Positions are double metres in the snap's ToolFrame; committed geometry is read as
+// integer millimetres through it. The vectors in GuideStudy are cleared, never shrunk, so a study
 // reused across calls stops allocating once it has seen its largest input.
 
 #include "ConstructionWorld.h"
@@ -46,8 +46,6 @@ namespace construction::snap_guides {
 	/// The inward offset (meters) of an outer-face-flush wall of the given half-thickness.
 	[[nodiscard]] double flushInsetMeters(std::int64_t halfThicknessMm);
 
-	/// Integer millimeters as double meters, exactly.
-	[[nodiscard]] Vec2d meters(const geometry::Vec2i64& millimeters);
 	[[nodiscard]] Vec2d toVec2d(::cedar::Vec2 point);
 	[[nodiscard]] double dot(Vec2d first, Vec2d second);
 	[[nodiscard]] double distanceBetween(Vec2d first, Vec2d second);
@@ -69,6 +67,7 @@ namespace construction::snap_guides {
 	struct GuideContext {
 		const assets::SnappingConfig*		   snapping = nullptr;
 		const ConstructionWorld*			   world = nullptr;
+		const ToolFrame*					   frame = nullptr;
 		const std::vector<::cedar::Vec2>* points = nullptr;
 		Vec2d								   cursor;
 		DrawingAids							   aids;
@@ -222,7 +221,7 @@ namespace construction::snap_guides {
 	[[nodiscard]] double distanceToBox(Vec2d point, Vec2d low, Vec2d high);
 	/// From `point` to the axis-aligned bounds of `ring`: no ring vertex or edge is nearer,
 	/// so a ring farther than a range is out of it whole.
-	[[nodiscard]] double distanceToBounds(Vec2d point, const geometry::Ring& ring);
+	[[nodiscard]] double distanceToBounds(const ToolFrame& frame, Vec2d point, const geometry::Ring& ring);
 	/// The nearest whole number, halves up, as the tuned prototype rounds steps.
 	[[nodiscard]] double roundHalfUp(double value);
 

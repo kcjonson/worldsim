@@ -10,6 +10,7 @@
 #include <construction/ConstructionWorld.h>
 #include <construction/ItemSnap.h>
 #include <construction/RoomDetection.h>
+#include <construction/ToolFrame.h>
 #include <core/Vec2i64.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Inventory.h>
@@ -51,6 +52,22 @@ namespace world_sim {
 
 		// A straight line tested against the walls as a strip this far either side of it, past the flush tolerance.
 		constexpr float kWallLineHalfWidth = 0.01F;
+
+		// The direction a wall face or foundation edge near `point` sets, found in a frame there.
+		std::optional<uint32_t>
+		alignmentAt(const construction::ConstructionWorld* world, world::WorldPoint point, const assets::SnappingConfig& snapping) {
+			if (world == nullptr) {
+				return std::nullopt;
+			}
+			const construction::ToolFrame frame = construction::ToolFrame::at(point);
+			return construction::itemAlignmentQuanta(*world, frame, frame.meters(point), snapping);
+		}
+
+		// Frame metres as the play-frame metres the placed-item index still reads (it takes points at step 16).
+		cedar::Vec2 playMeters(const construction::ToolFrame& frame, cedar::Vec2 frameMeters) {
+			const glm::vec2 play = ecs::playFrameMeters(frame.point(frameMeters));
+			return {play.x, play.y};
+		}
 	} // namespace
 
 	const ecs::PlacedItemIndex* PlacementSystem::placedItems() const {
@@ -237,8 +254,9 @@ namespace world_sim {
 			return;
 		}
 
-		const auto		pointer = ecs::playFrameMeters(camera->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter));
-		const glm::vec2 pointerMeters{pointer.x, pointer.y};
+		const world::WorldPoint pointerPoint = camera->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter);
+		const auto				pointer = ecs::playFrameMeters(pointerPoint);
+		const glm::vec2			pointerMeters{pointer.x, pointer.y};
 		// The preview follows the pointer every frame; with the pointer, Alt, the press and the world as they were,
 		// nothing moved.
 		const PointerState now = pointerState(pointerMeters, freeform);
@@ -249,13 +267,12 @@ namespace world_sim {
 		uint32_t turnQuanta = placementMode.ghostTurnQuanta();
 		if (!press.has_value()) {
 			rawPosition = {pointer.x, pointer.y};
+			rawPoint = pointerPoint;
 		} else {
 			const float clickDistance = assets::ConstructionRegistry::Get().snapping().doubleClickDistancePx;
 			press->turning = press->turning || glm::distance(glm::vec2{screenX, screenY}, press->screen) > clickDistance;
 			if (press->turning) {
-				const std::optional<uint32_t> alignment =
-					constructionWorld != nullptr ? construction::itemAlignmentQuanta(*constructionWorld, press->pivot, snappingAtZoom())
-												 : std::nullopt;
+				const std::optional<uint32_t> alignment = alignmentAt(constructionWorld, press->pivotPoint, snappingAtZoom());
 				turnQuanta = construction::snapItemTurn(
 					construction::turnDegreesToward(press->pivot, {pointer.x, pointer.y}), alignment, snappingAtZoom(), freeform
 				);
@@ -268,9 +285,11 @@ namespace world_sim {
 		if (placementMode.state() != PlacementState::Placing || camera == nullptr) {
 			return false;
 		}
-		const auto pointer = ecs::playFrameMeters(camera->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter));
-		press = Press{.pivot = {pointer.x, pointer.y}, .screen = {screenX, screenY}};
+		const world::WorldPoint pointerPoint = camera->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter);
+		const auto				pointer = ecs::playFrameMeters(pointerPoint);
+		press = Press{.pivot = {pointer.x, pointer.y}, .pivotPoint = pointerPoint, .screen = {screenX, screenY}};
 		rawPosition = press->pivot;
+		rawPoint = pointerPoint;
 		settleGhost(placementMode.ghostTurnQuanta());
 		return true;
 	}
@@ -284,9 +303,7 @@ namespace world_sim {
 		if (placementMode.state() != PlacementState::Placing) {
 			return false;
 		}
-		const std::optional<uint32_t> alignment = constructionWorld != nullptr
-													  ? construction::itemAlignmentQuanta(*constructionWorld, rawPosition, snappingAtZoom())
-													  : std::nullopt;
+		const std::optional<uint32_t> alignment = alignmentAt(constructionWorld, rawPoint, snappingAtZoom());
 		settleGhost(construction::stepItemTurn(placementMode.ghostTurnQuanta(), direction, alignment, snappingAtZoom(), freeform));
 		return true;
 	}
@@ -302,7 +319,13 @@ namespace world_sim {
 				const float					  reach = reachOf(outlines) + snapping.edgeSnapRadiusMeters;
 				std::vector<construction::FlushFace> faces;
 				if (constructionWorld != nullptr) {
-					faces = construction::wallFaces(*constructionWorld, rawPosition, reach);
+					// Found in a frame at the pointer, then handed to the item side's play-frame metres.
+					const construction::ToolFrame frame = construction::ToolFrame::at(rawPoint);
+					faces = construction::wallFaces(*constructionWorld, frame, frame.meters(rawPoint), reach);
+					for (construction::FlushFace& face : faces) {
+						face.start = playMeters(frame, face.start);
+						face.end = playMeters(frame, face.end);
+					}
 				}
 				std::vector<const ecs::PlacedItemIndex::Entry*> near;
 				items->query(rawPosition - glm::vec2{reach, reach}, rawPosition + glm::vec2{reach, reach}, near);

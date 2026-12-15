@@ -1,6 +1,7 @@
 #include "RectangleSnap.h"
 
 #include "ConstructionWorld.h"
+#include "SnapTestFixtures.h"
 #include "DrawingAids.h"
 
 #include <assets/ConstructionRegistry.h>
@@ -38,7 +39,7 @@ namespace {
 		const SnappingConfig snapping;
 		DrawingAids			 aids;
 		aids.roundLengths = roundLengths;
-		return snapRectangleCorner(world, snapping, aids, cursor, firstCorner, freeform);
+		return snapRectangleCorner(world, snap_test::landingFrame(), snapping, aids, cursor, firstCorner, freeform);
 	}
 
 } // namespace
@@ -56,7 +57,7 @@ TEST(RectangleSnap, TheCornersGoWhereThePointerIsWithTheSidesRoundedFromTheFirst
 	EXPECT_EQ(second.kind, RectangleSnapKind::Rounded);
 	EXPECT_NEAR(second.point.x, 10.37F, kTolerance);
 	EXPECT_NEAR(second.point.y, 3.83F, kTolerance);
-	const auto shape = rectangleFromCorners(first.point, second.point);
+	const auto shape = rectangleFromCorners(snap_test::landingFrame(), first.point, second.point);
 	ASSERT_TRUE(shape.has_value());
 	EXPECT_EQ(shape->label, "4 m x 3 m");
 
@@ -117,37 +118,37 @@ TEST(RectangleSnap, RectangleEdgeOnDiagonalKeepsFoot) {
 }
 
 TEST(RectangleSnap, RectangleFromCornersOrdersTheRing) {
-	const auto shape = rectangleFromCorners({10.0F, 4.0F}, {6.0F, 1.0F});
+	const auto shape = rectangleFromCorners(snap_test::landingFrame(), {10.0F, 4.0F}, {6.0F, 1.0F});
 	ASSERT_TRUE(shape.has_value());
 	const geometry::Ring expected = {{6000, 1000}, {10000, 1000}, {10000, 4000}, {6000, 4000}};
 	EXPECT_EQ(shape->ring, expected);
 }
 
 TEST(RectangleSnap, RectangleLabelTrimsTrailingZeros) {
-	const auto fractional = rectangleFromCorners({0.0F, 0.0F}, {3.5F, 0.125F});
+	const auto fractional = rectangleFromCorners(snap_test::landingFrame(), {0.0F, 0.0F}, {3.5F, 0.125F});
 	ASSERT_TRUE(fractional.has_value());
 	EXPECT_EQ(fractional->label, "3.5 m x 0.125 m");
 	// 4.0625 is exactly between two millimetres: it rounds up, as the prototype's toFixed does.
-	const auto halfway = rectangleFromCorners({0.0F, 0.0F}, {4.0625F, 2.0F});
+	const auto halfway = rectangleFromCorners(snap_test::landingFrame(), {0.0F, 0.0F}, {4.0625F, 2.0F});
 	ASSERT_TRUE(halfway.has_value());
 	EXPECT_EQ(halfway->label, "4.063 m x 2 m");
 }
 
 TEST(RectangleSnap, RectangleDegenerateReturnsNothing) {
-	EXPECT_FALSE(rectangleFromCorners({2.0F, 2.0F}, {2.0F, 5.0F}).has_value());
-	EXPECT_FALSE(rectangleFromCorners({2.0F, 2.0F}, {7.0F, 2.0F}).has_value());
-	EXPECT_FALSE(rectangleFromCorners({2.0F, 2.0F}, {2.0F, 2.0F}).has_value());
-	EXPECT_FALSE(rectangleFromCorners({2.0F, 2.0F}, {2.0005F, 5.0F}).has_value());
-	EXPECT_TRUE(rectangleFromCorners({2.0F, 2.0F}, {2.01F, 5.0F}).has_value());
+	EXPECT_FALSE(rectangleFromCorners(snap_test::landingFrame(), {2.0F, 2.0F}, {2.0F, 5.0F}).has_value());
+	EXPECT_FALSE(rectangleFromCorners(snap_test::landingFrame(), {2.0F, 2.0F}, {7.0F, 2.0F}).has_value());
+	EXPECT_FALSE(rectangleFromCorners(snap_test::landingFrame(), {2.0F, 2.0F}, {2.0F, 2.0F}).has_value());
+	EXPECT_FALSE(rectangleFromCorners(snap_test::landingFrame(), {2.0F, 2.0F}, {2.0005F, 5.0F}).has_value());
+	EXPECT_TRUE(rectangleFromCorners(snap_test::landingFrame(), {2.0F, 2.0F}, {2.01F, 5.0F}).has_value());
 }
 
 TEST(RectangleSnap, RectangleMinimumSideIsLongerThanOneMillimetre) {
 	// A side must be longer than 1 mm. 1 mm itself has no exact float, so the test brackets
 	// it: 1.01 mm is accepted, 0.99 mm is not. Corners sit near zero where float is fine.
-	EXPECT_TRUE(rectangleFromCorners({0.0F, 0.0F}, {0.00101F, 5.0F}).has_value());
-	EXPECT_TRUE(rectangleFromCorners({0.0F, 0.0F}, {5.0F, 0.00101F}).has_value());
-	EXPECT_FALSE(rectangleFromCorners({0.0F, 0.0F}, {0.00099F, 5.0F}).has_value());
-	EXPECT_FALSE(rectangleFromCorners({0.0F, 0.0F}, {5.0F, 0.00099F}).has_value());
+	EXPECT_TRUE(rectangleFromCorners(snap_test::landingFrame(), {0.0F, 0.0F}, {0.00101F, 5.0F}).has_value());
+	EXPECT_TRUE(rectangleFromCorners(snap_test::landingFrame(), {0.0F, 0.0F}, {5.0F, 0.00101F}).has_value());
+	EXPECT_FALSE(rectangleFromCorners(snap_test::landingFrame(), {0.0F, 0.0F}, {0.00099F, 5.0F}).has_value());
+	EXPECT_FALSE(rectangleFromCorners(snap_test::landingFrame(), {0.0F, 0.0F}, {5.0F, 0.00099F}).has_value());
 }
 
 TEST(RectangleSnap, RectangleCornerTieKeepsTheLastOfEqualDistances) {
