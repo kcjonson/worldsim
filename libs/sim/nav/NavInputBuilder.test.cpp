@@ -133,7 +133,7 @@ namespace {
 		return t;
 	}
 
-	// Hand-built chunk ring sets standing in for ready chunks.
+	// Hand-built chunk ring sets standing in for ready chunks, each in its chunk's frame.
 	struct FakeTerrain {
 		std::map<std::pair<std::int32_t, std::int32_t>, ChunkTerrainPolygons> chunks;
 
@@ -148,7 +148,7 @@ namespace {
 			const Vec2i64 lo = chunkOriginMm({coord.first, coord.second});
 			const Vec2i64 side{static_cast<std::int64_t>(world::kChunkSize) * 1000, static_cast<std::int64_t>(world::kChunkSize) * 1000};
 			edits.adds.push_back(borderRing(lo, lo + side));
-			appendChunkWater(polygons, edits.adds);
+			appendChunkWater({coord.first, coord.second}, polygons, edits.adds);
 		}
 		mesh.applyPatch(edits);
 		mesh.refreshWidths();
@@ -211,7 +211,7 @@ TEST(NavInputBuilder, Water_EmitsBlockingRingsWithProvenanceAndHoleCapability) {
 	c.navRings.push_back(terrainRing(box(120, 80, 124, 100), TerrainRingKind::Channel));
 
 	std::vector<NavInputPolygon> water;
-	appendChunkWater(c, water);
+	appendChunkWater(world::ChunkCoordinate{0, 0}, c, water);
 	ASSERT_EQ(water.size(), 3u);
 	for (const NavInputPolygon& p : water) {
 		EXPECT_TRUE(p.blocked);
@@ -259,8 +259,9 @@ TEST(NavInputBuilder, Water_LakeAcrossChunkBorder_NoGapNoSliver) {
 	FakeTerrain terrain;
 	terrain.at({0, 0}).navRings.push_back(
 		terrainRing({meters(470, 230), meters(512, 230), meters(512, 250), meters(512, 290), meters(470, 290)}, TerrainRingKind::Waterline));
+	// The east chunk's ring in its own frame, 512 m west of the landing's.
 	terrain.at({1, 0}).navRings.push_back(
-		terrainRing({meters(512, 230), meters(550, 230), meters(550, 290), meters(512, 290), meters(512, 271)}, TerrainRingKind::Waterline));
+		terrainRing({meters(0, 230), meters(38, 230), meters(38, 290), meters(0, 290), meters(0, 271)}, TerrainRingKind::Waterline));
 
 	const geometry::nav::PatchableMesh mesh	   = meshFor(terrain);
 	const Ring						   lake	   = box(470, 230, 550, 290);
@@ -331,7 +332,7 @@ TEST(NavInputBuilder, Water_FordableCreek_WalkableAcrossBlockingPieceBlocks) {
 	c.navRings.push_back(terrainRing(creek, TerrainRingKind::Channel, /*blocksMovement=*/false));
 
 	std::vector<NavInputPolygon> water;
-	appendChunkWater(c, water);
+	appendChunkWater(world::ChunkCoordinate{0, 0}, c, water);
 	ASSERT_EQ(water.size(), 2u);
 	EXPECT_EQ(water[0].provenanceId, kProvenanceWater);
 	EXPECT_FALSE(water[0].coverOnly);
@@ -1166,7 +1167,7 @@ TEST(NavInputBuilder, Water_GeneratedLakeAcrossChunkSeamHasNoGap) {
 		ASSERT_TRUE(chunk->isReady());
 		terrain.at(coord) = chunk->terrainPolygons();
 		std::vector<NavInputPolygon> water;
-		appendChunkWater(chunk->terrainPolygons(), water);
+		appendChunkWater(coord, chunk->terrainPolygons(), water);
 		waterRings += static_cast<int>(water.size());
 	}
 	EXPECT_GE(waterRings, 2) << "each chunk contributes its own clipped rings";

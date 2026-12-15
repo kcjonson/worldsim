@@ -1627,7 +1627,8 @@ namespace {
 						ctx.coord		= data.coord;
 						ctx.worldSeed	= data.worldSeed;
 						ctx.getBiome	= [&data](uint16_t x, uint16_t y) { return data.biomes[y * world::kChunkSize + x]; };
-						ctx.isWater		= [&water](glm::vec2 pos) { return water.isInsideWater(geometry::quantize(pos)); };
+						const geometry::Vec2i64 corner = world::playFrameCornerMillimeters(data.coord);
+						ctx.isWater		= [&water, corner](glm::vec2 pos) { return water.isInsideWater(geometry::quantize(pos) - corner); };
 						ctx.landSurface = [&land, &data](glm::vec2 pos) {
 							return world::evaluateSurfaceField(land, world::tilePointOf(pos.x, pos.y), data.landParams).surface;
 						};

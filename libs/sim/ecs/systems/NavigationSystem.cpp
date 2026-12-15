@@ -1493,7 +1493,7 @@ namespace ecs {
 			// in one patch.
 			gnav::PatchEdits edits;
 			edits.removes = g.rings;
-			nav::appendChunkWater(polys, edits.adds);
+			nav::appendChunkWater(chunk->coordinate(), polys, edits.adds);
 			g.rings.assign(edits.adds.size(), kGatheredRing);
 			g.terrainVersion = polys.version;
 			gatheredJob.blockingBoxes.push_back(chunkBox(chunk->coordinate(), detailMesh.period()));
@@ -1795,7 +1795,7 @@ namespace ecs {
 				}
 				const world::Chunk*	   chunk = chunkManager->getChunk(coord);
 				const std::size_t	   first = edits.adds.size();
-				nav::appendChunkWater(chunk->terrainPolygons(), edits.adds);
+				nav::appendChunkWater(coord, chunk->terrainPolygons(), edits.adds);
 				ChunkWater& w	  = water[coord];
 				w.terrainVersion = chunk->terrainPolygons().version;
 				w.rings.assign(edits.adds.size() - first, kGatheredRing);

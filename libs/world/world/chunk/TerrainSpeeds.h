@@ -7,6 +7,7 @@
 
 #include "world/chunk/Chunk.h"
 #include "world/chunk/SurfaceField.h"
+#include "world/coordinates/WorldPoint.h"
 
 #include <cedar/math/Types.h>
 
@@ -21,16 +22,16 @@ namespace world {
 	using SurfaceSpeedModifiers = std::array<float, kSurfaceCount>;
 
 	/// The land surface drawn at `meters`, a point of `chunk`'s square: the surface field the ground is
-	/// painted from, so it is never Water. Game thread only (the field's tunables).
+	/// painted from, so it is never Water. `meters` are in the play frame. Game thread only (the field's tunables).
 	[[nodiscard]] Surface drawnSurfaceAt(const Chunk& chunk, cedar::Vec2 meters);
 
 	class TerrainSpeeds {
 	  public:
 		TerrainSpeeds(const ChunkManager& chunks, SurfaceSpeedModifiers landModifiers, float wadingModifier);
 
-		/// The wading modifier inside the waterline at `meters`, else the drawn surface's; 1 where no chunk
+		/// The wading modifier inside the waterline at `point`, else the drawn surface's; 1 where no chunk
 		/// is ready there. Game thread only.
-		[[nodiscard]] float speedModifierAt(cedar::Vec2 meters) const;
+		[[nodiscard]] float speedModifierAt(WorldPoint point) const;
 
 	  private:
 		const ChunkManager&	  chunks;

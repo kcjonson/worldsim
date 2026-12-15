@@ -592,8 +592,8 @@ TEST(TerrainPolygonSeamsTest, RealRiverBordersReadTheSameGeometry) {
 			if (next == chunks.end()) {
 				continue;
 			}
-			const auto [e, p] = expectPairSeamless(chunk->coordinate(), chunk->terrainPolygons(), next->second->coordinate(),
-												   next->second->terrainPolygons(), "real " + name(chunk->coordinate()) + " / " +
+			const auto [e, p] = expectPairSeamless(chunk->coordinate(), landingPolygons(*chunk), next->second->coordinate(),
+												   landingPolygons(*next->second), "real " + name(chunk->coordinate()) + " / " +
 																						name(next->second->coordinate()));
 			edges += e;
 			points += p;
@@ -611,12 +611,13 @@ TEST(TerrainPolygonSeamsTest, RealRiverBordersReadTheSameGeometry) {
 		const ChunkSampleResult& sample = chunk.biomeData();
 		const ChunkTerrainPolygons same = buildHand(realTiles(chunk, kApronTiles, real.worldSeed), real.worldSeed,
 													sample.riverSegments, sample.pondBlobs);
-		EXPECT_TRUE(sameRings(same.rings, chunk.terrainPolygons().rings)) << name(chunk.coordinate());
-		EXPECT_TRUE(sameThalwegs(same.thalwegs, chunk.terrainPolygons().thalwegs)) << name(chunk.coordinate());
+		const ChunkTerrainPolygons stored = landingPolygons(chunk);
+		EXPECT_TRUE(sameRings(same.rings, stored.rings)) << name(chunk.coordinate());
+		EXPECT_TRUE(sameThalwegs(same.thalwegs, stored.thalwegs)) << name(chunk.coordinate());
 		const ChunkTerrainPolygons reference = buildHand(realTiles(chunk, kReferenceApron, real.worldSeed),
 														 real.worldSeed, sample.riverSegments, sample.pondBlobs);
 		const auto [e, p] =
-			expectMatchesReference(chunk.coordinate(), chunk.terrainPolygons(), reference, "real reference " + name(chunk.coordinate()));
+			expectMatchesReference(chunk.coordinate(), stored, reference, "real reference " + name(chunk.coordinate()));
 		EXPECT_GT(e, 100U);
 		EXPECT_GT(p, 100U);
 	}
@@ -786,8 +787,10 @@ TEST(TerrainPolygonSeamsTest, RealRiverBorderTilesPostProcessTheSameFromEitherCh
 			for (const auto& [owner, reader] : {std::pair{chunk.get(), next->second.get()}, std::pair{next->second.get(), chunk.get()}}) {
 				const ChunkCoordinate	  oc = owner->coordinate();
 				const ChunkCoordinate	  rc = reader->coordinate();
-				const TerrainPolygonQuery ownerQuery(owner->terrainPolygons());
-				const TerrainPolygonQuery readerQuery(reader->terrainPolygons());
+				const ChunkTerrainPolygons ownerPolygons  = landingPolygons(*owner);
+				const ChunkTerrainPolygons readerPolygons = landingPolygons(*reader);
+				const TerrainPolygonQuery  ownerQuery(ownerPolygons);
+				const TerrainPolygonQuery  readerQuery(readerPolygons);
 				const ApronField&		  apron = aprons.at({rc.x, rc.y});
 				for (const auto& [tx, ty] : tilesInApronOf(oc, rc)) {
 					const auto	  lx		= static_cast<uint16_t>(tx - static_cast<int64_t>(oc.x) * kChunkSize);

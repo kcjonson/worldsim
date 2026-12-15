@@ -136,18 +136,19 @@ namespace {
 		return hasher.value;
 	}
 
-	void addPoints(Hasher& hasher, const std::vector<geometry::Vec2i64>& points) {
+	// Points the chunk holds in its own frame, hashed in the landing millimetres the builder computed them in.
+	void addPoints(Hasher& hasher, const std::vector<geometry::Vec2i64>& points, geometry::Vec2i64 corner) {
 		hasher.add(static_cast<std::uint64_t>(points.size()));
 		for (const geometry::Vec2i64& point : points) {
-			hasher.add(static_cast<std::int64_t>(point.x));
-			hasher.add(static_cast<std::int64_t>(point.y));
+			hasher.add(static_cast<std::int64_t>(point.x + corner.x));
+			hasher.add(static_cast<std::int64_t>(point.y + corner.y));
 		}
 	}
 
-	void addRings(Hasher& hasher, const std::vector<world::TerrainRing>& rings) {
+	void addRings(Hasher& hasher, const std::vector<world::TerrainRing>& rings, geometry::Vec2i64 corner) {
 		hasher.add(static_cast<std::uint64_t>(rings.size()));
 		for (const world::TerrainRing& ring : rings) {
-			addPoints(hasher, ring.ring);
+			addPoints(hasher, ring.ring, corner);
 			for (const world::ShoreProfile& profile : ring.profiles) {
 				hasher.bytes(&profile, sizeof profile);
 			}
@@ -158,13 +159,15 @@ namespace {
 		}
 	}
 
-	std::uint64_t terrainHashOf(const world::ChunkTerrainPolygons& polygons) {
-		Hasher hasher;
-		addRings(hasher, polygons.rings);
-		addRings(hasher, polygons.navRings);
+	std::uint64_t terrainHashOf(const world::Chunk& chunk) {
+		const world::ChunkTerrainPolygons& polygons = chunk.terrainPolygons();
+		const geometry::Vec2i64			   corner = world::playFrameCornerMillimeters(chunk.coordinate());
+		Hasher							   hasher;
+		addRings(hasher, polygons.rings, corner);
+		addRings(hasher, polygons.navRings, corner);
 		hasher.add(static_cast<std::uint64_t>(polygons.thalwegs.size()));
 		for (const world::ThalwegPath& thalweg : polygons.thalwegs) {
-			addPoints(hasher, thalweg.points);
+			addPoints(hasher, thalweg.points, corner);
 			for (const float width : thalweg.halfWidthM) {
 				hasher.add(width);
 			}
@@ -244,7 +247,7 @@ TEST_F(QuickStartChunks, PlaceWhatTheyPlacedBefore) {
 		const std::vector<assets::PlacedEntity> entities = index->allEntities();
 		const std::uint64_t						hash = hashOf(entities);
 		const std::uint64_t						waterHash = waterHashOf(sampler.sampleChunk(pinned.coord));
-		const std::uint64_t						terrainHash = terrainHashOf(chunk->terrainPolygons());
+		const std::uint64_t						terrainHash = terrainHashOf(*chunk);
 		std::printf(
 			"pinned chunk (%d, %d), %s: %zu entities, hash 0x%016llx, water 0x%016llx, terrain 0x%016llx\n", pinned.coord.x, pinned.coord.y,
 			pinned.holds, entities.size(), static_cast<unsigned long long>(hash), static_cast<unsigned long long>(waterHash),

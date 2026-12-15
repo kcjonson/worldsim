@@ -3,6 +3,8 @@
 #include "world/chunk/ChunkManager.h"
 #include "world/chunk/SyntheticWorldSampler.h"
 #include "world/chunk/TerrainPolygonQuery.h"
+#include "world/coordinates/Frame.h"
+#include "world/coordinates/WorldGrid.h"
 
 #include <core/Vec2i64.h>
 #include <gtest/gtest.h>
@@ -29,6 +31,7 @@ namespace world {
 	// The waterline decides wading, never the tile: the pond's bank tiles and its rings disagree in places,
 	// and each side of a ring walks as the ring says.
 	TEST(TerrainSpeedsTest, TheWaterlineDecidesWadingAndTheDrawnSurfaceTheRest) {
+		const WorldGrid::Scope				grid{WorldGrid::landingLaid()};
 		const worldgen::PondNetwork2D::Pond pond{.cx = 200.0, .cy = 200.0, .radius = 15.0F, .phaseA = 0.0F, .phaseB = 0.0F, .depth = 120};
 		ChunkManager						chunks(std::make_unique<SyntheticWorldSampler>(7U, SyntheticMap{.pond = pond}));
 		chunks.setLoadRadius(0);
@@ -49,8 +52,9 @@ namespace world {
 				const cedar::Vec2 point{x, y};
 				const bool		  tileIsWater =
 					chunk->getTile(static_cast<uint16_t>(x), static_cast<uint16_t>(y)).surface == Surface::Water;
-				const bool inside = water.isInsideWater(geometry::quantize(point));
-				const float pace = terrain.speedModifierAt(point);
+				const WorldPoint at = WorldPoint{} + glm::vec2(x, y);
+				const bool		 inside = water.isInsideWater(Frame(chunk->coordinate()).millimeters(at));
+				const float		 pace = terrain.speedModifierAt(at);
 				if (inside) {
 					ASSERT_EQ(pace, kWading) << x << ", " << y;
 				} else {
@@ -68,14 +72,15 @@ namespace world {
 		}
 		EXPECT_TRUE(landOnWaterTile.has_value()) << "a point on the land side of the waterline on a Water tile";
 		EXPECT_TRUE(waterOnLandTile.has_value()) << "a point inside the waterline on a land tile";
-		EXPECT_EQ(terrain.speedModifierAt({200.0F, 200.0F}), kWading) << "the pond's middle";
+		EXPECT_EQ(terrain.speedModifierAt(WorldPoint{} + glm::vec2(200.0F, 200.0F)), kWading) << "the pond's middle";
 	}
 
 	// Nowhere a chunk is ready, the ground is no slower than a floor of modifier 1.
 	TEST(TerrainSpeedsTest, WithNoReadyChunkThePaceIsOne) {
+		const WorldGrid::Scope grid{WorldGrid::landingLaid()};
 		ChunkManager		chunks(std::make_unique<SyntheticWorldSampler>(7U, SyntheticMap{}));
 		const TerrainSpeeds terrain(chunks, distinctModifiers(), kWading);
-		EXPECT_EQ(terrain.speedModifierAt({10.0F, 10.0F}), 1.0F);
+		EXPECT_EQ(terrain.speedModifierAt(WorldPoint{} + glm::vec2(10.0F, 10.0F)), 1.0F);
 	}
 
 } // namespace world

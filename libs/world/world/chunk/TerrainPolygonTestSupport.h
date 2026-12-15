@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <numbers>
 #include <span>
 #include <string>
@@ -225,19 +226,47 @@ inline bool navWater(const std::vector<TerrainRing>& rings, Vec2i64 p, bool& onB
 	return solid || (parity % 2) == 1;
 }
 
+// A chunk's stored set (its own frame) back in the landing millimetres TerrainPolygonBuilder::build
+// hands out: the inverse of TerrainPolygonBuilder::inChunkFrame, so a test reads a chunk's set beside
+// a built one or its neighbour's in one frame. It also lays a built set at another chunk.
+inline ChunkTerrainPolygons inLandingFrame(ChunkTerrainPolygons polys, ChunkCoordinate coord) {
+	const Vec2i64 corner = playFrameCornerMillimeters(coord);
+	for (std::vector<TerrainRing>* rings : {&polys.rings, &polys.navRings}) {
+		for (TerrainRing& terrain : *rings) {
+			for (Vec2i64& vertex : terrain.ring) {
+				vertex = vertex + corner;
+			}
+		}
+	}
+	for (ThalwegPath& path : polys.thalwegs) {
+		for (Vec2i64& point : path.points) {
+			point = point + corner;
+		}
+	}
+	polys.edgeIndex.originMm = polys.edgeIndex.originMm + corner;
+	polys.barTiles.originX += corner.x / TerrainPolygonBuilder::kTileMm;
+	polys.barTiles.originY += corner.y / TerrainPolygonBuilder::kTileMm;
+	return polys;
+}
+
+// A generated chunk's set in landing millimetres.
+inline ChunkTerrainPolygons landingPolygons(const Chunk& chunk) {
+	return inLandingFrame(chunk.terrainPolygons(), chunk.coordinate());
+}
+
 struct SeamSide {
-	const ChunkTerrainPolygons* polys;
+	std::shared_ptr<const ChunkTerrainPolygons> polys; // landing millimetres
 	Vec2i64 min;
 	Vec2i64 max;
 };
 
 inline SeamSide seamSide(ChunkCoordinate c, const ChunkTerrainPolygons& polys) {
 	const Vec2i64 min{static_cast<int64_t>(c.x) * kChunkMm, static_cast<int64_t>(c.y) * kChunkMm};
-	return {&polys, min, {min.x + kChunkMm, min.y + kChunkMm}};
+	return {std::make_shared<const ChunkTerrainPolygons>(polys), min, {min.x + kChunkMm, min.y + kChunkMm}};
 }
 
 inline SeamSide seamChunk(const Chunk& chunk) {
-	return seamSide(chunk.coordinate(), chunk.terrainPolygons());
+	return seamSide(chunk.coordinate(), landingPolygons(chunk));
 }
 
 // The nav mesh NavInputBuilder would build over these chunks: one unblocked

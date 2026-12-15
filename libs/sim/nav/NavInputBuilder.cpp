@@ -71,15 +71,23 @@ namespace nav {
 		return {gnav::limitPolygon(centreMm, rangeMm), false, kProvenanceBorder};
 	}
 
-	void appendChunkWater(const world::ChunkTerrainPolygons& polygons, std::vector<gnav::NavInputPolygon>& out) {
+	void appendChunkWater(
+		world::ChunkCoordinate chunk, const world::ChunkTerrainPolygons& polygons, std::vector<gnav::NavInputPolygon>& out
+	) {
+		const geometry::Vec2i64 corner = sheetMillimeters(world::WorldPoint(chunk, glm::dvec2(0.0)));
 		for (const world::TerrainRing& terrain : polygons.navRings) {
 			if (terrain.ring.size() < 3) {
 				continue;
 			}
+			geometry::Ring ring;
+			ring.reserve(terrain.ring.size());
+			for (const geometry::Vec2i64& vertex : terrain.ring) {
+				ring.push_back(corner + vertex);
+			}
 			if (terrain.blocksMovement) {
-				out.push_back({terrain.ring, true, kProvenanceWater, gnav::kNoOpening, terrain.holeCapable});
+				out.push_back({std::move(ring), true, kProvenanceWater, gnav::kNoOpening, terrain.holeCapable});
 			} else {
-				out.push_back({.ring = terrain.ring, .blocked = true, .provenanceId = kProvenanceFord, .coverOnly = true});
+				out.push_back({.ring = std::move(ring), .blocked = true, .provenanceId = kProvenanceFord, .coverOnly = true});
 			}
 		}
 	}

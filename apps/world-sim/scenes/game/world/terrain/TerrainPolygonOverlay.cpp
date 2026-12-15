@@ -1,7 +1,7 @@
 #include "TerrainPolygonOverlay.h"
 
+#include <assets/placement/RenderFrame.h>
 #include <cedar/primitives/Primitives.h>
-#include <ecs/EntityPosition.h>
 #include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/chunk/TerrainPolygons.h>
@@ -26,30 +26,29 @@ namespace world_sim {
 		constexpr int kZNavRingEdge = 44;
 		constexpr int kZVertexDot = 46;
 
-		// Ring vertices are integer mm, world-absolute (TerrainPolygons.h), unlike
-		// the nav mesh's region-local mm: no chunk-offset math is needed here.
+		// Ring vertices are integer mm in their chunk's frame (TerrainPolygons.h): metres from the chunk's corner, drawn
+		// from that corner's place in the render frame.
 		constexpr float kMmToMeters = 0.001F;
 
-		cedar::Vec2 toMeters(const geometry::Vec2i64& v) {
-			return cedar::Vec2{static_cast<float>(v.x) * kMmToMeters, static_cast<float>(v.y) * kMmToMeters};
+		glm::vec2 toMeters(const geometry::Vec2i64& v) {
+			return glm::vec2{static_cast<float>(v.x) * kMmToMeters, static_cast<float>(v.y) * kMmToMeters};
 		}
 
-		// Cheap per-ring AABB in world meters, so a ring far from the camera (in
-		// another corner of a large chunk's apron) is skipped before projecting
-		// every vertex to screen space.
-		cedar::Rect ringBoundsMeters(const geometry::Ring& ring) {
+		// Whether a ring's box, in the render frame, meets the view, so a ring far from the camera (in another corner
+		// of a large chunk's apron) is skipped before projecting every vertex to screen space.
+		bool ringInView(const geometry::Ring& ring, glm::vec2 origin, const assets::VisibleBounds& view) {
 			float minX = std::numeric_limits<float>::max();
 			float minY = std::numeric_limits<float>::max();
 			float maxX = std::numeric_limits<float>::lowest();
 			float maxY = std::numeric_limits<float>::lowest();
 			for (const auto& v : ring) {
-				const cedar::Vec2 p = toMeters(v);
+				const glm::vec2 p = origin + toMeters(v);
 				minX = std::min(minX, p.x);
 				minY = std::min(minY, p.y);
 				maxX = std::max(maxX, p.x);
 				maxY = std::max(maxY, p.y);
 			}
-			return cedar::Rect{minX, minY, maxX - minX, maxY - minY};
+			return minX <= view.maxX && maxX >= view.minX && minY <= view.maxY && maxY >= view.minY;
 		}
 	} // namespace
 
@@ -62,7 +61,8 @@ namespace world_sim {
 			return;
 		}
 
-		const cedar::Rect viewRect = camera->getVisibleRect(viewportW, viewportH, kPixelsPerMeter);
+		const assets::RenderFrame	 frame(*camera, viewportW, viewportH, kPixelsPerMeter);
+		const assets::VisibleBounds view = frame.visible(0.0F);
 		const bool			   drawVertexDots = camera->worldDistanceToScreen(1.0F, kPixelsPerMeter) >= kVertexDotMinPixelsPerMeter;
 
 		const auto									   corners = camera->getVisibleCorners(viewportW, viewportH, kPixelsPerMeter);
@@ -74,6 +74,7 @@ namespace world_sim {
 		// channel pieces (D7) get their own colors so they are never mistaken for
 		// real shore; fordable rings, which nav skips, are dimmer.
 		auto drawRings = [&](const std::vector<world::TerrainRing>& rings,
+							 glm::vec2										origin,
 							 const std::string&								idBase,
 							 const char*									tag,
 							 cedar::Color								edgeColor,
@@ -83,7 +84,7 @@ namespace world_sim {
 			for (std::size_t ri = 0; ri < rings.size(); ++ri) {
 				const world::TerrainRing& terrainRing = rings[ri];
 				const geometry::Ring&			  ring = terrainRing.ring;
-				if (ring.size() < 2 || !ringBoundsMeters(ring).intersects(viewRect)) {
+				if (ring.size() < 2 || !ringInView(ring, origin, view)) {
 					continue;
 				}
 
@@ -91,9 +92,8 @@ namespace world_sim {
 				const std::size_t n = ring.size();
 				for (std::size_t i = 0; i < n; ++i) {
 					const std::size_t	   next = (i + 1) % n;
-					// The rings are the play frame's millimetres until a chunk holds them in its own frame (world-coordinates.md 13, step 12).
-					const cedar::Vec2 start = camera->worldToScreen(ecs::playFramePoint(ring[i]), viewportW, viewportH, kPixelsPerMeter);
-					const cedar::Vec2 end = camera->worldToScreen(ecs::playFramePoint(ring[next]), viewportW, viewportH, kPixelsPerMeter);
+					const cedar::Vec2 start = frame.toScreen(origin + toMeters(ring[i]));
+					const cedar::Vec2 end = frame.toScreen(origin + toMeters(ring[next]));
 
 					const bool hasProfiles = readProfileFlags && terrainRing.profiles.size() == n;
 					auto	   flagged = [&](std::size_t v, uint8_t flag) {
@@ -144,16 +144,16 @@ namespace world_sim {
 			}
 
 			const world::ChunkCoordinate coord = chunk->coordinate();
-			const world::WorldPoint		 origin(coord, glm::dvec2(0.0));
+			const glm::vec2				 origin = frame.origin(coord);
 			const std::string					 idBase = "terrainpoly_" + std::to_string(coord.x) + "_" + std::to_string(coord.y);
 
 			// Chunk square outline, thin and faint, so seams between chunks are
 			// easy to spot.
 			const std::array<cedar::Vec2, 4> squareCorners = {
-				camera->worldToScreen(origin, viewportW, viewportH, kPixelsPerMeter),
-				camera->worldToScreen(origin + glm::vec2{world::kChunkWorldSize, 0.0F}, viewportW, viewportH, kPixelsPerMeter),
-				camera->worldToScreen(origin + glm::vec2{world::kChunkWorldSize, world::kChunkWorldSize}, viewportW, viewportH, kPixelsPerMeter),
-				camera->worldToScreen(origin + glm::vec2{0.0F, world::kChunkWorldSize}, viewportW, viewportH, kPixelsPerMeter),
+				frame.toScreen(origin),
+				frame.toScreen(origin + glm::vec2{world::kChunkWorldSize, 0.0F}),
+				frame.toScreen(origin + glm::vec2{world::kChunkWorldSize, world::kChunkWorldSize}),
+				frame.toScreen(origin + glm::vec2{0.0F, world::kChunkWorldSize}),
 			};
 			for (int i = 0; i < 4; ++i) {
 				const std::string edgeId = idBase + "_sq" + std::to_string(i);
@@ -173,8 +173,8 @@ namespace world_sim {
 			}
 
 			const world::ChunkTerrainPolygons& polys = chunk->terrainPolygons();
-			drawRings(polys.rings, idBase, "ring", kRingEdge, 1.5F, kZRingEdge, /*readProfileFlags=*/true);
-			drawRings(polys.navRings, idBase, "nav", kNavRingEdge, 1.0F, kZNavRingEdge, /*readProfileFlags=*/false);
+			drawRings(polys.rings, origin, idBase, "ring", kRingEdge, 1.5F, kZRingEdge, /*readProfileFlags=*/true);
+			drawRings(polys.navRings, origin, idBase, "nav", kNavRingEdge, 1.0F, kZNavRingEdge, /*readProfileFlags=*/false);
 		}
 	}
 

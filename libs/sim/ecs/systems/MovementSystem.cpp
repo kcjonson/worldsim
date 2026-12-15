@@ -50,7 +50,7 @@ float MovementSystem::groundSpeedScale(world::WorldPoint position) const {
             return *floor;
         }
     }
-    return terrainSpeeds != nullptr ? terrainSpeeds->speedModifierAt(playFrame) : 1.0F;
+    return terrainSpeeds != nullptr ? terrainSpeeds->speedModifierAt(position) : 1.0F;
 }
 
 void MovementSystem::update(float deltaTime) {

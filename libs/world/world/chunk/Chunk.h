@@ -202,7 +202,8 @@ class Chunk {
 	[[nodiscard]] uint32_t renderDataVersion() const { return m_renderDataVersion.load(std::memory_order_acquire); }
 
 	/// Get the chunk's terrain polygon rings (D2): waterline, channel, and pond,
-	/// built by TerrainPolygonBuilder in generate().
+	/// built by TerrainPolygonBuilder in generate(), in the chunk's own frame
+	/// (millimetres from its south-west corner) but for the shore points.
 	[[nodiscard]] const ChunkTerrainPolygons& terrainPolygons() const { return *m_terrainPolygons; }
 
 	/// The same rings, held for a reader that may outlive the chunk (a placement task).
@@ -240,12 +241,14 @@ class Chunk {
 	std::shared_ptr<const ChunkTerrainPolygons> m_terrainPolygons = std::make_shared<const ChunkTerrainPolygons>();
 	TerrainDistanceField						m_terrainDistanceField;
 
-	/// Install a freshly built polygon set, bump its version (monotonic per
-	/// chunk, like m_renderDataVersion), and bake its distance field at that
-	/// version. Called from generate(), before m_generationComplete's release
-	/// store, so any reader gated on isReady() sees the version that matches the
-	/// rings and textures it reads.
-	void setTerrainPolygons(ChunkTerrainPolygons polygons);
+	/// Install a freshly built polygon set (TerrainPolygonBuilder::build, in
+	/// landing millimetres), bump its version (monotonic per chunk, like
+	/// m_renderDataVersion), bake its distance field at that version, and keep
+	/// the set in the chunk's frame (TerrainPolygonBuilder::inChunkFrame). Called
+	/// from generate(), before m_generationComplete's release store, so any
+	/// reader gated on isReady() sees the version that matches the rings and
+	/// textures it reads.
+	void setTerrainPolygons(ChunkTerrainPolygons built);
 
 	/// Fill the render tiles from the chunk's post-processed tiles plus the apron,
 	/// whose tiles `terrain` (the chunk's own polygons) post-processes.

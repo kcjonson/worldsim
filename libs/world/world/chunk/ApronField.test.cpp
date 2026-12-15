@@ -55,15 +55,13 @@ OwningNeighbor owningNeighbor(int32_t ex, int32_t ey) {
 // skipping the surface check exactly there is exact, not an approximation.
 void expectApronTileMatchesNeighbor(const TileData& apronTile, const Chunk& neighbor, const OwningNeighbor& owner) {
 	const TileData& neighborTile = neighbor.getTile(owner.nx, owner.ny);
-	const int64_t	tileX		 = static_cast<int64_t>(neighbor.coordinate().x) * kChunkSize + owner.nx;
-	const int64_t	tileY		 = static_cast<int64_t>(neighbor.coordinate().y) * kChunkSize + owner.ny;
 	EXPECT_EQ(apronTile.primaryBiome, neighborTile.primaryBiome);
 	EXPECT_EQ(apronTile.secondaryBiome, neighborTile.secondaryBiome);
 	EXPECT_EQ(apronTile.biomeBlend, neighborTile.biomeBlend);
 	EXPECT_EQ(apronTile.elevation, neighborTile.elevation);
 	EXPECT_EQ(apronTile.moisture, neighborTile.moisture);
 	EXPECT_EQ(apronTile.waterDepth, neighborTile.waterDepth);
-	if (neighborTile.surface != Surface::Mud && !neighbor.terrainPolygons().barTiles.test(tileX, tileY)) {
+	if (neighborTile.surface != Surface::Mud && !neighbor.terrainPolygons().barTiles.test(owner.nx, owner.ny)) {
 		EXPECT_EQ(apronTile.surface, neighborTile.surface);
 	}
 }

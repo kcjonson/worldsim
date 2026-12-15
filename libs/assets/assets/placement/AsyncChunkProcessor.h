@@ -126,7 +126,10 @@ namespace assets {
 				ctx.getBiome = [&chunkData](uint16_t x, uint16_t y) {
 					return chunkData.biomes[y * world::kChunkSize + x];
 				};
-				ctx.isWater = [&water](glm::vec2 pos) { return water.isInsideWater(geometry::quantize(pos)); };
+				// Placement works in the play frame until generation comes off it (world-coordinates.md 13, step 13); the
+				// stored rings are a whole-chunk integer shift away, so the veto answers as it did on landing rings.
+				const geometry::Vec2i64 corner = world::playFrameCornerMillimeters(chunkData.coord);
+				ctx.isWater = [&water, corner](glm::vec2 pos) { return water.isInsideWater(geometry::quantize(pos) - corner); };
 				ctx.landSurface = [&land, &chunkData](glm::vec2 pos) {
 					return world::evaluateSurfaceField(land, world::tilePointOf(pos.x, pos.y), chunkData.landParams).surface;
 				};

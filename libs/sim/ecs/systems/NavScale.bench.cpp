@@ -120,7 +120,7 @@ namespace {
 					continue;
 				}
 				ChunkRings rings{coord, {chunkGround(coord)}, 0};
-				nav::appendChunkWater(chunk->terrainPolygons(), rings.rings);
+				nav::appendChunkWater(coord, chunk->terrainPolygons(), rings.rings);
 				for (std::size_t k = 1; k < rings.rings.size(); ++k) {
 					rings.waterVertices += rings.rings[k].ring.size();
 				}
