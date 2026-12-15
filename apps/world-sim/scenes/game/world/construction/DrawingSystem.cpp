@@ -810,16 +810,20 @@ namespace world_sim {
 		auto&			  registry = ConstructionRegistry::Get();
 		const SnapMemoKey key = snapMemoKey(world, freeform, nullptr);
 		if (!reuseSnapMemo(key)) {
-			const std::optional<cedar::Vec2>	firstCorner = points_.empty() ? std::nullopt : std::optional(points_.front());
+			const std::optional<geometry::Vec2i64> firstCorner =
+				points_.empty() ? std::nullopt : std::optional(frame_.stored(points_.front()));
 			const construction::RectangleCornerSnap corner =
 				construction::snapRectangleCorner(constructionWorld_, frame_, snappingAtZoom(), key.aids, world, firstCorner, freeform);
-			snapMemoResult_ = construction::SnapResult{.point = corner.point};
+			snapMemoResult_ = construction::SnapResult{
+				.point = corner.point,
+				.construction = construction::SnapConstruction{.from = corner.placed, .offsetMillimeters = {}},
+			};
 			snapMemoRectangleSnapKind_ = corner.kind;
 			snapMemoValidation_ = {};
 			snapMemoRectangleCorners_.clear();
 			snapMemoRectangleLabel_.clear();
 			if (!points_.empty()) {
-				if (const std::optional<construction::RectangleShape> rectangle = construction::rectangleFromCorners(frame_, points_.front(), corner.point)) {
+				if (const std::optional<construction::RectangleShape> rectangle = construction::rectangleFromCorners(*firstCorner, corner.placed)) {
 					snapMemoRectangleCorners_ = frame_.metersFloat(rectangle->ring);
 					snapMemoRectangleLabel_ = rectangle->label;
 				}

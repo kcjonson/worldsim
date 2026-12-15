@@ -2,6 +2,7 @@
 
 #include "ConstructionValidator.h"
 #include "ConstructionWorld.h"
+#include "RectangleSnap.h"
 #include "RoomDetection.h"
 #include "SnapGuidesDetail.h"
 #include "SnapTestFixtures.h"
@@ -1787,9 +1788,10 @@ class WallRoomDrawing : public ::testing::Test {
 		return sweep;
 	}
 
-	// Partitions drawn out to an edge's flush line first, to every millimetre point within rounding of it,
-	// then the wall flush along that edge corner to corner, on the 4 by 3 m room at 28.7 degrees and at 30,
-	// with walls 0.15, 0.2, and 0.3 m thick, all moved by `shift`.
+	// Partitions drawn out to an edge's flush line first, the pointer on every millimetre point within rounding
+	// of it moved out square onto the edge and the end snapped onto the line, then the wall flush along that edge corner to corner, each end
+	// snapped onto its inset corner (the aids off), on the 4 by 3 m room at 28.7 degrees and at 30, with walls 0.15, 0.2, and
+	// 0.3 m thick, all moved by `shift`. Every point is where a click on the snap places it.
 	Sweep flushWallSweep(const geometry::Vec2i64& shift, const geometry::Vec2i64& frameShift = {}) {
 		Sweep sweep;
 		for (const char* thicknessName : {"Light", "Standard", "Heavy"}) {
@@ -1799,10 +1801,13 @@ class WallRoomDrawing : public ::testing::Test {
 					 {roomAt28Point7Degrees(), "28.7 degrees"},
 					 {snap_test::rectangle(-30.0, -20.0, 30.0, 4.0, 3.0), "30 degrees"},
 				 }) {
-				const geometry::Ring	outline = movedTo(unmoved, shift, frameShift);
-				snap_test::SnapWorld	bare;
-				const FoundationId		host = bare.addFoundation(outline);
-				const std::vector<Vec2> corners = insetCorners(bare.world, host);
+				const geometry::Ring outline = movedTo(unmoved, shift, frameShift);
+				snap_test::SnapWorld bare;
+				const FoundationId	 host = bare.addFoundation(outline);
+				const SnapEngine	 engine(assets::snappingAtScale(defaults(), 96.0F), bare.world, frame);
+				// With the aids off, so the edge and corner hits (always on) place the ends, not a guide crossing near them.
+				SnapInput aids = aidsFor(snap_test::allAidsOff());
+				aids.wallFoundation = host;
 				for (std::size_t edge = 0; edge < unmoved.size(); ++edge) {
 					// The flush line, exactly: the ring edge moved in by the inset, worked out where the room was drawn.
 					const geometry::Vec2i64& edgeStart = unmoved[edge];
@@ -1829,17 +1834,38 @@ class WallRoomDrawing : public ::testing::Test {
 							}
 						}
 					}
+					// The pointer at a point measured from the room, snapped onto the bare room after `chain`, and placed.
+					const auto placedAt = [&](const std::vector<Vec2>& chain, geometry::Vec2d fromRoom) {
+						const SnapResult snapped = engine.snapWall(chain, pointerAt(shift, fromRoom), aids);
+						return std::pair{snapped.kind, committedPoint(frame, snapped)};
+					};
+					const auto toRoom = [](const geometry::Vec2i64& point) {
+						return geometry::Vec2d{static_cast<double>(point.x), static_cast<double>(point.y)};
+					};
+					// The pointer on each of the edge's corners, snapped onto its inset corner.
+					const auto [fromKind, flushFrom] = placedAt({}, toRoom(unmoved[edge]));
+					const auto [toKind, flushTo] = placedAt({frame.metersFloat(flushFrom)}, toRoom(unmoved[(edge + 1) % unmoved.size()]));
 					for (const geometry::Vec2i64& unmovedEnd : ends) {
-						const geometry::Vec2i64 end = unmovedEnd + shift;
-						ConstructionWorld		world = bare.world;
+						ConstructionWorld world = bare.world;
 						++sweep.tried;
-						const Vec2 start = frame.metersFloat(
-							{end.x + static_cast<std::int64_t>(std::lround(normalX * 900.0)), end.y + static_cast<std::int64_t>(std::lround(normalY * 900.0))}
+						const geometry::Vec2i64 start = unmovedEnd + shift +
+							geometry::Vec2i64{
+								static_cast<std::int64_t>(std::lround(normalX * 900.0)), static_cast<std::int64_t>(std::lround(normalY * 900.0))
+							};
+						// The pointer on the foundation's edge, square out from the point, as a player points at the edge.
+						const auto [endKind, end] = placedAt(
+							{frame.metersFloat(start)},
+							toRoom(unmovedEnd) - geometry::Vec2d{normalX, normalY} * static_cast<double>(insetMm)
 						);
-						std::optional<std::string> why = refusal(world, {start}, frame.metersFloat(end), host, true);
-						if (why) {
-							why = "partition " + *why;
-						} else if (auto outer = refusal(world, {corners[edge]}, corners[(edge + 1) % corners.size()], host, true)) {
+						std::optional<std::string> why;
+						if (endKind != SnapKind::Edge) {
+							why = "partition snapped as kind " + std::to_string(static_cast<int>(endKind));
+						} else if (fromKind != SnapKind::Vertex || toKind != SnapKind::Vertex) {
+							why = "flush wall snapped as kinds " + std::to_string(static_cast<int>(fromKind)) + " and " +
+								  std::to_string(static_cast<int>(toKind));
+						} else if (auto partition = refusal(world, {frame.metersFloat(start)}, frame.metersFloat(end), host, true)) {
+							why = "partition " + *partition;
+						} else if (auto outer = refusal(world, {frame.metersFloat(flushFrom)}, frame.metersFloat(flushTo), host, true)) {
 							why = "flush wall " + *outer;
 						} else {
 							why = notJoinedAt(world, end, 3);
@@ -2220,6 +2246,87 @@ TEST_F(WallRoomDrawing, FlushWallJoinsEveryPartitionDrawnOutToItsLine) {
 // Both sweeps with the room far from the landing, and with the tool's frame in a neighbouring chunk: nothing is
 // refused, every try comes out as it does at the landing, and its points, measured from the room, are the
 // landing's to the millimetre (farPlaces).
+// Points the tools build from stored geometry, the pointer at the same world point in every frame, over a grid around
+// the 28.7 degree room and past it: a wall end on an inset edge, a guide crossing, a wall from inside the room ended on
+// the crossing of the inset ring, and a rectangle corner on the room's edge. With the tool's frame a chunk east or
+// south-west, and with the room 5,000 km out, each comes out as at the landing and commits to the same millimetre,
+// measured from the room. Each kind is caught often enough to count.
+TEST_F(WallRoomDrawing, ConstructedPointsAreTheSameMillimetreInEveryFrame) {
+	preset = "Standard";
+	struct Outcome {
+		int				  kind = 0;
+		geometry::Vec2i64 placed;
+		bool			  operator==(const Outcome&) const = default;
+	};
+	struct Tally {
+		int insetFeet = 0;
+		int crossings = 0;
+		int ringCrossings = 0;
+		int rectangleFeet = 0;
+	};
+	constexpr std::int64_t	 kStepMm = 113;
+	constexpr int			 kRectangleKinds = 100; // rectangle outcomes apart from the wall tool's
+	const geometry::Ring	 unmoved = roomAt28Point7Degrees();
+	const geometry::Vec2i64	 inside{1034, 2276}; // near the room's middle
+	const assets::SnappingConfig snapping = assets::snappingAtScale(defaults(), 96.0F);
+	const auto sweep = [&](const geometry::Vec2i64& shift, const geometry::Vec2i64& frameShift, Tally& tally) {
+		std::vector<Outcome>	   outcomes;
+		const geometry::Ring	   outline = movedTo(unmoved, shift, frameShift);
+		snap_test::SnapWorld	   bare;
+		const FoundationId		   host = bare.addFoundation(outline);
+		const SnapEngine		   engine(snapping, bare.world, frame);
+		SnapInput				   aids = aidsFor(snap_test::everyAidOn());
+		aids.wallFoundation = host;
+		const std::vector<Vec2> fromInside{frame.metersFloat(inside + shift)};
+		for (std::int64_t y = -1'000; y <= 5'552; y += kStepMm) {
+			for (std::int64_t x = -2'441; x <= 4'509; x += kStepMm) {
+				const Vec2 pointer = pointerAt(shift, {static_cast<double>(x), static_cast<double>(y)});
+				const bool outside = geometry::pointInPolygon(frame.stored(pointer), outline) == geometry::PointInPolygon::Outside;
+				const SnapResult first = engine.snapWall({}, pointer, aids);
+				const SnapResult end = engine.snapWall(fromInside, pointer, aids);
+				outcomes.push_back({static_cast<int>(first.kind), committedPoint(frame, first) - shift});
+				outcomes.push_back({static_cast<int>(end.kind), committedPoint(frame, end) - shift});
+				tally.insetFeet += first.kind == SnapKind::Edge ? 1 : 0;
+				tally.crossings += (first.kind == SnapKind::GuideCrossing ? 1 : 0) + (end.kind == SnapKind::GuideCrossing ? 1 : 0);
+				tally.ringCrossings += outside && end.kind == SnapKind::Edge ? 1 : 0;
+				const RectangleCornerSnap corner =
+					snapRectangleCorner(bare.world, frame, snapping, snap_test::everyAidOn(), pointer, std::nullopt, false);
+				outcomes.push_back({static_cast<int>(corner.kind) + kRectangleKinds, corner.placed - shift});
+				tally.rectangleFeet += corner.kind == RectangleSnapKind::Edge ? 1 : 0;
+			}
+		}
+		return outcomes;
+	};
+	Tally					   tally;
+	const std::vector<Outcome> here = sweep({}, {}, tally);
+	EXPECT_GE(tally.insetFeet, 20);
+	EXPECT_GE(tally.crossings, 20);
+	EXPECT_GE(tally.ringCrossings, 20);
+	EXPECT_GE(tally.rectangleFeet, 20);
+	constexpr std::int64_t kChunkMm = 512'000;
+	const geometry::Vec2i64 far{5'000'000'000, 2'500'000'000};
+	for (const auto& [shift, frameShift, place] : std::vector<std::tuple<geometry::Vec2i64, geometry::Vec2i64, std::string>>{
+			 {{}, {kChunkMm, 0}, "the landing, the frame a chunk east"},
+			 {{}, {-kChunkMm, -kChunkMm}, "the landing, the frame a chunk south-west"},
+			 {far, {}, "5000 km"},
+			 {far, {kChunkMm, 0}, "5000 km, the frame a chunk east"},
+			 {far, {-kChunkMm, -kChunkMm}, "5000 km, the frame a chunk south-west"},
+		 }) {
+		Tally					   ignored;
+		const std::vector<Outcome> there = sweep(shift, frameShift, ignored);
+		ASSERT_EQ(there.size(), here.size()) << place;
+		int			differ = 0;
+		std::string shown;
+		for (std::size_t index = 0; index < here.size(); ++index) {
+			if (there[index] != here[index] && differ++ < 4) {
+				shown += "\n  try " + std::to_string(index) + ": kind " + std::to_string(here[index].kind) + " at " + fromRoom(here[index].placed, {}) +
+						 ", there kind " + std::to_string(there[index].kind) + " at " + fromRoom(there[index].placed, {});
+			}
+		}
+		EXPECT_EQ(differ, 0) << place << ", of " << here.size() << shown;
+	}
+}
+
 TEST_F(WallRoomDrawing, PartitionsAndFlushWallsJoinAsAtTheLandingFarFromIt) {
 	const Sweep partitionsHere = partitionSweep({0, 0});
 	const Sweep flushHere = flushWallSweep({0, 0});

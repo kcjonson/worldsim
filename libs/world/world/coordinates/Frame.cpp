@@ -81,10 +81,7 @@ namespace world {
 	}
 
 	geometry::Vec2i64 rounded(const geometry::Vec2i64& vertex, geometry::Vec2d offsetMillimeters) {
-		const auto millimeters = [](double offset) {
-			return nanometers::toMillimeters(nanometers::roundHalfUp(offset * static_cast<double>(nanometers::kPerMillimeter)));
-		};
-		return vertex + geometry::Vec2i64{millimeters(offsetMillimeters.x), millimeters(offsetMillimeters.y)};
+		return geometry::offsetRounded(vertex, offsetMillimeters.x, offsetMillimeters.y);
 	}
 
 	geometry::Vec2d differenceMillimeters(const geometry::Vec2i64& from, const geometry::Vec2i64& to) {

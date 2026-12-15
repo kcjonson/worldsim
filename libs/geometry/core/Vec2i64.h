@@ -65,6 +65,20 @@ namespace geometry {
 		return static_cast<std::int64_t>(floored) + (fraction >= 0.5 ? 1 : 0);
 	}
 
+	// A stored point plus an offset worked out in millimetres (section 4's "start plus rounded difference"): the
+	// offset is taken to the nanometre first, as a world point would hold it, then to the millimetre, ties up. An
+	// offset worked out in one frame and the same offset worked out in another differ only by rounding, well under a
+	// nanometre, so both meet a tie the same way. This is the one implementation of that rule.
+	inline Vec2i64 offsetRounded(const Vec2i64& from, double offsetXMillimeters, double offsetYMillimeters) {
+		constexpr std::int64_t kNanometersPerMillimeter = 1'000'000;
+		const auto			   millimeters = [](double offset) {
+			  const std::int64_t nanometers = roundHalfUp(offset * static_cast<double>(kNanometersPerMillimeter));
+			  const std::int64_t shifted = nanometers + kNanometersPerMillimeter / 2;
+			  return shifted / kNanometersPerMillimeter - (shifted % kNanometersPerMillimeter < 0 ? 1 : 0);
+		};
+		return from + Vec2i64{millimeters(offsetXMillimeters), millimeters(offsetYMillimeters)};
+	}
+
 	inline Vec2i64 quantize(const cedar::Vec2& meters) {
 		return {
 			roundHalfUp(static_cast<double>(meters.x) * static_cast<double>(kMillimetersPerMeter)),

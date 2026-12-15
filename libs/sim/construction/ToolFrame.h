@@ -37,7 +37,7 @@ namespace construction {
 
 		// Frame metres as stored millimetres: the nearest frame millimetre, shifted. Rounding a frame coordinate is
 		// right for a point the pointer put there; a point built from stored vertices rounds its difference from one
-		// of them instead (rounded()).
+		// of them instead (world::rounded).
 		[[nodiscard]] geometry::Vec2i64 stored(::cedar::Vec2 frameMeters) const;
 		[[nodiscard]] geometry::Vec2i64 stored(geometry::Vec2d frameMeters) const;
 		[[nodiscard]] geometry::Ring	stored(const std::vector<::cedar::Vec2>& frameMeters) const;
@@ -54,10 +54,5 @@ namespace construction {
 		world::Frame	  frame_;
 		geometry::Vec2i64 anchorStored_;
 	};
-
-	// Stored points are millimetre points, so the tools build on them with world::rounded and
-	// world::differenceMillimeters.
-	using world::differenceMillimeters;
-	using world::rounded;
 
 } // namespace construction

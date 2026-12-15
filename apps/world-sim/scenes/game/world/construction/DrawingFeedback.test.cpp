@@ -2931,7 +2931,7 @@ namespace {
 		void cornerAt(cedar::Vec2 snappedScreen, cedar::Vec2 towardFirstCorner = {-4.0F, -3.0F}) {
 			cursor = worldAt(snappedScreen);
 			points = {{cursor.x + towardFirstCorner.x, cursor.y + towardFirstCorner.y}};
-			sizeLabel = construction::rectangleFromCorners(landingFrame, points.front(), cursor)->label;
+			sizeLabel = construction::rectangleFromCorners(landingFrame.stored(points.front()), landingFrame.stored(cursor))->label;
 		}
 
 		// The two strokes of a cross centered on `center`, if the plan has them.

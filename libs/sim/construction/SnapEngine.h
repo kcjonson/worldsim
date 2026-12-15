@@ -260,6 +260,7 @@ namespace construction {
 		FoundationId	   foundation = kInvalidFoundation;
 		std::size_t		   vertexIndex = 0;
 		float			   distanceMeters = 0.0F;
+		geometry::Vec2i64  corner; // the ring vertex, stored
 	};
 
 	/// An existing foundation edge near the cursor: the foot of the cursor on edge
@@ -269,6 +270,7 @@ namespace construction {
 		FoundationId	   foundation = kInvalidFoundation;
 		std::size_t		   edgeIndex = 0;
 		float			   distanceMeters = 0.0F;
+		SnapConstruction   foot; // the foot, built from the edge's start; `point` is it as a float
 	};
 
 	/// The nearest foundation ring vertex within `radiusMeters` of `cursor`, blueprints

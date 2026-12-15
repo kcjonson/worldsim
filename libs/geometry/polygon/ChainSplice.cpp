@@ -203,10 +203,7 @@ namespace geometry {
 				// measured from (docs/technical/world-coordinates.md section 4).
 				const Vec2i64& from = ring[index];
 				const Vec2i64  run = ring[(index + 1) % count] - from;
-				foot = from + Vec2i64{
-								  roundHalfUp(nearest.t * static_cast<double>(run.x)),
-								  roundHalfUp(nearest.t * static_cast<double>(run.y)),
-							  };
+				foot = offsetRounded(from, nearest.t * static_cast<double>(run.x), nearest.t * static_cast<double>(run.y));
 			}
 		}
 		if (!foot) {

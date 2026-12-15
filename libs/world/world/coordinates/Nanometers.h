@@ -28,11 +28,8 @@ namespace world::nanometers {
 		return value - floorDivide(value, divisor) * divisor;
 	}
 
-	// Nearest integer, ties toward +infinity, saturating; callers clamp to their sheet afterwards.
-	using geometry::roundHalfUp;
-
 	inline std::int64_t fromMeters(double meters) {
-		return roundHalfUp(meters * static_cast<double>(kPerMeter));
+		return geometry::roundHalfUp(meters * static_cast<double>(kPerMeter));
 	}
 
 	// Whole metres and the remainder convert separately, so the result rounds once.
