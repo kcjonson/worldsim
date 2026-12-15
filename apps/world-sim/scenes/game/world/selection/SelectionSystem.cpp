@@ -344,7 +344,10 @@ SelectionSystem::SelectionSystem(const Args& args)
 	, constructionWorld(args.constructionWorld)
 	, callbacks(args.callbacks) {}
 
-std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
+std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point) {
+	// Entities and items are still read in play-frame metres; construction is asked at the point, exactly.
+	const glm::vec2			 worldPos = ecs::playFrameMeters(point);
+	const geometry::Vec2i64 clickMm = ecs::playFrameMillimeters(point);
 	std::vector<Selection> candidates;
 
 	// Player visibility (player-visibility.md 3.7): a mover that is not a colonist can be picked only
@@ -628,7 +631,6 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 	// resolves uniquely except on a shared boundary, which the id tie-break settles.
 	const bool clickSeen = visibility == nullptr || visibility->isSeen(worldPos);
 	if (constructionWorld != nullptr && clickSeen) {
-		const auto						clickMm = geometry::quantize(cedar::Vec2{worldPos.x, worldPos.y});
 		construction::OpeningId hitOpening = construction::kInvalidOpening;
 		for (const auto& opening : constructionWorld->openings()) {
 			const geometry::Ring footprint = construction::openingFootprint(*constructionWorld, opening);
@@ -656,7 +658,6 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 	// config-agnostic), so query with the widest needed radius, then confirm the hit
 	// lies within its OWN segment's radius.
 	if (constructionWorld != nullptr && clickSeen) {
-		const auto clickMm = geometry::quantize(cedar::Vec2{worldPos.x, worldPos.y});
 
 		const std::int64_t queryRadiusMm = std::max(kWallPickSlopMm, maxWallHalfThicknessMm());
 
@@ -678,7 +679,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 	// foundation it comes off, so it comes before it, and a click again on the spot reaches the foundation.
 	if (constructionWorld != nullptr && clickSeen) {
 		const construction::RemovalId removalId =
-			constructionWorld->removalAt(geometry::quantize(cedar::Vec2{worldPos.x, worldPos.y}));
+			constructionWorld->removalAt(clickMm);
 		if (removalId != construction::kInvalidRemoval) {
 			candidates.emplace_back(FloorRemovalSelection{removalId});
 		}
@@ -688,7 +689,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 	// the ConstructionWorld for the topmost foundation containing it. A colonist or
 	// item sitting on the foundation outranks it via its earlier candidate slot.
 	if (constructionWorld != nullptr && clickSeen) {
-		auto foundationId = constructionWorld->foundationAt(geometry::quantize(cedar::Vec2{worldPos.x, worldPos.y}));
+		auto foundationId = constructionWorld->foundationAt(clickMm);
 		if (foundationId != construction::kInvalidFoundation) {
 			candidates.emplace_back(FoundationSelection{foundationId});
 		}
@@ -703,13 +704,14 @@ void SelectionSystem::handleClick(float screenX, float screenY, int viewportW, i
 	}
 
 	// Convert screen position to world position
-	auto worldPos = ecs::playFrameMeters(camera->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter));
+	const world::WorldPoint point = camera->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter);
+	const glm::vec2			worldPos = ecs::playFrameMeters(point);
 
 	LOG_DEBUG(Game, "Click at screen (%.1f, %.1f) -> world (%.2f, %.2f)", screenX, screenY, worldPos.x, worldPos.y);
 
 	// Gather every entity under the cursor, ordered highest-priority-first, then build
 	// the matching identity keys so we can tell a repeat same-spot click from a new one.
-	const std::vector<Selection> candidates = gatherCandidates(glm::vec2{worldPos.x, worldPos.y});
+	const std::vector<Selection> candidates = gatherCandidates(point);
 	std::vector<CandidateKey>	 keys;
 	keys.reserve(candidates.size());
 	for (const auto& candidate : candidates) {
@@ -796,10 +798,8 @@ void SelectionSystem::renderIndicator(int viewportW, int viewportH) {
 		}
 		const std::size_t corners = ring.size();
 		for (std::size_t i = 0; i < corners; ++i) {
-			const auto from = geometry::dequantize(ring[i]);
-			const auto to = geometry::dequantize(ring[(i + 1) % corners]);
-			const auto fromOnScreen = camera->worldToScreen(from.x, from.y, viewportW, viewportH, kPixelsPerMeter);
-			const auto toOnScreen = camera->worldToScreen(to.x, to.y, viewportW, viewportH, kPixelsPerMeter);
+			const auto fromOnScreen = camera->worldToScreen(ecs::playFramePoint(ring[i]), viewportW, viewportH, kPixelsPerMeter);
+			const auto toOnScreen = camera->worldToScreen(ecs::playFramePoint(ring[(i + 1) % corners]), viewportW, viewportH, kPixelsPerMeter);
 			cedar::Primitives::drawLine(
 				cedar::Primitives::LineArgs{
 					.start = cedar::Vec2{fromOnScreen.x, fromOnScreen.y},
@@ -845,10 +845,8 @@ void SelectionSystem::renderIndicator(int viewportW, int viewportH) {
 			const geometry::Ring footprint = construction::openingFootprint(*constructionWorld, *opening);
 			const std::size_t	 n = footprint.size();
 			for (std::size_t i = 0; i < n; ++i) {
-				auto a = geometry::dequantize(footprint[i]);
-				auto b = geometry::dequantize(footprint[(i + 1) % n]);
-				auto sa = camera->worldToScreen(a.x, a.y, viewportW, viewportH, kPixelsPerMeter);
-				auto sb = camera->worldToScreen(b.x, b.y, viewportW, viewportH, kPixelsPerMeter);
+				auto sa = camera->worldToScreen(ecs::playFramePoint(footprint[i]), viewportW, viewportH, kPixelsPerMeter);
+				auto sb = camera->worldToScreen(ecs::playFramePoint(footprint[(i + 1) % n]), viewportW, viewportH, kPixelsPerMeter);
 				cedar::Primitives::drawLine(
 					cedar::Primitives::LineArgs{
 						.start = cedar::Vec2{sa.x, sa.y},
@@ -882,10 +880,8 @@ void SelectionSystem::renderIndicator(int viewportW, int viewportH) {
 			const geometry::Ring band = geometry::band(v0->pos, v1->pos, halfThicknessMm);
 			const std::size_t  n = band.size();
 			for (std::size_t i = 0; i < n; ++i) {
-				auto a = geometry::dequantize(band[i]);
-				auto b = geometry::dequantize(band[(i + 1) % n]);
-				auto sa = camera->worldToScreen(a.x, a.y, viewportW, viewportH, kPixelsPerMeter);
-				auto sb = camera->worldToScreen(b.x, b.y, viewportW, viewportH, kPixelsPerMeter);
+				auto sa = camera->worldToScreen(ecs::playFramePoint(band[i]), viewportW, viewportH, kPixelsPerMeter);
+				auto sb = camera->worldToScreen(ecs::playFramePoint(band[(i + 1) % n]), viewportW, viewportH, kPixelsPerMeter);
 				cedar::Primitives::drawLine(
 					cedar::Primitives::LineArgs{
 						.start = cedar::Vec2{sa.x, sa.y},

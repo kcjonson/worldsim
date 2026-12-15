@@ -80,4 +80,13 @@ namespace world {
 		return result;
 	}
 
+	geometry::Vec2i64 rounded(const geometry::Vec2i64& vertex, geometry::Vec2d offsetMillimeters) {
+		return geometry::offsetRounded(vertex, offsetMillimeters.x, offsetMillimeters.y);
+	}
+
+	geometry::Vec2d differenceMillimeters(const geometry::Vec2i64& from, const geometry::Vec2i64& to) {
+		const geometry::Vec2i64 difference = to - from;
+		return {static_cast<double>(difference.x), static_cast<double>(difference.y)};
+	}
+
 } // namespace world
