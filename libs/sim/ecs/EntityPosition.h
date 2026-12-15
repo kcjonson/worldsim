@@ -25,6 +25,11 @@ namespace ecs {
 	[[nodiscard]] glm::vec2			playFrameMeters(world::WorldPoint point);
 	[[nodiscard]] geometry::Vec2i64 playFrameMillimeters(world::WorldPoint point); // nearest, ties up
 
+	// Metres between two points, as the float the decisions and actions rank and compare by.
+	[[nodiscard]] inline float metersApart(world::WorldPoint first, world::WorldPoint second) {
+		return static_cast<float>(world::distanceMeters(first, second));
+	}
+
 	// Sets the entity's Location and, in the same call, its Position to the Location's play-frame value, adding
 	// either one the entity lacks.
 	void setPosition(World& world, EntityID entity, world::WorldPoint point);

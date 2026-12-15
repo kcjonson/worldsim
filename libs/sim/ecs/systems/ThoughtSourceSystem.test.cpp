@@ -10,6 +10,7 @@
 #include "../components/Memory.h"
 #include "../components/Needs.h"
 #include "../components/Task.h"
+#include "../components/Location.h"
 #include "../components/Transform.h"
 #include "ActionSystem.h"
 #include "ChainWiring.test.h"
@@ -141,8 +142,8 @@ namespace ecs::test {
 				target.kind = bed == 0 ? ChainTarget::Kind::Place : ChainTarget::Kind::Thing;
 				target.key = bed == 0 ? 0U : hashWorldEntity(at, bed);
 				target.defNameId = bed;
-				target.position = at;
-				target.goal = at;
+				target.position = ecs::playFramePoint(at);
+				target.goal = ecs::playFramePoint(at);
 				const NeedMask energy = world.getComponent<NeedsComponent>(colonist)->bitOf("energy");
 				ASSERT_EQ(
 					ecs::testing::startChainAt(
@@ -159,7 +160,7 @@ namespace ecs::test {
 				setHunger(20.0F);
 				ChainTarget here;
 				here.kind = ChainTarget::Kind::Place;
-				here.position = world.getComponent<Position>(colonist)->value;
+				here.position = world.getComponent<Location>(colonist)->point;
 				here.goal = here.position;
 				const NeedMask hunger = world.getComponent<NeedsComponent>(colonist)->bitOf("hunger");
 				ASSERT_EQ(

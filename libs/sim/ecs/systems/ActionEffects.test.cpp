@@ -631,7 +631,7 @@ namespace ecs::test {
 		Action		  settle = Action::fromEntry(values("settle"));
 		PackagedThing place;
 		place.packagedEntityId = shelf;
-		place.targetPosition = {5.0F, 5.0F};
+		place.targetPosition = ecs::playFramePoint(glm::vec2{5.0F, 5.0F});
 		settle.rowTarget = place;
 		start(bob, settle);
 		advance(1.0F);

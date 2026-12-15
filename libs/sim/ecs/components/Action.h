@@ -15,7 +15,7 @@
 #include "../EntityID.h"
 #include "Needs.h"
 
-#include <glm/vec2.hpp>
+#include <world/coordinates/WorldPoint.h>
 
 #include <cmath>
 #include <cstdint>
@@ -127,7 +127,7 @@ namespace ecs {
 		uint32_t quantity = 1;
 
 		/// Position of the source entity (for removal/cooldown)
-		glm::vec2 sourcePosition{0.0F, 0.0F};
+		world::WorldPoint sourcePosition;
 
 		/// DefName of the source entity (for removal/cooldown)
 		std::string sourceDefName;
@@ -140,7 +140,7 @@ namespace ecs {
 
 		/// Where the yield the colonist can't carry drops: beside the source when unset; a footprint
 		/// clear drops it just outside the footprint, off the ground the site will stand on.
-		std::optional<glm::vec2> dropAt;
+		std::optional<world::WorldPoint> dropAt;
 
 		/// A take from a storage container: the SOURCE storage container entity to take items FROM. When non-zero the
 		/// collection removes `quantity` of `itemDefName` from that storage container's Inventory (clamped to the live
@@ -209,7 +209,7 @@ namespace ecs {
 		uint64_t packagedEntityId = 0;
 
 		/// The placement the chain took for it (Packaged.targetPosition when the option was chosen)
-		glm::vec2 targetPosition{0.0F, 0.0F};
+		world::WorldPoint targetPosition;
 
 		/// The turn it is installed at, taken with the position (Packaged.targetRotation); unset keeps its own.
 		std::optional<float> targetRotation;
@@ -252,10 +252,10 @@ namespace ecs {
 		float restored = 0.0F;
 
 		/// Target position (the point the action works at)
-		glm::vec2 targetPosition{0.0F, 0.0F};
+		world::WorldPoint targetPosition;
 
 		/// Where the creature stood when the action started, which a `<spawn>` puts its thing at.
-		glm::vec2 startPosition{0.0F, 0.0F};
+		world::WorldPoint startPosition;
 
 		/// Whether this action can be interrupted by higher-priority tasks, as its entry says.
 		bool interruptable = true;
@@ -329,8 +329,8 @@ namespace ecs {
 			paidFraction = 0.0F;
 			rounds = 0;
 			restored = 0.0F;
-			targetPosition = glm::vec2{0.0F, 0.0F};
-			startPosition = glm::vec2{0.0F, 0.0F};
+			targetPosition = {};
+			startPosition = {};
 			interruptable = true;
 			rowTarget = std::monostate{};
 		}

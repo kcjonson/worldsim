@@ -8,6 +8,7 @@
 #include "UserSettings.h"
 #include "scenes/game/dev/CameraCommand.h"
 #include "scenes/game/dev/DevCommandHandler.h"
+#include "scenes/game/dev/DevJson.h"
 #include "scenes/game/dev/GpuHold.h"
 #include "scenes/game/ui/GameUI.h"
 #include "scenes/game/world/DeferredEditsSystem.h"
@@ -670,10 +671,11 @@ namespace {
 
 			// Remote camera control (/api/control?action=camera), applied in update like held keys
 			m_devRegistrations.push_back(owner->devServer().control("camera", [this](const app::DevRequest& request) {
-				const char*									  error = nullptr;
-				const std::optional<world_sim::CameraCommand> command = world_sim::parseCameraCommand(request.params, error);
+				std::string									  error;
+				const std::optional<world_sim::CameraCommand> command =
+					world_sim::parseCameraCommand(request.params, world_sim::entityLocations(*ecsWorld), error);
 				if (!command) {
-					return app::DevResponse{.status = 400, .body = std::string(R"({"error":")") + error + "\"}"};
+					return app::DevResponse{.status = 400, .body = R"({"error":")" + world_sim::jsonEscape(error) + "\"}"};
 				}
 				m_pendingCamera = *command;
 				return app::DevResponse{.body = R"({"status":"ok","action":"camera"})"};
@@ -1077,8 +1079,8 @@ namespace {
 			// pan persists like held movement keys until cleared)
 			if (m_pendingCamera) {
 				const world_sim::CameraCommand& cmd = *m_pendingCamera;
-				if (cmd.hasPosition) {
-					m_camera->setCenter(ecs::playFramePoint(glm::vec2{cmd.x, cmd.y}));
+				if (cmd.center) {
+					m_camera->setCenter(*cmd.center);
 				}
 				if (cmd.hasZoom) {
 					m_camera->setZoom(cmd.zoom);
@@ -1637,8 +1639,8 @@ namespace {
 			aiDecisionSystem.setDropResourceCallback(enqueueResourceDrop);
 			aiDecisionSystem.setSetDownSpotCallback([this](glm::vec2 at) { return packageSetDownSpot(at); });
 			constructionSystem.setPackagedSetDownCallback([this](glm::vec2 at) { return packageSetDownSpot(at); });
-			const auto regrowingUntil = [this](uint32_t defNameId, glm::vec2 at, double now) {
-				return ecs::worldSourceRegrowingUntil(*m_placementExecutor, defNameId, at, now);
+			const auto regrowingUntil = [this](uint32_t defNameId, world::WorldPoint at, double now) {
+				return ecs::worldSourceRegrowingUntil(*m_placementExecutor, defNameId, ecs::playFrameMeters(at), now);
 			};
 			aiDecisionSystem.setSourceRegrowthCallback(regrowingUntil);
 			// An episode takes a colonist from the player's direct control: the sim has already released him, so the scene
@@ -1719,8 +1721,8 @@ namespace {
 			// The clearing center is the colony's home anchor. Store it once here, in the one
 			// place that owns colony state for the session; every other consumer reads it from
 			// m_colony.originPosition rather than keeping its own copy.
-			m_colony.originPosition = m_spawnPosition;
-			LOG_INFO(Game, "Colony origin set to (%.2f, %.2f)", m_colony.originPosition.x, m_colony.originPosition.y);
+			m_colony.originPosition = ecs::playFramePoint(m_spawnPosition);
+			LOG_INFO(Game, "Colony origin set to (%.2f, %.2f)", m_spawnPosition.x, m_spawnPosition.y);
 
 			// Keep the camera (set from the spawn in GameLoadingScene) in sync with the clearing.
 			m_camera->setCenter(ecs::playFramePoint(m_spawnPosition));
