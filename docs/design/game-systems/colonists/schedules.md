@@ -82,7 +82,21 @@ So a block's effect arrives over the minutes after it starts, as colonists finis
 
 ## Who follows a schedule
 
-The colony has named schedules ("Day shift", "Night shift", "Kitchen"), and each colonist follows one. Changing a schedule changes it for everyone on it. A new colony starts with one schedule, "Everyone", all Work except a Sleep block over the planet's night, and every colonist on it. A colonist who joins later follows the schedule set as the colony's default.
+The colony has named schedules ("Day shift", "Night shift", "Kitchen"), and each colonist follows one. Changing a schedule changes it for everyone on it. A new colony starts with one schedule, "Everyone", with every colonist on it.
+
+### The default schedule
+
+At landing, "Everyone" is filled in as close to a human day on Earth as the planet allows: about a third of the time asleep, a stretch of leisure at the end of each waking stretch, and the rest at work, with sleep over the night at the landing site. On a 24-hour day that's Sleep 22:00 to 06:00, Work 06:00 to 20:00, and Leisure 20:00 to 22:00.
+
+A planet whose day isn't 24 hours gets the same human rhythm scaled to fit:
+
+- The day is split into the whole number of human days nearest its length (its hours over 24, rounded, at least one), each a cycle of sleep, work, and leisure.
+- Each cycle keeps the human proportions: a third asleep, and of the waking two-thirds, about an eighth leisure and the rest work, rounded to whole hours.
+- The first cycle's sleep is centred on the landing site's midnight.
+
+So a 40-hour day holds two 20-hour cycles of about 7 hours' sleep, 11 of work, and 2 of leisure, and a 10-hour day holds one short cycle of about 3, 6, and 1. A planet whose day is past the 72-hour cut-off, or never ends, schedules on 24 hours from midnight and gets the Earth day as it is.
+
+The result is a starting point, not a rule: the player repaints it whenever they like, and a schedule that fits the planet better than a human day does is theirs to find. A colonist who joins later follows the schedule set as the colony's default.
 
 ## The schedules screen
 
