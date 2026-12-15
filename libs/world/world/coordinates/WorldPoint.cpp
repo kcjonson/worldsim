@@ -149,8 +149,8 @@ namespace world {
 		}
 		const WorldPoint::Nanometers gap = WorldPoint::difference(a, b);
 		return a.shifted({
-			.x = roundHalfUp(static_cast<double>(gap.x) * t),
-			.y = roundHalfUp(static_cast<double>(gap.y) * t),
+			.x = geometry::roundHalfUp(static_cast<double>(gap.x) * t),
+			.y = geometry::roundHalfUp(static_cast<double>(gap.y) * t),
 		});
 	}
 

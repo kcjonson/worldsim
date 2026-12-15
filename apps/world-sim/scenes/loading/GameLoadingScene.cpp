@@ -422,7 +422,7 @@ namespace {
 
 			// Create renderers
 			worldState->renderer = std::make_unique<worldview::ChunkRenderer>(kPixelsPerMeter, world_sim::groundTiles());
-			worldState->entityRenderer = std::make_unique<worldview::EntityRenderer>(kPixelsPerMeter);
+			worldState->entityRenderer = std::make_unique<worldview::EntityRenderer>();
 
 			// Initialize placement executor
 			auto& assetRegistry = assets::AssetRegistry::Get();

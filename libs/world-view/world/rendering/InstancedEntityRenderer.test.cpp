@@ -110,16 +110,15 @@ namespace {
 			const assets::PlacementExecutor				executor(assets::AssetRegistry::Get());
 			const std::unordered_set<world::ChunkCoordinate> processed;
 			const assets::DrawBound						bound = assets::DrawBound::everywhere();
+			const assets::RenderFrame					frame(camera, kViewportWidth, kViewportHeight, kPixelsPerMeter);
 			const assets::RenderContext					context{
 								.executor = executor,
 								.processedChunks = processed,
 								.dynamicEntities = &records,
-								.camera = camera,
-								.viewportWidth = kViewportWidth,
-								.viewportHeight = kViewportHeight,
-								.pixelsPerMeter = kPixelsPerMeter,
+								.frame = frame,
 								.frameCounter = 0,
 								.drawBound = bound,
+								.dynamicOrigin = frame.playOrigin(),
 			};
 			worldview::RenderStats	stats;
 			worldview::UploadBudget uploads;
@@ -550,24 +549,20 @@ namespace {
 			const assets::PlacementExecutor					 executor(assets::AssetRegistry::Get());
 			const std::unordered_set<world::ChunkCoordinate> processed;
 			const assets::DrawBound							 bound = assets::DrawBound::everywhere();
+			const assets::RenderFrame						 frame(camera, kStreamViewportWidth, kStreamViewportHeight, kPixelsPerMeter);
 			const assets::RenderContext						 context{
 									 .executor = executor,
 									 .processedChunks = processed,
 									 .dynamicEntities = &records,
-									 .camera = camera,
-									 .viewportWidth = kStreamViewportWidth,
-									 .viewportHeight = kStreamViewportHeight,
-									 .pixelsPerMeter = kPixelsPerMeter,
+									 .frame = frame,
 									 .frameCounter = 0,
 									 .drawBound = bound,
+									 .dynamicOrigin = frame.playOrigin(),
 			 };
 			worldview::RenderStats	stats;
 			worldview::UploadBudget uploads;
 			const std::span<const std::span<const assets::Upright>> stretches = builtWalls->beginFrame({
-				.camera = camera,
-				.viewportWidth = kStreamViewportWidth,
-				.viewportHeight = kStreamViewportHeight,
-				.pixelsPerMeter = kPixelsPerMeter,
+				.frame = frame,
 				.uploads = uploads,
 			});
 			wallStripsInStream = 0;

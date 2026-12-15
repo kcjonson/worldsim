@@ -83,10 +83,13 @@ namespace assets {
 	/// The upright an entity draws as; animated when it carries part transforms.
 	[[nodiscard]] Upright uprightOf(const PlacedEntity& entity);
 
-	// One sortable reference into the merged upright-occluder + actor stream.
+	// One sortable reference into the merged upright-occluder + actor stream. The upright's position is measured from `origin`, a place in the render frame; anchorY is the render frame's.
 	struct DepthSortItem {
 		float		   anchorY = 0.0F;
 		const Upright* upright = nullptr;
+		glm::vec2	   origin{0.0F, 0.0F};
+
+		[[nodiscard]] glm::vec2 position() const { return upright->position + origin; }
 	};
 
 	// Gathers one frame's frustum-culled, Y-sorted upright stream: visible tall static

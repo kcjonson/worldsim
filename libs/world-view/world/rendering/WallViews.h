@@ -27,7 +27,7 @@
 #include <ecs/World.h>
 #include <cedar/primitives/InstanceData.h>
 #include <cedar/primitives/Primitives.h>
-#include <world/camera/WorldCamera.h>
+#include <assets/placement/RenderFrame.h>
 
 #include <array>
 #include <cassert>
@@ -56,10 +56,7 @@ namespace worldview {
 	};
 
 	struct WallViewsFrame {
-		const world::WorldCamera& camera;
-		int						  viewportWidth = 0;
-		int						  viewportHeight = 0;
-		float					  pixelsPerMeter = 1.0F; // at zoom 1
+		const assets::RenderFrame& frame;
 		/// The frame's uploads of built levels, shared with the other renderers. The reference level uploads outside it.
 		UploadBudget& uploads;
 	};
@@ -169,8 +166,10 @@ namespace worldview {
 		[[nodiscard]] const WallViewStrip* strip(std::uint32_t graph, std::uint32_t strip) const;
 
 		/// Draws `count` strips of a graph from `first` on, which share a chunk and all draw something, as one ranged
-		/// draw. The triangles drawn.
-		std::uint32_t drawStrips(std::uint32_t graph, std::uint32_t first, std::uint32_t count, const cedar::Primitives::WorldCamera& camera);
+		/// draw, the graph's origin at `origin` in the render frame. The triangles drawn.
+		std::uint32_t drawStrips(
+			std::uint32_t graph, std::uint32_t first, std::uint32_t count, const cedar::Primitives::WorldCamera& camera, cedar::Vec2 origin
+		);
 
 		/// Closes the frame: in the frame one falls due, releases the levels nothing has drawn for kEvictAfterFrames.
 		void endFrame();
