@@ -2,6 +2,7 @@
 
 #include "../core/IncrementalHashMap.h"
 #include "../core/PagedVector.h"
+#include "../core/Period.h"
 #include "../core/Vec2i64.h"
 #include "MeshComponents.h"
 #include "NavMesh.h"
@@ -9,6 +10,7 @@
 #include <array>
 #include <compare>
 #include <cstdint>
+#include <deque>
 #include <map>
 #include <memory>
 #include <span>
@@ -36,6 +38,11 @@
 // date by refreshWidths; the mesh edge narrows them like an obstacle), and connected-
 // component labels (kept by every patch).
 // view() hands all of it to PathQuery, which serves NavMesh too.
+//
+// On a sheet that wraps east to west (a nonzero period) every stored x is reduced into
+// [0, period), and every read is lifted relative to a reference the operation names: a
+// patch's first vertex, a query point, a triangle's first corner (section 4.13). A stored
+// ring keeps its first vertex reduced and the rest of its outline beside it, unreduced.
 
 namespace geometry::nav {
 
@@ -108,8 +115,9 @@ namespace geometry::nav {
 		// 1 when the floods of this patch covered some face two ways: a seed read wrong, so the
 		// mesh may disagree with a from-scratch build there. Unsupported input, like the above.
 		std::int32_t coverConflicts = 0;
-		// Adds and moves refused because a bounds outline spans kMaxGroundExtentMm or more on
-		// an axis. Unsupported input; validate fails from then on.
+		// Adds and moves refused because a bounds outline spans the extent limit or more on an
+		// axis (PatchableMesh::extentLimitMm), or with a period any outline does. Unsupported
+		// input; validate fails from then on.
 		std::int32_t refusedRings = 0;
 		// The patch may have opened a way for some mover and belief: it removed or moved a
 		// ring, or added ground, a door, a hole-capable ring, or a wall. Only solid water and
@@ -128,6 +136,9 @@ namespace geometry::nav {
 		std::int64_t maxClearanceMm = kDefaultMaxClearanceMm;
 		// The face tags component labels read as open ground (MeshComponents).
 		std::vector<std::int64_t> componentOpenTags;
+		// The sheet's width when it wraps east to west, a whole multiple of 2^20 mm; zero for
+		// a plane.
+		std::int64_t periodMm = 0;
 	};
 
 	class PatchableMesh {
@@ -183,6 +194,12 @@ namespace geometry::nav {
 		// What path queries read (see NavView).
 		NavView view() const;
 
+		std::int64_t period() const { return periodMm; }
+		// An outline must be narrower than this on each axis: kMaxGroundExtentMm on a plane,
+		// and with a period 2^29 mm or a quarter of the period, whichever is less, so every
+		// read stays within a quarter of the period of its reference.
+		std::int64_t extentLimitMm() const;
+
 		// Moves on every patch and door edit, to a value no mesh state has had before
 		// (nextMeshGeneration): anything keyed by triangle id is stale once it moves.
 		std::uint64_t epoch() const { return patchEpoch; }
@@ -227,10 +244,14 @@ namespace geometry::nav {
 		// kBaseCell << level, every level's cells in one open-addressed hash table. An id
 		// sits in the level whose cell is at least its box's larger side, in the up to
 		// four cells its box overlaps.
+		// With a period a box is held with its low x reduced, its high x that plus its width,
+		// and a query reads the copies of its box a period either side as well.
 		class BoxGrid {
 		  public:
 			static constexpr int		  kLevels	= 40;
 			static constexpr std::int64_t kBaseCell = 256;
+
+			std::int64_t period = 0;
 
 			void insert(std::int32_t id, const Vec2i64& lo, const Vec2i64& hi);
 			void erase(std::int32_t id, const Vec2i64& lo, const Vec2i64& hi);
@@ -269,7 +290,15 @@ namespace geometry::nav {
 				std::int32_t	   levelSlot = -1; // position in levelCells
 			};
 
-			static int			 levelFor(const Vec2i64& lo, const Vec2i64& hi);
+			static int levelFor(const Vec2i64& lo, const Vec2i64& hi);
+			// The box with its low x reduced, as the grid holds it.
+			void held(Vec2i64& lo, Vec2i64& hi) const;
+			template <typename Visit>
+			void forEachInBoxPlane(const Vec2i64& lo, const Vec2i64& hi, std::int64_t scale, Visit& visit) const;
+			template <typename Visit>
+			void forEachInBoxOncePlane(const Vec2i64& lo, const Vec2i64& hi, Visit& visit) const;
+			template <typename Visit>
+			bool		 forEachAtPointPlane(const Vec2i64& p, std::int64_t scale, int level, Visit& visit) const;
 			std::int32_t find(const CellKey& key) const;
 			std::int32_t findOrAdd(const CellKey& key);
 			void				 dropCell(std::int32_t cell, int level);
@@ -305,6 +334,27 @@ namespace geometry::nav {
 			std::unique_ptr<PatchScratch> scratch;
 		};
 
+		// Rings as read from one reference: a stored ring within half a period of it as it is,
+		// any other a copy shifted by whole periods, made once. Copies are stale once a patch
+		// splices; reset starts afresh.
+		struct RingLifts {
+			Vec2i64										  reference;
+			std::deque<std::pair<RingId, RegisteredRing>> copies;
+			void										  reset(const Vec2i64& from) {
+				 reference = from;
+				 copies.clear();
+			}
+		};
+		const RegisteredRing& ringFrom(RingId ring, RingLifts& lifts) const;
+		Vec2i64				  lifted(const Vec2i64& stored, const Vec2i64& reference) const {
+			  return periodMm == 0 ? stored : lift(stored, reference, periodMm);
+		}
+		Vec2i64 vertexFrom(std::uint32_t v, const Vec2i64& reference) const { return lifted(verts[v], reference); }
+		// The vertex at p, read in any copy; nullptr when none.
+		const std::uint32_t* vertexAtPoint(const Vec2i64& p) const { return vertexAt.find(reduce(p, periodMm)); }
+		// The stored ring shifted so its first vertex is reduced, from a ring lying anywhere.
+		static void shiftRing(RegisteredRing& ring, std::int64_t shift);
+
 		std::int32_t locateScaled(const Vec2i64& p, std::int64_t scale) const;
 		// The live triangle holding the 3x-space point moved by (e, e^2), for an
 		// infinitesimal e (boundsContainSample's rule); -1 off the mesh.
@@ -336,15 +386,16 @@ namespace geometry::nav {
 		std::int64_t pieceDeviationMm(RingId ring) const;
 		void		 applyDoorTags(std::int32_t t);
 		void		 retagEdge(const Vec2i64& a, const Vec2i64& b);
-		static std::pair<Vec2i64, Vec2i64> edgeKey(Vec2i64 a, Vec2i64 b);
+		// The same key for an edge read in any copy.
+		std::pair<Vec2i64, Vec2i64> edgeKey(const Vec2i64& a, const Vec2i64& b) const;
 
 		// The half-edges a registered ring edge lies under.
 		const std::vector<std::int32_t>& piecesOf(const EdgeSource& s) const;
-		// The live bounds rings whose boxes meet the box.
-		void	   groundRingsInBox(const Vec2i64& lo, const Vec2i64& hi, std::vector<GroundRing>& out) const;
-		GroundRing groundOf(RingId ring) const;
-		// A live bounds edge's boundary intervals as the registry holds them.
-		std::span<const GroundInterval> intervalsOf(const EdgeSource& source) const;
+		// The live bounds rings whose boxes meet the box, read from lifts' reference.
+		void	   groundRingsInBox(const Vec2i64& lo, const Vec2i64& hi, std::vector<GroundRing>& out, RingLifts& lifts) const;
+		GroundRing groundOf(RingId ring, RingLifts& lifts) const;
+		// A live bounds edge's boundary intervals, read from lifts' reference.
+		std::span<const GroundInterval> intervalsOf(const EdgeSource& source, RingLifts& lifts) const;
 		// Whether the edge's pieces on the mesh run end to end, from one of `ends` to another
 		// and through no other: every one of `ends` meets an odd number of pieces and every
 		// other point an even number. `ends` holds each end once; `pieceList` (the edge's
@@ -353,6 +404,7 @@ namespace geometry::nav {
 							  std::vector<std::uint32_t>& endList) const;
 
 		std::int64_t				maxClearanceMm	= kDefaultMaxClearanceMm;
+		std::int64_t				periodMm = 0;
 		PagedVector<RegisteredRing> rings;
 		std::vector<RingId>			freeRings;
 		// The live ring carrying each blocker group, by its provenanceId (NavInputPolygon::blockerGroup).

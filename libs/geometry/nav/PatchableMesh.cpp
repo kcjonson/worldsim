@@ -371,7 +371,18 @@ namespace geometry::nav {
 		freeCells.push_back(cell);
 	}
 
-	void PatchableMesh::BoxGrid::insert(std::int32_t id, const Vec2i64& lo, const Vec2i64& hi) {
+	void PatchableMesh::BoxGrid::held(Vec2i64& lo, Vec2i64& hi) const {
+		if (period != 0) {
+			const std::int64_t shift = reduceX(lo.x, period) - lo.x;
+			lo.x += shift;
+			hi.x += shift;
+		}
+	}
+
+	void PatchableMesh::BoxGrid::insert(std::int32_t id, const Vec2i64& boxLow, const Vec2i64& boxHigh) {
+		Vec2i64 lo = boxLow;
+		Vec2i64 hi = boxHigh;
+		held(lo, hi);
 		const int		   level = levelFor(lo, hi);
 		const std::int64_t side	 = kBaseCell << level;
 		for (std::int64_t cy = floorDiv(lo.y, side); cy <= floorDiv(hi.y, side); ++cy) {
@@ -382,7 +393,10 @@ namespace geometry::nav {
 		}
 	}
 
-	void PatchableMesh::BoxGrid::erase(std::int32_t id, const Vec2i64& lo, const Vec2i64& hi) {
+	void PatchableMesh::BoxGrid::erase(std::int32_t id, const Vec2i64& boxLow, const Vec2i64& boxHigh) {
+		Vec2i64 lo = boxLow;
+		Vec2i64 hi = boxHigh;
+		held(lo, hi);
 		const int		   level = levelFor(lo, hi);
 		const std::int64_t side	 = kBaseCell << level;
 		for (std::int64_t cy = floorDiv(lo.y, side); cy <= floorDiv(hi.y, side); ++cy) {
@@ -414,8 +428,24 @@ namespace geometry::nav {
 
 	} // namespace
 
+	// Held boxes have their low x in [0, period) and are under a quarter of the period wide,
+	// and a query box under half of it: the query moved into the first period, and the copies
+	// a period either side, meet every held box its true place meets, each once.
 	template <typename Visit>
 	void PatchableMesh::BoxGrid::forEachInBox(const Vec2i64& lo, const Vec2i64& hi, std::int64_t scale, Visit visit) const {
+		if (period == 0) {
+			forEachInBoxPlane(lo, hi, scale, visit);
+			return;
+		}
+		const std::int64_t span = period * scale;
+		const std::int64_t shift = floorDiv(lo.x, span) * span;
+		for (const std::int64_t copy : {-span, std::int64_t{0}, span}) {
+			forEachInBoxPlane({lo.x - shift + copy, lo.y}, {hi.x - shift + copy, hi.y}, scale, visit);
+		}
+	}
+
+	template <typename Visit>
+	void PatchableMesh::BoxGrid::forEachInBoxPlane(const Vec2i64& lo, const Vec2i64& hi, std::int64_t scale, Visit& visit) const {
 		for (int level = 0; level < kLevels; ++level) {
 			if ((levelMask >> level & 1) == 0) {
 				continue;
@@ -447,12 +477,31 @@ namespace geometry::nav {
 		}
 	}
 
+	// With a period the ids are gathered from forEachInBox and visited ascending.
+	template <typename Visit>
+	void PatchableMesh::BoxGrid::forEachInBoxOnce(const Vec2i64& lo, const Vec2i64& hi, Visit visit) const {
+		if (period == 0) {
+			forEachInBoxOncePlane(lo, hi, visit);
+			return;
+		}
+		std::vector<std::int32_t> ids;
+		forEachInBox(lo, hi, 1, [&](std::int32_t id) { ids.push_back(id); });
+		std::sort(ids.begin(), ids.end());
+		ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+		for (const std::int32_t id : ids) {
+			visit(id);
+		}
+	}
+
 	// An id's box spans at most two cells a side on its level. Walking cells row by row, its
 	// first visit is in the cell holding its box's low corner, or on the query's first row or
 	// column; walking a level's list of cells, in whichever of its cells the query meets comes
 	// first there.
-	template <typename Visit> void PatchableMesh::BoxGrid::forEachInBoxOnce(const Vec2i64& lo, const Vec2i64& hi, Visit visit) const {
-		auto overlaps = [&](const Entry& entry) { return entry.lo.x <= hi.x && lo.x <= entry.hi.x && entry.lo.y <= hi.y && lo.y <= entry.hi.y; };
+	template <typename Visit>
+	void PatchableMesh::BoxGrid::forEachInBoxOncePlane(const Vec2i64& lo, const Vec2i64& hi, Visit& visit) const {
+		auto overlaps = [&](const Entry& entry) {
+			return entry.lo.x <= hi.x && lo.x <= entry.hi.x && entry.lo.y <= hi.y && lo.y <= entry.hi.y;
+		};
 		for (int level = 0; level < kLevels; ++level) {
 			if ((levelMask >> level & 1) == 0) {
 				continue;
@@ -505,25 +554,40 @@ namespace geometry::nav {
 		}
 	}
 
-	template <typename Visit> void PatchableMesh::BoxGrid::forEachAtPoint(const Vec2i64& p, std::int64_t scale, Visit visit) const {
+	// With a period the point is moved into the first period and tried there and a period on,
+	// where a held box that runs past the period's end holds it.
+	template <typename Visit>
+	void PatchableMesh::BoxGrid::forEachAtPoint(const Vec2i64& p, std::int64_t scale, Visit visit) const {
+		const std::int64_t span = period * scale;
+		const Vec2i64	   first = period == 0 ? p : Vec2i64{reduceX(p.x, span), p.y};
 		for (int level = 0; level < kLevels; ++level) {
 			if ((levelMask >> level & 1) == 0) {
 				continue;
 			}
-			const std::int64_t side = (kBaseCell << level) * scale;
-			const std::int32_t cell = find({floorDiv(p.x, side), floorDiv(p.y, side), level});
-			if (cell < 0) {
-				continue;
-			}
-			for (const Entry& e : cells[static_cast<std::size_t>(cell)].entries) {
-				if (e.lo.x * scale <= p.x && p.x <= e.hi.x * scale && e.lo.y * scale <= p.y && p.y <= e.hi.y * scale && visit(e.id)) {
-					return;
-				}
+			if (forEachAtPointPlane(first, scale, level, visit) ||
+				(period != 0 && forEachAtPointPlane({first.x + span, first.y}, scale, level, visit))) {
+				return;
 			}
 		}
 	}
 
-	template <typename Visit> void PatchableMesh::BoxGrid::forEachEntry(Visit visit) const {
+	template <typename Visit>
+	bool PatchableMesh::BoxGrid::forEachAtPointPlane(const Vec2i64& p, std::int64_t scale, int level, Visit& visit) const {
+		const std::int64_t side = (kBaseCell << level) * scale;
+		const std::int32_t cell = find({floorDiv(p.x, side), floorDiv(p.y, side), level});
+		if (cell < 0) {
+			return false;
+		}
+		for (const Entry& e : cells[static_cast<std::size_t>(cell)].entries) {
+			if (e.lo.x * scale <= p.x && p.x <= e.hi.x * scale && e.lo.y * scale <= p.y && p.y <= e.hi.y * scale && visit(e.id)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	template <typename Visit>
+	void PatchableMesh::BoxGrid::forEachEntry(Visit visit) const {
 		for (const PagedVector<std::int32_t>& onLevel : levelCells) {
 			for (std::int32_t cell : onLevel) {
 				for (const Entry& e : cells[static_cast<std::size_t>(cell)].entries) {
@@ -543,18 +607,67 @@ namespace geometry::nav {
 		return pieces[static_cast<std::size_t>(rings[static_cast<std::size_t>(s.ring)].edgeIds[static_cast<std::size_t>(s.edge)])];
 	}
 
-	void PatchableMesh::groundRingsInBox(const Vec2i64& lo, const Vec2i64& hi, std::vector<GroundRing>& out) const {
-		out.clear();
-		groundRingGrid.forEachInBoxOnce(lo, hi, [&](std::int32_t r) { out.push_back(groundOf(r)); });
+	void PatchableMesh::shiftRing(RegisteredRing& ring, std::int64_t shift) {
+		if (shift == 0) {
+			return;
+		}
+		const Vec2i64 by{shift, 0};
+		const Vec2i64 by3{3 * shift, 0};
+		for (Vec2i64& p : ring.polygon.ring) {
+			p = p + by;
+		}
+		for (Vec2i64& p : ring.sample.ring3) {
+			p = p + by3;
+		}
+		ring.sample.lo3 = ring.sample.lo3 + by3;
+		ring.sample.hi3 = ring.sample.hi3 + by3;
+		ring.lo = ring.lo + by;
+		ring.hi = ring.hi + by;
+		for (std::array<Vec2i64, 2>& box : ring.edgeBoxes.boxes) {
+			box[0] = box[0] + by;
+			box[1] = box[1] + by;
+		}
+		for (GroundInterval& interval : ring.intervals) {
+			interval.from = interval.from + by;
+			interval.to = interval.to + by;
+		}
 	}
 
-	GroundRing PatchableMesh::groundOf(RingId ring) const {
-		const RegisteredRing& reg = rings[static_cast<std::size_t>(ring)];
+	const RegisteredRing& PatchableMesh::ringFrom(RingId ring, RingLifts& lifts) const {
+		const RegisteredRing& stored = rings[static_cast<std::size_t>(ring)];
+		if (periodMm == 0 || stored.polygon.ring.empty()) {
+			return stored;
+		}
+		const std::int64_t shift = liftShift(stored.polygon.ring.front().x, lifts.reference.x, periodMm);
+		if (shift == 0) {
+			return stored;
+		}
+		for (const auto& [id, copy] : lifts.copies) {
+			if (id == ring) {
+				return copy;
+			}
+		}
+		lifts.copies.emplace_back(ring, stored);
+		shiftRing(lifts.copies.back().second, shift);
+		return lifts.copies.back().second;
+	}
+
+	std::int64_t PatchableMesh::extentLimitMm() const {
+		return periodMm == 0 ? kMaxGroundExtentMm : std::min(std::int64_t{1} << 29, periodMm / 4);
+	}
+
+	void PatchableMesh::groundRingsInBox(const Vec2i64& lo, const Vec2i64& hi, std::vector<GroundRing>& out, RingLifts& lifts) const {
+		out.clear();
+		groundRingGrid.forEachInBoxOnce(lo, hi, [&](std::int32_t r) { out.push_back(groundOf(r, lifts)); });
+	}
+
+	GroundRing PatchableMesh::groundOf(RingId ring, RingLifts& lifts) const {
+		const RegisteredRing& reg = ringFrom(ring, lifts);
 		return {&reg.polygon.ring, &reg.edgeBoxes, reg.lo, reg.hi, reg.sample.counterClockwise, ring};
 	}
 
-	std::span<const GroundInterval> PatchableMesh::intervalsOf(const EdgeSource& source) const {
-		const RegisteredRing& reg	= rings[static_cast<std::size_t>(source.ring)];
+	std::span<const GroundInterval> PatchableMesh::intervalsOf(const EdgeSource& source, RingLifts& lifts) const {
+		const RegisteredRing& reg = ringFrom(source.ring, lifts);
 		const std::uint32_t	  begin = reg.intervalStart[static_cast<std::size_t>(source.edge)];
 		const std::uint32_t	  end	= reg.intervalStart[static_cast<std::size_t>(source.edge) + 1];
 		return std::span<const GroundInterval>(reg.intervals).subspan(begin, end - begin);
@@ -563,18 +676,20 @@ namespace geometry::nav {
 	// The union is unchanged by the outline exactly when no live ground edge's intervals
 	// change and the outline has none: an edge of it outside the union would be boundary,
 	// and a gap in the union under it would dissolve the edges around the gap, which meet
-	// its area.
+	// its area. Everything is read from the outline's first vertex.
 	bool PatchableMesh::groundCovers(const std::vector<Vec2i64>& outline) const {
 		assert(outline.size() >= 3 && "PatchableMesh: an outline needs three vertices");
-		// groundBoundaries orders crossings exactly only on outlines narrower than
-		// kMaxGroundExtentMm on each axis. A wider one is not called covered, and applyPatch
-		// refuses it as ground.
+		// groundBoundaries orders crossings exactly only on outlines narrower than the extent
+		// limit on each axis. A wider one is not called covered, and applyPatch refuses it as
+		// ground.
 		Vec2i64 outlineLow;
 		Vec2i64 outlineHigh;
 		outlineBox(outline, outlineLow, outlineHigh);
-		if (outlineHigh.x - outlineLow.x >= kMaxGroundExtentMm || outlineHigh.y - outlineLow.y >= kMaxGroundExtentMm) {
+		if (outlineHigh.x - outlineLow.x >= extentLimitMm() || outlineHigh.y - outlineLow.y >= extentLimitMm()) {
 			return false;
 		}
+		RingLifts lifts;
+		lifts.reset(outline.front());
 		// Past every live ring, so a stretch it shares with a live edge stays that edge's.
 		const RingEdgeBoxes			probeBoxes = ringEdgeBoxes(outline);
 		const GroundRing			probe	   = groundRing(outline, probeBoxes, static_cast<RingId>(rings.size()));
@@ -585,7 +700,7 @@ namespace geometry::nav {
 			Vec2i64 lo = edgeStart(outline, e);
 			Vec2i64 hi = lo;
 			growBox(lo, hi, edgeEnd(outline, e));
-			groundRingsInBox(lo, hi, near);
+			groundRingsInBox(lo, hi, near, lifts);
 			near.push_back(probe);
 			groundBoundaries(probe, e, near, scratch, after);
 			if (!after.empty()) {
@@ -596,7 +711,7 @@ namespace geometry::nav {
 		std::vector<EdgeSource>	  edges;
 		boundaryEdgesInBox(probe.lo, probe.hi, ids, edges);
 		for (const EdgeSource& z : edges) {
-			const RegisteredRing& reg = rings[static_cast<std::size_t>(z.ring)];
+			const RegisteredRing& reg = ringFrom(z.ring, lifts);
 			const Vec2i64		  p	  = edgeStart(reg.polygon.ring, z.edge);
 			const Vec2i64		  q	  = edgeEnd(reg.polygon.ring, z.edge);
 			if (reg.polygon.blocked || p == q || !segmentMeetsArea(p, q, outline)) {
@@ -605,10 +720,10 @@ namespace geometry::nav {
 			Vec2i64 lo = p;
 			Vec2i64 hi = p;
 			growBox(lo, hi, q);
-			groundRingsInBox(lo, hi, near);
+			groundRingsInBox(lo, hi, near, lifts);
 			near.push_back(probe);
-			groundBoundaries(groundOf(z.ring), z.edge, near, scratch, after);
-			const std::span<const GroundInterval> before = intervalsOf(z);
+			groundBoundaries(groundOf(z.ring, lifts), z.edge, near, scratch, after);
+			const std::span<const GroundInterval> before = intervalsOf(z, lifts);
 			if (!std::equal(before.begin(), before.end(), after.begin(), after.end())) {
 				return false;
 			}
@@ -639,7 +754,8 @@ namespace geometry::nav {
 			while (j < endList.size() && endList[j] == endList[i]) {
 				++j;
 			}
-			const bool end = std::find(ends.begin(), ends.end(), verts[endList[i]]) != ends.end();
+			const Vec2i64& stored = verts[endList[i]];
+			const bool	   end = std::any_of(ends.begin(), ends.end(), [&](const Vec2i64& e) { return reduce(e, periodMm) == stored; });
 			if (((j - i) % 2 == 1) != end) {
 				return false;
 			}
@@ -649,25 +765,29 @@ namespace geometry::nav {
 		return endsMet == ends.size();
 	}
 
+	// Read from the first corner.
 	void PatchableMesh::triangleBox(std::int32_t t, Vec2i64& lo, Vec2i64& hi) const {
 		const NavTriangle& tri = tris[static_cast<std::size_t>(t)];
 		lo					   = verts[tri.v[0]];
 		hi					   = lo;
-		growBox(lo, hi, verts[tri.v[1]]);
-		growBox(lo, hi, verts[tri.v[2]]);
+		growBox(lo, hi, vertexFrom(tri.v[1], lo));
+		growBox(lo, hi, vertexFrom(tri.v[2], lo));
 	}
 
+	// The corners are read from the point.
 	std::int32_t PatchableMesh::locateScaled(const Vec2i64& p, std::int64_t scale) const {
 		// A point strictly inside a triangle is in no other, so that one answers at once;
 		// a point on an edge or vertex takes, of every triangle holding it, the one whose
 		// corners sort first: geometry, not slot ids, which follow the patch history.
+		const Vec2i64		   reference{floorDiv(p.x, scale), floorDiv(p.y, scale)};
 		std::int32_t			  best = -1;
 		std::array<Vec2i64, 3> bestCorners;
 		grid.forEachAtPoint(p, scale, [&](std::int32_t t) {
 			const NavTriangle& tri = tris[static_cast<std::size_t>(t)];
-			const Vec2i64	   a   = verts[tri.v[0]] * scale;
-			const Vec2i64	   b   = verts[tri.v[1]] * scale;
-			const Vec2i64	   c   = verts[tri.v[2]] * scale;
+			const Vec2i64	   first = vertexFrom(tri.v[0], reference);
+			const Vec2i64	   a = first * scale;
+			const Vec2i64	   b = vertexFrom(tri.v[1], first) * scale;
+			const Vec2i64	   c = vertexFrom(tri.v[2], first) * scale;
 			const Orientation  ab  = orientation(a, b, p);
 			const Orientation  bc  = orientation(b, c, p);
 			const Orientation  ca  = orientation(c, a, p);
@@ -694,12 +814,15 @@ namespace geometry::nav {
 	}
 
 	std::int32_t PatchableMesh::locateSample(const Vec2i64& p3) const {
-		std::int32_t found = -1;
+		const Vec2i64 reference{floorDiv(p3.x, 3), floorDiv(p3.y, 3)};
+		std::int32_t  found = -1;
 		grid.forEachAtPoint(p3, 3, [&](std::int32_t t) {
-			const NavTriangle& tri = tris[static_cast<std::size_t>(t)];
+			const NavTriangle&			 tri = tris[static_cast<std::size_t>(t)];
+			const Vec2i64				 first = vertexFrom(tri.v[0], reference);
+			const std::array<Vec2i64, 3> pts{first * 3, vertexFrom(tri.v[1], first) * 3, vertexFrom(tri.v[2], first) * 3};
 			for (int i = 0; i < 3; ++i) {
-				const Vec2i64	  a = verts[tri.v[static_cast<std::size_t>(i)]] * 3;
-				const Vec2i64	  b = verts[tri.v[static_cast<std::size_t>(next3(i))]] * 3;
+				const Vec2i64&	  a = pts[static_cast<std::size_t>(i)];
+				const Vec2i64&	  b = pts[static_cast<std::size_t>(next3(i))];
 				const Orientation o = orientation(a, b, p3);
 				if (o == Orientation::Clockwise || (o == Orientation::Collinear && !(b.y != a.y ? b.y < a.y : b.x > a.x))) {
 					return false;
@@ -844,7 +967,8 @@ namespace geometry::nav {
 		out.clear();
 		for (const std::int32_t halfEdge : edgeIds) {
 			const NavTriangle& tri = tris[static_cast<std::size_t>(halfEdge / 3)];
-			out.emplace_back(verts[tri.v[static_cast<std::size_t>(halfEdge % 3)]], verts[tri.v[static_cast<std::size_t>(next3(halfEdge % 3))]]);
+			const Vec2i64	   start = vertexFrom(tri.v[static_cast<std::size_t>(halfEdge % 3)], boxLow);
+			out.emplace_back(start, vertexFrom(tri.v[static_cast<std::size_t>(next3(halfEdge % 3))], start));
 		}
 	}
 
@@ -1085,8 +1209,13 @@ namespace geometry::nav {
 			while (uu.neighbor[static_cast<std::size_t>(j)] != t) {
 				++j;
 			}
-			const Vec2i64& apex = verts[uu.v[static_cast<std::size_t>(prev3(j))]];
-			if (inCircle(verts[tt.v[0]], verts[tt.v[1]], verts[tt.v[2]], apex) != InCircle::Inside) {
+			const Vec2i64& first = verts[tt.v[0]];
+			if (inCircle(
+					first,
+					vertexFrom(tt.v[1], first),
+					vertexFrom(tt.v[2], first),
+					vertexFrom(uu.v[static_cast<std::size_t>(prev3(j))], first)
+				) != InCircle::Inside) {
 				continue;
 			}
 			flip(t, e);
@@ -1244,6 +1373,8 @@ namespace geometry::nav {
 		std::vector<std::int32_t>				  unlinked; // kept triangles whose edge on the hole now borders nothing
 		std::vector<std::int32_t>				  freed;	// ids whose old triangle is gone
 		std::vector<std::int32_t>				  created;	// ids holding a new triangle
+		// The patch's frame: everything it reads is lifted relative to lifts.reference.
+		RingLifts lifts;
 	};
 
 	PatchableMesh::PatchScratchSlot::PatchScratchSlot() : scratch(std::make_unique<PatchScratch>()) {}
@@ -1272,7 +1403,17 @@ namespace geometry::nav {
 		void begin(const PatchEdits& edits);
 		RingId allocateRing();
 
-		const std::vector<Vec2i64>& oldOutline(RingId r) const { return m.rings[static_cast<std::size_t>(r)].polygon.ring; }
+		// A registered ring and a vertex, read in the patch's frame.
+		const RegisteredRing& ringIn(RingId r) const { return m.ringFrom(r, work.lifts); }
+		Vec2i64				  vert(std::uint32_t v) const { return m.vertexFrom(v, work.lifts.reference); }
+		// A triangle or an edge is read from its first corner, so one far from the frame is
+		// placed far away whole rather than torn across the period.
+		std::array<Vec2i64, 3> corners(const NavTriangle& tri) const {
+			const Vec2i64 a = vert(tri.v[0]);
+			return {a, m.vertexFrom(tri.v[1], a), m.vertexFrom(tri.v[2], a)};
+		}
+		Vec2i64						from(const Vec2i64& p, std::uint32_t v) const { return m.vertexFrom(v, p); }
+		const std::vector<Vec2i64>& oldOutline(RingId r) const { return ringIn(r).polygon.ring; }
 		const Change*				changeOf(RingId r) const;
 		Change&						changeFor(RingId r);
 		bool						changed(RingId r) const { return changeOf(r) != nullptr; }
@@ -1365,12 +1506,12 @@ namespace geometry::nav {
 
 	const NavInputPolygon& PatchableMesh::Patch::newPolygon(RingId r) const {
 		const Change* c = changeOf(r);
-		return c != nullptr ? c->polygon : m.rings[static_cast<std::size_t>(r)].polygon;
+		return c != nullptr ? c->polygon : ringIn(r).polygon;
 	}
 
 	const SampleRing& PatchableMesh::Patch::newSample(RingId r) const {
 		const Change* c = changeOf(r);
-		return c != nullptr ? c->sample : m.rings[static_cast<std::size_t>(r)].sample;
+		return c != nullptr ? c->sample : ringIn(r).sample;
 	}
 
 	bool PatchableMesh::Patch::removed(RingId r) const {
@@ -1379,7 +1520,7 @@ namespace geometry::nav {
 	}
 
 	bool PatchableMesh::Patch::inS(const EdgeSource& z) const {
-		const std::int32_t id = m.rings[static_cast<std::size_t>(z.ring)].edgeIds[static_cast<std::size_t>(z.edge)];
+		const std::int32_t id = ringIn(z.ring).edgeIds[static_cast<std::size_t>(z.edge)];
 		return static_cast<std::size_t>(id) < work.inS.size() && work.inS[static_cast<std::size_t>(id)] != 0;
 	}
 
@@ -1398,7 +1539,7 @@ namespace geometry::nav {
 
 	bool PatchableMesh::Patch::isBounds(RingId r) const {
 		const Change* c = changeOf(r);
-		return !(c != nullptr && c->hasNew ? c->polygon : m.rings[static_cast<std::size_t>(r)].polygon).blocked;
+		return !(c != nullptr && c->hasNew ? c->polygon : ringIn(r).polygon).blocked;
 	}
 
 	void PatchableMesh::Patch::addToHole(std::int32_t t) {
@@ -1409,7 +1550,7 @@ namespace geometry::nav {
 	}
 
 	void PatchableMesh::Patch::addToS(const EdgeSource& z) {
-		const std::int32_t id = m.rings[static_cast<std::size_t>(z.ring)].edgeIds[static_cast<std::size_t>(z.edge)];
+		const std::int32_t id = ringIn(z.ring).edgeIds[static_cast<std::size_t>(z.edge)];
 		if (static_cast<std::size_t>(id) >= work.inS.size()) {
 			work.inS.resize(m.edgeOf.size(), 0);
 		}
@@ -1425,7 +1566,7 @@ namespace geometry::nav {
 		out.clear();
 		m.groundRingGrid.forEachInBoxOnce(lo, hi, [&](std::int32_t r) {
 			if (!changed(r)) {
-				out.push_back(m.groundOf(r));
+				out.push_back(m.groundOf(r, work.lifts));
 			}
 		});
 		for (const auto& [id, c] : changes) {
@@ -1440,7 +1581,7 @@ namespace geometry::nav {
 			assert(c->hasNew && !c->polygon.blocked && "PatchableMesh: boundary intervals of a ring that is not new bounds");
 			return c->intervals[static_cast<std::size_t>(x.edge)];
 		}
-		const RegisteredRing& reg = m.rings[static_cast<std::size_t>(x.ring)];
+		const RegisteredRing& reg = ringIn(x.ring);
 		const std::size_t	  id  = static_cast<std::size_t>(reg.edgeIds[static_cast<std::size_t>(x.edge)]);
 		if (work.afterStamp.size() < m.edgeOf.size()) {
 			work.afterStamp.resize(m.edgeOf.size(), 0);
@@ -1456,10 +1597,10 @@ namespace geometry::nav {
 			Vec2i64 hi = lo;
 			growBox(lo, hi, edgeEnd(reg.polygon.ring, x.edge));
 			groundAfter(lo, hi, work.groundNear);
-			groundBoundaries(m.groundOf(x.ring), x.edge, work.groundNear, work.boundaryScratch, work.intervals);
+			groundBoundaries(m.groundOf(x.ring, work.lifts), x.edge, work.groundNear, work.boundaryScratch, work.intervals);
 			work.intervalPool.insert(work.intervalPool.end(), work.intervals.begin(), work.intervals.end());
 		} else {
-			const std::span<const GroundInterval> kept = m.intervalsOf(x);
+			const std::span<const GroundInterval> kept = m.intervalsOf(x, work.lifts);
 			work.intervalPool.insert(work.intervalPool.end(), kept.begin(), kept.end());
 		}
 		work.afterStamp[id] = work.intervalStamp;
@@ -1472,7 +1613,7 @@ namespace geometry::nav {
 	// after the patch.
 	void PatchableMesh::Patch::classifyGroundEdges(const Vec2i64& lo, const Vec2i64& hi, bool everyEdge) {
 		if (everyEdge) {
-			m.groundRingsInBox(lo, hi, work.ringsToClassify);
+			m.groundRingsInBox(lo, hi, work.ringsToClassify, work.lifts);
 			work.edgesNear.clear();
 			for (const GroundRing& g : work.ringsToClassify) {
 				for (std::int32_t e = 0; e < static_cast<std::int32_t>(g.outline->size()); ++e) {
@@ -1492,7 +1633,7 @@ namespace geometry::nav {
 		}
 		work.groundOutlines.clear();
 		for (const auto& [id, c] : changes) {
-			if (c.hadOld && !m.rings[static_cast<std::size_t>(id)].polygon.blocked) {
+			if (c.hadOld && !ringIn(id).polygon.blocked) {
 				work.groundOutlines.push_back(&oldOutline(id));
 			}
 			if (c.hasNew && !c.polygon.blocked) {
@@ -1501,7 +1642,7 @@ namespace geometry::nav {
 		}
 		for (std::size_t i = 0; i < work.edgesNear.size(); ++i) {
 			const EdgeSource	  z	  = work.edgesNear[i];
-			const RegisteredRing& reg = m.rings[static_cast<std::size_t>(z.ring)];
+			const RegisteredRing& reg = ringIn(z.ring);
 			if (changed(z.ring) || reg.polygon.blocked) {
 				continue;
 			}
@@ -1518,7 +1659,7 @@ namespace geometry::nav {
 			}
 			work.classified[static_cast<std::size_t>(id)] = 1;
 			work.classifiedIds.push_back(id);
-			const std::span<const GroundInterval> before = m.intervalsOf(z);
+			const std::span<const GroundInterval> before = m.intervalsOf(z, work.lifts);
 			const std::span<const GroundInterval> after	 = intervalRun(intervalsAfter(z));
 			if (!std::equal(after.begin(), after.end(), before.begin(), before.end())) {
 				addToS(z);
@@ -1549,8 +1690,8 @@ namespace geometry::nav {
 						if (tri.neighbor[static_cast<std::size_t>(e)] >= 0) {
 							continue;
 						}
-						const Vec2i64& p = m.verts[tri.v[static_cast<std::size_t>(e)]];
-						const Vec2i64& q = m.verts[tri.v[static_cast<std::size_t>(next3(e))]];
+						const Vec2i64 p = vert(tri.v[static_cast<std::size_t>(e)]);
+						const Vec2i64 q = from(p, tri.v[static_cast<std::size_t>(next3(e))]);
 						if (!segmentsWithin(a, b, p, q, kOffGroundReachMm)) {
 							continue;
 						}
@@ -1570,7 +1711,7 @@ namespace geometry::nav {
 		if (band != nullptr) {
 			work.edgesNear.clear();
 			for (const EdgeSource& z : *band) {
-				const std::vector<Vec2i64>& outline = m.rings[static_cast<std::size_t>(z.ring)].polygon.ring;
+				const std::vector<Vec2i64>& outline = ringIn(z.ring).polygon.ring;
 				Vec2i64						zLo		= edgeStart(outline, z.edge);
 				Vec2i64						zHi		= zLo;
 				growBox(zLo, zHi, edgeEnd(outline, z.edge));
@@ -1582,7 +1723,7 @@ namespace geometry::nav {
 			m.blockedEdgesInBox(lo, hi, work.edgeIdsNear, work.edgesNear);
 		}
 		for (const EdgeSource& z : work.edgesNear) {
-			const RegisteredRing& reg = m.rings[static_cast<std::size_t>(z.ring)];
+			const RegisteredRing& reg = ringIn(z.ring);
 			if (!reg.polygon.blocked || changed(z.ring) || inS(z)) {
 				continue;
 			}
@@ -1614,8 +1755,28 @@ namespace geometry::nav {
 			work.inHole.resize(m.tris.size(), 0);
 		}
 
+		// The frame: the first vertex of the first edit, reduced (4.13).
+		Vec2i64 reference;
+		if (!edits.adds.empty() && !edits.adds.front().ring.empty()) {
+			reference = edits.adds.front().ring.front();
+		} else if (!edits.moves.empty() && !edits.moves.front().outline.empty()) {
+			reference = edits.moves.front().outline.front();
+		} else {
+			for (const RingId id : edits.removes) {
+				if (id >= 0 && static_cast<std::size_t>(id) < m.rings.size() && m.rings[static_cast<std::size_t>(id)].live) {
+					reference = m.rings[static_cast<std::size_t>(id)].polygon.ring.front();
+					break;
+				}
+			}
+		}
+		work.lifts.reset(reduce(reference, m.periodMm));
+
 		auto setNew = [&](Change& c, NavInputPolygon polygon) {
 			assert(polygon.ring.size() >= 3 && "PatchableMesh: a ring needs three vertices");
+			const std::int64_t shift = m.periodMm == 0 ? 0 : liftShift(polygon.ring.front().x, work.lifts.reference.x, m.periodMm);
+			for (Vec2i64& p : polygon.ring) {
+				p.x += shift;
+			}
 			c.hasNew  = true;
 			c.polygon = std::move(polygon);
 			c.sample  = sampleRing(c.polygon);
@@ -1625,13 +1786,15 @@ namespace geometry::nav {
 			outlineBox(c.polygon.ring, c.lo, c.hi);
 		};
 		// A bounds outline too wide for groundBoundaries' exact ordering is refused, and
-		// counted so validate fails.
+		// counted so validate fails; with a period, any outline too wide to read from one
+		// reference.
 		auto fits = [&](const NavInputPolygon& polygon) {
 			Vec2i64 lo;
 			Vec2i64 hi;
 			outlineBox(polygon.ring, lo, hi);
-			const bool ok = polygon.blocked || (hi.x - lo.x < kMaxGroundExtentMm && hi.y - lo.y < kMaxGroundExtentMm);
-			assert(ok && "PatchableMesh: a bounds outline too wide for exact ordering");
+			const std::int64_t limit = m.extentLimitMm();
+			const bool		   ok = (polygon.blocked && m.periodMm == 0) || (hi.x - lo.x < limit && hi.y - lo.y < limit);
+			assert(ok && "PatchableMesh: an outline too wide for exact ordering");
 			if (!ok) {
 				++out.refusedRings;
 				++m.refusedRings;
@@ -1650,7 +1813,7 @@ namespace geometry::nav {
 		// A dead ring, or one edited twice in a patch, is a caller bug: refused, so the
 		// registry and its free list stay sound.
 		auto editable = [&](RingId id) {
-			const bool ok = id >= 0 && static_cast<std::size_t>(id) < m.rings.size() && m.rings[static_cast<std::size_t>(id)].live && !changed(id);
+			const bool ok = id >= 0 && static_cast<std::size_t>(id) < m.rings.size() && ringIn(id).live && !changed(id);
 			assert(ok && "PatchableMesh: editing a dead ring, or one ring twice in a patch");
 			return ok;
 		};
@@ -1664,7 +1827,7 @@ namespace geometry::nav {
 			if (!editable(move.ring)) {
 				continue;
 			}
-			NavInputPolygon moved = m.rings[static_cast<std::size_t>(move.ring)].polygon;
+			NavInputPolygon moved = ringIn(move.ring).polygon;
 			moved.ring			  = move.outline;
 			if (!fits(moved)) {
 				continue;
@@ -1723,8 +1886,8 @@ namespace geometry::nav {
 		// A bounds ring arriving, leaving, or moving changes the boundary intervals only of
 		// bounds edges whose boxes meet its own.
 		for (const auto& [id, c] : changes) {
-			if (c.hadOld && !m.rings[static_cast<std::size_t>(id)].polygon.blocked) {
-				classifyGroundEdges(m.rings[static_cast<std::size_t>(id)].lo, m.rings[static_cast<std::size_t>(id)].hi, true);
+			if (c.hadOld && !ringIn(id).polygon.blocked) {
+				classifyGroundEdges(ringIn(id).lo, ringIn(id).hi, true);
 			}
 			if (c.hasNew && !c.polygon.blocked) {
 				classifyGroundEdges(c.lo, c.hi, false);
@@ -1744,7 +1907,7 @@ namespace geometry::nav {
 			m.blockedEdgesInBox(c.lo - reach, c.hi + reach, work.edgeIdsNear, work.edgesNear);
 			c.band.clear();
 			for (const EdgeSource& z : work.edgesNear) {
-				const RegisteredRing& reg = m.rings[static_cast<std::size_t>(z.ring)];
+				const RegisteredRing& reg = ringIn(z.ring);
 				if (changed(z.ring) || !reg.polygon.blocked) {
 					continue;
 				}
@@ -1768,7 +1931,7 @@ namespace geometry::nav {
 	// both it and each x touching v there: a corner of neither, or of one only, means one
 	// split the other at v.
 	void PatchableMesh::Patch::pullAtVertex(std::uint32_t v, std::int32_t seed, std::span<const std::pair<EdgeSource, bool>> xs, bool takeStar) {
-		const Vec2i64& p = m.verts[v];
+		const Vec2i64& p = vert(v);
 		m.forEachAroundVertex(v, seed, [&](std::int32_t t, int i) {
 			if (takeStar) {
 				addToHole(t);
@@ -1798,7 +1961,7 @@ namespace geometry::nav {
 		growBox(lo, hi, b);
 		m.forEachLiveInBox(lo, hi, [&](std::int32_t t) {
 			const NavTriangle&			 tri = m.tris[static_cast<std::size_t>(t)];
-			const std::array<Vec2i64, 3> pts{m.verts[tri.v[0]], m.verts[tri.v[1]], m.verts[tri.v[2]]};
+			const std::array<Vec2i64, 3> pts = corners(tri);
 			if (!segmentTouchesTriangle(a, b, pts)) {
 				return;
 			}
@@ -1853,7 +2016,8 @@ namespace geometry::nav {
 		auto chainOn = [&](const EdgeSource& z, auto onInput) {
 			for (const std::int32_t h : m.piecesOf(z)) {
 				const NavTriangle& tri = m.tris[static_cast<std::size_t>(h / 3)];
-				if (!onInput(m.verts[tri.v[static_cast<std::size_t>(h % 3)]]) || !onInput(m.verts[tri.v[static_cast<std::size_t>(next3(h % 3))]])) {
+				if (!onInput(vert(tri.v[static_cast<std::size_t>(h % 3)])) ||
+					!onInput(vert(tri.v[static_cast<std::size_t>(next3(h % 3))]))) {
 					return false;
 				}
 			}
@@ -1864,7 +2028,7 @@ namespace geometry::nav {
 			if (changed(z.ring) || inS(z)) {
 				continue;
 			}
-			const NavInputPolygon& polygon = m.rings[static_cast<std::size_t>(z.ring)].polygon;
+			const NavInputPolygon& polygon = ringIn(z.ring).polygon;
 			const Vec2i64		   p	   = edgeStart(polygon.ring, z.edge);
 			const Vec2i64		   q	   = edgeEnd(polygon.ring, z.edge);
 			if (p == q) {
@@ -1880,7 +2044,7 @@ namespace geometry::nav {
 			if (changed(z.ring) || inS(z)) {
 				continue;
 			}
-			const NavInputPolygon& polygon = m.rings[static_cast<std::size_t>(z.ring)].polygon;
+			const NavInputPolygon& polygon = ringIn(z.ring).polygon;
 			// A boundary interval's ends are rounded crossings, within a millimetre of the edge.
 			if (!segmentsWithin(a, b, edgeStart(polygon.ring, z.edge), edgeEnd(polygon.ring, z.edge), kOffGroundReachMm)) {
 				continue;
@@ -1945,7 +2109,7 @@ namespace geometry::nav {
 			}
 			m.forEachLiveInBox(c.lo, c.hi, [&](std::int32_t t) {
 				const NavTriangle& tri = m.tris[static_cast<std::size_t>(t)];
-				if (ringContainsSample(c.sample, m.verts[tri.v[0]] + m.verts[tri.v[1]] + m.verts[tri.v[2]])) {
+				if (const std::array<Vec2i64, 3> pts = corners(tri); ringContainsSample(c.sample, pts[0] + pts[1] + pts[2])) {
 					addToHole(t);
 				}
 			});
@@ -1954,7 +2118,7 @@ namespace geometry::nav {
 			if (!c.hadOld) {
 				continue;
 			}
-			const RegisteredRing& reg = m.rings[static_cast<std::size_t>(id)];
+			const RegisteredRing& reg = ringIn(id);
 			if (reg.polygon.blocked) {
 				m.forEachLiveInBox(reg.lo, reg.hi, [&](std::int32_t t) {
 					const std::vector<RingId>& cov = m.cover(t);
@@ -1975,9 +2139,10 @@ namespace geometry::nav {
 				if (cov.empty() || cov.front() != kGroundToken) {
 					return;
 				}
-				const NavTriangle& tri	   = m.tris[static_cast<std::size_t>(t)];
-				const Vec2i64	   sample3 = m.verts[tri.v[0]] + m.verts[tri.v[1]] + m.verts[tri.v[2]];
-				bool			   inside  = ringContainsSample(reg.sample, sample3);
+				const NavTriangle&			 tri = m.tris[static_cast<std::size_t>(t)];
+				const std::array<Vec2i64, 3> pts = corners(tri);
+				const Vec2i64				 sample3 = pts[0] + pts[1] + pts[2];
+				bool						 inside = ringContainsSample(reg.sample, sample3);
 				for (std::size_t i = 0; i < ring3.size() && !inside; ++i) {
 					inside = withinDistanceOfSegment(sample3, ring3[i], ring3[(i + 1) % ring3.size()], 3 * stray);
 				}
@@ -1996,7 +2161,7 @@ namespace geometry::nav {
 			queue.pop_back();
 			const Vec2i64 a		 = edgeStart(oldOutline(x.ring), x.edge);
 			const Vec2i64 b		 = edgeEnd(oldOutline(x.ring), x.edge);
-			const bool	  bounds = !m.rings[static_cast<std::size_t>(x.ring)].polygon.blocked;
+			const bool	  bounds = !ringIn(x.ring).polygon.blocked;
 			if (bounds && !changed(x.ring)) {
 				// What it arranges after the patch is its boundary intervals; ground may run
 				// across where they lie now, so the triangles on them join the hole.
@@ -2027,7 +2192,7 @@ namespace geometry::nav {
 			ends.erase(std::unique(ends.begin(), ends.end(), [](const auto& a, const auto& b) { return a.first == b.first; }), ends.end());
 			// The whole star of each vertex: one that goes must not stay on the boundary.
 			for (const auto& [v, seed] : ends) {
-				const std::pair<EdgeSource, bool> one{x, isOriginalEndpoint(oldOutline(x.ring), x.edge, m.verts[v])};
+				const std::pair<EdgeSource, bool> one{x, isOriginalEndpoint(oldOutline(x.ring), x.edge, vert(v))};
 				pullAtVertex(v, seed, {&one, 1}, true);
 			}
 		}
@@ -2117,7 +2282,7 @@ namespace geometry::nav {
 			if (changed(x.ring)) {
 				continue;
 			}
-			const NavInputPolygon& polygon = m.rings[static_cast<std::size_t>(x.ring)].polygon;
+			const NavInputPolygon& polygon = ringIn(x.ring).polygon;
 			if (!polygon.blocked) {
 				addIntervals(x, intervalsAfter(x));
 				continue;
@@ -2149,7 +2314,7 @@ namespace geometry::nav {
 		}
 		fixedStart = segments.size();
 		for (std::size_t f = 0; f < fixed.size(); ++f) {
-			input.push_back({m.verts[fixed[f].a], m.verts[fixed[f].b], static_cast<std::int64_t>(segments.size())});
+			input.push_back({vert(fixed[f].a), vert(fixed[f].b), static_cast<std::int64_t>(segments.size())});
 			segments.push_back({{}, static_cast<std::int32_t>(f)});
 		}
 		buildArrangement(input, work.arrangementWork, arrangement);
@@ -2194,7 +2359,7 @@ namespace geometry::nav {
 		// Each fixed edge must come out whole and alone.
 		boundaryFixedOf.assign(arrangement.edges.size(), -1);
 		for (std::size_t f = 0; f < fixed.size(); ++f) {
-			const std::int64_t edge = edgeIndex(vertexIndex(m.verts[fixed[f].a]), vertexIndex(m.verts[fixed[f].b]));
+			const std::int64_t edge = edgeIndex(vertexIndex(vert(fixed[f].a)), vertexIndex(vert(fixed[f].b)));
 			bool			   whole = edge >= 0;
 			if (whole) {
 				for (std::int64_t p : arrangement.edges[static_cast<std::size_t>(edge)].provenance) {
@@ -2223,7 +2388,7 @@ namespace geometry::nav {
 				continue;
 			}
 			for (const Vec2i64& end : {p, q}) {
-				const std::uint32_t* old = m.vertexAt.find(end);
+				const std::uint32_t* old = m.vertexAtPoint(end);
 				if (old == nullptr) {
 					continue;
 				}
@@ -2242,7 +2407,7 @@ namespace geometry::nav {
 					return;
 				}
 				const NavTriangle& tri = m.tris[static_cast<std::size_t>(t)];
-				if (segmentEntersTriangle(p, q, {m.verts[tri.v[0]], m.verts[tri.v[1]], m.verts[tri.v[2]]})) {
+				if (segmentEntersTriangle(p, q, corners(tri))) {
 					addToHole(t);
 					grew = true;
 				}
@@ -2619,7 +2784,8 @@ namespace geometry::nav {
 					if (arranged) {
 						continue;
 					}
-					const Crossing crossing = crosses(m.verts[first] * 3, m.verts[second] * 3);
+					  const Vec2i64	 start = vert(first);
+					  const Crossing crossing = crosses(start * 3, from(start, second) * 3);
 					if (crossing != Crossing::Counted) {
 						return crossing;
 					}
@@ -2643,7 +2809,7 @@ namespace geometry::nav {
 				  }
 				  for (const std::int32_t holeTriangle : hole) {
 					  for (const std::uint32_t vertex : m.tris[static_cast<std::size_t>(holeTriangle)].v) {
-						  farthest = std::max(farthest, m.verts[vertex].x);
+						   farthest = std::max(farthest, vert(vertex).x);
 					  }
 				  }
 				  referenceX = 3 * (farthest + 1) + 1;
@@ -2738,7 +2904,7 @@ namespace geometry::nav {
 						return false;
 					}
 					for (const auto& [u, v] : meshPieces) {
-						if (!pass(m.verts[u] * 3, m.verts[v] * 3)) {
+						 if (const Vec2i64 start = vert(u); !pass(start * 3, from(start, v) * 3)) {
 							return false;
 						}
 					}
@@ -2931,21 +3097,22 @@ namespace geometry::nav {
 					continue;
 				}
 				const Vec2i64& p  = cdt.vertices[lv];
-				if (const std::uint32_t* found = m.vertexAt.find(p)) {
+				if (const std::uint32_t* found = m.vertexAtPoint(p)) {
 					meshVertex[lv] = *found;
 					continue;
 				}
+				const Vec2i64 stored = reduce(p, m.periodMm);
 				std::uint32_t id = 0;
 				if (!m.freeVertices.empty()) {
 					id = m.freeVertices.back();
 					m.freeVertices.pop_back();
-					m.verts[id] = p;
+					m.verts[id] = stored;
 				} else {
 					id = static_cast<std::uint32_t>(m.verts.size());
-					m.verts.push_back(p);
+					m.verts.push_back(stored);
 					m.vertexUses.push_back(0);
 				}
-				m.vertexAt.insert(p, id);
+				m.vertexAt.insert(stored, id);
 				meshVertex[lv] = id;
 			}
 		}
@@ -2954,9 +3121,12 @@ namespace geometry::nav {
 		Vec2i64 lo;
 		Vec2i64 hi;
 		auto	reportBox = [&](std::int32_t t) {
-			   Vec2i64 tLo;
-			   Vec2i64 tHi;
-			   m.triangleBox(t, tLo, tHi);
+			   const NavTriangle&			tri = m.tris[static_cast<std::size_t>(t)];
+			   const std::array<Vec2i64, 3> pts = corners(tri);
+			   Vec2i64						tLo = pts[0];
+			   Vec2i64						tHi = tLo;
+			   growBox(tLo, tHi, pts[1]);
+			   growBox(tLo, tHi, pts[2]);
 			   if (!boxSet) {
 				   lo	  = tLo;
 				   hi	  = tHi;
@@ -2964,6 +3134,17 @@ namespace geometry::nav {
 			   }
 			   growBox(lo, hi, tLo);
 			   growBox(lo, hi, tHi);
+			   // Everything a patch touches is read from its frame, which holds a quarter period
+			   // either side of the reference, and a search reads a triangle a quarter period
+			   // past its start (4.13).
+			   assert(
+				   (m.periodMm == 0 || (hi.x - work.lifts.reference.x < m.periodMm / 4 && work.lifts.reference.x - lo.x < m.periodMm / 4)) &&
+				   "PatchableMesh: a patch reached past a quarter period from its frame"
+			   );
+			   assert(
+				   (m.periodMm == 0 || (tHi.x - tLo.x < m.periodMm / 4 && tHi.y - tLo.y < m.periodMm / 4)) &&
+				   "PatchableMesh: a triangle a quarter period wide"
+			   );
 		};
 
 		// Free the hole.
@@ -3041,6 +3222,8 @@ namespace geometry::nav {
 			}
 			reg.intervals.assign(kept.begin(), kept.end());
 			reg.intervalStart.assign(keptStart.begin(), keptStart.end());
+			// Held with its first vertex reduced.
+			shiftRing(reg, reduceX(reg.polygon.ring.front().x, m.periodMm) - reg.polygon.ring.front().x);
 		}
 		// A classified edge holds what the patch found; the rest of its ring holds what it did.
 		std::vector<RingId>& reclassified = work.reclassified;
@@ -3053,21 +3236,29 @@ namespace geometry::nav {
 		std::sort(reclassified.begin(), reclassified.end());
 		reclassified.erase(std::unique(reclassified.begin(), reclassified.end()), reclassified.end());
 		for (const RingId ring : reclassified) {
-			RegisteredRing&				 reg	   = m.rings[static_cast<std::size_t>(ring)];
+			RegisteredRing& reg = m.rings[static_cast<std::size_t>(ring)];
+			// The intervals are read in the frame; the ring is held as it was.
+			const Vec2i64				 toHeld{reg.polygon.ring.front().x - ringIn(ring).polygon.ring.front().x, 0};
 			std::vector<GroundInterval>& kept	   = work.keptIntervals;
 			std::vector<std::uint32_t>&	 keptStart = work.keptIntervalStart;
 			kept.clear();
 			keptStart.clear();
 			for (std::int32_t e = 0; e < static_cast<std::int32_t>(reg.edgeIds.size()); ++e) {
 				keptStart.push_back(static_cast<std::uint32_t>(kept.size()));
-				const std::size_t					  id  = static_cast<std::size_t>(reg.edgeIds[static_cast<std::size_t>(e)]);
-				const std::span<const GroundInterval> run = work.classified[id] != 0 ? intervalRun(work.afterRange[id]) : m.intervalsOf({ring, e});
+				const std::size_t					  id = static_cast<std::size_t>(reg.edgeIds[static_cast<std::size_t>(e)]);
+				const std::span<const GroundInterval> run =
+					work.classified[id] != 0 ? intervalRun(work.afterRange[id]) : m.intervalsOf({ring, e}, work.lifts);
 				kept.insert(kept.end(), run.begin(), run.end());
 			}
 			keptStart.push_back(static_cast<std::uint32_t>(kept.size()));
+			for (GroundInterval& interval : kept) {
+				interval.from = interval.from + toHeld;
+				interval.to = interval.to + toHeld;
+			}
 			reg.intervals.assign(kept.begin(), kept.end());
 			reg.intervalStart.assign(keptStart.begin(), keptStart.end());
 		}
+		work.lifts.reset(work.lifts.reference);
 
 		// New triangles take the hole's ids first. A face's triangles share one cover and
 		// an edge's two sides one source list, each interned once.
@@ -3165,9 +3356,9 @@ namespace geometry::nav {
 					if (list.empty()) {
 						continue;
 					}
-					std::int64_t provenance = m.rings[static_cast<std::size_t>(list.front().ring)].polygon.provenanceId;
+					std::int64_t provenance = ringIn(list.front().ring).polygon.provenanceId;
 					for (const EdgeSource& z : list) {
-						provenance = std::min(provenance, m.rings[static_cast<std::size_t>(z.ring)].polygon.provenanceId);
+						provenance = std::min(provenance, ringIn(z.ring).polygon.provenanceId);
 					}
 					edgeProvenance[static_cast<std::size_t>(c)] = provenance;
 					listId										= m.sourceLists.acquire(list);
@@ -3185,7 +3376,7 @@ namespace geometry::nav {
 				m.tris[static_cast<std::size_t>(fixed[f].outside)].neighbor[static_cast<std::size_t>(fixed[f].outsideEdge)] = -1;
 				// Ground beyond this edge is gone: widths near it change though no fresh
 				// triangle borders it.
-				m.pendingWidthSeeds.push_back({fixed[f].outside, m.verts[fixed[f].a], m.verts[fixed[f].b]});
+				m.pendingWidthSeeds.push_back({fixed[f].outside, vert(fixed[f].a), vert(fixed[f].b)});
 			}
 		}
 
@@ -3266,7 +3457,16 @@ namespace geometry::nav {
 	// --- Public edits ---------------------------------------------------------------
 
 	PatchableMesh::PatchableMesh(const PatchableMeshArgs& args)
-		: maxClearanceMm(args.maxClearanceMm), labels({.openTags = args.componentOpenTags}) {}
+		: maxClearanceMm(args.maxClearanceMm),
+		  periodMm(args.periodMm),
+		  labels({.openTags = args.componentOpenTags}) {
+		assert(
+			args.periodMm >= 0 && args.periodMm % (std::int64_t{1} << 20) == 0 && "PatchableMesh: a period is a whole multiple of 2^20 mm"
+		);
+		for (BoxGrid* g : {&grid, &ringGrid, &groundRingGrid, &edgeGrid, &groundEdgeGrid}) {
+			g->period = args.periodMm;
+		}
+	}
 
 	namespace {
 
@@ -3290,11 +3490,11 @@ namespace geometry::nav {
 
 	// --- Doors, widths, and the view ------------------------------------------------
 
-	std::pair<Vec2i64, Vec2i64> PatchableMesh::edgeKey(Vec2i64 a, Vec2i64 b) {
-		if (b < a) {
-			std::swap(a, b);
-		}
-		return {a, b};
+	// The end whose reduced point sorts first, reduced, and the other read from it.
+	std::pair<Vec2i64, Vec2i64> PatchableMesh::edgeKey(const Vec2i64& a, const Vec2i64& b) const {
+		const Vec2i64 ra = reduce(a, periodMm);
+		const Vec2i64 rb = reduce(b, periodMm);
+		return rb < ra ? std::pair{rb, lifted(a, rb)} : std::pair{ra, lifted(b, ra)};
 	}
 
 	void PatchableMesh::applyDoorTags(std::int32_t t) {
@@ -3310,8 +3510,8 @@ namespace geometry::nav {
 
 	// The triangles on edge (a, b), if it is a mesh edge, take its tags again.
 	void PatchableMesh::retagEdge(const Vec2i64& a, const Vec2i64& b) {
-		const std::uint32_t* va = vertexAt.find(a);
-		const std::uint32_t* vb = vertexAt.find(b);
+		const std::uint32_t* va = vertexAtPoint(a);
+		const std::uint32_t* vb = vertexAtPoint(b);
 		if (va == nullptr || vb == nullptr) {
 			return;
 		}
@@ -3461,13 +3661,15 @@ namespace geometry::nav {
 			for (int e = 0; e < 3; ++e) {
 				const std::int32_t nb = tri.neighbor[static_cast<std::size_t>(e)];
 				if (nb >= 0 && !isFresh(nb)) {
-					seeds.push_back({nb, verts[tri.v[static_cast<std::size_t>(e)]], verts[tri.v[static_cast<std::size_t>(next3(e))]]});
+					const Vec2i64& a = verts[tri.v[static_cast<std::size_t>(e)]];
+					seeds.push_back({nb, a, vertexFrom(tri.v[static_cast<std::size_t>(next3(e))], a)});
 				}
 			}
 		}
 		for (const WidthSeed& s : pendingWidthSeeds) {
 			if (live[static_cast<std::size_t>(s.tri)] != 0 && !isFresh(s.tri)) {
-				seeds.push_back(s);
+				const Vec2i64 a = reduce(s.a, periodMm);
+				seeds.push_back({s.tri, a, lifted(s.b, a)});
 			}
 		}
 
@@ -3513,39 +3715,51 @@ namespace geometry::nav {
 		auto toD = [](const Vec2i64& p) { return Vec2dW{static_cast<double>(p.x), static_cast<double>(p.y)}; };
 		// Visits each seed whose box comes within `margin` of the box [lo, hi], until `visit`
 		// returns true: through the cells the box covers, or every seed when they are
-		// fewer than those cells.
-		auto forSeedsNear = [&](const Vec2i64& lo, const Vec2i64& hi, std::int64_t margin, auto visit) {
-			auto boxNear = [&](const WidthSeed& s) {
-				return std::min(s.a.x, s.b.x) - margin <= hi.x && lo.x <= std::max(s.a.x, s.b.x) + margin && std::min(s.a.y, s.b.y) - margin <= hi.y &&
-					   lo.y <= std::max(s.a.y, s.b.y) + margin;
-			};
-			const std::int64_t x0 = floorDiv(lo.x - margin, cell);
-			const std::int64_t x1 = floorDiv(hi.x + margin, cell);
-			const std::int64_t y0 = floorDiv(lo.y - margin, cell);
-			const std::int64_t y1 = floorDiv(hi.y + margin, cell);
-			if (static_cast<double>(x1 - x0 + 1) * static_cast<double>(y1 - y0 + 1) >= static_cast<double>(seeds.size())) {
-				for (const WidthSeed& s : seeds) {
-					if (boxNear(s) && visit(s)) {
-						return true;
+		// fewer than those cells. A seed is held with its first end reduced and a box read from
+		// a reduced corner, so with a period the box's copies a period either side are read too,
+		// and `visit` takes the seed moved to the box's copy.
+		const std::array<std::int64_t, 3> copies{0, -periodMm, periodMm};
+		const std::size_t				  copyCount = periodMm == 0 ? 1 : 3;
+		auto forSeedsNear = [&](const Vec2i64& boxLow, const Vec2i64& boxHigh, std::int64_t margin, auto visit) {
+			for (std::size_t copy = 0; copy < copyCount; ++copy) {
+				const Vec2i64 by{copies[copy], 0};
+				const Vec2i64 lo = boxLow + by;
+				const Vec2i64 hi = boxHigh + by;
+				auto		  boxNear = [&](const WidthSeed& s) {
+					 return std::min(s.a.x, s.b.x) - margin <= hi.x && lo.x <= std::max(s.a.x, s.b.x) + margin &&
+							std::min(s.a.y, s.b.y) - margin <= hi.y && lo.y <= std::max(s.a.y, s.b.y) + margin;
+				};
+				auto visitMoved = [&](const WidthSeed& s) {
+					return visit(WidthSeed{s.tri, s.a - by, s.b - by});
+				};
+				const std::int64_t x0 = floorDiv(lo.x - margin, cell);
+				const std::int64_t x1 = floorDiv(hi.x + margin, cell);
+				const std::int64_t y0 = floorDiv(lo.y - margin, cell);
+				const std::int64_t y1 = floorDiv(hi.y + margin, cell);
+				if (static_cast<double>(x1 - x0 + 1) * static_cast<double>(y1 - y0 + 1) >= static_cast<double>(seeds.size())) {
+					for (const WidthSeed& s : seeds) {
+						if (boxNear(s) && visitMoved(s)) {
+							return true;
+						}
 					}
+					continue;
 				}
-				return false;
-			}
-			for (std::int64_t cy = y0; cy <= y1; ++cy) {
-				for (std::int64_t cx = x0; cx <= x1; ++cx) {
-					const std::uint64_t key = cellKey(cx, cy);
-					for (std::size_t i = slotOf(key); table[i] >= 0; i = (i + 1) & (size - 1)) {
-						const std::size_t k = static_cast<std::size_t>(table[i]);
-						if (buckets[static_cast<std::size_t>(runs[k])].first != key) {
-							continue;
-						}
-						for (std::int32_t j = runs[k]; j < runs[k + 1]; ++j) {
-							const WidthSeed& s = seeds[static_cast<std::size_t>(buckets[static_cast<std::size_t>(j)].second)];
-							if (boxNear(s) && visit(s)) {
-								return true;
+				for (std::int64_t cy = y0; cy <= y1; ++cy) {
+					for (std::int64_t cx = x0; cx <= x1; ++cx) {
+						const std::uint64_t key = cellKey(cx, cy);
+						for (std::size_t i = slotOf(key); table[i] >= 0; i = (i + 1) & (size - 1)) {
+							const std::size_t k = static_cast<std::size_t>(table[i]);
+							if (buckets[static_cast<std::size_t>(runs[k])].first != key) {
+								continue;
 							}
+							for (std::int32_t j = runs[k]; j < runs[k + 1]; ++j) {
+								const WidthSeed& s = seeds[static_cast<std::size_t>(buckets[static_cast<std::size_t>(j)].second)];
+								if (boxNear(s) && visitMoved(s)) {
+									return true;
+								}
+							}
+							break;
 						}
-						break;
 					}
 				}
 			}
@@ -3561,20 +3775,23 @@ namespace geometry::nav {
 			}
 		}
 		for (std::size_t head = 0; head < queue.size(); ++head) {
-			const std::int32_t	   t   = queue[head];
-			const NavTriangle&	   tri = tris[static_cast<std::size_t>(t)];
-			std::array<Vec2dW, 3> pts{toD(verts[tri.v[0]]), toD(verts[tri.v[1]]), toD(verts[tri.v[2]])};
-			Vec2i64				   lo  = verts[tri.v[0]];
+			const std::int32_t			 t = queue[head];
+			const NavTriangle&			 tri = tris[static_cast<std::size_t>(t)];
+			const std::array<Vec2i64, 3> corners{
+				verts[tri.v[0]], vertexFrom(tri.v[1], verts[tri.v[0]]), vertexFrom(tri.v[2], verts[tri.v[0]])
+			};
+			std::array<Vec2dW, 3> pts{toD(corners[0]), toD(corners[1]), toD(corners[2])};
+			Vec2i64				  lo = corners[0];
 			Vec2i64				   hi  = lo;
-			growBox(lo, hi, verts[tri.v[1]]);
-			growBox(lo, hi, verts[tri.v[2]]);
+			growBox(lo, hi, corners[1]);
+			growBox(lo, hi, corners[2]);
 			const bool near = forSeedsNear(lo, hi, cell, [&](const WidthSeed& s) { return segmentToTriangle(toD(s.a), toD(s.b), pts) <= walkReach; });
 			if (!near) {
 				continue;
 			}
 			if (!isFresh(t)) {
 				for (int apex = 0; apex < 3; ++apex) {
-					const Vec2i64& c = verts[tri.v[static_cast<std::size_t>(apex)]];
+					const Vec2i64& c = corners[static_cast<std::size_t>(apex)];
 					// The stored widths are floored: the obstacle can lie up to a millimetre farther.
 					const std::int64_t widest  = std::max(tri.edgePairWidthMm[static_cast<std::size_t>(apex)], tri.edgePairWallWidthMm[static_cast<std::size_t>(apex)]);
 					const double	   reachMm = static_cast<double>(std::min(widest, maxClearanceMm)) + 2.0;
@@ -3603,6 +3820,11 @@ namespace geometry::nav {
 				Vec2i64 tLo;
 				Vec2i64 tHi;
 				triangleBox(a / 3, tLo, tHi);
+				if (!report.changes.empty()) {
+					const Vec2i64 near{liftShift(tLo.x, report.lo.x, periodMm), 0};
+					tLo = tLo + near;
+					tHi = tHi + near;
+				}
 				if (report.changes.empty()) {
 					report.lo = tLo;
 					report.hi = tHi;
@@ -3620,6 +3842,7 @@ namespace geometry::nav {
 
 	NavView PatchableMesh::view() const {
 		NavView v;
+		v.periodMm = periodMm;
 		v.vertices.of(verts);
 		v.triangles.of(tris);
 		v.live.of(live);
@@ -3656,7 +3879,7 @@ namespace geometry::nav {
 			for (std::int32_t h : piecesOf({ring, e})) {
 				const NavTriangle& tri = tris[static_cast<std::size_t>(h / 3)];
 				for (const std::uint32_t v : {tri.v[static_cast<std::size_t>(h % 3)], tri.v[static_cast<std::size_t>(next3(h % 3))]}) {
-					worst = std::max(worst, offLineMm(a, dir, len2, verts[v]));
+					worst = std::max(worst, offLineMm(a, dir, len2, vertexFrom(v, a)));
 				}
 			}
 		}
@@ -3773,14 +3996,16 @@ namespace geometry::nav {
 		std::size_t				  halfEdgeCount = 0;
 		std::vector<RingId>		  flips;
 		std::vector<RingId>		  across;
+		RingLifts				  lifts; // read from the vertex, triangle, or ring at hand
 		for (std::int32_t t = 0; t < triCount && !failed(); ++t) {
 			if (live[static_cast<std::size_t>(t)] == 0) {
 				continue;
 			}
 			const NavTriangle& tri = tris[static_cast<std::size_t>(t)];
 			const Vec2i64&	   a   = verts[tri.v[0]];
-			const Vec2i64&	   b   = verts[tri.v[1]];
-			const Vec2i64&	   c   = verts[tri.v[2]];
+			const Vec2i64	   b = vertexFrom(tri.v[1], a);
+			const Vec2i64	   c = vertexFrom(tri.v[2], a);
+			lifts.reset(a);
 			if (orientation(a, b, c) != Orientation::CounterClockwise) {
 				fail() << "triangle " << t << " is not counterclockwise";
 				break;
@@ -3826,8 +4051,8 @@ namespace geometry::nav {
 			for (int e = 0; e < 3 && !failed(); ++e) {
 				const std::int32_t u		= tri.neighbor[static_cast<std::size_t>(e)];
 				const std::int32_t sourceId = edgeSourceIds[static_cast<std::size_t>(t)][static_cast<std::size_t>(e)];
-				const Vec2i64&	   p		= verts[tri.v[static_cast<std::size_t>(e)]];
-				const Vec2i64&	   q		= verts[tri.v[static_cast<std::size_t>(next3(e))]];
+				const Vec2i64	   p = vertexFrom(tri.v[static_cast<std::size_t>(e)], a);
+				const Vec2i64	   q = vertexFrom(tri.v[static_cast<std::size_t>(next3(e))], a);
 				std::int64_t	   provenance = kNoProvenance;
 				if (sourceId >= 0) {
 					if (sourceId >= sourceLists.slots() || sourceLists.refCount(sourceId) <= 0 || sourceLists.get(sourceId).empty()) {
@@ -3840,7 +4065,7 @@ namespace geometry::nav {
 							fail() << "triangle " << t << " edge " << e << " names dead ring " << z.ring;
 							break;
 						}
-						const std::vector<Vec2i64>& outline = rings[static_cast<std::size_t>(z.ring)].polygon.ring;
+						const std::vector<Vec2i64>& outline = ringFrom(z.ring, lifts).polygon.ring;
 						if (z.edge < 0 || z.edge >= static_cast<std::int32_t>(outline.size())) {
 							fail() << "triangle " << t << " edge " << e << " names edge " << z.edge << " of ring " << z.ring;
 							break;
@@ -3901,7 +4126,7 @@ namespace geometry::nav {
 						fail() << "triangles " << t << " and " << u << " differ in cover across an unconstrained edge";
 						break;
 					}
-					const Vec2i64& apex = verts[ut.v[static_cast<std::size_t>(prev3(back))]];
+					const Vec2i64 apex = vertexFrom(ut.v[static_cast<std::size_t>(prev3(back))], a);
 					if (inCircle(a, b, c, apex) == InCircle::Inside) {
 						fail() << "edge " << e << " of triangle " << t << " is not locally Delaunay";
 						break;
@@ -4046,13 +4271,14 @@ namespace geometry::nav {
 					fail() << "ring " << r << " holds its boundary intervals out of step with its edges";
 					return err.str();
 				}
+				lifts.reset(reg.polygon.ring.front());
 				for (std::int32_t e = 0; e < static_cast<std::int32_t>(reg.polygon.ring.size()); ++e) {
 					Vec2i64 lo = edgeStart(reg.polygon.ring, e);
 					Vec2i64 hi = lo;
 					growBox(lo, hi, edgeEnd(reg.polygon.ring, e));
-					groundRingsInBox(lo, hi, groundNear);
-					groundBoundaries(groundOf(r), e, groundNear, boundaryScratch, intervals);
-					const std::span<const GroundInterval> held = intervalsOf({r, e});
+					groundRingsInBox(lo, hi, groundNear, lifts);
+					groundBoundaries(groundOf(r, lifts), e, groundNear, boundaryScratch, intervals);
+					const std::span<const GroundInterval> held = intervalsOf({r, e}, lifts);
 					auto sameInterval = [](const GroundInterval& first, const GroundInterval& second) {
 						return first == second && paramEqual(first.fromAt, second.fromAt) && paramEqual(first.toAt, second.toAt);
 					};
@@ -4091,7 +4317,7 @@ namespace geometry::nav {
 					}
 					for (const GroundInterval& iv : intervals) {
 						for (const Vec2i64& end : {iv.from, iv.to}) {
-							if (locate(end) >= 0 && vertexAt.find(end) == nullptr) {
+							if (locate(end) >= 0 && vertexAtPoint(end) == nullptr) {
 								fail() << "ring " << r << " edge " << e << " interval end (" << end.x << ", " << end.y << ") is on ground but not a vertex";
 								return err.str();
 							}
@@ -4167,7 +4393,8 @@ namespace geometry::nav {
 					fail() << "ring " << z.ring << " edge " << z.edge << " forks at vertex " << v;
 					return err.str();
 				}
-				if (nbs.size() == 1 && !isOriginalEndpoint(outline, z.edge, verts[v]) && onBoundary[v] == 0) {
+				if (nbs.size() == 1 && !isOriginalEndpoint(outline, z.edge, vertexFrom(v, edgeStart(outline, z.edge))) &&
+					onBoundary[v] == 0) {
 					fail() << "ring " << z.ring << " edge " << z.edge << " stops short at vertex " << v;
 					return err.str();
 				}
@@ -4209,8 +4436,9 @@ namespace geometry::nav {
 				}
 				const std::vector<EdgeSource>& sources	 = sourceLists.get(sourceIds[0]);
 				bool						   explained = false;
+				lifts.reset(verts[v]);
 				for (const EdgeSource& z : sources) {
-					const RegisteredRing& reg = rings[static_cast<std::size_t>(z.ring)];
+					const RegisteredRing& reg = ringFrom(z.ring, lifts);
 					explained = explained || !reg.polygon.blocked || isOriginalEndpoint(reg.polygon.ring, z.edge, verts[v]);
 				}
 				// Two edges off one line that both pass near it: their pieces can meet there in a
@@ -4218,14 +4446,14 @@ namespace geometry::nav {
 				// one line either side. Edges on one line are cut at the same points, so only a
 				// third segment splits them, and it keeps pieces of its own there.
 				for (std::size_t i = 0; i < sources.size() && !explained; ++i) {
-					const std::vector<Vec2i64>& a  = rings[static_cast<std::size_t>(sources[i].ring)].polygon.ring;
+					const std::vector<Vec2i64>& a = ringFrom(sources[i].ring, lifts).polygon.ring;
 					const Vec2i64				a0 = edgeStart(a, sources[i].edge);
 					const Vec2i64				a1 = edgeEnd(a, sources[i].edge);
 					if (!withinDistanceOfSegment(verts[v], a0, a1, kOffGroundReachMm)) {
 						continue;
 					}
 					for (std::size_t j = i + 1; j < sources.size() && !explained; ++j) {
-						const std::vector<Vec2i64>& b  = rings[static_cast<std::size_t>(sources[j].ring)].polygon.ring;
+						const std::vector<Vec2i64>& b = ringFrom(sources[j].ring, lifts).polygon.ring;
 						const Vec2i64				b0 = edgeStart(b, sources[j].edge);
 						const Vec2i64				b1 = edgeEnd(b, sources[j].edge);
 						explained = (orientation(a0, a1, b0) != Orientation::Collinear || orientation(a0, a1, b1) != Orientation::Collinear) &&
@@ -4275,8 +4503,9 @@ namespace geometry::nav {
 				const Vec2i64&				   p	 = verts[v];
 				const std::vector<EdgeSource>& first = sourceLists.get(edges[0].second);
 				const std::vector<EdgeSource>& second = sourceLists.get(edges[1].second);
+				lifts.reset(p);
 				for (const EdgeSource& z : first) {
-					const RegisteredRing& reg = rings[static_cast<std::size_t>(z.ring)];
+					const RegisteredRing& reg = ringFrom(z.ring, lifts);
 					if (reg.polygon.blocked || std::find(second.begin(), second.end(), z) == second.end() || isOriginalEndpoint(reg.polygon.ring, z.edge, p)) {
 						continue;
 					}
@@ -4285,22 +4514,24 @@ namespace geometry::nav {
 					Vec2i64		  lo = za;
 					Vec2i64		  hi = za;
 					growBox(lo, hi, zb);
-					groundRingsInBox(lo, hi, groundNear);
-					groundBoundaries(groundOf(z.ring), z.edge, groundNear, boundaryScratch, intervals);
-					bool explained = std::any_of(intervals.begin(), intervals.end(), [&](const GroundInterval& iv) { return iv.from == p || iv.to == p; });
+					groundRingsInBox(lo, hi, groundNear, lifts);
+					groundBoundaries(groundOf(z.ring, lifts), z.edge, groundNear, boundaryScratch, intervals);
+					bool explained = std::any_of(intervals.begin(), intervals.end(), [&](const GroundInterval& iv) {
+						return iv.from == p || iv.to == p;
+					});
 					for (const RingId r : explained ? std::vector<RingId>{} : ringsInBox(p, p)) {
-						const std::vector<Vec2i64>& outline = rings[static_cast<std::size_t>(r)].polygon.ring;
+						const std::vector<Vec2i64>& outline = ringFrom(r, lifts).polygon.ring;
 						explained = explained || std::find(outline.begin(), outline.end(), p) != outline.end();
 					}
 					auto offLine = [&](const EdgeSource& y) {
-						const std::vector<Vec2i64>& outline = rings[static_cast<std::size_t>(y.ring)].polygon.ring;
+						const std::vector<Vec2i64>& outline = ringFrom(y.ring, lifts).polygon.ring;
 						return orientation(za, zb, edgeStart(outline, y.edge)) != Orientation::Collinear ||
 							   orientation(za, zb, edgeEnd(outline, y.edge)) != Orientation::Collinear;
 					};
 					if (!explained) {
 						blockedEdgesInBox(p - reach, p + reach, ids, near);
 						for (const EdgeSource& y : near) {
-							const std::vector<Vec2i64>& outline = rings[static_cast<std::size_t>(y.ring)].polygon.ring;
+							const std::vector<Vec2i64>& outline = ringFrom(y.ring, lifts).polygon.ring;
 							explained = explained || (offLine(y) && withinDistanceOfSegment(p, edgeStart(outline, y.edge), edgeEnd(outline, y.edge), kOffGroundReachMm));
 						}
 					}
@@ -4310,12 +4541,12 @@ namespace geometry::nav {
 							if (y == z || explained || !offLine(y)) {
 								continue;
 							}
-							const RegisteredRing& other = rings[static_cast<std::size_t>(y.ring)];
+							const RegisteredRing& other = ringFrom(y.ring, lifts);
 							Vec2i64				  yLo	= edgeStart(other.polygon.ring, y.edge);
 							Vec2i64				  yHi	= yLo;
 							growBox(yLo, yHi, edgeEnd(other.polygon.ring, y.edge));
-							groundRingsInBox(yLo, yHi, groundNear);
-							groundBoundaries(groundOf(y.ring), y.edge, groundNear, boundaryScratch, intervals);
+							groundRingsInBox(yLo, yHi, groundNear, lifts);
+							groundBoundaries(groundOf(y.ring, lifts), y.edge, groundNear, boundaryScratch, intervals);
 							explained = std::any_of(intervals.begin(), intervals.end(),
 													[&](const GroundInterval& iv) { return withinDistanceOfSegment(p, iv.from, iv.to, kOffGroundReachMm); });
 						}
@@ -4343,7 +4574,7 @@ namespace geometry::nav {
 					continue;
 				}
 				const std::int32_t	 before = (i + n - 1) % n;
-				const std::uint32_t* at		= vertexAt.find(p);
+				const std::uint32_t* at = vertexAtPoint(p);
 				if (at == nullptr) {
 					fail() << "corner " << i << " of ring " << r << " is over ground but not a vertex";
 					return err.str();
@@ -4415,7 +4646,8 @@ namespace geometry::nav {
 				const std::int32_t t = fill.back();
 				fill.pop_back();
 				const NavTriangle& tri	 = tris[static_cast<std::size_t>(t)];
-				const Int128	   area2 = cross(verts[tri.v[1]] - verts[tri.v[0]], verts[tri.v[2]] - verts[tri.v[0]]);
+				const Vec2i64&	   origin = verts[tri.v[0]];
+				const Int128	   area2 = cross(vertexFrom(tri.v[1], origin) - origin, vertexFrom(tri.v[2], origin) - origin);
 				if (first || bestArea < area2 || (area2 == bestArea && t < best)) {
 					best	 = t;
 					bestArea = area2;
@@ -4431,12 +4663,14 @@ namespace geometry::nav {
 				}
 			}
 			const NavTriangle&	tri		= tris[static_cast<std::size_t>(best)];
-			const Vec2i64		sample3 = verts[tri.v[0]] + verts[tri.v[1]] + verts[tri.v[2]];
+			const Vec2i64&	   corner = verts[tri.v[0]];
+			const Vec2i64	   sample3 = corner + vertexFrom(tri.v[1], corner) + vertexFrom(tri.v[2], corner);
+			lifts.reset(corner);
 			// Snap rounding bends a ring's edges off its original lines, so a face can
 			// straddle one; within as far as the ring's pieces stray from its outline, the
 			// original outline does not decide.
 			auto nearOutline = [&](RingId r) {
-				const std::vector<Vec2i64>& ring3 = rings[static_cast<std::size_t>(r)].sample.ring3;
+				const std::vector<Vec2i64>& ring3 = ringFrom(r, lifts).sample.ring3;
 				const std::int64_t			stray = pieceDeviationMm(r);
 				bool						near  = false;
 				for (std::size_t i = 0; i < ring3.size() && !near; ++i) {
@@ -4450,7 +4684,7 @@ namespace geometry::nav {
 			bool				exactGround = false;
 			const Vec2i64		sampleLo{floorDiv(sample3.x, 3), floorDiv(sample3.y, 3)};
 			for (RingId r : ringsInBox(sampleLo, sampleLo + Vec2i64{1, 1})) {
-				const SampleRing& sample = rings[static_cast<std::size_t>(r)].sample;
+				const SampleRing& sample = ringFrom(r, lifts).sample;
 				if (isBounds(r)) {
 					boundsNear.push_back(r);
 					exactGround = exactGround || boundsContainSample(sample, sample3);
