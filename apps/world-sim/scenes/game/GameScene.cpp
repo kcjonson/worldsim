@@ -1230,7 +1230,7 @@ namespace {
 			// Time tile rendering
 			auto tileStart = Clock::now();
 			m_tileGpuTimer.begin();
-			m_renderer->render(*m_chunkManager, drawBound, *m_camera, w, h);
+			m_renderer->render(*m_chunkManager, frameBound, renderFrame);
 			m_tileGpuTimer.end();
 			float tileMs = elapsedMs(tileStart, Clock::now());
 

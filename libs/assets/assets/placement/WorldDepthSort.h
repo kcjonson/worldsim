@@ -92,6 +92,13 @@ namespace assets {
 		[[nodiscard]] glm::vec2 position() const { return upright->position + origin; }
 	};
 
+	// One wall graph's strips in view, their uprights ascending by anchor and measured from `origin`, the corner of the
+	// graph's chunk in the render frame.
+	struct WallStretch {
+		std::span<const Upright> uprights;
+		glm::vec2				 origin{0.0F, 0.0F};
+	};
+
 	// Gathers one frame's frustum-culled, Y-sorted upright stream: visible tall static
 	// occluders from the placement index merged with the visible walls' strips and the
 	// dynamic ECS entities, stable-sorted by anchorY, so equal keys keep insertion order
@@ -110,9 +117,9 @@ namespace assets {
 	// until the next gather.
 	class WorldDepthGather {
 	  public:
-		/// `wallStretches` holds one span a wall graph in view, its strips' uprights sorted by anchorY
+		/// `wallStretches` holds one stretch a wall graph in view, its strips' uprights sorted by anchorY
 		/// already (walls do not move): they are merged with each other, then as one with the rest.
-		void gather(const RenderContext& ctx, std::span<const std::span<const Upright>> wallStretches, std::vector<DepthSortItem>& out);
+		void gather(const RenderContext& ctx, std::span<const WallStretch> wallStretches, std::vector<DepthSortItem>& out);
 
 		/// How many of the last gather's uprights are depth strips, parts items' and walls': a bound on the
 		/// distinct strips the frame draws, whatever the registry and the wall views keep.
