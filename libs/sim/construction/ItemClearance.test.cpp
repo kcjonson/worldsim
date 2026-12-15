@@ -43,6 +43,14 @@ namespace {
 	constexpr const char* kPeg = "Test_ClearancePeg";
 	constexpr float		  kPi = std::numbers::pi_v<float>;
 
+	geometry::Ring chainOf(std::initializer_list<glm::vec2> meters) {
+		geometry::Ring chain;
+		for (const glm::vec2 point : meters) {
+			chain.push_back(geometry::quantize(cedar::Vec2{point.x, point.y}));
+		}
+		return chain;
+	}
+
 	std::vector<glm::vec2> rect(float minX, float minY, float maxX, float maxY) {
 		return {{minX, minY}, {maxX, minY}, {maxX, maxY}, {minX, maxY}};
 	}
@@ -234,7 +242,7 @@ TEST_F(ItemClearanceTest, APendingTargetRefusesLikeAnInstalledItem) {
 TEST_F(ItemClearanceTest, AWallIsTestedByItsBandBothWays) {
 	install(kBench, {10.0F, 10.0F});
 	// The clearance's front edge is at y = 10.85; a centreline 0.05 m past it puts the band 0.05 m into it.
-	const auto drawn = [&](glm::vec2 start, glm::vec2 end) { return wallMeetsItems(items, drawnWallOutline(walls, {start, end}, 100)); };
+	const auto drawn = [&](glm::vec2 start, glm::vec2 end) { return wallMeetsItems(items, drawnWallOutline(walls, chainOf({start, end}), 100)); };
 	EXPECT_TRUE(drawn({5.0F, 10.9F}, {15.0F, 10.9F}));
 	EXPECT_FALSE(drawn({5.0F, 10.95F}, {15.0F, 10.95F})) << "its face on the clearance's edge";
 	EXPECT_TRUE(drawn({10.0F, 5.0F}, {10.0F, 15.0F})) << "through the body";
@@ -276,8 +284,8 @@ TEST_F(ItemClearanceTest, AWallsOuterCornerIsWall) {
 	// The outer corner square runs from (10, -0.1) to (10.1, 0); a box with its corner 5 cm into it.
 	const glm::vec2 inCorner{10.35F - 0.05F, -0.35F + 0.05F};
 	const ecs::EntityID cornerBox = install(kBox, inCorner);
-	EXPECT_TRUE(wallMeetsItems(items, drawnWallOutline(walls, {{10.0F, 0.0F}, {10.0F, 10.0F}}, 100))) << "the wall drawn after the box";
-	EXPECT_FALSE(wallMeetsItems(items, drawnWallOutline(walls, {{10.0F, 1.0F}, {10.0F, 10.0F}}, 100))) << "a wall clear of the joint";
+	EXPECT_TRUE(wallMeetsItems(items, drawnWallOutline(walls, chainOf({{10.0F, 0.0F}, {10.0F, 10.0F}}), 100))) << "the wall drawn after the box";
+	EXPECT_FALSE(wallMeetsItems(items, drawnWallOutline(walls, chainOf({{10.0F, 1.0F}, {10.0F, 10.0F}}), 100))) << "a wall clear of the joint";
 
 	world.destroyEntity(cornerBox);
 	refresh();
@@ -295,7 +303,7 @@ TEST_F(ItemClearanceTest, AnAcuteJointsMiterIsWallBothWays) {
 	const glm::vec2 inTip{10.55F, -0.1F};
 	const glm::vec2 pastTip{10.85F, -0.1F};
 	install(kBox, inTip);
-	EXPECT_TRUE(wallMeetsItems(items, drawnWallOutline(walls, {{10.0F, 0.0F}, back}, 100))) << "drawn after the box";
+	EXPECT_TRUE(wallMeetsItems(items, drawnWallOutline(walls, chainOf({{10.0F, 0.0F}, back}), 100))) << "drawn after the box";
 
 	const ecs::PlacedItemIndex noItems;
 	wall({10.0F, 0.0F}, back);
@@ -475,7 +483,7 @@ TEST_F(ItemClearanceTest, WallRoundATallItemIsNotRefused) {
 	for (std::size_t index = 0; index < corners.size(); ++index) {
 		const glm::vec2 start = corners[index];
 		const glm::vec2 end = corners[(index + 1) % corners.size()];
-		EXPECT_FALSE(wallMeetsItems(items, drawnWallOutline(walls, {start, end}, 100))) << "wall " << index;
+		EXPECT_FALSE(wallMeetsItems(items, drawnWallOutline(walls, chainOf({start, end}), 100))) << "wall " << index;
 		builtWall(start, end);
 	}
 	ASSERT_EQ(detectRooms(walls).size(), 1U);

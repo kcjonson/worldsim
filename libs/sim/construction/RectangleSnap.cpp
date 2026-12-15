@@ -14,24 +14,23 @@ namespace construction {
 
 	namespace {
 
-		constexpr double kMinimumSideMeters = 0.001;
+		constexpr std::int64_t kMinimumSideMillimeters = 1;
 
 		// The offset's length rounded half up to the increment, its sign kept.
 		double roundedSide(double offset, double increment) {
-			return (offset < 0.0 ? -1.0 : 1.0) * snap_guides::roundHalfUp(std::abs(offset) / increment) * increment;
+			return (offset < 0.0 ? -1.0 : 1.0) * static_cast<double>(geometry::roundHalfUp(std::abs(offset) / increment)) * increment;
 		}
 
-		// A side to the millimetre without trailing zeros: "4", "3.5", "0.125". A value
-		// exactly halfway between two millimetres (a multiple of 1/16 m that is odd) rounds
-		// up, as the prototype's toFixed does; printf would round it to even.
-		std::string trimmedMetres(double meters) {
-			double rounded = meters;
-			const double sixteenths = meters * 16.0;
-			if (sixteenths == std::floor(sixteenths) && std::fmod(sixteenths, 2.0) == 1.0) {
-				rounded = std::floor(meters * 1000.0 + 0.5) / 1000.0;
-			}
+		// A side in metres without trailing zeros: "4", "3.5", "0.125".
+		std::string trimmedMetres(std::int64_t millimeters) {
 			char buffer[48];
-			std::snprintf(buffer, sizeof(buffer), "%.3f", rounded);
+			std::snprintf(
+				buffer,
+				sizeof(buffer),
+				"%lld.%03lld",
+				static_cast<long long>(millimeters / geometry::kMillimetersPerMeter),
+				static_cast<long long>(millimeters % geometry::kMillimetersPerMeter)
+			);
 			std::string text = buffer;
 			while (text.back() == '0') {
 				text.pop_back();
@@ -46,56 +45,55 @@ namespace construction {
 
 	RectangleCornerSnap snapRectangleCorner(
 		const ConstructionWorld&		  world,
+		const ToolFrame&				  frame,
 		const assets::SnappingConfig&	  snapping,
 		const DrawingAids&				  aids,
 		::cedar::Vec2				  cursor,
-		std::optional<::cedar::Vec2> firstCorner,
+		std::optional<geometry::Vec2i64>  firstCorner,
 		bool							  freeform
 	) {
+		const auto placedAt = [&frame](const geometry::Vec2i64& placed, RectangleSnapKind kind) {
+			return RectangleCornerSnap{.point = frame.metersFloat(placed), .kind = kind, .placed = placed};
+		};
 		if (freeform) {
-			return {cursor, RectangleSnapKind::None};
+			return placedAt(frame.stored(cursor), RectangleSnapKind::None);
 		}
 		// The freeform tool's own queries and radii, so both tools land on existing geometry alike, an
 		// exact tie included (the last of the equal hits).
-		if (const auto corner = nearestFoundationCorner(world, cursor, snapping.vertexSnapRadiusMeters)) {
-			return {corner->point, RectangleSnapKind::Vertex};
+		if (const auto corner = nearestFoundationCorner(world, frame, cursor, snapping.vertexSnapRadiusMeters)) {
+			return placedAt(corner->corner, RectangleSnapKind::Vertex);
 		}
-		if (const auto edge = nearestFoundationEdge(world, cursor, snapping.edgeSnapRadiusMeters)) {
-			return {edge->point, RectangleSnapKind::Edge};
+		if (const auto edge = nearestFoundationEdge(world, frame, cursor, snapping.edgeSnapRadiusMeters)) {
+			return placedAt(world::rounded(edge->foot.from, edge->foot.offsetMillimeters), RectangleSnapKind::Edge);
 		}
 		const double increment = static_cast<double>(snapping.lengthIncrementMeters);
 		if (!firstCorner || !aids.roundLengths || increment <= 0.0) {
-			return {cursor, RectangleSnapKind::None};
+			return placedAt(frame.stored(cursor), RectangleSnapKind::None);
 		}
-		const double startX = firstCorner->x;
-		const double startY = firstCorner->y;
-		return {
-			{static_cast<float>(startX + roundedSide(cursor.x - startX, increment)),
-			 static_cast<float>(startY + roundedSide(cursor.y - startY, increment))},
+		const geometry::Vec2d sides =
+			(geometry::Vec2d{cursor.x, cursor.y} - frame.meters(*firstCorner)) * static_cast<double>(geometry::kMillimetersPerMeter);
+		const double		  incrementMillimeters = increment * static_cast<double>(geometry::kMillimetersPerMeter);
+		return placedAt(
+			world::rounded(*firstCorner, {roundedSide(sides.x, incrementMillimeters), roundedSide(sides.y, incrementMillimeters)}),
 			RectangleSnapKind::Rounded
-		};
+		);
 	}
 
-	std::optional<RectangleShape> rectangleFromCorners(::cedar::Vec2 firstCorner, ::cedar::Vec2 secondCorner) {
-		const double width = std::abs(static_cast<double>(secondCorner.x) - static_cast<double>(firstCorner.x));
-		const double depth = std::abs(static_cast<double>(secondCorner.y) - static_cast<double>(firstCorner.y));
-		if (!(width > kMinimumSideMeters && depth > kMinimumSideMeters)) {
+	std::optional<RectangleShape> rectangleFromCorners(const geometry::Vec2i64& firstCorner, const geometry::Vec2i64& secondCorner) {
+		const std::int64_t width = std::abs(secondCorner.x - firstCorner.x);
+		const std::int64_t depth = std::abs(secondCorner.y - firstCorner.y);
+		if (width <= kMinimumSideMillimeters || depth <= kMinimumSideMillimeters) {
 			return std::nullopt;
 		}
-		const float left = std::min(firstCorner.x, secondCorner.x);
-		const float right = std::max(firstCorner.x, secondCorner.x);
-		const float bottom = std::min(firstCorner.y, secondCorner.y);
-		const float top = std::max(firstCorner.y, secondCorner.y);
+		const std::int64_t left = std::min(firstCorner.x, secondCorner.x);
+		const std::int64_t right = std::max(firstCorner.x, secondCorner.x);
+		const std::int64_t bottom = std::min(firstCorner.y, secondCorner.y);
+		const std::int64_t top = std::max(firstCorner.y, secondCorner.y);
 
 		RectangleShape shape;
-		shape.ring = {
-			geometry::quantize({left, bottom}),
-			geometry::quantize({right, bottom}),
-			geometry::quantize({right, top}),
-			geometry::quantize({left, top}),
-		};
-		shape.widthMeters = static_cast<float>(width);
-		shape.depthMeters = static_cast<float>(depth);
+		shape.ring = {{left, bottom}, {right, bottom}, {right, top}, {left, top}};
+		shape.widthMeters = static_cast<float>(static_cast<double>(width) / static_cast<double>(geometry::kMillimetersPerMeter));
+		shape.depthMeters = static_cast<float>(static_cast<double>(depth) / static_cast<double>(geometry::kMillimetersPerMeter));
 		shape.label = trimmedMetres(width) + " x " + trimmedMetres(depth);
 		return shape;
 	}

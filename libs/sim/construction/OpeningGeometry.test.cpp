@@ -1,6 +1,7 @@
 #include "OpeningGeometry.h"
 
 #include "ConstructionValidator.h"
+#include "SnapTestFixtures.h"
 #include "ConstructionWorld.h"
 #include "SnapEngine.h"
 
@@ -197,7 +198,7 @@ TEST_F(OpeningRangeTest, DoorRangeOnAWallBesideASteppedJoinIsMeasuredFromTheStep
 	EXPECT_EQ(validator.validateOpening(heavy, range->minT - 0.002F, "Door", "Wood", "Regular").code, ValidationCode::OpeningMarginTooSmall);
 
 	// The cursor just past the join: the snap stops where the validator does.
-	const SnapEngine  engine(registry.snapping(), world);
+	const SnapEngine  engine(registry.snapping(), world, snap_test::landingFrame());
 	const OpeningSnap snap = engine.snapOpening({0.55F, 0.0F}, static_cast<float>(kDoorWidthMeters));
 	ASSERT_TRUE(snap.valid);
 	EXPECT_EQ(snap.segment, heavy);

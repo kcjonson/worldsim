@@ -1,5 +1,6 @@
 #include "NavOverlay.h"
 
+#include <ecs/EntityPosition.h>
 #include <ecs/World.h>
 #include <ecs/components/NavPath.h>
 
@@ -25,9 +26,6 @@ namespace world_sim {
 		constexpr int kZMeshEdge = 66;
 		constexpr int kZPathLine = 70;
 		constexpr int kZMarker = 71;
-
-		// Mesh vertices are region-local integer millimeters; render space is meters.
-		constexpr float kMmToMeters = 0.001F;
 	} // namespace
 
 	NavOverlay::NavOverlay(const Args& args)
@@ -58,11 +56,9 @@ namespace world_sim {
 
 			std::array<cedar::Vec2, 3> screen;
 			for (int i = 0; i < 3; ++i) {
-				const auto& v  = mesh.vertices()[tri.v[i]];
-				const float wx = static_cast<float>(v.x) * kMmToMeters;
-				const float wy = static_cast<float>(v.y) * kMmToMeters;
-				const auto	s  = camera->worldToScreen(wx, wy, viewportW, viewportH, kPixelsPerMeter);
-				screen[i]	   = cedar::Vec2{s.x, s.y};
+				// The mesh is in the play frame's millimetres until nav holds points (world-coordinates.md 13, step 11).
+				const auto& v = mesh.vertices()[tri.v[i]];
+				screen[i]	  = camera->worldToScreen(ecs::playFramePoint(geometry::Vec2i64{v.x, v.y}), viewportW, viewportH, kPixelsPerMeter);
 			}
 			const auto offSide = [&](auto outside) { return outside(screen[0]) && outside(screen[1]) && outside(screen[2]); };
 			if (offSide([](cedar::Vec2 p) { return p.x < 0.0F; }) || offSide([w](cedar::Vec2 p) { return p.x > w; }) ||

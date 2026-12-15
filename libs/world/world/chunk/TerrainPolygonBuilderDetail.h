@@ -6,9 +6,11 @@
 
 #include "world/chunk/Chunk.h"
 #include "world/chunk/ChunkCoordinate.h"
+#include "world/chunk/LatticeNoise.h"
 #include "world/chunk/TerrainPolygonBuilder.h"
 #include "world/chunk/TerrainPolygons.h"
 #include "world/chunk/ThinFeatureGuard.h"
+#include "world/coordinates/WorldGrid.h"
 
 #include <contour/ClipRing.h>
 #include <contour/WarpField.h>
@@ -61,11 +63,22 @@ namespace world::terrain_detail {
 	// exact integer mm alone, never a chunk-relative value, so every chunk feeds
 	// the noise bit-identical inputs for the same world point. fractalNoise2 reads
 	// each octave at its own offset, so unlike fractalNoise3 its octaves' lattice
-	// zeros don't line up.
-	inline float worldNoise(Vec2i64 worldMm, double wavelengthM, uint32_t seed, int octaves) {
-		const auto	x = static_cast<float>(static_cast<double>(worldMm.x) / kMmPerMeter / wavelengthM);
-		const auto	y = static_cast<float>(static_cast<double>(worldMm.y) / kMmPerMeter / wavelengthM);
-		const float n = foundation::fractalNoise2(x, y, seed, octaves, Builder::kNoiseLacunarity, Builder::kNoiseGain);
+	// zeros don't line up. On a sheet that wraps the same fBm reads through a lattice that closes every
+	// octave round it, in integer nanometres (LatticeNoise.h).
+	inline float worldNoise(const WorldGrid& sheet, Vec2i64 worldMm, double wavelengthM, uint32_t seed, int octaves) {
+		static_assert(Builder::kNoiseLacunarity == 2.0F, "the sheet's lattices close octaves at lacunarity 2");
+		float n = 0.0F;
+		if (sheet.wraps()) {
+			constexpr int64_t kNanometersPerMm = 1'000'000;
+			n = latticeFractalNoise(
+				sheet.lattice(wavelengthM, int32_t{1} << (octaves - 1)), worldMm.x * kNanometersPerMm, worldMm.y * kNanometersPerMm, seed,
+				octaves, Builder::kNoiseGain
+			);
+		} else {
+			const auto x = static_cast<float>(static_cast<double>(worldMm.x) / kMmPerMeter / wavelengthM);
+			const auto y = static_cast<float>(static_cast<double>(worldMm.y) / kMmPerMeter / wavelengthM);
+			n = foundation::fractalNoise2(x, y, seed, octaves, Builder::kNoiseLacunarity, Builder::kNoiseGain);
+		}
 		return std::clamp(n, -1.0F, 1.0F);
 	}
 
@@ -187,9 +200,10 @@ namespace world::terrain_detail {
 		uint32_t bankY;
 		uint32_t lowX;
 		uint32_t lowY;
+		WorldGrid sheet;
 	};
 
-	WarpSeeds warpSeeds(uint64_t worldSeed);
+	WarpSeeds warpSeeds(uint64_t worldSeed, const WorldGrid& sheet);
 
 	// D6 step 1: the world-space warp offset at a point, both components clamped
 	// to kMaxWarpMm.
@@ -206,9 +220,9 @@ namespace world::terrain_detail {
 	// along a river (D7 mouths).
 	class WaterlineField {
 	  public:
-		WaterlineField(const Builder::BiomeWaterFn& biomeWater, uint64_t worldSeed)
+		WaterlineField(const Builder::BiomeWaterFn& biomeWater, uint64_t worldSeed, const WorldGrid& sheet)
 			: m_biomeWater(biomeWater),
-			  m_seeds(warpSeeds(worldSeed)) {}
+			  m_seeds(warpSeeds(worldSeed, sheet)) {}
 
 		[[nodiscard]] float valueAt(Vec2i64 worldMm) const;
 		[[nodiscard]] bool	waterAt(Vec2i64 worldMm) const { return valueAt(worldMm) >= Builder::kWaterlineIso; }
@@ -221,7 +235,7 @@ namespace world::terrain_detail {
 	// D6 step 1 over the extended region: the warped fine lattice the waterline is
 	// marched on, before its border is forced to land. Its coarse samples read
 	// outside the extended grid as land (the edge effect the apron absorbs).
-	geometry::ScalarField waterlineFineField(const ExtendedGrid& grid, const Region& region, uint64_t worldSeed);
+	geometry::ScalarField waterlineFineField(const ExtendedGrid& grid, const Region& region, uint64_t worldSeed, const WorldGrid& sheet);
 
 	// ============ The shared tail ============
 
@@ -258,20 +272,20 @@ namespace world::terrain_detail {
 	// Flags other than rock are the caller's (synthetic and fordable-cut edges
 	// are found differently per ring kind). Slope reads world-position noise, so
 	// it takes the world seed.
-	std::vector<ShoreProfile> shoreProfiles(const Ring& ring, WaterKind water, const ExtendedGrid& grid, SideRule rule, uint64_t worldSeed);
+	std::vector<ShoreProfile> shoreProfiles(const Ring& ring, WaterKind water, const ExtendedGrid& grid, SideRule rule, uint64_t worldSeed, const WorldGrid& sheet);
 
 	// D8: the rim of a pond, unclipped: kPondRimSpacingM arc spacing from theta
 	// 0, each radius perturbed by world-space noise.
-	Ring pondRim(const Builder::Pond& pond, uint64_t worldSeed);
+	Ring pondRim(const Builder::Pond& pond, uint64_t worldSeed, const WorldGrid& sheet);
 
 	// D8: every gathered pond's rim, clipped to the extended region.
 	void buildPonds(std::vector<TerrainRing>& rings, std::span<const Builder::Pond> ponds, const ExtendedGrid& grid,
-					const Region& region, uint64_t worldSeed, ChunkCoordinate coord);
+					const Region& region, uint64_t worldSeed, const WorldGrid& sheet, ChunkCoordinate coord);
 
 	// D7: the gathered segments as channel rings and thalwegs, flaring where a
 	// centerline enters the waterline field or a pond rim.
 	void buildChannels(ChunkTerrainPolygons& out, std::span<const Builder::RiverSegment> segments,
 					   std::span<const Builder::Pond> ponds, const WaterlineField& waterline, const ExtendedGrid& grid,
-					   const Region& region, uint64_t worldSeed, ChunkCoordinate coord);
+					   const Region& region, uint64_t worldSeed, const WorldGrid& sheet, ChunkCoordinate coord);
 
 } // namespace world::terrain_detail

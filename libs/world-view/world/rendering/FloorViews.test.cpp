@@ -92,11 +92,9 @@ namespace {
 			sync();
 			camera.setZoom(density / kBasePixelsPerMeter);
 			worldview::UploadBudget uploads;
+			const assets::RenderFrame renderFrame(camera, 4000, 4000, kBasePixelsPerMeter);
 			views->draw({
-				.camera = camera,
-				.viewportWidth = 4000,
-				.viewportHeight = 4000,
-				.pixelsPerMeter = kBasePixelsPerMeter,
+				.frame = renderFrame,
 				.uploads = uploads,
 				.uploadsFirst = uploadsFirst,
 			});

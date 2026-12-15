@@ -23,6 +23,7 @@ namespace ecs {
 	[[nodiscard]] world::WorldPoint playFramePoint(glm::vec2 meters);
 	[[nodiscard]] world::WorldPoint playFramePoint(geometry::Vec2i64 millimeters);
 	[[nodiscard]] glm::vec2			playFrameMeters(world::WorldPoint point);
+	[[nodiscard]] geometry::Vec2i64 playFrameMillimeters(world::WorldPoint point); // nearest, ties up
 
 	// Metres between two points, as the float the decisions and actions rank and compare by.
 	[[nodiscard]] inline float metersApart(world::WorldPoint first, world::WorldPoint second) {

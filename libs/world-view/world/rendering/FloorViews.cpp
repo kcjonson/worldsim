@@ -324,13 +324,12 @@ namespace worldview {
 			return;
 		}
 
-		cameraLevel = assets::detailLevelFor(levels, input.pixelsPerMeter * input.camera.zoom());
-		const cedar::Rect					 visible = input.camera.getVisibleRect(input.viewportWidth, input.viewportHeight, input.pixelsPerMeter);
-		const cedar::Primitives::WorldCamera camera{
-			.position = {input.camera.position().x, input.camera.position().y},
-			.zoom = input.camera.zoom(),
-			.pixelsPerMeter = input.pixelsPerMeter,
-		};
+		cameraLevel = assets::detailLevelFor(levels, input.frame.scale());
+		// The groups' boxes are in the play frame until construction holds points (world-coordinates.md 13, step 12).
+		const glm::vec2						 playOrigin = input.frame.playOrigin();
+		const assets::VisibleBounds			 view = input.frame.visible(0.0F);
+		const cedar::Rect					 visible{view.minX - playOrigin.x, view.minY - playOrigin.y, view.maxX - view.minX, view.maxY - view.minY};
+		const cedar::Primitives::WorldCamera camera = input.frame.camera();
 		for (Group& group : groups) {
 			if (group.maxX < visible.x || group.minX > visible.x + visible.width || group.maxY < visible.y || group.minY > visible.y + visible.height) {
 				continue;
@@ -371,8 +370,9 @@ namespace worldview {
 			group.drawnLevel = assets::nearestReadyLevel(ready, cameraLevel).value_or(referenceLevel);
 			LevelView& drawn = group.levelViews[group.drawnLevel];
 			drawn.lastDrawnFrame = frame;
+			// Each group's view is measured from its origin, drawn where that is in the render frame.
 			const cedar::InstanceData instance(
-				{static_cast<float>(static_cast<double>(group.shape->origin.x) * 0.001), static_cast<float>(static_cast<double>(group.shape->origin.y) * 0.001)},
+				input.frame.meters(world::WorldPoint::fromMillimeters(world::Sheet::Main, group.shape->origin)),
 				0.0F,
 				1.0F,
 				cedar::Color{1.0F, 1.0F, 1.0F, 1.0F}

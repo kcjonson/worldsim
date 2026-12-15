@@ -25,11 +25,11 @@ namespace {
 } // namespace
 
 TEST(NanometerRoundingTest, TiesGoUp) {
-	EXPECT_EQ(nanometers::roundHalfUp(0.5), 1);
-	EXPECT_EQ(nanometers::roundHalfUp(-0.5), 0);
-	EXPECT_EQ(nanometers::roundHalfUp(2.5), 3);
-	EXPECT_EQ(nanometers::roundHalfUp(-1.5), -1);
-	EXPECT_EQ(nanometers::roundHalfUp(-1.6), -2);
+	EXPECT_EQ(geometry::roundHalfUp(0.5), 1);
+	EXPECT_EQ(geometry::roundHalfUp(-0.5), 0);
+	EXPECT_EQ(geometry::roundHalfUp(2.5), 3);
+	EXPECT_EQ(geometry::roundHalfUp(-1.5), -1);
+	EXPECT_EQ(geometry::roundHalfUp(-1.6), -2);
 	EXPECT_EQ(nanometers::toMillimeters(-1'500'000), -1);
 	EXPECT_EQ(nanometers::toMillimeters(1'500'000), 2);
 }

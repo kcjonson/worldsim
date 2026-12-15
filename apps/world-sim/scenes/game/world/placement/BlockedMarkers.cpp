@@ -3,6 +3,7 @@
 #include <assets/AssetRegistry.h>
 #include <assets/PartsAsset.h>
 #include <assets/ViewConfig.h>
+#include <ecs/EntityPosition.h>
 #include <ecs/systems/PlacedItemSystem.h>
 #include <cedar/primitives/Primitives.h>
 
@@ -43,7 +44,8 @@ namespace world_sim {
 				}
 			}
 			const glm::vec2 north{entry.position.x, northmost - top * heightRatio};
-			cedar::Vec2			   screen = camera.worldToScreen(north.x, north.y, viewportW, viewportH, pixelsPerMeter);
+			// The placed items are in the play frame until they hand out points (world-coordinates.md 13, step 16).
+			cedar::Vec2 screen = camera.worldToScreen(ecs::playFramePoint(north), viewportW, viewportH, pixelsPerMeter);
 			screen.y -= radius + kGapUiPx * uiScale;
 			if (screen.x < -radius || screen.y < -radius || screen.x > static_cast<float>(viewportW) + radius ||
 				screen.y > static_cast<float>(viewportH) + radius) {
