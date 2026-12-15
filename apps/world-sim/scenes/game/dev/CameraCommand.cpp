@@ -6,30 +6,57 @@
 
 namespace world_sim {
 
-	std::optional<CameraCommand> parseCameraCommand(const std::map<std::string, std::string>& params, const char*& error) {
+	std::optional<CameraCommand>
+	parseCameraCommand(const std::map<std::string, std::string>& params, const EntityPlace& entityPlace, std::string& error) {
 		const auto has = [&params](const char* name) {
 			return params.contains(name);
 		};
-		const auto parseFloat = [&params](const char* name, float& out) -> bool {
+		const auto parseNumber = [&params](const char* name, double& out) -> bool {
 			const auto it = params.find(name);
 			if (it == params.end()) {
 				return false;
 			}
 			const std::string& value = it->second;
 			char*			   end = nullptr;
-			const float		   parsed = std::strtof(value.c_str(), &end);
+			const double	   parsed = std::strtod(value.c_str(), &end);
 			if (end == value.c_str() || *end != '\0' || !std::isfinite(parsed)) {
 				return false;
 			}
 			out = parsed;
 			return true;
 		};
+		const auto parseFloat = [&parseNumber](const char* name, float& out) -> bool {
+			double value = 0.0;
+			if (!parseNumber(name, value) || !std::isfinite(static_cast<float>(value))) {
+				return false;
+			}
+			out = static_cast<float>(value);
+			return true;
+		};
 
 		CameraCommand cmd;
 		bool		  malformed = false;
-		if (has("x") || has("y")) {
-			cmd.hasPosition = parseFloat("x", cmd.x) && parseFloat("y", cmd.y);
-			malformed |= !cmd.hasPosition;
+		if (has("x") || has("y") || has("anchor")) {
+			DevCoordinate position;
+			if (has("anchor")) {
+				const DevCoordinateParse anchor = parseDevCoordinate(params.at("anchor"));
+				if (!anchor.coordinate || anchor.coordinate->offsetMeters != glm::dvec2(0.0)) {
+					error = "Camera anchor: " + (anchor.coordinate ? "'" + params.at("anchor") + "' is a coordinate; give the offset as x and y" : anchor.error);
+					return std::nullopt;
+				}
+				position.anchor = anchor.coordinate->anchor;
+			}
+			if (has("x") || has("y")) {
+				malformed |= !parseNumber("x", position.offsetMeters.x) || !parseNumber("y", position.offsetMeters.y);
+			}
+			if (!malformed) {
+				DevPoint center = resolveDevCoordinate(position, entityPlace);
+				if (!center.point) {
+					error = "Camera centre: " + center.error;
+					return std::nullopt;
+				}
+				cmd.center = center.point;
+			}
 		}
 		if (has("zoom")) {
 			cmd.hasZoom = parseFloat("zoom", cmd.zoom);
@@ -50,8 +77,8 @@ namespace world_sim {
 			error = "Camera parameters must be finite numbers (x+y together, zoom, panx, pany)";
 			return std::nullopt;
 		}
-		if (!cmd.hasPosition && !cmd.hasZoom && !cmd.hasPan) {
-			error = "Camera action requires x+y, zoom, panx, or pany parameters";
+		if (!cmd.center && !cmd.hasZoom && !cmd.hasPan) {
+			error = "Camera action requires x+y, anchor, zoom, panx, or pany parameters";
 			return std::nullopt;
 		}
 		return cmd;
