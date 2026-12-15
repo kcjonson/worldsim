@@ -44,7 +44,6 @@ class GroundcoverRenderer {
 	/// from the placement spatial index the first time a chunk is drawn.
 	struct GroundcoverChunkCache {
 		std::unordered_map<std::string, std::vector<std::vector<cedar::InstanceData>>> byDef;
-		float	 minX = 0, minY = 0, maxX = 0, maxY = 0; // world bounds for culling
 		uint64_t lastAccessFrame = 0;
 		bool	 built = false;
 		/// The chunk's groundcover removal counts (PlacementExecutor::staticRemovals) these buckets match
