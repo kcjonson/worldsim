@@ -83,6 +83,9 @@ namespace assets {
 	struct ChunkPlacementContext {
 		world::ChunkCoordinate coord;
 		uint64_t			   worldSeed = 0;
+		/// The sheet the chunk is laid on: where it wraps, the grove and tree-age noise read through
+		/// its lattices and a tree's traits come from its wrapped decimetre cell.
+		world::WorldGrid grid = world::WorldGrid::landingLaid();
 
 		/// Get biome at local tile coordinates
 		/// @param localX Tile X within chunk (0 to kChunkSize-1)

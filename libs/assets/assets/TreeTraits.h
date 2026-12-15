@@ -6,6 +6,9 @@
 // a def and a position, so they agree without saving anything or drawing from the
 // chunk's placement RNG.
 
+#include "world/coordinates/WorldGrid.h"
+#include "world/coordinates/WorldPoint.h"
+
 #include <glm/vec2.hpp>
 
 #include <cstdint>
@@ -26,13 +29,17 @@ namespace assets {
 	/// place keys that also cut 0.1 m cells; it keeps this cut until the game moves to the planet's
 	/// sheet (docs/technical/world-coordinates.md section 13, step 17).
 	struct TraitCell {
-		int32_t x = 0;
-		int32_t y = 0;
+		int64_t x = 0; // 64 bits for the planet form, whose columns run past an int32 on a large planet
+		int64_t y = 0;
 
 		bool operator==(const TraitCell&) const = default;
 	};
 
 	[[nodiscard]] TraitCell traitCell(glm::vec2 worldPosition);
+
+	/// The trait cell on a sheet that wraps: the point's 0.1 m cell, floored, its column wrapped
+	/// round the sheet (docs/technical/world-coordinates.md section 8).
+	[[nodiscard]] TraitCell traitCell(const world::WorldGrid& sheet, world::WorldPoint point);
 
 	/// Feature size of the age field: old stands and young regrowth form patches about this wide.
 	inline constexpr float kAgeFeatureMeters = 30.0F;
@@ -41,5 +48,10 @@ namespace assets {
 	/// quantised to its trait cell (traitCell), so callers holding slightly different
 	/// floats for one tree agree.
 	[[nodiscard]] TreeTraits computeTreeTraits(const AssetDefinition& def, glm::vec2 worldPosition, uint64_t worldSeed);
+
+	/// The traits on a sheet that wraps: from the wrapped trait cell, with the age and grove fields
+	/// read through the sheet's lattices at the cell's corner.
+	[[nodiscard]] TreeTraits
+	computeTreeTraits(const AssetDefinition& def, const world::WorldGrid& sheet, world::WorldPoint point, uint64_t worldSeed);
 
 } // namespace assets
