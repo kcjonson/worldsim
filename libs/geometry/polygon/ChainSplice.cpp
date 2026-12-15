@@ -192,31 +192,32 @@ namespace geometry {
 	}
 
 	std::optional<Vec2i64> attachPoint(const Ring& ring, const Vec2d& pointMm, double cornerCatchMm, double edgeCatchMm) {
-		const std::size_t	 count = ring.size();
-		std::optional<Vec2d> nearestFoot;
-		double				 nearestFootDistance = edgeCatchMm;
+		const std::size_t	   count = ring.size();
+		std::optional<Vec2i64> foot;
+		double				   nearestFootDistance = edgeCatchMm;
 		for (std::size_t index = 0; index < count; ++index) {
-			const SegmentPoint foot = closestOnSegment(pointMm, ring[index], ring[(index + 1) % count]);
-			if (foot.distanceMm <= nearestFootDistance) {
-				nearestFootDistance = foot.distanceMm;
+			const SegmentPoint nearest = closestOnSegment(pointMm, ring[index], ring[(index + 1) % count]);
+			if (nearest.distanceMm <= nearestFootDistance) {
+				nearestFootDistance = nearest.distanceMm;
+				// The edge's start plus the rounded difference, ties up: the same point wherever the ring is
+				// measured from (docs/technical/world-coordinates.md section 4).
 				const Vec2i64& from = ring[index];
-				const Vec2i64& to = ring[(index + 1) % count];
-				nearestFoot = Vec2d{
-					static_cast<double>(from.x) + foot.t * static_cast<double>(to.x - from.x),
-					static_cast<double>(from.y) + foot.t * static_cast<double>(to.y - from.y),
-				};
+				const Vec2i64  run = ring[(index + 1) % count] - from;
+				foot = from + Vec2i64{
+								  roundHalfUp(nearest.t * static_cast<double>(run.x)),
+								  roundHalfUp(nearest.t * static_cast<double>(run.y)),
+							  };
 			}
 		}
-		if (!nearestFoot) {
+		if (!foot) {
 			return std::nullopt;
 		}
 		// The corner is judged from the rounded foot, the point the outline would hold, so a foot that
 		// rounds to just under the catch takes the corner.
-		const Vec2i64			   foot{std::llround(nearestFoot->x), std::llround(nearestFoot->y)};
 		std::optional<std::size_t> nearestCorner;
 		double					   nearestCornerSquared = cornerCatchMm * cornerCatchMm;
 		for (std::size_t index = 0; index < count; ++index) {
-			const Vec2i64 offset = ring[index] - foot;
+			const Vec2i64 offset = ring[index] - *foot;
 			const double  squared = dot(offset, offset).toDouble();
 			if (squared < nearestCornerSquared) {
 				nearestCornerSquared = squared;
@@ -226,7 +227,7 @@ namespace geometry {
 		if (nearestCorner) {
 			return ring[*nearestCorner];
 		}
-		return foot;
+		return *foot;
 	}
 
 	Ring withPointsOnOutline(const Ring& ring, std::span<const Vec2i64> points) {

@@ -81,7 +81,7 @@ namespace construction::snap_lengths {
 		if (snapping.commonLengthSourceShape) {
 			const std::vector<::cedar::Vec2>& points = *context.points;
 			for (std::size_t index = 0; index + 1 < points.size(); ++index) {
-				add(toVec2d(points[index]), toVec2d(points[index + 1]), false, kShapeRecency, 0.0);
+				add(context.frame->placed(points[index]), context.frame->placed(points[index + 1]), false, kShapeRecency, 0.0);
 			}
 		}
 
@@ -239,7 +239,7 @@ namespace construction::snap_lengths {
 			step.study = &scratch;
 		}
 		if (!context.points->empty()) {
-			step.segmentStart = toVec2d(context.points->back());
+			step.segmentStart = context.frame->placed(context.points->back());
 		}
 		return step;
 	}
@@ -282,7 +282,7 @@ namespace construction::snap_lengths {
 			return std::nullopt;
 		}
 		const double increment = static_cast<double>(step.snapping->lengthIncrementMeters);
-		const double rounded = snap_guides::roundHalfUp(distanceBetween(start, currentPoint) / increment) * increment;
+		const double rounded = static_cast<double>(geometry::roundHalfUp(distanceBetween(start, currentPoint) / increment)) * increment;
 		if (rounded <= 0.0) {
 			return std::nullopt;
 		}
@@ -302,7 +302,7 @@ namespace construction::snap_lengths {
 	std::optional<LengthRefinement> roundAlongGuide(const LengthStep& step, Vec2d node, Vec2d direction, Vec2d currentPoint) {
 		const double increment = static_cast<double>(step.snapping->lengthIncrementMeters);
 		const double along = dot(currentPoint - node, direction);
-		const double rounded = snap_guides::roundHalfUp(std::abs(along) / increment) * increment;
+		const double rounded = static_cast<double>(geometry::roundHalfUp(std::abs(along) / increment)) * increment;
 		if (rounded <= 0.0) {
 			return std::nullopt;
 		}

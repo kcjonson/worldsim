@@ -1662,13 +1662,29 @@ class WallRoomDrawing : public ::testing::Test {
 		return rooms;
 	}
 
-	// `outline` moved by `shift`, with the tool's frame moved to it as the pointer there moves it.
-	geometry::Ring movedTo(geometry::Ring outline, const geometry::Vec2i64& shift) {
+	// `outline` moved by `shift`, with the tool's frame moved to it as the pointer there moves it, or, with a
+	// `frameShift` of a chunk or so, to a frame a neighbouring chunk's pointer leaves the tool in.
+	geometry::Ring movedTo(geometry::Ring outline, const geometry::Vec2i64& shift, const geometry::Vec2i64& frameShift) {
 		for (geometry::Vec2i64& vertex : outline) {
 			vertex = vertex + shift;
 		}
-		frame = ToolFrame::at(ecs::playFramePoint(outline.front()));
+		frame = ToolFrame::at(ecs::playFramePoint(outline.front() + frameShift));
 		return outline;
+	}
+
+	// The pointer at `fromRoom` millimetres from the room's origin `shift` (whole metres), on a 2^-13 m lattice: a
+	// float that is the same world point in any frame within 1,024 m, so sweeps in different frames point alike.
+	[[nodiscard]] Vec2 pointerAt(const geometry::Vec2i64& shift, geometry::Vec2d fromRoom) const {
+		constexpr double			kLatticePerMeter = 8192.0;
+		const geometry::Vec2i64 origin = shift - frame.stored(Vec2{0.0F, 0.0F});
+		EXPECT_TRUE(origin.x % geometry::kMillimetersPerMeter == 0 && origin.y % geometry::kMillimetersPerMeter == 0);
+		const auto onLattice = [](std::int64_t originMm, double millimeters) {
+			return static_cast<float>(
+				static_cast<double>(originMm / geometry::kMillimetersPerMeter) +
+				std::round(millimeters / static_cast<double>(geometry::kMillimetersPerMeter) * kLatticePerMeter) / kLatticePerMeter
+			);
+		};
+		return {onLattice(origin.x, fromRoom.x), onLattice(origin.y, fromRoom.y)};
 	}
 
 	// What one sweep tried and what came of each try, its points measured from the room so that sweeps of the
@@ -1690,7 +1706,7 @@ class WallRoomDrawing : public ::testing::Test {
 	// walls 0.15, 0.2, and 0.3 m thick, all moved by `shift`: a partition from inside, square to a wall or leaning
 	// 35 degrees off square, with the pointer on that wall's centre line at up to six places along its middle
 	// third, those far enough from the corners that the partition keeps the clearance from the side walls.
-	Sweep partitionSweep(const geometry::Vec2i64& shift) {
+	Sweep partitionSweep(const geometry::Vec2i64& shift, const geometry::Vec2i64& frameShift = {}) {
 		Sweep		 sweep;
 		const double clearanceMeters =
 			static_cast<double>(ConstructionRegistry::Get().constraints().minParallelClearanceMm) / static_cast<double>(geometry::kMillimetersPerMeter);
@@ -1699,63 +1715,67 @@ class WallRoomDrawing : public ::testing::Test {
 			const SnapInput aids = aidsFor(snap_test::everyAidOn());
 			const double	thicknessMeters = static_cast<double>(thickness().thicknessMeters);
 			for (const auto& [unmoved, name] : rotatedRooms()) {
-				const geometry::Ring outline = movedTo(unmoved, shift);
+				const geometry::Ring outline = movedTo(unmoved, shift, frameShift);
 				snap_test::SnapWorld walled;
 				const FoundationId	 host = walled.addFoundation(outline);
 				wallTheRoom(walled.world, host);
-				const std::vector<Vec2> corners = insetCorners(walled.world, host);
-				const SnapEngine		engine(assets::snappingAtScale(defaults(), 96.0F), walled.world, frame);
+				const SnapEngine engine(assets::snappingAtScale(defaults(), 96.0F), walled.world, frame);
+				// The inset corners in metres from the room's origin, the same wherever the room and the frame are.
+				std::vector<geometry::Vec2d> corners;
+				for (std::size_t index = 0; index < outline.size(); ++index) {
+					const geometry::Vec2i64 corner = outerFaceFlushCorner(outline, index, thickness().halfThicknessMm) - shift;
+					corners.push_back(geometry::Vec2d{static_cast<double>(corner.x), static_cast<double>(corner.y)} * 0.001);
+				}
 				for (std::size_t edge = 0; edge < corners.size(); ++edge) {
-					const Vec2	from = corners[edge];
-					const Vec2	to = corners[(edge + 1) % corners.size()];
-					const float span = dist(from, to);
-					const Vec2	along{(to.x - from.x) / span, (to.y - from.y) / span};
-					const Vec2	inward{-along.y, along.x}; // the ring is counter-clockwise
-					for (const float fraction : {0.37F, 0.42F, 0.47F, 0.53F, 0.58F, 0.63F}) {
-						const auto clearOfTheSides = [&](float alongMeters) {
-							return static_cast<double>(std::min(alongMeters, span - alongMeters)) - thicknessMeters >= clearanceMeters + 0.005;
+					const geometry::Vec2d from = corners[edge];
+					const geometry::Vec2d to = corners[(edge + 1) % corners.size()];
+					const double		  span = geometry::length(to - from);
+					const geometry::Vec2d along = (to - from) * (1.0 / span);
+					const geometry::Vec2d inward{-along.y, along.x}; // the ring is counter-clockwise
+					for (const double fraction : {0.37, 0.42, 0.47, 0.53, 0.58, 0.63}) {
+						const auto clearOfTheSides = [&](double alongMeters) {
+							return std::min(alongMeters, span - alongMeters) - thicknessMeters >= clearanceMeters + 0.005;
 						};
 						if (!clearOfTheSides(fraction * span)) {
 							continue;
 						}
-						const Vec2 onWall{from.x + along.x * span * fraction, from.y + along.y * span * fraction};
+						const geometry::Vec2d onWall = from + along * (span * fraction);
 						// Leaning with its start toward the middle of the wall, away from the nearer corner, sometimes on
 						// past the middle toward the other.
-						const float toMiddle = fraction < 0.5F ? 1.0F : -1.0F;
+						const double toMiddle = fraction < 0.5 ? 1.0 : -1.0;
 						for (const double leanDegrees : {0.0, 35.0}) {
-							const auto lean = static_cast<float>(leanDegrees * snap_test::kRadiansPerDegree);
-							if (!clearOfTheSides(fraction * span + toMiddle * 0.9F * std::sin(lean))) {
+							const double lean = leanDegrees * snap_test::kRadiansPerDegree;
+							if (!clearOfTheSides(fraction * span + toMiddle * 0.9 * std::sin(lean))) {
 								++sweep.leaningTooNearASide;
 								continue;
 							}
-							const Vec2 out{
-								inward.x * std::cos(lean) + along.x * toMiddle * std::sin(lean),
-								inward.y * std::cos(lean) + along.y * toMiddle * std::sin(lean)
-							};
+							const geometry::Vec2d out = inward * std::cos(lean) + along * (toMiddle * std::sin(lean));
 							// The start as a click places it: on the millimetre.
-							const Vec2		 start = frame.metersFloat(frame.stored(Vec2{onWall.x + out.x * 0.9F, onWall.y + out.y * 0.9F}));
-							const SnapResult end = engine.snapWall({start}, onWall, aids);
-							ConstructionWorld world = walled.world;
+							const Vec2		 start = frame.metersFloat(frame.stored(pointerAt(shift, (onWall + out * 0.9) * 1000.0)));
+							const SnapResult end = engine.snapWall({start}, pointerAt(shift, onWall * 1000.0), aids);
+							// The end as a click places it, from the snap's construction.
+							const geometry::Vec2i64 placedEnd = committedPoint(frame, end);
+							ConstructionWorld		world = walled.world;
 							++sweep.tried;
 							std::optional<std::string> why;
 							if (end.kind != SnapKind::WallSegment) {
 								why = "snapped as kind " + std::to_string(static_cast<int>(end.kind));
-							} else if (auto refusedWhy = refusal(world, {start}, end.point, host, true)) {
+							} else if (auto refusedWhy = refusal(world, {start}, frame.metersFloat(placedEnd), host, true)) {
 								why = std::move(refusedWhy);
 							} else {
-								why = notJoinedAt(world, frame.stored(end.point), 3);
+								why = notJoinedAt(world, placedEnd, 3);
 							}
 							if (!why && !wall_host_test::wallsInsideHostsAndOpeningsOnWalls(world)) {
 								why = "a split wall reaches outside the foundation";
 							}
 							const std::string label = preset + ", " + name + ", wall " + std::to_string(edge) + " at " + std::to_string(fraction) +
 													  ", leaning " + std::to_string(leanDegrees) + ": from " + fromRoom(frame.stored(start), shift) +
-													  " to " + fromRoom(frame.stored(end.point), shift);
+													  " to " + fromRoom(placedEnd, shift);
 							sweep.verdicts.push_back(
 								preset + ", " + name + ", wall " + std::to_string(edge) + " at " + std::to_string(fraction) + ", leaning " +
 								std::to_string(leanDegrees) + (why ? ": " + *why : std::string(": joined"))
 							);
-							sweep.ends.emplace_back(frame.stored(start) - shift, frame.stored(end.point) - shift);
+							sweep.ends.emplace_back(frame.stored(start) - shift, placedEnd - shift);
 							if (why && sweep.refused++ < 8) {
 								ADD_FAILURE() << "shifted " << fromRoom(shift, {}) << ": " << label << " " << *why;
 							}
@@ -1770,7 +1790,7 @@ class WallRoomDrawing : public ::testing::Test {
 	// Partitions drawn out to an edge's flush line first, to every millimetre point within rounding of it,
 	// then the wall flush along that edge corner to corner, on the 4 by 3 m room at 28.7 degrees and at 30,
 	// with walls 0.15, 0.2, and 0.3 m thick, all moved by `shift`.
-	Sweep flushWallSweep(const geometry::Vec2i64& shift) {
+	Sweep flushWallSweep(const geometry::Vec2i64& shift, const geometry::Vec2i64& frameShift = {}) {
 		Sweep sweep;
 		for (const char* thicknessName : {"Light", "Standard", "Heavy"}) {
 			preset = thicknessName;
@@ -1779,7 +1799,7 @@ class WallRoomDrawing : public ::testing::Test {
 					 {roomAt28Point7Degrees(), "28.7 degrees"},
 					 {snap_test::rectangle(-30.0, -20.0, 30.0, 4.0, 3.0), "30 degrees"},
 				 }) {
-				const geometry::Ring	outline = movedTo(unmoved, shift);
+				const geometry::Ring	outline = movedTo(unmoved, shift, frameShift);
 				snap_test::SnapWorld	bare;
 				const FoundationId		host = bare.addFoundation(outline);
 				const std::vector<Vec2> corners = insetCorners(bare.world, host);
@@ -1840,19 +1860,15 @@ class WallRoomDrawing : public ::testing::Test {
 		return sweep;
 	}
 
-	// Fails with the tries of `far` whose verdict differs from `here`'s, or whose ends are more than
-	// `toleranceMm` from `here`'s, the first few of them.
-	static void expectSameOutcomes(const Sweep& far, const Sweep& here, const std::string& place, std::int64_t toleranceMm) {
+	// Fails with the tries of `far` whose verdict or ends differ from `here`'s, the first few of them.
+	static void expectSameOutcomes(const Sweep& far, const Sweep& here, const std::string& place) {
 		ASSERT_EQ(far.verdicts.size(), here.verdicts.size()) << place;
-		const auto apart = [toleranceMm](const geometry::Vec2i64& a, const geometry::Vec2i64& b) {
-			return std::abs(a.x - b.x) > toleranceMm || std::abs(a.y - b.y) > toleranceMm;
-		};
 		int			differ = 0;
 		std::string shown;
 		for (std::size_t index = 0; index < far.verdicts.size(); ++index) {
 			const auto& [farStart, farEnd] = far.ends[index];
 			const auto& [hereStart, hereEnd] = here.ends[index];
-			if ((far.verdicts[index] != here.verdicts[index] || apart(farStart, hereStart) || apart(farEnd, hereEnd)) && differ++ < 4) {
+			if ((far.verdicts[index] != here.verdicts[index] || farStart != hereStart || farEnd != hereEnd) && differ++ < 4) {
 				shown += "\n  here: " + here.verdicts[index] + " " + fromRoom(hereStart, {}) + " to " + fromRoom(hereEnd, {}) + "\n  " + place +
 						 ": " + far.verdicts[index] + " " + fromRoom(farStart, {}) + " to " + fromRoom(farEnd, {});
 			}
@@ -1860,14 +1876,14 @@ class WallRoomDrawing : public ::testing::Test {
 		EXPECT_EQ(differ, 0) << place << ", of " << far.verdicts.size() << shown;
 	}
 
-	// Where the drawing tools are tested away from the landing: 5 km, 50 km, and 5,000 km out, each the nearest
-	// whole number of chunks, where the room stands in its chunk as it does at the landing and every point comes
-	// out the same, and each exactly, where the tool's frame meets the room elsewhere in its chunk: a point the
-	// pointer places, a float in that frame, can then round 1 mm the other way.
+	// Where the drawing tools are tested away from the landing, and in other frames: 5 km, 50 km, and 5,000 km
+	// out, each the nearest whole number of chunks, where the room stands in its chunk as it does at the landing,
+	// and each exactly, where it stands elsewhere in its chunk; then at the landing and 5,000 km out with the
+	// tool's frame in a neighbouring chunk, as a pointer there leaves it. Every point comes out the same.
 	struct FarPlace {
 		geometry::Vec2i64 shift;
 		std::string		  name;
-		std::int64_t	  toleranceMm = 0;
+		geometry::Vec2i64 frameShift;
 	};
 	static std::vector<FarPlace> farPlaces() {
 		constexpr std::int64_t kChunkMm = 512'000;
@@ -1875,8 +1891,14 @@ class WallRoomDrawing : public ::testing::Test {
 		for (const std::int64_t kilometres : {5, 50, 5'000}) {
 			const std::int64_t exact = kilometres * 1'000'000;
 			const std::int64_t chunks = (exact + kChunkMm / 2) / kChunkMm * kChunkMm;
-			places.push_back({{chunks, -chunks}, std::to_string(kilometres) + " km in whole chunks", 0});
-			places.push_back({{exact, exact / 2}, std::to_string(kilometres) + " km", 1});
+			places.push_back({{chunks, -chunks}, std::to_string(kilometres) + " km in whole chunks", {}});
+			places.push_back({{exact, exact / 2}, std::to_string(kilometres) + " km", {}});
+		}
+		for (const auto& [shift, name] : std::vector<std::pair<geometry::Vec2i64, std::string>>{
+				 {{}, "the landing"}, {{5'000'000'000, 2'500'000'000}, "5000 km"}
+			 }) {
+			places.push_back({shift, name + ", the frame a chunk east", {kChunkMm, 0}});
+			places.push_back({shift, name + ", the frame a chunk south-west", {-kChunkMm, -kChunkMm}});
 		}
 		return places;
 	}
@@ -2195,22 +2217,42 @@ TEST_F(WallRoomDrawing, FlushWallJoinsEveryPartitionDrawnOutToItsLine) {
 	EXPECT_EQ(sweep.refused, 0) << "of " << sweep.tried;
 }
 
-// Both sweeps with the room far from the landing, the tool's frame at the room as the pointer puts it there:
-// nothing is refused, every try comes out as it does at the landing, and its points, measured from the room,
-// are the landing's (farPlaces).
+// Both sweeps with the room far from the landing, and with the tool's frame in a neighbouring chunk: nothing is
+// refused, every try comes out as it does at the landing, and its points, measured from the room, are the
+// landing's to the millimetre (farPlaces).
 TEST_F(WallRoomDrawing, PartitionsAndFlushWallsJoinAsAtTheLandingFarFromIt) {
 	const Sweep partitionsHere = partitionSweep({0, 0});
 	const Sweep flushHere = flushWallSweep({0, 0});
-	for (const auto& [shift, place, toleranceMm] : farPlaces()) {
-		const Sweep partitions = partitionSweep(shift);
+	// Every room's flush corners, measured from the room, at every thickness: the walls' ends, which the
+	// sweeps' points are built from.
+	const auto flushCorners = [this](const geometry::Vec2i64& shift) {
+		std::vector<geometry::Vec2i64> corners;
+		for (const char* thicknessName : {"Light", "Standard", "Heavy"}) {
+			preset = thicknessName;
+			for (const auto& [unmoved, name] : rotatedRooms()) {
+				geometry::Ring outline = unmoved;
+				for (geometry::Vec2i64& vertex : outline) {
+					vertex = vertex + shift;
+				}
+				for (std::size_t index = 0; index < outline.size(); ++index) {
+					corners.push_back(outerFaceFlushCorner(outline, index, thickness().halfThicknessMm) - shift);
+				}
+			}
+		}
+		return corners;
+	};
+	const std::vector<geometry::Vec2i64> cornersHere = flushCorners({});
+	for (const auto& [shift, place, frameShift] : farPlaces()) {
+		EXPECT_EQ(flushCorners(shift), cornersHere) << place;
+		const Sweep partitions = partitionSweep(shift, frameShift);
 		EXPECT_EQ(partitions.refused, 0) << place << ", of " << partitions.tried;
 		EXPECT_EQ(partitions.tried, partitionsHere.tried) << place;
 		EXPECT_EQ(partitions.leaningTooNearASide, partitionsHere.leaningTooNearASide) << place;
-		expectSameOutcomes(partitions, partitionsHere, place, toleranceMm);
+		expectSameOutcomes(partitions, partitionsHere, place);
 
-		const Sweep flush = flushWallSweep(shift);
+		const Sweep flush = flushWallSweep(shift, frameShift);
 		EXPECT_EQ(flush.refused, 0) << place << ", of " << flush.tried;
-		expectSameOutcomes(flush, flushHere, place, toleranceMm);
+		expectSameOutcomes(flush, flushHere, place);
 	}
 }
 

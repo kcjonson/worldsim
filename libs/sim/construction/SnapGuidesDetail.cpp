@@ -227,15 +227,11 @@ namespace construction::snap_guides {
 		return distanceToBox(point, frame.meters({minimumX, minimumY}), frame.meters({maximumX, maximumY}));
 	}
 
-	double roundHalfUp(double value) {
-		return std::floor(value + 0.5);
-	}
-
 	void collectShapeNodes(const GuideContext& context, GuideStudy& study) {
 		study.shapePoints.clear();
 		study.shapeNodes.clear();
 		for (const ::cedar::Vec2& point : *context.points) {
-			study.shapePoints.push_back(toVec2d(point));
+			study.shapePoints.push_back(context.frame->placed(point)); // placed points are millimetre points
 		}
 		const std::size_t count = study.shapePoints.size();
 		const auto		  maxPoints = static_cast<std::size_t>(std::max(2, context.maxPoints));

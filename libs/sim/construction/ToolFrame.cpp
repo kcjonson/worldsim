@@ -2,18 +2,12 @@
 
 #include <ecs/EntityPosition.h>
 
-#include <cmath>
-#include <cstdint>
 
 namespace construction {
 
 	namespace {
 
 		constexpr double kPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
-
-		std::int64_t nearestTiesUp(double value) {
-			return static_cast<std::int64_t>(std::floor(value + 0.5));
-		}
 
 	} // namespace
 
@@ -49,7 +43,7 @@ namespace construction {
 	}
 
 	geometry::Vec2i64 ToolFrame::stored(geometry::Vec2d frameMeters) const {
-		return stored(geometry::Vec2i64{nearestTiesUp(frameMeters.x * kPerMeter), nearestTiesUp(frameMeters.y * kPerMeter)});
+		return stored(geometry::Vec2i64{geometry::roundHalfUp(frameMeters.x * kPerMeter), geometry::roundHalfUp(frameMeters.y * kPerMeter)});
 	}
 
 	geometry::Vec2d ToolFrame::storedMillimeters(::cedar::Vec2 frameMeters) const {
@@ -71,15 +65,6 @@ namespace construction {
 	::cedar::Vec2 ToolFrame::meters(world::WorldPoint point) const {
 		const glm::vec2 inFrame = frame_.meters(point);
 		return {inFrame.x, inFrame.y};
-	}
-
-	geometry::Vec2i64 rounded(const geometry::Vec2i64& vertex, geometry::Vec2d offsetMillimeters) {
-		return vertex + geometry::Vec2i64{nearestTiesUp(offsetMillimeters.x), nearestTiesUp(offsetMillimeters.y)};
-	}
-
-	geometry::Vec2d differenceMillimeters(const geometry::Vec2i64& from, const geometry::Vec2i64& to) {
-		const geometry::Vec2i64 difference = to - from;
-		return {static_cast<double>(difference.x), static_cast<double>(difference.y)};
 	}
 
 } // namespace construction

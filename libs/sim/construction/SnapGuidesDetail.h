@@ -222,8 +222,6 @@ namespace construction::snap_guides {
 	/// From `point` to the axis-aligned bounds of `ring`: no ring vertex or edge is nearer,
 	/// so a ring farther than a range is out of it whole.
 	[[nodiscard]] double distanceToBounds(const ToolFrame& frame, Vec2d point, const geometry::Ring& ring);
-	/// The nearest whole number, halves up, as the tuned prototype rounds steps.
-	[[nodiscard]] double roundHalfUp(double value);
 
 	// --- The stages, in order ---------------------------------------------------
 

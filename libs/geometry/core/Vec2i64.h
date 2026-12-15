@@ -49,10 +49,26 @@ namespace geometry {
 		return Int128::product(a.x, b.y) - Int128::product(a.y, b.x);
 	}
 
+	// The nearest integer, ties toward +infinity: the one rounding to a whole unit everywhere, so a point rounds the
+	// same wherever it is measured from (docs/technical/world-coordinates.md sections 3 and 4). Saturates far outside
+	// any place's range so the conversion is always defined.
+	inline std::int64_t roundHalfUp(double value) {
+		constexpr double kSaturation = 4.0e18;
+		if (value >= kSaturation) {
+			return static_cast<std::int64_t>(kSaturation);
+		}
+		if (value <= -kSaturation) {
+			return -static_cast<std::int64_t>(kSaturation);
+		}
+		const double floored = std::floor(value);
+		const double fraction = value - floored;
+		return static_cast<std::int64_t>(floored) + (fraction >= 0.5 ? 1 : 0);
+	}
+
 	inline Vec2i64 quantize(const cedar::Vec2& meters) {
 		return {
-			std::llround(static_cast<double>(meters.x) * static_cast<double>(kMillimetersPerMeter)),
-			std::llround(static_cast<double>(meters.y) * static_cast<double>(kMillimetersPerMeter)),
+			roundHalfUp(static_cast<double>(meters.x) * static_cast<double>(kMillimetersPerMeter)),
+			roundHalfUp(static_cast<double>(meters.y) * static_cast<double>(kMillimetersPerMeter)),
 		};
 	}
 

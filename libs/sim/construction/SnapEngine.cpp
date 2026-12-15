@@ -63,6 +63,30 @@ namespace construction {
 			return {static_cast<float>(point.x), static_cast<float>(point.y)};
 		}
 
+		// `result` built at `pointMeters` (frame metres) from the stored point `from`.
+		void buildAt(SnapResult& result, const ToolFrame& frame, const Vec2i64& from, Vec2d pointMeters) {
+			result.point = toVec2(pointMeters);
+			result.construction = SnapConstruction{.from = from, .offsetMillimeters = (pointMeters - frame.meters(from)) * kMillimetersPerMeter};
+		}
+
+		// `result` built from the stored point `from` plus `offsetMillimeters`.
+		void buildFrom(SnapResult& result, const ToolFrame& frame, const Vec2i64& from, Vec2d offsetMillimeters) {
+			result.point = toVec2(frame.meters(from) + offsetMillimeters * (1.0 / kMillimetersPerMeter));
+			result.construction = SnapConstruction{.from = from, .offsetMillimeters = offsetMillimeters};
+		}
+
+		// `result` on the stored point `point` itself.
+		void buildOn(SnapResult& result, const ToolFrame& frame, const Vec2i64& point) {
+			result.point = frame.metersFloat(point);
+			result.construction = SnapConstruction{.from = point, .offsetMillimeters = {}};
+		}
+
+		// The stored point a move of `result` builds from: its construction's, or for a point only the pointer put
+		// there, the millimetre nearest it.
+		Vec2i64 baseOf(const ToolFrame& frame, const SnapResult& result) {
+			return result.construction ? result.construction->from : frame.stored(result.point);
+		}
+
 		// The studies' working storage, reused by every snap on this thread so a moving
 		// cursor allocates only while the inputs grow past anything seen before.
 		struct SnapScratch {
@@ -76,9 +100,10 @@ namespace construction {
 			return studies;
 		}
 
-		// Moves the result's point to where the length step put it and records why.
-		void recordLength(SnapResult& result, const LengthRefinement& refined, const LengthStep& lengths) {
-			result.point = toVec2(refined.point);
+		// Moves the result's point to where the length step put it, built from the point it measured from, and
+		// records why.
+		void recordLength(SnapResult& result, const LengthRefinement& refined, const LengthStep& lengths, const ToolFrame& frame) {
+			buildAt(result, frame, frame.stored(refined.measuredFrom), refined.point);
 			result.lengthSnap = refined.kind;
 			result.lengthMeters = static_cast<float>(refined.lengthMeters);
 			result.lengthFrom = toVec2(refined.measuredFrom);
@@ -128,15 +153,23 @@ namespace construction {
 		}
 
 		// A geometry hit on the edge from `start` to `end`, moved to where a captured shape
-		// guide crosses it near the cursor (squareOntoEdge), keeping its kind and hit ids.
-		SnapResult
-		squareEdgeHit(SnapResult hit, const GuideContext& context, const GuideStudy& study, Vec2d start, Vec2d end, bool strictInterior) {
+		// guide crosses it near the cursor (squareOntoEdge), keeping its kind and hit ids. The
+		// crossing is built from `from`, the stored point the edge is built from.
+		SnapResult squareEdgeHit(
+			SnapResult			hit,
+			const GuideContext& context,
+			const GuideStudy&	study,
+			Vec2d				start,
+			Vec2d				end,
+			const Vec2i64&		from,
+			bool				strictInterior
+		) {
 			const auto squared = snap_guides::squareOntoEdge(context, study, start, end, strictInterior);
 			if (!squared) {
 				return hit;
 			}
 			hit.footPoint = hit.point;
-			hit.point = toVec2(squared->point);
+			buildAt(hit, *context.frame, from, squared->point);
 			hit.guides[0] = snap_guides::makeGuide(context, study, study.lines[squared->line], squared->point);
 			hit.guideCount = 1;
 			return hit;
@@ -160,6 +193,19 @@ namespace construction {
 		Vec2d footOnDrawnLine(const ToolFrame& frame, const WallSegment& wall, Vec2d point) {
 			const Vec2d start = frame.meters(wall.lineStart);
 			return start + (frame.meters(wall.lineEnd) - start) * alongDrawnLine(frame, wall, point);
+		}
+
+		// From ring vertex `edgeIndex` to the foot of `point` (frame metres) on the edge it starts, clamped to the
+		// edge, in millimetres: what a foot on a foundation edge is built from.
+		Vec2d edgeFootOffset(const ToolFrame& frame, const geometry::Ring& ring, std::size_t edgeIndex, Vec2d point) {
+			const Vec2i64& start = ring[edgeIndex];
+			const Vec2d	   run = differenceMillimeters(start, ring[(edgeIndex + 1) % ring.size()]);
+			const double   runSquared = snap_guides::dot(run, run);
+			if (runSquared <= 0.0) {
+				return {};
+			}
+			const Vec2d offset = (point - frame.meters(start)) * kMillimetersPerMeter;
+			return run * std::clamp(snap_guides::dot(offset, run) / runSquared, 0.0, 1.0);
 		}
 
 		constexpr double kInteriorProbeMillimeters = 10.0;
@@ -188,7 +234,9 @@ namespace construction {
 		}
 
 		// Below this (square millimetres) the two edges at a corner are parallel and their inset lines coincide.
-		constexpr double kParallelEdgesCross = 1e-6;
+		constexpr double kParallelEdgesCrossSquareMillimeters = 1e-6;
+		// The same in square metres, for edges measured in the frame.
+		constexpr double kParallelEdgesCrossSquareMeters = 1e-12;
 
 		// The mitered meeting point of the inset lines of the two edges at `vertexIndex`, unrounded, as millimetres
 		// from that vertex: the same in every frame.
@@ -209,7 +257,7 @@ namespace construction {
 			// Each incident edge offset inward by the inset defines a line; the corner is their
 			// intersection (the miter).
 			const double denominator = directionIn.x * directionOut.y - directionIn.y * directionOut.x;
-			if (std::abs(denominator) < kParallelEdgesCross) {
+			if (std::abs(denominator) < kParallelEdgesCrossSquareMillimeters) {
 				// (Near-)collinear edges (a straight pass-through vertex): the two inset
 				// lines coincide, so a single-edge offset is the miter.
 				return anchorIn;
@@ -470,8 +518,8 @@ namespace construction {
 
 		// The result slid along its guide `guideIndex` (made its only guide) or its own line; a length the
 		// step set no longer holds.
-		SnapResult slidResult(SnapResult result, Vec2d slid, std::size_t guideIndex) {
-			result.point = toVec2(slid);
+		SnapResult slidResult(const ToolFrame& frame, SnapResult result, Vec2d slid, std::size_t guideIndex) {
+			buildAt(result, frame, baseOf(frame, result), slid);
 			if (result.guideCount > 0) {
 				if (guideIndex != 0) {
 					result.guides[0] = result.guides[guideIndex];
@@ -531,21 +579,23 @@ namespace construction {
 			}
 			const EdgeBands&   bands = banded->bands;
 			const FoundationId foundationId = banded->foundation->id;
-			const Vec2d		   point = toVec2d(result.point);
+			const Vec2d		   point = constructedPoint(*limits.frame, result);
 			if (!bands.inAnyBand(point)) {
 				return result;
 			}
 			if (const auto slid = slideOutOfBands(world, foundationId, bands, point, direction, limits)) {
-				return slidResult(result, *slid, 0);
+				return slidResult(*limits.frame, result, *slid, 0);
 			}
 			if (result.kind == SnapKind::GuideCrossing && result.guideCount > 1) {
 				const Vec2d second = toVec2d(result.guides[1].to) - toVec2d(result.guides[1].from);
 				if (const auto slid = slideOutOfBands(world, foundationId, bands, point, second, limits)) {
-					return slidResult(result, *slid, 1);
+					return slidResult(*limits.frame, result, *slid, 1);
 				}
 			}
 			if (const auto corner = insetCornerOutOfBands(world, foundationId, bands, point, limits)) {
-				SnapResult hit{toVec2(corner->point), SnapKind::Vertex};
+				SnapResult hit;
+				hit.kind = SnapKind::Vertex;
+				buildOn(hit, *limits.frame, outerFaceFlushCorner(banded->foundation->ring, corner->vertex, limits.halfThicknessMm));
 				hit.rawCorner = limits.frame->metersFloat(banded->foundation->ring[corner->vertex]);
 				return hit;
 			}
@@ -562,7 +612,7 @@ namespace construction {
 				return result;
 			}
 			const EdgeBands& bands = banded->bands;
-			const Vec2d		 point = toVec2d(result.point);
+			const Vec2d		 point = constructedPoint(*limits.frame, result);
 			const double	 catchMeters = static_cast<double>(snap_guides::kFlushInsetSafetyMm) / static_cast<double>(geometry::kMillimetersPerMeter);
 			// An inset corner lies inset / sin(a / 2) = sqrt(reach^2 + inset^2) from its ring vertex at the
 			// sharpest corner a foundation may have, a; the millimetre covers its rounding.
@@ -575,10 +625,12 @@ namespace construction {
 				if (snap_guides::distanceBetween(corner, point) > catchMeters) {
 					continue;
 				}
-				if (corner == point) {
+				const Vec2i64 stored = outerFaceFlushCorner(*bands.ring, vertex, bands.halfThicknessMm);
+				if (committedPoint(*bands.frame, result) == stored) {
 					return result;
 				}
-				SnapResult moved = slidResult(result, corner, 0);
+				SnapResult moved = slidResult(*bands.frame, result, corner, 0);
+				buildOn(moved, *bands.frame, stored);
 				moved.footPoint.reset();
 				return moved;
 			}
@@ -599,7 +651,7 @@ namespace construction {
 			}
 			const ToolFrame&			 frame = *limits.frame;
 			const std::optional<Vec2i64> previous = limits.previous ? std::optional<Vec2i64>(frame.stored(*limits.previous)) : std::nullopt;
-			const Vec2d	  point = toVec2d(result.point);
+			const Vec2d	  point = constructedPoint(frame, result);
 			double		  best = static_cast<double>(limits.halfThicknessMm) / static_cast<double>(geometry::kMillimetersPerMeter);
 			const Vertex* nearest = nullptr;
 			for (const Vertex& vertex : world.vertices()) {
@@ -615,7 +667,9 @@ namespace construction {
 			if (nearest == nullptr) {
 				return result;
 			}
-			SnapResult hit{frame.metersFloat(nearest->pos), SnapKind::WallEndpoint};
+			SnapResult hit;
+			hit.kind = SnapKind::WallEndpoint;
+			buildOn(hit, frame, nearest->pos);
 			hit.hitVertex = nearest->id;
 			return hit;
 		}
@@ -626,9 +680,12 @@ namespace construction {
 			Vec2d					   point;
 			double					   distance = std::numeric_limits<double>::max();
 			std::optional<std::size_t> corner;
+			// The foot as the inset edge's start and the millimetres from it.
+			Vec2i64 from;
+			Vec2d	offsetMillimeters;
 		};
 
-		// The point is the inset edge's start plus the rounded difference.
+		// The foot is built from the inset edge's start.
 		NearestOnRing nearestOnRing(const ToolFrame& frame, const geometry::Ring& insetRing, Vec2d point) {
 			NearestOnRing nearest;
 			for (std::size_t vertex = 0; vertex < insetRing.size(); ++vertex) {
@@ -644,6 +701,8 @@ namespace construction {
 				}
 				nearest.point = foot;
 				nearest.distance = distance;
+				nearest.from = insetRing[vertex];
+				nearest.offsetMillimeters = differenceMillimeters(insetRing[vertex], insetRing[next]) * along;
 				nearest.corner.reset();
 				if (along <= 0.0) {
 					nearest.corner = vertex;
@@ -654,17 +713,23 @@ namespace construction {
 			return nearest;
 		}
 
+		struct RingCrossing {
+			Vec2d	point;
+			Vec2i64 from; // the crossed inset edge's start, which the crossing is built from
+			Vec2d	offsetMillimeters;
+		};
+
 		// The last crossing, nearest `to`: an earlier one is behind an inner corner the wall passes on the way.
-		std::optional<Vec2d> lastCrossingOfRing(const ToolFrame& frame, const geometry::Ring& insetRing, Vec2d from, Vec2d to) {
-			const Vec2d			   run = to - from;
-			std::optional<double>  latest;
-			std::optional<Vec2d>   crossing;
+		std::optional<RingCrossing> lastCrossingOfRing(const ToolFrame& frame, const geometry::Ring& insetRing, Vec2d from, Vec2d to) {
+			const Vec2d					run = to - from;
+			std::optional<double>		latest;
+			std::optional<RingCrossing> crossing;
 			for (std::size_t vertex = 0; vertex < insetRing.size(); ++vertex) {
 				const std::size_t next = (vertex + 1) % insetRing.size();
 				const Vec2d		  start = frame.meters(insetRing[vertex]);
 				const Vec2d		  edge = frame.meters(insetRing[next]) - start;
 				const double denominator = run.x * edge.y - run.y * edge.x;
-				if (std::abs(denominator) < kParallelEdgesCross) {
+				if (std::abs(denominator) < kParallelEdgesCrossSquareMeters) {
 					continue;
 				}
 				const Vec2d	 offset = start - from;
@@ -672,7 +737,11 @@ namespace construction {
 				const double alongEdge = (offset.x * run.y - offset.y * run.x) / denominator;
 				if (alongRun > 0.0 && alongRun < 1.0 && alongEdge >= 0.0 && alongEdge <= 1.0 && (!latest || alongRun > *latest)) {
 					latest = alongRun;
-					crossing = start + edge * alongEdge;
+					crossing = RingCrossing{
+						.point = start + edge * alongEdge,
+						.from = insetRing[vertex],
+						.offsetMillimeters = differenceMillimeters(insetRing[vertex], insetRing[next]) * alongEdge,
+					};
 				}
 			}
 			return crossing;
@@ -724,7 +793,7 @@ namespace construction {
 				return result;
 			}
 			const ToolFrame& frame = *limits.frame;
-			const Vec2i64	 placedPoint = frame.stored(result.point);
+			const Vec2i64	 placedPoint = committedPoint(frame, result);
 			if (!world.isOnFoundation(limits.foundation, placedPoint)) {
 				return result;
 			}
@@ -746,24 +815,31 @@ namespace construction {
 			if (nearest.distance <= kFlushSlackTowardEdgeMeters || nearest.distance > flushInset) {
 				return result;
 			}
-			SnapResult moved{toVec2(nearest.point), SnapKind::Edge};
+			SnapResult moved;
+			moved.kind = SnapKind::Edge;
+			buildFrom(moved, frame, nearest.from, nearest.offsetMillimeters);
 			if (nearest.corner) {
-				moved = SnapResult{frame.metersFloat(insetRing[*nearest.corner]), SnapKind::Vertex};
+				moved = SnapResult{};
+				moved.kind = SnapKind::Vertex;
+				buildOn(moved, frame, insetRing[*nearest.corner]);
 				moved.rawCorner = frame.metersFloat(ring[*nearest.corner]);
 			}
 			if (!limits.previous) {
 				return moved;
 			}
 			const Vec2i64 previous = frame.stored(*limits.previous);
-			if (bandContainedInRing(previous, frame.stored(moved.point), halfThicknessMm, ring) ||
+			if (bandContainedInRing(previous, committedPoint(frame, moved), halfThicknessMm, ring) ||
 				!bandContainedInRing(previous, placedPoint, halfThicknessMm, ring)) {
 				return moved;
 			}
 			const std::optional<BandedFoundation> withBands = bandedFoundation(world, limits);
-			const std::optional<Vec2d>			  crossing = lastCrossingOfRing(frame, insetRing, *limits.previous, point);
-			if (withBands && crossing && moveFits(world, limits.foundation, withBands->bands, point, *crossing, limits) &&
-				bandContainedInRing(previous, frame.stored(*crossing), halfThicknessMm, ring)) {
-				return SnapResult{toVec2(*crossing), SnapKind::Edge};
+			const std::optional<RingCrossing>	  crossing = lastCrossingOfRing(frame, insetRing, *limits.previous, point);
+			if (withBands && crossing && moveFits(world, limits.foundation, withBands->bands, point, crossing->point, limits) &&
+				bandContainedInRing(previous, rounded(crossing->from, crossing->offsetMillimeters), halfThicknessMm, ring)) {
+				SnapResult crossed;
+				crossed.kind = SnapKind::Edge;
+				buildFrom(crossed, frame, crossing->from, crossing->offsetMillimeters);
+				return crossed;
 			}
 			return result;
 		}
@@ -791,7 +867,7 @@ namespace construction {
 			}
 			const Vec2i64 previous = limits.frame->stored(*limits.previous);
 			const auto	  fits = [&](const SnapResult& end) {
-				return bandContainedInRing(previous, limits.frame->stored(end.point), limits.halfThicknessMm, foundation->ring);
+				return bandContainedInRing(previous, committedPoint(*limits.frame, end), limits.halfThicknessMm, foundation->ring);
 			};
 			if (fits(settled) || !fits(before)) {
 				return settled;
@@ -801,12 +877,12 @@ namespace construction {
 
 		// A guide or the angle step's ray is the line the point is held to; with neither, a length step
 		// measured along the raw direction from the previous point.
-		Vec2d helperSlideDirection(const SnapResult& result) {
+		Vec2d helperSlideDirection(const ToolFrame& frame, const SnapResult& result) {
 			if (result.guideCount > 0) {
-				return toVec2d(result.guides[0].to) - toVec2d(result.guides[0].from);
+				return constructedPoint(frame, result) - frame.placed(result.guides[0].from);
 			}
 			if (result.lengthSnap != LengthSnapKind::None) {
-				return toVec2d(result.point) - toVec2d(result.lengthFrom);
+				return constructedPoint(frame, result) - frame.placed(result.lengthFrom);
 			}
 			return {};
 		}
@@ -818,6 +894,17 @@ namespace construction {
 			return {}; // out-of-range index (covers an empty ring): nothing to inset
 		}
 		return rounded(ring[vertexIndex], flushCornerOffset(ring, vertexIndex, halfThicknessMm));
+	}
+
+	geometry::Vec2i64 committedPoint(const ToolFrame& frame, const SnapResult& result) {
+		return result.construction ? rounded(result.construction->from, result.construction->offsetMillimeters) : frame.stored(result.point);
+	}
+
+	geometry::Vec2d constructedPoint(const ToolFrame& frame, const SnapResult& result) {
+		if (!result.construction) {
+			return toVec2d(result.point);
+		}
+		return frame.meters(result.construction->from) + result.construction->offsetMillimeters * (1.0 / kMillimetersPerMeter);
 	}
 
 	namespace {
@@ -1025,7 +1112,7 @@ namespace construction {
 
 	std::optional<SnapResult>
 	SnapEngine::snapAngle(const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 cursor, const LengthStep& lengths) const {
-		const Vec2d	 previous = toVec2d(points.back());
+		const Vec2d	 previous = frame_.placed(points.back());
 		const Vec2d	 offset = toVec2d(cursor) - previous;
 		const double span = geometry::length(offset);
 		const double increment = static_cast<double>(snapping_->angleIncrementDegrees) * (std::numbers::pi / 180.0);
@@ -1036,19 +1123,19 @@ namespace construction {
 		// Reference direction: the previous segment if there is one, else +x axis.
 		double reference = 0.0;
 		if (points.size() >= 2) {
-			const Vec2d before = toVec2d(points[points.size() - 2]);
+			const Vec2d before = frame_.placed(points[points.size() - 2]);
 			reference = std::atan2(previous.y - before.y, previous.x - before.x);
 		}
-		const double steps = snap_guides::roundHalfUp((std::atan2(offset.y, offset.x) - reference) / increment);
+		const double steps = static_cast<double>(geometry::roundHalfUp((std::atan2(offset.y, offset.x) - reference) / increment));
 		const double snappedAngle = reference + steps * increment;
 		const Vec2d	 direction{std::cos(snappedAngle), std::sin(snappedAngle)};
 
 		SnapResult result;
-		result.point = toVec2(previous + direction * span);
+		buildAt(result, frame_, frame_.stored(points.back()), previous + direction * span);
 		result.kind = SnapKind::Angle;
 		double guideLength = span;
 		if (const auto refined = snap_lengths::refineLength(lengths, previous, direction, previous + direction * span, true)) {
-			recordLength(result, *refined, lengths);
+			recordLength(result, *refined, lengths, frame_);
 			guideLength = refined->lengthMeters;
 		}
 		result.guides[0] = SnapGuide{
@@ -1105,14 +1192,15 @@ namespace construction {
 			// Closes onto the first point exactly, so the tool sees the close. No length step.
 			point = points.front();
 			result.kind = SnapKind::Origin;
+			buildOn(result, frame_, frame_.stored(context.points->front()));
 			result.point = context.points->front();
 		} else if (winner.isCrossing) {
-			result.point = toVec2(point);
+			buildAt(result, frame_, frame_.stored(bestLine.node.point), point);
 			const auto yielded =
 				snapping_->commonLengthBeatsCrossing ? yieldCrossingToCommonLength(bestLine, otherLine, lengths) : std::nullopt;
 			if (yielded) {
 				result.kind = SnapKind::GuideLine;
-				recordLength(result, yielded->refined, lengths);
+				recordLength(result, yielded->refined, lengths, frame_);
 				result.guides[result.guideCount++] = snap_guides::makeGuide(context, study, *yielded->line, yielded->refined.point);
 				return result;
 			}
@@ -1127,10 +1215,10 @@ namespace construction {
 			if (!refined && roundGuideDistance && lengths.rounding) {
 				refined = snap_lengths::roundAlongGuide(lengths, bestLine.node.point, bestLine.direction, point);
 			}
-			result.point = toVec2(point);
+			buildAt(result, frame_, frame_.stored(bestLine.node.point), point);
 			if (refined) {
 				point = refined->point;
-				recordLength(result, *refined, lengths);
+				recordLength(result, *refined, lengths, frame_);
 			}
 		}
 		result.guides[result.guideCount++] = snap_guides::makeGuide(context, study, bestLine, point);
@@ -1167,7 +1255,7 @@ namespace construction {
 			const double span = geometry::length(offset);
 			if (span > 0.0) {
 				if (const auto refined = snap_lengths::refineLength(lengths, *lengths.segmentStart, offset * (1.0 / span), toVec2d(cursor), true)) {
-					recordLength(raw, *refined, lengths);
+					recordLength(raw, *refined, lengths, frame_);
 				}
 			}
 		}
@@ -1205,12 +1293,19 @@ namespace construction {
 		// Origin-close: once a closeable shape exists (>= 3 points), being within
 		// the origin radius snaps onto the first point and signals a close.
 		if (snapToOrigin(points, cursor, kMinClosingShapePoints, input.originCloseRadiusMeters)) {
-			return {points.front(), SnapKind::Origin};
+			SnapResult close;
+			close.kind = SnapKind::Origin;
+			buildOn(close, frame_, frame_.stored(points.front()));
+			close.point = points.front(); // exactly, so the tool sees the close
+			return close;
 		}
 
 		// Existing-geometry snapping (always on): vertices beat edges.
 		if (const auto corner = nearestFoundationCorner(*world_, frame_, cursor, snapping_->vertexSnapRadiusMeters)) {
-			return {corner->point, SnapKind::Vertex};
+			SnapResult hit;
+			hit.kind = SnapKind::Vertex;
+			buildOn(hit, frame_, world_->get(corner->foundation)->ring[corner->vertexIndex]);
+			return hit;
 		}
 
 		GuideStudy& study = scratch().guides;
@@ -1219,17 +1314,20 @@ namespace construction {
 		}
 
 		if (const auto edge = nearestFoundationEdge(*world_, frame_, cursor, snapping_->edgeSnapRadiusMeters)) {
-			const SnapResult hit{edge->point, SnapKind::Edge};
+			const geometry::Ring& ring = world_->get(edge->foundation)->ring;
+			SnapResult			  hit;
+			hit.kind = SnapKind::Edge;
+			buildFrom(hit, frame_, ring[edge->edgeIndex], edgeFootOffset(frame_, ring, edge->edgeIndex, toVec2d(cursor)));
 			if (input.freeform) {
 				return hit;
 			}
-			const geometry::Ring& ring = world_->get(edge->foundation)->ring;
 			return squareEdgeHit(
 				hit,
 				context,
 				study,
 				frame_.meters(ring[edge->edgeIndex]),
 				frame_.meters(ring[(edge->edgeIndex + 1) % ring.size()]),
+				ring[edge->edgeIndex],
 				/*strictInterior=*/false
 			);
 		}
@@ -1299,14 +1397,18 @@ namespace construction {
 		// the chain's first point as in snap(). The point comes back exactly, so
 		// closesWallChain sees the close.
 		if (!input.freeform && snapToOrigin(points, cursor, kMinClosingWallChainPoints, input.originCloseRadiusMeters)) {
-			return {points.front(), SnapKind::Origin};
+			SnapResult close;
+			close.kind = SnapKind::Origin;
+			buildOn(close, frame_, frame_.stored(points.front()));
+			close.point = points.front(); // exactly, so the tool sees the close
+			return close;
 		}
 
 		::cedar::Vec2 wv{};
 		VertexId		   wvId = kInvalidVertex;
 		if (snapToWallVertex(cursor, input.wallFoundation, wv, wvId)) {
 			SnapResult r;
-			r.point = wv;
+			buildOn(r, frame_, world_->getVertex(wvId)->pos);
 			r.kind = SnapKind::WallEndpoint;
 			r.hitVertex = wvId;
 			return r;
@@ -1318,16 +1420,16 @@ namespace construction {
 		const std::int64_t insetMm = input.wallHalfThicknessMm;
 		const BandLimits slideLimits{
 			.frame = &frame_,
-			.previous = points.empty() ? std::nullopt : std::optional<Vec2d>(toVec2d(points.back())),
+			.previous = points.empty() ? std::nullopt : std::optional<Vec2d>(frame_.placed(points.back())),
 			.minimumSegmentMm = input.minSegmentLengthMm,
 			.sharpestAngleDegrees = static_cast<double>(std::min(input.minCornerAngleDegrees, input.minWallJunctionAngleDegrees)),
 			.halfThicknessMm = insetMm,
 		};
 		if (const auto corner = nearestCornerOn(*world_, frame_, cursor, snapping_->vertexSnapRadiusMeters, input.wallFoundation)) {
-			const ::cedar::Vec2 point = insetMm > 0
-				? frame_.metersFloat(outerFaceFlushCorner(world_->get(corner->foundation)->ring, corner->vertexIndex, insetMm))
-				: corner->point;
-			SnapResult hit{point, SnapKind::Vertex};
+			const geometry::Ring& ring = world_->get(corner->foundation)->ring;
+			SnapResult			  hit;
+			hit.kind = SnapKind::Vertex;
+			buildOn(hit, frame_, insetMm > 0 ? outerFaceFlushCorner(ring, corner->vertexIndex, insetMm) : ring[corner->vertexIndex]);
 			hit.rawCorner = corner->point;
 			BandLimits onCornerFoundation = slideLimits;
 			onCornerFoundation.foundation = corner->foundation;
@@ -1342,8 +1444,15 @@ namespace construction {
 		::cedar::Vec2 ws{};
 		SegmentId		   wsId = kInvalidSegment;
 		if (snapToWallSegment(cursor, input.wallFoundation, ws, wsId)) {
-			SnapResult r;
-			r.point = ws;
+			// The foot on the line the wall was drawn as, built from its start.
+			const WallSegment* segment = world_->getSegment(wsId);
+			SnapResult		   r;
+			buildFrom(
+				r,
+				frame_,
+				segment->lineStart,
+				differenceMillimeters(segment->lineStart, segment->lineEnd) * alongDrawnLine(frame_, *segment, toVec2d(cursor))
+			);
 			r.kind = SnapKind::WallSegment;
 			r.hitSegment = wsId;
 			if (input.freeform) {
@@ -1351,13 +1460,13 @@ namespace construction {
 			}
 			// Squared strictly inside the segment, so the point stays a T-junction.
 			// On the line the wall was drawn as, between the feet of this piece's ends.
-			const WallSegment* segment = world_->getSegment(wsId);
 			return squareEdgeHit(
 				r,
 				context,
 				study,
 				footOnDrawnLine(frame_, *segment, frame_.meters(world_->getVertex(segment->v0)->pos)),
 				footOnDrawnLine(frame_, *segment, frame_.meters(world_->getVertex(segment->v1)->pos)),
+				segment->lineStart,
 				/*strictInterior=*/true
 			);
 		}
@@ -1373,9 +1482,14 @@ namespace construction {
 			if (insetMm > 0) {
 				offset = inwardNormal(ring, edge->edgeIndex) * snap_guides::flushInsetMeters(insetMm);
 			}
-			SnapResult hit{toVec2(toVec2d(edge->point) + offset), SnapKind::Edge};
+			// The foot moved in by the inset, built from the edge's start.
+			SnapResult hit;
+			hit.kind = SnapKind::Edge;
+			buildFrom(
+				hit, frame_, ring[edge->edgeIndex], edgeFootOffset(frame_, ring, edge->edgeIndex, toVec2d(cursor)) + offset * kMillimetersPerMeter
+			);
 			if (!input.freeform) {
-				hit = squareEdgeHit(hit, context, study, edgeStart + offset, edgeEnd + offset, /*strictInterior=*/false);
+				hit = squareEdgeHit(hit, context, study, edgeStart + offset, edgeEnd + offset, ring[edge->edgeIndex], /*strictInterior=*/false);
 			}
 			// Along the edge, not the squaring guide: the point stays flush to the edge it caught. The guide
 			// and the foot it squared from then mark nothing, so they go.
@@ -1404,7 +1518,7 @@ namespace construction {
 		if (onPointedFoundation.foundation == kInvalidFoundation) {
 			return helped;
 		}
-		const SnapResult banded = keepOutOfEdgeBands(*world_, helped, helperSlideDirection(helped), onPointedFoundation);
+		const SnapResult banded = keepOutOfEdgeBands(*world_, helped, helperSlideDirection(frame_, helped), onPointedFoundation);
 		const SnapResult kept = ontoInsetRing(*world_, banded, onPointedFoundation);
 		// A raw pointer nothing snapped, Alt's included, stays where it is unless the inset ring moved it.
 		if (helped.kind == SnapKind::None && helped.lengthSnap == LengthSnapKind::None && kept.point == banded.point) {

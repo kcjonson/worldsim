@@ -18,7 +18,7 @@ namespace construction {
 
 		// The offset's length rounded half up to the increment, its sign kept.
 		double roundedSide(double offset, double increment) {
-			return (offset < 0.0 ? -1.0 : 1.0) * snap_guides::roundHalfUp(std::abs(offset) / increment) * increment;
+			return (offset < 0.0 ? -1.0 : 1.0) * static_cast<double>(geometry::roundHalfUp(std::abs(offset) / increment)) * increment;
 		}
 
 		// A side to the millimetre without trailing zeros: "4", "3.5", "0.125". A value

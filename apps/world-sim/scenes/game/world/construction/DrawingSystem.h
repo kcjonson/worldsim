@@ -588,6 +588,9 @@ namespace world_sim {
 		/// Takes the pointer's world point into the tool's frame, first moving the frame to the pointer's chunk when
 		/// no gesture holds it. Empty when a gesture holds a frame that does not reach the pointer.
 		[[nodiscard]] std::optional<cedar::Vec2> followPointer(world::WorldPoint pointer);
+		/// The millimetre point a click on `snap` places, in frame metres: built from its construction, the same
+		/// whatever frame it was snapped in.
+		[[nodiscard]] cedar::Vec2 placedPoint(const construction::SnapResult& snap) const;
 
 		/// True when the WHOLE `footprint` may be placed (placementRefusal is empty). On
 		/// failure toasts "Can't build here" and returns false so the caller commits NOTHING --
@@ -892,11 +895,11 @@ namespace world_sim {
 		/// cut leaves would need (sizeFoundation), so the remainder keeps exactly its own share.
 		ecs::EntityID spawnRemovalOrder(construction::RemovalId removal);
 
-		/// Whether the span `start`->`end` (world meters) would split a wall of `world` marked for
+		/// Whether the span `start`->`end` (stored millimetres) would split a wall of `world` marked for
 		/// demolition, an end landing on its interior. The split halves would come back unmarked with
 		/// full work, so such a join is refused ("the wall is being demolished").
 		[[nodiscard]] bool
-		spanSplitsDemolishingWall(const construction::ConstructionWorld& world, cedar::Vec2 start, cedar::Vec2 end) const;
+		spanSplitsDemolishingWall(const construction::ConstructionWorld& world, const geometry::Vec2i64& start, const geometry::Vec2i64& end) const;
 
 		// --- Wall tool ---
 

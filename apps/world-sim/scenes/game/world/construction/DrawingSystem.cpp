@@ -310,6 +310,10 @@ namespace world_sim {
 		return camera_->worldToScreen(frame_.point(frameMeters), viewportWidth, viewportHeight, kPixelsPerMeter);
 	}
 
+	cedar::Vec2 DrawingSystem::placedPoint(const construction::SnapResult& snap) const {
+		return frame_.metersFloat(construction::committedPoint(frame_, snap));
+	}
+
 	std::optional<cedar::Vec2> DrawingSystem::followPointer(world::WorldPoint pointer) {
 		const bool gesture = !points_.empty() || rectanglePress_.has_value();
 		if (!gesture) {
@@ -559,12 +563,12 @@ namespace world_sim {
 			const ec::ConstructionValidator validator(registry.constraints(), constructionWorld_);
 			snapMemoValidation_ =
 				modifying ? validator.validateModifyPoint(
-								modifyTarget_, modifyChainMm(), snapMemoAttachMm_.value_or(frame_.stored(snapMemoResult_.point))
+								modifyTarget_, modifyChainMm(), snapMemoAttachMm_.value_or(construction::committedPoint(frame_, snapMemoResult_))
 							)
-						  : validator.validatePoint(frame_.stored(points_), frame_.stored(snapMemoResult_.point));
+						  : validator.validatePoint(frame_.stored(points_), construction::committedPoint(frame_, snapMemoResult_));
 		}
 		lastSnap_ = snapMemoResult_;
-		cursor_ = lastSnap_.point;
+		cursor_ = placedPoint(lastSnap_);
 		cursorAttachMm_ = snapMemoAttachMm_;
 		lastValidation_ = snapMemoValidation_;
 
@@ -823,7 +827,7 @@ namespace world_sim {
 		}
 		lastSnap_ = snapMemoResult_;
 		rectangleSnapKind_ = snapMemoRectangleSnapKind_;
-		cursor_ = lastSnap_.point;
+		cursor_ = placedPoint(lastSnap_);
 		lastValidation_ = snapMemoValidation_;
 		cursorOffBuildableGround = !pointOnBuildableGround(cursor_);
 
@@ -1892,13 +1896,13 @@ namespace world_sim {
 
 	bool DrawingSystem::spanSplitsDemolishingWall(
 		const construction::ConstructionWorld& world,
-		cedar::Vec2					   start,
-		cedar::Vec2					   end
+		const geometry::Vec2i64&			   start,
+		const geometry::Vec2i64&			   end
 	) const {
 		if (ecsWorld_ == nullptr) {
 			return false;
 		}
-		for (const geometry::Vec2i64& point : {frame_.stored(start), frame_.stored(end)}) {
+		for (const geometry::Vec2i64& point : {start, end}) {
 			const ec::WallSegment* wall = world.getSegment(ec::wallUnderEnd(world, point));
 			if (wall == nullptr || wall->entity == ecs::kInvalidEntity) {
 				continue;
@@ -1937,6 +1941,8 @@ namespace world_sim {
 				.minWallJunctionAngleDegrees = registry.constraints().minWallJunctionAngleDegrees,
 			}
 		);
+		// The wall end is the millimetre point a click places, so everything below judges what commits.
+		check.snap.point = placedPoint(check.snap);
 		// With no foundation named (a first point whose pointer is off every foundation and out of their
 		// catch, carried onto one by a wall end or a guide), the point's own foundation hosts it.
 		const geometry::Vec2i64 snapped = frame_.stored(check.snap.point);
@@ -2125,7 +2131,7 @@ namespace world_sim {
 			snapMemoWallPointHost_ = check.host;
 		}
 		lastSnap_ = snapMemoResult_;
-		cursor_ = lastSnap_.point;
+		cursor_ = placedPoint(lastSnap_);
 		lastValidation_ = snapMemoValidation_;
 		wallCommitRefusal_ = snapMemoWallCommitRefusal_;
 		wallPointHost_ = snapMemoWallPointHost_;
@@ -2486,7 +2492,7 @@ namespace world_sim {
 				skip(construction::validationReason(check.code));
 				continue;
 			}
-			if (spanSplitsDemolishingWall(into, start, end)) {
+			if (spanSplitsDemolishingWall(into, frame_.stored(start), frame_.stored(end))) {
 				skip(kWallBeingDemolished);
 				continue;
 			}
@@ -2540,7 +2546,7 @@ namespace world_sim {
 				continue;
 			}
 			if (devValidator.bandMeetsRemoval(qa, qb, devPreset.halfThicknessMm) ||
-				spanSplitsDemolishingWall(constructionWorld_, pts[i], pts[i + 1])) {
+				spanSplitsDemolishingWall(constructionWorld_, qa, qb)) {
 				++outcome.skippedOnRemoval;
 				continue;
 			}

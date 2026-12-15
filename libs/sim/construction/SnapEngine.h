@@ -9,9 +9,14 @@
 //
 // Every point it takes and returns is metres in a ToolFrame, a frame anchored at the
 // pointer (world-coordinates section 4), and it reads the stored geometry through the
-// same frame. A point it builds from stored vertices (a wall or edge foot, an inset
-// corner, a guide crossing, a guide squared onto an edge) is a stored vertex plus a
-// rounded difference, so it is the same millimetre point whatever frame builds it.
+// same frame. A point it builds from stored geometry (a wall or edge foot, an inset
+// corner, a crossing of the inset ring, a guide crossing, a guide squared onto an edge, a
+// length or angle step from a placed point, and every move after) carries that construction
+// in its result: the stored point it is built from and the millimetres from it. It commits
+// as that point plus the rounded difference (committedPoint), so it is the same millimetre
+// point whatever frame builds it, and every later step reads it in double precision
+// (constructedPoint), not as the float the preview draws. A placed point the engine is
+// given is a millimetre point, so it reads it as that (ToolFrame::placed).
 //
 // Snap priority (most specific first, matching the design's "endpoints >
 // vertices > points-on-segments > edges" stack, narrowed to the targets the
@@ -153,9 +158,19 @@ namespace construction {
 	inline constexpr std::size_t kMaxReportedCommonLengths = static_cast<std::size_t>(assets::kMaxCommonLengthCount);
 	inline constexpr std::size_t kMaxMatchedLengthEdges = 32;
 
+	// A snapped point built from stored geometry: the stored point `from` and the double millimetres from it.
+	struct SnapConstruction {
+		geometry::Vec2i64 from;
+		geometry::Vec2d	  offsetMillimeters;
+	};
+
 	struct SnapResult {
 		::cedar::Vec2 point{0.0F, 0.0F};
 		SnapKind		   kind = SnapKind::None;
+
+		// How the point is built from stored geometry, for any point not simply where the pointer is. `point` is
+		// it as a float, for the preview.
+		std::optional<SnapConstruction> construction;
 
 		// The guides behind the snap: one for a GuideLine, an Angle snap, or an Edge or
 		// WallSegment hit squared by a guide; two for a GuideCrossing; an Origin from the
@@ -230,6 +245,13 @@ namespace construction {
 	// returns the corner unchanged.
 	[[nodiscard]] geometry::Vec2i64
 	outerFaceFlushCorner(const geometry::Ring& ring, std::size_t vertexIndex, std::int64_t halfThicknessMm);
+
+	// The stored millimetre point a click on `result` places: its construction's point plus the rounded difference,
+	// the same in every frame, or the millimetre nearest a point only the pointer put there.
+	[[nodiscard]] geometry::Vec2i64 committedPoint(const ToolFrame& frame, const SnapResult& result);
+
+	// The result's point in frame metres, in double precision: from its construction when it has one.
+	[[nodiscard]] geometry::Vec2d constructedPoint(const ToolFrame& frame, const SnapResult& result);
 
 	/// An existing foundation corner near the cursor: the raw ring vertex, which
 	/// foundation and which vertex of its ring, and how far it is from the cursor.
