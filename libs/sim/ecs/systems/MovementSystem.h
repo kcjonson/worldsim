@@ -2,7 +2,7 @@
 
 #include "../ISystem.h"
 
-#include <glm/vec2.hpp>
+#include <world/coordinates/WorldPoint.h>
 
 namespace construction {
 	class ConstructionWorld;
@@ -33,7 +33,7 @@ public:
 
     /// The speed scale of the ground at `position`: a built floor's modifier where one is, whatever is under it,
     /// else the terrain's.
-    [[nodiscard]] float groundSpeedScale(glm::vec2 position) const;
+    [[nodiscard]] float groundSpeedScale(world::WorldPoint position) const;
 
 private:
     const construction::ConstructionWorld* constructionWorld = nullptr;

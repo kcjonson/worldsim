@@ -453,7 +453,7 @@ class ActionSystemTest : public ::testing::Test {
 		auto entity = world->createEntity();
 		ecs::setPosition(*world, entity, position);
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-		world->addComponent<MovementTarget>(entity, MovementTarget{{0.0F, 0.0F}, 2.0F, false});
+		world->addComponent<MovementTarget>(entity, MovementTarget{playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 		world->addComponent<Memory>(entity, Memory{});
 		world->addComponent<Inventory>(entity, Inventory::createForColonist());
@@ -999,7 +999,7 @@ class ActionSystemGoalTest : public ::testing::Test {
 		auto entity = world->createEntity();
 		ecs::setPosition(*world, entity, position);
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-		world->addComponent<MovementTarget>(entity, MovementTarget{{0.0F, 0.0F}, 2.0F, false});
+		world->addComponent<MovementTarget>(entity, MovementTarget{playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 		world->addComponent<Memory>(entity, Memory{});
 		world->addComponent<Inventory>(entity, Inventory::createForColonist());
@@ -1652,8 +1652,8 @@ TEST_F(ActionSystemGoalTest, LooseFetchHaulCommitsToDepositAndCreditsCraftStatio
 	auto* movement = world->getComponent<MovementTarget>(colonist);
 	ASSERT_NE(movement, nullptr);
 	EXPECT_TRUE(movement->active) << "Movement re-armed toward the station";
-	EXPECT_FLOAT_EQ(movement->target.x, stationPos.x);
-	EXPECT_FLOAT_EQ(movement->target.y, stationPos.y);
+	EXPECT_FLOAT_EQ(playFrameMeters(movement->target).x, stationPos.x);
+	EXPECT_FLOAT_EQ(playFrameMeters(movement->target).y, stationPos.y);
 
 	// --- Phase 2: arrive at the station and deposit ---
 	ecs::setPosition(*world, colonist, stationPos);
@@ -1906,8 +1906,8 @@ TEST_F(ActionSystemGoalTest, CarryingAtSourceRedirectsToDepositInsteadOfDeadlock
 	auto* movement = world->getComponent<MovementTarget>(colonist);
 	ASSERT_NE(movement, nullptr);
 	EXPECT_TRUE(movement->active) << "Movement re-armed toward the storage container";
-	EXPECT_FLOAT_EQ(movement->target.x, containerPos.x);
-	EXPECT_FLOAT_EQ(movement->target.y, containerPos.y);
+	EXPECT_FLOAT_EQ(playFrameMeters(movement->target).x, containerPos.x);
+	EXPECT_FLOAT_EQ(playFrameMeters(movement->target).y, containerPos.y);
 
 	// --- Drive it home: arrive at the storage container, the carried wood deposits, the storage container fills. ---
 	ecs::setPosition(*world, colonist, containerPos);
@@ -2149,7 +2149,7 @@ class FellingTest : public ::testing::Test {
 		auto entity = world->createEntity();
 		ecs::setPosition(*world, entity, position);
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-		world->addComponent<MovementTarget>(entity, MovementTarget{{0.0F, 0.0F}, 2.0F, false});
+		world->addComponent<MovementTarget>(entity, MovementTarget{playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 		world->addComponent<Memory>(entity, Memory{});
 		world->addComponent<Inventory>(entity, Inventory::createForColonist());
@@ -2525,7 +2525,7 @@ class LoosePileHaulTest : public ::testing::Test {
 		auto entity = world->createEntity();
 		ecs::setPosition(*world, entity, position);
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-		world->addComponent<MovementTarget>(entity, MovementTarget{{0.0F, 0.0F}, 2.0F, false});
+		world->addComponent<MovementTarget>(entity, MovementTarget{playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 		world->addComponent<Memory>(entity, Memory{});
 		world->addComponent<Inventory>(entity, Inventory::createForColonist());
@@ -2842,7 +2842,7 @@ class HandMaterialActionTest : public ::testing::Test {
 		auto entity = world->createEntity();
 		ecs::setPosition(*world, entity, position);
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-		world->addComponent<MovementTarget>(entity, MovementTarget{{0.0F, 0.0F}, 2.0F, false});
+		world->addComponent<MovementTarget>(entity, MovementTarget{playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 		world->addComponent<Memory>(entity, Memory{});
 		world->addComponent<Inventory>(entity, Inventory::createForColonist());
@@ -3370,7 +3370,7 @@ class ActionSystemTimeTest : public ::testing::Test {
 		auto entity = world->createEntity();
 		ecs::setPosition(*world, entity, position);
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-		world->addComponent<MovementTarget>(entity, MovementTarget{{0.0F, 0.0F}, 2.0F, false});
+		world->addComponent<MovementTarget>(entity, MovementTarget{playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 		world->addComponent<Memory>(entity, Memory{});
 		world->addComponent<Inventory>(entity, Inventory::createForColonist());
@@ -3539,7 +3539,7 @@ class ActionSystemHarvestTimeTest : public ::testing::Test {
 		auto entity = world->createEntity();
 		ecs::setPosition(*world, entity, treePos);
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-		world->addComponent<MovementTarget>(entity, MovementTarget{{0.0F, 0.0F}, 2.0F, false});
+		world->addComponent<MovementTarget>(entity, MovementTarget{playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 		world->addComponent<Inventory>(entity, Inventory::createForColonist());
 		world->addComponent<Action>(entity, Action{});
@@ -3647,7 +3647,7 @@ class ActionSystemHarvestLocateTest : public ::testing::Test {
 		auto entity = world->createEntity();
 		ecs::setPosition(*world, entity, standPos);
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-		world->addComponent<MovementTarget>(entity, MovementTarget{{0.0F, 0.0F}, 2.0F, false});
+		world->addComponent<MovementTarget>(entity, MovementTarget{playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 		world->addComponent<Inventory>(entity, Inventory::createForColonist());
 		world->addComponent<Action>(entity, Action{});
@@ -3888,7 +3888,7 @@ class ClearHarvestTest : public ::testing::Test {
 		EntityID entity = world->createEntity();
 		ecs::setPosition(*world, entity, bushPos + glm::vec2{1.0F, 0.0F});
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-		world->addComponent<MovementTarget>(entity, MovementTarget{{0.0F, 0.0F}, 2.0F, false});
+		world->addComponent<MovementTarget>(entity, MovementTarget{playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 		world->addComponent<Inventory>(entity, Inventory::createForColonist());
 		world->addComponent<Action>(entity, Action{});

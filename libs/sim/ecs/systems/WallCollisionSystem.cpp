@@ -3,17 +3,22 @@
 #include "../EntityPosition.h"
 #include "../World.h"
 #include "../components/AgentRadius.h"
-#include "../components/Transform.h"
+#include "../components/Location.h"
 
 #include <assets/ConstructionRegistry.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/WallSides.h>
+
+#include <world/chunk/ChunkCoordinate.h>
+#include <world/coordinates/Frame.h>
+#include <world/coordinates/WorldPoint.h>
 
 #include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
 
 #include <algorithm>
 #include <optional>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -24,15 +29,33 @@ namespace {
 	namespace cons = construction;
 
 	// One built wall's band (construction::wallBand, the footprint a wall also waits on to be clear
-	// before it completes) and its precomputed door-gap spans (the [t0,t1] centerline ranges of built
-	// pathable openings). All resolved once per update() so the per-agent inner loop stays cheap -- no
-	// registry lookups, no mm<->m conversion, and no rescan of every opening per agent.
+	// before it completes), its ends as points, read exactly from the construction world's millimetres,
+	// and its precomputed door-gap spans (the [t0,t1] centerline ranges of built pathable openings). All
+	// resolved once per update() so the per-agent inner loop stays cheap -- no registry lookups and no
+	// rescan of every opening per agent.
 	struct SolidWall {
 		cons::WallBand						 band;
+		world::WorldPoint					 start;
+		world::WorldPoint					 end;
 		std::vector<std::pair<float, float>> doorSpans;
 	};
 
 	constexpr float kMillimetersPerMeter = 1000.0F;
+
+	// The walls a frame reaches, their bands in its metres.
+	std::vector<SolidWall> inFrame(const std::vector<SolidWall>& walls, const world::Frame& frame) {
+		std::vector<SolidWall> reached;
+		for (const SolidWall& wall : walls) {
+			if (!frame.reaches(wall.start) || !frame.reaches(wall.end)) {
+				continue;
+			}
+			SolidWall local = wall;
+			local.band.start = frame.meters(wall.start);
+			local.band.end	 = frame.meters(wall.end);
+			reached.push_back(std::move(local));
+		}
+		return reached;
+	}
 
 } // namespace
 
@@ -57,14 +80,19 @@ void WallCollisionSystem::update(float /*deltaTime*/) {
 			continue;
 		}
 
-		SolidWall band{.band = *wallBand, .doorSpans = {}};
+		// Construction holds play-frame millimetres until it holds points (world-coordinates.md 13, step 12); they
+		// become points exactly, where the band's float ends would not far from the landing.
+		SolidWall band{.band	  = *wallBand,
+					   .start	  = playFramePoint(m_construction->getVertex(seg.v0)->pos),
+					   .end		  = playFramePoint(m_construction->getVertex(seg.v1)->pos),
+					   .doorSpans = {}};
 
 		// Precompute this segment's door gaps ONCE here, not per agent: the
 		// centerline span [t0,t1] of every BUILT, PATHABLE opening. Windows
 		// (non-pathable) and blueprint openings leave the band solid. The span uses
 		// the same clear-width formula NavInputBuilder cuts the band at, so the
 		// collision gap matches the navmesh gap the path was solved against.
-		const float segLengthMm = glm::length(band.band.end - band.band.start) * kMillimetersPerMeter;
+		const float segLengthMm = glm::length(world::offset(band.start, band.end)) * kMillimetersPerMeter;
 		if (segLengthMm > 0.0F) {
 			for (const cons::Opening& op : m_construction->openings()) {
 				if (op.segment != seg.id || op.state != cons::FoundationState::Built) {
@@ -90,12 +118,21 @@ void WallCollisionSystem::update(float /*deltaTime*/) {
 	// perpendicular walls settles against BOTH: iteration 1 clears the wall it
 	// penetrates deepest, iteration 2 (re-projecting against the moved position)
 	// clears the other. Same pattern as CollisionSystem.
+	// Each agent is pushed in a frame at its chunk (world-coordinates.md section 4); the bands are read into each
+	// chunk's frame once.
+	std::unordered_map<world::ChunkCoordinate, std::vector<SolidWall>> bandsByFrame;
 	for (int iter = 0; iter < 2; ++iter) {
-		for (auto [entity, pos, radius] : world->view<Position, AgentRadius>()) {
-			glm::vec2 p = pos.value;
+		for (auto [entity, location, radius] : world->view<Location, AgentRadius>()) {
+			const world::Frame frame = world::Frame::at(location.point);
+			auto			   cached = bandsByFrame.find(location.point.chunk());
+			if (cached == bandsByFrame.end()) {
+				cached = bandsByFrame.emplace(location.point.chunk(), inFrame(bands, frame)).first;
+			}
+			const glm::vec2 start = frame.meters(location.point);
+			glm::vec2		p = start;
 			const float r = radius.radiusMeters;
 
-			for (const SolidWall& band : bands) {
+			for (const SolidWall& band : cached->second) {
 				const glm::vec2 d  = band.band.end - band.band.start;
 				const float		len2 = glm::dot(d, d);
 				if (len2 <= 1e-12F) {
@@ -124,7 +161,9 @@ void WallCollisionSystem::update(float /*deltaTime*/) {
 				p += band.band.offsetClear(p, r);
 			}
 
-			setPosition(*world, entity, p);
+			if (p != start) {
+				setPosition(*world, entity, location.point + (p - start));
+			}
 		}
 	}
 }

@@ -51,7 +51,7 @@ class MovementTimeScaleTest : public ::testing::Test {
 		auto entity = world->createEntity();
 		ecs::setPosition(*world, entity, start);
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-		world->addComponent<MovementTarget>(entity, MovementTarget{target, speed, true});
+		world->addComponent<MovementTarget>(entity, MovementTarget{playFramePoint(target), speed, true});
 		return entity;
 	}
 
@@ -147,7 +147,7 @@ TEST_F(MovementTimeScaleTest, FastForwardFollowsNavPathAndArrives) {
 	auto			entity = createMover({0.0F, 0.0F}, goal);
 
 	NavPath path;
-	path.waypoints = {{3.0F, 0.0F}, {3.0F, 3.0F}, goal}; // right, down, right -- two corners to round
+	path.setPlayFrameWaypoints({{3.0F, 0.0F}, {3.0F, 3.0F}, goal}); // right, down, right -- two corners to round
 	path.valid	   = true;
 	world->addComponent<NavPath>(entity, path);
 
@@ -170,9 +170,9 @@ TEST_F(MovementTimeScaleTest, DenseCornersAreWalkedWithoutSteppingBack) {
 	auto			entity = createMover({0.0F, 0.0F}, goal);
 	NavPath			path;
 	for (int i = 1; i <= 10; ++i) {
-		path.waypoints.push_back({0.5F + 0.05F * static_cast<float>(i), i % 2 == 0 ? 0.0F : 0.01F});
+		path.waypoints.push_back(playFramePoint(glm::vec2{0.5F + 0.05F * static_cast<float>(i), i % 2 == 0 ? 0.0F : 0.01F}));
 	}
-	path.waypoints.push_back(goal);
+	path.waypoints.push_back(playFramePoint(goal));
 	path.valid = true;
 	world->addComponent<NavPath>(entity, path);
 
@@ -196,9 +196,9 @@ TEST_F(MovementTimeScaleTest, FastForwardThroughDenseCornersStopsOnTheGoal) {
 	auto			entity = createMover({0.0F, 0.0F}, goal);
 	NavPath			path;
 	for (int i = 1; i <= 10; ++i) {
-		path.waypoints.push_back({0.5F + 0.05F * static_cast<float>(i), i % 2 == 0 ? 0.0F : 0.01F});
+		path.waypoints.push_back(playFramePoint(glm::vec2{0.5F + 0.05F * static_cast<float>(i), i % 2 == 0 ? 0.0F : 0.01F}));
 	}
-	path.waypoints.push_back(goal);
+	path.waypoints.push_back(playFramePoint(goal));
 	path.valid = true;
 	world->addComponent<NavPath>(entity, path);
 
@@ -225,7 +225,7 @@ TEST_F(MovementTimeScaleTest, PausedRouteHoldsStill) {
 	timeSystem->setSpeed(GameSpeed::Paused);
 	auto	entity = createMover({0.0F, 0.0F}, {0.0F, 5.0F});
 	NavPath path;
-	path.waypoints = {{0.0F, 5.0F}};
+	path.setPlayFrameWaypoints({{0.0F, 5.0F}});
 	path.valid	   = true;
 	world->addComponent<NavPath>(entity, path);
 	world->addComponent<FacingDirection>(entity, FacingDirection{});
@@ -272,7 +272,7 @@ TEST_F(MovementTimeScaleTest, SingleWaypointIsWalkedStraight) {
 		const glm::vec2 goal = kTarget + glm::vec2{0.0F, y};
 		auto			entity = createMover({0.0F, y}, goal);
 		NavPath			path;
-		path.waypoints = {goal};
+		path.setPlayFrameWaypoints({goal});
 		path.valid	   = true;
 		world->addComponent<NavPath>(entity, path);
 
@@ -353,7 +353,7 @@ TEST_F(MovementTimeScaleTest, TerrainSetsThePaceAndABuiltFloorWinsOverIt) {
 		const glm::vec2 goal = start + kTarget;
 		auto			entity = createMover(start, goal);
 		NavPath			path;
-		path.waypoints = {goal};
+		path.setPlayFrameWaypoints({goal});
 		path.valid	   = true;
 		world->addComponent<NavPath>(entity, path);
 
@@ -366,7 +366,7 @@ TEST_F(MovementTimeScaleTest, TerrainSetsThePaceAndABuiltFloorWinsOverIt) {
 	};
 
 	const glm::vec2 sandStart{kStartX, sandY};
-	EXPECT_FLOAT_EQ(movement.groundSpeedScale(sandStart), kSandModifier);
+	EXPECT_FLOAT_EQ(movement.groundSpeedScale(playFramePoint(sandStart)), kSandModifier);
 	movement.setTerrainSpeeds(nullptr);
 	const int unscaledTicks = walkTicks(sandStart, 2.0F * kDt);
 	movement.setTerrainSpeeds(&terrain);
@@ -387,9 +387,9 @@ TEST_F(MovementTimeScaleTest, TerrainSetsThePaceAndABuiltFloorWinsOverIt) {
 	ASSERT_TRUE(floors.setState(woodFloor.id, construction::FoundationState::Built));
 	ASSERT_TRUE(floors.setState(plainFloor.id, construction::FoundationState::Built));
 	movement.setConstructionWorld(&floors);
-	EXPECT_FLOAT_EQ(movement.groundSpeedScale(sandStart), 1.15F) << "a Wood floor wins over the sand under it";
+	EXPECT_FLOAT_EQ(movement.groundSpeedScale(playFramePoint(sandStart)), 1.15F) << "a Wood floor wins over the sand under it";
 	const glm::vec2 plainStart{kStartX, sandY + 4.0F};
-	EXPECT_FLOAT_EQ(movement.groundSpeedScale(plainStart), 1.0F) << "a floor of modifier 1 still wins over sand";
+	EXPECT_FLOAT_EQ(movement.groundSpeedScale(playFramePoint(plainStart)), 1.0F) << "a floor of modifier 1 still wins over sand";
 	EXPECT_EQ(walkTicks(plainStart, 2.0F * kDt), unscaledTicks);
 
 	movement.setConstructionWorld(nullptr);

@@ -1883,12 +1883,12 @@ namespace ecs {
 			glm::vec2		   from	   = position.value;
 			for (std::size_t next = path.current; next < path.waypoints.size() && !crossed; ++next) {
 				for (const auto& [lo, hi] : closed) {
-					if (clipToRect(from, path.waypoints[next], lo - glm::vec2{radius}, hi + glm::vec2{radius}).has_value()) {
+					if (clipToRect(from, path.playFrameWaypoint(next), lo - glm::vec2{radius}, hi + glm::vec2{radius}).has_value()) {
 						crossed = true;
 						break;
 					}
 				}
-				from = path.waypoints[next];
+				from = path.playFrameWaypoint(next);
 			}
 			if (!crossed) {
 				path.builtNavVersion = routeGeneration;
@@ -1908,8 +1908,8 @@ namespace ecs {
 				continue;
 			}
 			// The leg it is on runs from the waypoint it last passed to the one it steers for.
-			const glm::vec2 to	 = path.waypoints[path.current];
-			const glm::vec2 from = path.current > 0 ? path.waypoints[path.current - 1] : to;
+			const glm::vec2 to	 = path.playFrameWaypoint(path.current);
+			const glm::vec2 from = path.current > 0 ? path.playFrameWaypoint(path.current - 1) : to;
 			const glm::vec2 leg	 = to - from;
 			const float		len2 = dist2(from, to);
 			const float		t	 = len2 > 0.0F ? std::clamp(glm::dot(position.value - from, leg) / len2, 0.0F, 1.0F) : 0.0F;
@@ -2005,8 +2005,8 @@ namespace ecs {
 				// heading: the leg of a stale route it steers along, else its velocity.
 				glm::vec2 heading{0.0F, 0.0F};
 				if (path != nullptr && !path->done()) {
-					const glm::vec2 to = path->waypoints[path->current];
-					heading			   = to - (path->current > 0 ? path->waypoints[path->current - 1] : position.value);
+					const glm::vec2 to = path->playFrameWaypoint(path->current);
+					heading			   = to - (path->current > 0 ? path->playFrameWaypoint(path->current - 1) : position.value);
 				} else if (const Velocity* velocity = world->getComponent<Velocity>(entity); velocity != nullptr) {
 					heading = velocity->value;
 				}
@@ -2044,7 +2044,7 @@ namespace ecs {
 			bool	  stopped = false;
 			glm::vec2 from	  = position.value;
 			for (std::size_t next = path->current; next < path->waypoints.size() && !moved && !stopped; ++next) {
-				const glm::vec2 to	   = path->waypoints[next];
+				const glm::vec2 to	   = path->playFrameWaypoint(next);
 				const float		length = std::sqrt(dist2(from, to));
 				const int		steps  = std::max(1, static_cast<int>(std::ceil(length / step)));
 				for (int i = 1; i <= steps && !moved && !stopped; ++i) {

@@ -65,6 +65,11 @@ TEST(WorldGridScopeTest, InstallsForItsLifetime) {
 		WorldGrid::Scope grid{test::smallWrappingSheet()};
 		EXPECT_TRUE(WorldGrid::hasActive());
 		EXPECT_EQ(WorldGrid::active().columnsAround(), test::kSmallSheetColumns);
+		{
+			WorldGrid::Scope over{WorldGrid::landingLaid()};
+			EXPECT_FALSE(WorldGrid::active().wraps());
+		}
+		EXPECT_EQ(WorldGrid::active().columnsAround(), test::kSmallSheetColumns) << "the grid beneath is active again";
 	}
 	EXPECT_FALSE(WorldGrid::hasActive());
 }

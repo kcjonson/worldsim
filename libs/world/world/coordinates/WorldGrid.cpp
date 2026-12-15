@@ -96,13 +96,14 @@ namespace world {
 	}
 
 	WorldGrid::Scope::Scope(const WorldGrid& grid)
-		: installed(grid) {
-		assert(activeGrid == nullptr && "one world grid is active at a time");
+		: installed(grid)
+		, previous(activeGrid) {
 		activeGrid = &installed;
 	}
 
 	WorldGrid::Scope::~Scope() {
-		activeGrid = nullptr;
+		assert(activeGrid == &installed && "world grid scopes end in the reverse order they began");
+		activeGrid = previous;
 	}
 
 	const WorldGrid& WorldGrid::active() {

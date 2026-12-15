@@ -10,7 +10,7 @@
 //
 // Runs at priority 260, after PhysicsSystem (200) integrates velocity and
 // CollisionSystem (250) does agent-agent separation, so an agent pushed into a
-// wall this frame is corrected the same frame. Writes only to Position; Velocity
+// wall this frame is corrected the same frame. Writes only through ecs::setPosition; Velocity
 // stays PhysicsSystem's. A position-only correction is enough for a safety net
 // and avoids fighting the mover (which keeps re-supplying its intended velocity).
 //
