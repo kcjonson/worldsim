@@ -39,7 +39,7 @@ One screen, opened with **W** or the dossier's Priorities button. Colonists are 
 
 The rows are a tree: categories, then subcategories, then the work itself, with at least two levels of category and a third where a category needs it. Every row has a setting per colonist.
 
-Rows are organised by **purpose**, what the work is for, not by the motion it involves. Bringing ingredients to a stove is under Cooking, filling feed troughs is under Animals, fetching and shelving books is under Research. Making something sits under the craft it is: animal feed is cooked, so making it is under Cooking, while carrying it to the troughs is under Animals. The top-level Hauling category holds only general hauling (stocking storage, clearing loose items) whose purpose is the store itself. The sim already knows each task's purpose: every piece of colony work is offered under a root goal (a craft at a station, a build site, a storage container), and the haul's own label already reads it (`Fetching {item} for crafting`, `Stocking {item} into storage`). So the row a task falls under is decided by data the task already carries, plus what the goal's station or recipe is tagged as. A cooking station's craft, and every haul and cut whose root is that craft, land under Cooking.
+Rows are organised by **purpose**, what the work is for, not by the motion it involves. Bringing ingredients to a stove is under Cooking, filling feed troughs is under Animals, fetching and shelving books is under Research. Making something sits under the craft it is: animal feed is cooked, so making it is under Cooking, while carrying it to the troughs is under Animals. The top-level Hauling category holds general hauling (stocking storage, clearing loose items) and supplying build sites: building is the colony's, not one trade's, so carrying its materials is hauling, and Construction keeps only the building itself. The sim already knows each task's purpose: every piece of colony work is offered under a root goal (a craft at a station, a build site, a storage container), and the haul's own label already reads it (`Fetching {item} for crafting`, `Stocking {item} into storage`). So the row a task falls under is decided by data the task already carries, plus what the goal's station or recipe is tagged as. A cooking station's craft, and every haul and cut whose root is that craft, land under Cooking.
 
 Each row appears once. Search finds a row wherever it is in the tree, so typing "haul" lists every hauling row, Supply stoves and Fill feed troughs included.
 
@@ -73,7 +73,6 @@ Crafting
 Construction
   Build
     Foundations, Walls, Furniture install
-  Supply build sites
   Deconstruct
   Repair
 Gathering
@@ -83,6 +82,7 @@ Research
   Shelve and fetch books
 Hauling
   Stock storage
+  Supply build sites
   Clear loose items
 Cleaning
   Indoors, Outdoors
