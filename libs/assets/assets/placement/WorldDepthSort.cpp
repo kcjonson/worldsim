@@ -99,14 +99,24 @@ namespace assets {
 		return chunk;
 	}
 
+	namespace {
+		VisibleBounds moved(const VisibleBounds& box, glm::vec2 by) {
+			return {box.minX + by.x, box.maxX + by.x, box.minY + by.y, box.maxY + by.y};
+		}
+	} // namespace
+
 	void WorldDepthGather::gather(const RenderContext& ctx, std::span<const std::span<const Upright>> wallStretches, std::vector<DepthSortItem>& out) {
 		out.clear();
 		++frame;
 		// Padded by the farthest any template draws from its origin: statics and dynamic entities
 		// are culled by origin against this rect.
 		const float			reachMargin = entityCullMarginMeters(AssetRegistry::Get().maxReachMeters());
-		const VisibleBounds view =
-			computeVisibleBounds(ctx.camera, ctx.viewportWidth, ctx.viewportHeight, ctx.pixelsPerMeter, reachMargin);
+		const VisibleBounds frameView = ctx.frame.visible(reachMargin);
+
+		// The statics are in the play frame until their lists move to their chunks (world-coordinates.md 13, step 7):
+		// culled where they are measured, and merged by their key in the render frame.
+		const glm::vec2		staticOrigin = ctx.frame.playOrigin();
+		const VisibleBounds view = moved(frameView, -staticOrigin);
 
 		// Visible statics: each chunk's sorted list, culled by origin, so each chunk's stretch
 		// of out is already in order. Only tall occluders join the sorted stream (short flora is
@@ -131,13 +141,14 @@ namespace assets {
 			// An upright draws within the reach of its origin, so it can show when its origin is within
 			// the reach of what the bound holds.
 			const std::optional<VisibleBounds> shown = ctx.drawBound.within(
-				{std::max(view.minX, chunk.min.x), std::min(view.maxX, chunk.max.x), std::max(view.minY, chunk.min.y), std::min(view.maxY, chunk.max.y)},
+				moved({std::max(view.minX, chunk.min.x), std::min(view.maxX, chunk.max.x), std::max(view.minY, chunk.min.y), std::min(view.maxY, chunk.max.y)},
+					  staticOrigin),
 				reachMargin
 			);
 			if (!shown.has_value()) {
 				continue;
 			}
-			const VisibleBounds& vis = *shown;
+			const VisibleBounds vis = moved(*shown, -staticOrigin);
 			// A static in view has its anchorY within anchorReach of the view's rows, and the list
 			// is sorted by anchorY, so only that stretch of it is culled. The meter of slack covers
 			// rounding in anchorReach.
@@ -150,7 +161,7 @@ namespace assets {
 			 });
 			for (auto s = first; s != last; ++s) {
 				if (s->position.x >= vis.minX && s->position.x <= vis.maxX && s->position.y >= vis.minY && s->position.y <= vis.maxY) {
-					out.push_back({s->anchorY, &*s});
+					out.push_back({s->anchorY + staticOrigin.y, &*s, staticOrigin});
 				}
 			}
 			segmentEnds.push_back(out.size());
@@ -184,13 +195,14 @@ namespace assets {
 		// dynamic entities. The stretches are merged among themselves first, so the walls are one stretch of
 		// the stream however many graphs are in view.
 		stripUprights = 0;
-		const size_t wallSegment = segmentEnds.size();
+		const glm::vec2 wallOrigin = ctx.frame.playOrigin(); // walls are in the play frame until their views move
+		const size_t	wallSegment = segmentEnds.size();
 		for (const std::span<const Upright>& stretch : wallStretches) {
 			if (stretch.empty()) {
 				continue;
 			}
 			for (const Upright& strip : stretch) {
-				out.push_back({strip.anchorY, &strip});
+				out.push_back({strip.anchorY + wallOrigin.y, &strip, wallOrigin});
 			}
 			stripUprights += static_cast<uint32_t>(stretch.size());
 			segmentEnds.push_back(out.size());
@@ -202,9 +214,9 @@ namespace assets {
 		// of equal anchorY.
 		const size_t staticCount = out.size();
 		dynamics.clear();
-		const std::optional<VisibleBounds> shown = ctx.drawBound.within(view, reachMargin);
+		const std::optional<VisibleBounds> shown = ctx.drawBound.within(frameView, reachMargin);
 		if (ctx.dynamicEntities != nullptr && shown.has_value()) {
-			const VisibleBounds& vis = *shown;
+			const VisibleBounds vis = moved(*shown, -ctx.dynamicOrigin);
 			for (const auto& entity : *ctx.dynamicEntities) {
 				if (entity.position.x < vis.minX || entity.position.x > vis.maxX || entity.position.y < vis.minY ||
 					entity.position.y > vis.maxY) {
@@ -215,7 +227,7 @@ namespace assets {
 			}
 		}
 		for (const Upright& dynamic : dynamics) {
-			out.push_back({dynamic.anchorY, &dynamic});
+			out.push_back({dynamic.anchorY + ctx.dynamicOrigin.y, &dynamic, ctx.dynamicOrigin});
 		}
 		const auto dynamicBegin = out.begin() + static_cast<std::ptrdiff_t>(staticCount);
 		std::stable_sort(dynamicBegin, out.end(), byAnchor);

@@ -151,7 +151,7 @@ namespace {
 		ValidationCode wall(const std::array<Vec2i64, 2>& ends, const std::string& preset, FoundationId host, bool build = true) {
 			const ConstructionValidator	   validator(ConstructionRegistry::Get().constraints(), world);
 			const assets::ThicknessPreset* thickness = ConstructionRegistry::Get().getThicknessPreset("Wood", preset);
-			const ValidationResult		   verdict = validator.validateWallSegment(toMeters(ends[0]), toMeters(ends[1]), *thickness, host);
+			const ValidationResult		   verdict = validator.validateWallSegment(ends[0], ends[1], *thickness, host);
 			if (!verdict.ok()) {
 				return verdict.code;
 			}
@@ -163,10 +163,6 @@ namespace {
 				}
 			}
 			return ValidationCode::Ok;
-		}
-
-		static ::cedar::Vec2 toMeters(const Vec2i64& point) {
-			return {static_cast<float>(static_cast<double>(point.x) / 1000.0), static_cast<float>(static_cast<double>(point.y) / 1000.0)};
 		}
 
 		// Walls both foundations of the pair; every wall must be accepted.

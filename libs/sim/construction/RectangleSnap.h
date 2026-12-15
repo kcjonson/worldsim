@@ -12,6 +12,7 @@
 
 #include "ConstructionWorld.h"
 #include "DrawingAids.h"
+#include "ToolFrame.h"
 
 #include <cedar/math/Types.h>
 #include <polygon/Polygon.h>
@@ -33,33 +34,35 @@ namespace construction {
 	};
 
 	struct RectangleCornerSnap {
-		::cedar::Vec2 point{0.0F, 0.0F};
-		RectangleSnapKind  kind = RectangleSnapKind::None;
+		::cedar::Vec2	  point{0.0F, 0.0F}; // `placed` in frame metres, for the preview
+		RectangleSnapKind kind = RectangleSnapKind::None;
+		// The stored millimetre point a click places, built from the stored geometry it snapped to (a corner,
+		// an edge's start plus the rounded foot, the first corner plus the rounded sides), so the same in every frame.
+		geometry::Vec2i64 placed;
 	};
 
 	/// Snaps one corner of the rectangle. The radii and the length increment come from
 	/// `snapping`; rounding follows `aids.roundLengths`. `firstCorner` is the corner already
-	/// placed, from which the second corner's sides round; none while placing the first.
+	/// placed (a millimetre point), from which the second corner's sides round; none while placing the first.
 	[[nodiscard]] RectangleCornerSnap snapRectangleCorner(
 		const ConstructionWorld&		  world,
+		const ToolFrame&				  frame,
 		const assets::SnappingConfig&	  snapping,
 		const DrawingAids&				  aids,
 		::cedar::Vec2				  cursor,
-		std::optional<::cedar::Vec2> firstCorner,
+		std::optional<geometry::Vec2i64>  firstCorner,
 		bool							  freeform
 	);
 
 	struct RectangleShape {
-		geometry::Ring ring;				 // (left, bottom) first, counter-clockwise, millimetres
+		geometry::Ring ring;				 // (left, bottom) first, counter-clockwise, stored millimetres
 		float		   widthMeters = 0.0F;	 // along x
 		float		   depthMeters = 0.0F;	 // along y
 		std::string	   label;				 // "4 m x 3 m"
 	};
 
-	/// The axis-aligned rectangle spanned by two corners (world metres), or nothing when
-	/// either side is not longer than 1 mm. The label rounds each side to the millimetre
-	/// and prints it without trailing zeros.
-	[[nodiscard]] std::optional<RectangleShape>
-	rectangleFromCorners(::cedar::Vec2 firstCorner, ::cedar::Vec2 secondCorner);
+	/// The axis-aligned rectangle spanned by two corners (stored millimetres), or nothing when
+	/// either side is not longer than 1 mm. The label prints each side without trailing zeros.
+	[[nodiscard]] std::optional<RectangleShape> rectangleFromCorners(const geometry::Vec2i64& firstCorner, const geometry::Vec2i64& secondCorner);
 
 } // namespace construction

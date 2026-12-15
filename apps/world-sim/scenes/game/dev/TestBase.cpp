@@ -75,6 +75,16 @@ namespace world_sim {
 			return "building " + std::to_string(building.rank) + " at (" + std::to_string(building.centre.x) + ", " + std::to_string(building.centre.y) + ")";
 		}
 
+
+		// Play-frame metres as the play-frame millimetres construction stores.
+		geometry::Ring millimetersOf(const std::vector<cedar::Vec2>& ring) {
+			geometry::Ring millimeters;
+			millimeters.reserve(ring.size());
+			for (const cedar::Vec2 point : ring) {
+				millimeters.push_back(geometry::quantize(point));
+			}
+			return millimeters;
+		}
 	} // namespace
 
 	std::vector<cedar::Vec2> testBaseCells(cedar::Vec2 at, int count) {
@@ -128,7 +138,7 @@ namespace world_sim {
 			if (reason.empty()) {
 				if (const std::string material = foundationMaterialRefusal("Wood"); !material.empty()) {
 					reason = "foundation: " + material;
-				} else if (const construction::ValidationResult ring = validator.validateRing(building.footprint); !ring.ok()) {
+				} else if (const construction::ValidationResult ring = validator.validateRing(millimetersOf(building.footprint)); !ring.ok()) {
 					reason = "foundation: " + construction::validationReason(ring.code);
 				}
 			}

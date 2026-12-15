@@ -142,26 +142,27 @@ void GroundcoverRenderer::dropRemovedGroundcover(
 }
 
 void GroundcoverRenderer::render(const assets::RenderContext& ctx, RenderStats& stats) {
-	const float zoom = ctx.camera.zoom();
-	const float ppm = ctx.pixelsPerMeter;
-
 	// Zoom LOD: a tuft is kGroundcoverHeightM tall; below kGroundcoverLodCutoffPx on screen
 	// we skip the geometry entirely and let the grass tile texture carry it. Tunable.
-	const float bladeScreenPx = kGroundcoverHeightM * ppm * zoom;
+	const float bladeScreenPx = kGroundcoverHeightM * ctx.frame.scale();
 	const float lodAlpha = std::clamp((bladeScreenPx - kGroundcoverLodCutoffPx) / kGroundcoverLodCutoffPx, 0.0F, 1.0F);
 	if (lodAlpha <= 0.0F) {
 		return;
 	}
 
-	const float			camX = ctx.camera.position().x;
-	const float			camY = ctx.camera.position().y;
-	const assets::VisibleBounds vis = assets::computeVisibleBounds(ctx.camera, ctx.viewportWidth, ctx.viewportHeight, ppm);
+	// The instance lists are in the play frame until they move to their own chunks (world-coordinates.md 13, step 7):
+	// culled where they are measured, and drawn with the camera shifted to there.
+	const glm::vec2				listOrigin = ctx.frame.playOrigin();
+	const assets::VisibleBounds frameView = ctx.frame.visible(assets::kMinCullMarginMeters);
+	const assets::VisibleBounds vis{
+		frameView.minX - listOrigin.x, frameView.maxX - listOrigin.x, frameView.minY - listOrigin.y, frameView.maxY - listOrigin.y
+	};
 
 	// Full-size clumps at rest, no interaction deform yet (cursor radius 0)
 	setGroundcoverUniforms({.enabled = 1, .openness = 1.0F, .reach = kGroundcoverReachM, .cursorRadius = 0.0F});
 	cedar::Primitives::setBakedAlpha(lodAlpha);
 
-	const cedar::Primitives::WorldCamera camera{.position = {camX, camY}, .zoom = zoom, .pixelsPerMeter = ppm};
+	const cedar::Primitives::WorldCamera camera = ctx.frame.cameraFrom(listOrigin);
 	for (const auto& coord : ctx.processedChunks) {
 		auto& cache = m_groundcoverChunkCache[coord];
 		cache.lastAccessFrame = ctx.frameCounter;
@@ -171,7 +172,10 @@ void GroundcoverRenderer::render(const assets::RenderContext& ctx, RenderStats& 
 			dropRemovedGroundcover(ctx.executor, coord, cache);
 		}
 		if (cache.maxX < vis.minX || cache.minX > vis.maxX || cache.maxY < vis.minY || cache.minY > vis.maxY ||
-			!ctx.drawBound.meets({cache.minX, cache.maxX, cache.minY, cache.maxY}, std::max(kGroundcoverReachM, assets::kMinCullMarginMeters))) {
+			!ctx.drawBound.meets(
+				{cache.minX + listOrigin.x, cache.maxX + listOrigin.x, cache.minY + listOrigin.y, cache.maxY + listOrigin.y},
+				std::max(kGroundcoverReachM, assets::kMinCullMarginMeters)
+			)) {
 			continue;
 		}
 		for (auto& [defName, buckets] : cache.byDef) {

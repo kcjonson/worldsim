@@ -8,6 +8,7 @@
 
 #include "assets/placement/DrawBound.h"
 #include "assets/placement/PlacementExecutor.h"
+#include "assets/placement/RenderFrame.h"
 #include "world/camera/WorldCamera.h"
 #include "world/chunk/ChunkCoordinate.h"
 
@@ -23,13 +24,12 @@ struct RenderContext {
 	const assets::PlacementExecutor&		   executor;
 	const std::unordered_set<world::ChunkCoordinate>& processedChunks;
 	const std::vector<assets::PlacedEntity>*   dynamicEntities; // may be null
-	const world::WorldCamera&						   camera;
-	int										   viewportWidth = 0;
-	int										   viewportHeight = 0;
-	float									   pixelsPerMeter = 16.0F;
+	const RenderFrame&						   frame;
 	uint64_t								   frameCounter = 0;
-	// What the frame can show: every path culls against it as it culls against the view.
+	// What the frame can show, in the render frame: every path culls against it as it culls against the view.
 	const DrawBound&						   drawBound;
+	// Where the dynamic entities' positions are measured from, in the render frame.
+	glm::vec2								   dynamicOrigin{0.0F, 0.0F};
 };
 
 /// The least a visible rect is padded by, so an entity straddling the screen edge isn't culled.
