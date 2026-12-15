@@ -647,7 +647,7 @@ TEST_F(VisionSystemTest, LeadHoldsUnderFrameTimeJitter) {
 	sys.setConstructionWorld(&cw);
 	sys.setUpdateInterval(1);
 	const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
-	world.addComponent<MovementTarget>(observer, MovementTarget{.target = {5.0F, 0.0F}, .speed = 2.0F, .active = false});
+	world.addComponent<MovementTarget>(observer, MovementTarget{.target = playFramePoint(glm::vec2{5.0F, 0.0F}), .speed = 2.0F, .active = false});
 	constexpr std::array kFrames = {0.0121F, 0.0166F, 0.0213F, 0.0333F, 0.0158F};
 	for (int pass = 0; pass < 20; ++pass) {
 		sys.update(kFrames[static_cast<std::size_t>(pass) % kFrames.size()]);
@@ -710,7 +710,7 @@ TEST_F(VisionSystemTest, LeadJitterAcrossAStepBoundaryRebuildsNone) {
 	sys.setConstructionWorld(&cw);
 	sys.setUpdateInterval(1);
 	const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
-	world.addComponent<MovementTarget>(observer, MovementTarget{.target = {5.0F, 0.0F}, .speed = 2.0F, .active = true});
+	world.addComponent<MovementTarget>(observer, MovementTarget{.target = playFramePoint(glm::vec2{5.0F, 0.0F}), .speed = 2.0F, .active = true});
 	for (int pass = 0; pass < 20; ++pass) {
 		ecs::setPosition(world, observer, glm::vec2{0.1F * static_cast<float>(pass), 0.0F});
 		sys.update(pass % 2 == 0 ? 0.049F : 0.051F);
@@ -740,7 +740,7 @@ TEST_F(VisionSystemTest, HitchFrameLeadIsGoneAtTheNextStepBuild) {
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setUpdateInterval(1);
 	const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
-	world.addComponent<MovementTarget>(observer, MovementTarget{.target = {50.0F, 0.0F}, .speed = 2.0F, .active = true});
+	world.addComponent<MovementTarget>(observer, MovementTarget{.target = playFramePoint(glm::vec2{50.0F, 0.0F}), .speed = 2.0F, .active = true});
 	std::vector<int>		  builtAt;
 	std::vector<std::int64_t> leads;
 	for (int pass = 0; pass < 24; ++pass) {
@@ -762,7 +762,7 @@ TEST_F(VisionSystemTest, TenTimesLeadIsGoneAtTheNextStepBuildAtOneTimes) {
 	VisionSystem& sys  = world.registerSystem<VisionSystem>();
 	sys.setUpdateInterval(1);
 	const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
-	world.addComponent<MovementTarget>(observer, MovementTarget{.target = {50.0F, 0.0F}, .speed = 2.0F, .active = true});
+	world.addComponent<MovementTarget>(observer, MovementTarget{.target = playFramePoint(glm::vec2{50.0F, 0.0F}), .speed = 2.0F, .active = true});
 	const float		 oneTimes = time.speedScale();
 	std::vector<int> builtAt;
 	for (int pass = 0; pass < 14; ++pass) {
@@ -787,7 +787,7 @@ TEST_F(VisionSystemTest, WalkingAgainAfterStandingStoresAFreshWalkersLead) {
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setUpdateInterval(1);
 	const EntityID walker = spawnObserver(world, {0.0F, 0.0F});
-	world.addComponent<MovementTarget>(walker, MovementTarget{.target = {50.0F, 0.0F}, .speed = 2.0F, .active = true});
+	world.addComponent<MovementTarget>(walker, MovementTarget{.target = playFramePoint(glm::vec2{50.0F, 0.0F}), .speed = 2.0F, .active = true});
 	walkPass(world, sys, walker, 0.0F, 0.0163F);
 	ASSERT_TRUE(walkPass(world, sys, walker, 0.1F, 0.29F)) << "the hitch";
 	ASSERT_EQ(sys.sightBodies(walker)->reachLeadMm, 1200);
@@ -802,7 +802,7 @@ TEST_F(VisionSystemTest, WalkingAgainAfterStandingStoresAFreshWalkersLead) {
 	}
 
 	const EntityID fresh = spawnObserver(world, {500.0F, 0.0F});
-	world.addComponent<MovementTarget>(fresh, MovementTarget{.target = {550.0F, 0.0F}, .speed = 2.0F, .active = true});
+	world.addComponent<MovementTarget>(fresh, MovementTarget{.target = playFramePoint(glm::vec2{550.0F, 0.0F}), .speed = 2.0F, .active = true});
 	sys.update(0.0163F);
 	EXPECT_EQ(sys.sightBodies(walker)->reachLeadMm, sys.sightBodies(fresh)->reachLeadMm);
 	EXPECT_EQ(sys.sightBodies(walker)->reachLeadMm, kWalkingLeadMm);

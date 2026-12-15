@@ -8,6 +8,8 @@
 
 #include <world/coordinates/WorldPoint.h>
 
+#include <core/Vec2i64.h>
+
 #include <glm/vec2.hpp>
 
 #include <optional>
@@ -16,8 +18,10 @@ namespace ecs {
 
 	class World;
 
-	// The play frame: float metres from the landing, which is the landing-laid sheet's zero.
+	// The play frame: float metres from the landing, which is the landing-laid sheet's zero, and the integer
+	// millimetres construction holds, measured from the same zero.
 	[[nodiscard]] world::WorldPoint playFramePoint(glm::vec2 meters);
+	[[nodiscard]] world::WorldPoint playFramePoint(geometry::Vec2i64 millimeters);
 	[[nodiscard]] glm::vec2			playFrameMeters(world::WorldPoint point);
 
 	// Sets the entity's Location and, in the same call, its Position to the Location's play-frame value, adding

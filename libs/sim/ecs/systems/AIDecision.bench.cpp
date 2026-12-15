@@ -555,7 +555,7 @@ namespace {
 				const ecs::EntityID e = world.createEntity();
 				ecs::setPosition(world, e, home);
 				world.addComponent<ecs::Velocity>(e, ecs::Velocity{{0.0F, 0.0F}});
-				world.addComponent<ecs::MovementTarget>(e, ecs::MovementTarget{{0.0F, 0.0F}, 2.0F, false});
+				world.addComponent<ecs::MovementTarget>(e, ecs::MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 				world.addComponent<ecs::NeedsComponent>(e, ecs::testing::shippedNeeds());
 				world.addComponent<ecs::Memory>(e, trees);
 				world.addComponent<ecs::Inventory>(e, ecs::Inventory::createForColonist());

@@ -218,7 +218,7 @@ namespace ecs::test {
 			ecs::setPosition(*world, entity, position);
 			world->addComponent<AgentRadius>(entity, AgentRadius{});
 			world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-			world->addComponent<MovementTarget>(entity, MovementTarget{{0.0F, 0.0F}, 2.0F, false});
+			world->addComponent<MovementTarget>(entity, MovementTarget{playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 			world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 			world->addComponent<Memory>(entity, Memory{});
 			world->addComponent<Inventory>(entity, Inventory::createForColonist());
@@ -1174,8 +1174,8 @@ namespace ecs::test {
 
 		EXPECT_EQ(task->state, TaskState::Moving);
 		EXPECT_TRUE(movementTarget->active);
-		EXPECT_FLOAT_EQ(movementTarget->target.x, task->targetPosition.x);
-		EXPECT_FLOAT_EQ(movementTarget->target.y, task->targetPosition.y);
+		EXPECT_FLOAT_EQ(playFrameMeters(movementTarget->target).x, task->targetPosition.x);
+		EXPECT_FLOAT_EQ(playFrameMeters(movementTarget->target).y, task->targetPosition.y);
 	}
 
 	TEST_F(AIDecisionSystemTest, MovementTargetDeactivatedForArrivedTask) {
@@ -3231,7 +3231,7 @@ namespace ecs::test {
 			ecs::setPosition(*world, entity, position);
 			world->addComponent<AgentRadius>(entity, AgentRadius{});
 			world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-			world->addComponent<MovementTarget>(entity, MovementTarget{{0.0F, 0.0F}, 2.0F, false});
+			world->addComponent<MovementTarget>(entity, MovementTarget{playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 			world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 			world->addComponent<Memory>(entity, Memory{});
 			world->addComponent<Inventory>(entity, Inventory::createForColonist());
@@ -4713,8 +4713,8 @@ namespace ecs::test {
 		auto* movementTarget = world->getComponent<MovementTarget>(colonist);
 		ASSERT_NE(movementTarget, nullptr);
 		EXPECT_TRUE(movementTarget->active);
-		EXPECT_FLOAT_EQ(movementTarget->target.x, goal.x);
-		EXPECT_FLOAT_EQ(movementTarget->target.y, goal.y);
+		EXPECT_FLOAT_EQ(playFrameMeters(movementTarget->target).x, goal.x);
+		EXPECT_FLOAT_EQ(playFrameMeters(movementTarget->target).y, goal.y);
 
 		// The control gate preserves the player order: a tick doesn't re-select it away.
 		world->update(0.016F);
@@ -5215,7 +5215,7 @@ namespace ecs::test {
 		const auto* navPath = world->getComponent<NavPath>(colonist);
 		ASSERT_NE(navPath, nullptr) << "no route was ever attached";
 		ASSERT_FALSE(navPath->waypoints.empty());
-		EXPECT_LT(glm::distance(navPath->waypoints.back(), bush), 0.5F) << "the route ends at the bush";
+		EXPECT_LT(glm::distance(playFrameMeters(navPath->waypoints.back()), bush), 0.5F) << "the route ends at the bush";
 
 		for (int i = 0; i < 5; ++i) {
 			world->update(kTick);
@@ -5251,7 +5251,7 @@ namespace ecs::test {
 		EXPECT_EQ(task->routeTicket, 0U);
 		EXPECT_EQ(task->navState, NavState::Traveling);
 		const NavPath* route = world->getComponent<NavPath>(colonist);
-		EXPECT_LT(glm::distance(route->waypoints.front(), kStart), 0.01F) << "the route starts where he stood";
+		EXPECT_LT(glm::distance(playFrameMeters(route->waypoints.front()), kStart), 0.01F) << "the route starts where he stood";
 
 		for (int i = 0; i < 200 && glm::distance(at, kWater) > 1.0F; ++i) {
 			world->update(kTick);
@@ -5313,7 +5313,7 @@ namespace ecs::test {
 			world->update(kTick);
 		}
 		ASSERT_TRUE(followingRoute(colonist));
-		EXPECT_LT(glm::distance(world->getComponent<NavPath>(colonist)->waypoints.back(), kSecond), 0.01F);
+		EXPECT_LT(glm::distance(playFrameMeters(world->getComponent<NavPath>(colonist)->waypoints.back()), kSecond), 0.01F);
 		EXPECT_EQ(nav->routeStats().requests - before.requests, 2U);
 		EXPECT_EQ(nav->routeStats().answered - before.answered, 1U) << "the replaced order was answered too";
 		EXPECT_FALSE(nav->takeRouteAnswer(first).has_value()) << "the replaced order's ticket is still out";
@@ -5368,7 +5368,7 @@ namespace ecs::test {
 			world->update(kTick);
 		}
 		ASSERT_TRUE(followingRoute(colonist)) << "no route after the ticket was dropped";
-		EXPECT_LT(glm::distance(world->getComponent<NavPath>(colonist)->waypoints.back(), kGoal), 0.01F);
+		EXPECT_LT(glm::distance(playFrameMeters(world->getComponent<NavPath>(colonist)->waypoints.back()), kGoal), 0.01F);
 	}
 
 	// An answer is applied only to the target it was asked for: the target moved on while the ticket was
@@ -5384,14 +5384,14 @@ namespace ecs::test {
 		ASSERT_TRUE(ai.issuePlayerMoveOrder(colonist, kOld).has_value());
 		ASSERT_NE(getTask(colonist)->routeTicket, 0U);
 		getTask(colonist)->targetPosition	 = kNew;
-		getMovementTarget(colonist)->target = kNew;
+		getMovementTarget(colonist)->target = playFramePoint(kNew);
 
 		bool routed = false;
 		for (int i = 0; i < 2 * kRouteAnswerTicks && !routed; ++i) {
 			world->update(kTick);
 			if (followingRoute(colonist)) {
 				routed = true;
-				EXPECT_LT(glm::distance(world->getComponent<NavPath>(colonist)->waypoints.back(), kNew), 0.01F)
+				EXPECT_LT(glm::distance(playFrameMeters(world->getComponent<NavPath>(colonist)->waypoints.back()), kNew), 0.01F)
 					<< "a route to the target left behind was applied";
 			}
 		}
@@ -8043,7 +8043,7 @@ namespace ecs::test {
 			<< "no verdict on the door on the first update after both sides were lost";
 		const NavPath* route = world->getComponent<NavPath>(colonist);
 		const bool toTheOldSpot =
-			route != nullptr && route->valid && !route->waypoints.empty() && glm::distance(route->waypoints.back(), wasHeadingFor) < 0.1F;
+			route != nullptr && route->valid && !route->waypoints.empty() && glm::distance(playFrameMeters(route->waypoints.back()), wasHeadingFor) < 0.1F;
 		EXPECT_FALSE(toTheOldSpot) << "he was routed to the spot he can no longer stand on";
 		EXPECT_FLOAT_EQ(world->getComponent<StructureBlueprint>(site)->workDone, 0.0F);
 	}
@@ -10848,9 +10848,9 @@ namespace ecs::test {
 			}
 			const NavPath* route = world->getComponent<NavPath>(colonist);
 			if (nav->routeStats().answered != answeredBefore && route != nullptr && route->valid && route->waypoints.size() >= 2) {
-				backward += route->waypoints[1].x < at.x - 0.1F ? 1 : 0;
+				backward += playFrameMeters(route->waypoints[1]).x < at.x - 0.1F ? 1 : 0;
 				// It starts where he stood when it landed, a tick's stride behind him now (2 m/s).
-				EXPECT_LE(glm::distance(route->waypoints.front(), at), 2.0F * kTick + 0.01F) << "the new route doesn't start where he stands";
+				EXPECT_LE(glm::distance(playFrameMeters(route->waypoints.front()), at), 2.0F * kTick + 0.01F) << "the new route doesn't start where he stands";
 			}
 		}
 		EXPECT_TRUE(wallsAt.empty());
@@ -12325,7 +12325,7 @@ namespace ecs::test {
 		ASSERT_TRUE(wandering(colonist));
 		task.targetPosition = kAgainstFace;
 		task.obstructedTarget.reset();
-		getMovementTarget(colonist)->target = kAgainstFace;
+		getMovementTarget(colonist)->target = playFramePoint(kAgainstFace);
 		world->getComponent<NavPath>(colonist)->valid = false;
 
 		// Arriving ends the wander's walk in the same update; a failed route would end it with no known way first.
@@ -12339,7 +12339,7 @@ namespace ecs::test {
 		ASSERT_FALSE(failed) << "no known way to where his disc fits beside the point";
 		ASSERT_TRUE(arrived) << "held short of the point, the wander never ended";
 		const glm::vec2 at = world->getComponent<Position>(colonist)->value;
-		EXPECT_LT(glm::distance(at, getMovementTarget(colonist)->target), 0.1F) << "the movement arrived at its stand point";
+		EXPECT_LT(glm::distance(at, playFrameMeters(getMovementTarget(colonist)->target)), 0.1F) << "the movement arrived at its stand point";
 		EXPECT_LT(glm::distance(at, kAgainstFace), 2.0F * 0.3F) << "beside the point";
 		EXPECT_GE(kWallFace - at.y, 0.3F - 0.01F) << "his disc clear of the wall";
 	}
