@@ -11,6 +11,7 @@
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/chunk/ChunkSampleResult.h>
 #include <world/coordinates/Nanometers.h>
+#include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <glm/vec2.hpp>
@@ -106,7 +107,7 @@ namespace assets {
 	}
 
 	ChunkPlacementResult
-	PlacementExecutor::processChunk(const ChunkPlacementContext& context, const IAdjacentChunkProvider* adjacentProvider) {
+	PlacementExecutor::processChunk(const ChunkPlacementContext& context) {
 		ChunkPlacementResult result;
 		result.coord = context.coord;
 
@@ -115,7 +116,7 @@ namespace assets {
 			return result;
 		}
 
-		AsyncChunkPlacementResult placed = computeChunkEntities(context, adjacentProvider);
+		AsyncChunkPlacementResult placed = computeChunkEntities(context);
 		result.entities = placed.entities;
 		result.entitiesPlaced = placed.entitiesPlaced;
 		storeChunkResult(std::move(placed));
@@ -134,7 +135,6 @@ namespace assets {
 		const std::string&			  defName,
 		const ChunkPlacementContext&  context,
 		SpatialIndex&				  chunkIndex,
-		const IAdjacentChunkProvider* adjacentProvider,
 		std::mt19937&				  rng,
 		CrownRadii&					  crowns,
 		std::vector<PlacedEntity>&	  outEntities
@@ -368,7 +368,7 @@ namespace assets {
 							}
 
 							// Check relationship modifiers for this position
-							float modifier = calculateRelationshipModifier(*def, position, chunkIndex, adjacentProvider);
+							float modifier = calculateRelationshipModifier(*def, position, chunkIndex);
 							if (modifier <= 0.0F) {
 								continue;
 							}
@@ -420,7 +420,7 @@ namespace assets {
 						}
 
 						// Relationship modifiers (cross-species avoidance/affinity).
-						float modifier = calculateRelationshipModifier(*def, position, chunkIndex, adjacentProvider);
+						float modifier = calculateRelationshipModifier(*def, position, chunkIndex);
 						if (modifier <= 0.0F) {
 							break;
 						}
@@ -449,7 +449,7 @@ namespace assets {
 						}
 
 						// Check relationship modifiers
-						float modifier = calculateRelationshipModifier(*def, position, chunkIndex, adjacentProvider);
+						float modifier = calculateRelationshipModifier(*def, position, chunkIndex);
 						if (modifier <= 0.0F) {
 							continue;
 						}
@@ -476,15 +476,14 @@ namespace assets {
 	float PlacementExecutor::calculateRelationshipModifier(
 		const AssetDefinition&		  def,
 		glm::vec2					  position,
-		const SpatialIndex&			  chunkIndex,
-		const IAdjacentChunkProvider* adjacentProvider
+		const SpatialIndex&			  chunkIndex
 	) const {
 		float modifier = 1.0F;
 
 		for (const auto& rel : def.placement.relationships) {
 			switch (rel.kind) {
 				case RelationshipKind::Requires: {
-					if (!isRequirementSatisfied(rel, def.defName, position, chunkIndex, adjacentProvider)) {
+					if (!isRequirementSatisfied(rel, def.defName, position, chunkIndex)) {
 						return 0.0F; // Hard requirement not met
 					}
 					break;
@@ -495,15 +494,15 @@ namespace assets {
 					bool hasNearby = false;
 					switch (rel.target.type) {
 						case EntityRef::Type::DefName:
-							hasNearby = hasNearbyAcrossChunks(position, rel.distance, rel.target.value, chunkIndex, adjacentProvider);
+							hasNearby = chunkIndex.hasNearby(position, rel.distance, rel.target.value);
 							break;
 						case EntityRef::Type::Group: {
 							auto members = getGroupMembersSet(rel.target.value);
-							hasNearby = hasNearbyGroupAcrossChunks(position, rel.distance, members, chunkIndex, adjacentProvider);
+							hasNearby = chunkIndex.hasNearbyGroup(position, rel.distance, members);
 							break;
 						}
 						case EntityRef::Type::Same:
-							hasNearby = hasNearbyAcrossChunks(position, rel.distance, def.defName, chunkIndex, adjacentProvider);
+							hasNearby = chunkIndex.hasNearby(position, rel.distance, def.defName);
 							break;
 					}
 
@@ -518,15 +517,15 @@ namespace assets {
 					bool hasNearby = false;
 					switch (rel.target.type) {
 						case EntityRef::Type::DefName:
-							hasNearby = hasNearbyAcrossChunks(position, rel.distance, rel.target.value, chunkIndex, adjacentProvider);
+							hasNearby = chunkIndex.hasNearby(position, rel.distance, rel.target.value);
 							break;
 						case EntityRef::Type::Group: {
 							auto members = getGroupMembersSet(rel.target.value);
-							hasNearby = hasNearbyGroupAcrossChunks(position, rel.distance, members, chunkIndex, adjacentProvider);
+							hasNearby = chunkIndex.hasNearbyGroup(position, rel.distance, members);
 							break;
 						}
 						case EntityRef::Type::Same:
-							hasNearby = hasNearbyAcrossChunks(position, rel.distance, def.defName, chunkIndex, adjacentProvider);
+							hasNearby = chunkIndex.hasNearby(position, rel.distance, def.defName);
 							break;
 					}
 
@@ -545,20 +544,19 @@ namespace assets {
 		const PlacementRelationship&  rel,
 		const std::string&			  defName,
 		glm::vec2					  position,
-		const SpatialIndex&			  chunkIndex,
-		const IAdjacentChunkProvider* adjacentProvider
+		const SpatialIndex&			  chunkIndex
 	) const {
 		switch (rel.target.type) {
 			case EntityRef::Type::DefName:
-				return hasNearbyAcrossChunks(position, rel.distance, rel.target.value, chunkIndex, adjacentProvider);
+				return chunkIndex.hasNearby(position, rel.distance, rel.target.value);
 
 			case EntityRef::Type::Group: {
 				auto members = getGroupMembersSet(rel.target.value);
-				return hasNearbyGroupAcrossChunks(position, rel.distance, members, chunkIndex, adjacentProvider);
+				return chunkIndex.hasNearbyGroup(position, rel.distance, members);
 			}
 
 			case EntityRef::Type::Same:
-				return hasNearbyAcrossChunks(position, rel.distance, defName, chunkIndex, adjacentProvider);
+				return chunkIndex.hasNearby(position, rel.distance, defName);
 		}
 
 		return false;
@@ -569,86 +567,36 @@ namespace assets {
 		return {members.begin(), members.end()};
 	}
 
-	bool PlacementExecutor::hasNearbyAcrossChunks(
-		glm::vec2					  position,
-		float						  radius,
-		const std::string&			  defName,
-		const SpatialIndex&			  chunkIndex,
-		const IAdjacentChunkProvider* adjacentProvider
-	) const {
-		// First check current chunk
-		if (chunkIndex.hasNearby(position, radius, defName)) {
-			return true;
-		}
-
-		// Check adjacent chunks if provider is available
-		if (adjacentProvider == nullptr) {
-			return false;
-		}
-
-		// Determine which adjacent chunks might contain entities within radius
-		world::ChunkCoordinate centerChunk = world::worldToChunk(world::WorldPosition{position.x, position.y});
-
-		// Check 3x3 grid of chunks around position
-		for (int dy = -1; dy <= 1; ++dy) {
-			for (int dx = -1; dx <= 1; ++dx) {
-				if (dx == 0 && dy == 0) {
-					continue; // Already checked
-				}
-
-				world::ChunkCoordinate adjacentCoord{centerChunk.x + dx, centerChunk.y + dy};
-				const SpatialIndex*	   adjacentIndex = adjacentProvider->getChunkIndex(adjacentCoord);
-				if (adjacentIndex != nullptr && adjacentIndex->hasNearby(position, radius, defName)) {
-					return true;
-				}
-			}
-		}
-
-		return false;
-	}
-
-	bool PlacementExecutor::hasNearbyGroupAcrossChunks(
-		glm::vec2							   position,
-		float								   radius,
-		const std::unordered_set<std::string>& defNames,
-		const SpatialIndex&					   chunkIndex,
-		const IAdjacentChunkProvider*		   adjacentProvider
-	) const {
-		// First check current chunk
-		if (chunkIndex.hasNearbyGroup(position, radius, defNames)) {
-			return true;
-		}
-
-		// Check adjacent chunks if provider is available
-		if (adjacentProvider == nullptr) {
-			return false;
-		}
-
-		world::ChunkCoordinate centerChunk = world::worldToChunk(world::WorldPosition{position.x, position.y});
-
-		for (int dy = -1; dy <= 1; ++dy) {
-			for (int dx = -1; dx <= 1; ++dx) {
-				if (dx == 0 && dy == 0) {
-					continue;
-				}
-
-				world::ChunkCoordinate adjacentCoord{centerChunk.x + dx, centerChunk.y + dy};
-				const SpatialIndex*	   adjacentIndex = adjacentProvider->getChunkIndex(adjacentCoord);
-				if (adjacentIndex != nullptr && adjacentIndex->hasNearbyGroup(position, radius, defNames)) {
-					return true;
-				}
-			}
-		}
-
-		return false;
-	}
-
 	const SpatialIndex* PlacementExecutor::getChunkIndex(world::ChunkCoordinate coord) const {
 		auto it = m_chunkIndices.find(coord);
 		if (it != m_chunkIndices.end()) {
 			return &it->second;
 		}
 		return nullptr;
+	}
+
+	std::vector<PlacementExecutor::PlacedHit> PlacementExecutor::placedNear(world::WorldPoint center, float radius) const {
+		std::vector<PlacedHit> hits;
+		for (const world::ChunkCoordinate& chunk : world::WorldGrid::active().chunksNear(center, radius)) {
+			if (const SpatialIndex* index = getChunkIndex(chunk)) {
+				for (const PlacedEntity* entity : index->queryRadius(center, radius)) {
+					hits.push_back({chunk, entity});
+				}
+			}
+		}
+		return hits;
+	}
+
+	std::vector<PlacementExecutor::PlacedHit> PlacementExecutor::placedIn(world::WorldPoint low, glm::vec2 size) const {
+		std::vector<PlacedHit> hits;
+		for (const world::ChunkCoordinate& chunk : world::WorldGrid::active().chunksCovering(low, size)) {
+			if (const SpatialIndex* index = getChunkIndex(chunk)) {
+				for (const PlacedEntity* entity : index->queryBox(low, size)) {
+					hits.push_back({chunk, entity});
+				}
+			}
+		}
+		return hits;
 	}
 
 	void PlacementExecutor::unloadChunk(world::ChunkCoordinate coord) {
@@ -662,7 +610,7 @@ namespace assets {
 	}
 
 	AsyncChunkPlacementResult
-	PlacementExecutor::computeChunkEntities(const ChunkPlacementContext& context, const IAdjacentChunkProvider* adjacentProvider) const {
+	PlacementExecutor::computeChunkEntities(const ChunkPlacementContext& context) const {
 		AsyncChunkPlacementResult result;
 		result.coord = context.coord;
 		result.worldSeed = context.worldSeed;
@@ -684,7 +632,7 @@ namespace assets {
 		// Process entity types in dependency order
 		CrownRadii crowns;
 		for (const auto& defName : m_spawnOrder) {
-			placeEntityType(defName, context, result.spatialIndex, adjacentProvider, rng, crowns, result.entities);
+			placeEntityType(defName, context, result.spatialIndex, rng, crowns, result.entities);
 		}
 
 		// After every roll, so what stands in the rest of the chunk does not depend on what was removed

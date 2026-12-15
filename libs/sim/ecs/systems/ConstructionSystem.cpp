@@ -26,6 +26,8 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <world/chunk/ChunkCoordinate.h>
+#include <world/coordinates/WorldGrid.h>
+#include <world/coordinates/WorldPoint.h>
 
 #include <cedar/utils/Log.h>
 
@@ -237,6 +239,15 @@ namespace ecs {
 		partsOpeningForRemoval.clear();
 	}
 
+	namespace {
+		// The chunks a play-frame box meets, from the grid. Sites hold play-frame bounds until construction holds
+		// points (world-coordinates.md 13, step 12).
+		std::vector<world::ChunkCoordinate> sweptChunks(glm::vec2 low, glm::vec2 high) {
+			const world::WorldPoint lowPoint = playFramePoint(low);
+			return world::WorldGrid::active().chunksCovering(lowPoint, world::offsetExact(lowPoint, playFramePoint(high)));
+		}
+	} // namespace
+
 	void ConstructionSystem::removeStaticsFromSites() {
 		if (m_placementExecutor == nullptr) {
 			return;
@@ -251,33 +262,28 @@ namespace ecs {
 		for (const FootprintBounds& site : m_sitesEnteringConstruction) {
 			const glm::vec2				 low = site.min - glm::vec2{reach, reach};
 			const glm::vec2				 high = site.max + glm::vec2{reach, reach};
-			const world::ChunkCoordinate first = world::worldToChunk({low.x, low.y});
-			const world::ChunkCoordinate last = world::worldToChunk({high.x, high.y});
-			for (int32_t cy = first.y; cy <= last.y; ++cy) {
-				for (int32_t cx = first.x; cx <= last.x; ++cx) {
-					const world::ChunkCoordinate coord{cx, cy};
-					const auto*					 chunkIndex = m_placementExecutor->getChunkIndex(coord);
-					if (chunkIndex == nullptr) {
+			for (const world::ChunkCoordinate& coord : sweptChunks(low, high)) {
+				const auto* chunkIndex = m_placementExecutor->getChunkIndex(coord);
+				if (chunkIndex == nullptr) {
+					continue;
+				}
+				// Copied out first: a removal moves the entities the query points at.
+				standing.clear();
+				for (const auto* placed : chunkIndex->queryRect(low.x, low.y, high.x, high.y)) {
+					if (site.overlappedBy(assetRegistry, *placed)) {
+						standing.push_back({placed->defName, placed->position});
+					}
+				}
+				for (const Standing& gone : standing) {
+					const auto* def = assetRegistry.getDefinition(gone.defName);
+					const bool	carried = def != nullptr && def->capabilities.carryable.has_value();
+					if (carried && !m_onDropResource) {
 						continue;
 					}
-					// Copied out first: a removal moves the entities the query points at.
-					standing.clear();
-					for (const auto* placed : chunkIndex->queryRect(low.x, low.y, high.x, high.y)) {
-						if (site.overlappedBy(assetRegistry, *placed)) {
-							standing.push_back({placed->defName, placed->position});
-						}
-					}
-					for (const Standing& gone : standing) {
-						const auto* def = assetRegistry.getDefinition(gone.defName);
-						const bool	carried = def != nullptr && def->capabilities.carryable.has_value();
-						if (carried && !m_onDropResource) {
-							continue;
-						}
-						m_placementExecutor->removeEntity(coord, gone.position, gone.defName);
-						if (carried) {
-							const glm::vec2 to = site.nearestOutside(gone.position, kPileMoveMargin);
-							m_onDropResource(gone.defName, to.x, to.y, def->capabilities.carryable->quantity, gone.position);
-						}
+					m_placementExecutor->removeEntity(coord, gone.position, gone.defName);
+					if (carried) {
+						const glm::vec2 to = site.nearestOutside(gone.position, kPileMoveMargin);
+						m_onDropResource(gone.defName, to.x, to.y, def->capabilities.carryable->quantity, gone.position);
 					}
 				}
 			}
@@ -471,24 +477,15 @@ namespace ecs {
 		const float maxX = bounds.max.x + reach;
 		const float maxY = bounds.max.y + reach;
 
-		constexpr float kChunkWorldSize = static_cast<float>(world::kChunkSize);
-		const int32_t	chunkMinX = static_cast<int32_t>(std::floor(minX / kChunkWorldSize));
-		const int32_t	chunkMaxX = static_cast<int32_t>(std::floor(maxX / kChunkWorldSize));
-		const int32_t	chunkMinY = static_cast<int32_t>(std::floor(minY / kChunkWorldSize));
-		const int32_t	chunkMaxY = static_cast<int32_t>(std::floor(maxY / kChunkWorldSize));
-
-		for (int32_t cy = chunkMinY; cy <= chunkMaxY; ++cy) {
-			for (int32_t cx = chunkMinX; cx <= chunkMaxX; ++cx) {
-				// A chunk whose flora isn't placed yet may hold a blocker: not known clear, so the site waits.
-				world::ChunkCoordinate coord{cx, cy};
-				const auto* chunkIndex = m_processedChunks->contains(coord) ? m_placementExecutor->getChunkIndex(coord) : nullptr;
-				if (chunkIndex == nullptr) {
-					clear = false;
-					continue;
-				}
-				for (const auto* placed : chunkIndex->queryRect(minX, minY, maxX, maxY)) {
-					check(assetRegistry.getDefNameId(placed->defName), *placed);
-				}
+		for (const world::ChunkCoordinate& coord : sweptChunks({minX, minY}, {maxX, maxY})) {
+			// A chunk whose flora isn't placed yet may hold a blocker: not known clear, so the site waits.
+			const auto* chunkIndex = m_processedChunks->contains(coord) ? m_placementExecutor->getChunkIndex(coord) : nullptr;
+			if (chunkIndex == nullptr) {
+				clear = false;
+				continue;
+			}
+			for (const auto* placed : chunkIndex->queryRect(minX, minY, maxX, maxY)) {
+				check(assetRegistry.getDefNameId(placed->defName), *placed);
 			}
 		}
 		return clear;

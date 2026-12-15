@@ -2,16 +2,17 @@
 
 // Spatial Index for Entity Placement
 //
-// A grid-based spatial hash that provides O(1) average-case neighbor queries.
+// A spatial hash of one chunk's placed entities, keyed on WorldGrid cells.
 // This is a critical performance optimization for entity placement, where each
 // potential spawn position must check for nearby entities to evaluate
 // relationship-based probability modifiers.
 //
 // How It Works:
-// - World space is divided into a grid of cells (default 4x4 tiles each)
-// - Entities are stored in the cell containing their position
-// - Queries check only cells that could contain entities within the radius
-// - Cell size should be >= max relationship radius for best performance
+// - Cells are WorldGrid::cell(point, cellSize), 4 m by default; neighbours come from WorldGrid too, so
+//   they wrap with the sheet (docs/technical/world-coordinates.md 3.1)
+// - The point queries read every entity relative to the query's own point. The float queries take
+//   play-frame metres, for the readers that have not moved to points (sight, placement, the draw
+//   caches); world-coordinates.md 13, step 16 deletes them
 //
 // Key Operations:
 // - insert(): O(1) - add entity to appropriate cell
@@ -30,7 +31,11 @@
 #include "assets/MotionDef.h"
 #include "assets/TreeTraits.h"
 
+#include <world/coordinates/WorldGrid.h>
+#include <world/coordinates/WorldPoint.h>
+
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -46,7 +51,7 @@ namespace assets {
 	/// A placed entity in the world
 	struct PlacedEntity {
 		std::string defName;		// Asset definition name
-		glm::vec2	position;		// World position in tiles
+		glm::vec2	position;		// Play-frame metres, what placement makes; point() is the place it names
 		float		rotation = 0.0F; // Rotation in radians
 		float		scale = 1.0F;	// Scale factor
 		glm::vec4	colorTint{1.0F, 1.0F, 1.0F, 1.0F}; // RGBA color tint
@@ -90,15 +95,19 @@ namespace assets {
 
 		// Age class and mesh variant (computeTreeTraits), set where the entity is made.
 		TreeTraits traits{};
+
+		// The world point the position names.
+		[[nodiscard]] world::WorldPoint point() const;
 	};
+
+	/// The cells a chunk's placed entities are filed in.
+	inline constexpr world::CellSize kPlacedCellSize = *world::CellSize::fromMillimeters(4'000);
 
 	/// Grid-based spatial index for efficient neighbor queries.
 	/// Cells are square with configurable size.
 	class SpatialIndex {
 	  public:
-		/// Create spatial index with given cell size
-		/// @param cellSize Size of each grid cell in tiles (default 4.0)
-		explicit SpatialIndex(float cellSize = 4.0F);
+		explicit SpatialIndex(world::CellSize cellSize = kPlacedCellSize);
 
 		/// Insert an entity into the index
 		void insert(const PlacedEntity& entity);
@@ -163,6 +172,14 @@ namespace assets {
 		/// @returns Vector of all entities (copies for safe iteration)
 		[[nodiscard]] std::vector<PlacedEntity> allEntities() const;
 
+		/// The entities within `radius` metres of `center`, edge included, column by column of cells from the
+		/// box round the circle, each cell's in the order they were filed.
+		[[nodiscard]] std::vector<const PlacedEntity*> queryRadius(world::WorldPoint center, float radius) const;
+
+		/// The entities in the box with low corner `low` and `size` metres east and north, edges included, in the
+		/// same order.
+		[[nodiscard]] std::vector<const PlacedEntity*> queryBox(world::WorldPoint low, glm::vec2 size) const;
+
 		/// Query all entities within an axis-aligned bounding box
 		/// @param minX Minimum X coordinate in tiles
 		/// @param minY Minimum Y coordinate in tiles
@@ -173,8 +190,8 @@ namespace assets {
 																 float maxX, float maxY) const;
 
 	  private:
-		float  m_cellSize;
-		size_t m_entityCount = 0;
+		world::CellSize m_cellSize;
+		size_t			m_entityCount = 0;
 		// A copied or moved index holds new storage, so it takes a new version too.
 		struct Version {
 			uint64_t value = nextVersion();
@@ -188,29 +205,22 @@ namespace assets {
 		};
 		Version m_version;
 
-		// The cells ever inserted into since the last clear (min > max: none); removals leave it as is.
-		int32_t m_minCellX = 1;
-		int32_t m_minCellY = 1;
-		int32_t m_maxCellX = 0;
-		int32_t m_maxCellY = 0;
+		// The play-frame box of every position inserted since the last clear (min > max: none); removals leave it as
+		// is. A float query is clipped to it, so a box far larger than the index looks up only cells that can hold anything.
+		glm::vec2 m_lowest{1.0F, 1.0F};
+		glm::vec2 m_highest{0.0F, 0.0F};
 
-		// Cell storage: hash(cellX, cellY) → entities in that cell
-		std::unordered_map<int64_t, std::vector<PlacedEntity>> m_cells;
+		std::unordered_map<world::WorldCell, std::vector<PlacedEntity>> m_cells;
 
 		/// A version no index has had, from a counter shared by every index and thread.
 		[[nodiscard]] static uint64_t nextVersion();
 
-		/// Get cell key from world position
-		[[nodiscard]] int64_t getCellKey(glm::vec2 pos) const;
+		[[nodiscard]] world::WorldCell cellOf(glm::vec2 position) const;
 
-		/// Get cell key from cell coordinates
-		[[nodiscard]] static int64_t getCellKey(int32_t cellX, int32_t cellY);
-
-		/// Get cell coordinates from world position
-		[[nodiscard]] std::pair<int32_t, int32_t> getCellCoords(glm::vec2 pos) const;
-
-		/// Get all cell keys that could contain entities within radius
-		[[nodiscard]] std::vector<int64_t> getCellsInRadius(glm::vec2 center, float radius) const;
+		/// Each entity filed in a cell of the play-frame box, clipped to what the index holds, column by column.
+		template <typename Visit> void eachInRect(glm::vec2 lowest, glm::vec2 highest, Visit&& visit) const;
+		/// Each entity filed in a cell the box from `low` touches, column by column.
+		template <typename Visit> void eachInBox(world::WorldPoint low, glm::dvec2 size, Visit&& visit) const;
 	};
 
 } // namespace assets

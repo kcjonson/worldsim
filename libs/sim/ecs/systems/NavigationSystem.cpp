@@ -829,8 +829,8 @@ namespace ecs {
 	}
 
 	NavigationSystem::ObstacleKey NavigationSystem::colliderEntityKey(const ColliderEntityIndex::Entry& entry, std::uint32_t ring) {
-		const glm::vec2 at = entry.placed.position;
-		return {world::worldToChunk({at.x, at.y}), playFramePoint(at), entry.placed.defName, entry.entity, ring};
+		const world::WorldPoint at = entry.placed.point();
+		return {at.chunk(), at, entry.placed.defName, entry.entity, ring};
 	}
 
 	std::map<NavigationSystem::ObstacleKey, NavigationSystem::RingId>::const_iterator
@@ -1739,12 +1739,12 @@ namespace ecs {
 		};
 		std::vector<Found> found;
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-		const glm::vec2				 lo		  = nav::toMeters(limit.query.low);
-		const glm::vec2				 hi		  = nav::toMeters(limit.query.high());
+		const world::WorldPoint		 low	  = nav::sheetPoint(limit.centre.sheet(), limit.query.low);
+		const glm::vec2				 size	  = nav::toMeters(limit.query.size);
 		const geometry::Vec2i64		 centreMm = nav::sheetMillimeters(limit.centre);
 		everyChunkIn(limit.query, [&](world::ChunkCoordinate coord) {
-			for (const assets::PlacedEntity* e : placement->getChunkIndex(coord)->queryRect(lo.x, lo.y, hi.x, hi.y)) {
-				ObstacleKey key{coord, playFramePoint(e->position), e->defName};
+			for (const assets::PlacedEntity* e : placement->getChunkIndex(coord)->queryBox(low, size)) {
+				ObstacleKey key{coord, e->point(), e->defName};
 				if (obstacleInMesh.contains(key)) {
 					continue;
 				}
@@ -1952,7 +1952,7 @@ namespace ecs {
 	}
 
 	bool NavigationSystem::placedObstacleInNavMesh(world::ChunkCoordinate chunk, const assets::PlacedEntity& entity) const {
-		const auto it = obstacleInMesh.find(ObstacleKey{chunk, playFramePoint(entity.position), entity.defName});
+		const auto it = obstacleInMesh.find(ObstacleKey{chunk, entity.point(), entity.defName});
 		return it != obstacleInMesh.end() && it->second >= 0;
 	}
 

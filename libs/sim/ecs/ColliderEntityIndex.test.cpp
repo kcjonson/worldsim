@@ -71,11 +71,11 @@ TEST_F(ColliderEntityIndexTest, HoldsEntitiesWithAColliderAndNoMover) {
 	EXPECT_EQ(index.find(mover), nullptr);
 
 	std::vector<const ColliderEntityIndex::Entry*> found;
-	index.queryRect({2.0F, 3.0F}, {4.0F, 5.0F}, found);
+	index.queryBox(playFramePoint(glm::vec2{2.0F, 3.0F}), {2.0F, 2.0F}, found);
 	ASSERT_EQ(found.size(), 1U);
 	EXPECT_EQ(found.front()->entity, solid);
 	found.clear();
-	index.queryRect({4.0F, 3.0F}, {9.0F, 5.0F}, found);
+	index.queryBox(playFramePoint(glm::vec2{4.0F, 3.0F}), {5.0F, 2.0F}, found);
 	EXPECT_TRUE(found.empty());
 }
 

@@ -1284,7 +1284,7 @@ namespace world_sim {
 				<< flag(m_ctx.navigation->isPointBuildableOnceCleared(meters)) << ",\"buildableNow\":"
 				<< flag(m_ctx.navigation->isAreaBuildableNow({meters}));
 			first = false;
-			const world::Chunk* chunk = m_ctx.chunks->getChunk(world::worldToChunk({point.x, point.y}));
+			const world::Chunk* chunk = m_ctx.chunks->getChunk(worldPoints.points[index].chunk());
 			if (chunk == nullptr || !chunk->isReady()) {
 				out << ",\"chunk\":false}";
 				continue;
@@ -1330,20 +1330,17 @@ namespace world_sim {
 		std::vector<assets::FloraRect>			 loadedAreas;
 		std::vector<const assets::PlacedEntity*> entities;
 		const auto gather = [&](const assets::FloraRect& area) {
-			const auto firstChunk = world::worldToChunk({area.minX, area.minY});
-			const auto lastChunk = world::worldToChunk({area.maxX, area.maxY});
-			for (int32_t cy = firstChunk.y; cy <= lastChunk.y; ++cy) {
-				for (int32_t cx = firstChunk.x; cx <= lastChunk.x; ++cx) {
-					const world::ChunkCoordinate coord{cx, cy};
-					const assets::SpatialIndex*	 index = m_ctx.placementIndex->getChunkIndex(coord);
-					if (index == nullptr) {
-						continue;
-					}
-					const world::WorldPosition origin = coord.origin();
-					loadedAreas.push_back({origin.x, origin.y, origin.x + world::kChunkWorldSize, origin.y + world::kChunkWorldSize});
-					const auto nearby = index->queryRect(area.minX, area.minY, area.maxX, area.maxY);
-					entities.insert(entities.end(), nearby.begin(), nearby.end());
+			const world::WorldPoint low = ecs::playFramePoint(glm::vec2{area.minX, area.minY});
+			const glm::dvec2		size = world::offsetExact(low, ecs::playFramePoint(glm::vec2{area.maxX, area.maxY}));
+			for (const world::ChunkCoordinate& coord : world::WorldGrid::active().chunksCovering(low, size)) {
+				const assets::SpatialIndex* index = m_ctx.placementIndex->getChunkIndex(coord);
+				if (index == nullptr) {
+					continue;
 				}
+				const world::WorldPosition origin = coord.origin();
+				loadedAreas.push_back({origin.x, origin.y, origin.x + world::kChunkWorldSize, origin.y + world::kChunkWorldSize});
+				const auto nearby = index->queryRect(area.minX, area.minY, area.maxX, area.maxY);
+				entities.insert(entities.end(), nearby.begin(), nearby.end());
 			}
 		};
 

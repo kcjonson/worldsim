@@ -214,12 +214,10 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 	std::vector<const ColliderEntityIndex::Entry*> colliderEntities; // reused per agent
 	geometry::Ring									 outline;		   // reused per obstacle
 
-	// Placement and nav hold play-frame floats and millimetres until they hold points (world-coordinates.md 13,
-	// steps 5 and 11): an entity's position is read into the frame at the agent exactly, and the ring nav cuts
-	// is moved into it by the anchor's whole millimetres, so the push is against that very ring wherever it is.
-	const auto framePosition = [](const world::Frame& frame, const assets::PlacedEntity& placed) {
-		return frame.meters(playFramePoint(placed.position));
-	};
+	// Nav cuts rings in play-frame millimetres until it holds points (world-coordinates.md 13, step 11): an
+	// entity's point is read into the frame at the agent, and the ring is moved into it by the anchor's whole
+	// millimetres, so the push is against that very ring wherever it is.
+	const auto framePosition = [](const world::Frame& frame, const assets::PlacedEntity& placed) { return frame.meters(placed.point()); };
 
 	// This collider's own reach, not the largest any def has: most of what the query finds is trees
 	// whose trunk is nowhere near the agent. The slack covers the mm rounding of the ring and of the
@@ -253,47 +251,27 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 			const glm::dvec2		anchorMeters = world::offsetExact(world::WorldPoint{}, world::WorldPoint(location.point.chunk(), glm::dvec2(0.0)));
 			const geometry::Vec2i64 anchorMm{std::llround(anchorMeters.x * kMillimetersPerMeter), std::llround(anchorMeters.y * kMillimetersPerMeter)};
 
-			// --- Gather the nearby obstacles locally (position tiles == meters) ---
-			// The indexes take a play-frame box, widened by the float spacing there so an obstacle in reach
-			// of the exact centre is never missed for the box's rounding.
+			// --- Gather the nearby obstacles: every placed one whose position is within the padded collision reach ---
 			obstacles.clear();
-			const glm::vec2 playCenter = playFrameMeters(location.point);
-			const float		queryReach = queryHalfSize + static_cast<float>(std::max(floatSpacingMm(playCenter.x), floatSpacingMm(playCenter.y)) / kMillimetersPerMeter);
-			const float		queryMinX = playCenter.x - queryReach;
-			const float		queryMinY = playCenter.y - queryReach;
-			const float		queryMaxX = playCenter.x + queryReach;
-			const float		queryMaxY = playCenter.y + queryReach;
-
-			const world::ChunkCoordinate firstChunk = world::worldToChunk({queryMinX, queryMinY});
-			const world::ChunkCoordinate lastChunk	= world::worldToChunk({queryMaxX, queryMaxY});
-
-			for (std::int32_t chunkY = firstChunk.y; chunkY <= lastChunk.y; ++chunkY) {
-				for (std::int32_t chunkX = firstChunk.x; chunkX <= lastChunk.x; ++chunkX) {
-					const assets::SpatialIndex* index = placement->getChunkIndex({chunkX, chunkY});
-					if (index == nullptr) {
-						continue;
-					}
-					// queryRect filters by entity position, which is why the box is
-					// padded by the collision reach.
-					std::vector<const assets::PlacedEntity*> hits = index->queryRect(queryMinX, queryMinY, queryMaxX, queryMaxY);
-					for (const assets::PlacedEntity* placed : hits) {
-						const glm::vec2				  position	= framePosition(frame, *placed);
-						const assets::CollisionShape* collision = collisionNear(*placed, position, center);
-						if (collision == nullptr || !detail->placedObstacleInNavMesh({chunkX, chunkY}, *placed)) {
-							continue;
-						}
-						if (registry.maxCollisionReachMeters() == 0.0F && !warnedZeroReach) {
-							warnedZeroReach = true;
-							LOG_WARNING(Engine, "[PlacedObstacleCollision] %s blocks but no collider reach is recorded: colliders off their position are not pushed against",
-										placed->defName.c_str());
-						}
-						obstacles.push_back({placed, collision, position});
-					}
+			const world::WorldPoint queryLow = location.point + glm::vec2{-queryHalfSize, -queryHalfSize};
+			const glm::vec2			querySize{2.0F * queryHalfSize};
+			for (const assets::PlacementExecutor::PlacedHit& hit : placement->placedIn(queryLow, querySize)) {
+				const assets::PlacedEntity&	  placed	= *hit.entity;
+				const glm::vec2				  position	= framePosition(frame, placed);
+				const assets::CollisionShape* collision = collisionNear(placed, position, center);
+				if (collision == nullptr || !detail->placedObstacleInNavMesh(hit.chunk, placed)) {
+					continue;
 				}
+				if (registry.maxCollisionReachMeters() == 0.0F && !warnedZeroReach) {
+					warnedZeroReach = true;
+					LOG_WARNING(Engine, "[PlacedObstacleCollision] %s blocks but no collider reach is recorded: colliders off their position are not pushed against",
+								placed.defName.c_str());
+				}
+				obstacles.push_back({&placed, collision, position});
 			}
 
 			colliderEntities.clear();
-			detail->colliderEntities().queryRect({queryMinX, queryMinY}, {queryMaxX, queryMaxY}, colliderEntities);
+			detail->colliderEntities().queryBox(queryLow, querySize, colliderEntities);
 			for (const ColliderEntityIndex::Entry* entry : colliderEntities) {
 				const assets::AssetDefinition* def = registry.getDefinition(entry->placed.defName);
 				if (def == nullptr || !detail->placedObstacleInNavMesh(entry->entity)) {

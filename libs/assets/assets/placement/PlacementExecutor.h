@@ -16,8 +16,9 @@
 //    relationships defined in asset XML (e.g., "near Tree" → 2x probability,
 //    "requires nearby Water" → must have water tile within radius).
 //
-// 3. CROSS-CHUNK QUERIES: Entities near chunk edges can query adjacent
-//    chunks via IAdjacentChunkProvider for relationship checks.
+// 3. ONE CHUNK AT A TIME: a chunk's relationships read only its own index, never a
+//    neighbour's, so what a chunk holds does not depend on which chunks were placed
+//    before it (docs/technical/world-coordinates.md 8).
 //
 // 4. ENTITY REMOVAL: Supports removing entities when harvested/destroyed.
 //    Called by ActionSystem when collection actions complete. A removal is
@@ -55,6 +56,7 @@
 
 #include <world/Biome.h>
 #include <world/chunk/ChunkCoordinate.h>
+#include <world/coordinates/WorldPoint.h>
 
 #include <glm/vec2.hpp>
 
@@ -119,20 +121,9 @@ namespace assets {
 		size_t					  entitiesPlaced = 0;
 	};
 
-	/// Interface for querying adjacent chunks during placement.
-	/// Allows cross-chunk relationship lookups (e.g., mushroom near tree at chunk edge).
-	class IAdjacentChunkProvider {
-	  public:
-		virtual ~IAdjacentChunkProvider() = default;
-
-		/// Get spatial index for an adjacent chunk (may be null if chunk not loaded)
-		[[nodiscard]] virtual const SpatialIndex* getChunkIndex(world::ChunkCoordinate coord) const = 0;
-	};
-
 	/// Placement Executor - Main entity placement engine.
 	/// Processes chunks and spawns entities based on biome rules and relationships.
-	/// Implements IAdjacentChunkProvider to serve as its own cross-chunk query source.
-	class PlacementExecutor : public IAdjacentChunkProvider {
+	class PlacementExecutor {
 	  public:
 		/// Create executor with reference to asset registry
 		explicit PlacementExecutor(const AssetRegistry& registry);
@@ -143,21 +134,19 @@ namespace assets {
 
 		/// Place entities in a chunk according to biome rules and relationships.
 		/// @param context Chunk data (coord, seed, biome/ground lookups)
-		/// @param adjacentProvider Optional provider for cross-chunk queries (can be null)
 		/// @return Placement result with list of spawned entities
 		/// @note This method modifies internal state - NOT thread-safe
-		ChunkPlacementResult processChunk(const ChunkPlacementContext& context, const IAdjacentChunkProvider* adjacentProvider = nullptr);
+		ChunkPlacementResult processChunk(const ChunkPlacementContext& context);
 
 		/// Compute entity placements without storing to internal state (thread-safe).
 		/// Use this for async/background processing, then call storeChunkResult() on main thread.
 		/// The chunk is rolled whole, the same every time, and the entities removeEntity has taken
 		/// out of it this session are then left out of the result.
 		/// @param context Chunk data (coord, seed, biome/ground lookups)
-		/// @param adjacentProvider Optional provider for cross-chunk queries (can be null)
 		/// @return Result including computed SpatialIndex for later storage
 		/// @note Thread-safe: does not modify internal state
 		[[nodiscard]] AsyncChunkPlacementResult
-		computeChunkEntities(const ChunkPlacementContext& context, const IAdjacentChunkProvider* adjacentProvider = nullptr) const;
+		computeChunkEntities(const ChunkPlacementContext& context) const;
 
 		/// Store a pre-computed chunk result (main thread only).
 		/// Call this after computeChunkEntities() completes on a background thread. An entity's
@@ -169,6 +158,21 @@ namespace assets {
 		/// Get the spatial index for a previously processed chunk.
 		/// Returns nullptr if chunk hasn't been processed.
 		[[nodiscard]] const SpatialIndex* getChunkIndex(world::ChunkCoordinate coord) const;
+
+		/// A placed entity a point query found, and the chunk whose index holds it.
+		struct PlacedHit {
+			world::ChunkCoordinate chunk;
+			const PlacedEntity*	   entity = nullptr;
+		};
+
+		/// The placed entities within `radius` metres of `center`, edge included, from every placed chunk the
+		/// circle reaches: chunk by chunk from WorldGrid::chunksNear, each chunk's in its index's order. Valid
+		/// until an index changes.
+		[[nodiscard]] std::vector<PlacedHit> placedNear(world::WorldPoint center, float radius) const;
+
+		/// The placed entities in the box with low corner `low` and `size` metres east and north, edges included,
+		/// chunk by chunk from WorldGrid::chunksCovering, each chunk's in its index's order.
+		[[nodiscard]] std::vector<PlacedHit> placedIn(world::WorldPoint low, glm::vec2 size) const;
 
 		/// Drop the chunk's index (call when chunk is unloaded). What was removed from the chunk,
 		/// and its entities' cooldowns and resource pools, are kept for when it is placed again.
@@ -304,8 +308,7 @@ namespace assets {
 		/// A removed entity by what the chunk's roll gave it: its position, exactly, and its def. A
 		/// chunk rolls the same every time, so the entity comes back at the same position to the bit,
 		/// and a neighbour of the same def a few centimetres away is never taken for it. That holds
-		/// while no roll is decided by what a neighbouring chunk holds: a relationship that can veto a
-		/// placement across a chunk seam (a `requires`, a zero strength) would shift the rolls after it.
+		/// because no roll reads another chunk.
 		struct RemovedEntityKey {
 			glm::vec2 position{};
 			uint32_t  defNameId = 0;
@@ -352,7 +355,6 @@ namespace assets {
 			const std::string&			  defName,
 			const ChunkPlacementContext&  context,
 			SpatialIndex&				  chunkIndex,
-			const IAdjacentChunkProvider* adjacentProvider,
 			std::mt19937&				  rng,
 			CrownRadii&					  crowns,
 			std::vector<PlacedEntity>&	  outEntities
@@ -362,13 +364,11 @@ namespace assets {
 		/// @param def Asset definition with relationships
 		/// @param position World position being tested
 		/// @param chunkIndex Current chunk's spatial index
-		/// @param adjacentProvider Provider for adjacent chunk indices
 		/// @return Probability multiplier (1.0 = no change, 0 = don't spawn)
 		float calculateRelationshipModifier(
 			const AssetDefinition&		  def,
 			glm::vec2					  position,
-			const SpatialIndex&			  chunkIndex,
-			const IAdjacentChunkProvider* adjacentProvider
+			const SpatialIndex&			  chunkIndex
 		) const;
 
 		/// Check if a "requires" relationship is satisfied
@@ -376,29 +376,11 @@ namespace assets {
 			const PlacementRelationship&  rel,
 			const std::string&			  defName,
 			glm::vec2					  position,
-			const SpatialIndex&			  chunkIndex,
-			const IAdjacentChunkProvider* adjacentProvider
+			const SpatialIndex&			  chunkIndex
 		) const;
 
 		/// Get group members as a set for efficient lookup
 		[[nodiscard]] std::unordered_set<std::string> getGroupMembersSet(const std::string& groupName) const;
-
-		/// Query nearby entities across chunk boundaries
-		[[nodiscard]] bool hasNearbyAcrossChunks(
-			glm::vec2					  position,
-			float						  radius,
-			const std::string&			  defName,
-			const SpatialIndex&			  chunkIndex,
-			const IAdjacentChunkProvider* adjacentProvider
-		) const;
-
-		[[nodiscard]] bool hasNearbyGroupAcrossChunks(
-			glm::vec2							   position,
-			float								   radius,
-			const std::unordered_set<std::string>& defNames,
-			const SpatialIndex&					   chunkIndex,
-			const IAdjacentChunkProvider*		   adjacentProvider
-		) const;
 	};
 
 } // namespace assets

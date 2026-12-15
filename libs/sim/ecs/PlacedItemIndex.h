@@ -21,6 +21,8 @@
 #include <assets/PartsAsset.h>
 #include <assets/UseAreaRoom.h>
 
+#include <world/chunk/ChunkCoordinate.h>
+
 #include <glm/vec2.hpp>
 
 #include <cstdint>
@@ -132,8 +134,7 @@ namespace ecs {
 			bool	 pending = false;
 			bool	 operator<(const Key& other) const;
 		};
-		using BucketKey = std::uint64_t;
-		[[nodiscard]] static BucketKey bucketKey(std::int32_t column, std::int32_t row);
+		using BucketKey = world::ChunkCoordinate;
 		template <typename Visit> static void eachBucket(glm::vec2 lower, glm::vec2 upper, Visit&& visit);
 
 		/// Puts `defName` at the spot under `key`, replacing an entry there that stands elsewhere; true when it changed.

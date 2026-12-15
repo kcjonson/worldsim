@@ -800,13 +800,13 @@ namespace queries {
 
 		// --- Item facts ---
 
-		/// Chunks and their terrain read the play frame until they hold points (steps 12 and 16).
+		/// The chunk is the point's; its terrain reads the play frame until it holds rings in its own frame (step 12).
 		[[nodiscard]] bool onShore(world::WorldPoint at) const {
 			if (world.chunks == nullptr) {
 				return false;
 			}
 			const glm::vec2		point = ecs::playFrameMeters(at);
-			const world::Chunk* chunk = world.chunks->getChunk(world::worldToChunk(world::WorldPosition{point.x, point.y}));
+			const world::Chunk* chunk = world.chunks->getChunk(at.chunk());
 			if (chunk == nullptr || !chunk->isReady()) {
 				return false;
 			}

@@ -401,6 +401,6 @@ assets/definitions/
 
 2. **Self-declared groups**: Assets declare what groups they belong to. The system builds a group index at load time from all asset definitions.
 
-3. **Cross-chunk relationships**: Query adjacent chunks for neighbor lookups. This ensures mushrooms near a tree at chunk edge can still spawn correctly.
+3. **Relationships read one chunk**: a chunk's relationships read only its own index, never a neighbour's, so what a chunk holds does not depend on which chunks were placed before it ([World coordinates](./world-coordinates.md) section 8, step 5). A relationship across a chunk border is tested against the neighbour's candidates in the border strip, which the chunk works out for itself, once placement keys its draws per candidate (step 17); until then it sees nothing across the border.
 
 4. **Conflicting affinities**: Multiplicative - all applicable modifiers multiply together. Simple, predictable, no priority system needed initially.

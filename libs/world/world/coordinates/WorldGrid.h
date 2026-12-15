@@ -97,6 +97,13 @@ namespace world {
 		WorldCell					   cell(WorldPoint point, CellSize cellSize) const;
 		std::vector<WorldCell>		   cellsNear(WorldPoint point, float radiusMeters, CellSize cellSize) const;
 
+		// The cells and chunks a box touches, edges included: a low corner and a size in metres east and north,
+		// at most a frame's reach on an axis. Cells come column by column from the low corner's, each column's
+		// rows south to north; chunks row by row, each row's columns west to east. Both orders are the box's own
+		// steps, so they read the same wherever the box is.
+		std::vector<WorldCell>		 cellsCovering(WorldPoint low, glm::dvec2 sizeMeters, CellSize cellSize) const;
+		std::vector<ChunkCoordinate> chunksCovering(WorldPoint low, glm::dvec2 sizeMeters) const;
+
 		// The lattice of cells of a nominal size (section 8). Where the sheet wraps, a size that
 		// divides the width into a multiple of closingMultiple cells is kept; any other takes the
 		// nearest whole multiple of closingMultiple cells around (a lattice read at several
@@ -121,6 +128,9 @@ namespace world {
 		};
 
 		std::vector<CellStep> cellStepsNear(WorldPoint point, float radiusMeters, std::int64_t cellNanometers) const;
+		std::vector<CellStep> cellStepsCovering(WorldPoint low, glm::dvec2 sizeMeters, std::int64_t cellNanometers, bool columnsOuter) const;
+		// The cell a step from `from` lands on: the column wrapped on a sheet that wraps, absent past an edge.
+		std::optional<WorldCell> steppedCell(WorldCell from, CellStep step, std::int64_t cellNanometers) const;
 
 		std::int32_t columns = 0;
 		std::int32_t rows = 0;
