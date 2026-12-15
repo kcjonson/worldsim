@@ -65,11 +65,11 @@ constexpr uint32_t kTestRngSeed = 42;
 /// work units).
 Action shippedTake(const char* id, const std::string& item, uint32_t quantity, glm::vec2 at, const std::string& sourceDefName, bool destroySource) {
 	Action take = Action::fromEntry(ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction(id)));
-	take.targetPosition = at;
+	take.targetPosition = ecs::playFramePoint(at);
 	TakeSource source;
 	source.itemDefName = item;
 	source.quantity = quantity;
-	source.sourcePosition = at;
+	source.sourcePosition = ecs::playFramePoint(at);
 	source.sourceDefName = sourceDefName;
 	source.destroySource = destroySource;
 	take.rowTarget = source;
@@ -81,7 +81,7 @@ Action shippedTake(const char* id, const std::string& item, uint32_t quantity, g
 Action shippedDeposit(const std::string& item, uint32_t quantity, uint64_t storage, glm::vec2 at) {
 	Action deposit =
 		Action::fromEntry(ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction("deposit")));
-	deposit.targetPosition = at;
+	deposit.targetPosition = ecs::playFramePoint(at);
 	PutReceiver receiver;
 	receiver.itemDefName = item;
 	receiver.quantity = quantity;
@@ -127,8 +127,8 @@ ChainTarget pileSource(uint32_t item, glm::vec2 at, uint32_t quantity) {
 	pile.key = hashWorldEntity(at, item);
 	pile.defNameId = item;
 	pile.item = item;
-	pile.position = at;
-	pile.goal = at;
+	pile.position = ecs::playFramePoint(at);
+	pile.goal = ecs::playFramePoint(at);
 	pile.claimKind = assets::ClaimKind::SourceQuantity;
 	pile.claimSpace = static_cast<uint8_t>(TargetKind::WorldKey);
 	pile.claimKey = pile.key;
@@ -143,8 +143,8 @@ ChainTarget containerSource(EntityID container, uint32_t item, glm::vec2 at, uin
 	source.key = hashWorldEntity(at, 0);
 	source.entity = container;
 	source.item = item;
-	source.position = at;
-	source.goal = at;
+	source.position = ecs::playFramePoint(at);
+	source.goal = ecs::playFramePoint(at);
 	source.claimKind = assets::ClaimKind::SourceQuantity;
 	source.claimSpace = static_cast<uint8_t>(TargetKind::Entity);
 	source.claimKey = static_cast<uint64_t>(container);
@@ -159,8 +159,8 @@ ChainTarget harvestSource(uint32_t definition, uint32_t item, glm::vec2 at, glm:
 	source.key = hashWorldEntity(at, definition);
 	source.defNameId = definition;
 	source.item = item;
-	source.position = at;
-	source.goal = standAt;
+	source.position = ecs::playFramePoint(at);
+	source.goal = ecs::playFramePoint(standAt);
 	source.claimSpace = static_cast<uint8_t>(TargetKind::WorldKey);
 	source.claimKey = source.key;
 	return source;
@@ -171,8 +171,8 @@ ChainTarget destinationAt(EntityID entity, glm::vec2 at) {
 	ChainTarget destination;
 	destination.kind = ChainTarget::Kind::Entity;
 	destination.entity = entity;
-	destination.position = at;
-	destination.goal = at;
+	destination.position = ecs::playFramePoint(at);
+	destination.goal = ecs::playFramePoint(at);
 	return destination;
 }
 
@@ -213,12 +213,12 @@ ChainRun startPlacing(
 	ChainTarget		target;
 	target.kind = ChainTarget::Kind::Entity;
 	target.entity = thing;
-	target.position = at;
-	target.goal = at;
+	target.position = ecs::playFramePoint(at);
+	target.goal = ecs::playFramePoint(at);
 	ChainTarget destination;
 	destination.kind = ChainTarget::Kind::Place;
-	destination.position = spot;
-	destination.goal = spot;
+	destination.position = ecs::playFramePoint(spot);
+	destination.goal = ecs::playFramePoint(spot);
 	destination.turn = turn;
 	return ecs::testing::startChainAt(
 		world, ecs::testing::shippedEntries(), colonist, "place_packaged", 0,
@@ -472,8 +472,8 @@ class ActionSystemTest : public ::testing::Test {
 		water.kind = ChainTarget::Kind::Thing;
 		water.key = hashWorldEntity(at, kWaterDefId);
 		water.defNameId = kWaterDefId;
-		water.position = at;
-		water.goal = at;
+		water.position = ecs::playFramePoint(at);
+		water.goal = ecs::playFramePoint(at);
 		const NeedMask thirst = world->getComponent<NeedsComponent>(entity)->bitOf("thirst");
 		ASSERT_EQ(
 			ecs::testing::startChainAt(
@@ -496,8 +496,8 @@ class ActionSystemTest : public ::testing::Test {
 		const glm::vec2 at = world->getComponent<Position>(entity)->value;
 		ChainTarget		ground;
 		ground.kind = ChainTarget::Kind::Place;
-		ground.position = at;
-		ground.goal = at;
+		ground.position = ecs::playFramePoint(at);
+		ground.goal = ecs::playFramePoint(at);
 		const NeedMask needs = world->getComponent<NeedsComponent>(entity)->bitOf(need);
 		ASSERT_EQ(
 			ecs::testing::startChainAt(
@@ -522,8 +522,8 @@ class ActionSystemTest : public ::testing::Test {
 		target.kind = ChainTarget::Kind::Thing;
 		target.key = hashWorldEntity(at, bed);
 		target.defNameId = bed;
-		target.position = at;
-		target.goal = at;
+		target.position = ecs::playFramePoint(at);
+		target.goal = ecs::playFramePoint(at);
 		return target;
 	}
 
@@ -563,7 +563,7 @@ TEST_F(ActionSystemTest, ClearsWanderTaskOnArrival) {
 	auto colonist = createColonist();
 	ChainTarget point;
 	point.kind = ChainTarget::Kind::Place;
-	point.position = world->getComponent<Position>(colonist)->value + glm::vec2{5.0F, 0.0F};
+	point.position = ecs::playFramePoint(world->getComponent<Position>(colonist)->value + glm::vec2{5.0F, 0.0F});
 	point.goal = point.position;
 	ASSERT_EQ(
 		ecs::testing::startChainAt(
@@ -585,7 +585,7 @@ TEST_F(ActionSystemTest, ClearsWanderTaskOnArrival) {
 TEST_F(ActionSystemTest, ClearsAnArrivedMoveOrder) {
 	auto  colonist = createColonist();
 	auto* task = world->getComponent<Task>(colonist);
-	task->targetPosition = world->getComponent<Position>(colonist)->value;
+	task->targetPosition = ecs::playFramePoint(world->getComponent<Position>(colonist)->value);
 	task->state = TaskState::Arrived;
 	task->timeSinceEvaluation = 3.0F;
 	ASSERT_FALSE(task->chain.active());
@@ -701,8 +701,8 @@ TEST_F(ActionSystemTest, HungerHarvestsTheSourceTheDecisionNamed) {
 	named.defNameId = registry.getDefNameId("Flora_TestBushB");
 	named.key = hashWorldEntity(spot, named.defNameId);
 	named.item = registry.getDefNameId("Berry");
-	named.position = spot;
-	named.goal = spot;
+	named.position = ecs::playFramePoint(spot);
+	named.goal = ecs::playFramePoint(spot);
 	setupArrivedOnChain(colonist, "human/fetch_food", "hunger", named);
 
 	world->update(0.1F);
@@ -1104,7 +1104,7 @@ TEST_F(ActionSystemGoalTest, HarvestBecomesItsDepositLegAndDeliversTheYield) {
 	EXPECT_EQ(task->chain.destination.entity, station);
 	EXPECT_EQ(task->chain.goodsClaimed, 2U) << "capped at what the root still needs; the third stick is uncommitted";
 	EXPECT_EQ(task->state, TaskState::Moving);
-	EXPECT_EQ(task->targetPosition, glm::vec2(5.0F, 0.0F));
+	EXPECT_EQ(ecs::playFrameMeters(task->targetPosition), glm::vec2(5.0F, 0.0F));
 	EXPECT_EQ(task->instanceId, instance) << "the same task, so the same claims holder";
 	ASSERT_EQ(task->claims.size(), 2);
 	for (const Claim& claim : task->claims) {
@@ -1198,8 +1198,8 @@ TEST_F(ActionSystemGoalTest, WithdrawPullsFromSourceContainerThenDepositsIntoDes
 
 	// The chain handed off to the deposit leg (same as a Pickup): task re-pointed at the dest storage container.
 	EXPECT_EQ(task->state, TaskState::Moving) << "Withdraw triggers the Pickup-style handoff to deposit";
-	EXPECT_FLOAT_EQ(task->targetPosition.x, destPos.x);
-	EXPECT_FLOAT_EQ(task->targetPosition.y, destPos.y);
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(task->targetPosition).x, destPos.x);
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(task->targetPosition).y, destPos.y);
 	EXPECT_TRUE(walksToDestination(*task)) << "chain advanced toward the deposit leg";
 
 	// --- Phase 2: arrive at the dest storage container; the carried item deposits + credits the umbrella. ---
@@ -1298,8 +1298,8 @@ TEST_F(ActionSystemGoalTest, WithdrawTwoHandWoodRidesInHandsThenDepositsIntoDest
 
 	// The chain handed off to the deposit leg (same as a Pickup): task re-pointed at the dest storage container.
 	EXPECT_EQ(task->state, TaskState::Moving) << "Withdraw triggers the Pickup-style handoff to deposit";
-	EXPECT_FLOAT_EQ(task->targetPosition.x, destPos.x);
-	EXPECT_FLOAT_EQ(task->targetPosition.y, destPos.y);
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(task->targetPosition).x, destPos.x);
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(task->targetPosition).y, destPos.y);
 	EXPECT_TRUE(walksToDestination(*task)) << "chain advanced toward the deposit leg";
 
 	// --- Phase 2: arrive at the dest storage container; the hand-carried armful deposits + credits the umbrella. ---
@@ -1899,8 +1899,8 @@ TEST_F(ActionSystemGoalTest, CarryingAtSourceRedirectsToDepositInsteadOfDeadlock
 
 	// Task re-pointed at the storage container and re-armed to move there (the chain-leg handoff).
 	EXPECT_EQ(task->state, TaskState::Moving) << "Redirected to drive to the storage container, not stalled";
-	EXPECT_FLOAT_EQ(task->targetPosition.x, containerPos.x);
-	EXPECT_FLOAT_EQ(task->targetPosition.y, containerPos.y);
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(task->targetPosition).x, containerPos.x);
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(task->targetPosition).y, containerPos.y);
 	EXPECT_TRUE(walksToDestination(*task)) << "Chain advanced toward the deposit leg";
 
 	auto* movement = world->getComponent<MovementTarget>(colonist);
@@ -1978,7 +1978,7 @@ TEST_F(ActionSystemGoalTest, PlacePackagedInstallsAtTargetAndUnpackages) {
 	// --- Arrive at the target and install ---
 	ecs::setPosition(*world, colonist, targetPos);
 	task->state = TaskState::Arrived;
-	task->targetPosition = targetPos;
+	task->targetPosition = ecs::playFramePoint(targetPos);
 	world->getComponent<Action>(colonist)->clear();
 
 	world->update(0.1F); // start the install
@@ -2700,7 +2700,7 @@ TEST_F(LoosePileHaulTest, TwoPilesInOneCellDrainOneAfterTheOther) {
 	EXPECT_FALSE(world->isAlive(drained));
 	ASSERT_TRUE(world->isAlive(survivor));
 	EXPECT_EQ(world->getComponent<ResourceStack>(survivor)->quantity, 5U) << "the other pile is untouched";
-	EXPECT_EQ(piles.find(*world, woodId, pilePos), survivor) << "and still filed under the cell";
+	EXPECT_EQ(piles.find(*world, woodId, ecs::playFramePoint(pilePos)), survivor) << "and still filed under the cell";
 
 	inventory->leftHand.reset();
 	inventory->rightHand.reset();
@@ -2722,7 +2722,7 @@ TEST_F(LoosePileHaulTest, DrainedPileAwaitingRemovalDoesNotHideALivePile) {
 	const uint32_t	woodId = assets::AssetRegistry::Get().getDefNameId("Wood");
 	world->getComponent<ResourceStack>(drained)->quantity = 0;
 
-	EXPECT_EQ(world->getSystem<ActionSystem>().loosePiles().find(*world, woodId, pilePos), live);
+	EXPECT_EQ(world->getSystem<ActionSystem>().loosePiles().find(*world, woodId, ecs::playFramePoint(pilePos)), live);
 
 	auto  colonist = createColonist(pilePos);
 	auto* inventory = world->getComponent<Inventory>(colonist);
@@ -2740,7 +2740,7 @@ TEST_F(LoosePileHaulTest, DropFilesAPileAndTheDrainUnfilesIt) {
 	const auto&		piles = world->getSystem<ActionSystem>().loosePiles();
 
 	const EntityID pile = spawnPile(7, pilePos);
-	EXPECT_EQ(piles.find(*world, woodId, pilePos), pile);
+	EXPECT_EQ(piles.find(*world, woodId, ecs::playFramePoint(pilePos)), pile);
 	EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 7U);
 
 	const EntityID other = world->createEntity();
@@ -2748,7 +2748,7 @@ TEST_F(LoosePileHaulTest, DropFilesAPileAndTheDrainUnfilesIt) {
 	drainRemovals();
 	EXPECT_FALSE(world->isAlive(pile));
 	EXPECT_FALSE(world->isAlive(other));
-	EXPECT_EQ(piles.find(*world, woodId, pilePos), kInvalidEntity);
+	EXPECT_EQ(piles.find(*world, woodId, ecs::playFramePoint(pilePos)), kInvalidEntity);
 	EXPECT_EQ(piles.size(), 0U);
 }
 
@@ -2786,7 +2786,7 @@ TEST_F(LoosePileHaulTest, PileIndexMissTakesNothingFromANeighbour) {
 	ASSERT_TRUE(world->isAlive(neighbour));
 	EXPECT_EQ(world->getComponent<ResourceStack>(neighbour)->quantity, 5U) << "the neighbour keeps every unit";
 	EXPECT_EQ(handHeldQuantity(*world->getComponent<Inventory>(colonist), "Wood"), 0U);
-	EXPECT_FALSE(memory->knowsWorldEntity(rememberedAt, woodId)) << "the stale entry is forgotten";
+	EXPECT_FALSE(memory->knowsWorldEntity(ecs::playFramePoint(rememberedAt), woodId)) << "the stale entry is forgotten";
 	EXPECT_FALSE(task->isActive()) << "the haul ends at the source";
 }
 
@@ -3694,8 +3694,8 @@ TEST_F(ActionSystemHarvestLocateTest, HarvestsByEntityIdWhenTargetPositionIsSnap
 	    << "harvest must start from the entity id even though the tree is 5 m from the stand point";
 	const auto& source = action->takeSource();
 	EXPECT_EQ(source.sourceDefName, "Flora_TestTree");
-	EXPECT_FLOAT_EQ(source.sourcePosition.x, treePos.x) << "source is the tree, not the snapped stand point";
-	EXPECT_FLOAT_EQ(source.sourcePosition.y, treePos.y);
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(source.sourcePosition).x, treePos.x) << "source is the tree, not the snapped stand point";
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(source.sourcePosition).y, treePos.y);
 
 	// Sanity: the stand distance asserted is well beyond a 0.5 m nearness window.
 	EXPECT_GT(glm::distance(treePos, standPos), 0.5F);
@@ -3718,8 +3718,8 @@ TEST_F(ActionSystemHarvestLocateTest, VanishedTargetIdClearsActionWithoutGrabbin
 	memory->rememberWorldEntity(standPos, treeDefNameId, registry.getCapabilityMask(treeDefNameId));
 	// The original target id is now stale: forget the original tree entry.
 	memory->forgetWorldEntity(treePos, treeDefNameId);
-	ASSERT_FALSE(memory->knowsWorldEntity(treePos, treeDefNameId)) << "original target removed from memory";
-	ASSERT_TRUE(memory->knowsWorldEntity(standPos, treeDefNameId)) << "decoy remains in memory at the stand point";
+	ASSERT_FALSE(memory->knowsWorldEntity(ecs::playFramePoint(treePos), treeDefNameId)) << "original target removed from memory";
+	ASSERT_TRUE(memory->knowsWorldEntity(ecs::playFramePoint(standPos), treeDefNameId)) << "decoy remains in memory at the stand point";
 
 	world->update(0.1F);
 
@@ -3875,8 +3875,8 @@ class ClearHarvestTest : public ::testing::Test {
 		bush.key = hashWorldEntity(bushPos, bushId);
 		bush.defNameId = bushId;
 		bush.item = assetRegistry.getDefNameId("TestBerry");
-		bush.position = bushPos;
-		bush.goal = bushPos + glm::vec2{1.0F, 0.0F};
+		bush.position = ecs::playFramePoint(bushPos);
+		bush.goal = ecs::playFramePoint(bushPos + glm::vec2{1.0F, 0.0F});
 		bush.claimSpace = static_cast<uint8_t>(TargetKind::WorldKey);
 		bush.claimKey = bush.key;
 		return bush;
@@ -3953,7 +3953,7 @@ TEST_F(ClearHarvestTest, TwoFinishersOnOneBushShareASingleYield) {
 	EXPECT_EQ(removeCalls, 1);
 	EXPECT_EQ(dropCalls, 0) << "the late finisher drops nothing either";
 	const uint32_t bushId = assets::AssetRegistry::Get().getDefNameId("Flora_TestBerryBush");
-	EXPECT_FALSE(world->getComponent<Memory>(second)->knowsWorldEntity(bushPos, bushId)) << "the late finisher forgets it";
+	EXPECT_FALSE(world->getComponent<Memory>(second)->knowsWorldEntity(ecs::playFramePoint(bushPos), bushId)) << "the late finisher forgets it";
 }
 
 // A bush on its regrowth cooldown has nothing to give: cutting it pays nothing and leaves its timer
@@ -3990,7 +3990,7 @@ TEST_F(ClearHarvestTest, ClearHarvestOfRegrowingBushRemovesItOnce) {
 	EXPECT_EQ(cooldownCalls, 0) << "a removed bush gets no regrowth cooldown";
 	EXPECT_EQ(dropCalls, 0) << "a one-hand yield that fits drops nothing";
 	const uint32_t bushId = assets::AssetRegistry::Get().getDefNameId("Flora_TestBerryBush");
-	EXPECT_FALSE(world->getComponent<Memory>(colonist)->knowsWorldEntity(bushPos, bushId)) << "the harvester forgets it";
+	EXPECT_FALSE(world->getComponent<Memory>(colonist)->knowsWorldEntity(ecs::playFramePoint(bushPos), bushId)) << "the harvester forgets it";
 	EXPECT_NE(GoalTaskRegistry::Get().getGoal(clearGoalId), nullptr) << "the clear goal stands until the footprint is clear";
 	EXPECT_TRUE(GoalTaskRegistry::Get().getGoalsOfType(GoalType::Haul).empty()) << "a clear spawns no Haul";
 }

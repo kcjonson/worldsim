@@ -14,7 +14,7 @@
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/SourceReachMemo.h>
 #include <ecs/components/Thoughts.h>
-#include <ecs/components/Transform.h>
+#include <ecs/components/Location.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/UseRoom.h>
 #include <ecs/systems/WallStandPoint.h>
@@ -126,6 +126,14 @@ namespace queries {
 			if (first.distance != second.distance) {
 				return first.distance < second.distance;
 			}
+			// Where it lies from the creature, before the key: a place key names a place absolutely, and two things as near
+			// as each other rank the same wherever the world is.
+			if (first.offset.x != second.offset.x) {
+				return first.offset.x < second.offset.x;
+			}
+			if (first.offset.y != second.offset.y) {
+				return first.offset.y < second.offset.y;
+			}
 			if (first.key != second.key) {
 				return first.key < second.key;
 			}
@@ -159,29 +167,39 @@ namespace queries {
 			return 0;
 		}
 
-		/// The smallest squared distance from `point` to the square of a memory cell.
-		[[nodiscard]] float distanceSquaredToCell(glm::vec2 point, int32_t cellX, int32_t cellY) {
-			const float minX = static_cast<float>(cellX) * ecs::kMemoryCellMeters;
-			const float minY = static_cast<float>(cellY) * ecs::kMemoryCellMeters;
-			const float gapX = std::max({minX - point.x, 0.0F, point.x - (minX + ecs::kMemoryCellMeters)});
-			const float gapY = std::max({minY - point.y, 0.0F, point.y - (minY + ecs::kMemoryCellMeters)});
-			return gapX * gapX + gapY * gapY;
-		}
+		/// Memory cells are walked in a frame at the creature: each cell by its steps from the creature's own cell, and
+		/// the creature by where it stands inside that cell, so a walk reads nothing measured from anywhere else.
+		struct CellFrame {
+			world::WorldCell center;
+			glm::vec2		 inside{0.0F, 0.0F}; // the creature from its cell's south-west corner, each in [0, 16)
 
-		/// The smallest squared distance from `point`, in cell (`centerX`, `centerY`), to any cell of the ring
-		/// `ring` cells out from it.
-		[[nodiscard]] float distanceSquaredToRing(glm::vec2 point, int32_t centerX, int32_t centerY, int32_t ring) {
-			if (ring == 0) {
-				return 0.0F;
+			CellFrame() = default;
+
+			explicit CellFrame(world::WorldPoint at)
+				: center(ecs::memoryCellOf(at)),
+				  inside(world::offset(ecs::memoryCellCorner(center), at)) {}
+
+			/// The smallest squared distance from the creature to the square of the cell `steps` from his.
+			[[nodiscard]] float distanceSquaredToCell(ecs::MemoryCellSteps steps) const {
+				const float minX = static_cast<float>(steps.columns) * ecs::kMemoryCellMeters;
+				const float minY = static_cast<float>(steps.rows) * ecs::kMemoryCellMeters;
+				const float gapX = std::max({minX - inside.x, 0.0F, inside.x - (minX + ecs::kMemoryCellMeters)});
+				const float gapY = std::max({minY - inside.y, 0.0F, inside.y - (minY + ecs::kMemoryCellMeters)});
+				return gapX * gapX + gapY * gapY;
 			}
-			const float inside = static_cast<float>(ring - 1);
-			const float lowX = (static_cast<float>(centerX) - inside) * ecs::kMemoryCellMeters;
-			const float highX = (static_cast<float>(centerX) + inside + 1.0F) * ecs::kMemoryCellMeters;
-			const float lowY = (static_cast<float>(centerY) - inside) * ecs::kMemoryCellMeters;
-			const float highY = (static_cast<float>(centerY) + inside + 1.0F) * ecs::kMemoryCellMeters;
-			const float gap = std::max(0.0F, std::min({point.x - lowX, highX - point.x, point.y - lowY, highY - point.y}));
-			return gap * gap;
-		}
+
+			/// The smallest squared distance from the creature to any cell of the ring `ring` cells out from his.
+			[[nodiscard]] float distanceSquaredToRing(int32_t ring) const {
+				if (ring == 0) {
+					return 0.0F;
+				}
+				const float within = static_cast<float>(ring - 1);
+				const float low = -within * ecs::kMemoryCellMeters;
+				const float high = (within + 1.0F) * ecs::kMemoryCellMeters;
+				const float gap = std::max(0.0F, std::min({inside.x - low, high - inside.x, inside.y - low, high - inside.y}));
+				return gap * gap;
+			}
+		};
 
 		/// Whether a row's line takes a candidate with `value`: above 0 by default, or above `above`, or below
 		/// `below`.
@@ -377,18 +395,23 @@ namespace queries {
 		return hash;
 	}
 
-	std::optional<glm::vec2> BuilderStands::spot(const QueryGoal& goal, std::size_t index, float agentRadius, const ecs::NavigationSystem& navigation) {
+	// Nav and construction read the play frame until they hold points (steps 11 and 12).
+	std::optional<world::WorldPoint>
+	BuilderStands::spot(const QueryGoal& goal, std::size_t index, float agentRadius, const ecs::NavigationSystem& navigation) {
 		const auto [found, added] = asked.try_emplace(Place{.goalId = goal.goalId, .index = index, .agentRadius = agentRadius});
 		if (added) {
-			found->second = navigation.nearestPathablePoint(goal.builderSpots[index], agentRadius);
+			const std::optional<glm::vec2> stand = navigation.nearestPathablePoint(goal.builderSpots[index], agentRadius);
+			found->second = stand.has_value() ? std::optional(ecs::playFramePoint(*stand)) : std::nullopt;
 		}
 		return found->second;
 	}
 
-	std::optional<glm::vec2> BuilderStands::side(const QueryGoal& goal, std::size_t index, float agentRadius, const ecs::NavigationSystem& navigation) {
+	std::optional<world::WorldPoint>
+	BuilderStands::side(const QueryGoal& goal, std::size_t index, float agentRadius, const ecs::NavigationSystem& navigation) {
 		const auto [found, added] = asked.try_emplace(Place{.goalId = goal.goalId, .side = true, .index = index, .agentRadius = agentRadius});
 		if (added) {
-			found->second = ecs::wallStandPoint(goal.wallStands[index], agentRadius, navigation);
+			const std::optional<glm::vec2> stand = ecs::wallStandPoint(goal.wallStands[index], agentRadius, navigation);
+			found->second = stand.has_value() ? std::optional(ecs::playFramePoint(*stand)) : std::nullopt;
 		}
 		return found->second;
 	}
@@ -456,9 +479,10 @@ namespace queries {
 			  plan(newEvaluator.plans[newRequest.query.index]),
 			  memory(*newRequest.memory) {
 			haveMesh = world.navigation != nullptr && world.navigation->hasMesh();
-			hisLabel = haveMesh ? world.navigation->componentAt(request.position) : geometry::nav::kNoComponent;
-			centerX = ecs::memoryCellCoordinate(request.position.x);
-			centerY = ecs::memoryCellCoordinate(request.position.y);
+			// Nav reads the play frame until it holds points (step 11).
+			standingAt = ecs::playFrameMeters(request.position);
+			hisLabel = haveMesh ? world.navigation->componentAt(standingAt) : geometry::nav::kNoComponent;
+			cellFrame = CellFrame(request.position);
 			applyConditions();
 			weighRows();
 			capacity = std::max<std::size_t>(request.alternates + 1, entry.pick == assets::QueryPick::Weighted ? kWeightedPool : 1);
@@ -672,11 +696,7 @@ namespace queries {
 				const QueryGoal& goal = *request.goal;
 				stamp = combined(stamp, goal.goalId);
 				stamp = combined(stamp, goal.destination);
-				stamp = combined(
-					stamp,
-					(uint64_t{std::bit_cast<uint32_t>(goal.destinationPosition.x)} << 32) |
-						std::bit_cast<uint32_t>(goal.destinationPosition.y)
-				);
+				stamp = combined(stamp, std::hash<world::WorldPoint>{}(goal.destinationPosition));
 				stamp = combined(stamp, (uint64_t{goal.item} << 8) | goal.destinationPriority);
 				const auto point = [](glm::vec2 at) { return (uint64_t{std::bit_cast<uint32_t>(at.x)} << 32) | std::bit_cast<uint32_t>(at.y); };
 				for (const glm::vec2 spot : goal.builderSpots) {
@@ -775,10 +795,12 @@ namespace queries {
 
 		// --- Item facts ---
 
-		[[nodiscard]] bool onShore(glm::vec2 point) const {
+		/// Chunks and their terrain read the play frame until they hold points (steps 12 and 16).
+		[[nodiscard]] bool onShore(world::WorldPoint at) const {
 			if (world.chunks == nullptr) {
 				return false;
 			}
+			const glm::vec2		point = ecs::playFrameMeters(at);
 			const world::Chunk* chunk = world.chunks->getChunk(world::worldToChunk(world::WorldPosition{point.x, point.y}));
 			if (chunk == nullptr || !chunk->isReady()) {
 				return false;
@@ -792,26 +814,25 @@ namespace queries {
 
 		/// How close the nearest remembered thing with `capability` is to `point`: 1 - d / r for the nearest at distance d
 		/// within the tuned distance r, strictly, and 0 with none that near.
-		[[nodiscard]] float nearness(assets::CapabilityType capability, uint16_t factIndex, glm::vec2 point) {
-			const float	  radius = evaluator.library.factTuning[factIndex];
-			const uint16_t bit = capabilityBit(capability);
-			const int32_t  minX = ecs::memoryCellCoordinate(point.x - radius);
-			const int32_t  maxX = ecs::memoryCellCoordinate(point.x + radius);
-			const int32_t  minY = ecs::memoryCellCoordinate(point.y - radius);
-			const int32_t  maxY = ecs::memoryCellCoordinate(point.y + radius);
-			float		   nearest = radius;
+		[[nodiscard]] float nearness(assets::CapabilityType capability, uint16_t factIndex, world::WorldPoint point) {
+			const float							radius = evaluator.library.factTuning[factIndex];
+			const uint16_t						bit = capabilityBit(capability);
+			// The cells a disc of the radius round the point can touch: the point lies anywhere in its own.
+			const std::int64_t		reach = static_cast<std::int64_t>(std::ceil(radius / ecs::kMemoryCellMeters));
+			const world::WorldCell	centre = ecs::memoryCellOf(point);
+			float					nearest = radius;
 			for (const uint32_t definition : memory.definitionsWith(capability)) {
 				const ecs::RememberedOfDefinition& remembered = *memory.rememberedOfDefinition(definition);
-				for (int32_t cellY = minY; cellY <= maxY; ++cellY) {
-					for (int32_t cellX = minX; cellX <= maxX; ++cellX) {
-						const ecs::MemoryCell* cell = remembered.cellAt(cellX, cellY);
+				for (std::int64_t rows = -reach; rows <= reach; ++rows) {
+					for (std::int64_t columns = -reach; columns <= reach; ++columns) {
+						const ecs::MemoryCell* cell = remembered.cellAt(ecs::memoryCellStepped(centre, {.columns = columns, .rows = rows}));
 						if (cell == nullptr) {
 							continue;
 						}
-						for (const uint64_t key : cell->keys) {
+						for (const ecs::PlaceKey key : cell->keys) {
 							const ecs::KnownWorldEntity& known = *memory.getWorldEntity(key);
 							if ((known.capabilityMask & bit) != 0) {
-								nearest = std::min(nearest, glm::length(point - known.position));
+								nearest = std::min(nearest, glm::length(world::offset(point, known.position)));
 							}
 						}
 					}
@@ -828,7 +849,7 @@ namespace queries {
 				return candidate.held;
 			}
 			if (factIndex == fact::kDestinationDistance) {
-				return request.goal != nullptr ? glm::length(candidate.position - request.goal->destinationPosition) : 0.0F;
+				return request.goal != nullptr ? glm::length(world::offset(request.goal->destinationPosition, candidate.position)) : 0.0F;
 			}
 			if (isPlaceFact(factIndex) && candidate.kind != CandidateKind::Place) {
 				return 0.0F;
@@ -932,16 +953,16 @@ namespace queries {
 
 		// --- Pass-overs ---
 
-		[[nodiscard]] bool joined(glm::vec2 point) const {
+		[[nodiscard]] bool joined(world::WorldPoint point) const {
 			if (world.navigation == nullptr) {
 				return true;
 			}
-			return hisLabel != geometry::nav::kNoComponent && world.navigation->componentAt(point) == hisLabel;
+			return hisLabel != geometry::nav::kNoComponent && world.navigation->componentAt(ecs::playFrameMeters(point)) == hisLabel;
 		}
 
 		/// Where a route to `target` ends when the creature is joined to it (ecs::routeEndAt): the stand point beside
 		/// it, the target itself on ground his disc fits. With no mesh nothing is known unreachable.
-		[[nodiscard]] std::optional<glm::vec2> routeEnd(glm::vec2 target) const {
+		[[nodiscard]] std::optional<world::WorldPoint> routeEnd(world::WorldPoint target) const {
 			if (!haveMesh) {
 				return target;
 			}
@@ -953,21 +974,23 @@ namespace queries {
 					return end;
 				}
 			}
-			const std::optional<glm::vec2> end = askRouteEnd(target);
+			const std::optional<world::WorldPoint> end = askRouteEnd(target);
 			world.routeEnds->emplace_back(target, end);
 			return end;
 		}
 
-		[[nodiscard]] std::optional<glm::vec2> askRouteEnd(glm::vec2 target) const {
+		/// Nav and the placed items read the play frame until they hold points (steps 11 and 5).
+		[[nodiscard]] std::optional<world::WorldPoint> askRouteEnd(world::WorldPoint target) const {
+			const glm::vec2 at = ecs::playFrameMeters(target);
 			// An item used from its use areas is reached at its stand point on his own component (rotatable-placed-items 12).
-			const ecs::PlacedItemIndex::Entry* item = world.placedItems != nullptr ? world.placedItems->installedAt(target) : nullptr;
+			const ecs::PlacedItemIndex::Entry* item = world.placedItems != nullptr ? world.placedItems->installedAt(at) : nullptr;
 			const ecs::PlacedItemIndex::Entry* usedItem = item != nullptr && !item->world.useAreas.empty() ? item : nullptr;
-			return ecs::routeEndAt(*world.navigation, usedItem, request.position, hisLabel, request.agentRadius, target);
+			const std::optional<glm::vec2>	   end = ecs::routeEndAt(*world.navigation, usedItem, standingAt, hisLabel, request.agentRadius, at);
+			return end.has_value() ? std::optional(ecs::playFramePoint(*end)) : std::nullopt;
 		}
 
-		[[nodiscard]] bool hasVerdict(uint64_t sourceKey, glm::vec2 target) const {
-			return haveMesh && request.reach != nullptr &&
-				   request.reach->hasVerdict(sourceKey != 0 ? sourceKey : ecs::hashWorldEntity(target, 0));
+		[[nodiscard]] bool hasVerdict(uint64_t sourceKey, world::WorldPoint target) const {
+			return haveMesh && request.reach != nullptr && request.reach->hasVerdict(sourceKey != 0 ? sourceKey : ecs::placeKey(target, 0));
 		}
 
 		[[nodiscard]] bool takes(const ecs::ClaimHolder& holder, bool food) const {
@@ -1104,10 +1127,12 @@ namespace queries {
 			if (numbered) {
 				const QueryGoal&			   goal = *request.goal;
 				const std::size_t			   index = static_cast<std::size_t>(candidate.key);
-				const std::optional<glm::vec2> stand =
-					haveMesh ? standsOf().spot(goal, index, request.agentRadius, *world.navigation) : std::optional(goal.builderSpots[index]);
+				// Builder spots are play-frame floats until construction holds points (step 12).
+				const std::optional<world::WorldPoint> stand = haveMesh ? standsOf().spot(goal, index, request.agentRadius, *world.navigation)
+																		: std::optional(ecs::playFramePoint(goal.builderSpots[index]));
 				const float minimumSpacing = assets::ConstructionRegistry::Get().constraints().builderSpotMinSpacingMeters;
-				if (!stand.has_value() || !construction::standServesBuilderSpot(goal.builderSpots, index, *stand, goal.outline, minimumSpacing)) {
+				if (!stand.has_value() ||
+					!construction::standServesBuilderSpot(goal.builderSpots, index, ecs::playFrameMeters(*stand), goal.outline, minimumSpacing)) {
 					spotFreeButPassedOver = true;
 					return PassOverReason::Unreachable;
 				}
@@ -1146,7 +1171,7 @@ namespace queries {
 			if (const KnownStorageContainer* container = storageContainerOf(candidate); container != nullptr && container->packaged) {
 				return PassOverReason::Packaged;
 			}
-			const std::optional<glm::vec2> end = routeEnd(candidate.position);
+			const std::optional<world::WorldPoint> end = routeEnd(candidate.position);
 			if (!end.has_value()) {
 				return PassOverReason::Unreachable;
 			}
@@ -1311,9 +1336,7 @@ namespace queries {
 				if (row.has_value()) {
 					const DefinitionTerms& terms = termsOf(known->defNameId);
 					if (!terms.excluded && gateLets(known->defNameId)) {
-						QueryCandidate candidate = thingCandidate(*known, keepKey, *row, false);
-						candidate.distance = glm::length(known->position - request.position);
-						consider(candidate, &terms);
+						consider(thingCandidate(*known, keepKey, *row, false), &terms);
 					}
 					keptConsidered = keepKey;
 					keptKind = CandidateKind::Thing;
@@ -1473,6 +1496,8 @@ namespace queries {
 			}
 			candidate.position = known.position;
 			candidate.goal = known.position;
+			candidate.offset = world::offset(request.position, known.position);
+			candidate.distance = glm::length(candidate.offset);
 			return candidate;
 		}
 
@@ -1482,9 +1507,22 @@ namespace queries {
 			return first.distanceSquared > second.distanceSquared;
 		}
 
-		[[nodiscard]] static bool thingFarther(const ThingStep& first, const ThingStep& second) {
-			return first.distanceSquared != second.distanceSquared ? first.distanceSquared > second.distanceSquared : first.key > second.key;
+		/// Nearest first, then by where it lies from the creature, so that things as near as each other come in the same
+		/// order wherever the world is, then by key (one place, two definitions).
+		[[nodiscard]] static bool thingNearer(const ThingStep& first, const ThingStep& second) {
+			if (first.distanceSquared != second.distanceSquared) {
+				return first.distanceSquared < second.distanceSquared;
+			}
+			if (first.offset.x != second.offset.x) {
+				return first.offset.x < second.offset.x;
+			}
+			if (first.offset.y != second.offset.y) {
+				return first.offset.y < second.offset.y;
+			}
+			return first.key < second.key;
 		}
+
+		[[nodiscard]] static bool thingFarther(const ThingStep& first, const ThingStep& second) { return thingNearer(second, first); }
 
 		/// Nearest first; at one distance a cell opens before a thing is taken (a nearer key may lie in it), then the
 		/// lower key.
@@ -1531,6 +1569,7 @@ namespace queries {
 			walk.opened.clear();
 			walk.ordered.clear();
 			walk.ringLookups = 0;
+			walk.ringFound = 0;
 			if (remembered.cells.size() <= kCellsOpenedAtOnce) {
 				for (uint32_t cell = 0; cell < remembered.cells.size(); ++cell) {
 					pushCell(walk, remembered, cell);
@@ -1546,8 +1585,8 @@ namespace queries {
 		}
 
 		void pushCell(DefinitionWalk& walk, const ecs::RememberedOfDefinition& remembered, uint32_t cell) {
-			const ecs::MemoryCell& memoryCell = remembered.cells[cell];
-			walk.cells.push_back({.distanceSquared = distanceSquaredToCell(request.position, memoryCell.x, memoryCell.y), .cell = cell});
+			const ecs::MemoryCellSteps steps = ecs::memoryCellSteps(cellFrame.center, remembered.cells[cell].cell);
+			walk.cells.push_back({.distanceSquared = cellFrame.distanceSquaredToCell(steps), .cell = cell});
 			++cellsTouched;
 		}
 
@@ -1561,9 +1600,9 @@ namespace queries {
 				openRing(walk, remembered, step.ring);
 				return;
 			}
-			for (const uint64_t key : remembered.cells[step.cell].keys) {
-				const glm::vec2 offset = memory.getWorldEntity(key)->position - request.position;
-				walk.opened.push_back({.distanceSquared = glm::dot(offset, offset), .key = key});
+			for (const ecs::PlaceKey key : remembered.cells[step.cell].keys) {
+				const glm::vec2 offset = world::offset(request.position, memory.getWorldEntity(key)->position);
+				walk.opened.push_back({.distanceSquared = glm::dot(offset, offset), .key = key, .offset = offset});
 				std::ranges::push_heap(walk.opened, thingFarther);
 			}
 		}
@@ -1595,12 +1634,16 @@ namespace queries {
 		void openRing(DefinitionWalk& walk, const ecs::RememberedOfDefinition& remembered, int32_t ring) {
 			std::vector<CellStep>& cells = walk.cells;
 			const uint32_t		   ringCells = ring == 0 ? 1U : 8U * static_cast<uint32_t>(ring);
-			const auto			   ringOf = [&](int32_t cellX, int32_t cellY) {
-				  return std::max(std::abs(static_cast<int64_t>(cellX) - centerX), std::abs(static_cast<int64_t>(cellY) - centerY));
+			const auto			   ringOf = [&](const ecs::MemoryCell& cell) {
+				  const ecs::MemoryCellSteps steps = ecs::memoryCellSteps(cellFrame.center, cell.cell);
+				  return std::max(std::abs(steps.columns), std::abs(steps.rows));
 			};
-			if (walk.ringLookups + ringCells > remembered.cells.size()) {
+			// On a sheet that wraps, a ring that would meet itself round the far side has its cells opened at once instead.
+			const std::int64_t around = ecs::memoryCellsAround();
+			const bool		   meetsItself = around > 0 && 2 * static_cast<std::int64_t>(ring) + 1 > around;
+			if (walk.ringLookups + ringCells > remembered.cells.size() || meetsItself) {
 				for (uint32_t cell = 0; cell < remembered.cells.size(); ++cell) {
-					if (ringOf(remembered.cells[cell].x, remembered.cells[cell].y) >= ring) {
+					if (ringOf(remembered.cells[cell]) >= ring) {
 						pushCell(walk, remembered, cell);
 						std::ranges::push_heap(cells, cellFarther);
 					}
@@ -1609,33 +1652,30 @@ namespace queries {
 			}
 			walk.ringLookups += ringCells;
 			cellsTouched += ringCells;
-			const auto lookIn = [&](int32_t cellX, int32_t cellY) {
-				if (const ecs::MemoryCell* found = remembered.cellAt(cellX, cellY)) {
+			const auto lookIn = [&](std::int64_t columns, std::int64_t rows) {
+				const ecs::MemoryCellSteps steps{.columns = columns, .rows = rows};
+				if (const ecs::MemoryCell* found = remembered.cellAt(ecs::memoryCellStepped(cellFrame.center, steps))) {
 					const auto cell = static_cast<uint32_t>(found - remembered.cells.data());
-					cells.push_back({.distanceSquared = distanceSquaredToCell(request.position, cellX, cellY), .cell = cell});
+					cells.push_back({.distanceSquared = cellFrame.distanceSquaredToCell(steps), .cell = cell});
 					std::ranges::push_heap(cells, cellFarther);
+					++walk.ringFound;
 				}
 			};
 			if (ring == 0) {
-				lookIn(centerX, centerY);
+				lookIn(0, 0);
 			} else {
-				for (int32_t cellX = centerX - ring; cellX <= centerX + ring; ++cellX) {
-					lookIn(cellX, centerY - ring);
-					lookIn(cellX, centerY + ring);
+				for (std::int64_t column = -ring; column <= ring; ++column) {
+					lookIn(column, -ring);
+					lookIn(column, ring);
 				}
-				for (int32_t cellY = centerY - ring + 1; cellY <= centerY + ring - 1; ++cellY) {
-					lookIn(centerX - ring, cellY);
-					lookIn(centerX + ring, cellY);
+				for (std::int64_t row = -ring + 1; row <= ring - 1; ++row) {
+					lookIn(-ring, row);
+					lookIn(ring, row);
 				}
 			}
-			const int64_t outermost = std::max(
-				{ringOf(remembered.minCellX, remembered.minCellY),
-				 ringOf(remembered.maxCellX, remembered.maxCellY),
-				 ringOf(remembered.minCellX, remembered.maxCellY),
-				 ringOf(remembered.maxCellX, remembered.minCellY)}
-			);
-			if (ring < outermost) {
-				cells.push_back({.distanceSquared = distanceSquaredToRing(request.position, centerX, centerY, ring + 1), .ring = ring + 1});
+			// The next ring is queued while some occupied cell lies beyond this one.
+			if (walk.ringFound < remembered.cells.size()) {
+				cells.push_back({.distanceSquared = cellFrame.distanceSquaredToRing(ring + 1), .ring = ring + 1});
 				std::ranges::push_heap(cells, cellFarther);
 			}
 		}
@@ -1691,9 +1731,7 @@ namespace queries {
 					++seed.next;
 					const ecs::KnownWorldEntity& known = *memory.getWorldEntity(step.key);
 					if (const std::optional<std::size_t> row = rowAccepting(seed.rows, known.capabilityMask)) {
-						QueryCandidate candidate = thingCandidate(known, step.key, *row, fallbackPhase);
-						candidate.distance = std::sqrt(step.distanceSquared);
-						consider(candidate, seed.terms);
+						consider(thingCandidate(known, step.key, *row, fallbackPhase), seed.terms);
 					}
 				} else {
 					openNearestCell(memo.walks[seed.walk]);
@@ -1708,25 +1746,26 @@ namespace queries {
 		// --- Candidates from elsewhere ---
 
 		[[nodiscard]] QueryCandidate
-		directCandidate(CandidateKind kind, const SourcePlan& source, bool fallbackPhase, glm::vec2 position) const {
+		directCandidate(CandidateKind kind, const SourcePlan& source, bool fallbackPhase, world::WorldPoint position) const {
 			QueryCandidate candidate{.kind = kind, .sourceRow = source.row, .fallback = fallbackPhase};
 			candidate.position = position;
 			candidate.goal = position;
-			candidate.distance = glm::length(position - request.position);
+			candidate.offset = world::offset(request.position, position);
+			candidate.distance = glm::length(candidate.offset);
 			return candidate;
 		}
 
 		/// Ground joined to the creature where his disc stands as it is, clear of built walls too.
-		[[nodiscard]] bool discFits(glm::vec2 point) const {
+		[[nodiscard]] bool discFits(world::WorldPoint point) const {
 			if (world.navigation == nullptr) {
 				return true;
 			}
-			return joined(point) && world.navigation->discFitsAt(point, request.agentRadius);
+			return joined(point) && world.navigation->discFitsAt(ecs::playFrameMeters(point), request.agentRadius);
 		}
 
 		/// The points `source` drew earlier in the decision for this creature at this spot, when the request is a decision's;
 		/// otherwise, and for the first such ask, an empty list the draw fills.
-		std::vector<glm::vec2>& drawnPointsFor(const SourcePlan& source) {
+		std::vector<world::WorldPoint>& drawnPointsFor(const SourcePlan& source) {
 			std::vector<DrawnPoints>& drawn = evaluator.drawn;
 			const std::size_t		  query = request.query.index;
 			if (request.decisionDraws) {
@@ -1765,7 +1804,7 @@ namespace queries {
 			}
 			// Another draw is other points, so a batch passed over is no reason to wait: nothing it read stamps the next.
 			waitable = false;
-			std::vector<glm::vec2>& points = drawnPointsFor(source);
+			std::vector<world::WorldPoint>& points = drawnPointsFor(source);
 			for (int index = 0; index < source.count; ++index) {
 				// A point the decision drew already for this ask is taken again, so the generator is not drawn for it.
 				if (static_cast<std::size_t>(index) == points.size()) {
@@ -1773,7 +1812,7 @@ namespace queries {
 					const float distance = source.minRadius + unitDraw(*world.generator) * (source.radius - source.minRadius);
 					points.push_back(request.position + glm::vec2{std::cos(angle) * distance, std::sin(angle) * distance});
 				}
-				const glm::vec2 point = points[static_cast<std::size_t>(index)];
+				const world::WorldPoint point = points[static_cast<std::size_t>(index)];
 				if (!discFits(point)) {
 					continue;
 				}
@@ -1806,7 +1845,8 @@ namespace queries {
 		/// A foundation's builder spot `index`, at the spot itself, which its distance is measured to: a numbered slot on
 		/// the goal's destination.
 		[[nodiscard]] QueryCandidate builderSpot(const SourcePlan& source, bool fallbackPhase, std::size_t index) const {
-			QueryCandidate candidate = directCandidate(CandidateKind::Spot, source, fallbackPhase, request.goal->builderSpots[index]);
+			QueryCandidate candidate =
+				directCandidate(CandidateKind::Spot, source, fallbackPhase, ecs::playFramePoint(request.goal->builderSpots[index]));
 			candidate.key = index;
 			candidate.claimKind = assets::ClaimKind::Slot;
 			candidate.claimTarget = {.kind = ecs::TargetKind::Entity, .key = request.goal->destination};
@@ -1828,9 +1868,9 @@ namespace queries {
 			}
 			if (!goal.wallStands.empty()) {
 				for (std::size_t index = 0; index < goal.wallStands.size(); ++index) {
-					const std::optional<glm::vec2> stand =
+					const std::optional<world::WorldPoint> stand =
 						haveMesh ? standsOf().side(goal, index, request.agentRadius, *world.navigation)
-								 : std::optional(goal.wallStands[index].standPoint(request.agentRadius));
+								 : std::optional(ecs::playFramePoint(goal.wallStands[index].standPoint(request.agentRadius)));
 					anyCandidate = true;
 					if (stand.has_value()) {
 						QueryCandidate candidate = directCandidate(CandidateKind::Spot, source, fallbackPhase, *stand);
@@ -1840,8 +1880,11 @@ namespace queries {
 				}
 				return;
 			}
-			const std::optional<glm::vec2> stand =
-				haveMesh ? world.navigation->nearestPathablePoint(goal.destinationPosition) : std::optional(goal.destinationPosition);
+			std::optional<world::WorldPoint> stand = goal.destinationPosition;
+			if (haveMesh) {
+				const std::optional<glm::vec2> pathable = world.navigation->nearestPathablePoint(ecs::playFrameMeters(goal.destinationPosition));
+				stand = pathable.has_value() ? std::optional(ecs::playFramePoint(*pathable)) : std::nullopt;
+			}
 			anyCandidate = true;
 			if (stand.has_value()) {
 				consider(directCandidate(CandidateKind::Spot, source, fallbackPhase, *stand), nullptr);
@@ -1852,7 +1895,7 @@ namespace queries {
 		/// inside it, or one the last scan found reaching over its edge).
 		[[nodiscard]] bool blocks(const ecs::KnownWorldEntity& known) const {
 			return (known.capabilityMask & capabilityBit(assets::CapabilityType::Harvestable)) != 0 &&
-				   request.goal->footprint->blockedBy(evaluator.registry, known.defNameId, known.position);
+				   request.goal->footprint->blockedBy(evaluator.registry, known.defNameId, ecs::playFrameMeters(known.position));
 		}
 
 		/// The remembered thing `known` (under `key`) as a candidate of the goal's blockers row `source`.
@@ -1863,7 +1906,8 @@ namespace queries {
 			candidate.item = evaluator.registry.harvestYieldId(known.defNameId);
 			candidate.position = known.position;
 			candidate.goal = known.position;
-			candidate.distance = glm::length(known.position - request.position);
+			candidate.offset = world::offset(request.position, known.position);
+			candidate.distance = glm::length(candidate.offset);
 			candidate.blocker = true;
 			considerDefined(candidate, fallbackPhase);
 		}
@@ -1873,33 +1917,37 @@ namespace queries {
 		/// opened, of each harvestable definition the creature remembers. The blockers are then asked nearest first, each
 		/// only while it is within the horizon of what is already kept, so a site's far blockers cost no reach test.
 		void considerBlockers(const SourcePlan& source, bool fallbackPhase) {
+			// The footprint is play-frame floats until construction holds points (step 12). Its box is walked in cell steps
+			// from its south-west cell.
 			const ecs::FootprintBounds& footprint = *request.goal->footprint;
-			const int32_t				minX = ecs::memoryCellCoordinate(footprint.min.x);
-			const int32_t				maxX = ecs::memoryCellCoordinate(footprint.max.x);
-			const int32_t				minY = ecs::memoryCellCoordinate(footprint.min.y);
-			const int32_t				maxY = ecs::memoryCellCoordinate(footprint.max.y);
-			const auto					inBox = [&](int32_t cellX, int32_t cellY) {
-				  return cellX >= minX && cellX <= maxX && cellY >= minY && cellY <= maxY;
+			const world::WorldCell		lowest = ecs::memoryCellOf(ecs::playFramePoint(footprint.min));
+			const ecs::MemoryCellSteps	span = ecs::memoryCellSteps(lowest, ecs::memoryCellOf(ecs::playFramePoint(footprint.max)));
+			const auto					inBox = [&](world::WorldCell cell) {
+				  const ecs::MemoryCellSteps steps = ecs::memoryCellSteps(lowest, cell);
+				  return steps.columns >= 0 && steps.columns <= span.columns && steps.rows >= 0 && steps.rows <= span.rows;
 			};
 			std::vector<ThingStep>& found = evaluator.thingSteps;
 			found.clear();
-			const auto considerCell = [&](const ecs::RememberedOfDefinition& remembered, int32_t cellX, int32_t cellY) {
+			const auto considerCell = [&](const ecs::RememberedOfDefinition& remembered, world::WorldCell at) {
 				++cellsTouched;
-				if (const ecs::MemoryCell* cell = remembered.cellAt(cellX, cellY)) {
-					for (const uint64_t key : cell->keys) {
+				if (const ecs::MemoryCell* cell = remembered.cellAt(at)) {
+					for (const ecs::PlaceKey key : cell->keys) {
 						const ecs::KnownWorldEntity& known = *memory.getWorldEntity(key);
 						if (blocks(known)) {
-							const glm::vec2 offset = known.position - request.position;
-							found.push_back({.distanceSquared = glm::dot(offset, offset), .key = key});
+							const glm::vec2 offset = world::offset(request.position, known.position);
+							found.push_back({.distanceSquared = glm::dot(offset, offset), .key = key, .offset = offset});
 						}
 					}
 				}
 			};
+			const auto reacherCell = [](const ecs::FootprintBounds::Reacher& reacher) {
+				return ecs::memoryCellOf(ecs::playFramePoint(reacher.position));
+			};
 			for (const uint32_t definition : memory.definitionsWith(assets::CapabilityType::Harvestable)) {
 				const ecs::RememberedOfDefinition& remembered = *memory.rememberedOfDefinition(definition);
-				for (int32_t cellY = minY; cellY <= maxY; ++cellY) {
-					for (int32_t cellX = minX; cellX <= maxX; ++cellX) {
-						considerCell(remembered, cellX, cellY);
+				for (std::int64_t row = 0; row <= span.rows; ++row) {
+					for (std::int64_t column = 0; column <= span.columns; ++column) {
+						considerCell(remembered, ecs::memoryCellStepped(lowest, {.columns = column, .rows = row}));
 					}
 				}
 				// A reacher's cell outside the box, once for every reacher of this definition there.
@@ -1908,20 +1956,16 @@ namespace queries {
 					if (reacher.defNameId != definition) {
 						continue;
 					}
-					const int32_t cellX = ecs::memoryCellCoordinate(reacher.position.x);
-					const int32_t cellY = ecs::memoryCellCoordinate(reacher.position.y);
-					const bool opened = inBox(cellX, cellY) || std::any_of(footprint.reachers.begin(), footprint.reachers.begin() + static_cast<std::ptrdiff_t>(index), [&](const auto& earlier) {
-											return earlier.defNameId == definition && ecs::memoryCellCoordinate(earlier.position.x) == cellX &&
-												   ecs::memoryCellCoordinate(earlier.position.y) == cellY;
+					const world::WorldCell cell = reacherCell(reacher);
+					const bool opened = inBox(cell) || std::any_of(footprint.reachers.begin(), footprint.reachers.begin() + static_cast<std::ptrdiff_t>(index), [&](const auto& earlier) {
+											return earlier.defNameId == definition && reacherCell(earlier) == cell;
 										});
 					if (!opened) {
-						considerCell(remembered, cellX, cellY);
+						considerCell(remembered, cell);
 					}
 				}
 			}
-			std::ranges::sort(found, [](const ThingStep& first, const ThingStep& second) {
-				return first.distanceSquared != second.distanceSquared ? first.distanceSquared < second.distanceSquared : first.key < second.key;
-			});
+			std::ranges::sort(found, thingNearer);
 			for (const ThingStep& step : found) {
 				const ecs::KnownWorldEntity& known = *memory.getWorldEntity(step.key);
 				if (!counting) {
@@ -1965,9 +2009,9 @@ namespace queries {
 								}
 								// Memory says whom he knows is about; where one stands is where it is now, so a range or a
 								// distance never reaches someone who has walked off since he saw them.
-								const ecs::Position* live = world.world != nullptr ? world.world->getComponent<ecs::Position>(known.entityId) : nullptr;
+								const ecs::Location* live = world.world != nullptr ? world.world->getComponent<ecs::Location>(known.entityId) : nullptr;
 								QueryCandidate		 candidate = directCandidate(
-									  CandidateKind::Mover, source, fallbackPhase, live != nullptr ? live->value : known.lastKnownPosition
+									  CandidateKind::Mover, source, fallbackPhase, live != nullptr ? live->point : known.lastKnownPosition
 								  );
 								candidate.key = known.entityId;
 								candidate.entity = known.entityId;
@@ -2059,7 +2103,6 @@ namespace queries {
 						continue;
 					}
 					QueryCandidate candidate = thingCandidate(known, key, *row, fallbackPhase);
-					candidate.distance = glm::length(known.position - request.position);
 					survivors += survives(candidate, &terms) ? 1U : 0U;
 				}
 			}
@@ -2162,8 +2205,8 @@ namespace queries {
 		uint64_t					  definitionStamp = 0;
 		bool						  haveMesh = false;
 		geometry::nav::ComponentLabel hisLabel = geometry::nav::kNoComponent;
-		int32_t						  centerX = 0;
-		int32_t						  centerY = 0;
+		glm::vec2					  standingAt{0.0F, 0.0F}; // the creature in the play frame, for nav
+		CellFrame					  cellFrame;
 		float						  distanceWeight = 0.0F;
 		float						  itemBound = 0.0F;
 		uint64_t					  requestStamp = 0;

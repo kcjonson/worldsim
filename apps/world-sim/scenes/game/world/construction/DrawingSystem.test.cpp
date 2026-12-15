@@ -2572,8 +2572,8 @@ namespace {
 			ecs::ChainTarget destination;
 			destination.kind = ecs::ChainTarget::Kind::Entity;
 			destination.entity = structure;
-			destination.position = at;
-			destination.goal = at;
+			destination.position = ecs::playFramePoint(at);
+			destination.goal = ecs::playFramePoint(at);
 			const ecs::GoalTask* goal = goalOn(structure);
 			EXPECT_EQ(
 				ecs::testing::startChainAt(

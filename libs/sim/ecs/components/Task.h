@@ -7,7 +7,7 @@
 #include "ChainProgress.h"
 #include "Needs.h"
 
-#include <glm/vec2.hpp>
+#include <world/coordinates/WorldPoint.h>
 
 #include <algorithm>
 #include <array>
@@ -31,7 +31,7 @@ enum class ClaimKind : uint8_t {
 
 /// Which key space Claim::target is in; the raw integers overlap across them.
 enum class TargetKind : uint8_t {
-	WorldKey, // Memory's hashWorldEntity(position, defNameId)
+	WorldKey, // a place key (ecs::placeKey)
 	Entity,	  // EntityID
 	Goal	  // GoalTask::id
 };
@@ -182,8 +182,8 @@ struct AbandonedCargo {
 /// placed obstacle it lies in, or the source itself), and what the task takes from it (the Task fields
 /// of the same names).
 struct SourceChoice {
-	glm::vec2	  target{0.0F, 0.0F};
-	glm::vec2	  goal{0.0F, 0.0F};
+	world::WorldPoint target;
+	world::WorldPoint goal;
 	std::uint64_t sourceKey = 0;
 	std::uint64_t storageId = 0;
 	std::uint32_t itemDefNameId = 0;
@@ -261,7 +261,7 @@ struct Task {
 	std::uint64_t routeBeliefVersion = 0;
 	// The goal routeTicket was asked for. An answer for any other goal (the target moved on while it was
 	// out) is not applied.
-	glm::vec2 routeGoal{0.0F, 0.0F};
+	world::WorldPoint routeGoal;
 	// Ticks the route has been out (or the snap has held him). Standing, the panel says "Finding a way"
 	// from kFindingWayTicks on, so the usual two-tick wait doesn't flicker; walking his old route, he
 	// shows "Re-routing" from then on.
@@ -279,7 +279,7 @@ struct Task {
 	// The target itself when targetPosition is the stand point beside the placed obstacle it lies in (a
 	// pile at a source's centre), or beside the built wall it lies in (an opening, or the wall itself);
 	// nullopt when targetPosition is the target. Arrival is judged at targetPosition, the work done on this.
-	std::optional<glm::vec2> obstructedTarget;
+	std::optional<world::WorldPoint> obstructedTarget;
 	// targetPosition is a stand point in an item's use area (rotatable-placed-items 12): he acts once his route ends
 	// there, not on coming within ActionSystem's reach of it, which could leave him outside the area.
 	bool standsInUseArea = false;
@@ -288,7 +288,7 @@ struct Task {
 	SourceChoices sourceChoices;
 
 	/// Target position to move to
-	glm::vec2 targetPosition{0.0F, 0.0F};
+	world::WorldPoint targetPosition;
 
 	/// A delivery leg the AI has kept or chosen: the colonist has chosen to carry its goods in, so no
 	/// further leg of a gathering turns it back (task-claims.md, Batching). A leg a landed cut or pickup
@@ -361,7 +361,7 @@ struct Task {
 	[[nodiscard]] bool isActive() const { return chain.active(); }
 
 	/// What the task works on: the target, wherever he stands to reach it.
-	[[nodiscard]] glm::vec2 workTarget() const { return obstructedTarget.value_or(targetPosition); }
+	[[nodiscard]] world::WorldPoint workTarget() const { return obstructedTarget.value_or(targetPosition); }
 
 	/// The remembered thing or storage container a need chain is heading for, its step target with its kind and item. Every
 	/// need's query asks it first, so two needs met at one place keep the place he walks to.
@@ -435,12 +435,12 @@ struct Task {
 		routeAskedAt = 0.0F;
 		sourceChoices.clear();
 		routeBeliefVersion = 0;
-		routeGoal = glm::vec2{0.0F, 0.0F};
+		routeGoal = {};
 		routeWaitTicks = 0;
 		awaitingSnap = false;
 		obstructedTarget.reset();
 		standsInUseArea = false;
-		targetPosition = glm::vec2{0.0F, 0.0F};
+		targetPosition = {};
 		deliveryChosen = false;
 		chain = ChainProgress{};
 		boundForSleep = false;

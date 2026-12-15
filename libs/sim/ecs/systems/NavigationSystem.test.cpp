@@ -3657,7 +3657,7 @@ TEST_F(NavigationSystemTest, OffMeshColonistSnappedOntoMesh) {
 
 	AIDecisionSystem& ai = world.registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234u);
 	ai.setNavigationSystem(&nav);
-	ai.setColonyOrigin(glm::vec2{0.0F, 0.0F});
+	ai.setColonyOrigin(ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
 
 	const glm::vec2 pond{40.0F, 40.0F};
 	ASSERT_TRUE(nav.inSimArea(pond));
@@ -3692,7 +3692,7 @@ TEST_F(NavigationSystemTest, ColonistInAObstacleIsNotStranded) {
 
 	AIDecisionSystem& ai = world.registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234u);
 	ai.setNavigationSystem(&nav);
-	ai.setColonyOrigin(glm::vec2{0.0F, 0.0F});
+	ai.setColonyOrigin(ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
 	ASSERT_FALSE(meshClear(nav, obstacleAt)) << "the obstacle is not clear ground";
 	ASSERT_TRUE(nav.isOnMesh(obstacleAt)) << "but a mover may stand in it";
 
@@ -3858,7 +3858,7 @@ TEST_F(NavigationSystemTest, UnmeshedColonistNotRelocated) {
 
 	AIDecisionSystem& ai = world.registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234u);
 	ai.setNavigationSystem(&nav);
-	ai.setColonyOrigin(glm::vec2{2.0F, 1.5F});
+	ai.setColonyOrigin(ecs::playFramePoint(glm::vec2{2.0F, 1.5F}));
 
 	ASSERT_FALSE(nav.inSimArea(kUnmeshed));
 	EntityID colonist = spawnRecoverableColonist(world, kUnmeshed);
@@ -4160,7 +4160,7 @@ TEST_F(NavigationSystemTest, WalkerShovedIntoAnObstacleKeepsItsTask) {
 			world.update(kTick);
 			expectMeshValid(nav);
 			ASSERT_GE(position.value.x, lastX - 1e-4F) << "tick " << i << ": moved back";
-			ASSERT_EQ(task.targetPosition, goal) << "tick " << i << ": the move order was dropped";
+			ASSERT_EQ(ecs::playFrameMeters(task.targetPosition), goal) << "tick " << i << ": the move order was dropped";
 			lastX = position.value.x;
 		}
 		EXPECT_LT(glm::distance(position.value, goal), 0.3F) << "never got there";
@@ -4843,7 +4843,7 @@ TEST_F(NavigationSystemTest, MoveOrderOntoAPlacedObstacleEndsBesideIt) {
 	placeObstacles(rig.executor, rig.processed, "Test_NavOrderObstacle", {obstacleAt});
 	rig.start();
 	const EntityID	colonist = rig.walker({2.0F, 5.0F}, obstacleAt);
-	const glm::vec2 goal	 = rig.world.getComponent<Task>(colonist)->targetPosition;
+	const glm::vec2 goal	 = ecs::playFrameMeters(rig.world.getComponent<Task>(colonist)->targetPosition);
 	EXPECT_TRUE(discClear(rig.nav, goal, kAgentRadius)) << "the mover's disc at the goal overlaps the placed obstacle";
 	EXPECT_LT(glm::distance(goal, obstacleAt), 1.0F) << "beside it";
 
@@ -4981,7 +4981,7 @@ TEST_F(NavigationSystemTest, FarColonistReachesWaterItKnows) {
 	for (int i = 0; i < 800 && nearest > 0.5F; ++i) {
 		rig.world.update(0.1F);
 		ASSERT_NE(task.navState, NavState::AwaitingMesh) << "tick " << i << ": held for an off-area endpoint";
-		routed	= routed || (task.state == TaskState::Moving && task.targetPosition == water);
+		routed	= routed || (task.state == TaskState::Moving && ecs::playFrameMeters(task.targetPosition) == water);
 		nearest = std::min(nearest, glm::distance(position.value, water));
 	}
 	EXPECT_TRUE(routed) << "it never set off for the water";
@@ -5004,7 +5004,7 @@ TEST_F(NavigationSystemTest, FarColonistDoesNotHoldForWaterNobodyWalkedTo) {
 	for (int i = 0; i < 40; ++i) {
 		rig.world.update(0.1F);
 		ASSERT_NE(task.navState, NavState::AwaitingMesh) << "tick " << i << ": held for ground that is not coming";
-		ASSERT_NE(task.targetPosition, water) << "tick " << i << ": set off for water it has no known way to";
+		ASSERT_NE(ecs::playFrameMeters(task.targetPosition), water) << "tick " << i << ": set off for water it has no known way to";
 	}
 	ASSERT_FALSE(rig.nav.inSimArea(water));
 	const EvaluatedOption* thirst = nullptr;
@@ -5046,7 +5046,7 @@ TEST_F(NavigationSystemTest, ColonistMovedOffItsRouteReplansFromWhereItIs) {
 					<< where << ", tick " << i << ": in the wall at " << position.value.x << ", " << position.value.y;
 			}
 		}
-		EXPECT_EQ(task.targetPosition, goal) << where << ": the order was dropped";
+		EXPECT_EQ(ecs::playFrameMeters(task.targetPosition), goal) << where << ": the order was dropped";
 		EXPECT_LT(glm::distance(position.value, goal), 0.3F) << where << ": never got back to its goal";
 	}
 }
@@ -5123,7 +5123,7 @@ TEST_F(NavigationSystemTest, WaterInGroundThatIsntComingIsSkipped) {
 	for (int i = 0; i < 20; ++i) {
 		rig.world.update(0.1F);
 		ASSERT_NE(task.navState, NavState::AwaitingMesh) << "tick " << i << ": held for water in ground that isn't coming";
-		ASSERT_NE(task.targetPosition, kUnmeshed) << "tick " << i;
+		ASSERT_NE(ecs::playFrameMeters(task.targetPosition), kUnmeshed) << "tick " << i;
 	}
 	const EvaluatedOption* thirst = thirstOption(rig.world, colonist);
 	ASSERT_NE(thirst, nullptr);
@@ -5150,7 +5150,7 @@ TEST_F(NavigationSystemTest, FartherReachableWaterBeatsNearerWaterInGroundThatIs
 	ASSERT_NE(thirst, nullptr);
 	EXPECT_EQ(thirst->status, OptionStatus::Selected);
 	ASSERT_TRUE(thirst->targetPosition.has_value());
-	EXPECT_EQ(*thirst->targetPosition, meshed);
+	EXPECT_EQ(ecs::playFrameMeters(*thirst->targetPosition), meshed);
 	EXPECT_NE(rig.world.getComponent<Task>(colonist)->navState, NavState::AwaitingMesh);
 }
 
@@ -5504,7 +5504,7 @@ TEST_F(NavigationSystemTest, RouteRestAndWaitingGoalHoldNoChunk) {
 	Task&			  task	   = *world.getComponent<Task>(colonist);
 	task.state				   = TaskState::Moving;
 	task.navState			   = NavState::AwaitingMesh;
-	task.targetPosition		   = goal;
+	task.targetPosition		   = ecs::playFramePoint(goal);
 	NavPath path;
 	path.setPlayFrameWaypoints({at, {2600.0F, 256.0F}, goal});
 	path.current   = 1;
