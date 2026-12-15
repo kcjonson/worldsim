@@ -13,7 +13,7 @@
 #include "world/chunk/Chunk.h"
 #include "world/chunk/ChunkManager.h"
 #include "world/chunk/SurfaceField.h"
-#include "world/camera/WorldCamera.h"
+#include "assets/placement/RenderFrame.h"
 #include "world/rendering/GroundTileBank.h"
 #include "world/rendering/TileNoiseLattices.h"
 
@@ -23,20 +23,42 @@
 #include <cedar/backend/gl/Shader.h>
 
 #include <array>
+#include <optional>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <unordered_map>
 #include <vector>
 
+#include <glm/vec2.hpp>
+#include <glm/vec4.hpp>
+
 namespace worldview {
+
+/// The chunks the frame's view meets, counted in whole chunks from its anchor, so the same view picks the same chunks
+/// relative to the camera at any distance.
+[[nodiscard]] std::vector<world::ChunkCoordinate> chunksInView(const assets::RenderFrame& frame);
+
+/// What the tile pass hands the GPU for one chunk.
+struct ChunkDraw {
+	glm::vec2			  origin{0.0F, 0.0F};		  // u_chunkOrigin: the chunk's corner in the render frame
+	glm::vec2			  cameraPosition{0.0F, 0.0F}; // u_cameraPos: the camera in the render frame
+	glm::ivec4			  scissor{0, 0, 0, 0};		  // left, top, right, bottom in framebuffer pixels, from the top
+	assets::VisibleBounds shown{};					  // what of the chunk shades, in the render frame
+};
+
+/// The chunk's draw, or none when the bound holds none of it in view. The scissor box is the shown box rounded out to
+/// whole framebuffer pixels and a pixel more, so a pixel the bound's edge crosses is always shaded.
+[[nodiscard]] std::optional<ChunkDraw> chunkDraw(
+	const assets::RenderFrame& frame, world::ChunkCoordinate chunk, const assets::DrawBound& drawBound, int framebufferWidth, int framebufferHeight
+);
 
 /// Renders chunks as colored ground tiles via tile-data textures, with water on top.
 class ChunkRenderer {
   public:
 	/// @param pixelsPerMeter Scale factor for world-to-screen conversion
 	/// @param groundTiles The baked ground tiles, ready before the first render; outlives the renderer
-	ChunkRenderer(float pixelsPerMeter, const GroundTileBank& groundTiles);
+	explicit ChunkRenderer(const GroundTileBank& groundTiles);
 
 	// Non-copyable, non-movable (owns GPU resources)
 	ChunkRenderer(const ChunkRenderer&) = delete;
@@ -47,15 +69,9 @@ class ChunkRenderer {
 
 	/// Render visible chunks
 	/// @param chunkManager Chunk manager with loaded chunks
-	/// @param drawBound What the frame can show: each chunk shades only the box of it the bound holds
-	/// @param camera Camera for visibility culling
-	/// @param viewportWidth Viewport width in pixels
-	/// @param viewportHeight Viewport height in pixels
-	void render(const world::ChunkManager& chunkManager, const assets::DrawBound& drawBound, const world::WorldCamera& camera, int viewportWidth, int viewportHeight);
-
-	/// Set pixels per meter (zoom level)
-	void setPixelsPerMeter(float newPixelsPerMeter) { pixelsPerMeterValue = newPixelsPerMeter; }
-	[[nodiscard]] float pixelsPerMeter() const { return pixelsPerMeterValue; }
+	/// @param drawBound What the frame can show, in the render frame: each chunk shades only the box of it the bound holds
+	/// @param frame The render frame (world-coordinates.md section 7): the camera, the view, and each chunk's origin
+	void render(const world::ChunkManager& chunkManager, const assets::DrawBound& drawBound, const assets::RenderFrame& frame);
 
 	/// Get number of tiles shaded in last frame (for profiling)
 	[[nodiscard]] uint32_t lastTileCount() const { return lastTiles; }
@@ -143,7 +159,6 @@ class ChunkRenderer {
 
 	const GroundTileBank* groundTiles = nullptr;
 	bool loggedUnreadyGround = false;
-	float pixelsPerMeterValue = 16.0F;
 	uint32_t lastTiles = 0;
 	uint32_t lastChunks = 0;
 	uint64_t frameCounter = 0;
