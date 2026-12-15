@@ -26,6 +26,8 @@ TEST(CameraStateJson, ReportsTheCenterZoomScaleWindowAndVisibleRectangle) {
 	const auto parsed = nlohmann::json::parse(json);
 	EXPECT_DOUBLE_EQ(parsed.at("center").at("x").get<double>(), 100.0);
 	EXPECT_DOUBLE_EQ(parsed.at("center").at("y").get<double>(), -40.0);
+	EXPECT_EQ(parsed.at("center").at("point").at("chunk"), nlohmann::json::parse("[0,-1]"));
+	EXPECT_EQ(parsed.at("center").at("point").at("fromLanding"), nlohmann::json::parse("[100,-40]"));
 	EXPECT_DOUBLE_EQ(parsed.at("zoom").get<double>(), 2.0);
 	EXPECT_DOUBLE_EQ(parsed.at("pixelsPerMeter").get<double>(), 32.0);
 	EXPECT_EQ(parsed.at("window").at("width").get<int>(), 1280);

@@ -419,6 +419,30 @@ This call blocks and returns `{"status":"ok","action":"exit","shutdown":"complet
 All calls below are GET requests. Substitute `<PORT>` with the port you launched on. Commands
 shown as `curl.exe` (Windows); drop `.exe` on Linux/macOS.
 
+### Coordinates
+
+Every place a verb takes (`at`, `to`, `target`, `pt`, `near`, and each item of a `pts` list) is a dev
+coordinate: an offset in metres east and north, optionally followed by `@` and the anchor it is measured from
+([World coordinates, 10](../technical/world-coordinates.md)). With no anchor the offset is from the landing, so
+`at=12,8` is 12 m east and 8 m north of the landing, as it always was. An anchor alone is that place itself.
+
+| Anchor | Example | Place |
+|--------|---------|-------|
+| `landing` | `at=12,8@landing`, `at=landing` | The landing point, the default |
+| `chunk:<sheet>,<column>,<row>` | `to=3,4@chunk:main,2,-1` | The south-west corner of that chunk; the sheet is `main`, `north`, or `south` (only `main` exists) |
+| `entity:<id>` | `to=0,5@entity:42`, `to=entity:42` | Where that entity stands now |
+| `latlon:<latitude>,<longitude>` | `at=latlon:-41.3,174.8` | Parses, and is refused: the world's grid does not map latitude and longitude yet |
+
+Offsets are doubles. A coordinate that does not parse, names a chunk off the grid or an entity that does not exist,
+or runs past a sheet's edge is a 400 naming why; a list with one bad item is refused whole. `rect=` (flora) and
+the visibility check's `x=&y=` stay in metres from the landing.
+
+The views print a place as `x`, `y` (metres from the landing, as floats, which every script reads) and beside
+them `point`: `{sheet, chunk:[column, row], inChunk:[east, north], fromLanding:[east, north]}`, `inChunk` to
+the millimetre and `fromLanding` to the nanometre. `colonists`, `placement` (the ghost and each item), `stations`,
+`storage`, `ground` (each point), and the camera's `center` carry it, and `spawn` (its centre), `colonist`,
+and `teleport` answer the place they used.
+
 ### Write verbs — `GET /api/dev/<verb>?<params>`
 
 Run on the game thread at the start of the next frame, paused or not; the request waits for the
@@ -579,7 +603,8 @@ Every key but the last is true or false, and `foundationTool` is `Rectangle` or 
 `what=camera` answers where the world camera looks, so a check can turn a world point into the pixel `/api/input` takes, and a pixel back into a world point. The game scene answers it. Numbers are printed to three decimals.
 
 - `center`: the camera's current position, `{x, y}` in world meters.
-  - `/api/control?action=camera&x=&y=` sets it outright at the next update.
+  - `point`: the same place as a world point (see Coordinates above).
+  - `/api/control?action=camera&x=&y=` sets it outright at the next update: `x` and `y` are metres from the landing, or from `anchor=` (any anchor of Coordinates above, such as `anchor=entity:42`); `anchor=` alone centres on it.
   - While a pan is in progress (a pan key held, or `panx` / `pany` set), `center` eases toward its target, so read the view again until `center` stops changing before converting. A `panx` / `pany` pan keeps going until it is set back to 0, so `center` never settles until then.
   - The view answers while the app is paused, but a pending control has not applied.
 - `zoom`: the zoom factor (3.000 is the 100 percent view). `pixelsPerMeter`: the screen scale at that zoom, in logical pixels per world meter.
@@ -630,7 +655,7 @@ The `?` key is a typed character: inject `char,63` (a `keydown` of `?` answers 4
 | `GET /api/control?action=exit` | Shuts down the instance (blocking). |
 | `GET /api/control?action=scene&scene=game` | Switches to the game. With no loaded world waiting it goes through the loading scene, which loads a Quick Start world. |
 | `GET /api/control?action=reload` | Rebuilds the top scene. In the game it goes back through the loading scene and loads a Quick Start world, whatever the game started as (a New Game from the creator included). |
-| `GET /api/control?action=camera&x=&y=&zoom=&panx=&pany=` | Moves the camera (the game scene's control; applied at its next update, so not while paused). `x` and `y` together; `panx`/`pany` -1..1 hold until set to 0. A bad or missing parameter is a 400. |
+| `GET /api/control?action=camera&x=&y=&anchor=&zoom=&panx=&pany=` | Moves the camera (the game scene's control; applied at its next update, so not while paused). `x` and `y` together, from the landing or from `anchor=`; `panx`/`pany` -1..1 hold until set to 0. A bad or missing parameter is a 400. |
 | `GET /api/control?action=gpuhold&value=0\|1&target=0.8` | The game scene's GPU hold for perf captures: extra GPU work after the scene's timers, into its own offscreen target, sized each frame so scene plus hold GPU time sits near `target` (0.05 to 0.95) of the frame time, which keeps the card at P0. Off by default. Either parameter may be left out; it answers the hold's state, and a bad value is a 400. |
 | `GET /api/input?ev=click,x,y` | Synthetic input (logical pixels). Event types: `move`/`down`/`up`/`click`/`scroll,x,y,delta`, `keydown,<key>`/`keyup,<key>`, `char,<codepoint>`. It goes the way real input does: keys reach the focused ui component, a scroll the ui doesn't take zooms the camera, and while paused it waits for resume. A malformed event is a 400. The injected pointer position holds (hover persists) until the real cursor moves over the window or a real mouse button or scroll event lands. Since salal v0.41.1 an injected move also sets the window's pointer-in-window flag, so hover-driven things (the placement ghost, the drawing tools' preview) follow it. A screenshot is in framebuffer pixels, which on a HiDPI display are twice the logical size (on Windows they're the same). `/api/ui/tree` and `/api/ui/lint` are in ui px, which the interface scale makes larger than a logical pixel: a tree position times `layoutScale` from `/api/state?what=uiscale` (`{factor, layoutScale, pixelScale}`, every scene, all three apps) is the logical position. A click that lands on nothing still answers 200. |
 
