@@ -269,7 +269,10 @@ namespace geometry::nav::corridor {
 	// maxClearanceMm of the apex. A width at or above maxClearanceMm reads kUnconstrainedWidth, set by
 	// no face. `view` must be resolved.
 	template <typename Blocked, typename FirstVisit>
-	Width widthAt(const NavView& view, Blocked& blocked, FirstVisit& firstVisit, std::int32_t ti, int apex, std::int64_t maxClearanceMm) {
+	Width widthAt(const NavView& viewIn, Blocked& blocked, FirstVisit& firstVisit, std::int32_t ti, int apex, std::int64_t maxClearanceMm) {
+		// On a mesh with a period every read is relative to the apex (nav-mesh-variable-resolution.md
+		// 4.13). The arithmetic is exact, so a plane needs no shift.
+		const NavView view = viewIn.periodMm != 0 ? viewIn.from(viewIn.vertices[viewIn.triangle(ti).v[static_cast<std::size_t>(apex)]]) : viewIn;
 		const NavTriangle& tri = view.triangle(ti);
 		const int		   oppositeEdge = (apex + 1) % 3;
 		const int		   closingEdge = (apex + 2) % 3;

@@ -66,7 +66,9 @@ namespace geometry {
 		SegmentRelation relation = SegmentRelation::Disjoint;
 
 		// Set only for ProperCrossing. Computed from the rational parametric
-		// solution and rounded to the nearest millimeter. This rounding is the
+		// solution: the first segment's start plus its offset to the crossing,
+		// rounded to the nearest millimeter, ties up, so a crossing is the same
+		// lattice point wherever the two segments lie. This rounding is the
 		// single place exactness is relinquished, matching the Clipper2-style
 		// robustness model (D1/D2): classification stays exact integer math, the
 		// reported point is snapped to the integer grid.
