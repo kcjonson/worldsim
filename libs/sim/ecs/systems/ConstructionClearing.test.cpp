@@ -823,12 +823,12 @@ namespace ecs::test {
 		ChainTarget package;
 		package.kind = ChainTarget::Kind::Entity;
 		package.entity = fetched;
-		package.position = {3.0F, 1.0F};
+		package.position = ecs::playFramePoint(glm::vec2{3.0F, 1.0F});
 		package.goal = package.position;
 		ChainTarget spot;
 		spot.kind = ChainTarget::Kind::Place;
-		spot.position = awayTarget;
-		spot.goal = awayTarget;
+		spot.position = ecs::playFramePoint(awayTarget);
+		spot.goal = ecs::playFramePoint(awayTarget);
 		ASSERT_EQ(
 			ecs::testing::startChainAt(
 				*world, ecs::testing::shippedEntries(), fetcher, "place_packaged", 0,
@@ -880,7 +880,7 @@ namespace ecs::test {
 			uint64_t stamp = 0;
 			for (const queries::KnownStorageContainer& known : world->getSystem<AIDecisionSystem>().storageContainers(stamp)) {
 				if (known.storageContainer == container) {
-					return known.position;
+					return ecs::playFrameMeters(known.position);
 				}
 			}
 			return std::nullopt;
@@ -969,7 +969,7 @@ namespace ecs::test {
 			(std::vector<std::string>{"Clearing Clear Test Tree from build site", "Clearing Clear Test Tree from build site (reserved by another colonist)"})
 		);
 		EXPECT_TRUE(clearing(second));
-		EXPECT_EQ(world->getComponent<Task>(second)->chain.source.position, farTree);
+		EXPECT_EQ(ecs::playFrameMeters(world->getComponent<Task>(second)->chain.source.position), farTree);
 	}
 
 	// Every blocker he knows held by others reads as the clear's one row, Reserved, naming the holder.

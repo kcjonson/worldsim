@@ -201,3 +201,28 @@ TEST(PondNetwork2D, DepthInsidePondAndDryElsewhere) {
 }
 
 } // namespace worldgen
+
+// On the main sheet the pond lattice closes round the planet: a box either side of the seam finds the
+// same ponds, one lap apart.
+namespace worldgen {
+
+TEST(PondNetwork2DMainSheet, FindsTheSamePondsEitherSideOfTheSeam) {
+    constexpr double kWidth = 55296.0 * 512.0; // Earth radius, section 2.1
+    auto world = makeWorld(Biome::TemperateWetland, 1500, /*withOcean=*/false);
+    const PondNetwork2D net(world, SheetMapping::mainSheet(world->derived.planetRadiusMeters, kWidth));
+
+    std::vector<PondNetwork2D::Pond> west;
+    std::vector<PondNetwork2D::Pond> east;
+    net.gatherPonds(-6000.0, 0.0, 6000.0, 12000.0, west);
+    net.gatherPonds(kWidth - 6000.0, 0.0, kWidth + 6000.0, 12000.0, east);
+    ASSERT_FALSE(west.empty());
+    ASSERT_EQ(west.size(), east.size());
+    for (size_t i = 0; i < west.size(); ++i) {
+        EXPECT_NEAR(east[i].cx - kWidth, west[i].cx, 1e-6);
+        EXPECT_EQ(east[i].cy, west[i].cy);
+        EXPECT_EQ(east[i].radius, west[i].radius);
+        EXPECT_EQ(east[i].phaseA, west[i].phaseA);
+    }
+}
+
+} // namespace worldgen

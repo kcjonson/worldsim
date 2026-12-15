@@ -231,7 +231,7 @@ namespace {
 
 			const ecs::Memory& memory = *world.getComponent<ecs::Memory>(lead);
 			const auto		   knownToLead = [&](const Placed& thing) {
-				return memory.knowsWorldEntity(thing.position, registry.getDefNameId(thing.defName));
+				return memory.knowsWorldEntity(ecs::playFramePoint(thing.position), registry.getDefNameId(thing.defName));
 			};
 			std::vector<double> passUs;
 			passUs.reserve(kPasses);

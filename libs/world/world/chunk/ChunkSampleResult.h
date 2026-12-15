@@ -11,6 +11,8 @@
 #include <worldgen/sampling/PondNetwork2D.h>
 #include <worldgen/sampling/RiverNetwork2D.h>
 
+#include <glm/vec2.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -25,6 +27,29 @@ namespace world {
 // chunk at offset (dx, dy) in [-1, 1] reads its own 4 corners at lattice
 // (dx+1, dy+1) .. (dx+2, dy+2). See neighborCornerBiomes/neighborCornerElevations.
 inline constexpr int32_t kNeighborhoodLatticeSize = 4;
+
+// A place the world samplers read: a chunk and metres from its south-west corner, which may reach
+// past the chunk (a corner it shares with a neighbour is on the far side of its square).
+struct ChunkPlace {
+    ChunkCoordinate chunk;
+    double          eastMeters = 0.0;
+    double          northMeters = 0.0;
+};
+
+// Metres east and north of the sheet's zero, where the samplers, rivers, and ponds are laid out: the
+// landing on the landing-laid sheet, longitude 0 on the equator on the main sheet. A double holds them
+// to a few nanometres anywhere on a planet.
+[[nodiscard]] inline glm::dvec2 sheetMeters(const ChunkPlace& place) {
+    const auto size = static_cast<double>(kChunkSize);
+    return {static_cast<double>(place.chunk.x) * size + place.eastMeters, static_cast<double>(place.chunk.y) * size + place.northMeters};
+}
+
+// A chunk's four corners in ChunkCorner's order: its south-west corner, then one chunk east, one
+// chunk north, and both.
+[[nodiscard]] inline std::array<ChunkPlace, 4> chunkCornerPlaces(ChunkCoordinate coord) {
+    const auto size = static_cast<double>(kChunkSize);
+    return {ChunkPlace{coord, 0.0, 0.0}, ChunkPlace{coord, size, 0.0}, ChunkPlace{coord, 0.0, size}, ChunkPlace{coord, size, size}};
+}
 
 // How far beyond the chunk square a world sampler gathers riverSegments and
 // pondBlobs, meters. It covers the kApronTiles apron the terrain-polygon builder
@@ -169,20 +194,18 @@ struct ChunkSampleResult {
 };
 
 // Fill `result`'s neighborhood corner lattice (kNeighborhoodLatticeSize^2 shared
-// corners of the chunk's 3x3 neighborhood) by calling the given per-world-position
+// corners of the chunk's 3x3 neighborhood) by calling the given per-place
 // biome/elevation functions at each lattice point. Both MockWorldSampler and
 // GeneratedWorldSampler have their own private per-position sampling methods, so
 // this stays a template over callables rather than an IWorldSampler method; it is
-// the one place the lattice-index-to-world-position math is spelled out (D14: one
-// path for every sampler).
+// the one place the lattice-index-to-place math is spelled out (D14: one path
+// for every sampler).
 template <typename BiomeAtFn, typename ElevAtFn>
 void fillNeighborhoodCorners(ChunkSampleResult& result, ChunkCoordinate coord, BiomeAtFn&& biomeAt, ElevAtFn&& elevAt) {
     for (int32_t lj = 0; lj < kNeighborhoodLatticeSize; ++lj) {
         for (int32_t li = 0; li < kNeighborhoodLatticeSize; ++li) {
-            const WorldPosition pos{
-                static_cast<float>(coord.x - 1 + li) * kChunkWorldSize,
-                static_cast<float>(coord.y - 1 + lj) * kChunkWorldSize
-            };
+            const auto       size = static_cast<double>(kChunkSize);
+            const ChunkPlace pos{coord, static_cast<double>(li - 1) * size, static_cast<double>(lj - 1) * size};
             const size_t idx = static_cast<size_t>(lj * kNeighborhoodLatticeSize + li);
             result.neighborhoodCornerBiomes[idx] = biomeAt(pos);
             result.neighborhoodCornerElevations[idx] = elevAt(pos);

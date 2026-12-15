@@ -1078,8 +1078,8 @@ namespace world_sim {
 		}
 		ecs::ChainTarget target;
 		target.kind = ecs::ChainTarget::Kind::Place;
-		target.position = at;
-		target.goal = at;
+		target.position = ecs::playFramePoint(at);
+		target.goal = target.position;
 		switch (m_ctx.world->getSystem<ecs::AIDecisionSystem>().issueOrder(id, order, target)) {
 			case ecs::AIDecisionSystem::OrderRefusal::None:
 				break;
@@ -1870,7 +1870,7 @@ namespace world_sim {
 			if (episode->target.entity != ecs::kInvalidEntity) {
 				out << "{\"entity\":" << static_cast<unsigned long long>(episode->target.entity) << "}";
 			} else if (episode->target.resolved()) {
-				out << "{\"at\":[" << episode->target.position.x << "," << episode->target.position.y << "]}";
+				out << "{\"at\":[" << ecs::playFrameMeters(episode->target.position).x << "," << ecs::playFrameMeters(episode->target.position).y << "]}";
 			} else {
 				out << "null";
 			}
@@ -2029,9 +2029,10 @@ namespace world_sim {
 			// Where his task sends him and what it works on there (a stand point beside its target, or the target itself),
 			// and a running chain by its chain id and the step it is on, the outermost chain's.
 			if (const auto* task = m_ctx.world->getComponent<ecs::Task>(entity); task != nullptr && task->isActive()) {
-				const glm::vec2 workTarget = task->workTarget();
-				out << ",\"task\":{\"reason\":\"" << jsonEscape(task->reason) << "\",\"standPoint\":[" << task->targetPosition.x << ","
-					<< task->targetPosition.y << "],\"workTarget\":[" << workTarget.x << "," << workTarget.y << "]";
+				const glm::vec2 workTarget = ecs::playFrameMeters(task->workTarget());
+				const glm::vec2 standPoint = ecs::playFrameMeters(task->targetPosition);
+				out << ",\"task\":{\"reason\":\"" << jsonEscape(task->reason) << "\",\"standPoint\":[" << standPoint.x << ","
+					<< standPoint.y << "],\"workTarget\":[" << workTarget.x << "," << workTarget.y << "]";
 				if (task->chain.active() && m_ctx.entries != nullptr &&
 					task->chain.frames[0].chain.index < m_ctx.entries->chains.size()) {
 					out << ",\"chain\":\"" << jsonEscape(m_ctx.entries->chains[task->chain.frames[0].chain.index].id)

@@ -103,7 +103,7 @@ namespace ecs {
 		}
 		const ActionValues& values = actionEntries.of(handle);
 		Action				started = Action::fromEntry(values);
-		started.targetPosition = target.resolved() ? target.position : actor.position.value;
+		started.targetPosition = target.resolved() ? target.position : actor.position;
 
 		bool takes = false;
 		bool puts = false;
@@ -216,7 +216,7 @@ namespace ecs {
 		if (packaged != nullptr) {
 			PackagedThing lift;
 			lift.packagedEntityId = static_cast<uint64_t>(target.entity);
-			lift.targetPosition = packaged->targetPosition.value_or(target.position);
+			lift.targetPosition = packaged->targetPosition.has_value() ? playFramePoint(*packaged->targetPosition) : target.position;
 			started.rowTarget =lift;
 			return DoStart::Started;
 		}
@@ -290,7 +290,7 @@ namespace ecs {
 				return DoStart::Ended;
 			}
 			if (step.amount == assets::StepAmount::Meal || step.amount == assets::StepAmount::Full) {
-				makeRoomToEat(*world, actor.inventory, task, item, quantity, actor.position.value, m_onDropResource);
+				makeRoomToEat(*world, actor.inventory, task, item, quantity, playFrameMeters(actor.position), m_onDropResource);
 			}
 			TakeSource withdraw;
 			withdraw.itemDefName = item;
@@ -336,7 +336,7 @@ namespace ecs {
 					task,
 					harvestable.yieldDefName,
 					std::max(target.claimQuantity, 1U),
-					actor.position.value,
+					playFrameMeters(actor.position),
 					m_onDropResource
 				);
 			}
@@ -345,7 +345,7 @@ namespace ecs {
 			collection.destroySource = harvestable.destructive;
 			collection.regrowthTime = harvestable.regrowthTime;
 			// What he can't carry drops where he stands to work the source, or for a site clear just outside its footprint.
-			collection.dropAt = actor.position.value;
+			collection.dropAt = actor.position;
 			const bool clears = std::ranges::any_of(started.values->effects, [](const EffectRow& row) {
 				const auto* take = std::get_if<TakeRow>(&row);
 				return take != nullptr && take->clears;
@@ -353,7 +353,7 @@ namespace ecs {
 			// The clear goal the chain works for carries the footprint; it is a child of the site's root.
 			const GoalTask* goal = clears ? GoalTaskRegistry::Get().getGoal(progress.goal.goalId) : nullptr;
 			if (goal != nullptr && goal->clearFootprint.has_value()) {
-				collection.dropAt = goal->clearFootprint->nearestOutside(known->position, kClearDropMargin);
+				collection.dropAt = playFramePoint(goal->clearFootprint->nearestOutside(playFrameMeters(known->position), kClearDropMargin));
 			}
 			if (started.values->duration == assets::ActionDuration::FromDurability) {
 				started.duration = harvestable.durability;
@@ -368,7 +368,7 @@ namespace ecs {
 				return DoStart::Ended;
 			}
 			if (step.amount == assets::StepAmount::Meal || step.amount == assets::StepAmount::Full) {
-				makeRoomToEat(*world, actor.inventory, task, def->defName, quantity, actor.position.value, m_onDropResource);
+				makeRoomToEat(*world, actor.inventory, task, def->defName, quantity, playFrameMeters(actor.position), m_onDropResource);
 			}
 			collection.itemDefName = def->defName;
 			collection.quantity = quantity;

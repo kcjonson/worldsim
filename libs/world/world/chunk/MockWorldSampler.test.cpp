@@ -82,7 +82,7 @@ TEST(MockWorldSamplerTests, RepeatedSamplingDeterministic) {
 TEST(MockWorldSamplerTests, ElevationDeterministic) {
 	MockWorldSampler sampler(12345);
 
-	WorldPosition pos(100.0F, 200.0F);
+	const ChunkPlace pos{{0, 0}, 100.0, 200.0};
 
 	float elev1 = sampler.sampleElevation(pos);
 	float elev2 = sampler.sampleElevation(pos);
@@ -93,9 +93,9 @@ TEST(MockWorldSamplerTests, ElevationDeterministic) {
 TEST(MockWorldSamplerTests, ElevationVaries) {
 	MockWorldSampler sampler(12345);
 
-	float elev1 = sampler.sampleElevation(WorldPosition(0.0F, 0.0F));
-	float elev2 = sampler.sampleElevation(WorldPosition(1000.0F, 0.0F));
-	float elev3 = sampler.sampleElevation(WorldPosition(0.0F, 1000.0F));
+	float elev1 = sampler.sampleElevation({{0, 0}, 0.0, 0.0});
+	float elev2 = sampler.sampleElevation({{0, 0}, 1000.0, 0.0});
+	float elev3 = sampler.sampleElevation({{0, 0}, 0.0, 1000.0});
 
 	// At least some elevations should be different
 	bool allSame = (elev1 == elev2) && (elev2 == elev3);
@@ -108,7 +108,7 @@ TEST(MockWorldSamplerTests, ElevationInReasonableRange) {
 	for (int i = 0; i < 100; i++) {
 		float x = static_cast<float>(i * 100);
 		float y = static_cast<float>(i * 50);
-		float elev = sampler.sampleElevation(WorldPosition(x, y));
+		float elev = sampler.sampleElevation({{0, 0}, static_cast<double>(x), static_cast<double>(y)});
 
 		// Elevation is returned in meters - allow a generous range
 		// for terrain (sea level to mountain heights)

@@ -21,12 +21,25 @@ namespace assets {
 		bool operator==(const TreeTraits&) const = default;
 	};
 
+	/// The cell a tree's traits are drawn from: its 0.1 m cell, truncated toward zero from the float
+	/// position, so the cells either side of an axis share cell 0. Generation's own, apart from the
+	/// place keys that also cut 0.1 m cells; it keeps this cut until the game moves to the planet's
+	/// sheet (docs/technical/world-coordinates.md section 13, step 17).
+	struct TraitCell {
+		int32_t x = 0;
+		int32_t y = 0;
+
+		bool operator==(const TraitCell&) const = default;
+	};
+
+	[[nodiscard]] TraitCell traitCell(glm::vec2 worldPosition);
+
 	/// Feature size of the age field: old stands and young regrowth form patches about this wide.
 	inline constexpr float kAgeFeatureMeters = 30.0F;
 
 	/// The traits of an instance of `def` at `worldPosition`. The position is first
-	/// quantised to the 0.1 m grid (decimeterCell), so callers holding slightly
-	/// different floats for one tree agree.
+	/// quantised to its trait cell (traitCell), so callers holding slightly different
+	/// floats for one tree agree.
 	[[nodiscard]] TreeTraits computeTreeTraits(const AssetDefinition& def, glm::vec2 worldPosition, uint64_t worldSeed);
 
 } // namespace assets
