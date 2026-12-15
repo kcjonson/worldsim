@@ -232,13 +232,16 @@ namespace assets {
 			}
 			return sorted;
 		};
-		// Each item's upright carries its entity's draw fields.
-		const auto entitiesOf = [](const std::vector<DepthSortItem>& items) {
+		// Each item's upright carries its entity's draw fields, and the item is where its entity is: moved back from the
+		// render frame to the play frame the entities are in.
+		const auto entitiesOf = [&](const std::vector<DepthSortItem>& items) {
+			const glm::vec2				 play = RenderFrame(camera, 800, 600, 16.0F).playOrigin();
 			std::vector<const PlacedEntity*> entities;
 			for (const DepthSortItem& item : items) {
 				const Upright& upright = *item.upright;
-				EXPECT_EQ(item.anchorY, upright.entity->anchorY + item.origin.y);
-				EXPECT_EQ(upright.position, upright.entity->position);
+				EXPECT_FLOAT_EQ(item.anchorY - play.y, upright.entity->anchorY);
+				EXPECT_FLOAT_EQ(item.position().x - play.x, upright.entity->position.x);
+				EXPECT_FLOAT_EQ(item.position().y - play.y, upright.entity->position.y);
 				EXPECT_EQ(upright.templateId, upright.entity->templateId);
 				entities.push_back(upright.entity);
 			}

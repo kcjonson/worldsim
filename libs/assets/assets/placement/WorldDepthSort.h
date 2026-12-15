@@ -83,6 +83,11 @@ namespace assets {
 	/// The upright an entity draws as; animated when it carries part transforms.
 	[[nodiscard]] Upright uprightOf(const PlacedEntity& entity);
 
+	/// The upright a placed static draws as in the depth gather: measured from the corner of `chunk`, the chunk whose
+	/// index holds it, so its key is the same wherever the camera is. Anything that must match a static's key bit for
+	/// bit (a selection outline) takes it from here.
+	[[nodiscard]] Upright staticUprightOf(const PlacedEntity& entity, world::ChunkCoordinate chunk);
+
 	// One sortable reference into the merged upright-occluder + actor stream. The upright's position is measured from `origin`, a place in the render frame; anchorY is the render frame's.
 	struct DepthSortItem {
 		float		   anchorY = 0.0F;
