@@ -1,248 +1,219 @@
-# Work Priorities System
+# Work priorities
 
-**Status:** Design (Work in Progress)  
-**Created:** 2024-12-04  
-
----
-
-## Overview
-
-Each colonist has personal work priority settings. When their needs are satisfied, they perform work based on these settings.
-
-The system supports two UI modes: simple (checkboxes) and detailed (numerical priorities). Both control the same underlying behavior.
+**Status:** Design
+**Created:** 2024-12-04
+**Rewritten:** 2026-12-14
 
 ---
 
-## Priority Modes
+## What it is
 
-### Simple Mode (Default)
+The player tells each colonist what work to favour, the way a colony leader would: "you're the cook, keep the stoves going, help with the harvest when you can." A priority is advice, not a rule. It changes which work a colonist reaches for when there's a choice, it never makes them walk past a critical need, and it never stops them finishing a job they're committed to. The one hard setting is **forbid**, which turns that work off for that colonist completely.
 
-Each work category is ON or OFF:
+Recreation sits in the same table as the work, as its own category, so the player can weigh play against work for each colonist, up to a colonist who barely works at all.
+
+Colonists also have their own likes and dislikes for kinds of work, from their backstory and from what happens to them. Those are the colonist's [preferences](./preferences.md), a separate system that also covers food, materials, animals, and rooms; this table shows work preferences but doesn't set them. In this doc "priority" is always the player's setting and "preference" is always the colonist's own.
+
+## The table
+
+One screen, opened with **W** or the dossier's Priorities button. Colonists are the columns and work is the rows, so the work list can grow without limit (mods add rows, the colony's stations add rows) while the colony stays a handful of columns wide.
 
 ```
-☑ Emergency
-☑ Medical  
-☑ Farming
-☐ Crafting     ← Disabled
-☑ Construction
-☑ Hauling
-☑ Cleaning
+ [search............]  [filter v]            Simple | Detailed
+
+                                 open   done/day   Everyone   Ana   Bo    Cy
+ v Cooking                        14      6.5 h    ~          on    ~     on
+   v Meals                        10      5.0 h    ~          on    ~     on
+       Cook simple meals           8      4.0 h    on         on    on    on
+       Cook fine meals             2      1.0 h    ~          on    X     on
+     Butchering                    3      1.5 h    on         on    on    on
+     Animal feed                   1      0.5 h    on         on    on    on
+ > Animals                         6      2.0 h    on         on    on    on
+ > Research                        2      3.5 h    on         on    on    on
+ > Hauling                        22      9.0 h    on         on    on    on
+
+ ~ mixed: the rows or colonists under it differ
 ```
 
-Categories are evaluated in fixed order. First enabled category with available work is selected.
+### Rows: a nested tree of work
 
-### Detailed Mode
+The rows are a tree: categories, then subcategories, then the work itself, with at least two levels of category and a third where a category needs it. Every row has a setting per colonist.
 
-Each work type has a numerical priority (1-9, or disabled):
+Rows are organised by the work itself. Making something sits under the craft it is: meals and animal feed are cooked, so both are under Cooking; a smith's work is under Crafting. Moving things is Hauling, all of it, split by where the things are going:
 
-```
-1 = Do first
-5 = Normal
-9 = Do last
-- = Never do
-```
+- **Stock**: into storage, whatever it is, cooked meals and books included.
+- **Supply**: to where work needs them: build sites, stoves, workbenches, feed troughs, study benches.
 
-**Example:**
-- Harvest Crops: 2 (high priority)
-- Plant: 5 (normal)
-- Haul to Storage: 7 (low priority)
+So a cook is Cooking set high plus Hauling, Supply, Stoves set high, and a bookworm is Research high plus Stock, Books high. The sim already knows where every haul is going: every piece of colony work is offered under a root goal (a craft at a station, a build site, a storage container), and the haul's own label already reads it (`Fetching {item} for crafting`, `Stocking {item} into storage`). So the row a haul falls under is decided by data it already carries: its root goal picks Stock or Supply, and the goal's station, site, or the item carried picks the row under it.
 
-All enabled work types are sorted by priority. Within same priority, distance determines selection.
+Each row appears once. Search finds a row wherever it is in the tree, so typing "stove" lists Cooking's rows and Supply, Stoves together.
 
-### Toggle Between Modes
-
-Player can switch modes anytime. This is a UI preference, not a fundamental data change.
-
-**Design Goal (Fluffy's Work Tab style):** Start with simple checkboxes. Players who want control can expand to detailed view showing all sub-categories with individual priorities.
-
----
-
-## Work Categories
-
-> **Note:** This list is a work in progress and will evolve as the game develops.
-
-### Emergency (Tier 1)
-
-**Cannot be disabled** — all colonists respond to emergencies.
-
-| Work Type | Description |
-|-----------|-------------|
-| Rescue | Carry incapacitated colonist to safety |
-| Firefight | Extinguish fires |
-
-### Medical (Tier 2)
-
-| Work Type | Description | Skill Required |
-|-----------|-------------|----------------|
-| Patient Care | Bring food to sick, tend minor wounds | None |
-| Doctoring | Treat injuries, apply bandages | Medicine |
-| Surgery | Perform operations | Medicine (high) |
-
-### Farming (Tier 3)
-
-| Work Type | Description | Skill Required |
-|-----------|-------------|----------------|
-| Plant | Till, sow, and fertilize fields | Farming |
-| Tend | Weed, water, thin, earth up, and the other tending a crop's care profile names | Farming |
-| Harvest Crops | Harvest ripe crops, and gather seed from plantings in seed | Farming |
-| Harvest Wild | Forage wild plants and gather their seed | None |
-| Animal Care | Feed, train animals | Ranching |
-
-### Gathering
-
-| Work Type | Description | Skill Required |
-|-----------|-------------|----------------|
-| Fell Trees | Fell trees for wood | None |
-| Mine | Break out rocks for stone | Mining |
-
-### Crafting (Tier 4)
-
-Sub-categories based on workbench type:
-
-| Work Type | Description | Skill Required |
-|-----------|-------------|----------------|
-| Woodworking | Craft at wood workbench | Woodworking |
-| Smithing | Craft at forge/smithy | Smithing |
-| Tailoring | Craft at tailoring bench | Tailoring |
-| Cooking | Prepare food at kitchen | Cooking |
-| Electronics | Craft at electronics bench | Electronics |
-| Masonry | Craft at stonecutting bench | Masonry |
-
-**Note:** Crafting work types are dynamically generated from workbench definitions.
-
-### Construction (Tier 5)
-
-| Work Type | Description | Skill Required |
-|-----------|-------------|----------------|
-| Build | Construct new structures | Construction |
-| Repair | Fix damaged structures | Repair + material skill |
-| Deconstruct | Tear down structures | Construction |
-
-### Hauling (Tier 6)
-
-| Work Type | Description | Skill Required |
-|-----------|-------------|----------------|
-| Haul to Storage | Move items to stockpiles | None |
-| Haul to Workbench | Deliver materials to crafting | None |
-| Haul to Construction | Deliver materials to build sites | None |
-
-**Note:** Hauling has no skill. Speed/capacity based on Strength attribute.
-
-### Cleaning (Tier 7)
-
-| Work Type | Description | Skill Required |
-|-----------|-------------|----------------|
-| Clean Indoor | Clean floors, remove debris | None |
-| Clean Outdoor | Clear outdoor areas | None |
-
-### Research/Learning (Optional Tier)
-
-| Work Type | Description | Skill Required |
-|-----------|-------------|----------------|
-| Self-Study | Research independently | Intelligence |
-| Write Manual | Document skills for others | Skill being documented |
-| Teach | Train other colonists | Skill being taught |
-
----
-
-## Skill Requirements
-
-Some work requires skills. If colonist lacks the skill, that work type is locked (cannot enable).
-
-**Example:** Doctoring requires Medicine skill. Colonist with no Medicine skill sees "Doctoring: Requires Medicine" and cannot enable it.
-
-As colonists learn skills (see [Skills System](./skills.md)), new work types unlock.
-
----
-
-## Task Selection Algorithm
-
-The task selection uses the [Global Task Registry](./task-registry.md) with per-colonist priority scoring:
-
-```python
-def select_work_task(colonist, registry, config):
-    # Get all tasks from memory-sourced global registry
-    # (only entities at least one colonist has seen)
-    all_tasks = registry.get_unreserved_tasks()
-
-    # Filter to tasks this colonist can do
-    candidate_tasks = []
-    for task in all_tasks:
-        work_entry = task.work_entry  # the work entry (work/*.xml) the option comes from
-
-        # Check if the entry's work category is enabled for this colonist
-        if not colonist.work_priorities.is_enabled(work_entry.category):
-            continue
-
-        # Check skill requirement
-        if work_entry.skillRequired:
-            if not colonist.skills.meets_requirement(work_entry.skillRequired, work_entry.minSkillLevel):
-                continue
-
-        candidate_tasks.append(task)
-
-    # Score each candidate (see priority-config.md for formula)
-    scored_tasks = []
-    for task in candidate_tasks:
-        priority = task.basePriority                              # From work type band
-        priority += config.calculate_distance_bonus(colonist.position, task.position)
-        priority += config.calculate_skill_bonus(colonist.skills.get(task.skillRequired))
-        priority += config.calculate_chain_bonus(colonist.current_chain, task)
-        priority += config.calculate_in_progress_bonus(colonist.current_task, task)
-        scored_tasks.append((task, priority))
-
-    # Sort by priority (highest first)
-    scored_tasks.sort(key=lambda x: x[1], reverse=True)
-
-    if scored_tasks:
-        best_task, _ = scored_tasks[0]
-        registry.reserve(best_task, colonist)
-        return best_task
-
-    return None  # No work available → Wander
-```
-
-See [Task Registry](./task-registry.md) for the global registry architecture and [Priority Config](./priority-config.md) for bonus calculations.
-
----
-
-## Default Priorities
-
-New colonists get defaults based on:
-- **Backstory:** Former farmer → Farming boosted
-- **Skill Affinity:** Natural talent for smithing → Smithing boosted
-- **Traits:** "Hard Worker" → All work slightly boosted
-
-Player can always override.
-
----
-
-## Related Documents
-
-- [AI Behavior](./ai-behavior.md) — Tier 6 in decision hierarchy
-- [Skills System](./skills.md) — Skill-based work unlocking
-- [Memory System](./memory.md) — Constrains available tasks
-- [Attributes](./attributes.md) — Backstory affects defaults
-- [Task Registry](./task-registry.md) — Global task list architecture
-- [Work Types Config](./work-types-config.md) — XML format for defining work types
-- [Priority Config](./priority-config.md) — Tunable priority weights and bonuses
-- [Task Chains](./task-chains.md) — Multi-step tasks like haul
-
----
-
-## Historical Addendum
-
-This document was moved from `docs/design/systems/work-priorities.md` during the 2024-12-04 documentation reorganization.
-
-### Original MVP Scope Section (Removed)
+A draft of the tree, to be refined as work lands:
 
 ```
-## MVP Scope
-
-**Phase 1:** Simple mode only. Two work types: Harvest Wild, Haul to Storage.
-
-**Phase 2:** Detailed mode. Full farming category. Construction.
-
-**Phase 3:** Crafting categories. Skill-based unlocking.
+Emergency
+  Rescue, Firefight
+Medical
+  Doctoring, Surgery, Patient care
+Food
+  Farming
+    Sow, Tend crops, Harvest crops
+  Foraging
+  Hunting
+  Fishing
+Cooking
+  Meals
+    Cook simple meals, Cook fine meals
+  Butchering
+  Preserving
+  Animal feed
+Animals
+  Tend, Feed, Train
+Crafting
+  Woodworking, Smithing, Tailoring, Masonry, Electronics
+    (each: its crafts)
+Construction
+  Build
+    Foundations, Walls, Furniture install
+  Deconstruct
+  Repair
+Gathering
+  Fell trees, Mine, Clear areas
+Research
+  Study at bench
+Hauling
+  Stock
+    Food, Materials, Books, ...     (by what's carried)
+  Supply
+    Build sites
+    Stoves
+    Workbenches                    (a row per kind of station)
+    Feed troughs
+    Study benches
+  Clear loose items
+Cleaning
+  Indoors, Outdoors
+Recreation
+  Socialize
+  Enjoy nature
 ```
 
+The tree is data. Categories and subcategories are entries in `assets/config/work/`, and each row names what it matches: a work entry, and optionally the root goal kind, the station or recipe tag of the goal, and the kind of item carried. Mods add rows by adding entries. A task that matches no row falls under its work entry's category, so nothing a mod adds is ever left uncontrollable.
+
+### Columns: colonists
+
+A column per colonist, headed by their portrait and name. The row labels and the column headers stay pinned while the table scrolls both ways. Clicking a header opens that colonist's dossier. A header's menu copies that colonist's whole column to another colonist, or to Everyone.
+
+The header carries no role label ("Cook", "Hauler"). Roles are informal: a colonist is the cook because of how the player set them up, and the table doesn't name it.
+
+The first column is **Everyone**. Setting a cell there sets that row for every colonist, overriding what each had; it shows a mixed marker where colonists differ. It also holds the colony's defaults: a colonist who joins later starts from the Everyone column.
+
+### Cells
+
+**Simple mode** (the default): each cell is on or off. Off is forbid.
+
+**Detailed mode**: each cell is X (forbid) or 1 to 9, 1 first. A simple-mode "on" is a middle value.
+
+Both modes edit one set of values; the mode is a view. Going back to simple keeps every detailed value and shows anything that isn't forbidden as on. Only a cell the player clicks in simple mode is set to the default on value. The numbers the player sees are a coarse view of a much finer value the sim keeps (see [Data](#data)).
+
+A **parent row's cell** sets every row under it. A child can then be set on its own, which overrides the parent for that child alone, and the parent's cell shows a mixed marker for that colonist. Setting the parent again clears the overrides under it. Forbid on a parent forbids the branch. So making a cook is one click on Cooking and a few on Food.
+
+Each cell also shows, where they apply:
+
+- the colonist's **skill** in that row's work, small and muted, behind the setting. A row whose work has no skill shows none.
+- the colonist's **like or dislike** for it (see [Preferences](./preferences.md)), a small mark beside the setting. A like that comes from a parent row shows on the parent, not repeated on every child.
+- a cell for work the colonist **can't do** (no one-hand use from an injury, a work entry's skill they lack) is dimmed, and its hover says why. It can still be set, and it takes effect once they can.
+
+### Hovering a cell
+
+The hover is the detail behind one colonist and one row:
+
+- when they last did this work ("3 days ago", "never")
+- tools: whether they hold what the work needs, and what they'd have to fetch
+- their work speed for it, and what it's made of: skill, tools, clothing, health, mood, preferences. This needs a work speed model, which doesn't exist yet; until it does, the hover shows the parts that do (skill, tools held).
+- their like or dislike, and where it came from when the bio knows ("found she loved it while cooking for the wedding")
+
+### Row headings: demand and supply
+
+Every row, category or leaf, shows the colony's side of that work, demand beside supply:
+
+- **open**: how many tasks of it the colony knows about right now. A count of tasks, not hours: what a task will take depends on who does it, with what, in what mood, so a projected-hours figure would be a guess dressed up as a number. Only work the colonists know of counts (see [Discovery gating](#interaction-with-the-sim)).
+- **done/day**: colonist-hours spent on it over the last game day. History is measured, so hours are honest here.
+- a small **sparkline** of the open count over the last several game days, so a backlog growing week on week shows before it bites.
+- **allowed**: how many colonists aren't forbidden from it.
+- **idle**: how many of those are idle right now.
+- a **status** when open work isn't moving, naming the reason.
+
+The table's header shows the colony's idle count.
+
+**Idle** has one meaning everywhere it's shown: a colonist with no task, no need to meet, and nothing committed, who found no work they're allowed to do. Walking to work, waiting at a station for inputs, and sleeping are not idle. Idle numbers that don't match what the player sees on screen teach them to distrust every number in the table, so the count is taken from the same state the colonist's own card shows.
+
+### Why a row isn't moving
+
+Work silently not getting done is the commonest complaint about priorities in every game in this space, and the table has to answer it. A row with open tasks that nobody has worked for a while gets a status naming why, from the reasons the sim already records when a colonist passes on an option:
+
+- **nobody allowed**: every colonist has it forbidden. Shown loudly: a row with open work and no one allowed is a mistake the player wants to see at once.
+- **nobody can reach it**: no allowed colonist has a route.
+- **missing tool or input**: what the work needs isn't to hand, naming it.
+- **everyone's busy**: allowed colonists are all on work they rank higher. This one is quiet; it's the table working as set, and the hover lists what they're doing instead.
+
+The hover on a status lists the colonists and the reason for each. A colonist's own column header, when they're idle, says why the same way: "idle: nothing allowed within reach".
+
+### Search and filter
+
+The search field matches row labels at any depth and keeps the path to each match open.
+
+Rows with no open work and none done in the last few game days are hidden by default, with a **Show all work** checkbox that lists the whole tree. Nesting, search, and browsing the tree are what keep it readable; the checkbox is there so a player can set up a row before its work exists. Filters:
+
+- rows with open work now
+- rows where any colonist differs from the default
+- one colonist or a few, which narrows the columns
+
+## Interaction with the sim
+
+Selection is a `(tier, score)` key ([Colonist task arbitration](../../../technical/colonist-task-arbitration.md)). Work priorities sit inside that, they don't replace it:
+
+- **Forbid** removes every option the row matches from that colonist's selection, at every work rung. Needs that aren't rows of the table (eating, drinking, sleep) aren't touched by it. A direct order from the player to a forbidden kind of work still runs: the player's own word outranks their standing instructions. Any row can be forbidden, Emergency and Recreation included: the table has no hard limits. Forbidding Emergency or Recreation is usually a bad idea, and the table doesn't stop the player; there may be a colonist (a robot, say) or a device for whom it's exactly right.
+- **A priority** is a score term inside the rung the option is already on (`committed_work`, `opportunistic_work`). It never moves an option to another rung, so a priority can't make a colonist leave a committed build for an opportunistic harvest, and can't hold off an urgent need. Within a rung it's strong: one step of priority outweighs a moderate difference in distance, so the cook walks across the base to the stove instead of hauling the pile beside them. The weight per step is tuning in `assets/config/arbitration/`, the same for every rung, and is settled in playtesting. The starting default is 60 score points per displayed step: distance is worth 5 points a metre (300 at the door, nothing past 60 m), so one step outweighs 12 m, and priority 1 against 5 outweighs 48 m.
+- **A preference** (the colonist's like or dislike) is a smaller term in the same place ([Preferences](./preferences.md)), so two rows the player set equal are broken by what the colonist enjoys. It scales with the preference's strength, up to 30 points (6 m) by default, half a step of priority, so it never outweighs one.
+- Discovery gating holds: the table never offers work the colonists haven't found, and its counts only count what they know.
+
+## Recreation
+
+Recreation is a top-level category of the table, with Socialize, Enjoy nature, and whatever later kinds of play the game adds as its rows. Its cells take the same settings as work, but they act on the recreation need's curve rather than on work: the higher a colonist's Recreation priority, the more readily they go and recreate while the need is still fairly full, the way a [Leisure block](./schedules.md#blocks) does for an hour. Its rows steer which kind: Socialize high and Enjoy nature low makes a colonist who seeks company.
+
+Set Recreation to 1 and every work row low, and the colonist does little but enjoy themselves. That's allowed; whether the colony can afford it is the player's call.
+
+The lowest setting means they recreate only when the need pulls them. Forbidding it means they never go to recreate at all; for a colonist whose need still drains, that ends in a low-mood behavior, and for one with no such need (a robot), or whose need something else meets, it costs nothing.
+
+**Some colonists insist.** A trait or a strong preference adds its own pull toward Recreation, or one of its rows, that the player's setting doesn't take away: a layabout who keeps drifting off to their afternoons however low the player sets it. Nothing is locked, and the player can still forbid it, but the colonist resents it, with a bad thought that grows the longer it lasts. The cell's hover names the trait ("Idle by nature").
+
+## Schedules
+
+Time of day is its own spec, [Schedules](./schedules.md), and it works through these priorities rather than beside them. A schedule block, such as a leisure hour, lowers the priority of every work row by a large amount for its duration; it doesn't switch work off. A colonist mid-task finishes it first, a haul included: nobody drops what they're carrying, or walks off a half-done job, because the clock ticked over. They stop taking new work once nothing they're in the middle of is left, and then the leisure the block is for outranks what's left.
+
+## Who does a particular order
+
+This table is standing instructions per kind of work. Naming who does one craft order, or works at one station or in one room, is set on the order, the station, or the room ([Skills](./skills.md), "Assignment"), not here.
+
+## Defaults
+
+A new colonist starts from the Everyone column; where it has never been set, every row is on, at the middle value. Their preferences already lean them toward what their backstory says they enjoy, so a former farmer drifts to the fields without the player setting anything; the player's settings start neutral.
+
+A row added later (a new station, a mod) takes its parent's setting for each colonist.
+
+## Data
+
+The value behind a cell is a fine-grained priority the sim keeps per colonist per row (a float, or an int on a much wider range than 1 to 9), plus a forbid flag. The 1 to 9 the player sees, and simple mode's on, are mappings onto it set in data. The sim only stores rows the player has set; every other row reads its nearest set ancestor, so a colonist's priorities are small however big the tree grows.
+
+## Related documents
+
+- [Needs](./needs.md): Recreation, the need the Recreation rows act on
+- [Schedules](./schedules.md): blocks of hours that raise or lower these priorities
+- [Preferences](./preferences.md): the colonist's own likes and dislikes, of work and everything else
+- [Priority Config](./priority-config.md): the score terms priorities and preferences add
+- [Work Types Config](./work-types-config.md): work entries and categories as XML
+- [Colonist task arbitration](../../../technical/colonist-task-arbitration.md): the rungs priorities sit inside
+- [Queries and chains](../../../technical/queries-and-chains.md): work entries, root goals
+- [Skills](./skills.md): the skill a cell shows
+- [In-game screens](../../ui/screens/in-game.md): the dossier's Priorities button

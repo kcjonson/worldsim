@@ -85,7 +85,7 @@ Physical needs have dropped below comfortable thresholds. Colonist seeks entitie
 
 ### `opportunistic_work`
 
-Needs comfortable; no active work order. Colonist does available work: haul loose items to storage, stock containers, undirected harvest. Work-type preference (1-9, see [Work Priorities](./work-priorities.md)) affects within-rung ordering.
+Needs comfortable; no active work order. Colonist does available work: haul loose items to storage, stock containers, undirected harvest. The player's work priorities and the colonist's own preferences affect within-rung ordering, and a forbidden row is never offered ([Work Priorities](./work-priorities.md), [Preferences](./preferences.md)).
 
 
 ### `idle`

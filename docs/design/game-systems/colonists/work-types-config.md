@@ -49,13 +49,13 @@ Order).
   <!--
     Work categories group related work types.
     Tier determines priority in simple mode (lower tier = higher priority).
-    canDisable: false means all colonists always do this work.
+    Every category can be forbidden for any colonist; see work-priorities.md.
   -->
 
-  <!-- TIER 1: Emergency (cannot disable) -->
-  <Category defName="Emergency" tier="1" canDisable="false">
+  <!-- TIER 1: Emergency -->
+  <Category defName="Emergency" tier="1">
     <label>Emergency</label>
-    <description>Urgent actions that cannot be disabled</description>
+    <description>Urgent actions: rescue, firefighting</description>
 
     <WorkType defName="Work_Rescue">
       <label>Rescue</label>
@@ -451,7 +451,7 @@ rung ([Queries and chains](../../../technical/queries-and-chains.md#work)).
 ## Related Documents
 
 - [Task Registry](./task-registry.md) — How tasks are generated from work types
-- [Work Priorities](./work-priorities.md) — Per-colonist work preferences UI
+- [Work Priorities](./work-priorities.md) — The player's per-colonist work priorities table
 - [Skills](./skills.md) — Skill requirements for work types
 - [Entity Capabilities](../world/entity-capabilities.md) — Capabilities that trigger tasks
 - [Task Chains](./task-chains.md) — Multi-step task definitions

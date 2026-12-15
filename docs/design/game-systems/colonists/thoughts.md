@@ -56,7 +56,7 @@ Feelings are a shared list of emotion words. Each has an icon and a colonist exp
 | Needs | a need changes level, in either direction | "I'm starving", "ahh, water" | no; a low need already lowers mood through the needs score ([Mood](./mood.md)) |
 | Environment | smell, noise, wetness, crowding, or temperature crosses a threshold, in either direction | "this toilet smells", "finally dry" | yes |
 | Events | something happens to the colonist or in front of them: a meal, a night's sleep, an accident, a fight witnessed | "slept on the ground" | yes |
-| Likes and dislikes | the colonist meets something they favor or can't stand: a food, a material, an animal, a kind of room | "ugh, turnips again" | yes |
+| Preferences | the colonist meets something they like or can't stand: a food, a material, an animal, a kind of room, a kind of work ([Preferences](./preferences.md)) | "ugh, turnips again" | yes |
 | Relationships | an opinion shifts; time spent with a friend or with someone disliked | "Rin took the last of the berries" | usually |
 | Mood | a low-mood behavior fires, relief lands, a refusal starts or ends | "I can't do this today" | yes |
 | Knowledge | first sight of a new thing, a recipe learned, a first craft finished | "This is an interesting tree!" | sometimes |
@@ -135,7 +135,7 @@ A recalled thought is a new thought. Its event is the recall, its subject is the
 Recall is what makes things matter to particular colonists.
 
 - **Attachment.** A colonist who has fond recalls of a tree, a room, an object, or a person is attached to it. Losing it gives them a thought that anyone else would not have.
-- **Likes and dislikes that develop.** Repeated recalls of the same subject with the same feeling can give the colonist a new like or dislike of that kind of thing.
+- **Preferences that develop.** A fond recall is a like-type moment for its subject and a bitter one a dislike-type moment, each with its chance to give the colonist a new like or dislike, or clear one ([Preferences](./preferences.md)).
 - **Relationships with a past.** Recalls about another colonist feed opinion, so a grudge or a bond outlasts the timed mood effect that began it.
 
 Recalled thoughts go through the bubble selector like any other, and a first recall of a given memory scores as novel.
