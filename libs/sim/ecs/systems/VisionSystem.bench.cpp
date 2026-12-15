@@ -203,7 +203,7 @@ namespace {
 				const float			y = side * static_cast<float>((index + 1) / 2) * 2.0F;
 				const ecs::EntityID colonist = world.createEntity();
 				ecs::setPosition(world, colonist, glm::vec2{0.0F, y});
-				world.addComponent<ecs::MovementTarget>(colonist, ecs::MovementTarget{{kStandEastM, y}, kWalkMps, true});
+				world.addComponent<ecs::MovementTarget>(colonist, ecs::MovementTarget{ecs::playFramePoint(glm::vec2{kStandEastM, y}), kWalkMps, true});
 				world.addComponent<ecs::Memory>(colonist, ecs::Memory{});
 				world.getComponent<ecs::Memory>(colonist)->owner = colonist;
 				world.addComponent<ecs::Knowledge>(colonist, ecs::Knowledge{});

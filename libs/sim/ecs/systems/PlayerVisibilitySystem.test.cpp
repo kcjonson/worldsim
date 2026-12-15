@@ -874,7 +874,7 @@ namespace {
 			joinColony(world, colonist);
 			world.addComponent<Memory>(colonist, Memory{});
 			world.getComponent<Memory>(colonist)->owner = colonist;
-			world.addComponent<MovementTarget>(colonist, MovementTarget{.target = at + glm::vec2{1000.0F, 0.0F}, .speed = 2.0F, .active = true});
+			world.addComponent<MovementTarget>(colonist, MovementTarget{.target = playFramePoint(at + glm::vec2{1000.0F, 0.0F}), .speed = 2.0F, .active = true});
 			return colonist;
 		}
 

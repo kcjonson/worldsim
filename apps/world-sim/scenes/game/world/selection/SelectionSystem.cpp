@@ -14,6 +14,7 @@
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/ColonyMembership.h>
+#include <ecs/EntityPosition.h>
 #include <ecs/components/FacingDirection.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
@@ -700,7 +701,7 @@ void SelectionSystem::handleClick(float screenX, float screenY, int viewportW, i
 	}
 
 	// Convert screen position to world position
-	auto worldPos = camera->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter);
+	auto worldPos = ecs::playFrameMeters(camera->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter));
 
 	LOG_DEBUG(Game, "Click at screen (%.1f, %.1f) -> world (%.2f, %.2f)", screenX, screenY, worldPos.x, worldPos.y);
 
