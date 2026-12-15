@@ -8,8 +8,10 @@
 // Each surface paints with its baked ground tiles, hex-tiled and tinted by the
 // chunk's macro texture (docs/technical/ground-textures.md, "Shader").
 //
-// Positions are a whole tile plus the offset inside it: the noise and every lattice
-// read are formed from those two parts, never from a large float world coordinate.
+// Positions are a chunk-local whole tile plus the offset inside it, and each noise
+// lattice starts from the cell the CPU works out for the chunk's corner
+// (TileNoiseLattices.h, world-coordinates.md section 8): nothing here reads a large
+// number, and a lattice that closes round a wrapping sheet hashes its columns round it.
 
 #include "hash_noise.glsl"
 
@@ -20,7 +22,6 @@
 // Render tiles (RenderTiles.h): RG8UI over the chunk square plus 3 tiles each side.
 // R: paint surface id. G: edge surface id | interior bit.
 uniform usampler2D u_tileData;
-uniform ivec2	   u_chunkTileOrigin; // world tile of the chunk's tile (0, 0)
 
 // Ground tiles (GroundTileBank): sRGB texture arrays, one per layer size, every
 // mip baked from the vectors, alpha the baked height. Per surface id:
@@ -42,6 +43,7 @@ uniform vec3		   u_groundTintLush[10];
 uniform vec3		   u_groundFloorTint[10];
 uniform uint		   u_groundSeed;
 uniform ivec2		   u_groundCellOrigin;	   // the chunk's first hex cell id (see THE LOOK)
+uniform int			   u_groundHexAround;	   // hex columns round a wrapping sheet, 0 where it doesn't wrap
 uniform bool		   u_groundHex;			   // px/m at or over terrain/ground/hexMinPxPerMeter
 uniform float		   u_groundBlendContrast;  // exponent on the barycentric weights
 uniform float		   u_groundBlendGainK;	   // log(1 - r) / log(0.5) for the zoom's gain r; 1 is none
@@ -59,6 +61,9 @@ uniform ivec2 u_landWarpWavelength;	   // fine, low; whole meters
 uniform vec2  u_landWarpInvWavelength; // 1 / wavelength, as the CPU computes it
 uniform float u_landWarpFineGain;
 uniform uvec2 u_landWarpSeeds;		   // fine, low
+uniform ivec4 u_landWarpCell;		   // fine (xy), low (zw): the cell the chunk's corner is in
+uniform ivec4 u_landWarpRemainder;	   // whole meters from that cell's corner to the chunk's
+uniform ivec2 u_landWarpAround;		   // fine, low: cells round a wrapping sheet, 0 where it doesn't wrap
 uniform float u_landThinFloor;
 uniform float u_landThinCeil;
 // Fine warp octaves drawn at this zoom (landWarpFineOctaves, D16 step 7): the finer
@@ -264,13 +269,12 @@ LandEval evaluateLand(ivec2 tile, vec2 frac, int fineOctaves) {
 
 	ivec2 whole;
 	vec2  offset;
-	noisePoint(u_chunkTileOrigin + tile, frac, whole, offset);
+	noisePoint(tile, frac, whole, offset);
 	// Each term's noise pair is the offset's x and y.
+	SplitNoisePoint lowPoint =
+		splitNoisePoint(u_landWarpCell.zw, u_landWarpRemainder.zw, u_landWarpAround.y, whole, offset, u_landWarpWavelength.y);
 	vec2 lowNoise = clamp(
-		fractalNoise2SplitPair(
-			whole, offset, u_landWarpWavelength.y, u_landWarpInvWavelength.y, u_landWarpSeeds.y, kWarpLowOctaves, kWarpLowGain,
-			kWarpLowOctaves
-		),
+		fractalNoise2SplitPair(lowPoint, u_landWarpInvWavelength.y, u_landWarpSeeds.y, kWarpLowOctaves, kWarpLowGain, kWarpLowOctaves),
 		-1.0,
 		1.0
 	);
@@ -286,7 +290,8 @@ LandEval evaluateLand(ivec2 tile, vec2 frac, int fineOctaves) {
 
 	// fractalNoise2SplitPair's fine sum an octave at a time; `total` is its weight over
 	// every octave.
-	SplitNoisePoint finePoint = splitNoisePoint(whole, offset, u_landWarpWavelength.x);
+	SplitNoisePoint finePoint =
+		splitNoisePoint(u_landWarpCell.xy, u_landWarpRemainder.xy, u_landWarpAround.x, whole, offset, u_landWarpWavelength.x);
 	float			total	  = 0.0;
 	float			amp		  = 1.0;
 	for (int i = 0; i < kWarpFineOctaves; ++i) {
@@ -468,6 +473,17 @@ HexCells groundHexCells(vec2 local) {
 	return c;
 }
 
+/// Hex vertex `v`'s world id, its column taken round a wrapping sheet: an id's unskewed
+/// column, 2 id.x + id.y, is kept in 0 up to two per hex column around.
+ivec2 groundHexId(vec2 v) {
+	ivec2 id = ivec2(roundToInt(v.x), roundToInt(v.y)) + u_groundCellOrigin;
+	if (u_groundHexAround > 0) {
+		int unskewed = 2 * id.x + id.y;
+		id.x += unskewed >= 2 * u_groundHexAround ? -u_groundHexAround : (unskewed < 0 ? u_groundHexAround : 0);
+	}
+	return id;
+}
+
 vec4 groundFetch(int array, vec3 at, float lod) {
 	if (array == 0) {
 		return textureLod(u_groundTiles0, at, lod);
@@ -508,7 +524,7 @@ vec4 groundCellSample(uint surface, vec2 local, vec2 v) {
 	ivec4 layers = u_groundLayers[surface];
 	vec4  params = u_groundParams[surface];
 	int	  rotate = layers.w & 3;
-	ivec2 id	 = ivec2(roundToInt(v.x), roundToInt(v.y)) + u_groundCellOrigin;
+	ivec2 id	 = groundHexId(v);
 	uint  h		 = noiseHash3(id.x, id.y, layers.w >> 2, u_groundSeed);
 	vec2  center = vec2(v.x * kGroundHexColM + v.y * (0.5 * kGroundHexColM), v.y * kGroundHexRowM);
 	vec2  d		 = (local - center) * params.x;

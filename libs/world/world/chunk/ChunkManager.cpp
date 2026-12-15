@@ -168,7 +168,7 @@ namespace world {
 		// Sample world data for this chunk (cheap; stays on the main thread)
 		ChunkSampleResult sampleResult = sampler->sampleChunk(coord);
 
-		auto chunk = std::make_unique<Chunk>(coord, std::move(sampleResult), sampler->getWorldSeed(), canopyCover);
+		auto chunk = std::make_unique<Chunk>(coord, std::move(sampleResult), sampler->getWorldSeed(), canopyCover, sampler->grid());
 
 		// Generate the 262k tiles on a worker thread: this takes tens of ms per
 		// chunk and used to hitch the frame when scrolling crossed a chunk row.

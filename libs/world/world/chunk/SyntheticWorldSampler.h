@@ -26,7 +26,6 @@ namespace world {
 		SyntheticWorldSampler(uint64_t worldSeed, SyntheticMap syntheticMap);
 
 		[[nodiscard]] ChunkSampleResult sampleChunk(ChunkCoordinate coord) const override;
-		[[nodiscard]] float				sampleElevation(WorldPosition pos) const override;
 		[[nodiscard]] uint64_t			getWorldSeed() const override { return seed; }
 
 	  private:

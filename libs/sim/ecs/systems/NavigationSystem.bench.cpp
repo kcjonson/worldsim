@@ -164,7 +164,6 @@ namespace {
 			r.riverSegments			   = segments;
 			return r;
 		}
-		[[nodiscard]] float	   sampleElevation(world::WorldPosition) const override { return 1.0F; }
 		[[nodiscard]] uint64_t getWorldSeed() const override { return 11U; }
 
 	  private:

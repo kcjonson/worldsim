@@ -9,7 +9,7 @@
 #include "../components/Appearance.h"
 #include "../components/Memory.h"
 #include "../components/StorageConfiguration.h"
-#include "../components/Transform.h"
+#include "../components/Location.h"
 
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
@@ -68,8 +68,8 @@ namespace ecs {
 			++workedOut;
 #endif
 			const auto* appearance = world.getComponent<Appearance>(container);
-			const auto* containerPos = world.getComponent<Position>(container);
-			if (appearance == nullptr || containerPos == nullptr || world.getComponent<StorageConfiguration>(container) == nullptr) {
+			const auto* containerAt = world.getComponent<Location>(container);
+			if (appearance == nullptr || containerAt == nullptr || world.getComponent<StorageConfiguration>(container) == nullptr) {
 				return false;
 			}
 			const uint32_t defNameId = reg.getDefNameId(appearance->defName);
@@ -78,7 +78,7 @@ namespace ecs {
 			}
 			for (auto [colonist, memory, member] : colonyMemories(world)) {
 				(void)colonist;
-				if (memory.knowsWorldEntity(containerPos->value, defNameId)) {
+				if (memory.knowsWorldEntity(containerAt->point, defNameId)) {
 					return true;
 				}
 			}

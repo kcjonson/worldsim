@@ -275,7 +275,7 @@ namespace world_sim::testing {
 				ecs::ChainTarget tornDown;
 				tornDown.kind = ecs::ChainTarget::Kind::Entity;
 				tornDown.entity = worked;
-				tornDown.position = {0.0F, -8.0F};
+				tornDown.position = ecs::playFramePoint(glm::vec2{0.0F, -8.0F});
 				tornDown.goal = tornDown.position;
 				EXPECT_EQ(
 					ecs::testing::startChainAt(

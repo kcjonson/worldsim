@@ -12,6 +12,7 @@
 #include "world/chunk/TerrainDistanceField.h"
 #include "world/chunk/TerrainPolygons.h"
 #include "world/chunk/TileBiomes.h"
+#include "world/coordinates/WorldGrid.h"
 #include "world/generation/GroveField.h"
 
 #include <array>
@@ -136,8 +137,15 @@ class Chunk {
 	[[nodiscard]] static uint32_t tileHash(ChunkCoordinate chunk, uint16_t localX, uint16_t localY, uint64_t seed);
 
 	/// Create a chunk with sampled biome data. `canopyCover` sets the forest floor in the ground macro
-	/// texture (none by default).
-	Chunk(ChunkCoordinate coord, ChunkSampleResult biomeData, uint64_t worldSeed, grove::CanopyCover canopyCover = {});
+	/// texture (none by default). `grid` is the sheet it is laid on, the sampler's
+	/// (IWorldSampler::grid), whose lattices its noise reads.
+	Chunk(
+		ChunkCoordinate	   coord,
+		ChunkSampleResult  biomeData,
+		uint64_t		   worldSeed,
+		grove::CanopyCover canopyCover = {},
+		WorldGrid		   grid = WorldGrid::landingLaid()
+	);
 
 	/// Pre-compute all tiles in this chunk. Call once after construction.
 	/// Thread-safe: sets atomic flag when complete.
@@ -150,7 +158,6 @@ class Chunk {
 	[[nodiscard]] ChunkCoordinate coordinate() const { return m_coord; }
 
 	/// Get the chunk's origin in world space
-	[[nodiscard]] WorldPosition worldOrigin() const { return m_coord.origin(); }
 
 	/// Get tile data at local coordinates (0-511, 0-511)
 	/// Returns pre-computed tile from flat array (requires isReady() == true)
@@ -209,6 +216,7 @@ class Chunk {
 	ChunkSampleResult m_biomeData;
 	uint64_t m_worldSeed;
 	grove::CanopyCover m_canopyCover;
+	WorldGrid grid;
 	mutable std::chrono::steady_clock::time_point m_lastAccessed;
 
 	/// Flat array of pre-computed tiles (512×512 = 262,144 tiles × 8 bytes = 2.0 MB)

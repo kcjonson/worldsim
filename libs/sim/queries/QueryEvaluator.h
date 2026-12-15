@@ -14,9 +14,12 @@
 #include <polygon/Polygon.h>
 #include <ecs/ClaimIndex.h>
 #include <ecs/EntityID.h>
+#include <ecs/PlaceKey.h>
 
 #include <assets/ConditionConfig.h>
 #include <assets/Entries.h>
+
+#include <world/coordinates/WorldPoint.h>
 
 #include <glm/vec2.hpp>
 
@@ -56,8 +59,8 @@ namespace queries {
 	/// A storage container the colony knows and one item it holds: each pair is a candidate of a `<from container>` row.
 	struct KnownStorageContainer {
 		ecs::EntityID storageContainer = ecs::kInvalidEntity;
-		uint64_t	  key = 0; // the storage container's world key, as Memory files it
-		glm::vec2	  position{0.0F, 0.0F};
+		ecs::PlaceKey	  key = 0; // the storage container's place key, as Memory files it
+		world::WorldPoint position;
 		uint32_t	  item = 0;
 		uint32_t	  quantity = 0;
 		/// The storage container's storage priority for the item (ecs::StoragePriority), which `below_destination` reads.
@@ -74,7 +77,7 @@ namespace queries {
 	struct QueryGoal {
 		uint64_t				   goalId = 0;
 		ecs::EntityID			   destination = ecs::kInvalidEntity;
-		glm::vec2				   destinationPosition{0.0F, 0.0F};
+		world::WorldPoint		   destinationPosition;
 		uint32_t				   item = 0;
 		uint8_t					   destinationPriority = 0;
 		/// A foundation's builder spots, each a numbered slot on the destination.
@@ -97,9 +100,9 @@ namespace queries {
 	class BuilderStands {
 	  public:
 		void clear() { asked.clear(); }
-		[[nodiscard]] std::optional<glm::vec2>
+		[[nodiscard]] std::optional<world::WorldPoint>
 		spot(const QueryGoal& goal, std::size_t index, float agentRadius, const ecs::NavigationSystem& navigation);
-		[[nodiscard]] std::optional<glm::vec2>
+		[[nodiscard]] std::optional<world::WorldPoint>
 		side(const QueryGoal& goal, std::size_t index, float agentRadius, const ecs::NavigationSystem& navigation);
 
 	  private:
@@ -113,7 +116,7 @@ namespace queries {
 		struct PlaceHash {
 			std::size_t operator()(const Place& place) const;
 		};
-		std::unordered_map<Place, std::optional<glm::vec2>, PlaceHash> asked;
+		std::unordered_map<Place, std::optional<world::WorldPoint>, PlaceHash> asked;
 	};
 
 	/// How the claims of the step a query runs for are read. A holder of a candidate either takes it from this
@@ -186,7 +189,7 @@ namespace queries {
 	struct QueryRequest {
 		assets::EntryHandle<assets::QueryEntry> query;
 		ecs::EntityID							creature = ecs::kInvalidEntity;
-		glm::vec2								position{0.0F, 0.0F};
+		world::WorldPoint						position;
 		float									agentRadius = 0.3F;
 		const ecs::Memory*						memory = nullptr;
 		/// Its route verdicts; none reads every target as having none.
@@ -216,11 +219,11 @@ namespace queries {
 
 	/// When a remembered harvestable of a definition at a position is ready to give again, at a simulation
 	/// time; none when it is ready.
-	using RegrowthQuery = std::function<std::optional<double>(uint32_t defNameId, glm::vec2 position, double now)>;
+	using RegrowthQuery = std::function<std::optional<double>(uint32_t defNameId, world::WorldPoint position, double now)>;
 
 	/// Where a route from one deciding creature to each target asked about in its decision ends (none: no known way),
 	/// so a target's reach is answered once per decision, whichever query or reach test asks.
-	using RouteEnds = std::vector<std::pair<glm::vec2, std::optional<glm::vec2>>>;
+	using RouteEnds = std::vector<std::pair<world::WorldPoint, std::optional<world::WorldPoint>>>;
 
 	/// The world a query reads beyond the creature's memory, shared by every creature deciding in one update.
 	/// Anything left null is read as absent: no nav system reaches everything, no chunks know no water, no
@@ -274,9 +277,11 @@ namespace queries {
 		/// What it is a source of: a pile's or a storage container's item, a harvestable's yield.
 		uint32_t	  item = 0;
 		ecs::EntityID entity = ecs::kInvalidEntity;
-		glm::vec2	  position{0.0F, 0.0F};
+		world::WorldPoint position;
 		/// Where a route to it ends: itself, or the stand point beside the obstacle it lies in.
-		glm::vec2 goal{0.0F, 0.0F};
+		world::WorldPoint goal;
+		/// Where it lies from the creature, and how far.
+		glm::vec2 offset{0.0F, 0.0F};
 		float	  distance = 0.0F;
 		float	  score = 0.0F;
 		/// The score less its distance-measuring terms (FactSpec::measuresDistance) and any kept margin: how good it is wherever it lies.
@@ -488,7 +493,7 @@ namespace queries {
 			std::optional<uint64_t> connectivityEpoch;
 			/// Where the creature stood, when the query has place rows or a distance bound; otherwise the nav
 			/// component it stood on.
-			std::optional<glm::vec2> position;
+			std::optional<world::WorldPoint> position;
 			int64_t					 component = 0;
 		};
 
@@ -527,16 +532,20 @@ namespace queries {
 		};
 
 		struct ThingStep {
-			float	 distanceSquared = 0.0F;
-			uint64_t key = 0;
+			float		   distanceSquared = 0.0F;
+			ecs::PlaceKey  key = 0;
+			glm::vec2	   offset{0.0F, 0.0F}; // from the creature
+			uint32_t	   defNameId = 0;
 		};
 
 		/// What one seed offers the evaluation next: its next thing (`ordered`), or the nearest its next cell can hold.
 		struct SeedStep {
-			float	 distanceSquared = 0.0F;
-			uint64_t key = 0;
-			uint32_t seed = 0;
-			bool	 ordered = false;
+			float		  distanceSquared = 0.0F;
+			ecs::PlaceKey key = 0;
+			glm::vec2	  offset{0.0F, 0.0F}; // a thing's, from the creature
+			uint32_t	  definition = 0;
+			uint32_t	  seed = 0;
+			bool		  ordered = false;
 		};
 
 		/// The remembered things of one definition nearest first from where the deciding creature stands (by distance,
@@ -550,6 +559,8 @@ namespace queries {
 			/// Cells looked for while walking outward in rings, which stops once it would cost more than opening every
 			/// occupied cell.
 			uint32_t ringLookups = 0;
+			/// Occupied cells the rings have found.
+			uint32_t ringFound = 0;
 		};
 
 		/// The walks of one decision: one per remembered definition its queries read, valid while the same creature asks
@@ -559,7 +570,7 @@ namespace queries {
 			ecs::EntityID	   creature = ecs::kInvalidEntity;
 			const ecs::Memory* memory = nullptr;
 			uint64_t		   memoryVersion = 0;
-			glm::vec2		   position{0.0F, 0.0F};
+			world::WorldPoint  position;
 			std::vector<DefinitionWalk> walks; // the first `used` are this decision's
 			std::size_t					used = 0;
 			/// (definition, walk), sorted by definition.
@@ -572,8 +583,8 @@ namespace queries {
 			ecs::EntityID		   creature = ecs::kInvalidEntity;
 			std::size_t			   query = 0;
 			uint16_t			   row = 0;
-			glm::vec2			   position{0.0F, 0.0F};
-			std::vector<glm::vec2> points;
+			world::WorldPoint	   position;
+			std::vector<world::WorldPoint> points;
 		};
 
 		class Evaluation;

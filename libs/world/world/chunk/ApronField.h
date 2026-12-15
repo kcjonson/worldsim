@@ -34,7 +34,9 @@ class ChunkNeighborhood {
   public:
 	/// `sample` must carry the neighborhood corner lattice
 	/// (fillNeighborhoodCorners) and outlive this.
-	ChunkNeighborhood(ChunkCoordinate coord, const ChunkSampleResult& sample, uint64_t worldSeed);
+	ChunkNeighborhood(
+		ChunkCoordinate coord, const ChunkSampleResult& sample, uint64_t worldSeed, const WorldGrid& grid = WorldGrid::landingLaid()
+	);
 
 	[[nodiscard]] ChunkCoordinate coord() const { return center; }
 	[[nodiscard]] uint64_t worldSeed() const { return seed; }
@@ -67,6 +69,7 @@ class ChunkNeighborhood {
 	[[nodiscard]] Owner ownerOf(int64_t tx, int64_t ty) const;
 
 	ChunkCoordinate						  center;
+	WorldGrid							  grid;
 	const ChunkSampleResult&			  sample;
 	uint64_t							  seed;
 	std::array<std::optional<ChunkBiomes>, 9> chunks;

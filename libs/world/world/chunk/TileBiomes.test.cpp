@@ -32,7 +32,7 @@ namespace world {
 			Biome  above = Biome::SemiDesert;
 			Biome  below = Biome::TemperateGrassland;
 
-			[[nodiscard]] BiomeWeights at(WorldPosition p) const {
+			[[nodiscard]] BiomeWeights at(glm::dvec2 p) const {
 				const double d = (p.x - x0) * std::cos(angle) + (p.y - y0) * std::sin(angle);
 				const double t = std::min(1.0, std::abs(d) / 500.0);
 				const auto	 near = static_cast<float>(0.5 * (1.0 + t));
@@ -44,24 +44,24 @@ namespace world {
 			}
 		};
 
-		using BiomeField = std::function<BiomeWeights(WorldPosition)>;
+		using BiomeField = std::function<BiomeWeights(glm::dvec2)>;
 
 		ChunkSampleResult sampleOf(ChunkCoordinate coord, const BiomeField& biomeAt) {
 			ChunkSampleResult				 sample;
-			const std::array<ChunkCorner, 4> corners = {
-				ChunkCorner::NorthWest, ChunkCorner::NorthEast, ChunkCorner::SouthWest, ChunkCorner::SouthEast
-			};
+			const std::array<ChunkPlace, 4>	 corners = chunkCornerPlaces(coord);
 			for (size_t i = 0; i < corners.size(); ++i) {
-				sample.cornerBiomes[i] = biomeAt(coord.corner(corners[i]));
+				sample.cornerBiomes[i] = biomeAt(sheetMeters(corners[i]));
 				sample.cornerElevations[i] = 10.0F;
 			}
-			fillNeighborhoodCorners(sample, coord, biomeAt, [](WorldPosition) { return 10.0F; });
+			fillNeighborhoodCorners(
+				sample, coord, [&biomeAt](const ChunkPlace& place) { return biomeAt(sheetMeters(place)); }, [](const ChunkPlace&) { return 10.0F; }
+			);
 			return sample;
 		}
 
 		// A grassland/semi-desert edge crossing chunk (0, 0) diagonally, and an ocean edge north of it whose
 		// blend band reaches the chunks around (0, -1), so some chunks hold three biomes and a water pair.
-		BiomeWeights threeBiomeWorld(WorldPosition p) {
+		BiomeWeights threeBiomeWorld(glm::dvec2 p) {
 			const CellEdge	   land{.x0 = 256.0, .y0 = 300.0, .angle = 0.6};
 			const CellEdge	   coast{.x0 = 0.0, .y0 = -250.0, .angle = -1.9, .above = Biome::Ocean, .below = Biome::TemperateGrassland};
 			const BiomeWeights inland = land.at(p);
@@ -98,7 +98,7 @@ namespace world {
 					}
 					const ChunkCoordinate	owner{center.x + dx, center.y + dy};
 					const ChunkSampleResult ownSample = sampleOf(owner, threeBiomeWorld);
-					const ChunkBiomes		own(owner, ownSample.cornerBiomes, kSeed);
+					const ChunkBiomes		own(WorldGrid::landingLaid(), owner, ownSample.cornerBiomes, kSeed);
 					// The owner's tiles within the apron's reach of the center chunk.
 					const int32_t x0 = dx < 0 ? kChunkSize - kApronTiles : 0;
 					const int32_t x1 = dx > 0 ? kApronTiles : kChunkSize;
@@ -139,7 +139,7 @@ namespace world {
 			weights.set(Biome::SemiDesert, static_cast<float>(255 - grassland) / 255.0F);
 			return weights;
 		};
-		const ChunkBiomes biomes(ChunkCoordinate{0, 0}, {corner(204), corner(255), corner(255), corner(41)}, kSeed);
+		const ChunkBiomes biomes(WorldGrid::landingLaid(), ChunkCoordinate{0, 0}, {corner(204), corner(255), corner(255), corner(41)}, kSeed);
 
 		const TileBiome tie = biomes.at(73, 214);
 		EXPECT_EQ(tie.primary, Biome::TemperateGrassland);
@@ -166,7 +166,7 @@ namespace world {
 		int32_t			longestRun = 0;
 		std::set<Biome> seen;
 		for (const ChunkCoordinate coord : {ChunkCoordinate{0, 0}, ChunkCoordinate{-1, 1}, ChunkCoordinate{1, -1}}) {
-			const ChunkBiomes  biomes(coord, sampleOf(coord, [&edge](WorldPosition p) { return edge.at(p); }).cornerBiomes, kSeed);
+			const ChunkBiomes  biomes(WorldGrid::landingLaid(), coord, sampleOf(coord, [&edge](glm::dvec2 p) { return edge.at(p); }).cornerBiomes, kSeed);
 			std::vector<Biome> tiles(static_cast<size_t>(kChunkSize) * kChunkSize);
 			for (uint16_t y = 0; y < kChunkSize; ++y) {
 				for (uint16_t x = 0; x < kChunkSize; ++x) {

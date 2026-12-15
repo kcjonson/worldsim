@@ -14,6 +14,7 @@
 #include "world/BiomeWeights.h"
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/chunk/NoiseLattice.h"
+#include "world/coordinates/WorldGrid.h"
 
 #include <array>
 #include <cstdint>
@@ -33,7 +34,7 @@ namespace world {
 	class ChunkBiomes {
 	  public:
 		/// `corners` NW, NE, SW, SE, as ChunkSampleResult::cornerBiomes holds them.
-		ChunkBiomes(ChunkCoordinate coord, const std::array<BiomeWeights, 4>& corners, uint64_t worldSeed);
+		ChunkBiomes(const WorldGrid& grid, ChunkCoordinate coord, const std::array<BiomeWeights, 4>& corners, uint64_t worldSeed);
 
 		[[nodiscard]] TileBiome at(uint16_t localX, uint16_t localY) const;
 
@@ -50,8 +51,6 @@ namespace world {
 
 		static constexpr size_t kMaxCandidates = BiomeWeights::kMaxEntries * 4;
 
-		int64_t								  originX = 0;
-		int64_t								  originY = 0;
 		std::array<Candidate, kMaxCandidates> candidates{};
 		size_t								  count = 0;
 		bool								  hasWater = false;

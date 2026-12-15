@@ -6,7 +6,7 @@
 #include <ecs/ColonyMembership.h>
 #include <ecs/World.h>
 #include <ecs/components/Memory.h>
-#include <ecs/components/Transform.h>
+#include <ecs/components/Location.h>
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/VisionSystem.h>
 
@@ -37,22 +37,22 @@ namespace conditions {
 		/// The colonist's memory and where he stands, the two things every nearby count reads.
 		struct Rememberer {
 			const ecs::Memory& memory;
-			glm::vec2		   position;
+			world::WorldPoint  position;
 			float			   radiusSquared;
 
-			[[nodiscard]] bool within(glm::vec2 point) const {
-				const glm::vec2 offset = point - position;
+			[[nodiscard]] bool within(world::WorldPoint point) const {
+				const glm::vec2 offset = world::offset(position, point);
 				return glm::dot(offset, offset) <= radiusSquared;
 			}
 		};
 
 		std::optional<Rememberer> remembererOf(float radius, const ConditionContext& context) {
 			const ecs::Memory*	 memory = context.world.getComponent<ecs::Memory>(context.colonist);
-			const ecs::Position* position = context.world.getComponent<ecs::Position>(context.colonist);
-			if (memory == nullptr || position == nullptr) {
+			const ecs::Location* location = context.world.getComponent<ecs::Location>(context.colonist);
+			if (memory == nullptr || location == nullptr) {
 				return std::nullopt;
 			}
-			return Rememberer{.memory = *memory, .position = position->value, .radiusSquared = radius * radius};
+			return Rememberer{.memory = *memory, .position = location->point, .radiusSquared = radius * radius};
 		}
 
 		/// How many things with `capability` the colonist remembers within the radius, counting no further
