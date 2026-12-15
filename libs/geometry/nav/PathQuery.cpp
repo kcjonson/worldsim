@@ -1395,8 +1395,8 @@ namespace geometry::nav {
 	}
 
 	std::int32_t standingTriangle(const NavView& meshIn, const Vec2i64& p, const BeliefFilter& belief) {
-		const NavView	   mesh = meshIn.resolved();
-		const std::int32_t tri	= standOn(mesh, mesh.locate(p), p, belief, [](std::int32_t) {});
+		const NavView	   mesh = meshIn.resolved().from(p);
+		const std::int32_t tri	= standOn(mesh, mesh.locate(reduce(p, mesh.periodMm)), Vec2i64{0, 0}, belief, [](std::int32_t) {});
 		return tri >= 0 && traversable(mesh, tri, belief) ? tri : -1;
 	}
 
@@ -1429,6 +1429,12 @@ namespace geometry::nav {
 		// wall gate's reads and lookups theirs). A step is charged at most its grant and one
 		// expansion; what its last expansion read past that is charged to the steps after it.
 		std::int64_t billed = 0;
+		// What the search reads relative to: the start, reduced. Every point it holds is
+		// relative to it (nav-mesh-variable-resolution.md 4.13), each goal in goalsFrom.
+		Vec2i64				 origin;
+		std::vector<Vec2i64> goalsFrom;
+		// args.maxCost, and with a period at most a quarter of it.
+		double costCap = 0.0;
 		// Where the ends stand: the start's triangle, and for each goal still in the search
 		// its index in args.goals and its triangle.
 		std::int32_t			  startTri = -1;
@@ -1446,51 +1452,65 @@ namespace geometry::nav {
 		}
 
 		Ends forwardEnds() const {
-			Ends ends{args.start, startTri, {}, goalTris};
+			Ends ends{Vec2i64{0, 0}, startTri, {}, goalTris};
 			for (const std::int32_t g : liveGoals) {
-				ends.goals.push_back(args.goals[static_cast<std::size_t>(g)]);
+				ends.goals.push_back(goalsFrom[static_cast<std::size_t>(g)]);
 			}
 			return ends;
 		}
 
-		void begin(const NavView& mesh) {
+		void begin(const NavView& meshIn) {
 			begun						= true;
 			const SearchBelief& belief	= args.belief;
 			auto				touch	= [&](std::int32_t t) { touched.add(t); };
+			const std::int64_t	period	= meshIn.periodMm;
+			origin						= reduce(args.start, period);
+			const NavView mesh			= meshIn.from(origin);
+			costCap						= args.maxCost;
+			if (period != 0) {
+				costCap = std::min(costCap, static_cast<double>(period / 4 - 1));
+			}
 			// An end on a face this belief cannot cross (a start inside a wall the agent knows
 			// blocks) has no path: without this, A* could exit a blocked start through a floor
 			// neighbor and "escape" a wall.
-			startTri = standOn(mesh, mesh.locate(args.start), args.start, belief, touch);
+			startTri	   = standOn(mesh, mesh.locate(origin), Vec2i64{0, 0}, belief, touch);
+			bool beyondCap = false;
 			for (std::size_t g = 0; g < args.goals.size(); ++g) {
-				const std::int32_t tri = standOn(mesh, mesh.locate(args.goals[g]), args.goals[g], belief, touch);
+				goalsFrom.push_back(relative(args.goals[g], origin, period));
+				// No walk within the cap reaches a goal farther than it in a straight line.
+				if (period != 0 && distanceD(Vec2d{}, toD(goalsFrom.back())) > costCap + 1.0) {
+					beyondCap = true;
+					continue;
+				}
+				const std::int32_t tri = standOn(mesh, mesh.locate(reduce(args.goals[g], period)), goalsFrom.back(), belief, touch);
 				if (tri >= 0 && traversable(mesh, tri, belief)) {
 					liveGoals.push_back(static_cast<std::int32_t>(g));
 					goalTris.push_back(tri);
 				}
 			}
 			if (startTri < 0 || !traversable(mesh, startTri, belief) || liveGoals.empty()) {
-				end(SearchProgress::Exhausted, PathStop::NoPath);
+				end(SearchProgress::Exhausted, beyondCap && liveGoals.empty() && startTri >= 0 ? PathStop::LimitReached : PathStop::NoPath);
 				return;
 			}
 			if (liveGoals.size() == 1 && goalTris[0] == startTri) {
-				const Vec2i64& to	  = args.goals[static_cast<std::size_t>(liveGoals[0])];
-				const double   length = distanceD(toD(args.start), toD(to));
-				if (length > args.maxCost + 1.0) {
+				const Vec2i64& to	  = goalsFrom[static_cast<std::size_t>(liveGoals[0])];
+				const double   length = distanceD(Vec2d{}, toD(to));
+				if (length > costCap + 1.0) {
 					end(SearchProgress::Exhausted, PathStop::LimitReached);
 					return;
 				}
 				end(SearchProgress::Found, PathStop::Found);
 				goal			 = liveGoals[0];
 				answer.reachable = true;
-				answer.points	 = {args.start, to};
+				answer.points	 = {origin, origin + to};
 				answer.cost		 = length;
 				return;
 			}
 			if (liveGoals.size() == 1 && args.goalSidePhase > 0) {
-				Ends back{args.goals[static_cast<std::size_t>(liveGoals[0])], goalTris[0], {args.start}, {startTri}};
-				phase = std::make_unique<Sweep>(mesh, std::move(back), args.agentRadiusMm, belief, args.maxCost, touched);
+				Ends back{goalsFrom[static_cast<std::size_t>(liveGoals[0])], goalTris[0], {Vec2i64{0, 0}}, {startTri}};
+				phase = std::make_unique<Sweep>(mesh, std::move(back), args.agentRadiusMm, belief, costCap, touched);
 			} else {
-				forward = std::make_unique<Sweep>(mesh, forwardEnds(), args.agentRadiusMm, belief, args.maxCost, touched);
+				forward = std::make_unique<Sweep>(mesh, forwardEnds(), args.agentRadiusMm, belief, costCap, touched);
 			}
 		}
 
@@ -1513,6 +1533,9 @@ namespace geometry::nav {
 				end(how, PathStop::Found);
 				answer.cost		 = sweep.answer(answer.points);
 				answer.reachable = true;
+				for (Vec2i64& point : answer.points) {
+					point = point + origin;
+				}
 				if (fromGoal) {
 					std::reverse(answer.points.begin(), answer.points.end());
 					goal = liveGoals[0];
@@ -1527,21 +1550,22 @@ namespace geometry::nav {
 			forward.reset();
 		}
 
-		SearchProgress step(const NavView& mesh, std::uint32_t n) {
+		SearchProgress step(const NavView& meshIn, std::uint32_t n) {
 			if (progress != SearchProgress::Running) {
 				return progress;
 			}
-			assert(mesh.widthsCurrent() && "SearchState: corridor widths lag behind a patch");
-			if (!mesh.widthsCurrent()) {
+			assert(meshIn.widthsCurrent() && "SearchState: corridor widths lag behind a patch");
+			if (!meshIn.widthsCurrent()) {
 				return progress; // stale widths could route a disc through a gap it does not fit
 			}
 			if (!begun) {
-				begin(mesh);
+				begin(meshIn);
 				if (progress != SearchProgress::Running) {
 					count(answer);
 					return progress;
 				}
 			}
+			const NavView mesh = meshIn.from(origin);
 			const std::int64_t grant = static_cast<std::int64_t>(n) * kWorkPerExpansion;
 			const std::int64_t owed	 = done() - billed;
 			if (owed >= grant) {
@@ -1566,7 +1590,7 @@ namespace geometry::nav {
 				phaseExpanded = phase->nodesExpanded;
 				phasePeak	  = phase->peakOpenSet;
 				phase.reset();
-				forward = std::make_unique<Sweep>(mesh, forwardEnds(), args.agentRadiusMm, args.belief, args.maxCost, touched);
+				forward = std::make_unique<Sweep>(mesh, forwardEnds(), args.agentRadiusMm, args.belief, costCap, touched);
 			}
 			const SearchProgress how = forward->step(mesh, stars, clearance, left, std::numeric_limits<std::int64_t>::max());
 			if (how != SearchProgress::Running) {
@@ -1655,8 +1679,10 @@ namespace geometry::nav {
 		const MeshComponents* components = view.components();
 		if (components != nullptr) {
 			auto			   ignore	= [](std::int32_t) {};
-			const std::int32_t startTri = standOn(view, view.locate(start), start, held, ignore);
-			const std::int32_t goalTri	= standOn(view, view.locate(goal), goal, held, ignore);
+			const std::int64_t period	= view.periodMm;
+			const NavView	   from		= view.from(start);
+			const std::int32_t startTri = standOn(from, view.locate(reduce(start, period)), Vec2i64{0, 0}, held, ignore);
+			const std::int32_t goalTri	= standOn(from, view.locate(reduce(goal, period)), relative(goal, from.origin, period), held, ignore);
 			if (startTri >= 0 && goalTri >= 0 && startTri != goalTri && traversable(view, startTri, held) && traversable(view, goalTri, held) &&
 				!components->sameComponent(startTri, goalTri)) {
 				return {};

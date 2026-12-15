@@ -822,7 +822,8 @@ client and the test that nothing colonist-shaped leaked in.
 
 ### 4.10 World scale
 
-The nav mesh covers ground movers have meshed. In the design a mover whose goal has no mesh heads
+On the planet's sheet, which wraps east to west, the mesh reads every coordinate relative to a
+reference (4.13). The nav mesh covers ground movers have meshed. In the design a mover whose goal has no mesh heads
 that way and meshes the ground as it goes (rule 26). As built, a goal off meshed ground, or cut off
 from the start by ground no mover has meshed, reads "no known way" at once (unless it lies in a
 limit on its way in, 4.6) and is not remembered;
@@ -926,6 +927,102 @@ Kevin's idea: the known-world nodes of rule 41 would be the geography mesh's (ru
 later be what the meshed-area mesh links out to at its edge, its join points geography nodes. His
 words: "that was my thought, but I don't think we need to act on it now." So nothing is built for
 it: the mesh ends at the meshed edge with no links, and a goal past it reads "no known way" (4.10).
+
+### 4.13 A sheet that wraps
+
+Status: the path search, widths, and constructed points are built (entry 120); the patchable
+mesh's period and the sim's book-keeping are not yet.
+
+[World coordinates](./world-coordinates.md) section 6 sets the rules; this is how the mesh and its
+book-keeping carry them. The mesh stays in `libs/geometry` as `Vec2i64` millimetres and learns one
+number, its period `P` in millimetres: zero for a plane, and the main sheet's width once the game
+runs on the planet's sheet (world coordinates step 17). Until then the game passes zero, and with
+zero every answer is the same, to the bit, as a mesh with no period.
+
+**The period.** `PatchableMeshArgs::periodMm`. A nonzero period is a whole multiple of 2^20 mm, the
+coarsest bucket cell that must divide it (every main sheet's width is: `N` is a multiple of 256, so
+the width is a multiple of 2^20 times 125). `NavView` carries it, so path queries, corridor widths
+and anything else reading a view read it from there. `buildNavMesh` stays planar: the game's mesh is
+the patchable one.
+
+**What is stored.** A mesh vertex is reduced: its `x` lies in `0` up to `P`, and a triangle astride
+the seam meridian has corners near both ends of that range. A registered ring's outline is stored
+whole, its first vertex reduced and the rest following it unreduced, so an outline is never cut by
+the seam and everything derived from it (its sample ring, box, edge boxes and boundary intervals) is
+the same shape shifted by whole periods. An edit may give an outline, or a door's portal, in any copy:
+the mesh shifts it by whole periods to that form. Vertex identity (`vertexAt`), the door map, and every
+other container keyed on coordinates key on reduced values, and nothing that walks one takes the first
+it finds.
+
+**Reading relative to a reference.** `lift(x, reference)` is `reference + wrap(x - reference)`, the
+difference brought into `-P/2` up to `P/2`: one subtraction and two comparisons, and nothing at all with
+`P` zero. Each operation lifts what it reads to the copy nearest its own reference:
+
+| Operation | Its reference | What it lifts |
+|---|---|---|
+| A patch | The first vertex of its first edit (an add's or a move's new outline, else a removed ring's) | Every vertex and ring it touches, once, into its scratch frame; the arrangement, triangulation, covers and splice all run there, and new vertices are reduced as they are written back |
+| Point location | The query point | The corners of each candidate, and the tie between triangles sharing an edge or corner sorts their lifted corners |
+| A corridor width | The apex | Every vertex the width search reads |
+| The width refresh's grid of seed edges | Each edge's first end | The edge's cells |
+| A path search | Its start | The start and every goal once, and every vertex it reads; see below |
+
+That holds while everything an operation touches lies within a quarter of the period of its reference,
+and the limits below bound it. Component labels read no coordinates.
+
+**Boxes** are a low corner and a size, the corner reduced, never a low and a high corner. The box grids
+(triangles, rings, ring edges) reduce the cell column: at every level up to 2^20 mm (1,048.576 m) the
+cell divides the period; a coarser level has one short column at the seam, and a query that reaches the
+seam visits both sides of it, so an entry there can sit in three columns.
+
+**Path search.** The search works in coordinates relative to its start: it lifts each vertex it reads and
+subtracts the start in integers before anything becomes a double, so the funnel, the scores, the lower
+bound, the goal-side phase, the nearest-of-several-goals choice and the tie key all read small numbers that
+do not depend on where the start is. That is section 6's "lifted once relative to the start" taken one
+step further, and it is what the translation gate needs: a search shifted by whole chunks does the same
+double arithmetic to the bit. The tie key hashes those relative coordinates. The returned waypoints are
+the start plus each relative corner, unreduced, so a route across the seam is one continuous polyline; the
+game turns them into world points by adding each offset to the start's point.
+
+**The cost cap.** With a period, every search carries a cost cap of at most a quarter of the period
+(`min(maxCost, P/4 - 1)`), the goal-side phase included, and a goal farther than the cap from the start in a
+straight line is dropped before the search runs, since no walk within the cap reaches it. One search reaches
+721 km on the smallest planet and 7,078 km at Earth radius. A search the cap stops answers `LimitReached`.
+
+**A longer route is a chain of searches** (world coordinates section 6 left how a leg ends to this
+document). A leg ends where the search stopped: of the open corridors when the cap stops it, the one with
+the least score, pulled taut to the middle of the last portal it crossed. The mover walks that leg and asks
+again from its end with the same goals. Not built: nothing can reach the cap while the mesh covers only
+what movers have meshed and a route cannot leave meshed ground (WOR-776), so until the chain is built a
+capped search answers "no known way" like an exhausted one, and the route queue logs it.
+
+**Limits.** A ground outline as wide as a frame's reach or wider on an axis is refused
+(`PatchReport::refusedRings`): with a period that is 2^29 mm, or just under a quarter of the period where
+that is smaller. A plane keeps `kMaxGroundExtentMm` (2^30 mm), the triangulator's own bound. A triangle
+lies inside one ground outline, so it spans less than the reach, and a search read stays within a quarter
+of the period of its start plus one outline: under half the period, where `lift` is exact.
+
+**Constructed points.** The arrangement's crossing is an input vertex plus a rounded difference, with the
+one tie rule (nearest, ties up), never a rounding of a frame coordinate, so a crossing is the same lattice
+point in every patch's frame and under every whole-chunk shift (world coordinates section 4).
+
+**A mesh that closes round the planet** needs nothing more: every operation reads within a quarter of the
+period of its reference. The tests build ordinary ground astride the seam and one closed ring of ground on
+the 256-chunk test sheet, from overlapping outlines each under a quarter of its width.
+
+**The book-keeping in `libs/sim/nav` and `NavigationSystem`** (world coordinates section 5's nav row) holds
+world points for places and sheet millimetres for what it hands the mesh:
+
+- A mover's disc holds his world point; whether he has moved the retake step, or is urgent, is an offset between points.
+- A mesh limit holds its centre as a world point and its outline and query box in sheet millimetres, the box a low corner and a size.
+- Job boxes (the closing boxes that restamp routes, the landed patch boxes) are a low corner in sheet millimetres and a size.
+- An obstacle key holds its chunk and the placed thing's world point, in place of the bits of a float.
+- The route queue holds each request's start and goals as world points and hands the search the start in sheet millimetres and the goals lifted against it.
+- `nav::sheetMillimeters(WorldPoint)` is the one conversion; on the landing-laid sheet it is the play frame's millimetres, so nothing changes before step 17. `nav::toMm(glm::vec2)` and its kin stay for the callers that still hold play-frame floats until world coordinates step 16 deletes them.
+- Ordered containers (`ChunkLess`, obstacle keys) order reduced values; a limit's placed obstacles still go in key order, which decides ring ids and never an answer.
+
+**What is measured.** The route search and the patch job, before and after the change, in
+`geometry-benchmarks` (`PatchableMesh.bench.cpp`, `NavMesh.bench.cpp`) with period zero, and the same
+searches on the test sheet with a period. Step 17 measures them again with the real period.
 
 ## 5. What gets deleted
 
@@ -1281,3 +1378,4 @@ mesh).
 
 118. **Nothing else is built in a ford either (WOR-848, walls, stations, and storage can still be placed in a fordable stream; 2026-11-13).** Kevin, asked whether walls, stations, and storage should refuse a ford as foundations do: "Shouldn't build things in a stream." The wall chain gate and the furniture gate asked `isValidPosition`, which a ford passes. They now ask `isLineBuildableNow` and `isAreaBuildableNow` (with `isPointBuildableNow` for a wall vertex and the cursor): the same clear ground, out of any ford, read by the face walk of entry 117 (`shapeOnFaces`, shared with `areaOnFaces`; a line walks the triangles each segment meets). `isPolylineWalkable` and `isAreaWalkable` are gone, and the wall chain no longer samples. Furniture tests its collision outline where its def has a rect or polygon one, else its centre; the Storage Box, Shelf, and Crafting Area declare none today, so for them it is the centre. A wall is gated along its centreline, so a freestanding wall (the dev verb only: a wall drawn with the tool sits inside a foundation, which cannot cover a ford) can have up to half its thickness over a ford's edge. A crafted crate has no install target: it is set down by the station where a colonist would set one down (`PlacementSystem::crateSetDownSpot`) and waits for the player to place it, and the spot the player picks passes the same furniture gate; the install step itself has no gate. Loose drops, colonist spawns, and teleports still take a ford: putting something down is not building. A crate is the exception: its set-down takes ground buildable now on the colonist's side, connected to him over the mesh and in a straight line from him that crosses no built wall but the one he stands in, a doorway (`PlacementSystem::crateSetDownSpot`), so a colonist wading with one puts it on the nearest bank spot on his own side, and only with no such ground in reach does it fall back to reachable clear ground, then any clear ground. The dev `foundation` and `walls` verbs, and `spawn` of a station or storage container (`PlacementSystem::isFurniture`), take the same gates; `spawn` of anything else keeps `isValidPosition`, a ford included. All three answer a refusal as a 400, and `spawn` does when every scattered spot is refused. `isSegmentWalkable` and its sampling pitch, left with no caller, are gone. Tests: `NavigationSystemTest.LineBuildableNowRefusesACreekWaterObstaclesAndUnmeshedGround`, `NavigationSystemTest.LineBuildableNowOnTheMeshesOwnSidesAndVertices`, `PlacementFordTest` (the footprint, the shipped box, and a move), `DrawingFordTest` (the wall tool at a vertex and at commit), `GroundRefusalTest` (the dev verbs' gates; the verbs themselves need the scene), and the creek fixture, which checks its creek is a ford in the mesh. Entry 117's `isAreaBuildable` and `isPointBuildable` are renamed `isAreaBuildableOnceCleared` and `isPointBuildableOnceCleared`, and the new ones are the `BuildableNow` family, so each name says whether the site is cleared before building.
 119. **A wall reads only the terrain, like its foundation (WOR-1243, a wall along a foundation edge refused for a trunk over it; 2026-11-30).** Entry 118's wall chain gate, `isLineBuildableNow`, refused a wall whose line met a placed obstacle. A wall stands on its host foundation, which clears what is on it before anything is built there, so the gate is now `isLineBuildableOnceCleared`: the terrain faces of entry 117 read along the line, water, a ford, and unmeshed ground still refusing it. The case that showed it was a trunk standing outside the foundation with its padded outline over the edge, which the foundation had left because it judged by the trunk's centre; the foundation now clears a harvestable whose outline as this mesh cuts it, pad included, meets its footprint. `isPointBuildableNow` went with it; the dev `ground` readout asks `isAreaBuildableNow` of the one point.
+120. **Path searches read relative to their start, the first part of a sheet that wraps (world coordinates, step 11; 2026-12-14).** Section 4.13 is the rule set for a mesh on the planet's sheet, which wraps east to west. Built so far: a view carries the period (zero for a plane) and reads its vertices relative to an origin it names; the path search reads everything relative to its start, in integers before doubles, so its tie key and its funnel are the same wherever the scene sits; a corridor width with a period reads relative to its apex; and the search's cost is capped below a quarter of the period, a goal beyond the cap answering `LimitReached`. A constructed crossing point now rounds its offset from the first segment's start, ties up, instead of the absolute coordinate (world-coordinates.md section 4). Together they make a route come out bit-identical after a whole-chunk shift, near the landing and 10,000 chunks out (`NavTranslation`), which the old search failed in the last bits of a cost and in one equal-cost tie. The same two changes mean a route at period zero can differ from before in exactly those ways; one pinned sight scene moved with the rounding and was taken again. Work counts on the search benchmarks are unchanged and times are level within noise. Still to come: the patchable mesh holding a period, and the sim's book-keeping on world points.
