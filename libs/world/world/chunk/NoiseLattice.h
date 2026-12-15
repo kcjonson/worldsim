@@ -1,11 +1,16 @@
 #pragma once
 
 // One octave of salal's gradient noise (HashNoise's gradientNoise2 field) sampled on a square grid of
-// whole world meters, with each lattice corner's gradient hashed once for the grid instead of four
-// times a sample. A sample depends only on its world position, the phase, the wavelength and the seed,
+// whole meters from a chunk's corner, with each lattice corner's gradient hashed once for the grid
+// instead of four times a sample. The octave's cells are a WorldGrid lattice (world-coordinates.md
+// section 8): on the landing-laid sheet whole meters of the wavelength, on a wrapping sheet a whole
+// number of cells round it. A sample depends only on its place, the phase, the lattice and the seed,
 // never on the grid's origin, so two grids that share a point give it the same value bit for bit.
-// Positions are whole meters plus the phase, kept apart, so precision doesn't depend on the distance
-// from the origin.
+// Each sample is a lattice cell and the meters into it plus the phase, kept apart, so precision
+// doesn't depend on the distance from the sheet's zero.
+
+#include "world/chunk/ChunkCoordinate.h"
+#include "world/coordinates/Lattice.h"
 
 #include <random/HashNoise.h>
 
@@ -17,13 +22,14 @@ namespace world {
 	class NoiseOctaveGrid {
 	  public:
 		struct Args {
-			int64_t	 originX = 0; ///< world meters of sample (0, 0)
-			int64_t	 originY = 0;
-			int32_t	 side = 0;		  ///< samples a row, and rows
-			int32_t	 stepM = 1;		  ///< meters between samples
-			float	 phaseM = 0.5F;	  ///< added to every position: gradient noise is zero on its lattice, which sits on whole meters
-			int32_t	 wavelengthM = 0; ///< the lattice spacing
-			uint32_t seed = 0;
+			Lattice			lattice; ///< the octave's cells: WorldGrid::lattice(wavelength)
+			ChunkCoordinate chunk;
+			int64_t			offsetX = 0;   ///< whole meters from the chunk's south-west corner to sample (0, 0)
+			int64_t			offsetY = 0;
+			int32_t			side = 0;	   ///< samples a row, and rows
+			int32_t			stepM = 1;	   ///< meters between samples
+			float			phaseM = 0.5F; ///< added to every position: gradient noise is zero on its lattice, which sits on whole meters
+			uint32_t		seed = 0;
 		};
 
 		explicit NoiseOctaveGrid(const Args& args);
@@ -46,12 +52,14 @@ namespace world {
 
 	  private:
 		struct Axis {
-			int32_t cell = 0; ///< lattice cell, counted from the grid's first
+			int32_t cell = 0; ///< lattice cell, counted from the grid's first (round the wrap)
 			float	f = 0.0F; ///< offset inside it, 0..1
 			float	u = 0.0F; ///< its quintic fade
 		};
 
-		static std::vector<Axis> fillAxis(int64_t origin, int64_t firstCell, const Args& args);
+		// The samples along one axis, from the nanometres of sample 0 on the sheet; firstCell is
+		// sample 0's cell.
+		static std::vector<Axis> fillAxis(const Args& args, bool east, int64_t& firstCell);
 
 		std::vector<Axis>  columns;
 		std::vector<Axis>  rows;

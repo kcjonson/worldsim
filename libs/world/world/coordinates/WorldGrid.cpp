@@ -6,6 +6,7 @@
 #include <core/Int128.h>
 #include <predicates/Predicates.h>
 #include <worldgen/data/PhysicalConstants.h>
+#include <worldgen/grid/WrappedLattice.h>
 
 #include <algorithm>
 #include <cassert>
@@ -278,6 +279,23 @@ namespace world {
 			result.push_back({.sheet = center.sheet, .column = column, .row = row});
 		}
 		return result;
+	}
+
+	Lattice WorldGrid::lattice(double nominalCellMeters, std::int32_t closingMultiple) const {
+		const std::int64_t nominal = fromMeters(nominalCellMeters);
+		assert(nominal > 0 && closingMultiple > 0);
+		if (!wraps()) {
+			return Lattice(nominal, 0, 0);
+		}
+		const std::int64_t width = widthNanometers();
+		return Lattice(nominal, width, worldgen::wrappedLatticeCount(width, nominal, closingMultiple));
+	}
+
+	worldgen::SheetMapping WorldGrid::sheetMapping(double planetRadiusMeters, double landingLatDeg, double landingLonDeg) const {
+		if (!wraps()) {
+			return worldgen::SheetMapping::landingLaid(planetRadiusMeters, landingLatDeg, landingLonDeg);
+		}
+		return worldgen::SheetMapping::mainSheet(planetRadiusMeters, static_cast<double>(columns) * kChunkMeters);
 	}
 
 	bool WorldGrid::leaves(WorldPoint point, glm::vec2 offsetMeters) const {

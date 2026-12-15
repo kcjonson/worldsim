@@ -7,6 +7,7 @@
 
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/chunk/NoiseLattice.h"
+#include "world/coordinates/WorldGrid.h"
 
 #include <array>
 #include <cstdint>
@@ -29,7 +30,7 @@ namespace world::generation {
 	/// thread-safe.
 	class PatchNoise {
 	  public:
-		PatchNoise(ChunkCoordinate coord, uint64_t worldSeed);
+		PatchNoise(const WorldGrid& grid, ChunkCoordinate coord, uint64_t worldSeed);
 
 		/// `field` at the center of local tile (localX, localY): two octaves, the second half the
 		/// wavelength and half as strong. Within [-1, 1], centered on 0; a threshold is a share of
@@ -50,6 +51,7 @@ namespace world::generation {
 
 		[[nodiscard]] Octaves build(PatchField field) const;
 
+		WorldGrid																		   grid;
 		ChunkCoordinate																	   coord;
 		uint64_t																		   worldSeed;
 		mutable std::array<std::optional<Octaves>, static_cast<size_t>(PatchField::Count)> fields;

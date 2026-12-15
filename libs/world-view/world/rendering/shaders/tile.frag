@@ -10,14 +10,13 @@
 #include "includes/land.glsl"
 #include "includes/water.glsl"
 
-in vec2 v_worldPos;
 in vec2 v_localPos;
 
 out vec4 FragColor;
 
 void main() {
-	WaterPixel water = u_hasWater ? waterPixel(v_localPos, v_worldPos) : dryPixel();
+	WaterPixel water = u_hasWater ? waterPixel(v_localPos) : dryPixel();
 	// Fully under water the ground doesn't show (shadeWater mixes it out by 1).
 	vec3 ground = water.water < 1.0 ? landColor(v_localPos) : vec3(0.0);
-	FragColor	= vec4(water.shore ? shadeWater(water, ground, v_localPos, v_worldPos) : ground, 1.0);
+	FragColor	= vec4(water.shore ? shadeWater(water, ground, v_localPos) : ground, 1.0);
 }

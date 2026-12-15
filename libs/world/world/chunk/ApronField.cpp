@@ -16,8 +16,9 @@ namespace world {
 
 	} // namespace
 
-	ChunkNeighborhood::ChunkNeighborhood(ChunkCoordinate coord, const ChunkSampleResult& sampleData, uint64_t worldSeed)
+	ChunkNeighborhood::ChunkNeighborhood(ChunkCoordinate coord, const ChunkSampleResult& sampleData, uint64_t worldSeed, const WorldGrid& sheetGrid)
 		: center(coord),
+		  grid(sheetGrid),
 		  sample(sampleData),
 		  seed(worldSeed) {}
 
@@ -26,7 +27,7 @@ namespace world {
 		std::optional<ChunkBiomes>& chunk = chunks[neighborIndex(dx, dy)];
 		if (!chunk) {
 			const std::array<BiomeWeights, 4> corners = (dx == 0 && dy == 0) ? sample.cornerBiomes : sample.neighborCornerBiomes(dx, dy);
-			chunk.emplace(ChunkCoordinate{center.x + dx, center.y + dy}, corners, seed);
+			chunk.emplace(grid, ChunkCoordinate{center.x + dx, center.y + dy}, corners, seed);
 		}
 		return *chunk;
 	}
@@ -35,7 +36,7 @@ namespace world {
 		assert(dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1);
 		std::optional<generation::PatchNoise>& patch = patches[neighborIndex(dx, dy)];
 		if (!patch) {
-			patch.emplace(ChunkCoordinate{center.x + dx, center.y + dy}, seed);
+			patch.emplace(grid, ChunkCoordinate{center.x + dx, center.y + dy}, seed);
 		}
 		return *patch;
 	}

@@ -44,7 +44,6 @@ namespace world_sim::testing {
 									   .s1 = 8192.0});
 			return r;
 		}
-		[[nodiscard]] float	   sampleElevation(world::WorldPosition) const override { return 1.0F; }
 		[[nodiscard]] uint64_t getWorldSeed() const override { return 7; }
 	};
 
