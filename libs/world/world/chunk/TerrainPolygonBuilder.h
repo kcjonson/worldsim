@@ -33,6 +33,7 @@
 #include "world/chunk/Chunk.h"
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/chunk/TerrainPolygons.h"
+#include "world/coordinates/WorldGrid.h"
 
 #include <worldgen/sampling/PondNetwork2D.h>
 #include <worldgen/sampling/RiverNetwork2D.h>
@@ -73,6 +74,7 @@ class TerrainPolygonBuilder {
 	/// kRiverGatherMarginM). Chunk::generate passes ExtendedTiles over its own
 	/// tiles plus an ApronField; tests can pass hand-built tiles and segment
 	/// lists, and build a reference with a wider apron to measure edge effects.
+	/// The shore, bank, slope, and pond-rim noise reads through `sheet`'s lattices where it wraps.
 	[[nodiscard]] static ChunkTerrainPolygons build(
 		ChunkCoordinate coord,
 		uint64_t worldSeed,
@@ -80,7 +82,8 @@ class TerrainPolygonBuilder {
 		const BiomeWaterFn& biomeWater,
 		std::span<const RiverSegment> riverSegments,
 		std::span<const Pond> ponds,
-		int32_t apronTiles = kApronTiles
+		int32_t apronTiles = kApronTiles,
+		const WorldGrid& sheet = WorldGrid::landingLaid()
 	);
 
 	// ============ Recipe parameters (spec section 4) ============

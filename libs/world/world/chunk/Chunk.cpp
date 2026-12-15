@@ -107,7 +107,9 @@ namespace world {
 					return neighborhood.isBiomeWaterAt(tx, ty);
 				},
 				m_biomeData.riverSegments,
-				m_biomeData.pondBlobs
+				m_biomeData.pondBlobs,
+				kApronTiles,
+				grid
 			);
 			polygonsMs = stageMs();
 			setTerrainPolygons(std::move(polygons));
