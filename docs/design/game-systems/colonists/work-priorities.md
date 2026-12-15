@@ -27,7 +27,7 @@ One screen, opened with **W** or the dossier's Priorities button. Colonists are 
        Cook simple meals           8      4.0 h    on         on    on    on
        Cook fine meals             2      1.0 h    ~          on    X     on
      Butchering                    3      1.5 h    on         on    on    on
-     Supply stoves                 1      0.0 h    on         on    on    on
+     Animal feed                   1      0.5 h    on         on    on    on
  > Animals                         6      2.0 h    on         on    on    on
  > Research                        2      3.5 h    on         on    on    on
  > Hauling                        22      9.0 h    on         on    on    on
@@ -39,9 +39,14 @@ One screen, opened with **W** or the dossier's Priorities button. Colonists are 
 
 The rows are a tree: categories, then subcategories, then the work itself, with at least two levels of category and a third where a category needs it. Every row has a setting per colonist.
 
-Rows are organised by **purpose**, what the work is for, not by the motion it involves. Bringing ingredients to a stove is under Cooking, filling feed troughs is under Animals, fetching and shelving books is under Research. Making something sits under the craft it is: animal feed is cooked, so making it is under Cooking, while carrying it to the troughs is under Animals. The top-level Hauling category holds general hauling (stocking storage, clearing loose items) and supplying build sites: building is the colony's, not one trade's, so carrying its materials is hauling, and Construction keeps only the building itself. The sim already knows each task's purpose: every piece of colony work is offered under a root goal (a craft at a station, a build site, a storage container), and the haul's own label already reads it (`Fetching {item} for crafting`, `Stocking {item} into storage`). So the row a task falls under is decided by data the task already carries, plus what the goal's station or recipe is tagged as. A cooking station's craft, and every haul and cut whose root is that craft, land under Cooking.
+Rows are organised by the work itself. Making something sits under the craft it is: meals and animal feed are cooked, so both are under Cooking; a smith's work is under Crafting. Moving things is Hauling, all of it, split by where the things are going:
 
-Each row appears once. Search finds a row wherever it is in the tree, so typing "haul" lists every hauling row, Supply stoves and Fill feed troughs included.
+- **Stock**: into storage, whatever it is, cooked meals and books included.
+- **Supply**: to where work needs them: build sites, stoves, workbenches, feed troughs, study benches.
+
+So a cook is Cooking set high plus Hauling, Supply, Stoves set high, and a bookworm is Research high plus Stock, Books high. The sim already knows where every haul is going: every piece of colony work is offered under a root goal (a craft at a station, a build site, a storage container), and the haul's own label already reads it (`Fetching {item} for crafting`, `Stocking {item} into storage`). So the row a haul falls under is decided by data it already carries: its root goal picks Stock or Supply, and the goal's station, site, or the item carried picks the row under it.
+
+Each row appears once. Search finds a row wherever it is in the tree, so typing "stove" lists Cooking's rows and Supply, Stoves together.
 
 A draft of the tree, to be refined as work lands:
 
@@ -62,14 +67,11 @@ Cooking
   Butchering
   Preserving
   Animal feed
-  Supply stoves                    (hauls whose root is a cooking craft)
-  Store cooked meals               (hauls of meals to storage)
 Animals
   Tend, Feed, Train
-  Fill feed troughs
 Crafting
   Woodworking, Smithing, Tailoring, Masonry, Electronics
-    (each: its crafts, and Supply <station> for its hauls)
+    (each: its crafts)
 Construction
   Build
     Foundations, Walls, Furniture install
@@ -79,10 +81,15 @@ Gathering
   Fell trees, Mine, Clear areas
 Research
   Study at bench
-  Shelve and fetch books
 Hauling
-  Stock storage
-  Supply build sites
+  Stock
+    Food, Materials, Books, ...     (by what's carried)
+  Supply
+    Build sites
+    Stoves
+    Workbenches                    (a row per kind of station)
+    Feed troughs
+    Study benches
   Clear loose items
 Cleaning
   Indoors, Outdoors
@@ -91,7 +98,7 @@ Recreation
   Enjoy nature
 ```
 
-The tree is data. Categories and subcategories are entries in `assets/config/work/`, and each row names what it matches: a work entry, and optionally the root goal kind and the station or recipe tag of the goal. Mods add rows by adding entries. A task that matches no row falls under its work entry's category, so nothing a mod adds is ever left uncontrollable.
+The tree is data. Categories and subcategories are entries in `assets/config/work/`, and each row names what it matches: a work entry, and optionally the root goal kind, the station or recipe tag of the goal, and the kind of item carried. Mods add rows by adding entries. A task that matches no row falls under its work entry's category, so nothing a mod adds is ever left uncontrollable.
 
 ### Columns: colonists
 
