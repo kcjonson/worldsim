@@ -71,6 +71,15 @@ namespace assets {
 		};
 	}
 
+	Upright staticUprightOf(const PlacedEntity& entity, world::ChunkCoordinate chunk) {
+		// The index is in the play frame until it hands out points (world-coordinates.md 13, step 16).
+		const world::WorldPosition corner = chunk.origin();
+		Upright					   upright = uprightOf(entity);
+		upright.position = {entity.position.x - corner.x, entity.position.y - corner.y};
+		upright.anchorY = entity.anchorY - corner.y;
+		return upright;
+	}
+
 	const WorldDepthGather::ChunkStatics& WorldDepthGather::staticsOf(world::ChunkCoordinate coord, const SpatialIndex& index) {
 		ChunkStatics& chunk = chunks[coord];
 		chunk.usedFrame = frame;
@@ -83,7 +92,7 @@ namespace assets {
 		constexpr float kEverywhere = std::numeric_limits<float>::max();
 		for (const PlacedEntity* entity : index.queryRect(-kEverywhere, -kEverywhere, kEverywhere, kEverywhere)) {
 			if (entity->isTallOccluder) {
-				chunk.statics.push_back(uprightOf(*entity));
+				chunk.statics.push_back(staticUprightOf(*entity, coord));
 			}
 		}
 		std::stable_sort(chunk.statics.begin(), chunk.statics.end(), [](const Upright& a, const Upright& b) {
@@ -113,11 +122,6 @@ namespace assets {
 		const float			reachMargin = entityCullMarginMeters(AssetRegistry::Get().maxReachMeters());
 		const VisibleBounds frameView = ctx.frame.visible(reachMargin);
 
-		// The statics are in the play frame until their lists move to their chunks (world-coordinates.md 13, step 7):
-		// culled where they are measured, and merged by their key in the render frame.
-		const glm::vec2		staticOrigin = ctx.frame.playOrigin();
-		const VisibleBounds view = moved(frameView, -staticOrigin);
-
 		// Visible statics: each chunk's sorted list, culled by origin, so each chunk's stretch
 		// of out is already in order. Only tall occluders join the sorted stream (short flora is
 		// baked, groundcover renders instanced). Chunks go in (y, x)
@@ -134,6 +138,9 @@ namespace assets {
 				continue;
 			}
 			const ChunkStatics& chunk = staticsOf(coord, *index);
+			// Each chunk's statics are measured from its corner: culled there, and keyed in the render frame.
+			const glm::vec2		staticOrigin = ctx.frame.origin(coord);
+			const VisibleBounds view = moved(frameView, -staticOrigin);
 			if (chunk.statics.empty() || chunk.max.x < view.minX || chunk.min.x > view.maxX || chunk.max.y < view.minY ||
 				chunk.min.y > view.maxY) {
 				continue;

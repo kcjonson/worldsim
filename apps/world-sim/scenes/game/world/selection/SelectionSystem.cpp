@@ -936,16 +936,20 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 	// build its silhouette at the static/baked transform. A felled or unloaded
 	// entity resolves to nullptr -> invalid outline (draws nothing).
 	if (const auto* worldSel = std::get_if<WorldEntitySelection>(&selection)) {
-		const assets::PlacedEntity* pe = resolveWorldEntity(*worldSel);
+		world::ChunkCoordinate		indexedIn;
+		const assets::PlacedEntity* pe = resolveWorldEntity(*worldSel, &indexedIn);
 		if (pe == nullptr) {
 			return outline;
 		}
-		anchorY = pe->anchorY;
+		// Measured from the corner of the chunk whose index holds it, as the depth gather keeps it, so the keys match.
+		const assets::Upright drawn = assets::staticUprightOf(*pe, indexedIn);
+		outline.origin = indexedIn;
+		anchorY = drawn.anchorY;
 		const auto* sil = assetRegistry.getSilhouette(pe->templateId);
 		if (sil == nullptr || !sil->valid) {
 			return outline;
 		}
-		appendWorldRings(sil->rings, assets::InstanceTransform(pe->position, pe->rotation, pe->scale), worldRings);
+		appendWorldRings(sil->rings, assets::InstanceTransform(drawn.position, pe->rotation, pe->scale), worldRings);
 	} else if (const auto* pileSel = std::get_if<ResourcePileSelection>(&selection)) {
 		// Loose pile: every sprite of the shared pile layout at its instance
 		// transform, unioned into one outline around the heap as drawn. A drained (destroyed)
@@ -1071,7 +1075,7 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 	return outline;
 }
 
-const assets::PlacedEntity* SelectionSystem::resolveWorldEntity(const WorldEntitySelection& sel) const {
+const assets::PlacedEntity* SelectionSystem::resolveWorldEntity(const WorldEntitySelection& sel, world::ChunkCoordinate* indexedIn) const {
 	if (placementExecutor == nullptr) {
 		return nullptr;
 	}
@@ -1094,6 +1098,9 @@ const assets::PlacedEntity* SelectionSystem::resolveWorldEntity(const WorldEntit
 				const float ex = pe->position.x - sel.position.x;
 				const float ey = pe->position.y - sel.position.y;
 				if (ex * ex + ey * ey <= kMatchTolMeters * kMatchTolMeters) {
+					if (indexedIn != nullptr) {
+						*indexedIn = world::ChunkCoordinate{cc.x + dxC, cc.y + dyC};
+					}
 					return pe;
 				}
 			}
