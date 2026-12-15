@@ -195,17 +195,8 @@ namespace worldview {
 		// The baked pass projects from the Primitives viewport
 		cedar::Primitives::setViewport(ctx.frame.viewportWidth(), ctx.frame.viewportHeight());
 
-		// The baked meshes are in the play frame until they move to their own chunks (world-coordinates.md 13, step 7):
-		// culled where they are measured, and drawn with the camera shifted to there.
-		const glm::vec2				meshOrigin = ctx.frame.playOrigin();
 		const assets::VisibleBounds frameView = ctx.frame.visible(assets::kMinCullMarginMeters);
-		const assets::VisibleBounds vis{
-			frameView.minX - meshOrigin.x, frameView.maxX - meshOrigin.x, frameView.minY - meshOrigin.y, frameView.maxY - meshOrigin.y
-		};
-		const float reachMargin = assets::entityCullMarginMeters(assets::AssetRegistry::Get().maxReachMeters());
-
-		// The base shader in baked world-space mode, blending on; the VAO draws below are ours
-		cedar::Primitives::beginBakedPass(ctx.frame.cameraFrom(meshOrigin));
+		const float					reachMargin = assets::entityCullMarginMeters(assets::AssetRegistry::Get().maxReachMeters());
 
 		// Far-zoom impostor handoff: pixels of on-screen height per meter of
 		// entity height; short flora fades out below kImpostorCutoffPx because
@@ -222,6 +213,13 @@ namespace worldview {
 
 			auto& cache = cacheIt->second;
 			cache.lastAccessFrame = ctx.frameCounter; // Update LRU timestamp
+
+			// A chunk's meshes are measured from its corner: culled there, and drawn with the camera shifted to there.
+			const glm::vec2				meshOrigin = ctx.frame.origin(coord);
+			const assets::VisibleBounds vis{
+				frameView.minX - meshOrigin.x, frameView.maxX - meshOrigin.x, frameView.minY - meshOrigin.y, frameView.maxY - meshOrigin.y
+			};
+			bool passBegun = false;
 
 			// Check each sub-chunk for visibility
 			for (const auto& subChunk : cache.subChunks) {
@@ -248,6 +246,12 @@ namespace worldview {
 				if (alpha <= 0.0F) {
 					continue;
 				}
+				if (!passBegun) {
+					// The base shader in baked world-space mode, blending on; the VAO draws below are ours
+					cedar::Primitives::beginBakedPass(ctx.frame.cameraFrom(meshOrigin));
+					passBegun = true;
+					currentAlpha = 1.0F;
+				}
 				if (alpha != currentAlpha) {
 					cedar::Primitives::setBakedAlpha(alpha);
 					currentAlpha = alpha;
@@ -259,11 +263,12 @@ namespace worldview {
 				mesh.vao.bind();
 				glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(mesh.indexCount), GL_UNSIGNED_INT, nullptr);
 			}
+			if (passBegun) {
+				// Alpha back to 1 for the dynamic instanced path (same shader branch), VAO
+				// unbound, blending off: the state every batch draw leaves behind
+				cedar::Primitives::endBakedPass();
+			}
 		}
-
-		// Alpha back to 1 for the dynamic instanced path (same shader branch), VAO
-		// unbound, blending off: the state every batch draw leaves behind
-		cedar::Primitives::endBakedPass();
 	}
 
 	void BakedChunkRenderer::evictLRU(const std::unordered_set<world::ChunkCoordinate>& processedChunks) {

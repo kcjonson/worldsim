@@ -78,7 +78,8 @@ TEST(InstanceTransform, ZeroScaleToLocalDoesNotDivideByZero) {
 }
 
 // The baked statics place every vertex of a real template exactly where InstanceTransform does,
-// turned and scaled, so the bake, the colliders, and the hit-test can't drift apart.
+// turned and scaled, measured from the corner of the static's chunk, so the bake, the colliders,
+// and the hit-test can't drift apart, and the same static bakes the same in any chunk.
 TEST(InstanceTransform, BakedStaticsEmitIt) {
 	const TempSimpleDef	   defs;
 	assets::AssetRegistry& registry = assets::AssetRegistry::Get();
@@ -93,23 +94,26 @@ TEST(InstanceTransform, BakedStaticsEmitIt) {
 	ASSERT_NE(mesh, nullptr);
 	ASSERT_FALSE(mesh->vertices.empty());
 
-	const assets::BakedChunkCPUData baked =
-		assets::bakeChunkEntities({&entity}, world::worldToChunk({entity.position.x, entity.position.y}), [&](const assets::PlacedEntity&) {
-			return mesh;
-		});
-	const assets::BakedMeshCPU* bucket = nullptr;
-	for (const auto& sub : baked.subChunks) {
-		if (!sub.floraMesh.vertices.empty()) {
-			bucket = &sub.floraMesh;
-		}
-	}
-	ASSERT_NE(bucket, nullptr);
-	ASSERT_EQ(bucket->vertices.size(), mesh->vertices.size());
-
 	const InstanceTransform transform(entity.position, entity.rotation, entity.scale);
-	for (size_t i = 0; i < mesh->vertices.size(); ++i) {
-		const glm::vec2 want = transform.toWorld({mesh->vertices[i].x, mesh->vertices[i].y});
-		EXPECT_EQ(bucket->vertices[i].position.x, want.x) << "vertex " << i;
-		EXPECT_EQ(bucket->vertices[i].position.y, want.y) << "vertex " << i;
+	const glm::vec2			inChunk = entity.position;
+	// Placed positions are play-frame floats until the index hands out points (world-coordinates.md 13, step 16), so
+	// the shifts stay where a float holds a quarter metre exactly.
+	for (const glm::ivec2 shift : {glm::ivec2{0, 0}, glm::ivec2{3, -2}, glm::ivec2{-40, 25}}) {
+		const world::ChunkCoordinate coord{shift.x, shift.y};
+		entity.position = inChunk + glm::vec2(world::sheetMeters({coord}));
+		const assets::BakedChunkCPUData baked = assets::bakeChunkEntities({&entity}, coord, [&](const assets::PlacedEntity&) { return mesh; });
+		const assets::BakedMeshCPU*		bucket = nullptr;
+		for (const auto& sub : baked.subChunks) {
+			if (!sub.floraMesh.vertices.empty()) {
+				bucket = &sub.floraMesh;
+			}
+		}
+		ASSERT_NE(bucket, nullptr);
+		ASSERT_EQ(bucket->vertices.size(), mesh->vertices.size());
+		for (size_t i = 0; i < mesh->vertices.size(); ++i) {
+			const glm::vec2 want = transform.toWorld({mesh->vertices[i].x, mesh->vertices[i].y});
+			EXPECT_EQ(bucket->vertices[i].position.x, want.x) << "vertex " << i << " in chunk " << shift.x << "," << shift.y;
+			EXPECT_EQ(bucket->vertices[i].position.y, want.y) << "vertex " << i << " in chunk " << shift.x << "," << shift.y;
+		}
 	}
 }
