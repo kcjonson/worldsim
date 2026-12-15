@@ -1,5 +1,6 @@
 #include "ActionSystem.h"
 
+#include "../EntityPosition.h"
 #include "../World.h"
 #include "NavigationSystem.h"
 #include "TimeSystem.h"
@@ -354,7 +355,7 @@ namespace ecs {
 		task.standsInUseArea = false;
 		task.state			= TaskState::Moving;
 		if (auto* movementTarget = world->getComponent<MovementTarget>(entity)) {
-			movementTarget->target = target;
+			movementTarget->target = playFramePoint(target);
 			movementTarget->active = true;
 		}
 		if (auto* navPath = world->getComponent<NavPath>(entity)) {

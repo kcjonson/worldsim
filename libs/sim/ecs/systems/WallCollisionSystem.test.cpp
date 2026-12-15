@@ -307,16 +307,16 @@ TEST_F(WallCollisionSystemTest, RouteRoundAFreeEndArrives) {
 			const glm::vec2 goal = atWallEnd({0.65F, 1.38F}, byTheEnd);
 			EntityID		colonist = spawnAgent(world, start, kRadiusMeters);
 			world.addComponent<Velocity>(colonist, Velocity{{0.0F, 0.0F}});
-			world.addComponent<MovementTarget>(colonist, MovementTarget{goal, 2.0F, true});
+			world.addComponent<MovementTarget>(colonist, MovementTarget{playFramePoint(goal), 2.0F, true});
 			NavPath route;
-			route.waypoints = {
+			route.setPlayFrameWaypoints({
 				start,
 				atWallEnd({-0.118F, -0.376F}, byTheEnd),
 				atWallEnd({-0.236F, -0.285F}, byTheEnd),
 				atWallEnd({-0.228F, -0.096F}, byTheEnd),
 				atWallEnd({-0.067F, 0.393F}, byTheEnd),
 				goal
-			};
+			});
 			route.current = 1;
 			route.valid = true;
 			world.addComponent<NavPath>(colonist, route);

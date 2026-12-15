@@ -822,7 +822,7 @@ namespace {
 				const ecs::EntityID e  = rig.world.createEntity();
 				ecs::setPosition(rig.world, e, at);
 				rig.world.addComponent<ecs::Velocity>(e, ecs::Velocity{{0.0F, 0.0F}});
-				rig.world.addComponent<ecs::MovementTarget>(e, ecs::MovementTarget{{0.0F, 0.0F}, 2.0F, false});
+				rig.world.addComponent<ecs::MovementTarget>(e, ecs::MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 				ecs::NeedsComponent needs = ecs::testing::shippedNeeds();
 				for (const std::string_view need : {"hunger", "thirst", "energy", "bladder", "digestion"}) {
 					needs.get(need).value = 100.0F;
@@ -952,7 +952,7 @@ namespace {
 			rig.world.addComponent<ecs::Action>(e, ecs::Action{});
 			ecs::setPosition(rig.world, e, kColony);
 			rig.world.addComponent<ecs::Velocity>(e, ecs::Velocity{{0.0F, 0.0F}});
-			rig.world.addComponent<ecs::MovementTarget>(e, ecs::MovementTarget{{0.0F, 0.0F}, 2.0F, false});
+			rig.world.addComponent<ecs::MovementTarget>(e, ecs::MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 			ecs::NeedsComponent needs = ecs::testing::shippedNeeds();
 			for (const std::string_view need : {"hunger", "energy", "bladder", "digestion"}) {
 				needs.get(need).value = 100.0F;
