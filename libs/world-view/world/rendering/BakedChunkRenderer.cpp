@@ -193,22 +193,24 @@ namespace worldview {
 		cedar::Primitives::flush();
 
 		// The baked pass projects from the Primitives viewport
-		cedar::Primitives::setViewport(ctx.viewportWidth, ctx.viewportHeight);
+		cedar::Primitives::setViewport(ctx.frame.viewportWidth(), ctx.frame.viewportHeight());
 
-		// Calculate visible world bounds for sub-chunk culling
-		float zoom = ctx.camera.zoom();
-		float camX = ctx.camera.position().x;
-		float camY = ctx.camera.position().y;
-		assets::VisibleBounds vis = assets::computeVisibleBounds(ctx.camera, ctx.viewportWidth, ctx.viewportHeight, ctx.pixelsPerMeter);
-		const float			  reachMargin = assets::entityCullMarginMeters(assets::AssetRegistry::Get().maxReachMeters());
+		// The baked meshes are in the play frame until they move to their own chunks (world-coordinates.md 13, step 7):
+		// culled where they are measured, and drawn with the camera shifted to there.
+		const glm::vec2				meshOrigin = ctx.frame.playOrigin();
+		const assets::VisibleBounds frameView = ctx.frame.visible(assets::kMinCullMarginMeters);
+		const assets::VisibleBounds vis{
+			frameView.minX - meshOrigin.x, frameView.maxX - meshOrigin.x, frameView.minY - meshOrigin.y, frameView.maxY - meshOrigin.y
+		};
+		const float reachMargin = assets::entityCullMarginMeters(assets::AssetRegistry::Get().maxReachMeters());
 
 		// The base shader in baked world-space mode, blending on; the VAO draws below are ours
-		cedar::Primitives::beginBakedPass({.position = {camX, camY}, .zoom = zoom, .pixelsPerMeter = ctx.pixelsPerMeter});
+		cedar::Primitives::beginBakedPass(ctx.frame.cameraFrom(meshOrigin));
 
 		// Far-zoom impostor handoff: pixels of on-screen height per meter of
 		// entity height; short flora fades out below kImpostorCutoffPx because
 		// the grass tile texture carries the appearance at that distance
-		float pixelsPerWorldMeter = ctx.pixelsPerMeter * zoom;
+		float pixelsPerWorldMeter = ctx.frame.scale();
 		float currentAlpha = 1.0F;
 
 		// Draw visible sub-chunks from each cached chunk
@@ -228,7 +230,9 @@ namespace worldview {
 					continue; // Sub-chunk is completely off-screen
 				}
 				// Its flora reaches past the sub-region by up to the reach of a template.
-				if (!ctx.drawBound.meets({subChunk.minX, subChunk.maxX, subChunk.minY, subChunk.maxY}, reachMargin)) {
+				if (!ctx.drawBound.meets(
+						{subChunk.minX + meshOrigin.x, subChunk.maxX + meshOrigin.x, subChunk.minY + meshOrigin.y, subChunk.maxY + meshOrigin.y}, reachMargin
+					)) {
 					continue;
 				}
 

@@ -47,22 +47,30 @@ namespace construction {
 			return assets::turnQuantaFromDegrees(degrees);
 		}
 
+		// A wall's band with its centreline read in `frame`.
+		std::optional<WallBand> bandInFrame(const ConstructionWorld& world, const ToolFrame& frame, const WallSegment& wall) {
+			std::optional<WallBand> band = wallBand(world, wall);
+			if (band.has_value()) {
+				band->start = frame.metersFloat(world.getVertex(wall.v0)->pos);
+				band->end = frame.metersFloat(world.getVertex(wall.v1)->pos);
+			}
+			return band;
+		}
+
 	} // namespace
 
 	std::optional<uint32_t>
-	itemAlignmentQuanta(const ConstructionWorld& world, ::cedar::Vec2 pivot, const assets::SnappingConfig& snapping) {
+	itemAlignmentQuanta(const ConstructionWorld& world, const ToolFrame& frame, ::cedar::Vec2 pivot, const assets::SnappingConfig& snapping) {
 		const float				range = snapping.itemAlignRangeMeters;
 		std::optional<uint32_t> direction;
 		float					best = std::numeric_limits<float>::infinity();
-		if (const std::optional<FoundationEdgeHit> edge = nearestFoundationEdge(world, pivot, range)) {
+		if (const std::optional<FoundationEdgeHit> edge = nearestFoundationEdge(world, frame, pivot, range)) {
 			const geometry::Ring& ring = world.get(edge->foundation)->ring;
-			direction = directionQuanta(
-				geometry::dequantize(ring[edge->edgeIndex]), geometry::dequantize(ring[(edge->edgeIndex + 1) % ring.size()])
-			);
+			direction = directionQuanta(frame.metersFloat(ring[edge->edgeIndex]), frame.metersFloat(ring[(edge->edgeIndex + 1) % ring.size()]));
 			best = edge->distanceMeters;
 		}
 		for (const WallSegment& wall : world.segments()) {
-			const std::optional<WallBand> band = wallBand(world, wall);
+			const std::optional<WallBand> band = bandInFrame(world, frame, wall);
 			if (!band.has_value()) {
 				continue;
 			}
@@ -146,10 +154,10 @@ namespace construction {
 		return std::atan2(-across, down) * 180.0 / std::numbers::pi;
 	}
 
-	std::vector<FlushFace> wallFaces(const ConstructionWorld& world, ::cedar::Vec2 point, float rangeMeters) {
+	std::vector<FlushFace> wallFaces(const ConstructionWorld& world, const ToolFrame& frame, ::cedar::Vec2 point, float rangeMeters) {
 		std::vector<FlushFace> faces;
 		for (const WallSegment& wall : world.segments()) {
-			const std::optional<WallBand> band = wallBand(world, wall);
+			const std::optional<WallBand> band = bandInFrame(world, frame, wall);
 			if (!band.has_value()) {
 				continue;
 			}

@@ -1,0 +1,98 @@
+#pragma once
+
+// A dev coordinate: an anchor plus an offset in metres east and north of it (world-coordinates.md section 10).
+//
+//     12,8                       12 m east and 8 m north of the landing
+//     12,8@chunk:main,3,-2       from the south-west corner of chunk (3,-2) on the main sheet
+//     0,5@entity:42              5 m north of entity 42
+//     entity:42                  the entity itself; an anchor alone has no offset
+//     landing                    the landing point
+//     latlon:<latitude>,<longitude>  parses, and is refused until the grid maps latitude and longitude
+//
+// A list (pts=) is coordinates separated by ';'. Offsets parse and print as doubles. The landing is the
+// play frame's zero (ecs::playFramePoint).
+
+#include <ecs/EntityID.h>
+#include <world/chunk/ChunkCoordinate.h>
+#include <world/coordinates/WorldPoint.h>
+
+#include <cedar/math/Types.h> // cedar::Vec2
+
+#include <glm/vec2.hpp>
+
+#include <cstddef>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace ecs {
+	class World;
+}
+
+namespace world_sim {
+
+	struct DevAnchor {
+		enum class Kind : std::uint8_t { Landing, Chunk, LatLon, Entity };
+		Kind				   kind = Kind::Landing;
+		world::ChunkCoordinate chunk;			// Chunk
+		double				   latitude = 0.0;	// LatLon, degrees
+		double				   longitude = 0.0; // LatLon, degrees
+		ecs::EntityID		   entity = ecs::kInvalidEntity;
+
+		bool operator==(const DevAnchor&) const = default;
+	};
+
+	struct DevCoordinate {
+		DevAnchor  anchor;
+		glm::dvec2 offsetMeters{0.0};
+
+		bool operator==(const DevCoordinate&) const = default;
+	};
+
+	/// A coordinate, or the 400's message saying why the text is not one.
+	struct DevCoordinateParse {
+		std::optional<DevCoordinate> coordinate;
+		std::string					 error;
+	};
+	DevCoordinateParse parseDevCoordinate(std::string_view text);
+
+	/// The text that parses back to the coordinate: the offset (omitted when zero on a named anchor) and the anchor
+	/// (omitted when it is the landing).
+	std::string devCoordinateText(const DevCoordinate& coordinate);
+
+	/// Where an entity is; none when there is no such entity or it has no place.
+	using EntityPlace = std::function<std::optional<world::WorldPoint>(ecs::EntityID)>;
+
+	/// Each live entity's Location, as an entity: anchor names it.
+	EntityPlace entityLocations(const ecs::World& world);
+
+	struct DevPoint {
+		std::optional<world::WorldPoint> point;
+		std::string						 error;
+	};
+	struct DevPoints {
+		std::vector<world::WorldPoint> points;
+		std::string					   error;
+	};
+
+	/// The point a coordinate names on the active grid. Refused: a chunk not on the grid, an entity with no place,
+	/// latitude and longitude (until the grid maps them), and an offset that leaves the sheet.
+	DevPoint resolveDevCoordinate(const DevCoordinate& coordinate, const EntityPlace& entityPlace);
+	DevPoint parseDevPoint(std::string_view text, const EntityPlace& entityPlace);
+	/// Every coordinate of a ';' list, in order; empty items are skipped, and any item that is not a coordinate
+	/// refuses the whole list.
+	DevPoints parseDevPoints(std::string_view text, const EntityPlace& entityPlace);
+
+	/// The point's play-frame metres, for the systems that still read them (world-coordinates.md section 13).
+	cedar::Vec2 playFrameVec(world::WorldPoint point);
+
+	/// A point for a state view: {"sheet","chunk":[column,row],"inChunk":[east,north] to the millimetre,
+	/// "fromLanding":[east,north] to the nanometre}.
+	std::string devPointJson(world::WorldPoint point);
+
+	/// Empty when `got` reaches `least`; otherwise the message naming the verb and how many points it needs.
+	std::string pointCountRefusal(const std::string& verb, std::size_t least, std::size_t got);
+
+} // namespace world_sim

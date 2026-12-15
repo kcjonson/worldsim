@@ -4,8 +4,8 @@
 #include <ecs/ColonyMembership.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/FacingDirection.h>
+#include <ecs/components/Location.h>
 #include <ecs/components/LowMood.h>
-#include <ecs/components/Transform.h>
 #include <world/rendering/TemplateBounds.h>
 
 #include <cedar/primitives/Primitives.h>
@@ -29,12 +29,12 @@ namespace world_sim {
 	std::vector<EpisodeMarker> episodeMarkers(ecs::World& world) {
 		std::vector<EpisodeMarker> markers;
 		assets::AssetRegistry&	   registry = assets::AssetRegistry::Get();
-		for (auto [entity, episode, position] : world.view<ecs::LowMoodEpisode, ecs::Position>()) {
+		for (auto [entity, episode, location] : world.view<ecs::LowMoodEpisode, ecs::Location>()) {
 			if (!ecs::isColonyMember(world, entity)) {
 				continue;
 			}
 			// The figure is drawn about its definition's pivot, his position, so its top is the sprite's highest point.
-			float top = position.value.y;
+			float top = 0.0F;
 			if (const auto* appearance = world.getComponent<ecs::Appearance>(entity)) {
 				std::string drawn = appearance->defName;
 				if (const auto* facing = world.getComponent<ecs::FacingDirection>(entity)) {
@@ -43,7 +43,7 @@ namespace world_sim {
 				const cedar::Rect bounds = worldview::templateBounds(registry.templateRecord(registry.templateId(drawn, appearance->traits)).mesh);
 				top += bounds.y * appearance->scale;
 			}
-			markers.push_back({.colonist = entity, .headTop = {position.value.x, top}, .burstBeganAt = episode.burstBeganAt});
+			markers.push_back({.colonist = entity, .headTop = location.point + glm::vec2{0.0F, top}, .burstBeganAt = episode.burstBeganAt});
 		}
 		return markers;
 	}
@@ -72,7 +72,7 @@ namespace world_sim {
 	) {
 		for (const EpisodeMarker& marker : frame(world, realSeconds)) {
 			const float radius = kRadiusUiPx * (marker.flashing ? kFlashGrowth : 1.0F) * uiScale;
-			cedar::Vec2 screen = camera.worldToScreen(marker.headTop.x, marker.headTop.y, viewportW, viewportH, pixelsPerMeter);
+			cedar::Vec2 screen = camera.worldToScreen(marker.headTop, viewportW, viewportH, pixelsPerMeter);
 			screen.y -= radius + kGapUiPx * uiScale;
 			if (screen.x < -radius || screen.y < -radius || screen.x > static_cast<float>(viewportW) + radius ||
 				screen.y > static_cast<float>(viewportH) + radius) {

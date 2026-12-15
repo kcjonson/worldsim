@@ -136,7 +136,7 @@ namespace geometry {
 		if (((d1 > 0) != (d2 > 0)) && d1 != 0 && d2 != 0 && ((d3 > 0) != (d4 > 0)) && d3 != 0 && d4 != 0) {
 			// Rational parametric solution: a0 + t*(a1-a0), t = cross(b0-a0, b1-b0) / cross(a1-a0, b1-b0).
 			// Numerator and denominator are exact 128-bit; the division and the
-			// offset from a0 are rounded to the nearest millimeter, ties up. This is the
+			// offset from a0 are rounded to the nearest millimeter, ties up (offsetRounded). This is the
 			// only inexact step (see header). Rounding the offset, never a0 + offset,
 			// puts the crossing on the same lattice point wherever the segments lie
 			// (world-coordinates.md section 4).
@@ -147,11 +147,7 @@ namespace geometry {
 			const double  t	   = num / den;
 
 			result.relation = SegmentRelation::ProperCrossing;
-			auto nearest	= [](double offset) { return static_cast<std::int64_t>(std::floor(offset + 0.5)); };
-			result.point	= {
-				   a0.x + nearest(t * static_cast<double>(a.x)),
-				   a0.y + nearest(t * static_cast<double>(a.y)),
-			};
+			result.point	= offsetRounded(a0, t * static_cast<double>(a.x), t * static_cast<double>(a.y));
 			return result;
 		}
 

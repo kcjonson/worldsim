@@ -1,7 +1,6 @@
 #include "scenes/game/dev/FoundationModifyCommand.h"
 
 #include "scenes/game/dev/DevJson.h"
-#include "scenes/game/dev/PointList.h"
 
 #include <cstdlib>
 #include <sstream>
@@ -18,7 +17,7 @@ namespace world_sim {
 	} // namespace
 
 	std::optional<FoundationModifyCommand>
-	parseFoundationModifyCommand(const std::map<std::string, std::string>& params, std::string& error) {
+	parseFoundationModifyCommand(const std::map<std::string, std::string>& params, const EntityPlace& entityPlace, std::string& error) {
 		FoundationModifyCommand command;
 		const std::string		id = param(params, "id");
 		char*					end = nullptr;
@@ -27,7 +26,14 @@ namespace world_sim {
 			error = "foundation-modify: id must be a foundation id";
 			return std::nullopt;
 		}
-		command.chain = parsePointList(param(params, "pts"));
+		DevPoints chain = parseDevPoints(param(params, "pts"), entityPlace);
+		if (!chain.error.empty()) {
+			error = "foundation-modify: " + chain.error;
+			return std::nullopt;
+		}
+		for (const world::WorldPoint point : chain.points) {
+			command.chain.push_back(playFrameVec(point));
+		}
 		if (std::string refusal = pointCountRefusal("foundation-modify", 2, command.chain.size()); !refusal.empty()) {
 			error = std::move(refusal);
 			return std::nullopt;

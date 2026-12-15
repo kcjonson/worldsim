@@ -6,6 +6,7 @@
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/coordinates/WorldPoint.h"
 
+#include <core/Vec2d.h>
 #include <core/Vec2i64.h>
 #include <polygon/Polygon.h>
 
@@ -39,5 +40,14 @@ namespace world {
 		WorldPoint	 anchor;
 		std::int64_t reachNanometers = 0;
 	};
+
+	// A point built from the millimetre point `vertex` (section 4, "Rounding is the same in every frame"): the vertex
+	// plus `offsetMillimeters` rounded to the nearest millimetre, ties up. The offset is taken to the nanometre first,
+	// as a world point would hold it, so an offset worked out in one frame's metres and one in another's, apart only by
+	// those metres' rounding (well under a nanometre within a frame's reach), meet a tie the same way.
+	geometry::Vec2i64 rounded(const geometry::Vec2i64& vertex, geometry::Vec2d offsetMillimeters);
+
+	// Of a millimetre point pair, the second less the first, as double millimetres: exact.
+	geometry::Vec2d differenceMillimeters(const geometry::Vec2i64& from, const geometry::Vec2i64& to);
 
 } // namespace world

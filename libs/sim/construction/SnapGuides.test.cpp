@@ -58,7 +58,7 @@ namespace {
 		SnappingConfig snapping;
 		SnapWorld	   built;
 
-		[[nodiscard]] SnapEngine engine() const { return SnapEngine(snapping, built.world); }
+		[[nodiscard]] SnapEngine engine() const { return SnapEngine(snapping, built.world, snap_test::landingFrame()); }
 		[[nodiscard]] SnapResult snap(const std::vector<Vec2>& points, Vec2 cursor, const SnapInput& input = foundationInput()) const {
 			return engine().snap(points, cursor, input);
 		}
@@ -668,7 +668,7 @@ TEST_F(SnapGuides, GuideSquaringMinimumAngle) {
 		 const double radians = angleDegrees * kRadiansPerDegree;
 		 SnapWorld	  edge;
 		 edge.addFoundation(rectangle(-3.0 * std::cos(radians), -3.0 * std::sin(radians), angleDegrees, 6.0, 3.0));
-		 return SnapEngine(snapping, edge.world).snap(points, cursor, foundationInput());
+		 return SnapEngine(snapping, edge.world, snap_test::landingFrame()).snap(points, cursor, foundationInput());
 	};
 
 	const SnapResult shallow = onEdgeAt(14.0);

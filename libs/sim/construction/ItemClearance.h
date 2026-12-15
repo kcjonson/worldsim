@@ -71,13 +71,13 @@ namespace construction {
 	/// openings. A graph the offsetter rejects is its raw bands.
 	[[nodiscard]] std::vector<std::vector<glm::vec2>> wallOutlines(const ConstructionWorld& world, WallsOf which = WallsOf::Every);
 
-	/// The outline the last segment of `chain` (points in metres, its walls `halfThicknessMm` each side) would have
+	/// The outline the last segment of `chain` (stored millimetres, its walls `halfThicknessMm` each side) would have
 	/// among the walls of `world` and the chain's earlier segments: the offsetter resolves the graph with the chain
 	/// added, and this is the segment's trimmed band and the junctions at its ends, the same outline wallOutlines gives
 	/// it once it is built, at any joint angle. A graph the offsetter rejects gives the segment's raw band. Empty for a
 	/// chain of under two distinct points.
 	[[nodiscard]] std::vector<std::vector<glm::vec2>>
-	drawnWallOutline(const ConstructionWorld& world, const std::vector<glm::vec2>& chain, std::int64_t halfThicknessMm);
+	drawnWallOutline(const ConstructionWorld& world, const geometry::Ring& chain, std::int64_t halfThicknessMm);
 
 	/// Rules 1 and 2 of 14.2 for an item whose outlines in the world are `held`, against every other item `items`
 	/// holds (installed and pending, `ignore` aside: the crate being moved) and the walls `wallRings`

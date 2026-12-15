@@ -23,6 +23,10 @@ namespace ecs {
 		return world::offset(world::WorldPoint{}, point);
 	}
 
+	geometry::Vec2i64 playFrameMillimeters(world::WorldPoint point) {
+		return point.millimeters();
+	}
+
 	void setPosition(World& world, EntityID entity, world::WorldPoint point) {
 		assert(world.isAlive(entity) && "setPosition on an entity that is not alive");
 		const glm::vec2 meters = playFrameMeters(point);
