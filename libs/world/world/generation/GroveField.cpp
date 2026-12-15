@@ -1,5 +1,7 @@
 #include "world/generation/GroveField.h"
 
+#include "world/chunk/LatticeNoise.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -34,6 +36,35 @@ namespace world::grove {
 			return nx0 + (nx1 - nx0) * sy;
 		}
 
+		// valueNoise in a cell of a lattice with cellsAround columns round the sheet.
+		float valueNoise(LatticeCoordinate x, LatticeCoordinate y, uint64_t seed, int64_t cellsAround) {
+			const int64_t x0 = wrappedColumn(x.cell, cellsAround);
+			const int64_t x1 = wrappedColumn(x.cell + 1, cellsAround);
+			const int64_t y0 = y.cell;
+			const float	  fx = x.fraction;
+			const float	  fy = y.fraction;
+			const float	  sx = fx * fx * (3.0F - 2.0F * fx);
+			const float	  sy = fy * fy * (3.0F - 2.0F * fy);
+			const float	  n00 = hash01(x0, y0, seed);
+			const float	  n10 = hash01(x1, y0, seed);
+			const float	  n01 = hash01(x0, y0 + 1, seed);
+			const float	  n11 = hash01(x1, y0 + 1, seed);
+			const float	  nx0 = n00 + (n10 - n00) * sx;
+			const float	  nx1 = n01 + (n11 - n01) * sx;
+			return nx0 + (nx1 - nx0) * sy;
+		}
+
+		constexpr uint64_t kGapSalt = 0x6A9F1E1DULL;
+
+		float canopyFrom(float grove, float gap, float cover) {
+			const float edge = smooth01(kFloorEdgeLo, kFloorEdgeHi, grove);
+			if (edge <= 0.0F) {
+				return 0.0F;
+			}
+			const float stand = kFloorLoose + (1.0F - kFloorLoose) * gladeWeight(grove);
+			return cover * edge * stand * (kFloorInGap + (1.0F - kFloorInGap) * gap);
+		}
+
 	} // namespace
 
 	float smooth01(float a, float b, float v) {
@@ -54,6 +85,24 @@ namespace world::grove {
 		return 0.65F * valueNoise(x, y, seed) + 0.35F * valueNoise(x * 2.1F + 11.0F, y * 2.1F + 7.0F, seed ^ 0xA3U);
 	}
 
+	float warpedNoise(const Lattice& lattice, int64_t xNanometers, int64_t yNanometers, uint64_t seed) {
+		// The float form's x * 0.6 + 3.1 and x * 2.1 + 11.0, with the cell kept whole.
+		constexpr int64_t kTenths = kClosingMultiple;
+		const int64_t	  around = lattice.cellsAround();
+		LatticeCoordinate x = latticeEast(lattice, xNanometers);
+		LatticeCoordinate y = latticeNorth(lattice, yNanometers);
+		const float		  wx =
+			valueNoise(scaledCoordinate(x, 6, kTenths, 3.1F), scaledCoordinate(y, 6, kTenths, 1.7F), seed ^ 0x51U, around * 6 / kTenths) - 0.5F;
+		const float wy =
+			valueNoise(scaledCoordinate(x, 6, kTenths, 5.2F), scaledCoordinate(y, 6, kTenths, 9.3F), seed ^ 0x52U, around * 6 / kTenths) - 0.5F;
+		x = movedCoordinate(x, wx * 1.1F);
+		y = movedCoordinate(y, wy * 1.1F);
+		return 0.65F * valueNoise(x, y, seed, around) +
+			   0.35F * valueNoise(
+						   scaledCoordinate(x, 21, kTenths, 11.0F), scaledCoordinate(y, 21, kTenths, 7.0F), seed ^ 0xA3U, around * 21 / kTenths
+					   );
+	}
+
 	float groveValue(float worldX, float worldY, uint64_t seed) {
 		return warpedNoise(worldX, worldY, kFeatureMeters, seed);
 	}
@@ -67,7 +116,6 @@ namespace world::grove {
 	}
 
 	float gapWeight(float worldX, float worldY, uint64_t seed) {
-		constexpr uint64_t kGapSalt = 0x6A9F1E1DULL;
 		return smooth01(kGapBandLo, kGapBandHi, warpedNoise(worldX, worldY, kGapFeatureMeters, seed ^ kGapSalt));
 	}
 
@@ -81,13 +129,39 @@ namespace world::grove {
 			return 0.0F;
 		}
 		const float grove = groveValue(worldX, worldY, seed);
-		const float edge = smooth01(kFloorEdgeLo, kFloorEdgeHi, grove);
-		if (edge <= 0.0F) {
+		if (smooth01(kFloorEdgeLo, kFloorEdgeHi, grove) <= 0.0F) {
 			return 0.0F;
 		}
-		const float stand = kFloorLoose + (1.0F - kFloorLoose) * gladeWeight(grove);
-		const float gap = kFloorInGap + (1.0F - kFloorInGap) * gapWeight(worldX, worldY, seed);
-		return cover * edge * stand * gap;
+		return canopyFrom(grove, gapWeight(worldX, worldY, seed), cover);
+	}
+
+	SheetGroveField::SheetGroveField(const WorldGrid& sheet, uint64_t seed)
+		: grove(sheet.lattice(kFeatureMeters, kClosingMultiple)),
+		  gap(sheet.lattice(kGapFeatureMeters, kClosingMultiple)),
+		  seed(seed) {}
+
+	float SheetGroveField::groveValue(int64_t xNanometers, int64_t yNanometers) const {
+		return warpedNoise(grove, xNanometers, yNanometers, seed);
+	}
+
+	float SheetGroveField::gapWeight(int64_t xNanometers, int64_t yNanometers) const {
+		return smooth01(kGapBandLo, kGapBandHi, warpedNoise(gap, xNanometers, yNanometers, seed ^ kGapSalt));
+	}
+
+	float SheetGroveField::spawnScale(float groveField, int64_t xNanometers, int64_t yNanometers) const {
+		const float open = gladeWeight(groveField) * gapWeight(xNanometers, yNanometers);
+		return kGladeSpawnMin + (1.0F - kGladeSpawnMin) * open;
+	}
+
+	float SheetGroveField::canopyWeight(int64_t xNanometers, int64_t yNanometers, float cover) const {
+		if (cover <= 0.0F) {
+			return 0.0F;
+		}
+		const float groveField = groveValue(xNanometers, yNanometers);
+		if (smooth01(kFloorEdgeLo, kFloorEdgeHi, groveField) <= 0.0F) {
+			return 0.0F;
+		}
+		return canopyFrom(groveField, gapWeight(xNanometers, yNanometers), cover);
 	}
 
 } // namespace world::grove
