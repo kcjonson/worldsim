@@ -35,6 +35,10 @@
 
 #include <assets/AssetRegistry.h>
 
+#include <world/coordinates/WorldGrid.h>
+#include <world/coordinates/WorldPoint.h>
+#include <world/coordinates/WorldPointTestSupport.h>
+
 #include <gtest/gtest.h>
 
 #include <glm/geometric.hpp>
@@ -47,6 +51,7 @@
 #include <numbers>
 #include <optional>
 #include <random>
+#include <set>
 #include <string>
 #include <string_view>
 #include <array>
@@ -732,6 +737,87 @@ namespace queries::test {
 				EXPECT_GT(result.cellsTouched, occupied) << "far away, rings cost more, and every occupied cell is opened";
 			}
 		}
+	}
+
+	// The ring walk across the seam of a sheet that wraps: a block of more than 32 occupied cells astride column 0,
+	// asked from inside it on either side of the seam and from far round the sheet, gives a brute-force sort's order
+	// (by the offset the short way round), and looks in as many cells as the same block away from the seam.
+	TEST_F(QueriesTest, TheRingWalkAcrossTheSeamFindsWhatABruteForceSortFinds) {
+		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
+		load(R"(<query id="water"><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>)");
+		struct Walked {
+			std::vector<glm::vec2>	 offsets;
+			std::vector<std::size_t> cellsTouched;
+		};
+		const auto walk = [&](world::ChunkCoordinate chunk, bool astrideTheSeam) {
+			const world::test::TestPoints at{world::test::origin(chunk)};
+			ecs::Memory					  remembered;
+			for (int cellX = -6; cellX < 6; ++cellX) {
+				for (int cellY = 0; cellY < 4; ++cellY) {
+					remembered.rememberWorldEntity(at(cellX * 16.0 + 3.0, cellY * 16.0 + 5.0), kWater, bitOf(assets::CapabilityType::Drinkable));
+				}
+			}
+			EXPECT_GT(remembered.rememberedOfDefinition(kWater)->cells.size(), 32U);
+			if (astrideTheSeam) {
+				std::set<std::int64_t> columnsUsed;
+				for (const ecs::MemoryCell& cell : remembered.rememberedOfDefinition(kWater)->cells) {
+					columnsUsed.insert(cell.cell.column);
+				}
+				EXPECT_TRUE(columnsUsed.contains(0) && columnsUsed.contains(ecs::memoryCellsAround() - 1)) << "the block lies across the seam";
+			}
+			// Ranked as the query scores them: by distance, then offset. Far off, two things whose squared distances
+			// differ can share one float distance.
+			const auto bruteForce = [&](world::WorldPoint from) {
+				std::vector<std::tuple<float, float, float, uint64_t>> everything;
+				for (const auto& [key, known] : remembered.knownWorldEntities) {
+					const glm::vec2 offset = world::offset(from, known.position);
+					everything.emplace_back(glm::length(offset), offset.x, offset.y, key);
+				}
+				std::ranges::sort(everything);
+				return everything;
+			};
+			Walked walked;
+			for (const world::WorldPoint from : {at(-40.0, 30.0), at(30.0, 20.0), at(40000.0, 30.0)}) {
+				QueryRequest asked = request("water");
+				asked.position = from;
+				asked.memory = &remembered;
+				asked.alternates = ecs::kNearestOfCount - 1;
+				const QueryResult result = run(asked);
+				const auto		  expected = bruteForce(from);
+				EXPECT_EQ(result.ranked.size(), ecs::kNearestOfCount);
+				for (std::size_t index = 0; index < std::min(result.ranked.size(), ecs::kNearestOfCount); ++index) {
+					EXPECT_EQ(result.ranked[index].key, std::get<3>(expected[index])) << index;
+					walked.offsets.push_back(result.ranked[index].offset);
+				}
+				walked.cellsTouched.push_back(result.cellsTouched);
+			}
+			return walked;
+		};
+		const Walked astride = walk({0, 2}, true);
+		const Walked away = walk({90, 2}, false);
+		EXPECT_EQ(astride.offsets, away.offsets);
+		EXPECT_EQ(astride.cellsTouched, away.cellsTouched) << "the seam costs the walk nothing";
+	}
+
+	// A nearness fact counts what lies across the seam: food a few metres west over column 0 scores a place as it
+	// scores the same layout anywhere else.
+	TEST_F(QueriesTest, ANearnessFactReachesAcrossTheSeam) {
+		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
+		load(R"(<query id="here"><from place="here"/><weigh fact="food_nearby" by="1"/></query>)");
+		const auto scoreAt = [&](world::ChunkCoordinate chunk) {
+			const world::test::TestPoints at{world::test::origin(chunk)};
+			ecs::Memory					  remembered;
+			remembered.rememberWorldEntity(at(-1.5, 11.0), berry, bitOf(assets::CapabilityType::Edible));
+			QueryRequest asked = request("here");
+			asked.position = at(1.5, 10.0);
+			asked.memory = &remembered;
+			const QueryResult result = run(asked);
+			EXPECT_EQ(result.outcome, QueryOutcome::Found);
+			return result.ranked.empty() ? -1.0F : result.ranked.front().score;
+		};
+		const float astrideTheSeam = scoreAt({0, 2});
+		EXPECT_GT(astrideTheSeam, 0.0F) << "the food across the seam was not counted";
+		EXPECT_EQ(astrideTheSeam, scoreAt({5, 3}));
 	}
 
 	TEST_F(QueriesTest, AFallbackRowIsTakenOnlyWhenNothingElseSurvivesAndIgnoresTheRows) {

@@ -14,6 +14,7 @@
 #include <polygon/Polygon.h>
 #include <ecs/ClaimIndex.h>
 #include <ecs/EntityID.h>
+#include <ecs/PlaceKey.h>
 
 #include <assets/ConditionConfig.h>
 #include <assets/Entries.h>
@@ -58,7 +59,7 @@ namespace queries {
 	/// A storage container the colony knows and one item it holds: each pair is a candidate of a `<from container>` row.
 	struct KnownStorageContainer {
 		ecs::EntityID storageContainer = ecs::kInvalidEntity;
-		uint64_t	  key = 0; // the storage container's place key, as Memory files it
+		ecs::PlaceKey	  key = 0; // the storage container's place key, as Memory files it
 		world::WorldPoint position;
 		uint32_t	  item = 0;
 		uint32_t	  quantity = 0;
@@ -531,17 +532,20 @@ namespace queries {
 		};
 
 		struct ThingStep {
-			float	  distanceSquared = 0.0F;
-			uint64_t  key = 0;
-			glm::vec2 offset{0.0F, 0.0F}; // from the creature
+			float		   distanceSquared = 0.0F;
+			ecs::PlaceKey  key = 0;
+			glm::vec2	   offset{0.0F, 0.0F}; // from the creature
+			uint32_t	   defNameId = 0;
 		};
 
 		/// What one seed offers the evaluation next: its next thing (`ordered`), or the nearest its next cell can hold.
 		struct SeedStep {
-			float	 distanceSquared = 0.0F;
-			uint64_t key = 0;
-			uint32_t seed = 0;
-			bool	 ordered = false;
+			float		  distanceSquared = 0.0F;
+			ecs::PlaceKey key = 0;
+			glm::vec2	  offset{0.0F, 0.0F}; // a thing's, from the creature
+			uint32_t	  definition = 0;
+			uint32_t	  seed = 0;
+			bool		  ordered = false;
 		};
 
 		/// The remembered things of one definition nearest first from where the deciding creature stands (by distance,

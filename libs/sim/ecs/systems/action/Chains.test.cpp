@@ -6006,6 +6006,13 @@ namespace ecs::test {
 				for (const glm::vec2 bush : kBushes) {
 					memory(colonist).rememberWorldEntity(point(bush), id("BerryBush"), harvestable);
 				}
+				// A field of farther bushes in more than 32 memory cells, so the walk goes out in rings (across the seam
+				// in column 0) rather than opening every cell at once.
+				for (int column = -6; column < 6; ++column) {
+					for (int row = 0; row < 3; ++row) {
+						memory(colonist).rememberWorldEntity(at(column * 16.0 + 3.0, row * 16.0 + 40.0), id("BerryBush"), harvestable);
+					}
+				}
 			}
 
 			Trace trace;
@@ -6049,6 +6056,7 @@ namespace ecs::test {
 		ASSERT_FALSE(base.eaterTargets.empty());
 		ASSERT_FALSE(base.gathererTargets.empty());
 		EXPECT_NE(base.eaterTargets.front(), base.gathererTargets.front()) << "both claimed one bush";
+		EXPECT_EQ(base.eaterTargets.front(), glm::dvec2(-5.0, 0.0)) << "the tie goes west, the lower offset";
 
 		const auto expectSame = [&](const char* where, world::ChunkCoordinate originChunk) {
 			SCOPED_TRACE(where);

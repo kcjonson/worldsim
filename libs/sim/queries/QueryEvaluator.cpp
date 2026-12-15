@@ -134,8 +134,10 @@ namespace queries {
 			if (first.offset.y != second.offset.y) {
 				return first.offset.y < second.offset.y;
 			}
-			if (first.key != second.key) {
-				return first.key < second.key;
+			// Then what it is: one place may hold things of two definitions. The key last, which is the same for one
+			// place and definition (a thing's), or an entity id or index (no place key).
+			if (first.defNameId != second.defNameId) {
+				return first.defNameId < second.defNameId;
 			}
 			if (first.item != second.item) {
 				return first.item < second.item;
@@ -143,7 +145,10 @@ namespace queries {
 			if (first.sourceRow != second.sourceRow) {
 				return first.sourceRow < second.sourceRow;
 			}
-			return static_cast<uint8_t>(first.kind) < static_cast<uint8_t>(second.kind);
+			if (first.kind != second.kind) {
+				return static_cast<uint8_t>(first.kind) < static_cast<uint8_t>(second.kind);
+			}
+			return first.key < second.key;
 		}
 
 		/// How telling a pass-over reason is for the trace: higher shows first.
@@ -1508,7 +1513,7 @@ namespace queries {
 		}
 
 		/// Nearest first, then by where it lies from the creature, so that things as near as each other come in the same
-		/// order wherever the world is, then by key (one place, two definitions).
+		/// order wherever the world is, then by definition (one place, two definitions).
 		[[nodiscard]] static bool thingNearer(const ThingStep& first, const ThingStep& second) {
 			if (first.distanceSquared != second.distanceSquared) {
 				return first.distanceSquared < second.distanceSquared;
@@ -1519,13 +1524,13 @@ namespace queries {
 			if (first.offset.y != second.offset.y) {
 				return first.offset.y < second.offset.y;
 			}
-			return first.key < second.key;
+			return first.defNameId < second.defNameId;
 		}
 
 		[[nodiscard]] static bool thingFarther(const ThingStep& first, const ThingStep& second) { return thingNearer(second, first); }
 
-		/// Nearest first; at one distance a cell opens before a thing is taken (a nearer key may lie in it), then the
-		/// lower key.
+		/// Nearest first; at one distance a cell opens before a thing is taken (a nearer thing may lie in it), then by
+		/// where the thing lies from the creature, then by definition.
 		[[nodiscard]] static bool seedStepLater(const SeedStep& first, const SeedStep& second) {
 			if (first.distanceSquared != second.distanceSquared) {
 				return first.distanceSquared > second.distanceSquared;
@@ -1533,7 +1538,13 @@ namespace queries {
 			if (first.ordered != second.ordered) {
 				return first.ordered;
 			}
-			return first.key > second.key;
+			if (first.offset.x != second.offset.x) {
+				return first.offset.x > second.offset.x;
+			}
+			if (first.offset.y != second.offset.y) {
+				return first.offset.y > second.offset.y;
+			}
+			return first.definition > second.definition;
 		}
 
 		/// The memo, its walks begun afresh when another creature asks, from another place, or over other remembered
@@ -1602,7 +1613,7 @@ namespace queries {
 			}
 			for (const ecs::PlaceKey key : remembered.cells[step.cell].keys) {
 				const glm::vec2 offset = world::offset(request.position, memory.getWorldEntity(key)->position);
-				walk.opened.push_back({.distanceSquared = glm::dot(offset, offset), .key = key, .offset = offset});
+				walk.opened.push_back({.distanceSquared = glm::dot(offset, offset), .key = key, .offset = offset, .defNameId = walk.definition});
 				std::ranges::push_heap(walk.opened, thingFarther);
 			}
 		}
@@ -1620,12 +1631,19 @@ namespace queries {
 			}
 			if (seed.next < walk.ordered.size()) {
 				const ThingStep& thing = walk.ordered[seed.next];
-				return SeedStep{.distanceSquared = thing.distanceSquared, .key = thing.key, .seed = seedIndex, .ordered = true};
+				return SeedStep{
+					.distanceSquared = thing.distanceSquared,
+					.key = thing.key,
+					.offset = thing.offset,
+					.definition = seed.definition,
+					.seed = seedIndex,
+					.ordered = true
+				};
 			}
 			if (walk.cells.empty()) {
 				return std::nullopt;
 			}
-			return SeedStep{.distanceSquared = walk.cells.front().distanceSquared, .seed = seedIndex};
+			return SeedStep{.distanceSquared = walk.cells.front().distanceSquared, .definition = seed.definition, .seed = seedIndex};
 		}
 
 		/// The ring `ring` of cells around the creature's cell, for `walk`: the occupied ones become cell steps and the
@@ -1935,7 +1953,7 @@ namespace queries {
 						const ecs::KnownWorldEntity& known = *memory.getWorldEntity(key);
 						if (blocks(known)) {
 							const glm::vec2 offset = world::offset(request.position, known.position);
-							found.push_back({.distanceSquared = glm::dot(offset, offset), .key = key, .offset = offset});
+							found.push_back({.distanceSquared = glm::dot(offset, offset), .key = key, .offset = offset, .defNameId = known.defNameId});
 						}
 					}
 				}

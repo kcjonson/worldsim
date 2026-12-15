@@ -120,12 +120,12 @@ namespace ecs {
 		/// The key a route's verdict is held under in SourceReachMemo: a remembered source by its Memory key,
 		/// else the target point's own place key (a pickup, a deposit, a toilet spot, a work site), so the same
 		/// point picked again maps to the same verdict.
-		[[nodiscard]] std::uint64_t verdictKey(std::uint64_t sourceKey, world::WorldPoint target) {
+		[[nodiscard]] PlaceKey verdictKey(PlaceKey sourceKey, world::WorldPoint target) {
 			return sourceKey != 0 ? sourceKey : placeKey(target, 0);
 		}
 
 		/// The verdict key of what a task is heading for.
-		[[nodiscard]] std::uint64_t verdictKeyOf(const Task& task) {
+		[[nodiscard]] PlaceKey verdictKeyOf(const Task& task) {
 			if (task.chain.active()) {
 				// As a query reads its candidates' verdicts: a thing's memory key, a storage container's world key, else the point.
 				const ChainTarget& target = task.chain.stepTarget;

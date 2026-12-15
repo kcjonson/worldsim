@@ -2,6 +2,8 @@
 
 // Per-colonist AI state: the targets a route found no known way to, and how far a need's rounds are widened.
 
+#include "../PlaceKey.h"
+
 #include <glm/vec2.hpp>
 
 #include <algorithm>
@@ -77,12 +79,12 @@ namespace ecs {
 
 		/// No known way to `target`, found under his current belief: held from AI update `tick`, under the
 		/// key `now`, whatever epoch the route that found it was searched under.
-		void recordVerdict(std::uint64_t target, const Key& now, std::uint64_t tick) {
+		void recordVerdict(PlaceKey target, const Key& now, std::uint64_t tick) {
 			keep(now, tick);
 			if (verdicts.size() >= kMaxVerdicts) {
 				verdicts.clear();
 			}
-			const auto at = std::lower_bound(verdicts.begin(), verdicts.end(), target, [](const Verdict& v, std::uint64_t t) { return v.target < t; });
+			const auto at = std::lower_bound(verdicts.begin(), verdicts.end(), target, [](const Verdict& v, PlaceKey t) { return v.target < t; });
 			if (at != verdicts.end() && at->target == target) {
 				at->tick = tick;
 			} else {
@@ -96,8 +98,8 @@ namespace ecs {
 		[[nodiscard]] std::uint64_t verdictsChanged() const { return verdictGeneration; }
 
 		/// A route found no known way to `target`, and the verdict still holds as of the last keep.
-		[[nodiscard]] bool hasVerdict(std::uint64_t target) const {
-			const auto at = std::lower_bound(verdicts.begin(), verdicts.end(), target, [](const Verdict& v, std::uint64_t t) { return v.target < t; });
+		[[nodiscard]] bool hasVerdict(PlaceKey target) const {
+			const auto at = std::lower_bound(verdicts.begin(), verdicts.end(), target, [](const Verdict& v, PlaceKey t) { return v.target < t; });
 			return at != verdicts.end() && at->target == target;
 		}
 
@@ -126,7 +128,7 @@ namespace ecs {
 
 	  private:
 		struct Verdict {
-			std::uint64_t target = 0;
+			PlaceKey		  target = 0;
 			std::uint64_t tick	 = 0; // the AI update it was recorded in
 		};
 		std::optional<Key>	 key;

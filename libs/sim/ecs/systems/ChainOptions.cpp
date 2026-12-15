@@ -530,7 +530,7 @@ namespace ecs {
 				continue;
 			}
 			// One name lookup for the storage container, one for each kind of item it holds.
-			const uint64_t key = placeKey(at.point, registry.getDefNameId(appearance.defName));
+			const PlaceKey key = placeKey(at.point, registry.getDefNameId(appearance.defName));
 			const bool	   packaged = world.hasComponent<Packaged>(container);
 			const bool	   noRoom = nowhereToStand(world, container);
 			const size_t   first = containers.size();
@@ -1859,7 +1859,7 @@ namespace ecs {
 
 	std::optional<world::WorldPoint> AIDecisionSystem::chainRouteEnd(const ChainDecision& decision, const ChainTarget& target) {
 		const bool	   keyed = target.kind == ChainTarget::Kind::Thing || target.kind == ChainTarget::Kind::StorageContainer;
-		const uint64_t verdict = keyed ? target.key : placeKey(target.position, 0);
+		const PlaceKey verdict = keyed ? target.key : placeKey(target.position, 0);
 		if (decision.haveMesh && decision.sourceReach.hasVerdict(verdict)) {
 			return std::nullopt;
 		}

@@ -162,7 +162,7 @@ namespace ecs {
 
 		/// Known static world entities (from SpatialIndex)
 		/// Key: hash of position + defNameId
-		std::unordered_map<uint64_t, KnownWorldEntity> knownWorldEntities;
+		std::unordered_map<PlaceKey, KnownWorldEntity> knownWorldEntities;
 
 		/// Bumped whenever a world entity is remembered for the first time or forgotten, so a decision can
 		/// tell by one compare that the set of remembered sources hasn't changed since it last looked.
@@ -181,7 +181,7 @@ namespace ecs {
 
 		/// Per-capability sets of entity keys
 		/// capabilityIndex[capabilityType] contains all entity keys with that capability
-		std::array<std::unordered_set<uint64_t>, kCapabilityTypeCount> capabilityIndex;
+		std::array<std::unordered_set<PlaceKey>, kCapabilityTypeCount> capabilityIndex;
 
 		/// Every remembered world entity by def: its keys and its grid. Kept beside the capability index
 		/// (same remember/forget points) so a question about one item visits only that item's entries, and a
@@ -205,7 +205,7 @@ namespace ecs {
 
 		static constexpr uint32_t kLruNull = 0xFFFFFFFFU;
 		struct LruNode {
-			uint64_t key = 0;
+			PlaceKey key = 0;
 			uint32_t prev = kLruNull;
 			uint32_t next = kLruNull;
 		};
@@ -222,7 +222,7 @@ namespace ecs {
 			std::vector<uint32_t>				   freeSlots;
 			uint32_t							   head = kLruNull; // oldest (evict first)
 			uint32_t							   tail = kLruNull; // newest
-			std::unordered_map<uint64_t, uint32_t> map;				// key -> nodes index
+			std::unordered_map<PlaceKey, uint32_t> map;				// key -> nodes index
 
 			Lru() = default;
 			Lru(const Lru&) = default;
@@ -433,19 +433,19 @@ namespace ecs {
 		/// Get all known entity keys with a specific capability
 		/// @param capability The capability type to query
 		/// @return Reference to set of entity keys (do not modify)
-		[[nodiscard]] const std::unordered_set<uint64_t>& getEntitiesWithCapability(assets::CapabilityType capability) const {
+		[[nodiscard]] const std::unordered_set<PlaceKey>& getEntitiesWithCapability(assets::CapabilityType capability) const {
 			size_t idx = static_cast<size_t>(capability);
 			if (idx >= kCapabilityTypeCount) {
-				static const std::unordered_set<uint64_t> empty;
+				static const std::unordered_set<PlaceKey> empty;
 				return empty;
 			}
 			return capabilityIndex[idx];
 		}
 
 		/// The keys of the remembered world entities of one def, in no order.
-		[[nodiscard]] std::span<const uint64_t> worldEntitiesOfDef(uint32_t defNameId) const {
+		[[nodiscard]] std::span<const PlaceKey> worldEntitiesOfDef(uint32_t defNameId) const {
 			const auto found = worldEntitiesByDef.find(defNameId);
-			return found != worldEntitiesByDef.end() ? std::span<const uint64_t>(found->second.keys) : std::span<const uint64_t>();
+			return found != worldEntitiesByDef.end() ? std::span<const PlaceKey>(found->second.keys) : std::span<const PlaceKey>();
 		}
 
 		/// What is remembered of one def, keys and grid; nullptr when nothing of it ever was.
@@ -463,7 +463,7 @@ namespace ecs {
 		/// Get the KnownWorldEntity for a given key
 		/// @param key The entity key from capability index
 		/// @return Pointer to entity, or nullptr if not found
-		[[nodiscard]] const KnownWorldEntity* getWorldEntity(uint64_t key) const {
+		[[nodiscard]] const KnownWorldEntity* getWorldEntity(PlaceKey key) const {
 			auto it = knownWorldEntities.find(key);
 			if (it != knownWorldEntities.end()) {
 				return &it->second;
@@ -572,7 +572,7 @@ namespace ecs {
 
 		/// Allocate (or recycle) a node for `key` and link it at the tail (newest).
 		/// Returns the node index.
-		uint32_t lruLinkTail(uint64_t key) {
+		uint32_t lruLinkTail(PlaceKey key) {
 			uint32_t idx = kLruNull;
 			if (!lru.freeSlots.empty()) {
 				idx = lru.freeSlots.back();
@@ -593,7 +593,7 @@ namespace ecs {
 		}
 
 		/// Update LRU position for an entity (move to tail = most recently accessed)
-		void touchLRU(uint64_t key) {
+		void touchLRU(PlaceKey key) {
 			auto mapIt = lru.map.find(key);
 			if (mapIt == lru.map.end() || mapIt->second == lru.tail) {
 				return;
@@ -614,12 +614,12 @@ namespace ecs {
 			if (lru.head == kLruNull) {
 				return;
 			}
-			uint64_t oldestKey = lru.nodes[lru.head].key;
+			PlaceKey oldestKey = lru.nodes[lru.head].key;
 			removeEntity(oldestKey);
 		}
 
 		/// Remove an entity from all data structures
-		void removeEntity(uint64_t key) {
+		void removeEntity(PlaceKey key) {
 			// Remove from primary storage
 			const auto found = knownWorldEntities.find(key);
 			if (found != knownWorldEntities.end()) {
@@ -632,7 +632,7 @@ namespace ecs {
 				}
 				RememberedOfDefinition& ofDef = worldEntitiesByDef.find(known.defNameId)->second;
 				const uint32_t			slot = known.defSlot;
-				const uint64_t			moved = ofDef.keys.back();
+				const PlaceKey			moved = ofDef.keys.back();
 				ofDef.keys[slot] = moved;
 				ofDef.keys.pop_back();
 				if (moved != key) {
@@ -642,7 +642,7 @@ namespace ecs {
 				const auto	   cellAt = ofDef.cellIndex.find(memoryCellOf(known.position));
 				const uint32_t cellIndex = cellAt->second;
 				MemoryCell&	   cell = ofDef.cells[cellIndex];
-				const uint64_t movedInCell = cell.keys.back();
+				const PlaceKey movedInCell = cell.keys.back();
 				cell.keys[known.cellSlot] = movedInCell;
 				cell.keys.pop_back();
 				if (movedInCell != key) {
