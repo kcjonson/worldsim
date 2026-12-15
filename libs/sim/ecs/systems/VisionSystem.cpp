@@ -697,12 +697,13 @@ namespace ecs {
 					continue;
 				}
 
-				const float ddx = known.position.x - center.x;
-				const float ddy = known.position.y - center.y;
+				const glm::vec2 knownAt = playFrameMeters(known.position);
+				const float ddx = knownAt.x - center.x;
+				const float ddy = knownAt.y - center.y;
 				if (ddx * ddx + ddy * ddy > sightRadiusSq) {
 					continue; // out of sight radius
 				}
-				if (!visible(known.position)) {
+				if (!visible(knownAt)) {
 					continue; // occluded -- can't see whether it's gone
 				}
 
@@ -715,7 +716,7 @@ namespace ecs {
 					continue; // unknown id -> can't verify -> keep
 				}
 
-				const world::ChunkCoordinate coord = world::worldToChunk({known.position.x, known.position.y});
+				const world::ChunkCoordinate coord = world::worldToChunk({knownAt.x, knownAt.y});
 				if (m_processedChunks->find(coord) == m_processedChunks->end()) {
 					continue; // chunk not placement-processed -> can't verify -> keep
 				}
@@ -727,8 +728,8 @@ namespace ecs {
 				constexpr float kPresenceEpsilon = 0.2F; // tiles; covers the 0.1m memory quantization
 				// hasNearby is the allocation-free presence check (queryRadius would
 				// build a vector just to test emptiness).
-				if (!chunkIndex->hasNearby(known.position, kPresenceEpsilon, defName)) {
-					stale.push_back({key, known.position, known.defNameId, false});
+				if (!chunkIndex->hasNearby(knownAt, kPresenceEpsilon, defName)) {
+					stale.push_back({key, knownAt, known.defNameId, false});
 				}
 			}
 			std::ranges::sort(stale, {}, &StaleCandidate::key);

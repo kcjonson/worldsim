@@ -29,7 +29,7 @@ namespace ecs {
 		/// Find the loose ground pile of `defNameId` filed at `pos`'s world key (the key Memory
 		/// remembers it under). Returns the entity id and its live ResourceStack, so a drained pile
 		/// is removed by exact id.
-		[[nodiscard]] LoosePile findLoosePile(World* world, const LoosePileIndex& piles, uint32_t defNameId, glm::vec2 pos) {
+		[[nodiscard]] LoosePile findLoosePile(World* world, const LoosePileIndex& piles, uint32_t defNameId, world::WorldPoint pos) {
 			if (world == nullptr) {
 				return {};
 			}
@@ -55,7 +55,7 @@ namespace ecs {
 	} // namespace
 
 	bool
-	ActionSystem::applyTake(const TakeRow& row, const Action& action, glm::vec2 colonistPosition, Inventory& inventory, Memory& memory) {
+	ActionSystem::applyTake(const TakeRow& row, const Action& action, world::WorldPoint colonistPosition, Inventory& inventory, Memory& memory) {
 		if (action.hasPackagedThing()) {
 			return liftPackaged(action, inventory);
 		}
@@ -65,8 +65,10 @@ namespace ecs {
 		return takeFromSource(row.clears, action, colonistPosition, inventory, memory);
 	}
 
-	bool ActionSystem::takeFromSource(bool clears, const Action& action, glm::vec2 colonistPosition, Inventory& inventory, Memory& memory) {
+	bool ActionSystem::takeFromSource(bool clears, const Action& action, world::WorldPoint colonistPosition, Inventory& inventory, Memory& memory) {
 		const auto& source = action.takeSource();
+		// The app takes, drops and decrements in the play frame until its callbacks take points.
+		const glm::vec2 sourceAt = playFrameMeters(source.sourcePosition);
 
 		auto& harvestRegistry = assets::AssetRegistry::Get();
 
@@ -88,7 +90,7 @@ namespace ecs {
 		const auto takeSource = [&](SourceTake take) {
 			const SourceState state =
 				m_onTakeSource
-					? m_onTakeSource(source.sourceDefName, source.sourcePosition.x, source.sourcePosition.y, take, source.regrowthTime)
+					? m_onTakeSource(source.sourceDefName, sourceAt.x, sourceAt.y, take, source.regrowthTime)
 					: SourceState::Ready;
 			if (take == SourceTake::Remove || state == SourceState::Gone) {
 				memory.forgetWorldEntity(source.sourcePosition, harvestRegistry.getDefNameId(source.sourceDefName));
@@ -98,8 +100,8 @@ namespace ecs {
 					Engine,
 					"[Action] Source %s at (%.1f, %.1f) was %s at completion: no yield",
 					source.sourceDefName.c_str(),
-					source.sourcePosition.x,
-					source.sourcePosition.y,
+					sourceAt.x,
+					sourceAt.y,
 					state == SourceState::Gone ? "gone" : "regrowing"
 				);
 			}
@@ -112,8 +114,8 @@ namespace ecs {
 			if (quantity == 0 || !m_onDropResource) {
 				return;
 			}
-			const glm::vec2 at = source.dropAt.value_or(source.sourcePosition);
-			m_onDropResource(source.itemDefName, at.x, at.y, quantity, colonistPosition);
+			const glm::vec2 at = playFrameMeters(source.dropAt.value_or(source.sourcePosition));
+			m_onDropResource(source.itemDefName, at.x, at.y, quantity, playFrameMeters(colonistPosition));
 			LOG_INFO(Engine, "[Action] Dropped loose pile of %u x %s at (%.1f, %.1f)", quantity, source.itemDefName.c_str(), at.x, at.y);
 		};
 
@@ -205,14 +207,14 @@ namespace ecs {
 					m_onRemoveEntityById(pile.entity);
 				}
 				uint32_t pileDefNameId = harvestRegistry.getDefNameId(source.itemDefName);
-				memory.forgetWorldEntity({source.sourcePosition.x, source.sourcePosition.y}, pileDefNameId);
+				memory.forgetWorldEntity(source.sourcePosition, pileDefNameId);
 				LOG_INFO(
 					Engine,
 					"[Action] Hauled last %u x %s from loose pile at (%.1f, %.1f) - pile removed",
 					added,
 					source.itemDefName.c_str(),
-					source.sourcePosition.x,
-					source.sourcePosition.y
+					sourceAt.x,
+					sourceAt.y
 				);
 			} else {
 				LOG_INFO(
@@ -220,8 +222,8 @@ namespace ecs {
 					"[Action] Hauled %u x %s from loose pile at (%.1f, %.1f) - %u left",
 					added,
 					source.itemDefName.c_str(),
-					source.sourcePosition.x,
-					source.sourcePosition.y,
+					sourceAt.x,
+					sourceAt.y,
 					pile.stack->quantity
 				);
 			}
@@ -241,7 +243,7 @@ namespace ecs {
 				}
 			} else if (request > 0) {
 				const ResourceDraw draw =
-					m_onDecrementResource(source.sourceDefName, source.sourcePosition.x, source.sourcePosition.y, request);
+					m_onDecrementResource(source.sourceDefName, sourceAt.x, sourceAt.y, request);
 				added = inventory.addItem(source.itemDefName, std::min(draw.removed, packRoom));
 				dropUncarried(draw.removed - added);
 				took = draw.removed > 0 || clears;
@@ -260,8 +262,8 @@ namespace ecs {
 					Engine,
 					"[Action] Colonist at carry limit - leaving %s at (%.1f, %.1f) for next trip",
 					source.sourceDefName.c_str(),
-					source.sourcePosition.x,
-					source.sourcePosition.y
+					sourceAt.x,
+					sourceAt.y
 				);
 			}
 		} else {
