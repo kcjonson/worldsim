@@ -19,7 +19,7 @@
 #include "../components/SourceReachMemo.h"
 #include "../components/Thoughts.h"
 #include "../components/Traits.h"
-#include "../components/Transform.h"
+#include "../components/Location.h"
 #include "ActionSystem.h"
 #include "PlacedItemSystem.h"
 #include "ThoughtSystem.h"
@@ -232,10 +232,10 @@ namespace ecs {
 		double								   now = 0.0;
 	};
 
-	queries::QueryRequest AIDecisionSystem::askerOf(EntityID entity, const Position& position, const Memory& memory) const {
+	queries::QueryRequest AIDecisionSystem::askerOf(EntityID entity, world::WorldPoint position, const Memory& memory) const {
 		queries::QueryRequest request;
 		request.creature = entity;
-		request.position = position.value;
+		request.position = position;
 		if (const auto* radius = world->getComponent<AgentRadius>(entity)) {
 			request.agentRadius = radius->radiusMeters;
 		}
@@ -269,7 +269,7 @@ namespace ecs {
 		return queryWorld;
 	}
 
-	void AIDecisionSystem::rollLowMood(EntityID entity, const Position& position, const Memory& memory, Task& task, double now) {
+	void AIDecisionSystem::rollLowMood(EntityID entity, world::WorldPoint position, const Memory& memory, Task& task, double now) {
 		// Between looks this comparison is all the roll costs him.
 		auto* tendencies = world->getComponent<MoodTendencies>(entity);
 		if (tendencies != nullptr && now - tendencies->lookedAt < kSimulationSecondsPerGameHour) {
@@ -442,7 +442,7 @@ namespace ecs {
 		}
 		const CreatureChains* creature = creatureOf(colonist);
 		auto*				  task = world->getComponent<Task>(colonist);
-		const auto*			  position = world->getComponent<Position>(colonist);
+		const auto*			  position = world->getComponent<Location>(colonist);
 		const auto*			  memory = world->getComponent<Memory>(colonist);
 		if (!isColonyMember(*world, colonist) || world->getComponent<Mood>(colonist) == nullptr || task == nullptr || position == nullptr ||
 			memory == nullptr) {
@@ -473,7 +473,7 @@ namespace ecs {
 		if (entry.target.has_value()) {
 			ensureClaimIndex();
 			evaluator->beginDecision();
-			queries::QueryRequest request = lowMoodTargetRequest(askerOf(colonist, *position, *memory), *included, *task);
+			queries::QueryRequest request = lowMoodTargetRequest(askerOf(colonist, position->point, *memory), *included, *task);
 			// A target named is looked for among every candidate the query keeps for him, not only the one it draws.
 			if (target.has_value()) {
 				request.alternates = kMostNamedTargetCandidates;
@@ -535,7 +535,7 @@ namespace ecs {
 	}
 
 	std::optional<assets::EntryHandle<assets::BehaviorEntry>> AIDecisionSystem::pickLowMood(
-		EntityID entity, const CreatureChains& creature, const Position& position, const Memory& memory, const Task& task, float mood, double now,
+		EntityID entity, const CreatureChains& creature, world::WorldPoint position, const Memory& memory, const Task& task, float mood, double now,
 		ChainTarget& drawn
 	) {
 		lowMoodCandidates.clear();

@@ -8,10 +8,14 @@
 // See /docs/design/game-systems/colonists/memory.md for design details.
 
 #include "../EntityID.h"
+#include "../EntityPosition.h"
+#include "../PlaceKey.h"
 #include "../systems/TimeSystem.h"
 
 #include "assets/AssetRegistry.h"
-#include "assets/placement/DecimeterGrid.h"
+
+#include <world/coordinates/WorldGrid.h>
+#include <world/coordinates/WorldPoint.h>
 
 #include <glm/vec2.hpp>
 
@@ -36,53 +40,85 @@ namespace ecs {
 	/// Optimized: uses defNameId instead of string (~28 bytes saved per entity)
 	struct KnownWorldEntity {
 		uint32_t  defNameId;		  // Asset definition ID from AssetRegistry::getDefNameId()
-		glm::vec2 position;			  // World position in meters
+		world::WorldPoint position;
 		uint32_t  defSlot = 0;		  // Index of this entity's key in its RememberedOfDefinition::keys
 		uint32_t  cellSlot = 0;		  // Index of this entity's key in its MemoryCell::keys
 		uint16_t  capabilityMask = 0; // The capabilities it was remembered with (its capability-index sets)
 	};
 
 	/// The side of a square cell of the grid remembered things are filed under, per definition.
-	inline constexpr float kMemoryCellMeters = 16.0F;
+	inline constexpr float			 kMemoryCellMeters = 16.0F;
+	inline constexpr world::CellSize kMemoryCellSize = *world::CellSize::fromMillimeters(16'000);
 
-	/// The farthest from the origin a remembered thing may be: its key's 0.1 m cell is a 32-bit integer.
+	/// The farthest from the landing a remembered thing may be: its key's 0.1 m cell, cut from its play-frame float
+	/// until step 15, is a 32-bit integer.
 	inline constexpr float kMaxRememberedMeters = 1.0e8F;
 
 	/// One cell of a definition's grid: the keys of its remembered things that lie in it, in no order.
 	struct MemoryCell {
-		int32_t				  x = 0;
-		int32_t				  y = 0;
-		std::vector<uint64_t> keys; // swap-removed: KnownWorldEntity::cellSlot is each key's index
+		world::WorldCell	  cell;
+		std::vector<PlaceKey> keys; // swap-removed: KnownWorldEntity::cellSlot is each key's index
 	};
 
-	/// The cell a position lies in, as one key for MemoryCell lookups.
-	[[nodiscard]] inline int32_t memoryCellCoordinate(float meters) {
-		return static_cast<int32_t>(std::floor(meters / kMemoryCellMeters));
+	/// The cell of the grid remembered things are filed under that a point lies in.
+	[[nodiscard]] inline world::WorldCell memoryCellOf(world::WorldPoint point) {
+		return world::WorldGrid::active().cell(point, kMemoryCellSize);
 	}
-	[[nodiscard]] inline uint64_t memoryCellKey(int32_t x, int32_t y) {
-		return (static_cast<uint64_t>(static_cast<uint32_t>(x)) << 32) | static_cast<uint32_t>(y);
+
+	/// The south-west corner of a memory cell.
+	[[nodiscard]] inline world::WorldPoint memoryCellCorner(world::WorldCell cell) {
+		constexpr std::int64_t kCellMillimeters = kMemoryCellSize.nanometers() / 1'000'000;
+		return world::WorldPoint::fromMillimeters(cell.sheet, {cell.column * kCellMillimeters, cell.row * kCellMillimeters});
+	}
+
+	/// How many memory cells a sheet that wraps has around; 0 when it does not wrap.
+	[[nodiscard]] inline std::int64_t memoryCellsAround() {
+		const world::WorldGrid& grid = world::WorldGrid::active();
+		return grid.wraps() ? grid.widthNanometers() / kMemoryCellSize.nanometers() : 0;
+	}
+
+	/// Steps from one memory cell to another on one sheet, the short way round a sheet that wraps.
+	struct MemoryCellSteps {
+		std::int64_t columns = 0;
+		std::int64_t rows = 0;
+	};
+
+	[[nodiscard]] inline MemoryCellSteps memoryCellSteps(world::WorldCell from, world::WorldCell to) {
+		std::int64_t		 columns = to.column - from.column;
+		const std::int64_t around = memoryCellsAround();
+		if (around > 0) {
+			columns = ((columns % around) + around) % around;
+			if (columns >= around - around / 2) {
+				columns -= around;
+			}
+		}
+		return {.columns = columns, .rows = to.row - from.row};
+	}
+
+	/// The memory cell `steps` from `cell`, round the wrap on a sheet that has one.
+	[[nodiscard]] inline world::WorldCell memoryCellStepped(world::WorldCell cell, MemoryCellSteps steps) {
+		cell.column += steps.columns;
+		cell.row += steps.rows;
+		if (const std::int64_t around = memoryCellsAround(); around > 0) {
+			cell.column = ((cell.column % around) + around) % around;
+		}
+		return cell;
 	}
 
 	/// What a creature remembers of one definition: every key in no order, and the same keys by the grid
 	/// cell they lie in, so a walk nearest first opens only the cells near enough to matter
 	/// (/docs/technical/queries-and-chains.md, Evaluation).
 	struct RememberedOfDefinition {
-		std::vector<uint64_t>				   keys;	  // swap-removed: KnownWorldEntity::defSlot is each key's index
-		std::vector<MemoryCell>				   cells;	  // only cells holding a key; swap-removed when emptied
-		std::unordered_map<uint64_t, uint32_t> cellIndex; // memoryCellKey -> index in cells
+		std::vector<PlaceKey>						   keys;	  // swap-removed: KnownWorldEntity::defSlot is each key's index
+		std::vector<MemoryCell>						   cells;	  // only cells holding a key; swap-removed when emptied
+		std::unordered_map<world::WorldCell, uint32_t> cellIndex; // cell -> index in cells
 		/// How many of its things carry each capability, and while one does, the definition's index in
 		/// Memory::definitionsWithCapability for it.
 		std::array<uint32_t, assets::kCapabilityNames.size()> capabilityCounts{};
 		std::array<uint32_t, assets::kCapabilityNames.size()> capabilitySlots{};
-		/// Every cell a thing of the definition has lain in since it was first remembered falls within these
-		/// bounds; they only grow, so a walk outward in rings knows where to stop.
-		int32_t minCellX = std::numeric_limits<int32_t>::max();
-		int32_t maxCellX = std::numeric_limits<int32_t>::min();
-		int32_t minCellY = std::numeric_limits<int32_t>::max();
-		int32_t maxCellY = std::numeric_limits<int32_t>::min();
 
-		[[nodiscard]] const MemoryCell* cellAt(int32_t x, int32_t y) const {
-			const auto found = cellIndex.find(memoryCellKey(x, y));
+		[[nodiscard]] const MemoryCell* cellAt(world::WorldCell cell) const {
+			const auto found = cellIndex.find(cell);
 			return found == cellIndex.end() ? nullptr : &cells[found->second];
 		}
 	};
@@ -93,20 +129,9 @@ namespace ecs {
 	struct KnownDynamicEntity {
 		EntityID  entityId = kInvalidEntity;
 		uint32_t  defNameId = 0;				 // what kind of mover: the asset def it appears as ("Human")
-		glm::vec2 lastKnownPosition{0.0F, 0.0F}; // world position in meters at the last sighting
+		world::WorldPoint lastKnownPosition;	 // where it was at the last sighting
 		double	  lastSeenAt = 0.0;				 // TimeSystem::simulationSeconds of the last sighting
 	};
-
-	/// Hash for world entity key (position + defNameId)
-	/// Uses the position's cell on the 0.1 m grid (assets::decimeterCell) combined with defNameId
-	inline uint64_t hashWorldEntity(const glm::vec2& position, uint32_t defNameId) {
-		const assets::DecimeterCell cell = assets::decimeterCell(position);
-		// Pack defNameId and quantized position into 64-bit key
-		// This is more efficient than string hashing
-		// Cast through uint32_t to preserve bit pattern without sign extension
-		uint64_t posHash = (static_cast<uint64_t>(static_cast<uint32_t>(cell.x)) << 32) | static_cast<uint32_t>(cell.y);
-		return posHash ^ (static_cast<uint64_t>(defNameId) * 0x9e3779b97f4a7c15ULL);
-	}
 
 	/// Memory component - stores a colonist's knowledge of the world.
 	/// Colonists can only interact with entities they know about.
@@ -137,7 +162,7 @@ namespace ecs {
 
 		/// Known static world entities (from SpatialIndex)
 		/// Key: hash of position + defNameId
-		std::unordered_map<uint64_t, KnownWorldEntity> knownWorldEntities;
+		std::unordered_map<PlaceKey, KnownWorldEntity> knownWorldEntities;
 
 		/// Bumped whenever a world entity is remembered for the first time or forgotten, so a decision can
 		/// tell by one compare that the set of remembered sources hasn't changed since it last looked.
@@ -156,7 +181,7 @@ namespace ecs {
 
 		/// Per-capability sets of entity keys
 		/// capabilityIndex[capabilityType] contains all entity keys with that capability
-		std::array<std::unordered_set<uint64_t>, kCapabilityTypeCount> capabilityIndex;
+		std::array<std::unordered_set<PlaceKey>, kCapabilityTypeCount> capabilityIndex;
 
 		/// Every remembered world entity by def: its keys and its grid. Kept beside the capability index
 		/// (same remember/forget points) so a question about one item visits only that item's entries, and a
@@ -180,7 +205,7 @@ namespace ecs {
 
 		static constexpr uint32_t kLruNull = 0xFFFFFFFFU;
 		struct LruNode {
-			uint64_t key = 0;
+			PlaceKey key = 0;
 			uint32_t prev = kLruNull;
 			uint32_t next = kLruNull;
 		};
@@ -197,7 +222,7 @@ namespace ecs {
 			std::vector<uint32_t>				   freeSlots;
 			uint32_t							   head = kLruNull; // oldest (evict first)
 			uint32_t							   tail = kLruNull; // newest
-			std::unordered_map<uint64_t, uint32_t> map;				// key -> nodes index
+			std::unordered_map<PlaceKey, uint32_t> map;				// key -> nodes index
 
 			Lru() = default;
 			Lru(const Lru&) = default;
@@ -242,9 +267,8 @@ namespace ecs {
 		// --- Query Methods ---
 
 		/// Check if a world entity at position with defNameId is known
-		[[nodiscard]] bool knowsWorldEntity(const glm::vec2& position, uint32_t defNameId) const {
-			uint64_t key = ecs::hashWorldEntity(position, defNameId);
-			return knownWorldEntities.find(key) != knownWorldEntities.end();
+		[[nodiscard]] bool knowsWorldEntity(world::WorldPoint position, uint32_t defNameId) const {
+			return knownWorldEntities.find(placeKey(position, defNameId)) != knownWorldEntities.end();
 		}
 
 		/// Check if a dynamic entity is known
@@ -260,19 +284,28 @@ namespace ecs {
 		/// @param capabilityMask Bitmask of capabilities from AssetRegistry::getCapabilityMask()
 		/// @return true if this was a NEW discovery; false if already known (just touched LRU), or refused for no
 		/// capabilities or a position that is not finite or past kMaxRememberedMeters
-		bool rememberWorldEntity(const glm::vec2& position, uint32_t defNameId, uint16_t capabilityMask) {
+		/// The play-frame form, for sight until it adopts points (step 14): a position that is not a number is refused.
+		bool rememberWorldEntity(glm::vec2 playFrame, uint32_t defNameId, uint16_t capabilityMask) {
+			if (!std::isfinite(playFrame.x) || !std::isfinite(playFrame.y)) {
+				return false;
+			}
+			return rememberWorldEntity(playFramePoint(playFrame), defNameId, capabilityMask);
+		}
+
+		bool rememberWorldEntity(world::WorldPoint position, uint32_t defNameId, uint16_t capabilityMask) {
 			// Skip entities with no capabilities - they're purely decorative (grass, etc.)
 			// and have no gameplay relevance for colonist decision-making
 			if (capabilityMask == 0) {
 				return false;
 			}
-			// A position that is not a number, or too far out for the 0.1 m key's integers, has no key that could
-			// be found again.
-			if (!(std::abs(position.x) <= kMaxRememberedMeters) || !(std::abs(position.y) <= kMaxRememberedMeters)) {
+			// Too far out for the 0.1 m key's integers (cut from the play-frame float until step 15): no key that
+			// could be found again.
+			const glm::vec2 playFrame = playFrameMeters(position);
+			if (!(std::abs(playFrame.x) <= kMaxRememberedMeters) || !(std::abs(playFrame.y) <= kMaxRememberedMeters)) {
 				return false;
 			}
 
-			uint64_t key = ecs::hashWorldEntity(position, defNameId);
+			const PlaceKey key = placeKey(position, defNameId);
 
 			// Check if already known - if so, just update LRU position
 			auto it = knownWorldEntities.find(key);
@@ -288,16 +321,10 @@ namespace ecs {
 
 			// Add to primary storage
 			RememberedOfDefinition& ofDef = worldEntitiesByDef[defNameId];
-			const int32_t			cellX = memoryCellCoordinate(position.x);
-			const int32_t			cellY = memoryCellCoordinate(position.y);
-			const auto [cellAt, newCell] =
-				ofDef.cellIndex.try_emplace(memoryCellKey(cellX, cellY), static_cast<uint32_t>(ofDef.cells.size()));
+			const world::WorldCell	filedIn = memoryCellOf(position);
+			const auto [cellAt, newCell] = ofDef.cellIndex.try_emplace(filedIn, static_cast<uint32_t>(ofDef.cells.size()));
 			if (newCell) {
-				ofDef.cells.push_back(MemoryCell{.x = cellX, .y = cellY, .keys = {}});
-				ofDef.minCellX = std::min(ofDef.minCellX, cellX);
-				ofDef.maxCellX = std::max(ofDef.maxCellX, cellX);
-				ofDef.minCellY = std::min(ofDef.minCellY, cellY);
-				ofDef.maxCellY = std::max(ofDef.maxCellY, cellY);
+				ofDef.cells.push_back(MemoryCell{.cell = filedIn, .keys = {}});
 			}
 			MemoryCell& cell = ofDef.cells[cellAt->second];
 			knownWorldEntities[key] = KnownWorldEntity{
@@ -334,7 +361,12 @@ namespace ecs {
 
 		/// Record a sighting of a mover: a new entry, or its entry moved to where and when it was seen. A new
 		/// mover past kMaxDynamicEntities forgets the one seen longest ago (ties: the lowest id).
-		void rememberDynamicEntity(EntityID entityId, uint32_t defNameId, const glm::vec2& position, double seenAt) {
+		/// The play-frame form, for sight until it adopts points (step 14).
+		void rememberDynamicEntity(EntityID entityId, uint32_t defNameId, glm::vec2 playFrame, double seenAt) {
+			rememberDynamicEntity(entityId, defNameId, playFramePoint(playFrame), seenAt);
+		}
+
+		void rememberDynamicEntity(EntityID entityId, uint32_t defNameId, world::WorldPoint position, double seenAt) {
 			const KnownDynamicEntity sighting{.entityId = entityId, .defNameId = defNameId, .lastKnownPosition = position, .lastSeenAt = seenAt};
 			if (auto found = knownDynamicEntities.find(entityId); found != knownDynamicEntities.end()) {
 				found->second = sighting;
@@ -369,9 +401,10 @@ namespace ecs {
 		}
 
 		/// Forget a world entity (e.g., when it's destroyed or proven stale)
-		void forgetWorldEntity(const glm::vec2& position, uint32_t defNameId) {
-			removeEntity(ecs::hashWorldEntity(position, defNameId));
-		}
+		void forgetWorldEntity(world::WorldPoint position, uint32_t defNameId) { removeEntity(placeKey(position, defNameId)); }
+
+		/// The play-frame form, for sight until it adopts points (step 14).
+		void forgetWorldEntity(glm::vec2 playFrame, uint32_t defNameId) { removeEntity(hashWorldEntity(playFrame, defNameId)); }
 
 		/// Clear all memory
 		void clear() {
@@ -400,19 +433,19 @@ namespace ecs {
 		/// Get all known entity keys with a specific capability
 		/// @param capability The capability type to query
 		/// @return Reference to set of entity keys (do not modify)
-		[[nodiscard]] const std::unordered_set<uint64_t>& getEntitiesWithCapability(assets::CapabilityType capability) const {
+		[[nodiscard]] const std::unordered_set<PlaceKey>& getEntitiesWithCapability(assets::CapabilityType capability) const {
 			size_t idx = static_cast<size_t>(capability);
 			if (idx >= kCapabilityTypeCount) {
-				static const std::unordered_set<uint64_t> empty;
+				static const std::unordered_set<PlaceKey> empty;
 				return empty;
 			}
 			return capabilityIndex[idx];
 		}
 
 		/// The keys of the remembered world entities of one def, in no order.
-		[[nodiscard]] std::span<const uint64_t> worldEntitiesOfDef(uint32_t defNameId) const {
+		[[nodiscard]] std::span<const PlaceKey> worldEntitiesOfDef(uint32_t defNameId) const {
 			const auto found = worldEntitiesByDef.find(defNameId);
-			return found != worldEntitiesByDef.end() ? std::span<const uint64_t>(found->second.keys) : std::span<const uint64_t>();
+			return found != worldEntitiesByDef.end() ? std::span<const PlaceKey>(found->second.keys) : std::span<const PlaceKey>();
 		}
 
 		/// What is remembered of one def, keys and grid; nullptr when nothing of it ever was.
@@ -430,7 +463,7 @@ namespace ecs {
 		/// Get the KnownWorldEntity for a given key
 		/// @param key The entity key from capability index
 		/// @return Pointer to entity, or nullptr if not found
-		[[nodiscard]] const KnownWorldEntity* getWorldEntity(uint64_t key) const {
+		[[nodiscard]] const KnownWorldEntity* getWorldEntity(PlaceKey key) const {
 			auto it = knownWorldEntities.find(key);
 			if (it != knownWorldEntities.end()) {
 				return &it->second;
@@ -539,7 +572,7 @@ namespace ecs {
 
 		/// Allocate (or recycle) a node for `key` and link it at the tail (newest).
 		/// Returns the node index.
-		uint32_t lruLinkTail(uint64_t key) {
+		uint32_t lruLinkTail(PlaceKey key) {
 			uint32_t idx = kLruNull;
 			if (!lru.freeSlots.empty()) {
 				idx = lru.freeSlots.back();
@@ -560,7 +593,7 @@ namespace ecs {
 		}
 
 		/// Update LRU position for an entity (move to tail = most recently accessed)
-		void touchLRU(uint64_t key) {
+		void touchLRU(PlaceKey key) {
 			auto mapIt = lru.map.find(key);
 			if (mapIt == lru.map.end() || mapIt->second == lru.tail) {
 				return;
@@ -581,12 +614,12 @@ namespace ecs {
 			if (lru.head == kLruNull) {
 				return;
 			}
-			uint64_t oldestKey = lru.nodes[lru.head].key;
+			PlaceKey oldestKey = lru.nodes[lru.head].key;
 			removeEntity(oldestKey);
 		}
 
 		/// Remove an entity from all data structures
-		void removeEntity(uint64_t key) {
+		void removeEntity(PlaceKey key) {
 			// Remove from primary storage
 			const auto found = knownWorldEntities.find(key);
 			if (found != knownWorldEntities.end()) {
@@ -599,18 +632,17 @@ namespace ecs {
 				}
 				RememberedOfDefinition& ofDef = worldEntitiesByDef.find(known.defNameId)->second;
 				const uint32_t			slot = known.defSlot;
-				const uint64_t			moved = ofDef.keys.back();
+				const PlaceKey			moved = ofDef.keys.back();
 				ofDef.keys[slot] = moved;
 				ofDef.keys.pop_back();
 				if (moved != key) {
 					knownWorldEntities.find(moved)->second.defSlot = slot;
 				}
 
-				const auto cellAt =
-					ofDef.cellIndex.find(memoryCellKey(memoryCellCoordinate(known.position.x), memoryCellCoordinate(known.position.y)));
+				const auto	   cellAt = ofDef.cellIndex.find(memoryCellOf(known.position));
 				const uint32_t cellIndex = cellAt->second;
 				MemoryCell&	   cell = ofDef.cells[cellIndex];
-				const uint64_t movedInCell = cell.keys.back();
+				const PlaceKey movedInCell = cell.keys.back();
 				cell.keys[known.cellSlot] = movedInCell;
 				cell.keys.pop_back();
 				if (movedInCell != key) {
@@ -620,7 +652,7 @@ namespace ecs {
 					ofDef.cellIndex.erase(cellAt);
 					if (cellIndex + 1 != ofDef.cells.size()) {
 						ofDef.cells[cellIndex] = std::move(ofDef.cells.back());
-						ofDef.cellIndex[memoryCellKey(ofDef.cells[cellIndex].x, ofDef.cells[cellIndex].y)] = cellIndex;
+						ofDef.cellIndex[ofDef.cells[cellIndex].cell] = cellIndex;
 					}
 					ofDef.cells.pop_back();
 				}

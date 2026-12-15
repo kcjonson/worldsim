@@ -9,7 +9,7 @@
 
 #include <assets/Entries.h>
 
-#include <glm/vec2.hpp>
+#include <world/coordinates/WorldPoint.h>
 
 #include <array>
 #include <cstdint>
@@ -28,10 +28,10 @@ namespace ecs {
 		EntityID entity = kInvalidEntity;
 		uint32_t defNameId = 0;
 		/// What it is a source of: a pile's or a storage container's item, a harvestable's yield.
-		uint32_t  item = 0;
-		glm::vec2 position{0.0F, 0.0F};
+		uint32_t item = 0;
+		world::WorldPoint position;
 		/// Where a route to it ends: itself, or the stand point beside the obstacle it lies in.
-		glm::vec2 goal{0.0F, 0.0F};
+		world::WorldPoint goal;
 		/// The claim a step naming one takes on it (QueryCandidate's claim): use for a thing taken whole, source quantity
 		/// for a pile or a storage container with the units it takes.
 		assets::ClaimKind claimKind = assets::ClaimKind::Use;
@@ -118,7 +118,7 @@ namespace ecs {
 		uint32_t heldItem = 0;
 		uint32_t heldAtStart = 0;
 		/// Where the step's target stood when the step began, which `target_gone` and `target_left` measure from.
-		glm::vec2 targetAtStepStart{0.0F, 0.0F};
+		world::WorldPoint targetAtStepStart;
 
 		[[nodiscard]] bool				active() const { return depth > 0; }
 		[[nodiscard]] const ChainFrame& frame() const { return frames[depth - 1]; }

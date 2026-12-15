@@ -8,7 +8,7 @@
 #include "Needs.h"
 #include "Task.h"
 
-#include <glm/vec2.hpp>
+#include <world/coordinates/WorldPoint.h>
 
 #include <algorithm>
 #include <cassert>
@@ -57,7 +57,7 @@ namespace ecs {
 		OptionStatus status = OptionStatus::Satisfied;
 
 		// Target information (if Available or Selected)
-		std::optional<glm::vec2> targetPosition;
+		std::optional<world::WorldPoint> targetPosition;
 		std::optional<uint32_t>	 targetDefNameId; // For display name lookup
 		float					 distanceToTarget = 0.0F;
 		// The builder already proved the target reachable (need sources), so selection skips its probe

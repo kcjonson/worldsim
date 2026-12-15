@@ -5,6 +5,8 @@
 // destination reach test. See /docs/technical/queries-and-chains.md (Engine services) and
 // /docs/technical/task-claims.md (Availability, Batching).
 
+#include <world/coordinates/WorldPoint.h>
+
 #include <glm/vec2.hpp>
 
 #include <algorithm>
@@ -119,7 +121,7 @@ namespace ecs {
 	/// is not tested again; any other is tested by `reachable` (no route found no known way to it, and he is connected to
 	/// where a route to it ends).
 	template <typename Reachable>
-	[[nodiscard]] bool destinationReachable(glm::vec2 destination, std::optional<glm::vec2> source, Reachable&& reachable) {
+	[[nodiscard]] bool destinationReachable(world::WorldPoint destination, std::optional<world::WorldPoint> source, Reachable&& reachable) {
 		return source == destination || reachable(destination);
 	}
 
