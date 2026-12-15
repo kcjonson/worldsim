@@ -217,7 +217,7 @@ namespace world {
 
 		// This tile's place in meters from the landing, the frame the gathered rivers and ponds are in,
 		// shared by the water overrides.
-		const glm::dvec2 tileMeters = landingMeters(
+		const glm::dvec2 tileMeters = sheetMeters(
 			{args.coord, static_cast<double>(args.localX) * static_cast<double>(kTileSize), static_cast<double>(args.localY) * static_cast<double>(kTileSize)}
 		);
 		const double worldXMeters = tileMeters.x;

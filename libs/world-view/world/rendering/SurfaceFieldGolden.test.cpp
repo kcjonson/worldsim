@@ -15,6 +15,7 @@
 
 #include "world/chunk/SurfaceField.h"
 #include "world/rendering/GlTest.test.h"
+#include "world/rendering/TileNoiseLattices.h"
 
 #include <cedar/backend/gl/ShaderPreprocessor.h>
 #include <core/IntegerDivision.h>
@@ -309,7 +310,11 @@ void main() {
 		/// Each pixel's four outputs, fine warp summed over `fineOctaves`.
 		[[nodiscard]] std::vector<float> render(const Region& region, int fineOctaves) const {
 			glBindTexture(GL_TEXTURE_2D, find(region.chunk)->texture);
-			glUniform2i(at("u_chunkTileOrigin"), static_cast<GLint>(tileOrigin(region.chunk.x)), static_cast<GLint>(tileOrigin(region.chunk.y)));
+			const worldview::LandWarpOrigin warp =
+				worldview::landWarpOrigin(WorldGrid::landingLaid(), region.chunk, params.warpFineWavelengthM, params.warpLowWavelengthM);
+			glUniform4i(at("u_landWarpCell"), warp.cell.x, warp.cell.y, warp.cell.z, warp.cell.w);
+			glUniform4i(at("u_landWarpRemainder"), warp.remainder.x, warp.remainder.y, warp.remainder.z, warp.remainder.w);
+			glUniform2i(at("u_landWarpAround"), warp.cellsAround.x, warp.cellsAround.y);
 			glUniform2f(at("u_regionOrigin"), region.originX, region.originY);
 			glUniform1i(at("u_fineOctaves"), fineOctaves);
 			glClear(GL_COLOR_BUFFER_BIT);
