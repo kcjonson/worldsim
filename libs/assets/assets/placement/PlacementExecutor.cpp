@@ -170,12 +170,11 @@ namespace assets {
 		// The chunk's south-west corner in the play frame.
 		const glm::vec2 origin(world::sheetMeters({context.coord}));
 
-		auto resolve = [&](PlacedEntity& entity) -> const ResolvedTemplate& {
-			entity.traits = context.grid.wraps()
-								? computeTreeTraits(
-									  *def, context.grid, world::WorldPoint(context.coord, glm::dvec2(entity.position - origin)), context.worldSeed
-								  )
-								: computeTreeTraits(*def, entity.position, context.worldSeed);
+		// `inChunk` is where the candidate is in the chunk, carried in doubles from its tile and draws:
+		// on a sheet that wraps its traits come from that point, not from its float position.
+		auto resolve = [&](PlacedEntity& entity, glm::dvec2 inChunk) -> const ResolvedTemplate& {
+			entity.traits = context.grid.wraps() ? computeTreeTraits(*def, context.grid, world::WorldPoint(context.coord, inChunk), context.worldSeed)
+												 : computeTreeTraits(*def, entity.position, context.worldSeed);
 			ResolvedTemplate& tmpl = templates[classFirstSlot[entity.traits.ageClass] + entity.traits.variant];
 			if (!tmpl.resolved) {
 				tmpl.id = registry.templateId(defName, entity.traits);
@@ -344,7 +343,10 @@ namespace assets {
 				switch (bp->distribution) {
 					case Distribution::Clumped: {
 						// Generate clump center randomly within tile
-						glm::vec2 clumpCenter{tileWorldX + offsetDist(rng), tileWorldY + offsetDist(rng)};
+						const float		 clumpOffsetX = offsetDist(rng);
+						const float		 clumpOffsetY = offsetDist(rng);
+						const glm::vec2	 clumpCenter{tileWorldX + clumpOffsetX, tileWorldY + clumpOffsetY};
+						const glm::dvec2 clumpInChunk{localX + static_cast<double>(clumpOffsetX), localY + static_cast<double>(clumpOffsetY)};
 
 						// Clump parameters
 						std::uniform_int_distribution<int32_t> clumpSizeDist(bp->clumping.clumpSizeMin, bp->clumping.clumpSizeMax);
@@ -357,7 +359,10 @@ namespace assets {
 						for (int32_t i = 0; i < clumpSize; ++i) {
 							// Random offset within clump radius
 							std::uniform_real_distribution<float> clumpOffsetDist(-clumpRadius, clumpRadius);
-							glm::vec2 position{clumpCenter.x + clumpOffsetDist(rng), clumpCenter.y + clumpOffsetDist(rng)};
+							const float		 offsetX = clumpOffsetDist(rng);
+							const float		 offsetY = clumpOffsetDist(rng);
+							const glm::vec2	 position{clumpCenter.x + offsetX, clumpCenter.y + offsetY};
+							const glm::dvec2 inChunk = clumpInChunk + glm::dvec2(offsetX, offsetY);
 							if (!isPlaceable(position)) {
 								continue;
 							}
@@ -379,7 +384,7 @@ namespace assets {
 							entity.scale = scaleDist(rng);
 							entity.colorTint = glm::vec4(brightness, brightness, brightness, 1.0F);
 
-							record(entity, resolve(entity));
+							record(entity, resolve(entity, inChunk));
 						}
 						break;
 					}
@@ -389,7 +394,10 @@ namespace assets {
 						// rejected if another of the same type already sits within
 						// minDistance. (Previously this fell through to Uniform, so
 						// minDistance did nothing and "spaced" forests placed randomly.)
-						glm::vec2 position{tileWorldX + offsetDist(rng), tileWorldY + offsetDist(rng)};
+						const float		 offsetX = offsetDist(rng);
+						const float		 offsetY = offsetDist(rng);
+						const glm::vec2	 position{tileWorldX + offsetX, tileWorldY + offsetY};
+						const glm::dvec2 inChunk{localX + static_cast<double>(offsetX), localY + static_cast<double>(offsetY)};
 						if (!isPlaceable(position)) {
 							break;
 						}
@@ -406,7 +414,7 @@ namespace assets {
 						}
 						PlacedEntity entity;
 						entity.position = position;
-						const ResolvedTemplate& tmpl = resolve(entity);
+						const ResolvedTemplate& tmpl = resolve(entity, inChunk);
 						if (crowded(entity, tighten)) {
 							break;
 						}
@@ -432,7 +440,10 @@ namespace assets {
 					case Distribution::Uniform:
 					default: {
 						// Single entity at random position within tile
-						glm::vec2 position{tileWorldX + offsetDist(rng), tileWorldY + offsetDist(rng)};
+						const float		 offsetX = offsetDist(rng);
+						const float		 offsetY = offsetDist(rng);
+						const glm::vec2	 position{tileWorldX + offsetX, tileWorldY + offsetY};
+						const glm::dvec2 inChunk{localX + static_cast<double>(offsetX), localY + static_cast<double>(offsetY)};
 						if (!isPlaceable(position)) {
 							break;
 						}
@@ -454,7 +465,7 @@ namespace assets {
 						entity.scale = scaleDist(rng);
 						entity.colorTint = glm::vec4(brightness, brightness, brightness, 1.0F);
 
-						record(entity, resolve(entity));
+						record(entity, resolve(entity, inChunk));
 						break;
 					}
 				}

@@ -48,6 +48,8 @@ namespace assets {
 			return h;
 		}
 
+		// Each coordinate's low 32 bits, as when the cell was 32-bit: a trait cell's column stays under
+		// 2^32 on a planet up to WorldGrid::planet's 10 Earth radii.
 		uint64_t cellHash(TraitCell cell, uint64_t salt) {
 			const uint64_t packed = (static_cast<uint64_t>(static_cast<uint32_t>(cell.x)) << 32) | static_cast<uint32_t>(cell.y);
 			return mix64(salt ^ mix64(packed));
@@ -142,14 +144,14 @@ namespace assets {
 
 	TraitCell traitCell(const world::WorldGrid& sheet, world::WorldPoint point) {
 		const world::WorldCell cell = sheet.cell(point, *world::CellSize::fromMillimeters(100));
-		return {static_cast<int32_t>(cell.column), static_cast<int32_t>(cell.row)};
+		return {cell.column, cell.row};
 	}
 
 	TreeTraits computeTreeTraits(const AssetDefinition& def, const world::WorldGrid& sheet, world::WorldPoint point, uint64_t worldSeed) {
 		const TraitCell cell = traitCell(sheet, point);
 		return traitsOf(def, cell, worldSeed, [&sheet, cell, worldSeed] {
-			const int64_t x = static_cast<int64_t>(cell.x) * kTraitCellNanometers;
-			const int64_t y = static_cast<int64_t>(cell.y) * kTraitCellNanometers;
+			const int64_t x = cell.x * kTraitCellNanometers;
+			const int64_t y = cell.y * kTraitCellNanometers;
 			return FieldReads{
 				.age = world::grove::warpedNoise(sheet.lattice(kAgeFeatureMeters, world::grove::kClosingMultiple), x, y, worldSeed ^ kAgeFieldSalt),
 				.grove = world::grove::SheetGroveField(sheet, worldSeed).groveValue(x, y),

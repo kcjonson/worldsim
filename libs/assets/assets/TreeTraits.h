@@ -29,8 +29,8 @@ namespace assets {
 	/// place keys that also cut 0.1 m cells; it keeps this cut until the game moves to the planet's
 	/// sheet (docs/technical/world-coordinates.md section 13, step 17).
 	struct TraitCell {
-		int32_t x = 0;
-		int32_t y = 0;
+		int64_t x = 0; // 64 bits for the planet form, whose columns run past an int32 on a large planet
+		int64_t y = 0;
 
 		bool operator==(const TraitCell&) const = default;
 	};
