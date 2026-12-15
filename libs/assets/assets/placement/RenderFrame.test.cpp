@@ -58,6 +58,8 @@ namespace assets {
 			const VisibleBounds nearView = near.visible(2.0F);
 			const VisibleBounds farView = far.visible(2.0F);
 			EXPECT_EQ(farView.minX, nearView.minX);
+			EXPECT_EQ(farView.maxX, nearView.maxX);
+			EXPECT_EQ(farView.minY, nearView.minY);
 			EXPECT_EQ(farView.maxY, nearView.maxY);
 			for (const world::WorldPoint& thing : things) {
 				const glm::vec2 meters = far.meters(shifted(thing, shift.columns, shift.rows));

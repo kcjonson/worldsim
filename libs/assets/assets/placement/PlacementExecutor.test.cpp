@@ -7,11 +7,13 @@
 #include "assets/placement/CanopyCover.h"
 
 #include <world/chunk/Chunk.h>
+#include <world/coordinates/WorldGrid.h>
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <filesystem>
 #include <string>
@@ -919,5 +921,66 @@ TEST(PlacementExecutorTests, CanopyCoverComesFromTheTreeDefs) {
 	EXPECT_EQ(cover.at(world::Biome::TemperateGrassland), 0.0F);		  // a lone maple, 0.01 / 16
 	EXPECT_NEAR(cover.at(world::Biome::MontaneForest), (0.2F / 16.0F - kCanopyOpenDensity) / (kCanopyClosedDensity - kCanopyOpenDensity), 1e-6F);
 	EXPECT_EQ(cover.at(world::Biome::HotDesert), 0.0F);
+	registry.clear();
+}
+
+// Far out on a sheet that wraps, a placed tree's traits come from where it is in its chunk, not
+// from its float position. At column and row 40,000 of an Earth-wide sheet a float holds 2 m, so
+// the trees of a clump that fall in one 2 m square share one float position: drawn from it, every
+// such block would share one trait cell and so one age and variant. Drawn from the trees' own
+// points, few blocks agree.
+TEST(PlacementExecutorTests, FarOnAWrappingSheetTraitsComeFromTheTreesOwnPoints) {
+	const world::WorldGrid		  sheet = world::WorldGrid::wrappingSheet(55296, 40960);
+	const world::WorldGrid::Scope scope(sheet);
+	auto&						  registry = AssetRegistry::Get();
+	registry.clear();
+	AssetDefinition tree = makeFloraDef("Far_Tree", world::Biome::TemperateDeciduousForest, Distribution::Clumped, 1.0F, 0.0F);
+	tree.placement.biomes.front().clumping = {.clumpSizeMin = 6, .clumpSizeMax = 6, .clumpRadiusMin = 2.0F, .clumpRadiusMax = 2.0F};
+	tree.ageClasses = {
+		{.name = "sapling", .weight = 0.25F, .variants = 4},
+		{.name = "mature", .weight = 0.55F, .variants = 8},
+		{.name = "veteran", .weight = 0.20F, .variants = 4},
+	};
+	registry.registerTestDefinition(tree);
+	PlacementExecutor executor(registry);
+	executor.initialize();
+
+	ChunkPlacementContext ctx;
+	ctx.coord = {40000, 40000};
+	ctx.worldSeed = 424242;
+	ctx.grid = sheet;
+	ctx.getBiome = [](uint16_t localX, uint16_t localY) {
+		return localX < 128 && localY < 128 ? world::Biome::TemperateDeciduousForest : world::Biome::TemperateGrassland;
+	};
+	ctx.isWater = [](glm::vec2 /*pos*/) { return false; };
+	ctx.landSurface = [](glm::vec2 /*pos*/) { return world::Surface::Grass; };
+	const auto result = executor.processChunk(ctx);
+
+	struct Block {
+		TreeTraits first;
+		int		   trees = 0;
+		bool	   allAgree = true;
+	};
+	std::unordered_map<uint64_t, Block> blocks;
+	for (const PlacedEntity& entity : result.entities) {
+		const uint64_t key = (static_cast<uint64_t>(std::bit_cast<uint32_t>(entity.position.x)) << 32U) | std::bit_cast<uint32_t>(entity.position.y);
+		Block&		   block = blocks[key];
+		if (block.trees == 0) {
+			block.first = entity.traits;
+		} else if (!(entity.traits == block.first)) {
+			block.allAgree = false;
+		}
+		++block.trees;
+	}
+	int shared = 0;
+	int agreeing = 0;
+	for (const auto& [key, block] : blocks) {
+		if (block.trees > 1) {
+			++shared;
+			agreeing += block.allAgree ? 1 : 0;
+		}
+	}
+	ASSERT_GT(shared, 500) << "the float positions should collapse the clumps into blocks";
+	EXPECT_LT(static_cast<double>(agreeing) / shared, 0.3) << agreeing << " of " << shared << " blocks agree";
 	registry.clear();
 }

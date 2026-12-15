@@ -126,7 +126,8 @@ class SelectionSystem {
 	/// id): scan the selection's chunk + its 8 neighbors for a matching defName at
 	/// (approximately) the stored position. Returns nullptr when the entity is gone
 	/// (felled / chunk unloaded).
-	[[nodiscard]] const assets::PlacedEntity* resolveWorldEntity(const WorldEntitySelection& sel) const;
+	/// `indexedIn`, when given, is set to the chunk whose index holds it.
+	[[nodiscard]] const assets::PlacedEntity* resolveWorldEntity(const WorldEntitySelection& sel, world::ChunkCoordinate* indexedIn = nullptr) const;
 
 	ecs::World*								 ecsWorld = nullptr;
 	world::WorldCamera*				 camera = nullptr;
