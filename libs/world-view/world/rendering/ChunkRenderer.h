@@ -23,17 +23,35 @@
 #include <cedar/backend/gl/Shader.h>
 
 #include <array>
+#include <optional>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <unordered_map>
 #include <vector>
 
+#include <glm/vec2.hpp>
+#include <glm/vec4.hpp>
+
 namespace worldview {
 
 /// The chunks the frame's view meets, counted in whole chunks from its anchor, so the same view picks the same chunks
 /// relative to the camera at any distance.
 [[nodiscard]] std::vector<world::ChunkCoordinate> chunksInView(const assets::RenderFrame& frame);
+
+/// What the tile pass hands the GPU for one chunk.
+struct ChunkDraw {
+	glm::vec2			  origin{0.0F, 0.0F};		  // u_chunkOrigin: the chunk's corner in the render frame
+	glm::vec2			  cameraPosition{0.0F, 0.0F}; // u_cameraPos: the camera in the render frame
+	glm::ivec4			  scissor{0, 0, 0, 0};		  // left, top, right, bottom in framebuffer pixels, from the top
+	assets::VisibleBounds shown{};					  // what of the chunk shades, in the render frame
+};
+
+/// The chunk's draw, or none when the bound holds none of it in view. The scissor box is the shown box rounded out to
+/// whole framebuffer pixels and a pixel more, so a pixel the bound's edge crosses is always shaded.
+[[nodiscard]] std::optional<ChunkDraw> chunkDraw(
+	const assets::RenderFrame& frame, world::ChunkCoordinate chunk, const assets::DrawBound& drawBound, int framebufferWidth, int framebufferHeight
+);
 
 /// Renders chunks as colored ground tiles via tile-data textures, with water on top.
 class ChunkRenderer {
