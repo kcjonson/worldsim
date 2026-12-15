@@ -237,7 +237,7 @@ namespace world_sim {
 			return;
 		}
 
-		const auto		pointer = camera->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter);
+		const auto		pointer = ecs::playFrameMeters(camera->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter));
 		const glm::vec2 pointerMeters{pointer.x, pointer.y};
 		// The preview follows the pointer every frame; with the pointer, Alt, the press and the world as they were,
 		// nothing moved.
@@ -268,7 +268,7 @@ namespace world_sim {
 		if (placementMode.state() != PlacementState::Placing || camera == nullptr) {
 			return false;
 		}
-		const auto pointer = camera->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter);
+		const auto pointer = ecs::playFrameMeters(camera->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter));
 		press = Press{.pivot = {pointer.x, pointer.y}, .screen = {screenX, screenY}};
 		rawPosition = press->pivot;
 		settleGhost(placementMode.ghostTurnQuanta());

@@ -491,7 +491,7 @@ namespace world_sim {
 			freeform = freeform && !altGr;
 		}
 		followingPointer_ = true;
-		const auto world = camera_->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter);
+		const auto world = ecs::playFrameMeters(camera_->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter));
 		pointerWorld_ = {world.x, world.y};
 		// A rest, once the pointer leaves it, is over: coming back to the same spot is a move like any other.
 		if (pointerLeftLastPlacement()) {
@@ -574,11 +574,11 @@ namespace world_sim {
 		handleMouseMove(screenX, screenY, viewportW, viewportH, freeform, ctrl);
 
 		if (activeTool_ == ToolKind::Wall) {
-			const auto world = camera_->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter);
+			const auto world = ecs::playFrameMeters(camera_->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter));
 			return handleWallClick({world.x, world.y}, freeform, ctrl);
 		}
 		if (activeTool_ == ToolKind::Opening) {
-			const auto world = camera_->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter);
+			const auto world = ecs::playFrameMeters(camera_->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter));
 			return handleOpeningClick({world.x, world.y});
 		}
 		if (activeTool_ == ToolKind::FoundationRectangle) {
