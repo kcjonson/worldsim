@@ -1,6 +1,7 @@
 #include "TreeTraits.h"
 
 #include "assets/AssetDefinition.h"
+#include "world/coordinates/Nanometers.h"
 #include "world/generation/GroveField.h"
 
 #include <array>
@@ -83,6 +84,44 @@ namespace assets {
 			return 1.0F - r * r / (2.0F * a * b);
 		}
 
+		struct FieldReads {
+			float age = 0.0F;	// the age field, warpedNoise at kAgeFeatureMeters
+			float grove = 0.0F; // the grove field
+		};
+
+		template <typename ReadFields> TreeTraits traitsOf(const AssetDefinition& def, TraitCell cell, uint64_t worldSeed, ReadFields readFields) {
+			const uint64_t defSalt = worldSeed ^ nameHash(def.defName);
+
+			TreeTraits traits;
+			if (def.ageClasses.size() > 1) {
+				const FieldReads fields = readFields();
+				const float		 field = uniformFromField(fields.age);
+				const float		 own = unitFloat(cellHash(cell, defSalt ^ kAgeHashSalt));
+				const float		 thicket = world::grove::thicketWeight(fields.grove);
+				const float		 age = uniformFromBlend(kFieldShare * field + (1.0F - kFieldShare) * own) * (1.0F - kThicketYoungLean * thicket);
+
+				const size_t last = def.ageClasses.size() - 1;
+				size_t		 index = last;
+				float		 cumulative = 0.0F;
+				for (size_t i = 0; i < last; ++i) {
+					cumulative += def.ageClasses[i].weight;
+					if (age < cumulative) {
+						index = i;
+						break;
+					}
+				}
+				traits.ageClass = static_cast<uint8_t>(index);
+			}
+
+			const uint32_t variants = def.ageClasses.empty() ? def.variantCount : def.ageClasses[traits.ageClass].variants;
+			if (variants > 1) {
+				traits.variant = static_cast<uint16_t>(cellHash(cell, defSalt ^ kVariantSalt) % variants);
+			}
+			return traits;
+		}
+
+		constexpr int64_t kTraitCellNanometers = world::nanometers::kPerMeter / 10;
+
 	} // namespace
 
 	TraitCell traitCell(glm::vec2 worldPosition) {
@@ -91,35 +130,31 @@ namespace assets {
 
 	TreeTraits computeTreeTraits(const AssetDefinition& def, glm::vec2 worldPosition, uint64_t worldSeed) {
 		const TraitCell cell = traitCell(worldPosition);
-		const uint64_t		defSalt = worldSeed ^ nameHash(def.defName);
-
-		TreeTraits traits;
-		if (def.ageClasses.size() > 1) {
+		return traitsOf(def, cell, worldSeed, [cell, worldSeed] {
 			const float x = static_cast<float>(cell.x) * 0.1F;
 			const float y = static_cast<float>(cell.y) * 0.1F;
-			const float field = uniformFromField(world::grove::warpedNoise(x, y, kAgeFeatureMeters, worldSeed ^ kAgeFieldSalt));
-			const float own = unitFloat(cellHash(cell, defSalt ^ kAgeHashSalt));
-			const float thicket = world::grove::thicketWeight(world::grove::groveValue(x, y, worldSeed));
-			const float age = uniformFromBlend(kFieldShare * field + (1.0F - kFieldShare) * own) * (1.0F - kThicketYoungLean * thicket);
+			return FieldReads{
+				.age = world::grove::warpedNoise(x, y, kAgeFeatureMeters, worldSeed ^ kAgeFieldSalt),
+				.grove = world::grove::groveValue(x, y, worldSeed),
+			};
+		});
+	}
 
-			const size_t last = def.ageClasses.size() - 1;
-			size_t		 index = last;
-			float		 cumulative = 0.0F;
-			for (size_t i = 0; i < last; ++i) {
-				cumulative += def.ageClasses[i].weight;
-				if (age < cumulative) {
-					index = i;
-					break;
-				}
-			}
-			traits.ageClass = static_cast<uint8_t>(index);
-		}
+	TraitCell traitCell(const world::WorldGrid& sheet, world::WorldPoint point) {
+		const world::WorldCell cell = sheet.cell(point, *world::CellSize::fromMillimeters(100));
+		return {static_cast<int32_t>(cell.column), static_cast<int32_t>(cell.row)};
+	}
 
-		const uint32_t variants = def.ageClasses.empty() ? def.variantCount : def.ageClasses[traits.ageClass].variants;
-		if (variants > 1) {
-			traits.variant = static_cast<uint16_t>(cellHash(cell, defSalt ^ kVariantSalt) % variants);
-		}
-		return traits;
+	TreeTraits computeTreeTraits(const AssetDefinition& def, const world::WorldGrid& sheet, world::WorldPoint point, uint64_t worldSeed) {
+		const TraitCell cell = traitCell(sheet, point);
+		return traitsOf(def, cell, worldSeed, [&sheet, cell, worldSeed] {
+			const int64_t x = static_cast<int64_t>(cell.x) * kTraitCellNanometers;
+			const int64_t y = static_cast<int64_t>(cell.y) * kTraitCellNanometers;
+			return FieldReads{
+				.age = world::grove::warpedNoise(sheet.lattice(kAgeFeatureMeters, world::grove::kClosingMultiple), x, y, worldSeed ^ kAgeFieldSalt),
+				.grove = world::grove::SheetGroveField(sheet, worldSeed).groveValue(x, y),
+			};
+		});
 	}
 
 } // namespace assets

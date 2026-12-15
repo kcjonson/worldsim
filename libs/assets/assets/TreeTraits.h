@@ -6,6 +6,9 @@
 // a def and a position, so they agree without saving anything or drawing from the
 // chunk's placement RNG.
 
+#include "world/coordinates/WorldGrid.h"
+#include "world/coordinates/WorldPoint.h"
+
 #include <glm/vec2.hpp>
 
 #include <cstdint>
@@ -34,6 +37,10 @@ namespace assets {
 
 	[[nodiscard]] TraitCell traitCell(glm::vec2 worldPosition);
 
+	/// The trait cell on a sheet that wraps: the point's 0.1 m cell, floored, its column wrapped
+	/// round the sheet (docs/technical/world-coordinates.md section 8).
+	[[nodiscard]] TraitCell traitCell(const world::WorldGrid& sheet, world::WorldPoint point);
+
 	/// Feature size of the age field: old stands and young regrowth form patches about this wide.
 	inline constexpr float kAgeFeatureMeters = 30.0F;
 
@@ -41,5 +48,10 @@ namespace assets {
 	/// quantised to its trait cell (traitCell), so callers holding slightly different
 	/// floats for one tree agree.
 	[[nodiscard]] TreeTraits computeTreeTraits(const AssetDefinition& def, glm::vec2 worldPosition, uint64_t worldSeed);
+
+	/// The traits on a sheet that wraps: from the wrapped trait cell, with the age and grove fields
+	/// read through the sheet's lattices at the cell's corner.
+	[[nodiscard]] TreeTraits
+	computeTreeTraits(const AssetDefinition& def, const world::WorldGrid& sheet, world::WorldPoint point, uint64_t worldSeed);
 
 } // namespace assets

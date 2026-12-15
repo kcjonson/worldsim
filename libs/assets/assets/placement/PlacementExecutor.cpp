@@ -9,11 +9,15 @@
 #include <cedar/utils/Log.h>
 #include <world/chunk/Chunk.h> // Surface, surfaceToString
 #include <world/chunk/ChunkCoordinate.h>
+#include <world/chunk/ChunkSampleResult.h>
+#include <world/coordinates/Nanometers.h>
+#include <world/coordinates/WorldPoint.h>
 
 #include <glm/vec2.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace assets {
 
@@ -163,8 +167,15 @@ namespace assets {
 
 		// Stamp a candidate's traits and template from its position (drawing nothing from rng),
 		// so spacing can read its crown before anything is drawn for it.
+		// The chunk's south-west corner in the play frame.
+		const glm::vec2 origin(world::sheetMeters({context.coord}));
+
 		auto resolve = [&](PlacedEntity& entity) -> const ResolvedTemplate& {
-			entity.traits = computeTreeTraits(*def, entity.position, context.worldSeed);
+			entity.traits = context.grid.wraps()
+								? computeTreeTraits(
+									  *def, context.grid, world::WorldPoint(context.coord, glm::dvec2(entity.position - origin)), context.worldSeed
+								  )
+								: computeTreeTraits(*def, entity.position, context.worldSeed);
 			ResolvedTemplate& tmpl = templates[classFirstSlot[entity.traits.ageClass] + entity.traits.variant];
 			if (!tmpl.resolved) {
 				tmpl.id = registry.templateId(defName, entity.traits);
@@ -218,8 +229,10 @@ namespace assets {
 			outEntities.push_back(entity);
 		};
 
-		// Get chunk origin for world position calculation
-		world::WorldPosition origin = context.coord.origin();
+		std::optional<world::grove::SheetGroveField> sheetGrove;
+		if (context.grid.wraps()) {
+			sheetGrove.emplace(context.grid, context.worldSeed);
+		}
 
 		// An instance belongs to this chunk only inside its square (beyond it, to the
 		// neighbor), and never stands in water.
@@ -313,8 +326,15 @@ namespace assets {
 				float groveG = 0.0F;
 				float effectiveChance = bp->spawnChance;
 				if (bp->distribution == Distribution::Spaced) {
-					groveG = world::grove::groveValue(tileWorldX, tileWorldY, context.worldSeed);
-					effectiveChance *= world::grove::spawnScale(groveG, tileWorldX, tileWorldY, context.worldSeed);
+					if (sheetGrove) {
+						const int64_t tileX = (static_cast<int64_t>(context.coord.x) * world::kChunkSize + localX) * world::nanometers::kPerMeter;
+						const int64_t tileY = (static_cast<int64_t>(context.coord.y) * world::kChunkSize + localY) * world::nanometers::kPerMeter;
+						groveG = sheetGrove->groveValue(tileX, tileY);
+						effectiveChance *= sheetGrove->spawnScale(groveG, tileX, tileY);
+					} else {
+						groveG = world::grove::groveValue(tileWorldX, tileWorldY, context.worldSeed);
+						effectiveChance *= world::grove::spawnScale(groveG, tileWorldX, tileWorldY, context.worldSeed);
+					}
 				}
 				if (chanceDist(rng) >= effectiveChance) {
 					continue; // Spawn chance failed
