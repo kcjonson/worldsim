@@ -166,7 +166,7 @@ namespace ecs::test {
 			ecs::setPosition(*world, entity, position);
 			world->addComponent<AgentRadius>(entity, AgentRadius{});
 			world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-			world->addComponent<MovementTarget>(entity, MovementTarget{{0.0F, 0.0F}, 2.0F, false});
+			world->addComponent<MovementTarget>(entity, MovementTarget{playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 			world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 			world->addComponent<Memory>(entity, Memory{});
 			world->addComponent<Inventory>(entity, Inventory::createForColonist());
@@ -936,7 +936,7 @@ namespace ecs::test {
 		ASSERT_TRUE(running(colonist, "place_packaged"));
 		EXPECT_EQ(getTask(colonist)->targetPosition, spot);
 		EXPECT_EQ(placingLeg(colonist), 1U);
-		EXPECT_EQ(world->getComponent<MovementTarget>(colonist)->target, spot);
+		EXPECT_EQ(world->getComponent<MovementTarget>(colonist)->target, playFramePoint(spot));
 
 		act(colonist, spot);
 		EXPECT_FALSE(world->hasComponent<Packaged>(shelf)) << "installed at the spot";
@@ -1094,7 +1094,7 @@ namespace ecs::test {
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "place_packaged"));
 		EXPECT_EQ(getTask(colonist)->chain.destination.position, glm::vec2(8.0F, 5.0F));
-		EXPECT_EQ(world->getComponent<MovementTarget>(colonist)->target, glm::vec2(8.0F, 5.0F));
+		EXPECT_EQ(world->getComponent<MovementTarget>(colonist)->target, playFramePoint(glm::vec2(8.0F, 5.0F)));
 	}
 
 	// A placement's goal follows the spot the player gives its thing, and its option does not rise with the goal's age.

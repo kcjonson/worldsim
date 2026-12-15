@@ -1,7 +1,9 @@
 #include "MovementSystem.h"
 
+#include "../EntityPosition.h"
 #include "../World.h"
 #include "../components/FacingDirection.h"
+#include "../components/Location.h"
 #include "../components/Movement.h"
 #include "../components/NavPath.h"
 #include "../components/Task.h"
@@ -11,6 +13,7 @@
 
 #include <construction/ConstructionWorld.h>
 #include <world/chunk/TerrainSpeeds.h>
+#include <world/coordinates/Frame.h>
 
 #include <numbers>
 #include <optional>
@@ -39,13 +42,15 @@ float clampStepSpeed(float speed, float distance, float scaledDt, bool fastForwa
 }
 }  // namespace
 
-float MovementSystem::groundSpeedScale(glm::vec2 position) const {
+float MovementSystem::groundSpeedScale(world::WorldPoint position) const {
+    // The floor and the terrain answer in the play frame until they hold points (world-coordinates.md 13, step 12).
+    const glm::vec2 playFrame = playFrameMeters(position);
     if (constructionWorld != nullptr) {
-        if (const std::optional<float> floor = constructionWorld->floorSpeedModifierAt(position)) {
+        if (const std::optional<float> floor = constructionWorld->floorSpeedModifierAt(playFrame)) {
             return *floor;
         }
     }
-    return terrainSpeeds != nullptr ? terrainSpeeds->speedModifierAt(position) : 1.0F;
+    return terrainSpeeds != nullptr ? terrainSpeeds->speedModifierAt(playFrame) : 1.0F;
 }
 
 void MovementSystem::update(float deltaTime) {
@@ -62,8 +67,8 @@ void MovementSystem::update(float deltaTime) {
     constexpr float kWaypointAdvance = 0.15f;
 
     // Process all entities with movement targets
-    for (auto [entity, pos, vel, target] :
-         world->view<Position, Velocity, MovementTarget>()) {
+    for (auto [entity, location, vel, target] :
+         world->view<Location, Velocity, MovementTarget>()) {
         // An inactive target means standing still, whoever switched it off (arrival here, an
         // in-place need action, a nav hold, taking control). Zeroing here, before PhysicsSystem
         // integrates, is the one stop: a colonist never coasts on the last stride's velocity.
@@ -71,7 +76,12 @@ void MovementSystem::update(float deltaTime) {
             vel.value = {0.0f, 0.0f};
             continue;
         }
-        const float speed = target.speed * groundSpeedScale(pos.value);
+        const float speed = target.speed * groundSpeedScale(location.point);
+
+        // Steering runs in a frame at the mover's chunk (world-coordinates.md section 4), so the same state gives
+        // the same floats wherever it is.
+        const world::Frame frame = world::Frame::at(location.point);
+        const glm::vec2    position = frame.meters(location.point);
 
         // Navmesh path-following is THE way a colonist moves in the running game: steer along
         // the NavPath waypoints the AI planned. The direct-movement block below runs only when
@@ -80,12 +90,13 @@ void MovementSystem::update(float deltaTime) {
         // headless test harness, which wires no NavigationSystem and so builds no mesh.
         auto* navPath = world->getComponent<NavPath>(entity);
         if (navPath != nullptr && navPath->valid && !navPath->done()) {
-            const std::vector<glm::vec2>& waypoints = navPath->waypoints;
+            const std::vector<world::WorldPoint>& waypoints = navPath->waypoints;
             const auto isFinal = [&] { return navPath->current + 1 >= waypoints.size(); };
+            const auto waypointAt = [&](std::size_t index) { return frame.meters(waypoints[index]); };
 
             // The same arrival distance as the direct movement below (the headless no-NavigationSystem case), so
             // ActionSystem's arrival hand-offs fire at the same distance either way.
-            if (isFinal() && glm::distance(pos.value, waypoints[navPath->current]) < kArrivalMeters) {
+            if (isFinal() && glm::distance(position, waypointAt(navPath->current)) < kArrivalMeters) {
                 // Reached the goal: same arrival hand-off the direct-movement block performs.
                 ++navPath->current;
                 vel.value = {0.0f, 0.0f};
@@ -100,7 +111,7 @@ void MovementSystem::update(float deltaTime) {
                 continue;
             }
             // Corners within the advance radius of where it stands count as rounded.
-            while (!isFinal() && glm::distance(pos.value, waypoints[navPath->current]) < kWaypointAdvance) {
+            while (!isFinal() && glm::distance(position, waypointAt(navPath->current)) < kWaypointAdvance) {
                 ++navPath->current;
             }
 
@@ -109,12 +120,29 @@ void MovementSystem::update(float deltaTime) {
             // overshot and stepped back to; the stride ends on the final waypoint, not past it. Each
             // leg of it stops where he would see past meshed ground, and a corner he stops short of
             // is not rounded.
-            const auto within = [&](glm::vec2 from, glm::vec2 to) { return nav != nullptr ? nav->stepWithinSight(entity, from, to) : to; };
+            // Nav answers in the play frame until it holds points (world-coordinates.md 13, step 11). A leg it lets
+            // through whole, or stops at its start, stays exact.
+            const auto within = [&](glm::vec2 from, glm::vec2 to) -> glm::vec2 {
+                if (nav == nullptr) {
+                    return to;
+                }
+                const glm::vec2 playFrom = playFrameMeters(frame.point(from));
+                const glm::vec2 playTo = playFrameMeters(frame.point(to));
+                const glm::vec2 reached = nav->stepWithinSight(entity, playFrom, playTo);
+                if (reached == playTo) {
+                    return to;
+                }
+                if (reached == playFrom) {
+                    return from;
+                }
+                return frame.meters(playFramePoint(reached));
+            };
             float     left = speed * scaledDt;
-            glm::vec2 at = pos.value;
-            while (!isFinal() && glm::distance(at, waypoints[navPath->current]) <= left) {
-                const glm::vec2 corner = within(at, waypoints[navPath->current]);
-                if (corner != waypoints[navPath->current]) {
+            glm::vec2 at = position;
+            while (!isFinal() && glm::distance(at, waypointAt(navPath->current)) <= left) {
+                const glm::vec2 waypoint = waypointAt(navPath->current);
+                const glm::vec2 corner = within(at, waypoint);
+                if (corner != waypoint) {
                     at = corner;
                     left = 0.0f;
                     break;
@@ -123,21 +151,21 @@ void MovementSystem::update(float deltaTime) {
                 at = corner;
                 ++navPath->current;
             }
-            const glm::vec2 toWaypoint = waypoints[navPath->current] - at;
+            const glm::vec2 toWaypoint = waypointAt(navPath->current) - at;
             const float     distance = glm::length(toWaypoint);
             const glm::vec2 end = within(at, distance > 0.0001f ? at + toWaypoint * (std::min(left, distance) / distance) : at);
             if (scaledDt > 0.0f) {
-                vel.value = (end - pos.value) / scaledDt;
+                vel.value = (end - position) / scaledDt;
             } else {
                 // Paused: nothing moves, but the mover still faces where it is going.
-                const glm::vec2 heading = waypoints[navPath->current] - pos.value;
+                const glm::vec2 heading = waypointAt(navPath->current) - position;
                 const float     headingLength = glm::length(heading);
                 vel.value = headingLength > 0.0001f ? heading * (speed / headingLength) : glm::vec2{0.0f, 0.0f};
             }
             continue;
         }
 
-        glm::vec2 toTarget = target.target - pos.value;
+        glm::vec2 toTarget = frame.meters(target.target) - position;
         float distance = glm::length(toTarget);
 
         if (distance < kArrivalMeters) {

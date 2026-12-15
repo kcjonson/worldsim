@@ -596,7 +596,7 @@ namespace ecs::test {
 				ecs::setPosition(*world, entity, position);
 				world->addComponent<AgentRadius>(entity, AgentRadius{});
 				world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-				world->addComponent<MovementTarget>(entity, MovementTarget{{0.0F, 0.0F}, 2.0F, false});
+				world->addComponent<MovementTarget>(entity, MovementTarget{playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 				NeedsComponent needs = ecs::testing::shippedNeeds();
 				for (Need& need : needs.all()) {
 					need.value = 100.0F;
@@ -1219,7 +1219,7 @@ namespace ecs::test {
 
 		ASSERT_TRUE(startChainAt(colonist, "dawdle", 0, placeTarget({-20.0F, 0.0F})));
 		// As a route's answer leaves it: a path it walks, then no way found.
-		world->addComponent<NavPath>(colonist, NavPath{.waypoints = {position(colonist), {-20.0F, 0.0F}}, .valid = true});
+		world->addComponent<NavPath>(colonist, NavPath{.waypoints = {playFramePoint(position(colonist)), playFramePoint(glm::vec2{-20.0F, 0.0F})}, .valid = true});
 		task(colonist).navState = NavState::CantFindWayTo;
 		world->update(kTick);
 		EXPECT_FALSE(running(colonist, "dawdle")) << "a chain whose route failed is not held";
@@ -1305,7 +1305,7 @@ namespace ecs::test {
 		setNeed(colonist, "hunger", 40.0F);
 		const uint8_t ordinary = assets::PriorityConfig::Get().decisionRungs().ordinaryNeed;
 		ASSERT_TRUE(startChainAt(colonist, "dawdle", 0, placeTarget({-30.0F, 0.0F}), {.tier = ordinary}));
-		world->addComponent<NavPath>(colonist, NavPath{.waypoints = {position(colonist), {-30.0F, 0.0F}}, .valid = true});
+		world->addComponent<NavPath>(colonist, NavPath{.waypoints = {playFramePoint(position(colonist)), playFramePoint(glm::vec2{-30.0F, 0.0F})}, .valid = true});
 		task(colonist).navState = NavState::CantFindWayTo;
 		world->update(kTick);
 		EXPECT_TRUE(running(colonist, "human/eat_a_meal")) << "not frozen on the chain: the need it can meet is taken";
@@ -1337,7 +1337,7 @@ namespace ecs::test {
 		EXPECT_EQ(task(colonist).state, TaskState::Moving);
 		EXPECT_EQ(task(colonist).targetPosition, glm::vec2(5.0F, 0.0F));
 		EXPECT_TRUE(world->getComponent<MovementTarget>(colonist)->active);
-		EXPECT_EQ(world->getComponent<MovementTarget>(colonist)->target, glm::vec2(5.0F, 0.0F));
+		EXPECT_EQ(world->getComponent<MovementTarget>(colonist)->target, playFramePoint(glm::vec2(5.0F, 0.0F)));
 	}
 
 	TEST_F(ChainsTest, R11_ADoStartsOnlyWithinReachOfItsTarget) {
@@ -1426,7 +1426,7 @@ namespace ecs::test {
 		const EntityID colonist = createColonist();
 		ASSERT_TRUE(startChainAt(colonist, "dawdle", 0, placeTarget({7.0F, 0.0F})));
 		// As nav leaves a route whose ground is on its way.
-		world->addComponent<NavPath>(colonist, NavPath{.waypoints = {position(colonist)}, .valid = true});
+		world->addComponent<NavPath>(colonist, NavPath{.waypoints = {playFramePoint(position(colonist))}, .valid = true});
 		task(colonist).navState = NavState::AwaitingMesh;
 		world->getComponent<MovementTarget>(colonist)->active = false;
 		run(2.0F);
