@@ -21,6 +21,7 @@
 #include "../components/Structure.h"
 #include "../components/StructureBlueprint.h"
 #include "../components/Task.h"
+#include "../components/Location.h"
 #include "../components/Transform.h"
 
 #include <ecs/EntityPosition.h>
@@ -128,7 +129,7 @@ namespace ecs::test {
 			ChainTarget structure;
 			structure.kind = ChainTarget::Kind::Entity;
 			structure.entity = blueprint;
-			structure.position = world->getComponent<Position>(blueprint)->value;
+			structure.position = world->getComponent<Location>(blueprint)->point;
 			structure.goal = structure.position;
 			return structure;
 		}
@@ -140,7 +141,7 @@ namespace ecs::test {
 			wireShippedChains();
 			ChainTarget place;
 			place.kind = ChainTarget::Kind::Place;
-			place.position = walking ? world->getComponent<Position>(blueprint)->value : world->getComponent<Position>(builder)->value;
+			place.position = walking ? world->getComponent<Location>(blueprint)->point : world->getComponent<Location>(builder)->point;
 			place.goal = place.position;
 			ASSERT_EQ(
 				ecs::testing::startChainAt(
@@ -186,8 +187,8 @@ namespace ecs::test {
 		const auto& action = *world->getComponent<Action>(builder);
 		EXPECT_TRUE(ecs::testing::isPerforming(action, "build"));
 		EXPECT_TRUE(action.interruptable);
-		EXPECT_FLOAT_EQ(action.targetPosition.x, 3.0F);
-		EXPECT_FLOAT_EQ(action.targetPosition.y, 4.0F);
+		EXPECT_FLOAT_EQ(ecs::playFrameMeters(action.targetPosition).x, 3.0F);
+		EXPECT_FLOAT_EQ(ecs::playFrameMeters(action.targetPosition).y, 4.0F);
 
 		ASSERT_TRUE(action.hasWorkedBlueprint());
 		const auto& worked = action.workedBlueprint();
@@ -592,7 +593,7 @@ namespace ecs::test {
 			world->addComponent<Structure>(blueprint, Structure{.kind = StructureKind::Wall, .graphId = segment});
 			builder = createBuilder(0.0F, builderAt);
 			startBuild(builder, blueprint);
-			world->getComponent<Task>(builder)->targetPosition = builderAt;
+			world->getComponent<Task>(builder)->targetPosition = ecs::playFramePoint(builderAt);
 			return blueprint;
 		}
 
@@ -719,7 +720,7 @@ namespace ecs::test {
 		EXPECT_FALSE(world->getComponent<Action>(builder)->isActive()) << "his work ends so he decides again";
 
 		ecs::setPosition(*world, builder, glm::vec2{2.0F, -0.6F});
-		world->getComponent<Task>(builder)->targetPosition = {2.0F, -0.6F};
+		world->getComponent<Task>(builder)->targetPosition = ecs::playFramePoint(glm::vec2{2.0F, -0.6F});
 		world->update(0.5F);
 		world->update(0.5F);
 		EXPECT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::Complete);
@@ -738,14 +739,14 @@ namespace ecs::test {
 		eat.chain.entryKind = ChainEntryKind::Need;
 		eat.chain.needs = ecs::testing::shippedNeeds().bitOf("hunger");
 		eat.state = TaskState::Arrived;
-		eat.targetPosition = {3.0F, 3.0F};
+		eat.targetPosition = ecs::playFramePoint(glm::vec2{3.0F, 3.0F});
 		world->addComponent<Task>(eatingInside, eat);
 		const EntityID leaving = colonistAt({2.0F, 1.0F}, false);
 		Task walkOut;
 		ASSERT_TRUE(ecs::testing::holdChain(walkOut, ecs::testing::shippedEntries(), "common/wander"));
 		walkOut.chain.entryKind = ChainEntryKind::Idle;
 		walkOut.state = TaskState::Moving;
-		walkOut.targetPosition = {2.0F, -3.0F};
+		walkOut.targetPosition = ecs::playFramePoint(glm::vec2{2.0F, -3.0F});
 		world->addComponent<Task>(leaving, walkOut);
 
 		world->update(0.5F);
@@ -768,7 +769,7 @@ namespace ecs::test {
 		walkOut.chain.entryKind = ChainEntryKind::Idle;
 		walkOut.state = TaskState::Moving;
 		walkOut.navState = NavState::CantFindWayTo;
-		walkOut.targetPosition = {2.0F, -3.0F};
+		walkOut.targetPosition = ecs::playFramePoint(glm::vec2{2.0F, -3.0F});
 		world->addComponent<Task>(stuck, walkOut);
 		const EntityID controlled = colonistAt({3.0F, 2.0F}, true);
 		walkOut.navState = NavState::Traveling;
@@ -791,7 +792,7 @@ namespace ecs::test {
 		world->addComponent<Structure>(otherWall, Structure{.kind = StructureKind::Wall, .graphId = wall({1.0F, 1.0F}, {1.0F, 3.0F}, false)});
 		const EntityID otherBuilder = createBuilder(0.0F, {1.6F, 2.0F});
 		startBuild(otherBuilder, otherWall);
-		world->getComponent<Task>(otherBuilder)->targetPosition = {1.6F, 2.0F};
+		world->getComponent<Task>(otherBuilder)->targetPosition = ecs::playFramePoint(glm::vec2{1.6F, 2.0F});
 
 		world->update(0.5F);
 		world->update(0.5F);

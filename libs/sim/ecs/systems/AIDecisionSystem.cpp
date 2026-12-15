@@ -30,6 +30,7 @@
 #include "../components/StorageConfiguration.h"
 #include "../components/StructureBlueprint.h"
 #include "../components/Task.h"
+#include "../components/Location.h"
 #include "../components/Transform.h"
 #include "ActionSystem.h"
 #include "ChainClaims.h"
@@ -90,14 +91,17 @@ namespace ecs {
 			}
 			const EntityID thing = task.chain.target.entity;
 			const auto*	   packaged = thing != kInvalidEntity && world.isAlive(thing) ? world.getComponent<Packaged>(thing) : nullptr;
-			return packaged == nullptr || !packaged->targetPosition.has_value() || *packaged->targetPosition != task.chain.destination.position;
+			// The player's spot is a play-frame float until the placement tool hands out points (step 10).
+			return packaged == nullptr || !packaged->targetPosition.has_value() ||
+				   playFramePoint(*packaged->targetPosition) != task.chain.destination.position;
 		}
 
 		/// The installed item a task aiming at `target` uses from its use areas (a parts item stands exactly there); null
 		/// for any other target, which is reached as before.
-		[[nodiscard]] const PlacedItemIndex::Entry* itemUsedAt(World& world, glm::vec2 target) {
+		/// The placed items read the play frame until their index takes points (step 5).
+		[[nodiscard]] const PlacedItemIndex::Entry* itemUsedAt(World& world, world::WorldPoint target) {
 			const PlacedItemSystem* items = world.tryGetSystem<PlacedItemSystem>();
-			const PlacedItemIndex::Entry* item = items != nullptr ? items->items().installedAt(target) : nullptr;
+			const PlacedItemIndex::Entry* item = items != nullptr ? items->items().installedAt(playFrameMeters(target)) : nullptr;
 			return item != nullptr && !item->world.useAreas.empty() ? item : nullptr;
 		}
 
@@ -114,14 +118,14 @@ namespace ecs {
 		}
 
 		/// The key a route's verdict is held under in SourceReachMemo: a remembered source by its Memory key,
-		/// else the target point itself (a pickup, a deposit, a toilet spot, a work site), quantized like
-		/// Memory keys so the same point picked again maps to the same verdict.
-		[[nodiscard]] std::uint64_t verdictKey(std::uint64_t sourceKey, const glm::vec2& target) {
-			return sourceKey != 0 ? sourceKey : hashWorldEntity(target, 0);
+		/// else the target point's own place key (a pickup, a deposit, a toilet spot, a work site), so the same
+		/// point picked again maps to the same verdict.
+		[[nodiscard]] PlaceKey verdictKey(PlaceKey sourceKey, world::WorldPoint target) {
+			return sourceKey != 0 ? sourceKey : placeKey(target, 0);
 		}
 
 		/// The verdict key of what a task is heading for.
-		[[nodiscard]] std::uint64_t verdictKeyOf(const Task& task) {
+		[[nodiscard]] PlaceKey verdictKeyOf(const Task& task) {
 			if (task.chain.active()) {
 				// As a query reads its candidates' verdicts: a thing's memory key, a storage container's world key, else the point.
 				const ChainTarget& target = task.chain.stepTarget;
@@ -334,23 +338,25 @@ namespace ecs {
 					 .freeSlots = store->freeSlots()};
 	}
 
-	std::vector<glm::vec2> joinRoute(std::vector<glm::vec2> waypoints, glm::vec2 at) {
+	std::vector<world::WorldPoint> joinRoute(std::vector<world::WorldPoint> waypoints, world::WorldPoint at) {
 		if (waypoints.size() < 2) {
 			return waypoints;
 		}
+		// Measured in a frame at him: the leg ahead is metres away, whatever the coordinates.
 		constexpr float kJoinMarginMeters = 1.0F;
 		constexpr float kOnLegMeters	  = 0.01F;
-		const float		reach			  = glm::distance(waypoints.front(), at) + kJoinMarginMeters;
+		const float		reach			  = glm::length(world::offset(at, waypoints.front())) + kJoinMarginMeters;
 		std::size_t		leg				  = 0;
-		glm::vec2		joinAt			  = waypoints.front();
+		glm::vec2		joinAt			  = world::offset(at, waypoints.front());
 		float			nearest			  = std::numeric_limits<float>::max();
 		float			along			  = 0.0F;
 		for (std::size_t i = 0; i + 1 < waypoints.size() && along <= reach; ++i) {
-			const glm::vec2 d	 = waypoints[i + 1] - waypoints[i];
-			const float		len2 = glm::dot(d, d);
-			const float		t	 = len2 > 0.0F ? std::clamp(glm::dot(at - waypoints[i], d) / len2, 0.0F, 1.0F) : 0.0F;
-			const glm::vec2 p	 = waypoints[i] + d * t;
-			const float		off	 = glm::distance(at, p);
+			const glm::vec2 start = world::offset(at, waypoints[i]);
+			const glm::vec2 d	  = world::offset(waypoints[i], waypoints[i + 1]);
+			const float		len2  = glm::dot(d, d);
+			const float		t	  = len2 > 0.0F ? std::clamp(glm::dot(-start, d) / len2, 0.0F, 1.0F) : 0.0F;
+			const glm::vec2 p	  = start + d * t;
+			const float		off	  = glm::length(p);
 			if (off <= nearest) {
 				nearest = off;
 				leg		= i;
@@ -360,8 +366,8 @@ namespace ecs {
 		}
 		// [at, joinAt, end of the leg, ...]: joinAt is dropped when he stands on it or it is the leg's end.
 		waypoints.erase(waypoints.begin(), waypoints.begin() + static_cast<std::ptrdiff_t>(leg + 1));
-		if (nearest > kOnLegMeters && glm::distance(joinAt, waypoints.front()) > kOnLegMeters) {
-			waypoints.insert(waypoints.begin(), joinAt);
+		if (nearest > kOnLegMeters && glm::distance(joinAt, world::offset(at, waypoints.front())) > kOnLegMeters) {
+			waypoints.insert(waypoints.begin(), at + joinAt);
 		}
 		waypoints.insert(waypoints.begin(), at);
 		return waypoints;
@@ -410,8 +416,8 @@ namespace ecs {
 		const double now = world->getSystem<TimeSystem>().simulationSeconds();
 
 		// Process all entities with the required components
-		for (auto [entity, position, needs, memory, task, movementTarget, inventory] :
-			 world->view<Position, NeedsComponent, Memory, Task, MovementTarget, Inventory>()) {
+		for (auto [entity, location, needs, memory, task, movementTarget, inventory] :
+			 world->view<Location, NeedsComponent, Memory, Task, MovementTarget, Inventory>()) {
 
 			// Stranded-colonist recovery. A colonist standing off the walkable mesh -- it beelined
 			// into a water hole before the async mesh finished building, spawned on a riverbank
@@ -428,8 +434,10 @@ namespace ecs {
 			// A "fresh route" (a valid NavPath stamped to the current mesh generation) does NOT
 			// prove on-mesh: a teleport can leave a current-version path under a colonist that is
 			// itself off-mesh. So recovery keys ONLY on isOnMesh.
-			if (m_navSystem != nullptr && m_navSystem->inSimArea(position.value)) {
-				if (!m_navSystem->isOnMesh(position.value)) {
+			// Nav's snap reads the play frame until it holds points (step 11).
+			const glm::vec2 standing = playFrameMeters(location.point);
+			if (m_navSystem != nullptr && m_navSystem->inSimArea(standing)) {
+				if (!m_navSystem->isOnMesh(standing)) {
 					// Snap to the nearest walkable point that ALSO clears the colonist's wall
 					// collision band. The bare nearest-walkable point sits on the walkable-face
 					// edge, inside the band, so WallCollisionSystem would shove the colonist back
@@ -438,12 +446,12 @@ namespace ecs {
 					if (const auto* ar = world->getComponent<AgentRadius>(entity)) {
 						recoverRadius = ar->radiusMeters;
 					}
-					const auto snapped = m_navSystem->nearestPathablePoint(position.value, recoverRadius);
+					const auto snapped = m_navSystem->nearestPathablePoint(standing, recoverRadius);
 					// Permanent stranded-recovery diagnostic (DEBUG, gated to the off-mesh branch):
 					// records the snap decision for the colonist-freeze bug class. Keep on cleanup.
 					LOG_DEBUG(Engine,
 						"[NavDiag] reconcile %llu offMesh at (%.2f, %.2f): nearestFloor=%d (%.2f, %.2f)",
-						static_cast<unsigned long long>(entity), position.value.x, position.value.y,
+						static_cast<unsigned long long>(entity), standing.x, standing.y,
 						snapped.has_value() ? 1 : 0, snapped.has_value() ? snapped->x : -999.0F,
 						snapped.has_value() ? snapped->y : -999.0F);
 					if (snapped) {
@@ -465,9 +473,8 @@ namespace ecs {
 						// origin (the home clearing), which the spawn path guarantees is an open,
 						// on-mesh walkable spot. Without this the colonist would be permanently stranded.
 						LOG_DEBUG(Engine,
-							"[NavDiag] reconcile %llu offMesh at (%.2f, %.2f): no nearestFloor; snapping to colony origin (%.2f, %.2f)",
-							static_cast<unsigned long long>(entity), position.value.x, position.value.y,
-							m_colonyOrigin->x, m_colonyOrigin->y);
+							"[NavDiag] reconcile %llu offMesh at (%.2f, %.2f): no nearestFloor; snapping to colony origin",
+							static_cast<unsigned long long>(entity), standing.x, standing.y);
 						setPosition(*world, entity, *m_colonyOrigin);
 						if (auto* np = world->getComponent<NavPath>(entity)) {
 							np->valid = false;
@@ -489,7 +496,7 @@ namespace ecs {
 			// outside this system (an action finished or replaced it) is cancelled.
 			if (task.routeTicket != 0) {
 				if (task.state == TaskState::Moving) {
-					takeRouteAnswer(entity, task, position, memory, movementTarget);
+					takeRouteAnswer(entity, task, location.point, memory, movementTarget);
 				} else {
 					dropRoute(task);
 				}
@@ -504,7 +511,7 @@ namespace ecs {
 				task.state == TaskState::Moving && task.routeTicket == 0 && (navPath == nullptr || !navPath->valid) &&
 				(task.navState == NavState::AwaitingRoute || movementTarget.active) &&
 				(!task.awaitingSnap || m_navSystem == nullptr || !m_navSystem->snapHolds(entity) || awaitedGroundDue(task))) {
-				requestRoute(entity, task, position, memory, movementTarget, false);
+				requestRoute(entity, task, location.point, memory, movementTarget, false);
 			}
 
 			// Replan-on-discovery: this is the free-space-assumption loop. A colonist
@@ -522,13 +529,13 @@ namespace ecs {
 				const bool navMoved =
 					(m_navSystem != nullptr) && (m_navSystem->generation() != navPath->builtNavVersion);
 				if (beliefMoved || navMoved) {
-					requestRoute(entity, task, position, memory, movementTarget, true);
+					requestRoute(entity, task, location.point, memory, movementTarget, true);
 				}
 			}
 
 			// Waiting for ground on its way (AwaitingMesh): nothing else asks again.
 			if (task.state == TaskState::Moving && task.navState == NavState::AwaitingMesh && m_navSystem != nullptr && awaitedGroundDue(task)) {
-				requestRoute(entity, task, position, memory, movementTarget, false);
+				requestRoute(entity, task, location.point, memory, movementTarget, false);
 			}
 
 			// Standing, the panel says "Finding a way" once the wait is noticeable; walking his old route
@@ -550,7 +557,7 @@ namespace ecs {
 			// decision at once. Without a clock no game hour ever passes. A hit takes him from direct control, so whether he
 			// is controlled is read after it.
 			if (clock != nullptr) {
-				rollLowMood(entity, position, memory, task, now);
+				rollLowMood(entity, location.point, memory, task, now);
 			}
 			if (world->getComponent<PlayerControlled>(entity) != nullptr) {
 				task.timeSinceEvaluation = 0.0F;
@@ -601,7 +608,7 @@ namespace ecs {
 				ensureClaimIndex();
 
 				// Build full decision trace (always, for UI updates)
-				const ChainDecision decision = buildDecisionTrace(entity, position, needs, memory, task, inventory, *sourceReach, *trace);
+				const ChainDecision decision = buildDecisionTrace(entity, location.point, needs, memory, task, inventory, *sourceReach, *trace);
 
 				// Get the best option's (tier, score) key
 				const EvaluatedOption* selected = trace->getSelected();
@@ -801,10 +808,10 @@ namespace ecs {
 				if (shouldSwitch) {
 					// Handle chain interruption if the abandoned task carries goods and the new task needs hands
 					if (!handedCargo && taskCargo(task) > 0 && selected != nullptr) {
-						handleChainInterruption(entity, task, inventory, position, *selected);
+						handleChainInterruption(entity, task, inventory, location.point, *selected);
 					}
 					if (selected != nullptr) {
-						setDownCarriedPackage(entity, inventory, position, *selected);
+						setDownCarriedPackage(entity, inventory, location.point, *selected);
 						putOrderDown(entity, task, *selected);
 					}
 
@@ -827,7 +834,7 @@ namespace ecs {
 					task.timeSinceEvaluation = 0.0F;
 					const bool idles = selected == nullptr || selected->tier == m_rungs.idle;
 					if (selected != nullptr) {
-						startChainOption(entity, task, movementTarget, *selected, position, memory, handedCargo);
+						startChainOption(entity, task, movementTarget, *selected, location.point, memory, handedCargo);
 					} else {
 						holdWithNoOption(task, movementTarget);
 						task.priorityTier = newTier; // Store the (tier, score) key for future comparisons
@@ -836,7 +843,7 @@ namespace ecs {
 					}
 					// Every idle outcome (an idle row's chain, or the hold with no option) lets go of an armful nobody wants.
 					if (idles) {
-						putDownUnwantedArmful(inventory, position, *trace);
+						putDownUnwantedArmful(inventory, location.point, *trace);
 					}
 
 					// A chain that did not start, or finished as it started, leaves no task to report.
@@ -848,8 +855,8 @@ namespace ecs {
 							task.reason.c_str(),
 							static_cast<int>(task.priorityTier) + 1, // tiers are counted from 1 at the top rung, as the task list shows them
 							task.priority,
-							task.targetPosition.x,
-							task.targetPosition.y
+							playFrameMeters(task.targetPosition).x,
+							playFrameMeters(task.targetPosition).y
 						);
 					}
 				}
@@ -966,7 +973,7 @@ namespace ecs {
 
 	AIDecisionSystem::ChainDecision AIDecisionSystem::buildDecisionTrace(
 		EntityID			  entity,
-		const Position&		  position,
+		world::WorldPoint	  position,
 		const NeedsComponent& needs,
 		const Memory&		  memory,
 		const Task&			  currentTask,
@@ -991,7 +998,8 @@ namespace ecs {
 		if (haveMesh) {
 			sourceReach.keep({.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, m_tick);
 		}
-		const geometry::nav::ComponentLabel hisLabel = haveMesh ? m_navSystem->componentAt(position.value) : geometry::nav::kNoComponent;
+		const geometry::nav::ComponentLabel hisLabel =
+			haveMesh ? m_navSystem->componentAt(playFrameMeters(position)) : geometry::nav::kNoComponent;
 		// Where a route to a target ends when he is connected to it (routeEndAt) is asked once a decision and kept in
 		// m_routeEnds (checkRow).
 		m_routeEnds.clear();
@@ -1099,12 +1107,12 @@ namespace ecs {
 		// ends (beside the placed obstacle it lies in, if it does); one the option already admitted
 		// (targetReachable), and one where he stands, aren't tested again. The route asked for the chosen option
 		// settles the rest. With no mesh nothing is known unreachable.
-		if (option.targetPosition.has_value() && !option.targetReachable && *option.targetPosition != decision.position.value) {
-			const glm::vec2 target = *option.targetPosition;
+		if (option.targetPosition.has_value() && !option.targetReachable && *option.targetPosition != decision.position) {
+			const world::WorldPoint target = *option.targetPosition;
 			// A verdict settles it before any route end is asked.
 			const bool takeable = !(decision.haveMesh && decision.sourceReach.hasVerdict(verdictKey(option.sourceKey, target))) &&
 								  (!decision.haveMesh ||
-								   routeEndFor(decision.position.value, decision.hisLabel, decision.agentRadius, target).has_value());
+								   routeEndFor(decision.position, decision.hisLabel, decision.agentRadius, target).has_value());
 			if (!takeable) {
 				option.status = OptionStatus::NoSource; // no known way: skip it rather than freeze on it
 				return RowCheck::Passed;
@@ -1122,7 +1130,7 @@ namespace ecs {
 		movementTarget.active = false;
 	}
 
-	void AIDecisionSystem::requestRoute(EntityID entity, Task& task, const Position& position, const Memory& memory,
+	void AIDecisionSystem::requestRoute(EntityID entity, Task& task, world::WorldPoint position, const Memory& memory,
 										MovementTarget& movementTarget, bool keepWalking) {
 		auto* navPath = world->getComponent<NavPath>(entity);
 		const bool walking = keepWalking && navPath != nullptr && !navPath->done() && movementTarget.active;
@@ -1145,21 +1153,26 @@ namespace ecs {
 		// side he can get to as he now believes. Nowhere to stand there is no way. Several sources' goals were
 		// found when they were chosen.
 		static_assert(StandPoints::kCapacity <= SourceChoices::kCapacity, "a target's stand points fit the goals");
-		std::array<glm::vec2, SourceChoices::kCapacity> goals{task.targetPosition};
+		// Nav asks and answers in the play frame until it takes points (step 11).
+		std::array<glm::vec2, SourceChoices::kCapacity> goals{playFrameMeters(task.targetPosition)};
 		std::size_t										   goalCount = 1;
 		// A stand point in a use area is picked again at every request: the region it was picked from may have shrunk.
-		const bool standChosen = task.obstructedTarget.has_value() && !task.standsInUseArea && !m_navSystem->isValidPosition(*task.obstructedTarget);
+		const bool standChosen = task.obstructedTarget.has_value() && !task.standsInUseArea &&
+								 !m_navSystem->isValidPosition(playFrameMeters(*task.obstructedTarget));
 		if (task.sourceChoices.empty() && !standChosen) {
-			const glm::vec2	  target = task.workTarget();
-			const StandPoints stands = standPointFor(target, position.value, radius, false);
+			const world::WorldPoint target = task.workTarget();
+			const StandPoints		stands = standPointFor(target, position, radius, false);
 			if (stands.empty()) {
 				failRoute(entity, task, memory, movementTarget, RouteFailure::NoStandPoint);
 				return;
 			}
-			task.obstructedTarget = stands[0] != target ? std::optional<glm::vec2>(target) : std::nullopt;
+			// Standing on the target itself keeps the target's own point, not its play-frame round trip.
+			const bool				onTarget = stands[0] == playFrameMeters(target);
+			const world::WorldPoint stand	 = onTarget ? target : playFramePoint(stands[0]);
+			task.obstructedTarget = onTarget ? std::nullopt : std::optional<world::WorldPoint>(target);
 			task.standsInUseArea  = itemUsedAt(*world, target) != nullptr;
-			task.targetPosition	  = stands[0];
-			movementTarget.target = playFramePoint(stands[0]);
+			task.targetPosition	  = stand;
+			movementTarget.target = stand;
 			goalCount			  = stands.size();
 			for (std::size_t index = 0; index < goalCount; ++index) {
 				goals[index] = stands[index];
@@ -1172,10 +1185,10 @@ namespace ecs {
 		if (!task.sourceChoices.empty()) {
 			goalCount = task.sourceChoices.size();
 			for (std::uint8_t index = 0; index < task.sourceChoices.size(); ++index) {
-				goals[index] = task.sourceChoices[index].goal;
+				goals[index] = playFrameMeters(task.sourceChoices[index].goal);
 			}
 		}
-		task.routeTicket		= m_navSystem->requestRoute(position.value, std::span<const glm::vec2>(goals.data(), goalCount), radius, belief);
+		task.routeTicket = m_navSystem->requestRoute(playFrameMeters(position), std::span<const glm::vec2>(goals.data(), goalCount), radius, belief);
 		task.routeGoal			= task.targetPosition;
 		task.routeBeliefVersion = memory.beliefVersion;
 		task.routeWaitTicks		= 0;
@@ -1188,7 +1201,7 @@ namespace ecs {
 		takeRouteAnswer(entity, task, position, memory, movementTarget);
 	}
 
-	void AIDecisionSystem::takeRouteAnswer(EntityID entity, Task& task, const Position& position, const Memory& memory,
+	void AIDecisionSystem::takeRouteAnswer(EntityID entity, Task& task, world::WorldPoint position, const Memory& memory,
 										   MovementTarget& movementTarget) {
 		if (task.routeTicket == 0 || m_navSystem == nullptr) {
 			return;
@@ -1235,7 +1248,7 @@ namespace ecs {
 							task.clear();
 							return;
 						}
-						movementTarget.target = playFramePoint(task.targetPosition);
+						movementTarget.target = task.targetPosition;
 						if (m_claimsBuilt) {
 							m_claims.append(entity, task);
 						}
@@ -1243,17 +1256,22 @@ namespace ecs {
 					task.sourceChoices.clear();
 				} else if (answer->goalIndex > 0 && !answer->waypoints.empty()) {
 					// Of the stand points either side of a target in a wall, the one the route reached.
-					task.targetPosition	  = answer->waypoints.back();
-					movementTarget.target = playFramePoint(task.targetPosition);
+					task.targetPosition	  = playFramePoint(answer->waypoints.back());
+					movementTarget.target = task.targetPosition;
+				}
+				std::vector<world::WorldPoint> waypoints;
+				waypoints.reserve(answer->waypoints.size());
+				for (const glm::vec2 waypoint : answer->waypoints) {
+					waypoints.push_back(playFramePoint(waypoint));
 				}
 				NavPath route;
-				route.setPlayFrameWaypoints(joinRoute(std::move(answer->waypoints), position.value));
+				route.waypoints			 = joinRoute(std::move(waypoints), position);
 				route.current			 = route.waypoints.size() >= 2 ? 1 : 0;
 				route.valid				 = true;
 				route.builtBeliefVersion = task.routeBeliefVersion;
 				route.builtNavVersion	 = m_navSystem->generation();
 				LOG_DEBUG(Engine, "[Nav] Entity %llu: route to (%.2f, %.2f), %zu waypoints", static_cast<unsigned long long>(entity),
-						  task.targetPosition.x, task.targetPosition.y, route.waypoints.size());
+						  playFrameMeters(task.targetPosition).x, playFrameMeters(task.targetPosition).y, route.waypoints.size());
 				if (navPath != nullptr) {
 					*navPath = std::move(route);
 				} else {
@@ -1300,38 +1318,44 @@ namespace ecs {
 		return m_navSystem->awaitedGroundEpoch() != task.routeAskedGroundEpoch && m_elapsedTime - task.routeAskedAt >= kReEvalInterval;
 	}
 
-	StandPoints AIDecisionSystem::standPointFor(glm::vec2 target, glm::vec2 from, float radius, bool placedTarget) const {
-		StandPoints stands;
+	StandPoints AIDecisionSystem::standPointFor(world::WorldPoint target, world::WorldPoint from, float radius, bool placedTarget) const {
+		// Nav's stand points are play-frame floats until it takes points (step 11).
+		const glm::vec2 targetMeters = playFrameMeters(target);
+		const glm::vec2 fromMeters	 = playFrameMeters(from);
+		StandPoints		stands;
 		// An item used from its use areas: its stand point on his component (rotatable-placed-items 12).
 		if (m_navSystem != nullptr) {
 			if (const PlacedItemIndex::Entry* item = itemUsedAt(*world, target)) {
-				if (const std::optional<glm::vec2> stand = standPointIn(*m_navSystem, item->standing, from, m_navSystem->componentAt(from))) {
+				if (const std::optional<glm::vec2> stand =
+						standPointIn(*m_navSystem, item->standing, fromMeters, m_navSystem->componentAt(fromMeters))) {
 					stands.push(*stand);
 				}
 				return stands;
 			}
 		}
 		// Water and unmeshed ground are left to the route: off every face a mover may stand on (isOnMesh).
-		if (m_navSystem == nullptr || (!placedTarget && !m_navSystem->isOnMesh(target))) {
-			stands.push(target);
+		if (m_navSystem == nullptr || (!placedTarget && !m_navSystem->isOnMesh(targetMeters))) {
+			stands.push(targetMeters);
 			return stands;
 		}
-		return m_navSystem->standPointsBeside(target, from, radius);
+		return m_navSystem->standPointsBeside(targetMeters, fromMeters, radius);
 	}
 
-	std::optional<glm::vec2>
-	AIDecisionSystem::askRouteEnd(glm::vec2 from, geometry::nav::ComponentLabel his, float radius, glm::vec2 target) const {
-		return routeEndAt(*m_navSystem, itemUsedAt(*world, target), from, his, radius, target);
+	std::optional<world::WorldPoint>
+	AIDecisionSystem::askRouteEnd(world::WorldPoint from, geometry::nav::ComponentLabel his, float radius, world::WorldPoint target) const {
+		const std::optional<glm::vec2> end =
+			routeEndAt(*m_navSystem, itemUsedAt(*world, target), playFrameMeters(from), his, radius, playFrameMeters(target));
+		return end.has_value() ? std::optional<world::WorldPoint>(playFramePoint(*end)) : std::nullopt;
 	}
 
-	std::optional<glm::vec2>
-	AIDecisionSystem::routeEndFor(glm::vec2 from, geometry::nav::ComponentLabel his, float radius, glm::vec2 target) {
+	std::optional<world::WorldPoint>
+	AIDecisionSystem::routeEndFor(world::WorldPoint from, geometry::nav::ComponentLabel his, float radius, world::WorldPoint target) {
 		for (const auto& [asked, end] : m_routeEnds) {
 			if (asked == target) {
 				return end;
 			}
 		}
-		const std::optional<glm::vec2> end = askRouteEnd(from, his, radius, target);
+		const std::optional<world::WorldPoint> end = askRouteEnd(from, his, radius, target);
 		m_routeEnds.emplace_back(target, end);
 		return end;
 	}
@@ -1411,7 +1435,7 @@ namespace ecs {
 		task.sourceChoices.clear();
 		setNavState(entity, task, NavState::CantFindWayTo);
 		LOG_DEBUG(Engine, "[Nav] Entity %llu: no known way to (%.2f, %.2f), stopping", static_cast<unsigned long long>(entity),
-				  task.targetPosition.x, task.targetPosition.y);
+				  playFrameMeters(task.targetPosition).x, playFrameMeters(task.targetPosition).y);
 	}
 
 	void AIDecisionSystem::dropRoute(Task& task) {
@@ -1470,8 +1494,8 @@ namespace ecs {
 	void AIDecisionSystem::handleChainInterruption(
 		EntityID		entity,
 		Task&			task,
-		Inventory&		inventory,
-		const Position& position,
+		Inventory&		  inventory,
+		world::WorldPoint position,
 		const EvaluatedOption& selected
 	) {
 		// The goods a work chain carries for its root.
@@ -1556,7 +1580,7 @@ namespace ecs {
 					break;
 				}
 				if (dropped->quantity > 0) {
-					ecs::storeOrDrop(*world, dropped->defName, dropped->quantity, position.value, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
+					ecs::storeOrDrop(*world, dropped->defName, dropped->quantity, playFrameMeters(position), onDropResource, [this](EntityID container) { storageContainerChanged(container); });
 					// Units of an item are alike, so what went to the ground counts as the task's cargo first, up to
 					// the cargo its claims carry and no further: the claims shrink by that much, so the task's end
 					// does not note those units as abandoned and set down as many again from what was his own, and
@@ -1572,11 +1596,12 @@ namespace ecs {
 			return;
 		}
 		// With nowhere to set goods down the notes stay on the task.
-		const auto* standing = world->getComponent<Position>(entity);
+		const auto* standing = world->getComponent<Location>(entity);
 		if (standing == nullptr) {
 			return;
 		}
-		const glm::vec2 position = standing->value;
+		// Storage within reach and the drop are read in the play frame until they take points.
+		const glm::vec2 position = playFrameMeters(standing->point);
 		// The list is taken off the task before it is walked: setting goods down calls out, and nothing it does may
 		// touch the list being walked.
 		const std::vector<AbandonedCargo> abandoned = std::exchange(task.abandoned, {});
@@ -1602,7 +1627,7 @@ namespace ecs {
 		}
 	}
 
-	void AIDecisionSystem::setDownCarriedPackage(EntityID entity, Inventory& inventory, const Position& position, const EvaluatedOption& selected) {
+	void AIDecisionSystem::setDownCarriedPackage(EntityID entity, Inventory& inventory, world::WorldPoint position, const EvaluatedOption& selected) {
 		if (!inventory.carryingPackagedEntity.has_value()) {
 			return;
 		}
@@ -1619,7 +1644,8 @@ namespace ecs {
 		// Set down as the packaged item it is, where he stands or on the nearest valid ground off a site:
 		// the placement, once offered again, picks it up from there.
 		const auto		packaged = static_cast<EntityID>(carried);
-		const glm::vec2 setDownAt = onSetDownSpot ? onSetDownSpot(position.value) : position.value;
+		const glm::vec2 standing  = playFrameMeters(position);
+		const glm::vec2 setDownAt = onSetDownSpot ? onSetDownSpot(standing) : standing;
 		if (world->hasComponent<Position>(packaged)) {
 			setPosition(*world, packaged, setDownAt);
 			storageChanged();
@@ -1636,7 +1662,7 @@ namespace ecs {
 		);
 	}
 
-	void AIDecisionSystem::putDownUnwantedArmful(Inventory& inventory, const Position& position, const DecisionTrace& trace) {
+	void AIDecisionSystem::putDownUnwantedArmful(Inventory& inventory, world::WorldPoint position, const DecisionTrace& trace) {
 		if (inventory.carryingPackagedEntity.has_value() || !inventory.leftHand.has_value() ||
 			!ecs::itemIsTwoHand(m_registry, inventory.leftHand->defName)) {
 			return;
@@ -1654,7 +1680,8 @@ namespace ecs {
 		}
 		const auto dropped = inventory.putDown(name);
 		if (dropped.has_value() && dropped->quantity > 0 && onDropResource) {
-			onDropResource(dropped->defName, position.value.x, position.value.y, dropped->quantity, position.value);
+			const glm::vec2 standing = playFrameMeters(position);
+			onDropResource(dropped->defName, standing.x, standing.y, dropped->quantity, standing);
 			LOG_DEBUG(Engine, "[AI] Put down %u x %s nobody wants", dropped->quantity, dropped->defName.c_str());
 		}
 	}
@@ -1735,10 +1762,10 @@ namespace ecs {
 	}
 
 	std::optional<glm::vec2> AIDecisionSystem::issuePlayerMoveOrder(EntityID entity, glm::vec2 worldGoal) {
-		auto* position = world->getComponent<Position>(entity);
+		auto* location = world->getComponent<Location>(entity);
 		auto* task = world->getComponent<Task>(entity);
 		auto* movementTarget = world->getComponent<MovementTarget>(entity);
-		if (position == nullptr || task == nullptr || movementTarget == nullptr) {
+		if (location == nullptr || task == nullptr || movementTarget == nullptr) {
 			return std::nullopt;
 		}
 
@@ -1765,16 +1792,17 @@ namespace ecs {
 		task->clear();
 		task->state = TaskState::Moving;
 		task->navState = NavState::Traveling;
-		task->targetPosition = goal;
+		// The pointer and the dev verbs hand the goal over in the play frame until they give points (steps 6 and 9).
+		task->targetPosition = playFramePoint(goal);
 		task->timeSinceEvaluation = 0.0F;
-		movementTarget->target = playFramePoint(goal);
+		movementTarget->target = task->targetPosition;
 		movementTarget->active = true;
 
 		if (const Memory* memory = world->getComponent<Memory>(entity)) {
 			// The answer is applied by update() ahead of the control gate, like any AI route. No known
 			// way shows "can't get there" and waits for the player to re-click (the control gate skips
 			// re-eval); a start in ground on its way waits and asks again once it lands.
-			requestRoute(entity, *task, *position, *memory, *movementTarget, false);
+			requestRoute(entity, *task, location->point, *memory, *movementTarget, false);
 		}
 		return goal;
 	}

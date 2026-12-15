@@ -99,8 +99,8 @@ TEST(MemoryComponent, EvictsOldestRespectingTouch) {
 
 	// Overflow by one: evicts the second-oldest (index 1), not the touched index 0.
 	EXPECT_TRUE(m.rememberWorldEntity({-10.0F, 0.0F}, kDefId, kMask));
-	EXPECT_TRUE(m.knowsWorldEntity(posFor(0), kDefId));
-	EXPECT_FALSE(m.knowsWorldEntity(posFor(1), kDefId));
+	EXPECT_TRUE(m.knowsWorldEntity(ecs::playFramePoint(posFor(0)), kDefId));
+	EXPECT_FALSE(m.knowsWorldEntity(ecs::playFramePoint(posFor(1)), kDefId));
 	EXPECT_EQ(m.worldEntityCount(), ecs::Memory::kMaxWorldEntities);
 }
 
@@ -123,10 +123,10 @@ TEST(MemoryComponent, SlotRecycleKeepsEvictionOrder) {
 	// recycled entry.
 	EXPECT_TRUE(m.rememberWorldEntity({-10.0F, 0.0F}, kDefId, kMask));
 	EXPECT_TRUE(m.rememberWorldEntity({-20.0F, 0.0F}, kDefId, kMask));
-	EXPECT_FALSE(m.knowsWorldEntity(posFor(0), kDefId));
-	EXPECT_FALSE(m.knowsWorldEntity(posFor(1), kDefId));
-	EXPECT_TRUE(m.knowsWorldEntity(posFor(2), kDefId));
-	EXPECT_TRUE(m.knowsWorldEntity(posFor(5), kDefId));
+	EXPECT_FALSE(m.knowsWorldEntity(ecs::playFramePoint(posFor(0)), kDefId));
+	EXPECT_FALSE(m.knowsWorldEntity(ecs::playFramePoint(posFor(1)), kDefId));
+	EXPECT_TRUE(m.knowsWorldEntity(ecs::playFramePoint(posFor(2)), kDefId));
+	EXPECT_TRUE(m.knowsWorldEntity(ecs::playFramePoint(posFor(5)), kDefId));
 	EXPECT_EQ(m.worldEntityCount(), ecs::Memory::kMaxWorldEntities);
 }
 
@@ -190,8 +190,7 @@ namespace {
 				if (entity == nullptr || entity->defNameId != defNameId || entity->defSlot != slot) {
 					return "def " + std::to_string(defNameId) + " key slot " + std::to_string(slot);
 				}
-				const ecs::MemoryCell* cell =
-					remembered.cellAt(ecs::memoryCellCoordinate(entity->position.x), ecs::memoryCellCoordinate(entity->position.y));
+				const ecs::MemoryCell* cell = remembered.cellAt(ecs::memoryCellOf(entity->position));
 				if (cell == nullptr || entity->cellSlot >= cell->keys.size() || cell->keys[entity->cellSlot] != remembered.keys[slot]) {
 					return "def " + std::to_string(defNameId) + " key " + std::to_string(slot) + " is not in its cell";
 				}
@@ -203,10 +202,9 @@ namespace {
 			std::size_t filed = 0;
 			for (const ecs::MemoryCell& cell : remembered.cells) {
 				filed += cell.keys.size();
-				const bool withinBounds = cell.x >= remembered.minCellX && cell.x <= remembered.maxCellX && cell.y >= remembered.minCellY &&
-										  cell.y <= remembered.maxCellY;
-				if (cell.keys.empty() || remembered.cellAt(cell.x, cell.y) != &cell || !withinBounds) {
-					return "def " + std::to_string(defNameId) + " cell (" + std::to_string(cell.x) + ", " + std::to_string(cell.y) + ")";
+				if (cell.keys.empty() || remembered.cellAt(cell.cell) != &cell) {
+					return "def " + std::to_string(defNameId) + " cell (" + std::to_string(cell.cell.column) + ", " + std::to_string(cell.cell.row) +
+						   ")";
 				}
 			}
 			if (filed != remembered.keys.size() || remembered.cellIndex.size() != remembered.cells.size()) {
@@ -262,14 +260,13 @@ namespace {
 			for (size_t index = 0; index < remembered.cells.size(); ++index) {
 				const ecs::MemoryCell& cell = remembered.cells[index];
 				EXPECT_FALSE(cell.keys.empty()) << "an empty cell is kept";
-				EXPECT_EQ(remembered.cellAt(cell.x, cell.y), &cell);
+				EXPECT_EQ(remembered.cellAt(cell.cell), &cell);
 				filed += cell.keys.size();
 				for (size_t slot = 0; slot < cell.keys.size(); ++slot) {
 					const ecs::KnownWorldEntity* entity = m.getWorldEntity(cell.keys[slot]);
 					ASSERT_NE(entity, nullptr) << "def " << defNameId << " files a forgotten key";
 					EXPECT_EQ(entity->cellSlot, slot);
-					EXPECT_EQ(ecs::memoryCellCoordinate(entity->position.x), cell.x);
-					EXPECT_EQ(ecs::memoryCellCoordinate(entity->position.y), cell.y);
+					EXPECT_EQ(ecs::memoryCellOf(entity->position), cell.cell);
 				}
 			}
 			for (size_t capability = 0; capability < ecs::Memory::kCapabilityTypeCount; ++capability) {

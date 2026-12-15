@@ -133,11 +133,11 @@ namespace ecs::test {
 		for (EntityID pile : {first, second}) {
 			world.addComponent<ResourceStack>(pile, ResourceStack{.quantity = 3});
 		}
-		index.add(second, 7, at);
-		index.add(first, 7, at);
-		EXPECT_EQ(index.find(world, 7, at), std::min(first, second));
+		index.add(second, 7, ecs::playFramePoint(at));
+		index.add(first, 7, ecs::playFramePoint(at));
+		EXPECT_EQ(index.find(world, 7, ecs::playFramePoint(at)), std::min(first, second));
 		world.getComponent<ResourceStack>(std::min(first, second))->quantity = 0;
-		EXPECT_EQ(index.find(world, 7, at), std::max(first, second)) << "a drained pile doesn't hide the live one";
+		EXPECT_EQ(index.find(world, 7, ecs::playFramePoint(at)), std::max(first, second)) << "a drained pile doesn't hide the live one";
 	}
 
 	TEST(WorldSourceNoClockTest, CuttingWithoutAClockAborts) {

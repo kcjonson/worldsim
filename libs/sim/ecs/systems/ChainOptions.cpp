@@ -36,6 +36,7 @@
 #include "../components/Structure.h"
 #include "../components/StructureBlueprint.h"
 #include "../components/Traits.h"
+#include "../components/Location.h"
 #include "../components/Transform.h"
 #include "../components/WorkQueue.h"
 
@@ -128,7 +129,7 @@ namespace ecs {
 				case ChainTarget::Kind::None:
 					break;
 			}
-			return hashWorldEntity(target.position, 0);
+			return placeKey(target.position, 0);
 		}
 
 		/// A refusal on a place other than a builder spot refuses the chain any place: places are drawn or picked afresh.
@@ -319,13 +320,14 @@ namespace ecs {
 			target.kind = goal.destinationEntity != kInvalidEntity ? ChainTarget::Kind::Entity : ChainTarget::Kind::Place;
 			target.entity = goal.destinationEntity;
 			target.defNameId = goal.destinationDefNameId;
-			target.position = goal.destinationPosition;
-			target.goal = goal.destinationPosition;
+			// The goals keep their places in the play frame until the goal registry takes points.
+			target.position = playFramePoint(goal.destinationPosition);
+			target.goal = target.position;
 			return target;
 		}
 
 		/// A place as a chain target.
-		[[nodiscard]] ChainTarget placeAt(glm::vec2 at) {
+		[[nodiscard]] ChainTarget placeAt(world::WorldPoint at) {
 			ChainTarget target;
 			target.kind = ChainTarget::Kind::Place;
 			target.position = at;
@@ -352,7 +354,7 @@ namespace ecs {
 				case ChainTarget::Kind::Entity:
 					return first.entity == second.entity;
 				case ChainTarget::Kind::Place: {
-					const float apart = glm::distance(first.position, second.position);
+					const float apart = metersApart(first.position, second.position);
 					if (first.claimKind != second.claimKind) {
 						return false;
 					}
@@ -501,7 +503,7 @@ namespace ecs {
 		queries::QueryGoal query{
 			.goalId = goal.id,
 			.destination = goal.destinationEntity,
-			.destinationPosition = goal.destinationPosition,
+			.destinationPosition = playFramePoint(goal.destinationPosition),
 			.item = item,
 			.builderSpots = goal.builderSpots,
 			.outline = foundation != nullptr ? &foundation->ring : nullptr,
@@ -523,12 +525,12 @@ namespace ecs {
 		containers.clear();
 		uint64_t   stamp = 0xCBF29CE484222325ULL;
 		const auto mix = [&stamp](uint64_t value) { stamp = (stamp ^ value) * 0x100000001B3ULL; };
-		for (auto [container, config, store, at, appearance] : world.view<StorageConfiguration, Inventory, Position, Appearance>()) {
+		for (auto [container, config, store, at, appearance] : world.view<StorageConfiguration, Inventory, Location, Appearance>()) {
 			if (store.items.empty() || !knowledge.knows(world, registry, container)) {
 				continue;
 			}
 			// One name lookup for the storage container, one for each kind of item it holds.
-			const uint64_t key = hashWorldEntity(at.value, registry.getDefNameId(appearance.defName));
+			const PlaceKey key = placeKey(at.point, registry.getDefNameId(appearance.defName));
 			const bool	   packaged = world.hasComponent<Packaged>(container);
 			const bool	   noRoom = nowhereToStand(world, container);
 			const size_t   first = containers.size();
@@ -545,7 +547,7 @@ namespace ecs {
 				containers.push_back({
 					.storageContainer = container,
 					.key = key,
-					.position = at.value,
+					.position = at.point,
 					.item = item,
 					.quantity = stack.quantity,
 					.priority = itemDef != nullptr ? static_cast<uint8_t>(config.getPriorityFor(itemDef->defName, itemDef->category)) : uint8_t{0},
@@ -1299,7 +1301,7 @@ namespace ecs {
 		}
 		LOG_INFO(
 			Engine, "[AI] Entity %llu: ordered %s at (%.1f, %.1f)", static_cast<unsigned long long>(colonist), library->orders[order.index].id.c_str(),
-			target.position.x, target.position.y
+			playFrameMeters(target.position).x, playFrameMeters(target.position).y
 		);
 		return OrderRefusal::None;
 	}
@@ -1354,7 +1356,7 @@ namespace ecs {
 		const GoalTask*	   goal = GoalTaskRegistry::Get().getGoal(task.chain.goal.goalId);
 		const ChainTarget& source = task.chain.source;
 		return goal == nullptr || !goal->clearFootprint.has_value() ||
-			   !goal->clearFootprint->blockedBy(m_registry, source.defNameId, source.position);
+			   !goal->clearFootprint->blockedBy(m_registry, source.defNameId, playFrameMeters(source.position));
 	}
 
 	bool AIDecisionSystem::runsGathering(const Task& task) const {
@@ -1570,11 +1572,11 @@ namespace ecs {
 			if (!package->targetPosition.has_value() || (package->beingCarried && !carriesThing)) {
 				return;
 			}
-			const auto* at = world->getComponent<Position>(goal.destinationEntity);
+			const auto* at = world->getComponent<Location>(goal.destinationEntity);
 			offer.target = destinationOf(goal);
-			offer.target.position = at != nullptr ? at->value : *package->targetPosition;
+			offer.target.position = at != nullptr ? at->point : playFramePoint(*package->targetPosition);
 			offer.target.goal = offer.target.position;
-			offer.destination = placeAt(*package->targetPosition);
+			offer.destination = placeAt(playFramePoint(*package->targetPosition));
 			offer.destination.turn = package->targetRotation;
 			offer.exactDestination = true;
 		} else {
@@ -1643,7 +1645,7 @@ namespace ecs {
 		// Its distance is the structure's own place's, wherever he stands to work it, as it stands before a source is found.
 		if (offer.workedAt.has_value()) {
 			option.targetPosition = offer.workedAt;
-			option.distanceToTarget = glm::distance(decision.position.value, *offer.workedAt);
+			option.distanceToTarget = metersApart(decision.position, *offer.workedAt);
 		}
 		if (resolved.skill != nullptr) {
 			const SkillBonus skill = SkillBonus::of(world->getComponent<Skills>(decision.entity), *resolved.skill);
@@ -1714,8 +1716,8 @@ namespace ecs {
 			held.targetReachable = false;
 			held.sourceKey = 0;
 			const bool trip = resolved.ranksByTrip && offered.destination.resolved();
-			held.distanceToTarget = glm::distance(decision.position.value, offered.heldAhead->position) +
-									(trip ? glm::distance(offered.heldAhead->position, offered.destination.position) : 0.0F);
+			held.distanceToTarget = metersApart(decision.position, offered.heldAhead->position) +
+									(trip ? metersApart(offered.heldAhead->position, offered.destination.position) : 0.0F);
 			return held;
 		};
 		if (chainOffers.back().noPileFits) {
@@ -1762,7 +1764,7 @@ namespace ecs {
 		const ChainDecision& decision, ChainOffer&& offer, EvaluatedOption& option, const GoalTask& goal, DecisionTrace& trace
 	) {
 		const EntityID			   station = goal.destinationEntity;
-		const CraftStationReading& reading = craftStationReading(station, goal.destinationPosition);
+		const CraftStationReading& reading = craftStationReading(station, playFramePoint(goal.destinationPosition));
 		if (reading.state == CraftStationReading::State::NoCraft) {
 			return;
 		}
@@ -1771,7 +1773,7 @@ namespace ecs {
 		const auto waits = [&](const WorkChains::Text& text) {
 			option.status = OptionStatus::NoSource;
 			option.targetPosition = reading.position;
-			option.distanceToTarget = glm::distance(decision.position.value, reading.position);
+			option.distanceToTarget = metersApart(decision.position, reading.position);
 			readAs(option, text);
 			fileChainOffer(std::move(offer), option, goal.id);
 			trace.options.push_back(option);
@@ -1787,7 +1789,7 @@ namespace ecs {
 		offerChain(decision, std::move(offer), option, goal.id, trace);
 	}
 
-	const AIDecisionSystem::CraftStationReading& AIDecisionSystem::craftStationReading(EntityID station, glm::vec2 goalPosition) {
+	const AIDecisionSystem::CraftStationReading& AIDecisionSystem::craftStationReading(EntityID station, world::WorldPoint goalPosition) {
 		for (const auto& [read, reading] : m_craftStations) {
 			if (read == station) {
 				return reading;
@@ -1800,8 +1802,8 @@ namespace ecs {
 		const CraftingJob*		 job = queue != nullptr ? queue->getNextJob() : nullptr;
 		const assets::RecipeDef* recipe = job != nullptr ? m_recipeRegistry.getRecipe(job->recipeDefName) : nullptr;
 		if (recipe != nullptr) {
-			const auto* at = world->getComponent<Position>(station);
-			reading.position = at != nullptr ? at->value : goalPosition;
+			const auto* at = world->getComponent<Location>(station);
+			reading.position = at != nullptr ? at->point : goalPosition;
 			// No room on seen ground, but maybe on ground nobody has seen.
 			const auto* placed = world->tryGetSystem<PlacedItemSystem>();
 			const auto* item = placed != nullptr ? placed->items().find(station) : nullptr;
@@ -1855,13 +1857,13 @@ namespace ecs {
 		offer.goal.quantity = planned;
 	}
 
-	std::optional<glm::vec2> AIDecisionSystem::chainRouteEnd(const ChainDecision& decision, const ChainTarget& target) {
+	std::optional<world::WorldPoint> AIDecisionSystem::chainRouteEnd(const ChainDecision& decision, const ChainTarget& target) {
 		const bool	   keyed = target.kind == ChainTarget::Kind::Thing || target.kind == ChainTarget::Kind::StorageContainer;
-		const uint64_t verdict = keyed ? target.key : hashWorldEntity(target.position, 0);
+		const PlaceKey verdict = keyed ? target.key : placeKey(target.position, 0);
 		if (decision.haveMesh && decision.sourceReach.hasVerdict(verdict)) {
 			return std::nullopt;
 		}
-		const glm::vec2 here = decision.position.value;
+		const world::WorldPoint here = decision.position;
 		if (!decision.haveMesh || target.position == here) {
 			return target.position;
 		}
@@ -1882,7 +1884,7 @@ namespace ecs {
 		queries::QueryRequest request;
 		request.query = query;
 		request.creature = decision.entity;
-		request.position = decision.position.value;
+		request.position = decision.position;
 		request.agentRadius = decision.agentRadius;
 		request.memory = &decision.memory;
 		request.reach = &decision.sourceReach;
@@ -1985,7 +1987,7 @@ namespace ecs {
 		ChainTarget						first;
 		if (reached.go == nullptr) {
 			// A chain that acts before it walks acts where the creature stands.
-			first = placeAt(decision.position.value);
+			first = placeAt(decision.position);
 		} else if (reached.go->to == assets::StepTarget::Target) {
 			first = offer.target;
 		} else if (reached.go->to == assets::StepTarget::Destination) {
@@ -2146,22 +2148,24 @@ namespace ecs {
 		// any target there. Its distance is its own place's.
 		const bool structure = first.kind == ChainTarget::Kind::Entity && first.entity != kInvalidEntity && world->isAlive(first.entity) &&
 							   world->hasComponent<StructureBlueprint>(first.entity);
-		std::optional<glm::vec2> structurePlace;
+		std::optional<world::WorldPoint> structurePlace;
 		if (structure && decision.haveMesh) {
 			structurePlace = first.position;
 			option.targetPosition = first.position;
-			option.distanceToTarget = glm::distance(decision.position.value, first.position);
-			const std::optional<glm::vec2> stand = m_navSystem->nearestPathablePoint(first.position);
-			if (!stand.has_value()) {
+			option.distanceToTarget = metersApart(decision.position, first.position);
+			// Nav answers in the play frame until it takes points (step 11).
+			const std::optional<glm::vec2> standMeters = m_navSystem->nearestPathablePoint(playFrameMeters(first.position));
+			if (!standMeters.has_value()) {
 				return;
 			}
-			first.position = *stand;
-			first.goal = *stand;
+			const world::WorldPoint stand = playFramePoint(*standMeters);
+			first.position = stand;
+			first.goal = stand;
 			ChainTarget& walked = reached.go == nullptr || !reached.go->to || *reached.go->to == assets::StepTarget::Target ? offer.target
 								  : *reached.go->to == assets::StepTarget::Destination									  ? offer.destination
 																														  : offer.source;
-			walked.position = *stand;
-			walked.goal = *stand;
+			walked.position = stand;
+			walked.goal = stand;
 		}
 		// A start of this option on this target failed a short while ago; a kept place is the running chain's own.
 		if (!keepsPlace && chainRefused(decision.entity, offer, first)) {
@@ -2182,7 +2186,7 @@ namespace ecs {
 				option.reservedBy = holder->colonist;
 				option.targetPosition = first.position;
 				option.targetDefNameId = first.defNameId;
-				option.distanceToTarget = glm::distance(decision.position.value, first.position);
+				option.distanceToTarget = metersApart(decision.position, first.position);
 				return;
 			}
 		}
@@ -2197,21 +2201,21 @@ namespace ecs {
 				option.stationInUse = true;
 				option.targetPosition = first.position;
 				option.targetDefNameId = first.defNameId;
-				option.distanceToTarget = glm::distance(decision.position.value, first.position);
+				option.distanceToTarget = metersApart(decision.position, first.position);
 				return;
 			}
 		}
 		// The first target and the destination are reach-tested at selection: no verdict, and joined to where he stands. A
 		// drawn place he walks to has its route already and was tested when it was drawn, so a walking wander's decision,
 		// every frame, asks nav nothing.
-		const std::optional<glm::vec2> end = keepsPlace && offer.drawsPlace ? std::optional(first.goal) : chainRouteEnd(decision, first);
+		const std::optional<world::WorldPoint> end = keepsPlace && offer.drawsPlace ? std::optional(first.goal) : chainRouteEnd(decision, first);
 		if (!end.has_value()) {
 			return;
 		}
 		// A destination nothing walks to (a structure worked from a spot beside it) is not tested.
 		const bool walksToDestination = !offer.work.valid() || workChains[offer.work.index].walksToDestination;
 		if (walksToDestination && offer.destination.resolved() &&
-			!destinationReachable(offer.destination.position, first.position, [&](glm::vec2) {
+			!destinationReachable(offer.destination.position, first.position, [&](world::WorldPoint) {
 				return chainRouteEnd(decision, offer.destination).has_value();
 			})) {
 			return;
@@ -2223,18 +2227,18 @@ namespace ecs {
 		option.targetDefNameId = first.defNameId;
 		option.sourceKey = first.kind == ChainTarget::Kind::Thing || first.kind == ChainTarget::Kind::StorageContainer ? first.key : 0U;
 		option.targetIsPlace = first.kind == ChainTarget::Kind::Place;
-		option.distanceToTarget = glm::distance(decision.position.value, offer.workedAt.value_or(structurePlace.value_or(first.position)));
+		option.distanceToTarget = metersApart(decision.position, offer.workedAt.value_or(structurePlace.value_or(first.position)));
 		// Work whose source query ranks its sources by the whole trip, to the source and on to the goal's destination, and
 		// which walks first to that source, is as far as that whole trip.
 		if (offer.work.valid() && workChains[offer.work.index].ranksByTrip && reached.go != nullptr &&
 			reached.go->to == assets::StepTarget::Source && offer.destination.resolved()) {
-			option.distanceToTarget += glm::distance(first.position, offer.destination.position);
+			option.distanceToTarget += metersApart(first.position, offer.destination.position);
 		}
 	}
 
 	AIDecisionSystem::Arrival AIDecisionSystem::reconsiderOnArrival(EntityID entity) {
 		auto*		  task = world->getComponent<Task>(entity);
-		auto*		  position = world->getComponent<Position>(entity);
+		auto*		  position = world->getComponent<Location>(entity);
 		auto*		  needs = world->getComponent<NeedsComponent>(entity);
 		auto*		  memory = world->getComponent<Memory>(entity);
 		auto*		  inventory = world->getComponent<Inventory>(entity);
@@ -2252,7 +2256,7 @@ namespace ecs {
 		const bool	  haveMesh = m_navSystem != nullptr && m_navSystem->hasMesh();
 		ChainDecision decision{
 			.entity = entity,
-			.position = *position,
+			.position = position->point,
 			.needs = *needs,
 			.memory = *memory,
 			.currentTask = *task,
@@ -2260,7 +2264,7 @@ namespace ecs {
 			.sourceReach = *sourceReach,
 			.agentRadius = radius != nullptr ? radius->radiusMeters : 0.3F,
 			.haveMesh = haveMesh,
-			.hisLabel = haveMesh ? m_navSystem->componentAt(position->value) : geometry::nav::kNoComponent,
+			.hisLabel = haveMesh ? m_navSystem->componentAt(playFrameMeters(position->point)) : geometry::nav::kNoComponent,
 			.actions = actions,
 			.now = world->getSystem<TimeSystem>().simulationSeconds(),
 		};
@@ -2300,9 +2304,9 @@ namespace ecs {
 			const Task		  arrived = *task;
 			const std::size_t refusals = chainRefusals.size();
 			// Set down before the attempt, as any selection does; a failed one leaves it down, which only loses a carry.
-			setDownCarriedPackage(entity, *inventory, *position, *best);
+			setDownCarriedPackage(entity, *inventory, position->point, *best);
 			m_claims.retire(task->instanceId);
-			startChainOption(entity, *task, *movementTarget, *best, *position, *memory, std::nullopt);
+			startChainOption(entity, *task, *movementTarget, *best, position->point, *memory, std::nullopt);
 			if (chainRefusals.size() > refusals) {
 				*task = arrived;
 				chainRefusals.resize(refusals);
@@ -2323,7 +2327,7 @@ namespace ecs {
 		Task&							   task,
 		MovementTarget&					   movementTarget,
 		const EvaluatedOption&			   selected,
-		const Position&					   position,
+		world::WorldPoint				   position,
 		const Memory&					   memory,
 		const std::optional<SuspendedWork>& handedCargo
 	) {
@@ -2494,7 +2498,7 @@ namespace ecs {
 			return false;
 		}
 		task.targetPosition = choice.goal;
-		task.obstructedTarget = choice.goal != choice.target ? std::optional<glm::vec2>(choice.target) : std::nullopt;
+		task.obstructedTarget = choice.goal != choice.target ? std::optional<world::WorldPoint>(choice.target) : std::nullopt;
 		return true;
 	}
 

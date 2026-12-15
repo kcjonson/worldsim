@@ -142,7 +142,7 @@ namespace ecs::test {
 		hunger.threshold = 50.0F;
 		hunger.status = OptionStatus::Reserved;
 		hunger.reservedBy = alice;
-		hunger.targetPosition = glm::vec2{4.0F, 0.0F};
+		hunger.targetPosition = ecs::playFramePoint(glm::vec2{4.0F, 0.0F});
 		hunger.distanceToTarget = 4.0F;
 		EXPECT_EQ(describeOption(world, hunger), "Hunger at 40% (reserved by Alice)");
 		hunger.needValue = 5.0F;
@@ -164,7 +164,7 @@ namespace ecs::test {
 		hunger.needValue = 40.0F;
 		hunger.threshold = 50.0F;
 		hunger.status = OptionStatus::Available;
-		hunger.targetPosition = glm::vec2{12.0F, 0.0F};
+		hunger.targetPosition = ecs::playFramePoint(glm::vec2{12.0F, 0.0F});
 		hunger.distanceToTarget = 12.4F;
 		hunger.fromWhere = "harvest";
 		EXPECT_EQ(describeOption(world, hunger), "Hunger at 40% (12m away) (harvest)");
@@ -196,14 +196,14 @@ namespace ecs::test {
 		wash.needsServed = 1;
 		wash.status = OptionStatus::Available;
 		wash.targetDefNameId = assets::AssetRegistry::Get().getDefNameId("Flora_Bare");
-		wash.targetPosition = glm::vec2{20.0F, 0.0F};
+		wash.targetPosition = ecs::playFramePoint(glm::vec2{20.0F, 0.0F});
 		wash.distanceToTarget = 20.3F;
 		EXPECT_EQ(describeOption(world, wash), "Hygiene at 19% (20m away)");
 		wash.status = OptionStatus::NoSource;
 		wash.targetPosition.reset();
 		EXPECT_EQ(describeOption(world, wash), "Hygiene at 19% (no known source)");
 		wash.status = OptionStatus::Selected;
-		wash.targetPosition = glm::vec2{0.0F, 0.0F};
+		wash.targetPosition = ecs::playFramePoint(glm::vec2{0.0F, 0.0F});
 		wash.needValue = 10.0F;
 		wash.critical = true;
 		EXPECT_EQ(describeOption(world, wash), "Hygiene at 10% (critical)");
