@@ -584,6 +584,7 @@ namespace world_sim {
 		[[nodiscard]] glm::vec2				 playMeters(cedar::Vec2 frameMeters) const;
 		[[nodiscard]] std::vector<glm::vec2> playMeters(const std::vector<cedar::Vec2>& frameMeters) const;
 		[[nodiscard]] cedar::Vec2			 playMetersFloat(cedar::Vec2 frameMeters) const;
+		[[nodiscard]] std::vector<world::WorldPoint> worldPoints(const std::vector<cedar::Vec2>& frameMeters) const;
 		[[nodiscard]] cedar::Vec2			 screenOf(cedar::Vec2 frameMeters, int viewportWidth, int viewportHeight) const;
 		/// Takes the pointer's world point into the tool's frame, first moving the frame to the pointer's chunk when
 		/// no gesture holds it. Empty when a gesture holds a frame that does not reach the pointer.
