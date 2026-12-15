@@ -565,7 +565,7 @@ namespace worldview {
 	void InstancedEntityRenderer::emitAnimated(
 		const assets::PlacedEntity&		 entity,
 		const cedar::TessellatedMesh* mesh,
-		float camX, float camY, float scale, float halfViewW, float halfViewH,
+		glm::vec2 origin, const assets::RenderFrame& frame,
 		uint32_t& animVertexBase
 	) {
 		const auto& xforms = *entity.partTransforms;
@@ -583,10 +583,9 @@ namespace worldview {
 			}
 		}
 
-		const assets::InstanceTransform transform(entity.position, entity.rotation, entity.scale);
+		const assets::InstanceTransform transform(entity.position + origin, entity.rotation, entity.scale);
 		for (size_t i = 0; i < animVerts.size(); ++i) {
-			const glm::vec2 world = transform.toWorld({animVerts[i].x, animVerts[i].y});
-			animVertices.emplace_back((world.x - camX) * scale + halfViewW, (world.y - camY) * scale + halfViewH);
+			animVertices.push_back(frame.toScreen(transform.toWorld({animVerts[i].x, animVerts[i].y})));
 			if (hasMeshColors) {
 				const auto& mc = mesh->colors[i];
 				animColors.emplace_back(
@@ -627,9 +626,8 @@ namespace worldview {
 	void InstancedEntityRenderer::drawOutlinePieces(size_t first, size_t count, const assets::RenderContext& ctx) {
 		const SelectionOutline& outline = selectionOutline;
 		const cedar::Color color{outline.rgba.r, outline.rgba.g, outline.rgba.b, outline.rgba.a};
-		const auto				toScreen = [&](cedar::Vec2 point) {
-			 return ctx.camera.worldToScreen(point.x, point.y, ctx.viewportWidth, ctx.viewportHeight, ctx.pixelsPerMeter);
-		};
+		const glm::vec2			outlineOrigin = ctx.frame.origin(outline.origin);
+		const auto				toScreen = [&](cedar::Vec2 point) { return ctx.frame.toScreen(glm::vec2{point.x, point.y} + outlineOrigin); };
 		for (size_t index = first; index < first + count; ++index) {
 			const SelectionOutline::Piece& piece = outline.pieces[index];
 			for (const std::vector<cedar::Vec2>& line : piece.lines) {
@@ -670,13 +668,9 @@ namespace worldview {
 		// height (small rock/bush) is drawn by the baked path, so `items` can be empty while a
 		// selection outline still needs stroking; the loop no-ops and the trailing outline draw runs.
 
-		const float			   zoom = ctx.camera.zoom();
-		const float			   camX = ctx.camera.position().x;
-		const float			   camY = ctx.camera.position().y;
-		const float			   scale = ctx.pixelsPerMeter * zoom;
-		const float			   halfViewW = static_cast<float>(ctx.viewportWidth) * 0.5F;
-		const float			   halfViewH = static_cast<float>(ctx.viewportHeight) * 0.5F;
-		const cedar::Primitives::WorldCamera camera{.position = {camX, camY}, .zoom = zoom, .pixelsPerMeter = ctx.pixelsPerMeter};
+		const assets::RenderFrame&			 frame = ctx.frame;
+		const float							 scale = frame.scale();
+		const cedar::Primitives::WorldCamera camera = frame.camera();
 
 		++frameIndex;
 		animVertices.clear();
@@ -701,18 +695,19 @@ namespace worldview {
 		// has handed out, and every slot the walk can draw is below this bound.
 		const uint32_t		   slotBound = (assets::AssetRegistry::Get().templateCount() + 1) * static_cast<uint32_t>(assets::kMaxDetailLevels);
 		LevelStats			   levelStats{.screenPixelsPerMeter = scale};
-		const cedar::Vec2 screenOffset{halfViewW - (camX * scale), halfViewH - (camY * scale)};
+		const cedar::Vec2 screenOffset = frame.toScreen({0.0F, 0.0F});
 		// The strips' planner mesh ids go on from the template slots, and stripUprights bounds them: a layout numbers
 		// its every strip at its first strip in the stream, where a whole item of it is (the gather keeps or culls an
 		// item's strips together), and a wall graph numbers only the stretch of its strips the stream holds, never its
 		// whole cut. So the count grows only with the strips in view (rotatable-placed-items 9.2, walls-with-height 8.3).
-		planner.beginFrame(ctx.viewportWidth, ctx.viewportHeight, slotBound + stripUprights);
+		planner.beginFrame(frame.viewportWidth(), frame.viewportHeight(), slotBound + stripUprights);
 		uint32_t nextStripMesh = slotBound;
 		runCount = 0;
 
 		// The outline's pieces and their boxes on the screen, padded by the line's half width.
 		outlineAnchors.clear();
 		outlineBoxes.clear();
+		const cedar::Vec2 outlineOrigin = frame.origin(selectionOutline.origin);
 		if (selectionOutline.valid) {
 			const float pad = selectionOutline.widthPx * 0.5F;
 			for (const SelectionOutline::Piece& piece : selectionOutline.pieces) {
@@ -720,12 +715,12 @@ namespace worldview {
 							  .max = {std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest()}};
 				for (const std::vector<cedar::Vec2>& line : piece.lines) {
 					for (const cedar::Vec2& point : line) {
-						const cedar::Vec2 pixel = (point * scale) + screenOffset;
+						const cedar::Vec2 pixel = ((point + outlineOrigin) * scale) + screenOffset;
 						box.min = {std::min(box.min.x, pixel.x - pad), std::min(box.min.y, pixel.y - pad)};
 						box.max = {std::max(box.max.x, pixel.x + pad), std::max(box.max.y, pixel.y + pad)};
 					}
 				}
-				outlineAnchors.push_back(piece.anchorY);
+				outlineAnchors.push_back(piece.anchorY + outlineOrigin.y);
 				outlineBoxes.push_back(box);
 			}
 		}
@@ -777,7 +772,7 @@ namespace worldview {
 			for (const RunSpan& span : runSpans) {
 				Run& run = runs[closing[span.first]];
 				if (run.wallGraph != assets::kNotAWall) {
-					stats.uprightTriangles += walls.drawStrips(run.wallGraph, run.strip, span.count, camera);
+					stats.uprightTriangles += walls.drawStrips(run.wallGraph, run.strip, span.count, camera, run.wallOrigin);
 					stats.uprightDrawCalls++;
 					for (uint32_t i = 0; i < span.count; ++i) {
 						runs[closing[span.first + i]].instances.clear();
@@ -877,11 +872,11 @@ namespace worldview {
 					continue;
 				}
 				// The drawn view's own box: strokes held at a width in pixels reach further at a coarser level.
-				const cedar::Vec2 position{upright.position.x, upright.position.y};
+				const cedar::Vec2 position = item.position();
 				const cedar::Vec2 pixelMin = ((position + cedar::Vec2{strip->range.minX, strip->range.minY}) * scale) + screenOffset;
 				const cedar::Vec2 pixelMax = ((position + cedar::Vec2{strip->range.maxX, strip->range.maxY}) * scale) + screenOffset;
-				if (pixelMax.x < 0.0F || pixelMax.y < 0.0F || pixelMin.x > static_cast<float>(ctx.viewportWidth) ||
-					pixelMin.y > static_cast<float>(ctx.viewportHeight)) {
+				if (pixelMax.x < 0.0F || pixelMax.y < 0.0F || pixelMin.x > static_cast<float>(frame.viewportWidth()) ||
+					pixelMin.y > static_cast<float>(frame.viewportHeight())) {
 					continue; // a graph in view is drawn by the strips of it in view
 				}
 				const bool small = std::max(pixelMax.x - pixelMin.x, pixelMax.y - pixelMin.y) <= kUnorderedFootprintPixels;
@@ -904,6 +899,7 @@ namespace worldview {
 					run.wallGraph = upright.wallGraph;
 					run.wallChunk = strip->chunk;
 					run.strip = upright.strip;
+					run.wallOrigin = item.origin;
 				}
 				runs[runIndex].instances.emplace_back(position, 0.0F, 1.0F, cedar::Color{1.0F, 1.0F, 1.0F, 1.0F});
 				continue;
@@ -933,7 +929,7 @@ namespace worldview {
 				// Strip 0 has the item's least anchor, so it comes first of its strips, and the gather keeps or culls
 				// an item's strips together by its position: once an item.
 				if (upright.strip == 0) {
-					ItemViewIndex::noteItem(*settled, upright.position);
+					ItemViewIndex::noteItem(*settled, item.position());
 					if (settled->levelUse != kNoLevelUse) {
 						++levelStats.viewUses[settled->levelUse].instances;
 					}
@@ -944,13 +940,13 @@ namespace worldview {
 				}
 				// The drawn view's own box: after a view config change the old view draws until its replacement is up.
 				const assets::ViewStrip& box = viewSlots[settled->view].strips[upright.strip];
-				const cedar::Vec2	 position{upright.position.x, upright.position.y};
+				const cedar::Vec2	 position = item.position();
 				const cedar::Vec2	 pixelMin = ((position + cedar::Vec2{box.minX, box.minY}) * scale) + screenOffset;
 				const cedar::Vec2	 pixelMax = ((position + cedar::Vec2{box.maxX, box.maxY}) * scale) + screenOffset;
 				const bool				 small = std::max(pixelMax.x - pixelMin.x, pixelMax.y - pixelMin.y) <= kUnorderedFootprintPixels;
 				injectOutline(
 					item.anchorY, ScreenBox{.min = pixelMin, .max = pixelMax},
-					&layout == selectionOutline.itemLayout && upright.position == selectionOutline.itemPosition
+					&layout == selectionOutline.itemLayout && position == selectionOutline.itemPosition + outlineOrigin
 				);
 
 				flushAnim(); // draw any pending anim behind this strip
@@ -986,7 +982,7 @@ namespace worldview {
 				if (animVertexBase + static_cast<uint32_t>(templateMesh->vertices.size()) > 65535U) {
 					flushAnim();
 				}
-				emitAnimated(*upright.entity, templateMesh, camX, camY, scale, halfViewW, halfViewH, animVertexBase);
+				emitAnimated(*upright.entity, templateMesh, item.origin, frame, animVertexBase);
 				stats.entities++;
 				continue;
 			}
@@ -1003,7 +999,7 @@ namespace worldview {
 
 			// The shader places a vertex at position + rotate(vertex * scale), and the camera
 			// maps world to screen by scale and offset alone.
-			const cedar::Vec2 position{upright.position.x, upright.position.y};
+			const cedar::Vec2 position = item.position();
 			cedar::Vec2	   worldMin;
 			cedar::Vec2	   worldMax;
 			if (upright.rotation == 0.0F) {

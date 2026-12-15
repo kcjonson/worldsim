@@ -5,8 +5,7 @@
 
 namespace worldview {
 
-	EntityRenderer::EntityRenderer(float pixelsPerMeter)
-		: m_pixelsPerMeter(pixelsPerMeter) {}
+	EntityRenderer::EntityRenderer() = default;
 
 	EntityRenderer::~EntityRenderer() = default;
 
@@ -14,16 +13,21 @@ namespace worldview {
 		const assets::PlacementExecutor&				  executor,
 		const std::unordered_set<world::ChunkCoordinate>& processedChunks,
 		const std::vector<assets::PlacedEntity>&		  dynamicEntities,
+		world::ChunkCoordinate							  dynamicOrigin,
 		const assets::DrawBound&						  drawBound,
-		const world::WorldCamera&						  camera,
-		int												  viewportWidth,
-		int												  viewportHeight
+		const assets::RenderFrame&						  frame
 	) {
 		// Increment frame counter for LRU tracking, then freeze the per-frame
 		// inputs into one context shared by every render path.
 		frameCounter++;
-		assets::RenderContext ctx{
-			executor, processedChunks, &dynamicEntities, camera, viewportWidth, viewportHeight, m_pixelsPerMeter, frameCounter, drawBound
+		const assets::RenderContext ctx{
+			.executor = executor,
+			.processedChunks = processedChunks,
+			.dynamicEntities = &dynamicEntities,
+			.frame = frame,
+			.frameCounter = frameCounter,
+			.drawBound = drawBound,
+			.dynamicOrigin = frame.origin(dynamicOrigin),
 		};
 
 		// Canonical per-frame metrics: reset once, then each sub-renderer adds to it.
@@ -57,10 +61,7 @@ namespace worldview {
 		// submission order == depth order (larger anchorY drawn later / in front).
 		// The floors, the walls, and the uprights spend one upload budget.
 		const std::span<const std::span<const assets::Upright>> wallStrips = walls.beginFrame({
-			.camera = camera,
-			.viewportWidth = viewportWidth,
-			.viewportHeight = viewportHeight,
-			.pixelsPerMeter = m_pixelsPerMeter,
+			.frame = frame,
 			.uploads = uploads,
 		});
 		if (!floorsUploadFirst) {
@@ -107,12 +108,9 @@ namespace worldview {
 		});
 	}
 
-	void EntityRenderer::drawFloors(const ::world::WorldCamera& camera, int viewportWidth, int viewportHeight) {
+	void EntityRenderer::drawFloors(const assets::RenderFrame& frame) {
 		floors.draw({
-			.camera = camera,
-			.viewportWidth = viewportWidth,
-			.viewportHeight = viewportHeight,
-			.pixelsPerMeter = m_pixelsPerMeter,
+			.frame = frame,
 			.uploads = uploads,
 			.uploadsFirst = floorsUploadFirst,
 		});

@@ -57,6 +57,7 @@ add_library(assets
     assets/placement/PlacementExecutor.cpp
     assets/placement/BakedEntityMesh.cpp
     assets/placement/WorldDepthSort.cpp
+    assets/placement/RenderFrame.cpp
     assets/placement/FloraMeasure.cpp
     assets/placement/BiomeProvisions.cpp
     assets/placement/CanopyCover.cpp

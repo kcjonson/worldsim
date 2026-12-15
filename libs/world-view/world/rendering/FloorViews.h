@@ -21,7 +21,7 @@
 #include <construction/ConstructionWorld.h>
 #include <construction/FloorShape.h>
 #include <cedar/primitives/InstanceData.h>
-#include <world/camera/WorldCamera.h>
+#include <assets/placement/RenderFrame.h>
 
 #include <array>
 #include <cstddef>
@@ -51,10 +51,7 @@ namespace worldview {
 	inline constexpr std::uint32_t kFloorBuildVertexBudget = 16384;
 
 	struct FloorViewsDraw {
-		const world::WorldCamera& camera;
-		int						  viewportWidth = 0;
-		int						  viewportHeight = 0;
-		float					  pixelsPerMeter = 1.0F; // at zoom 1
+		const assets::RenderFrame& frame;
 		/// The frame's uploads of views from the builder, shared with the other renderers.
 		UploadBudget& uploads;
 		/// Whether the floors spend the budget in this draw, ahead of the renderers that draw after them. When false

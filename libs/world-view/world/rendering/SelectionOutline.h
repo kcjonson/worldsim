@@ -9,6 +9,7 @@
 
 #include <assets/ItemView.h>
 #include <cedar/math/Types.h>
+#include <world/chunk/ChunkCoordinate.h>
 
 #include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
@@ -27,6 +28,10 @@ namespace worldview {
 			float									   anchorY = 0.0F; // drawn just behind entities with a larger anchorY
 		};
 		std::vector<Piece> pieces; // ascending anchorY
+		/// The lines, the anchors, and itemPosition are metres from this chunk's corner: for an ECS entity the chunk
+		/// DynamicEntityRenderSystem measures from, so the keys equal its own bit for bit; for a placed entity the play
+		/// frame's zero, where the placed entities are, until they hand out points (world-coordinates.md 13, step 16).
+		world::ChunkCoordinate origin;
 		/// The outline draws behind its owner: each piece's anchorY is the owner's own depth key, exactly as the
 		/// renderer sorts the owner, and the piece draws before every upright at that key, the owner among them, so
 		/// the owner covers the inner half of the line. Set whenever the owner's def has a motion with clips, not

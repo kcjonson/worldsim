@@ -18,6 +18,7 @@
 #include <ecs/components/FacingDirection.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
+#include <ecs/components/Location.h>
 #include <ecs/components/Transform.h>
 #include <ecs/components/WorkQueue.h>
 #include <ecs/WorkingStation.h>
@@ -27,6 +28,7 @@
 #include <cedar/primitives/Primitives.h>
 #include <cedar/utils/Log.h>
 #include <world/chunk/ChunkCoordinate.h>
+#include <world/rendering/DynamicEntityRenderSystem.h>
 #include <world/rendering/PackagedLayout.h> // shared crate+item placement (no drift)
 #include <world/rendering/PileLayout.h>	   // shared loose-pile placement (no drift)
 #include <world/rendering/TemplateBounds.h>
@@ -914,7 +916,18 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 		return outline;
 	}
 
-	auto&		assetRegistry = assets::AssetRegistry::Get();
+	auto& assetRegistry = assets::AssetRegistry::Get();
+	// An ECS entity's outline is measured from the chunk DynamicEntityRenderSystem measures it from, read from its
+	// Location as that does, so its depth keys equal the renderer's bit for bit.
+	const auto* const			 renderSystem = ecsWorld->tryGetSystem<worldview::DynamicEntityRenderSystem>();
+	const world::ChunkCoordinate renderOrigin = renderSystem != nullptr ? renderSystem->renderDataOrigin() : world::ChunkCoordinate{};
+	const auto					 drawnPosition = [&](ecs::EntityID entity) -> std::optional<glm::vec2> {
+		const auto* location = ecsWorld->getComponent<ecs::Location>(entity);
+		if (location == nullptr) {
+			return std::nullopt;
+		}
+		return world::offset(world::WorldPoint(renderOrigin, glm::dvec2(0.0)), location->point);
+	};
 	// The entity's own depth key, exactly as the renderer sorts it, so the outline injects at the depth the
 	// entity draws (a silhouette's or a unioned ring's lowest point can differ from it).
 	float anchorY = 0.0F;
@@ -941,13 +954,14 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 		// Loose pile: every sprite of the shared pile layout at its instance
 		// transform, unioned into one outline around the heap as drawn. A drained (destroyed)
 		// pile -> invalid outline.
-		const auto* pos = ecsWorld->getComponent<ecs::Position>(pileSel->entityId);
-		const auto* appearance = ecsWorld->getComponent<ecs::Appearance>(pileSel->entityId);
-		const auto* stack = ecsWorld->getComponent<ecs::ResourceStack>(pileSel->entityId);
-		if (pos == nullptr || appearance == nullptr || stack == nullptr) {
+		outline.origin = renderOrigin;
+		const std::optional<glm::vec2> position = drawnPosition(pileSel->entityId);
+		const auto*					   appearance = ecsWorld->getComponent<ecs::Appearance>(pileSel->entityId);
+		const auto*					   stack = ecsWorld->getComponent<ecs::ResourceStack>(pileSel->entityId);
+		if (!position.has_value() || appearance == nullptr || stack == nullptr) {
 			return outline;
 		}
-		const worldview::PileLayout pile = pileLayoutFor(*appearance, stack->quantity, pos->value);
+		const worldview::PileLayout pile = pileLayoutFor(*appearance, stack->quantity, *position);
 		const auto*					sil = assetRegistry.getSilhouette(pile.sprites[0].templateId);
 		if (sil == nullptr || !sil->valid) {
 			return outline;
@@ -973,9 +987,10 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 			return outline; // construction / room / no selection: not entity-backed
 		}
 
-		const auto* pos = ecsWorld->getComponent<ecs::Position>(entityId);
-		const auto* appearance = ecsWorld->getComponent<ecs::Appearance>(entityId);
-		if (pos == nullptr || appearance == nullptr) {
+		outline.origin = renderOrigin;
+		const std::optional<glm::vec2> position = drawnPosition(entityId);
+		const auto*					   appearance = ecsWorld->getComponent<ecs::Appearance>(entityId);
+		if (!position.has_value() || appearance == nullptr) {
 			return outline;
 		}
 
@@ -983,7 +998,7 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 		// instances, matching the render path), unioned into one outline. With the item inside the crate that is the
 		// crate's silhouette.
 		if (ecsWorld->getComponent<ecs::Packaged>(entityId) != nullptr) {
-			const worldview::PackagedLayout pl = packagedLayoutFor(*appearance, pos->value);
+			const worldview::PackagedLayout pl = packagedLayoutFor(*appearance, *position);
 			for (const assets::PlacedEntity* sub : {&pl.crateBack, &pl.item, &pl.crateFront}) {
 				const auto* sil = assetRegistry.getSilhouette(sub->templateId);
 				if (sil != nullptr && sil->valid) {
@@ -1006,17 +1021,17 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 				}
 				worldview::SelectionOutline::Piece& piece = outline.pieces.emplace_back();
 				piece.closed = false;
-				piece.anchorY = assets::computeAnchorY(pos->value.y, layout->layout.strips[strip].anchorLocalY, 1.0F);
+				piece.anchorY = assets::computeAnchorY(position->y, layout->layout.strips[strip].anchorLocalY, 1.0F);
 				for (const std::vector<glm::vec2>& line : item->stripLines[strip]) {
 					std::vector<cedar::Vec2>& worldLine = piece.lines.emplace_back();
 					worldLine.reserve(line.size());
 					for (const glm::vec2& point : line) {
-						worldLine.push_back(cedar::Vec2{pos->value.x + point.x, pos->value.y + point.y});
+						worldLine.push_back(cedar::Vec2{position->x + point.x, position->y + point.y});
 					}
 				}
 			}
 			outline.itemLayout = layout;
-			outline.itemPosition = pos->value;
+			outline.itemPosition = *position;
 			outline.valid = !outline.pieces.empty();
 			outline.rgba = {1.0F, 0.85F, 0.0F, 0.9F};
 			outline.widthPx = kOutlineWidthPx;
@@ -1029,10 +1044,10 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 			if (sil == nullptr || !sil->valid) {
 				return outline;
 			}
-			appendWorldRings(sil->rings, assets::InstanceTransform(pos->value, 0.0F, appearance->scale), worldRings);
+			appendWorldRings(sil->rings, assets::InstanceTransform(*position, 0.0F, appearance->scale), worldRings);
 			const std::string renderDefName = dynamicRenderDefName(ecsWorld, entityId, appearance->defName);
 			anchorY = worldview::dynamicDrawKey(
-				assetRegistry, renderDefName, assetRegistry.templateRecord(templateId), appearance->traits.ageClass, pos->value.y, appearance->scale
+				assetRegistry, renderDefName, assetRegistry.templateRecord(templateId), appearance->traits.ageClass, position->y, appearance->scale
 			);
 			const assets::MotionDef* motion = assetRegistry.getMotion(renderDefName);
 			outline.behindOwner = motion != nullptr && !motion->clips.empty();

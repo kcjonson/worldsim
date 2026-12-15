@@ -11,8 +11,7 @@
 
 #include <cedar/graphics/Color.h>
 #include <world/camera/WorldCamera.h>
-
-#include <glm/vec2.hpp>
+#include <world/coordinates/WorldPoint.h>
 
 #include <optional>
 #include <vector>
@@ -21,8 +20,8 @@ namespace world_sim {
 
 	struct EpisodeMarker {
 		ecs::EntityID colonist{ecs::kInvalidEntity};
-		/// The top of his drawn figure, in world metres: the marker stands this far up the screen and a gap more.
-		glm::vec2 headTop{0.0F, 0.0F};
+		/// The top of his drawn figure: the marker stands this far up the screen and a gap more.
+		world::WorldPoint headTop;
 		/// When his episode's latest burst began, on TimeSystem::simulationSeconds; none before the first or out of bursts.
 		std::optional<double> burstBeganAt;
 		/// The marker is drawn larger: a burst began within the flash's real time (EpisodeMarkers::frame).

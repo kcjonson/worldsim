@@ -85,7 +85,9 @@ TEST(PackagedLayout, LayersStayOrderedThroughDepthSort) {
 	const std::unordered_set<world::ChunkCoordinate> noChunks;
 	const world::WorldCamera						camera;
 	const assets::DrawBound							everywhere = assets::DrawBound::everywhere();
-	const assets::RenderContext						ctx{executor, noChunks, &dynamics, camera, 800, 600, 16.0F, 1, everywhere};
+	const assets::RenderFrame ctxFrame(camera, 800, 600, 16.0F);
+	const assets::DrawBound ctxBound = everywhere.shifted(ctxFrame.playOrigin().x, ctxFrame.playOrigin().y);
+	const assets::RenderContext						ctx{executor, noChunks, &dynamics, ctxFrame, 1, ctxBound, ctxFrame.playOrigin()};
 	assets::WorldDepthGather						gather;
 	std::vector<assets::DepthSortItem>				items;
 	gather.gather(ctx, {}, items);

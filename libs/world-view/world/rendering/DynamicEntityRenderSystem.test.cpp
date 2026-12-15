@@ -24,6 +24,15 @@
 #include <numbers>
 #include <ecs/TestPlanetClock.test.h>
 
+#include <assets/placement/PlacementExecutor.h>
+#include <assets/placement/RenderContext.h>
+#include <assets/placement/WorldDepthSort.h>
+
+#include <array>
+#include <cstdint>
+#include <unordered_set>
+#include <vector>
+
 namespace {
 
 	constexpr const char* kMoverDefName = "Test_RenderedMover";
@@ -371,4 +380,63 @@ TEST_F(WalkPhaseTest, FastSpeedAdvancesThePhaseThreeTimesAsFarAsNormal) {
 	const float fast = phaseAdvance(0.1F);
 	ASSERT_GT(normal, 0.0F);
 	EXPECT_NEAR(fast, 3.0F * normal, 1e-5F);
+}
+
+// The translation gate for the moving things the renderer draws (world-coordinates.md sections 7 and 13): the same
+// colonists and camera moved by whole chunks, out to about 10,000 km, give the depth-sorted stream the same positions
+// and keys, read from each entity's Location and measured from the camera's chunk.
+TEST(DynamicEntityRenderTranslationTest, TheSameColonistsDrawTheSameAtAnyWholeChunkShift) {
+	struct Drawn {
+		glm::vec2 position{0.0F, 0.0F};
+		float	  anchorY = 0.0F;
+		bool	  operator==(const Drawn&) const = default;
+	};
+	const world::WorldPoint					 camera = world::WorldPoint{} + glm::dvec2(507.5, 3.25);
+	const std::array<glm::dvec2, 3>			 around{glm::dvec2(2.0, 1.0), glm::dvec2(9.75, -6.5), glm::dvec2(-0.003, 0.004)};
+	const auto drawnAt = [&](std::int32_t columns, std::int32_t rows) {
+		const auto shifted = [&](world::WorldPoint point) {
+			return world::WorldPoint(world::ChunkCoordinate(point.chunk().x + columns, point.chunk().y + rows), point.metersInChunk());
+		};
+		ecs::World							  world;
+		worldview::DynamicEntityRenderSystem& render = world.registerSystem<worldview::DynamicEntityRenderSystem>();
+		for (const glm::dvec2& offset : around) {
+			const ecs::EntityID entity = world.createEntity();
+			ecs::setPosition(world, entity, shifted(camera + offset));
+			world.addComponent<ecs::Rotation>(entity, ecs::Rotation{0.0F});
+			world.addComponent<ecs::Appearance>(entity, ecs::Appearance{"Test_RenderedColonist", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		}
+		world::WorldCamera view;
+		view.setCenter(shifted(camera));
+		render.setOrigin(view.currentChunk());
+		world.update(0.016F);
+
+		const assets::RenderFrame						 frame(view, 1920, 1080, 16.0F);
+		const assets::PlacementExecutor					 executor(assets::AssetRegistry::Get());
+		const std::unordered_set<world::ChunkCoordinate> processed;
+		const assets::DrawBound							 bound = assets::DrawBound::everywhere();
+		const assets::RenderContext						 context{
+									 .executor = executor,
+									 .processedChunks = processed,
+									 .dynamicEntities = &render.getRenderData(),
+									 .frame = frame,
+									 .frameCounter = 1,
+									 .drawBound = bound,
+									 .dynamicOrigin = frame.origin(render.renderDataOrigin()),
+		 };
+		assets::WorldDepthGather		   gather;
+		std::vector<assets::DepthSortItem> sorted;
+		gather.gather(context, {}, sorted);
+		std::vector<Drawn> drawn;
+		for (const assets::DepthSortItem& item : sorted) {
+			drawn.push_back({item.position(), item.anchorY});
+		}
+		return drawn;
+	};
+
+	const std::vector<Drawn> near = drawnAt(0, 0);
+	ASSERT_EQ(near.size(), around.size());
+	EXPECT_EQ(drawnAt(4, -3), near);
+	EXPECT_EQ(drawnAt(19532, 0), near);
+	EXPECT_EQ(drawnAt(0, 19532), near);
+	EXPECT_EQ(drawnAt(-15000, -11000), near);
 }
