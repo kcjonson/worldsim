@@ -120,22 +120,21 @@ void MovementSystem::update(float deltaTime) {
             // overshot and stepped back to; the stride ends on the final waypoint, not past it. Each
             // leg of it stops where he would see past meshed ground, and a corner he stops short of
             // is not rounded.
-            // Nav answers in the play frame until it holds points (world-coordinates.md 13, step 11). A leg it lets
-            // through whole, or stops at its start, stays exact.
+            // A leg nav lets through whole, or stops at its start, stays exact.
             const auto within = [&](glm::vec2 from, glm::vec2 to) -> glm::vec2 {
                 if (nav == nullptr) {
                     return to;
                 }
-                const glm::vec2 playFrom = playFrameMeters(frame.point(from));
-                const glm::vec2 playTo = playFrameMeters(frame.point(to));
-                const glm::vec2 reached = nav->stepWithinSight(entity, playFrom, playTo);
-                if (reached == playTo) {
+                const world::WorldPoint fromPoint = frame.point(from);
+                const world::WorldPoint toPoint = frame.point(to);
+                const world::WorldPoint reached = nav->stepWithinSight(entity, fromPoint, toPoint);
+                if (reached == toPoint) {
                     return to;
                 }
-                if (reached == playFrom) {
+                if (reached == fromPoint) {
                     return from;
                 }
-                return frame.meters(playFramePoint(reached));
+                return frame.meters(reached);
             };
             float     left = speed * scaledDt;
             glm::vec2 at = position;

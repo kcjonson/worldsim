@@ -72,6 +72,9 @@ namespace ecs {
 		constexpr glm::vec2			 kTree{8.0F, 0.0F};
 		// Down onto the tree's padded box from the north, then east along a line through its top.
 		const std::vector<glm::vec2> kPastTheTree{{8.0F, 1.5F}, {8.0F, 0.4F}, {10.0F, 0.4F}};
+		// A route asked of nav straight through the tree.
+		constexpr glm::vec2 kRouteWest{5.0F, 0.0F};
+		constexpr glm::vec2 kRouteEast{11.0F, 0.0F};
 
 		// Where each mover was after every tick, as bits of its offset from the origin.
 		struct Trace {
@@ -79,6 +82,8 @@ namespace ecs {
 			std::vector<glm::dvec2>	   roundTheWall;
 			std::vector<glm::dvec2>	   pastTheTree;
 			double					   closestPass = 1.0e9;
+			// The route nav answers past the tree, as bits of its waypoints' offsets from the origin.
+			std::vector<std::uint64_t> route;
 		};
 
 		geometry::Vec2i64 playFrameMillimeters(world::WorldPoint point) {
@@ -132,6 +137,25 @@ namespace ecs {
 			nav.finishPendingBuilds();
 			EXPECT_FALSE(nav.isValidPosition(treeAt + glm::vec2{0.0F, 0.1F})) << "the tree is in nav's mesh";
 
+			Trace trace;
+			const nav::RouteTicket ticket = nav.requestRoute(point(kRouteWest), std::array{point(kRouteEast)}, AgentRadius{}.radiusMeters);
+			std::optional<NavigationSystem::RouteAnswer> answer;
+			for (int i = 0; i < 600 && !answer.has_value(); ++i) {
+				answer = nav.takeRouteAnswer(ticket);
+				if (!answer.has_value()) {
+					nav.update(kTickSeconds);
+					nav.endTick();
+				}
+			}
+			EXPECT_TRUE(answer.has_value() && answer->outcome == nav::RouteOutcome::Routed) << "no route past the tree";
+			if (answer.has_value()) {
+				for (const world::WorldPoint waypoint : answer->waypoints) {
+					const glm::dvec2 offset = world::offsetExact(at(0.0, 0.0), waypoint);
+					trace.route.push_back(std::bit_cast<std::uint64_t>(offset.x));
+					trace.route.push_back(std::bit_cast<std::uint64_t>(offset.y));
+				}
+			}
+
 			// The wall, built in construction's play-frame millimetres.
 			construction::ConstructionWorld construction;
 			const construction::SegmentCommitResult wall = construction.commitSegment(
@@ -177,7 +201,6 @@ namespace ecs {
 			const EntityID wallRounder = routed(kRoundTheWall);
 			const EntityID treeSkirter = routed(kPastTheTree);
 
-			Trace trace;
 			const auto offsetOf = [&](EntityID mover) { return world::offsetExact(at(0.0, 0.0), world.getComponent<Location>(mover)->point); };
 			for (int tick = 0; tick < kTicks; ++tick) {
 				world.update(kTickSeconds);
@@ -239,11 +262,13 @@ namespace ecs {
 		EXPECT_GT(lowestOverTheTree, 0.499) << "the tree didn't keep its mover out of its box";
 		EXPECT_LT(lowestOverTheTree, 0.51) << "the mover never reached the tree's box";
 		EXPECT_GT(base.pastTheTree.back().x, 9.8) << "the mover didn't get past the tree";
+		EXPECT_GE(base.route.size(), 6U) << "the route didn't turn round the tree";
 
 		const auto expectSame = [&](const char* where, world::ChunkCoordinate origin) {
 			SCOPED_TRACE(where);
 			const Trace shifted = runScenario(origin);
 			EXPECT_EQ(shifted.bits, base.bits);
+			EXPECT_EQ(shifted.route, base.route);
 		};
 		expectSame("landing-laid sheet, a few chunks over", {8, -2});
 		expectSame("landing-laid sheet, 3,000 km east and 1,000 km south", {6003, -1998});

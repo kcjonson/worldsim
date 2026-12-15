@@ -3,6 +3,7 @@
 #include "../EntityPosition.h"
 #include "../World.h"
 #include "../components/AgentRadius.h"
+#include "../components/Location.h"
 #include "../components/Memory.h"
 #include "../components/Movement.h"
 #include "../components/NavPath.h"
@@ -813,21 +814,23 @@ namespace ecs {
 		job.ms		 = msSince(start);
 	}
 
+	// Chunk first, then the point inside the chunk, which is exact.
 	bool NavigationSystem::ObstacleKey::operator<(const ObstacleKey& o) const {
-		if (chunk.y != o.chunk.y || chunk.x != o.chunk.x) {
+		if (chunk != o.chunk) {
 			return ChunkLess{}(chunk, o.chunk);
 		}
-		return std::tie(xBits, yBits, defName, entity, ring) < std::tie(o.xBits, o.yBits, o.defName, o.entity, o.ring);
+		const glm::dvec2 here  = point.metersInChunk();
+		const glm::dvec2 there = o.point.metersInChunk();
+		return std::tie(here.x, here.y, defName, entity, ring) < std::tie(there.x, there.y, o.defName, o.entity, o.ring);
 	}
 
 	bool NavigationSystem::ObstacleKey::sameObstacle(const ObstacleKey& other) const {
-		return chunk == other.chunk && xBits == other.xBits && yBits == other.yBits && defName == other.defName && entity == other.entity;
+		return chunk == other.chunk && point == other.point && defName == other.defName && entity == other.entity;
 	}
 
 	NavigationSystem::ObstacleKey NavigationSystem::colliderEntityKey(const ColliderEntityIndex::Entry& entry, std::uint32_t ring) {
 		const glm::vec2 at = entry.placed.position;
-		return {world::worldToChunk({at.x, at.y}), std::bit_cast<std::uint32_t>(at.x), std::bit_cast<std::uint32_t>(at.y), entry.placed.defName,
-				entry.entity, ring};
+		return {world::worldToChunk({at.x, at.y}), playFramePoint(at), entry.placed.defName, entry.entity, ring};
 	}
 
 	std::map<NavigationSystem::ObstacleKey, NavigationSystem::RingId>::const_iterator
@@ -875,26 +878,27 @@ namespace ecs {
 		}
 	}
 
-	glm::vec2 NavigationSystem::stepWithinSight(EntityID mover, glm::vec2 from, glm::vec2 to) const {
+	// Read as offsets from the served limit's centre.
+	world::WorldPoint NavigationSystem::stepWithinSight(EntityID mover, world::WorldPoint from, world::WorldPoint to) const {
 		const auto disc = moverDiscs.find(mover);
 		if (disc == moverDiscs.end() || !disc->second.served.has_value()) {
 			return from;
 		}
-		const glm::vec2 centre = nav::toMeters(disc->second.served->centre);
-		const float		reach  = static_cast<float>(std::max<std::int64_t>(0, disc->second.served->rangeMm - disc->second.sightMm)) /
+		const world::WorldPoint& centre = disc->second.served->centre;
+		const float reach = static_cast<float>(std::max<std::int64_t>(0, disc->second.served->rangeMm - disc->second.sightMm)) /
 							static_cast<float>(geometry::kMillimetersPerMeter);
-		const glm::vec2 out	 = to - centre;
+		const glm::vec2 out	 = world::offset(centre, to);
 		const float		outD = glm::dot(out, out);
 		if (outD <= reach * reach) {
 			return to;
 		}
-		const glm::vec2 in	= from - centre;
+		const glm::vec2 in	= world::offset(centre, from);
 		const float		inD = glm::dot(in, in);
 		if (inD >= reach * reach) {
 			return outD <= inD ? to : from;
 		}
 		// Where from + t (to - from) meets the circle, t in (0, 1).
-		const glm::vec2 d	 = to - from;
+		const glm::vec2 d	 = world::offset(from, to);
 		const float		a	 = glm::dot(d, d);
 		const float		half = glm::dot(in, d);
 		const float		t	 = (-half + std::sqrt(half * half - a * (inD - reach * reach))) / a;
@@ -928,22 +932,32 @@ namespace ecs {
 			return;
 		}
 		++moverPass;
-		for (auto [entity, position, agent] : world->view<Position, AgentRadius>()) {
+		const std::int64_t periodMm = detailMesh.period();
+		// Whether an offset reaches `reach`: the box test first, so a teleport thousands of kilometres
+		// away never squares past int64.
+		const auto reaches = [](const geometry::Vec2i64& offset, std::int64_t reach) {
+			if (reach <= 0 || std::abs(offset.x) >= reach || std::abs(offset.y) >= reach) {
+				return true;
+			}
+			return offset.x * offset.x + offset.y * offset.y >= reach * reach;
+		};
+		// Offsets between points, in sheet millimetres the short way round.
+		const auto offsetMm = [periodMm](const world::WorldPoint& from, const geometry::Vec2i64& toMm) {
+			return geometry::relative(toMm, nav::sheetMillimeters(from), periodMm);
+		};
+		for (auto [entity, location, agent] : world->view<Location, AgentRadius>()) {
 			(void)agent;
-			const std::int64_t xMm	 = radiusMm(position.value.x);
-			const std::int64_t yMm	 = radiusMm(position.value.y);
-			const float		   range = meshingRange(entity);
-			auto [it, fresh]		 = moverDiscs.try_emplace(entity);
-			MoverDisc& disc			 = it->second;
-			disc.seen				 = moverPass;
-			disc.sightMm			 = radiusMm(range - kSightBufferMeters);
-			const std::int64_t dx	 = xMm - disc.xMm;
-			const std::int64_t dy	 = yMm - disc.yMm;
-			if (fresh || dx * dx + dy * dy >= kLimitRetakeStepMm * kLimitRetakeStepMm || disc.rangeMeters != range) {
-				disc.xMm		 = xMm;
-				disc.yMm		 = yMm;
+			const geometry::Vec2i64 hereMm = nav::sheetMillimeters(location.point);
+			const float				range  = meshingRange(entity);
+			auto [it, fresh]			   = moverDiscs.try_emplace(entity);
+			MoverDisc& disc				   = it->second;
+			disc.seen					   = moverPass;
+			disc.sightMm				   = radiusMm(range - kSightBufferMeters);
+			const geometry::Vec2i64 moved  = offsetMm(disc.at, hereMm);
+			if (fresh || reaches(moved, kLimitRetakeStepMm) || disc.rangeMeters != range) {
+				disc.at			 = location.point;
 				disc.rangeMeters = range;
-				MeshLimit limit	 = makeLimit(entity, {xMm, yMm}, range);
+				MeshLimit limit	 = makeLimit(entity, location.point, range);
 				limit.taken		 = ++disc.taken;
 				if (detailMesh.groundCovers(limit.outline)) {
 					noteServed(disc, limit);
@@ -954,9 +968,8 @@ namespace ecs {
 			disc.urgent = true;
 			if (disc.served.has_value()) {
 				const std::int64_t margin = disc.served->rangeMm - disc.sightMm - kLimitRetakeStepMm;
-				const std::int64_t sx	  = xMm - disc.served->centre.x;
-				const std::int64_t sy	  = yMm - disc.served->centre.y;
-				disc.urgent				  = margin <= 0 || sx * sx + sy * sy >= margin * margin;
+				const geometry::Vec2i64 fromServed = offsetMm(disc.served->centre, hereMm);
+				disc.urgent = reaches(fromServed, margin);
 			}
 		}
 		std::erase_if(moverDiscs, [this](const auto& entry) { return entry.second.seen != moverPass; });
@@ -974,14 +987,15 @@ namespace ecs {
 		}
 	}
 
-	NavigationSystem::MeshLimit NavigationSystem::makeLimit(EntityID mover, geometry::Vec2i64 centre, float rangeMeters) const {
+	NavigationSystem::MeshLimit NavigationSystem::makeLimit(EntityID mover, world::WorldPoint centre, float rangeMeters) const {
 		MeshLimit limit{.mover			= mover,
 						.centre			= centre,
 						.rangeMm		= radiusMm(rangeMeters),
 						.circumradiusMm = gnav::limitCircumradius(radiusMm(rangeMeters))};
-		limit.outline			= nav::meshLimit(centre, radiusMm(rangeMeters)).ring;
-		const std::int64_t reach = limit.circumradiusMm + radiusMm(footprintReachMeters());
-		limit.query				= {{centre.x - reach, centre.y - reach}, {centre.x + reach, centre.y + reach}};
+		const geometry::Vec2i64 centreMm = nav::sheetMillimeters(centre);
+		limit.outline					 = nav::meshLimit(centreMm, radiusMm(rangeMeters)).ring;
+		const std::int64_t reach		 = limit.circumradiusMm + radiusMm(footprintReachMeters());
+		limit.query = nav::SheetBox::between({centreMm.x - reach, centreMm.y - reach}, {centreMm.x + reach, centreMm.y + reach}, detailMesh.period());
 		return limit;
 	}
 
@@ -990,12 +1004,14 @@ namespace ecs {
 	}
 
 	namespace {
-		// Calls `visit` for each chunk the box meets, row by row.
-		template <typename Visit> bool everyChunkIn(geometry::Vec2i64 lo, geometry::Vec2i64 hi, const Visit& visit) {
-			const std::int64_t x0 = geometry::floorDiv(lo.x, kChunkMm);
-			const std::int64_t x1 = geometry::floorDiv(hi.x, kChunkMm);
-			const std::int64_t y0 = geometry::floorDiv(lo.y, kChunkMm);
-			const std::int64_t y1 = geometry::floorDiv(hi.y, kChunkMm);
+		// Calls `visit` for each chunk the box meets, row by row, in the play frame's chunks until the
+		// mesh takes the sheet's period (world coordinates step 17).
+		template <typename Visit> bool everyChunkIn(const nav::SheetBox& box, const Visit& visit) {
+			const geometry::Vec2i64 hi = box.high();
+			const std::int64_t		x0 = geometry::floorDiv(box.low.x, kChunkMm);
+			const std::int64_t		x1 = geometry::floorDiv(hi.x, kChunkMm);
+			const std::int64_t		y0 = geometry::floorDiv(box.low.y, kChunkMm);
+			const std::int64_t		y1 = geometry::floorDiv(hi.y, kChunkMm);
 			for (std::int64_t cy = y0; cy <= y1; ++cy) {
 				for (std::int64_t cx = x0; cx <= x1; ++cx) {
 					if (!visit(world::ChunkCoordinate{static_cast<std::int32_t>(cx), static_cast<std::int32_t>(cy)})) {
@@ -1008,7 +1024,7 @@ namespace ecs {
 	} // namespace
 
 	bool NavigationSystem::limitServable(const MeshLimit& limit) const {
-		return everyChunkIn(limit.query.lo, limit.query.hi, [this, &limit](world::ChunkCoordinate coord) {
+		return everyChunkIn(limit.query, [this, &limit](world::ChunkCoordinate coord) {
 			const world::Chunk* chunk = chunkManager->getChunk(coord);
 			return chunk != nullptr && chunk->isReady() && placementReady(coord) && (limit.mover == kInvalidEntity || anchorHolds(coord));
 		});
@@ -1016,17 +1032,16 @@ namespace ecs {
 
 	bool NavigationSystem::limitStranded(const MeshLimit& limit) const {
 		return limit.mover != kInvalidEntity &&
-			   !everyChunkIn(limit.query.lo, limit.query.hi, [this](world::ChunkCoordinate coord) { return anchorHolds(coord); });
+			   !everyChunkIn(limit.query, [this](world::ChunkCoordinate coord) { return anchorHolds(coord); });
 	}
 
 	bool NavigationSystem::groundComing(geometry::Vec2i64 pointMm) const {
-		const auto holds = [&pointMm](const std::vector<geometry::Vec2i64>& outline) {
-			return geometry::pointInPolygon(pointMm, outline) != geometry::PointInPolygon::Outside;
+		const std::int64_t periodMm = detailMesh.period();
+		// The point is read from the outline's first vertex.
+		const auto holds = [&pointMm, periodMm](const std::vector<geometry::Vec2i64>& outline) {
+			return geometry::pointInPolygon(geometry::lift(pointMm, outline.front(), periodMm), outline) != geometry::PointInPolygon::Outside;
 		};
-		const auto queuedHolds = [&](const MeshLimit& limit) {
-			return pointMm.x >= limit.query.lo.x && pointMm.x <= limit.query.hi.x && pointMm.y >= limit.query.lo.y && pointMm.y <= limit.query.hi.y &&
-				   holds(limit.outline);
-		};
+		const auto queuedHolds = [&](const MeshLimit& limit) { return limit.query.holds(pointMm, periodMm) && holds(limit.outline); };
 		if (landingLimit.has_value() && queuedHolds(*landingLimit)) {
 			return true;
 		}
@@ -1248,16 +1263,21 @@ namespace ecs {
 		}
 		for (const gnav::PatchReport& report : runningJob.reports) {
 			if (!report.changes.empty()) {
-				landedPatchBoxes.emplace_back(nav::toMeters(report.lo), nav::toMeters(report.hi));
+				landedPatchBoxes.push_back(nav::SheetBox::between(report.lo, report.hi, detailMesh.period()));
 			}
 		}
 		// Untaken (no placed item system), they are kept as one box rather than without bound.
 		if (landedPatchBoxes.size() > kMaxLandedPatchBoxes) {
-			std::pair<glm::vec2, glm::vec2> whole = landedPatchBoxes.front();
-			for (const auto& [lower, upper] : landedPatchBoxes) {
-				whole = {glm::min(whole.first, lower), glm::max(whole.second, upper)};
+			// Read from the first box's low corner.
+			const geometry::Vec2i64 reference = landedPatchBoxes.front().low;
+			geometry::Vec2i64		lower	  = reference;
+			geometry::Vec2i64		upper	  = landedPatchBoxes.front().high();
+			for (const nav::SheetBox& box : landedPatchBoxes) {
+				const geometry::Vec2i64 low = geometry::lift(box.low, reference, detailMesh.period());
+				lower						= {std::min(lower.x, low.x), std::min(lower.y, low.y)};
+				upper						= {std::max(upper.x, low.x + box.size.x), std::max(upper.y, low.y + box.size.y)};
 			}
-			landedPatchBoxes.assign(1, whole);
+			landedPatchBoxes.assign(1, nav::SheetBox::between(lower, upper, detailMesh.period()));
 		}
 		routeReports.insert(routeReports.end(), std::make_move_iterator(runningJob.reports.begin()), std::make_move_iterator(runningJob.reports.end()));
 		runningJob.reports.clear();
@@ -1272,19 +1292,23 @@ namespace ecs {
 	}
 
 	namespace {
-		std::pair<glm::vec2, glm::vec2> ringBoxM(const gnav::NavInputPolygon& polygon) {
-			geometry::Vec2i64 lo = polygon.ring.front();
-			geometry::Vec2i64 hi = polygon.ring.front();
-			for (const geometry::Vec2i64& p : polygon.ring) {
-				lo = {std::min(lo.x, p.x), std::min(lo.y, p.y)};
-				hi = {std::max(hi.x, p.x), std::max(hi.y, p.y)};
+		// A ring is read from its first vertex.
+		nav::SheetBox ringBox(const gnav::NavInputPolygon& polygon, std::int64_t periodMm) {
+			const geometry::Vec2i64& first = polygon.ring.front();
+			geometry::Vec2i64		 lo	   = first;
+			geometry::Vec2i64		 hi	   = first;
+			for (const geometry::Vec2i64& vertex : polygon.ring) {
+				const geometry::Vec2i64 p = geometry::lift(vertex, first, periodMm);
+				lo						  = {std::min(lo.x, p.x), std::min(lo.y, p.y)};
+				hi						  = {std::max(hi.x, p.x), std::max(hi.y, p.y)};
 			}
-			return {nav::toMeters(lo), nav::toMeters(hi)};
+			return nav::SheetBox::between(lo, hi, periodMm);
 		}
 
-		std::pair<glm::vec2, glm::vec2> portalBoxM(const gnav::DoorPortal& portal) {
-			return {nav::toMeters({std::min(portal.a.x, portal.b.x), std::min(portal.a.y, portal.b.y)}),
-					nav::toMeters({std::max(portal.a.x, portal.b.x), std::max(portal.a.y, portal.b.y)})};
+		nav::SheetBox portalBox(const gnav::DoorPortal& portal, std::int64_t periodMm) {
+			const geometry::Vec2i64 b = geometry::lift(portal.b, portal.a, periodMm);
+			return nav::SheetBox::between({std::min(portal.a.x, b.x), std::min(portal.a.y, b.y)}, {std::max(portal.a.x, b.x), std::max(portal.a.y, b.y)},
+										  periodMm);
 		}
 
 		std::string pointName(glm::vec2 meters) {
@@ -1378,7 +1402,7 @@ namespace ecs {
 		walls = std::move(next);
 
 		for (std::size_t k = firstAdded; k < walls.size(); ++k) {
-			gatheredJob.blockingBoxes.push_back(ringBoxM(walls[k].polygon));
+			gatheredJob.blockingBoxes.push_back(ringBox(walls[k].polygon, detailMesh.period()));
 		}
 		if (!edits.adds.empty() || !edits.removes.empty()) {
 			gatheredJob.patches.push_back(std::move(edits));
@@ -1409,7 +1433,7 @@ namespace ecs {
 			}
 			gatheredJob.doorRemoves.push_back(door.door);
 			gatheredJob.doorEdges.push_back(door.portal);
-			gatheredJob.blockingBoxes.push_back(portalBoxM(door.portal));
+			gatheredJob.blockingBoxes.push_back(portalBox(door.portal, detailMesh.period()));
 		}
 		const std::size_t firstDoor = nextDoors.size();
 		for (std::size_t i = 0; i < portals.size(); ++i) {
@@ -1436,10 +1460,10 @@ namespace ecs {
 		constexpr gnav::RingId kGatheredRing = -2; // in a gathered patch, its id not yet known
 
 
-		std::pair<glm::vec2, glm::vec2> chunkBoxM(world::ChunkCoordinate coord) {
+		nav::SheetBox chunkBox(world::ChunkCoordinate coord, std::int64_t periodMm) {
 			const geometry::Vec2i64 lo = nav::chunkOriginMm(coord);
 			// Just inside the far sides, so the box meets this chunk and not its neighbours.
-			return {nav::toMeters(lo), nav::toMeters({lo.x + kChunkMm - 1, lo.y + kChunkMm - 1})};
+			return nav::SheetBox::between(lo, {lo.x + kChunkMm - 1, lo.y + kChunkMm - 1}, periodMm);
 		}
 
 	} // namespace
@@ -1472,7 +1496,7 @@ namespace ecs {
 			nav::appendChunkWater(polys, edits.adds);
 			g.rings.assign(edits.adds.size(), kGatheredRing);
 			g.terrainVersion = polys.version;
-			gatheredJob.blockingBoxes.push_back(chunkBoxM(chunk->coordinate()));
+			gatheredJob.blockingBoxes.push_back(chunkBox(chunk->coordinate(), detailMesh.period()));
 			gatheredJob.patches.push_back(std::move(edits));
 			++gatheredJob.routePatches;
 			gatheredJob.onPatched.emplace_back([&g, coord = chunk->coordinate()](const gnav::PatchReport& report, double) {
@@ -1502,8 +1526,7 @@ namespace ecs {
 			return;
 		}
 		for (const assets::PlacementExecutor::RemovedEntity& entry : placement->takeRemovals()) {
-			const ObstacleKey key{entry.coord, std::bit_cast<std::uint32_t>(entry.position.x), std::bit_cast<std::uint32_t>(entry.position.y),
-								  entry.defName};
+			const ObstacleKey key{entry.coord, playFramePoint(entry.position), entry.defName};
 			if (const auto it = obstacleInMesh.find(key); it != obstacleInMesh.end()) {
 				// Removals are taken after the joined jobs are collected, so every gathered ring has its id.
 				assert(it->second >= 0);
@@ -1565,7 +1588,7 @@ namespace ecs {
 					upper = {std::max(upper.x, point.x), std::max(upper.y, point.y)};
 				}
 				if (ringOnMeshedGround(detailMesh, ring, lower, upper)) {
-					gatheredJob.blockingBoxes.emplace_back(nav::toMeters(lower), nav::toMeters(upper));
+					gatheredJob.blockingBoxes.push_back(nav::SheetBox::between(lower, upper, detailMesh.period()));
 					closesGround = true;
 				}
 				ObstacleKey key = colliderEntityKey(entry, index);
@@ -1586,7 +1609,7 @@ namespace ecs {
 			const auto what		= [count = keys.size()] { return std::to_string(count) + " placed entities with a collider"; };
 			const auto describe = [&keys](std::size_t i) {
 				return "entity " + std::to_string(static_cast<unsigned long long>(keys[i].entity)) + " " + keys[i].defName + " at " +
-					   pointName({std::bit_cast<float>(keys[i].xBits), std::bit_cast<float>(keys[i].yBits)});
+					   pointName(playFrameMeters(keys[i].point));
 			};
 			logUnsupported(report, what, describe);
 		});
@@ -1716,11 +1739,12 @@ namespace ecs {
 		};
 		std::vector<Found> found;
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-		const glm::vec2				 lo		  = nav::toMeters(limit.query.lo);
-		const glm::vec2				 hi		  = nav::toMeters(limit.query.hi);
-		everyChunkIn(limit.query.lo, limit.query.hi, [&](world::ChunkCoordinate coord) {
+		const glm::vec2				 lo		  = nav::toMeters(limit.query.low);
+		const glm::vec2				 hi		  = nav::toMeters(limit.query.high());
+		const geometry::Vec2i64		 centreMm = nav::sheetMillimeters(limit.centre);
+		everyChunkIn(limit.query, [&](world::ChunkCoordinate coord) {
 			for (const assets::PlacedEntity* e : placement->getChunkIndex(coord)->queryRect(lo.x, lo.y, hi.x, hi.y)) {
-				ObstacleKey key{coord, std::bit_cast<std::uint32_t>(e->position.x), std::bit_cast<std::uint32_t>(e->position.y), e->defName};
+				ObstacleKey key{coord, playFramePoint(e->position), e->defName};
 				if (obstacleInMesh.contains(key)) {
 					continue;
 				}
@@ -1728,15 +1752,16 @@ namespace ecs {
 				if (!ring.has_value()) {
 					continue;
 				}
-				// The footprint's box against the disc the limit circumscribes.
+				// The footprint's box against the disc the limit circumscribes, the centre read from the box.
 				geometry::Vec2i64 boxLo = ring->ring.front();
 				geometry::Vec2i64 boxHi = boxLo;
 				for (const geometry::Vec2i64& p : ring->ring) {
 					boxLo = {std::min(boxLo.x, p.x), std::min(boxLo.y, p.y)};
 					boxHi = {std::max(boxHi.x, p.x), std::max(boxHi.y, p.y)};
 				}
-				const std::int64_t gx = std::max<std::int64_t>({0, boxLo.x - limit.centre.x, limit.centre.x - boxHi.x});
-				const std::int64_t gy = std::max<std::int64_t>({0, boxLo.y - limit.centre.y, limit.centre.y - boxHi.y});
+				const geometry::Vec2i64 centre = geometry::lift(centreMm, boxLo, detailMesh.period());
+				const std::int64_t		gx	   = std::max<std::int64_t>({0, boxLo.x - centre.x, centre.x - boxHi.x});
+				const std::int64_t		gy	   = std::max<std::int64_t>({0, boxLo.y - centre.y, centre.y - boxHi.y});
 				if (gx * gx + gy * gy <= limit.circumradiusMm * limit.circumradiusMm) {
 					found.push_back({std::move(key), std::move(*ring), boxLo, boxHi});
 				}
@@ -1754,7 +1779,7 @@ namespace ecs {
 		bool closesGround = false;
 		for (std::size_t k = 0; k < take; ++k) {
 			if (ringOnMeshedGround(detailMesh, found[k].ring, found[k].lo, found[k].hi)) {
-				gatheredJob.blockingBoxes.emplace_back(nav::toMeters(found[k].lo), nav::toMeters(found[k].hi));
+				gatheredJob.blockingBoxes.push_back(nav::SheetBox::between(found[k].lo, found[k].hi, detailMesh.period()));
 				closesGround = true;
 			}
 			edits.adds.push_back(std::move(found[k].ring));
@@ -1764,7 +1789,7 @@ namespace ecs {
 		std::vector<world::ChunkCoordinate> waterChunks;
 		std::vector<std::size_t>			waterRings; // per chunk in waterChunks, how many rings
 		if (withGround) {
-			everyChunkIn(limit.query.lo, limit.query.hi, [&](world::ChunkCoordinate coord) {
+			everyChunkIn(limit.query, [&](world::ChunkCoordinate coord) {
 				if (water.contains(coord)) {
 					return true;
 				}
@@ -1811,14 +1836,14 @@ namespace ecs {
 			}
 			const auto what = [&] {
 				return std::string(withGround ? "the mesh limit" : "placed obstacles of the mesh limit") + " of mover " +
-					   std::to_string(static_cast<unsigned long long>(mover)) + " round " + pointName(nav::toMeters(centre)) + " R " + std::to_string(rangeMm) +
+					   std::to_string(static_cast<unsigned long long>(mover)) + " round " + pointName(playFrameMeters(centre)) + " R " + std::to_string(rangeMm) +
 					   " mm";
 			};
 			const auto describe = [&](std::size_t i) {
 				if (i < keys.size()) {
 					const ObstacleKey& key = keys[i];
 					return "placed obstacle " + key.defName + " at " +
-						   pointName({std::bit_cast<float>(key.xBits), std::bit_cast<float>(key.yBits)}) + " in " + chunkName(key.chunk);
+						   pointName(playFrameMeters(key.point)) + " in " + chunkName(key.chunk);
 				}
 				std::size_t at = keys.size();
 				for (std::size_t c = 0; c < waterChunks.size(); ++c) {
@@ -1867,28 +1892,34 @@ namespace ecs {
 		}
 	} // namespace
 
-	void NavigationSystem::restampRoutes(const std::vector<std::pair<glm::vec2, glm::vec2>>& closed) const {
+	void NavigationSystem::restampRoutes(const std::vector<nav::SheetBox>& closed) const {
 		if (world == nullptr) {
 			return;
 		}
 		const std::uint64_t previous = routeGeneration - 1;
-		// A route current before the change stays current unless ground closed across its rest.
-		for (auto [entity, position, path] : world->view<Position, NavPath>()) {
+		// A route current before the change stays current unless ground closed across its rest. Each
+		// leg is read in metres from the box's low corner, the short way round.
+		const std::int64_t period  = detailMesh.period();
+		const auto		   fromBox = [period](const nav::SheetBox& box, world::WorldPoint point) {
+			return nav::toMeters(geometry::relative(nav::sheetMillimeters(point), box.low, period));
+		};
+		for (auto [entity, location, path] : world->view<Location, NavPath>()) {
 			if (!path.valid || path.builtNavVersion != previous) {
 				continue;
 			}
-			const AgentRadius* agent  = world->getComponent<AgentRadius>(entity);
-			const float		   radius = agent != nullptr ? agent->radiusMeters : AgentRadius{}.radiusMeters;
+			const AgentRadius* agent   = world->getComponent<AgentRadius>(entity);
+			const float		   radius  = agent != nullptr ? agent->radiusMeters : AgentRadius{}.radiusMeters;
 			bool			   crossed = false;
-			glm::vec2		   from	   = position.value;
+			world::WorldPoint  from	   = location.point;
 			for (std::size_t next = path.current; next < path.waypoints.size() && !crossed; ++next) {
-				for (const auto& [lo, hi] : closed) {
-					if (clipToRect(from, path.playFrameWaypoint(next), lo - glm::vec2{radius}, hi + glm::vec2{radius}).has_value()) {
+				for (const nav::SheetBox& box : closed) {
+					const glm::vec2 size = nav::toMeters(box.size);
+					if (clipToRect(fromBox(box, from), fromBox(box, path.waypoints[next]), -glm::vec2{radius}, size + glm::vec2{radius}).has_value()) {
 						crossed = true;
 						break;
 					}
 				}
-				from = path.playFrameWaypoint(next);
+				from = path.waypoints[next];
 			}
 			if (!crossed) {
 				path.builtNavVersion = routeGeneration;
@@ -1902,26 +1933,26 @@ namespace ecs {
 		}
 		const float			kOff2	= static_cast<float>(kOffRouteMm * kOffRouteMm) / 1.0e6F;
 		const std::uint64_t current = generation();
-		for (auto [entity, position, path] : world->view<Position, NavPath>()) {
+		for (auto [entity, location, path] : world->view<Location, NavPath>()) {
 			(void)entity;
 			if (path.done() || path.builtNavVersion != current) {
 				continue;
 			}
-			// The leg it is on runs from the waypoint it last passed to the one it steers for.
-			const glm::vec2 to	 = path.playFrameWaypoint(path.current);
-			const glm::vec2 from = path.current > 0 ? path.playFrameWaypoint(path.current - 1) : to;
+			// The leg it is on runs from the waypoint it last passed to the one it steers for, read
+			// in metres from where it stands.
+			const glm::vec2 to	 = world::offset(location.point, path.waypoints[path.current]);
+			const glm::vec2 from = path.current > 0 ? world::offset(location.point, path.waypoints[path.current - 1]) : to;
 			const glm::vec2 leg	 = to - from;
 			const float		len2 = dist2(from, to);
-			const float		t	 = len2 > 0.0F ? std::clamp(glm::dot(position.value - from, leg) / len2, 0.0F, 1.0F) : 0.0F;
-			if (dist2(position.value, from + leg * t) > kOff2) {
+			const float		t	 = len2 > 0.0F ? std::clamp(glm::dot(-from, leg) / len2, 0.0F, 1.0F) : 0.0F;
+			if (glm::dot(from + leg * t, from + leg * t) > kOff2) {
 				path.builtNavVersion = kStaleRoute;
 			}
 		}
 	}
 
 	bool NavigationSystem::placedObstacleInNavMesh(world::ChunkCoordinate chunk, const assets::PlacedEntity& entity) const {
-		const auto it = obstacleInMesh.find(
-			ObstacleKey{chunk, std::bit_cast<std::uint32_t>(entity.position.x), std::bit_cast<std::uint32_t>(entity.position.y), entity.defName});
+		const auto it = obstacleInMesh.find(ObstacleKey{chunk, playFramePoint(entity.position), entity.defName});
 		return it != obstacleInMesh.end() && it->second >= 0;
 	}
 
@@ -1983,7 +2014,7 @@ namespace ecs {
 			return !gnav::truthTraversable(t) && !isDetailTag(t.faceBlocker);
 		};
 
-		for (auto [entity, position, agent] : world->view<Position, AgentRadius>()) {
+		for (auto [entity, position, location, agent] : world->view<Position, Location, AgentRadius>()) {
 			const std::int32_t tri = detailMesh.locate(nav::toMm(position.value));
 			if (tri < 0 || !isDetailTag(detailMesh.triangles()[static_cast<std::size_t>(tri)].faceBlocker)) {
 				continue;
@@ -2005,8 +2036,8 @@ namespace ecs {
 				// heading: the leg of a stale route it steers along, else its velocity.
 				glm::vec2 heading{0.0F, 0.0F};
 				if (path != nullptr && !path->done()) {
-					const glm::vec2 to = path->playFrameWaypoint(path->current);
-					heading			   = to - (path->current > 0 ? path->playFrameWaypoint(path->current - 1) : position.value);
+					const world::WorldPoint here = location.point;
+					heading = world::offset(path->current > 0 ? path->waypoints[path->current - 1] : here, path->waypoints[path->current]);
 				} else if (const Velocity* velocity = world->getComponent<Velocity>(entity); velocity != nullptr) {
 					heading = velocity->value;
 				}
@@ -2043,8 +2074,10 @@ namespace ecs {
 			bool	  moved	  = false;
 			bool	  stopped = false;
 			glm::vec2 from	  = position.value;
+			// Walked in the play frame the snap tests read, each waypoint placed by its offset from him.
+			const world::WorldPoint here = location.point;
 			for (std::size_t next = path->current; next < path->waypoints.size() && !moved && !stopped; ++next) {
-				const glm::vec2 to	   = path->playFrameWaypoint(next);
+				const glm::vec2 to	   = position.value + world::offset(here, path->waypoints[next]);
 				const float		length = std::sqrt(dist2(from, to));
 				const int		steps  = std::max(1, static_cast<int>(std::ceil(length / step)));
 				for (int i = 1; i <= steps && !moved && !stopped; ++i) {
@@ -2106,7 +2139,7 @@ namespace ecs {
 		settle();
 		collectAnchors();
 		gatherWalls();
-		landingLimit = makeLimit(kInvalidEntity, nav::toMm(drop), kLandingSightMeters);
+		landingLimit = makeLimit(kInvalidEntity, playFramePoint(drop), kLandingSightMeters);
 		gatherLimits(kUnlimited, 0, false);
 		settle();
 
@@ -2203,25 +2236,26 @@ namespace ecs {
 		return detailMesh.locate(nav::toMm(meters)) >= 0;
 	}
 
-	nav::RouteTicket NavigationSystem::requestRoute(glm::vec2 startMeters, std::span<const glm::vec2> goalsMeters, float agentRadiusMeters,
+	nav::RouteTicket NavigationSystem::requestRoute(world::WorldPoint start, std::span<const world::WorldPoint> goals, float agentRadiusMeters,
 												   const gnav::BeliefFilter& belief) {
 		join();
 		const nav::RouteTicket ticket = nextRouteTicket++;
 		++routeStatsTotal.requests;
-		const geometry::Vec2i64 startMm = nav::toMm(startMeters);
+		const geometry::Vec2i64 startMm		= nav::sheetMillimeters(start);
 		const bool				startOnMesh = detailMesh.locate(startMm) >= 0;
-		nav::RouteRequestArgs	args{.start = startMm, .agentRadiusMm = radiusMm(agentRadiusMeters), .belief = belief};
+		nav::RouteRequestArgs	args{.start = start, .agentRadiusMm = radiusMm(agentRadiusMeters), .belief = belief};
 		std::vector<std::int32_t> goalIndices;
 		bool					  goalComing = false;
 		const gnav::NavView		  view		 = detailMesh.view();
 		const std::int32_t		  startTri	 = startOnMesh ? gnav::standingTriangle(view, startMm, belief) : -1;
 		if (startTri >= 0) {
 			const gnav::MeshComponents& labels = detailMesh.components();
-			for (std::size_t i = 0; i < goalsMeters.size(); ++i) {
-				const geometry::Vec2i64 goalMm	= nav::toMm(goalsMeters[i]);
+			for (std::size_t i = 0; i < goals.size(); ++i) {
+				const world::WorldPoint goal	= goals[i];
+				const geometry::Vec2i64 goalMm	= nav::sheetMillimeters(goal);
 				const std::int32_t		goalTri = gnav::standingTriangle(view, goalMm, belief);
 				if (goalTri >= 0 && labels.sameComponent(startTri, goalTri)) {
-					args.goals.push_back(goalMm);
+					args.goals.push_back(goal);
 					goalIndices.push_back(static_cast<std::int32_t>(i));
 				} else if (!goalComing && detailMesh.locate(goalMm) < 0) {
 					goalComing = groundComing(goalMm);
@@ -2239,7 +2273,7 @@ namespace ecs {
 			return ticket;
 		}
 		const nav::RouteTicket queued = routes.request(args);
-		queuedRoutes.emplace(ticket, QueuedRoute{.queued = queued, .goalIndices = std::move(goalIndices), .goalComing = goalComing});
+		queuedRoutes.emplace(ticket, QueuedRoute{.queued = queued, .sheet = start.sheet(), .goalIndices = std::move(goalIndices), .goalComing = goalComing});
 		byQueueTicket.emplace(queued, ticket);
 		countOutstandingRoutes();
 		return ticket;
@@ -2272,7 +2306,7 @@ namespace ecs {
 			answer.waypoints.reserve(found->path.points.size());
 			double lengthMm = 0.0;
 			for (std::size_t i = 0; i < found->path.points.size(); ++i) {
-				answer.waypoints.push_back(nav::toMeters(found->path.points[i]));
+				answer.waypoints.push_back(nav::sheetPoint(queued->second.sheet, found->path.points[i]));
 				if (i > 0) {
 					const geometry::Vec2i64& a = found->path.points[i - 1];
 					const geometry::Vec2i64& b = found->path.points[i];
@@ -2328,9 +2362,9 @@ namespace ecs {
 			return PlacedObstacle{centre, std::sqrt(extent2)};
 		};
 		// The entity standing exactly here: its key sorts first among the keys of its position.
-		const ObstacleKey at{world::worldToChunk({meters.x, meters.y}), std::bit_cast<std::uint32_t>(meters.x), std::bit_cast<std::uint32_t>(meters.y), {}};
-		if (const auto it = obstacleInMesh.lower_bound(at); it != obstacleInMesh.end() && it->first.chunk == at.chunk && it->first.xBits == at.xBits &&
-															 it->first.yBits == at.yBits && it->second >= 0) {
+		const ObstacleKey at{world::worldToChunk({meters.x, meters.y}), playFramePoint(meters), {}};
+		if (const auto it = obstacleInMesh.lower_bound(at); it != obstacleInMesh.end() && it->first.chunk == at.chunk && it->first.point == at.point &&
+															 it->second >= 0) {
 			return obstacleOf(it->second);
 		}
 		const std::int32_t tri = detailMesh.locate(nav::toMm(meters));
@@ -2486,7 +2520,12 @@ namespace ecs {
 	}
 
 	std::vector<std::pair<glm::vec2, glm::vec2>> NavigationSystem::takeLandedPatchBoxes() {
-		return std::exchange(landedPatchBoxes, {});
+		std::vector<std::pair<glm::vec2, glm::vec2>> boxes;
+		boxes.reserve(landedPatchBoxes.size());
+		for (const nav::SheetBox& box : std::exchange(landedPatchBoxes, {})) {
+			boxes.emplace_back(nav::toMeters(box.low), nav::toMeters(box.high()));
+		}
+		return boxes;
 	}
 
 	bool NavigationSystem::isAreaBuildableNow(const std::vector<glm::vec2>& polygonMeters) const {

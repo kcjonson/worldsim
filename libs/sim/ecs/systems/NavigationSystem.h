@@ -175,7 +175,7 @@ class NavigationSystem : public ISystem {
 	// the point where the step leaves it, or, already past it, `to` only when that comes no farther
 	// out. `from` for a mover with no limit in the mesh yet: he stands until his first one lands.
 	// Movement takes each stride through it.
-	[[nodiscard]] glm::vec2 stepWithinSight(EntityID mover, glm::vec2 from, glm::vec2 to) const;
+	[[nodiscard]] world::WorldPoint stepWithinSight(EntityID mover, world::WorldPoint from, world::WorldPoint to) const;
 
 	// Detail comes from `executor`'s chunk indices, and only for chunks in `processed` (the
 	// chunks that have finished entity placement; null reads every indexed chunk as finished).
@@ -189,7 +189,7 @@ class NavigationSystem : public ISystem {
 
 	// Routes under the time budget, asked for by ticket and answered on a later tick.
 	//
-	// requestRoute asks for the shortest walk from `startMeters` to whichever of `goalsMeters` is
+	// requestRoute asks for the shortest walk from `start` to whichever of `goals` is
 	// nearest on foot, for a disc of `agentRadiusMeters` under `belief` (a default BeliefFilter routes
 	// over truth, one built from a colonist's known walls and openings over what he remembers). The
 	// belief's sets are copied at the call. A placed obstacle blocks a route. Answered at once, with no search, when the start is off meshed ground or no goal stands on meshed ground
@@ -214,7 +214,7 @@ class NavigationSystem : public ISystem {
 	struct RouteAnswer {
 		nav::RouteOutcome	   outcome	 = nav::RouteOutcome::NoKnownWay;
 		std::int32_t		   goalIndex = -1; // into the request's goals; -1 unless Routed
-		std::vector<glm::vec2> waypoints;	   // start to goal, metres; empty unless Routed
+		std::vector<world::WorldPoint> waypoints; // start to goal; empty unless Routed
 		float				   lengthMeters = 0.0F;
 		// The mesh the answer holds for: its component labels' epoch and its patch epoch when the
 		// search last read it (at the call, for an answer given at once).
@@ -223,7 +223,7 @@ class NavigationSystem : public ISystem {
 		std::uint32_t restarts	 = 0; // patches that changed what the search had read
 		std::int64_t  expansions = 0; // of the search that answered, since its last restart
 	};
-	[[nodiscard]] nav::RouteTicket requestRoute(glm::vec2 startMeters, std::span<const glm::vec2> goalsMeters, float agentRadiusMeters,
+	[[nodiscard]] nav::RouteTicket requestRoute(world::WorldPoint start, std::span<const world::WorldPoint> goals, float agentRadiusMeters,
 												const geometry::nav::BeliefFilter& belief = {});
 	// The answer once takeable, removed by the take; nothing before then, or for a ticket that is not
 	// live.
@@ -514,11 +514,6 @@ class NavigationSystem : public ISystem {
 		}
 	};
 
-	struct Rect {
-		geometry::Vec2i64 lo;
-		geometry::Vec2i64 hi;
-	};
-
 	// A chunk whose water is gathered: its rings (kGatheredRing until joined).
 	struct ChunkWater {
 		std::vector<RingId> rings;
@@ -540,8 +535,7 @@ class NavigationSystem : public ISystem {
 	// rings follow each other in ring order.
 	struct ObstacleKey {
 		world::ChunkCoordinate chunk;
-		std::uint32_t		   xBits = 0;
-		std::uint32_t		   yBits = 0;
+		world::WorldPoint	   point;
 		std::string			   defName;
 		EntityID			   entity = kInvalidEntity; // kInvalidEntity for the executor's
 		std::uint32_t		   ring = 0;				 // 0 for the executor's
@@ -556,18 +550,18 @@ class NavigationSystem : public ISystem {
 	// grown by footprintReachMeters()).
 	struct MeshLimit {
 		EntityID						mover = kInvalidEntity;
-		geometry::Vec2i64				centre{0, 0};
+		world::WorldPoint				centre;
 		std::int64_t					rangeMm		   = 0; // R: the disc its outline holds
 		std::int64_t					circumradiusMm = 0;
 		std::vector<geometry::Vec2i64> outline;
-		Rect							query{};
+		nav::SheetBox					query{};
 		std::uint64_t					taken = 0; // its mover's count of limits taken, this one included
 		// The mesh epoch it was last found not held by meshed ground at.
 		std::uint64_t coverChecked = std::numeric_limits<std::uint64_t>::max();
 	};
 	// A limit of a mover's that is in the mesh: its centre, its R, and which of his it was.
 	struct ServedLimit {
-		geometry::Vec2i64 centre{0, 0};
+		world::WorldPoint centre;
 		std::int64_t	  rangeMm = 0;
 		std::uint64_t	  taken	  = 0;
 	};
@@ -582,8 +576,7 @@ class NavigationSystem : public ISystem {
 	// urgent nor stopped; one whose range reaches past the union's edge has a `served` that stays
 	// behind him until his own limit there lands, and that limit goes urgent before he sees past it.
 	struct MoverDisc {
-		std::int64_t			   xMm		   = 0;
-		std::int64_t			   yMm		   = 0;
+		world::WorldPoint		   at; // where he last took a limit
 		float					   rangeMeters = 0.0F;
 		std::int64_t			   sightMm	   = 0;
 		std::uint64_t			   taken	   = 0;
@@ -609,8 +602,8 @@ class NavigationSystem : public ISystem {
 		// The patches among `patches` that bring ground or water in, change walls, or add a placed
 		// obstacle over meshed ground, and the boxes where the job closes ground (a wall, new water, a
 		// door taken out, such a placed obstacle).
-		std::size_t									 routePatches = 0;
-		std::vector<std::pair<glm::vec2, glm::vec2>> blockingBoxes;
+		std::size_t				   routePatches = 0;
+		std::vector<nav::SheetBox> blockingBoxes;
 		// The outlines of the limits whose ground is among `patches`.
 		std::vector<std::vector<geometry::Vec2i64>> groundOutlines;
 
@@ -656,7 +649,7 @@ class NavigationSystem : public ISystem {
 	// once), and marks the movers whose newest limit is urgent: two distance compares a mover
 	// otherwise.
 	void trackMovers();
-	[[nodiscard]] MeshLimit makeLimit(EntityID mover, geometry::Vec2i64 centre, float rangeMeters) const;
+	[[nodiscard]] MeshLimit makeLimit(EntityID mover, world::WorldPoint centre, float rangeMeters) const;
 	// The limit is in the mesh: its mover's served limit, unless he has a newer one there.
 	static void noteServed(MoverDisc& disc, const MeshLimit& limit);
 	void		noteServed(const MeshLimit& limit);
@@ -676,7 +669,7 @@ class NavigationSystem : public ISystem {
 	[[nodiscard]] bool limitHoldable(const MeshLimit& limit) const;
 	// As a join moves generation(), the routes current before it that no closing box crosses are
 	// stamped current; a route a closing box crosses goes stale.
-	void restampRoutes(const std::vector<std::pair<glm::vec2, glm::vec2>>& closed) const;
+	void restampRoutes(const std::vector<nav::SheetBox>& closed) const;
 	// A placed obstacle in the nav mesh: its outline's centre and the distance from there to its
 	// farthest corner.
 	struct PlacedObstacle {
@@ -780,6 +773,7 @@ class NavigationSystem : public ISystem {
 	// by labels are not).
 	struct QueuedRoute {
 		nav::RouteTicket		  queued = nav::kNoRouteTicket;
+		world::Sheet			  sheet	 = world::Sheet::Main; // the start's: the answer's waypoints are on it
 		std::vector<std::int32_t> goalIndices;
 		// A goal not passed on is off meshed ground in a limit on its way: no goal found is AwaitingMesh.
 		bool					  goalComing = false;
@@ -799,7 +793,7 @@ class NavigationSystem : public ISystem {
 	// The nav mesh's reports since the last slice, collected from its jobs.
 	std::vector<geometry::nav::PatchReport> routeReports;
 	// The boxes of the patches collected since takeLandedPatchBoxes last emptied them.
-	std::vector<std::pair<glm::vec2, glm::vec2>> landedPatchBoxes;
+	std::vector<nav::SheetBox> landedPatchBoxes;
 	static constexpr std::size_t				 kMaxLandedPatchBoxes = 1024;
 	bool									sliceStarted	 = false;
 	double									sliceMs			 = 0.0; // written by the route worker

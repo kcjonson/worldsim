@@ -60,6 +60,7 @@
 #include "../components/WorkQueue.h"
 
 #include <ecs/EntityPosition.h>
+#include <ecs/RouteMeters.test.h>
 #include <queries/QueryEntries.test.h>
 #include <queries/QueryEvaluator.h>
 
@@ -134,7 +135,7 @@ namespace ecs::test {
 
 		// Whether nav finds a route from `from` to `to`, ticking nav alone so nobody moves meanwhile.
 		[[nodiscard]] bool routesTo(NavigationSystem& navSystem, glm::vec2 from, glm::vec2 to, const geometry::nav::BeliefFilter& belief = {}) {
-			const ::nav::RouteTicket ticket = navSystem.requestRoute(from, std::array{to}, 0.3F, belief);
+			const ::nav::RouteTicket ticket = test::requestRouteMeters(navSystem, from, std::array{to}, 0.3F, belief);
 			for (int i = 0; i < kRouteAnswerTicks; ++i) {
 				if (const auto answer = navSystem.takeRouteAnswer(ticket)) {
 					return answer->outcome == ::nav::RouteOutcome::Routed;
@@ -10519,7 +10520,7 @@ namespace ecs::test {
 		Task& task = *getTask(colonist);
 		ecs::setPosition(*world, colonist, kRock);
 		world->getComponent<NavPath>(colonist)->valid  = false;
-		task.routeTicket = nav->requestRoute(kRock + glm::vec2{0.0F, -7.0F}, std::array{ecs::playFrameMeters(task.targetPosition)}, 0.3F, {});
+		task.routeTicket = nav->requestRoute(playFramePoint(kRock + glm::vec2{0.0F, -7.0F}), std::array{task.targetPosition}, 0.3F, {});
 		task.routeGoal	 = task.targetPosition;
 		requestDecision(task);
 		world->update(kTick);

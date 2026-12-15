@@ -84,13 +84,21 @@ namespace {
 	const Vec2i64 kBelowBar = gapPoint(49, 48);
 	const Vec2i64 kAboveBar = gapPoint(49, 50);
 
-	RouteRequestArgs routeArgs(const Vec2i64& start, std::vector<Vec2i64> goals, const BeliefFilter& belief = {}) {
-		return {.start = start, .goals = std::move(goals), .agentRadiusMm = kRadius, .belief = belief};
+	RouteRequestArgs routeArgs(const Vec2i64& start, const std::vector<Vec2i64>& goals, const BeliefFilter& belief = {}) {
+		RouteRequestArgs args{.start = sheetPoint(world::Sheet::Main, start), .agentRadiusMm = kRadius, .belief = belief};
+		for (const Vec2i64& goal : goals) {
+			args.goals.push_back(sheetPoint(world::Sheet::Main, goal));
+		}
+		return args;
 	}
 
 	// What the queue runs for a request, run alone to its end.
 	SearchState searchAlone(const NavView& view, const RouteRequestArgs& args) {
-		SearchState search(SearchArgs{.start = args.start, .goals = args.goals, .agentRadiusMm = args.agentRadiusMm, .belief = geometry::nav::copyBelief(args.belief)});
+		SearchArgs searchArgs{.start = sheetMillimeters(args.start), .agentRadiusMm = args.agentRadiusMm, .belief = geometry::nav::copyBelief(args.belief)};
+		for (const world::WorldPoint& goal : args.goals) {
+			searchArgs.goals.push_back(sheetMillimeters(goal));
+		}
+		SearchState search(std::move(searchArgs));
 		search.step(view, geometry::nav::kRunToEnd);
 		return search;
 	}

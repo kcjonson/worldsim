@@ -31,6 +31,7 @@
 #include "../components/Transform.h"
 
 #include <ecs/EntityPosition.h>
+#include <ecs/RouteMeters.test.h>
 #include <assets/RecipeRegistry.h>
 
 #include "nav/NavCoords.h"
@@ -350,13 +351,13 @@ namespace {
 	std::optional<std::vector<glm::vec2>> routeBetween(NavigationSystem& sys, glm::vec2 from, glm::vec2 to,
 													   const geometry::nav::BeliefFilter& belief = {}, float radius = kAgentRadius) {
 		constexpr int		   kLimit = 600;
-		const nav::RouteTicket ticket = sys.requestRoute(from, std::array{to}, radius, belief);
+		const nav::RouteTicket ticket = test::requestRouteMeters(sys, from, std::array{to}, radius, belief);
 		for (int i = 0; i < kLimit; ++i) {
 			if (std::optional<NavigationSystem::RouteAnswer> answer = sys.takeRouteAnswer(ticket)) {
 				if (answer->outcome != nav::RouteOutcome::Routed) {
 					return std::nullopt;
 				}
-				return std::move(answer->waypoints);
+				return test::playFrameMetersOf(answer->waypoints);
 			}
 			sys.update(0.016F);
 			sys.endTick();
@@ -884,7 +885,7 @@ TEST_F(NavigationSystemTest, FreshMoverOnUnmeshedGroundStandsUntilHisFirstLimitL
 	world.addComponent<Velocity>(mover, Velocity{{0.0F, 0.0F}});
 	world.addComponent<MovementTarget>(mover, MovementTarget{playFramePoint(at + glm::vec2{1.5F, 0.0F}), 2.0F, true});
 	NavPath route;
-	route.setPlayFrameWaypoints({at, at + glm::vec2{1.5F, 0.0F}});
+	route.waypoints = test::playFramePointsOf({at, at + glm::vec2{1.5F, 0.0F}});
 	route.current	= 1;
 	route.valid		= true;
 	world.addComponent<NavPath>(mover, std::move(route));
@@ -2990,7 +2991,7 @@ TEST_F(NavigationSystemTest, FordFarAroundIsRoutedOverSeveralSlices) {
 	sys.setConstructionWorld(&cw);
 	settle(sys);
 
-	const nav::RouteTicket						ticket = sys.requestRoute(kPondStart, std::array{kPondAcross}, kAgentRadius);
+	const nav::RouteTicket						ticket = test::requestRouteMeters(sys, kPondStart, std::array{kPondAcross}, kAgentRadius);
 	std::optional<NavigationSystem::RouteAnswer> answer;
 	for (int i = 0; i < 600 && !answer.has_value(); ++i) {
 		sys.update(0.016F);
@@ -3000,7 +3001,7 @@ TEST_F(NavigationSystemTest, FordFarAroundIsRoutedOverSeveralSlices) {
 	ASSERT_TRUE(answer.has_value());
 	EXPECT_EQ(answer->outcome, nav::RouteOutcome::Routed);
 	EXPECT_GT(answer->expansions, static_cast<std::int64_t>(nav::kRouteWorkPerSlice)) << "it fit in one slice: move the ford farther";
-	EXPECT_LT(glm::distance(answer->waypoints.back(), kPondAcross), 0.01F);
+	EXPECT_LT(glm::distance(playFrameMeters(answer->waypoints.back()), kPondAcross), 0.01F);
 }
 
 // generation() moves once for a tick that brings ground into a chunk, and once for a tick that
@@ -3935,7 +3936,7 @@ namespace {
 		const EntityID e = addColonist(world, at, "Snap");
 		if (!route.empty()) {
 			NavPath path;
-			path.setPlayFrameWaypoints(route);
+			path.waypoints = test::playFramePointsOf(route);
 			path.current   = current;
 			path.valid	   = true;
 			world.addComponent<NavPath>(e, std::move(path));
@@ -4012,10 +4013,10 @@ TEST_F(ForwardSnapTest, RouteBlockedAheadIsReplannedFromWhereItStands) {
 	EXPECT_EQ(world.getComponent<Position>(colonist)->value, at);
 	ASSERT_TRUE(path.valid);
 	EXPECT_EQ(path.builtNavVersion, sys->generation()) << "not replanned";
-	EXPECT_EQ(path.playFrameWaypoint(0), at) << "replanned from where it stands";
+	EXPECT_EQ(playFrameMeters(path.waypoints[0]), at) << "replanned from where it stands";
 	for (std::size_t k = 0; k + 1 < path.waypoints.size(); ++k) {
 		for (int i = 0; i <= 20; ++i) {
-			const glm::vec2 p = path.playFrameWaypoint(k) + (path.playFrameWaypoint(k + 1) - path.playFrameWaypoint(k)) * (static_cast<float>(i) / 20.0F);
+			const glm::vec2 p = playFrameMeters(path.waypoints[k]) + (playFrameMeters(path.waypoints[k + 1]) - playFrameMeters(path.waypoints[k])) * (static_cast<float>(i) / 20.0F);
 			EXPECT_TRUE(meshClear(*sys, p) && !wallAt(*sys, p)) << "the new route crosses the wall at (" << p.x << ", " << p.y << ")";
 		}
 	}
@@ -4078,7 +4079,7 @@ TEST_F(ForwardSnapTest, MoverThatIsNotAColonistMovesForward) {
 	ecs::setPosition(world, mover, at);
 	world.addComponent<AgentRadius>(mover, AgentRadius{});
 	NavPath path;
-	path.setPlayFrameWaypoints({{6.0F, 10.0F}, {14.0F, 10.0F}});
+	path.waypoints = test::playFramePointsOf({{6.0F, 10.0F}, {14.0F, 10.0F}});
 	path.current   = 1;
 	path.valid	   = true;
 	world.addComponent<NavPath>(mover, std::move(path));
@@ -4582,7 +4583,7 @@ namespace {
 
 	NavPath routeOf(const std::vector<glm::vec2>& waypoints) {
 		NavPath path;
-		path.setPlayFrameWaypoints(waypoints);
+		path.waypoints = test::playFramePointsOf(waypoints);
 		path.valid	   = true;
 		return path;
 	}
@@ -4606,7 +4607,7 @@ TEST_F(NavigationSystemTest, GoalRingedByObstaclesHasNoKnownWay) {
 	placeObstacles(rig.executor, rig.processed, "Test_NavRingObstacle", obstacleRing(goal, 3.0F));
 	settle(rig.nav);
 	ASSERT_FALSE(meshClear(rig.nav, obstacleRing(goal, 3.0F).front())) << "the ring is in";
-	const nav::RouteTicket						 ticket = rig.nav.requestRoute(from, std::array{goal}, kAgentRadius);
+	const nav::RouteTicket						 ticket = test::requestRouteMeters(rig.nav, from, std::array{goal}, kAgentRadius);
 	std::optional<NavigationSystem::RouteAnswer> answer;
 	for (int i = 0; i < 60 && !answer.has_value(); ++i) {
 		answer = rig.nav.takeRouteAnswer(ticket);
@@ -5066,6 +5067,30 @@ TEST_F(NavigationSystemTest, TeleportOntoUnmeshedGroundMeshesOnArrival) {
 	EXPECT_TRUE(rig.nav.inSimArea(at + glm::vec2{kDefaultSightRadius, 0.0F})) << "what he sees is not meshed";
 }
 
+// The same 3,100 km away: his offset from where his limit was taken, squared, passes int64, and he still
+// takes a limit where he lands.
+TEST_F(NavigationSystemTest, FarTeleportMeshesOnArrival) {
+	const glm::vec2 far{3100000.0F, 0.0F};
+	const ChunkCoordinate farChunk = world::worldToChunk({far.x, far.y});
+	world::ChunkManager	  chunks(landSampler());
+	chunks.setLoadRadius(2);
+	chunks.setUnloadRadius(1 << 20);
+	chunks.update({0.0F, 0.0F});
+	chunks.update({far.x, far.y});
+	chunks.finishPendingGeneration();
+	WalkRig rig({0.0F, 0.0F}, &chunks);
+	placeNothingElsewhere(rig.executor, &rig.processed, {farChunk.x - kFixtureChunkReach, farChunk.y - kFixtureChunkReach},
+						  {farChunk.x + kFixtureChunkReach, farChunk.y + kFixtureChunkReach});
+	rig.start();
+	const EntityID colonist = needyColonist(rig, {0.0F, 0.0F}, "thirst", 100.0F);
+	rig.world.update(0.1F);
+	ASSERT_FALSE(rig.nav.inSimArea(far));
+	ecs::setPosition(rig.world, colonist, far);
+	rig.world.update(0.1F);
+	const glm::vec2 at = rig.world.getComponent<Position>(colonist)->value;
+	EXPECT_TRUE(rig.nav.isValidPosition(at)) << "not meshed a tick after the teleport";
+}
+
 // A walker's route is restamped as ground lands round it, never asked for again: his own limits go
 // in as he walks past what the lookout meshed, and a lookout's far off, and the order is his only
 // request.
@@ -5505,7 +5530,7 @@ TEST_F(NavigationSystemTest, RouteRestAndWaitingGoalHoldNoChunk) {
 	task.navState			   = NavState::AwaitingMesh;
 	task.targetPosition		   = ecs::playFramePoint(goal);
 	NavPath path;
-	path.setPlayFrameWaypoints({at, {2600.0F, 256.0F}, goal});
+	path.waypoints = test::playFramePointsOf({at, {2600.0F, 256.0F}, goal});
 	path.current   = 1;
 	path.valid	   = true;
 	world.addComponent<NavPath>(colonist, path);
@@ -5602,7 +5627,7 @@ TEST_F(NavigationSystemTest, ShorePointRingedByObstaclesHasNoKnownWay) {
 
 		const glm::vec2 start{pond.x + 25.0F, pond.y - 4.0F};
 		const auto		answer = [&](std::span<const glm::vec2> goals) {
-			 const nav::RouteTicket ticket = rig.nav.requestRoute(start, goals, kAgentRadius);
+			 const nav::RouteTicket ticket = test::requestRouteMeters(rig.nav, start, goals, kAgentRadius);
 			 for (int k = 0; k < 60; ++k) {
 				 if (std::optional<NavigationSystem::RouteAnswer> a = rig.nav.takeRouteAnswer(ticket)) {
 					 return a;
@@ -5668,6 +5693,10 @@ namespace {
 
 	Vec2i64 mm(glm::vec2 meters) {
 		return nav::toMm(meters);
+	}
+
+	Vec2i64 mm(world::WorldPoint point) {
+		return nav::sheetMillimeters(point);
 	}
 
 	struct RouteField {
@@ -5748,7 +5777,7 @@ namespace {
 
 	std::vector<Vec2i64> pointsOf(const RouteAnswer& answer) {
 		std::vector<Vec2i64> out;
-		for (const glm::vec2 p : answer.waypoints) {
+		for (const glm::vec2 p : test::playFrameMetersOf(answer.waypoints)) {
 			out.push_back(mm(p));
 		}
 		return out;
@@ -5786,7 +5815,7 @@ TEST_F(NavigationSystemTest, RouteByTicketIsTheDirectSearch) {
 	const geometry::nav::PathResult walked =
 		geometry::nav::pathThrough(sys.navMesh().view(), mm(kOutside), mm(kInside), static_cast<std::int64_t>(std::llround(kAgentRadius * 1000.0F)), {});
 	ASSERT_TRUE(walked.reachable);
-	const nav::RouteTicket	   ticket = sys.requestRoute(kOutside, std::array{kInside}, kAgentRadius);
+	const nav::RouteTicket	   ticket = test::requestRouteMeters(sys, kOutside, std::array{kInside}, kAgentRadius);
 	std::optional<RouteAnswer> answer;
 	for (int i = 0; i < 4 && !answer.has_value(); ++i) {
 		world.update(kTick);
@@ -5798,7 +5827,7 @@ TEST_F(NavigationSystemTest, RouteByTicketIsTheDirectSearch) {
 	EXPECT_EQ(mm(answer->waypoints.front()), mm(kOutside));
 	EXPECT_EQ(mm(answer->waypoints.back()), mm(kInside));
 	EXPECT_NEAR(answer->lengthMeters, static_cast<float>(walked.cost / 1000.0), 0.01F);
-	EXPECT_NEAR(answer->lengthMeters, lengthOf(answer->waypoints), 0.002F);
+	EXPECT_NEAR(answer->lengthMeters, lengthOf(test::playFrameMetersOf(answer->waypoints)), 0.002F);
 	EXPECT_EQ(answer->restarts, 0U);
 }
 
@@ -5810,7 +5839,7 @@ TEST_F(NavigationSystemTest, ShortRouteIsTakeableTwoTicksAfterTheRequest) {
 	wireArea(world, sys);
 	settle(sys);
 
-	const nav::RouteTicket ticket = sys.requestRoute({10.0F, 10.0F}, std::array{glm::vec2{40.0F, 25.0F}}, kAgentRadius);
+	const nav::RouteTicket ticket = test::requestRouteMeters(sys, {10.0F, 10.0F}, std::array{glm::vec2{40.0F, 25.0F}}, kAgentRadius);
 	EXPECT_FALSE(sys.takeRouteAnswer(ticket).has_value()) << "nothing before the first slice";
 	world.update(kTick);
 	EXPECT_FALSE(sys.takeRouteAnswer(ticket).has_value()) << "searched in this tick's slice, delivered at the next update";
@@ -5842,7 +5871,7 @@ TEST_F(NavigationSystemTest, RouteByTicketGoesRoundAPlacedObstacle) {
 
 	const glm::vec2		   from{15.0F, 20.0F};
 	const glm::vec2		   to{25.0F, 20.0F};
-	const nav::RouteTicket ticket = sys.requestRoute(from, std::array{to}, kAgentRadius);
+	const nav::RouteTicket ticket = test::requestRouteMeters(sys, from, std::array{to}, kAgentRadius);
 	world.update(kTick);
 	world.update(kTick);
 	const std::optional<RouteAnswer> answer = sys.takeRouteAnswer(ticket);
@@ -5851,7 +5880,7 @@ TEST_F(NavigationSystemTest, RouteByTicketGoesRoundAPlacedObstacle) {
 	EXPECT_GT(answer->lengthMeters, 10.05F) << "bent round the obstacle";
 	for (std::size_t i = 1; i < answer->waypoints.size(); ++i) {
 		for (int k = 0; k <= 100; ++k) {
-			const glm::vec2 p	  = glm::mix(answer->waypoints[i - 1], answer->waypoints[i], static_cast<float>(k) / 100.0F);
+			const glm::vec2 p	  = glm::mix(playFrameMeters(answer->waypoints[i - 1]), playFrameMeters(answer->waypoints[i]), static_cast<float>(k) / 100.0F);
 			const glm::vec2 apart = glm::max(glm::abs(p - obstacleAt) - glm::vec2{1.0F}, glm::vec2{0.0F});
 			EXPECT_GE(glm::length(apart), kAgentRadius * 0.7F) << "the disc enters the obstacle at (" << p.x << ", " << p.y << ")";
 		}
@@ -5872,7 +5901,7 @@ TEST_F(NavigationSystemTest, NearestOfRouteIsTheNearestOnFoot) {
 
 	const glm::vec2				 from{2.0F, 4.0F};
 	const std::vector<glm::vec2> goals{{2.0F, 2.5F}, {6.5F, 4.0F}};
-	const nav::RouteTicket		 ticket = sys.requestRoute(from, goals, kAgentRadius);
+	const nav::RouteTicket		 ticket = test::requestRouteMeters(sys, from, goals, kAgentRadius);
 	world.update(kTick);
 	world.update(kTick);
 	const std::optional<RouteAnswer> answer = sys.takeRouteAnswer(ticket);
@@ -5885,7 +5914,7 @@ TEST_F(NavigationSystemTest, NearestOfRouteIsTheNearestOnFoot) {
 // A search longer than a slice carries on over ticks and answers what it would run alone.
 TEST_F(NavigationSystemTest, LongRouteSpansTicksAndAnswers) {
 	RouteField						 field;
-	const nav::RouteTicket			 ticket = field.sys.requestRoute(kBarStart, std::array{kBarGoal}, kAgentRadius);
+	const nav::RouteTicket			 ticket = test::requestRouteMeters(field.sys, kBarStart, std::array{kBarGoal}, kAgentRadius);
 	int								 ticks	= 0;
 	const std::optional<RouteAnswer> answer = field.await(ticket, ticks);
 	ASSERT_TRUE(answer.has_value());
@@ -5907,7 +5936,7 @@ TEST_F(NavigationSystemTest, WhileARouteSpansTicksOnlyLimitsInsideServedGroundWa
 	RouteField		  field;
 	NavigationSystem& sys	   = field.sys;
 	const EntityID	  lookout  = lateLookout(field);
-	const nav::RouteTicket ticket = sys.requestRoute(kBarStart, std::array{kBarGoal}, kAgentRadius);
+	const nav::RouteTicket ticket = test::requestRouteMeters(sys, kBarStart, std::array{kBarGoal}, kAgentRadius);
 	field.tick();
 	ASSERT_EQ(sys.routeStats().ticksHeld, 0U) << "nothing has run across a tick yet";
 
@@ -5961,7 +5990,7 @@ TEST_F(NavigationSystemTest, EachSearchHoldsLimitsForItsOwnWindowOnly) {
 	std::vector<nav::RouteTicket> floods;
 	for (int update = 1; update <= kLastHeld + 1; ++update) {
 		for (int k = 0; update <= kBatches && k < kPerBatch; ++k) {
-			floods.push_back(sys.requestRoute(gapPoint(2, 2), kInRoom, kAgentRadius));
+			floods.push_back(test::requestRouteMeters(sys, gapPoint(2, 2), kInRoom, kAgentRadius));
 		}
 		if (update == 3) {
 			field.world.getComponent<Memory>(lookout)->sightRadius = kLateSight;
@@ -6023,7 +6052,7 @@ TEST_F(NavigationSystemTest, UrgentLimitLandsThroughAHold) {
 
 	const auto flood = [&] {
 		for (int k = 0; k < 8; ++k) {
-			static_cast<void>(sys.requestRoute(gapPoint(2, 2), kInRoom, kAgentRadius));
+			static_cast<void>(test::requestRouteMeters(sys, gapPoint(2, 2), kInRoom, kAgentRadius));
 		}
 	};
 	flood();
@@ -6051,7 +6080,7 @@ TEST_F(NavigationSystemTest, UrgentLimitLandsThroughAHold) {
 TEST_F(NavigationSystemTest, PatchUnderARunningRouteRestartsIt) {
 	RouteField			   field;
 	NavigationSystem&	   sys	  = field.sys;
-	const nav::RouteTicket ticket = sys.requestRoute(kBarStart, std::array{kBarGoal}, kAgentRadius);
+	const nav::RouteTicket ticket = test::requestRouteMeters(sys, kBarStart, std::array{kBarGoal}, kAgentRadius);
 	field.tick();
 	field.fell(fieldObstacle(34, 33));
 	field.fell(fieldObstacle(35, 33));
@@ -6071,7 +6100,7 @@ TEST_F(NavigationSystemTest, PatchUnderARunningRouteRestartsIt) {
 TEST_F(NavigationSystemTest, DoorAddedWhileARouteRunsIsSeen) {
 	RouteField			   field;
 	NavigationSystem&	   sys	  = field.sys;
-	const nav::RouteTicket ticket = sys.requestRoute(gapPoint(2, 2), kInRoom, kAgentRadius);
+	const nav::RouteTicket ticket = test::requestRouteMeters(sys, gapPoint(2, 2), kInRoom, kAgentRadius);
 	field.tick();
 	const OpeningId door = field.cw.addOpening(field.roomSouth, 0.5F, "Door", "Wood", "Regular");
 	ASSERT_NE(door, kInvalidOpening);
@@ -6081,14 +6110,14 @@ TEST_F(NavigationSystemTest, DoorAddedWhileARouteRunsIsSeen) {
 	ASSERT_TRUE(answer.has_value());
 	ASSERT_EQ(answer->outcome, nav::RouteOutcome::Routed) << "the door is in the answer";
 	EXPECT_GE(answer->restarts, 1U);
-	const glm::vec2 end = answer->waypoints.back();
+	const glm::vec2 end = playFrameMeters(answer->waypoints.back());
 	EXPECT_TRUE(end.x > kRoomLo.x && end.x < kRoomHi.x && end.y > kRoomLo.y && end.y < kRoomHi.y);
 }
 
 // The same room with no door: the search explores all the start can reach and answers no known way.
 TEST_F(NavigationSystemTest, SealedRoomRouteExploresAndAnswersNoKnownWay) {
 	RouteField						 field;
-	const nav::RouteTicket			 ticket = field.sys.requestRoute(gapPoint(2, 2), kInRoom, kAgentRadius);
+	const nav::RouteTicket			 ticket = test::requestRouteMeters(field.sys, gapPoint(2, 2), kInRoom, kAgentRadius);
 	int								 ticks	= 0;
 	const std::optional<RouteAnswer> answer = field.await(ticket, ticks);
 	ASSERT_TRUE(answer.has_value());
@@ -6103,9 +6132,9 @@ TEST_F(NavigationSystemTest, CancelledRouteIsNeverAnswered) {
 	RouteField		  field;
 	NavigationSystem& sys = field.sys;
 
-	const nav::RouteTicket before = sys.requestRoute(kBarStart, std::array{kBarGoal}, kAgentRadius);
+	const nav::RouteTicket before = test::requestRouteMeters(sys, kBarStart, std::array{kBarGoal}, kAgentRadius);
 	sys.cancelRoute(before);
-	const nav::RouteTicket during = sys.requestRoute(kBarStart, std::array{kBarGoal}, kAgentRadius);
+	const nav::RouteTicket during = test::requestRouteMeters(sys, kBarStart, std::array{kBarGoal}, kAgentRadius);
 	field.tick();
 	sys.cancelRoute(during);
 	const std::uint64_t slices = sys.routeStats().slices;
@@ -6116,7 +6145,7 @@ TEST_F(NavigationSystemTest, CancelledRouteIsNeverAnswered) {
 	}
 	EXPECT_EQ(sys.routeStats().slices, slices + 1) << "no slice after the one the cancel found running";
 
-	const nav::RouteTicket atOnce = sys.requestRoute(kUnmeshed, std::array{kBarGoal}, kAgentRadius);
+	const nav::RouteTicket atOnce = test::requestRouteMeters(sys, kUnmeshed, std::array{kBarGoal}, kAgentRadius);
 	sys.cancelRoute(atOnce);
 	EXPECT_FALSE(sys.takeRouteAnswer(atOnce).has_value());
 	EXPECT_EQ(sys.routeStats().answered, 0U);
@@ -6129,9 +6158,9 @@ TEST_F(NavigationSystemTest, OutstandingTicketsAreCounted) {
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
 	wireArea(world, sys);
 	settle(sys);
-	const nav::RouteTicket atOnce	= sys.requestRoute(kUnmeshed, std::array{kOutside}, kAgentRadius);
-	const nav::RouteTicket searched = sys.requestRoute(kOutside, std::array{glm::vec2{30.0F, 20.0F}}, kAgentRadius);
-	const nav::RouteTicket dropped	= sys.requestRoute(kOutside, std::array{glm::vec2{-30.0F, 20.0F}}, kAgentRadius);
+	const nav::RouteTicket atOnce	= test::requestRouteMeters(sys, kUnmeshed, std::array{kOutside}, kAgentRadius);
+	const nav::RouteTicket searched = test::requestRouteMeters(sys, kOutside, std::array{glm::vec2{30.0F, 20.0F}}, kAgentRadius);
+	const nav::RouteTicket dropped	= test::requestRouteMeters(sys, kOutside, std::array{glm::vec2{-30.0F, 20.0F}}, kAgentRadius);
 	EXPECT_EQ(sys.routeStats().outstanding, 3U);
 	ASSERT_TRUE(sys.takeRouteAnswer(atOnce).has_value());
 	EXPECT_EQ(sys.routeStats().outstanding, 2U);
@@ -6156,8 +6185,8 @@ TEST_F(NavigationSystemTest, AnswerNotTakenWithinItsTicksIsDropped) {
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
 	wireArea(world, sys);
 	settle(sys);
-	const nav::RouteTicket atOnce	= sys.requestRoute(kUnmeshed, std::array{kOutside}, kAgentRadius);
-	const nav::RouteTicket searched = sys.requestRoute(kOutside, std::array{glm::vec2{30.0F, 20.0F}}, kAgentRadius);
+	const nav::RouteTicket atOnce	= test::requestRouteMeters(sys, kUnmeshed, std::array{kOutside}, kAgentRadius);
+	const nav::RouteTicket searched = test::requestRouteMeters(sys, kOutside, std::array{glm::vec2{30.0F, 20.0F}}, kAgentRadius);
 	const auto			   tick		= [&] {
 		  sys.update(kTick);
 		  sys.endTick();
@@ -6192,7 +6221,7 @@ TEST_F(NavigationSystemTest, RouteFromGroundNotComingIsNoKnownWay) {
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
 	wireArea(world, sys);
 	settle(sys);
-	const nav::RouteTicket			 ticket = sys.requestRoute(kUnmeshed, std::array{glm::vec2{10.0F, 10.0F}}, kAgentRadius);
+	const nav::RouteTicket			 ticket = test::requestRouteMeters(sys, kUnmeshed, std::array{glm::vec2{10.0F, 10.0F}}, kAgentRadius);
 	const std::optional<RouteAnswer> answer = sys.takeRouteAnswer(ticket);
 	ASSERT_TRUE(answer.has_value()) << "answered at once";
 	EXPECT_EQ(answer->outcome, nav::RouteOutcome::NoKnownWay);
@@ -6203,7 +6232,7 @@ TEST_F(NavigationSystemTest, RouteFromGroundNotComingIsNoKnownWay) {
 namespace {
 	// The outcome of a route asked between ticks, answered at once.
 	nav::RouteOutcome outcomeAtOnce(NavigationSystem& sys, glm::vec2 from, glm::vec2 to) {
-		const nav::RouteTicket			 ticket = sys.requestRoute(from, std::array{to}, kAgentRadius);
+		const nav::RouteTicket			 ticket = test::requestRouteMeters(sys, from, std::array{to}, kAgentRadius);
 		const std::optional<RouteAnswer> answer = sys.takeRouteAnswer(ticket);
 		EXPECT_TRUE(answer.has_value()) << "not answered at once";
 		return answer.has_value() ? answer->outcome : nav::RouteOutcome::Routed;
@@ -6311,7 +6340,7 @@ TEST_F(NavigationSystemTest, RouteToAnotherComponentIsNoKnownWayAtOnce) {
 	ASSERT_TRUE(meshClear(sys, pocket)) << "the pocket is meshed ground";
 
 	for (const glm::vec2 goal : {pocket, kUnmeshed}) {
-		const nav::RouteTicket			 ticket = sys.requestRoute({180.0F, 20.0F}, std::array{goal}, kAgentRadius);
+		const nav::RouteTicket			 ticket = test::requestRouteMeters(sys, {180.0F, 20.0F}, std::array{goal}, kAgentRadius);
 		const std::optional<RouteAnswer> answer = sys.takeRouteAnswer(ticket);
 		ASSERT_TRUE(answer.has_value()) << "answered at once";
 		EXPECT_EQ(answer->outcome, nav::RouteOutcome::NoKnownWay);
@@ -6356,7 +6385,7 @@ TEST_F(NavigationSystemTest, GoalOnAPlacedObstaclesEdgeIsRoutedToOneInsideIsNot)
 			continue; // located on the free side already: nothing to stand it on
 		}
 		++locatedInside;
-		const nav::RouteTicket			 ticket = sys.requestRoute(start, std::array{goal}, kAgentRadius);
+		const nav::RouteTicket			 ticket = test::requestRouteMeters(sys, start, std::array{goal}, kAgentRadius);
 		std::optional<RouteAnswer>		 answer = sys.takeRouteAnswer(ticket);
 		EXPECT_FALSE(answer.has_value()) << "refused at once: (" << goal.x << ", " << goal.y << ")";
 		for (int i = 0; i < 10 && !answer.has_value(); ++i) {
@@ -6368,7 +6397,7 @@ TEST_F(NavigationSystemTest, GoalOnAPlacedObstaclesEdgeIsRoutedToOneInsideIsNot)
 	}
 	ASSERT_GT(locatedInside, 0) << "no edge point located in the obstacle's face; the test checks nothing";
 
-	const nav::RouteTicket			 ticket = sys.requestRoute(start, std::array{centre + glm::vec2{0.2F, 0.3F}}, kAgentRadius);
+	const nav::RouteTicket			 ticket = test::requestRouteMeters(sys, start, std::array{centre + glm::vec2{0.2F, 0.3F}}, kAgentRadius);
 	const std::optional<RouteAnswer> answer = sys.takeRouteAnswer(ticket);
 	ASSERT_TRUE(answer.has_value()) << "answered at once";
 	EXPECT_EQ(answer->outcome, nav::RouteOutcome::NoKnownWay);
@@ -6384,9 +6413,9 @@ TEST_F(NavigationSystemTest, DeadTicketIsToldFromOneNotReady) {
 	EXPECT_FALSE(sys.routeTicketLive(nav::kNoRouteTicket));
 	EXPECT_FALSE(sys.routeTicketLive(12345)) << "never issued";
 
-	const nav::RouteTicket searched = sys.requestRoute(kBarStart, std::array{kBarGoal}, kAgentRadius);
-	const nav::RouteTicket atOnce	= sys.requestRoute(kUnmeshed, std::array{kBarGoal}, kAgentRadius);
-	const nav::RouteTicket cancelled = sys.requestRoute(kBarStart, std::array{kBarGoal}, kAgentRadius);
+	const nav::RouteTicket searched = test::requestRouteMeters(sys, kBarStart, std::array{kBarGoal}, kAgentRadius);
+	const nav::RouteTicket atOnce	= test::requestRouteMeters(sys, kUnmeshed, std::array{kBarGoal}, kAgentRadius);
+	const nav::RouteTicket cancelled = test::requestRouteMeters(sys, kBarStart, std::array{kBarGoal}, kAgentRadius);
 	EXPECT_TRUE(sys.routeTicketLive(atOnce)) << "its answer waits";
 	field.tick();
 	sys.cancelRoute(cancelled);
@@ -6414,10 +6443,10 @@ namespace {
 		for (int t = 0; t < 40; ++t) {
 			switch (t) {
 				case 0:
-					tickets.push_back(sys.requestRoute(kBarStart, std::array{kBarGoal}, kAgentRadius));
-					tickets.push_back(sys.requestRoute(gapPoint(5, 5), std::array{gapPoint(12, 9)}, kAgentRadius));
-					tickets.push_back(sys.requestRoute(gapPoint(2, 2), kInRoom, kAgentRadius));
-					tickets.push_back(sys.requestRoute(gapPoint(60, 10), std::array{gapPoint(10, 60)}, kAgentRadius));
+					tickets.push_back(test::requestRouteMeters(sys, kBarStart, std::array{kBarGoal}, kAgentRadius));
+					tickets.push_back(test::requestRouteMeters(sys, gapPoint(5, 5), std::array{gapPoint(12, 9)}, kAgentRadius));
+					tickets.push_back(test::requestRouteMeters(sys, gapPoint(2, 2), kInRoom, kAgentRadius));
+					tickets.push_back(test::requestRouteMeters(sys, gapPoint(60, 10), std::array{gapPoint(10, 60)}, kAgentRadius));
 					break;
 				case 1:
 					sys.cancelRoute(tickets[3]);
@@ -6427,7 +6456,7 @@ namespace {
 				case 3: {
 					const OpeningId door = field.cw.addOpening(field.roomSouth, 0.5F, "Door", "Wood", "Regular");
 					field.cw.setOpeningState(door, FoundationState::Built);
-					tickets.push_back(sys.requestRoute(gapPoint(64, 64), std::array{gapPoint(3, 50), gapPoint(50, 3)}, kAgentRadius));
+					tickets.push_back(test::requestRouteMeters(sys, gapPoint(64, 64), std::array{gapPoint(3, 50), gapPoint(50, 3)}, kAgentRadius));
 					break;
 				}
 				default: break;
@@ -6497,7 +6526,7 @@ namespace {
 				for (std::uint32_t g = 0; g < goals; ++g) {
 					asked.goals.push_back(gapPoint(1 + static_cast<int>(rng.next(68)), 1 + static_cast<int>(rng.next(68))));
 				}
-				const nav::RouteTicket ticket = sys.requestRoute(asked.start, asked.goals, kAgentRadius);
+				const nav::RouteTicket ticket = test::requestRouteMeters(sys, asked.start, asked.goals, kAgentRadius);
 				open.emplace(ticket, std::move(asked));
 			}
 			if (rng.next(2) == 0) {
@@ -6845,7 +6874,7 @@ namespace {
 		world.addComponent<MovementTarget>(e, MovementTarget{.target = playFramePoint(route.back()), .active = true});
 		world.getComponent<Task>(e)->state = TaskState::Moving;
 		NavPath path;
-		path.setPlayFrameWaypoints(route);
+		path.waypoints = test::playFramePointsOf(route);
 		path.current   = 1;
 		path.valid	   = true;
 		world.addComponent<NavPath>(e, std::move(path));
@@ -6957,7 +6986,7 @@ TEST_F(NavigationSystemTest, MoverWhoseUrgentLimitCannotLandStopsShortAndWalksOn
 	EXPECT_EQ(world.getComponent<Task>(walker)->state, TaskState::Moving);
 	EXPECT_TRUE(path.valid);
 	NavPath expected;
-	expected.setPlayFrameWaypoints(route);
+	expected.waypoints = test::playFramePointsOf(route);
 	EXPECT_EQ(path.waypoints, expected.waypoints);
 	EXPECT_EQ(path.current, 1U);
 
@@ -7829,7 +7858,7 @@ TEST_P(SeenRecordOnALongWalk, StaysOnTheMesh) {
 	world.addComponent<Velocity>(walker, Velocity{});
 	world.addComponent<MovementTarget>(walker, MovementTarget{playFramePoint(waypoints.back()), 8.0F, true});
 	NavPath route;
-	route.setPlayFrameWaypoints(waypoints);
+	route.waypoints = test::playFramePointsOf(waypoints);
 	route.current	= 1;
 	route.valid		= true;
 	world.addComponent<NavPath>(walker, std::move(route));

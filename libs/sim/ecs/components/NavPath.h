@@ -1,10 +1,6 @@
 #pragma once
 
-#include "../EntityPosition.h"
-
 #include <world/coordinates/WorldPoint.h>
-
-#include <glm/vec2.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -29,17 +25,6 @@ struct NavPath {
 	std::uint64_t builtNavVersion = 0;	  // NavigationSystem::generation() at plan time
 
 	[[nodiscard]] bool done() const { return !valid || current >= waypoints.size(); }
-
-	// The play-frame forms, for nav and the decision system until they hold points
-	// (docs/technical/world-coordinates.md section 13, steps 4 and 11).
-	void setPlayFrameWaypoints(const std::vector<glm::vec2>& meters) {
-		waypoints.clear();
-		waypoints.reserve(meters.size());
-		for (const glm::vec2 waypoint : meters) {
-			waypoints.push_back(playFramePoint(waypoint));
-		}
-	}
-	[[nodiscard]] glm::vec2 playFrameWaypoint(std::size_t index) const { return playFrameMeters(waypoints[index]); }
 };
 
 } // namespace ecs
