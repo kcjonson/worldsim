@@ -960,7 +960,7 @@ namespace queries {
 			if (world.navigation == nullptr) {
 				return true;
 			}
-			return hisLabel != geometry::nav::kNoComponent && world.navigation->componentAt(ecs::playFrameMeters(point)) == hisLabel;
+			return hisLabel != geometry::nav::kNoComponent && world.navigation->componentAt(point) == hisLabel;
 		}
 
 		/// Where a route to `target` ends when the creature is joined to it (ecs::routeEndAt): the stand point beside
@@ -1775,7 +1775,7 @@ namespace queries {
 			if (world.navigation == nullptr) {
 				return true;
 			}
-			return joined(point) && world.navigation->discFitsAt(ecs::playFrameMeters(point), request.agentRadius);
+			return joined(point) && world.navigation->discFitsAt(point, request.agentRadius);
 		}
 
 		/// The points `source` drew earlier in the decision for this creature at this spot, when the request is a decision's;
@@ -1897,8 +1897,7 @@ namespace queries {
 			}
 			std::optional<world::WorldPoint> stand = goal.destinationPosition;
 			if (haveMesh) {
-				const std::optional<glm::vec2> pathable = world.navigation->nearestPathablePoint(ecs::playFrameMeters(goal.destinationPosition));
-				stand = pathable.has_value() ? std::optional(ecs::playFramePoint(*pathable)) : std::nullopt;
+				stand = world.navigation->nearestPathablePoint(goal.destinationPosition);
 			}
 			anyCandidate = true;
 			if (stand.has_value()) {

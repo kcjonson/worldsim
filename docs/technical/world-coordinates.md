@@ -429,7 +429,10 @@ The visibility system (`libs/sim/vision`, `VisionSystem`, `PlayerVisibilitySyste
 | `PlacedEntity::position`, the chunk index's radius queries, the set of chunks it has processed | Points, and queries that take a point | 5 |
 | Chunk coordinates worked out from float positions, by `world::worldToChunk` and by hand | `point.chunk()` and `WorldGrid::chunksNear` | 1 and 5 |
 | The float `world::WorldCamera` and its `worldToScreen` | The camera's point and the render frame | 6 and 7 |
-| Wall and obstacle outlines from nav, `nav::toMm(glm::vec2)`, `construction::Vertex::pos` | Lattice world points and point rings | 11 and 12 |
+| Wall and obstacle outlines from nav, rings in nav's sheet millimetres | The same rings, exact, read into its own frame from each ring's first vertex; reduced by the sheet's period once nav has one | 11, reduced from 17 |
+| `nav::toMm(glm::vec2)` | `nav::sheetMillimeters(WorldPoint)` | 11 |
+| `construction::Vertex::pos` and the wall rings `extractWalls` builds | Point rings | 12 |
+| Placed obstacles' occluder outlines, as precise as the entity's float position | As precise as its point | 5 |
 | Shore points from terrain, in landing millimetres | The chunk's rings in its own frame | 12 |
 | Its own copy of the rule for which chunks the camera loads | A question to the chunk manager | 18 |
 

@@ -432,6 +432,7 @@ class NavigationSystem : public ISystem {
 	// Whether a mover of radius `agentRadiusMeters` stands at `meters` as it is: nearestPathablePoint would answer
 	// `meters` itself. No search; reads only the walls near it.
 	[[nodiscard]] bool discFitsAt(glm::vec2 meters, float agentRadiusMeters) const;
+	[[nodiscard]] bool discFitsAt(world::WorldPoint point, float agentRadiusMeters) const;
 
 	// True when `entity`, placed in `chunk`, is a detail ring in the nav mesh queries see. Collision
 	// pushes out of a placed obstacle only then, so the forward snap has had its turn first and the
@@ -680,16 +681,26 @@ class NavigationSystem : public ISystem {
 	// As a join moves generation(), the routes current before it that no closing box crosses are
 	// stamped current; a route a closing box crosses goes stale.
 	void restampRoutes(const std::vector<nav::SheetBox>& closed) const;
-	// A placed obstacle in the nav mesh: its outline's centre and the distance from there to its
-	// farthest corner.
+	// A placed obstacle in the nav mesh: its outline's centre, in metres from the anchor it was asked at,
+	// and the distance from there to its farthest corner.
 	struct PlacedObstacle {
 		glm::vec2 centre{0.0F, 0.0F};
 		float	  extent = 0.0F;
 	};
-	// The placed obstacle in the nav mesh whose entity stands exactly at `meters`, else the one whose
-	// outline holds it (the nearest centre when several do), else none. Read from the mesh and its
-	// ring bookkeeping, so it holds after the chunk's placement data unloads.
-	[[nodiscard]] std::optional<PlacedObstacle> placedObstacleAt(glm::vec2 meters) const;
+	// The placed obstacle in the nav mesh whose entity stands exactly at `keyMeters`, else the one whose
+	// outline holds `anchor` (the nearest centre when several do), else none. Read from the mesh and its
+	// ring bookkeeping, so it holds after the chunk's placement data unloads. Keys hold placed entities'
+	// play-frame floats until world coordinates step 5, so the exact lookup takes the play-frame form.
+	[[nodiscard]] std::optional<PlacedObstacle> placedObstacleAt(glm::vec2 keyMeters, const geometry::Vec2i64& anchor) const;
+	// The searches behind nearestPathablePoint, standPointsBeside, and discFitsAt, run in metres from
+	// `anchor` (the asked point's millimetres on the sheet), so they keep their precision anywhere on the
+	// sheet (world-coordinates.md 3.1). `asked` is the asked point in that frame, within half a millimetre
+	// of its origin; each answers in metres from the anchor.
+	[[nodiscard]] std::optional<glm::vec2> nearestPathableNear(const geometry::Vec2i64& anchor, glm::vec2 asked) const;
+	[[nodiscard]] std::optional<glm::vec2> nearestPathableNear(const geometry::Vec2i64& anchor, glm::vec2 asked, float agentRadiusMeters) const;
+	[[nodiscard]] BasicStandPoints<glm::vec2> standPointsNear(const geometry::Vec2i64& anchor, glm::vec2 asked, glm::vec2 keyMeters, glm::vec2 from,
+															  float agentRadiusMeters) const;
+	[[nodiscard]] bool discFitsNear(const geometry::Vec2i64& anchor, glm::vec2 asked, float agentRadiusMeters) const;
 	// Marks stale the routes whose movers stand more than kOffRouteMm off the leg they are on.
 	void markStrayedRoutes();
 	// Drops the requests whose answers have waited kUntakenAnswerTicks untaken.
