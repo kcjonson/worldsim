@@ -19,8 +19,9 @@ namespace world {
 
 class GeneratedWorldSampler : public IWorldSampler {
   public:
+	/// The landing places the landing-laid sheet; a sheet that wraps is the planet's own and ignores it.
 	GeneratedWorldSampler(std::shared_ptr<const worldgen::GeneratedWorld> world,
-	                      double landingLatDeg, double landingLonDeg);
+	                      double landingLatDeg, double landingLonDeg, WorldGrid sheet = WorldGrid::landingLaid());
 
 	/// Sample biome and elevation data for a chunk from the generated planet
 	[[nodiscard]] ChunkSampleResult sampleChunk(ChunkCoordinate coord) const override;

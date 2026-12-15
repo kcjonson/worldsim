@@ -29,7 +29,7 @@ namespace world {
 	ChunkSampleResult SyntheticWorldSampler::sampleChunk(ChunkCoordinate coord) const {
 		ChunkSampleResult result = makeUniformChunkSampleResult(BiomeWeights::single(map.biome), kGroundElevationM);
 		if (map.pond.has_value()) {
-			const glm::dvec2 origin = landingMeters({coord});
+			const glm::dvec2 origin = sheetMeters({coord});
 			const double	 nearestX = std::clamp(map.pond->cx, origin.x, origin.x + static_cast<double>(kChunkSize));
 			const double	 nearestY = std::clamp(map.pond->cy, origin.y, origin.y + static_cast<double>(kChunkSize));
 			const double dx = map.pond->cx - nearestX;

@@ -488,3 +488,68 @@ TEST(RiverNetwork2D, ArcCoordinateIncreasesDownstreamAndCarriesAcrossJoins) {
 }
 
 } // namespace worldgen
+
+// On the main sheet a river that crosses longitude 0 crosses the sheet's seam. A box gathered either
+// side of the seam gets the same river, and two boxes that share a segment get the same sums for it.
+namespace worldgen {
+
+namespace {
+
+constexpr double kMainSheetWidth = 55296.0 * 512.0; // Earth radius, section 2.1
+
+bool sameSegment(const RiverNetwork2D::Segment& a, const RiverNetwork2D::Segment& b) {
+    return a.s0 == b.s0 && a.s1 == b.s1 && a.halfWidth0 == b.halfWidth0 && a.halfWidth1 == b.halfWidth1;
+}
+
+} // namespace
+
+TEST(RiverNetwork2DMainSheet, GathersTheSameRiverEitherSideOfTheSeam) {
+    auto world = makeLandWorld();
+    buildRiver(*world, 0.4, -20.0, 0.4, 20.0);
+    const RiverNetwork2D net(world, SheetMapping::mainSheet(world->derived.planetRadiusMeters, kMainSheetWidth));
+    const SheetMapping   mapping = SheetMapping::mainSheet(world->derived.planetRadiusMeters, kMainSheetWidth);
+    const double         riverY = mapping.toSheet({0.4, 0.0}).y;
+
+    std::vector<RiverNetwork2D::Segment> west;
+    std::vector<RiverNetwork2D::Segment> east;
+    net.gatherSegments(-3000.0, riverY - 60000.0, 3000.0, riverY + 60000.0, west);
+    net.gatherSegments(kMainSheetWidth - 3000.0, riverY - 60000.0, kMainSheetWidth + 3000.0, riverY + 60000.0, east);
+    ASSERT_FALSE(west.empty());
+    ASSERT_EQ(west.size(), east.size());
+    for (size_t i = 0; i < west.size(); ++i) {
+        ASSERT_TRUE(sameSegment(west[i], east[i]));
+        EXPECT_NEAR(east[i].x0 - kMainSheetWidth, west[i].x0, 1e-6);
+        EXPECT_NEAR(east[i].x1 - kMainSheetWidth, west[i].x1, 1e-6);
+        EXPECT_EQ(east[i].y0, west[i].y0);
+        EXPECT_EQ(east[i].y1, west[i].y1);
+    }
+}
+
+TEST(RiverNetwork2DMainSheet, OverlappingBoxesShareTheirSums) {
+    auto world = makeLandWorld();
+    buildRiver(*world, 0.4, -20.0, 0.4, 20.0);
+    const SheetMapping   mapping = SheetMapping::mainSheet(world->derived.planetRadiusMeters, kMainSheetWidth);
+    const RiverNetwork2D net(world, mapping);
+    const double         riverY = mapping.toSheet({0.4, 0.0}).y;
+
+    std::vector<RiverNetwork2D::Segment> first;
+    std::vector<RiverNetwork2D::Segment> second;
+    net.gatherSegments(-3000.0, riverY - 60000.0, 1000.0, riverY + 60000.0, first);
+    net.gatherSegments(-1000.0, riverY - 60000.0, 3000.0, riverY + 60000.0, second);
+    size_t shared = 0;
+    for (const RiverNetwork2D::Segment& a : first) {
+        for (const RiverNetwork2D::Segment& b : second) {
+            if (!sameSegment(a, b) || std::abs(a.x0 - b.x0) > 1.0 || std::abs(a.y0 - b.y0) > 1.0) {
+                continue;
+            }
+            ++shared;
+            EXPECT_EQ(a.x0, b.x0);
+            EXPECT_EQ(a.y0, b.y0);
+            EXPECT_EQ(a.x1, b.x1);
+            EXPECT_EQ(a.y1, b.y1);
+        }
+    }
+    EXPECT_GT(shared, 0U);
+}
+
+} // namespace worldgen

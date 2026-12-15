@@ -44,6 +44,10 @@ class IWorldSampler {
 	IWorldSampler(IWorldSampler&&) = delete;
 	IWorldSampler& operator=(IWorldSampler&&) = delete;
 
+  protected:
+	explicit IWorldSampler(WorldGrid sheet)
+		: sheetGrid(sheet) {}
+
   private:
 	WorldGrid sheetGrid = WorldGrid::landingLaid();
 };

@@ -11,7 +11,7 @@
 
 #include "worldgen/data/Biome.h"
 #include "worldgen/data/GeneratedWorld.h"
-#include "worldgen/sampling/SphericalProjection.h"
+#include "worldgen/sampling/SheetMapping.h"
 
 #include <array>
 #include <cstdint>
@@ -38,6 +38,9 @@ class PlanetSampler {
     };
 
     // Requires Elevation, Biome, and Flags valid in world->validFields.
+    PlanetSampler(std::shared_ptr<const GeneratedWorld> generatedWorld, SheetMapping sheetMapping);
+
+    // The landing-laid sheet, until the main sheet replaces it.
     PlanetSampler(std::shared_ptr<const GeneratedWorld> generatedWorld,
                   double landingLatDeg, double landingLonDeg);
 
@@ -61,7 +64,7 @@ class PlanetSampler {
     [[nodiscard]] TileSample resolveTile(TileId t) const;
 
     std::shared_ptr<const GeneratedWorld> world;
-    SphericalProjection projection;
+    SheetMapping mapping;
 };
 
 } // namespace worldgen

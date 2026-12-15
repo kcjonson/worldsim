@@ -2,41 +2,13 @@
 
 #include "world/coordinates/Nanometers.h"
 
-#include <cassert>
-
-#if defined(_MSC_VER) && !defined(__clang__)
-	#include <intrin.h>
-#endif
+#include <worldgen/grid/WrappedLattice.h>
 
 namespace world {
 
 	namespace {
 
 		using namespace nanometers;
-
-		struct QuotientRemainder {
-			std::int64_t quotient;
-			std::int64_t remainder;
-		};
-
-		// a * b / divisor for non-negative a and b and a positive divisor, with a quotient that
-		// fits in 64 bits: the product is held in 128.
-		QuotientRemainder multiplyDivide(std::int64_t a, std::int64_t b, std::int64_t divisor) {
-			assert(a >= 0 && b >= 0 && divisor > 0);
-#if defined(_MSC_VER) && !defined(__clang__)
-			std::uint64_t		high = 0;
-			const std::uint64_t low = _umul128(static_cast<std::uint64_t>(a), static_cast<std::uint64_t>(b), &high);
-			std::uint64_t		remainder = 0;
-			const std::uint64_t quotient = _udiv128(high, low, static_cast<std::uint64_t>(divisor), &remainder);
-			return {static_cast<std::int64_t>(quotient), static_cast<std::int64_t>(remainder)};
-#else
-			const unsigned __int128 product = static_cast<unsigned __int128>(a) * static_cast<unsigned __int128>(b);
-			return {
-				static_cast<std::int64_t>(product / static_cast<unsigned __int128>(divisor)),
-				static_cast<std::int64_t>(product % static_cast<unsigned __int128>(divisor)),
-			};
-#endif
-		}
 
 		LatticeAxis nominalAxis(std::int64_t place, std::int64_t size) {
 			const std::int64_t cell = floorDivide(place, size);
@@ -74,7 +46,7 @@ namespace world {
 		if (dividesWidth) {
 			return nominalAxis(x, nominal);
 		}
-		const QuotientRemainder split = multiplyDivide(x, around, width);
+		const worldgen::QuotientRemainder split = worldgen::multiplyDivide(x, around, width);
 		return {
 			.cell = split.quotient,
 			.remainderMeters = static_cast<double>(split.remainder) / (static_cast<double>(around) * static_cast<double>(kPerMeter)),
