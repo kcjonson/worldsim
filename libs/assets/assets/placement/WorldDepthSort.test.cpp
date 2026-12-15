@@ -321,7 +321,7 @@ namespace assets {
 			wall[strip].strip = strip;
 			wall[strip].wallGraph = 7;
 		}
-		const std::vector<std::span<const Upright>> stretches{std::span<const Upright>(wall), std::span<const Upright>()};
+		const std::vector<WallStretch> stretches{{std::span<const Upright>(wall), {0.0F, 0.0F}}, {}};
 
 		world::WorldCamera camera;
 		camera.setPosition({0.0F, 0.0F});

@@ -7,6 +7,7 @@
 #include <cedar/utils/Log.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <utils/WorldHash.h>
+#include <world/coordinates/WorldPoint.h>
 
 #include <algorithm>
 #include <cassert>
@@ -38,8 +39,8 @@ namespace worldview {
 			return foundation::hashCombine(hash, bits);
 		}
 
-		/// Past what a graph's strips draw, what the stream still takes of them: an anchor is the graph's origin plus
-		/// the cut's, rounded where the origin is far from the world's.
+		/// Past what a graph's strips draw, what the stream still takes of them: an anchor is the graph's origin in its
+		/// chunk plus the cut's, rounded.
 		constexpr float kAnchorSlackMeters = 0.05F;
 
 		/// What a strip cut follows beside the footprint: the config keys the cutter reads.
@@ -157,9 +158,11 @@ namespace worldview {
 					graph.cut = std::make_shared<const assets::StripCut>(wallStripCut(graph.shape, input.config));
 					graph.cutKey = cutKey;
 				}
-				const glm::vec2 origin{
-					static_cast<float>(static_cast<double>(graph.shape.origin.x) * 0.001), static_cast<float>(static_cast<double>(graph.shape.origin.y) * 0.001)
-				};
+				// Measured from the corner of the origin's chunk, exactly, so the graph is the same wherever it is.
+				const world::WorldPoint originPoint = world::WorldPoint::fromMillimeters(world::Sheet::Main, graph.shape.origin);
+				graph.chunk = originPoint.chunk();
+				const glm::dvec2 inChunk = originPoint.metersInChunk();
+				const glm::vec2	 origin{static_cast<float>(inChunk.x), static_cast<float>(inChunk.y)};
 				graph.uprights.assign(graph.cut->strips.size(), {});
 				for (std::size_t strip = 0; strip < graph.uprights.size(); ++strip) {
 					assets::Upright& upright = graph.uprights[strip];
@@ -376,13 +379,13 @@ namespace worldview {
 		float		minY = std::numeric_limits<float>::max();
 		float		maxX = std::numeric_limits<float>::lowest();
 		float		maxY = std::numeric_limits<float>::lowest();
+		const world::WorldPoint corner(graph.chunk, glm::dvec2(0.0));
 		for (const geometry::OutlineEdge& edge : graph.shape.footprint) {
-			const auto x = static_cast<float>(static_cast<double>(edge.from.x) * 0.001);
-			const auto y = static_cast<float>(static_cast<double>(edge.from.y) * 0.001);
-			minX = std::min(minX, x);
-			maxX = std::max(maxX, x);
-			minY = std::min(minY, y);
-			maxY = std::max(maxY, y);
+			const glm::vec2 point = world::offset(corner, world::WorldPoint::fromMillimeters(world::Sheet::Main, edge.from));
+			minX = std::min(minX, point.x);
+			maxX = std::max(maxX, point.x);
+			minY = std::min(minY, point.y);
+			maxY = std::max(maxY, point.y);
 		}
 		graph.minX = minX - reach;
 		graph.maxX = maxX + reach;
@@ -525,7 +528,7 @@ namespace worldview {
 		}
 	}
 
-	std::span<const std::span<const assets::Upright>> WallViews::beginFrame(const WallViewsFrame& input) {
+	std::span<const assets::WallStretch> WallViews::beginFrame(const WallViewsFrame& input) {
 		++frame;
 		stripsDrawn = 0;
 		chunksDrawn = 0;
@@ -536,15 +539,15 @@ namespace worldview {
 		uploadWaiting(input.uploads);
 
 		cameraLevel = assets::detailLevelFor(levels, input.frame.scale());
-		// The graphs are in the play frame until their views move to their own chunks (world-coordinates.md 13, step 7).
-		const glm::vec2				playOrigin = input.frame.playOrigin();
+		// Each graph is measured from its chunk's corner (world-coordinates.md 13): the view is moved there to cull it.
 		const assets::VisibleBounds view = input.frame.visible(0.0F);
-		const cedar::Rect			visible{view.minX - playOrigin.x, view.minY - playOrigin.y, view.maxX - view.minX, view.maxY - view.minY};
 		for (Graph& graph : graphs) {
 			graph.streamed = {};
 			if (graph.view.chunks.empty()) {
 				continue;
 			}
+			const glm::vec2	  graphOrigin = input.frame.origin(graph.chunk);
+			const cedar::Rect visible{view.minX - graphOrigin.x, view.minY - graphOrigin.y, view.maxX - view.minX, view.maxY - view.minY};
 			if (graph.maxX < visible.x || graph.minX > visible.x + visible.width || graph.maxY < visible.y || graph.minY > visible.y + visible.height) {
 				continue;
 			}
@@ -587,7 +590,7 @@ namespace worldview {
 				 return y < upright.anchorY;
 			 });
 			if (first != last) {
-				stretches.emplace_back(first, last);
+				stretches.push_back({std::span<const assets::Upright>(first, last), graphOrigin});
 				graph.streamed = {.first = first->strip, .count = static_cast<std::uint32_t>(last - first)};
 			}
 		}

@@ -155,7 +155,7 @@ namespace worldview {
 		/// camera's level if that is not, and settles the level it draws, the nearest resident. The answer is one
 		/// stretch a graph with strips in the view's rows, those strips' uprights ascending by anchor, for
 		/// WorldDepthGather::gather; they stay valid until the next sync.
-		[[nodiscard]] std::span<const std::span<const assets::Upright>> beginFrame(const WallViewsFrame& input);
+		[[nodiscard]] std::span<const assets::WallStretch> beginFrame(const WallViewsFrame& input);
 
 		/// The stretch of the graph an upright names that beginFrame put in the stream. A graph numbers its strips'
 		/// planner meshes over these alone: the rest of its cut is not in the count the planner is sized by.
@@ -212,6 +212,8 @@ namespace worldview {
 			/// The footprint cut into depth strips, and what that followed: the footprint and the config's strip keys.
 			std::shared_ptr<const assets::StripCut> cut;
 			std::uint64_t							cutKey = 0;
+			/// The chunk the graph's origin is in: its uprights and plan box are measured from that chunk's corner.
+			world::ChunkCoordinate chunk;
 			/// One a strip of the cut, in its order: ascending anchor.
 			std::vector<assets::Upright> uprights;
 			/// The stretch of `uprights` the last beginFrame put in the stream; none when it gave the graph no stretch.
@@ -236,7 +238,7 @@ namespace worldview {
 			std::array<std::optional<WallViewKey>, assets::kMaxDetailLevels> asked;
 			std::array<std::uint64_t, assets::kMaxDetailLevels>			 askedFrame{};
 			std::uint8_t									   drawnLevel = 0;
-			/// The plan box of the footprint in world metres, grown by the stroke reach and up by the lift.
+			/// The plan box of the footprint in metres from `chunk`'s corner, grown by the stroke reach and up by the lift.
 			float minX = 0.0F;
 			float minY = 0.0F;
 			float maxX = 0.0F;
@@ -292,7 +294,7 @@ namespace worldview {
 		std::vector<construction::SegmentId>		   undrawable;
 		WallLook									   look = WallLook::ShortWalls;
 		float										   lift = 0.0F;
-		std::vector<std::span<const assets::Upright>>  stretches; // the frame's graphs in view
+		std::vector<assets::WallStretch>				   stretches; // the frame's graphs in view
 		std::uint32_t								   stripsDrawn = 0;
 		std::uint32_t								   chunksDrawn = 0;
 		std::uint32_t								   levelsAwaited = 0; // in the last frame
