@@ -398,6 +398,7 @@ TEST(DynamicEntityRenderTranslationTest, TheSameColonistsDrawTheSameAtAnyWholeCh
 			return world::WorldPoint(world::ChunkCoordinate(point.chunk().x + columns, point.chunk().y + rows), point.metersInChunk());
 		};
 		ecs::World							  world;
+		world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 		worldview::DynamicEntityRenderSystem& render = world.registerSystem<worldview::DynamicEntityRenderSystem>();
 		for (const glm::dvec2& offset : around) {
 			const ecs::EntityID entity = world.createEntity();
