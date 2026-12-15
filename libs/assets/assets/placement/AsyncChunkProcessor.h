@@ -35,9 +35,11 @@ namespace assets {
 	/// chunk belongs to, which placement is rolled from; biomes by tile; the render
 	/// tiles and parameters the land field reads (SurfaceField, D16), the
 	/// parameters as the game thread's tunables hold them; the terrain polygons
-	/// that say where water is (D1), shared rather than copied.
+	/// that say where water is (D1), shared rather than copied; the sheet the
+	/// chunk is laid on.
 	struct ChunkDataSnapshot {
 		world::ChunkCoordinate							   coord;
+		world::WorldGrid								   grid = world::WorldGrid::landingLaid();
 		uint64_t										   worldSeed = 0;
 		std::vector<world::Biome>						   biomes;
 		std::vector<world::TileRenderData>				   renderTiles;
@@ -49,6 +51,7 @@ namespace assets {
 	inline ChunkDataSnapshot captureChunkData(const world::Chunk* chunk) {
 		ChunkDataSnapshot snapshot;
 		snapshot.coord = chunk->coordinate();
+		snapshot.grid = chunk->worldGrid();
 		snapshot.worldSeed = chunk->worldSeed();
 
 		const size_t tileCount = world::kChunkSize * world::kChunkSize;
@@ -118,6 +121,7 @@ namespace assets {
 
 				ChunkPlacementContext ctx;
 				ctx.coord = chunkData.coord;
+				ctx.grid = chunkData.grid;
 				ctx.worldSeed = chunkData.worldSeed;
 				ctx.getBiome = [&chunkData](uint16_t x, uint16_t y) {
 					return chunkData.biomes[y * world::kChunkSize + x];

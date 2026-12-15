@@ -421,7 +421,7 @@ namespace {
 			worldState->camera->setCenter(ecs::playFramePoint(glm::vec2{static_cast<float>(spawn.xMeters), static_cast<float>(spawn.yMeters)}));
 
 			// Create renderers
-			worldState->renderer = std::make_unique<worldview::ChunkRenderer>(kPixelsPerMeter, world_sim::groundTiles());
+			worldState->renderer = std::make_unique<worldview::ChunkRenderer>(world_sim::groundTiles());
 			worldState->entityRenderer = std::make_unique<worldview::EntityRenderer>();
 
 			// Initialize placement executor

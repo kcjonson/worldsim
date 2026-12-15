@@ -32,6 +32,15 @@
 #include <cstdint>
 #include <unordered_set>
 #include <vector>
+#include <memory>
+#include <span>
+
+#include "BaseShader.h"
+#include "world/rendering/EntityRenderer.h"
+#include "world/rendering/SelectionOutline.h"
+#include <cedar/backend/NullBackend.h>
+#include <cedar/primitives/Primitives.h>
+#include <world/camera/WorldCamera.h>
 
 namespace {
 
@@ -382,43 +391,93 @@ TEST_F(WalkPhaseTest, FastSpeedAdvancesThePhaseThreeTimesAsFarAsNormal) {
 	EXPECT_NEAR(fast, 3.0F * normal, 1e-5F);
 }
 
-// The translation gate for the moving things the renderer draws (world-coordinates.md sections 7 and 13): the same
-// colonists and camera moved by whole chunks, out to about 10,000 km, give the depth-sorted stream the same positions
-// and keys, read from each entity's Location and measured from the camera's chunk.
-TEST(DynamicEntityRenderTranslationTest, TheSameColonistsDrawTheSameAtAnyWholeChunkShift) {
-	struct Drawn {
-		glm::vec2 position{0.0F, 0.0F};
-		float	  anchorY = 0.0F;
-		bool	  operator==(const Drawn&) const = default;
+namespace {
+
+	// What one draw handed cedar: its uniforms and counts, and the bytes of the buffers it read.
+	struct HandedToCedar {
+		cedar::Vec2				 cameraPosition{0.0F, 0.0F};
+		cedar::Mat4				 transform{1.0F};
+		uint32_t				 indexOffset = 0;
+		uint32_t				 indexCount = 0;
+		uint32_t				 firstInstance = 0;
+		uint32_t				 instanceCount = 0;
+		std::vector<uint8_t>	 vertices;
+		std::vector<uint8_t>	 instances;
+		bool operator==(const HandedToCedar&) const = default;
 	};
+
+	class DynamicEntityTranslationTest : public ItemStripRecordTest {
+	  protected:
+		void SetUp() override {
+			ItemStripRecordTest::SetUp();
+			auto null = std::make_unique<cedar::backend::NullBackend>();
+			backend = null.get();
+			cedar::Primitives::init(std::move(null), base_shader::source());
+			cedar::Primitives::setViewport(1920, 1080);
+		}
+
+		void TearDown() override {
+			cedar::Primitives::shutdown();
+			ItemStripRecordTest::TearDown();
+		}
+
+		cedar::backend::NullBackend* backend = nullptr;
+	};
+
+} // namespace
+
+// The translation gate for the moving things the renderer draws (world-coordinates.md sections 7 and 13): the same
+// benches, one selected, and camera moved by whole chunks, out to about 10,000 km, hand cedar the same draws, measured
+// from a chunk next to the camera's so the dynamic origin isn't the anchor; and the outline's keys equal its owner's.
+TEST_F(DynamicEntityTranslationTest, TheSameThingsHandCedarTheSameDrawsAtAnyWholeChunkShift) {
 	const world::WorldPoint					 camera = world::WorldPoint{} + glm::dvec2(507.5, 3.25);
-	const std::array<glm::dvec2, 3>			 around{glm::dvec2(2.0, 1.0), glm::dvec2(9.75, -6.5), glm::dvec2(-0.003, 0.004)};
+	const std::array<glm::dvec2, 3>			 around{glm::dvec2(2.0, 1.0), glm::dvec2(9.75, -6.5), glm::dvec2(-0.003, 4.004)};
 	const auto drawnAt = [&](std::int32_t columns, std::int32_t rows) {
 		const auto shifted = [&](world::WorldPoint point) {
 			return world::WorldPoint(world::ChunkCoordinate(point.chunk().x + columns, point.chunk().y + rows), point.metersInChunk());
 		};
-		ecs::World							  world;
-		world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
-		worldview::DynamicEntityRenderSystem& render = world.registerSystem<worldview::DynamicEntityRenderSystem>();
+		ecs::World							  things;
+		things.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
+		worldview::DynamicEntityRenderSystem& render = things.registerSystem<worldview::DynamicEntityRenderSystem>();
 		for (const glm::dvec2& offset : around) {
-			const ecs::EntityID entity = world.createEntity();
-			ecs::setPosition(world, entity, shifted(camera + offset));
-			world.addComponent<ecs::Rotation>(entity, ecs::Rotation{0.0F});
-			world.addComponent<ecs::Appearance>(entity, ecs::Appearance{"Test_RenderedColonist", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			const ecs::EntityID entity = things.createEntity();
+			ecs::setPosition(things, entity, shifted(camera + offset));
+			things.addComponent<ecs::Rotation>(entity, ecs::Rotation{0.3F});
+			things.addComponent<ecs::Appearance>(entity, ecs::Appearance{"Bench", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 		}
 		world::WorldCamera view;
 		view.setCenter(shifted(camera));
-		render.setOrigin(view.currentChunk());
-		world.update(0.016F);
+		view.setZoom(3.0F);
+		const world::ChunkCoordinate beside(view.currentChunk().x + 1, view.currentChunk().y);
+		render.setOrigin(beside);
+		things.update(0.016F);
+		const std::vector<assets::PlacedEntity>& records = render.getRenderData();
+		EXPECT_FALSE(records.empty());
 
-		const assets::RenderFrame						 frame(view, 1920, 1080, 16.0F);
+		const assets::RenderFrame frame(view, 1920, 1080, 16.0F);
+		EXPECT_NE(frame.origin(render.renderDataOrigin()), glm::vec2(0.0F, 0.0F)) << "measured from a chunk that isn't the anchor";
+
+		// The first bench selected, its outline built as SelectionSystem builds it: measured from the render data's chunk.
+		const assets::PlacedEntity& owner = records.front();
+		worldview::SelectionOutline outline;
+		outline.origin = render.renderDataOrigin();
+		outline.itemLayout = owner.itemLayout;
+		outline.itemPosition = owner.position;
+		outline.pieces.push_back({.lines = {{{owner.position.x - 2.0F, owner.position.y - 1.0F},
+											 {owner.position.x + 2.0F, owner.position.y - 1.0F},
+											 {owner.position.x + 2.0F, owner.position.y + 1.0F}}},
+								  .closed = true,
+								  .anchorY = owner.anchorY});
+		outline.valid = true;
+
+		// The outline's keys are its owner's in the stream, bit for bit.
 		const assets::PlacementExecutor					 executor(assets::AssetRegistry::Get());
 		const std::unordered_set<world::ChunkCoordinate> processed;
 		const assets::DrawBound							 bound = assets::DrawBound::everywhere();
 		const assets::RenderContext						 context{
 									 .executor = executor,
 									 .processedChunks = processed,
-									 .dynamicEntities = &render.getRenderData(),
+									 .dynamicEntities = &records,
 									 .frame = frame,
 									 .frameCounter = 1,
 									 .drawBound = bound,
@@ -427,15 +486,39 @@ TEST(DynamicEntityRenderTranslationTest, TheSameColonistsDrawTheSameAtAnyWholeCh
 		assets::WorldDepthGather		   gather;
 		std::vector<assets::DepthSortItem> sorted;
 		gather.gather(context, {}, sorted);
-		std::vector<Drawn> drawn;
-		for (const assets::DepthSortItem& item : sorted) {
-			drawn.push_back({item.position(), item.anchorY});
+		const glm::vec2 outlineOrigin = frame.origin(outline.origin);
+		const auto		ownerItem = std::find_if(sorted.begin(), sorted.end(), [&](const assets::DepthSortItem& item) {
+			 return item.upright->itemLayout == owner.itemLayout && item.upright->position == owner.position;
+		 });
+		EXPECT_NE(ownerItem, sorted.end());
+		if (ownerItem != sorted.end()) {
+			EXPECT_EQ(outline.pieces.front().anchorY + outlineOrigin.y, ownerItem->anchorY);
+			EXPECT_EQ(outline.itemPosition + outlineOrigin, ownerItem->position());
 		}
-		return drawn;
+
+		// What the renderer hands cedar.
+		worldview::EntityRenderer renderer;
+		renderer.setSelectionOutline(outline);
+		backend->clearRecord();
+		renderer.render(executor, processed, records, render.renderDataOrigin(), bound, frame);
+		cedar::Primitives::flush();
+		std::vector<HandedToCedar> handed;
+		for (const cedar::backend::NullBackend::RecordedDraw& draw : backend->draws()) {
+			HandedToCedar one{draw.uniforms.cameraPosition, draw.uniforms.transform, draw.call.indexOffset, draw.call.indexCount,
+							  draw.call.firstInstance, draw.call.instanceCount, {}, {}};
+			if (const cedar::backend::GeometryDesc* geometry = backend->geometry(draw.call.geometry); geometry != nullptr) {
+				const std::span<const uint8_t> vertices = backend->bufferContents(geometry->vertices);
+				const std::span<const uint8_t> instances = backend->bufferContents(geometry->instances);
+				one.vertices.assign(vertices.begin(), vertices.end());
+				one.instances.assign(instances.begin(), instances.end());
+			}
+			handed.push_back(std::move(one));
+		}
+		return handed;
 	};
 
-	const std::vector<Drawn> near = drawnAt(0, 0);
-	ASSERT_EQ(near.size(), around.size());
+	const std::vector<HandedToCedar> near = drawnAt(0, 0);
+	ASSERT_FALSE(near.empty());
 	EXPECT_EQ(drawnAt(4, -3), near);
 	EXPECT_EQ(drawnAt(19532, 0), near);
 	EXPECT_EQ(drawnAt(0, 19532), near);

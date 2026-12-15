@@ -561,13 +561,13 @@ namespace {
 			 };
 			worldview::RenderStats	stats;
 			worldview::UploadBudget uploads;
-			const std::span<const std::span<const assets::Upright>> stretches = builtWalls->beginFrame({
+			const std::span<const assets::WallStretch> stretches = builtWalls->beginFrame({
 				.frame = frame,
 				.uploads = uploads,
 			});
 			wallStripsInStream = 0;
-			for (const std::span<const assets::Upright>& stretch : stretches) {
-				wallStripsInStream += stretch.size();
+			for (const assets::WallStretch& stretch : stretches) {
+				wallStripsInStream += stretch.uprights.size();
 			}
 			gather.gather(context, stretches, sorted);
 			renderer->emitSorted(sorted, gather.stripUprightCount(), context, stats, uploads, *builtWalls);
