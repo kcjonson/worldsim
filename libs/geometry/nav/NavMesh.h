@@ -2,6 +2,7 @@
 
 #include "../arrangement/Arrangement.h"
 #include "../core/PagedVector.h"
+#include "../core/Period.h"
 #include "../core/ScratchArray.h"
 #include "../core/Vec2i64.h"
 
@@ -455,17 +456,31 @@ namespace geometry::nav {
 		std::uint64_t (*epochIn)(const void* owner)											= nullptr;
 		void (*resolveIn)(const void* owner, NavView& view)									= nullptr;
 		const std::vector<std::int64_t>* (*blockerGroupIn)(const void* owner, std::int64_t tag) = nullptr;
+		// The mesh's period in x (0: a plane) and the point vertex() reads relative to
+		// (nav-mesh-variable-resolution.md 4.13). The owner sets the period; a reader that
+		// works relative to a reference takes from(reference).
+		std::int64_t periodMm = 0;
+		Vec2i64		 origin;
 
 		std::int32_t	   triangleSlots() const { return static_cast<std::int32_t>(triangles.size()); }
 		bool			   isLive(std::int32_t t) const { return !live.set() || live[static_cast<std::size_t>(t)] != 0; }
 		const NavTriangle& triangle(std::int32_t t) const { return triangles[static_cast<std::size_t>(t)]; }
-		const Vec2i64&	   vertex(std::uint32_t v) const { return vertices[v]; }
+		// A vertex relative to origin, the short way round: as stored while origin is zero
+		// and the mesh has no period.
+		Vec2i64 vertex(std::uint32_t v) const { return relative(vertices[v], origin, periodMm); }
+		// This view reading relative to `reference`, a point in the mesh's own coordinates.
+		NavView from(const Vec2i64& reference) const {
+			NavView view = *this;
+			view.origin	 = reduce(reference, periodMm);
+			return view;
+		}
 		// This view with the owner's slot tables as they are now.
 		NavView resolved() const {
 			NavView view = *this;
 			resolveIn(owner, view);
 			return view;
 		}
+		// p in the mesh's own coordinates, whatever the origin.
 		std::int32_t	   locate(const Vec2i64& p) const { return locateIn(owner, p); }
 		// The owner's connected-component labels, current with its triangles; null when it
 		// keeps none, and then a path query skips its component pre-check.

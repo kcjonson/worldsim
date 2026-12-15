@@ -476,6 +476,8 @@ TEST(Visibility, DoorwaySceneIsTheSameOnEveryToolchain) {
 // The rings of 64 integer scenes (pinnedScene), pinned by vertex count and a hash of their
 // vertices as the construction gave them before it read only the occluders a ray can meet
 // (player-visibility.md 6.8): the cheaper construction gives the same rings, vertex for vertex.
+// The third scene's was taken again when a crossing came to be rounded as an offset from its
+// first segment's start (world-coordinates.md section 4).
 TEST(Visibility, PinnedScenesKeepTheirRings) {
 	struct Pin {
 		std::size_t	  vertices;
@@ -484,7 +486,7 @@ TEST(Visibility, PinnedScenesKeepTheirRings) {
 	const Pin pins[] = {
 		{241, 13631086932445771888ULL},
 		{123, 3708665231633123521ULL},
-		{139, 1090735646773467490ULL},
+		{139, 7455608915223062973ULL},
 		{109, 18263433503592362450ULL},
 		{113, 13528743472672024613ULL},
 		{174, 221463779720458841ULL},
