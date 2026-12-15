@@ -18,6 +18,7 @@ add_library(world-view
     world/rendering/ScreenStateGuard.cpp
     world/rendering/SelectionOutline.cpp
     world/rendering/TemplateMeshCache.cpp
+    world/rendering/TileNoiseLattices.cpp
     world/rendering/CoverPieces.cpp
     world/rendering/DrawnShadows.cpp
     world/rendering/SeenFeather.cpp

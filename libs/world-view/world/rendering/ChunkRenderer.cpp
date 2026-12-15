@@ -1,5 +1,7 @@
 #include "ChunkRenderer.h"
 
+#include "world/rendering/TileNoiseLattices.h"
+
 #include <debug/Tunables.h>
 #include <cedar/primitives/Primitives.h>
 #include <random/HashNoise.h>
@@ -56,10 +58,6 @@ namespace worldview {
 		// The macro layer's value swing at its mid (10 m) and fine (5 m) octaves.
 		constexpr float kGroundMacroMidAmp	= 0.045F;
 		constexpr float kGroundMacroFineAmp = 0.035F;
-		// land.glsl's hex lattice: 128 columns and 148 rows a chunk, each row skewed
-		// half a column, so a chunk's first cell id is (128 cx - 74 cy, 148 cy).
-		constexpr int32_t kGroundHexColumns = 128;
-		constexpr int32_t kGroundHexRows	= 148;
 
 		// The forest floor (ground-textures.md, "Forest floor"): at full canopy weight the grass
 		// family's sRGB color is multiplied toward leaf litter, Grass's tile mean (80.2, 105.9, 48.6)
@@ -99,6 +97,21 @@ namespace worldview {
 		// Wraps shader time so its float precision holds; the animations jump once an hour.
 		constexpr double kTimeWrapSeconds = 3600.0;
 
+		// The water noises' cells and drifts (TileNoiseLattices.h), read on the CPU. The streak
+		// noise's cell is fixed; the shimmer drifts east and a little north, the foam diagonally.
+		constexpr float	   kWaterStreakCellM = 2.0F;
+		constexpr float	   kShimmerDriftNorth = 0.6F;
+		constexpr float	   kWaterNoiseShortestCellM = 0.01F;
+		constexpr uint32_t kWaterNoiseUniforms = static_cast<uint32_t>(kWaterNoiseOctaveCount);
+		// Their tunables' starting values (terrain-polygons-architecture.md 10.5 and the first look pass).
+		constexpr float kWobbleWavelengthM = 1.6F;
+		constexpr float kAlongWavelengthM = 6.0F;
+		constexpr float kPatchWavelengthM = 7.0F;
+		constexpr float kShimmerCellsPerMeter = 0.9F;
+		constexpr float kShimmerDriftCellsPerSecond = 0.25F;
+		constexpr float kFoamWavelengthM = 1.2F;
+		constexpr float kFoamDriftCellsPerSecond = 0.3F;
+
 		/// A debug-server tunable (10.5) and the shader uniform it drives.
 		struct ShaderTunable {
 			const char*			 name;
@@ -115,9 +128,7 @@ namespace worldview {
 			ShaderTunable{"terrain/ground/blendContrast", "u_groundBlendContrast", {7.0F}, 1},
 
 			ShaderTunable{"terrain/shore/wobbleAmp", "u_wobbleAmp", {0.12F}, 1},
-			ShaderTunable{"terrain/shore/wobbleWavelength", "u_wobbleWavelength", {1.6F}, 1},
 			ShaderTunable{"terrain/shore/alongAmp", "u_alongAmp", {0.35F}, 1},
-			ShaderTunable{"terrain/shore/alongWavelength", "u_alongWavelength", {6.0F}, 1},
 			ShaderTunable{"terrain/shore/drySandW", "u_drySandW", {1.6F}, 1},
 			ShaderTunable{"terrain/shore/wetSandW", "u_wetSandW", {0.9F}, 1},
 			ShaderTunable{"terrain/shore/mudW", "u_mudW", {1.1F}, 1},
@@ -138,7 +149,6 @@ namespace worldview {
 			ShaderTunable{"terrain/water/midAt", "u_midAt", {0.45F}, 1},
 			ShaderTunable{"terrain/water/bedOpacity", "u_bedOpacity", {0.5F}, 1},
 			ShaderTunable{"terrain/water/bedFade", "u_bedFade", {0.35F}, 1},
-			ShaderTunable{"terrain/water/patchWavelength", "u_patchWavelength", {7.0F}, 1},
 			// 10.5 says 0.45; at that amplitude open water read as camouflage, not a bottom.
 			ShaderTunable{"terrain/water/patchAmp", "u_patchAmp", {0.2F}, 1},
 			ShaderTunable{"terrain/water/barT0", "u_barT0", {0.3F}, 1},
@@ -146,11 +156,7 @@ namespace worldview {
 			ShaderTunable{"terrain/water/weedT0", "u_weedT0", {0.3F}, 1},
 			ShaderTunable{"terrain/water/weedT1", "u_weedT1", {0.6F}, 1},
 			ShaderTunable{"terrain/water/shimmerAmp", "u_shimmerAmp", {0.025F}, 1},
-			ShaderTunable{"terrain/water/shimmerFreq", "u_shimmerFreq", {0.9F}, 1},
-			ShaderTunable{"terrain/water/shimmerDrift", "u_shimmerDrift", {0.25F}, 1},
 			ShaderTunable{"terrain/water/foamW", "u_foamW", {0.4F}, 1},
-			ShaderTunable{"terrain/water/foamWavelength", "u_foamWavelength", {1.2F}, 1},
-			ShaderTunable{"terrain/water/foamDrift", "u_foamDrift", {0.3F}, 1},
 
 			ShaderTunable{"terrain/river/thalwegInner", "u_thalwegInner", {0.6F}, 1},
 			ShaderTunable{"terrain/river/thalwegOuter", "u_thalwegOuter", {1.1F}, 1},
@@ -207,7 +213,6 @@ namespace worldview {
 		loc.projection = glGetUniformLocation(program, "u_projection");
 		loc.chunkOrigin = glGetUniformLocation(program, "u_chunkOrigin");
 		loc.chunkWorldSize = glGetUniformLocation(program, "u_chunkWorldSize");
-		loc.chunkTileOrigin = glGetUniformLocation(program, "u_chunkTileOrigin");
 		loc.cameraPos = glGetUniformLocation(program, "u_cameraPos");
 		loc.cameraZoom = glGetUniformLocation(program, "u_cameraZoom");
 		loc.pixelsPerMeter = glGetUniformLocation(program, "u_pixelsPerMeter");
@@ -223,6 +228,10 @@ namespace worldview {
 		loc.groundFloorTint = glGetUniformLocation(program, "u_groundFloorTint");
 		loc.groundSeed = glGetUniformLocation(program, "u_groundSeed");
 		loc.groundCellOrigin = glGetUniformLocation(program, "u_groundCellOrigin");
+		loc.groundHexAround = glGetUniformLocation(program, "u_groundHexAround");
+		loc.waterNoiseCell = glGetUniformLocation(program, "u_waterNoiseCell");
+		loc.waterNoiseFraction = glGetUniformLocation(program, "u_waterNoiseFraction");
+		loc.waterNoiseCellsPerMeter = glGetUniformLocation(program, "u_waterNoiseCellsPerMeter");
 		loc.groundMacroValue = glGetUniformLocation(program, "u_groundMacroValue");
 		loc.groundHex = glGetUniformLocation(program, "u_groundHex");
 		loc.groundBlendGainK = glGetUniformLocation(program, "u_groundBlendGainK");
@@ -246,6 +255,9 @@ namespace worldview {
 		loc.landThinCeil = glGetUniformLocation(program, "u_landThinCeil");
 		loc.landWarpFineOctaves = glGetUniformLocation(program, "u_landWarpFineOctaves");
 		loc.landPair = glGetUniformLocation(program, "u_landPair");
+		loc.landWarpCell = glGetUniformLocation(program, "u_landWarpCell");
+		loc.landWarpRemainder = glGetUniformLocation(program, "u_landWarpRemainder");
+		loc.landWarpAround = glGetUniformLocation(program, "u_landWarpAround");
 
 		cedar::Tunables& tunables = cedar::Tunables::instance();
 		world::SurfaceFieldTunables::get();
@@ -258,6 +270,13 @@ namespace worldview {
 		groundLook.macroAmp = addLook("terrain/ground/macroAmp", kGroundMacroAmp);
 		groundLook.macroMidAmp = addLook("terrain/ground/macroMidAmp", kGroundMacroMidAmp);
 		groundLook.macroFineAmp = addLook("terrain/ground/macroFineAmp", kGroundMacroFineAmp);
+		waterNoise.wobbleWavelength = addLook("terrain/shore/wobbleWavelength", kWobbleWavelengthM);
+		waterNoise.alongWavelength = addLook("terrain/shore/alongWavelength", kAlongWavelengthM);
+		waterNoise.patchWavelength = addLook("terrain/water/patchWavelength", kPatchWavelengthM);
+		waterNoise.shimmerFreq = addLook("terrain/water/shimmerFreq", kShimmerCellsPerMeter);
+		waterNoise.shimmerDrift = addLook("terrain/water/shimmerDrift", kShimmerDriftCellsPerSecond);
+		waterNoise.foamWavelength = addLook("terrain/water/foamWavelength", kFoamWavelengthM);
+		waterNoise.foamDrift = addLook("terrain/water/foamDrift", kFoamDriftCellsPerSecond);
 		tunableUniforms.clear();
 		tunableUniforms.reserve(kShaderTunables.size());
 		for (const ShaderTunable& t : kShaderTunables) {
@@ -492,7 +511,7 @@ namespace worldview {
 		}
 	}
 
-	void ChunkRenderer::applyLandUniforms(uint64_t worldSeed, float metersPerPixel) const {
+	glm::ivec2 ChunkRenderer::applyLandUniforms(uint64_t worldSeed, float metersPerPixel) const {
 		// The reciprocals are fractalNoise2SplitPair's own 1.0F / wavelength, so the
 		// shader scales by the same floats the CPU evaluation does.
 		auto inverse = [](int32_t wavelength) { return 1.0F / static_cast<float>(wavelength); };
@@ -507,6 +526,23 @@ namespace worldview {
 		glUniform1f(loc.landThinFloor, field.thinFloor);
 		glUniform1f(loc.landThinCeil, field.thinCeil);
 		glUniform1i(loc.landWarpFineOctaves, world::landWarpFineOctaves(metersPerPixel, field.warpFineWavelengthM));
+		return {field.warpFineWavelengthM, field.warpLowWavelengthM};
+	}
+
+	WaterNoiseLook ChunkRenderer::waterNoiseLook() const {
+		auto cell = [](float meters) { return std::max(meters, kWaterNoiseShortestCellM); };
+		WaterNoiseLook look;
+		look.wavelengthM = {
+			cell(*waterNoise.wobbleWavelength),
+			cell(*waterNoise.alongWavelength),
+			kWaterStreakCellM,
+			cell(*waterNoise.patchWavelength),
+			cell(1.0F / std::max(*waterNoise.shimmerFreq, 1.0F / 1000.0F)),
+			cell(*waterNoise.foamWavelength),
+		};
+		look.driftCellsPerSecond[static_cast<size_t>(WaterNoise::Shimmer)] = {*waterNoise.shimmerDrift, *waterNoise.shimmerDrift * kShimmerDriftNorth};
+		look.driftCellsPerSecond[static_cast<size_t>(WaterNoise::Foam)] = {*waterNoise.foamDrift, *waterNoise.foamDrift};
+		return look;
 	}
 
 	void ChunkRenderer::applyGroundUniforms(uint64_t worldSeed, float screenPixelsPerMeter) const {
@@ -613,10 +649,12 @@ namespace worldview {
 		glUniform2f(loc.viewportSize, static_cast<float>(viewportWidth), static_cast<float>(viewportHeight));
 		const float metersPerPixel = 1.0F / (pixelsPerMeterValue * camera.zoom());
 		glUniform1f(loc.metersPerPixel, metersPerPixel);
-		const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - startTime).count();
-		glUniform1f(loc.time, static_cast<float>(std::fmod(seconds, kTimeWrapSeconds)));
+		const double seconds = std::fmod(std::chrono::duration<double>(std::chrono::steady_clock::now() - startTime).count(), kTimeWrapSeconds);
+		glUniform1f(loc.time, static_cast<float>(seconds));
 		applyTunables();
-		applyLandUniforms(visibleChunks.front()->worldSeed(), metersPerPixel);
+		const glm::ivec2	   warpWavelengthM = applyLandUniforms(visibleChunks.front()->worldSeed(), metersPerPixel);
+		const WaterNoiseLook   waterLook = waterNoiseLook();
+		const world::WorldGrid& grid = world::WorldGrid::active();
 		// Mip levels and the hex cutoff go by the framebuffer's pixels, which a HiDPI
 		// display has more of than the logical viewport the camera works in.
 		int framebufferWidth = 0;
@@ -678,8 +716,19 @@ namespace worldview {
 			world::ChunkCoordinate coord = chunk->coordinate();
 			glUniform2f(loc.chunkOrigin, origin.x, origin.y);
 			glUniform1f(loc.chunkWorldSize, world::kChunkWorldSize);
-			glUniform2i(loc.chunkTileOrigin, coord.x * world::kChunkSize, coord.y * world::kChunkSize);
-			glUniform2i(loc.groundCellOrigin, kGroundHexColumns * coord.x - kGroundHexRows / 2 * coord.y, kGroundHexRows * coord.y);
+			const LandWarpOrigin warp = landWarpOrigin(grid, coord, warpWavelengthM.x, warpWavelengthM.y);
+			glUniform4iv(loc.landWarpCell, 1, glm::value_ptr(warp.cell));
+			glUniform4iv(loc.landWarpRemainder, 1, glm::value_ptr(warp.remainder));
+			glUniform2iv(loc.landWarpAround, 1, glm::value_ptr(warp.cellsAround));
+			const GroundHexOrigin hex = groundHexOrigin(grid, coord);
+			glUniform2iv(loc.groundCellOrigin, 1, glm::value_ptr(hex.cell));
+			glUniform1i(loc.groundHexAround, hex.columnsAround);
+			if (entry.hasWater) {
+				const WaterNoiseOrigins water = waterNoiseOrigins(grid, coord, waterLook, seconds);
+				glUniform4iv(loc.waterNoiseCell, kWaterNoiseUniforms, glm::value_ptr(water.cell[0]));
+				glUniform2fv(loc.waterNoiseFraction, kWaterNoiseUniforms, glm::value_ptr(water.fraction[0]));
+				glUniform2fv(loc.waterNoiseCellsPerMeter, static_cast<GLsizei>(kWaterNoiseCount), glm::value_ptr(water.cellsPerMeter[0]));
+			}
 
 			glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 			lastChunks++;
