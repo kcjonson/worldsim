@@ -49,8 +49,8 @@ namespace world_sim {
 		const std::vector<EpisodeMarker> markers = episodeMarkers(world);
 		ASSERT_EQ(markers.size(), 1U);
 		EXPECT_EQ(markers.front().colonist, sulking);
-		EXPECT_FLOAT_EQ(markers.front().headTop.x, 3.0F);
-		EXPECT_LE(markers.front().headTop.y, 4.0F) << "at or above where he stands";
+		EXPECT_FLOAT_EQ(ecs::playFrameMeters(markers.front().headTop).x, 3.0F);
+		EXPECT_LE(ecs::playFrameMeters(markers.front().headTop).y, 4.0F) << "at or above where he stands";
 
 		world.removeComponent<ecs::LowMoodEpisode>(sulking);
 		EXPECT_TRUE(episodeMarkers(world).empty()) << "the marker goes as the episode ends";

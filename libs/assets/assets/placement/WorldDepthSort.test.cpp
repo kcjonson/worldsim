@@ -207,7 +207,6 @@ namespace assets {
 		world::WorldCamera camera;
 		camera.setPosition({0.0F, 0.0F});
 		const DrawBound			everywhere = DrawBound::everywhere();
-		const RenderContext ctx{executor, processed, &actors, camera, 800, 600, 16.0F, 1, everywhere};
 
 		const auto expected = [&]() {
 			const VisibleBounds vis = computeVisibleBounds(camera, 800, 600, 16.0F, entityCullMarginMeters(AssetRegistry::Get().maxReachMeters()));
@@ -238,7 +237,7 @@ namespace assets {
 			std::vector<const PlacedEntity*> entities;
 			for (const DepthSortItem& item : items) {
 				const Upright& upright = *item.upright;
-				EXPECT_EQ(item.anchorY, upright.entity->anchorY);
+				EXPECT_EQ(item.anchorY, upright.entity->anchorY + item.origin.y);
 				EXPECT_EQ(upright.position, upright.entity->position);
 				EXPECT_EQ(upright.templateId, upright.entity->templateId);
 				entities.push_back(upright.entity);
@@ -248,37 +247,44 @@ namespace assets {
 
 		WorldDepthGather gather;
 		std::vector<DepthSortItem> out;
-		gather.gather(ctx, {}, out);
+		// Each gather is a frame, drawn in the render frame of the camera as it is then.
+		const auto gatherFrame = [&]() {
+			const RenderFrame	frame(camera, 800, 600, 16.0F);
+			const DrawBound		bound = everywhere.shifted(frame.playOrigin().x, frame.playOrigin().y);
+			const RenderContext ctx{executor, processed, &actors, frame, 1, bound, frame.playOrigin()};
+			gather.gather(ctx, {}, out);
+		};
+		gatherFrame();
 		EXPECT_EQ(out.size(), 12U); // the far static at x -900 is culled
 		EXPECT_EQ(entitiesOf(out), expected());
 
 		ASSERT_TRUE(executor.removeEntity({0, 0}, {9.0F, 1.0F}, "Tree"));
-		gather.gather(ctx, {}, out);
+		gatherFrame();
 		EXPECT_EQ(out.size(), 11U);
 		EXPECT_EQ(entitiesOf(out), expected());
 
 		// A chunk that unloads leaves the stream, and comes back with the index it reloads with.
 		processed.erase({-1, 0});
-		gather.gather(ctx, {}, out);
+		gatherFrame();
 		EXPECT_EQ(out.size(), 9U);
 		EXPECT_EQ(entitiesOf(out), expected());
 		addChunk({-1, 0}, {{{-4.0F, 3.0F}, 7.0F}});
-		gather.gather(ctx, {}, out);
+		gatherFrame();
 		EXPECT_EQ(out.size(), 10U);
 		EXPECT_EQ(entitiesOf(out), expected());
 
 		// Moving the camera culls the same statics differently, then changes which chunks reach the view.
 		camera.setPosition({10.0F, 0.0F});
-		gather.gather(ctx, {}, out);
+		gatherFrame();
 		EXPECT_EQ(entitiesOf(out), expected());
 		camera.setPosition({-890.0F, 0.0F});
 		processed.erase({-1, 0});
 		addChunk({-1, 0}, {{{-4.0F, 3.0F}, 7.0F}, {{-900.0F, 3.0F}, 2.0F}});
-		gather.gather(ctx, {}, out);
+		gatherFrame();
 		EXPECT_EQ(out.size(), 1U);
 		EXPECT_EQ(entitiesOf(out), expected());
 		camera.setPosition({0.0F, 0.0F});
-		gather.gather(ctx, {}, out);
+		gatherFrame();
 		EXPECT_EQ(entitiesOf(out), expected());
 	}
 
@@ -320,7 +326,9 @@ namespace assets {
 		world::WorldCamera camera;
 		camera.setPosition({0.0F, 0.0F});
 		const DrawBound		everywhere = DrawBound::everywhere();
-		const RenderContext ctx{executor, processed, &actors, camera, 8000, 6000, 16.0F, 1, everywhere};
+		const RenderFrame ctxFrame(camera, 8000, 6000, 16.0F);
+		const DrawBound ctxBound = everywhere.shifted(ctxFrame.playOrigin().x, ctxFrame.playOrigin().y);
+		const RenderContext ctx{executor, processed, &actors, ctxFrame, 1, ctxBound, ctxFrame.playOrigin()};
 		WorldDepthGather	gather;
 		std::vector<DepthSortItem> out;
 		gather.gather(ctx, stretches, out);
@@ -367,7 +375,9 @@ namespace assets {
 		const float reach = entityCullMarginMeters(AssetRegistry::Get().maxReachMeters());
 		DrawBound	seen;
 		seen.add({0.0F, 5.0F, 0.0F, 5.0F});
-		const RenderContext ctx{executor, processed, &actors, camera, 8000, 6000, 16.0F, 1, seen};
+		const RenderFrame ctxFrame(camera, 8000, 6000, 16.0F);
+		const DrawBound ctxBound = seen.shifted(ctxFrame.playOrigin().x, ctxFrame.playOrigin().y);
+		const RenderContext ctx{executor, processed, &actors, ctxFrame, 1, ctxBound, ctxFrame.playOrigin()};
 		WorldDepthGather	gather;
 		std::vector<DepthSortItem> out;
 		gather.gather(ctx, {}, out);
@@ -382,19 +392,25 @@ namespace assets {
 		// Just inside the reach still gathers.
 		DrawBound near;
 		near.add({20.0F - reach + 0.01F, 30.0F, 0.0F, 5.0F});
-		const RenderContext nearCtx{executor, processed, &actors, camera, 8000, 6000, 16.0F, 1, near};
+		const RenderFrame nearCtxFrame(camera, 8000, 6000, 16.0F);
+		const DrawBound nearCtxBound = near.shifted(nearCtxFrame.playOrigin().x, nearCtxFrame.playOrigin().y);
+		const RenderContext nearCtx{executor, processed, &actors, nearCtxFrame, 1, nearCtxBound, nearCtxFrame.playOrigin()};
 		gather.gather(nearCtx, {}, out);
 		ASSERT_EQ(out.size(), 1U);
 		EXPECT_EQ(out.front().upright->position, glm::vec2(20.0F, 2.0F));
 
 		// The view alone holds all five, so the culls above are the bound's.
 		const DrawBound		everywhere = DrawBound::everywhere();
-		const RenderContext wholeCtx{executor, processed, &actors, camera, 8000, 6000, 16.0F, 1, everywhere};
+		const RenderFrame wholeCtxFrame(camera, 8000, 6000, 16.0F);
+		const DrawBound wholeCtxBound = everywhere.shifted(wholeCtxFrame.playOrigin().x, wholeCtxFrame.playOrigin().y);
+		const RenderContext wholeCtx{executor, processed, &actors, wholeCtxFrame, 1, wholeCtxBound, wholeCtxFrame.playOrigin()};
 		gather.gather(wholeCtx, {}, out);
 		EXPECT_EQ(out.size(), 5U);
 
 		const DrawBound		nothing;
-		const RenderContext emptyCtx{executor, processed, &actors, camera, 8000, 6000, 16.0F, 1, nothing};
+		const RenderFrame emptyCtxFrame(camera, 8000, 6000, 16.0F);
+		const DrawBound emptyCtxBound = nothing.shifted(emptyCtxFrame.playOrigin().x, emptyCtxFrame.playOrigin().y);
+		const RenderContext emptyCtx{executor, processed, &actors, emptyCtxFrame, 1, emptyCtxBound, emptyCtxFrame.playOrigin()};
 		gather.gather(emptyCtx, {}, out);
 		EXPECT_TRUE(out.empty());
 	}
@@ -438,7 +454,9 @@ namespace assets {
 			uint32_t gathered() {
 				PlacementExecutor								executor(AssetRegistry::Get());
 				const std::unordered_set<world::ChunkCoordinate> processed;
-				const RenderContext ctx{executor, processed, &actors, camera, 800, 600, 16.0F, 1, DrawBound::everywhere()};
+				const RenderFrame ctxFrame(camera, 800, 600, 16.0F);
+				const DrawBound ctxBound = DrawBound::everywhere().shifted(ctxFrame.playOrigin().x, ctxFrame.playOrigin().y);
+				const RenderContext ctx{executor, processed, &actors, ctxFrame, 1, ctxBound, ctxFrame.playOrigin()};
 				std::vector<DepthSortItem> out;
 				gather.gather(ctx, {}, out);
 				EXPECT_EQ(gather.stripUprightCount(), out.size()) << "every upright here is a strip";

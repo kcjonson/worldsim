@@ -3,8 +3,8 @@
 // EntityRenderer - Renders placed entities on top of chunk tiles.
 // Uses view frustum culling for efficiency.
 //
-// This class is a thin orchestrator: it owns shared state (pixelsPerMeter, the
-// frame counter, and the per-frame metrics) and delegates each render path to a
+// This class is a thin orchestrator: it owns shared state (the frame counter
+// and the per-frame metrics) and delegates each render path to a
 // dedicated sub-renderer.
 
 #include "assets/placement/BakedEntityMesh.h"
@@ -12,7 +12,6 @@
 #include "assets/placement/PlacementExecutor.h"
 #include "assets/placement/RenderContext.h"
 #include "assets/placement/WorldDepthSort.h"
-#include "world/camera/WorldCamera.h"
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/rendering/BakedChunkRenderer.h"
 #include "world/rendering/FloorViews.h"
@@ -32,9 +31,7 @@ namespace worldview {
 /// Groups entities by asset type and batches them for efficient rendering.
 class EntityRenderer {
   public:
-	/// Create an entity renderer
-	/// @param pixelsPerMeter Scale factor for world-to-screen conversion
-	explicit EntityRenderer(float pixelsPerMeter = 16.0F);
+	EntityRenderer();
 
 	/// Destructor - releases GPU resources
 	~EntityRenderer();
@@ -49,21 +46,15 @@ class EntityRenderer {
 	/// @param executor PlacementExecutor containing entity data
 	/// @param processedChunks Set of chunk coordinates that have been processed
 	/// @param dynamicEntities Additional entities to render (e.g., from ECS)
-	/// @param drawBound What the frame can show; every path culls to it as to the view
-	/// @param camera Camera for coordinate transforms
-	/// @param viewportWidth Viewport width in pixels
-	/// @param viewportHeight Viewport height in pixels
+	/// @param dynamicOrigin The chunk the dynamic entities' positions are measured from
+	/// @param drawBound What the frame can show, in the render frame; every path culls to it as to the view
+	/// @param frame The render frame (world-coordinates.md section 7)
 	void render(const assets::PlacementExecutor& executor,
 				const std::unordered_set<world::ChunkCoordinate>& processedChunks,
 				const std::vector<assets::PlacedEntity>& dynamicEntities,
+				world::ChunkCoordinate dynamicOrigin,
 				const assets::DrawBound& drawBound,
-				const world::WorldCamera& camera,
-				int viewportWidth,
-				int viewportHeight);
-
-	/// Set pixels per meter (zoom level)
-	void setPixelsPerMeter(float pixelsPerMeter) { m_pixelsPerMeter = pixelsPerMeter; }
-	[[nodiscard]] float pixelsPerMeter() const { return m_pixelsPerMeter; }
+				const assets::RenderFrame& frame);
 
 	/// Get number of entities rendered in last frame (for profiling)
 	[[nodiscard]] uint32_t lastEntityCount() const { return m_lastEntityCount; }
@@ -108,7 +99,7 @@ class EntityRenderer {
 	/// every upright lie over them: each visible group at the detail level the camera's density picks, or the nearest
 	/// one resident. Nothing may be queued with the primitives when it runs, or that would land over the floors at
 	/// the next flush.
-	void drawFloors(const ::world::WorldCamera& camera, int viewportWidth, int viewportHeight);
+	void drawFloors(const assets::RenderFrame& frame);
 
 	/// What the floor views hold and last drew, for `what=floors`.
 	[[nodiscard]] FloorViewsReport floorReport() const { return floors.report(); }
@@ -121,7 +112,6 @@ class EntityRenderer {
 	void setSelectionOutline(SelectionOutline o) { instancedDynamic.setSelectionOutline(std::move(o)); }
 
   private:
-	float m_pixelsPerMeter = 16.0F;
 	uint32_t m_lastEntityCount = 0;
 	uint32_t m_lastDrawCallCount = 0;
 	uint32_t m_lastTriangleCount = 0;

@@ -535,8 +535,11 @@ namespace worldview {
 		collectFinished();
 		uploadWaiting(input.uploads);
 
-		cameraLevel = assets::detailLevelFor(levels, input.pixelsPerMeter * input.camera.zoom());
-		const cedar::Rect visible = input.camera.getVisibleRect(input.viewportWidth, input.viewportHeight, input.pixelsPerMeter);
+		cameraLevel = assets::detailLevelFor(levels, input.frame.scale());
+		// The graphs are in the play frame until their views move to their own chunks (world-coordinates.md 13, step 7).
+		const glm::vec2				playOrigin = input.frame.playOrigin();
+		const assets::VisibleBounds view = input.frame.visible(0.0F);
+		const cedar::Rect			visible{view.minX - playOrigin.x, view.minY - playOrigin.y, view.maxX - view.minX, view.maxY - view.minY};
 		for (Graph& graph : graphs) {
 			graph.streamed = {};
 			if (graph.view.chunks.empty()) {
@@ -607,7 +610,9 @@ namespace worldview {
 		return &drawn.strips[strip];
 	}
 
-	std::uint32_t WallViews::drawStrips(std::uint32_t graph, std::uint32_t first, std::uint32_t count, const cedar::Primitives::WorldCamera& camera) {
+	std::uint32_t WallViews::drawStrips(
+		std::uint32_t graph, std::uint32_t first, std::uint32_t count, const cedar::Primitives::WorldCamera& camera, cedar::Vec2 origin
+	) {
 		assert(count > 0 && strip(graph, first) != nullptr && strip(graph, first + count - 1) != nullptr);
 		Graph&				 drawing = graphs[graph];
 		const LevelView&	 drawn = drawing.levelViews[drawing.drawnLevel];
@@ -616,7 +621,7 @@ namespace worldview {
 		assert(from.chunk == to.chunk && "a ranged draw stays in one chunk");
 		const std::uint32_t		  indices = to.range.firstIndex + to.range.indexCount - from.range.firstIndex;
 		const cedar::InstanceData instance(
-			{drawing.uprights[first].position.x, drawing.uprights[first].position.y}, 0.0F, 1.0F, cedar::Color{1.0F, 1.0F, 1.0F, 1.0F}
+			cedar::Vec2{drawing.uprights[first].position.x, drawing.uprights[first].position.y} + origin, 0.0F, 1.0F, cedar::Color{1.0F, 1.0F, 1.0F, 1.0F}
 		);
 		cedar::Primitives::drawInstanced(drawn.handles[from.chunk], &instance, 1, camera, {.first = from.range.firstIndex, .count = indices});
 		stripsDrawn += count;

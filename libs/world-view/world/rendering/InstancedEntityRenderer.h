@@ -253,6 +253,7 @@ class InstancedEntityRenderer {
 		uint32_t							strip = 0;
 		uint32_t							wallGraph = assets::kNotAWall;
 		uint16_t							wallChunk = 0;
+		cedar::Vec2							wallOrigin{0.0F, 0.0F}; // where a wall run's graph is measured from, in the render frame
 		bool								itemsApart = false;
 		std::vector<cedar::InstanceData> instances;
 	};
@@ -351,7 +352,7 @@ class InstancedEntityRenderer {
 	void emitAnimated(
 		const assets::PlacedEntity&		 entity,
 		const cedar::TessellatedMesh* mesh,
-		float camX, float camY, float scale, float halfViewW, float halfViewH,
+		glm::vec2 origin, const assets::RenderFrame& frame,
 		uint32_t& animVertexBase
 	);
 };

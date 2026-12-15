@@ -1,6 +1,7 @@
 #include "TerrainPolygonOverlay.h"
 
 #include <cedar/primitives/Primitives.h>
+#include <ecs/EntityPosition.h>
 #include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/chunk/TerrainPolygons.h>
@@ -90,10 +91,9 @@ namespace world_sim {
 				const std::size_t n = ring.size();
 				for (std::size_t i = 0; i < n; ++i) {
 					const std::size_t	   next = (i + 1) % n;
-					const cedar::Vec2 startWorld = toMeters(ring[i]);
-					const cedar::Vec2 endWorld = toMeters(ring[next]);
-					const cedar::Vec2 start = camera->worldToScreen(startWorld.x, startWorld.y, viewportW, viewportH, kPixelsPerMeter);
-					const cedar::Vec2 end = camera->worldToScreen(endWorld.x, endWorld.y, viewportW, viewportH, kPixelsPerMeter);
+					// The rings are the play frame's millimetres until a chunk holds them in its own frame (world-coordinates.md 13, step 12).
+					const cedar::Vec2 start = camera->worldToScreen(ecs::playFramePoint(ring[i]), viewportW, viewportH, kPixelsPerMeter);
+					const cedar::Vec2 end = camera->worldToScreen(ecs::playFramePoint(ring[next]), viewportW, viewportH, kPixelsPerMeter);
 
 					const bool hasProfiles = readProfileFlags && terrainRing.profiles.size() == n;
 					auto	   flagged = [&](std::size_t v, uint8_t flag) {
@@ -144,22 +144,16 @@ namespace world_sim {
 			}
 
 			const world::ChunkCoordinate coord = chunk->coordinate();
-			const world::WorldPosition	 origin = coord.origin();
+			const world::WorldPoint		 origin(coord, glm::dvec2(0.0));
 			const std::string					 idBase = "terrainpoly_" + std::to_string(coord.x) + "_" + std::to_string(coord.y);
 
 			// Chunk square outline, thin and faint, so seams between chunks are
 			// easy to spot.
 			const std::array<cedar::Vec2, 4> squareCorners = {
-				camera->worldToScreen(origin.x, origin.y, viewportW, viewportH, kPixelsPerMeter),
-				camera->worldToScreen(origin.x + world::kChunkWorldSize, origin.y, viewportW, viewportH, kPixelsPerMeter),
-				camera->worldToScreen(
-					origin.x + world::kChunkWorldSize,
-					origin.y + world::kChunkWorldSize,
-					viewportW,
-					viewportH,
-					kPixelsPerMeter
-				),
-				camera->worldToScreen(origin.x, origin.y + world::kChunkWorldSize, viewportW, viewportH, kPixelsPerMeter),
+				camera->worldToScreen(origin, viewportW, viewportH, kPixelsPerMeter),
+				camera->worldToScreen(origin + glm::vec2{world::kChunkWorldSize, 0.0F}, viewportW, viewportH, kPixelsPerMeter),
+				camera->worldToScreen(origin + glm::vec2{world::kChunkWorldSize, world::kChunkWorldSize}, viewportW, viewportH, kPixelsPerMeter),
+				camera->worldToScreen(origin + glm::vec2{0.0F, world::kChunkWorldSize}, viewportW, viewportH, kPixelsPerMeter),
 			};
 			for (int i = 0; i < 4; ++i) {
 				const std::string edgeId = idBase + "_sq" + std::to_string(i);
