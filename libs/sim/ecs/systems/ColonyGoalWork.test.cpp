@@ -144,7 +144,7 @@ namespace ecs::test {
 			ChainTarget target;
 			target.kind = ChainTarget::Kind::Entity;
 			target.entity = structure;
-			target.position = {5.0F, 0.0F};
+			target.position = ecs::playFramePoint(glm::vec2{5.0F, 0.0F});
 			target.goal = target.position;
 			// The place a build is worked from: one of no foundation's spots, which no claim holds.
 			ChainTarget place;

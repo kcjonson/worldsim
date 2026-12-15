@@ -35,6 +35,10 @@
 
 #include <assets/AssetRegistry.h>
 
+#include <world/coordinates/WorldGrid.h>
+#include <world/coordinates/WorldPoint.h>
+#include <world/coordinates/WorldPointTestSupport.h>
+
 #include <gtest/gtest.h>
 
 #include <glm/geometric.hpp>
@@ -47,8 +51,10 @@
 #include <numbers>
 #include <optional>
 #include <random>
+#include <set>
 #include <string>
 #include <string_view>
+#include <array>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -182,7 +188,7 @@ namespace queries::test {
 				name.find('/') == std::string_view::npos && behaviorQuery ? "test/" + std::string(name) : std::string(name)
 			);
 			EXPECT_TRUE(handle.valid()) << name;
-			return QueryRequest{.query = handle, .creature = kSelf, .position = {0.0F, 0.0F}, .memory = &memory};
+			return QueryRequest{.query = handle, .creature = kSelf, .position = ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), .memory = &memory};
 		}
 
 		QueryResult run(const QueryRequest& asked) { return evaluator->evaluate(asked, world); }
@@ -250,7 +256,7 @@ namespace queries::test {
 		std::vector<ecs::EntityID> holders;
 		uint64_t				   instances = 0;
 		double					   readyAt = 0.0;
-		RegrowthQuery			   regrowth = [this](uint32_t, glm::vec2, double now) -> std::optional<double> {
+		RegrowthQuery			   regrowth = [this](uint32_t, world::WorldPoint, double now) -> std::optional<double> {
 			 return now < readyAt ? std::optional<double>(readyAt) : std::nullopt;
 		};
 		bool	 behaviorQuery = true;
@@ -346,10 +352,10 @@ namespace queries::test {
 		load(R"(<query id="berry_container"><from container="Berry"/><weigh fact="distance" by="-1"/></query>
 			<query id="food_container"><from container="edible"/><weigh fact="distance" by="-1"/></query>)");
 		const std::vector<KnownStorageContainer> containers = {
-			{.storageContainer = 50, .key = 500, .position = {5.0F, 0.0F}, .item = berry, .quantity = 3},
-			{.storageContainer = 50, .key = 500, .position = {5.0F, 0.0F}, .item = stew, .quantity = 2},
-			{.storageContainer = 51, .key = 510, .position = {2.0F, 0.0F}, .item = stew, .quantity = 1},
-			{.storageContainer = 52, .key = 520, .position = {1.0F, 0.0F}, .item = berry, .quantity = 4, .packaged = true},
+			{.storageContainer = 50, .key = 500, .position = ecs::playFramePoint(glm::vec2{5.0F, 0.0F}), .item = berry, .quantity = 3},
+			{.storageContainer = 50, .key = 500, .position = ecs::playFramePoint(glm::vec2{5.0F, 0.0F}), .item = stew, .quantity = 2},
+			{.storageContainer = 51, .key = 510, .position = ecs::playFramePoint(glm::vec2{2.0F, 0.0F}), .item = stew, .quantity = 1},
+			{.storageContainer = 52, .key = 520, .position = ecs::playFramePoint(glm::vec2{1.0F, 0.0F}), .item = berry, .quantity = 4, .packaged = true},
 		};
 		world.storageContainers = containers;
 
@@ -378,10 +384,10 @@ namespace queries::test {
 	TEST_F(QueriesTest, PlaceHereIsWhereTheCreatureStands) {
 		load(R"(<query id="ground"><from place="here"/><weigh fact="distance" by="-1"/></query>)");
 		QueryRequest asked = request("ground");
-		asked.position = {12.5F, -3.0F};
+		asked.position = ecs::playFramePoint(glm::vec2{12.5F, -3.0F});
 		const QueryCandidate& ground = pickOf(run(asked));
 		EXPECT_EQ(ground.kind, CandidateKind::Place);
-		EXPECT_EQ(ground.position, asked.position);
+		EXPECT_EQ(ecs::playFrameMeters(ground.position), ecs::playFrameMeters(asked.position));
 	}
 
 	TEST_F(QueriesTest, PlaceAroundDrawsSeededPointsInTheRing) {
@@ -399,7 +405,7 @@ namespace queries::test {
 			for (const QueryCandidate& candidate : run(asked).ranked) {
 				EXPECT_GE(candidate.distance, 2.0F - 1.0e-4F);
 				EXPECT_LE(candidate.distance, 8.0F);
-				drawn.push_back(candidate.position);
+				drawn.push_back(ecs::playFrameMeters(candidate.position));
 			}
 			std::ranges::sort(drawn, [](glm::vec2 first, glm::vec2 second) {
 				return std::tie(first.x, first.y) < std::tie(second.x, second.y);
@@ -427,12 +433,12 @@ namespace queries::test {
 			world.generator = &generator;
 			std::mt19937 reference(42);
 			QueryRequest asked = request("ring");
-			asked.position = origin;
+			asked.position = ecs::playFramePoint(origin);
 			// A library may round the unit draw where the query truncates it: one step of 2^-24 in the angle is
 			// 2 pi x 2^-24 rad, under 3e-6 m at 8 m; and a point a kilometre out is a float of about 1.2e-4 m steps.
 			const float tolerance = origin == glm::vec2{0.0F, 0.0F} ? 1.0e-5F : 3.0e-4F;
 			for (int decision = 0; decision < 64; ++decision) {
-				const glm::vec2 pick = pickOf(run(asked)).position;
+				const glm::vec2 pick = ecs::playFrameMeters(pickOf(run(asked)).position);
 				std::uniform_real_distribution<float> angleDistribution(0.0F, 2.0F * std::numbers::pi_v<float>);
 				std::uniform_real_distribution<float> distanceDistribution(8.0F * 0.3F, 8.0F);
 				const float		angle = angleDistribution(reference);
@@ -455,7 +461,7 @@ namespace queries::test {
 		const auto		   nearnessAt = [&](glm::vec2 at, uint16_t factIndex) {
 			  QueryCandidate place;
 			  place.kind = CandidateKind::Place;
-			  place.position = at;
+			  place.position = ecs::playFramePoint(at);
 			  return evaluator->factOf(asked, world, place, factIndex).value_or(-1.0);
 		};
 		EXPECT_DOUBLE_EQ(nearnessAt({2.0F, 0.0F}, fact::kWasteNearby), 0.0) << "no pile";
@@ -478,8 +484,8 @@ namespace queries::test {
 		for (const QueryCandidate& spot : result.ranked) {
 			EXPECT_EQ(spot.kind, CandidateKind::Place);
 			EXPECT_LE(spot.distance, 20.0F);
-			const double expected = -spot.distance + 10.0 * nearnessAt(spot.position, fact::kWasteNearby) -
-									20.0 * nearnessAt(spot.position, fact::kFoodNearby);
+			const double expected = -spot.distance + 10.0 * nearnessAt(ecs::playFrameMeters(spot.position), fact::kWasteNearby) -
+									20.0 * nearnessAt(ecs::playFrameMeters(spot.position), fact::kFoodNearby);
 			EXPECT_NEAR(spot.score, expected, 1.0e-4) << spot.key;
 			EXPECT_LE(spot.score, result.ranked[0].score);
 		}
@@ -493,7 +499,7 @@ namespace queries::test {
 		load("", R"(<query id="to_destination"><from goal="destination"/><weigh fact="distance" by="-1"/></query>
 			<query id="to_spot"><from goal="spots"/><weigh fact="distance" by="-1"/></query>)");
 		const std::vector<glm::vec2> spots = {{9.0F, 1.0F}, {11.0F, 1.0F}, {10.0F, 2.0F}};
-		const QueryGoal				 goal{.goalId = 4, .destination = 70, .destinationPosition = {10.0F, 0.0F}, .builderSpots = spots};
+		const QueryGoal				 goal{.goalId = 4, .destination = 70, .destinationPosition = ecs::playFramePoint(glm::vec2{10.0F, 0.0F}), .builderSpots = spots};
 
 		QueryRequest toDestination = request("to_destination");
 		toDestination.goal = &goal;
@@ -706,23 +712,24 @@ namespace queries::test {
 		const std::size_t occupied = memory.rememberedOfDefinition(kWater)->cells.size();
 		ASSERT_GT(occupied, 32U);
 		const auto bruteForce = [&](glm::vec2 from) {
-			std::vector<std::pair<float, uint64_t>> everything;
+			// Nearest first, ties by the offset from the asker (x, then y), then by key: the walk's order.
+			std::vector<std::tuple<float, float, float, uint64_t>> everything;
 			for (const auto& [key, known] : memory.knownWorldEntities) {
-				const glm::vec2 offset = known.position - from;
-				everything.emplace_back(glm::dot(offset, offset), key);
+				const glm::vec2 offset = ecs::playFrameMeters(known.position) - from;
+				everything.emplace_back(glm::dot(offset, offset), offset.x, offset.y, key);
 			}
 			std::ranges::sort(everything);
 			return everything;
 		};
 		for (const glm::vec2 from : {glm::vec2{8.0F, 80.0F}, glm::vec2{-3000.0F, -2500.0F}}) {
 			QueryRequest asked = request("water");
-			asked.position = from;
+			asked.position = ecs::playFramePoint(from);
 			asked.alternates = ecs::kNearestOfCount - 1;
 			const QueryResult result = run(asked);
 			const auto		  expected = bruteForce(from);
 			ASSERT_EQ(result.ranked.size(), ecs::kNearestOfCount);
 			for (std::size_t index = 0; index < ecs::kNearestOfCount; ++index) {
-				EXPECT_EQ(result.ranked[index].key, expected[index].second) << "from (" << from.x << ", " << from.y << ") " << index;
+				EXPECT_EQ(result.ranked[index].key, std::get<3>(expected[index])) << "from (" << from.x << ", " << from.y << ") " << index;
 			}
 			if (from.x > 0.0F) {
 				EXPECT_LT(result.cellsTouched, occupied) << "beside the block, a few rings";
@@ -730,6 +737,87 @@ namespace queries::test {
 				EXPECT_GT(result.cellsTouched, occupied) << "far away, rings cost more, and every occupied cell is opened";
 			}
 		}
+	}
+
+	// The ring walk across the seam of a sheet that wraps: a block of more than 32 occupied cells astride column 0,
+	// asked from inside it on either side of the seam and from far round the sheet, gives a brute-force sort's order
+	// (by the offset the short way round), and looks in as many cells as the same block away from the seam.
+	TEST_F(QueriesTest, TheRingWalkAcrossTheSeamFindsWhatABruteForceSortFinds) {
+		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
+		load(R"(<query id="water"><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>)");
+		struct Walked {
+			std::vector<glm::vec2>	 offsets;
+			std::vector<std::size_t> cellsTouched;
+		};
+		const auto walk = [&](world::ChunkCoordinate chunk, bool astrideTheSeam) {
+			const world::test::TestPoints at{world::test::origin(chunk)};
+			ecs::Memory					  remembered;
+			for (int cellX = -6; cellX < 6; ++cellX) {
+				for (int cellY = 0; cellY < 4; ++cellY) {
+					remembered.rememberWorldEntity(at(cellX * 16.0 + 3.0, cellY * 16.0 + 5.0), kWater, bitOf(assets::CapabilityType::Drinkable));
+				}
+			}
+			EXPECT_GT(remembered.rememberedOfDefinition(kWater)->cells.size(), 32U);
+			if (astrideTheSeam) {
+				std::set<std::int64_t> columnsUsed;
+				for (const ecs::MemoryCell& cell : remembered.rememberedOfDefinition(kWater)->cells) {
+					columnsUsed.insert(cell.cell.column);
+				}
+				EXPECT_TRUE(columnsUsed.contains(0) && columnsUsed.contains(ecs::memoryCellsAround() - 1)) << "the block lies across the seam";
+			}
+			// Ranked as the query scores them: by distance, then offset. Far off, two things whose squared distances
+			// differ can share one float distance.
+			const auto bruteForce = [&](world::WorldPoint from) {
+				std::vector<std::tuple<float, float, float, uint64_t>> everything;
+				for (const auto& [key, known] : remembered.knownWorldEntities) {
+					const glm::vec2 offset = world::offset(from, known.position);
+					everything.emplace_back(glm::length(offset), offset.x, offset.y, key);
+				}
+				std::ranges::sort(everything);
+				return everything;
+			};
+			Walked walked;
+			for (const world::WorldPoint from : {at(-40.0, 30.0), at(30.0, 20.0), at(40000.0, 30.0)}) {
+				QueryRequest asked = request("water");
+				asked.position = from;
+				asked.memory = &remembered;
+				asked.alternates = ecs::kNearestOfCount - 1;
+				const QueryResult result = run(asked);
+				const auto		  expected = bruteForce(from);
+				EXPECT_EQ(result.ranked.size(), ecs::kNearestOfCount);
+				for (std::size_t index = 0; index < std::min(result.ranked.size(), ecs::kNearestOfCount); ++index) {
+					EXPECT_EQ(result.ranked[index].key, std::get<3>(expected[index])) << index;
+					walked.offsets.push_back(result.ranked[index].offset);
+				}
+				walked.cellsTouched.push_back(result.cellsTouched);
+			}
+			return walked;
+		};
+		const Walked astride = walk({0, 2}, true);
+		const Walked away = walk({90, 2}, false);
+		EXPECT_EQ(astride.offsets, away.offsets);
+		EXPECT_EQ(astride.cellsTouched, away.cellsTouched) << "the seam costs the walk nothing";
+	}
+
+	// A nearness fact counts what lies across the seam: food a few metres west over column 0 scores a place as it
+	// scores the same layout anywhere else.
+	TEST_F(QueriesTest, ANearnessFactReachesAcrossTheSeam) {
+		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
+		load(R"(<query id="here"><from place="here"/><weigh fact="food_nearby" by="1"/></query>)");
+		const auto scoreAt = [&](world::ChunkCoordinate chunk) {
+			const world::test::TestPoints at{world::test::origin(chunk)};
+			ecs::Memory					  remembered;
+			remembered.rememberWorldEntity(at(-1.5, 11.0), berry, bitOf(assets::CapabilityType::Edible));
+			QueryRequest asked = request("here");
+			asked.position = at(1.5, 10.0);
+			asked.memory = &remembered;
+			const QueryResult result = run(asked);
+			EXPECT_EQ(result.outcome, QueryOutcome::Found);
+			return result.ranked.empty() ? -1.0F : result.ranked.front().score;
+		};
+		const float astrideTheSeam = scoreAt({0, 2});
+		EXPECT_GT(astrideTheSeam, 0.0F) << "the food across the seam was not counted";
+		EXPECT_EQ(astrideTheSeam, scoreAt({5, 3}));
 	}
 
 	TEST_F(QueriesTest, AFallbackRowIsTakenOnlyWhenNothingElseSurvivesAndIgnoresTheRows) {
@@ -906,8 +994,8 @@ namespace queries::test {
 		const uint32_t meat = registerEdible(assets::AssetRegistry::Get(), "Meat", 50.0F, 0.8F);
 		load(R"(<query id="food_container"><from container="edible"/><prefer fact="held"/><weigh fact="distance" by="-1"/></query>)");
 		const std::vector<KnownStorageContainer> containers = {
-			{.storageContainer = 60, .key = 600, .position = {3.0F, 0.0F}, .item = berry, .quantity = 2},
-			{.storageContainer = 61, .key = 610, .position = {5.0F, 0.0F}, .item = meat, .quantity = 2},
+			{.storageContainer = 60, .key = 600, .position = ecs::playFramePoint(glm::vec2{3.0F, 0.0F}), .item = berry, .quantity = 2},
+			{.storageContainer = 61, .key = 610, .position = ecs::playFramePoint(glm::vec2{5.0F, 0.0F}), .item = meat, .quantity = 2},
 		};
 		world.storageContainers = containers;
 		holdClaim(ecs::Claim::sourceQuantity(ecs::TargetKind::Entity, 60, berry, 1), Holding::Work, "opportunistic_work");
@@ -984,7 +1072,7 @@ namespace queries::test {
 		remember({3.0F, 0.0F}, bush, assets::CapabilityType::Harvestable);
 		remember({8.0F, 0.0F}, bush, assets::CapabilityType::Harvestable);
 		// A storage container's one stew is another eater's, so the claims are read and stamped.
-		const std::vector<KnownStorageContainer> containers = {{.storageContainer = 55, .key = 550, .position = {20.0F, 0.0F}, .item = stew, .quantity = 1}};
+		const std::vector<KnownStorageContainer> containers = {{.storageContainer = 55, .key = 550, .position = ecs::playFramePoint(glm::vec2{20.0F, 0.0F}), .item = stew, .quantity = 1}};
 		world.storageContainers = containers;
 		holdClaim(ecs::Claim::sourceQuantity(ecs::TargetKind::Entity, 55, stew, 1), Holding::Hunger, "critical_need");
 		regrowUntil(100.0);
@@ -1001,7 +1089,7 @@ namespace queries::test {
 		};
 
 		ASSERT_TRUE(waits());
-		asked.position = {40.0F, -25.0F};
+		asked.position = ecs::playFramePoint(glm::vec2{40.0F, -25.0F});
 		EXPECT_TRUE(run(asked).fromWait) << "moving changes nothing this query read";
 
 		remember({50.0F, 50.0F}, kWater, assets::CapabilityType::Drinkable);
@@ -1035,7 +1123,7 @@ namespace queries::test {
 		ecs::LoosePileIndex piles;
 		const ecs::EntityID pile = pileWorld.createEntity();
 		pileWorld.addComponent<ecs::ResourceStack>(pile, ecs::ResourceStack{.quantity = 1});
-		piles.add(pile, berry, pileAt);
+		piles.add(pile, berry, ecs::playFramePoint(pileAt));
 		world.world = &pileWorld;
 		world.piles = &piles;
 		holdClaim(
@@ -1161,7 +1249,7 @@ namespace queries::test {
 			<query id="free_food"><from yields="Berry"/><prefer fact="held"/><weigh fact="distance" by="-1"/></query>)");
 		const glm::vec2 containerAt{6.0F, 0.0F};
 		remember(containerAt, kStorageContainerDef, assets::CapabilityType::Storage);
-		const std::vector<KnownStorageContainer> containers = {{.storageContainer = 50, .key = keyOf(containerAt, kStorageContainerDef), .position = containerAt, .item = berry, .quantity = 3}};
+		const std::vector<KnownStorageContainer> containers = {{.storageContainer = 50, .key = keyOf(containerAt, kStorageContainerDef), .position = ecs::playFramePoint(containerAt), .item = berry, .quantity = 3}};
 		world.storageContainers = containers;
 		QueryRequest toContainer = request("food_container");
 		toContainer.keepKey = keyOf(containerAt, kStorageContainerDef);
@@ -1190,8 +1278,8 @@ namespace queries::test {
 		const uint64_t containerKey = keyOf(containerAt, kStorageContainerDef);
 		ASSERT_GT(stew, berry);
 		const std::vector<KnownStorageContainer> containers = {
-			{.storageContainer = 50, .key = containerKey, .position = containerAt, .item = stew, .quantity = 3},
-			{.storageContainer = 50, .key = containerKey, .position = containerAt, .item = berry, .quantity = 3},
+			{.storageContainer = 50, .key = containerKey, .position = ecs::playFramePoint(containerAt), .item = stew, .quantity = 3},
+			{.storageContainer = 50, .key = containerKey, .position = ecs::playFramePoint(containerAt), .item = berry, .quantity = 3},
 		};
 		world.storageContainers = containers;
 		QueryRequest toContainer = request("food_container");
@@ -1272,7 +1360,7 @@ namespace queries::test {
 
 		std::vector<std::pair<float, uint64_t>> everything;
 		for (const auto& [key, known] : memory.knownWorldEntities) {
-			const glm::vec2 offset = known.position - asked.position;
+			const glm::vec2 offset = ecs::playFrameMeters(known.position) - ecs::playFrameMeters(asked.position);
 			everything.emplace_back(glm::dot(offset, offset), key);
 		}
 		std::ranges::sort(everything);
@@ -1293,7 +1381,7 @@ namespace queries::test {
 		rememberTenThousand(memory, {berry, stew}, 5, false);
 		remember({4.0F, 4.0F}, kWaste, assets::CapabilityType::Waste);
 		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, 1), Holding::Work, "opportunistic_work");
-		const std::vector<KnownStorageContainer> containers = {{.storageContainer = 50, .key = 500, .position = {3.0F, 3.0F}, .item = berry, .quantity = 2}};
+		const std::vector<KnownStorageContainer> containers = {{.storageContainer = 50, .key = 500, .position = ecs::playFramePoint(glm::vec2{3.0F, 3.0F}), .item = berry, .quantity = 2}};
 		world.storageContainers = containers;
 		QueryRequest food = request("food");
 		food.alternates = ecs::kNearestOfCount - 1;
@@ -1350,7 +1438,7 @@ namespace queries::test {
 	}
 
 	// The same memory filled in another order: the same picks, keys, and scores to the bit, with exact ties among
-	// mirrored piles broken by key.
+	// mirrored piles broken by their offset from the asker.
 	TEST_F(QueriesTest, TheSameMemoryFilledInAnotherOrderGivesTheSameResult) {
 		load(R"(<query id="food"><from pile="edible"/><weigh fact="distance" by="-1"/><weigh fact="quality" by="1"/></query>
 			<chain id="relieve"><go query="spot"/></chain>
@@ -1368,7 +1456,7 @@ namespace queries::test {
 
 		for (const char* name : {"food", "spot", "mirrored"}) {
 			QueryRequest asked = request(name);
-			asked.position = {13.0F, -7.0F};
+			asked.position = ecs::playFramePoint(glm::vec2{13.0F, -7.0F});
 			asked.alternates = 5;
 			std::mt19937 generator(5);
 			world.generator = &generator;
@@ -1381,14 +1469,15 @@ namespace queries::test {
 			ASSERT_EQ(other.ranked.size(), inOrder.size()) << name;
 			for (std::size_t index = 0; index < inOrder.size(); ++index) {
 				EXPECT_EQ(other.ranked[index].key, inOrder[index].key) << name << " " << index;
-				EXPECT_EQ(other.ranked[index].position, inOrder[index].position) << name << " " << index;
+				EXPECT_EQ(ecs::playFrameMeters(other.ranked[index].position), ecs::playFrameMeters(inOrder[index].position)) << name << " " << index;
 				EXPECT_EQ(other.ranked[index].score, inOrder[index].score) << name << " " << index << ": scores equal to the bit";
 			}
 			if (std::string_view(name) == "mirrored") {
 				ASSERT_EQ(inOrder.size(), 4U);
-				for (std::size_t index = 1; index < inOrder.size(); ++index) {
+				const std::array<glm::vec2, 4> byOffset = {{{8.0F, -7.0F}, {13.0F, -12.0F}, {13.0F, -2.0F}, {18.0F, -7.0F}}};
+				for (std::size_t index = 0; index < inOrder.size(); ++index) {
 					EXPECT_EQ(inOrder[index].score, inOrder[0].score) << "all four tie";
-					EXPECT_LT(inOrder[index - 1].key, inOrder[index].key) << "ties go by key";
+					EXPECT_EQ(ecs::playFrameMeters(inOrder[index].position), byOffset[index]) << "ties go by offset, x then y";
 				}
 			}
 		}
@@ -1456,8 +1545,8 @@ namespace queries::test {
 			EXPECT_EQ(shared.sourceRow, alone.sourceRow) << context;
 			EXPECT_EQ(shared.defNameId, alone.defNameId) << context;
 			EXPECT_EQ(shared.item, alone.item) << context;
-			EXPECT_EQ(shared.position, alone.position) << context;
-			EXPECT_EQ(shared.goal, alone.goal) << context;
+			EXPECT_EQ(ecs::playFrameMeters(shared.position), ecs::playFrameMeters(alone.position)) << context;
+			EXPECT_EQ(ecs::playFrameMeters(shared.goal), ecs::playFrameMeters(alone.goal)) << context;
 			EXPECT_EQ(shared.distance, alone.distance) << context;
 			EXPECT_EQ(shared.score, alone.score) << context;
 			EXPECT_EQ(shared.held, alone.held) << context;
@@ -1556,7 +1645,7 @@ namespace queries::test {
 		// 8 m off in his own cell, and 8 m off on the near edge of the next cell east, whose nearest point is 8 m off.
 		remember({0.0F, -4.0F}, berry, assets::CapabilityType::Carryable);
 		remember({16.0F, -4.0F}, stew, assets::CapabilityType::Carryable);
-		ASSERT_EQ(ecs::memoryCellCoordinate(16.0F), 1);
+		ASSERT_EQ(ecs::memoryCellOf(ecs::playFramePoint(glm::vec2{16.0F, -4.0F})).column, ecs::memoryCellOf(ecs::playFramePoint(glm::vec2{0.0F, -4.0F})).column + 1);
 		const glm::vec2 claimedBush{11.0F, -4.0F};
 		remember(claimedBush, bush, assets::CapabilityType::Harvestable);
 		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf(claimedBush, bush)), Holding::Work, "opportunistic_work");
@@ -1565,7 +1654,7 @@ namespace queries::test {
 		for (const glm::vec2 at : {glm::vec2{20.0F, 10.0F}, glm::vec2{-15.0F, 5.0F}, glm::vec2{5.0F, 30.0F}}) {
 			remember(at, thorn, assets::CapabilityType::Harvestable);
 		}
-		const RegrowthQuery thornsRegrow = [thorn](uint32_t definition, glm::vec2, double) -> std::optional<double> {
+		const RegrowthQuery thornsRegrow = [thorn](uint32_t definition, world::WorldPoint, double) -> std::optional<double> {
 			return definition == thorn ? std::optional<double>(500.0) : std::nullopt;
 		};
 		world.regrowth = &thornsRegrow;
@@ -1574,13 +1663,13 @@ namespace queries::test {
 		ASSERT_LE(memory.rememberedOfDefinition(stew)->cells.size(), 32U);
 
 		const std::vector<QueryGoal> goals = {
-			{.goalId = 1, .destination = 71, .destinationPosition = {60.0F, 20.0F}, .item = berry},
-			{.goalId = 2, .destination = 72, .destinationPosition = {-80.0F, 10.0F}, .item = berry},
-			{.goalId = 3, .destination = 73, .destinationPosition = {5.0F, -90.0F}, .item = berry},
-			{.goalId = 4, .destination = 74, .destinationPosition = {30.0F, -30.0F}, .item = berry},
-			{.goalId = 5, .destination = 75, .destinationPosition = {-20.0F, 40.0F}, .item = berry},
-			{.goalId = 6, .destination = 76, .destinationPosition = {0.0F, 50.0F}, .item = stew},
-			{.goalId = 7, .destination = 77, .destinationPosition = {40.0F, 40.0F}, .item = berry},
+			{.goalId = 1, .destination = 71, .destinationPosition = ecs::playFramePoint(glm::vec2{60.0F, 20.0F}), .item = berry},
+			{.goalId = 2, .destination = 72, .destinationPosition = ecs::playFramePoint(glm::vec2{-80.0F, 10.0F}), .item = berry},
+			{.goalId = 3, .destination = 73, .destinationPosition = ecs::playFramePoint(glm::vec2{5.0F, -90.0F}), .item = berry},
+			{.goalId = 4, .destination = 74, .destinationPosition = ecs::playFramePoint(glm::vec2{30.0F, -30.0F}), .item = berry},
+			{.goalId = 5, .destination = 75, .destinationPosition = ecs::playFramePoint(glm::vec2{-20.0F, 40.0F}), .item = berry},
+			{.goalId = 6, .destination = 76, .destinationPosition = ecs::playFramePoint(glm::vec2{0.0F, 50.0F}), .item = stew},
+			{.goalId = 7, .destination = 77, .destinationPosition = ecs::playFramePoint(glm::vec2{40.0F, 40.0F}), .item = berry},
 		};
 		struct Ask {
 			std::string				name;
@@ -1607,7 +1696,7 @@ namespace queries::test {
 		const std::size_t regrowingAsk = 9;
 		const auto		  requestFor = [&](const Ask& ask) {
 			   QueryRequest asked = request(ask.name);
-			   asked.position = here;
+			   asked.position = ecs::playFramePoint(here);
 			   asked.goal = ask.goal;
 			   asked.alternates = ask.alternates;
 			   asked.keepKey = ask.keep;
@@ -1647,18 +1736,18 @@ namespace queries::test {
 		EXPECT_EQ(alone[2].ranked[0].key, keyOf(keptPile, berry)) << "the kept pile is taken alone";
 		EXPECT_NE(alone[0].ranked.front().key, alone[10].ranked.front().key) << "each goal's destination picks its own pile";
 		// The walk's order itself, which alone and shared share: the food round is the eight nearest piles of either
-		// food by distance then key, a brute-force sort's, and visits those eight alone.
-		std::vector<std::pair<float, uint64_t>> piles;
+		// food by distance, then offset (x, then y), then key, a brute-force sort's, and visits those eight alone.
+		std::vector<std::tuple<float, float, float, uint64_t>> piles;
 		for (const auto& [key, known] : memory.knownWorldEntities) {
 			if (known.defNameId == berry || known.defNameId == stew) {
-				const glm::vec2 offset = known.position - here;
-				piles.emplace_back(glm::dot(offset, offset), key);
+				const glm::vec2 offset = ecs::playFrameMeters(known.position) - here;
+				piles.emplace_back(glm::dot(offset, offset), offset.x, offset.y, key);
 			}
 		}
 		std::ranges::sort(piles);
 		ASSERT_EQ(alone[5].ranked.size(), ecs::kNearestOfCount);
 		for (std::size_t index = 0; index < ecs::kNearestOfCount; ++index) {
-			EXPECT_EQ(alone[5].ranked[index].key, piles[index].second) << index;
+			EXPECT_EQ(alone[5].ranked[index].key, std::get<3>(piles[index])) << index;
 		}
 		EXPECT_EQ(alone[5].visits, ecs::kNearestOfCount);
 
@@ -1720,7 +1809,7 @@ namespace queries::test {
 		EXPECT_EQ(pickOf(run("piles")).key, keyOf({-5.0F, 0.0F}, berry));
 
 		QueryRequest elsewhere = request("piles");
-		elsewhere.position = {7.0F, 0.0F};
+		elsewhere.position = ecs::playFramePoint(glm::vec2{7.0F, 0.0F});
 		EXPECT_EQ(pickOf(run(elsewhere)).key, keyOf({6.0F, 0.0F}, berry)) << "another place";
 
 		// Another creature, as many things remembered (the same memory version), standing where the first stood.
@@ -1811,7 +1900,7 @@ namespace queries::test {
 		const auto pointsOf = [&](const QueryRequest& ask) {
 			std::vector<glm::vec2> points;
 			for (const QueryCandidate& candidate : run(ask).ranked) {
-				points.push_back(candidate.position);
+				points.push_back(ecs::playFrameMeters(candidate.position));
 			}
 			return points;
 		};
@@ -1826,7 +1915,7 @@ namespace queries::test {
 		EXPECT_EQ(afterFirst(), reference()) << "the second ask drew nothing";
 
 		QueryRequest elsewhere = asked;
-		elsewhere.position = {3.0F, 0.0F};
+		elsewhere.position = ecs::playFramePoint(glm::vec2{3.0F, 0.0F});
 		EXPECT_NE(pointsOf(elsewhere), first) << "another spot draws its own";
 		QueryRequest outside = asked;
 		outside.decisionDraws = false;
@@ -2382,7 +2471,7 @@ namespace queries::test {
 		remember({1.0F, 0.0F}, berry, assets::CapabilityType::Carryable);
 		remember({3.0F, 0.0F}, stew, assets::CapabilityType::Carryable);
 		EXPECT_EQ(pickOf(run("stocked")).item, berry);
-		const std::vector<KnownStorageContainer> containers = {{.storageContainer = 50, .key = 500, .position = {9.0F, 0.0F}, .item = berry, .quantity = 5}};
+		const std::vector<KnownStorageContainer> containers = {{.storageContainer = 50, .key = 500, .position = ecs::playFramePoint(glm::vec2{9.0F, 0.0F}), .item = berry, .quantity = 5}};
 		world.storageContainers = containers;
 		world.storageContainersStamp = 1;
 		const QueryCandidate& stocked = pickOf(run("stocked"));
@@ -2394,7 +2483,7 @@ namespace queries::test {
 	TEST_F(QueriesTest, AStorageContainerWithNowhereToStandIsNoSourceButItsStockCounts) {
 		load(R"(<query id="berry_container"><from container="Berry"/><weigh fact="distance" by="-1"/></query>
 			<query id="stocked"><from pile="edible"/><weigh fact="distance" by="-1"/><weigh fact="colony_stock" by="-1"/></query>)");
-		const std::vector<KnownStorageContainer> containers = {{.storageContainer = 50, .key = 500, .position = {9.0F, 0.0F}, .item = berry, .quantity = 5, .nowhereToStand = true}};
+		const std::vector<KnownStorageContainer> containers = {{.storageContainer = 50, .key = 500, .position = ecs::playFramePoint(glm::vec2{9.0F, 0.0F}), .item = berry, .quantity = 5, .nowhereToStand = true}};
 		world.storageContainers = containers;
 		world.storageContainersStamp = 1;
 		EXPECT_EQ(run("berry_container").target(), nullptr) << "nobody is sent to it";
@@ -2412,11 +2501,11 @@ namespace queries::test {
 			R"(<query id="pull"><from container="goal"/><exclude fact="below_destination" below="1"/><weigh fact="distance" by="-1"/></query>)"
 		);
 		const std::vector<KnownStorageContainer> containers = {
-			{.storageContainer = 50, .key = 500, .position = {2.0F, 0.0F}, .item = berry, .quantity = 4, .priority = 2},
-			{.storageContainer = 51, .key = 510, .position = {6.0F, 0.0F}, .item = berry, .quantity = 4, .priority = 0},
+			{.storageContainer = 50, .key = 500, .position = ecs::playFramePoint(glm::vec2{2.0F, 0.0F}), .item = berry, .quantity = 4, .priority = 2},
+			{.storageContainer = 51, .key = 510, .position = ecs::playFramePoint(glm::vec2{6.0F, 0.0F}), .item = berry, .quantity = 4, .priority = 0},
 		};
 		world.storageContainers = containers;
-		const QueryGoal goal{.goalId = 9, .destination = 60, .destinationPosition = {20.0F, 0.0F}, .item = berry, .destinationPriority = 2};
+		const QueryGoal goal{.goalId = 9, .destination = 60, .destinationPosition = ecs::playFramePoint(glm::vec2{20.0F, 0.0F}), .item = berry, .destinationPriority = 2};
 		QueryRequest	asked = request("pull");
 		asked.goal = &goal;
 		EXPECT_EQ(pickOf(run(asked)).entity, 51U) << "only a storage container strictly below the destination's priority is pulled from";

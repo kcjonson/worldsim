@@ -170,7 +170,7 @@ namespace {
 	bool remembers(World& world, EntityID observer, glm::vec2 at) {
 		const Memory* mem = world.getComponent<Memory>(observer);
 		const uint32_t id = assets::AssetRegistry::Get().getDefNameId(kTargetDefName);
-		return mem != nullptr && id != 0 && mem->knowsWorldEntity(at, id);
+		return mem != nullptr && id != 0 && mem->knowsWorldEntity(ecs::playFramePoint(at), id);
 	}
 
 	// A minimal pass-1 placement setup: a PlacementExecutor holding one index per chunk with a placed
@@ -1218,10 +1218,10 @@ TEST_F(VisionSystemTest, ShoreNeverReconciled) {
 	Memory*			mem = world.getComponent<Memory>(observer);
 	ASSERT_NE(mem, nullptr);
 	mem->rememberWorldEntity(shorePos, shoreId, reg.getCapabilityMask(shoreId));
-	ASSERT_TRUE(mem->knowsWorldEntity(shorePos, shoreId));
+	ASSERT_TRUE(mem->knowsWorldEntity(ecs::playFramePoint(shorePos), shoreId));
 
 	tick(sys);
-	EXPECT_TRUE(mem->knowsWorldEntity(shorePos, shoreId)) << "the shore is terrain, never reconciled away";
+	EXPECT_TRUE(mem->knowsWorldEntity(ecs::playFramePoint(shorePos), shoreId)) << "the shore is terrain, never reconciled away";
 }
 
 // Piles and storage containers live only in the ECS, never in the placement index. Seen by pass 2 each tick, they
@@ -1330,7 +1330,7 @@ TEST_F(VisionSystemTest, ShorePointsInSightAreRemembered) {
 		const float			   dy	= at.y - eye.y;
 		const bool			   seen = dx * dx + dy * dy <= mem->sightRadius * mem->sightRadius;
 		inSight += seen ? 1 : 0;
-		EXPECT_EQ(mem->knowsWorldEntity(at, shoreId), seen) << at.x << ", " << at.y;
+		EXPECT_EQ(mem->knowsWorldEntity(ecs::playFramePoint(at), shoreId), seen) << at.x << ", " << at.y;
 		EXPECT_FALSE(water.isInsideWater(p)) << at.x << ", " << at.y;
 		EXPECT_LE(water.distanceToWaterMm(p), 301.0) << at.x << ", " << at.y;
 	}
@@ -1421,7 +1421,7 @@ TEST_F(VisionSystemTest, MoverInSightIsRememberedWithKindPositionAndTime) {
 	ASSERT_NE(sighting, nullptr);
 	EXPECT_EQ(sighting->entityId, second);
 	EXPECT_EQ(sighting->defNameId, AssetRegistry::Get().getDefNameId(kMoverDefName));
-	EXPECT_EQ(sighting->lastKnownPosition, glm::vec2(5.0F, 0.0F));
+	EXPECT_EQ(ecs::playFrameMeters(sighting->lastKnownPosition), glm::vec2(5.0F, 0.0F));
 	EXPECT_DOUBLE_EQ(sighting->lastSeenAt, clock.simulationSeconds());
 	EXPECT_NE(sightingOf(world, second, first), nullptr) << "the other looks back";
 	EXPECT_EQ(sightingOf(world, first, first), nullptr) << "a colonist does not record itself";
@@ -1468,7 +1468,7 @@ TEST_F(VisionSystemTest, SecondSightingUpdatesTheSameEntry) {
 	const KnownDynamicEntity* sighting = sightingOf(world, observer, walker);
 	ASSERT_NE(sighting, nullptr);
 	EXPECT_EQ(world.getComponent<Memory>(observer)->knownDynamicEntities.size(), 1u);
-	EXPECT_EQ(sighting->lastKnownPosition, glm::vec2(8.0F, 3.0F));
+	EXPECT_EQ(ecs::playFrameMeters(sighting->lastKnownPosition), glm::vec2(8.0F, 3.0F));
 	EXPECT_DOUBLE_EQ(sighting->lastSeenAt, firstSeen + 15.0);
 }
 
@@ -1490,7 +1490,7 @@ TEST_F(VisionSystemTest, DestroyedMoverStaysAsSeenAndAReusedIndexIsAnotherMover)
 	tick(sys);
 	const KnownDynamicEntity* kept = sightingOf(world, observer, gone);
 	ASSERT_NE(kept, nullptr);
-	EXPECT_EQ(kept->lastKnownPosition, glm::vec2(5.0F, 0.0F));
+	EXPECT_EQ(ecs::playFrameMeters(kept->lastKnownPosition), glm::vec2(5.0F, 0.0F));
 	EXPECT_DOUBLE_EQ(kept->lastSeenAt, seenAt);
 
 	const EntityID newcomer = spawnMover(world, {-4.0F, 2.0F});
@@ -1500,8 +1500,8 @@ TEST_F(VisionSystemTest, DestroyedMoverStaysAsSeenAndAReusedIndexIsAnotherMover)
 
 	const Memory& memory = *world.getComponent<Memory>(observer);
 	EXPECT_EQ(memory.knownDynamicEntities.size(), 2u);
-	EXPECT_EQ(sightingOf(world, observer, gone)->lastKnownPosition, glm::vec2(5.0F, 0.0F)) << "the old entry is untouched";
-	EXPECT_EQ(sightingOf(world, observer, newcomer)->lastKnownPosition, glm::vec2(-4.0F, 2.0F));
+	EXPECT_EQ(ecs::playFrameMeters(sightingOf(world, observer, gone)->lastKnownPosition), glm::vec2(5.0F, 0.0F)) << "the old entry is untouched";
+	EXPECT_EQ(ecs::playFrameMeters(sightingOf(world, observer, newcomer)->lastKnownPosition), glm::vec2(-4.0F, 2.0F));
 
 	const uint32_t			   kind = AssetRegistry::Get().getDefNameId(kMoverDefName);
 	std::vector<EntityID>	   company;

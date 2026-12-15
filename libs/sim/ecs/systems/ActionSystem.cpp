@@ -14,7 +14,7 @@
 #include "../components/Skills.h"
 #include "../components/StructureBlueprint.h"
 #include "../components/Task.h"
-#include "../components/Transform.h"
+#include "../components/Location.h"
 #include "../components/WorkQueue.h"
 
 #include <cedar/utils/Log.h>
@@ -40,14 +40,14 @@ namespace ecs {
 		// with the task, and the action itself does not resume: one paying at its end pays
 		// nothing, one paying along keeps what it has paid, and a craft's or build's work stays
 		// on its job or blueprint for whoever takes it up next.
-		for (auto [entity, position, task, action, needs, memory, inventory] :
-			 world->view<Position, Task, Action, NeedsComponent, Memory, Inventory>()) {
+		for (auto [entity, location, task, action, needs, memory, inventory] :
+			 world->view<Location, Task, Action, NeedsComponent, Memory, Inventory>()) {
 
 			if (task.chain.active()) {
 				runChain(
 					scaledDt,
 					{.entity = entity,
-					 .position = position,
+					 .position = location.point,
 					 .task = task,
 					 .action = action,
 					 .needs = needs,
@@ -250,7 +250,7 @@ namespace ecs {
 
 	bool ActionSystem::finishAction(
 		EntityID		entity,
-		const Position& position,
+		world::WorldPoint position,
 		Action&			action,
 		NeedsComponent& needs,
 		Task&			task,
@@ -264,7 +264,7 @@ namespace ecs {
 		// ConstructionWorld), and an open-ended consume has applied every row once per round. An open-ended
 		// restore or consume already at its bound when it started has paid nothing and finishes nothing.
 		const ActionValues& values = *action.values;
-		const Actor			actor{.entity = entity, .position = position.value, .needs = needs, .inventory = inventory, .memory = memory};
+		const Actor			actor{.entity = entity, .position = position, .needs = needs, .inventory = inventory, .memory = memory};
 		bool				took = true;
 		switch (values.bound) {
 			case ActionBound::None:
@@ -340,7 +340,7 @@ namespace ecs {
 		return false;
 	}
 
-	void ActionSystem::headTo(EntityID entity, Task& task, glm::vec2 target) {
+	void ActionSystem::headTo(EntityID entity, Task& task, world::WorldPoint target) {
 		// A route still out was asked for the leg just finished.
 		if (task.routeTicket != 0) {
 			if (auto* nav = world->tryGetSystem<NavigationSystem>()) {
@@ -355,7 +355,7 @@ namespace ecs {
 		task.standsInUseArea = false;
 		task.state			= TaskState::Moving;
 		if (auto* movementTarget = world->getComponent<MovementTarget>(entity)) {
-			movementTarget->target = playFramePoint(target);
+			movementTarget->target = target;
 			movementTarget->active = true;
 		}
 		if (auto* navPath = world->getComponent<NavPath>(entity)) {

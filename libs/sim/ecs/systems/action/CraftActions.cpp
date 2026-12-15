@@ -83,7 +83,8 @@ namespace ecs {
 		// backpack, then a loose ground drop -- weight-respecting at every step. Keying on category
 		// (not handsRequired) is deliberate: Wood is also two-hand but must stay a carryable
 		// resource, not become a packaged install.
-		const glm::vec2 dropPos = action.targetPosition; // colonist crafts standing at the station
+		// The colonist crafts standing at the station; the app sets crates down in the play frame.
+		const glm::vec2 dropPos = playFrameMeters(action.targetPosition);
 		bool			crated = false;
 		for (const auto& [itemName, count] : craft.outputs) {
 			const auto* outputDef = assetRegistry.getDefinition(itemName);

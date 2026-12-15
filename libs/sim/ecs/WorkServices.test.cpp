@@ -1,5 +1,6 @@
 #include "WorkServices.h"
 
+#include "EntityPosition.h"
 #include "GoalTaskRegistry.h"
 #include "components/Inventory.h"
 #include "components/Task.h"
@@ -116,17 +117,17 @@ TEST(WorkServicesAmountsTest, GatheringRankOrdersTheLegs) {
 // A destination at the source is not tested again; one elsewhere is, and an unconnected one fails.
 TEST(WorkServicesAmountsTest, DestinationReachTest) {
 	int		   asked = 0;
-	const auto unconnected = [&](glm::vec2) {
+	const auto unconnected = [&](world::WorldPoint) {
 		++asked;
 		return false;
 	};
-	EXPECT_TRUE(destinationReachable({4.0F, 0.0F}, glm::vec2{4.0F, 0.0F}, unconnected));
+	EXPECT_TRUE(destinationReachable(ecs::playFramePoint(glm::vec2{4.0F, 0.0F}), ecs::playFramePoint(glm::vec2{4.0F, 0.0F}), unconnected));
 	EXPECT_EQ(asked, 0) << "a destination at the source was tested";
-	EXPECT_FALSE(destinationReachable({4.0F, 0.0F}, glm::vec2{4.3F, 0.0F}, unconnected)) << "one a step from the source is tested";
-	EXPECT_FALSE(destinationReachable({3000.0F, 0.0F}, glm::vec2{10.0F, 0.0F}, unconnected));
-	EXPECT_FALSE(destinationReachable({3000.0F, 0.0F}, std::nullopt, unconnected)) << "an option with no first target";
+	EXPECT_FALSE(destinationReachable(ecs::playFramePoint(glm::vec2{4.0F, 0.0F}), ecs::playFramePoint(glm::vec2{4.3F, 0.0F}), unconnected)) << "one a step from the source is tested";
+	EXPECT_FALSE(destinationReachable(ecs::playFramePoint(glm::vec2{3000.0F, 0.0F}), ecs::playFramePoint(glm::vec2{10.0F, 0.0F}), unconnected));
+	EXPECT_FALSE(destinationReachable(ecs::playFramePoint(glm::vec2{3000.0F, 0.0F}), std::nullopt, unconnected)) << "an option with no first target";
 	EXPECT_EQ(asked, 3);
-	EXPECT_TRUE(destinationReachable({3000.0F, 0.0F}, glm::vec2{10.0F, 0.0F}, [](glm::vec2) { return true; }));
+	EXPECT_TRUE(destinationReachable(ecs::playFramePoint(glm::vec2{3000.0F, 0.0F}), ecs::playFramePoint(glm::vec2{10.0F, 0.0F}), [](world::WorldPoint) { return true; }));
 }
 
 // All he holds of an ordinary item is cargo toward any root; of a tool, only what his task's claims carry toward that root.
