@@ -3,10 +3,10 @@
 #include "assets/AssetRegistry.h"
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/rendering/GroundcoverUniforms.h"
+#include "world/rendering/TileNoiseLattices.h"
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cedar/primitives/Primitives.h>
 #include <utility>
 #include <vector>
@@ -88,8 +88,9 @@ void GroundcoverRenderer::buildGroundcoverChunk(
 	const auto* removals = executor.staticRemovals(coord);
 	cache.removals = removals != nullptr ? removals->groundcover : assets::PlacementExecutor::SubRegionCounts{};
 
-	auto& registry = assets::AssetRegistry::Get();
-	auto  entities = index->queryRect(cache.minX, cache.minY, cache.maxX, cache.maxY);
+	auto&					registry = assets::AssetRegistry::Get();
+	auto					entities = index->queryRect(cache.minX, cache.minY, cache.maxX, cache.maxY);
+	const world::WorldGrid& grid = world::WorldGrid::active();
 	for (const auto* e : entities) {
 		const auto* def = registry.getDefinition(e->defName);
 		if (def == nullptr || def->role != assets::AssetRole::Groundcover) {
@@ -100,10 +101,14 @@ void GroundcoverRenderer::buildGroundcoverChunk(
 		if (buckets.size() != variantCount) {
 			buckets.resize(variantCount);
 		}
-		// Deterministic variant from quantized world position (chunk re-builds identically).
-		auto	 hx = static_cast<uint32_t>(static_cast<int32_t>(std::floor(e->position.x * 4.0F)));
-		auto	 hy = static_cast<uint32_t>(static_cast<int32_t>(std::floor(e->position.y * 4.0F)));
-		uint32_t v = ((hx * 73856093u) ^ (hy * 19349663u)) % variantCount;
+		// The variant from the instance's quarter-meter cell, taken round the sheet, so a chunk
+		// rebuilds identically and the cell is the same at any distance.
+		const GroundcoverCell cell = groundcoverVariantCell(
+			grid, coord, {e->position.x - chunkOrigin.x, e->position.y - chunkOrigin.y}
+		);
+		const auto hx = static_cast<uint32_t>(cell.column);
+		const auto hy = static_cast<uint32_t>(cell.row);
+		uint32_t   v = ((hx * 73856093u) ^ (hy * 19349663u)) % variantCount;
 		buckets[v].emplace_back(
 			cedar::Vec2(e->position.x, e->position.y), e->rotation, e->scale, cedar::Color(e->colorTint)
 		);

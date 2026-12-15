@@ -1,12 +1,12 @@
 #pragma once
 
-#include <glm/vec2.hpp>
+#include <world/coordinates/WorldPoint.h>
 
 namespace ecs {
 
 	/// The colonist settlement: a reusable colony-wide anchor, set once when the
 	/// colonists land. originPosition is the validated, entity-cleared walkable
-	/// clearing the first colonist spawned into, in 2D world meters.
+	/// clearing the first colonist spawned into, a world point.
 	///
 	/// This is the single source of truth for "where home is". It is deliberately
 	/// general, not a nav-specific landing field, so future mechanics can read it
@@ -17,7 +17,7 @@ namespace ecs {
 	/// across the engine/app boundary via setColonyOrigin) as the last-resort snap
 	/// target for a colonist stranded off the navmesh.
 	struct Colony {
-		glm::vec2 originPosition{0.0F, 0.0F};
+		world::WorldPoint originPosition;
 	};
 
 } // namespace ecs

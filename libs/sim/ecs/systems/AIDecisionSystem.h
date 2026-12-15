@@ -79,7 +79,7 @@ inline void requestDecision(Task& task) {
 /// was out. He joins it at the projection of where he stands onto its nearest leg, among the legs that
 /// start no further along it than he stands from where he asked (plus a margin), and walks on along that
 /// leg: never straight to a later waypoint, which could cut the corner the route bends round.
-[[nodiscard]] std::vector<glm::vec2> joinRoute(std::vector<glm::vec2> waypoints, glm::vec2 at);
+[[nodiscard]] std::vector<world::WorldPoint> joinRoute(std::vector<world::WorldPoint> waypoints, world::WorldPoint at);
 
 /// A root goal and one item it wants.
 struct RootItem {
@@ -180,7 +180,7 @@ struct ChainOffer {
 	bool exactDestination = false;
 	/// The place of the structure its chain's `<work>` acts on, which its distance is measured to wherever the
 	/// creature stands to work it; none for an option that works no structure.
-	std::optional<glm::vec2> workedAt;
+	std::optional<world::WorldPoint> workedAt;
 	/// The needs it serves, a bit per slot of the colonist's need list.
 	NeedMask needs = 0;
 	/// The first step's target the decision resolved, and a work option's source and destination.
@@ -327,7 +327,7 @@ public:
 	/// can't see app state). The off-mesh recovery snaps a stranded colonist here as a last resort
 	/// when nearestPathablePoint finds no walkable face in range, so a colonist can never be
 	/// permanently stranded off the mesh. This is a read of the colony origin, not an independent copy.
-	void setColonyOrigin(glm::vec2 origin) { m_colonyOrigin = origin; }
+	void setColonyOrigin(world::WorldPoint origin) { m_colonyOrigin = origin; }
 
 	/// Set callback for dropping loose units on the ground when a chain is interrupted.
 	void setDropResourceCallback(DropResourceCallback callback) { onDropResource = std::move(callback); }
@@ -342,7 +342,7 @@ public:
 	/// lazily, only of the candidate that would otherwise win, so a regrowing bush is passed over for the
 	/// next option and taken again once it is ready. `now` is TimeSystem::simulationSeconds for this
 	/// update. Unwired (unit contexts with no world behind them), every source is ready.
-	using SourceRegrowthCallback = std::function<std::optional<double>(uint32_t defNameId, glm::vec2 position, double now)>;
+	using SourceRegrowthCallback = std::function<std::optional<double>(uint32_t defNameId, world::WorldPoint position, double now)>;
 	void setSourceRegrowthCallback(SourceRegrowthCallback callback) { onSourceRegrowth = std::move(callback); }
 
 	/// Told of a colonist an episode took from the player's direct control, once control has been released, so whatever
@@ -382,7 +382,8 @@ public:
 	/// wall, off the sim area) snaps to the nearest pathable point. Sets a Moving task and resolves
 	/// a navmesh route through the normal pipeline (so vision-driven repath and the arrival hand-off
 	/// work for free). Returns the goal actually routed to (post-snap), or nullopt if nothing
-	/// reachable is near the click (no order issued).
+	/// reachable is near the click (no order issued). In the play frame, which the pointer and the dev verbs hand out
+	/// until they hand out points (steps 6 and 9).
 	[[nodiscard]] std::optional<glm::vec2> issuePlayerMoveOrder(EntityID entity, glm::vec2 worldGoal);
 
 	/// Give `colonist` the player's order `order` on `target`, replacing any order he holds; he decides at his next update.
@@ -585,7 +586,7 @@ private:
 	struct ChainDecision;
 	[[nodiscard]] ChainDecision buildDecisionTrace(
 		EntityID entity,
-		const struct Position& position,
+		world::WorldPoint position,
 		const struct NeedsComponent& needs,
 		const struct Memory& memory,
 		const struct Task& currentTask,
@@ -605,7 +606,7 @@ private:
 	///
 	/// MOVEMENT INVARIANT: a colonist moves ONLY by following a NavPath. With no NavigationSystem
 	/// wired (headless tests only) there is no mesh, and MovementSystem steers straight at the target.
-	void requestRoute(EntityID entity, struct Task& task, const struct Position& position, const struct Memory& memory,
+	void requestRoute(EntityID entity, struct Task& task, world::WorldPoint position, const struct Memory& memory,
 					  struct MovementTarget& movementTarget, bool keepWalking);
 
 	/// Apply the answer to the task's route once nav has one; nothing while it is out, and a ticket nav no
@@ -618,7 +619,7 @@ private:
 	/// failRoute), a verdict on every target. Ground on its way: not a failure, he waits (AwaitingMesh)
 	/// and asks again once awaitedGroundDue. No known way for a colonist the snap holds inside a
 	/// placed obstacle is "not now": he stands (awaitingSnap) until the snap lets go.
-	void takeRouteAnswer(EntityID entity, struct Task& task, const struct Position& position, const struct Memory& memory,
+	void takeRouteAnswer(EntityID entity, struct Task& task, world::WorldPoint position, const struct Memory& memory,
 						 struct MovementTarget& movementTarget);
 
 	/// A deferred route (AwaitingMesh, awaitingSnap) is asked for again: the ground it waits on may have
@@ -636,16 +637,17 @@ private:
 	/// (NavigationSystem::standPointsBeside); the target itself off every face a mover may stand on (water,
 	/// unmeshed ground), left to the route. `placedTarget`: the target is a placed thing (a harvest's
 	/// source), always asked of standPointsBeside. Empty: nowhere to stand.
-	[[nodiscard]] StandPoints standPointFor(glm::vec2 target, glm::vec2 from, float radius, bool placedTarget) const;
+	[[nodiscard]] StandPoints standPointFor(world::WorldPoint target, world::WorldPoint from, float radius, bool placedTarget) const;
 
 	/// Where a route from `from` (a colonist of `radius` on component `his`) to `target` ends when he is joined to it,
 	/// with no search (routeEndAt): the stand point beside the target on his component, the target itself on ground his
 	/// disc fits; none for no known way, or nowhere to stand. Needs the mesh.
-	[[nodiscard]] std::optional<glm::vec2>
-	askRouteEnd(glm::vec2 from, geometry::nav::ComponentLabel his, float radius, glm::vec2 target) const;
+	[[nodiscard]] std::optional<world::WorldPoint>
+	askRouteEnd(world::WorldPoint from, geometry::nav::ComponentLabel his, float radius, world::WorldPoint target) const;
 
 	/// askRouteEnd, answered once per target per decision (m_routeEnds), whichever option or query asks.
-	[[nodiscard]] std::optional<glm::vec2> routeEndFor(glm::vec2 from, geometry::nav::ComponentLabel his, float radius, glm::vec2 target);
+	[[nodiscard]] std::optional<world::WorldPoint>
+	routeEndFor(world::WorldPoint from, geometry::nav::ComponentLabel his, float radius, world::WorldPoint target);
 
 	/// Why a route failed, which decides what the failure says about its targets.
 	enum class RouteFailure : std::uint8_t {
@@ -677,7 +679,7 @@ private:
 	/// The idle hands rule: about to idle (an idle row's chain, or no option at all) holding a two-hand armful that
 	/// no root it knows wants, put it down as a loose pile (the drop path, which merges it into a pile at the spot).
 	/// A carried packaged item is never one.
-	void putDownUnwantedArmful(Inventory& inventory, const Position& position, const DecisionTrace& trace);
+	void putDownUnwantedArmful(Inventory& inventory, world::WorldPoint position, const DecisionTrace& trace);
 
 	/// Settle the cargo whose claims ended with the colonist still holding it (Task::abandoned): a tool is put
 	/// in storage within reach or set down where he stands, a pile any root can claim, so one lifted for a root
@@ -688,7 +690,7 @@ private:
 	/// The set-down hands rule, run when an option is selected: switching to anything but the chain placing the packaged
 	/// thing it carries, or a need its hands are free for, it sets the thing down still packaged where it stands, or on
 	/// the nearest valid ground off a site, for whoever places it next.
-	void setDownCarriedPackage(EntityID entity, Inventory& inventory, const Position& position, const EvaluatedOption& selected);
+	void setDownCarriedPackage(EntityID entity, Inventory& inventory, world::WorldPoint position, const EvaluatedOption& selected);
 
 	/// A colonist put goods away in `container` inside this update: what the caches hold for it is read again.
 	void storageContainerChanged(EntityID container);
@@ -702,7 +704,7 @@ private:
 		EntityID entity,
 		Task& task,
 		struct Inventory& inventory,
-		const struct Position& position,
+		world::WorldPoint position,
 		const EvaluatedOption& selected);
 
 	/// The hold with no option takes its instance id, holding no claims; its suspended record is discarded. The result is
@@ -836,7 +838,7 @@ private:
 	/// What one deciding colonist's chain options read, gathered once per decision.
 	struct ChainDecision {
 		EntityID					 entity = kInvalidEntity;
-		const struct Position&		 position;
+		const world::WorldPoint		 position;
 		const struct NeedsComponent& needs;
 		const struct Memory&		 memory;
 		const struct Task&			 currentTask;
@@ -910,7 +912,7 @@ private:
 	/// his first hour a drawn fraction of an hour away so a colony never rolls in one frame. `now` is
 	/// TimeSystem::simulationSeconds. A colonist under the player's direct control rolls as any other, and an episode
 	/// picked for him takes him from the player (releaseControl), which onControlTaken is told of.
-	void rollLowMood(EntityID entity, const struct Position& position, const struct Memory& memory, struct Task& task, double now);
+	void rollLowMood(EntityID entity, world::WorldPoint position, const struct Memory& memory, struct Task& task, double now);
 
 	/// Give a colonist the roll has not seen his tendencies, his first look a drawn fraction of an hour away.
 	struct MoodTendencies& startTendencies(EntityID entity, double now);
@@ -938,7 +940,7 @@ private:
 	/// The behavior his roll picks, each low-mood behavior of `creature` drawing its target first and taking part with its
 	/// weight, in proportion to it; none when every weight is 0. The drawn target goes to `drawn`.
 	[[nodiscard]] std::optional<assets::EntryHandle<assets::BehaviorEntry>> pickLowMood(
-		EntityID entity, const CreatureChains& creature, const struct Position& position, const struct Memory& memory, const struct Task& task,
+		EntityID entity, const CreatureChains& creature, world::WorldPoint position, const struct Memory& memory, const struct Task& task,
 		float mood, double now, ChainTarget& drawn
 	);
 
@@ -954,7 +956,7 @@ private:
 	class EpisodeQueries;
 
 	/// What a query asked for `entity` where he stands reads of him, with no query, claims, or goal yet.
-	[[nodiscard]] queries::QueryRequest askerOf(EntityID entity, const struct Position& position, const struct Memory& memory) const;
+	[[nodiscard]] queries::QueryRequest askerOf(EntityID entity, world::WorldPoint position, const struct Memory& memory) const;
 
 	/// The world a low-mood query reads at `now`: the colony's storage containers only when what is asked reads them
 	/// (`listsStorageContainers`), and `generator` the one its weighted draw takes (none for a count or a fact, which draw
@@ -987,11 +989,11 @@ private:
 	/// inputs, or ready; and where it stands.
 	struct CraftStationReading {
 		enum class State : uint8_t { NoCraft, Unexplored, Awaiting, Ready };
-		State	  state = State::NoCraft;
-		glm::vec2 position{0.0F, 0.0F};
+		State			  state = State::NoCraft;
+		world::WorldPoint position;
 	};
 	/// The station's reading, worked out the first time a colonist asks in an update (m_craftStations).
-	const CraftStationReading& craftStationReading(EntityID station, glm::vec2 goalPosition);
+	const CraftStationReading& craftStationReading(EntityID station, world::WorldPoint goalPosition);
 
 	/// A work option's planned amount and a cut's expected yield, from its source; NoRoom at zero. `containerRoom` is a
 	/// storage root's room net of others' inbound, unbounded toward any other root.
@@ -1027,7 +1029,7 @@ private:
 	);
 
 	/// Where a route to `target` ends for the deciding creature, none under a verdict or with no known way.
-	[[nodiscard]] std::optional<glm::vec2> chainRouteEnd(const ChainDecision& decision, const ChainTarget& target);
+	[[nodiscard]] std::optional<world::WorldPoint> chainRouteEnd(const ChainDecision& decision, const ChainTarget& target);
 
 	/// Start the selected chain option: ActionSystem::startChain with the option's targets, goal, and rung, its suspended
 	/// record kept for a need or discarded, the task filed with the claim index, and its route asked. A chain that does
@@ -1036,7 +1038,7 @@ private:
 	/// before it hands on (nextGatheringLeg), or takes on a chain's suspended record of the same goods (a cut or the
 	/// carry-in), and a carry-in of a gathering is a chosen delivery.
 	void startChainOption(
-		EntityID entity, Task& task, struct MovementTarget& movementTarget, const EvaluatedOption& selected, const struct Position& position,
+		EntityID entity, Task& task, struct MovementTarget& movementTarget, const EvaluatedOption& selected, world::WorldPoint position,
 		const struct Memory& memory, const std::optional<SuspendedWork>& handedCargo
 	);
 
@@ -1205,7 +1207,7 @@ private:
 	/// single source (GameWorldState::Colony) via setColonyOrigin. Last-resort snap target for the
 	/// off-mesh recovery. Unset until GameScene wires it; the recovery only uses it once a real
 	/// value is present (it has no meaning in headless tests).
-	std::optional<glm::vec2> m_colonyOrigin;
+	std::optional<world::WorldPoint> m_colonyOrigin;
 
 	/// Colonists already warned about for lacking DecisionTrace or SourceReachMemo, so each is warned once
 	std::unordered_set<EntityID> warnedMissingDecisionComponents;
@@ -1218,7 +1220,7 @@ private:
 
 	/// Where a route from the deciding colonist to each target asked about in this decision ends (nullopt:
 	/// no known way), so no target is tested twice in one decision. Reused across colonists.
-	std::vector<std::pair<glm::vec2, std::optional<glm::vec2>>> m_routeEnds;
+	queries::RouteEnds m_routeEnds;
 
 	/// Where builders stand to work each goal's spots and a wall's sides, shared by every colonist deciding in an update.
 	queries::BuilderStands builderStands;
@@ -1285,12 +1287,11 @@ private:
 	SourceRegrowthCallback onSourceRegrowth = nullptr;
 
 	/// What the deciding colonist's queries were told of a source's regrowth in this decision, so two queries over one
-	/// bush (the need's and the idle row's) ask the world once, by the source's world key (hashWorldEntity). Cleared with
-	/// m_routeEnds.
-	std::unordered_map<uint64_t, std::optional<double>> regrowthAnswers;
+	/// bush (the need's and the idle row's) ask the world once, by the source's place key. Cleared with m_routeEnds.
+	std::unordered_map<PlaceKey, std::optional<double>> regrowthAnswers;
 	/// onSourceRegrowth through regrowthAnswers: what the decision's queries ask.
-	queries::RegrowthQuery decisionRegrowth = [this](uint32_t defNameId, glm::vec2 position, double now) {
-		const auto [answer, asked] = regrowthAnswers.try_emplace(hashWorldEntity(position, defNameId));
+	queries::RegrowthQuery decisionRegrowth = [this](uint32_t defNameId, world::WorldPoint position, double now) {
+		const auto [answer, asked] = regrowthAnswers.try_emplace(placeKey(position, defNameId));
 		if (asked) {
 			answer->second = onSourceRegrowth(defNameId, position, now);
 		}

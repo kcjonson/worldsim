@@ -430,8 +430,8 @@ namespace ecs::test {
 		[[nodiscard]] ChainTarget placeAt(glm::vec2 at) const {
 			ChainTarget place;
 			place.kind = ChainTarget::Kind::Place;
-			place.position = at;
-			place.goal = at;
+			place.position = ecs::playFramePoint(at);
+			place.goal = ecs::playFramePoint(at);
 			return place;
 		}
 
@@ -799,7 +799,7 @@ namespace ecs::test {
 				world->update(0.6F);
 				Task& task = *world->getComponent<Task>(low);
 				if (running(low, "common/wander")) {
-					result.wanders.push_back(task.targetPosition);
+					result.wanders.push_back(ecs::playFrameMeters(task.targetPosition));
 					task.state = TaskState::Arrived;
 				}
 			}
@@ -1502,8 +1502,8 @@ namespace ecs::test {
 		ChainTarget target;
 		target.kind = ChainTarget::Kind::Thing;
 		target.key = bush;
-		target.position = bushAt;
-		target.goal = bushAt;
+		target.position = ecs::playFramePoint(bushAt);
+		target.goal = ecs::playFramePoint(bushAt);
 		target.defNameId = assets::AssetRegistry::Get().getDefNameId("Test_BerryBush");
 		target.claimKind = assets::ClaimKind::Use;
 		target.claimSpace = static_cast<uint8_t>(TargetKind::WorldKey);
@@ -2322,7 +2322,7 @@ namespace ecs::test {
 			}
 			const Task& task = *world->getComponent<Task>(low);
 			if (moved && episode.landed == 2 && task.state == TaskState::Moving) {
-				followed = followed || glm::distance(task.targetPosition, walkedTo) < 1.5F;
+				followed = followed || glm::distance(ecs::playFrameMeters(task.targetPosition), walkedTo) < 1.5F;
 				ecs::setPosition(*world, low, walkedTo - glm::vec2{0.9F, 0.0F});
 			}
 		});
