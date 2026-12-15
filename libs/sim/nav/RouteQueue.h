@@ -34,6 +34,8 @@
 // as many times as that happens; nothing limits them. A caller that wants a long search
 // to finish holds back additions to the mesh while searchSpansTicks() is true.
 
+#include "NavCoords.h"
+
 #include <core/Vec2i64.h>
 #include <nav/PatchableMesh.h>
 #include <nav/PathQuery.h>
@@ -60,8 +62,8 @@ namespace nav {
 	constexpr RouteTicket kNoRouteTicket	= 0;
 
 	struct RouteRequestArgs {
-		geometry::Vec2i64				 start;
-		std::vector<geometry::Vec2i64> goals; // the answer is the one nearest by walk
+		world::WorldPoint			   start;
+		std::vector<world::WorldPoint> goals; // the answer is the one nearest by walk
 		std::int64_t		 agentRadiusMm = 0;
 		// Copied when the request is made: the caller may change its sets at once.
 		geometry::nav::BeliefFilter belief;
@@ -110,6 +112,9 @@ namespace nav {
 	// the cycle. The slice stops when less than 2 work is left or nothing is running.
 	class RouteQueue {
 	  public:
+		// The period of the mesh its searches read.
+		explicit RouteQueue(std::int64_t periodMm = 0) : periodMm(periodMm) {}
+
 		// Main thread; may overlap a slice.
 		RouteTicket request(const RouteRequestArgs& args);
 		// Drops the request, its work, and its answer; takeAnswer never returns it.
@@ -141,10 +146,12 @@ namespace nav {
 		struct Route {
 			RouteTicket				   ticket = kNoRouteTicket;
 			geometry::nav::SearchState search;
+			// The start in the mesh's millimetres: the box below is read from it.
+			geometry::Vec2i64 startMm;
 			std::uint32_t			   restarts = 0;
 			bool					   hadTurn	= false;
-			// The box of touchedTriangles()[0, boxed): a report whose box misses it changed
-			// nothing the search read.
+			// The box of touchedTriangles()[0, boxed), relative to the start: a report whose box
+			// misses it changed nothing the search read.
 			std::size_t		  boxed	 = 0;
 			bool			  hasBox = false;
 			geometry::Vec2i64 lo;
@@ -155,11 +162,13 @@ namespace nav {
 			RouteAnswer answer;
 		};
 
-		static bool hits(Route& route, const geometry::nav::PatchReport& report);
+		bool		hits(Route& route, const geometry::nav::PatchReport& report) const;
 		static void restart(Route& route);
 		static void growBox(Route& route, const geometry::nav::NavView& mesh);
 		bool		turn(std::size_t at, std::uint32_t& left, const geometry::nav::NavView& mesh, const RouteMeshEpochs& epochs);
 		void		finish(std::size_t at, const RouteMeshEpochs& epochs);
+
+		std::int64_t periodMm = 0;
 
 		// Main-thread state.
 		RouteTicket						  nextTicket = 1;

@@ -20,9 +20,13 @@ namespace nav {
 	} // namespace
 
 	RouteTicket RouteQueue::request(const RouteRequestArgs& args) {
-		const RouteTicket ticket = nextTicket++;
-		SearchArgs		  search{.start = args.start, .goals = args.goals, .agentRadiusMm = args.agentRadiusMm, .belief = geometry::nav::copyBelief(args.belief)};
-		inbox.push_back({.ticket = ticket, .search = SearchState(std::move(search))});
+		const RouteTicket		ticket	 = nextTicket++;
+		const geometry::Vec2i64 startMm	 = sheetMillimeters(args.start);
+		SearchArgs				search{.start = startMm, .agentRadiusMm = args.agentRadiusMm, .belief = geometry::nav::copyBelief(args.belief)};
+		for (const world::WorldPoint& goal : args.goals) {
+			search.goals.push_back(geometry::lift(sheetMillimeters(goal), startMm, periodMm));
+		}
+		inbox.push_back({.ticket = ticket, .search = SearchState(std::move(search)), .startMm = startMm});
 		outstanding.insert(ticket);
 		return ticket;
 	}
@@ -63,10 +67,11 @@ namespace nav {
 		return outstanding.count(ticket) != 0;
 	}
 
-	bool RouteQueue::hits(Route& route, const PatchReport& report) {
+	bool RouteQueue::hits(Route& route, const PatchReport& report) const {
 		// A changed triangle the search read lies in its touched box, or borders one that
 		// does, so a touched box clear of the report's box holds none of the changes.
-		if (!route.hasBox || !boxesMeet(route.lo, route.hi, report.lo, report.hi)) {
+		const geometry::Vec2i64 reportLo = geometry::relative(report.lo, route.startMm, periodMm);
+		if (!route.hasBox || !boxesMeet(route.lo, route.hi, reportLo, reportLo + (report.hi - report.lo))) {
 			return false;
 		}
 		return std::any_of(report.changes.begin(), report.changes.end(), [&](const geometry::nav::ChangedTriangle& c) { return route.search.touches(c.id); });
@@ -128,10 +133,11 @@ namespace nav {
 
 	void RouteQueue::growBox(Route& route, const NavView& mesh) {
 		const std::span<const std::int32_t> touched = route.search.touchedTriangles();
+		const NavView						fromStart = mesh.from(route.startMm);
 		for (; route.boxed < touched.size(); ++route.boxed) {
-			const geometry::nav::NavTriangle& tri = mesh.triangle(touched[route.boxed]);
+			const geometry::nav::NavTriangle& tri = fromStart.triangle(touched[route.boxed]);
 			for (const std::uint32_t v : tri.v) {
-				const geometry::Vec2i64& p = mesh.vertex(v);
+				const geometry::Vec2i64 p = fromStart.vertex(v);
 				if (!route.hasBox) {
 					route.lo	 = p;
 					route.hi	 = p;
