@@ -418,7 +418,7 @@ namespace {
 			// Create camera centered on the spawn point
 			worldState->camera = std::make_unique<world::WorldCamera>();
 			worldState->camera->setPanSpeed(200.0F);
-			worldState->camera->setCenter(ecs::playFramePoint({static_cast<float>(spawn.xMeters), static_cast<float>(spawn.yMeters)}));
+			worldState->camera->setCenter(ecs::playFramePoint(glm::vec2{static_cast<float>(spawn.xMeters), static_cast<float>(spawn.yMeters)}));
 
 			// Create renderers
 			worldState->renderer = std::make_unique<worldview::ChunkRenderer>(kPixelsPerMeter, world_sim::groundTiles());

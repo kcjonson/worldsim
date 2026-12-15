@@ -1078,7 +1078,7 @@ namespace {
 			if (m_pendingCamera) {
 				const world_sim::CameraCommand& cmd = *m_pendingCamera;
 				if (cmd.hasPosition) {
-					m_camera->setCenter(ecs::playFramePoint({cmd.x, cmd.y}));
+					m_camera->setCenter(ecs::playFramePoint(glm::vec2{cmd.x, cmd.y}));
 				}
 				if (cmd.hasZoom) {
 					m_camera->setZoom(cmd.zoom);
