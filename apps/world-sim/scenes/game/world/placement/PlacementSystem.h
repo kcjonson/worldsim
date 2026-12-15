@@ -248,8 +248,9 @@ class PlacementSystem {
 
 	/// A left press held on the world: where the item stays while a drag turns it, and the press in screen px.
 	struct Press {
-		glm::vec2 pivot{0.0F, 0.0F};
-		glm::vec2 screen{0.0F, 0.0F};
+		glm::vec2		  pivot{0.0F, 0.0F};
+		world::WorldPoint pivotPoint;
+		glm::vec2		  screen{0.0F, 0.0F};
 		bool	  turning = false;
 	};
 	std::optional<Press> press;
@@ -281,7 +282,8 @@ class PlacementSystem {
 	[[nodiscard]] PointerState pointerState(glm::vec2 pointerMeters, bool freeform) const;
 
 	/// Where the item stands before the flush slide: the pointer, or the press during a drag.
-	glm::vec2 rawPosition{0.0F, 0.0F};
+	glm::vec2		  rawPosition{0.0F, 0.0F};
+	world::WorldPoint rawPoint; // the same place, exact: construction is asked there
 
 	/// The last turn used for each def this game, the ghost's starting turn (rotatable-placed-items 14.1).
 	std::unordered_map<std::string, uint32_t> lastTurns;

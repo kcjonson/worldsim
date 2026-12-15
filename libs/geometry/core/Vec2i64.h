@@ -49,10 +49,40 @@ namespace geometry {
 		return Int128::product(a.x, b.y) - Int128::product(a.y, b.x);
 	}
 
+	// The nearest integer, ties toward +infinity: the one rounding to a whole unit everywhere, so a point rounds the
+	// same wherever it is measured from (docs/technical/world-coordinates.md sections 3 and 4). Saturates far outside
+	// any place's range so the conversion is always defined.
+	inline std::int64_t roundHalfUp(double value) {
+		constexpr double kSaturation = 4.0e18;
+		if (value >= kSaturation) {
+			return static_cast<std::int64_t>(kSaturation);
+		}
+		if (value <= -kSaturation) {
+			return -static_cast<std::int64_t>(kSaturation);
+		}
+		const double floored = std::floor(value);
+		const double fraction = value - floored;
+		return static_cast<std::int64_t>(floored) + (fraction >= 0.5 ? 1 : 0);
+	}
+
+	// A stored point plus an offset worked out in millimetres (section 4's "start plus rounded difference"): the
+	// offset is taken to the nanometre first, as a world point would hold it, then to the millimetre, ties up. An
+	// offset worked out in one frame and the same offset worked out in another differ only by rounding, well under a
+	// nanometre, so both meet a tie the same way. This is the one implementation of that rule.
+	inline Vec2i64 offsetRounded(const Vec2i64& from, double offsetXMillimeters, double offsetYMillimeters) {
+		constexpr std::int64_t kNanometersPerMillimeter = 1'000'000;
+		const auto			   millimeters = [](double offset) {
+			  const std::int64_t nanometers = roundHalfUp(offset * static_cast<double>(kNanometersPerMillimeter));
+			  const std::int64_t shifted = nanometers + kNanometersPerMillimeter / 2;
+			  return shifted / kNanometersPerMillimeter - (shifted % kNanometersPerMillimeter < 0 ? 1 : 0);
+		};
+		return from + Vec2i64{millimeters(offsetXMillimeters), millimeters(offsetYMillimeters)};
+	}
+
 	inline Vec2i64 quantize(const cedar::Vec2& meters) {
 		return {
-			std::llround(static_cast<double>(meters.x) * static_cast<double>(kMillimetersPerMeter)),
-			std::llround(static_cast<double>(meters.y) * static_cast<double>(kMillimetersPerMeter)),
+			roundHalfUp(static_cast<double>(meters.x) * static_cast<double>(kMillimetersPerMeter)),
+			roundHalfUp(static_cast<double>(meters.y) * static_cast<double>(kMillimetersPerMeter)),
 		};
 	}
 

@@ -275,7 +275,7 @@ TEST(SnapGuidesHardCases, MatchThePrototype) {
 			built.addWall({{wall[0], wall[1]}, {wall[2], wall[3]}});
 		}
 
-		const SnapEngine engine(snapping, built.world);
+		const SnapEngine engine(snapping, built.world, snap_test::landingFrame());
 		const SnapResult result = hard.wallTool ? engine.snapWall(hard.points, hard.cursor, wallInput(hard.aids))
 												: engine.snap(hard.points, hard.cursor, foundationInput(hard.aids));
 		EXPECT_EQ(result.kind, hard.kind) << hard.name;

@@ -1,4 +1,5 @@
 #include "ConstructionValidator.h"
+#include "SnapTestFixtures.h"
 
 #include "ConstructionWorld.h"
 #include "OpeningGeometry.h"
@@ -55,14 +56,14 @@ TEST(ConstructionValidator, FirstPointAlwaysOk) {
 	ConstraintConfig	  cfg = defaults();
 	ConstructionWorld	  world;
 	ConstructionValidator validator(cfg, world);
-	EXPECT_TRUE(validator.validatePoint({}, {0.0F, 0.0F}).ok());
+	EXPECT_TRUE(validator.validatePoint(geometry::Ring{}, snap_test::stored({0.0F, 0.0F})).ok());
 }
 
 TEST(ConstructionValidator, GoodSquareCommits) {
 	ConstraintConfig	  cfg = defaults();
 	ConstructionWorld	  world;
 	ConstructionValidator validator(cfg, world);
-	EXPECT_TRUE(validator.validateRing(squareRing()).ok());
+	EXPECT_TRUE(validator.validateRing(snap_test::stored(squareRing())).ok());
 }
 
 // Non-square rings are first-class: the tools draw freeform polygons (3+ points),
@@ -74,7 +75,7 @@ TEST(ConstructionValidator, AcceptsTriangle) {
 	ConstructionValidator validator(cfg, world);
 	// Equilateral-ish triangle, ~10 m base: corners ~60 deg, area well above 4 m^2.
 	std::vector<Vec2> triangle = {{0.0F, 0.0F}, {10.0F, 0.0F}, {5.0F, 8.66F}};
-	EXPECT_TRUE(validator.validateRing(triangle).ok());
+	EXPECT_TRUE(validator.validateRing(snap_test::stored(triangle)).ok());
 }
 
 TEST(ConstructionValidator, AcceptsPentagon) {
@@ -87,7 +88,7 @@ TEST(ConstructionValidator, AcceptsPentagon) {
 		const float angle = static_cast<float>(i) * (2.0F * 3.14159265F / 5.0F) - 3.14159265F / 2.0F;
 		pentagon.push_back({6.0F * std::cos(angle), 6.0F * std::sin(angle)});
 	}
-	EXPECT_TRUE(validator.validateRing(pentagon).ok());
+	EXPECT_TRUE(validator.validateRing(snap_test::stored(pentagon)).ok());
 }
 
 TEST(ConstructionValidator, AcceptsConcaveLShape) {
@@ -97,7 +98,7 @@ TEST(ConstructionValidator, AcceptsConcaveLShape) {
 	// L-shape with a 90 deg concave (reflex-interior) notch. Simple, no self-cross,
 	// every corner >= 30 deg, opposite faces > 1 m apart.
 	std::vector<Vec2> lshape = {{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 3.0F}, {3.0F, 3.0F}, {3.0F, 8.0F}, {0.0F, 8.0F}};
-	EXPECT_TRUE(validator.validateRing(lshape).ok());
+	EXPECT_TRUE(validator.validateRing(snap_test::stored(lshape)).ok());
 }
 
 TEST(ConstructionValidator, RejectsTooFewPoints) {
@@ -105,7 +106,7 @@ TEST(ConstructionValidator, RejectsTooFewPoints) {
 	ConstructionWorld	  world;
 	ConstructionValidator validator(cfg, world);
 	std::vector<Vec2>	  two = {{0.0F, 0.0F}, {5.0F, 0.0F}};
-	EXPECT_EQ(validator.validateRing(two).code, ValidationCode::TooFewPoints);
+	EXPECT_EQ(validator.validateRing(snap_test::stored(two)).code, ValidationCode::TooFewPoints);
 }
 
 TEST(ConstructionValidator, RejectsVerticesTooClose) {
@@ -114,7 +115,7 @@ TEST(ConstructionValidator, RejectsVerticesTooClose) {
 	ConstructionValidator validator(cfg, world);
 	// Candidate only 0.2 m from the previous point (< 0.5 m spacing).
 	std::vector<Vec2> chain = {{0.0F, 0.0F}};
-	auto			  r = validator.validatePoint(chain, {0.2F, 0.0F});
+	auto			  r = validator.validatePoint(snap_test::stored(chain), snap_test::stored({0.2F, 0.0F}));
 	EXPECT_EQ(r.code, ValidationCode::VerticesTooClose);
 }
 
@@ -125,7 +126,7 @@ TEST(ConstructionValidator, RejectsSharpCorner) {
 	// Two points going +x, candidate doubles back nearly on top of the line: the
 	// corner at the middle vertex is far below 30 deg.
 	std::vector<Vec2> chain = {{0.0F, 0.0F}, {5.0F, 0.0F}};
-	auto			  r = validator.validatePoint(chain, {0.5F, 0.2F});
+	auto			  r = validator.validatePoint(snap_test::stored(chain), snap_test::stored({0.5F, 0.2F}));
 	EXPECT_EQ(r.code, ValidationCode::AngleTooSharp);
 }
 
@@ -135,7 +136,7 @@ TEST(ConstructionValidator, RejectsSelfIntersection) {
 	ConstructionValidator validator(cfg, world);
 	// Bowtie: the closing edges cross.
 	std::vector<Vec2> bowtie = {{0.0F, 0.0F}, {5.0F, 5.0F}, {5.0F, 0.0F}, {0.0F, 5.0F}};
-	EXPECT_EQ(validator.validateRing(bowtie).code, ValidationCode::SelfIntersects);
+	EXPECT_EQ(validator.validateRing(snap_test::stored(bowtie)).code, ValidationCode::SelfIntersects);
 }
 
 TEST(ConstructionValidator, RejectsAreaTooSmall) {
@@ -145,7 +146,7 @@ TEST(ConstructionValidator, RejectsAreaTooSmall) {
 	// 1.9x1.9 m square = 3.61 m^2, below the 4 m^2 floor, but with opposite edges
 	// 1.9 m apart (clears the 1.0 m segment clearance) so area is the live reason.
 	std::vector<Vec2> tiny = {{0.0F, 0.0F}, {1.9F, 0.0F}, {1.9F, 1.9F}, {0.0F, 1.9F}};
-	EXPECT_EQ(validator.validateRing(tiny).code, ValidationCode::AreaTooSmall);
+	EXPECT_EQ(validator.validateRing(snap_test::stored(tiny)).code, ValidationCode::AreaTooSmall);
 }
 
 TEST(ConstructionValidator, RejectsTooManyPoints) {
@@ -154,7 +155,7 @@ TEST(ConstructionValidator, RejectsTooManyPoints) {
 	ConstructionWorld	  world;
 	ConstructionValidator validator(cfg, world);
 	std::vector<Vec2>	  chain = {{0.0F, 0.0F}, {5.0F, 0.0F}, {5.0F, 5.0F}, {0.0F, 5.0F}};
-	auto				  r = validator.validatePoint(chain, {-1.0F, 2.5F});
+	auto				  r = validator.validatePoint(snap_test::stored(chain), snap_test::stored({-1.0F, 2.5F}));
 	EXPECT_EQ(r.code, ValidationCode::TooManyPoints);
 }
 
@@ -168,7 +169,7 @@ TEST(ConstructionValidator, RejectsOverlapWithCommitted) {
 	ConstructionValidator validator(cfg, world);
 	// A square overlapping the committed one's interior.
 	std::vector<Vec2> overlapping = {{2.0F, 2.0F}, {7.0F, 2.0F}, {7.0F, 7.0F}, {2.0F, 7.0F}};
-	EXPECT_EQ(validator.validateRing(overlapping).code, ValidationCode::OverlapsExisting);
+	EXPECT_EQ(validator.validateRing(snap_test::stored(overlapping)).code, ValidationCode::OverlapsExisting);
 }
 
 TEST(ConstructionValidator, EdgeClearanceAtThresholdPasses) {
@@ -179,7 +180,7 @@ TEST(ConstructionValidator, EdgeClearanceAtThresholdPasses) {
 	// equal to segmentClearance. Strict-< clearance must permit the at-threshold
 	// gap (area 5.0 m^2 clears the floor, every edge >= 0.5 m spacing).
 	std::vector<Vec2> atThreshold = {{0.0F, 0.0F}, {5.0F, 0.0F}, {5.0F, 1.0F}, {0.0F, 1.0F}};
-	EXPECT_TRUE(validator.validateRing(atThreshold).ok());
+	EXPECT_TRUE(validator.validateRing(snap_test::stored(atThreshold)).ok());
 }
 
 TEST(ConstructionValidator, EdgeClearanceJustBelowThresholdFails) {
@@ -188,7 +189,7 @@ TEST(ConstructionValidator, EdgeClearanceJustBelowThresholdFails) {
 	ConstructionValidator validator(cfg, world);
 	// One mm closer than the threshold (0.999 m gap): edge clearance must reject.
 	std::vector<Vec2> tooClose = {{0.0F, 0.0F}, {5.0F, 0.0F}, {5.0F, 0.999F}, {0.0F, 0.999F}};
-	EXPECT_EQ(validator.validateRing(tooClose).code, ValidationCode::EdgeClearanceTooSmall);
+	EXPECT_EQ(validator.validateRing(snap_test::stored(tooClose)).code, ValidationCode::EdgeClearanceTooSmall);
 }
 
 // --- Snap-to-close routing (the foundation tool's dead-zone fix) -----------
@@ -206,7 +207,7 @@ TEST(ConstructionValidator, SlightlyLongSquareClosesClean) {
 	// vs the 5.0 m bottom): still a clean closed quad -- right-ish angles, edges far
 	// apart, area ~26 m^2.
 	std::vector<Vec2> imperfect = {{0.0F, 0.0F}, {5.0F, 0.0F}, {5.3F, 5.0F}, {0.0F, 5.0F}};
-	EXPECT_TRUE(validator.validateRing(imperfect).ok());
+	EXPECT_TRUE(validator.validateRing(snap_test::stored(imperfect)).ok());
 }
 
 TEST(ConstructionValidator, NearOriginClosingVertexStillRejectedAsOpenChain) {
@@ -218,7 +219,7 @@ TEST(ConstructionValidator, NearOriginClosingVertexStillRejectedAsOpenChain) {
 	// 1.0 m edge clearance -- the very "too close" block the rescue sidesteps by
 	// closing instead. checkShape must still reject it here.
 	std::vector<Vec2> chain = {{0.0F, 0.0F}, {5.0F, 0.0F}, {5.0F, 5.0F}, {0.0F, 5.0F}};
-	EXPECT_EQ(validator.validatePoint(chain, {0.2F, 0.5F}).code, ValidationCode::EdgeClearanceTooSmall);
+	EXPECT_EQ(validator.validatePoint(snap_test::stored(chain), snap_test::stored({0.2F, 0.5F})).code, ValidationCode::EdgeClearanceTooSmall);
 }
 
 TEST(ConstructionValidator, DisjointFoundationOk) {
@@ -230,7 +231,7 @@ TEST(ConstructionValidator, DisjointFoundationOk) {
 	ConstructionValidator validator(cfg, world);
 	// A square well clear of the first one.
 	std::vector<Vec2> far = {{20.0F, 20.0F}, {25.0F, 20.0F}, {25.0F, 25.0F}, {20.0F, 25.0F}};
-	EXPECT_TRUE(validator.validateRing(far).ok());
+	EXPECT_TRUE(validator.validateRing(snap_test::stored(far)).ok());
 }
 
 // --- Wall validation ------------------------------------------------------
@@ -274,7 +275,7 @@ TEST(ConstructionValidator, WallFirstPointAlwaysOk) {
 	ConstructionWorld	  world;
 	FoundationId		  host = hostFoundation(world);
 	ConstructionValidator validator(cfg, world);
-	EXPECT_TRUE(validator.validateWallPoint({}, {2.0F, 2.0F}, standardWood(), host).ok());
+	EXPECT_TRUE(validator.validateWallPoint(geometry::Ring{}, snap_test::stored({2.0F, 2.0F}), standardWood(), host).ok());
 }
 
 TEST(ConstructionValidator, WallGoodSegmentOk) {
@@ -284,8 +285,8 @@ TEST(ConstructionValidator, WallGoodSegmentOk) {
 	ConstructionValidator validator(cfg, world);
 	// A 6 m wall comfortably inside the 12x12 foundation.
 	std::vector<Vec2> chain = {{3.0F, 3.0F}};
-	EXPECT_TRUE(validator.validateWallPoint(chain, {9.0F, 3.0F}, standardWood(), host).ok());
-	EXPECT_TRUE(validator.validateWallSegment({3.0F, 3.0F}, {9.0F, 3.0F}, standardWood(), host).ok());
+	EXPECT_TRUE(validator.validateWallPoint(snap_test::stored(chain), snap_test::stored({9.0F, 3.0F}), standardWood(), host).ok());
+	EXPECT_TRUE(validator.validateWallSegment(snap_test::stored({3.0F, 3.0F}), snap_test::stored({9.0F, 3.0F}), standardWood(), host).ok());
 }
 
 TEST(ConstructionValidator, WallSegmentExactlyMinLengthPasses) {
@@ -295,7 +296,7 @@ TEST(ConstructionValidator, WallSegmentExactlyMinLengthPasses) {
 	ConstructionValidator validator(cfg, world);
 	// Exactly 0.5 m: strict-< rejects only BELOW the threshold, so this passes.
 	std::vector<Vec2> chain = {{3.0F, 3.0F}};
-	auto			  r = validator.validateWallPoint(chain, {3.5F, 3.0F}, standardWood(), host);
+	auto			  r = validator.validateWallPoint(snap_test::stored(chain), snap_test::stored({3.5F, 3.0F}), standardWood(), host);
 	EXPECT_TRUE(r.ok()) << "0.5 m segment should pass at threshold";
 }
 
@@ -306,7 +307,7 @@ TEST(ConstructionValidator, WallSegmentJustUnderMinLengthFails) {
 	ConstructionValidator validator(cfg, world);
 	// 0.499 m: one mm under, must reject.
 	std::vector<Vec2> chain = {{3.0F, 3.0F}};
-	auto			  r = validator.validateWallPoint(chain, {3.499F, 3.0F}, standardWood(), host);
+	auto			  r = validator.validateWallPoint(snap_test::stored(chain), snap_test::stored({3.499F, 3.0F}), standardWood(), host);
 	EXPECT_EQ(r.code, ValidationCode::SegmentTooShort);
 }
 
@@ -324,7 +325,7 @@ TEST(ConstructionValidator, WallJunctionAngleExactlyAtThresholdPasses) {
 	std::vector<Vec2> chain = {{2.0F, 6.0F}, {6.0F, 6.0F}};
 	const float		  len = 3.0F;
 	Vec2			  cand{6.0F - len * std::cos(rad), 6.0F + len * std::sin(rad)};
-	auto			  r = validator.validateWallPoint(chain, cand, standardWood(), host);
+	auto			  r = validator.validateWallPoint(snap_test::stored(chain), snap_test::stored(cand), standardWood(), host);
 	EXPECT_TRUE(r.ok()) << "30 deg junction should pass at threshold (measured " << r.measuredValue << ")";
 }
 
@@ -339,7 +340,7 @@ TEST(ConstructionValidator, WallJunctionAngleTooSharpFails) {
 	std::vector<Vec2> chain = {{2.0F, 6.0F}, {6.0F, 6.0F}};
 	const float		  len = 3.0F;
 	Vec2			  cand{6.0F - len * std::cos(rad), 6.0F + len * std::sin(rad)};
-	auto			  r = validator.validateWallPoint(chain, cand, standardWood(), host);
+	auto			  r = validator.validateWallPoint(snap_test::stored(chain), snap_test::stored(cand), standardWood(), host);
 	EXPECT_EQ(r.code, ValidationCode::AngleTooSharp);
 }
 
@@ -351,7 +352,7 @@ TEST(ConstructionValidator, WallChainSelfIntersectionFails) {
 	// A chain that loops back across an earlier segment. Points form three legs;
 	// the candidate fourth leg crosses the first leg.
 	std::vector<Vec2> chain = {{2.0F, 2.0F}, {8.0F, 2.0F}, {8.0F, 5.0F}, {5.0F, 5.0F}};
-	auto			  r = validator.validateWallPoint(chain, {5.0F, 1.0F}, standardWood(), host);
+	auto			  r = validator.validateWallPoint(snap_test::stored(chain), snap_test::stored({5.0F, 1.0F}), standardWood(), host);
 	EXPECT_EQ(r.code, ValidationCode::SelfIntersects);
 }
 
@@ -361,10 +362,10 @@ TEST(ConstructionValidator, WallChainClosesOnItsFirstPoint) {
 	FoundationId		  host = hostFoundation(world);
 	ConstructionValidator validator(cfg, world);
 	const std::vector<Vec2> room = {{2.0F, 2.0F}, {8.0F, 2.0F}, {8.0F, 8.0F}, {2.0F, 8.0F}};
-	EXPECT_TRUE(closesWallChain(room, {2.0F, 2.0F}));
-	EXPECT_TRUE(validator.validateWallPoint(room, {2.0F, 2.0F}, standardWood(), host).ok());
+	EXPECT_TRUE(closesWallChain(snap_test::stored(room), snap_test::stored({2.0F, 2.0F})));
+	EXPECT_TRUE(validator.validateWallPoint(snap_test::stored(room), snap_test::stored({2.0F, 2.0F}), standardWood(), host).ok());
 	const std::vector<Vec2> triangle = {{2.0F, 2.0F}, {10.0F, 2.0F}, {6.0F, 9.0F}};
-	EXPECT_TRUE(validator.validateWallPoint(triangle, {2.0F, 2.0F}, standardWood(), host).ok());
+	EXPECT_TRUE(validator.validateWallPoint(snap_test::stored(triangle), snap_test::stored({2.0F, 2.0F}), standardWood(), host).ok());
 }
 
 TEST(ConstructionValidator, WallChainClosingAcrossTheChainFails) {
@@ -374,7 +375,7 @@ TEST(ConstructionValidator, WallChainClosingAcrossTheChainFails) {
 	ConstructionValidator validator(cfg, world);
 	// The closing segment runs along y = 4 and crosses the third segment at (6, 4).
 	const std::vector<Vec2> chain = {{2.0F, 4.0F}, {2.0F, 10.0F}, {6.0F, 10.0F}, {6.0F, 2.0F}, {10.0F, 2.0F}, {10.0F, 4.0F}};
-	const auto				r = validator.validateWallPoint(chain, {2.0F, 4.0F}, standardWood(), host);
+	const auto				r = validator.validateWallPoint(snap_test::stored(chain), snap_test::stored({2.0F, 4.0F}), standardWood(), host);
 	EXPECT_EQ(r.code, ValidationCode::SelfIntersects);
 	EXPECT_EQ(r.otherIndex, 2U);
 }
@@ -386,7 +387,7 @@ TEST(ConstructionValidator, WallChainClosingCornerTooSharpFails) {
 	ConstructionValidator validator(cfg, world);
 	// The closing corner at (2, 2) is about 14 degrees.
 	const std::vector<Vec2> sliver = {{2.0F, 2.0F}, {10.0F, 2.0F}, {10.0F, 4.0F}};
-	const auto				r = validator.validateWallPoint(sliver, {2.0F, 2.0F}, standardWood(), host);
+	const auto				r = validator.validateWallPoint(snap_test::stored(sliver), snap_test::stored({2.0F, 2.0F}), standardWood(), host);
 	EXPECT_EQ(r.code, ValidationCode::AngleTooSharp);
 	EXPECT_EQ(r.vertexIndex, 0U);
 }
@@ -397,8 +398,8 @@ TEST(ConstructionValidator, WallTwoPointChainBackOnItsStartFails) {
 	FoundationId		  host = hostFoundation(world);
 	ConstructionValidator validator(cfg, world);
 	const std::vector<Vec2> chain = {{2.0F, 2.0F}, {8.0F, 2.0F}};
-	EXPECT_FALSE(closesWallChain(chain, {2.0F, 2.0F}));
-	EXPECT_EQ(validator.validateWallPoint(chain, {2.0F, 2.0F}, standardWood(), host).code, ValidationCode::AngleTooSharp);
+	EXPECT_FALSE(closesWallChain(snap_test::stored(chain), snap_test::stored({2.0F, 2.0F})));
+	EXPECT_EQ(validator.validateWallPoint(snap_test::stored(chain), snap_test::stored({2.0F, 2.0F}), standardWood(), host).code, ValidationCode::AngleTooSharp);
 }
 
 TEST(ConstructionValidator, WallChainOnAMiddleVertexFails) {
@@ -407,8 +408,8 @@ TEST(ConstructionValidator, WallChainOnAMiddleVertexFails) {
 	FoundationId		  host = hostFoundation(world);
 	ConstructionValidator validator(cfg, world);
 	const std::vector<Vec2> room = {{2.0F, 2.0F}, {8.0F, 2.0F}, {8.0F, 8.0F}, {2.0F, 8.0F}};
-	EXPECT_FALSE(closesWallChain(room, {8.0F, 2.0F}));
-	EXPECT_EQ(validator.validateWallPoint(room, {8.0F, 2.0F}, standardWood(), host).code, ValidationCode::SelfIntersects);
+	EXPECT_FALSE(closesWallChain(snap_test::stored(room), snap_test::stored({8.0F, 2.0F})));
+	EXPECT_EQ(validator.validateWallPoint(snap_test::stored(room), snap_test::stored({8.0F, 2.0F}), standardWood(), host).code, ValidationCode::SelfIntersects);
 }
 
 TEST(ConstructionValidator, WallBandInsideHostPasses) {
@@ -417,7 +418,7 @@ TEST(ConstructionValidator, WallBandInsideHostPasses) {
 	FoundationId		  host = hostFoundation(world);
 	ConstructionValidator validator(cfg, world);
 	// Centered well inside; the 0.1 m half-thickness band stays inside the ring.
-	EXPECT_TRUE(validator.validateWallSegment({2.0F, 2.0F}, {10.0F, 2.0F}, standardWood(), host).ok());
+	EXPECT_TRUE(validator.validateWallSegment(snap_test::stored({2.0F, 2.0F}), snap_test::stored({10.0F, 2.0F}), standardWood(), host).ok());
 }
 
 TEST(ConstructionValidator, WallBandPokingOutsideHostFails) {
@@ -427,7 +428,7 @@ TEST(ConstructionValidator, WallBandPokingOutsideHostFails) {
 	ConstructionValidator validator(cfg, world);
 	// Centerline ON the bottom edge (y = 0): the band's lower half (100 mm) hangs
 	// outside the foundation, so containment must fail.
-	auto r = validator.validateWallSegment({2.0F, 0.0F}, {10.0F, 0.0F}, standardWood(), host);
+	auto r = validator.validateWallSegment(snap_test::stored({2.0F, 0.0F}), snap_test::stored({10.0F, 0.0F}), standardWood(), host);
 	EXPECT_EQ(r.code, ValidationCode::NotContainedInHostFoundation);
 }
 
@@ -437,7 +438,7 @@ TEST(ConstructionValidator, WallEndpointOutsideHostFails) {
 	FoundationId		  host = hostFoundation(world);
 	ConstructionValidator validator(cfg, world);
 	// One endpoint past the right edge (x = 14 > 12): clearly outside the host.
-	auto r = validator.validateWallSegment({3.0F, 6.0F}, {14.0F, 6.0F}, standardWood(), host);
+	auto r = validator.validateWallSegment(snap_test::stored({3.0F, 6.0F}), snap_test::stored({14.0F, 6.0F}), standardWood(), host);
 	EXPECT_EQ(r.code, ValidationCode::NotContainedInHostFoundation);
 }
 
@@ -459,7 +460,7 @@ TEST(ConstructionValidator, PerimeterWallsAlongEdgesAreContained) {
 	for (std::size_t i = 0; i < n; ++i) {
 		const Vec2 a = geometry::dequantize(outerFaceFlushCorner(ring, i, standardWood().halfThicknessMm));
 		const Vec2 b = geometry::dequantize(outerFaceFlushCorner(ring, (i + 1) % n, standardWood().halfThicknessMm));
-		EXPECT_TRUE(validator.validateWallSegment(a, b, standardWood(), host).ok())
+		EXPECT_TRUE(validator.validateWallSegment(snap_test::stored(a), snap_test::stored(b), standardWood(), host).ok())
 			<< "perimeter wall on edge " << i << " should be contained after outer-face-flush inset";
 	}
 }
@@ -479,7 +480,7 @@ TEST(ConstructionValidator, PerimeterWallsOnDiagonalEdgesAreContained) {
 	for (std::size_t i = 0; i < n; ++i) {
 		const Vec2 a = geometry::dequantize(outerFaceFlushCorner(ring, i, standardWood().halfThicknessMm));
 		const Vec2 b = geometry::dequantize(outerFaceFlushCorner(ring, (i + 1) % n, standardWood().halfThicknessMm));
-		EXPECT_TRUE(validator.validateWallSegment(a, b, standardWood(), f.id).ok())
+		EXPECT_TRUE(validator.validateWallSegment(snap_test::stored(a), snap_test::stored(b), standardWood(), f.id).ok())
 			<< "diagonal perimeter wall on edge " << i << " should be contained";
 	}
 }
@@ -502,7 +503,7 @@ TEST(ConstructionValidator, PerimeterWallsOnAcuteCornerFoundationContained) {
 	for (std::size_t i = 0; i < n; ++i) {
 		const Vec2 a = geometry::dequantize(outerFaceFlushCorner(ring, i, standardWood().halfThicknessMm));
 		const Vec2 b = geometry::dequantize(outerFaceFlushCorner(ring, (i + 1) % n, standardWood().halfThicknessMm));
-		EXPECT_TRUE(validator.validateWallSegment(a, b, standardWood(), f.id).ok())
+		EXPECT_TRUE(validator.validateWallSegment(snap_test::stored(a), snap_test::stored(b), standardWood(), f.id).ok())
 			<< "acute-corner perimeter wall on edge " << i << " should be contained";
 	}
 }
@@ -530,7 +531,7 @@ TEST_F(WallVsExisting, ParallelWallsAtClearancePass) {
 	// New parallel wall whose near face is exactly 0.8 m from the existing near
 	// face. Existing top face at y=2.1; new bottom face must be at 2.9, so the new
 	// centerline (0.1 m half) sits at y=3.0. Face-to-face gap = 2.9 - 2.1 = 0.8 m.
-	auto r = validator.validateWallSegment({2.0F, 3.0F}, {10.0F, 3.0F}, standardWood(), host);
+	auto r = validator.validateWallSegment(snap_test::stored({2.0F, 3.0F}), snap_test::stored({10.0F, 3.0F}), standardWood(), host);
 	EXPECT_TRUE(r.ok()) << "0.8 m face-to-face clearance should pass at threshold";
 }
 
@@ -543,7 +544,7 @@ TEST_F(WallVsExisting, ParallelWallsBelowClearanceFail) {
 	ConstructionValidator validator(cfg, world);
 	// New centerline at y=2.95: bottom face at 2.85, gap to existing top (2.1) is
 	// 0.75 m < 0.8 m. Must reject.
-	auto r = validator.validateWallSegment({2.0F, 2.95F}, {10.0F, 2.95F}, standardWood(), host);
+	auto r = validator.validateWallSegment(snap_test::stored({2.0F, 2.95F}), snap_test::stored({10.0F, 2.95F}), standardWood(), host);
 	EXPECT_EQ(r.code, ValidationCode::WallClearanceTooSmall);
 }
 
@@ -579,7 +580,7 @@ namespace {
 	ValidationResult validateSpan(
 		const ConstructionWorld& world, geometry::Vec2i64 start, geometry::Vec2i64 end, FoundationId host, const ThicknessPreset& thickness = standardWood()
 	) {
-		return ConstructionValidator(defaults(), world).validateWallSegment(geometry::dequantize(start), geometry::dequantize(end), thickness, host);
+		return ConstructionValidator(defaults(), world).validateWallSegment(start, end, thickness, host);
 	}
 
 	// The clearance's verdict on `world` with the chain through `points` committed into it, in one owner, judged whole.
@@ -704,9 +705,9 @@ TEST_F(WallVsExisting, AShortStubIsTakenDrawnEitherWay) {
 			const auto			label = [&] {
 				 return std::to_string(turn * kSweepTurnDegrees) + " degrees, " + (intoTheWall ? "drawn into the wall" : "drawn out of it");
 			};
-			EXPECT_TRUE(validator.validateWallPoint({}, from, standardWood(), host).ok()) << label() << ": the first point";
-			EXPECT_TRUE(validator.validateWallPoint({from}, to, standardWood(), host).ok()) << label() << ": the second point";
-			EXPECT_TRUE(validator.validateWallSegment(from, to, standardWood(), host).ok()) << label() << ": the stub";
+			EXPECT_TRUE(validator.validateWallPoint(geometry::Ring{}, snap_test::stored(from), standardWood(), host).ok()) << label() << ": the first point";
+			EXPECT_TRUE(validator.validateWallPoint(snap_test::stored(std::vector<Vec2>{from}), snap_test::stored(to), standardWood(), host).ok()) << label() << ": the second point";
+			EXPECT_TRUE(validator.validateWallSegment(snap_test::stored(from), snap_test::stored(to), standardWood(), host).ok()) << label() << ": the stub";
 		}
 	}
 }
@@ -944,7 +945,7 @@ TEST_F(WallVsExisting, OverlappingWallsFail) {
 	// A wall running right on top of the existing one (same centerline, parallel):
 	// the bands coincide, a clear overlap. Offset slightly in x so they don't share
 	// an endpoint vertex (which would make them "joined" and exempt).
-	auto r = validator.validateWallSegment({3.0F, 6.0F}, {9.0F, 6.0F}, standardWood(), host);
+	auto r = validator.validateWallSegment(snap_test::stored({3.0F, 6.0F}), snap_test::stored({9.0F, 6.0F}), standardWood(), host);
 	EXPECT_EQ(r.code, ValidationCode::WallsOverlap);
 }
 
@@ -957,7 +958,7 @@ TEST_F(WallVsExisting, CrossingWallsReportXCrossing) {
 
 	ConstructionValidator validator(cfg, world);
 	// A vertical wall whose centerline properly crosses the existing one's interior.
-	auto r = validator.validateWallSegment({6.0F, 2.0F}, {6.0F, 10.0F}, standardWood(), host);
+	auto r = validator.validateWallSegment(snap_test::stored({6.0F, 2.0F}), snap_test::stored({6.0F, 10.0F}), standardWood(), host);
 	EXPECT_EQ(r.code, ValidationCode::XCrossing);
 }
 
@@ -971,7 +972,7 @@ TEST_F(WallVsExisting, JoinedWallsAtJunctionPass) {
 	ConstructionValidator validator(cfg, world);
 	// New wall starts at the same vertex and turns 90 deg up. Their bands meet at
 	// the junction (gap zero) but joining is allowed: must pass.
-	auto r = validator.validateWallSegment({6.0F, 6.0F}, {6.0F, 10.0F}, standardWood(), host);
+	auto r = validator.validateWallSegment(snap_test::stored({6.0F, 6.0F}), snap_test::stored({6.0F, 10.0F}), standardWood(), host);
 	EXPECT_TRUE(r.ok()) << "walls joined at a junction must be exempt from overlap/clearance";
 }
 
@@ -989,7 +990,7 @@ TEST_F(WallVsExisting, TJunctionOnExistingInteriorPasses) {
 	// that junction, but it is a legitimate T-junction (commitSegment splits the
 	// host there), so it must be exempt from overlap/clearance and PASS -- not be
 	// mis-rejected as WallsOverlap the way a shared-endpoint join is exempt.
-	auto r = validator.validateWallSegment({6.0F, 6.0F}, {6.0F, 10.0F}, standardWood(), host);
+	auto r = validator.validateWallSegment(snap_test::stored({6.0F, 6.0F}), snap_test::stored({6.0F, 10.0F}), standardWood(), host);
 	EXPECT_TRUE(r.ok()) << "T-junction (endpoint on existing interior) must pass; got code " << static_cast<int>(r.code);
 }
 
@@ -1005,7 +1006,7 @@ TEST_F(WallVsExisting, ParallelOverlapStillFailsDespiteTouchingJunction) {
 	// (4,6)->(8,6): same line, bands fully coincident. intersectSegments reports
 	// CollinearOverlap (not EndpointTouch), so the T-junction exemption must NOT
 	// fire and the overlap must still be rejected.
-	auto r = validator.validateWallSegment({4.0F, 6.0F}, {8.0F, 6.0F}, standardWood(), host);
+	auto r = validator.validateWallSegment(snap_test::stored({4.0F, 6.0F}), snap_test::stored({8.0F, 6.0F}), standardWood(), host);
 	EXPECT_EQ(r.code, ValidationCode::WallsOverlap);
 }
 
@@ -1026,7 +1027,7 @@ TEST_F(WallVsExisting, AWallEndJoinsWithinTheRoundingAtTheJunctionAngle) {
 				end.x + static_cast<std::int64_t>(std::lround(4000.0 * std::cos(angle))), end.y + static_cast<std::int64_t>(std::lround(4000.0 * std::sin(angle)))
 			};
 			const ValidationResult result =
-				ConstructionValidator(defaults(), world).validateWallSegment(geometry::dequantize(start), geometry::dequantize(end), standardWood(), host);
+				ConstructionValidator(defaults(), world).validateWallSegment(start, end, standardWood(), host);
 			const std::string label = std::to_string(degrees) + " degrees, " + std::to_string(offset) + " mm";
 			if (std::abs(offset) <= 1 && degrees >= 30.0 && degrees <= 150.0) {
 				EXPECT_TRUE(result.ok()) << label << ": code " << static_cast<int>(result.code);
@@ -1058,7 +1059,7 @@ TEST_F(WallVsExisting, AWallJoiningAtAShallowAngleIsATightCorner) {
 	ASSERT_TRUE(world.commitSegment({2000, 6000}, {10000, 6000}, "Wood", "Standard", host, world.version()).ok());
 	const ConstructionValidator validator(defaults(), world);
 	const auto					code = [&](geometry::Vec2i64 start, geometry::Vec2i64 end) {
-		 return validator.validateWallSegment(geometry::dequantize(start), geometry::dequantize(end), standardWood(), host).code;
+		 return validator.validateWallSegment(start, end, standardWood(), host).code;
 	};
 	EXPECT_EQ(code({706, 503}, {2888, 1722}), ValidationCode::AngleTooSharp);
 	EXPECT_EQ(code({3000, 6001}, {10000, 6001}), ValidationCode::AngleTooSharp);
@@ -1115,7 +1116,7 @@ TEST_F(WallVsExisting, AWallEndingOnTheDrawnLineOfASplitWallJoinsIt) {
 	ASSERT_NE(world.vertexAt({6000, 6001}), kInvalidVertex);
 	const geometry::Vec2i64 end{3500, 5999};
 	const ValidationResult	result =
-		ConstructionValidator(defaults(), world).validateWallSegment(geometry::dequantize({3500, 3000}), geometry::dequantize(end), standardWood(), host);
+		ConstructionValidator(defaults(), world).validateWallSegment({3500, 3000}, end, standardWood(), host);
 	EXPECT_TRUE(result.ok()) << "code " << static_cast<int>(result.code);
 	ASSERT_TRUE(world.commitSegment({3500, 3000}, end, "Wood", "Standard", host, world.version()).ok());
 	const VertexId joined = world.vertexAt(end);
@@ -1152,14 +1153,14 @@ TEST_F(WallVsExisting, FlushWallsOnAThirtyDegreeCornerJoin) {
 	const std::size_t other = at({-56239, 12234});
 	ASSERT_LT(std::max({sharp, next, other}), corners.size()) << "the inset corners are the reviewer's";
 	ConstructionValidator validator(defaults(), world);
-	EXPECT_TRUE(validator.validateWallSegment(geometry::dequantize(corners[sharp]), geometry::dequantize(corners[next]), heavy, host).ok());
+	EXPECT_TRUE(validator.validateWallSegment(corners[sharp], corners[next], heavy, host).ok());
 
 	ASSERT_TRUE(world.commitSegment(corners[sharp], corners[next], "Wood", "Heavy", host, world.version()).ok());
 	const ValidationResult filled =
-		validator.validateWallSegment(geometry::dequantize(corners[other]), geometry::dequantize(corners[sharp]), heavy, host);
+		validator.validateWallSegment(corners[other], corners[sharp], heavy, host);
 	EXPECT_TRUE(filled.ok()) << "code " << static_cast<int>(filled.code) << ", " << filled.measuredValue << " degrees";
 	const std::vector<Vec2> chain{geometry::dequantize(corners[other])};
-	EXPECT_TRUE(validator.validateWallPoint(chain, geometry::dequantize(corners[sharp]), heavy, host).ok());
+	EXPECT_TRUE(validator.validateWallPoint(snap_test::stored(chain), corners[sharp], heavy, host).ok());
 }
 
 // A room's corner at every whole-degree rotation, 68 among them, and a wall leaving it at 30 degrees to one outer
@@ -1191,7 +1192,7 @@ TEST_F(WallVsExisting, AWallLeavingARoomCornerAtTheJunctionAngleJoinsAtEveryRota
 				};
 				const double measured = std::min(degreesFrom(room[1]), degreesFrom(room[3]));
 				const ValidationResult result =
-					ConstructionValidator(defaults(), world).validateWallSegment(geometry::dequantize(room[0]), geometry::dequantize(end), standardWood(), host);
+					ConstructionValidator(defaults(), world).validateWallSegment(room[0], end, standardWood(), host);
 				const std::string label = std::to_string(rotation) + " degree room, " + std::to_string(degrees) + " degrees, measured " + std::to_string(measured);
 				if (degrees == 30.0) {
 					measuredUnder += measured < 30.0 ? 1 : 0;
@@ -1219,7 +1220,7 @@ TEST_F(WallVsExisting, AJoinIsMeasuredOnTheLineAWallWasDrawnAsNotOnAShortPiece) 
 		const double			 angle = degrees * std::numbers::pi / 180.0;
 		const geometry::Vec2i64 end{joint.x - std::llround(1500.0 * std::cos(angle)), joint.y - std::llround(1500.0 * std::sin(angle))};
 		const ValidationResult	 result =
-			ConstructionValidator(defaults(), world).validateWallSegment(geometry::dequantize(joint), geometry::dequantize(end), standardWood(), host);
+			ConstructionValidator(defaults(), world).validateWallSegment(joint, end, standardWood(), host);
 		if (degrees > 30.0) {
 			EXPECT_TRUE(result.ok()) << "code " << static_cast<int>(result.code);
 		} else {
@@ -1238,7 +1239,7 @@ TEST_F(WallVsExisting, AWallAtACornerMakesTheJunctionAngleWithEveryWallThere) {
 	const ConstructionValidator validator(defaults(), world);
 	const auto					leaving = [&](double degreesFromTheThirdWall) {
 		 const double angle = (90.0 - degreesFromTheThirdWall) * std::numbers::pi / 180.0;
-		 return validator.validateWallSegment({6.0F, 6.0F}, {6.0F + 3.0F * static_cast<float>(std::cos(angle)), 6.0F + 3.0F * static_cast<float>(std::sin(angle))}, standardWood(), host).code;
+		 return validator.validateWallSegment(snap_test::stored({6.0F, 6.0F}), snap_test::stored({6.0F + 3.0F * static_cast<float>(std::cos(angle)), 6.0F + 3.0F * static_cast<float>(std::sin(angle))}), standardWood(), host).code;
 	};
 	EXPECT_EQ(leaving(20.0), ValidationCode::AngleTooSharp);
 	EXPECT_EQ(leaving(40.0), ValidationCode::Ok);
@@ -1252,7 +1253,7 @@ TEST_F(WallVsExisting, AWallEndingOnANewWallAtAShallowAngleIsATightCornerFromEit
 		const double	   angle = 20.0 * std::numbers::pi / 180.0;
 		const geometry::Vec2i64 start{6000 + side * std::llround(3000.0 * std::cos(angle)), 6000 + std::llround(3000.0 * std::sin(angle))};
 		ASSERT_TRUE(world.commitSegment(start, {6000, 6000}, "Wood", "Standard", host, world.version()).ok());
-		EXPECT_EQ(ConstructionValidator(defaults(), world).validateWallSegment({2.0F, 6.0F}, {10.0F, 6.0F}, standardWood(), host).code, ValidationCode::AngleTooSharp)
+		EXPECT_EQ(ConstructionValidator(defaults(), world).validateWallSegment(snap_test::stored({2.0F, 6.0F}), snap_test::stored({10.0F, 6.0F}), standardWood(), host).code, ValidationCode::AngleTooSharp)
 			<< "side " << side;
 	}
 }
@@ -1264,8 +1265,8 @@ TEST_F(WallVsExisting, AJoinThatWouldBendAWallOffItsFoundationIsRefused) {
 	const FoundationId host = hostFoundation(world);
 	ASSERT_TRUE(world.commitSegment({1000, 100}, {11000, 100}, "Wood", "Standard", host, world.version()).ok());
 	const ConstructionValidator validator(defaults(), world);
-	EXPECT_EQ(validator.validateWallSegment({6.0F, 4.0F}, geometry::dequantize({6000, 99}), standardWood(), host).code, ValidationCode::NotContainedInHostFoundation);
-	EXPECT_EQ(validator.validateWallSegment({6.0F, 4.0F}, geometry::dequantize({6000, 101}), standardWood(), host).code, ValidationCode::Ok);
+	EXPECT_EQ(validator.validateWallSegment(snap_test::stored({6.0F, 4.0F}), {6000, 99}, standardWood(), host).code, ValidationCode::NotContainedInHostFoundation);
+	EXPECT_EQ(validator.validateWallSegment(snap_test::stored({6.0F, 4.0F}), {6000, 101}, standardWood(), host).code, ValidationCode::Ok);
 }
 
 
@@ -1277,11 +1278,11 @@ TEST_F(WallVsExisting, AWallAlongAnotherWithinTheRoundingOverlapsIt) {
 	const FoundationId host = hostFoundation(world);
 	ASSERT_TRUE(world.commitSegment({2000, 6000}, {10000, 6000}, "Wood", "Standard", host, world.version()).ok());
 	const ConstructionValidator validator(defaults(), world);
-	EXPECT_EQ(validator.validateWallSegment({3.0F, 6.001F}, {9.0F, 6.0F}, standardWood(), host).code, ValidationCode::WallsOverlap);
-	EXPECT_EQ(validator.validateWallSegment({1.0F, 6.001F}, {6.0F, 5.999F}, standardWood(), host).code, ValidationCode::WallsOverlap);
-	EXPECT_EQ(validator.validateWallSegment({10.0F, 6.001F}, {11.5F, 6.0F}, standardWood(), host).code, ValidationCode::WallsOverlap);
-	EXPECT_EQ(validator.validateWallSegment({10.001F, 6.0F}, {10.0F, 9.0F}, standardWood(), host).code, ValidationCode::WallsOverlap);
-	EXPECT_EQ(validator.validateWallSegment({10.0F, 6.0F}, {11.5F, 6.001F}, standardWood(), host).code, ValidationCode::Ok);
+	EXPECT_EQ(validator.validateWallSegment(snap_test::stored({3.0F, 6.001F}), snap_test::stored({9.0F, 6.0F}), standardWood(), host).code, ValidationCode::WallsOverlap);
+	EXPECT_EQ(validator.validateWallSegment(snap_test::stored({1.0F, 6.001F}), snap_test::stored({6.0F, 5.999F}), standardWood(), host).code, ValidationCode::WallsOverlap);
+	EXPECT_EQ(validator.validateWallSegment(snap_test::stored({10.0F, 6.001F}), snap_test::stored({11.5F, 6.0F}), standardWood(), host).code, ValidationCode::WallsOverlap);
+	EXPECT_EQ(validator.validateWallSegment(snap_test::stored({10.001F, 6.0F}), snap_test::stored({10.0F, 9.0F}), standardWood(), host).code, ValidationCode::WallsOverlap);
+	EXPECT_EQ(validator.validateWallSegment(snap_test::stored({10.0F, 6.0F}), snap_test::stored({11.5F, 6.001F}), standardWood(), host).code, ValidationCode::Ok);
 }
 
 TEST_F(WallVsExisting, DistantParallelWallOk) {
@@ -1292,7 +1293,7 @@ TEST_F(WallVsExisting, DistantParallelWallOk) {
 
 	ConstructionValidator validator(cfg, world);
 	// A parallel wall 5 m away: ample clearance, no overlap.
-	auto r = validator.validateWallSegment({2.0F, 7.0F}, {10.0F, 7.0F}, standardWood(), host);
+	auto r = validator.validateWallSegment(snap_test::stored({2.0F, 7.0F}), snap_test::stored({10.0F, 7.0F}), standardWood(), host);
 	EXPECT_TRUE(r.ok());
 }
 
@@ -1349,8 +1350,8 @@ class WallEndOnOpening : public OpeningValidation {
 	// The stem is refused as WallEndsOnOpening, from both validators.
 	static bool refused(const ConstructionValidator& validator, const ThicknessPreset& stem, float x, float angleDegrees) {
 		const Vec2 start = stemStart(x, angleDegrees);
-		const ValidationCode segmentCode = validator.validateWallSegment(start, {x, 6.0F}, stem, kInvalidFoundation).code;
-		const ValidationCode pointCode = validator.validateWallPoint({start}, {x, 6.0F}, stem, kInvalidFoundation).code;
+		const ValidationCode segmentCode = validator.validateWallSegment(snap_test::stored(start), snap_test::stored({x, 6.0F}), stem, kInvalidFoundation).code;
+		const ValidationCode pointCode = validator.validateWallPoint(snap_test::stored(std::vector<Vec2>{start}), snap_test::stored({x, 6.0F}), stem, kInvalidFoundation).code;
 		const bool			 segmentRefused = segmentCode == ValidationCode::WallEndsOnOpening;
 		const bool			 pointRefused = pointCode == ValidationCode::WallEndsOnOpening;
 		EXPECT_EQ(segmentRefused, pointRefused) << "the two validators agree at x = " << x;
@@ -1369,7 +1370,7 @@ TEST_F(WallEndOnOpening, ASquareStemIsRefusedNearTheDoorAndAcceptedPastIt) {
 		SCOPED_TRACE(x);
 		EXPECT_TRUE(refused(validator, standardWood(), x, 90.0F));
 		EXPECT_EQ(
-			validator.validateWallSegment({x, 6.0F}, {x, 11.0F}, standardWood(), kInvalidFoundation).code, ValidationCode::WallEndsOnOpening
+			validator.validateWallSegment(snap_test::stored({x, 6.0F}), snap_test::stored({x, 11.0F}), standardWood(), kInvalidFoundation).code, ValidationCode::WallEndsOnOpening
 		);
 	}
 	for (const float x : {6.9F, 5.1F, 3.0F}) {
@@ -1389,11 +1390,11 @@ TEST_F(WallEndOnOpening, AFirstPointOnTheDoorsSpanIsRefused) {
 
 	for (const float x : {6.0F, 6.7F, 5.3F}) {
 		SCOPED_TRACE(x);
-		EXPECT_EQ(validator.validateWallPoint({}, {x, 6.0F}, standardWood(), kInvalidFoundation).code, ValidationCode::WallEndsOnOpening);
+		EXPECT_EQ(validator.validateWallPoint(geometry::Ring{}, snap_test::stored({x, 6.0F}), standardWood(), kInvalidFoundation).code, ValidationCode::WallEndsOnOpening);
 	}
 	for (const float x : {6.8F, 5.2F}) {
 		SCOPED_TRACE(x);
-		EXPECT_TRUE(validator.validateWallPoint({}, {x, 6.0F}, standardWood(), kInvalidFoundation).ok());
+		EXPECT_TRUE(validator.validateWallPoint(geometry::Ring{}, snap_test::stored({x, 6.0F}), standardWood(), kInvalidFoundation).ok());
 	}
 }
 
@@ -1455,10 +1456,10 @@ TEST_F(WallEndOnOpening, AWallJoiningAnEndOrACornerWithNoOpeningNearIsAccepted) 
 	ASSERT_NE(world.addOpening(buildWall(world, 8.0F), 0.5F, "Door", "Wood", "Regular"), kInvalidOpening);
 	const ConstructionValidator validator(cfg, world);
 
-	EXPECT_TRUE(validator.validateWallSegment({10.0F, 11.0F}, {10.0F, 6.0F}, standardWood(), kInvalidFoundation).ok());
-	EXPECT_TRUE(validator.validateWallSegment({2.0F, 11.0F}, {2.0F, 6.0F}, standardWood(), kInvalidFoundation).ok());
-	EXPECT_TRUE(validator.validateWallSegment({12.0F, 6.0F}, {10.0F, 6.0F}, standardWood(), kInvalidFoundation).ok());
-	EXPECT_TRUE(validator.validateWallPoint({{10.0F, 11.0F}}, {10.0F, 6.0F}, standardWood(), kInvalidFoundation).ok());
+	EXPECT_TRUE(validator.validateWallSegment(snap_test::stored({10.0F, 11.0F}), snap_test::stored({10.0F, 6.0F}), standardWood(), kInvalidFoundation).ok());
+	EXPECT_TRUE(validator.validateWallSegment(snap_test::stored({2.0F, 11.0F}), snap_test::stored({2.0F, 6.0F}), standardWood(), kInvalidFoundation).ok());
+	EXPECT_TRUE(validator.validateWallSegment(snap_test::stored({12.0F, 6.0F}), snap_test::stored({10.0F, 6.0F}), standardWood(), kInvalidFoundation).ok());
+	EXPECT_TRUE(validator.validateWallPoint(snap_test::stored({{10.0F, 11.0F}}), snap_test::stored({10.0F, 6.0F}), standardWood(), kInvalidFoundation).ok());
 }
 
 // A host drawn as two collinear segments trims nothing at the joint; a stem ending on the joint
@@ -1476,9 +1477,9 @@ TEST_F(WallEndOnOpening, AStemEndingOnAnExistingJointNearADoorIsRefused) {
 	const ConstructionValidator validator(cfg, world);
 
 	EXPECT_EQ(
-		validator.validateWallSegment({6.0F, 11.0F}, {6.0F, 6.0F}, standardWood(), foundation.id).code, ValidationCode::WallEndsOnOpening
+		validator.validateWallSegment(snap_test::stored({6.0F, 11.0F}), snap_test::stored({6.0F, 6.0F}), standardWood(), foundation.id).code, ValidationCode::WallEndsOnOpening
 	);
-	EXPECT_TRUE(validator.validateWallSegment({8.0F, 11.0F}, {8.0F, 6.0F}, standardWood(), foundation.id).ok());
+	EXPECT_TRUE(validator.validateWallSegment(snap_test::stored({8.0F, 11.0F}), snap_test::stored({8.0F, 6.0F}), standardWood(), foundation.id).ok());
 }
 
 // A door snapped against a wall end sits exactly on minT (or maxT). A wall that T's in on the other side rescales
@@ -1540,10 +1541,10 @@ TEST_F(WallEndOnOpening, AnLJoinAtTheEndOfAWallCannotCutIntoADoorAlreadyNearIt) 
 	const ConstructionValidator validator(cfg, world);
 
 	EXPECT_EQ(
-		validator.validateWallSegment({6.0F, 10.0F}, {2.0F, 6.0F}, presetOf("Heavy"), kInvalidFoundation).code,
+		validator.validateWallSegment(snap_test::stored({6.0F, 10.0F}), snap_test::stored({2.0F, 6.0F}), presetOf("Heavy"), kInvalidFoundation).code,
 		ValidationCode::WallEndsOnOpening
 	);
-	EXPECT_TRUE(validator.validateWallSegment({10.0F, 11.0F}, {10.0F, 6.0F}, presetOf("Heavy"), kInvalidFoundation).ok());
+	EXPECT_TRUE(validator.validateWallSegment(snap_test::stored({10.0F, 11.0F}), snap_test::stored({10.0F, 6.0F}), presetOf("Heavy"), kInvalidFoundation).ok());
 }
 
 // Wherever the validator accepts a stem near a door, the door the split leaves is still placeable by the opening tool's
@@ -1574,7 +1575,7 @@ TEST_F(WallEndOnOpening, EveryStemTheValidatorAcceptsLeavesTheRehostedDoorValid)
 						const float lean = 5.0F * std::cos(radians);
 						const Vec2	start = {rightOfDoor ? x - lean : x + lean, 6.0F + 5.0F * std::sin(radians)};
 						const ConstructionValidator validator(cfg, world);
-						const auto verdict = validator.validateWallSegment(start, {x, 6.0F}, stem, kInvalidFoundation);
+						const auto verdict = validator.validateWallSegment(snap_test::stored(start), snap_test::stored({x, 6.0F}), stem, kInvalidFoundation);
 						if (!verdict.ok()) {
 							++refusedNear;
 							continue;
@@ -1617,7 +1618,7 @@ TEST_F(WallEndOnOpening, AWallPassingThroughAHostVertexNearADoorIsRefused) {
 	const ConstructionValidator validator(cfg, world);
 
 	EXPECT_EQ(
-		validator.validateWallSegment({6.0F, 11.0F}, {6.0F, 3.0F}, standardWood(), foundation.id).code, ValidationCode::WallEndsOnOpening
+		validator.validateWallSegment(snap_test::stored({6.0F, 11.0F}), snap_test::stored({6.0F, 3.0F}), standardWood(), foundation.id).code, ValidationCode::WallEndsOnOpening
 	);
 }
 
@@ -1630,10 +1631,10 @@ TEST_F(WallEndOnOpening, AnLJoinAtTheCornerOfAWallWithADoorNearThatCornerIsRefus
 	const ConstructionValidator validator(cfg, world);
 
 	EXPECT_EQ(
-		validator.validateWallSegment({2.0F, 11.0F}, {2.0F, 6.0F}, standardWood(), kInvalidFoundation).code,
+		validator.validateWallSegment(snap_test::stored({2.0F, 11.0F}), snap_test::stored({2.0F, 6.0F}), standardWood(), kInvalidFoundation).code,
 		ValidationCode::WallEndsOnOpening
 	);
-	EXPECT_TRUE(validator.validateWallSegment({10.0F, 11.0F}, {10.0F, 6.0F}, standardWood(), kInvalidFoundation).ok());
+	EXPECT_TRUE(validator.validateWallSegment(snap_test::stored({10.0F, 11.0F}), snap_test::stored({10.0F, 6.0F}), standardWood(), kInvalidFoundation).ok());
 }
 
 // After a split the validator accepted, the opening the wall re-hosted still passes the opening
@@ -1644,7 +1645,7 @@ TEST_F(WallEndOnOpening, AnAcceptedSplitLeavesTheRehostedOpeningValidAndWhereItW
 	ASSERT_NE(world.addOpening(buildWall(world, 8.0F, "Heavy"), 0.5F, "Door", "Wood", "Regular"), kInvalidOpening);
 	const ThicknessPreset stem = standardWood();
 	const Vec2			  start = stemStart(7.3F, 30.0F);
-	ASSERT_TRUE(ConstructionValidator(cfg, world).validateWallSegment(start, {7.3F, 6.0F}, stem, kInvalidFoundation).ok());
+	ASSERT_TRUE(ConstructionValidator(cfg, world).validateWallSegment(snap_test::stored(start), snap_test::stored({7.3F, 6.0F}), stem, kInvalidFoundation).ok());
 	ASSERT_TRUE(world.commitSegment(mm(start.x, start.y), mm(7.3F, 6.0F), "Wood", "Standard", kInvalidFoundation, world.version()).ok());
 
 	const Opening&	   door = world.openings().front();
@@ -1942,10 +1943,10 @@ TEST(ConstructionValidator, FoundationValidationUnchangedWithWalls) {
 	ConstructionValidator validator(cfg, world);
 	// A disjoint square still validates clean.
 	std::vector<Vec2> far = {{20.0F, 20.0F}, {25.0F, 20.0F}, {25.0F, 25.0F}, {20.0F, 25.0F}};
-	EXPECT_TRUE(validator.validateRing(far).ok());
+	EXPECT_TRUE(validator.validateRing(snap_test::stored(far)).ok());
 	// And a good in-progress foundation point still passes.
 	std::vector<Vec2> chain = {{20.0F, 20.0F}, {25.0F, 20.0F}};
-	EXPECT_TRUE(validator.validatePoint(chain, {25.0F, 25.0F}).ok());
+	EXPECT_TRUE(validator.validatePoint(snap_test::stored(chain), snap_test::stored({25.0F, 25.0F})).ok());
 }
 
 // --- Foundation clearance -------------------------------------------------
@@ -1957,7 +1958,7 @@ TEST(ConstructionValidator, FoundationTooCloseToAnotherRejected) {
 
 	ConstructionValidator validator(cfg, world);
 	std::vector<Vec2>	  sliver = {{5.3F, 0.0F}, {10.0F, 0.0F}, {10.0F, 5.0F}, {5.3F, 5.0F}};
-	EXPECT_EQ(validator.validateRing(sliver).code, ValidationCode::TooCloseToFoundation);
+	EXPECT_EQ(validator.validateRing(snap_test::stored(sliver)).code, ValidationCode::TooCloseToFoundation);
 }
 
 TEST(ConstructionValidator, FoundationSnappedEdgeToEdgeOk) {
@@ -1967,9 +1968,9 @@ TEST(ConstructionValidator, FoundationSnappedEdgeToEdgeOk) {
 
 	ConstructionValidator validator(cfg, world);
 	std::vector<Vec2>	  adjacent = {{5.0F, 0.0F}, {10.0F, 0.0F}, {10.0F, 5.0F}, {5.0F, 5.0F}};
-	EXPECT_TRUE(validator.validateRing(adjacent).ok());
+	EXPECT_TRUE(validator.validateRing(snap_test::stored(adjacent)).ok());
 	std::vector<Vec2> clear = {{5.7F, 0.0F}, {10.0F, 0.0F}, {10.0F, 5.0F}, {5.7F, 5.0F}};
-	EXPECT_TRUE(validator.validateRing(clear).ok());
+	EXPECT_TRUE(validator.validateRing(snap_test::stored(clear)).ok());
 }
 
 TEST(ConstructionValidator, TouchingOneLegDoesNotExcuseASliverAtTheOther) {
@@ -1982,10 +1983,10 @@ TEST(ConstructionValidator, TouchingOneLegDoesNotExcuseASliverAtTheOther) {
 	ConstructionValidator validator(cfg, world);
 	// Flush against the notch's vertical leg, 0.3 m off its horizontal one.
 	std::vector<Vec2> inNotch = {{4.0F, 4.3F}, {9.0F, 4.3F}, {9.0F, 9.0F}, {4.0F, 9.0F}};
-	EXPECT_EQ(validator.validateRing(inNotch).code, ValidationCode::TooCloseToFoundation);
+	EXPECT_EQ(validator.validateRing(snap_test::stored(inNotch)).code, ValidationCode::TooCloseToFoundation);
 	// Flush against both legs is fine.
 	std::vector<Vec2> fitted = {{4.0F, 4.0F}, {9.0F, 4.0F}, {9.0F, 9.0F}, {4.0F, 9.0F}};
-	EXPECT_TRUE(validator.validateRing(fitted).ok());
+	EXPECT_TRUE(validator.validateRing(snap_test::stored(fitted)).ok());
 }
 
 TEST(ConstructionValidator, SharedEdgeThatAnglesAwayOk) {
@@ -1997,7 +1998,7 @@ TEST(ConstructionValidator, SharedEdgeThatAnglesAwayOk) {
 	// Shares x = 5 from y 0 to 3 with the 5x5 square, then leaves it at an angle.
 	// The vertex at the end of the shared run touches; nothing else comes close.
 	std::vector<Vec2> angled = {{5.0F, 0.0F}, {10.0F, 0.0F}, {10.0F, 6.0F}, {7.0F, 6.0F}, {5.0F, 3.0F}};
-	EXPECT_TRUE(validator.validateRing(angled).ok());
+	EXPECT_TRUE(validator.validateRing(snap_test::stored(angled)).ok());
 }
 
 // --- Foundation Modify ----------------------------------------------------
@@ -2143,17 +2144,17 @@ TEST_F(FoundationModifyValidation, APartBeingRemovedTakesNothingNew) {
 	ASSERT_NE(standard, nullptr);
 	const ConstructionValidator validator(cfg, world);
 
-	EXPECT_EQ(validator.validateWallPoint({}, {8.5F, 1.0F}, *standard, target).code, ValidationCode::BeingRemoved);
-	EXPECT_TRUE(validator.validateWallPoint({}, {5.0F, 1.0F}, *standard, target).ok());
-	EXPECT_EQ(validator.validateWallPoint({{5.0F, 1.0F}}, {9.0F, 1.0F}, *standard, target).code, ValidationCode::BeingRemoved);
-	EXPECT_EQ(validator.validateWallSegment({1.0F, 2.0F}, {9.0F, 2.0F}, *standard, target).code, ValidationCode::BeingRemoved);
-	EXPECT_TRUE(validator.validateWallSegment({6.9F, 0.5F}, {6.9F, 3.5F}, *standard, target).ok()) << "its face on the cut line";
+	EXPECT_EQ(validator.validateWallPoint(geometry::Ring{}, snap_test::stored({8.5F, 1.0F}), *standard, target).code, ValidationCode::BeingRemoved);
+	EXPECT_TRUE(validator.validateWallPoint(geometry::Ring{}, snap_test::stored({5.0F, 1.0F}), *standard, target).ok());
+	EXPECT_EQ(validator.validateWallPoint(snap_test::stored({{5.0F, 1.0F}}), snap_test::stored({9.0F, 1.0F}), *standard, target).code, ValidationCode::BeingRemoved);
+	EXPECT_EQ(validator.validateWallSegment(snap_test::stored({1.0F, 2.0F}), snap_test::stored({9.0F, 2.0F}), *standard, target).code, ValidationCode::BeingRemoved);
+	EXPECT_TRUE(validator.validateWallSegment(snap_test::stored({6.9F, 0.5F}), snap_test::stored({6.9F, 3.5F}), *standard, target).ok()) << "its face on the cut line";
 	EXPECT_EQ(validationReason(ValidationCode::BeingRemoved), "being removed");
 
-	EXPECT_EQ(validator.validateRing(rect(10.0F, 0.0F, 13.0F, 3.0F)).code, ValidationCode::BeingRemoved) << "against the part's side";
-	EXPECT_EQ(validator.validateRing(rect(7.0F, -3.0F, 10.0F, 0.0F)).code, ValidationCode::BeingRemoved) << "below the part";
-	EXPECT_TRUE(validator.validateRing(rect(10.0F, 4.0F, 13.0F, 7.0F)).ok()) << "against the kept part, touching the cut's end";
-	EXPECT_TRUE(validator.validateRing(rect(0.0F, -3.0F, 7.0F, 0.0F)).ok()) << "below the kept part, touching the cut's other end";
+	EXPECT_EQ(validator.validateRing(snap_test::stored(rect(10.0F, 0.0F, 13.0F, 3.0F))).code, ValidationCode::BeingRemoved) << "against the part's side";
+	EXPECT_EQ(validator.validateRing(snap_test::stored(rect(7.0F, -3.0F, 10.0F, 0.0F))).code, ValidationCode::BeingRemoved) << "below the part";
+	EXPECT_TRUE(validator.validateRing(snap_test::stored(rect(10.0F, 4.0F, 13.0F, 7.0F))).ok()) << "against the kept part, touching the cut's end";
+	EXPECT_TRUE(validator.validateRing(snap_test::stored(rect(0.0F, -3.0F, 7.0F, 0.0F))).ok()) << "below the kept part, touching the cut's other end";
 }
 
 // A neighbour already flush against the part keeps that touch: a change on its far side is fine, and only a new touch
@@ -2243,7 +2244,7 @@ TEST_F(FoundationModifyValidation, AWallOffItsFoundationAfterARemovalIsTakenByAn
 	const assets::ThicknessPreset* standard = ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard");
 	ASSERT_NE(standard, nullptr);
 	EXPECT_EQ(
-		validator.validateWallSegment({6.1F, 0.5F}, {6.1F, 4.9F}, *standard, target).code, ValidationCode::NotContainedInHostFoundation
+		validator.validateWallSegment(snap_test::stored({6.1F, 0.5F}), snap_test::stored({6.1F, 4.9F}), *standard, target).code, ValidationCode::NotContainedInHostFoundation
 	) << "the tool refuses it: the part is no longer floor";
 	const SegmentId offFloor =
 		world.commitSegment(geometry::quantize({6.1F, 0.5F}), geometry::quantize({6.1F, 4.9F}), "Wood", "Standard", target, world.version())
@@ -2256,7 +2257,7 @@ TEST_F(FoundationModifyValidation, AWallOffItsFoundationAfterARemovalIsTakenByAn
 	ASSERT_EQ(world.mergeExtension(extension), CommitStatus::Ok);
 	EXPECT_FALSE(bandContainedInRing(geometry::quantize({6.1F, 0.5F}), geometry::quantize({6.1F, 4.9F}), 100, world.get(target)->ring))
 		<< "y 0.5 to 1 is still off the floor";
-	EXPECT_TRUE(validator.validateWallSegment({7.5F, 1.5F}, {7.5F, 4.5F}, *standard, target).ok()) << "the re-added floor takes a wall";
+	EXPECT_TRUE(validator.validateWallSegment(snap_test::stored({7.5F, 1.5F}), snap_test::stored({7.5F, 4.5F}), *standard, target).ok()) << "the re-added floor takes a wall";
 	const SegmentId onFloor =
 		world.commitSegment(geometry::quantize({7.5F, 1.5F}), geometry::quantize({7.5F, 4.5F}), "Wood", "Standard", target, world.version())
 			.id;
@@ -2548,7 +2549,7 @@ TEST_F(FoundationModifyValidation, APointJudgesTheChainNotItsCorners) {
 	// A 9 degree corner is fine on the chain (validatePoint would reject it); the outline judges corners.
 	const std::vector<Vec2> chain = {{10.0F, 2.0F}, {14.0F, 2.0F}};
 	const Vec2				sharp{10.3F, 2.6F};
-	EXPECT_EQ(validator.validatePoint(chain, sharp).code, ValidationCode::AngleTooSharp);
+	EXPECT_EQ(validator.validatePoint(snap_test::stored(chain), snap_test::stored(sharp)).code, ValidationCode::AngleTooSharp);
 	EXPECT_TRUE(validator.validateModifyPoint(target, millimetres(chain), geometry::quantize(sharp)).ok());
 
 	// Back across the outline, the chain crosses the foundation's edge.

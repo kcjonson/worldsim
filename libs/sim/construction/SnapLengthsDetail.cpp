@@ -14,7 +14,6 @@ namespace construction::snap_lengths {
 	using snap_guides::distanceToSegment;
 	using snap_guides::dot;
 	using snap_guides::GuideContext;
-	using snap_guides::meters;
 	using snap_guides::toVec2d;
 
 	namespace {
@@ -53,6 +52,7 @@ namespace construction::snap_lengths {
 
 		const assets::SnappingConfig& snapping = *context.snapping;
 		const ConstructionWorld&	  world = *context.world;
+		const ToolFrame&			  frame = *context.frame;
 		const double				  minimum = static_cast<double>(snapping.commonLengthMinimumMeters);
 		const double				  range = static_cast<double>(snapping.commonLengthRangeMeters);
 		const bool					  everywhere = snapping.commonLengthAllBuildings;
@@ -81,7 +81,7 @@ namespace construction::snap_lengths {
 		if (snapping.commonLengthSourceShape) {
 			const std::vector<::cedar::Vec2>& points = *context.points;
 			for (std::size_t index = 0; index + 1 < points.size(); ++index) {
-				add(toVec2d(points[index]), toVec2d(points[index + 1]), false, kShapeRecency, 0.0);
+				add(context.frame->placed(points[index]), context.frame->placed(points[index + 1]), false, kShapeRecency, 0.0);
 			}
 		}
 
@@ -91,17 +91,17 @@ namespace construction::snap_lengths {
 			for (const Foundation& foundation : world.foundations()) {
 				const geometry::Ring& ring = foundation.ring;
 				const std::size_t	  count = ring.size();
-				if (count == 0 || (culling && distanceToBounds(context.cursor, ring) > cullBeyond)) {
+				if (count == 0 || (culling && distanceToBounds(frame, context.cursor, ring) > cullBeyond)) {
 					continue;
 				}
 				double				  ownerMeters = std::numeric_limits<double>::infinity();
 				for (std::size_t index = 0; index < count; ++index) {
-					ownerMeters = std::min(ownerMeters, distanceToSegment(context.cursor, meters(ring[index]), meters(ring[(index + 1) % count])));
+					ownerMeters = std::min(ownerMeters, distanceToSegment(context.cursor, frame.meters(ring[index]), frame.meters(ring[(index + 1) % count])));
 				}
 				// Only an owner in reach pays for its insets; the others are dropped whatever their length.
 				const bool reachable = everywhere || ownerMeters <= range;
 				const auto corner = [&](std::size_t index) {
-					return meters(inset && reachable ? outerFaceFlushCorner(ring, index, context.wallHalfThicknessMm) : ring[index]);
+					return frame.meters(inset && reachable ? outerFaceFlushCorner(ring, index, context.wallHalfThicknessMm) : ring[index]);
 				};
 				const Vec2d first = corner(0);
 				Vec2d		start = first;
@@ -117,7 +117,7 @@ namespace construction::snap_lengths {
 				const std::vector<WallSegment>& segments = world.segments();
 				const auto						endpoints = [&](std::size_t segmentIndex) {
 					   return std::pair{
-						   meters(world.getVertex(segments[segmentIndex].v0)->pos), meters(world.getVertex(segments[segmentIndex].v1)->pos)
+						   frame.meters(world.getVertex(segments[segmentIndex].v0)->pos), frame.meters(world.getVertex(segments[segmentIndex].v1)->pos)
 					   };
 				};
 				for (const ChainRun& chain : study.chains) {
@@ -239,7 +239,7 @@ namespace construction::snap_lengths {
 			step.study = &scratch;
 		}
 		if (!context.points->empty()) {
-			step.segmentStart = toVec2d(context.points->back());
+			step.segmentStart = context.frame->placed(context.points->back());
 		}
 		return step;
 	}
@@ -282,7 +282,7 @@ namespace construction::snap_lengths {
 			return std::nullopt;
 		}
 		const double increment = static_cast<double>(step.snapping->lengthIncrementMeters);
-		const double rounded = snap_guides::roundHalfUp(distanceBetween(start, currentPoint) / increment) * increment;
+		const double rounded = static_cast<double>(geometry::roundHalfUp(distanceBetween(start, currentPoint) / increment)) * increment;
 		if (rounded <= 0.0) {
 			return std::nullopt;
 		}
@@ -302,7 +302,7 @@ namespace construction::snap_lengths {
 	std::optional<LengthRefinement> roundAlongGuide(const LengthStep& step, Vec2d node, Vec2d direction, Vec2d currentPoint) {
 		const double increment = static_cast<double>(step.snapping->lengthIncrementMeters);
 		const double along = dot(currentPoint - node, direction);
-		const double rounded = snap_guides::roundHalfUp(std::abs(along) / increment) * increment;
+		const double rounded = static_cast<double>(geometry::roundHalfUp(std::abs(along) / increment)) * increment;
 		if (rounded <= 0.0) {
 			return std::nullopt;
 		}
