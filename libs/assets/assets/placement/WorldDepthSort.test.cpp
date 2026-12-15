@@ -21,6 +21,8 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <optional>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -232,17 +234,55 @@ namespace assets {
 			}
 			return sorted;
 		};
-		// Each item's upright carries its entity's draw fields.
-		const auto entitiesOf = [](const std::vector<DepthSortItem>& items) {
+		// Each item's upright carries its entity's draw fields, and the item is where its entity is: moved back from the
+		// render frame to the play frame the entities are in. A static is measured from the corner of the chunk whose
+		// index holds it, and its item carries that corner's place in the render frame.
+		std::unordered_set<world::ChunkCoordinate> staticChunks;
+		const auto entitiesOf = [&](const std::vector<DepthSortItem>& items) {
+			const RenderFrame				 frame(camera, 800, 600, 16.0F);
+			const glm::vec2					 play = frame.playOrigin();
 			std::vector<const PlacedEntity*> entities;
 			for (const DepthSortItem& item : items) {
 				const Upright& upright = *item.upright;
-				EXPECT_EQ(item.anchorY, upright.entity->anchorY + item.origin.y);
-				EXPECT_EQ(upright.position, upright.entity->position);
+				EXPECT_FLOAT_EQ(item.anchorY - play.y, upright.entity->anchorY);
+				EXPECT_FLOAT_EQ(item.position().x - play.x, upright.entity->position.x);
+				EXPECT_FLOAT_EQ(item.position().y - play.y, upright.entity->position.y);
 				EXPECT_EQ(upright.templateId, upright.entity->templateId);
+				const bool isActor = upright.entity >= actors.data() && upright.entity < actors.data() + actors.size();
+				if (!isActor) {
+					const glm::vec2 at = upright.entity->position;
+					std::optional<world::ChunkCoordinate> holder;
+					for (const world::ChunkCoordinate chunk : processed) {
+						for (const PlacedEntity* held : executor.getChunkIndex(chunk)->queryRect(at.x, at.y, at.x, at.y)) {
+							if (held == upright.entity) {
+								holder = chunk;
+							}
+						}
+					}
+					EXPECT_TRUE(holder.has_value());
+					if (!holder) {
+						continue;
+					}
+					const world::ChunkCoordinate coord = *holder;
+					EXPECT_EQ(item.origin, frame.origin(coord));
+					const world::WorldPosition corner = coord.origin();
+					EXPECT_EQ(upright.position, upright.entity->position - glm::vec2(corner.x, corner.y));
+					EXPECT_EQ(upright.anchorY, upright.entity->anchorY - corner.y);
+					staticChunks.insert(coord);
+				}
 				entities.push_back(upright.entity);
 			}
 			return entities;
+		};
+		const auto uprightsOf = [&](const std::vector<DepthSortItem>& items) {
+			std::unordered_map<const PlacedEntity*, const Upright*> uprights;
+			for (const DepthSortItem& item : items) {
+				const PlacedEntity* entity = item.upright->entity;
+				if (entity < actors.data() || entity >= actors.data() + actors.size()) {
+					uprights.emplace(entity, item.upright);
+				}
+			}
+			return uprights;
 		};
 
 		WorldDepthGather gather;
@@ -257,6 +297,23 @@ namespace assets {
 		gatherFrame();
 		EXPECT_EQ(out.size(), 12U); // the far static at x -900 is culled
 		EXPECT_EQ(entitiesOf(out), expected());
+		for (const world::ChunkCoordinate coord : {world::ChunkCoordinate{0, -1}, world::ChunkCoordinate{-1, 0}, world::ChunkCoordinate{-1, -1}}) {
+			EXPECT_TRUE(staticChunks.contains(coord)) << "no static checked in chunk " << coord.x << "," << coord.y;
+		}
+
+		// A camera move into another chunk moves the frame, not the statics: each is the same upright as before.
+		const auto beforeMove = uprightsOf(out);
+		camera.setPosition({-10.0F, -10.0F});
+		gatherFrame();
+		ASSERT_NE(RenderFrame(camera, 800, 600, 16.0F).anchor(), (world::ChunkCoordinate{0, 0}));
+		EXPECT_EQ(entitiesOf(out), expected());
+		for (const auto& [entity, upright] : uprightsOf(out)) {
+			const auto before = beforeMove.find(entity);
+			if (before != beforeMove.end()) {
+				EXPECT_EQ(upright, before->second);
+			}
+		}
+		camera.setPosition({0.0F, 0.0F});
 
 		ASSERT_TRUE(executor.removeEntity({0, 0}, {9.0F, 1.0F}, "Tree"));
 		gatherFrame();

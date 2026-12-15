@@ -29,8 +29,8 @@ namespace worldview {
 		};
 		std::vector<Piece> pieces; // ascending anchorY
 		/// The lines, the anchors, and itemPosition are metres from this chunk's corner: for an ECS entity the chunk
-		/// DynamicEntityRenderSystem measures from, so the keys equal its own bit for bit; for a placed entity the play
-		/// frame's zero, where the placed entities are, until they hand out points (world-coordinates.md 13, step 16).
+		/// DynamicEntityRenderSystem measures from, and for a placed entity the chunk whose index holds it
+		/// (assets::staticUprightOf), so the keys equal the renderer's bit for bit.
 		world::ChunkCoordinate origin;
 		/// The outline draws behind its owner: each piece's anchorY is the owner's own depth key, exactly as the
 		/// renderer sorts the owner, and the piece draws before every upright at that key, the owner among them, so
