@@ -8,6 +8,8 @@
 // its systems exist and registers its routes and providers (registerWith), which the server
 // answers on the game thread, before the frame's update and after its render respectively.
 
+#include "scenes/game/dev/DevCoordinate.h"
+
 #include <DevServer/DevServer.h>
 #include <ecs/EntityID.h>
 #include <cedar/math/Types.h> // cedar::Vec2
@@ -101,7 +103,8 @@ namespace world_sim {
 	};
 
 	/// The dev verbs and world-state views. Read+write surface for /api/dev/<verb> and
-	/// /api/state. Dev builds only.
+	/// /api/state. Dev builds only. Every x,y a verb takes (at, to, target, pt, near, pts items) is a
+	/// dev coordinate (DevCoordinate.h): an offset from the landing unless an anchor follows it.
 	class DevCommandHandler {
 	  public:
 		explicit DevCommandHandler(DevCommandContext context) : m_ctx(std::move(context)) {}
@@ -278,7 +281,14 @@ namespace world_sim {
 		static std::optional<double>		 parseClock(const std::string& spec);
 		// A number with m (or no unit), h or d, as game seconds: a d is a solar day, none when it is endless.
 		static std::optional<double>		 parseDuration(const std::string& spec, double solarDaySeconds);
-		static cedar::Vec2				 parsePoint(const std::string& spec);
+		// The point a coordinate parameter names (DevCoordinate.h): the landing when it is absent, the 400's message
+		// when it is no coordinate or names no place.
+		DevPoint						pointParam(const app::DevRequest& cmd, const std::string& key) const;
+		// The points of a ';' list parameter; none when it is absent.
+		DevPoints						pointsParam(const app::DevRequest& cmd, const std::string& key) const;
+		// `,"point":{...}` for a view (devPointJson), empty for an entity with no Location.
+		std::string						pointField(ecs::EntityID entity) const;
+		static std::vector<cedar::Vec2> playFrameVecs(const std::vector<world::WorldPoint>& points);
 		static cedar::Vec2				 spreadOffset(long i, long n, float radius);
 
 		DevCommandContext m_ctx;

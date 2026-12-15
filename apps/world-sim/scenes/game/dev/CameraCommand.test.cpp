@@ -1,5 +1,7 @@
 #include "scenes/game/dev/CameraCommand.h"
 
+#include <ecs/EntityPosition.h>
+
 #include <gtest/gtest.h>
 
 #include <map>
@@ -10,13 +12,14 @@ namespace {
 	using Params = std::map<std::string, std::string>;
 
 	constexpr const char* kMalformed = "Camera parameters must be finite numbers (x+y together, zoom, panx, pany)";
-	constexpr const char* kNothing = "Camera action requires x+y, zoom, panx, or pany parameters";
+	constexpr const char* kNothing = "Camera action requires x+y, anchor, zoom, panx, or pany parameters";
 
 	std::optional<world_sim::CameraCommand> parse(const Params& params, std::string& error) {
-		const char* message = nullptr;
-		auto		command = world_sim::parseCameraCommand(params, message);
-		error = message != nullptr ? message : "";
-		return command;
+		error.clear();
+		const world_sim::EntityPlace entityPlace = [](ecs::EntityID entity) -> std::optional<world::WorldPoint> {
+			return entity == 9 ? std::optional(ecs::playFramePoint(glm::vec2(100.0F, 50.0F))) : std::nullopt;
+		};
+		return world_sim::parseCameraCommand(params, entityPlace, error);
 	}
 
 } // namespace
@@ -25,9 +28,7 @@ TEST(CameraCommand, PositionAndZoom) {
 	std::string error;
 	const auto	command = parse({{"x", "256"}, {"y", "-12.5"}, {"zoom", "3"}}, error);
 	ASSERT_TRUE(command.has_value());
-	EXPECT_TRUE(command->hasPosition);
-	EXPECT_FLOAT_EQ(command->x, 256.0F);
-	EXPECT_FLOAT_EQ(command->y, -12.5F);
+	EXPECT_EQ(command->center, ecs::playFramePoint(glm::vec2(256.0F, -12.5F))) << "x and y are from the landing";
 	EXPECT_TRUE(command->hasZoom);
 	EXPECT_FLOAT_EQ(command->zoom, 3.0F);
 	EXPECT_FALSE(command->hasPan);
@@ -40,7 +41,7 @@ TEST(CameraCommand, PanIsClampedAndTheMissingAxisIsZero) {
 	EXPECT_TRUE(command->hasPan);
 	EXPECT_FLOAT_EQ(command->panX, 1.0F);
 	EXPECT_FLOAT_EQ(command->panY, 0.0F);
-	EXPECT_FALSE(command->hasPosition);
+	EXPECT_FALSE(command->center.has_value());
 	EXPECT_FALSE(command->hasZoom);
 
 	const auto stop = parse({{"panx", "0"}, {"pany", "-0.5"}}, error);
@@ -72,4 +73,20 @@ TEST(CameraCommand, NothingToDoIsRefused) {
 	EXPECT_EQ(error, kNothing);
 	EXPECT_FALSE(parse({{"speed", "2"}}, error).has_value());
 	EXPECT_EQ(error, kNothing);
+}
+
+TEST(CameraCommand, AnAnchorIsWhatXAndYAreMeasuredFrom) {
+	std::string error;
+	const auto	onEntity = parse({{"anchor", "entity:9"}}, error);
+	ASSERT_TRUE(onEntity.has_value()) << error;
+	EXPECT_EQ(onEntity->center, ecs::playFramePoint(glm::vec2(100.0F, 50.0F)));
+
+	const auto offChunk = parse({{"anchor", "chunk:main,1,0"}, {"x", "2"}, {"y", "3"}}, error);
+	ASSERT_TRUE(offChunk.has_value()) << error;
+	EXPECT_EQ(offChunk->center, ecs::playFramePoint(glm::vec2(514.0F, 3.0F)));
+
+	EXPECT_FALSE(parse({{"anchor", "entity:4"}}, error).has_value());
+	EXPECT_NE(error.find("entity #4"), std::string::npos) << error;
+	EXPECT_FALSE(parse({{"anchor", "2,3"}}, error).has_value()) << "the offset goes in x and y";
+	EXPECT_FALSE(parse({{"anchor", "latlon:1,2"}}, error).has_value());
 }
