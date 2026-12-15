@@ -7,7 +7,7 @@
 // and runs two relaxation iterations: for each overlapping pair (A,B) it pushes
 // them apart by the penetration depth, split proportionally by inverse mass.
 //
-// Writes only to Position. Does NOT write to Velocity (no velocity feedback in
+// Writes only through ecs::setPosition, adding each push to the stored point. Does NOT write to Velocity (no velocity feedback in
 // P1; ORCA velocity avoidance is a later phase). Does NOT do wall / static
 // collision (Nav C2, later phase).
 //
@@ -32,7 +32,7 @@ class CollisionSystem : public ISystem {
     [[nodiscard]] const char* name()   const override { return "Collision"; }
 
   private:
-    AgentSpatialHash         m_hash{1.0f};
+    AgentSpatialHash         m_hash{*world::CellSize::fromMillimeters(1000)};
     std::vector<EntityID>    m_scratch; // reused per query, no per-frame alloc
 };
 

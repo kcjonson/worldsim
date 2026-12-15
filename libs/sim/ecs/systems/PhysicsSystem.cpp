@@ -2,8 +2,8 @@
 
 #include "../EntityPosition.h"
 #include "../World.h"
+#include "../components/Location.h"
 #include "../components/Movement.h"
-#include "../components/Transform.h"
 #include "TimeSystem.h"
 
 namespace ecs {
@@ -15,9 +15,9 @@ void PhysicsSystem::update(float deltaTime) {
     // circling its target.
     const float scaledDt = deltaTime * world->getSystem<TimeSystem>().speedScale();
 
-    // Simple Euler integration: position += velocity * dt
-    for (auto [entity, pos, vel] : world->view<Position, Velocity>()) {
-        setPosition(*world, entity, pos.value + vel.value * scaledDt);
+    // Simple Euler integration: the step is a small offset added to the stored point.
+    for (auto [entity, location, vel] : world->view<Location, Velocity>()) {
+        setPosition(*world, entity, location.point + vel.value * scaledDt);
     }
 }
 

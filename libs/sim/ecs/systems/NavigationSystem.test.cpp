@@ -882,9 +882,9 @@ TEST_F(NavigationSystemTest, FreshMoverOnUnmeshedGroundStandsUntilHisFirstLimitL
 	ecs::setPosition(world, mover, at);
 	world.addComponent<AgentRadius>(mover, AgentRadius{});
 	world.addComponent<Velocity>(mover, Velocity{{0.0F, 0.0F}});
-	world.addComponent<MovementTarget>(mover, MovementTarget{at + glm::vec2{1.5F, 0.0F}, 2.0F, true});
+	world.addComponent<MovementTarget>(mover, MovementTarget{playFramePoint(at + glm::vec2{1.5F, 0.0F}), 2.0F, true});
 	NavPath route;
-	route.waypoints = {at, at + glm::vec2{1.5F, 0.0F}};
+	route.setPlayFrameWaypoints({at, at + glm::vec2{1.5F, 0.0F}});
 	route.current	= 1;
 	route.valid		= true;
 	world.addComponent<NavPath>(mover, std::move(route));
@@ -1922,7 +1922,7 @@ TEST_F(NavigationSystemTest, ForestShapeIsBuiltOnceAStepWalkingAmongSoftTrees) {
 	sys.setPlacementData(&executor, &processed);
 	meshingMover(world, {0.0F, 0.0F});
 	const EntityID observer = sightObserver(world, {0.0F, 0.0F});
-	world.addComponent<MovementTarget>(observer, MovementTarget{.target = {5.0F, 0.0F}, .speed = 6.0F, .active = true});
+	world.addComponent<MovementTarget>(observer, MovementTarget{.target = playFramePoint(glm::vec2{5.0F, 0.0F}), .speed = 6.0F, .active = true});
 	settle(sys);
 	time.skipTime(600.0);
 
@@ -3629,7 +3629,7 @@ namespace {
 		joinColony(world, c);
 		ecs::setPosition(world, c, at);
 		world.addComponent<Velocity>(c, Velocity{{0.0F, 0.0F}});
-		world.addComponent<MovementTarget>(c, MovementTarget{{0.0F, 0.0F}, 2.0F, false});
+		world.addComponent<MovementTarget>(c, MovementTarget{playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world.addComponent<NeedsComponent>(c, ecs::testing::shippedNeeds());
 		world.addComponent<Memory>(c, Memory{});
 		world.addComponent<Inventory>(c, Inventory::createForColonist());
@@ -3935,7 +3935,7 @@ namespace {
 		const EntityID e = addColonist(world, at, "Snap");
 		if (!route.empty()) {
 			NavPath path;
-			path.waypoints = route;
+			path.setPlayFrameWaypoints(route);
 			path.current   = current;
 			path.valid	   = true;
 			world.addComponent<NavPath>(e, std::move(path));
@@ -4012,10 +4012,10 @@ TEST_F(ForwardSnapTest, RouteBlockedAheadIsReplannedFromWhereItStands) {
 	EXPECT_EQ(world.getComponent<Position>(colonist)->value, at);
 	ASSERT_TRUE(path.valid);
 	EXPECT_EQ(path.builtNavVersion, sys->generation()) << "not replanned";
-	EXPECT_EQ(path.waypoints.front(), at) << "replanned from where it stands";
+	EXPECT_EQ(path.playFrameWaypoint(0), at) << "replanned from where it stands";
 	for (std::size_t k = 0; k + 1 < path.waypoints.size(); ++k) {
 		for (int i = 0; i <= 20; ++i) {
-			const glm::vec2 p = path.waypoints[k] + (path.waypoints[k + 1] - path.waypoints[k]) * (static_cast<float>(i) / 20.0F);
+			const glm::vec2 p = path.playFrameWaypoint(k) + (path.playFrameWaypoint(k + 1) - path.playFrameWaypoint(k)) * (static_cast<float>(i) / 20.0F);
 			EXPECT_TRUE(meshClear(*sys, p) && !wallAt(*sys, p)) << "the new route crosses the wall at (" << p.x << ", " << p.y << ")";
 		}
 	}
@@ -4078,7 +4078,7 @@ TEST_F(ForwardSnapTest, MoverThatIsNotAColonistMovesForward) {
 	ecs::setPosition(world, mover, at);
 	world.addComponent<AgentRadius>(mover, AgentRadius{});
 	NavPath path;
-	path.waypoints = {{6.0F, 10.0F}, {14.0F, 10.0F}};
+	path.setPlayFrameWaypoints({{6.0F, 10.0F}, {14.0F, 10.0F}});
 	path.current   = 1;
 	path.valid	   = true;
 	world.addComponent<NavPath>(mover, std::move(path));
@@ -4582,7 +4582,7 @@ namespace {
 
 	NavPath routeOf(const std::vector<glm::vec2>& waypoints) {
 		NavPath path;
-		path.waypoints = waypoints;
+		path.setPlayFrameWaypoints(waypoints);
 		path.valid	   = true;
 		return path;
 	}
@@ -5505,7 +5505,7 @@ TEST_F(NavigationSystemTest, RouteRestAndWaitingGoalHoldNoChunk) {
 	task.navState			   = NavState::AwaitingMesh;
 	task.targetPosition		   = goal;
 	NavPath path;
-	path.waypoints = {at, {2600.0F, 256.0F}, goal};
+	path.setPlayFrameWaypoints({at, {2600.0F, 256.0F}, goal});
 	path.current   = 1;
 	path.valid	   = true;
 	world.addComponent<NavPath>(colonist, path);
@@ -6842,10 +6842,10 @@ namespace {
 	EntityID routeWalker(World& world, const std::vector<glm::vec2>& route) {
 		const EntityID e = addColonist(world, route.front(), "Walker");
 		world.addComponent<Velocity>(e, Velocity{});
-		world.addComponent<MovementTarget>(e, MovementTarget{.target = route.back(), .active = true});
+		world.addComponent<MovementTarget>(e, MovementTarget{.target = playFramePoint(route.back()), .active = true});
 		world.getComponent<Task>(e)->state = TaskState::Moving;
 		NavPath path;
-		path.waypoints = route;
+		path.setPlayFrameWaypoints(route);
 		path.current   = 1;
 		path.valid	   = true;
 		world.addComponent<NavPath>(e, std::move(path));
@@ -6956,7 +6956,9 @@ TEST_F(NavigationSystemTest, MoverWhoseUrgentLimitCannotLandStopsShortAndWalksOn
 	EXPECT_EQ(world.getComponent<Velocity>(walker)->value, glm::vec2(0.0F, 0.0F));
 	EXPECT_EQ(world.getComponent<Task>(walker)->state, TaskState::Moving);
 	EXPECT_TRUE(path.valid);
-	EXPECT_EQ(path.waypoints, route);
+	NavPath expected;
+	expected.setPlayFrameWaypoints(route);
+	EXPECT_EQ(path.waypoints, expected.waypoints);
 	EXPECT_EQ(path.current, 1U);
 
 	processed.insert(late);
@@ -6967,7 +6969,7 @@ TEST_F(NavigationSystemTest, MoverWhoseUrgentLimitCannotLandStopsShortAndWalksOn
 		last = position.value.x;
 	}
 	EXPECT_EQ(world.getComponent<Task>(walker)->state, TaskState::Arrived);
-	EXPECT_EQ(path.waypoints, route) << "walked on along the same route";
+	EXPECT_EQ(path.waypoints, expected.waypoints) << "walked on along the same route";
 }
 
 // A mover walking in from the edge of ground another mover's limit meshed: his first limits reach
@@ -7825,9 +7827,9 @@ TEST_P(SeenRecordOnALongWalk, StaysOnTheMesh) {
 	const EntityID				  walker	= addColonist(world, waypoints.front(), "Walker");
 	world.addComponent<Memory>(walker, Memory{});
 	world.addComponent<Velocity>(walker, Velocity{});
-	world.addComponent<MovementTarget>(walker, MovementTarget{waypoints.back(), 8.0F, true});
+	world.addComponent<MovementTarget>(walker, MovementTarget{playFramePoint(waypoints.back()), 8.0F, true});
 	NavPath route;
-	route.waypoints = waypoints;
+	route.setPlayFrameWaypoints(waypoints);
 	route.current	= 1;
 	route.valid		= true;
 	world.addComponent<NavPath>(walker, std::move(route));

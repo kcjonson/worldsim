@@ -15,6 +15,10 @@ namespace ecs {
 		return world::WorldPoint{} + meters;
 	}
 
+	world::WorldPoint playFramePoint(geometry::Vec2i64 millimeters) {
+		return world::WorldPoint::fromMillimeters(world::WorldPoint{}.sheet(), millimeters);
+	}
+
 	glm::vec2 playFrameMeters(world::WorldPoint point) {
 		return world::offset(world::WorldPoint{}, point);
 	}

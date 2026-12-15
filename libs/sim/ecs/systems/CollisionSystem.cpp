@@ -3,7 +3,7 @@
 #include "../EntityPosition.h"
 #include "../World.h"
 #include "../components/AgentRadius.h"
-#include "../components/Transform.h"
+#include "../components/Location.h"
 
 #include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
@@ -32,12 +32,12 @@ void CollisionSystem::update(float /*deltaTime*/) {
         // iteration 1's pushes move agents, so iteration 2 must query against the
         // updated positions, not a hash built from stale ones.
         m_hash.clear();
-        for (auto [entity, pos, radius] : world->view<Position, AgentRadius>()) {
-            m_hash.insert(entity, pos.value);
+        for (auto [entity, location, radius] : world->view<Location, AgentRadius>()) {
+            m_hash.insert(entity, location.point);
         }
 
-        for (auto [entityA, posA, radiusA] : world->view<Position, AgentRadius>()) {
-            m_hash.queryNeighbors(posA.value, 2.0f * kMaxAgentRadius, m_scratch);
+        for (auto [entityA, locationA, radiusA] : world->view<Location, AgentRadius>()) {
+            m_hash.queryNeighbors(locationA.point, 2.0f * kMaxAgentRadius, m_scratch);
 
             for (EntityID entityB : m_scratch) {
                 if (entityB <= entityA) {
@@ -45,13 +45,14 @@ void CollisionSystem::update(float /*deltaTime*/) {
                     continue;
                 }
 
-                Position*    posCompB    = world->getComponent<Position>(entityB);
-                AgentRadius* radiusCompB = world->getComponent<AgentRadius>(entityB);
-                if (!posCompB || !radiusCompB) {
+                const Location* locationB   = world->getComponent<Location>(entityB);
+                AgentRadius*    radiusCompB = world->getComponent<AgentRadius>(entityB);
+                if (!locationB || !radiusCompB) {
                     continue;
                 }
 
-                glm::vec2 dvec = posCompB->value - posA.value;
+                // The gap between the two, the short way round: what a frame at A gives, without its rounding.
+                glm::vec2 dvec = world::offset(locationA.point, locationB->point);
                 float     dist = glm::length(dvec);
                 float     overlap = (radiusA.radiusMeters + radiusCompB->radiusMeters) - dist;
 
@@ -85,8 +86,8 @@ void CollisionSystem::update(float /*deltaTime*/) {
                 float wA = radiusA.invMass      / totalInvMass;
                 float wB = radiusCompB->invMass / totalInvMass;
 
-                setPosition(*world, entityA, posA.value - n * (pushDist * wA));
-                setPosition(*world, entityB, posCompB->value + n * (pushDist * wB));
+                setPosition(*world, entityA, locationA.point + -n * (pushDist * wA));
+                setPosition(*world, entityB, locationB->point + n * (pushDist * wB));
             }
         }
     }

@@ -1,15 +1,18 @@
 #pragma once
 
 // WorldCamera - 2D camera for panning around the world.
-// Handles WASD/arrow key movement and provides view matrix for rendering.
+// Its centre is a world point; every move adds a small offset to it (docs/technical/world-coordinates.md 3.1 and 7).
 
 #include "world/chunk/ChunkCoordinate.h"
+#include "world/coordinates/WorldPoint.h"
 
 #include <cedar/graphics/Rect.h>
 #include <cedar/math/Types.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
+#include <utility>
 
 namespace world {
 
@@ -24,17 +27,15 @@ class WorldCamera {
   public:
 	WorldCamera() : m_zoomIndex(kDefaultZoomIndex), m_zoom(kZoomLevels[kDefaultZoomIndex]) {}
 
-	/// Set camera position (world coordinates)
-	void setPosition(WorldPosition pos) {
-		m_position = pos;
-		m_targetPosition = pos;
+	/// Jump to a place, with no smoothing.
+	void setCenter(WorldPoint center) {
+		m_center = center;
+		m_targetCenter = center;
 	}
 
-	/// Get current camera position
-	[[nodiscard]] WorldPosition position() const { return m_position; }
+	[[nodiscard]] WorldPoint center() const { return m_center; }
 
-	/// Get the chunk the camera is currently in
-	[[nodiscard]] ChunkCoordinate currentChunk() const { return worldToChunk(m_position); }
+	[[nodiscard]] ChunkCoordinate currentChunk() const { return m_center.chunk(); }
 
 	/// Set pan speed (world units per second)
 	void setPanSpeed(float speed) { m_panSpeed = speed; }
@@ -76,95 +77,38 @@ class WorldCamera {
 	/// @param dx Horizontal movement (-1 = left, +1 = right)
 	/// @param dy Vertical movement (-1 = down, +1 = up)
 	/// @param dt Delta time in seconds
-	void move(float dx, float dy, float dt) {
-		// Scale pan speed inversely with zoom so screen distance feels consistent
-		// When zoomed in at 20x, pan slower; when zoomed out at 0.25x, pan faster
-		float effectiveSpeed = m_panSpeed / m_zoom;
-		m_targetPosition.x += dx * effectiveSpeed * dt;
-		m_targetPosition.y += dy * effectiveSpeed * dt;
-	}
+	void move(float dx, float dy, float dt);
 
-	/// Update camera position with smoothing
-	/// @param dt Delta time in seconds
-	void update(float dt) {
-		// Smooth movement towards target (simple lerp)
-		constexpr float kSmoothFactor = 10.0F;
-		float t = std::min(1.0F, kSmoothFactor * dt);
-		m_position.x += (m_targetPosition.x - m_position.x) * t;
-		m_position.y += (m_targetPosition.y - m_position.y) * t;
-	}
+	/// Ease the centre towards where the pan has taken it.
+	void update(float dt);
 
-	/// Get visible world rectangle (in world coordinates)
-	/// @param viewportWidth Viewport width in pixels
-	/// @param viewportHeight Viewport height in pixels
-	/// @param pixelsPerMeter Scale factor (pixels per world unit)
-	[[nodiscard]] cedar::Rect getVisibleRect(int viewportWidth, int viewportHeight, float pixelsPerMeter) const {
-		float worldWidth = static_cast<float>(viewportWidth) / (pixelsPerMeter * m_zoom);
-		float worldHeight = static_cast<float>(viewportHeight) / (pixelsPerMeter * m_zoom);
+	/// The world point under a screen position (0,0 is the top left).
+	[[nodiscard]] WorldPoint screenToWorld(float screenX, float screenY, int viewportWidth, int viewportHeight, float pixelsPerMeter) const;
 
-		return cedar::Rect{
-			m_position.x - worldWidth * 0.5F,
-			m_position.y - worldHeight * 0.5F,
-			worldWidth,
-			worldHeight
-		};
-	}
-
-	/// Get corners of visible world rectangle
-	[[nodiscard]] std::pair<WorldPosition, WorldPosition>
-	getVisibleCorners(int viewportWidth, int viewportHeight, float pixelsPerMeter) const {
-		cedar::Rect rect = getVisibleRect(viewportWidth, viewportHeight, pixelsPerMeter);
-		return {
-			WorldPosition{rect.x, rect.y},
-			WorldPosition{rect.x + rect.width, rect.y + rect.height}
-		};
-	}
-
-	/// Convert screen coordinates to world coordinates
-	/// @param screenX Screen X position in pixels (0 = left)
-	/// @param screenY Screen Y position in pixels (0 = top)
-	/// @param viewportWidth Viewport width in pixels
-	/// @param viewportHeight Viewport height in pixels
-	/// @param pixelsPerMeter Scale factor (pixels per world unit)
-	[[nodiscard]] WorldPosition screenToWorld(float screenX, float screenY, int viewportWidth, int viewportHeight, float pixelsPerMeter) const {
-		cedar::Rect rect = getVisibleRect(viewportWidth, viewportHeight, pixelsPerMeter);
-		float normalizedX = screenX / static_cast<float>(viewportWidth);
-		float normalizedY = screenY / static_cast<float>(viewportHeight);
-		return WorldPosition{
-			rect.x + normalizedX * rect.width,
-			rect.y + normalizedY * rect.height
-		};
-	}
-
-	/// Convert world coordinates to screen coordinates
-	/// @param worldX World X position
-	/// @param worldY World Y position
-	/// @param viewportWidth Viewport width in pixels
-	/// @param viewportHeight Viewport height in pixels
-	/// @param pixelsPerMeter Scale factor (pixels per world unit)
-	[[nodiscard]] cedar::Vec2 worldToScreen(float worldX, float worldY, int viewportWidth, int viewportHeight, float pixelsPerMeter) const {
-		cedar::Rect rect = getVisibleRect(viewportWidth, viewportHeight, pixelsPerMeter);
-		float normalizedX = (worldX - rect.x) / rect.width;
-		float normalizedY = (worldY - rect.y) / rect.height;
-		return cedar::Vec2{
-			normalizedX * static_cast<float>(viewportWidth),
-			normalizedY * static_cast<float>(viewportHeight)
-		};
-	}
+	/// Where a world point is on the screen.
+	[[nodiscard]] cedar::Vec2 worldToScreen(WorldPoint point, int viewportWidth, int viewportHeight, float pixelsPerMeter) const;
 
 	/// Convert a world-space distance to screen pixels
-	/// @param worldDistance Distance in world units (meters)
-	/// @param pixelsPerMeter Scale factor (pixels per world unit)
 	[[nodiscard]] float worldDistanceToScreen(float worldDistance, float pixelsPerMeter) const {
 		return worldDistance * pixelsPerMeter * m_zoom;
 	}
 
+	// The play frame's float forms (docs/technical/world-coordinates.md 13), for the readers that have not moved to
+	// points: the renderers (step 7), the tools' drawing (step 10), the dev views (step 9), the chunk manager, and the
+	// visibility system (step 14). They go at step 16.
+
+	void setPosition(WorldPosition pos);
+	[[nodiscard]] WorldPosition position() const;
+	[[nodiscard]] cedar::Rect getVisibleRect(int viewportWidth, int viewportHeight, float pixelsPerMeter) const;
+	[[nodiscard]] std::pair<WorldPosition, WorldPosition> getVisibleCorners(int viewportWidth, int viewportHeight, float pixelsPerMeter) const;
+	[[nodiscard]] cedar::Vec2 worldToScreen(float worldX, float worldY, int viewportWidth, int viewportHeight, float pixelsPerMeter) const;
+
   private:
-	WorldPosition m_position{0.0F, 0.0F};
-	WorldPosition m_targetPosition{0.0F, 0.0F};
-	float m_panSpeed = 500.0F;	// World units per second
-	float m_zoom = 3.0F;
-	size_t m_zoomIndex = kDefaultZoomIndex;
+	WorldPoint m_center;
+	WorldPoint m_targetCenter;
+	float	   m_panSpeed = 500.0F;	// World units per second
+	float	   m_zoom = 3.0F;
+	size_t	   m_zoomIndex = kDefaultZoomIndex;
 };
 
 }  // namespace world
