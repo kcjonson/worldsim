@@ -1,8 +1,10 @@
 // NoiseOctaveGrid against salal's gradientNoise2, whose field it caches (NoiseLattice.h): the same
 // corners hashed at the same lattice cells, negative ones included, and a sample that depends on its
-// world position alone, never on the grid's origin.
+// place alone, never on the grid's origin, and that closes round a wrapping sheet.
 
 #include "world/chunk/NoiseLattice.h"
+
+#include "world/coordinates/WorldPointTestSupport.h"
 
 #include <random/HashNoise.h>
 
@@ -29,6 +31,24 @@ namespace world {
 			return std::bit_cast<uint32_t>(v);
 		}
 
+		// A grid whose sample (0, 0) is `origin` whole meters from the sheet's zero.
+		NoiseOctaveGrid::Args argsAt(
+			Origin origin, const Lattice& lattice, int32_t side, int32_t step, float phase, uint32_t seed
+		) {
+			const auto chunkOf = [](int64_t meters) { return meters >= 0 ? meters / kChunkSize : -((-meters + kChunkSize - 1) / kChunkSize); };
+			const ChunkCoordinate chunk(static_cast<int32_t>(chunkOf(origin.x)), static_cast<int32_t>(chunkOf(origin.y)));
+			return {
+				.lattice = lattice,
+				.chunk = chunk,
+				.offsetX = origin.x - static_cast<int64_t>(chunk.x) * kChunkSize,
+				.offsetY = origin.y - static_cast<int64_t>(chunk.y) * kChunkSize,
+				.side = side,
+				.stepM = step,
+				.phaseM = phase,
+				.seed = seed,
+			};
+		}
+
 	} // namespace
 
 	// Where gradientNoise2's float position is exact (a power-of-two wavelength and a phase in its
@@ -39,15 +59,8 @@ namespace world {
 		for (const Origin origin : kOrigins) {
 			for (const int32_t wavelength : {8, 16, 64}) {
 				for (const int32_t step : {1, 2}) {
-					const NoiseOctaveGrid::Args args{
-						.originX = origin.x,
-						.originY = origin.y,
-						.side = 48,
-						.stepM = step,
-						.phaseM = 0.5F,
-						.wavelengthM = wavelength,
-						.seed = 0xC0FFEEU + static_cast<uint32_t>(wavelength),
-					};
+					const NoiseOctaveGrid::Args args =
+						argsAt(origin, WorldGrid::landingLaid().lattice(wavelength), 48, step, 0.5F, 0xC0FFEEU + static_cast<uint32_t>(wavelength));
 					const NoiseOctaveGrid grid(args);
 					for (int32_t j = 0; j < args.side; ++j) {
 						for (int32_t i = 0; i < args.side; ++i) {
@@ -74,15 +87,7 @@ namespace world {
 	TEST(NoiseLatticeTest, MatchesGradientNoise2AtAnyWavelength) {
 		for (const Origin origin : {Origin{0, 0}, Origin{-37, -1000}, Origin{-512, 488}}) {
 			for (const int32_t wavelength : {5, 12, 22, 200}) {
-				const NoiseOctaveGrid::Args args{
-					.originX = origin.x,
-					.originY = origin.y,
-					.side = 64,
-					.stepM = 1,
-					.phaseM = 0.375F,
-					.wavelengthM = wavelength,
-					.seed = 77U,
-				};
+				const NoiseOctaveGrid::Args args = argsAt(origin, WorldGrid::landingLaid().lattice(wavelength), 64, 1, 0.375F, 77U);
 				const NoiseOctaveGrid grid(args);
 				for (int32_t j = 0; j < args.side; ++j) {
 					for (int32_t i = 0; i < args.side; ++i) {
@@ -102,19 +107,12 @@ namespace world {
 		for (const Origin origin : kOrigins) {
 			for (const int32_t wavelength : {5, 12, 22, 200}) {
 				for (const int32_t step : {1, 2, 8}) {
-					const NoiseOctaveGrid::Args a{
-						.originX = origin.x,
-						.originY = origin.y,
-						.side = 40,
-						.stepM = step,
-						.phaseM = 0.5F,
-						.wavelengthM = wavelength,
-						.seed = 9U,
-					};
+					const Lattice				lattice = WorldGrid::landingLaid().lattice(wavelength);
+					const NoiseOctaveGrid::Args a = argsAt(origin, lattice, 40, step, 0.5F, 9U);
 					// Shifted by (13, 21) samples, so the two overlap by 27 x 19.
-					NoiseOctaveGrid::Args b = a;
-					b.originX = origin.x + 13 * static_cast<int64_t>(step);
-					b.originY = origin.y + 21 * static_cast<int64_t>(step);
+					const NoiseOctaveGrid::Args b = argsAt(
+						{origin.x + 13 * static_cast<int64_t>(step), origin.y + 21 * static_cast<int64_t>(step)}, lattice, 40, step, 0.5F, 9U
+					);
 					const NoiseOctaveGrid gridA(a);
 					const NoiseOctaveGrid gridB(b);
 					for (int32_t j = 21; j < a.side; ++j) {
@@ -124,6 +122,24 @@ namespace world {
 								<< ", " << j << ")";
 						}
 					}
+				}
+			}
+		}
+	}
+
+	// On a wrapping sheet the octave closes round it: a grid that runs east over the wrap gives, past
+	// it, the bits a grid starting at the sheet's zero gives, at a wavelength that divides the width
+	// and at one that does not.
+	TEST(NoiseLatticeTest, ClosesRoundAWrappingSheet) {
+		const WorldGrid sheet = test::smallWrappingSheet();
+		const int64_t	width = static_cast<int64_t>(test::kSmallSheetColumns) * kChunkSize;
+		for (const int32_t wavelength : {16, 12, 22}) {
+			const Lattice		  lattice = sheet.lattice(wavelength);
+			const NoiseOctaveGrid overWrap(argsAt({width - 100, -300}, lattice, 160, 1, 0.5F, 5U));
+			const NoiseOctaveGrid fromZero(argsAt({0, -300}, lattice, 60, 1, 0.5F, 5U));
+			for (int32_t j = 0; j < 60; ++j) {
+				for (int32_t i = 100; i < 160; ++i) {
+					ASSERT_EQ(bits(overWrap.at(i, j)), bits(fromZero.at(i - 100, j))) << "wavelength " << wavelength << " sample (" << i << ", " << j << ")";
 				}
 			}
 		}

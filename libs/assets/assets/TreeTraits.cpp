@@ -1,7 +1,6 @@
 #include "TreeTraits.h"
 
 #include "assets/AssetDefinition.h"
-#include "assets/placement/DecimeterGrid.h"
 #include "world/generation/GroveField.h"
 
 #include <array>
@@ -48,7 +47,7 @@ namespace assets {
 			return h;
 		}
 
-		uint64_t cellHash(DecimeterCell cell, uint64_t salt) {
+		uint64_t cellHash(TraitCell cell, uint64_t salt) {
 			const uint64_t packed = (static_cast<uint64_t>(static_cast<uint32_t>(cell.x)) << 32) | static_cast<uint32_t>(cell.y);
 			return mix64(salt ^ mix64(packed));
 		}
@@ -86,8 +85,12 @@ namespace assets {
 
 	} // namespace
 
+	TraitCell traitCell(glm::vec2 worldPosition) {
+		return {static_cast<int32_t>(worldPosition.x * 10.0F), static_cast<int32_t>(worldPosition.y * 10.0F)};
+	}
+
 	TreeTraits computeTreeTraits(const AssetDefinition& def, glm::vec2 worldPosition, uint64_t worldSeed) {
-		const DecimeterCell cell = decimeterCell(worldPosition);
+		const TraitCell cell = traitCell(worldPosition);
 		const uint64_t		defSalt = worldSeed ^ nameHash(def.defName);
 
 		TreeTraits traits;

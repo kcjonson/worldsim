@@ -57,9 +57,7 @@ namespace world {
 
 	} // namespace
 
-	ChunkBiomes::ChunkBiomes(ChunkCoordinate coord, const std::array<BiomeWeights, 4>& corners, uint64_t worldSeed)
-		: originX(static_cast<int64_t>(coord.x) * kChunkSize),
-		  originY(static_cast<int64_t>(coord.y) * kChunkSize) {
+	ChunkBiomes::ChunkBiomes(const WorldGrid& grid, ChunkCoordinate coord, const std::array<BiomeWeights, 4>& corners, uint64_t worldSeed) {
 		for (const BiomeWeights& weights : corners) {
 			for (uint8_t e = 0; e < weights.count; ++e) {
 				const auto biome = static_cast<Biome>(weights.entries[e].biome);
@@ -93,12 +91,13 @@ namespace world {
 			for (size_t o = 0; o < kCoarseOctaves.size(); ++o) {
 				// Sample (i, j) is tile (8i, 8j)'s center; the last row and column are the neighbors' first.
 				const NoiseOctaveGrid octave({
-					.originX = originX + kCoarseOctaves[o].shiftM,
-					.originY = originY + kCoarseOctaves[o].shiftM,
+					.lattice = grid.lattice(kCoarseOctaves[o].wavelengthM),
+					.chunk = coord,
+					.offsetX = kCoarseOctaves[o].shiftM,
+					.offsetY = kCoarseOctaves[o].shiftM,
 					.side = kCoarseSide,
 					.stepM = kCoarseStep,
 					.phaseM = 0.5F,
-					.wavelengthM = kCoarseOctaves[o].wavelengthM,
 					.seed = fieldSeed(worldSeed, edgeField(candidates[k].biome, static_cast<int32_t>(o))),
 				});
 				for (int32_t j = 0; j < kCoarseSide; ++j) {
@@ -110,12 +109,13 @@ namespace world {
 			}
 			fineNoise.emplace_back(
 				NoiseOctaveGrid::Args{
-					.originX = originX + kFineOctave.shiftM,
-					.originY = originY + kFineOctave.shiftM,
+					.lattice = grid.lattice(kFineOctave.wavelengthM),
+					.chunk = coord,
+					.offsetX = kFineOctave.shiftM,
+					.offsetY = kFineOctave.shiftM,
 					.side = kChunkSize,
 					.stepM = 1,
 					.phaseM = 0.5F,
-					.wavelengthM = kFineOctave.wavelengthM,
 					.seed = fieldSeed(worldSeed, edgeField(candidates[k].biome, static_cast<int32_t>(kCoarseOctaves.size()))),
 				}
 			);
@@ -125,12 +125,13 @@ namespace world {
 			}) >= 2) {
 			ecotoneNoise.emplace(
 				NoiseOctaveGrid::Args{
-					.originX = originX + kEcotoneOctave.shiftM,
-					.originY = originY + kEcotoneOctave.shiftM,
+					.lattice = grid.lattice(kEcotoneOctave.wavelengthM),
+					.chunk = coord,
+					.offsetX = kEcotoneOctave.shiftM,
+					.offsetY = kEcotoneOctave.shiftM,
 					.side = kChunkSize,
 					.stepM = 1,
 					.phaseM = 0.5F,
-					.wavelengthM = kEcotoneOctave.wavelengthM,
 					.seed = fieldSeed(worldSeed, kEcotoneField),
 				}
 			);

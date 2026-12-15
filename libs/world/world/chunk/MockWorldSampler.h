@@ -21,26 +21,28 @@ class MockWorldSampler : public IWorldSampler {
 	/// Sample biome and elevation data for a chunk
 	[[nodiscard]] ChunkSampleResult sampleChunk(ChunkCoordinate coord) const override;
 
-	/// Sample elevation at a world position
-	[[nodiscard]] float sampleElevation(WorldPosition pos) const override;
-
 	/// Get the world seed
 	[[nodiscard]] uint64_t getWorldSeed() const override { return m_seed; }
+
+	/// Elevation at a place, meters
+	[[nodiscard]] float sampleElevation(ChunkPlace place) const;
 
   private:
 	uint64_t m_seed;
 
+	[[nodiscard]] float elevationAt(float x, float y) const;
+
 	/// Sample biome weights at a world position
 	/// Uses spherical tile quantization - positions are mapped to their containing
 	/// spherical tile (~5km), and the tile's center determines the biome.
-	[[nodiscard]] BiomeWeights sampleBiomeAt(WorldPosition pos) const;
+	[[nodiscard]] BiomeWeights sampleBiomeAt(ChunkPlace place) const;
 
 	/// Get the definitive biome for a spherical tile
 	/// Each spherical tile has exactly one biome (per spec)
 	[[nodiscard]] Biome getSphericalTileBiome(int32_t tileX, int32_t tileY) const;
 
 	/// Calculate distance from position to nearest spherical tile boundary
-	[[nodiscard]] float distanceToTileBoundary(WorldPosition pos) const;
+	[[nodiscard]] float distanceToTileBoundary(float x, float y) const;
 
 	/// Hash function for deterministic noise
 	[[nodiscard]] static uint32_t hash(int32_t x, int32_t y, uint64_t seed);
