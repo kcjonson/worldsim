@@ -37,19 +37,20 @@ namespace assets {
 		};
 
 		/// A sub-region with its culling bounds set and nothing baked into it yet
-		BakedSubChunkCPUData emptySubChunk(world::ChunkCoordinate coord, int subIndex) {
-			const glm::vec2			   chunkOrigin(world::sheetMeters({coord}));
-			BakedSubChunkCPUData	   subChunk;
-			subChunk.minX = chunkOrigin.x + static_cast<float>(subIndex % kSubChunkGridSize) * kSubChunkWorldSize;
-			subChunk.minY = chunkOrigin.y + static_cast<float>(subIndex / kSubChunkGridSize) * kSubChunkWorldSize;
+		BakedSubChunkCPUData emptySubChunk(int subIndex) {
+			BakedSubChunkCPUData subChunk;
+			subChunk.minX = static_cast<float>(subIndex % kSubChunkGridSize) * kSubChunkWorldSize;
+			subChunk.minY = static_cast<float>(subIndex / kSubChunkGridSize) * kSubChunkWorldSize;
 			subChunk.maxX = subChunk.minX + kSubChunkWorldSize;
 			subChunk.maxY = subChunk.minY + kSubChunkWorldSize;
 			return subChunk;
 		}
 
-		/// Transform one sub-region's entities into its world-space vertices
+		/// Transform one sub-region's entities into vertices measured from the corner of their chunk, at `chunkOrigin`
+		/// in the play frame the index is in until it hands out points (world-coordinates.md 13, step 16).
 		void bakeInto(
 			BakedMeshCPU&									bucket,
+			glm::vec2										chunkOrigin,
 			const std::vector<const assets::PlacedEntity*>& entities,
 			const TemplateLookup&							getTemplate,
 			TemplateHeights&								heights
@@ -70,7 +71,7 @@ namespace assets {
 				float worldHeight = heights.of(templateMesh) * entityScale;
 				bucket.maxEntityHeight = std::max(bucket.maxEntityHeight, worldHeight);
 
-				const InstanceTransform transform(entity->position, entity->rotation, entityScale);
+				const InstanceTransform transform(entity->position - chunkOrigin, entity->rotation, entityScale);
 				const bool				hasMeshColors = templateMesh->hasColors();
 
 				for (size_t i = 0; i < templateMesh->vertices.size(); ++i) {
@@ -115,7 +116,7 @@ namespace assets {
 
 		// Sub-chunk bounds (set even for empty sub-chunks so culling data is valid)
 		for (int subIndex = 0; subIndex < kSubChunkCount; ++subIndex) {
-			data.subChunks[subIndex] = emptySubChunk(coord, subIndex);
+			data.subChunks[subIndex] = emptySubChunk(subIndex);
 		}
 
 		// Bin entities by sub-chunk
@@ -124,10 +125,11 @@ namespace assets {
 			bins[subChunkIndexOf(coord, entity->position)].push_back(entity);
 		}
 
+		const glm::vec2 chunkOrigin(world::sheetMeters({coord}));
 		TemplateHeights heights;
 		for (int subIndex = 0; subIndex < kSubChunkCount; ++subIndex) {
 			auto& subChunk = data.subChunks[subIndex];
-			bakeInto(subChunk.floraMesh, bins[subIndex], getTemplate, heights);
+			bakeInto(subChunk.floraMesh, chunkOrigin, bins[subIndex], getTemplate, heights);
 			data.totalEntityCount += subChunk.floraMesh.entityCount;
 		}
 
@@ -140,14 +142,17 @@ namespace assets {
 		int subIndex,
 		const TemplateLookup& getTemplate
 	) {
-		BakedSubChunkCPUData subChunk = emptySubChunk(coord, subIndex);
+		BakedSubChunkCPUData subChunk = emptySubChunk(subIndex);
+		const glm::vec2		 chunkOrigin(world::sheetMeters({coord}));
 
 		// The rect query takes both edges; a static on a shared edge belongs to one sub-region only.
-		auto entities = index.queryRect(subChunk.minX, subChunk.minY, subChunk.maxX, subChunk.maxY);
+		auto entities = index.queryRect(
+			chunkOrigin.x + subChunk.minX, chunkOrigin.y + subChunk.minY, chunkOrigin.x + subChunk.maxX, chunkOrigin.y + subChunk.maxY
+		);
 		std::erase_if(entities, [&](const assets::PlacedEntity* entity) { return subChunkIndexOf(coord, entity->position) != subIndex; });
 
 		TemplateHeights heights;
-		bakeInto(subChunk.floraMesh, entities, getTemplate, heights);
+		bakeInto(subChunk.floraMesh, chunkOrigin, entities, getTemplate, heights);
 		return subChunk;
 	}
 
