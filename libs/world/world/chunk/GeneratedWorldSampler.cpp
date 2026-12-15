@@ -3,8 +3,11 @@
 namespace world {
 
 	GeneratedWorldSampler::GeneratedWorldSampler(std::shared_ptr<const worldgen::GeneratedWorld> world,
-	                                             double landingLatDeg, double landingLonDeg)
-		: sampler(world, landingLatDeg, landingLonDeg) {
+	                                             double landingLatDeg, double landingLonDeg, WorldGrid sheet)
+		: IWorldSampler(sheet),
+		  sampler(world, sheet.sheetMapping(world->derived.planetRadiusMeters, landingLatDeg, landingLonDeg)) {
+		const worldgen::SheetMapping mapping =
+			sheet.sheetMapping(world->derived.planetRadiusMeters, landingLatDeg, landingLonDeg);
 		// Build the river network only when the world carries drainage data, so
 		// older saves (pre-hydrology) degrade to no rivers rather than asserting.
 		// Must match RiverNetwork2D's constructor contract (it reads elevation and
@@ -15,7 +18,7 @@ namespace world {
 			static_cast<uint32_t>(worldgen::WorldField::FlowAccum) |
 			static_cast<uint32_t>(worldgen::WorldField::Downhill);
 		if ((world->validFields & kRiverFields) == kRiverFields) {
-			riverNetwork.emplace(world, landingLatDeg, landingLonDeg);
+			riverNetwork.emplace(world, mapping);
 		}
 
 		// Ponds additionally need precipitation + biome to weight placement.
@@ -24,7 +27,7 @@ namespace world {
 			static_cast<uint32_t>(worldgen::WorldField::Precipitation) |
 			static_cast<uint32_t>(worldgen::WorldField::Biome);
 		if ((world->validFields & kPondFields) == kPondFields) {
-			pondNetwork.emplace(world, landingLatDeg, landingLonDeg);
+			pondNetwork.emplace(world, mapping);
 		}
 	}
 
@@ -46,7 +49,7 @@ namespace world {
 		// Gather any river channels and ponds touching this chunk, padded by
 		// kRiverGatherMarginM beyond the chunk square (see its comment).
 		if (riverNetwork || pondNetwork) {
-			const glm::dvec2 origin = landingMeters({coord});
+			const glm::dvec2 origin = sheetMeters({coord});
 			const double minX = origin.x - kRiverGatherMarginM;
 			const double minY = origin.y - kRiverGatherMarginM;
 			const double maxX = origin.x +
@@ -61,12 +64,12 @@ namespace world {
 	}
 
 	float GeneratedWorldSampler::sampleElevation(const ChunkPlace& place) const {
-		const glm::dvec2 meters = landingMeters(place);
+		const glm::dvec2 meters = sheetMeters(place);
 		return sampler.elevationAt(meters.x, meters.y);
 	}
 
 	BiomeWeights GeneratedWorldSampler::sampleBiomeAt(const ChunkPlace& place) const {
-		const glm::dvec2 meters = landingMeters(place);
+		const glm::dvec2 meters = sheetMeters(place);
 		auto sample = sampler.sampleAt(meters.x, meters.y);
 		BiomeWeights weights;
 		for (uint32_t i = 0; i < sample.weightCount; ++i)

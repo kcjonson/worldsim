@@ -24,7 +24,7 @@ namespace world {
 	}
 
 	float MockWorldSampler::sampleElevation(ChunkPlace place) const {
-		const glm::dvec2 meters = landingMeters(place);
+		const glm::dvec2 meters = sheetMeters(place);
 		return elevationAt(static_cast<float>(meters.x), static_cast<float>(meters.y));
 	}
 
@@ -67,7 +67,7 @@ namespace world {
 	}
 
 	BiomeWeights MockWorldSampler::sampleBiomeAt(ChunkPlace place) const {
-		const glm::dvec2 meters = landingMeters(place);
+		const glm::dvec2 meters = sheetMeters(place);
 		const auto		 x = static_cast<float>(meters.x);
 		const auto		 y = static_cast<float>(meters.y);
 		auto tileX = static_cast<int32_t>(std::floor(x / kSphericalTileSize));

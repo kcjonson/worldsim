@@ -1,8 +1,12 @@
 // Pins what Quick Start generates in a few chunks, so a change meant to leave generation's output
 // alone (docs/technical/world-coordinates.md section 13, step 13) is held to it bit for bit: every
-// placed entity's def, position, turn, scale, tint, depth key, and traits, hashed per chunk. The
-// chunks hold a river, a pond, a lake shore, and dense forest. Skipped without the shipped planet
-// (WORLDSIM_PLANET names another .wsplanet), which CI does not have.
+// placed entity's def, position, turn, scale, tint, depth key, and traits, hashed per chunk, and
+// the water generation feeds placement: the river segments and ponds sampled for each chunk, every
+// double by its bits, and the terrain rings built from them, vertex by vertex with their shore
+// profiles. A nanometre's change in a river point, a pond centre, or the shore noise changes these
+// hashes where it would seldom move a tree. The chunks hold a river, ponds, a pond's rim, and
+// dense forest. Skipped without the shipped planet (WORLDSIM_PLANET names another .wsplanet), which
+// CI does not have, so a local run is the proof.
 
 #include "AsyncChunkProcessor.h"
 #include "BiomeProvisions.h"
@@ -11,8 +15,10 @@
 
 #include <assets/AssetRegistry.h>
 #include <test-support/RepoRoot.h>
+#include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/GeneratedWorldSampler.h>
+#include <world/chunk/TerrainPolygons.h>
 #include <worldgen/io/PlanetIO.h>
 #include <worldgen/sampling/LandingSite.h>
 
@@ -36,16 +42,21 @@ namespace {
 		const char*			   holds;
 		std::size_t			   entities;
 		std::uint64_t		   hash;
+		std::uint64_t		   waterHash;	// river segments and ponds sampled for the chunk
+		std::uint64_t		   terrainHash; // its terrain rings, nav rings, and thalwegs
 	};
 
-	// Recorded on main before generation went through WorldGrid. Placement reads its placed
-	// neighbours, so the chunks are placed one at a time in this order.
+	// Recorded on main before generation went through WorldGrid; the water and terrain hashes, and the
+	// last chunk, before rivers, ponds, and the terrain noise did. Chunks with no water in their
+	// square share the empty-rings terrain hash. Placement reads its placed neighbours, so the chunks
+	// are placed one at a time in this order.
 	const std::vector<PinnedChunk> kPinned = {
-		{{0, 0}, "the landing, by its river", 26420, 0xcfac898700590f02ULL},
-		{{2, 2}, "a wide reach of the river", 42402, 0x05dcf23bed87743dULL},
-		{{3, 1}, "a river meeting a pond in forest", 75556, 0x0bdefc2dbd901d44ULL},
-		{{5, 0}, "ponds in grassland", 147653, 0xb82391d97de0d946ULL},
-		{{-2, -2}, "dense forest, dry", 23472, 0xaff5a70a1a357398ULL},
+		{{0, 0}, "the landing, by its river", 26420, 0xcfac898700590f02ULL, 0xc051b1f59dc1fcd6ULL, 0xa0406dda17af4ab9ULL},
+		{{2, 2}, "a wide reach of the river", 42402, 0x05dcf23bed87743dULL, 0xbf50d315b9c6c7fdULL, 0x06d1af4856ef9a2bULL},
+		{{3, 1}, "a river meeting a pond in forest", 75556, 0x0bdefc2dbd901d44ULL, 0xc3254ecdad4662bcULL, 0x81d23fd7003c2305ULL},
+		{{5, 0}, "ponds in grassland", 147653, 0xb82391d97de0d946ULL, 0x073cb928be2cee15ULL, 0x81d23fd7003c2305ULL},
+		{{-2, -2}, "dense forest, dry", 23472, 0xaff5a70a1a357398ULL, 0x88201fb960ff6465ULL, 0x81d23fd7003c2305ULL},
+		{{4, 1}, "a pond's rim", 146726, 0xde180f447899bfd6ULL, 0x8734dd1cfba9f8daULL, 0x70ef0cce5a767f5eULL},
 	};
 
 	struct Hasher {
@@ -61,7 +72,12 @@ namespace {
 			const std::uint32_t bits = std::bit_cast<std::uint32_t>(number);
 			bytes(&bits, sizeof bits);
 		}
+		void add(double number) {
+			const std::uint64_t bits = std::bit_cast<std::uint64_t>(number);
+			bytes(&bits, sizeof bits);
+		}
 		void add(std::uint64_t number) { bytes(&number, sizeof number); }
+		void add(std::int64_t number) { bytes(&number, sizeof number); }
 		void add(const std::string& text) {
 			add(static_cast<std::uint64_t>(text.size()));
 			bytes(text.data(), text.size());
@@ -94,6 +110,64 @@ namespace {
 			hasher.add(static_cast<std::uint64_t>(entity.traits.ageClass));
 			hasher.add(static_cast<std::uint64_t>(entity.traits.variant));
 			hasher.add(static_cast<std::uint64_t>(entity.isTallOccluder));
+		}
+		return hasher.value;
+	}
+
+	std::uint64_t waterHashOf(const world::ChunkSampleResult& sample) {
+		Hasher hasher;
+		hasher.add(static_cast<std::uint64_t>(sample.riverSegments.size()));
+		for (const worldgen::RiverNetwork2D::Segment& segment : sample.riverSegments) {
+			for (const double number : {segment.x0, segment.y0, segment.x1, segment.y1, segment.s0, segment.s1}) {
+				hasher.add(number);
+			}
+			hasher.add(segment.halfWidth0);
+			hasher.add(segment.halfWidth1);
+		}
+		hasher.add(static_cast<std::uint64_t>(sample.pondBlobs.size()));
+		for (const worldgen::PondNetwork2D::Pond& pond : sample.pondBlobs) {
+			hasher.add(pond.cx);
+			hasher.add(pond.cy);
+			hasher.add(pond.radius);
+			hasher.add(pond.phaseA);
+			hasher.add(pond.phaseB);
+			hasher.add(static_cast<std::uint64_t>(pond.depth));
+		}
+		return hasher.value;
+	}
+
+	void addPoints(Hasher& hasher, const std::vector<geometry::Vec2i64>& points) {
+		hasher.add(static_cast<std::uint64_t>(points.size()));
+		for (const geometry::Vec2i64& point : points) {
+			hasher.add(static_cast<std::int64_t>(point.x));
+			hasher.add(static_cast<std::int64_t>(point.y));
+		}
+	}
+
+	void addRings(Hasher& hasher, const std::vector<world::TerrainRing>& rings) {
+		hasher.add(static_cast<std::uint64_t>(rings.size()));
+		for (const world::TerrainRing& ring : rings) {
+			addPoints(hasher, ring.ring);
+			for (const world::ShoreProfile& profile : ring.profiles) {
+				hasher.bytes(&profile, sizeof profile);
+			}
+			hasher.add(static_cast<std::uint64_t>(ring.kind));
+			hasher.add(static_cast<std::uint64_t>(ring.water));
+			hasher.add(static_cast<std::uint64_t>(ring.blocksMovement));
+			hasher.add(ring.meanHalfWidthM);
+		}
+	}
+
+	std::uint64_t terrainHashOf(const world::ChunkTerrainPolygons& polygons) {
+		Hasher hasher;
+		addRings(hasher, polygons.rings);
+		addRings(hasher, polygons.navRings);
+		hasher.add(static_cast<std::uint64_t>(polygons.thalwegs.size()));
+		for (const world::ThalwegPath& thalweg : polygons.thalwegs) {
+			addPoints(hasher, thalweg.points);
+			for (const float width : thalweg.halfWidthM) {
+				hasher.add(width);
+			}
 		}
 		return hasher.value;
 	}
@@ -155,6 +229,7 @@ TEST_F(QuickStartChunks, PlaceWhatTheyPlacedBefore) {
 	executor.initialize();
 	std::unordered_set<world::ChunkCoordinate> processed;
 	assets::AsyncChunkProcessor				   processor(executor, processed);
+	const world::GeneratedWorldSampler		   sampler(planet, landing.latDeg, landing.lonDeg);
 
 	for (const PinnedChunk& pinned : kPinned) {
 		const world::WorldPosition center = pinned.coord.center();
@@ -168,12 +243,17 @@ TEST_F(QuickStartChunks, PlaceWhatTheyPlacedBefore) {
 		ASSERT_NE(index, nullptr);
 		const std::vector<assets::PlacedEntity> entities = index->allEntities();
 		const std::uint64_t						hash = hashOf(entities);
+		const std::uint64_t						waterHash = waterHashOf(sampler.sampleChunk(pinned.coord));
+		const std::uint64_t						terrainHash = terrainHashOf(chunk->terrainPolygons());
 		std::printf(
-			"pinned chunk (%d, %d), %s: %zu entities, hash 0x%016llx\n", pinned.coord.x, pinned.coord.y, pinned.holds, entities.size(),
-			static_cast<unsigned long long>(hash)
+			"pinned chunk (%d, %d), %s: %zu entities, hash 0x%016llx, water 0x%016llx, terrain 0x%016llx\n", pinned.coord.x, pinned.coord.y,
+			pinned.holds, entities.size(), static_cast<unsigned long long>(hash), static_cast<unsigned long long>(waterHash),
+			static_cast<unsigned long long>(terrainHash)
 		);
 		EXPECT_EQ(entities.size(), pinned.entities) << pinned.holds;
 		EXPECT_EQ(hash, pinned.hash) << pinned.holds;
+		EXPECT_EQ(waterHash, pinned.waterHash) << pinned.holds;
+		EXPECT_EQ(terrainHash, pinned.terrainHash) << pinned.holds;
 	}
 }
 

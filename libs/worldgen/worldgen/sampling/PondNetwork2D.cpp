@@ -3,6 +3,7 @@
 #include "worldgen/data/Biome.h"
 #include "worldgen/data/WorldData.h"
 #include "worldgen/grid/SphereGrid.h"
+#include "worldgen/grid/WrappedLattice.h"
 
 #include <math/DeterministicMath.h>
 #include <utils/WorldHash.h>
@@ -23,7 +24,6 @@ constexpr double kPi = 3.14159265358979323846;
 // Pond lattice: cells ~380 m on a side (~3-4 cells per 512 m chunk), each of which
 // deterministically maybe-spawns one pond. Cell size + the spawn probabilities
 // below set the ~0-2 ponds-per-chunk density (wet biomes denser, deserts ~none).
-constexpr double kCellMeters = 380.0;
 constexpr double kJitterFrac = 0.34; // pond center jitter within its cell
 
 constexpr double  kRadiusMin = 6.0;  // base radius band (meters)
@@ -49,6 +49,12 @@ constexpr double kOasisRampMeters  = 4000.0;
 // any km-scale oasis threshold; a small cap bounds the worst-case cost in large
 // waterless regions without changing the outcome.
 constexpr int    kMaxWaterRings    = 8;
+
+constexpr double kNanometersPerMeter = 1e9;
+
+int64_t toNanometers(double meters) {
+    return static_cast<int64_t>(std::llround(meters * kNanometersPerMeter));
+}
 
 constexpr uint64_t kPondSalt = 0x9E3779B97F4A7C15ull; // distinct from the river seed space
 
@@ -120,8 +126,15 @@ struct PondWaterSearch {
 
 PondNetwork2D::PondNetwork2D(std::shared_ptr<const GeneratedWorld> generatedWorld,
                              double landingLatDeg, double landingLonDeg)
+    : PondNetwork2D(generatedWorld,
+                    SheetMapping::landingLaid(generatedWorld->derived.planetRadiusMeters, landingLatDeg, landingLonDeg)) {}
+
+PondNetwork2D::PondNetwork2D(std::shared_ptr<const GeneratedWorld> generatedWorld, SheetMapping sheetMapping)
     : world(std::move(generatedWorld)),
-      projection(world->derived.planetRadiusMeters, landingLatDeg, landingLonDeg),
+      mapping(sheetMapping),
+      cellsAround(sheetMapping.wraps() ? wrappedLatticeCount(toNanometers(sheetMapping.widthMeters()),
+                                                             toNanometers(kCellMeters), 1)
+                                       : 0),
       seaLevelMeters(world->seaLevelMeters) {
     constexpr uint32_t kRequiredFields =
         static_cast<uint32_t>(WorldField::Elevation) |
@@ -135,7 +148,7 @@ PondNetwork2D::PondNetwork2D(std::shared_ptr<const GeneratedWorld> generatedWorl
 }
 
 TileId PondNetwork2D::tileAt(double xMeters, double yMeters) const {
-    return world->grid->fromUnitVector(projection.worldToUnitVector(xMeters, yMeters));
+    return world->grid->fromUnitVector(mapping.toUnitVector(xMeters, yMeters));
 }
 
 bool PondNetwork2D::isWaterTile(TileId t) const {
@@ -181,17 +194,26 @@ double PondNetwork2D::nearestWaterMeters(TileId from, PondWaterSearch& scratch) 
     return planetRadius; // none within cap: ~1 radian, definitively far (saturates the ramp)
 }
 
-bool PondNetwork2D::cellPond(long i, long j, Pond& out, PondWaterSearch& scratch) const {
+bool PondNetwork2D::cellPond(long i, long j, double cellWestMeters, double cellEastMeters, Pond& out,
+                             PondWaterSearch& scratch) const {
     const uint64_t h = foundation::hashCombine(
         foundation::hashCombine(world->params.seed ^ kPondSalt, static_cast<uint64_t>(i)),
         static_cast<uint64_t>(j));
 
     const double jx = (hashUnit(foundation::hashCombine(h, 0x11)) - 0.5) * 2.0 * kJitterFrac;
     const double jy = (hashUnit(foundation::hashCombine(h, 0x12)) - 0.5) * 2.0 * kJitterFrac;
-    const double cx = (static_cast<double>(i) + 0.5 + jx) * kCellMeters;
     const double cy = (static_cast<double>(j) + 0.5 + jy) * kCellMeters;
+    double cx = 0.0;
+    double sheetX = 0.0;
+    if (cellsAround == 0) {
+        cx = (static_cast<double>(i) + 0.5 + jx) * kCellMeters;
+        sheetX = cx;
+    } else {
+        cx = (0.5 + jx) * cellEastMeters;
+        sheetX = cellWestMeters + cx;
+    }
 
-    const TileId t = tileAt(cx, cy);
+    const TileId t = tileAt(sheetX, cy);
     if (isWaterTile(t)) return false; // don't drop a pond inside the sea/lake/river
 
     const Biome  biome = static_cast<Biome>(world->data.biome[t]);
@@ -238,10 +260,43 @@ void PondNetwork2D::gatherPonds(double minX, double minY, double maxX, double ma
     const long j1 = static_cast<long>(std::floor((maxY + maxFootprint) / kCellMeters));
 
     PondWaterSearch scratch;
+    if (cellsAround != 0) {
+        gatherWrapped(minX, minY, maxX, maxY, j0, j1, out, scratch);
+        return;
+    }
     for (long j = j0; j <= j1; ++j) {
         for (long i = i0; i <= i1; ++i) {
             Pond p;
-            if (!cellPond(i, j, p, scratch)) continue;
+            if (!cellPond(i, j, 0.0, 0.0, p, scratch)) continue;
+            const double pr = static_cast<double>(p.radius) * (1.0 + kRimAmp);
+            if (p.cx + pr < minX || p.cx - pr > maxX || p.cy + pr < minY || p.cy - pr > maxY) continue;
+            out.push_back(p);
+        }
+    }
+}
+
+void PondNetwork2D::gatherWrapped(double minX, double minY, double maxX, double maxY, long j0, long j1,
+                                  std::vector<Pond>& out, PondWaterSearch& scratch) const {
+    const double  maxFootprint = kRadiusMax * (1.0 + kRimAmp) + 1.0;
+    const double  width = mapping.widthMeters();
+    const int64_t widthNm = toNanometers(width);
+    const double  around = static_cast<double>(cellsAround);
+    // The range only bounds the search; the cull below decides which ponds a box keeps.
+    const long i0 = static_cast<long>(std::floor((minX - maxFootprint) * around / width));
+    const long i1 = static_cast<long>(std::floor((maxX + maxFootprint) * around / width));
+    auto cellWestNm = [&](int64_t cell) { return multiplyDivide(cell, widthNm, cellsAround).quotient; };
+    for (long j = j0; j <= j1; ++j) {
+        for (long i = i0; i <= i1; ++i) {
+            const int64_t lap = (i >= 0 ? i : i - (cellsAround - 1)) / cellsAround;
+            const int64_t cell = i - lap * cellsAround;
+            const int64_t westNm = cellWestNm(cell);
+            const double  cellEast = static_cast<double>(cellWestNm(cell + 1) - westNm) / kNanometersPerMeter;
+            Pond p;
+            if (!cellPond(static_cast<long>(cell), j, static_cast<double>(westNm) / kNanometersPerMeter, cellEast, p,
+                          scratch)) {
+                continue;
+            }
+            p.cx += static_cast<double>(lap * widthNm + westNm) / kNanometersPerMeter;
             const double pr = static_cast<double>(p.radius) * (1.0 + kRimAmp);
             if (p.cx + pr < minX || p.cx - pr > maxX || p.cy + pr < minY || p.cy - pr > maxY) continue;
             out.push_back(p);
