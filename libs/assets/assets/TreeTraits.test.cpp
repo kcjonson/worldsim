@@ -94,6 +94,37 @@ namespace assets {
 		EXPECT_GT(static_cast<double>(thicketSaplings) / thicketTrees, def.ageClasses[0].weight + 0.1);
 	}
 
+	// On the smallest wrapping sheet the planet form draws from the wrapped decimetre cell, so a point
+	// a sheet width east is the same tree, and the age mix still hits the weights.
+	TEST(TreeTraits, OnAWrappingSheetTraitsFollowTheWrappedCellAndHoldTheMix) {
+		const world::WorldGrid		 sheet = world::WorldGrid::wrappingSheet(256, 16);
+		const world::WorldGrid::Scope scope(sheet);
+		const AssetDefinition		 def = agedTree();
+
+		const world::WorldPoint westOfSeam(world::ChunkCoordinate{-1, 0}, {511.95, 3.0});
+		const world::WorldPoint eastOfSeam(world::ChunkCoordinate{0, 0}, {0.05, 3.0});
+		EXPECT_EQ(traitCell(sheet, westOfSeam), (TraitCell{.x = 256 * 5120 - 1, .y = 30}));
+		EXPECT_EQ(traitCell(sheet, eastOfSeam), (TraitCell{.x = 0, .y = 30}));
+		EXPECT_EQ(traitCell(sheet, world::WorldPoint(world::ChunkCoordinate{255, 0}, {511.95, 3.0})), traitCell(sheet, westOfSeam));
+
+		std::mt19937						   rng(7);
+		std::uniform_int_distribution<int32_t> column(0, 255);
+		std::uniform_int_distribution<int32_t> row(-16, 15);
+		std::uniform_real_distribution<double> inside(0.0, 512.0);
+		std::array<int, 3>					   ages{};
+		constexpr int						   kTrees = 10000;
+		for (int i = 0; i < kTrees; ++i) {
+			const world::WorldPoint point(world::ChunkCoordinate{column(rng), row(rng)}, {inside(rng), inside(rng)});
+			const TreeTraits		traits = computeTreeTraits(def, sheet, point, kSeed);
+			ASSERT_LT(traits.ageClass, 3);
+			ASSERT_LT(traits.variant, def.ageClasses[traits.ageClass].variants);
+			++ages[traits.ageClass];
+		}
+		for (size_t i = 0; i < ages.size(); ++i) {
+			EXPECT_NEAR(static_cast<double>(ages[i]) / kTrees, def.ageClasses[i].weight, 0.03) << def.ageClasses[i].name;
+		}
+	}
+
 	TEST(TreeTraits, DefWithoutAgeClassesHasOneClassOfItsVariants) {
 		AssetDefinition def;
 		def.defName = "Flora_TestPlain";
