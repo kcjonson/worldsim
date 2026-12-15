@@ -1,5 +1,6 @@
 #include "UseRoom.h"
 
+#include "../EntityPosition.h"
 #include "NavigationSystem.h"
 #include "PlayerVisibilitySystem.h"
 
@@ -98,10 +99,13 @@ namespace ecs {
 		return best;
 	}
 
-	std::optional<glm::vec2> routeEndAt(const NavigationSystem& navigation, const PlacedItemIndex::Entry* usedItem, glm::vec2 from,
-										geometry::nav::ComponentLabel his, float radius, glm::vec2 target) {
+	std::optional<world::WorldPoint> routeEndAt(const NavigationSystem& navigation, const PlacedItemIndex::Entry* usedItem, world::WorldPoint from,
+												geometry::nav::ComponentLabel his, float radius, world::WorldPoint target) {
 		if (usedItem != nullptr) {
-			return his != geometry::nav::kNoComponent ? standPointIn(navigation, usedItem->standing, from, his) : std::nullopt;
+			// A standing region is in the play frame until placed items hold points (world coordinates step 5).
+			const std::optional<glm::vec2> stand =
+				his != geometry::nav::kNoComponent ? standPointIn(navigation, usedItem->standing, playFrameMeters(from), his) : std::nullopt;
+			return stand.has_value() ? std::optional<world::WorldPoint>(playFramePoint(*stand)) : std::nullopt;
 		}
 		if (his == geometry::nav::kNoComponent) {
 			return std::nullopt;
@@ -111,7 +115,7 @@ namespace ecs {
 		if ((label != geometry::nav::kNoComponent && label != his) || !navigation.isOnMesh(target)) {
 			return std::nullopt;
 		}
-		const std::optional<glm::vec2> stand = navigation.standPointsBeside(target, from, radius).nearest();
+		const std::optional<world::WorldPoint> stand = navigation.standPointsBeside(target, from, radius).nearest();
 		return stand.has_value() && navigation.componentAt(*stand) == his ? stand : std::nullopt;
 	}
 

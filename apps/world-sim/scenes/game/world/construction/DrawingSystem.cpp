@@ -285,7 +285,16 @@ namespace world_sim {
 				return true;
 			}
 		}
-		return navigation_->isPointBuildableOnceCleared(playMeters(p));
+		return navigation_->isPointBuildableOnceCleared(frame_.point(p));
+	}
+
+	std::vector<world::WorldPoint> DrawingSystem::worldPoints(const std::vector<cedar::Vec2>& frameMeters) const {
+		std::vector<world::WorldPoint> points;
+		points.reserve(frameMeters.size());
+		for (const cedar::Vec2 point : frameMeters) {
+			points.push_back(frame_.point(point));
+		}
+		return points;
 	}
 
 	glm::vec2 DrawingSystem::playMeters(cedar::Vec2 frameMeters) const {
@@ -330,7 +339,7 @@ namespace world_sim {
 	}
 
 	bool DrawingSystem::footprintBuildable(const std::vector<cedar::Vec2>& pts) const {
-		return navigation_ == nullptr || navigation_->isAreaBuildableOnceCleared(playMeters(pts));
+		return navigation_ == nullptr || navigation_->isAreaBuildableOnceCleared(worldPoints(pts));
 	}
 
 	std::string DrawingSystem::placementRefusal(const std::vector<cedar::Vec2>& footprint) const {
@@ -342,7 +351,7 @@ namespace world_sim {
 			return "the area is unexplored";
 		}
 		if (navigation_ != nullptr &&
-			!(wall ? navigation_->isLineBuildableOnceCleared(playMeters(footprint)) : footprintBuildable(footprint))) {
+			!(wall ? navigation_->isLineBuildableOnceCleared(worldPoints(footprint)) : footprintBuildable(footprint))) {
 			return "not on buildable ground";
 		}
 		return {};

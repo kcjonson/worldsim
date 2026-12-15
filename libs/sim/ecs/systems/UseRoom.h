@@ -10,6 +10,7 @@
 #include "../PlacedItemIndex.h"
 
 #include <nav/MeshComponents.h>
+#include <world/coordinates/WorldPoint.h>
 
 #include <glm/vec2.hpp>
 
@@ -59,7 +60,8 @@ namespace ecs {
 	/// component; for anything else on meshed ground, the stand point beside it (NavigationSystem::standPointsBeside: where
 	/// his disc fits by floor against a wall, beside a placed obstacle, either side of a built wall) when that is on his
 	/// component. nullopt: no known way, or nowhere to stand. The AI's and the query evaluator's one answer.
-	[[nodiscard]] std::optional<glm::vec2> routeEndAt(const NavigationSystem& navigation, const PlacedItemIndex::Entry* usedItem, glm::vec2 from,
-													  geometry::nav::ComponentLabel his, float radius, glm::vec2 target);
+	[[nodiscard]] std::optional<world::WorldPoint> routeEndAt(const NavigationSystem& navigation, const PlacedItemIndex::Entry* usedItem,
+															  world::WorldPoint from, geometry::nav::ComponentLabel his, float radius,
+															  world::WorldPoint target);
 
 } // namespace ecs
