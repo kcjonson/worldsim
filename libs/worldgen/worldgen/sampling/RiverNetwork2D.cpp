@@ -166,8 +166,12 @@ float RiverNetwork2D::channelWidthMeters(float flowAccum) {
 
 RiverNetwork2D::RiverNetwork2D(std::shared_ptr<const GeneratedWorld> generatedWorld,
                                double landingLatDeg, double landingLonDeg)
+    : RiverNetwork2D(generatedWorld,
+                     SheetMapping::landingLaid(generatedWorld->derived.planetRadiusMeters, landingLatDeg, landingLonDeg)) {}
+
+RiverNetwork2D::RiverNetwork2D(std::shared_ptr<const GeneratedWorld> generatedWorld, SheetMapping sheetMapping)
     : world(std::move(generatedWorld)),
-      projection(world->derived.planetRadiusMeters, landingLatDeg, landingLonDeg),
+      mapping(sheetMapping),
       seaLevelMeters(world->seaLevelMeters) {
     constexpr uint32_t kRequiredFields =
         static_cast<uint32_t>(WorldField::Elevation) |
@@ -182,7 +186,7 @@ WorldPos2d RiverNetwork2D::projectTile(TileId t) const {
     double latDeg = 0.0;
     double lonDeg = 0.0;
     world->grid->latLonOf(t, latDeg, lonDeg);
-    return projection.latLonToWorld({latDeg, lonDeg});
+    return mapping.toSheet({latDeg, lonDeg});
 }
 
 bool RiverNetwork2D::isOceanTile(TileId t) const {
@@ -219,13 +223,14 @@ void RiverNetwork2D::collectRiverTiles(double minX, double minY, double maxX, do
     const SphereGrid& grid = *world->grid;
     const double cx = 0.5 * (minX + maxX);
     const double cy = 0.5 * (minY + maxY);
-    const TileId seed = grid.fromUnitVector(projection.worldToUnitVector(cx, cy));
+    const TileId seed = grid.fromUnitVector(mapping.toUnitVector(cx, cy));
 
     // A segment whose straight axis lies outside the box can still sweep/meander
     // into it; include the worst-case lateral excursion in the reach.
-    const double reach =
-        grid.tileWidthMeters(seed, world->derived.planetRadiusMeters) * kReachTileFactor +
-        kMeanderAmpCap + kFeederLenMax + static_cast<double>(kMaxWidth);
+    // The tile step is a globe length added to sheet lengths, so it alone takes the local scale.
+    double tileReach = grid.tileWidthMeters(seed, world->derived.planetRadiusMeters) * kReachTileFactor;
+    if (mapping.wraps()) tileReach *= mapping.localScale(cy);
+    const double reach = tileReach + kMeanderAmpCap + kFeederLenMax + static_cast<double>(kMaxWidth);
     const double exMinX = minX - reach;
     const double exMinY = minY - reach;
     const double exMaxX = maxX + reach;
@@ -240,7 +245,8 @@ void RiverNetwork2D::collectRiverTiles(double minX, double minY, double maxX, do
         const TileId t = stack.back();
         stack.pop_back();
 
-        const WorldPos2d p = projectTile(t);
+        WorldPos2d p = projectTile(t);
+        if (mapping.wraps()) p.x = cx + mapping.wrapEast(p.x - cx);
         const bool inside = p.x >= exMinX && p.x <= exMaxX && p.y >= exMinY && p.y <= exMaxY;
         if (!inside) continue;  // visited (so never re-queued) but do not expand past the box
 
@@ -262,8 +268,37 @@ void RiverNetwork2D::emitSegment(TileId tile, double minX, double minY, double m
     const TileId down = downstreamTile(tile);
     if (down == kInvalidTile) return;  // endorheic sink; basin fill (lake biome) covers it
 
-    const WorldPos2d pa = projectTile(tile);
-    const WorldPos2d pb = projectTile(down);
+    WorldPos2d pa = projectTile(tile);
+    WorldPos2d pb = projectTile(down);
+    // On a sheet that wraps the segment is worked out relative to the whole metre at its upstream
+    // tile, the box is taken into that frame, and the points are shifted back out by whole metres.
+    // The landing-laid sheet works in its own frame, as it always has.
+    double shiftX = 0.0;
+    double shiftY = 0.0;
+    if (mapping.wraps()) {
+        const double anchorX = std::floor(pa.x);
+        const double anchorY = std::floor(pa.y);
+        const double boxCenterX = 0.5 * (minX + maxX);
+        const double width = mapping.widthMeters();
+        shiftX = anchorX + width * std::floor((boxCenterX - anchorX) / width + 0.5);
+        shiftY = anchorY;
+        pb = {(pa.x - anchorX) + mapping.wrapEast(pb.x - pa.x), pb.y - anchorY};
+        pa = {pa.x - anchorX, pa.y - anchorY};
+        minX -= shiftX;
+        maxX -= shiftX;
+        minY -= shiftY;
+        maxY -= shiftY;
+    }
+    const bool shifted = mapping.wraps();
+    auto emit = [&](Segment segment) {
+        if (shifted) {
+            segment.x0 += shiftX;
+            segment.x1 += shiftX;
+            segment.y0 += shiftY;
+            segment.y1 += shiftY;
+        }
+        out.push_back(segment);
+    };
     const double dx = pb.x - pa.x;
     const double dy = pb.y - pa.y;
     const double length = foundation::det_math::sqrt(dx * dx + dy * dy);
@@ -353,7 +388,7 @@ void RiverNetwork2D::emitSegment(TileId tile, double minX, double minY, double m
                 const double pad = static_cast<double>(std::max(prevHW, hw));
                 if (std::max(prevX, cx) + pad >= minX && std::min(prevX, cx) - pad <= maxX &&
                     std::max(prevY, cy) + pad >= minY && std::min(prevY, cy) - pad <= maxY) {
-                    out.push_back({prevX, prevY, cx, cy, prevHW, hw, prevS, s});
+                    emit({prevX, prevY, cx, cy, prevHW, hw, prevS, s});
                 }
             }
             prevX = cx;
@@ -417,7 +452,7 @@ void RiverNetwork2D::emitSegment(TileId tile, double minX, double minY, double m
                 // toward the spring), (x1,y1) the previous one (a step closer to the
                 // confluence with the parent), matching the trunk's upstream ->
                 // downstream orientation (Segment's contract, RiverNetwork2D.h).
-                out.push_back({fx, fy, pfx, pfy, fhw, pfh, len - along, len - pAlong});
+                emit({fx, fy, pfx, pfy, fhw, pfh, len - along, len - pAlong});
             }
             pfx = fx;
             pfy = fy;
