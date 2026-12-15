@@ -27,9 +27,7 @@ uniform float u_metersPerPixel;     // one screen pixel in world meters at this 
 // ============================================================================
 
 uniform float u_wobbleAmp;
-uniform float u_wobbleWavelength;
 uniform float u_alongAmp;
-uniform float u_alongWavelength;
 uniform float u_drySandW;
 uniform float u_wetSandW;
 uniform float u_mudW;
@@ -48,18 +46,13 @@ uniform float u_slopeMin;
 uniform float u_midAt;
 uniform float u_bedOpacity;
 uniform float u_bedFade;
-uniform float u_patchWavelength;
 uniform float u_patchAmp;
 uniform float u_barT0;
 uniform float u_barT1;
 uniform float u_weedT0;
 uniform float u_weedT1;
 uniform float u_shimmerAmp;
-uniform float u_shimmerFreq;
-uniform float u_shimmerDrift;
 uniform float u_foamW;
-uniform float u_foamWavelength;
-uniform float u_foamDrift;
 
 uniform float u_thalwegInner;
 uniform float u_thalwegOuter;
@@ -104,8 +97,23 @@ const int kWaterKindWetland = 2;
 // NOISE
 // ============================================================================
 
-// Integer lattice hash: stays well distributed at world coordinates in the tens
-// of kilometers, where a sin() hash collapses to float noise.
+// Each noise's lattice from the CPU (TileNoiseLattices.h, world-coordinates.md
+// section 8), octaves in the order of WaterNoise: wobble 0-2, along 3-4, streak 5-6,
+// patch 7-9, shimmer 10-11, foam 12-13. An octave's cell origin is where the chunk's
+// corner falls on it, drift included, and the shader steps in floats from there.
+uniform ivec4 u_waterNoiseCell[14];		// xy the octave's cell at the chunk's corner, zw its step once round a wrapping sheet (0 none)
+uniform vec2  u_waterNoiseFraction[14];	// how far into that cell
+uniform vec2  u_waterNoiseCellsPerMeter[6]; // east, north
+
+const int kWaterWobble	= 0;
+const int kWaterAlong	= 1;
+const int kWaterStreak	= 2;
+const int kWaterPatch	= 3;
+const int kWaterShimmer = 4;
+const int kWaterFoam	= 5;
+const int kWaterFirstOctave[6] = int[6](0, 3, 5, 7, 10, 12);
+
+// Integer lattice hash: stays well distributed however large the cell.
 float waterHash(ivec2 cell, uint seed) {
 	uvec2 q = uvec2(cell) * uvec2(1597334673u, 3812015801u);
 	uint  n = (q.x ^ q.y ^ seed) * 1597334673u;
@@ -115,27 +123,39 @@ float waterHash(ivec2 cell, uint seed) {
 	return float(n >> 8u) * (1.0 / 16777216.0);
 }
 
-// Value noise in [-1, 1].
-float waterValueNoise(vec2 p, uint seed) {
+// A cell taken round a wrapping sheet, from within one step either side: its column
+// is kept in 0 up to the step's. A step of zero doesn't wrap.
+ivec2 waterWrapCell(ivec2 cell, ivec2 around) {
+	if (around.x == 0) {
+		return cell;
+	}
+	return cell.x >= around.x ? cell - around : (cell.x < 0 ? cell + around : cell);
+}
+
+// Value noise in [-1, 1] at `p` cells from `origin`'s corner.
+float waterValueNoise(ivec4 origin, vec2 p, uint seed) {
 	vec2  i = floor(p);
 	vec2  f = p - i;
-	ivec2 c = ivec2(i);
+	ivec2 c = origin.xy + ivec2(i);
 	vec2  u = f * f * (3.0 - 2.0 * f);
-	float a = waterHash(c, seed);
-	float b = waterHash(c + ivec2(1, 0), seed);
-	float e = waterHash(c + ivec2(0, 1), seed);
-	float g = waterHash(c + ivec2(1, 1), seed);
+	float a = waterHash(waterWrapCell(c, origin.zw), seed);
+	float b = waterHash(waterWrapCell(c + ivec2(1, 0), origin.zw), seed);
+	float e = waterHash(waterWrapCell(c + ivec2(0, 1), origin.zw), seed);
+	float g = waterHash(waterWrapCell(c + ivec2(1, 1), origin.zw), seed);
 	return mix(mix(a, b, u.x), mix(e, g, u.x), u.y) * 2.0 - 1.0;
 }
 
-// fBm in [-1, 1]; each octave rotated so the lattice never lines up.
-float waterFbm(vec2 p, int octaves, uint seed) {
+// fBm in [-1, 1] of noise `noise` at chunk-local `local`; each octave turned so the
+// lattice never lines up. The chunk's corner and the drift are in the CPU's origins.
+float waterFbm(int noise, vec2 local, int octaves, uint seed) {
 	const mat2 kRot = mat2(0.8, 0.6, -0.6, 0.8);
-	float sum = 0.0;
-	float amp = 0.5;
-	float norm = 0.0;
+	int	  first = kWaterFirstOctave[noise];
+	vec2  p		= local * u_waterNoiseCellsPerMeter[noise];
+	float sum	= 0.0;
+	float amp	= 0.5;
+	float norm	= 0.0;
 	for (int i = 0; i < octaves; ++i) {
-		sum += amp * waterValueNoise(p, seed + uint(i) * 101u);
+		sum += amp * waterValueNoise(u_waterNoiseCell[first + i], u_waterNoiseFraction[first + i] + p, seed + uint(i) * 101u);
 		norm += amp;
 		p = kRot * p * 2.0;
 		amp *= 0.5;
@@ -264,7 +284,7 @@ WaterPixel dryPixel() {
 	return WaterPixel(false, TerrainSdf(1.0e9, kNoThalweg, kWaterKindOcean), 1.0e9, 0.0);
 }
 
-WaterPixel waterPixel(vec2 local, vec2 world) {
+WaterPixel waterPixel(vec2 local) {
 	WaterPixel p;
 	p.sdf	= sampleSdf(local);
 	float aa = u_metersPerPixel;
@@ -282,7 +302,7 @@ WaterPixel waterPixel(vec2 local, vec2 world) {
 	// Wobble the distance itself, under a texel, so the line never reads as a vector
 	// outline. Far zoom (a pixel spans more than a band) leaves the fine effects out.
 	if (aa <= u_lodBandM) {
-		p.d += u_wobbleAmp * waterFbm(world / u_wobbleWavelength, 3, kSeedWobble);
+		p.d += u_wobbleAmp * waterFbm(kWaterWobble, local, 3, kSeedWobble);
 	}
 	p.water = 1.0 - smoothstep(-0.5 * aa, 0.5 * aa, p.d);
 	return p;
@@ -290,7 +310,7 @@ WaterPixel waterPixel(vec2 local, vec2 world) {
 
 /// Shore bands and water over `ground` (unused where p.water is 1), for a pixel
 /// whose p.shore is set.
-vec3 shadeWater(WaterPixel p, vec3 ground, vec2 local, vec2 world) {
+vec3 shadeWater(WaterPixel p, vec3 ground, vec2 local) {
 	TerrainSdf sdf	 = p.sdf;
 	float	   aa	 = u_metersPerPixel;
 	bool	   fine	 = aa <= u_lodBandM;
@@ -310,7 +330,7 @@ vec3 shadeWater(WaterPixel p, vec3 ground, vec2 local, vec2 world) {
 	}
 	float wGrass  = max(1.0 - wSand - wMud, 0.0);
 	float gentle  = 1.0 - slope;
-	float along	  = 1.0 + u_alongAmp * waterFbm(world / u_alongWavelength, 2, kSeedAlong);
+	float along	  = 1.0 + u_alongAmp * waterFbm(kWaterAlong, local, 2, kSeedAlong);
 	float mudGain = wetland ? u_wetlandMudGain : 1.0;
 
 	// Waterline stroke on both sides: wider and darker on steep shores, almost
@@ -351,7 +371,7 @@ vec3 shadeWater(WaterPixel p, vec3 ground, vec2 local, vec2 world) {
 				float riffle = smoothstep(1.1, 1.3, fr.ratio) * (1.0 - bend) * fr.coverage;
 				float pool	 = (1.0 - smoothstep(0.8, 0.95, fr.ratio)) * bend * fr.coverage;
 				float lambda = kArcWrapM / max(1.0, floor(kArcWrapM / u_riffleWavelength + 0.5));
-				float phase	 = (fr.s - u_time * u_flowSpeed) * (kTau / lambda) + waterFbm(world * 0.5, 2, kSeedStreak) * 2.0;
+				float phase	 = (fr.s - u_time * u_flowSpeed) * (kTau / lambda) + waterFbm(kWaterStreak, local, 2, kSeedStreak) * 2.0;
 				float streak = 0.5 + 0.5 * sin(phase);
 				w			 = mix(w, u_riffleLight, riffle * streak * u_riffleAmp * (1.0 - channel));
 				w			 = mix(w, u_waterDeep, pool * u_poolAmp);
@@ -359,11 +379,11 @@ vec3 shadeWater(WaterPixel p, vec3 ground, vec2 local, vec2 world) {
 		}
 
 		// Sandbars and weed beds, gated by depth so they never touch the shore bands.
-		float v		= waterFbm(world / u_patchWavelength, 3, kSeedPatch);
+		float v		= waterFbm(kWaterPatch, local, 3, kSeedPatch);
 		float depth = smoothstep(0.3, 0.5, t);
 		w			= mix(w, u_barColor, smoothstep(u_barT0, u_barT1, v) * depth * u_patchAmp);
 		w			= mix(w, u_weedColor, smoothstep(u_weedT0, u_weedT1, -v) * depth * u_patchAmp);
-		w += u_shimmerAmp * waterFbm(world * u_shimmerFreq + u_time * u_shimmerDrift * vec2(1.0, 0.6), 2, kSeedShimmer);
+		w += u_shimmerAmp * waterFbm(kWaterShimmer, local, 2, kSeedShimmer);
 	}
 
 	// Foam only on exposed ocean shore, in a thin band on the water side; the noise
@@ -371,7 +391,7 @@ vec3 shadeWater(WaterPixel p, vec3 ground, vec2 local, vec2 world) {
 	float foamDraw = max(u_foamW, aa);
 	float foamBand = exposure * isOcean * smoothstep(-foamDraw, 0.0, d) * (u_foamW / foamDraw);
 	if (foamBand > 0.0) {
-		float foamNoise = 0.5 + 0.5 * waterFbm(world / u_foamWavelength + u_time * u_foamDrift, 2, kSeedFoam);
+		float foamNoise = 0.5 + 0.5 * waterFbm(kWaterFoam, local, 2, kSeedFoam);
 		w				= mix(w, u_foam, foamBand * smoothstep(0.2, 0.6, foamNoise));
 	}
 
