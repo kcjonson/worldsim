@@ -3726,6 +3726,54 @@ TEST_F(NavigationSystemTest, RecoverySnapClearsWallCollisionBand) {
 	EXPECT_LT(std::abs(nearWall.y), kClearance) << "test setup: the input point should start inside the band";
 }
 
+// The queries' point forms answer as their float forms do, over a room with a door, a heavy wall, and
+// the ground round them, sampled where a point's float and its millimetres agree exactly.
+TEST_F(NavigationSystemTest, PointFormsAnswerAsTheFloatForms) {
+	ConstructionWorld cw;
+	const SegmentId	  south = buildRoom(cw, /*withOpening=*/false, /*pathableOpening=*/false);
+	ASSERT_NE(cw.addOpening(south, 0.5F, "Door", "Wood", "Regular"), kInvalidOpening);
+	buildWall(cw, {0, -6000}, {4000, -6000});
+	World			  world;
+	world.registerSystem<TimeSystem>(testPlanetClock());
+	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
+	wireArea(world, sys);
+	sys.setConstructionWorld(&cw);
+	settle(sys);
+	ASSERT_TRUE(sys.hasMesh()) << "navmesh never built";
+
+	const auto pointOf = [](const std::optional<glm::vec2>& meters) {
+		return meters.has_value() ? std::optional<world::WorldPoint>(playFramePoint(*meters)) : std::nullopt;
+	};
+	const glm::vec2 from{2.0F, -3.0F};
+	int			   onMesh = 0;
+	for (float y = -9.0F; y <= 5.0F; y += 0.5F) {
+		for (float x = -4.0F; x <= 8.0F; x += 0.5F) {
+			const glm::vec2			p{x, y};
+			const world::WorldPoint point = playFramePoint(p);
+			SCOPED_TRACE(::testing::Message() << x << ", " << y);
+			ASSERT_EQ(sys.inSimArea(point), sys.inSimArea(p));
+			ASSERT_EQ(sys.isOnMesh(point), sys.isOnMesh(p));
+			ASSERT_EQ(sys.componentAt(point), sys.componentAt(p));
+			ASSERT_EQ(sys.isPointBuildableOnceCleared(point), sys.isPointBuildableOnceCleared(p));
+			ASSERT_EQ(sys.nearestPathablePoint(point), pointOf(sys.nearestPathablePoint(p)));
+			ASSERT_EQ(sys.nearestPathablePoint(point, kAgentRadius), pointOf(sys.nearestPathablePoint(p, kAgentRadius)));
+			const StandPoints	   stands	   = sys.standPointsBeside(p, from, kAgentRadius);
+			const WorldStandPoints worldStands = sys.standPointsBeside(point, playFramePoint(from), kAgentRadius);
+			ASSERT_EQ(worldStands.size(), stands.size());
+			for (std::size_t index = 0; index < stands.size(); ++index) {
+				ASSERT_EQ(worldStands[index], playFramePoint(stands[index]));
+			}
+			const std::vector<glm::vec2> square{p, p + glm::vec2{1.0F, 0.0F}, p + glm::vec2{1.0F, 1.0F}, p + glm::vec2{0.0F, 1.0F}};
+			const std::vector<world::WorldPoint> squarePoints = test::playFramePointsOf(square);
+			ASSERT_EQ(sys.isAreaBuildableNow(squarePoints), sys.isAreaBuildableNow(square));
+			ASSERT_EQ(sys.isAreaBuildableOnceCleared(squarePoints), sys.isAreaBuildableOnceCleared(square));
+			ASSERT_EQ(sys.isLineBuildableOnceCleared(squarePoints), sys.isLineBuildableOnceCleared(square));
+			onMesh += sys.isOnMesh(p) ? 1 : 0;
+		}
+	}
+	EXPECT_GT(onMesh, 100) << "the samples should mostly stand on the mesh";
+}
+
 // A target inside a built wall (a door not yet built in a sealed room's wall, a thick wall's centreline)
 // is stood beside, one spot each side of the wall, nearest the asker first, each clear of the wall as
 // the recovery snap reads it. Open ground the disc fits, a wall still a blueprint's included, is its own stand

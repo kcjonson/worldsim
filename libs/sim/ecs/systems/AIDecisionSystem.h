@@ -637,7 +637,7 @@ private:
 	/// (NavigationSystem::standPointsBeside); the target itself off every face a mover may stand on (water,
 	/// unmeshed ground), left to the route. `placedTarget`: the target is a placed thing (a harvest's
 	/// source), always asked of standPointsBeside. Empty: nowhere to stand.
-	[[nodiscard]] StandPoints standPointFor(world::WorldPoint target, world::WorldPoint from, float radius, bool placedTarget) const;
+	[[nodiscard]] WorldStandPoints standPointFor(world::WorldPoint target, world::WorldPoint from, float radius, bool placedTarget) const;
 
 	/// Where a route from `from` (a colonist of `radius` on component `his`) to `target` ends when he is joined to it,
 	/// with no search (routeEndAt): the stand point beside the target on his component, the target itself on ground his

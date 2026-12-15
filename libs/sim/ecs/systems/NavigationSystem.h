@@ -280,6 +280,7 @@ class NavigationSystem : public ISystem {
 	// off meshed ground, in water, or inside a placed obstacle in the mesh. One locate. Two points with the
 	// same label other than kNoComponent are connected.
 	[[nodiscard]] geometry::nav::ComponentLabel componentAt(glm::vec2 meters) const;
+	[[nodiscard]] geometry::nav::ComponentLabel componentAt(world::WorldPoint point) const;
 	// The nav mesh's label epoch. It moves whenever a way may have opened (ground arriving, a placed
 	// obstacle leaving, a wall or door removed or added, water re-derived) and when labels split or
 	// merge; a placed obstacle landing in open ground leaves it. A "no known way" (from connected or a
@@ -293,12 +294,14 @@ class NavigationSystem : public ISystem {
 	// True when `meters` is on meshed ground (inside the union of the limits that went in), water
 	// and walls included.
 	[[nodiscard]] bool inSimArea(glm::vec2 meters) const;
+	[[nodiscard]] bool inSimArea(world::WorldPoint point) const;
 
 	// Ground a mover may stand on: a face of the nav mesh a route can cross, which is anything but
 	// water, placed obstacles included (a mover inside one stands on its face); any wall face reads open
 	// (terrain-optimistic). False off meshed ground. Lets a path failure tell a stranded colonist
 	// (recover by snapping back onto land) from one merely walled off.
 	[[nodiscard]] bool isOnMesh(glm::vec2 meters) const;
+	[[nodiscard]] bool isOnMesh(world::WorldPoint point) const;
 
 	// Canonical world-position validity for spawn/placement/teleport/drops: a face of the nav mesh that
 	// is neither water nor a placed obstacle (as meshed); any wall face reads open. False off meshed
@@ -321,6 +324,7 @@ class NavigationSystem : public ISystem {
 	// fewer than 3 points validates it as a line, one point as that point. The gate for furniture's
 	// footprint (the placement tool and the /api/dev/spawn verb).
 	[[nodiscard]] bool isAreaBuildableNow(const std::vector<glm::vec2>& polygonMeters) const;
+	[[nodiscard]] bool isAreaBuildableNow(const std::vector<world::WorldPoint>& polygon) const;
 
 	// Whole-footprint buildability once the site is cleared: isAreaBuildableNow's exact check with
 	// the mesh's placed obstacles read as the ground beneath them (ConstructionSystem turns them into
@@ -328,15 +332,18 @@ class NavigationSystem : public ISystem {
 	// meshed block; wall conflicts are ConstructionValidator's job. The placement gate for the
 	// foundation tool.
 	[[nodiscard]] bool isAreaBuildableOnceCleared(const std::vector<glm::vec2>& polygonMeters) const;
+	[[nodiscard]] bool isAreaBuildableOnceCleared(const std::vector<world::WorldPoint>& polygon) const;
 
 	// Single-point buildability, the per-vertex / live-cursor counterpart of isAreaBuildableOnceCleared.
 	[[nodiscard]] bool isPointBuildableOnceCleared(glm::vec2 meters) const;
+	[[nodiscard]] bool isPointBuildableOnceCleared(world::WorldPoint point) const;
 
 	// isPointBuildableOnceCleared for every point of the open polyline, its vertices and every segment
 	// between them, read as isAreaBuildableOnceCleared reads a polygon. One point validates just it;
 	// empty is trivially true. The ground gate for a wall chain (the wall tool and the /api/dev/walls
 	// verb): a wall's band lies on its host foundation, which clears what stands there first.
 	[[nodiscard]] bool isLineBuildableOnceCleared(const std::vector<glm::vec2>& pointsMeters) const;
+	[[nodiscard]] bool isLineBuildableOnceCleared(const std::vector<world::WorldPoint>& points) const;
 
 	// `meters` itself when it is walkable in truth on the nav mesh with its placed obstacles read as
 	// the ground beneath them (water and built walls block, placed obstacles don't), else the nearest
@@ -369,6 +376,7 @@ class NavigationSystem : public ISystem {
 	// or nullopt when it is off meshed ground or no face is clear. Moves a work target off a collider
 	// to the ground beside it, and places things.
 	[[nodiscard]] std::optional<glm::vec2> nearestPathablePoint(glm::vec2 meters) const;
+	[[nodiscard]] std::optional<world::WorldPoint> nearestPathablePoint(world::WorldPoint point) const;
 
 	// Where a colonist at `from` stands to work a target at `target` (a placed entity, a structure),
 	// read from the nav mesh, nearest `from` first:
@@ -389,6 +397,7 @@ class NavigationSystem : public ISystem {
 	// Empty off meshed ground, and when no spot beside the obstacle, the band, or the floor target stands clear. Never a
 	// point inside a placed obstacle or a built wall.
 	[[nodiscard]] StandPoints standPointsBeside(glm::vec2 target, glm::vec2 from, float agentRadiusMeters) const;
+	[[nodiscard]] WorldStandPoints standPointsBeside(world::WorldPoint target, world::WorldPoint from, float agentRadiusMeters) const;
 
 	// The meshed faces that meet the box from `lower` to `upper`, reached from the faces under `seeds`, in millimetres:
 	// those a mover may stand on (walkable in truth), those he may not, and the edges where standable ground ends,
@@ -418,6 +427,7 @@ class NavigationSystem : public ISystem {
 	// nullopt off meshed ground, or when nowhere on the mesh holds the disc. Snaps a stranded colonist,
 	// and a move order clicked on water or a placed obstacle.
 	[[nodiscard]] std::optional<glm::vec2> nearestPathablePoint(glm::vec2 meters, float agentRadiusMeters) const;
+	[[nodiscard]] std::optional<world::WorldPoint> nearestPathablePoint(world::WorldPoint point, float agentRadiusMeters) const;
 
 	// Whether a mover of radius `agentRadiusMeters` stands at `meters` as it is: nearestPathablePoint would answer
 	// `meters` itself. No search; reads only the walls near it.
