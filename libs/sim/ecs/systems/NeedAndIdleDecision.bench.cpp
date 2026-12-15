@@ -273,7 +273,7 @@ namespace {
 		const ecs::EntityID colonist = world.createEntity();
 		ecs::setPosition(world, colonist, home);
 		world.addComponent<ecs::Velocity>(colonist, ecs::Velocity{{0.0F, 0.0F}});
-		world.addComponent<ecs::MovementTarget>(colonist, ecs::MovementTarget{{0.0F, 0.0F}, 2.0F, false});
+		world.addComponent<ecs::MovementTarget>(colonist, ecs::MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world.addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
 		world.addComponent<ecs::Memory>(colonist, memory);
 		world.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist());

@@ -1159,7 +1159,7 @@ namespace ecs {
 			task.obstructedTarget = stands[0] != target ? std::optional<glm::vec2>(target) : std::nullopt;
 			task.standsInUseArea  = itemUsedAt(*world, target) != nullptr;
 			task.targetPosition	  = stands[0];
-			movementTarget.target = stands[0];
+			movementTarget.target = playFramePoint(stands[0]);
 			goalCount			  = stands.size();
 			for (std::size_t index = 0; index < goalCount; ++index) {
 				goals[index] = stands[index];
@@ -1235,7 +1235,7 @@ namespace ecs {
 							task.clear();
 							return;
 						}
-						movementTarget.target = task.targetPosition;
+						movementTarget.target = playFramePoint(task.targetPosition);
 						if (m_claimsBuilt) {
 							m_claims.append(entity, task);
 						}
@@ -1244,10 +1244,10 @@ namespace ecs {
 				} else if (answer->goalIndex > 0 && !answer->waypoints.empty()) {
 					// Of the stand points either side of a target in a wall, the one the route reached.
 					task.targetPosition	  = answer->waypoints.back();
-					movementTarget.target = task.targetPosition;
+					movementTarget.target = playFramePoint(task.targetPosition);
 				}
 				NavPath route;
-				route.waypoints			 = joinRoute(std::move(answer->waypoints), position.value);
+				route.setPlayFrameWaypoints(joinRoute(std::move(answer->waypoints), position.value));
 				route.current			 = route.waypoints.size() >= 2 ? 1 : 0;
 				route.valid				 = true;
 				route.builtBeliefVersion = task.routeBeliefVersion;
@@ -1767,7 +1767,7 @@ namespace ecs {
 		task->navState = NavState::Traveling;
 		task->targetPosition = goal;
 		task->timeSinceEvaluation = 0.0F;
-		movementTarget->target = goal;
+		movementTarget->target = playFramePoint(goal);
 		movementTarget->active = true;
 
 		if (const Memory* memory = world->getComponent<Memory>(entity)) {

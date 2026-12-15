@@ -5,7 +5,7 @@
 #include "../EntityPosition.h"
 #include "../World.h"
 #include "../components/AgentRadius.h"
-#include "../components/Transform.h"
+#include "../components/Location.h"
 
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
@@ -22,6 +22,8 @@
 #include <cedar/utils/Log.h>
 
 #include <world/chunk/ChunkCoordinate.h>
+#include <world/coordinates/Frame.h>
+#include <world/coordinates/WorldPoint.h>
 
 #include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
@@ -204,6 +206,7 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 	struct Obstacle {
 		const assets::PlacedEntity*	  entity	= nullptr;
 		const assets::CollisionShape* collision = nullptr;
+		glm::vec2					  position{0.0F, 0.0F}; // the entity's, in the frame at the agent
 		EntityID					  owner		= kInvalidEntity; // the ECS entity, for one of the collider entity index's
 		std::uint32_t				  ring		= 0;			  // which of its colliders
 	};
@@ -211,21 +214,28 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 	std::vector<const ColliderEntityIndex::Entry*> colliderEntities; // reused per agent
 	geometry::Ring									 outline;		   // reused per obstacle
 
+	// Placement and nav hold play-frame floats and millimetres until they hold points (world-coordinates.md 13,
+	// steps 5 and 11): an entity's position is read into the frame at the agent exactly, and the ring nav cuts
+	// is moved into it by the anchor's whole millimetres, so the push is against that very ring wherever it is.
+	const auto framePosition = [](const world::Frame& frame, const assets::PlacedEntity& placed) {
+		return frame.meters(playFramePoint(placed.position));
+	};
+
 	// This collider's own reach, not the largest any def has: most of what the query finds is trees
 	// whose trunk is nowhere near the agent. The slack covers the mm rounding of the ring and of the
 	// centre the inside test takes.
-	const auto near = [](const assets::PlacedEntity& placed, const assets::CollisionShape& collision, glm::vec2 center) {
+	const auto near = [](const assets::PlacedEntity& placed, glm::vec2 position, const assets::CollisionShape& collision, glm::vec2 center) {
 		const float		reach  = nav::placedObstacleLocalReachMeters(collision) * std::abs(placed.scale) + kReachSlackMeters;
-		const glm::vec2 offset = center - placed.position;
+		const glm::vec2 offset = center - position;
 		return glm::dot(offset, offset) <= reach * reach;
 	};
-	const auto collisionNear = [&registry, &near](const assets::PlacedEntity& placed, glm::vec2 center) -> const assets::CollisionShape* {
+	const auto collisionNear = [&registry, &near](const assets::PlacedEntity& placed, glm::vec2 position, glm::vec2 center) -> const assets::CollisionShape* {
 		const assets::AssetDefinition* def = registry.getDefinition(placed.defName);
 		if (def == nullptr) {
 			return nullptr;
 		}
 		const assets::CollisionShape& collision = def->collisionFor(placed.traits.ageClass);
-		return collision.blocks() && near(placed, collision, center) ? &collision : nullptr;
+		return collision.blocks() && near(placed, position, collision, center) ? &collision : nullptr;
 	};
 
 	// Two relaxation iterations so an agent wedged between two adjacent obstacles
@@ -233,18 +243,26 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 	// the moved position against the other). Same pattern as WallCollisionSystem.
 	for (int iteration = 0; iteration < 2; ++iteration) {
 		// AgentRadius only picks out agents; the push is the centre's.
-		for ([[maybe_unused]] auto [entity, position, agentRadius] : world->view<Position, AgentRadius>()) {
-			glm::vec2 center = position.value;
+		for ([[maybe_unused]] auto [entity, location, agentRadius] : world->view<Location, AgentRadius>()) {
 			if (detail->snapHolds(entity)) {
 				continue;
 			}
+			const world::Frame		frame = world::Frame::at(location.point);
+			const glm::vec2			start = frame.meters(location.point);
+			glm::vec2				center = start;
+			const glm::dvec2		anchorMeters = world::offsetExact(world::WorldPoint{}, world::WorldPoint(location.point.chunk(), glm::dvec2(0.0)));
+			const geometry::Vec2i64 anchorMm{std::llround(anchorMeters.x * kMillimetersPerMeter), std::llround(anchorMeters.y * kMillimetersPerMeter)};
 
 			// --- Gather the nearby obstacles locally (position tiles == meters) ---
+			// The indexes take a play-frame box, widened by the float spacing there so an obstacle in reach
+			// of the exact centre is never missed for the box's rounding.
 			obstacles.clear();
-			const float queryMinX = center.x - queryHalfSize;
-			const float queryMinY = center.y - queryHalfSize;
-			const float queryMaxX = center.x + queryHalfSize;
-			const float queryMaxY = center.y + queryHalfSize;
+			const glm::vec2 playCenter = playFrameMeters(location.point);
+			const float		queryReach = queryHalfSize + static_cast<float>(std::max(floatSpacingMm(playCenter.x), floatSpacingMm(playCenter.y)) / kMillimetersPerMeter);
+			const float		queryMinX = playCenter.x - queryReach;
+			const float		queryMinY = playCenter.y - queryReach;
+			const float		queryMaxX = playCenter.x + queryReach;
+			const float		queryMaxY = playCenter.y + queryReach;
 
 			const world::ChunkCoordinate firstChunk = world::worldToChunk({queryMinX, queryMinY});
 			const world::ChunkCoordinate lastChunk	= world::worldToChunk({queryMaxX, queryMaxY});
@@ -259,7 +277,8 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 					// padded by the collision reach.
 					std::vector<const assets::PlacedEntity*> hits = index->queryRect(queryMinX, queryMinY, queryMaxX, queryMaxY);
 					for (const assets::PlacedEntity* placed : hits) {
-						const assets::CollisionShape* collision = collisionNear(*placed, center);
+						const glm::vec2				  position	= framePosition(frame, *placed);
+						const assets::CollisionShape* collision = collisionNear(*placed, position, center);
 						if (collision == nullptr || !detail->placedObstacleInNavMesh({chunkX, chunkY}, *placed)) {
 							continue;
 						}
@@ -268,7 +287,7 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 							LOG_WARNING(Engine, "[PlacedObstacleCollision] %s blocks but no collider reach is recorded: colliders off their position are not pushed against",
 										placed->defName.c_str());
 						}
-						obstacles.push_back({placed, collision});
+						obstacles.push_back({placed, collision, position});
 					}
 				}
 			}
@@ -281,9 +300,10 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 					continue;
 				}
 				const std::span<const assets::CollisionShape> colliders = nav::placedObstacleColliders(*def, entry->placed.traits.ageClass);
+				const glm::vec2								  position	= framePosition(frame, entry->placed);
 				for (std::uint32_t ring = 0; ring < colliders.size(); ++ring) {
-					if (near(entry->placed, colliders[ring], center)) {
-						obstacles.push_back({&entry->placed, &colliders[ring], entry->entity, ring});
+					if (near(entry->placed, position, colliders[ring], center)) {
+						obstacles.push_back({&entry->placed, &colliders[ring], position, entry->entity, ring});
 					}
 				}
 			}
@@ -292,14 +312,14 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 				continue;
 			}
 
-			// Deterministic ordering: resolve in a fixed (position x, then y, then def, then entity)
-			// order so the accumulated push-out is independent of queryRect/chunk layout.
+			// Deterministic ordering: resolve in a fixed (position x, then y in the frame, then def, then
+			// entity) order so the accumulated push-out is independent of queryRect/chunk layout.
 			std::sort(obstacles.begin(), obstacles.end(), [](const Obstacle& left, const Obstacle& right) {
-				if (left.entity->position.x != right.entity->position.x) {
-					return left.entity->position.x < right.entity->position.x;
+				if (left.position.x != right.position.x) {
+					return left.position.x < right.position.x;
 				}
-				if (left.entity->position.y != right.entity->position.y) {
-					return left.entity->position.y < right.entity->position.y;
+				if (left.position.y != right.position.y) {
+					return left.position.y < right.position.y;
 				}
 				if (left.entity->defName != right.entity->defName) {
 					return left.entity->defName < right.entity->defName;
@@ -314,12 +334,17 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 				if (!nav::placedObstacleOutline(*obstacle.entity, *obstacle.collision, outline)) {
 					continue;
 				}
+				for (geometry::Vec2i64& vertex : outline) {
+					vertex = {vertex.x - anchorMm.x, vertex.y - anchorMm.y};
+				}
 				if (const std::optional<glm::vec2> corrected = resolveCenterAgainstOutline(center, outline)) {
 					center = *corrected;
 				}
 			}
 
-			setPosition(*world, entity, center);
+			if (center != start) {
+				setPosition(*world, entity, location.point + (center - start));
+			}
 		}
 	}
 }

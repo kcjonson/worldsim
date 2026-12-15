@@ -252,7 +252,7 @@ namespace ecs::test {
 				auto entity = world->createEntity();
 				ecs::setPosition(*world, entity, position);
 				world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-				world->addComponent<MovementTarget>(entity, MovementTarget{{0.0F, 0.0F}, 2.0F, false});
+				world->addComponent<MovementTarget>(entity, MovementTarget{playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 				world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 				world->addComponent<Inventory>(entity, Inventory::createForColonist());
 				world->addComponent<Task>(entity, Task{});

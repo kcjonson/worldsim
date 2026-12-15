@@ -9,8 +9,8 @@
 // mesh exists. It pushes such an agent's center back out, while staying flush with
 // the navmesh boundary so it never fights the path.
 //
-// THE BOUNDARY: the very ring the nav mesh cuts for the obstacle, nav::placedObstacleOutline, in
-// integer mm. Every collider shape comes through it the same way (the registry's shape in the def's
+// THE BOUNDARY: the very ring the nav mesh cuts for the obstacle, nav::placedObstacleOutline, moved into
+// the frame at the agent's chunk, in integer mm. Every collider shape comes through it the same way (the registry's shape in the def's
 // pivot frame, put in the world by assets::InstanceTransform): a Rect is its four corners padded by
 // kPlacedObstaclePadMm in local space before scale, a Polygon its points as authored, convex or
 // concave. The push is the agent CENTER against that ring, at clearance 0; AgentRadius (0.3 m) is
@@ -19,7 +19,7 @@
 //
 // Runs at priority 270, after CollisionSystem (250) does agent-agent separation
 // and WallCollisionSystem (260), so an agent pushed into an obstacle this frame is
-// corrected the same frame. Before ActionSystem (350). Writes only to Position;
+// corrected the same frame. Before ActionSystem (350). Writes only through ecs::setPosition;
 // Velocity stays PhysicsSystem's. A position-only correction is enough for a
 // safety net and avoids fighting the mover.
 //
@@ -53,7 +53,7 @@ namespace ecs {
 
 class NavigationSystem;
 
-// Push `center` (world metres) out of `outlineMm`, a simple ring in world mm of either winding, convex
+// Push `center` (metres) out of `outlineMm`, a simple ring in mm of the same frame, of either winding, convex
 // or concave. When `center` rounded to the mm is strictly inside (geometry::pointInPolygon, exact),
 // returns the boundary point nearest `center` (geometry::closestOnSegment on the unrounded centre, so
 // the coordinate along the edge is kept), stepped outward by the least multiple of a step (a quarter mm,
@@ -66,7 +66,7 @@ class NavigationSystem;
 // order. No input gives a NaN. Pure and deterministic.
 [[nodiscard]] std::optional<glm::vec2> resolveCenterAgainstOutline(glm::vec2 center, const geometry::Ring& outlineMm);
 
-// The landing step of resolveCenterAgainstOutline: from `boundaryMm` (world mm, on the ring), walk along
+// The landing step of resolveCenterAgainstOutline: from `boundaryMm` (frame mm, on the ring), walk along
 // the unit `outward` until the position, stored as a float and rounded to the mm, is strictly outside
 // the ring; failing that, the nearest point of a 9 by 9 grid round `boundaryMm` that is (in any pocket
 // of a concave ring); failing that, nullopt.

@@ -52,6 +52,7 @@
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
+#include <ecs/components/Location.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/Movement.h>
@@ -1931,13 +1932,14 @@ namespace world_sim {
 
 	void DevCommandHandler::serializeMovement(std::ostringstream& out, ecs::EntityID colonist, glm::vec2 position) {
 		if (const auto* target = m_ctx.world->getComponent<ecs::MovementTarget>(colonist)) {
-			out << ",\"movement\":{\"active\":" << (target->active ? "true" : "false") << ",\"target\":[" << target->target.x << ","
-				<< target->target.y << "]";
+			out << ",\"movement\":{\"active\":" << (target->active ? "true" : "false") << ",\"target\":[" << ecs::playFrameMeters(target->target).x << ","
+				<< ecs::playFrameMeters(target->target).y << "]";
 			if (const auto* velocity = m_ctx.world->getComponent<ecs::Velocity>(colonist)) {
 				out << ",\"velocity\":[" << velocity->value.x << "," << velocity->value.y << "]";
 			}
-			if (const auto* movement = m_ctx.world->tryGetSystem<ecs::MovementSystem>()) {
-				out << ",\"groundSpeedScale\":" << movement->groundSpeedScale(position);
+			const auto* movement = m_ctx.world->tryGetSystem<ecs::MovementSystem>();
+			if (const auto* location = m_ctx.world->getComponent<ecs::Location>(colonist); movement != nullptr && location != nullptr) {
+				out << ",\"groundSpeedScale\":" << movement->groundSpeedScale(location->point);
 			}
 			out << "}";
 		}
@@ -1945,11 +1947,11 @@ namespace world_sim {
 			out << ",\"route\":{\"valid\":" << (route->valid ? "true" : "false") << ",\"waypoints\":" << route->waypoints.size()
 				<< ",\"current\":" << route->current << ",\"builtNavVersion\":" << route->builtNavVersion << ",\"points\":[";
 			for (std::size_t index = 0; index < route->waypoints.size(); ++index) {
-				out << (index > 0 ? "," : "") << "[" << route->waypoints[index].x << "," << route->waypoints[index].y << "]";
+				out << (index > 0 ? "," : "") << "[" << route->playFrameWaypoint(index).x << "," << route->playFrameWaypoint(index).y << "]";
 			}
 			out << "]";
 			if (!route->done()) {
-				const glm::vec2 next = route->waypoints[route->current];
+				const glm::vec2 next = route->playFrameWaypoint(route->current);
 				out << ",\"next\":[" << next.x << "," << next.y << "]";
 				if (m_ctx.navigation != nullptr) {
 					const glm::vec2 sightStop = m_ctx.navigation->stepWithinSight(colonist, position, next);
