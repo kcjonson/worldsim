@@ -25,9 +25,9 @@
 
 #include <construction/BuilderSpots.h>
 
+#include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/chunk/ChunkManager.h>
-#include <world/chunk/TerrainPolygonQuery.h>
 
 #include <core/Vec2i64.h>
 
@@ -798,21 +798,16 @@ namespace queries {
 
 		// --- Item facts ---
 
-		/// The chunk is the point's; its terrain reads the play frame until it holds rings in its own frame (step 12).
 		[[nodiscard]] bool onShore(world::WorldPoint at) const {
 			if (world.chunks == nullptr) {
 				return false;
 			}
-			const glm::vec2		point = ecs::playFrameMeters(at);
 			const world::Chunk* chunk = world.chunks->getChunk(at.chunk());
 			if (chunk == nullptr || !chunk->isReady()) {
 				return false;
 			}
-			const double					 withinMm = static_cast<double>(evaluator.library.factTuning[fact::kOnShore]) * 1000.0;
-			const world::TerrainPolygonQuery water(chunk->terrainPolygons());
-			return onShoreAtDistance(
-				water.distanceToWaterMm(geometry::quantize(point), withinMm), evaluator.library.factTuning[fact::kOnShore]
-			);
+			const double withinMm = static_cast<double>(evaluator.library.factTuning[fact::kOnShore]) * 1000.0;
+			return onShoreAtDistance(chunk->distanceToWaterMm(at, withinMm), evaluator.library.factTuning[fact::kOnShore]);
 		}
 
 		/// How close the nearest remembered thing with `capability` is to `point`: 1 - d / r for the nearest at distance d

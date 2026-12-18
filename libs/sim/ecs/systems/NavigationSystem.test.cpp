@@ -3228,9 +3228,11 @@ TEST_F(NavigationSystemTest, LandAroundWaterPinchedAtAChunkCornerIsValid) {
 		const world::Chunk* chunk = chunks->getChunk(coord);
 		ASSERT_NE(chunk, nullptr);
 		ASSERT_TRUE(chunk->isReady());
-		bool touchesCorner = false;
+		// The landing's corner, in the chunk's frame.
+		const Vec2i64 corner = Vec2i64{0, 0} - world::playFrameCornerMillimeters(coord);
+		bool		  touchesCorner = false;
 		for (const world::TerrainRing& ring : chunk->terrainPolygons().navRings) {
-			touchesCorner = touchesCorner || (ring.blocksMovement && std::find(ring.ring.begin(), ring.ring.end(), Vec2i64{0, 0}) != ring.ring.end());
+			touchesCorner = touchesCorner || (ring.blocksMovement && std::find(ring.ring.begin(), ring.ring.end(), corner) != ring.ring.end());
 		}
 		ASSERT_TRUE(touchesCorner) << "chunk (" << coord.x << ", " << coord.y << ") has no water piece ending at (0, 0)";
 	}

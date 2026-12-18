@@ -72,7 +72,7 @@ struct ShoreProfile {
 };
 
 struct TerrainRing {
-    geometry::Ring            ring;            // integer mm, world-absolute, simple, CCW outer / CW hole
+    geometry::Ring            ring;            // integer mm in the chunk's frame, simple, CCW outer / CW hole
     std::vector<ShoreProfile> profiles;        // same length as ring (D15)
     TerrainRingKind           kind;
     WaterKind                 water;           // Waterline: Ocean/Lake/Wetland from the biome; else River/Pond
@@ -95,7 +95,7 @@ struct ChunkTerrainPolygons {
     std::vector<TerrainRing>        navRings;      // the same rings clipped to the chunk square (D4, D9)
     std::vector<ThalwegPath>        thalwegs;
     TerrainEdgeIndex                edgeIndex;     // `rings` in 16 m lattice cells, for TerrainPolygonQuery (D3)
-    std::vector<geometry::Vec2i64>  shorePoints;   // inside the chunk square only (D11)
+    std::vector<geometry::Vec2i64>  shorePoints;   // inside the chunk square only (D11), landing mm until step 14
     ExtendedTileBits                barTiles;      // one bit per tile of the EXTENDED region: point-bar Sand (D12)
     uint32_t                        version;       // bumped with the rings, read like renderDataVersion
 };
@@ -106,7 +106,11 @@ struct ChunkTerrainPolygons {
 render apron (D16) reads the same bars the owning chunk paints (D11's border rule).
 
 `Chunk` owns one `ChunkTerrainPolygons`, built in `Chunk::generate()` on the worker thread
-(D4), exposed as `terrainPolygons()`, versioned like `m_renderDataVersion`.
+(D4), exposed as `terrainPolygons()`, versioned like `m_renderDataVersion`. The builder computes
+in landing millimetres; the distance field (D10) is baked from that output, and the chunk then
+keeps the set in its own frame, millimetres from its south-west corner, by an exact whole-chunk
+shift ([World coordinates](../world-coordinates.md) section 5, step 12). The shore points stay in
+landing millimetres for the vision system until it adopts world points (step 14).
 
 ### D3: Module placement
 

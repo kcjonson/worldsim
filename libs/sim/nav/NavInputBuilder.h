@@ -85,11 +85,14 @@ namespace nav {
 	// same ring on every machine.
 	[[nodiscard]] geometry::nav::NavInputPolygon meshLimit(const geometry::Vec2i64& centreMm, std::int64_t rangeMm);
 
-	// Appends every navRing in stored order, orientation kept (a Waterline island stays a CW
-	// hole): one with blocksMovement as a blocked ring with kProvenanceWater and the ring's
-	// holeCapable, a fordable channel piece (blocksMovement false) as a cover-only ring with
-	// kProvenanceFord.
-	void appendChunkWater(const world::ChunkTerrainPolygons& polygons, std::vector<geometry::nav::NavInputPolygon>& out);
+	// Appends every navRing of `chunk`'s stored polygons in stored order, orientation kept (a
+	// Waterline island stays a CW hole): one with blocksMovement as a blocked ring with
+	// kProvenanceWater and the ring's holeCapable, a fordable channel piece (blocksMovement false)
+	// as a cover-only ring with kProvenanceFord. The rings are held in the chunk's frame and come
+	// out in the mesh's sheet millimetres, moved by the chunk's corner: an exact integer shift.
+	void appendChunkWater(
+		world::ChunkCoordinate chunk, const world::ChunkTerrainPolygons& polygons, std::vector<geometry::nav::NavInputPolygon>& out
+	);
 
 	// Whether triangle `tri` lies in a fordable channel: ground a mover wades across and nothing
 	// is built on. Read from the triangle's cover, so a placed obstacle or a wall over it changes

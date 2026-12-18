@@ -7,7 +7,11 @@
 
 #include "world/chunk/TerrainPolygonBuilder.h"
 #include "world/chunk/TerrainPolygonTestSupport.h"
+#include "world/coordinates/Frame.h"
+#include "world/coordinates/WorldGrid.h"
+#include "world/coordinates/WorldPointTestSupport.h"
 
+#include <core/IntegerDivision.h>
 #include <predicates/Predicates.h>
 #include <random/HashNoise.h>
 
@@ -18,6 +22,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <string>
 #include <vector>
 
 using namespace world;
@@ -147,6 +152,55 @@ TEST(TerrainPolygonQueryTest, MatchesBruteForceEverywhere) {
 	}
 	EXPECT_GT(checked, 3900);
 	EXPECT_GT(water, 300) << "enough points land in the lake, the ocean, and the rivers";
+}
+
+// A chunk holds its rings in its own frame (world-coordinates.md section 5). The same water laid at
+// any chunk, thousands of kilometres out on the landing-laid sheet or astride the small wrapping
+// sheet's seam, is stored as the same numbers, and a world point standing the same way in it gets
+// the same answers as the integers at chunk (0, 0), whose frame is the landing's.
+TEST(TerrainPolygonQueryTest, AChunkHoldsItsWaterTheSameWhereverItLies) {
+	const ChunkTerrainPolygons& built = queryBuild().polys;
+	const TerrainPolygonQuery	 home(built);
+	const std::vector<Vec2i64>	samples = samplePoints(1000);
+
+	auto expectSameAt = [&](ChunkCoordinate chunk, const std::string& label) {
+		const ChunkTerrainPolygons stored = Builder::inChunkFrame(inLandingFrame(built, chunk), chunk);
+		ASSERT_TRUE(sameRings(stored.rings, built.rings)) << label;
+		ASSERT_TRUE(sameRings(stored.navRings, built.navRings)) << label;
+		ASSERT_TRUE(sameThalwegs(stored.thalwegs, built.thalwegs)) << label;
+		ASSERT_EQ(stored.edgeIndex.originMm, built.edgeIndex.originMm) << label;
+		ASSERT_EQ(stored.barTiles.originX, built.barTiles.originX) << label;
+		ASSERT_EQ(stored.barTiles.originY, built.barTiles.originY) << label;
+
+		const TerrainPolygonQuery query(stored);
+		const Frame				  frame(chunk);
+		for (const Vec2i64& sample : samples) {
+			// Under a millimetre off the lattice point, as a mover stands, so the point rounds to the sample.
+			const glm::dvec2 meters{static_cast<double>(sample.x) / 1000.0 + 0.0004, static_cast<double>(sample.y) / 1000.0 - 0.0003};
+			const WorldPoint at = world::test::origin(chunk) + meters;
+			const Vec2i64	 p	= frame.millimeters(at);
+			ASSERT_EQ(query.isInsideWater(p), home.isInsideWater(sample)) << label << " at " << sample.x << ", " << sample.y;
+			ASSERT_EQ(query.distanceToWaterMm(p), home.distanceToWaterMm(sample)) << label << " at " << sample.x << ", " << sample.y;
+			ASSERT_EQ(query.nearestShorePoint(p), home.nearestShorePoint(sample)) << label << " at " << sample.x << ", " << sample.y;
+			const bool bar = home.isPointBar(geometry::floorDiv(sample.x, Builder::kTileMm), geometry::floorDiv(sample.y, Builder::kTileMm));
+			ASSERT_EQ(query.isPointBar(geometry::floorDiv(p.x, Builder::kTileMm), geometry::floorDiv(p.y, Builder::kTileMm)), bar)
+				<< label << " at " << sample.x << ", " << sample.y;
+		}
+	};
+
+	{
+		const WorldGrid::Scope grid{WorldGrid::landingLaid()};
+		for (const ChunkCoordinate chunk : {ChunkCoordinate{0, 0}, ChunkCoordinate{1, -1}, ChunkCoordinate{5000, -3000}, ChunkCoordinate{-4000, 2500}}) {
+			expectSameAt(chunk, "landing-laid (" + std::to_string(chunk.x) + ", " + std::to_string(chunk.y) + ")");
+		}
+	}
+	{
+		// The samples reach 10 m past each side: east of column 255 is column 0, west of column 0 is column 255.
+		const WorldGrid::Scope grid{world::test::smallWrappingSheet()};
+		for (const ChunkCoordinate chunk : {ChunkCoordinate{world::test::kSmallSheetColumns - 1, 3}, ChunkCoordinate{0, -2}}) {
+			expectSameAt(chunk, "wrapping (" + std::to_string(chunk.x) + ", " + std::to_string(chunk.y) + ")");
+		}
+	}
 }
 
 // The lake's island is a hole: land, with water all around it.

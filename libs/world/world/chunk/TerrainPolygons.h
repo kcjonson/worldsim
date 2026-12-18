@@ -5,6 +5,15 @@
 // docs/technical/organic-terrain/terrain-polygons-architecture.md). This header
 // only defines the types and Chunk's storage for them; TerrainPolygonBuilder is
 // what fills a ChunkTerrainPolygons.
+//
+// Positions are in one of two frames (world-coordinates.md sections 4 and 5). A
+// chunk holds its set in its own frame, millimetres from its south-west corner.
+// TerrainPolygonBuilder::build hands a set out in the landing millimetres it
+// computes in, and TerrainPolygonBuilder::inChunkFrame moves it into the chunk's
+// frame by whole chunks, exactly, when the chunk stores it. shorePoints are the
+// one exception, in landing millimetres in both (ChunkTerrainPolygons).
+
+#include "world/chunk/ChunkCoordinate.h"
 
 #include <core/Vec2i64.h>
 #include <polygon/Polygon.h>
@@ -48,7 +57,7 @@ struct ShoreProfile {
 
 /// One waterline/channel/pond ring plus its per-vertex shading data (D2).
 struct TerrainRing {
-	geometry::Ring ring;                ///< integer mm, world-absolute, simple, CCW outer / CW hole
+	geometry::Ring ring;                ///< integer mm in the set's frame, simple, CCW outer / CW hole
 	std::vector<ShoreProfile> profiles; ///< same length as ring.size() (D15)
 	TerrainRingKind kind = TerrainRingKind::Waterline;
 	WaterKind water = WaterKind::Lake;
@@ -74,7 +83,7 @@ struct TerrainRing {
 /// wide river runs far past the extended region. Parallel arrays, one entry per
 /// point.
 struct ThalwegPath {
-	std::vector<geometry::Vec2i64> points; ///< integer mm, world-absolute
+	std::vector<geometry::Vec2i64> points; ///< integer mm in the set's frame
 	std::vector<float> halfWidthM;         ///< bankfull half-width at each point
 	std::vector<float> widthRatio;         ///< w / mean w over a 5 w window (riffle > 1, pool < 1)
 	std::vector<float> curvature;          ///< signed, 1/m, positive turning left
@@ -84,9 +93,9 @@ struct ThalwegPath {
 	std::vector<double> arcLengthM;
 };
 
-/// `rings` bucketed for TerrainPolygonQuery (D3, section 8): world-aligned cells
-/// of TerrainPolygonQuery::kCellMm, the pin lattice, so every resampled run lies
-/// in one cell. Each cell lists every ring edge whose closed bounding box touches
+/// `rings` bucketed for TerrainPolygonQuery (D3, section 8): cells of
+/// TerrainPolygonQuery::kCellMm on the pin lattice, which chunk corners lie on,
+/// so every resampled run lies in one cell. Each cell lists every ring edge whose closed bounding box touches
 /// it; a cell no edge touches is all water or all land, and stores which.
 struct TerrainEdgeIndex {
 	/// The edge from rings[ring].ring[vertex] to the next vertex, with its
@@ -110,7 +119,7 @@ struct TerrainEdgeIndex {
 		int16_t solidDepth = 0;
 	};
 
-	geometry::Vec2i64 originMm{}; ///< min corner of cell (0, 0), on the lattice
+	geometry::Vec2i64 originMm{}; ///< min corner of cell (0, 0) in the set's frame, on the lattice
 	int32_t cellsPerSide = 0;     ///< 0 when there are no rings
 	std::vector<uint32_t> cellStart{}; ///< cellsPerSide^2 + 1 offsets into edges, rows of cells from originMm
 	std::vector<Edge> edges{};
@@ -120,8 +129,9 @@ struct TerrainEdgeIndex {
 	std::vector<uint8_t> shoreNearby{};
 };
 
-/// One bit per tile of a chunk's extended region (D4), row-major from world
-/// tile (originX, originY), `size` tiles per side. `words` stays empty until a
+/// One bit per tile of a chunk's extended region (D4), row-major from tile
+/// (originX, originY) in the set's frame (metres, a tile being one), `size`
+/// tiles per side. `words` stays empty until a
 /// bit is set.
 struct ExtendedTileBits {
 	int64_t originX = 0;
@@ -157,6 +167,10 @@ struct ExtendedTileBits {
 /// path per stretch of river reach the bake can read (D2, D10). `shorePoints`
 /// are the chunk square's drinkable-water stands (D11), `barTiles` the extended
 /// region's point-bar tiles (D12).
+///
+/// Everything but `shorePoints` is in the set's frame (the header comment).
+/// `shorePoints` stay in landing millimetres: the vision system reads them so
+/// until it adopts world points (world-coordinates.md 13.1, step 14).
 struct ChunkTerrainPolygons {
 	std::vector<TerrainRing> rings;
 	std::vector<TerrainRing> navRings;

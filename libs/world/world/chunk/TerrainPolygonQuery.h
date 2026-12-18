@@ -7,9 +7,15 @@
 //
 // It reads the chunk's unclipped `rings`. They cover the extended region (chunk
 // plus apron), and every ring edge within the lattice cell next to a border is
-// identical in both chunks (D4, TerrainPolygonSeamsTest), so a chunk's own set
-// answers for every point of the chunk and several meters past it without
-// touching a neighbor.
+// identical in both chunks read in one frame (D4, TerrainPolygonSeamsTest), so a
+// chunk's own set answers for every point of the chunk and several meters past
+// it without touching a neighbor.
+//
+// Points and tiles are in the frame of the set it reads (TerrainPolygons.h): for
+// a chunk's stored set, millimetres from the chunk's south-west corner, so a
+// world point comes in as Frame(chunk).millimeters(point). The answers depend
+// only on where the point is against the rings, never on how far either is from
+// anywhere else.
 //
 // The shore is every ring edge but the synthetic (D4) and fordable-cut (D7)
 // ones. Water is D9's classification with fordable channels included: even-odd
@@ -55,11 +61,15 @@ class TerrainPolygonQuery {
 	/// Whether `point` is in water. Outside the indexed area it is not.
 	[[nodiscard]] bool isInsideWater(const geometry::Vec2i64& point) const;
 
-	/// Whether world tile (tileX, tileY) is a point bar (D12).
+	/// Whether tile (tileX, tileY), in the set's frame, is a point bar (D12).
 	[[nodiscard]] bool isPointBar(int64_t tileX, int64_t tileY) const { return polygons.barTiles.test(tileX, tileY); }
 
   private:
 	const ChunkTerrainPolygons& polygons;
 };
+
+/// A play-frame position against a chunk's stored rings: placement's water veto, which works in the
+/// play frame until generation comes off it (world-coordinates.md 13, step 13).
+[[nodiscard]] bool isInsideWaterAtPlayFrame(const TerrainPolygonQuery& stored, ChunkCoordinate chunk, cedar::Vec2 playMeters);
 
 } // namespace world

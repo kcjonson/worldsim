@@ -126,7 +126,7 @@ namespace assets {
 				ctx.getBiome = [&chunkData](uint16_t x, uint16_t y) {
 					return chunkData.biomes[y * world::kChunkSize + x];
 				};
-				ctx.isWater = [&water](glm::vec2 pos) { return water.isInsideWater(geometry::quantize(pos)); };
+				ctx.isWater = [&water, coord = chunkData.coord](glm::vec2 pos) { return world::isInsideWaterAtPlayFrame(water, coord, pos); };
 				ctx.landSurface = [&land, &chunkData](glm::vec2 pos) {
 					return world::evaluateSurfaceField(land, world::tilePointOf(pos.x, pos.y), chunkData.landParams).surface;
 				};

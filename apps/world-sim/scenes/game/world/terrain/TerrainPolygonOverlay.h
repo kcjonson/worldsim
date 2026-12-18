@@ -7,9 +7,9 @@
 // rings the builder produces.
 //
 // Mirrors NavOverlay: a plain class holding the WorldCamera* and the
-// ChunkManager*, calling cedar::Primitives directly and projecting
-// world->screen via camera->worldToScreen at kPixelsPerMeter. Off by default;
-// GameScene flips it with a hotkey.
+// ChunkManager*, calling cedar::Primitives directly and projecting each chunk's
+// rings to the screen through the render frame (assets::RenderFrame) at
+// kPixelsPerMeter. Off by default; GameScene flips it with a hotkey.
 //
 // For every loaded, ready chunk intersecting the view it draws:
 //   - the chunk's own 512 m square, thin and faint, so seams are easy to find

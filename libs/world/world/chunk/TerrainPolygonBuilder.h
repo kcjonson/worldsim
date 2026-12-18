@@ -75,6 +75,7 @@ class TerrainPolygonBuilder {
 	/// tiles plus an ApronField; tests can pass hand-built tiles and segment
 	/// lists, and build a reference with a wider apron to measure edge effects.
 	/// The shore, bank, slope, and pond-rim noise reads through `sheet`'s lattices where it wraps.
+	/// The set comes out in landing millimetres, the frame this computes in (TerrainPolygons.h).
 	[[nodiscard]] static ChunkTerrainPolygons build(
 		ChunkCoordinate coord,
 		uint64_t worldSeed,
@@ -85,6 +86,12 @@ class TerrainPolygonBuilder {
 		int32_t apronTiles = kApronTiles,
 		const WorldGrid& sheet = WorldGrid::landingLaid()
 	);
+
+	/// A built set as its chunk holds it: every position but the shore points moved
+	/// by whole chunks from landing millimetres into the chunk's frame, an exact
+	/// integer shift that changes nothing build() computed (world-coordinates.md
+	/// section 13, step 12).
+	[[nodiscard]] static ChunkTerrainPolygons inChunkFrame(ChunkTerrainPolygons built, ChunkCoordinate coord);
 
 	// ============ Recipe parameters (spec section 4) ============
 

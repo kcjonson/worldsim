@@ -1560,7 +1560,7 @@ namespace ecs {
 
 
 		nav::SheetBox chunkBox(world::ChunkCoordinate coord, std::int64_t periodMm) {
-			const geometry::Vec2i64 lo = nav::chunkOriginMm(coord);
+			const geometry::Vec2i64 lo = world::playFrameCornerMillimeters(coord);
 			// Just inside the far sides, so the box meets this chunk and not its neighbours.
 			return nav::SheetBox::between(lo, {lo.x + kChunkMm - 1, lo.y + kChunkMm - 1}, periodMm);
 		}
@@ -1592,7 +1592,7 @@ namespace ecs {
 			// in one patch.
 			gnav::PatchEdits edits;
 			edits.removes = g.rings;
-			nav::appendChunkWater(polys, edits.adds);
+			nav::appendChunkWater(chunk->coordinate(), polys, edits.adds);
 			g.rings.assign(edits.adds.size(), kGatheredRing);
 			g.terrainVersion = polys.version;
 			gatheredJob.blockingBoxes.push_back(chunkBox(chunk->coordinate(), detailMesh.period()));
@@ -1896,7 +1896,7 @@ namespace ecs {
 				}
 				const world::Chunk*	   chunk = chunkManager->getChunk(coord);
 				const std::size_t	   first = edits.adds.size();
-				nav::appendChunkWater(chunk->terrainPolygons(), edits.adds);
+				nav::appendChunkWater(coord, chunk->terrainPolygons(), edits.adds);
 				ChunkWater& w	  = water[coord];
 				w.terrainVersion = chunk->terrainPolygons().version;
 				w.rings.assign(edits.adds.size() - first, kGatheredRing);

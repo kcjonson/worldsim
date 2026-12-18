@@ -455,7 +455,7 @@ namespace world::terrain_detail {
 	Region regionOf(ChunkCoordinate coord, int32_t apronTiles) {
 		constexpr int64_t kChunkMm = static_cast<int64_t>(kChunkSize) * Builder::kTileMm;
 		const int64_t	  apronMm  = static_cast<int64_t>(apronTiles) * Builder::kTileMm;
-		const Vec2i64	  chunkMin{static_cast<int64_t>(coord.x) * kChunkMm, static_cast<int64_t>(coord.y) * kChunkMm};
+		const Vec2i64	  chunkMin = playFrameCornerMillimeters(coord);
 		const Vec2i64	  chunkMax{chunkMin.x + kChunkMm, chunkMin.y + kChunkMm};
 		return {
 			chunkMin,
@@ -741,6 +741,27 @@ namespace world {
 		out.edgeIndex	= TerrainPolygonQuery::buildIndex(out.rings, region.extendedRect());
 		out.shorePoints = shorePoints(out, region);
 		return out;
+	}
+
+	ChunkTerrainPolygons TerrainPolygonBuilder::inChunkFrame(ChunkTerrainPolygons built, ChunkCoordinate coord) {
+		using geometry::Vec2i64;
+		const Vec2i64 origin = playFrameCornerMillimeters(coord);
+		for (std::vector<TerrainRing>* rings : {&built.rings, &built.navRings}) {
+			for (TerrainRing& terrain : *rings) {
+				for (Vec2i64& vertex : terrain.ring) {
+					vertex = vertex - origin;
+				}
+			}
+		}
+		for (ThalwegPath& path : built.thalwegs) {
+			for (Vec2i64& point : path.points) {
+				point = point - origin;
+			}
+		}
+		built.edgeIndex.originMm = built.edgeIndex.originMm - origin;
+		built.barTiles.originX -= origin.x / kTileMm;
+		built.barTiles.originY -= origin.y / kTileMm;
+		return built;
 	}
 
 } // namespace world

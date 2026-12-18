@@ -72,9 +72,10 @@ struct ByteTexel {
 
 class TerrainDistanceField {
   public:
-	/// Bake the three textures from a chunk's unclipped rings and thalwegs. The
-	/// result carries polygons.version, so a GPU cache keyed on
-	/// terrainPolygons().version stays in step with it.
+	/// Bake the three textures from a chunk's unclipped rings and thalwegs, as
+	/// TerrainPolygonBuilder::build hands them out (landing millimetres), before
+	/// the chunk moves them into its frame. The result carries polygons.version,
+	/// so a GPU cache keyed on terrainPolygons().version stays in step with it.
 	[[nodiscard]] static TerrainDistanceField bake(const ChunkTerrainPolygons& polygons, ChunkCoordinate coord);
 
 	// ============ Lattices (10.1, 10.4) ============

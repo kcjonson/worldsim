@@ -285,4 +285,8 @@ namespace world {
 		return water.waterlineParity != 0 || water.solidDepth > 0;
 	}
 
+	bool isInsideWaterAtPlayFrame(const TerrainPolygonQuery& stored, ChunkCoordinate chunk, cedar::Vec2 playMeters) {
+		return stored.isInsideWater(geometry::quantize(playMeters) - playFrameCornerMillimeters(chunk));
+	}
+
 } // namespace world

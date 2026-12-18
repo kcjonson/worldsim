@@ -13,6 +13,7 @@
 #include "world/chunk/TerrainPolygons.h"
 #include "world/chunk/TileBiomes.h"
 #include "world/coordinates/WorldGrid.h"
+#include "world/coordinates/WorldPoint.h"
 #include "world/generation/GroveField.h"
 
 #include <array>
@@ -132,6 +133,11 @@ class Chunk {
 	/// it, so there is exactly one tile-computation code path.
 	[[nodiscard]] static TileData computeTileFrom(const TileComputeArgs& args);
 
+	/// An extended-region (apron) tile index along one axis as a tile in the chunk's own frame, which
+	/// TilePostProcessor::finalSurface takes: negative west and south of the chunk, kChunkSize and up
+	/// east and north.
+	[[nodiscard]] static constexpr int64_t apronTileInChunkFrame(int32_t extendedIndex) { return extendedIndex - kApronTiles; }
+
 	/// Deterministic hash of a tile (its owning chunk and local coordinates) and
 	/// a seed: the world tile, whichever chunk asks.
 	[[nodiscard]] static uint32_t tileHash(ChunkCoordinate chunk, uint16_t localX, uint16_t localY, uint64_t seed);
@@ -202,8 +208,14 @@ class Chunk {
 	[[nodiscard]] uint32_t renderDataVersion() const { return m_renderDataVersion.load(std::memory_order_acquire); }
 
 	/// Get the chunk's terrain polygon rings (D2): waterline, channel, and pond,
-	/// built by TerrainPolygonBuilder in generate().
+	/// built by TerrainPolygonBuilder in generate(), in the chunk's own frame
+	/// (millimetres from its south-west corner) but for the shore points.
 	[[nodiscard]] const ChunkTerrainPolygons& terrainPolygons() const { return *m_terrainPolygons; }
+
+	/// Whether a world point in this chunk lies in its water, and how far it is from the water (up to
+	/// `searchMm`): the stored rings read in the chunk's frame, the one way a point reaches them.
+	[[nodiscard]] bool   isInsideWater(WorldPoint point) const;
+	[[nodiscard]] double distanceToWaterMm(WorldPoint point, double searchMm) const;
 
 	/// The same rings, held for a reader that may outlive the chunk (a placement task).
 	[[nodiscard]] std::shared_ptr<const ChunkTerrainPolygons> sharedTerrainPolygons() const { return m_terrainPolygons; }
@@ -240,12 +252,14 @@ class Chunk {
 	std::shared_ptr<const ChunkTerrainPolygons> m_terrainPolygons = std::make_shared<const ChunkTerrainPolygons>();
 	TerrainDistanceField						m_terrainDistanceField;
 
-	/// Install a freshly built polygon set, bump its version (monotonic per
-	/// chunk, like m_renderDataVersion), and bake its distance field at that
-	/// version. Called from generate(), before m_generationComplete's release
-	/// store, so any reader gated on isReady() sees the version that matches the
-	/// rings and textures it reads.
-	void setTerrainPolygons(ChunkTerrainPolygons polygons);
+	/// Install a freshly built polygon set (TerrainPolygonBuilder::build, in
+	/// landing millimetres), bump its version (monotonic per chunk, like
+	/// m_renderDataVersion), bake its distance field at that version, and keep
+	/// the set in the chunk's frame (TerrainPolygonBuilder::inChunkFrame). Called
+	/// from generate(), before m_generationComplete's release store, so any
+	/// reader gated on isReady() sees the version that matches the rings and
+	/// textures it reads.
+	void setTerrainPolygons(ChunkTerrainPolygons built);
 
 	/// Fill the render tiles from the chunk's post-processed tiles plus the apron,
 	/// whose tiles `terrain` (the chunk's own polygons) post-processes.

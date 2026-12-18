@@ -96,7 +96,8 @@ namespace {
 	void BM_TerrainDistanceField_LakeShore(benchmark::State& state) {
 		auto chunk = std::make_unique<world::Chunk>(world::shore_test::kLakeShoreChunk, world::shore_test::lakeShoreSample(), kSeed);
 		chunk->generate();
-		runBake(state, chunk->terrainPolygons(), world::shore_test::kLakeShoreChunk);
+		// The chunk holds its rings in its own frame, which is chunk (0, 0)'s landing millimetres: the same bake.
+		runBake(state, chunk->terrainPolygons(), {0, 0});
 	}
 
 	void BM_TerrainDistanceField_Archipelago(benchmark::State& state) {
@@ -109,6 +110,7 @@ namespace {
 		const world::GeneratedWorldSampler			sampler(world.world, world.landingLat, world.landingLon);
 		auto chunk = std::make_unique<world::Chunk>(coord, sampler.sampleChunk(coord), sampler.getWorldSeed());
 		chunk->generate();
+		// Chunk (0, 0)'s frame is the landing's, so its stored rings are the ones the bake read.
 		runBake(state, chunk->terrainPolygons(), coord);
 	}
 

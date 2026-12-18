@@ -88,6 +88,7 @@
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/TerrainPolygonQuery.h>
 #include <world/chunk/TerrainSpeeds.h>
+#include <world/coordinates/Frame.h>
 #include <world/rendering/NightShade.h>
 #include <world/rendering/WallView.h>
 
@@ -1284,17 +1285,17 @@ namespace world_sim {
 				<< flag(m_ctx.navigation->isPointBuildableOnceCleared(meters)) << ",\"buildableNow\":"
 				<< flag(m_ctx.navigation->isAreaBuildableNow({meters}));
 			first = false;
-			const world::Chunk* chunk = m_ctx.chunks->getChunk(worldPoints.points[index].chunk());
+			const world::WorldPoint worldPoint = worldPoints.points[index];
+			const world::Chunk*		chunk = m_ctx.chunks->getChunk(worldPoint.chunk());
 			if (chunk == nullptr || !chunk->isReady()) {
 				out << ",\"chunk\":false}";
 				continue;
 			}
-			const geometry::Vec2i64			   mm{static_cast<std::int64_t>(std::llround(static_cast<double>(point.x) * 1000.0)),
-										  static_cast<std::int64_t>(std::llround(static_cast<double>(point.y) * 1000.0))};
+			const geometry::Vec2i64			   mm = world::Frame(chunk->coordinate()).millimeters(worldPoint);
 			const world::ChunkTerrainPolygons& polygons = chunk->terrainPolygons();
 			const world::TerrainPolygonQuery   query(polygons);
 			const double					   toWaterMm = query.distanceToWaterMm(mm, kShoreSearchMm);
-			out << ",\"chunk\":true,\"surface\":\"" << world::surfaceToString(world::drawnSurfaceAt(*chunk, point))
+			out << ",\"chunk\":true,\"surface\":\"" << world::surfaceToString(world::drawnSurfaceAt(*chunk, worldPoint))
 				<< "\",\"inWater\":" << flag(query.isInsideWater(mm)) << ",\"toWaterM\":";
 			if (std::isfinite(toWaterMm)) {
 				out << toWaterMm / 1000.0;

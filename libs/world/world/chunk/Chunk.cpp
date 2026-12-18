@@ -6,6 +6,7 @@
 #include "world/chunk/TerrainPolygonBuilder.h"
 #include "world/chunk/TerrainPolygonQuery.h"
 #include "world/chunk/TilePostProcessor.h"
+#include "world/coordinates/Frame.h"
 #include "world/generation/BiomeDispatcher.h"
 
 #include <cedar/utils/Log.h>
@@ -172,8 +173,6 @@ namespace world {
 		constexpr int32_t kPaintSide   = kChunkSize + 2 * kPaintMargin;
 		constexpr int32_t kSurfaceSide = kChunkSize + 2 * kSurfaceMargin;
 
-		const int64_t		 originX = static_cast<int64_t>(m_coord.x) * kChunkSize - kSurfaceMargin;
-		const int64_t		 originY = static_cast<int64_t>(m_coord.y) * kChunkSize - kSurfaceMargin;
 		std::vector<uint8_t> surfaces(static_cast<size_t>(kSurfaceSide) * kSurfaceSide);
 		for (int32_t y = 0; y < kSurfaceSide; ++y) {
 			for (int32_t x = 0; x < kSurfaceSide; ++x) {
@@ -184,7 +183,13 @@ namespace world {
 				const Surface	surface =
 					own ? tile.surface
 						: TilePostProcessor::finalSurface(
-							  {.raw = tile.surface, .tileX = originX + x, .tileY = originY + y, .terrain = &terrain, .worldSeed = m_worldSeed}
+							  {.raw = tile.surface,
+							   .chunk = m_coord,
+							   .tileX = apronTileInChunkFrame(ex),
+							   .tileY = apronTileInChunkFrame(ey),
+							   .terrain = &terrain,
+							   .worldSeed = m_worldSeed,
+							   .grid = grid}
 						  );
 				surfaces[static_cast<size_t>(y) * kSurfaceSide + static_cast<size_t>(x)] = static_cast<uint8_t>(surface);
 			}
@@ -283,10 +288,20 @@ namespace world {
 		return generation::BiomeDispatcher::generate(ctx);
 	}
 
-	void Chunk::setTerrainPolygons(ChunkTerrainPolygons polygons) {
-		polygons.version = m_terrainPolygons->version + 1;
-		m_terrainPolygons = std::make_shared<const ChunkTerrainPolygons>(std::move(polygons));
-		m_terrainDistanceField = TerrainDistanceField::bake(*m_terrainPolygons, m_coord);
+	void Chunk::setTerrainPolygons(ChunkTerrainPolygons built) {
+		built.version = m_terrainPolygons->version + 1;
+		// The bake reads the rings in the landing millimetres they were built in, as a neighbour reads the same
+		// edges, so the two bake their shared border to the bit (D10).
+		m_terrainDistanceField = TerrainDistanceField::bake(built, m_coord);
+		m_terrainPolygons = std::make_shared<const ChunkTerrainPolygons>(TerrainPolygonBuilder::inChunkFrame(std::move(built), m_coord));
+	}
+
+	bool Chunk::isInsideWater(WorldPoint point) const {
+		return TerrainPolygonQuery(*m_terrainPolygons).isInsideWater(Frame(m_coord).millimeters(point));
+	}
+
+	double Chunk::distanceToWaterMm(WorldPoint point, double searchMm) const {
+		return TerrainPolygonQuery(*m_terrainPolygons).distanceToWaterMm(Frame(m_coord).millimeters(point), searchMm);
 	}
 
 	uint32_t Chunk::tileHash(ChunkCoordinate chunk, uint16_t localX, uint16_t localY, uint64_t seed) {

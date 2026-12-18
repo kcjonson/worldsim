@@ -36,18 +36,6 @@ namespace nav {
 		};
 	}
 
-	// Chunk origin (its bottom-left tile corner) in mm. A chunk is kChunkSize tiles
-	// on a side at kTileSize meters per tile; both are exact integers here, so the
-	// origin is exact (no float intermediate). int64 multiply guards the large
-	// products at far chunk coordinates.
-	inline geometry::Vec2i64 chunkOriginMm(world::ChunkCoordinate coord) {
-		const std::int64_t tilesPerChunk = static_cast<std::int64_t>(world::kChunkSize);
-		return {
-			static_cast<std::int64_t>(coord.x) * tilesPerChunk * geometry::kMillimetersPerMeter,
-			static_cast<std::int64_t>(coord.y) * tilesPerChunk * geometry::kMillimetersPerMeter,
-		};
-	}
-
 	// The period the mesh of a sheet takes: its width in millimetres on a sheet that wraps, else 0.
 	inline std::int64_t sheetPeriodMillimeters(world::Sheet sheet) {
 		const world::SheetExtent extent = world::WorldGrid::active().extent(sheet);

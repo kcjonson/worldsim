@@ -669,7 +669,7 @@ TEST(TerrainPolygonBuilderTest, FourChunksMeetingAtACornerAgreeOnEveryBorder) {
 	const Vec2i64 corner{kChunkMm, kChunkMm};
 	for (const Chunk* c : {&c00, &c10, &c01, &c11}) {
 		expectAllSimple(c->terrainPolygons(), "corner");
-		const std::vector<Vec2i64> onLine = navVerticesOnLine(c->terrainPolygons(), true, kChunkMm);
+		const std::vector<Vec2i64> onLine = navVerticesOnLine(landingPolygons(*c), true, kChunkMm);
 		EXPECT_NE(std::find(onLine.begin(), onLine.end(), corner), onLine.end());
 	}
 
@@ -738,8 +738,8 @@ TEST(TerrainPolygonBuilderTest, RandomizedCornerBiomesStaySimpleAndSeamed) {
 		const auto east = generateChunk(sampler, {1, 0});
 		expectAllSimple(west->terrainPolygons(), "sweep west " + std::to_string(seed));
 		expectAllSimple(east->terrainPolygons(), "sweep east " + std::to_string(seed));
-		const std::vector<Vec2i64> westBorder = navVerticesOnLine(west->terrainPolygons(), true, kChunkMm);
-		EXPECT_EQ(westBorder, navVerticesOnLine(east->terrainPolygons(), true, kChunkMm)) << "seed " << seed;
+		const std::vector<Vec2i64> westBorder = navVerticesOnLine(landingPolygons(*west), true, kChunkMm);
+		EXPECT_EQ(westBorder, navVerticesOnLine(landingPolygons(*east), true, kChunkMm)) << "seed " << seed;
 		// A shore crossing the border pins vertices strictly between its corners.
 		const bool crossed = std::any_of(westBorder.begin(), westBorder.end(), [](const Vec2i64& v) {
 			return v.y > 0 && v.y < kChunkMm;
