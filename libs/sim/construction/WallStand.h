@@ -2,6 +2,7 @@
 
 #include <polygon/Polygon.h>
 #include <world/coordinates/Frame.h>
+#include <world/coordinates/WorldPoint.h>
 
 #include <glm/vec2.hpp>
 
@@ -69,8 +70,8 @@ namespace construction {
 	// One side of a wall segment a builder may stand on, beside its midpoint; `outward` is the unit normal
 	// pointing to that side.
 	struct WallStand {
-		glm::vec2 midpoint{0.0F, 0.0F};
-		glm::vec2 outward{0.0F, 0.0F};
+		world::WorldPoint midpoint;
+		glm::vec2		  outward{0.0F, 0.0F};
 		float	  halfThicknessMeters = 0.0F;
 		float	  halfLengthMeters = 0.0F;
 		// The rooms completing the wall would shut in, when it closes one with no way out; no stand point lies
@@ -82,18 +83,18 @@ namespace construction {
 		[[nodiscard]] float standOffset(float agentRadiusMeters) const;
 		// Where a builder of `agentRadiusMeters` stands, standOffset off the centreline at `alongMeters` from
 		// the midpoint toward one end.
-		[[nodiscard]] glm::vec2 standPoint(float agentRadiusMeters, float alongMeters = 0.0F) const;
+		[[nodiscard]] world::WorldPoint standPoint(float agentRadiusMeters, float alongMeters = 0.0F) const;
 		// The stand points a builder tries, in order: the middle, then toward each end (kProbeFractions of
 		// halfLengthMeters, held to standOffset short of either end, so a short segment's are all its middle).
-		[[nodiscard]] std::array<glm::vec2, 5> standPoints(float agentRadiusMeters) const;
+		[[nodiscard]] std::array<world::WorldPoint, 5> standPoints(float agentRadiusMeters) const;
 		// Whether `position` lies on this side of the centreline's line.
-		[[nodiscard]] bool onSide(glm::vec2 position) const;
+		[[nodiscard]] bool onSide(const world::WorldPoint& position) const;
 		// Whether `point` lies in shutRegion.
-		[[nodiscard]] bool shutIn(glm::vec2 point) const;
+		[[nodiscard]] bool shutIn(const world::WorldPoint& point) const;
 		// Whether `point`, where the mesh puts a builder of `agentRadiusMeters` for the stand point `stand`,
 		// serves this side: on it, no farther from `stand` than standOffset, level with the segment (not past
 		// either end), and not in the region the wall would shut in.
-		[[nodiscard]] bool serves(glm::vec2 point, glm::vec2 stand, float agentRadiusMeters) const;
+		[[nodiscard]] bool serves(const world::WorldPoint& point, const world::WorldPoint& stand, float agentRadiusMeters) const;
 
 		static constexpr float				  kStandMarginMeters = 0.1F;
 		static constexpr std::array<float, 5> kProbeFractions{0.0F, -0.5F, 0.5F, -0.85F, 0.85F};

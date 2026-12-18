@@ -3830,7 +3830,7 @@ class ClearHarvestTest : public ::testing::Test {
 		clear.owner = GoalOwner::ConstructionGoalSystem;
 		clear.destinationEntity = site;
 		clear.clearFootprint = rectangleFootprint(bushPos - glm::vec2{2.0F, 2.0F}, bushPos + glm::vec2{2.0F, 2.0F});
-		clear.destinationPosition = clear.clearFootprint->interiorPoint();
+		clear.destinationPosition = playFrameMeters(clear.clearFootprint->interiorPoint());
 		clear.parentGoalId = umbrellaGoalId;
 		clear.status = GoalStatus::Available;
 		clearGoalId = goals.createGoal(std::move(clear));

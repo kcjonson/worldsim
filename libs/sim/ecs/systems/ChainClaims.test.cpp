@@ -57,6 +57,7 @@
 #include "assets/RecipeRegistry.h"
 
 #include <ecs/EntityPosition.h>
+#include <ecs/RouteMeters.test.h>
 #include <construction/ConstructionWorld.h>
 
 #include <gtest/gtest.h>
@@ -251,7 +252,7 @@ namespace ecs::test {
 			umbrella.destinationEntity = blueprint;
 			umbrella.destinationPosition = centre;
 			umbrella.status = GoalStatus::Available;
-			umbrella.builderSpots = std::move(spots);
+			umbrella.builderSpots = test::playFramePointsOf(spots);
 			return {blueprint, GoalTaskRegistry::Get().createGoal(std::move(umbrella))};
 		}
 
@@ -890,7 +891,7 @@ namespace ecs::test {
 	TEST_F(ChainClaimsTest, FurnitureSetDownOnASiteGoesToGroundOffIt) {
 		registerItem("Shelf", 2, 12.0F);
 		const FootprintBounds site = rectangleFootprint({4.0F, 0.0F}, {7.0F, 3.0F});
-		const auto			  onSite = [site](glm::vec2 p) { return site.contains(p); };
+		const auto			  onSite = [site](glm::vec2 p) { return site.contains(playFramePoint(p)); };
 		const auto			  isGround = [](glm::vec2 p) { return p.x < 9.0F; };
 		ai->setSetDownSpotCallback([&](glm::vec2 at) {
 			return resourcePileDrops(1, 1, at, 0.6F, {}, isGround, onSite).spawns.front().first;
@@ -4266,7 +4267,7 @@ namespace ecs::test {
 		ASSERT_EQ(spotOf(builder), 2U);
 		const uint64_t instance = getTask(builder)->instanceId;
 
-		GoalTaskRegistry::Get().getGoalMutable(site.umbrella)->builderSpots = {{4.2F, 6.0F}};
+		GoalTaskRegistry::Get().getGoalMutable(site.umbrella)->builderSpots = {playFramePoint(glm::vec2{4.2F, 6.0F})};
 		decide(builder);
 		ASSERT_TRUE(running(builder, "build"));
 		EXPECT_EQ(spotOf(builder), 0U);
@@ -4292,7 +4293,7 @@ namespace ecs::test {
 		ASSERT_EQ(spotOf(builders[2]), 2U) << "on the east spot, which the cut takes";
 
 		const std::vector<glm::vec2> left{{-2.5F, 6.0F}, {0.5F, 6.0F}};
-		GoalTaskRegistry::Get().getGoalMutable(site.umbrella)->builderSpots = left;
+		GoalTaskRegistry::Get().getGoalMutable(site.umbrella)->builderSpots = test::playFramePointsOf(left);
 		for (int round = 0; round < 3; ++round) {
 			decideAll({builders[0], builders[1], builders[2]});
 		}
@@ -4341,7 +4342,7 @@ namespace ecs::test {
 		ASSERT_GT(workBefore, 0.0F);
 
 		const std::vector<glm::vec2> left{{-2.03F, 6.0F}, {3.0F, 6.0F}};
-		GoalTaskRegistry::Get().getGoalMutable(site.umbrella)->builderSpots = left;
+		GoalTaskRegistry::Get().getGoalMutable(site.umbrella)->builderSpots = test::playFramePointsOf(left);
 		actions->update(0.25F);
 		actions->update(0.25F);
 		EXPECT_TRUE(world->getComponent<Action>(builders[0])->isActive()) << "a spot moved 3 cm keeps its builder";
@@ -4407,7 +4408,7 @@ namespace ecs::test {
 		/// ConstructionSystem::followReshapedFoundation leaves it.
 		void cut(const Site& site, glm::vec2 lowCorner, glm::vec2 highCorner, std::vector<glm::vec2> spots) {
 			ASSERT_EQ(topology.reshapeFoundation(foundation, construction::test::points(ring(lowCorner, highCorner))), construction::CommitStatus::Ok);
-			GoalTaskRegistry::Get().getGoalMutable(site.umbrella)->builderSpots = std::move(spots);
+			GoalTaskRegistry::Get().getGoalMutable(site.umbrella)->builderSpots = test::playFramePointsOf(spots);
 		}
 		[[nodiscard]] bool working(EntityID builder) {
 			return world->getComponent<Action>(builder)->isActive() && running(builder, "build");

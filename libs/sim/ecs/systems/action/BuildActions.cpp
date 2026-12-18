@@ -5,6 +5,7 @@
 #include "../../World.h"
 #include "../../components/Action.h"
 #include "../../components/AgentRadius.h"
+#include "../../components/Location.h"
 #include "../../components/Packaged.h"
 #include "../../components/PlayerControlled.h"
 #include "../../components/Structure.h"
@@ -77,7 +78,7 @@ namespace ecs {
 		return !construction::standServesBuilderSpot(
 			goal->builderSpots,
 			static_cast<std::size_t>(spot.key),
-			playFrameMeters(spot.goal),
+			spot.goal,
 			foundation != nullptr ? &foundation->ring : nullptr,
 			assets::ConstructionRegistry::Get().constraints().builderSpotMinSpacingMeters
 		);
@@ -185,7 +186,7 @@ namespace ecs {
 			if (!task.isActive() || task.navState == NavState::CantFindWayTo) {
 				return false;
 			}
-			if (!closure.shutsIn(playFrameMeters(task.targetPosition))) {
+			if (!closure.shutsIn(task.targetPosition)) {
 				return true;
 			}
 			if (!task.chain.active() || task.chain.entryKind != ChainEntryKind::Work || !task.chain.destination.resolved()) {
@@ -198,7 +199,7 @@ namespace ecs {
 			// A placement: work on a packaged thing, whose destination is its spot.
 			const EntityID thing = task.chain.target.entity;
 			const bool	   places = thing != kInvalidEntity && world.hasComponent<Packaged>(thing);
-			return (delivers || places) && !closure.shutsIn(playFrameMeters(task.chain.destination.position));
+			return (delivers || places) && !closure.shutsIn(task.chain.destination.position);
 		}
 	} // namespace
 
@@ -281,8 +282,8 @@ namespace ecs {
 		// for.
 		const construction::WallClosure& closure = wallClosure(blueprintEntity, segment->id);
 		bool							 shutsInSomeone = false;
-		for (auto [colonist, position, task] : world->view<Position, Task>()) {
-			if (!closure.shutsIn(position.value)) {
+		for (auto [colonist, location, task] : world->view<Location, Task>()) {
+			if (!closure.shutsIn(location.point)) {
 				continue;
 			}
 			if (raisedBy(task) == blueprintEntity) {
@@ -314,11 +315,11 @@ namespace ecs {
 		}
 
 		const std::vector<construction::WallStand>& sides = closure.stands();
-		for (auto [agent, position, radius] : world->view<Position, AgentRadius>()) {
+		for (auto [agent, position, location, radius] : world->view<Position, Location, AgentRadius>()) {
 			if (!band->overlaps(position.value, radius.radiusMeters)) {
 				continue;
 			}
-			const auto side = std::find_if(sides.begin(), sides.end(), [&](const construction::WallStand& stand) { return stand.onSide(position.value); });
+			const auto side = std::find_if(sides.begin(), sides.end(), [&](const construction::WallStand& stand) { return stand.onSide(location.point); });
 			const glm::vec2 outward = side != sides.end() ? side->outward : sides.front().outward;
 			setPosition(*world, agent, band->stepOut(position.value, radius.radiusMeters, outward));
 			LOG_DEBUG(

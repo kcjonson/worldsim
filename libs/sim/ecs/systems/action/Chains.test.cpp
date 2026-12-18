@@ -3536,7 +3536,7 @@ namespace ecs::test {
 		ASSERT_TRUE(startChainAt(colonist, "clear_site", 0, {}, {.source = bush, .goal = {.goalId = clearGoal, .rootGoalId = umbrella}}));
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "clear_site"); }));
 		ASSERT_EQ(droppedAt.size(), 1U);
-		EXPECT_FALSE(rectangleFootprint({-2.0F, -2.0F}, {2.0F, 2.0F}).contains(droppedAt[0])) << "dropped off the site";
+		EXPECT_FALSE(rectangleFootprint({-2.0F, -2.0F}, {2.0F, 2.0F}).contains(playFramePoint(droppedAt[0]))) << "dropped off the site";
 	}
 
 	TEST_F(ChainsTest, ARootGoneAfterATakeEndsTheChain) {

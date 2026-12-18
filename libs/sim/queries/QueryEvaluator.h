@@ -81,7 +81,7 @@ namespace queries {
 		uint32_t				   item = 0;
 		uint8_t					   destinationPriority = 0;
 		/// A foundation's builder spots, each a numbered slot on the destination.
-		std::span<const glm::vec2> builderSpots;
+		std::span<const world::WorldPoint> builderSpots;
 		/// The foundation's outline, which a lone spot's stand point is judged against; none when it is not known.
 		const world::PointRing* outline = nullptr;
 		/// The sides of a wall its builders may stand on, when it has no builder spots.

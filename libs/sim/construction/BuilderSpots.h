@@ -29,7 +29,7 @@ namespace construction {
 		double areaSquareMeters, double perimeterMeters, int capBase, float capPerSquareMeter, float minSpacingMeters
 	);
 
-	/// `count` points in world meters, spaced evenly by arc length round the ring: spot k sits on the
+	/// `count` points in metres, measured in the frame `ring`'s millimetres are in, spaced evenly by arc length round the ring: spot k sits on the
 	/// ring `(k + 0.5) * perimeter / count` from its first vertex, then `insetMeters` into the
 	/// footprint along that edge's inward normal, whichever way the ring winds. A spot within a
 	/// millimetre of a vertex goes along the bisector of its two edges instead, so at a right angle it
@@ -41,21 +41,24 @@ namespace construction {
 	/// than three vertices or a count below 1.
 	[[nodiscard]] std::vector<glm::vec2> builderSpots(const geometry::Ring& ring, int count, float insetMeters);
 
+	/// A stored ring's spots: builderSpots worked in the frame at its first vertex (rule 12), each to the millimetre.
+	[[nodiscard]] std::vector<world::WorldPoint> builderSpots(const world::PointRing& ring, int count, float insetMeters);
+
 	/// How far from spot `spot` of `spots` a builder may stand and still work from it: half the way to the
 	/// nearest other spot, so two spots never share a stand point; with one spot, any distance.
-	[[nodiscard]] float builderSpotSlack(std::span<const glm::vec2> spots, std::size_t spot);
+	[[nodiscard]] float builderSpotSlack(std::span<const world::WorldPoint> spots, std::size_t spot);
 
-	/// Whether a builder standing at `stand` (play-frame metres, as the spots are) works spot `spot` of `spots` on the foundation `outline` (null when
+	/// Whether a builder standing at `stand` works spot `spot` of `spots` on the foundation `outline` (null when
 	/// it is not known): the one rule the selection accepts a stand point by and a running build is held to. With
 	/// several spots, nearer the spot than builderSpotSlack. A lone spot has no other to share a stand point with,
 	/// so its builder must stand on the floor, or no further off its edge than half `minimumSpacingMeters`, the
 	/// tightest reach any spot is given; with no outline known, anywhere.
 	[[nodiscard]] bool standServesBuilderSpot(
-		std::span<const glm::vec2> spots,
-		std::size_t				   spot,
-		glm::vec2				   stand,
-		const world::PointRing*	   outline,
-		float					   minimumSpacingMeters
+		std::span<const world::WorldPoint> spots,
+		std::size_t						   spot,
+		const world::WorldPoint&		   stand,
+		const world::PointRing*			   outline,
+		float							   minimumSpacingMeters
 	);
 
 } // namespace construction

@@ -5,6 +5,7 @@
 #include "ConstructionWorld.h"
 
 #include <assets/ConstructionRegistry.h>
+#include <ecs/EntityPosition.h>
 #include <core/Vec2i64.h>
 
 #include <glm/geometric.hpp>
@@ -27,6 +28,14 @@ using geometry::Vec2i64;
 namespace {
 
 	constexpr float kAgentRadius = 0.3F;
+
+	// Tests write places in play-frame metres; stands take and give world points.
+	world::WorldPoint pointAt(glm::vec2 meters) {
+		return ecs::playFramePoint(meters);
+	}
+	glm::vec2 metersOf(const world::WorldPoint& point) {
+		return ecs::playFrameMeters(point);
+	}
 
 	class WallStandTest : public ::testing::Test {
 	  protected:
@@ -100,7 +109,7 @@ namespace {
 	// Its one stand, which must lie toward `side` from the segment's midpoint.
 	void expectOneStandToward(const std::vector<WallStand>& stands, glm::vec2 side) {
 		ASSERT_EQ(stands.size(), 1U);
-		EXPECT_GT(glm::dot(stands.front().standPoint(kAgentRadius) - stands.front().midpoint, side), 0.0F);
+		EXPECT_GT(glm::dot(world::offset(stands.front().midpoint, stands.front().standPoint(kAgentRadius)), side), 0.0F);
 	}
 
 	// A wall whose ends are joined by nothing built (here two built walls and an unbuilt one) closes
@@ -114,13 +123,13 @@ namespace {
 		ASSERT_EQ(stands.size(), 2U);
 		const float halfThickness = 0.1F; // Wood Standard, 0.20 m
 		for (const WallStand& stand : stands) {
-			EXPECT_NEAR(stand.midpoint.x, 0.0F, 1e-5F);
-			EXPECT_NEAR(stand.midpoint.y, 2.0F, 1e-5F);
+			EXPECT_NEAR(metersOf(stand.midpoint).x, 0.0F, 1e-5F);
+			EXPECT_NEAR(metersOf(stand.midpoint).y, 2.0F, 1e-5F);
 			EXPECT_NEAR(stand.halfLengthMeters, 2.0F, 1e-5F);
-			const glm::vec2 point = stand.standPoint(kAgentRadius);
-			EXPECT_NEAR(std::abs(point.x), halfThickness + kAgentRadius + WallStand::kStandMarginMeters, 1e-5F);
+			const world::WorldPoint point = stand.standPoint(kAgentRadius);
+			EXPECT_NEAR(std::abs(metersOf(point).x), halfThickness + kAgentRadius + WallStand::kStandMarginMeters, 1e-5F);
 			EXPECT_TRUE(stand.serves(point, point, kAgentRadius));
-			EXPECT_FALSE(wallBand(world, *world.getSegment(segment))->overlaps(point, kAgentRadius));
+			EXPECT_FALSE(wallBand(world, *world.getSegment(segment))->overlaps(metersOf(point), kAgentRadius));
 		}
 		EXPECT_LT(glm::dot(stands[0].outward, stands[1].outward), 0.0F) << "one on each side";
 	}
@@ -172,7 +181,7 @@ namespace {
 		wall({0, 10000}, {0, 0});
 		const SegmentId closing = squareClosedBy(3000, 3000, 6000, 6000);
 		EXPECT_EQ(wallStands(world, closing).size(), 2U);
-		EXPECT_FALSE(WallClosure(world, closing).shutsIn({4.5F, 4.5F})) << "nobody is shut in when every side is sealed";
+		EXPECT_FALSE(WallClosure(world, closing).shutsIn(pointAt({4.5F, 4.5F}))) << "nobody is shut in when every side is sealed";
 	}
 
 	TEST_F(WallStandTest, TheSegmentClosingAConcaveLoopIsBuiltFromOutside) {
@@ -188,10 +197,10 @@ namespace {
 	// nobody outside it.
 	TEST_F(WallStandTest, AClosingWallShutsInWhoeverIsInTheRoom) {
 		const WallClosure closure(world, squareClosedBy(0, 0, 4000, 4000));
-		EXPECT_TRUE(closure.shutsIn({2.0F, 2.0F}));
-		EXPECT_TRUE(closure.shutsIn({3.7F, 0.4F}));
-		EXPECT_FALSE(closure.shutsIn({-0.6F, 2.0F}));
-		EXPECT_FALSE(closure.shutsIn({2.0F, 9.0F}));
+		EXPECT_TRUE(closure.shutsIn(pointAt({2.0F, 2.0F})));
+		EXPECT_TRUE(closure.shutsIn(pointAt({3.7F, 0.4F})));
+		EXPECT_FALSE(closure.shutsIn(pointAt({-0.6F, 2.0F})));
+		EXPECT_FALSE(closure.shutsIn(pointAt({2.0F, 9.0F})));
 	}
 
 	// An L-shaped room closed by the wall from (2, 2) to (4, 2), its outside the notch below (y < 2). The
@@ -209,16 +218,18 @@ namespace {
 
 		const WallStand& outside = stands.front();
 		const float		 offset = outside.standOffset(kAgentRadius);
-		const glm::vec2	 middle = outside.standPoint(kAgentRadius);
-		EXPECT_TRUE(outside.serves({3.0F, 2.0F - offset}, middle, kAgentRadius));
-		EXPECT_TRUE(outside.serves({3.1F, 2.0F - offset + 0.2F}, middle, kAgentRadius)) << "a little off the stand point";
-		EXPECT_FALSE(outside.serves({3.0F, 2.0F + offset}, middle, kAgentRadius)) << "across the wall's line, in the room";
-		const auto		probes = outside.standPoints(kAgentRadius);
-		const glm::vec2 nearEnd = *std::max_element(probes.begin(), probes.end(), [](glm::vec2 one, glm::vec2 other) { return one.x < other.x; });
-		ASSERT_GE(nearEnd.x, 3.5F - 1e-4F) << "the last stand point lies toward the east end, a stand offset short of it";
+		const world::WorldPoint middle = outside.standPoint(kAgentRadius);
+		EXPECT_TRUE(outside.serves(pointAt({3.0F, 2.0F - offset}), middle, kAgentRadius));
+		EXPECT_TRUE(outside.serves(pointAt({3.1F, 2.0F - offset + 0.2F}), middle, kAgentRadius)) << "a little off the stand point";
+		EXPECT_FALSE(outside.serves(pointAt({3.0F, 2.0F + offset}), middle, kAgentRadius)) << "across the wall's line, in the room";
+		const auto				probes = outside.standPoints(kAgentRadius);
+		const world::WorldPoint nearEnd = *std::max_element(probes.begin(), probes.end(), [](const world::WorldPoint& one, const world::WorldPoint& other) {
+			return metersOf(one).x < metersOf(other).x;
+		});
+		ASSERT_GE(metersOf(nearEnd).x, 3.5F - 1e-4F) << "the last stand point lies toward the east end, a stand offset short of it";
 		EXPECT_TRUE(outside.serves(nearEnd, nearEnd, kAgentRadius));
-		EXPECT_FALSE(outside.serves({4.05F, nearEnd.y + 0.1F}, nearEnd, kAgentRadius)) << "past the wall's end, round the corner into the room";
-		EXPECT_FALSE(outside.serves({3.0F, 2.0F - 2.5F * offset}, middle, kAgentRadius)) << "farther than the stand offset";
+		EXPECT_FALSE(outside.serves(pointAt({4.05F, metersOf(nearEnd).y + 0.1F}), nearEnd, kAgentRadius)) << "past the wall's end, round the corner into the room";
+		EXPECT_FALSE(outside.serves(pointAt({3.0F, 2.0F - 2.5F * offset}), middle, kAgentRadius)) << "farther than the stand offset";
 	}
 
 	// A room closed by the wall from (0, 0) to (4, 0), its outside below (y < 0), with a reflex corner at
@@ -236,12 +247,12 @@ namespace {
 		const WallStand& outside = stands.front();
 		const float		 offset = outside.standOffset(kAgentRadius);
 
-		for (const glm::vec2 probe : outside.standPoints(kAgentRadius)) {
-			EXPECT_LE(std::abs(probe.x - 2.0F), 2.0F - offset + 1e-4F) << "a stand offset short of the end";
+		for (const world::WorldPoint& probe : outside.standPoints(kAgentRadius)) {
+			EXPECT_LE(std::abs(metersOf(probe).x - 2.0F), 2.0F - offset + 1e-4F) << "a stand offset short of the end";
 		}
-		const glm::vec2 eitherWay = outside.standPoint(kAgentRadius, 0.85F * 2.0F);
-		const glm::vec2 unclamped = eitherWay.x > 2.0F ? eitherWay : outside.standPoint(kAgentRadius, -0.85F * 2.0F);
-		ASSERT_GT(unclamped.x, 3.5F) << "a probe this far along would lie past the corner wall";
+		const world::WorldPoint eitherWay = outside.standPoint(kAgentRadius, 0.85F * 2.0F);
+		const world::WorldPoint unclamped = metersOf(eitherWay).x > 2.0F ? eitherWay : outside.standPoint(kAgentRadius, -0.85F * 2.0F);
+		ASSERT_GT(metersOf(unclamped).x, 3.5F) << "a probe this far along would lie past the corner wall";
 		EXPECT_TRUE(outside.shutIn(unclamped)) << "in the room, round the reflex corner";
 		EXPECT_FALSE(outside.serves(unclamped, unclamped, kAgentRadius));
 		EXPECT_TRUE(outside.serves(outside.standPoint(kAgentRadius), outside.standPoint(kAgentRadius), kAgentRadius));
@@ -251,7 +262,7 @@ namespace {
 	TEST_F(WallStandTest, AShortSegmentsStandPointsAreAllItsMiddle) {
 		const auto stands = wallStands(world, wall({0, 0}, {800, 0}, false));
 		ASSERT_EQ(stands.size(), 2U);
-		for (const glm::vec2 probe : stands.front().standPoints(kAgentRadius)) {
+		for (const world::WorldPoint& probe : stands.front().standPoints(kAgentRadius)) {
 			EXPECT_EQ(probe, stands.front().standPoint(kAgentRadius));
 		}
 	}
@@ -263,8 +274,8 @@ namespace {
 		wall({14000, 4000}, {10000, 4000});
 		wall({10000, 4000}, {10000, 0});
 		const WallClosure closure(world, squareClosedBy(0, 0, 4000, 4000));
-		EXPECT_TRUE(closure.shutsIn({2.0F, 2.0F}));
-		EXPECT_FALSE(closure.shutsIn({12.0F, 2.0F}));
+		EXPECT_TRUE(closure.shutsIn(pointAt({2.0F, 2.0F})));
+		EXPECT_FALSE(closure.shutsIn(pointAt({12.0F, 2.0F})));
 	}
 
 	// Three Standard walls on each of two foundations meeting at a seam, their top and bottom walls ending 0.204 m
@@ -280,9 +291,9 @@ namespace {
 		const SegmentId	  closing = wall({102, 3898}, {3898, 3898}, false, west);
 		const WallClosure closure(world, closing);
 		expectOneStandToward(closure.stands(), {0.0F, 1.0F});
-		EXPECT_TRUE(closure.shutsIn({2.0F, 2.0F}));
-		EXPECT_TRUE(closure.shutsIn({6.0F, 2.0F})) << "across the seam, the same room";
-		EXPECT_FALSE(closure.shutsIn({4.0F, 5.0F}));
+		EXPECT_TRUE(closure.shutsIn(pointAt({2.0F, 2.0F})));
+		EXPECT_TRUE(closure.shutsIn(pointAt({6.0F, 2.0F}))) << "across the seam, the same room";
+		EXPECT_FALSE(closure.shutsIn(pointAt({4.0F, 5.0F})));
 	}
 
 	// Both foundations walled whole, the east one's seam wall a blueprint, back to back with the west's. Its west side
@@ -305,8 +316,8 @@ namespace {
 		opening(westOuter, 0.5F, "Door");
 		const WallClosure closure(world, closing);
 		expectOneStandToward(closure.stands(), {-1.0F, 0.0F});
-		EXPECT_TRUE(closure.shutsIn({6.0F, 2.0F}));
-		EXPECT_FALSE(closure.shutsIn({2.0F, 2.0F}));
+		EXPECT_TRUE(closure.shutsIn(pointAt({6.0F, 2.0F})));
+		EXPECT_FALSE(closure.shutsIn(pointAt({2.0F, 2.0F})));
 	}
 
 	TEST_F(WallStandTest, AnUnknownSegmentHasNoStand) {

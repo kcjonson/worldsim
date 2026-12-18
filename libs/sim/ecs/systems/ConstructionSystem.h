@@ -265,7 +265,7 @@ namespace ecs {
 
 		/// The builder spots of a foundation's footprint (construction/BuilderSpots.h) under the
 		/// constraints.xml caps; empty for a wall or an opening, or with no topology wired.
-		[[nodiscard]] std::vector<glm::vec2> foundationBuilderSpots(const Structure& structure) const;
+		[[nodiscard]] std::vector<world::WorldPoint> foundationBuilderSpots(const Structure& structure) const;
 
 		/// The sides of a wall its builders may stand on (construction::wallStands); empty for a foundation
 		/// or an opening, or with no topology wired. A wall's umbrella takes them as it turns Available and

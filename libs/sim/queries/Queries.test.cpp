@@ -498,7 +498,9 @@ namespace queries::test {
 		behaviorQuery = false;
 		load("", R"(<query id="to_destination"><from goal="destination"/><weigh fact="distance" by="-1"/></query>
 			<query id="to_spot"><from goal="spots"/><weigh fact="distance" by="-1"/></query>)");
-		const std::vector<glm::vec2> spots = {{9.0F, 1.0F}, {11.0F, 1.0F}, {10.0F, 2.0F}};
+		const std::vector<world::WorldPoint> spots = {
+			ecs::playFramePoint(glm::vec2{9.0F, 1.0F}), ecs::playFramePoint(glm::vec2{11.0F, 1.0F}), ecs::playFramePoint(glm::vec2{10.0F, 2.0F})
+		};
 		const QueryGoal				 goal{.goalId = 4, .destination = 70, .destinationPosition = ecs::playFramePoint(glm::vec2{10.0F, 0.0F}), .builderSpots = spots};
 
 		QueryRequest toDestination = request("to_destination");

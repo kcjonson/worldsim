@@ -354,7 +354,7 @@ namespace world_sim {
 	}
 
 	bool PlacementSystem::insideConstructionSite(cedar::Vec2 worldPos) const {
-		return constructionSites && ecs::anyFootprintContains(constructionSites(), {worldPos.x, worldPos.y});
+		return constructionSites && ecs::anyFootprintContains(constructionSites(), ecs::playFramePoint(glm::vec2{worldPos.x, worldPos.y}));
 	}
 
 	bool PlacementSystem::footprintBuildableNow(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta) const {
@@ -374,10 +374,8 @@ namespace world_sim {
 		if (constructionSites) {
 			for (const ecs::FootprintBounds& site : constructionSites()) {
 				std::vector<glm::vec2>& ring = sites.emplace_back();
-				for (const geometry::Vec2i64& point : site.ring) {
-					ring.emplace_back(
-						static_cast<float>(static_cast<double>(point.x) * 1.0e-3), static_cast<float>(static_cast<double>(point.y) * 1.0e-3)
-					);
+				for (const world::WorldPoint& point : site.ring) {
+					ring.push_back(ecs::playFrameMeters(point));
 				}
 			}
 		}

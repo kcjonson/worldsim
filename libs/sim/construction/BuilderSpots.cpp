@@ -3,7 +3,6 @@
 #include "StructureFrame.h"
 
 #include <core/Vec2d.h>
-#include <ecs/EntityPosition.h>
 #include <core/Vec2i64.h>
 #include <predicates/Predicates.h>
 
@@ -175,38 +174,46 @@ namespace construction {
 		return spots;
 	}
 
-	float builderSpotSlack(std::span<const glm::vec2> spots, std::size_t spot) {
+	std::vector<world::WorldPoint> builderSpots(const world::PointRing& ring, int count, float insetMeters) {
+		const world::Frame			   frame = ringFrame(ring);
+		std::vector<world::WorldPoint> spots;
+		for (const glm::vec2 spot : builderSpots(frame.millimeters(ring), count, insetMeters)) {
+			spots.push_back(frame.point(geometry::quantize(spot)));
+		}
+		return spots;
+	}
+
+	float builderSpotSlack(std::span<const world::WorldPoint> spots, std::size_t spot) {
 		float nearest = std::numeric_limits<float>::max();
 		for (std::size_t other = 0; other < spots.size(); ++other) {
 			if (other != spot) {
-				nearest = std::min(nearest, glm::distance(spots[spot], spots[other]));
+				nearest = std::min(nearest, static_cast<float>(world::distanceMeters(spots[spot], spots[other])));
 			}
 		}
 		return spots.size() < 2 ? nearest : 0.5F * nearest;
 	}
 
 	bool standServesBuilderSpot(
-		std::span<const glm::vec2> spots,
-		std::size_t				   spot,
-		glm::vec2				   stand,
-		const world::PointRing*	   outline,
-		float					   minimumSpacingMeters
+		std::span<const world::WorldPoint> spots,
+		std::size_t						   spot,
+		const world::WorldPoint&		   stand,
+		const world::PointRing*			   outline,
+		float							   minimumSpacingMeters
 	) {
 		if (spot >= spots.size()) {
 			return false;
 		}
 		if (spots.size() > 1) {
-			return glm::distance(spots[spot], stand) < builderSpotSlack(spots, spot);
+			return static_cast<float>(world::distanceMeters(spots[spot], stand)) < builderSpotSlack(spots, spot);
 		}
 		if (outline == nullptr || outline->size() < 3) {
 			return true;
 		}
-		const world::Frame		frame = ringFrame(*outline);
-		const world::WorldPoint standPoint = ecs::playFramePoint(stand);
-		if (!frame.reaches(standPoint)) {
+		const world::Frame frame = ringFrame(*outline);
+		if (!frame.reaches(stand)) {
 			return false;
 		}
-		const geometry::Vec2i64 standMillimeters = frame.millimeters(standPoint);
+		const geometry::Vec2i64 standMillimeters = frame.millimeters(stand);
 		const geometry::Ring	ring = frame.millimeters(*outline);
 		if (geometry::pointInPolygon(standMillimeters, ring) != geometry::PointInPolygon::Outside) {
 			return true;

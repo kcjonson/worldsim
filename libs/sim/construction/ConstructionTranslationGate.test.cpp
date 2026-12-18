@@ -4,9 +4,11 @@
 // structure's, the validator's at the chain's first point, the snap's at the pointer) and compared in a frame at the
 // shifted origin. Two turned foundations meet at a seam, one walled whole and split by a partition with a door in it,
 // the other walled on the three sides away from the seam, its wall ends closing against its neighbour's seam wall; a
-// cut takes a corner off the second, and an extension is merged onto the first. Two such builds far apart in one store are
-// two structures, each its own frame, and each reads as the build alone does.
+// cut takes a corner off the second, and an extension is merged onto the first. The task side reads it too: each floor's
+// and the cut's footprint, the floors' builder spots, and every wall's sides and whom it shuts in. Two such builds far
+// apart in one store are two structures, each its own frame, and each reads as the build alone does.
 
+#include "BuilderSpots.h"
 #include "ConstructionWorld.h"
 #include "FloorShape.h"
 #include "ConstructionValidator.h"
@@ -16,8 +18,11 @@
 #include "SnapEngine.h"
 #include "StructureFrame.h"
 #include "WallShape.h"
+#include "WallSides.h"
+#include "WallStand.h"
 
 #include <assets/ConstructionRegistry.h>
+#include <ecs/GoalTaskRegistry.h>
 #include <nav/NavInputBuilder.h>
 
 #include <world/chunk/ChunkCoordinate.h>
@@ -62,8 +67,23 @@ namespace construction {
 			std::vector<std::int64_t> values;
 			std::size_t				  seamClosures = 0;
 			std::size_t				  rooms = 0;
+			std::size_t				  builderSpots = 0;
+			std::size_t				  oneSidedWalls = 0;
+			std::size_t				  shutIn = 0;
 
 			void add(std::int64_t value) { values.push_back(value); }
+			void add(bool value) { add(static_cast<std::int64_t>(value)); }
+			// A point to the nanometre, measured from `frame`'s origin: what a task holds is not on the millimetre lattice.
+			void add(const world::Frame& frame, const world::WorldPoint& point) {
+				const glm::dvec2 meters = world::offsetExact(frame.point(Vec2i64{0, 0}), point);
+				add(std::llround(meters.x * 1.0e9));
+				add(std::llround(meters.y * 1.0e9));
+			}
+			// A direction to the micro-unit.
+			void add(const glm::vec2& direction) {
+				add(std::llround(static_cast<double>(direction.x) * 1.0e6));
+				add(std::llround(static_cast<double>(direction.y) * 1.0e6));
+			}
 			void add(const Vec2i64& point) {
 				add(point.x);
 				add(point.y);
@@ -283,6 +303,63 @@ namespace construction {
 					}
 				}
 
+				// What the task side reads: footprints, builder spots, and wall stands, each where its task reads it.
+				const auto& constraints = registry.constraints();
+				const auto	footprint = [&](const world::PointRing& ring) {
+					 const ecs::FootprintBounds bounds{ring};
+					 trace.add(frame.millimeters(bounds.ring));
+					 trace.add(frame, bounds.frame.point(bounds.lowest));
+					 trace.add(frame, bounds.frame.point(bounds.highest));
+					 trace.add(frame, bounds.interiorPoint());
+					 for (const Vec2i64& probe : {turned(-1000, 2000), turned(kSide * 0.9, kSide * 0.1), turned(kSide * 0.5, kSide * 0.5), turned(-kSide * 0.5, kSide + 300)}) {
+						 const world::WorldPoint at = frame.point(probe);
+						 trace.add(bounds.contains(at));
+						 trace.add(frame, bounds.nearestOutside(at, 0.5F));
+					 }
+				};
+				for (const Foundation& foundation : store.foundations()) {
+					if (!mine(foundation.ring.front())) {
+						continue;
+					}
+					footprint(foundation.ring);
+					const std::vector<world::WorldPoint> spots = builderSpots(foundation.ring, 4, 0.5F);
+					trace.builderSpots += spots.size();
+					for (std::size_t index = 0; index < spots.size(); ++index) {
+						trace.add(frame, spots[index]);
+						trace.add(std::llround(static_cast<double>(builderSpotSlack(spots, index)) * 1.0e6));
+						trace.add(standServesBuilderSpot(spots, index, spots[index] + glm::vec2{0.3F, -0.2F}, &foundation.ring, constraints.builderSpotMinSpacingMeters));
+					}
+				}
+				for (const FloorRemoval& removal : store.removals()) {
+					if (mine(removal.piece.front())) {
+						footprint(removal.piece);
+					}
+				}
+				for (const WallSegment& segment : store.segments()) {
+					if (!mine(segment.lineStart)) {
+						continue;
+					}
+					const WallClosure closure(store, segment.id);
+					trace.add(static_cast<std::int64_t>(closure.stands().size()));
+					trace.oneSidedWalls += closure.stands().size() == 1 ? 1 : 0;
+					for (const WallStand& stand : closure.stands()) {
+						trace.add(frame, stand.midpoint);
+						trace.add(stand.outward);
+						trace.add(std::llround(static_cast<double>(stand.halfLengthMeters) * 1.0e6));
+						for (const world::WorldPoint& point : stand.standPoints(0.3F)) {
+							trace.add(frame, point);
+							trace.add(stand.onSide(point));
+							trace.add(stand.shutIn(point));
+							trace.add(stand.serves(point, stand.standPoint(0.3F), 0.3F));
+						}
+					}
+					for (const Vec2i64& probe : {turned(-kSide * 0.25, kSide * 0.5), turned(-kSide * 0.75, kSide * 0.5), turned(kSide * 0.5, kSide * 0.5), turned(0, -2000)}) {
+						const bool shut = closure.shutsIn(frame.point(probe));
+						trace.shutIn += shut ? 1 : 0;
+						trace.add(shut);
+					}
+				}
+
 				// What the snap gives a pointer near the west floor's corner, in a frame at the pointer.
 				const world::WorldPoint pointer = frame.point(turned(-kSide, kSide) + Vec2i64{170, -130});
 				const world::Frame		pointed = world::Frame::at(pointer);
@@ -320,6 +397,9 @@ namespace construction {
 		// The build did what it is here for.
 		EXPECT_GE(base.seamClosures, 1U) << "no wall closed the seam";
 		EXPECT_EQ(base.rooms, 3U) << "the rooms didn't form";
+		EXPECT_EQ(base.builderSpots, 12U) << "each floor has its spots";
+		EXPECT_GE(base.oneSidedWalls, 1U) << "no wall closes a room";
+		EXPECT_GE(base.shutIn, 1U) << "no wall shuts anyone in";
 
 		const auto expectSame = [&](const char* where, world::ChunkCoordinate origin) {
 			SCOPED_TRACE(where);

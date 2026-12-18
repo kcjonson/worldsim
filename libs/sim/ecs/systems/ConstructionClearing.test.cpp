@@ -402,10 +402,10 @@ namespace ecs::test {
 		const GoalTask* clear = GoalTaskRegistry::Get().getGoalsOfType(GoalType::Clear).front();
 		auto&			registry = assets::AssetRegistry::Get();
 		const uint32_t	tree = registry.getDefNameId(kTree);
-		EXPECT_TRUE(clear->clearFootprint->blockedBy(registry, tree, overTheEdge));
-		EXPECT_TRUE(clear->clearFootprint->blockedBy(registry, tree, turnedOverIt));
-		EXPECT_TRUE(clear->clearFootprint->blockedBy(registry, tree, padOverIt)) << "the mesh holds the pad, so it is on the site";
-		EXPECT_FALSE(clear->clearFootprint->blockedBy(registry, tree, clearOfTheEdge))
+		EXPECT_TRUE(clear->clearFootprint->blockedBy(registry, tree, ecs::playFramePoint(overTheEdge)));
+		EXPECT_TRUE(clear->clearFootprint->blockedBy(registry, tree, ecs::playFramePoint(turnedOverIt)));
+		EXPECT_TRUE(clear->clearFootprint->blockedBy(registry, tree, ecs::playFramePoint(padOverIt))) << "the mesh holds the pad, so it is on the site";
+		EXPECT_FALSE(clear->clearFootprint->blockedBy(registry, tree, ecs::playFramePoint(clearOfTheEdge)))
 			<< "the goal offers no tree the gate does not wait on";
 
 		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }))
@@ -505,8 +505,8 @@ namespace ecs::test {
 			<< "the turned, scaled trunk holds the site";
 		const GoalTask* clear = GoalTaskRegistry::Get().getGoalsOfType(GoalType::Clear).front();
 		const uint32_t	tree = registry.getDefNameId(kTree);
-		EXPECT_TRUE(clear->clearFootprint->blockedBy(registry, tree, turnedAndScaled));
-		EXPECT_FALSE(clear->clearFootprint->blockedBy(registry, tree, plain));
+		EXPECT_TRUE(clear->clearFootprint->blockedBy(registry, tree, ecs::playFramePoint(turnedAndScaled)));
+		EXPECT_FALSE(clear->clearFootprint->blockedBy(registry, tree, ecs::playFramePoint(plain)));
 		EXPECT_EQ(phase(), StructureBlueprint::BuildPhase::Clearing);
 	}
 

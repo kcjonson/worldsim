@@ -353,7 +353,7 @@ namespace ecs {
 			// The clear goal the chain works for carries the footprint; it is a child of the site's root.
 			const GoalTask* goal = clears ? GoalTaskRegistry::Get().getGoal(progress.goal.goalId) : nullptr;
 			if (goal != nullptr && goal->clearFootprint.has_value()) {
-				collection.dropAt = playFramePoint(goal->clearFootprint->nearestOutside(playFrameMeters(known->position), kClearDropMargin));
+				collection.dropAt = goal->clearFootprint->nearestOutside(known->position, kClearDropMargin);
 			}
 			if (started.values->duration == assets::ActionDuration::FromDurability) {
 				started.duration = harvestable.durability;

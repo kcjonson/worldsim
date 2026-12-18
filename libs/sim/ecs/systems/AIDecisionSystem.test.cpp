@@ -3939,7 +3939,7 @@ namespace ecs::test {
 		goal.destinationEntity = blueprint;
 		goal.destinationPosition = {1.5F, 7.0F};
 		goal.status = GoalStatus::Available;
-		goal.builderSpots = {{0.0F, 6.0F}, {3.0F, 6.0F}};
+		goal.builderSpots = {playFramePoint(glm::vec2{0.0F, 6.0F}), playFramePoint(glm::vec2{3.0F, 6.0F})};
 		const uint64_t goalId = GoalTaskRegistry::Get().createGoal(std::move(goal));
 		refuseSpot(colonist, "build", goalId, 0);
 

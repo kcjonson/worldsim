@@ -38,7 +38,7 @@ namespace construction {
 		[[nodiscard]] const std::vector<WallStand>& stands() const { return sides; }
 		// Whether `position` lies in the region completing the segment would shut in: the side with no way out,
 		// when the other side has one. Another sealed room elsewhere is not this wall's.
-		[[nodiscard]] bool shutsIn(glm::vec2 position) const;
+		[[nodiscard]] bool shutsIn(const world::WorldPoint& point) const;
 
 	  private:
 		std::vector<WallStand>	 sides;
