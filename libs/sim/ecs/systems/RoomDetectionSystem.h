@@ -27,6 +27,7 @@
 
 #include <core/Vec2i64.h>
 #include <polygon/Polygon.h>
+#include <world/coordinates/Frame.h>
 
 #include <cstdint>
 #include <functional>
@@ -62,13 +63,15 @@ namespace ecs {
 
 		/// A persistent room: its identity (id/name) and the geometry that lets the
 		/// next reconcile recognize it. `entity` is the ECS mirror. The room is `ring`
-		/// (CCW) minus `holes` (each CW); test points with construction::pointInRoom.
+		/// (CCW) minus `holes` (each CW), in `frame`, its structure's when it was detected; test points read in
+		/// it with construction::pointInRoom.
 		struct RoomRecord {
 			uint64_t					roomId = 0;
 			std::string					name;
+			world::Frame				frame = world::Frame::at(world::WorldPoint{});
 			geometry::Ring				ring;
 			std::vector<geometry::Ring> holes;
-			geometry::Vec2i64			rep;
+			world::WorldPoint			rep;
 			float						area = 0.0f; // display only
 			geometry::Int128			areaDoubled; // exact 2x area net of holes; deterministic merge tiebreak key
 			EntityID					entity = kInvalidEntity;

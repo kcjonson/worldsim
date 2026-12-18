@@ -1,4 +1,5 @@
 #include "NavigationSystem.h"
+#include <construction/ConstructionPoints.test.h>
 
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
@@ -114,7 +115,7 @@ namespace {
 
 	// Build a built wall segment (every created sub-segment marked Built).
 	SegmentId buildWall(ConstructionWorld& cw, Vec2i64 a, Vec2i64 b) {
-		SegmentCommitResult r = cw.commitSegment(a, b, "Wood", "Standard", kInvalidFoundation, cw.version());
+		SegmentCommitResult r = cw.commitSegment(construction::test::at(a), construction::test::at(b), "Wood", "Standard", kInvalidFoundation, cw.version());
 		EXPECT_TRUE(r.ok());
 		for (SegmentId id : r.createdSegments) {
 			cw.setSegmentState(id, FoundationState::Built);
@@ -553,7 +554,7 @@ TEST_F(NavigationSystemTest, RejectedGraphElsewhereKeepsRoomCornersAndDoor) {
 	const std::array<std::pair<Vec2i64, Vec2i64>, 3> rejected = {
 		std::pair<Vec2i64, Vec2i64>{{19000, 500}, {20000, 0}}, {{20000, 0}, {20050, 0}}, {{20050, 0}, {21050, 500}}};
 	for (const auto& [a, b] : rejected) {
-		const SegmentCommitResult result = cw.commitSegment(a, b, "Wood", "Heavy", kInvalidFoundation, cw.version());
+		const SegmentCommitResult result = cw.commitSegment(construction::test::at(a), construction::test::at(b), "Wood", "Heavy", kInvalidFoundation, cw.version());
 		ASSERT_TRUE(result.ok());
 		for (const SegmentId id : result.createdSegments) {
 			cw.setSegmentState(id, FoundationState::Built);
@@ -3789,12 +3790,12 @@ TEST_F(NavigationSystemTest, StandPointsBesideATargetInABuiltWall) {
 	ConstructionWorld cw;
 	const SegmentId	  south = buildRoom(cw, /*withOpening=*/false, /*pathableOpening=*/false);
 	ASSERT_NE(cw.addOpening(south, 0.5F, "Door", "Wood", "Regular"), kInvalidOpening);
-	const SegmentCommitResult heavy = cw.commitSegment({0, -6000}, {4000, -6000}, "Wood", "Heavy", kInvalidFoundation, cw.version());
+	const SegmentCommitResult heavy = cw.commitSegment(construction::test::at({0, -6000}), construction::test::at({4000, -6000}), "Wood", "Heavy", kInvalidFoundation, cw.version());
 	ASSERT_TRUE(heavy.ok());
 	for (const SegmentId id : heavy.createdSegments) {
 		cw.setSegmentState(id, FoundationState::Built);
 	}
-	const SegmentCommitResult blueprintWall = cw.commitSegment({0, -12000}, {4000, -12000}, "Wood", "Standard", kInvalidFoundation, cw.version());
+	const SegmentCommitResult blueprintWall = cw.commitSegment(construction::test::at({0, -12000}), construction::test::at({4000, -12000}), "Wood", "Standard", kInvalidFoundation, cw.version());
 	ASSERT_TRUE(blueprintWall.ok());
 	buildWall(cw, {6000, -9000}, {9000, -9000});
 	buildWall(cw, {6000, -9700}, {9000, -9700});
@@ -7557,7 +7558,7 @@ TEST_F(NavigationSystemTest, LineBuildableOnceClearedOnTheMeshesOwnSidesAndVerti
 	WalkRig			rig(inCreek, creekAcrossChunks());
 	buildWall(rig.cw, nav::toMm({96.0F, 250.0F}), nav::toMm({104.0F, 250.0F}));
 	const construction::CommitResult foundation =
-		rig.cw.commitFoundation(geometry::Ring{{106000, 244000}, {110000, 244000}, {110000, 248000}, {106000, 248000}}, "Wood");
+		rig.cw.commitFoundation(construction::test::points(geometry::Ring{{106000, 244000}, {110000, 244000}, {110000, 248000}, {106000, 248000}}), "Wood");
 	ASSERT_TRUE(foundation.ok());
 	ASSERT_TRUE(rig.cw.setState(foundation.id, FoundationState::Built));
 	settle(rig.nav);

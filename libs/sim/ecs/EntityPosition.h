@@ -13,17 +13,19 @@
 #include <glm/vec2.hpp>
 
 #include <optional>
+#include <vector>
 
 namespace ecs {
 
 	class World;
 
-	// The play frame: float metres from the landing, which is the landing-laid sheet's zero, and the integer
-	// millimetres construction holds, measured from the same zero.
+	// The play frame: float metres from the landing, which is the landing-laid sheet's zero, and integer millimetres
+	// measured from the same zero, which the task-side copies of construction's footprints hold until step 16.
 	[[nodiscard]] world::WorldPoint playFramePoint(glm::vec2 meters);
 	[[nodiscard]] world::WorldPoint playFramePoint(geometry::Vec2i64 millimeters);
 	[[nodiscard]] glm::vec2			playFrameMeters(world::WorldPoint point);
 	[[nodiscard]] geometry::Vec2i64 playFrameMillimeters(world::WorldPoint point); // nearest, ties up
+	[[nodiscard]] std::vector<geometry::Vec2i64> playFrameMillimeters(const world::PointRing& ring);
 
 	// Metres between two points, as the float the decisions and actions rank and compare by.
 	[[nodiscard]] inline float metersApart(world::WorldPoint first, world::WorldPoint second) {

@@ -1,5 +1,7 @@
 #include "construction/FloorShape.h"
 
+#include "construction/StructureFrame.h"
+
 #include <assets/ConstructionRegistry.h>
 #include <offset/WallPrism.h>
 #include <polygon/ChainSplice.h>
@@ -12,6 +14,7 @@
 #include <limits>
 #include <numbers>
 #include <numeric>
+#include <optional>
 #include <utility>
 
 namespace construction {
@@ -29,6 +32,15 @@ namespace construction {
 			hash = foundation::hashCombine(hash, ring.size());
 			for (const geometry::Vec2i64& point : ring) {
 				hash = hashPoint(hash, point);
+			}
+			return hash;
+		}
+
+		std::uint64_t hashRing(std::uint64_t hash, const world::PointRing& ring) {
+			hash = foundation::hashCombine(hash, ring.size());
+			for (const world::WorldPoint& point : ring) {
+				hash = foundation::hashCombine(hash, static_cast<std::uint64_t>(point.sheet()));
+				hash = hashPoint(hash, point.millimeters());
 			}
 			return hash;
 		}
@@ -238,18 +250,36 @@ namespace construction {
 		return hash;
 	}
 
-	std::vector<FloorGroup> floorGroups(const ConstructionWorld& world, std::int64_t faceReachMm) {
+	std::vector<FloorGroup> floorGroups(const ConstructionWorld& world, const StructureGroup& structure, std::int64_t faceReachMm) {
+		const world::Frame&			   frame = structure.frame;
 		std::vector<const Foundation*> built;
+		std::vector<geometry::Ring>	   outlines;
 		for (const Foundation& record : world.foundations()) {
-			if (record.state == FoundationState::Built) {
+			if (record.state != FoundationState::Built || !structure.holdsFoundation(record.id)) {
+				continue;
+			}
+			if (std::optional<geometry::Ring> outline = inFrame(frame, record.ring)) {
 				built.push_back(&record);
+				outlines.push_back(std::move(*outline));
 			}
 		}
-		std::sort(built.begin(), built.end(), [](const Foundation* first, const Foundation* second) { return first->id < second->id; });
+		std::vector<std::size_t> order(built.size());
+		std::iota(order.begin(), order.end(), std::size_t{0});
+		std::sort(order.begin(), order.end(), [&built](std::size_t first, std::size_t second) { return built[first]->id < built[second]->id; });
+		{
+			std::vector<const Foundation*> sortedBuilt;
+			std::vector<geometry::Ring>	   sortedOutlines;
+			for (const std::size_t index : order) {
+				sortedBuilt.push_back(built[index]);
+				sortedOutlines.push_back(std::move(outlines[index]));
+			}
+			built = std::move(sortedBuilt);
+			outlines = std::move(sortedOutlines);
+		}
 		const std::size_t count = built.size();
 		std::vector<Box>  boxes(count);
 		for (std::size_t index = 0; index < count; ++index) {
-			boxes[index].take(built[index]->ring);
+			boxes[index].take(outlines[index]);
 		}
 
 		// Which touch, and the groups that makes.
@@ -266,7 +296,7 @@ namespace construction {
 		for (std::size_t first = 0; first < count; ++first) {
 			for (std::size_t second = first + 1; second < count; ++second) {
 				if (boxes[first].within(boxes[second], kFoundationTouchToleranceMm) &&
-					geometry::ringsTouch(built[first]->ring, built[second]->ring, kFoundationTouchToleranceMm)) {
+					geometry::ringsTouch(outlines[first], outlines[second], kFoundationTouchToleranceMm)) {
 					touching[first].push_back(second);
 					touching[second].push_back(first);
 					const std::size_t firstRoot = rootOf(first);
@@ -280,9 +310,9 @@ namespace construction {
 		// Each foundation's ring with its touching members' corners on it.
 		std::vector<geometry::Ring> rings(count);
 		for (std::size_t index = 0; index < count; ++index) {
-			rings[index] = built[index]->ring;
+			rings[index] = outlines[index];
 			for (const std::size_t other : touching[index]) {
-				rings[index] = geometry::withPointsOnOutline(rings[index], built[other]->ring);
+				rings[index] = geometry::withPointsOnOutline(rings[index], outlines[other]);
 			}
 		}
 
@@ -330,15 +360,16 @@ namespace construction {
 					group.origin = std::min(group.origin, point);
 				}
 			}
+			group.originPoint = frame.point(group.origin);
 			for (std::size_t index = 0; index < count; ++index) {
 				if (groupOf[index] == which || !groupBoxes[which].within(boxes[index], faceReachMm)) {
 					continue;
 				}
 				const bool inReach = std::any_of(group.members.begin(), group.members.end(), [&](const FloorMember& member) {
-					return ringsWithin(member.ring, built[index]->ring, faceReachMm);
+					return ringsWithin(member.ring, outlines[index], faceReachMm);
 				});
 				if (inReach) {
-					group.neighbours.push_back(built[index]->ring);
+					group.neighbours.push_back(outlines[index]);
 				}
 			}
 

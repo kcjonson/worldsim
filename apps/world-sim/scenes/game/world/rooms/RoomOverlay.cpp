@@ -1,7 +1,7 @@
 #include "RoomOverlay.h"
 
 #include <construction/RoomHitTest.h>
-#include <construction/ToolFrame.h>
+#include <construction/SnapEngine.h>
 #include <core/Vec2i64.h>
 #include <ecs/EntityPosition.h>
 #include <cedar/primitives/Primitives.h>
@@ -45,16 +45,32 @@ namespace world_sim {
 			return std::nullopt;
 		}
 
-		// The rings are play-frame millimetres until construction holds points: the pointer's point, there.
-		const geometry::Vec2i64 clickMm =
-			ecs::playFrameMillimeters(camera->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter));
-
+		// Each room's rings are in its structure's frame, and rooms of two structures never share ground: the pick is
+		// made among the rooms of each frame in turn, the pointer read in it, where it reaches.
+		const world::WorldPoint						click = camera->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter);
+		const auto&									rooms = roomDetection->rooms();
+		std::vector<bool>							asked(rooms.size(), false);
 		std::vector<construction::RoomHitCandidate> candidates;
-		candidates.reserve(roomDetection->rooms().size());
-		for (const auto& room : roomDetection->rooms()) {
-			candidates.push_back(construction::RoomHitCandidate{room.roomId, &room.ring, &room.holes});
+		for (std::size_t first = 0; first < rooms.size(); ++first) {
+			if (asked[first]) {
+				continue;
+			}
+			const world::Frame& frame = rooms[first].frame;
+			candidates.clear();
+			for (std::size_t index = first; index < rooms.size(); ++index) {
+				if (!asked[index] && rooms[index].frame == frame) {
+					asked[index] = true;
+					candidates.push_back(construction::RoomHitCandidate{rooms[index].roomId, &rooms[index].ring, &rooms[index].holes});
+				}
+			}
+			if (!frame.reaches(click)) {
+				continue;
+			}
+			if (const std::optional<std::uint64_t> picked = construction::roomAtPoint(frame.millimeters(click), candidates)) {
+				return picked;
+			}
 		}
-		return construction::roomAtPoint(clickMm, candidates);
+		return std::nullopt;
 	}
 
 	void RoomOverlay::syncFills() {
@@ -108,14 +124,14 @@ namespace world_sim {
 
 		syncFills();
 
-		const auto project = [&](const geometry::Vec2i64& point) {
-			return camera->worldToScreen(ecs::playFramePoint(point), viewportW, viewportH, kPixelsPerMeter);
-		};
-
 		const auto& rooms = roomDetection->rooms();
 		for (std::size_t roomIndex = 0; roomIndex < rooms.size(); ++roomIndex) {
-			const auto&		room = rooms[roomIndex];
-			const RoomFill& fill = fills[roomIndex];
+			const auto&			room = rooms[roomIndex];
+			const RoomFill&		fill = fills[roomIndex];
+			const world::Frame& frame = room.frame;
+			const auto			project = [&](const geometry::Vec2i64& point) {
+				 return camera->worldToScreen(frame.point(point), viewportW, viewportH, kPixelsPerMeter);
+			};
 			if (room.ring.size() < 3) {
 				continue;
 			}
@@ -131,13 +147,12 @@ namespace world_sim {
 
 			// The selected room gets a brighter tint at a higher z so it reads as picked.
 			if (fill.mesh.indices.size() >= 3) {
-				const construction::ToolFrame frame = construction::ToolFrame::at(ecs::playFramePoint(fill.origin));
-				const cedar::Vec2			  origin = frame.metersFloat(fill.origin);
+				const cedar::Vec2 origin = construction::metersFloatOf(fill.origin);
 				screenPoints.clear();
 				screenPoints.reserve(fill.mesh.vertices.size());
 				for (const auto& vertex : fill.mesh.vertices) {
 					screenPoints.push_back(camera->worldToScreen(
-						frame.point(cedar::Vec2{origin.x + vertex.x, origin.y + vertex.y}), viewportW, viewportH, kPixelsPerMeter
+						frame.point(glm::vec2{origin.x + vertex.x, origin.y + vertex.y}), viewportW, viewportH, kPixelsPerMeter
 					));
 				}
 				cedar::Primitives::drawTriangles(
@@ -187,7 +202,7 @@ namespace world_sim {
 				cedar::Primitives::drawText(
 					cedar::Primitives::TextArgs{
 						.text = room.name,
-						.position = project(room.rep),
+						.position = camera->worldToScreen(room.rep, viewportW, viewportH, kPixelsPerMeter),
 						.scale = uiScale,
 						.color = kLabel,
 						.id = labelId.c_str(),

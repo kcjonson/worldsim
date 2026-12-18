@@ -1,4 +1,5 @@
 #include "WallSides.h"
+#include <construction/ConstructionPoints.test.h>
 #include "WallStand.h"
 
 #include "ConstructionWorld.h"
@@ -39,7 +40,7 @@ namespace {
 		// A Standard Wood wall from `from` to `to` (mm) on `host`, built unless asked for a blueprint. A wall split
 		// by it keeps its own state.
 		SegmentId wall(Vec2i64 from, Vec2i64 to, bool built = true, FoundationId host = kInvalidFoundation) {
-			const SegmentCommitResult result = world.commitSegment(from, to, "Wood", "Standard", host, world.version());
+			const SegmentCommitResult result = world.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", "Standard", host, world.version());
 			EXPECT_TRUE(result.ok());
 			if (built) {
 				for (const SegmentId id : result.createdSegments) {
@@ -51,8 +52,8 @@ namespace {
 
 		// The segment joining the vertices at `from` and `to`.
 		SegmentId between(Vec2i64 from, Vec2i64 to) const {
-			const VertexId first = world.vertexAt(from);
-			const VertexId second = world.vertexAt(to);
+			const VertexId first = world.vertexAt(construction::test::at(from));
+			const VertexId second = world.vertexAt(construction::test::at(to));
 			for (const SegmentId id : world.segmentsOfVertex(first)) {
 				const WallSegment* segment = world.getSegment(id);
 				if ((segment->v0 == first && segment->v1 == second) || (segment->v0 == second && segment->v1 == first)) {
@@ -85,7 +86,7 @@ namespace {
 			std::array<FoundationId, 2> ids{};
 			for (const std::int64_t left : {std::int64_t{0}, std::int64_t{4000}}) {
 				const CommitResult result =
-					world.commitFoundation(geometry::Ring{{left, 0}, {left + 4000, 0}, {left + 4000, 4000}, {left, 4000}}, "Wood");
+					world.commitFoundation(construction::test::points(geometry::Ring{{left, 0}, {left + 4000, 0}, {left + 4000, 4000}, {left, 4000}}), "Wood");
 				EXPECT_TRUE(result.ok());
 				world.setState(result.id, FoundationState::Built);
 				ids[left == 0 ? 0 : 1] = result.id;

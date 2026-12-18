@@ -6,6 +6,7 @@
 // as points, and a NavigationSystem in a world of its own answers only which placed obstacles are in its mesh.
 
 #include "CollisionSystem.h"
+#include <construction/ConstructionPoints.test.h>
 #include "MovementSystem.h"
 #include "NavigationSystem.h"
 #include "PhysicsSystem.h"
@@ -159,7 +160,7 @@ namespace ecs {
 			// The wall, built in construction's play-frame millimetres.
 			construction::ConstructionWorld construction;
 			const construction::SegmentCommitResult wall = construction.commitSegment(
-				playFrameMillimeters(point(kWallSouth)), playFrameMillimeters(point(kWallNorth)), "Wood", "Standard",
+				construction::test::at(playFrameMillimeters(point(kWallSouth))), construction::test::at(playFrameMillimeters(point(kWallNorth))), "Wood", "Standard",
 				construction::kInvalidFoundation, construction.version()
 			);
 			EXPECT_TRUE(wall.ok());

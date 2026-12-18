@@ -7,6 +7,8 @@
 #include "construction/ConstructionWorld.h"
 
 #include <boolean/RingBoolean.h>
+#include <world/coordinates/Frame.h>
+#include <world/coordinates/WorldPoint.h>
 #include <core/Vec2i64.h>
 #include <polygon/Polygon.h>
 
@@ -74,13 +76,16 @@ namespace construction {
 		std::vector<std::array<geometry::Vec2i64, 2>> seams;	  // the stretches two members share
 		std::vector<geometry::Ring>					  neighbours; // other groups' built rings within the face reach of the floor
 		geometry::Vec2i64							  origin;	  // the floor's lexicographically smallest vertex
+		world::WorldPoint							  originPoint; // `origin` as a world point
 		std::uint64_t								  shapeHash = 0; // members' ids, rings, materials, directions, and neighbours' rings
 	};
 
-	/// Every Built foundation, grouped where two touch (`geometry::ringsTouch` at kFoundationTouchToleranceMm), in
-	/// ascending order of each group's least id. `faceReachMm` is how far below a floor its step's face can reach,
-	/// over every detail level: another group's ring within it is the group's neighbour.
-	[[nodiscard]] std::vector<FloorGroup> floorGroups(const ConstructionWorld& world, std::int64_t faceReachMm);
+	/// Every Built foundation of `structure`, grouped where two touch (`geometry::ringsTouch` at
+	/// kFoundationTouchToleranceMm), in ascending order of each group's least id. `faceReachMm` is how far below a
+	/// floor its step's face can reach, over every detail level: another group's ring within it is the group's
+	/// neighbour. Geometry is in the structure's frame's millimetres.
+	[[nodiscard]] std::vector<FloorGroup>
+	floorGroups(const ConstructionWorld& world, const StructureGroup& structure, std::int64_t faceReachMm);
 
 	/// A hash of everything floorGroups reads of the world: each Built foundation's id, ring, material, and board
 	/// direction. A wall, an opening, or a blueprint foundation moves ConstructionWorld::version() and leaves this

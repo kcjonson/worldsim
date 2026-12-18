@@ -66,6 +66,7 @@
 #include <ecs/components/Traits.h>
 #include <ecs/components/Task.h>
 #include <ecs/EntityPosition.h>
+#include <world/coordinates/Frame.h>
 #include <ecs/components/Transform.h>
 #include <ecs/components/WorkQueue.h>
 #include <ecs/WorkingStation.h>
@@ -86,9 +87,7 @@
 
 #include <world/camera/WorldCamera.h>
 #include <world/chunk/ChunkManager.h>
-#include <world/chunk/TerrainPolygonQuery.h>
 #include <world/chunk/TerrainSpeeds.h>
-#include <world/coordinates/Frame.h>
 #include <world/rendering/NightShade.h>
 #include <world/rendering/WallView.h>
 
@@ -1162,17 +1161,20 @@ namespace world_sim {
 
 		auto& constructionWorld = m_ctx.drawing->world();
 		// The one shape rule the verb keeps: nothing new flush against a part a removal is taking off, as the tools refuse.
-		geometry::Ring ring;
+		// The corners are play-frame metres, read in a frame at the first.
+		const auto		   pointOf = [](cedar::Vec2 meters) { return ecs::playFramePoint(geometry::quantize(meters)); };
+		const world::Frame frame = world::Frame::at(pts.empty() ? world::WorldPoint{} : pointOf(pts.front()));
+		geometry::Ring	   ring;
 		for (const cedar::Vec2 point : pts) {
-			ring.push_back(geometry::quantize(point));
+			ring.push_back(frame.millimeters(pointOf(point)));
 		}
 		geometry::ensureCounterClockwise(ring);
-		const construction::ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), constructionWorld);
+		const construction::ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), constructionWorld, frame);
 		if (const construction::ValidationResult clear = validator.checkClearOfRemovals(ring, construction::kInvalidFoundation);
 			!clear.ok()) {
 			return refuse("foundation: " + construction::validationReason(clear.code));
 		}
-		const auto commit = constructionWorld.commitFoundation(pts, material);
+		const auto commit = constructionWorld.commitFoundation(frame.ring(ring), material);
 		if (!commit.ok()) {
 			return refuse("foundation: commit rejected (status " + std::to_string(static_cast<int>(commit.status)) + ")");
 		}
@@ -1291,20 +1293,19 @@ namespace world_sim {
 				out << ",\"chunk\":false}";
 				continue;
 			}
-			const geometry::Vec2i64			   mm = world::Frame(chunk->coordinate()).millimeters(worldPoint);
-			const world::ChunkTerrainPolygons& polygons = chunk->terrainPolygons();
-			const world::TerrainPolygonQuery   query(polygons);
-			const double					   toWaterMm = query.distanceToWaterMm(mm, kShoreSearchMm);
+			const double toWaterMm = chunk->distanceToWaterMm(worldPoint, kShoreSearchMm);
 			out << ",\"chunk\":true,\"surface\":\"" << world::surfaceToString(world::drawnSurfaceAt(*chunk, worldPoint))
-				<< "\",\"inWater\":" << flag(query.isInsideWater(mm)) << ",\"toWaterM\":";
+				<< "\",\"inWater\":" << flag(chunk->isInsideWater(worldPoint)) << ",\"toWaterM\":";
 			if (std::isfinite(toWaterMm)) {
 				out << toWaterMm / 1000.0;
 			} else {
 				out << "null";
 			}
 			out << ",\"rings\":[";
-			bool firstRing = true;
-			for (const world::TerrainRing& ring : polygons.rings) {
+			// The rings over the point, each in the chunk's frame.
+			const geometry::Vec2i64 mm = world::Frame(chunk->coordinate()).millimeters(worldPoint);
+			bool					firstRing = true;
+			for (const world::TerrainRing& ring : chunk->terrainPolygons().rings) {
 				if (geometry::pointInPolygon(mm, ring.ring) == geometry::PointInPolygon::Outside) {
 					continue;
 				}
@@ -1601,7 +1602,7 @@ namespace world_sim {
 			// The opening tool's catch at the camera's zoom, as the tool snaps, in a frame at the point.
 			const float pixelsPerMeter = m_ctx.camera != nullptr ? m_ctx.pixelsPerMeter * m_ctx.camera->zoom() : assets::kSnapTuningPixelsPerMeter;
 			const assets::SnappingConfig   snapping = assets::snappingAtScale(registry.snapping(), pixelsPerMeter);
-			const construction::ToolFrame  frame = construction::ToolFrame::at(*point.point);
+			const world::Frame			   frame = world::Frame::at(*point.point);
 			const construction::SnapEngine snap(snapping, constructionWorld, frame);
 			const auto					   os = snap.snapOpening(frame.meters(*point.point), typeDef->widthMeters);
 			if (!os.valid) {
@@ -1619,8 +1620,12 @@ namespace world_sim {
 		}
 
 		// The opening tool's own gate: a thickness the wall can take, end margins from the
-		// trimmed band ends, segment length, overlap with the segment's other openings.
-		const construction::ConstructionValidator validator(registry.constraints(), constructionWorld);
+		// trimmed band ends, segment length, overlap with the segment's other openings. Judged in the wall's structure's
+		// frame.
+		const construction::StructureGroup*		  host = constructionWorld.structureOfWall(segment);
+		const construction::ConstructionValidator validator(
+			registry.constraints(), constructionWorld, host != nullptr ? host->frame : world::Frame::at(world::WorldPoint{})
+		);
 		const construction::ValidationResult	  validation =
 			validator.validateOpening(segment, t, typeDef->name, typeDef->material, thickness);
 		if (!validation.ok()) {
@@ -2235,10 +2240,12 @@ namespace world_sim {
 				<< (seg.state == construction::FoundationState::Built ? "Built" : "Blueprint") << "\",\"entity\":"
 				<< static_cast<unsigned long long>(seg.entity);
 			if (v0 != nullptr) {
-				out << ",\"x0\":" << (static_cast<double>(v0->pos.x) / 1000.0) << ",\"y0\":" << (static_cast<double>(v0->pos.y) / 1000.0);
+				const geometry::Vec2i64 start = ecs::playFrameMillimeters(v0->point);
+				out << ",\"x0\":" << (static_cast<double>(start.x) / 1000.0) << ",\"y0\":" << (static_cast<double>(start.y) / 1000.0);
 			}
 			if (v1 != nullptr) {
-				out << ",\"x1\":" << (static_cast<double>(v1->pos.x) / 1000.0) << ",\"y1\":" << (static_cast<double>(v1->pos.y) / 1000.0);
+				const geometry::Vec2i64 end = ecs::playFrameMillimeters(v1->point);
+				out << ",\"x1\":" << (static_cast<double>(end.x) / 1000.0) << ",\"y1\":" << (static_cast<double>(end.y) / 1000.0);
 			}
 
 			// Material progress from ECS mirror entity's StructureBlueprint

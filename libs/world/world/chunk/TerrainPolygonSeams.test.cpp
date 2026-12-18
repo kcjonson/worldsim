@@ -730,7 +730,7 @@ namespace {
 
 	Surface finalFrom(const HandTiles& tiles, const TerrainPolygonQuery& terrain, int64_t tx, int64_t ty) {
 		const Surface raw = tiles.at(static_cast<int32_t>(tx - tiles.originX()), static_cast<int32_t>(ty - tiles.originY())).surface;
-		return TilePostProcessor::finalSurface({.raw = raw, .tileX = tx, .tileY = ty, .terrain = &terrain, .worldSeed = kWorldSeed});
+		return TilePostProcessor::finalSurface({.raw = raw, .tileX = tx, .tileY = ty, .terrain = &terrain, .worldSeed = kWorldSeed, .grid = WorldGrid::landingLaid()});
 	}
 
 } // namespace

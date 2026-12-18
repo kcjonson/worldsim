@@ -4,6 +4,7 @@
 // wall tool drawing in a built foundation.
 
 #include "scenes/game/world/construction/DrawingSystem.h"
+#include <construction/ConstructionPoints.test.h>
 
 #include "UserSettings.h"
 #include "scenes/game/world/PlayerVisibilityFixture.test.h"
@@ -85,12 +86,12 @@ namespace world_sim::testing {
 		void buildAcrossTheEdge() {
 			construction::ConstructionWorld& built = drawing->world();
 			const auto						 foundation =
-				built.commitFoundation(std::vector<cedar::Vec2>{{30.0F, -10.0F}, {60.0F, -10.0F}, {60.0F, 10.0F}, {30.0F, 10.0F}}, "Wood");
+				built.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{30.0F, -10.0F}, {60.0F, -10.0F}, {60.0F, 10.0F}, {30.0F, 10.0F}}), "Wood");
 			ASSERT_TRUE(foundation.ok());
 			built.setState(foundation.id, construction::FoundationState::Built);
 			const auto wall = built.commitSegment(
-				geometry::quantize(cedar::Vec2{32.0F, 0.0F}),
-				geometry::quantize(cedar::Vec2{58.0F, 0.0F}),
+				construction::test::at(geometry::quantize(cedar::Vec2{32.0F, 0.0F})),
+				construction::test::at(geometry::quantize(cedar::Vec2{58.0F, 0.0F})),
 				"Wood",
 				"Standard",
 				foundation.id,
@@ -116,7 +117,7 @@ namespace world_sim::testing {
 
 		static construction::FoundationId hostFoundation(world_sim::DrawingSystem& tool) {
 			const auto foundation = tool.world().commitFoundation(
-				std::vector<cedar::Vec2>{{-20.0F, -15.0F}, {20.0F, -15.0F}, {20.0F, 15.0F}, {-20.0F, 15.0F}}, "Wood"
+				construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{-20.0F, -15.0F}, {20.0F, -15.0F}, {20.0F, 15.0F}, {-20.0F, 15.0F}}), "Wood"
 			);
 			EXPECT_TRUE(foundation.ok());
 			tool.world().setState(foundation.id, construction::FoundationState::Built);
@@ -152,8 +153,8 @@ namespace world_sim::testing {
 				topology.vertices.push_back(vertex.pos);
 			}
 			for (const construction::WallSegment& segment : built.segments()) {
-				const geometry::Vec2i64 a = built.getVertex(segment.v0)->pos;
-				const geometry::Vec2i64 b = built.getVertex(segment.v1)->pos;
+				const geometry::Vec2i64 a = construction::test::millimeters(built.getVertex(segment.v0)->point);
+				const geometry::Vec2i64 b = construction::test::millimeters(built.getVertex(segment.v1)->point);
 				topology.segments.emplace_back(std::min(a, b), std::max(a, b));
 			}
 			std::sort(topology.vertices.begin(), topology.vertices.end());

@@ -4,6 +4,7 @@
 #include <assets/ViewConfig.h>
 #include <boolean/RingBoolean.h>
 #include <construction/OpeningGeometry.h>
+#include <construction/StructureFrame.h>
 #include <construction/WallShape.h>
 #include <offset/WallOffset.h>
 #include <world/rendering/FloorView.h>
@@ -54,8 +55,9 @@ namespace world_sim {
 			return toColor(material->floorPattern.palette.front());
 		}
 
-		cedar::Vec2 toWorld(geometry::Vec2i64 mm) {
-			const auto w = geometry::dequantize(mm);
+		// Millimetres of a frame `offset` from the play frame, as the play frame's metres the committed pass draws in.
+		cedar::Vec2 toWorld(geometry::Vec2i64 mm, const geometry::Vec2i64& offset) {
+			const auto w = geometry::dequantize(mm + offset);
 			return {w.x, w.y};
 		}
 
@@ -76,11 +78,11 @@ namespace world_sim {
 			return {minX, minY, maxX - minX, maxY - minY};
 		}
 
-		std::vector<cedar::Vec2> dequantizeRing(const geometry::Ring& ring) {
+		std::vector<cedar::Vec2> dequantizeRing(const geometry::Ring& ring, const geometry::Vec2i64& offset) {
 			std::vector<cedar::Vec2> out;
 			out.reserve(ring.size());
 			for (const auto& v : ring) {
-				out.push_back(toWorld(v));
+				out.push_back(toWorld(v, offset));
 			}
 			return out;
 		}
@@ -139,20 +141,35 @@ namespace world_sim {
 			}
 			return box;
 		};
-		std::vector<BuiltFloor> builtFloors;
-		for (const auto& f : world.foundations()) {
-			if (f.state == ec::FoundationState::Built && !f.ring.empty()) {
-				const auto [least, most] = boxOf(f.ring);
-				builtFloors.push_back({.ring = &f.ring, .least = least, .most = most});
-			}
-		}
 		const std::int64_t reach = liftMm + ec::kFoundationTouchToleranceMm;
 		for (FoundationGeom& geom : foundations_) {
-			const ec::Foundation* record = world.get(geom.id);
-			if (record == nullptr || record->ring.empty()) {
+			// Read in the blueprint's structure's frame, among the built floors of that structure.
+			const ec::Foundation*	  record = world.get(geom.id);
+			const ec::StructureGroup* structure = world.structureOfFoundation(geom.id);
+			if (record == nullptr || record->ring.empty() || structure == nullptr) {
 				continue;
 			}
-			const geometry::Ring& ring = record->ring;
+			const world::Frame&					frame = structure->frame;
+			const geometry::Vec2i64				offset = ec::playFrameOffsetMillimeters(frame);
+			const std::optional<geometry::Ring> outline = ec::inFrame(frame, record->ring);
+			if (!outline) {
+				continue;
+			}
+			std::vector<geometry::Ring> builtOutlines;
+			for (const ec::FoundationId member : structure->foundations) {
+				const ec::Foundation* built = world.get(member);
+				if (built != nullptr && built->state == ec::FoundationState::Built && !built->ring.empty()) {
+					if (std::optional<geometry::Ring> builtOutline = ec::inFrame(frame, built->ring)) {
+						builtOutlines.push_back(std::move(*builtOutline));
+					}
+				}
+			}
+			std::vector<BuiltFloor> builtFloors;
+			for (const geometry::Ring& builtOutline : builtOutlines) {
+				const auto [least, most] = boxOf(builtOutline);
+				builtFloors.push_back({.ring = &builtOutline, .least = least, .most = most});
+			}
+			const geometry::Ring& ring = *outline;
 			const auto [least, most] = boxOf(ring);
 			std::vector<geometry::Ring> builtRings;
 			for (const BuiltFloor& built : builtFloors) {
@@ -191,7 +208,7 @@ namespace world_sim {
 			}
 			geom.stepLines.reserve(lines.size());
 			for (const std::array<geometry::Vec2i64, 2>& line : lines) {
-				geom.stepLines.push_back({toWorld(line[0]), toWorld(line[1])});
+				geom.stepLines.push_back({toWorld(line[0], offset), toWorld(line[1], offset)});
 			}
 		}
 	}
@@ -211,9 +228,15 @@ namespace world_sim {
 			if (f.ring.size() < 3 || f.state == ec::FoundationState::Built) {
 				continue; // a built one is the floor views'
 			}
+			const world::Frame					frame = ec::ringFrame(f.ring);
+			const geometry::Vec2i64				offset = ec::playFrameOffsetMillimeters(frame);
+			const std::optional<geometry::Ring> outline = ec::inFrame(frame, f.ring);
+			if (!outline) {
+				continue;
+			}
 			FoundationGeom g;
 			g.id = f.id;
-			g.ring = dequantizeRing(f.ring);
+			g.ring = dequantizeRing(*outline, offset);
 			// Triangulated in world space: the camera transform is affine, so the
 			// triangles stay valid once the vertices are projected each frame. A ring
 			// the tessellator refuses (past its 16-bit index range) is skipped, not
@@ -230,8 +253,17 @@ namespace world_sim {
 			foundations_.push_back(std::move(g));
 		}
 		for (const auto& removal : world.removals()) {
+			if (removal.piece.empty()) {
+				continue;
+			}
+			const world::Frame					frame = ec::ringFrame(removal.piece);
+			const geometry::Vec2i64				offset = ec::playFrameOffsetMillimeters(frame);
+			const std::optional<geometry::Ring> piece = ec::inFrame(frame, removal.piece);
+			if (!piece) {
+				continue;
+			}
 			RemovalGeom part;
-			part.ring = dequantizeRing(removal.piece);
+			part.ring = dequantizeRing(*piece, offset);
 			if (!tessellator.Tessellate(cedar::VectorPath{part.ring, true}, mesh) || mesh.indices.size() < 3) {
 				LOG_WARNING(Game, "Removal #%llu failed to tessellate, not rendered", static_cast<unsigned long long>(removal.id));
 				continue;
@@ -247,33 +279,36 @@ namespace world_sim {
 		// and its built ones alike. Every other graph is the wall views', its blueprint walls as wireframes.
 		std::unordered_set<ec::SegmentId>	 withoutView;
 		std::set<std::vector<std::int64_t>> rejectedGraphs;
-		for (const ec::WallGraph& shape : ec::wallGraphs(world)) {
-			// A graph whose wall view could not be built is drawn as a rejected one; the wall views log why.
-			const bool unviewable = std::binary_search(undrawable.begin(), undrawable.end(), shape.segments.front());
-			if (shape.accepted() && !unviewable) {
-				continue;
+		for (const ec::StructureGroup& structure : world.structures()) {
+			const geometry::Vec2i64 offset = ec::playFrameOffsetMillimeters(structure.frame);
+			for (const ec::WallGraph& shape : ec::wallGraphs(world, structure)) {
+				// A graph whose wall view could not be built is drawn as a rejected one; the wall views log why.
+				const bool unviewable = std::binary_search(undrawable.begin(), undrawable.end(), shape.segments.front());
+				if (shape.accepted() && !unviewable) {
+					continue;
+				}
+				std::vector<std::int64_t> signature;
+				signature.reserve(shape.segments.size() * 6);
+				for (std::size_t member = 0; member < shape.segments.size(); ++member) {
+					const geometry::WallSegment& segment = shape.geometrySegments[member];
+					signature.insert(signature.end(),
+									 {static_cast<std::int64_t>(shape.segments[member]), segment.a.x, segment.a.y, segment.b.x, segment.b.y,
+									  segment.halfThicknessMm});
+				}
+				if (!unviewable && !loggedRejectedGraphs_.contains(signature)) {
+					LOG_WARNING(
+						Game,
+						"Wall graph of %zu segment(s) rejected by the band offsetter (status %d), drawn as centerlines",
+						shape.segments.size(),
+						static_cast<int>(shape.bands.status)
+					);
+				}
+				rejectedGraphs.insert(std::move(signature));
+				for (const geometry::WallSegment& segment : shape.geometrySegments) {
+					fallbackCenterlines_.push_back({toWorld(segment.a, offset), toWorld(segment.b, offset)});
+				}
+				withoutView.insert(shape.segments.begin(), shape.segments.end());
 			}
-			std::vector<std::int64_t> signature;
-			signature.reserve(shape.segments.size() * 6);
-			for (std::size_t member = 0; member < shape.segments.size(); ++member) {
-				const geometry::WallSegment& segment = shape.geometrySegments[member];
-				signature.insert(signature.end(),
-								 {static_cast<std::int64_t>(shape.segments[member]), segment.a.x, segment.a.y, segment.b.x, segment.b.y,
-								  segment.halfThicknessMm});
-			}
-			if (!unviewable && !loggedRejectedGraphs_.contains(signature)) {
-				LOG_WARNING(
-					Game,
-					"Wall graph of %zu segment(s) rejected by the band offsetter (status %d), drawn as centerlines",
-					shape.segments.size(),
-					static_cast<int>(shape.bands.status)
-				);
-			}
-			rejectedGraphs.insert(std::move(signature));
-			for (const geometry::WallSegment& segment : shape.geometrySegments) {
-				fallbackCenterlines_.push_back({toWorld(segment.a), toWorld(segment.b)});
-			}
-			withoutView.insert(shape.segments.begin(), shape.segments.end());
 		}
 		loggedRejectedGraphs_ = std::move(rejectedGraphs);
 
@@ -282,7 +317,12 @@ namespace world_sim {
 			if (!withoutView.contains(op.segment)) {
 				continue;
 			}
-			const geometry::Ring footprint = ec::openingFootprint(world, op);
+			const ec::StructureGroup* structure = world.structureOfWall(op.segment);
+			if (structure == nullptr) {
+				continue;
+			}
+			const geometry::Vec2i64 offset = ec::playFrameOffsetMillimeters(structure->frame);
+			const geometry::Ring	footprint = ec::openingFootprint(world, structure->frame, op);
 			if (footprint.size() < 4) {
 				continue;
 			}
@@ -291,7 +331,7 @@ namespace world_sim {
 				continue;
 			}
 			OpeningGeom g;
-			g.footprint = dequantizeRing(footprint);
+			g.footprint = dequantizeRing(footprint, offset);
 			g.aabb = boundsOf(g.footprint);
 			g.matColor = wallColor(type->material, style.opening.doorFallbackColor);
 			g.window = !type->pathable; // windows are not pathable; doors are

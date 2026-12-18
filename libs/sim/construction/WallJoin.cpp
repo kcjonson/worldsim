@@ -1,5 +1,7 @@
 #include "WallJoin.h"
 
+#include "StructureFrame.h"
+
 #include <predicates/Predicates.h>
 
 #include <algorithm>
@@ -8,6 +10,7 @@
 #include <cmath>
 #include <cstddef>
 #include <numbers>
+#include <optional>
 
 namespace construction {
 
@@ -51,15 +54,13 @@ namespace construction {
 			return geometry::Int128::compareSquareToProduct(across, tolerance, lengthSquared) <= 0;
 		}
 
-		WallPiece storedPiece(const ConstructionWorld& world, const WallSegment& wall, bool& found) {
-			const Vertex* from = world.getVertex(wall.v0);
-			const Vertex* to = world.getVertex(wall.v1);
-			found = from != nullptr && to != nullptr;
-			if (!found) {
-				return {};
-			}
+		std::optional<WallPiece> storedPiece(const ConstructionWorld& world, const world::Frame& frame, const WallSegment& wall) {
 			assert(wall.lineStart != wall.lineEnd && "a stored wall's drawn line is set where the wall is made");
-			return {from->pos, to->pos, wall.lineStart, wall.lineEnd};
+			const std::optional<WallInFrame> stored = inFrame(frame, world, wall);
+			if (!stored) {
+				return std::nullopt;
+			}
+			return WallPiece{stored->start, stored->end, stored->lineStart, stored->lineEnd};
 		}
 
 		// The meeting of a new wall with a wall `other`, given which ends of the new wall may count as landing on
@@ -116,23 +117,23 @@ namespace construction {
 		return restsOn(point, pieceOf(start, end));
 	}
 
-	bool restsOnWallInterior(const geometry::Vec2i64& point, const ConstructionWorld& world, const WallSegment& wall) {
-		bool			found = false;
-		const WallPiece piece = storedPiece(world, wall, found);
-		return found && restsOn(point, piece);
+	bool restsOnWallInterior(const geometry::Vec2i64& point, const ConstructionWorld& world, const world::Frame& frame, const WallSegment& wall) {
+		const std::optional<WallPiece> piece = storedPiece(world, frame, wall);
+		return piece && restsOn(point, *piece);
 	}
 
-	SegmentId wallUnderEnd(const ConstructionWorld& world, const geometry::Vec2i64& end) {
-		if (world.vertexAt(end) != kInvalidVertex) {
+	SegmentId wallUnderEnd(const ConstructionWorld& world, const world::Frame& frame, const geometry::Vec2i64& end) {
+		if (world.vertexAt(frame.point(end)) != kInvalidVertex) {
 			return kInvalidSegment;
 		}
 		SegmentId resting = kInvalidSegment;
 		int		  restingCount = 0;
 		for (const WallSegment& wall : world.segments()) {
-			if (!restsOnWallInterior(end, world, wall)) {
+			const std::optional<WallPiece> piece = storedPiece(world, frame, wall);
+			if (!piece || !restsOn(end, *piece)) {
 				continue;
 			}
-			if (geometry::orientation(wall.lineStart, wall.lineEnd, end) == geometry::Orientation::Collinear) {
+			if (geometry::orientation(piece->lineStart, piece->lineEnd, end) == geometry::Orientation::Collinear) {
 				return wall.id;
 			}
 			resting = wall.id;
@@ -147,17 +148,17 @@ namespace construction {
 		return meet(start, end, pieceOf(otherStart, otherEnd), true, true);
 	}
 
-	std::vector<WallContact> meetWalls(const ConstructionWorld& world, const geometry::Vec2i64& start, const geometry::Vec2i64& end) {
-		const SegmentId			 underStart = wallUnderEnd(world, start);
-		const SegmentId			 underEnd = wallUnderEnd(world, end);
+	std::vector<WallContact>
+	meetWalls(const ConstructionWorld& world, const world::Frame& frame, const geometry::Vec2i64& start, const geometry::Vec2i64& end) {
+		const SegmentId			 underStart = wallUnderEnd(world, frame, start);
+		const SegmentId			 underEnd = wallUnderEnd(world, frame, end);
 		std::vector<WallContact> contacts;
 		contacts.reserve(world.segments().size());
 		for (const WallSegment& wall : world.segments()) {
-			bool			found = false;
-			const WallPiece other = storedPiece(world, wall, found);
-			WallContact		contact;
-			if (found) {
-				contact = meet(start, end, other, underStart == wall.id, underEnd == wall.id);
+			const std::optional<WallPiece> other = storedPiece(world, frame, wall);
+			WallContact					   contact;
+			if (other) {
+				contact = meet(start, end, *other, underStart == wall.id, underEnd == wall.id);
 			}
 			contact.wall = wall.id;
 			contacts.push_back(contact);

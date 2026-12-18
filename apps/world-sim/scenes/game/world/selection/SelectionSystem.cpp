@@ -10,6 +10,7 @@
 #include <boolean/RingBoolean.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/OpeningGeometry.h>
+#include <construction/StructureFrame.h>
 #include <core/Vec2i64.h>
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
@@ -347,7 +348,8 @@ SelectionSystem::SelectionSystem(const Args& args)
 std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point) {
 	// Entities and items are still read in play-frame metres; construction is asked at the point, exactly.
 	const glm::vec2			 worldPos = ecs::playFrameMeters(point);
-	const geometry::Vec2i64 clickMm = ecs::playFrameMillimeters(point);
+	const world::Frame		 clickFrame = world::Frame::at(point);
+	const geometry::Vec2i64 clickMm = clickFrame.millimeters(point);
 	std::vector<Selection> candidates;
 
 	// Player visibility (player-visibility.md 3.7): a mover that is not a colonist can be picked only
@@ -624,7 +626,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 	if (constructionWorld != nullptr && clickSeen) {
 		construction::OpeningId hitOpening = construction::kInvalidOpening;
 		for (const auto& opening : constructionWorld->openings()) {
-			const geometry::Ring footprint = construction::openingFootprint(*constructionWorld, opening);
+			const geometry::Ring footprint = construction::openingFootprint(*constructionWorld, clickFrame, opening);
 			if (footprint.size() < 3) {
 				continue;
 			}
@@ -652,14 +654,16 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 
 		const std::int64_t queryRadiusMm = std::max(kWallPickSlopMm, maxWallHalfThicknessMm());
 
-		const auto segmentId = constructionWorld->segmentAt(clickMm, queryRadiusMm);
+		const auto segmentId = constructionWorld->segmentAt(point, queryRadiusMm);
 		if (segmentId != construction::kInvalidSegment) {
-			const auto* seg = constructionWorld->getSegment(segmentId);
-			const auto* v0 = (seg != nullptr) ? constructionWorld->getVertex(seg->v0) : nullptr;
-			const auto* v1 = (seg != nullptr) ? constructionWorld->getVertex(seg->v1) : nullptr;
-			if (seg != nullptr && v0 != nullptr && v1 != nullptr) {
+			const auto*								seg = constructionWorld->getSegment(segmentId);
+			const std::optional<geometry::Vec2i64> v0 =
+				seg != nullptr ? construction::vertexInFrame(clickFrame, *constructionWorld, seg->v0) : std::nullopt;
+			const std::optional<geometry::Vec2i64> v1 =
+				seg != nullptr ? construction::vertexInFrame(clickFrame, *constructionWorld, seg->v1) : std::nullopt;
+			if (seg != nullptr && v0 && v1) {
 				const std::int64_t segRadiusMm = std::max(kWallPickSlopMm, segmentHalfThicknessMm(*seg));
-				if (geometry::withinDistanceOfSegment(clickMm, v0->pos, v1->pos, segRadiusMm)) {
+				if (geometry::withinDistanceOfSegment(clickMm, *v0, *v1, segRadiusMm)) {
 					candidates.emplace_back(WallSegmentSelection{segmentId});
 				}
 			}
@@ -670,7 +674,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 	// foundation it comes off, so it comes before it, and a click again on the spot reaches the foundation.
 	if (constructionWorld != nullptr && clickSeen) {
 		const construction::RemovalId removalId =
-			constructionWorld->removalAt(clickMm);
+			constructionWorld->removalAt(point);
 		if (removalId != construction::kInvalidRemoval) {
 			candidates.emplace_back(FloorRemovalSelection{removalId});
 		}
@@ -680,7 +684,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 	// the ConstructionWorld for the topmost foundation containing it. A colonist or
 	// item sitting on the foundation outranks it via its earlier candidate slot.
 	if (constructionWorld != nullptr && clickSeen) {
-		auto foundationId = constructionWorld->foundationAt(clickMm);
+		auto foundationId = constructionWorld->foundationAt(point);
 		if (foundationId != construction::kInvalidFoundation) {
 			candidates.emplace_back(FoundationSelection{foundationId});
 		}
@@ -783,14 +787,14 @@ void SelectionSystem::renderIndicator(int viewportW, int viewportH) {
 	}
 
 	// A ring stored in the ConstructionWorld, outlined in gold above the interim foundation render.
-	const auto outlineRing = [&](const geometry::Ring& ring, const char* id) {
+	const auto outlineRing = [&](const world::PointRing& ring, const char* id) {
 		if (ring.size() < 3) {
 			return;
 		}
 		const std::size_t corners = ring.size();
 		for (std::size_t i = 0; i < corners; ++i) {
-			const auto fromOnScreen = camera->worldToScreen(ecs::playFramePoint(ring[i]), viewportW, viewportH, kPixelsPerMeter);
-			const auto toOnScreen = camera->worldToScreen(ecs::playFramePoint(ring[(i + 1) % corners]), viewportW, viewportH, kPixelsPerMeter);
+			const auto fromOnScreen = camera->worldToScreen(ring[i], viewportW, viewportH, kPixelsPerMeter);
+			const auto toOnScreen = camera->worldToScreen(ring[(i + 1) % corners], viewportW, viewportH, kPixelsPerMeter);
 			cedar::Primitives::drawLine(
 				cedar::Primitives::LineArgs{
 					.start = cedar::Vec2{fromOnScreen.x, fromOnScreen.y},
@@ -832,12 +836,15 @@ void SelectionSystem::renderIndicator(int viewportW, int viewportH) {
 	if (auto* openingSel = std::get_if<OpeningSelection>(&selection)) {
 		const construction::Opening* opening =
 			(constructionWorld != nullptr) ? constructionWorld->getOpening(openingSel->id) : nullptr;
-		if (opening != nullptr) {
-			const geometry::Ring footprint = construction::openingFootprint(*constructionWorld, *opening);
+		const construction::StructureGroup* structure =
+			opening != nullptr ? constructionWorld->structureOfWall(opening->segment) : nullptr;
+		if (structure != nullptr) {
+			const world::Frame&	 frame = structure->frame;
+			const geometry::Ring footprint = construction::openingFootprint(*constructionWorld, frame, *opening);
 			const std::size_t	 n = footprint.size();
 			for (std::size_t i = 0; i < n; ++i) {
-				auto sa = camera->worldToScreen(ecs::playFramePoint(footprint[i]), viewportW, viewportH, kPixelsPerMeter);
-				auto sb = camera->worldToScreen(ecs::playFramePoint(footprint[(i + 1) % n]), viewportW, viewportH, kPixelsPerMeter);
+				auto sa = camera->worldToScreen(frame.point(footprint[i]), viewportW, viewportH, kPixelsPerMeter);
+				auto sb = camera->worldToScreen(frame.point(footprint[(i + 1) % n]), viewportW, viewportH, kPixelsPerMeter);
 				cedar::Primitives::drawLine(
 					cedar::Primitives::LineArgs{
 						.start = cedar::Vec2{sa.x, sa.y},
@@ -868,11 +875,12 @@ void SelectionSystem::renderIndicator(int viewportW, int viewportH) {
 		const construction::Vertex* v1 = (seg != nullptr) ? constructionWorld->getVertex(seg->v1) : nullptr;
 		if (seg != nullptr && v0 != nullptr && v1 != nullptr) {
 			const std::int64_t halfThicknessMm = std::max<std::int64_t>(1, segmentHalfThicknessMm(*seg));
-			const geometry::Ring band = geometry::band(v0->pos, v1->pos, halfThicknessMm);
-			const std::size_t  n = band.size();
+			const world::Frame	 frame = world::Frame::at(v0->point);
+			const geometry::Ring band = geometry::band(frame.millimeters(v0->point), frame.millimeters(v1->point), halfThicknessMm);
+			const std::size_t	 n = band.size();
 			for (std::size_t i = 0; i < n; ++i) {
-				auto sa = camera->worldToScreen(ecs::playFramePoint(band[i]), viewportW, viewportH, kPixelsPerMeter);
-				auto sb = camera->worldToScreen(ecs::playFramePoint(band[(i + 1) % n]), viewportW, viewportH, kPixelsPerMeter);
+				auto sa = camera->worldToScreen(frame.point(band[i]), viewportW, viewportH, kPixelsPerMeter);
+				auto sb = camera->worldToScreen(frame.point(band[(i + 1) % n]), viewportW, viewportH, kPixelsPerMeter);
 				cedar::Primitives::drawLine(
 					cedar::Primitives::LineArgs{
 						.start = cedar::Vec2{sa.x, sa.y},

@@ -1,4 +1,5 @@
 #include "RoomDetection.h"
+#include <construction/ConstructionPoints.test.h>
 
 #include "ConstructionWorld.h"
 
@@ -27,7 +28,7 @@ namespace {
 	// Commit a built wall between integer-mm endpoints and return its SegmentId. A
 	// T-junction commit also creates the split halves of its host; all are built.
 	SegmentId buildWall(ConstructionWorld& world, Vec2i64 a, Vec2i64 b) {
-		SegmentCommitResult r = world.commitSegment(a, b, "wood", "standard", kInvalidFoundation, world.version());
+		SegmentCommitResult r = world.commitSegment(construction::test::at(a), construction::test::at(b), "wood", "standard", kInvalidFoundation, world.version());
 		EXPECT_TRUE(r.ok());
 		for (SegmentId id : r.createdSegments) {
 			world.setSegmentState(id, FoundationState::Built);
@@ -58,7 +59,7 @@ namespace {
 		std::vector<geometry::InputSegment> inputs;
 		for (const WallSegment& seg : world.segments()) {
 			if (seg.state == FoundationState::Built) {
-				inputs.push_back({world.getVertex(seg.v0)->pos, world.getVertex(seg.v1)->pos, static_cast<std::int64_t>(seg.id)});
+				inputs.push_back({construction::test::millimeters(world.getVertex(seg.v0)->point), construction::test::millimeters(world.getVertex(seg.v1)->point), static_cast<std::int64_t>(seg.id)});
 			}
 		}
 		const geometry::HalfEdgeMesh mesh = geometry::extractFaces(geometry::buildArrangement(inputs));
@@ -145,7 +146,7 @@ namespace {
 
 	// Commit a wall left in Blueprint state.
 	SegmentId blueprintWall(ConstructionWorld& world, Vec2i64 a, Vec2i64 b) {
-		SegmentCommitResult r = world.commitSegment(a, b, "wood", "standard", kInvalidFoundation, world.version());
+		SegmentCommitResult r = world.commitSegment(construction::test::at(a), construction::test::at(b), "wood", "standard", kInvalidFoundation, world.version());
 		EXPECT_TRUE(r.ok());
 		return r.id;
 	}

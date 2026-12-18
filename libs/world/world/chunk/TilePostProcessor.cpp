@@ -62,6 +62,7 @@ void TilePostProcessor::process(std::array<TileData, kChunkSize * kChunkSize>& t
 				.tileY = y,
 				.terrain = args.terrain,
 				.worldSeed = args.worldSeed,
+				.grid = args.grid,
 			});
 		}
 	}

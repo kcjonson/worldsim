@@ -9,6 +9,7 @@
 #include "ConstructionWorld.h"
 
 #include <core/Vec2i64.h>
+#include <world/coordinates/Frame.h>
 #include <polygon/Polygon.h>
 
 #include <cstdint>
@@ -65,16 +66,23 @@ namespace construction {
 	};
 
 	// Whether two foundations meet at a seam: they touch (a corner of one within kFoundationTouchToleranceMm of the
-	// other's outline) and neither is the other's pending extension, which counts as part of its target.
-	[[nodiscard]] bool areSeamPartners(const Foundation& first, const Foundation& second);
+	// other's outline, both read in `frame`) and neither is the other's pending extension, which counts as part of its
+	// target. Two the frame does not both reach do not meet.
+	[[nodiscard]] bool areSeamPartners(const world::Frame& frame, const Foundation& first, const Foundation& second);
 
 	// The foundations that meet at seams, from one pass over the foundations' bounding boxes, and how near a seam a
 	// wall stands for a closure or an unclosed pair to read it: its band's box within `reachMm` of both foundations of
 	// a meeting pair. A wall no closure or pair reads changes neither, so the work on a world is bounded by the walls
-	// near its seams, and a world with no foundations meeting does none past the boxes.
+	// near its seams, and a world with no foundations meeting does none past the boxes. Everything it holds and answers
+	// is in `structure`'s frame's millimetres, and holds `structure`'s pieces only.
 	class SeamNeighbourhood {
 	  public:
-		SeamNeighbourhood(const ConstructionWorld& world, std::int64_t reachMm);
+		SeamNeighbourhood(const ConstructionWorld& world, const StructureGroup& structure, std::int64_t reachMm);
+
+		[[nodiscard]] const world::Frame&	 frame() const { return structure_.frame; }
+		[[nodiscard]] const StructureGroup& structure() const { return structure_; }
+		// The outline of `foundation` in the frame; empty for one left out.
+		[[nodiscard]] const geometry::Ring& outline(FoundationId foundation) const;
 
 		[[nodiscard]] bool empty() const { return pairs.empty(); }
 		// The foundations meeting `foundation` at a seam; empty when none does.
@@ -90,7 +98,9 @@ namespace construction {
 			geometry::Vec2i64 secondLow;
 			geometry::Vec2i64 secondHigh;
 		};
+		StructureGroup									  structure_;
 		std::int64_t									  reach = 0;
+		std::map<FoundationId, geometry::Ring>			  outlines;
 		std::vector<MeetingPair>						  pairs;
 		std::map<FoundationId, std::vector<FoundationId>> partners;
 	};
@@ -98,19 +108,24 @@ namespace construction {
 	// Every closure across every seam of `world`, among the walls `walls` takes (and `takenAsBuilt` whatever its
 	// state). A free end facing the seam takes the nearest partner it can close against; a pair of flush walls back to
 	// back closes the slot between them; two wall ends flush at the corner where two foundations touch at a point close
-	// the pinch between them. Sorted by shape, then wall, partner, and end.
-	[[nodiscard]] std::vector<SeamClosure>
-	seamClosures(const ConstructionWorld& world, SeamWalls walls, SegmentId takenAsBuilt = kInvalidSegment);
+	// the pinch between them. Sorted by shape, then wall, partner, and end. Among `structure`'s pieces, links and fills
+	// in its frame's millimetres.
+	[[nodiscard]] std::vector<SeamClosure> seamClosures(
+		const ConstructionWorld& world, const StructureGroup& structure, SeamWalls walls, SegmentId takenAsBuilt = kInvalidSegment
+	);
 
 	// The built walls' closures, worked out once for several walls each taken as built in turn (the sides builders
 	// stand on, one wall goal after another): the same as seamClosures(world, SeamWalls::Built, segment) for each.
 	class BuiltSeamClosures {
 	  public:
-		explicit BuiltSeamClosures(const ConstructionWorld& world);
+		BuiltSeamClosures(const ConstructionWorld& world, const StructureGroup& structure);
 
 		// The closures with `segment` taken as built: the shared ones when it is built already or stands nowhere a
 		// closure reads, else worked out into `scratch`.
 		[[nodiscard]] const std::vector<SeamClosure>& takingAsBuilt(SegmentId segment, std::vector<SeamClosure>& scratch) const;
+		// The frame the closures are in, and the structure they are of.
+		[[nodiscard]] const world::Frame&	 frame() const { return neighbourhood.frame(); }
+		[[nodiscard]] const StructureGroup& structure() const { return neighbourhood.structure(); }
 
 	  private:
 		const ConstructionWorld* world;
@@ -126,14 +141,14 @@ namespace construction {
 		std::vector<SeamClosure>					 closures;
 		std::vector<std::pair<SegmentId, SegmentId>> unclosed;
 	};
-	[[nodiscard]] SeamState seamState(const ConstructionWorld& world, SeamWalls walls, std::int64_t clearanceMm);
+	[[nodiscard]] SeamState seamState(const ConstructionWorld& world, const StructureGroup& structure, SeamWalls walls, std::int64_t clearanceMm);
 
 	// The stretch of `wall`'s centre line, in millimetres from its v0, that `closure`'s fill lies beside: the fill's
 	// projection onto it, clipped to the wall. A closure end to end is the wall's when it closes on a corner the wall
 	// meets at, and one corner to corner is every wall's at either of its ends. nullopt when the closure is not one of
 	// that wall's, or misses it.
 	[[nodiscard]] std::optional<std::pair<double, double>>
-	seamClosureStretch(const ConstructionWorld& world, const SeamClosure& closure, SegmentId wall);
+	seamClosureStretch(const ConstructionWorld& world, const world::Frame& frame, const SeamClosure& closure, SegmentId wall);
 
 	// Strict minimum distance between two wall bands (geometry::band rings, or a bare centre line of two points) is
 	// below `thresholdMm`, probing every corner of each against the other's edges both ways: exact for two

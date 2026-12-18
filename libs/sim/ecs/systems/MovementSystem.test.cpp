@@ -6,6 +6,7 @@
 // case guarding the overshoot/ping-pong regression that the step cap exists to prevent.
 
 #include "MovementSystem.h"
+#include <construction/ConstructionPoints.test.h>
 #include "PhysicsSystem.h"
 #include "TimeSystem.h"
 
@@ -260,11 +261,11 @@ TEST_F(MovementTimeScaleTest, SingleWaypointIsWalkedStraight) {
 		 const std::int64_t centreMm = static_cast<std::int64_t>(centreY * 1000.0F);
 		 return geometry::Ring{{-1000, centreMm - 1000}, {12000, centreMm - 1000}, {12000, centreMm + 1000}, {-1000, centreMm + 1000}};
 	};
-	const construction::CommitResult built = floors.commitFoundation(floorOutline(kBuiltY), "Wood");
+	const construction::CommitResult built = floors.commitFoundation(construction::test::points(floorOutline(kBuiltY)), "Wood");
 	ASSERT_TRUE(built.ok());
 	ASSERT_TRUE(floors.setState(built.id, construction::FoundationState::Built));
-	ASSERT_TRUE(floors.commitFoundation(floorOutline(kBlueprintY), "Wood").ok());
-	const construction::CommitResult builtLater = floors.commitFoundation(floorOutline(kBuiltLaterY), "Wood");
+	ASSERT_TRUE(floors.commitFoundation(construction::test::points(floorOutline(kBlueprintY)), "Wood").ok());
+	const construction::CommitResult builtLater = floors.commitFoundation(construction::test::points(floorOutline(kBuiltLaterY)), "Wood");
 	ASSERT_TRUE(builtLater.ok());
 	world->getSystem<MovementSystem>().setConstructionWorld(&floors);
 
@@ -381,8 +382,8 @@ TEST_F(MovementTimeScaleTest, TerrainSetsThePaceAndABuiltFloorWinsOverIt) {
 		 const std::int64_t startMm	 = std::llround(kStartX * 1000.0F) - 1000;
 		 return geometry::Ring{{startMm, centreMm - 1000}, {startMm + 12000, centreMm - 1000}, {startMm + 12000, centreMm + 1000}, {startMm, centreMm + 1000}};
 	};
-	const construction::CommitResult woodFloor = floors.commitFoundation(floorOutline(sandY), "Wood");
-	const construction::CommitResult plainFloor = floors.commitFoundation(floorOutline(sandY + 4.0F), "Plain");
+	const construction::CommitResult woodFloor = floors.commitFoundation(construction::test::points(floorOutline(sandY)), "Wood");
+	const construction::CommitResult plainFloor = floors.commitFoundation(construction::test::points(floorOutline(sandY + 4.0F)), "Plain");
 	ASSERT_TRUE(woodFloor.ok());
 	ASSERT_TRUE(plainFloor.ok());
 	ASSERT_TRUE(floors.setState(woodFloor.id, construction::FoundationState::Built));

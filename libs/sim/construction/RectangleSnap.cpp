@@ -45,18 +45,18 @@ namespace construction {
 
 	RectangleCornerSnap snapRectangleCorner(
 		const ConstructionWorld&		  world,
-		const ToolFrame&				  frame,
+		const world::Frame&				  frame,
 		const assets::SnappingConfig&	  snapping,
 		const DrawingAids&				  aids,
 		::cedar::Vec2				  cursor,
 		std::optional<geometry::Vec2i64>  firstCorner,
 		bool							  freeform
 	) {
-		const auto placedAt = [&frame](const geometry::Vec2i64& placed, RectangleSnapKind kind) {
-			return RectangleCornerSnap{.point = frame.metersFloat(placed), .kind = kind, .placed = placed};
+		const auto placedAt = [](const geometry::Vec2i64& placed, RectangleSnapKind kind) {
+			return RectangleCornerSnap{.point = metersFloatOf(placed), .kind = kind, .placed = placed};
 		};
 		if (freeform) {
-			return placedAt(frame.stored(cursor), RectangleSnapKind::None);
+			return placedAt(nearestMillimeter(cursor), RectangleSnapKind::None);
 		}
 		// The freeform tool's own queries and radii, so both tools land on existing geometry alike, an
 		// exact tie included (the last of the equal hits).
@@ -68,10 +68,10 @@ namespace construction {
 		}
 		const double increment = static_cast<double>(snapping.lengthIncrementMeters);
 		if (!firstCorner || !aids.roundLengths || increment <= 0.0) {
-			return placedAt(frame.stored(cursor), RectangleSnapKind::None);
+			return placedAt(nearestMillimeter(cursor), RectangleSnapKind::None);
 		}
 		const geometry::Vec2d sides =
-			(geometry::Vec2d{cursor.x, cursor.y} - frame.meters(*firstCorner)) * static_cast<double>(geometry::kMillimetersPerMeter);
+			(geometry::Vec2d{cursor.x, cursor.y} - metersOf(*firstCorner)) * static_cast<double>(geometry::kMillimetersPerMeter);
 		const double		  incrementMillimeters = increment * static_cast<double>(geometry::kMillimetersPerMeter);
 		return placedAt(
 			world::rounded(*firstCorner, {roundedSide(sides.x, incrementMillimeters), roundedSide(sides.y, incrementMillimeters)}),

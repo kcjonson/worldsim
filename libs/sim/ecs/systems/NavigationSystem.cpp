@@ -1468,8 +1468,16 @@ namespace ecs {
 		std::vector<gnav::NavInputPolygon> polys;
 		std::vector<gnav::DoorPortal>	   portals;
 		if (constructionWorld != nullptr) {
-			nav::extractWalls(*constructionWorld, assets::ConstructionRegistry::Get(), polys, portals);
-			nav::appendSeamClosures(*constructionWorld, polys);
+			// Each structure worked in its frame, then moved exactly into the sheet millimetres the mesh is in.
+			for (const construction::StructureGroup& structure : constructionWorld->structures()) {
+				const std::size_t firstPolygon = polys.size();
+				const std::size_t firstDoor = portals.size();
+				nav::extractWalls(*constructionWorld, structure, assets::ConstructionRegistry::Get(), polys, portals);
+				nav::appendSeamClosures(*constructionWorld, structure, polys);
+				nav::shiftWalls(
+					polys, firstPolygon, portals, firstDoor, nav::sheetMillimeters(structure.frame.point(geometry::Vec2i64{0, 0}))
+				);
+			}
 		}
 
 		// Rings that are still there keep their ids; the rest come out, and new ones go in.

@@ -120,7 +120,7 @@ namespace world {
 		// Final surfaces, point-bar sand then mud by distance to water (D11, D12).
 		// The shore points came with the polygons.
 		const TerrainPolygonQuery terrain(*m_terrainPolygons);
-		TilePostProcessor::process(m_tiles, {.coord = m_coord, .terrain = &terrain, .worldSeed = m_worldSeed});
+		TilePostProcessor::process(m_tiles, {.coord = m_coord, .terrain = &terrain, .worldSeed = m_worldSeed, .grid = grid});
 		const double surfacesMs = stageMs();
 
 		computeRenderData(extended, terrain);

@@ -1,4 +1,5 @@
 #include "world/rendering/FloorView.h"
+#include <construction/ConstructionPoints.test.h>
 
 #include <assets/ConstructionRegistry.h>
 #include <assets/FaceTone.h>
@@ -21,6 +22,7 @@
 #include <limits>
 #include <memory>
 #include <vector>
+#include <construction/StructureFrame.h>
 
 namespace {
 
@@ -75,13 +77,13 @@ namespace {
 		void TearDown() override { assets::ConstructionRegistry::Get().clear(); }
 
 		FoundationId place(const Ring& ring, FoundationState state = FoundationState::Built) {
-			const construction::CommitResult result = world.commitFoundation(ring, "Wood");
+			const construction::CommitResult result = world.commitFoundation(construction::test::points(ring), "Wood");
 			EXPECT_TRUE(result.ok());
 			world.setState(result.id, state);
 			return result.id;
 		}
 
-		std::vector<FloorGroup> groups() const { return construction::floorGroups(world, worldview::floorFaceReachMm(liftMicrometers, config)); }
+		std::vector<FloorGroup> groups() const { return construction::floorGroups(world, construction::piecesInReach(world, construction::test::playFrame()), worldview::floorFaceReachMm(liftMicrometers, config)); }
 
 		worldview::FloorBuild buildOf(const FloorGroup& group, float density) const {
 			worldview::FloorBuild build;
@@ -293,8 +295,8 @@ namespace {
 		const FoundationId south = place(box(0, 4000, 4000, 8000));
 		const FloorView	   view = viewAt(24.0F);
 		EXPECT_EQ(view.faceEdges, 2U) << "the uncovered half, and the second's own south edge";
-		const Ring& northRing = world.get(north)->ring;
-		const Ring& southRing = world.get(south)->ring;
+		const Ring& northRing = construction::test::millimeters(world.get(north)->ring);
+		const Ring& southRing = construction::test::millimeters(world.get(south)->ring);
 		Box			upper;
 		trianglesOf(view, faceColor(kSouth), [&](glm::vec2 first, glm::vec2 second, glm::vec2 third) {
 			const glm::vec2 centre = (first + second + third) / 3.0F;
@@ -314,11 +316,11 @@ namespace {
 		// Two the dev verb put 0.02 m apart are two floors: the north one's face stops at the south one's edge.
 		construction::ConstructionWorld apart;
 		for (const Ring& ring : {box(0, 0, 4000, 4000), box(0, 4020, 4000, 8000)}) {
-			const construction::CommitResult result = apart.commitFoundation(ring, "Wood");
+			const construction::CommitResult result = apart.commitFoundation(construction::test::points(ring), "Wood");
 			ASSERT_TRUE(result.ok());
 			apart.setState(result.id, FoundationState::Built);
 		}
-		const std::vector<FloorGroup> pair = construction::floorGroups(apart, worldview::floorFaceReachMm(liftMicrometers, config));
+		const std::vector<FloorGroup> pair = construction::floorGroups(apart, construction::piecesInReach(apart, construction::test::playFrame()), worldview::floorFaceReachMm(liftMicrometers, config));
 		ASSERT_EQ(pair.size(), 2U);
 		const Box face = boxIn(worldview::buildFloorView(buildOf(pair[0], 24.0F)), faceColor(kSouth));
 		ASSERT_FALSE(face.empty());

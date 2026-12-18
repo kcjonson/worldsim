@@ -18,7 +18,7 @@ namespace world_sim {
 
 	/// A ring (a foundation's, a removal's part) as a JSON array of corners, in the ring's order, the first not
 	/// repeated at the end.
-	std::string cornersJson(const geometry::Ring& ring);
+	std::string cornersJson(const world::PointRing& ring);
 
 	/// Every pending floor removal as a JSON array: its foundation (`target`), the part's area and corners, the
 	/// outline it leaves, how many walls on the foundation still reach over the part (`wallsLeft`), `state`

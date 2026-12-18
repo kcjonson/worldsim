@@ -3,6 +3,7 @@
 // and DecisionTrace generation for task queue display.
 
 #include "AIDecisionSystem.h"
+#include <construction/ConstructionPoints.test.h>
 #include "ActionSystem.h"
 #include "ChainWiring.test.h"
 #include "../ColonyMembership.h"
@@ -7286,8 +7287,7 @@ namespace ecs::test {
 			if (chunk == nullptr) {
 				return 0.0;
 			}
-			const world::TerrainPolygonQuery water(chunk->terrainPolygons());
-			return water.distanceToWaterMm(geometry::quantize(at) - world::playFrameCornerMillimeters(chunk->coordinate())) / 1000.0;
+			return chunk->distanceToWaterMm(ecs::playFramePoint(at), world::TerrainPolygonQuery::kUnbounded) / 1000.0;
 		}
 
 		// With `need` at 20 and no latrine known, the task he takes serves it at a spot drawn on the ground: within 20 m of
@@ -7797,7 +7797,7 @@ namespace ecs::test {
 			const std::size_t					 count = closed ? corners.size() : corners.size() - 1;
 			for (std::size_t i = 0; i < count; ++i) {
 				const auto commit = construction.commitSegment(
-					corners[i], corners[(i + 1) % corners.size()], "Wood", "Standard", construction::kInvalidFoundation, construction.version()
+					construction::test::at(corners[i]), construction::test::at(corners[(i + 1) % corners.size()]), "Wood", "Standard", construction::kInvalidFoundation, construction.version()
 				);
 				EXPECT_TRUE(commit.ok());
 				for (const auto id : commit.createdSegments) {
@@ -8238,7 +8238,7 @@ namespace ecs::test {
 		site({0.0F, -4.0F}, "Stick");
 
 		const auto commit = construction.commitSegment(
-			{8000, -2000}, {8000, 2000}, "Wood", "Standard", construction::kInvalidFoundation, construction.version()
+			construction::test::at({8000, -2000}), construction::test::at({8000, 2000}), "Wood", "Standard", construction::kInvalidFoundation, construction.version()
 		);
 		ASSERT_TRUE(commit.ok());
 		for (const auto id : commit.createdSegments) {
@@ -8430,8 +8430,8 @@ namespace ecs::test {
 	  protected:
 		construction::SegmentId wall(glm::vec2 from, glm::vec2 to, bool built) {
 			const auto commit = construction.commitSegment(
-				{static_cast<std::int64_t>(from.x * 1000.0F), static_cast<std::int64_t>(from.y * 1000.0F)},
-				{static_cast<std::int64_t>(to.x * 1000.0F), static_cast<std::int64_t>(to.y * 1000.0F)}, "Wood", "Standard",
+				construction::test::at({static_cast<std::int64_t>(from.x * 1000.0F), static_cast<std::int64_t>(from.y * 1000.0F)}),
+				construction::test::at({static_cast<std::int64_t>(to.x * 1000.0F), static_cast<std::int64_t>(to.y * 1000.0F)}), "Wood", "Standard",
 				construction::kInvalidFoundation, construction.version()
 			);
 			EXPECT_TRUE(commit.ok());
@@ -8762,7 +8762,7 @@ namespace ecs::test {
 			runConstruction();
 			const auto square = [this](std::int64_t left) {
 				const geometry::Ring ring{{left, 2000}, {left + 4000, 2000}, {left + 4000, 6000}, {left, 6000}};
-				const auto			 commit = construction.commitFoundation(ring, "Wood");
+				const auto			 commit = construction.commitFoundation(construction::test::points(ring), "Wood");
 				EXPECT_TRUE(commit.ok());
 				construction.setState(commit.id, construction::FoundationState::Built);
 				return commit.id;
@@ -8788,7 +8788,7 @@ namespace ecs::test {
 					const int	index = static_cast<int>(host * 4 + edge);
 					const auto& from = corners[edge];
 					const auto& to = corners[(edge + 1) % 4];
-					const auto	commit = construction.commitSegment(from, to, "Wood", "Standard", hosts[host], construction.version());
+					const auto	commit = construction.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", "Standard", hosts[host], construction.version());
 					ASSERT_TRUE(commit.ok()) << run.what << ": wall " << index;
 					if (std::ranges::find(run.blueprints, index) == run.blueprints.end()) {
 						construction.setSegmentState(commit.id, construction::FoundationState::Built);
@@ -10826,7 +10826,7 @@ namespace ecs::test {
 			const auto xMm	  = static_cast<std::int64_t>(x * 1000.0F);
 			const auto yMm	  = static_cast<std::int64_t>(kStart.y * 1000.0F);
 			const auto commit = construction.commitSegment(
-				{xMm, yMm - 3000}, {xMm, yMm + 3000}, "Wood", "Standard", construction::kInvalidFoundation, construction.version()
+				construction::test::at({xMm, yMm - 3000}), construction::test::at({xMm, yMm + 3000}), "Wood", "Standard", construction::kInvalidFoundation, construction.version()
 			);
 			ASSERT_TRUE(commit.ok());
 			for (const auto id : commit.createdSegments) {
@@ -11763,7 +11763,7 @@ namespace ecs::test {
 		water.label	  = "Water";
 		assets::AssetRegistry::Get().registerTestDefinition(water);
 		const auto commit = construction.commitSegment(
-			{-200000, 10000}, {60000, 10000}, "Wood", "Standard", construction::kInvalidFoundation, construction.version()
+			construction::test::at({-200000, 10000}), construction::test::at({60000, 10000}), "Wood", "Standard", construction::kInvalidFoundation, construction.version()
 		);
 		ASSERT_TRUE(commit.ok());
 		const glm::vec2 waterAt{0.0F, 20.0F};
@@ -12293,7 +12293,7 @@ namespace ecs::test {
 	TEST_F(AIDecisionWallTest, WaterPastAWallHeDoesNotKnowIsChosenRoutedAndReached) {
 		constexpr glm::vec2 kWater{60.0F, 0.0F};
 		const auto			commit = construction.commitSegment(
-			 {30000, -10000}, {30000, 10000}, "Wood", "Standard", construction::kInvalidFoundation, construction.version()
+			 construction::test::at({30000, -10000}), construction::test::at({30000, 10000}), "Wood", "Standard", construction::kInvalidFoundation, construction.version()
 		 );
 		ASSERT_TRUE(commit.ok());
 		for (const auto id : commit.createdSegments) {
@@ -12330,7 +12330,7 @@ namespace ecs::test {
 	// where it does stand, beside the point, and arrives there instead of being held short of it (WOR-1244).
 	TEST_F(AIDecisionWallTest, AWanderPointAgainstAWallFaceIsReachedFromWhereHisDiscFits) {
 		const auto commit =
-			construction.commitSegment({0, 2000}, {6000, 2000}, "Wood", "Standard", construction::kInvalidFoundation, construction.version());
+			construction.commitSegment(construction::test::at({0, 2000}), construction::test::at({6000, 2000}), "Wood", "Standard", construction::kInvalidFoundation, construction.version());
 		ASSERT_TRUE(commit.ok());
 		for (const auto id : commit.createdSegments) {
 			construction.setSegmentState(id, construction::FoundationState::Built);
@@ -12372,7 +12372,7 @@ namespace ecs::test {
 	TEST_F(AIDecisionWallTest, WanderPointsAreNeverInsideAWallsClearance) {
 		constexpr int kHalfSpan = 10;
 		for (int y = -kHalfSpan; y <= kHalfSpan; ++y) {
-			const auto commit = construction.commitSegment({-kHalfSpan * 1000, y * 1000}, {kHalfSpan * 1000, y * 1000}, "Wood", "Standard",
+			const auto commit = construction.commitSegment(construction::test::at({-kHalfSpan * 1000, y * 1000}), construction::test::at({kHalfSpan * 1000, y * 1000}), "Wood", "Standard",
 														   construction::kInvalidFoundation, construction.version());
 			ASSERT_TRUE(commit.ok());
 			for (const auto id : commit.createdSegments) {
@@ -12410,7 +12410,7 @@ namespace ecs::test {
 		constexpr glm::vec2 kWater{60.0F, 0.0F};
 		const auto			buildWallAt = [&](geometry::Vec2i64 a, geometry::Vec2i64 b) {
 			 const auto commit =
-				 construction.commitSegment(a, b, "Wood", "Standard", construction::kInvalidFoundation, construction.version());
+				 construction.commitSegment(construction::test::at(a), construction::test::at(b), "Wood", "Standard", construction::kInvalidFoundation, construction.version());
 			 EXPECT_TRUE(commit.ok());
 			 for (const auto id : commit.createdSegments) {
 				 construction.setSegmentState(id, construction::FoundationState::Built);
@@ -12490,8 +12490,8 @@ namespace ecs::test {
 			std::vector<construction::SegmentId>	 walls;
 			for (size_t i = 0; i < corners.size(); ++i) {
 				const auto commit = construction.commitSegment(
-					corners[i],
-					corners[(i + 1) % corners.size()],
+					construction::test::at(corners[i]),
+					construction::test::at(corners[(i + 1) % corners.size()]),
 					"Wood",
 					"Standard",
 					construction::kInvalidFoundation,
@@ -12530,7 +12530,7 @@ namespace ecs::test {
 		void rebuildRegionMesh() {
 			const std::uint64_t before = nav->generation();
 			const auto			commit = construction.commitSegment(
-				 {30000, 30000}, {32000, 30000}, "Wood", "Standard", construction::kInvalidFoundation, construction.version()
+				 construction::test::at({30000, 30000}), construction::test::at({32000, 30000}), "Wood", "Standard", construction::kInvalidFoundation, construction.version()
 			 );
 			ASSERT_TRUE(commit.ok());
 			for (const auto id : commit.createdSegments) {

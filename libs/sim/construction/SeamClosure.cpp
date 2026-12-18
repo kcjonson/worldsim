@@ -1,5 +1,7 @@
 #include "SeamClosure.h"
 
+#include "StructureFrame.h"
+
 #include "SnapEngine.h"
 #include "SnapGuidesDetail.h"
 #include "WallJoin.h"
@@ -91,7 +93,7 @@ namespace construction {
 			const Vertex*				   second = world.getVertex(segment.v1);
 			const assets::ThicknessPreset* preset =
 				assets::ConstructionRegistry::Get().getThicknessPreset(segment.material, segment.thicknessPreset);
-			if (first == nullptr || second == nullptr || preset == nullptr || preset->halfThicknessMm <= 0 || first->pos == second->pos ||
+			if (first == nullptr || second == nullptr || preset == nullptr || preset->halfThicknessMm <= 0 || first->point == second->point ||
 				world.get(segment.hostFoundation) == nullptr) {
 				return std::nullopt;
 			}
@@ -104,23 +106,26 @@ namespace construction {
 			std::vector<StandingWall> walls;
 			for (const WallSegment& segment : world.segments()) {
 				const std::optional<std::int64_t> half = standingHalf(world, segment, which, takenAsBuilt);
-				if (!half) {
+				if (!half || !neighbourhood.structure().holdsWall(segment.id)) {
 					continue;
 				}
-				const Vec2i64& start = world.getVertex(segment.v0)->pos;
-				const Vec2i64& end = world.getVertex(segment.v1)->pos;
-				const Box	   reach = reachBoxOf(start, end, *half);
+				const std::optional<Vec2i64> start = vertexInFrame(neighbourhood.frame(), world, segment.v0);
+				const std::optional<Vec2i64> end = vertexInFrame(neighbourhood.frame(), world, segment.v1);
+				if (!start || !end) {
+					continue;
+				}
+				const Box reach = reachBoxOf(*start, *end, *half);
 				if (!neighbourhood.reaches(reach.low, reach.high)) {
 					continue;
 				}
-				geometry::Ring band = geometry::band(start, end, *half);
+				geometry::Ring band = geometry::band(*start, *end, *half);
 				const Box	   box = boxOf(band);
 				walls.push_back(
 					{.id = segment.id,
 					 .startVertex = segment.v0,
 					 .endVertex = segment.v1,
-					 .start = start,
-					 .end = end,
+					 .start = *start,
+					 .end = *end,
 					 .half = *half,
 					 .host = segment.hostFoundation,
 					 .band = std::move(band),
@@ -132,10 +137,6 @@ namespace construction {
 
 		double lengthOf(const Vec2i64& vector) {
 			return std::sqrt(dot(vector, vector).toDouble());
-		}
-
-		Vec2i64 rounded(double x, double y) {
-			return {std::llround(x), std::llround(y)};
 		}
 
 		Vec2i64 middleOf(const Vec2i64& first, const Vec2i64& second) {
@@ -166,18 +167,12 @@ namespace construction {
 		// corners, so a cap built here is the band's own.
 		Vec2i64 across(const Vec2i64& point, const Vec2i64& direction, double distance) {
 			const double scale = distance / lengthOf(direction);
-			return rounded(
-				static_cast<double>(point.x) - static_cast<double>(direction.y) * scale,
-				static_cast<double>(point.y) + static_cast<double>(direction.x) * scale
-			);
+			return world::rounded(point, {-static_cast<double>(direction.y) * scale, static_cast<double>(direction.x) * scale});
 		}
 
 		Vec2i64 along(const Vec2i64& point, const Vec2i64& direction, double distance) {
 			const double scale = distance / lengthOf(direction);
-			return rounded(
-				static_cast<double>(point.x) + static_cast<double>(direction.x) * scale,
-				static_cast<double>(point.y) + static_cast<double>(direction.y) * scale
-			);
+			return world::rounded(point, {static_cast<double>(direction.x) * scale, static_cast<double>(direction.y) * scale});
 		}
 
 		// How far along from `lineStart` to `lineEnd` the foot of `point` is, 0 at the start and 1 at the end.
@@ -188,10 +183,7 @@ namespace construction {
 
 		Vec2i64 pointAlong(const Vec2i64& lineStart, const Vec2i64& lineEnd, double fraction) {
 			const Vec2i64 direction = lineEnd - lineStart;
-			return rounded(
-				static_cast<double>(lineStart.x) + static_cast<double>(direction.x) * fraction,
-				static_cast<double>(lineStart.y) + static_cast<double>(direction.y) * fraction
-			);
+			return world::rounded(lineStart, {static_cast<double>(direction.x) * fraction, static_cast<double>(direction.y) * fraction});
 		}
 
 		// The foot of `point` on the line through `lineStart` and `lineEnd`, rounded.
@@ -466,8 +458,8 @@ namespace construction {
 				  }
 			};
 			for (const FoundationId neighbourId : partners) {
-				const Foundation& neighbour = *world.get(neighbourId);
-				if (!facesSeam(scene, endPoint, otherEnd, wall.half, neighbour.ring)) {
+				const geometry::Ring& neighbour = scene.neighbourhood->outline(neighbourId);
+				if (!facesSeam(scene, endPoint, otherEnd, wall.half, neighbour)) {
 					continue;
 				}
 				for (const std::size_t partnerIndex : scene.wallsOnFoundation(neighbourId)) {
@@ -476,7 +468,7 @@ namespace construction {
 					// the wall or level with an end.
 					const std::int64_t	   sideReach = (wall.half + kSafetyMm) + (kSafetyMm + partner.half) + kSeamSlackMm;
 					std::optional<Vec2i64> sideFoot;
-					if (flushAlongAnEdge(partner, neighbour.ring) &&
+					if (flushAlongAnEdge(partner, neighbour) &&
 						geometry::withinDistanceOfSegment(endPoint, partner.start, partner.end, sideReach)) {
 						sideFoot = footOnPartner(endPoint, partner.start, partner.end);
 					}
@@ -527,7 +519,7 @@ namespace construction {
 				// the wall's segment, so a foot never lands out past the wall's end and off the foundations.
 				for (const std::size_t atCorner : scene.wallsAt.at(best->partnerEnd)) {
 					const StandingWall& cornerWall = scene.walls[atCorner];
-					if (!flushAlongAnEdge(cornerWall, world.get(cornerWall.host)->ring)) {
+					if (!flushAlongAnEdge(cornerWall, scene.neighbourhood->outline(cornerWall.host))) {
 						continue;
 					}
 					for (const Vec2i64& corner : cap) {
@@ -591,9 +583,9 @@ namespace construction {
 				return std::nullopt;
 			}
 			// The two lie on either side of the seam: neither's middle on the other's foundation.
-			if (geometry::pointInPolygon(middleOf(second.start, second.end), world.get(first.host)->ring) ==
+			if (geometry::pointInPolygon(middleOf(second.start, second.end), scene.neighbourhood->outline(first.host)) ==
 					geometry::PointInPolygon::Inside ||
-				geometry::pointInPolygon(middleOf(first.start, first.end), world.get(second.host)->ring) ==
+				geometry::pointInPolygon(middleOf(first.start, first.end), scene.neighbourhood->outline(second.host)) ==
 					geometry::PointInPolygon::Inside) {
 				return std::nullopt;
 			}
@@ -680,8 +672,8 @@ namespace construction {
 			FoundationId			  neighbour,
 			std::vector<SeamClosure>& closures
 		) {
-			const geometry::Ring& ring = world.get(host)->ring;
-			const geometry::Ring& other = world.get(neighbour)->ring;
+			const geometry::Ring& ring = scene.neighbourhood->outline(host);
+			const geometry::Ring& other = scene.neighbourhood->outline(neighbour);
 			for (std::size_t index = 0; index < ring.size(); ++index) {
 				for (std::size_t otherIndex = 0; otherIndex < other.size(); ++otherIndex) {
 					if (!withinDistance(ring[index], other[otherIndex], kFoundationTouchToleranceMm)) {
@@ -866,21 +858,35 @@ namespace construction {
 
 	} // namespace
 
-	bool areSeamPartners(const Foundation& first, const Foundation& second) {
-		if (first.id == second.id || first.mergeTarget == second.id || second.mergeTarget == first.id) {
+	namespace {
+
+		bool outlinesTouch(const geometry::Ring& first, const geometry::Ring& second) {
+			for (const Vec2i64& corner : first) {
+				if (geometry::vertexTouchesRing(corner, second, kFoundationTouchToleranceMm)) {
+					return true;
+				}
+			}
+			for (const Vec2i64& corner : second) {
+				if (geometry::vertexTouchesRing(corner, first, kFoundationTouchToleranceMm)) {
+					return true;
+				}
+			}
 			return false;
 		}
-		for (const Vec2i64& corner : first.ring) {
-			if (geometry::vertexTouchesRing(corner, second.ring, kFoundationTouchToleranceMm)) {
-				return true;
-			}
+
+		bool partnersByRecord(const Foundation& first, const Foundation& second) {
+			return first.id != second.id && first.mergeTarget != second.id && second.mergeTarget != first.id;
 		}
-		for (const Vec2i64& corner : second.ring) {
-			if (geometry::vertexTouchesRing(corner, first.ring, kFoundationTouchToleranceMm)) {
-				return true;
-			}
+
+	} // namespace
+
+	bool areSeamPartners(const world::Frame& frame, const Foundation& first, const Foundation& second) {
+		if (!partnersByRecord(first, second)) {
+			return false;
 		}
-		return false;
+		const std::optional<geometry::Ring> firstRing = inFrame(frame, first.ring);
+		const std::optional<geometry::Ring> secondRing = inFrame(frame, second.ring);
+		return firstRing && secondRing && outlinesTouch(*firstRing, *secondRing);
 	}
 
 	bool bandsCloserThan(const geometry::Ring& first, const geometry::Ring& second, std::int64_t thresholdMm) {
@@ -901,41 +907,52 @@ namespace construction {
 		return false;
 	}
 
-	SeamNeighbourhood::SeamNeighbourhood(const ConstructionWorld& world, std::int64_t reachMm)
-		: reach(reachMm) {
+	SeamNeighbourhood::SeamNeighbourhood(const ConstructionWorld& world, const StructureGroup& structure, std::int64_t reachMm)
+		: structure_(structure),
+		  reach(reachMm) {
 		struct Outline {
-			Box				  box;
-			const Foundation* foundation;
+			Box					  box;
+			const Foundation*	  foundation;
+			const geometry::Ring* ring;
 		};
-		std::vector<Outline> outlines;
-		outlines.reserve(world.foundations().size());
 		for (const Foundation& foundation : world.foundations()) {
-			if (!foundation.ring.empty()) {
-				outlines.push_back({boxOf(foundation.ring), &foundation});
+			if (!structure.holdsFoundation(foundation.id)) {
+				continue;
+			}
+			if (std::optional<geometry::Ring> ring = inFrame(structure.frame, foundation.ring); ring && !ring->empty()) {
+				outlines.emplace(foundation.id, std::move(*ring));
 			}
 		}
-		std::ranges::sort(outlines, [](const Outline& first, const Outline& second) { return first.box.low.x < second.box.low.x; });
-		for (std::size_t i = 0; i < outlines.size(); ++i) {
-			for (std::size_t j = i + 1;
-				 j < outlines.size() && outlines[j].box.low.x <= outlines[i].box.high.x + kFoundationTouchToleranceMm;
-				 ++j) {
-				if (!boxesWithin(outlines[i].box, outlines[j].box, kFoundationTouchToleranceMm) ||
-					!areSeamPartners(*outlines[i].foundation, *outlines[j].foundation)) {
+		std::vector<Outline> boxes;
+		boxes.reserve(outlines.size());
+		for (const Foundation& foundation : world.foundations()) {
+			if (const auto found = outlines.find(foundation.id); found != outlines.end()) {
+				boxes.push_back({boxOf(found->second), &foundation, &found->second});
+			}
+		}
+		std::ranges::sort(boxes, [](const Outline& first, const Outline& second) { return first.box.low.x < second.box.low.x; });
+		for (std::size_t i = 0; i < boxes.size(); ++i) {
+			for (std::size_t j = i + 1; j < boxes.size() && boxes[j].box.low.x <= boxes[i].box.high.x + kFoundationTouchToleranceMm; ++j) {
+				if (!boxesWithin(boxes[i].box, boxes[j].box, kFoundationTouchToleranceMm) ||
+					!partnersByRecord(*boxes[i].foundation, *boxes[j].foundation) || !outlinesTouch(*boxes[i].ring, *boxes[j].ring)) {
 					continue;
 				}
 				pairs.push_back(
-					{.firstLow = outlines[i].box.low,
-					 .firstHigh = outlines[i].box.high,
-					 .secondLow = outlines[j].box.low,
-					 .secondHigh = outlines[j].box.high}
+					{.firstLow = boxes[i].box.low, .firstHigh = boxes[i].box.high, .secondLow = boxes[j].box.low, .secondHigh = boxes[j].box.high}
 				);
-				partners[outlines[i].foundation->id].push_back(outlines[j].foundation->id);
-				partners[outlines[j].foundation->id].push_back(outlines[i].foundation->id);
+				partners[boxes[i].foundation->id].push_back(boxes[j].foundation->id);
+				partners[boxes[j].foundation->id].push_back(boxes[i].foundation->id);
 			}
 		}
 		for (auto& [foundation, meeting] : partners) {
 			std::ranges::sort(meeting);
 		}
+	}
+
+	const geometry::Ring& SeamNeighbourhood::outline(FoundationId foundation) const {
+		static const geometry::Ring kNone;
+		const auto					found = outlines.find(foundation);
+		return found == outlines.end() ? kNone : found->second;
 	}
 
 	const std::vector<FoundationId>& SeamNeighbourhood::partnersOf(FoundationId foundation) const {
@@ -951,28 +968,28 @@ namespace construction {
 		});
 	}
 
-	std::vector<SeamClosure> seamClosures(const ConstructionWorld& world, SeamWalls walls, SegmentId takenAsBuilt) {
-		const SeamNeighbourhood neighbourhood(world, sceneReachMm(0));
+	std::vector<SeamClosure>
+	seamClosures(const ConstructionWorld& world, const StructureGroup& structure, SeamWalls walls, SegmentId takenAsBuilt) {
+		const SeamNeighbourhood neighbourhood(world, structure, sceneReachMm(0));
 		return closuresOf(world, seamScene(world, neighbourhood, walls, takenAsBuilt));
 	}
 
-	BuiltSeamClosures::BuiltSeamClosures(const ConstructionWorld& world)
+	BuiltSeamClosures::BuiltSeamClosures(const ConstructionWorld& world, const StructureGroup& structure)
 		: world(&world),
-		  neighbourhood(world, sceneReachMm(0)),
+		  neighbourhood(world, structure, sceneReachMm(0)),
 		  closures(closuresOf(world, seamScene(world, neighbourhood, SeamWalls::Built, kInvalidSegment))) {}
 
 	const std::vector<SeamClosure>& BuiltSeamClosures::takingAsBuilt(SegmentId segment, std::vector<SeamClosure>& scratch) const {
-		const WallSegment*			   wall = world->getSegment(segment);
-		const Vertex*				   first = wall != nullptr ? world->getVertex(wall->v0) : nullptr;
-		const Vertex*				   second = wall != nullptr ? world->getVertex(wall->v1) : nullptr;
+		const WallSegment*				  wall = world->getSegment(segment);
+		const std::optional<Vec2i64>	  first = wall != nullptr ? vertexInFrame(neighbourhood.frame(), *world, wall->v0) : std::nullopt;
+		const std::optional<Vec2i64>	  second = wall != nullptr ? vertexInFrame(neighbourhood.frame(), *world, wall->v1) : std::nullopt;
 		const assets::ThicknessPreset* preset =
 			wall != nullptr ? assets::ConstructionRegistry::Get().getThicknessPreset(wall->material, wall->thicknessPreset) : nullptr;
-		if (wall == nullptr || isBuilt(*wall) || first == nullptr || second == nullptr || preset == nullptr ||
-			preset->halfThicknessMm <= 0 || first->pos == second->pos) {
+		if (wall == nullptr || isBuilt(*wall) || !neighbourhood.structure().holdsWall(segment) || !first || !second || preset == nullptr || preset->halfThicknessMm <= 0 || *first == *second) {
 			return closures;
 		}
 		// A wall the scene leaves out, standing nowhere near a seam, leaves every closure as it is.
-		const Box reach = reachBoxOf(first->pos, second->pos, preset->halfThicknessMm);
+		const Box reach = reachBoxOf(*first, *second, preset->halfThicknessMm);
 		if (!neighbourhood.reaches(reach.low, reach.high)) {
 			return closures;
 		}
@@ -980,8 +997,8 @@ namespace construction {
 		return scratch;
 	}
 
-	SeamState seamState(const ConstructionWorld& world, SeamWalls walls, std::int64_t clearanceMm) {
-		const SeamNeighbourhood neighbourhood(world, sceneReachMm(clearanceMm));
+	SeamState seamState(const ConstructionWorld& world, const StructureGroup& structure, SeamWalls walls, std::int64_t clearanceMm) {
+		const SeamNeighbourhood neighbourhood(world, structure, sceneReachMm(clearanceMm));
 		const SeamScene			scene = seamScene(world, neighbourhood, walls, kInvalidSegment);
 		SeamState				state{.closures = closuresOf(world, scene)};
 		if (scene.walls.empty()) {
@@ -1012,7 +1029,7 @@ namespace construction {
 	}
 
 	std::optional<std::pair<double, double>>
-	seamClosureStretch(const ConstructionWorld& world, const SeamClosure& closure, SegmentId wallId) {
+	seamClosureStretch(const ConstructionWorld& world, const world::Frame& frame, const SeamClosure& closure, SegmentId wallId) {
 		const WallSegment* wall = world.getSegment(wallId);
 		if (wall == nullptr || closure.fill.empty()) {
 			return std::nullopt;
@@ -1026,8 +1043,13 @@ namespace construction {
 		if (closure.wall != wallId && closure.partner != wallId && !atClosedCorner) {
 			return std::nullopt;
 		}
-		const Vec2i64 start = world.getVertex(wall->v0)->pos;
-		const Vec2i64 direction = world.getVertex(wall->v1)->pos - start;
+		const std::optional<Vec2i64> first = vertexInFrame(frame, world, wall->v0);
+		const std::optional<Vec2i64> second = vertexInFrame(frame, world, wall->v1);
+		if (!first || !second) {
+			return std::nullopt;
+		}
+		const Vec2i64 start = *first;
+		const Vec2i64 direction = *second - start;
 		const double  length = lengthOf(direction);
 		if (length <= 0.0) {
 			return std::nullopt;

@@ -4,6 +4,7 @@
 // update here also runs the development-build validator, which aborts on a violation.
 
 #include "ChainClaims.h"
+#include <construction/ConstructionPoints.test.h>
 #include "../ColonyMembership.h"
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
@@ -4367,7 +4368,7 @@ namespace ecs::test {
 		/// The site on `floor` (metres) with `spots`, its blueprint a foundation the topology holds.
 		Site floorSite(glm::vec2 lowCorner, glm::vec2 highCorner, std::vector<glm::vec2> spots) {
 			const Site site = buildSite({(lowCorner.x + highCorner.x) / 2.0F, (lowCorner.y + highCorner.y) / 2.0F}, std::move(spots));
-			const auto committed = topology.commitFoundation(ring(lowCorner, highCorner), "Wood");
+			const auto committed = topology.commitFoundation(construction::test::points(ring(lowCorner, highCorner)), "Wood");
 			EXPECT_TRUE(committed.ok());
 			foundation = committed.id;
 			world->addComponent<Structure>(site.blueprint, Structure{StructureKind::Foundation, foundation});
@@ -4405,7 +4406,7 @@ namespace ecs::test {
 		/// The cut: the floor becomes `lowCorner` to `highCorner` and the umbrella takes `spots`, as
 		/// ConstructionSystem::followReshapedFoundation leaves it.
 		void cut(const Site& site, glm::vec2 lowCorner, glm::vec2 highCorner, std::vector<glm::vec2> spots) {
-			ASSERT_EQ(topology.reshapeFoundation(foundation, ring(lowCorner, highCorner)), construction::CommitStatus::Ok);
+			ASSERT_EQ(topology.reshapeFoundation(foundation, construction::test::points(ring(lowCorner, highCorner))), construction::CommitStatus::Ok);
 			GoalTaskRegistry::Get().getGoalMutable(site.umbrella)->builderSpots = std::move(spots);
 		}
 		[[nodiscard]] bool working(EntityID builder) {
@@ -5886,7 +5887,7 @@ namespace ecs::test {
 			geometry::Vec2i64						 from = min;
 			for (const geometry::Vec2i64 to : corners) {
 				const auto commit =
-					construction.commitSegment(from, to, "Wood", "Standard", construction::kInvalidFoundation, construction.version());
+					construction.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", "Standard", construction::kInvalidFoundation, construction.version());
 				EXPECT_TRUE(commit.ok());
 				for (const auto id : commit.createdSegments) {
 					construction.setSegmentState(id, construction::FoundationState::Built);
@@ -6187,7 +6188,7 @@ namespace ecs::test {
 	// spot, so it is passed over for that next spot in the same decision.
 	TEST_F(ClaimsOnRealRoutesTest, ABuilderStandsAtItsSpotsStandPointAndPassesOverOneTheMeshCannotServe) {
 		const auto wall =
-			construction.commitSegment({1000, 0}, {3000, 0}, "Wood", "Standard", construction::kInvalidFoundation, construction.version());
+			construction.commitSegment(construction::test::at({1000, 0}), construction::test::at({3000, 0}), "Wood", "Standard", construction::kInvalidFoundation, construction.version());
 		ASSERT_TRUE(wall.ok());
 		for (const auto id : wall.createdSegments) {
 			construction.setSegmentState(id, construction::FoundationState::Built);
@@ -6221,7 +6222,7 @@ namespace ecs::test {
 	// wall within the limit, works the spot on it.
 	TEST_F(ClaimsOnRealRoutesTest, BuildersDecidingInOneUpdateGetTheStandPointsOfTheirOwnRadius) {
 		const auto wall =
-			construction.commitSegment({1000, 0}, {3000, 0}, "Wood", "Standard", construction::kInvalidFoundation, construction.version());
+			construction.commitSegment(construction::test::at({1000, 0}), construction::test::at({3000, 0}), "Wood", "Standard", construction::kInvalidFoundation, construction.version());
 		ASSERT_TRUE(wall.ok());
 		for (const auto id : wall.createdSegments) {
 			construction.setSegmentState(id, construction::FoundationState::Built);
@@ -6267,7 +6268,7 @@ namespace ecs::test {
 	// held by others.
 	TEST_F(ClaimsOnRealRoutesTest, AFreeSpotThatDoesNotServeHimMakesTheBuildNoSourceNotReserved) {
 		const auto wall =
-			construction.commitSegment({1000, 0}, {3000, 0}, "Wood", "Standard", construction::kInvalidFoundation, construction.version());
+			construction.commitSegment(construction::test::at({1000, 0}), construction::test::at({3000, 0}), "Wood", "Standard", construction::kInvalidFoundation, construction.version());
 		ASSERT_TRUE(wall.ok());
 		for (const auto id : wall.createdSegments) {
 			construction.setSegmentState(id, construction::FoundationState::Built);
@@ -6345,7 +6346,7 @@ namespace ecs::test {
 	TEST_F(ClaimsOnRealRoutesTest, FoodWithNowhereToStandBesideItIsNoSourceAndNoRouteIsAsked) {
 		for (const std::int64_t y : {2000, 2700}) {
 			const auto commit =
-				construction.commitSegment({-3000, y}, {3000, y}, "Wood", "Standard", construction::kInvalidFoundation, construction.version());
+				construction.commitSegment(construction::test::at({-3000, y}), construction::test::at({3000, y}), "Wood", "Standard", construction::kInvalidFoundation, construction.version());
 			ASSERT_TRUE(commit.ok());
 			for (const auto id : commit.createdSegments) {
 				construction.setSegmentState(id, construction::FoundationState::Built);

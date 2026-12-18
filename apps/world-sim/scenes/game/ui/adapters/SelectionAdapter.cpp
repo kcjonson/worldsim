@@ -10,6 +10,7 @@
 #include <core/BoxTree.h>
 #include <cassert>
 #include <construction/ConstructionValidator.h>
+#include <construction/StructureFrame.h>
 #include <core/Vec2i64.h>
 #include <ecs/InventoryMass.h>
 #include <ecs/components/Colonist.h>
@@ -488,8 +489,13 @@ namespace world_sim {
 		// out. Sharing only an edge is not sharing area. A room's ring is the face its walls bound, walked out and back
 		// along any wall that runs into it and stops, so it can touch itself: regionOfFills takes such a ring, where
 		// ringsInteriorOverlap refuses anything not simple.
+		// Read in the room's frame: a foundation it does not reach is in another structure.
 		bool floorUnderRoom(const construction::Foundation& foundation, const ecs::RoomDetectionSystem::RoomRecord& record) {
-			if (foundation.state != construction::FoundationState::Built || !boxOf(foundation.ring).meets(boxOf(record.ring))) {
+			if (foundation.state != construction::FoundationState::Built) {
+				return false;
+			}
+			const std::optional<geometry::Ring> outline = construction::inFrame(record.frame, foundation.ring);
+			if (!outline || !boxOf(*outline).meets(boxOf(record.ring))) {
 				return false;
 			}
 			std::vector<std::vector<geometry::Ring>> rooms;
@@ -497,7 +503,7 @@ namespace world_sim {
 			for (const geometry::Ring& hole : record.holes) {
 				rooms.push_back({hole});
 			}
-			return !geometry::regionOfFills({{foundation.ring}, {record.ring}}, rooms).empty();
+			return !geometry::regionOfFills({{*outline}, {record.ring}}, rooms).empty();
 		}
 	} // namespace
 
@@ -561,7 +567,7 @@ namespace world_sim {
 			}
 			const std::string walls = wallsStandingText(constructionWorld.segmentsOnFoundation(selection.id), constructionWorld);
 			content.slots.push_back(TextSlot{"Walls", walls.empty() ? std::string{"none"} : walls});
-			const auto roomsOnFloor = std::count_if(rooms.begin(), rooms.end(), [foundation](const ecs::RoomDetectionSystem::RoomRecord& record) {
+			const auto roomsOnFloor = std::count_if(rooms.begin(), rooms.end(), [&](const ecs::RoomDetectionSystem::RoomRecord& record) {
 				return floorUnderRoom(*foundation, record);
 			});
 			content.slots.push_back(TextSlot{"Rooms", std::to_string(roomsOnFloor)});
@@ -627,8 +633,9 @@ namespace world_sim {
 		const construction::Vertex* v0 = (segment != nullptr) ? constructionWorld.getVertex(segment->v0) : nullptr;
 		const construction::Vertex* v1 = (segment != nullptr) ? constructionWorld.getVertex(segment->v1) : nullptr;
 		if (v0 != nullptr && v1 != nullptr) {
-			const double dx = static_cast<double>(v1->pos.x - v0->pos.x);
-			const double dy = static_cast<double>(v1->pos.y - v0->pos.y);
+			const geometry::Vec2i64 run = construction::millimetersBetween(v0->point, v1->point);
+			const double			dx = static_cast<double>(run.x);
+			const double			dy = static_cast<double>(run.y);
 			const double lengthMeters = std::sqrt(dx * dx + dy * dy) / 1000.0;
 			std::ostringstream lengthText;
 			lengthText << std::fixed << std::setprecision(2) << lengthMeters << " m";

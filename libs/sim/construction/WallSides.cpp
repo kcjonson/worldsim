@@ -1,6 +1,9 @@
 #include "WallSides.h"
 
 #include "SnapGuidesDetail.h"
+#include "StructureFrame.h"
+
+#include <ecs/EntityPosition.h>
 
 #include <assets/ConstructionRegistry.h>
 #include <predicates/Predicates.h>
@@ -24,16 +27,6 @@ namespace construction {
 		// seam (regionProbe).
 		constexpr double kSideProbeMillimeters = 50.0;
 
-		glm::vec2 toMeters(const geometry::Vec2i64& millimeters) {
-			return {static_cast<float>(static_cast<double>(millimeters.x) / kMillimetersPerMeter),
-					static_cast<float>(static_cast<double>(millimeters.y) / kMillimetersPerMeter)};
-		}
-
-		geometry::Vec2i64 toMillimeters(glm::vec2 meters) {
-			return {std::llround(static_cast<double>(meters.x) * kMillimetersPerMeter),
-					std::llround(static_cast<double>(meters.y) * kMillimetersPerMeter)};
-		}
-
 		float halfThicknessMeters(const WallSegment& segment) {
 			const auto* preset = assets::ConstructionRegistry::Get().getThicknessPreset(segment.material, segment.thicknessPreset);
 			return preset != nullptr ? static_cast<float>(preset->halfThicknessMm) / kMillimetersPerMeter : 0.0F;
@@ -50,7 +43,9 @@ namespace construction {
 
 		// Whether completing the segment closes a loop: two of the places it touches the rest (its ends, and the walls
 		// whose seam links land part way along it) are joined through built walls other than itself and seam links.
-		bool closesALoop(const ConstructionWorld& world, const WallSegment& segment, const std::vector<SeamClosure>& closures) {
+		bool closesALoop(
+			const ConstructionWorld& world, const world::Frame& frame, const WallSegment& segment, const std::vector<SeamClosure>& closures
+		) {
 			std::unordered_map<VertexId, VertexId> parent;
 			const auto							   join = [&parent](VertexId first, VertexId second) {
 				parent[vertexRoot(parent, first)] = vertexRoot(parent, second);
@@ -62,14 +57,13 @@ namespace construction {
 			}
 			// The vertex a link end stands on: the wall's own vertex there, or for a point part way along a wall
 			// other than the segment, either of its ends, which that wall joins. None part way along the segment.
-			const auto anchor = [&world, &segment](SegmentId wallId, const geometry::Vec2i64& point) -> std::optional<VertexId> {
+			const auto anchor = [&world, &frame, &segment](SegmentId wallId, const geometry::Vec2i64& point) -> std::optional<VertexId> {
 				const WallSegment* wall = world.getSegment(wallId);
 				if (wall == nullptr) {
 					return std::nullopt;
 				}
 				for (const VertexId vertex : {wall->v0, wall->v1}) {
-					const Vertex* at = world.getVertex(vertex);
-					if (at != nullptr && at->pos == point) {
+					if (vertexInFrame(frame, world, vertex) == point) {
 						return vertex;
 					}
 				}
@@ -103,7 +97,7 @@ namespace construction {
 			const double alongX = static_cast<double>(to.x - from.x);
 			const double alongY = static_cast<double>(to.y - from.y);
 			const double scale = (left ? distance : -distance) / std::hypot(alongX, alongY);
-			return {from.x + std::llround(alongX * fraction - alongY * scale), from.y + std::llround(alongY * fraction + alongX * scale)};
+			return world::rounded(from, {alongX * fraction - alongY * scale, alongY * fraction + alongX * scale});
 		}
 
 		// The point a region is read at beside the segment: kSideProbeMillimeters off its centreline, or where that
@@ -168,16 +162,19 @@ namespace construction {
 			});
 		};
 		return WallBand{
-			.start				 = toMeters(first->pos),
-			.end				 = toMeters(second->pos),
+			.start				 = ecs::playFrameMeters(first->point),
+			.end				 = ecs::playFrameMeters(second->point),
 			.halfThicknessMeters = halfThickness,
 			.freeStart			 = freeAt(*first),
 			.freeEnd			 = freeAt(*second),
 		};
 	}
 
-	WallClosure::WallClosure(const ConstructionWorld& world, SegmentId segmentId)
-		: WallClosure(world, segmentId, BuiltSeamClosures(world)) {}
+	WallClosure::WallClosure(const ConstructionWorld& world, SegmentId segmentId) {
+		if (const StructureGroup* structure = world.structureOfWall(segmentId)) {
+			*this = WallClosure(world, segmentId, BuiltSeamClosures(world, *structure));
+		}
+	}
 
 	WallClosure::WallClosure(const ConstructionWorld& world, SegmentId segmentId, const BuiltSeamClosures& builtClosures) {
 		const WallSegment* segment = world.getSegment(segmentId);
@@ -186,8 +183,8 @@ namespace construction {
 		if (first == nullptr || second == nullptr) {
 			return;
 		}
-		const glm::vec2 start = toMeters(first->pos);
-		const glm::vec2 end = toMeters(second->pos);
+		const glm::vec2 start = ecs::playFrameMeters(first->point);
+		const glm::vec2 end = ecs::playFrameMeters(second->point);
 		const glm::vec2 direction = glm::normalize(end - start);
 		const glm::vec2 left{-direction.y, direction.x};
 		const float		halfThickness = halfThicknessMeters(*segment);
@@ -195,15 +192,21 @@ namespace construction {
 		const WallStand leftStand{.midpoint = (start + end) * 0.5F, .outward = left, .halfThicknessMeters = halfThickness, .halfLengthMeters = halfLength};
 		const WallStand rightStand{.midpoint = leftStand.midpoint, .outward = -left, .halfThicknessMeters = halfThickness, .halfLengthMeters = halfLength};
 		sides = {leftStand, rightStand};
+		frame = builtClosures.frame();
+		const std::optional<geometry::Vec2i64> firstMm = inFrame(frame, first->point);
+		const std::optional<geometry::Vec2i64> secondMm = inFrame(frame, second->point);
+		if (!firstMm || !secondMm) {
+			return;
+		}
 		std::vector<SeamClosure>		scratch;
 		const std::vector<SeamClosure>& closures = builtClosures.takingAsBuilt(segmentId, scratch);
-		if (!closesALoop(world, *segment, closures)) {
+		if (!closesALoop(world, frame, *segment, closures)) {
 			return;
 		}
 
 		// The regions once the segment is built: each room, and open ground last. Built doors join the
 		// regions either side of them.
-		rooms = detectRooms(world, closures, segmentId);
+		rooms = detectRooms(world, builtClosures.structure(), closures, segmentId);
 		regionRoots.resize(rooms.size() + 1);
 		std::iota(regionRoots.begin(), regionRoots.end(), std::size_t{0});
 		const auto& registry = assets::ConstructionRegistry::Get();
@@ -213,31 +216,31 @@ namespace construction {
 			if (opening.state != FoundationState::Built || type == nullptr || !type->pathable || host == nullptr) {
 				continue;
 			}
-			const Vertex* hostFirst = world.getVertex(host->v0);
-			const Vertex* hostSecond = world.getVertex(host->v1);
-			if (hostFirst == nullptr || hostSecond == nullptr) {
+			const std::optional<geometry::Vec2i64> hostFirst = vertexInFrame(frame, world, host->v0);
+			const std::optional<geometry::Vec2i64> hostSecond = vertexInFrame(frame, world, host->v1);
+			if (!hostFirst || !hostSecond) {
 				continue;
 			}
-			const std::size_t one = rootOf(regionRoots, regionAt(rooms, sideProbe(hostFirst->pos, hostSecond->pos, opening.t, true, kSideProbeMillimeters)));
-			const std::size_t other = rootOf(regionRoots, regionAt(rooms, sideProbe(hostFirst->pos, hostSecond->pos, opening.t, false, kSideProbeMillimeters)));
+			const std::size_t one = rootOf(regionRoots, regionAt(rooms, sideProbe(*hostFirst, *hostSecond, opening.t, true, kSideProbeMillimeters)));
+			const std::size_t other = rootOf(regionRoots, regionAt(rooms, sideProbe(*hostFirst, *hostSecond, opening.t, false, kSideProbeMillimeters)));
 			regionRoots[one] = other;
 		}
 		for (std::size_t region = 0; region < regionRoots.size(); ++region) {
 			regionRoots[region] = rootOf(regionRoots, region);
 		}
 		const std::size_t open = regionRoots[rooms.size()];
-		const std::size_t leftRoot = regionRoots[regionAt(rooms, regionProbe(world, closures, *segment, first->pos, second->pos, 0.5, true))];
-		const std::size_t rightRoot = regionRoots[regionAt(rooms, regionProbe(world, closures, *segment, first->pos, second->pos, 0.5, false))];
+		const std::size_t leftRoot = regionRoots[regionAt(rooms, regionProbe(world, closures, *segment, *firstMm, *secondMm, 0.5, true))];
+		const std::size_t rightRoot = regionRoots[regionAt(rooms, regionProbe(world, closures, *segment, *firstMm, *secondMm, 0.5, false))];
 		oneSideOut = (leftRoot == open) != (rightRoot == open);
 		if (!oneSideOut) {
 			return;
 		}
 		shutRoot = leftRoot == open ? rightRoot : leftRoot;
 		WallStand						 outside = leftRoot == open ? leftStand : rightStand;
-		auto							 region = std::make_shared<std::vector<ShutRoom>>();
+		auto							 region = std::make_shared<ShutRegion>(ShutRegion{.frame = frame, .rooms = {}});
 		for (std::size_t room = 0; room < rooms.size(); ++room) {
 			if (regionRoots[room] == shutRoot) {
-				region->push_back({.ring = rooms[room].ring, .holes = rooms[room].holes});
+				region->rooms.push_back({.ring = rooms[room].ring, .holes = rooms[room].holes});
 			}
 		}
 		outside.shutRegion = std::move(region);
@@ -245,7 +248,8 @@ namespace construction {
 	}
 
 	bool WallClosure::shutsIn(glm::vec2 position) const {
-		return oneSideOut && regionRoots[regionAt(rooms, toMillimeters(position))] == shutRoot;
+		const world::WorldPoint point = ecs::playFramePoint(position);
+		return oneSideOut && frame.reaches(point) && regionRoots[regionAt(rooms, frame.millimeters(point))] == shutRoot;
 	}
 
 	std::vector<WallStand> wallStands(const ConstructionWorld& world, SegmentId segment) {

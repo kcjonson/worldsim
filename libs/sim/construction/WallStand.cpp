@@ -1,5 +1,6 @@
 #include "WallStand.h"
 
+#include <ecs/EntityPosition.h>
 #include <predicates/Predicates.h>
 
 #include <glm/geometric.hpp>
@@ -95,11 +96,15 @@ namespace construction {
 	}
 
 	bool WallStand::shutIn(glm::vec2 point) const {
-		const geometry::Vec2i64 millimeters{std::llround(static_cast<double>(point.x) * 1000.0), std::llround(static_cast<double>(point.y) * 1000.0)};
 		if (shutRegion == nullptr) {
 			return false;
 		}
-		return std::any_of(shutRegion->begin(), shutRegion->end(), [&](const ShutRoom& room) {
+		const world::WorldPoint worldPoint = ecs::playFramePoint(point);
+		if (!shutRegion->frame.reaches(worldPoint)) {
+			return false;
+		}
+		const geometry::Vec2i64 millimeters = shutRegion->frame.millimeters(worldPoint);
+		return std::any_of(shutRegion->rooms.begin(), shutRegion->rooms.end(), [&](const ShutRoom& room) {
 			if (geometry::pointInPolygon(millimeters, room.ring) == geometry::PointInPolygon::Outside) {
 				return false;
 			}

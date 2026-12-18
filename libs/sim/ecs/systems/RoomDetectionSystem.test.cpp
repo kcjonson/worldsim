@@ -1,4 +1,5 @@
 #include "RoomDetectionSystem.h"
+#include <construction/ConstructionPoints.test.h>
 
 #include "../World.h"
 #include "../components/Room.h"
@@ -32,7 +33,7 @@ using geometry::Vec2i64;
 namespace {
 
 	SegmentId buildWall(ConstructionWorld& cw, Vec2i64 a, Vec2i64 b) {
-		SegmentCommitResult r = cw.commitSegment(a, b, "wood", "standard", kInvalidFoundation, cw.version());
+		SegmentCommitResult r = cw.commitSegment(construction::test::at(a), construction::test::at(b), "wood", "standard", kInvalidFoundation, cw.version());
 		EXPECT_TRUE(r.ok());
 		// A T-junction commit can create several segments (the new span plus the
 		// split halves of any host it lands on); build every one of them.
@@ -128,7 +129,7 @@ TEST(RoomDetectionSystem, SplittingARoomKeepsIdentityForTheRepContainingHalf) {
 
 	const uint64_t	  originalId = sys.rooms()[0].roomId;
 	const std::string originalName = sys.rooms()[0].name;
-	const Vec2i64	  originalRep = sys.rooms()[0].rep;
+	const Vec2i64	  originalRep = sys.rooms()[0].frame.millimeters(sys.rooms()[0].rep);
 
 	// Add an interior divider, offset so the original rep is not on the cut line.
 	// (If the rep landed on x=2000 the test would be ambiguous; the loop's rep is
@@ -175,7 +176,7 @@ TEST(RoomDetectionSystem, DividerThroughStoredRepKeepsIdentityOnExactlyOneSide) 
 
 	const uint64_t	  originalId = sys.rooms()[0].roomId;
 	const std::string originalName = sys.rooms()[0].name;
-	const Vec2i64	  rep = sys.rooms()[0].rep;
+	const Vec2i64	  rep = sys.rooms()[0].frame.millimeters(sys.rooms()[0].rep);
 
 	// Divider drawn exactly through the stored rep (vertical line at x = rep.x): the
 	// rep lands ON the divider, so it is OnBoundary -- not Inside -- of both halves.
@@ -320,7 +321,7 @@ TEST(RoomDetectionSystem, InnerRoomBuiltAroundTheOuterRoomsPointDoesNotTakeItsId
 	sys.update(0.0f);
 	ASSERT_EQ(sys.rooms().size(), 1u);
 	const RoomIdentity outer = identityOf(sys, 25.0);
-	const Vec2i64	   storedPoint = sys.rooms()[0].rep;
+	const Vec2i64	   storedPoint = sys.rooms()[0].frame.millimeters(sys.rooms()[0].rep);
 
 	buildSquare(cw, {storedPoint.x - 500, storedPoint.y - 500}, 1000);
 	sys.update(0.0f);
@@ -334,7 +335,7 @@ TEST(RoomDetectionSystem, InnerRoomBuiltAroundTheOuterRoomsPointDoesNotTakeItsId
 	EXPECT_EQ(outerRecord->roomId, outer.roomId);
 	EXPECT_EQ(outerRecord->name, outer.name);
 	EXPECT_NE(innerRecord->roomId, outer.roomId);
-	EXPECT_EQ(construction::pointInRoom(outerRecord->rep, outerRecord->ring, outerRecord->holes), geometry::PointInPolygon::Inside);
+	EXPECT_EQ(construction::pointInRoom(outerRecord->frame.millimeters(outerRecord->rep), outerRecord->ring, outerRecord->holes), geometry::PointInPolygon::Inside);
 }
 
 TEST(RoomDetectionSystem, ThreeLevelNestBuiltOutsideInKeepsEveryIdentity) {
@@ -405,7 +406,7 @@ TEST(RoomDetectionSystem, InnerRoomBuiltRoundTheOuterPointWhileTheOuterRingChang
 	sys.update(0.0f);
 	ASSERT_EQ(sys.rooms().size(), 1u);
 	const RoomIdentity outer = identityOf(sys, 25.0);
-	const Vec2i64	   storedPoint = sys.rooms()[0].rep;
+	const Vec2i64	   storedPoint = sys.rooms()[0].frame.millimeters(sys.rooms()[0].rep);
 
 	// In one reconcile: a free-standing 1 m room round the stored point, and a spur whose
 	// T-junction splits a side wall, so the outer ring is no longer the stored one. The
@@ -481,7 +482,7 @@ TEST(RoomDetectionSystem, RebuildingOneWallFurtherInKeepsTheShrunkRoom) {
 	const SegmentId left = buildWall(cw, {0, 5000}, {0, 0});
 	sys.update(0.0f);
 	const RoomIdentity room = identityOf(sys, 25.0);
-	const Vec2i64	   storedPoint = sys.rooms()[0].rep;
+	const Vec2i64	   storedPoint = sys.rooms()[0].frame.millimeters(sys.rooms()[0].rep);
 
 	// Move the side wall farther from the stored point 1 m in, in one reconcile.
 	if (storedPoint.x < 2500) {
@@ -541,7 +542,7 @@ TEST(RoomDetectionSystem, SplittingARoomBesideItsInnerRoomKeepsEveryIdentityAndA
 	sys.update(0.0f);
 	const RoomIdentity outer = identityOf(sys, 25.0);
 	const RoomIdentity inner = identityOf(sys, 1.0);
-	const Vec2i64	   outerPoint = recordWithRingArea(sys, 25.0)->rep;
+	const Vec2i64	   outerPoint = recordWithRingArea(sys, 25.0)->frame.millimeters(recordWithRingArea(sys, 25.0)->rep);
 	ASSERT_EQ(formed.size(), 2u);
 	ASSERT_NE(outerPoint.x, 1000);
 
@@ -594,7 +595,7 @@ TEST(RoomDetectionSystem, MergingTwoRoomsThatEachHoldAnInnerRoomKeepsTheLargerNa
 	}
 	ASSERT_EQ(innerIds.size(), 2u);
 
-	cw.removeSegment(cw.segmentAt({5000, 2500}, 1));
+	cw.removeSegment(cw.segmentAt(construction::test::at({5000, 2500}), 1));
 	sys.update(0.0f);
 
 	ASSERT_EQ(sys.rooms().size(), 3u);
@@ -714,7 +715,7 @@ TEST(RoomDetectionSystem, IdentityWithoutNestingIsWhatTheStoredPointsAlonePick) 
 				}
 				std::size_t candidates = 0;
 				for (std::size_t ri = 0; ri < before.size(); ++ri) {
-					if (claimed[ri] || construction::pointInRoom(before[ri].rep, faces[fi].ring, faces[fi].holes) != want) {
+					if (claimed[ri] || construction::pointInRoom(faces[fi].frame.millimeters(before[ri].rep), faces[fi].ring, faces[fi].holes) != want) {
 						continue;
 					}
 					++candidates;
@@ -780,7 +781,7 @@ TEST(RoomDetectionSystem, FreeUClosedWithASpurToTheOuterWallFollowsTheStoredPoin
 	buildSquare(cw, {0, 0}, 5000);
 	sys.update(0.0f);
 	ASSERT_EQ(sys.rooms().size(), 1u);
-	const Vec2i64 storedPoint = sys.rooms()[0].rep;
+	const Vec2i64 storedPoint = sys.rooms()[0].frame.millimeters(sys.rooms()[0].rep);
 	const Vec2i64 low{storedPoint.x - 500, storedPoint.y - 500};
 	const Vec2i64 high{storedPoint.x + 500, storedPoint.y + 500};
 
@@ -789,7 +790,7 @@ TEST(RoomDetectionSystem, FreeUClosedWithASpurToTheOuterWallFollowsTheStoredPoin
 	buildWall(cw, high, {low.x, high.y});
 	sys.update(0.0f);
 	ASSERT_EQ(sys.rooms().size(), 1u);
-	ASSERT_EQ(sys.rooms()[0].rep, storedPoint);
+	ASSERT_EQ(sys.rooms()[0].frame.millimeters(sys.rooms()[0].rep), storedPoint);
 	ASSERT_TRUE(sys.rooms()[0].holes.empty());
 
 	buildWall(cw, {low.x, high.y}, low);

@@ -27,6 +27,7 @@ namespace construction {
 	// is the outline of a free-standing wall group inside the room (a room in a
 	// room), attached to the innermost room around it only.
 	struct RoomFace {
+		world::Frame	 frame = world::Frame::at(world::WorldPoint{}); // its structure's: the ring, holes, and point are in it
 		float			 area = 0.0f;				// m^2 net of holes (for display)
 		geometry::Int128 areaDoubled;				// exact 2x net area in mm^2 (>= 0 for bounded faces);
 													// the deterministic key for identity tiebreaks
@@ -40,12 +41,14 @@ namespace construction {
 	// face order (deterministic across platforms; safe for multiplayer). An open
 	// chain or a loop with no built segments yields an empty result.
 	// `takenAsBuilt` counts as built whatever its state: the rooms there would be
-	// once that segment completes.
+	// once that segment completes. Each structure's faces are in its frame, in the order of structures().
 	std::vector<RoomFace> detectRooms(const ConstructionWorld& world, SegmentId takenAsBuilt = kInvalidSegment);
 
-	// The same over seam closures already worked out for the built walls and `takenAsBuilt`
-	// (seamClosures(world, SeamWalls::Built, takenAsBuilt)).
-	std::vector<RoomFace> detectRooms(const ConstructionWorld& world, const std::vector<SeamClosure>& closures, SegmentId takenAsBuilt);
+	// The same for one structure, over seam closures already worked out for its built walls and `takenAsBuilt`
+	// (seamClosures(world, structure, SeamWalls::Built, takenAsBuilt)).
+	std::vector<RoomFace> detectRooms(
+		const ConstructionWorld& world, const StructureGroup& structure, const std::vector<SeamClosure>& closures, SegmentId takenAsBuilt
+	);
 
 	// Exact containment of `point` in a room: Inside when strictly inside `ring` and
 	// strictly outside every hole, OnBoundary when on the ring or on any hole's

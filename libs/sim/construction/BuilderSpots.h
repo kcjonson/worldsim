@@ -1,6 +1,7 @@
 #pragma once
 
 #include <polygon/Polygon.h>
+#include <world/coordinates/WorldPoint.h>
 
 #include <glm/vec2.hpp>
 
@@ -44,7 +45,7 @@ namespace construction {
 	/// nearest other spot, so two spots never share a stand point; with one spot, any distance.
 	[[nodiscard]] float builderSpotSlack(std::span<const glm::vec2> spots, std::size_t spot);
 
-	/// Whether a builder standing at `stand` works spot `spot` of `spots` on the foundation `outline` (null when
+	/// Whether a builder standing at `stand` (play-frame metres, as the spots are) works spot `spot` of `spots` on the foundation `outline` (null when
 	/// it is not known): the one rule the selection accepts a stand point by and a running build is held to. With
 	/// several spots, nearer the spot than builderSpotSlack. A lone spot has no other to share a stand point with,
 	/// so its builder must stand on the floor, or no further off its edge than half `minimumSpacingMeters`, the
@@ -53,7 +54,7 @@ namespace construction {
 		std::span<const glm::vec2> spots,
 		std::size_t				   spot,
 		glm::vec2				   stand,
-		const geometry::Ring*	   outline,
+		const world::PointRing*	   outline,
 		float					   minimumSpacingMeters
 	);
 

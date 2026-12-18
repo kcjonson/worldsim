@@ -24,6 +24,7 @@
 // absent.
 
 #include "NavigationSystem.h"
+#include <construction/ConstructionPoints.test.h>
 
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
@@ -474,8 +475,8 @@ namespace {
 
 		void wall(glm::vec2 a, glm::vec2 b, bool door) {
 			const auto commit = construction.commitSegment(
-				{std::llround(a.x * 1000.0F), std::llround(a.y * 1000.0F)},
-				{std::llround(b.x * 1000.0F), std::llround(b.y * 1000.0F)},
+				construction::test::at({std::llround(a.x * 1000.0F), std::llround(a.y * 1000.0F)}),
+				construction::test::at({std::llround(b.x * 1000.0F), std::llround(b.y * 1000.0F)}),
 				"Wood",
 				"Standard",
 				construction::kInvalidFoundation,

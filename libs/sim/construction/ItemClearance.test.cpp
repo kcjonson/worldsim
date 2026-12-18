@@ -1,4 +1,5 @@
 #include "ItemClearance.h"
+#include <construction/ConstructionPoints.test.h>
 
 #include "ConstructionValidator.h"
 #include "ConstructionWorld.h"
@@ -116,13 +117,13 @@ namespace {
 		}
 
 		void wall(glm::vec2 start, glm::vec2 end) {
-			ASSERT_TRUE(walls.commitSegment(millimeters(start.x, start.y), millimeters(end.x, end.y), "Wood", "Standard", kInvalidFoundation, 0).ok());
+			ASSERT_TRUE(walls.commitSegment(construction::test::at(millimeters(start.x, start.y)), construction::test::at(millimeters(end.x, end.y)), "Wood", "Standard", kInvalidFoundation, 0).ok());
 		}
 
 		// A built wall, and the segment that runs from `start`.
 		SegmentId builtWall(glm::vec2 start, glm::vec2 end) {
 			const SegmentCommitResult result =
-				walls.commitSegment(millimeters(start.x, start.y), millimeters(end.x, end.y), "Wood", "Standard", kInvalidFoundation, 0);
+				walls.commitSegment(construction::test::at(millimeters(start.x, start.y)), construction::test::at(millimeters(end.x, end.y)), "Wood", "Standard", kInvalidFoundation, 0);
 			EXPECT_TRUE(result.ok());
 			for (const SegmentId id : result.createdSegments) {
 				walls.setSegmentState(id, FoundationState::Built);
@@ -242,7 +243,7 @@ TEST_F(ItemClearanceTest, APendingTargetRefusesLikeAnInstalledItem) {
 TEST_F(ItemClearanceTest, AWallIsTestedByItsBandBothWays) {
 	install(kBench, {10.0F, 10.0F});
 	// The clearance's front edge is at y = 10.85; a centreline 0.05 m past it puts the band 0.05 m into it.
-	const auto drawn = [&](glm::vec2 start, glm::vec2 end) { return wallMeetsItems(items, drawnWallOutline(walls, chainOf({start, end}), 100)); };
+	const auto drawn = [&](glm::vec2 start, glm::vec2 end) { return wallMeetsItems(items, drawnWallOutline(walls, construction::test::playFrame(), chainOf({start, end}), 100)); };
 	EXPECT_TRUE(drawn({5.0F, 10.9F}, {15.0F, 10.9F}));
 	EXPECT_FALSE(drawn({5.0F, 10.95F}, {15.0F, 10.95F})) << "its face on the clearance's edge";
 	EXPECT_TRUE(drawn({10.0F, 5.0F}, {10.0F, 15.0F})) << "through the body";
@@ -259,7 +260,7 @@ TEST_F(ItemClearanceTest, AWallIsTestedByItsBandBothWays) {
 TEST_F(ItemClearanceTest, AnItemInTheGapAWallEndClosesAcrossASeamMeetsTheWall) {
 	for (const std::int64_t left : {std::int64_t{0}, std::int64_t{4000}}) {
 		const CommitResult foundation =
-			walls.commitFoundation(geometry::Ring{{left, 0}, {left + 4000, 0}, {left + 4000, 4000}, {left, 4000}}, "Wood");
+			walls.commitFoundation(construction::test::points(geometry::Ring{{left, 0}, {left + 4000, 0}, {left + 4000, 4000}, {left, 4000}}), "Wood");
 		ASSERT_TRUE(foundation.ok());
 		walls.setState(foundation.id, FoundationState::Built);
 		const std::int64_t inner = left == 0 ? 3898 : 4102;
@@ -268,12 +269,12 @@ TEST_F(ItemClearanceTest, AnItemInTheGapAWallEndClosesAcrossASeamMeetsTheWall) {
 			 {std::pair{geometry::Vec2i64{inner, 102}, geometry::Vec2i64{outer, 102}},
 			  std::pair{geometry::Vec2i64{outer, 102}, geometry::Vec2i64{outer, 3898}},
 			  std::pair{geometry::Vec2i64{outer, 3898}, geometry::Vec2i64{inner, 3898}}}) {
-			ASSERT_TRUE(walls.commitSegment(from, to, "Wood", "Standard", foundation.id, walls.version()).ok());
+			ASSERT_TRUE(walls.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", "Standard", foundation.id, walls.version()).ok());
 		}
 	}
 	const glm::vec2 inTheGap{4.0F, 3.898F};
 	EXPECT_EQ(refusal(kPeg, inTheGap), PlacementRefusal::WallInTheWay);
-	walls.removeSegment(walls.segmentsOfVertex(walls.vertexAt({4102, 3898})).front());
+	walls.removeSegment(walls.segmentsOfVertex(walls.vertexAt(construction::test::at({4102, 3898}))).front());
 	EXPECT_EQ(refusal(kPeg, inTheGap), std::nullopt);
 }
 
@@ -284,8 +285,8 @@ TEST_F(ItemClearanceTest, AWallsOuterCornerIsWall) {
 	// The outer corner square runs from (10, -0.1) to (10.1, 0); a box with its corner 5 cm into it.
 	const glm::vec2 inCorner{10.35F - 0.05F, -0.35F + 0.05F};
 	const ecs::EntityID cornerBox = install(kBox, inCorner);
-	EXPECT_TRUE(wallMeetsItems(items, drawnWallOutline(walls, chainOf({{10.0F, 0.0F}, {10.0F, 10.0F}}), 100))) << "the wall drawn after the box";
-	EXPECT_FALSE(wallMeetsItems(items, drawnWallOutline(walls, chainOf({{10.0F, 1.0F}, {10.0F, 10.0F}}), 100))) << "a wall clear of the joint";
+	EXPECT_TRUE(wallMeetsItems(items, drawnWallOutline(walls, construction::test::playFrame(), chainOf({{10.0F, 0.0F}, {10.0F, 10.0F}}), 100))) << "the wall drawn after the box";
+	EXPECT_FALSE(wallMeetsItems(items, drawnWallOutline(walls, construction::test::playFrame(), chainOf({{10.0F, 1.0F}, {10.0F, 10.0F}}), 100))) << "a wall clear of the joint";
 
 	world.destroyEntity(cornerBox);
 	refresh();
@@ -303,7 +304,7 @@ TEST_F(ItemClearanceTest, AnAcuteJointsMiterIsWallBothWays) {
 	const glm::vec2 inTip{10.55F, -0.1F};
 	const glm::vec2 pastTip{10.85F, -0.1F};
 	install(kBox, inTip);
-	EXPECT_TRUE(wallMeetsItems(items, drawnWallOutline(walls, chainOf({{10.0F, 0.0F}, back}), 100))) << "drawn after the box";
+	EXPECT_TRUE(wallMeetsItems(items, drawnWallOutline(walls, construction::test::playFrame(), chainOf({{10.0F, 0.0F}, back}), 100))) << "drawn after the box";
 
 	const ecs::PlacedItemIndex noItems;
 	wall({10.0F, 0.0F}, back);
@@ -333,17 +334,17 @@ TEST_F(ItemClearanceTest, TheToleranceIsTheSameInEitherOrder) {
 // body would stand on the part reads "Being removed".
 TEST_F(ItemClearanceTest, AnItemOnTheCutRefusesItAndThePartBeingRemovedRefusesAnItem) {
 	const CommitResult floor =
-		walls.commitFoundation(std::vector<::cedar::Vec2>{{0.0F, 0.0F}, {10.0F, 0.0F}, {10.0F, 10.0F}, {0.0F, 10.0F}}, "Wood");
+		walls.commitFoundation(construction::test::pointsAtMeters(std::vector<::cedar::Vec2>{{0.0F, 0.0F}, {10.0F, 0.0F}, {10.0F, 10.0F}, {0.0F, 10.0F}}), "Wood");
 	ASSERT_TRUE(floor.ok());
 	ASSERT_TRUE(walls.setState(floor.id, FoundationState::Built));
 	const geometry::Ring		cornerCut{millimeters(7.0F, 0.0F), millimeters(7.0F, 4.0F), millimeters(10.0F, 4.0F)};
-	const ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), walls, &items);
+	const ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), walls, construction::test::playFrame(), &items);
 
 	const ecs::EntityID box = install(kBox, {8.5F, 2.0F});
 	EXPECT_EQ(validator.validateModify(floor.id, cornerCut, true, nullptr).validation.code, ValidationCode::ItemInstalledThere);
 	EXPECT_EQ(validationReason(ValidationCode::ItemInstalledThere), "an item is installed there");
 	EXPECT_TRUE(
-		ConstructionValidator(assets::ConstructionRegistry::Get().constraints(), walls)
+		ConstructionValidator(assets::ConstructionRegistry::Get().constraints(), walls, construction::test::playFrame())
 			.validateModify(floor.id, cornerCut, true, nullptr)
 			.ok()
 	) << "with no item index nothing refuses it";
@@ -361,7 +362,7 @@ TEST_F(ItemClearanceTest, AnItemOnTheCutRefusesItAndThePartBeingRemovedRefusesAn
 	EXPECT_EQ(validator.validateModify(floor.id, cornerCut, true, nullptr).validation.code, ValidationCode::ItemInstalledThere)
 		<< "a pending install target too";
 
-	ASSERT_TRUE(walls.commitRemoval(floor.id, cut.piece, cut.outline).ok());
+	ASSERT_TRUE(walls.commitRemoval(floor.id, construction::test::points(cut.piece), construction::test::points(cut.outline)).ok());
 	EXPECT_TRUE(bodyMeetsRemoval(walls, held(kBox, {8.5F, 2.0F})));
 	EXPECT_TRUE(bodyMeetsRemoval(walls, held(kBox, {7.0F, 2.0F}))) << "half on it";
 	EXPECT_FALSE(bodyMeetsRemoval(walls, held(kBox, {6.7F, 2.0F}))) << "flush against the cut line";
@@ -483,7 +484,7 @@ TEST_F(ItemClearanceTest, WallRoundATallItemIsNotRefused) {
 	for (std::size_t index = 0; index < corners.size(); ++index) {
 		const glm::vec2 start = corners[index];
 		const glm::vec2 end = corners[(index + 1) % corners.size()];
-		EXPECT_FALSE(wallMeetsItems(items, drawnWallOutline(walls, chainOf({start, end}), 100))) << "wall " << index;
+		EXPECT_FALSE(wallMeetsItems(items, drawnWallOutline(walls, construction::test::playFrame(), chainOf({start, end}), 100))) << "wall " << index;
 		builtWall(start, end);
 	}
 	ASSERT_EQ(detectRooms(walls).size(), 1U);

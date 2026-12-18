@@ -4,6 +4,7 @@
 
 #include "construction/OpeningGeometry.h"
 #include "construction/SeamClosure.h"
+#include "construction/StructureFrame.h"
 
 #include <assets/placement/InstanceTransform.h>
 #include <cedar/utils/Log.h>
@@ -176,18 +177,46 @@ namespace nav {
 	void extractWalls(const construction::ConstructionWorld& world, const assets::ConstructionRegistry& registry,
 					  std::vector<gnav::NavInputPolygon>& outPolys, std::vector<gnav::DoorPortal>& outDoors,
 					  std::vector<WallJunction>* outJunctions) {
+		for (const construction::StructureGroup& structure : world.structures()) {
+			const std::size_t firstPolygon = outPolys.size();
+			const std::size_t firstDoor = outDoors.size();
+			extractWalls(world, structure, registry, outPolys, outDoors, outJunctions);
+			shiftWalls(outPolys, firstPolygon, outDoors, firstDoor, construction::playFrameOffsetMillimeters(structure.frame));
+		}
+	}
+
+	void shiftWalls(std::vector<gnav::NavInputPolygon>& polys, std::size_t firstPolygon, std::vector<gnav::DoorPortal>& doors,
+					std::size_t firstDoor, const geometry::Vec2i64& offsetMm) {
+		if (offsetMm == geometry::Vec2i64{0, 0}) {
+			return;
+		}
+		for (std::size_t index = firstPolygon; index < polys.size(); ++index) {
+			for (geometry::Vec2i64& point : polys[index].ring) {
+				point = point + offsetMm;
+			}
+		}
+		for (std::size_t index = firstDoor; index < doors.size(); ++index) {
+			doors[index].a = doors[index].a + offsetMm;
+			doors[index].b = doors[index].b + offsetMm;
+		}
+	}
+
+	void extractWalls(const construction::ConstructionWorld& world, const construction::StructureGroup& structure,
+					  const assets::ConstructionRegistry& registry, std::vector<gnav::NavInputPolygon>& outPolys,
+					  std::vector<gnav::DoorPortal>& outDoors, std::vector<WallJunction>* outJunctions) {
+		const world::Frame& frame = structure.frame;
 		// The BUILT segments as the offsetter takes them, with a parallel list of their ids for
 		// door spans and provenance.
 		std::vector<geometry::WallSegment>				   geoSegments;
 		std::vector<construction::SegmentId>			   segmentIds;
 		std::vector<std::array<construction::VertexId, 2>> segmentEnds;
 		for (const construction::WallSegment& seg : world.segments()) {
-			if (!construction::isBuilt(seg)) {
+			if (!construction::isBuilt(seg) || !structure.holdsWall(seg.id)) {
 				continue;
 			}
-			const construction::Vertex* v0 = world.getVertex(seg.v0);
-			const construction::Vertex* v1 = world.getVertex(seg.v1);
-			if (v0 == nullptr || v1 == nullptr) {
+			const std::optional<geometry::Vec2i64> v0 = construction::vertexInFrame(frame, world, seg.v0);
+			const std::optional<geometry::Vec2i64> v1 = construction::vertexInFrame(frame, world, seg.v1);
+			if (!v0 || !v1) {
 				continue;
 			}
 			const auto* preset = registry.getThicknessPreset(seg.material, seg.thicknessPreset);
@@ -195,7 +224,7 @@ namespace nav {
 			if (half <= 0) {
 				continue;
 			}
-			geoSegments.push_back({v0->pos, v1->pos, half});
+			geoSegments.push_back({*v0, *v1, half});
 			segmentIds.push_back(seg.id);
 			segmentEnds.push_back({seg.v0, seg.v1});
 		}
@@ -224,7 +253,7 @@ namespace nav {
 			// jamb POINTS that bound the passage are the centerline-crossing midpoints
 			// of those short edges, which sit on the wall centerline. Computed for
 			// windows too so every opening is spatially addressable.
-			const geometry::Ring footprint = construction::openingFootprint(world, op);
+			const geometry::Ring footprint = construction::openingFootprint(world, frame, op);
 			if (footprint.size() < 4) {
 				continue;
 			}
@@ -351,8 +380,10 @@ namespace nav {
 		}
 	}
 
-	void appendSeamClosures(const construction::ConstructionWorld& world, std::vector<gnav::NavInputPolygon>& outPolys) {
-		for (const construction::SeamClosure& closure : construction::seamClosures(world, construction::SeamWalls::Built)) {
+	void appendSeamClosures(
+		const construction::ConstructionWorld& world, const construction::StructureGroup& structure, std::vector<gnav::NavInputPolygon>& outPolys
+	) {
+		for (const construction::SeamClosure& closure : construction::seamClosures(world, structure, construction::SeamWalls::Built)) {
 			if (closure.fill.size() < 3) {
 				continue;
 			}

@@ -4,6 +4,7 @@
 // the same inputs; D12's names are kept where a case is D12's.
 
 #include "SnapEngine.h"
+#include <construction/ConstructionPoints.test.h>
 #include "SnapGuidesDetail.h"
 #include "SnapLengthsDetail.h"
 #include "SnapTestFixtures.h"
@@ -561,12 +562,12 @@ TEST_F(CommonLengths, ChainSegmentsFoundInAnyVectorOrder) {
 	// world's segments, after the far wall, and still belong to the chain near the cursor.
 	snapping.commonLengthRangeMeters = 5.0F;
 	ConstructionWorld& world = built.world;
-	ASSERT_TRUE(world.commitSegment({0, 0}, {10000, 0}, "Wood", "Standard", kInvalidFoundation, world.version()).ok());
+	ASSERT_TRUE(world.commitSegment(construction::test::at({0, 0}), construction::test::at({10000, 0}), "Wood", "Standard", kInvalidFoundation, world.version()).ok());
 	ASSERT_EQ(
-		world.commitSegment({-5000, 0}, {15000, 0}, "Wood", "Standard", kInvalidFoundation, world.version()).createdSegments.size(), 2U
+		world.commitSegment(construction::test::at({-5000, 0}), construction::test::at({15000, 0}), "Wood", "Standard", kInvalidFoundation, world.version()).createdSegments.size(), 2U
 	);
-	ASSERT_TRUE(world.commitSegment({100000, 100000}, {100000, 103000}, "Wood", "Standard", kInvalidFoundation, world.version()).ok());
-	ASSERT_TRUE(world.commitSegment({-2500, -3000}, {-2500, 0}, "Wood", "Standard", kInvalidFoundation, world.version()).ok());
+	ASSERT_TRUE(world.commitSegment(construction::test::at({100000, 100000}), construction::test::at({100000, 103000}), "Wood", "Standard", kInvalidFoundation, world.version()).ok());
+	ASSERT_TRUE(world.commitSegment(construction::test::at({-2500, -3000}), construction::test::at({-2500, 0}), "Wood", "Standard", kInvalidFoundation, world.version()).ok());
 	const LengthStudy study = lengths({}, {12.0F, 1.0F}, snap_guides::SnapTool::Wall);
 	expectLengths(keptLengths(study), {2.5, 5.0, 10.0});
 	// X's one segment and the chain's three; the far wall and the tee lie wholly past the range.

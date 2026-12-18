@@ -7,6 +7,7 @@
 #include "../components/Transform.h"
 
 #include <construction/ConstructionWorld.h>
+#include <construction/StructureFrame.h>
 
 #include <core/Vec2i64.h>
 #include <predicates/Predicates.h>
@@ -81,7 +82,13 @@ namespace ecs {
 
 		for (std::size_t fi = 0; fi < faceCount; ++fi) {
 			for (std::size_t ri = 0; ri < roomRecords.size(); ++ri) {
-				if (!recordClaimed[ri] && sameCycle(faces[fi].ring, roomRecords[ri].ring)) {
+				if (recordClaimed[ri]) {
+					continue;
+				}
+				// The record read in the face's frame: one in another structure's frame it does not reach is not it.
+				const RoomRecord&					record = roomRecords[ri];
+				const std::optional<geometry::Ring> stored = construction::inFrame(faces[fi].frame, record.frame.ring(record.ring));
+				if (stored && sameCycle(faces[fi].ring, *stored)) {
 					inheritedRecord[fi] = ri;
 					recordClaimed[ri] = true;
 					break;
@@ -100,7 +107,8 @@ namespace ecs {
 				if (recordClaimed[ri]) {
 					continue;
 				}
-				if (construction::pointInRoom(roomRecords[ri].rep, face.ring, face.holes) != want) {
+				const std::optional<geometry::Vec2i64> rep = construction::inFrame(face.frame, roomRecords[ri].rep);
+				if (!rep || construction::pointInRoom(*rep, face.ring, face.holes) != want) {
 					continue;
 				}
 				const RoomRecord& rec = roomRecords[ri];
@@ -139,9 +147,10 @@ namespace ecs {
 
 			if (inheritedRecord[fi] != std::numeric_limits<std::size_t>::max()) {
 				RoomRecord rec = roomRecords[inheritedRecord[fi]]; // keep id/name/entity
+				rec.frame = face.frame;
 				rec.ring = face.ring;
 				rec.holes = face.holes;
-				rec.rep = face.representativePoint;
+				rec.rep = face.frame.point(face.representativePoint);
 				rec.area = face.area;
 				rec.areaDoubled = face.areaDoubled;
 
@@ -150,7 +159,7 @@ namespace ecs {
 					room->boundingSegmentIds = face.boundingSegmentIds;
 				}
 				if (world->hasComponent<Position>(rec.entity)) {
-					setPosition(*world, rec.entity, geometry::dequantize(face.representativePoint));
+					setPosition(*world, rec.entity, rec.rep);
 				}
 
 				next.push_back(std::move(rec));
@@ -160,14 +169,15 @@ namespace ecs {
 			RoomRecord rec;
 			rec.roomId = nextRoomId++;
 			rec.name = "Room " + std::to_string(++nameCounter);
+			rec.frame = face.frame;
 			rec.ring = face.ring;
 			rec.holes = face.holes;
-			rec.rep = face.representativePoint;
+			rec.rep = face.frame.point(face.representativePoint);
 			rec.area = face.area;
 			rec.areaDoubled = face.areaDoubled;
 			rec.entity = world->createEntity();
 
-			setPosition(*world, rec.entity, geometry::dequantize(face.representativePoint));
+			setPosition(*world, rec.entity, rec.rep);
 			world->addComponent<Structure>(rec.entity, Structure{StructureKind::Room, rec.roomId});
 			world->addComponent<Room>(rec.entity, Room{rec.roomId, face.area, face.boundingSegmentIds, rec.name});
 

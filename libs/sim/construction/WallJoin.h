@@ -18,6 +18,7 @@
 #include "ConstructionWorld.h"
 
 #include <core/Vec2i64.h>
+#include <world/coordinates/Frame.h>
 
 #include <cstdint>
 #include <vector>
@@ -69,13 +70,14 @@ namespace construction {
 	// would leave a piece of wall no longer than the rounding.
 	bool restsOnWallInterior(const geometry::Vec2i64& point, const geometry::Vec2i64& start, const geometry::Vec2i64& end);
 
-	// The same for a stored wall, measured against the line it was drawn as.
-	bool restsOnWallInterior(const geometry::Vec2i64& point, const ConstructionWorld& world, const WallSegment& wall);
+	// The same for a stored wall, measured against the line it was drawn as. `point` is millimetres in `frame`; a
+	// wall the frame does not reach rests under nothing in it.
+	bool restsOnWallInterior(const geometry::Vec2i64& point, const ConstructionWorld& world, const world::Frame& frame, const WallSegment& wall);
 
 	// The wall in `world` that a wall ending at `end` lands on the interior of, or kInvalidSegment: none when `end`
 	// is a vertex (it joins there), the wall whose drawn line it is exactly on, else the one wall it rests on. An
 	// end resting on two walls is near their meeting and joins neither, so the walls' bands decide.
-	SegmentId wallUnderEnd(const ConstructionWorld& world, const geometry::Vec2i64& end);
+	SegmentId wallUnderEnd(const ConstructionWorld& world, const world::Frame& frame, const geometry::Vec2i64& end);
 
 	// How the wall from `start` to `end` meets the wall from `otherStart` to `otherEnd`, the two alone.
 	WallContact
@@ -83,7 +85,8 @@ namespace construction {
 
 	// How a wall from `start` to `end`, not yet committed, meets each wall in `world`, in segments() order (so the
 	// contact with the wall at segments()[i] is at index i). An end joins only the wall wallUnderEnd names, or a
-	// wall it is an end of.
-	std::vector<WallContact> meetWalls(const ConstructionWorld& world, const geometry::Vec2i64& start, const geometry::Vec2i64& end);
+	// wall it is an end of. Ends and meeting points are millimetres in `frame`; a wall it does not reach is Apart.
+	std::vector<WallContact>
+	meetWalls(const ConstructionWorld& world, const world::Frame& frame, const geometry::Vec2i64& start, const geometry::Vec2i64& end);
 
 } // namespace construction

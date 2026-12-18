@@ -1,4 +1,5 @@
 #include "scenes/game/dev/TestBase.h"
+#include <construction/ConstructionPoints.test.h>
 
 #include "scenes/game/world/PlayerVisibilityFixture.test.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
@@ -126,8 +127,8 @@ TEST_F(TestBaseTest, EachDoorIsInTheMiddleOfItsBuildingsSouthWall) {
 		const construction::Opening&	 door = built.openings()[i];
 		const construction::WallSegment* wall = built.getSegment(door.segment);
 		ASSERT_NE(wall, nullptr);
-		const geometry::Vec2i64 start = built.getVertex(wall->v0)->pos;
-		const geometry::Vec2i64 end = built.getVertex(wall->v1)->pos;
+		const geometry::Vec2i64 start = construction::test::millimeters(built.getVertex(wall->v0)->point);
+		const geometry::Vec2i64 end = construction::test::millimeters(built.getVertex(wall->v1)->point);
 		const double			t = static_cast<double>(door.t);
 		const double			x = (static_cast<double>(start.x) + (static_cast<double>(end.x) - static_cast<double>(start.x)) * t) / 1000.0;
 		const double			y = (static_cast<double>(start.y) + (static_cast<double>(end.y) - static_cast<double>(start.y)) * t) / 1000.0;
@@ -169,7 +170,7 @@ TEST_F(TestBaseTest, ARefusedCellFailsTheWholeCallNamesTheCellAndBuildsNothing) 
 
 	BaseScene occupied;
 	const world_sim::TestBaseBuilding standing = world_sim::testBaseBuilding(world_sim::testBaseCells({0.0F, 0.0F}, 6)[3], 3);
-	ASSERT_TRUE(occupied.drawing->world().commitFoundation(standing.footprint, "Wood").ok());
+	ASSERT_TRUE(occupied.drawing->world().commitFoundation(construction::test::pointsAtMeters(standing.footprint), "Wood").ok());
 	const auto over = occupied.build(6);
 	const std::string overFailure = world_sim::testBaseFailure(over);
 	EXPECT_NE(overFailure.find("rank 3"), std::string::npos) << overFailure;
