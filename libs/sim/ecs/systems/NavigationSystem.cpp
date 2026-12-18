@@ -106,13 +106,98 @@ namespace ecs {
 			return {cand, cd2};
 		}
 
+		// The point `meters` from `anchor`, in the mesh's millimetres: the start plus the rounded difference
+		// (world-coordinates.md 4).
+		geometry::Vec2i64 offsetMillimeters(const geometry::Vec2i64& anchor, glm::vec2 meters) {
+			constexpr double kPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
+			return geometry::offsetRounded(anchor, static_cast<double>(meters.x) * kPerMeter, static_cast<double>(meters.y) * kPerMeter);
+		}
+
+		// The mesh as a search reads it: metres from an anchor in its millimetres, so the floats keep their
+		// precision near the anchor however far it is from the sheet's origin (world-coordinates.md 3.1).
+		// Every metre value a search handles is in this frame.
+		struct Anchored {
+			const gnav::PatchableMesh& mesh;
+			geometry::Vec2i64		   anchor;
+
+			[[nodiscard]] glm::vec2			meters(const geometry::Vec2i64& millimeters) const { return nav::toMeters(millimeters - anchor); }
+			[[nodiscard]] geometry::Vec2i64 millimeters(glm::vec2 meters) const { return offsetMillimeters(anchor, meters); }
+			[[nodiscard]] std::int32_t		locate(glm::vec2 meters) const { return mesh.locate(millimeters(meters)); }
+			// A play-frame value (a built wall's band, a placed obstacle's key) in this frame and back, until world
+			// coordinates steps 5 and 12 give those points.
+			[[nodiscard]] glm::vec2 fromPlayFrame(glm::vec2 play) const {
+				constexpr double kPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
+				return {static_cast<float>(static_cast<double>(play.x) - static_cast<double>(anchor.x) / kPerMeter),
+						static_cast<float>(static_cast<double>(play.y) - static_cast<double>(anchor.y) / kPerMeter)};
+			}
+			[[nodiscard]] glm::vec2 toPlayFrame(glm::vec2 meters) const {
+				constexpr double kPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
+				return {static_cast<float>(static_cast<double>(anchor.x) / kPerMeter + static_cast<double>(meters.x)),
+						static_cast<float>(static_cast<double>(anchor.y) / kPerMeter + static_cast<double>(meters.y))};
+			}
+		};
+
+		// Where a search asked at a play-frame point runs: anchored at its millimetres, the point itself a
+		// fraction of a millimetre from there. A search's answer comes back to the play frame unrounded, and is
+		// the asked value itself when the search kept it.
+		struct AskedAt {
+			geometry::Vec2i64 anchor;
+			glm::vec2		  asked;
+
+			[[nodiscard]] std::optional<glm::vec2> answer(glm::vec2 meters, const std::optional<glm::vec2>& found) const {
+				if (!found.has_value()) {
+					return std::nullopt;
+				}
+				if (*found == asked) {
+					return meters;
+				}
+				constexpr double kPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
+				return glm::vec2{static_cast<float>(static_cast<double>(anchor.x) / kPerMeter + static_cast<double>(found->x)),
+								 static_cast<float>(static_cast<double>(anchor.y) / kPerMeter + static_cast<double>(found->y))};
+			}
+		};
+		AskedAt askedAt(glm::vec2 meters) {
+			constexpr double		kPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
+			const geometry::Vec2i64 anchor	  = offsetMillimeters({0, 0}, meters);
+			return {anchor,
+					{static_cast<float>(static_cast<double>(meters.x) - static_cast<double>(anchor.x) / kPerMeter),
+					 static_cast<float>(static_cast<double>(meters.y) - static_cast<double>(anchor.y) / kPerMeter)}};
+		}
+
+		// Where a search asked at a world point runs: anchored at its millimetres on its sheet, the point
+		// itself a fraction of a millimetre from there. An answer goes back as the anchor's point plus the
+		// answer's offset, to the nanometre, and is the asked point itself when the search kept it.
+		struct PointAskedAt {
+			geometry::Vec2i64 anchor;
+			world::WorldPoint anchorPoint;
+			glm::vec2		  asked;
+
+			[[nodiscard]] std::optional<world::WorldPoint> answer(world::WorldPoint point, const std::optional<glm::vec2>& found) const {
+				if (!found.has_value()) {
+					return std::nullopt;
+				}
+				return *found == asked ? point : anchorPoint + glm::dvec2(*found);
+			}
+			// `point` in this frame.
+			[[nodiscard]] glm::vec2 offsetTo(world::WorldPoint point) const {
+				return nav::toMeters(geometry::relative(nav::sheetMillimeters(point), anchor, nav::sheetPeriodMillimeters(anchorPoint.sheet()))) +
+					   world::offset(nav::sheetPoint(point.sheet(), nav::sheetMillimeters(point)), point);
+			}
+		};
+		PointAskedAt askedAt(world::WorldPoint point) {
+			const geometry::Vec2i64 anchor		= nav::sheetMillimeters(point);
+			const world::WorldPoint anchorPoint = nav::sheetPoint(point.sheet(), anchor);
+			return {anchor, anchorPoint, world::offset(anchorPoint, point)};
+		}
+
 		struct TriangleMeters {
 			glm::vec2 a;
 			glm::vec2 b;
 			glm::vec2 c;
 		};
-		TriangleMeters trianglePoints(const gnav::PatchableMesh& mesh, const gnav::NavTriangle& t) {
-			return {nav::toMeters(mesh.vertices()[t.v[0]]), nav::toMeters(mesh.vertices()[t.v[1]]), nav::toMeters(mesh.vertices()[t.v[2]])};
+		TriangleMeters trianglePoints(const Anchored& mesh, const gnav::NavTriangle& t) {
+			const auto& vertices = mesh.mesh.vertices();
+			return {mesh.meters(vertices[t.v[0]]), mesh.meters(vertices[t.v[1]]), mesh.meters(vertices[t.v[2]])};
 		}
 
 		// Squared distance from p to the triangle: 0 inside it.
@@ -132,8 +217,8 @@ namespace ecs {
 		// triangle's id and corners and returns
 		// the squared distance the search has settled for so far, and the walk stops once every
 		// triangle left is farther. Off the mesh it visits nothing.
-		template <typename Visit> void nearestFirst(const gnav::PatchableMesh& mesh, glm::vec2 p, Visit visit) {
-			const std::int32_t start = mesh.locate(nav::toMm(p));
+		template <typename Visit> void nearestFirst(const Anchored& mesh, glm::vec2 p, Visit visit) {
+			const std::int32_t start = mesh.locate(p);
 			if (start < 0) {
 				return;
 			}
@@ -145,11 +230,11 @@ namespace ecs {
 			while (!open.empty() && open.top().first <= settled) {
 				const std::int32_t t = open.top().second;
 				open.pop();
-				const gnav::NavTriangle& tri = mesh.triangles()[static_cast<std::size_t>(t)];
+				const gnav::NavTriangle& tri = mesh.mesh.triangles()[static_cast<std::size_t>(t)];
 				settled						 = std::min(settled, visit(t, trianglePoints(mesh, tri)));
 				for (const std::int32_t n : tri.neighbor) {
 					if (n >= 0 && seen.insert(n).second) {
-						open.push({triangleDist2(p, trianglePoints(mesh, mesh.triangles()[static_cast<std::size_t>(n)])), n});
+						open.push({triangleDist2(p, trianglePoints(mesh, mesh.mesh.triangles()[static_cast<std::size_t>(n)])), n});
 					}
 				}
 			}
@@ -159,23 +244,23 @@ namespace ecs {
 		// centroid when it does: a long face is not walked a fixed share of its size away from where it
 		// was asked. nullopt when neither locates there (a face under the nudge's size across).
 		constexpr float			 kIntoFaceMeters = 0.01F;
-		std::optional<glm::vec2> intoFace(const gnav::PatchableMesh& mesh, std::int32_t t, glm::vec2 onEdge, glm::vec2 centroid) {
+		std::optional<glm::vec2> intoFace(const Anchored& mesh, std::int32_t t, glm::vec2 onEdge, glm::vec2 centroid) {
 			const glm::vec2 inward = centroid - onEdge;
 			const float		length = std::sqrt(inward.x * inward.x + inward.y * inward.y);
 			for (float step = kIntoFaceMeters; step < length; step *= 2.0F) {
 				const glm::vec2 p = onEdge + inward * (step / length);
-				if (mesh.locate(nav::toMm(p)) == t) {
+				if (mesh.locate(p) == t) {
 					return p;
 				}
 			}
-			return mesh.locate(nav::toMm(centroid)) == t ? std::optional<glm::vec2>(centroid) : std::nullopt;
+			return mesh.locate(centroid) == t ? std::optional<glm::vec2>(centroid) : std::nullopt;
 		}
 
 		// Nearest point on `mesh` to `meters` whose face passes `faceOk` (given the triangle id), moved
 		// just inside that face so it locates there, or nullopt when no face does. A face no point
 		// locates in is passed over for the next.
 		template <typename FaceOk>
-		std::optional<glm::vec2> nearestFaceOnMesh(const gnav::PatchableMesh& mesh, glm::vec2 meters, const FaceOk& faceOk) {
+		std::optional<glm::vec2> nearestFaceOnMesh(const Anchored& mesh, glm::vec2 meters, const FaceOk& faceOk) {
 			std::optional<glm::vec2> best;
 			float					 bestD2 = 0.0F;
 			constexpr float			 kNone	= std::numeric_limits<float>::infinity();
@@ -195,14 +280,14 @@ namespace ecs {
 			return best;
 		}
 
-		template <typename FaceOk> bool pointOnFace(const gnav::PatchableMesh& mesh, glm::vec2 meters, const FaceOk& faceOk) {
-			const std::int32_t tri = mesh.locate(nav::toMm(meters));
+		template <typename FaceOk> bool pointOnFace(const gnav::PatchableMesh& mesh, const geometry::Vec2i64& pointMm, const FaceOk& faceOk) {
+			const std::int32_t tri = mesh.locate(pointMm);
 			return tri >= 0 && faceOk(mesh.triangles()[static_cast<std::size_t>(tri)]);
 		}
 
 		// Walkable for the most optimistic belief: only common-knowledge terrain (water, placed obstacles) blocks.
-		bool terrainWalkable(const gnav::PatchableMesh& mesh, glm::vec2 meters) {
-			return pointOnFace(mesh, meters, [](const gnav::NavTriangle& t) { return gnav::terrainTraversable(t); });
+		bool terrainWalkable(const Anchored& mesh, glm::vec2 meters) {
+			return pointOnFace(mesh.mesh, mesh.millimeters(meters), [](const gnav::NavTriangle& t) { return gnav::terrainTraversable(t); });
 		}
 
 		// The tag a placed obstacle's ring carries. Its faces block routes.
@@ -217,8 +302,8 @@ namespace ecs {
 		}
 
 		// Walkable in truth: a solid wall face blocks, a door's span passes.
-		bool truthWalkable(const gnav::PatchableMesh& mesh, glm::vec2 meters) {
-			return pointOnFace(mesh, meters, [](const gnav::NavTriangle& t) { return gnav::truthTraversable(t); });
+		bool truthWalkable(const Anchored& mesh, glm::vec2 meters) {
+			return pointOnFace(mesh.mesh, mesh.millimeters(meters), [](const gnav::NavTriangle& t) { return gnav::truthTraversable(t); });
 		}
 
 		// Triangle `tri`'s face with the placed obstacles over it taken away, classified from the rest
@@ -254,8 +339,8 @@ namespace ecs {
 		bool landingFace(const gnav::PatchableMesh& mesh, std::int32_t tri) {
 			return gnav::truthTraversable(groundBeneath(mesh, tri));
 		}
-		template <typename Face> bool pointOnGround(const gnav::PatchableMesh& mesh, glm::vec2 meters, const Face& face) {
-			const std::int32_t tri = mesh.locate(nav::toMm(meters));
+		template <typename Face> bool pointOnGround(const gnav::PatchableMesh& mesh, const geometry::Vec2i64& pointMm, const Face& face) {
+			const std::int32_t tri = mesh.locate(pointMm);
 			return tri >= 0 && face(mesh, tri);
 		}
 
@@ -265,10 +350,14 @@ namespace ecs {
 		// at a free end, round at a joined one) with its pathable door-gap spans exempt.
 
 		constexpr float kClearMarginMeters = NavigationSystem::kStandMarginMeters; // so a re-locate isn't borderline
+		// How far past the margin a band pushes a disc: nav's lattice unit, so a point a search settled stays
+		// outside the margin when it is asked about again from another anchor, where it reads a few ulps off.
+		constexpr float kSettleMeters = 0.001F;
 
 		struct BuiltBand {
 			construction::WallBand				 shape;
-			std::vector<std::pair<float, float>> doorSpans; // centerline [t0,t1] of pathable openings
+			// Centreline [t0,t1] of pathable openings, shared so a band read into a search's frame copies none.
+			std::shared_ptr<const std::vector<std::pair<float, float>>> doorSpans;
 		};
 
 		float closestParam(glm::vec2 p, glm::vec2 a, glm::vec2 b) {
@@ -298,7 +387,8 @@ namespace ecs {
 				if (!wallBand.has_value()) {
 					continue;
 				}
-				BuiltBand band{.shape = *wallBand, .doorSpans = {}};
+				BuiltBand							 band{.shape = *wallBand, .doorSpans = nullptr};
+				std::vector<std::pair<float, float>> spans;
 
 				const float dx			= (band.shape.end.x - band.shape.start.x) * kMmPerM;
 				const float dy			= (band.shape.end.y - band.shape.start.y) * kMmPerM;
@@ -313,8 +403,11 @@ namespace ecs {
 							continue;
 						}
 						const float halfExtent = (static_cast<float>(type->widthMm) * 0.5F) / segLengthMm;
-						band.doorSpans.emplace_back(std::clamp(op.t - halfExtent, 0.0F, 1.0F), std::clamp(op.t + halfExtent, 0.0F, 1.0F));
+						spans.emplace_back(std::clamp(op.t - halfExtent, 0.0F, 1.0F), std::clamp(op.t + halfExtent, 0.0F, 1.0F));
 					}
+				}
+				if (!spans.empty()) {
+					band.doorSpans = std::make_shared<const std::vector<std::pair<float, float>>>(std::move(spans));
 				}
 				bands.push_back(std::move(band));
 			}
@@ -322,8 +415,9 @@ namespace ecs {
 		}
 
 		bool inDoorSpan(const BuiltBand& band, float t) {
-			return std::any_of(band.doorSpans.begin(), band.doorSpans.end(),
-							   [t](const std::pair<float, float>& span) { return t >= span.first && t <= span.second; });
+			return band.doorSpans != nullptr && std::any_of(band.doorSpans->begin(), band.doorSpans->end(), [t](const std::pair<float, float>& span) {
+					   return t >= span.first && t <= span.second;
+				   });
 		}
 
 		// True when `p` is clear of every built band for an agent of radius r.
@@ -336,13 +430,13 @@ namespace ecs {
 			return true;
 		}
 
-		// Push `p` out of every band it penetrates, to r + margin, with the same 2-iteration relaxation
-		// WallCollisionSystem uses so a corner settles against both walls.
+		// Push `p` out of every band within r + margin of it, to r + margin + kSettleMeters, with the same 2-iteration
+		// relaxation WallCollisionSystem uses so a corner settles against both walls.
 		glm::vec2 ejectFromBands(glm::vec2 p, float r, const std::vector<BuiltBand>& bands) {
 			for (int iter = 0; iter < 2; ++iter) {
 				for (const BuiltBand& band : bands) {
-					if (!inDoorSpan(band, closestParam(p, band.shape.start, band.shape.end))) {
-						p += band.shape.offsetClear(p, r + kClearMarginMeters);
+					if (band.shape.overlaps(p, r + kClearMarginMeters) && !inDoorSpan(band, closestParam(p, band.shape.start, band.shape.end))) {
+						p += band.shape.offsetClear(p, r + kClearMarginMeters + kSettleMeters);
 					}
 				}
 			}
@@ -357,9 +451,9 @@ namespace ecs {
 		// placed obstacles block, walls read open) and one that blocks or no face at all (the mesh's
 		// edge), walked to over crossable faces from p's; nullopt when there is none. `p` itself when it
 		// stands on no crossable face.
-		std::optional<glm::vec2> blockedWithin(const gnav::PatchableMesh& mesh, glm::vec2 p, float r) {
-			const std::int32_t start = mesh.locate(nav::toMm(p));
-			if (!crossableFace(mesh, start)) {
+		std::optional<glm::vec2> blockedWithin(const Anchored& mesh, glm::vec2 p, float r) {
+			const std::int32_t start = mesh.locate(p);
+			if (!crossableFace(mesh.mesh, start)) {
 				return p;
 			}
 			std::vector<std::int32_t>		 open{start};
@@ -369,7 +463,7 @@ namespace ecs {
 			while (!open.empty()) {
 				const std::int32_t t = open.back();
 				open.pop_back();
-				const gnav::NavTriangle&	   tri = mesh.triangles()[static_cast<std::size_t>(t)];
+				const gnav::NavTriangle&	   tri = mesh.mesh.triangles()[static_cast<std::size_t>(t)];
 				const TriangleMeters		   m   = trianglePoints(mesh, tri);
 				const std::array<glm::vec2, 3> corner{m.a, m.b, m.c};
 				for (std::size_t e = 0; e < 3; ++e) {
@@ -379,7 +473,7 @@ namespace ecs {
 						continue;
 					}
 					const std::int32_t across = tri.neighbor[e];
-					if (!crossableFace(mesh, across)) {
+					if (!crossableFace(mesh.mesh, across)) {
 						if (d2 < nearestD2) {
 							nearest	  = q;
 							nearestD2 = d2;
@@ -396,7 +490,7 @@ namespace ecs {
 		// built band, each push straight away from the nearest thing it overlaps; nullopt when a few
 		// pushes don't clear it (a pocket narrower than the disc) or it leaves crossable ground.
 		constexpr int			 kClearPushes = 4;
-		std::optional<glm::vec2> pushedClear(const gnav::PatchableMesh& mesh, glm::vec2 p, float r, const std::vector<BuiltBand>& bands) {
+		std::optional<glm::vec2> pushedClear(const Anchored& mesh, glm::vec2 p, float r, const std::vector<BuiltBand>& bands) {
 			for (int push = 0; push < kClearPushes; ++push) {
 				p									 = ejectFromBands(p, r, bands);
 				const std::optional<glm::vec2> block = blockedWithin(mesh, p, r);
@@ -417,7 +511,7 @@ namespace ecs {
 		// `accept` takes: per crossable face, `meters` itself when it lies there, else its nearest point
 		// nudged into the face, and the face's centroid, each pushed clear.
 		template <typename Accept>
-		std::optional<glm::vec2> nearestStandableWhere(const gnav::PatchableMesh& mesh, glm::vec2 meters, float r, const std::vector<BuiltBand>& bands,
+		std::optional<glm::vec2> nearestStandableWhere(const Anchored& mesh, glm::vec2 meters, float r, const std::vector<BuiltBand>& bands,
 													   float limitDistanceSquared, Accept accept) {
 			std::optional<glm::vec2> best;
 			float					 bestD2	  = 0.0F;
@@ -433,9 +527,9 @@ namespace ecs {
 				  }
 			};
 			nearestFirst(mesh, meters, [&](std::int32_t t, const TriangleMeters& tri) {
-				if (crossableFace(mesh, t)) {
+				if (crossableFace(mesh.mesh, t)) {
 					const glm::vec2 centroid = (tri.a + tri.b + tri.c) / 3.0F;
-					consider(mesh.locate(nav::toMm(meters)) == t
+					consider(mesh.locate(meters) == t
 								 ? std::optional<glm::vec2>(meters)
 								 : intoFace(mesh, t, closestPointOnTriangle(meters, tri.a, tri.b, tri.c).point, centroid));
 					consider(intoFace(mesh, t, centroid, centroid));
@@ -445,7 +539,7 @@ namespace ecs {
 			return best;
 		}
 
-		std::optional<glm::vec2> nearestStandable(const gnav::PatchableMesh& mesh, glm::vec2 meters, float r, const std::vector<BuiltBand>& bands) {
+		std::optional<glm::vec2> nearestStandable(const Anchored& mesh, glm::vec2 meters, float r, const std::vector<BuiltBand>& bands) {
 			return nearestStandableWhere(mesh, meters, r, bands, std::numeric_limits<float>::infinity(), [](glm::vec2) { return true; });
 		}
 
@@ -470,7 +564,7 @@ namespace ecs {
 				const float alongB  = glm::dot(b - band.shape.start, axis);
 				const float acrossB = glm::dot(b - band.shape.start, normal);
 				// The stretches of centreline with no door span, in metres along it.
-				std::vector<std::pair<float, float>> spans = band.doorSpans;
+				std::vector<std::pair<float, float>> spans = band.doorSpans != nullptr ? *band.doorSpans : std::vector<std::pair<float, float>>{};
 				std::sort(spans.begin(), spans.end());
 				std::vector<std::pair<float, float>> solid;
 				float                                reached = 0.0F;
@@ -515,6 +609,16 @@ namespace ecs {
 			return false;
 		}
 
+		// The built bands in `mesh`'s frame.
+		std::vector<BuiltBand> bandsIn(const Anchored& mesh, const std::vector<BuiltBand>& bands) {
+			std::vector<BuiltBand> moved = bands;
+			for (BuiltBand& band : moved) {
+				band.shape.start = mesh.fromPlayFrame(band.shape.start);
+				band.shape.end	 = mesh.fromPlayFrame(band.shape.end);
+			}
+			return moved;
+		}
+
 		// The bands whose solid part comes within `reachMeters` of `point`: all a disc or a straight line kept within
 		// reachMeters - r - kClearMarginMeters of `point` can meet.
 		std::vector<BuiltBand> bandsNear(const std::vector<BuiltBand>& bands, glm::vec2 point, float reachMeters) {
@@ -543,9 +647,9 @@ namespace ecs {
 		// place on the centreline to where a disc of `radius` clears the band, then pushed clear of every band
 		// and blocked edge (pushedClear). A side whose push leaves it a disc's width from where it began
 		// (a pocket, a corner too tight for him) or off ground walkable in truth has none.
-		StandPoints besideBand(const gnav::PatchableMesh& mesh, const BuiltBand& band, glm::vec2 target, float radius,
-							   const std::vector<BuiltBand>& bands) {
-			StandPoints		stands;
+		BasicStandPoints<glm::vec2> besideBand(const Anchored& mesh, const BuiltBand& band, glm::vec2 target, float radius,
+											   const std::vector<BuiltBand>& bands) {
+			BasicStandPoints<glm::vec2> stands;
 			const glm::vec2 direction = band.shape.end - band.shape.start;
 			const float		length	  = std::sqrt(direction.x * direction.x + direction.y * direction.y);
 			if (length <= 1e-6F) {
@@ -656,15 +760,15 @@ namespace ecs {
 		// Whole-line validity: every point of the open polyline, its vertices and every segment between
 		// them, on triangles `face` accepts (shapeOnFaces per segment). One point validates just it;
 		// empty is trivially true.
-		template <typename Face> bool lineOnFaces(const gnav::PatchableMesh& mesh, const std::vector<glm::vec2>& pointsMeters, const Face& face) {
-			if (pointsMeters.size() == 1) {
-				return pointOnGround(mesh, pointsMeters.front(), face);
+		template <typename Face> bool lineOnFaces(const gnav::PatchableMesh& mesh, const std::vector<geometry::Vec2i64>& pointsMm, const Face& face) {
+			if (pointsMm.size() == 1) {
+				return pointOnGround(mesh, pointsMm.front(), face);
 			}
-			for (std::size_t i = 0; i + 1 < pointsMeters.size(); ++i) {
-				const geometry::Vec2i64 p = nav::toMm(pointsMeters[i]);
-				const geometry::Vec2i64 q = nav::toMm(pointsMeters[i + 1]);
+			for (std::size_t i = 0; i + 1 < pointsMm.size(); ++i) {
+				const geometry::Vec2i64 p = pointsMm[i];
+				const geometry::Vec2i64 q = pointsMm[i + 1];
 				if (p == q) {
-					if (!pointOnGround(mesh, pointsMeters[i], face)) {
+					if (!pointOnGround(mesh, p, face)) {
 						return false;
 					}
 					continue;
@@ -682,14 +786,9 @@ namespace ecs {
 
 		// Whole-footprint validity: the closed polygon, its interior included, on triangles `face`
 		// accepts (shapeOnFaces). A ring of fewer than 3 points validates it as a line.
-		template <typename Face> bool areaOnFaces(const gnav::PatchableMesh& mesh, const std::vector<glm::vec2>& polygonMeters, const Face& face) {
-			if (polygonMeters.size() < 3) {
-				return lineOnFaces(mesh, polygonMeters, face);
-			}
-			std::vector<geometry::Vec2i64> footprint;
-			footprint.reserve(polygonMeters.size());
-			for (const glm::vec2 p : polygonMeters) {
-				footprint.push_back(nav::toMm(p));
+		template <typename Face> bool areaOnFaces(const gnav::PatchableMesh& mesh, const std::vector<geometry::Vec2i64>& footprint, const Face& face) {
+			if (footprint.size() < 3) {
+				return lineOnFaces(mesh, footprint, face);
 			}
 			const auto meetsSegment = [&](const geometry::Vec2i64& a, const geometry::Vec2i64& b) { return segmentMeetsPolygon(a, b, footprint); };
 			const auto meetsTriangle = [&](const std::array<geometry::Vec2i64, 3>& corners) { return triangleMeetsPolygon(corners, footprint); };
@@ -1990,7 +2089,9 @@ namespace ecs {
 		const float step = static_cast<float>(kSnapStepMm) / static_cast<float>(geometry::kMillimetersPerMeter);
 
 		const auto clearFor = [this, step](glm::vec2 p, float radius) {
-			if (!truthWalkable(detailMesh, p)) {
+			const AskedAt  at = askedAt(p);
+			const Anchored around{detailMesh, at.anchor};
+			if (!truthWalkable(around, at.asked)) {
 				return false;
 			}
 			const int rings = std::max(1, static_cast<int>(std::ceil(radius / step)));
@@ -1998,7 +2099,7 @@ namespace ecs {
 				const float	 angle = 6.2831853F * static_cast<float>(k) / 8.0F;
 				const glm::vec2 ray{std::cos(angle), std::sin(angle)};
 				for (int r = 1; r <= rings; ++r) {
-					if (!truthWalkable(detailMesh, p + ray * (radius * static_cast<float>(r) / static_cast<float>(rings)))) {
+					if (!truthWalkable(around, at.asked + ray * (radius * static_cast<float>(r) / static_cast<float>(rings)))) {
 						return false;
 					}
 				}
@@ -2144,12 +2245,12 @@ namespace ecs {
 		settle();
 
 		auto clear = [this, clearanceMeters](glm::vec2 p) {
-			if (!pointOnGround(detailMesh, p, landingFace)) {
+			if (!pointOnGround(detailMesh, nav::toMm(p), landingFace)) {
 				return false;
 			}
 			for (int k = 0; k < 8; ++k) {
 				const float angle = kTwoPi * static_cast<float>(k) / 8.0F;
-				if (!pointOnGround(detailMesh, p + glm::vec2{std::cos(angle), std::sin(angle)} * clearanceMeters, landingFace)) {
+				if (!pointOnGround(detailMesh, nav::toMm(p + glm::vec2{std::cos(angle), std::sin(angle)} * clearanceMeters), landingFace)) {
 					return false;
 				}
 			}
@@ -2234,6 +2335,11 @@ namespace ecs {
 	bool NavigationSystem::inSimArea(glm::vec2 meters) const {
 		join();
 		return detailMesh.locate(nav::toMm(meters)) >= 0;
+	}
+
+	bool NavigationSystem::inSimArea(world::WorldPoint point) const {
+		join();
+		return detailMesh.locate(nav::sheetMillimeters(point)) >= 0;
 	}
 
 	nav::RouteTicket NavigationSystem::requestRoute(world::WorldPoint start, std::span<const world::WorldPoint> goals, float agentRadiusMeters,
@@ -2339,35 +2445,42 @@ namespace ecs {
 
 	bool NavigationSystem::isOnMesh(glm::vec2 meters) const {
 		join();
-		return pointOnFace(detailMesh, meters, moverFace);
+		return pointOnFace(detailMesh, nav::toMm(meters), moverFace);
+	}
+
+	bool NavigationSystem::isOnMesh(world::WorldPoint point) const {
+		join();
+		return pointOnFace(detailMesh, nav::sheetMillimeters(point), moverFace);
 	}
 
 	bool NavigationSystem::isValidPosition(glm::vec2 meters) const {
 		join();
-		return terrainWalkable(detailMesh, meters);
+		const AskedAt at = askedAt(meters);
+		return terrainWalkable(Anchored{detailMesh, at.anchor}, at.asked);
 	}
 
-	std::optional<NavigationSystem::PlacedObstacle> NavigationSystem::placedObstacleAt(glm::vec2 meters) const {
-		const auto obstacleOf = [this](gnav::RingId id) {
+	std::optional<NavigationSystem::PlacedObstacle> NavigationSystem::placedObstacleAt(glm::vec2 keyMeters, const geometry::Vec2i64& anchor) const {
+		const Anchored mesh{detailMesh, anchor};
+		const auto	   obstacleOf = [this, &mesh](gnav::RingId id) {
 			const std::vector<geometry::Vec2i64>& outline = detailMesh.ring(id).polygon.ring;
 			glm::vec2							  centre{0.0F, 0.0F};
 			for (const geometry::Vec2i64& v : outline) {
-				centre += nav::toMeters(v);
+				centre += mesh.meters(v);
 			}
 			centre /= static_cast<float>(outline.size());
 			float extent2 = 0.0F;
 			for (const geometry::Vec2i64& v : outline) {
-				extent2 = std::max(extent2, dist2(centre, nav::toMeters(v)));
+				extent2 = std::max(extent2, dist2(centre, mesh.meters(v)));
 			}
 			return PlacedObstacle{centre, std::sqrt(extent2)};
 		};
 		// The entity standing exactly here: its key sorts first among the keys of its position.
-		const ObstacleKey at{world::worldToChunk({meters.x, meters.y}), playFramePoint(meters), {}};
+		const ObstacleKey at{world::worldToChunk({keyMeters.x, keyMeters.y}), playFramePoint(keyMeters), {}};
 		if (const auto it = obstacleInMesh.lower_bound(at); it != obstacleInMesh.end() && it->first.chunk == at.chunk && it->first.point == at.point &&
 															 it->second >= 0) {
 			return obstacleOf(it->second);
 		}
-		const std::int32_t tri = detailMesh.locate(nav::toMm(meters));
+		const std::int32_t tri = detailMesh.locate(anchor);
 		if (tri < 0) {
 			return std::nullopt;
 		}
@@ -2377,31 +2490,34 @@ namespace ecs {
 				continue;
 			}
 			const PlacedObstacle obstacle = obstacleOf(id);
-			if (!nearest.has_value() || dist2(meters, obstacle.centre) < dist2(meters, nearest->centre)) {
+			if (!nearest.has_value() || dist2({0.0F, 0.0F}, obstacle.centre) < dist2({0.0F, 0.0F}, nearest->centre)) {
 				nearest = obstacle;
 			}
 		}
 		return nearest;
 	}
 
-	StandPoints NavigationSystem::standPointsBeside(glm::vec2 target, glm::vec2 from, float agentRadiusMeters) const {
+	BasicStandPoints<glm::vec2> NavigationSystem::standPointsNear(const geometry::Vec2i64& anchor, glm::vec2 asked, glm::vec2 keyMeters,
+																   glm::vec2 from, float agentRadiusMeters) const {
 		join();
-		StandPoints stands;
-		if (detailMesh.locate(nav::toMm(target)) < 0) {
+		const Anchored				mesh{detailMesh, anchor};
+		const glm::vec2				target = asked;
+		BasicStandPoints<glm::vec2> stands;
+		if (mesh.locate(target) < 0) {
 			return stands;
 		}
 		// Walkable in truth on the nav mesh, so in no placed obstacle it holds.
-		const auto standable = [&](glm::vec2 p) { return truthWalkable(detailMesh, p); };
-		const std::optional<PlacedObstacle> collider = placedObstacleAt(target);
+		const auto standable = [&](glm::vec2 p) { return truthWalkable(mesh, p); };
+		const std::optional<PlacedObstacle> collider = placedObstacleAt(keyMeters, anchor);
 		if (!collider.has_value()) {
-			const std::vector<BuiltBand>& bands = builtBands(builtWallBands, constructionWorld);
+			const std::vector<BuiltBand> bands = bandsIn(mesh, builtBands(builtWallBands, constructionWorld));
 			if (standable(target)) {
 				// Where his disc fits (nearestPathablePoint's clearance), so WallCollisionSystem never holds him short of
 				// it: within a disc's width, on the target's side of every wall. Only walls that reach that far matter.
 				const float					 reach = 2.0F * agentRadiusMeters;
 				const std::vector<BuiltBand> near  = bandsNear(bands, target, reach + agentRadiusMeters + kClearMarginMeters);
 				const std::optional<glm::vec2> clear =
-					nearestStandableWhere(detailMesh, target, agentRadiusMeters, near, reach * reach,
+					nearestStandableWhere(mesh, target, agentRadiusMeters, near, reach * reach,
 										  [&](glm::vec2 point) { return !lineMeetsBand(target, point, near); });
 				if (clear.has_value()) {
 					stands.push(*clear);
@@ -2409,8 +2525,8 @@ namespace ecs {
 				return stands;
 			}
 			if (const BuiltBand* band = bandHolding(target, bands)) {
-				stands = besideBand(detailMesh, *band, target, agentRadiusMeters, bands);
-				if (stands.size() == StandPoints::kCapacity && dist2(stands[1], from) < dist2(stands[0], from)) {
+				stands = besideBand(mesh, *band, target, agentRadiusMeters, bands);
+				if (stands.size() == BasicStandPoints<glm::vec2>::kCapacity && dist2(stands[1], from) < dist2(stands[0], from)) {
 					std::swap(stands.points[0], stands.points[1]);
 				}
 				return stands;
@@ -2418,7 +2534,7 @@ namespace ecs {
 			const auto truthFace = [this](std::int32_t triangle) {
 				return gnav::truthTraversable(detailMesh.triangles()[static_cast<std::size_t>(triangle)]);
 			};
-			if (const std::optional<glm::vec2> nearest = nearestFaceOnMesh(detailMesh, target, truthFace)) {
+			if (const std::optional<glm::vec2> nearest = nearestFaceOnMesh(mesh, target, truthFace)) {
 				stands.push(*nearest);
 			}
 			return stands;
@@ -2528,41 +2644,88 @@ namespace ecs {
 		return boxes;
 	}
 
+	namespace {
+		std::vector<geometry::Vec2i64> millimetersOf(const std::vector<glm::vec2>& meters) {
+			std::vector<geometry::Vec2i64> out;
+			out.reserve(meters.size());
+			for (const glm::vec2 p : meters) {
+				out.push_back(nav::toMm(p));
+			}
+			return out;
+		}
+		std::vector<geometry::Vec2i64> millimetersOf(const std::vector<world::WorldPoint>& points) {
+			std::vector<geometry::Vec2i64> out;
+			out.reserve(points.size());
+			for (const world::WorldPoint p : points) {
+				out.push_back(nav::sheetMillimeters(p));
+			}
+			return out;
+		}
+	} // namespace
+
 	bool NavigationSystem::isAreaBuildableNow(const std::vector<glm::vec2>& polygonMeters) const {
 		join();
-		return areaOnFaces(detailMesh, polygonMeters, buildableNowFace);
+		return areaOnFaces(detailMesh, millimetersOf(polygonMeters), buildableNowFace);
+	}
+
+	bool NavigationSystem::isAreaBuildableNow(const std::vector<world::WorldPoint>& polygon) const {
+		join();
+		return areaOnFaces(detailMesh, millimetersOf(polygon), buildableNowFace);
 	}
 
 	bool NavigationSystem::isAreaBuildableOnceCleared(const std::vector<glm::vec2>& polygonMeters) const {
 		join();
-		return areaOnFaces(detailMesh, polygonMeters, buildableOnceClearedFace);
+		return areaOnFaces(detailMesh, millimetersOf(polygonMeters), buildableOnceClearedFace);
+	}
+
+	bool NavigationSystem::isAreaBuildableOnceCleared(const std::vector<world::WorldPoint>& polygon) const {
+		join();
+		return areaOnFaces(detailMesh, millimetersOf(polygon), buildableOnceClearedFace);
 	}
 
 	bool NavigationSystem::isPointBuildableOnceCleared(glm::vec2 meters) const {
 		join();
-		return pointOnGround(detailMesh, meters, buildableOnceClearedFace);
+		return pointOnGround(detailMesh, nav::toMm(meters), buildableOnceClearedFace);
+	}
+
+	bool NavigationSystem::isPointBuildableOnceCleared(world::WorldPoint point) const {
+		join();
+		return pointOnGround(detailMesh, nav::sheetMillimeters(point), buildableOnceClearedFace);
 	}
 
 	bool NavigationSystem::isLineBuildableOnceCleared(const std::vector<glm::vec2>& pointsMeters) const {
 		join();
-		return lineOnFaces(detailMesh, pointsMeters, buildableOnceClearedFace);
+		return lineOnFaces(detailMesh, millimetersOf(pointsMeters), buildableOnceClearedFace);
+	}
+
+	bool NavigationSystem::isLineBuildableOnceCleared(const std::vector<world::WorldPoint>& points) const {
+		join();
+		return lineOnFaces(detailMesh, millimetersOf(points), buildableOnceClearedFace);
 	}
 
 	std::optional<glm::vec2> NavigationSystem::nearestTerrainWalkablePoint(glm::vec2 meters) const {
 		join();
-		if (pointOnGround(detailMesh, meters, landingFace)) {
+		const AskedAt  at = askedAt(meters);
+		const Anchored mesh{detailMesh, at.anchor};
+		if (pointOnGround(detailMesh, mesh.millimeters(at.asked), landingFace)) {
 			return meters;
 		}
-		return nearestFaceOnMesh(detailMesh, meters, [this](std::int32_t t) { return landingFace(detailMesh, t); });
+		return at.answer(meters, nearestFaceOnMesh(mesh, at.asked, [this](std::int32_t t) { return landingFace(detailMesh, t); }));
+	}
+
+	std::optional<glm::vec2> NavigationSystem::nearestPathableNear(const geometry::Vec2i64& anchor, glm::vec2 asked) const {
+		join();
+		const Anchored mesh{detailMesh, anchor};
+		if (terrainWalkable(mesh, asked)) {
+			return asked;
+		}
+		return nearestFaceOnMesh(mesh, asked,
+								 [this](std::int32_t t) { return gnav::terrainTraversable(detailMesh.triangles()[static_cast<std::size_t>(t)]); });
 	}
 
 	std::optional<glm::vec2> NavigationSystem::nearestPathablePoint(glm::vec2 meters) const {
-		join();
-		if (terrainWalkable(detailMesh, meters)) {
-			return meters;
-		}
-		return nearestFaceOnMesh(detailMesh, meters,
-								 [this](std::int32_t t) { return gnav::terrainTraversable(detailMesh.triangles()[static_cast<std::size_t>(t)]); });
+		const AskedAt at = askedAt(meters);
+		return at.answer(meters, nearestPathableNear(at.anchor, at.asked));
 	}
 
 	bool NavigationSystem::connected(glm::vec2 aMeters, glm::vec2 bMeters) const {
@@ -2576,28 +2739,83 @@ namespace ecs {
 		return detailMesh.components().label(detailMesh.locate(nav::toMm(meters)));
 	}
 
+	geometry::nav::ComponentLabel NavigationSystem::componentAt(world::WorldPoint point) const {
+		join();
+		return detailMesh.components().label(detailMesh.locate(nav::sheetMillimeters(point)));
+	}
+
 	std::uint64_t NavigationSystem::connectivityEpoch() const {
 		join();
 		return detailMesh.components().epoch();
 	}
 
-	std::optional<glm::vec2> NavigationSystem::nearestPathablePoint(glm::vec2 meters, float agentRadiusMeters) const {
+	std::optional<glm::vec2> NavigationSystem::nearestPathableNear(const geometry::Vec2i64& anchor, glm::vec2 asked, float agentRadiusMeters) const {
 		join();
-		if (detailMesh.locate(nav::toMm(meters)) < 0) {
+		const Anchored mesh{detailMesh, anchor};
+		if (mesh.locate(asked) < 0) {
 			return std::nullopt;
 		}
-		return nearestStandable(detailMesh, meters, agentRadiusMeters, builtBands(builtWallBands, constructionWorld));
+		return nearestStandable(mesh, asked, agentRadiusMeters, bandsIn(mesh, builtBands(builtWallBands, constructionWorld)));
 	}
 
-	bool NavigationSystem::discFitsAt(glm::vec2 meters, float agentRadiusMeters) const {
+	std::optional<glm::vec2> NavigationSystem::nearestPathablePoint(glm::vec2 meters, float agentRadiusMeters) const {
+		const AskedAt at = askedAt(meters);
+		return at.answer(meters, nearestPathableNear(at.anchor, at.asked, agentRadiusMeters));
+	}
+
+	std::optional<world::WorldPoint> NavigationSystem::nearestPathablePoint(world::WorldPoint point) const {
+		const PointAskedAt at = askedAt(point);
+		return at.answer(point, nearestPathableNear(at.anchor, at.asked));
+	}
+
+	std::optional<world::WorldPoint> NavigationSystem::nearestPathablePoint(world::WorldPoint point, float agentRadiusMeters) const {
+		const PointAskedAt at = askedAt(point);
+		return at.answer(point, nearestPathableNear(at.anchor, at.asked, agentRadiusMeters));
+	}
+
+	StandPoints NavigationSystem::standPointsBeside(glm::vec2 target, glm::vec2 from, float agentRadiusMeters) const {
+		const AskedAt					  at = askedAt(target);
+		const BasicStandPoints<glm::vec2> found =
+			standPointsNear(at.anchor, at.asked, target, Anchored{detailMesh, at.anchor}.fromPlayFrame(from), agentRadiusMeters);
+		StandPoints stands;
+		for (std::size_t index = 0; index < found.size(); ++index) {
+			stands.push(*at.answer(target, found[index]));
+		}
+		return stands;
+	}
+
+	WorldStandPoints NavigationSystem::standPointsBeside(world::WorldPoint target, world::WorldPoint from, float agentRadiusMeters) const {
+		const PointAskedAt at = askedAt(target);
+		// Placed entities' keys hold their play-frame floats until world coordinates step 5.
+		const BasicStandPoints<glm::vec2> found =
+			standPointsNear(at.anchor, at.asked, playFrameMeters(target), at.offsetTo(from), agentRadiusMeters);
+		WorldStandPoints stands;
+		for (std::size_t index = 0; index < found.size(); ++index) {
+			stands.push(*at.answer(target, found[index]));
+		}
+		return stands;
+	}
+
+	bool NavigationSystem::discFitsNear(const geometry::Vec2i64& anchor, glm::vec2 asked, float agentRadiusMeters) const {
 		join();
-		if (!crossableFace(detailMesh, detailMesh.locate(nav::toMm(meters)))) {
+		const Anchored mesh{detailMesh, anchor};
+		if (!crossableFace(detailMesh, mesh.locate(asked))) {
 			return false;
 		}
 		// pushedClear leaves a point alone only when no band comes within its clearance and margin.
-		const std::vector<BuiltBand> near =
-			bandsNear(builtBands(builtWallBands, constructionWorld), meters, agentRadiusMeters + kClearMarginMeters);
-		return pushedClear(detailMesh, meters, agentRadiusMeters, near) == std::optional<glm::vec2>(meters);
+		const std::vector<BuiltBand> near = bandsIn(
+			mesh, bandsNear(builtBands(builtWallBands, constructionWorld), mesh.toPlayFrame(asked), agentRadiusMeters + kClearMarginMeters));
+		return pushedClear(mesh, asked, agentRadiusMeters, near) == std::optional<glm::vec2>(asked);
+	}
+
+	bool NavigationSystem::discFitsAt(glm::vec2 meters, float agentRadiusMeters) const {
+		const AskedAt at = askedAt(meters);
+		return discFitsNear(at.anchor, at.asked, agentRadiusMeters);
+	}
+
+	bool NavigationSystem::discFitsAt(world::WorldPoint point, float agentRadiusMeters) const {
+		const PointAskedAt at = askedAt(point);
+		return discFitsNear(at.anchor, at.asked, agentRadiusMeters);
 	}
 
 } // namespace ecs

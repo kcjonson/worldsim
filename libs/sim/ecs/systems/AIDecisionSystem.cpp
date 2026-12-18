@@ -434,10 +434,8 @@ namespace ecs {
 			// A "fresh route" (a valid NavPath stamped to the current mesh generation) does NOT
 			// prove on-mesh: a teleport can leave a current-version path under a colonist that is
 			// itself off-mesh. So recovery keys ONLY on isOnMesh.
-			// Nav's snap reads the play frame until it holds points (step 11).
-			const glm::vec2 standing = playFrameMeters(location.point);
-			if (m_navSystem != nullptr && m_navSystem->inSimArea(standing)) {
-				if (!m_navSystem->isOnMesh(standing)) {
+			if (m_navSystem != nullptr && m_navSystem->inSimArea(location.point)) {
+				if (!m_navSystem->isOnMesh(location.point)) {
 					// Snap to the nearest walkable point that ALSO clears the colonist's wall
 					// collision band. The bare nearest-walkable point sits on the walkable-face
 					// edge, inside the band, so WallCollisionSystem would shove the colonist back
@@ -446,14 +444,15 @@ namespace ecs {
 					if (const auto* ar = world->getComponent<AgentRadius>(entity)) {
 						recoverRadius = ar->radiusMeters;
 					}
-					const auto snapped = m_navSystem->nearestPathablePoint(standing, recoverRadius);
+					const std::optional<world::WorldPoint> snapped = m_navSystem->nearestPathablePoint(location.point, recoverRadius);
+					const glm::vec2 standing = playFrameMeters(location.point);
+					const glm::vec2 snappedMeters = snapped.has_value() ? playFrameMeters(*snapped) : glm::vec2{-999.0F, -999.0F};
 					// Permanent stranded-recovery diagnostic (DEBUG, gated to the off-mesh branch):
 					// records the snap decision for the colonist-freeze bug class. Keep on cleanup.
 					LOG_DEBUG(Engine,
 						"[NavDiag] reconcile %llu offMesh at (%.2f, %.2f): nearestFloor=%d (%.2f, %.2f)",
 						static_cast<unsigned long long>(entity), standing.x, standing.y,
-						snapped.has_value() ? 1 : 0, snapped.has_value() ? snapped->x : -999.0F,
-						snapped.has_value() ? snapped->y : -999.0F);
+						snapped.has_value() ? 1 : 0, snappedMeters.x, snappedMeters.y);
 					if (snapped) {
 						setPosition(*world, entity, *snapped);
 						if (auto* np = world->getComponent<NavPath>(entity)) {
@@ -999,7 +998,7 @@ namespace ecs {
 			sourceReach.keep({.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, m_tick);
 		}
 		const geometry::nav::ComponentLabel hisLabel =
-			haveMesh ? m_navSystem->componentAt(playFrameMeters(position)) : geometry::nav::kNoComponent;
+			haveMesh ? m_navSystem->componentAt(position) : geometry::nav::kNoComponent;
 		// Where a route to a target ends when he is connected to it (routeEndAt) is asked once a decision and kept in
 		// m_routeEnds (checkRow).
 		m_routeEnds.clear();
@@ -1160,21 +1159,20 @@ namespace ecs {
 								 !m_navSystem->isValidPosition(playFrameMeters(*task.obstructedTarget));
 		if (task.sourceChoices.empty() && !standChosen) {
 			const world::WorldPoint target = task.workTarget();
-			const StandPoints		stands = standPointFor(target, position, radius, false);
+			const WorldStandPoints	stands = standPointFor(target, position, radius, false);
 			if (stands.empty()) {
 				failRoute(entity, task, memory, movementTarget, RouteFailure::NoStandPoint);
 				return;
 			}
-			// Standing on the target itself keeps the target's own point, not its play-frame round trip.
-			const bool				onTarget = stands[0] == playFrameMeters(target);
-			const world::WorldPoint stand	 = onTarget ? target : playFramePoint(stands[0]);
+			const bool				onTarget = stands[0] == target;
+			const world::WorldPoint stand	 = stands[0];
 			task.obstructedTarget = onTarget ? std::nullopt : std::optional<world::WorldPoint>(target);
 			task.standsInUseArea  = itemUsedAt(*world, target) != nullptr;
 			task.targetPosition	  = stand;
 			movementTarget.target = stand;
 			goalCount			  = stands.size();
 			for (std::size_t index = 0; index < goalCount; ++index) {
-				goals[index] = index == 0 ? stand : playFramePoint(stands[index]);
+				goals[index] = stands[index];
 			}
 		}
 		// Planned over what he remembers: unseen walls are absent, seen walls block, known doors pass.
@@ -1312,34 +1310,30 @@ namespace ecs {
 		return m_navSystem->awaitedGroundEpoch() != task.routeAskedGroundEpoch && m_elapsedTime - task.routeAskedAt >= kReEvalInterval;
 	}
 
-	StandPoints AIDecisionSystem::standPointFor(world::WorldPoint target, world::WorldPoint from, float radius, bool placedTarget) const {
-		// Nav's stand points are play-frame floats until it takes points (step 11).
-		const glm::vec2 targetMeters = playFrameMeters(target);
-		const glm::vec2 fromMeters	 = playFrameMeters(from);
-		StandPoints		stands;
-		// An item used from its use areas: its stand point on his component (rotatable-placed-items 12).
+	WorldStandPoints AIDecisionSystem::standPointFor(world::WorldPoint target, world::WorldPoint from, float radius, bool placedTarget) const {
+		WorldStandPoints stands;
+		// An item used from its use areas: its stand point on his component (rotatable-placed-items 12). A standing
+		// region is in the play frame until placed items hold points (world coordinates step 5).
 		if (m_navSystem != nullptr) {
 			if (const PlacedItemIndex::Entry* item = itemUsedAt(*world, target)) {
 				if (const std::optional<glm::vec2> stand =
-						standPointIn(*m_navSystem, item->standing, fromMeters, m_navSystem->componentAt(fromMeters))) {
-					stands.push(*stand);
+						standPointIn(*m_navSystem, item->standing, playFrameMeters(from), m_navSystem->componentAt(from))) {
+					stands.push(playFramePoint(*stand));
 				}
 				return stands;
 			}
 		}
 		// Water and unmeshed ground are left to the route: off every face a mover may stand on (isOnMesh).
-		if (m_navSystem == nullptr || (!placedTarget && !m_navSystem->isOnMesh(targetMeters))) {
-			stands.push(targetMeters);
+		if (m_navSystem == nullptr || (!placedTarget && !m_navSystem->isOnMesh(target))) {
+			stands.push(target);
 			return stands;
 		}
-		return m_navSystem->standPointsBeside(targetMeters, fromMeters, radius);
+		return m_navSystem->standPointsBeside(target, from, radius);
 	}
 
 	std::optional<world::WorldPoint>
 	AIDecisionSystem::askRouteEnd(world::WorldPoint from, geometry::nav::ComponentLabel his, float radius, world::WorldPoint target) const {
-		const std::optional<glm::vec2> end =
-			routeEndAt(*m_navSystem, itemUsedAt(*world, target), playFrameMeters(from), his, radius, playFrameMeters(target));
-		return end.has_value() ? std::optional<world::WorldPoint>(playFramePoint(*end)) : std::nullopt;
+		return routeEndAt(*m_navSystem, itemUsedAt(*world, target), from, his, radius, target);
 	}
 
 	std::optional<world::WorldPoint>

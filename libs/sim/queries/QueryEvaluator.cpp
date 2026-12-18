@@ -485,9 +485,7 @@ namespace queries {
 			  plan(newEvaluator.plans[newRequest.query.index]),
 			  memory(*newRequest.memory) {
 			haveMesh = world.navigation != nullptr && world.navigation->hasMesh();
-			// Nav reads the play frame until it holds points (step 11).
-			standingAt = ecs::playFrameMeters(request.position);
-			hisLabel = haveMesh ? world.navigation->componentAt(standingAt) : geometry::nav::kNoComponent;
+			hisLabel = haveMesh ? world.navigation->componentAt(request.position) : geometry::nav::kNoComponent;
 			cellFrame = CellFrame(request.position);
 			applyConditions();
 			weighRows();
@@ -960,7 +958,7 @@ namespace queries {
 			if (world.navigation == nullptr) {
 				return true;
 			}
-			return hisLabel != geometry::nav::kNoComponent && world.navigation->componentAt(ecs::playFrameMeters(point)) == hisLabel;
+			return hisLabel != geometry::nav::kNoComponent && world.navigation->componentAt(point) == hisLabel;
 		}
 
 		/// Where a route to `target` ends when the creature is joined to it (ecs::routeEndAt): the stand point beside
@@ -982,14 +980,13 @@ namespace queries {
 			return end;
 		}
 
-		/// Nav and the placed items read the play frame until they hold points (steps 11 and 5).
+		/// The placed items read the play frame until they hold points (step 5).
 		[[nodiscard]] std::optional<world::WorldPoint> askRouteEnd(world::WorldPoint target) const {
 			const glm::vec2 at = ecs::playFrameMeters(target);
 			// An item used from its use areas is reached at its stand point on his own component (rotatable-placed-items 12).
 			const ecs::PlacedItemIndex::Entry* item = world.placedItems != nullptr ? world.placedItems->installedAt(at) : nullptr;
 			const ecs::PlacedItemIndex::Entry* usedItem = item != nullptr && !item->world.useAreas.empty() ? item : nullptr;
-			const std::optional<glm::vec2>	   end = ecs::routeEndAt(*world.navigation, usedItem, standingAt, hisLabel, request.agentRadius, at);
-			return end.has_value() ? std::optional(ecs::playFramePoint(*end)) : std::nullopt;
+			return ecs::routeEndAt(*world.navigation, usedItem, request.position, hisLabel, request.agentRadius, target);
 		}
 
 		[[nodiscard]] bool hasVerdict(uint64_t sourceKey, world::WorldPoint target) const {
@@ -1776,7 +1773,7 @@ namespace queries {
 			if (world.navigation == nullptr) {
 				return true;
 			}
-			return joined(point) && world.navigation->discFitsAt(ecs::playFrameMeters(point), request.agentRadius);
+			return joined(point) && world.navigation->discFitsAt(point, request.agentRadius);
 		}
 
 		/// The points `source` drew earlier in the decision for this creature at this spot, when the request is a decision's;
@@ -1898,8 +1895,7 @@ namespace queries {
 			}
 			std::optional<world::WorldPoint> stand = goal.destinationPosition;
 			if (haveMesh) {
-				const std::optional<glm::vec2> pathable = world.navigation->nearestPathablePoint(ecs::playFrameMeters(goal.destinationPosition));
-				stand = pathable.has_value() ? std::optional(ecs::playFramePoint(*pathable)) : std::nullopt;
+				stand = world.navigation->nearestPathablePoint(goal.destinationPosition);
 			}
 			anyCandidate = true;
 			if (stand.has_value()) {
@@ -2221,7 +2217,6 @@ namespace queries {
 		uint64_t					  definitionStamp = 0;
 		bool						  haveMesh = false;
 		geometry::nav::ComponentLabel hisLabel = geometry::nav::kNoComponent;
-		glm::vec2					  standingAt{0.0F, 0.0F}; // the creature in the play frame, for nav
 		CellFrame					  cellFrame;
 		float						  distanceWeight = 0.0F;
 		float						  itemBound = 0.0F;
