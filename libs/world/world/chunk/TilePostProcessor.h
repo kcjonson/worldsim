@@ -36,7 +36,7 @@ class TilePostProcessor {
 		const TerrainPolygonQuery* terrain = nullptr;
 		uint64_t worldSeed = 0;
 		/// The sheet the chunk is laid on, which wraps the tile's owner across its seam.
-		WorldGrid grid = WorldGrid::landingLaid();
+		WorldGrid grid;
 	};
 
 	/// The tile's post-processed surface: Sand on a point bar (never a Water
@@ -48,6 +48,7 @@ class TilePostProcessor {
 		ChunkCoordinate coord;
 		const TerrainPolygonQuery* terrain = nullptr; ///< the chunk's own polygons
 		uint64_t worldSeed = 0;
+		WorldGrid grid; ///< the sheet the chunk is laid on
 	};
 
 	/// Every tile of the chunk to its finalSurface.

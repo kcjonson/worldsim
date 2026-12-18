@@ -7287,8 +7287,7 @@ namespace ecs::test {
 			if (chunk == nullptr) {
 				return 0.0;
 			}
-			const world::TerrainPolygonQuery water(chunk->terrainPolygons());
-			return water.distanceToWaterMm(geometry::quantize(at) - world::playFrameCornerMillimeters(chunk->coordinate())) / 1000.0;
+			return chunk->distanceToWaterMm(ecs::playFramePoint(at), world::TerrainPolygonQuery::kUnbounded) / 1000.0;
 		}
 
 		// With `need` at 20 and no latrine known, the task he takes serves it at a spot drawn on the ground: within 20 m of

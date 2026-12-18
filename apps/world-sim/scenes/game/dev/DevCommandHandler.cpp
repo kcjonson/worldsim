@@ -87,7 +87,6 @@
 
 #include <world/camera/WorldCamera.h>
 #include <world/chunk/ChunkManager.h>
-#include <world/chunk/TerrainPolygonQuery.h>
 #include <world/chunk/TerrainSpeeds.h>
 #include <world/rendering/NightShade.h>
 #include <world/rendering/WallView.h>
@@ -1294,20 +1293,19 @@ namespace world_sim {
 				out << ",\"chunk\":false}";
 				continue;
 			}
-			const geometry::Vec2i64			   mm = world::Frame(chunk->coordinate()).millimeters(worldPoint);
-			const world::ChunkTerrainPolygons& polygons = chunk->terrainPolygons();
-			const world::TerrainPolygonQuery   query(polygons);
-			const double					   toWaterMm = query.distanceToWaterMm(mm, kShoreSearchMm);
+			const double toWaterMm = chunk->distanceToWaterMm(worldPoint, kShoreSearchMm);
 			out << ",\"chunk\":true,\"surface\":\"" << world::surfaceToString(world::drawnSurfaceAt(*chunk, worldPoint))
-				<< "\",\"inWater\":" << flag(query.isInsideWater(mm)) << ",\"toWaterM\":";
+				<< "\",\"inWater\":" << flag(chunk->isInsideWater(worldPoint)) << ",\"toWaterM\":";
 			if (std::isfinite(toWaterMm)) {
 				out << toWaterMm / 1000.0;
 			} else {
 				out << "null";
 			}
 			out << ",\"rings\":[";
-			bool firstRing = true;
-			for (const world::TerrainRing& ring : polygons.rings) {
+			// The rings over the point, each in the chunk's frame.
+			const geometry::Vec2i64 mm = world::Frame(chunk->coordinate()).millimeters(worldPoint);
+			bool					firstRing = true;
+			for (const world::TerrainRing& ring : chunk->terrainPolygons().rings) {
 				if (geometry::pointInPolygon(mm, ring.ring) == geometry::PointInPolygon::Outside) {
 					continue;
 				}
