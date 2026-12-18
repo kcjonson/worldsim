@@ -2,6 +2,7 @@
 
 #include "World.h"
 #include "ColliderEntityIndex.h"
+#include "EntityPosition.h"
 #include "components/Appearance.h"
 #include "components/Packaged.h"
 #include "components/Transform.h"
@@ -12,6 +13,8 @@
 #include <assets/PartsAsset.h>
 
 #include <world/chunk/ChunkCoordinate.h>
+#include <world/coordinates/WorldGrid.h>
+#include <world/coordinates/WorldPoint.h>
 
 #include <glm/common.hpp>
 
@@ -213,17 +216,12 @@ namespace ecs {
 		++revisionCount;
 	}
 
-	PlacedItemIndex::BucketKey PlacedItemIndex::bucketKey(std::int32_t column, std::int32_t row) {
-		return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(column)) << 32) | static_cast<std::uint32_t>(row);
-	}
-
+	// The boxes are play-frame metres until the index holds points (world-coordinates.md 13, step 16); the chunks they
+	// meet come from the grid, which wraps.
 	template <typename Visit> void PlacedItemIndex::eachBucket(glm::vec2 lower, glm::vec2 upper, Visit&& visit) {
-		const world::ChunkCoordinate first = world::worldToChunk({lower.x, lower.y});
-		const world::ChunkCoordinate last = world::worldToChunk({upper.x, upper.y});
-		for (std::int32_t column = first.x; column <= last.x; ++column) {
-			for (std::int32_t row = first.y; row <= last.y; ++row) {
-				visit(bucketKey(column, row));
-			}
+		const world::WorldPoint low = playFramePoint(lower);
+		for (const world::ChunkCoordinate& chunk : world::WorldGrid::active().chunksCovering(low, world::offsetExact(low, playFramePoint(upper)))) {
+			visit(chunk);
 		}
 	}
 

@@ -572,41 +572,32 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		}
 	}
 
-	// Priority 2: Check world entities (static placed assets). Broad-phase the click
-	// chunk plus its 8 neighbors (a large canopy can sit far from its trunk anchor, or
-	// straddle a chunk edge), each queried out to the farthest any template reaches from
-	// its origin (never under the centroid fallback radius); the precise silhouette test
+	// Priority 2: Check world entities (static placed assets). Broad-phase every placed entity
+	// out to the farthest any template reaches from its origin (a large canopy can sit far from
+	// its trunk anchor, or straddle a chunk edge), never under the centroid fallback radius;
+	// the precise silhouette test
 	// then filters the false positives. Every containing entity
 	// is pushed as its own candidate, ordered topmost-first (largest anchorY draws
 	// frontmost) so a same-spot click cycles front to back through the stack.
 	if (placementExecutor != nullptr) {
-		auto&						   assetRegistry = assets::AssetRegistry::Get();
-		const world::ChunkCoordinate cc =
-			world::worldToChunk(world::WorldPosition{worldPos.x, worldPos.y});
+		auto&		assetRegistry = assets::AssetRegistry::Get();
 		const float queryRadius = std::max(assetRegistry.maxReachMeters(), kSelectionRadius);
 
 		std::vector<const assets::PlacedEntity*> hits;
-		for (int dyC = -1; dyC <= 1; ++dyC) {
-			for (int dxC = -1; dxC <= 1; ++dxC) {
-				const auto* spatialIndex = placementExecutor->getChunkIndex(world::ChunkCoordinate{cc.x + dxC, cc.y + dyC});
-				if (spatialIndex == nullptr) {
-					continue;
-				}
-				for (const auto* placedEntity : spatialIndex->queryRadius({worldPos.x, worldPos.y}, queryRadius)) {
-					// Only select entities with capabilities (not grass/decorative)
-					const auto* def = assetRegistry.getDefinition(placedEntity->defName);
-					if (def == nullptr || !def->capabilities.hasAny()) {
-						continue;
-					}
-					if (visibility != nullptr && !visibility->isSeen(placedEntity->position)) {
-						continue;
-					}
-					if (!placedUnderClick(*placedEntity, worldPos, kSelectionRadius)) {
-						continue;
-					}
-					hits.push_back(placedEntity);
-				}
+		for (const assets::PlacementExecutor::PlacedHit& hit : placementExecutor->placedNear(point, queryRadius)) {
+			const assets::PlacedEntity* placedEntity = hit.entity;
+			// Only select entities with capabilities (not grass/decorative)
+			const auto* def = assetRegistry.getDefinition(placedEntity->defName);
+			if (def == nullptr || !def->capabilities.hasAny()) {
+				continue;
 			}
+			if (visibility != nullptr && !visibility->isSeen(placedEntity->position)) {
+				continue;
+			}
+			if (!placedUnderClick(*placedEntity, worldPos, kSelectionRadius)) {
+				continue;
+			}
+			hits.push_back(placedEntity);
 		}
 
 		// stable_sort so entities with equal anchorY keep a deterministic order (matches
@@ -1079,32 +1070,19 @@ const assets::PlacedEntity* SelectionSystem::resolveWorldEntity(const WorldEntit
 	if (placementExecutor == nullptr) {
 		return nullptr;
 	}
-	const world::ChunkCoordinate cc =
-		world::worldToChunk(world::WorldPosition{sel.position.x, sel.position.y});
 	// The stored position is an exact copy of the placed entity's; a millimeter of slop
 	// absorbs any float round-trip. Match on defName too so a same-spot stack of
 	// different assets never cross-resolves.
 	constexpr float kMatchTolMeters = 0.001F;
-	for (int dyC = -1; dyC <= 1; ++dyC) {
-		for (int dxC = -1; dxC <= 1; ++dxC) {
-			const auto* spatialIndex = placementExecutor->getChunkIndex(world::ChunkCoordinate{cc.x + dxC, cc.y + dyC});
-			if (spatialIndex == nullptr) {
-				continue;
-			}
-			for (const auto* pe : spatialIndex->queryRadius({sel.position.x, sel.position.y}, kMatchTolMeters)) {
-				if (pe->defName != sel.defName) {
-					continue;
-				}
-				const float ex = pe->position.x - sel.position.x;
-				const float ey = pe->position.y - sel.position.y;
-				if (ex * ex + ey * ey <= kMatchTolMeters * kMatchTolMeters) {
-					if (indexedIn != nullptr) {
-						*indexedIn = world::ChunkCoordinate{cc.x + dxC, cc.y + dyC};
-					}
-					return pe;
-				}
-			}
+	for (const assets::PlacementExecutor::PlacedHit& hit :
+		 placementExecutor->placedNear(ecs::playFramePoint(glm::vec2{sel.position.x, sel.position.y}), kMatchTolMeters)) {
+		if (hit.entity->defName != sel.defName) {
+			continue;
 		}
+		if (indexedIn != nullptr) {
+			*indexedIn = hit.chunk;
+		}
+		return hit.entity;
 	}
 	return nullptr;
 }

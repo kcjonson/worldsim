@@ -1841,35 +1841,28 @@ namespace {
 		/// the placement index, the one source the navmesh and the renderer read: the renderer bakes
 		/// the sub-regions that lost a static again by itself.
 		void clearLandingArea(glm::vec2 center, float radius) {
-			// Tile/meter are 1:1 (kTileSize == 1), so the spatial-index radius is the meter radius.
-			size_t						 touchedChunks = 0;
-			const world::ChunkCoordinate cMin = world::worldToChunk({center.x - radius, center.y - radius});
-			const world::ChunkCoordinate cMax = world::worldToChunk({center.x + radius, center.y + radius});
-
-			size_t removed = 0;
-			for (int32_t cy = cMin.y; cy <= cMax.y; ++cy) {
-				for (int32_t cx = cMin.x; cx <= cMax.x; ++cx) {
-					const world::ChunkCoordinate		 coord{cx, cy};
-					const auto*							 index = m_placementExecutor->getChunkIndex(coord);
-					if (index == nullptr) {
-						continue;
-					}
-					// Copy out the (defName, position) of in-radius entities first: removeEntity
-					// mutates the index, which would invalidate the queryRadius pointers mid-loop.
-					std::vector<std::pair<std::string, glm::vec2>> victims;
-					for (const auto* e : index->queryRadius(center, radius)) {
-						victims.emplace_back(e->defName, e->position);
-					}
-					for (const auto& [defName, pos] : victims) {
-						if (m_placementExecutor->removeEntity(coord, pos, defName)) {
-							++removed;
-						}
-					}
-					if (!victims.empty()) {
-						++touchedChunks;
-					}
+			// Copy out each in-radius entity first: removeEntity mutates the index, which would
+			// invalidate the query's pointers mid-loop.
+			struct Victim {
+				world::ChunkCoordinate chunk;
+				std::string			   defName;
+				glm::vec2			   position;
+			};
+			std::vector<Victim> victims;
+			for (const assets::PlacementExecutor::PlacedHit& hit : m_placementExecutor->placedNear(ecs::playFramePoint(center), radius)) {
+				victims.push_back({hit.chunk, hit.entity->defName, hit.entity->position});
+			}
+			size_t								 removed = 0;
+			std::vector<world::ChunkCoordinate> touched;
+			for (const Victim& victim : victims) {
+				if (m_placementExecutor->removeEntity(victim.chunk, victim.position, victim.defName)) {
+					++removed;
+				}
+				if (std::find(touched.begin(), touched.end(), victim.chunk) == touched.end()) {
+					touched.push_back(victim.chunk);
 				}
 			}
+			const size_t touchedChunks = touched.size();
 
 			LOG_INFO(
 				Game,

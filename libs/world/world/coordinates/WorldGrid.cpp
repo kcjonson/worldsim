@@ -259,24 +259,68 @@ namespace world {
 	std::vector<WorldCell> WorldGrid::cellsNear(WorldPoint point, float radiusMeters, CellSize cellSize) const {
 		const std::int64_t	   size = cellSize.nanometers();
 		const WorldCell		   center = cell(point, cellSize);
-		const SheetExtent	   bounds = extent(point.sheet());
-		const std::int64_t	   lowestColumn = floorDivide(bounds.lowX, size);
-		const std::int64_t	   endColumn = floorDivide(bounds.highX - 1, size) + 1;
-		const std::int64_t	   lowestRow = floorDivide(bounds.lowY, size);
-		const std::int64_t	   endRow = floorDivide(bounds.highY - 1, size) + 1;
 		std::vector<WorldCell> result;
 		for (const CellStep& step : cellStepsNear(point, radiusMeters, size)) {
-			std::int64_t	   column = center.column + step.columnSteps;
-			const std::int64_t row = center.row + step.rowSteps;
-			if (bounds.wraps) {
-				column = floorModulo(column, endColumn);
-			} else if (column < lowestColumn || column >= endColumn) {
-				continue;
+			if (const std::optional<WorldCell> stepped = steppedCell(center, step, size)) {
+				result.push_back(*stepped);
 			}
-			if (row < lowestRow || row >= endRow) {
-				continue;
+		}
+		return result;
+	}
+
+	std::optional<WorldCell> WorldGrid::steppedCell(WorldCell from, CellStep step, std::int64_t cellNanometers) const {
+		const SheetExtent  bounds = extent(from.sheet);
+		const std::int64_t lowestColumn = floorDivide(bounds.lowX, cellNanometers);
+		const std::int64_t endColumn = floorDivide(bounds.highX - 1, cellNanometers) + 1;
+		const std::int64_t lowestRow = floorDivide(bounds.lowY, cellNanometers);
+		const std::int64_t endRow = floorDivide(bounds.highY - 1, cellNanometers) + 1;
+		std::int64_t	   column = from.column + step.columnSteps;
+		const std::int64_t row = from.row + step.rowSteps;
+		if (bounds.wraps) {
+			column = floorModulo(column, endColumn);
+		} else if (column < lowestColumn || column >= endColumn) {
+			return std::nullopt;
+		}
+		if (row < lowestRow || row >= endRow) {
+			return std::nullopt;
+		}
+		return WorldCell{.sheet = from.sheet, .column = column, .row = row};
+	}
+
+	WorldGrid::CellSpan WorldGrid::cellSpanCovering(WorldPoint low, glm::dvec2 sizeMeters, std::int64_t cellNanometers) const {
+		if (!(sizeMeters.x >= 0.0 && sizeMeters.y >= 0.0)) {
+			return {};
+		}
+		const std::int64_t sizeX = fromMeters(sizeMeters.x);
+		const std::int64_t sizeY = fromMeters(sizeMeters.y);
+		assert(sizeX <= frameReachNanometers() && sizeY <= frameReachNanometers() && "a box wider than a frame's reach");
+
+		const WorldPoint::Nanometers place = low.nanometers();
+		return {
+			.lastColumnStep = floorDivide(floorModulo(place.x, cellNanometers) + sizeX, cellNanometers),
+			.lastRowStep = floorDivide(floorModulo(place.y, cellNanometers) + sizeY, cellNanometers),
+		};
+	}
+
+	std::vector<WorldCell> WorldGrid::cellsCovering(WorldPoint low, glm::dvec2 sizeMeters, CellSize cellSize) const {
+		std::vector<WorldCell> result;
+		eachCellCovering(low, sizeMeters, cellSize, [&result](WorldCell cell) {
+			result.push_back(cell);
+			return true;
+		});
+		return result;
+	}
+
+	std::vector<ChunkCoordinate> WorldGrid::chunksCovering(WorldPoint low, glm::dvec2 sizeMeters) const {
+		const ChunkCoordinate		 first = low.chunk();
+		const CellSpan				 span = cellSpanCovering(low, sizeMeters, kPerChunk);
+		std::vector<ChunkCoordinate> result;
+		for (std::int64_t row = 0; row <= span.lastRowStep; ++row) {
+			for (std::int64_t column = 0; column <= span.lastColumnStep; ++column) {
+				if (const std::optional<ChunkCoordinate> chunk = neighbor(first, static_cast<std::int32_t>(column), static_cast<std::int32_t>(row))) {
+					result.push_back(*chunk);
+				}
 			}
-			result.push_back({.sheet = center.sheet, .column = column, .row = row});
 		}
 		return result;
 	}

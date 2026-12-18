@@ -44,7 +44,7 @@ namespace ecs {
 	) {
 		using State = ActionSystem::SourceState;
 		using Take = ActionSystem::SourceTake;
-		const auto	coord = world::worldToChunk({at.x, at.y});
+		const auto	coord = playFramePoint(at).chunk();
 		const auto* index = placement.getChunkIndex(coord);
 		const bool	placed = index != nullptr && index->contains(at, defName);
 

@@ -398,7 +398,7 @@ TEST_F(NavPlacedObstacleTest, RectEntity_EmitsPaddedQuad) {
 	obstacle.setCollision(0, {.type = CollisionShapeType::Rect, .halfExtentsMeters = {0.1F, 0.1F}});
 	reg.registerTestDefinition(obstacle);
 
-	SpatialIndex index(4.0F);
+	SpatialIndex index;
 	PlacedEntity e;
 	e.defName = "Test_NavObstacle";
 	e.position = {10.0F, 20.0F};
@@ -440,7 +440,7 @@ TEST_F(NavPlacedObstacleTest, RectEntity_RotationProducesOrientedQuad) {
 	obstacle.setCollision(0, {.type = CollisionShapeType::Rect, .halfExtentsMeters = {0.5F, 0.2F}}); // non-square so rotation is visible
 	reg.registerTestDefinition(obstacle);
 
-	SpatialIndex index(4.0F);
+	SpatialIndex index;
 	PlacedEntity e;
 	e.defName  = "Test_NavRotObstacle";
 	e.position = {10.0F, 20.0F};
@@ -497,7 +497,7 @@ TEST_F(NavPlacedObstacleTest, NoCollision_EmitsNothing) {
 	// collision defaults to None.
 	reg.registerTestDefinition(noCollision);
 
-	SpatialIndex index(4.0F);
+	SpatialIndex index;
 	PlacedEntity e;
 	e.defName = "Test_NavNoCollision";
 	e.position = {5.0F, 5.0F};

@@ -2308,7 +2308,7 @@ TEST_F(NavigationSystemTest, FelledBacklogDoesntHoldBackAdds) {
 	// The new limit's obstacles go in ahead of its ground, hanging over unmeshed ground.
 	auto gathered = [&](const std::vector<glm::vec2>& obstacles) {
 		return static_cast<std::size_t>(std::count_if(obstacles.begin(), obstacles.end(), [&](glm::vec2 t) {
-			return sys.placedObstacleInNavMesh(world::worldToChunk({t.x, t.y}), PlacedEntity{.defName = "Test_NavLostObstacle", .position = t});
+			return sys.placedObstacleInNavMesh(PlacedEntity{.defName = "Test_NavLostObstacle", .position = t});
 		}));
 	};
 	step(world, sys);
@@ -4504,8 +4504,7 @@ TEST_F(NavigationSystemTest, FelledWhileItsLimitWaitsNeverEnters) {
 	EXPECT_TRUE(sys.inSimArea(past[waiting])) << "the waiting limit went in";
 	EXPECT_EQ(sys.navQueryStats().navPatches, 1U) << "its limit, and no removal";
 	EXPECT_TRUE(meshClear(sys, obstacles[waiting])) << "the felled obstacle entered";
-	EXPECT_FALSE(sys.placedObstacleInNavMesh(world::worldToChunk({obstacles[waiting].x, obstacles[waiting].y}),
-											 PlacedEntity{.defName = "Test_NavWaitFellObstacle", .position = obstacles[waiting]}));
+	EXPECT_FALSE(sys.placedObstacleInNavMesh(PlacedEntity{.defName = "Test_NavWaitFellObstacle", .position = obstacles[waiting]}));
 	EXPECT_TRUE(obstacleMeshed(sys, obstacles[1 - waiting])) << "the other stays";
 	EXPECT_FALSE(sys.isBuilding());
 }

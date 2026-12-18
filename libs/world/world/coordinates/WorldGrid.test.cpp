@@ -184,6 +184,32 @@ TEST_F(SmallSheetTest, CellsNearWrapAcrossTheSeam) {
 	EXPECT_TRUE(std::find(cells.begin(), cells.end(), WorldCell{Sheet::Main, 0, 0}) != cells.end());
 }
 
+TEST_F(SmallSheetTest, BoxCoveringWalksColumnsFromTheLowCornerAcrossTheSeam) {
+	const CellSize				 sixteenMeters = *CellSize::fromMillimeters(16'000);
+	const std::int64_t			 cellsAround = static_cast<std::int64_t>(kSmallWidthMeters / 16.0);
+	const std::vector<WorldCell> cells = WorldGrid::active().cellsCovering(at(-17.0, -1.0), glm::dvec2(17.0, 16.0), sixteenMeters);
+	// Both edges count: x from -17 to 0 touches three columns, y from -1 to 15 two rows; columns outer, from the low corner's.
+	const std::vector<WorldCell> expected{
+		{Sheet::Main, cellsAround - 2, -1}, {Sheet::Main, cellsAround - 2, 0}, {Sheet::Main, cellsAround - 1, -1},
+		{Sheet::Main, cellsAround - 1, 0},	{Sheet::Main, 0, -1},			   {Sheet::Main, 0, 0},
+	};
+	EXPECT_EQ(cells, expected);
+	EXPECT_TRUE(WorldGrid::active().cellsCovering(at(0.0, 0.0), glm::dvec2(-1.0, 4.0), sixteenMeters).empty());
+}
+
+TEST_F(SmallSheetTest, BoxCoveringChunksGoRowByRowAndStopAtTheEdge) {
+	const std::vector<ChunkCoordinate> chunks = WorldGrid::active().chunksCovering(at(-1.0, -1.0), glm::dvec2(513.0, 1.0));
+	const std::vector<ChunkCoordinate> expected{
+		{test::kSmallSheetColumns - 1, -1}, {0, -1}, {1, -1}, {test::kSmallSheetColumns - 1, 0}, {0, 0}, {1, 0},
+	};
+	EXPECT_EQ(chunks, expected);
+
+	const double						 northEdge = test::kSmallSheetRows * kChunkMeters;
+	const std::vector<ChunkCoordinate> atEdge = WorldGrid::active().chunksCovering(at(10.0, northEdge - 10.0), glm::dvec2(1.0, 100.0));
+	ASSERT_EQ(atEdge.size(), 1U);
+	EXPECT_EQ(atEdge.front().y, test::kSmallSheetRows - 1);
+}
+
 TEST_F(SmallSheetTest, LeavesAndTheEdgeClampAtTheLastRow) {
 	const double	 northEdge = test::kSmallSheetRows * kChunkMeters;
 	const WorldPoint nearEdge = at(100.0, northEdge - 1.0);

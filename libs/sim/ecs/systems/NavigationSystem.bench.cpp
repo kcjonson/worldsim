@@ -1631,7 +1631,7 @@ namespace {
 						ctx.landSurface = [&land, &data](glm::vec2 pos) {
 							return world::evaluateSurfaceField(land, world::tilePointOf(pos.x, pos.y), data.landParams).surface;
 						};
-						assets::AsyncChunkPlacementResult result = placement.computeChunkEntities(ctx, &placement);
+						assets::AsyncChunkPlacementResult result = placement.computeChunkEntities(ctx);
 
 						const glm::vec2 origin{static_cast<float>(coord.x) * 512.0F, static_cast<float>(coord.y) * 512.0F};
 						Counted			c;
