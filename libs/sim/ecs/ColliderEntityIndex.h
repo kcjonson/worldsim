@@ -16,6 +16,7 @@
 #include "EntityID.h"
 
 #include <assets/placement/SpatialIndex.h>
+#include <world/coordinates/WorldPoint.h>
 
 #include <glm/vec2.hpp>
 
@@ -60,9 +61,10 @@ namespace ecs {
 		[[nodiscard]] Changes refresh(World& world, const assets::AssetRegistry& registry);
 
 		[[nodiscard]] const Entry* find(EntityID entity) const;
-		// The entries whose position lies in the box, in entity order, appended to `out`. A linear walk:
-		// the index holds what spawning creates, a handful against the placement executor's thousands.
-		void					  queryRect(glm::vec2 lower, glm::vec2 upper, std::vector<const Entry*>& out) const;
+		// The entries whose point lies in the box with low corner `low` and `size` metres east and north, edges
+		// included, in entity order, appended to `out`. A linear walk: the index holds what spawning creates, a
+		// handful against the placement executor's thousands.
+		void					  queryBox(world::WorldPoint low, glm::vec2 size, std::vector<const Entry*>& out) const;
 		[[nodiscard]] std::size_t size() const { return entries.size(); }
 		/// Moves on every refresh that changed anything, so a reader deriving from the entries re-reads them only then.
 		[[nodiscard]] std::uint64_t revision() const { return revisionCount; }

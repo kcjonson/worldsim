@@ -134,10 +134,10 @@ namespace ecs {
 		return it != entries.end() ? &it->second : nullptr;
 	}
 
-	void ColliderEntityIndex::queryRect(glm::vec2 lower, glm::vec2 upper, std::vector<const Entry*>& out) const {
+	void ColliderEntityIndex::queryBox(world::WorldPoint low, glm::vec2 size, std::vector<const Entry*>& out) const {
 		for (const auto& held : entries) {
-			const glm::vec2 at = held.second.placed.position;
-			if (at.x >= lower.x && at.x <= upper.x && at.y >= lower.y && at.y <= upper.y) {
+			const glm::vec2 at = world::offset(low, held.second.placed.point());
+			if (at.x >= 0.0F && at.x <= size.x && at.y >= 0.0F && at.y <= size.y) {
 				out.push_back(&held.second);
 			}
 		}

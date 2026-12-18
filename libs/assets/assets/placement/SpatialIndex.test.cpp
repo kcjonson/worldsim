@@ -199,7 +199,7 @@ TEST(SpatialIndexTests, HasNearbyGroupReturnsFalseWhenNoMember) {
 // ============================================================================
 
 TEST(SpatialIndexTests, CustomCellSize) {
-	SpatialIndex index(10.0F); // 10-tile cells
+	SpatialIndex index(*world::CellSize::fromMillimeters(8'000));
 	index.insert({"Tree", {5.0F, 5.0F}});
 	index.insert({"Flower", {15.0F, 5.0F}});
 

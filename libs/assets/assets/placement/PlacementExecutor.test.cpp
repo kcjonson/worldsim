@@ -26,25 +26,6 @@ using namespace assets;
 // Test Fixtures and Helpers
 // ============================================================================
 
-/// Mock adjacent chunk provider for cross-chunk tests
-class MockAdjacentProvider : public IAdjacentChunkProvider {
-  public:
-	void setChunkIndex(world::ChunkCoordinate coord, const SpatialIndex* index) {
-		m_indices[coord] = index;
-	}
-
-	const SpatialIndex* getChunkIndex(world::ChunkCoordinate coord) const override {
-		auto it = m_indices.find(coord);
-		if (it != m_indices.end()) {
-			return it->second;
-		}
-		return nullptr;
-	}
-
-  private:
-	std::unordered_map<world::ChunkCoordinate, const SpatialIndex*> m_indices;
-};
-
 /// Create a simple chunk placement context for testing
 ChunkPlacementContext createTestContext(world::ChunkCoordinate coord,
 										uint64_t seed,
@@ -209,32 +190,6 @@ TEST(PlacementExecutorTests, UnloadChunkRemovesIndex) {
 	executor.unloadChunk({5, 5});
 
 	EXPECT_EQ(executor.getChunkIndex({5, 5}), nullptr);
-}
-
-// ============================================================================
-// Adjacent Chunk Provider Tests
-// ============================================================================
-
-TEST(PlacementExecutorTests, ProcessChunkWithAdjacentProvider) {
-	auto& registry = AssetRegistry::Get();
-	registry.clear();
-
-	PlacementExecutor executor(registry);
-	executor.initialize();
-
-	// Set up adjacent chunk index
-	SpatialIndex adjacentIndex;
-	adjacentIndex.insert({"TestEntity", {-10.0F, 10.0F}});
-
-	MockAdjacentProvider provider;
-	provider.setChunkIndex({-1, 0}, &adjacentIndex);
-
-	auto ctx = createTestContext({0, 0}, 12345);
-	auto result = executor.processChunk(ctx, &provider);
-
-	// Should not crash and return valid result
-	EXPECT_EQ(result.coord.x, 0);
-	EXPECT_EQ(result.coord.y, 0);
 }
 
 // ============================================================================

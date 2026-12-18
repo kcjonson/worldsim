@@ -135,7 +135,7 @@ namespace assets {
 				};
 
 				ChunkTaskResult result;
-				result.placement = executor->computeChunkEntities(ctx, executor);
+				result.placement = executor->computeChunkEntities(ctx);
 
 				// Bake the entity meshes here on the worker: the entity list is
 				// task-local and AssetRegistry::getTemplate is thread-safe, so the
