@@ -329,6 +329,12 @@ namespace construction {
 						trace.add(std::llround(static_cast<double>(builderSpotSlack(spots, index)) * 1.0e6));
 						trace.add(standServesBuilderSpot(spots, index, spots[index] + glm::vec2{0.3F, -0.2F}, &foundation.ring, constraints.builderSpotMinSpacingMeters));
 					}
+					// A lone spot is judged against the outline instead.
+					const std::vector<world::WorldPoint> lone = builderSpots(foundation.ring, 1, 0.5F);
+					trace.builderSpots += lone.size();
+					for (const glm::vec2 step : {glm::vec2{0.0F, 0.0F}, glm::vec2{3.0F, 0.0F}, glm::vec2{0.0F, -6.0F}, glm::vec2{-40.0F, 0.0F}}) {
+						trace.add(standServesBuilderSpot(lone, 0, lone.front() + step, &foundation.ring, constraints.builderSpotMinSpacingMeters));
+					}
 				}
 				for (const FloorRemoval& removal : store.removals()) {
 					if (mine(removal.piece.front())) {
@@ -397,7 +403,7 @@ namespace construction {
 		// The build did what it is here for.
 		EXPECT_GE(base.seamClosures, 1U) << "no wall closed the seam";
 		EXPECT_EQ(base.rooms, 3U) << "the rooms didn't form";
-		EXPECT_EQ(base.builderSpots, 12U) << "each floor has its spots";
+		EXPECT_EQ(base.builderSpots, 15U) << "each floor has its spots";
 		EXPECT_GE(base.oneSidedWalls, 1U) << "no wall closes a room";
 		EXPECT_GE(base.shutIn, 1U) << "no wall shuts anyone in";
 

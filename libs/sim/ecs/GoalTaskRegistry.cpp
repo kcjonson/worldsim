@@ -73,10 +73,13 @@ namespace ecs {
 		if (footprintRing.empty()) {
 			return;
 		}
-		frame = construction::ringFrame(footprintRing);
-		millimeters = frame.millimeters(footprintRing);
-		geometry::ensureCounterClockwise(millimeters);
-		ring = frame.ring(millimeters);
+		// Wound counter-clockwise first, so the frame is anchored at the stored ring's first vertex.
+		ring = footprintRing;
+		if (geometry::windingOrder(construction::ringFrame(ring).millimeters(ring)) == geometry::Winding::Clockwise) {
+			std::ranges::reverse(ring);
+		}
+		frame = construction::ringFrame(ring);
+		millimeters = frame.millimeters(ring);
 		lowest = millimeters.front();
 		highest = millimeters.front();
 		for (const geometry::Vec2i64& corner : millimeters) {
@@ -185,6 +188,7 @@ namespace ecs {
 		if (millimeters.size() < 3 || !frame.reaches(at)) {
 			return false;
 		}
+		// Rounded up: a box a millimetre too wide only costs a polygon test.
 		const auto				reachMm = static_cast<std::int64_t>(std::ceil(nav::placedObstacleReachMeters(registry) * 1000.0F));
 		const geometry::Vec2i64 place = frame.millimeters(at);
 		if (place.x < lowest.x - reachMm || place.x > highest.x + reachMm || place.y < lowest.y - reachMm || place.y > highest.y + reachMm) {
