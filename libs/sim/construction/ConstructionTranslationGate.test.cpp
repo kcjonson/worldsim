@@ -72,7 +72,7 @@ namespace construction {
 			std::size_t				  shutIn = 0;
 
 			void add(std::int64_t value) { values.push_back(value); }
-			void add(bool value) { add(static_cast<std::int64_t>(value)); }
+			void addFlag(bool value) { add(static_cast<std::int64_t>(value)); }
 			// A point to the nanometre, measured from `frame`'s origin: what a task holds is not on the millimetre lattice.
 			void add(const world::Frame& frame, const world::WorldPoint& point) {
 				const glm::dvec2 meters = world::offsetExact(frame.point(Vec2i64{0, 0}), point);
@@ -313,7 +313,7 @@ namespace construction {
 					 trace.add(frame, bounds.interiorPoint());
 					 for (const Vec2i64& probe : {turned(-1000, 2000), turned(kSide * 0.9, kSide * 0.1), turned(kSide * 0.5, kSide * 0.5), turned(-kSide * 0.5, kSide + 300)}) {
 						 const world::WorldPoint at = frame.point(probe);
-						 trace.add(bounds.contains(at));
+						 trace.addFlag(bounds.contains(at));
 						 trace.add(frame, bounds.nearestOutside(at, 0.5F));
 					 }
 				};
@@ -327,13 +327,13 @@ namespace construction {
 					for (std::size_t index = 0; index < spots.size(); ++index) {
 						trace.add(frame, spots[index]);
 						trace.add(std::llround(static_cast<double>(builderSpotSlack(spots, index)) * 1.0e6));
-						trace.add(standServesBuilderSpot(spots, index, spots[index] + glm::vec2{0.3F, -0.2F}, &foundation.ring, constraints.builderSpotMinSpacingMeters));
+						trace.addFlag(standServesBuilderSpot(spots, index, spots[index] + glm::vec2{0.3F, -0.2F}, &foundation.ring, constraints.builderSpotMinSpacingMeters));
 					}
 					// A lone spot is judged against the outline instead.
 					const std::vector<world::WorldPoint> lone = builderSpots(foundation.ring, 1, 0.5F);
 					trace.builderSpots += lone.size();
 					for (const glm::vec2 step : {glm::vec2{0.0F, 0.0F}, glm::vec2{3.0F, 0.0F}, glm::vec2{0.0F, -6.0F}, glm::vec2{-40.0F, 0.0F}}) {
-						trace.add(standServesBuilderSpot(lone, 0, lone.front() + step, &foundation.ring, constraints.builderSpotMinSpacingMeters));
+						trace.addFlag(standServesBuilderSpot(lone, 0, lone.front() + step, &foundation.ring, constraints.builderSpotMinSpacingMeters));
 					}
 				}
 				for (const FloorRemoval& removal : store.removals()) {
@@ -354,15 +354,15 @@ namespace construction {
 						trace.add(std::llround(static_cast<double>(stand.halfLengthMeters) * 1.0e6));
 						for (const world::WorldPoint& point : stand.standPoints(0.3F)) {
 							trace.add(frame, point);
-							trace.add(stand.onSide(point));
-							trace.add(stand.shutIn(point));
-							trace.add(stand.serves(point, stand.standPoint(0.3F), 0.3F));
+							trace.addFlag(stand.onSide(point));
+							trace.addFlag(stand.shutIn(point));
+							trace.addFlag(stand.serves(point, stand.standPoint(0.3F), 0.3F));
 						}
 					}
 					for (const Vec2i64& probe : {turned(-kSide * 0.25, kSide * 0.5), turned(-kSide * 0.75, kSide * 0.5), turned(kSide * 0.5, kSide * 0.5), turned(0, -2000)}) {
 						const bool shut = closure.shutsIn(frame.point(probe));
 						trace.shutIn += shut ? 1 : 0;
-						trace.add(shut);
+						trace.addFlag(shut);
 					}
 				}
 
