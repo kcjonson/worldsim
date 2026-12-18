@@ -7,6 +7,8 @@
 #include <core/IntegerDivision.h>
 #include <core/Vec2i64.h>
 
+#include <optional>
+
 namespace world {
 
 Surface TilePostProcessor::finalSurface(const FinalSurfaceArgs& args) {
@@ -34,11 +36,15 @@ Surface TilePostProcessor::finalSurface(const FinalSurfaceArgs& args) {
 		// chunk that evaluates the tile rolls the same number.
 		const int64_t	stepsX = geometry::floorDiv(args.tileX, kChunkSize);
 		const int64_t	stepsY = geometry::floorDiv(args.tileY, kChunkSize);
-		ChunkCoordinate owner(args.chunk.x + static_cast<int32_t>(stepsX), args.chunk.y + static_cast<int32_t>(stepsY));
-		owner.sheet		  = args.chunk.sheet;
+		// The owner wrapped across a seam, so both sides roll the tile alike; a tile past the sheet's edge has none.
+		const std::optional<ChunkCoordinate> owner =
+			args.grid.neighbor(args.chunk, static_cast<int32_t>(stepsX), static_cast<int32_t>(stepsY));
+		if (!owner) {
+			return raw;
+		}
 		const auto localX = static_cast<uint16_t>(args.tileX - stepsX * kChunkSize);
 		const auto localY = static_cast<uint16_t>(args.tileY - stepsY * kChunkSize);
-		const uint32_t hash = Chunk::tileHash(owner, localX, localY, args.worldSeed ^ kMudSalt);
+		const uint32_t hash = Chunk::tileHash(*owner, localX, localY, args.worldSeed ^ kMudSalt);
 		const double roll = static_cast<double>(hash) / 4294967296.0;
 		return roll < band.probability ? Surface::Mud : raw;
 	}

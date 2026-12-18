@@ -6,6 +6,8 @@
 
 #include "world/coordinates/Sheet.h"
 
+#include <core/Vec2i64.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -111,6 +113,15 @@ struct ChunkCoordinate {
 		return std::max(std::abs(x - other.x), std::abs(y - other.y));
 	}
 };
+
+/// The chunk's south-west corner in landing millimetres (the play frame, world-coordinates.md
+/// 13): what TerrainPolygonBuilder::inChunkFrame takes off a built set, what a reader still in
+/// the play frame takes off its point to read a chunk's stored set, and where nav's chunk
+/// boxes start. Exact.
+[[nodiscard]] inline geometry::Vec2i64 playFrameCornerMillimeters(ChunkCoordinate coord) {
+	constexpr int64_t kChunkMm = static_cast<int64_t>(kChunkSize) * 1000;
+	return {static_cast<int64_t>(coord.x) * kChunkMm, static_cast<int64_t>(coord.y) * kChunkMm};
+}
 
 /// Convert world position to chunk coordinate
 [[nodiscard]] inline ChunkCoordinate worldToChunk(const WorldPosition& pos) {

@@ -2,14 +2,19 @@
 
 #include "world/chunk/ChunkManager.h"
 #include "world/chunk/RenderTiles.h"
-#include "world/chunk/TerrainPolygonQuery.h"
 #include "world/coordinates/Frame.h"
 
 namespace world {
 
-	Surface drawnSurfaceAt(const Chunk& chunk, cedar::Vec2 meters) {
+	Surface drawnSurfaceAt(const Chunk& chunk, WorldPoint point) {
+		// The render tiles are numbered by the chunk's whole tiles from the landing: the point's metres in the chunk
+		// find its tile there, and the chunk's corner tile is added in integers.
+		const glm::dvec2 inChunk = Frame(chunk.coordinate()).metersExact(point);
+		TilePoint		 at = tilePointOf(inChunk.x, inChunk.y);
+		at.x += static_cast<int64_t>(chunk.coordinate().x) * kChunkSize;
+		at.y += static_cast<int64_t>(chunk.coordinate().y) * kChunkSize;
 		const SurfaceFieldParams params = SurfaceFieldTunables::get().params(chunk.worldSeed());
-		return evaluateSurfaceField(chunk.renderTiles(), tilePointOf(meters.x, meters.y), params).surface;
+		return evaluateSurfaceField(chunk.renderTiles(), at, params).surface;
 	}
 
 	TerrainSpeeds::TerrainSpeeds(const ChunkManager& chunks, SurfaceSpeedModifiers landModifiers, float wadingModifier)
@@ -20,12 +25,10 @@ namespace world {
 		if (chunk == nullptr || !chunk->isReady()) {
 			return 1.0F;
 		}
-		if (TerrainPolygonQuery(chunk->terrainPolygons()).isInsideWater(Frame(chunk->coordinate()).millimeters(point))) {
+		if (chunk->isInsideWater(point)) {
 			return wadingModifier;
 		}
-		// The render tiles are addressed by play-frame tile until the chunk comes off it (world-coordinates.md 13,
-		// steps 13 and 16).
-		return landModifiers[static_cast<std::size_t>(drawnSurfaceAt(*chunk, offset(WorldPoint{}, point)))];
+		return landModifiers[static_cast<std::size_t>(drawnSurfaceAt(*chunk, point))];
 	}
 
 } // namespace world

@@ -792,14 +792,20 @@ TEST(TerrainPolygonSeamsTest, RealRiverBorderTilesPostProcessTheSameFromEitherCh
 				const TerrainPolygonQuery  ownerQuery(ownerPolygons);
 				const TerrainPolygonQuery  readerQuery(readerPolygons);
 				const ApronField&		  apron = aprons.at({rc.x, rc.y});
+				// The reader asks as Chunk::computeRenderData does: its own stored rings, the tile in its own frame.
+				const TerrainPolygonQuery readerStored(reader->terrainPolygons());
 				for (const auto& [tx, ty] : tilesInApronOf(oc, rc)) {
 					const auto	  lx		= static_cast<uint16_t>(tx - static_cast<int64_t>(oc.x) * kChunkSize);
 					const auto	  ly		= static_cast<uint16_t>(ty - static_cast<int64_t>(oc.y) * kChunkSize);
 					const auto	  ex		= static_cast<int32_t>(tx - (static_cast<int64_t>(rc.x) * kChunkSize - kApronTiles));
 					const auto	  ey		= static_cast<int32_t>(ty - (static_cast<int64_t>(rc.y) * kChunkSize - kApronTiles));
-					const Surface fromApron = TilePostProcessor::finalSurface(
-						{.raw = apron.tileAt(ex, ey).surface, .tileX = tx, .tileY = ty, .terrain = &readerQuery, .worldSeed = real.worldSeed}
-					);
+					const Surface fromApron = TilePostProcessor::finalSurface({.raw = apron.tileAt(ex, ey).surface,
+																			   .chunk = rc,
+																			   .tileX = Chunk::apronTileInChunkFrame(ex),
+																			   .tileY = Chunk::apronTileInChunkFrame(ey),
+																			   .terrain = &readerStored,
+																			   .worldSeed = real.worldSeed,
+																			   .grid = reader->worldGrid()});
 					expectSameSurface(tx, ty, owner->getTile(lx, ly).surface, ownerQuery, fromApron, readerQuery,
 									  "real " + name(oc) + " read by " + name(rc), tally);
 				}

@@ -25,10 +25,9 @@
 
 #include <construction/BuilderSpots.h>
 
+#include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/chunk/ChunkManager.h>
-#include <world/chunk/TerrainPolygonQuery.h>
-#include <world/coordinates/Frame.h>
 
 #include <core/Vec2i64.h>
 
@@ -807,10 +806,8 @@ namespace queries {
 			if (chunk == nullptr || !chunk->isReady()) {
 				return false;
 			}
-			const double					 withinMm = static_cast<double>(evaluator.library.factTuning[fact::kOnShore]) * 1000.0;
-			const world::TerrainPolygonQuery water(chunk->terrainPolygons());
-			const geometry::Vec2i64			 inChunk = world::Frame(chunk->coordinate()).millimeters(at);
-			return onShoreAtDistance(water.distanceToWaterMm(inChunk, withinMm), evaluator.library.factTuning[fact::kOnShore]);
+			const double withinMm = static_cast<double>(evaluator.library.factTuning[fact::kOnShore]) * 1000.0;
+			return onShoreAtDistance(chunk->distanceToWaterMm(at, withinMm), evaluator.library.factTuning[fact::kOnShore]);
 		}
 
 		/// How close the nearest remembered thing with `capability` is to `point`: 1 - d / r for the nearest at distance d

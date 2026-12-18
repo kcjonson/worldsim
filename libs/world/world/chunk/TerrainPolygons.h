@@ -24,14 +24,6 @@
 
 namespace world {
 
-/// The chunk's south-west corner in landing millimetres (the play frame, world-coordinates.md
-/// 13): what TerrainPolygonBuilder::inChunkFrame takes off a built set, and what a reader still
-/// in the play frame takes off its point to read a chunk's stored set. Exact.
-[[nodiscard]] inline geometry::Vec2i64 playFrameCornerMillimeters(ChunkCoordinate coord) {
-	constexpr int64_t kChunkMm = static_cast<int64_t>(kChunkSize) * 1000;
-	return {static_cast<int64_t>(coord.x) * kChunkMm, static_cast<int64_t>(coord.y) * kChunkMm};
-}
-
 /// What kind of ring this is: the softened biome waterline, a stroked river
 /// channel, or a pond rim (D2).
 enum class TerrainRingKind : uint8_t { Waterline, Channel, Pond };

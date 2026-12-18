@@ -11,6 +11,7 @@
 // (D14; see docs/technical/organic-terrain/terrain-polygons-architecture.md D11).
 
 #include "world/chunk/ChunkCoordinate.h"
+#include "world/coordinates/WorldGrid.h"
 
 #include <array>
 #include <cstdint>
@@ -34,6 +35,8 @@ class TilePostProcessor {
 		int64_t tileY = 0;
 		const TerrainPolygonQuery* terrain = nullptr;
 		uint64_t worldSeed = 0;
+		/// The sheet the chunk is laid on, which wraps the tile's owner across its seam.
+		WorldGrid grid = WorldGrid::landingLaid();
 	};
 
 	/// The tile's post-processed surface: Sand on a point bar (never a Water
