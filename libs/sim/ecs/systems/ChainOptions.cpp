@@ -1356,7 +1356,7 @@ namespace ecs {
 		const GoalTask*	   goal = GoalTaskRegistry::Get().getGoal(task.chain.goal.goalId);
 		const ChainTarget& source = task.chain.source;
 		return goal == nullptr || !goal->clearFootprint.has_value() ||
-			   !goal->clearFootprint->blockedBy(m_registry, source.defNameId, playFrameMeters(source.position));
+			   !goal->clearFootprint->blockedBy(m_registry, source.defNameId, source.position);
 	}
 
 	bool AIDecisionSystem::runsGathering(const Task& task) const {

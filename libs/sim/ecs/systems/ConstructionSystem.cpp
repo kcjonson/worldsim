@@ -6,6 +6,8 @@
 #include "../GoalTaskRegistry.h"
 #include "../StorageChanges.h"
 #include "../EntityPosition.h"
+#include <construction/StructureFrame.h>
+#include "../components/Location.h"
 #include "../World.h"
 #include "../WorldSource.h"
 #include "../components/Appearance.h"
@@ -34,6 +36,21 @@
 #include <optional>
 
 namespace ecs {
+
+	namespace {
+		// A site's box widened by `reach` on every side, in play-frame metres, as the placement indexes are queried
+		// until placed things hold points (world coordinates step 16).
+		struct PlayFrameBox {
+			glm::vec2 low;
+			glm::vec2 high;
+		};
+		PlayFrameBox playFrameBoxOf(const FootprintBounds& site, float reach) {
+			return {
+				playFrameMeters(site.frame.point(site.lowest)) - glm::vec2{reach, reach},
+				playFrameMeters(site.frame.point(site.highest)) + glm::vec2{reach, reach}
+			};
+		}
+	} // namespace
 
 	ConstructionDecision decideConstructionPhase(const StructureBlueprint& blueprint, bool footprintClear, bool materialsComplete) {
 		ConstructionDecision decision;
@@ -224,7 +241,7 @@ namespace ecs {
 		// Headless (no topology wired) there is no part to clear, as there is no footprint to bare.
 		const auto* removal = m_constructionWorld != nullptr ? m_constructionWorld->getRemoval(structure.graphId) : nullptr;
 		if (removal != nullptr) {
-			partsOpeningForRemoval.emplace_back(playFrameMillimeters(removal->piece));
+			partsOpeningForRemoval.emplace_back(removal->piece);
 		}
 	}
 
@@ -242,15 +259,15 @@ namespace ecs {
 			return;
 		}
 		struct Standing {
-			std::string defName;
-			glm::vec2	position;
+			std::string		  defName;
+			glm::vec2		  position;
+			world::WorldPoint point;
 		};
 		const auto&			  assetRegistry = assets::AssetRegistry::Get();
 		const float			  reach = nav::placedObstacleReachMeters(assetRegistry);
 		std::vector<Standing> standing;
 		for (const FootprintBounds& site : m_sitesEnteringConstruction) {
-			const glm::vec2				 low = site.min - glm::vec2{reach, reach};
-			const glm::vec2				 high = site.max + glm::vec2{reach, reach};
+			const auto [low, high] = playFrameBoxOf(site, reach);
 			const world::ChunkCoordinate first = world::worldToChunk({low.x, low.y});
 			const world::ChunkCoordinate last = world::worldToChunk({high.x, high.y});
 			for (int32_t cy = first.y; cy <= last.y; ++cy) {
@@ -264,7 +281,7 @@ namespace ecs {
 					standing.clear();
 					for (const auto* placed : chunkIndex->queryRect(low.x, low.y, high.x, high.y)) {
 						if (site.overlappedBy(assetRegistry, *placed)) {
-							standing.push_back({placed->defName, placed->position});
+							standing.push_back({placed->defName, placed->position, placed->point()});
 						}
 					}
 					for (const Standing& gone : standing) {
@@ -275,7 +292,7 @@ namespace ecs {
 						}
 						m_placementExecutor->removeEntity(coord, gone.position, gone.defName);
 						if (carried) {
-							const glm::vec2 to = site.nearestOutside(gone.position, kPileMoveMargin);
+							const glm::vec2 to = playFrameMeters(site.nearestOutside(gone.point, kPileMoveMargin));
 							m_onDropResource(gone.defName, to.x, to.y, def->capabilities.carryable->quantity, gone.position);
 						}
 					}
@@ -297,11 +314,11 @@ namespace ecs {
 			glm::vec2	from;
 		};
 		std::vector<Moved> moved;
-		for (auto [pile, stack, position, appearance] : world->view<ResourceStack, Position, Appearance>()) {
+		for (auto [pile, stack, position, location, appearance] : world->view<ResourceStack, Position, Location, Appearance>()) {
 			for (const FootprintBounds& site : sites) {
-				if (stack.quantity > 0 && site.contains(position.value)) {
+				if (stack.quantity > 0 && site.contains(location.point)) {
 					moved.push_back(
-						{pile, appearance.defName, stack.quantity, site.nearestOutside(position.value, kPileMoveMargin), position.value}
+						{pile, appearance.defName, stack.quantity, playFrameMeters(site.nearestOutside(location.point, kPileMoveMargin)), position.value}
 					);
 					break;
 				}
@@ -340,16 +357,16 @@ namespace ecs {
 			glm::vec2 to;
 		};
 		std::vector<Lying> lying;
-		for (auto [item, packaged, position] : world->view<Packaged, Position>()) {
+		for (auto [item, packaged, location] : world->view<Packaged, Location>()) {
 			// A carried item's position is where it was picked up, not where it is.
 			if (packaged.beingCarried || fetched.contains(static_cast<uint64_t>(item))) {
 				continue;
 			}
 			for (const FootprintBounds& site : sites) {
 				// One whose placement is on the footprint is installed there; moving it off gains nothing.
-				const bool placedOnSite = packaged.targetPosition.has_value() && site.contains(*packaged.targetPosition);
-				if (site.contains(position.value) && !placedOnSite) {
-					lying.push_back({item, site.nearestOutside(position.value, kPileMoveMargin)});
+				const bool placedOnSite = packaged.targetPosition.has_value() && site.contains(playFramePoint(*packaged.targetPosition));
+				if (site.contains(location.point) && !placedOnSite) {
+					lying.push_back({item, playFrameMeters(site.nearestOutside(location.point, kPileMoveMargin))});
 					break;
 				}
 			}
@@ -386,9 +403,10 @@ namespace ecs {
 			m_constructionWorld == nullptr) {
 			return;
 		}
-		const glm::vec2				 site = position->value;
-		const uint64_t				 umbrellaId = umbrella->id;
-		const std::vector<glm::vec2> spots = umbrella->builderSpots.empty() ? std::vector<glm::vec2>{} : foundationBuilderSpots(*structure);
+		const glm::vec2						 site = position->value;
+		const uint64_t						 umbrellaId = umbrella->id;
+		const std::vector<world::WorldPoint> spots =
+			umbrella->builderSpots.empty() ? std::vector<world::WorldPoint>{} : foundationBuilderSpots(*structure);
 		registry.updateGoal(umbrellaId, [&site, &spots](GoalTask& goal) {
 			goal.destinationPosition = site;
 			goal.builderSpots = spots;
@@ -402,7 +420,7 @@ namespace ecs {
 			registry.updateGoal(child, [&site, &footprint](GoalTask& goal) {
 				if (goal.type == GoalType::Clear) {
 					goal.clearFootprint = footprint;
-					goal.destinationPosition = footprint.interiorPoint();
+					goal.destinationPosition = playFrameMeters(footprint.interiorPoint());
 				} else {
 					goal.destinationPosition = site;
 				}
@@ -414,18 +432,18 @@ namespace ecs {
 		std::vector<FootprintBounds> sites;
 		for (const auto& foundation : world.foundations()) {
 			if (foundation.state != construction::FoundationState::Built) {
-				sites.emplace_back(playFrameMillimeters(foundation.ring));
+				sites.emplace_back(foundation.ring);
 			}
 		}
 		for (const auto& removal : world.removals()) {
-			sites.emplace_back(playFrameMillimeters(removal.piece));
+			sites.emplace_back(removal.piece);
 		}
 		return sites;
 	}
 
 	FootprintBounds ConstructionSystem::footprintBounds(uint64_t foundationId) const {
 		const auto* foundation = m_constructionWorld->get(foundationId);
-		return FootprintBounds{foundation != nullptr ? playFrameMillimeters(foundation->ring) : geometry::Ring{}};
+		return FootprintBounds{foundation != nullptr ? foundation->ring : world::PointRing{}};
 	}
 
 	void ConstructionSystem::gatherSpawnedHarvestables() {
@@ -451,8 +469,8 @@ namespace ecs {
 				return;
 			}
 			clear = false;
-			if (!bounds.contains(placed.position)) {
-				bounds.reachers.push_back({defNameId, placed.position});
+			if (!bounds.contains(placed.point())) {
+				bounds.reachers.push_back({defNameId, placed.point()});
 			}
 		};
 
@@ -465,11 +483,11 @@ namespace ecs {
 		}
 
 		// Widened by the farthest any collider's outline reaches: a trunk standing outside may have its foot on the site.
-		const float reach = nav::placedObstacleReachMeters(assetRegistry);
-		const float minX = bounds.min.x - reach;
-		const float minY = bounds.min.y - reach;
-		const float maxX = bounds.max.x + reach;
-		const float maxY = bounds.max.y + reach;
+		const auto [low, high] = playFrameBoxOf(bounds, nav::placedObstacleReachMeters(assetRegistry));
+		const float minX = low.x;
+		const float minY = low.y;
+		const float maxX = high.x;
+		const float maxY = high.y;
 
 		constexpr float kChunkWorldSize = static_cast<float>(world::kChunkSize);
 		const int32_t	chunkMinX = static_cast<int32_t>(std::floor(minX / kChunkWorldSize));
@@ -549,7 +567,7 @@ namespace ecs {
 		clearGoal.type = GoalType::Clear;
 		clearGoal.owner = GoalOwner::ConstructionGoalSystem;
 		clearGoal.destinationEntity = blueprintEntity;
-		clearGoal.destinationPosition = bounds.interiorPoint();
+		clearGoal.destinationPosition = playFrameMeters(bounds.interiorPoint());
 		clearGoal.clearFootprint = bounds;
 		clearGoal.parentGoalId = umbrellaGoalId; // child of the umbrella: skips the destination guard
 		clearGoal.status = GoalStatus::Available;
@@ -618,7 +636,7 @@ namespace ecs {
 		}
 	}
 
-	std::vector<glm::vec2> ConstructionSystem::foundationBuilderSpots(const Structure& structure) const {
+	std::vector<world::WorldPoint> ConstructionSystem::foundationBuilderSpots(const Structure& structure) const {
 		if (structure.kind != StructureKind::Foundation || m_constructionWorld == nullptr) {
 			return {};
 		}
@@ -626,8 +644,7 @@ namespace ecs {
 		if (foundation == nullptr) {
 			return {};
 		}
-		// Builder spots are play-frame metres, as the tasks that read them are.
-		const geometry::Ring ring = playFrameMillimeters(foundation->ring);
+		const geometry::Ring ring = construction::ringFrame(foundation->ring).millimeters(foundation->ring);
 		const auto&			 constraints = assets::ConstructionRegistry::Get().constraints();
 		const int			 count = construction::builderSpotCount(
 			 geometry::signedAreaSquareMeters(ring),
@@ -636,7 +653,7 @@ namespace ecs {
 			  constraints.builderCapPerSquareMeter,
 			  constraints.builderSpotMinSpacingMeters
 		  );
-		return construction::builderSpots(ring, count, kBuilderSpotInsetMeters);
+		return construction::builderSpots(foundation->ring, count, kBuilderSpotInsetMeters);
 	}
 
 	std::vector<construction::WallStand> ConstructionSystem::wallStandsFor(const Structure& structure) const {
@@ -722,7 +739,7 @@ namespace ecs {
 			// Spots are placed only as the goal turns Available, never while it stays Available: claims hold
 			// them by index.
 			const bool			   becomingAvailable = status == GoalStatus::Available && existing->status != GoalStatus::Available;
-			std::vector<glm::vec2> spots = becomingAvailable ? foundationBuilderSpots(structure) : std::vector<glm::vec2>{};
+			std::vector<world::WorldPoint> spots = becomingAvailable ? foundationBuilderSpots(structure) : std::vector<world::WorldPoint>{};
 			std::vector<construction::WallStand> stands = becomingAvailable ? wallStandsFor(structure) : std::vector<construction::WallStand>{};
 			// Materials are accepted only while due; emitMaterialGoals names them again each pass.
 			registry.updateGoal(existing->id, [status, becomingAvailable, &spots, &stands](GoalTask& g) {

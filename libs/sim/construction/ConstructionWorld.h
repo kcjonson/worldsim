@@ -527,7 +527,8 @@ namespace construction {
 		// --- Structures ---------------------------------------------------------
 
 		// The store's structures (StructureGroup), each read in its own frame, so a colony builds alike wherever it
-		// is (world-coordinates.md sections 4, 5 and 10). Rebuilt by the first call after the version moves.
+		// is (world-coordinates.md sections 4, 5 and 10). Rebuilt by the first call after the version moves, into a
+		// mutable cache: main thread only.
 		[[nodiscard]] const std::vector<StructureGroup>& structures() const;
 		// The structure holding foundation, wall, or removal `id`; null for an unknown id.
 		[[nodiscard]] const StructureGroup* structureOfFoundation(FoundationId id) const;

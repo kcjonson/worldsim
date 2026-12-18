@@ -815,7 +815,7 @@ namespace {
 		ecs::NavigationSystem*						navigation = nullptr;
 		std::unique_ptr<world_sim::PlacementSystem> placement;
 		std::vector<ecs::FootprintBounds>			constructionSites{
-			  ecs::FootprintBounds{geometry::Ring{{2000, 6000}, {10000, 6000}, {10000, 10000}, {6000, 10000}, {6000, 14000}, {2000, 14000}}}
+			  ecs::FootprintBounds{construction::test::points(geometry::Ring{{2000, 6000}, {10000, 6000}, {10000, 10000}, {6000, 10000}, {6000, 14000}, {2000, 14000}})}
 		  };
 	};
 
@@ -838,8 +838,10 @@ TEST_F(PlacementUnbuiltSiteTest, TargetInsideTheSiteIsRefusedAndOutsideItIsPlace
 TEST_F(PlacementUnbuiltSiteTest, TargetInTheNotchOfTheLIsPlaced) {
 	const glm::vec2 inNotch{8.0F, 12.0F};
 	const auto&		site = constructionSites.front();
-	ASSERT_TRUE(inNotch.x > site.min.x && inNotch.x < site.max.x && inNotch.y > site.min.y && inNotch.y < site.max.y);
-	ASSERT_FALSE(site.contains(inNotch));
+	const glm::vec2 low = ecs::playFrameMeters(site.frame.point(site.lowest));
+	const glm::vec2 high = ecs::playFrameMeters(site.frame.point(site.highest));
+	ASSERT_TRUE(inNotch.x > low.x && inNotch.x < high.x && inNotch.y > low.y && inNotch.y < high.y);
+	ASSERT_FALSE(site.contains(ecs::playFramePoint(inNotch)));
 	hover(inNotch);
 	EXPECT_TRUE(placement->ghostValid());
 }
@@ -848,7 +850,7 @@ TEST_F(PlacementUnbuiltSiteTest, TargetInTheNotchOfTheLIsPlaced) {
 TEST_F(PlacementUnbuiltSiteTest, ACrateSetDownKeepsOffTheSite) {
 	const glm::vec2 inside{4.0F, 8.0F};
 	const glm::vec2 spot = placement->crateSetDownSpot(inside, {});
-	EXPECT_FALSE(constructionSites.front().contains(worldview::packagedFootprintCenter(spot)));
+	EXPECT_FALSE(constructionSites.front().contains(ecs::playFramePoint(worldview::packagedFootprintCenter(spot))));
 	EXPECT_TRUE(navigation->isValidPosition(worldview::packagedFootprintCenter(spot)));
 	EXPECT_FALSE(placement->footprintBuildableNow(kBox, {inside.x, inside.y}, 0));
 }

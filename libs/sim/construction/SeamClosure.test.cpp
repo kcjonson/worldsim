@@ -1058,9 +1058,9 @@ namespace {
 			EXPECT_EQ(closure.stands().front().outward.x > 0.0F, aLast) << "toward the neighbour";
 			const glm::vec2 inClosing = aLast ? glm::vec2{2.0F, 2.0F} : glm::vec2{6.0F, 2.0F};
 			const glm::vec2 inOpen = aLast ? glm::vec2{6.0F, 2.0F} : glm::vec2{2.0F, 2.0F};
-			EXPECT_TRUE(closure.shutsIn(inClosing));
-			EXPECT_FALSE(closure.shutsIn(inOpen));
-			EXPECT_TRUE(closure.stands().front().onSide(inOpen));
+			EXPECT_TRUE(closure.shutsIn(ecs::playFramePoint(inClosing)));
+			EXPECT_FALSE(closure.shutsIn(ecs::playFramePoint(inOpen)));
+			EXPECT_TRUE(closure.stands().front().onSide(ecs::playFramePoint(inOpen)));
 		}
 	}
 

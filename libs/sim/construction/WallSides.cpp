@@ -183,13 +183,14 @@ namespace construction {
 		if (first == nullptr || second == nullptr) {
 			return;
 		}
-		const glm::vec2 start = ecs::playFrameMeters(first->point);
-		const glm::vec2 end = ecs::playFrameMeters(second->point);
-		const glm::vec2 direction = glm::normalize(end - start);
-		const glm::vec2 left{-direction.y, direction.x};
-		const float		halfThickness = halfThicknessMeters(*segment);
-		const float		halfLength = glm::distance(start, end) * 0.5F;
-		const WallStand leftStand{.midpoint = (start + end) * 0.5F, .outward = left, .halfThicknessMeters = halfThickness, .halfLengthMeters = halfLength};
+		const glm::dvec2 run = world::offsetExact(first->point, second->point);
+		const glm::vec2	 direction = glm::vec2(glm::normalize(run));
+		const glm::vec2	 left{-direction.y, direction.x};
+		const float		 halfThickness = halfThicknessMeters(*segment);
+		const auto		 halfLength = static_cast<float>(glm::length(run) * 0.5);
+		const WallStand	 leftStand{
+			 .midpoint = world::lerp(first->point, second->point, 0.5), .outward = left, .halfThicknessMeters = halfThickness, .halfLengthMeters = halfLength
+		 };
 		const WallStand rightStand{.midpoint = leftStand.midpoint, .outward = -left, .halfThicknessMeters = halfThickness, .halfLengthMeters = halfLength};
 		sides = {leftStand, rightStand};
 		frame = builtClosures.frame();
@@ -247,8 +248,7 @@ namespace construction {
 		sides = {std::move(outside)};
 	}
 
-	bool WallClosure::shutsIn(glm::vec2 position) const {
-		const world::WorldPoint point = ecs::playFramePoint(position);
+	bool WallClosure::shutsIn(const world::WorldPoint& point) const {
 		return oneSideOut && frame.reaches(point) && regionRoots[regionAt(rooms, frame.millimeters(point))] == shutRoot;
 	}
 

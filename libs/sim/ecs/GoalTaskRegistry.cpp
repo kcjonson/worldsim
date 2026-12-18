@@ -1,4 +1,5 @@
 #include "GoalTaskRegistry.h"
+#include "EntityPosition.h"
 
 #include "StoreOrDrop.h"
 #include "World.h"
@@ -13,6 +14,7 @@
 #include <assets/RecipeRegistry.h>
 #include <assets/placement/SpatialIndex.h>
 #include <construction/ItemClearance.h>
+#include <construction/StructureFrame.h>
 #include <core/Vec2d.h>
 #include <core/Vec2i64.h>
 #include <predicates/Predicates.h>
@@ -67,58 +69,64 @@ namespace ecs {
 		return 0;
 	}
 
-	FootprintBounds::FootprintBounds(geometry::Ring footprintRing)
-		: ring(std::move(footprintRing)) {
-		if (ring.empty()) {
+	FootprintBounds::FootprintBounds(const world::PointRing& footprintRing) {
+		if (footprintRing.empty()) {
 			return;
 		}
-		geometry::ensureCounterClockwise(ring);
-		geometry::Vec2i64 lowest = ring.front();
-		geometry::Vec2i64 highest = ring.front();
-		for (const geometry::Vec2i64& corner : ring) {
+		// Wound counter-clockwise first, so the frame is anchored at the stored ring's first vertex.
+		ring = footprintRing;
+		if (geometry::windingOrder(construction::ringFrame(ring).millimeters(ring)) == geometry::Winding::Clockwise) {
+			std::ranges::reverse(ring);
+		}
+		frame = construction::ringFrame(ring);
+		millimeters = frame.millimeters(ring);
+		lowest = millimeters.front();
+		highest = millimeters.front();
+		for (const geometry::Vec2i64& corner : millimeters) {
 			lowest = {std::min(lowest.x, corner.x), std::min(lowest.y, corner.y)};
 			highest = {std::max(highest.x, corner.x), std::max(highest.y, corner.y)};
 		}
-		const auto lowestMeters = geometry::dequantize(lowest);
-		const auto highestMeters = geometry::dequantize(highest);
-		min = {lowestMeters.x, lowestMeters.y};
-		max = {highestMeters.x, highestMeters.y};
 	}
 
-	bool FootprintBounds::contains(glm::vec2 position) const {
-		if (position.x < min.x || position.x > max.x || position.y < min.y || position.y > max.y) {
+	bool FootprintBounds::contains(const world::WorldPoint& position) const {
+		if (millimeters.empty() || !frame.reaches(position)) {
 			return false;
 		}
-		return geometry::pointInPolygon(geometry::quantize({position.x, position.y}), ring) != geometry::PointInPolygon::Outside;
-	}
-
-	bool anyFootprintContains(std::span<const FootprintBounds> sites, glm::vec2 position) {
-		return std::any_of(sites.begin(), sites.end(), [position](const FootprintBounds& site) { return site.contains(position); });
-	}
-
-	glm::vec2 FootprintBounds::interiorPoint() const {
-		if (ring.size() < 3) {
-			return min;
+		const geometry::Vec2i64 point = frame.millimeters(position);
+		if (point.x < lowest.x || point.x > highest.x || point.y < lowest.y || point.y > highest.y) {
+			return false;
 		}
-		const geometry::Vec2d inside = geometry::interiorPoint(ring);
-		const auto			  millimetersPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
-		return {static_cast<float>(inside.x / millimetersPerMeter), static_cast<float>(inside.y / millimetersPerMeter)};
+		return geometry::pointInPolygon(point, millimeters) != geometry::PointInPolygon::Outside;
 	}
 
-	glm::vec2 FootprintBounds::nearestOutside(glm::vec2 position, float margin) const {
-		if (ring.size() < 3) {
+	bool anyFootprintContains(std::span<const FootprintBounds> sites, const world::WorldPoint& position) {
+		return std::any_of(sites.begin(), sites.end(), [&position](const FootprintBounds& site) { return site.contains(position); });
+	}
+
+	world::WorldPoint FootprintBounds::interiorPoint() const {
+		if (millimeters.size() < 3) {
+			return frame.point(lowest);
+		}
+		const geometry::Vec2d inside = geometry::interiorPoint(millimeters);
+		const auto			  millimetersPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
+		return frame.point(glm::dvec2{inside.x / millimetersPerMeter, inside.y / millimetersPerMeter});
+	}
+
+	world::WorldPoint FootprintBounds::nearestOutside(const world::WorldPoint& position, float margin) const {
+		if (millimeters.size() < 3 || !frame.reaches(position)) {
 			return position;
 		}
-		const geometry::Vec2i64 point = geometry::quantize({position.x, position.y});
+		const geometry::Ring&	corners = millimeters;
+		const geometry::Vec2i64 point = frame.millimeters(position);
 		struct Edge {
 			double		distanceMm;
 			double		along;
 			std::size_t start;
 		};
 		std::vector<Edge> edges;
-		edges.reserve(ring.size());
-		for (std::size_t index = 0; index < ring.size(); ++index) {
-			const geometry::SegmentPoint nearest = geometry::closestOnSegment(point, ring[index], ring[(index + 1) % ring.size()]);
+		edges.reserve(corners.size());
+		for (std::size_t index = 0; index < corners.size(); ++index) {
+			const geometry::SegmentPoint nearest = geometry::closestOnSegment(point, corners[index], corners[(index + 1) % corners.size()]);
 			edges.push_back({nearest.distanceMm, nearest.t, index});
 		}
 		std::sort(edges.begin(), edges.end(), [](const Edge& nearer, const Edge& farther) {
@@ -132,16 +140,16 @@ namespace ecs {
 		}
 		// The ring is counter-clockwise, so the outside lies to the right of each edge.
 		const auto outwardNormal = [&](std::size_t start) {
-			const geometry::Vec2i64& from = ring[start];
-			const geometry::Vec2i64& to = ring[(start + 1) % ring.size()];
+			const geometry::Vec2i64& from = corners[start];
+			const geometry::Vec2i64& to = corners[(start + 1) % corners.size()];
 			const double			 edgeX = static_cast<double>(to.x - from.x);
 			const double			 edgeY = static_cast<double>(to.y - from.y);
 			const double			 edgeLength = std::sqrt(edgeX * edgeX + edgeY * edgeY);
 			return glm::dvec2{edgeY / edgeLength, -edgeX / edgeLength};
 		};
 		const auto pastEdge = [&](const Edge& edge) {
-			const geometry::Vec2i64& from = ring[edge.start];
-			const geometry::Vec2i64& to = ring[(edge.start + 1) % ring.size()];
+			const geometry::Vec2i64& from = corners[edge.start];
+			const geometry::Vec2i64& to = corners[(edge.start + 1) % corners.size()];
 			const double edgeX = static_cast<double>(to.x - from.x);
 			const double edgeY = static_cast<double>(to.y - from.y);
 			const double spotX = static_cast<double>(from.x) + edgeX * edge.along;
@@ -153,7 +161,7 @@ namespace ecs {
 			const double alongMm = edge.along * edgeLength;
 			glm::dvec2	 push = outwardNormal(edge.start);
 			if (alongMm <= 1.0 || edgeLength - alongMm <= 1.0) {
-				const std::size_t other = alongMm <= 1.0 ? (edge.start + ring.size() - 1) % ring.size() : (edge.start + 1) % ring.size();
+				const std::size_t other = alongMm <= 1.0 ? (edge.start + corners.size() - 1) % corners.size() : (edge.start + 1) % corners.size();
 				const glm::dvec2  bisector = push + outwardNormal(other);
 				if (glm::length(bisector) > 1e-6) {
 					push = glm::normalize(bisector);
@@ -161,10 +169,10 @@ namespace ecs {
 			}
 			const double pastX = spotX + push.x * marginMm;
 			const double pastY = spotY + push.y * marginMm;
-			return glm::vec2{static_cast<float>(pastX / millimetersPerMeter), static_cast<float>(pastY / millimetersPerMeter)};
+			return frame.point(glm::dvec2{pastX / millimetersPerMeter, pastY / millimetersPerMeter});
 		};
 		for (const Edge& edge : edges) {
-			const glm::vec2 out = pastEdge(edge);
+			const world::WorldPoint out = pastEdge(edge);
 			if (!contains(out)) {
 				return out;
 			}
@@ -173,12 +181,17 @@ namespace ecs {
 	}
 
 	bool FootprintBounds::overlappedBy(const assets::AssetRegistry& registry, const assets::PlacedEntity& placed) const {
-		if (contains(placed.position)) {
+		const world::WorldPoint at = placed.point();
+		if (contains(at)) {
 			return true;
 		}
-		const float reach = nav::placedObstacleReachMeters(registry);
-		if (ring.size() < 3 || placed.position.x < min.x - reach || placed.position.x > max.x + reach ||
-			placed.position.y < min.y - reach || placed.position.y > max.y + reach) {
+		if (millimeters.size() < 3 || !frame.reaches(at)) {
+			return false;
+		}
+		// Rounded up: a box a millimetre too wide only costs a polygon test.
+		const auto				reachMm = static_cast<std::int64_t>(std::ceil(nav::placedObstacleReachMeters(registry) * 1000.0F));
+		const geometry::Vec2i64 place = frame.millimeters(at);
+		if (place.x < lowest.x - reachMm || place.x > highest.x + reachMm || place.y < lowest.y - reachMm || place.y > highest.y + reachMm) {
 			return false;
 		}
 		const assets::AssetDefinition* def = registry.getDefinition(placed.defName);
@@ -192,16 +205,17 @@ namespace ecs {
 				continue;
 			}
 			if (footprint.empty()) {
-				footprint.reserve(ring.size());
-				for (const geometry::Vec2i64& corner : ring) {
+				footprint.reserve(millimeters.size());
+				for (const geometry::Vec2i64& corner : millimeters) {
 					const auto meters = geometry::dequantize(corner);
 					footprint.emplace_back(meters.x, meters.y);
 				}
 			}
+			// The outline is in play-frame millimetres, as placed things are until they hold points.
 			std::vector<glm::vec2> body;
 			body.reserve(outline.size());
 			for (const geometry::Vec2i64& corner : outline) {
-				const auto meters = geometry::dequantize(corner);
+				const auto meters = geometry::dequantize(frame.millimeters(playFramePoint(corner)));
 				body.emplace_back(meters.x, meters.y);
 			}
 			if (construction::ringsMeet(body, footprint)) {
@@ -211,7 +225,7 @@ namespace ecs {
 		return false;
 	}
 
-	bool FootprintBounds::blockedBy(const assets::AssetRegistry& registry, uint32_t defNameId, glm::vec2 position) const {
+	bool FootprintBounds::blockedBy(const assets::AssetRegistry& registry, uint32_t defNameId, const world::WorldPoint& position) const {
 		if (!registry.hasCapability(defNameId, assets::CapabilityType::Harvestable)) {
 			return false;
 		}
@@ -219,10 +233,13 @@ namespace ecs {
 			return true;
 		}
 		// The gate's reachers are the very positions a colonist remembers, so the match is exact up to rounding.
-		constexpr float kSamePlaceMeters = 0.001F;
+		constexpr double kSamePlaceMeters = 0.001;
 		return std::any_of(reachers.begin(), reachers.end(), [&](const Reacher& reacher) {
-			return reacher.defNameId == defNameId && std::abs(reacher.position.x - position.x) <= kSamePlaceMeters &&
-				   std::abs(reacher.position.y - position.y) <= kSamePlaceMeters;
+			if (reacher.defNameId != defNameId) {
+				return false;
+			}
+			const glm::dvec2 apart = world::offsetExact(reacher.position, position);
+			return std::abs(apart.x) <= kSamePlaceMeters && std::abs(apart.y) <= kSamePlaceMeters;
 		});
 	}
 

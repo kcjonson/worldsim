@@ -1,6 +1,5 @@
 #include "WallStand.h"
 
-#include <ecs/EntityPosition.h>
 #include <predicates/Predicates.h>
 
 #include <glm/geometric.hpp>
@@ -77,33 +76,29 @@ namespace construction {
 		return halfThicknessMeters + agentRadiusMeters + kStandMarginMeters;
 	}
 
-	glm::vec2 WallStand::standPoint(float agentRadiusMeters, float alongMeters) const {
+	world::WorldPoint WallStand::standPoint(float agentRadiusMeters, float alongMeters) const {
 		const glm::vec2 along{outward.y, -outward.x};
-		return midpoint + along * alongMeters + outward * standOffset(agentRadiusMeters);
+		return midpoint + (along * alongMeters + outward * standOffset(agentRadiusMeters));
 	}
 
-	std::array<glm::vec2, 5> WallStand::standPoints(float agentRadiusMeters) const {
-		const float				 reach = std::max(0.0F, halfLengthMeters - standOffset(agentRadiusMeters));
-		std::array<glm::vec2, 5> points{};
+	std::array<world::WorldPoint, 5> WallStand::standPoints(float agentRadiusMeters) const {
+		const float						 reach = std::max(0.0F, halfLengthMeters - standOffset(agentRadiusMeters));
+		std::array<world::WorldPoint, 5> points{};
 		for (std::size_t probe = 0; probe < points.size(); ++probe) {
 			points[probe] = standPoint(agentRadiusMeters, std::clamp(kProbeFractions[probe] * halfLengthMeters, -reach, reach));
 		}
 		return points;
 	}
 
-	bool WallStand::onSide(glm::vec2 position) const {
-		return glm::dot(position - midpoint, outward) > 0.0F;
+	bool WallStand::onSide(const world::WorldPoint& position) const {
+		return glm::dot(world::offset(midpoint, position), outward) > 0.0F;
 	}
 
-	bool WallStand::shutIn(glm::vec2 point) const {
-		if (shutRegion == nullptr) {
+	bool WallStand::shutIn(const world::WorldPoint& point) const {
+		if (shutRegion == nullptr || !shutRegion->frame.reaches(point)) {
 			return false;
 		}
-		const world::WorldPoint worldPoint = ecs::playFramePoint(point);
-		if (!shutRegion->frame.reaches(worldPoint)) {
-			return false;
-		}
-		const geometry::Vec2i64 millimeters = shutRegion->frame.millimeters(worldPoint);
+		const geometry::Vec2i64 millimeters = shutRegion->frame.millimeters(point);
 		return std::any_of(shutRegion->rooms.begin(), shutRegion->rooms.end(), [&](const ShutRoom& room) {
 			if (geometry::pointInPolygon(millimeters, room.ring) == geometry::PointInPolygon::Outside) {
 				return false;
@@ -114,10 +109,10 @@ namespace construction {
 		});
 	}
 
-	bool WallStand::serves(glm::vec2 point, glm::vec2 stand, float agentRadiusMeters) const {
+	bool WallStand::serves(const world::WorldPoint& point, const world::WorldPoint& stand, float agentRadiusMeters) const {
 		const glm::vec2 along{outward.y, -outward.x};
-		return onSide(point) && glm::distance(point, stand) <= standOffset(agentRadiusMeters) + kServesSlackMeters &&
-			   std::abs(glm::dot(point - midpoint, along)) <= halfLengthMeters + kServesSlackMeters && !shutIn(point);
+		return onSide(point) && world::distanceMeters(point, stand) <= static_cast<double>(standOffset(agentRadiusMeters) + kServesSlackMeters) &&
+			   std::abs(glm::dot(world::offset(midpoint, point), along)) <= halfLengthMeters + kServesSlackMeters && !shutIn(point);
 	}
 
 } // namespace construction

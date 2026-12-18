@@ -400,13 +400,11 @@ namespace queries {
 		return hash;
 	}
 
-	// Nav and construction read the play frame until they hold points (steps 11 and 12).
 	std::optional<world::WorldPoint>
 	BuilderStands::spot(const QueryGoal& goal, std::size_t index, float agentRadius, const ecs::NavigationSystem& navigation) {
 		const auto [found, added] = asked.try_emplace(Place{.goalId = goal.goalId, .index = index, .agentRadius = agentRadius});
 		if (added) {
-			const std::optional<glm::vec2> stand = navigation.nearestPathablePoint(goal.builderSpots[index], agentRadius);
-			found->second = stand.has_value() ? std::optional(ecs::playFramePoint(*stand)) : std::nullopt;
+			found->second = navigation.nearestPathablePoint(goal.builderSpots[index], agentRadius);
 		}
 		return found->second;
 	}
@@ -415,8 +413,7 @@ namespace queries {
 	BuilderStands::side(const QueryGoal& goal, std::size_t index, float agentRadius, const ecs::NavigationSystem& navigation) {
 		const auto [found, added] = asked.try_emplace(Place{.goalId = goal.goalId, .side = true, .index = index, .agentRadius = agentRadius});
 		if (added) {
-			const std::optional<glm::vec2> stand = ecs::wallStandPoint(goal.wallStands[index], agentRadius, navigation);
-			found->second = stand.has_value() ? std::optional(ecs::playFramePoint(*stand)) : std::nullopt;
+			found->second = ecs::wallStandPoint(goal.wallStands[index], agentRadius, navigation);
 		}
 		return found->second;
 	}
@@ -701,14 +698,14 @@ namespace queries {
 				stamp = combined(stamp, goal.destination);
 				stamp = combined(stamp, std::hash<world::WorldPoint>{}(goal.destinationPosition));
 				stamp = combined(stamp, (uint64_t{goal.item} << 8) | goal.destinationPriority);
-				const auto point = [](glm::vec2 at) { return (uint64_t{std::bit_cast<uint32_t>(at.x)} << 32) | std::bit_cast<uint32_t>(at.y); };
-				for (const glm::vec2 spot : goal.builderSpots) {
+				const auto point = [](const world::WorldPoint& at) { return std::hash<world::WorldPoint>{}(at); };
+				for (const world::WorldPoint& spot : goal.builderSpots) {
 					stamp = combined(stamp, point(spot));
 				}
 				// A footprint cut smaller, or a scan that found other things reaching over its edge, is other blockers.
 				if (goal.footprint != nullptr) {
-					for (const geometry::Vec2i64& corner : goal.footprint->ring) {
-						stamp = combined(stamp, (static_cast<uint64_t>(corner.x) << 32) ^ static_cast<uint64_t>(corner.y));
+					for (const world::WorldPoint& corner : goal.footprint->ring) {
+						stamp = combined(stamp, point(corner));
 					}
 					for (const ecs::FootprintBounds::Reacher& reacher : goal.footprint->reachers) {
 						stamp = combined(combined(stamp, reacher.defNameId), point(reacher.position));
@@ -1124,12 +1121,11 @@ namespace queries {
 			if (numbered) {
 				const QueryGoal&			   goal = *request.goal;
 				const std::size_t			   index = static_cast<std::size_t>(candidate.key);
-				// Builder spots are play-frame floats until construction holds points (step 12).
 				const std::optional<world::WorldPoint> stand = haveMesh ? standsOf().spot(goal, index, request.agentRadius, *world.navigation)
-																		: std::optional(ecs::playFramePoint(goal.builderSpots[index]));
+																		: std::optional(goal.builderSpots[index]);
 				const float minimumSpacing = assets::ConstructionRegistry::Get().constraints().builderSpotMinSpacingMeters;
 				if (!stand.has_value() ||
-					!construction::standServesBuilderSpot(goal.builderSpots, index, ecs::playFrameMeters(*stand), goal.outline, minimumSpacing)) {
+					!construction::standServesBuilderSpot(goal.builderSpots, index, *stand, goal.outline, minimumSpacing)) {
 					spotFreeButPassedOver = true;
 					return PassOverReason::Unreachable;
 				}
@@ -1856,7 +1852,7 @@ namespace queries {
 		/// the goal's destination.
 		[[nodiscard]] QueryCandidate builderSpot(const SourcePlan& source, bool fallbackPhase, std::size_t index) const {
 			QueryCandidate candidate =
-				directCandidate(CandidateKind::Spot, source, fallbackPhase, ecs::playFramePoint(request.goal->builderSpots[index]));
+				directCandidate(CandidateKind::Spot, source, fallbackPhase, request.goal->builderSpots[index]);
 			candidate.key = index;
 			candidate.claimKind = assets::ClaimKind::Slot;
 			candidate.claimTarget = {.kind = ecs::TargetKind::Entity, .key = request.goal->destination};
@@ -1880,7 +1876,7 @@ namespace queries {
 				for (std::size_t index = 0; index < goal.wallStands.size(); ++index) {
 					const std::optional<world::WorldPoint> stand =
 						haveMesh ? standsOf().side(goal, index, request.agentRadius, *world.navigation)
-								 : std::optional(ecs::playFramePoint(goal.wallStands[index].standPoint(request.agentRadius)));
+								 : std::optional(goal.wallStands[index].standPoint(request.agentRadius));
 					anyCandidate = true;
 					if (stand.has_value()) {
 						QueryCandidate candidate = directCandidate(CandidateKind::Spot, source, fallbackPhase, *stand);
@@ -1904,7 +1900,7 @@ namespace queries {
 		/// inside it, or one the last scan found reaching over its edge).
 		[[nodiscard]] bool blocks(const ecs::KnownWorldEntity& known) const {
 			return (known.capabilityMask & capabilityBit(assets::CapabilityType::Harvestable)) != 0 &&
-				   request.goal->footprint->blockedBy(evaluator.registry, known.defNameId, ecs::playFrameMeters(known.position));
+				   request.goal->footprint->blockedBy(evaluator.registry, known.defNameId, known.position);
 		}
 
 		/// The remembered thing `known` (under `key`) as a candidate of the goal's blockers row `source`.
@@ -1926,11 +1922,10 @@ namespace queries {
 		/// opened, of each harvestable definition the creature remembers. The blockers are then asked nearest first, each
 		/// only while it is within the horizon of what is already kept, so a site's far blockers cost no reach test.
 		void considerBlockers(const SourcePlan& source, bool fallbackPhase) {
-			// The footprint is play-frame floats until construction holds points (step 12). Its box is walked in cell steps
-			// from its south-west cell.
+			// The footprint's box is walked in cell steps from its south-west cell.
 			const ecs::FootprintBounds& footprint = *request.goal->footprint;
-			const world::WorldCell		lowest = ecs::memoryCellOf(ecs::playFramePoint(footprint.min));
-			const ecs::MemoryCellSteps	span = ecs::memoryCellSteps(lowest, ecs::memoryCellOf(ecs::playFramePoint(footprint.max)));
+			const world::WorldCell		lowest = ecs::memoryCellOf(footprint.frame.point(footprint.lowest));
+			const ecs::MemoryCellSteps	span = ecs::memoryCellSteps(lowest, ecs::memoryCellOf(footprint.frame.point(footprint.highest)));
 			const auto					inBox = [&](world::WorldCell cell) {
 				  const ecs::MemoryCellSteps steps = ecs::memoryCellSteps(lowest, cell);
 				  return steps.columns >= 0 && steps.columns <= span.columns && steps.rows >= 0 && steps.rows <= span.rows;
@@ -1950,7 +1945,7 @@ namespace queries {
 				}
 			};
 			const auto reacherCell = [](const ecs::FootprintBounds::Reacher& reacher) {
-				return ecs::memoryCellOf(ecs::playFramePoint(reacher.position));
+				return ecs::memoryCellOf(reacher.position);
 			};
 			for (const uint32_t definition : memory.definitionsWith(assets::CapabilityType::Harvestable)) {
 				const ecs::RememberedOfDefinition& remembered = *memory.rememberedOfDefinition(definition);

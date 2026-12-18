@@ -236,9 +236,9 @@ void expectOnGroundOffSites(
 // goes to the nearest dry ground off the site instead.
 TEST(ResourcePileDropsTests, SiteBesideWaterDropsOnDryGroundOffTheSite) {
 	const glm::vec2 oldSpot{7.5F, 4.0F};
-	const glm::vec2 origin = kSite.nearestOutside(oldSpot, 0.5F);
+	const glm::vec2 origin = ecs::playFrameMeters(kSite.nearestOutside(ecs::playFramePoint(oldSpot), 0.5F));
 	const auto		isGround = [](glm::vec2 p) { return p.x <= 8.0F || p.x >= 14.0F; };
-	const auto		onSite = [](glm::vec2 p) { return kSite.contains(p); };
+	const auto		onSite = [](glm::vec2 p) { return kSite.contains(ecs::playFramePoint(p)); };
 	ASSERT_FALSE(isGround(origin)) << "the nearest point outside is in the river";
 	const auto plan = resourcePileDrops(40, 60, origin, kWoodRadius, {}, isGround, onSite, oldSpot);
 	EXPECT_EQ(sumQty(plan), 60U);
@@ -250,9 +250,9 @@ TEST(ResourcePileDropsTests, SiteBesideWaterDropsOnDryGroundOffTheSite) {
 TEST(ResourcePileDropsTests, SiteBesideWallDropsOnGroundOffEverySite) {
 	const FootprintBounds northSite = rectangleFootprint({0.0F, 8.2F}, {8.0F, 16.0F});
 	const glm::vec2		  oldSpot{7.8F, 4.0F};
-	const glm::vec2		  origin = kSite.nearestOutside(oldSpot, 0.5F);
+	const glm::vec2		  origin = ecs::playFrameMeters(kSite.nearestOutside(ecs::playFramePoint(oldSpot), 0.5F));
 	const auto			  isGround = [](glm::vec2 p) { return p.x < 8.1F || p.x > 8.6F || p.y > 16.0F || p.y < 0.0F; };
-	const auto			  onSite = [northSite](glm::vec2 p) { return kSite.contains(p) || northSite.contains(p); };
+	const auto			  onSite = [northSite](glm::vec2 p) { return kSite.contains(ecs::playFramePoint(p)) || northSite.contains(ecs::playFramePoint(p)); };
 	ASSERT_FALSE(isGround(origin)) << "the nearest point outside is in the wall";
 	const auto plan = resourcePileDrops(40, 60, origin, kWoodRadius, {}, isGround, onSite, oldSpot);
 	EXPECT_EQ(sumQty(plan), 60U);

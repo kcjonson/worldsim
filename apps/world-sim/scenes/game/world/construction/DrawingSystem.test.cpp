@@ -9,6 +9,7 @@
 #include "UserSettings.h"
 
 #include <ecs/EntityPosition.h>
+#include <ecs/components/Location.h>
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
 #include <assets/PartsAsset.h>
@@ -2059,7 +2060,7 @@ TEST_F(DrawingCutTest, ABuiltCutPlacesARemovalThatTakesItsWallsDownThenTheFloor)
 	EXPECT_EQ(orderKind->kind, ecs::StructureKind::FloorRemoval);
 	EXPECT_EQ(orderKind->graphId, removal);
 	EXPECT_TRUE(
-		ecs::FootprintBounds(construction::test::millimeters(drawing->world().getRemoval(removal)->piece)).contains(seen.world.getComponent<ecs::Position>(order)->value)
+		ecs::FootprintBounds(drawing->world().getRemoval(removal)->piece).contains(seen.world.getComponent<ecs::Location>(order)->point)
 	);
 	const ecs::StructureBlueprint orderSite = *seen.world.getComponent<ecs::StructureBlueprint>(order);
 	const uint32_t				  share = requiredFor(64.0F) - requiredFor(48.0F);
@@ -2112,8 +2113,8 @@ TEST_F(DrawingCutTest, ABuiltCutPlacesARemovalThatTakesItsWallsDownThenTheFloor)
 	EXPECT_EQ(site().workDone, site().workTotal);
 	EXPECT_NEAR(seen.world.getComponent<ecs::StructureHealth>(drawing->world().get(target)->entity)->maxHp, hitPointsBefore * 0.75F, 1e-2F);
 	EXPECT_TRUE(
-		ecs::FootprintBounds(construction::test::millimeters(drawing->world().get(target)->ring))
-			.contains(seen.world.getComponent<ecs::Position>(drawing->world().get(target)->entity)->value)
+		ecs::FootprintBounds(drawing->world().get(target)->ring)
+			.contains(seen.world.getComponent<ecs::Location>(drawing->world().get(target)->entity)->point)
 	);
 	EXPECT_NE(drawing->world().getSegment(kept), nullptr);
 	EXPECT_TRUE(construction::wall_host_test::wallsInsideHostsAndOpeningsOnWalls(drawing->world()));
@@ -3008,8 +3009,8 @@ TEST_F(DrawingCutTest, ACutThatLeavesTheDeliveriesEnoughStartsTheBuildOnTheNextP
 	EXPECT_FALSE(seen.world.isAlive(pile)) << "the pile on the floor is moved off it";
 	ASSERT_EQ(drops.size(), 1U);
 	EXPECT_EQ(drops.front().quantity, 5U);
-	const ecs::FootprintBounds footprint{construction::test::millimeters(drawing->world().get(target)->ring)};
-	EXPECT_FALSE(footprint.contains(drops.front().at));
+	const ecs::FootprintBounds footprint{drawing->world().get(target)->ring};
+	EXPECT_FALSE(footprint.contains(ecs::playFramePoint(drops.front().at)));
 }
 
 // A cut on a floor being built keeps its goal tree, so the builders' claims on it stay good: the same
@@ -3038,9 +3039,9 @@ TEST_F(DrawingCutTest, ACutWhileBuildingKeepsTheSitesGoalsAndMovesTheirSpots) {
 	EXPECT_EQ(followed->id, umbrellaId) << "the same umbrella";
 	EXPECT_LT(followed->builderSpots.size(), spotsBefore);
 	EXPECT_FALSE(followed->builderSpots.empty());
-	const ecs::FootprintBounds footprint{construction::test::millimeters(drawing->world().get(target)->ring)};
-	for (const glm::vec2 spot : followed->builderSpots) {
-		EXPECT_TRUE(footprint.contains(spot)) << "spot (" << spot.x << ", " << spot.y << ") is off what is left";
+	const ecs::FootprintBounds footprint{drawing->world().get(target)->ring};
+	for (const world::WorldPoint& spot : followed->builderSpots) {
+		EXPECT_TRUE(footprint.contains(spot)) << "spot (" << ecs::playFrameMeters(spot).x << ", " << ecs::playFrameMeters(spot).y << ") is off what is left";
 	}
 	const auto* position = seen.world.getComponent<ecs::Position>(siteEntity);
 	EXPECT_EQ(followed->destinationPosition, position->value);

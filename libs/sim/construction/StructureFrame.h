@@ -34,7 +34,8 @@ namespace construction {
 	[[nodiscard]] std::vector<StructureGroup> groupStructures(const ConstructionWorld& world);
 
 	// Every piece `frame` reaches whole, as one group read in `frame`: what a tool or a check working in a frame at its
-	// subject reads (a validator, a snap, a drawn wall's outline).
+	// subject reads (a validator, a snap, a drawn wall's outline). A piece the frame does not reach whole is left out, so a
+	// check at one end of a structure near its full span can miss a piece at the other.
 	[[nodiscard]] StructureGroup piecesInReach(const ConstructionWorld& world, const world::Frame& frame);
 
 	// Whether a piece through `points` keeps the structure it joins within a structure's span, foundations `ignoreA`

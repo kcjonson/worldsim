@@ -3,6 +3,7 @@
 #include "scenes/game/world/CreekWorldFixture.test.h"
 #include "scenes/game/world/placement/PlacementSystem.h"
 
+#include <construction/ConstructionPoints.test.h>
 #include <ecs/EntityPosition.h>
 #include <assets/AssetRegistry.h>
 #include <assets/PartsAsset.h>
@@ -82,7 +83,7 @@ TEST_F(GroundRefusalTest, SpawnRefusesFurnitureInTheCreekAndTakesItOnTheBank) {
 
 // Furniture is not spawned inside a foundation still to be built, and is on bare ground beside it.
 TEST_F(GroundRefusalTest, SpawnRefusesFurnitureInsideAnUnbuiltFoundation) {
-	const std::vector<ecs::FootprintBounds> sites{ecs::FootprintBounds{geometry::Ring{{2000, 6000}, {10000, 6000}, {10000, 10000}, {2000, 10000}}}};
+	const std::vector<ecs::FootprintBounds> sites{ecs::FootprintBounds{construction::test::points(geometry::Ring{{2000, 6000}, {10000, 6000}, {10000, 10000}, {2000, 10000}})}};
 	world_sim::PlacementSystem gated{world_sim::PlacementSystem::Args{
 		.world = &world,
 		.camera = nullptr,

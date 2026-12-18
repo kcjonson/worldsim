@@ -7,6 +7,7 @@
 #include "../WorldSource.h"
 #include "../components/Appearance.h"
 #include "../components/Inventory.h"
+#include "../components/Location.h"
 #include "../components/Needs.h"
 #include "../components/Packaged.h"
 #include "../components/Structure.h"
@@ -105,23 +106,43 @@ TEST(ConstructionSystemTests, ClearingGateTakesPriorityOverMaterials) {
 	EXPECT_FALSE(decision.emitBuildGoal);
 }
 
+namespace {
+	// A footprint on the play frame, read and answered in play-frame metres as these cases are written.
+	struct MetersFootprint {
+		explicit MetersFootprint(const geometry::Ring& millimeters)
+			: bounds(construction::test::points(millimeters)),
+			  ring(millimeters),
+			  min(playFrameMeters(bounds.frame.point(bounds.lowest))),
+			  max(playFrameMeters(bounds.frame.point(bounds.highest))) {}
+		[[nodiscard]] bool		contains(glm::vec2 meters) const { return bounds.contains(playFramePoint(meters)); }
+		[[nodiscard]] glm::vec2 nearestOutside(glm::vec2 meters, float margin) const {
+			return playFrameMeters(bounds.nearestOutside(playFramePoint(meters), margin));
+		}
+
+		FootprintBounds bounds;
+		geometry::Ring	ring;
+		glm::vec2		min;
+		glm::vec2		max;
+	};
+} // namespace
+
 // An L's notch lies inside its bounding box but is not footprint; the ring's boundary is.
 TEST(FootprintBoundsTests, AnLsNotchIsOutsideItsFootprint) {
-	const FootprintBounds footprint{geometry::Ring{{0, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}, {4000, 8000}, {0, 8000}}};
+	const MetersFootprint footprint{geometry::Ring{{0, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}, {4000, 8000}, {0, 8000}}};
 	EXPECT_EQ(footprint.min, glm::vec2(0.0F, 0.0F));
 	EXPECT_EQ(footprint.max, glm::vec2(8.0F, 8.0F));
 	EXPECT_TRUE(footprint.contains({2.0F, 6.0F}));
 	EXPECT_TRUE(footprint.contains({6.0F, 2.0F}));
 	EXPECT_TRUE(footprint.contains({6.0F, 4.0F})) << "on the inner edge";
 	EXPECT_FALSE(footprint.contains({6.0F, 6.0F}));
-	EXPECT_TRUE(footprint.contains(footprint.interiorPoint()));
+	EXPECT_TRUE(footprint.bounds.contains(footprint.bounds.interiorPoint()));
 	EXPECT_EQ(footprint.nearestOutside({6.0F, 6.0F}, 0.5F), glm::vec2(6.0F, 6.0F)) << "already outside";
 }
 
 // A point just outside the edge, where a felled trunk standing over it lies, is pushed the margin out too: a pile
 // dropped there would otherwise lie across the edge, under a wall along it. One the margin out stays.
 TEST(FootprintBoundsTests, NearestOutsideTakesAPointJustOutsideTheMarginOut) {
-	const FootprintBounds footprint{geometry::Ring{{0, 0}, {8000, 0}, {8000, 8000}, {0, 8000}}};
+	const MetersFootprint footprint{geometry::Ring{{0, 0}, {8000, 0}, {8000, 8000}, {0, 8000}}};
 	const glm::vec2		  out = footprint.nearestOutside({8.1F, 4.0F}, 0.5F);
 	EXPECT_NEAR(out.x, 8.5F, 1e-3F);
 	EXPECT_NEAR(out.y, 4.0F, 1e-3F);
@@ -130,7 +151,7 @@ TEST(FootprintBoundsTests, NearestOutsideTakesAPointJustOutsideTheMarginOut) {
 
 // Out of a long diagonal strip, a point goes across the strip's near side, not to its bounding box's edge.
 TEST(FootprintBoundsTests, NearestOutsideADiagonalStripCrossesItsNearSide) {
-	const FootprintBounds footprint{geometry::Ring{{0, 0}, {2000, 0}, {22000, 20000}, {20000, 20000}}};
+	const MetersFootprint footprint{geometry::Ring{{0, 0}, {2000, 0}, {22000, 20000}, {20000, 20000}}};
 	const glm::vec2		  inside{11.0F, 10.0F};
 	ASSERT_TRUE(footprint.contains(inside));
 	const glm::vec2 out = footprint.nearestOutside(inside, 0.5F);
@@ -141,7 +162,7 @@ TEST(FootprintBoundsTests, NearestOutsideADiagonalStripCrossesItsNearSide) {
 // A notch narrower than the margin: past the nearest edge is back on the floor, so the next edge is taken.
 TEST(FootprintBoundsTests, NearestOutsideSkipsAnEdgeWhoseSpotLandsBackInside) {
 	// A U whose slot is 0.4 m wide, between x 4 and 4.4, from y 2 to the top.
-	const FootprintBounds footprint{geometry::Ring{{0, 0}, {8400, 0}, {8400, 8000}, {4400, 8000}, {4400, 2000}, {4000, 2000}, {4000, 8000}, {0, 8000}}};
+	const MetersFootprint footprint{geometry::Ring{{0, 0}, {8400, 0}, {8400, 8000}, {4400, 8000}, {4400, 2000}, {4000, 2000}, {4000, 8000}, {0, 8000}}};
 	const glm::vec2		  inside{3.9F, 5.0F};
 	const glm::vec2		  out = footprint.nearestOutside(inside, 1.0F);
 	EXPECT_FALSE(footprint.contains(out)) << "at (" << out.x << ", " << out.y << ")";
@@ -149,7 +170,7 @@ TEST(FootprintBoundsTests, NearestOutsideSkipsAnEdgeWhoseSpotLandsBackInside) {
 
 // Just inside an L's inner corner two edges tie as nearest; the drop leaves by the corner into the notch, not across the floor.
 TEST(FootprintBoundsTests, NearestOutsideNearAReflexCornerStaysNearTheCorner) {
-	const FootprintBounds footprint{geometry::Ring{{0, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}, {4000, 8000}, {0, 8000}}};
+	const MetersFootprint footprint{geometry::Ring{{0, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}, {4000, 8000}, {0, 8000}}};
 	const glm::vec2		  inside{3.9F, 3.9F};
 	ASSERT_TRUE(footprint.contains(inside));
 	const glm::vec2 out = footprint.nearestOutside(inside, 0.5F);
@@ -158,7 +179,7 @@ TEST(FootprintBoundsTests, NearestOutsideNearAReflexCornerStaysNearTheCorner) {
 }
 
 TEST(FootprintBoundsTests, NearestOutsideFromOtherSpotsOnTheFloor) {
-	const FootprintBounds footprint{geometry::Ring{{0, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}, {4000, 8000}, {0, 8000}}};
+	const MetersFootprint footprint{geometry::Ring{{0, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}, {4000, 8000}, {0, 8000}}};
 	const auto			  expectOutsideNear = [&](glm::vec2 from, float within, const char* what) {
 		ASSERT_TRUE(footprint.contains(from)) << what;
 		const glm::vec2 out = footprint.nearestOutside(from, 0.5F);
@@ -172,8 +193,8 @@ TEST(FootprintBoundsTests, NearestOutsideFromOtherSpotsOnTheFloor) {
 }
 
 TEST(FootprintBoundsTests, NearestOutsideIsTheSameForAClockwiseRing) {
-	const FootprintBounds counterClockwise{geometry::Ring{{0, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}, {4000, 8000}, {0, 8000}}};
-	const FootprintBounds clockwise{geometry::Ring{{0, 8000}, {4000, 8000}, {4000, 4000}, {8000, 4000}, {8000, 0}, {0, 0}}};
+	const MetersFootprint counterClockwise{geometry::Ring{{0, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}, {4000, 8000}, {0, 8000}}};
+	const MetersFootprint clockwise{geometry::Ring{{0, 8000}, {4000, 8000}, {4000, 4000}, {8000, 4000}, {8000, 0}, {0, 0}}};
 	for (const glm::vec2 from : {glm::vec2{3.9F, 3.9F}, glm::vec2{1.0F, 1.0F}, glm::vec2{6.0F, 2.0F}}) {
 		EXPECT_EQ(clockwise.nearestOutside(from, 0.5F), counterClockwise.nearestOutside(from, 0.5F)) << from.x << ", " << from.y;
 	}
@@ -182,7 +203,7 @@ TEST(FootprintBoundsTests, NearestOutsideIsTheSameForAClockwiseRing) {
 // Where the nearest spot is a reflex vertex and the position lies on the line of one of its edges, the drop still goes
 // into the notch, not along that edge to the far side of the ring.
 TEST(FootprintBoundsTests, NearestOutsideOnTheLineOfAReflexCornersEdgeGoesIntoTheNotch) {
-	const FootprintBounds footprint{geometry::Ring{{0, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}, {4000, 8000}, {0, 8000}}};
+	const MetersFootprint footprint{geometry::Ring{{0, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}, {4000, 8000}, {0, 8000}}};
 	for (const glm::vec2 from : {glm::vec2{4.0F, 3.999F}, glm::vec2{3.999F, 4.0F}, glm::vec2{4.0F, 4.0F}}) {
 		ASSERT_TRUE(footprint.contains(from));
 		const glm::vec2 out = footprint.nearestOutside(from, 0.5F);
@@ -197,7 +218,7 @@ TEST(FootprintBoundsTests, NearestOutsideOnTheLineOfAReflexCornersEdgeGoesIntoTh
 namespace {
 	// Positions in a ring: an eighth-metre grid (which lands on edges and on whole-metre vertices) and the
 	// 5 by 5 millimetre neighbourhood of every vertex.
-	std::vector<glm::vec2> positionsInside(const FootprintBounds& footprint) {
+	std::vector<glm::vec2> positionsInside(const MetersFootprint& footprint) {
 		std::vector<glm::vec2> positions;
 		const auto			   keep = [&](glm::vec2 candidate) {
 			  if (footprint.contains(candidate)) {
@@ -220,7 +241,7 @@ namespace {
 		return positions;
 	}
 
-	double metersToBoundary(const FootprintBounds& footprint, glm::vec2 position) {
+	double metersToBoundary(const MetersFootprint& footprint, glm::vec2 position) {
 		const geometry::Vec2i64 point = geometry::quantize({position.x, position.y});
 		double					nearestMm = std::numeric_limits<double>::max();
 		for (std::size_t index = 0; index < footprint.ring.size(); ++index) {
@@ -241,7 +262,7 @@ TEST(FootprintBoundsTests, NearestOutsideIsOutsideAndNearForEveryPositionInEvery
 	};
 	std::size_t checked = 0;
 	for (const auto& [name, ring] : shapes) {
-		const FootprintBounds footprint{ring};
+		const MetersFootprint footprint{ring};
 		const auto			  positions = positionsInside(footprint);
 		ASSERT_GT(positions.size(), 1000U) << name;
 		for (const float margin : {0.1F, 0.5F, 1.0F}) {
@@ -260,7 +281,7 @@ TEST(FootprintBoundsTests, NearestOutsideIsOutsideAndNearForEveryPositionInEvery
 
 // A slot narrower than the margin leaves no spot beside the nearest edge; every position still ends up outside.
 TEST(FootprintBoundsTests, NearestOutsideIsOutsideForEveryPositionAroundASlotNarrowerThanTheMargin) {
-	const FootprintBounds footprint{geometry::Ring{{0, 0}, {8400, 0}, {8400, 8000}, {4400, 8000}, {4400, 2000}, {4000, 2000}, {4000, 8000}, {0, 8000}}};
+	const MetersFootprint footprint{geometry::Ring{{0, 0}, {8400, 0}, {8400, 8000}, {4400, 8000}, {4400, 2000}, {4000, 2000}, {4000, 8000}, {0, 8000}}};
 	for (const glm::vec2 from : positionsInside(footprint)) {
 		const glm::vec2 out = footprint.nearestOutside(from, 1.0F);
 		ASSERT_FALSE(footprint.contains(out)) << "from (" << from.x << ", " << from.y << ") at (" << out.x << ", " << out.y << ")";
@@ -1194,9 +1215,9 @@ TEST_F(OpeningHostGateTest, AFloorRemovalWaitsOnTheWallsOverItsPartThenClearsIt)
 	EXPECT_EQ(goal->status, GoalStatus::Available) << "the wall on the kept floor does not hold it";
 	ASSERT_EQ(drops.size(), 1U) << "the pile is dropped once, as the work opens";
 	EXPECT_FALSE(world->isAlive(pile));
-	EXPECT_FALSE(FootprintBounds(construction::test::millimeters(topology.getRemoval(removal.id)->piece)).contains(drops.front().second));
+	EXPECT_FALSE(FootprintBounds(topology.getRemoval(removal.id)->piece).contains(playFramePoint(drops.front().second)));
 	ASSERT_EQ(setDowns.size(), 1U);
-	EXPECT_FALSE(FootprintBounds(construction::test::millimeters(topology.getRemoval(removal.id)->piece)).contains(world->getComponent<Position>(crate)->value));
+	EXPECT_FALSE(FootprintBounds(topology.getRemoval(removal.id)->piece).contains(world->getComponent<Location>(crate)->point));
 
 	refresh();
 	EXPECT_EQ(drops.size(), 1U) << "not again while it stays open";
@@ -1348,9 +1369,9 @@ TEST_F(BuilderSpotEmissionTest, AFoundationsUmbrellaTakesItsSpotsAsItTurnsAvaila
 	ASSERT_NE(available, nullptr);
 	ASSERT_EQ(available->status, GoalStatus::Available);
 	ASSERT_EQ(available->builderSpots.size(), 3U);
-	const FootprintBounds footprint{construction::test::millimeters(topology.get(foundationId)->ring)};
-	for (const glm::vec2 spot : available->builderSpots) {
-		EXPECT_TRUE(footprint.contains(spot)) << "spot (" << spot.x << ", " << spot.y << ") is off the footprint";
+	const FootprintBounds footprint{topology.get(foundationId)->ring};
+	for (const world::WorldPoint& spot : available->builderSpots) {
+		EXPECT_TRUE(footprint.contains(spot)) << "spot (" << playFrameMeters(spot).x << ", " << playFrameMeters(spot).y << ") is off the footprint";
 	}
 }
 
@@ -1365,7 +1386,7 @@ TEST_F(BuilderSpotEmissionTest, AFoundationsSpotsDoNotChangeWhileItsUmbrellaStay
 	ASSERT_NE(goal, nullptr);
 	ASSERT_EQ(goal->status, GoalStatus::Available);
 	const uint64_t				 goalId = goal->id;
-	const std::vector<glm::vec2> spots = goal->builderSpots;
+	const std::vector<world::WorldPoint> spots = goal->builderSpots;
 	ASSERT_EQ(spots.size(), 3U);
 
 	refresh();
@@ -1402,11 +1423,11 @@ TEST_F(BuilderSpotEmissionTest, AReshapeBeforeDeliveryKeepsTheUmbrellaAndItsSpot
 	EXPECT_EQ(available->id, blockedId) << "the umbrella keeps its identity";
 	ASSERT_EQ(available->status, GoalStatus::Available);
 	ASSERT_EQ(available->builderSpots.size(), 5U) << "40 m2: base 1 + floor(40 * 0.1)";
-	const FootprintBounds footprint{construction::test::millimeters(topology.get(foundationId)->ring)};
+	const FootprintBounds footprint{topology.get(foundationId)->ring};
 	bool				  anyOnTheAddedHalf = false;
-	for (const glm::vec2 spot : available->builderSpots) {
-		EXPECT_TRUE(footprint.contains(spot)) << "spot (" << spot.x << ", " << spot.y << ") is off the footprint";
-		anyOnTheAddedHalf = anyOnTheAddedHalf || spot.y > 5.0F;
+	for (const world::WorldPoint& spot : available->builderSpots) {
+		EXPECT_TRUE(footprint.contains(spot)) << "spot (" << playFrameMeters(spot).x << ", " << playFrameMeters(spot).y << ") is off the footprint";
+		anyOnTheAddedHalf = anyOnTheAddedHalf || playFrameMeters(spot).y > 5.0F;
 	}
 	EXPECT_TRUE(anyOnTheAddedHalf) << "the spots are placed round the new ring";
 }
@@ -1435,11 +1456,11 @@ TEST_F(BuilderSpotEmissionTest, ACutWhileBuildingMovesTheSpotsOntoWhatIsLeft) {
 	EXPECT_EQ(followed->id, goalId);
 	EXPECT_EQ(followed->destinationPosition, glm::vec2(2.0F, 1.25F));
 	ASSERT_EQ(followed->builderSpots.size(), 2U) << "10 m2: base 1 + floor(10 * 0.1)";
-	const FootprintBounds footprint{construction::test::millimeters(topology.get(foundationId)->ring)};
-	for (const glm::vec2 spot : followed->builderSpots) {
-		EXPECT_TRUE(footprint.contains(spot)) << "spot (" << spot.x << ", " << spot.y << ") is off what is left";
+	const FootprintBounds footprint{topology.get(foundationId)->ring};
+	for (const world::WorldPoint& spot : followed->builderSpots) {
+		EXPECT_TRUE(footprint.contains(spot)) << "spot (" << playFrameMeters(spot).x << ", " << playFrameMeters(spot).y << ") is off what is left";
 	}
-	const std::vector<glm::vec2> spots = followed->builderSpots;
+	const std::vector<world::WorldPoint> spots = followed->builderSpots;
 	refresh();
 	EXPECT_EQ(registry.getGoalByDestination(blueprint)->builderSpots, spots);
 }
@@ -1506,8 +1527,8 @@ TEST(ConstructionSystemTests, ConstructionSitesAreTheFoundationsNotBuiltAndThePa
 
 	const std::vector<FootprintBounds> sites = constructionSiteFootprints(topology);
 	ASSERT_EQ(sites.size(), 1U);
-	EXPECT_TRUE(anyFootprintContains(sites, {2.0F, 2.0F})) << "inside the blueprint";
-	EXPECT_FALSE(anyFootprintContains(sites, {12.0F, 2.0F})) << "inside the built foundation";
+	EXPECT_TRUE(anyFootprintContains(sites, playFramePoint(glm::vec2{2.0F, 2.0F}))) << "inside the blueprint";
+	EXPECT_FALSE(anyFootprintContains(sites, playFramePoint(glm::vec2{12.0F, 2.0F}))) << "inside the built foundation";
 
 	ASSERT_TRUE(topology
 					.commitRemoval(
@@ -1518,6 +1539,6 @@ TEST(ConstructionSystemTests, ConstructionSitesAreTheFoundationsNotBuiltAndThePa
 					.ok());
 	const std::vector<FootprintBounds> withRemoval = constructionSiteFootprints(topology);
 	ASSERT_EQ(withRemoval.size(), 2U);
-	EXPECT_TRUE(anyFootprintContains(withRemoval, {13.5F, 1.0F})) << "the part being removed";
-	EXPECT_FALSE(anyFootprintContains(withRemoval, {12.0F, 2.0F})) << "the floor that stays";
+	EXPECT_TRUE(anyFootprintContains(withRemoval, playFramePoint(glm::vec2{13.5F, 1.0F}))) << "the part being removed";
+	EXPECT_FALSE(anyFootprintContains(withRemoval, playFramePoint(glm::vec2{12.0F, 2.0F}))) << "the floor that stays";
 }

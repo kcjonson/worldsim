@@ -2120,7 +2120,7 @@ namespace {
 			std::vector<ecs::ResourceStack*>  stacks; // the piles' stacks, in occupants' order
 			float							  dropRadius = 0.0F; // `dropDef`'s full-pile footprint at scale 1
 
-			[[nodiscard]] bool onSite(glm::vec2 p) const { return ecs::anyFootprintContains(sites, p); }
+			[[nodiscard]] bool onSite(glm::vec2 p) const { return ecs::anyFootprintContains(sites, ecs::playFramePoint(p)); }
 		};
 
 		/// Every construction site (ecs::constructionSiteFootprints): what a ground drop keeps off and

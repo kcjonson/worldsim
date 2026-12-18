@@ -16,6 +16,8 @@
 #include <assets/AssetDefinition.h>
 #include <construction/WallStand.h>
 #include <polygon/Polygon.h>
+#include <world/coordinates/Frame.h>
+#include <world/coordinates/WorldPoint.h>
 
 #include <cstdint>
 #include <functional>
@@ -61,35 +63,37 @@ namespace ecs {
 		ConstructionGoalSystem, // Foundation lifecycle: Clear, deliver Harvest/Haul, Build goals
 	};
 
-	/// A blueprint's footprint: the foundation's ring (CCW, integer mm, no holes) and its bounding box in
-	/// world meters. contains() is the one definition of "inside the footprint" for a point: the box, the
-	/// same inclusive test SpatialIndex::queryRect applies, then the ring, its boundary counted inside.
-	/// overlappedBy() is the one definition of a placed thing being on it.
+	/// A blueprint's footprint: the foundation's ring (CCW, no holes), held as world points and read in the frame at
+	/// its first vertex, with its bounding box in that frame's millimetres. contains() is the one definition of "inside
+	/// the footprint" for a point: the box, inclusive, then the ring, its boundary counted inside. overlappedBy() is the
+	/// one definition of a placed thing being on it.
 	struct FootprintBounds {
-		explicit FootprintBounds(geometry::Ring footprintRing);
+		explicit FootprintBounds(const world::PointRing& footprintRing);
 
-		/// A thing standing outside the ring whose body reaches over it, by kind and position.
+		/// A thing standing outside the ring whose body reaches over it, by kind and place.
 		struct Reacher {
-			uint32_t  defNameId = 0;
-			glm::vec2 position{0.0F, 0.0F};
+			uint32_t		  defNameId = 0;
+			world::WorldPoint position;
 		};
 
-		geometry::Ring ring;
-		glm::vec2	   min{0.0F, 0.0F};
-		glm::vec2	   max{0.0F, 0.0F};
+		world::PointRing  ring;
+		world::Frame	  frame = world::Frame::at(world::WorldPoint{});
+		geometry::Ring	  millimeters; // ring in frame's millimetres
+		geometry::Vec2i64 lowest;	   // the box's corners in frame's millimetres
+		geometry::Vec2i64 highest;
 		/// The harvestables outside the ring the build gate found reaching over it, the last time it looked. A
-		/// colonist remembers a thing's kind and position only, so this is how the clear goal knows them.
+		/// colonist remembers a thing's kind and place only, so this is how the clear goal knows them.
 		std::vector<Reacher> reachers;
 
-		[[nodiscard]] bool contains(glm::vec2 position) const;
+		[[nodiscard]] bool contains(const world::WorldPoint& position) const;
 		/// A point strictly inside the ring (an L's box centre can lie in its notch).
-		[[nodiscard]] glm::vec2 interiorPoint() const;
+		[[nodiscard]] world::WorldPoint interiorPoint() const;
 		/// `position` itself when it lies outside and at least `margin` from the ring; else the point `margin` past
 		/// the ring's nearest edge, along the boundary's outward direction at the spot on it nearest `position`:
 		/// the edge's normal, or at a vertex the bisector of the two edges meeting there. When that point lands
 		/// back inside (a notch narrower than the margin), the next nearest edge is tried; when every one does,
 		/// the nearest edge's point is given and the drop's own search for ground takes it from there.
-		[[nodiscard]] glm::vec2 nearestOutside(glm::vec2 position, float margin) const;
+		[[nodiscard]] world::WorldPoint nearestOutside(const world::WorldPoint& position, float margin) const;
 
 		/// The placed thing `placed` is on the footprint: its position is inside, or one of its colliders, as
 		/// the nav mesh cuts it (nav::placedObstacleOutline, pad included), meets the ring
@@ -99,11 +103,11 @@ namespace ecs {
 		/// A thing of `defNameId` at `position` blocks the site: a harvestable inside the ring, or one of the
 		/// reachers. The clear goal is served by exactly the blockers a colonist knows, and the build gate
 		/// holds while any blocker stands in the world, so a site is clear exactly when no clear work remains.
-		[[nodiscard]] bool blockedBy(const assets::AssetRegistry& registry, uint32_t defNameId, glm::vec2 position) const;
+		[[nodiscard]] bool blockedBy(const assets::AssetRegistry& registry, uint32_t defNameId, const world::WorldPoint& position) const;
 	};
 
 	/// Whether `position` lies inside any of `sites` (FootprintBounds::contains).
-	[[nodiscard]] bool anyFootprintContains(std::span<const FootprintBounds> sites, glm::vec2 position);
+	[[nodiscard]] bool anyFootprintContains(std::span<const FootprintBounds> sites, const world::WorldPoint& position);
 
 	/// A goal-level task (e.g., "Storage wants rocks", "Crafting needs wood")
 	///
@@ -141,11 +145,11 @@ namespace ecs {
 		// whatever it yields, and the harvest removes it (clearing removes what stands there, regrowing or not).
 		std::optional<FootprintBounds> clearFootprint;
 
-		// A foundation's construction Build umbrella: the candidate points its builders work from, in world
-		// meters, spaced round the footprint (construction/BuilderSpots.h). Set as the goal turns Available
+		// A foundation's construction Build umbrella: the candidate points its builders work from, spaced round the
+		// footprint (construction/BuilderSpots.h). Set as the goal turns Available
 		// and left unchanged until it stops being Available, so a spot's index names it for that whole time.
 		// Empty on every other goal, a wall's or an opening's Build umbrella included.
-		std::vector<glm::vec2> builderSpots;
+		std::vector<world::WorldPoint> builderSpots;
 
 		// A wall's Build umbrella: the sides of the wall its builders may stand on (construction/WallSides.h),
 		// kept current with the built walls round it while the goal is Available. Empty on every other goal.
