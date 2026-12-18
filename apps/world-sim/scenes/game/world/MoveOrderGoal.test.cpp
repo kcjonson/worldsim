@@ -27,7 +27,7 @@ TEST_F(MoveOrderGoalTest, UnseenGoalBecomesTheSeenEdgeOnTheWayThere) {
 	const glm::vec2 clicked{kSeenRadiusMeters * 3.0F, 0.0F};
 	const auto		goal = world_sim::moveOrderGoal(seen.world, colonist, clicked);
 	ASSERT_TRUE(goal.has_value());
-	EXPECT_TRUE(seen.visibility.isSeen(*goal));
+	EXPECT_TRUE(seen.visibility.isSeen(ecs::playFramePoint(*goal)));
 	EXPECT_NEAR(goal->y, 0.0F, 0.01F);
 	EXPECT_GT(goal->x, kSeenRadiusMeters * 0.9F);
 	EXPECT_LE(goal->x, kSeenRadiusMeters);

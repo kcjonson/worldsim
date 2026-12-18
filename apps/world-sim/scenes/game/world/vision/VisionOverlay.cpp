@@ -2,8 +2,8 @@
 
 #include <ecs/World.h>
 #include <ecs/components/Memory.h>
-#include <ecs/components/Transform.h>
-#include <nav/NavCoords.h>
+#include <ecs/components/Location.h>
+#include <vision/SightPoints.h>
 
 #include <visibility/ForestShape.h>
 #include <visibility/SightClip.h>
@@ -40,9 +40,7 @@ namespace world_sim {
 		constexpr int kSoftRaySegments = 32;
 
 		cedar::Vec2 toScreen(const world::WorldCamera& camera, const geometry::Vec2i64& point, int viewportW, int viewportH, float pixelsPerMeter) {
-			const glm::vec2 meters = nav::toMeters(point);
-			const auto		screen = camera.worldToScreen(meters.x, meters.y, viewportW, viewportH, pixelsPerMeter);
-			return cedar::Vec2{screen.x, screen.y};
+			return camera.worldToScreen(vision::pointOf(point), viewportW, viewportH, pixelsPerMeter);
 		}
 
 		void drawOutline(const std::vector<cedar::Vec2>& ring, const cedar::Color& color, int key, const std::string& idBase) {
@@ -80,15 +78,15 @@ namespace world_sim {
 		};
 		const std::int64_t softRayWidthMm = vision->sightTunables().softShadowRayWidthMm;
 
-		for (auto [entity, pos, memory] : ecsWorld->view<ecs::Position, ecs::Memory>()) {
+		for (auto [entity, location, memory] : ecsWorld->view<ecs::Location, ecs::Memory>()) {
 			(void)memory; // view filters by Memory; value not read here
 			const auto shape = vision->sightShape(entity);
 			if (!shape.has_value()) {
 				continue;
 			}
 			const std::string		idBase	 = "vis_" + std::to_string(static_cast<unsigned long long>(entity));
-			const geometry::Vec2i64 standing = nav::toMm(pos.value);
-			const geometry::Vec2i64 build	 = nav::toMm(shape->center);
+			const geometry::Vec2i64 standing = vision::millimetersOf(location.point);
+			const geometry::Vec2i64 build	 = vision::near(vision::millimetersOf(shape->center), standing);
 			const std::int64_t		radiusMm = std::llround(static_cast<double>(shape->radius) * 1000.0);
 			if (radiusMm <= 0) {
 				continue;

@@ -1072,8 +1072,8 @@ TEST_F(DrawingVisibilityTest, AnOpenEndReadsTheClosingWallsGroundAsItIsNow) {
 	}
 	ASSERT_EQ(drawing->status().pointCount, 4) << (toasts.empty() ? "" : toasts.back().second);
 	const glm::vec2 openEnd = origin + glm::vec2{1.0F, 0.75F};
-	ASSERT_TRUE(seen.visibility.isSeen(openEnd)) << "the last wall is on seen ground";
-	ASSERT_FALSE(seen.visibility.isSeen(origin)) << "the closing wall reaches unexplored ground";
+	ASSERT_TRUE(seen.visibility.isSeen(ecs::playFramePoint(openEnd))) << "the last wall is on seen ground";
+	ASSERT_FALSE(seen.visibility.isSeen(ecs::playFramePoint(origin))) << "the closing wall reaches unexplored ground";
 
 	hover(openEnd);
 	EXPECT_TRUE(drawing->status().valid) << "all seen: " << drawing->status().message;
@@ -1562,7 +1562,7 @@ TEST_F(DrawingCloseTest, TheBoxTheLabelsKeepOffIsWhereTheReasonDrawsAtTheUiScale
 }
 
 TEST_F(DrawingCloseTest, AnAdditionOntoUnexploredGroundIsRefused) {
-	seen.visibility.revealLanding({60.0F, 0.0F}, 15.0F);
+	seen.visibility.revealLanding(ecs::playFramePoint(glm::vec2{60.0F, 0.0F}), 15.0F);
 	const construction::FoundationId target = builtFloor({{20.0F, -5.0F}, {30.0F, -5.0F}, {30.0F, 5.0F}, {20.0F, 5.0F}});
 	drawing->activateModifyTool(target);
 	place({{30.0F, -2.0F}, {65.0F, -2.0F}, {65.0F, 2.0F}});
@@ -1771,7 +1771,7 @@ TEST_F(DrawingCloseTest, ModifyStaysOnAfterACommitForTheNextChange) {
 
 // Only the closing segment reaches past what is seen.
 TEST_F(DrawingCloseTest, WallCloseWhoseClosingSegmentAloneIsUnexploredIsRefused) {
-	seen.visibility.revealLanding({50.0F, 0.0F}, 15.0F);
+	seen.visibility.revealLanding(ecs::playFramePoint(glm::vec2{50.0F, 0.0F}), 15.0F);
 	builtFloor({{20.0F, -5.0F}, {64.0F, -5.0F}, {64.0F, 30.0F}, {20.0F, 30.0F}});
 	drawing->activateWallTool();
 	place({{30.0F, 25.0F}, {38.0F, 0.0F}, {55.0F, 12.0F}});
@@ -1787,7 +1787,7 @@ TEST_F(DrawingCloseTest, WallCloseWhoseClosingSegmentAloneIsUnexploredIsRefused)
 // The ground checks read state the snap memo's key does not cover, so they run on every move:
 // ground seen after the last move shows the halo on the next one, with the snap reused.
 TEST_F(DrawingCloseTest, GroundSeenAfterAMoveReachesThePictureOnTheNext) {
-	seen.visibility.revealLanding({50.0F, 0.0F}, 15.0F);
+	seen.visibility.revealLanding(ecs::playFramePoint(glm::vec2{50.0F, 0.0F}), 15.0F);
 	builtFloor({{20.0F, -5.0F}, {64.0F, -5.0F}, {64.0F, 30.0F}, {20.0F, 30.0F}});
 	drawing->activateWallTool();
 	place({{30.0F, 25.0F}, {38.0F, 0.0F}, {55.0F, 12.0F}});

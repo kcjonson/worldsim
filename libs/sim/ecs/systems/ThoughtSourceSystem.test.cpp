@@ -392,7 +392,7 @@ namespace ecs::test {
 
 		// The landing look learns the stick by the landing site, and creates nothing.
 		place("Stick", {1.0F, 0.0F});
-		harness.vision->rememberArea(harness.colonist, {0.0F, 0.0F}, 2.0F);
+		harness.vision->rememberArea(harness.colonist, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F);
 		harness.world.update(0.0F);
 		EXPECT_TRUE(harness.arrivals.empty());
 

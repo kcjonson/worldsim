@@ -1,0 +1,447 @@
+// The translation gate for player visibility (docs/technical/world-coordinates.md section 10, section 13 step 14):
+// one scenario on flat synthetic ground, shifted by whole chunks near and far on the landing-laid sheet and astride
+// the small wrapping sheet's seam, gives bit-identical sight, seen record, and remembered places measured from its
+// shifted origin. A colonist lands, walks past a built wall's free end and two placed bodies nav hands vision (one
+// opaque, one soft), and sees a still mover and a placed thing to remember; then what he saw is committed. The
+// cover renderer's inputs (the record's triangles, seen boxes, changed boxes, and edges) are traced with the rest.
+// A second part holds the shore sight remembers to the chunk's own stored shore points, worked out by integers,
+// since generation grows each place its own pond.
+
+#include "NavigationSystem.h"
+#include "PlacedNothing.test.h"
+#include "PlayerVisibilitySystem.h"
+#include "TimeSystem.h"
+#include "VisionSystem.h"
+
+#include "../ColonyMembership.h"
+#include "../World.h"
+#include "../components/AgentRadius.h"
+#include "../components/Appearance.h"
+#include "../components/Colonist.h"
+#include "../components/Location.h"
+#include "../components/Memory.h"
+
+#include <ecs/EntityPosition.h>
+#include <ecs/TestPlanetClock.test.h>
+
+#include <assets/AssetDefinition.h>
+#include <assets/AssetRegistry.h>
+#include <assets/ConstructionRegistry.h>
+#include <assets/placement/PlacementExecutor.h>
+#include <assets/placement/SpatialIndex.h>
+#include <construction/ConstructionWorld.h>
+
+#include <vision/SeenArea.h>
+#include <vision/SightPoints.h>
+
+#include <world/chunk/Chunk.h>
+#include <world/chunk/ChunkCoordinate.h>
+#include <world/chunk/ChunkManager.h>
+#include <world/chunk/SyntheticWorldSampler.h>
+#include <world/coordinates/Frame.h>
+#include <world/coordinates/WorldGrid.h>
+#include <world/coordinates/WorldPoint.h>
+#include <world/coordinates/WorldPointTestSupport.h>
+
+#include <core/Vec2i64.h>
+
+#include <glm/vec2.hpp>
+
+#include <algorithm>
+#include <bit>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <tuple>
+#include <unordered_set>
+#include <vector>
+
+#include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
+
+namespace ecs {
+	namespace {
+
+		using geometry::Vec2i64;
+
+		// Procedural, so tall (sight-softening.md 2.2): padded by nav's 50 mm, the body is 1.5 m square, opaque, and the trunk
+		// 0.5 m, soft. Their padded corners are on quarter metres, exact floats 3,000 km out, where nav still builds a placed
+		// ring from play-frame floats.
+		constexpr const char* kTallBodyDefName = "Test_GateTallBody";
+		constexpr const char* kTrunkDefName = "Test_GateTrunk";
+		// Remembered, and nothing to sight or nav.
+		constexpr const char* kTargetDefName = "Test_GateTarget";
+		constexpr const char* kMoverDefName = "Test_GateMover";
+		constexpr float		  kLandingMeters = 30.0F;
+
+		// The scenario, in metres from its origin, a chunk's south-west corner. It reaches west and south of that
+		// corner, so it lies across chunk edges, and across the seam meridian when the origin is in column 0. Placed
+		// things sit on quarter metres, exact play-frame floats 3,000 km out, where placement still files them by float.
+		constexpr glm::vec2 kTallBody{6.0F, 2.5F};
+		constexpr glm::vec2 kTrunk{-4.0F, -3.5F};
+		constexpr glm::vec2 kTarget{-9.0F, 6.0F};
+		constexpr glm::vec2 kStillMover{3.0F, -8.0F};
+		constexpr glm::vec2 kWallSouth{1.0F, 1.0F};
+		constexpr glm::vec2 kWallNorth{1.0F, 7.0F};
+		constexpr glm::vec2 kWalkFrom{-14.0F, 3.0F};
+		constexpr glm::vec2 kWalkTo{14.0F, 4.5F};
+		constexpr int		kWalkSteps = 140;
+
+		// Everything vision and the record hold, each as bits measured from the scenario's origin.
+		struct Trace {
+			std::vector<std::int64_t>  sight;	 // per frame: path, centre, radius, polygon, bodies
+			std::vector<std::int64_t>  record;	 // the committed triangles, then the seen boxes, edges, and changed boxes
+			std::vector<std::uint64_t> remembered; // sorted (def, offset) of world entities, then sightings
+			std::size_t				   polygonFrames = 0;
+			std::size_t				   opaqueBodiesMost = 0;
+			std::size_t				   softBodiesMost = 0;
+			std::size_t				   wallBodiesMost = 0;
+			std::size_t				   triangles = 0;
+			std::size_t				   worldEntities = 0;
+			std::size_t				   sightings = 0;
+		};
+
+		void push(std::vector<std::int64_t>& out, const Vec2i64& relative) {
+			out.push_back(relative.x);
+			out.push_back(relative.y);
+		}
+
+		void pushBits(std::vector<std::int64_t>& out, const glm::dvec2& offset) {
+			out.push_back(std::bit_cast<std::int64_t>(offset.x));
+			out.push_back(std::bit_cast<std::int64_t>(offset.y));
+		}
+
+		// Placement holds play-frame floats: the thing's position there must be its point exactly, or a shift moves it.
+		glm::vec2 exactPlayFrame(world::WorldPoint point) {
+			const glm::vec2 meters = playFrameMeters(point);
+			EXPECT_EQ(playFramePoint(meters), point) << "a placed thing isn't on the float lattice there";
+			return meters;
+		}
+
+		Trace runScenario(world::ChunkCoordinate originChunk) {
+			const world::test::TestPoints at{world::test::origin(originChunk)};
+			const auto					  point = [&](glm::vec2 meters) { return at(meters.x, meters.y); };
+			const world::WorldPoint		  origin = at(0.0, 0.0);
+			const Vec2i64				  originMm = vision::millimetersOf(origin);
+			const auto					  relative = [&](const Vec2i64& mm) { return vision::near(mm, originMm) - originMm; };
+			const glm::vec2				  playOrigin = playFrameMeters(origin);
+			const world::ChunkCoordinate  playChunk = world::worldToChunk({playOrigin.x, playOrigin.y});
+
+			assets::AssetRegistry&				registry = assets::AssetRegistry::Get();
+			assets::PlacementExecutor			executor(registry);
+			std::unordered_set<world::ChunkCoordinate> processed;
+			{
+				std::vector<assets::AsyncChunkPlacementResult> results;
+				for (const auto& [defName, where] : {std::pair{kTallBodyDefName, kTallBody}, std::pair{kTrunkDefName, kTrunk}, std::pair{kTargetDefName, kTarget}}) {
+					const glm::vec2				 meters = exactPlayFrame(point(where));
+					const world::ChunkCoordinate coord = world::worldToChunk({meters.x, meters.y});
+					auto found = std::ranges::find_if(results, [&](const assets::AsyncChunkPlacementResult& result) { return result.coord == coord; });
+					if (found == results.end()) {
+						results.emplace_back();
+						results.back().coord = coord;
+						found = std::prev(results.end());
+					}
+					assets::PlacedEntity entity;
+					entity.defName = defName;
+					entity.position = meters;
+					found->spatialIndex.insert(entity);
+				}
+				for (assets::AsyncChunkPlacementResult& result : results) {
+					processed.insert(result.coord);
+					executor.storeChunkResult(std::move(result));
+				}
+			}
+			placeNothingElsewhere(executor, &processed, {playChunk.x - 2, playChunk.y - 2}, {playChunk.x + 2, playChunk.y + 2});
+			world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(7, world::SyntheticMap{}));
+			chunks.setLoadRadius(1);
+			chunks.setUnloadRadius(2);
+			chunks.update({playOrigin.x, playOrigin.y});
+			chunks.finishPendingGeneration();
+
+			construction::ConstructionWorld construction;
+			const construction::SegmentCommitResult wall =
+				construction.commitSegment(point(kWallSouth), point(kWallNorth), "Wood", "Standard", construction::kInvalidFoundation, construction.version());
+			EXPECT_TRUE(wall.ok());
+			for (const construction::SegmentId id : wall.createdSegments) {
+				construction.setSegmentState(id, construction::FoundationState::Built);
+			}
+
+			World					world;
+			world.registerSystem<TimeSystem>(testPlanetClock());
+			VisionSystem&			vision = world.registerSystem<VisionSystem>();
+			NavigationSystem&		nav = world.registerSystem<NavigationSystem>();
+			PlayerVisibilitySystem& visibility = world.registerSystem<PlayerVisibilitySystem>();
+			vision.setUpdateInterval(1);
+			vision.setPlacementData(&executor, &processed);
+			vision.setChunkManager(&chunks);
+			vision.setConstructionWorld(&construction);
+			visibility.setConstructionWorld(&construction);
+			nav.setChunkManager(&chunks);
+			nav.setPlacementData(&executor, &processed);
+			nav.setConstructionWorld(&construction);
+
+			const EntityID colonist = world.createEntity();
+			setPosition(world, colonist, point(kWalkFrom));
+			world.addComponent<Colonist>(colonist, Colonist{"Gate"});
+			joinColony(world, colonist);
+			world.addComponent<Memory>(colonist, Memory{});
+			world.getComponent<Memory>(colonist)->owner = colonist;
+			world.addComponent<AgentRadius>(colonist, AgentRadius{});
+
+			const EntityID still = world.createEntity();
+			setPosition(world, still, point(kStillMover));
+			world.addComponent<Appearance>(still, Appearance{.defName = kMoverDefName});
+			world.addComponent<AgentRadius>(still, AgentRadius{});
+
+			visibility.revealLanding(point(kWalkFrom), kLandingMeters);
+			nav.finishPendingBuilds();
+			vision.rememberArea(colonist, point(kWalkFrom), kLandingMeters);
+
+			Trace trace;
+			const auto traceSight = [&]() {
+				const std::optional<VisionSystem::SightShape> shape = vision.sightShape(colonist);
+				EXPECT_TRUE(shape.has_value());
+				if (!shape.has_value()) {
+					return;
+				}
+				trace.sight.push_back(static_cast<std::int64_t>(shape->path));
+				pushBits(trace.sight, world::offsetExact(origin, shape->center));
+				trace.sight.push_back(std::bit_cast<std::int32_t>(shape->radius));
+				if (shape->polygon != nullptr) {
+					++trace.polygonFrames;
+					for (const Vec2i64& vertex : *shape->polygon) {
+						push(trace.sight, relative(vertex));
+					}
+				}
+				if (shape->ranges != nullptr) {
+					trace.sight.insert(trace.sight.end(), shape->ranges->begin(), shape->ranges->end());
+				}
+				if (const std::optional<VisionSystem::SightBodies> bodies = vision.sightBodies(colonist); bodies.has_value() && bodies->bodies != nullptr) {
+					std::size_t opaque = 0;
+					std::size_t soft = 0;
+					std::size_t walls = 0;
+					push(trace.sight, relative(bodies->eyeCentre));
+					for (const vision::SightBody& body : *bodies->bodies) {
+						trace.sight.push_back(static_cast<std::int64_t>(body.source));
+						trace.sight.push_back(static_cast<std::int64_t>(body.kind));
+						for (const geometry::OccluderSegment& edge : body.edges) {
+							push(trace.sight, relative(edge.a));
+							push(trace.sight, relative(edge.b));
+						}
+						walls += body.source == vision::SightBody::Source::Wall ? 1 : 0;
+						opaque += body.source == vision::SightBody::Source::Placed && body.kind == vision::BodyKind::Opaque ? 1 : 0;
+						soft += body.source == vision::SightBody::Source::Placed && body.kind == vision::BodyKind::Soft ? 1 : 0;
+					}
+					trace.opaqueBodiesMost = std::max(trace.opaqueBodiesMost, opaque);
+					trace.softBodiesMost = std::max(trace.softBodiesMost, soft);
+					trace.wallBodiesMost = std::max(trace.wallBodiesMost, walls);
+				}
+			};
+
+			for (int step = 0; step <= kWalkSteps; ++step) {
+				const float fraction = static_cast<float>(step) / static_cast<float>(kWalkSteps);
+				setPosition(world, colonist, at(kWalkFrom.x + ((kWalkTo.x - kWalkFrom.x) * fraction), kWalkFrom.y + ((kWalkTo.y - kWalkFrom.y) * fraction)));
+				nav.finishPendingBuilds();
+				world.update(0.016F);
+				traceSight();
+			}
+			// Remembered places: the placed and ECS things he saw, and the still mover's sighting. The keys are hashes
+			// of the play frame until step 15, so they are read by what they hold, in sorted order.
+			{
+				const Memory&											  memory = *world.getComponent<Memory>(colonist);
+				std::vector<std::tuple<std::uint32_t, std::uint64_t, std::uint64_t>> places;
+				for (const auto& [key, known] : memory.knownWorldEntities) {
+					const glm::dvec2 offset = world::offsetExact(origin, known.position);
+					places.emplace_back(known.defNameId, std::bit_cast<std::uint64_t>(offset.x), std::bit_cast<std::uint64_t>(offset.y));
+				}
+				std::ranges::sort(places);
+				for (const auto& [definition, x, y] : places) {
+					trace.remembered.insert(trace.remembered.end(), {definition, x, y});
+				}
+				trace.worldEntities = places.size();
+				for (const auto& [entity, sighting] : memory.knownDynamicEntities) {
+					const glm::dvec2 offset = world::offsetExact(origin, sighting.lastKnownPosition);
+					trace.remembered.insert(trace.remembered.end(), {sighting.defNameId, std::bit_cast<std::uint64_t>(offset.x), std::bit_cast<std::uint64_t>(offset.y)});
+				}
+				trace.sightings = memory.knownDynamicEntities.size();
+			}
+
+			// He stops: his leg ends and the budget commits everything pending.
+			world.destroyEntity(colonist);
+			for (int frame = 0; frame < 5000 && (visibility.seenArea().shapesPending() > 0 || visibility.seenArea().sweepsWaiting() > 0); ++frame) {
+				world.update(0.016F);
+			}
+			EXPECT_EQ(visibility.seenArea().shapesPending(), 0U);
+
+			std::vector<vision::SeenArea::Triangle> triangles;
+			visibility.seenArea().appendTriangles(triangles);
+			trace.triangles = triangles.size();
+			for (const vision::SeenArea::Triangle& triangle : triangles) {
+				for (const Vec2i64& corner : triangle.corners) {
+					push(trace.record, relative(corner));
+				}
+			}
+			const world::WorldPoint low = at(-60.0, -60.0);
+			const glm::dvec2		size{120.0};
+			std::vector<PlayerVisibilitySystem::SeenBox> boxes;
+			visibility.appendSeenBoxes(low, size, boxes);
+			for (const PlayerVisibilitySystem::SeenBox& box : boxes) {
+				pushBits(trace.record, world::offsetExact(origin, box.low));
+				pushBits(trace.record, box.size);
+			}
+			std::vector<std::pair<Vec2i64, Vec2i64>> edges;
+			visibility.appendSeenEdges(low, size, edges);
+			for (const auto& [from, to] : edges) {
+				push(trace.record, relative(from));
+				push(trace.record, relative(to));
+			}
+			std::vector<vision::SeenArea::Box> changed;
+			visibility.takeChangedBoxes(changed);
+			for (const vision::SeenArea::Box& box : changed) {
+				push(trace.record, relative(box.low));
+				push(trace.record, relative(box.high));
+			}
+			trace.record.push_back(visibility.isSeen(point(kWalkTo)) ? 1 : 0);
+			trace.record.push_back(visibility.isSeen(at(40.0, 40.0)) ? 1 : 0);
+			return trace;
+		}
+
+		// A pond grown round the chunk's corner plus (40, 40) m: generation's shore noise follows the planet, so each
+		// place has its own, and what sight remembers of it is held to the chunk's stored shore points, which are in
+		// the chunk's frame, put on the sheet by integers.
+		void expectShoreAsStored(world::ChunkCoordinate chunk) {
+			const world::Frame	   frame(chunk);
+			const world::WorldPoint corner = frame.point(Vec2i64{0, 0});
+			const glm::dvec2		cornerPlay = world::offsetExact(world::WorldPoint{}, corner);
+			const worldgen::PondNetwork2D::Pond pond{.cx = cornerPlay.x + 40.0, .cy = cornerPlay.y + 40.0, .radius = 12.0F, .phaseA = 0.0F, .phaseB = 0.0F, .depth = 120};
+			world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(11U, world::SyntheticMap{.pond = pond}));
+			chunks.setLoadRadius(0);
+			chunks.update({static_cast<float>(pond.cx), static_cast<float>(pond.cy)});
+			chunks.finishPendingGeneration();
+			const world::Chunk* generated = chunks.getChunk(vision::chunkOf(corner));
+			ASSERT_TRUE(generated != nullptr && generated->isReady());
+			const std::vector<Vec2i64>& shore = generated->terrainPolygons().shorePoints;
+			ASSERT_GT(shore.size(), 50U) << "the pond's shore";
+
+			World		  world;
+			world.registerSystem<TimeSystem>(testPlanetClock());
+			VisionSystem& vision = world.registerSystem<VisionSystem>();
+			vision.setUpdateInterval(1);
+			vision.setChunkManager(&chunks);
+			const world::WorldPoint eye = corner + glm::dvec2{40.0, 20.0};
+			const EntityID			observer = world.createEntity();
+			setPosition(world, observer, eye);
+			world.addComponent<Memory>(observer, Memory{});
+			world.getComponent<Memory>(observer)->owner = observer;
+			world.update(0.016F);
+
+			const std::uint32_t shoreId = assets::AssetRegistry::Get().getDefNameId("Terrain_Shore");
+			ASSERT_NE(shoreId, 0U);
+			const Memory&						  memory = *world.getComponent<Memory>(observer);
+			const std::int64_t					  sightMm = std::llround(static_cast<double>(memory.sightRadius) * 1000.0);
+			// Sight's radius test is a float one: a point within a millimetre of the rim may go either way.
+			std::vector<std::pair<std::int64_t, std::int64_t>> expected;
+			std::vector<std::pair<std::int64_t, std::int64_t>> onTheRim;
+			const Vec2i64									   eyeInChunk{40000, 20000};
+			for (const Vec2i64& stored : shore) {
+				const Vec2i64			apart = stored - eyeInChunk;
+				const std::int64_t		squared = (apart.x * apart.x) + (apart.y * apart.y);
+				const world::WorldPoint place = frame.point(stored);
+				if (squared <= (sightMm - 1) * (sightMm - 1)) {
+					expected.emplace_back(place.millimeters().x, place.millimeters().y);
+				} else if (squared <= (sightMm + 1) * (sightMm + 1)) {
+					onTheRim.emplace_back(place.millimeters().x, place.millimeters().y);
+				}
+			}
+			std::vector<std::pair<std::int64_t, std::int64_t>> remembered;
+			for (const auto& [key, known] : memory.knownWorldEntities) {
+				if (known.defNameId == shoreId) {
+					const std::pair<std::int64_t, std::int64_t> place{known.position.millimeters().x, known.position.millimeters().y};
+					if (std::ranges::find(onTheRim, place) == onTheRim.end()) {
+						remembered.push_back(place);
+					}
+				}
+			}
+			std::ranges::sort(expected);
+			std::ranges::sort(remembered);
+			EXPECT_GT(expected.size(), 10U) << "the shore in sight";
+			EXPECT_EQ(remembered, expected);
+		}
+
+		class VisionTranslationGateTest : public ::testing::Test {
+		  protected:
+			void SetUp() override {
+				assets::ConstructionRegistry::Get().clear();
+				ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+				assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+				registry.clearDefinitions();
+				registry.registerSyntheticDefinition("Test_GateIdZeroReservation", 0);
+				const auto body = [&](const char* defName, float halfExtent) {
+					assets::AssetDefinition definition;
+					definition.defName = defName;
+					definition.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {halfExtent, halfExtent}});
+					definition.capabilities.carryable = assets::CarryableCapability{.quantity = 1};
+					registry.registerTestDefinition(definition);
+				};
+				body(kTallBodyDefName, 0.7F);
+				body(kTrunkDefName, 0.2F);
+				registry.registerSyntheticDefinition(kTargetDefName, static_cast<std::uint16_t>(1U << static_cast<std::size_t>(assets::CapabilityType::Edible)));
+				registry.registerSyntheticDefinition(kMoverDefName, 0);
+			}
+			void TearDown() override {
+				assets::AssetRegistry::Get().clearDefinitions();
+				assets::ConstructionRegistry::Get().clear();
+			}
+		};
+
+	} // namespace
+
+	TEST_F(VisionTranslationGateTest, WholeChunkShiftsGiveTheSameSightAndRecord) {
+		Trace base;
+		{
+			SCOPED_TRACE("landing-laid sheet, by the landing");
+			base = runScenario({3, 2});
+		}
+
+		// The scenario did what it is here for: the wall and the opaque body put him on the polygon path, nav handed
+		// vision both placed bodies by kind, the record holds ground, and he remembered the placed things, the ECS
+		// target, and the still mover.
+		EXPECT_GT(base.polygonFrames, 20U) << "the wall and the opaque body never cut his sight";
+		EXPECT_GE(base.wallBodiesMost, 1U) << "construction's wall never reached sight";
+		EXPECT_GE(base.opaqueBodiesMost, 1U) << "nav never handed sight the opaque body";
+		EXPECT_GE(base.softBodiesMost, 1U) << "nav never handed sight the trunk";
+		EXPECT_GT(base.triangles, 50U) << "nothing committed to the record";
+		EXPECT_EQ(base.worldEntities, 3U) << "the tall body, the trunk, and the target";
+		EXPECT_EQ(base.sightings, 1U) << "the still mover";
+
+		const auto expectSame = [&](const char* where, world::ChunkCoordinate origin) {
+			SCOPED_TRACE(where);
+			const Trace shifted = runScenario(origin);
+			EXPECT_EQ(shifted.sight, base.sight);
+			EXPECT_EQ(shifted.record, base.record);
+			EXPECT_EQ(shifted.remembered, base.remembered);
+		};
+		expectSame("landing-laid sheet, a few chunks over", {8, -2});
+		expectSame("landing-laid sheet, 3,000 km east and 1,000 km south", {6003, -1998});
+
+		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
+		expectSame("small wrapping sheet", {5, 3});
+		expectSame("small wrapping sheet, astride the seam meridian", {0, -2});
+		expectSame("small wrapping sheet, the origin in the last column", {world::test::kSmallSheetColumns - 1, -2});
+	}
+
+	TEST_F(VisionTranslationGateTest, RememberedShoreIsTheChunksStoredShore) {
+		{
+			SCOPED_TRACE("by the landing");
+			expectShoreAsStored({0, 0});
+		}
+		{
+			SCOPED_TRACE("3,000 km east and 1,000 km south");
+			expectShoreAsStored({6003, -1998});
+		}
+		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
+		SCOPED_TRACE("small wrapping sheet, the last column");
+		expectShoreAsStored({world::test::kSmallSheetColumns - 1, -2});
+	}
+
+} // namespace ecs

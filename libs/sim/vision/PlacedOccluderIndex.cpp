@@ -1,5 +1,7 @@
 #include "PlacedOccluderIndex.h"
 
+#include "SightPoints.h"
+
 #include <predicates/Predicates.h>
 
 #include <algorithm>
@@ -117,7 +119,7 @@ namespace vision {
 			sum = sum + corner;
 		}
 		const auto count	  = static_cast<std::int64_t>(entry.outline.size());
-		entry.centre		  = {sum.x / count, sum.y / count};
+		entry.centre		  = meanOf(sum, count);
 		entry.diameterSquared = diameterSquared(entry.outline);
 		entry.diameterMm	  = wholeSquareRoot(entry.diameterSquared);
 		entry.kind			  = placedKind(entry, opaqueLeastMm);

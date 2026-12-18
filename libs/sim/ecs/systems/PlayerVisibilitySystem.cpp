@@ -5,16 +5,16 @@
 
 #include "../ColonyMembership.h"
 #include "../World.h"
+#include "../components/Location.h"
 #include "../components/Memory.h"
-#include "../components/Transform.h"
 
-#include "nav/NavCoords.h"
 #include "nav/NavInputBuilder.h"
 
 #include <assets/ConstructionRegistry.h>
 #include <visibility/ForestShape.h>
 #include <visibility/SightClip.h>
 #include <visibility/SightPolygon.h>
+#include <vision/SightPoints.h>
 #include <visibility/Visibility.h>
 #include <world/chunk/ChunkCoordinate.h>
 
@@ -41,21 +41,22 @@ namespace ecs {
 			"a seen-box cell is a chunk"
 		);
 
-		// A query box in millimetres rounded outward, so it holds every millimetre of the box in meters.
-		Vec2i64 millimetresBelow(glm::vec2 meters) {
-			constexpr double kPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
-			return {static_cast<std::int64_t>(std::floor(static_cast<double>(meters.x) * kPerMeter)), static_cast<std::int64_t>(std::floor(static_cast<double>(meters.y) * kPerMeter))};
-		}
+		// A query box in sight's millimetres rounded outward, so it holds every millimetre of the box from `low`, `size`
+		// metres east and north.
+		struct MillimeterBox {
+			Vec2i64 low;
+			Vec2i64 high;
+		};
 
-		Vec2i64 millimetresAbove(glm::vec2 meters) {
-			constexpr double kPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
-			return {static_cast<std::int64_t>(std::ceil(static_cast<double>(meters.x) * kPerMeter)), static_cast<std::int64_t>(std::ceil(static_cast<double>(meters.y) * kPerMeter))};
+		MillimeterBox boxOf(world::WorldPoint low, glm::dvec2 size) {
+			const Vec2i64 lowMm = vision::millimetersBelow(low);
+			return {.low = lowMm, .high = vision::near(vision::millimetersAbove(low + size), lowMm)};
 		}
 
 	} // namespace
 
-	void PlayerVisibilitySystem::revealLanding(glm::vec2 drop, float radiusMeters) {
-		const Vec2i64 centre = nav::toMm(drop);
+	void PlayerVisibilitySystem::revealLanding(world::WorldPoint drop, float radiusMeters) {
+		const Vec2i64 centre = vision::millimetersOf(drop);
 		seen.commitNow(geometry::sightPolygon(centre, std::llround(static_cast<double>(radiusMeters) * 1000.0)), centre);
 	}
 
@@ -70,7 +71,13 @@ namespace ecs {
 		std::vector<geometry::nav::NavInputPolygon> rings;
 		std::vector<geometry::nav::DoorPortal>		portals;
 		std::vector<nav::WallJunction>				junctions;
-		nav::extractWalls(*constructionWorld, assets::ConstructionRegistry::Get(), rings, portals, &junctions);
+		// Each structure's walls in its own frame, moved into sight's millimetres by the frame's corner.
+		for (const construction::StructureGroup& structure : constructionWorld->structures()) {
+			const std::size_t firstRing = rings.size();
+			const std::size_t firstDoor = portals.size();
+			nav::extractWalls(*constructionWorld, structure, assets::ConstructionRegistry::Get(), rings, portals, &junctions);
+			nav::shiftWalls(rings, firstRing, portals, firstDoor, vision::millimetersOf(structure.frame.point(Vec2i64{0, 0})));
+		}
 		// A junction joins the record once any wall meeting at it is seen, not only the one it is tagged with.
 		std::unordered_map<std::size_t, const std::vector<construction::SegmentId>*> junctionWalls;
 		for (const nav::WallJunction& junction : junctions) {
@@ -105,7 +112,7 @@ namespace ecs {
 			sum = sum + corner;
 		}
 		const auto	  count = static_cast<std::int64_t>(ring.size());
-		const Vec2i64 centre{sum.x / count, sum.y / count};
+		const Vec2i64 centre = vision::meanOf(sum, count);
 		if (geometry::simpleAround(ring, centre)) {
 			seen.queue(ring, centre);
 		}
@@ -165,7 +172,7 @@ namespace ecs {
 			const double	   timeScale = static_cast<double>(world->getSystem<TimeSystem>().speedScale());
 			const std::int64_t tolerance = vision::SightFeed::legToleranceMm(vision->sightTunables().softLegToleranceMm, timeScale);
 			const std::int64_t rimEaseMm = vision->sightTunables().rimEaseMm;
-			for (auto [entity, position, member, memory] : world->view<Position, ColonyMember, Memory>()) {
+			for (auto [entity, location, member, memory] : world->view<Location, ColonyMember, Memory>()) {
 				Observer& observer = observers[entity];
 				observer.present   = true;
 				const std::optional<VisionSystem::SightShape> shape = vision->sightShape(entity);
@@ -180,14 +187,14 @@ namespace ecs {
 				const vision::SightBuild build{
 					.buildRevision	   = shape->buildRevision,
 					.polygonRevision   = shape->polygonRevision,
-					.eye			   = nav::toMm(shape->center),
+					.eye			   = vision::millimetersOf(shape->center),
 					.sightMm		   = sightMm,
 					.ranges			   = shape->ranges,
 					.forest			   = shape->forest != nullptr,
 					.polygon		   = shape->polygon,
 					.opaqueWallInReach = shape->polygon != nullptr && opaqueWallInReach(*vision, entity),
 				};
-				if (observer.feed.follow(seen, entity, nav::toMm(position.value), build, tolerance, rimEaseMm)) {
+				if (observer.feed.follow(seen, entity, vision::millimetersOf(location.point), build, tolerance, rimEaseMm)) {
 					enterStructures(*shape);
 				}
 			}
@@ -216,32 +223,39 @@ namespace ecs {
 		return found != observers.end() ? &found->second.feed : nullptr;
 	}
 
-	bool PlayerVisibilitySystem::isSeen(glm::vec2 meters) const { return seen.isSeen(nav::toMm(meters)); }
+	bool PlayerVisibilitySystem::isSeen(world::WorldPoint point) const { return seen.isSeen(vision::millimetersOf(point)); }
 
-	void PlayerVisibilitySystem::appendSeenEdges(glm::vec2 low, glm::vec2 high, std::vector<std::pair<Vec2i64, Vec2i64>>& out) const {
-		seen.appendEdges(millimetresBelow(low), millimetresAbove(high), out);
+	void PlayerVisibilitySystem::appendSeenEdges(world::WorldPoint low, glm::dvec2 size, std::vector<std::pair<Vec2i64, Vec2i64>>& out) const {
+		const MillimeterBox box = boxOf(low, size);
+		seen.appendEdges(box.low, box.high, out);
 	}
 
-	void PlayerVisibilitySystem::appendSeenBoxes(glm::vec2 low, glm::vec2 high, std::vector<SeenBox>& out) const {
+	void PlayerVisibilitySystem::appendSeenBoxes(world::WorldPoint low, glm::dvec2 size, std::vector<SeenBox>& out) const {
+		const MillimeterBox				   query = boxOf(low, size);
 		std::vector<vision::SeenArea::Box> boxes;
-		seen.appendSeenBoxes(millimetresBelow(low), millimetresAbove(high), boxes);
+		seen.appendSeenBoxes(query.low, query.high, boxes);
 		for (const vision::SeenArea::Box& box : boxes) {
-			out.push_back({nav::toMeters(box.low), nav::toMeters(box.high)});
+			constexpr double kPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
+			out.push_back({
+				.low  = vision::pointOf(box.low),
+				.size = {static_cast<double>(box.high.x - box.low.x) / kPerMeter, static_cast<double>(box.high.y - box.low.y) / kPerMeter},
+			});
 		}
 	}
 
-	bool PlayerVisibilitySystem::anySeenBox(glm::vec2 low, glm::vec2 high) const {
-		return seen.anySeenBox(millimetresBelow(low), millimetresAbove(high));
+	bool PlayerVisibilitySystem::anySeenBox(world::WorldPoint low, glm::dvec2 size) const {
+		const MillimeterBox box = boxOf(low, size);
+		return seen.anySeenBox(box.low, box.high);
 	}
 
-	bool PlayerVisibilitySystem::isVisible(glm::vec2 meters) const {
+	bool PlayerVisibilitySystem::isVisible(world::WorldPoint point) const {
 		const VisionSystem* vision = world->tryGetSystem<VisionSystem>();
 		if (vision == nullptr) {
 			return false;
 		}
-		for (auto [entity, position, member, memory] : world->view<Position, ColonyMember, Memory>()) {
+		for (auto [entity, location, member, memory] : world->view<Location, ColonyMember, Memory>()) {
 			const std::optional<VisionSystem::SightShape> shape = vision->sightShape(entity);
-			if (shape.has_value() && shape->holds(position.value, meters)) {
+			if (shape.has_value() && shape->holds(location.point, point)) {
 				return true;
 			}
 		}
@@ -252,8 +266,8 @@ namespace ecs {
 	// cuts vision's polygon, round the polygon's build.
 	const PlayerVisibilitySystem::DrawnShape* PlayerVisibilitySystem::drawnVisible(EntityID colonist) const {
 		const VisionSystem* vision	 = world->tryGetSystem<VisionSystem>();
-		const Position*		position = world->getComponent<Position>(colonist);
-		if (vision == nullptr || position == nullptr) {
+		const Location*		location = world->getComponent<Location>(colonist);
+		if (vision == nullptr || location == nullptr) {
 			return nullptr;
 		}
 		const std::optional<VisionSystem::SightShape> shape = vision->sightShape(colonist);
@@ -268,7 +282,7 @@ namespace ecs {
 		if (observer == observers.end()) {
 			return nullptr;
 		}
-		const Vec2i64	   standing = nav::toMm(position->value);
+		const Vec2i64	   standing = vision::millimetersOf(location->point);
 		const std::int64_t drawnMm	= vision::drawnVisibleRadiusMm(sightMm);
 		// The same build, place, eased rim, and tunables draw the same shape: a colonist standing still, or
 		// asked twice in a frame, costs nothing here.
@@ -311,7 +325,7 @@ namespace ecs {
 		if (!observer->second.feed.holdsPolygon(shape->polygonRevision)) {
 			return nullptr;
 		}
-		const Vec2i64		 build = nav::toMm(shape->center);
+		const Vec2i64		 build = vision::near(vision::millimetersOf(shape->center), standing);
 		const std::vector<Vec2i64> disc	 = geometry::sightPolygon(standing, drawnMm);
 		std::vector<Vec2i64> cut   = geometry::starClippedToConvex(*shape->polygon, build, disc);
 		if (!cut.empty()) {
@@ -349,21 +363,26 @@ namespace ecs {
 		return drawn.forest;
 	}
 
-	bool PlayerVisibilitySystem::covers(const std::vector<glm::vec2>& outlineMeters) const {
-		std::vector<Vec2i64> outline;
-		outline.reserve(outlineMeters.size());
-		for (const glm::vec2 point : outlineMeters) {
-			outline.push_back(nav::toMm(point));
+	bool PlayerVisibilitySystem::covers(const std::vector<world::WorldPoint>& outline) const {
+		if (outline.empty()) {
+			return seen.covers({});
 		}
-		return seen.covers(outline);
+		std::vector<Vec2i64> millimeters;
+		millimeters.reserve(outline.size());
+		const Vec2i64 first = vision::millimetersOf(outline.front());
+		for (const world::WorldPoint point : outline) {
+			millimeters.push_back(vision::near(vision::millimetersOf(point), first));
+		}
+		return seen.covers(millimeters);
 	}
 
-	std::optional<glm::vec2> PlayerVisibilitySystem::lastSeenToward(glm::vec2 from, glm::vec2 to) const {
-		const std::optional<Vec2i64> point = seen.lastSeenToward(nav::toMm(from), nav::toMm(to));
+	std::optional<world::WorldPoint> PlayerVisibilitySystem::lastSeenToward(world::WorldPoint from, world::WorldPoint to) const {
+		const Vec2i64				 fromMm = vision::millimetersOf(from);
+		const std::optional<Vec2i64> point	= seen.lastSeenToward(fromMm, vision::near(vision::millimetersOf(to), fromMm));
 		if (!point.has_value()) {
 			return std::nullopt;
 		}
-		return nav::toMeters(*point);
+		return vision::pointOf(*point);
 	}
 
 } // namespace ecs

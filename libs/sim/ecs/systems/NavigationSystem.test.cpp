@@ -82,6 +82,7 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
+#include <vision/SightPoints.h>
 #include <ecs/TestPlanetClock.test.h>
 
 using namespace ecs;
@@ -1810,7 +1811,7 @@ TEST_F(NavigationSystemTest, PlainDiscKeepsItsBuildAmongSoftTrees) {
 	}
 	ASSERT_TRUE(sys.inSimArea({200.0F, 200.0F})) << "new ground went in";
 	EXPECT_EQ(vision.buildCount(), 1U) << "new ground with no obstacle";
-	EXPECT_FLOAT_EQ(vision.sightShape(observer)->center.x, 0.4F) << "the plain disc still follows him";
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(vision.sightShape(observer)->center).x, 0.4F) << "the plain disc still follows him";
 	ecs::setPosition(world, observer, glm::vec2{0.6F, 0.0F});
 	world.update(0.016F);
 	EXPECT_EQ(vision.buildCount(), 2U) << "past the rebuild step";
@@ -1898,9 +1899,9 @@ TEST_F(NavigationSystemTest, ForestShapeAmongSoftTreesPullsTheRimInTowardThem) {
 	EXPECT_LT((*shape->ranges)[east], 26000) << "the clump pulls the rim in toward it";
 	EXPECT_GE((*shape->ranges)[east], 20100) << "never past the floor";
 	EXPECT_EQ((*shape->ranges)[west], 30000) << "a clear direction is untouched";
-	EXPECT_TRUE(shape->holds({0.0F, 0.0F}, {13.0F, 0.0F})) << "behind a trunk, short of the rim";
-	EXPECT_FALSE(shape->holds({0.0F, 0.0F}, {27.0F, 0.0F})) << "past the pulled-in rim";
-	EXPECT_TRUE(shape->holds({0.0F, 0.0F}, {-29.9F, 0.0F})) << "the whole sight where nothing stands";
+	EXPECT_TRUE(shape->holds(ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), ecs::playFramePoint(glm::vec2{13.0F, 0.0F}))) << "behind a trunk, short of the rim";
+	EXPECT_FALSE(shape->holds(ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), ecs::playFramePoint(glm::vec2{27.0F, 0.0F}))) << "past the pulled-in rim";
+	EXPECT_TRUE(shape->holds(ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), ecs::playFramePoint(glm::vec2{-29.9F, 0.0F}))) << "the whole sight where nothing stands";
 }
 
 // Walking among soft trees with a movement target and frame times jittering across a lead step (at
@@ -1935,7 +1936,7 @@ TEST_F(NavigationSystemTest, ForestShapeIsBuiltOnceAStepWalkingAmongSoftTrees) {
 		world.update(pass % 2 == 0 ? 0.0163F : 0.0171F);
 		const std::optional<VisionSystem::SightShape> shape = vision.sightShape(observer);
 		ASSERT_EQ(shape->path, VisionSystem::SightPath::Leg);
-		EXPECT_FLOAT_EQ(shape->center.x, 0.11F * static_cast<float>(pass)) << "the forest shape is carried with him";
+		EXPECT_FLOAT_EQ(ecs::playFrameMeters(shape->center).x, 0.11F * static_cast<float>(pass)) << "the forest shape is carried with him";
 		if (vision.buildCount() != builds) {
 			builds = vision.buildCount();
 			built.push_back(*shape->ranges);
@@ -2035,7 +2036,7 @@ TEST_F(NavigationSystemTest, BrightRimInForestIsTheSameOnEveryPath) {
 		}
 		const geometry::Ring forest = geometry::forestShape(standingMm, drawnRanges);
 		const geometry::Ring disc	= geometry::sightPolygon(standingMm, drawnMm);
-		const geometry::Vec2i64 build = nav::toMm(shape->center);
+		const geometry::Vec2i64 build = vision::millimetersOf(shape->center);
 		const geometry::Ring expected = shape->polygon == nullptr
 											? forest
 											: geometry::starClippedToConvex(geometry::starClippedToConvex(*shape->polygon, build, disc), build, forest);
@@ -2063,8 +2064,8 @@ TEST_F(NavigationSystemTest, BrightRimInForestIsTheSameOnEveryPath) {
 			const geometry::Vec2i64 offset = vertex - standingMm;
 			const double			length = std::sqrt(static_cast<double>(offset.x * offset.x + offset.y * offset.y));
 			const glm::vec2			inward = standing + (nav::toMeters(vertex) - standing) * static_cast<float>((length - 2.0) / length);
-			EXPECT_TRUE(shape->holds(standing, nav::toMeters(vertex))) << vertex.x << ", " << vertex.y;
-			EXPECT_TRUE(visibility.isSeen(inward)) << vertex.x << ", " << vertex.y;
+			EXPECT_TRUE(shape->holds(ecs::playFramePoint(standing), ecs::playFramePoint(nav::toMeters(vertex)))) << vertex.x << ", " << vertex.y;
+			EXPECT_TRUE(visibility.isSeen(ecs::playFramePoint(inward))) << vertex.x << ", " << vertex.y;
 		}
 		EXPECT_LT(east, 26000) << "the clump pulls the bright rim in";
 		eastmost[static_cast<std::size_t>(blocker)] = east;
@@ -2125,10 +2126,10 @@ TEST_F(NavigationSystemTest, TallBodyShapeIsItsVisibilityPolygonCutByTheForestSh
 	for (const vision::ShadowEdge& edge : *bodies->shadowEdges) {
 		EXPECT_EQ((*bodies->bodies)[edge.body].centre, nav::toMm({5.0F, 0.0F}));
 	}
-	EXPECT_FALSE(shape->holds({0.0F, 0.0F}, {9.0F, 0.0F})) << "behind the near tall body";
-	EXPECT_TRUE(shape->holds({0.0F, 0.0F}, {4.0F, 0.0F})) << "short of the near tall body";
-	EXPECT_TRUE(shape->holds({0.0F, 0.0F}, {-12.0F, 0.0F})) << "behind a trunk";
-	EXPECT_TRUE(shape->holds({0.0F, 0.0F}, {0.0F, -29.9F})) << "a clear direction";
+	EXPECT_FALSE(shape->holds(ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), ecs::playFramePoint(glm::vec2{9.0F, 0.0F}))) << "behind the near tall body";
+	EXPECT_TRUE(shape->holds(ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), ecs::playFramePoint(glm::vec2{4.0F, 0.0F}))) << "short of the near tall body";
+	EXPECT_TRUE(shape->holds(ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), ecs::playFramePoint(glm::vec2{-12.0F, 0.0F}))) << "behind a trunk";
+	EXPECT_TRUE(shape->holds(ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), ecs::playFramePoint(glm::vec2{0.0F, -29.9F}))) << "a clear direction";
 }
 
 // Among the same clump, an opaque wall run cuts its exact shadow and a wall stub nothing: each shape
@@ -2171,9 +2172,9 @@ TEST_F(NavigationSystemTest, WallRunCutsItsExactShadowAmongTreesAndAStubNothing)
 			geometry::forestShape({0, 0}, expectedRanges(sys.placedOccluders(), {0, 0}, bodies->reachMm, bodies->reachMm))
 		);
 		EXPECT_EQ(*shape->polygon, expected);
-		EXPECT_EQ(shape->holds({0.0F, 0.0F}, {6.0F, 0.0F}), halfLengthMm == 250) << "behind the wall";
-		EXPECT_TRUE(shape->holds({0.0F, 0.0F}, {2.0F, 0.0F})) << "short of the wall";
-		EXPECT_FALSE(shape->holds({0.0F, 0.0F}, {-27.0F, 0.0F})) << "past the rim the clump pulls in";
+		EXPECT_EQ(shape->holds(ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), ecs::playFramePoint(glm::vec2{6.0F, 0.0F})), halfLengthMm == 250) << "behind the wall";
+		EXPECT_TRUE(shape->holds(ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), ecs::playFramePoint(glm::vec2{2.0F, 0.0F}))) << "short of the wall";
+		EXPECT_FALSE(shape->holds(ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), ecs::playFramePoint(glm::vec2{-27.0F, 0.0F}))) << "past the rim the clump pulls in";
 	}
 }
 
@@ -8005,13 +8006,13 @@ TEST_P(SeenRecordOnALongWalk, StaysOnTheMesh) {
 			const float		offsetX = unit(random) * 40.0F;
 			const float		offsetY = unit(random) * 40.0F;
 			const glm::vec2 point	= at + glm::vec2{offsetX, offsetY};
-			if (visibility.isSeen(point)) {
+			if (visibility.isSeen(ecs::playFramePoint(point))) {
 				ASSERT_TRUE(sys.inSimArea(point)) << "frame " << frame << ": (" << point.x << ", " << point.y << ") seen off the mesh";
 				seenPoints.push_back(point);
 			}
 		}
 		for (const glm::vec2 point : seenPoints) {
-			ASSERT_TRUE(visibility.isSeen(point)) << "frame " << frame << ": (" << point.x << ", " << point.y << ") lost";
+			ASSERT_TRUE(visibility.isSeen(ecs::playFramePoint(point))) << "frame " << frame << ": (" << point.x << ", " << point.y << ") lost";
 		}
 	}
 	ASSERT_FALSE(world.getComponent<MovementTarget>(walker)->active) << "he did not finish the walk in " << frame << " frames";
@@ -8026,11 +8027,11 @@ TEST_P(SeenRecordOnALongWalk, StaysOnTheMesh) {
 	EXPECT_GT(visibility.seenArea().ringsRegistered(), 4U) << "one leg at least for each straight stretch";
 	EXPECT_GT(seenPoints.size(), 1000U);
 	for (const glm::vec2 point : seenPoints) {
-		EXPECT_TRUE(visibility.isSeen(point)) << "(" << point.x << ", " << point.y << ") lost once committed";
+		EXPECT_TRUE(visibility.isSeen(ecs::playFramePoint(point))) << "(" << point.x << ", " << point.y << ") lost once committed";
 	}
 	for (float x = 150.0F; x <= 470.0F; x += 4.0F) {
 		for (float y = 150.0F; y <= 530.0F; y += 4.0F) {
-			if (visibility.isSeen({x, y})) {
+			if (visibility.isSeen(ecs::playFramePoint(glm::vec2{x, y}))) {
 				EXPECT_TRUE(sys.inSimArea({x, y})) << "(" << x << ", " << y << ") seen off the mesh";
 			}
 		}

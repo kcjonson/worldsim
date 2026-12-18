@@ -16,6 +16,8 @@
 #include <vision/SeenArea.h>
 #include <vision/SightFeed.h>
 
+#include <world/coordinates/WorldPoint.h>
+
 #include <core/Vec2i64.h>
 
 #include <glm/vec2.hpp>
@@ -43,14 +45,14 @@ namespace ecs {
 
 		// The landing area, seen before the crew exists: the sight polygon of `radiusMeters` round
 		// `drop`, inscribed in the circle nav's landing limit circumscribes, committed now.
-		void revealLanding(glm::vec2 drop, float radiusMeters);
+		void revealLanding(world::WorldPoint drop, float radiusMeters);
 
 		// In the seen record or a pending shape.
-		[[nodiscard]] bool isSeen(glm::vec2 meters) const;
+		[[nodiscard]] bool isSeen(world::WorldPoint point) const;
 		// In a player colonist's sight now, by vision's own test (VisionSystem::SightShape::holds):
 		// within his sight radius of where he stands, in his polygon on the polygon path, and in the
 		// forest shape of his sight placed where he stands (sight-softening.md 5.2).
-		[[nodiscard]] bool isVisible(glm::vec2 meters) const;
+		[[nodiscard]] bool isVisible(world::WorldPoint point) const;
 		// The ground drawn bright for one colonist, and which of its sides are rim: side k runs from
 		// outline[k] to the next vertex. A rim side draws the feather; a shadow side or a body face, on
 		// the polygon path, draws none (sight-softening.md 7.2).
@@ -71,29 +73,29 @@ namespace ecs {
 		// the pointer is good until the next call for him or the next update.
 		[[nodiscard]] const DrawnShape* drawnVisible(EntityID colonist) const;
 		// The whole outline is seen.
-		[[nodiscard]] bool covers(const std::vector<glm::vec2>& outlineMeters) const;
+		[[nodiscard]] bool covers(const std::vector<world::WorldPoint>& outline) const;
 		// The seen point on the segment from `from` to `to` nearest `to`; `to` when it is seen. None
 		// when nothing on the segment is.
-		[[nodiscard]] std::optional<glm::vec2> lastSeenToward(glm::vec2 from, glm::vec2 to) const;
+		[[nodiscard]] std::optional<world::WorldPoint> lastSeenToward(world::WorldPoint from, world::WorldPoint to) const;
 		// Moves when the committed record does.
 		[[nodiscard]] std::uint64_t epoch() const { return seen.epoch(); }
 
-		// A box of ground in meters.
+		// A box of ground: its south-west corner, and how far it reaches east and north in metres.
 		struct SeenBox {
-			glm::vec2 low;
-			glm::vec2 high;
+			world::WorldPoint low;
+			glm::dvec2		  size{0.0};
 		};
-		// Boxes that together hold every point between `low` and `high` the cover leaves showing
+		// Boxes that together hold every point of the box from `low`, `size` metres east and north, the cover leaves showing
 		// (player-visibility.md 3.4): SeenArea::appendSeenBoxes, the record's and the pending shapes'.
 		// The unseen fill leaves only those showing, so a colonist's bright shape needs no box of its
 		// own: any part of it past them is under the fill. Drawing and the camera's chunk loads are
 		// bounded by them.
-		void appendSeenBoxes(glm::vec2 low, glm::vec2 high, std::vector<SeenBox>& out) const;
-		// Where the committed record ends near the box, seen ground on the left of each edge, in millimetres
-		// (SeenArea::appendEdges): the seen edge a use area's standing region is cut at.
-		void appendSeenEdges(glm::vec2 low, glm::vec2 high, std::vector<std::pair<geometry::Vec2i64, geometry::Vec2i64>>& out) const;
+		void appendSeenBoxes(world::WorldPoint low, glm::dvec2 size, std::vector<SeenBox>& out) const;
+		// Where the committed record ends near the box, seen ground on the left of each edge, in sight's millimetres
+		// (vision::millimetersOf, the nav mesh's; SeenArea::appendEdges): the seen edge a use area's standing region is cut at.
+		void appendSeenEdges(world::WorldPoint low, glm::dvec2 size, std::vector<std::pair<geometry::Vec2i64, geometry::Vec2i64>>& out) const;
 		// Whether appendSeenBoxes would give any box, without building them.
-		[[nodiscard]] bool anySeenBox(glm::vec2 low, glm::vec2 high) const;
+		[[nodiscard]] bool anySeenBox(world::WorldPoint low, glm::dvec2 size) const;
 
 		[[nodiscard]] const vision::SeenArea& seenArea() const { return seen; }
 		// Starts counting K on the record (vision::SeenArea::countRingsMet), for the dev view.

@@ -519,7 +519,7 @@ namespace world_sim {
 		const ecs::PlayerVisibilitySystem* visibility =
 			rules == PlacementRules::Player && ecsWorld != nullptr ? ecs::PlayerVisibilitySystem::gate(*ecsWorld) : nullptr;
 		if (visibility != nullptr && !std::ranges::all_of(footprintAt(defName, worldPos, turnQuanta), [visibility](const std::vector<glm::vec2>& ring) {
-				return visibility->covers(ring);
+				return visibility->covers(ecs::playFramePoints(ring));
 			})) {
 			return Refusal{.reason = construction::PlacementRefusal::Unexplored};
 		}

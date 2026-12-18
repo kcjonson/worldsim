@@ -60,8 +60,16 @@ namespace worldview {
 	// crosses, and a thing's anti-aliased fringe.
 	constexpr float kDrawBoundMarginPixels = 2.0F;
 
-	// The committed record's triangles as meshes in world meters, each within kSeenMeshVertexLimit.
-	std::vector<cedar::TessellatedMesh> seenMeshes(const std::vector<vision::SeenArea::Triangle>& triangles);
+	// A mesh of the committed record: its triangles in one cell of vision::kSeenBoxCellMm (a chunk), in metres from the
+	// cell's corner `anchor`, in sight's millimetres. Drawn with the camera moved by the anchor.
+	struct SeenMesh {
+		geometry::Vec2i64	   anchor{0, 0};
+		cedar::TessellatedMesh mesh;
+	};
+
+	// The committed record's triangles as meshes, each cell's by the cell its triangle's first corner lies in, in cell
+	// order, each within kSeenMeshVertexLimit.
+	std::vector<SeenMesh> seenMeshes(const std::vector<vision::SeenArea::Triangle>& triangles);
 
 	// What this frame can show, for drawing to cull against: with the cover drawn, the seen boxes in
 	// view (PlayerVisibilitySystem::appendSeenBoxes), each grown by kDrawBoundMarginPixels, since
@@ -173,7 +181,7 @@ namespace worldview {
 		struct ColonistState {
 			DrawnShadows							   shadows;
 			bool									   placed = false;
-			glm::dvec2								   lastPosition{0.0};
+			geometry::Vec2i64						   lastStanding{0, 0};
 			bool									   hasOffsets = false;
 			std::vector<std::int64_t>				   lastOffsets;
 			std::vector<geometry::Vec2i64>			   bright;
@@ -213,7 +221,11 @@ namespace worldview {
 			float							   frameSeconds
 		);
 
-		std::vector<cedar::InstancedMeshHandle>		   meshes;
+		struct UploadedSeenMesh {
+			geometry::Vec2i64				anchor{0, 0};
+			cedar::InstancedMeshHandle mesh;
+		};
+		std::vector<UploadedSeenMesh>					   meshes;
 		std::optional<std::uint64_t>					   uploadedEpoch;
 		std::uint64_t									   uploadCount = 0;
 		std::uint64_t									   frameNumber = 0;

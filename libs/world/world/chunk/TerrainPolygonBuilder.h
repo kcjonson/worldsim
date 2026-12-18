@@ -87,10 +87,10 @@ class TerrainPolygonBuilder {
 		const WorldGrid& sheet = WorldGrid::landingLaid()
 	);
 
-	/// A built set as its chunk holds it: every position but the shore points moved
-	/// by whole chunks from landing millimetres into the chunk's frame, an exact
-	/// integer shift that changes nothing build() computed (world-coordinates.md
-	/// section 13, step 12).
+	/// A built set as its chunk holds it: every position moved by whole chunks from
+	/// landing millimetres into the chunk's frame, an exact integer shift that
+	/// changes nothing build() computed (world-coordinates.md section 13, steps 12
+	/// and 14).
 	[[nodiscard]] static ChunkTerrainPolygons inChunkFrame(ChunkTerrainPolygons built, ChunkCoordinate coord);
 
 	// ============ Recipe parameters (spec section 4) ============

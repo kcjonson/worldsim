@@ -10,8 +10,7 @@
 // chunk holds its set in its own frame, millimetres from its south-west corner.
 // TerrainPolygonBuilder::build hands a set out in the landing millimetres it
 // computes in, and TerrainPolygonBuilder::inChunkFrame moves it into the chunk's
-// frame by whole chunks, exactly, when the chunk stores it. shorePoints are the
-// one exception, in landing millimetres in both (ChunkTerrainPolygons).
+// frame by whole chunks, exactly, when the chunk stores it.
 
 #include "world/chunk/ChunkCoordinate.h"
 
@@ -168,9 +167,7 @@ struct ExtendedTileBits {
 /// are the chunk square's drinkable-water stands (D11), `barTiles` the extended
 /// region's point-bar tiles (D12).
 ///
-/// Everything but `shorePoints` is in the set's frame (the header comment).
-/// `shorePoints` stay in landing millimetres: the vision system reads them so
-/// until it adopts world points (world-coordinates.md 13.1, step 14).
+/// Everything is in the set's frame (the header comment).
 struct ChunkTerrainPolygons {
 	std::vector<TerrainRing> rings;
 	std::vector<TerrainRing> navRings;

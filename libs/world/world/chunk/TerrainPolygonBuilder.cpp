@@ -758,6 +758,9 @@ namespace world {
 				point = point - origin;
 			}
 		}
+		for (Vec2i64& point : built.shorePoints) {
+			point = point - origin;
+		}
 		built.edgeIndex.originMm = built.edgeIndex.originMm - origin;
 		built.barTiles.originX -= origin.x / kTileMm;
 		built.barTiles.originY -= origin.y / kTileMm;

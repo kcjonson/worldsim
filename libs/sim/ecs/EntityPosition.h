@@ -23,6 +23,7 @@ namespace ecs {
 	// measured from the same zero, which the task-side copies of construction's footprints hold until step 16.
 	[[nodiscard]] world::WorldPoint playFramePoint(glm::vec2 meters);
 	[[nodiscard]] world::WorldPoint playFramePoint(geometry::Vec2i64 millimeters);
+	[[nodiscard]] std::vector<world::WorldPoint> playFramePoints(const std::vector<glm::vec2>& meters);
 	[[nodiscard]] glm::vec2			playFrameMeters(world::WorldPoint point);
 	[[nodiscard]] geometry::Vec2i64 playFrameMillimeters(world::WorldPoint point); // nearest, ties up
 	[[nodiscard]] std::vector<geometry::Vec2i64> playFrameMillimeters(const world::PointRing& ring);

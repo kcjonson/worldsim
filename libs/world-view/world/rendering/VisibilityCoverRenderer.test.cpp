@@ -49,12 +49,14 @@ namespace {
 	constexpr int	kViewportHeight = 600;
 	constexpr float kPixelsPerMeter = 8.0F;
 
-	std::vector<vision::SeenArea::Triangle> triangleStrip(std::size_t count) {
+	// Triangles a metre wide along a row of one seen-box cell, from `origin`, wrapping back every 400 m so they stay in it.
+	std::vector<vision::SeenArea::Triangle> triangleStrip(std::size_t count, Vec2i64 origin = {0, 0}) {
 		std::vector<vision::SeenArea::Triangle> triangles;
 		triangles.reserve(count);
 		for (std::size_t index = 0; index < count; ++index) {
-			const auto x = static_cast<std::int64_t>(index) * 1000;
-			triangles.push_back({.corners = {{Vec2i64{x, 0}, Vec2i64{x + 1000, 0}, Vec2i64{x, 1000}}}});
+			const std::int64_t x = origin.x + (static_cast<std::int64_t>(index % 400) * 1000);
+			const std::int64_t y = origin.y;
+			triangles.push_back({.corners = {{Vec2i64{x, y}, Vec2i64{x + 1000, y}, Vec2i64{x, y + 1000}}}});
 		}
 		return triangles;
 	}
@@ -67,7 +69,7 @@ namespace {
 			cedar::Primitives::init(std::make_unique<cedar::backend::NullBackend>(), base_shader::source());
 			cedar::Primitives::setViewport(kViewportWidth, kViewportHeight);
 			vision.setUpdateInterval(1);
-			visibility.revealLanding({0.0F, 0.0F}, 150.0F);
+			visibility.revealLanding(ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 150.0F);
 			camera.setPosition({0.0F, 0.0F});
 		}
 
@@ -128,15 +130,17 @@ namespace {
 TEST(VisibilityCoverMeshes, SplitAtTheSixteenBitLimit) {
 	constexpr std::size_t kTrianglesInOneMesh = worldview::kSeenMeshVertexLimit / 3;
 
-	const std::vector<cedar::TessellatedMesh> whole = worldview::seenMeshes(triangleStrip(kTrianglesInOneMesh));
+	const std::vector<worldview::SeenMesh> whole = worldview::seenMeshes(triangleStrip(kTrianglesInOneMesh));
 	ASSERT_EQ(whole.size(), 1U);
-	EXPECT_EQ(whole[0].vertices.size(), worldview::kSeenMeshVertexLimit);
+	EXPECT_EQ(whole[0].mesh.vertices.size(), worldview::kSeenMeshVertexLimit);
 
 	const std::vector<vision::SeenArea::Triangle> triangles = triangleStrip((2 * kTrianglesInOneMesh) + 5);
-	const std::vector<cedar::TessellatedMesh>  split = worldview::seenMeshes(triangles);
+	const std::vector<worldview::SeenMesh>		split = worldview::seenMeshes(triangles);
 	ASSERT_EQ(split.size(), 3U);
 	std::size_t triangleIndex = 0;
-	for (const cedar::TessellatedMesh& mesh : split) {
+	for (const worldview::SeenMesh& seen : split) {
+		EXPECT_EQ(seen.anchor, (Vec2i64{0, 0}));
+		const cedar::TessellatedMesh& mesh = seen.mesh;
 		ASSERT_LE(mesh.vertices.size(), worldview::kSeenMeshVertexLimit);
 		ASSERT_EQ(mesh.colors.size(), mesh.vertices.size());
 		ASSERT_EQ(mesh.indices.size() % 3, 0U);
@@ -153,10 +157,28 @@ TEST(VisibilityCoverMeshes, SplitAtTheSixteenBitLimit) {
 	EXPECT_TRUE(worldview::seenMeshes({}).empty());
 }
 
+TEST(VisibilityCoverMeshes, OneMeshSetPerCellInMetresFromItsCorner) {
+	constexpr std::int64_t cell = vision::kSeenBoxCellMm;
+	std::vector<vision::SeenArea::Triangle> triangles = triangleStrip(3, {-cell + 2000, 5000});
+	const std::vector<vision::SeenArea::Triangle> east = triangleStrip(2, {(3 * cell) + 7000, -cell + 1000});
+	triangles.insert(triangles.end(), east.begin(), east.end());
+
+	const std::vector<worldview::SeenMesh> meshes = worldview::seenMeshes(triangles);
+	ASSERT_EQ(meshes.size(), 2U);
+	EXPECT_EQ(meshes[0].anchor, (Vec2i64{-cell, 0}));
+	EXPECT_EQ(meshes[1].anchor, (Vec2i64{3 * cell, -cell}));
+	ASSERT_EQ(meshes[0].mesh.vertices.size(), 9U);
+	ASSERT_EQ(meshes[1].mesh.vertices.size(), 6U);
+	EXPECT_NEAR(meshes[0].mesh.vertices[0].x, 2.0F, 0.001F) << "metres from the cell's corner";
+	EXPECT_NEAR(meshes[0].mesh.vertices[0].y, 5.0F, 0.001F);
+	EXPECT_NEAR(meshes[1].mesh.vertices[0].x, 7.0F, 0.001F);
+	EXPECT_NEAR(meshes[1].mesh.vertices[0].y, 1.0F, 0.001F);
+}
+
 TEST_F(VisibilityCoverTest, UploadsOnlyWhenTheEpochMoves) {
 	frame();
 	EXPECT_EQ(cover->uploads(), 1U);
-	EXPECT_EQ(cover->meshCount(), 1U) << "the landing";
+	EXPECT_EQ(cover->meshCount(), 4U) << "the landing, astride the four cells round the origin";
 	frame();
 	frame();
 	EXPECT_EQ(cover->uploads(), 1U) << "the record did not change";
@@ -520,7 +542,7 @@ TEST_F(VisibilityCoverTest, TheBrightShapeIsSeenAndTheSeenEdgeFadesInside) {
 	frame();
 	ASSERT_EQ(cover->colonists().size(), 1U);
 	for (const Vec2i64& vertex : *cover->colonists()[0].bright) {
-		EXPECT_TRUE(visibility.isSeen(nav::toMeters(vertex)));
+		EXPECT_TRUE(visibility.isSeen(ecs::playFramePoint(nav::toMeters(vertex))));
 	}
 
 	camera.setPosition({140.0F, 0.0F});
@@ -589,8 +611,8 @@ TEST_F(VisibilityCoverTest, CameraLoadsChunksWithinReachOfSeenGround) {
 	const float		border	= 3.0F * world::kChunkWorldSize;
 	const float		rowNear = 0.5F * world::kChunkWorldSize;
 	const float		rowFar	= 2.5F * world::kChunkWorldSize;
-	visibility.revealLanding({border - kRadius - (0.5F * reach), rowNear}, kRadius);
-	visibility.revealLanding({border - kRadius - (2.0F * reach), rowFar}, kRadius);
+	visibility.revealLanding(ecs::playFramePoint(glm::vec2{border - kRadius - (0.5F * reach), rowNear}), kRadius);
+	visibility.revealLanding(ecs::playFramePoint(glm::vec2{border - kRadius - (2.0F * reach), rowFar}), kRadius);
 	const auto loads = [this](int x, int y) {
 		return worldview::cameraLoadsChunk(world, camera, kPixelsPerMeter, world::ChunkCoordinate(x, y));
 	};
