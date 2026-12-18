@@ -2,11 +2,13 @@
 
 // A wall graph's plan shape as the wall views draw it (docs/technical/rendering/walls-with-height.md, section 4):
 // its segments, bands, uncut footprint, tapers, the openings on its walls, and the seam closures that join it to the
-// walls of a foundation beside its own, in integer millimetres, with no renderer and no ECS read.
+// walls of a foundation beside its own, in the millimetres of the frame it is asked in (walls it does not reach are
+// left out), with no renderer and no ECS read.
 
 #include "construction/ConstructionWorld.h"
 
 #include <core/Vec2i64.h>
+#include <world/coordinates/Frame.h>
 #include <offset/WallOffset.h>
 
 #include <cstddef>
@@ -62,7 +64,7 @@ namespace construction {
 	/// Every set of walls connected through shared vertices, by smallest segment id, rejected ones included, with no
 	/// seam closure read: what a caller needs that asks which walls are accepted and where they stand. The shapes
 	/// are built from these. A segment with a missing vertex or an unknown thickness preset is left out.
-	[[nodiscard]] std::vector<WallGraph> wallGraphs(const ConstructionWorld& world);
+	[[nodiscard]] std::vector<WallGraph> wallGraphs(const ConstructionWorld& world, const world::Frame& frame);
 
 	/// What one call's seam closures cost, for tests: the rings each closure's ground was cut from (section 5.7).
 	struct WallShapeWork {
@@ -85,6 +87,7 @@ namespace construction {
 		std::vector<WallNotchSpec>			 notches;	// its openings, by segment and then in the world's opening order
 		std::vector<std::uint8_t>			 built;		// per segment
 		geometry::Vec2i64					 origin;	// the footprint's lexicographically smallest vertex
+		world::WorldPoint					 originPoint; // `origin` as a world point, for a reader in another frame
 		std::uint64_t						 footprintHash = 0;
 		std::uint64_t						 shapeHash = 0; // footprint, tapers, notches, states
 
@@ -98,7 +101,7 @@ namespace construction {
 	/// foundations that close a seam are one shape with the closure's ground in it. A shape of several graphs is
 	/// accepted: only accepted graphs are joined, and their bands together are each graph's own.
 	[[nodiscard]] std::vector<WallGraphShape>
-	wallGraphShapes(const ConstructionWorld& world, double taperFraction, WallShapeWork* work = nullptr);
+	wallGraphShapes(const ConstructionWorld& world, const world::Frame& frame, double taperFraction, WallShapeWork* work = nullptr);
 
 	/// Segments of one graph at one drawn height, all built, all blueprints going up, or all blueprints being taken
 	/// down, connected through shared vertices and the shape's fills.

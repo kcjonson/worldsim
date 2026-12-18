@@ -7,6 +7,7 @@
 // timed. Arguments: colonists, game speed.
 
 #include "PlayerVisibilitySystem.h"
+#include <construction/ConstructionPoints.test.h>
 
 #include "TimeSystem.h"
 #include "VisionSystem.h"
@@ -155,8 +156,8 @@ namespace {
 	void buildWall(construction::ConstructionWorld& walls, glm::vec2 from, glm::vec2 to, bool gap) {
 		auto commit = [&walls](glm::vec2 start, glm::vec2 end) {
 			const construction::SegmentCommitResult result = walls.commitSegment(
-				millimetres(kBaseOrigin + start),
-				millimetres(kBaseOrigin + end),
+				construction::test::at(millimetres(kBaseOrigin + start)),
+				construction::test::at(millimetres(kBaseOrigin + end)),
 				"Wood",
 				"Standard",
 				construction::kInvalidFoundation,

@@ -3,6 +3,7 @@
 // the blocker from the index. Movement is skipped: a colonist arrives the moment it takes a task.
 
 #include "AIDecisionSystem.h"
+#include <construction/ConstructionPoints.test.h>
 #include "ShippedPriorityConfig.test.h"
 #include "ActionSystem.h"
 #include "ChainWiring.test.h"
@@ -153,7 +154,7 @@ namespace ecs::test {
 
 				// An 8 m square foundation blueprint, CCW in integer mm.
 				geometry::Ring					   ring{{0, 0}, {8000, 0}, {8000, 8000}, {0, 8000}};
-				const construction::CommitResult foundation = topology.commitFoundation(std::move(ring), "wood");
+				const construction::CommitResult foundation = topology.commitFoundation(construction::test::points(std::move(ring)), "wood");
 				EXPECT_TRUE(foundation.ok());
 				site = world->createEntity();
 				ecs::setPosition(*world, site, glm::vec2{4.0F, 4.0F});
@@ -306,7 +307,7 @@ namespace ecs::test {
 			void reshapeSite(geometry::Ring ring) {
 				auto& structure = *world->getComponent<Structure>(site);
 				EXPECT_TRUE(topology.removeFoundation(structure.graphId));
-				const construction::CommitResult foundation = topology.commitFoundation(std::move(ring), "wood");
+				const construction::CommitResult foundation = topology.commitFoundation(construction::test::points(std::move(ring)), "wood");
 				ASSERT_TRUE(foundation.ok());
 				structure.graphId = foundation.id;
 			}

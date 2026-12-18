@@ -12,6 +12,8 @@
 
 #include "construction/ConstructionWorld.h"
 
+#include <world/coordinates/Frame.h>
+
 #include <offset/WallOffset.h>
 #include <polygon/Polygon.h>
 
@@ -65,11 +67,11 @@ namespace construction {
 	[[nodiscard]] std::optional<OpeningRange>
 	openingRange(const ConstructionWorld& world, SegmentId segment, double widthMeters, double marginMeters);
 
-	/// The oriented footprint of an opening as an integer-mm ring (CCW, 4 verts):
+	/// The oriented footprint of an opening in `frame`'s millimetres (CCW, 4 verts; empty where the frame does not reach its wall):
 	/// the wall-thickness rectangle centered on the opening, sized to its clear
 	/// width along the wall. Empty when geometry is missing or degenerate (unknown
 	/// segment/type, zero-length segment, zero half-thickness).
-	[[nodiscard]] geometry::Ring openingFootprint(const ConstructionWorld& world, const Opening& opening);
+	[[nodiscard]] geometry::Ring openingFootprint(const ConstructionWorld& world, const world::Frame& frame, const Opening& opening);
 
 	/// The point `distanceMm` along the line from `from` toward `to`, to the nearest millimetre: where the ends of
 	/// an opening's clear width lie on its wall's centreline, for its footprints and its notch alike.
@@ -80,7 +82,7 @@ namespace construction {
 
 	/// The leaf's or glass's own footprint: openingFootprint's clear width at the opening's own thickness,
 	/// centred in the wall. Empty where openingFootprint is, and for an unknown thickness preset.
-	[[nodiscard]] geometry::Ring openingLeafFootprint(const ConstructionWorld& world, const Opening& opening);
+	[[nodiscard]] geometry::Ring openingLeafFootprint(const ConstructionWorld& world, const world::Frame& frame, const Opening& opening);
 
 	/// Which of a segment's openings openingGaps reads.
 	struct OpeningGapFilter {

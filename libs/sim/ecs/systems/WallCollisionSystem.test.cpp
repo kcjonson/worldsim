@@ -1,4 +1,5 @@
 #include "WallCollisionSystem.h"
+#include <construction/ConstructionPoints.test.h>
 
 #include "MovementSystem.h"
 #include "PhysicsSystem.h"
@@ -46,7 +47,7 @@ namespace {
 	// Build a built wall segment (every created sub-segment marked Built). Mirrors
 	// NavigationSystem.test.cpp's helper.
 	SegmentId buildWall(ConstructionWorld& cw, Vec2i64 a, Vec2i64 b, const char* thicknessPreset = "Standard") {
-		SegmentCommitResult r = cw.commitSegment(a, b, "Wood", thicknessPreset, kInvalidFoundation, cw.version());
+		SegmentCommitResult r = cw.commitSegment(construction::test::at(a), construction::test::at(b), "Wood", thicknessPreset, kInvalidFoundation, cw.version());
 		EXPECT_TRUE(r.ok());
 		for (SegmentId id : r.createdSegments) {
 			cw.setSegmentState(id, FoundationState::Built);
@@ -175,7 +176,7 @@ TEST_F(WallCollisionSystemTest, AgentAtWindowIsPushedOut) {
 TEST_F(WallCollisionSystemTest, BlueprintWallDoesNotCollide) {
 	ConstructionWorld cw;
 	// Commit but leave Blueprint (do NOT setSegmentState to Built).
-	SegmentCommitResult r = cw.commitSegment({0, 0}, {4000, 0}, "Wood", "Standard", kInvalidFoundation, cw.version());
+	SegmentCommitResult r = cw.commitSegment(construction::test::at({0, 0}), construction::test::at({4000, 0}), "Wood", "Standard", kInvalidFoundation, cw.version());
 	ASSERT_TRUE(r.ok());
 
 	World			world;

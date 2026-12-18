@@ -1,4 +1,5 @@
 #include "GeometryIndex.h"
+#include <construction/ConstructionPoints.test.h>
 
 #include <assets/ConstructionRegistry.h>
 #include <construction/ConstructionWorld.h>
@@ -45,7 +46,7 @@ namespace {
 
 	// Build a single built wall segment (every created sub-segment marked Built).
 	SegmentId buildWall(ConstructionWorld& world, Vec2i64 a, Vec2i64 b, const std::string& thickness = "Standard") {
-		SegmentCommitResult r = world.commitSegment(a, b, "Wood", thickness, kInvalidFoundation, world.version());
+		SegmentCommitResult r = world.commitSegment(construction::test::at(a), construction::test::at(b), "Wood", thickness, kInvalidFoundation, world.version());
 		EXPECT_TRUE(r.ok());
 		for (SegmentId id : r.createdSegments) {
 			world.setSegmentState(id, FoundationState::Built);
@@ -83,8 +84,8 @@ namespace {
 	std::vector<std::pair<Vec2i64, Vec2i64>> solidCenterlines(const ConstructionWorld& world, const GeometryIndex& index) {
 		std::vector<std::pair<Vec2i64, Vec2i64>> solid;
 		for (const construction::WallSegment& wall : world.segments()) {
-			const Vec2i64		 start = world.getVertex(wall.v0)->pos;
-			const Vec2i64		 end = world.getVertex(wall.v1)->pos;
+			const Vec2i64		 start = construction::test::millimeters(world.getVertex(wall.v0)->point);
+			const Vec2i64		 end = construction::test::millimeters(world.getVertex(wall.v1)->point);
 			std::vector<Vec2i64> cuts  = {start};
 			for (const GeometryIndex::OpeningRecord& opening : index.builtOpenings()) {
 				if (opening.segment == wall.id && opening.transparentToSight) {
@@ -119,7 +120,7 @@ namespace {
 		index.rebuildIfStale();
 		std::vector<std::pair<Vec2i64, Vec2i64>> centerlines;
 		for (const construction::WallSegment& wall : world.segments()) {
-			centerlines.emplace_back(world.getVertex(wall.v0)->pos, world.getVertex(wall.v1)->pos);
+			centerlines.emplace_back(construction::test::millimeters(world.getVertex(wall.v0)->point), construction::test::millimeters(world.getVertex(wall.v1)->point));
 		}
 		const std::vector<std::pair<Vec2i64, Vec2i64>> solid = solidCenterlines(world, index);
 		const std::int64_t							   half = halfThickness(world);
@@ -219,7 +220,7 @@ namespace {
 	std::vector<geometry::WallSegment> wallsOf(const ConstructionWorld& world) {
 		std::vector<geometry::WallSegment> walls;
 		for (const construction::WallSegment& wall : world.segments()) {
-			walls.push_back({world.getVertex(wall.v0)->pos, world.getVertex(wall.v1)->pos, construction::halfThicknessMm(wall)});
+			walls.push_back({construction::test::millimeters(world.getVertex(wall.v0)->point), construction::test::millimeters(world.getVertex(wall.v1)->point), construction::halfThicknessMm(wall)});
 		}
 		return walls;
 	}
@@ -454,7 +455,7 @@ TEST_F(GeometryIndexTest, BlueprintSegmentAndOpeningContributeNoCut) {
 	// Blueprint wall: commit but leave state Blueprint -> no occluder.
 	{
 		ConstructionWorld	world;
-		SegmentCommitResult r = world.commitSegment({0, 0}, {4000, 0}, "Wood", "Standard", kInvalidFoundation, world.version());
+		SegmentCommitResult r = world.commitSegment(construction::test::at({0, 0}), construction::test::at({4000, 0}), "Wood", "Standard", kInvalidFoundation, world.version());
 		ASSERT_TRUE(r.ok());
 		// Deliberately do NOT mark Built.
 
@@ -495,7 +496,7 @@ TEST_F(GeometryIndexTest, RejectedGraphOccludesAsRawBands) {
 	for (const GeometryIndex::OccluderRecord& occluder : index.occluders()) {
 		const construction::WallSegment* wall = world.getSegment(occluder.source);
 		ASSERT_NE(wall, nullptr);
-		const geometry::Ring band = geometry::band(world.getVertex(wall->v0)->pos, world.getVertex(wall->v1)->pos, 150);
+		const geometry::Ring band = geometry::band(construction::test::millimeters(world.getVertex(wall->v0)->point), construction::test::millimeters(world.getVertex(wall->v1)->point), 150);
 		EXPECT_NE(std::find(band.begin(), band.end(), occluder.seg.a), band.end());
 		EXPECT_NE(std::find(band.begin(), band.end(), occluder.seg.b), band.end());
 	}
@@ -621,7 +622,7 @@ TEST_F(GeometryIndexTest, RejectedGraphPassesSightThroughItsOpenings) {
 	buildWall(world, {3850, 0}, {2000, -3000});
 	std::vector<geometry::WallSegment> walls;
 	for (const construction::WallSegment& wall : world.segments()) {
-		walls.push_back({world.getVertex(wall.v0)->pos, world.getVertex(wall.v1)->pos, construction::halfThicknessMm(wall)});
+		walls.push_back({construction::test::millimeters(world.getVertex(wall.v0)->point), construction::test::millimeters(world.getVertex(wall.v1)->point), construction::halfThicknessMm(wall)});
 	}
 	ASSERT_EQ(geometry::resolveWallBands(walls, geometry::kDefaultMiterLimit).status, geometry::OffsetStatus::TrimOverrunsSegment);
 
@@ -903,7 +904,7 @@ TEST_F(GeometryIndexTest, EyeInsideTheBandSeesOnlyTheBand) {
 		ConstructionWorld room;
 		buildRoomWithADoor(room);
 		for (const construction::WallSegment& wall : room.segments()) {
-			if (room.getVertex(wall.v0)->pos == Vec2i64{4000, 4000}) {
+			if (construction::test::millimeters(room.getVertex(wall.v0)->point) == Vec2i64{4000, 4000}) {
 				addBuiltOpening(room, wall.id, 0.3F, "Window"); // the north wall, run east to west
 			}
 		}

@@ -18,7 +18,7 @@
 
 #include <construction/RectangleSnap.h>
 #include <construction/SnapEngine.h>
-#include <construction/ToolFrame.h>
+#include <world/coordinates/Frame.h>
 
 #include <cedar/graphics/Color.h>
 #include <cedar/graphics/PrimitiveStyles.h>
@@ -62,7 +62,7 @@ namespace world_sim {
 		const DrawingSettings&				 display;
 		const assets::PreviewStyle&			 style;
 		const world::WorldCamera&			 camera;
-		const construction::ToolFrame&		 frame; // what the points are measured in
+		const world::Frame&					 frame; // what the points are measured in
 		int									 viewportWidth;
 		int									 viewportHeight;
 		float								 uiScale; // screen pixels per ui px, the interface size's scale, positive; sizes the labels only

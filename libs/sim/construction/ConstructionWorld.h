@@ -6,7 +6,8 @@
 #include <core/Vec2i64.h>
 #include <polygon/Polygon.h>
 
-#include <cedar/math/Types.h>
+#include <world/coordinates/Frame.h>
+#include <world/coordinates/WorldPoint.h>
 
 #include <cstdint>
 #include <optional>
@@ -15,7 +16,8 @@
 
 // Topology store for construction foundations and walls: the source of truth
 // for structure geometry, independent of ECS and rendering (building-
-// construction D4). Committed geometry is integer millimeters (D1); the editor's
+// construction D4). Committed geometry is world points on the millimetre lattice (D1, world-coordinates.md
+// section 5), and each operation computes in a frame at the piece it reads (StructureFrame.h); the editor's
 // float-meter previews quantize on commit. Foundations are Epic C; the wall
 // topology (vertices/segments/openings of D4) is Epic D phase 1, built here. The
 // rooms table (D6) stays derived elsewhere.
@@ -60,7 +62,7 @@ namespace construction {
 		Built,
 	};
 
-	// POD record, serialization-friendly (D4). `ring` is CCW integer mm and
+	// POD record, serialization-friendly (D4). `ring` is CCW lattice points and
 	// kept simple/non-degenerate by ConstructionWorld's invariants. `entity` is
 	// the ECS mirror handle, set by the caller via setEntity once the gameplay
 	// entity is spawned; kInvalidEntity until then. `mergeTarget` marks a pending
@@ -75,7 +77,7 @@ namespace construction {
 	// drawing; nothing else reads it.
 	struct Foundation {
 		FoundationId	  id = kInvalidFoundation;
-		geometry::Ring	  ring;
+		world::PointRing  ring;
 		std::string		  material;
 		FoundationState	  state = FoundationState::Blueprint;
 		ecs::EntityID	  entity = ecs::kInvalidEntity;
@@ -93,6 +95,7 @@ namespace construction {
 	enum class CommitStatus {
 		Ok,
 		TooFewVertices,	   // ring has fewer than 3 vertices
+		OutOfReach,		   // a vertex lies farther from the first than a structure may span (StructureFrame.h)
 		NotSimple,		   // ring self-intersects (geometry::isSimple failed)
 		DegenerateArea,	   // zero signed area
 		OverlapsExisting,  // interior overlaps an already-committed foundation
@@ -148,8 +151,8 @@ namespace construction {
 	struct FloorRemoval {
 		RemovalId	   id = kInvalidRemoval;
 		FoundationId   target = kInvalidFoundation;
-		geometry::Ring piece;	// the part taken off, CCW integer mm
-		geometry::Ring outline; // the target's outline once it is gone, CCW integer mm
+		world::PointRing piece;	  // the part taken off, CCW
+		world::PointRing outline; // the target's outline once it is gone, CCW
 		ecs::EntityID  entity = ecs::kInvalidEntity;
 		// The built walls and openings this order put a demolition order on, and only those: cancelling it
 		// withdraws their orders where no work has started, and leaves one the player gave alone.
@@ -166,9 +169,12 @@ namespace construction {
 
 	// A graph node. `segments` is the adjacency list (every segment incident to
 	// this vertex); its size is the vertex degree. Vertices are merged by exact
-	// integer position, so two segments meeting at a point share one Vertex.
+	// position, so two segments meeting at a point share one Vertex.
 	struct Vertex {
 		VertexId			   id = kInvalidVertex;
+		world::WorldPoint	   point;
+		// The point's play-frame millimetres, the old form the visibility system reads until it adopts points
+		// (world-coordinates.md 13.1, step 14). Nothing else reads it.
 		geometry::Vec2i64	   pos;
 		std::vector<SegmentId> segments; // incident segment ids, insertion order
 	};
@@ -200,8 +206,8 @@ namespace construction {
 		// The ends of the straight wall this segment was drawn as, copied to every piece a split cuts it into.
 		// A split point rests within the join tolerance of this line (WallJoin.h), so every vertex along a wall
 		// stays that close to the wall as drawn, however many walls join it.
-		geometry::Vec2i64 lineStart{};
-		geometry::Vec2i64 lineEnd{};
+		world::WorldPoint lineStart;
+		world::WorldPoint lineEnd;
 	};
 
 	// A finished wall, the only kind nav cuts doors in and an opening is built on.
@@ -232,6 +238,7 @@ namespace construction {
 	enum class SegmentStatus {
 		Ok,
 		ZeroLength,	 // a == b after quantization
+		OutOfReach,	 // b lies farther from a than a structure may span (StructureFrame.h)
 		Duplicate,	 // an existing segment already joins these two vertices
 		XCrossing,	 // interior would properly cross an existing segment interior
 		UnknownHost, // hostFoundation id is not in the store
@@ -257,23 +264,18 @@ namespace construction {
 	  public:
 		// --- Construction ---------------------------------------------------
 
-		// Commit a new foundation from a ring already quantized to integer mm.
+		// Commit a new foundation from a ring of lattice points.
 		// Validates structural invariants, normalizes winding to CCW, rejects on
 		// any violation (including interior overlap with an existing foundation),
 		// and on success allocates a stable id and stores the record.
-		CommitResult commitFoundation(geometry::Ring ring, std::string material);
-
-		// Convenience overload: ring in float world meters, quantized via
-		// geometry::quantize before the same commit path. The fully-qualified
-		// ::cedar::Vec2 disambiguates the math namespace from this struct.
-		CommitResult commitFoundation(const std::vector<::cedar::Vec2>& meters, std::string material);
+		CommitResult commitFoundation(world::PointRing ring, std::string material);
 
 		// --- Editing (Modify / whole demolish) -----------------------------
 
-		// Replace the foundation's ring with `ring` (integer mm), re-validating the
+		// Replace the foundation's ring with `ring`, re-validating the
 		// structural invariants and overlap against every other foundation. The
 		// ring is left unchanged when the replacement is rejected.
-		CommitStatus reshapeFoundation(FoundationId id, geometry::Ring ring);
+		CommitStatus reshapeFoundation(FoundationId id, world::PointRing ring);
 
 		// An addition to a BUILT foundation: the added region becomes its own
 		// blueprint foundation (an extension) that merges into `target` once built.
@@ -286,7 +288,7 @@ namespace construction {
 		// whose union with the target is not one simple hole-free outline, so the
 		// later merge cannot fail. The extension is exempt from the overlap check
 		// against its own target: they share edges, and the booleans round to 1 mm.
-		CommitResult commitExtension(FoundationId target, geometry::Ring ring);
+		CommitResult commitExtension(FoundationId target, world::PointRing ring);
 
 		// Merge a Built extension into its Built target: the target's ring becomes
 		// their union, walls hosted on the extension re-host onto the target, and the
@@ -306,13 +308,13 @@ namespace construction {
 		bool removeFoundation(FoundationId id);
 
 		// A pending order to take `piece` off BUILT foundation `target`, leaving
-		// `outline` (both integer mm, the pair geometry::spliceChain gives for a cut).
+		// `outline` (the pair geometry::spliceChain gives for a cut).
 		// The target's ring is not changed now. Rejects an unknown or unbuilt target,
 		// one with a pending extension or removal, and a piece or outline that fails
 		// the structural invariants (the outline judged against every other
 		// foundation). While the order is pending the target's ring is frozen (no
 		// extension, no second removal), so completing it cannot fail.
-		RemovalCommitResult commitRemoval(FoundationId target, geometry::Ring piece, geometry::Ring outline);
+		RemovalCommitResult commitRemoval(FoundationId target, world::PointRing piece, world::PointRing outline);
 
 		// The order's work is done: the target's ring becomes the stored outline and
 		// the record is erased. The caller despawns the order's entity.
@@ -336,11 +338,11 @@ namespace construction {
 		void releaseOpeningFromRemovalOrders(OpeningId opening);
 
 		// The removal whose piece holds `point` strictly inside, or kInvalidRemoval.
-		RemovalId removalAt(const geometry::Vec2i64& point) const;
+		RemovalId removalAt(const world::WorldPoint& point) const;
 
 		// The first removal whose piece shares area with `ring` (sharing an edge or
 		// a point does not count), or kInvalidRemoval.
-		RemovalId removalMeeting(const geometry::Ring& ring) const;
+		RemovalId removalMeeting(const world::PointRing& ring) const;
 
 		// --- Queries --------------------------------------------------------
 
@@ -350,25 +352,25 @@ namespace construction {
 		// boundary of both, so the tie-break is the highest id (the most recently
 		// committed foundation), which is deterministic and matches "topmost".
 		// Main thread only: the first query after a change rebuilds the index it reads.
-		FoundationId foundationAt(const geometry::Vec2i64& point) const;
+		FoundationId foundationAt(const world::WorldPoint& point) const;
 
-		// The walking speed modifier of the built floor under `meters`, its material's speedModifier: the
+		// The walking speed modifier of the built floor under `point`, its material's speedModifier: the
 		// topmost Built foundation there by foundationAt's tie-break, nothing where none is, so a floor of
 		// modifier 1 still reads as a floor. A blueprint is not floor. Modifiers are read from the construction
 		// registry when the world's version moves, not per call.
 		// Main thread only: the first query after a change rebuilds the index it reads.
-		std::optional<float> floorSpeedModifierAt(::cedar::Vec2 meters) const;
+		std::optional<float> floorSpeedModifierAt(const world::WorldPoint& point) const;
 
 		// Whether `point` is on foundation `id`, its outline included. Where foundations meet, a point on the
 		// shared edge is on both.
-		bool isOnFoundation(FoundationId id, const geometry::Vec2i64& point) const;
+		bool isOnFoundation(FoundationId id, const world::WorldPoint& point) const;
 
 		// The lowest-id foundation `point` is on, its outline included, or kInvalidFoundation. Where foundations
 		// meet the wall tool takes this one, the same tie as construction::pointedFoundation.
-		FoundationId lowestFoundationAt(const geometry::Vec2i64& point) const;
+		FoundationId lowestFoundationAt(const world::WorldPoint& point) const;
 
 		// Every foundation `point` is on, its outline included, in ascending id.
-		std::vector<FoundationId> foundationsAt(const geometry::Vec2i64& point) const;
+		std::vector<FoundationId> foundationsAt(const world::WorldPoint& point) const;
 
 		// Whether a wall hosted on `foundation` ends at `vertex`.
 		bool vertexOnFoundation(const Vertex& vertex, FoundationId foundation) const;
@@ -385,7 +387,7 @@ namespace construction {
 
 		// --- Walls: commit ---------------------------------------------------
 
-		// Commit a wall segment between integer-mm endpoints `a` and `b` on host
+		// Commit a wall segment between lattice points `a` and `b` on host
 		// foundation `host`. Enforces the wall topology invariants and, on
 		// success, allocates a stable SegmentId, merges endpoints into vertices
 		// (exact-position dedup), and wires the adjacency. Returns the new id.
@@ -414,8 +416,8 @@ namespace construction {
 		// segment, so the chain is one owner for common lengths. It is never above the world's current
 		// version, and is the same for all the new segments of one drawn chain.
 		SegmentCommitResult commitSegment(
-			const geometry::Vec2i64& a,
-			const geometry::Vec2i64& b,
+			const world::WorldPoint& a,
+			const world::WorldPoint& b,
 			std::string				 material,
 			std::string				 thicknessPreset,
 			FoundationId			 host,
@@ -438,15 +440,15 @@ namespace construction {
 		// --- Walls: queries --------------------------------------------------
 
 		// Nearest segment whose centerline passes within `pickRadiusMm` of
-		// `point`, or kInvalidSegment if none. The radius is the pick tolerance in
+		// `point`, or kInvalidSegment if none, measured in a frame at the point. The radius is the pick tolerance in
 		// mm; callers pass max(half-thickness, ui-pick-slop) since the topology
 		// store has no thickness without config. Ties (equal distance) break to
 		// the highest id (most recently committed), deterministic and matching
 		// foundationAt. Distance is exact integer point-to-centerline.
-		SegmentId segmentAt(const geometry::Vec2i64& point, std::int64_t pickRadiusMm) const;
+		SegmentId segmentAt(const world::WorldPoint& point, std::int64_t pickRadiusMm) const;
 
-		// Vertex at exactly `point` (exact integer match), or kInvalidVertex.
-		VertexId vertexAt(const geometry::Vec2i64& point) const;
+		// Vertex at exactly `point`, or kInvalidVertex.
+		VertexId vertexAt(const world::WorldPoint& point) const;
 
 		// Binary searches: segments_ and vertices_ are in ascending id order. Ids only grow,
 		// every insert appends (findOrCreateVertex, splitSegmentAt and commitSegment, each
@@ -507,6 +509,15 @@ namespace construction {
 		bool setState(FoundationId id, FoundationState state);
 		bool setEntity(FoundationId id, ecs::EntityID entity);
 
+		// --- Frame ------------------------------------------------------------
+
+		// The frame work over the whole store reads in (wall shapes, rooms, seam closures, nav's rings): anchored at
+		// the chunk of the first point ever committed, so the same builds shifted by whole chunks read the same
+		// (world-coordinates.md section 10). Every structure lies wholly in its reach, a commit it does not reach
+		// being OutOfReach, so one store covers a frame's reach: 537 km at every planet radius. Before the first
+		// commit it is the frame at the main sheet's zero, and nothing is read in it.
+		[[nodiscard]] world::Frame frame() const;
+
 		// --- Versioning -----------------------------------------------------
 
 		// Monotonic counter bumped on every topology change (commit, edit,
@@ -522,22 +533,23 @@ namespace construction {
 		// its edges. An extension's ends sit on the target's edges (a slanted edge's within a millimetre of
 		// its line), and the target itself is never changed for them, so the merge finds the
 		// stretch the two share corner for corner.
+		// Both rings are in one frame's millimetres, and so is the result.
 		[[nodiscard]] static geometry::BooleanResult unionSharingStretch(const geometry::Ring& target, const geometry::Ring& extension);
 
-		// Structural invariant gate shared by commit and the edit paths.
-		// `ignoreA`/`ignoreB` exclude foundations from the overlap check (the one
+		// Structural invariant gate shared by commit and the edit paths, worked in the frame at the ring's first
+		// vertex. `ignoreA`/`ignoreB` exclude foundations from the overlap check (the one
 		// edited in place, or an extension and its target). On success `ring` is
 		// left CCW-normalized.
-		CommitStatus validateStructure(geometry::Ring& ring, FoundationId ignoreA, FoundationId ignoreB = kInvalidFoundation) const;
+		CommitStatus validateStructure(world::PointRing& ring, FoundationId ignoreA, FoundationId ignoreB = kInvalidFoundation) const;
 
 		// Wall topology helpers.
 		WallSegment* findSegment(SegmentId id);
 		Vertex*		 findVertex(VertexId id);
 		Opening*	 findOpening(OpeningId id);
 
-		// Return the id of the vertex at exactly `pos`, creating one if none
-		// exists. Merge is by exact integer equality (Vec2i64::operator==).
-		VertexId findOrCreateVertex(const geometry::Vec2i64& pos);
+		// Return the id of the vertex at exactly `point`, creating one if none
+		// exists.
+		VertexId findOrCreateVertex(const world::WorldPoint& point);
 
 		// Append/remove a segment id in a vertex's adjacency list.
 		void addAdjacency(VertexId vertex, SegmentId segment);
@@ -547,7 +559,7 @@ namespace construction {
 		// segments). No-op otherwise. Bumps nothing; the caller owns versioning.
 		void pruneVertexIfOrphan(VertexId vertex);
 
-		// Split existing segment `host` at integer-mm point `at` (which must lie
+		// Split existing segment `host` at `at`, millimetres in `frame` (which must lie
 		// on host's interior). Replaces `host` with two new segments carrying its
 		// material/thickness/host/state, re-attaches host's openings by parameter
 		// range, and clears host's ECS entity (the caller/ConstructionSystem
@@ -555,11 +567,14 @@ namespace construction {
 		// returned. The two replacement segment ids are appended to `createdOut`
 		// (so the enclosing commit can report them to the ECS-spawning caller).
 		// Does NOT bump the version; the enclosing commit owns that.
-		VertexId splitSegmentAt(SegmentId host, const geometry::Vec2i64& at, std::vector<SegmentId>& createdOut);
+		VertexId splitSegmentAt(SegmentId host, const world::Frame& frame, const geometry::Vec2i64& at, std::vector<SegmentId>& createdOut);
 
-		// Each foundation's bounding box, for a cheap reject before its outline is tested, and its floor's
-		// speed modifier, rebuilt by the first query after the version moves.
+		// Each foundation's outline in the frame at its first vertex with its bounding box there, for a cheap
+		// reject before the outline is tested, and its floor's speed modifier, rebuilt by the first query after
+		// the version moves.
 		struct FoundationBox {
+			world::Frame	  frame;
+			geometry::Ring	  outline;
 			geometry::Vec2i64 lowCorner;
 			geometry::Vec2i64 highCorner;
 			std::size_t		  index = 0; // into foundations_
@@ -568,8 +583,15 @@ namespace construction {
 		};
 		// The topmost foundation at `point`, the highest id where several hold it, among the built ones only
 		// when `builtOnly`; null where none does.
-		const FoundationBox* topmostFoundationAt(const geometry::Vec2i64& point, bool builtOnly) const;
+		const FoundationBox* topmostFoundationAt(const world::WorldPoint& point, bool builtOnly) const;
 
+		// Whether the store frame reaches every one of `points`: before the first commit, the frame the first of them
+		// would anchor.
+		[[nodiscard]] bool storeReaches(const world::PointRing& points) const;
+		// Anchors the store at `first`'s chunk if nothing has been committed before.
+		void anchorAt(const world::WorldPoint& first);
+
+		std::optional<world::ChunkCoordinate> anchor_;
 		std::vector<Foundation> foundations_; // stable insertion order
 		FoundationId			nextFoundationId_ = 1;
 		std::uint64_t			version_ = 0;

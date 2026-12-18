@@ -1,4 +1,5 @@
 #include "world/rendering/WallViews.h"
+#include <construction/ConstructionPoints.test.h>
 
 #include "BaseShader.h"
 #include "world/rendering/RenderBudgets.h"
@@ -67,7 +68,7 @@ namespace {
 
 		construction::SegmentId wall(Vec2i64 from, Vec2i64 to, construction::FoundationState state = construction::FoundationState::Built) {
 			const construction::SegmentCommitResult result =
-				world.commitSegment(from, to, "Wood", "Standard", construction::kInvalidFoundation, world.version());
+				world.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", "Standard", construction::kInvalidFoundation, world.version());
 			EXPECT_TRUE(result.ok());
 			world.setSegmentState(result.id, state);
 			return result.id;
@@ -1024,7 +1025,7 @@ namespace {
 				for (const double side : {-kHalfCorner, kHalfCorner}) {
 					const Vec2i64 end{std::llround(kArmMillimetres * std::cos(away + side)), std::llround(kArmMillimetres * std::sin(away + side))};
 					const construction::SegmentCommitResult result =
-						world.commitSegment({0, 0}, end, "Wood", thickness, construction::kInvalidFoundation, world.version());
+						world.commitSegment(construction::test::at({0, 0}), construction::test::at(end), "Wood", thickness, construction::kInvalidFoundation, world.version());
 					ASSERT_TRUE(result.ok()) << thickness << " turn " << turn;
 					world.setSegmentState(result.id, construction::FoundationState::Built);
 				}

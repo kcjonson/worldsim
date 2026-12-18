@@ -1,4 +1,5 @@
 #include "NavInputBuilder.h"
+#include <construction/ConstructionPoints.test.h>
 
 #include "construction/OpeningGeometry.h"
 
@@ -106,7 +107,7 @@ namespace {
 				if (type == nullptr) {
 					continue;
 				}
-				const Ring footprint = construction::openingFootprint(world, op);
+				const Ring footprint = construction::openingFootprint(world, construction::test::playFrame(), op);
 				if (footprint.size() < 4) {
 					continue;
 				}
@@ -225,7 +226,7 @@ namespace {
 	} // namespace reference
 
 	SegmentId buildWall(ConstructionWorld& world, Vec2i64 a, Vec2i64 b, const std::string& thickness = "Standard") {
-		const SegmentCommitResult result = world.commitSegment(a, b, "Wood", thickness, kInvalidFoundation, world.version());
+		const SegmentCommitResult result = world.commitSegment(construction::test::at(a), construction::test::at(b), "Wood", thickness, kInvalidFoundation, world.version());
 		EXPECT_TRUE(result.ok());
 		for (const SegmentId id : result.createdSegments) {
 			world.setSegmentState(id, FoundationState::Built);
@@ -260,6 +261,12 @@ namespace {
 
 	using Extractor = std::function<void(const ConstructionWorld&, const ConstructionRegistry&, std::vector<gnav::NavInputPolygon>&,
 										 std::vector<gnav::DoorPortal>&, std::vector<nav::WallJunction>*)>;
+
+	// nav's extractor in the frame whose millimetres are the play frame's, the reference's.
+	void navExtractWalls(const ConstructionWorld& world, const ConstructionRegistry& registry, std::vector<gnav::NavInputPolygon>& polys,
+						 std::vector<gnav::DoorPortal>& doors, std::vector<nav::WallJunction>* junctions) {
+		nav::extractWalls(world, construction::test::playFrame(), registry, polys, doors, junctions);
+	}
 
 	// How a layout's output may differ from the reference's.
 	enum class Expectation {
@@ -314,7 +321,7 @@ namespace {
 		std::vector<geometry::WallSegment> segments;
 		for (const construction::WallSegment& seg : world.segments()) {
 			const auto* preset = ConstructionRegistry::Get().getThicknessPreset(seg.material, seg.thicknessPreset);
-			segments.push_back({world.getVertex(seg.v0)->pos, world.getVertex(seg.v1)->pos, preset->halfThicknessMm});
+			segments.push_back({construction::test::millimeters(world.getVertex(seg.v0)->point), construction::test::millimeters(world.getVertex(seg.v1)->point), preset->halfThicknessMm});
 		}
 		return segments;
 	}
@@ -504,7 +511,7 @@ namespace {
 		ConstructionWorld world;
 		layout.build(world);
 		const WallOutput		  expected = outputOf(world, reference::extractWalls);
-		const WallOutput		  actual   = outputOf(world, nav::extractWalls);
+		const WallOutput		  actual   = outputOf(world, navExtractWalls);
 		const std::set<SegmentId> doors	   = doorSegments(world);
 		ASSERT_FALSE(doors.empty());
 		const SplitOutput actualSplit	= splitDoorSegmentRings(actual, doors);
@@ -529,8 +536,8 @@ namespace {
 					doorOpenings.insert(static_cast<std::int64_t>(opening.id));
 				}
 			}
-			const Vec2i64 start	 = world.getVertex(world.segments()[index].v0)->pos;
-			const Vec2i64 finish = world.getVertex(world.segments()[index].v1)->pos;
+			const Vec2i64 start	 = construction::test::millimeters(world.getVertex(world.segments()[index].v0)->point);
+			const Vec2i64 finish = construction::test::millimeters(world.getVertex(world.segments()[index].v1)->point);
 			const double  length = std::hypot(static_cast<double>(finish.x - start.x), static_cast<double>(finish.y - start.y));
 			// Distance along the wall from its v0 end, in mm.
 			auto along = [&](const Vec2i64& point) {
@@ -591,7 +598,7 @@ namespace {
 	void expectEachGraphAsDrawnAlone(const Layout& layout) {
 		ConstructionWorld world;
 		layout.build(world);
-		const WallOutput actual = outputOf(world, nav::extractWalls);
+		const WallOutput actual = outputOf(world, navExtractWalls);
 
 		const std::vector<geometry::WallSegment>	segments = wallSegments(world);
 		const std::vector<std::vector<std::size_t>> graphs	 = geometry::connectedWallGraphs(segments);
@@ -745,7 +752,7 @@ namespace {
 			ConstructionWorld world;
 			layout.build(world);
 			const WallOutput expected = outputOf(world, reference::extractWalls);
-			const WallOutput actual	  = outputOf(world, nav::extractWalls);
+			const WallOutput actual	  = outputOf(world, navExtractWalls);
 			EXPECT_FALSE(actual.polygons.empty());
 			switch (layout.expectation) {
 				case Expectation::Identical:
@@ -792,7 +799,7 @@ namespace {
 			// A door on an accepted graph comes out as a polygon carrying its opening. A rejected graph
 			// keeps its walls' raw bands whole, so its door has none.
 			if (layout.name.find("Door") != std::string::npos && layout.name.find("Rejected") == std::string::npos) {
-				const WallOutput extracted = outputOf(world, nav::extractWalls);
+				const WallOutput extracted = outputOf(world, navExtractWalls);
 				for (const construction::Opening& opening : world.openings()) {
 					if (!ConstructionRegistry::Get().getOpeningType(opening.type)->pathable) {
 						continue;

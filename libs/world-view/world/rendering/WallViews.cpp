@@ -117,7 +117,7 @@ namespace worldview {
 			levels = input.config.walls.detailLevels;
 			assert(!levels.empty() && levels.size() <= assets::kMaxDetailLevels);
 			referenceLevel = assets::referenceDetailLevel(levels);
-			std::vector<construction::WallGraphShape> shapes = construction::wallGraphShapes(input.world, input.config.walls.taperFraction);
+			std::vector<construction::WallGraphShape> shapes = construction::wallGraphShapes(input.world, input.world.frame(), input.config.walls.taperFraction);
 			std::unordered_multimap<std::uint64_t, std::size_t> previous;
 			for (std::size_t index = 0; index < graphs.size(); ++index) {
 				previous.emplace(graphs[index].shape.shapeHash, index);
@@ -159,7 +159,7 @@ namespace worldview {
 					graph.cutKey = cutKey;
 				}
 				// Measured from the corner of the origin's chunk, exactly, so the graph is the same wherever it is.
-				const world::WorldPoint originPoint = world::WorldPoint::fromMillimeters(world::Sheet::Main, graph.shape.origin);
+				const world::WorldPoint originPoint = graph.shape.originPoint;
 				graph.chunk = originPoint.chunk();
 				const glm::dvec2 inChunk = originPoint.metersInChunk();
 				const glm::vec2	 origin{static_cast<float>(inChunk.x), static_cast<float>(inChunk.y)};
@@ -380,8 +380,11 @@ namespace worldview {
 		float		maxX = std::numeric_limits<float>::lowest();
 		float		maxY = std::numeric_limits<float>::lowest();
 		const world::WorldPoint corner(graph.chunk, glm::dvec2(0.0));
+		const glm::vec2			origin = world::offset(corner, graph.shape.originPoint);
 		for (const geometry::OutlineEdge& edge : graph.shape.footprint) {
-			const glm::vec2 point = world::offset(corner, world::WorldPoint::fromMillimeters(world::Sheet::Main, edge.from));
+			const glm::vec2 point =
+				origin + glm::vec2{static_cast<float>(static_cast<double>(edge.from.x - graph.shape.origin.x) * 0.001),
+								   static_cast<float>(static_cast<double>(edge.from.y - graph.shape.origin.y) * 0.001)};
 			minX = std::min(minX, point.x);
 			maxX = std::max(maxX, point.x);
 			minY = std::min(minY, point.y);

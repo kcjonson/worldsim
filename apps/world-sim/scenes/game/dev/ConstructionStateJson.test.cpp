@@ -1,4 +1,5 @@
 #include "scenes/game/dev/ConstructionStateJson.h"
+#include <construction/ConstructionPoints.test.h>
 
 #include <assets/ConstructionRegistry.h>
 #include <core/Vec2i64.h>
@@ -19,7 +20,7 @@ namespace {
 
 	construction::SegmentId commitWall(construction::ConstructionWorld& world, Vec2 start, Vec2 end) {
 		const construction::SegmentCommitResult wall = world.commitSegment(
-			geometry::quantize(start), geometry::quantize(end), "Wood", "Standard", construction::kInvalidFoundation, world.version()
+			construction::test::at(geometry::quantize(start)), construction::test::at(geometry::quantize(end)), "Wood", "Standard", construction::kInvalidFoundation, world.version()
 		);
 		EXPECT_TRUE(wall.ok());
 		return wall.id;
@@ -31,7 +32,7 @@ namespace {
 
 TEST(ConstructionStateJson, AFoundationsCornersKeepTheRingsOrderWithoutRepeatingTheFirst) {
 	construction::ConstructionWorld world;
-	const construction::CommitResult floor = world.commitFoundation(std::vector<Vec2>{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 3.0F}, {0.0F, 3.0F}}, "Wood");
+	const construction::CommitResult floor = world.commitFoundation(construction::test::pointsAtMeters(std::vector<Vec2>{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 3.0F}, {0.0F, 3.0F}}), "Wood");
 	ASSERT_TRUE(floor.ok());
 	const std::string json = world_sim::cornersJson(world.get(floor.id)->ring);
 	EXPECT_EQ(json, "[{\"x\":0.000,\"y\":0.000},{\"x\":4.000,\"y\":0.000},{\"x\":4.000,\"y\":3.000},{\"x\":0.000,\"y\":3.000}]");

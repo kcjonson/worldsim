@@ -3,6 +3,7 @@
 // bound, phase transition to Complete, progress() reflection, and the completion callbacks.
 
 #include "ActionSystem.h"
+#include <construction/ConstructionPoints.test.h>
 #include "ChainWiring.test.h"
 #include "ConstructionSystem.h"
 #include "TimeSystem.h"
@@ -575,8 +576,8 @@ namespace ecs::test {
 		// A Standard Wood wall (0.2 m) from `from` to `to` in meters, built or a blueprint.
 		construction::SegmentId wall(glm::vec2 from, glm::vec2 to, bool built) {
 			const auto result = construction.commitSegment(
-				{static_cast<int64_t>(from.x * 1000.0F), static_cast<int64_t>(from.y * 1000.0F)},
-				{static_cast<int64_t>(to.x * 1000.0F), static_cast<int64_t>(to.y * 1000.0F)}, "Wood", "Standard",
+				construction::test::at({static_cast<int64_t>(from.x * 1000.0F), static_cast<int64_t>(from.y * 1000.0F)}),
+				construction::test::at({static_cast<int64_t>(to.x * 1000.0F), static_cast<int64_t>(to.y * 1000.0F)}), "Wood", "Standard",
 				construction::kInvalidFoundation, construction.version()
 			);
 			EXPECT_TRUE(result.ok());

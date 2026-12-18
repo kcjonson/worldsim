@@ -1,6 +1,9 @@
 #include "OpeningGeometry.h"
 
+#include "StructureFrame.h"
+
 #include <assets/ConstructionRegistry.h>
+#include <core/Vec2i64.h>
 #include <offset/WallOffset.h>
 
 #include <algorithm>
@@ -21,8 +24,9 @@ namespace construction {
 			if (v0 == nullptr || v1 == nullptr) {
 				return 0.0;
 			}
-			const double dx = static_cast<double>(v1->pos.x - v0->pos.x);
-			const double dy = static_cast<double>(v1->pos.y - v0->pos.y);
+			const geometry::Vec2i64 run = millimetersBetween(v0->point, v1->point);
+			const auto				dx = static_cast<double>(run.x);
+			const auto				dy = static_cast<double>(run.y);
 			return std::sqrt(dx * dx + dy * dy);
 		}
 
@@ -53,16 +57,16 @@ namespace construction {
 			}
 		};
 
-		// A wall as the renderer feeds it to the offsetter, or nothing for a wall it
-		// leaves out (a missing vertex, no thickness).
-		std::optional<geometry::WallSegment> drawnWall(const WallIndex& index, const WallSegment& wall) {
+		// A wall as the renderer feeds it to the offsetter, in `frame`'s millimetres, or nothing for a wall it
+		// leaves out (a missing vertex, no thickness, out of the frame's reach).
+		std::optional<geometry::WallSegment> drawnWall(const WallIndex& index, const world::Frame& frame, const WallSegment& wall) {
 			const Vertex*	   v0 = index.vertex(wall.v0);
 			const Vertex*	   v1 = index.vertex(wall.v1);
 			const std::int64_t half = halfThicknessMm(wall);
-			if (v0 == nullptr || v1 == nullptr || half <= 0) {
+			if (v0 == nullptr || v1 == nullptr || half <= 0 || !frame.reaches(v0->point) || !frame.reaches(v1->point)) {
 				return std::nullopt;
 			}
-			return geometry::WallSegment{v0->pos, v1->pos, half};
+			return geometry::WallSegment{frame.millimeters(v0->point), frame.millimeters(v1->point), half};
 		}
 
 		struct WallGraph {
@@ -74,7 +78,7 @@ namespace construction {
 		// through shared vertices: every drawn wall, or with `builtOnly` the built ones and
 		// `wall` itself. Vertices are merged by exact position, so this is the group
 		// geometry::connectedWallGraphs gives the renderer and nav.
-		WallGraph wallGraph(const WallIndex& index, const WallSegment& wall, geometry::WallSegment own, bool builtOnly) {
+		WallGraph wallGraph(const WallIndex& index, const world::Frame& frame, const WallSegment& wall, geometry::WallSegment own, bool builtOnly) {
 			WallGraph						graph{{own}};
 			std::vector<const WallSegment*> members{&wall};
 			std::unordered_set<SegmentId>	reached{wall.id};
@@ -89,7 +93,7 @@ namespace construction {
 						if (other == nullptr || (builtOnly && !isBuilt(*other))) {
 							continue;
 						}
-						if (const std::optional<geometry::WallSegment> drawn = drawnWall(index, *other)) {
+						if (const std::optional<geometry::WallSegment> drawn = drawnWall(index, frame, *other)) {
 							graph.walls.push_back(*drawn);
 							graph.othersBuilt = graph.othersBuilt && isBuilt(*other);
 							members.push_back(other);
@@ -110,18 +114,23 @@ namespace construction {
 		}
 
 		// The trims of `wall`'s band at its v0 and v1 ends that openingRange measures from
-		// (OpeningGeometry.h): the larger of the drawn graph's and nav's built graph's.
+		// (OpeningGeometry.h): the larger of the drawn graph's and nav's built graph's, worked in the frame at its v0.
 		std::optional<Trims> openingTrims(const WallIndex& index, const WallSegment& wall) {
-			const std::optional<geometry::WallSegment> own = drawnWall(index, wall);
+			const Vertex* v0 = index.vertex(wall.v0);
+			if (v0 == nullptr) {
+				return Trims{0, 0};
+			}
+			const world::Frame						   frame = world::Frame::at(v0->point);
+			const std::optional<geometry::WallSegment> own = drawnWall(index, frame, wall);
 			if (!own) {
 				return Trims{0, 0};
 			}
-			const WallGraph				drawn = wallGraph(index, wall, *own, false);
+			const WallGraph				drawn = wallGraph(index, frame, wall, *own, false);
 			const std::optional<Trims> drawnTrims = firstWallTrims(drawn.walls);
 			if (!drawnTrims || drawn.othersBuilt) {
 				return drawnTrims;
 			}
-			const std::optional<Trims> builtTrims = firstWallTrims(wallGraph(index, wall, *own, true).walls);
+			const std::optional<Trims> builtTrims = firstWallTrims(wallGraph(index, frame, wall, *own, true).walls);
 			if (!builtTrims) {
 				return std::nullopt;
 			}
@@ -170,7 +179,7 @@ namespace construction {
 		const double runY = static_cast<double>(to.y - from.y);
 		const double length = std::hypot(runX, runY);
 		const double fraction = length > 0.0 ? static_cast<double>(distanceMm) / length : 0.0;
-		return {from.x + std::llround(runX * fraction), from.y + std::llround(runY * fraction)};
+		return world::rounded(from, {runX * fraction, runY * fraction});
 	}
 
 	namespace {
@@ -180,17 +189,19 @@ namespace construction {
 		geometry::WallGap clearSpanMm(const Opening& opening, const assets::OpeningTypeDef& type, double lengthMm) {
 			const double centre = static_cast<double>(opening.t) * lengthMm;
 			const double half = static_cast<double>(type.widthMm) * 0.5;
-			return {std::llround(std::clamp(centre - half, 0.0, lengthMm)), std::llround(std::clamp(centre + half, 0.0, lengthMm))};
+			return {geometry::roundHalfUp(std::clamp(centre - half, 0.0, lengthMm)), geometry::roundHalfUp(std::clamp(centre + half, 0.0, lengthMm))};
 		}
 
 		/// The opening's clear width along its wall, `halfThick` to each side of the centreline.
-		geometry::Ring footprintAcross(const ConstructionWorld& world, const Opening& opening, const WallSegment* wall, std::int64_t halfThick) {
+		geometry::Ring footprintAcross(
+			const ConstructionWorld& world, const world::Frame& frame, const Opening& opening, const WallSegment* wall, std::int64_t halfThick
+		) {
 			if (wall == nullptr) {
 				return {};
 			}
 			const Vertex* v0 = world.getVertex(wall->v0);
 			const Vertex* v1 = world.getVertex(wall->v1);
-			if (v0 == nullptr || v1 == nullptr) {
+			if (v0 == nullptr || v1 == nullptr || !frame.reaches(v0->point) || !frame.reaches(v1->point)) {
 				return {};
 			}
 			const auto* type = assets::ConstructionRegistry::Get().getOpeningType(opening.type);
@@ -206,14 +217,16 @@ namespace construction {
 			}
 
 			const geometry::WallGap span = clearSpanMm(opening, *type, lengthMm);
-			return geometry::band(pointAlong(v0->pos, v1->pos, span.fromMm), pointAlong(v0->pos, v1->pos, span.toMm), halfThick);
+			const geometry::Vec2i64 from = frame.millimeters(v0->point);
+			const geometry::Vec2i64 to = frame.millimeters(v1->point);
+			return geometry::band(pointAlong(from, to, span.fromMm), pointAlong(from, to, span.toMm), halfThick);
 		}
 
 	} // namespace
 
-	geometry::Ring openingFootprint(const ConstructionWorld& world, const Opening& opening) {
+	geometry::Ring openingFootprint(const ConstructionWorld& world, const world::Frame& frame, const Opening& opening) {
 		const WallSegment* wall = world.getSegment(opening.segment);
-		return wall == nullptr ? geometry::Ring{} : footprintAcross(world, opening, wall, halfThicknessMm(*wall));
+		return wall == nullptr ? geometry::Ring{} : footprintAcross(world, frame, opening, wall, halfThicknessMm(*wall));
 	}
 
 	std::int64_t openingHalfThicknessMm(const Opening& opening) {
@@ -221,8 +234,8 @@ namespace construction {
 		return thickness == nullptr ? 0 : thickness->halfThicknessMm;
 	}
 
-	geometry::Ring openingLeafFootprint(const ConstructionWorld& world, const Opening& opening) {
-		return footprintAcross(world, opening, world.getSegment(opening.segment), openingHalfThicknessMm(opening));
+	geometry::Ring openingLeafFootprint(const ConstructionWorld& world, const world::Frame& frame, const Opening& opening) {
+		return footprintAcross(world, frame, opening, world.getSegment(opening.segment), openingHalfThicknessMm(opening));
 	}
 
 	namespace {
@@ -241,9 +254,8 @@ namespace construction {
 		}
 
 		double lengthOf(const ConstructionWorld& world, const WallSegment& segment) {
-			const Vertex* v0 = world.getVertex(segment.v0);
-			const Vertex* v1 = world.getVertex(segment.v1);
-			return std::hypot(static_cast<double>(v1->pos.x - v0->pos.x), static_cast<double>(v1->pos.y - v0->pos.y));
+			const geometry::Vec2i64 run = millimetersBetween(world.getVertex(segment.v0)->point, world.getVertex(segment.v1)->point);
+			return std::hypot(static_cast<double>(run.x), static_cast<double>(run.y));
 		}
 	} // namespace
 

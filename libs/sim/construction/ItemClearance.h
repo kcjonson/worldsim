@@ -18,6 +18,7 @@
 
 #include <ecs/EntityID.h>
 #include <ecs/PlacedItemIndex.h>
+#include <world/coordinates/Frame.h>
 
 #include <glm/vec2.hpp>
 
@@ -67,17 +68,19 @@ namespace construction {
 
 	/// The walls of `world` that `which` takes, as the offsetter outlines them (geometry::resolveWallBands over each
 	/// connected wall graph: trimmed bands and the junctions that fill their corners, so an L joint's outer corner is
-	/// wall), in metres, and the fills of the seam closures between them (SeamClosure.h). A band runs whole across its
-	/// openings. A graph the offsetter rejects is its raw bands.
+	/// wall), in the play frame's metres as placed items are, and the fills of the seam closures between them
+	/// (SeamClosure.h). A band runs whole across its openings. A graph the offsetter rejects is its raw bands. Walls the
+	/// store's frame does not reach are left out.
 	[[nodiscard]] std::vector<std::vector<glm::vec2>> wallOutlines(const ConstructionWorld& world, WallsOf which = WallsOf::Every);
 
-	/// The outline the last segment of `chain` (stored millimetres, its walls `halfThicknessMm` each side) would have
+	/// The outline the last segment of `chain` (`frame`'s millimetres, its walls `halfThicknessMm` each side) would have
 	/// among the walls of `world` and the chain's earlier segments: the offsetter resolves the graph with the chain
 	/// added, and this is the segment's trimmed band and the junctions at its ends, the same outline wallOutlines gives
-	/// it once it is built, at any joint angle. A graph the offsetter rejects gives the segment's raw band. Empty for a
-	/// chain of under two distinct points.
-	[[nodiscard]] std::vector<std::vector<glm::vec2>>
-	drawnWallOutline(const ConstructionWorld& world, const geometry::Ring& chain, std::int64_t halfThicknessMm);
+	/// it once it is built, at any joint angle, in the play frame's metres. A graph the offsetter rejects gives the
+	/// segment's raw band. Empty for a chain of under two distinct points.
+	[[nodiscard]] std::vector<std::vector<glm::vec2>> drawnWallOutline(
+		const ConstructionWorld& world, const world::Frame& frame, const geometry::Ring& chain, std::int64_t halfThicknessMm
+	);
 
 	/// Rules 1 and 2 of 14.2 for an item whose outlines in the world are `held`, against every other item `items`
 	/// holds (installed and pending, `ignore` aside: the crate being moved) and the walls `wallRings`
@@ -94,11 +97,17 @@ namespace construction {
 
 	/// Rule 3 of 14.2, the indoor height rule (walls-with-height.md 12): TooTallIndoors when the item is over the wall
 	/// height (isOverWallHeight) and stands indoors, that is, when a ring of `held`'s collider or a flat footprint of
-	/// it, taken in by kFlushToleranceMm, shares ground with one of `rooms` (detectRooms: the rooms built walls enclose,
-	/// each its ring less its holes, a door or a window in a wall leaving it a room). An item exactly as tall as the wall
-	/// stands indoors. A footprint degenerate once rounded to the micrometre stands in every room its box meets.
-	[[nodiscard]] std::optional<PlacementRefusal>
-	indoorHeightRefusal(const ecs::ItemOutlines& held, float itemHeightMeters, std::span<const RoomFace> rooms, std::int64_t wallHeightMm);
+	/// it, taken in by kFlushToleranceMm, shares ground with one of `rooms` (detectRooms in `roomsFrame`: the rooms built
+	/// walls enclose, each its ring less its holes, a door or a window in a wall leaving it a room). An item exactly as
+	/// tall as the wall stands indoors. A footprint degenerate once rounded to the micrometre stands in every room its box
+	/// meets.
+	[[nodiscard]] std::optional<PlacementRefusal> indoorHeightRefusal(
+		const ecs::ItemOutlines&  held,
+		float					  itemHeightMeters,
+		std::span<const RoomFace> rooms,
+		const world::Frame&		  roomsFrame,
+		std::int64_t			  wallHeightMm
+	);
 
 	/// Rule 7: TooClose when another item's collider meets `held`'s reserved region, `held`'s collider meets another's
 	/// reserved region, or a wall meets `held`'s reserved region.

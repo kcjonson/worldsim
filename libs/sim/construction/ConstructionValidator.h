@@ -36,6 +36,9 @@
 #include "ConstructionWorld.h"
 #include "SeamClosure.h"
 
+#include <world/coordinates/Frame.h>
+#include <world/coordinates/WorldPoint.h>
+
 #include <core/Vec2i64.h>
 #include <cedar/math/Types.h>
 
@@ -138,7 +141,7 @@ namespace construction {
 		[[nodiscard]] bool ok() const { return code == ValidationCode::Ok; }
 	};
 
-	// Outcome of validateModify, its rings CCW integer mm and empty when it is
+	// Outcome of validateModify, its rings CCW in the validator's frame millimetres and empty when it is
 	// refused (geometry::spliceChain). `outline` is the target's outline after the
 	// edit, the shape the validation judged. `piece` is the region added (an
 	// addition: on a built target the extension blueprint, and for either target the
@@ -170,9 +173,10 @@ namespace construction {
 	);
 
 	// Every wall hosted on `host` whose full-thickness band does not lie wholly inside `outline`, in the
-	// world's order: what a cut leaving `outline` takes, and what a pending removal waits on.
+	// world's order: what a cut leaving `outline` takes, and what a pending removal waits on. Read in the frame at
+	// the outline's first point.
 	[[nodiscard]] std::vector<SegmentId>
-	wallsOutsideOutline(const ConstructionWorld& world, FoundationId host, const geometry::Ring& outline);
+	wallsOutsideOutline(const ConstructionWorld& world, FoundationId host, const world::PointRing& outline);
 
 	// A wall the seam rule judges as added: its centre line in integer mm, half thickness, and host. As a chain's open
 	// end, `end` is the end still being drawn.
@@ -205,22 +209,25 @@ namespace construction {
 	// first point and the chain has at least kMinClosingWallChainPoints points. The
 	// wall tool ends the chain there.
 	//
-	// The validator takes stored millimetres: what ConstructionWorld holds, measured
-	// from the landing until construction stores world points. A tool hands it the
-	// points it worked out in its frame through ToolFrame::stored.
+	// The validator takes the millimetres of one world::Frame, the one it is made with: the tool's frame at
+	// the pointer, or the construction world's own where there is no pointer. It reads the stored world points
+	// into that frame and passes over what the frame does not reach, which is nowhere near what it judges.
 	[[nodiscard]] bool closesWallChain(const geometry::Ring& points, geometry::Vec2i64 candidate);
 
 	class ConstructionValidator {
 	  public:
-		// `items` is the placed item index (installed items and pending install targets) a cut on a built
-		// foundation is judged against; without it no cut is refused for an item.
+		// Every millimetre it takes is in `frame`'s millimetres. `items` is the placed item index (installed items
+		// and pending install targets) a cut on a built foundation is judged against; without it no cut is refused
+		// for an item.
 		ConstructionValidator(
 			const assets::ConstraintConfig& constraints,
 			const ConstructionWorld&		world,
+			const world::Frame&				frame,
 			const ecs::PlacedItemIndex*		items = nullptr
 		)
 			: constraints_(&constraints),
 			  world_(&world),
+			  frame_(frame),
 			  items_(items) {}
 
 		// Validate the open polygon formed by `points` with `candidate` appended.
@@ -448,6 +455,7 @@ namespace construction {
 
 		const assets::ConstraintConfig*			constraints_;
 		const ConstructionWorld*				world_;
+		world::Frame							frame_;
 		const ecs::PlacedItemIndex*				items_;
 		// The world's own seams, every wall counted, worked out once for every judgement against it: the world must
 		// not change while the validator lives.

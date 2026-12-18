@@ -83,7 +83,7 @@ namespace queries {
 		/// A foundation's builder spots, each a numbered slot on the destination.
 		std::span<const glm::vec2> builderSpots;
 		/// The foundation's outline, which a lone spot's stand point is judged against; none when it is not known.
-		const geometry::Ring* outline = nullptr;
+		const world::PointRing* outline = nullptr;
 		/// The sides of a wall its builders may stand on, when it has no builder spots.
 		std::span<const construction::WallStand> wallStands;
 		/// The footprint a site clear's goal removes what stands on (ecs::FootprintBounds::blockedBy); none for any other goal.

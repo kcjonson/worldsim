@@ -2,6 +2,7 @@
 // Tests actions built from their entries, state machine progression, need restoration, and side effects.
 
 #include "ActionSystem.h"
+#include <construction/ConstructionPoints.test.h>
 #include "BuildGoalSystem.h"
 #include "ChainWiring.test.h"
 
@@ -2382,7 +2383,7 @@ class FellingWallTest : public FellingTest {
 
 	void buildWall(geometry::Vec2i64 a, geometry::Vec2i64 b) {
 		const auto wall =
-			constructionWorld.commitSegment(a, b, "Wood", "Standard", construction::kInvalidFoundation, constructionWorld.version());
+			constructionWorld.commitSegment(construction::test::at(a), construction::test::at(b), "Wood", "Standard", construction::kInvalidFoundation, constructionWorld.version());
 		ASSERT_TRUE(wall.ok());
 		for (construction::SegmentId id : wall.createdSegments) {
 			constructionWorld.setSegmentState(id, construction::FoundationState::Built);

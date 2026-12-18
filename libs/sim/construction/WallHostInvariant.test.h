@@ -5,6 +5,7 @@
 // wall (no host) has nothing to lie inside, as the wall tool's own containment check has it.
 
 #include "ConstructionValidator.h"
+#include "ConstructionPoints.test.h"
 #include "ConstructionWorld.h"
 #include "OpeningGeometry.h"
 
@@ -23,7 +24,7 @@ namespace construction::wall_host_test {
 			if (host == nullptr || v0 == nullptr || v1 == nullptr) {
 				return ::testing::AssertionFailure() << "wall " << wall.id << " has a missing host foundation or end";
 			}
-			if (!bandContainedInRing(v0->pos, v1->pos, halfThicknessMm(wall), host->ring)) {
+			if (!bandContainedInRing(construction::test::millimeters(v0->point), construction::test::millimeters(v1->point), halfThicknessMm(wall), construction::test::millimeters(host->ring))) {
 				return ::testing::AssertionFailure() << "wall " << wall.id << " reaches outside foundation " << host->id;
 			}
 		}

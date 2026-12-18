@@ -80,11 +80,9 @@ void WallCollisionSystem::update(float /*deltaTime*/) {
 			continue;
 		}
 
-		// Construction holds play-frame millimetres until it holds points (world-coordinates.md 13, step 12); they
-		// become points exactly, where the band's float ends would not far from the landing.
 		SolidWall band{.band	  = *wallBand,
-					   .start	  = playFramePoint(m_construction->getVertex(seg.v0)->pos),
-					   .end		  = playFramePoint(m_construction->getVertex(seg.v1)->pos),
+					   .start	  = m_construction->getVertex(seg.v0)->point,
+					   .end		  = m_construction->getVertex(seg.v1)->point,
 					   .doorSpans = {}};
 
 		// Precompute this segment's door gaps ONCE here, not per agent: the

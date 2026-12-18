@@ -1,6 +1,9 @@
 #include "BuilderSpots.h"
 
+#include "StructureFrame.h"
+
 #include <core/Vec2d.h>
+#include <ecs/EntityPosition.h>
 #include <core/Vec2i64.h>
 #include <predicates/Predicates.h>
 
@@ -54,7 +57,7 @@ namespace construction {
 			const geometry::Vec2d&	inset
 		) {
 			const geometry::Vec2i64 insetMm{
-				static_cast<std::int64_t>(std::llround(inset.x)), static_cast<std::int64_t>(std::llround(inset.y))
+				geometry::roundHalfUp(inset.x), geometry::roundHalfUp(inset.y)
 			};
 			if (geometry::pointInPolygon(insetMm, ring) != geometry::PointInPolygon::Inside) {
 				return false;
@@ -186,7 +189,7 @@ namespace construction {
 		std::span<const glm::vec2> spots,
 		std::size_t				   spot,
 		glm::vec2				   stand,
-		const geometry::Ring*	   outline,
+		const world::PointRing*	   outline,
 		float					   minimumSpacingMeters
 	) {
 		if (spot >= spots.size()) {
@@ -198,14 +201,20 @@ namespace construction {
 		if (outline == nullptr || outline->size() < 3) {
 			return true;
 		}
-		const geometry::Vec2i64 standMillimeters = geometry::quantize(::cedar::Vec2{stand.x, stand.y});
-		if (geometry::pointInPolygon(standMillimeters, *outline) != geometry::PointInPolygon::Outside) {
+		const world::Frame		frame = ringFrame(*outline);
+		const world::WorldPoint standPoint = ecs::playFramePoint(stand);
+		if (!frame.reaches(standPoint)) {
+			return false;
+		}
+		const geometry::Vec2i64 standMillimeters = frame.millimeters(standPoint);
+		const geometry::Ring	ring = frame.millimeters(*outline);
+		if (geometry::pointInPolygon(standMillimeters, ring) != geometry::PointInPolygon::Outside) {
 			return true;
 		}
 		double offEdgeMillimeters = std::numeric_limits<double>::max();
-		for (std::size_t corner = 0; corner < outline->size(); ++corner) {
-			const geometry::Vec2i64& next = (*outline)[(corner + 1) % outline->size()];
-			offEdgeMillimeters = std::min(offEdgeMillimeters, geometry::distanceToSegment(standMillimeters, (*outline)[corner], next));
+		for (std::size_t corner = 0; corner < ring.size(); ++corner) {
+			const geometry::Vec2i64& next = ring[(corner + 1) % ring.size()];
+			offEdgeMillimeters = std::min(offEdgeMillimeters, geometry::distanceToSegment(standMillimeters, ring[corner], next));
 		}
 		return offEdgeMillimeters <= 0.5 * static_cast<double>(minimumSpacingMeters) * static_cast<double>(geometry::kMillimetersPerMeter);
 	}

@@ -1,4 +1,5 @@
 #include "PlayerVisibilitySystem.h"
+#include <construction/ConstructionPoints.test.h>
 
 #include "NavigationSystem.h"
 #include "TimeSystem.h"
@@ -103,7 +104,7 @@ namespace {
 
 	void buildWall(construction::ConstructionWorld& walls, Vec2i64 from, Vec2i64 to) {
 		const construction::SegmentCommitResult result =
-			walls.commitSegment(from, to, "Wood", "Standard", construction::kInvalidFoundation, walls.version());
+			walls.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", "Standard", construction::kInvalidFoundation, walls.version());
 		ASSERT_TRUE(result.ok());
 		for (const construction::SegmentId segment : result.createdSegments) {
 			walls.setSegmentState(segment, construction::FoundationState::Built);

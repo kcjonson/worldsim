@@ -7,16 +7,17 @@
 // Given the raw cursor, the in-progress polygon, and the committed ConstructionWorld,
 // it returns a snapped point plus a kind tag the tool uses for visual feedback.
 //
-// Every point it takes and returns is metres in a ToolFrame, a frame anchored at the
-// pointer (world-coordinates section 4), and it reads the stored geometry through the
-// same frame. A point it builds from stored geometry (a wall or edge foot, an inset
+// Every point it takes and returns is metres in one world::Frame, the tool's frame at the
+// pointer (world-coordinates section 4), and every millimetre is that frame's: the stored
+// geometry is read into it, and what the frame does not reach is skipped, being nowhere
+// near the pointer. A point it builds from stored geometry (a wall or edge foot, an inset
 // corner, a crossing of the inset ring, a guide crossing, a guide squared onto an edge, a
 // length or angle step from a placed point, and every move after) carries that construction
-// in its result: the stored point it is built from and the millimetres from it. It commits
+// in its result: the stored point it is built from, read in the frame, and the millimetres from it. It commits
 // as that point plus the rounded difference (committedPoint), so it is the same millimetre
 // point whatever frame builds it, and every later step reads it in double precision
 // (constructedPoint), not as the float the preview draws. A placed point the engine is
-// given is a millimetre point, so it reads it as that (ToolFrame::placed).
+// given is a millimetre point, so it reads it as that (placedMeters).
 //
 // Snap priority (most specific first, matching the design's "endpoints >
 // vertices > points-on-segments > edges" stack, narrowed to the targets the
@@ -59,17 +60,18 @@
 // endpoint wins so a chain continues/joins an existing wall in preference to
 // merely landing on a foundation corner. The snapped point of an endpoint or
 // segment hit is a millimetre point, so it round-trips exactly back through
-// ToolFrame::stored when the WallTool commits it (determinism: the committed vertex
+// nearestMillimeter when the WallTool commits it (determinism: the committed vertex
 // is exact, and segmentAt's tie-break is the highest id).
 
 #include "ConstructionWorld.h"
 #include "DrawingAids.h"
-#include "ToolFrame.h"
 
 #include <assets/ConstructionRegistry.h>
 
 #include <core/Vec2i64.h>
 #include <cedar/math/Types.h>
+
+#include <world/coordinates/Frame.h>
 
 #include <array>
 #include <cstddef>
@@ -158,7 +160,25 @@ namespace construction {
 	inline constexpr std::size_t kMaxReportedCommonLengths = static_cast<std::size_t>(assets::kMaxCommonLengthCount);
 	inline constexpr std::size_t kMaxMatchedLengthEdges = 32;
 
-	// A snapped point built from stored geometry: the stored point `from` and the double millimetres from it.
+	// Frame millimetres as frame metres, in double and in float.
+	[[nodiscard]] geometry::Vec2d			 metersOf(const geometry::Vec2i64& millimeters);
+	[[nodiscard]] ::cedar::Vec2				 metersFloatOf(const geometry::Vec2i64& millimeters);
+	[[nodiscard]] std::vector<::cedar::Vec2> metersFloatOf(const geometry::Ring& millimeters);
+
+	// Frame metres as the nearest frame millimetre, ties up. Right for a point only the pointer put there; a point
+	// built from stored vertices rounds its difference from one of them instead (world::rounded).
+	[[nodiscard]] geometry::Vec2i64 nearestMillimeter(::cedar::Vec2 meters);
+	[[nodiscard]] geometry::Vec2i64 nearestMillimeter(geometry::Vec2d meters);
+	[[nodiscard]] geometry::Ring	nearestMillimeters(const std::vector<::cedar::Vec2>& meters);
+
+	// A placed point (a millimetre point carried as a float) in double metres, exactly as it was placed.
+	[[nodiscard]] geometry::Vec2d placedMeters(::cedar::Vec2 placedPoint);
+
+	// Frame metres as frame millimetres, unrounded.
+	[[nodiscard]] geometry::Vec2d unroundedMillimeters(::cedar::Vec2 meters);
+
+	// A snapped point built from stored geometry: the stored point `from`, in the frame's millimetres, and the double
+	// millimetres from it.
 	struct SnapConstruction {
 		geometry::Vec2i64 from;
 		geometry::Vec2d	  offsetMillimeters;
@@ -246,12 +266,13 @@ namespace construction {
 	[[nodiscard]] geometry::Vec2i64
 	outerFaceFlushCorner(const geometry::Ring& ring, std::size_t vertexIndex, std::int64_t halfThicknessMm);
 
-	// The stored millimetre point a click on `result` places: its construction's point plus the rounded difference,
-	// the same in every frame, or the millimetre nearest a point only the pointer put there.
-	[[nodiscard]] geometry::Vec2i64 committedPoint(const ToolFrame& frame, const SnapResult& result);
+	// The frame millimetre point a click on `result` places: its construction's point plus the rounded difference,
+	// the same world point in every frame, or the millimetre nearest a point only the pointer put there. The tool
+	// makes it a world point with Frame::point.
+	[[nodiscard]] geometry::Vec2i64 committedPoint(const SnapResult& result);
 
 	// The result's point in frame metres, in double precision: from its construction when it has one.
-	[[nodiscard]] geometry::Vec2d constructedPoint(const ToolFrame& frame, const SnapResult& result);
+	[[nodiscard]] geometry::Vec2d constructedPoint(const SnapResult& result);
 
 	/// An existing foundation corner near the cursor: the raw ring vertex, which
 	/// foundation and which vertex of its ring, and how far it is from the cursor.
@@ -260,7 +281,7 @@ namespace construction {
 		FoundationId	   foundation = kInvalidFoundation;
 		std::size_t		   vertexIndex = 0;
 		float			   distanceMeters = 0.0F;
-		geometry::Vec2i64  corner; // the ring vertex, stored
+		geometry::Vec2i64  corner; // the ring vertex, in frame millimetres
 	};
 
 	/// An existing foundation edge near the cursor: the foot of the cursor on edge
@@ -277,18 +298,18 @@ namespace construction {
 	/// included. Ties go to the later foundation in foundations() order, then the
 	/// later vertex. The snap engine's corner rule uses this.
 	[[nodiscard]] std::optional<FoundationCornerHit>
-	nearestFoundationCorner(const ConstructionWorld& world, const ToolFrame& frame, ::cedar::Vec2 cursor, float radiusMeters);
+	nearestFoundationCorner(const ConstructionWorld& world, const world::Frame& frame, ::cedar::Vec2 cursor, float radiusMeters);
 
 	/// The nearest point on any foundation ring edge within `radiusMeters` of `cursor`,
 	/// with the same tie rule as nearestFoundationCorner. The snap engine's edge rule
 	/// uses this.
 	[[nodiscard]] std::optional<FoundationEdgeHit>
-	nearestFoundationEdge(const ConstructionWorld& world, const ToolFrame& frame, ::cedar::Vec2 cursor, float radiusMeters);
+	nearestFoundationEdge(const ConstructionWorld& world, const world::Frame& frame, ::cedar::Vec2 cursor, float radiusMeters);
 
 	/// The foundations a wall-tool pointer could put a point on: each one under it, or with a corner
 	/// within the vertex snap radius or an edge within the edge snap radius of it, in ascending id.
 	[[nodiscard]] std::vector<FoundationId>
-	foundationsInReach(const ConstructionWorld& world, const ToolFrame& frame, ::cedar::Vec2 pointer, const assets::SnappingConfig& snapping);
+	foundationsInReach(const ConstructionWorld& world, const world::Frame& frame, ::cedar::Vec2 pointer, const assets::SnappingConfig& snapping);
 
 	/// The foundation a wall-tool pointer names, among `among` (all foundations when empty): the one
 	/// under it, else the one whose corner is nearest within the vertex snap radius, else the one whose
@@ -297,7 +318,7 @@ namespace construction {
 	/// Invalid when none is in reach.
 	[[nodiscard]] FoundationId pointedFoundation(
 		const ConstructionWorld&		  world,
-		const ToolFrame&				  frame,
+		const world::Frame&				  frame,
 		::cedar::Vec2					  pointer,
 		const assets::SnappingConfig&	  snapping,
 		const std::vector<FoundationId>& among
@@ -332,12 +353,12 @@ namespace construction {
 
 	class SnapEngine {
 	  public:
-		SnapEngine(const assets::SnappingConfig& snapping, const ConstructionWorld& world, const ToolFrame& frame)
+		SnapEngine(const assets::SnappingConfig& snapping, const ConstructionWorld& world, const world::Frame& frame)
 			: snapping_(&snapping),
 			  world_(&world),
 			  frame_(frame) {}
 
-		[[nodiscard]] const ToolFrame& frame() const { return frame_; }
+		[[nodiscard]] const world::Frame& frame() const { return frame_; }
 
 		// Snap `cursor` given the points already placed (`points`).
 		// Priority: origin-close (3+ points, regardless of freeform) > foundation
@@ -466,7 +487,7 @@ namespace construction {
 
 		const assets::SnappingConfig* snapping_;
 		const ConstructionWorld*	  world_;
-		ToolFrame					  frame_;
+		world::Frame				  frame_;
 	};
 
 } // namespace construction

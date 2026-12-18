@@ -5,6 +5,7 @@
 // open run where they sort (flushRuns).
 
 #include "world/rendering/ItemViewIndex.h"
+#include <construction/ConstructionPoints.test.h>
 #include "world/rendering/RunPlanner.h"
 #include "world/rendering/SelectionOutline.h"
 #include "world/rendering/StripRuns.h"
@@ -294,7 +295,7 @@ namespace {
 
 		construction::SegmentId builtWall(geometry::Vec2i64 from, geometry::Vec2i64 to) {
 			const construction::SegmentCommitResult result =
-				world.commitSegment(from, to, "Wood", "Standard", construction::kInvalidFoundation, world.version());
+				world.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", "Standard", construction::kInvalidFoundation, world.version());
 			EXPECT_TRUE(result.ok());
 			world.setSegmentState(result.id, construction::FoundationState::Built);
 			return result.id;
@@ -303,7 +304,7 @@ namespace {
 		/// The world's one graph, every wall of it built. Its origin is moved by `kAway`, into the planner's viewport.
 		/// A wall in `halfHeight` stands half as tall as the rest, which the full-height look shows.
 		Wall wallGraph(const std::set<construction::SegmentId>& halfHeight = {}) {
-			const std::vector<construction::WallGraphShape> shapes = construction::wallGraphShapes(world, config.walls.taperFraction);
+			const std::vector<construction::WallGraphShape> shapes = construction::wallGraphShapes(world, construction::test::playFrame(), config.walls.taperFraction);
 			EXPECT_EQ(shapes.size(), 1U);
 			worldview::WallBuild build;
 			build.shape = shapes.front();

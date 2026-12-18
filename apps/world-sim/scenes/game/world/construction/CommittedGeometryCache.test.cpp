@@ -1,4 +1,5 @@
 #include "scenes/game/world/construction/CommittedGeometryCache.h"
+#include <construction/ConstructionPoints.test.h>
 
 #include <assets/ConstructionRegistry.h>
 #include <assets/DetailLevels.h>
@@ -37,7 +38,7 @@ namespace {
 
 		SegmentId wall(Vec2i64 from, Vec2i64 to, FoundationState state) {
 			const construction::SegmentCommitResult result =
-				world.commitSegment(from, to, "Wood", "Standard", construction::kInvalidFoundation, world.version());
+				world.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", "Standard", construction::kInvalidFoundation, world.version());
 			EXPECT_TRUE(result.ok());
 			world.setSegmentState(result.id, state);
 			return result.id;
@@ -55,7 +56,7 @@ namespace {
 
 		construction::FoundationId foundation(Vec2i64 least, Vec2i64 most, FoundationState state) {
 			const construction::CommitResult result =
-				world.commitFoundation(geometry::Ring{least, {most.x, least.y}, most, {least.x, most.y}}, "Wood");
+				world.commitFoundation(construction::test::points(geometry::Ring{least, {most.x, least.y}, most, {least.x, most.y}}), "Wood");
 			EXPECT_TRUE(result.ok());
 			world.setState(result.id, state);
 			return result.id;
@@ -175,7 +176,7 @@ namespace {
 		// An L, so the fill is a real tessellation: every triangle's corners and centre lie on or in the ring, none in
 		// the step's face below a south edge.
 		const geometry::Ring			   ring{{0, 0}, {9000, 0}, {9000, 4000}, {5000, 4000}, {5000, 7000}, {0, 7000}};
-		const construction::CommitResult result = world.commitFoundation(ring, "Wood");
+		const construction::CommitResult result = world.commitFoundation(construction::test::points(ring), "Wood");
 		ASSERT_TRUE(result.ok());
 		cache.refresh(world, {}, stepAt(24.0F));
 		const FoundationGeom* geometry = foundationGeometry(result.id);
@@ -186,7 +187,7 @@ namespace {
 		ASSERT_NE(record, nullptr);
 		const auto inFloor = [&](cedar::Vec2 point) {
 			const Vec2i64 quantized{std::llround(static_cast<double>(point.x) * 1000.0), std::llround(static_cast<double>(point.y) * 1000.0)};
-			return geometry::pointInPolygon(quantized, record->ring) != geometry::PointInPolygon::Outside;
+			return geometry::pointInPolygon(quantized, construction::test::millimeters(record->ring)) != geometry::PointInPolygon::Outside;
 		};
 		for (std::size_t index = 0; index + 2 < geometry->fillIndices.size(); index += 3) {
 			const cedar::Vec2 first = geometry->fillVertices[geometry->fillIndices[index]];

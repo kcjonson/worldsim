@@ -34,6 +34,8 @@ namespace world {
 		geometry::Ring millimeters(const PointRing& ring) const;
 		PointRing	   ring(const geometry::Ring& frameMillimeters) const;
 
+		bool operator==(const Frame&) const = default;
+
 	  private:
 		WorldPoint::Nanometers fromAnchor(WorldPoint point) const;
 

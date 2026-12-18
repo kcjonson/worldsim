@@ -43,10 +43,8 @@ float clampStepSpeed(float speed, float distance, float scaledDt, bool fastForwa
 }  // namespace
 
 float MovementSystem::groundSpeedScale(world::WorldPoint position) const {
-    // The floor and the terrain answer in the play frame until they hold points (world-coordinates.md 13, step 12).
-    const glm::vec2 playFrame = playFrameMeters(position);
     if (constructionWorld != nullptr) {
-        if (const std::optional<float> floor = constructionWorld->floorSpeedModifierAt(playFrame)) {
+        if (const std::optional<float> floor = constructionWorld->floorSpeedModifierAt(position)) {
             return *floor;
         }
     }

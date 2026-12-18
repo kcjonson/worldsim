@@ -2,11 +2,13 @@
 
 #include "construction/OpeningGeometry.h"
 #include "construction/SeamClosure.h"
+#include "construction/StructureFrame.h"
 
 #include <assets/ConstructionRegistry.h>
 #include <boolean/RingBoolean.h>
 #include <cedar/utils/Log.h>
 #include <core/BoxTree.h>
+#include <core/Vec2i64.h>
 #include <utils/WorldHash.h>
 
 #include <algorithm>
@@ -85,17 +87,17 @@ namespace construction {
 
 		/// The closures the walls are drawn joined by: the built walls' own, which rooms and nav go by, and then those
 		/// that count a blueprint, so a wall not yet built is drawn joined to the wall it will close against.
-		std::vector<SeamClosure> drawnClosures(const ConstructionWorld& world) {
+		std::vector<SeamClosure> drawnClosures(const ConstructionWorld& world, const world::Frame& frame) {
 			using Key = std::tuple<SeamClosureShape, SegmentId, SegmentId, VertexId, VertexId>;
 			const auto keyOf = [](const SeamClosure& closure) {
 				return Key{closure.shape, closure.wall, closure.partner, closure.end, closure.partnerEnd};
 			};
-			std::vector<SeamClosure> closures = seamClosures(world, SeamWalls::Built);
+			std::vector<SeamClosure> closures = seamClosures(world, frame, SeamWalls::Built);
 			std::set<Key>			 held;
 			for (const SeamClosure& closure : closures) {
 				held.insert(keyOf(closure));
 			}
-			for (SeamClosure& closure : seamClosures(world, SeamWalls::Every)) {
+			for (SeamClosure& closure : seamClosures(world, frame, SeamWalls::Every)) {
 				if (held.insert(keyOf(closure)).second) {
 					closures.push_back(std::move(closure));
 				}
@@ -184,7 +186,7 @@ namespace construction {
 
 	} // namespace
 
-	std::vector<WallGraph> wallGraphs(const ConstructionWorld& world) {
+	std::vector<WallGraph> wallGraphs(const ConstructionWorld& world, const world::Frame& frame) {
 		const std::vector<WallSegment>&	   records = world.segments(); // ascending id
 		std::vector<std::size_t>		   usable;
 		std::vector<geometry::WallSegment> usableSegments;
@@ -193,9 +195,9 @@ namespace construction {
 			const Vertex*	   start = world.getVertex(record.v0);
 			const Vertex*	   end = world.getVertex(record.v1);
 			const std::int64_t half = halfThicknessMm(record);
-			if (start != nullptr && end != nullptr && half > 0) {
+			if (start != nullptr && end != nullptr && half > 0 && frame.reaches(start->point) && frame.reaches(end->point)) {
 				usable.push_back(index);
-				usableSegments.push_back({start->pos, end->pos, half});
+				usableSegments.push_back({frame.millimeters(start->point), frame.millimeters(end->point), half});
 			}
 		}
 		std::vector<WallGraph> graphs;
@@ -211,8 +213,9 @@ namespace construction {
 		return graphs;
 	}
 
-	std::vector<WallGraphShape> wallGraphShapes(const ConstructionWorld& world, double taperFraction, WallShapeWork* work) {
-		std::vector<WallGraph>				 graphs = wallGraphs(world);
+	std::vector<WallGraphShape>
+	wallGraphShapes(const ConstructionWorld& world, const world::Frame& frame, double taperFraction, WallShapeWork* work) {
+		std::vector<WallGraph>				 graphs = wallGraphs(world, frame);
 		std::unordered_map<SegmentId, Place> placeOf;
 		for (std::size_t graph = 0; graph < graphs.size(); ++graph) {
 			for (std::size_t member = 0; member < graphs[graph].segments.size(); ++member) {
@@ -236,7 +239,7 @@ namespace construction {
 			}
 			return graph;
 		};
-		if (const std::vector<SeamClosure> closures = drawnClosures(world); !closures.empty()) {
+		if (const std::vector<SeamClosure> closures = drawnClosures(world, frame); !closures.empty()) {
 			std::vector<GroundRing>							   ground;
 			std::vector<geometry::TreeBox>					   groundBoxes;
 			std::vector<std::vector<std::vector<std::size_t>>> junctionsAt(graphs.size()); // per graph and segment
@@ -284,13 +287,13 @@ namespace construction {
 				geometry::Ring			 fill = closure.fill;
 				const std::vector<Place> corner = cornerWalls(closure);
 				const auto				 closing = placeOf.find(closure.wall);
-				const Vertex*			 end = world.getVertex(closure.end);
-				if (corner.empty() || closing == placeOf.end() || end == nullptr || !graphs[closing->second.graph].accepted()) {
+				const std::optional<geometry::Vec2i64> end = vertexInFrame(frame, world, closure.end);
+				if (corner.empty() || closing == placeOf.end() || !end || !graphs[closing->second.graph].accepted()) {
 					return fill;
 				}
 				geometry::Ring cap = graphs[closing->second.graph].bands.bands[closing->second.member];
 				std::sort(cap.begin(), cap.end(), [&](const geometry::Vec2i64& left, const geometry::Vec2i64& right) {
-					return lengthMm(left, end->pos) < lengthMm(right, end->pos);
+					return lengthMm(left, *end) < lengthMm(right, *end);
 				});
 				cap.resize(std::min<std::size_t>(cap.size(), 2));
 				for (const Place& wall : corner) {
@@ -306,7 +309,7 @@ namespace construction {
 						const double share =
 							(static_cast<double>(point.x - across.a.x) * runX + static_cast<double>(point.y - across.a.y) * runY) / (length * length);
 						if (share >= -past && share <= 1.0 + past) {
-							fill.push_back({across.a.x + std::llround(runX * share), across.a.y + std::llround(runY * share)});
+							fill.push_back({across.a.x + geometry::roundHalfUp(runX * share), across.a.y + geometry::roundHalfUp(runY * share)});
 						}
 					}
 				}
@@ -449,10 +452,9 @@ namespace construction {
 				if (closure.shape == SeamClosureShape::EndToWallSide) {
 					const double length = lengthMm(link.from, link.to);
 					const double share = length > 0.0 ? std::max(0.0, length - static_cast<double>(halfThicknessMm(*across))) / length : 0.0;
-					reachTo = {
-						link.from.x + std::llround(static_cast<double>(link.to.x - link.from.x) * share),
-						link.from.y + std::llround(static_cast<double>(link.to.y - link.from.y) * share)
-					};
+					reachTo = world::rounded(
+						link.from, {static_cast<double>(link.to.x - link.from.x) * share, static_cast<double>(link.to.y - link.from.y) * share}
+					);
 				}
 				pendingEnds.push_back({.wall = placeOf.at(closure.wall), .atB = closing->v1 == closure.end, .fill = firstPiece, .reachTo = reachTo});
 				// The closing wall's end is free. The wall across the seam may end at a corner of its own, which is no seam end.
@@ -516,7 +518,7 @@ namespace construction {
 			}
 			for (std::size_t member = 0; member < shape.segments.size(); ++member) {
 				const WallSegment& record = *world.getSegment(shape.segments[member]);
-				shape.taperMm.push_back(std::llround(taperFraction * static_cast<double>(2 * shape.geometrySegments[member].halfThicknessMm)));
+				shape.taperMm.push_back(geometry::roundHalfUp(taperFraction * static_cast<double>(2 * shape.geometrySegments[member].halfThicknessMm)));
 				shape.built.push_back(isBuilt(record) ? 1 : 0);
 			}
 			for (const std::size_t pending : fillsOf[root]) {
@@ -573,6 +575,7 @@ namespace construction {
 					shape.origin = std::min(shape.origin, edge.from);
 					footprintHash = hashPoint(hashPoint(footprintHash, edge.from), edge.to);
 				}
+				shape.originPoint = frame.point(shape.origin);
 				shape.footprintHash = footprintHash;
 				shapeHash = foundation::hashCombine(shapeHash, footprintHash);
 

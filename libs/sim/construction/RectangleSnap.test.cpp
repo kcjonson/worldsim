@@ -1,4 +1,5 @@
 #include "RectangleSnap.h"
+#include <construction/ConstructionPoints.test.h>
 
 #include "ConstructionWorld.h"
 #include "SnapTestFixtures.h"
@@ -19,7 +20,7 @@ namespace {
 	constexpr float kTolerance = 1e-5F;
 
 	void addFoundation(ConstructionWorld& world, const std::vector<Vec2>& ring) {
-		ASSERT_TRUE(world.commitFoundation(ring, "Wood").ok());
+		ASSERT_TRUE(world.commitFoundation(construction::test::pointsAtMeters(ring), "Wood").ok());
 	}
 
 	// The oracle's single 4 x 3 building.
@@ -39,9 +40,9 @@ namespace {
 		const SnappingConfig snapping;
 		DrawingAids			 aids;
 		aids.roundLengths = roundLengths;
-		const ToolFrame frame = snap_test::landingFrame();
+		const world::Frame& frame = snap_test::landingFrame();
 		return snapRectangleCorner(
-			world, frame, snapping, aids, cursor, firstCorner ? std::optional(frame.stored(*firstCorner)) : std::nullopt, freeform
+			world, frame, snapping, aids, cursor, firstCorner ? std::optional(nearestMillimeter(*firstCorner)) : std::nullopt, freeform
 		);
 	}
 
@@ -132,7 +133,7 @@ TEST(RectangleSnap, RectangleLabelTrimsTrailingZeros) {
 	ASSERT_TRUE(fractional.has_value());
 	EXPECT_EQ(fractional->label, "3.5 m x 0.125 m");
 	// A pointer exactly between two millimetres places the corner on the upper one, which the label shows.
-	const auto halfway = rectangleFromCorners({0, 0}, snap_test::landingFrame().stored(Vec2{4.0625F, 2.0F}));
+	const auto halfway = rectangleFromCorners({0, 0}, nearestMillimeter(Vec2{4.0625F, 2.0F}));
 	ASSERT_TRUE(halfway.has_value());
 	EXPECT_EQ(halfway->label, "4.063 m x 2 m");
 }

@@ -102,7 +102,7 @@ namespace worldview {
 			levels = config->walls.detailLevels;
 			assert(!levels.empty() && levels.size() <= assets::kMaxDetailLevels);
 			referenceLevel = assets::referenceDetailLevel(levels);
-			std::vector<construction::FloorGroup> shapes = construction::floorGroups(input.world, floorFaceReachMm(liftMicrometers, *config));
+			std::vector<construction::FloorGroup> shapes = construction::floorGroups(input.world, input.world.frame(), floorFaceReachMm(liftMicrometers, *config));
 			++groupings;
 			std::unordered_multimap<std::uint64_t, std::size_t> previous;
 			// With the built floors as they were, every group has the members it had: one whose shape is another now
@@ -208,10 +208,12 @@ namespace worldview {
 		float		minY = std::numeric_limits<float>::max();
 		float		maxX = std::numeric_limits<float>::lowest();
 		float		maxY = std::numeric_limits<float>::lowest();
+		// The box is measured from the group's origin, as its view is.
+		const geometry::Vec2i64 origin = group.shape->origin;
 		for (const geometry::RegionPolygon& piece : group.shape->floor) {
 			for (const geometry::Vec2i64& point : piece.outer) {
-				const auto x = static_cast<float>(static_cast<double>(point.x) * 0.001);
-				const auto y = static_cast<float>(static_cast<double>(point.y) * 0.001);
+				const auto x = static_cast<float>(static_cast<double>(point.x - origin.x) * 0.001);
+				const auto y = static_cast<float>(static_cast<double>(point.y - origin.y) * 0.001);
 				minX = std::min(minX, x);
 				maxX = std::max(maxX, x);
 				minY = std::min(minY, y);
@@ -325,13 +327,13 @@ namespace worldview {
 		}
 
 		cameraLevel = assets::detailLevelFor(levels, input.frame.scale());
-		// The groups' boxes are in the play frame until construction holds points (world-coordinates.md 13, step 12).
-		const glm::vec2						 playOrigin = input.frame.playOrigin();
 		const assets::VisibleBounds			 view = input.frame.visible(0.0F);
-		const cedar::Rect					 visible{view.minX - playOrigin.x, view.minY - playOrigin.y, view.maxX - view.minX, view.maxY - view.minY};
 		const cedar::Primitives::WorldCamera camera = input.frame.camera();
 		for (Group& group : groups) {
-			if (group.maxX < visible.x || group.minX > visible.x + visible.width || group.maxY < visible.y || group.minY > visible.y + visible.height) {
+			// Each group's box and view are measured from its origin, which is here in the render frame.
+			const glm::vec2 origin = input.frame.meters(group.shape->originPoint);
+			if (origin.x + group.maxX < view.minX || origin.x + group.minX > view.maxX || origin.y + group.maxY < view.minY ||
+				origin.y + group.minY > view.maxY) {
 				continue;
 			}
 			std::uint8_t ready = 0;
@@ -370,9 +372,8 @@ namespace worldview {
 			group.drawnLevel = assets::nearestReadyLevel(ready, cameraLevel).value_or(referenceLevel);
 			LevelView& drawn = group.levelViews[group.drawnLevel];
 			drawn.lastDrawnFrame = frame;
-			// Each group's view is measured from its origin, drawn where that is in the render frame.
 			const cedar::InstanceData instance(
-				input.frame.meters(world::WorldPoint::fromMillimeters(world::Sheet::Main, group.shape->origin)),
+				origin,
 				0.0F,
 				1.0F,
 				cedar::Color{1.0F, 1.0F, 1.0F, 1.0F}
