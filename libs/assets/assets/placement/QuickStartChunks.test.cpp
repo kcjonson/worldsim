@@ -48,8 +48,8 @@ namespace {
 
 	// Recorded on main before generation went through WorldGrid; the water and terrain hashes, and the
 	// last chunk, before rivers, ponds, and the terrain noise did. Chunks with no water in their
-	// square share the empty-rings terrain hash. Placement reads its placed neighbours, so the chunks
-	// are placed one at a time in this order.
+	// square share the empty-rings terrain hash. The hashes date from when placement read its placed
+	// neighbours ((4, 1) after (3, 1) and (5, 0)); it reads only its own chunk now, and they held.
 	const std::vector<PinnedChunk> kPinned = {
 		{{0, 0}, "the landing, by its river", 26420, 0xcfac898700590f02ULL, 0xc051b1f59dc1fcd6ULL, 0xa0406dda17af4ab9ULL},
 		{{2, 2}, "a wide reach of the river", 42402, 0x05dcf23bed87743dULL, 0xbf50d315b9c6c7fdULL, 0x06d1af4856ef9a2bULL},

@@ -1625,7 +1625,8 @@ namespace ecs {
 			return;
 		}
 		for (const assets::PlacementExecutor::RemovedEntity& entry : placement->takeRemovals()) {
-			const ObstacleKey key{entry.coord, playFramePoint(entry.position), entry.defName};
+			const world::WorldPoint at = playFramePoint(entry.position);
+			const ObstacleKey		key{at.chunk(), at, entry.defName};
 			if (const auto it = obstacleInMesh.find(key); it != obstacleInMesh.end()) {
 				// Removals are taken after the joined jobs are collected, so every gathered ring has its id.
 				assert(it->second >= 0);
@@ -1843,7 +1844,8 @@ namespace ecs {
 		const geometry::Vec2i64		 centreMm = nav::sheetMillimeters(limit.centre);
 		everyChunkIn(limit.query, [&](world::ChunkCoordinate coord) {
 			for (const assets::PlacedEntity* e : placement->getChunkIndex(coord)->queryBox(low, size)) {
-				ObstacleKey key{coord, e->point(), e->defName};
+				const world::WorldPoint at = e->point();
+				ObstacleKey				key{at.chunk(), at, e->defName};
 				if (obstacleInMesh.contains(key)) {
 					continue;
 				}
@@ -2050,8 +2052,9 @@ namespace ecs {
 		}
 	}
 
-	bool NavigationSystem::placedObstacleInNavMesh(world::ChunkCoordinate chunk, const assets::PlacedEntity& entity) const {
-		const auto it = obstacleInMesh.find(ObstacleKey{chunk, entity.point(), entity.defName});
+	bool NavigationSystem::placedObstacleInNavMesh(const assets::PlacedEntity& entity) const {
+		const world::WorldPoint at = entity.point();
+		const auto				it = obstacleInMesh.find(ObstacleKey{at.chunk(), at, entity.defName});
 		return it != obstacleInMesh.end() && it->second >= 0;
 	}
 
@@ -2475,7 +2478,8 @@ namespace ecs {
 			return PlacedObstacle{centre, std::sqrt(extent2)};
 		};
 		// The entity standing exactly here: its key sorts first among the keys of its position.
-		const ObstacleKey at{world::worldToChunk({keyMeters.x, keyMeters.y}), playFramePoint(keyMeters), {}};
+		const world::WorldPoint keyPoint = playFramePoint(keyMeters);
+		const ObstacleKey		at{keyPoint.chunk(), keyPoint, {}};
 		if (const auto it = obstacleInMesh.lower_bound(at); it != obstacleInMesh.end() && it->first.chunk == at.chunk && it->first.point == at.point &&
 															 it->second >= 0) {
 			return obstacleOf(it->second);

@@ -38,6 +38,12 @@ namespace assets {
 			return 0.5F * (maxX - minX);
 		}
 
+		// The chunk a chunk's records are filed under: the grid's, the column wrapped on a sheet that wraps, so the
+		// play frame's chunks (placement's, the chunk manager's) and the grid's sweeps name the same entry.
+		world::ChunkCoordinate filedChunk(world::ChunkCoordinate coord) {
+			return world::WorldPoint(coord, glm::dvec2(0.0)).chunk();
+		}
+
 	} // namespace
 
 	PlacementExecutor::PlacementExecutor(const AssetRegistry& registry)
@@ -568,7 +574,7 @@ namespace assets {
 	}
 
 	const SpatialIndex* PlacementExecutor::getChunkIndex(world::ChunkCoordinate coord) const {
-		auto it = m_chunkIndices.find(coord);
+		auto it = m_chunkIndices.find(filedChunk(coord));
 		if (it != m_chunkIndices.end()) {
 			return &it->second;
 		}
@@ -600,12 +606,13 @@ namespace assets {
 	}
 
 	void PlacementExecutor::unloadChunk(world::ChunkCoordinate coord) {
-		m_chunkIndices.erase(coord);
-		m_staticRemovals.erase(coord);
+		const world::ChunkCoordinate filed = filedChunk(coord);
+		m_chunkIndices.erase(filed);
+		m_staticRemovals.erase(filed);
 	}
 
 	const PlacementExecutor::StaticRemovals* PlacementExecutor::staticRemovals(world::ChunkCoordinate coord) const {
-		const auto it = m_staticRemovals.find(coord);
+		const auto it = m_staticRemovals.find(filedChunk(coord));
 		return it != m_staticRemovals.end() ? &it->second : nullptr;
 	}
 
@@ -647,7 +654,7 @@ namespace assets {
 		RemovedEntityKeys removed;
 		{
 			const std::lock_guard lock(removedEntitiesMutex);
-			const auto			  found = removedEntities.find(result.coord);
+			const auto			  found = removedEntities.find(filedChunk(result.coord));
 			if (found == removedEntities.end()) {
 				return;
 			}
@@ -691,8 +698,9 @@ namespace assets {
 		}
 
 		// A new index arrives with a bake of its own, so what is drawn of the chunk starts level with it.
-		m_chunkIndices[result.coord] = std::move(result.spatialIndex);
-		m_staticRemovals.erase(result.coord);
+		const world::ChunkCoordinate filed = filedChunk(result.coord);
+		m_chunkIndices[filed] = std::move(result.spatialIndex);
+		m_staticRemovals.erase(filed);
 	}
 
 	void PlacementExecutor::clear() {
@@ -719,7 +727,8 @@ namespace assets {
 	}
 
 	bool PlacementExecutor::removeEntity(world::ChunkCoordinate coord, glm::vec2 position, const std::string& defName) {
-		auto it = m_chunkIndices.find(coord);
+		const world::ChunkCoordinate filed = filedChunk(coord);
+		auto						 it = m_chunkIndices.find(filed);
 		if (it == m_chunkIndices.end()) {
 			LOG_WARNING(Engine, "PlacementExecutor::removeEntity: Chunk (%d, %d) not found", coord.x, coord.y);
 			return false;
@@ -734,17 +743,19 @@ namespace assets {
 		const glm::vec2 stored = found->position;
 		if (!found->isTallOccluder) {
 			const AssetDefinition* def = m_registry.getDefinition(defName);
-			StaticRemovals&		   removals = m_staticRemovals[coord];
+			StaticRemovals&		   removals = m_staticRemovals[filed];
 			SubRegionCounts&	   counts = def != nullptr && def->role == AssetRole::Groundcover ? removals.groundcover : removals.baked;
-			++counts[static_cast<size_t>(subChunkIndexOf(coord, stored))];
+			// Its sub-region read from the point, so a play-frame float west of a seam finds it in the filed chunk.
+			const glm::vec2 inFiled = glm::vec2(world::sheetMeters({filed})) + glm::vec2(world::offsetExact(world::WorldPoint(filed, glm::dvec2(0.0)), found->point()));
+			++counts[static_cast<size_t>(subChunkIndexOf(filed, inFiled))];
 		}
 		it->second.remove(stored, defName);
 		forgetEntityState(stored, defName);
 		{
 			const std::lock_guard lock(removedEntitiesMutex);
-			removedEntities[coord].insert({stored, m_registry.getDefNameId(defName)});
+			removedEntities[filed].insert({stored, m_registry.getDefNameId(defName)});
 		}
-		m_removals.push_back({coord, stored, defName});
+		m_removals.push_back({filed, stored, defName});
 		LOG_DEBUG(
 			Engine,
 			"PlacementExecutor: Removed entity %s at (%.1f, %.1f) in chunk (%d, %d)",

@@ -434,10 +434,10 @@ class NavigationSystem : public ISystem {
 	[[nodiscard]] bool discFitsAt(glm::vec2 meters, float agentRadiusMeters) const;
 	[[nodiscard]] bool discFitsAt(world::WorldPoint point, float agentRadiusMeters) const;
 
-	// True when `entity`, placed in `chunk`, is a detail ring in the nav mesh queries see. Collision
+	// True when `entity` is a detail ring in the nav mesh queries see. Collision
 	// pushes out of a placed obstacle only then, so the forward snap has had its turn first and the
 	// push and the mesh never disagree about it. Read between update() and endTick().
-	[[nodiscard]] bool placedObstacleInNavMesh(world::ChunkCoordinate chunk, const assets::PlacedEntity& entity) const;
+	[[nodiscard]] bool placedObstacleInNavMesh(const assets::PlacedEntity& entity) const;
 	// The same for an ECS entity with a collider, as the collider entity index holds it now.
 	[[nodiscard]] bool placedObstacleInNavMesh(EntityID entity) const;
 	// The ECS entities with a collider, as of this tick's update: the obstacles that are not the
@@ -541,7 +541,8 @@ class NavigationSystem : public ISystem {
 	};
 
 	// A placed entity by the identity PlacementExecutor removes it by, or one ring of an ECS entity with a
-	// collider by its id and the ring's index, with the chunk and position it had when it went in. Ordered
+	// collider by its id and the ring's index, with the position it had when it went in and that point's
+	// chunk (wrapped on a sheet that wraps, whichever chunk an index filed it under). Ordered
 	// chunk first, then position, so the entries of one position are a contiguous range, and an entity's
 	// rings follow each other in ring order.
 	struct ObstacleKey {

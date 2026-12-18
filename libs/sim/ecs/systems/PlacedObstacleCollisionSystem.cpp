@@ -259,7 +259,7 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 				const assets::PlacedEntity&	  placed	= *hit.entity;
 				const glm::vec2				  position	= framePosition(frame, placed);
 				const assets::CollisionShape* collision = collisionNear(placed, position, center);
-				if (collision == nullptr || !detail->placedObstacleInNavMesh(hit.chunk, placed)) {
+				if (collision == nullptr || !detail->placedObstacleInNavMesh(placed)) {
 					continue;
 				}
 				if (registry.maxCollisionReachMeters() == 0.0F && !warnedZeroReach) {

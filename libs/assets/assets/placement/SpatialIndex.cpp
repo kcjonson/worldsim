@@ -37,17 +37,18 @@ namespace assets {
 	}
 
 	template <typename Visit> void SpatialIndex::eachInBox(world::WorldPoint low, glm::dvec2 size, Visit&& visit) const {
-		for (const world::WorldCell& cell : world::WorldGrid::active().cellsCovering(low, size, m_cellSize)) {
+		world::WorldGrid::active().eachCellCovering(low, size, m_cellSize, [&](const world::WorldCell& cell) {
 			const auto cellIt = m_cells.find(cell);
 			if (cellIt == m_cells.end()) {
-				continue;
+				return true;
 			}
 			for (const PlacedEntity& entity : cellIt->second) {
 				if (!visit(entity)) {
-					return;
+					return false;
 				}
 			}
-		}
+			return true;
+		});
 	}
 
 	template <typename Visit> void SpatialIndex::eachInRect(glm::vec2 lowest, glm::vec2 highest, Visit&& visit) const {

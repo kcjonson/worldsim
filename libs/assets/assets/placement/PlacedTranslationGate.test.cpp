@@ -38,6 +38,7 @@ namespace assets {
 			{"Test_GateTree", {0.25F, 0.5F}},	  {"Test_GateTree", {3.75F, 3.75F}},  {"Test_GateBush", {4.0F, 0.0F}},
 			{"Test_GateBush", {-1.5F, 2.0F}},	  {"Test_GateTree", {-4.0F, -0.25F}}, {"Test_GateBush", {-0.25F, -0.25F}},
 			{"Test_GateTree", {-8.0F, 8.0F}},	  {"Test_GateBush", {7.75F, -7.5F}},  {"Test_GateTree", {-12.5F, 0.0F}},
+			{"Test_GateTree", {-8.0F, 0.0F}},
 			{"Test_GateBush", {511.75F, 511.75F}}, {"Test_GateTree", {2.0F, -511.75F}},
 		};
 
@@ -78,17 +79,19 @@ namespace assets {
 			const world::test::TestPoints at{world::test::origin(originChunk)};
 			const world::WorldPoint		  origin = at(0.0, 0.0);
 
-			// Each entity filed in the chunk its point is in, as placement files it, holding the play-frame float.
+			// Each entity holding the play-frame float and filed as the game files it, in the play frame's chunk: west of the
+			// small sheet's seam that is not the wrapped chunk the grid names.
 			PlacementExecutor													  executor(AssetRegistry::Get());
-			std::map<std::tuple<std::int64_t, std::int64_t>, AsyncChunkPlacementResult> byChunk;
+			std::map<std::tuple<std::int32_t, std::int32_t>, AsyncChunkPlacementResult> byChunk;
 			for (const Placed& placed : kPlaced) {
 				const world::WorldPoint point = at(placed.at.x, placed.at.y);
 				PlacedEntity			entity;
 				entity.defName = placed.defName;
 				entity.position = world::offset(world::WorldPoint{}, point);
 				EXPECT_EQ(entity.point(), point) << "the scenario's entity isn't on the float lattice there";
-				AsyncChunkPlacementResult& result = byChunk[chunkSteps(origin, point.chunk())];
-				result.coord = point.chunk();
+				const world::ChunkCoordinate playChunk = world::worldToChunk({entity.position.x, entity.position.y});
+				AsyncChunkPlacementResult&	 result = byChunk[{playChunk.x, playChunk.y}];
+				result.coord = playChunk;
 				result.spatialIndex.insert(entity);
 				result.entities.push_back(entity);
 			}
@@ -116,6 +119,9 @@ namespace assets {
 			record(trace, origin, executor.placedNear(at(-1.0, 1.0), 13.0F));
 			record(trace, origin, executor.placedIn(at(-8.0, -7.5), glm::vec2(15.75F, 15.5F)));
 			record(trace, origin, executor.placedIn(at(-1.0, -600.0), glm::vec2(600.0F, 1200.0F)));
+			// Off the float lattice: the bush at (4, 0) is 3.70135 m from this centre, inside the radius by 0.15 mm, which a
+			// float measured from the landing loses far out.
+			record(trace, origin, executor.placedNear(at(0.3, 0.1), 3.7015F));
 
 			// Take one entity out through the float form placement still keys removals on, and ask again.
 			const std::vector<PlacementExecutor::PlacedHit> nearCorner = executor.placedNear(at(0.0, 0.0), 0.5F);

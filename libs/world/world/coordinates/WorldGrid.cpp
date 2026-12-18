@@ -287,8 +287,7 @@ namespace world {
 		return WorldCell{.sheet = from.sheet, .column = column, .row = row};
 	}
 
-	std::vector<WorldGrid::CellStep>
-	WorldGrid::cellStepsCovering(WorldPoint low, glm::dvec2 sizeMeters, std::int64_t cellNanometers, bool columnsOuter) const {
+	WorldGrid::CellSpan WorldGrid::cellSpanCovering(WorldPoint low, glm::dvec2 sizeMeters, std::int64_t cellNanometers) const {
 		if (!(sizeMeters.x >= 0.0 && sizeMeters.y >= 0.0)) {
 			return {};
 		}
@@ -297,39 +296,30 @@ namespace world {
 		assert(sizeX <= frameReachNanometers() && sizeY <= frameReachNanometers() && "a box wider than a frame's reach");
 
 		const WorldPoint::Nanometers place = low.nanometers();
-		const std::int64_t			 lastColumn = floorDivide(floorModulo(place.x, cellNanometers) + sizeX, cellNanometers);
-		const std::int64_t			 lastRow = floorDivide(floorModulo(place.y, cellNanometers) + sizeY, cellNanometers);
-		std::vector<CellStep>		 steps;
-		steps.reserve(static_cast<std::size_t>((lastColumn + 1) * (lastRow + 1)));
-		const std::int64_t outerEnd = columnsOuter ? lastColumn : lastRow;
-		const std::int64_t innerEnd = columnsOuter ? lastRow : lastColumn;
-		for (std::int64_t outer = 0; outer <= outerEnd; ++outer) {
-			for (std::int64_t inner = 0; inner <= innerEnd; ++inner) {
-				steps.push_back(columnsOuter ? CellStep{.columnSteps = outer, .rowSteps = inner} : CellStep{.columnSteps = inner, .rowSteps = outer});
-			}
-		}
-		return steps;
+		return {
+			.lastColumnStep = floorDivide(floorModulo(place.x, cellNanometers) + sizeX, cellNanometers),
+			.lastRowStep = floorDivide(floorModulo(place.y, cellNanometers) + sizeY, cellNanometers),
+		};
 	}
 
 	std::vector<WorldCell> WorldGrid::cellsCovering(WorldPoint low, glm::dvec2 sizeMeters, CellSize cellSize) const {
-		const std::int64_t	   size = cellSize.nanometers();
-		const WorldCell		   first = cell(low, cellSize);
 		std::vector<WorldCell> result;
-		for (const CellStep& step : cellStepsCovering(low, sizeMeters, size, true)) {
-			if (const std::optional<WorldCell> stepped = steppedCell(first, step, size)) {
-				result.push_back(*stepped);
-			}
-		}
+		eachCellCovering(low, sizeMeters, cellSize, [&result](WorldCell cell) {
+			result.push_back(cell);
+			return true;
+		});
 		return result;
 	}
 
 	std::vector<ChunkCoordinate> WorldGrid::chunksCovering(WorldPoint low, glm::dvec2 sizeMeters) const {
 		const ChunkCoordinate		 first = low.chunk();
+		const CellSpan				 span = cellSpanCovering(low, sizeMeters, kPerChunk);
 		std::vector<ChunkCoordinate> result;
-		for (const CellStep& step : cellStepsCovering(low, sizeMeters, kPerChunk, false)) {
-			if (const std::optional<ChunkCoordinate> chunk =
-					neighbor(first, static_cast<std::int32_t>(step.columnSteps), static_cast<std::int32_t>(step.rowSteps))) {
-				result.push_back(*chunk);
+		for (std::int64_t row = 0; row <= span.lastRowStep; ++row) {
+			for (std::int64_t column = 0; column <= span.lastColumnStep; ++column) {
+				if (const std::optional<ChunkCoordinate> chunk = neighbor(first, static_cast<std::int32_t>(column), static_cast<std::int32_t>(row))) {
+					result.push_back(*chunk);
+				}
 			}
 		}
 		return result;

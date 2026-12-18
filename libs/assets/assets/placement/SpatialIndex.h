@@ -35,7 +35,6 @@
 #include <world/coordinates/WorldPoint.h>
 
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>

@@ -103,6 +103,22 @@ namespace world {
 		// steps, so they read the same wherever the box is.
 		std::vector<WorldCell>		 cellsCovering(WorldPoint low, glm::dvec2 sizeMeters, CellSize cellSize) const;
 		std::vector<ChunkCoordinate> chunksCovering(WorldPoint low, glm::dvec2 sizeMeters) const;
+		// cellsCovering's cells in its order without a list, for a walk per query on a hot path; `visit` returns false
+		// to stop, and so does this.
+		template <typename Visit> bool eachCellCovering(WorldPoint low, glm::dvec2 sizeMeters, CellSize cellSize, Visit&& visit) const {
+			const std::int64_t size = cellSize.nanometers();
+			const CellSpan	   span = cellSpanCovering(low, sizeMeters, size);
+			const WorldCell	   first = cell(low, cellSize);
+			for (std::int64_t column = 0; column <= span.lastColumnStep; ++column) {
+				for (std::int64_t row = 0; row <= span.lastRowStep; ++row) {
+					const std::optional<WorldCell> stepped = steppedCell(first, {.columnSteps = column, .rowSteps = row}, size);
+					if (stepped.has_value() && !visit(*stepped)) {
+						return false;
+					}
+				}
+			}
+			return true;
+		}
 
 		// The lattice of cells of a nominal size (section 8). Where the sheet wraps, a size that
 		// divides the width into a multiple of closingMultiple cells is kept; any other takes the
@@ -128,7 +144,12 @@ namespace world {
 		};
 
 		std::vector<CellStep> cellStepsNear(WorldPoint point, float radiusMeters, std::int64_t cellNanometers) const;
-		std::vector<CellStep> cellStepsCovering(WorldPoint low, glm::dvec2 sizeMeters, std::int64_t cellNanometers, bool columnsOuter) const;
+		// How many cells past the low corner's a box reaches, each way; -1 for a box of negative size.
+		struct CellSpan {
+			std::int64_t lastColumnStep = -1;
+			std::int64_t lastRowStep = -1;
+		};
+		CellSpan cellSpanCovering(WorldPoint low, glm::dvec2 sizeMeters, std::int64_t cellNanometers) const;
 		// The cell a step from `from` lands on: the column wrapped on a sheet that wraps, absent past an edge.
 		std::optional<WorldCell> steppedCell(WorldCell from, CellStep step, std::int64_t cellNanometers) const;
 

@@ -2,6 +2,7 @@
 
 #include "World.h"
 #include "ColliderEntityIndex.h"
+#include "EntityPosition.h"
 #include "components/Appearance.h"
 #include "components/Packaged.h"
 #include "components/Transform.h"
@@ -10,8 +11,6 @@
 #include <assets/AssetRegistry.h>
 #include <assets/ItemOverlays.h>
 #include <assets/PartsAsset.h>
-
-#include "EntityPosition.h"
 
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/coordinates/WorldGrid.h>

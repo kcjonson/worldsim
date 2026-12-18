@@ -276,6 +276,9 @@ namespace ecs {
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
 		expectSame("small wrapping sheet", {5, 3});
 		expectSame("small wrapping sheet, astride the seam meridian", {0, -2});
+		// The tree in the last column, which the play frame numbers -1: placement files it there, the grid's sweeps
+		// ask for it by its wrapped column.
+		expectSame("small wrapping sheet, the tree west of the seam", {world::test::kSmallSheetColumns - 1, -2});
 	}
 
 } // namespace ecs
