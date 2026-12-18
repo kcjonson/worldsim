@@ -102,7 +102,13 @@ namespace worldview {
 			levels = config->walls.detailLevels;
 			assert(!levels.empty() && levels.size() <= assets::kMaxDetailLevels);
 			referenceLevel = assets::referenceDetailLevel(levels);
-			std::vector<construction::FloorGroup> shapes = construction::floorGroups(input.world, input.world.frame(), floorFaceReachMm(liftMicrometers, *config));
+			// Each structure's groups in its own frame; a group's origin point places it.
+			std::vector<construction::FloorGroup> shapes;
+			for (const construction::StructureGroup& structure : input.world.structures()) {
+				for (construction::FloorGroup& group : construction::floorGroups(input.world, structure, floorFaceReachMm(liftMicrometers, *config))) {
+					shapes.push_back(std::move(group));
+				}
+			}
 			++groupings;
 			std::unordered_multimap<std::uint64_t, std::size_t> previous;
 			// With the built floors as they were, every group has the members it had: one whose shape is another now

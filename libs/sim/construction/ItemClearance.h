@@ -69,9 +69,12 @@ namespace construction {
 	/// The walls of `world` that `which` takes, as the offsetter outlines them (geometry::resolveWallBands over each
 	/// connected wall graph: trimmed bands and the junctions that fill their corners, so an L joint's outer corner is
 	/// wall), in the play frame's metres as placed items are, and the fills of the seam closures between them
-	/// (SeamClosure.h). A band runs whole across its openings. A graph the offsetter rejects is its raw bands. Walls the
-	/// store's frame does not reach are left out.
+	/// (SeamClosure.h). A band runs whole across its openings. A graph the offsetter rejects is its raw bands.
 	[[nodiscard]] std::vector<std::vector<glm::vec2>> wallOutlines(const ConstructionWorld& world, WallsOf which = WallsOf::Every);
+	/// wallOutlines' outlines of one structure, appended to `outlines`.
+	void appendWallOutlines(
+		const ConstructionWorld& world, const StructureGroup& structure, WallsOf which, std::vector<std::vector<glm::vec2>>& outlines
+	);
 
 	/// The outline the last segment of `chain` (`frame`'s millimetres, its walls `halfThicknessMm` each side) would have
 	/// among the walls of `world` and the chain's earlier segments: the offsetter resolves the graph with the chain
@@ -97,7 +100,7 @@ namespace construction {
 
 	/// Rule 3 of 14.2, the indoor height rule (walls-with-height.md 12): TooTallIndoors when the item is over the wall
 	/// height (isOverWallHeight) and stands indoors, that is, when a ring of `held`'s collider or a flat footprint of
-	/// it, taken in by kFlushToleranceMm, shares ground with one of `rooms` (detectRooms in `roomsFrame`: the rooms built
+	/// it, taken in by kFlushToleranceMm, shares ground with one of `rooms` (detectRooms, each in its own frame: the rooms built
 	/// walls enclose, each its ring less its holes, a door or a window in a wall leaving it a room). An item exactly as
 	/// tall as the wall stands indoors. A footprint degenerate once rounded to the micrometre stands in every room its box
 	/// meets.
@@ -105,7 +108,6 @@ namespace construction {
 		const ecs::ItemOutlines&  held,
 		float					  itemHeightMeters,
 		std::span<const RoomFace> rooms,
-		const world::Frame&		  roomsFrame,
 		std::int64_t			  wallHeightMm
 	);
 

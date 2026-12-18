@@ -44,6 +44,7 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
+#include <construction/StructureFrame.h>
 
 using namespace nav;
 using assets::AssetDefinition;
@@ -1262,7 +1263,7 @@ namespace {
 		}
 		out.input.polygons.push_back(borderRing({-3000, -3000}, {15000, 11000}));
 		extractWalls(cw, ConstructionRegistry::Get(), out.input.polygons, out.input.doors);
-		appendSeamClosures(cw, construction::test::playFrame(), out.input.polygons);
+		appendSeamClosures(cw, construction::piecesInReach(cw, construction::test::playFrame()), out.input.polygons);
 		return out;
 	}
 

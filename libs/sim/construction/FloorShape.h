@@ -80,11 +80,12 @@ namespace construction {
 		std::uint64_t								  shapeHash = 0; // members' ids, rings, materials, directions, and neighbours' rings
 	};
 
-	/// Every Built foundation, grouped where two touch (`geometry::ringsTouch` at kFoundationTouchToleranceMm), in
-	/// ascending order of each group's least id. `faceReachMm` is how far below a floor its step's face can reach,
-	/// over every detail level: another group's ring within it is the group's neighbour. Geometry is in `frame`'s
-	/// millimetres; a foundation the frame does not reach is left out.
-	[[nodiscard]] std::vector<FloorGroup> floorGroups(const ConstructionWorld& world, const world::Frame& frame, std::int64_t faceReachMm);
+	/// Every Built foundation of `structure`, grouped where two touch (`geometry::ringsTouch` at
+	/// kFoundationTouchToleranceMm), in ascending order of each group's least id. `faceReachMm` is how far below a
+	/// floor its step's face can reach, over every detail level: another group's ring within it is the group's
+	/// neighbour. Geometry is in the structure's frame's millimetres.
+	[[nodiscard]] std::vector<FloorGroup>
+	floorGroups(const ConstructionWorld& world, const StructureGroup& structure, std::int64_t faceReachMm);
 
 	/// A hash of everything floorGroups reads of the world: each Built foundation's id, ring, material, and board
 	/// direction. A wall, an opening, or a blueprint foundation moves ConstructionWorld::version() and leaves this

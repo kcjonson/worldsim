@@ -29,6 +29,7 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
+#include <construction/StructureFrame.h>
 
 // nav::extractWalls pinned against a copy of itself as it stood before WOR-876, over the wall
 // layouts that change touches. Each layout says how it may differ (Expectation): not at all, by a
@@ -265,7 +266,7 @@ namespace {
 	// nav's extractor in the frame whose millimetres are the play frame's, the reference's.
 	void navExtractWalls(const ConstructionWorld& world, const ConstructionRegistry& registry, std::vector<gnav::NavInputPolygon>& polys,
 						 std::vector<gnav::DoorPortal>& doors, std::vector<nav::WallJunction>* junctions) {
-		nav::extractWalls(world, construction::test::playFrame(), registry, polys, doors, junctions);
+		nav::extractWalls(world, construction::piecesInReach(world, construction::test::playFrame()), registry, polys, doors, junctions);
 	}
 
 	// How a layout's output may differ from the reference's.

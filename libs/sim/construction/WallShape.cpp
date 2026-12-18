@@ -87,17 +87,17 @@ namespace construction {
 
 		/// The closures the walls are drawn joined by: the built walls' own, which rooms and nav go by, and then those
 		/// that count a blueprint, so a wall not yet built is drawn joined to the wall it will close against.
-		std::vector<SeamClosure> drawnClosures(const ConstructionWorld& world, const world::Frame& frame) {
+		std::vector<SeamClosure> drawnClosures(const ConstructionWorld& world, const StructureGroup& structure) {
 			using Key = std::tuple<SeamClosureShape, SegmentId, SegmentId, VertexId, VertexId>;
 			const auto keyOf = [](const SeamClosure& closure) {
 				return Key{closure.shape, closure.wall, closure.partner, closure.end, closure.partnerEnd};
 			};
-			std::vector<SeamClosure> closures = seamClosures(world, frame, SeamWalls::Built);
+			std::vector<SeamClosure> closures = seamClosures(world, structure, SeamWalls::Built);
 			std::set<Key>			 held;
 			for (const SeamClosure& closure : closures) {
 				held.insert(keyOf(closure));
 			}
-			for (SeamClosure& closure : seamClosures(world, frame, SeamWalls::Every)) {
+			for (SeamClosure& closure : seamClosures(world, structure, SeamWalls::Every)) {
 				if (held.insert(keyOf(closure)).second) {
 					closures.push_back(std::move(closure));
 				}
@@ -186,7 +186,8 @@ namespace construction {
 
 	} // namespace
 
-	std::vector<WallGraph> wallGraphs(const ConstructionWorld& world, const world::Frame& frame) {
+	std::vector<WallGraph> wallGraphs(const ConstructionWorld& world, const StructureGroup& structure) {
+		const world::Frame&				   frame = structure.frame;
 		const std::vector<WallSegment>&	   records = world.segments(); // ascending id
 		std::vector<std::size_t>		   usable;
 		std::vector<geometry::WallSegment> usableSegments;
@@ -195,7 +196,7 @@ namespace construction {
 			const Vertex*	   start = world.getVertex(record.v0);
 			const Vertex*	   end = world.getVertex(record.v1);
 			const std::int64_t half = halfThicknessMm(record);
-			if (start != nullptr && end != nullptr && half > 0 && frame.reaches(start->point) && frame.reaches(end->point)) {
+			if (start != nullptr && end != nullptr && half > 0 && structure.holdsWall(record.id)) {
 				usable.push_back(index);
 				usableSegments.push_back({frame.millimeters(start->point), frame.millimeters(end->point), half});
 			}
@@ -214,8 +215,9 @@ namespace construction {
 	}
 
 	std::vector<WallGraphShape>
-	wallGraphShapes(const ConstructionWorld& world, const world::Frame& frame, double taperFraction, WallShapeWork* work) {
-		std::vector<WallGraph>				 graphs = wallGraphs(world, frame);
+	wallGraphShapes(const ConstructionWorld& world, const StructureGroup& structure, double taperFraction, WallShapeWork* work) {
+		const world::Frame&					 frame = structure.frame;
+		std::vector<WallGraph>				 graphs = wallGraphs(world, structure);
 		std::unordered_map<SegmentId, Place> placeOf;
 		for (std::size_t graph = 0; graph < graphs.size(); ++graph) {
 			for (std::size_t member = 0; member < graphs[graph].segments.size(); ++member) {
@@ -239,7 +241,7 @@ namespace construction {
 			}
 			return graph;
 		};
-		if (const std::vector<SeamClosure> closures = drawnClosures(world, frame); !closures.empty()) {
+		if (const std::vector<SeamClosure> closures = drawnClosures(world, structure); !closures.empty()) {
 			std::vector<GroundRing>							   ground;
 			std::vector<geometry::TreeBox>					   groundBoxes;
 			std::vector<std::vector<std::vector<std::size_t>>> junctionsAt(graphs.size()); // per graph and segment

@@ -1622,8 +1622,12 @@ namespace world_sim {
 		}
 
 		// The opening tool's own gate: a thickness the wall can take, end margins from the
-		// trimmed band ends, segment length, overlap with the segment's other openings.
-		const construction::ConstructionValidator validator(registry.constraints(), constructionWorld, constructionWorld.frame());
+		// trimmed band ends, segment length, overlap with the segment's other openings. Judged in the wall's structure's
+		// frame.
+		const construction::StructureGroup*		  host = constructionWorld.structureOfWall(segment);
+		const construction::ConstructionValidator validator(
+			registry.constraints(), constructionWorld, host != nullptr ? host->frame : world::Frame::at(world::WorldPoint{})
+		);
 		const construction::ValidationResult	  validation =
 			validator.validateOpening(segment, t, typeDef->name, typeDef->material, thickness);
 		if (!validation.ok()) {

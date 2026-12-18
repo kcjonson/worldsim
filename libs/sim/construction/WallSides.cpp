@@ -170,8 +170,11 @@ namespace construction {
 		};
 	}
 
-	WallClosure::WallClosure(const ConstructionWorld& world, SegmentId segmentId)
-		: WallClosure(world, segmentId, BuiltSeamClosures(world, world.frame())) {}
+	WallClosure::WallClosure(const ConstructionWorld& world, SegmentId segmentId) {
+		if (const StructureGroup* structure = world.structureOfWall(segmentId)) {
+			*this = WallClosure(world, segmentId, BuiltSeamClosures(world, *structure));
+		}
+	}
 
 	WallClosure::WallClosure(const ConstructionWorld& world, SegmentId segmentId, const BuiltSeamClosures& builtClosures) {
 		const WallSegment* segment = world.getSegment(segmentId);
@@ -203,7 +206,7 @@ namespace construction {
 
 		// The regions once the segment is built: each room, and open ground last. Built doors join the
 		// regions either side of them.
-		rooms = detectRooms(world, frame, closures, segmentId);
+		rooms = detectRooms(world, builtClosures.structure(), closures, segmentId);
 		regionRoots.resize(rooms.size() + 1);
 		std::iota(regionRoots.begin(), regionRoots.end(), std::size_t{0});
 		const auto& registry = assets::ConstructionRegistry::Get();

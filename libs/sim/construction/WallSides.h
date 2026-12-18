@@ -29,7 +29,7 @@ namespace construction {
 	class WallClosure {
 	  public:
 		WallClosure(const ConstructionWorld& world, SegmentId segment);
-		// With the built walls' seam closures worked out once for many walls.
+		// With the built walls' seam closures worked out once for many walls of the segment's structure.
 		WallClosure(const ConstructionWorld& world, SegmentId segment, const BuiltSeamClosures& builtClosures);
 
 		// The sides a builder may stand on: the sides with a way out, or both when both or neither have one

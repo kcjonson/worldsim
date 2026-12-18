@@ -31,6 +31,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <construction/StructureFrame.h>
 
 using world_sim::testing::DrawingWallChainTest;
 using world_sim::testing::kDrawingZoom;
@@ -508,8 +509,7 @@ TEST_F(DrawingWallNeighboursTest, EachFoundationOfAPairIsWalledWholeAndItsNeighb
 						EXPECT_TRUE(construction::wall_host_test::wallsInsideHostsAndOpeningsOnWalls(drawing->world()));
 						EXPECT_TRUE(
 							construction::seamState(
-								drawing->world(),
-								construction::test::playFrame(), construction::SeamWalls::Every,
+								drawing->world(), construction::piecesInReach(drawing->world(), construction::test::playFrame()), construction::SeamWalls::Every,
 								assets::ConstructionRegistry::Get().constraints().minParallelClearanceMm
 							)
 								.unclosed.empty()
@@ -590,7 +590,7 @@ namespace {
 			geometry::nav::NavMeshInput input;
 			input.polygons.push_back(nav::borderRing({-10000, -10000}, {10000, 10000}));
 			nav::extractWalls(drawing->world(), assets::ConstructionRegistry::Get(), input.polygons, input.doors);
-			nav::appendSeamClosures(drawing->world(), construction::test::playFrame(), input.polygons);
+			nav::appendSeamClosures(drawing->world(), construction::piecesInReach(drawing->world(), construction::test::playFrame()), input.polygons);
 			return geometry::nav::buildNavMesh(input);
 		}
 
@@ -1050,7 +1050,7 @@ TEST_F(DrawingSeamRoomTest, AChainConvergingOnTheSeamIsTakenDrawnEitherWayRound)
 		EXPECT_EQ(drawing->world().segments().size(), before + 2U);
 		EXPECT_TRUE(
 			construction::seamState(
-				drawing->world(), construction::test::playFrame(), construction::SeamWalls::Every, assets::ConstructionRegistry::Get().constraints().minParallelClearanceMm
+				drawing->world(), construction::piecesInReach(drawing->world(), construction::test::playFrame()), construction::SeamWalls::Every, assets::ConstructionRegistry::Get().constraints().minParallelClearanceMm
 			)
 				.unclosed.empty()
 		);
@@ -1156,7 +1156,7 @@ TEST_F(DrawingSeamRoomTest, ADoorOnAThirdWallAtACornerClosureRefusesTheNeighbour
 	ASSERT_TRUE(wallRound(ids[0], 0, 1, std::nullopt).refusals.empty());
 	ASSERT_TRUE(wallRound(ids[1], 0, 1, std::nullopt).refusals.empty());
 	const construction::ConstructionWorld&		 walled = drawing->world();
-	const std::vector<construction::SeamClosure> closures = construction::seamClosures(walled, construction::test::playFrame(), construction::SeamWalls::Every);
+	const std::vector<construction::SeamClosure> closures = construction::seamClosures(walled, construction::piecesInReach(walled, construction::test::playFrame()), construction::SeamWalls::Every);
 	const auto									 corner = std::ranges::find_if(closures, [](const construction::SeamClosure& closure) {
 		  return closure.shape == construction::SeamClosureShape::CornerToCorner;
 	  });

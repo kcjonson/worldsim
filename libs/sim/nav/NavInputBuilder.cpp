@@ -177,11 +177,12 @@ namespace nav {
 	void extractWalls(const construction::ConstructionWorld& world, const assets::ConstructionRegistry& registry,
 					  std::vector<gnav::NavInputPolygon>& outPolys, std::vector<gnav::DoorPortal>& outDoors,
 					  std::vector<WallJunction>* outJunctions) {
-		const world::Frame frame = world.frame();
-		const std::size_t  firstPolygon = outPolys.size();
-		const std::size_t  firstDoor = outDoors.size();
-		extractWalls(world, frame, registry, outPolys, outDoors, outJunctions);
-		shiftWalls(outPolys, firstPolygon, outDoors, firstDoor, construction::playFrameOffsetMillimeters(frame));
+		for (const construction::StructureGroup& structure : world.structures()) {
+			const std::size_t firstPolygon = outPolys.size();
+			const std::size_t firstDoor = outDoors.size();
+			extractWalls(world, structure, registry, outPolys, outDoors, outJunctions);
+			shiftWalls(outPolys, firstPolygon, outDoors, firstDoor, construction::playFrameOffsetMillimeters(structure.frame));
+		}
 	}
 
 	void shiftWalls(std::vector<gnav::NavInputPolygon>& polys, std::size_t firstPolygon, std::vector<gnav::DoorPortal>& doors,
@@ -200,16 +201,17 @@ namespace nav {
 		}
 	}
 
-	void extractWalls(const construction::ConstructionWorld& world, const world::Frame& frame, const assets::ConstructionRegistry& registry,
-					  std::vector<gnav::NavInputPolygon>& outPolys, std::vector<gnav::DoorPortal>& outDoors,
-					  std::vector<WallJunction>* outJunctions) {
+	void extractWalls(const construction::ConstructionWorld& world, const construction::StructureGroup& structure,
+					  const assets::ConstructionRegistry& registry, std::vector<gnav::NavInputPolygon>& outPolys,
+					  std::vector<gnav::DoorPortal>& outDoors, std::vector<WallJunction>* outJunctions) {
+		const world::Frame& frame = structure.frame;
 		// The BUILT segments as the offsetter takes them, with a parallel list of their ids for
 		// door spans and provenance.
 		std::vector<geometry::WallSegment>				   geoSegments;
 		std::vector<construction::SegmentId>			   segmentIds;
 		std::vector<std::array<construction::VertexId, 2>> segmentEnds;
 		for (const construction::WallSegment& seg : world.segments()) {
-			if (!construction::isBuilt(seg)) {
+			if (!construction::isBuilt(seg) || !structure.holdsWall(seg.id)) {
 				continue;
 			}
 			const std::optional<geometry::Vec2i64> v0 = construction::vertexInFrame(frame, world, seg.v0);
@@ -379,9 +381,9 @@ namespace nav {
 	}
 
 	void appendSeamClosures(
-		const construction::ConstructionWorld& world, const world::Frame& frame, std::vector<gnav::NavInputPolygon>& outPolys
+		const construction::ConstructionWorld& world, const construction::StructureGroup& structure, std::vector<gnav::NavInputPolygon>& outPolys
 	) {
-		for (const construction::SeamClosure& closure : construction::seamClosures(world, frame, construction::SeamWalls::Built)) {
+		for (const construction::SeamClosure& closure : construction::seamClosures(world, structure, construction::SeamWalls::Built)) {
 			if (closure.fill.size() < 3) {
 				continue;
 			}

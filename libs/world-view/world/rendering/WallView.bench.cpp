@@ -23,6 +23,7 @@
 #include <memory>
 #include <numbers>
 #include <vector>
+#include <construction/StructureFrame.h>
 
 namespace {
 
@@ -118,7 +119,7 @@ namespace {
 	void oneWallAtFortyFiveDegrees(benchmark::State& state) {
 		construction::ConstructionWorld world;
 		builtWall(world, {0, 0}, {7071, 7071});
-		const worldview::WallBuild build = buildOf(construction::wallGraphShapes(world, construction::test::playFrame(), setup().config.walls.taperFraction).front());
+		const worldview::WallBuild build = buildOf(construction::wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), setup().config.walls.taperFraction).front());
 		for (auto _ : state) {
 			benchmark::DoNotOptimize(worldview::buildWallView(build));
 		}
@@ -135,7 +136,7 @@ namespace {
 			benchmark::DoNotOptimize(views->report());
 		}
 		std::vector<worldview::WallBuild> builds;
-		for (const construction::WallGraphShape& shape : construction::wallGraphShapes(world, construction::test::playFrame(), setup().config.walls.taperFraction)) {
+		for (const construction::WallGraphShape& shape : construction::wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), setup().config.walls.taperFraction)) {
 			builds.push_back(buildOf(shape));
 		}
 		countViews(state, builds);
@@ -145,7 +146,7 @@ namespace {
 	void oneRegionRebuild(benchmark::State& state) {
 		construction::ConstructionWorld world;
 		buildBase(world, 1);
-		const worldview::WallBuild build = buildOf(construction::wallGraphShapes(world, construction::test::playFrame(), setup().config.walls.taperFraction).front());
+		const worldview::WallBuild build = buildOf(construction::wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), setup().config.walls.taperFraction).front());
 		for (auto _ : state) {
 			benchmark::DoNotOptimize(worldview::buildWallView(build));
 		}
@@ -204,7 +205,7 @@ namespace {
 	void oneBlockView(benchmark::State& state) {
 		construction::ConstructionWorld world;
 		buildBlock(world, state.range(0), state.range(1));
-		const worldview::WallBuild build = buildOf(construction::wallGraphShapes(world, construction::test::playFrame(), setup().config.walls.taperFraction).front());
+		const worldview::WallBuild build = buildOf(construction::wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), setup().config.walls.taperFraction).front());
 		for (auto _ : state) {
 			benchmark::DoNotOptimize(worldview::buildWallView(build));
 		}
@@ -226,7 +227,7 @@ namespace {
 		if (sharpEnd) {
 			builtWall(world, at, {at.x + 513, at.y - 1410});
 		}
-		return buildOf(construction::wallGraphShapes(world, construction::test::playFrame(), setup().config.walls.taperFraction).front());
+		return buildOf(construction::wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), setup().config.walls.taperFraction).front());
 	}
 
 	/// A graph's build time should grow with its walls, not their square.

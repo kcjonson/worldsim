@@ -106,7 +106,7 @@ namespace world_sim {
 		if (!construction::isOverWallHeight(heightMeters, wallHeightMm) || constructionWorld == nullptr) {
 			return std::nullopt;
 		}
-		return construction::indoorHeightRefusal(held, heightMeters, rooms(), constructionWorld->frame(), wallHeightMm);
+		return construction::indoorHeightRefusal(held, heightMeters, rooms(), wallHeightMm);
 	}
 
 	std::vector<std::vector<glm::vec2>> PlacementSystem::footprintAt(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta) const {

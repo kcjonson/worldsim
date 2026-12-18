@@ -106,7 +106,7 @@ namespace construction {
 			std::vector<StandingWall> walls;
 			for (const WallSegment& segment : world.segments()) {
 				const std::optional<std::int64_t> half = standingHalf(world, segment, which, takenAsBuilt);
-				if (!half) {
+				if (!half || !neighbourhood.structure().holdsWall(segment.id)) {
 					continue;
 				}
 				const std::optional<Vec2i64> start = vertexInFrame(neighbourhood.frame(), world, segment.v0);
@@ -907,8 +907,8 @@ namespace construction {
 		return false;
 	}
 
-	SeamNeighbourhood::SeamNeighbourhood(const ConstructionWorld& world, const world::Frame& frame, std::int64_t reachMm)
-		: frame_(frame),
+	SeamNeighbourhood::SeamNeighbourhood(const ConstructionWorld& world, const StructureGroup& structure, std::int64_t reachMm)
+		: structure_(structure),
 		  reach(reachMm) {
 		struct Outline {
 			Box					  box;
@@ -916,7 +916,10 @@ namespace construction {
 			const geometry::Ring* ring;
 		};
 		for (const Foundation& foundation : world.foundations()) {
-			if (std::optional<geometry::Ring> ring = inFrame(frame, foundation.ring); ring && !ring->empty()) {
+			if (!structure.holdsFoundation(foundation.id)) {
+				continue;
+			}
+			if (std::optional<geometry::Ring> ring = inFrame(structure.frame, foundation.ring); ring && !ring->empty()) {
 				outlines.emplace(foundation.id, std::move(*ring));
 			}
 		}
@@ -965,14 +968,15 @@ namespace construction {
 		});
 	}
 
-	std::vector<SeamClosure> seamClosures(const ConstructionWorld& world, const world::Frame& frame, SeamWalls walls, SegmentId takenAsBuilt) {
-		const SeamNeighbourhood neighbourhood(world, frame, sceneReachMm(0));
+	std::vector<SeamClosure>
+	seamClosures(const ConstructionWorld& world, const StructureGroup& structure, SeamWalls walls, SegmentId takenAsBuilt) {
+		const SeamNeighbourhood neighbourhood(world, structure, sceneReachMm(0));
 		return closuresOf(world, seamScene(world, neighbourhood, walls, takenAsBuilt));
 	}
 
-	BuiltSeamClosures::BuiltSeamClosures(const ConstructionWorld& world, const world::Frame& frame)
+	BuiltSeamClosures::BuiltSeamClosures(const ConstructionWorld& world, const StructureGroup& structure)
 		: world(&world),
-		  neighbourhood(world, frame, sceneReachMm(0)),
+		  neighbourhood(world, structure, sceneReachMm(0)),
 		  closures(closuresOf(world, seamScene(world, neighbourhood, SeamWalls::Built, kInvalidSegment))) {}
 
 	const std::vector<SeamClosure>& BuiltSeamClosures::takingAsBuilt(SegmentId segment, std::vector<SeamClosure>& scratch) const {
@@ -981,7 +985,7 @@ namespace construction {
 		const std::optional<Vec2i64>	  second = wall != nullptr ? vertexInFrame(neighbourhood.frame(), *world, wall->v1) : std::nullopt;
 		const assets::ThicknessPreset* preset =
 			wall != nullptr ? assets::ConstructionRegistry::Get().getThicknessPreset(wall->material, wall->thicknessPreset) : nullptr;
-		if (wall == nullptr || isBuilt(*wall) || !first || !second || preset == nullptr || preset->halfThicknessMm <= 0 || *first == *second) {
+		if (wall == nullptr || isBuilt(*wall) || !neighbourhood.structure().holdsWall(segment) || !first || !second || preset == nullptr || preset->halfThicknessMm <= 0 || *first == *second) {
 			return closures;
 		}
 		// A wall the scene leaves out, standing nowhere near a seam, leaves every closure as it is.
@@ -993,8 +997,8 @@ namespace construction {
 		return scratch;
 	}
 
-	SeamState seamState(const ConstructionWorld& world, const world::Frame& frame, SeamWalls walls, std::int64_t clearanceMm) {
-		const SeamNeighbourhood neighbourhood(world, frame, sceneReachMm(clearanceMm));
+	SeamState seamState(const ConstructionWorld& world, const StructureGroup& structure, SeamWalls walls, std::int64_t clearanceMm) {
+		const SeamNeighbourhood neighbourhood(world, structure, sceneReachMm(clearanceMm));
 		const SeamScene			scene = seamScene(world, neighbourhood, walls, kInvalidSegment);
 		SeamState				state{.closures = closuresOf(world, scene)};
 		if (scene.walls.empty()) {

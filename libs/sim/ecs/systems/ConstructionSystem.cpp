@@ -682,13 +682,25 @@ namespace ecs {
 		wallSidesHash = inputs;
 		auto&																	registry = GoalTaskRegistry::Get();
 		std::vector<std::pair<uint64_t, std::vector<construction::WallStand>>> refreshed;
-		const construction::BuiltSeamClosures builtClosures(*m_constructionWorld, m_constructionWorld->frame());
+		// The built walls' closures, worked out once for each structure a wall goal stands in.
+		const std::vector<construction::StructureGroup>&				 groups = m_constructionWorld->structures();
+		std::vector<std::optional<construction::BuiltSeamClosures>> builtClosures(groups.size());
 		registry.forEachGoalOfType(GoalType::Build, [&](const GoalTask& goal) {
 			const auto* structure = world->getComponent<Structure>(goal.destinationEntity);
-			if (goal.owner == GoalOwner::ConstructionGoalSystem && goal.status == GoalStatus::Available && structure != nullptr &&
-				structure->kind == StructureKind::Wall) {
-				refreshed.emplace_back(goal.id, wallStandsFor(*structure, builtClosures));
+			if (goal.owner != GoalOwner::ConstructionGoalSystem || goal.status != GoalStatus::Available || structure == nullptr ||
+				structure->kind != StructureKind::Wall) {
+				return;
 			}
+			const construction::StructureGroup* group = m_constructionWorld->structureOfWall(structure->graphId);
+			if (group == nullptr) {
+				refreshed.emplace_back(goal.id, std::vector<construction::WallStand>{});
+				return;
+			}
+			std::optional<construction::BuiltSeamClosures>& closures = builtClosures[static_cast<std::size_t>(group - groups.data())];
+			if (!closures) {
+				closures.emplace(*m_constructionWorld, *group);
+			}
+			refreshed.emplace_back(goal.id, wallStandsFor(*structure, *closures));
 		});
 		for (auto& [goalId, stands] : refreshed) {
 			registry.updateGoal(goalId, [&stands](GoalTask& goal) { goal.wallStands = std::move(stands); });

@@ -22,6 +22,7 @@
 #include <limits>
 #include <memory>
 #include <vector>
+#include <construction/StructureFrame.h>
 
 namespace {
 
@@ -82,7 +83,7 @@ namespace {
 			return result.id;
 		}
 
-		std::vector<FloorGroup> groups() const { return construction::floorGroups(world, construction::test::playFrame(), worldview::floorFaceReachMm(liftMicrometers, config)); }
+		std::vector<FloorGroup> groups() const { return construction::floorGroups(world, construction::piecesInReach(world, construction::test::playFrame()), worldview::floorFaceReachMm(liftMicrometers, config)); }
 
 		worldview::FloorBuild buildOf(const FloorGroup& group, float density) const {
 			worldview::FloorBuild build;
@@ -319,7 +320,7 @@ namespace {
 			ASSERT_TRUE(result.ok());
 			apart.setState(result.id, FoundationState::Built);
 		}
-		const std::vector<FloorGroup> pair = construction::floorGroups(apart, construction::test::playFrame(), worldview::floorFaceReachMm(liftMicrometers, config));
+		const std::vector<FloorGroup> pair = construction::floorGroups(apart, construction::piecesInReach(apart, construction::test::playFrame()), worldview::floorFaceReachMm(liftMicrometers, config));
 		ASSERT_EQ(pair.size(), 2U);
 		const Box face = boxIn(worldview::buildFloorView(buildOf(pair[0], 24.0F)), faceColor(kSouth));
 		ASSERT_FALSE(face.empty());

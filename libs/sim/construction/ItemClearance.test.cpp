@@ -144,7 +144,7 @@ namespace {
 		// wall height.
 		[[nodiscard]] std::optional<PlacementRefusal> indoors(const ecs::ItemOutlines& outlines, float heightMeters) const {
 			const std::vector<RoomFace> rooms = detectRooms(walls);
-			return indoorHeightRefusal(outlines, heightMeters, rooms, walls.frame(), assets::ConstructionRegistry::Get().constraints().wallHeightMm);
+			return indoorHeightRefusal(outlines, heightMeters, rooms, assets::ConstructionRegistry::Get().constraints().wallHeightMm);
 		}
 
 		ecs::World				 world;

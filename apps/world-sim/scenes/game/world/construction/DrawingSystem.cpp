@@ -1614,28 +1614,33 @@ namespace world_sim {
 	DrawingSystem::FoundationModifyOutcome
 	DrawingSystem::applyModify(ec::FoundationId target, const std::vector<cedar::Vec2>& chain, bool subtract) {
 		// The two ends land on the target as the tool lands them, once, and the chain is judged in millimetres. The dev
-		// verb's chain is play-frame metres, which are the stored millimetres scaled.
-		geometry::Ring chainMm;
+		// verb's chain is play-frame metres, read in a frame at its first point (the tool's frame follows its pointer).
+		const auto		   pointOf = [](cedar::Vec2 meters) { return ecs::playFramePoint(geometry::quantize(meters)); };
+		const world::Frame frame = world::Frame::at(chain.empty() ? world::WorldPoint{} : pointOf(chain.front()));
+		geometry::Ring	   chainMm;
 		chainMm.reserve(chain.size());
 		for (const cedar::Vec2 point : chain) {
-			chainMm.push_back(geometry::quantize(point));
+			chainMm.push_back(frame.millimeters(pointOf(point)));
 		}
 		if (!chainMm.empty()) {
 			const assets::SnappingConfig& snapping = ConstructionRegistry::Get().snapping();
-			const auto					  storedOf = [](cedar::Vec2 meters) {
-				 const double perMeter = static_cast<double>(geometry::kMillimetersPerMeter);
-				 return geometry::Vec2d{static_cast<double>(meters.x) * perMeter, static_cast<double>(meters.y) * perMeter};
+			const world::WorldPoint		  corner = frame.point(geometry::Vec2i64{0, 0});
+			const auto					  unrounded = [&corner](cedar::Vec2 meters) {
+				 const glm::dvec2 at = world::offsetExact(corner, ecs::playFramePoint(glm::vec2{meters.x, meters.y})) *
+									   static_cast<double>(geometry::kMillimetersPerMeter);
+				 return geometry::Vec2d{at.x, at.y};
 			};
-			chainMm.front() = landOnTarget(target, storedOf(chain.front()), snapping).value_or(chainMm.front());
-			chainMm.back() = landOnTarget(target, storedOf(chain.back()), snapping).value_or(chainMm.back());
+			chainMm.front() = landOnTarget(target, frame, unrounded(chain.front()), snapping).value_or(chainMm.front());
+			chainMm.back() = landOnTarget(target, frame, unrounded(chain.back()), snapping).value_or(chainMm.back());
 		}
-		const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_, frame_, placedItems());
-		return applyValidatedModify(target, chain, validator.validateModify(target, chainMm, subtract, foundationBlueprint(target)));
+		const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_, frame, placedItems());
+		return applyValidatedModify(target, frame, chain, validator.validateModify(target, chainMm, subtract, foundationBlueprint(target)));
 	}
 
 	DrawingSystem::FoundationModifyOutcome DrawingSystem::applyValidatedModify(
 		construction::FoundationId					target,
-		const std::vector<cedar::Vec2>&		chain,
+		const world::Frame&							frame,
+		const std::vector<cedar::Vec2>&				chain,
 		const construction::FoundationModifyResult& result
 	) {
 		FoundationModifyOutcome outcome;
@@ -1648,7 +1653,7 @@ namespace world_sim {
 		const auto* foundation = constructionWorld_.get(target);
 		if (foundation->state == ec::FoundationState::Built && result.subtract) {
 			// The built outline stays as it is until the order's floor work is done.
-			const ec::RemovalCommitResult removal = constructionWorld_.commitRemoval(target, frame_.ring(result.piece), frame_.ring(result.outline));
+			const ec::RemovalCommitResult removal = constructionWorld_.commitRemoval(target, frame.ring(result.piece), frame.ring(result.outline));
 			if (!removal.ok()) {
 				outcome.reason = removalRefusal(removal.status);
 				return outcome;
@@ -1664,7 +1669,7 @@ namespace world_sim {
 			takeDownWalls(result);
 		} else if (foundation->state == ec::FoundationState::Built) {
 			// The built outline stays as it is; the merge finds the stretch the piece shares with it.
-			const ec::CommitResult extension = constructionWorld_.commitExtension(target, frame_.ring(result.piece));
+			const ec::CommitResult extension = constructionWorld_.commitExtension(target, frame.ring(result.piece));
 			if (!extension.ok()) {
 				outcome.reason = "extension rejected";
 				return outcome;
@@ -1673,7 +1678,7 @@ namespace world_sim {
 			outcome.entity = spawnBlueprintEntity(extension.id);
 		} else {
 			const float areaBefore = constructionWorld_.areaSquareMeters(target);
-			if (constructionWorld_.reshapeFoundation(target, frame_.ring(result.outline)) != ec::CommitStatus::Ok) {
+			if (constructionWorld_.reshapeFoundation(target, frame.ring(result.outline)) != ec::CommitStatus::Ok) {
 				outcome.reason = "modify rejected";
 				return outcome;
 			}
@@ -1758,9 +1763,11 @@ namespace world_sim {
 	}
 
 	std::optional<geometry::Vec2i64>
-	DrawingSystem::landOnTarget(construction::FoundationId target, geometry::Vec2d pointMillimeters, const assets::SnappingConfig& snapping) const {
+	DrawingSystem::landOnTarget(
+		construction::FoundationId target, const world::Frame& frame, geometry::Vec2d pointMillimeters, const assets::SnappingConfig& snapping
+	) const {
 		const auto*							 foundation = constructionWorld_.get(target);
-		const std::optional<geometry::Ring> ring = foundation != nullptr ? ec::inFrame(frame_, foundation->ring) : std::nullopt;
+		const std::optional<geometry::Ring> ring = foundation != nullptr ? ec::inFrame(frame, foundation->ring) : std::nullopt;
 		if (!ring) {
 			return std::nullopt;
 		}
@@ -1782,7 +1789,7 @@ namespace world_sim {
 
 	std::optional<geometry::Vec2i64>
 	DrawingSystem::attachToTarget(construction::SnapResult& snapped, const assets::SnappingConfig& snapping) const {
-		const std::optional<geometry::Vec2i64> attach = landOnTarget(modifyTarget_, ec::unroundedMillimeters(snapped.point), snapping);
+		const std::optional<geometry::Vec2i64> attach = landOnTarget(modifyTarget_, frame_, ec::unroundedMillimeters(snapped.point), snapping);
 		if (!attach) {
 			return std::nullopt;
 		}
@@ -1846,7 +1853,7 @@ namespace world_sim {
 		// The verdict passed modifyPreview_, the chain's validation from this click's move.
 		std::vector<cedar::Vec2> chain = points_;
 		chain.push_back(cursor_);
-		const FoundationModifyOutcome outcome = applyValidatedModify(modifyTarget_, chain, modifyPreview_);
+		const FoundationModifyOutcome outcome = applyValidatedModify(modifyTarget_, frame_, chain, modifyPreview_);
 		if (!outcome.ok) {
 			if (callbacks_.onToast) {
 				callbacks_.onToast("Can't modify foundation", outcome.reason);

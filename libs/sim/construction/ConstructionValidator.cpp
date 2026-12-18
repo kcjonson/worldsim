@@ -146,7 +146,7 @@ namespace construction {
 		bool nearAWallAcrossASeam(
 			const ConstructionWorld& world, const world::Frame& frame, const std::vector<AddedWall>& added, std::int64_t clearanceMm
 		) {
-			const SeamNeighbourhood neighbourhood(world, frame, 0);
+			const SeamNeighbourhood neighbourhood(world, piecesInReach(world, frame), 0);
 			if (std::ranges::all_of(added, [&neighbourhood](const AddedWall& wall) {
 					return neighbourhood.partnersOf(wall.host).empty();
 				})) {
@@ -1782,9 +1782,9 @@ namespace construction {
 	) const {
 		const std::int64_t clearance = constraints_->minParallelClearanceMm;
 		if (!seamsBefore_) {
-			seamsBefore_ = seamState(*world_, frame_, SeamWalls::Every, clearance);
+			seamsBefore_ = seamState(*world_, piecesInReach(*world_, frame_), SeamWalls::Every, clearance);
 		}
-		const SeamState seamsAfter = seamState(after, frame_, SeamWalls::Every, clearance);
+		const SeamState seamsAfter = seamState(after, piecesInReach(after, frame_), SeamWalls::Every, clearance);
 
 		// A pair after is one already unclosed before when each of its walls lies along a wall of a pair before:
 		// a commit that splits a wall gives its pieces new ids.
@@ -2110,7 +2110,7 @@ namespace construction {
 						   .host = wall->hostFoundation,
 		   };
 		if (nearAWallAcrossASeam(*world_, frame_, {standing}, constraints_->minParallelClearanceMm) &&
-			openingMeetsSeamClosure(*world_, frame_, seamClosures(*world_, frame_, SeamWalls::Every), placed, marginM)) {
+			openingMeetsSeamClosure(*world_, frame_, seamClosures(*world_, piecesInReach(*world_, frame_), SeamWalls::Every), placed, marginM)) {
 			return {ValidationCode::OpeningOntoWall, 0, 0, 0.0};
 		}
 

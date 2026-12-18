@@ -250,11 +250,12 @@ namespace construction {
 		return hash;
 	}
 
-	std::vector<FloorGroup> floorGroups(const ConstructionWorld& world, const world::Frame& frame, std::int64_t faceReachMm) {
+	std::vector<FloorGroup> floorGroups(const ConstructionWorld& world, const StructureGroup& structure, std::int64_t faceReachMm) {
+		const world::Frame&			   frame = structure.frame;
 		std::vector<const Foundation*> built;
 		std::vector<geometry::Ring>	   outlines;
 		for (const Foundation& record : world.foundations()) {
-			if (record.state != FoundationState::Built) {
+			if (record.state != FoundationState::Built || !structure.holdsFoundation(record.id)) {
 				continue;
 			}
 			if (std::optional<geometry::Ring> outline = inFrame(frame, record.ring)) {

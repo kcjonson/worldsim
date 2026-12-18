@@ -21,6 +21,7 @@
 #include <utility>
 #include <test-support/RepoRoot.h>
 #include <vector>
+#include <construction/StructureFrame.h>
 
 using namespace construction;
 using assets::ConstructionRegistry;
@@ -72,11 +73,11 @@ namespace {
 
 	TEST_F(WallShapeTest, FootprintIgnoresOpenings) {
 		const SegmentId run = wall({0, 0}, {4000, 0}, FoundationState::Built);
-		const std::vector<geometry::OutlineEdge> before = wallGraphShapes(world, construction::test::playFrame(), kTaperFraction).front().footprint;
+		const std::vector<geometry::OutlineEdge> before = wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), kTaperFraction).front().footprint;
 		const OpeningId door = world.addOpening(run, 0.5F, "Door", "Wood", "Regular");
 		ASSERT_NE(door, kInvalidOpening);
 
-		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::test::playFrame(), kTaperFraction);
+		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), kTaperFraction);
 		ASSERT_EQ(shapes.size(), 1U);
 		const WallGraphShape& shape = shapes.front();
 		ASSERT_EQ(shape.footprint.size(), before.size());
@@ -102,7 +103,7 @@ namespace {
 		const SegmentId run = wall({0, 0}, {4000, 0}, FoundationState::Blueprint);
 		const OpeningId window = world.addOpening(run, 0.5F, "Window", "Wood", "Regular");
 		ASSERT_NE(window, kInvalidOpening);
-		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::test::playFrame(), kTaperFraction);
+		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), kTaperFraction);
 		ASSERT_EQ(shapes.front().notches.size(), 1U);
 		EXPECT_EQ(shapes.front().notches.front().opening, window);
 		EXPECT_EQ(shapes.front().notches.front().segment, run);
@@ -115,7 +116,7 @@ namespace {
 		const OpeningId door = world.addOpening(run, 0.75F, "Door", "Wood", "Thick");
 		ASSERT_NE(window, kInvalidOpening);
 		ASSERT_NE(door, kInvalidOpening);
-		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::test::playFrame(), kTaperFraction);
+		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), kTaperFraction);
 		ASSERT_EQ(shapes.front().notches.size(), 2U);
 		for (const WallNotchSpec& notch : shapes.front().notches) {
 			EXPECT_EQ(notch.wallHalfMm, 150);
@@ -131,7 +132,7 @@ namespace {
 		other.setSegmentState(result.id, FoundationState::Built);
 		ASSERT_NE(other.addOpening(result.id, 0.25F, "Window", "Wood", "Regular"), kInvalidOpening);
 		ASSERT_NE(other.addOpening(result.id, 0.75F, "Door", "Wood", "Thick"), kInvalidOpening);
-		const std::vector<WallGraphShape> otherShapes = wallGraphShapes(other, construction::test::playFrame(), kTaperFraction);
+		const std::vector<WallGraphShape> otherShapes = wallGraphShapes(other, construction::piecesInReach(other, construction::test::playFrame()), kTaperFraction);
 		EXPECT_EQ(otherShapes.front().footprintHash, shapes.front().footprintHash);
 		EXPECT_NE(otherShapes.front().shapeHash, shapes.front().shapeHash);
 	}
@@ -142,7 +143,7 @@ namespace {
 		wall({4000, 3000}, {0, 3000}, FoundationState::Built);
 		wall({0, 3000}, {0, 0}, FoundationState::Built);
 
-		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::test::playFrame(), kTaperFraction);
+		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), kTaperFraction);
 		ASSERT_EQ(shapes.size(), 1U);
 		const std::vector<std::uint16_t> steps = stepsOf(shapes.front());
 		const std::vector<WallRegion>	 regions = wallRegions(shapes.front(), steps);
@@ -158,7 +159,7 @@ namespace {
 		const SegmentId middle = wall({4000, 0}, {4000, 3000}, FoundationState::Built);
 		const SegmentId last = wall({4000, 3000}, {0, 3000}, FoundationState::Blueprint);
 
-		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::test::playFrame(), kTaperFraction);
+		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), kTaperFraction);
 		ASSERT_EQ(shapes.size(), 1U);
 		const WallGraphShape& shape = shapes.front();
 		EXPECT_EQ(shape.segments, (std::vector<SegmentId>{first, middle, last}));
@@ -174,7 +175,7 @@ namespace {
 
 		// Finishing a blueprint joins it to the built wall's region.
 		world.setSegmentState(first, FoundationState::Built);
-		const std::vector<WallGraphShape> after = wallGraphShapes(world, construction::test::playFrame(), kTaperFraction);
+		const std::vector<WallGraphShape> after = wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), kTaperFraction);
 		EXPECT_EQ(wallRegions(after.front(), stepsOf(after.front())).size(), 2U);
 	}
 
@@ -187,7 +188,7 @@ namespace {
 		wall({0, 0}, {3000, 0}, FoundationState::Built);
 		wall({3000, 0}, {6000, 0}, FoundationState::Built);
 		wall({6000, 0}, {9000, 0}, FoundationState::Built);
-		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::test::playFrame(), kTaperFraction);
+		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), kTaperFraction);
 		ASSERT_EQ(shapes.size(), 1U);
 		const std::vector<WallRegion> regions = wallRegions(shapes.front(), std::vector<std::uint16_t>{50, 20, 50});
 		ASSERT_EQ(regions.size(), 3U);
@@ -206,7 +207,7 @@ namespace {
 		wall({0, 0}, {3000, 0}, FoundationState::Built);
 		wall({3000, 0}, {6000, 0}, FoundationState::Blueprint);
 		wall({6000, 0}, {9000, 0}, FoundationState::Blueprint);
-		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::test::playFrame(), kTaperFraction);
+		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), kTaperFraction);
 		ASSERT_EQ(shapes.size(), 1U);
 		const std::vector<WallRegion> regions = wallRegions(shapes.front(), std::vector<std::uint16_t>{20, 20, 20});
 		ASSERT_EQ(regions.size(), 2U);
@@ -254,16 +255,16 @@ namespace {
 		const SegmentId near = wall({0, 0}, {4000, 0}, FoundationState::Built);
 		const SegmentId far = wall({10000, 0}, {14000, 0}, FoundationState::Blueprint);
 
-		const std::vector<WallGraphShape> before = wallGraphShapes(world, construction::test::playFrame(), kTaperFraction);
+		const std::vector<WallGraphShape> before = wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), kTaperFraction);
 		world.setSegmentState(far, FoundationState::Built);
-		const std::vector<WallGraphShape> after = wallGraphShapes(world, construction::test::playFrame(), kTaperFraction);
+		const std::vector<WallGraphShape> after = wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), kTaperFraction);
 
 		EXPECT_EQ(shapeHolding(after, near)->shapeHash, shapeHolding(before, near)->shapeHash);
 		EXPECT_NE(shapeHolding(after, far)->shapeHash, shapeHolding(before, far)->shapeHash);
 		EXPECT_EQ(shapeHolding(after, far)->footprintHash, shapeHolding(before, far)->footprintHash) << "a state is not the footprint";
 
 		// The taper enters the shape, not the footprint.
-		const std::vector<WallGraphShape> tapered = wallGraphShapes(world, construction::test::playFrame(), 0.3);
+		const std::vector<WallGraphShape> tapered = wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), 0.3);
 		EXPECT_NE(shapeHolding(tapered, near)->shapeHash, shapeHolding(after, near)->shapeHash);
 		EXPECT_EQ(shapeHolding(tapered, near)->footprintHash, shapeHolding(after, near)->footprintHash);
 	}
@@ -468,7 +469,7 @@ namespace {
 				degrees = 360.0 * step / kSeamAngles;
 				for (const Join& join : kJoins) {
 					twoRooms(join.leftClosed, join.rightClosed, thickness[0], thickness[1]);
-					const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::test::playFrame(), kTaperFraction);
+					const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), kTaperFraction);
 					++seams;
 					if (shapes.size() != 1) {
 						++notOne;
@@ -525,13 +526,13 @@ namespace {
 		world = ConstructionWorld();
 		walled(0.0, 0.0, {3, 0, 2});
 		const std::vector<SegmentId>	  planned = walled(kSide, 0.0, {0, 1, 2}, FoundationState::Blueprint);
-		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::test::playFrame(), kTaperFraction);
+		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), kTaperFraction);
 		ASSERT_EQ(shapes.size(), 1U);
 		EXPECT_EQ(shapes.front().fills.size(), 2U);
 		EXPECT_EQ(wallRegions(shapes.front(), stepsOf(shapes.front())).size(), 2U);
 		const std::uint64_t before = shapes.front().shapeHash;
 		world.setSegmentState(planned.front(), FoundationState::Built);
-		EXPECT_NE(wallGraphShapes(world, construction::test::playFrame(), kTaperFraction).front().shapeHash, before);
+		EXPECT_NE(wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), kTaperFraction).front().shapeHash, before);
 	}
 
 	// Two foundations that touch at one corner, both walled all round: one shape, one outer loop round both rooms and
@@ -543,7 +544,7 @@ namespace {
 			world = ConstructionWorld();
 			walled(0.0, 0.0, {0, 1, 2, 3});
 			walled(kSide, kSide, {0, 1, 2, 3});
-			const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::test::playFrame(), kTaperFraction);
+			const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), kTaperFraction);
 			ASSERT_EQ(shapes.size(), 1U);
 			EXPECT_FALSE(shapes.front().fills.empty());
 			const Outline outline = outlineOf(shapes.front());
@@ -574,7 +575,7 @@ namespace {
 				if (rooms == 4) {
 					walled(kSide, kSide, {0, 1, 2, 3});
 				}
-				const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::test::playFrame(), kTaperFraction);
+				const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), kTaperFraction);
 				if (shapes.size() != 1) {
 					++wrong;
 					continue;
@@ -611,7 +612,7 @@ namespace {
 			world = ConstructionWorld();
 			walled(0.0, 0.0, {1});
 			const SegmentId against = wallOn(floored(kSide, 0.0), at(4102.0, 2000.0), far);
-			std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::test::playFrame(), kTaperFraction);
+			std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), kTaperFraction);
 			ASSERT_EQ(shapes.size(), 1U);
 			EXPECT_TRUE(outlineOf(shapes.front()).simple);
 			EXPECT_EQ(outlineOf(shapes.front()).loops.size(), 1U);
@@ -623,7 +624,7 @@ namespace {
 			const SegmentId straight = wallOn(floored(0.0, 0.0), at(102.0, 102.0), at(3898.0, 102.0));
 			const Vec2i64	rising = at(4102.0 + 1500.0 * std::cos(radians), 102.0 + 1500.0 * std::sin(radians));
 			const SegmentId slanted = wallOn(floored(kSide, 0.0), at(4102.0, 102.0), rising);
-			shapes = wallGraphShapes(world, construction::test::playFrame(), kTaperFraction);
+			shapes = wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), kTaperFraction);
 			ASSERT_EQ(shapes.size(), 1U);
 			EXPECT_TRUE(outlineOf(shapes.front()).simple);
 			EXPECT_EQ(outlineOf(shapes.front()).loops.size(), 1U);
@@ -647,7 +648,7 @@ namespace {
 			world = ConstructionWorld();
 			const SegmentId upTheSeam = wallOn(floored(0.0, 0.0), at(3898.0, 102.0), at(3898.0, 2000.0));
 			const SegmentId square = wallOn(floored(kSide, 0.0), at(4102.0, 2000.0 + past), at(6000.0, 2000.0 + past));
-			const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::test::playFrame(), kTaperFraction);
+			const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), kTaperFraction);
 			ASSERT_EQ(shapes.size(), 1U);
 			const WallGraphShape& shape = shapes.front();
 			ASSERT_EQ(shape.seamEnds.size(), past > 0.0 ? 2U : 1U);
@@ -667,7 +668,7 @@ namespace {
 	TEST_F(WallSeamShapeTest, AWallBeingTakenDownIsJoinedAndItsOwnRegion) {
 		walled(0.0, 0.0, {3, 0, 2});
 		walled(kSide, 0.0, {0, 1, 2}, FoundationState::Blueprint);
-		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::test::playFrame(), kTaperFraction);
+		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), kTaperFraction);
 		ASSERT_EQ(shapes.size(), 1U);
 		const WallGraphShape& shape = shapes.front();
 		EXPECT_EQ(shape.fills.size(), 2U);
@@ -693,7 +694,7 @@ namespace {
 		walled(0.0, 0.0, {3, 0, 2});
 		const std::vector<SegmentId> right = walled(kSide, 0.0, {0, 1, 2});
 		ASSERT_TRUE(world.removeSegment(right[0]));
-		std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::test::playFrame(), kTaperFraction);
+		std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), kTaperFraction);
 		ASSERT_EQ(shapes.size(), 1U);
 		const WallGraphShape& joined = shapes.front();
 		EXPECT_EQ(joined.segments.size(), 5U);
@@ -715,7 +716,7 @@ namespace {
 		EXPECT_TRUE(outline.covers(at(kSide, kSide - 102.0)));
 
 		ASSERT_TRUE(world.removeSegment(right[2]));
-		shapes = wallGraphShapes(world, construction::test::playFrame(), kTaperFraction);
+		shapes = wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), kTaperFraction);
 		ASSERT_EQ(shapes.size(), 2U);
 		for (const WallGraphShape& shape : shapes) {
 			EXPECT_TRUE(shape.fills.empty());
@@ -734,13 +735,15 @@ namespace {
 				degrees = turned;
 				originMm = 0;
 				twoRooms(leftClosed, rightClosed);
-				// Each read in its store's frame, whose corner is where the shapes' millimetres start.
-				const world::Frame				  nearFrame = world.frame();
-				const std::vector<WallGraphShape> near = wallGraphShapes(world, nearFrame, kTaperFraction);
+				// Each read in its structure's frame, whose corner is where the shapes' millimetres start.
+				ASSERT_EQ(world.structures().size(), 1U);
+				const world::Frame				  nearFrame = world.structures().front().frame;
+				const std::vector<WallGraphShape> near = wallGraphShapes(world, world.structures().front(), kTaperFraction);
 				originMm = kFar;
 				twoRooms(leftClosed, rightClosed);
-				const world::Frame				  farFrame = world.frame();
-				const std::vector<WallGraphShape> far = wallGraphShapes(world, farFrame, kTaperFraction);
+				ASSERT_EQ(world.structures().size(), 1U);
+				const world::Frame				  farFrame = world.structures().front().frame;
+				const std::vector<WallGraphShape> far = wallGraphShapes(world, world.structures().front(), kTaperFraction);
 				ASSERT_EQ(near.size(), 1U);
 				ASSERT_EQ(far.size(), 1U);
 				const Vec2i64 corners = construction::test::millimeters(farFrame.point(Vec2i64{0, 0})) -
@@ -789,7 +792,7 @@ namespace {
 				wallOn(east, at(4102.0, 1000.0 + 2000.0 * wall), at(7000.0, 1000.0 + 2000.0 * wall));
 			}
 			WallShapeWork					  work;
-			const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::test::playFrame(), kTaperFraction, &work);
+			const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), kTaperFraction, &work);
 			EXPECT_EQ(shapes.size(), 1U);
 			EXPECT_EQ(shapes.front().segments.size(), static_cast<std::size_t>(2 * runs - 1 + closing));
 			EXPECT_EQ(shapes.front().fills.size(), static_cast<std::size_t>(closing));
@@ -823,7 +826,7 @@ namespace {
 					walled(0.0, kSide, {0, 1, 2, 3}, FoundationState::Built, "Light");
 					walled(kSide, kSide, {1, 2, 3});
 				}
-				const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::test::playFrame(), kTaperFraction);
+				const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), kTaperFraction);
 				ASSERT_EQ(shapes.size(), 1U);
 				const WallGraphShape&	  shape = shapes.front();
 				const geometry::WallBands together = geometry::resolveWallBands(shape.geometrySegments, geometry::kDefaultMiterLimit);
@@ -846,7 +849,7 @@ namespace {
 				const SegmentCommitResult result = other.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", thickness, kInvalidFoundation, other.version());
 				EXPECT_TRUE(result.ok());
 			}
-			const std::vector<WallGraphShape> shapes = wallGraphShapes(other, construction::test::playFrame(), kTaperFraction);
+			const std::vector<WallGraphShape> shapes = wallGraphShapes(other, construction::piecesInReach(other, construction::test::playFrame()), kTaperFraction);
 			EXPECT_EQ(shapes.size(), 1U);
 			EXPECT_FALSE(shapes.front().accepted());
 			return shapes.front().shapeHash;
@@ -862,7 +865,7 @@ namespace {
 		wall({11000, 0}, {11000, 50}, FoundationState::Built);
 		const SegmentId fine = wall({0, 0}, {4000, 0}, FoundationState::Built);
 
-		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::test::playFrame(), kTaperFraction);
+		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), kTaperFraction);
 		ASSERT_EQ(shapes.size(), 2U);
 		for (const WallGraphShape& shape : shapes) {
 			const bool holdsFine = shape.segments.front() == fine;

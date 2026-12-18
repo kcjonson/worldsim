@@ -14,17 +14,34 @@
 
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 namespace construction {
 
-	// How far, on each axis, every point of one structure (a foundation's outline, a floor removal's piece, a wall) may
-	// lie from its first point: a third of a frame's reach less a chunk. Two structures that share ground then lie
-	// wholly in the frame at either one's first point, and a structure holding a point lies wholly in the frame at that
-	// point, so a store walk in a frame at its subject passes over only what cannot meet it.
+	// How far one structure may stretch on each axis, its every point from every other: a frame's reach less a chunk
+	// (world-coordinates.md section 5). The frame at any point of a structure, anchored at that point's chunk up to a
+	// chunk away, then reaches all of it.
 	[[nodiscard]] std::int64_t structureSpanMillimeters();
 
-	// Whether every point of `ring` lies within a structure's span of its first.
+	// Pieces this close belong to one structure: farther than any join, seam, snap, or clearance between two pieces
+	// reaches, so work on a structure never needs a piece of another.
+	inline constexpr std::int64_t kStructureJoinMillimeters = 64'000;
+
+	// Whether `ring` stretches no farther than a structure's span on either axis.
 	[[nodiscard]] bool withinStructureSpan(const world::PointRing& ring);
+
+	// The store's pieces gathered into structures (ConstructionWorld::structures()), in the order of their first pieces.
+	[[nodiscard]] std::vector<StructureGroup> groupStructures(const ConstructionWorld& world);
+
+	// Every piece `frame` reaches whole, as one group read in `frame`: what a tool or a check working in a frame at its
+	// subject reads (a validator, a snap, a drawn wall's outline).
+	[[nodiscard]] StructureGroup piecesInReach(const ConstructionWorld& world, const world::Frame& frame);
+
+	// Whether a piece through `points` keeps the structure it joins within a structure's span, foundations `ignoreA`
+	// and `ignoreB` taken out first (ConstructionWorld's commit gate).
+	[[nodiscard]] bool pieceFitsAStructure(
+		const ConstructionWorld& world, const world::PointRing& points, FoundationId ignoreA, FoundationId ignoreB
+	);
 
 	// The frame a stored ring is read in: the one at its first vertex. The ring must not be empty.
 	[[nodiscard]] world::Frame ringFrame(const world::PointRing& ring);
@@ -33,8 +50,8 @@ namespace construction {
 	[[nodiscard]] std::optional<geometry::Vec2i64> inFrame(const world::Frame& frame, const world::WorldPoint& point);
 	[[nodiscard]] std::optional<geometry::Ring>	   inFrame(const world::Frame& frame, const world::PointRing& ring);
 
-	// `to` less `from`, two lattice points within a structure's span of each other, in exact millimetres: the same
-	// whichever frame reads them.
+	// `to` less `from` in millimetres, the short way round on a sheet that wraps: exact for lattice points up to
+	// 9,000 km apart, and the same whichever frame would read them.
 	[[nodiscard]] geometry::Vec2i64 millimetersBetween(const world::WorldPoint& from, const world::WorldPoint& to);
 
 	// A stored wall in a frame's millimetres: its ends, and the ends of the line it was drawn as.

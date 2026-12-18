@@ -117,7 +117,13 @@ namespace worldview {
 			levels = input.config.walls.detailLevels;
 			assert(!levels.empty() && levels.size() <= assets::kMaxDetailLevels);
 			referenceLevel = assets::referenceDetailLevel(levels);
-			std::vector<construction::WallGraphShape> shapes = construction::wallGraphShapes(input.world, input.world.frame(), input.config.walls.taperFraction);
+			// Each structure's shapes in its own frame; a shape's origin point places it.
+			std::vector<construction::WallGraphShape> shapes;
+			for (const construction::StructureGroup& structure : input.world.structures()) {
+				for (construction::WallGraphShape& shape : construction::wallGraphShapes(input.world, structure, input.config.walls.taperFraction)) {
+					shapes.push_back(std::move(shape));
+				}
+			}
 			std::unordered_multimap<std::uint64_t, std::size_t> previous;
 			for (std::size_t index = 0; index < graphs.size(); ++index) {
 				previous.emplace(graphs[index].shape.shapeHash, index);

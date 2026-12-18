@@ -833,11 +833,13 @@ namespace world_sim {
 		/// toggle on Subtract.
 		[[nodiscard]] bool modifySubtracting() const { return subtractHeld_ || subtractToggle_; }
 
-		/// Where `pointMillimeters` (stored millimetres, in doubles) lands on foundation `target` (geometry::attachPoint):
+		/// Where `pointMillimeters` (`frame`'s millimetres, in doubles) lands on foundation `target` (geometry::attachPoint):
 		/// within the edge catch of its outline, on the corner nearest it within the vertex catch or the
 		/// minimum vertex spacing, whichever is larger, else on the edge. Nothing when it is off the outline.
 		[[nodiscard]] std::optional<geometry::Vec2i64>
-		landOnTarget(construction::FoundationId target, geometry::Vec2d pointMillimeters, const assets::SnappingConfig& snapping) const;
+		landOnTarget(
+			construction::FoundationId target, const world::Frame& frame, geometry::Vec2d pointMillimeters, const assets::SnappingConfig& snapping
+		) const;
 
 		/// Land the snapped point on Modify's target (landOnTarget), moving it there, and return the
 		/// millimetre it landed on: the chain keeps that, and the float is for drawing.
@@ -851,11 +853,12 @@ namespace world_sim {
 		/// validate the chain it would finish into modifyPreview_ and mark the click a commit.
 		void refreshModifyPreview();
 
-		/// Apply a chain already validated as `result` (validateModify of `chain`), refusing it
+		/// Apply a chain already validated as `result` (validateModify of `chain`, in `frame`), refusing it
 		/// when modifyRefusal does. applyModify validates, then lands here.
 		FoundationModifyOutcome applyValidatedModify(
 			construction::FoundationId					target,
-			const std::vector<cedar::Vec2>&		chain,
+			const world::Frame&							frame,
+			const std::vector<cedar::Vec2>&				chain,
 			const construction::FoundationModifyResult& result
 		);
 

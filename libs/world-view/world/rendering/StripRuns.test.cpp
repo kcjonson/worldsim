@@ -27,6 +27,7 @@
 #include <optional>
 #include <set>
 #include <vector>
+#include <construction/StructureFrame.h>
 
 namespace {
 
@@ -304,7 +305,7 @@ namespace {
 		/// The world's one graph, every wall of it built. Its origin is moved by `kAway`, into the planner's viewport.
 		/// A wall in `halfHeight` stands half as tall as the rest, which the full-height look shows.
 		Wall wallGraph(const std::set<construction::SegmentId>& halfHeight = {}) {
-			const std::vector<construction::WallGraphShape> shapes = construction::wallGraphShapes(world, construction::test::playFrame(), config.walls.taperFraction);
+			const std::vector<construction::WallGraphShape> shapes = construction::wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), config.walls.taperFraction);
 			EXPECT_EQ(shapes.size(), 1U);
 			worldview::WallBuild build;
 			build.shape = shapes.front();

@@ -64,8 +64,8 @@ namespace construction {
 		if (points.size() < 3) {
 			return CommitStatus::TooFewVertices;
 		}
-		if (!withinStructureSpan(points) || !storeReaches(points)) {
-			return CommitStatus::OutOfReach;
+		if (!withinStructureSpan(points) || !fitsAStructure(points, ignoreA, ignoreB)) {
+			return CommitStatus::StructureTooLarge;
 		}
 		const world::Frame frame = ringFrame(points);
 		geometry::Ring	   ring = frame.millimeters(points);
@@ -82,7 +82,8 @@ namespace construction {
 			std::ranges::reverse(points);
 		}
 
-		// A foundation the frame does not reach shares no ground with this one (StructureFrame.h).
+		// A foundation the frame does not reach is in another structure and shares no ground with this one
+		// (StructureFrame.h).
 		for (const Foundation& other : foundations_) {
 			if (other.id == ignoreA || other.id == ignoreB) {
 				continue;
@@ -101,7 +102,6 @@ namespace construction {
 			return {status, kInvalidFoundation};
 		}
 
-		anchorAt(ring.front());
 		Foundation foundation;
 		foundation.id = nextFoundationId_++;
 		foundation.ring = std::move(ring);
@@ -155,7 +155,11 @@ namespace construction {
 		if (status != CommitStatus::Ok) {
 			return {status, kInvalidFoundation};
 		}
-		// Read in the extension's frame: the two share ground, so it reaches the host too (StructureFrame.h).
+		// The extension grows the host's structure, the host still in it.
+		if (!fitsAStructure(ring, kInvalidFoundation)) {
+			return {CommitStatus::StructureTooLarge, kInvalidFoundation};
+		}
+		// Read in the extension's frame: the two are one structure, so it reaches the host too (StructureFrame.h).
 		const world::Frame					frame = ringFrame(ring);
 		const std::optional<geometry::Ring> hostRing = inFrame(frame, host->ring);
 		if (!hostRing) {
@@ -558,8 +562,8 @@ namespace construction {
 		if (start == finish) {
 			return {SegmentStatus::ZeroLength, kInvalidSegment};
 		}
-		if (!withinStructureSpan({start, finish}) || !storeReaches({start, finish})) {
-			return {SegmentStatus::OutOfReach, kInvalidSegment};
+		if (!withinStructureSpan({start, finish}) || !fitsAStructure({start, finish}, kInvalidFoundation)) {
+			return {SegmentStatus::StructureTooLarge, kInvalidSegment};
 		}
 		if (host != kInvalidFoundation && find(host) == nullptr) {
 			return {SegmentStatus::UnknownHost, kInvalidSegment};
@@ -688,7 +692,6 @@ namespace construction {
 		}
 
 		// --- Mutation phase -------------------------------------------------
-		anchorAt(start);
 		//
 		// The commit will create at least one segment, so the splits below are not
 		// wasted. Resolve each break point to a vertex id, splitting host segments
@@ -972,22 +975,35 @@ namespace construction {
 		return it == vertices_.end() ? nullptr : &*it;
 	}
 
-	world::Frame ConstructionWorld::frame() const {
-		return anchor_ ? world::Frame(*anchor_) : world::Frame::at(world::WorldPoint{});
+	const std::vector<StructureGroup>& ConstructionWorld::structures() const {
+		if (!structuresRead_ || structuresVersion_ != version_) {
+			structures_ = groupStructures(*this);
+			structuresVersion_ = version_;
+			structuresRead_ = true;
+		}
+		return structures_;
 	}
 
-	bool ConstructionWorld::storeReaches(const world::PointRing& points) const {
-		if (points.empty()) {
-			return true;
-		}
-		const world::Frame store = anchor_ ? world::Frame(*anchor_) : world::Frame::at(points.front());
-		return std::ranges::all_of(points, [&](const world::WorldPoint& point) { return store.reaches(point); });
+	const StructureGroup* ConstructionWorld::structureOfFoundation(FoundationId id) const {
+		const auto& groups = structures();
+		const auto	it = std::ranges::find_if(groups, [id](const StructureGroup& group) { return group.holdsFoundation(id); });
+		return it == groups.end() ? nullptr : &*it;
 	}
 
-	void ConstructionWorld::anchorAt(const world::WorldPoint& first) {
-		if (!anchor_) {
-			anchor_ = first.chunk();
-		}
+	const StructureGroup* ConstructionWorld::structureOfWall(SegmentId id) const {
+		const auto& groups = structures();
+		const auto	it = std::ranges::find_if(groups, [id](const StructureGroup& group) { return group.holdsWall(id); });
+		return it == groups.end() ? nullptr : &*it;
+	}
+
+	const StructureGroup* ConstructionWorld::structureOfRemoval(RemovalId id) const {
+		const auto& groups = structures();
+		const auto	it = std::ranges::find_if(groups, [id](const StructureGroup& group) { return group.holdsRemoval(id); });
+		return it == groups.end() ? nullptr : &*it;
+	}
+
+	bool ConstructionWorld::fitsAStructure(const world::PointRing& points, FoundationId ignoreA, FoundationId ignoreB) const {
+		return pieceFitsAStructure(*this, points, ignoreA, ignoreB);
 	}
 
 	const ConstructionWorld::FoundationBox* ConstructionWorld::topmostFoundationAt(const world::WorldPoint& point, bool builtOnly) const {

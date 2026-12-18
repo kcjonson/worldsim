@@ -836,8 +836,10 @@ void SelectionSystem::renderIndicator(int viewportW, int viewportH) {
 	if (auto* openingSel = std::get_if<OpeningSelection>(&selection)) {
 		const construction::Opening* opening =
 			(constructionWorld != nullptr) ? constructionWorld->getOpening(openingSel->id) : nullptr;
-		if (opening != nullptr) {
-			const world::Frame	 frame = constructionWorld->frame();
+		const construction::StructureGroup* structure =
+			opening != nullptr ? constructionWorld->structureOfWall(opening->segment) : nullptr;
+		if (structure != nullptr) {
+			const world::Frame&	 frame = structure->frame;
 			const geometry::Ring footprint = construction::openingFootprint(*constructionWorld, frame, *opening);
 			const std::size_t	 n = footprint.size();
 			for (std::size_t i = 0; i < n; ++i) {

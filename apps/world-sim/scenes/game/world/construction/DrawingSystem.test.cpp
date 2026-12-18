@@ -2127,6 +2127,18 @@ TEST_F(DrawingCutTest, ABuiltCutPlacesARemovalThatTakesItsWallsDownThenTheFloor)
 		<< "the part's refund and the rest's sum to the whole floor's, no unit lost to rounding";
 }
 
+// The dev verb's chain is read in a frame at its own first point, never in the tool's, which follows the pointer: with
+// the pointer moved out of chunk (0,0) first, the cut takes the same part it takes with the pointer at the landing.
+TEST_F(DrawingCutTest, ADevCutReadsItsChainWhereverThePointerIs) {
+	const construction::FoundationId target = builtSite();
+	hover({-20.0F, 4.0F});
+	hover({-30.0F, -6.0F});
+	const auto outcome = drawing->applyModify(target, {{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}, true);
+	ASSERT_TRUE(outcome.ok) << outcome.reason;
+	ASSERT_NE(outcome.removal, construction::kInvalidRemoval);
+	EXPECT_NEAR(drawing->world().removalAreaSquareMeters(outcome.removal), 16.0F, 1e-3F);
+}
+
 // A floor removal never completes while a wall stands over its part, however it got there: nothing is refunded, the floor
 // keeps its outline and manifest, and the order waits again with its work to do. With the wall gone it completes.
 TEST_F(DrawingCutTest, ARemovalDoesNotCompleteUnderAWall) {

@@ -155,13 +155,19 @@ namespace construction {
 	}
 
 	std::vector<RoomFace> detectRooms(const ConstructionWorld& world, SegmentId takenAsBuilt) {
-		const world::Frame frame = world.frame();
-		return detectRooms(world, frame, seamClosures(world, frame, SeamWalls::Built, takenAsBuilt), takenAsBuilt);
+		std::vector<RoomFace> rooms;
+		for (const StructureGroup& structure : world.structures()) {
+			for (RoomFace& room : detectRooms(world, structure, seamClosures(world, structure, SeamWalls::Built, takenAsBuilt), takenAsBuilt)) {
+				rooms.push_back(std::move(room));
+			}
+		}
+		return rooms;
 	}
 
 	std::vector<RoomFace> detectRooms(
-		const ConstructionWorld& world, const world::Frame& frame, const std::vector<SeamClosure>& closures, SegmentId takenAsBuilt
+		const ConstructionWorld& world, const StructureGroup& structure, const std::vector<SeamClosure>& closures, SegmentId takenAsBuilt
 	) {
+		const world::Frame& frame = structure.frame;
 		// Where a seam link ends part way along a wall, the room's outline turns there, so the wall goes in split.
 		std::unordered_map<SegmentId, std::vector<geometry::Vec2i64>> feetOn;
 		for (const SeamClosure& closure : closures) {
@@ -183,7 +189,7 @@ namespace construction {
 			solid.push_back(closure.fill);
 		}
 		for (const WallSegment& seg : world.segments()) {
-			if (seg.state != FoundationState::Built && seg.id != takenAsBuilt) {
+			if ((seg.state != FoundationState::Built && seg.id != takenAsBuilt) || !structure.holdsWall(seg.id)) {
 				continue;
 			}
 			const std::optional<geometry::Vec2i64> start = vertexInFrame(frame, world, seg.v0);
@@ -281,6 +287,7 @@ namespace construction {
 			}
 
 			RoomFace room;
+			room.frame = frame;
 			// Bounded faces are CCW (sign >= 0 -- that is how `outer` is defined), so
 			// the exact doubled area is non-negative; holes are subtracted below.
 			room.areaDoubled = face.signedAreaDoubled;

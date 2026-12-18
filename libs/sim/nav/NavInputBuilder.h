@@ -143,16 +143,16 @@ namespace nav {
 	// Blueprints (state != Built) contribute nothing.
 	//
 	// `outJunctions`, when given, gets each junction as its ring's index in outPolys and every wall
-	// that meets there. Rings and portals are in `frame`'s millimetres; walls it does not reach give nothing.
+	// that meets there. Over `structure`'s walls, rings and portals in its frame's millimetres.
 	struct WallJunction {
 		std::size_t							 polygon = 0;
 		std::vector<construction::SegmentId> walls;
 	};
-	void extractWalls(const construction::ConstructionWorld& world, const world::Frame& frame, const assets::ConstructionRegistry& registry,
+	void extractWalls(const construction::ConstructionWorld& world, const construction::StructureGroup& structure, const assets::ConstructionRegistry& registry,
 					  std::vector<geometry::nav::NavInputPolygon>& outPolys, std::vector<geometry::nav::DoorPortal>& outDoors,
 					  std::vector<WallJunction>* outJunctions = nullptr);
 
-	// The same in the play frame's millimetres, for the visibility system, which reads walls there until it adopts world
+	// The same over every structure in the play frame's millimetres, for the visibility system, which reads walls there until it adopts world
 	// points (world-coordinates.md 13.1, step 14).
 	void extractWalls(const construction::ConstructionWorld& world, const assets::ConstructionRegistry& registry,
 					  std::vector<geometry::nav::NavInputPolygon>& outPolys, std::vector<geometry::nav::DoorPortal>& outDoors,
@@ -167,9 +167,12 @@ namespace nav {
 	// wall end and the side of the neighbour's wall, between two walls back to back, or between two
 	// junctions at a corner. Each carries a blocker group of its two walls, so a belief knowing either
 	// sees it, tagged seamEndTag of the free end, seamBackToBackTag of the pair, or seamCornerTag of the
-	// junctions. Called after extractWalls; the fills overlap the bands they join. In `frame`'s millimetres.
+	// junctions. Called after extractWalls; the fills overlap the bands they join. Over `structure`, in its frame's
+	// millimetres.
 	void appendSeamClosures(
-		const construction::ConstructionWorld& world, const world::Frame& frame, std::vector<geometry::nav::NavInputPolygon>& outPolys
+		const construction::ConstructionWorld&	 world,
+		const construction::StructureGroup&		 structure,
+		std::vector<geometry::nav::NavInputPolygon>& outPolys
 	);
 
 	// --- Border ------------------------------------------------------------------

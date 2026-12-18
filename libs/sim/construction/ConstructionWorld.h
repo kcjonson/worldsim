@@ -95,7 +95,6 @@ namespace construction {
 	enum class CommitStatus {
 		Ok,
 		TooFewVertices,	   // ring has fewer than 3 vertices
-		OutOfReach,		   // a vertex lies farther from the first than a structure may span (StructureFrame.h)
 		NotSimple,		   // ring self-intersects (geometry::isSimple failed)
 		DegenerateArea,	   // zero signed area
 		OverlapsExisting,  // interior overlaps an already-committed foundation
@@ -111,6 +110,7 @@ namespace construction {
 		BooleanDisjoint,
 		BooleanPinchVertex,
 		BooleanResultHasHole,
+		StructureTooLarge, // the structure the piece would belong to would stretch past a structure's span (StructureFrame.h)
 	};
 
 	struct CommitResult {
@@ -238,10 +238,10 @@ namespace construction {
 	enum class SegmentStatus {
 		Ok,
 		ZeroLength,	 // a == b after quantization
-		OutOfReach,	 // b lies farther from a than a structure may span (StructureFrame.h)
 		Duplicate,	 // an existing segment already joins these two vertices
 		XCrossing,	 // interior would properly cross an existing segment interior
 		UnknownHost, // hostFoundation id is not in the store
+		StructureTooLarge, // the structure the wall would belong to would stretch past a structure's span (StructureFrame.h)
 	};
 
 	struct SegmentCommitResult {
@@ -258,6 +258,21 @@ namespace construction {
 		std::vector<SegmentId> createdSegments;
 
 		bool ok() const { return status == SegmentStatus::Ok; }
+	};
+
+	// One structure: the pieces that lie within kStructureJoinMillimeters of each other, a wall with the foundation it
+	// stands on, a removal with its target (StructureFrame.h). Work over a structure reads in its frame, the one at its
+	// anchor, which reaches every piece of it.
+	struct StructureGroup {
+		world::WorldPoint		  anchor; // the first point of its first piece: foundations, then walls, then removals
+		world::Frame			  frame;  // world::Frame::at(anchor)
+		std::vector<FoundationId> foundations; // ascending id
+		std::vector<SegmentId>	  walls;	   // ascending id
+		std::vector<RemovalId>	  removals;	   // ascending id
+
+		[[nodiscard]] bool holdsFoundation(FoundationId id) const;
+		[[nodiscard]] bool holdsWall(SegmentId id) const;
+		[[nodiscard]] bool holdsRemoval(RemovalId id) const;
 	};
 
 	class ConstructionWorld {
@@ -509,14 +524,15 @@ namespace construction {
 		bool setState(FoundationId id, FoundationState state);
 		bool setEntity(FoundationId id, ecs::EntityID entity);
 
-		// --- Frame ------------------------------------------------------------
+		// --- Structures ---------------------------------------------------------
 
-		// The frame work over the whole store reads in (wall shapes, rooms, seam closures, nav's rings): anchored at
-		// the chunk of the first point ever committed, so the same builds shifted by whole chunks read the same
-		// (world-coordinates.md section 10). Every structure lies wholly in its reach, a commit it does not reach
-		// being OutOfReach, so one store covers a frame's reach: 537 km at every planet radius. Before the first
-		// commit it is the frame at the main sheet's zero, and nothing is read in it.
-		[[nodiscard]] world::Frame frame() const;
+		// The store's structures (StructureGroup), each read in its own frame, so a colony builds alike wherever it
+		// is (world-coordinates.md sections 4, 5 and 10). Rebuilt by the first call after the version moves.
+		[[nodiscard]] const std::vector<StructureGroup>& structures() const;
+		// The structure holding foundation, wall, or removal `id`; null for an unknown id.
+		[[nodiscard]] const StructureGroup* structureOfFoundation(FoundationId id) const;
+		[[nodiscard]] const StructureGroup* structureOfWall(SegmentId id) const;
+		[[nodiscard]] const StructureGroup* structureOfRemoval(RemovalId id) const;
 
 		// --- Versioning -----------------------------------------------------
 
@@ -585,13 +601,13 @@ namespace construction {
 		// when `builtOnly`; null where none does.
 		const FoundationBox* topmostFoundationAt(const world::WorldPoint& point, bool builtOnly) const;
 
-		// Whether the store frame reaches every one of `points`: before the first commit, the frame the first of them
-		// would anchor.
-		[[nodiscard]] bool storeReaches(const world::PointRing& points) const;
-		// Anchors the store at `first`'s chunk if nothing has been committed before.
-		void anchorAt(const world::WorldPoint& first);
+		// Whether a piece through `points` would leave its structure within a structure's span, joined with whatever
+		// pieces it comes near once foundations `ignoreA` and `ignoreB` are taken out (an edit's old outline).
+		[[nodiscard]] bool fitsAStructure(const world::PointRing& points, FoundationId ignoreA, FoundationId ignoreB = kInvalidFoundation) const;
 
-		std::optional<world::ChunkCoordinate> anchor_;
+		mutable std::vector<StructureGroup> structures_;
+		mutable std::uint64_t				structuresVersion_ = 0;
+		mutable bool						structuresRead_ = false;
 		std::vector<Foundation> foundations_; // stable insertion order
 		FoundationId			nextFoundationId_ = 1;
 		std::uint64_t			version_ = 0;
