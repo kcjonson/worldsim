@@ -146,7 +146,7 @@ namespace {
 		geometry::nav::PatchableMesh mesh;
 		geometry::nav::PatchEdits	 edits;
 		for (const auto& [coord, polygons] : terrain.chunks) {
-			const Vec2i64 lo = chunkOriginMm({coord.first, coord.second});
+			const Vec2i64 lo = world::playFrameCornerMillimeters({coord.first, coord.second});
 			const Vec2i64 side{static_cast<std::int64_t>(world::kChunkSize) * 1000, static_cast<std::int64_t>(world::kChunkSize) * 1000};
 			edits.adds.push_back(borderRing(lo, lo + side));
 			appendChunkWater({coord.first, coord.second}, polygons, edits.adds);

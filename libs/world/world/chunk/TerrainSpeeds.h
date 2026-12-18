@@ -9,8 +9,6 @@
 #include "world/chunk/SurfaceField.h"
 #include "world/coordinates/WorldPoint.h"
 
-#include <cedar/math/Types.h>
-
 #include <array>
 
 namespace world {
@@ -21,9 +19,9 @@ namespace world {
 	/// being inside the waterline, not a surface.
 	using SurfaceSpeedModifiers = std::array<float, kSurfaceCount>;
 
-	/// The land surface drawn at `meters`, a point of `chunk`'s square: the surface field the ground is
-	/// painted from, so it is never Water. `meters` are in the play frame. Game thread only (the field's tunables).
-	[[nodiscard]] Surface drawnSurfaceAt(const Chunk& chunk, cedar::Vec2 meters);
+	/// The land surface drawn at `point`, a point of `chunk`'s square: the surface field the ground is
+	/// painted from, so it is never Water. Game thread only (the field's tunables).
+	[[nodiscard]] Surface drawnSurfaceAt(const Chunk& chunk, WorldPoint point);
 
 	class TerrainSpeeds {
 	  public:

@@ -338,7 +338,7 @@ TEST_F(MovementTimeScaleTest, TerrainSetsThePaceAndABuiltFloorWinsOverIt) {
 	constexpr float kStartX = 20.5F;
 	const auto		sandAlong = [&](float y) {
 		 for (float x = kStartX - 1.0F; x <= kStartX + kTarget.x + 1.0F; x += 0.5F) {
-			 if (world::drawnSurfaceAt(*chunk, {x, y}) != world::Surface::Sand) {
+			 if (world::drawnSurfaceAt(*chunk, playFramePoint(glm::vec2{x, y})) != world::Surface::Sand) {
 				 return false;
 			 }
 		 }

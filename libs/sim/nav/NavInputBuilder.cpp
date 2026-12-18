@@ -75,7 +75,7 @@ namespace nav {
 	void appendChunkWater(
 		world::ChunkCoordinate chunk, const world::ChunkTerrainPolygons& polygons, std::vector<gnav::NavInputPolygon>& out
 	) {
-		const geometry::Vec2i64 corner = sheetMillimeters(world::WorldPoint(chunk, glm::dvec2(0.0)));
+		const geometry::Vec2i64 corner = world::playFrameCornerMillimeters(chunk);
 		for (const world::TerrainRing& terrain : polygons.navRings) {
 			if (terrain.ring.size() < 3) {
 				continue;

@@ -58,7 +58,7 @@ namespace world {
 				if (inside) {
 					ASSERT_EQ(pace, kWading) << x << ", " << y;
 				} else {
-					const Surface drawn = drawnSurfaceAt(*chunk, point);
+					const Surface drawn = drawnSurfaceAt(*chunk, at);
 					ASSERT_NE(drawn, Surface::Water) << x << ", " << y;
 					ASSERT_EQ(pace, modifiers[static_cast<std::size_t>(drawn)]) << x << ", " << y;
 				}

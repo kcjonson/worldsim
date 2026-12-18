@@ -6,6 +6,7 @@
 #include "world/chunk/TerrainPolygonBuilder.h"
 #include "world/chunk/TerrainPolygonQuery.h"
 #include "world/chunk/TilePostProcessor.h"
+#include "world/coordinates/Frame.h"
 #include "world/generation/BiomeDispatcher.h"
 
 #include <cedar/utils/Log.h>
@@ -184,10 +185,11 @@ namespace world {
 						: TilePostProcessor::finalSurface(
 							  {.raw = tile.surface,
 							   .chunk = m_coord,
-							   .tileX = x - kSurfaceMargin,
-							   .tileY = y - kSurfaceMargin,
+							   .tileX = apronTileInChunkFrame(ex),
+							   .tileY = apronTileInChunkFrame(ey),
 							   .terrain = &terrain,
-							   .worldSeed = m_worldSeed}
+							   .worldSeed = m_worldSeed,
+							   .grid = grid}
 						  );
 				surfaces[static_cast<size_t>(y) * kSurfaceSide + static_cast<size_t>(x)] = static_cast<uint8_t>(surface);
 			}
@@ -292,6 +294,14 @@ namespace world {
 		// edges, so the two bake their shared border to the bit (D10).
 		m_terrainDistanceField = TerrainDistanceField::bake(built, m_coord);
 		m_terrainPolygons = std::make_shared<const ChunkTerrainPolygons>(TerrainPolygonBuilder::inChunkFrame(std::move(built), m_coord));
+	}
+
+	bool Chunk::isInsideWater(WorldPoint point) const {
+		return TerrainPolygonQuery(*m_terrainPolygons).isInsideWater(Frame(m_coord).millimeters(point));
+	}
+
+	double Chunk::distanceToWaterMm(WorldPoint point, double searchMm) const {
+		return TerrainPolygonQuery(*m_terrainPolygons).distanceToWaterMm(Frame(m_coord).millimeters(point), searchMm);
 	}
 
 	uint32_t Chunk::tileHash(ChunkCoordinate chunk, uint16_t localX, uint16_t localY, uint64_t seed) {

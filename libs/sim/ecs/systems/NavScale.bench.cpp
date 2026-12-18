@@ -53,7 +53,7 @@ namespace {
 	// water and obstacles all stand on it.
 	gnav::NavInputPolygon chunkGround(world::ChunkCoordinate coord) {
 		const std::int64_t		side = static_cast<std::int64_t>(world::kChunkSize) * geometry::kMillimetersPerMeter;
-		const geometry::Vec2i64 lo	 = nav::chunkOriginMm(coord);
+		const geometry::Vec2i64 lo	 = world::playFrameCornerMillimeters(coord);
 		return nav::meshLimit({lo.x + side / 2, lo.y + side / 2}, side * 3 / 4);
 	}
 

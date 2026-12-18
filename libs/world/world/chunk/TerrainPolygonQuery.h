@@ -68,4 +68,8 @@ class TerrainPolygonQuery {
 	const ChunkTerrainPolygons& polygons;
 };
 
+/// A play-frame position against a chunk's stored rings: placement's water veto, which works in the
+/// play frame until generation comes off it (world-coordinates.md 13, step 13).
+[[nodiscard]] bool isInsideWaterAtPlayFrame(const TerrainPolygonQuery& stored, ChunkCoordinate chunk, cedar::Vec2 playMeters);
+
 } // namespace world

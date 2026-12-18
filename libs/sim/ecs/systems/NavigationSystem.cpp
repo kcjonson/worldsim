@@ -1563,7 +1563,7 @@ namespace ecs {
 
 
 		nav::SheetBox chunkBox(world::ChunkCoordinate coord, std::int64_t periodMm) {
-			const geometry::Vec2i64 lo = nav::chunkOriginMm(coord);
+			const geometry::Vec2i64 lo = world::playFrameCornerMillimeters(coord);
 			// Just inside the far sides, so the box meets this chunk and not its neighbours.
 			return nav::SheetBox::between(lo, {lo.x + kChunkMm - 1, lo.y + kChunkMm - 1}, periodMm);
 		}
