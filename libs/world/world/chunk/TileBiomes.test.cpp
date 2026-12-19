@@ -88,7 +88,7 @@ namespace world {
 		size_t			compared = 0;
 		size_t			water = 0;
 		for (const ChunkCoordinate center :
-			 {ChunkCoordinate{0, 0}, ChunkCoordinate{1, 0}, ChunkCoordinate{0, -1}, ChunkCoordinate{-1, 1}}) {
+			 {ChunkCoordinate{Sheet::Main, 0, 0}, ChunkCoordinate{Sheet::Main, 1, 0}, ChunkCoordinate{Sheet::Main, 0, -1}, ChunkCoordinate{Sheet::Main, -1, 1}}) {
 			const ChunkSampleResult sample = sampleOf(center, threeBiomeWorld);
 			ChunkNeighborhood		neighborhood(center, sample, kSeed);
 			for (int32_t dy = -1; dy <= 1; ++dy) {
@@ -96,7 +96,7 @@ namespace world {
 					if (dx == 0 && dy == 0) {
 						continue;
 					}
-					const ChunkCoordinate	owner{center.x + dx, center.y + dy};
+					const ChunkCoordinate	owner{Sheet::Main, center.column() + dx, center.row() + dy};
 					const ChunkSampleResult ownSample = sampleOf(owner, threeBiomeWorld);
 					const ChunkBiomes		own(WorldGrid::landingLaid(), owner, ownSample.cornerBiomes, kSeed);
 					// The owner's tiles within the apron's reach of the center chunk.
@@ -106,8 +106,8 @@ namespace world {
 					const int32_t y1 = dy > 0 ? kApronTiles : kChunkSize;
 					for (int32_t ly = y0; ly < y1; ++ly) {
 						for (int32_t lx = x0; lx < x1; ++lx) {
-							const int64_t	tx = static_cast<int64_t>(owner.x) * kChunkSize + lx;
-							const int64_t	ty = static_cast<int64_t>(owner.y) * kChunkSize + ly;
+							const int64_t	tx = static_cast<int64_t>(owner.column()) * kChunkSize + lx;
+							const int64_t	ty = static_cast<int64_t>(owner.row()) * kChunkSize + ly;
 							const TileBiome apron = neighborhood.tileBiomeAt(tx, ty);
 							const TileBiome mine = own.at(static_cast<uint16_t>(lx), static_cast<uint16_t>(ly));
 							ASSERT_EQ(apron.primary, mine.primary) << "tile " << tx << ", " << ty;
@@ -139,7 +139,7 @@ namespace world {
 			weights.set(Biome::SemiDesert, static_cast<float>(255 - grassland) / 255.0F);
 			return weights;
 		};
-		const ChunkBiomes biomes(WorldGrid::landingLaid(), ChunkCoordinate{0, 0}, {corner(204), corner(255), corner(255), corner(41)}, kSeed);
+		const ChunkBiomes biomes(WorldGrid::landingLaid(), ChunkCoordinate{Sheet::Main, 0, 0}, {corner(204), corner(255), corner(255), corner(41)}, kSeed);
 
 		const TileBiome tie = biomes.at(73, 214);
 		EXPECT_EQ(tie.primary, Biome::TemperateGrassland);
@@ -165,7 +165,7 @@ namespace world {
 		size_t			onSectorLine = 0;
 		int32_t			longestRun = 0;
 		std::set<Biome> seen;
-		for (const ChunkCoordinate coord : {ChunkCoordinate{0, 0}, ChunkCoordinate{-1, 1}, ChunkCoordinate{1, -1}}) {
+		for (const ChunkCoordinate coord : {ChunkCoordinate{Sheet::Main, 0, 0}, ChunkCoordinate{Sheet::Main, -1, 1}, ChunkCoordinate{Sheet::Main, 1, -1}}) {
 			const ChunkBiomes  biomes(WorldGrid::landingLaid(), coord, sampleOf(coord, [&edge](glm::dvec2 p) { return edge.at(p); }).cornerBiomes, kSeed);
 			std::vector<Biome> tiles(static_cast<size_t>(kChunkSize) * kChunkSize);
 			for (uint16_t y = 0; y < kChunkSize; ++y) {

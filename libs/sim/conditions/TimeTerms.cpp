@@ -3,7 +3,6 @@
 #include "ConditionVocabulary.h"
 
 #include <ecs/DayPhase.h>
-#include <ecs/EntityPosition.h>
 #include <ecs/World.h>
 #include <ecs/components/Location.h>
 #include <ecs/systems/TimeSystem.h>
@@ -14,11 +13,6 @@ namespace conditions {
 
 		[[nodiscard]] const ecs::Location* positionOf(const TermCall& call) {
 			return call.context.world.getComponent<ecs::Location>(call.context.colonist);
-		}
-
-		[[nodiscard]] world::WorldPosition worldPositionOf(const ecs::Location& location) {
-			const glm::vec2 meters = ecs::playFrameMeters(location.point);
-			return {meters.x, meters.y};
 		}
 
 	} // namespace
@@ -33,7 +27,7 @@ namespace conditions {
 			if (time == nullptr) {
 				return TermValue::unknown();
 			}
-			return TermValue::fromNumber(time->localHoursAt(worldPositionOf(*position)));
+			return TermValue::fromNumber(time->localHoursAt(position->point));
 		});
 		if (hourRefused.has_value()) {
 			errors.push_back(*hourRefused);
@@ -48,7 +42,7 @@ namespace conditions {
 			if (time == nullptr) {
 				return TermValue::unknown();
 			}
-			const ecs::DayPhase phase = ecs::dayPhaseOf(time->sunAt(worldPositionOf(*position)), ecs::kCivilTwilightElevationRadians);
+			const ecs::DayPhase phase = ecs::dayPhaseOf(time->sunAt(position->point), ecs::kCivilTwilightElevationRadians);
 			return TermValue::fromTruth(ecs::isNight(phase));
 		});
 		if (nightRefused.has_value()) {

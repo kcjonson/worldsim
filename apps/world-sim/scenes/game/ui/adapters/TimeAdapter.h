@@ -7,7 +7,7 @@
 #include <ecs/DayPhase.h>
 #include <ecs/World.h>
 #include <ecs/systems/TimeSystem.h>
-#include <world/chunk/ChunkCoordinate.h>
+#include <world/coordinates/WorldPoint.h>
 
 namespace world_sim::adapters {
 
@@ -27,6 +27,6 @@ struct TimeData {
 };
 
 /// The day and time are the planet's one clock; the sun is the one over `viewCentre`.
-[[nodiscard]] TimeData getTimeData(const ecs::World& world, world::WorldPosition viewCentre);
+[[nodiscard]] TimeData getTimeData(const ecs::World& world, world::WorldPoint viewCentre);
 
 }  // namespace world_sim::adapters

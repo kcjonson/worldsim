@@ -3373,14 +3373,17 @@ namespace world_sim {
 			}
 		);
 
-		// Cull to the viewport. The margin covers outline widths and the band
-		// half-thickness so edge geometry doesn't pop at the screen border.
-		constexpr float	 kCullMarginMeters = 2.0F;
-		cedar::Rect visibleWorld = camera_->getVisibleRect(viewportW, viewportH, kPixelsPerMeter);
-		visibleWorld.x -= kCullMarginMeters;
-		visibleWorld.y -= kCullMarginMeters;
-		visibleWorld.width += 2.0F * kCullMarginMeters;
-		visibleWorld.height += 2.0F * kCullMarginMeters;
+		// Cull to the viewport, in the play frame the committed geometry is held in (world-coordinates.md 13). The
+		// margin covers outline widths and the band half-thickness so edge geometry doesn't pop at the screen border.
+		constexpr float			 kCullMarginMeters = 2.0F;
+		const world::VisibleArea visible = camera_->visibleArea(viewportW, viewportH, kPixelsPerMeter);
+		const glm::vec2			 visibleLow = ecs::playFrameMeters(visible.low);
+		const cedar::Rect		 visibleWorld{
+			   visibleLow.x - kCullMarginMeters,
+			   visibleLow.y - kCullMarginMeters,
+			   static_cast<float>(visible.sizeMeters.x) + 2.0F * kCullMarginMeters,
+			   static_cast<float>(visible.sizeMeters.y) + 2.0F * kCullMarginMeters,
+		};
 
 		const auto& fs = ConstructionRegistry::Get().rendering().foundation;
 

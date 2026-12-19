@@ -5,7 +5,7 @@
 #include "scenes/game/ui/adapters/TimeAdapter.h"
 
 #include <ecs/World.h>
-#include <world/chunk/ChunkCoordinate.h>
+#include <world/coordinates/WorldPoint.h>
 
 namespace world_sim {
 
@@ -14,7 +14,7 @@ class TimeModel {
 	using TimeData = adapters::TimeData;
 
 	/// Read the clock, and the sun over `viewCentre`.
-	void refresh(const ecs::World& world, world::WorldPosition viewCentre) { timeData = adapters::getTimeData(world, viewCentre); }
+	void refresh(const ecs::World& world, world::WorldPoint viewCentre) { timeData = adapters::getTimeData(world, viewCentre); }
 
 	[[nodiscard]] const TimeData& data() const { return timeData; }
 

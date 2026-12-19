@@ -84,9 +84,9 @@ namespace worldview {
 	}
 
 	GroundHexOrigin groundHexOrigin(const world::WorldGrid& grid, world::ChunkCoordinate chunk) {
-		const std::int32_t column = grid.wraps() ? static_cast<std::int32_t>(floorModulo(chunk.x, grid.columnsAround())) : chunk.x;
+		const std::int32_t column = grid.wraps() ? static_cast<std::int32_t>(floorModulo(chunk.column(), grid.columnsAround())) : chunk.column();
 		return {
-			.cell = {kGroundHexColumns * column - kGroundHexRows / 2 * chunk.y, kGroundHexRows * chunk.y},
+			.cell = {kGroundHexColumns * column - kGroundHexRows / 2 * chunk.row(), kGroundHexRows * chunk.row()},
 			.columnsAround = grid.wraps() ? kGroundHexColumns * grid.columnsAround() : 0,
 		};
 	}

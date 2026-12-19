@@ -6,13 +6,13 @@
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/coordinates/WorldPoint.h"
 
-#include <cedar/graphics/Rect.h>
 #include <cedar/math/Types.h>
+
+#include <glm/vec2.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <utility>
 
 namespace world {
 
@@ -21,6 +21,12 @@ inline constexpr std::array<float, 13> kZoomLevels = {
 	0.25F, 0.5F, 0.75F, 1.0F, 1.5F, 2.0F, 3.0F, 4.0F, 6.0F, 8.0F, 10.0F, 15.0F, 20.0F
 };
 inline constexpr size_t kDefaultZoomIndex = 6;  // 3.0x (displays as 100%)
+
+/// The ground on the screen: its low corner (the screen's top left) and its size in metres east and south.
+struct VisibleArea {
+	WorldPoint low;
+	glm::dvec2 sizeMeters{0.0};
+};
 
 /// Camera for 2D world view with panning support.
 class WorldCamera {
@@ -93,15 +99,8 @@ class WorldCamera {
 		return worldDistance * pixelsPerMeter * m_zoom;
 	}
 
-	// The play frame's float forms (docs/technical/world-coordinates.md 13), for the readers that have not moved to
-	// points: the renderers (step 7), the tools' drawing (step 10), the dev views (step 9), the chunk manager, and the
-	// visibility system (step 14). They go at step 16.
-
-	void setPosition(WorldPosition pos);
-	[[nodiscard]] WorldPosition position() const;
-	[[nodiscard]] cedar::Rect getVisibleRect(int viewportWidth, int viewportHeight, float pixelsPerMeter) const;
-	[[nodiscard]] std::pair<WorldPosition, WorldPosition> getVisibleCorners(int viewportWidth, int viewportHeight, float pixelsPerMeter) const;
-	[[nodiscard]] cedar::Vec2 worldToScreen(float worldX, float worldY, int viewportWidth, int viewportHeight, float pixelsPerMeter) const;
+	/// The ground the screen shows.
+	[[nodiscard]] VisibleArea visibleArea(int viewportWidth, int viewportHeight, float pixelsPerMeter) const;
 
   private:
 	WorldPoint m_center;

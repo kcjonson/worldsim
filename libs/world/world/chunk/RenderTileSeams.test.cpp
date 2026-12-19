@@ -36,7 +36,7 @@ namespace {
 			ChunkMap			   out;
 			for (int32_t y = 0; y <= 1; ++y) {
 				for (int32_t x = 0; x <= 1; ++x) {
-					auto chunk = std::make_unique<Chunk>(ChunkCoordinate{x, y}, sampler.sampleChunk({x, y}), sampler.getWorldSeed());
+					auto chunk = std::make_unique<Chunk>(ChunkCoordinate{Sheet::Main, x, y}, sampler.sampleChunk({Sheet::Main, x, y}), sampler.getWorldSeed());
 					chunk->generate();
 					out[{x, y}] = std::move(chunk);
 				}

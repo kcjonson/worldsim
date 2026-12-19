@@ -116,7 +116,7 @@ inline const RealRiverWorld& realRiverWorld() {
 		out.worldSeed = sampler.getWorldSeed();
 		for (int32_t y = -1; y <= 0; ++y) {
 			for (int32_t x = -1; x <= 1; ++x) {
-				auto chunk = std::make_unique<Chunk>(ChunkCoordinate{x, y}, sampler.sampleChunk({x, y}), sampler.getWorldSeed());
+				auto chunk = std::make_unique<Chunk>(ChunkCoordinate{Sheet::Main, x, y}, sampler.sampleChunk({Sheet::Main, x, y}), sampler.getWorldSeed());
 				chunk->generate();
 				out.chunks[{x, y}] = std::move(chunk);
 			}

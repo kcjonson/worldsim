@@ -1124,7 +1124,7 @@ namespace {
 			// Every mover holds the chunks within its own range, so panning away never unloads them.
 			anchors.clear();
 			ecsWorld->getSystem<ecs::NavigationSystem>().appendAnchors(anchors);
-			m_chunkManager->update(m_camera->position(), anchors);
+			m_chunkManager->update(m_camera->center(), anchors);
 
 			// Process newly loaded chunks for entity placement
 			processNewChunks();
@@ -1963,7 +1963,7 @@ namespace {
 			for (const auto& coord : toUnload) {
 				m_placementExecutor->unloadChunk(coord);
 				m_processedChunks.erase(coord);
-				LOG_DEBUG(Game, "Unloaded placement data for chunk (%d, %d)", coord.x, coord.y);
+				LOG_DEBUG(Game, "Unloaded placement data for chunk (%d, %d)", coord.column(), coord.row());
 			}
 		}
 

@@ -6047,7 +6047,7 @@ namespace ecs::test {
 		Trace base;
 		{
 			SCOPED_TRACE("landing-laid sheet, by the landing");
-			base = runScenario({3, 2});
+			base = runScenario({world::Sheet::Main, 3, 2});
 		}
 		// The scenario did what it is here for: the eater went to the nearer of the tied bushes and ate, the gatherer
 		// went to a bush of its own and took from it.
@@ -6065,12 +6065,12 @@ namespace ecs::test {
 			EXPECT_EQ(shifted.gathererTargets, base.gathererTargets);
 			EXPECT_EQ(shifted.bits, base.bits);
 		};
-		expectSame("landing-laid sheet, a few chunks over", {8, -2});
-		expectSame("landing-laid sheet, 3,000 km east and 1,000 km south", {6003, -1998});
+		expectSame("landing-laid sheet, a few chunks over", {world::Sheet::Main, 8, -2});
+		expectSame("landing-laid sheet, 3,000 km east and 1,000 km south", {world::Sheet::Main, 6003, -1998});
 
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
-		expectSame("small wrapping sheet", {5, 3});
-		expectSame("small wrapping sheet, astride the seam meridian", {0, -2});
+		expectSame("small wrapping sheet", {world::Sheet::Main, 5, 3});
+		expectSame("small wrapping sheet, astride the seam meridian", {world::Sheet::Main, 0, -2});
 	}
 
 } // namespace ecs::test

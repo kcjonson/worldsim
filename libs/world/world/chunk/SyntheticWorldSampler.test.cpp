@@ -3,6 +3,8 @@
 #include "world/chunk/Chunk.h"
 #include "world/chunk/ChunkManager.h"
 #include "world/chunk/TerrainPolygonBuilder.h"
+#include "world/coordinates/WorldGrid.h"
+#include "world/coordinates/WorldPoint.h"
 
 #include <gtest/gtest.h>
 
@@ -17,7 +19,8 @@ namespace world {
 		std::unique_ptr<ChunkManager> loadOriginChunk(SyntheticMap map) {
 			auto chunks = std::make_unique<ChunkManager>(std::make_unique<SyntheticWorldSampler>(kSeed, std::move(map)));
 			chunks->setLoadRadius(0);
-			chunks->update({0.0F, 0.0F});
+			const WorldGrid::Scope grid{WorldGrid::landingLaid()};
+			chunks->update(WorldPoint{});
 			chunks->finishPendingGeneration();
 			return chunks;
 		}
@@ -25,7 +28,7 @@ namespace world {
 
 	TEST(SyntheticWorldSamplerTest, WithoutAPondTheMapIsDryLevelGround) {
 		const auto	 chunks = loadOriginChunk({});
-		const Chunk* chunk = chunks->getChunk({0, 0});
+		const Chunk* chunk = chunks->getChunk({Sheet::Main, 0, 0});
 		ASSERT_NE(chunk, nullptr);
 		EXPECT_TRUE(chunk->terrainPolygons().rings.empty()) << "no water ring anywhere";
 		EXPECT_TRUE(chunk->terrainPolygons().shorePoints.empty());
@@ -45,7 +48,7 @@ namespace world {
 	TEST(SyntheticWorldSamplerTest, PondShorePointsFollowTheBlobRim) {
 		const worldgen::PondNetwork2D::Pond pond{.cx = 200.0, .cy = 200.0, .radius = 15.0F, .phaseA = 0.0F, .phaseB = 0.0F, .depth = 120};
 		const auto							chunks = loadOriginChunk({.pond = pond});
-		const Chunk*						chunk = chunks->getChunk({0, 0});
+		const Chunk*						chunk = chunks->getChunk({Sheet::Main, 0, 0});
 		ASSERT_NE(chunk, nullptr);
 
 		const auto& shorePoints = chunk->terrainPolygons().shorePoints;
@@ -64,11 +67,11 @@ namespace world {
 	TEST(SyntheticWorldSamplerTest, PondIsGatheredWithinTheWorldSamplerMargin) {
 		const worldgen::PondNetwork2D::Pond pond{.cx = 60.0, .cy = 0.0, .radius = 15.0F, .depth = 120};
 		const SyntheticWorldSampler			sampler(kSeed, {.pond = pond});
-		EXPECT_EQ(sampler.sampleChunk({0, 0}).pondBlobs.size(), 1U);
-		EXPECT_EQ(sampler.sampleChunk({0, -1}).pondBlobs.size(), 1U) << "the pond straddles y = 0";
-		EXPECT_EQ(sampler.sampleChunk({-1, 0}).pondBlobs.size(), 1U) << "60 m off its square, inside the margin";
-		EXPECT_TRUE(sampler.sampleChunk({-2, 0}).pondBlobs.empty()) << "572 m off its square";
-		EXPECT_TRUE(sampler.sampleChunk({3, 3}).pondBlobs.empty());
+		EXPECT_EQ(sampler.sampleChunk({Sheet::Main, 0, 0}).pondBlobs.size(), 1U);
+		EXPECT_EQ(sampler.sampleChunk({Sheet::Main, 0, -1}).pondBlobs.size(), 1U) << "the pond straddles y = 0";
+		EXPECT_EQ(sampler.sampleChunk({Sheet::Main, -1, 0}).pondBlobs.size(), 1U) << "60 m off its square, inside the margin";
+		EXPECT_TRUE(sampler.sampleChunk({Sheet::Main, -2, 0}).pondBlobs.empty()) << "572 m off its square";
+		EXPECT_TRUE(sampler.sampleChunk({Sheet::Main, 3, 3}).pondBlobs.empty());
 	}
 
 } // namespace world

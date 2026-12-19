@@ -35,9 +35,9 @@ namespace world {
 		const worldgen::PondNetwork2D::Pond pond{.cx = 200.0, .cy = 200.0, .radius = 15.0F, .phaseA = 0.0F, .phaseB = 0.0F, .depth = 120};
 		ChunkManager						chunks(std::make_unique<SyntheticWorldSampler>(7U, SyntheticMap{.pond = pond}));
 		chunks.setLoadRadius(0);
-		chunks.update({200.0F, 200.0F});
+		chunks.update(world::WorldPoint{} + glm::vec2(200.0F, 200.0F));
 		chunks.finishPendingGeneration();
-		const Chunk* chunk = chunks.getChunk({0, 0});
+		const Chunk* chunk = chunks.getChunk({Sheet::Main, 0, 0});
 		ASSERT_NE(chunk, nullptr);
 		ASSERT_TRUE(chunk->isReady());
 

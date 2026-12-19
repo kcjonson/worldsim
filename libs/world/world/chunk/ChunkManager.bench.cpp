@@ -17,6 +17,8 @@
 #include "world/chunk/LakeShoreTestWorld.h"
 #include "world/chunk/MockWorldSampler.h"
 #include "world/chunk/RiverTestWorld.h"
+#include "world/coordinates/WorldGrid.h"
+#include "world/coordinates/WorldPoint.h"
 
 #include <benchmark/benchmark.h>
 
@@ -28,10 +30,9 @@ namespace {
 
 	using world::ChunkAnchor;
 	using world::ChunkManager;
-	using world::WorldPosition;
 
 	constexpr uint64_t kSeed = 424242;
-	const WorldPosition kColony{256.0F, 256.0F};
+	constexpr glm::vec2 kColony{256.0F, 256.0F};
 
 	/// Deterministic [0, 1) sequence so every run times the same anchors.
 	float unitRandom(uint32_t& state) {
@@ -47,7 +48,7 @@ namespace {
 		std::vector<ChunkAnchor> anchors;
 		for (int64_t i = 0; i < count; ++i) {
 			anchors.push_back(
-				{WorldPosition(kColony.x - 40.0F + 80.0F * unitRandom(state), kColony.y - 40.0F + 80.0F * unitRandom(state)), kColonistRange}
+				{world::WorldPoint{} + glm::vec2(kColony.x - 40.0F + 80.0F * unitRandom(state), kColony.y - 40.0F + 80.0F * unitRandom(state)), kColonistRange}
 			);
 		}
 		return anchors;
@@ -57,22 +58,23 @@ namespace {
 		uint32_t				 state = 2;
 		std::vector<ChunkAnchor> anchors;
 		for (int64_t i = 0; i < count; ++i) {
-			anchors.push_back({WorldPosition(-512.0F + 1536.0F * unitRandom(state), -512.0F + 1536.0F * unitRandom(state)), kColonistRange});
+			anchors.push_back({world::WorldPoint{} + glm::vec2(-512.0F + 1536.0F * unitRandom(state), -512.0F + 1536.0F * unitRandom(state)), kColonistRange});
 		}
 		return anchors;
 	}
 
 	void runSteadyUpdate(benchmark::State& state, const std::vector<ChunkAnchor>& anchors) {
-		ChunkManager manager(std::make_unique<world::MockWorldSampler>(kSeed));
+		const world::WorldPoint colony = world::WorldPoint{} + kColony;
+		ChunkManager			manager(std::make_unique<world::MockWorldSampler>(kSeed));
 		manager.setLoadRadius(1);
 		manager.setUnloadRadius(2);
-		manager.update(kColony, anchors);
+		manager.update(colony, anchors);
 		manager.finishPendingGeneration();
-		manager.update(kColony, anchors);
+		manager.update(colony, anchors);
 		const size_t chunks = manager.loadedChunkCount();
 
 		for (auto _ : state) {
-			manager.update(kColony, anchors);
+			manager.update(colony, anchors);
 		}
 
 		if (manager.loadedChunkCount() != chunks) {
@@ -82,10 +84,12 @@ namespace {
 	}
 
 	void BM_ChunkManagerUpdate_Clustered(benchmark::State& state) {
+		const world::WorldGrid::Scope grid{world::WorldGrid::landingLaid()};
 		runSteadyUpdate(state, clusteredAnchors(state.range(0)));
 	}
 
 	void BM_ChunkManagerUpdate_Scattered(benchmark::State& state) {
+		const world::WorldGrid::Scope grid{world::WorldGrid::landingLaid()};
 		runSteadyUpdate(state, scatteredAnchors(state.range(0)));
 	}
 
@@ -129,7 +133,7 @@ namespace {
 
 	void BM_ChunkMemory_AllLand(benchmark::State& state) {
 		const world::MockWorldSampler sampler(kSeed);
-		const world::ChunkCoordinate  coord{0, 0};
+		const world::ChunkCoordinate  coord{world::Sheet::Main, 0, 0};
 		runChunkMemory(state, coord, sampler.sampleChunk(coord), kSeed);
 	}
 
@@ -138,7 +142,7 @@ namespace {
 	}
 
 	void BM_ChunkMemory_RiverSource(benchmark::State& state) {
-		const world::ChunkCoordinate				coord{0, 0};
+		const world::ChunkCoordinate				coord{world::Sheet::Main, 0, 0};
 		const world::river_test::CarvedRiverWorld	riverWorld = world::river_test::makeCarvedRiverWorld();
 		const world::GeneratedWorldSampler			sampler(riverWorld.world, riverWorld.landingLat, riverWorld.landingLon);
 		runChunkMemory(state, coord, sampler.sampleChunk(coord), sampler.getWorldSeed());

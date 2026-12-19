@@ -101,18 +101,16 @@ TEST_F(LandingLaidCameraTest, ScreenToWorldAndBackRoundTrip) {
 	EXPECT_NEAR(back.y, 100.0F, 1e-3F);
 }
 
-TEST_F(LandingLaidCameraTest, ThePlayFrameFormsAgreeWithThePointForms) {
+TEST_F(LandingLaidCameraTest, TheVisibleAreaRunsFromTheTopLeftPixel) {
 	WorldCamera camera;
-	camera.setPosition({300.0F, -75.5F});
-	EXPECT_EQ(camera.center(), at(300.0, -75.5));
-	EXPECT_EQ(camera.position(), (WorldPosition{300.0F, -75.5F}));
-	EXPECT_EQ(camera.currentChunk(), ChunkCoordinate(0, -1));
-	const WorldPoint  under = camera.screenToWorld(200.0F, 500.0F, kViewportWidth, kViewportHeight, kPixelsPerMeter);
-	const glm::vec2	  meters = offset(WorldPoint{}, under);
-	const cedar::Vec2 fromPoint = camera.worldToScreen(under, kViewportWidth, kViewportHeight, kPixelsPerMeter);
-	const cedar::Vec2 fromFloats = camera.worldToScreen(meters.x, meters.y, kViewportWidth, kViewportHeight, kPixelsPerMeter);
-	EXPECT_NEAR(fromPoint.x, fromFloats.x, 1e-3F);
-	EXPECT_NEAR(fromPoint.y, fromFloats.y, 1e-3F);
+	camera.setCenter(at(300.0, -75.5));
+	camera.setZoom(2.0F);
+	EXPECT_EQ(camera.currentChunk(), ChunkCoordinate(Sheet::Main, 0, -1));
+	// 16 px a metre: 80 m by 45 m, centred on the camera.
+	const VisibleArea visible = camera.visibleArea(kViewportWidth, kViewportHeight, kPixelsPerMeter);
+	EXPECT_EQ(visible.low, camera.screenToWorld(0.0F, 0.0F, kViewportWidth, kViewportHeight, kPixelsPerMeter));
+	EXPECT_EQ(visible.low, at(260.0, -98.0));
+	EXPECT_EQ(visible.sizeMeters, glm::dvec2(80.0, 45.0));
 }
 
 // Rule 1: the same pan, zoom, and pointer sequence gives the same offsets wherever it runs.
@@ -124,11 +122,11 @@ TEST_F(LandingLaidCameraTest, PanZoomAndPointerAreTheSameThousandsOfKilometresAw
 }
 
 TEST_F(SmallSheetCameraTest, PanZoomAndPointerAreTheSameAcrossTheWrap) {
-	const WorldPoint nearZero = test::origin(ChunkCoordinate(40, 3)) + glm::dvec2(37.125, 100.0);
+	const WorldPoint nearZero = test::origin(ChunkCoordinate(Sheet::Main, 40, 3)) + glm::dvec2(37.125, 100.0);
 	// Two metres short of the seam meridian, so the pan east carries the centre and the pointer across it.
-	const WorldPoint nearSeam = test::origin(ChunkCoordinate(test::kSmallSheetColumns - 1, 3)) + glm::dvec2(510.0, 100.0);
+	const WorldPoint nearSeam = test::origin(ChunkCoordinate(Sheet::Main, test::kSmallSheetColumns - 1, 3)) + glm::dvec2(510.0, 100.0);
 	const Session	 home = runSession(nearZero);
 	const Session	 seam = runSession(nearSeam);
 	expectSameOffsets(home, seam);
-	EXPECT_EQ(seam.endChunk.x, 0) << "the centre crossed the seam meridian into column 0";
+	EXPECT_EQ(seam.endChunk.column(), 0) << "the centre crossed the seam meridian into column 0";
 }

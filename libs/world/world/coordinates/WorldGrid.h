@@ -95,6 +95,9 @@ namespace world {
 		std::vector<ChunkCoordinate>   chunksNear(WorldPoint point, float radiusMeters) const;
 		std::vector<ChunkCoordinate>   chunksCovering(const PointRing& ring) const;
 		WorldCell					   cell(WorldPoint point, CellSize cellSize) const;
+		// The larger of the column and row steps between two chunks, the columns counted the short way round on a
+		// sheet that wraps. Chunks on different sheets are as far apart as an int32 holds.
+		std::int32_t chebyshevDistance(ChunkCoordinate from, ChunkCoordinate to) const;
 		std::vector<WorldCell>		   cellsNear(WorldPoint point, float radiusMeters, CellSize cellSize) const;
 
 		// The cells and chunks a box touches, edges included: a low corner and a size in metres east and north,

@@ -23,7 +23,7 @@ namespace world {
 // Corner lattice of the chunk's 3x3 neighborhood: the 4x4 grid of corner points
 // shared by this chunk and its 8 neighbors (each unit cell is one chunk width).
 // Lattice index (li, lj), li/lj in [0, kNeighborhoodLatticeSize), sits at
-// chunk-corner-grid position (coord.x - 1 + li, coord.y - 1 + lj). A neighbor
+// chunk-corner-grid position (coord.column() - 1 + li, coord.row() - 1 + lj). A neighbor
 // chunk at offset (dx, dy) in [-1, 1] reads its own 4 corners at lattice
 // (dx+1, dy+1) .. (dx+2, dy+2). See neighborCornerBiomes/neighborCornerElevations.
 inline constexpr int32_t kNeighborhoodLatticeSize = 4;
@@ -41,11 +41,10 @@ struct ChunkPlace {
 // to a few nanometres anywhere on a planet.
 [[nodiscard]] inline glm::dvec2 sheetMeters(const ChunkPlace& place) {
     const auto size = static_cast<double>(kChunkSize);
-    return {static_cast<double>(place.chunk.x) * size + place.eastMeters, static_cast<double>(place.chunk.y) * size + place.northMeters};
+    return {static_cast<double>(place.chunk.column()) * size + place.eastMeters, static_cast<double>(place.chunk.row()) * size + place.northMeters};
 }
 
-// A chunk's four corners in ChunkCorner's order: its south-west corner, then one chunk east, one
-// chunk north, and both.
+// A chunk's four corners: its corner, then one chunk east, one chunk north, and both.
 [[nodiscard]] inline std::array<ChunkPlace, 4> chunkCornerPlaces(ChunkCoordinate coord) {
     const auto size = static_cast<double>(kChunkSize);
     return {ChunkPlace{coord, 0.0, 0.0}, ChunkPlace{coord, size, 0.0}, ChunkPlace{coord, 0.0, size}, ChunkPlace{coord, size, size}};
@@ -79,9 +78,9 @@ struct ChunkSampleResult {
     std::array<BiomeWeights, kNeighborhoodLatticeSize * kNeighborhoodLatticeSize> neighborhoodCornerBiomes{};
     std::array<float, kNeighborhoodLatticeSize * kNeighborhoodLatticeSize>        neighborhoodCornerElevations{};
 
-    // The 4 corners (NW, NE, SW, SE, matching ChunkCorner's order) of the neighbor
-    // chunk at offset (dx, dy) from this one, dx/dy in [-1, 1], as that neighbor's
-    // own ChunkCoordinate::corner() samples would read.
+    // The 4 corners (in chunkCornerPlaces' order) of the neighbor chunk at offset
+    // (dx, dy) from this one, dx/dy in [-1, 1], as that neighbor's own corner samples
+    // would read.
     [[nodiscard]] std::array<BiomeWeights, 4> neighborCornerBiomes(int32_t dx, int32_t dy) const {
         const int32_t li = dx + 1;
         const int32_t lj = dy + 1;
@@ -178,8 +177,8 @@ struct ChunkSampleResult {
         ChunkSampleResult out;
         out.pondBlobs = pondBlobs;
         const double reach = static_cast<double>(kApronTiles) + 1.0;
-        const double minX  = static_cast<double>(coord.x) * static_cast<double>(kChunkSize) - reach;
-        const double minY  = static_cast<double>(coord.y) * static_cast<double>(kChunkSize) - reach;
+        const double minX  = static_cast<double>(coord.column()) * static_cast<double>(kChunkSize) - reach;
+        const double minY  = static_cast<double>(coord.row()) * static_cast<double>(kChunkSize) - reach;
         const double maxX  = minX + static_cast<double>(kChunkSize) + 2.0 * reach;
         const double maxY  = minY + static_cast<double>(kChunkSize) + 2.0 * reach;
         for (const auto& s : riverSegments) {

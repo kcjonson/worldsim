@@ -34,15 +34,15 @@ namespace {
 TEST(WorldPointTest, DefaultIsTheMainSheetsZero) {
 	const WorldPoint zero;
 	EXPECT_EQ(zero.sheet(), Sheet::Main);
-	EXPECT_EQ(zero.chunk(), ChunkCoordinate(0, 0));
+	EXPECT_EQ(zero.chunk(), ChunkCoordinate(Sheet::Main, 0, 0));
 	EXPECT_EQ(zero.millimeters(), geometry::Vec2i64(0, 0));
 	EXPECT_EQ(sizeof(WorldPoint), 16U);
 }
 
 TEST_F(SmallSheetPointTest, OneEncodingPerPlaceAcrossTheWrap) {
-	const WorldPoint place(ChunkCoordinate(3, 2), glm::dvec2(1.5, 2.25));
-	const WorldPoint aroundOnce(ChunkCoordinate(3 + test::kSmallSheetColumns, 2), glm::dvec2(1.5, 2.25));
-	const WorldPoint aroundBack(ChunkCoordinate(3 - test::kSmallSheetColumns, 2), glm::dvec2(1.5, 2.25));
+	const WorldPoint place(ChunkCoordinate(Sheet::Main, 3, 2), glm::dvec2(1.5, 2.25));
+	const WorldPoint aroundOnce(ChunkCoordinate(Sheet::Main, 3 + test::kSmallSheetColumns, 2), glm::dvec2(1.5, 2.25));
+	const WorldPoint aroundBack(ChunkCoordinate(Sheet::Main, 3 - test::kSmallSheetColumns, 2), glm::dvec2(1.5, 2.25));
 	const WorldPoint byOffset = place + glm::dvec2(kSmallWidthMeters, 0.0);
 
 	EXPECT_EQ(place, aroundOnce);
@@ -50,15 +50,15 @@ TEST_F(SmallSheetPointTest, OneEncodingPerPlaceAcrossTheWrap) {
 	EXPECT_EQ(place, byOffset);
 	EXPECT_EQ(std::hash<WorldPoint>{}(place), std::hash<WorldPoint>{}(aroundOnce));
 	EXPECT_EQ(std::hash<WorldPoint>{}(place), std::hash<WorldPoint>{}(byOffset));
-	EXPECT_EQ(aroundOnce.chunk(), ChunkCoordinate(3, 2));
+	EXPECT_EQ(aroundOnce.chunk(), ChunkCoordinate(Sheet::Main, 3, 2));
 
 	const std::unordered_set<WorldPoint> places = {place, aroundOnce, aroundBack, byOffset};
 	EXPECT_EQ(places.size(), 1U);
 }
 
 TEST_F(SmallSheetPointTest, MetersInChunkAndChunkRoundTrip) {
-	const WorldPoint place(ChunkCoordinate(7, -4), glm::dvec2(100.25, 3.5));
-	EXPECT_EQ(place.chunk(), ChunkCoordinate(7, -4));
+	const WorldPoint place(ChunkCoordinate(Sheet::Main, 7, -4), glm::dvec2(100.25, 3.5));
+	EXPECT_EQ(place.chunk(), ChunkCoordinate(Sheet::Main, 7, -4));
 	EXPECT_EQ(place.metersInChunk(), glm::dvec2(100.25, 3.5));
 	EXPECT_EQ(WorldPoint(place.chunk(), place.metersInChunk()), place);
 }
@@ -120,9 +120,9 @@ TEST(WorldPointPlanetTest, LerpIsExactAtTheEndsFarApart) {
 }
 
 TEST_F(LandingLaidPointTest, ChunkIsFlooredForNegativeCoordinates) {
-	EXPECT_EQ(at(-0.5, -512.0).chunk(), ChunkCoordinate(-1, -1));
-	EXPECT_EQ(at(-512.0, -512.000000001).chunk(), ChunkCoordinate(-1, -2));
-	EXPECT_EQ(at(-1e-9, 0.0).chunk(), ChunkCoordinate(-1, 0));
+	EXPECT_EQ(at(-0.5, -512.0).chunk(), ChunkCoordinate(Sheet::Main, -1, -1));
+	EXPECT_EQ(at(-512.0, -512.000000001).chunk(), ChunkCoordinate(Sheet::Main, -1, -2));
+	EXPECT_EQ(at(-1e-9, 0.0).chunk(), ChunkCoordinate(Sheet::Main, -1, 0));
 	EXPECT_DOUBLE_EQ(at(-1e-9, 0.0).metersInChunk().x, 511.999999999);
 	EXPECT_EQ(at(-512.0, -1024.0).metersInChunk(), glm::dvec2(0.0, 0.0));
 }
@@ -147,9 +147,8 @@ TEST_F(LandingLaidPointTest, SheetRidesInTheTopBitsOfY) {
 	const WorldPoint onMain = WorldPoint::fromMillimeters(Sheet::Main, {5, -7});
 	EXPECT_EQ(onCap.sheet(), Sheet::North);
 	EXPECT_EQ(onCap.millimeters(), geometry::Vec2i64(5, -7));
-	EXPECT_EQ(onCap.chunk().sheet, Sheet::North);
-	ChunkCoordinate capChunk(0, -1);
-	capChunk.sheet = Sheet::North;
+	EXPECT_EQ(onCap.chunk().sheet(), Sheet::North);
+	const ChunkCoordinate capChunk(Sheet::North, 0, -1);
 	EXPECT_EQ(onCap.chunk(), capChunk);
 	EXPECT_NE(onMain.chunk(), capChunk);
 	EXPECT_NE(onCap, onMain);

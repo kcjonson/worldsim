@@ -40,9 +40,9 @@ using namespace world;
 namespace {
 
 	constexpr uint64_t		  kSeed = 0x5EEDF00DULL;
-	const ChunkCoordinate kChunk{136, 2};			// tile origin (69632, 1024)
-	const ChunkCoordinate kNegativeChunk{-137, -3}; // tile origin (-70144, -1536)
-	const ChunkCoordinate kChunkBelowZero{-1, -1};	// tile origin (-512, -512)
+	const ChunkCoordinate kChunk{Sheet::Main, 136, 2};			// tile origin (69632, 1024)
+	const ChunkCoordinate kNegativeChunk{Sheet::Main, -137, -3}; // tile origin (-70144, -1536)
+	const ChunkCoordinate kChunkBelowZero{Sheet::Main, -1, -1};	// tile origin (-512, -512)
 	constexpr int			  kPixels = 256;  // per side of each rendered region
 	constexpr float			  kStepM  = 0.125F;
 
@@ -90,8 +90,8 @@ namespace {
 		constexpr int32_t kSurfaceMargin = kRenderSurfaceReachTiles;
 		constexpr int32_t kPaintSide	 = kChunkSize + 2 * kPaintMargin;
 		constexpr int32_t kSurfaceSide	 = kChunkSize + 2 * kSurfaceMargin;
-		const int64_t	  originX		 = static_cast<int64_t>(chunk.x) * kChunkSize - kSurfaceMargin;
-		const int64_t	  originY		 = static_cast<int64_t>(chunk.y) * kChunkSize - kSurfaceMargin;
+		const int64_t	  originX		 = static_cast<int64_t>(chunk.column()) * kChunkSize - kSurfaceMargin;
+		const int64_t	  originY		 = static_cast<int64_t>(chunk.row()) * kChunkSize - kSurfaceMargin;
 		std::vector<uint8_t> surfaces(static_cast<size_t>(kSurfaceSide) * kSurfaceSide);
 		for (int32_t y = 0; y < kSurfaceSide; ++y) {
 			for (int32_t x = 0; x < kSurfaceSide; ++x) {
@@ -332,7 +332,7 @@ void main() {
 			const auto	  tileX	 = static_cast<int64_t>(std::floor(localX));
 			const auto	  tileY	 = static_cast<int64_t>(std::floor(localY));
 			const TilePoint p{
-				tileOrigin(region.chunk.x) + tileX, tileOrigin(region.chunk.y) + tileY, localX - static_cast<float>(tileX), localY - static_cast<float>(tileY)
+				tileOrigin(region.chunk.column()) + tileX, tileOrigin(region.chunk.row()) + tileY, localX - static_cast<float>(tileX), localY - static_cast<float>(tileY)
 			};
 			return evaluateSurfaceField(chunkRenderTiles(region.chunk, find(region.chunk)->tiles), p, params);
 		}

@@ -52,7 +52,7 @@ namespace world_sim::testing {
 			auto manager = std::make_unique<world::ChunkManager>(std::make_unique<CreekSampler>());
 			manager->setLoadRadius(2);
 			manager->setUnloadRadius(4);
-			manager->update({0.0F, 0.0F});
+			manager->update(ecs::playFramePoint(glm::vec2(0.0F, 0.0F)));
 			manager->finishPendingGeneration();
 			return manager;
 		}();

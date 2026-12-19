@@ -18,18 +18,19 @@ namespace ecs {
 	// mesh limit over it then need not wait for placement. `lo` and `hi` bound the chunks, for
 	// a fixture whose region lies beyond the usual one.
 	inline void placeNothingElsewhere(assets::PlacementExecutor& executor, std::unordered_set<world::ChunkCoordinate>* processed,
-									  world::ChunkCoordinate lo = {-kFixtureChunkReach, -kFixtureChunkReach},
-									  world::ChunkCoordinate hi = {kFixtureChunkReach, kFixtureChunkReach}) {
-		for (std::int32_t cy = lo.y; cy <= hi.y; ++cy) {
-			for (std::int32_t cx = lo.x; cx <= hi.x; ++cx) {
-				if (executor.getChunkIndex({cx, cy}) != nullptr) {
+									  world::ChunkCoordinate lo = {world::Sheet::Main, -kFixtureChunkReach, -kFixtureChunkReach},
+									  world::ChunkCoordinate hi = {world::Sheet::Main, kFixtureChunkReach, kFixtureChunkReach}) {
+		for (std::int32_t row = lo.row(); row <= hi.row(); ++row) {
+			for (std::int32_t column = lo.column(); column <= hi.column(); ++column) {
+				const world::ChunkCoordinate chunk(world::Sheet::Main, column, row);
+				if (executor.getChunkIndex(chunk) != nullptr) {
 					continue;
 				}
 				assets::AsyncChunkPlacementResult empty;
-				empty.coord = {cx, cy};
+				empty.coord = chunk;
 				executor.storeChunkResult(std::move(empty));
 				if (processed != nullptr) {
-					processed->insert({cx, cy});
+					processed->insert(chunk);
 				}
 			}
 		}

@@ -30,6 +30,7 @@
 #include <assets/placement/PlacementExecutor.h>
 #include <assets/placement/SpatialIndex.h>
 #include <construction/ConstructionWorld.h>
+#include <vision/SightPoints.h>
 
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/chunk/ChunkManager.h>
@@ -103,7 +104,7 @@ namespace ecs {
 			const world::test::TestPoints at{world::test::origin(originChunk)};
 			const auto					  point = [&](glm::vec2 meters) { return at(meters.x, meters.y); };
 			const glm::vec2				  playOrigin = playFrameMeters(at(0.0, 0.0));
-			const world::ChunkCoordinate  playChunk = world::worldToChunk({playOrigin.x, playOrigin.y});
+			const world::ChunkCoordinate  playChunk = vision::chunkOf(ecs::playFramePoint(playOrigin));
 
 			// The tree, placed in its play-frame chunk, and the nav mesh round it, in a world of nav's own.
 			assets::AssetRegistry&	   registry = assets::AssetRegistry::Get();
@@ -116,15 +117,15 @@ namespace ecs {
 				tree.point = playFramePoint(treeAt);
 				index.insert(tree);
 				assets::AsyncChunkPlacementResult result;
-				result.coord = world::worldToChunk({treeAt.x, treeAt.y});
+				result.coord = vision::chunkOf(ecs::playFramePoint(treeAt));
 				result.spatialIndex = std::move(index);
 				executor.storeChunkResult(std::move(result));
 			}
-			placeNothingElsewhere(executor, nullptr, {playChunk.x - 2, playChunk.y - 2}, {playChunk.x + 2, playChunk.y + 2});
+			placeNothingElsewhere(executor, nullptr, {world::Sheet::Main, playChunk.column() - 2, playChunk.row() - 2}, {world::Sheet::Main, playChunk.column() + 2, playChunk.row() + 2});
 			world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(7, world::SyntheticMap{}));
 			chunks.setLoadRadius(1);
 			chunks.setUnloadRadius(2);
-			chunks.update({treeAt.x, treeAt.y});
+			chunks.update(ecs::playFramePoint(glm::vec2(treeAt.x, treeAt.y)));
 			chunks.finishPendingGeneration();
 
 			World navWorld;
@@ -240,7 +241,7 @@ namespace ecs {
 		{
 			// The landing-laid sheet the sim tests run on.
 			SCOPED_TRACE("landing-laid sheet, by the landing");
-			base = runScenario({3, 2});
+			base = runScenario({world::Sheet::Main, 3, 2});
 		}
 
 		// The scenario did what it is here for: the passers kept their radii apart, the wall's free end and the
@@ -271,15 +272,15 @@ namespace ecs {
 			EXPECT_EQ(shifted.bits, base.bits);
 			EXPECT_EQ(shifted.route, base.route);
 		};
-		expectSame("landing-laid sheet, a few chunks over", {8, -2});
-		expectSame("landing-laid sheet, 3,000 km east and 1,000 km south", {6003, -1998});
+		expectSame("landing-laid sheet, a few chunks over", {world::Sheet::Main, 8, -2});
+		expectSame("landing-laid sheet, 3,000 km east and 1,000 km south", {world::Sheet::Main, 6003, -1998});
 
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
-		expectSame("small wrapping sheet", {5, 3});
-		expectSame("small wrapping sheet, astride the seam meridian", {0, -2});
+		expectSame("small wrapping sheet", {world::Sheet::Main, 5, 3});
+		expectSame("small wrapping sheet, astride the seam meridian", {world::Sheet::Main, 0, -2});
 		// The tree in the last column, which the play frame numbers -1: placement files it there, the grid's sweeps
 		// ask for it by its wrapped column.
-		expectSame("small wrapping sheet, the tree west of the seam", {world::test::kSmallSheetColumns - 1, -2});
+		expectSame("small wrapping sheet, the tree west of the seam", {world::Sheet::Main, world::test::kSmallSheetColumns - 1, -2});
 	}
 
 } // namespace ecs

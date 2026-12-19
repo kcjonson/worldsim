@@ -136,8 +136,8 @@ namespace assets {
 		LOG_DEBUG(
 			Engine,
 			"PlacementExecutor: chunk (%d, %d) - %zu entities",
-			context.coord.x,
-			context.coord.y,
+			context.coord.column(),
+			context.coord.row(),
 			result.entitiesPlaced
 		);
 		return result;
@@ -338,8 +338,8 @@ namespace assets {
 				float effectiveChance = bp->spawnChance;
 				if (bp->distribution == Distribution::Spaced) {
 					if (sheetGrove) {
-						const int64_t tileX = (static_cast<int64_t>(context.coord.x) * world::kChunkSize + localX) * world::nanometers::kPerMeter;
-						const int64_t tileY = (static_cast<int64_t>(context.coord.y) * world::kChunkSize + localY) * world::nanometers::kPerMeter;
+						const int64_t tileX = (static_cast<int64_t>(context.coord.column()) * world::kChunkSize + localX) * world::nanometers::kPerMeter;
+						const int64_t tileY = (static_cast<int64_t>(context.coord.row()) * world::kChunkSize + localY) * world::nanometers::kPerMeter;
 						groveG = sheetGrove->groveValue(tileX, tileY);
 						effectiveChance *= sheetGrove->spawnScale(groveG, tileX, tileY);
 					} else {
@@ -638,8 +638,8 @@ namespace assets {
 
 		// Create deterministic RNG from chunk coordinate and world seed
 		uint64_t chunkSeed = context.worldSeed;
-		chunkSeed ^= static_cast<uint64_t>(context.coord.x) * 0x9E3779B97F4A7C15ULL;
-		chunkSeed ^= static_cast<uint64_t>(context.coord.y) * 0x6C62272E07BB0143ULL;
+		chunkSeed ^= static_cast<uint64_t>(context.coord.column()) * 0x9E3779B97F4A7C15ULL;
+		chunkSeed ^= static_cast<uint64_t>(context.coord.row()) * 0x6C62272E07BB0143ULL;
 		std::mt19937 rng(static_cast<uint32_t>(chunkSeed));
 
 		// Process entity types in dependency order
@@ -685,8 +685,8 @@ namespace assets {
 	void PlacementExecutor::storeChunkResult(AsyncChunkPlacementResult&& result) {
 		// Pools are rolled from the world seed and chunk coordinates, so a chunk's first load gives each the same count
 		uint64_t chunkSeed = result.worldSeed;
-		chunkSeed ^= static_cast<uint64_t>(result.coord.x) * 0x9E3779B97F4A7C15ULL;
-		chunkSeed ^= static_cast<uint64_t>(result.coord.y) * 0x6C62272E07BB0143ULL;
+		chunkSeed ^= static_cast<uint64_t>(result.coord.column()) * 0x9E3779B97F4A7C15ULL;
+		chunkSeed ^= static_cast<uint64_t>(result.coord.row()) * 0x6C62272E07BB0143ULL;
 		std::mt19937 rng(static_cast<uint32_t>(chunkSeed));
 
 		for (const auto& entity : result.entities) {
@@ -736,7 +736,7 @@ namespace assets {
 		const world::ChunkCoordinate filed = filedChunk(coord);
 		auto						 it = m_chunkIndices.find(filed);
 		if (it == m_chunkIndices.end()) {
-			LOG_WARNING(Engine, "PlacementExecutor::removeEntity: Chunk (%d, %d) not found", coord.x, coord.y);
+			LOG_WARNING(Engine, "PlacementExecutor::removeEntity: Chunk (%d, %d) not found", coord.column(), coord.row());
 			return false;
 		}
 
@@ -766,8 +766,8 @@ namespace assets {
 			defName.c_str(),
 			static_cast<long long>(stored.millimeters().x),
 			static_cast<long long>(stored.millimeters().y),
-			coord.x,
-			coord.y
+			coord.column(),
+			coord.row()
 		);
 		return true;
 	}

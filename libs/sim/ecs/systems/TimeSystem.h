@@ -11,7 +11,7 @@
 #include "../ClockTime.h"
 #include "../ISystem.h"
 
-#include <world/chunk/ChunkCoordinate.h>
+#include <world/coordinates/WorldPoint.h>
 #include <world/planet/PlanetLocator.h>
 #include <worldgen/data/LatLon.h>
 #include <worldgen/orbit/PlanetClock.h>
@@ -79,11 +79,11 @@ class TimeSystem : public ISystem {
 	[[nodiscard]] const worldgen::PlanetOrbit& planetOrbit() const { return *orbit; }
 
 	// --- The sun at a place ---
-	[[nodiscard]] worldgen::LatLon latLonAt(world::WorldPosition position) const { return locator.latLonAt(position); }
-	[[nodiscard]] worldgen::SunState sunAt(world::WorldPosition position) const;
-	/// Hours since the local mean midnight at `position`, past 24 on a day longer than 24 hours. On a planet whose
+	[[nodiscard]] worldgen::LatLon latLonAt(world::WorldPoint point) const { return locator.latLonAt(point); }
+	[[nodiscard]] worldgen::SunState sunAt(world::WorldPoint point) const;
+	/// Hours since the local mean midnight at `point`, past 24 on a day longer than 24 hours. On a planet whose
 	/// sun stands still there is no local midnight, and it is the clock's hours since landing day's 00:00.
-	[[nodiscard]] double localHoursAt(world::WorldPosition position) const;
+	[[nodiscard]] double localHoursAt(world::WorldPoint point) const;
 
 	/// Game seconds since the colony started: every frame's deltaTime * gameTimeScale(), the time actions,
 	/// needs and timers run on, plus any skipTime or advanceToClock. Stops while paused and never goes back. It

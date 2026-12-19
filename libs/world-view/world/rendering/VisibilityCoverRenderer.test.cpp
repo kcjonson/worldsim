@@ -72,7 +72,7 @@ namespace {
 			cedar::Primitives::setViewport(kViewportWidth, kViewportHeight);
 			vision.setUpdateInterval(1);
 			visibility.revealLanding(ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 150.0F);
-			camera.setPosition({0.0F, 0.0F});
+			camera.setCenter(ecs::playFramePoint(glm::vec2(0.0F, 0.0F)));
 		}
 
 		void TearDown() override {
@@ -396,7 +396,7 @@ TEST_F(VisibilityCoverTest, ThePendingCutRedoneWhereItChangedIsTheWholeCut) {
 	for (int index = 0; index < 3; ++index) {
 		colonists.push_back(addColonist({140.0F, static_cast<float>(index) * 1.5F}));
 	}
-	camera.setPosition({150.0F, 0.0F});
+	camera.setCenter(ecs::playFramePoint(glm::vec2(150.0F, 0.0F)));
 	const auto stepAll = [&](glm::vec2 step) {
 		for (const ecs::EntityID colonist : colonists) {
 			ecs::setPosition(world, colonist, ecs::playFramePoint(ecs::playFrameMeters(world.getComponent<ecs::Location>(colonist)->point) + (step)));
@@ -456,10 +456,10 @@ TEST_F(VisibilityCoverTest, ReanchorsTheRecordWhenTheCameraGoesFar) {
 	frame();
 	ASSERT_EQ(cover->uploads(), 1U);
 	const float reanchorMeters = static_cast<float>(worldview::kSeenMeshReanchorMm) / 1000.0F;
-	camera.setPosition({reanchorMeters - 10.0F, 0.0F});
+	camera.setCenter(ecs::playFramePoint(glm::vec2(reanchorMeters - 10.0F, 0.0F)));
 	frame();
 	EXPECT_EQ(cover->uploads(), 1U) << "still within reach of the anchor";
-	camera.setPosition({reanchorMeters + 10.0F, -3.0F});
+	camera.setCenter(ecs::playFramePoint(glm::vec2(reanchorMeters + 10.0F, -3.0F)));
 	frame();
 	EXPECT_EQ(cover->uploads(), 2U);
 	EXPECT_EQ(cover->meshAnchor(), (Vec2i64{worldview::kSeenMeshReanchorMm, -vision::kSeenBoxCellMm}));
@@ -477,10 +477,10 @@ TEST_F(VisibilityCoverTest, LeavingTheViewKeepsHisPieces) {
 	}
 	ASSERT_EQ(cover->colonists().size(), 1U);
 	ASSERT_GT(cover->colonists()[0].shadows->softPieceCount(), 0U);
-	camera.setPosition({400.0F, 0.0F});
+	camera.setCenter(ecs::playFramePoint(glm::vec2(400.0F, 0.0F)));
 	frame();
 	EXPECT_EQ(cover->colonists().size(), 0U);
-	camera.setPosition({0.0F, 0.0F});
+	camera.setCenter(ecs::playFramePoint(glm::vec2(0.0F, 0.0F)));
 	frame();
 	ASSERT_EQ(cover->colonists().size(), 1U);
 	EXPECT_EQ(cover->counts().piecesBuilt, 0U);
@@ -564,16 +564,16 @@ TEST_F(VisibilityCoverTest, FiftyWalkingKeepToTheBudgetAndEveryOneIsBuilt) {
 TEST_F(VisibilityCoverTest, TheBrightShapeIsSeenAndTheSeenEdgeFadesInside) {
 	const ecs::EntityID colonist = addColonist({0.0F, 0.0F});
 	walk(colonist, {3.0F, 0.0F}, 0.05F);
-	camera.setPosition({140.0F, 0.0F});
+	camera.setCenter(ecs::playFramePoint(glm::vec2(140.0F, 0.0F)));
 	frame();
-	camera.setPosition({0.0F, 0.0F});
+	camera.setCenter(ecs::playFramePoint(glm::vec2(0.0F, 0.0F)));
 	frame();
 	ASSERT_EQ(cover->colonists().size(), 1U);
 	for (const Vec2i64& vertex : *cover->colonists()[0].bright) {
 		EXPECT_TRUE(visibility.isSeen(nav::sheetPoint(world::WorldPoint{}.sheet(), vertex)));
 	}
 
-	camera.setPosition({140.0F, 0.0F});
+	camera.setCenter(ecs::playFramePoint(glm::vec2(140.0F, 0.0F)));
 	frame();
 	std::vector<worldview::ValueTriangle> cells;
 	for (const worldview::SeenFeather::Cell* cell : cover->seenFeather().cellsInView()) {
@@ -594,7 +594,7 @@ TEST_F(VisibilityCoverTest, TheBrightShapeIsSeenAndTheSeenEdgeFadesInside) {
 // past the record holds his open leg, and with reveal on it holds everything.
 TEST_F(VisibilityCoverTest, DrawBoundHoldsWhatTheCoverLeavesShowing) {
 	const auto boundAt = [this](glm::vec2 centre) {
-		camera.setPosition({centre.x, centre.y});
+		camera.setCenter(ecs::playFramePoint(glm::vec2(centre.x, centre.y)));
 		return worldview::coverDrawBound(world, camera, kViewportWidth, kViewportHeight, kPixelsPerMeter);
 	};
 	const auto region = [](float minX, float maxX) { return assets::VisibleBounds{minX, maxX, -5.0F, 5.0F}; };
@@ -642,7 +642,7 @@ TEST_F(VisibilityCoverTest, CameraLoadsChunksWithinReachOfSeenGround) {
 	visibility.revealLanding(ecs::playFramePoint(glm::vec2{border - kRadius - (0.5F * reach), rowNear}), kRadius);
 	visibility.revealLanding(ecs::playFramePoint(glm::vec2{border - kRadius - (2.0F * reach), rowFar}), kRadius);
 	const auto loads = [this](int x, int y) {
-		return worldview::cameraLoadsChunk(world, camera, kPixelsPerMeter, world::ChunkCoordinate(x, y));
+		return worldview::cameraLoadsChunk(world, camera, kPixelsPerMeter, world::ChunkCoordinate(world::Sheet::Main, x, y));
 	};
 
 	EXPECT_TRUE(loads(0, 0)) << "the landing";

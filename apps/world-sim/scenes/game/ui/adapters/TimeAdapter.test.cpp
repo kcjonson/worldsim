@@ -29,11 +29,11 @@ namespace world_sim::adapters {
 					.locator = world::PlanetLocator(ecs::kTestPlanetRadiusMeters, site),
 				});
 				ASSERT_TRUE(time.advanceToClock(9.0 * ecs::kSimulationSecondsPerGameHour));
-				const TimeData morning = getTimeData(world, {0.0F, 0.0F});
+				const TimeData morning = getTimeData(world, world::WorldPoint{});
 				EXPECT_LT(morning.sunHourAngleRadians, 0.0F);
 				EXPECT_EQ(morning.phase, ecs::DayPhase::Day);
 				ASSERT_TRUE(time.advanceToClock(15.0 * ecs::kSimulationSecondsPerGameHour));
-				EXPECT_GT(getTimeData(world, {0.0F, 0.0F}).sunHourAngleRadians, 0.0F);
+				EXPECT_GT(getTimeData(world, world::WorldPoint{}).sunHourAngleRadians, 0.0F);
 			}
 		}
 

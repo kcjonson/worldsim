@@ -35,7 +35,7 @@ TEST(NanometerRoundingTest, TiesGoUp) {
 }
 
 TEST_F(SmallSheetFrameTest, ReachIsJustUnderAQuarterOfTheWidth) {
-	const Frame		   frame(ChunkCoordinate(0, 0));
+	const Frame		   frame(ChunkCoordinate(Sheet::Main, 0, 0));
 	const std::int64_t reach = WorldGrid::active().frameReachNanometers();
 	const double	   quarter = kSmallWidthMeters / 4.0;
 
@@ -50,8 +50,8 @@ TEST_F(SmallSheetFrameTest, ReachIsJustUnderAQuarterOfTheWidth) {
 
 TEST(FramePlanetTest, ReachIsTwoToTheTwentyNinthMillimeters) {
 	WorldGrid::Scope	   grid{*WorldGrid::planet(worldgen::kEarthRadiusMeters)};
-	const test::TestPoints at{test::origin({100, 20})};
-	const Frame			   frame(ChunkCoordinate(100, 20));
+	const test::TestPoints at{test::origin({Sheet::Main, 100, 20})};
+	const Frame			   frame(ChunkCoordinate(Sheet::Main, 100, 20));
 	const double		   reachMeters = static_cast<double>(std::int64_t{1} << 29) / 1000.0;
 
 	EXPECT_TRUE(frame.reaches(at(reachMeters, -reachMeters)));
@@ -61,7 +61,7 @@ TEST(FramePlanetTest, ReachIsTwoToTheTwentyNinthMillimeters) {
 }
 
 TEST_F(SmallSheetFrameTest, ConversionIsBitIdenticalUnderAWholeChunkShift) {
-	const ChunkCoordinate		  anchor(250, 3);
+	const ChunkCoordinate		  anchor(Sheet::Main, 250, 3);
 	const Frame					  frame(anchor);
 	const test::TestPoints		  near{test::origin(anchor)};
 	const std::vector<glm::dvec2> places = {
@@ -75,7 +75,7 @@ TEST_F(SmallSheetFrameTest, ConversionIsBitIdenticalUnderAWholeChunkShift) {
 
 	for (const std::int32_t columnShift : {1, 6, 128, 200, -250, 256 * 3 + 5}) {
 		for (const std::int32_t rowShift : {0, -40, 30}) {
-			ChunkCoordinate		   shiftedAnchor(anchor.x + columnShift, anchor.y + rowShift);
+			ChunkCoordinate		   shiftedAnchor(Sheet::Main, anchor.column() + columnShift, anchor.row() + rowShift);
 			const Frame			   shiftedFrame(shiftedAnchor);
 			const test::TestPoints shiftedNear{test::origin(shiftedAnchor)};
 			for (const glm::dvec2& place : places) {
@@ -91,8 +91,8 @@ TEST_F(SmallSheetFrameTest, ConversionIsBitIdenticalUnderAWholeChunkShift) {
 }
 
 TEST_F(SmallSheetFrameTest, TwoFramesOnASheetDifferByWholeChunks) {
-	const Frame				west(ChunkCoordinate(254, 0));
-	const Frame				east(ChunkCoordinate(2, -1));
+	const Frame				west(ChunkCoordinate(Sheet::Main, 254, 0));
+	const Frame				east(ChunkCoordinate(Sheet::Main, 2, -1));
 	const WorldPoint		place = at(-17.25, 3.125);
 	const geometry::Vec2i64 shift = west.millimeters(place) - east.millimeters(place);
 	EXPECT_EQ(shift, geometry::Vec2i64(4 * kChunkMillimeters, -1 * kChunkMillimeters));

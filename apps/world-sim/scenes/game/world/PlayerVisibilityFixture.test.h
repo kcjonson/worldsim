@@ -35,13 +35,13 @@ namespace world_sim::testing {
 		world::WorldCamera			 camera;
 
 		SeenWorld() {
-			camera.setPosition({0.0F, 0.0F});
+			camera.setCenter(ecs::playFramePoint(glm::vec2(0.0F, 0.0F)));
 			camera.setZoom(1.0F);
 			visibility.revealLanding(ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), kSeenRadiusMeters);
 		}
 
 		[[nodiscard]] glm::vec2 screenOf(glm::vec2 meters) const {
-			const auto screen = camera.worldToScreen(meters.x, meters.y, kViewportWidth, kViewportHeight, kPixelsPerMeter);
+			const auto screen = camera.worldToScreen(ecs::playFramePoint(glm::vec2(meters.x, meters.y)), kViewportWidth, kViewportHeight, kPixelsPerMeter);
 			return {screen.x, screen.y};
 		}
 

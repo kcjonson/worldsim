@@ -1342,8 +1342,8 @@ namespace world_sim {
 				if (index == nullptr) {
 					continue;
 				}
-				const world::WorldPosition origin = coord.origin();
-				loadedAreas.push_back({origin.x, origin.y, origin.x + world::kChunkWorldSize, origin.y + world::kChunkWorldSize});
+				const glm::vec2 corner = ecs::playFrameMeters(world::WorldPoint(coord, glm::dvec2(0.0)));
+				loadedAreas.push_back({corner.x, corner.y, corner.x + world::kChunkWorldSize, corner.y + world::kChunkWorldSize});
 				const auto nearby = index->queryBox(low, glm::vec2(size));
 				entities.insert(entities.end(), nearby.begin(), nearby.end());
 			}
@@ -1419,8 +1419,10 @@ namespace world_sim {
 			int w = 0;
 			int h = 0;
 			cedar::Primitives::getLogicalViewport(w, h);
-			const cedar::Rect view = m_ctx.camera->getVisibleRect(w, h, m_ctx.pixelsPerMeter);
-			rect = {view.x, view.y, view.x + view.width, view.y + view.height};
+			const world::VisibleArea visible = m_ctx.camera->visibleArea(w, h, m_ctx.pixelsPerMeter);
+			const glm::vec2			 low = ecs::playFrameMeters(visible.low);
+			const glm::vec2			 high = low + glm::vec2(visible.sizeMeters);
+			rect = {low.x, low.y, high.x, high.y};
 		}
 		if (!assets::floraRectWithinLimits(rect)) {
 			return {
@@ -2056,9 +2058,8 @@ namespace world_sim {
 			out << "{\"id\":" << static_cast<unsigned long long>(entity) << ",\"name\":\"" << jsonEscape(colonist.name) << "\""
 				<< ",\"member\":" << (ecs::isColonyMember(*m_ctx.world, entity) ? "true" : "false") << ",\"x\":" << standing.x << ",\"y\":" << standing.y << pointField(entity);
 			// The sun where he stands, which his hour and is_night conditions read.
-			const world::WorldPosition stand{standing.x, standing.y};
-			out << ",\"localHour\":" << time.localHoursAt(stand) << ",\"isNight\":"
-				<< (ecs::isNight(ecs::dayPhaseOf(time.sunAt(stand), ecs::kCivilTwilightElevationRadians)) ? "true" : "false") << ",\"traits\":[";
+			out << ",\"localHour\":" << time.localHoursAt(location.point) << ",\"isNight\":"
+				<< (ecs::isNight(ecs::dayPhaseOf(time.sunAt(location.point), ecs::kCivilTwilightElevationRadians)) ? "true" : "false") << ",\"traits\":[";
 			if (const auto* traits = m_ctx.world->getComponent<ecs::Traits>(entity)) {
 				for (size_t i = 0; i < traits->ids.size(); ++i) {
 					out << (i > 0 ? "," : "") << "\"" << jsonEscape(traits->ids[i]) << "\"";
@@ -2365,12 +2366,13 @@ namespace world_sim {
 		}
 		if (m_ctx.camera != nullptr) {
 			// The sun at the centre of the view, which the day dial shows.
-			const world::WorldPosition	  centre = m_ctx.camera->position();
+			const world::WorldPoint		  centre = m_ctx.camera->center();
+			const glm::vec2				  centreMeters = ecs::playFrameMeters(centre);
 			const worldgen::LatLon		  place = timeSystem.latLonAt(centre);
 			const worldgen::SunState	  sun = timeSystem.sunAt(centre);
 			const worldgen::SeasonState	  sunlight = worldgen::seasonAt(timeSystem.planetOrbit(), timeSystem.planetTime(), place);
 			constexpr double			  kDegreesPerRadian = 180.0 / std::numbers::pi;
-			out << ",\"view\":{\"x\":" << centre.x << ",\"y\":" << centre.y << ",\"latDeg\":" << place.latDeg << ",\"lonDeg\":" << place.lonDeg
+			out << ",\"view\":{\"x\":" << centreMeters.x << ",\"y\":" << centreMeters.y << ",\"latDeg\":" << place.latDeg << ",\"lonDeg\":" << place.lonDeg
 				<< ",\"phase\":\"" << ecs::dayPhaseName(ecs::dayPhaseOf(sun, ecs::kCivilTwilightElevationRadians))
 				<< "\",\"localHour\":" << timeSystem.localHoursAt(centre) << ",\"sunElevationDeg\":" << sun.elevationRadians * kDegreesPerRadian
 				<< ",\"sunAzimuthDeg\":" << sun.azimuthRadians * kDegreesPerRadian << ",\"daylightFraction\":" << sun.daylightFraction

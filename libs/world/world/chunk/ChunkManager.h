@@ -7,6 +7,9 @@
 #include "world/chunk/Chunk.h"
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/chunk/IWorldSampler.h"
+#include "world/coordinates/WorldPoint.h"
+
+#include <glm/vec2.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -22,8 +25,8 @@ namespace world {
 
 /// A simulation anchor: a mover and its own range in metres (its sight distance plus a buffer).
 struct ChunkAnchor {
-	WorldPosition position;
-	float		  rangeMeters = 0.0F;
+	WorldPoint position;
+	float	   rangeMeters = 0.0F;
 };
 
 /// Manages chunk loading and caching around the camera and simulation anchors.
@@ -61,9 +64,9 @@ class ChunkManager {
 	/// Tile generation runs on worker threads; chunks become isReady() over the
 	/// next few updates. Runs every frame; the anchors are reduced to the chunks
 	/// they cover before any map lookup, so many anchors in one chunk cost one.
-	/// @param cameraCenter World position of camera center
+	/// @param cameraCenter The camera's centre
 	/// @param anchors The simulation anchors (movers), each with its own range
-	void update(WorldPosition cameraCenter, std::span<const ChunkAnchor> anchors = {});
+	void update(WorldPoint cameraCenter, std::span<const ChunkAnchor> anchors = {});
 
 	/// Block until all in-flight generation completes.
 	/// For tests and loading flows; gameplay uses incremental polling in update().
@@ -78,8 +81,8 @@ class ChunkManager {
 	[[nodiscard]] std::vector<Chunk*> getLoadedChunks();
 	[[nodiscard]] std::vector<const Chunk*> getLoadedChunks() const;
 
-	/// Get chunks visible within a world-space rectangle
-	[[nodiscard]] std::vector<const Chunk*> getVisibleChunks(WorldPosition minCorner, WorldPosition maxCorner) const;
+	/// The loaded chunks a box touches, edges included: its low corner and its size in metres, row by row
+	[[nodiscard]] std::vector<const Chunk*> getVisibleChunks(WorldPoint low, glm::dvec2 sizeMeters) const;
 
 	/// Get number of loaded chunks
 	[[nodiscard]] size_t loadedChunkCount() const { return chunks.size(); }
@@ -106,7 +109,7 @@ class ChunkManager {
 	std::unique_ptr<IWorldSampler>								sampler;
 	grove::CanopyCover											canopyCover;
 	std::unordered_map<ChunkCoordinate, std::unique_ptr<Chunk>> chunks;
-	ChunkCoordinate												cameraChunk{0, 0};
+	ChunkCoordinate												cameraChunk;
 
 	// Default 2 chunks in each direction = 5x5 grid
 	int32_t cameraLoadRadius = 2;

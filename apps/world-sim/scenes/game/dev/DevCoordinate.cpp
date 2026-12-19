@@ -123,8 +123,7 @@ namespace world_sim {
 					return std::nullopt;
 				}
 				anchor.kind = DevAnchor::Kind::Chunk;
-				anchor.chunk = world::ChunkCoordinate(static_cast<std::int32_t>(*column), static_cast<std::int32_t>(*row));
-				anchor.chunk.sheet = *sheet;
+				anchor.chunk = world::ChunkCoordinate(*sheet, static_cast<std::int32_t>(*column), static_cast<std::int32_t>(*row));
 				return anchor;
 			}
 			if (text.starts_with(kLatLonPrefix)) {
@@ -193,8 +192,8 @@ namespace world_sim {
 			case DevAnchor::Kind::Landing:
 				break;
 			case DevAnchor::Kind::Chunk:
-				anchor = std::string(kChunkPrefix) + sheetName(coordinate.anchor.chunk.sheet) + "," + std::to_string(coordinate.anchor.chunk.x) +
-						 "," + std::to_string(coordinate.anchor.chunk.y);
+				anchor = std::string(kChunkPrefix) + sheetName(coordinate.anchor.chunk.sheet()) + "," + std::to_string(coordinate.anchor.chunk.column()) +
+						 "," + std::to_string(coordinate.anchor.chunk.row());
 				break;
 			case DevAnchor::Kind::LatLon:
 				anchor = std::string(kLatLonPrefix) + doubleText(coordinate.anchor.latitude) + "," + doubleText(coordinate.anchor.longitude);
@@ -289,8 +288,8 @@ namespace world_sim {
 		const world::ChunkCoordinate chunk = point.chunk();
 		const glm::dvec2			 inChunk = point.metersInChunk();
 		const glm::dvec2			 fromLanding = world::offsetExact(ecs::playFramePoint(glm::vec2(0.0F)), point);
-		return std::string("{\"sheet\":\"") + sheetName(point.sheet()) + "\",\"chunk\":[" + std::to_string(chunk.x) + "," +
-			   std::to_string(chunk.y) + "],\"inChunk\":[" + jsonNumber(inChunk.x) + "," + jsonNumber(inChunk.y) + "],\"fromLanding\":[" +
+		return std::string("{\"sheet\":\"") + sheetName(point.sheet()) + "\",\"chunk\":[" + std::to_string(chunk.column()) + "," +
+			   std::to_string(chunk.row()) + "],\"inChunk\":[" + jsonNumber(inChunk.x) + "," + jsonNumber(inChunk.y) + "],\"fromLanding\":[" +
 			   doubleText(fromLanding.x) + "," + doubleText(fromLanding.y) + "]}";
 	}
 

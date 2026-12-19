@@ -2,6 +2,7 @@
 
 #include "scenes/shared/SalalUi.h"
 
+#include <ecs/EntityPosition.h>
 #include <sitka/Context.h>
 #include <world/Biome.h>
 
@@ -33,14 +34,15 @@ namespace world_sim {
 			return;
 		}
 		chunks.get()->setText(std::format("Chunks: {}", chunkManager.loadedChunkCount()));
-		const auto chunk = camera.currentChunk();
+		const auto		chunk = camera.currentChunk();
+		const glm::vec2 position = ecs::playFrameMeters(camera.center());
 		cameraLine.get()->setText(
 			std::format(
 				"Position: ({}, {}) Chunk: ({}, {})",
-				static_cast<int>(camera.position().x),
-				static_cast<int>(camera.position().y),
-				chunk.x,
-				chunk.y
+				static_cast<int>(position.x),
+				static_cast<int>(position.y),
+				chunk.column(),
+				chunk.row()
 			)
 		);
 		const auto* current = chunkManager.getChunk(chunk);

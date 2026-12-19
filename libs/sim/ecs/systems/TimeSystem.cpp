@@ -77,15 +77,15 @@ worldgen::PlanetTime TimeSystem::planetTime() const {
 	};
 }
 
-worldgen::SunState TimeSystem::sunAt(world::WorldPosition position) const {
-	return worldgen::sunAt(*orbit, planetTime(), locator.latLonAt(position));
+worldgen::SunState TimeSystem::sunAt(world::WorldPoint point) const {
+	return worldgen::sunAt(*orbit, planetTime(), locator.latLonAt(point));
 }
 
-double TimeSystem::localHoursAt(world::WorldPosition position) const {
+double TimeSystem::localHoursAt(world::WorldPoint point) const {
 	if (orbit->solarDaysPerOrbit == 0.0) {
 		return clockReading().secondsSinceMidnight / kSimulationSecondsPerGameHour;
 	}
-	return sunAt(position).localMeanTimeFraction * orbit->solarDaySeconds / kSimulationSecondsPerGameHour;
+	return sunAt(point).localMeanTimeFraction * orbit->solarDaySeconds / kSimulationSecondsPerGameHour;
 }
 
 void TimeSystem::skipTime(double gameSeconds) {

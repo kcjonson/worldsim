@@ -11,6 +11,8 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstdlib>
+#include <limits>
 #include <numbers>
 
 namespace world {
@@ -141,30 +143,41 @@ namespace world {
 	}
 
 	bool WorldGrid::contains(ChunkCoordinate chunk) const {
-		if (chunk.sheet != Sheet::Main || chunk.y < -rows || chunk.y >= rows) {
+		if (chunk.sheet() != Sheet::Main || chunk.row() < -rows || chunk.row() >= rows) {
 			return false;
 		}
 		if (wraps()) {
-			return chunk.x >= 0 && chunk.x < columns;
+			return chunk.column() >= 0 && chunk.column() < columns;
 		}
-		return chunk.x >= -rows && chunk.x < rows;
+		return chunk.column() >= -rows && chunk.column() < rows;
 	}
 
 	std::optional<ChunkCoordinate> WorldGrid::neighbor(ChunkCoordinate chunk, std::int32_t columnSteps, std::int32_t rowSteps) const {
-		std::int64_t column = static_cast<std::int64_t>(chunk.x) + columnSteps;
+		std::int64_t column = static_cast<std::int64_t>(chunk.column()) + columnSteps;
 		if (wraps()) {
 			column = floorModulo(column, columns);
 		}
-		const std::int64_t row = static_cast<std::int64_t>(chunk.y) + rowSteps;
+		const std::int64_t row = static_cast<std::int64_t>(chunk.row()) + rowSteps;
 		if (column < INT32_MIN || column > INT32_MAX || row < INT32_MIN || row > INT32_MAX) {
 			return std::nullopt;
 		}
-		ChunkCoordinate result(static_cast<std::int32_t>(column), static_cast<std::int32_t>(row));
-		result.sheet = chunk.sheet;
+		const ChunkCoordinate result(chunk.sheet(), static_cast<std::int32_t>(column), static_cast<std::int32_t>(row));
 		if (!contains(result)) {
 			return std::nullopt;
 		}
 		return result;
+	}
+
+	std::int32_t WorldGrid::chebyshevDistance(ChunkCoordinate from, ChunkCoordinate to) const {
+		if (from.sheet() != to.sheet()) {
+			return std::numeric_limits<std::int32_t>::max();
+		}
+		std::int64_t columnSteps = std::abs(static_cast<std::int64_t>(to.column()) - from.column());
+		if (wraps() && from.sheet() == Sheet::Main) {
+			columnSteps = std::min<std::int64_t>(columnSteps, columns - columnSteps);
+		}
+		const std::int64_t rowSteps = std::abs(static_cast<std::int64_t>(to.row()) - from.row());
+		return static_cast<std::int32_t>(std::min<std::int64_t>(std::max(columnSteps, rowSteps), std::numeric_limits<std::int32_t>::max()));
 	}
 
 	std::vector<WorldGrid::CellStep> WorldGrid::cellStepsNear(WorldPoint point, float radiusMeters, std::int64_t cellNanometers) const {

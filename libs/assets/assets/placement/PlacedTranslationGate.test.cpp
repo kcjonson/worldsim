@@ -16,6 +16,7 @@
 #include <glm/vec2.hpp>
 
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -90,8 +91,12 @@ namespace assets {
 				const glm::vec2 playMeters = world::offset(world::WorldPoint{}, point);
 				entity.point = world::WorldPoint{} + playMeters;
 				EXPECT_EQ(entity.point, point) << "the scenario's entity isn't on the float lattice there";
-				const world::ChunkCoordinate playChunk = world::worldToChunk({playMeters.x, playMeters.y});
-				AsyncChunkPlacementResult&	 result = byChunk[{playChunk.x, playChunk.y}];
+				const world::ChunkCoordinate playChunk(
+					world::Sheet::Main,
+					static_cast<std::int32_t>(std::floor(playMeters.x / world::kChunkWorldSize)),
+					static_cast<std::int32_t>(std::floor(playMeters.y / world::kChunkWorldSize))
+				);
+				AsyncChunkPlacementResult&	 result = byChunk[{playChunk.column(), playChunk.row()}];
 				result.coord = playChunk;
 				result.spatialIndex.insert(entity);
 				result.entities.push_back(entity);
@@ -139,20 +144,20 @@ namespace assets {
 
 	TEST(PlacedTranslationGate, IndexAnswersAreTheSameShiftedByWholeChunks) {
 		const world::WorldGrid landingLaid = world::WorldGrid::landingLaid();
-		const Trace			   reference = runScenario(landingLaid, {0, 0});
+		const Trace			   reference = runScenario(landingLaid, {world::Sheet::Main, 0, 0});
 		ASSERT_FALSE(reference.hits.empty());
 
-		EXPECT_EQ(runScenario(landingLaid, {3, -2}), reference) << "a few chunks over";
-		EXPECT_EQ(runScenario(landingLaid, {-1, 7}), reference) << "across the landing's axes";
+		EXPECT_EQ(runScenario(landingLaid, {world::Sheet::Main, 3, -2}), reference) << "a few chunks over";
+		EXPECT_EQ(runScenario(landingLaid, {world::Sheet::Main, -1, 7}), reference) << "across the landing's axes";
 		// 6,000 chunks is 3,072 km: the scenario's floats are still exact there, its cells and chunks far from zero.
-		EXPECT_EQ(runScenario(landingLaid, {6000, -5800}), reference) << "thousands of kilometres out";
-		EXPECT_EQ(runScenario(landingLaid, {-6000, 5800}), reference) << "thousands of kilometres the other way";
+		EXPECT_EQ(runScenario(landingLaid, {world::Sheet::Main, 6000, -5800}), reference) << "thousands of kilometres out";
+		EXPECT_EQ(runScenario(landingLaid, {world::Sheet::Main, -6000, 5800}), reference) << "thousands of kilometres the other way";
 
 		const world::WorldGrid smallSheet = world::test::smallWrappingSheet();
-		EXPECT_EQ(runScenario(smallSheet, {0, 0}), reference) << "astride the seam meridian";
-		EXPECT_EQ(runScenario(smallSheet, {1, 3}), reference) << "one chunk east of the seam";
-		EXPECT_EQ(runScenario(smallSheet, {world::test::kSmallSheetColumns - 1, -4}), reference) << "one chunk west of the seam";
-		EXPECT_EQ(runScenario(smallSheet, {world::test::kSmallSheetColumns / 2, 0}), reference) << "half the planet round";
+		EXPECT_EQ(runScenario(smallSheet, {world::Sheet::Main, 0, 0}), reference) << "astride the seam meridian";
+		EXPECT_EQ(runScenario(smallSheet, {world::Sheet::Main, 1, 3}), reference) << "one chunk east of the seam";
+		EXPECT_EQ(runScenario(smallSheet, {world::Sheet::Main, world::test::kSmallSheetColumns - 1, -4}), reference) << "one chunk west of the seam";
+		EXPECT_EQ(runScenario(smallSheet, {world::Sheet::Main, world::test::kSmallSheetColumns / 2, 0}), reference) << "half the planet round";
 	}
 
 } // namespace assets

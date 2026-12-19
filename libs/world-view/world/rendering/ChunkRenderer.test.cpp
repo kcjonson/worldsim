@@ -32,14 +32,14 @@ namespace {
 	// What the frame at `camera` moved by whole chunks draws, each chunk counted back by the same shift.
 	std::vector<Picked> drawnAt(world::WorldPoint camera, float zoom, int framebufferScale, std::int32_t columns, std::int32_t rows) {
 		world::WorldCamera view;
-		view.setCenter(world::WorldPoint(world::ChunkCoordinate(camera.chunk().x + columns, camera.chunk().y + rows), camera.metersInChunk()));
+		view.setCenter(world::WorldPoint(world::ChunkCoordinate(world::Sheet::Main, camera.chunk().column() + columns, camera.chunk().row() + rows), camera.metersInChunk()));
 		view.setZoom(zoom);
 		const assets::RenderFrame frame(view, kViewportWidth, kViewportHeight, kPixelsPerMeter);
 		const assets::DrawBound	  bound = assets::DrawBound::everywhere();
 		std::vector<Picked>		  picked;
 		for (const world::ChunkCoordinate chunk : worldview::chunksInView(frame)) {
 			picked.push_back(
-				{world::ChunkCoordinate(chunk.x - columns, chunk.y - rows),
+				{world::ChunkCoordinate(world::Sheet::Main, chunk.column() - columns, chunk.row() - rows),
 				 worldview::chunkDraw(frame, chunk, bound, kViewportWidth * framebufferScale, kViewportHeight * framebufferScale)}
 			);
 		}
@@ -90,8 +90,8 @@ TEST(ChunkRendererTest, TheSameViewDrawsTheSameChunksAtAnyWholeChunkShift) {
 		 }
 		 return std::optional<worldview::ChunkDraw>{};
 	};
-	ASSERT_TRUE(sliver(world::ChunkCoordinate(1, 0)).has_value());
-	EXPECT_LT(sliver(world::ChunkCoordinate(1, 0))->shown.maxX - sliver(world::ChunkCoordinate(1, 0))->shown.minX, 1.0F);
-	ASSERT_TRUE(sliver(world::ChunkCoordinate(0, 1)).has_value());
-	EXPECT_LT(sliver(world::ChunkCoordinate(0, 1))->shown.maxY - sliver(world::ChunkCoordinate(0, 1))->shown.minY, 1.0F);
+	ASSERT_TRUE(sliver(world::ChunkCoordinate(world::Sheet::Main, 1, 0)).has_value());
+	EXPECT_LT(sliver(world::ChunkCoordinate(world::Sheet::Main, 1, 0))->shown.maxX - sliver(world::ChunkCoordinate(world::Sheet::Main, 1, 0))->shown.minX, 1.0F);
+	ASSERT_TRUE(sliver(world::ChunkCoordinate(world::Sheet::Main, 0, 1)).has_value());
+	EXPECT_LT(sliver(world::ChunkCoordinate(world::Sheet::Main, 0, 1))->shown.maxY - sliver(world::ChunkCoordinate(world::Sheet::Main, 0, 1))->shown.minY, 1.0F);
 }

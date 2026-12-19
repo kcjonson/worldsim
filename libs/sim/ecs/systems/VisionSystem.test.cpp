@@ -185,7 +185,7 @@ namespace {
 		const std::vector<glm::vec2>&		 positions) {
 		std::unordered_map<ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 		for (const glm::vec2 at : positions) {
-			const ChunkCoordinate coord = world::worldToChunk({at.x, at.y});
+			const ChunkCoordinate coord = ecs::playFramePoint(glm::vec2(at.x, at.y)).chunk();
 			assets::AsyncChunkPlacementResult& result = byChunk[coord];
 			result.coord = coord;
 			PlacedEntity placed;
@@ -1081,7 +1081,7 @@ TEST_F(VisionSystemTest, RemovedEntityInViewIsForgotten) {
 	ASSERT_TRUE(remembers(world, observer, targetPos)) << "precondition: observer discovers the placed entity";
 
 	// Destructive removal: gone from the index.
-	const ChunkCoordinate coord = world::worldToChunk({targetPos.x, targetPos.y});
+	const ChunkCoordinate coord = ecs::playFramePoint(glm::vec2(targetPos.x, targetPos.y)).chunk();
 	ASSERT_TRUE(executor.removeEntity(coord, playFramePoint(targetPos), kTargetDefName));
 
 	tick(sys);
@@ -1150,7 +1150,7 @@ TEST_F(VisionSystemTest, RemovedButOccludedEntityIsKept) {
 	ASSERT_TRUE(remembers(world, observer, targetPos));
 
 	// Remove it from the world. The observer still can't SEE the spot (wall).
-	const ChunkCoordinate coord = world::worldToChunk({targetPos.x, targetPos.y});
+	const ChunkCoordinate coord = ecs::playFramePoint(glm::vec2(targetPos.x, targetPos.y)).chunk();
 	ASSERT_TRUE(executor.removeEntity(coord, playFramePoint(targetPos), kTargetDefName));
 
 	tick(sys);
@@ -1180,7 +1180,7 @@ TEST_F(VisionSystemTest, RemovedButOutOfRadiusEntityIsKept) {
 		reg.getCapabilityMask(reg.getDefNameId(kTargetDefName)));
 	ASSERT_TRUE(remembers(world, observer, targetPos));
 
-	const ChunkCoordinate coord = world::worldToChunk({targetPos.x, targetPos.y});
+	const ChunkCoordinate coord = ecs::playFramePoint(glm::vec2(targetPos.x, targetPos.y)).chunk();
 	ASSERT_TRUE(executor.removeEntity(coord, playFramePoint(targetPos), kTargetDefName));
 
 	tick(sys);
@@ -1199,9 +1199,9 @@ TEST_F(VisionSystemTest, ShoreNeverReconciled) {
 	// merely because no index exists.
 	{
 		assets::AsyncChunkPlacementResult emptyChunk;
-		emptyChunk.coord = ChunkCoordinate{0, 0};
+		emptyChunk.coord = ChunkCoordinate{world::Sheet::Main, 0, 0};
 		executor.storeChunkResult(std::move(emptyChunk));
-		processed.insert(ChunkCoordinate{0, 0});
+		processed.insert(ChunkCoordinate{world::Sheet::Main, 0, 0});
 	}
 
 	World		  world;
@@ -1304,9 +1304,9 @@ TEST_F(VisionSystemTest, CratedItemIsNotRememberedAndRecratingForgetsIt) {
 TEST_F(VisionSystemTest, ShorePointsInSightAreRemembered) {
 	world::ChunkManager chunks(lakeSampler());
 	chunks.setLoadRadius(0);
-	chunks.update({48.0F, 48.0F});
+	chunks.update(ecs::playFramePoint(glm::vec2(48.0F, 48.0F)));
 	chunks.finishPendingGeneration();
-	const world::Chunk* chunk = chunks.getChunk({0, 0});
+	const world::Chunk* chunk = chunks.getChunk({world::Sheet::Main, 0, 0});
 	ASSERT_TRUE(chunk != nullptr && chunk->isReady());
 	const std::vector<Vec2i64>& shore = chunk->terrainPolygons().shorePoints;
 	ASSERT_GT(shore.size(), 100U) << "the lake's shore, a point a meter";
@@ -1368,7 +1368,7 @@ TEST_F(VisionSystemTest, LandingCrewKnowsTheLandingArea) {
 	spawnTarget(world, nearEcs);
 	spawnTarget(world, farEcs);
 
-	ASSERT_TRUE(executor.removeEntity(world::worldToChunk({cleared.x, cleared.y}), playFramePoint(cleared), kTargetDefName));
+	ASSERT_TRUE(executor.removeEntity(ecs::playFramePoint(glm::vec2(cleared.x, cleared.y)).chunk(), playFramePoint(cleared), kTargetDefName));
 	const EntityID member = spawnObserver(world, drop + glm::vec2{0.5F, 0.0F});
 	sys.rememberArea(member, ecs::playFramePoint(drop), NavigationSystem::kLandingSightMeters);
 

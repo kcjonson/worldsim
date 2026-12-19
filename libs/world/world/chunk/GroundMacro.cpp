@@ -42,8 +42,8 @@ namespace world {
 	) {
 		assert(rgba.size() == kGroundMacroBytes);
 		assert(canopyCover.size() == static_cast<size_t>(kGroundMacroSide) * kGroundMacroSide);
-		const int64_t	 originX = static_cast<int64_t>(coord.x) * kChunkSize;
-		const int64_t	 originY = static_cast<int64_t>(coord.y) * kChunkSize;
+		const int64_t	 originX = static_cast<int64_t>(coord.column()) * kChunkSize;
+		const int64_t	 originY = static_cast<int64_t>(coord.row()) * kChunkSize;
 		auto octave = [&](int32_t wavelengthM, int32_t field) {
 			return NoiseOctaveGrid({
 				.lattice = grid.lattice(wavelengthM),

@@ -59,7 +59,8 @@ namespace vision {
 	// numbering until step 17. The grid's own chunk() wraps it, and names no chunk the manager holds there.
 	[[nodiscard]] inline world::ChunkCoordinate chunkOf(world::WorldPoint point) {
 		const geometry::Vec2i64 millimeters = millimetersOf(point);
-		return {static_cast<std::int32_t>(geometry::floorDiv(millimeters.x, kChunkMillimeters)),
+		return {world::Sheet::Main,
+				static_cast<std::int32_t>(geometry::floorDiv(millimeters.x, kChunkMillimeters)),
 				static_cast<std::int32_t>(geometry::floorDiv(millimeters.y, kChunkMillimeters))};
 	}
 
@@ -74,7 +75,7 @@ namespace vision {
 		const std::int64_t		north = geometry::floorDiv(middle.y + reach, kChunkMillimeters);
 		for (std::int64_t row = south; row <= north; ++row) {
 			for (std::int64_t column = west; column <= east; ++column) {
-				visit(world::ChunkCoordinate{static_cast<std::int32_t>(column), static_cast<std::int32_t>(row)});
+				visit(world::ChunkCoordinate{world::Sheet::Main, static_cast<std::int32_t>(column), static_cast<std::int32_t>(row)});
 			}
 		}
 	}

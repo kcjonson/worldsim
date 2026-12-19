@@ -43,22 +43,14 @@ inline constexpr float kMinCullMarginMeters = 2.0F;
 	return std::max(maxReachMeters, kMinCullMarginMeters);
 }
 
-/// Compute the visible world rect from camera + viewport, padded by `margin`
-/// meters so entities straddling the screen edge aren't culled. Identical math
-/// across all render paths (was copy-pasted; now one source of truth).
+/// The visible world rect, padded by `margin` meters so entities straddling the screen edge aren't culled, in the
+/// play frame the entity paths still cull in (docs/technical/world-coordinates.md 13).
 [[nodiscard]] inline VisibleBounds
 computeVisibleBounds(const world::WorldCamera& camera, int vpW, int vpH, float pixelsPerMeter, float margin = kMinCullMarginMeters) {
-	const float camX = camera.position().x;
-	const float camY = camera.position().y;
-	const float scale = pixelsPerMeter * camera.zoom();
-	const float viewWorldW = static_cast<float>(vpW) / scale;
-	const float viewWorldH = static_cast<float>(vpH) / scale;
-	return {
-		camX - (viewWorldW * 0.5F) - margin,
-		camX + (viewWorldW * 0.5F) + margin,
-		camY - (viewWorldH * 0.5F) - margin,
-		camY + (viewWorldH * 0.5F) + margin
-	};
+	const world::VisibleArea visible = camera.visibleArea(vpW, vpH, pixelsPerMeter);
+	const glm::vec2			 low = world::offset(world::WorldPoint{}, visible.low);
+	const glm::vec2			 size(visible.sizeMeters);
+	return {low.x - margin, low.x + size.x + margin, low.y - margin, low.y + size.y + margin};
 }
 
 }  // namespace assets

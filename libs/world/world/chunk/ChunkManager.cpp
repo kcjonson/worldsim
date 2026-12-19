@@ -1,5 +1,7 @@
 #include "ChunkManager.h"
 
+#include "world/coordinates/WorldGrid.h"
+
 #include <cedar/utils/Log.h>
 
 #include <algorithm>
@@ -11,38 +13,57 @@ namespace world {
 
 	namespace {
 
-		/// An inclusive rectangle of chunk coordinates; empty when min > max.
+		// Chunks are numbered as nav and sight number them, by the point's place on its sheet the short way round from
+		// the sheet's zero, with no wrap, until the main sheet takes its period (world coordinates step 17).
+		glm::dvec2 sheetMeters(WorldPoint point) {
+			return offsetExact(WorldPoint::fromMillimeters(point.sheet(), {0, 0}), point);
+		}
+
+		int32_t chunkAt(double meters) {
+			return static_cast<int32_t>(std::floor(meters / static_cast<double>(kChunkWorldSize)));
+		}
+
+		ChunkCoordinate sheetChunk(WorldPoint point) {
+			const glm::dvec2 meters = sheetMeters(point);
+			return {point.sheet(), chunkAt(meters.x), chunkAt(meters.y)};
+		}
+
+		/// A block of chunks on one sheet, inclusive; empty when a first is past its last.
 		struct ChunkSpan {
-			int32_t minX = 0;
-			int32_t minY = 0;
-			int32_t maxX = -1;
-			int32_t maxY = -1;
+			Sheet	sheet = Sheet::Main;
+			int32_t firstColumn = 0;
+			int32_t firstRow = 0;
+			int32_t lastColumn = -1;
+			int32_t lastRow = -1;
 
 			bool operator==(const ChunkSpan&) const = default;
 		};
 
 		/// The chunks whose square overlaps the open square of half-side `range` around
-		/// `p`. Open, so an anchor exactly `range` from a border doesn't reach across it
+		/// `point`. Open, so an anchor exactly `range` from a border doesn't reach across it
 		/// and a keep range of half a chunk holds at most two chunks per axis.
-		ChunkSpan chunksWithin(WorldPosition p, float range) {
-			auto lo = [range](float v) { return static_cast<int32_t>(std::floor((v - range) / kChunkWorldSize)); };
-			auto hi = [range](float v) { return static_cast<int32_t>(std::ceil((v + range) / kChunkWorldSize)) - 1; };
-			return {lo(p.x), lo(p.y), hi(p.x), hi(p.y)};
+		ChunkSpan chunksWithin(WorldPoint point, float range) {
+			const glm::dvec2 meters = sheetMeters(point);
+			const auto		 reach = static_cast<double>(range);
+			const auto		 chunkMeters = static_cast<double>(kChunkWorldSize);
+			auto			 first = [&](double at) { return static_cast<int32_t>(std::floor((at - reach) / chunkMeters)); };
+			auto			 last = [&](double at) { return static_cast<int32_t>(std::ceil((at + reach) / chunkMeters)) - 1; };
+			return {point.sheet(), first(meters.x), first(meters.y), last(meters.x), last(meters.y)};
 		}
 
 		void appendSpan(const ChunkSpan& span, std::vector<ChunkCoordinate>& out) {
-			for (int32_t y = span.minY; y <= span.maxY; ++y) {
-				for (int32_t x = span.minX; x <= span.maxX; ++x) {
-					out.emplace_back(x, y);
+			for (int32_t row = span.firstRow; row <= span.lastRow; ++row) {
+				for (int32_t column = span.firstColumn; column <= span.lastColumn; ++column) {
+					out.emplace_back(span.sheet, column, row);
 				}
 			}
 		}
 
 		bool coordLess(const ChunkCoordinate& a, const ChunkCoordinate& b) {
-			if (a.sheet != b.sheet) {
-				return a.sheet < b.sheet;
+			if (a.sheet() != b.sheet()) {
+				return a.sheet() < b.sheet();
 			}
-			return a.y != b.y ? a.y < b.y : a.x < b.x;
+			return a.row() != b.row() ? a.row() < b.row() : a.column() < b.column();
 		}
 
 		void sortUnique(std::vector<ChunkCoordinate>& coords) {
@@ -56,17 +77,23 @@ namespace world {
 		: sampler(std::move(worldSampler)),
 		  canopyCover(canopyCover) {}
 
-	void ChunkManager::update(WorldPosition cameraCenter, std::span<const ChunkAnchor> anchors) {
+	void ChunkManager::update(WorldPoint cameraCenter, std::span<const ChunkAnchor> anchors) {
 		// Integrate any chunks whose generation worker finished
 		pollGeneratedChunks();
 
-		cameraChunk = worldToChunk(cameraCenter);
-		for (int32_t dy = -cameraLoadRadius; dy <= cameraLoadRadius; ++dy) {
-			for (int32_t dx = -cameraLoadRadius; dx <= cameraLoadRadius; ++dx) {
-				ChunkCoordinate coord{cameraChunk.x + dx, cameraChunk.y + dy};
-				if (chunks.find(coord) == chunks.end() && (!cameraLoads || cameraLoads(coord))) {
-					loadChunk(coord);
-				}
+		cameraChunk = sheetChunk(cameraCenter);
+		std::vector<ChunkCoordinate> cameraChunks;
+		appendSpan(
+			{cameraChunk.sheet(),
+			 cameraChunk.column() - cameraLoadRadius,
+			 cameraChunk.row() - cameraLoadRadius,
+			 cameraChunk.column() + cameraLoadRadius,
+			 cameraChunk.row() + cameraLoadRadius},
+			cameraChunks
+		);
+		for (const ChunkCoordinate& coord : cameraChunks) {
+			if (chunks.find(coord) == chunks.end() && (!cameraLoads || cameraLoads(coord))) {
+				loadChunk(coord);
 			}
 		}
 
@@ -146,21 +173,17 @@ namespace world {
 		return result;
 	}
 
-	std::vector<const Chunk*> ChunkManager::getVisibleChunks(WorldPosition minCorner, WorldPosition maxCorner) const {
+	std::vector<const Chunk*> ChunkManager::getVisibleChunks(WorldPoint low, glm::dvec2 sizeMeters) const {
+		const glm::dvec2			 lowMeters = sheetMeters(low);
+		const glm::dvec2			 highMeters = lowMeters + sizeMeters;
+		std::vector<ChunkCoordinate> covered;
+		appendSpan({low.sheet(), chunkAt(lowMeters.x), chunkAt(lowMeters.y), chunkAt(highMeters.x), chunkAt(highMeters.y)}, covered);
 		std::vector<const Chunk*> result;
-
-		ChunkCoordinate minChunk = worldToChunk(minCorner);
-		ChunkCoordinate maxChunk = worldToChunk(maxCorner);
-
-		for (int32_t cy = minChunk.y; cy <= maxChunk.y; ++cy) {
-			for (int32_t cx = minChunk.x; cx <= maxChunk.x; ++cx) {
-				const Chunk* chunk = getChunk({cx, cy});
-				if (chunk != nullptr) {
-					result.push_back(chunk);
-				}
+		for (const ChunkCoordinate& coord : covered) {
+			if (const Chunk* chunk = getChunk(coord); chunk != nullptr) {
+				result.push_back(chunk);
 			}
 		}
-
 		return result;
 	}
 
@@ -180,7 +203,7 @@ namespace world {
 			{coord, std::async(std::launch::async, [rawChunk]() { rawChunk->generate(); }), std::chrono::steady_clock::now()}
 		);
 
-		LOG_DEBUG(Engine, "Loading chunk (%d, %d)", coord.x, coord.y);
+		LOG_DEBUG(Engine, "Loading chunk (%d, %d)", coord.column(), coord.row());
 	}
 
 	void ChunkManager::pollGeneratedChunks() {
@@ -190,8 +213,8 @@ namespace world {
 				LOG_DEBUG(
 					Engine,
 					"Loaded chunk (%d, %d) %.1f ms after its request",
-					it->coord.x,
-					it->coord.y,
+					it->coord.column(),
+					it->coord.row(),
 					std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - it->requested).count()
 				);
 				it = generating.erase(it);
@@ -220,9 +243,10 @@ namespace world {
 	}
 
 	void ChunkManager::unloadUnheldChunks() {
+		const WorldGrid&			 grid = WorldGrid::active();
 		std::vector<ChunkCoordinate> toUnload;
 		for (const auto& [coord, chunk] : chunks) {
-			if (coord.chebyshevDistance(cameraChunk) <= cameraUnloadRadius) {
+			if (grid.chebyshevDistance(coord, cameraChunk) <= cameraUnloadRadius) {
 				continue;
 			}
 			if (std::binary_search(anchorKeepChunks.begin(), anchorKeepChunks.end(), coord, coordLess)) {
@@ -236,7 +260,7 @@ namespace world {
 		}
 
 		for (const auto& coord : toUnload) {
-			LOG_DEBUG(Engine, "Unloaded chunk (%d, %d)", coord.x, coord.y);
+			LOG_DEBUG(Engine, "Unloaded chunk (%d, %d)", coord.column(), coord.row());
 			chunks.erase(coord);
 		}
 	}

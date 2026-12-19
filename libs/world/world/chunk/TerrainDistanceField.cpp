@@ -962,7 +962,7 @@ namespace world {
 
 	TerrainDistanceField TerrainDistanceField::bake(const ChunkTerrainPolygons& polygons, ChunkCoordinate coord) {
 		TerrainDistanceField field;
-		field.originMm = {static_cast<int64_t>(coord.x) * kChunkMm, static_cast<int64_t>(coord.y) * kChunkMm};
+		field.originMm = {static_cast<int64_t>(coord.column()) * kChunkMm, static_cast<int64_t>(coord.row()) * kChunkMm};
 		field.version  = polygons.version;
 		field.tileMap.assign(static_cast<size_t>(kTilesPerSide) * kTilesPerSide, kNoNearTile);
 		if (polygons.rings.empty() && polygons.thalwegs.empty()) {

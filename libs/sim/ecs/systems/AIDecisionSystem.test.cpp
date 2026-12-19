@@ -3144,10 +3144,10 @@ namespace ecs::test {
 
 		assets::PlacementExecutor		  executor(registry);
 		assets::AsyncChunkPlacementResult chunk;
-		chunk.coord = world::worldToChunk({bushAt.x, bushAt.y});
+		chunk.coord = ecs::playFramePoint(glm::vec2(bushAt.x, bushAt.y)).chunk();
 		chunk.spatialIndex.insert({"Flora_BerryBush", ecs::playFramePoint(bushAt)});
 		executor.storeChunkResult(std::move(chunk));
-		const std::unordered_set<world::ChunkCoordinate> processed{world::worldToChunk({bushAt.x, bushAt.y})};
+		const std::unordered_set<world::ChunkCoordinate> processed{ecs::playFramePoint(glm::vec2(bushAt.x, bushAt.y)).chunk()};
 		auto&											 vision = world->registerSystem<VisionSystem>();
 		vision.setPlacementData(&executor, &processed);
 		vision.setUpdateInterval(1);
@@ -3384,7 +3384,7 @@ namespace ecs::test {
 		const glm::vec2		  bushAt{0.0F, 0.0F};
 		assets::PlacementExecutor executor(registry);
 		assets::AsyncChunkPlacementResult chunk;
-		chunk.coord = world::worldToChunk({bushAt.x, bushAt.y});
+		chunk.coord = ecs::playFramePoint(glm::vec2(bushAt.x, bushAt.y)).chunk();
 		chunk.spatialIndex.insert({"Flora_BerryBush", ecs::playFramePoint(bushAt)});
 		executor.storeChunkResult(std::move(chunk));
 
@@ -4901,7 +4901,7 @@ namespace ecs::test {
 			auto chunks = std::make_unique<world::ChunkManager>(std::move(sampler));
 			chunks->setLoadRadius(2);
 			chunks->setUnloadRadius(4);
-			chunks->update({0.0F, 0.0F});
+			chunks->update(ecs::playFramePoint(glm::vec2(0.0F, 0.0F)));
 			chunks->finishPendingGeneration();
 			return chunks;
 		}
@@ -5128,7 +5128,7 @@ namespace ecs::test {
 
 		withholdChunks();
 		const glm::vec2				 start{-100.0F, 20.0F};
-		const world::ChunkCoordinate late = world::worldToChunk({start.x, start.y});
+		const world::ChunkCoordinate late = ecs::playFramePoint(glm::vec2(start.x, start.y)).chunk();
 		placed.erase(late);
 		// Lookouts in a row whose limits' obstacle queries stay clear of his chunk.
 		constexpr float		  kSpacing = 40.0F;
@@ -7281,7 +7281,7 @@ namespace ecs::test {
 
 		// Distance to water as the shore rule reads it.
 		[[nodiscard]] static double waterDistanceMeters(glm::vec2 at) {
-			const world::Chunk* chunk = twoRiverChunks()->getChunk(world::worldToChunk(world::WorldPosition{at.x, at.y}));
+			const world::Chunk* chunk = twoRiverChunks()->getChunk(ecs::playFramePoint(glm::vec2(at.x, at.y)).chunk());
 			EXPECT_NE(chunk, nullptr);
 			if (chunk == nullptr) {
 				return 0.0;
@@ -8999,7 +8999,7 @@ namespace ecs::test {
 		boulder.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.5F, 0.5F}});
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(boulder));
 		assets::AsyncChunkPlacementResult placedBoulder;
-		placedBoulder.coord = world::worldToChunk({4.0F, 1.3F});
+		placedBoulder.coord = ecs::playFramePoint(glm::vec2(4.0F, 1.3F)).chunk();
 		placedBoulder.spatialIndex.insert({"Test_WallBoulder", ecs::playFramePoint(glm::vec2{4.0F, 1.3F})});
 		obstacleChunks.insert(placedBoulder.coord);
 		obstacles.storeChunkResult(std::move(placedBoulder));
@@ -9274,9 +9274,9 @@ namespace ecs::test {
 		// Every tree in one chunk's placement.
 		void placeTrees(const std::vector<std::pair<std::string, glm::vec2>>& at) {
 			assets::AsyncChunkPlacementResult placed;
-			placed.coord = world::worldToChunk({at.front().second.x, at.front().second.y});
+			placed.coord = ecs::playFramePoint(glm::vec2(at.front().second.x, at.front().second.y)).chunk();
 			for (const auto& [defName, p] : at) {
-				EXPECT_EQ(world::worldToChunk({p.x, p.y}), placed.coord);
+				EXPECT_EQ(ecs::playFramePoint(glm::vec2(p.x, p.y)).chunk(), placed.coord);
 				placed.spatialIndex.insert({defName, ecs::playFramePoint(p)});
 			}
 			processed.insert(placed.coord);
@@ -9334,7 +9334,7 @@ namespace ecs::test {
 				return;
 			}
 			const auto& [defName, at] = churnLeft.back();
-			EXPECT_TRUE(trees.removeEntity(world::worldToChunk({at.x, at.y}), ecs::playFramePoint(at), defName));
+			EXPECT_TRUE(trees.removeEntity(ecs::playFramePoint(glm::vec2(at.x, at.y)).chunk(), ecs::playFramePoint(at), defName));
 			churnLeft.pop_back();
 		}
 		static constexpr int							 kChurnTicks = 4;
@@ -9577,7 +9577,7 @@ namespace ecs::test {
 		for (const int k : {1, 11}) {
 			const float		angle  = 6.2831853F * static_cast<float>(k) / 12.0F;
 			const glm::vec2 felled = kRingedA + 0.7F * glm::vec2{std::cos(angle), std::sin(angle)};
-			ASSERT_TRUE(trees.removeEntity(world::worldToChunk({felled.x, felled.y}), ecs::playFramePoint(felled), "Test_ThicketTrunk"));
+			ASSERT_TRUE(trees.removeEntity(ecs::playFramePoint(glm::vec2(felled.x, felled.y)).chunk(), ecs::playFramePoint(felled), "Test_ThicketTrunk"));
 		}
 		bool drank = false;
 		for (int i = 0; i < 600 && !drank; ++i) {
@@ -10961,7 +10961,7 @@ namespace ecs::test {
 		}
 		{
 			assets::AsyncChunkPlacementResult result;
-			result.coord = world::worldToChunk({centre.x, centre.y});
+			result.coord = ecs::playFramePoint(glm::vec2(centre.x, centre.y)).chunk();
 			for (std::size_t k = 0; k < placed.size(); ++k) {
 				assets::PlacedEntity e;
 				e.defName		  = placed[k].first;
@@ -11000,7 +11000,7 @@ namespace ecs::test {
 		const auto		   left			   = [&] {
 			  int standing = 0;
 			  for (const glm::vec2 p : inFootprint) {
-				  standing += trees.getChunkIndex(world::worldToChunk({p.x, p.y}))->queryBox(ecs::playFramePoint(p - glm::vec2{0.01F}), glm::vec2{0.02F}).empty() ? 0 : 1;
+				  standing += trees.getChunkIndex(ecs::playFramePoint(glm::vec2(p.x, p.y)).chunk())->queryBox(ecs::playFramePoint(p - glm::vec2{0.01F}), glm::vec2{0.02F}).empty() ? 0 : 1;
 			  }
 			  return standing;
 		};
@@ -11817,7 +11817,7 @@ namespace ecs::test {
 		void stream(glm::vec2 camera) {
 			std::vector<world::ChunkAnchor> anchors;
 			nav->appendAnchors(anchors);
-			chunks->update({camera.x, camera.y}, anchors);
+			chunks->update(ecs::playFramePoint(glm::vec2(camera.x, camera.y)), anchors);
 			chunks->finishPendingGeneration();
 		}
 
@@ -11845,7 +11845,7 @@ namespace ecs::test {
 			auto manager = std::make_unique<world::ChunkManager>(std::make_unique<RiverEndSampler>());
 			manager->setLoadRadius(0);
 			manager->setUnloadRadius(0);
-			manager->update({256.0F, 256.0F});
+			manager->update(ecs::playFramePoint(glm::vec2(256.0F, 256.0F)));
 			manager->finishPendingGeneration();
 			return manager;
 		}();
@@ -11859,7 +11859,7 @@ namespace ecs::test {
 		nav->finishPendingBuilds();
 		ASSERT_FALSE(nav->hasMesh()) << "his limit waits on chunk (1, 0), not loaded yet";
 		stream({256.0F, 256.0F}); // the colonist's anchor loads chunk (1, 0)
-		ASSERT_NE(chunks->getChunk({1, 0}), nullptr);
+		ASSERT_NE(chunks->getChunk({world::Sheet::Main, 1, 0}), nullptr);
 		nav->finishPendingBuilds();
 		ASSERT_TRUE(nav->inSimArea(kBush)) << "he sees the bush across";
 		ASSERT_FALSE(nav->connected(kAt, kBush));
@@ -12559,7 +12559,7 @@ namespace ecs::test {
 			tree.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.4F, 0.4F}});
 			assets::AssetRegistry::Get().registerTestDefinition(tree);
 			assets::AsyncChunkPlacementResult placed;
-			placed.coord = world::worldToChunk({kFarTree.x, kFarTree.y});
+			placed.coord = ecs::playFramePoint(glm::vec2(kFarTree.x, kFarTree.y)).chunk();
 			assets::PlacedEntity entity;
 			entity.defName	= "Test_FarTree";
 			entity.point	= ecs::playFramePoint(kFarTree);
@@ -12577,7 +12577,7 @@ namespace ecs::test {
 			wider = std::make_unique<world::ChunkManager>(std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{}));
 			wider->setLoadRadius(3);
 			wider->setUnloadRadius(5);
-			wider->update({0.0F, 0.0F});
+			wider->update(ecs::playFramePoint(glm::vec2(0.0F, 0.0F)));
 			wider->finishPendingGeneration();
 			nav->setChunkManager(wider.get());
 			nav->finishPendingBuilds();
@@ -12723,7 +12723,7 @@ namespace ecs::test {
 		const std::uint64_t generation = nav->generation();
 
 		loadCameraOnlyChunks();
-		ASSERT_NE(wider->getChunk(world::worldToChunk({1700.0F, 0.0F})), nullptr) << "the camera's ring is loaded";
+		ASSERT_NE(wider->getChunk(ecs::playFramePoint(glm::vec2(1700.0F, 0.0F)).chunk()), nullptr) << "the camera's ring is loaded";
 		EXPECT_FALSE(nav->inSimArea({1700.0F, 0.0F})) << "no mover has been on the camera's ring";
 		EXPECT_EQ(nav->generation(), generation) << "the route generation moved";
 

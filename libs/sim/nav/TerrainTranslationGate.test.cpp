@@ -67,7 +67,7 @@ namespace nav {
 			};
 			world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{.pond = pond}));
 			chunks.setLoadRadius(0);
-			chunks.update({static_cast<float>(pond.cx), static_cast<float>(pond.cy)});
+			chunks.update(world::WorldPoint(chunk, glm::dvec2(kPondEastM, kPondNorthM)));
 			chunks.finishPendingGeneration();
 			const world::Chunk* generated = chunks.getChunk(chunk);
 			EXPECT_NE(generated, nullptr) << label;
@@ -124,7 +124,7 @@ namespace nav {
 				const std::vector<Vec2i64>& sheetRing = gathered[ring].ring;
 				EXPECT_EQ(sheetRing.size(), terrain.ring.size()) << label;
 				for (std::size_t vertex = 0; vertex < std::min(sheetRing.size(), terrain.ring.size()); ++vertex) {
-					EXPECT_EQ(sheetPoint(chunk.sheet, sheetRing[vertex]), frame.point(terrain.ring[vertex])) << label << " ring " << ring;
+					EXPECT_EQ(sheetPoint(chunk.sheet(), sheetRing[vertex]), frame.point(terrain.ring[vertex])) << label << " ring " << ring;
 				}
 				++ring;
 			}
@@ -137,8 +137,8 @@ namespace nav {
 	TEST(TerrainTranslationGateTest, EveryReaderAnswersAsTheStoredRingsWhereverThePondLies) {
 		{
 			const world::WorldGrid::Scope grid{world::WorldGrid::landingLaid()};
-			for (const Place& place : {Place{{3, 2}, true}, Place{{-1, 1}, true}, Place{{6003, -1998}, false}}) {
-				const std::string label = "landing-laid (" + std::to_string(place.chunk.x) + ", " + std::to_string(place.chunk.y) + ")";
+			for (const Place& place : {Place{{world::Sheet::Main, 3, 2}, true}, Place{{world::Sheet::Main, -1, 1}, true}, Place{{world::Sheet::Main, 6003, -1998}, false}}) {
+				const std::string label = "landing-laid (" + std::to_string(place.chunk.column()) + ", " + std::to_string(place.chunk.row()) + ")";
 				Tally			  tally;
 				expectReadersAgree(place, label, tally);
 				EXPECT_GT(tally.water, 5000U) << label << ": the pond is there";
@@ -147,8 +147,8 @@ namespace nav {
 		}
 		{
 			const world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
-			for (const Place& place : {Place{{world::test::kSmallSheetColumns - 1, 3}}, Place{{0, -2}}}) {
-				const std::string label = "wrapping (" + std::to_string(place.chunk.x) + ", " + std::to_string(place.chunk.y) + ")";
+			for (const Place& place : {Place{{world::Sheet::Main, world::test::kSmallSheetColumns - 1, 3}}, Place{{world::Sheet::Main, 0, -2}}}) {
+				const std::string label = "wrapping (" + std::to_string(place.chunk.column()) + ", " + std::to_string(place.chunk.row()) + ")";
 				Tally			  tally;
 				expectReadersAgree(place, label, tally);
 				EXPECT_GT(tally.water, 5000U) << label << ": the pond is there";

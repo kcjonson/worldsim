@@ -54,7 +54,7 @@ namespace {
 // Around a lake, the share of grass that turns to mud in each band is that
 // band's probability, and none turns past the last band.
 TEST(TilePostProcessor, MudFollowsDistanceToWaterInBands) {
-	const HandTiles			   tiles({0, 0}, roundLake);
+	const HandTiles			   tiles({Sheet::Main, 0, 0}, roundLake);
 	const ChunkTerrainPolygons polys = buildHand(tiles, kSeed);
 	const TerrainPolygonQuery  terrain(polys);
 
@@ -86,7 +86,7 @@ TEST(TilePostProcessor, MudFollowsDistanceToWaterInBands) {
 // desert sits on Sand, and its bank must still mud over for the riparian flora
 // keyed on near="Mud"); Rock and Snow never turn.
 TEST(TilePostProcessor, OnlyGrassDirtAndSandTurnToMud) {
-	const HandTiles			   tiles({0, 0}, roundLake);
+	const HandTiles			   tiles({Sheet::Main, 0, 0}, roundLake);
 	const ChunkTerrainPolygons polys = buildHand(tiles, kSeed);
 	const TerrainPolygonQuery  terrain(polys);
 
@@ -112,7 +112,7 @@ TEST(TilePostProcessor, OnlyGrassDirtAndSandTurnToMud) {
 // A point bar's tiles are Sand whatever they were, even within a meter of the
 // river, where Sand would otherwise mud over: the bar exemption (D12).
 TEST(TilePostProcessor, PointBarsAreSandAndStayOffTheMud) {
-	const HandTiles			   tiles({0, 0}, Biome::TemperateGrassland);
+	const HandTiles			   tiles({Sheet::Main, 0, 0}, Biome::TemperateGrassland);
 	const auto				   segments = riverSegmentsThrough(uBend(256.0, 256.0, 14.0, 60.0, 2.0), 4.0F);
 	const ChunkTerrainPolygons polys	= buildHand(tiles, kSeed, segments);
 	const TerrainPolygonQuery  terrain(polys);

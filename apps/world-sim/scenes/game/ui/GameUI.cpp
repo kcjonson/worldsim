@@ -3,6 +3,7 @@
 #include "scenes/shared/SalalUi.h"
 
 #include <ecs/ColonyMembership.h>
+#include <ecs/EntityPosition.h>
 #include <cedar/primitives/Primitives.h>
 #include <sitka/Context.h>
 
@@ -217,7 +218,7 @@ namespace world_sim {
 	) {
 		fitViewport(root.get()->getContext()->getViewport());
 
-		timeModel.refresh(ecsWorld, camera.position());
+		timeModel.refresh(ecsWorld, camera.center());
 		topBar.get()->updateData(timeModel, static_cast<int>(colonistListModel.colonists().size()));
 		topBar.get()->setAlertCount(criticalToastCount());
 		debugOverlay.get()->updateData(camera, chunkManager);
@@ -235,17 +236,18 @@ namespace world_sim {
 			int windowWidth = 0;
 			int windowHeight = 0;
 			cedar::Primitives::getLogicalViewport(windowWidth, windowHeight);
-			minimapPanel.get()->updateData(
-				camera.getVisibleRect(windowWidth, windowHeight, worldPixelsPerMeter),
-				colonistListModel.colonists()
-			);
+			// The minimap reads the play frame (world-coordinates.md 13).
+			const world::VisibleArea visible = camera.visibleArea(windowWidth, windowHeight, worldPixelsPerMeter);
+			const glm::vec2			 low = ecs::playFrameMeters(visible.low);
+			const glm::vec2			 size(visible.sizeMeters);
+			minimapPanel.get()->updateData(cedar::Rect{low.x, low.y, size.x, size.y}, colonistListModel.colonists());
 		}
 
 		// Throttled: the resources at 2 Hz, the global tasks at 5 Hz.
 		if (resourcesModel.refresh(ecsWorld, assetRegistry, deltaTime)) {
 			resourcesPanel.get()->setResources(resourcesModel.rows(), resourcesModel.containerCount());
 		}
-		const glm::vec2 cameraCenter{camera.position().x, camera.position().y};
+		const glm::vec2 cameraCenter = ecs::playFrameMeters(camera.center());
 		if (globalTaskListModel.refresh(ecsWorld, cameraCenter, deltaTime)) {
 			globalTaskList.get()->setTasks(globalTaskListModel.tasks());
 		}

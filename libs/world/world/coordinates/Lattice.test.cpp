@@ -108,12 +108,12 @@ TEST(LatticeTest, TheWidestSheetSplitsWithoutOverflow) {
 
 TEST(LatticeTest, AChunkOriginAndAnOffsetGiveTheSameAsTheSheetPlace) {
 	const Lattice		  lattice = kSmallSheet.lattice(380.0);
-	const ChunkCoordinate chunk(test::kSmallSheetColumns - 1, -3);
+	const ChunkCoordinate chunk(Sheet::Main, test::kSmallSheetColumns - 1, -3);
 	const LatticePlace	  origin = lattice.chunkOrigin(chunk);
-	EXPECT_EQ(origin.column, lattice.column(std::int64_t{chunk.x} * kPerChunk));
-	EXPECT_EQ(origin.row, lattice.row(std::int64_t{chunk.y} * kPerChunk));
+	EXPECT_EQ(origin.column, lattice.column(std::int64_t{chunk.column()} * kPerChunk));
+	EXPECT_EQ(origin.row, lattice.row(std::int64_t{chunk.row()} * kPerChunk));
 	// An offset that reaches past the chunk, across the wrap.
 	const LatticePlace past = lattice.at(chunk, meters(600.0), meters(5.0));
 	EXPECT_EQ(past.column, lattice.column(meters(88.0)));
-	EXPECT_EQ(past.row, lattice.row(std::int64_t{chunk.y} * kPerChunk + meters(5.0)));
+	EXPECT_EQ(past.row, lattice.row(std::int64_t{chunk.row()} * kPerChunk + meters(5.0)));
 }

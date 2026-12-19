@@ -20,7 +20,7 @@ namespace {
     class AgentSpatialHashTest : public ::testing::Test {
       protected:
         world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
-        world::test::TestPoints at{world::test::origin({7, 3})};
+        world::test::TestPoints at{world::test::origin({world::Sheet::Main, 7, 3})};
         AgentSpatialHash        hash{kMeterCells};
         std::vector<EntityID>   out;
     };
@@ -62,7 +62,7 @@ TEST_F(AgentSpatialHashTest, ClearAndRebuildIsConsistent) {
 
 // Two agents either side of the seam meridian are neighbours, found from either side.
 TEST_F(AgentSpatialHashTest, NeighboursAcrossTheWrap) {
-    const world::test::TestPoints seam{world::test::origin({0, 3})};
+    const world::test::TestPoints seam{world::test::origin({world::Sheet::Main, 0, 3})};
     hash.insert(1u, seam(-0.2, 0.5));
     hash.insert(2u, seam(0.2, 0.5));
 

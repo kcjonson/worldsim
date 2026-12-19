@@ -35,7 +35,6 @@
 #include <cedar/utils/ResourcePath.h>
 #include <world/camera/WorldCamera.h>
 #include <world/chunk/Chunk.h>
-#include <world/chunk/ChunkCoordinate.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/GeneratedWorldSampler.h>
 #include <world/rendering/ChunkRenderer.h>
@@ -441,7 +440,7 @@ namespace {
 			// ChunkManager::update() starts loads for the grid around the camera
 			// and integrates finished generation workers each call. No movers exist
 			// yet; the camera sits on the spawn, so the colony's chunk loads here.
-			worldState->chunkManager->update(worldState->camera->position(), {});
+			worldState->chunkManager->update(worldState->camera->center(), {});
 
 			// Count chunks whose tile generation has completed
 			chunksLoaded = 0;
@@ -475,7 +474,7 @@ namespace {
 		/// Phase 3: Place entities asynchronously for responsive UI
 		void placeEntities() {
 			// Chunks that finished generating after phase 2 still need placement
-			worldState->chunkManager->update(worldState->camera->position(), {});
+			worldState->chunkManager->update(worldState->camera->center(), {});
 			for (auto* chunk : worldState->chunkManager->getLoadedChunks()) {
 				asyncProcessor->launchTask(chunk);
 			}

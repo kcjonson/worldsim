@@ -93,8 +93,8 @@ namespace world {
 		{
 			// Biome water over the extended region is its tiles' (already picked); beyond it, where
 			// river mouths reach, the neighborhood picks the same tile.
-			const int64_t		 extendedX = static_cast<int64_t>(m_coord.x) * kChunkSize - kApronTiles;
-			const int64_t		 extendedY = static_cast<int64_t>(m_coord.y) * kChunkSize - kApronTiles;
+			const int64_t		 extendedX = static_cast<int64_t>(m_coord.column()) * kChunkSize - kApronTiles;
+			const int64_t		 extendedY = static_cast<int64_t>(m_coord.row()) * kChunkSize - kApronTiles;
 			ChunkTerrainPolygons polygons = TerrainPolygonBuilder::build(
 				m_coord,
 				m_worldSeed,
@@ -128,8 +128,8 @@ namespace world {
 		{
 			// Each macro texel's biome is its tile's, the one placement reads there; the last row and
 			// column are the neighbors' first, whose own chunks pick the same.
-			const int64_t	   originX = static_cast<int64_t>(m_coord.x) * kChunkSize;
-			const int64_t	   originY = static_cast<int64_t>(m_coord.y) * kChunkSize;
+			const int64_t	   originX = static_cast<int64_t>(m_coord.column()) * kChunkSize;
+			const int64_t	   originY = static_cast<int64_t>(m_coord.row()) * kChunkSize;
 			std::vector<float> cover(static_cast<size_t>(kGroundMacroSide) * kGroundMacroSide);
 			for (int32_t j = 0; j < kGroundMacroSide; ++j) {
 				for (int32_t i = 0; i < kGroundMacroSide; ++i) {
@@ -144,8 +144,8 @@ namespace world {
 		LOG_DEBUG(
 			World,
 			"[ChunkGen] (%d, %d) %.1f ms: tiles %.1f, apron %.1f, polygons %.1f, bake %.1f, surfaces %.1f, render tiles %.1f, macro %.1f",
-			m_coord.x,
-			m_coord.y,
+			m_coord.column(),
+			m_coord.row(),
 			std::chrono::duration<double, std::milli>(stageEnd - start).count(),
 			tilesMs,
 			apronMs,
@@ -307,8 +307,8 @@ namespace world {
 	uint32_t Chunk::tileHash(ChunkCoordinate chunk, uint16_t localX, uint16_t localY, uint64_t seed) {
 		// Combine all coordinates into a deterministic hash
 		uint64_t h = seed;
-		h ^= static_cast<uint64_t>(chunk.x) * 0x9E3779B97F4A7C15ULL;
-		h ^= static_cast<uint64_t>(chunk.y) * 0xC6A4A7935BD1E995ULL;
+		h ^= static_cast<uint64_t>(chunk.column()) * 0x9E3779B97F4A7C15ULL;
+		h ^= static_cast<uint64_t>(chunk.row()) * 0xC6A4A7935BD1E995ULL;
 		h ^= static_cast<uint64_t>(localX) * 0x85EBCA6B;
 		h ^= static_cast<uint64_t>(localY) * 0xC2B2AE35;
 		h ^= h >> 33;

@@ -21,7 +21,7 @@ namespace assets {
 		// A point moved by whole chunks: the same place in its chunk.
 		world::WorldPoint shifted(world::WorldPoint point, std::int32_t columns, std::int32_t rows) {
 			const world::ChunkCoordinate chunk = point.chunk();
-			return {world::ChunkCoordinate(chunk.x + columns, chunk.y + rows), point.metersInChunk()};
+			return {world::ChunkCoordinate(world::Sheet::Main, chunk.column() + columns, chunk.row() + rows), point.metersInChunk()};
 		}
 
 		struct Shift {
@@ -39,7 +39,7 @@ namespace assets {
 		// whose cached data the frame draws.
 		const world::WorldPoint						 camera = world::WorldPoint{} + glm::dvec2(130.25, -47.5);
 		const std::array<world::WorldPoint, 3>		 things{camera + glm::dvec2(3.125, 1.5), camera + glm::dvec2(-401.0, 22.75), camera + glm::dvec2(0.001, -0.002)};
-		const std::array<world::ChunkCoordinate, 3> chunks{camera.chunk(), world::ChunkCoordinate(-1, 0), world::ChunkCoordinate(1, -2)};
+		const std::array<world::ChunkCoordinate, 3> chunks{camera.chunk(), world::ChunkCoordinate(world::Sheet::Main, -1, 0), world::ChunkCoordinate(world::Sheet::Main, 1, -2)};
 
 		world::WorldCamera nearCamera;
 		nearCamera.setCenter(camera);
@@ -67,7 +67,7 @@ namespace assets {
 				EXPECT_EQ(far.toScreen(meters), near.toScreen(near.meters(thing)));
 			}
 			for (const world::ChunkCoordinate& chunk : chunks) {
-				const glm::vec2 origin = far.origin(world::ChunkCoordinate(chunk.x + shift.columns, chunk.y + shift.rows));
+				const glm::vec2 origin = far.origin(world::ChunkCoordinate(world::Sheet::Main, chunk.column() + shift.columns, chunk.row() + shift.rows));
 				EXPECT_EQ(origin, near.origin(chunk));
 				EXPECT_EQ(far.cameraFrom(origin), near.cameraFrom(near.origin(chunk))) << "a chunk's cached data draws with the same camera";
 			}
@@ -85,7 +85,7 @@ namespace assets {
 		EXPECT_LT(frame.cameraPosition().y, 512.0F);
 		EXPECT_EQ(frame.cameraPosition(), glm::vec2(frame.meters(camera.center())));
 		EXPECT_EQ(frame.origin(frame.anchor()), glm::vec2(0.0F, 0.0F));
-		EXPECT_EQ(frame.playOrigin(), frame.origin(world::ChunkCoordinate(0, 0))) << "the play frame's zero is chunk (0,0)'s corner";
+		EXPECT_EQ(frame.playOrigin(), frame.origin(world::ChunkCoordinate(world::Sheet::Main, 0, 0))) << "the play frame's zero is chunk (0,0)'s corner";
 	}
 
 } // namespace assets

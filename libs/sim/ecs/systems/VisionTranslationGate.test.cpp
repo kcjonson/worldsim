@@ -125,7 +125,7 @@ namespace ecs {
 			const Vec2i64				  originMm = vision::millimetersOf(origin);
 			const auto					  relative = [&](const Vec2i64& mm) { return vision::nearestCopy(mm, originMm) - originMm; };
 			const glm::vec2				  playOrigin = playFrameMeters(origin);
-			const world::ChunkCoordinate  playChunk = world::worldToChunk({playOrigin.x, playOrigin.y});
+			const world::ChunkCoordinate  playChunk = vision::chunkOf(ecs::playFramePoint(playOrigin));
 
 			assets::AssetRegistry&				registry = assets::AssetRegistry::Get();
 			assets::PlacementExecutor			executor(registry);
@@ -134,7 +134,7 @@ namespace ecs {
 				std::vector<assets::AsyncChunkPlacementResult> results;
 				for (const auto& [defName, where] : {std::pair{kTallBodyDefName, kTallBody}, std::pair{kTrunkDefName, kTrunk}, std::pair{kTargetDefName, kTarget}}) {
 					const glm::vec2				 meters = exactPlayFrame(point(where));
-					const world::ChunkCoordinate coord = world::worldToChunk({meters.x, meters.y});
+					const world::ChunkCoordinate coord = vision::chunkOf(ecs::playFramePoint(meters));
 					auto found = std::ranges::find_if(results, [&](const assets::AsyncChunkPlacementResult& result) { return result.coord == coord; });
 					if (found == results.end()) {
 						results.emplace_back();
@@ -151,11 +151,11 @@ namespace ecs {
 					executor.storeChunkResult(std::move(result));
 				}
 			}
-			placeNothingElsewhere(executor, &processed, {playChunk.x - 2, playChunk.y - 2}, {playChunk.x + 2, playChunk.y + 2});
+			placeNothingElsewhere(executor, &processed, {world::Sheet::Main, playChunk.column() - 2, playChunk.row() - 2}, {world::Sheet::Main, playChunk.column() + 2, playChunk.row() + 2});
 			world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(7, world::SyntheticMap{}));
 			chunks.setLoadRadius(1);
 			chunks.setUnloadRadius(2);
-			chunks.update({playOrigin.x, playOrigin.y});
+			chunks.update(ecs::playFramePoint(glm::vec2(playOrigin.x, playOrigin.y)));
 			chunks.finishPendingGeneration();
 
 			construction::ConstructionWorld construction;
@@ -316,7 +316,7 @@ namespace ecs {
 			const worldgen::PondNetwork2D::Pond pond{.cx = cornerPlay.x + 40.0, .cy = cornerPlay.y + 40.0, .radius = 12.0F, .phaseA = 0.0F, .phaseB = 0.0F, .depth = 120};
 			world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(11U, world::SyntheticMap{.pond = pond}));
 			chunks.setLoadRadius(0);
-			chunks.update({static_cast<float>(pond.cx), static_cast<float>(pond.cy)});
+			chunks.update(ecs::playFramePoint(glm::vec2(static_cast<float>(pond.cx), static_cast<float>(pond.cy))));
 			chunks.finishPendingGeneration();
 			const world::Chunk* generated = chunks.getChunk(vision::chunkOf(corner));
 			ASSERT_TRUE(generated != nullptr && generated->isReady());
@@ -400,7 +400,7 @@ namespace ecs {
 		Trace base;
 		{
 			SCOPED_TRACE("landing-laid sheet, by the landing");
-			base = runScenario({3, 2});
+			base = runScenario({world::Sheet::Main, 3, 2});
 		}
 
 		// The scenario did what it is here for: the wall and the opaque body put him on the polygon path, nav handed
@@ -421,27 +421,27 @@ namespace ecs {
 			EXPECT_EQ(shifted.record, base.record);
 			EXPECT_EQ(shifted.remembered, base.remembered);
 		};
-		expectSame("landing-laid sheet, a few chunks over", {8, -2});
-		expectSame("landing-laid sheet, 3,000 km east and 1,000 km south", {6003, -1998});
+		expectSame("landing-laid sheet, a few chunks over", {world::Sheet::Main, 8, -2});
+		expectSame("landing-laid sheet, 3,000 km east and 1,000 km south", {world::Sheet::Main, 6003, -1998});
 
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
-		expectSame("small wrapping sheet", {5, 3});
-		expectSame("small wrapping sheet, astride the seam meridian", {0, -2});
-		expectSame("small wrapping sheet, the origin in the last column", {world::test::kSmallSheetColumns - 1, -2});
+		expectSame("small wrapping sheet", {world::Sheet::Main, 5, 3});
+		expectSame("small wrapping sheet, astride the seam meridian", {world::Sheet::Main, 0, -2});
+		expectSame("small wrapping sheet, the origin in the last column", {world::Sheet::Main, world::test::kSmallSheetColumns - 1, -2});
 	}
 
 	TEST_F(VisionTranslationGateTest, RememberedShoreIsTheChunksStoredShore) {
 		{
 			SCOPED_TRACE("by the landing");
-			expectShoreAsStored({0, 0});
+			expectShoreAsStored({world::Sheet::Main, 0, 0});
 		}
 		{
 			SCOPED_TRACE("3,000 km east and 1,000 km south");
-			expectShoreAsStored({6003, -1998});
+			expectShoreAsStored({world::Sheet::Main, 6003, -1998});
 		}
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
 		SCOPED_TRACE("small wrapping sheet, the last column");
-		expectShoreAsStored({world::test::kSmallSheetColumns - 1, -2});
+		expectShoreAsStored({world::Sheet::Main, world::test::kSmallSheetColumns - 1, -2});
 	}
 
 } // namespace ecs

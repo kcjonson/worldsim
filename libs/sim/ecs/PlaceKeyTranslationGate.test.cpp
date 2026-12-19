@@ -102,30 +102,30 @@ namespace ecs {
 	TEST(PlaceKeyTranslationGate, WholeChunkShiftsKeyTheSameThingsTheSame) {
 		// At the landing the origin is the landing itself, where a cut that truncates toward zero joins the cells
 		// either side of each axis.
-		const Trace base = runScenario({0, 0});
+		const Trace base = runScenario({world::Sheet::Main, 0, 0});
 		EXPECT_EQ(base.sameKey, expectedSameKey());
 		EXPECT_EQ(base.remembered, 10U) << "four things share one cell and three pairs share others";
 		EXPECT_FALSE(base.knownAfterForgetting[0]);
 		EXPECT_TRUE(base.knownAfterForgetting[1]) << "a thing 10 cm east of a forgotten one is still known";
 		EXPECT_FALSE(base.knownAfterForgetting[15]) << "forgetting one forgets the other in its cell";
 
-		expectSame("landing-laid sheet, south-west of the landing", {-1, -1}, base);
-		expectSame("landing-laid sheet, a few chunks over", {8, -2}, base);
-		expectSame("landing-laid sheet, 3,000 km east and 1,000 km south", {6003, -1998}, base);
+		expectSame("landing-laid sheet, south-west of the landing", {world::Sheet::Main, -1, -1}, base);
+		expectSame("landing-laid sheet, a few chunks over", {world::Sheet::Main, 8, -2}, base);
+		expectSame("landing-laid sheet, 3,000 km east and 1,000 km south", {world::Sheet::Main, 6003, -1998}, base);
 
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
-		expectSame("small wrapping sheet", {5, 3}, base);
-		expectSame("small wrapping sheet, astride the seam meridian", {0, -2}, base);
-		expectSame("small wrapping sheet, the origin in the last column", {world::test::kSmallSheetColumns - 1, -2}, base);
+		expectSame("small wrapping sheet", {world::Sheet::Main, 5, 3}, base);
+		expectSame("small wrapping sheet, astride the seam meridian", {world::Sheet::Main, 0, -2}, base);
+		expectSame("small wrapping sheet, the origin in the last column", {world::Sheet::Main, world::test::kSmallSheetColumns - 1, -2}, base);
 	}
 
 	TEST(PlaceKeyTranslationGate, AThingAcrossTheSeamHasOneKey) {
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
-		const world::WorldPoint		  westOfTheSeam = world::test::TestPoints{world::test::origin({0, -2})}(-0.05, 0.25);
-		const world::WorldPoint		  inTheLastColumn = world::test::TestPoints{world::test::origin({world::test::kSmallSheetColumns - 1, -2})}(511.95, 0.25);
+		const world::WorldPoint		  westOfTheSeam = world::test::TestPoints{world::test::origin({world::Sheet::Main, 0, -2})}(-0.05, 0.25);
+		const world::WorldPoint		  inTheLastColumn = world::test::TestPoints{world::test::origin({world::Sheet::Main, world::test::kSmallSheetColumns - 1, -2})}(511.95, 0.25);
 		EXPECT_EQ(westOfTheSeam, inTheLastColumn);
 		EXPECT_EQ(placeKey(westOfTheSeam, 1), placeKey(inTheLastColumn, 1));
-		EXPECT_NE(placeKey(westOfTheSeam, 1), placeKey(world::test::TestPoints{world::test::origin({0, -2})}(0.05, 0.25), 1));
+		EXPECT_NE(placeKey(westOfTheSeam, 1), placeKey(world::test::TestPoints{world::test::origin({world::Sheet::Main, 0, -2})}(0.05, 0.25), 1));
 	}
 
 } // namespace ecs
