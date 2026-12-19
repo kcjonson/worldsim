@@ -75,9 +75,7 @@ namespace world_sim::adapters {
 			world.addComponent<ecs::Task>(entity, ecs::Task{});
 			world.addComponent<ecs::Action>(entity, ecs::Action{});
 			ecs::ChainTarget structure;
-			structure.kind = ecs::ChainTarget::Kind::Entity;
-			structure.entity = target;
-			structure.identity = structure.entity;
+			structure.identity = ecs::EntityKey{target};
 			structure.position = ecs::playFramePoint(glm::vec2{5.0F, 0.0F});
 			structure.goal = structure.position;
 			const ecs::GoalTask* goal = ecs::GoalTaskRegistry::Get().getGoalByDestination(target);

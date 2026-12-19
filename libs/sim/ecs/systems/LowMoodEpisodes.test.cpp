@@ -429,7 +429,7 @@ namespace ecs::test {
 
 		[[nodiscard]] ChainTarget placeAt(glm::vec2 at) const {
 			ChainTarget place;
-			place.kind = ChainTarget::Kind::Place;
+			place.identity = PointPlace{};
 			place.position = ecs::playFramePoint(at);
 			place.goal = ecs::playFramePoint(at);
 			return place;
@@ -1502,7 +1502,6 @@ namespace ecs::test {
 		hungerAt(low, 100.0F);
 		world->update(0.016F);
 		ChainTarget target;
-		target.kind = ChainTarget::Kind::Thing;
 		target.identity = bush;
 		target.position = ecs::playFramePoint(bushAt);
 		target.goal = ecs::playFramePoint(bushAt);
@@ -2371,13 +2370,11 @@ namespace ecs::test {
 		const EntityID rin = world->createEntity();
 		world->addComponent<Colonist>(rin, Colonist{.name = "Rin"});
 		ChainTarget mover;
-		mover.kind = ChainTarget::Kind::Mover;
-		mover.entity = rin;
-		mover.identity = mover.entity;
+		mover.identity = MoverKey{rin};
 		mover.defNameId = assets::AssetRegistry::Get().getDefNameId(std::string(kHumanDefinition));
 		EXPECT_EQ(lowMoodTargetName(*world, mover), "Rin");
 		ChainTarget thing;
-		thing.kind = ChainTarget::Kind::Thing;
+		thing.identity = PlaceKey{};
 		thing.defNameId = assets::AssetRegistry::Get().getDefNameId("Berry");
 		EXPECT_EQ(lowMoodTargetName(*world, thing), "Berry");
 		const std::string rinName = "Rin";
@@ -2432,7 +2429,7 @@ namespace ecs::test {
 		const EntityID unknown = berryStore({-6.0F, 0.0F}, 5, {});
 		EXPECT_EQ(decisions->startEpisode(content, "test/by_store", unknown), AIDecisionSystem::EpisodeRefusal::NoTarget);
 		ASSERT_EQ(decisions->startEpisode(content, "test/by_store", store), AIDecisionSystem::EpisodeRefusal::None);
-		EXPECT_EQ(world->getComponent<LowMoodEpisode>(content)->target.entity, store);
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(content)->target.entity(), store);
 		EXPECT_EQ(decisions->startEpisode(content, "test/hold", std::nullopt), AIDecisionSystem::EpisodeRefusal::InEpisode);
 		const std::vector<AIDecisionSystem::AffinityReading> readings = decisions->affinitiesOf(content);
 		ASSERT_EQ(readings.size(), 2U);

@@ -511,10 +511,11 @@ are lists over colonists and take `colonist=` to narrow to one. Item maps (`inve
 
 `target.name` resolves through the task's or option's id fields, not its position, because the
 position is snapped to an adjacent nav point for harvest and build targets. Each comes from the
-task's chain (`Task::chain`): its target, source, and destination, each a `ChainTarget` whose `identity` is a
-remembered thing's or a storage container's place key (its 0.1 m cell and def, not an ECS id; the name table keeps
-index entities by the same key), a mover's or a destination's entity, or a spot's or an around point's index, and
-whose `entity` is a storage container, station, blueprint, or packaged thing (a build's blueprint its destination).
+task's chain (`Task::chain`): its target, source, and destination, each a `ChainTarget` whose `identity` is, and so
+whose kind follows from, a remembered thing's place key (its 0.1 m cell and def, not an ECS id; the name table keeps
+index entities by the same key), a storage container's place key and entity, a mover's or a destination's entity, or
+a spot's or an around point's index, and whose `entity()` reads the storage container, station, blueprint, or
+packaged thing from it (a build's blueprint its destination).
 
 Phase-1 event kinds: `colonist-spawned`, `entity-spawned`, `entity-removed`, `task-started`,
 `task-ended` (with outcome), `need-seek` and `need-critical` (threshold crossings, both directions),

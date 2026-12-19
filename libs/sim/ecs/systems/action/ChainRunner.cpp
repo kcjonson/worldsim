@@ -78,13 +78,17 @@ namespace ecs {
 			return task.chain.target;
 		}
 
-		/// The claim `target` takes as a use, or as `quantity` units of its item from a pile or storage container, in its own key space.
-		[[nodiscard]] Claim claimOn(const ChainTarget& target, bool sourceQuantity, uint32_t quantity) {
-			const ClaimTarget on = target.claimedTarget();
-			if (const PlaceKey* place = on.place()) {
+		/// The claim `target` takes as a use, or as `quantity` units of its item from a pile or storage container, in its own key
+		/// space; none for a target with nothing to claim (ChainTarget::claimedTarget).
+		[[nodiscard]] std::optional<Claim> claimOn(const ChainTarget& target, bool sourceQuantity, uint32_t quantity) {
+			const std::optional<ClaimTarget> on = target.claimedTarget();
+			if (!on.has_value()) {
+				return std::nullopt;
+			}
+			if (const PlaceKey* place = on->place()) {
 				return sourceQuantity ? Claim::sourceQuantity(*place, target.item, quantity) : Claim::use(*place);
 			}
-			return sourceQuantity ? Claim::sourceQuantity(on.entityId(), target.item, quantity) : Claim::use(on.entityId());
+			return sourceQuantity ? Claim::sourceQuantity(on->entityId(), target.item, quantity) : Claim::use(on->entityId());
 		}
 
 		[[nodiscard]] bool performsWork(const ActionValues& values) {
@@ -118,26 +122,7 @@ namespace ecs {
 
 	ChainTarget chainTargetOf(const queries::QueryCandidate& candidate) {
 		ChainTarget target;
-		switch (candidate.kind) {
-			case queries::CandidateKind::Thing:
-				target.kind = ChainTarget::Kind::Thing;
-				break;
-			case queries::CandidateKind::StorageContainer:
-				target.kind = ChainTarget::Kind::StorageContainer;
-				break;
-			case queries::CandidateKind::Mover:
-				target.kind = ChainTarget::Kind::Mover;
-				break;
-			case queries::CandidateKind::Place:
-			case queries::CandidateKind::Spot:
-				target.kind = ChainTarget::Kind::Place;
-				break;
-			case queries::CandidateKind::Destination:
-				target.kind = ChainTarget::Kind::Entity;
-				break;
-		}
 		target.identity = candidate.identity;
-		target.entity = candidate.entity;
 		target.defNameId = candidate.defNameId;
 		target.item = candidate.item;
 		target.position = candidate.position;
@@ -407,8 +392,8 @@ namespace ecs {
 		const ChainActor actor{
 			.entity = entity, .position = position->point, .task = *task, .action = *action, .needs = *needs, .memory = *memory, .inventory = *inventory
 		};
-		ChainTarget&	  walked = task->chain.stepTarget;
-		const ClaimTarget oldKey = walked.resolved() ? walked.claimedTarget() : ClaimTarget{};
+		ChainTarget&					 walked = task->chain.stepTarget;
+		const std::optional<ClaimTarget> oldKey = walked.claimedTarget();
 		task->claims.eraseIf([&oldKey](const Claim& claim) {
 			return (claim.kind() == ClaimKind::Use || claim.kind() == ClaimKind::SourceQuantity) && claim.target() == oldKey;
 		});
@@ -480,12 +465,14 @@ namespace ecs {
 	}
 
 	bool ActionSystem::besideCreature(const ChainActor& actor, const ChainTarget& target, bool follows) const {
-		const auto* at = target.kind == ChainTarget::Kind::Mover && world->isAlive(target.entity) ? world->getComponent<Location>(target.entity) : nullptr;
+		const auto* at = target.kind() == ChainTarget::Kind::Mover && world->isAlive(target.entity())
+							 ? world->getComponent<Location>(target.entity())
+							 : nullptr;
 		if (at == nullptr) {
 			return false;
 		}
 		const auto* own = world->getComponent<AgentRadius>(actor.entity);
-		const auto* theirs = world->getComponent<AgentRadius>(target.entity);
+		const auto* theirs = world->getComponent<AgentRadius>(target.entity());
 		const float apart = (own != nullptr ? own->radiusMeters : 0.0F) + (theirs != nullptr ? theirs->radiusMeters : 0.0F);
 		return world::distanceMeters(actor.position, follows ? at->point : target.position) <= apart + kActionReachMeters;
 	}
@@ -565,8 +552,8 @@ namespace ecs {
 				}
 				// A walk to a creature sets off toward where it stands, not where it was drawn or last walked to (a burst's walk
 				// after its target has moved); one that does not follow ends beside that spot.
-				if (const auto* at = target.kind == ChainTarget::Kind::Mover && world->isAlive(target.entity)
-										 ? world->getComponent<Location>(target.entity)
+				if (const auto* at = target.kind() == ChainTarget::Kind::Mover && world->isAlive(target.entity())
+										 ? world->getComponent<Location>(target.entity())
 										 : nullptr) {
 					target.goal = target.goal + world::offsetExact(target.position, at->point);
 					target.position = at->point;
@@ -678,8 +665,8 @@ namespace ecs {
 				if (thoughtGiven && landing != nullptr && !landing->runLanded) {
 					landing->runLanded = true;
 					++landing->landed;
-					if (task.chain.stepTarget.kind == ChainTarget::Kind::Mover) {
-						landing->visit(task.chain.stepTarget.entity);
+					if (task.chain.stepTarget.kind() == ChainTarget::Kind::Mover) {
+						landing->visit(task.chain.stepTarget.entity());
 					}
 				}
 				// A spell nobody sees as it begins is not had: before its act he gives up on whom he walked to and draws again
@@ -690,8 +677,9 @@ namespace ecs {
 				const auto*				 firstGo = std::get_if<assets::GoStep>(&first.step);
 				if (!thoughtGiven && landing != nullptr && !landing->runLanded && !landing->runActed &&
 					think->to == assets::ThoughtRecipient::Witnesses && firstGo != nullptr && firstGo->query.has_value()) {
-					if (task.chain.stepTarget.kind == ChainTarget::Kind::Mover && !landing->gaveUpOnColonist(task.chain.stepTarget.entity)) {
-						landing->unseenBy.push_back(task.chain.stepTarget.entity);
+					if (task.chain.stepTarget.kind() == ChainTarget::Kind::Mover &&
+						!landing->gaveUpOnColonist(task.chain.stepTarget.entity())) {
+						landing->unseenBy.push_back(task.chain.stepTarget.entity());
 					}
 					progress.depth = 1;
 					progress.frames[0].step = 0;
@@ -776,7 +764,7 @@ namespace ecs {
 			const ChainTarget* about = episode == nullptr							  ? nullptr
 									   : inBursts && task.chain.stepTarget.resolved() ? &task.chain.stepTarget
 																					  : &episode->target;
-			if (about != nullptr && about->kind == ChainTarget::Kind::Mover && !world->isAlive(about->entity)) {
+			if (about != nullptr && about->kind() == ChainTarget::Kind::Mover && !world->isAlive(about->entity())) {
 				if (!inBursts) {
 					endChain(actor, "the creature its episode is about is gone");
 					return;
@@ -812,17 +800,16 @@ namespace ecs {
 				// no longer exists), or one another creature's claim now takes: its query is asked again, and a target the
 				// option named ends the chain. One a route found no known way to is asked again only when a query picked it:
 				// a target the option named keeps its task, which holds only the goods it carries until a route is found.
-				const auto* live = target.entity != kInvalidEntity && world->isAlive(target.entity)
-									   ? world->getComponent<Location>(target.entity)
+				const auto* live = target.entity() != kInvalidEntity && world->isAlive(target.entity())
+									   ? world->getComponent<Location>(target.entity())
 									   : nullptr;
 				const bool gone =
-					(target.kind == ChainTarget::Kind::Thing &&
-					 actor.memory.getWorldEntity(std::get<PlaceKey>(target.identity)) == nullptr) ||
-					((target.kind == ChainTarget::Kind::StorageContainer || target.kind == ChainTarget::Kind::Entity) &&
+					(target.thing() != nullptr && actor.memory.getWorldEntity(*target.thing()) == nullptr) ||
+					((target.kind() == ChainTarget::Kind::StorageContainer || target.kind() == ChainTarget::Kind::Entity) &&
 					 (live == nullptr || world::distanceMeters(live->point, task.chain.targetAtStepStart) > kSameSpotMeters)) ||
-					(target.kind == ChainTarget::Kind::Mover && live == nullptr);
+					(target.kind() == ChainTarget::Kind::Mover && live == nullptr);
 				const auto*		memo = world->getComponent<SourceReachMemo>(actor.entity);
-				const PlaceKey* place = std::get_if<PlaceKey>(&target.identity);
+				const PlaceKey* place = placeKeyOf(target.identity);
 				const PlaceKey	verdictKey = place != nullptr ? *place : placeKey(target.position, 0);
 				const bool		picked = go->query.has_value();
 				const char*		why = gone ? "the target it walked to is gone"
@@ -836,8 +823,8 @@ namespace ecs {
 					return;
 				}
 				// A creature target is followed, walking on toward where it stands, unless its walk ends where it stood.
-				if (go->follow && target.kind == ChainTarget::Kind::Mover && world->isAlive(target.entity)) {
-					if (const auto* at = world->getComponent<Location>(target.entity);
+				if (go->follow && target.kind() == ChainTarget::Kind::Mover && world->isAlive(target.entity())) {
+					if (const auto* at = world->getComponent<Location>(target.entity());
 						at != nullptr && world::distanceMeters(at->point, target.position) > kSameSpotMeters) {
 						target.goal = target.goal + world::offsetExact(target.position, at->point);
 						target.position = at->point;
@@ -1008,7 +995,8 @@ namespace ecs {
 	}
 
 	world::WorldPoint ActionSystem::standingAt(const ChainTarget& target) const {
-		const auto* live = target.entity != kInvalidEntity && world->isAlive(target.entity) ? world->getComponent<Location>(target.entity) : nullptr;
+		const auto* live =
+			target.entity() != kInvalidEntity && world->isAlive(target.entity()) ? world->getComponent<Location>(target.entity()) : nullptr;
 		return live != nullptr ? live->point : target.position;
 	}
 
@@ -1028,9 +1016,12 @@ namespace ecs {
 		const queries::ClaimReading reading = claimReading(actor, acting);
 		const bool					food = queries::isFood(assets::AssetRegistry::Get(), target.defNameId, target.item);
 		const auto taker = [this, &reading, food](const ClaimHolder& holder) { return queries::takes(reading, holder, food, world); };
-		const Claim		   claim = claimOn(target, target.claimKind == assets::ClaimKind::SourceQuantity, 1);
-		const ClaimTarget& on = claim.target();
-		if (claim.kind() == ClaimKind::Use) {
+		const std::optional<Claim> claim = claimOn(target, target.claimKind == assets::ClaimKind::SourceQuantity, 1);
+		if (!claim.has_value()) {
+			return false;
+		}
+		const ClaimTarget& on = claim->target();
+		if (claim->kind() == ClaimKind::Use) {
 			return (acting->claims & bit(assets::ClaimKind::Use)) != 0 && ai->claimIndex().useHolderWhere(on, reading.self, taker).has_value();
 		}
 		if ((acting->claims & bit(assets::ClaimKind::SourceQuantity)) == 0) {
@@ -1041,7 +1032,8 @@ namespace ecs {
 		const bool					  work = actor.task.chain.entryKind == ChainEntryKind::Work;
 		const std::optional<uint32_t> live = takeableUnits(*world, m_loosePiles, assets::AssetRegistry::Get(), target, work);
 		// Work's source storage container with nothing above its minimum is no source, whoever holds it.
-		if (work && target.kind == ChainTarget::Kind::StorageContainer && live == 0U && world->getComponent<StorageConfiguration>(target.entity) != nullptr) {
+		if (work && target.kind() == ChainTarget::Kind::StorageContainer && live == 0U &&
+			world->getComponent<StorageConfiguration>(target.entity()) != nullptr) {
 			return true;
 		}
 		const ClaimIndex::SourceShare share = ai->claimIndex().sourceClaimedWhere(on, target.item, reading.self, taker);
@@ -1050,7 +1042,7 @@ namespace ecs {
 
 	uint32_t ActionSystem::containerUnitsFor(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target, uint32_t item) {
 		const auto& registry = assets::AssetRegistry::Get();
-		const auto* stored = world->isAlive(target.entity) ? world->getComponent<Inventory>(target.entity) : nullptr;
+		const auto* stored = world->isAlive(target.entity()) ? world->getComponent<Inventory>(target.entity()) : nullptr;
 		if (stored == nullptr) {
 			return 0;
 		}
@@ -1062,17 +1054,17 @@ namespace ecs {
 		const queries::ClaimReading reading = claimReading(actor, &step);
 		const bool					food = queries::isFood(registry, target.defNameId, item);
 		const auto taker = [this, &reading, food](const ClaimHolder& holder) { return queries::takes(reading, holder, food, world); };
-		const ClaimTarget			  on = ClaimTarget::entity(target.entity);
+		const ClaimTarget			  on = ClaimTarget::entity(target.entity());
 		const ClaimIndex::SourceShare share = ai->claimIndex().sourceClaimedWhere(on, item, reading.self, taker);
 		return held > share.quantity ? held - share.quantity : 0U;
 	}
 
 	bool ActionSystem::takeNextOfEvery(const ChainActor& actor, const assets::DoStep& step, uint32_t taken) {
 		ChainTarget& walked = actor.task.chain.stepTarget;
-		if (!step.every.has_value() || step.on.has_value() || walked.kind != ChainTarget::Kind::StorageContainer) {
+		if (!step.every.has_value() || step.on.has_value() || walked.kind() != ChainTarget::Kind::StorageContainer) {
 			return false;
 		}
-		const auto* stored = world->isAlive(walked.entity) ? world->getComponent<Inventory>(walked.entity) : nullptr;
+		const auto* stored = world->isAlive(walked.entity()) ? world->getComponent<Inventory>(walked.entity()) : nullptr;
 		if (stored == nullptr) {
 			return false;
 		}
@@ -1106,7 +1098,7 @@ namespace ecs {
 		if (next == 0) {
 			return false;
 		}
-		const ClaimTarget key = walked.claimedTarget();
+		const std::optional<ClaimTarget> key = walked.claimedTarget();
 		actor.task.claims.eraseIf([&key](const Claim& claim) {
 			return claim.kind() == ClaimKind::SourceQuantity && claim.target() == key;
 		});
@@ -1118,8 +1110,8 @@ namespace ecs {
 
 	void ActionSystem::nameEpisodeTarget(const ChainActor& actor, const ChainTarget& walked, const ChainTarget& drawn) {
 		// The first walk goes to the creature the pick named; a later one drawn to another names him from then on.
-		if (actor.task.chain.entryKind != ChainEntryKind::LowMood || drawn.kind != ChainTarget::Kind::Mover || !walked.resolved() ||
-			walked.entity == drawn.entity) {
+		if (actor.task.chain.entryKind != ChainEntryKind::LowMood || drawn.kind() != ChainTarget::Kind::Mover || !walked.resolved() ||
+			walked.entity() == drawn.entity()) {
 			return;
 		}
 		if (AIDecisionSystem* decisions = decisionSystem()) {
@@ -1135,7 +1127,7 @@ namespace ecs {
 
 	void ActionSystem::startBurstWalk(const ChainActor& actor, const assets::GoStep& go, const ChainTarget& walked) {
 		LowMoodEpisode* episode = burstsEpisodeOf(*world, actor.entity, actor.task.chain);
-		if (episode == nullptr || !go.query.has_value() || walked.kind != ChainTarget::Kind::Mover) {
+		if (episode == nullptr || !go.query.has_value() || walked.kind() != ChainTarget::Kind::Mover) {
 			return;
 		}
 		episode->walkCheckedAt = clockSeconds();
@@ -1146,7 +1138,7 @@ namespace ecs {
 		Task&			task = actor.task;
 		ChainTarget&	walked = task.chain.stepTarget;
 		LowMoodEpisode* episode = burstsEpisodeOf(*world, actor.entity, task.chain);
-		if (episode == nullptr || !go.query.has_value() || walked.kind != ChainTarget::Kind::Mover || !world->isAlive(walked.entity) ||
+		if (episode == nullptr || !go.query.has_value() || walked.kind() != ChainTarget::Kind::Mover || !world->isAlive(walked.entity()) ||
 			clockSeconds() - episode->walkCheckedAt < kBurstWalkCheckSeconds) {
 			return true;
 		}
@@ -1154,7 +1146,7 @@ namespace ecs {
 		const float					off = burstWalkMeters(actor, go, walked);
 		const bool					closing = episode->walkCheckMeters - off >= kBurstWalkClosingMeters;
 		const std::optional<float>	range = rangeOf(chainWiring.library->queries[go.query->handle.index]);
-		const auto*					standing = world->getComponent<Location>(walked.entity);
+		const auto*				   standing = world->getComponent<Location>(walked.entity());
 		const bool					inRange =
 			!range.has_value() || (standing != nullptr && world::distanceMeters(actor.position, standing->point) <= *range);
 		if (inRange && closing) {
@@ -1162,19 +1154,19 @@ namespace ecs {
 			episode->walkCheckMeters = off;
 			return true;
 		}
-		if (inRange && !episode->gaveUpOnColonist(walked.entity)) {
-			episode->gaveUpOn.push_back(walked.entity);
+		if (inRange && !episode->gaveUpOnColonist(walked.entity())) {
+			episode->gaveUpOn.push_back(walked.entity());
 		}
 		const ChainTarget again = goTarget(actor, go);
 		if (!again.resolved()) {
 			endChain(actor, "nobody is left in range");
 			return false;
 		}
-		if (again.kind == walked.kind && again.entity == walked.entity) {
+		if (again.kind() == walked.kind() && again.entity() == walked.entity()) {
 			startBurstWalk(actor, go, walked);
 			return true;
 		}
-		const ClaimTarget oldKey = walked.claimedTarget();
+		const std::optional<ClaimTarget> oldKey = walked.claimedTarget();
 		task.claims.eraseIf([&oldKey](const Claim& claim) {
 			return (claim.kind() == ClaimKind::Use || claim.kind() == ClaimKind::SourceQuantity) && claim.target() == oldKey;
 		});
@@ -1214,14 +1206,14 @@ namespace ecs {
 		// A place's identity is only its draw or spot index and it has no entity: a place is the same one within
 		// kSameSpotMeters.
 		const bool same =
-			again.resolved() && again.kind == walked.kind &&
-			(walked.kind == ChainTarget::Kind::Place ? world::distanceMeters(again.position, walked.position) <= kSameSpotMeters
-													 : again.identity == walked.identity);
+			again.resolved() && again.kind() == walked.kind() &&
+			(walked.kind() == ChainTarget::Kind::Place ? world::distanceMeters(again.position, walked.position) <= kSameSpotMeters
+													   : again.identity == walked.identity);
 		if (!again.resolved() || same) {
 			endChain(actor, why);
 			return false;
 		}
-		const ClaimTarget oldKey = walked.claimedTarget();
+		const std::optional<ClaimTarget> oldKey = walked.claimedTarget();
 		task.claims.eraseIf([&oldKey](const Claim& claim) {
 			return (claim.kind() == ClaimKind::Use || claim.kind() == ClaimKind::SourceQuantity) && claim.target() == oldKey;
 		});
@@ -1303,35 +1295,34 @@ namespace ecs {
 		const bool			 use = (step.claims & bit(assets::ClaimKind::Use)) != 0;
 		const bool			 sourceQuantity = (step.claims & bit(assets::ClaimKind::SourceQuantity)) != 0;
 		// A place (the ground where he stands) is nobody's to take, and a thing he carries is his already.
-		const bool carried = target.entity != kInvalidEntity && actor.inventory.carryingPackagedEntity == static_cast<uint64_t>(target.entity);
-		if ((use || sourceQuantity) && target.resolved() && target.kind != ChainTarget::Kind::Place && !carried) {
+		const bool carried =
+			target.entity() != kInvalidEntity && actor.inventory.carryingPackagedEntity == static_cast<uint64_t>(target.entity());
+		if ((use || sourceQuantity) && target.resolved() && target.kind() != ChainTarget::Kind::Place && !carried) {
 			// A step naming both holds the one its target fits.
-			const bool fromSource =
-				sourceQuantity && (!use || target.claimKind == assets::ClaimKind::SourceQuantity || target.kind == ChainTarget::Kind::StorageContainer);
+			const bool	   fromSource = sourceQuantity && (!use || target.claimKind == assets::ClaimKind::SourceQuantity ||
+													   target.kind() == ChainTarget::Kind::StorageContainer);
 			const uint32_t quantity = target.claimQuantity > 0 ? target.claimQuantity : std::max(goal.quantity, 1U);
-			take(claimOn(target, fromSource, quantity));
+			if (const std::optional<Claim> claim = claimOn(target, fromSource, quantity)) {
+				take(*claim);
+			}
 		}
 		// A station's one slot for a craft; a foundation's numbered spot for a build, and no slot for a build with none.
 		if ((step.claims & bit(assets::ClaimKind::Slot)) != 0) {
-			const bool				   spot = progress.source.claimKind == assets::ClaimKind::Slot;
-			const EntityID			   site = progress.destination.entity != kInvalidEntity ? progress.destination.entity : target.entity;
-			const assets::ActionEntry& named = chainWiring.library->actions[step.action.handle.index];
+			const SpotIndex* spot =
+				progress.source.claimKind == assets::ClaimKind::Slot ? std::get_if<SpotIndex>(&progress.source.identity) : nullptr;
+			const EntityID site = progress.destination.entity() != kInvalidEntity ? progress.destination.entity() : target.entity();
+			const assets::ActionEntry&					   named = chainWiring.library->actions[step.action.handle.index];
 			const assets::EntryHandle<assets::ActionEntry> performed = named.group ? memberFor(named, target) : step.action.handle;
-			if (!performed.valid() || !performsWork(actionEntries.of(performed)) || spot) {
+			if (!performed.valid() || !performsWork(actionEntries.of(performed)) || spot != nullptr) {
 				if (site == kInvalidEntity) {
 					LOG_ERROR(Engine, "[Chain] A slot claim has no station or site to be on");
 					return false;
 				}
-				take(
-					Claim::slot(
-						static_cast<uint64_t>(site),
-						spot ? static_cast<uint16_t>(std::get<SpotIndex>(progress.source.identity).value) : kAnySlot
-					)
-				);
+				take(Claim::slot(static_cast<uint64_t>(site), spot != nullptr ? static_cast<uint16_t>(spot->value) : kAnySlot));
 			}
 		}
 		if ((step.claims & bit(assets::ClaimKind::Inbound)) != 0) {
-			const EntityID destination = progress.destination.entity;
+			const EntityID destination = progress.destination.entity();
 			if (goal.rootGoalId == 0 || goal.item == 0 || destination == kInvalidEntity) {
 				LOG_ERROR(Engine, "[Chain] An inbound claim needs the option's goal and destination");
 				return false;
@@ -1376,8 +1367,8 @@ namespace ecs {
 	}
 
 	void ActionSystem::releaseStepClaims(Task& task, const assets::DoStep& step) const {
-		const ChainTarget& target = doTarget(task, step);
-		const ClaimTarget  targetKey = target.resolved() ? target.claimedTarget() : ClaimTarget{};
+		const ChainTarget&				 target = doTarget(task, step);
+		const std::optional<ClaimTarget> targetKey = target.claimedTarget();
 		task.claims.eraseIf([&](const Claim& claim) {
 			switch (claim.kind()) {
 				case ClaimKind::Use:
@@ -1483,7 +1474,7 @@ namespace ecs {
 		const bool		   cut = gathering && assets::AssetRegistry::Get().hasCapability(source.defNameId, assets::CapabilityType::Harvestable);
 		// A withdraw of the goods from a storage container (a pull) is sized to its source and destination at selection, as a
 		// gathering's pickup is, gathering or not.
-		const bool withdraw = goods && source.kind == ChainTarget::Kind::StorageContainer;
+		const bool withdraw = goods && source.kind() == ChainTarget::Kind::StorageContainer;
 		uint32_t carried = std::min(handed + progress.takenQuantity, need + handed);
 		// A gathering's landed cut commits the goods it holds (what it was handed and what it took, no more than he holds),
 		// no more than the cut accepted at its start, and no more than the root still needs with nothing of his counted: a
@@ -1524,7 +1515,7 @@ namespace ecs {
 			}
 		}
 		// A cut that set out with no cargo claimed no inbound; the goods it lifted are now on their way to the destination.
-		if (inFlight && !inbound && carried > 0 && progress.destination.entity != kInvalidEntity) {
+		if (inFlight && !inbound && carried > 0 && progress.destination.entity() != kInvalidEntity) {
 			if (task.claims.size() >= ClaimList::kCapacity) {
 				LOG_ERROR(
 					Engine,
@@ -1535,7 +1526,7 @@ namespace ecs {
 				return false;
 			}
 			[[maybe_unused]] const bool pushed =
-				task.claims.push(Claim::inbound(static_cast<uint64_t>(progress.destination.entity), lifted.item, carried));
+				task.claims.push(Claim::inbound(static_cast<uint64_t>(progress.destination.entity()), lifted.item, carried));
 		}
 		task.claims.eraseIf([](const Claim& claim) { return claim.quantity() == 0; });
 		fileClaims(actor);
@@ -1562,11 +1553,11 @@ namespace ecs {
 			return true;
 		}
 		const auto* live =
-			target.entity != kInvalidEntity && world->isAlive(target.entity) ? world->getComponent<Location>(target.entity) : nullptr;
+			target.entity() != kInvalidEntity && world->isAlive(target.entity()) ? world->getComponent<Location>(target.entity()) : nullptr;
 		if (names(ends, assets::EndEvent::TargetGone)) {
-			switch (target.kind) {
+			switch (target.kind()) {
 				case ChainTarget::Kind::Thing:
-					if (actor.memory.getWorldEntity(std::get<PlaceKey>(target.identity)) == nullptr) {
+					if (actor.memory.getWorldEntity(*target.thing()) == nullptr) {
 						return true;
 					}
 					break;
@@ -1586,14 +1577,15 @@ namespace ecs {
 					break;
 			}
 		}
-		if (names(ends, assets::EndEvent::TargetAsleep) && target.kind == ChainTarget::Kind::Mover && live != nullptr) {
-			if (const auto* doing = world->getComponent<Action>(target.entity); doing != nullptr && doing->asleep()) {
+		if (names(ends, assets::EndEvent::TargetAsleep) && target.kind() == ChainTarget::Kind::Mover && live != nullptr) {
+			if (const auto* doing = world->getComponent<Action>(target.entity()); doing != nullptr && doing->asleep()) {
 				return true;
 			}
 		}
 		// A creature followed by a `go` has not left; one a `do` acts on has when it is no longer where the step began, or,
 		// with `beyond`, once it is farther than that from him.
-		if (!names(ends, assets::EndEvent::TargetLeft) || doStep == nullptr || target.kind != ChainTarget::Kind::Mover || live == nullptr) {
+		if (!names(ends, assets::EndEvent::TargetLeft) || doStep == nullptr || target.kind() != ChainTarget::Kind::Mover ||
+			live == nullptr) {
 			return false;
 		}
 		return step.leftBeyond.has_value() ? world::distanceMeters(live->point, actor.position) > *step.leftBeyond
@@ -1609,7 +1601,7 @@ namespace ecs {
 	) {
 		// A packaged target is had while it is carried, whether or not another has placed it since, or while it stands at
 		// its placement.
-		const EntityID packagedEntity = target.entity;
+		const EntityID packagedEntity = target.entity();
 		if (packagedEntity != kInvalidEntity) {
 			if (inventory.carryingPackagedEntity == static_cast<uint64_t>(packagedEntity)) {
 				return true;
@@ -1702,19 +1694,20 @@ namespace ecs {
 		};
 		switch (to) {
 			case assets::ThoughtRecipient::Self: {
-				const ThoughtSubject subject = target.entity != kInvalidEntity ? ThoughtSubject::aboutEntity(target.entity)
-											   : target.defNameId != 0		   ? ThoughtSubject::aboutKind(target.defNameId)
-																			   : ThoughtSubject::aboutNothing();
+				const ThoughtSubject subject = target.entity() != kInvalidEntity ? ThoughtSubject::aboutEntity(target.entity())
+											   : target.defNameId != 0			 ? ThoughtSubject::aboutKind(target.defNameId)
+																				 : ThoughtSubject::aboutNothing();
 				thoughts->create({.colonist = entity, .eventType = thought, .subject = subject});
 				return false;
 			}
 			// A creature has thoughts when it has a mood, which they feed, whether or not it has had one before.
 			case assets::ThoughtRecipient::Target:
-				if (target.entity == kInvalidEntity || !world->isAlive(target.entity) || world->getComponent<Mood>(target.entity) == nullptr) {
+				if (target.entity() == kInvalidEntity || !world->isAlive(target.entity()) ||
+					world->getComponent<Mood>(target.entity()) == nullptr) {
 					LOG_WARNING(Engine, "[Chain] A <think to=\"target\"> step whose target has no mood gives no thought");
 					return false;
 				}
-				return giveAbout(target.entity);
+				return giveAbout(target.entity());
 			case assets::ThoughtRecipient::Witnesses: {
 				const auto* vision = world->tryGetSystem<VisionSystem>();
 				if (vision == nullptr) {

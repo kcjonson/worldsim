@@ -149,7 +149,7 @@ TEST_F(WorkServicesTest, AChainChoosesItsDeliveryAsAHaulDoes) {
 	Task task = carrying(woodId, 4);
 	task.chain.depth = 1;
 	task.chain.goal = {.rootGoalId = rootId, .item = woodId};
-	task.chain.destination.entity = static_cast<EntityID>(kDestination);
+	task.chain.destination.identity = EntityKey{static_cast<EntityID>(kDestination)};
 	EXPECT_FALSE(gathersFor(task, rootId, axeId)) << "another item";
 	EXPECT_FALSE(gathersFor(Task{}, rootId, woodId)) << "carrying nothing toward it";
 	EXPECT_TRUE(gathersFor(task, rootId, woodId));

@@ -146,8 +146,8 @@ namespace queries {
 			if (first.sourceRow != second.sourceRow) {
 				return first.sourceRow < second.sourceRow;
 			}
-			if (first.kind != second.kind) {
-				return static_cast<uint8_t>(first.kind) < static_cast<uint8_t>(second.kind);
+			if (first.kind() != second.kind()) {
+				return static_cast<uint8_t>(first.kind()) < static_cast<uint8_t>(second.kind());
 			}
 			return first.identity < second.identity;
 		}
@@ -599,7 +599,7 @@ namespace queries {
 		/// the candidate's kind, one that reads a goal with none asked, and a human's mood when he has none.
 		[[nodiscard]] std::optional<double> factOf(uint16_t factIndex, const QueryCandidate& candidate) {
 			const FactSpec& spec = kFactSpecs[factIndex];
-			if (!spec.answered || (spec.describes & describedKind(candidate.kind)) == 0 || (spec.readsGoal && request.goal == nullptr)) {
+			if (!spec.answered || (spec.describes & describedKind(candidate.kind())) == 0 || (spec.readsGoal && request.goal == nullptr)) {
 				return std::nullopt;
 			}
 			if (factIndex == fact::kHumanMood) {
@@ -847,7 +847,7 @@ namespace queries {
 			if (factIndex == fact::kDestinationDistance) {
 				return request.goal != nullptr ? glm::length(world::offset(request.goal->destinationPosition, candidate.position)) : 0.0F;
 			}
-			if (isPlaceFact(factIndex) && candidate.kind != CandidateKind::Place) {
+			if (isPlaceFact(factIndex) && candidate.kind() != CandidateKind::Place) {
 				return 0.0F;
 			}
 			if (factIndex == fact::kOnShore) {
@@ -863,11 +863,10 @@ namespace queries {
 				return 1.0F;
 			}
 			if (factIndex == fact::kSleepQuality) {
-				if (candidate.kind == CandidateKind::Place) {
+				if (candidate.kind() == CandidateKind::Place) {
 					return evaluator.library.factTuning[factIndex];
 				}
-				const ecs::KnownWorldEntity* known =
-					candidate.kind == CandidateKind::Thing ? memory.getWorldEntity(std::get<ecs::PlaceKey>(candidate.identity)) : nullptr;
+				const ecs::KnownWorldEntity*   known = candidate.thing() != nullptr ? memory.getWorldEntity(*candidate.thing()) : nullptr;
 				const assets::AssetDefinition* def = known != nullptr ? evaluator.registry.getDefinitionById(known->defNameId) : nullptr;
 				return def != nullptr ? def->capabilities.sleepQuality() : 0.0F;
 			}
@@ -882,22 +881,23 @@ namespace queries {
 				return humanMood(candidate).value_or(0.0F);
 			}
 			if (factIndex == fact::kSleeping) {
-				const ecs::Action* action =
-					candidate.kind == CandidateKind::Mover && world.world != nullptr ? world.world->getComponent<ecs::Action>(candidate.entity) : nullptr;
+				const ecs::Action* action = candidate.kind() == CandidateKind::Mover && world.world != nullptr
+												? world.world->getComponent<ecs::Action>(candidate.entity())
+												: nullptr;
 				return action != nullptr && action->asleep() ? 1.0F : 0.0F;
 			}
 			if (factIndex == fact::kWentTo || factIndex == fact::kLatestTarget || factIndex == fact::kGaveUpOn) {
-				const ecs::LowMoodEpisode* episode = candidate.kind == CandidateKind::Mover && world.world != nullptr
+				const ecs::LowMoodEpisode* episode = candidate.kind() == CandidateKind::Mover && world.world != nullptr
 														 ? world.world->getComponent<ecs::LowMoodEpisode>(request.creature)
 														 : nullptr;
 				if (episode == nullptr || episode->bursts == 0) {
 					return 0.0F;
 				}
 				if (factIndex == fact::kWentTo) {
-					return static_cast<float>(episode->visitsTo(candidate.entity));
+					return static_cast<float>(episode->visitsTo(candidate.entity()));
 				}
-				const bool holds = factIndex == fact::kLatestTarget ? episode->latestVisited == candidate.entity
-																	 : episode->gaveUpOnColonist(candidate.entity);
+				const bool holds = factIndex == fact::kLatestTarget ? episode->latestVisited == candidate.entity()
+																	: episode->gaveUpOnColonist(candidate.entity());
 				return holds ? 1.0F : 0.0F;
 			}
 			return 0.0F;
@@ -905,8 +905,9 @@ namespace queries {
 
 		/// A human candidate's mood over its 100 points; none for any other candidate, or one with no mood.
 		[[nodiscard]] std::optional<float> humanMood(const QueryCandidate& candidate) const {
-			const ecs::Mood* mood =
-				candidate.kind == CandidateKind::Mover && world.world != nullptr ? world.world->getComponent<ecs::Mood>(candidate.entity) : nullptr;
+			const ecs::Mood* mood = candidate.kind() == CandidateKind::Mover && world.world != nullptr
+										? world.world->getComponent<ecs::Mood>(candidate.entity())
+										: nullptr;
 			return mood != nullptr ? std::optional<float>(mood->value / 100.0F) : std::nullopt;
 		}
 
@@ -914,7 +915,7 @@ namespace queries {
 		/// whose subject is that human, signed, over the sizes of every held mood effect. A source of a feeling, not blame
 		/// for it, so a lift reads above 0 as a slight reads below.
 		[[nodiscard]] float moodSource(const QueryCandidate& candidate) const {
-			if (candidate.kind != CandidateKind::Mover || world.world == nullptr) {
+			if (candidate.kind() != CandidateKind::Mover || world.world == nullptr) {
 				return 0.0F;
 			}
 			const ecs::Thoughts* thoughts = world.world->getComponent<ecs::Thoughts>(request.creature);
@@ -928,7 +929,7 @@ namespace queries {
 				everything += std::abs(amount);
 				const bool aboutHuman =
 					thought.subject.kind == ecs::ThoughtSubjectKind::Colonist || thought.subject.kind == ecs::ThoughtSubjectKind::Entity;
-				if (aboutHuman && thought.subject.entity == candidate.entity) {
+				if (aboutHuman && thought.subject.entity == candidate.entity()) {
 					aboutThem += amount;
 				}
 			});
@@ -936,11 +937,11 @@ namespace queries {
 		}
 
 		[[nodiscard]] const KnownStorageContainer* storageContainerOf(const QueryCandidate& candidate) const {
-			if (candidate.kind != CandidateKind::StorageContainer) {
+			if (candidate.kind() != CandidateKind::StorageContainer) {
 				return nullptr;
 			}
 			for (const KnownStorageContainer& container : world.storageContainers) {
-				if (container.storageContainer == candidate.entity && container.item == candidate.item) {
+				if (container.storageContainer == candidate.entity() && container.item == candidate.item) {
 					return &container;
 				}
 			}
@@ -986,7 +987,7 @@ namespace queries {
 
 		/// A thing's or a storage container's verdict is under its place key, anything else's under its point's.
 		[[nodiscard]] bool hasVerdict(const ecs::TargetIdentity& identity, world::WorldPoint target) const {
-			const ecs::PlaceKey* place = std::get_if<ecs::PlaceKey>(&identity);
+			const ecs::PlaceKey* place = ecs::placeKeyOf(identity);
 			return haveMesh && request.reach != nullptr && request.reach->hasVerdict(place != nullptr ? *place : ecs::placeKey(target, 0));
 		}
 
@@ -996,10 +997,11 @@ namespace queries {
 
 		/// A remembered thing is a loose pile when it was remembered as carryable, whichever row found it.
 		[[nodiscard]] bool isPile(const QueryCandidate& candidate) const {
-			if (candidate.kind != CandidateKind::Thing) {
+			const ecs::PlaceKey* thing = candidate.thing();
+			if (thing == nullptr) {
 				return false;
 			}
-			const ecs::KnownWorldEntity* known = memory.getWorldEntity(std::get<ecs::PlaceKey>(candidate.identity));
+			const ecs::KnownWorldEntity* known = memory.getWorldEntity(*thing);
 			return known != nullptr && (known->capabilityMask & capabilityBit(assets::CapabilityType::Carryable)) != 0;
 		}
 
@@ -1011,19 +1013,17 @@ namespace queries {
 			candidate.wanted = wantedOf(candidate.item);
 			candidate.left = candidate.wanted;
 			candidate.claimQuantity = 1;
-			if (candidate.kind == CandidateKind::Place) {
+			if (candidate.kind() == CandidateKind::Place) {
 				return PassOverReason::None;
 			}
-			if (candidate.kind == CandidateKind::Spot) {
-				if (candidate.claimKind != assets::ClaimKind::Slot) {
+			if (candidate.kind() == CandidateKind::Spot) {
+				const ecs::SpotIndex* spot = std::get_if<ecs::SpotIndex>(&candidate.identity);
+				if (candidate.claimKind != assets::ClaimKind::Slot || spot == nullptr) {
 					return PassOverReason::None;
 				}
-				const auto slotHolder = claims != nullptr ? claims->slotHolder(
-																*candidate.claimTarget,
-																static_cast<uint16_t>(std::get<ecs::SpotIndex>(candidate.identity).value),
-																reading.self
-															)
-														  : std::nullopt;
+				const auto slotHolder = claims != nullptr
+											? claims->slotHolder(*candidate.claimTarget, static_cast<uint16_t>(spot->value), reading.self)
+											: std::nullopt;
 				candidate.held = slotHolder.has_value() ? 1.0F : 0.0F;
 				if (slotHolder.has_value() && namesClaim(reading.kinds, assets::ClaimKind::Slot)) {
 					holder = slotHolder;
@@ -1031,15 +1031,14 @@ namespace queries {
 				}
 				return PassOverReason::None;
 			}
-			if (candidate.kind == CandidateKind::StorageContainer || isPile(candidate)) {
+			if (candidate.kind() == CandidateKind::StorageContainer || isPile(candidate)) {
 				candidate.claimKind = assets::ClaimKind::SourceQuantity;
-				candidate.claimTarget = candidate.kind == CandidateKind::StorageContainer
-											? ecs::ClaimTarget::entity(candidate.entity)
-											: ecs::ClaimTarget::worldKey(std::get<ecs::PlaceKey>(candidate.identity));
+				candidate.claimTarget = candidate.thing() != nullptr ? ecs::ClaimTarget::worldKey(*candidate.thing())
+																	 : ecs::ClaimTarget::entity(candidate.entity());
 				std::optional<uint32_t> live;
 				if (const KnownStorageContainer* container = storageContainerOf(candidate)) {
 					live = container->quantity;
-				} else if (candidate.kind == CandidateKind::Thing && world.piles != nullptr && world.world != nullptr) {
+				} else if (candidate.kind() == CandidateKind::Thing && world.piles != nullptr && world.world != nullptr) {
 					const ecs::EntityID pile = world.piles->find(*world.world, candidate.item, candidate.position);
 					if (pile != ecs::kInvalidEntity) {
 						live = world.world->getComponent<ecs::ResourceStack>(pile)->quantity;
@@ -1074,9 +1073,8 @@ namespace queries {
 			if (reading.mealShortfall.has_value()) {
 				candidate.claimQuantity = candidate.wanted;
 			}
-			candidate.claimTarget = candidate.kind == CandidateKind::Thing
-										? ecs::ClaimTarget::worldKey(std::get<ecs::PlaceKey>(candidate.identity))
-										: ecs::ClaimTarget::entity(candidate.entity);
+			candidate.claimTarget = candidate.thing() != nullptr ? ecs::ClaimTarget::worldKey(*candidate.thing())
+																 : ecs::ClaimTarget::entity(candidate.entity());
 			if (claims == nullptr) {
 				return PassOverReason::None;
 			}
@@ -1124,10 +1122,11 @@ namespace queries {
 			if (claimed != PassOverReason::None) {
 				return claimed;
 			}
-			const bool numbered = candidate.claimKind == assets::ClaimKind::Slot;
-			if (numbered) {
+			const ecs::SpotIndex* numbered =
+				candidate.claimKind == assets::ClaimKind::Slot ? std::get_if<ecs::SpotIndex>(&candidate.identity) : nullptr;
+			if (numbered != nullptr) {
 				const QueryGoal&			   goal = *request.goal;
-				const std::size_t					   index = std::get<ecs::SpotIndex>(candidate.identity).value;
+				const std::size_t					   index = numbered->value;
 				const std::optional<world::WorldPoint> stand = haveMesh ? standsOf().spot(goal, index, request.agentRadius, *world.navigation)
 																		: std::optional(goal.builderSpots[index]);
 				const float minimumSpacing = assets::ConstructionRegistry::Get().constraints().builderSpotMinSpacingMeters;
@@ -1144,7 +1143,7 @@ namespace queries {
 											 : !routeEnd(candidate.position).has_value() ? PassOverReason::Unreachable
 																						 : PassOverReason::None;
 				if (reach != PassOverReason::None) {
-					spotFreeButPassedOver = spotFreeButPassedOver || numbered;
+					spotFreeButPassedOver = spotFreeButPassedOver || numbered != nullptr;
 					return reach;
 				}
 			}
@@ -1154,10 +1153,10 @@ namespace queries {
 		/// The pass-overs in order: a route verdict, a packaged storage container, not joined, regrowing (so the regrowing
 		/// source shown is the nearest the creature can reach), and the claims.
 		[[nodiscard]] PassOverReason passOver(QueryCandidate& candidate, std::optional<ecs::ClaimHolder>& holder) {
-			if (candidate.kind == CandidateKind::Spot) {
+			if (candidate.kind() == CandidateKind::Spot) {
 				return passOverSpot(candidate, holder);
 			}
-			if (candidate.kind == CandidateKind::Place) {
+			if (candidate.kind() == CandidateKind::Place) {
 				if (sourceOf(candidate).source != assets::CandidateSource::PlaceHere && hasVerdict({}, candidate.position)) {
 					return PassOverReason::Verdict;
 				}
@@ -1176,8 +1175,9 @@ namespace queries {
 			}
 			candidate.goal = *end;
 			// A blocker is removed whatever it would give, so one regrowing is no less a blocker.
-			if (candidate.kind == CandidateKind::Thing && !candidate.blocker && world.regrowth != nullptr && *world.regrowth) {
-				const ecs::KnownWorldEntity* known = memory.getWorldEntity(std::get<ecs::PlaceKey>(candidate.identity));
+			if (const ecs::PlaceKey* thing = candidate.thing();
+				thing != nullptr && !candidate.blocker && world.regrowth != nullptr && *world.regrowth) {
+				const ecs::KnownWorldEntity* known = memory.getWorldEntity(*thing);
 				if ((known->capabilityMask & capabilityBit(assets::CapabilityType::Harvestable)) != 0) {
 					if (const std::optional<double> readyAt = (*world.regrowth)(candidate.defNameId, candidate.position, world.now)) {
 						firstReadyAt = std::min(firstReadyAt, *readyAt);
@@ -1220,8 +1220,7 @@ namespace queries {
 				return false;
 			}
 			// The kept target was asked first, in this phase, as this kind of candidate: it is not asked again.
-			if (keptConsidered.has_value() && !candidate.fallback && candidate.kind == keptConsidered->kind &&
-				candidate.identity == keptConsidered->identity) {
+			if (keptConsidered.has_value() && !candidate.fallback && keptConsidered->matches(candidate)) {
 				return false;
 			}
 			if (!candidate.fallback && excludedBy(candidate, false)) {
@@ -1254,7 +1253,7 @@ namespace queries {
 			}
 			// The kept thing's margin, in the score this query gives a metre of distance.
 			if (request.keepMarginMeters > 0.0F && distanceWeight < 0.0F && request.keepKey.has_value() &&
-				candidate.identity == ecs::TargetIdentity{*request.keepKey} && candidate.kind == CandidateKind::Thing &&
+				candidate.identity == ecs::TargetIdentity{*request.keepKey} && candidate.kind() == CandidateKind::Thing &&
 				!candidate.fallback) {
 				score += request.keepMarginMeters * -distanceWeight;
 			}
@@ -1273,7 +1272,7 @@ namespace queries {
 		void notePassedOver(const QueryCandidate& candidate, PassOverReason reason, const std::optional<ecs::ClaimHolder>& holder) {
 			passedOverAny = true;
 			// What no stamp covers: where a mover is now, and a pile's live count.
-			waitable = waitable && candidate.kind != CandidateKind::Mover && !(isPile(candidate) && liveCountRead);
+			waitable = waitable && candidate.kind() != CandidateKind::Mover && !(isPile(candidate) && liveCountRead);
 			passedOverUnreachable = passedOverUnreachable || reason == PassOverReason::Unreachable;
 			passedOverClaimed = passedOverClaimed || reason == PassOverReason::Claimed;
 			if (!waitingOn.has_value() || tellingness(reason) > tellingness(waitingOnReason) ||
@@ -1283,8 +1282,8 @@ namespace queries {
 			}
 			// A goal's builder spots name the holder of the first of them held.
 			const auto shownAhead = [&candidate](const QueryCandidate& shown) {
-				return candidate.kind == CandidateKind::Spot && shown.kind == CandidateKind::Spot ? candidate.identity < shown.identity
-																								   : ranksAhead(candidate, shown);
+				return candidate.kind() == CandidateKind::Spot && shown.kind() == CandidateKind::Spot ? candidate.identity < shown.identity
+																									  : ranksAhead(candidate, shown);
 			};
 			if (reason == PassOverReason::Claimed && (!bestClaimed.has_value() || shownAhead(*bestClaimed))) {
 				bestClaimed = candidate;
@@ -1484,8 +1483,7 @@ namespace queries {
 		/// which row found it: a carryable thing is a pile of itself, a harvestable a source of its yield.
 		[[nodiscard]] QueryCandidate
 		thingCandidate(const ecs::KnownWorldEntity& known, ecs::PlaceKey key, std::size_t sourceIndex, bool fallbackPhase) const {
-			QueryCandidate candidate{.kind = CandidateKind::Thing, .sourceRow = plan.sources[sourceIndex].row, .fallback = fallbackPhase};
-			candidate.identity = key;
+			QueryCandidate candidate{.identity = key, .sourceRow = plan.sources[sourceIndex].row, .fallback = fallbackPhase};
 			candidate.defNameId = known.defNameId;
 			if ((known.capabilityMask & capabilityBit(assets::CapabilityType::Carryable)) != 0) {
 				candidate.item = known.defNameId;
@@ -1756,9 +1754,13 @@ namespace queries {
 
 		// --- Candidates from elsewhere ---
 
-		[[nodiscard]] QueryCandidate
-		directCandidate(CandidateKind kind, const SourcePlan& source, bool fallbackPhase, world::WorldPoint position) const {
-			QueryCandidate candidate{.kind = kind, .sourceRow = source.row, .fallback = fallbackPhase};
+		[[nodiscard]] QueryCandidate directCandidate(
+			const ecs::TargetIdentity& identity,
+			const SourcePlan&		   source,
+			bool					   fallbackPhase,
+			world::WorldPoint		   position
+		) const {
+			QueryCandidate candidate{.identity = identity, .sourceRow = source.row, .fallback = fallbackPhase};
 			candidate.position = position;
 			candidate.goal = position;
 			candidate.offset = world::offset(request.position, position);
@@ -1805,7 +1807,7 @@ namespace queries {
 
 		void considerPlaces(const SourcePlan& source, bool fallbackPhase) {
 			if (source.source == assets::CandidateSource::PlaceHere) {
-				consider(directCandidate(CandidateKind::Place, source, fallbackPhase, request.position), nullptr);
+				consider(directCandidate(ecs::PointPlace{}, source, fallbackPhase, request.position), nullptr);
 				return;
 			}
 			// An angle, then a distance, for each point; a point whose disc does not fit is skipped. Counting draws
@@ -1827,8 +1829,8 @@ namespace queries {
 				if (!discFits(point)) {
 					continue;
 				}
-				QueryCandidate candidate = directCandidate(CandidateKind::Place, source, fallbackPhase, point);
-				candidate.identity = ecs::DrawIndex{static_cast<uint32_t>(index)};
+				const QueryCandidate candidate =
+					directCandidate(ecs::DrawIndex{static_cast<uint32_t>(index)}, source, fallbackPhase, point);
 				// A request for alternates wants every survivor; without one, alike candidates make the first the pick.
 				if (consider(candidate, nullptr) && plan.drawsToFirstSurvivor && request.alternates == 0) {
 					return;
@@ -1845,11 +1847,14 @@ namespace queries {
 		}
 
 		bool considerStorageContainer(const SourcePlan& source, const KnownStorageContainer& container, bool fallbackPhase) {
-			QueryCandidate candidate = directCandidate(CandidateKind::StorageContainer, source, fallbackPhase, container.position);
-			candidate.identity = container.key;
+			QueryCandidate candidate = directCandidate(
+				ecs::StorageContainerKey{.place = container.key, .container = container.storageContainer},
+				source,
+				fallbackPhase,
+				container.position
+			);
 			candidate.item = container.item;
 			candidate.defNameId = container.item;
-			candidate.entity = container.storageContainer;
 			return considerDefined(candidate, fallbackPhase);
 		}
 
@@ -1857,8 +1862,7 @@ namespace queries {
 		/// the goal's destination.
 		[[nodiscard]] QueryCandidate builderSpot(const SourcePlan& source, bool fallbackPhase, std::size_t index) const {
 			QueryCandidate candidate =
-				directCandidate(CandidateKind::Spot, source, fallbackPhase, request.goal->builderSpots[index]);
-			candidate.identity = ecs::SpotIndex{static_cast<uint32_t>(index)};
+				directCandidate(ecs::SpotIndex{static_cast<uint32_t>(index)}, source, fallbackPhase, request.goal->builderSpots[index]);
 			candidate.claimKind = assets::ClaimKind::Slot;
 			candidate.claimTarget = ecs::ClaimTarget::entity(request.goal->destination);
 			return candidate;
@@ -1884,9 +1888,7 @@ namespace queries {
 								 : std::optional(goal.wallStands[index].standPoint(request.agentRadius));
 					anyCandidate = true;
 					if (stand.has_value()) {
-						QueryCandidate candidate = directCandidate(CandidateKind::Spot, source, fallbackPhase, *stand);
-						candidate.identity = ecs::SpotIndex{static_cast<uint32_t>(index)};
-						consider(candidate, nullptr);
+						consider(directCandidate(ecs::SpotIndex{static_cast<uint32_t>(index)}, source, fallbackPhase, *stand), nullptr);
 					}
 				}
 				return;
@@ -1897,7 +1899,7 @@ namespace queries {
 			}
 			anyCandidate = true;
 			if (stand.has_value()) {
-				consider(directCandidate(CandidateKind::Spot, source, fallbackPhase, *stand), nullptr);
+				consider(directCandidate(ecs::GoalStand{}, source, fallbackPhase, *stand), nullptr);
 			}
 		}
 
@@ -1910,8 +1912,7 @@ namespace queries {
 
 		/// The remembered thing `known` (under `key`) as a candidate of the goal's blockers row `source`.
 		void considerBlocker(const SourcePlan& source, bool fallbackPhase, ecs::PlaceKey key, const ecs::KnownWorldEntity& known) {
-			QueryCandidate candidate{.kind = CandidateKind::Thing, .sourceRow = source.row, .fallback = fallbackPhase};
-			candidate.identity = key;
+			QueryCandidate candidate{.identity = key, .sourceRow = source.row, .fallback = fallbackPhase};
 			candidate.defNameId = known.defNameId;
 			candidate.item = evaluator.registry.harvestYieldId(known.defNameId);
 			candidate.position = known.position;
@@ -2020,10 +2021,11 @@ namespace queries {
 								// distance never reaches someone who has walked off since he saw them.
 								const ecs::Location* live = world.world != nullptr ? world.world->getComponent<ecs::Location>(known.entityId) : nullptr;
 								QueryCandidate		 candidate = directCandidate(
-									  CandidateKind::Mover, source, fallbackPhase, live != nullptr ? live->point : known.lastKnownPosition
+									ecs::MoverKey{known.entityId},
+									source,
+									fallbackPhase,
+									live != nullptr ? live->point : known.lastKnownPosition
 								  );
-								candidate.identity = known.entityId;
-								candidate.entity = known.entityId;
 								candidate.defNameId = known.defNameId;
 								considerDefined(candidate, fallbackPhase);
 								return true;
@@ -2033,10 +2035,9 @@ namespace queries {
 					case assets::CandidateSource::GoalDestination:
 						// An item with nowhere to stand is no destination (rotatable-placed-items 12).
 						if (!placesBelow && request.goal != nullptr && !request.goal->nowhereToStand) {
-							QueryCandidate candidate =
-								directCandidate(CandidateKind::Destination, source, fallbackPhase, request.goal->destinationPosition);
-							candidate.identity = request.goal->destination;
-							candidate.entity = request.goal->destination;
+							QueryCandidate candidate = directCandidate(
+								ecs::EntityKey{request.goal->destination}, source, fallbackPhase, request.goal->destinationPosition
+							);
 							consider(candidate, nullptr);
 						}
 						break;
@@ -2234,10 +2235,17 @@ namespace queries {
 		bool   gated = false;
 		bool   liveCountRead = false;
 		double firstReadyAt = std::numeric_limits<double>::infinity();
-		/// The kept target already asked: a thing or a storage container by its place key, a builder spot by its index.
+		/// The kept target already asked: a thing or a storage container (every item it lists) by its place key, a builder
+		/// spot by its index.
 		struct KeptTarget {
 			CandidateKind		kind = CandidateKind::Thing;
 			ecs::TargetIdentity identity;
+
+			[[nodiscard]] bool matches(const QueryCandidate& candidate) const {
+				const ecs::PlaceKey* place = ecs::placeKeyOf(candidate.identity);
+				return candidate.kind() == kind &&
+					   (place != nullptr ? identity == ecs::TargetIdentity{*place} : candidate.identity == identity);
+			}
 		};
 		std::optional<KeptTarget>	  keptConsidered;
 		std::optional<QueryCandidate> waitingOn;

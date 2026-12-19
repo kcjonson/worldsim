@@ -278,7 +278,7 @@ namespace queries::test {
 		remember({1.0F, 0.0F}, kOtherWater, assets::CapabilityType::Edible);
 
 		const QueryCandidate& water = pickOf(run("water"));
-		EXPECT_EQ(water.kind, CandidateKind::Thing);
+		EXPECT_EQ(water.kind(), CandidateKind::Thing);
 		EXPECT_EQ(std::get<ecs::PlaceKey>(water.identity), keyOf({3.0F, 0.0F}, kWater));
 		EXPECT_EQ(water.claimKind, assets::ClaimKind::Use);
 		EXPECT_FLOAT_EQ(water.distance, 3.0F);
@@ -295,8 +295,8 @@ namespace queries::test {
 
 		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run("bed")).identity), keyOf({4.0F, 0.0F}, kBed));
 		const QueryCandidate& someone = pickOf(run("someone"));
-		EXPECT_EQ(someone.kind, CandidateKind::Mover);
-		EXPECT_EQ(someone.entity, recent) << "the nearer mover was seen too long ago to count";
+		EXPECT_EQ(someone.kind(), CandidateKind::Mover);
+		EXPECT_EQ(someone.entity(), recent) << "the nearer mover was seen too long ago to count";
 	}
 
 	// The engine answers the kind colonist: a recently seen human who is a colony member.
@@ -306,7 +306,7 @@ namespace queries::test {
 		humanSeenAt({1.0F, 0.0F}, 100.0, false);
 		world.now = 105.0;
 		world.recentSightingGameMinutes = 30.0;
-		EXPECT_EQ(pickOf(run("someone")).entity, member) << "the nearer human left the colony";
+		EXPECT_EQ(pickOf(run("someone")).entity(), member) << "the nearer human left the colony";
 	}
 
 	TEST_F(QueriesTest, ItemRowTakesOneDefinition) {
@@ -380,7 +380,7 @@ namespace queries::test {
 
 		const QueryResult berries = run("berry_container");
 		const QueryCandidate& berryContainer = pickOf(berries);
-		EXPECT_EQ(berryContainer.entity, 50U) << "a packaged storage container is no source";
+		EXPECT_EQ(berryContainer.entity(), 50U) << "a packaged storage container is no source";
 		EXPECT_EQ(berryContainer.item, berry);
 		EXPECT_EQ(berryContainer.left, 3U);
 		EXPECT_EQ(berries.ranked.size(), 1U);
@@ -389,9 +389,15 @@ namespace queries::test {
 		asked.alternates = 2;
 		const QueryResult food = run(asked);
 		ASSERT_EQ(food.ranked.size(), 3U) << "a storage container with two foods is two candidates";
-		EXPECT_EQ(food.ranked[0].entity, 51U);
-		EXPECT_EQ(std::make_pair(food.ranked[1].entity, food.ranked[1].item), std::make_pair(containers[0].storageContainer, std::min(berry, stew)));
-		EXPECT_EQ(std::make_pair(food.ranked[2].entity, food.ranked[2].item), std::make_pair(containers[0].storageContainer, std::max(berry, stew)));
+		EXPECT_EQ(food.ranked[0].entity(), 51U);
+		EXPECT_EQ(
+			std::make_pair(food.ranked[1].entity(), food.ranked[1].item),
+			std::make_pair(containers[0].storageContainer, std::min(berry, stew))
+		);
+		EXPECT_EQ(
+			std::make_pair(food.ranked[2].entity(), food.ranked[2].item),
+			std::make_pair(containers[0].storageContainer, std::max(berry, stew))
+		);
 
 		const std::vector<KnownStorageContainer> onlyPackaged = {containers[3]};
 		world.storageContainers = onlyPackaged;
@@ -405,7 +411,7 @@ namespace queries::test {
 		QueryRequest asked = request("ground");
 		asked.position = ecs::playFramePoint(glm::vec2{12.5F, -3.0F});
 		const QueryCandidate& ground = pickOf(run(asked));
-		EXPECT_EQ(ground.kind, CandidateKind::Place);
+		EXPECT_EQ(ground.kind(), CandidateKind::Place);
 		EXPECT_EQ(ecs::playFrameMeters(ground.position), ecs::playFrameMeters(asked.position));
 	}
 
@@ -478,8 +484,7 @@ namespace queries::test {
 		);
 		const QueryRequest asked = request("spot");
 		const auto		   nearnessAt = [&](glm::vec2 at, uint16_t factIndex) {
-			  QueryCandidate place;
-			  place.kind = CandidateKind::Place;
+			QueryCandidate place{.identity = ecs::PointPlace{}};
 			  place.position = ecs::playFramePoint(at);
 			  return evaluator->factOf(asked, world, place, factIndex).value_or(-1.0);
 		};
@@ -501,7 +506,7 @@ namespace queries::test {
 		const QueryResult result = run(everySpot);
 		ASSERT_EQ(result.ranked.size(), 16U) << "no mesh, so every point drawn stands";
 		for (const QueryCandidate& spot : result.ranked) {
-			EXPECT_EQ(spot.kind, CandidateKind::Place);
+			EXPECT_EQ(spot.kind(), CandidateKind::Place);
 			EXPECT_LE(spot.distance, 20.0F);
 			const double expected = -spot.distance + 10.0 * nearnessAt(ecs::playFrameMeters(spot.position), fact::kWasteNearby) -
 									20.0 * nearnessAt(ecs::playFrameMeters(spot.position), fact::kFoodNearby);
@@ -525,8 +530,8 @@ namespace queries::test {
 		QueryRequest toDestination = request("to_destination");
 		toDestination.goal = &goal;
 		const QueryCandidate& destination = pickOf(run(toDestination));
-		EXPECT_EQ(destination.kind, CandidateKind::Destination);
-		EXPECT_EQ(destination.entity, 70U);
+		EXPECT_EQ(destination.kind(), CandidateKind::Destination);
+		EXPECT_EQ(destination.entity(), 70U);
 
 		// An item with nowhere to stand is no destination (rotatable-placed-items 12).
 		QueryGoal	 blocked = goal;
@@ -592,7 +597,7 @@ namespace queries::test {
 			<query id="good_first"><from pile="edible"/><prefer fact="quality" below="0.6"/><weigh fact="distance" by="-1"/></query>)"
 		);
 		const QueryCandidate& ground = pickOf(run("sleep"));
-		EXPECT_EQ(ground.kind, CandidateKind::Place);
+		EXPECT_EQ(ground.kind(), CandidateKind::Place);
 		EXPECT_EQ(ground.preferClass, 1U);
 
 		const uint32_t lowBed = registerSleepable("LowBed", 40.0F);
@@ -849,7 +854,7 @@ namespace queries::test {
 		);
 		const QueryCandidate& ground = pickOf(run("relief"));
 		EXPECT_TRUE(ground.fallback);
-		EXPECT_EQ(ground.kind, CandidateKind::Place) << "no exclusion removes a fallback candidate";
+		EXPECT_EQ(ground.kind(), CandidateKind::Place) << "no exclusion removes a fallback candidate";
 
 		remember({30.0F, 0.0F}, kToilet, assets::CapabilityType::Toilet);
 		EXPECT_TRUE(pickOf(run("relief")).fallback) << "the latrine is excluded, so nothing else survives";
@@ -1277,7 +1282,7 @@ namespace queries::test {
 		QueryRequest toContainer = request("food_container");
 		toContainer.keepKey = keyOf(containerAt, kStorageContainerDef);
 		const QueryResult kept = run(toContainer);
-		EXPECT_EQ(pickOf(kept).entity, 50U);
+		EXPECT_EQ(pickOf(kept).entity(), 50U);
 		EXPECT_EQ(kept.ranked.size(), 1U);
 
 		const glm::vec2 heldBush{2.0F, 0.0F};
@@ -1570,7 +1575,7 @@ namespace queries::test {
 		}
 
 		void expectSameCandidate(const QueryCandidate& shared, const QueryCandidate& alone, const std::string& context) {
-			EXPECT_EQ(shared.kind, alone.kind) << context;
+			EXPECT_EQ(shared.kind(), alone.kind()) << context;
 			EXPECT_EQ(shared.identity, alone.identity) << context;
 			EXPECT_EQ(shared.sourceRow, alone.sourceRow) << context;
 			EXPECT_EQ(shared.defNameId, alone.defNameId) << context;
@@ -2348,31 +2353,28 @@ namespace queries::test {
 		std::mt19937 generator(7);
 		world.generator = &generator;
 		for (int draw = 0; draw < 200; ++draw) {
-			glumPicks += pickOf(run(request("lowest"))).entity == glum ? 1U : 0U;
+			glumPicks += pickOf(run(request("lowest"))).entity() == glum ? 1U : 0U;
 		}
 		EXPECT_GT(glumPicks, 150U) << "the lowest mood is the likeliest target";
 
 		const QueryRequest asked = request("lowest");
-		const auto					candidateOf = [&](CandidateKind kind, ecs::EntityID entity) {
-			QueryCandidate candidate;
-			candidate.kind = kind;
-			candidate.entity = entity;
-			candidate.distance = kind == CandidateKind::Mover ? 3.0F : 0.0F;
+		const auto		   candidateOf = [&](const ecs::TargetIdentity& identity) {
+			QueryCandidate candidate{.identity = identity};
+			candidate.distance = candidate.kind() == CandidateKind::Mover ? 3.0F : 0.0F;
 			return candidate;
 		};
-		const QueryCandidate glumCandidate = candidateOf(CandidateKind::Mover, glum);
+		const QueryCandidate glumCandidate = candidateOf(ecs::MoverKey{glum});
 		EXPECT_EQ(evaluator->factOf(asked, world, glumCandidate, fact::kHumanMood), std::optional<double>(0.2F));
 		EXPECT_EQ(evaluator->factOf(asked, world, glumCandidate, fact::kDistance), std::optional<double>(3.0F));
-		EXPECT_EQ(evaluator->factOf(asked, world, candidateOf(CandidateKind::Mover, cheerful), fact::kHumanMood), std::optional<double>(0.8F));
-		EXPECT_EQ(evaluator->factOf(asked, world, candidateOf(CandidateKind::Place, ecs::kInvalidEntity), fact::kHumanMood), std::nullopt)
-			<< "a place has no mood";
-		EXPECT_EQ(evaluator->factOf(asked, world, candidateOf(CandidateKind::Place, ecs::kInvalidEntity), fact::kIsPlace), std::optional<double>(1.0));
+		EXPECT_EQ(evaluator->factOf(asked, world, candidateOf(ecs::MoverKey{cheerful}), fact::kHumanMood), std::optional<double>(0.8F));
+		EXPECT_EQ(evaluator->factOf(asked, world, candidateOf(ecs::PointPlace{}), fact::kHumanMood), std::nullopt) << "a place has no mood";
+		EXPECT_EQ(evaluator->factOf(asked, world, candidateOf(ecs::PointPlace{}), fact::kIsPlace), std::optional<double>(1.0));
 		EXPECT_EQ(evaluator->factOf(asked, world, glumCandidate, factIndex("built_by_self")), std::nullopt) << "answered by nothing";
 		EXPECT_EQ(evaluator->factOf(asked, world, glumCandidate, fact::kQuality), std::nullopt) << "a mover is no item to have a quality";
 		EXPECT_EQ(evaluator->factOf(asked, world, glumCandidate, fact::kWasteNearby), std::nullopt) << "a fact of places";
 		EXPECT_EQ(evaluator->factOf(asked, world, glumCandidate, fact::kDestinationDistance), std::nullopt) << "no goal is asked";
 		const ecs::EntityID moodless = humanSeenAt({2.0F, 0.0F}, 100.0);
-		EXPECT_EQ(evaluator->factOf(asked, world, candidateOf(CandidateKind::Mover, moodless), fact::kHumanMood), std::nullopt)
+		EXPECT_EQ(evaluator->factOf(asked, world, candidateOf(ecs::MoverKey{moodless}), fact::kHumanMood), std::nullopt)
 			<< "a human with no mood";
 	}
 
@@ -2390,9 +2392,9 @@ namespace queries::test {
 		sleeping.values = &asleep;
 		conditionWorld.addComponent<ecs::Action>(sleeper, sleeping);
 		conditionWorld.addComponent<ecs::Action>(waking, ecs::Action{});
-		EXPECT_EQ(pickOf(run("awake_near")).entity, waking) << "the nearer one sleeps";
+		EXPECT_EQ(pickOf(run("awake_near")).entity(), waking) << "the nearer one sleeps";
 		conditionWorld.getComponent<ecs::Action>(sleeper)->values = nullptr;
-		EXPECT_EQ(pickOf(run("awake_near")).entity, sleeper) << "awake, the nearer";
+		EXPECT_EQ(pickOf(run("awake_near")).entity(), sleeper) << "awake, the nearer";
 	}
 
 	// went_to, latest_target, and gave_up_on: whom the asker's episode in bursts walked to for its landed bursts, how many,
@@ -2406,18 +2408,15 @@ namespace queries::test {
 		const ecs::EntityID self = conditionWorld.createEntity();
 		QueryRequest		asked = request("someone_new");
 		asked.creature = self;
-		EXPECT_EQ(pickOf(run(asked)).entity, visited) << "no episode: he has gone to nobody";
+		EXPECT_EQ(pickOf(run(asked)).entity(), visited) << "no episode: he has gone to nobody";
 		conditionWorld.addComponent<ecs::LowMoodEpisode>(self, ecs::LowMoodEpisode{.bursts = 4});
 		auto* episode = conditionWorld.getComponent<ecs::LowMoodEpisode>(self);
 		episode->gaveUpOn.push_back(fresh);
 		episode->visit(visited);
 		episode->visit(visited);
-		EXPECT_EQ(pickOf(run(asked)).entity, fresh) << "the nearer one has had his bursts";
-		QueryCandidate visitedCandidate;
-		visitedCandidate.kind = CandidateKind::Mover;
-		visitedCandidate.entity = visited;
-		QueryCandidate freshCandidate = visitedCandidate;
-		freshCandidate.entity = fresh;
+		EXPECT_EQ(pickOf(run(asked)).entity(), fresh) << "the nearer one has had his bursts";
+		const QueryCandidate visitedCandidate{.identity = ecs::MoverKey{visited}};
+		const QueryCandidate freshCandidate{.identity = ecs::MoverKey{fresh}};
 		EXPECT_EQ(evaluator->factOf(asked, world, visitedCandidate, fact::kWentTo), std::optional<double>(2.0));
 		EXPECT_EQ(evaluator->factOf(asked, world, visitedCandidate, fact::kLatestTarget), std::optional<double>(1.0));
 		EXPECT_EQ(evaluator->factOf(asked, world, freshCandidate, fact::kLatestTarget), std::optional<double>(0.0));
@@ -2454,7 +2453,7 @@ namespace queries::test {
 		const ecs::EntityID self = conditionWorld.createEntity();
 		QueryRequest		asked = request("who_to_snipe_at");
 		asked.creature = self;
-		EXPECT_EQ(pickOf(run(asked)).entity, nearer) << "with no thoughts nobody is the source of anything";
+		EXPECT_EQ(pickOf(run(asked)).entity(), nearer) << "with no thoughts nobody is the source of anything";
 
 		ecs::Thoughts& thoughts = conditionWorld.addComponent<ecs::Thoughts>(self);
 		const auto	   hold = [&](ecs::ThoughtSubject subject, float amount, uint32_t count) {
@@ -2465,14 +2464,14 @@ namespace queries::test {
 		hold(ecs::ThoughtSubject::aboutColonist(farther), -5.0F, 2);
 		hold(ecs::ThoughtSubject::aboutNothing(), -10.0F, 1);
 		const QueryCandidate& source = pickOf(run(asked));
-		EXPECT_EQ(source.entity, farther) << "half of what it feels is about the farther one, and against him";
+		EXPECT_EQ(source.entity(), farther) << "half of what it feels is about the farther one, and against him";
 		EXPECT_FLOAT_EQ(source.score, -3.0F + -20.0F * -0.5F);
 
 		thoughts.record.front().moodEffect->amount = 5.0F;
-		EXPECT_EQ(pickOf(run(asked)).entity, nearer) << "a lift reads the other way, so a snipe turns from him";
+		EXPECT_EQ(pickOf(run(asked)).entity(), nearer) << "a lift reads the other way, so a snipe turns from him";
 		thoughts.record.front().endedAt = 104.0;
 		const QueryCandidate& ended = pickOf(run(asked));
-		EXPECT_EQ(ended.entity, nearer);
+		EXPECT_EQ(ended.entity(), nearer);
 		EXPECT_FLOAT_EQ(ended.score, -1.0F) << "a thought no longer held counts for nothing";
 	}
 
@@ -2562,7 +2561,7 @@ namespace queries::test {
 		const QueryGoal goal{.goalId = 9, .destination = 60, .destinationPosition = ecs::playFramePoint(glm::vec2{20.0F, 0.0F}), .item = berry, .destinationPriority = 2};
 		QueryRequest	asked = request("pull");
 		asked.goal = &goal;
-		EXPECT_EQ(pickOf(run(asked)).entity, 51U) << "only a storage container strictly below the destination's priority is pulled from";
+		EXPECT_EQ(pickOf(run(asked)).entity(), 51U) << "only a storage container strictly below the destination's priority is pulled from";
 	}
 
 } // namespace queries::test

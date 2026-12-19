@@ -120,10 +120,10 @@ namespace ecs {
 
 	std::string lowMoodTargetName(const World& world, const ChainTarget& target) {
 		const auto& registry = assets::AssetRegistry::Get();
-		if (target.kind == ChainTarget::Kind::StorageContainer && target.item != 0) {
+		if (target.kind() == ChainTarget::Kind::StorageContainer && target.item != 0) {
 			return labelOf(registry, target.item);
 		}
-		if (const auto* colonist = world.getComponent<Colonist>(target.entity); colonist != nullptr && !colonist->name.empty()) {
+		if (const auto* colonist = world.getComponent<Colonist>(target.entity()); colonist != nullptr && !colonist->name.empty()) {
 			return colonist->name;
 		}
 		return labelOf(registry, target.defNameId);

@@ -18,13 +18,13 @@
 namespace ecs {
 
 	void AIDecisionSystem::bumpLowerRungs(EntityID bumper, const Task& task, const ChainTarget& target) {
-		const uint8_t rung = task.rankedTier(assets::PriorityConfig::Get().decisionRungs().idle);
-		if (!assets::PriorityConfig::Get().bumps(rung) || !target.resolved() || target.kind == ChainTarget::Kind::Place) {
+		const uint8_t					 rung = task.rankedTier(assets::PriorityConfig::Get().decisionRungs().idle);
+		const std::optional<ClaimTarget> claimed = target.claimedTarget();
+		if (!assets::PriorityConfig::Get().bumps(rung) || target.kind() == ChainTarget::Kind::Place || !claimed.has_value()) {
 			return;
 		}
 		ensureClaimIndex();
 		const ClaimExclusion self = ClaimExclusion::of(task);
-		const ClaimTarget	 claimed = target.claimedTarget();
 		for (const Claim& claim : task.claims) {
 			if ((claim.kind() != ClaimKind::Use && claim.kind() != ClaimKind::SourceQuantity) || claim.target() != claimed) {
 				continue;

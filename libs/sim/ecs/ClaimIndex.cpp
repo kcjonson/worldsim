@@ -251,7 +251,7 @@ namespace ecs {
 		usedBuckets = 0;
 		for (const Bucket& bucket : old) {
 			if (bucket.generation == generation) {
-				findOrInsert(bucket.key) = bucket.value;
+				findOrInsert(*bucket.key) = bucket.value;
 			}
 		}
 	}
@@ -340,7 +340,7 @@ namespace ecs {
 				out[merged++] = out[i];
 			}
 		}
-		out.resize(merged);
+		out.erase(out.begin() + static_cast<std::ptrdiff_t>(merged), out.end());
 	}
 
 	std::optional<std::string> ClaimIndex::findViolation(World& world, ClaimIndex& scratch) const {

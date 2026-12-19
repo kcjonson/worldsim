@@ -17,6 +17,8 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <type_traits>
+#include <variant>
 
 namespace ecs {
 
@@ -24,12 +26,9 @@ namespace ecs {
 	/// entity the option names (a goal's destination, a station, a blueprint, a packaged thing).
 	struct ChainTarget {
 		enum class Kind : uint8_t { None, Thing, StorageContainer, Mover, Place, Entity };
-		Kind kind = Kind::None;
-		/// Which one it is (QueryCandidate::identity).
+		/// Which one it is (QueryCandidate::identity), and so its kind.
 		TargetIdentity identity;
-		/// A storage container, a creature, or an entity target; kInvalidEntity for a thing or a place.
-		EntityID entity = kInvalidEntity;
-		uint32_t defNameId = 0;
+		uint32_t	   defNameId = 0;
 		/// What it is a source of: a pile's or a storage container's item, a harvestable's yield.
 		uint32_t item = 0;
 		world::WorldPoint position;
@@ -44,15 +43,42 @@ namespace ecs {
 		/// A placement's turn (ecs::Rotation's meaning), taken with its position; unset keeps the thing's own.
 		std::optional<float> turn;
 
-		[[nodiscard]] bool resolved() const { return kind != Kind::None; }
+		[[nodiscard]] Kind kind() const {
+			return std::visit(
+				[]<typename Alternative>(const Alternative&) {
+					if constexpr (std::is_same_v<Alternative, std::monostate>) {
+						return Kind::None;
+					} else if constexpr (std::is_same_v<Alternative, PlaceKey>) {
+						return Kind::Thing;
+					} else if constexpr (std::is_same_v<Alternative, StorageContainerKey>) {
+						return Kind::StorageContainer;
+					} else if constexpr (std::is_same_v<Alternative, MoverKey>) {
+						return Kind::Mover;
+					} else if constexpr (std::is_same_v<Alternative, EntityKey>) {
+						return Kind::Entity;
+					} else {
+						return Kind::Place;
+					}
+				},
+				identity
+			);
+		}
+		[[nodiscard]] bool resolved() const { return !std::holds_alternative<std::monostate>(identity); }
+		/// The remembered thing's place key; none for any other kind.
+		[[nodiscard]] const PlaceKey* thing() const { return std::get_if<PlaceKey>(&identity); }
+		/// A storage container, a creature, or an entity target; kInvalidEntity for a thing or a place.
+		[[nodiscard]] EntityID entity() const { return entityOf(identity); }
 
-		/// What a use or source claim on it is on: the query's claim target, else a thing by its place key and anything
-		/// else by its entity.
-		[[nodiscard]] ClaimTarget claimedTarget() const {
+		/// What a use or source claim on it is on: the query's claim target, else a thing by its place key, else its entity;
+		/// none for a place the query named no claim on, or an unresolved target.
+		[[nodiscard]] std::optional<ClaimTarget> claimedTarget() const {
 			if (claimTarget.has_value()) {
-				return *claimTarget;
+				return claimTarget;
 			}
-			return kind == Kind::Thing ? ClaimTarget::worldKey(std::get<PlaceKey>(identity)) : ClaimTarget::entity(entity);
+			if (thing() != nullptr) {
+				return ClaimTarget::worldKey(*thing());
+			}
+			return entity() != kInvalidEntity ? std::optional(ClaimTarget::entity(entity())) : std::nullopt;
 		}
 	};
 

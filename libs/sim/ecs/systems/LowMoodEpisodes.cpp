@@ -136,11 +136,11 @@ namespace ecs {
 		/// What a thought about a drawn target is about: the goods drawn from a storage container ("Ate the last Berry"),
 		/// else the entity it is, else its kind of thing, else nothing.
 		[[nodiscard]] ThoughtSubject subjectOf(const ChainTarget& target) {
-			if (target.kind == ChainTarget::Kind::StorageContainer && target.item != 0) {
+			if (target.kind() == ChainTarget::Kind::StorageContainer && target.item != 0) {
 				return ThoughtSubject::aboutKind(target.item);
 			}
-			if (target.entity != kInvalidEntity) {
-				return ThoughtSubject::aboutEntity(target.entity);
+			if (target.entity() != kInvalidEntity) {
+				return ThoughtSubject::aboutEntity(target.entity());
 			}
 			return target.defNameId != 0 ? ThoughtSubject::aboutKind(target.defNameId) : ThoughtSubject::aboutNothing();
 		}
@@ -481,7 +481,7 @@ namespace ecs {
 			const queries::QueryResult result =
 				evaluator->evaluate(request, lowMoodQueryWorld(evaluator->readsStorageContainers(request.query), now, &m_rollRng));
 			const auto found = std::ranges::find_if(result.ranked, [&](const queries::QueryCandidate& candidate) {
-				return !target.has_value() || candidate.entity == *target;
+				return !target.has_value() || candidate.entity() == *target;
 			});
 			if (found == result.ranked.end()) {
 				return EpisodeRefusal::NoTarget;
@@ -566,7 +566,11 @@ namespace ecs {
 			const float				affinity = affinityOf(*world, entity, entry.affinities, learned != nullptr ? learned->learned : 0.0F, tuning);
 			double					weight = entry.base * rampAt(entry, mood) * affinity;
 			const conditions::ConditionContext asked{
-				.world = *world, .colonist = entity, .target = candidate.target.entity, .targetDrawn = entry.target.has_value(), .queries = &engine
+				.world = *world,
+				.colonist = entity,
+				.target = candidate.target.entity(),
+				.targetDrawn = entry.target.has_value(),
+				.queries = &engine
 			};
 			// A weight row applies only while its condition is true, and a per row raises its multiplier to its term's
 			// value; an Unknown applies neither.

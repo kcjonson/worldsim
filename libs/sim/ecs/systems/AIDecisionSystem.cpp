@@ -78,8 +78,9 @@ namespace ecs {
 			}
 			const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
 			const ChainProgress&	chain = task.chain;
-			return goals.nowhereToStand(chain.goal.goalId) || goals.nowhereToStand(chain.goal.rootGoalId) || nowhereToStand(world, chain.target.entity) ||
-				   nowhereToStand(world, chain.source.entity) || nowhereToStand(world, chain.destination.entity);
+			return goals.nowhereToStand(chain.goal.goalId) || goals.nowhereToStand(chain.goal.rootGoalId) ||
+				   nowhereToStand(world, chain.target.entity()) || nowhereToStand(world, chain.source.entity()) ||
+				   nowhereToStand(world, chain.destination.entity());
 		}
 
 		/// Whether `task`, a placement (`installs`: a work chain whose entry installs), places a thing that no longer waits for
@@ -89,7 +90,7 @@ namespace ecs {
 			if (!installs || !task.chain.active() || task.chain.entryKind != ChainEntryKind::Work) {
 				return false;
 			}
-			const EntityID thing = task.chain.target.entity;
+			const EntityID thing = task.chain.target.entity();
 			const auto*	   packaged = thing != kInvalidEntity && world.isAlive(thing) ? world.getComponent<Packaged>(thing) : nullptr;
 			// The player's spot is a play-frame float until the placement tool hands out points (step 10).
 			return packaged == nullptr || !packaged->targetPosition.has_value() ||
@@ -129,7 +130,7 @@ namespace ecs {
 			if (task.chain.active()) {
 				// As a query reads its candidates' verdicts: a thing's memory key, a storage container's world key, else the point.
 				const ChainTarget& target = task.chain.stepTarget;
-				const PlaceKey*	   place = std::get_if<PlaceKey>(&target.identity);
+				const PlaceKey*	   place = placeKeyOf(target.identity);
 				return verdictKey(place != nullptr ? *place : PlaceKey{}, target.resolved() ? target.position : task.workTarget());
 			}
 			return verdictKey(PlaceKey{}, task.workTarget());
@@ -195,8 +196,9 @@ namespace ecs {
 			// goods never go first to a storage container a higher one would pull them from. Tier is compared first, so
 			// this never lets stocking preempt an ordinary need or committed work. 0 for every non-stocking option.
 			const ChainOffer* stockingChain = option.chainOffer < offers.size() && offers[option.chainOffer].stocks ? &offers[option.chainOffer] : nullptr;
-			if (stockingChain != nullptr && stockingChain->destination.entity != kInvalidEntity) {
-				if (const auto destPriority = containers.priority(world, registry, stockingChain->destination.entity, stockingChain->goal.item)) {
+			if (stockingChain != nullptr && stockingChain->destination.entity() != kInvalidEntity) {
+				if (const auto destPriority =
+						containers.priority(world, registry, stockingChain->destination.entity(), stockingChain->goal.item)) {
 					const auto rank = static_cast<int16_t>(static_cast<uint8_t>(*destPriority)); // 0..3
 					option.storagePriorityBias = static_cast<int16_t>(rank * priorityConfig.getStoragePriorityWeight());
 				}
@@ -1620,7 +1622,7 @@ namespace ecs {
 		}
 		// The placement of the thing he carries keeps it.
 		const uint64_t carried = *inventory.carryingPackagedEntity;
-		if (chainOffers[selected.chainOffer].target.entity == static_cast<EntityID>(carried)) {
+		if (chainOffers[selected.chainOffer].target.entity() == static_cast<EntityID>(carried)) {
 			return;
 		}
 		// Sleep and other hands-free needs keep it, and the placement resumes after.

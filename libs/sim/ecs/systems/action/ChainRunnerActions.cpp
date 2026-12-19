@@ -49,9 +49,9 @@ namespace ecs {
 
 	assets::EntryHandle<assets::ActionEntry> ActionSystem::memberFor(const assets::ActionEntry& group, const ChainTarget& target) const {
 		const auto& registry = assets::AssetRegistry::Get();
-		const auto* packaged = target.entity != kInvalidEntity ? world->getComponent<Packaged>(target.entity) : nullptr;
+		const auto* packaged = target.entity() != kInvalidEntity ? world->getComponent<Packaged>(target.entity()) : nullptr;
 		const auto* def = registry.getDefinitionById(target.defNameId);
-		const bool	pile = target.kind == ChainTarget::Kind::Thing && def != nullptr && def->capabilities.carryable.has_value() &&
+		const bool	pile = target.kind() == ChainTarget::Kind::Thing && def != nullptr && def->capabilities.carryable.has_value() &&
 						  !def->capabilities.harvestable.has_value();
 		for (const auto& member : group.members) {
 			const std::optional<assets::ActionTarget>& on = chainWiring.library->actions[member.handle.index].on;
@@ -61,8 +61,8 @@ namespace ecs {
 			const bool matches = (on->kind == assets::ActionTarget::Kind::Packaged && packaged != nullptr) ||
 								 (on->kind == assets::ActionTarget::Kind::LooseItem && pile) ||
 								 (on->kind == assets::ActionTarget::Kind::Capability && packaged == nullptr &&
-								  (target.kind == ChainTarget::Kind::StorageContainer ? on->capability == assets::CapabilityType::Storage
-																		 : registry.hasCapability(target.defNameId, on->capability)));
+				 (target.kind() == ChainTarget::Kind::StorageContainer ? on->capability == assets::CapabilityType::Storage
+																	   : registry.hasCapability(target.defNameId, on->capability)));
 			if (matches) {
 				return member.handle;
 			}
@@ -87,9 +87,7 @@ namespace ecs {
 			handle = memberFor(named, target);
 			if (!handle.valid()) {
 				// A remembered thing no member acts on is no longer what it was when the chain set out for it.
-				if (const KnownWorldEntity* known = target.kind == ChainTarget::Kind::Thing
-														? actor.memory.getWorldEntity(std::get<PlaceKey>(target.identity))
-														: nullptr) {
+				if (const KnownWorldEntity* known = target.thing() != nullptr ? actor.memory.getWorldEntity(*target.thing()) : nullptr) {
 					actor.memory.forgetWorldEntity(known->position, known->defNameId);
 				}
 				LOG_DEBUG(Engine, "[Chain] No member of action group %s acts on its target", named.id.c_str());
@@ -99,7 +97,7 @@ namespace ecs {
 		// An action that works on a packaged thing starts on nothing else, so a chain naming it never takes a plain item.
 		const std::optional<assets::ActionTarget>& worksOn = chainWiring.library->actions[handle.index].on;
 		if (worksOn.has_value() && worksOn->kind == assets::ActionTarget::Kind::Packaged &&
-			(target.entity == kInvalidEntity || !world->hasComponent<Packaged>(target.entity))) {
+			(target.entity() == kInvalidEntity || !world->hasComponent<Packaged>(target.entity()))) {
 			LOG_DEBUG(Engine, "[Chain] %s works on a packaged thing, and its target is none", chainWiring.library->actions[handle.index].id.c_str());
 			return DoStart::Refused;
 		}
@@ -140,16 +138,16 @@ namespace ecs {
 			started.context.nutrition = nutritionOf(*food);
 		}
 		if (bySleepQuality) {
-			const bool thing = target.kind == ChainTarget::Kind::Thing || target.kind == ChainTarget::Kind::Entity;
+			const bool					   thing = target.kind() == ChainTarget::Kind::Thing || target.kind() == ChainTarget::Kind::Entity;
 			const assets::AssetDefinition* def = thing ? registry.getDefinitionById(target.defNameId) : nullptr;
 			started.context.sleepQuality = !thing ? actionEntries.groundSleepQuality : def != nullptr ? def->capabilities.sleepQuality() : 0.0F;
 		}
 		if (onTarget) {
-			if (target.entity == kInvalidEntity || world->getComponent<NeedsComponent>(target.entity) == nullptr) {
+			if (target.entity() == kInvalidEntity || world->getComponent<NeedsComponent>(target.entity()) == nullptr) {
 				LOG_WARNING(Engine, "[Chain] %s restores its target's need, and its target is no creature", values.id.c_str());
 				return DoStart::Refused;
 			}
-			started.context.targetCreature = target.entity;
+			started.context.targetCreature = target.entity();
 		}
 
 		bool built = true;
@@ -214,10 +212,10 @@ namespace ecs {
 		auto&				 registry = assets::AssetRegistry::Get();
 		Task&				 task = actor.task;
 		const ChainProgress& progress = task.chain;
-		const auto*			 packaged = target.entity != kInvalidEntity ? world->getComponent<Packaged>(target.entity) : nullptr;
+		const auto*			 packaged = target.entity() != kInvalidEntity ? world->getComponent<Packaged>(target.entity()) : nullptr;
 		if (packaged != nullptr) {
 			PackagedThing lift;
-			lift.packagedEntityId = static_cast<uint64_t>(target.entity);
+			lift.packagedEntityId = static_cast<uint64_t>(target.entity());
 			lift.targetPosition = packaged->targetPosition.has_value() ? playFramePoint(*packaged->targetPosition) : target.position;
 			started.rowTarget =lift;
 			return DoStart::Started;
@@ -263,18 +261,25 @@ namespace ecs {
 			 return units;
 		};
 
-		if (target.kind == ChainTarget::Kind::StorageContainer) {
-			if (world->getComponent<Inventory>(target.entity) == nullptr || world->hasComponent<Packaged>(target.entity)) {
-				LOG_DEBUG(Engine, "[Chain] Storage container %llu is gone or being moved", static_cast<unsigned long long>(target.entity));
+		if (target.kind() == ChainTarget::Kind::StorageContainer) {
+			if (world->getComponent<Inventory>(target.entity()) == nullptr || world->hasComponent<Packaged>(target.entity())) {
+				LOG_DEBUG(
+					Engine, "[Chain] Storage container %llu is gone or being moved", static_cast<unsigned long long>(target.entity())
+				);
 				return DoStart::Refused;
 			}
 			// An `every` take's first item is the best the storage container holds for him, whatever the draw named.
 			if (step.every.has_value() && progress.takenItem == 0 && !takeNextOfEvery(actor, step, 0)) {
-				LOG_DEBUG(Engine, "[Chain] Storage container %llu holds nothing of its kind his pack has room for", static_cast<unsigned long long>(target.entity));
+				LOG_DEBUG(
+					Engine,
+					"[Chain] Storage container %llu holds nothing of its kind his pack has room for",
+					static_cast<unsigned long long>(target.entity())
+				);
 				return DoStart::Ended;
 			}
 			const auto sizedFor = [&](uint32_t item) {
-				return sizedHere ? sizeHere(item, world->getComponent<Inventory>(target.entity)->getQuantity(registry.getDefName(item))) : amountOf(item);
+				return sizedHere ? sizeHere(item, world->getComponent<Inventory>(target.entity())->getQuantity(registry.getDefName(item)))
+								 : amountOf(item);
 			};
 			uint32_t quantity = sizedFor(target.item);
 			// An `every` take whose next item went while he took the last goes on to the one after; with none left, what it
@@ -288,7 +293,11 @@ namespace ecs {
 			}
 			const std::string& item = registry.getDefName(target.item);
 			if (sizedHere && quantity == 0) {
-				LOG_DEBUG(Engine, "[Chain] Its take would lift nothing from storage container %llu", static_cast<unsigned long long>(target.entity));
+				LOG_DEBUG(
+					Engine,
+					"[Chain] Its take would lift nothing from storage container %llu",
+					static_cast<unsigned long long>(target.entity())
+				);
 				return DoStart::Ended;
 			}
 			if (step.amount == assets::StepAmount::Meal || step.amount == assets::StepAmount::Full) {
@@ -300,13 +309,12 @@ namespace ecs {
 			withdraw.sourcePosition = target.position;
 			withdraw.sourceDefName = item;
 			withdraw.destroySource = false;
-			withdraw.sourceStorageId = static_cast<uint64_t>(target.entity);
+			withdraw.sourceStorageId = static_cast<uint64_t>(target.entity());
 			started.rowTarget =withdraw;
 			return DoStart::Started;
 		}
 
-		const KnownWorldEntity* known =
-			target.kind == ChainTarget::Kind::Thing ? actor.memory.getWorldEntity(std::get<PlaceKey>(target.identity)) : nullptr;
+		const KnownWorldEntity* known = target.thing() != nullptr ? actor.memory.getWorldEntity(*target.thing()) : nullptr;
 		if (known == nullptr) {
 			LOG_DEBUG(Engine, "[Chain] Its take's target is no thing it remembers");
 			return DoStart::Refused;
@@ -384,7 +392,7 @@ namespace ecs {
 	bool ActionSystem::buildPut(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target, Action& started) {
 		const ChainProgress& progress = actor.task.chain;
 		const uint32_t item = progress.takenItem != 0 ? progress.takenItem : progress.goal.item != 0 ? progress.goal.item : target.item;
-		if (item == 0 || target.entity == kInvalidEntity || world->hasComponent<Packaged>(target.entity)) {
+		if (item == 0 || target.entity() == kInvalidEntity || world->hasComponent<Packaged>(target.entity())) {
 			LOG_DEBUG(Engine, "[Chain] Its put has nothing to put, or nowhere to put it");
 			return false;
 		}
@@ -400,15 +408,15 @@ namespace ecs {
 		PutReceiver receiver;
 		receiver.itemDefName = assets::AssetRegistry::Get().getDefName(item);
 		receiver.quantity = quantity;
-		receiver.receiverEntityId = static_cast<uint64_t>(target.entity);
-		receiver.deliverToCraftStation = world->hasComponent<WorkQueue>(target.entity);
+		receiver.receiverEntityId = static_cast<uint64_t>(target.entity());
+		receiver.deliverToCraftStation = world->hasComponent<WorkQueue>(target.entity());
 		started.rowTarget =receiver;
 		return true;
 	}
 
 	ActionSystem::DoStart ActionSystem::buildWork(const ChainActor& actor, const ChainTarget& target, Action& started) {
-		const bool	alive = target.entity != kInvalidEntity && world->isAlive(target.entity);
-		const auto* blueprint = alive ? world->getComponent<StructureBlueprint>(target.entity) : nullptr;
+		const bool	alive = target.entity() != kInvalidEntity && world->isAlive(target.entity());
+		const auto* blueprint = alive ? world->getComponent<StructureBlueprint>(target.entity()) : nullptr;
 		const auto& work = std::get<WorkRow>(started.values->effects[started.values->boundRow]);
 		if (blueprint == nullptr || !workMayStart(work, *blueprint)) {
 			LOG_DEBUG(Engine, "[Chain] Its work's target is no blueprint it may work");
@@ -419,7 +427,7 @@ namespace ecs {
 			return DoStart::Ended;
 		}
 		WorkedBlueprint worked;
-		worked.targetEntityId = static_cast<uint64_t>(target.entity);
+		worked.targetEntityId = static_cast<uint64_t>(target.entity());
 		if (const auto* skills = world->getComponent<Skills>(actor.entity)) {
 			worked.skillLevel = skills->getLevel(work.skill);
 		}
@@ -428,10 +436,10 @@ namespace ecs {
 	}
 
 	ActionSystem::DoStart ActionSystem::buildCraft(const ChainTarget& target, Action& started) {
-		const auto*				  queue = target.entity != kInvalidEntity ? world->getComponent<WorkQueue>(target.entity) : nullptr;
+		const auto*				  queue = target.entity() != kInvalidEntity ? world->getComponent<WorkQueue>(target.entity()) : nullptr;
 		const CraftingJob*		  job = queue != nullptr ? queue->getNextJob() : nullptr;
 		std::optional<CraftReady> ready =
-			job != nullptr ? craftReady(job->recipeDefName, static_cast<uint64_t>(target.entity)) : std::nullopt;
+			job != nullptr ? craftReady(job->recipeDefName, static_cast<uint64_t>(target.entity())) : std::nullopt;
 		if (!ready) {
 			// Its inputs left the station on the way, or its job went: nothing to make, so he decides again at once.
 			LOG_DEBUG(Engine, "[Chain] Its craft's station has no job it can make now");
@@ -449,14 +457,14 @@ namespace ecs {
 		const auto packagedAt = [this](EntityID entity) {
 			return entity != kInvalidEntity && world->hasComponent<Packaged>(entity);
 		};
-		const EntityID optionTarget = actor.task.chain.target.entity;
+		const EntityID optionTarget = actor.task.chain.target.entity();
 		EntityID	   placing = kInvalidEntity;
 		if (actor.inventory.carryingPackagedEntity) {
 			placing = static_cast<EntityID>(*actor.inventory.carryingPackagedEntity);
 		} else if (packagedAt(optionTarget)) {
 			placing = optionTarget;
-		} else if (packagedAt(target.entity)) {
-			placing = target.entity;
+		} else if (packagedAt(target.entity())) {
+			placing = target.entity();
 		}
 		// At the placement the option took (its destination), position and turn together, so a thing given another spot
 		// since is installed at one of them, never half of each.

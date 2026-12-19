@@ -823,13 +823,11 @@ namespace ecs::test {
 		world->addComponent<Task>(fetcher, Task{});
 		world->addComponent<Action>(fetcher, Action{});
 		ChainTarget package;
-		package.kind = ChainTarget::Kind::Entity;
-		package.entity = fetched;
-		package.identity = package.entity;
+		package.identity = EntityKey{fetched};
 		package.position = ecs::playFramePoint(glm::vec2{3.0F, 1.0F});
 		package.goal = package.position;
 		ChainTarget spot;
-		spot.kind = ChainTarget::Kind::Place;
+		spot.identity = PointPlace{};
 		spot.position = ecs::playFramePoint(awayTarget);
 		spot.goal = ecs::playFramePoint(awayTarget);
 		ASSERT_EQ(

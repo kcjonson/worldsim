@@ -136,7 +136,11 @@ because someone else claimed it.
 
 Each claim's target (`ClaimTarget`) is a variant with one alternative per key space: a `PlaceKey` (the 0.1 m cell
 and the definition themselves), an `EntityID`, or a `GoalId`. No integer is read in two key spaces, and a target
-holds only its own kind's key:
+holds only its own kind's key. Its constructors are typed (a `PlaceKey`, a `GoalId`, or `ClaimTarget::entity`), so a
+bare integer is no target, and none builds an empty one: where there may be no target, it is a
+`std::optional<ClaimTarget>` (`ChainTarget::claimedTarget()` for a place or an unresolved target).
+
+The kinds:
 
 | Kind | Key | Example |
 |---|---|---|
@@ -167,7 +171,7 @@ The data on the task (`Task.h`):
 enum class ClaimKind : uint8_t { Use, SourceQuantity, Slot, Inbound, InFlight };
 struct GoalId { uint64_t value; };
 
-// built through ClaimTarget::worldKey, ::entity, ::goal
+// built through ClaimTarget::worldKey, ::entity, ::goal; no default, no bare integer
 struct ClaimTarget : std::variant<PlaceKey, EntityID, GoalId> {};
 
 class Claim {                   // built only through per-kind factories, typed by the key they take

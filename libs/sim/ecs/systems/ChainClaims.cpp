@@ -189,13 +189,13 @@ namespace ecs {
 
 	std::optional<uint32_t>
 	takeableUnits(const World& world, const LoosePileIndex& piles, const assets::AssetRegistry& registry, const ChainTarget& target, bool work) {
-		if (target.kind == ChainTarget::Kind::StorageContainer) {
-			const auto* store = world.isAlive(target.entity) ? world.getComponent<Inventory>(target.entity) : nullptr;
+		if (target.kind() == ChainTarget::Kind::StorageContainer) {
+			const auto* store = world.isAlive(target.entity()) ? world.getComponent<Inventory>(target.entity()) : nullptr;
 			if (store == nullptr) {
 				return std::nullopt;
 			}
 			const std::string& item = registry.getDefName(target.item);
-			const auto*		   config = work ? world.getComponent<StorageConfiguration>(target.entity) : nullptr;
+			const auto*		   config = work ? world.getComponent<StorageConfiguration>(target.entity()) : nullptr;
 			const auto*		   itemDef = registry.getDefinitionById(target.item);
 			const uint32_t	   kept = config != nullptr && itemDef != nullptr ? config->getMinAmountFor(item, itemDef->category) : 0U;
 			const uint32_t	   held = store->getQuantity(item);

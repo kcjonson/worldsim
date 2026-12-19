@@ -282,10 +282,8 @@ namespace ecs::test {
 		/// An entity at `at` as a work chain's destination: a station a craft is switched to.
 		ChainTarget stationAt(glm::vec2 at) {
 			ChainTarget station;
-			station.kind = ChainTarget::Kind::Entity;
-			station.entity = world->createEntity();
-			station.identity = station.entity;
-			ecs::setPosition(*world, station.entity, ecs::playFramePoint(at));
+			station.identity = EntityKey{world->createEntity()};
+			ecs::setPosition(*world, station.entity(), ecs::playFramePoint(at));
 			station.position = ecs::playFramePoint(at);
 			station.goal = ecs::playFramePoint(at);
 			return station;
@@ -1290,7 +1288,7 @@ namespace ecs::test {
 			ASSERT_NE(pull, nullptr) << "every colonist is offered the pull from the known low storage container";
 			if (colonist == colonists.front()) {
 				ASSERT_TRUE(running(colonist, "haul_from_container"));
-				EXPECT_EQ(task->chain.source.entity, lowStorageContainer);
+				EXPECT_EQ(task->chain.source.entity(), lowStorageContainer);
 			} else {
 				EXPECT_EQ(pull->status, OptionStatus::Reserved);
 				EXPECT_EQ(pull->reservedBy, colonists.front());
@@ -1697,7 +1695,7 @@ namespace ecs::test {
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		world->addComponent<Action>(colonist, Action{});
 		ChainTarget here;
-		here.kind = ChainTarget::Kind::Place;
+		here.identity = PointPlace{};
 		auto& decisions = world->getSystem<AIDecisionSystem>();
 		ASSERT_EQ(decisions.issueOrder(colonist, loaded.library.findOrder("drink_from_here"), here), AIDecisionSystem::OrderRefusal::None);
 		world->update(0.016F);
@@ -1762,7 +1760,7 @@ namespace ecs::test {
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		world->addComponent<Action>(colonist, Action{});
 		ChainTarget here;
-		here.kind = ChainTarget::Kind::Place;
+		here.identity = PointPlace{};
 		auto& decisions = world->getSystem<AIDecisionSystem>();
 		ASSERT_EQ(decisions.issueOrder(colonist, orders->loaded.library.findOrder("dawdle_here"), here), AIDecisionSystem::OrderRefusal::None);
 		world->update(0.016F);
@@ -1800,7 +1798,6 @@ namespace ecs::test {
 			  const uint32_t id = registry.getDefNameId(definition);
 			  memory.rememberWorldEntity(ecs::playFramePoint(at), id, registry.getCapabilityMask(id));
 			  ChainTarget thing;
-			  thing.kind = ChainTarget::Kind::Thing;
 			thing.identity = placeKey(ecs::playFramePoint(at), id);
 			  thing.defNameId = id;
 			  thing.position = ecs::playFramePoint(at);
@@ -1809,13 +1806,17 @@ namespace ecs::test {
 		};
 		const ChainTarget cotTarget = remembered({3.0F, 0.0F}, "Order_Cot");
 		const ChainTarget rockTarget = remembered({-3.0F, 0.0F}, "Order_Rock");
-		ASSERT_NE(memory.getWorldEntity(std::get<PlaceKey>(cotTarget.identity)), nullptr)
-			<< "a thing is keyed in memory as the test keys it";
+		ASSERT_NE(memory.getWorldEntity(*cotTarget.thing()), nullptr) << "a thing is keyed in memory as the test keys it";
 		ChainTarget forgotten = cotTarget;
 		forgotten.identity = placeKey(ecs::playFramePoint(glm::vec2{9.0F, 9.0F}), cotTarget.defNameId);
 		forgotten.position = ecs::playFramePoint(glm::vec2{9.0F, 9.0F});
+		// A thing's kind is its key, so a thing with none is no thing: an unresolved target, or one keyed nowhere he remembers.
+		ChainTarget keyless = cotTarget;
+		keyless.identity = std::monostate{};
+		ChainTarget emptyKey = cotTarget;
+		emptyKey.identity = PlaceKey{};
 		ChainTarget place;
-		place.kind = ChainTarget::Kind::Place;
+		place.identity = PointPlace{};
 		place.position = ecs::playFramePoint(glm::vec2{2.0F, 2.0F});
 
 		auto&		 decisions = world->getSystem<AIDecisionSystem>();
@@ -1825,6 +1826,9 @@ namespace ecs::test {
 		ASSERT_EQ(decisions.issueOrder(colonist, lieDown, cotTarget), Refusal::None) << "a remembered thing with the capability";
 		EXPECT_EQ(decisions.issueOrder(colonist, lieDown, rockTarget), Refusal::WrongTarget) << "a remembered thing without it";
 		EXPECT_EQ(decisions.issueOrder(colonist, lieDown, forgotten), Refusal::WrongTarget) << "a key he does not remember";
+		EXPECT_EQ(decisions.issueOrder(colonist, lieDown, keyless), Refusal::WrongTarget) << "a thing with no key";
+		EXPECT_EQ(decisions.issueOrder(colonist, dawdleHere, keyless), Refusal::WrongTarget) << "a thing with no key, on the ground";
+		EXPECT_EQ(decisions.issueOrder(colonist, lieDown, emptyKey), Refusal::WrongTarget) << "an empty key";
 		EXPECT_EQ(decisions.issueOrder(colonist, lieDown, place), Refusal::WrongTarget) << "a place for an order on a capability";
 		EXPECT_EQ(decisions.issueOrder(colonist, dawdleHere, cotTarget), Refusal::WrongTarget) << "a thing for an order on the ground";
 		const auto* held = world->getComponent<PlayerOrder>(colonist);
@@ -2467,8 +2471,8 @@ namespace ecs::test {
 		const auto* pull = findPullOption(*getTrace(colonist));
 		ASSERT_NE(pull, nullptr) << "a high storage container should pull Wood from a low storage container";
 		ASSERT_TRUE(running(colonist, "haul_from_container"));
-		EXPECT_EQ(getTask(colonist)->chain.source.entity, lowStorageContainer);
-		EXPECT_EQ(getTask(colonist)->chain.destination.entity, highStorageContainer);
+		EXPECT_EQ(getTask(colonist)->chain.source.entity(), lowStorageContainer);
+		EXPECT_EQ(getTask(colonist)->chain.destination.entity(), highStorageContainer);
 		// Stocking work is ordered by its destination's priority within its rung.
 		EXPECT_GT(pull->storagePriorityBias, 0) << "the pull is not ranked as stocking a storage container";
 	}
@@ -2567,7 +2571,7 @@ namespace ecs::test {
 		ASSERT_NE(getTrace(colonist)->getSelected(), nullptr);
 		EXPECT_EQ(getTrace(colonist)->getSelected()->chainGoalId, critGoal);
 		ASSERT_TRUE(running(colonist, "haul_from_container"));
-		EXPECT_EQ(getTask(colonist)->chain.destination.entity, critStorageContainer);
+		EXPECT_EQ(getTask(colonist)->chain.destination.entity(), critStorageContainer);
 	}
 
 	// 8. Discovery-gating: the source storage container is NOT in any colonist's memory -> no pull option (no god-view).
@@ -2661,7 +2665,7 @@ namespace ecs::test {
 		// It is the delivery the colonist is already on: kept as it is, not cleared and re-selected.
 		EXPECT_TRUE(running(colonist, "haul_from_container")) << "the armful's delivery to B lost to Wander";
 		EXPECT_EQ(task->instanceId, instance) << "the delivery was replaced, not kept";
-		EXPECT_EQ(task->chain.destination.entity, destinationContainer) << "still delivering to the dest storage container";
+		EXPECT_EQ(task->chain.destination.entity(), destinationContainer) << "still delivering to the dest storage container";
 		EXPECT_TRUE(inventory->isHolding("Wood")) << "the two-hand armful stayed in hands (not stranded by a wander)";
 		EXPECT_EQ(ecs::handHeldQuantity(*inventory, "Wood"), 14U) << "the full armful is intact -- nothing dropped";
 
@@ -3614,9 +3618,7 @@ namespace ecs::test {
 		const EntityID site = world->createEntity();
 		ecs::setPosition(*world, site, ecs::playFramePoint(glm::vec2{8.0F, 5.0F}));
 		ChainTarget blueprint;
-		blueprint.kind = ChainTarget::Kind::Entity;
-		blueprint.entity = site;
-		blueprint.identity = blueprint.entity;
+		blueprint.identity = EntityKey{site};
 		blueprint.position = ecs::playFramePoint(glm::vec2{8.0F, 5.0F});
 		blueprint.goal = blueprint.position;
 		callHandleChainInterruptionForWork(colonist, *task, *inventory, *world->getComponent<Location>(colonist), "build", blueprint);
@@ -3827,7 +3829,7 @@ namespace ecs::test {
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
 		EXPECT_TRUE(ecs::testing::isRunning(ecs::testing::shippedEntries(), *task, "deconstruct"));
-		EXPECT_EQ(static_cast<uint64_t>(task->chain.destination.entity), static_cast<uint64_t>(blueprint));
+		EXPECT_EQ(static_cast<uint64_t>(task->chain.destination.entity()), static_cast<uint64_t>(blueprint));
 	}
 
 	// Colony work is offered to colony members: beside a member offered a deconstruct, a storage haul, a craft, and a
@@ -4029,7 +4031,7 @@ namespace ecs::test {
 		ASSERT_NE(task, nullptr);
 		ASSERT_TRUE(running(colonist, "haul_from_pile")) << "colonist takes the storage haul when all needs are met";
 		EXPECT_EQ(assets::AssetRegistry::Get().getDefName(task->chain.goal.item), "Pellet");
-		EXPECT_EQ(task->chain.destination.entity, storage);
+		EXPECT_EQ(task->chain.destination.entity(), storage);
 		EXPECT_EQ(task->chain.goal.quantity, 200U)
 			<< "sized by the storage's addableCount (5 slots x 40 stack = 200), not the 5-slot count";
 		EXPECT_GT(task->chain.goal.quantity, 5U) << "not capped at the free-slot count";
@@ -4153,7 +4155,7 @@ namespace ecs::test {
 		ASSERT_TRUE(running(colonist, "carry_in"));
 		EXPECT_TRUE(task->chain.goal.carried);
 		EXPECT_EQ(assets::AssetRegistry::Get().getDefName(task->chain.goal.item), "Ballast");
-		EXPECT_EQ(task->chain.destination.entity, storage);
+		EXPECT_EQ(task->chain.destination.entity(), storage);
 		EXPECT_EQ(task->chain.goal.quantity, 20U);
 
 		world->registerSystem<MovementSystem>();
@@ -4748,7 +4750,7 @@ namespace ecs::test {
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		setNeedValue(colonist, "hunger", 20.0F);
 		ChainTarget here;
-		here.kind = ChainTarget::Kind::Place;
+		here.identity = PointPlace{};
 		ASSERT_EQ(
 			ecs::testing::startChainAt(
 				*world, ecs::testing::shippedEntries(), colonist, "human/eat_a_meal", 2,
@@ -4785,7 +4787,6 @@ namespace ecs::test {
 		addKnownEntity(colonist, farPile, berry, assets::CapabilityType::Carryable);
 		const auto pileTarget = [berry](glm::vec2 at, uint32_t meal) {
 			ChainTarget target;
-			target.kind = ChainTarget::Kind::Thing;
 			target.identity = placeKey(ecs::playFramePoint(at), berry);
 			target.defNameId = berry;
 			target.item = berry;
@@ -5831,7 +5832,7 @@ namespace ecs::test {
 
 		void orderToDawdle(EntityID colonist) {
 			ChainTarget target;
-			target.kind = ChainTarget::Kind::Place;
+			target.identity = PointPlace{};
 			target.position = ecs::playFramePoint(kSpot);
 			target.goal = ecs::playFramePoint(kSpot);
 			auto& decisions = world->getSystem<AIDecisionSystem>();
@@ -6197,7 +6198,7 @@ namespace ecs::test {
 		/// Give `colonist` the shipped `relieve_here` order on the ground at `at`.
 		AIDecisionSystem::OrderRefusal relieveAt(EntityID colonist, glm::vec2 at) {
 			ChainTarget target;
-			target.kind = ChainTarget::Kind::Place;
+			target.identity = PointPlace{};
 			target.position = ecs::playFramePoint(at);
 			target.goal = ecs::playFramePoint(at);
 			return world->getSystem<AIDecisionSystem>().issueOrder(colonist, ecs::testing::shippedEntries().findOrder("relieve_here"), target);
@@ -7329,7 +7330,7 @@ namespace ecs::test {
 			ASSERT_FALSE(spots.empty()) << seed;
 			EXPECT_LE(spots.size(), kDrawn);
 			for (const queries::QueryCandidate& spot : spots) {
-				EXPECT_EQ(spot.kind, queries::CandidateKind::Place);
+				EXPECT_EQ(spot.kind(), queries::CandidateKind::Place);
 				EXPECT_LE(spot.distance, 20.0F) << seed;
 				EXPECT_LE(spots.front().distance, spot.distance) << seed;
 				EXPECT_FLOAT_EQ(spot.score, -spot.distance) << seed;
@@ -7455,7 +7456,7 @@ namespace ecs::test {
 			 if (result.target() == nullptr) {
 				 return kStart;
 			 }
-			 EXPECT_EQ(result.target()->kind, queries::CandidateKind::Thing);
+			 EXPECT_EQ(result.target()->kind(), queries::CandidateKind::Thing);
 			 return ecs::playFrameMeters(result.target()->position);
 		};
 		ASSERT_LT(glm::length(onShore - kStart), 18.0F);
@@ -7720,7 +7721,8 @@ namespace ecs::test {
 		ASSERT_NE(selected, nullptr);
 		EXPECT_EQ(selected->chainGoalId, goalId);
 		ASSERT_TRUE(running(colonist, "haul_from_container"));
-		EXPECT_EQ(getTask(colonist)->chain.source.entity, nearStorageContainer) << "the storage container on his side, in the decision the far one failed";
+		EXPECT_EQ(getTask(colonist)->chain.source.entity(), nearStorageContainer)
+			<< "the storage container on his side, in the decision the far one failed";
 	}
 
 	// A berry bush in a room whose walls the colonist knows is out of reach (a known wall blocks unless the
@@ -10799,7 +10801,7 @@ namespace ecs::test {
 		}
 		ASSERT_TRUE(running(colonist, "deconstruct"));
 		const ChainTarget& destination = getTask(colonist)->chain.destination;
-		EXPECT_EQ(destination.entity, structure);
+		EXPECT_EQ(destination.entity(), structure);
 		EXPECT_EQ(ecs::playFrameMeters(destination.position), *stand) << "the stand point is the target";
 		EXPECT_EQ(ecs::playFrameMeters(destination.goal), *stand);
 		EXPECT_EQ(ecs::playFrameMeters(getTask(colonist)->workTarget()), *stand) << "the route is asked for the stand point, not the structure's place";
@@ -11758,7 +11760,7 @@ namespace ecs::test {
 			return colonist;
 		};
 		const auto pullsFromLow = [&](EntityID colonist) {
-			return running(colonist, "haul_from_container") && getTask(colonist)->chain.source.entity == lowStorageContainer;
+			return running(colonist, "haul_from_container") && getTask(colonist)->chain.source.entity() == lowStorageContainer;
 		};
 		const EntityID first = pullerAt(kStationAt + glm::vec2{2.0F, 3.0F});
 		ASSERT_TRUE(pullsFromLow(first)) << "sanity: pulled from while it has room";
@@ -12126,7 +12128,7 @@ namespace ecs::test {
 		/// He runs work bringing goods to `to`: a work chain toward it that is not the craft made there.
 		[[nodiscard]] bool delivering(EntityID to) {
 			const Task& task = *getTask(colonist);
-			return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.destination.entity == to &&
+			return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.destination.entity() == to &&
 				   !running(colonist, "craft_at_station");
 		}
 

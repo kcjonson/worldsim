@@ -216,9 +216,9 @@ namespace ecs {
 		[[nodiscard]] static Key keyOf(KeyTag tag, ClaimTarget target, uint32_t sub) { return {.target = target, .sub = sub, .tag = tag}; }
 
 		struct Bucket {
-			Key		 key;
-			uint32_t value = kNone;
-			uint32_t generation = 0;
+			std::optional<Key> key; // none in a slot never filled
+			uint32_t		   value = kNone;
+			uint32_t		   generation = 0;
 		};
 
 		[[nodiscard]] static uint64_t bucketOf(const Key& key);

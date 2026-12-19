@@ -32,8 +32,10 @@
 #include <random>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace assets {
@@ -263,21 +265,20 @@ namespace queries {
 	enum class PassOverReason : uint8_t { None, Verdict, Packaged, Exhausted, Unreachable, Regrowing, Claimed };
 
 	struct QueryCandidate {
-		CandidateKind kind = CandidateKind::Thing;
+		/// Which one it is, and so its kind: a thing's place key as Memory files it, a storage container's, a mover, a
+		/// destination, a builder spot or the goal's stand, an `around` point or a point alone. The evaluator never makes one
+		/// with none.
+		ecs::TargetIdentity identity;
 		/// The first `<from>` row that names it, by its position among the query's rows.
 		uint16_t sourceRow = 0;
 		bool	 fallback = false;
 		/// Found by a `<from goal="blockers"/>` row: removed whatever it would give, so never passed over for regrowing.
 		bool blocker = false;
 		/// 0 when every prefer row keeps it, 1 when one would exclude it.
-		uint8_t preferClass = 0;
-		/// Which one it is: a thing's place key as Memory files it, a storage container's place key, a mover's or a
-		/// destination's entity, a spot's index, an `around` point's draw index; none for the creature's own place.
-		ecs::TargetIdentity identity;
-		uint32_t	  defNameId = 0;
+		uint8_t	 preferClass = 0;
+		uint32_t defNameId = 0;
 		/// What it is a source of: a pile's or a storage container's item, a harvestable's yield.
 		uint32_t	  item = 0;
-		ecs::EntityID entity = ecs::kInvalidEntity;
 		world::WorldPoint position;
 		/// Where a route to it ends: itself, or the stand point beside the obstacle it lies in.
 		world::WorldPoint goal;
@@ -298,6 +299,31 @@ namespace queries {
 		std::optional<ecs::ClaimTarget> claimTarget;
 		assets::ClaimKind claimKind = assets::ClaimKind::Use;
 		uint32_t		  claimQuantity = 1;
+
+		[[nodiscard]] CandidateKind kind() const {
+			return std::visit(
+				[]<typename Alternative>(const Alternative&) {
+					if constexpr (std::is_same_v<Alternative, ecs::PlaceKey>) {
+						return CandidateKind::Thing;
+					} else if constexpr (std::is_same_v<Alternative, ecs::StorageContainerKey>) {
+						return CandidateKind::StorageContainer;
+					} else if constexpr (std::is_same_v<Alternative, ecs::MoverKey>) {
+						return CandidateKind::Mover;
+					} else if constexpr (std::is_same_v<Alternative, ecs::EntityKey>) {
+						return CandidateKind::Destination;
+					} else if constexpr (std::is_same_v<Alternative, ecs::SpotIndex> || std::is_same_v<Alternative, ecs::GoalStand>) {
+						return CandidateKind::Spot;
+					} else {
+						return CandidateKind::Place;
+					}
+				},
+				identity
+			);
+		}
+		/// The remembered thing's place key; none for any other kind.
+		[[nodiscard]] const ecs::PlaceKey* thing() const { return std::get_if<ecs::PlaceKey>(&identity); }
+		/// A storage container, a mover, or a destination; kInvalidEntity otherwise.
+		[[nodiscard]] ecs::EntityID entity() const { return ecs::entityOf(identity); }
 	};
 
 	enum class QueryOutcome : uint8_t {

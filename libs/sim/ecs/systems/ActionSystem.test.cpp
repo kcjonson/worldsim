@@ -125,7 +125,6 @@ ChainRun startShippedWork(World& world, ecs::testing::WiredChains& chains, Entit
 /// A loose pile of `item` the colonist remembers at `at` as a work chain's source, its pickup claiming `quantity` units.
 ChainTarget pileSource(uint32_t item, glm::vec2 at, uint32_t quantity) {
 	ChainTarget pile;
-	pile.kind = ChainTarget::Kind::Thing;
 		pile.identity = placeKey(ecs::playFramePoint(at), item);
 	pile.defNameId = item;
 	pile.item = item;
@@ -140,9 +139,7 @@ ChainTarget pileSource(uint32_t item, glm::vec2 at, uint32_t quantity) {
 /// `quantity` of `item` in the storage container `container` at `at` as a work chain's source.
 ChainTarget containerSource(EntityID container, uint32_t item, glm::vec2 at, uint32_t quantity) {
 	ChainTarget source;
-	source.kind = ChainTarget::Kind::StorageContainer;
-		source.identity = placeKey(ecs::playFramePoint(at), 0);
-	source.entity = container;
+		source.identity = StorageContainerKey{.place = placeKey(ecs::playFramePoint(at), 0), .container = container};
 	source.item = item;
 	source.position = ecs::playFramePoint(at);
 	source.goal = ecs::playFramePoint(at);
@@ -155,7 +152,6 @@ ChainTarget containerSource(EntityID container, uint32_t item, glm::vec2 at, uin
 /// The harvestable `definition` the colonist remembers at `at`, yielding `item`, as a cut's source, reached from `standAt`.
 ChainTarget harvestSource(uint32_t definition, uint32_t item, glm::vec2 at, glm::vec2 standAt) {
 	ChainTarget source;
-	source.kind = ChainTarget::Kind::Thing;
 		source.identity = placeKey(ecs::playFramePoint(at), definition);
 	source.defNameId = definition;
 	source.item = item;
@@ -168,9 +164,7 @@ ChainTarget harvestSource(uint32_t definition, uint32_t item, glm::vec2 at, glm:
 /// The goal's destination `entity` at `at` as a work chain's destination.
 ChainTarget destinationAt(EntityID entity, glm::vec2 at) {
 	ChainTarget destination;
-	destination.kind = ChainTarget::Kind::Entity;
-	destination.entity = entity;
-		destination.identity = destination.entity;
+		destination.identity = EntityKey{entity};
 	destination.position = ecs::playFramePoint(at);
 	destination.goal = ecs::playFramePoint(at);
 	return destination;
@@ -211,13 +205,11 @@ ChainRun startPlacing(
 	wireShippedChains(world, chains);
 	const glm::vec2 at = ecs::playFrameMeters(world.getComponent<ecs::Location>(thing)->point);
 	ChainTarget		target;
-	target.kind = ChainTarget::Kind::Entity;
-	target.entity = thing;
-		target.identity = target.entity;
+		target.identity = EntityKey{thing};
 	target.position = ecs::playFramePoint(at);
 	target.goal = ecs::playFramePoint(at);
 	ChainTarget destination;
-	destination.kind = ChainTarget::Kind::Place;
+		destination.identity = PointPlace{};
 	destination.position = ecs::playFramePoint(spot);
 	destination.goal = ecs::playFramePoint(spot);
 	destination.turn = turn;
@@ -470,7 +462,6 @@ class ActionSystemTest : public ::testing::Test {
 		const auto		drinkable = static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Drinkable));
 		world->getComponent<Memory>(entity)->rememberWorldEntity(ecs::playFramePoint(at), kWaterDefId, drinkable);
 		ChainTarget water;
-		water.kind = ChainTarget::Kind::Thing;
 			water.identity = placeKey(ecs::playFramePoint(at), kWaterDefId);
 		water.defNameId = kWaterDefId;
 		water.position = ecs::playFramePoint(at);
@@ -496,7 +487,7 @@ class ActionSystemTest : public ::testing::Test {
 	) {
 		const glm::vec2 at = ecs::playFrameMeters(world->getComponent<ecs::Location>(entity)->point);
 		ChainTarget		ground;
-		ground.kind = ChainTarget::Kind::Place;
+			ground.identity = PointPlace{};
 		ground.position = ecs::playFramePoint(at);
 		ground.goal = ecs::playFramePoint(at);
 		const NeedMask needs = world->getComponent<NeedsComponent>(entity)->bitOf(need);
@@ -520,7 +511,6 @@ class ActionSystemTest : public ::testing::Test {
 		const uint32_t	bed = registry.getDefNameId(defName);
 		world->getComponent<Memory>(entity)->rememberWorldEntity(ecs::playFramePoint(at), bed, registry.getCapabilityMask(bed));
 		ChainTarget target;
-		target.kind = ChainTarget::Kind::Thing;
 			target.identity = placeKey(ecs::playFramePoint(at), bed);
 		target.defNameId = bed;
 		target.position = ecs::playFramePoint(at);
@@ -563,7 +553,7 @@ TEST_F(ActionSystemTest, DoesNotProcessNonArrivedEntities) {
 TEST_F(ActionSystemTest, ClearsWanderTaskOnArrival) {
 	auto colonist = createColonist();
 	ChainTarget point;
-	point.kind = ChainTarget::Kind::Place;
+		point.identity = PointPlace{};
 	point.position = ecs::playFramePoint(ecs::playFrameMeters(world->getComponent<ecs::Location>(colonist)->point) + glm::vec2{5.0F, 0.0F});
 	point.goal = point.position;
 	ASSERT_EQ(
@@ -698,7 +688,6 @@ TEST_F(ActionSystemTest, HungerHarvestsTheSourceTheDecisionNamed) {
 		memory->rememberWorldEntity(ecs::playFramePoint(spot), id, registry.getCapabilityMask(id));
 	}
 	ChainTarget named;
-	named.kind = ChainTarget::Kind::Thing;
 	named.defNameId = registry.getDefNameId("Flora_TestBushB");
 		named.identity = placeKey(ecs::playFramePoint(spot), named.defNameId);
 	named.item = registry.getDefNameId("Berry");
@@ -1102,7 +1091,7 @@ TEST_F(ActionSystemGoalTest, HarvestBecomesItsDepositLegAndDeliversTheYield) {
 	ASSERT_TRUE(ecs::testing::isRunning(ecs::testing::shippedEntries(), *task, "cut_and_carry_in")) << "the task carries on as its deposit leg";
 	EXPECT_TRUE(walksToDestination(*task));
 	EXPECT_EQ(task->chain.goal.rootGoalId, craftId);
-	EXPECT_EQ(task->chain.destination.entity, station);
+		EXPECT_EQ(task->chain.destination.entity(), station);
 	EXPECT_EQ(task->chain.goodsClaimed, 2U) << "capped at what the root still needs; the third stick is uncommitted";
 	EXPECT_EQ(task->state, TaskState::Moving);
 	EXPECT_EQ(ecs::playFrameMeters(task->targetPosition), glm::vec2(5.0F, 0.0F));
@@ -3388,7 +3377,7 @@ class ActionSystemTimeTest : public ::testing::Test {
 		auto* needs = world->getComponent<NeedsComponent>(colonist);
 		needs->get("hunger").value = hungerValue;
 		ChainTarget here;
-		here.kind = ChainTarget::Kind::Place;
+			here.identity = PointPlace{};
 		const ChainRun run = ecs::testing::startChainAt(
 			*world, ecs::testing::shippedEntries(), colonist, "human/eat_a_meal", 2,
 			{.target = here, .entryKind = ChainEntryKind::Need, .needs = needs->bitOf("hunger")}
@@ -3872,7 +3861,6 @@ class ClearHarvestTest : public ::testing::Test {
 		auto&		   assetRegistry = assets::AssetRegistry::Get();
 		const uint32_t bushId = assetRegistry.getDefNameId(sourceDefName);
 		ChainTarget	   bush;
-		bush.kind = ChainTarget::Kind::Thing;
 			bush.identity = placeKey(ecs::playFramePoint(bushPos), bushId);
 		bush.defNameId = bushId;
 		bush.item = assetRegistry.getDefNameId("TestBerry");

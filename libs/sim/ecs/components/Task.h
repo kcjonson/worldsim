@@ -78,7 +78,8 @@ class Claim {
 		  slotNumber(newSlot),
 			  claimKind(newKind) {}
 
-		ClaimTarget on;
+		// An unused slot of a claim list holds this; every claim a list holds is built through a factory.
+		ClaimTarget on = ClaimTarget::goal(0);
 		uint32_t	item = 0;
 		uint32_t	count = 1;
 		uint16_t	slotNumber = kAnySlot;
@@ -362,7 +363,7 @@ struct Task {
 	/// The remembered thing or storage container a need chain is heading for, its step target with its kind and item. Every
 	/// need's query asks it first, so two needs met at one place keep the place he walks to.
 	[[nodiscard]] const ChainTarget* needSourceHeadingFor() const {
-		const bool keyed = chain.stepTarget.kind == ChainTarget::Kind::Thing || chain.stepTarget.kind == ChainTarget::Kind::StorageContainer;
+			const bool keyed = placeKeyOf(chain.stepTarget.identity) != nullptr;
 		return chain.active() && chain.needs != 0 && keyed ? &chain.stepTarget : nullptr;
 	}
 

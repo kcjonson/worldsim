@@ -191,9 +191,7 @@ namespace world_sim {
 				world.addComponent<ecs::Task>(crafter);
 				world.addComponent<ecs::Action>(crafter);
 				ecs::ChainTarget at;
-				at.kind = ecs::ChainTarget::Kind::Entity;
-				at.entity = station;
-				at.identity = at.entity;
+				at.identity = ecs::EntityKey{station};
 				EXPECT_EQ(
 					ecs::testing::startChainAt(world, ecs::testing::shippedEntries(), crafter, "craft_at_station", 0, {.destination = at}),
 					ecs::ChainRun::Running
