@@ -27,7 +27,6 @@
 #include <ecs/systems/UseRoom.h>
 #include <cedar/primitives/Primitives.h>
 #include <cedar/utils/Log.h>
-#include <utils/WorldHash.h>
 #include <world/rendering/PackagedLayout.h>
 
 #include <glm/common.hpp>
@@ -37,7 +36,6 @@
 #include <array>
 #include <cmath>
 #include <iterator>
-#include <random>
 #include <utility>
 
 namespace world_sim {
@@ -96,16 +94,12 @@ namespace world_sim {
 			return glm::vec2(world::sheetMeters({.chunk = point.chunk(), .eastMeters = inChunk.x, .northMeters = inChunk.y}));
 		}
 
-		// The seed of a spawned harvestable's resource pool: the world seed, its def, and its whole millimetres inside its
-		// chunk. Nothing absolute goes in, so a spawn shifted by whole chunks rolls the same pool (the translation gate,
-		// docs/technical/world-coordinates.md section 10), and spawns a millimetre apart take different seeds anywhere.
-		std::uint32_t resourcePoolSeed(const std::string& defName, world::WorldPoint point, std::uint64_t worldSeed) {
-			const glm::dvec2 inChunk = point.metersInChunk();
-			std::uint64_t	 hash = foundation::hashBytes(defName.data(), defName.size());
-			hash = foundation::hashCombine(hash, worldSeed);
-			hash = foundation::hashCombine(hash, static_cast<std::uint64_t>(std::llround(inChunk.x * 1000.0)));
-			hash = foundation::hashCombine(hash, static_cast<std::uint64_t>(std::llround(inChunk.y * 1000.0)));
-			return static_cast<std::uint32_t>(hash ^ (hash >> 32U));
+		// The key of a spawned harvestable's resource pool: its def, the world seed, and its place exactly, the sheet and
+		// the integer nanometres std::hash<world::WorldPoint> reads. Spawns at one place roll one pool, and spawns at two
+		// places, the same spot in two chunks included, roll their own.
+		std::uint64_t resourcePoolSeed(const std::string& defName, world::WorldPoint point, std::uint64_t worldSeed) {
+			const std::uint64_t hash = assets::draws::combine(assets::draws::nameKey(defName), worldSeed);
+			return assets::draws::combine(hash, static_cast<std::uint64_t>(std::hash<world::WorldPoint>{}(point)));
 		}
 	} // namespace
 
@@ -845,14 +839,13 @@ namespace world_sim {
 		}
 
 		// Harvestables with a resource pool need that pool seeded, as a placed chunk seeds its own from the chunk's
-		// stream (PlacementExecutor::storeChunkResult). Without this a dev- or tool-placed tree has no wood to give and a
-		// chop withdraws nothing. A spawn has no stream to draw from, so its pool rolls from its own seed.
+		// candidate's key (PlacementExecutor::storeChunkResult). Without this a dev- or tool-placed tree has no wood to give
+		// and a chop withdraws nothing. A spawn is no candidate, so its pool rolls from its place.
 		if (placementExecutor != nullptr && assetDef != nullptr && assetDef->capabilities.harvestable.has_value()) {
 			const auto& harv = assetDef->capabilities.harvestable.value();
 			if (harv.totalResourceMin > 0 && harv.totalResourceMax > 0) {
-				std::mt19937 rng(resourcePoolSeed(defName, point, worldSeed));
-				std::uniform_int_distribution<uint32_t> dist(harv.totalResourceMin, harv.totalResourceMax);
-				const uint32_t initialCount = dist(rng);
+				const uint32_t initialCount =
+					assets::draws::wholeBetween(resourcePoolSeed(defName, point, worldSeed), harv.totalResourceMin, harv.totalResourceMax);
 				placementExecutor->initResourceCount(point, defName, initialCount);
 			}
 		}
