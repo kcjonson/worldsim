@@ -7,6 +7,7 @@
 
 #include "../World.h"
 #include "../components/AgentRadius.h"
+#include "../components/Location.h"
 #include "../components/Movement.h"
 #include "../components/NavPath.h"
 #include "../components/Transform.h"
@@ -26,7 +27,6 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
-#include <ecs/components/Location.h>
 
 using namespace ecs;
 using assets::ConstructionRegistry;
@@ -117,13 +117,13 @@ TEST_F(WallCollisionSystemTest, AgentInSolidWallIsPushedOut) {
 	sys.setConstructionWorld(&cw);
 	sys.update(0.0F);
 
-	auto* pos = world.getComponent<Location>(agent);
-	ASSERT_NE(pos, nullptr);
+	auto* location = world.getComponent<Location>(agent);
+	ASSERT_NE(location, nullptr);
 
 	const float clearance = standardHalfThicknessMeters() + radius;
-	const float d = distToCenterline(ecs::playFrameMeters(pos->point), kWallA, kWallB);
+	const float d = distToCenterline(ecs::playFrameMeters(location->point), kWallA, kWallB);
 	EXPECT_GE(d, clearance - 1e-3F) << "agent not cleared of the band";
-	EXPECT_GT(ecs::playFrameMeters(pos->point).y, 0.0F) << "agent pushed to the wrong side"; // stayed above
+	EXPECT_GT(ecs::playFrameMeters(location->point).y, 0.0F) << "agent pushed to the wrong side"; // stayed above
 }
 
 // An agent centered in a DOOR gap (built pathable opening) is NOT pushed: the wall
@@ -143,10 +143,10 @@ TEST_F(WallCollisionSystemTest, AgentInDoorGapIsNotPushed) {
 	sys.setConstructionWorld(&cw);
 	sys.update(0.0F);
 
-	auto* pos = world.getComponent<Location>(agent);
-	ASSERT_NE(pos, nullptr);
-	EXPECT_FLOAT_EQ(ecs::playFrameMeters(pos->point).x, start.x);
-	EXPECT_FLOAT_EQ(ecs::playFrameMeters(pos->point).y, start.y);
+	auto* location = world.getComponent<Location>(agent);
+	ASSERT_NE(location, nullptr);
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(location->point).x, start.x);
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(location->point).y, start.y);
 }
 
 // An agent at a WINDOW (built non-pathable opening) IS pushed out: windows leave
@@ -166,10 +166,10 @@ TEST_F(WallCollisionSystemTest, AgentAtWindowIsPushedOut) {
 	sys.setConstructionWorld(&cw);
 	sys.update(0.0F);
 
-	auto* pos = world.getComponent<Location>(agent);
-	ASSERT_NE(pos, nullptr);
+	auto* location = world.getComponent<Location>(agent);
+	ASSERT_NE(location, nullptr);
 	const float clearance = standardHalfThicknessMeters() + radius;
-	EXPECT_GE(distToCenterline(ecs::playFrameMeters(pos->point), kWallA, kWallB), clearance - 1e-3F);
+	EXPECT_GE(distToCenterline(ecs::playFrameMeters(location->point), kWallA, kWallB), clearance - 1e-3F);
 }
 
 // An agent against a BLUEPRINT (not built) wall is NOT pushed: only built walls are
@@ -188,10 +188,10 @@ TEST_F(WallCollisionSystemTest, BlueprintWallDoesNotCollide) {
 	sys.setConstructionWorld(&cw);
 	sys.update(0.0F);
 
-	auto* pos = world.getComponent<Location>(agent);
-	ASSERT_NE(pos, nullptr);
-	EXPECT_FLOAT_EQ(ecs::playFrameMeters(pos->point).x, start.x);
-	EXPECT_FLOAT_EQ(ecs::playFrameMeters(pos->point).y, start.y);
+	auto* location = world.getComponent<Location>(agent);
+	ASSERT_NE(location, nullptr);
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(location->point).x, start.x);
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(location->point).y, start.y);
 }
 
 // An agent far from any wall is unchanged.
@@ -207,10 +207,10 @@ TEST_F(WallCollisionSystemTest, AgentFarFromWallIsUnchanged) {
 	sys.setConstructionWorld(&cw);
 	sys.update(0.0F);
 
-	auto* pos = world.getComponent<Location>(agent);
-	ASSERT_NE(pos, nullptr);
-	EXPECT_FLOAT_EQ(ecs::playFrameMeters(pos->point).x, start.x);
-	EXPECT_FLOAT_EQ(ecs::playFrameMeters(pos->point).y, start.y);
+	auto* location = world.getComponent<Location>(agent);
+	ASSERT_NE(location, nullptr);
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(location->point).x, start.x);
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(location->point).y, start.y);
 }
 
 // An agent wedged into the inside corner of two perpendicular built walls ends up
@@ -231,17 +231,17 @@ TEST_F(WallCollisionSystemTest, CornerWedgeClearsBothWalls) {
 	sys.setConstructionWorld(&cw);
 	sys.update(0.0F);
 
-	auto* pos = world.getComponent<Location>(agent);
-	ASSERT_NE(pos, nullptr);
+	auto* location = world.getComponent<Location>(agent);
+	ASSERT_NE(location, nullptr);
 
 	const float clearance = standardHalfThicknessMeters() + radius;
 	// Clear of south wall (centerline y=0) => |y| >= clearance.
-	EXPECT_GE(std::abs(ecs::playFrameMeters(pos->point).y), clearance - 1e-3F) << "not clear of south wall";
+	EXPECT_GE(std::abs(ecs::playFrameMeters(location->point).y), clearance - 1e-3F) << "not clear of south wall";
 	// Clear of west wall (centerline x=0) => |x| >= clearance.
-	EXPECT_GE(std::abs(ecs::playFrameMeters(pos->point).x), clearance - 1e-3F) << "not clear of west wall";
+	EXPECT_GE(std::abs(ecs::playFrameMeters(location->point).x), clearance - 1e-3F) << "not clear of west wall";
 	// Pushed into the interior, not out the back.
-	EXPECT_GT(ecs::playFrameMeters(pos->point).x, 0.0F);
-	EXPECT_GT(ecs::playFrameMeters(pos->point).y, 0.0F);
+	EXPECT_GT(ecs::playFrameMeters(location->point).x, 0.0F);
+	EXPECT_GT(ecs::playFrameMeters(location->point).y, 0.0F);
 }
 
 namespace {
@@ -346,8 +346,8 @@ TEST_F(WallCollisionSystemTest, UnwiredUpdateIsNoOp) {
 	// Deliberately do NOT setConstructionWorld.
 	sys.update(0.0F);
 
-	auto* pos = world.getComponent<Location>(agent);
-	ASSERT_NE(pos, nullptr);
-	EXPECT_FLOAT_EQ(ecs::playFrameMeters(pos->point).x, start.x);
-	EXPECT_FLOAT_EQ(ecs::playFrameMeters(pos->point).y, start.y);
+	auto* location = world.getComponent<Location>(agent);
+	ASSERT_NE(location, nullptr);
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(location->point).x, start.x);
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(location->point).y, start.y);
 }

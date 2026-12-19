@@ -2,6 +2,7 @@
 
 #include "../EntityPosition.h"
 #include "../World.h"
+#include "../components/Location.h"
 #include "../components/Room.h"
 #include "../components/Structure.h"
 #include "../components/Transform.h"
@@ -14,7 +15,6 @@
 
 #include <cstddef>
 #include <limits>
-#include <ecs/components/Location.h>
 
 namespace ecs {
 

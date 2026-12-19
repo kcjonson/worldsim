@@ -8,6 +8,7 @@
 #include "../World.h"
 #include "../ColonyMembership.h"
 #include "../components/Colonist.h"
+#include "../components/Location.h"
 #include "../components/Memory.h"
 #include "../components/Movement.h"
 #include "../components/Transform.h"
@@ -44,7 +45,6 @@
 #include <test-support/RepoRoot.h>
 #include <vision/SightPoints.h>
 #include <ecs/TestPlanetClock.test.h>
-#include <ecs/components/Location.h>
 
 using namespace ecs;
 using geometry::Vec2i64;

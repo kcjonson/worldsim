@@ -90,8 +90,8 @@ The loop below is this design's sketch; the game's `AIDecisionSystem::update` se
 
 ```cpp
 void AIDecisionSystem::update(float deltaTime) {
-    for (auto [entity, position, needs, memory, task, trace] :
-         world->view<Position, NeedsComponent, Memory, Task, DecisionTrace>()) {
+    for (auto [entity, location, needs, memory, task, trace] :
+         world->view<Location, NeedsComponent, Memory, Task, DecisionTrace>()) {
 
         if (!shouldReEvaluate(task, needs)) {
             task.timeSinceEvaluation += deltaTime;
@@ -99,7 +99,7 @@ void AIDecisionSystem::update(float deltaTime) {
         }
 
         // Build decision trace (evaluates ALL options)
-        buildDecisionTrace(entity, position, needs, memory, trace);
+        buildDecisionTrace(entity, location.point, needs, memory, trace);
 
         // Select best option from trace
         selectTaskFromTrace(entity, task, trace);
@@ -110,7 +110,7 @@ void AIDecisionSystem::update(float deltaTime) {
 
 void AIDecisionSystem::buildDecisionTrace(
     EntityID entity,
-    const Position& position,
+    world::WorldPoint position,
     const NeedsComponent& needs,
     const Memory& memory,
     DecisionTrace& trace

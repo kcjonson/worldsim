@@ -1,8 +1,10 @@
 #include "ColliderEntityIndex.h"
 
+#include "EntityPosition.h"
 #include "World.h"
 #include "components/AgentRadius.h"
 #include "components/Appearance.h"
+#include "components/Location.h"
 #include "components/Packaged.h"
 #include "components/Transform.h"
 
@@ -13,8 +15,6 @@
 
 #include <algorithm>
 #include <utility>
-#include <ecs/components/Location.h>
-#include <ecs/EntityPosition.h>
 
 namespace ecs {
 
@@ -69,8 +69,8 @@ namespace ecs {
 		++pass;
 		std::map<EntityID, Entry> current;
 		std::map<EntityID, Entry> currentParts;
-		for (auto [entity, positionLocation, appearance] : world.view<Location, Appearance>()) {
-			const glm::vec2 position = ecs::playFrameMeters(positionLocation.point);
+		for (auto [entity, location, appearance] : world.view<Location, Appearance>()) {
+			const glm::vec2 position = ecs::playFrameMeters(location.point);
 			// A mover is never an obstacle, and a packaged thing is not installed: it is carried or waits
 			// to be placed, and leaves the mesh until it is.
 			if (world.getComponent<AgentRadius>(entity) != nullptr || world.getComponent<Packaged>(entity) != nullptr) {

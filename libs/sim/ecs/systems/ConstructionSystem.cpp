@@ -449,8 +449,8 @@ namespace ecs {
 	void ConstructionSystem::gatherSpawnedHarvestables() {
 		m_spawnedHarvestables.clear();
 		const auto& assetRegistry = assets::AssetRegistry::Get();
-		for (auto [entity, positionLocation, appearance] : world->view<Location, Appearance>()) {
-			const glm::vec2 position = ecs::playFrameMeters(positionLocation.point);
+		for (auto [entity, location, appearance] : world->view<Location, Appearance>()) {
+			const glm::vec2 position = ecs::playFrameMeters(location.point);
 			const uint32_t defNameId = assetRegistry.getDefNameId(appearance.defName);
 			if (!assetRegistry.hasCapability(defNameId, assets::CapabilityType::Harvestable)) {
 				continue;

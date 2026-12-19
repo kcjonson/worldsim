@@ -18,6 +18,7 @@
 #include "../components/Colonist.h"
 #include "../components/DecisionTrace.h"
 #include "../components/Inventory.h"
+#include "../components/Location.h"
 #include "../components/Memory.h"
 #include "../components/Movement.h"
 #include "../components/Needs.h"
@@ -74,7 +75,6 @@
 #include <utility>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
-#include <ecs/components/Location.h>
 
 namespace ecs::test {
 

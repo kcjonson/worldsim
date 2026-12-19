@@ -5,7 +5,7 @@
 namespace ecs {
 
 	/// Where an entity is (docs/technical/world-coordinates.md section 5).
-	/// Written only by ecs::setPosition, together with the Position.
+	/// Written only by ecs::setPosition.
 	struct Location {
 		world::WorldPoint point;
 	};

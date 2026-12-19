@@ -10,6 +10,7 @@
 #include <format>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
+#include <ecs/components/Location.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Mood.h>
@@ -21,6 +22,7 @@
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
 
+#include <ecs/EntityPosition.h>
 #include <ecs/InventoryMass.h>
 
 #include <algorithm>
@@ -30,8 +32,6 @@
 #include <optional>
 #include <string>
 #include <vector>
-#include <ecs/components/Location.h>
-#include <ecs/EntityPosition.h>
 
 namespace world_sim {
 

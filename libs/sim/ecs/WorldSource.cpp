@@ -3,6 +3,7 @@
 #include "EntityPosition.h"
 #include "World.h"
 #include "components/Appearance.h"
+#include "components/Location.h"
 #include "components/ResourceStack.h"
 #include "components/Transform.h"
 #include "systems/TimeSystem.h"
@@ -12,7 +13,6 @@
 #include <world/chunk/ChunkCoordinate.h>
 
 #include <algorithm>
-#include <ecs/components/Location.h>
 
 namespace ecs {
 
@@ -52,8 +52,8 @@ namespace ecs {
 		EntityID spawned = kInvalidEntity;
 		if (!placed) {
 			constexpr float kSpawnedMatchEps = 0.25F;
-			for (auto [entity, positionLocation, appearance] : world.view<Location, Appearance>()) {
-				const glm::vec2 position = ecs::playFrameMeters(positionLocation.point);
+			for (auto [entity, location, appearance] : world.view<Location, Appearance>()) {
+				const glm::vec2 position = ecs::playFrameMeters(location.point);
 				// A loose pile is found only through LoosePileIndex: one missing from it is gone, and
 				// taking a neighbouring pile here would remove it whole for one pickup's pay.
 				if (world.getComponent<ResourceStack>(entity) != nullptr) {

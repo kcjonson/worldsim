@@ -20,6 +20,7 @@
 #include "../components/Appearance.h"
 #include "../components/DecisionTrace.h"
 #include "../components/Inventory.h"
+#include "../components/Location.h"
 #include "../components/Memory.h"
 #include "../components/Movement.h"
 #include "../components/Needs.h"
@@ -51,7 +52,6 @@
 #include <unordered_set>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
-#include <ecs/components/Location.h>
 
 namespace ecs::test {
 
@@ -291,7 +291,7 @@ namespace ecs::test {
 						world->destroyEntity(taken);
 					}
 					pendingRemoval.clear();
-					for (auto [entity, task, pos] : world->view<Task, Location>()) {
+					for (auto [entity, task, location] : world->view<Task, Location>()) {
 						if (task.state == TaskState::Moving && entity != held) {
 							ecs::setPosition(*world, entity, task.targetPosition);
 							task.state = TaskState::Arrived;

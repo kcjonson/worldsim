@@ -14,6 +14,7 @@
 #include "../components/Action.h"
 #include "../components/Appearance.h"
 #include "../components/Inventory.h"
+#include "../components/Location.h"
 #include "../components/Memory.h"
 #include "../components/Needs.h"
 #include "../components/Packaged.h"
@@ -37,7 +38,6 @@
 #include <utility>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
-#include <ecs/components/Location.h>
 
 namespace ecs::test {
 

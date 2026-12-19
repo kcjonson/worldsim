@@ -15,6 +15,7 @@
 #include "../ColonyMembership.h"
 #include "../World.h"
 #include "../components/Colonist.h"
+#include "../components/Location.h"
 #include "../components/Memory.h"
 #include "../components/Transform.h"
 
@@ -36,7 +37,6 @@
 #include <random>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
-#include <ecs/components/Location.h>
 
 namespace {
 

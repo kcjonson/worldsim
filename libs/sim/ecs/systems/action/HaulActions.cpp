@@ -9,6 +9,7 @@
 #include "../../components/Action.h"
 #include "../../components/Appearance.h"
 #include "../../components/Inventory.h"
+#include "../../components/Location.h"
 #include "../../components/Packaged.h"
 #include "../../components/StorageConfiguration.h"
 #include "../../components/StructureBlueprint.h"
@@ -21,7 +22,6 @@
 #include <algorithm>
 #include <optional>
 #include <utility>
-#include <ecs/components/Location.h>
 
 namespace ecs {
 

@@ -15,6 +15,7 @@
 #include <ecs/World.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/components/Colonist.h>
+#include <ecs/components/Location.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/NavigationSystem.h>
@@ -40,7 +41,6 @@
 #include <tuple>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
-#include <ecs/components/Location.h>
 
 namespace {
 

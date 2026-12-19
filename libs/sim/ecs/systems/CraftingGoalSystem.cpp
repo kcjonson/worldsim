@@ -3,9 +3,11 @@
 #include "GoalSystemHelpers.h"
 #include "PlacedItemSystem.h"
 
+#include "../EntityPosition.h"
 #include "../GoalTaskRegistry.h"
 #include "../World.h"
 #include "../WorkingStation.h"
+#include "../components/Location.h"
 #include "../components/Memory.h"
 #include "../components/Transform.h"
 #include "../components/WorkQueue.h"
@@ -16,8 +18,6 @@
 #include <functional>
 #include <string>
 #include <vector>
-#include <ecs/components/Location.h>
-#include <ecs/EntityPosition.h>
 
 namespace ecs {
 
@@ -89,8 +89,8 @@ namespace ecs {
 
 		activeGoalCount = 0;
 
-		for (auto [entity, workQueue, positionLocation] : world->view<WorkQueue, Location>()) {
-			const glm::vec2 position = ecs::playFrameMeters(positionLocation.point);
+		for (auto [entity, workQueue, location] : world->view<WorkQueue, Location>()) {
+			const glm::vec2 position = ecs::playFrameMeters(location.point);
 			if (!isWorkingStation(*world, entity)) {
 				continue;
 			}

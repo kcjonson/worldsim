@@ -5,6 +5,7 @@
 
 #include "../ActionSystem.h"
 
+#include "../../EntityPosition.h"
 #include "../../FoodServices.h"
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
@@ -31,7 +32,6 @@
 #include <limits>
 #include <random>
 #include <variant>
-#include <ecs/EntityPosition.h>
 
 namespace ecs {
 

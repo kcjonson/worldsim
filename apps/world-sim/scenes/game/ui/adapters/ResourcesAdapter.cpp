@@ -3,12 +3,12 @@
 #include <assets/AssetRegistry.h>
 #include <ecs/World.h>
 #include <ecs/components/Inventory.h>
+#include <ecs/components/Location.h>
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/Transform.h>
 
 #include <algorithm>
 #include <unordered_map>
-#include <ecs/components/Location.h>
 
 namespace world_sim::adapters {
 
@@ -28,10 +28,10 @@ StorageResourcesData getStorageResources(ecs::World& world, const assets::AssetR
 	StorageResourcesData data;
 
 	std::unordered_map<std::string, uint32_t> totals;
-	for (auto [entity, storageConfig, pos, inventory] : world.view<ecs::StorageConfiguration, ecs::Location, ecs::Inventory>()) {
+	for (auto [entity, storageConfig, location, inventory] : world.view<ecs::StorageConfiguration, ecs::Location, ecs::Inventory>()) {
 		(void)entity;
 		(void)storageConfig;
-		(void)pos;
+		(void)location;
 		++data.containerCount;
 		for (const auto& stack : inventory.items) {
 			if (stack.defName.empty() || stack.quantity == 0) {

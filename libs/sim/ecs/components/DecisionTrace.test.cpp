@@ -2,6 +2,7 @@
 
 #include "DecisionTrace.h"
 
+#include "../EntityPosition.h"
 #include "../GoalTaskRegistry.h"
 #include "../World.h"
 #include "Appearance.h"
@@ -12,7 +13,6 @@
 #include "assets/RecipeRegistry.h"
 
 #include <gtest/gtest.h>
-#include <ecs/EntityPosition.h>
 
 namespace ecs::test {
 

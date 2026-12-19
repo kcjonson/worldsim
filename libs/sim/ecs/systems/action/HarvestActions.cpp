@@ -1,5 +1,6 @@
 #include "../ActionSystem.h"
 
+#include "../../EntityPosition.h"
 #include "../../InventoryMass.h"
 #include "../../StorageChanges.h"
 #include "../../World.h"
@@ -14,7 +15,6 @@
 #include <cedar/utils/Log.h>
 
 #include <algorithm>
-#include <ecs/EntityPosition.h>
 
 namespace ecs {
 

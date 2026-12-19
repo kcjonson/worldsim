@@ -17,6 +17,7 @@
 #include "../components/Action.h"
 #include "../components/Appearance.h"
 #include "../components/Inventory.h"
+#include "../components/Location.h"
 #include "../components/LowMood.h"
 #include "../components/Memory.h"
 #include "../components/Movement.h"
@@ -56,7 +57,6 @@
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
 #include <ecs/TestPlanetClock.test.h>
-#include <ecs/components/Location.h>
 
 namespace ecs::test {
 
@@ -909,9 +909,9 @@ TEST_F(ActionSystemTest, PoopingSpawnsBioPile) {
 
 	// Count entities before (just the colonist)
 	int entitiesBefore = 0;
-	for (auto [entity, pos] : world->view<Location>()) {
+	for (auto [entity, location] : world->view<Location>()) {
 		(void)entity;
-		(void)pos;
+		(void)location;
 		++entitiesBefore;
 	}
 	EXPECT_EQ(entitiesBefore, 1); // Just the colonist
@@ -922,22 +922,22 @@ TEST_F(ActionSystemTest, PoopingSpawnsBioPile) {
 
 	// Count entities after (colonist + bio pile)
 	int entitiesAfter = 0;
-	for (auto [entity, pos] : world->view<Location>()) {
+	for (auto [entity, location] : world->view<Location>()) {
 		(void)entity;
-		(void)pos;
+		(void)location;
 		++entitiesAfter;
 	}
 	EXPECT_EQ(entitiesAfter, 2); // Colonist + Bio Pile
 
 	// Verify bio pile has correct appearance and position
 	bool foundBioPile = false;
-	for (auto [entity, pos, appearance] : world->view<Location, Appearance>()) {
+	for (auto [entity, location, appearance] : world->view<Location, Appearance>()) {
 		if (appearance.defName == "Misc_BioPile") {
 			foundBioPile = true;
 			// Bio pile should be at the action's target position (colonist position in this test)
 			// The colonist was set up at (0.0, 0.0) which becomes the action's target
-			EXPECT_FLOAT_EQ(ecs::playFrameMeters(pos.point).x, 0.0F);
-			EXPECT_FLOAT_EQ(ecs::playFrameMeters(pos.point).y, 0.0F);
+			EXPECT_FLOAT_EQ(ecs::playFrameMeters(location.point).x, 0.0F);
+			EXPECT_FLOAT_EQ(ecs::playFrameMeters(location.point).y, 0.0F);
 		}
 	}
 	EXPECT_TRUE(foundBioPile);
@@ -951,9 +951,9 @@ TEST_F(ActionSystemTest, PeeingDoesNotSpawnBioPile) {
 
 	// Count entities before
 	int entitiesBefore = 0;
-	for (auto [entity, pos] : world->view<Location>()) {
+	for (auto [entity, location] : world->view<Location>()) {
 		(void)entity;
-		(void)pos;
+		(void)location;
 		++entitiesBefore;
 	}
 	EXPECT_EQ(entitiesBefore, 1);
@@ -964,9 +964,9 @@ TEST_F(ActionSystemTest, PeeingDoesNotSpawnBioPile) {
 
 	// Count entities after (should still be just colonist)
 	int entitiesAfter = 0;
-	for (auto [entity, pos] : world->view<Location>()) {
+	for (auto [entity, location] : world->view<Location>()) {
 		(void)entity;
-		(void)pos;
+		(void)location;
 		++entitiesAfter;
 	}
 	EXPECT_EQ(entitiesAfter, 1); // Just the colonist, no bio pile
