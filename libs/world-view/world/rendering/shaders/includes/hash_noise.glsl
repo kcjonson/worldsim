@@ -15,7 +15,7 @@
 // precision. So the bias only meets folds that stay exact (whole numbers, powers
 // of two: the gradient decode's - 1, the blur's / 16) and arguments a fold can't
 // reach into (floors). A whole number that is then added to a fraction or scaled
-// by one converts with float() (splitNoisePoint's base below, the 4x4 block's
+// by one converts with float() (splitNoisePoint's whole meters below, the 4x4 block's
 // gather corner in land.glsl), a few conversions a pixel that cost nothing
 // measurable. `precise` would hold the order too, but the NVIDIA compiler turns it
 // into no fused multiply-adds well past the marked values: 0.02 to 0.05 ms on the
@@ -101,38 +101,44 @@ vec2 gradientNoise2PairCell(ivec2 cell, vec2 f, uint seed, int period) {
 	return x0 + uy * (x1 - x0);
 }
 
-/// floor(a / b) for b > 0 with one unsigned divide: of a, or for a negative a of
-/// |a| + b - 1, negated. Branching to a divide either side put two in the code.
-int noiseFloorDiv(int a, int b) {
-	int q = int(uint(a >= 0 ? a : b - 1 - a) / uint(b));
-	return a >= 0 ? q : -q;
-}
-
-// fractalNoise2SplitPair's position, split into whole wavelengths `q` and the
-// remainder `base`, in [0, wavelength), with the lattice's cells round the sheet.
+// fractalNoise2SplitPair's position on a lattice: the cell `q`, the meters into it
+// `base`, the inverse of the cell's size, and the lattice's cells round the sheet.
 struct SplitNoisePoint {
 	ivec2 q;
 	vec2  base;
+	vec2  inverse;
 	int	  around;
 };
 
-/// A point `whole` meters plus `frac` from a chunk's corner, on a lattice of whole-meter
-/// cells where the corner sits `remainder` meters into cell `cellOrigin` (worked out on
-/// the CPU, TileNoiseLattices.h), `around` cells round the sheet (0: it doesn't wrap).
-SplitNoisePoint splitNoisePoint(ivec2 cellOrigin, ivec2 remainder, int around, ivec2 whole, vec2 frac, int wavelength) {
-	ivec2			at = remainder + whole;
-	ivec2			k  = ivec2(noiseFloorDiv(at.x, wavelength), noiseFloorDiv(at.y, wavelength));
+/// A point `whole` meters plus `frac` from a chunk's corner, on a lattice of cells
+/// `cellMeters` (east, north) with inverses `inverse`, where the corner sits `remainder`
+/// meters into cell `cellOrigin` (worked out on the CPU, TileNoiseLattices.h), `around`
+/// cells round the sheet (0: it doesn't wrap). A cell east to west on a wrapping sheet
+/// need not be whole meters, so the steps inside the chunk are floats, all on numbers
+/// under a chunk; where the cell is whole meters they are exact, the CPU's bits.
+SplitNoisePoint splitNoisePoint(ivec2 cellOrigin, vec2 remainder, int around, ivec2 whole, vec2 frac, vec2 cellMeters, vec2 inverse) {
+	vec2 at = remainder + vec2(whole);
+	vec2 k	= floor(at * inverse);
+	// The product can round a whole number of cells to just under it: that point
+	// starts the next cell.
+	vec2 base = at - k * cellMeters;
+	vec2 over = vec2(greaterThanEqual(base, cellMeters));
+	k += over;
+	base -= over * cellMeters;
 	SplitNoisePoint p;
-	p.q		 = cellOrigin + k;
-	p.base	 = vec2(at - k * wavelength) + frac;
-	p.around = around;
+	p.q		  = cellOrigin + ivec2(roundToInt(k.x), roundToInt(k.y));
+	p.base	  = base + frac;
+	p.inverse = inverse;
+	p.around  = around;
 	return p;
 }
 
-/// Octave `i` of fractalNoise2SplitPair at lacunarity 2, unweighted.
-vec2 splitNoiseOctave(SplitNoisePoint p, float invWavelength, uint seed, int i) {
+/// Octave `i` of fractalNoise2SplitPair at lacunarity 2, unweighted. A base a hair
+/// past either end of its cell (rounding in a cell that isn't whole meters) reads the
+/// neighboring cell, which is the same place.
+vec2 splitNoiseOctave(SplitNoisePoint p, uint seed, int i) {
 	int	  cells = 1 << i;
-	vec2  u		= p.base * (invWavelength * float(cells));
+	vec2  u		= p.base * (p.inverse * float(cells));
 	vec2  cell	= floor(u);
 	ivec2 c		= ivec2(roundToInt(cell.x), roundToInt(cell.y));
 	return gradientNoise2PairCell(p.q * cells + c, u - cell, seed + uint(i), p.around * cells);
@@ -140,15 +146,14 @@ vec2 splitNoiseOctave(SplitNoisePoint p, float invWavelength, uint seed, int i) 
 
 // fractalNoise2SplitPair with lacunarity 2, summing only the first `summed` of its
 // `octaves` (a far-zoom LOD drops the finer ones) but normalizing over all of them,
-// so each kept octave weighs what it does in the full sum. `invWavelength` must be
-// the CPU's 1.0F / float(wavelength), passed in so both sides scale by the same float.
-vec2 fractalNoise2SplitPair(SplitNoisePoint p, float invWavelength, uint seed, int octaves, float gain, int summed) {
+// so each kept octave weighs what it does in the full sum.
+vec2 fractalNoise2SplitPair(SplitNoisePoint p, uint seed, int octaves, float gain, int summed) {
 	vec2			value = vec2(0.0);
 	float			amp	  = 1.0;
 	float			norm  = 0.0;
 	for (int i = 0; i < octaves; ++i) {
 		if (i < summed) {
-			value += splitNoiseOctave(p, invWavelength, seed, i) * amp;
+			value += splitNoiseOctave(p, seed, i) * amp;
 		}
 		norm += amp;
 		amp *= gain;

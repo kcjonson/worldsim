@@ -10,6 +10,7 @@
 #include "world/chunk/MockWorldSampler.h"
 #include "world/chunk/RiverTestWorld.h"
 #include "world/chunk/SurfaceField.h"
+#include "world/coordinates/WorldGrid.h"
 
 #include <core/IntegerDivision.h>
 
@@ -184,11 +185,16 @@ namespace {
 
 	using river_test::realRiverWorld;
 
+	// The field reads its warp lattices from the active grid.
+	class RenderTileSeamsTest : public testing::Test {
+		const WorldGrid::Scope grid{WorldGrid::landingLaid()};
+	};
+
 } // namespace
 
 // The dry world is what its comparison needs: land only, several surfaces along the
 // borders.
-TEST(RenderTileSeamsTest, DryWorldIsLandOfSeveralSurfaces) {
+TEST_F(RenderTileSeamsTest, DryWorldIsLandOfSeveralSurfaces) {
 	std::set<uint8_t> surfaces;
 	for (const auto& [coord, chunk] : dryWorld()) {
 		for (uint16_t y = 0; y < kChunkSize; ++y) {
@@ -202,11 +208,11 @@ TEST(RenderTileSeamsTest, DryWorldIsLandOfSeveralSurfaces) {
 	EXPECT_GE(surfaces.size(), 3U);
 }
 
-TEST(RenderTileSeamsTest, DryApronEqualsNeighborsOwnTiles) {
+TEST_F(RenderTileSeamsTest, DryApronEqualsNeighborsOwnTiles) {
 	expectApronsEqualOwnersTiles(dryWorld());
 }
 
-TEST(RenderTileSeamsTest, DryFieldAgreesAcrossBorders) {
+TEST_F(RenderTileSeamsTest, DryFieldAgreesAcrossBorders) {
 	const FieldTally tally = expectFieldAgreesAcrossBorders(dryWorld(), 12345);
 	// Two borders and the corner of the 2 x 2 block.
 	EXPECT_EQ(tally.compared, 4 * 2000 + 80 * 80);
@@ -214,7 +220,7 @@ TEST(RenderTileSeamsTest, DryFieldAgreesAcrossBorders) {
 
 // The river world's borders carry what the water case needs: Water and Mud tiles
 // within the render tiles' reach of a border, which the apron post-processes.
-TEST(RenderTileSeamsTest, RiverWorldCrossesBordersWithWaterAndMud) {
+TEST_F(RenderTileSeamsTest, RiverWorldCrossesBordersWithWaterAndMud) {
 	int water = 0;
 	int mud	  = 0;
 	for (const auto& [coord, chunk] : realRiverWorld().chunks) {
@@ -233,11 +239,11 @@ TEST(RenderTileSeamsTest, RiverWorldCrossesBordersWithWaterAndMud) {
 	EXPECT_GT(mud, 20);
 }
 
-TEST(RenderTileSeamsTest, RiverApronEqualsNeighborsOwnTiles) {
+TEST_F(RenderTileSeamsTest, RiverApronEqualsNeighborsOwnTiles) {
 	expectApronsEqualOwnersTiles(realRiverWorld().chunks);
 }
 
-TEST(RenderTileSeamsTest, RiverFieldAgreesAcrossBorders) {
+TEST_F(RenderTileSeamsTest, RiverFieldAgreesAcrossBorders) {
 	const FieldTally tally = expectFieldAgreesAcrossBorders(realRiverWorld().chunks, realRiverWorld().worldSeed);
 	std::cout << "[ river field seams ] " << tally.compared << " points, " << tally.mud << " painted mud, " << tally.overWater
 			  << " over water tiles\n";

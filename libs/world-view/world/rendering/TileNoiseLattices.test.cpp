@@ -4,7 +4,8 @@
 // in doubles from the sheet's zero on the landing-laid sheet at any distance, agrees across a
 // chunk border, and closes round a small wrapping sheet at its seam meridian. The hex cells'
 // and groundcover cells' columns wrap the same way. The land warp's origins are held to the
-// C++ field by SurfaceFieldGolden.test.cpp.
+// C++ field by SurfaceFieldGolden.test.cpp; here they start each chunk on the grid's lattices, a 26 m
+// cell that doesn't divide a wrapping sheet included.
 
 #include "world/rendering/TileNoiseLattices.h"
 
@@ -210,16 +211,37 @@ TEST(TileNoiseLatticesTest, HexCellsWrapTheirColumns) {
 	}
 }
 
-TEST(TileNoiseLatticesTest, LandWarpOriginsAreWholeMeterCells) {
+TEST(TileNoiseLatticesTest, LandWarpOriginsStartEachChunkOnTheGridsLattices) {
 	const LandWarpOrigin landing = landWarpOrigin(WorldGrid::landingLaid(), {world::Sheet::Main, -137, 5}, 4, 26);
 	EXPECT_EQ(landing.cell, glm::ivec4(-137 * 128, 5 * 128, -2698, 98)); // floor(-70144 / 26), floor(2560 / 26)
-	EXPECT_EQ(landing.remainder, glm::ivec4(0, 0, -70144 + 2698 * 26, 2560 - 98 * 26));
+	EXPECT_EQ(landing.remainder, glm::vec4(0.0F, 0.0F, static_cast<float>(-70144 + 2698 * 26), static_cast<float>(2560 - 98 * 26)));
 	EXPECT_EQ(landing.cellsAround, glm::ivec2(0, 0));
+	const LandWarpCells landingCells = landWarpCells(WorldGrid::landingLaid(), 4, 26);
+	EXPECT_EQ(landingCells.meters, glm::vec4(4.0F, 4.0F, 26.0F, 26.0F));
+	EXPECT_EQ(landingCells.inverse, glm::vec4(1.0F / 4.0F, 1.0F / 4.0F, 1.0F / 26.0F, 1.0F / 26.0F));
 
 	const WorldGrid		 grid = WorldGrid::wrappingSheet(256, 8);
 	const LandWarpOrigin wrapped = landWarpOrigin(grid, {world::Sheet::Main, 256 + 3, 1}, 4, 32);
 	EXPECT_EQ(wrapped.cell, glm::ivec4(3 * 128, 128, 3 * 16, 16));
 	EXPECT_EQ(wrapped.cellsAround, glm::ivec2(256 * 128, 256 * 16));
+
+	// 26 m doesn't divide the 131,072 m sheet: 5,041 cells close round it, each a hair over 26 m east to west and
+	// 26 m north to south. Every chunk's corner is its cell's corner plus the remainder, and the column past the last
+	// is the first.
+	const LandWarpCells cells = landWarpCells(grid, 4, 26);
+	EXPECT_EQ(cells.meters, glm::vec4(4.0F, 4.0F, static_cast<float>(131072.0 / 5041.0), 26.0F));
+	EXPECT_EQ(cells.inverse.z, 1.0F / static_cast<float>(131072.0 / 5041.0));
+	for (const std::int32_t column : {0, 1, 100, 254, 255}) {
+		const LandWarpOrigin origin = landWarpOrigin(grid, {world::Sheet::Main, column, -3}, 4, 26);
+		EXPECT_EQ(origin.cellsAround, glm::ivec2(256 * 128, 5041));
+		EXPECT_EQ(origin.cell.x, column * 128);
+		EXPECT_GE(origin.remainder.z, 0.0F);
+		EXPECT_LT(origin.remainder.z, cells.meters.z);
+		EXPECT_NEAR(origin.cell.z * (131072.0 / 5041.0) + origin.remainder.z, column * 512.0, 1e-3) << column;
+		EXPECT_EQ(origin.cell.w, -60); // floor(-1536 / 26)
+		EXPECT_EQ(origin.remainder.w, static_cast<float>(-1536 + 60 * 26));
+		EXPECT_EQ(landWarpOrigin(grid, {world::Sheet::Main, column + 256, -3}, 4, 26).cell, origin.cell);
+	}
 }
 
 TEST(TileNoiseLatticesTest, GroundcoverCellsWrapTheirColumns) {

@@ -7,7 +7,11 @@
 // kIdMargin of flipping it. Two chunks sit 70 km out on either side of the origin,
 // where a float world coordinate would already have lost the warp's finest octave,
 // and a third's far corner reads across zero, so the noise's floor division and
-// hashing run on negative tiles as well as positive. A second test holds the band's
+// hashing run on negative tiles as well as positive. Two more sit either side of the
+// seam meridian of a small wrapping sheet, whose 26 m low warp lattice closes round
+// it on cells a hair over 26 m: the shader steps that fractional cell in floats from
+// the chunk's origin, the C++ finds it in integers, and the two reads cross the seam
+// on the lattice. A second test holds the band's
 // distance to the painted boundary, and a third the far-zoom LOD (D16 step 7) under
 // the pixel it is drawn at.
 //
@@ -43,6 +47,14 @@ namespace {
 	const ChunkCoordinate kChunk{Sheet::Main, 136, 2};			// tile origin (69632, 1024)
 	const ChunkCoordinate kNegativeChunk{Sheet::Main, -137, -3}; // tile origin (-70144, -1536)
 	const ChunkCoordinate kChunkBelowZero{Sheet::Main, -1, -1};	// tile origin (-512, -512)
+	// On the seam sheet: its last column, and its first.
+	const ChunkCoordinate kLastColumn{Sheet::Main, 255, 2};
+	const ChunkCoordinate kFirstColumn{Sheet::Main, 0, 2};
+
+	/// 256 chunks round, 131,072 m: 5,041 low warp cells of 26.0016 m close round it.
+	WorldGrid seamSheet() {
+		return WorldGrid::wrappingSheet(256, 8);
+	}
 	constexpr int			  kPixels = 256;  // per side of each rendered region
 	constexpr float			  kStepM  = 0.125F;
 
@@ -200,17 +212,21 @@ void main() {
 		float			originX; // chunk-local meters
 		float			originY;
 		const char*		name;
+		bool			onSeamSheet = false;
 	};
 
 	// The middle of the chunk, and two corners, where the field reads the apron; the
 	// middle of its mirror across the origin; and the far corner of the chunk below
-	// zero, whose warp and block read tiles on both sides of it.
-	const std::array<Region, 5> kRegions = {{
+	// zero, whose warp and block read tiles on both sides of it; and the two corners at
+	// the seam sheet's seam, each reading the lattice across it.
+	const std::array<Region, 7> kRegions = {{
 		{kChunk, 200.0F, 312.0F, "middle"},
 		{kChunk, 0.0F, 0.0F, "origin corner"},
 		{kChunk, 480.0F, 480.0F, "far corner"},
 		{kNegativeChunk, 200.0F, 312.0F, "negative middle"},
 		{kChunkBelowZero, 480.0F, 480.0F, "corner at zero"},
+		{kLastColumn, 480.0F, 200.0F, "west of the seam", true},
+		{kFirstColumn, 0.0F, 200.0F, "east of the seam", true},
 	}};
 
 	/// The test shader (`main`, kFragmentMain or kBandMain) over each region's synthetic
@@ -262,12 +278,6 @@ void main() {
 			glUniform1i(at("u_tileData"), 0);
 			glUniform1fv(at("u_landWarpFine"), static_cast<GLsizei>(kSurfaceCount), params.warpFineM.data());
 			glUniform1fv(at("u_landWarpLow"), static_cast<GLsizei>(kSurfaceCount), params.warpLowM.data());
-			glUniform2i(at("u_landWarpWavelength"), params.warpFineWavelengthM, params.warpLowWavelengthM);
-			glUniform2f(
-				at("u_landWarpInvWavelength"),
-				1.0F / static_cast<float>(params.warpFineWavelengthM),
-				1.0F / static_cast<float>(params.warpLowWavelengthM)
-			);
 			glUniform1f(at("u_landWarpFineGain"), params.warpFineGain);
 			glUniform2ui(at("u_landWarpSeeds"), params.seeds.fine, params.seeds.low);
 			glUniform1f(at("u_landThinFloor"), params.thinFloor);
@@ -311,9 +321,12 @@ void main() {
 		[[nodiscard]] std::vector<float> render(const Region& region, int fineOctaves) const {
 			glBindTexture(GL_TEXTURE_2D, find(region.chunk)->texture);
 			const worldview::LandWarpOrigin warp =
-				worldview::landWarpOrigin(WorldGrid::landingLaid(), region.chunk, params.warpFineWavelengthM, params.warpLowWavelengthM);
+				worldview::landWarpOrigin(WorldGrid::active(), region.chunk, params.warpFineWavelengthM, params.warpLowWavelengthM);
+			const worldview::LandWarpCells cells = worldview::landWarpCells(WorldGrid::active(), params.warpFineWavelengthM, params.warpLowWavelengthM);
+			glUniform4f(at("u_landWarpCellMeters"), cells.meters.x, cells.meters.y, cells.meters.z, cells.meters.w);
+			glUniform4f(at("u_landWarpInverse"), cells.inverse.x, cells.inverse.y, cells.inverse.z, cells.inverse.w);
 			glUniform4i(at("u_landWarpCell"), warp.cell.x, warp.cell.y, warp.cell.z, warp.cell.w);
-			glUniform4i(at("u_landWarpRemainder"), warp.remainder.x, warp.remainder.y, warp.remainder.z, warp.remainder.w);
+			glUniform4f(at("u_landWarpRemainder"), warp.remainder.x, warp.remainder.y, warp.remainder.z, warp.remainder.w);
 			glUniform2i(at("u_landWarpAround"), warp.cellsAround.x, warp.cellsAround.y);
 			glUniform2f(at("u_regionOrigin"), region.originX, region.originY);
 			glUniform1i(at("u_fineOctaves"), fineOctaves);
@@ -382,6 +395,10 @@ TEST(SurfaceFieldGoldenTest, GlslMatchesCpp) {
 	ASSERT_TRUE(land.error.empty()) << land.error;
 
 	for (const Region& region : kRegions) {
+		std::optional<WorldGrid::Scope> sheet;
+		if (region.onSeamSheet) {
+			sheet.emplace(seamSheet());
+		}
 		// Every fine octave: the field placement evaluates.
 		const std::vector<float> pixels = land.render(region, kWarpFineOctaves);
 		ASSERT_EQ(glGetError(), static_cast<GLenum>(GL_NO_ERROR));
@@ -461,6 +478,10 @@ TEST(SurfaceFieldGoldenTest, BandDistanceMeetsAtThePaintedBoundary) {
 	int				far				= 0;
 	float			worst			= 0.0F;
 	for (const Region& region : kRegions) {
+		std::optional<WorldGrid::Scope> sheet;
+		if (region.onSeamSheet) {
+			sheet.emplace(seamSheet());
+		}
 		const std::vector<float> pixels = land.render(region, kWarpFineOctaves);
 		ASSERT_EQ(glGetError(), static_cast<GLenum>(GL_NO_ERROR));
 		const auto at = [&](int i, int j) { return &pixels[(static_cast<size_t>(j) * kPixels + static_cast<size_t>(i)) * 4]; };
@@ -520,6 +541,10 @@ TEST(SurfaceFieldGoldenTest, FarZoomLodMovesEdgesUnderAPixel) {
 
 	float worstWarp = 0.0F;
 	for (const Region& region : kRegions) {
+		std::optional<WorldGrid::Scope> sheet;
+		if (region.onSeamSheet) {
+			sheet.emplace(seamSheet());
+		}
 		const std::vector<float> pixels = land.render(region, octaves);
 		ASSERT_EQ(glGetError(), static_cast<GLenum>(GL_NO_ERROR));
 		for (int j = 0; j < kPixels; ++j) {
