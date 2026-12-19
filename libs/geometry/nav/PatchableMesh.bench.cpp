@@ -206,10 +206,11 @@ namespace {
 		return report;
 	}
 
-	// A patch must have done its work: nothing refused, every add given an id, and some
-	// triangle changed. A row fails loudly otherwise, so a broken patch never reads as a fast one.
-	bool patched(benchmark::State& state, const PatchReport& r) {
-		if (r.refusedRings != 0 || std::find(r.added.begin(), r.added.end(), kNoRing) != r.added.end() || r.changes.empty()) {
+	// A patch must have done its work: nothing refused, every add given an id, and, unless it
+	// may lie off the ground, some triangle changed. A row fails loudly otherwise, so a broken
+	// patch never reads as a fast one.
+	bool patched(benchmark::State& state, const PatchReport& r, bool mustChange = true) {
+		if (r.refusedRings != 0 || std::find(r.added.begin(), r.added.end(), kNoRing) != r.added.end() || (mustChange && r.changes.empty())) {
 			state.SkipWithError("a patch was refused or changed nothing");
 			return false;
 		}
@@ -376,9 +377,11 @@ namespace {
 		return pathAlong(best, kSteps);
 	}
 
-	void runFootprint(benchmark::State& state, PatchableMesh& mesh, const std::vector<Vec2i64>& path, Refresh refresh, const SheetPlace& place = {}) {
+	// A footprint walking off the ground changes nothing there; onGround says every step is on it.
+	void runFootprint(benchmark::State& state, PatchableMesh& mesh, const std::vector<Vec2i64>& path, Refresh refresh, const SheetPlace& place = {},
+					  bool onGround = false) {
 		const PatchReport first = untimedPatch(mesh, adding({place.polygon(NavInputPolygon{footprint(path.front()), true, 7})}));
-		if (!patched(state, first)) {
+		if (!patched(state, first, onGround)) {
 			return;
 		}
 		const RingId mover = first.added.front();
@@ -386,7 +389,7 @@ namespace {
 		std::size_t	 next = 1;
 		for (auto _ : state) {
 			const PatchReport r = timedPatch(state, mesh, moving(mover, place.outline(footprint(path[next++ % path.size()]))), refresh);
-			if (!patched(state, r)) {
+			if (!patched(state, r, onGround)) {
 				return;
 			}
 			tally.add(r);
@@ -1168,7 +1171,7 @@ namespace {
 			return;
 		}
 		if (what == SeamPatch::FootprintMove) {
-			runFootprint(state, l.mesh, seamFootprintPath(l, seam), Refresh::Untimed, l.place);
+			runFootprint(state, l.mesh, seamFootprintPath(l, seam), Refresh::Untimed, l.place, true);
 		} else {
 			const std::vector<std::size_t> chosen = seamObstacles(l, seam);
 			if (chosen.empty()) {
