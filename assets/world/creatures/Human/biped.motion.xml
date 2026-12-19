@@ -1,17 +1,96 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Walk motion for the biped human. Pure data: each <drive> is one animated channel of
-     one part. The C++ animator evaluates value = amp * fn(2*pi*(freq*phase + phase)) per frame
-     and applies it about node 0 (the part's pivot/joint in its SVG). "phase" is the per-driver
-     phase OFFSET; the global walk phase advances with the human's speed.
-     Rotation amp is degrees; posX/posY amp is SVG user units (scaled to meters at load);
-     legs swing in antiphase, arms antiphase to the opposite leg, body bobs at 2x. -->
+<!-- The biped human's clips. Pure data: each <drive> is one animated channel of one part, valued
+     offset + amp * fn(freq*phase + phase offset), about node `node` of the part (or of `pivotPart`).
+     A part's drives apply in the order written; part="*" is every part. Rotation is degrees, positive
+     swinging a hanging limb toward screen-left; posX/posY are SVG user units; scaleX/scaleY are a
+     change from 1. A clip with `stride` runs with metres walked, one with `period` with seconds.
+     A clip named again with a facing's suffix (walk_left) is the one that facing's sprite plays.
+     The eyes are a part of their own, drawn on the head: whatever moves the head moves them too,
+     and a drive of a part a facing does not draw (the back view has no eyes) is skipped.
+     /docs/technical/vector-graphics/creature-motion.md has the format in full. -->
 <Motion>
+  <!-- Walking toward or away from the camera: the legs can't swing sideways, so each foot lifts
+       (the leg shortens from the hip) on its step while the body sways over the planted one. -->
   <clip name="walk" stride="0.85">
-    <drive part="leg_left"  node="0" channel="rotation" fn="sine" amp="14"  freq="1" phase="0.0"/>
-    <drive part="leg_right" node="0" channel="rotation" fn="sine" amp="14"  freq="1" phase="0.5"/>
-    <drive part="arm_left"  node="0" channel="rotation" fn="sine" amp="11"  freq="1" phase="0.5"/>
-    <drive part="arm_right" node="0" channel="rotation" fn="sine" amp="11"  freq="1" phase="0.0"/>
-    <drive part="torso"     node="0" channel="posY"     fn="sine" amp="0.8" freq="2" phase="0.0"/>
-    <drive part="head"      node="0" channel="posY"     fn="sine" amp="0.8" freq="2" phase="0.0"/>
+    <drive part="leg_left"  channel="scaleY"   fn="halfsine" amp="-0.2" phase="0.0"/>
+    <drive part="leg_right" channel="scaleY"   fn="halfsine" amp="-0.2" phase="0.5"/>
+    <drive part="arm_left"  channel="scaleY"   fn="sine" amp="0.07" phase="0.5"/>
+    <drive part="arm_right" channel="scaleY"   fn="sine" amp="0.07" phase="0.0"/>
+    <drive part="arm_left"  channel="rotation" fn="sine" amp="3"    phase="0.5"/>
+    <drive part="arm_right" channel="rotation" fn="sine" amp="3"    phase="0.5"/>
+    <drive part="torso"     channel="rotation" fn="sine" amp="1.5"  phase="0.25"/>
+    <drive part="head"      channel="posX"     fn="sine" amp="2.4"  phase="0.25"/>
+    <drive part="eyes"      channel="posX"     fn="sine" amp="2.4"  phase="0.25"/>
+    <drive part="*"         channel="posY"     fn="sine" amp="3.2"  freq="2" phase="0.0"/>
+  </clip>
+
+  <!-- Walking across the view: legs scissor at the hip, the forward foot lifting; the arms swing
+       against the legs and the body leans into the walk. -->
+  <clip name="walk_right" stride="0.85">
+    <drive part="leg_left"  channel="rotation" fn="sine"     amp="19"   phase="0.0"/>
+    <drive part="leg_right" channel="rotation" fn="sine"     amp="19"   phase="0.5"/>
+    <drive part="leg_left"  channel="posY"     fn="halfsine" amp="-6.4" phase="0.75"/>
+    <drive part="leg_right" channel="posY"     fn="halfsine" amp="-6.4" phase="0.25"/>
+    <drive part="arm_left"  channel="rotation" fn="sine"     amp="15"   phase="0.5"/>
+    <drive part="arm_right" channel="rotation" fn="sine"     amp="12"   phase="0.0"/>
+    <drive part="torso"     channel="rotation" offset="2.5"/>
+    <drive part="head"      channel="posX"     offset="6.4"/>
+    <drive part="eyes"      channel="posX"     offset="6.4"/>
+    <drive part="arm_right" channel="posX"     offset="4.8"/>
+    <drive part="*"         channel="posY"     fn="sine" amp="3.6" freq="2" phase="0.0"/>
+  </clip>
+  <clip name="walk_left" stride="0.85">
+    <drive part="leg_left"  channel="rotation" fn="sine"     amp="19"   phase="0.0"/>
+    <drive part="leg_right" channel="rotation" fn="sine"     amp="19"   phase="0.5"/>
+    <drive part="leg_left"  channel="posY"     fn="halfsine" amp="-6.4" phase="0.25"/>
+    <drive part="leg_right" channel="posY"     fn="halfsine" amp="-6.4" phase="0.75"/>
+    <drive part="arm_right" channel="rotation" fn="sine"     amp="15"   phase="0.0"/>
+    <drive part="arm_left"  channel="rotation" fn="sine"     amp="12"   phase="0.5"/>
+    <drive part="torso"     channel="rotation" offset="-2.5"/>
+    <drive part="head"      channel="posX"     offset="-6.4"/>
+    <drive part="eyes"      channel="posX"     offset="-6.4"/>
+    <drive part="arm_left"  channel="posX"     offset="-4.8"/>
+    <drive part="*"         channel="posY"     fn="sine" amp="3.6" freq="2" phase="0.0"/>
+  </clip>
+
+  <!-- Working at something: one arm raised and brought down, the other braced, the body dipping
+       into each stroke. -->
+  <clip name="work" period="0.85">
+    <drive part="arm_right" channel="rotation" fn="sine" offset="-88" amp="58" phase="0.0"/>
+    <drive part="arm_left"  channel="rotation" fn="sine" offset="14"  amp="8"  phase="0.5"/>
+    <drive part="torso"     channel="scaleY"   fn="sine" amp="0.04" phase="0.0"/>
+    <drive part="head"      channel="posY"     fn="sine" amp="-4" phase="0.0"/>
+    <drive part="eyes"      channel="posY"     fn="sine" amp="-4" phase="0.0"/>
+    <drive part="arm_left"  channel="posY"     fn="sine" amp="-4" phase="0.0"/>
+    <drive part="arm_right" channel="posY"     fn="sine" amp="-4" phase="0.0"/>
+  </clip>
+  <clip name="work_right" period="0.85">
+    <drive part="arm_right" channel="rotation" fn="sine" offset="-38" amp="42" phase="0.5"/>
+    <drive part="arm_left"  channel="rotation" fn="sine" offset="-22" amp="16" phase="0.5"/>
+    <drive part="torso"     channel="rotation" fn="sine" offset="4" amp="3.5" phase="0.0"/>
+    <drive part="head"      channel="posX"     fn="sine" offset="10.4" amp="8.8" phase="0.0"/>
+    <drive part="eyes"      channel="posX"     fn="sine" offset="10.4" amp="8.8" phase="0.0"/>
+    <drive part="arm_right" channel="posX"     fn="sine" offset="8.8" amp="7.2" phase="0.0"/>
+  </clip>
+  <clip name="work_left" period="0.85">
+    <drive part="arm_left"  channel="rotation" fn="sine" offset="38" amp="42" phase="0.0"/>
+    <drive part="arm_right" channel="rotation" fn="sine" offset="22" amp="16" phase="0.0"/>
+    <drive part="torso"     channel="rotation" fn="sine" offset="-4" amp="3.5" phase="0.5"/>
+    <drive part="head"      channel="posX"     fn="sine" offset="-10.4" amp="8.8" phase="0.5"/>
+    <drive part="eyes"      channel="posX"     fn="sine" offset="-10.4" amp="8.8" phase="0.5"/>
+    <drive part="arm_left"  channel="posX"     fn="sine" offset="-8.8" amp="7.2" phase="0.5"/>
+  </clip>
+
+  <!-- Asleep: breathing, then the whole figure laid on its back with the head toward screen-left
+       and centred where it stood. -->
+  <clip name="sleep" period="4.5">
+    <drive part="torso" channel="scaleX"   fn="sine" amp="0.03"/>
+    <drive part="head"  channel="posY"     fn="sine" amp="-1.6"/>
+    <drive part="eyes"  channel="posY"     fn="sine" amp="-1.6"/>
+    <drive part="eyes"  channel="scaleY"   offset="-0.85"/>
+    <drive part="eyes"  channel="posY"     offset="4"/>
+    <drive part="*"     channel="rotation" pivotPart="torso" offset="-90"/>
+    <drive part="*"     channel="posX"     offset="70"/>
+    <drive part="*"     channel="posY"     offset="-100"/>
   </clip>
 </Motion>

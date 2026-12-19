@@ -272,6 +272,8 @@ namespace assets {
 		Pays									 pays = Pays::End;
 		float									 curve = 1.0F;
 		bool									 asleep = false;
+		/// The motion clip the creature plays while the action runs (`motion`); empty for none.
+		std::string								 motion;
 		std::optional<ActionTarget>				 on;
 		std::vector<EffectRow>					 effects;
 		bool									 group = false;
