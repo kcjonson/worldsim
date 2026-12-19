@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Wooden Chair - a plain chair for one colonist, pegged together from split timber, 0.42 m
+     square on the ground. Its seat is three boards 0.36 m deep and 4 cm thick, its top 0.26 m
+     above the ground, on two front legs hewn 6 cm square. The back legs are two posts that stand
+     behind the seat from the ground to 0.4 m and carry a rail of two boards on to 0.62 m, open
+     beneath it. The back is built behind the seat and not on it because a part on the seat and a
+     leg under it can't be ordered at every turn. It is far lower than a colonist's eye, so he sees
+     over it. Its back is its -y edge and he sits down from a strip along its front (its use area),
+     wider than the chair so he has room to stand; the strip is its clearance, so nothing is set
+     down where he would step, and its back and sides have none, so it backs onto a wall and stands
+     beside another chair. Crafted, it comes out packaged and is set up where the player places
+     it. -->
+<AssetDefinitions>
+  <AssetDef>
+    <defName>Chair</defName>
+    <label>Wooden Chair</label>
+    <assetType>parts</assetType>
+    <category>Furniture</category>
+    <handsRequired>2</handsRequired>
+    <detailLevels>8, 24, 60</detailLevels>
+
+    <parts>
+      <part name="leg">
+        <footprint><rect minX="-0.03" minY="-0.03" maxX="0.03" maxY="0.03"/></footprint>
+        <height bottom="0" top="0.22"/>
+        <top color="#6B4423"/>
+        <sides color="#6B4423"/>
+      </part>
+      <part name="post">
+        <footprint><rect minX="-0.03" minY="-0.03" maxX="0.03" maxY="0.03"/></footprint>
+        <height bottom="0" top="0.4"/>
+        <top color="#6B4423"/>
+        <sides color="#6B4423"/>
+      </part>
+      <part name="rail">
+        <footprint><rect minX="-0.21" minY="-0.03" maxX="0.21" maxY="0.03"/></footprint>
+        <height bottom="0.4" top="0.62"/>
+        <top color="#7B5232"/>
+        <sides color="#6B4423">
+          <face side="front back" drawing="rail-side.svg"/>
+        </sides>
+      </part>
+      <part name="seat">
+        <footprint><rect minX="-0.21" minY="-0.15" maxX="0.21" maxY="0.21"/></footprint>
+        <height bottom="0.22" top="0.26"/>
+        <top drawing="seat-top.svg"/>
+        <sides color="#7B5232"/>
+      </part>
+    </parts>
+
+    <placements>
+      <place part="post" x="-0.18" y="-0.18"/>
+      <place part="post" x="0.18" y="-0.18"/>
+      <place part="rail" y="-0.18"/>
+      <place part="leg" x="-0.18" y="0.18"/>
+      <place part="leg" x="0.18" y="0.18"/>
+      <place part="seat"/>
+    </placements>
+
+    <useAreas>
+      <rect minX="-0.35" minY="0.21" maxX="0.35" maxY="0.91"/>
+    </useAreas>
+    <clearance>
+      <rect minX="-0.35" minY="0.21" maxX="0.35" maxY="0.91"/>
+    </clearance>
+  </AssetDef>
+</AssetDefinitions>
