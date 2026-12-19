@@ -18,7 +18,8 @@ A colonist is now drawn doing what he is doing. Motion clips gained held poses, 
 
 - `<action motion="work">` names a clip on an action; `<usePose motion="sleep" x y turns>` on a parts item says where and how a creature using it is drawn. `ecs::creaturePose` reads both each frame, once the action runs where the walk ended. The sim stores none of it.
 - An `asleep` action draws the down facing, so a ground sleeper lies face up.
-- The renderer plays walk while moving, else the pose's clip, else the rest pose on the instanced path. Selection (hit template, outline position, turn, and whole-body transform) reads the same pose.
+- The renderer plays walk while moving, else the pose's clip, else the rest pose on the instanced path. The click hit-test, the selection outline, and the low-mood marker read the same pose through `worldview::posedSprite` (`PosedSprite.h`): the facing def, where the pose puts it, its turn, and what the clip does to the whole body. So a click on a sleeper in a bed lands on him as drawn, not on where he stood.
+- A clip with no `period` and a `stride` of zero or less is refused at load with a warning; the renderer no longer substitutes a stride.
 - New `sittable` capability with a comfort, `Kind chair`, and the `comfort` fact; `eat` holds a use claim on its seat. No furniture is sittable yet, so a colonist still eats where he stands.
 
 ### Art

@@ -609,6 +609,10 @@ namespace assets {
 				clip.name	= clipNode.attribute("name").as_string();
 				clip.stride = clipNode.attribute("stride").as_float(1.0F);
 				clip.period = clipNode.attribute("period").as_float(0.0F);
+				if (!clip.timed() && clip.stride <= 0.0F) {
+					LOG_WARNING(Engine, "[Motion] %s clip '%s': no period and stride %g; clip not loaded", path.c_str(), clip.name.c_str(), static_cast<double>(clip.stride));
+					continue;
+				}
 				for (pugi::xml_node driveNode : clipNode.children("drive")) {
 					MotionDriver driver;
 					driver.part		   = driveNode.attribute("part").as_string();

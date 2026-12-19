@@ -77,5 +77,5 @@ To add a pose: write the clip, name it on the action or the furniture, and look 
 
 - A part moves whole. Elbows and knees do not bend.
 - A posed creature is drawn by the CPU path every frame, as a walking one is (the instanced path draws only the rest pose).
-- The selection outline is the rest pose's silhouette, placed where the pose puts the creature and taken through the clip's whole-body drives (`assets::evaluateBody`), so it lies down with a sleeper; it does not follow a single limb.
+- The selection outline is the rest pose's silhouette, placed where the pose puts the creature and taken through the clip's whole-body drives (`assets::evaluateBody`), so it lies down with a sleeper; it does not follow a single limb. The click hit-test and the low-mood marker place the creature the same way, all three through `worldview::posedSprite`.
 - There is no sitting. A seated colonist has four views and a chair stands at any turn, so the two did not match on a chair turned between them; the Wooden Chair is plain furniture until sitting has a drawing that does.

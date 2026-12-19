@@ -29,7 +29,7 @@ namespace worldview {
 
 void DynamicEntityRenderSystem::update(float deltaTime) {
     renderData.clear();
-    m_partXformStore.clear();
+    partTransformStore.clear();
 
     auto& assetRegistry = assets::AssetRegistry::Get();
     // Last frame's records are gone, so the layouts no item asked for then can go too; every installed item asks for
@@ -138,42 +138,41 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
 
         // Motion: the walk clip while it moves, else the clip of what it is doing, else the rest pose on the
         // fast instanced path. The clip's cycle runs at the player's speed, by metres walked or by seconds.
-        if (auto* anim = world->getComponent<ecs::AnimationState>(entity);
-            anim != nullptr && mesh != nullptr && !mesh->parts.empty()) {
+        if (auto* animation = world->getComponent<ecs::AnimationState>(entity);
+            animation != nullptr && mesh != nullptr && !mesh->parts.empty()) {
             const assets::MotionDef* motion = assetRegistry.getMotion(defName);
             float speed = 0.0F;
-            if (auto* vel = world->getComponent<ecs::Velocity>(entity)) {
-                speed = std::sqrt(vel->value.x * vel->value.x + vel->value.y * vel->value.y);
+            if (auto* velocity = world->getComponent<ecs::Velocity>(entity)) {
+                speed = std::sqrt(velocity->value.x * velocity->value.x + velocity->value.y * velocity->value.y);
             }
-            constexpr float kMoveEps = 0.05F; // m/s below which the colonist is "standing"
-            const std::string_view wanted = speed > kMoveEps ? std::string_view("walk") : pose.motion;
+            constexpr float kMovingSpeed = 0.05F; // m/s; slower is standing
+            const std::string_view wanted = speed > kMovingSpeed ? std::string_view("walk") : pose.motion;
             const assets::MotionClip* clip = motion != nullptr && !wanted.empty() ? motion->findClip(wanted, side) : nullptr;
             if (clip == nullptr) {
-                anim->clip.clear();
-                anim->phase = 0.0F;
+                animation->clip.clear();
+                animation->phase = 0.0F;
             } else {
-                if (anim->clip != wanted) {
-                    anim->clip = wanted;
-                    anim->phase = 0.0F;
+                if (animation->clip != wanted) {
+                    animation->clip = wanted;
+                    animation->phase = 0.0F;
                 }
-                constexpr float kDefaultStride = 0.85F;
                 const float cycles = clip->timed() ? deltaTime * timeScale / clip->period
-                                                   : speed * deltaTime * timeScale / (clip->stride > 0.01F ? clip->stride : kDefaultStride);
-                anim->phase += cycles;
-                anim->phase -= std::floor(anim->phase);
+                                                   : speed * deltaTime * timeScale / clip->stride;
+                animation->phase += cycles;
+                animation->phase -= std::floor(animation->phase);
 
-                std::unordered_map<std::string, assets::PartTransform> xforms;
-                assets::evaluateClip(*clip, anim->phase, xforms);
-                if (!xforms.empty()) {
+                std::unordered_map<std::string, assets::PartTransform> transforms;
+                assets::evaluateClip(*clip, animation->phase, transforms);
+                if (!transforms.empty()) {
                     std::vector<assets::PartTransform> aligned(mesh->parts.size());
-                    for (size_t k = 0; k < mesh->parts.size(); ++k) {
-                        auto it = xforms.find(mesh->parts[k].name);
-                        if (it != xforms.end()) {
-                            aligned[k] = it->second;
+                    for (size_t part = 0; part < mesh->parts.size(); ++part) {
+                        const auto found = transforms.find(mesh->parts[part].name);
+                        if (found != transforms.end()) {
+                            aligned[part] = found->second;
                         }
                     }
-                    m_partXformStore.push_back(std::move(aligned));
-                    placed.partTransforms = &m_partXformStore.back();
+                    partTransformStore.push_back(std::move(aligned));
+                    placed.partTransforms = &partTransformStore.back();
                 }
             }
         }
