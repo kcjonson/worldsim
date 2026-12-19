@@ -47,8 +47,9 @@ namespace geometry::nav::corridor {
 	constexpr std::int32_t kOutsideMesh = -1;
 
 	// Debug cap on the triangles one walk round a vertex's fan visits, about seventy times the most
-	// the geometry and sim tests and the geometry benchmarks visited (298, 2026-12-19). A fan whose
-	// neighbours don't lead back to where it started would otherwise walk forever.
+	// any case visited on 2026-12-19: 298 in the geometry and sim tests and benchmarks, 260 in the
+	// aligned band rows, 33 in a Quick Start chunk patch. A fan whose neighbours don't lead back to
+	// where it started would otherwise walk forever.
 	inline constexpr std::int64_t kDebugMaxFanTriangles = 20'000;
 
 	struct FanWalk {

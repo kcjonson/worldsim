@@ -1142,32 +1142,42 @@ namespace {
 		return pathAlong(best, kSteps);
 	}
 
-	using Corners = std::array<Vec2i64, 3>;
+	// A triangle's corners reduced on the Earth's sheet, turned to start at its least corner, and
+	// what its face holds (floor, water, an obstacle).
+	struct ReducedTriangle {
+		std::array<Vec2i64, 3> corners;
+		std::int64_t		   faceBlocker = kNoBlocker;
 
-	// Every live triangle's corners reduced on the Earth's sheet, each triangle turned to start
-	// at its least corner, sorted: two meshes of the same ground agree on it to the millimetre
-	// wherever they lie, on the sheet or a plane.
-	std::vector<Corners> reducedTriangles(const PatchableMesh& mesh) {
-		std::vector<Corners> out;
+		bool operator==(const ReducedTriangle& other) const { return corners == other.corners && faceBlocker == other.faceBlocker; }
+		bool operator<(const ReducedTriangle& other) const {
+			return corners != other.corners ? corners < other.corners : faceBlocker < other.faceBlocker;
+		}
+	};
+
+	// Every live triangle reduced, sorted: two meshes of the same ground agree on it to the
+	// millimetre wherever they lie, on the sheet or a plane.
+	std::vector<ReducedTriangle> reducedTriangles(const PatchableMesh& mesh) {
+		std::vector<ReducedTriangle> out;
 		for (std::int32_t t = 0; t < static_cast<std::int32_t>(mesh.triangles().size()); ++t) {
 			if (!mesh.triangleLive(t)) {
 				continue;
 			}
 			const NavTriangle& triangle = mesh.triangles()[static_cast<std::size_t>(t)];
-			Corners			   corners;
+			ReducedTriangle	   reduced;
 			for (std::size_t k = 0; k < 3; ++k) {
-				corners[k] = geometry::reduce(mesh.vertices()[triangle.v[k]], kEarthPeriodMm);
+				reduced.corners[k] = geometry::reduce(mesh.vertices()[triangle.v[k]], kEarthPeriodMm);
 			}
-			std::rotate(corners.begin(), std::min_element(corners.begin(), corners.end()), corners.end());
-			out.push_back(corners);
+			std::rotate(reduced.corners.begin(), std::min_element(reduced.corners.begin(), reduced.corners.end()), reduced.corners.end());
+			reduced.faceBlocker = triangle.faceBlocker;
+			out.push_back(reduced);
 		}
 		std::sort(out.begin(), out.end());
 		return out;
 	}
 
 	// The seam rows' ground meshed on a plane with its shared side at x = 0, built once.
-	const std::vector<Corners>& planeSeamGround(const Rings& pair, std::int64_t seam) {
-		static const std::vector<Corners> triangles = [&] {
+	const std::vector<ReducedTriangle>& planeSeamGround(const Rings& pair, std::int64_t seam) {
+		static const std::vector<ReducedTriangle> triangles = [&] {
 			Loaded plane(seamPlace(Sheet::Plane, seam));
 			load(plane, pair);
 			return reducedTriangles(plane.mesh);
@@ -1189,7 +1199,7 @@ namespace {
 		if (!patched(state, load(loaded, pair))) {
 			return;
 		}
-		const std::vector<Corners> ground = reducedTriangles(loaded.mesh);
+		const std::vector<ReducedTriangle> ground = reducedTriangles(loaded.mesh);
 		if (sheet == Sheet::Earth && ground != planeSeamGround(pair, seam)) {
 			state.SkipWithError("the ground across the seam meshes differently from the same ground on a plane");
 			return;
@@ -1213,6 +1223,60 @@ namespace {
 			return;
 		}
 		state.counters["tris"] = static_cast<double>(ground.size());
+	}
+
+	// --- Aligned squares in a straight band ----------------------------------------
+
+	// A straight band of aligned squares, one patch each. Their corners are cocircular, so a
+	// merge can re-make the whole band (entry 121): the worst case the debug caps on a patch's
+	// passes and on a fan walk have to sit above. Ground is 128 squares of 8 m ground, each
+	// overlapping the last by half. Crops (two rows of 256 aligned 1 m stands, 4 m apart) and
+	// Walls (128 wall pieces of 8 m x 0.2 m end to end) are laid on one 1,032 m x 16 m band.
+	enum class Band { Ground, Crops, Walls };
+
+	void BM_AlignedBand(benchmark::State& state, Band band) {
+		for (auto _ : state) {
+			PatchableMesh mesh;
+			if (band != Band::Ground && !patched(state, untimedPatch(mesh, adding({NavInputPolygon{rect(-4000, -8000, 1'028'000, 8000), false, kProvenanceBorder}})))) {
+				return;
+			}
+			std::vector<NavInputPolygon> squares;
+			for (std::int64_t k = 0; k < (band == Band::Crops ? 256 : 128); ++k) {
+				switch (band) {
+					case Band::Ground:
+						squares.push_back(NavInputPolygon{rect(k * 4000, -4000, k * 4000 + 8000, 4000), false, kProvenanceBorder});
+						break;
+					case Band::Crops:
+						squares.push_back(NavInputPolygon{rect(k * 4000, -3000, k * 4000 + 1000, -2000), true, kProvenancePlaced});
+						squares.push_back(NavInputPolygon{rect(k * 4000, 2000, k * 4000 + 1000, 3000), true, kProvenancePlaced});
+						break;
+					case Band::Walls:
+						squares.push_back(NavInputPolygon{rect(k * 8000, -100, (k + 1) * 8000, 100), true, 40});
+						break;
+				}
+			}
+			double		 seconds	  = 0.0;
+			std::int32_t worstPasses  = 0;
+			std::size_t	 worstChanges = 0;
+			for (const NavInputPolygon& square : squares) {
+				PatchReport report;
+				seconds += secondsOf([&] { report = mesh.applyPatch(adding({square})); });
+				if (!patched(state, report)) {
+					return;
+				}
+				worstPasses	 = std::max(worstPasses, report.passes);
+				worstChanges = std::max(worstChanges, report.changes.size());
+			}
+			mesh.refreshWidths();
+			if (!mesh.validate().empty()) {
+				state.SkipWithError("the mesh does not validate");
+				return;
+			}
+			state.SetIterationTime(seconds);
+			state.counters["patches"]	   = static_cast<double>(squares.size());
+			state.counters["worstPasses"]  = static_cast<double>(worstPasses);
+			state.counters["worstChanges"] = static_cast<double>(worstChanges);
+		}
 	}
 
 	// --- Placed obstacle bands entering a large mesh ---------------------------------
@@ -2537,6 +2601,9 @@ SEAM_PATCH_ROW(plane_remove, Sheet::Plane, SeamPatch::Remove);
 SEAM_PATCH_ROW(earth_remove, Sheet::Earth, SeamPatch::Remove);
 SEAM_PATCH_ROW(plane_footprint, Sheet::Plane, SeamPatch::FootprintMove);
 SEAM_PATCH_ROW(earth_footprint, Sheet::Earth, SeamPatch::FootprintMove);
+BENCHMARK_CAPTURE(BM_AlignedBand, ground, Band::Ground)->Iterations(1)->UseManualTime()->Unit(benchmark::kMillisecond);
+BENCHMARK_CAPTURE(BM_AlignedBand, crops, Band::Crops)->Iterations(1)->UseManualTime()->Unit(benchmark::kMillisecond);
+BENCHMARK_CAPTURE(BM_AlignedBand, walls, Band::Walls)->Iterations(1)->UseManualTime()->Unit(benchmark::kMillisecond);
 
 BENCHMARK_CAPTURE(BM_LargeObstacle, tiled_lone_add, 0, false, true)->UseManualTime()->Unit(benchmark::kMicrosecond);
 BENCHMARK_CAPTURE(BM_LargeObstacle, tiled_lone_remove, 0, false, false)->UseManualTime()->Unit(benchmark::kMicrosecond);
