@@ -251,15 +251,24 @@ TEST(TileNoiseLatticesTest, LandWarpOriginsStartEachChunkOnTheGridsLattices) {
 }
 
 // hash_noise.glsl's splitNoisePoint east to west, mirrored in floats, against the cell and remainder worked in
-// integers from the sheet: every chunk of a small sheet and of an Earth-sized one, at every whole meter a chunk's
-// tiles read. The noise's input is off by about a micrometer at most, the same at each tile of a chunk, so the warp
-// has no step at tile lines or chunk borders that a float of it would show.
+// integers from the sheet, at every whole meter a chunk's tiles read, for 256 chunks spread round each of three
+// sheets: 256 chunks round, whose count of 26 m cells rounds down (a cell a hair over 26 m); 768 round, whose count
+// rounds up (a hair under, its excess over whole meters negative); and Earth's 55,296, which rounds up too. The
+// noise's input is off by about a micrometer at most, the same at each tile of a chunk, so the warp has no step at
+// tile lines or chunk borders that a float of it would show.
 TEST(TileNoiseLatticesTest, LandWarpStepsHoldTheLatticeToAMicrometer) {
 	float worst = 0.0F;
-	for (const std::int32_t columns : {256, 55296}) {
+	struct TestSheet {
+		std::int32_t columns;
+		bool		 cellOverWholeMeters;
+	};
+	for (const TestSheet sheet : {TestSheet{256, true}, TestSheet{768, false}, TestSheet{55296, false}}) {
+		const std::int32_t columns = sheet.columns;
 		const WorldGrid		 grid = WorldGrid::wrappingSheet(columns, 8);
 		const world::Lattice lattice = grid.lattice(26.0);
 		const LandWarpCells	 cells = landWarpCells(grid, 4, 26);
+		ASSERT_EQ(cells.excess.z > 0.0F, sheet.cellOverWholeMeters) << columns << " columns: excess " << cells.excess.z;
+		ASSERT_NE(cells.excess.z, 0.0F);
 		const double		 cellMeters = lattice.cellMetersEast();
 		const std::int64_t	 around = lattice.cellsAround();
 		for (std::int32_t column = 0; column < columns; column += columns / 256) {

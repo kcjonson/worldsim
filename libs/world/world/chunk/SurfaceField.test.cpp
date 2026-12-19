@@ -276,30 +276,31 @@ TEST(SurfaceFieldTest, WarpHoldsPrecisionFarFromOrigin) {
 
 // On a sheet that wraps, the low warp's 26 m lattice closes round it on cells a hair
 // over 26 m (WorldGrid::lattice). A point by the seam meridian reads the same warp to
-// the bit whichever side of the wrap its tiles are numbered from. And the warp is as
-// smooth across the seam as anywhere: the noise reads the seam at x = -0.375 (its
-// phase), where the lattice's columns go round from the last to the first, and a
-// second difference there no larger than far from it rules out a jump (a hash that
-// doesn't wrap) and a kink (a cell that doesn't close round the sheet).
+// the bit whichever side of the wrap its tiles are numbered from. And the warp bends
+// across the seam no more than across another of the lattice's column lines: the noise
+// reads the seam at x = -0.375 (its phase), where the columns go round from the last
+// to the first, and a second difference there no larger than at a column line half the
+// sheet away rules out a jump (a hash that doesn't wrap) and a kink (a cell that
+// doesn't close round the sheet).
 TEST(SurfaceFieldTest, WarpClosesRoundAWrappingSheet) {
 	const WorldGrid seamSheet = WorldGrid::wrappingSheet(256, 8);
-	ASSERT_NE(seamSheet.lattice(26.0).cellMetersEast(), 26.0) << "the low lattice's cells should not be whole meters";
+	const Lattice	low		  = seamSheet.lattice(26.0);
+	ASSERT_NE(low.cellMetersEast(), 26.0) << "the low lattice's cells should not be whole meters";
 
 	// A checkerboard has an edge at every tile, so no point takes the interior shortcut,
 	// and one edge surface, so the warp's amplitudes are the same everywhere.
 	const SurfaceAt checkerboard = [](int64_t tx, int64_t ty) {
 		return (nanometers::floorModulo(tx, kSeamSheetWidth) + ty) % 2 == 0 ? Surface::Grass : Surface::Dirt;
 	};
-	const HandField			 east	  = handField(-20, -10, 40, 20, checkerboard);
-	const HandField			 west	  = handField(kSeamSheetWidth - 20, -10, 40, 20, checkerboard);
 	const SurfaceFieldParams params	  = defaultSurfaceFieldParams(kSeed);
 	const LandWarpLattices	 lattices = landWarpLattices(seamSheet, params);
-	constexpr double		 kStartM  = -4.0;
 	constexpr double		 kStepM	  = 0.002;
-	constexpr int			 kSteps	  = 4000;
-	std::vector<glm::vec2>	 warps;
-	for (int k = 0; k < kSteps; ++k) {
-		const TilePoint fromEast = tilePointOf(kStartM + kStepM * k, 0.3);
+	constexpr double		 kPhaseM  = static_cast<double>(kWarpNoisePhaseM);
+
+	const HandField east = handField(-20, -10, 40, 20, checkerboard);
+	const HandField west = handField(kSeamSheetWidth - 20, -10, 40, 20, checkerboard);
+	for (int k = 0; k < 4000; ++k) {
+		const TilePoint fromEast = tilePointOf(-4.0 + kStepM * k, 0.3);
 		TilePoint		fromWest = fromEast;
 		fromWest.x += kSeamSheetWidth;
 		const SurfaceFieldSample eastSample = evaluateSurfaceField(east.view(), fromEast, params, lattices);
@@ -308,25 +309,31 @@ TEST(SurfaceFieldTest, WarpClosesRoundAWrappingSheet) {
 		EXPECT_EQ(eastSample.warpYM, westSample.warpYM) << k;
 		EXPECT_EQ(eastSample.field, westSample.field) << k;
 		EXPECT_EQ(eastSample.surface, westSample.surface) << k;
-		warps.emplace_back(eastSample.warpXM, eastSample.warpYM);
 	}
 
-	// The largest second difference within a meter of the seam, and far from it.
-	float nearSeam = 0.0F;
-	float farFromIt = 0.0F;
-	for (int k = 1; k + 1 < kSteps; ++k) {
-		const glm::vec2 second = warps[static_cast<size_t>(k + 1)] - 2.0F * warps[static_cast<size_t>(k)] + warps[static_cast<size_t>(k - 1)];
-		const float		size = std::max(std::abs(second.x), std::abs(second.y));
-		const double	x = kStartM + kStepM * k;
-		if (std::abs(x + 0.375) < 1.0) {
-			nearSeam = std::max(nearSeam, size);
-		} else if (std::abs(x + 0.375) > 2.0) {
-			farFromIt = std::max(farFromIt, size);
+	// The largest second difference of the warp within a meter of a column line.
+	auto bendAt = [&](const HandField& field, double lineX) {
+		std::vector<glm::vec2> warps;
+		for (int k = -501; k <= 501; ++k) {
+			const SurfaceFieldSample sample = evaluateSurfaceField(field.view(), tilePointOf(lineX + kStepM * k, 0.3), params, lattices);
+			warps.emplace_back(sample.warpXM, sample.warpYM);
 		}
-	}
-	std::printf("[seam] largest second difference within a meter of the seam %.3g m, far from it %.3g m\n", static_cast<double>(nearSeam), static_cast<double>(farFromIt));
-	EXPECT_GT(farFromIt, 0.0F);
-	EXPECT_LT(nearSeam, 2.0F * farFromIt) << "the warp bends at the seam: near " << nearSeam << ", far " << farFromIt;
+		float largest = 0.0F;
+		for (size_t k = 1; k + 1 < warps.size(); ++k) {
+			const glm::vec2 second = warps[k + 1] - 2.0F * warps[k] + warps[k - 1];
+			largest				   = std::max({largest, std::abs(second.x), std::abs(second.y)});
+		}
+		return largest;
+	};
+	const double	controlLine = static_cast<double>(low.cellsAround() / 2) * low.cellMetersEast() - kPhaseM;
+	const auto		controlTile = static_cast<int64_t>(std::floor(controlLine));
+	const HandField control		= handField(controlTile - 20, -10, 40, 20, checkerboard);
+	const float		atSeam		= bendAt(east, -kPhaseM);
+	const float		atControl	= bendAt(control, controlLine);
+	std::printf("[seam] largest second difference within a meter of the seam %.3g m, of a column line half the sheet away %.3g m\n",
+				static_cast<double>(atSeam), static_cast<double>(atControl));
+	EXPECT_GT(atControl, 0.0F);
+	EXPECT_LT(atSeam, 2.0F * atControl) << "the warp bends at the seam";
 }
 
 // A Water tile paints as the nearest land within three tiles, ties broken by world
