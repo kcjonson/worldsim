@@ -61,6 +61,8 @@ inline constexpr double kMaximumSuggestedLatitudeDegrees = 45.0;
 // rows in all. The colonists' own hold, 256 m round each (ChunkManager::kMinAnchorKeepRangeMeters, above a
 // default sight's), lies inside that.
 inline constexpr int kJoinLineMarginRows = 2;
+static_assert(kSpawnSearchRadiusMeters + SheetMapping::kChunkMeters <= kJoinLineMarginRows * SheetMapping::kChunkMeters,
+              "the drop's row stays clear of the last row");
 
 // A tile's water situation. River and Lake are fresh, Coastal is salt, RainFed has no surface water.
 enum class WaterClass : uint8_t {

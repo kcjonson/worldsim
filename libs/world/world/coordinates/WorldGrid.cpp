@@ -28,7 +28,7 @@ namespace world {
 		// The cosine of 45 degrees, written out so that no library call decides the
 		// world's layout (section 2.1).
 		constexpr double kLifeSizeCosine = 0.70710678118654752;
-		constexpr double kChunkMeters = 512.0;
+		constexpr double kChunkMeters = worldgen::SheetMapping::kChunkMeters;
 		constexpr int	 kColumnMultiple = 256;
 		constexpr double kSmallestRadiusShare = 0.1;
 		constexpr double kLargestRadiusShare = 10.0;

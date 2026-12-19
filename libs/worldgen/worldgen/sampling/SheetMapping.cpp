@@ -17,7 +17,6 @@ namespace worldgen {
 		constexpr double kSqrtHalf = 0.70710678118654752440;
 		// atanh(sin(60 degrees)), written out so that no library call decides the world's layout (section 2.1).
 		constexpr double kJoinLineStretch = 1.3169578969248166;
-		constexpr double kChunkMeters = 512.0;
 		// Short of a pole, where the cylinder runs to infinity; far past the join lines either way.
 		constexpr double kLargestSine = 1.0 - 1e-12;
 
@@ -35,7 +34,7 @@ namespace worldgen {
 			mantissa *= 2.0;
 			--exponent;
 		}
-		// log(m) = 2 atanh(z), |z| under 0.172, so twenty odd terms are past a double's precision.
+		// log(m) = 2 atanh(z), |z| under 0.172, so 21 odd terms are past a double's precision.
 		const double z = (mantissa - 1.0) / (mantissa + 1.0);
 		const double zSquared = z * z;
 		double		 power = z;

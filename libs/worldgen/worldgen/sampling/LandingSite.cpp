@@ -136,9 +136,8 @@ std::vector<TileId> neighboursNearestFirst(const SphereGrid& grid, TileId tile, 
 // not wrap has no join line.
 bool nearJoinLine(const SheetMapping& sheet, LatLon place) {
     if (!sheet.wraps()) return false;
-    constexpr double kChunkMeters = 512.0;
-    const double     rowsEachWay = static_cast<double>(sheet.rowsEachWay());
-    const double     row = std::floor(sheet.toSheet(place).y / kChunkMeters);
+    const double rowsEachWay = static_cast<double>(sheet.rowsEachWay());
+    const double row = std::floor(sheet.toSheet(place).y / SheetMapping::kChunkMeters);
     return row >= rowsEachWay - kJoinLineMarginRows || row < -rowsEachWay + kJoinLineMarginRows;
 }
 

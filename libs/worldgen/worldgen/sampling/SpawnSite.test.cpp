@@ -420,4 +420,55 @@ TEST(SpawnSite, APlaceNumberedAWidthOverFindsTheSameDrop) {
     }
 }
 
+// The origin 50 m east of the seam, beside a lake whose shore crosses it: the search box straddles x = 0 and the
+// lake reaches into it from the west, where the samples' x is negative. The drop is the lake's, read
+// independently, and the same with the origin numbered a width east.
+TEST(SpawnSite, ALakeAcrossTheSeamIsSeenFromItsEastSide) {
+    auto               world = makeWorld();
+    const SheetMapping sheet = SheetMapping::mainSheet(world->derived.planetRadiusMeters, kMainSheetWidth);
+    const SphereGrid&  grid = *world->grid;
+
+    // Where the tiles along the seam meridian first change north of the equator, to a nanodegree.
+    const TileId atEquator = grid.fromLatLon(0.0, 0.0);
+    double       inside = 0.0;
+    double       outside = 0.5;
+    while (grid.fromLatLon(outside, 0.0) == atEquator) outside += 0.5;
+    while (outside - inside > 1e-9) {
+        const double middle = 0.5 * (inside + outside);
+        (grid.fromLatLon(middle, 0.0) == atEquator ? inside : outside) = middle;
+    }
+    const TileId     south = grid.fromLatLon(inside, 0.0);
+    const TileId     north = grid.fromLatLon(outside, 0.0);
+    const WorldPos2d onSeam = sheet.toSheet({inside, 0.0});
+    ASSERT_EQ(onSeam.x, 0.0);
+    const WorldPos2d origin{onSeam.x + 50.0, onSeam.y};
+    const LatLon     originLatLon = sheet.toLatLon(origin.x, origin.y);
+    const TileId     land = grid.fromLatLon(originLatLon.latDeg, originLatLon.lonDeg);
+    ASSERT_TRUE(land == south || land == north);
+    makeLake(*world, land == south ? north : south);
+
+    const PlanetSampler sampler(world, sheet);
+    bool                lakeWestOfTheSeam = false;
+    for (double y = origin.y - kSearchRadiusMeters; y <= origin.y + kSearchRadiusMeters && !lakeWestOfTheSeam; y += kStepMeters) {
+        lakeWestOfTheSeam = sampler.sampleAt(-10.0, y).water;
+    }
+    ASSERT_TRUE(lakeWestOfTheSeam) << "the lake reaches across the seam into the search box";
+
+    const SpawnSite site = findWatersideSpawn(world, sheet, origin);
+    EXPECT_EQ(site.water, SpawnWater::Lake);
+    EXPECT_TRUE(site.clear);
+    EXPECT_NEAR(site.waterDistanceMeters, kLandingWaterDistanceMeters, kLandingWaterDistanceToleranceMeters);
+    const double dropX = origin.x + site.xMeters;
+    const double dropY = origin.y + site.yMeters;
+    EXPECT_FALSE(sampler.sampleAt(dropX, dropY).water) << "the drop is on land";
+    const NearestWater nearest = nearestWater(world, sheet, dropX, dropY, 40.0);
+    EXPECT_FALSE(nearest.river);
+    EXPECT_NEAR(nearest.radius, site.waterDistanceMeters, kStepMeters) << "the shore read independently";
+
+    const SpawnSite lapped = findWatersideSpawn(world, sheet, WorldPos2d{origin.x + kMainSheetWidth, origin.y});
+    EXPECT_EQ(lapped.water, site.water);
+    EXPECT_DOUBLE_EQ(lapped.xMeters, site.xMeters);
+    EXPECT_DOUBLE_EQ(lapped.yMeters, site.yMeters);
+}
+
 } // namespace worldgen

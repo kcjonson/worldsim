@@ -17,6 +17,9 @@ namespace worldgen {
 
 	class SheetMapping {
 	  public:
+		// A sheet's chunks are this many metres square, its rows and columns this tall and wide.
+		static constexpr double kChunkMeters = 512.0;
+
 		static SheetMapping landingLaid(double planetRadiusMeters, double landingLatDeg, double landingLonDeg);
 
 		// widthMeters is the sheet's width W, a whole number of metres.
