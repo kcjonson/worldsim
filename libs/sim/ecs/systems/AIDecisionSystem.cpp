@@ -7,6 +7,7 @@
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
 #include "../LoosePileIndex.h"
+#include "../PointText.h"
 #include "../StoreOrDrop.h"
 #include "../WorkServices.h"
 #include "../EntityPosition.h"
@@ -92,17 +93,15 @@ namespace ecs {
 			}
 			const EntityID thing = task.chain.target.entity();
 			const auto*	   packaged = thing != kInvalidEntity && world.isAlive(thing) ? world.getComponent<Packaged>(thing) : nullptr;
-			// The player's spot is a play-frame float until the placement tool hands out points (step 10).
 			return packaged == nullptr || !packaged->targetPosition.has_value() ||
-				   playFramePoint(*packaged->targetPosition) != task.chain.destination.position;
+				   *packaged->targetPosition != task.chain.destination.position;
 		}
 
 		/// The installed item a task aiming at `target` uses from its use areas (a parts item stands exactly there); null
 		/// for any other target, which is reached as before.
-		/// The placed items read the play frame until their index takes points (step 5).
 		[[nodiscard]] const PlacedItemIndex::Entry* itemUsedAt(World& world, world::WorldPoint target) {
 			const PlacedItemSystem* items = world.tryGetSystem<PlacedItemSystem>();
-			const PlacedItemIndex::Entry* item = items != nullptr ? items->items().installedAt(playFrameMeters(target)) : nullptr;
+			const PlacedItemIndex::Entry* item = items != nullptr ? items->items().installedAt(target) : nullptr;
 			return item != nullptr && !item->world.useAreas.empty() ? item : nullptr;
 		}
 
@@ -449,14 +448,12 @@ namespace ecs {
 						recoverRadius = ar->radiusMeters;
 					}
 					const std::optional<world::WorldPoint> snapped = m_navSystem->nearestPathablePoint(location.point, recoverRadius);
-					const glm::vec2 standing = playFrameMeters(location.point);
-					const glm::vec2 snappedMeters = snapped.has_value() ? playFrameMeters(*snapped) : glm::vec2{-999.0F, -999.0F};
 					// Permanent stranded-recovery diagnostic (DEBUG, gated to the off-mesh branch):
 					// records the snap decision for the colonist-freeze bug class. Keep on cleanup.
 					LOG_DEBUG(Engine,
-						"[NavDiag] reconcile %llu offMesh at (%.2f, %.2f): nearestFloor=%d (%.2f, %.2f)",
-						static_cast<unsigned long long>(entity), standing.x, standing.y,
-						snapped.has_value() ? 1 : 0, snappedMeters.x, snappedMeters.y);
+						"[NavDiag] reconcile %llu offMesh at %s: nearestFloor=%d %s",
+						static_cast<unsigned long long>(entity), pointText(location.point).c_str(),
+						snapped.has_value() ? 1 : 0, snapped.has_value() ? pointText(*snapped).c_str() : "none");
 					if (snapped) {
 						setPosition(*world, entity, *snapped);
 						if (auto* np = world->getComponent<NavPath>(entity)) {
@@ -476,8 +473,8 @@ namespace ecs {
 						// origin (the home clearing), which the spawn path guarantees is an open,
 						// on-mesh walkable spot. Without this the colonist would be permanently stranded.
 						LOG_DEBUG(Engine,
-							"[NavDiag] reconcile %llu offMesh at (%.2f, %.2f): no nearestFloor; snapping to colony origin",
-							static_cast<unsigned long long>(entity), standing.x, standing.y);
+							"[NavDiag] reconcile %llu offMesh at %s: no nearestFloor; snapping to colony origin",
+							static_cast<unsigned long long>(entity), pointText(location.point).c_str());
 						setPosition(*world, entity, *m_colonyOrigin);
 						if (auto* np = world->getComponent<NavPath>(entity)) {
 							np->valid = false;
@@ -853,13 +850,12 @@ namespace ecs {
 					if (task.isActive()) {
 						LOG_INFO(
 							Engine,
-							"[AI] Entity %llu: %s (tier %d, score %.0f) → (%.1f, %.1f)",
+							"[AI] Entity %llu: %s (tier %d, score %.0f) → %s",
 							static_cast<unsigned long long>(entity),
 							task.reason.c_str(),
 							static_cast<int>(task.priorityTier) + 1, // tiers are counted from 1 at the top rung, as the task list shows them
 							task.priority,
-							playFrameMeters(task.targetPosition).x,
-							playFrameMeters(task.targetPosition).y
+							pointText(task.targetPosition).c_str()
 						);
 					}
 				}
@@ -1155,12 +1151,12 @@ namespace ecs {
 		// clear ground) from whichever side of it is still clear, both asked of the route, so the answer is the
 		// side he can get to as he now believes. Nowhere to stand there is no way. Several sources' goals were
 		// found when they were chosen.
-		static_assert(StandPoints::kCapacity <= SourceChoices::kCapacity, "a target's stand points fit the goals");
+		static_assert(WorldStandPoints::kCapacity <= SourceChoices::kCapacity, "a target's stand points fit the goals");
 		std::array<world::WorldPoint, SourceChoices::kCapacity> goals{task.targetPosition};
 		std::size_t												goalCount = 1;
 		// A stand point in a use area is picked again at every request: the region it was picked from may have shrunk.
 		const bool standChosen = task.obstructedTarget.has_value() && !task.standsInUseArea &&
-								 !m_navSystem->isValidPosition(playFrameMeters(*task.obstructedTarget));
+								 !m_navSystem->isValidPosition(*task.obstructedTarget);
 		if (task.sourceChoices.empty() && !standChosen) {
 			const world::WorldPoint target = task.workTarget();
 			const WorldStandPoints	stands = standPointFor(target, position, radius, false);
@@ -1266,8 +1262,8 @@ namespace ecs {
 				route.valid				 = true;
 				route.builtBeliefVersion = task.routeBeliefVersion;
 				route.builtNavVersion	 = m_navSystem->generation();
-				LOG_DEBUG(Engine, "[Nav] Entity %llu: route to (%.2f, %.2f), %zu waypoints", static_cast<unsigned long long>(entity),
-						  playFrameMeters(task.targetPosition).x, playFrameMeters(task.targetPosition).y, route.waypoints.size());
+				LOG_DEBUG(Engine, "[Nav] Entity %llu: route to %s, %zu waypoints", static_cast<unsigned long long>(entity),
+						  pointText(task.targetPosition).c_str(), route.waypoints.size());
 				if (navPath != nullptr) {
 					*navPath = std::move(route);
 				} else {
@@ -1316,13 +1312,12 @@ namespace ecs {
 
 	WorldStandPoints AIDecisionSystem::standPointFor(world::WorldPoint target, world::WorldPoint from, float radius, bool placedTarget) const {
 		WorldStandPoints stands;
-		// An item used from its use areas: its stand point on his component (rotatable-placed-items 12). A standing
-		// region is in the play frame until placed items hold points (world coordinates step 5).
+		// An item used from its use areas: its stand point on his component (rotatable-placed-items 12).
 		if (m_navSystem != nullptr) {
 			if (const PlacedItemIndex::Entry* item = itemUsedAt(*world, target)) {
-				if (const std::optional<glm::vec2> stand =
-						standPointIn(*m_navSystem, item->standing, playFrameMeters(from), m_navSystem->componentAt(from))) {
-					stands.push(playFramePoint(*stand));
+				if (const std::optional<world::WorldPoint> stand =
+						standPointIn(*m_navSystem, item->frame, item->standing, from, m_navSystem->componentAt(from))) {
+					stands.push(*stand);
 				}
 				return stands;
 			}
@@ -1425,8 +1420,8 @@ namespace ecs {
 		}
 		task.sourceChoices.clear();
 		setNavState(entity, task, NavState::CantFindWayTo);
-		LOG_DEBUG(Engine, "[Nav] Entity %llu: no known way to (%.2f, %.2f), stopping", static_cast<unsigned long long>(entity),
-				  playFrameMeters(task.targetPosition).x, playFrameMeters(task.targetPosition).y);
+		LOG_DEBUG(Engine, "[Nav] Entity %llu: no known way to %s, stopping", static_cast<unsigned long long>(entity),
+				  pointText(task.targetPosition).c_str());
 	}
 
 	void AIDecisionSystem::dropRoute(Task& task) {
@@ -1571,7 +1566,7 @@ namespace ecs {
 					break;
 				}
 				if (dropped->quantity > 0) {
-					ecs::storeOrDrop(*world, dropped->defName, dropped->quantity, playFrameMeters(position), onDropResource, [this](EntityID container) { storageContainerChanged(container); });
+					ecs::storeOrDrop(*world, dropped->defName, dropped->quantity, position, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
 					// Units of an item are alike, so what went to the ground counts as the task's cargo first, up to
 					// the cargo its claims carry and no further: the claims shrink by that much, so the task's end
 					// does not note those units as abandoned and set down as many again from what was his own, and
@@ -1591,8 +1586,7 @@ namespace ecs {
 		if (standing == nullptr) {
 			return;
 		}
-		// Storage within reach and the drop are read in the play frame until they take points.
-		const glm::vec2 position = playFrameMeters(standing->point);
+		const world::WorldPoint position = standing->point;
 		// The list is taken off the task before it is walked: setting goods down calls out, and nothing it does may
 		// touch the list being walked.
 		const std::vector<AbandonedCargo> abandoned = std::exchange(task.abandoned, {});
@@ -1634,11 +1628,10 @@ namespace ecs {
 		}
 		// Set down as the packaged item it is, where he stands or on the nearest valid ground off a site:
 		// the placement, once offered again, picks it up from there.
-		const auto		packaged = static_cast<EntityID>(carried);
-		const glm::vec2 standing  = playFrameMeters(position);
-		const glm::vec2 setDownAt = onSetDownSpot ? onSetDownSpot(standing) : standing;
+		const auto				packaged = static_cast<EntityID>(carried);
+		const world::WorldPoint setDownAt = onSetDownSpot ? onSetDownSpot(position) : position;
 		if (world->hasComponent<Location>(packaged)) {
-			setPosition(*world, packaged, ecs::playFramePoint(setDownAt));
+			setPosition(*world, packaged, setDownAt);
 			storageChanged();
 		}
 		if (auto* state = world->getComponent<Packaged>(packaged)) {
@@ -1648,8 +1641,8 @@ namespace ecs {
 		inventory.leftHand.reset();
 		inventory.rightHand.reset();
 		LOG_INFO(
-			Engine, "[AI] Entity %llu: set down packaged entity %llu at (%.1f, %.1f)", static_cast<unsigned long long>(entity),
-			static_cast<unsigned long long>(carried), setDownAt.x, setDownAt.y
+			Engine, "[AI] Entity %llu: set down packaged entity %llu at %s", static_cast<unsigned long long>(entity),
+			static_cast<unsigned long long>(carried), pointText(setDownAt).c_str()
 		);
 	}
 
@@ -1671,8 +1664,7 @@ namespace ecs {
 		}
 		const auto dropped = inventory.putDown(name);
 		if (dropped.has_value() && dropped->quantity > 0 && onDropResource) {
-			const glm::vec2 standing = playFrameMeters(position);
-			onDropResource(dropped->defName, standing.x, standing.y, dropped->quantity, standing);
+			onDropResource(dropped->defName, position, dropped->quantity, position);
 			LOG_DEBUG(Engine, "[AI] Put down %u x %s nobody wants", dropped->quantity, dropped->defName.c_str());
 		}
 	}
@@ -1752,7 +1744,7 @@ namespace ecs {
 		}
 	}
 
-	std::optional<glm::vec2> AIDecisionSystem::issuePlayerMoveOrder(EntityID entity, glm::vec2 worldGoal) {
+	std::optional<world::WorldPoint> AIDecisionSystem::issuePlayerMoveOrder(EntityID entity, world::WorldPoint worldGoal) {
 		auto* location = world->getComponent<Location>(entity);
 		auto* task = world->getComponent<Task>(entity);
 		auto* movementTarget = world->getComponent<MovementTarget>(entity);
@@ -1767,7 +1759,7 @@ namespace ecs {
 		if (const auto* agentRadius = world->getComponent<AgentRadius>(entity)) {
 			radius = agentRadius->radiusMeters;
 		}
-		glm::vec2 goal = worldGoal;
+		world::WorldPoint goal = worldGoal;
 		if (m_navSystem != nullptr && !m_navSystem->isValidPosition(goal)) {
 			const auto snapped = m_navSystem->nearestPathablePoint(goal, radius);
 			if (!snapped.has_value()) {
@@ -1783,8 +1775,7 @@ namespace ecs {
 		task->clear();
 		task->state = TaskState::Moving;
 		task->navState = NavState::Traveling;
-		// The pointer and the dev verbs hand the goal over in the play frame until they give points (steps 6 and 9).
-		task->targetPosition = playFramePoint(goal);
+		task->targetPosition = goal;
 		task->timeSinceEvaluation = 0.0F;
 		movementTarget->target = task->targetPosition;
 		movementTarget->active = true;

@@ -34,7 +34,7 @@ namespace ecs {
 		const Task&					task,
 		const std::string&			food,
 		uint32_t					meal,
-		glm::vec2					position,
+		world::WorldPoint			position,
 		const DropResourceCallback& drop
 	) {
 		auto&		   registry = assets::AssetRegistry::Get();

@@ -38,6 +38,9 @@
 #include <utility>
 #include <ecs/TestPlanetClock.test.h>
 
+using ecs::test::fromLanding;
+using ecs::test::kLanding;
+
 namespace ecs {
 namespace {
 
@@ -52,9 +55,9 @@ class MovementTimeScaleTest : public ::testing::Test {
 
 	EntityID createMover(glm::vec2 start, glm::vec2 target, float speed = 2.0F) {
 		auto entity = world->createEntity();
-		ecs::setPosition(*world, entity, ecs::playFramePoint(start));
+		ecs::setPosition(*world, entity, kLanding + start);
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-		world->addComponent<MovementTarget>(entity, MovementTarget{playFramePoint(target), speed, true});
+		world->addComponent<MovementTarget>(entity, MovementTarget{kLanding + target, speed, true});
 		return entity;
 	}
 
@@ -88,8 +91,8 @@ TEST_F(MovementTimeScaleTest, PauseFreezesMovement) {
 	}
 
 	const auto* location = world->getComponent<Location>(entity);
-	EXPECT_FLOAT_EQ(ecs::playFrameMeters(location->point).x, 0.0F) << "Paused colonist must not move";
-	EXPECT_FLOAT_EQ(ecs::playFrameMeters(location->point).y, 0.0F);
+	EXPECT_FLOAT_EQ(world::offset(kLanding, location->point).x, 0.0F) << "Paused colonist must not move";
+	EXPECT_FLOAT_EQ(world::offset(kLanding, location->point).y, 0.0F);
 	EXPECT_TRUE(world->getComponent<MovementTarget>(entity)->active) << "Still en route, just frozen";
 }
 
@@ -104,7 +107,7 @@ TEST_F(MovementTimeScaleTest, WalkingKeepsItsOnScreenPaceWhateverTheClockRate) {
 		 for (int i = 0; i < kTicksPerRealSecond; ++i) {
 			 world->update(kDt);
 		 }
-		 return ecs::playFrameMeters(world->getComponent<ecs::Location>(mover)->point).x;
+		 return world::offset(kLanding, world->getComponent<ecs::Location>(mover)->point).x;
 	};
 	const double clockBefore = timeSystem->simulationSeconds();
 	EXPECT_NEAR(walkedInOneRealSecond(GameSpeed::Normal), 2.0F, 1e-3F);
@@ -137,7 +140,7 @@ TEST_F(MovementTimeScaleTest, FastForwardStillArrivesWithoutOvershoot) {
 	ASSERT_GT(ticks, 0) << "10x movement must still arrive, not ping-pong around the goal";
 
 	const auto* location = world->getComponent<Location>(entity);
-	EXPECT_LT(glm::distance(ecs::playFrameMeters(location->point), kTarget), 0.1F) << "Stops on the target, not short or past it";
+	EXPECT_LT(glm::distance(world::offset(kLanding, location->point), kTarget), 0.1F) << "Stops on the target, not short or past it";
 }
 
 // The in-game path: MovementSystem follows a NavPath's waypoints (the direct-movement branch above is
@@ -150,7 +153,7 @@ TEST_F(MovementTimeScaleTest, FastForwardFollowsNavPathAndArrives) {
 	auto			entity = createMover({0.0F, 0.0F}, goal);
 
 	NavPath path;
-	path.waypoints = test::playFramePointsOf({{3.0F, 0.0F}, {3.0F, 3.0F}, goal}); // right, down, right -- two corners to round
+	path.waypoints = test::pointsFromLanding({{3.0F, 0.0F}, {3.0F, 3.0F}, goal}); // right, down, right -- two corners to round
 	path.valid	   = true;
 	world->addComponent<NavPath>(entity, path);
 
@@ -158,7 +161,7 @@ TEST_F(MovementTimeScaleTest, FastForwardFollowsNavPathAndArrives) {
 	ASSERT_GT(ticks, 0) << "10x NavPath movement must advance through the waypoints and arrive";
 
 	const auto* location = world->getComponent<Location>(entity);
-	EXPECT_LT(glm::distance(ecs::playFrameMeters(location->point), goal), 0.1F) << "stops on the final waypoint";
+	EXPECT_LT(glm::distance(world::offset(kLanding, location->point), goal), 0.1F) << "stops on the final waypoint";
 	EXPECT_TRUE(world->getComponent<NavPath>(entity)->done()) << "the path is fully consumed";
 }
 
@@ -173,22 +176,22 @@ TEST_F(MovementTimeScaleTest, DenseCornersAreWalkedWithoutSteppingBack) {
 	auto			entity = createMover({0.0F, 0.0F}, goal);
 	NavPath			path;
 	for (int i = 1; i <= 10; ++i) {
-		path.waypoints.push_back(playFramePoint(glm::vec2{0.5F + 0.05F * static_cast<float>(i), i % 2 == 0 ? 0.0F : 0.01F}));
+		path.waypoints.push_back(kLanding + glm::vec2{0.5F + 0.05F * static_cast<float>(i), i % 2 == 0 ? 0.0F : 0.01F});
 	}
-	path.waypoints.push_back(playFramePoint(goal));
+	path.waypoints.push_back(kLanding + goal);
 	path.valid = true;
 	world->addComponent<NavPath>(entity, path);
 
 	const auto* location = world->getComponent<Location>(entity);
-	glm::vec2 last = ecs::playFrameMeters(location->point);
+	glm::vec2 last = world::offset(kLanding, location->point);
 	const float stride = 2.0F * kLongDt;
 	for (int i = 0; i < 12; ++i) {
 		world->update(kLongDt);
-		ASSERT_GE(ecs::playFrameMeters(location->point).x, last.x) << "tick " << i << ": stepped back";
-		EXPECT_NEAR(glm::distance(ecs::playFrameMeters(location->point), last), stride, 0.05F * stride) << "tick " << i;
-		last = ecs::playFrameMeters(location->point);
+		ASSERT_GE(world::offset(kLanding, location->point).x, last.x) << "tick " << i << ": stepped back";
+		EXPECT_NEAR(glm::distance(world::offset(kLanding, location->point), last), stride, 0.05F * stride) << "tick " << i;
+		last = world::offset(kLanding, location->point);
 	}
-	EXPECT_GT(ecs::playFrameMeters(location->point).x, 1.1F) << "through the corners at full speed";
+	EXPECT_GT(world::offset(kLanding, location->point).x, 1.1F) << "through the corners at full speed";
 }
 
 // At 10x the stride is a metre a tick: it runs through dense corners and stops on the goal, never
@@ -199,20 +202,20 @@ TEST_F(MovementTimeScaleTest, FastForwardThroughDenseCornersStopsOnTheGoal) {
 	auto			entity = createMover({0.0F, 0.0F}, goal);
 	NavPath			path;
 	for (int i = 1; i <= 10; ++i) {
-		path.waypoints.push_back(playFramePoint(glm::vec2{0.5F + 0.05F * static_cast<float>(i), i % 2 == 0 ? 0.0F : 0.01F}));
+		path.waypoints.push_back(kLanding + glm::vec2{0.5F + 0.05F * static_cast<float>(i), i % 2 == 0 ? 0.0F : 0.01F});
 	}
-	path.waypoints.push_back(playFramePoint(goal));
+	path.waypoints.push_back(kLanding + goal);
 	path.valid = true;
 	world->addComponent<NavPath>(entity, path);
 
 	const auto* location = world->getComponent<Location>(entity);
-	float last = ecs::playFrameMeters(location->point).x;
+	float last = world::offset(kLanding, location->point).x;
 	const int	ticks = [&] {
 		  for (int i = 1; i <= 100; ++i) {
 			  world->update(kDt);
-			  EXPECT_GE(ecs::playFrameMeters(location->point).x, last) << "tick " << i;
-			  EXPECT_LE(ecs::playFrameMeters(location->point).x, goal.x + 1e-4F) << "tick " << i << ": past the goal";
-			  last = ecs::playFrameMeters(location->point).x;
+			  EXPECT_GE(world::offset(kLanding, location->point).x, last) << "tick " << i;
+			  EXPECT_LE(world::offset(kLanding, location->point).x, goal.x + 1e-4F) << "tick " << i << ": past the goal";
+			  last = world::offset(kLanding, location->point).x;
 			  if (!world->getComponent<MovementTarget>(entity)->active) {
 				  return i;
 			  }
@@ -220,7 +223,7 @@ TEST_F(MovementTimeScaleTest, FastForwardThroughDenseCornersStopsOnTheGoal) {
 		  return -1;
 	}();
 	EXPECT_GT(ticks, 0) << "arrives";
-	EXPECT_LT(glm::distance(ecs::playFrameMeters(location->point), goal), 0.1F);
+	EXPECT_LT(glm::distance(world::offset(kLanding, location->point), goal), 0.1F);
 }
 
 // Paused, a mover on a route doesn't move, and still faces where it is going.
@@ -228,14 +231,14 @@ TEST_F(MovementTimeScaleTest, PausedRouteHoldsStill) {
 	timeSystem->setSpeed(GameSpeed::Paused);
 	auto	entity = createMover({0.0F, 0.0F}, {0.0F, 5.0F});
 	NavPath path;
-	path.waypoints = test::playFramePointsOf({{0.0F, 5.0F}});
+	path.waypoints = test::pointsFromLanding({{0.0F, 5.0F}});
 	path.valid	   = true;
 	world->addComponent<NavPath>(entity, path);
 	world->addComponent<FacingDirection>(entity, FacingDirection{});
 	for (int i = 0; i < 10; ++i) {
 		world->update(kDt);
 	}
-	EXPECT_EQ(ecs::playFrameMeters(world->getComponent<ecs::Location>(entity)->point), glm::vec2(0.0F, 0.0F));
+	EXPECT_EQ(world::offset(kLanding, world->getComponent<ecs::Location>(entity)->point), glm::vec2(0.0F, 0.0F));
 	EXPECT_EQ(world->getComponent<FacingDirection>(entity)->direction, CardinalDirection::Down);
 	EXPECT_TRUE(world->getComponent<MovementTarget>(entity)->active);
 }
@@ -275,17 +278,17 @@ TEST_F(MovementTimeScaleTest, SingleWaypointIsWalkedStraight) {
 		const glm::vec2 goal = kTarget + glm::vec2{0.0F, y};
 		auto			entity = createMover({0.0F, y}, goal);
 		NavPath			path;
-		path.waypoints = test::playFramePointsOf({goal});
+		path.waypoints = test::pointsFromLanding({goal});
 		path.valid	   = true;
 		world->addComponent<NavPath>(entity, path);
 
 		const auto* location = world->getComponent<Location>(entity);
 		world->update(kDt);
-		EXPECT_NEAR(ecs::playFrameMeters(location->point).x, firstStepMeters, 1e-5F) << "at y " << y;
-		EXPECT_FLOAT_EQ(ecs::playFrameMeters(location->point).y, y);
+		EXPECT_NEAR(world::offset(kLanding, location->point).x, firstStepMeters, 1e-5F) << "at y " << y;
+		EXPECT_FLOAT_EQ(world::offset(kLanding, location->point).y, y);
 		const int ticks = runToArrival(entity, kDt, 1000);
 		EXPECT_GT(ticks, 0) << "at y " << y;
-		EXPECT_LT(glm::distance(ecs::playFrameMeters(location->point), goal), 0.1F) << "at y " << y;
+		EXPECT_LT(glm::distance(world::offset(kLanding, location->point), goal), 0.1F) << "at y " << y;
 		return ticks + 1;
 	};
 	const int bareTicks = walkTicks(kBareY, 2.0F * kDt);
@@ -327,7 +330,7 @@ TEST_F(MovementTimeScaleTest, TerrainSetsThePaceAndABuiltFloorWinsOverIt) {
 	// One desert chunk: sand with a few rock outcrops.
 	world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{.biome = world::Biome::HotDesert}));
 	chunks.setLoadRadius(0);
-	chunks.update(ecs::playFramePoint(glm::vec2(256.0F, 256.0F)));
+	chunks.update(fromLanding(256.0F, 256.0F));
 	chunks.finishPendingGeneration();
 	const world::Chunk* chunk = chunks.getChunk({world::Sheet::Main, 0, 0});
 	ASSERT_NE(chunk, nullptr);
@@ -339,7 +342,7 @@ TEST_F(MovementTimeScaleTest, TerrainSetsThePaceAndABuiltFloorWinsOverIt) {
 	constexpr float kStartX = 20.5F;
 	const auto		sandAlong = [&](float y) {
 		 for (float x = kStartX - 1.0F; x <= kStartX + kTarget.x + 1.0F; x += 0.5F) {
-			 if (world::drawnSurfaceAt(*chunk, playFramePoint(glm::vec2{x, y})) != world::Surface::Sand) {
+			 if (world::drawnSurfaceAt(*chunk, kLanding + glm::vec2{x, y}) != world::Surface::Sand) {
 				 return false;
 			 }
 		 }
@@ -356,20 +359,20 @@ TEST_F(MovementTimeScaleTest, TerrainSetsThePaceAndABuiltFloorWinsOverIt) {
 		const glm::vec2 goal = start + kTarget;
 		auto			entity = createMover(start, goal);
 		NavPath			path;
-		path.waypoints = test::playFramePointsOf({goal});
+		path.waypoints = test::pointsFromLanding({goal});
 		path.valid	   = true;
 		world->addComponent<NavPath>(entity, path);
 
 		const auto* location = world->getComponent<Location>(entity);
 		world->update(kDt);
-		EXPECT_NEAR(ecs::playFrameMeters(location->point).x, start.x + firstStepMeters, 1e-4F) << "from " << start.x << ", " << start.y;
+		EXPECT_NEAR(world::offset(kLanding, location->point).x, start.x + firstStepMeters, 1e-4F) << "from " << start.x << ", " << start.y;
 		const int ticks = runToArrival(entity, kDt, 1000);
 		EXPECT_GT(ticks, 0) << "from " << start.x << ", " << start.y;
 		return ticks + 1;
 	};
 
 	const glm::vec2 sandStart{kStartX, sandY};
-	EXPECT_FLOAT_EQ(movement.groundSpeedScale(playFramePoint(sandStart)), kSandModifier);
+	EXPECT_FLOAT_EQ(movement.groundSpeedScale(kLanding + sandStart), kSandModifier);
 	movement.setTerrainSpeeds(nullptr);
 	const int unscaledTicks = walkTicks(sandStart, 2.0F * kDt);
 	movement.setTerrainSpeeds(&terrain);
@@ -390,9 +393,9 @@ TEST_F(MovementTimeScaleTest, TerrainSetsThePaceAndABuiltFloorWinsOverIt) {
 	ASSERT_TRUE(floors.setState(woodFloor.id, construction::FoundationState::Built));
 	ASSERT_TRUE(floors.setState(plainFloor.id, construction::FoundationState::Built));
 	movement.setConstructionWorld(&floors);
-	EXPECT_FLOAT_EQ(movement.groundSpeedScale(playFramePoint(sandStart)), 1.15F) << "a Wood floor wins over the sand under it";
+	EXPECT_FLOAT_EQ(movement.groundSpeedScale(kLanding + sandStart), 1.15F) << "a Wood floor wins over the sand under it";
 	const glm::vec2 plainStart{kStartX, sandY + 4.0F};
-	EXPECT_FLOAT_EQ(movement.groundSpeedScale(playFramePoint(plainStart)), 1.0F) << "a floor of modifier 1 still wins over sand";
+	EXPECT_FLOAT_EQ(movement.groundSpeedScale(kLanding + plainStart), 1.0F) << "a floor of modifier 1 still wins over sand";
 	EXPECT_EQ(walkTicks(plainStart, 2.0F * kDt), unscaledTicks);
 
 	movement.setConstructionWorld(nullptr);

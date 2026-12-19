@@ -1,5 +1,4 @@
 #include "GoalTaskRegistry.h"
-#include "EntityPosition.h"
 
 #include "StoreOrDrop.h"
 #include "World.h"
@@ -9,6 +8,7 @@
 #include "components/StructureBlueprint.h"
 #include "components/WorkQueue.h"
 
+#include "nav/NavCoords.h"
 #include "nav/NavInputBuilder.h"
 #include <assets/AssetRegistry.h>
 #include <assets/RecipeRegistry.h>
@@ -211,11 +211,11 @@ namespace ecs {
 					footprint.emplace_back(meters.x, meters.y);
 				}
 			}
-			// The outline is in play-frame millimetres, as placed things are until they hold points.
+			// The outline is in nav's sheet millimetres.
 			std::vector<glm::vec2> body;
 			body.reserve(outline.size());
 			for (const geometry::Vec2i64& corner : outline) {
-				const auto meters = geometry::dequantize(frame.millimeters(playFramePoint(corner)));
+				const auto meters = geometry::dequantize(frame.millimeters(nav::sheetPoint(at.sheet(), corner)));
 				body.emplace_back(meters.x, meters.y);
 			}
 			if (construction::ringsMeet(body, footprint)) {

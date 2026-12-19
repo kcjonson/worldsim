@@ -216,7 +216,7 @@ namespace ecs {
 		if (packaged != nullptr) {
 			PackagedThing lift;
 			lift.packagedEntityId = static_cast<uint64_t>(target.entity());
-			lift.targetPosition = packaged->targetPosition.has_value() ? playFramePoint(*packaged->targetPosition) : target.position;
+			lift.targetPosition = packaged->targetPosition.value_or(target.position);
 			started.rowTarget =lift;
 			return DoStart::Started;
 		}
@@ -301,7 +301,7 @@ namespace ecs {
 				return DoStart::Ended;
 			}
 			if (step.amount == assets::StepAmount::Meal || step.amount == assets::StepAmount::Full) {
-				makeRoomToEat(*world, actor.inventory, task, item, quantity, playFrameMeters(actor.position), m_onDropResource);
+				makeRoomToEat(*world, actor.inventory, task, item, quantity, actor.position, m_onDropResource);
 			}
 			TakeSource withdraw;
 			withdraw.itemDefName = item;
@@ -347,7 +347,7 @@ namespace ecs {
 					task,
 					harvestable.yieldDefName,
 					std::max(target.claimQuantity, 1U),
-					playFrameMeters(actor.position),
+					actor.position,
 					m_onDropResource
 				);
 			}
@@ -379,7 +379,7 @@ namespace ecs {
 				return DoStart::Ended;
 			}
 			if (step.amount == assets::StepAmount::Meal || step.amount == assets::StepAmount::Full) {
-				makeRoomToEat(*world, actor.inventory, task, def->defName, quantity, playFrameMeters(actor.position), m_onDropResource);
+				makeRoomToEat(*world, actor.inventory, task, def->defName, quantity, actor.position, m_onDropResource);
 			}
 			collection.itemDefName = def->defName;
 			collection.quantity = quantity;

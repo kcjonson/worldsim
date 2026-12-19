@@ -30,8 +30,6 @@ namespace ecs {
 		[[nodiscard]] std::optional<Point> nearest() const { return count > 0 ? std::optional<Point>(points[0]) : std::nullopt; }
 	};
 
-	// In play-frame metres, until world coordinates step 16 deletes them.
-	using StandPoints = BasicStandPoints<glm::vec2>;
 	using WorldStandPoints = BasicStandPoints<world::WorldPoint>;
 
 } // namespace ecs

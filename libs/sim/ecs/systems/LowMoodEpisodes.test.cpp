@@ -60,6 +60,10 @@
 #include <utility>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
+#include <ecs/LandingPoints.test.h>
+
+using ecs::test::fromLanding;
+using ecs::test::kLanding;
 
 namespace ecs::test {
 
@@ -293,10 +297,10 @@ namespace ecs::test {
 		/// A colony member of the creature Moody at `mood`, which nothing changes (no MoodSystem runs).
 		EntityID colonist(float mood, glm::vec2 at = {0.0F, 0.0F}) {
 			const EntityID entity = world->createEntity();
-			ecs::setPosition(*world, entity, ecs::playFramePoint(at));
+			ecs::setPosition(*world, entity, kLanding + at);
 			world->addComponent<AgentRadius>(entity, AgentRadius{});
 			world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-			world->addComponent<MovementTarget>(entity, MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
+			world->addComponent<MovementTarget>(entity, MovementTarget{fromLanding(0.0F, 0.0F), 2.0F, false});
 			world->addComponent<NeedsComponent>(entity, testing::shippedNeeds());
 			world->addComponent<Memory>(entity, Memory{});
 			world->addComponent<Inventory>(entity, Inventory::createForColonist());
@@ -379,10 +383,10 @@ namespace ecs::test {
 			const uint32_t bushDefinition = assets::AssetRegistry::Get().getDefNameId("Test_BerryBush");
 			for (const EntityID entity : knownBy) {
 				world->getComponent<Memory>(entity)->rememberWorldEntity(
-					ecs::playFramePoint(at), bushDefinition, static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Harvestable))
+					kLanding + at, bushDefinition, static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Harvestable))
 				);
 			}
-			return placeKey(ecs::playFramePoint(at), bushDefinition);
+			return placeKey(kLanding + at, bushDefinition);
 		}
 
 		/// A storage container at `at` holding `berries`, which the colony knows through each of `knownBy`.
@@ -392,14 +396,14 @@ namespace ecs::test {
 				assets::AssetRegistry::Get().registerSyntheticDefinition("Test_LowMoodStorage", storageBit);
 			}
 			const EntityID store = world->createEntity();
-			ecs::setPosition(*world, store, ecs::playFramePoint(at));
+			ecs::setPosition(*world, store, kLanding + at);
 			world->addComponent<Appearance>(store, Appearance{"Test_LowMoodStorage"});
 			world->addComponent<Inventory>(store, Inventory::createForStorage());
 			world->addComponent<StorageConfiguration>(store, StorageConfiguration{});
 			world->getComponent<Inventory>(store)->addItem("Berry", berries);
 			const uint32_t storeDefinition = assets::AssetRegistry::Get().getDefNameId("Test_LowMoodStorage");
 			for (const EntityID entity : knownBy) {
-				world->getComponent<Memory>(entity)->rememberWorldEntity(ecs::playFramePoint(at), storeDefinition, storageBit);
+				world->getComponent<Memory>(entity)->rememberWorldEntity(kLanding + at, storeDefinition, storageBit);
 			}
 			return store;
 		}
@@ -430,8 +434,8 @@ namespace ecs::test {
 		[[nodiscard]] ChainTarget placeAt(glm::vec2 at) const {
 			ChainTarget place;
 			place.identity = PointPlace{};
-			place.position = ecs::playFramePoint(at);
-			place.goal = ecs::playFramePoint(at);
+			place.position = kLanding + at;
+			place.goal = kLanding + at;
 			return place;
 		}
 
@@ -441,7 +445,7 @@ namespace ecs::test {
 			world->addComponent<Colonist>(entity, Colonist{.name = name});
 			world->getComponent<Appearance>(entity)->defName = std::string(kHumanDefinition);
 			const uint32_t human = assets::AssetRegistry::Get().getDefNameId(std::string(kHumanDefinition));
-			world->getComponent<Memory>(knownBy)->rememberDynamicEntity(entity, human, ecs::playFramePoint(at), time->simulationSeconds());
+			world->getComponent<Memory>(knownBy)->rememberDynamicEntity(entity, human, kLanding + at, time->simulationSeconds());
 			return entity;
 		}
 
@@ -799,7 +803,7 @@ namespace ecs::test {
 				world->update(0.6F);
 				Task& task = *world->getComponent<Task>(low);
 				if (running(low, "common/wander")) {
-					result.wanders.push_back(ecs::playFrameMeters(task.targetPosition));
+					result.wanders.push_back(world::offset(kLanding, task.targetPosition));
 					task.state = TaskState::Arrived;
 				}
 			}
@@ -925,7 +929,7 @@ namespace ecs::test {
 		decisions.setControlTakenCallback([&taken](EntityID colonist) { taken.push_back(colonist); });
 		world->update(0.016F);
 		ASSERT_EQ(decisions.enterControl(driven), AIDecisionSystem::OrderRefusal::None);
-		ASSERT_TRUE(decisions.issuePlayerMoveOrder(driven, {5.0F, 0.0F}).has_value());
+		ASSERT_TRUE(decisions.issuePlayerMoveOrder(driven, fromLanding(5.0F, 0.0F)).has_value());
 		lookNow(driven);
 		lookNow(leaving);
 		world->update(0.016F);
@@ -1078,7 +1082,7 @@ namespace ecs::test {
 		const uint32_t berry = assets::AssetRegistry::Get().getDefNameId("Berry");
 		const auto edible = static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Edible));
 		for (int at = 1; at <= 3; ++at) {
-			world->getComponent<Memory>(knowing)->rememberWorldEntity(ecs::playFramePoint(glm::vec2{static_cast<float>(at), 2.0F}), berry, edible);
+			world->getComponent<Memory>(knowing)->rememberWorldEntity(kLanding + glm::vec2{static_cast<float>(at), 2.0F}, berry, edible);
 		}
 		world->update(0.016F);
 		hours(100);
@@ -1113,7 +1117,7 @@ namespace ecs::test {
 			const std::size_t before = thoughtsOf(low, "test_sighed");
 			for (int hour = 0; hour < count; ++hour) {
 				time->skipTime(60.0 * kSimulationSecondsPerGameMinute);
-				world->getComponent<Memory>(low)->rememberDynamicEntity(peer, human, ecs::playFramePoint(at), time->simulationSeconds());
+				world->getComponent<Memory>(low)->rememberDynamicEntity(peer, human, kLanding + at, time->simulationSeconds());
 				lookNow(low);
 				world->update(0.016F);
 			}
@@ -1164,7 +1168,7 @@ namespace ecs::test {
 		const EntityID low = colonist(0.0F);
 		const glm::vec2 berryAt{30.0F, 0.0F};
 		world->getComponent<Memory>(low)->rememberWorldEntity(
-			ecs::playFramePoint(berryAt), assets::AssetRegistry::Get().getDefNameId("Berry"), static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Edible))
+			kLanding + berryAt, assets::AssetRegistry::Get().getDefNameId("Berry"), static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Edible))
 		);
 		world->update(0.016F);
 		lookNow(low);
@@ -1181,7 +1185,7 @@ namespace ecs::test {
 		ASSERT_NE(world->getComponent<LowMoodEpisode>(low), nullptr) << "50 game minutes napping and walking";
 		EXPECT_FALSE(world->getComponent<LowMoodEpisode>(low)->actStartedAt.has_value());
 
-		ecs::setPosition(*world, low, ecs::playFramePoint(berryAt));
+		ecs::setPosition(*world, low, kLanding + berryAt);
 		world->getComponent<Task>(low)->state = TaskState::Arrived;
 		world->update(0.016F);
 		ASSERT_TRUE(testing::isPerforming(*world->getComponent<Action>(low), "brood"));
@@ -1207,7 +1211,7 @@ namespace ecs::test {
 		const glm::vec2 berryAt{30.0F, 0.0F};
 		for (const EntityID entity : {wandering, stopped}) {
 			world->getComponent<Memory>(entity)->rememberWorldEntity(
-				ecs::playFramePoint(berryAt), assets::AssetRegistry::Get().getDefNameId("Berry"), static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Edible))
+				kLanding + berryAt, assets::AssetRegistry::Get().getDefNameId("Berry"), static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Edible))
 			);
 		}
 		world->update(0.016F);
@@ -1245,7 +1249,7 @@ namespace ecs::test {
 		const EntityID low = colonist(0.0F);
 		const glm::vec2 berryAt{30.0F, 0.0F};
 		world->getComponent<Memory>(low)->rememberWorldEntity(
-			ecs::playFramePoint(berryAt), assets::AssetRegistry::Get().getDefNameId("Berry"), static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Edible))
+			kLanding + berryAt, assets::AssetRegistry::Get().getDefNameId("Berry"), static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Edible))
 		);
 		for (Need& need : world->getComponent<NeedsComponent>(low)->all()) {
 			need.value = 100.0F;
@@ -1260,7 +1264,7 @@ namespace ecs::test {
 			world->update(0.6F);
 		}
 		ASSERT_NE(world->getComponent<LowMoodEpisode>(low), nullptr) << "urgent on the walk, and not asked";
-		ecs::setPosition(*world, low, ecs::playFramePoint(berryAt));
+		ecs::setPosition(*world, low, kLanding + berryAt);
 		world->getComponent<Task>(low)->state = TaskState::Arrived;
 		world->update(0.016F);
 		ASSERT_TRUE(world->getComponent<LowMoodEpisode>(low)->actStartedAt.has_value());
@@ -1367,19 +1371,19 @@ namespace ecs::test {
 		const EntityID low = colonist(0.0F);
 		const uint32_t berry = assets::AssetRegistry::Get().getDefNameId("Berry");
 		world->getComponent<Memory>(low)->rememberWorldEntity(
-			ecs::playFramePoint(glm::vec2{2.0F, 0.0F}), berry, static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Edible))
+			fromLanding(2.0F, 0.0F), berry, static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Edible))
 		);
 		const uint16_t storageBit = static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Storage));
 		assets::AssetRegistry::Get().registerSyntheticDefinition("Test_LowMoodStorage", storageBit);
 		const glm::vec2 shelfAt{5.0F, 5.0F};
 		const EntityID	shelf = world->createEntity();
-		ecs::setPosition(*world, shelf, ecs::playFramePoint(shelfAt));
+		ecs::setPosition(*world, shelf, kLanding + shelfAt);
 		world->addComponent<Appearance>(shelf, Appearance{"Test_LowMoodStorage"});
 		world->addComponent<Inventory>(shelf, Inventory::createForStorage());
 		world->addComponent<StorageConfiguration>(shelf, StorageConfiguration{});
 		world->getComponent<Inventory>(shelf)->addItem("Berry", 5);
 		const uint32_t shelfDefinition = assets::AssetRegistry::Get().getDefNameId("Test_LowMoodStorage");
-		world->getComponent<Memory>(low)->rememberWorldEntity(ecs::playFramePoint(shelfAt), shelfDefinition, storageBit);
+		world->getComponent<Memory>(low)->rememberWorldEntity(kLanding + shelfAt, shelfDefinition, storageBit);
 		world->update(0.016F);
 		hours(40);
 		EXPECT_GE(thoughtsOf(low, "test_sighed"), 34U) << "five berries in store: 10 x 100 against 30";
@@ -1503,8 +1507,8 @@ namespace ecs::test {
 		world->update(0.016F);
 		ChainTarget target;
 		target.identity = bush;
-		target.position = ecs::playFramePoint(bushAt);
-		target.goal = ecs::playFramePoint(bushAt);
+		target.position = kLanding + bushAt;
+		target.goal = kLanding + bushAt;
 		target.defNameId = assets::AssetRegistry::Get().getDefNameId("Test_BerryBush");
 		target.claimKind = assets::ClaimKind::Use;
 		target.claimTarget = ClaimTarget::worldKey(bush);
@@ -1554,7 +1558,7 @@ namespace ecs::test {
 			world->update(0.05F);
 			working = world->getComponent<Task>(hungry)->state == TaskState::Arrived && world->getComponent<Action>(hungry)->isActive();
 		}
-		ASSERT_TRUE(working) << "he walked there and began " << ecs::playFrameMeters(world->getComponent<ecs::Location>(hungry)->point).x << " state "
+		ASSERT_TRUE(working) << "he walked there and began " << world::offset(kLanding, world->getComponent<ecs::Location>(hungry)->point).x << " state "
 							 << static_cast<int>(world->getComponent<Task>(hungry)->state) << " "
 							 << world->getComponent<MovementTarget>(hungry)->active << " " << world->getComponent<Task>(hungry)->reason;
 
@@ -1604,7 +1608,7 @@ namespace ecs::test {
 		const glm::vec2 pileAt{20.0F, 0.0F};
 		for (const EntityID entity : {hungry, low}) {
 			world->getComponent<Memory>(entity)->rememberWorldEntity(
-				ecs::playFramePoint(pileAt), berry,
+				kLanding + pileAt, berry,
 				static_cast<uint16_t>(
 					(1U << static_cast<unsigned>(assets::CapabilityType::Carryable)) | (1U << static_cast<unsigned>(assets::CapabilityType::Edible))
 				)
@@ -1619,7 +1623,7 @@ namespace ecs::test {
 		ASSERT_TRUE(running(low, "test/brood_by_pile"));
 		EXPECT_EQ(world->getComponent<Task>(hungry)->bumpedBy, kInvalidEntity);
 		EXPECT_TRUE(running(hungry, "human/fetch_food"));
-		const ClaimTarget pile = ClaimTarget::worldKey(placeKey(ecs::playFramePoint(pileAt), berry));
+		const ClaimTarget pile = ClaimTarget::worldKey(placeKey(kLanding + pileAt, berry));
 		EXPECT_EQ(world->getSystem<AIDecisionSystem>().claimIndex().sourceClaimed(pile, berry, {}), 3U)
 			<< "both hold their share: his meal of two, from 40 to 95, and the brooder's one";
 		world.reset();
@@ -1672,7 +1676,7 @@ namespace ecs::test {
 		world->update(0.016F);
 		ASSERT_TRUE(running(hungry, "human/fetch_food"));
 		const uint64_t walkedFor = world->getComponent<Task>(hungry)->instanceId;
-		ecs::setPosition(*world, hungry, ecs::playFramePoint(bushAt));
+		ecs::setPosition(*world, hungry, kLanding + bushAt);
 		world->getComponent<Task>(hungry)->state = TaskState::Arrived;
 
 		lookNow(low);
@@ -1709,7 +1713,7 @@ namespace ecs::test {
 		ASSERT_NE(world->getComponent<LowMoodEpisode>(eating), nullptr) << "picked, held off by the meal";
 		// He reaches the bush and begins gathering, and a hungry colonist, whom idle gathering only holds food against,
 		// follows.
-		ecs::setPosition(*world, working, ecs::playFramePoint(bushAt));
+		ecs::setPosition(*world, working, kLanding + bushAt);
 		world->getComponent<Task>(working)->state = TaskState::Arrived;
 		world->update(0.016F);
 		ASSERT_TRUE(world->getComponent<Action>(working)->isActive());
@@ -1784,7 +1788,7 @@ namespace ecs::test {
 
 		// He stands at the store, still walking, when the episode bumps him; the chain runner then has him arrive and
 		// begin the withdraw, an action that cannot be interrupted.
-		ecs::setPosition(*world, hungry, ecs::playFramePoint(storeAt));
+		ecs::setPosition(*world, hungry, kLanding + storeAt);
 		lookNow(low);
 		world->update(0.016F);
 		ASSERT_EQ(world->getComponent<Task>(hungry)->bumpedBy, low);
@@ -1940,7 +1944,7 @@ namespace ecs::test {
 		world->addComponent<Colonist>(rin, Colonist{.name = "Rin"});
 		world->getComponent<Appearance>(rin)->defName = std::string(kHumanDefinition);
 		const uint32_t human = assets::AssetRegistry::Get().getDefNameId(std::string(kHumanDefinition));
-		world->getComponent<Memory>(low)->rememberDynamicEntity(rin, human, ecs::playFramePoint(glm::vec2{6.0F, 0.0F}), time->simulationSeconds());
+		world->getComponent<Memory>(low)->rememberDynamicEntity(rin, human, fromLanding(6.0F, 0.0F), time->simulationSeconds());
 		world->update(0.016F);
 		ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(low, "test/glare", rin), AIDecisionSystem::EpisodeRefusal::None);
 		world->update(0.016F);
@@ -2056,9 +2060,9 @@ namespace ecs::test {
 				// unseen, and Tom, beside him, is seen.
 				if (episode.landed + 1 == rinsBursts && episode.runActed && !turned) {
 					turned = true;
-					ecs::setPosition(*world, rin, ecs::playFramePoint(glm::vec2{100.0F, 0.0F}));
+					ecs::setPosition(*world, rin, fromLanding(100.0F, 0.0F));
 					const uint32_t human = assets::AssetRegistry::Get().getDefNameId(std::string(kHumanDefinition));
-					world->getComponent<Memory>(low)->rememberDynamicEntity(tom, human, ecs::playFramePoint(glm::vec2{-0.5F, 0.0F}), time->simulationSeconds());
+					world->getComponent<Memory>(low)->rememberDynamicEntity(tom, human, fromLanding(-0.5F, 0.0F), time->simulationSeconds());
 				}
 			});
 			EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr);
@@ -2094,9 +2098,9 @@ namespace ecs::test {
 			if (episode == nullptr) {
 				break;
 			}
-			const bool arrives = episode->landed == 1 && ecs::playFrameMeters(world->getComponent<ecs::Location>(late)->point).x > 100.0F;
+			const bool arrives = episode->landed == 1 && world::offset(kLanding, world->getComponent<ecs::Location>(late)->point).x > 100.0F;
 			if (arrives) {
-				ecs::setPosition(*world, late, ecs::playFramePoint(glm::vec2{-3.0F, 0.0F}));
+				ecs::setPosition(*world, late, fromLanding(-3.0F, 0.0F));
 			}
 			if (episode->landed == 3) {
 				EXPECT_EQ(episode->heardBy(rin), 3U);
@@ -2278,7 +2282,7 @@ namespace ecs::test {
 		ranUntil(
 			R"(<go to="target"><ends on="target_asleep"/></go><do action="rant"/><think thought="test_ranted_at" to="target"/>)",
 			[&](EntityID, EntityID rin) {
-				const ChainTarget whereSheStands = placeAt(ecs::playFrameMeters(world->getComponent<ecs::Location>(rin)->point));
+				const ChainTarget whereSheStands = placeAt(world::offset(kLanding, world->getComponent<ecs::Location>(rin)->point));
 				EXPECT_EQ(
 					world->getSystem<AIDecisionSystem>().issueOrder(rin, loaded.library.findOrder("doze_here"), whereSheStands), AIDecisionSystem::OrderRefusal::None
 				);
@@ -2318,12 +2322,12 @@ namespace ecs::test {
 			landed = episode.landed;
 			if (episode.landed == 1 && !moved) {
 				moved = true;
-				ecs::setPosition(*world, rin, ecs::playFramePoint(walkedTo));
+				ecs::setPosition(*world, rin, kLanding + walkedTo);
 			}
 			const Task& task = *world->getComponent<Task>(low);
 			if (moved && episode.landed == 2 && task.state == TaskState::Moving) {
-				followed = followed || glm::distance(ecs::playFrameMeters(task.targetPosition), walkedTo) < 1.5F;
-				ecs::setPosition(*world, low, ecs::playFramePoint(walkedTo - glm::vec2{0.9F, 0.0F}));
+				followed = followed || glm::distance(world::offset(kLanding, task.targetPosition), walkedTo) < 1.5F;
+				ecs::setPosition(*world, low, kLanding + (walkedTo - glm::vec2{0.9F, 0.0F}));
 			}
 		});
 		EXPECT_TRUE(followed) << "the walk headed to where she stands";

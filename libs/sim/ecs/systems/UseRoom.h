@@ -10,6 +10,7 @@
 #include "../PlacedItemIndex.h"
 
 #include <nav/MeshComponents.h>
+#include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <glm/vec2.hpp>
@@ -35,25 +36,27 @@ namespace ecs {
 		const PlacedItemIndex&			   items;
 		/// Null takes all ground as seen (the dev verbs, a revealed map).
 		const PlayerVisibilitySystem*	   visibility = nullptr;
-		/// Obstacles the index and the mesh don't hold: a ghost's collider, the walls at placement (rings in metres).
+		/// Obstacles the index and the mesh don't hold: a ghost's collider, the walls at placement (rings in metres in the frame
+		/// the item is judged in).
 		std::vector<std::vector<glm::vec2>> extraObstacles;
 		/// Left out of the obstacles, and the ground under its rings read as open: the item itself, an item being moved.
 		EntityID self = kInvalidEntity;
 		EntityID ignore = kInvalidEntity;
 	};
 
-	/// The use state and standing region of the item whose outlines in the world are `outlines`, at `position` and
-	/// `turnRadians`: its use areas less what no one may stand on, its own collider included, eroded by
+	/// The use state and standing region of the item whose outlines are `outlines` (metres in `frame`), at `position` and
+	/// `turnRadians`, the standing region in `frame` too: its use areas less what no one may stand on, its own collider included, eroded by
 	/// kLargestColonistRadiusMeters. Usable for an item with no use area. Unexplored when there is no room on seen,
 	/// meshed ground but would be with every unseen and unmeshed place taken as open; Blocked otherwise.
-	[[nodiscard]] UseVerdict judgeUse(const UseInputs& inputs, const ItemOutlines& outlines, glm::vec2 position, float turnRadians);
+	[[nodiscard]] UseVerdict
+	judgeUse(const UseInputs& inputs, const ItemOutlines& outlines, const world::Frame& frame, world::WorldPoint position, float turnRadians);
 
-	/// Where a colonist at `from` stands to use an item whose standing region is `region`: the point of the region
+	/// Where a colonist at `from` stands to use an item whose standing region is `region` (in `frame`): the point of the region
 	/// nearest `from` by straight line among its pieces on mesh faces labelled `label` (each piece is one stretch of
 	/// open ground, so in one component), taken NavigationSystem::kStandMarginMeters in from its edge; kNoComponent takes
 	/// any piece. nullopt when no piece has that label.
-	[[nodiscard]] std::optional<glm::vec2>
-	standPointIn(const NavigationSystem& navigation, const assets::StandingRegion& region, glm::vec2 from, geometry::nav::ComponentLabel label);
+	[[nodiscard]] std::optional<world::WorldPoint> standPointIn(const NavigationSystem& navigation, const world::Frame& frame, const assets::StandingRegion& region,
+															  world::WorldPoint from, geometry::nav::ComponentLabel label);
 
 	/// Where a route from `from` (a mover of `radius` on component `his`) to `target` ends when he is joined to it, with
 	/// no route search: for an item used from its use areas (`usedItem`, else null), its stand point in them on his

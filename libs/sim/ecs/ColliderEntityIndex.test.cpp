@@ -10,6 +10,10 @@
 #include <assets/AssetRegistry.h>
 
 #include <gtest/gtest.h>
+#include <ecs/LandingPoints.test.h>
+
+using ecs::test::fromLanding;
+using ecs::test::kLanding;
 
 using namespace ecs;
 using assets::AssetDefinition;
@@ -43,7 +47,7 @@ namespace {
 
 		static EntityID place(World& world, const char* defName, glm::vec2 at) {
 			const EntityID entity = world.createEntity();
-			ecs::setPosition(world, entity, ecs::playFramePoint(at));
+			ecs::setPosition(world, entity, kLanding + at);
 			world.addComponent<Rotation>(entity, Rotation{0.0F});
 			world.addComponent<Appearance>(entity, Appearance{defName});
 			return entity;
@@ -66,16 +70,16 @@ TEST_F(ColliderEntityIndexTest, HoldsEntitiesWithAColliderAndNoMover) {
 	EXPECT_TRUE(changes.removed.empty());
 	EXPECT_EQ(changes.added.front().entity, solid);
 	EXPECT_EQ(changes.added.front().placed.defName, kSolid);
-	EXPECT_EQ(changes.added.front().placed.point, playFramePoint(glm::vec2(3.0F, 4.0F)));
+	EXPECT_EQ(changes.added.front().placed.point, fromLanding(3.0F, 4.0F));
 	EXPECT_EQ(index.size(), 1U);
 	EXPECT_EQ(index.find(mover), nullptr);
 
 	std::vector<const ColliderEntityIndex::Entry*> found;
-	index.queryBox(playFramePoint(glm::vec2{2.0F, 3.0F}), {2.0F, 2.0F}, found);
+	index.queryBox(fromLanding(2.0F, 3.0F), {2.0F, 2.0F}, found);
 	ASSERT_EQ(found.size(), 1U);
 	EXPECT_EQ(found.front()->entity, solid);
 	found.clear();
-	index.queryBox(playFramePoint(glm::vec2{4.0F, 3.0F}), {5.0F, 2.0F}, found);
+	index.queryBox(fromLanding(4.0F, 3.0F), {5.0F, 2.0F}, found);
 	EXPECT_TRUE(found.empty());
 }
 
@@ -92,16 +96,16 @@ TEST_F(ColliderEntityIndexTest, DiffsMovesAndRemovals) {
 	EXPECT_TRUE(changes.added.empty());
 	EXPECT_TRUE(changes.removed.empty());
 
-	ecs::setPosition(world, moved, ecs::playFramePoint(glm::vec2{2.0F, 1.0F}));
+	ecs::setPosition(world, moved, fromLanding(2.0F, 1.0F));
 	world.destroyEntity(destroyed);
 	changes = index.refresh(world, AssetRegistry::Get());
 	ASSERT_EQ(changes.removed.size(), 2U);
 	EXPECT_EQ(changes.removed[0].entity, moved);
-	EXPECT_EQ(changes.removed[0].placed.point, playFramePoint(glm::vec2(1.0F, 1.0F)));
+	EXPECT_EQ(changes.removed[0].placed.point, fromLanding(1.0F, 1.0F));
 	EXPECT_EQ(changes.removed[1].entity, destroyed);
 	ASSERT_EQ(changes.added.size(), 1U);
 	EXPECT_EQ(changes.added[0].entity, moved);
-	EXPECT_EQ(changes.added[0].placed.point, playFramePoint(glm::vec2(2.0F, 1.0F)));
+	EXPECT_EQ(changes.added[0].placed.point, fromLanding(2.0F, 1.0F));
 	EXPECT_EQ(index.size(), 1U);
 }
 

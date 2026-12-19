@@ -58,6 +58,9 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
+#include <ecs/LandingPoints.test.h>
+
+using ecs::test::kLanding;
 
 namespace ecs {
 	namespace {
@@ -113,8 +116,8 @@ namespace ecs {
 
 		// Placement holds play-frame floats: the thing's position there must be its point exactly, or a shift moves it.
 		glm::vec2 exactPlayFrame(world::WorldPoint point) {
-			const glm::vec2 meters = playFrameMeters(point);
-			EXPECT_EQ(playFramePoint(meters), point) << "a placed thing isn't on the float lattice there";
+			const glm::vec2 meters = world::offset(kLanding, point);
+			EXPECT_EQ(kLanding + meters, point) << "a placed thing isn't on the float lattice there";
 			return meters;
 		}
 
@@ -124,8 +127,8 @@ namespace ecs {
 			const world::WorldPoint		  origin = at(0.0, 0.0);
 			const Vec2i64				  originMm = vision::millimetersOf(origin);
 			const auto					  relative = [&](const Vec2i64& mm) { return vision::nearestCopy(mm, originMm) - originMm; };
-			const glm::vec2				  playOrigin = playFrameMeters(origin);
-			const world::ChunkCoordinate  playChunk = world::heldChunkOf(ecs::playFramePoint(playOrigin));
+			const glm::vec2				  playOrigin = world::offset(kLanding, origin);
+			const world::ChunkCoordinate  playChunk = world::heldChunkOf(kLanding + playOrigin);
 
 			assets::AssetRegistry&				registry = assets::AssetRegistry::Get();
 			assets::PlacementExecutor			executor(registry);
@@ -134,7 +137,7 @@ namespace ecs {
 				std::vector<assets::AsyncChunkPlacementResult> results;
 				for (const auto& [defName, where] : {std::pair{kTallBodyDefName, kTallBody}, std::pair{kTrunkDefName, kTrunk}, std::pair{kTargetDefName, kTarget}}) {
 					const glm::vec2				 meters = exactPlayFrame(point(where));
-					const world::ChunkCoordinate coord = world::heldChunkOf(ecs::playFramePoint(meters));
+					const world::ChunkCoordinate coord = world::heldChunkOf(kLanding + meters);
 					auto found = std::ranges::find_if(results, [&](const assets::AsyncChunkPlacementResult& result) { return result.coord == coord; });
 					if (found == results.end()) {
 						results.emplace_back();
@@ -143,7 +146,7 @@ namespace ecs {
 					}
 					assets::PlacedEntity entity;
 					entity.defName = defName;
-					entity.point = playFramePoint(meters);
+					entity.point = kLanding + meters;
 					found->spatialIndex.insert(entity);
 				}
 				for (assets::AsyncChunkPlacementResult& result : results) {
@@ -155,7 +158,7 @@ namespace ecs {
 			world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(7, world::SyntheticMap{}));
 			chunks.setLoadRadius(1);
 			chunks.setUnloadRadius(2);
-			chunks.update(ecs::playFramePoint(glm::vec2(playOrigin.x, playOrigin.y)));
+			chunks.update(kLanding + glm::vec2(playOrigin.x, playOrigin.y));
 			chunks.finishPendingGeneration();
 
 			construction::ConstructionWorld construction;
@@ -312,11 +315,11 @@ namespace ecs {
 		void expectShoreAsStored(world::ChunkCoordinate chunk) {
 			const world::Frame	   frame(chunk);
 			const world::WorldPoint corner = frame.point(Vec2i64{0, 0});
-			const glm::dvec2		cornerPlay = world::offsetExact(world::WorldPoint{}, corner);
-			const worldgen::PondNetwork2D::Pond pond{.cx = cornerPlay.x + 40.0, .cy = cornerPlay.y + 40.0, .radius = 12.0F, .phaseA = 0.0F, .phaseB = 0.0F, .depth = 120};
+			const glm::dvec2		cornerFromLanding = world::offsetExact(kLanding, corner);
+			const worldgen::PondNetwork2D::Pond pond{.cx = cornerFromLanding.x + 40.0, .cy = cornerFromLanding.y + 40.0, .radius = 12.0F, .phaseA = 0.0F, .phaseB = 0.0F, .depth = 120};
 			world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(11U, world::SyntheticMap{.pond = pond}));
 			chunks.setLoadRadius(0);
-			chunks.update(ecs::playFramePoint(glm::vec2(static_cast<float>(pond.cx), static_cast<float>(pond.cy))));
+			chunks.update(corner + glm::dvec2(40.0, 40.0));
 			chunks.finishPendingGeneration();
 			const world::Chunk* generated = chunks.getChunk(vision::chunkOf(corner));
 			ASSERT_TRUE(generated != nullptr && generated->isReady());

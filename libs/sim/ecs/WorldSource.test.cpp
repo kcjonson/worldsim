@@ -20,6 +20,9 @@
 #include <algorithm>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
+#include <ecs/LandingPoints.test.h>
+
+using ecs::test::kLanding;
 
 namespace ecs::test {
 
@@ -45,8 +48,8 @@ namespace ecs::test {
 				registry.registerTestDefinition(std::move(bush));
 
 				assets::AsyncChunkPlacementResult chunk;
-				chunk.coord = world::heldChunkOf(ecs::playFramePoint(glm::vec2(bushAt.x, bushAt.y)));
-				chunk.spatialIndex.insert({kBush, playFramePoint(bushAt)});
+				chunk.coord = world::heldChunkOf(kLanding + glm::vec2(bushAt.x, bushAt.y));
+				chunk.spatialIndex.insert({kBush, kLanding + bushAt});
 				executor.storeChunkResult(std::move(chunk));
 
 				time = &world.registerSystem<TimeSystem>(testPlanetClock());
@@ -55,11 +58,11 @@ namespace ecs::test {
 			void TearDown() override { assets::AssetRegistry::Get().clearDefinitions(); }
 
 			ActionSystem::SourceState cut() {
-				return takeWorldSource(executor, world, pendingRemoval, kBush, playFramePoint(bushAt), ActionSystem::SourceTake::Regrow, kRegrowthSeconds);
+				return takeWorldSource(executor, world, pendingRemoval, kBush, kLanding + bushAt, ActionSystem::SourceTake::Regrow, kRegrowthSeconds);
 			}
 
 			bool ready() {
-				return !worldSourceRegrowingUntil(executor, assets::AssetRegistry::Get().getDefNameId(kBush), playFramePoint(bushAt), time->simulationSeconds()).has_value();
+				return !worldSourceRegrowingUntil(executor, assets::AssetRegistry::Get().getDefNameId(kBush), kLanding + bushAt, time->simulationSeconds()).has_value();
 			}
 
 			void run(int frames) {
@@ -103,11 +106,11 @@ namespace ecs::test {
 	// Unloading and reloading the bush's chunk changes neither state.
 	TEST_F(WorldSourceTest, ChunkReloadKeepsRegrowthState) {
 		const auto reload = [&] {
-			const auto coord = world::heldChunkOf(ecs::playFramePoint(glm::vec2(bushAt.x, bushAt.y)));
+			const auto coord = world::heldChunkOf(kLanding + glm::vec2(bushAt.x, bushAt.y));
 			executor.unloadChunk(coord);
 			assets::AsyncChunkPlacementResult chunk;
 			chunk.coord = coord;
-			chunk.spatialIndex.insert({kBush, playFramePoint(bushAt)});
+			chunk.spatialIndex.insert({kBush, kLanding + bushAt});
 			executor.storeChunkResult(std::move(chunk));
 		};
 
@@ -134,11 +137,11 @@ namespace ecs::test {
 		for (EntityID pile : {first, second}) {
 			world.addComponent<ResourceStack>(pile, ResourceStack{.quantity = 3});
 		}
-		index.add(second, 7, ecs::playFramePoint(at));
-		index.add(first, 7, ecs::playFramePoint(at));
-		EXPECT_EQ(index.find(world, 7, ecs::playFramePoint(at)), std::min(first, second));
+		index.add(second, 7, kLanding + at);
+		index.add(first, 7, kLanding + at);
+		EXPECT_EQ(index.find(world, 7, kLanding + at), std::min(first, second));
 		world.getComponent<ResourceStack>(std::min(first, second))->quantity = 0;
-		EXPECT_EQ(index.find(world, 7, ecs::playFramePoint(at)), std::max(first, second)) << "a drained pile doesn't hide the live one";
+		EXPECT_EQ(index.find(world, 7, kLanding + at), std::max(first, second)) << "a drained pile doesn't hide the live one";
 	}
 
 	TEST(WorldSourceNoClockTest, CuttingWithoutAClockAborts) {
@@ -153,16 +156,16 @@ namespace ecs::test {
 		const glm::vec2			  at{10.0F, 10.0F};
 		assets::PlacementExecutor executor{registry};
 		assets::AsyncChunkPlacementResult chunk;
-		chunk.coord = world::heldChunkOf(ecs::playFramePoint(glm::vec2(at.x, at.y)));
-		chunk.spatialIndex.insert({kBush, playFramePoint(at)});
+		chunk.coord = world::heldChunkOf(kLanding + glm::vec2(at.x, at.y));
+		chunk.spatialIndex.insert({kBush, kLanding + at});
 		executor.storeChunkResult(std::move(chunk));
 		World				  world;
 		std::vector<EntityID> pendingRemoval;
 
-		EXPECT_EQ(takeWorldSource(executor, world, pendingRemoval, kBush, playFramePoint(at), ActionSystem::SourceTake::Keep, 0.0F), ActionSystem::SourceState::Ready)
+		EXPECT_EQ(takeWorldSource(executor, world, pendingRemoval, kBush, kLanding + at, ActionSystem::SourceTake::Keep, 0.0F), ActionSystem::SourceState::Ready)
 			<< "nothing regrows yet, so no clock is read";
 		EXPECT_DEATH(
-			(void)takeWorldSource(executor, world, pendingRemoval, kBush, playFramePoint(at), ActionSystem::SourceTake::Regrow, kRegrowthSeconds),
+			(void)takeWorldSource(executor, world, pendingRemoval, kBush, kLanding + at, ActionSystem::SourceTake::Regrow, kRegrowthSeconds),
 			""
 		);
 		registry.clearDefinitions();

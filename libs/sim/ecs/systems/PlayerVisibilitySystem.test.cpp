@@ -45,6 +45,10 @@
 #include <test-support/RepoRoot.h>
 #include <vision/SightPoints.h>
 #include <ecs/TestPlanetClock.test.h>
+#include <ecs/LandingPoints.test.h>
+
+using ecs::test::fromLanding;
+using ecs::test::kLanding;
 
 using namespace ecs;
 using geometry::Vec2i64;
@@ -69,7 +73,7 @@ namespace {
 
 		EntityID addColonist(glm::vec2 at) {
 			const EntityID colonist = world.createEntity();
-			ecs::setPosition(world, colonist, ecs::playFramePoint(at));
+			ecs::setPosition(world, colonist, kLanding + at);
 			world.addComponent<Colonist>(colonist, Colonist{"Test"});
 			joinColony(world, colonist);
 			world.addComponent<Memory>(colonist, Memory{});
@@ -80,13 +84,13 @@ namespace {
 		void tick() { world.update(0.016F); }
 
 		void standAt(EntityID colonist, glm::vec2 at) {
-			ecs::setPosition(world, colonist, ecs::playFramePoint(at));
+			ecs::setPosition(world, colonist, kLanding + at);
 			tick();
 		}
 
 		// Walks from where he stands to `to` in steps of `stepMeters`, one a frame.
 		void walk(EntityID colonist, glm::vec2 to, float stepMeters) {
-			const glm::vec2 from  = ecs::playFrameMeters(world.getComponent<ecs::Location>(colonist)->point);
+			const glm::vec2 from  = world::offset(kLanding, world.getComponent<ecs::Location>(colonist)->point);
 			const int		steps = static_cast<int>(std::ceil(glm::distance(from, to) / stepMeters));
 			for (int step = 1; step <= steps; ++step) {
 				standAt(colonist, from + (to - from) * (static_cast<float>(step) / static_cast<float>(steps)));
@@ -124,7 +128,7 @@ namespace {
 	// pending outline lies in some box. Drawing culls to them, so a point outside would be lost.
 	void expectSeenBoxesHoldWhatShows(const PlayerVisibilitySystem& visibility, int frame) {
 		std::vector<PlayerVisibilitySystem::SeenBox> boxes;
-		visibility.appendSeenBoxes(ecs::playFramePoint(glm::vec2{-10000.0F, -10000.0F}), glm::dvec2{20000.0}, boxes);
+		visibility.appendSeenBoxes(fromLanding(-10000.0F, -10000.0F), glm::dvec2{20000.0}, boxes);
 		const auto held = [&boxes](const Vec2i64& point) {
 			const world::WorldPoint at = vision::pointOf(point);
 			return std::any_of(boxes.begin(), boxes.end(), [&at](const PlayerVisibilitySystem::SeenBox& box) {
@@ -158,21 +162,21 @@ TEST(PlayerVisibilitySystem, StraightWalkIsOneRing) {
 	Colony		   colony;
 	const EntityID colonist = colony.addColonist({0.0F, 0.0F});
 	colony.tick();
-	EXPECT_TRUE(colony.visibility.isVisible(ecs::playFramePoint(glm::vec2{kSight - 1.0F, 0.0F})));
-	EXPECT_FALSE(colony.visibility.isVisible(ecs::playFramePoint(glm::vec2{kSight + 1.0F, 0.0F})));
+	EXPECT_TRUE(colony.visibility.isVisible(kLanding + glm::vec2{kSight - 1.0F, 0.0F}));
+	EXPECT_FALSE(colony.visibility.isVisible(kLanding + glm::vec2{kSight + 1.0F, 0.0F}));
 
 	colony.walk(colonist, {200.0F, 0.0F}, 0.05F);
 	EXPECT_EQ(colony.visibility.seenArea().ringsRegistered(), 0U);
 	EXPECT_EQ(colony.visibility.seenArea().shapesPending(), 1U);
-	EXPECT_TRUE(colony.visibility.isSeen(ecs::playFramePoint(glm::vec2{100.0F, kSight - 1.0F}))) << "the open leg is seen";
-	EXPECT_FALSE(colony.visibility.isVisible(ecs::playFramePoint(glm::vec2{100.0F, 0.0F}))) << "behind him, out of sight";
+	EXPECT_TRUE(colony.visibility.isSeen(kLanding + glm::vec2{100.0F, kSight - 1.0F})) << "the open leg is seen";
+	EXPECT_FALSE(colony.visibility.isVisible(fromLanding(100.0F, 0.0F))) << "behind him, out of sight";
 
 	colony.remove(colonist);
 	EXPECT_EQ(colony.visibility.seenArea().ringsRegistered(), 1U);
-	EXPECT_TRUE(colony.visibility.isSeen(ecs::playFramePoint(glm::vec2{100.0F, kSight - 0.1F})));
-	EXPECT_TRUE(colony.visibility.isSeen(ecs::playFramePoint(glm::vec2{200.0F + kSight - 0.1F, 0.0F})));
-	EXPECT_FALSE(colony.visibility.isSeen(ecs::playFramePoint(glm::vec2{200.0F + kSight + 0.1F, 0.0F})));
-	EXPECT_FALSE(colony.visibility.isSeen(ecs::playFramePoint(glm::vec2{100.0F, kSight + 0.1F})));
+	EXPECT_TRUE(colony.visibility.isSeen(kLanding + glm::vec2{100.0F, kSight - 0.1F}));
+	EXPECT_TRUE(colony.visibility.isSeen(kLanding + glm::vec2{200.0F + kSight - 0.1F, 0.0F}));
+	EXPECT_FALSE(colony.visibility.isSeen(kLanding + glm::vec2{200.0F + kSight + 0.1F, 0.0F}));
+	EXPECT_FALSE(colony.visibility.isSeen(kLanding + glm::vec2{100.0F, kSight + 0.1F}));
 }
 
 // A human who left the colony is no colonist: what he sees is not in the player's sight, and his walk adds nothing to
@@ -182,12 +186,12 @@ TEST(PlayerVisibilitySystem, ANonMembersSightRevealsNothing) {
 	const EntityID colonist = colony.addColonist({0.0F, 0.0F});
 	leaveColony(colony.world, colonist);
 	colony.tick();
-	EXPECT_FALSE(colony.visibility.isVisible(ecs::playFramePoint(glm::vec2{kSight - 1.0F, 0.0F})));
+	EXPECT_FALSE(colony.visibility.isVisible(kLanding + glm::vec2{kSight - 1.0F, 0.0F}));
 
 	colony.walk(colonist, {40.0F, 0.0F}, 0.05F);
 	EXPECT_EQ(colony.visibility.seenArea().shapesPending(), 0U);
 	EXPECT_EQ(colony.visibility.seenArea().ringsRegistered(), 0U);
-	EXPECT_FALSE(colony.visibility.isSeen(ecs::playFramePoint(glm::vec2{20.0F, kSight - 1.0F})));
+	EXPECT_FALSE(colony.visibility.isSeen(kLanding + glm::vec2{20.0F, kSight - 1.0F}));
 }
 
 // A wobble inside the slack keeps one leg; a turn ends it.
@@ -203,7 +207,7 @@ TEST(PlayerVisibilitySystem, TurnEndsTheLeg) {
 	EXPECT_EQ(colony.visibility.seenArea().ringsRegistered(), 1U) << "the turn north ended the leg east";
 	colony.remove(colonist);
 	EXPECT_EQ(colony.visibility.seenArea().ringsRegistered(), 2U);
-	EXPECT_TRUE(colony.visibility.isSeen(ecs::playFramePoint(glm::vec2{50.0F + kSight - 0.1F, 50.0F})));
+	EXPECT_TRUE(colony.visibility.isSeen(kLanding + glm::vec2{50.0F + kSight - 0.1F, 50.0F}));
 }
 
 // A step longer than kSeenJumpMeters ends the leg, and nothing bridges the jump.
@@ -215,19 +219,19 @@ TEST(PlayerVisibilitySystem, JumpDoesNotBridge) {
 	colony.walk(colonist, {140.0F, 0.0F}, 0.05F);
 	colony.remove(colonist);
 	EXPECT_EQ(colony.visibility.seenArea().ringsRegistered(), 2U);
-	EXPECT_FALSE(colony.visibility.isSeen(ecs::playFramePoint(glm::vec2{70.0F, 0.0F})));
-	EXPECT_TRUE(colony.visibility.isSeen(ecs::playFramePoint(glm::vec2{20.0F + kSight - 0.1F, 0.0F})));
-	EXPECT_TRUE(colony.visibility.isSeen(ecs::playFramePoint(glm::vec2{120.0F - kSight + 0.1F, 0.0F})));
+	EXPECT_FALSE(colony.visibility.isSeen(fromLanding(70.0F, 0.0F)));
+	EXPECT_TRUE(colony.visibility.isSeen(kLanding + glm::vec2{20.0F + kSight - 0.1F, 0.0F}));
+	EXPECT_TRUE(colony.visibility.isSeen(kLanding + glm::vec2{120.0F - kSight + 0.1F, 0.0F}));
 }
 
 // The landing is committed before anyone exists; a leg inside it registers nothing.
 TEST(PlayerVisibilitySystem, LandingAndACoveredLeg) {
 	Colony colony;
-	colony.visibility.revealLanding(ecs::playFramePoint(glm::vec2{10.0F, 10.0F}), 150.0F);
+	colony.visibility.revealLanding(fromLanding(10.0F, 10.0F), 150.0F);
 	EXPECT_EQ(colony.visibility.seenArea().ringsRegistered(), 1U);
-	EXPECT_TRUE(colony.visibility.isSeen(ecs::playFramePoint(glm::vec2{110.0F, 10.0F})));
-	EXPECT_FALSE(colony.visibility.isSeen(ecs::playFramePoint(glm::vec2{170.0F, 10.0F})));
-	EXPECT_FALSE(colony.visibility.isVisible(ecs::playFramePoint(glm::vec2{10.0F, 10.0F}))) << "seen is not visible";
+	EXPECT_TRUE(colony.visibility.isSeen(fromLanding(110.0F, 10.0F)));
+	EXPECT_FALSE(colony.visibility.isSeen(fromLanding(170.0F, 10.0F)));
+	EXPECT_FALSE(colony.visibility.isVisible(fromLanding(10.0F, 10.0F))) << "seen is not visible";
 
 	const std::uint64_t epoch	 = colony.visibility.epoch();
 	const EntityID		colonist = colony.addColonist({0.0F, 0.0F});
@@ -269,29 +273,29 @@ TEST(PlayerVisibilitySystem, IndoorPolygonsEnterSkirtedAndTheWallJoins) {
 	}
 	ASSERT_GT(polygons.size(), 10U) << "the wall came into sight";
 	EXPECT_EQ(colony.visibility.footprintsEntered(), 1U) << "one wall, one band";
-	EXPECT_TRUE(colony.visibility.isVisible(ecs::playFramePoint(glm::vec2{-0.11F, 5.0F}))) << "short of the near face";
-	EXPECT_FALSE(colony.visibility.isVisible(ecs::playFramePoint(glm::vec2{-0.05F, 5.0F}))) << "sight ends at the near face, so the wall's top is out of it";
+	EXPECT_TRUE(colony.visibility.isVisible(fromLanding(-0.11F, 5.0F))) << "short of the near face";
+	EXPECT_FALSE(colony.visibility.isVisible(fromLanding(-0.05F, 5.0F))) << "sight ends at the near face, so the wall's top is out of it";
 	colony.remove(colonist);
 	const vision::SeenArea& seen = colony.visibility.seenArea();
 	ASSERT_GE(seen.ringsRegistered(), 3U) << "the leg, polygons, the wall";
 	EXPECT_EQ(seen.shapesSkipped(), 0U);
-	EXPECT_FALSE(colony.visibility.isSeen(ecs::playFramePoint(glm::vec2{2.0F, 5.0F}))) << "behind the wall";
-	EXPECT_TRUE(colony.visibility.isSeen(ecs::playFramePoint(glm::vec2{-1.0F, 5.0F})));
-	EXPECT_TRUE(colony.visibility.isSeen(ecs::playFramePoint(glm::vec2{0.0F, 5.0F}))) << "inside the wall's body: a seen wall is seen ground";
-	EXPECT_TRUE(colony.visibility.isSeen(ecs::playFramePoint(glm::vec2{0.09F, 5.0F}))) << "to the far face";
-	EXPECT_FALSE(colony.visibility.isSeen(ecs::playFramePoint(glm::vec2{0.3F, 5.0F}))) << "past the far face, never in sight";
+	EXPECT_FALSE(colony.visibility.isSeen(fromLanding(2.0F, 5.0F))) << "behind the wall";
+	EXPECT_TRUE(colony.visibility.isSeen(fromLanding(-1.0F, 5.0F)));
+	EXPECT_TRUE(colony.visibility.isSeen(fromLanding(0.0F, 5.0F))) << "inside the wall's body: a seen wall is seen ground";
+	EXPECT_TRUE(colony.visibility.isSeen(fromLanding(0.09F, 5.0F))) << "to the far face";
+	EXPECT_FALSE(colony.visibility.isSeen(fromLanding(0.3F, 5.0F))) << "past the far face, never in sight";
 
 	std::mt19937 random(23);
 	for (const std::vector<Vec2i64>& polygon : polygons) {
 		for (int attempt = 0; attempt < 20; ++attempt) {
 			const glm::vec2 point{-35.0F + 70.0F * static_cast<float>(random() % 1000) / 1000.0F, -25.0F + 60.0F * static_cast<float>(random() % 1000) / 1000.0F};
-			const Vec2i64	millimetres = nav::sheetMillimeters(ecs::playFramePoint(point));
+			const Vec2i64	millimetres = nav::sheetMillimeters(kLanding + point);
 			if (geometry::pointInPolygon(millimetres, polygon) == geometry::PointInPolygon::Inside) {
 				bool deep = true;
 				for (std::size_t i = 0; i < polygon.size() && deep; ++i) {
 					deep = !geometry::withinDistanceOfSegment(millimetres, polygon[i], polygon[(i + 1) % polygon.size()], 6);
 				}
-				EXPECT_TRUE(!deep || colony.visibility.isSeen(ecs::playFramePoint(point))) << "(" << point.x << ", " << point.y << ") lost";
+				EXPECT_TRUE(!deep || colony.visibility.isSeen(kLanding + point)) << "(" << point.x << ", " << point.y << ") lost";
 			}
 		}
 	}
@@ -342,8 +346,8 @@ TEST(PlayerVisibilitySystem, CornerJunctionJoinsWithEitherWall) {
 
 	colony.remove(colonist);
 	EXPECT_EQ(colony.visibility.footprintsEntered(), 2U) << "the seen wall's band and the junction";
-	EXPECT_TRUE(colony.visibility.isSeen(ecs::playFramePoint(glm::vec2{9.95F, 0.05F}))) << "the junction";
-	EXPECT_FALSE(colony.visibility.isSeen(ecs::playFramePoint(glm::vec2{5.0F, 0.0F}))) << "the hidden wall's body";
+	EXPECT_TRUE(colony.visibility.isSeen(fromLanding(9.95F, 0.05F))) << "the junction";
+	EXPECT_FALSE(colony.visibility.isSeen(fromLanding(5.0F, 0.0F))) << "the hidden wall's body";
 	assets::ConstructionRegistry::Get().clear();
 }
 
@@ -375,13 +379,13 @@ TEST(PlayerVisibilitySystem, DrawnVisibleInSeenInSweptOnAWobblingPath) {
 		for (int k = 0; k < 32; ++k) {
 			const float angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(k) / 32.0F;
 			const glm::vec2 drawn = at + drawnRadius * glm::vec2{std::cos(angle), std::sin(angle)};
-			ASSERT_TRUE(colony.visibility.isSeen(ecs::playFramePoint(drawn))) << "frame " << frame << ": drawn visible but not seen, direction " << k;
+			ASSERT_TRUE(colony.visibility.isSeen(kLanding + drawn)) << "frame " << frame << ": drawn visible but not seen, direction " << k;
 		}
 		for (int sample = 0; sample < 16; ++sample) {
 			const float		offsetX = unit(random) * 35.0F;
 			const float		offsetY = unit(random) * 35.0F;
 			const glm::vec2 point	= at + glm::vec2{offsetX, offsetY};
-			if (!colony.visibility.isSeen(ecs::playFramePoint(point))) {
+			if (!colony.visibility.isSeen(kLanding + point)) {
 				continue;
 			}
 			float nearest = std::numeric_limits<float>::max();
@@ -392,13 +396,13 @@ TEST(PlayerVisibilitySystem, DrawnVisibleInSeenInSweptOnAWobblingPath) {
 			seenPoints.push_back(point);
 		}
 		for (const glm::vec2 point : seenPoints) {
-			ASSERT_TRUE(colony.visibility.isSeen(ecs::playFramePoint(point))) << "frame " << frame << ": (" << point.x << ", " << point.y << ") lost";
+			ASSERT_TRUE(colony.visibility.isSeen(kLanding + point)) << "frame " << frame << ": (" << point.x << ", " << point.y << ") lost";
 		}
 	}
 	colony.remove(colonist);
 	EXPECT_GT(colony.visibility.seenArea().ringsRegistered(), 1U) << "the curve ended legs";
 	for (const glm::vec2 point : seenPoints) {
-		EXPECT_TRUE(colony.visibility.isSeen(ecs::playFramePoint(point))) << "(" << point.x << ", " << point.y << ") lost once committed";
+		EXPECT_TRUE(colony.visibility.isSeen(kLanding + point)) << "(" << point.x << ", " << point.y << ") lost once committed";
 	}
 }
 
@@ -418,9 +422,9 @@ TEST(PlayerVisibilitySystem, JumpWithWallsInSightDoesNotBridge) {
 	colony.standAt(colonist, {10.0F, -5.0F});
 	colony.walk(colonist, {15.0F, -5.0F}, 0.05F);
 	colony.remove(colonist);
-	EXPECT_FALSE(colony.visibility.isSeen(ecs::playFramePoint(glm::vec2{0.0F, -5.0F - (kSight - 0.3F)}))) << "within sight of the jump's line only";
-	EXPECT_TRUE(colony.visibility.isSeen(ecs::playFramePoint(glm::vec2{-10.0F, -5.0F - (kSight - 0.1F)})));
-	EXPECT_TRUE(colony.visibility.isSeen(ecs::playFramePoint(glm::vec2{10.0F, -5.0F - (kSight - 0.1F)})));
+	EXPECT_FALSE(colony.visibility.isSeen(kLanding + glm::vec2{0.0F, -5.0F - (kSight - 0.3F)})) << "within sight of the jump's line only";
+	EXPECT_TRUE(colony.visibility.isSeen(kLanding + glm::vec2{-10.0F, -5.0F - (kSight - 0.1F)}));
+	EXPECT_TRUE(colony.visibility.isSeen(kLanding + glm::vec2{10.0F, -5.0F - (kSight - 0.1F)}));
 	assets::ConstructionRegistry::Get().clear();
 }
 
@@ -472,7 +476,7 @@ TEST(PlayerVisibilitySystem, DrawnVisibleInSeenInSweptPastADoorway) {
 		for (int sample = 0; sample < 24; ++sample) {
 			const float	  alongX = unit(random);
 			const float	  alongY = unit(random);
-			const Vec2i64 point  = nav::sheetMillimeters(ecs::playFramePoint(at + glm::vec2{alongX, alongY} * kSight));
+			const Vec2i64 point  = nav::sheetMillimeters(kLanding + (at + glm::vec2{alongX, alongY} * kSight));
 			if (geometry::pointInPolygon(point, *drawn) != geometry::PointInPolygon::Inside || !withinSightOfBuild(*shape, point)) {
 				continue;
 			}
@@ -486,7 +490,7 @@ TEST(PlayerVisibilitySystem, DrawnVisibleInSeenInSweptPastADoorway) {
 			const float		offsetX = unit(random);
 			const float		offsetY = unit(random);
 			const glm::vec2 point	= at + glm::vec2{offsetX, offsetY} * 35.0F;
-			if (!colony.visibility.isSeen(ecs::playFramePoint(point))) {
+			if (!colony.visibility.isSeen(kLanding + point)) {
 				continue;
 			}
 			float nearest = std::numeric_limits<float>::max();
@@ -497,13 +501,13 @@ TEST(PlayerVisibilitySystem, DrawnVisibleInSeenInSweptPastADoorway) {
 			seenPoints.push_back(point);
 		}
 		for (const glm::vec2 point : seenPoints) {
-			ASSERT_TRUE(colony.visibility.isSeen(ecs::playFramePoint(point))) << "frame " << frame << ": (" << point.x << ", " << point.y << ") lost";
+			ASSERT_TRUE(colony.visibility.isSeen(kLanding + point)) << "frame " << frame << ": (" << point.x << ", " << point.y << ") lost";
 		}
 	}
 	EXPECT_GT(drawnChecked, 100);
 	colony.remove(colonist);
 	for (const glm::vec2 point : seenPoints) {
-		EXPECT_TRUE(colony.visibility.isSeen(ecs::playFramePoint(point))) << "(" << point.x << ", " << point.y << ") lost once committed";
+		EXPECT_TRUE(colony.visibility.isSeen(kLanding + point)) << "(" << point.x << ", " << point.y << ") lost once committed";
 	}
 	EXPECT_GT(colony.visibility.seenArea().sweepsBuilt(), 0U);
 	EXPECT_GT(colony.visibility.seenArea().ringsRegistered(), 10U);
@@ -520,7 +524,7 @@ TEST(PlayerVisibilitySystem, DrawnVisibleOutdoorsIsTheDiscRoundWhereHeStands) {
 	colony.walk(colonist, {4.0F, -2.0F}, 0.05F);
 	const std::optional<std::vector<Vec2i64>> drawn = outlineOf(colony.visibility.drawnVisible(colonist));
 	ASSERT_TRUE(drawn.has_value());
-	const Vec2i64	   standing = nav::sheetMillimeters(ecs::playFramePoint(glm::vec2{4.0F, -2.0F}));
+	const Vec2i64	   standing = nav::sheetMillimeters(fromLanding(4.0F, -2.0F));
 	const std::int64_t radiusMm = vision::drawnVisibleRadiusMm(std::llround(kSight * 1000.0F)) - 400;
 	EXPECT_GE(drawn->size(), geometry::kSightSides - 1);
 	for (const Vec2i64& vertex : *drawn) {
@@ -805,7 +809,7 @@ TEST(PlayerVisibilitySystem, SeenNeverShrinksTowardAWideningShadow) {
 	int				  everHeld = 0;
 	auto			  check	   = [&](const char* when) {
 		 for (std::size_t i = 0; i < samples.size(); ++i) {
-			 const bool now = colony.visibility.isSeen(ecs::playFramePoint(samples[i]));
+			 const bool now = colony.visibility.isSeen(kLanding + samples[i]);
 			 if (held[i]) {
 				 ASSERT_TRUE(now) << when << ": (" << samples[i].x << ", " << samples[i].y << ") was seen and is not";
 			 }
@@ -845,7 +849,7 @@ namespace {
 		// A square ring `sideMeters` wide round `centre`, arriving at `arrivedMs` on the clock, by default
 		// long ago.
 		void place(glm::vec2 centre, float sideMeters, std::int64_t arrivedMs = -1000000000) {
-			const Vec2i64	   middle = nav::sheetMillimeters(ecs::playFramePoint(centre));
+			const Vec2i64	   middle = nav::sheetMillimeters(kLanding + centre);
 			const std::int64_t half	  = std::llround(sideMeters * 500.0F);
 			navigation.placedOccluders().add(
 				nextRing++,
@@ -873,12 +877,12 @@ namespace {
 
 		EntityID addColonist(glm::vec2 at) {
 			const EntityID colonist = world.createEntity();
-			ecs::setPosition(world, colonist, ecs::playFramePoint(at));
+			ecs::setPosition(world, colonist, kLanding + at);
 			world.addComponent<Colonist>(colonist, Colonist{"Test"});
 			joinColony(world, colonist);
 			world.addComponent<Memory>(colonist, Memory{});
 			world.getComponent<Memory>(colonist)->owner = colonist;
-			world.addComponent<MovementTarget>(colonist, MovementTarget{.target = playFramePoint(at + glm::vec2{1000.0F, 0.0F}), .speed = 2.0F, .active = true});
+			world.addComponent<MovementTarget>(colonist, MovementTarget{.target = kLanding + (at + glm::vec2{1000.0F, 0.0F}), .speed = 2.0F, .active = true});
 			return colonist;
 		}
 
@@ -887,8 +891,8 @@ namespace {
 		// One frame: he walks east that frame's walk, `sideways` his offset from the line y = 0.
 		void step(EntityID colonist, float sideways) {
 			const float seconds = frameSeconds();
-			const glm::vec2 at = ecs::playFrameMeters(world.getComponent<ecs::Location>(colonist)->point);
-			ecs::setPosition(world, colonist, ecs::playFramePoint(glm::vec2{at.x + 2.0F * seconds * time.speedScale(), sideways}));
+			const glm::vec2 at = world::offset(kLanding, world.getComponent<ecs::Location>(colonist)->point);
+			ecs::setPosition(world, colonist, kLanding + glm::vec2{at.x + 2.0F * seconds * time.speedScale(), sideways});
 			world.update(seconds);
 		}
 
@@ -1041,11 +1045,11 @@ TEST_P(ForestLegs, BrightShapeSeenEaseBoundedAndRecordNearTheShapesHeld) {
 	Vec2i64			  lastHeld{-1000000, 0};
 	EaseWatch		  ease;
 	int				  frames = 0;
-	while (ecs::playFrameMeters(colony.world.getComponent<ecs::Location>(colonist)->point).x < 40.0F) {
-		const float x = ecs::playFrameMeters(colony.world.getComponent<ecs::Location>(colonist)->point).x;
+	while (world::offset(kLanding, colony.world.getComponent<ecs::Location>(colonist)->point).x < 40.0F) {
+		const float x = world::offset(kLanding, colony.world.getComponent<ecs::Location>(colonist)->point).x;
 		colony.step(colonist, 0.3F * std::sin(0.8F * x));
 		++frames;
-		const Vec2i64								  at	= nav::sheetMillimeters(ecs::playFramePoint(ecs::playFrameMeters(colony.world.getComponent<ecs::Location>(colonist)->point)));
+		const Vec2i64								  at	= nav::sheetMillimeters(kLanding + world::offset(kLanding, colony.world.getComponent<ecs::Location>(colonist)->point));
 		const std::optional<VisionSystem::SightShape> shape = colony.vision.sightShape(colonist);
 		ASSERT_TRUE(shape.has_value());
 		ASSERT_EQ(shape->polygon, nullptr) << "no opaque body: off the polygon path";
@@ -1079,11 +1083,11 @@ TEST_P(ForestLegs, BrightShapeSeenEaseBoundedAndRecordNearTheShapesHeld) {
 	for (float x = -35.0F; x <= 75.0F; x += 1.0F) {
 		for (float y = -35.0F; y <= 35.0F; y += 1.0F) {
 			const float fromWalk = x < 0.0F ? std::hypot(x, y) : (x > 40.0F ? std::hypot(x - 40.0F, y) : std::abs(y));
-			if (fromWalk < 18.0F || !colony.visibility.isSeen(ecs::playFramePoint(glm::vec2{x, y}))) {
+			if (fromWalk < 18.0F || !colony.visibility.isSeen(kLanding + glm::vec2{x, y})) {
 				continue;
 			}
 			++tested;
-			const Vec2i64 point	  = nav::sheetMillimeters(ecs::playFramePoint(glm::vec2{x, y}));
+			const Vec2i64 point	  = nav::sheetMillimeters(kLanding + glm::vec2{x, y});
 			double		  nearest = 1e300;
 			double		  radial  = 1e300;
 			for (const Held& shape : held) {
@@ -1138,7 +1142,7 @@ TEST(PlayerVisibilitySystem, TheSpreadEndsALegByTheGameSpeedsTolerance) {
 		vision::SightRanges most{};
 		least.fill(std::numeric_limits<std::int64_t>::max());
 		most.fill(0);
-		while (ecs::playFrameMeters(colony.world.getComponent<ecs::Location>(colonist)->point).x < 8.0F) {
+		while (world::offset(kLanding, colony.world.getComponent<ecs::Location>(colonist)->point).x < 8.0F) {
 			colony.step(colonist, 0.0F);
 			const std::optional<VisionSystem::SightShape> shape = colony.vision.sightShape(colonist);
 			for (std::size_t side = 0; side < geometry::kSightSides; ++side) {
@@ -1187,10 +1191,10 @@ TEST(PlayerVisibilitySystem, OpenGroundIntoForestToATallBodyAndOn) {
 	std::vector<VisionSystem::SightPath> paths;
 	EaseWatch							 ease;
 	int									 frames = 0;
-	while (ecs::playFrameMeters(colony.world.getComponent<ecs::Location>(colonist)->point).x < 150.0F) {
+	while (world::offset(kLanding, colony.world.getComponent<ecs::Location>(colonist)->point).x < 150.0F) {
 		colony.step(colonist, 0.0F);
 		++frames;
-		const Vec2i64								  at	= nav::sheetMillimeters(ecs::playFramePoint(ecs::playFrameMeters(colony.world.getComponent<ecs::Location>(colonist)->point)));
+		const Vec2i64								  at	= nav::sheetMillimeters(kLanding + world::offset(kLanding, colony.world.getComponent<ecs::Location>(colonist)->point));
 		const std::optional<VisionSystem::SightShape> shape = colony.vision.sightShape(colonist);
 		ASSERT_TRUE(shape.has_value());
 		if (paths.empty() || paths.back() != shape->path) {
@@ -1240,14 +1244,14 @@ TEST(PlayerVisibilitySystem, ASeenTallBodysFootprintIsSeenGround) {
 	colony.place({10.0F, 4.0F}, 1.6F);
 	colony.place({100.0F, 4.0F}, 1.6F);
 	const EntityID colonist = colony.addColonist({0.0F, 0.0F});
-	while (ecs::playFrameMeters(colony.world.getComponent<ecs::Location>(colonist)->point).x < 6.0F) {
+	while (world::offset(kLanding, colony.world.getComponent<ecs::Location>(colonist)->point).x < 6.0F) {
 		colony.step(colonist, 0.0F);
 	}
 	colony.remove(colonist);
-	EXPECT_TRUE(colony.visibility.isSeen(ecs::playFramePoint(glm::vec2{10.0F, 4.0F}))) << "the near tall body's inside";
-	EXPECT_TRUE(colony.visibility.isSeen(ecs::playFramePoint(glm::vec2{10.7F, 4.7F}))) << "its far corner";
-	EXPECT_FALSE(colony.visibility.isSeen(ecs::playFramePoint(glm::vec2{100.0F, 4.0F}))) << "a tall body never in sight";
-	EXPECT_FALSE(colony.visibility.isSeen(ecs::playFramePoint(glm::vec2{12.0F, 5.0F}))) << "the ground in its shadow";
+	EXPECT_TRUE(colony.visibility.isSeen(fromLanding(10.0F, 4.0F))) << "the near tall body's inside";
+	EXPECT_TRUE(colony.visibility.isSeen(fromLanding(10.7F, 4.7F))) << "its far corner";
+	EXPECT_FALSE(colony.visibility.isSeen(fromLanding(100.0F, 4.0F))) << "a tall body never in sight";
+	EXPECT_FALSE(colony.visibility.isSeen(fromLanding(12.0F, 5.0F))) << "the ground in its shadow";
 }
 
 // No sweep where every opaque body in reach is placed (sight-softening.md 6.6): walking past a tall body
@@ -1266,7 +1270,7 @@ TEST(PlayerVisibilitySystem, OnlyAnOpaqueWallInReachSweepsThePolygonPath) {
 		colony.place({10.0F, 4.0F}, 1.6F);
 		const EntityID colonist		 = colony.addColonist({0.0F, 0.0F});
 		int			   polygonFrames = 0;
-		while (ecs::playFrameMeters(colony.world.getComponent<ecs::Location>(colonist)->point).x < 8.0F) {
+		while (world::offset(kLanding, colony.world.getComponent<ecs::Location>(colonist)->point).x < 8.0F) {
 			colony.step(colonist, 0.0F);
 			polygonFrames += colony.vision.sightShape(colonist)->polygon != nullptr ? 1 : 0;
 		}
@@ -1306,8 +1310,8 @@ TEST(PlayerVisibilitySystem, SweepBesideAWallIsBoundedAndHoldsNothingBack) {
 		for (int frame = 0; frame < 480; ++frame) {
 			const float seconds = colony.frameSeconds();
 			for (const EntityID colonist : colonists) {
-				const glm::vec2 at = ecs::playFrameMeters(colony.world.getComponent<ecs::Location>(colonist)->point);
-				ecs::setPosition(colony.world, colonist, ecs::playFramePoint(glm::vec2{at.x + 2.0F * seconds * colony.time.speedScale(), at.y}));
+				const glm::vec2 at = world::offset(kLanding, colony.world.getComponent<ecs::Location>(colonist)->point);
+				ecs::setPosition(colony.world, colonist, kLanding + glm::vec2{at.x + 2.0F * seconds * colony.time.speedScale(), at.y});
 			}
 			colony.world.update(seconds);
 			mostSweeps				 = std::max(mostSweeps, seen.sweepsWaiting());
@@ -1368,9 +1372,9 @@ TEST(PlayerVisibilitySystem, AJumpOnABuildFrameKeepsTheBrightShapeSeen) {
 				colony.step(colonist, 0.0F);
 				++frames;
 			}
-			const glm::vec2 before	  = ecs::playFrameMeters(colony.world.getComponent<ecs::Location>(colonist)->point);
+			const glm::vec2 before	  = world::offset(kLanding, colony.world.getComponent<ecs::Location>(colonist)->point);
 			const float	  landedAt = before.x + 5.0F;
-			ecs::setPosition(colony.world, colonist, ecs::playFramePoint(glm::vec2{landedAt, before.y}));
+			ecs::setPosition(colony.world, colonist, kLanding + glm::vec2{landedAt, before.y});
 			colony.world.update(1.0F / 60.0F);
 			bool drawnSince = false;
 			for (int after = 0; after < 30; ++after) {
@@ -1384,7 +1388,7 @@ TEST(PlayerVisibilitySystem, AJumpOnABuildFrameKeepsTheBrightShapeSeen) {
 					ASSERT_TRUE(shape.has_value());
 					ASSERT_NE(shape->polygon, nullptr);
 					// Drawn only once a polygon built at or past where he landed has registered.
-					EXPECT_TRUE(!drawn.has_value() || ecs::playFrameMeters(shape->center).x >= landedAt - 0.01F) << "frame " << frames << ": a polygon from before the jump";
+					EXPECT_TRUE(!drawn.has_value() || world::offset(kLanding, shape->center).x >= landedAt - 0.01F) << "frame " << frames << ": a polygon from before the jump";
 					drawnSince = drawnSince || drawn.has_value();
 				}
 				colony.step(colonist, 0.0F);
@@ -1447,8 +1451,8 @@ TEST(PlayerVisibilitySystem, ATallBodyPastTheForestRimIsNotSeenGround) {
 	ASSERT_NE(shape->polygon, nullptr) << "the tall body puts him on the polygon path";
 	ASSERT_LT((*shape->ranges)[0], 24000) << "the trees pull the rim in short of the tall body";
 	colony.remove(colonist);
-	EXPECT_FALSE(colony.visibility.isSeen(ecs::playFramePoint(glm::vec2{26.0F, 0.0F}))) << "the tall body past the rim";
-	EXPECT_FALSE(colony.visibility.isSeen(ecs::playFramePoint(glm::vec2{25.3F, 0.0F}))) << "its near face";
+	EXPECT_FALSE(colony.visibility.isSeen(fromLanding(26.0F, 0.0F))) << "the tall body past the rim";
+	EXPECT_FALSE(colony.visibility.isSeen(fromLanding(25.3F, 0.0F))) << "its near face";
 }
 
 // A face cut short by the forest rim, which crosses a long slanting wall 6 to 12 m east at a shallow
@@ -1471,7 +1475,7 @@ TEST(PlayerVisibilitySystem, AFaceCutShortByTheForestRimIsNotRim) {
 	double mostOffMm = 0.0;
 	double seenMm	 = 0.0;
 	for (int place = 0; place < 30; ++place) {
-		ecs::setPosition(colony.world, colonist, ecs::playFramePoint(glm::vec2{-2.0F + 0.1F * static_cast<float>(place), 0.0F}));
+		ecs::setPosition(colony.world, colonist, kLanding + glm::vec2{-2.0F + 0.1F * static_cast<float>(place), 0.0F});
 		for (int frame = 0; frame < 6; ++frame) {
 			colony.world.update(1.0F / 60.0F);
 		}

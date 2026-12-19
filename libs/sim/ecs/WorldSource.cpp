@@ -1,6 +1,5 @@
 #include "WorldSource.h"
 
-#include "EntityPosition.h"
 #include "World.h"
 #include "components/Appearance.h"
 #include "components/Location.h"
@@ -20,10 +19,10 @@ namespace ecs {
 		return placement.regrowthReadyAt(at, defNameId, now);
 	}
 
-	void makeLoosePile(World& world, EntityID entity, uint32_t defNameId, glm::vec2 position, uint32_t quantity) {
+	void makeLoosePile(World& world, EntityID entity, uint32_t defNameId, world::WorldPoint position, uint32_t quantity) {
 		world.addComponent<ResourceStack>(entity, ResourceStack{quantity});
 		if (auto* actions = world.tryGetSystem<ActionSystem>()) {
-			actions->loosePiles().add(entity, defNameId, playFramePoint(position));
+			actions->loosePiles().add(entity, defNameId, position);
 		}
 	}
 

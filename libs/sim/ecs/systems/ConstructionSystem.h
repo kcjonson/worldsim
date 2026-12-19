@@ -207,7 +207,7 @@ namespace ecs {
 
 		/// Drop what `blueprintEntity` holds beyond its requirement at `at`, through the drop a cancelled
 		/// blueprint's deliveries take, and keep the rest. A blueprint foundation cut smaller drops its excess so.
-		void dropDeliveredBeyondRequired(EntityID blueprintEntity, glm::vec2 at);
+		void dropDeliveredBeyondRequired(EntityID blueprintEntity, world::WorldPoint at);
 
 		/// DEV/TEST ONLY. Credit `amount` of `defName` onto the delivered[] manifests of all
 		/// active (non-Complete) build sites, capped at each site's outstanding need so no
@@ -319,7 +319,7 @@ namespace ecs {
 
 		/// Drop each material `blueprint` holds beyond what it keeps (its requirement when
 		/// `keepRequired`, else nothing) at `at`, and keep the rest on its manifest.
-		void dropDelivered(StructureBlueprint& blueprint, glm::vec2 at, bool keepRequired);
+		void dropDelivered(StructureBlueprint& blueprint, world::WorldPoint at, bool keepRequired);
 
 		/// Dump ALL of a demolished blueprint's staged delivered[] materials to the ground as loose,
 		/// haulable piles at its position (via the drop-resource callback, which splits each quantity

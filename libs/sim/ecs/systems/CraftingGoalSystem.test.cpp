@@ -24,6 +24,10 @@
 #include <assets/RecipeRegistry.h>
 
 #include <gtest/gtest.h>
+#include <ecs/LandingPoints.test.h>
+
+using ecs::test::fromLanding;
+using ecs::test::kLanding;
 
 namespace ecs::test {
 
@@ -56,7 +60,7 @@ class CraftingGoalSystemTest : public ::testing::Test {
 	/// Create a crafting station with a job queued
 	EntityID createCraftingStation(glm::vec2 pos, const std::string& recipe, uint32_t quantity = 1) {
 		auto entity = world->createEntity();
-		ecs::setPosition(*world, entity, ecs::playFramePoint(pos));
+		ecs::setPosition(*world, entity, kLanding + pos);
 		auto& queue = world->addComponent<WorkQueue>(entity);
 		if (!recipe.empty()) {
 			queue.addJob(recipe, quantity);
@@ -230,7 +234,7 @@ class MultiSystemGoalTest : public ::testing::Test {
 
 	EntityID createCraftingStation(glm::vec2 pos, const std::string& recipe) {
 		auto entity = world->createEntity();
-		ecs::setPosition(*world, entity, ecs::playFramePoint(pos));
+		ecs::setPosition(*world, entity, kLanding + pos);
 		auto& queue = world->addComponent<WorkQueue>(entity);
 		if (!recipe.empty()) {
 			queue.addJob(recipe, 1);
@@ -240,7 +244,7 @@ class MultiSystemGoalTest : public ::testing::Test {
 
 	EntityID createStorage(glm::vec2 pos) {
 		auto entity = world->createEntity();
-		ecs::setPosition(*world, entity, ecs::playFramePoint(pos));
+		ecs::setPosition(*world, entity, kLanding + pos);
 		world->addComponent<Inventory>(entity);
 		auto& config = world->addComponent<StorageConfiguration>(entity);
 		// Accept all raw materials
@@ -367,7 +371,7 @@ TEST_F(MultiSystemGoalTest, MultiUnitCraftReprovisionsBetweenUnitsAndCompletesAl
 
 	// Station with a 3-unit job. createCraftingStation hardcodes quantity=1, so queue the job here.
 	auto  station = world->createEntity();
-	ecs::setPosition(*world, station, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
+	ecs::setPosition(*world, station, fromLanding(0.0F, 0.0F));
 	auto& queue = world->addComponent<WorkQueue>(station);
 	queue.addJob("MultiUnitRecipe", 3);
 	auto& store = world->addComponent<Inventory>(station, Inventory::createForStorage());
@@ -459,7 +463,7 @@ TEST_F(MultiSystemGoalTest, HarvestableInputCreatesHarvestNotHaul) {
 	joinColony(*world, colonist);
 	auto& mem = world->addComponent<Memory>(colonist);
 	uint32_t treeId = assetReg.getDefNameId("TestTree");
-	mem.rememberWorldEntity(ecs::playFramePoint(glm::vec2{2.0F, 2.0F}), treeId, assetReg.getCapabilityMask(treeId));
+	mem.rememberWorldEntity(fromLanding(2.0F, 2.0F), treeId, assetReg.getCapabilityMask(treeId));
 
 	auto  station = createCraftingStation({0.0F, 0.0F}, "WoodRecipe");
 	auto& registry = GoalTaskRegistry::Get();
@@ -508,7 +512,7 @@ TEST_F(MultiSystemGoalTest, LeftoverInOtherStationStoreDoesNotBlockHarvest) {
 	joinColony(*world, colonist);
 	auto&	 mem = world->addComponent<Memory>(colonist);
 	uint32_t treeId = assetReg.getDefNameId("TestTree");
-	mem.rememberWorldEntity(ecs::playFramePoint(glm::vec2{2.0F, 2.0F}), treeId, assetReg.getCapabilityMask(treeId));
+	mem.rememberWorldEntity(fromLanding(2.0F, 2.0F), treeId, assetReg.getCapabilityMask(treeId));
 
 	// A SECOND, unrelated crafting station holding leftover Wood in its store. This is the trap:
 	// it is an Inventory-bearing entity, but it is not a colonist, so its store is not deliverable.
@@ -617,7 +621,7 @@ TEST_F(MultiSystemGoalTest, NoSourceReresolvesToHarvestWhenSourceDiscovered) {
 	joinColony(*world, colonist);
 	auto& mem = world->addComponent<Memory>(colonist);
 	uint32_t treeId = assetReg.getDefNameId("TestTree");
-	mem.rememberWorldEntity(ecs::playFramePoint(glm::vec2{2.0F, 2.0F}), treeId, assetReg.getCapabilityMask(treeId));
+	mem.rememberWorldEntity(fromLanding(2.0F, 2.0F), treeId, assetReg.getCapabilityMask(treeId));
 
 	runUpdates(60); // re-resolution pass
 
@@ -815,14 +819,14 @@ namespace {
 		joinColony(world, colonist);
 		auto&	 mem = world.addComponent<Memory>(colonist);
 		uint32_t treeId = assetReg.getDefNameId("TestTree");
-		mem.rememberWorldEntity(ecs::playFramePoint(treePos), treeId, assetReg.getCapabilityMask(treeId));
+		mem.rememberWorldEntity(kLanding + treePos, treeId, assetReg.getCapabilityMask(treeId));
 	}
 
 	// A storage with a SPECIFIC-item rule: keep at least `minAmount` of `defName`.
 	EntityID createStorageWithMin(World& world, glm::vec2 pos, const std::string& defName,
 								  assets::ItemCategory category, uint32_t minAmount) {
 		auto entity = world.createEntity();
-		ecs::setPosition(world, entity, ecs::playFramePoint(pos));
+		ecs::setPosition(world, entity, kLanding + pos);
 		world.addComponent<Inventory>(entity, Inventory::createForStorage());
 		auto& config = world.addComponent<StorageConfiguration>(entity);
 		config.addRule(StorageRule{
@@ -886,7 +890,7 @@ TEST_F(MultiSystemGoalTest, WildcardRuleDoesNotDriveHarvest) {
 	giveColonistKnownTree(*world, {5.0F, 5.0F});
 
 	auto  storage = world->createEntity();
-	ecs::setPosition(*world, storage, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
+	ecs::setPosition(*world, storage, fromLanding(0.0F, 0.0F));
 	world->addComponent<Inventory>(storage, Inventory::createForStorage());
 	auto& config = world->addComponent<StorageConfiguration>(storage);
 	config.addRule(StorageRule{
@@ -950,7 +954,7 @@ TEST_F(MultiSystemGoalTest, StockingHarvestRetiresWhenStorageContainerReachesMin
 TEST_F(MultiSystemGoalTest, AFullStorageContainerKeepsItsUmbrella) {
 	auto& registry = GoalTaskRegistry::Get();
 	auto  container = world->createEntity();
-	ecs::setPosition(*world, container, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
+	ecs::setPosition(*world, container, fromLanding(0.0F, 0.0F));
 	auto store = Inventory::createForStorage();
 	store.maxCapacity = 1;
 	world->addComponent<Inventory>(container, std::move(store));
@@ -987,7 +991,7 @@ TEST_F(MultiSystemGoalTest, StockingHarvestRetiresWhenSourceVanishes) {
 	joinColony(*world, colonist);
 	auto&	 mem = world->addComponent<Memory>(colonist);
 	uint32_t treeId = assetReg.getDefNameId("TestTree");
-	mem.rememberWorldEntity(ecs::playFramePoint(glm::vec2{5.0F, 5.0F}), treeId, assetReg.getCapabilityMask(treeId));
+	mem.rememberWorldEntity(fromLanding(5.0F, 5.0F), treeId, assetReg.getCapabilityMask(treeId));
 
 	createStorageWithMin(*world, {0.0F, 0.0F}, "Wood", assets::ItemCategory::RawMaterial, 10);
 
