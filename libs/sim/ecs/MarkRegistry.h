@@ -42,7 +42,7 @@ namespace ecs {
 		MarkOwner owner = MarkOwner::Player;
 		uint64_t  goalId = 0;
 		MarkWait  wait = MarkWait::None;
-		/// Whether its wait has been read since it was placed; MarkSystem reads a new mark's at once, the rest on its cadence.
+		/// Whether its wait has been read at least once since it was placed; MarkSystem reads a new mark's at once, the rest on its cadence.
 		bool waitRead = false;
 	};
 

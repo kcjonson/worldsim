@@ -437,8 +437,8 @@ namespace ecs::test {
 		const EntityID colonist = createColonist({0.0F, 0.0F}, {tree});
 		wantWood();
 		const Mark& mark = markTree(tree);
-		// The marked work held back (its wait reads ready, so the mark system leaves the status alone): only the stocking
-		// cut is offered on the tree.
+		// The test sets the marked goal Blocked to hold the marked job back (its wait reads ready, so the mark system leaves
+		// the status alone): only the stocking cut is offered on the tree.
 		GoalTaskRegistry::Get().updateGoal(mark.goalId, [](GoalTask& goal) { goal.status = GoalStatus::Blocked; });
 		bool stockingCut = false;
 		ASSERT_TRUE(runUntil([&] {

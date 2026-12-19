@@ -74,7 +74,8 @@ namespace ecs {
 				return MarkWait::NeedsTool;
 			}
 		}
-		if (placementExecutor != nullptr && worldSourceRegrowingUntil(*placementExecutor, mark.defNameId, mark.position, now).has_value()) {
+		if (placementExecutor != nullptr && placementExecutor->regrowthEntryCount() > 0 &&
+			worldSourceRegrowingUntil(*placementExecutor, mark.defNameId, mark.position, now).has_value()) {
 			return MarkWait::NotRipe;
 		}
 		return wayKnown ? MarkWait::None : MarkWait::Unreachable;
