@@ -65,7 +65,7 @@ Source SVG for a simple asset. Repeatable; each element adds one file.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
-| (text) | path | - | - | - | no | Animation clips file (root element `<Motion>`). |
+| (text) | path | - | - | - | no | Animation clips file (root element `<Motion>`): the walk, work, sleep, and sit clips of a creature drawn from named SVG parts. Format: `docs/technical/vector-graphics/creature-motion.md`. |
 
 ### worldHeight
 

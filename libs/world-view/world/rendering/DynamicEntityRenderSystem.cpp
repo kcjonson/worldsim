@@ -1,6 +1,7 @@
 #include "DynamicEntityRenderSystem.h"
 
 #include <ecs/World.h>
+#include <ecs/CreaturePose.h>
 #include <ecs/components/AgentRadius.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/components/AnimationState.h>
@@ -51,7 +52,9 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
             !ecs::isColonyMember(*world, entity) && !visibility->isVisible(location.point)) {
             continue;
         }
-        const glm::vec2 position = world::offset(originPoint, location.point);
+        // What it is doing may seat it somewhere, turn it, or face it (a chair, a bed).
+        const ecs::CreaturePose pose = ecs::creaturePose(*world, entity);
+        const glm::vec2 position = world::offset(originPoint, pose.point.value_or(location.point));
 
         // Check if entity is packaged
         auto* packaged = world->getComponent<ecs::Packaged>(entity);
@@ -90,8 +93,10 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
 
         // Check if entity has FacingDirection for directional sprite selection
         std::string defName = appearance.defName;
+        std::string_view side;
         if (auto* facing = world->getComponent<ecs::FacingDirection>(entity)) {
-            defName += ecs::directionSuffix(facing->direction);
+            side = ecs::directionSuffix(pose.facing.value_or(facing->direction));
+            defName += side;
         }
 
         placed.traits = appearance.traits;
@@ -126,46 +131,49 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         }
 
         placed.position = position;
-        placed.rotation = 0.0F;  // Dynamic entities don't rotate - use FacingDirection for sprites
+        placed.rotation = pose.rotation;  // a bed's turn; otherwise FacingDirection picks the sprite
         placed.scale = appearance.scale;
         placed.colorTint = appearance.colorTint;
         placed.anchorY = worldview::dynamicDrawKey(assetRegistry, defName, templateRecord, placed.traits.ageClass, placed.position.y, placed.scale);
 
-        // Walk animation: advance this entity's phase from its movement speed and evaluate its
-        // motion clip into per-part transforms (aligned to the template's MeshParts). Only entities
-        // with an AnimationState + a resolved motion + a parted mesh animate; when standing they
-        // reset to the rest pose and fall back to the fast instanced render path.
+        // Motion: the walk clip while it moves, else the clip of what it is doing, else the rest pose on the
+        // fast instanced path. The clip's cycle runs at the player's speed, by metres walked or by seconds.
         if (auto* anim = world->getComponent<ecs::AnimationState>(entity);
             anim != nullptr && mesh != nullptr && !mesh->parts.empty()) {
             const assets::MotionDef* motion = assetRegistry.getMotion(defName);
-            if (motion != nullptr && !motion->clips.empty()) {
-                float speed = 0.0F;
-                if (auto* vel = world->getComponent<ecs::Velocity>(entity)) {
-                    speed = std::sqrt(vel->value.x * vel->value.x + vel->value.y * vel->value.y);
+            float speed = 0.0F;
+            if (auto* vel = world->getComponent<ecs::Velocity>(entity)) {
+                speed = std::sqrt(vel->value.x * vel->value.x + vel->value.y * vel->value.y);
+            }
+            constexpr float kMoveEps = 0.05F; // m/s below which the colonist is "standing"
+            const std::string_view wanted = speed > kMoveEps ? std::string_view("walk") : pose.motion;
+            const assets::MotionClip* clip = motion != nullptr && !wanted.empty() ? motion->findClip(wanted, side) : nullptr;
+            if (clip == nullptr) {
+                anim->clip.clear();
+                anim->phase = 0.0F;
+            } else {
+                if (anim->clip != wanted) {
+                    anim->clip = wanted;
+                    anim->phase = 0.0F;
                 }
-                const assets::MotionClip* walk = motion->findClip("walk");
-                const assets::MotionClip* clip = (walk != nullptr) ? walk : &motion->clips.front();
-                constexpr float kMoveEps = 0.05F; // m/s below which the colonist is "standing"
-                if (speed > kMoveEps) {
-                    const float stride = (clip->stride > 0.01F) ? clip->stride : 0.85F;
-                    anim->phase += speed * deltaTime * timeScale / stride;
-                    anim->phase -= std::floor(anim->phase);
+                constexpr float kDefaultStride = 0.85F;
+                const float cycles = clip->timed() ? deltaTime * timeScale / clip->period
+                                                   : speed * deltaTime * timeScale / (clip->stride > 0.01F ? clip->stride : kDefaultStride);
+                anim->phase += cycles;
+                anim->phase -= std::floor(anim->phase);
 
-                    std::unordered_map<std::string, assets::PartTransform> xforms;
-                    assets::evaluateClip(*clip, anim->phase, xforms);
-                    if (!xforms.empty()) {
-                        std::vector<assets::PartTransform> aligned(mesh->parts.size());
-                        for (size_t k = 0; k < mesh->parts.size(); ++k) {
-                            auto it = xforms.find(mesh->parts[k].name);
-                            if (it != xforms.end()) {
-                                aligned[k] = it->second;
-                            }
+                std::unordered_map<std::string, assets::PartTransform> xforms;
+                assets::evaluateClip(*clip, anim->phase, xforms);
+                if (!xforms.empty()) {
+                    std::vector<assets::PartTransform> aligned(mesh->parts.size());
+                    for (size_t k = 0; k < mesh->parts.size(); ++k) {
+                        auto it = xforms.find(mesh->parts[k].name);
+                        if (it != xforms.end()) {
+                            aligned[k] = it->second;
                         }
-                        m_partXformStore.push_back(std::move(aligned));
-                        placed.partTransforms = &m_partXformStore.back();
                     }
-                } else {
-                    anim->phase = 0.0F; // stand at rest
+                    m_partXformStore.push_back(std::move(aligned));
+                    placed.partTransforms = &m_partXformStore.back();
                 }
             }
         }
