@@ -65,7 +65,7 @@ Source SVG for a simple asset. Repeatable; each element adds one file.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
-| (text) | path | - | - | - | no | Animation clips file (root element `<Motion>`): the walk, work, sleep, and sit clips of a creature drawn from named SVG parts. Format: `docs/technical/vector-graphics/creature-motion.md`. |
+| (text) | path | - | - | - | no | Animation clips file (root element `<Motion>`): the walk, work, and sleep clips of a creature drawn from named SVG parts. Format: `docs/technical/vector-graphics/creature-motion.md`. |
 
 ### worldHeight
 
@@ -332,11 +332,10 @@ A creature running an action on the item is drawn at a point of the item, playin
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
-| motion | string | - | - | a motion clip's name | yes | Clip the creature plays (`sit`, `sleep`). |
+| motion | string | - | - | a motion clip's name | yes | Clip the creature plays (`sleep`). |
 | x | number | metres | 0 | - | no | Where it is drawn, in the item's frame, turning with the item as its use areas do. |
 | y | number | metres | 0 | - | no | As x. |
-| lift | number | metres | 0 | - | no | How far above the ground it is drawn (a seat's height): up the screen at every turn, with its depth still the point's. |
-| turns | bool | - | false | true, false | no | `true` (a bed): the creature is turned with the item and drawn facing down. `false` (a chair): it stays upright and faces the item's front, its +y side, to the nearest of the four directions. |
+| turns | bool | - | false | true, false | no | `true` (a bed): the creature is turned with the item and drawn facing down. `false`: it stays upright and faces the item's front, its +y side, to the nearest of the four directions. |
 
 ## Examples
 

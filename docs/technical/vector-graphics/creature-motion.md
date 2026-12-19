@@ -3,13 +3,13 @@
 Created: 2026-12-19
 Status: Implemented
 
-How a creature drawn from one SVG walks, works, sits, and lies down. It is cutout animation: the drawing's named parts are moved whole from their rest position by clips written as data. There are no bones, no per-vertex bending, and no scripting.
+How a creature drawn from one SVG walks, works, and lies down. It is cutout animation: the drawing's named parts are moved whole from their rest position by clips written as data. There are no bones, no per-vertex bending, and no scripting.
 
 ## The pieces
 
 - **Parts.** Each movable piece of the drawing is a `<g id="...">` (or a `<path id>`) in the SVG: `head`, `torso`, `arm_left`, and so on. A part carries its own rim and fills so it can move alone. Its first path starts its `d` at the part's joint, so node 0 is the pivot most drives want. A part drawn on another (the eyes on the head) moves only by its own drives, so whatever drives the head is written again for the eyes.
 - **Motion file.** An AssetDef names one with `<motion>biped.motion.xml</motion>` (relative to the asset's folder, or `@shared/...`). Every facing sprite of a creature can name the same file.
-- **Clip.** A named pose or cycle in the motion file: `walk`, `work`, `sleep`, `sit`.
+- **Clip.** A named pose or cycle in the motion file: `walk`, `work`, `sleep`.
 - **Drive.** One row of a clip: one channel of one part.
 
 Code: `libs/assets/assets/MotionDef.h` (the data), `MotionEval.cpp` (a clip at a phase, as one transform per part), `AssetRegistry::getMotion` (parsing and resolving against the drawing), `libs/world-view/world/rendering/DynamicEntityRenderSystem.cpp` (which clip plays, and its clock), `libs/sim/ecs/CreaturePose.h` (what the creature is doing, as a pose).
@@ -59,14 +59,14 @@ Rotation is in screen terms, y down: a positive angle swings a hanging limb towa
 
 ### Order
 
-A part's drives apply in the order written, each onto what the earlier ones left. Write the limb's own motion first (at its joint), then whatever moves the figure as a whole. `sit` shortens the legs from the hip and then lowers every part, which leaves the feet where they stood; `sleep` breathes and then lays the figure down.
+A part's drives apply in the order written, each onto what the earlier ones left. Write the limb's own motion first (at its joint), then whatever moves the figure as a whole. `walk` lifts each foot from the hip and then bobs every part; `sleep` breathes and then lays the figure down.
 
 ## Which clip plays
 
 Each frame, for a creature with an `AnimationState`:
 
 1. Moving: `walk`.
-2. Otherwise the clip of what it is doing, from `ecs::creaturePose`: the furniture it is using names one with `<usePose motion="sit">` (and puts the creature on the seat or the mattress, `lift` metres up the screen with its depth still the point on the ground), else the running action names one with `<action motion="work">`. An action that is `asleep` draws the down facing, so a sleeper lies face up whichever way he walked in.
+2. Otherwise the clip of what it is doing, from `ecs::creaturePose`: the furniture it is using names one with `<usePose motion="sleep">` (and puts the creature on the mattress), else the running action names one with `<action motion="work">`. An action that is `asleep` draws the down facing, so a sleeper lies face up whichever way he walked in.
 3. Otherwise none: the rest pose, on the instanced path.
 
 The clip is looked up as `name + facing suffix`, then `name`. A new clip starts at phase 0. The clock runs at the game's speed and stops with it, so a paused sleeper holds still mid-breath.
@@ -75,7 +75,7 @@ To add a pose: write the clip, name it on the action or the furniture, and look 
 
 ## Limits
 
-- A part moves whole. Elbows and knees do not bend; a seated side view angles the whole leg forward.
+- A part moves whole. Elbows and knees do not bend.
 - A posed creature is drawn by the CPU path every frame, as a walking one is (the instanced path draws only the rest pose).
 - The selection outline is the rest pose's silhouette, placed where the pose puts the creature and taken through the clip's whole-body drives (`assets::evaluateBody`), so it lies down with a sleeper; it does not follow a single limb.
-- A sitter is sorted at his feet like anyone standing, so the chair draws under him, except on a chair turned away from the camera: there he is sorted at the point he sits (`CreaturePose::sortsAtPoint`), behind the chair, and its back rail and seat draw over him. A chair is one depth strip, so he is never between its seat and its rail.
+- There is no sitting. A seated colonist has four views and a chair stands at any turn, so the two did not match on a chair turned between them; the Wooden Chair is plain furniture until sitting has a drawing that does.

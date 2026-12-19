@@ -74,7 +74,7 @@ namespace {
 
 	// The defName the dynamic render path resolves for an entity: its base Appearance
 	// defName plus the facing suffix when it carries a FacingDirection, the facing its pose gives it
-	// (seated on a chair, lying in a bed) first. Uses the shared ecs::directionSuffix so the
+	// (lying in a bed) first. Uses the shared ecs::directionSuffix so the
 	// hit-test/outline pick the exact template the entity draws.
 	std::string dynamicRenderDefName(ecs::World* world, ecs::EntityID entity, const std::string& baseDefName) {
 		if (const auto* facing = world->getComponent<ecs::FacingDirection>(entity)) {
@@ -414,7 +414,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 			const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 			pick.anchorY = worldview::dynamicDrawKey(
 				registry, dynamicRenderDefName(ecsWorld, entity, appearance.defName), registry.templateRecord(templateId), appearance.traits.ageClass, position.y,
-				appearance.scale, ecs::creaturePose(*ecsWorld, entity).sortsAtPoint()
+				appearance.scale
 			);
 		}
 		return pick;
@@ -1041,9 +1041,9 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 			return outline;
 		} else {
 			// Non-packaged dynamic entity: the facing sprite's silhouette at its position, at the depth key
-			// DynamicEntityRenderSystem draws it by, where and how its pose puts it (on a chair's seat, turned to lie
-			// in a bed). The silhouette is the rest pose, so a sprite with a motion (a walking colonist) has its
-			// outline behind it, where the swinging limbs draw over the line.
+			// DynamicEntityRenderSystem draws it by, where and how its pose puts it (turned to lie in a bed). The
+			// silhouette is the rest pose, so a sprite with a motion (a walking colonist) has its outline behind it,
+			// where the swinging limbs draw over the line.
 			const auto* sil = assetRegistry.getSilhouette(templateId);
 			if (sil == nullptr || !sil->valid) {
 				return outline;
@@ -1059,7 +1059,7 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 					body = assets::evaluateBody(*clip, 0.0F);
 				}
 			}
-			const assets::InstanceTransform placement(*position - glm::vec2{0.0F, pose.lift}, pose.rotation, appearance->scale);
+			const assets::InstanceTransform placement(*position, pose.rotation, appearance->scale);
 			for (const geometry::Ring& ring : sil->rings) {
 				if (ring.size() < 2) {
 					continue;
@@ -1073,7 +1073,7 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 				}
 			}
 			anchorY = worldview::dynamicDrawKey(
-				assetRegistry, renderDefName, assetRegistry.templateRecord(templateId), appearance->traits.ageClass, position->y, appearance->scale, pose.sortsAtPoint()
+				assetRegistry, renderDefName, assetRegistry.templateRecord(templateId), appearance->traits.ageClass, position->y, appearance->scale
 			);
 			outline.behindOwner = motion != nullptr && !motion->clips.empty();
 		}

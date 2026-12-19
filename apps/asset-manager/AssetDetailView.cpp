@@ -233,8 +233,8 @@ namespace asset_manager {
 			});
 		};
 		if (!procedural && !ground) {
-			// A def with a motion picks which clip plays. A clip written again for one side ("sit_left" beside
-			// "sit") is the same pick: the preview plays the one for the side the def is drawn from.
+			// A def with a motion picks which clip plays. A clip written again for one side ("work_left" beside
+			// "work") is the same pick: the preview plays the one for the side the def is drawn from.
 			std::vector<std::string> clips;
 			if (const assets::MotionDef* motion = assets::AssetRegistry::Get().getMotion(defName)) {
 				for (const assets::MotionClip& clip : motion->clips) {

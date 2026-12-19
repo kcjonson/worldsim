@@ -65,7 +65,7 @@ Capabilities can have properties that affect how well they fulfill needs:
 - `quality` — Clean water vs dirty water (health effects)
 
 **Sittable:**
-- `comfort` - How good a seat it is, 0 to 100 on the quality scale; a colonist choosing where to eat weighs it against the walk
+- `comfort` - How good a seat it is, 0 to 100 on the quality scale; a colonist choosing where to eat weighs it against the walk. No furniture is sittable yet
 
 ### Quality
 

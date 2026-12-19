@@ -27,9 +27,9 @@ namespace assets {
 		PartTransform driverTransform(const MotionDriver& driver, float value) {
 			switch (driver.channel) {
 				case MotionChannel::Rotation: {
-					const float c = std::cos(value);
-					const float s = std::sin(value);
-					return PartTransform::linearAbout(glm::mat2(c, s, -s, c), driver.pivot);
+					const float cosine = std::cos(value);
+					const float sine = std::sin(value);
+					return PartTransform::linearAbout(glm::mat2(cosine, sine, -sine, cosine), driver.pivot);
 				}
 				case MotionChannel::PosX:
 					return {.translate = {value, 0.0F}};

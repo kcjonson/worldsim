@@ -93,7 +93,7 @@ namespace assets {
 			return nullptr;
 		}
 
-		/// The clip `name` as drawn from one side: `name + variant` ("sit" + "_left") when the file has it,
+		/// The clip `name` as drawn from one side: `name + variant` ("work" + "_left") when the file has it,
 		/// else `name`. A clip whose limbs swing toward the facing is written once for each side.
 		[[nodiscard]] const MotionClip* findClip(std::string_view name, std::string_view variant) const {
 			if (!variant.empty()) {
