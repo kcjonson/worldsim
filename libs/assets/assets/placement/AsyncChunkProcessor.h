@@ -15,8 +15,10 @@
 #include <assets/placement/BakedEntityMesh.h>
 #include <core/Vec2i64.h>
 #include <cedar/utils/Log.h>
+#include <world/chunk/ApronField.h>
 #include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkCoordinate.h>
+#include <world/chunk/ChunkSampleResult.h>
 #include <world/chunk/RenderTiles.h>
 #include <world/chunk/SurfaceField.h>
 #include <world/chunk/TerrainPolygonQuery.h>
@@ -36,12 +38,14 @@ namespace assets {
 	/// tiles and parameters the land field reads (SurfaceField, D16), the
 	/// parameters as the game thread's tunables hold them; the terrain polygons
 	/// that say where water is (D1), shared rather than copied; the sheet the
-	/// chunk is laid on.
+	/// chunk is laid on; and the corner biomes of the chunk's 3x3 neighbourhood,
+	/// from which a neighbour's tiles are picked as that neighbour picks them.
 	struct ChunkDataSnapshot {
 		world::ChunkCoordinate							   coord;
 		world::WorldGrid								   grid = world::WorldGrid::landingLaid();
 		uint64_t										   worldSeed = 0;
 		std::vector<world::Biome>						   biomes;
+		world::ChunkSampleResult						   neighborhoodCorners; ///< cornerBiomes and neighborhoodCornerBiomes only
 		std::vector<world::TileRenderData>				   renderTiles;
 		world::SurfaceFieldParams						   landParams;
 		std::shared_ptr<const world::ChunkTerrainPolygons> terrainPolygons;
@@ -67,8 +71,50 @@ namespace assets {
 		snapshot.renderTiles.assign(renderTiles, renderTiles + static_cast<size_t>(world::kRenderTilesSide) * world::kRenderTilesSide);
 		snapshot.landParams = world::SurfaceFieldTunables::get().params(snapshot.worldSeed);
 		snapshot.terrainPolygons = chunk->sharedTerrainPolygons();
+		snapshot.neighborhoodCorners.cornerBiomes = chunk->biomeData().cornerBiomes;
+		snapshot.neighborhoodCorners.neighborhoodCornerBiomes = chunk->biomeData().neighborhoodCornerBiomes;
 		return snapshot;
 	}
+
+	/// What placement reads of a captured chunk: its biomes and its neighbours', where water is, and the
+	/// painted land. Built where it is used (a worker, a benchmark) and kept for as long as its context is.
+	class SnapshotPlacement {
+	  public:
+		explicit SnapshotPlacement(const ChunkDataSnapshot& captured)
+			: data(captured),
+			  water(*captured.terrainPolygons),
+			  land(world::chunkRenderTiles(captured.coord, captured.renderTiles)),
+			  neighborhood(captured.coord, captured.neighborhoodCorners, captured.worldSeed, captured.grid) {
+			placementContext.coord = data.coord;
+			placementContext.grid = data.grid;
+			placementContext.worldSeed = data.worldSeed;
+			placementContext.getBiome = [this](uint16_t x, uint16_t y) {
+				return data.biomes[y * world::kChunkSize + x];
+			};
+			placementContext.neighborBiome = [this](int32_t columnSteps, int32_t rowSteps, uint16_t x, uint16_t y) {
+				return neighborhood.biomes(columnSteps, rowSteps).at(x, y).primary;
+			};
+			placementContext.isWater = [this](world::WorldPoint point) { return world::isInsideWater(water, data.coord, point); };
+			placementContext.landSurface = [this](glm::vec2 pos) {
+				return world::evaluateSurfaceField(land, world::tilePointOf(pos.x, pos.y), data.landParams).surface;
+			};
+		}
+
+		SnapshotPlacement(const SnapshotPlacement&) = delete;
+		SnapshotPlacement& operator=(const SnapshotPlacement&) = delete;
+		SnapshotPlacement(SnapshotPlacement&&) = delete;
+		SnapshotPlacement& operator=(SnapshotPlacement&&) = delete;
+		~SnapshotPlacement() = default;
+
+		[[nodiscard]] const ChunkPlacementContext& context() const { return placementContext; }
+
+	  private:
+		const ChunkDataSnapshot&		 data;
+		const world::TerrainPolygonQuery water;
+		const world::RenderTileView		 land;
+		world::ChunkNeighborhood		 neighborhood;
+		ChunkPlacementContext			 placementContext;
+	};
 
 	/// Result of one worker task: placement plus the CPU-side entity mesh bake.
 	struct ChunkTaskResult {
@@ -116,23 +162,9 @@ namespace assets {
 			auto* executor = &m_executor;
 
 			auto future = std::async(std::launch::async, [executor, chunkData = std::move(chunkData)]() {
-				const world::TerrainPolygonQuery water(*chunkData.terrainPolygons);
-				const world::RenderTileView		 land = world::chunkRenderTiles(chunkData.coord, chunkData.renderTiles);
-
-				ChunkPlacementContext ctx;
-				ctx.coord = chunkData.coord;
-				ctx.grid = chunkData.grid;
-				ctx.worldSeed = chunkData.worldSeed;
-				ctx.getBiome = [&chunkData](uint16_t x, uint16_t y) {
-					return chunkData.biomes[y * world::kChunkSize + x];
-				};
-				ctx.isWater = [&water, coord = chunkData.coord](world::WorldPoint point) { return world::isInsideWater(water, coord, point); };
-				ctx.landSurface = [&land, &chunkData](glm::vec2 pos) {
-					return world::evaluateSurfaceField(land, world::tilePointOf(pos.x, pos.y), chunkData.landParams).surface;
-				};
-
-				ChunkTaskResult result;
-				result.placement = executor->computeChunkEntities(ctx);
+				const SnapshotPlacement placement(chunkData);
+				ChunkTaskResult			result;
+				result.placement = executor->computeChunkEntities(placement.context());
 
 				// Bake the entity meshes here on the worker: the entity list is
 				// task-local and AssetRegistry::getTemplate is thread-safe, so the

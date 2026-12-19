@@ -236,11 +236,9 @@ namespace assets {
 		m_dependencyGraph.clear();
 		m_spawnOrder.clear();
 
-		// Defs and group members go in by name, not in the order the registry loaded them, so the spawn order, and
-		// with it what the relationships and crown spacing read, is the same whatever order assets load in.
-		std::vector<std::string> defNames = m_registry.getDefinitionNames();
-		std::sort(defNames.begin(), defNames.end());
-		for (const auto& defName : defNames) {
+		// The graph walks its defs by name, so the spawn order, and with it what the relationships and crown spacing
+		// read, is the same whatever order assets load in and with every standard library.
+		for (const auto& defName : m_registry.getDefinitionNames()) {
 			const auto* def = m_registry.getDefinition(defName);
 			if (def == nullptr) {
 				continue;
@@ -267,9 +265,7 @@ namespace assets {
 
 					case EntityRef::Type::Group: {
 						// Add dependency on all members of the group
-						std::vector<std::string> members = m_registry.getGroupMembers(rel.target.value);
-						std::sort(members.begin(), members.end());
-						for (const auto& member : members) {
+						for (const auto& member : m_registry.getGroupMembers(rel.target.value)) {
 							m_dependencyGraph.addDependency(defName, member);
 						}
 						break;
@@ -420,10 +416,9 @@ namespace assets {
 					for (int32_t baseY = rows.first; baseY < rows.end; baseY += stride) {
 						for (int32_t baseX = columns.first; baseX < columns.end; baseX += stride) {
 							const Sample sample = sampleAt(neighborSeed, defKey, baseX, baseY, stride);
-							// The neighbour's biome is not here: this chunk's tile nearest the sample stands for it
-							const int32_t		  nearestX = std::clamp(sample.localX + columnSteps * world::kChunkSize, 0, world::kChunkSize - 1);
-							const int32_t		  nearestY = std::clamp(sample.localY + rowSteps * world::kChunkSize, 0, world::kChunkSize - 1);
-							const world::Biome	  biome = context.getBiome(static_cast<uint16_t>(nearestX), static_cast<uint16_t>(nearestY));
+							const world::Biome biome = context.neighborBiome(
+								columnSteps, rowSteps, static_cast<uint16_t>(sample.localX), static_cast<uint16_t>(sample.localY)
+							);
 							const BiomePlacement* placement = def->placement.findBiome(world::biomeToString(biome));
 							if (placement == nullptr) {
 								continue;

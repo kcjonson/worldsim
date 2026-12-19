@@ -50,6 +50,7 @@ ChunkPlacementContext createTestContext(world::ChunkCoordinate coord,
 	ctx.getBiome = [defaultBiome](uint16_t /*localX*/, uint16_t /*localY*/) {
 		return defaultBiome;
 	};
+	ctx.neighborBiome = [defaultBiome](int32_t, int32_t, uint16_t, uint16_t) { return defaultBiome; };
 	ctx.isWater = [](world::WorldPoint /*point*/) { return false; };
 	ctx.landSurface = [](glm::vec2 /*pos*/) { return world::Surface::Grass; };
 	return ctx;
@@ -544,6 +545,7 @@ TEST(PlacementExecutorTests, RiparianFloraSpawnsNearWater) {
 	ctx.coord = {world::Sheet::Main, 0, 0};
 	ctx.worldSeed = 999;
 	ctx.getBiome = [](uint16_t, uint16_t) { return world::Biome::BorealForest; };
+	ctx.neighborBiome = [](int32_t, int32_t, uint16_t, uint16_t) { return world::Biome::BorealForest; };
 	// A vertical water stripe over x in [250, 253) of the chunk; land (Grass) elsewhere.
 	ctx.isWater = [](world::WorldPoint point) { return point.metersInChunk().x >= 250.0 && point.metersInChunk().x < 253.0; };
 	ctx.landSurface = [](glm::vec2 /*pos*/) { return world::Surface::Grass; };
@@ -573,6 +575,7 @@ TEST(PlacementExecutorTests, NearSurfaceReadsThePaintedLand) {
 	ctx.coord = {world::Sheet::Main, 0, 0};
 	ctx.worldSeed = 4242;
 	ctx.getBiome = [](uint16_t, uint16_t) { return world::Biome::BorealForest; };
+	ctx.neighborBiome = [](int32_t, int32_t, uint16_t, uint16_t) { return world::Biome::BorealForest; };
 	ctx.isWater = [](world::WorldPoint /*point*/) { return false; };
 	// Mud painted over y in [100, 102.5), off the tile grid; grass elsewhere.
 	ctx.landSurface = [](glm::vec2 pos) {
@@ -769,6 +772,9 @@ namespace {
 		ctx.coord = coord;
 		ctx.worldSeed = 424242;
 		ctx.getBiome = [](uint16_t localX, uint16_t /*localY*/) {
+			return localX < 300 ? world::Biome::TemperateDeciduousForest : world::Biome::TemperateGrassland;
+		};
+		ctx.neighborBiome = [](int32_t, int32_t, uint16_t localX, uint16_t /*localY*/) {
 			return localX < 300 ? world::Biome::TemperateDeciduousForest : world::Biome::TemperateGrassland;
 		};
 		ctx.isWater = [](world::WorldPoint point) {
@@ -968,6 +974,51 @@ TEST(PlacementExecutorTests, RelationshipsReachAcrossChunkBorders) {
 	registry.clear();
 }
 
+// The neighbour's candidates are drawn in the neighbour's own biome, not this chunk's: grass grows west of the
+// border and a fern that shuns it grows in the forest east of it, so the fern sees the grass only through the
+// grassland neighbour.
+TEST(PlacementExecutorTests, ABorderReadsTheNeighboursOwnBiome) {
+	constexpr float kApart = 6.0F;
+	auto&			registry = AssetRegistry::Get();
+	registry.clear();
+	registry.registerTestDefinition(makeFloraDef("Border_Grass", world::Biome::TemperateGrassland, Distribution::Uniform, 0.5F, 0.0F));
+	AssetDefinition fern = makeFloraDef("Border_Fern", world::Biome::TemperateDeciduousForest, Distribution::Uniform, 0.5F, 0.0F);
+	fern.placement.relationships.push_back(relationship(RelationshipKind::Avoids, EntityRef::Type::DefName, "Border_Grass", kApart, 0.0F));
+	registry.registerTestDefinition(fern);
+	PlacementExecutor executor(registry);
+	executor.initialize();
+
+	auto biomeOfColumn = [](int32_t column) {
+		return column <= 0 ? world::Biome::TemperateGrassland : world::Biome::TemperateDeciduousForest;
+	};
+	auto contextFor = [&](world::ChunkCoordinate coord) {
+		ChunkPlacementContext ctx = createTestContext(coord, 11, biomeOfColumn(coord.column()));
+		ctx.neighborBiome = [&biomeOfColumn, column = coord.column()](int32_t columnSteps, int32_t, uint16_t, uint16_t) {
+			return biomeOfColumn(column + columnSteps);
+		};
+		return ctx;
+	};
+
+	const std::vector<PlacedEntity> grass = executor.computeChunkEntities(contextFor({world::Sheet::Main, 0, 0})).entities;
+	const std::vector<PlacedEntity> ferns = executor.computeChunkEntities(contextFor({world::Sheet::Main, 1, 0})).entities;
+	ASSERT_FALSE(grass.empty());
+	ASSERT_FALSE(ferns.empty());
+	size_t pairsTested = 0;
+	for (const PlacedEntity& blade : grass) {
+		EXPECT_EQ(blade.defName, "Border_Grass");
+		for (const PlacedEntity& frond : ferns) {
+			EXPECT_EQ(frond.defName, "Border_Fern");
+			const double gap = world::distanceMeters(blade.point, frond.point);
+			if (gap < 2.0 * kApart) {
+				++pairsTested;
+			}
+			EXPECT_GE(gap, kApart);
+		}
+	}
+	EXPECT_GT(pairsTested, 20U) << "grass and ferns should stand near the border";
+	registry.clear();
+}
+
 // A def's own scale range replaces the shared one and draws as many values, so its
 // scales move into the range and nothing else in the chunk moves.
 TEST(PlacementExecutorTests, DefScaleRangeMovesOnlyThatDefsScale) {
@@ -1052,6 +1103,9 @@ TEST(PlacementExecutorTests, FarOnAWrappingSheetTraitsComeFromTheTreesOwnPoints)
 	ctx.worldSeed = 424242;
 	ctx.grid = sheet;
 	ctx.getBiome = [](uint16_t localX, uint16_t localY) {
+		return localX < 128 && localY < 128 ? world::Biome::TemperateDeciduousForest : world::Biome::TemperateGrassland;
+	};
+	ctx.neighborBiome = [](int32_t, int32_t, uint16_t localX, uint16_t localY) {
 		return localX < 128 && localY < 128 ? world::Biome::TemperateDeciduousForest : world::Biome::TemperateGrassland;
 	};
 	ctx.isWater = [](world::WorldPoint /*point*/) { return false; };

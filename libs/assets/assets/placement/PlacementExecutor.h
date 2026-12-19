@@ -132,6 +132,11 @@ namespace assets {
 		/// @return Primary biome at this tile
 		std::function<world::Biome(uint16_t localX, uint16_t localY)> getBiome;
 
+		/// The biome at local tile (localX, localY) of the neighbour (columnSteps, rowSteps) chunks away, each step
+		/// in [-1, 1], as that neighbour picks it for itself: relationships read the neighbour's candidates near
+		/// the border, and those must be the ones the neighbour places.
+		std::function<world::Biome(int32_t columnSteps, int32_t rowSteps, uint16_t localX, uint16_t localY)> neighborBiome;
+
 		/// Whether a point is in water, from the chunk's terrain polygons
 		/// (terrain-polygons-architecture.md D1).
 		std::function<bool(world::WorldPoint point)> isWater;

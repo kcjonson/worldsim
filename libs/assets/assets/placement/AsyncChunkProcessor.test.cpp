@@ -97,6 +97,10 @@ namespace {
 		ctx.getBiome = [&chunk](uint16_t x, uint16_t y) {
 			return chunk.getTile(x, y).primaryBiome;
 		};
+		world::ChunkNeighborhood neighborhood(chunk.coordinate(), chunk.biomeData(), chunk.worldSeed(), chunk.worldGrid());
+		ctx.neighborBiome = [&neighborhood](int32_t columnSteps, int32_t rowSteps, uint16_t x, uint16_t y) {
+			return neighborhood.biomes(columnSteps, rowSteps).at(x, y).primary;
+		};
 		// The sampled world is all land, so the polygon water test the processor uses is false everywhere too.
 		ctx.isWater = [](world::WorldPoint /*point*/) {
 			return false;

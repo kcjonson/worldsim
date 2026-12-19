@@ -52,14 +52,14 @@ namespace {
 	// through WorldGrid. Chunks with no water in their square share the empty-rings terrain hash. The
 	// placement counts and hashes were re-recorded when placement took its keyed draws (world coordinates
 	// step 17): every candidate's numbers are its own, relationships scale the spawn chance and reach
-	// across chunk borders, and the spawn order comes from the defs' names.
+	// across chunk borders in the neighbour's own biome, and the spawn order walks the defs by name.
 	const std::vector<PinnedChunk> kPinned = {
-		{{world::Sheet::Main, 0, 0}, "the landing, by its river", 26307, 0x7087773a1c6d3dd1ULL, 0xc051b1f59dc1fcd6ULL, 0xa0406dda17af4ab9ULL},
-		{{world::Sheet::Main, 2, 2}, "a wide reach of the river", 43102, 0xf366181d52a390caULL, 0xbf50d315b9c6c7fdULL, 0x06d1af4856ef9a2bULL},
-		{{world::Sheet::Main, 3, 1}, "a river meeting a pond in forest", 72573, 0x5675e66e883297a5ULL, 0xc3254ecdad4662bcULL, 0x81d23fd7003c2305ULL},
-		{{world::Sheet::Main, 5, 0}, "ponds in grassland", 147838, 0xaaa4a36b113d052fULL, 0x073cb928be2cee15ULL, 0x81d23fd7003c2305ULL},
-		{{world::Sheet::Main, -2, -2}, "dense forest, dry", 23020, 0x93b491c34e533384ULL, 0x88201fb960ff6465ULL, 0x81d23fd7003c2305ULL},
-		{{world::Sheet::Main, 4, 1}, "a pond's rim", 151925, 0xc13e9b51ff4a16fbULL, 0x8734dd1cfba9f8daULL, 0x70ef0cce5a767f5eULL},
+		{{world::Sheet::Main, 0, 0}, "the landing, by its river", 27631, 0xdae9338a74bde2daULL, 0xc051b1f59dc1fcd6ULL, 0xa0406dda17af4ab9ULL},
+		{{world::Sheet::Main, 2, 2}, "a wide reach of the river", 44844, 0x6c6fead5e3804818ULL, 0xbf50d315b9c6c7fdULL, 0x06d1af4856ef9a2bULL},
+		{{world::Sheet::Main, 3, 1}, "a river meeting a pond in forest", 73720, 0xbb35875959dd55f9ULL, 0xc3254ecdad4662bcULL, 0x81d23fd7003c2305ULL},
+		{{world::Sheet::Main, 5, 0}, "ponds in grassland", 148396, 0xb6038346bc2c58bcULL, 0x073cb928be2cee15ULL, 0x81d23fd7003c2305ULL},
+		{{world::Sheet::Main, -2, -2}, "dense forest, dry", 24321, 0xa8ad6cb4a2858688ULL, 0x88201fb960ff6465ULL, 0x81d23fd7003c2305ULL},
+		{{world::Sheet::Main, 4, 1}, "a pond's rim", 152489, 0xd40a13d0c12847f4ULL, 0x8734dd1cfba9f8daULL, 0x70ef0cce5a767f5eULL},
 	};
 
 	struct Hasher {

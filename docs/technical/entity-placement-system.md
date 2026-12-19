@@ -235,7 +235,7 @@ Any asset can then reference this group in relationships:
 ## Execution Flow
 
 1. **Load Time**: Build dependency graph from relationships
-   - Topological sort determines spawn order, with defs and group members added by name so the order is the same whatever order assets load in
+   - Topological sort determines spawn order, walking defs and their dependencies by name so the order is the same whatever order assets load in and with every standard library
    - Detect circular dependencies (error)
 
 2. **Per-Chunk Spawn**:
@@ -409,6 +409,6 @@ assets/definitions/
 
 2. **Self-declared groups**: Assets declare what groups they belong to. The system builds a group index at load time from all asset definitions.
 
-3. **Relationships read one chunk**: a chunk's relationships read only its own index, never a neighbour's, so what a chunk holds does not depend on which chunks were placed before it ([World coordinates](./world-coordinates.md) section 8). A relationship across a chunk border is tested against the neighbour's candidates in the border strip, which the chunk works out for itself from the same keyed draws: every candidate of a def a relationship names, within that relationship's distance of the chunk, whose chance roll passes with the spawn chance of this chunk's biome nearest it. They are candidates before any veto (water, spacing, crown spacing, surface proximity, and the neighbour's own relationships), since vetoing them would need the neighbour's ground and its whole placement.
+3. **Relationships read one chunk**: a chunk's relationships read only its own index, never a neighbour's, so what a chunk holds does not depend on which chunks were placed before it ([World coordinates](./world-coordinates.md) section 8). A relationship across a chunk border is tested against the neighbour's candidates in the border strip, which the chunk works out for itself from the same keyed draws: every candidate of a def a relationship names, within that relationship's distance of the chunk, whose chance roll passes with the spawn chance of the neighbour's own biome at that spot, picked as the neighbour picks it from the corner samples this chunk's sample holds for its 3x3 neighbourhood. They are candidates before any veto (water, spacing, crown spacing, surface proximity, and the neighbour's own relationships), since vetoing them would need the neighbour's ground and its whole placement.
 
 4. **Conflicting affinities**: Multiplicative - all applicable modifiers multiply together. Simple, predictable, no priority system needed initially.
