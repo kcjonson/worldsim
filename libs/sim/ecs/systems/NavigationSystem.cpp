@@ -598,8 +598,18 @@ namespace ecs {
 		// The built bands in `mesh`'s frame whose solid part comes within `reachMeters` of `point` (bandsNear), `point`
 		// in that frame.
 		std::vector<BuiltBand> bandsNearIn(const Anchored& mesh, const std::vector<BuiltBand>& bands, glm::vec2 point, float reachMeters) {
-			std::vector<BuiltBand> near;
+			std::vector<BuiltBand>	near;
+			const geometry::Vec2i64 pointMillimeters = mesh.millimeters(point);
 			for (const BuiltBand& band : bands) {
+				// Only a band whose box, grown by the reach and its half thickness, holds the point is read into the frame.
+				const float		   growMeters = reachMeters + band.shape.halfThicknessMeters;
+				const std::int64_t grow = static_cast<std::int64_t>(std::ceil(growMeters * static_cast<float>(geometry::kMillimetersPerMeter))) + 1;
+				if (pointMillimeters.x < std::min(band.startMillimeters.x, band.endMillimeters.x) - grow ||
+					pointMillimeters.x > std::max(band.startMillimeters.x, band.endMillimeters.x) + grow ||
+					pointMillimeters.y < std::min(band.startMillimeters.y, band.endMillimeters.y) - grow ||
+					pointMillimeters.y > std::max(band.startMillimeters.y, band.endMillimeters.y) + grow) {
+					continue;
+				}
 				BuiltBand moved = band;
 				moved.shape.start = mesh.meters(band.startMillimeters);
 				moved.shape.end	  = mesh.meters(band.endMillimeters);

@@ -197,19 +197,23 @@ namespace construction {
 			return box;
 		}
 
-		// An entry's rings (metres in its own frame) in `frame`'s metres.
-		std::vector<std::vector<glm::vec2>>
-		ringsIn(const world::Frame& frame, const ecs::PlacedItemIndex::Entry& entry, const std::vector<std::vector<glm::vec2>>& rings) {
-			std::vector<std::vector<glm::vec2>> out;
-			out.reserve(rings.size());
-			for (const std::vector<glm::vec2>& ring : rings) {
-				std::vector<glm::vec2>& moved = out.emplace_back();
-				moved.reserve(ring.size());
-				for (const glm::vec2 vertex : ring) {
-					moved.push_back(frame == entry.frame ? vertex : frame.meters(entry.frame.point(vertex)));
+		// An entry's rings (metres in its own frame) in `frame`'s metres: the entry's own when the frames agree, else
+		// moved into `moved`, which keeps its storage from one call to the next.
+		const std::vector<std::vector<glm::vec2>>& ringsIn(
+			const world::Frame& frame, const ecs::PlacedItemIndex::Entry& entry, const std::vector<std::vector<glm::vec2>>& rings,
+			std::vector<std::vector<glm::vec2>>& moved
+		) {
+			if (frame == entry.frame) {
+				return rings;
+			}
+			moved.resize(rings.size());
+			for (std::size_t index = 0; index < rings.size(); ++index) {
+				moved[index].clear();
+				for (const glm::vec2 vertex : rings[index]) {
+					moved[index].push_back(frame.meters(entry.frame.point(vertex)));
 				}
 			}
-			return out;
+			return moved;
 		}
 
 		bool anyMeet(const std::vector<std::vector<glm::vec2>>& first, const std::vector<std::vector<glm::vec2>>& second) {
@@ -376,9 +380,11 @@ namespace construction {
 		const ecs::PlacedItemIndex& items, const world::Frame& frame, const std::vector<std::vector<glm::vec2>>& wallRings,
 		const ecs::ItemOutlines& held, ecs::EntityID ignore
 	) {
+		std::vector<std::vector<glm::vec2>> movedCollider;
+		std::vector<std::vector<glm::vec2>> movedFlat;
 		for (const ecs::PlacedItemIndex::Entry* other : othersNear(items, frame, held, ignore)) {
-			const std::vector<std::vector<glm::vec2>> collider = ringsIn(frame, *other, other->world.collider);
-			const std::vector<std::vector<glm::vec2>> flat = ringsIn(frame, *other, other->world.flat);
+			const std::vector<std::vector<glm::vec2>>& collider = ringsIn(frame, *other, other->world.collider, movedCollider);
+			const std::vector<std::vector<glm::vec2>>& flat = ringsIn(frame, *other, other->world.flat, movedFlat);
 			if (anyMeet(held.collider, collider) || anyMeet(held.flat, flat) || anyMeet(held.flat, collider) || anyMeet(held.collider, flat)) {
 				return PlacementRefusal::OverlapsItem;
 			}
@@ -468,9 +474,11 @@ namespace construction {
 		const ecs::PlacedItemIndex& items, const world::Frame& frame, const std::vector<std::vector<glm::vec2>>& wallRings,
 		const ecs::ItemOutlines& held, ecs::EntityID ignore
 	) {
+		std::vector<std::vector<glm::vec2>> movedCollider;
+		std::vector<std::vector<glm::vec2>> movedReserved;
 		for (const ecs::PlacedItemIndex::Entry* other : othersNear(items, frame, held, ignore)) {
-			if (anyMeet(ringsIn(frame, *other, other->world.collider), held.reserved) ||
-				anyMeet(held.collider, ringsIn(frame, *other, other->world.reserved))) {
+			if (anyMeet(ringsIn(frame, *other, other->world.collider, movedCollider), held.reserved) ||
+				anyMeet(held.collider, ringsIn(frame, *other, other->world.reserved, movedReserved))) {
 				return PlacementRefusal::TooClose;
 			}
 		}
@@ -487,8 +495,10 @@ namespace construction {
 		}
 		std::vector<const ecs::PlacedItemIndex::Entry*> near;
 		items.query(frame.point(box->lower), frame.point(box->upper), near);
+		std::vector<std::vector<glm::vec2>> moved;
 		return std::ranges::any_of(near, [&](const ecs::PlacedItemIndex::Entry* entry) {
-			return anyMeet(wall, ringsIn(frame, *entry, entry->world.reserved)) || anyMeet(wall, ringsIn(frame, *entry, entry->world.flat));
+			return anyMeet(wall, ringsIn(frame, *entry, entry->world.reserved, moved)) ||
+				   anyMeet(wall, ringsIn(frame, *entry, entry->world.flat, moved));
 		});
 	}
 
@@ -499,8 +509,11 @@ namespace construction {
 		const Box										box = boxOf(area);
 		std::vector<const ecs::PlacedItemIndex::Entry*> near;
 		items.query(frame.point(box.lower), frame.point(box.upper), near);
+		const std::vector<std::vector<glm::vec2>> areaRings{area};
+		std::vector<std::vector<glm::vec2>>		  moved;
 		return std::ranges::any_of(near, [&](const ecs::PlacedItemIndex::Entry* entry) {
-			return anyMeet({area}, ringsIn(frame, *entry, entry->world.collider)) || anyMeet({area}, ringsIn(frame, *entry, entry->world.flat));
+			return anyMeet(areaRings, ringsIn(frame, *entry, entry->world.collider, moved)) ||
+				   anyMeet(areaRings, ringsIn(frame, *entry, entry->world.flat, moved));
 		});
 	}
 
