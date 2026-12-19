@@ -290,7 +290,7 @@ void RiverNetwork2D::emitSegment(TileId tile, double minX, double minY, double m
     minY -= shiftY;
     maxY -= shiftY;
     auto emit = [&](Segment segment) {
-        auto moved = [wraps](double meters, double shift) { return (wraps ? onShiftGrid(meters) : meters) + shift; };
+        auto moved = [wraps](double meters, double shift) { return (wraps ? geometry::onShiftGrid(meters) : meters) + shift; };
         segment.x0 = moved(segment.x0, shiftX);
         segment.x1 = moved(segment.x1, shiftX);
         segment.y0 = moved(segment.y0, shiftY);

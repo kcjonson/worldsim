@@ -285,6 +285,7 @@ void PondNetwork2D::gatherWrapped(double minX, double minY, double maxX, double 
     constexpr int64_t kNanometersPerWholeMeter = 1'000'000'000;
     const double  maxFootprint = kRadiusMax * (1.0 + kRimAmp) + 1.0;
     const double  width = mapping.widthMeters();
+    assert(width == std::floor(width));
     const int64_t widthNm = toNanometers(width);
     const int64_t widthWholeMeters = widthNm / kNanometersPerWholeMeter;
     const double  around = static_cast<double>(cellsAround);
@@ -308,8 +309,8 @@ void PondNetwork2D::gatherWrapped(double minX, double minY, double maxX, double 
             const int64_t anchorWest = westNm / kNanometersPerWholeMeter;
             const double  intoCell = static_cast<double>(westNm - anchorWest * kNanometersPerWholeMeter) / kNanometersPerMeter;
             const double  anchorSouth = static_cast<double>(j) * kCellMeters;
-            p.cx = onShiftGrid(intoCell + p.cx) + static_cast<double>(lap * widthWholeMeters + anchorWest - frame.eastMeters);
-            p.cy = onShiftGrid(p.cy) + (anchorSouth - static_cast<double>(frame.northMeters));
+            p.cx = geometry::onShiftGrid(intoCell + p.cx) + static_cast<double>(lap * widthWholeMeters + anchorWest - frame.eastMeters);
+            p.cy = geometry::onShiftGrid(p.cy) + (anchorSouth - static_cast<double>(frame.northMeters));
             const double pr = static_cast<double>(p.radius) * (1.0 + kRimAmp);
             if (p.cx + pr < minX || p.cx - pr > maxX || p.cy + pr < minY || p.cy - pr > maxY) continue;
             out.push_back(p);

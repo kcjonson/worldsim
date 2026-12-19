@@ -36,8 +36,11 @@ namespace geometry {
 		std::optional<Vec2d> endNormal;
 	};
 
-	// The ribbon around a centerline as a CCW ring in integer mm (each coordinate
-	// llround(meters * 1000)). The offset direction at a point is the unit normal
+	// The ribbon around a centerline as a CCW ring in integer mm: each vertex its
+	// centerline point plus the offset snapped to the shift grid
+	// (core/ShiftGrid.h), rounded to the nearest millimetre, a tie up. A
+	// centerline on the shift grid then strokes to the same vertices in any two
+	// frames a whole number of metres apart. The offset direction at a point is the unit normal
 	// of the bisector of its two adjacent segment directions (an end point uses its
 	// single segment); an exact reversal, where the bisector vanishes, takes the
 	// incoming segment's normal.

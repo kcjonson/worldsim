@@ -46,6 +46,7 @@ target_link_libraries(worldgen
     PUBLIC
         salal::foundation
         cedar::core
+        geometry
 )
 
 # Tests

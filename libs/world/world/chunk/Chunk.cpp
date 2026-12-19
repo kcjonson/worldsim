@@ -230,15 +230,13 @@ namespace world {
 			args.coord, static_cast<double>(args.localX) * static_cast<double>(kTileSize), static_cast<double>(args.localY) * static_cast<double>(kTileSize)
 		};
 		const glm::dvec2 tileMeters = args.hydrology != nullptr ? args.hydrology->hydrologyMeters(tilePlace) : glm::dvec2(0.0);
-		const double	 worldXMeters = tileMeters.x;
-		const double	 worldYMeters = tileMeters.y;
 
 		// River channels from the coarse 3D drainage graph override the biome
 		// surface. Continuous across chunk seams: the channel geometry is a
 		// deterministic function of the place, gathered per chunk (extended by
 		// the apron, so apron tiles see the same channels a neighbor chunk would).
 		if (args.hydrology != nullptr && !args.hydrology->riverSegments.empty()) {
-			const float halfWidth = args.hydrology->riverHalfWidthAt(worldXMeters, worldYMeters);
+			const float halfWidth = args.hydrology->riverHalfWidthAt(tileMeters.x, tileMeters.y);
 			if (halfWidth > 0.0F) {
 				tile.surface = Surface::Water;
 				depth = waterDepthFromWidth(2.0F * halfWidth);
@@ -249,7 +247,7 @@ namespace world {
 		// rivers so a channel crossing a pond cell keeps its river; existing water
 		// (river/ocean/lake) is left untouched.
 		if (args.hydrology != nullptr && !args.hydrology->pondBlobs.empty() && tile.surface != Surface::Water) {
-			const uint8_t pondDepth = args.hydrology->pondDepthAt(worldXMeters, worldYMeters);
+			const uint8_t pondDepth = args.hydrology->pondDepthAt(tileMeters.x, tileMeters.y);
 			if (pondDepth > 0) {
 				tile.surface = Surface::Water;
 				depth = pondDepth;

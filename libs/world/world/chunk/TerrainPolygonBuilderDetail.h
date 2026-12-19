@@ -15,11 +15,11 @@
 #include <contour/ClipRing.h>
 #include <contour/WarpField.h>
 #include <core/IntegerDivision.h>
+#include <core/ShiftGrid.h>
 #include <core/Vec2d.h>
 #include <core/Vec2i64.h>
 #include <polygon/Polygon.h>
 #include <random/HashNoise.h>
-#include <worldgen/sampling/GatherFrame.h>
 
 #include <algorithm>
 #include <cmath>
@@ -113,7 +113,7 @@ namespace world::terrain_detail {
 		auto			  axis = [](int64_t value) {
 			 const int64_t whole = floorDiv(value, kMmPerWholeMeter);
 			 return static_cast<double>(whole) +
-					worldgen::onShiftGrid(static_cast<double>(value - whole * kMmPerWholeMeter) / kMmPerMeter);
+					geometry::onShiftGrid(static_cast<double>(value - whole * kMmPerWholeMeter) / kMmPerMeter);
 		};
 		return {axis(mm.x), axis(mm.y)};
 	}

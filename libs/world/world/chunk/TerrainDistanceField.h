@@ -11,8 +11,9 @@
 // with spacing s covers [k*s, (k+1)*s) with its center at +s/2, so the lattices
 // line up across chunk borders, and two chunks that both store a place produce
 // the same texel there, bit for bit, given the same rings and thalwegs within
-// reach of it (D4, D14). Each texture also stores a one-texel gutter ring past the square holding
-// the true neighboring samples, so bilinear filtering never needs another chunk.
+// reach of it (D4, D14). Each texture also stores a one-texel gutter ring past
+// the square holding the true neighboring samples, so bilinear filtering never
+// needs another chunk.
 //
 //  - terrainSdf, two levels (10.4), RGB16F. Near: kSdfNearTexelMm texels in
 //    sparse 16 m tiles, allocated only where a tile lies within kSdfNearM plus

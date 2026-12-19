@@ -11,6 +11,7 @@
 #include <contour/ClipRing.h>
 #include <contour/RingPins.h>
 #include <contour/Stroke.h>
+#include <core/ShiftGrid.h>
 #include <core/Vec2d.h>
 #include <core/Vec2i64.h>
 #include <math/DeterministicMath.h>
@@ -167,11 +168,14 @@ namespace world::terrain_detail {
 			const double radius = worldgen::PondNetwork2D::rimRadiusAt(pond, theta);
 			const double c		= foundation::det_math::cos(theta);
 			const double s		= foundation::det_math::sin(theta);
-			const Vec2d	 rim{pond.cx + radius * c, pond.cy + radius * s};
+			// Offsets from the centre are snapped to the shift grid before they are added, so a centre on
+			// the grid gives the same vertex in every chunk's frame.
+			const Vec2d	 center{pond.cx, pond.cy};
+			const Vec2d	 rim		  = center + geometry::onShiftGrid(Vec2d{radius * c, radius * s});
 			const double perturbation = noiseAmpM * static_cast<double>(worldNoise(
 												 noise, toMm(rim), Builder::kBankNoiseWavelengthM, seed, Builder::kBankNoiseOctaves
 											 ));
-			ring[k] = toMm({pond.cx + (radius + perturbation) * c, pond.cy + (radius + perturbation) * s});
+			ring[k] = toMm(center + geometry::onShiftGrid(Vec2d{(radius + perturbation) * c, (radius + perturbation) * s}));
 		}
 		return ring;
 	}
@@ -273,35 +277,39 @@ namespace world::terrain_detail {
 			return chains;
 		}
 
-		// D7 step 1 for one chain: its centerline samples, each span worked out relative to its first
-		// node, the same sums in every chunk's frame, then moved onto the node on the shift grid. A
-		// span's samples depend only on the nodes either side of it, so sampling it alone from those
-		// is sampling it in the whole chain.
+		// D7 step 1 for one chain: sampleCatmullRom's samples, each span worked out relative to its
+		// first node, the same sums in every chunk's frame, then moved onto the node on the shift grid.
+		// The nodes are on the shift grid (toMeters), so a sample is too, and two frames hold it a
+		// whole number of metres apart to the bit.
 		std::vector<geometry::CenterlineSample> sampleChain(const std::vector<Vec2d>& points, const std::vector<double>& halfWidths) {
-			const size_t							last = points.size() - 1;
-			std::vector<geometry::CenterlineSample> out;
-			std::vector<Vec2d>						window;
-			std::vector<double>						windowWidths;
+			const size_t last  = points.size() - 1;
+			size_t		 total = 1; // the final point
 			for (size_t i = 0; i < last; ++i) {
-				const size_t first = i > 0 ? i - 1 : 0;
-				const size_t end   = std::min(last, i + 2);
-				window.clear();
-				windowWidths.clear();
-				for (size_t k = first; k <= end; ++k) {
-					window.push_back(points[k] - points[i]);
-					windowWidths.push_back(halfWidths[k]);
-				}
-				const size_t span = i - first;
-				for (geometry::CenterlineSample sample : geometry::sampleCatmullRom(window, windowWidths, Builder::kCenterlineSpacingM)) {
-					const bool ownSpan = sample.segment == span && (sample.t < 1.0 || i + 1 == last);
-					if (!ownSpan) {
-						continue;
-					}
-					sample.position = {points[i].x + worldgen::onShiftGrid(sample.position.x), points[i].y + worldgen::onShiftGrid(sample.position.y)};
-					sample.segment	= i;
-					out.push_back(sample);
-				}
+				total += geometry::catmullRomSpanSteps(points[i], points[i + 1], Builder::kCenterlineSpacingM);
 			}
+			// Sized up front and written by index, as sampleCatmullRom does.
+			std::vector<geometry::CenterlineSample> out(total);
+			size_t									k = 0;
+			for (size_t i = 0; i < last; ++i) {
+				const Vec2d next = points[i + 1] - points[i];
+				const size_t n	 = geometry::catmullRomSpanSteps(points[i], points[i + 1], Builder::kCenterlineSpacingM);
+				const std::span<geometry::CenterlineSample> span = std::span(out).subspan(k, n);
+				geometry::sampleCatmullRomSpan(
+					{.p0			 = i > 0 ? points[i - 1] - points[i] : -next,
+					 .p1			 = {},
+					 .p2			 = next,
+					 .p3			 = i + 1 < last ? points[i + 2] - points[i] : next * 2.0,
+					 .halfWidthFromM = halfWidths[i],
+					 .halfWidthToM	 = halfWidths[i + 1],
+					 .segment		 = i},
+					span
+				);
+				for (geometry::CenterlineSample& sample : span) {
+					sample.position = points[i] + geometry::onShiftGrid(sample.position);
+				}
+				k += n;
+			}
+			out[k] = {points[last], halfWidths[last], last - 1, 1.0};
 			return out;
 		}
 
@@ -561,7 +569,9 @@ namespace world::terrain_detail {
 					const auto	 steps = std::max<size_t>(1, static_cast<size_t>(std::ceil(*extensionM / Builder::kCenterlineSpacingM)));
 					for (size_t q = 1; q <= steps; ++q) {
 						const double along = *extensionM * static_cast<double>(q) / static_cast<double>(steps);
-						reach.points.push_back({pos(end) + dir * along, hw(end), Builder::kMouthFlare, 0.0, 1.0F, arcs[end] + along});
+						reach.points.push_back(
+							{pos(end) + geometry::onShiftGrid(dir * along), hw(end), Builder::kMouthFlare, 0.0, 1.0F, arcs[end] + along}
+						);
 					}
 				}
 				if (reach.points.size() >= 2) {
@@ -760,7 +770,7 @@ namespace world::terrain_detail {
 					continue;
 				}
 				RibbonPoint p;
-				p.position = pts[k].position + (pts[k + 1].position - pts[k].position) * u;
+				p.position = pts[k].position + geometry::onShiftGrid((pts[k + 1].position - pts[k].position) * u);
 				if (p.position == pts[k].position || p.position == pts[k + 1].position) {
 					(p.position == pts[k].position ? out.back().cut : cutNext) = true;
 					continue;
@@ -894,7 +904,7 @@ namespace world::terrain_detail {
 			for (size_t i = 0; i < pts.size(); ++i) {
 				const RibbonPoint& p	   = pts[i];
 				const double	   towards = p.kappa > 0.0 ? -p.asymmetryM : (p.kappa < 0.0 ? p.asymmetryM : 0.0);
-				const Vec2i64	   mm	   = toMm(p.position + geometry::strokeNormal(centerline, i) * towards);
+				const Vec2i64	   mm	   = toMm(p.position + geometry::onShiftGrid(geometry::strokeNormal(centerline, i) * towards));
 				const double	   reachM =
 					Builder::kBakeMarginM + Builder::kChannelReachHalfWidths * p.rawHalfWidthM + Builder::kChannelReachSlackM;
 				if (static_cast<double>(region.outsideChunkMm(toMm(p.position))) / kMmPerMeter > reachM) {

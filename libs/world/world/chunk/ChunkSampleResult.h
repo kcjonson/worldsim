@@ -38,8 +38,9 @@ struct ChunkPlace {
     double          northMeters = 0.0;
 };
 
-// Metres east and north of the sheet's zero, where the samplers read the planet: the landing on the landing-laid sheet, longitude 0 on the equator on the main sheet. A double holds them
-// to a few nanometres anywhere on a planet.
+// Metres east and north of the sheet's zero, where the samplers read the planet: the landing on
+// the landing-laid sheet, longitude 0 on the equator on the main sheet. A double holds them to a
+// few nanometres anywhere on a planet.
 [[nodiscard]] inline glm::dvec2 sheetMeters(const ChunkPlace& place) {
     const auto size = static_cast<double>(kChunkSize);
     return {static_cast<double>(place.chunk.column()) * size + place.eastMeters, static_cast<double>(place.chunk.row()) * size + place.northMeters};
@@ -152,24 +153,24 @@ struct ChunkSampleResult {
         return out;
     }
 
-    // Channel half-width (meters) covering (worldXMeters, worldYMeters), meters in
-    // hydrologyChunk's frame (hydrologyMeters), or 0 if
-    // the point is outside every gathered channel, at the channel's true width:
-    // the tile raster is data (prefilter, tile-granular queries, D1), not what
-    // draws the river, so a sub-tile stream may cover few or no tile centers.
-    // The widest covering channel wins (so confluences read as the larger river).
-    // Linear scan with a cheap AABB reject before the distance/sqrt, so the many
-    // short feeder segments stay affordable per tile.
-    [[nodiscard]] float riverHalfWidthAt(double worldXMeters, double worldYMeters) const {
+    // Channel half-width (meters) covering (xMeters, yMeters), in
+    // hydrologyChunk's frame (hydrologyMeters), or 0 if the point is outside
+    // every gathered channel, at the channel's true width: the tile raster is
+    // data (prefilter, tile-granular queries, D1), not what draws the river, so
+    // a sub-tile stream may cover few or no tile centers. The widest covering
+    // channel wins (so confluences read as the larger river). Linear scan with a
+    // cheap AABB reject before the distance/sqrt, so the many short feeder
+    // segments stay affordable per tile.
+    [[nodiscard]] float riverHalfWidthAt(double xMeters, double yMeters) const {
         float best = 0.0f;
         for (const auto& s : riverSegments) {
             const float hw0 = s.halfWidth0;
             const float hw1 = s.halfWidth1;
             const float hwMax = std::max(hw0, hw1);
-            if (worldXMeters < std::min(s.x0, s.x1) - hwMax ||
-                worldXMeters > std::max(s.x0, s.x1) + hwMax ||
-                worldYMeters < std::min(s.y0, s.y1) - hwMax ||
-                worldYMeters > std::max(s.y0, s.y1) + hwMax) {
+            if (xMeters < std::min(s.x0, s.x1) - hwMax ||
+                xMeters > std::max(s.x0, s.x1) + hwMax ||
+                yMeters < std::min(s.y0, s.y1) - hwMax ||
+                yMeters > std::max(s.y0, s.y1) + hwMax) {
                 continue;
             }
             const double dx = s.x1 - s.x0;
@@ -177,13 +178,13 @@ struct ChunkSampleResult {
             const double len2 = dx * dx + dy * dy;
             double t = 0.0;
             if (len2 > 0.0) {
-                t = ((worldXMeters - s.x0) * dx + (worldYMeters - s.y0) * dy) / len2;
+                t = ((xMeters - s.x0) * dx + (yMeters - s.y0) * dy) / len2;
                 t = t < 0.0 ? 0.0 : (t > 1.0 ? 1.0 : t);
             }
             const double cx = s.x0 + dx * t;
             const double cy = s.y0 + dy * t;
-            const double ex = worldXMeters - cx;
-            const double ey = worldYMeters - cy;
+            const double ex = xMeters - cx;
+            const double ey = yMeters - cy;
             const float halfWidth =
                 static_cast<float>(static_cast<double>(hw0) +
                                    (static_cast<double>(hw1) - static_cast<double>(hw0)) * t);
@@ -211,13 +212,14 @@ struct ChunkSampleResult {
         return out;
     }
 
-    // Cosmetic water-depth byte at (worldXMeters, worldYMeters), meters in
-    // hydrologyChunk's frame, if inside a pond, else 0 (deepest covering pond wins). Each Pond::sampleDepth AABB-rejects
-    // before any trig, so the handful of ponds stays affordable per tile.
-    [[nodiscard]] uint8_t pondDepthAt(double worldXMeters, double worldYMeters) const {
+    // Cosmetic water-depth byte at (xMeters, yMeters), in hydrologyChunk's
+    // frame, if inside a pond, else 0 (deepest covering pond wins). Each
+    // Pond::sampleDepth AABB-rejects before any trig, so the handful of ponds
+    // stays affordable per tile.
+    [[nodiscard]] uint8_t pondDepthAt(double xMeters, double yMeters) const {
         uint8_t best = 0;
         for (const auto& p : pondBlobs) {
-            best = std::max(best, worldgen::PondNetwork2D::sampleDepth(p, worldXMeters, worldYMeters));
+            best = std::max(best, worldgen::PondNetwork2D::sampleDepth(p, xMeters, yMeters));
         }
         return best;
     }

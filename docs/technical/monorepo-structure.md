@@ -111,7 +111,7 @@ The game's own libraries keep the simulation away from the screen: `world` and `
 **worldgen/**
 - The planet pipeline: plates, crust, terrain, erosion, climate, biomes (namespace `worldgen`)
 - 3D-to-2D sampling (converting the spherical world to flat tiles)
-- Depends on: `foundation`, `core` (cedar)
+- Depends on: `geometry` (the shift grid river and pond gathers keep their sums on), `foundation`, `core` (cedar)
 
 **planet-view/**
 - The planet globe: its mesh, colors, orbit camera and renderer (namespace `planetview`)
