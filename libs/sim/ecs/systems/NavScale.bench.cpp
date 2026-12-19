@@ -14,6 +14,7 @@
 #include "NavigationSystem.h"
 #include "QuickStartLanding.bench.h"
 
+#include <ecs/EntityPosition.h>
 #include <nav/NavCoords.h>
 #include <nav/NavInputBuilder.h>
 #include <nav/PatchableMesh.h>
@@ -146,7 +147,7 @@ namespace {
 	gnav::PatchableMesh makeMesh() { return gnav::PatchableMesh{}; }
 
 	gnav::NavInputPolygon box(glm::vec2 lo, glm::vec2 hi, bool blocked, std::int64_t provenance) {
-		return {{nav::toMm(lo), nav::toMm({hi.x, lo.y}), nav::toMm(hi), nav::toMm({lo.x, hi.y})}, blocked, provenance};
+		return {{nav::sheetMillimeters(ecs::playFramePoint(lo)), nav::sheetMillimeters(ecs::playFramePoint(glm::vec2{hi.x, lo.y})), nav::sheetMillimeters(ecs::playFramePoint(hi)), nav::sheetMillimeters(ecs::playFramePoint(glm::vec2{lo.x, hi.y}))}, blocked, provenance};
 	}
 
 	// A land point near `p` (the mesh walkable there in truth).
@@ -154,7 +155,7 @@ namespace {
 		for (int r = 0; r < 60; ++r) {
 			for (int k = 0; k < 8; ++k) {
 				const glm::vec2	   q   = p + static_cast<float>(r) * 2.0F * glm::vec2{std::cos(0.785398F * k), std::sin(0.785398F * k)};
-				const std::int32_t tri = mesh.locate(nav::toMm(q));
+				const std::int32_t tri = mesh.locate(nav::sheetMillimeters(ecs::playFramePoint(q)));
 				if (tri >= 0 && gnav::truthTraversable(mesh.triangles()[static_cast<std::size_t>(tri)])) {
 					return q;
 				}
@@ -303,7 +304,7 @@ namespace {
 	Timed timedSearch(const SearchGround& g, glm::vec2 from, glm::vec2 to) {
 		const Clock::time_point t = Clock::now();
 		Timed					out;
-		out.result = gnav::pathThrough(g.mesh.view(), nav::toMm(from), nav::toMm(to), 300);
+		out.result = gnav::pathThrough(g.mesh.view(), nav::sheetMillimeters(ecs::playFramePoint(from)), nav::sheetMillimeters(ecs::playFramePoint(to)), 300);
 		out.us	   = std::chrono::duration<double, std::micro>(Clock::now() - t).count();
 		return out;
 	}
@@ -321,7 +322,7 @@ namespace {
 		while (static_cast<int>(out.size()) < count) {
 			const glm::vec2 p = ground.centre + glm::vec2{(unit() - 0.5F) * spread, (unit() - 0.5F) * spread};
 			const std::optional<glm::vec2> land = landNear(ground.mesh, p);
-			if (land.has_value() && (g != Ground::Obstacles || ground.mesh.locate(nav::toMm(*land)) >= 0)) {
+			if (land.has_value() && (g != Ground::Obstacles || ground.mesh.locate(nav::sheetMillimeters(ecs::playFramePoint(*land))) >= 0)) {
 				out.push_back(*land);
 			}
 		}

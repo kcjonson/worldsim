@@ -14,14 +14,13 @@
 #include <algorithm>
 #include <utility>
 #include <ecs/components/Location.h>
-#include <ecs/EntityPosition.h>
 
 namespace ecs {
 
 	namespace {
 		// What the collider's outline is built from (nav::placedObstacleOutline).
 		bool sameObstacle(const assets::PlacedEntity& left, const assets::PlacedEntity& right) {
-			return left.defName == right.defName && left.position == right.position && left.rotation == right.rotation &&
+			return left.defName == right.defName && left.point == right.point && left.rotation == right.rotation &&
 				   left.scale == right.scale && left.traits.ageClass == right.traits.ageClass;
 		}
 
@@ -41,10 +40,10 @@ namespace ecs {
 		}
 	} // namespace
 
-	assets::PlacedEntity spawnedPlacement(const World& world, EntityID entity, glm::vec2 position, const Appearance& appearance) {
+	assets::PlacedEntity spawnedPlacement(const World& world, EntityID entity, world::WorldPoint point, const Appearance& appearance) {
 		assets::PlacedEntity placed;
 		placed.defName = appearance.defName;
-		placed.position = position;
+		placed.point = point;
 		placed.scale = appearance.scale;
 		placed.traits = appearance.traits;
 		if (const Rotation* rotation = world.getComponent<Rotation>(entity); rotation != nullptr) {
@@ -69,8 +68,7 @@ namespace ecs {
 		++pass;
 		std::map<EntityID, Entry> current;
 		std::map<EntityID, Entry> currentParts;
-		for (auto [entity, positionLocation, appearance] : world.view<Location, Appearance>()) {
-			const glm::vec2 position = ecs::playFrameMeters(positionLocation.point);
+		for (auto [entity, location, appearance] : world.view<Location, Appearance>()) {
 			// A mover is never an obstacle, and a packaged thing is not installed: it is carried or waits
 			// to be placed, and leaves the mesh until it is.
 			if (world.getComponent<AgentRadius>(entity) != nullptr || world.getComponent<Packaged>(entity) != nullptr) {
@@ -80,7 +78,7 @@ namespace ecs {
 			if (seen.parts) {
 				Entry item{.entity = entity};
 				item.placed.defName = appearance.defName;
-				item.placed.position = position;
+				item.placed.point = location.point;
 				if (const Rotation* rotation = world.getComponent<Rotation>(entity); rotation != nullptr) {
 					item.placed.rotation = rotation->radians;
 				}
@@ -93,7 +91,7 @@ namespace ecs {
 			if (def == nullptr || nav::placedObstacleColliders(*def, appearance.traits.ageClass).empty()) {
 				continue;
 			}
-			current.emplace(entity, Entry{.entity = entity, .placed = spawnedPlacement(world, entity, position, appearance)});
+			current.emplace(entity, Entry{.entity = entity, .placed = spawnedPlacement(world, entity, location.point, appearance)});
 		}
 
 		Changes changes;
@@ -139,7 +137,7 @@ namespace ecs {
 
 	void ColliderEntityIndex::queryBox(world::WorldPoint low, glm::vec2 size, std::vector<const Entry*>& out) const {
 		for (const auto& held : entries) {
-			const glm::vec2 at = world::offset(low, held.second.placed.point());
+			const glm::vec2 at = world::offset(low, held.second.placed.point);
 			if (at.x >= 0.0F && at.x <= size.x && at.y >= 0.0F && at.y <= size.y) {
 				out.push_back(&held.second);
 			}

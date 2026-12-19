@@ -52,8 +52,7 @@ bool CachedSelection::matches(const Selection& selection) const {
 			} else if constexpr (std::is_same_v<T, ColonistSelection>) {
 				return type == Type::Colonist && colonistId == sel.entityId;
 			} else if constexpr (std::is_same_v<T, WorldEntitySelection>) {
-				return type == Type::WorldEntity && worldEntityDef == sel.defName && worldEntityPos.x == sel.position.x &&
-					   worldEntityPos.y == sel.position.y;
+				return type == Type::WorldEntity && worldEntityDef == sel.defName && worldEntityPoint == sel.point;
 			} else if constexpr (std::is_same_v<T, CraftingStationSelection>) {
 				return type == Type::CraftingStation && stationId == sel.entityId;
 			} else if constexpr (std::is_same_v<T, FurnitureSelection>) {
@@ -92,7 +91,7 @@ void CachedSelection::update(const Selection& selection) {
 			worldEntityDef.clear();
 			stationDefName.clear();
 			furnitureDefName.clear();
-			worldEntityPos = {};
+			worldEntityPoint = {};
 			furniturePackaged = false;
 			foundationId = construction::kInvalidFoundation;
 			wallSegmentId = construction::kInvalidSegment;
@@ -108,7 +107,7 @@ void CachedSelection::update(const Selection& selection) {
 			} else if constexpr (std::is_same_v<T, WorldEntitySelection>) {
 				type = Type::WorldEntity;
 				worldEntityDef = sel.defName;
-				worldEntityPos = sel.position;
+				worldEntityPoint = sel.point;
 			} else if constexpr (std::is_same_v<T, CraftingStationSelection>) {
 				type = Type::CraftingStation;
 				stationId = sel.entityId;

@@ -738,7 +738,7 @@ namespace ecs {
 
 				// Remember each discovered entity
 				for (const auto* placedEntity : chunkIndex->queryRadius(center, radiusMeters)) {
-					const world::WorldPoint placedAt = placedEntity->point();
+					const world::WorldPoint placedAt = placedEntity->point;
 					// Occlusion gate: skip entities a wall hides.
 					if (!visible(placedAt)) {
 						continue;

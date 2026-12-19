@@ -109,7 +109,7 @@ namespace {
 				result.coord = world::worldToChunk({at.x, at.y});
 				assets::PlacedEntity tree;
 				tree.defName = kTree;
-				tree.position = at;
+				tree.point = ecs::playFramePoint(at);
 				result.spatialIndex.insert(tree);
 			}
 			for (auto& [coord, result] : byChunk) {
@@ -488,7 +488,7 @@ TEST_F(SelectionAnimatedOutlineTest, AWalkersOutlineIsKeyedByTheRendererAndSitsB
 	(void)addSelected("Test_Walker");
 	seen.look();
 	seen.world.update(0.016F);
-	const std::vector<assets::PlacedEntity>& drawn = render.getRenderData();
+	const std::vector<assets::EntitySprite>& drawn = render.getRenderData();
 	ASSERT_EQ(drawn.size(), 1U);
 
 	const worldview::SelectionOutline outline = selection->buildEntityOutline();
@@ -502,7 +502,7 @@ TEST_F(SelectionAnimatedOutlineTest, AnEntityWithNoMotionHasItsOutlineOverIt) {
 	(void)addSelected("Test_Still");
 	seen.look();
 	seen.world.update(0.016F);
-	const std::vector<assets::PlacedEntity>& drawn = render.getRenderData();
+	const std::vector<assets::EntitySprite>& drawn = render.getRenderData();
 	ASSERT_EQ(drawn.size(), 1U);
 
 	const worldview::SelectionOutline outline = selection->buildEntityOutline();

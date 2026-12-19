@@ -405,7 +405,7 @@ TEST_F(NavPlacedObstacleTest, RectEntity_EmitsPaddedQuad) {
 	SpatialIndex index;
 	PlacedEntity e;
 	e.defName = "Test_NavObstacle";
-	e.position = {10.0F, 20.0F};
+	e.point = world::WorldPoint{} + glm::vec2{10.0F, 20.0F};
 	e.scale = 1.0F;
 	index.insert(e);
 
@@ -447,7 +447,7 @@ TEST_F(NavPlacedObstacleTest, RectEntity_RotationProducesOrientedQuad) {
 	SpatialIndex index;
 	PlacedEntity e;
 	e.defName  = "Test_NavRotObstacle";
-	e.position = {10.0F, 20.0F};
+	e.point = world::WorldPoint{} + glm::vec2{10.0F, 20.0F};
 	e.scale	   = 1.0F;
 	e.rotation = 3.14159265358979323846F / 4.0F; // 45 degrees
 	index.insert(e);
@@ -504,7 +504,7 @@ TEST_F(NavPlacedObstacleTest, NoCollision_EmitsNothing) {
 	SpatialIndex index;
 	PlacedEntity e;
 	e.defName = "Test_NavNoCollision";
-	e.position = {5.0F, 5.0F};
+	e.point = world::WorldPoint{} + glm::vec2{5.0F, 5.0F};
 	index.insert(e);
 
 	EXPECT_TRUE(placedObstaclesOf(index, reg).empty());

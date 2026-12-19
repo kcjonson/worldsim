@@ -50,11 +50,12 @@ namespace {
 	// last chunk, before rivers, ponds, and the terrain noise did. Chunks with no water in their
 	// square share the empty-rings terrain hash. The hashes date from when placement read its placed
 	// neighbours ((4, 1) after (3, 1) and (5, 0)); it reads only its own chunk now, and they held.
+	// (5, 0) re-recorded when points came in: tufts millimetres off the x axis round to the nanometre.
 	const std::vector<PinnedChunk> kPinned = {
 		{{0, 0}, "the landing, by its river", 26420, 0xcfac898700590f02ULL, 0xc051b1f59dc1fcd6ULL, 0xa0406dda17af4ab9ULL},
 		{{2, 2}, "a wide reach of the river", 42402, 0x05dcf23bed87743dULL, 0xbf50d315b9c6c7fdULL, 0x06d1af4856ef9a2bULL},
 		{{3, 1}, "a river meeting a pond in forest", 75556, 0x0bdefc2dbd901d44ULL, 0xc3254ecdad4662bcULL, 0x81d23fd7003c2305ULL},
-		{{5, 0}, "ponds in grassland", 147653, 0xb82391d97de0d946ULL, 0x073cb928be2cee15ULL, 0x81d23fd7003c2305ULL},
+		{{5, 0}, "ponds in grassland", 147653, 0xee451f64399cc211ULL, 0x073cb928be2cee15ULL, 0x81d23fd7003c2305ULL},
 		{{-2, -2}, "dense forest, dry", 23472, 0xaff5a70a1a357398ULL, 0x88201fb960ff6465ULL, 0x81d23fd7003c2305ULL},
 		{{4, 1}, "a pond's rim", 146726, 0xde180f447899bfd6ULL, 0x8734dd1cfba9f8daULL, 0x70ef0cce5a767f5eULL},
 	};
@@ -86,27 +87,33 @@ namespace {
 
 	std::uint64_t hashOf(std::vector<assets::PlacedEntity> entities) {
 		const auto bitsOf = [](float number) { return std::bit_cast<std::uint32_t>(number); };
+		// The hashes were recorded over the play-frame float position and depth key; both are rebuilt from the point.
+		const auto positionOf = [](const assets::PlacedEntity& entity) { return world::offset(world::WorldPoint{}, entity.point); };
 		std::sort(entities.begin(), entities.end(), [&](const assets::PlacedEntity& a, const assets::PlacedEntity& b) {
 			if (a.defName != b.defName) {
 				return a.defName < b.defName;
 			}
-			if (bitsOf(a.position.x) != bitsOf(b.position.x)) {
-				return bitsOf(a.position.x) < bitsOf(b.position.x);
+			const glm::vec2 aPosition = positionOf(a);
+			const glm::vec2 bPosition = positionOf(b);
+			if (bitsOf(aPosition.x) != bitsOf(bPosition.x)) {
+				return bitsOf(aPosition.x) < bitsOf(bPosition.x);
 			}
-			return bitsOf(a.position.y) < bitsOf(b.position.y);
+			return bitsOf(aPosition.y) < bitsOf(bPosition.y);
 		});
 		Hasher hasher;
 		for (const assets::PlacedEntity& entity : entities) {
+			const glm::vec2 position = positionOf(entity);
+			const float		anchorY = position.y + entity.anchorRise;
 			hasher.add(entity.defName);
-			hasher.add(entity.position.x);
-			hasher.add(entity.position.y);
+			hasher.add(position.x);
+			hasher.add(position.y);
 			hasher.add(entity.rotation);
 			hasher.add(entity.scale);
 			hasher.add(entity.colorTint.r);
 			hasher.add(entity.colorTint.g);
 			hasher.add(entity.colorTint.b);
 			hasher.add(entity.colorTint.a);
-			hasher.add(entity.anchorY);
+			hasher.add(anchorY);
 			hasher.add(static_cast<std::uint64_t>(entity.traits.ageClass));
 			hasher.add(static_cast<std::uint64_t>(entity.traits.variant));
 			hasher.add(static_cast<std::uint64_t>(entity.isTallOccluder));

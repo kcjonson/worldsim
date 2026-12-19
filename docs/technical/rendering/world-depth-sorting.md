@@ -27,7 +27,7 @@ This is world-space 2.5D depth sorting. It is distinct from the UI panel z-index
 
 ## Sort key definition
 
-`assets::PlacedEntity` has a `float anchorY`, the bottom-most (max) world-Y of the renderable's mesh, its ground-contact line. Invariant: larger `anchorY` draws later, so it appears in front.
+Each upright has an `anchorY`, the bottom-most (max) world-Y of the renderable's mesh, its ground-contact line. A placed static stores it as `anchorRise`, the key less its point's y, so the key is read in whatever frame the point is; a dynamic entity's `EntitySprite` carries it in the frame of its list. Invariant: larger `anchorY` draws later, so it appears in front.
 
 One rule, since every renderable's position is its def's pivot:
 - **Static occluders** (trees, bushes, rocks): `anchorY = position.y + anchorLocalY * scale`. `anchorLocalY` (`WorldDepthSort.h`) is the lower edge of the def's footprint for the instance's age class (`offsetMeters.y + halfExtentsMeters.y` of a rect, the lowest point of a polygon) when the def has one, so a tree sorts by its trunk foot and the contact shadow, root flare, and grass it draws below the foot do not pull it forward. A def without a footprint uses the bottom of its own (def, age class, variant) template mesh. The footprint and the mesh are both in the def's pivot frame, the one the entity's position stands for, and the footprint is turned by the entity's rotation first, so a rotated rock sorts by its turned lower edge. Computed once at placement and stored on the `PlacedEntity`, not baked into the frozen mesh. A def without a footprint uses its unrotated mesh bottom.
@@ -109,7 +109,7 @@ Two cost components:
 Levers to hold the budget:
 - Keep the un-reordered majority (groundcover ~486k tufts, short flora, terrain, foundations) on untouched fast paths.
 - Preserve instanced runs in the sorted stream.
-- Not built: if dense forests regress, pull only trees near an actor into the sorted stream while far trees stay baked (near-actor neighborhood via `queryRect` around each visible actor).
+- Not built: if dense forests regress, pull only trees near an actor into the sorted stream while far trees stay baked (near-actor neighborhood via `queryBox` around each visible actor).
 
 Method: frame time, draw calls, and entity and triangle counts at a representative scene and a zoomed-out dense forest, before and after a change. `WorldDepthSort.bench.cpp` times the gather, sort, and merge at 1,000, 10,000, and 34,000 entities.
 
@@ -134,7 +134,7 @@ Trunk/canopy split sprites, multi-tile footprint occluders, and zoom-scaled dept
 - `libs/world-view/world/rendering/InstancedEntityRenderer.cpp`: emits one entity, and folds animated colonists in at their sorted position.
 - `libs/assets/assets/placement/BakedEntityMesh.cpp` / `BakedChunkRenderer.cpp`: template maxY, and the baked draw that leaves tall occluders out.
 - `libs/world-view/world/rendering/DynamicEntityRenderSystem.cpp`: dynamic `anchorY`.
-- `libs/assets/assets/placement/SpatialIndex.h`: `PlacedEntity.anchorY`, `templateId`, `queryRect`.
+- `libs/assets/assets/placement/SpatialIndex.h`: `PlacedEntity.point`, `anchorRise` (its depth key less its point), `templateId`, `queryBox`; `EntitySprite.h` is the float draw record of a dynamic entity.
 - `libs/assets/assets/placement/WorldDepthSort.*`: the gather and merge, with its bench.
 - `libs/assets/assets/placement/FloraRouting.h`: `kShortFloraMaxHeight` and the per-def tall rule.
 - `scenes/game/world/construction/DrawingSystem.*`: the ground sub-layer's committed pass and the preview. `ConstructionWorld` is the topology `ecs/systems/ConstructionSystem`, `NavigationSystem`, and `WallCollisionSystem` read.

@@ -285,7 +285,7 @@ TEST(PlayerVisibilitySystem, IndoorPolygonsEnterSkirtedAndTheWallJoins) {
 	for (const std::vector<Vec2i64>& polygon : polygons) {
 		for (int attempt = 0; attempt < 20; ++attempt) {
 			const glm::vec2 point{-35.0F + 70.0F * static_cast<float>(random() % 1000) / 1000.0F, -25.0F + 60.0F * static_cast<float>(random() % 1000) / 1000.0F};
-			const Vec2i64	millimetres = nav::toMm(point);
+			const Vec2i64	millimetres = nav::sheetMillimeters(ecs::playFramePoint(point));
 			if (geometry::pointInPolygon(millimetres, polygon) == geometry::PointInPolygon::Inside) {
 				bool deep = true;
 				for (std::size_t i = 0; i < polygon.size() && deep; ++i) {
@@ -472,7 +472,7 @@ TEST(PlayerVisibilitySystem, DrawnVisibleInSeenInSweptPastADoorway) {
 		for (int sample = 0; sample < 24; ++sample) {
 			const float	  alongX = unit(random);
 			const float	  alongY = unit(random);
-			const Vec2i64 point  = nav::toMm(at + glm::vec2{alongX, alongY} * kSight);
+			const Vec2i64 point  = nav::sheetMillimeters(ecs::playFramePoint(at + glm::vec2{alongX, alongY} * kSight));
 			if (geometry::pointInPolygon(point, *drawn) != geometry::PointInPolygon::Inside || !withinSightOfBuild(*shape, point)) {
 				continue;
 			}
@@ -480,7 +480,7 @@ TEST(PlayerVisibilitySystem, DrawnVisibleInSeenInSweptPastADoorway) {
 			for (std::size_t i = 0; i < drawn->size() && deep; ++i) {
 				deep = !geometry::withinDistanceOfSegment(point, (*drawn)[i], (*drawn)[(i + 1) % drawn->size()], geometry::nav::kSeenCoverToleranceMm + 1);
 			}
-			ASSERT_TRUE(!deep || colony.visibility.isSeen(ecs::playFramePoint(nav::toMeters(point)))) << "frame " << frame << ": drawn visible but not seen at (" << point.x << ", " << point.y << ")";
+			ASSERT_TRUE(!deep || colony.visibility.isSeen(nav::sheetPoint(world::WorldPoint{}.sheet(), point))) << "frame " << frame << ": drawn visible but not seen at (" << point.x << ", " << point.y << ")";
 		}
 		for (int sample = 0; sample < 12; ++sample) {
 			const float		offsetX = unit(random);
@@ -520,7 +520,7 @@ TEST(PlayerVisibilitySystem, DrawnVisibleOutdoorsIsTheDiscRoundWhereHeStands) {
 	colony.walk(colonist, {4.0F, -2.0F}, 0.05F);
 	const std::optional<std::vector<Vec2i64>> drawn = outlineOf(colony.visibility.drawnVisible(colonist));
 	ASSERT_TRUE(drawn.has_value());
-	const Vec2i64	   standing = nav::toMm({4.0F, -2.0F});
+	const Vec2i64	   standing = nav::sheetMillimeters(ecs::playFramePoint(glm::vec2{4.0F, -2.0F}));
 	const std::int64_t radiusMm = vision::drawnVisibleRadiusMm(std::llround(kSight * 1000.0F)) - 400;
 	EXPECT_GE(drawn->size(), geometry::kSightSides - 1);
 	for (const Vec2i64& vertex : *drawn) {
@@ -761,7 +761,7 @@ TEST(PlayerVisibilitySystem, SeenEdgePastAShadowIsSweptNotStepped) {
 			continue;
 		}
 		++sweptPoints;
-		if (!colony.visibility.isSeen(ecs::playFramePoint(nav::toMeters(point)))) {
+		if (!colony.visibility.isSeen(nav::sheetPoint(world::WorldPoint{}.sheet(), point))) {
 			++missing;
 			ADD_FAILURE() << "(" << point.x << ", " << point.y << ") was in sight but is not seen";
 		}
@@ -845,7 +845,7 @@ namespace {
 		// A square ring `sideMeters` wide round `centre`, arriving at `arrivedMs` on the clock, by default
 		// long ago.
 		void place(glm::vec2 centre, float sideMeters, std::int64_t arrivedMs = -1000000000) {
-			const Vec2i64	   middle = nav::toMm(centre);
+			const Vec2i64	   middle = nav::sheetMillimeters(ecs::playFramePoint(centre));
 			const std::int64_t half	  = std::llround(sideMeters * 500.0F);
 			navigation.placedOccluders().add(
 				nextRing++,
@@ -1045,7 +1045,7 @@ TEST_P(ForestLegs, BrightShapeSeenEaseBoundedAndRecordNearTheShapesHeld) {
 		const float x = ecs::playFrameMeters(colony.world.getComponent<ecs::Location>(colonist)->point).x;
 		colony.step(colonist, 0.3F * std::sin(0.8F * x));
 		++frames;
-		const Vec2i64								  at	= nav::toMm(ecs::playFrameMeters(colony.world.getComponent<ecs::Location>(colonist)->point));
+		const Vec2i64								  at	= nav::sheetMillimeters(ecs::playFramePoint(ecs::playFrameMeters(colony.world.getComponent<ecs::Location>(colonist)->point)));
 		const std::optional<VisionSystem::SightShape> shape = colony.vision.sightShape(colonist);
 		ASSERT_TRUE(shape.has_value());
 		ASSERT_EQ(shape->polygon, nullptr) << "no opaque body: off the polygon path";
@@ -1083,7 +1083,7 @@ TEST_P(ForestLegs, BrightShapeSeenEaseBoundedAndRecordNearTheShapesHeld) {
 				continue;
 			}
 			++tested;
-			const Vec2i64 point	  = nav::toMm({x, y});
+			const Vec2i64 point	  = nav::sheetMillimeters(ecs::playFramePoint(glm::vec2{x, y}));
 			double		  nearest = 1e300;
 			double		  radial  = 1e300;
 			for (const Held& shape : held) {
@@ -1190,7 +1190,7 @@ TEST(PlayerVisibilitySystem, OpenGroundIntoForestToATallBodyAndOn) {
 	while (ecs::playFrameMeters(colony.world.getComponent<ecs::Location>(colonist)->point).x < 150.0F) {
 		colony.step(colonist, 0.0F);
 		++frames;
-		const Vec2i64								  at	= nav::toMm(ecs::playFrameMeters(colony.world.getComponent<ecs::Location>(colonist)->point));
+		const Vec2i64								  at	= nav::sheetMillimeters(ecs::playFramePoint(ecs::playFrameMeters(colony.world.getComponent<ecs::Location>(colonist)->point)));
 		const std::optional<VisionSystem::SightShape> shape = colony.vision.sightShape(colonist);
 		ASSERT_TRUE(shape.has_value());
 		if (paths.empty() || paths.back() != shape->path) {

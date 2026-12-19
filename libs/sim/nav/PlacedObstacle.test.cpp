@@ -96,7 +96,7 @@ TEST(PlacedObstacle, ColliderCornerLandsOnTheDrawnCorner) {
 		assets::PlacedEntity entity;
 		entity.defName	  = defName;
 		entity.templateId = registry.templateId(defName, {});
-		entity.position	  = {40.0F, -12.0F};
+		entity.point	  = world::WorldPoint{} + glm::vec2{40.0F, -12.0F};
 		entity.rotation	  = 0.7F;
 		entity.scale	  = 1.3F;
 		const cedar::TessellatedMesh* mesh = registry.getTemplate(entity.templateId);
@@ -107,10 +107,10 @@ TEST(PlacedObstacle, ColliderCornerLandsOnTheDrawnCorner) {
 		geometry::Ring outline;
 		ASSERT_TRUE(nav::placedObstacleOutline(entity, registry, outline));
 		const float		pad	   = static_cast<float>(nav::kPlacedObstaclePadMm) / 1000.0F;
-		const glm::vec2 padded = assets::InstanceTransform(entity.position, entity.rotation, entity.scale).toWorld(meshOuterCorner(*mesh) + glm::vec2{pad, pad});
+		const glm::vec2 padded = assets::InstanceTransform(world::offset(world::WorldPoint{}, entity.point), entity.rotation, entity.scale).toWorld(meshOuterCorner(*mesh) + glm::vec2{pad, pad});
 		float			nearest = std::numeric_limits<float>::max();
 		for (const geometry::Vec2i64& corner : outline) {
-			nearest = std::min(nearest, glm::length(nav::toMeters(corner) - padded));
+			nearest = std::min(nearest, glm::length(world::offset(world::WorldPoint{}, nav::sheetPoint(world::WorldPoint{}.sheet(), corner)) - padded));
 		}
 		EXPECT_LT(nearest, 1e-3F);
 	}
@@ -119,13 +119,13 @@ TEST(PlacedObstacle, ColliderCornerLandsOnTheDrawnCorner) {
 namespace {
 
 	// How far the farthest point of a placed entity's outline, the padded ring nav cuts, stands from
-	// its position.
+	// its point.
 	float outlineReach(const assets::PlacedEntity& entity) {
 		geometry::Ring outline;
 		EXPECT_TRUE(nav::placedObstacleOutline(entity, assets::AssetRegistry::Get(), outline));
 		float reach = 0.0F;
 		for (const geometry::Vec2i64& corner : outline) {
-			reach = std::max(reach, glm::length(nav::toMeters(corner) - entity.position));
+			reach = std::max(reach, glm::length(world::offset(entity.point, nav::sheetPoint(world::WorldPoint{}.sheet(), corner))));
 		}
 		return reach;
 	}
@@ -133,7 +133,7 @@ namespace {
 	assets::PlacedEntity placedAt(const char* defName, float rotation, float scale) {
 		assets::PlacedEntity entity;
 		entity.defName	= defName;
-		entity.position = {10.0F, 10.0F};
+		entity.point	= world::WorldPoint{} + glm::vec2{10.0F, 10.0F};
 		entity.rotation = rotation;
 		entity.scale	= scale;
 		return entity;

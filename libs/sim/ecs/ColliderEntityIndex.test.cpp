@@ -66,7 +66,7 @@ TEST_F(ColliderEntityIndexTest, HoldsEntitiesWithAColliderAndNoMover) {
 	EXPECT_TRUE(changes.removed.empty());
 	EXPECT_EQ(changes.added.front().entity, solid);
 	EXPECT_EQ(changes.added.front().placed.defName, kSolid);
-	EXPECT_EQ(changes.added.front().placed.position, glm::vec2(3.0F, 4.0F));
+	EXPECT_EQ(changes.added.front().placed.point, playFramePoint(glm::vec2(3.0F, 4.0F)));
 	EXPECT_EQ(index.size(), 1U);
 	EXPECT_EQ(index.find(mover), nullptr);
 
@@ -97,11 +97,11 @@ TEST_F(ColliderEntityIndexTest, DiffsMovesAndRemovals) {
 	changes = index.refresh(world, AssetRegistry::Get());
 	ASSERT_EQ(changes.removed.size(), 2U);
 	EXPECT_EQ(changes.removed[0].entity, moved);
-	EXPECT_EQ(changes.removed[0].placed.position, glm::vec2(1.0F, 1.0F));
+	EXPECT_EQ(changes.removed[0].placed.point, playFramePoint(glm::vec2(1.0F, 1.0F)));
 	EXPECT_EQ(changes.removed[1].entity, destroyed);
 	ASSERT_EQ(changes.added.size(), 1U);
 	EXPECT_EQ(changes.added[0].entity, moved);
-	EXPECT_EQ(changes.added[0].placed.position, glm::vec2(2.0F, 1.0F));
+	EXPECT_EQ(changes.added[0].placed.point, playFramePoint(glm::vec2(2.0F, 1.0F)));
 	EXPECT_EQ(index.size(), 1U);
 }
 

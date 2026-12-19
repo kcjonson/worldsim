@@ -10,7 +10,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 #include <optional>
 
 namespace assets {
@@ -55,29 +54,33 @@ namespace assets {
 		return mesh.maxY;
 	}
 
-	Upright uprightOf(const PlacedEntity& entity) {
+	Upright uprightOf(const EntitySprite& sprite) {
+		const bool animated = sprite.partTransforms != nullptr && !sprite.partTransforms->empty();
 		return {
-			.anchorY = entity.anchorY,
-			.position = entity.position,
-			.rotation = entity.rotation,
-			.scale = entity.scale,
-			.colorTint = entity.colorTint,
-			.templateId = entity.templateId,
-			.isAnimated = entity.partTransforms != nullptr && !entity.partTransforms->empty(),
-			.itemLayout = entity.itemLayout,
-			.strip = entity.strip,
-			.layoutGeneration = entity.layoutGeneration,
-			.entity = &entity,
+			.anchorY = sprite.anchorY,
+			.position = sprite.position,
+			.rotation = sprite.rotation,
+			.scale = sprite.scale,
+			.colorTint = sprite.colorTint,
+			.templateId = sprite.templateId,
+			.isAnimated = animated,
+			.itemLayout = sprite.itemLayout,
+			.strip = sprite.strip,
+			.layoutGeneration = sprite.layoutGeneration,
+			.partTransforms = animated ? sprite.partTransforms : nullptr,
 		};
 	}
 
 	Upright staticUprightOf(const PlacedEntity& entity, world::ChunkCoordinate chunk) {
-		// The index is in the play frame until it hands out points (world-coordinates.md 13, step 16).
-		const world::WorldPosition corner = chunk.origin();
-		Upright					   upright = uprightOf(entity);
-		upright.position = {entity.position.x - corner.x, entity.position.y - corner.y};
-		upright.anchorY = entity.anchorY - corner.y;
-		return upright;
+		const glm::vec2 position = world::offset(world::WorldPoint(chunk, glm::dvec2(0.0)), entity.point);
+		return {
+			.anchorY = position.y + entity.anchorRise,
+			.position = position,
+			.rotation = entity.rotation,
+			.scale = entity.scale,
+			.colorTint = entity.colorTint,
+			.templateId = entity.templateId,
+		};
 	}
 
 	const WorldDepthGather::ChunkStatics& WorldDepthGather::staticsOf(world::ChunkCoordinate coord, const SpatialIndex& index) {
@@ -89,8 +92,7 @@ namespace assets {
 		chunk.index = &index;
 		chunk.version = index.version();
 		chunk.statics.clear();
-		constexpr float kEverywhere = std::numeric_limits<float>::max();
-		for (const PlacedEntity* entity : index.queryRect(-kEverywhere, -kEverywhere, kEverywhere, kEverywhere)) {
+		for (const PlacedEntity* entity : index.all()) {
 			if (entity->isTallOccluder) {
 				chunk.statics.push_back(staticUprightOf(*entity, coord));
 			}
@@ -223,13 +225,13 @@ namespace assets {
 		const std::optional<VisibleBounds> shown = ctx.drawBound.within(frameView, reachMargin);
 		if (ctx.dynamicEntities != nullptr && shown.has_value()) {
 			const VisibleBounds vis = moved(*shown, -ctx.dynamicOrigin);
-			for (const auto& entity : *ctx.dynamicEntities) {
-				if (entity.position.x < vis.minX || entity.position.x > vis.maxX || entity.position.y < vis.minY ||
-					entity.position.y > vis.maxY) {
+			for (const EntitySprite& sprite : *ctx.dynamicEntities) {
+				if (sprite.position.x < vis.minX || sprite.position.x > vis.maxX || sprite.position.y < vis.minY ||
+					sprite.position.y > vis.maxY) {
 					continue;
 				}
-				dynamics.push_back(uprightOf(entity));
-				stripUprights += entity.itemLayout != nullptr ? 1U : 0U;
+				dynamics.push_back(uprightOf(sprite));
+				stripUprights += sprite.itemLayout != nullptr ? 1U : 0U;
 			}
 		}
 		for (const Upright& dynamic : dynamics) {

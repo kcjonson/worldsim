@@ -22,10 +22,7 @@ namespace worldview {
 			return;
 		}
 
-		world::WorldPosition chunkOrigin = coord.origin();
-		auto entities = index->queryRect(
-			chunkOrigin.x, chunkOrigin.y, chunkOrigin.x + world::kChunkWorldSize, chunkOrigin.y + world::kChunkWorldSize
-		);
+		auto entities = index->queryBox(world::WorldPoint(coord, glm::dvec2(0.0)), glm::vec2{world::kChunkWorldSize, world::kChunkWorldSize});
 
 		auto cpuData = assets::bakeChunkEntities(entities, coord, templateLookup());
 		uploadBakedChunk(coord, std::move(cpuData), frameCounter);

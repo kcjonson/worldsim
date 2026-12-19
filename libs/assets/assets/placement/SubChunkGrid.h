@@ -4,7 +4,7 @@
 // and re-baked by, and what PlacementExecutor counts removals by.
 
 #include "world/chunk/ChunkCoordinate.h"
-#include "world/chunk/ChunkSampleResult.h"
+#include "world/coordinates/WorldPoint.h"
 
 #include <glm/vec2.hpp>
 
@@ -19,11 +19,11 @@ inline constexpr int kSubChunkTileSize = world::kChunkSize / kSubChunkGridSize;
 inline constexpr float kSubChunkWorldSize = static_cast<float>(kSubChunkTileSize) * world::kTileSize;
 inline constexpr int kSubChunkCount = kSubChunkGridSize * kSubChunkGridSize;
 
-/// The sub-region of chunk `coord` a static at `position` belongs to.
-[[nodiscard]] inline int subChunkIndexOf(world::ChunkCoordinate coord, glm::vec2 position) {
-	const glm::vec2 origin(world::sheetMeters({coord}));
-	const int subX = std::clamp(static_cast<int>((position.x - origin.x) / kSubChunkWorldSize), 0, kSubChunkGridSize - 1);
-	const int subY = std::clamp(static_cast<int>((position.y - origin.y) / kSubChunkWorldSize), 0, kSubChunkGridSize - 1);
+/// The sub-region of chunk `coord` a static at `point` belongs to.
+[[nodiscard]] inline int subChunkIndexOf(world::ChunkCoordinate coord, world::WorldPoint point) {
+	const glm::dvec2 inChunk = world::offsetExact(world::WorldPoint(coord, glm::dvec2(0.0)), point);
+	const int subX = std::clamp(static_cast<int>(inChunk.x / kSubChunkWorldSize), 0, kSubChunkGridSize - 1);
+	const int subY = std::clamp(static_cast<int>(inChunk.y / kSubChunkWorldSize), 0, kSubChunkGridSize - 1);
 	return subY * kSubChunkGridSize + subX;
 }
 

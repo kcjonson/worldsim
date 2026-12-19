@@ -46,7 +46,7 @@ namespace ecs::test {
 
 				assets::AsyncChunkPlacementResult chunk;
 				chunk.coord = world::worldToChunk({bushAt.x, bushAt.y});
-				chunk.spatialIndex.insert({kBush, bushAt});
+				chunk.spatialIndex.insert({kBush, playFramePoint(bushAt)});
 				executor.storeChunkResult(std::move(chunk));
 
 				time = &world.registerSystem<TimeSystem>(testPlanetClock());
@@ -55,11 +55,11 @@ namespace ecs::test {
 			void TearDown() override { assets::AssetRegistry::Get().clearDefinitions(); }
 
 			ActionSystem::SourceState cut() {
-				return takeWorldSource(executor, world, pendingRemoval, kBush, bushAt, ActionSystem::SourceTake::Regrow, kRegrowthSeconds);
+				return takeWorldSource(executor, world, pendingRemoval, kBush, playFramePoint(bushAt), ActionSystem::SourceTake::Regrow, kRegrowthSeconds);
 			}
 
 			bool ready() {
-				return !worldSourceRegrowingUntil(executor, assets::AssetRegistry::Get().getDefNameId(kBush), bushAt, time->simulationSeconds()).has_value();
+				return !worldSourceRegrowingUntil(executor, assets::AssetRegistry::Get().getDefNameId(kBush), playFramePoint(bushAt), time->simulationSeconds()).has_value();
 			}
 
 			void run(int frames) {
@@ -107,7 +107,7 @@ namespace ecs::test {
 			executor.unloadChunk(coord);
 			assets::AsyncChunkPlacementResult chunk;
 			chunk.coord = coord;
-			chunk.spatialIndex.insert({kBush, bushAt});
+			chunk.spatialIndex.insert({kBush, playFramePoint(bushAt)});
 			executor.storeChunkResult(std::move(chunk));
 		};
 
@@ -154,15 +154,15 @@ namespace ecs::test {
 		assets::PlacementExecutor executor{registry};
 		assets::AsyncChunkPlacementResult chunk;
 		chunk.coord = world::worldToChunk({at.x, at.y});
-		chunk.spatialIndex.insert({kBush, at});
+		chunk.spatialIndex.insert({kBush, playFramePoint(at)});
 		executor.storeChunkResult(std::move(chunk));
 		World				  world;
 		std::vector<EntityID> pendingRemoval;
 
-		EXPECT_EQ(takeWorldSource(executor, world, pendingRemoval, kBush, at, ActionSystem::SourceTake::Keep, 0.0F), ActionSystem::SourceState::Ready)
+		EXPECT_EQ(takeWorldSource(executor, world, pendingRemoval, kBush, playFramePoint(at), ActionSystem::SourceTake::Keep, 0.0F), ActionSystem::SourceState::Ready)
 			<< "nothing regrows yet, so no clock is read";
 		EXPECT_DEATH(
-			(void)takeWorldSource(executor, world, pendingRemoval, kBush, at, ActionSystem::SourceTake::Regrow, kRegrowthSeconds),
+			(void)takeWorldSource(executor, world, pendingRemoval, kBush, playFramePoint(at), ActionSystem::SourceTake::Regrow, kRegrowthSeconds),
 			""
 		);
 		registry.clearDefinitions();

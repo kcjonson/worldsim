@@ -69,7 +69,7 @@ namespace {
 	geometry::Ring ringMm(std::initializer_list<glm::vec2> points) {
 		geometry::Ring ring;
 		for (const glm::vec2 point : points) {
-			ring.push_back(nav::toMm(point));
+			ring.push_back(nav::sheetMillimeters(ecs::playFramePoint(point)));
 		}
 		return ring;
 	}
@@ -84,7 +84,7 @@ namespace {
 	double distanceToRingMm(glm::vec2 point, const geometry::Ring& ring) {
 		double nearest = std::numeric_limits<double>::max();
 		for (std::size_t i = 0; i < ring.size(); ++i) {
-			nearest = std::min(nearest, geometry::distanceToSegment(nav::toMm(point), ring[i], ring[(i + 1) % ring.size()]));
+			nearest = std::min(nearest, geometry::distanceToSegment(nav::sheetMillimeters(ecs::playFramePoint(point)), ring[i], ring[(i + 1) % ring.size()]));
 		}
 		return nearest;
 	}
@@ -170,7 +170,7 @@ TEST(PlacedObstacleResolveTest, ConvexPolygonPushesAlongTheEdgeNormal) {
 TEST(PlacedObstacleResolveTest, ConcaveNotchPushesIntoTheNotchAndOntoTheCorner) {
 	geometry::Ring notched;
 	for (const glm::vec2 point : kNotchedPoints) {
-		notched.push_back(nav::toMm(point));
+		notched.push_back(nav::sheetMillimeters(ecs::playFramePoint(point)));
 	}
 
 	const std::optional<glm::vec2> beside = resolveCenterAgainstOutline({0.6F, 0.05F}, notched);
@@ -214,7 +214,7 @@ namespace {
 		const assets::InstanceTransform transform(at, rotation, scale);
 		geometry::Ring					ring;
 		for (const glm::vec2 point : local) {
-			ring.push_back(nav::toMm(transform.toWorld(point)));
+			ring.push_back(nav::sheetMillimeters(ecs::playFramePoint(transform.toWorld(point))));
 		}
 		geometry::ensureCounterClockwise(ring);
 		return ring;
@@ -231,8 +231,8 @@ namespace {
 		const std::size_t  count = ring.size();
 		std::vector<Start> starts;
 		for (std::size_t i = 0; i < count; ++i) {
-			const glm::vec2 from   = nav::toMeters(ring[i]);
-			const glm::vec2 to	   = nav::toMeters(ring[(i + 1) % count]);
+			const glm::vec2 from   = ecs::playFrameMeters(nav::sheetPoint(world::WorldPoint{}.sheet(), ring[i]));
+			const glm::vec2 to	   = ecs::playFrameMeters(nav::sheetPoint(world::WorldPoint{}.sheet(), ring[(i + 1) % count]));
 			const glm::vec2 along  = glm::normalize(to - from);
 			const glm::vec2 inward{-along.y, along.x}; // left of a counter-clockwise edge
 			for (const float t : {0.05F, 0.2F, 0.37F, 0.5F, 0.63F, 0.8F, 0.95F}) {
@@ -240,7 +240,7 @@ namespace {
 					starts.push_back({from + (to - from) * t + inward * depth, std::abs(depth)});
 				}
 			}
-			const glm::vec2 previous = nav::toMeters(ring[(i + count - 1) % count]);
+			const glm::vec2 previous = ecs::playFrameMeters(nav::sheetPoint(world::WorldPoint{}.sheet(), ring[(i + count - 1) % count]));
 			const glm::vec2 bisector = glm::normalize(previous - from) + along;
 			if (glm::length(bisector) > 1e-6F) {
 				for (const float depth : depths) {
@@ -263,7 +263,7 @@ namespace {
 	int checkLandings(const geometry::Ring& ring, const std::vector<Start>& starts, double nearMm) {
 		int pushed = 0;
 		for (const auto& [start, depth] : starts) {
-			if (geometry::pointInPolygon(nav::toMm(start), ring) != geometry::PointInPolygon::Inside) {
+			if (geometry::pointInPolygon(nav::sheetMillimeters(ecs::playFramePoint(start)), ring) != geometry::PointInPolygon::Inside) {
 				EXPECT_FALSE(resolveCenterAgainstOutline(start, ring).has_value()) << start.x << "," << start.y;
 				continue;
 			}
@@ -273,7 +273,7 @@ namespace {
 				continue;
 			}
 			++pushed;
-			EXPECT_EQ(geometry::pointInPolygon(nav::toMm(*landing), ring), geometry::PointInPolygon::Outside) << start.x << "," << start.y;
+			EXPECT_EQ(geometry::pointInPolygon(nav::sheetMillimeters(ecs::playFramePoint(*landing)), ring), geometry::PointInPolygon::Outside) << start.x << "," << start.y;
 			EXPECT_FALSE(resolveCenterAgainstOutline(*landing, ring).has_value()) << start.x << "," << start.y;
 			EXPECT_LE(distanceToRingMm(*landing, ring), nearMm) << start.x << "," << start.y;
 			EXPECT_LE(static_cast<double>(glm::length(*landing - start)) * 1000.0, nearMm + static_cast<double>(depth) * 1000.0)
@@ -345,7 +345,7 @@ TEST(PlacedObstacleResolveTest, LandingFallsBackToTheGrid) {
 	const geometry::Ring		   square  = boxMm({0.0F, 0.0F}, {1.0F, 1.0F});
 	const std::optional<glm::vec2> landing = landOutside({1000.0, 0.0}, {-1.0, 0.0}, square);
 	ASSERT_TRUE(landing.has_value());
-	EXPECT_EQ(geometry::pointInPolygon(nav::toMm(*landing), square), geometry::PointInPolygon::Outside);
+	EXPECT_EQ(geometry::pointInPolygon(nav::sheetMillimeters(ecs::playFramePoint(*landing)), square), geometry::PointInPolygon::Outside);
 	EXPECT_FLOAT_EQ(landing->x, 1.001F);
 	EXPECT_FLOAT_EQ(landing->y, 0.0F);
 }
@@ -438,7 +438,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, AgentInsideRectIsPushedOut) {
 	SpatialIndex					   index;
 	PlacedEntity					   pe;
 	pe.defName	= "Test_PlacedRectTree";
-	pe.position = treeAt;
+	pe.point = playFramePoint(treeAt);
 	index.insert(pe);
 	assets::AsyncChunkPlacementResult result;
 	result.coord		= coord;
@@ -490,7 +490,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, RectFollowsAgeClass) {
 		SpatialIndex					   index;
 		PlacedEntity					   pe;
 		pe.defName		= "Test_PlacedRectAged";
-		pe.position		= treeAt;
+		pe.point		= playFramePoint(treeAt);
 		pe.traits.ageClass = ageClass;
 		index.insert(pe);
 		assets::AsyncChunkPlacementResult result;
@@ -526,7 +526,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, DeterministicCorrection) {
 		SpatialIndex					   index;
 		PlacedEntity					   pe;
 		pe.defName	= "Test_PlacedRectTreeDet";
-		pe.position = treeAt;
+		pe.point = playFramePoint(treeAt);
 		index.insert(pe);
 		assets::AsyncChunkPlacementResult result;
 		result.coord		= coord;
@@ -575,7 +575,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, NonUnitScaleRegressionJustOutside) {
 		SpatialIndex index;
 		PlacedEntity pe;
 		pe.defName	= "Test_ScaleRect_JustOutside";
-		pe.position = treeAt;
+		pe.point = playFramePoint(treeAt);
 		pe.scale	= 0.8F;
 		index.insert(pe);
 		assets::AsyncChunkPlacementResult result;
@@ -623,7 +623,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, AgentInQueryBoxButOutsideObbNotMoved) 
 		SpatialIndex index;
 		PlacedEntity pe;
 		pe.defName	= "Test_ScaleRect_InBox";
-		pe.position = treeAt;
+		pe.point = playFramePoint(treeAt);
 		index.insert(pe);
 		assets::AsyncChunkPlacementResult result;
 		result.coord		= coord;
@@ -660,7 +660,7 @@ namespace {
 
 		PlacedEntity pe;
 		pe.defName	= kNotchedDefName;
-		pe.position = kNotchedAt;
+		pe.point = playFramePoint(kNotchedAt);
 		pe.rotation = kNotchedRotation;
 		pe.scale	= kNotchedScale;
 		SpatialIndex index;
@@ -679,7 +679,7 @@ namespace {
 TEST_F(PlacedObstacleCollisionSystemTest, TurnedScaledConcavePolygonPushesOut) {
 	PlacementExecutor				executor(AssetRegistry::Get());
 	const PlacedEntity				placed = placeNotched(executor);
-	const assets::InstanceTransform transform(placed.position, placed.rotation, placed.scale);
+	const assets::InstanceTransform transform(playFrameMeters(placed.point), placed.rotation, placed.scale);
 
 	const glm::vec2 start = transform.toWorld({0.6F, 0.05F});
 	World			world;
@@ -699,13 +699,13 @@ TEST_F(PlacedObstacleCollisionSystemTest, TurnedScaledConcavePolygonPushesOut) {
 TEST_F(PlacedObstacleCollisionSystemTest, CollisionOutlineIsTheNavRing) {
 	PlacementExecutor				executor(AssetRegistry::Get());
 	const PlacedEntity				placed = placeNotched(executor);
-	const assets::InstanceTransform transform(placed.position, placed.rotation, placed.scale);
+	const assets::InstanceTransform transform(playFrameMeters(placed.point), placed.rotation, placed.scale);
 
 	const std::optional<geometry::nav::NavInputPolygon> navRing = nav::placedObstacleRing(placed, AssetRegistry::Get());
 	ASSERT_TRUE(navRing.has_value());
 	ASSERT_EQ(navRing->ring.size(), kNotchedPoints.size());
 	for (const glm::vec2 point : kNotchedPoints) {
-		const geometry::Vec2i64 worldMm = nav::toMm(transform.toWorld(point));
+		const geometry::Vec2i64 worldMm = nav::sheetMillimeters(ecs::playFramePoint(transform.toWorld(point)));
 		EXPECT_NE(std::find(navRing->ring.begin(), navRing->ring.end(), worldMm), navRing->ring.end()) << point.x << "," << point.y;
 	}
 
@@ -737,7 +737,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, PushedOutOfAMeshedObstacleWhereverItIs
 		for (const glm::vec2 at : {nearTree, farTree}) {
 			PlacedEntity pe;
 			pe.defName	= "Test_PlacedRectTreeMeshed";
-			pe.position = at;
+			pe.point = playFramePoint(at);
 			index.insert(pe);
 		}
 		assets::AsyncChunkPlacementResult result;
@@ -781,7 +781,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, TreeNotYetInNavMeshIsNotPushed) {
 	SpatialIndex index;
 	PlacedEntity pe;
 	pe.defName	= "Test_PlacedRectTreeLate";
-	pe.position = treeAt;
+	pe.point = playFramePoint(treeAt);
 	index.insert(pe);
 	assets::AsyncChunkPlacementResult result;
 	result.coord		= world::worldToChunk({treeAt.x, treeAt.y});
@@ -808,7 +808,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, MirroredTreeIsCollidedWith) {
 		SpatialIndex index;
 		PlacedEntity pe;
 		pe.defName	= "Test_MirroredRect";
-		pe.position = treeAt;
+		pe.point = playFramePoint(treeAt);
 		pe.scale	= -1.0F;
 		index.insert(pe);
 		assets::AsyncChunkPlacementResult result;
@@ -841,7 +841,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, ColliderFarFromItsPositionIsFound) {
 		pe.defName	  = kFarColliderDefName;
 		pe.templateId = loadFarColliderDef(reg);
 		ASSERT_NE(pe.templateId, 0U);
-		pe.position = rockAt;
+		pe.point = playFramePoint(rockAt);
 		index.insert(pe);
 		assets::AsyncChunkPlacementResult result;
 		result.coord		= coord;

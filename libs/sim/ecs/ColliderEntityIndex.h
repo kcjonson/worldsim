@@ -36,11 +36,11 @@ namespace ecs {
 	class World;
 	struct Appearance;
 
-	/// The ECS entity `entity` at `position` drawn as `appearance`, as the placement executor would hold it: def,
-	/// position, rotation, scale, and age class. The one projection of a spawned body, for the nav mesh and for
+	/// The ECS entity `entity` at `point` drawn as `appearance`, as the placement executor would hold it: def,
+	/// point, rotation, scale, and age class. The one projection of a spawned body, for the nav mesh and for
 	/// whatever must agree with it about where that body is.
 	[[nodiscard]] assets::PlacedEntity
-	spawnedPlacement(const World& world, EntityID entity, glm::vec2 position, const Appearance& appearance);
+	spawnedPlacement(const World& world, EntityID entity, world::WorldPoint point, const Appearance& appearance);
 
 	class ColliderEntityIndex {
 	  public:

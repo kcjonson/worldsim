@@ -16,6 +16,7 @@
 #include <construction/ConstructionWorld.h>
 #include <ecs/EntityID.h>
 #include <cedar/math/Types.h>
+#include <world/coordinates/WorldPoint.h>
 
 #include <cstdint>
 #include <string>
@@ -33,8 +34,8 @@ struct ColonistSelection {
 
 /// A world entity (placed asset) is selected
 struct WorldEntitySelection {
-	std::string		 defName;  // Asset definition name
-	cedar::Vec2 position; // World position
+	std::string		  defName; // Asset definition name
+	world::WorldPoint point;   // Where it stands
 };
 
 /// A crafting station (ECS entity with WorkQueue) is selected

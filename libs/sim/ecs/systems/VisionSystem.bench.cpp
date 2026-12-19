@@ -171,7 +171,7 @@ namespace {
 			result.coord = coord;
 			assets::PlacedEntity entity;
 			entity.defName = thing.defName;
-			entity.position = thing.position;
+			entity.point = ecs::playFramePoint(thing.position);
 			result.spatialIndex.insert(entity);
 		}
 		for (auto& [coord, result] : byChunk) {
@@ -249,7 +249,7 @@ namespace {
 				while (nextHarvest < harvests.size() && harvests[nextHarvest].position.x <= walked + kHarvestAheadM) {
 					const Placed& taken = harvests[nextHarvest++];
 					takenUnknown = takenUnknown || !knownToLead(taken);
-					executor.removeEntity(world::worldToChunk({taken.position.x, taken.position.y}), taken.position, taken.defName);
+					executor.removeEntity(world::worldToChunk({taken.position.x, taken.position.y}), ecs::playFramePoint(taken.position), taken.defName);
 					takenThisPass.push_back(taken);
 				}
 				const Clock::time_point start = Clock::now();

@@ -13,7 +13,7 @@ How a placed item (furniture, a workstation, storage, anything a colonist crafts
 | Detail levels | A def's `<detailLevels>` (screen densities in pixels a metre, `assets/DetailLevels.h`): the renderer draws each template at the level the camera's density picks (`detailLevelFor`, `InstancedEntityRenderer::settleLevel`), and everything that isn't drawing reads the reference level (24 px/m). A shape is tagged by SVG `data-lod` or Lua `path:setLod`; the ground SVG reader resolves `data-lod` in one pugixml pass (`GroundSvg.cpp`, [Ground textures, LOD](../ground-textures.md#lod)) |
 | Instance transform | `assets::InstanceTransform`: `world = R(rotation) * (local * scale) + position` |
 | Placed render records | `assets::PlacedEntity` (`SpatialIndex.h`) and `assets::Upright` (`WorldDepthSort.h`): position, rotation, scale, tint, anchor, `templateId`, an optional `partTransforms` pointer |
-| Dynamic entities | Placed stations and storage are ECS entities (`Position`, `Rotation`, `Appearance`) drawn by `DynamicEntityRenderSystem` |
+| Dynamic entities | Placed stations and storage are ECS entities (`Location`, `Rotation`, `Appearance`) drawn by `DynamicEntityRenderSystem` |
 | Depth sort | The Y-sorted upright stream, one `anchorY` each ([World depth sorting](./world-depth-sorting.md)). `InstancedEntityRenderer::emitSorted` walks it once: templates go into instanced draws planned by `RunPlanner`, which lets anything that overlaps nothing on screen share a draw however late it sorts; animated colonists go through the CPU triangle batch |
 | Template builds | `LevelBuilder` (`libs/world-view`), owned by `InstancedEntityRenderer`: builds (template, level) meshes on a worker pool, drops a request not wanted again by `endFrame`; the renderer uploads results within the frame's `UploadBudget` (`kUploadVertexBudget`, `RenderBudgets.h`), which the wall views spend first |
 | Culling | `WorldDepthGather` pads the view by `AssetRegistry::maxReachMeters()`, raised as templates are built, and culls by origin |
@@ -517,7 +517,7 @@ Nav carving and placed-obstacle collision read the placement executor's chunk in
 Nav's lookups keyed by the executor's obstacle key (chunk, position bits, def) each have an entity-keyed counterpart:
 
 - `obstacleInMesh` takes the key (entity id, ring index) beside the executor's.
-- `placedObstacleInNavMesh` has an overload by entity id, true when every ring of the item is in the mesh; `PlacedObstacleCollisionSystem`'s gate (the call beside its `queryRect` walk) calls it for an item.
+- `placedObstacleInNavMesh` has an overload by entity id, true when every ring of the item is in the mesh; `PlacedObstacleCollisionSystem`'s gate (the call beside its `placedIn` walk) calls it for an item.
 - `placedObstacleAt(meters)`, which finds the entity standing exactly at a point through the position key, finds an item there by its first ring before it falls back to the mesh's cover.
 
 Items are found by position, so the reach collision looks out to (`nav::placedObstacleReachMeters`) also covers the largest parts collider reach the registry holds. `PlacedObstacleCollisionSystem` gathers its nearby obstacles from the index as well as the chunk index, and pushes against each ring.

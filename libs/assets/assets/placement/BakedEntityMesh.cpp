@@ -46,11 +46,10 @@ namespace assets {
 			return subChunk;
 		}
 
-		/// Transform one sub-region's entities into vertices measured from the corner of their chunk, at `chunkOrigin`
-		/// in the play frame the index is in until it hands out points (world-coordinates.md 13, step 16).
+		/// Transform one sub-region's entities into vertices measured from `chunkCorner`, their chunk's corner.
 		void bakeInto(
 			BakedMeshCPU&									bucket,
-			glm::vec2										chunkOrigin,
+			world::WorldPoint								chunkCorner,
 			const std::vector<const assets::PlacedEntity*>& entities,
 			const TemplateLookup&							getTemplate,
 			TemplateHeights&								heights
@@ -71,7 +70,7 @@ namespace assets {
 				float worldHeight = heights.of(templateMesh) * entityScale;
 				bucket.maxEntityHeight = std::max(bucket.maxEntityHeight, worldHeight);
 
-				const InstanceTransform transform(entity->position - chunkOrigin, entity->rotation, entityScale);
+				const InstanceTransform transform(world::offset(chunkCorner, entity->point), entity->rotation, entityScale);
 				const bool				hasMeshColors = templateMesh->hasColors();
 
 				for (size_t i = 0; i < templateMesh->vertices.size(); ++i) {
@@ -122,14 +121,14 @@ namespace assets {
 		// Bin entities by sub-chunk
 		std::array<std::vector<const assets::PlacedEntity*>, kSubChunkCount> bins;
 		for (const auto* entity : entities) {
-			bins[subChunkIndexOf(coord, entity->position)].push_back(entity);
+			bins[subChunkIndexOf(coord, entity->point)].push_back(entity);
 		}
 
-		const glm::vec2 chunkOrigin(world::sheetMeters({coord}));
+		const world::WorldPoint chunkCorner(coord, glm::dvec2(0.0));
 		TemplateHeights heights;
 		for (int subIndex = 0; subIndex < kSubChunkCount; ++subIndex) {
 			auto& subChunk = data.subChunks[subIndex];
-			bakeInto(subChunk.floraMesh, chunkOrigin, bins[subIndex], getTemplate, heights);
+			bakeInto(subChunk.floraMesh, chunkCorner, bins[subIndex], getTemplate, heights);
 			data.totalEntityCount += subChunk.floraMesh.entityCount;
 		}
 
@@ -143,16 +142,14 @@ namespace assets {
 		const TemplateLookup& getTemplate
 	) {
 		BakedSubChunkCPUData subChunk = emptySubChunk(subIndex);
-		const glm::vec2		 chunkOrigin(world::sheetMeters({coord}));
+		const world::WorldPoint chunkCorner(coord, glm::dvec2(0.0));
 
-		// The rect query takes both edges; a static on a shared edge belongs to one sub-region only.
-		auto entities = index.queryRect(
-			chunkOrigin.x + subChunk.minX, chunkOrigin.y + subChunk.minY, chunkOrigin.x + subChunk.maxX, chunkOrigin.y + subChunk.maxY
-		);
-		std::erase_if(entities, [&](const assets::PlacedEntity* entity) { return subChunkIndexOf(coord, entity->position) != subIndex; });
+		// The box query takes both edges; a static on a shared edge belongs to one sub-region only.
+		auto entities = index.queryBox(chunkCorner + glm::vec2{subChunk.minX, subChunk.minY}, {subChunk.maxX - subChunk.minX, subChunk.maxY - subChunk.minY});
+		std::erase_if(entities, [&](const assets::PlacedEntity* entity) { return subChunkIndexOf(coord, entity->point) != subIndex; });
 
 		TemplateHeights heights;
-		bakeInto(subChunk.floraMesh, chunkOrigin, entities, getTemplate, heights);
+		bakeInto(subChunk.floraMesh, chunkCorner, entities, getTemplate, heights);
 		return subChunk;
 	}
 

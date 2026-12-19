@@ -113,7 +113,7 @@ namespace ecs {
 				assets::SpatialIndex index;
 				assets::PlacedEntity tree;
 				tree.defName = kTreeDefName;
-				tree.position = treeAt;
+				tree.point = playFramePoint(treeAt);
 				index.insert(tree);
 				assets::AsyncChunkPlacementResult result;
 				result.coord = world::worldToChunk({treeAt.x, treeAt.y});

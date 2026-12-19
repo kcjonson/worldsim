@@ -12,7 +12,7 @@ namespace worldview {
 	void EntityRenderer::render(
 		const assets::PlacementExecutor&				  executor,
 		const std::unordered_set<world::ChunkCoordinate>& processedChunks,
-		const std::vector<assets::PlacedEntity>&		  dynamicEntities,
+		const std::vector<assets::EntitySprite>&		  dynamicEntities,
 		world::ChunkCoordinate							  dynamicOrigin,
 		const assets::DrawBound&						  drawBound,
 		const assets::RenderFrame&						  frame

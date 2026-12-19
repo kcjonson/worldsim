@@ -240,7 +240,7 @@ namespace world_sim {
 			const auto& harvestable = capabilities.harvestable.value();
 			std::optional<uint32_t> resourceCount;
 			if (queryResources) {
-				resourceCount = queryResources(selection.defName, selection.position);
+				resourceCount = queryResources(selection.defName, selection.point);
 			}
 			if (resourceCount.has_value()) {
 				// "X remaining (ItemName)" avoids naive pluralization issues

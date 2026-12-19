@@ -9,6 +9,8 @@
 #include "EntityID.h"
 #include "systems/ActionSystem.h"
 
+#include <world/coordinates/WorldPoint.h>
+
 #include <glm/vec2.hpp>
 
 #include <cstdint>
@@ -29,7 +31,7 @@ namespace ecs {
 	/// source ready": the decision asks it of the sources a colonist remembers, and takeWorldSource of the
 	/// one it takes.
 	[[nodiscard]] std::optional<double>
-	worldSourceRegrowingUntil(assets::PlacementExecutor& placement, uint32_t defNameId, glm::vec2 at, double now);
+	worldSourceRegrowingUntil(assets::PlacementExecutor& placement, uint32_t defNameId, world::WorldPoint at, double now);
 
 	/// Make `entity`, already spawned at `position` with the item's Appearance, a loose pile of
 	/// `quantity` x `defNameId` and file it in the ActionSystem's pile index.
@@ -52,7 +54,7 @@ namespace ecs {
 		World&					   world,
 		std::vector<EntityID>&	   pendingRemoval,
 		const std::string&		   defName,
-		glm::vec2				   at,
+		world::WorldPoint		   at,
 		ActionSystem::SourceTake   take,
 		float					   regrowthSeconds
 	);
