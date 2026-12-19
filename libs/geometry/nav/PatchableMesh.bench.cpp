@@ -25,6 +25,7 @@
 #include <benchmark/benchmark.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -119,21 +120,21 @@ namespace {
 		Vec2i64		 shift{0, 0};
 		std::int64_t period = 0;
 
-		Vec2i64 point(const Vec2i64& p) const { return geometry::reduce(p + shift, period); }
+		Vec2i64 point(const Vec2i64& written) const { return geometry::reduce(written + shift, period); }
 
 		std::vector<Vec2i64> outline(std::vector<Vec2i64> ring) const {
 			const std::int64_t firstX = ring.front().x + shift.x;
 			return translated(std::move(ring), {shift.x + geometry::reduceX(firstX, period) - firstX, shift.y});
 		}
 
-		NavInputPolygon polygon(NavInputPolygon p) const {
-			p.ring = outline(std::move(p.ring));
-			return p;
+		NavInputPolygon polygon(NavInputPolygon input) const {
+			input.ring = outline(std::move(input.ring));
+			return input;
 		}
 
 		std::vector<NavInputPolygon> polygons(std::vector<NavInputPolygon> all) const {
-			for (NavInputPolygon& p : all) {
-				p.ring = outline(std::move(p.ring));
+			for (NavInputPolygon& input : all) {
+				input.ring = outline(std::move(input.ring));
 			}
 			return all;
 		}
@@ -209,8 +210,9 @@ namespace {
 	// A patch must have done its work: nothing refused, every add given an id, and, unless it
 	// may lie off the ground, some triangle changed. A row fails loudly otherwise, so a broken
 	// patch never reads as a fast one.
-	bool patched(benchmark::State& state, const PatchReport& r, bool mustChange = true) {
-		if (r.refusedRings != 0 || std::find(r.added.begin(), r.added.end(), kNoRing) != r.added.end() || (mustChange && r.changes.empty())) {
+	bool patched(benchmark::State& state, const PatchReport& report, bool mustChange = true) {
+		if (report.refusedRings != 0 || std::find(report.added.begin(), report.added.end(), kNoRing) != report.added.end() ||
+			(mustChange && report.changes.empty())) {
 			state.SkipWithError("a patch was refused or changed nothing");
 			return false;
 		}
@@ -359,7 +361,7 @@ namespace {
 		Vec2i64				   hi;
 		boxOf(l.rings.base.front().ring, lo, hi);
 		Vec2i64		 best{};
-		std::int64_t bestHits = throughObstacles ? -1 : INT64_MAX;
+		std::int64_t bestHits = throughObstacles ? -1 : std::numeric_limits<std::int64_t>::max();
 		for (const NavInputPolygon& obstacle : l.rings.obstacles) {
 			const Vec2i64 from{obstacle.ring.front().x - 10000, obstacle.ring.front().y + (throughObstacles ? 0 : 3000)};
 			if (from.x - 400 < lo.x || from.x + kSteps * 300 + 400 > hi.x || from.y - 400 < lo.y || from.y + 400 > hi.y) {
@@ -388,11 +390,11 @@ namespace {
 		PatchTally	 tally;
 		std::size_t	 next = 1;
 		for (auto _ : state) {
-			const PatchReport r = timedPatch(state, mesh, moving(mover, place.outline(footprint(path[next++ % path.size()]))), refresh);
-			if (!patched(state, r, onGround)) {
+			const PatchReport report = timedPatch(state, mesh, moving(mover, place.outline(footprint(path[next++ % path.size()]))), refresh);
+			if (!patched(state, report, onGround)) {
 				return;
 			}
-			tally.add(r);
+			tally.add(report);
 		}
 		tally.report(state);
 	}
@@ -400,7 +402,7 @@ namespace {
 	void BM_PatchFootprintMove(benchmark::State& state, Fixture f, bool throughObstacles, Refresh refresh) {
 		Loaded l;
 		load(l, fixtureRings(f));
-		runFootprint(state, l.mesh, footprintPath(l, throughObstacles), refresh);
+		runFootprint(state, l.mesh, footprintPath(l, throughObstacles), refresh, {}, true);
 	}
 
 	// --- Across a long bounds edge --------------------------------------------------
@@ -912,7 +914,7 @@ namespace {
 	// False when the goals or starts can't be found, which only a broken mesh or search does.
 	// With sameAs, the ground is laid and sameAs's goals and starts are taken onto this sheet,
 	// with no search.
-	bool loadRequestShape(RequestShape& s, Fixture f, Colony colony = Colony::Anywhere, const RequestShape* sameAs = nullptr) {
+	bool loadRequestShape(RequestShape& shape, Fixture f, Colony colony = Colony::Anywhere, const RequestShape* sameAs = nullptr) {
 		const Rings					 rings = fixtureRings(f);
 		std::vector<NavInputPolygon> all   = rings.base;
 		all.insert(all.end(), rings.obstacles.begin(), rings.obstacles.end());
@@ -929,21 +931,21 @@ namespace {
 			all.front() = NavInputPolygon{rect(lo.x, lo.y, mid, hi.y), false, kProvenanceBorder};
 			all.insert(all.begin() + 1, NavInputPolygon{rect(mid, lo.y, hi.x, hi.y), false, kProvenanceBorder});
 		}
-		untimedPatch(s.detail, adding(s.place.polygons(std::move(all))));
+		untimedPatch(shape.detail, adding(shape.place.polygons(std::move(all))));
 		if (sameAs != nullptr) {
 			for (const Vec2i64& goal : sameAs->goals) {
-				s.goals.push_back(geometry::reduce(goal, s.place.period));
+				shape.goals.push_back(geometry::reduce(goal, shape.place.period));
 			}
-			for (const auto& [start, gi] : sameAs->starts) {
-				s.starts.push_back({geometry::reduce(start, s.place.period), gi});
+			for (const auto& [start, goalIndex] : sameAs->starts) {
+				shape.starts.push_back({geometry::reduce(start, shape.place.period), goalIndex});
 			}
-			s.acrossMiddle = sameAs->acrossMiddle;
+			shape.acrossMiddle = sameAs->acrossMiddle;
 			return true;
 		}
 		std::mt19937 rng(91);
 		auto		 walkable = [&](const Vec2i64& p) {
-			const std::int32_t t = s.detail.locate(s.place.point(p));
-			return t >= 0 && isFloorFace(s.detail.triangles()[static_cast<std::size_t>(t)]);
+			const std::int32_t t = shape.detail.locate(shape.place.point(p));
+			return t >= 0 && isFloorFace(shape.detail.triangles()[static_cast<std::size_t>(t)]);
 		};
 		// A start that stands on the floor and can't reach its goal costs a whole search;
 		// thousands of them mean the search is broken.
@@ -967,11 +969,11 @@ namespace {
 			}
 			if (walkable(g)) {
 				goals.push_back(g);
-				s.goals.push_back(s.place.point(g));
+				shape.goals.push_back(shape.place.point(g));
 			}
 		}
-		for (int gi = 0; gi < 4; ++gi) {
-			const Vec2i64& goal	  = goals[static_cast<std::size_t>(gi)];
+		for (int goalIndex = 0; goalIndex < 4; ++goalIndex) {
+			const Vec2i64& goal	  = goals[static_cast<std::size_t>(goalIndex)];
 			int			   placed = 0;
 			while (placed < 16) {
 				if (++tries > kMaxTries) {
@@ -983,14 +985,14 @@ namespace {
 				if (!(p.x > lo.x && p.y > lo.y && p.x < hi.x && p.y < hi.y && walkable(p))) {
 					continue;
 				}
-				if (!pathThrough(s.detail.view(), s.place.point(p), s.goals[static_cast<std::size_t>(gi)], 300).reachable) {
+				if (!pathThrough(shape.detail.view(), shape.place.point(p), shape.goals[static_cast<std::size_t>(goalIndex)], 300).reachable) {
 					if (++unreachable > kMaxUnreachable) {
 						return false;
 					}
 					continue;
 				}
-				s.starts.push_back({s.place.point(p), gi});
-				s.acrossMiddle += (p.x < mid) != (goal.x < mid) ? 1 : 0;
+				shape.starts.push_back({shape.place.point(p), goalIndex});
+				shape.acrossMiddle += (p.x < mid) != (goal.x < mid) ? 1 : 0;
 				++placed;
 			}
 		}
@@ -998,14 +1000,14 @@ namespace {
 	}
 
 	// Every start was chosen for reaching its goal, so a request that doesn't fails the row.
-	void runRequests(benchmark::State& state, const RequestShape& s) {
+	void runRequests(benchmark::State& state, const RequestShape& shape) {
 		std::int64_t nodes = 0;
 		for (auto _ : state) {
 			nodes		 = 0;
 			double total = 0.0;
-			for (const auto& [start, gi] : s.starts) {
+			for (const auto& [start, goalIndex] : shape.starts) {
 				PathResult r;
-				total += secondsOf([&] { r = pathThrough(s.detail.view(), start, s.goals[static_cast<std::size_t>(gi)], 300); });
+				total += secondsOf([&] { r = pathThrough(shape.detail.view(), start, shape.goals[static_cast<std::size_t>(goalIndex)], 300); });
 				if (!r.reachable) {
 					state.SkipWithError("a request found no route to a goal it was chosen for reaching");
 					return;
@@ -1015,18 +1017,18 @@ namespace {
 			}
 			state.SetIterationTime(total);
 		}
-		state.counters["usPerQuery"] = benchmark::Counter(static_cast<double>(s.starts.size()) * static_cast<double>(state.iterations()),
+		state.counters["usPerQuery"] = benchmark::Counter(static_cast<double>(shape.starts.size()) * static_cast<double>(state.iterations()),
 														  benchmark::Counter::kIsRate | benchmark::Counter::kInvert);
-		state.counters["nodes"]		 = static_cast<double>(nodes) / static_cast<double>(s.starts.size());
+		state.counters["nodes"]		 = static_cast<double>(nodes) / static_cast<double>(shape.starts.size());
 	}
 
 	void BM_RequestShape(benchmark::State& state, Fixture f, Colony colony = Colony::Anywhere) {
-		RequestShape s;
-		if (!loadRequestShape(s, f, colony)) {
+		RequestShape shape;
+		if (!loadRequestShape(shape, f, colony)) {
 			state.SkipWithError("no goals or starts found");
 			return;
 		}
-		runRequests(state, s);
+		runRequests(state, shape);
 	}
 
 	// --- Across the seam meridian ----------------------------------------------------
@@ -1050,24 +1052,24 @@ namespace {
 			state.counters["acrossSeam"] = static_cast<double>(plane.acrossMiddle);
 			return;
 		}
-		RequestShape s(seamPlace(Sheet::Earth, seam));
-		loadRequestShape(s, Fixture::RealRings, Colony::ChunkSide, &plane);
-		for (std::size_t k = 0; k < s.starts.size(); ++k) {
-			const auto& [start, gi]	 = s.starts[k];
-			const PathResult onSheet = pathThrough(s.detail.view(), start, s.goals[static_cast<std::size_t>(gi)], 300);
-			const PathResult onPlane = pathThrough(plane.detail.view(), plane.starts[k].first, plane.goals[static_cast<std::size_t>(gi)], 300);
-			bool			 same	 = onSheet.reachable == onPlane.reachable && onSheet.cost == onPlane.cost &&
-						   onSheet.nodesExpanded == onPlane.nodesExpanded && onSheet.points.size() == onPlane.points.size();
-			for (std::size_t i = 0; same && i < onSheet.points.size(); ++i) {
-				same = geometry::reduce(onSheet.points[i], kEarthPeriodMm) == geometry::reduce(onPlane.points[i], kEarthPeriodMm);
+		RequestShape sheetShape(seamPlace(Sheet::Earth, seam));
+		loadRequestShape(sheetShape, Fixture::RealRings, Colony::ChunkSide, &plane);
+		for (std::size_t k = 0; k < sheetShape.starts.size(); ++k) {
+			const auto& [start, goalIndex]	 = sheetShape.starts[k];
+			const PathResult sheetRoute = pathThrough(sheetShape.detail.view(), start, sheetShape.goals[static_cast<std::size_t>(goalIndex)], 300);
+			const PathResult planeRoute = pathThrough(plane.detail.view(), plane.starts[k].first, plane.goals[static_cast<std::size_t>(goalIndex)], 300);
+			bool			 same	 = sheetRoute.reachable == planeRoute.reachable && sheetRoute.cost == planeRoute.cost &&
+						   sheetRoute.nodesExpanded == planeRoute.nodesExpanded && sheetRoute.points.size() == planeRoute.points.size();
+			for (std::size_t i = 0; same && i < sheetRoute.points.size(); ++i) {
+				same = geometry::reduce(sheetRoute.points[i], kEarthPeriodMm) == geometry::reduce(planeRoute.points[i], kEarthPeriodMm);
 			}
 			if (!same) {
 				state.SkipWithError("a route across the seam differs from the same route on a plane");
 				return;
 			}
 		}
-		runRequests(state, s);
-		state.counters["acrossSeam"] = static_cast<double>(s.acrossMiddle);
+		runRequests(state, sheetShape);
+		state.counters["acrossSeam"] = static_cast<double>(sheetShape.acrossMiddle);
 	}
 
 	enum class SeamPatch { Add, Remove, FootprintMove };
@@ -1081,11 +1083,11 @@ namespace {
 		}
 	};
 
-	std::vector<Box> ringBoxes(const Loaded& l) {
+	std::vector<Box> ringBoxes(const Loaded& loaded) {
 		std::vector<Box> boxes;
-		for (const NavInputPolygon& p : l.all) {
+		for (const NavInputPolygon& polygon : loaded.all) {
 			Box box;
-			boxOf(p.ring, box.lo, box.hi);
+			boxOf(polygon.ring, box.lo, box.hi);
 			boxes.push_back(box);
 		}
 		return boxes;
@@ -1093,18 +1095,18 @@ namespace {
 
 	// Obstacles within 16 m of the seam that no other ring comes within 50 mm of, the bounds
 	// aside (an obstacle astride the seam crosses both chunks' bounds).
-	std::vector<std::size_t> seamObstacles(const Loaded& l, std::int64_t seam) {
-		const std::vector<Box>	 boxes = ringBoxes(l);
+	std::vector<std::size_t> seamObstacles(const Loaded& loaded, std::int64_t seam) {
+		const std::vector<Box>	 boxes = ringBoxes(loaded);
 		std::vector<std::size_t> out;
-		const std::size_t		 first = l.rings.base.size();
-		for (std::size_t i = 0; i < l.rings.obstacles.size(); ++i) {
+		const std::size_t		 first = loaded.rings.base.size();
+		for (std::size_t i = 0; i < loaded.rings.obstacles.size(); ++i) {
 			const Box& box = boxes[first + i];
 			if (box.hi.x < seam - 16000 || box.lo.x > seam + 16000) {
 				continue;
 			}
 			bool alone = true;
 			for (std::size_t j = 0; j < boxes.size() && alone; ++j) {
-				if (j != first + i && l.all[j].provenanceId != kProvenanceBorder) {
+				if (j != first + i && loaded.all[j].provenanceId != kProvenanceBorder) {
 					alone = !box.near(boxes[j], 50);
 				}
 			}
@@ -1117,20 +1119,20 @@ namespace {
 
 	// A footprint walking 20 m east across the seam and back, on the line near the chunks'
 	// middle whose swept box the fewest rings' boxes meet.
-	std::vector<Vec2i64> seamFootprintPath(const Loaded& l, std::int64_t seam) {
+	std::vector<Vec2i64> seamFootprintPath(const Loaded& loaded, std::int64_t seam) {
 		constexpr std::int64_t kSteps = 67;
-		const std::vector<Box> boxes  = ringBoxes(l);
+		const std::vector<Box> boxes  = ringBoxes(loaded);
 		Box					   bounds;
-		boxOf(l.rings.base.front().ring, bounds.lo, bounds.hi);
+		boxOf(loaded.rings.base.front().ring, bounds.lo, bounds.hi);
 		const std::int64_t middle = (bounds.lo.y + bounds.hi.y) / 2;
 		Vec2i64			   best{seam - 10000, middle};
-		std::int64_t	   bestHits = INT64_MAX;
+		std::int64_t	   bestHits = std::numeric_limits<std::int64_t>::max();
 		for (std::int64_t k = 0; k < 200 && bestHits > 0; ++k) {
 			const Vec2i64 from{seam - 10000, middle + (k % 2 == 0 ? k : -k) * 500};
 			const Box	  swept{{from.x - 300, from.y - 300}, {from.x + kSteps * 300 + 300, from.y + 300}};
 			std::int64_t  hits = 0;
 			for (std::size_t j = 0; j < boxes.size(); ++j) {
-				hits += l.all[j].provenanceId != kProvenanceBorder && swept.near(boxes[j], 0) ? 1 : 0;
+				hits += loaded.all[j].provenanceId != kProvenanceBorder && swept.near(boxes[j], 0) ? 1 : 0;
 			}
 			if (hits < bestHits) {
 				bestHits = hits;
@@ -1140,55 +1142,77 @@ namespace {
 		return pathAlong(best, kSteps);
 	}
 
-	// Triangles of the seam rows' ground on a plane, built once.
-	std::int32_t planeSeamTriangles(const Rings& tile) {
-		static const std::int32_t count = [&] {
-			Loaded plane(seamPlace(Sheet::Plane, chunkPairSide(tile)));
-			load(plane, tile);
-			return plane.mesh.liveTriangleCount();
+	using Corners = std::array<Vec2i64, 3>;
+
+	// Every live triangle's corners reduced on the Earth's sheet, each triangle turned to start
+	// at its least corner, sorted: two meshes of the same ground agree on it to the millimetre
+	// wherever they lie, on the sheet or a plane.
+	std::vector<Corners> reducedTriangles(const PatchableMesh& mesh) {
+		std::vector<Corners> out;
+		for (std::int32_t t = 0; t < static_cast<std::int32_t>(mesh.triangles().size()); ++t) {
+			if (!mesh.triangleLive(t)) {
+				continue;
+			}
+			const NavTriangle& triangle = mesh.triangles()[static_cast<std::size_t>(t)];
+			Corners			   corners;
+			for (std::size_t k = 0; k < 3; ++k) {
+				corners[k] = geometry::reduce(mesh.vertices()[triangle.v[k]], kEarthPeriodMm);
+			}
+			std::rotate(corners.begin(), std::min_element(corners.begin(), corners.end()), corners.end());
+			out.push_back(corners);
+		}
+		std::sort(out.begin(), out.end());
+		return out;
+	}
+
+	// The seam rows' ground meshed on a plane with its shared side at x = 0, built once.
+	const std::vector<Corners>& planeSeamGround(const Rings& pair, std::int64_t seam) {
+		static const std::vector<Corners> triangles = [&] {
+			Loaded plane(seamPlace(Sheet::Plane, seam));
+			load(plane, pair);
+			return reducedTriangles(plane.mesh);
 		}();
-		return count;
+		return triangles;
 	}
 
 	// Obstacles in and out, or a footprint walking, across the seam of two chunks of realRings'
-	// tiles. The ground must mesh to as many triangles on the Earth's sheet as on a plane, an
-	// obstacle taken out and put back must leave the mesh as it was, and the mesh must validate.
+	// tiles. The ground on the Earth's sheet must mesh to the plane's triangles, obstacles taken
+	// out and put back must leave every triangle as it was, and the mesh must validate.
 	void BM_PatchSeam(benchmark::State& state, Sheet sheet, SeamPatch what) {
 		const Rings		   tile = fixtureRings(Fixture::RealRings);
 		const std::int64_t seam = chunkPairSide(tile);
 		Rings			   pair;
-		for (NavInputPolygon& p : chunkPairRings(tile)) {
-			(p.provenanceId == kProvenancePlaced ? pair.obstacles : pair.base).push_back(std::move(p));
+		for (NavInputPolygon& polygon : chunkPairRings(tile)) {
+			(polygon.provenanceId == kProvenancePlaced ? pair.obstacles : pair.base).push_back(std::move(polygon));
 		}
-		Loaded			  l(seamPlace(sheet, seam));
-		const PatchReport loaded = load(l, pair);
-		if (!patched(state, loaded)) {
+		Loaded loaded(seamPlace(sheet, seam));
+		if (!patched(state, load(loaded, pair))) {
 			return;
 		}
-		const std::int32_t triangles = l.mesh.liveTriangleCount();
-		if (sheet == Sheet::Earth && triangles != planeSeamTriangles(pair)) {
+		const std::vector<Corners> ground = reducedTriangles(loaded.mesh);
+		if (sheet == Sheet::Earth && ground != planeSeamGround(pair, seam)) {
 			state.SkipWithError("the ground across the seam meshes differently from the same ground on a plane");
 			return;
 		}
 		if (what == SeamPatch::FootprintMove) {
-			runFootprint(state, l.mesh, seamFootprintPath(l, seam), Refresh::Untimed, l.place, true);
+			runFootprint(state, loaded.mesh, seamFootprintPath(loaded, seam), Refresh::Untimed, loaded.place, true);
 		} else {
-			const std::vector<std::size_t> chosen = seamObstacles(l, seam);
+			const std::vector<std::size_t> chosen = seamObstacles(loaded, seam);
 			if (chosen.empty()) {
 				state.SkipWithError("no lone obstacle near the seam");
 				return;
 			}
-			cycleObstacles(state, l, chosen, what == SeamPatch::Add, Refresh::Untimed);
-			if (!state.error_occurred() && l.mesh.liveTriangleCount() != triangles) {
+			cycleObstacles(state, loaded, chosen, what == SeamPatch::Add, Refresh::Untimed);
+			if (!state.error_occurred() && reducedTriangles(loaded.mesh) != ground) {
 				state.SkipWithError("obstacles taken out and put back left the mesh changed");
 				return;
 			}
 		}
-		if (!state.error_occurred() && !l.mesh.validate().empty()) {
+		if (!state.error_occurred() && !loaded.mesh.validate().empty()) {
 			state.SkipWithError("the mesh does not validate");
 			return;
 		}
-		state.counters["tris"] = static_cast<double>(triangles);
+		state.counters["tris"] = static_cast<double>(ground.size());
 	}
 
 	// --- Placed obstacle bands entering a large mesh ---------------------------------

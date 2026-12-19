@@ -1038,8 +1038,8 @@ the Earth's period, 55,296 chunks of 512 m, beside it on a plane: `BM_RequestSha
 request shape (64 starts 20 to 100 m from 4 goals) on two chunks of the real rings whose shared side is
 the seam meridian, and `BM_PatchSeam` puts the lone obstacles within 16 m of that side in and out and
 walks a footprint across it. Each row fails if a request misses a goal it was chosen for reaching or a
-patch is refused or changes nothing, and the Earth's rows fail unless every route and the ground's
-triangle count are the plane's to the bit. `buildNavMesh` stays planar, so `NavMesh.bench.cpp` has no
+patch is refused or changes nothing, and the Earth's rows fail unless every route and every triangle
+of the ground are the plane's to the bit. `buildNavMesh` stays planar, so `NavMesh.bench.cpp` has no
 period.
 
 ## 5. What gets deleted

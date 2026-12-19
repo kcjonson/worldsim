@@ -32,6 +32,7 @@
 // search with no triangle marked.
 
 #include "../core/Int128.h"
+#include "../core/IterationCap.h"
 #include "../core/Vec2i64.h"
 #include "NavMesh.h"
 
@@ -44,6 +45,23 @@ namespace geometry::nav::corridor {
 	// set. Outside the mesh is face -1.
 	constexpr std::int32_t kNoFace		= -2;
 	constexpr std::int32_t kOutsideMesh = -1;
+
+	// Debug cap on the triangles one walk round a vertex's fan visits, about seventy times the most
+	// the geometry and sim tests and the geometry benchmarks visited (298, 2026-12-19). A fan whose
+	// neighbours don't lead back to where it started would otherwise walk forever.
+	inline constexpr std::int64_t kDebugMaxFanTriangles = 20'000;
+
+	struct FanWalk {
+		std::int64_t steps = 0;
+
+		void step() {
+#ifndef NDEBUG
+			if (++steps > kDebugMaxFanTriangles) {
+				throw IterationCapExceeded("corridor widths: walking round a vertex's fan", steps, kDebugMaxFanTriangles);
+			}
+#endif
+		}
+	};
 
 	// The blocked face of edge e of triangle ti when the edge is an obstacle edge, else kNoFace.
 	// An edge is an obstacle edge iff exactly one of the two faces it separates is blocked, and
@@ -72,8 +90,10 @@ namespace geometry::nav::corridor {
 			const NavTriangle& tri = view.triangle(triangle);
 			return tri.v[0] == vertex ? 0 : (tri.v[1] == vertex ? 1 : 2);
 		};
+		FanWalk		 walk;
 		std::int32_t triangle = ti;
 		do {
+			walk.step();
 			const int e = corner(triangle);
 			if (const std::int32_t face = obstacleFaceOfEdge(view, blocked, triangle, e); face != kNoFace) {
 				return face;
@@ -85,6 +105,7 @@ namespace geometry::nav::corridor {
 		}
 		triangle = ti;
 		do {
+			walk.step();
 			const int e = (corner(triangle) + 2) % 3;
 			if (const std::int32_t face = obstacleFaceOfEdge(view, blocked, triangle, e); face != kNoFace) {
 				return face;
@@ -318,8 +339,10 @@ namespace geometry::nav::corridor {
 			const NavTriangle& tri = view.triangle(triangle);
 			return tri.v[0] == vertex ? 0 : (tri.v[1] == vertex ? 1 : 2);
 		};
+		FanWalk		 walk;
 		std::int32_t triangle = ti;
 		do {
+			walk.step();
 			if (test(triangle)) {
 				return true;
 			}
@@ -330,6 +353,7 @@ namespace geometry::nav::corridor {
 		}
 		triangle = view.triangle(ti).neighbor[static_cast<std::size_t>((corner(ti) + 2) % 3)];
 		while (triangle >= 0 && triangle != ti) {
+			walk.step();
 			if (test(triangle)) {
 				return true;
 			}
