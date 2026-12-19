@@ -22,7 +22,7 @@ namespace ecs {
 	inline void meshBand(World& world, std::initializer_list<glm::vec2> way) {
 		const auto stand = [&world](glm::vec2 at) {
 			const EntityID e = world.createEntity();
-			ecs::setPosition(world, e, at);
+			ecs::setPosition(world, e, ecs::playFramePoint(at));
 			world.addComponent<AgentRadius>(e, AgentRadius{});
 		};
 		const glm::vec2* previous = nullptr;

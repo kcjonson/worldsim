@@ -16,6 +16,8 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include <ecs/components/Location.h>
+#include <ecs/EntityPosition.h>
 
 namespace ecs {
 
@@ -87,7 +89,8 @@ namespace ecs {
 
 		activeGoalCount = 0;
 
-		for (auto [entity, workQueue, position] : world->view<WorkQueue, Position>()) {
+		for (auto [entity, workQueue, positionLocation] : world->view<WorkQueue, Location>()) {
+			const glm::vec2 position = ecs::playFrameMeters(positionLocation.point);
 			if (!isWorkingStation(*world, entity)) {
 				continue;
 			}
@@ -122,7 +125,7 @@ namespace ecs {
 				craftGoal.type = GoalType::Craft;
 				craftGoal.owner = GoalOwner::CraftingGoalSystem;
 				craftGoal.destinationEntity = entity;
-				craftGoal.destinationPosition = position.value;
+				craftGoal.destinationPosition = position;
 				craftGoal.status = GoalStatus::Blocked;
 				craftGoal.recipeNameHash = recipeId;
 				craftId = goalRegistry.createGoal(std::move(craftGoal));

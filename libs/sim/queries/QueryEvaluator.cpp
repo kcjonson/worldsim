@@ -44,6 +44,7 @@
 #include <numbers>
 #include <string_view>
 #include <tuple>
+#include <ecs/EntityPosition.h>
 
 namespace queries {
 

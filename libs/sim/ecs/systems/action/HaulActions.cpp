@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <optional>
 #include <utility>
+#include <ecs/components/Location.h>
 
 namespace ecs {
 
@@ -258,7 +259,7 @@ namespace ecs {
 		if (auto* rotation = world->getComponent<Rotation>(packagedEntity); rotation != nullptr && installed.targetRotation.has_value()) {
 			rotation->radians = *installed.targetRotation;
 		}
-		if (world->hasComponent<Position>(packagedEntity)) {
+		if (world->hasComponent<Location>(packagedEntity)) {
 			setPosition(*world, packagedEntity, installed.targetPosition);
 			LOG_INFO(
 				Engine,

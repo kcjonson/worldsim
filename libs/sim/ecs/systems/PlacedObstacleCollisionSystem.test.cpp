@@ -48,6 +48,7 @@
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
 #include <ecs/TestPlanetClock.test.h>
+#include <ecs/components/Location.h>
 
 using namespace ecs;
 using assets::AssetDefinition;
@@ -366,7 +367,7 @@ namespace {
 
 		EntityID spawnAgent(World& world, glm::vec2 pos, float radius = 0.3F) {
 			EntityID e = world.createEntity();
-			ecs::setPosition(world, e, pos);
+			ecs::setPosition(world, e, ecs::playFramePoint(pos));
 			world.addComponent<AgentRadius>(e, AgentRadius{radius, 1.0F});
 			return e;
 		}
@@ -415,10 +416,10 @@ TEST_F(PlacedObstacleCollisionSystemTest, UnwiredUpdateIsNoOp) {
 	// Deliberately wire neither placement nor detail.
 	sys.update(0.0F);
 
-	auto* pos = world.getComponent<Position>(agent);
+	auto* pos = world.getComponent<Location>(agent);
 	ASSERT_NE(pos, nullptr);
-	EXPECT_FLOAT_EQ(pos->value.x, start.x);
-	EXPECT_FLOAT_EQ(pos->value.y, start.y);
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(pos->point).x, start.x);
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(pos->point).y, start.y);
 }
 
 // A rect collider: an agent whose CENTER is inside the rect padded by 0.05 m is pushed out
@@ -456,19 +457,19 @@ TEST_F(PlacedObstacleCollisionSystemTest, AgentInsideRectIsPushedOut) {
 
 	// Near agent: now outside the rect inflated by clearance. The rect is axis
 	// aligned, so check the agent escaped the inflated AABB.
-	auto* nearPos = world.getComponent<Position>(near);
+	auto* nearPos = world.getComponent<Location>(near);
 	ASSERT_NE(nearPos, nullptr);
 	const float ex	  = tree.collisionFor(0).halfExtentsMeters.x + kPadMeters;
 	const float ey	  = tree.collisionFor(0).halfExtentsMeters.y + kPadMeters;
-	const float dx	  = std::abs(nearPos->value.x - treeAt.x);
-	const float dy	  = std::abs(nearPos->value.y - treeAt.y);
+	const float dx	  = std::abs(ecs::playFrameMeters(nearPos->point).x - treeAt.x);
+	const float dy	  = std::abs(ecs::playFrameMeters(nearPos->point).y - treeAt.y);
 	EXPECT_TRUE(dx >= ex - 1e-4F || dy >= ey - 1e-4F) << "agent center still inside inflated rect";
 
 	// Far agent: untouched.
-	auto* farPos = world.getComponent<Position>(far);
+	auto* farPos = world.getComponent<Location>(far);
 	ASSERT_NE(farPos, nullptr);
-	EXPECT_FLOAT_EQ(farPos->value.x, farStart.x);
-	EXPECT_FLOAT_EQ(farPos->value.y, farStart.y);
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(farPos->point).x, farStart.x);
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(farPos->point).y, farStart.y);
 }
 
 // The rect an agent hits is the one of the entity's age class: an agent 0.2 m off the trunk is
@@ -502,7 +503,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, RectFollowsAgeClass) {
 		EntityID		agent = spawnAgent(world, start);
 		wire(world, executor).update(0.0F);
 
-		const glm::vec2 end = world.getComponent<Position>(agent)->value;
+		const glm::vec2 end = ecs::playFrameMeters(world.getComponent<ecs::Location>(agent)->point);
 		if (ageClass == 0) {
 			EXPECT_FLOAT_EQ(end.x, start.x);
 		} else {
@@ -541,7 +542,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, DeterministicCorrection) {
 		World	 world;
 		EntityID agent = spawnAgent(world, inside);
 		wire(world, executor).update(0.0F);
-		return world.getComponent<Position>(agent)->value;
+		return ecs::playFrameMeters(world.getComponent<ecs::Location>(agent)->point);
 	};
 
 	const glm::vec2 a = runOnce();
@@ -591,20 +592,20 @@ TEST_F(PlacedObstacleCollisionSystemTest, NonUnitScaleRegressionJustOutside) {
 	const glm::vec2 justOutside{treeAt.x + boundary + 0.005F, treeAt.y};
 	EntityID agentA = spawnAgent(worldA, justOutside);
 	wire(worldA, executor).update(0.0F);
-	auto* posA = worldA.getComponent<Position>(agentA);
+	auto* posA = worldA.getComponent<Location>(agentA);
 	ASSERT_NE(posA, nullptr);
-	EXPECT_FLOAT_EQ(posA->value.x, justOutside.x) << "agent just outside boundary was wrongly moved (scale-0.8 bug)";
-	EXPECT_FLOAT_EQ(posA->value.y, justOutside.y);
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(posA->point).x, justOutside.x) << "agent just outside boundary was wrongly moved (scale-0.8 bug)";
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(posA->point).y, justOutside.y);
 
 	// (b) Agent just INSIDE (0.27 m along +X) must be pushed to exactly x = treeAt.x + boundary.
 	World	 worldB;
 	const glm::vec2 justInside{treeAt.x + boundary - 0.01F, treeAt.y};
 	EntityID agentB = spawnAgent(worldB, justInside);
 	wire(worldB, executor).update(0.0F);
-	auto* posB = worldB.getComponent<Position>(agentB);
+	auto* posB = worldB.getComponent<Location>(agentB);
 	ASSERT_NE(posB, nullptr);
-	EXPECT_NEAR(posB->value.x, treeAt.x + boundary, kLandingMeters) << "agent inside boundary not pushed to correct boundary (scale-0.8 bug)";
-	EXPECT_NEAR(posB->value.y, treeAt.y, 1e-4F);
+	EXPECT_NEAR(ecs::playFrameMeters(posB->point).x, treeAt.x + boundary, kLandingMeters) << "agent inside boundary not pushed to correct boundary (scale-0.8 bug)";
+	EXPECT_NEAR(ecs::playFrameMeters(posB->point).y, treeAt.y, 1e-4F);
 }
 
 // An agent inside the query box but clearly OUTSIDE the inflated OBB is not moved.
@@ -637,10 +638,10 @@ TEST_F(PlacedObstacleCollisionSystemTest, AgentInQueryBoxButOutsideObbNotMoved) 
 	World	 world;
 	EntityID agent = spawnAgent(world, start);
 	wire(world, executor).update(0.0F);
-	auto* pos = world.getComponent<Position>(agent);
+	auto* pos = world.getComponent<Location>(agent);
 	ASSERT_NE(pos, nullptr);
-	EXPECT_FLOAT_EQ(pos->value.x, start.x);
-	EXPECT_FLOAT_EQ(pos->value.y, start.y);
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(pos->point).x, start.x);
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(pos->point).y, start.y);
 }
 
 namespace {
@@ -688,7 +689,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, TurnedScaledConcavePolygonPushesOut) {
 	sys.update(0.0F);
 
 	const glm::vec2 expected = transform.toWorld({0.5F, 0.05F});
-	const glm::vec2 end		 = world.getComponent<Position>(agent)->value;
+	const glm::vec2 end		 = ecs::playFrameMeters(world.getComponent<ecs::Location>(agent)->point);
 	EXPECT_NEAR(end.x, expected.x, kLandingMeters);
 	EXPECT_NEAR(end.y, expected.y, kLandingMeters);
 }
@@ -712,7 +713,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, CollisionOutlineIsTheNavRing) {
 	World		   world;
 	const EntityID agent = spawnAgent(world, transform.toWorld({0.53F, -0.03F}));
 	wire(world, executor).update(0.0F);
-	const glm::vec2 end = world.getComponent<Position>(agent)->value;
+	const glm::vec2 end = ecs::playFrameMeters(world.getComponent<ecs::Location>(agent)->point);
 	EXPECT_LE(distanceToRingMm(end, navRing->ring), 1.0);
 	EXPECT_LE(glm::length(end - transform.toWorld({0.5F, 0.0F})), kLandingMeters);
 }
@@ -756,8 +757,8 @@ TEST_F(PlacedObstacleCollisionSystemTest, PushedOutOfAMeshedObstacleWhereverItIs
 	ASSERT_FALSE(nav.isValidPosition(farTree + glm::vec2{0.0F, 0.1F})) << "the far tree is in the mesh";
 	sys.update(0.0F);
 
-	EXPECT_NEAR(world.getComponent<Position>(mover)->value.x, nearTree.x + 0.3F + kPadMeters, kLandingMeters) << "the mover wasn't pushed out";
-	EXPECT_NEAR(world.getComponent<Position>(colonist)->value.x, farTree.x + 0.3F + kPadMeters, kLandingMeters)
+	EXPECT_NEAR(ecs::playFrameMeters(world.getComponent<ecs::Location>(mover)->point).x, nearTree.x + 0.3F + kPadMeters, kLandingMeters) << "the mover wasn't pushed out";
+	EXPECT_NEAR(ecs::playFrameMeters(world.getComponent<ecs::Location>(colonist)->point).x, farTree.x + 0.3F + kPadMeters, kLandingMeters)
 		<< "the colonist wasn't pushed out";
 }
 
@@ -787,7 +788,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, TreeNotYetInNavMeshIsNotPushed) {
 	result.spatialIndex = std::move(index);
 	executor.storeChunkResult(std::move(result));
 	sys.update(0.0F);
-	EXPECT_EQ(world.getComponent<Position>(agent)->value, inside);
+	EXPECT_EQ(ecs::playFrameMeters(world.getComponent<ecs::Location>(agent)->point), inside);
 }
 
 // A tree mirrored by a negative scale is collided with like any other: its box is the same size
@@ -822,7 +823,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, MirroredTreeIsCollidedWith) {
 	World			world;
 	const EntityID	agent = spawnAgent(world, boxCentre + glm::vec2{0.1F, 0.0F});
 	wire(world, executor).update(0.0F);
-	EXPECT_NEAR(world.getComponent<Position>(agent)->value.x, boxCentre.x + 0.3F + kPadMeters, kLandingMeters)
+	EXPECT_NEAR(ecs::playFrameMeters(world.getComponent<ecs::Location>(agent)->point).x, boxCentre.x + 0.3F + kPadMeters, kLandingMeters)
 		<< "the mirrored tree was not collided with";
 }
 
@@ -856,10 +857,10 @@ TEST_F(PlacedObstacleCollisionSystemTest, ColliderFarFromItsPositionIsFound) {
 	wire(world, executor).update(0.0F);
 
 	EXPECT_NEAR(
-		world.getComponent<Position>(onDrawing)->value.x, boxCentre.x + kFarColliderHalfExtent + kPadMeters, kLandingMeters
+		ecs::playFrameMeters(world.getComponent<ecs::Location>(onDrawing)->point).x, boxCentre.x + kFarColliderHalfExtent + kPadMeters, kLandingMeters
 	) << "the far collider was not found";
-	EXPECT_FLOAT_EQ(world.getComponent<Position>(onPosition)->value.x, atOrigin.x);
-	EXPECT_FLOAT_EQ(world.getComponent<Position>(onPosition)->value.y, atOrigin.y);
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(world.getComponent<ecs::Location>(onPosition)->point).x, atOrigin.x);
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(world.getComponent<ecs::Location>(onPosition)->point).y, atOrigin.y);
 }
 
 // An ECS entity with a collider, as spawning makes it, is a body like a placed one once nav has it in
@@ -878,7 +879,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, AgentInsideAColliderEntityIsPushedOut)
 	PlacementExecutor executor(reg);
 	World			  world;
 	const EntityID	  entity = world.createEntity();
-	ecs::setPosition(world, entity, boxAt);
+	ecs::setPosition(world, entity, ecs::playFramePoint(boxAt));
 	world.addComponent<Rotation>(entity, Rotation{0.0F});
 	world.addComponent<Appearance>(entity, Appearance{"Test_SpawnedColliderBox"});
 	const EntityID				   inside = spawnAgent(world, boxAt + offset);
@@ -886,21 +887,21 @@ TEST_F(PlacedObstacleCollisionSystemTest, AgentInsideAColliderEntityIsPushedOut)
 	auto&						   nav	  = world.getSystem<NavigationSystem>();
 	ASSERT_TRUE(nav.placedObstacleInNavMesh(entity));
 	sys.update(0.0F);
-	EXPECT_NEAR(world.getComponent<Position>(inside)->value.x, boxAt.x + 0.5F + kPadMeters, kLandingMeters) << "not pushed out of the entity";
+	EXPECT_NEAR(ecs::playFrameMeters(world.getComponent<ecs::Location>(inside)->point).x, boxAt.x + 0.5F + kPadMeters, kLandingMeters) << "not pushed out of the entity";
 
-	ecs::setPosition(world, entity, movedTo);
+	ecs::setPosition(world, entity, ecs::playFramePoint(movedTo));
 	const EntityID atOld = spawnAgent(world, boxAt + offset);
 	const EntityID atNew = spawnAgent(world, movedTo + offset);
 	nav.finishPendingBuilds();
 	sys.update(0.0F);
-	EXPECT_EQ(world.getComponent<Position>(atOld)->value, boxAt + offset) << "pushed against where it stood";
-	EXPECT_NEAR(world.getComponent<Position>(atNew)->value.x, movedTo.x + 0.5F + kPadMeters, kLandingMeters) << "not pushed out where it stands";
+	EXPECT_EQ(ecs::playFrameMeters(world.getComponent<ecs::Location>(atOld)->point), boxAt + offset) << "pushed against where it stood";
+	EXPECT_NEAR(ecs::playFrameMeters(world.getComponent<ecs::Location>(atNew)->point).x, movedTo.x + 0.5F + kPadMeters, kLandingMeters) << "not pushed out where it stands";
 
 	world.destroyEntity(entity);
 	const EntityID afterRemoval = spawnAgent(world, movedTo + offset);
 	nav.finishPendingBuilds();
 	sys.update(0.0F);
-	EXPECT_EQ(world.getComponent<Position>(afterRemoval)->value, movedTo + offset) << "pushed against a removed entity";
+	EXPECT_EQ(ecs::playFrameMeters(world.getComponent<ecs::Location>(afterRemoval)->point), movedTo + offset) << "pushed against a removed entity";
 }
 
 // A parts item's colliders are pushed against through the entity-keyed gate, each ring at the item's turn: an agent
@@ -925,7 +926,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, AgentInsideAPartsItemsSecondRingIsPush
 	PlacementExecutor executor(reg);
 	World			  world;
 	const EntityID	  entity = world.createEntity();
-	ecs::setPosition(world, entity, pairAt);
+	ecs::setPosition(world, entity, ecs::playFramePoint(pairAt));
 	world.addComponent<Rotation>(entity, Rotation{std::numbers::pi_v<float> * 0.5F});
 	world.addComponent<Appearance>(entity, Appearance{"Test_PushedPartsPair"});
 	const EntityID				   inSecond = spawnAgent(world, pairAt + glm::vec2{0.05F, 0.75F});
@@ -933,10 +934,10 @@ TEST_F(PlacedObstacleCollisionSystemTest, AgentInsideAPartsItemsSecondRingIsPush
 	PlacedObstacleCollisionSystem& sys		= wire(world, executor);
 	ASSERT_TRUE(world.getSystem<NavigationSystem>().placedObstacleInNavMesh(entity));
 	sys.update(0.0F);
-	const glm::vec2 pushed = world.getComponent<Position>(inSecond)->value;
+	const glm::vec2 pushed = ecs::playFrameMeters(world.getComponent<ecs::Location>(inSecond)->point);
 	EXPECT_TRUE(std::abs(pushed.x - pairAt.x) >= 0.3F - kLandingMeters || pushed.y <= pairAt.y + 0.5F + kLandingMeters ||
 				pushed.y >= pairAt.y + 1.1F - kLandingMeters)
 		<< "still inside the second cabinet at (" << pushed.x << ", " << pushed.y << ")";
 	const glm::vec2 gapAt = pairAt + glm::vec2(0.05F, 0.0F);
-	EXPECT_EQ(world.getComponent<Position>(inGap)->value, gapAt) << "the gap is open";
+	EXPECT_EQ(ecs::playFrameMeters(world.getComponent<ecs::Location>(inGap)->point), gapAt) << "the gap is open";
 }

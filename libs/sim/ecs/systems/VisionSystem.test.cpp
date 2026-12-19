@@ -134,7 +134,7 @@ namespace {
 	// PlacementExecutor or ChunkManager wired. Returns the observer's id.
 	EntityID spawnObserver(World& world, glm::vec2 where) {
 		EntityID e = world.createEntity();
-		ecs::setPosition(world, e, where);
+		ecs::setPosition(world, e, ecs::playFramePoint(where));
 		world.addComponent<Memory>(e, Memory{});
 		world.getComponent<Memory>(e)->owner = e;
 		return e;
@@ -142,14 +142,14 @@ namespace {
 
 	EntityID spawnTarget(World& world, glm::vec2 at) {
 		EntityID e = world.createEntity();
-		ecs::setPosition(world, e, at);
+		ecs::setPosition(world, e, ecs::playFramePoint(at));
 		Appearance ap;
 		ap.defName = kTargetDefName;
 		world.addComponent<Appearance>(e, ap);
 		return e;
 	}
 
-	// A colonist-like mover: Position + AgentRadius (navigation's mover), an Appearance of the mover def,
+	// A colonist-like mover: Location + AgentRadius (navigation's mover), an Appearance of the mover def,
 	// and its own Memory, so it looks back.
 	constexpr const char* kMoverDefName = "Test_VisionMover";
 
@@ -348,7 +348,7 @@ TEST_F(VisionSystemTest, IndoorSightEndsAtTheSightPolygon) {
 		const glm::vec2 targetPos = observerPos + heading * distance;
 		EXPECT_NE(geometry::pointInPolygon(nav::toMm(targetPos), *vision.sightShape(observer)->polygon), geometry::PointInPolygon::Outside)
 			<< "the polygon reaches past sight";
-		ecs::setPosition(world, observer, standAfter);
+		ecs::setPosition(world, observer, ecs::playFramePoint(standAfter));
 		spawnTarget(world, targetPos);
 		tick(vision);
 		EXPECT_EQ(vision.polygonBuildCount(), 1u) << "no rebuild";
@@ -398,7 +398,7 @@ TEST_F(VisionSystemTest, WallPastSightHidesWhatAMoveBringsIntoSight) {
 	tick(sys);
 	ASSERT_EQ(sys.polygonBuildCount(), 1u);
 
-	ecs::setPosition(world, observer, glm::vec2{-0.4F, 0.0F});
+	ecs::setPosition(world, observer, ecs::playFramePoint(glm::vec2{-0.4F, 0.0F}));
 	const glm::vec2 targetPos{-30.38F, 0.0F};
 	spawnTarget(world, targetPos);
 	tick(sys);
@@ -530,7 +530,7 @@ TEST_F(VisionSystemTest, OutdoorSightShapeIsCircle) {
 	EXPECT_EQ(shape->polygon, nullptr);
 	const std::uint64_t revision = shape->polygonRevision;
 
-	ecs::setPosition(world, observer, glm::vec2{20.0F, 7.0F});
+	ecs::setPosition(world, observer, ecs::playFramePoint(glm::vec2{20.0F, 7.0F}));
 	tick(sys);
 	shape = sys.sightShape(observer);
 	ASSERT_TRUE(shape.has_value());
@@ -563,11 +563,11 @@ TEST_F(VisionSystemTest, SightShapePolygonRevisionTracksRebuilds) {
 	tick(sys);
 	EXPECT_EQ(sys.sightShape(observer)->polygonRevision, revision) << "no rebuild, same revision";
 
-	ecs::setPosition(world, observer, glm::vec2{0.7F, 1.5F});
+	ecs::setPosition(world, observer, ecs::playFramePoint(glm::vec2{0.7F, 1.5F}));
 	tick(sys);
 	EXPECT_EQ(sys.sightShape(observer)->polygonRevision, revision) << "under the move threshold";
 
-	ecs::setPosition(world, observer, glm::vec2{0.5F, 2.2F});
+	ecs::setPosition(world, observer, ecs::playFramePoint(glm::vec2{0.5F, 2.2F}));
 	tick(sys);
 	EXPECT_NE(sys.sightShape(observer)->polygonRevision, revision) << "past the move threshold";
 	revision = sys.sightShape(observer)->polygonRevision;
@@ -681,7 +681,7 @@ TEST_F(VisionSystemTest, PlainObserverTakesThePolygonOnThePassAWallComesIntoReac
 		const std::int64_t faceMm	= 40000 - construction::halfThicknessMm(cw.segments().front());
 		int				   firstPolygon = -1;
 		for (int pass = 0; pass <= 150 && firstPolygon < 0; ++pass) {
-			ecs::setPosition(world, observer, glm::vec2{0.1F * static_cast<float>(pass), 0.0F});
+			ecs::setPosition(world, observer, ecs::playFramePoint(glm::vec2{0.1F * static_cast<float>(pass), 0.0F}));
 			tick(sys);
 			if (sys.polygonBuildCount() > 0) {
 				firstPolygon = pass;
@@ -714,7 +714,7 @@ TEST_F(VisionSystemTest, LeadJitterAcrossAStepBoundaryRebuildsNone) {
 	const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
 	world.addComponent<MovementTarget>(observer, MovementTarget{.target = ecs::playFramePoint(glm::vec2{5.0F, 0.0F}), .speed = 2.0F, .active = true});
 	for (int pass = 0; pass < 20; ++pass) {
-		ecs::setPosition(world, observer, glm::vec2{0.1F * static_cast<float>(pass), 0.0F});
+		ecs::setPosition(world, observer, ecs::playFramePoint(glm::vec2{0.1F * static_cast<float>(pass), 0.0F}));
 		sys.update(pass % 2 == 0 ? 0.049F : 0.051F);
 	}
 	EXPECT_EQ(sys.polygonBuildCount(), 4U);
@@ -725,7 +725,7 @@ namespace {
 	// Walks `observer` to `x` metres along +x and runs one pass of `dt`; true when it built.
 	bool walkPass(World& world, VisionSystem& sys, EntityID observer, float x, float dt) {
 		const std::uint64_t before = sys.buildCount();
-		ecs::setPosition(world, observer, glm::vec2{x, 0.0F});
+		ecs::setPosition(world, observer, ecs::playFramePoint(glm::vec2{x, 0.0F}));
 		sys.update(dt);
 		return sys.buildCount() != before;
 	}
@@ -1463,7 +1463,7 @@ TEST_F(VisionSystemTest, SecondSightingUpdatesTheSameEntry) {
 	tick(sys);
 	const double firstSeen = sightingOf(world, observer, walker)->lastSeenAt;
 
-	ecs::setPosition(world, walker, glm::vec2{8.0F, 3.0F});
+	ecs::setPosition(world, walker, ecs::playFramePoint(glm::vec2{8.0F, 3.0F}));
 	clock.skipTime(15.0F);
 	tick(sys);
 

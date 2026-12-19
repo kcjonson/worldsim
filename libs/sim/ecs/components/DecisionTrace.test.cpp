@@ -12,6 +12,7 @@
 #include "assets/RecipeRegistry.h"
 
 #include <gtest/gtest.h>
+#include <ecs/EntityPosition.h>
 
 namespace ecs::test {
 

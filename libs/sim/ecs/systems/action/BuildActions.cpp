@@ -297,9 +297,10 @@ namespace ecs {
 			}
 		}
 		EntityID controlledInBand = kInvalidEntity;
-		for (auto [agent, position, radius] : world->view<Position, AgentRadius>()) {
+		for (auto [agent, locationLocation, radius] : world->view<Location, AgentRadius>()) {
+			const glm::vec2 location = ecs::playFrameMeters(locationLocation.point);
 			if (controlledInBand == kInvalidEntity && world->getComponent<PlayerControlled>(agent) != nullptr &&
-				band->overlaps(position.value, radius.radiusMeters)) {
+				band->overlaps(location, radius.radiusMeters)) {
 				controlledInBand = agent;
 			}
 		}
@@ -315,16 +316,18 @@ namespace ecs {
 		}
 
 		const std::vector<construction::WallStand>& sides = closure.stands();
-		for (auto [agent, position, location, radius] : world->view<Position, Location, AgentRadius>()) {
-			if (!band->overlaps(position.value, radius.radiusMeters)) {
+		for (auto [agent, locationLocation, radius] : world->view<Location, AgentRadius>()) {
+			const glm::vec2 location = ecs::playFrameMeters(locationLocation.point);
+			const glm::vec2 at = location;
+			if (!band->overlaps(at, radius.radiusMeters)) {
 				continue;
 			}
-			const auto side = std::find_if(sides.begin(), sides.end(), [&](const construction::WallStand& stand) { return stand.onSide(location.point); });
+			const auto side = std::find_if(sides.begin(), sides.end(), [&](const construction::WallStand& stand) { return stand.onSide(locationLocation.point); });
 			const glm::vec2 outward = side != sides.end() ? side->outward : sides.front().outward;
-			setPosition(*world, agent, band->stepOut(position.value, radius.radiusMeters, outward));
+			setPosition(*world, agent, ecs::playFramePoint(band->stepOut(at, radius.radiusMeters, outward)));
 			LOG_DEBUG(
 				Engine, "[Action] Entity %llu stepped out of wall %llu as it completes, to (%.2f, %.2f)", static_cast<unsigned long long>(agent),
-				static_cast<unsigned long long>(segment->id), position.value.x, position.value.y
+				static_cast<unsigned long long>(segment->id), at.x, at.y
 			);
 		}
 		return true;

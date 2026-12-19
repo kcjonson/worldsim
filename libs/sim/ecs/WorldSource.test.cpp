@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
+#include <ecs/EntityPosition.h>
 
 namespace ecs::test {
 

@@ -31,6 +31,7 @@
 #include <limits>
 #include <random>
 #include <variant>
+#include <ecs/EntityPosition.h>
 
 namespace ecs {
 

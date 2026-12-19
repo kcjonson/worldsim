@@ -56,6 +56,7 @@
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
 #include <ecs/TestPlanetClock.test.h>
+#include <ecs/components/Location.h>
 
 namespace ecs::test {
 
@@ -188,7 +189,7 @@ void runAsDo(World& world, ecs::testing::WiredChains& chains, EntityID colonist,
 /// The shipped craft started on `colonist`, standing at `station`, as the decision's craft option starts it: its action
 /// starts at the next update.
 ChainRun startCraft(World& world, ecs::testing::WiredChains& chains, EntityID colonist, EntityID station) {
-	return startShippedWork(world, chains, colonist, "craft", {.destination = destinationAt(station, world.getComponent<Position>(station)->value)});
+	return startShippedWork(world, chains, colonist, "craft", {.destination = destinationAt(station, ecs::playFrameMeters(world.getComponent<ecs::Location>(station)->point))});
 }
 
 /// The task walks its chain's goods to the destination: its outermost chain is at its `go to="destination"`, past any
@@ -210,7 +211,7 @@ ChainRun startPlacing(
 	World& world, ecs::testing::WiredChains& chains, EntityID colonist, EntityID thing, glm::vec2 spot, std::optional<float> turn = std::nullopt
 ) {
 	wireShippedChains(world, chains);
-	const glm::vec2 at = world.getComponent<Position>(thing)->value;
+	const glm::vec2 at = ecs::playFrameMeters(world.getComponent<ecs::Location>(thing)->point);
 	ChainTarget		target;
 	target.kind = ChainTarget::Kind::Entity;
 	target.entity = thing;
@@ -452,7 +453,7 @@ class ActionSystemTest : public ::testing::Test {
 	/// Create a colonist entity with all required components for action processing
 	EntityID createColonist(glm::vec2 position = {0.0F, 0.0F}) {
 		auto entity = world->createEntity();
-		ecs::setPosition(*world, entity, position);
+		ecs::setPosition(*world, entity, ecs::playFramePoint(position));
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
 		world->addComponent<MovementTarget>(entity, MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
@@ -466,7 +467,7 @@ class ActionSystemTest : public ::testing::Test {
 	/// A colonist on the shipped drinking chain toward water he remembers at `waterAt`, where he stands when none is
 	/// given: there its walk ends at once.
 	void setupOnDrinkingChain(EntityID entity, std::optional<glm::vec2> waterAt = std::nullopt) {
-		const glm::vec2 at = waterAt.value_or(world->getComponent<Position>(entity)->value);
+		const glm::vec2 at = waterAt.value_or(ecs::playFrameMeters(world->getComponent<ecs::Location>(entity)->point));
 		const auto		drinkable = static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Drinkable));
 		world->getComponent<Memory>(entity)->rememberWorldEntity(ecs::playFramePoint(at), kWaterDefId, drinkable);
 		ChainTarget water;
@@ -494,7 +495,7 @@ class ActionSystemTest : public ::testing::Test {
 	void setupArrivedOnChain(
 		EntityID entity, const char* chain, std::string_view need, std::optional<ChainTarget> target = std::nullopt, uint8_t step = 0
 	) {
-		const glm::vec2 at = world->getComponent<Position>(entity)->value;
+		const glm::vec2 at = ecs::playFrameMeters(world->getComponent<ecs::Location>(entity)->point);
 		ChainTarget		ground;
 		ground.kind = ChainTarget::Kind::Place;
 		ground.position = ecs::playFramePoint(at);
@@ -516,7 +517,7 @@ class ActionSystemTest : public ::testing::Test {
 	/// A bed the colonist remembers where he stands.
 	ChainTarget bedWhereHeStands(EntityID entity, const std::string& defName = "Bed") {
 		auto&			registry = assets::AssetRegistry::Get();
-		const glm::vec2 at = world->getComponent<Position>(entity)->value;
+		const glm::vec2 at = ecs::playFrameMeters(world->getComponent<ecs::Location>(entity)->point);
 		const uint32_t	bed = registry.getDefNameId(defName);
 		world->getComponent<Memory>(entity)->rememberWorldEntity(ecs::playFramePoint(at), bed, registry.getCapabilityMask(bed));
 		ChainTarget target;
@@ -564,7 +565,7 @@ TEST_F(ActionSystemTest, ClearsWanderTaskOnArrival) {
 	auto colonist = createColonist();
 	ChainTarget point;
 	point.kind = ChainTarget::Kind::Place;
-	point.position = ecs::playFramePoint(world->getComponent<Position>(colonist)->value + glm::vec2{5.0F, 0.0F});
+	point.position = ecs::playFramePoint(ecs::playFrameMeters(world->getComponent<ecs::Location>(colonist)->point) + glm::vec2{5.0F, 0.0F});
 	point.goal = point.position;
 	ASSERT_EQ(
 		ecs::testing::startChainAt(
@@ -586,7 +587,7 @@ TEST_F(ActionSystemTest, ClearsWanderTaskOnArrival) {
 TEST_F(ActionSystemTest, ClearsAnArrivedMoveOrder) {
 	auto  colonist = createColonist();
 	auto* task = world->getComponent<Task>(colonist);
-	task->targetPosition = ecs::playFramePoint(world->getComponent<Position>(colonist)->value);
+	task->targetPosition = ecs::playFramePoint(ecs::playFrameMeters(world->getComponent<ecs::Location>(colonist)->point));
 	task->state = TaskState::Arrived;
 	task->timeSinceEvaluation = 3.0F;
 	ASSERT_FALSE(task->chain.active());
@@ -892,8 +893,8 @@ TEST_F(ActionSystemTest, EachReliefRelievesItsNeedsAndTakesItsTime) {
 	EXPECT_FLOAT_EQ(bothNeeds->get("bladder").value, 100.0F);
 	EXPECT_FLOAT_EQ(bothNeeds->get("digestion").value, 100.0F);
 	bool pileWhereBothStood = false;
-	for (auto [entity, position, appearance] : world->view<Position, Appearance>()) {
-		pileWhereBothStood = pileWhereBothStood || (appearance.defName == "Misc_BioPile" && position.value == bothAt);
+	for (auto [entity, position, appearance] : world->view<Location, Appearance>()) {
+		pileWhereBothStood = pileWhereBothStood || (appearance.defName == "Misc_BioPile" && ecs::playFrameMeters(position.point) == bothAt);
 	}
 	EXPECT_TRUE(pileWhereBothStood);
 	const auto* poopNeeds = world->getComponent<NeedsComponent>(poopOnly);
@@ -908,7 +909,7 @@ TEST_F(ActionSystemTest, PoopingSpawnsBioPile) {
 
 	// Count entities before (just the colonist)
 	int entitiesBefore = 0;
-	for (auto [entity, pos] : world->view<Position>()) {
+	for (auto [entity, pos] : world->view<Location>()) {
 		(void)entity;
 		(void)pos;
 		++entitiesBefore;
@@ -921,7 +922,7 @@ TEST_F(ActionSystemTest, PoopingSpawnsBioPile) {
 
 	// Count entities after (colonist + bio pile)
 	int entitiesAfter = 0;
-	for (auto [entity, pos] : world->view<Position>()) {
+	for (auto [entity, pos] : world->view<Location>()) {
 		(void)entity;
 		(void)pos;
 		++entitiesAfter;
@@ -930,13 +931,13 @@ TEST_F(ActionSystemTest, PoopingSpawnsBioPile) {
 
 	// Verify bio pile has correct appearance and position
 	bool foundBioPile = false;
-	for (auto [entity, pos, appearance] : world->view<Position, Appearance>()) {
+	for (auto [entity, pos, appearance] : world->view<Location, Appearance>()) {
 		if (appearance.defName == "Misc_BioPile") {
 			foundBioPile = true;
 			// Bio pile should be at the action's target position (colonist position in this test)
 			// The colonist was set up at (0.0, 0.0) which becomes the action's target
-			EXPECT_FLOAT_EQ(pos.value.x, 0.0F);
-			EXPECT_FLOAT_EQ(pos.value.y, 0.0F);
+			EXPECT_FLOAT_EQ(ecs::playFrameMeters(pos.point).x, 0.0F);
+			EXPECT_FLOAT_EQ(ecs::playFrameMeters(pos.point).y, 0.0F);
 		}
 	}
 	EXPECT_TRUE(foundBioPile);
@@ -950,7 +951,7 @@ TEST_F(ActionSystemTest, PeeingDoesNotSpawnBioPile) {
 
 	// Count entities before
 	int entitiesBefore = 0;
-	for (auto [entity, pos] : world->view<Position>()) {
+	for (auto [entity, pos] : world->view<Location>()) {
 		(void)entity;
 		(void)pos;
 		++entitiesBefore;
@@ -963,7 +964,7 @@ TEST_F(ActionSystemTest, PeeingDoesNotSpawnBioPile) {
 
 	// Count entities after (should still be just colonist)
 	int entitiesAfter = 0;
-	for (auto [entity, pos] : world->view<Position>()) {
+	for (auto [entity, pos] : world->view<Location>()) {
 		(void)entity;
 		(void)pos;
 		++entitiesAfter;
@@ -998,7 +999,7 @@ class ActionSystemGoalTest : public ::testing::Test {
 
 	EntityID createColonist(glm::vec2 position = {0.0F, 0.0F}) {
 		auto entity = world->createEntity();
-		ecs::setPosition(*world, entity, position);
+		ecs::setPosition(*world, entity, ecs::playFramePoint(position));
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
 		world->addComponent<MovementTarget>(entity, MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
@@ -1050,7 +1051,7 @@ TEST_F(ActionSystemGoalTest, HarvestBecomesItsDepositLegAndDeliversTheYield) {
 
 	// A crafting station entity: WorkQueue marks it a station; Inventory is its material store.
 	EntityID station = world->createEntity();
-	ecs::setPosition(*world, station, glm::vec2{5.0F, 0.0F});
+	ecs::setPosition(*world, station, ecs::playFramePoint(glm::vec2{5.0F, 0.0F}));
 	WorkQueue stationQueue;
 	stationQueue.addJob("Recipe_TwoStick", 1);
 	world->addComponent<WorkQueue>(station, std::move(stationQueue));
@@ -1115,7 +1116,7 @@ TEST_F(ActionSystemGoalTest, HarvestBecomesItsDepositLegAndDeliversTheYield) {
 	EXPECT_EQ(registry.getChildGoals(craftId).size(), 1U) << "no Haul goal is spawned for the yield";
 
 	// Arrive and deposit: the store gets exactly the recipe's two, the colonist keeps the third.
-	ecs::setPosition(*world, colonist, glm::vec2{5.0F, 0.0F});
+	ecs::setPosition(*world, colonist, ecs::playFramePoint(glm::vec2{5.0F, 0.0F}));
 	task->state = TaskState::Arrived;
 	world->update(0.1F);
 	world->update(2.0F);
@@ -1150,13 +1151,13 @@ TEST_F(ActionSystemGoalTest, WithdrawPullsFromSourceContainerThenDepositsIntoDes
 
 	// Source storage container (lower priority) holding 8 PlantFiber.
 	const EntityID sourceContainer = world->createEntity();
-	ecs::setPosition(*world, sourceContainer, srcPos);
+	ecs::setPosition(*world, sourceContainer, ecs::playFramePoint(srcPos));
 	world->addComponent<Inventory>(sourceContainer, Inventory::createForStorage());
 	world->getComponent<Inventory>(sourceContainer)->addItem(item, 8);
 
 	// Destination storage container (higher priority), empty.
 	const EntityID destinationContainer = world->createEntity();
-	ecs::setPosition(*world, destinationContainer, destPos);
+	ecs::setPosition(*world, destinationContainer, ecs::playFramePoint(destPos));
 	world->addComponent<Inventory>(destinationContainer, Inventory::createForStorage());
 
 	// The umbrella Haul goal (StorageGoalSystem) wanting PlantFiber in the dest storage container.
@@ -1204,7 +1205,7 @@ TEST_F(ActionSystemGoalTest, WithdrawPullsFromSourceContainerThenDepositsIntoDes
 	EXPECT_TRUE(walksToDestination(*task)) << "chain advanced toward the deposit leg";
 
 	// --- Phase 2: arrive at the dest storage container; the carried item deposits + credits the umbrella. ---
-	ecs::setPosition(*world, colonist, destPos);
+	ecs::setPosition(*world, colonist, ecs::playFramePoint(destPos));
 	task->state = TaskState::Arrived;
 
 	world->update(0.1F); // start Deposit
@@ -1246,13 +1247,13 @@ TEST_F(ActionSystemGoalTest, WithdrawTwoHandWoodRidesInHandsThenDepositsIntoDest
 	// Source storage container (lower priority) holding 8 Wood. A storage container holds goods in slots regardless of
 	// the colonist hand rule, so seeding two-hand Wood here is fine.
 	const EntityID sourceContainer = world->createEntity();
-	ecs::setPosition(*world, sourceContainer, srcPos);
+	ecs::setPosition(*world, sourceContainer, ecs::playFramePoint(srcPos));
 	world->addComponent<Inventory>(sourceContainer, Inventory::createForStorage());
 	world->getComponent<Inventory>(sourceContainer)->addItem(item, 8);
 
 	// Destination storage container (higher priority), empty.
 	const EntityID destinationContainer = world->createEntity();
-	ecs::setPosition(*world, destinationContainer, destPos);
+	ecs::setPosition(*world, destinationContainer, ecs::playFramePoint(destPos));
 	world->addComponent<Inventory>(destinationContainer, Inventory::createForStorage());
 
 	// The umbrella Haul goal (StorageGoalSystem) wanting Wood in the dest storage container.
@@ -1304,7 +1305,7 @@ TEST_F(ActionSystemGoalTest, WithdrawTwoHandWoodRidesInHandsThenDepositsIntoDest
 	EXPECT_TRUE(walksToDestination(*task)) << "chain advanced toward the deposit leg";
 
 	// --- Phase 2: arrive at the dest storage container; the hand-carried armful deposits + credits the umbrella. ---
-	ecs::setPosition(*world, colonist, destPos);
+	ecs::setPosition(*world, colonist, ecs::playFramePoint(destPos));
 	task->state = TaskState::Arrived;
 
 	world->update(0.1F); // start Deposit
@@ -1343,7 +1344,7 @@ TEST_F(ActionSystemGoalTest, CraftDepositMetersToRecipeNeedAndKeepsSurplus) {
 	const glm::vec2 stationPos{5.0F, 0.0F};
 
 	const EntityID station = world->createEntity();
-	ecs::setPosition(*world, station, stationPos);
+	ecs::setPosition(*world, station, ecs::playFramePoint(stationPos));
 	WorkQueue stationQueue;
 	stationQueue.addJob("Recipe_OneFiber", 1);
 	world->addComponent<WorkQueue>(station, std::move(stationQueue));
@@ -1392,7 +1393,7 @@ TEST_F(ActionSystemGoalTest, CraftDepositMetersToRecipeNeedAndKeepsSurplus) {
 /// A crafting station at `at` whose one job is `recipe`, with its material store, the destination a craft's goods go to.
 EntityID addStation(World& world, glm::vec2 at, const char* recipe) {
 	const EntityID station = world.createEntity();
-	ecs::setPosition(world, station, at);
+	ecs::setPosition(world, station, ecs::playFramePoint(at));
 	WorkQueue queue;
 	queue.addJob(recipe, 1);
 	world.addComponent<WorkQueue>(station, std::move(queue));
@@ -1447,7 +1448,7 @@ TEST_F(ActionSystemGoalTest, CraftFetchFromPileTakesOnlyRemainingNeedLeavesRest)
 
 	// A loose ResourceStack PILE of 7 SmallStone at the source.
 	auto pile = world->createEntity();
-	ecs::setPosition(*world, pile, pilePos);
+	ecs::setPosition(*world, pile, ecs::playFramePoint(pilePos));
 	world->addComponent<Appearance>(pile, Appearance{"SmallStone", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 	makeLoosePile(*world, pile, assets::AssetRegistry::Get().getDefNameId("SmallStone"), pilePos, 7);
 
@@ -1592,7 +1593,7 @@ TEST_F(ActionSystemGoalTest, LooseFetchHaulCommitsToDepositAndCreditsCraftStatio
 
 	// A crafting station entity with a material store.
 	const EntityID station = world->createEntity();
-	ecs::setPosition(*world, station, stationPos);
+	ecs::setPosition(*world, station, ecs::playFramePoint(stationPos));
 	WorkQueue stationQueue;
 	stationQueue.addJob("Recipe_TwoStone", 1);
 	world->addComponent<WorkQueue>(station, std::move(stationQueue));
@@ -1625,7 +1626,7 @@ TEST_F(ActionSystemGoalTest, LooseFetchHaulCommitsToDepositAndCreditsCraftStatio
 		assets::AssetRegistry::Get().getCapabilityMask(assets::AssetRegistry::Get().getDefNameId("SmallStone")));
 	// The pile entity the Pickup will find at the source (Appearance defName == the material).
 	auto pile = world->createEntity();
-	ecs::setPosition(*world, pile, sourcePos);
+	ecs::setPosition(*world, pile, ecs::playFramePoint(sourcePos));
 	world->addComponent<Appearance>(pile, Appearance{"SmallStone", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 
 	const uint32_t stoneId = assets::AssetRegistry::Get().getDefNameId("SmallStone");
@@ -1657,7 +1658,7 @@ TEST_F(ActionSystemGoalTest, LooseFetchHaulCommitsToDepositAndCreditsCraftStatio
 	EXPECT_FLOAT_EQ(playFrameMeters(movement->target).y, stationPos.y);
 
 	// --- Phase 2: arrive at the station and deposit ---
-	ecs::setPosition(*world, colonist, stationPos);
+	ecs::setPosition(*world, colonist, ecs::playFramePoint(stationPos));
 	task->state = TaskState::Arrived;
 
 	world->update(0.1F); // start Deposit
@@ -1713,7 +1714,7 @@ TEST_F(ActionSystemGoalTest, PickupFromAGoneSourceEndsTheHaul) {
 	world->getComponent<Memory>(colonist)->rememberWorldEntity(ecs::playFramePoint(sourcePos), stoneId, assets::AssetRegistry::Get().getCapabilityMask(stoneId));
 	// The storage container the haul would carry the stone to.
 	const EntityID container = world->createEntity();
-	ecs::setPosition(*world, container, storagePos);
+	ecs::setPosition(*world, container, ecs::playFramePoint(storagePos));
 	world->addComponent<Inventory>(container, Inventory::createForStorage());
 	GoalTask haul;
 	haul.type = GoalType::Haul;
@@ -1767,7 +1768,7 @@ TEST_F(ActionSystemGoalTest, LooseFetchPicksUpWhenSourceOverlapsStation) {
 	const glm::vec2 stationPos{1.3F, 1.0F};
 
 	const EntityID station = world->createEntity();
-	ecs::setPosition(*world, station, stationPos);
+	ecs::setPosition(*world, station, ecs::playFramePoint(stationPos));
 	world->addComponent<WorkQueue>(station, WorkQueue{});
 	world->addComponent<Inventory>(station, Inventory::createForStorage());
 
@@ -1797,7 +1798,7 @@ TEST_F(ActionSystemGoalTest, LooseFetchPicksUpWhenSourceOverlapsStation) {
 		assets::AssetRegistry::Get().getCapabilityMask(
 			assets::AssetRegistry::Get().getDefNameId("SmallStone")));
 	auto pile = world->createEntity();
-	ecs::setPosition(*world, pile, sourcePos);
+	ecs::setPosition(*world, pile, ecs::playFramePoint(sourcePos));
 	world->addComponent<Appearance>(pile, Appearance{"SmallStone", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 
 	const uint32_t stoneId = assets::AssetRegistry::Get().getDefNameId("SmallStone");
@@ -1850,7 +1851,7 @@ TEST_F(ActionSystemGoalTest, CarryingAtSourceRedirectsToDepositInsteadOfDeadlock
 
 	// A storage container: an Inventory store with NO WorkQueue (a plain container, not a station).
 	const EntityID container = world->createEntity();
-	ecs::setPosition(*world, container, containerPos);
+	ecs::setPosition(*world, container, ecs::playFramePoint(containerPos));
 	world->addComponent<Inventory>(container, Inventory::createForStorage());
 
 	// An ordinary storage Haul goal (StorageGoalSystem) wanting Wood in the storage container.
@@ -1873,7 +1874,7 @@ TEST_F(ActionSystemGoalTest, CarryingAtSourceRedirectsToDepositInsteadOfDeadlock
 
 	// A loose Wood pile entity at the source (so a naive pickup path would 'see' a source).
 	auto pile = world->createEntity();
-	ecs::setPosition(*world, pile, sourcePos);
+	ecs::setPosition(*world, pile, ecs::playFramePoint(sourcePos));
 	world->addComponent<Appearance>(pile, Appearance{"Wood", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 
 	// The pile haul's chain started at its pickup leg, the source where he stands, for ten of the wood.
@@ -1911,7 +1912,7 @@ TEST_F(ActionSystemGoalTest, CarryingAtSourceRedirectsToDepositInsteadOfDeadlock
 	EXPECT_FLOAT_EQ(playFrameMeters(movement->target).y, containerPos.y);
 
 	// --- Drive it home: arrive at the storage container, the carried wood deposits, the storage container fills. ---
-	ecs::setPosition(*world, colonist, containerPos);
+	ecs::setPosition(*world, colonist, ecs::playFramePoint(containerPos));
 	task->state = TaskState::Arrived;
 
 	world->update(0.1F); // start Deposit
@@ -1931,7 +1932,7 @@ TEST_F(ActionSystemGoalTest, CarryingAtSourceRedirectsToDepositInsteadOfDeadlock
 }
 
 // End-to-end placing: a crate the player has placed (its targetPosition set) gets a goal from BuildGoalSystem, then the
-// placing chain lifts and installs it -- the Packaged component is removed and the entity's Position ends at the target.
+// placing chain lifts and installs it -- the Packaged component is removed and the entity's Location ends at the target.
 TEST_F(ActionSystemGoalTest, PlacePackagedInstallsAtTargetAndUnpackages) {
 	auto& registry = GoalTaskRegistry::Get();
 	world->registerSystem<BuildGoalSystem>(); // raises the PlacePackaged goal from the Packaged entity
@@ -1940,7 +1941,7 @@ TEST_F(ActionSystemGoalTest, PlacePackagedInstallsAtTargetAndUnpackages) {
 	const glm::vec2 sourcePos{2.0F, 2.0F};
 	const glm::vec2 targetPos{3.0F, 2.0F};
 	EntityID		container = world->createEntity();
-	ecs::setPosition(*world, container, sourcePos);
+	ecs::setPosition(*world, container, ecs::playFramePoint(sourcePos));
 	world->addComponent<Appearance>(container, Appearance{"StorageBox", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 	world->addComponent<Rotation>(container, Rotation{0.0F});
 	// The turn the player gave it at its target (rotatable-placed-items 14.1) is the turn it is installed at.
@@ -1977,7 +1978,7 @@ TEST_F(ActionSystemGoalTest, PlacePackagedInstallsAtTargetAndUnpackages) {
 	world->getComponent<ecs::Packaged>(container)->targetRotation = 2.5F;
 
 	// --- Arrive at the target and install ---
-	ecs::setPosition(*world, colonist, targetPos);
+	ecs::setPosition(*world, colonist, ecs::playFramePoint(targetPos));
 	task->state = TaskState::Arrived;
 	task->targetPosition = ecs::playFramePoint(targetPos);
 	world->getComponent<Action>(colonist)->clear();
@@ -1987,10 +1988,10 @@ TEST_F(ActionSystemGoalTest, PlacePackagedInstallsAtTargetAndUnpackages) {
 
 	// Installed: the Packaged component is gone and the entity sits at the target.
 	EXPECT_EQ(world->getComponent<ecs::Packaged>(container), nullptr) << "install must remove the Packaged component";
-	const auto* containerPos = world->getComponent<Position>(container);
+	const auto* containerPos = world->getComponent<Location>(container);
 	ASSERT_NE(containerPos, nullptr);
-	EXPECT_FLOAT_EQ(containerPos->value.x, targetPos.x) << "the storage container must end at its install target";
-	EXPECT_FLOAT_EQ(containerPos->value.y, targetPos.y);
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(containerPos->point).x, targetPos.x) << "the storage container must end at its install target";
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(containerPos->point).y, targetPos.y);
 	EXPECT_EQ(world->getComponent<Rotation>(container)->radians, kTargetTurn) << "installed at the turn taken with its position";
 	EXPECT_FALSE(inventory->carryingPackagedEntity.has_value()) << "the carried storage container leaves the hands on install";
 	EXPECT_FALSE(inventory->leftHand.has_value());
@@ -2005,7 +2006,7 @@ TEST_F(ActionSystemGoalTest, PlacePackagedWithoutPickupKeepsHeldTool) {
 
 	const glm::vec2 targetPos{3.0F, 2.0F};
 	EntityID		container = world->createEntity();
-	ecs::setPosition(*world, container, targetPos);
+	ecs::setPosition(*world, container, ecs::playFramePoint(targetPos));
 	world->addComponent<Appearance>(container, Appearance{"StorageBox", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 	ecs::Packaged packaged;
 	packaged.targetPosition = targetPos;
@@ -2037,7 +2038,7 @@ TEST_F(ActionSystemGoalTest, PlacePackagedOfAnAlreadyPlacedStorageContainerLeave
 	const glm::vec2 containerPos{8.0F, 8.0F};
 	const glm::vec2 targetPos{3.0F, 2.0F};
 	EntityID		container = world->createEntity();
-	ecs::setPosition(*world, container, containerPos);
+	ecs::setPosition(*world, container, ecs::playFramePoint(containerPos));
 	world->addComponent<Appearance>(container, Appearance{"StorageBox", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 
 	auto  colonist = createColonist(targetPos);
@@ -2052,7 +2053,7 @@ TEST_F(ActionSystemGoalTest, PlacePackagedOfAnAlreadyPlacedStorageContainerLeave
 	world->update(0.1F);
 	world->update(2.0F);
 
-	EXPECT_EQ(world->getComponent<Position>(container)->value, containerPos) << "the storage container stays where it is";
+	EXPECT_EQ(ecs::playFrameMeters(world->getComponent<ecs::Location>(container)->point), containerPos) << "the storage container stays where it is";
 	EXPECT_FALSE(inventory->carryingPackagedEntity.has_value());
 	EXPECT_FALSE(inventory->leftHand.has_value());
 	EXPECT_FALSE(inventory->rightHand.has_value());
@@ -2070,7 +2071,7 @@ TEST_F(ActionSystemGoalTest, PickupPackagedOfAStorageContainerAlreadyCarriedTake
 	const glm::vec2 sourcePos{2.0F, 2.0F};
 	const glm::vec2 targetPos{3.0F, 2.0F};
 	EntityID		container = world->createEntity();
-	ecs::setPosition(*world, container, sourcePos);
+	ecs::setPosition(*world, container, ecs::playFramePoint(sourcePos));
 	world->addComponent<Appearance>(container, Appearance{"StorageBox", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 	ecs::Packaged packaged;
 	packaged.targetPosition = targetPos;
@@ -2148,7 +2149,7 @@ class FellingTest : public ::testing::Test {
 
 	EntityID createColonist(glm::vec2 position = {0.0F, 0.0F}) {
 		auto entity = world->createEntity();
-		ecs::setPosition(*world, entity, position);
+		ecs::setPosition(*world, entity, ecs::playFramePoint(position));
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
 		world->addComponent<MovementTarget>(entity, MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
@@ -2177,7 +2178,7 @@ class FellingTest : public ::testing::Test {
 		inventory->rightHand = ItemStack{"Wood", 14};
 
 		auto packaged = world->createEntity();
-		ecs::setPosition(*world, packaged, glm::vec2{1.0F, 1.0F});
+		ecs::setPosition(*world, packaged, ecs::playFramePoint(glm::vec2{1.0F, 1.0F}));
 		world->addComponent<Appearance>(packaged, Appearance{"Shelf", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 		world->addComponent<Packaged>(packaged, Packaged{glm::vec2{5.0F, 5.0F}, false});
 
@@ -2191,7 +2192,7 @@ class FellingTest : public ::testing::Test {
 	// A placed storage container at `position` taking RawMaterial, with `slots` slots.
 	EntityID createStorageContainer(glm::vec2 position, uint32_t slots) {
 		auto container = world->createEntity();
-		ecs::setPosition(*world, container, position);
+		ecs::setPosition(*world, container, ecs::playFramePoint(position));
 		Inventory store;
 		store.maxCapacity = slots;
 		world->addComponent<Inventory>(container, std::move(store));
@@ -2524,7 +2525,7 @@ class LoosePileHaulTest : public ::testing::Test {
 
 	EntityID createColonist(glm::vec2 position = {0.0F, 0.0F}) {
 		auto entity = world->createEntity();
-		ecs::setPosition(*world, entity, position);
+		ecs::setPosition(*world, entity, ecs::playFramePoint(position));
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
 		world->addComponent<MovementTarget>(entity, MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
@@ -2540,7 +2541,7 @@ class LoosePileHaulTest : public ::testing::Test {
 	ChainRun startPileHaul(EntityID colonist, glm::vec2 pilePos, uint32_t quantity, glm::vec2 containerAt) {
 		const uint32_t woodId = assets::AssetRegistry::Get().getDefNameId("Wood");
 		const EntityID container = world->createEntity();
-		ecs::setPosition(*world, container, containerAt);
+		ecs::setPosition(*world, container, ecs::playFramePoint(containerAt));
 		world->addComponent<Inventory>(container, Inventory::createForStorage());
 		GoalTask haul;
 		haul.type = GoalType::Haul;
@@ -2562,7 +2563,7 @@ class LoosePileHaulTest : public ::testing::Test {
 	// ResourceStack, no Packaged (immediately haulable). Mirrors the drop-resource callback.
 	EntityID spawnPile(uint32_t count, glm::vec2 pos) {
 		auto entity = world->createEntity();
-		ecs::setPosition(*world, entity, pos);
+		ecs::setPosition(*world, entity, ecs::playFramePoint(pos));
 		world->addComponent<Appearance>(entity, Appearance{"Wood", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 		makeLoosePile(*world, entity, assets::AssetRegistry::Get().getDefNameId("Wood"), pos, count);
 		return entity;
@@ -2614,7 +2615,7 @@ TEST_F(LoosePileHaulTest, FullPackStillTakesATwoHandArmful) {
 	// Storage-container-to-storage-container pull leg: the Withdraw.
 	const glm::vec2 containerPos{1.0F, 1.0F};
 	const EntityID	container = world->createEntity();
-	ecs::setPosition(*world, container, containerPos);
+	ecs::setPosition(*world, container, ecs::playFramePoint(containerPos));
 	world->addComponent<Inventory>(container, Inventory::createForStorage());
 	world->getComponent<Inventory>(container)->addItem("Wood", 30);
 
@@ -2841,7 +2842,7 @@ class HandMaterialActionTest : public ::testing::Test {
 
 	EntityID createColonist(glm::vec2 position = {0.0F, 0.0F}) {
 		auto entity = world->createEntity();
-		ecs::setPosition(*world, entity, position);
+		ecs::setPosition(*world, entity, ecs::playFramePoint(position));
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
 		world->addComponent<MovementTarget>(entity, MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
@@ -3086,7 +3087,7 @@ TEST_F(HandMaterialActionTest, CraftConsumesWoodFromStationStoreAndProducesOutpu
 
 	// A crafting station holding 10 Wood in its store (hauled in during provisioning).
 	EntityID station = world->createEntity();
-	ecs::setPosition(*world, station, glm::vec2{0.0F, 0.0F});
+	ecs::setPosition(*world, station, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
 	WorkQueue queue;
 	queue.addJob("Recipe_Plank", 2);
 	world->addComponent<WorkQueue>(station, queue);
@@ -3145,7 +3146,7 @@ TEST_F(HandMaterialActionTest, CraftWhoseRecipeListsAnItemTwiceNeedsTheTotal) {
 	assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 
 	EntityID station = world->createEntity();
-	ecs::setPosition(*world, station, glm::vec2{0.0F, 0.0F});
+	ecs::setPosition(*world, station, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
 	WorkQueue queue;
 	queue.addJob("Recipe_Plank", 1);
 	world->addComponent<WorkQueue>(station, queue);
@@ -3184,7 +3185,7 @@ TEST_F(HandMaterialActionTest, CraftWhoseInputsLeftTheStationMakesNothing) {
 	assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 
 	EntityID station = world->createEntity();
-	ecs::setPosition(*world, station, glm::vec2{0.0F, 0.0F});
+	ecs::setPosition(*world, station, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
 	WorkQueue queue;
 	queue.addJob("Recipe_Plank", 1);
 	world->addComponent<WorkQueue>(station, queue);
@@ -3249,7 +3250,7 @@ TEST_F(HandMaterialActionTest, CraftFurnitureOutputLeavesHandsEmptyAndFiresSpawn
 
 	const glm::vec2 stationPos{3.0F, 7.0F};
 	EntityID station = world->createEntity();
-	ecs::setPosition(*world, station, stationPos);
+	ecs::setPosition(*world, station, ecs::playFramePoint(stationPos));
 	world->addComponent<WorkQueue>(station).addJob("StorageBox", 1);
 	auto stationInv = Inventory::createForStorage();
 	stationInv.addItem("Wood", 10);
@@ -3312,7 +3313,7 @@ TEST_F(HandMaterialActionTest, CraftToolOutputStillRoutesToColonistInventory) {
 	world->getSystem<ActionSystem>().setItemCraftedCallback([&](const std::string&, bool crated) { craftedCrated = crated; });
 
 	EntityID station = world->createEntity();
-	ecs::setPosition(*world, station, glm::vec2{0.0F, 0.0F});
+	ecs::setPosition(*world, station, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
 	world->addComponent<WorkQueue>(station).addJob("Recipe_AxePrimitive", 1);
 	auto stationInv = Inventory::createForStorage();
 	stationInv.addItem("Wood", 10);
@@ -3369,7 +3370,7 @@ class ActionSystemTimeTest : public ::testing::Test {
 
 	EntityID createColonist(glm::vec2 position = {0.0F, 0.0F}) {
 		auto entity = world->createEntity();
-		ecs::setPosition(*world, entity, position);
+		ecs::setPosition(*world, entity, ecs::playFramePoint(position));
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
 		world->addComponent<MovementTarget>(entity, MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
@@ -3538,7 +3539,7 @@ class ActionSystemHarvestTimeTest : public ::testing::Test {
 		auto& registry = assets::AssetRegistry::Get();
 
 		auto entity = world->createEntity();
-		ecs::setPosition(*world, entity, treePos);
+		ecs::setPosition(*world, entity, ecs::playFramePoint(treePos));
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
 		world->addComponent<MovementTarget>(entity, MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
@@ -3646,7 +3647,7 @@ class ActionSystemHarvestLocateTest : public ::testing::Test {
 		auto& registry = assets::AssetRegistry::Get();
 
 		auto entity = world->createEntity();
-		ecs::setPosition(*world, entity, standPos);
+		ecs::setPosition(*world, entity, ecs::playFramePoint(standPos));
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
 		world->addComponent<MovementTarget>(entity, MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
@@ -3887,7 +3888,7 @@ class ClearHarvestTest : public ::testing::Test {
 	EntityID addColonist(const char* sourceDefName) {
 		auto&	 assetRegistry = assets::AssetRegistry::Get();
 		EntityID entity = world->createEntity();
-		ecs::setPosition(*world, entity, bushPos + glm::vec2{1.0F, 0.0F});
+		ecs::setPosition(*world, entity, ecs::playFramePoint(bushPos + glm::vec2{1.0F, 0.0F}));
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
 		world->addComponent<MovementTarget>(entity, MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());

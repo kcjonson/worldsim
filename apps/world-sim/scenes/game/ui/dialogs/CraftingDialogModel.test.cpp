@@ -179,12 +179,12 @@ namespace world_sim {
 					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 				);
 				ecs::testing::wireChains(world, ecs::testing::shippedEntries(), chains);
-				ecs::setPosition(world, station, glm::vec2{0.0F, 0.0F});
+				ecs::setPosition(world, station, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
 				ecs::Inventory store = ecs::Inventory::createForStorage();
 				store.addItem(kWood, kWoodNeeded);
 				world.addComponent<ecs::Inventory>(station, std::move(store));
 				const ecs::EntityID crafter = world.createEntity();
-				ecs::setPosition(world, crafter, glm::vec2{0.0F, 0.0F});
+				ecs::setPosition(world, crafter, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
 				world.addComponent<ecs::NeedsComponent>(crafter, ecs::testing::shippedNeeds());
 				world.addComponent<ecs::Memory>(crafter);
 				world.addComponent<ecs::Inventory>(crafter, ecs::Inventory::createForColonist());

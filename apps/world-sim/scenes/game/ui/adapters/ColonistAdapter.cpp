@@ -15,6 +15,8 @@
 
 #include <string>
 #include <utility>
+#include <ecs/components/Location.h>
+#include <ecs/EntityPosition.h>
 
 namespace world_sim::adapters {
 
@@ -102,8 +104,8 @@ namespace world_sim::adapters {
 		// The colony's members; a human who left the colony is no colonist the player sees.
 		for (auto [entity, colonist, member, mood] : world.view<ecs::Colonist, ecs::ColonyMember, ecs::Mood>()) {
 			cedar::Vec2 position{0.0F, 0.0F};
-			if (const auto* pos = world.getComponent<ecs::Position>(entity)) {
-				position = {pos->value.x, pos->value.y};
+			if (const auto* pos = world.getComponent<ecs::Location>(entity)) {
+				position = {ecs::playFrameMeters(pos->point).x, ecs::playFrameMeters(pos->point).y};
 			}
 
 			ColonistActivity activity = getColonistActivity(world, entity);

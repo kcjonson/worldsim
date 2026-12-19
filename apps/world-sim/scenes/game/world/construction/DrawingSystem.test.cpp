@@ -1096,7 +1096,7 @@ TEST_F(DrawingFordTest, AWallAlongAnEdgeATrunkReachesOverIsPlaced) {
 	assets::AssetRegistry::Get().registerTestDefinition(tree);
 	const glm::vec2		trunkAt{16.1F, kCreekY - 8.0F};
 	const ecs::EntityID trunk = seen.world.createEntity();
-	ecs::setPosition(seen.world, trunk, trunkAt);
+	ecs::setPosition(seen.world, trunk, ecs::playFramePoint(trunkAt));
 	seen.world.addComponent<ecs::Appearance>(trunk, ecs::Appearance{kTrunk});
 	seen.world.update(0.016F);
 	navigation->finishPendingBuilds();
@@ -1130,7 +1130,7 @@ TEST_F(DrawingFordTest, AWallThroughAPlacedItemIsRefused) {
 	);
 	assets::AssetRegistry::Get().registerTestDefinition(item);
 	const ecs::EntityID crate = seen.world.createEntity();
-	ecs::setPosition(seen.world, crate, glm::vec2{5.0F, kCreekY - 13.0F});
+	ecs::setPosition(seen.world, crate, ecs::playFramePoint(glm::vec2{5.0F, kCreekY - 13.0F}));
 	seen.world.addComponent<ecs::Appearance>(crate, ecs::Appearance{kCrateItem});
 	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{.targetPosition = glm::vec2{10.0F, kCreekY - 8.0F}});
 	seen.world.update(0.016F);
@@ -1172,7 +1172,7 @@ TEST_F(DrawingFordTest, AnItemRemovedUnderAStillPointerNoLongerRefusesTheSegment
 	);
 	assets::AssetRegistry::Get().registerTestDefinition(item);
 	const ecs::EntityID crate = seen.world.createEntity();
-	ecs::setPosition(seen.world, crate, glm::vec2{5.0F, kCreekY - 13.0F});
+	ecs::setPosition(seen.world, crate, ecs::playFramePoint(glm::vec2{5.0F, kCreekY - 13.0F}));
 	seen.world.addComponent<ecs::Appearance>(crate, ecs::Appearance{kCrateItem});
 	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{.targetPosition = glm::vec2{10.0F, kCreekY - 8.0F}});
 	seen.world.update(0.016F);
@@ -2563,7 +2563,7 @@ namespace {
 			actions.setStructureDeconstructedCallback([this](ecs::EntityID entity) {
 				const float refundPercent = assets::ConstructionRegistry::Get().constraints().refundPercent;
 				for (const auto& [defName, quantity] : seen.world.getComponent<ecs::StructureBlueprint>(entity)->salvage(refundPercent)) {
-					drops.push_back({defName, quantity, seen.world.getComponent<ecs::Position>(entity)->value});
+					drops.push_back({defName, quantity, ecs::playFrameMeters(seen.world.getComponent<ecs::Location>(entity)->point)});
 				}
 				const auto* structure = seen.world.getComponent<ecs::Structure>(entity);
 				if (structure->kind == ecs::StructureKind::Wall) {
@@ -2573,10 +2573,10 @@ namespace {
 				}
 			});
 
-			const glm::vec2		at = seen.world.getComponent<ecs::Position>(structure)->value;
+			const glm::vec2		at = ecs::playFrameMeters(seen.world.getComponent<ecs::Location>(structure)->point);
 			const ecs::EntityID colonist = seen.world.createEntity();
 			seen.world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{.name = "Mara"});
-			ecs::setPosition(seen.world, colonist, at);
+			ecs::setPosition(seen.world, colonist, ecs::playFramePoint(at));
 			seen.world.addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
 			seen.world.addComponent<ecs::Memory>(colonist, ecs::Memory{});
 			seen.world.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist());
@@ -2990,7 +2990,7 @@ TEST_F(DrawingCutTest, ACutThatLeavesTheDeliveriesEnoughStartsTheBuildOnTheNextP
 	site.delivered = {{"Wood", requiredFor(48.0F)}};
 	ASSERT_FALSE(site.materialsComplete());
 	const ecs::EntityID pile = seen.world.createEntity();
-	ecs::setPosition(seen.world, pile, glm::vec2{2.0F, 6.0F});
+	ecs::setPosition(seen.world, pile, ecs::playFramePoint(glm::vec2{2.0F, 6.0F}));
 	seen.world.addComponent<ecs::ResourceStack>(pile, ecs::ResourceStack{5});
 	seen.world.addComponent<ecs::Appearance>(pile, ecs::Appearance{.defName = "Wood"});
 
@@ -3043,8 +3043,8 @@ TEST_F(DrawingCutTest, ACutWhileBuildingKeepsTheSitesGoalsAndMovesTheirSpots) {
 	for (const world::WorldPoint& spot : followed->builderSpots) {
 		EXPECT_TRUE(footprint.contains(spot)) << "spot (" << ecs::playFrameMeters(spot).x << ", " << ecs::playFrameMeters(spot).y << ") is off what is left";
 	}
-	const auto* position = seen.world.getComponent<ecs::Position>(siteEntity);
-	EXPECT_EQ(followed->destinationPosition, position->value);
+	const auto* position = seen.world.getComponent<ecs::Location>(siteEntity);
+	EXPECT_EQ(followed->destinationPosition, ecs::playFrameMeters(position->point));
 }
 
 // A cut hovered on a blueprint being built, which is built before the click: the click lands as a cut on

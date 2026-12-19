@@ -14,6 +14,7 @@
 #include <cedar/utils/Log.h>
 
 #include <algorithm>
+#include <ecs/EntityPosition.h>
 
 namespace ecs {
 

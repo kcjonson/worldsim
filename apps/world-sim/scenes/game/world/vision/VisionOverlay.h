@@ -4,7 +4,7 @@
 // polygons. Mirrors NavOverlay: plain class, same ctor pattern, setActive/isActive,
 // render(w, h) calling cedar::Primitives directly at kPixelsPerMeter.
 //
-// When active (V key) it draws for every entity with Position + Memory (sight-softening.md 5.2):
+// When active (V key) it draws for every entity with Location + Memory (sight-softening.md 5.2):
 //   - His sight shape as a faint cyan fan (z 62)
 //   - The forest shape of his sight where he stands in green, and on the polygon path the hard
 //     polygon the opaque bodies leave, cut to his sight, in cyan (z 64)

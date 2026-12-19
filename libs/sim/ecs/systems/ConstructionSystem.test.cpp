@@ -337,7 +337,7 @@ namespace {
 		/// A two-material foundation blueprint that is clear of blockers but has no materials yet.
 		EntityID createTwoMaterialFoundation(glm::vec2 pos = {5.0F, 7.0F}) {
 			auto entity = world->createEntity();
-			ecs::setPosition(*world, entity, pos);
+			ecs::setPosition(*world, entity, ecs::playFramePoint(pos));
 			world->addComponent<Structure>(entity, Structure{StructureKind::Foundation, /*graphId=*/0});
 			StructureBlueprint bp;
 			bp.phase = StructureBlueprint::BuildPhase::Clearing;
@@ -351,7 +351,7 @@ namespace {
 		/// (the bug case: 313 Wood with a 99 stack size).
 		EntityID createLargeWoodFoundation(uint32_t woodNeeded, glm::vec2 pos = {5.0F, 7.0F}) {
 			auto entity = world->createEntity();
-			ecs::setPosition(*world, entity, pos);
+			ecs::setPosition(*world, entity, ecs::playFramePoint(pos));
 			world->addComponent<Structure>(entity, Structure{StructureKind::Foundation, /*graphId=*/0});
 			StructureBlueprint bp;
 			bp.phase = StructureBlueprint::BuildPhase::Clearing;
@@ -365,7 +365,7 @@ namespace {
 		/// AwaitingMaterials (no clear phase), single-material manifest, graphId = openingId.
 		EntityID createOpeningBlueprint(uint64_t openingId, glm::vec2 pos = {5.0F, 7.0F}) {
 			auto entity = world->createEntity();
-			ecs::setPosition(*world, entity, pos);
+			ecs::setPosition(*world, entity, ecs::playFramePoint(pos));
 			world->addComponent<Structure>(entity, Structure{StructureKind::Opening, openingId});
 			StructureBlueprint bp;
 			bp.phase = StructureBlueprint::BuildPhase::AwaitingMaterials;
@@ -380,7 +380,7 @@ namespace {
 		/// Deconstruct goal goes Available immediately. kind selects the structural role.
 		EntityID createBuiltDemolishing(StructureKind kind, glm::vec2 pos = {5.0F, 7.0F}) {
 			auto entity = world->createEntity();
-			ecs::setPosition(*world, entity, pos);
+			ecs::setPosition(*world, entity, ecs::playFramePoint(pos));
 			world->addComponent<Structure>(entity, Structure{kind, /*graphId=*/0});
 			StructureBlueprint bp;
 			bp.phase = StructureBlueprint::BuildPhase::Complete;
@@ -488,7 +488,7 @@ TEST_F(ConstructionGoalEmissionTest, ResetBlueprintGoalsRebuildsTheTreeFromTheNe
 	EXPECT_EQ(registry.goalCount(GoalOwner::ConstructionGoalSystem), otherGoals) << "only the reset blueprint's goals go";
 
 	// The resize moved the site and dropped Stone from the manifest.
-	ecs::setPosition(*world, foundation, glm::vec2{12.0F, 3.0F});
+	ecs::setPosition(*world, foundation, ecs::playFramePoint(glm::vec2{12.0F, 3.0F}));
 	world->getComponent<StructureBlueprint>(foundation)->required = {{"Wood", 12}};
 	refresh();
 
@@ -528,7 +528,7 @@ TEST_F(ConstructionGoalEmissionTest, NoWorkDemolishingStructureIsRemovedImmediat
 	// work-deconstructed (the `<work>` guards refuse it). It must fire the deconstructed callback
 	// immediately and emit NO Deconstruct goal.
 	auto entity = world->createEntity();
-	ecs::setPosition(*world, entity, glm::vec2{1.0F, 2.0F});
+	ecs::setPosition(*world, entity, ecs::playFramePoint(glm::vec2{1.0F, 2.0F}));
 	world->addComponent<Structure>(entity, Structure{StructureKind::Foundation, /*graphId=*/0});
 	StructureBlueprint bp;
 	bp.phase = StructureBlueprint::BuildPhase::AwaitingMaterials;
@@ -821,7 +821,7 @@ namespace {
 
 		EntityID createOpeningBlueprint(uint64_t openingId, glm::vec2 pos = {1.0F, 1.0F}) {
 			auto entity = world->createEntity();
-			ecs::setPosition(*world, entity, pos);
+			ecs::setPosition(*world, entity, ecs::playFramePoint(pos));
 			world->addComponent<Structure>(entity, Structure{StructureKind::Opening, openingId});
 			StructureBlueprint bp;
 			bp.phase = StructureBlueprint::BuildPhase::AwaitingMaterials;
@@ -835,7 +835,7 @@ namespace {
 		/// topology node by graphId, so the cascade gate queries the live ConstructionWorld.
 		EntityID createBuiltDemolishing(StructureKind kind, uint64_t graphId, glm::vec2 pos = {1.0F, 1.0F}) {
 			auto entity = world->createEntity();
-			ecs::setPosition(*world, entity, pos);
+			ecs::setPosition(*world, entity, ecs::playFramePoint(pos));
 			world->addComponent<Structure>(entity, Structure{kind, graphId});
 			StructureBlueprint bp;
 			bp.phase = StructureBlueprint::BuildPhase::Complete;
@@ -992,7 +992,7 @@ TEST_F(OpeningHostGateTest, CancellingABlueprintWallCancelsItsOpeningBlueprintAn
 	topology.setOpeningEntity(opening, openingEntity);
 
 	auto wallEntity = world->createEntity();
-	ecs::setPosition(*world, wallEntity, glm::vec2{1.0F, 1.0F});
+	ecs::setPosition(*world, wallEntity, ecs::playFramePoint(glm::vec2{1.0F, 1.0F}));
 	world->addComponent<Structure>(wallEntity, Structure{StructureKind::Wall, hostSegment});
 	StructureBlueprint wallBlueprint;
 	wallBlueprint.phase = StructureBlueprint::BuildPhase::AwaitingMaterials;
@@ -1193,11 +1193,11 @@ TEST_F(OpeningHostGateTest, AFloorRemovalWaitsOnTheWallsOverItsPartThenClearsIt)
 		return at;
 	});
 	const EntityID pile = world->createEntity();
-	ecs::setPosition(*world, pile, glm::vec2{9.0F, 1.0F});
+	ecs::setPosition(*world, pile, ecs::playFramePoint(glm::vec2{9.0F, 1.0F}));
 	world->addComponent<Appearance>(pile, Appearance{"Wood", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 	makeLoosePile(*world, pile, assets::AssetRegistry::Get().getDefNameId("Wood"), {9.0F, 1.0F}, 3);
 	const EntityID crate = world->createEntity();
-	ecs::setPosition(*world, crate, glm::vec2{8.0F, 3.0F});
+	ecs::setPosition(*world, crate, ecs::playFramePoint(glm::vec2{8.0F, 3.0F}));
 	world->addComponent<Packaged>(crate, Packaged{});
 
 	auto& registry = GoalTaskRegistry::Get();
@@ -1267,7 +1267,7 @@ TEST(ConstructionSystemTests, AZeroWorkRemovalOrderCompletesHeadless) {
 	std::vector<EntityID> completed;
 	construction.setStructureDeconstructedCallback([&](EntityID entity) { completed.push_back(entity); });
 	const EntityID order = world.createEntity();
-	ecs::setPosition(world, order, glm::vec2{1.0F, 1.0F});
+	ecs::setPosition(world, order, ecs::playFramePoint(glm::vec2{1.0F, 1.0F}));
 	world.addComponent<Structure>(order, Structure{StructureKind::FloorRemoval, 1});
 	StructureBlueprint blueprint;
 	blueprint.phase = StructureBlueprint::BuildPhase::Complete;
@@ -1331,7 +1331,7 @@ namespace {
 		/// A blueprint of `kind` on topology node `graphId` whose Wood manifest is still due.
 		EntityID createBlueprint(StructureKind kind, uint64_t graphId) {
 			auto entity = world->createEntity();
-			ecs::setPosition(*world, entity, glm::vec2{2.0F, 2.5F});
+			ecs::setPosition(*world, entity, ecs::playFramePoint(glm::vec2{2.0F, 2.5F}));
 			world->addComponent<Structure>(entity, Structure{kind, graphId});
 			StructureBlueprint bp;
 			bp.phase = kind == StructureKind::Foundation ? StructureBlueprint::BuildPhase::Clearing
@@ -1448,7 +1448,7 @@ TEST_F(BuilderSpotEmissionTest, ACutWhileBuildingMovesTheSpotsOntoWhatIsLeft) {
 	const uint64_t goalId = goal->id;
 
 	ASSERT_EQ(topology.reshapeFoundation(foundationId, construction::test::points({{0, 0}, {4000, 0}, {4000, 2500}, {0, 2500}})), cw::CommitStatus::Ok);
-	ecs::setPosition(*world, blueprint, glm::vec2{2.0F, 1.25F});
+	ecs::setPosition(*world, blueprint, ecs::playFramePoint(glm::vec2{2.0F, 1.25F}));
 	construction->followReshapedFoundation(blueprint);
 
 	const auto* followed = registry.getGoalByDestination(blueprint);

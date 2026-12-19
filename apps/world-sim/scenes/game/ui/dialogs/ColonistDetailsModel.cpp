@@ -30,6 +30,8 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include <ecs/components/Location.h>
+#include <ecs/EntityPosition.h>
 
 namespace world_sim {
 
@@ -456,9 +458,9 @@ namespace world_sim {
 
 		// Get colonist position for distance calculations
 		glm::vec2	colonistPosition{0.0F, 0.0F};
-		const auto* position = world.getComponent<ecs::Position>(colonistId);
+		const auto* position = world.getComponent<ecs::Location>(colonistId);
 		if (position != nullptr) {
-			colonistPosition = position->value;
+			colonistPosition = ecs::playFrameMeters(position->point);
 		}
 
 		std::vector<adapters::GlobalTaskDisplayData> rows = adapters::getKnownTasks(world, claimIndex, colonistId, colonistPosition);

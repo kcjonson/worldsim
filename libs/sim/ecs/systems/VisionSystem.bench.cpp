@@ -49,6 +49,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include <ecs/components/Location.h>
 
 namespace {
 
@@ -202,7 +203,7 @@ namespace {
 				const float			side = index % 2 == 0 ? 1.0F : -1.0F;
 				const float			y = side * static_cast<float>((index + 1) / 2) * 2.0F;
 				const ecs::EntityID colonist = world.createEntity();
-				ecs::setPosition(world, colonist, glm::vec2{0.0F, y});
+				ecs::setPosition(world, colonist, ecs::playFramePoint(glm::vec2{0.0F, y}));
 				world.addComponent<ecs::MovementTarget>(colonist, ecs::MovementTarget{ecs::playFramePoint(glm::vec2{kStandEastM, y}), kWalkMps, true});
 				world.addComponent<ecs::Memory>(colonist, ecs::Memory{});
 				world.getComponent<ecs::Memory>(colonist)->owner = colonist;
@@ -243,7 +244,7 @@ namespace {
 			for (int pass = 0; pass <= kPasses && !takenUnknown && takenThisPass.empty(); ++pass) {
 				const float walked = kWalkMps * kPassSeconds * static_cast<float>(pass);
 				for (const ecs::EntityID colonist : colonists) {
-					ecs::setPosition(world, colonist, glm::vec2{walked, world.getComponent<ecs::Position>(colonist)->value.y});
+					ecs::setPosition(world, colonist, ecs::playFramePoint(glm::vec2{walked, ecs::playFrameMeters(world.getComponent<ecs::Location>(colonist)->point).y}));
 				}
 				while (nextHarvest < harvests.size() && harvests[nextHarvest].position.x <= walked + kHarvestAheadM) {
 					const Placed& taken = harvests[nextHarvest++];

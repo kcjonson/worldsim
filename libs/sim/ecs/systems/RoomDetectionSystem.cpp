@@ -14,6 +14,7 @@
 
 #include <cstddef>
 #include <limits>
+#include <ecs/components/Location.h>
 
 namespace ecs {
 
@@ -158,7 +159,7 @@ namespace ecs {
 					room->area = face.area;
 					room->boundingSegmentIds = face.boundingSegmentIds;
 				}
-				if (world->hasComponent<Position>(rec.entity)) {
+				if (world->hasComponent<Location>(rec.entity)) {
 					setPosition(*world, rec.entity, rec.rep);
 				}
 

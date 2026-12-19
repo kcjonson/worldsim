@@ -52,6 +52,7 @@
 #include <limits>
 #include <optional>
 #include <variant>
+#include <ecs/EntityPosition.h>
 
 namespace ecs {
 

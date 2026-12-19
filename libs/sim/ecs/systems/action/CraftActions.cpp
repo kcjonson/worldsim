@@ -19,6 +19,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <ecs/EntityPosition.h>
 
 namespace ecs {
 

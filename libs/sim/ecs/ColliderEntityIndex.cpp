@@ -13,6 +13,8 @@
 
 #include <algorithm>
 #include <utility>
+#include <ecs/components/Location.h>
+#include <ecs/EntityPosition.h>
 
 namespace ecs {
 
@@ -67,7 +69,8 @@ namespace ecs {
 		++pass;
 		std::map<EntityID, Entry> current;
 		std::map<EntityID, Entry> currentParts;
-		for (auto [entity, position, appearance] : world.view<Position, Appearance>()) {
+		for (auto [entity, positionLocation, appearance] : world.view<Location, Appearance>()) {
+			const glm::vec2 position = ecs::playFrameMeters(positionLocation.point);
 			// A mover is never an obstacle, and a packaged thing is not installed: it is carried or waits
 			// to be placed, and leaves the mesh until it is.
 			if (world.getComponent<AgentRadius>(entity) != nullptr || world.getComponent<Packaged>(entity) != nullptr) {
@@ -77,7 +80,7 @@ namespace ecs {
 			if (seen.parts) {
 				Entry item{.entity = entity};
 				item.placed.defName = appearance.defName;
-				item.placed.position = position.value;
+				item.placed.position = position;
 				if (const Rotation* rotation = world.getComponent<Rotation>(entity); rotation != nullptr) {
 					item.placed.rotation = rotation->radians;
 				}
@@ -90,7 +93,7 @@ namespace ecs {
 			if (def == nullptr || nav::placedObstacleColliders(*def, appearance.traits.ageClass).empty()) {
 				continue;
 			}
-			current.emplace(entity, Entry{.entity = entity, .placed = spawnedPlacement(world, entity, position.value, appearance)});
+			current.emplace(entity, Entry{.entity = entity, .placed = spawnedPlacement(world, entity, position, appearance)});
 		}
 
 		Changes changes;

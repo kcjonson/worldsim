@@ -56,6 +56,7 @@
 #include <cassert>
 #include <cstdlib>
 #include <limits>
+#include <ecs/EntityPosition.h>
 
 namespace ecs {
 

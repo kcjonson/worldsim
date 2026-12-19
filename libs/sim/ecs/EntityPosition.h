@@ -1,8 +1,7 @@
 #pragma once
 
-// The one way an entity's position is written (docs/technical/world-coordinates.md section 13, step 2).
-// Location is the truth; Position is its play-frame value, kept beside it for the readers that have not
-// moved to points yet.
+// The one way an entity's position is written (docs/technical/world-coordinates.md section 13, step 2), and the
+// play frame's conversions for the callers that have not left it.
 
 #include "EntityID.h"
 
@@ -12,7 +11,6 @@
 
 #include <glm/vec2.hpp>
 
-#include <optional>
 #include <vector>
 
 namespace ecs {
@@ -33,18 +31,7 @@ namespace ecs {
 		return static_cast<float>(world::distanceMeters(first, second));
 	}
 
-	// Sets the entity's Location and, in the same call, its Position to the Location's play-frame value, adding
-	// either one the entity lacks.
+	// Sets the entity's Location, adding it if the entity lacks one.
 	void setPosition(World& world, EntityID entity, world::WorldPoint point);
-	void setPosition(World& world, EntityID entity, glm::vec2 playFrame);
-
-	// The first entity whose Position is not its Location's play-frame value, or that holds one without the other.
-	[[nodiscard]] std::optional<EntityID> findPositionOffLocation(const World& world);
-
-#ifndef NDEBUG
-	// Run at the end of every tick in Debug builds: a position written past setPosition aborts the game. Not in
-	// RelWithDebInfo, which perf captures time: it visits every positioned entity, tens of microseconds a tick for a colony.
-	void checkPositionsFollowLocations(const World& world);
-#endif
 
 } // namespace ecs

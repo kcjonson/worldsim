@@ -1,6 +1,5 @@
 #pragma once
 
-#include "EntityPosition.h"
 #include "ISystem.h"
 #include "Registry.h"
 #include "View.h"
@@ -214,9 +213,6 @@ public:
         for (auto& system : systems) {
             system->endTick();
         }
-#ifndef NDEBUG
-        checkPositionsFollowLocations(*this);
-#endif
     }
 
     /// Get timing information from last update (for profiling)

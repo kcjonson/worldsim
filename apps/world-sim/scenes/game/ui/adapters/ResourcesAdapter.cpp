@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <unordered_map>
+#include <ecs/components/Location.h>
 
 namespace world_sim::adapters {
 
@@ -27,7 +28,7 @@ StorageResourcesData getStorageResources(ecs::World& world, const assets::AssetR
 	StorageResourcesData data;
 
 	std::unordered_map<std::string, uint32_t> totals;
-	for (auto [entity, storageConfig, pos, inventory] : world.view<ecs::StorageConfiguration, ecs::Position, ecs::Inventory>()) {
+	for (auto [entity, storageConfig, pos, inventory] : world.view<ecs::StorageConfiguration, ecs::Location, ecs::Inventory>()) {
 		(void)entity;
 		(void)storageConfig;
 		(void)pos;
