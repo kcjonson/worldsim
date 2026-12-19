@@ -4,6 +4,7 @@
 #include "../core/PagedVector.h"
 #include "../core/Period.h"
 #include "../core/Vec2i64.h"
+#include "BoxGrid.h"
 #include "MeshComponents.h"
 #include "NavMesh.h"
 
@@ -238,82 +239,6 @@ namespace geometry::nav {
 			PagedVector<std::int32_t>								sameHash; // the next id with this id's hash, -1 none
 			std::vector<std::int32_t>								freeIds;
 			IncrementalHashMap<std::uint64_t, std::int32_t, HashOf> byHash; // the first id with a hash
-		};
-
-		// Boxes by id, for point location and box queries: a grid per level, cell side
-		// kBaseCell << level, every level's cells in one open-addressed hash table. An id
-		// sits in the level whose cell is at least its box's larger side, in the up to
-		// four cells its box overlaps.
-		// With a period a box is held with its low x reduced, its high x that plus its width,
-		// and a query reads the copies of its box a period either side as well.
-		class BoxGrid {
-		  public:
-			static constexpr int		  kLevels	= 40;
-			static constexpr std::int64_t kBaseCell = 256;
-
-			std::int64_t period = 0;
-
-			void insert(std::int32_t id, const Vec2i64& lo, const Vec2i64& hi);
-			void erase(std::int32_t id, const Vec2i64& lo, const Vec2i64& hi);
-
-			// Visits every id whose box overlaps the box, the box given in `scale` times mesh
-			// space; an id in several cells the box overlaps is visited once per cell.
-			template <typename Visit> void forEachInBox(const Vec2i64& lo, const Vec2i64& hi, std::int64_t scale, Visit visit) const;
-
-			// forEachInBox at mesh scale, each id visited once, where forEachInBox first visits it.
-			template <typename Visit> void forEachInBoxOnce(const Vec2i64& lo, const Vec2i64& hi, Visit visit) const;
-
-			// Visits the ids whose box holds p (in `scale` times mesh space), finest level
-			// first, until `visit` returns true. Each comes up once.
-			template <typename Visit> void forEachAtPoint(const Vec2i64& p, std::int64_t scale, Visit visit) const;
-
-			template <typename Visit> void forEachEntry(Visit visit) const;
-
-		  private:
-			// A cell by level and full cell coordinates: no packing, so no coordinate the
-			// mesh can hold aliases another cell.
-			struct CellKey {
-				std::int64_t x	   = 0;
-				std::int64_t y	   = 0;
-				std::int32_t level = -1;
-				bool		 operator==(const CellKey&) const = default;
-			};
-			// The box rides along so a query rejects an entry without touching its owner.
-			struct Entry {
-				std::int32_t id = -1;
-				Vec2i64		 lo;
-				Vec2i64		 hi;
-			};
-			struct Cell {
-				CellKey			   key;
-				std::vector<Entry> entries;
-				std::int32_t	   levelSlot = -1; // position in levelCells
-			};
-
-			static int levelFor(const Vec2i64& lo, const Vec2i64& hi);
-			// The box with its low x reduced, as the grid holds it.
-			void held(Vec2i64& lo, Vec2i64& hi) const;
-			template <typename Visit>
-			void forEachInBoxPlane(const Vec2i64& lo, const Vec2i64& hi, std::int64_t scale, Visit& visit) const;
-			template <typename Visit>
-			void forEachInBoxOncePlane(const Vec2i64& lo, const Vec2i64& hi, Visit& visit) const;
-			template <typename Visit>
-			bool		 forEachAtPointPlane(const Vec2i64& p, std::int64_t scale, int level, Visit& visit) const;
-			std::int32_t find(const CellKey& key) const;
-			std::int32_t findOrAdd(const CellKey& key);
-			void				 dropCell(std::int32_t cell, int level);
-
-			struct CellHash {
-				std::uint64_t operator()(const CellKey& key) const;
-			};
-			IncrementalHashMap<CellKey, std::int32_t, CellHash> table; // cell by key
-			PagedVector<Cell>								   cells;
-			std::vector<std::int32_t>					   freeCells;
-			std::array<PagedVector<std::int32_t>, kLevels> levelCells;
-			std::uint64_t								   levelMask = 0; // levels holding any id
-			// With a period, the largest high x any box has been held at: a query copy past it,
-			// or wholly below zero, meets nothing and is not read. Never lowered by an erase.
-			std::int64_t heldHigh = 0;
 		};
 
 		struct VertexHash {

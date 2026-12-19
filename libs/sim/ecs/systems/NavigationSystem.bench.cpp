@@ -1298,17 +1298,17 @@ namespace {
 	NAV_BENCH_MAP(RVertexMap, geometry::IncrementalHashMap<geometry::Vec2i64, std::uint32_t, PM::VertexHash>)
 	template struct Rob<&PM::vertexAt, RVertexMap>;
 
-	NAV_BENCH_MAP(RGridMap, geometry::IncrementalHashMap<PM::BoxGrid::CellKey, std::int32_t, PM::BoxGrid::CellHash>)
-	template struct Rob<&PM::BoxGrid::table, RGridMap>;
+	NAV_BENCH_MAP(RGridMap, geometry::IncrementalHashMap<geometry::nav::BoxGrid::CellKey, std::int32_t, geometry::nav::BoxGrid::CellHash>)
+	template struct Rob<&geometry::nav::BoxGrid::table, RGridMap>;
 	NAV_BENCH_TAG(RGridCells, out.paged(v); for (std::size_t i = 0; i < v.size(); ++i) {
 		out.vec(v[i].entries);
 		out.count += static_cast<double>(v[i].entries.size());
 	})
-	template struct Rob<&PM::BoxGrid::cells, RGridCells>;
+	template struct Rob<&geometry::nav::BoxGrid::cells, RGridCells>;
 	NAV_BENCH_LEAF(RGridFreeCells)
-	template struct Rob<&PM::BoxGrid::freeCells, RGridFreeCells>;
+	template struct Rob<&geometry::nav::BoxGrid::freeCells, RGridFreeCells>;
 	NAV_BENCH_LEAF(RGridLevelCells)
-	template struct Rob<&PM::BoxGrid::levelCells, RGridLevelCells>;
+	template struct Rob<&geometry::nav::BoxGrid::levelCells, RGridLevelCells>;
 	// The grid's bytes; count is its entries.
 	NAV_BENCH_TAG(RBoxGrid, RGridMap::hook(&v, out); RGridCells::hook(&v, out); RGridFreeCells::hook(&v, out); RGridLevelCells::hook(&v, out))
 	NAV_BENCH_TAG(RGrid, RBoxGrid::visit(v, out))
