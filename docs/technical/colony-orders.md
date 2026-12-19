@@ -72,6 +72,8 @@ Removing a mark ends its goal; a colonist whose task's root goal ends drops it t
 
 **Generic badge**: `world/orders/MarkMarkers`, the `BlockedMarkers` pattern: screen-constant Primitives badges drawn after the entities, positioned above the thing's top (the silhouette's highest point), following an animal's interpolated position. Icon and colour come from the kind. Dimmed for a waiting mark. Hover text comes from the goal's blocked reason.
 
+**Clearing badges**: `MarkMarkers` also draws a badge for every outstanding blocker of a `clear` goal (the `blocker` query's source set in clearing.xml), with the kind taken from the blocker's harvestable `order`. Their hover names the goal's owner (`Clearing for Foundation 2`). A thing that is both marked and a blocker draws one badge. When the clear's harvest takes a blocker, it completes any mark on it, the same way a goal cut does. Groundcover blockers get no badge. The asset-drawn mark swap applies to blockers too, so the template-key change has to key off "has a badge" rather than off the registry alone.
+
 **Asset's own mark**:
 
 - **SVG**: a group whose id is `mark-<kind>` is cut out of the normal tessellation and added in the marked one. The parser records which kinds a def has.
@@ -90,5 +92,5 @@ Removing a mark ends its goal; a colonist whose task's root goal ends drops it t
 ## Testing
 
 - Unit: mark registry lifecycle (mark, replace, removal drops it), ranking (a marked tree beats an unmarked one for a wood goal at any distance; mark bonus versus a build at equal and unequal distance), forbid removes marked work for that colonist, cancel ends the task, hunt kills and spawns a carcass.
-- Scenario `docs/testing/scenarios/36-colony-orders.md`: chop a single tree from the panel; drag-chop a grove and see badges; Ctrl-drag unmarks half; Cancel tool clears a mark; a storage container calling for wood takes marked trees first; the asset-drawn sign shows up close and the badge far out; mine a rock; harvest a bush; hunt an animal and see the carcass hauled.
+- Scenario `docs/testing/scenarios/36-colony-orders.md`: draw a foundation over trees and see their badges clear as they fall; chop a single tree from the panel; drag-chop a grove and see badges; Ctrl-drag unmarks half; Cancel tool clears a mark; a storage container calling for wood takes marked trees first; the asset-drawn sign shows up close and the badge far out; mine a rock; harvest a bush; hunt an animal and see the carcass hauled.
 - Perf: the bulk-mark rebake, as above. Everything else is a few badges a frame.

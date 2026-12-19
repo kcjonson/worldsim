@@ -96,9 +96,17 @@ Hunting is new, so this spec brings its basic form:
 - Who does a particular mark: marks name no colonist. A direct order to one colonist is the player order.
 - Hunting danger, fleeing, weapons, and butchering.
 
-## Open questions
+## Area clearing shows the same badges
 
-- Should area clearing's per-thing jobs (a foundation's footprint, a field) show the same markers? They're the same work on the same rows; showing them would tell the player what the clear is waiting on. Recommended, but outside this epic unless Kevin wants it here.
+A region being cleared ([Area clearing](./area-clearing.md): a foundation's footprint, a field, a dumping zone, a path) shows the badge on every thing its clear is still waiting on: the axe on each tree, the pick on each rock, the hand on each plant to be harvested before it's pulled. It's the same work on the same rows, so it looks the same, and the player sees at a glance what the build is held up by.
+
+These badges aren't marks. They belong to the region:
+
+- Hovering one says what it's for: `Clearing for Foundation 2`.
+- The order tools and Cancel don't touch them; the player changes the clear by changing or removing the region.
+- An asset that draws its own mark draws it here too, under the same zoom rule.
+- A thing that is both marked and inside a clear shows one badge; the work is done once, and both are satisfied.
+- Groundcover that a clear bares (grass) gets no badge.
 
 ## Related documents
 

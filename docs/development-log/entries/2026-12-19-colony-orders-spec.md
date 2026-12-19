@@ -15,6 +15,7 @@ Specced marking particular trees, plants, rocks, and animals for the colony to c
   - The generic marker is a screen-constant icon badge. An asset may draw its own mark: a `mark-<kind>` group in the SVG, or a `mark` global in Lua. Up close the asset's own mark replaces the badge, and far out the badge returns.
   - A harvest mark clears once the plant is picked.
   - Basic hunting is in scope: the first wild animal, a hunt action, and a carcass. Butchering is left out.
+  - Area clearing shows the same badges on what it still has to clear. They belong to the region, so the order tools never touch them.
 - Decisions made in writing the spec:
   - The mark bonus is a score term rather than a rung of its own, so the priorities table can still trade marks against builds.
   - The harvestable capability names its order kind, which is also how a harvest finds its priority row.
