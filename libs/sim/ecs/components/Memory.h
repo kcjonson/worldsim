@@ -197,7 +197,7 @@ namespace ecs {
 
 		static constexpr uint32_t kLruNull = 0xFFFFFFFFU;
 		struct LruNode {
-			PlaceKey key = 0;
+			PlaceKey key;
 			uint32_t prev = kLruNull;
 			uint32_t next = kLruNull;
 		};

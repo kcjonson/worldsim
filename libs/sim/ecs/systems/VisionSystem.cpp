@@ -697,7 +697,7 @@ namespace ecs {
 
 				// Existence check: is a PlacedEntity of the same defName still in the
 				// index near the remembered position? Query a tiny radius (the position
-				// is the entity's own, quantized only by memory's 0.1m hash grid), then
+				// is the entity's own, quantized only by memory's 0.1 m cell), then
 				// match by defName.
 				const std::string& defName = registry.getDefName(known.defNameId);
 				if (defName.empty()) {

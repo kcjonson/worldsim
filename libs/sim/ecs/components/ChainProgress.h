@@ -4,7 +4,9 @@
 // began, and what its takes lifted. Engine state, so the UI can show it; nothing of it survives Task::clear(), so an
 // interrupted chain never resumes from its step. See /docs/technical/queries-and-chains.md (Chains, The runner).
 
+#include "../ClaimTarget.h"
 #include "../EntityID.h"
+#include "../PlaceKey.h"
 #include "Needs.h"
 
 #include <assets/Entries.h>
@@ -22,7 +24,9 @@ namespace ecs {
 	struct ChainTarget {
 		enum class Kind : uint8_t { None, Thing, StorageContainer, Mover, Place, Entity };
 		Kind kind = Kind::None;
-		/// A thing's memory key, a storage container's world key; 0 otherwise.
+		/// A thing's place key as Memory files it, a storage container's too; empty otherwise.
+		PlaceKey place;
+		/// A spot's index, an `around` point's draw index, a mover's or a destination's entity id (QueryCandidate::key).
 		uint64_t key = 0;
 		/// A storage container, a creature, or an entity target; kInvalidEntity for a thing or a place.
 		EntityID entity = kInvalidEntity;
@@ -35,14 +39,22 @@ namespace ecs {
 		/// The claim a step naming one takes on it (QueryCandidate's claim): use for a thing taken whole, source quantity
 		/// for a pile or a storage container with the units it takes.
 		assets::ClaimKind claimKind = assets::ClaimKind::Use;
-		/// The claim's key space (ecs::TargetKind) and key.
-		uint8_t	 claimSpace = 0;
-		uint64_t claimKey = 0;
-		uint32_t claimQuantity = 0;
+		/// What the claim is on, when the query named it; empty for the target itself (claimedTarget()).
+		ClaimTarget claimTarget;
+		uint32_t	claimQuantity = 0;
 		/// A placement's turn (ecs::Rotation's meaning), taken with its position; unset keeps the thing's own.
 		std::optional<float> turn;
 
 		[[nodiscard]] bool resolved() const { return kind != Kind::None; }
+
+		/// What a use or source claim on it is on: the query's claim target, else a thing by its place key and anything
+		/// else by its entity.
+		[[nodiscard]] ClaimTarget claimedTarget() const {
+			if (!claimTarget.empty()) {
+				return claimTarget;
+			}
+			return kind == Kind::Thing ? ClaimTarget::worldKey(place) : ClaimTarget::entity(entity);
+		}
 	};
 
 	/// One chain being run: the outermost is the task's chain, each `run` or unmet `have` adds the chain it runs.

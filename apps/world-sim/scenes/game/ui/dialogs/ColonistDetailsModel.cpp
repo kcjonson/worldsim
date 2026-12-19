@@ -381,7 +381,7 @@ namespace world_sim {
 			constexpr size_t kMaxDisplayedEntities = 100;
 			size_t			 displayed = 0;
 
-			for (uint64_t key : entityKeys) {
+			for (const ecs::PlaceKey& key : entityKeys) {
 				if (displayed >= kMaxDisplayedEntities) {
 					break;
 				}

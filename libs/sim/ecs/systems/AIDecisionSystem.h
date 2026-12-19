@@ -299,6 +299,16 @@ namespace test {
 class AIDecisionSystemTest;
 }
 
+	/// A refused chain's first target (AIDecisionSystem::chainRefusals): a thing by its place key, a storage container by its
+	/// place key and item, a creature or an entity by its id, a builder spot by its index, any other place by its own place key.
+	struct RefusedTarget {
+		PlaceKey place;
+		uint64_t id = 0;
+		uint32_t item = 0;
+
+		bool operator==(const RefusedTarget&) const = default;
+	};
+
 class AIDecisionSystem : public ISystem {
 	// Tests drive the private chain-interruption handler directly to assert the real
 	// belt -> backpack -> drop ordering, not a stand-in for it.
@@ -1025,7 +1035,11 @@ private:
 	/// on `offer` a definition gated for want of room (ChainOffer::carryGated, ChainOffer::containerGated).
 	[[nodiscard]] queries::QueryResult askChainQuery(
 		const ChainDecision& decision, ChainOffer& offer, const EvaluatedOption& option, assets::EntryHandle<assets::QueryEntry> query,
-		uint8_t kinds, std::size_t alternates, std::optional<uint64_t> keep, std::optional<uint16_t> keepSpot, std::optional<float> mealShortfall
+			uint8_t									kinds,
+			std::size_t								alternates,
+			std::optional<PlaceKey>					keep,
+			std::optional<uint16_t>					keepSpot,
+			std::optional<float>					mealShortfall
 	);
 
 	/// Where a route to `target` ends for the deciding creature, none under a verdict or with no known way.
@@ -1141,7 +1155,7 @@ private:
 		uint32_t		  chain = 0;
 		uint64_t		  goalId = 0;
 		ChainTarget::Kind kind = ChainTarget::Kind::None;
-		uint64_t		  target = 0;
+			RefusedTarget	  target;
 		uint64_t		  until = 0;
 	};
 	std::vector<ChainRefusal> chainRefusals;

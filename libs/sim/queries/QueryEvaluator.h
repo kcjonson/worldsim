@@ -59,7 +59,7 @@ namespace queries {
 	/// A storage container the colony knows and one item it holds: each pair is a candidate of a `<from container>` row.
 	struct KnownStorageContainer {
 		ecs::EntityID storageContainer = ecs::kInvalidEntity;
-		ecs::PlaceKey	  key = 0; // the storage container's place key, as Memory files it
+		ecs::PlaceKey	  key; // the storage container's place key, as Memory files it
 		world::WorldPoint position;
 		uint32_t	  item = 0;
 		uint32_t	  quantity = 0;
@@ -204,7 +204,7 @@ namespace queries {
 		/// The memory key (or storage container key) of the target the creature is heading for: asked first, among the rows that
 		/// are not fallback rows, and taken alone when it still survives in the upper prefer class, or in the
 		/// lower class when nothing of the upper class survives.
-		std::optional<uint64_t> keepKey;
+		std::optional<ecs::PlaceKey> keepKey;
 		/// With a margin, a kept remembered thing is not taken alone: it is asked first with the score of this many metres of
 		/// distance added, and the walk goes on, so another wins only by beating it by more than that.
 		float keepMarginMeters = 0.0F;
@@ -270,8 +270,10 @@ namespace queries {
 		bool blocker = false;
 		/// 0 when every prefer row keeps it, 1 when one would exclude it.
 		uint8_t preferClass = 0;
-		/// A thing's memory key, a storage container's world key, a mover's entity id, an `around` point's draw
-		/// index, a spot's index.
+		/// A thing's place key as Memory files it, a storage container's too; empty for the other kinds.
+		ecs::PlaceKey place;
+		/// A mover's or a destination's entity id, an `around` point's draw index, a spot's index; 0 for a thing or a
+		/// storage container.
 		uint64_t	  key = 0;
 		uint32_t	  defNameId = 0;
 		/// What it is a source of: a pile's or a storage container's item, a harvestable's yield.
@@ -533,7 +535,7 @@ namespace queries {
 
 		struct ThingStep {
 			float		   distanceSquared = 0.0F;
-			ecs::PlaceKey  key = 0;
+			ecs::PlaceKey key;
 			glm::vec2	   offset{0.0F, 0.0F}; // from the creature
 			uint32_t	   defNameId = 0;
 		};
@@ -541,7 +543,7 @@ namespace queries {
 		/// What one seed offers the evaluation next: its next thing (`ordered`), or the nearest its next cell can hold.
 		struct SeedStep {
 			float		  distanceSquared = 0.0F;
-			ecs::PlaceKey key = 0;
+			ecs::PlaceKey key;
 			glm::vec2	  offset{0.0F, 0.0F}; // a thing's, from the creature
 			uint32_t	  definition = 0;
 			uint32_t	  seed = 0;

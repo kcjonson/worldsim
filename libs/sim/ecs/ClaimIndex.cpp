@@ -21,6 +21,10 @@ namespace ecs {
 			return value ^ (value >> 31);
 		}
 
+		uint64_t mixTarget(const ClaimTarget& target) {
+			return target.kind == TargetKind::WorldKey ? std::hash<PlaceKey>{}(target.place) : mix(target.id);
+		}
+
 		uint8_t tierOf(const Task& task) {
 			return task.rankedTier(assets::PriorityConfig::Get().decisionRungs().idle);
 		}
@@ -29,7 +33,7 @@ namespace ecs {
 	uint64_t ClaimIndex::fingerprintOf(const Entry& entry) {
 		const Claim&	   claim = entry.claim;
 		const ClaimHolder& holder = entry.holder;
-		uint64_t		   value = mix(claim.target());
+		uint64_t		   value = mixTarget(claim.target());
 		value = mix(value ^ ((uint64_t{claim.itemDefNameId()} << 32) | claim.quantity()));
 		value =
 			mix(value ^ ((uint64_t{claim.slotIndex()} << 24) | (uint64_t{static_cast<uint8_t>(claim.kind())} << 16) |
@@ -41,8 +45,10 @@ namespace ecs {
 	}
 
 	uint64_t ClaimIndex::bucketOf(const Key& key) {
-		return mix(key.target ^ mix((uint64_t{key.sub} << 16) | (uint64_t{static_cast<uint8_t>(key.tag)} << 8) |
-									static_cast<uint8_t>(key.targetKind)));
+		return mix(
+			mixTarget(key.target) ^
+			mix((uint64_t{key.sub} << 16) | (uint64_t{static_cast<uint8_t>(key.tag)} << 8) | static_cast<uint8_t>(key.target.kind))
+		);
 	}
 
 	bool outranks(const ClaimHolder& a, const ClaimHolder& b) {
@@ -95,7 +101,7 @@ namespace ecs {
 		if (instanceId == 0) {
 			return;
 		}
-		for (uint32_t index = find(keyOf(KeyTag::Instance, TargetKind::Entity, instanceId, 0)); index != kNone;
+		for (uint32_t index = find(keyOf(KeyTag::Instance, ClaimTarget::entity(instanceId), 0)); index != kNone;
 			 index = entries[index].nextOfInstance) {
 			if (!entries[index].retired) {
 				entries[index].retired = true;
@@ -128,7 +134,7 @@ namespace ecs {
 			uint32_t cargo = 0;
 			for (const Claim& root : task.claims) {
 				if (root.kind() == ClaimKind::InFlight && root.itemDefNameId() == claim.itemDefNameId()) {
-					cargo = cargoOnClaims(task.claims, root.target(), claim.itemDefNameId());
+					cargo = cargoOnClaims(task.claims, root.target().id, claim.itemDefNameId());
 					break;
 				}
 			}
@@ -163,18 +169,18 @@ namespace ecs {
 	ClaimIndex::Key ClaimIndex::keyFor(const Claim& claim) {
 		switch (claim.kind()) {
 			case ClaimKind::Use:
-				return keyOf(KeyTag::Use, claim.targetKind(), claim.target(), 0);
+				return keyOf(KeyTag::Use, claim.target(), 0);
 			case ClaimKind::SourceQuantity:
-				return keyOf(KeyTag::Source, claim.targetKind(), claim.target(), claim.itemDefNameId());
+				return keyOf(KeyTag::Source, claim.target(), claim.itemDefNameId());
 			case ClaimKind::Slot:
 				// Every slot of a target shares one key, so the unnumbered slot sees the numbered ones.
-				return keyOf(KeyTag::Slot, claim.targetKind(), claim.target(), 0);
+				return keyOf(KeyTag::Slot, claim.target(), 0);
 			case ClaimKind::InFlight:
-				return keyOf(KeyTag::InFlight, claim.targetKind(), claim.target(), claim.itemDefNameId());
+				return keyOf(KeyTag::InFlight, claim.target(), claim.itemDefNameId());
 			case ClaimKind::Inbound:
-				return keyOf(KeyTag::InboundItem, claim.targetKind(), claim.target(), claim.itemDefNameId());
+				return keyOf(KeyTag::InboundItem, claim.target(), claim.itemDefNameId());
 		}
-		return keyOf(KeyTag::Use, claim.targetKind(), claim.target(), 0);
+		return keyOf(KeyTag::Use, claim.target(), 0);
 	}
 
 	void ClaimIndex::add(const Claim& claim, const ClaimHolder& holder) {
@@ -184,7 +190,7 @@ namespace ecs {
 
 		// Each findOrInsert may grow the table, so no bucket reference outlives the next insert.
 		if (holder.instanceId != 0) {
-			uint32_t& instanceHead = findOrInsert(keyOf(KeyTag::Instance, TargetKind::Entity, holder.instanceId, 0));
+			uint32_t& instanceHead = findOrInsert(keyOf(KeyTag::Instance, ClaimTarget::entity(holder.instanceId), 0));
 			entries[entryIndex].nextOfInstance = instanceHead;
 			instanceHead = entryIndex;
 		}
@@ -194,7 +200,7 @@ namespace ecs {
 			uint32_t groupIndex = find(key);
 			if (groupIndex == kNone) {
 				groupIndex = static_cast<uint32_t>(groups.size());
-				uint32_t& firstGroup = findOrInsert(keyOf(KeyTag::InboundDestination, claim.targetKind(), claim.target(), 0));
+				uint32_t& firstGroup = findOrInsert(keyOf(KeyTag::InboundDestination, claim.target(), 0));
 				groups.push_back({.itemDefNameId = claim.itemDefNameId(), .nextGroup = firstGroup});
 				firstGroup = groupIndex;
 				findOrInsert(key) = groupIndex;
@@ -253,17 +259,16 @@ namespace ecs {
 
 	uint32_t ClaimIndex::sourceClaimed(ClaimTarget source, uint32_t itemDefNameId, ClaimExclusion exclude) const {
 		uint64_t total = 0;
-		forEachUnder(keyOf(KeyTag::Source, source.kind, source.key, itemDefNameId), exclude,
-					 [&](const Entry& entry) { total += entry.claim.quantity(); });
+		forEachUnder(keyOf(KeyTag::Source, source, itemDefNameId), exclude, [&](const Entry& entry) { total += entry.claim.quantity(); });
 		return total > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(total);
 	}
 
 	std::optional<ClaimHolder> ClaimIndex::sourceHolder(ClaimTarget source, uint32_t itemDefNameId, ClaimExclusion exclude) const {
-		return topHolder(keyOf(KeyTag::Source, source.kind, source.key, itemDefNameId), exclude, [](const Claim&) { return true; });
+		return topHolder(keyOf(KeyTag::Source, source, itemDefNameId), exclude, [](const Claim&) { return true; });
 	}
 
 	uint32_t ClaimIndex::inboundItems(EntityID destination, uint32_t itemDefNameId, ClaimExclusion exclude) const {
-		const uint32_t group = find(keyOf(KeyTag::InboundItem, TargetKind::Entity, destination, itemDefNameId));
+		const uint32_t group = find(keyOf(KeyTag::InboundItem, ClaimTarget::entity(destination), itemDefNameId));
 		if (group == kNone) {
 			return 0;
 		}
@@ -278,30 +283,39 @@ namespace ecs {
 
 	uint32_t ClaimIndex::inFlight(uint64_t rootGoalId, uint32_t itemDefNameId, ClaimExclusion exclude) const {
 		uint64_t total = 0;
-		forEachUnder(keyOf(KeyTag::InFlight, TargetKind::Goal, rootGoalId, itemDefNameId), exclude,
-					 [&](const Entry& entry) { total += entry.claim.quantity(); });
+		forEachUnder(keyOf(KeyTag::InFlight, ClaimTarget::goal(rootGoalId), itemDefNameId), exclude, [&](const Entry& entry) {
+			total += entry.claim.quantity();
+		});
 		return total > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(total);
 	}
 
 	std::optional<ClaimHolder> ClaimIndex::useHolder(ClaimTarget target, ClaimExclusion exclude) const {
-		return topHolder(keyOf(KeyTag::Use, target.kind, target.key, 0), exclude, [](const Claim&) { return true; });
+		return topHolder(keyOf(KeyTag::Use, target, 0), exclude, [](const Claim&) { return true; });
 	}
 
 	std::optional<ClaimHolder> ClaimIndex::slotHolder(ClaimTarget target, uint16_t slotIndex, ClaimExclusion exclude) const {
-		return topHolder(keyOf(KeyTag::Slot, target.kind, target.key, 0), exclude, [slotIndex](const Claim& claim) {
+		return topHolder(keyOf(KeyTag::Slot, target, 0), exclude, [slotIndex](const Claim& claim) {
 			return slotIndex == kAnySlot || claim.slotIndex() == kAnySlot || claim.slotIndex() == slotIndex;
 		});
 	}
 
 #ifdef DEVELOPMENT_BUILD
 	namespace {
+		std::string describeTarget(const ClaimTarget& target) {
+			if (target.kind != TargetKind::WorldKey) {
+				return std::to_string(target.id);
+			}
+			return "(" + std::to_string(target.place.column) + ", " + std::to_string(target.place.row) + ", sheet " +
+				   std::to_string(static_cast<int>(target.place.sheet)) + ", def " + std::to_string(target.place.defNameId) + ")";
+		}
+
 		auto order(const auto& claim) {
-			return std::tie(claim.instanceId, claim.kind, claim.targetKind, claim.target, claim.itemDefNameId, claim.slotIndex);
+			return std::tie(claim.instanceId, claim.kind, claim.target, claim.itemDefNameId, claim.slotIndex);
 		}
 
 		std::string describe(const auto& claim) {
-			return "instance " + std::to_string(claim.instanceId) + " kind " + std::to_string(static_cast<int>(claim.kind)) +
-				   " target " + std::to_string(claim.target) + " item " + std::to_string(claim.itemDefNameId) + " slot " +
+			return "instance " + std::to_string(claim.instanceId) + " kind " + std::to_string(static_cast<int>(claim.kind)) + " target " +
+				   describeTarget(claim.target) + " item " + std::to_string(claim.itemDefNameId) + " slot " +
 				   std::to_string(claim.slotIndex);
 		}
 	} // namespace
@@ -311,7 +325,9 @@ namespace ecs {
 		for (const Entry& entry : entries) {
 			if (!entry.retired) {
 				out.push_back({entry.holder.instanceId, entry.claim.target(), entry.claim.itemDefNameId(), entry.claim.slotIndex(),
-							   entry.claim.kind(), entry.claim.targetKind(), entry.claim.quantity()});
+					 entry.claim.kind(),
+					 entry.claim.quantity()}
+				);
 			}
 		}
 		std::sort(out.begin(), out.end(), [](const ClaimIdentity& a, const ClaimIdentity& b) { return order(a) < order(b); });

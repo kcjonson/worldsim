@@ -24,10 +24,9 @@ namespace ecs {
 		}
 		ensureClaimIndex();
 		const ClaimExclusion self = ClaimExclusion::of(task);
-		const bool			 storage = target.kind == ChainTarget::Kind::StorageContainer;
-		const uint64_t		 targetKey = target.claimKey != 0 ? target.claimKey : storage ? static_cast<uint64_t>(target.entity) : target.key;
+		const ClaimTarget	 claimed = target.claimedTarget();
 		for (const Claim& claim : task.claims) {
-			if ((claim.kind() != ClaimKind::Use && claim.kind() != ClaimKind::SourceQuantity) || claim.target() != targetKey) {
+			if ((claim.kind() != ClaimKind::Use && claim.kind() != ClaimKind::SourceQuantity) || claim.target() != claimed) {
 				continue;
 			}
 			bumpCandidates.clear();
@@ -92,8 +91,7 @@ namespace ecs {
 		// switch path, which settles his hands, his record, and his cargo as any interruption does.
 		const uint8_t held = task->claims.size();
 		task->claims.eraseIf([&taken](const Claim& claim) {
-			return (claim.kind() == ClaimKind::Use || claim.kind() == ClaimKind::SourceQuantity) && claim.targetKind() == taken.targetKind() &&
-				   claim.target() == taken.target();
+			return (claim.kind() == ClaimKind::Use || claim.kind() == ClaimKind::SourceQuantity) && claim.target() == taken.target();
 		});
 		// A holder with two claims under one key is bumped once.
 		if (task->claims.size() == held) {

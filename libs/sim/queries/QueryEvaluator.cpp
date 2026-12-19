@@ -148,6 +148,9 @@ namespace queries {
 			if (first.kind != second.kind) {
 				return static_cast<uint8_t>(first.kind) < static_cast<uint8_t>(second.kind);
 			}
+			if (first.place != second.place) {
+				return first.place < second.place;
+			}
 			return first.key < second.key;
 		}
 
@@ -824,7 +827,7 @@ namespace queries {
 						if (cell == nullptr) {
 							continue;
 						}
-						for (const ecs::PlaceKey key : cell->keys) {
+						for (const ecs::PlaceKey& key : cell->keys) {
 							const ecs::KnownWorldEntity& known = *memory.getWorldEntity(key);
 							if ((known.capabilityMask & bit) != 0) {
 								nearest = std::min(nearest, glm::length(world::offset(point, known.position)));
@@ -866,7 +869,7 @@ namespace queries {
 					return evaluator.library.factTuning[factIndex];
 				}
 				const ecs::KnownWorldEntity* known =
-					candidate.kind == CandidateKind::Thing ? memory.getWorldEntity(candidate.key) : nullptr;
+					candidate.kind == CandidateKind::Thing ? memory.getWorldEntity(candidate.place) : nullptr;
 				const assets::AssetDefinition* def = known != nullptr ? evaluator.registry.getDefinitionById(known->defNameId) : nullptr;
 				return def != nullptr ? def->capabilities.sleepQuality() : 0.0F;
 			}
@@ -983,8 +986,9 @@ namespace queries {
 			return ecs::routeEndAt(*world.navigation, usedItem, request.position, hisLabel, request.agentRadius, target);
 		}
 
-		[[nodiscard]] bool hasVerdict(uint64_t sourceKey, world::WorldPoint target) const {
-			return haveMesh && request.reach != nullptr && request.reach->hasVerdict(sourceKey != 0 ? sourceKey : ecs::placeKey(target, 0));
+		[[nodiscard]] bool hasVerdict(ecs::PlaceKey sourceKey, world::WorldPoint target) const {
+			return haveMesh && request.reach != nullptr &&
+				   request.reach->hasVerdict(!sourceKey.empty() ? sourceKey : ecs::placeKey(target, 0));
 		}
 
 		[[nodiscard]] bool takes(const ecs::ClaimHolder& holder, bool food) const {
@@ -996,7 +1000,7 @@ namespace queries {
 			if (candidate.kind != CandidateKind::Thing) {
 				return false;
 			}
-			const ecs::KnownWorldEntity* known = memory.getWorldEntity(candidate.key);
+			const ecs::KnownWorldEntity* known = memory.getWorldEntity(candidate.place);
 			return known != nullptr && (known->capabilityMask & capabilityBit(assets::CapabilityType::Carryable)) != 0;
 		}
 
@@ -1027,9 +1031,8 @@ namespace queries {
 			}
 			if (candidate.kind == CandidateKind::StorageContainer || isPile(candidate)) {
 				candidate.claimKind = assets::ClaimKind::SourceQuantity;
-				candidate.claimTarget = candidate.kind == CandidateKind::StorageContainer
-											? ecs::ClaimTarget{.kind = ecs::TargetKind::Entity, .key = candidate.entity}
-											: ecs::ClaimTarget{.kind = ecs::TargetKind::WorldKey, .key = candidate.key};
+				candidate.claimTarget = candidate.kind == CandidateKind::StorageContainer ? ecs::ClaimTarget::entity(candidate.entity)
+																						  : ecs::ClaimTarget::worldKey(candidate.place);
 				std::optional<uint32_t> live;
 				if (const KnownStorageContainer* container = storageContainerOf(candidate)) {
 					live = container->quantity;
@@ -1067,9 +1070,8 @@ namespace queries {
 			if (reading.mealShortfall.has_value()) {
 				candidate.claimQuantity = candidate.wanted;
 			}
-			candidate.claimTarget = candidate.kind == CandidateKind::Thing
-										? ecs::ClaimTarget{.kind = ecs::TargetKind::WorldKey, .key = candidate.key}
-										: ecs::ClaimTarget{.kind = ecs::TargetKind::Entity, .key = candidate.entity};
+			candidate.claimTarget = candidate.kind == CandidateKind::Thing ? ecs::ClaimTarget::worldKey(candidate.place)
+																		   : ecs::ClaimTarget::entity(candidate.entity);
 			if (claims == nullptr) {
 				return PassOverReason::None;
 			}
@@ -1133,7 +1135,7 @@ namespace queries {
 			}
 			candidate.goal = candidate.position;
 			if (candidate.position != request.position) {
-				const PassOverReason reach = hasVerdict(0, candidate.position) ? PassOverReason::Verdict
+				const PassOverReason reach = hasVerdict({}, candidate.position)			 ? PassOverReason::Verdict
 											 : !routeEnd(candidate.position).has_value() ? PassOverReason::Unreachable
 																						 : PassOverReason::None;
 				if (reach != PassOverReason::None) {
@@ -1151,14 +1153,13 @@ namespace queries {
 				return passOverSpot(candidate, holder);
 			}
 			if (candidate.kind == CandidateKind::Place) {
-				if (sourceOf(candidate).source != assets::CandidateSource::PlaceHere && hasVerdict(0, candidate.position)) {
+				if (sourceOf(candidate).source != assets::CandidateSource::PlaceHere && hasVerdict({}, candidate.position)) {
 					return PassOverReason::Verdict;
 				}
 				candidate.goal = candidate.position;
 				return readClaims(candidate, holder);
 			}
-			const uint64_t verdictKey = candidate.kind == CandidateKind::Thing || candidate.kind == CandidateKind::StorageContainer ? candidate.key : 0;
-			if (hasVerdict(verdictKey, candidate.position)) {
+			if (hasVerdict(candidate.place, candidate.position)) {
 				return PassOverReason::Verdict;
 			}
 			if (const KnownStorageContainer* container = storageContainerOf(candidate); container != nullptr && container->packaged) {
@@ -1171,7 +1172,7 @@ namespace queries {
 			candidate.goal = *end;
 			// A blocker is removed whatever it would give, so one regrowing is no less a blocker.
 			if (candidate.kind == CandidateKind::Thing && !candidate.blocker && world.regrowth != nullptr && *world.regrowth) {
-				const ecs::KnownWorldEntity* known = memory.getWorldEntity(candidate.key);
+				const ecs::KnownWorldEntity* known = memory.getWorldEntity(candidate.place);
 				if ((known->capabilityMask & capabilityBit(assets::CapabilityType::Harvestable)) != 0) {
 					if (const std::optional<double> readyAt = (*world.regrowth)(candidate.defNameId, candidate.position, world.now)) {
 						firstReadyAt = std::min(firstReadyAt, *readyAt);
@@ -1214,7 +1215,8 @@ namespace queries {
 				return false;
 			}
 			// The kept target was asked first, in this phase, as this kind of candidate: it is not asked again.
-			if (keptConsidered.has_value() && !candidate.fallback && candidate.kind == keptKind && candidate.key == *keptConsidered) {
+			if (keptConsidered.has_value() && !candidate.fallback && candidate.kind == keptConsidered->kind &&
+				candidate.place == keptConsidered->place && candidate.key == keptConsidered->spot) {
 				return false;
 			}
 			if (!candidate.fallback && excludedBy(candidate, false)) {
@@ -1246,8 +1248,8 @@ namespace queries {
 				}
 			}
 			// The kept thing's margin, in the score this query gives a metre of distance.
-			if (request.keepMarginMeters > 0.0F && distanceWeight < 0.0F && request.keepKey == candidate.key && candidate.kind == CandidateKind::Thing &&
-				!candidate.fallback) {
+			if (request.keepMarginMeters > 0.0F && distanceWeight < 0.0F && request.keepKey == candidate.place &&
+				candidate.kind == CandidateKind::Thing && !candidate.fallback) {
 				score += request.keepMarginMeters * -distanceWeight;
 			}
 			candidate.score = score;
@@ -1298,8 +1300,7 @@ namespace queries {
 					if (source.source == assets::CandidateSource::GoalSpots && !source.fallback) {
 						waitable = false;
 						consider(builderSpot(source, false, *request.keepSpot), nullptr);
-						keptConsidered = *request.keepSpot;
-						keptKind = CandidateKind::Spot;
+						keptConsidered = KeptTarget{.kind = CandidateKind::Spot, .spot = *request.keepSpot};
 						return !evaluator.upperClass.empty();
 					}
 				}
@@ -1307,7 +1308,7 @@ namespace queries {
 			if (!request.keepKey.has_value()) {
 				return false;
 			}
-			const uint64_t keepKey = *request.keepKey;
+			const ecs::PlaceKey			 keepKey = *request.keepKey;
 			const ecs::KnownWorldEntity* keptThing = memory.getWorldEntity(keepKey);
 			const bool					 footprint = request.goal != nullptr && request.goal->footprint != nullptr;
 			for (const SourcePlan& source : plan.sources) {
@@ -1315,8 +1316,7 @@ namespace queries {
 					if (blocks(*keptThing)) {
 						considerBlocker(source, false, keepKey, *keptThing);
 					}
-					keptConsidered = keepKey;
-					keptKind = CandidateKind::Thing;
+					keptConsidered = KeptTarget{.kind = CandidateKind::Thing, .place = keepKey};
 					return !evaluator.upperClass.empty();
 				}
 			}
@@ -1331,8 +1331,7 @@ namespace queries {
 					if (!terms.excluded && gateLets(known->defNameId)) {
 						consider(thingCandidate(*known, keepKey, *row, false), &terms);
 					}
-					keptConsidered = keepKey;
-					keptKind = CandidateKind::Thing;
+					keptConsidered = KeptTarget{.kind = CandidateKind::Thing, .place = keepKey};
 					return request.keepMarginMeters <= 0.0F && !evaluator.upperClass.empty();
 				}
 			}
@@ -1351,8 +1350,7 @@ namespace queries {
 				}
 			}
 			if (storageContainerAsked) {
-				keptConsidered = keepKey;
-				keptKind = CandidateKind::StorageContainer;
+				keptConsidered = KeptTarget{.kind = CandidateKind::StorageContainer, .place = keepKey};
 			}
 			return !evaluator.upperClass.empty();
 		}
@@ -1478,9 +1476,9 @@ namespace queries {
 		/// A remembered thing as a candidate. What it is a source of comes from how it was remembered, not from
 		/// which row found it: a carryable thing is a pile of itself, a harvestable a source of its yield.
 		[[nodiscard]] QueryCandidate
-		thingCandidate(const ecs::KnownWorldEntity& known, uint64_t key, std::size_t sourceIndex, bool fallbackPhase) const {
+		thingCandidate(const ecs::KnownWorldEntity& known, ecs::PlaceKey key, std::size_t sourceIndex, bool fallbackPhase) const {
 			QueryCandidate candidate{.kind = CandidateKind::Thing, .sourceRow = plan.sources[sourceIndex].row, .fallback = fallbackPhase};
-			candidate.key = key;
+			candidate.place = key;
 			candidate.defNameId = known.defNameId;
 			if ((known.capabilityMask & capabilityBit(assets::CapabilityType::Carryable)) != 0) {
 				candidate.item = known.defNameId;
@@ -1599,7 +1597,7 @@ namespace queries {
 				openRing(walk, remembered, step.ring);
 				return;
 			}
-			for (const ecs::PlaceKey key : remembered.cells[step.cell].keys) {
+			for (const ecs::PlaceKey& key : remembered.cells[step.cell].keys) {
 				const glm::vec2 offset = world::offset(request.position, memory.getWorldEntity(key)->position);
 				walk.opened.push_back({.distanceSquared = glm::dot(offset, offset), .key = key, .offset = offset, .defNameId = walk.definition});
 				std::ranges::push_heap(walk.opened, thingFarther);
@@ -1841,7 +1839,7 @@ namespace queries {
 
 		bool considerStorageContainer(const SourcePlan& source, const KnownStorageContainer& container, bool fallbackPhase) {
 			QueryCandidate candidate = directCandidate(CandidateKind::StorageContainer, source, fallbackPhase, container.position);
-			candidate.key = container.key;
+			candidate.place = container.key;
 			candidate.item = container.item;
 			candidate.defNameId = container.item;
 			candidate.entity = container.storageContainer;
@@ -1855,7 +1853,7 @@ namespace queries {
 				directCandidate(CandidateKind::Spot, source, fallbackPhase, request.goal->builderSpots[index]);
 			candidate.key = index;
 			candidate.claimKind = assets::ClaimKind::Slot;
-			candidate.claimTarget = {.kind = ecs::TargetKind::Entity, .key = request.goal->destination};
+			candidate.claimTarget = ecs::ClaimTarget::entity(request.goal->destination);
 			return candidate;
 		}
 
@@ -1904,9 +1902,9 @@ namespace queries {
 		}
 
 		/// The remembered thing `known` (under `key`) as a candidate of the goal's blockers row `source`.
-		void considerBlocker(const SourcePlan& source, bool fallbackPhase, uint64_t key, const ecs::KnownWorldEntity& known) {
+		void considerBlocker(const SourcePlan& source, bool fallbackPhase, ecs::PlaceKey key, const ecs::KnownWorldEntity& known) {
 			QueryCandidate candidate{.kind = CandidateKind::Thing, .sourceRow = source.row, .fallback = fallbackPhase};
-			candidate.key = key;
+			candidate.place = key;
 			candidate.defNameId = known.defNameId;
 			candidate.item = evaluator.registry.harvestYieldId(known.defNameId);
 			candidate.position = known.position;
@@ -1935,7 +1933,7 @@ namespace queries {
 			const auto considerCell = [&](const ecs::RememberedOfDefinition& remembered, world::WorldCell at) {
 				++cellsTouched;
 				if (const ecs::MemoryCell* cell = remembered.cellAt(at)) {
-					for (const ecs::PlaceKey key : cell->keys) {
+					for (const ecs::PlaceKey& key : cell->keys) {
 						const ecs::KnownWorldEntity& known = *memory.getWorldEntity(key);
 						if (blocks(known)) {
 							const glm::vec2 offset = world::offset(request.position, known.position);
@@ -2100,7 +2098,7 @@ namespace queries {
 					continue;
 				}
 				const DefinitionTerms& terms = termsOf(seed.definition);
-				for (const uint64_t key : remembered->keys) {
+				for (const ecs::PlaceKey& key : remembered->keys) {
 					const ecs::KnownWorldEntity&	 known = *memory.getWorldEntity(key);
 					const std::optional<std::size_t> row = rowAccepting(seed.rows, known.capabilityMask);
 					if (!row.has_value()) {
@@ -2224,13 +2222,18 @@ namespace queries {
 		bool						  passedOverAny = false;
 		bool						  passedOverUnreachable = false;
 		/// A builder spot nobody else holds was passed over (no stand point, a verdict, not joined).
-		bool						  spotFreeButPassedOver = false;
-		bool						  waitable = true;
-		bool						  gated = false;
-		bool						  liveCountRead = false;
-		double						  firstReadyAt = std::numeric_limits<double>::infinity();
-		std::optional<uint64_t>		  keptConsidered;
-		CandidateKind				  keptKind = CandidateKind::Thing;
+		bool   spotFreeButPassedOver = false;
+		bool   waitable = true;
+		bool   gated = false;
+		bool   liveCountRead = false;
+		double firstReadyAt = std::numeric_limits<double>::infinity();
+		/// The kept target already asked: a thing or a storage container by its place key, a builder spot by its index.
+		struct KeptTarget {
+			CandidateKind kind = CandidateKind::Thing;
+			ecs::PlaceKey place;
+			uint64_t	  spot = 0;
+		};
+		std::optional<KeptTarget>	  keptConsidered;
 		std::optional<QueryCandidate> waitingOn;
 		PassOverReason				  waitingOnReason = PassOverReason::None;
 		std::optional<QueryCandidate> bestClaimed;

@@ -97,7 +97,7 @@ namespace ecs {
 		for (auto [colonist, memory, member] : colonyMemories(*world)) {
 			(void)colonist;
 			for (uint32_t source : reg.harvestablesYielding(yieldDefNameId)) {
-				for (uint64_t key : memory.worldEntitiesOfDef(source)) {
+				for (const PlaceKey& key : memory.worldEntitiesOfDef(source)) {
 					if ((memory.getWorldEntity(key)->capabilityMask & harvestable) != 0) {
 						return true;
 					}

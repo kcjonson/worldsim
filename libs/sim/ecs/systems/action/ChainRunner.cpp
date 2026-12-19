@@ -79,13 +79,11 @@ namespace ecs {
 
 		/// The claim `target` takes as a use, or as `quantity` units of its item from a pile or storage container, in its own key space.
 		[[nodiscard]] Claim claimOn(const ChainTarget& target, bool sourceQuantity, uint32_t quantity) {
-			auto	 space = static_cast<TargetKind>(target.claimSpace);
-			uint64_t key = target.claimKey;
-			if (key == 0) {
-				space = target.kind == ChainTarget::Kind::Thing ? TargetKind::WorldKey : TargetKind::Entity;
-				key = target.kind == ChainTarget::Kind::Thing ? target.key : static_cast<uint64_t>(target.entity);
+			const ClaimTarget on = target.claimedTarget();
+			if (on.kind == TargetKind::WorldKey) {
+				return sourceQuantity ? Claim::sourceQuantity(on.place, target.item, quantity) : Claim::use(on.place);
 			}
-			return sourceQuantity ? Claim::sourceQuantity(space, key, target.item, quantity) : Claim::use(space, key);
+			return sourceQuantity ? Claim::sourceQuantity(on.id, target.item, quantity) : Claim::use(on.id);
 		}
 
 		[[nodiscard]] bool performsWork(const ActionValues& values) {
@@ -137,6 +135,7 @@ namespace ecs {
 				target.kind = ChainTarget::Kind::Entity;
 				break;
 		}
+		target.place = candidate.place;
 		target.key = candidate.key;
 		target.entity = candidate.entity;
 		target.defNameId = candidate.defNameId;
@@ -144,8 +143,7 @@ namespace ecs {
 		target.position = candidate.position;
 		target.goal = candidate.goal;
 		target.claimKind = candidate.claimKind;
-		target.claimSpace = static_cast<uint8_t>(candidate.claimTarget.kind);
-		target.claimKey = candidate.claimTarget.key;
+		target.claimTarget = candidate.claimTarget;
 		target.claimQuantity = candidate.claimQuantity;
 		return target;
 	}
@@ -409,9 +407,9 @@ namespace ecs {
 		const ChainActor actor{
 			.entity = entity, .position = position->point, .task = *task, .action = *action, .needs = *needs, .memory = *memory, .inventory = *inventory
 		};
-		ChainTarget&   walked = task->chain.stepTarget;
-		const uint64_t oldKey = walked.resolved() ? claimOn(walked, false, 0).target() : 0U;
-		task->claims.eraseIf([oldKey](const Claim& claim) {
+		ChainTarget&	  walked = task->chain.stepTarget;
+		const ClaimTarget oldKey = walked.resolved() ? walked.claimedTarget() : ClaimTarget{};
+		task->claims.eraseIf([&oldKey](const Claim& claim) {
 			return (claim.kind() == ClaimKind::Use || claim.kind() == ClaimKind::SourceQuantity) && claim.target() == oldKey;
 		});
 		walked = target;
@@ -818,13 +816,13 @@ namespace ecs {
 									   ? world->getComponent<Location>(target.entity)
 									   : nullptr;
 				const bool gone =
-					(target.kind == ChainTarget::Kind::Thing && actor.memory.getWorldEntity(target.key) == nullptr) ||
+					(target.kind == ChainTarget::Kind::Thing && actor.memory.getWorldEntity(target.place) == nullptr) ||
 					((target.kind == ChainTarget::Kind::StorageContainer || target.kind == ChainTarget::Kind::Entity) &&
 					 (live == nullptr || world::distanceMeters(live->point, task.chain.targetAtStepStart) > kSameSpotMeters)) ||
 					(target.kind == ChainTarget::Kind::Mover && live == nullptr);
 				const auto*	   memo = world->getComponent<SourceReachMemo>(actor.entity);
 				const bool	   keyed = target.kind == ChainTarget::Kind::Thing || target.kind == ChainTarget::Kind::StorageContainer;
-				const uint64_t verdictKey = keyed ? target.key : placeKey(target.position, 0);
+				const PlaceKey verdictKey = keyed ? target.place : placeKey(target.position, 0);
 				const bool	   picked = go->query.has_value();
 				const char*	   why = gone ? "the target it walked to is gone"
 									 : picked && memo != nullptr && memo->hasVerdict(verdictKey) ? "no known way to the target it walked to"
@@ -1029,8 +1027,8 @@ namespace ecs {
 		const queries::ClaimReading reading = claimReading(actor, acting);
 		const bool					food = queries::isFood(assets::AssetRegistry::Get(), target.defNameId, target.item);
 		const auto taker = [this, &reading, food](const ClaimHolder& holder) { return queries::takes(reading, holder, food, world); };
-		const Claim claim = claimOn(target, target.claimKind == assets::ClaimKind::SourceQuantity, 1);
-		const ClaimTarget on{.kind = claim.targetKind(), .key = claim.target()};
+		const Claim		   claim = claimOn(target, target.claimKind == assets::ClaimKind::SourceQuantity, 1);
+		const ClaimTarget& on = claim.target();
 		if (claim.kind() == ClaimKind::Use) {
 			return (acting->claims & bit(assets::ClaimKind::Use)) != 0 && ai->claimIndex().useHolderWhere(on, reading.self, taker).has_value();
 		}
@@ -1063,7 +1061,7 @@ namespace ecs {
 		const queries::ClaimReading reading = claimReading(actor, &step);
 		const bool					food = queries::isFood(registry, target.defNameId, item);
 		const auto taker = [this, &reading, food](const ClaimHolder& holder) { return queries::takes(reading, holder, food, world); };
-		const ClaimTarget			  on{.kind = TargetKind::Entity, .key = static_cast<uint64_t>(target.entity)};
+		const ClaimTarget			  on = ClaimTarget::entity(target.entity);
 		const ClaimIndex::SourceShare share = ai->claimIndex().sourceClaimedWhere(on, item, reading.self, taker);
 		return held > share.quantity ? held - share.quantity : 0U;
 	}
@@ -1107,8 +1105,10 @@ namespace ecs {
 		if (next == 0) {
 			return false;
 		}
-		const uint64_t key = claimOn(walked, true, 0).target();
-		actor.task.claims.eraseIf([key](const Claim& claim) { return claim.kind() == ClaimKind::SourceQuantity && claim.target() == key; });
+		const ClaimTarget key = walked.claimedTarget();
+		actor.task.claims.eraseIf([&key](const Claim& claim) {
+			return claim.kind() == ClaimKind::SourceQuantity && claim.target() == key;
+		});
 		walked.item = next;
 		walked.claimQuantity = nextUnits;
 		fileClaims(actor);
@@ -1173,8 +1173,8 @@ namespace ecs {
 			startBurstWalk(actor, go, walked);
 			return true;
 		}
-		const uint64_t oldKey = claimOn(walked, false, 0).target();
-		task.claims.eraseIf([oldKey](const Claim& claim) {
+		const ClaimTarget oldKey = walked.claimedTarget();
+		task.claims.eraseIf([&oldKey](const Claim& claim) {
 			return (claim.kind() == ClaimKind::Use || claim.kind() == ClaimKind::SourceQuantity) && claim.target() == oldKey;
 		});
 		fileClaims(actor);
@@ -1212,14 +1212,15 @@ namespace ecs {
 		const ChainTarget again = go.query ? goTarget(actor, go) : ChainTarget{};
 		// A place's key is only its draw index and it has no entity: a place is the same one within kSameSpotMeters.
 		const bool same = again.resolved() && again.kind == walked.kind &&
-						  (walked.kind == ChainTarget::Kind::Place ? world::distanceMeters(again.position, walked.position) <= kSameSpotMeters
-																   : again.key == walked.key && again.entity == walked.entity);
+						  (walked.kind == ChainTarget::Kind::Place
+							   ? world::distanceMeters(again.position, walked.position) <= kSameSpotMeters
+							   : again.place == walked.place && again.key == walked.key && again.entity == walked.entity);
 		if (!again.resolved() || same) {
 			endChain(actor, why);
 			return false;
 		}
-		const uint64_t oldKey = claimOn(walked, false, 0).target();
-		task.claims.eraseIf([oldKey](const Claim& claim) {
+		const ClaimTarget oldKey = walked.claimedTarget();
+		task.claims.eraseIf([&oldKey](const Claim& claim) {
 			return (claim.kind() == ClaimKind::Use || claim.kind() == ClaimKind::SourceQuantity) && claim.target() == oldKey;
 		});
 		fileClaims(actor);
@@ -1279,8 +1280,8 @@ namespace ecs {
 		bool	   fits = true;
 		const auto take = [&](const Claim& wanted) {
 			for (Claim& claim : task.claims) {
-				if (claim.kind() == wanted.kind() && claim.targetKind() == wanted.targetKind() && claim.target() == wanted.target() &&
-					claim.itemDefNameId() == wanted.itemDefNameId() && claim.slotIndex() == wanted.slotIndex()) {
+				if (claim.kind() == wanted.kind() && claim.target() == wanted.target() && claim.itemDefNameId() == wanted.itemDefNameId() &&
+					claim.slotIndex() == wanted.slotIndex()) {
 					if (wanted.quantity() > claim.quantity()) {
 						claim.setQuantity(wanted.quantity());
 						changed = true;
@@ -1369,7 +1370,7 @@ namespace ecs {
 
 	void ActionSystem::releaseStepClaims(Task& task, const assets::DoStep& step) const {
 		const ChainTarget& target = doTarget(task, step);
-		const uint64_t	   targetKey = target.resolved() ? claimOn(target, false, 0).target() : 0U;
+		const ClaimTarget  targetKey = target.resolved() ? target.claimedTarget() : ClaimTarget{};
 		task.claims.eraseIf([&](const Claim& claim) {
 			switch (claim.kind()) {
 				case ClaimKind::Use:
@@ -1558,7 +1559,7 @@ namespace ecs {
 		if (names(ends, assets::EndEvent::TargetGone)) {
 			switch (target.kind) {
 				case ChainTarget::Kind::Thing:
-					if (actor.memory.getWorldEntity(target.key) == nullptr) {
+					if (actor.memory.getWorldEntity(target.place) == nullptr) {
 						return true;
 					}
 					break;

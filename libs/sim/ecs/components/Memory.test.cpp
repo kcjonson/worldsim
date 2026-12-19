@@ -503,8 +503,8 @@ TEST(MemoryComponent, MoverMemoryForgetsTheLongestUnseen) {
 // recorded after it last moved is held.
 TEST(MemoryQueries, SourceReachMemoHoldsVerdictsUntilTheyMayNoLongerHold) {
 	ecs::SourceReachMemo			memo;
-	constexpr uint64_t				kSource = 77;
-	constexpr uint64_t				kOther = 78;
+	const ecs::PlaceKey				kSource{.column = 77, .present = true};
+	const ecs::PlaceKey				kOther{.column = 78, .present = true};
 	constexpr uint64_t				kAge = ecs::SourceReachMemo::kVerdictMinTicks;
 	ecs::SourceReachMemo::Key		now{.connectivityEpoch = 3, .beliefVersion = 5};
 	const ecs::SourceReachMemo::Key beliefMoved{.connectivityEpoch = 100, .beliefVersion = 6};
@@ -544,7 +544,20 @@ TEST(MemoryQueries, SourceReachMemoStaysBounded) {
 	ecs::SourceReachMemo			memo;
 	const ecs::SourceReachMemo::Key now{.connectivityEpoch = 1, .beliefVersion = 1};
 	for (uint64_t target = 0; target < 3 * ecs::SourceReachMemo::kMaxVerdicts; ++target) {
-		memo.recordVerdict(target, now, target);
+		memo.recordVerdict(ecs::PlaceKey{.column = static_cast<int64_t>(target), .present = true}, now, target);
 		ASSERT_LE(memo.verdictCount(), ecs::SourceReachMemo::kMaxVerdicts);
 	}
+}
+
+// A thing 200,000 km from the landing on the landing-laid sheet is kept like any other, and one a cell
+// beside it stays apart from it.
+TEST(MemoryComponent, KeepsAThingFarFromTheLanding) {
+	const world::WorldPoint far = world::WorldPoint{} + glm::dvec2{2.0e8, -2.0e8};
+	const world::WorldPoint beside = far + glm::dvec2{0.1, 0.0};
+	ecs::Memory				m;
+	EXPECT_TRUE(m.rememberWorldEntity(far, kDefId, kMask));
+	EXPECT_TRUE(m.knowsWorldEntity(far, kDefId));
+	EXPECT_FALSE(m.knowsWorldEntity(beside, kDefId));
+	EXPECT_TRUE(m.rememberWorldEntity(beside, kDefId, kMask));
+	EXPECT_EQ(m.worldEntityCount(), 2U);
 }

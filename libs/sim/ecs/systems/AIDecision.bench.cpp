@@ -175,12 +175,14 @@ namespace {
 				task.chain.entryKind		 = ecs::ChainEntryKind::Work;
 				if (c % 2 == 0) {
 					task.priorityTier = committedWork;
-					(void)task.claims.push(ecs::Claim::use(ecs::TargetKind::WorldKey, kTreeBase + static_cast<uint64_t>(c)));
+					(void)task.claims.push(
+						ecs::Claim::use(ecs::PlaceKey{.column = static_cast<std::int64_t>(kTreeBase) + c, .present = true})
+					);
 					(void)task.claims.push(ecs::Claim::inbound(dest, kWood, 3));
 					(void)task.claims.push(ecs::Claim::inFlight(goal, kWood, 3));
 				} else {
 					task.priorityTier = opportunisticWork;
-					(void)task.claims.push(ecs::Claim::sourceQuantity(ecs::TargetKind::Entity, kStockBase + static_cast<uint64_t>(c % 20), kStone, 5));
+					(void)task.claims.push(ecs::Claim::sourceQuantity(kStockBase + static_cast<uint64_t>(c % 20), kStone, 5));
 					(void)task.claims.push(ecs::Claim::inbound(dest, kStone, 5));
 					(void)task.claims.push(ecs::Claim::inFlight(goal, kStone, 5));
 				}

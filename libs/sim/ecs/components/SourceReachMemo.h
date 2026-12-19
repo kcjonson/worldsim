@@ -128,7 +128,7 @@ namespace ecs {
 
 	  private:
 		struct Verdict {
-			PlaceKey		  target = 0;
+			PlaceKey	  target;
 			std::uint64_t tick	 = 0; // the AI update it was recorded in
 		};
 		std::optional<Key>	 key;

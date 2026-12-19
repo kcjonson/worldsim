@@ -121,7 +121,7 @@ namespace ecs {
 		/// else the target point's own place key (a pickup, a deposit, a toilet spot, a work site), so the same
 		/// point picked again maps to the same verdict.
 		[[nodiscard]] PlaceKey verdictKey(PlaceKey sourceKey, world::WorldPoint target) {
-			return sourceKey != 0 ? sourceKey : placeKey(target, 0);
+			return !sourceKey.empty() ? sourceKey : placeKey(target, 0);
 		}
 
 		/// The verdict key of what a task is heading for.
@@ -130,9 +130,9 @@ namespace ecs {
 				// As a query reads its candidates' verdicts: a thing's memory key, a storage container's world key, else the point.
 				const ChainTarget& target = task.chain.stepTarget;
 				const bool		   keyed = target.kind == ChainTarget::Kind::Thing || target.kind == ChainTarget::Kind::StorageContainer;
-				return verdictKey(keyed ? target.key : 0U, target.resolved() ? target.position : task.workTarget());
+				return verdictKey(keyed ? target.place : PlaceKey{}, target.resolved() ? target.position : task.workTarget());
 			}
-			return verdictKey(0U, task.workTarget());
+			return verdictKey(PlaceKey{}, task.workTarget());
 		}
 
 		/// Check if an option matches the current task (for the hysteresis margin)
@@ -1372,11 +1372,10 @@ namespace ecs {
 				   (holder.tier < tier && assets::PriorityConfig::Get().bumps(holder.tier));
 		};
 		if (choice.itemDefNameId == 0) {
-			return m_claims.useHolderWhere({.kind = TargetKind::WorldKey, .key = choice.sourceKey}, self, eats).has_value();
+			return m_claims.useHolderWhere(ClaimTarget::worldKey(choice.sourceKey), self, eats).has_value();
 		}
 		// A pile or storage container: held when what eaters at least as urgent leave of it is short of his meal.
-		const ClaimTarget target = choice.storageId != 0 ? ClaimTarget{.kind = TargetKind::Entity, .key = choice.storageId}
-														 : ClaimTarget{.kind = TargetKind::WorldKey, .key = choice.sourceKey};
+		const ClaimTarget target = choice.storageId != 0 ? ClaimTarget::entity(choice.storageId) : ClaimTarget::worldKey(choice.sourceKey);
 		const auto		  eaten	 = m_claims.sourceClaimedWhere(target, choice.itemDefNameId, self, eats);
 		if (!eaten.holder.has_value()) {
 			return false;

@@ -331,10 +331,11 @@ namespace ecs::test {
 		relieving.instanceId = 1;
 		const uint8_t idle = assets::PriorityConfig::Get().decisionRungs().idle;
 		relieving.priorityTier = static_cast<uint8_t>(idle == 0 ? 1 : 0);
-		ASSERT_TRUE(relieving.claims.push(Claim::use(TargetKind::WorldKey, 7)));
+		const PlaceKey spot{.column = 7, .present = true};
+		ASSERT_TRUE(relieving.claims.push(Claim::use(spot)));
 		ClaimIndex claims;
 		claims.rebuild(world);
-		const std::optional<ClaimHolder> holder = claims.useHolder({.kind = TargetKind::WorldKey, .key = 7}, {});
+		const std::optional<ClaimHolder> holder = claims.useHolder(ClaimTarget::worldKey(spot), {});
 		ASSERT_TRUE(holder.has_value());
 		EXPECT_EQ(holder->needs, NeedMask{0x8000}) << "the last slot is the mask's top bit";
 	}

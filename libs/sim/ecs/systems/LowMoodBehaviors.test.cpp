@@ -282,10 +282,10 @@ namespace ecs::test {
 		/// What he is doing, to tell it untouched by another's episode: his task, his action and how far along it is, and
 		/// his claims.
 		struct Doing {
-			uint64_t													  task = 0;
-			std::string													  action;
-			float														  elapsed = 0.0F;
-			std::vector<std::tuple<uint64_t, uint32_t, uint32_t, uint16_t, ClaimKind, TargetKind>> claims;
+			uint64_t																	  task = 0;
+			std::string																	  action;
+			float																		  elapsed = 0.0F;
+			std::vector<std::tuple<ClaimTarget, uint32_t, uint32_t, uint16_t, ClaimKind>> claims;
 		};
 
 		[[nodiscard]] Doing doingOf(EntityID entity) const {
@@ -297,7 +297,7 @@ namespace ecs::test {
 					  .elapsed = action.elapsed,
 			  };
 			for (const Claim& claim : task.claims) {
-				doing.claims.emplace_back(claim.target(), claim.itemDefNameId(), claim.quantity(), claim.slotIndex(), claim.kind(), claim.targetKind());
+				doing.claims.emplace_back(claim.target(), claim.itemDefNameId(), claim.quantity(), claim.slotIndex(), claim.kind());
 			}
 			return doing;
 		}
@@ -941,7 +941,7 @@ namespace ecs::test {
 		task.state = TaskState::Arrived;
 		const auto bedHolder = [&] {
 			const auto holder = world->getSystem<AIDecisionSystem>().claimIndex().useHolder(
-				{.kind = TargetKind::WorldKey, .key = placeKey(ecs::playFramePoint(nearBed), bed)}, {}
+				ClaimTarget::worldKey(placeKey(ecs::playFramePoint(nearBed), bed)), {}
 			);
 			return holder.has_value() ? holder->colonist : kInvalidEntity;
 		};
@@ -1131,7 +1131,7 @@ namespace ecs::test {
 				closest = std::min(closest, apart);
 				farthest = std::max(farthest, apart);
 				claimedNothing = claimedNothing && world->getComponent<Task>(bob)->claims.size() == 0U &&
-								 !world->getSystem<AIDecisionSystem>().claimIndex().useHolder({.kind = TargetKind::Entity, .key = rin}, {}).has_value();
+								 !world->getSystem<AIDecisionSystem>().claimIndex().useHolder(ClaimTarget::entity(rin), {}).has_value();
 			}
 		});
 		EXPECT_EQ(run.landed, 6U);
@@ -2191,7 +2191,9 @@ namespace ecs::test {
 		world->update(0.6F);
 		ASSERT_TRUE(running(bob, "human/eat_the_last"));
 		const Task& rinsTask = *world->getComponent<Task>(rin);
-		const auto	onTheStore = [&](const Claim& claim) { return claim.target() == static_cast<uint64_t>(store); };
+		const auto	onTheStore = [&](const Claim& claim) {
+			 return claim.target() == ClaimTarget::entity(store);
+		};
 		EXPECT_TRUE(running(rin, "human/fetch_food")) << "he goes for food all the same";
 		EXPECT_EQ(rinsTask.chain.stepTarget.kind, ChainTarget::Kind::Thing) << "the pile he knows, not the storage container";
 		EXPECT_EQ(rinsTask.chain.stepTarget.position, world->getComponent<Location>(pile)->point);
@@ -2247,7 +2249,7 @@ namespace ecs::test {
 		ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(tom, "human/eat_the_last", tomsStore), AIDecisionSystem::EpisodeRefusal::None);
 		world->update(0.016F);
 		ASSERT_TRUE(std::ranges::none_of(world->getComponent<Task>(ana)->claims, [&](const Claim& claim) {
-			return claim.target() == static_cast<uint64_t>(tomsStore);
+			return claim.target() == ClaimTarget::entity(tomsStore);
 		})) << "Tom's claim bumped her";
 
 		needAt(tom, "energy", 5.0F);
