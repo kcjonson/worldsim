@@ -1,5 +1,9 @@
 #include "GeneratedWorldSampler.h"
 
+#include <worldgen/sampling/GatherFrame.h>
+
+#include <cstdint>
+
 namespace world {
 
 	GeneratedWorldSampler::GeneratedWorldSampler(std::shared_ptr<const worldgen::GeneratedWorld> world,
@@ -47,17 +51,25 @@ namespace world {
 		                         [this](const ChunkPlace& p) { return sampleElevation(p); });
 
 		// Gather any river channels and ponds touching this chunk, padded by
-		// kRiverGatherMarginM beyond the chunk square (see its comment).
+		// kRiverGatherMarginM beyond the chunk square (see its comment). On a sheet
+		// that wraps they are gathered in the chunk's own frame; the landing-laid
+		// sheet gathers them in its own meters, chunk (0, 0)'s frame, as it always has.
 		if (riverNetwork || pondNetwork) {
-			const glm::dvec2 origin = sheetMeters({coord});
+			result.hydrologyGrid = grid();
+			result.hydrologyChunk = grid().wraps() ? coord : ChunkCoordinate{Sheet::Main, 0, 0};
+			const worldgen::GatherFrame frame{
+				static_cast<int64_t>(result.hydrologyChunk.column()) * kChunkSize,
+				static_cast<int64_t>(result.hydrologyChunk.row()) * kChunkSize
+			};
+			const glm::dvec2 origin = result.hydrologyMeters({coord});
 			const double minX = origin.x - kRiverGatherMarginM;
 			const double minY = origin.y - kRiverGatherMarginM;
 			const double maxX = origin.x +
 			                    static_cast<double>(kChunkSize) * static_cast<double>(kTileSize) + kRiverGatherMarginM;
 			const double maxY = origin.y +
 			                    static_cast<double>(kChunkSize) * static_cast<double>(kTileSize) + kRiverGatherMarginM;
-			if (riverNetwork) riverNetwork->gatherSegments(minX, minY, maxX, maxY, result.riverSegments);
-			if (pondNetwork) pondNetwork->gatherPonds(minX, minY, maxX, maxY, result.pondBlobs);
+			if (riverNetwork) riverNetwork->gatherSegments(minX, minY, maxX, maxY, result.riverSegments, frame);
+			if (pondNetwork) pondNetwork->gatherPonds(minX, minY, maxX, maxY, result.pondBlobs, frame);
 		}
 
 		return result;
