@@ -29,15 +29,6 @@ namespace ecs {
 	/// The farthest a herd's animals stand from its middle at placement.
 	inline constexpr double kHerdSpreadMeters = 5.0;
 
-	/// How far from a new colony's landing its landing herd stands: inside the first view of the crew.
-	inline constexpr double kLandingHerdMeters = 16.0;
-
-	/// What an animal sees by: enough for the walls in reach of a wander, and a small mesh around it.
-	inline constexpr float kWildSightMeters = 12.0F;
-
-	/// How fast an animal walks, in metres a second.
-	inline constexpr float kWildWalkSpeed = 1.4F;
-
 	/// One animal a chunk's placement puts down.
 	struct HerdAnimal {
 		std::string		  creature;
@@ -55,15 +46,9 @@ namespace ecs {
 	/// Every animal `library`'s creatures place in `chunk`: for each creature and each herd square of the chunk, the
 	/// first of its <herd> rows whose biome is the square middle's rolls its chance, and a herd that comes up puts its
 	/// animals within kHerdSpreadMeters of a point in the square, leaving out any that would stand where it cannot.
-	/// The same seed and chunk give the same animals on every machine.
+	/// The same seed and chunk give the same animals, short of a last-bit difference in a platform's sin, cos, or sqrt.
 	[[nodiscard]] std::vector<HerdAnimal>
 	herdsInChunk(const assets::EntryLibrary& library, world::ChunkCoordinate chunk, uint64_t worldSeed, const HerdGround& ground);
-
-	/// The herd a new colony lands in sight of, so every start has animals to watch: of the first creature with a
-	/// <herd> row for the biome at `origin`, that row's most animals within kHerdSpreadMeters of a point
-	/// kLandingHerdMeters from `origin`, the bearing drawn from the seed. None when no creature lives in that biome.
-	[[nodiscard]] std::vector<HerdAnimal>
-	landingHerd(const assets::EntryLibrary& library, world::WorldPoint origin, uint64_t worldSeed, const HerdGround& ground);
 
 	/// The wild creatures and their need lists, and the one way an animal is spawned.
 	class WildAnimals {
@@ -82,6 +67,8 @@ namespace ecs {
 		struct Species {
 			std::string name;
 			NeedLevels	needs;
+			std::optional<float> walkSpeed;
+			std::optional<float> sightRadius;
 		};
 		std::vector<Species> species;
 	};

@@ -136,9 +136,11 @@ namespace world_sim {
 		// quantum (rotatable-placed-items 3); it is for a parts def only, and a 400 for another def or a value
 		// that isn't a finite number. Answers ok with the ids of the entities it created, in the order spawned.
 		app::DevResponse devSpawn(const app::DevRequest& cmd);
-		// spawn with a wild creature's def: n animals around at (scatter, default 1 m apart), each snapped off water and
-		// refused on ground a mover can't stand on (moverGroundRefusal). Answers as spawn does.
+		// spawn with a wild creature's def: n animals (at most kMostAnimalsSpawned) around at, scatter metres apart (default
+		// 1), the centre and each spot refused as spawn refuses a tree (spawnGroundRefusal: meshed clear ground only, since an
+		// animal meshes none). Answers as spawn does.
 		app::DevResponse devSpawnAnimals(const app::DevRequest& cmd, const std::string& creature);
+		static constexpr long kMostAnimalsSpawned = 500;
 		// colonist?at=x,y&n=&name=: refused on water or a placed obstacle (moverGroundRefusal).
 		DevRefusal devColonist(const app::DevRequest& cmd);
 		void devNeed(const app::DevRequest& cmd);

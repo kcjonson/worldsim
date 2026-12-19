@@ -89,12 +89,21 @@ namespace assets::entry_loading {
 		const std::string label = "<creature>";
 		reserveScript(block, label);
 		if (primary) {
-			attributesOnly(block, {"mood", "script"}, label);
+			attributesOnly(block, {"mood", "script", "walkSpeed", "sightRadius"}, label);
 			if (block.attribute("mood").empty()) {
 				refuse(label, block, "mood", "");
 			} else {
 				rows.mood = boolean(block, "mood", label).value_or(false);
 			}
+			const auto positive = [&](const char* attribute, float most) -> std::optional<float> {
+				if (block.attribute(attribute).empty()) {
+					return std::nullopt;
+				}
+				const float value = boundedNumber(block, attribute, label, 0.0F, most, true);
+				return std::isnan(value) ? std::nullopt : std::optional<float>(value);
+			};
+			rows.walkSpeed = positive("walkSpeed", kMostWalkSpeed);
+			rows.sightRadius = positive("sightRadius", kMostSightRadius);
 		} else {
 			attributesOnly(block, {"script"}, label);
 		}
@@ -238,7 +247,14 @@ namespace assets::entry_loading {
 	void Loader::resolveCreatures() {
 		EntryLibrary& library = result.library;
 		for (CreatureRows& rows : creatureRows) {
-			CreatureEntry	  creature{.name = rows.name, .file = rows.primarySource, .mood = rows.mood, .herds = rows.herds};
+			CreatureEntry	  creature{
+				  .name = rows.name,
+				  .file = rows.primarySource,
+				  .mood = rows.mood,
+				  .walkSpeed = rows.walkSpeed,
+				  .sightRadius = rows.sightRadius,
+				  .herds = rows.herds,
+			  };
 			const std::size_t errorsBefore = result.errors.size();
 
 			// The creature's order: the primary block's includes, then its <creature> files', then its own

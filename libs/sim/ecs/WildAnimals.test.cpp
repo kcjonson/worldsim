@@ -1,11 +1,17 @@
 // Herd placement: the same seed and chunk give the same animals, a herd keeps to its biome, and an animal never stands
-// where the ground says it cannot.
+// where the ground says it cannot. Loading and spawning: every creature but the human is wild, with its own walk and sight.
 
 #include "WildAnimals.h"
 
+#include "ColonyMembership.h"
+#include "World.h"
+#include "components/Memory.h"
+#include "components/Mood.h"
+#include "components/Movement.h"
+#include "components/WildAnimal.h"
+
 #include <gtest/gtest.h>
 
-#include <cmath>
 #include <vector>
 
 namespace ecs::test {
@@ -61,17 +67,27 @@ namespace ecs::test {
 		EXPECT_TRUE(herdsInChunk(library, kChunk, 424242, wet).empty());
 	}
 
-	TEST(WildAnimalsTest, ALandingHerdStandsInSightOfTheLandingInItsBiome) {
-		const assets::EntryLibrary	  library = deerLibrary();
-		const world::WorldPoint		  origin(kChunk, glm::dvec2(256.0, 256.0));
-		const std::vector<HerdAnimal> herd = landingHerd(library, origin, 424242, everywhere(world::Biome::TemperateGrassland));
-		ASSERT_EQ(herd.size(), 4U) << "the row's most";
-		for (const HerdAnimal& animal : herd) {
-			const glm::dvec2 offset = animal.point.metersInChunk() - origin.metersInChunk();
-			EXPECT_LE(std::hypot(offset.x, offset.y), kLandingHerdMeters + kHerdSpreadMeters);
-		}
-		EXPECT_EQ(herd.front().point, landingHerd(library, origin, 424242, everywhere(world::Biome::TemperateGrassland)).front().point);
-		EXPECT_TRUE(landingHerd(library, origin, 424242, everywhere(world::Biome::HotDesert)).empty());
+	TEST(WildAnimalsTest, LoadsEveryCreatureButTheHumanAndSpawnsOnlyThose) {
+		assets::EntryLibrary library = deerLibrary();
+		library.creatures.front().walkSpeed = 1.4F;
+		library.creatures.front().sightRadius = 12.0F;
+		library.creatures.push_back(assets::CreatureEntry{.name = std::string(kHumanDefinition), .mood = true});
+		WildAnimals animals;
+		ASSERT_TRUE(animals.load(library).empty());
+		EXPECT_TRUE(animals.isWild("RedDeer"));
+		EXPECT_FALSE(animals.isWild(kHumanDefinition));
+		EXPECT_FALSE(animals.isWild("Wolf"));
+
+		World					world;
+		const world::WorldPoint at(kChunk, glm::dvec2(100.0, 100.0));
+		EXPECT_EQ(animals.spawn(world, "Wolf", at), kInvalidEntity);
+		EXPECT_EQ(animals.spawn(world, kHumanDefinition, at), kInvalidEntity);
+		const EntityID deer = animals.spawn(world, "RedDeer", at);
+		ASSERT_NE(deer, kInvalidEntity);
+		EXPECT_TRUE(world.hasComponent<WildAnimal>(deer));
+		EXPECT_FALSE(world.hasComponent<Mood>(deer));
+		EXPECT_FLOAT_EQ(world.getComponent<MovementTarget>(deer)->speed, 1.4F) << "the creature's walkSpeed";
+		EXPECT_FLOAT_EQ(world.getComponent<Memory>(deer)->sightRadius, 12.0F) << "the creature's sightRadius";
 	}
 
 } // namespace ecs::test

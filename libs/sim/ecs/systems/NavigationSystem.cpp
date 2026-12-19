@@ -989,7 +989,19 @@ namespace ecs {
 	// Read as offsets from the served limit's centre.
 	world::WorldPoint NavigationSystem::stepWithinSight(EntityID mover, world::WorldPoint from, world::WorldPoint to) const {
 		const auto disc = moverDiscs.find(mover);
-		if (disc == moverDiscs.end() || !disc->second.served.has_value()) {
+		if (disc == moverDiscs.end()) {
+			// A mover with no disc of its own (a wild animal) steps only onto ground another's served limit holds.
+			const bool held = std::ranges::any_of(moverDiscs, [to](const auto& entry) {
+				if (!entry.second.served.has_value()) {
+					return false;
+				}
+				const glm::vec2 out = world::offset(entry.second.served->centre, to);
+				const float reach = static_cast<float>(entry.second.served->rangeMm) / static_cast<float>(geometry::kMillimetersPerMeter);
+				return glm::dot(out, out) <= reach * reach;
+			});
+			return held ? to : from;
+		}
+		if (!disc->second.served.has_value()) {
 			return from;
 		}
 		const world::WorldPoint& centre = disc->second.served->centre;
@@ -1073,6 +1085,10 @@ namespace ecs {
 		};
 		for (auto [entity, location, agent] : world->view<Location, AgentRadius>()) {
 			(void)agent;
+			// A wild animal brings no ground of its own in: it walks only where the others' limits hold (stepWithinSight).
+			if (world->hasComponent<WildAnimal>(entity)) {
+				continue;
+			}
 			const geometry::Vec2i64 hereMm = nav::sheetMillimeters(location.point);
 			const float				range  = meshingRange(entity);
 			auto [it, fresh]			   = moverDiscs.try_emplace(entity);

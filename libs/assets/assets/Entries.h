@@ -613,6 +613,9 @@ namespace assets {
 
 	/// The most animals one herd holds.
 	inline constexpr uint32_t kMostInHerd = 12;
+	/// The fastest walk and the farthest sight a <creature> may give, in metres a second and metres.
+	inline constexpr float kMostWalkSpeed = 20.0F;
+	inline constexpr float kMostSightRadius = 200.0F;
 
 	/// A `<herd>` row: where the creature lives wild. Each herd square of the world (ecs::kHerdSquareMeters on a side)
 	/// whose middle lies in `biome` holds a herd with this chance, of `fewest` to `most` animals.
@@ -629,6 +632,9 @@ namespace assets {
 		/// The folder's primary file, as the creature loader's messages name it.
 		std::string file;
 		bool		mood = false;
+		/// How fast it walks, metres a second, and how far it sees, metres; none leaves the spawner's default.
+		std::optional<float> walkSpeed;
+		std::optional<float> sightRadius;
 		/// The behaviors it includes, in the creature's order.
 		std::vector<EntryHandle<BehaviorEntry>> behaviors;
 		std::vector<CreatureNeed>				needs;

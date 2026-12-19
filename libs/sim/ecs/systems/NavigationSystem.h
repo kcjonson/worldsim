@@ -173,7 +173,8 @@ class NavigationSystem : public ISystem {
 	// The farthest point along `from` -> `to` that `mover` may walk to with what he sees (his sight
 	// distance round him) still inside the last limit of his in the mesh: `to` when all of it is,
 	// the point where the step leaves it, or, already past it, `to` only when that comes no farther
-	// out. `from` for a mover with no limit in the mesh yet: he stands until his first one lands.
+	// out. `from` for a mover with no limit in the mesh yet: he stands until his first one lands. A mover with no disc
+	// (a wild animal, which meshes nothing) gets `to` only when it is inside another mover's served limit.
 	// Movement takes each stride through it.
 	[[nodiscard]] world::WorldPoint stepWithinSight(EntityID mover, world::WorldPoint from, world::WorldPoint to) const;
 

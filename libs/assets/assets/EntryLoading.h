@@ -123,6 +123,8 @@ namespace assets::entry_loading {
 		std::string					 name;
 		std::string					 primarySource;
 		bool						 mood = false;
+		std::optional<float>		 walkSpeed;
+		std::optional<float>		 sightRadius;
 		std::vector<CreatureInclude> includes;
 		std::vector<CreatureNeedRow> needs;
 		std::vector<CreatureCostRow> costs;
@@ -293,6 +295,8 @@ namespace assets::entry_loading {
 				std::string expected;
 				if (maximum == std::numeric_limits<float>::max()) {
 					expected = aboveMinimum ? "a number above " + numberText(minimum) : "a number, " + numberText(minimum) + " or more";
+				} else if (aboveMinimum) {
+					expected = "a number above " + numberText(minimum) + ", up to " + numberText(maximum);
 				} else {
 					expected = "a number from " + numberText(minimum) + " to " + numberText(maximum);
 				}

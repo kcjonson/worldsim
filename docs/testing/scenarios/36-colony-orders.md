@@ -1,7 +1,7 @@
 # Scenario 36: Colony orders
 
 **Status:** ready  
-**Last verified:** 2026-12-19, wild animals steps 1-5 pass, step 4 without the clear-on-empty-ground click (WOR-1474)
+**Last verified:** 2026-12-19, wild animals steps 1-6 and 8-12 pass; step 7 not run (WOR-1474)
 
 Colony orders (epic WOR-1469). Spec: [colony-orders.md](../../design/game-systems/world/colony-orders.md),
 technical: [colony-orders.md](../../technical/colony-orders.md). Each section is its own pass; later work adds its
@@ -11,22 +11,21 @@ sections here.
 
 ## Wild animals
 
-A wild species (the Red Deer) lives in temperate biomes: herds are put down when a chunk is first placed, a herd
-always stands in sight of a new colony's landing, and each animal grazes about and can be selected. It doesn't attack,
-flee, or join the colony.
+A wild species (the Red Deer) lives in temperate biomes: herds are put down when a chunk is first placed, and each
+animal grazes about on the colonists' ground and can be selected. It doesn't attack, flee, or join the colony.
 
 Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the dev server is on 127.0.0.1:8081.
-Poll `/api/state?what=animals` until it answers 200.
+Poll `/api/state?what=animals` until it answers 200. Read the colonist's `x`,`y` from `/api/state?what=colonists`.
 
-1. `/api/state?what=animals` lists Red Deer (`def` "RedDeer"), a hundred or more across the loaded chunks, and a few
-   (the landing herd) within about 25 m of the colonist in `what=colonists`.
-2. The view at the landing shows a few deer near the colonist: brown, side-on or end-on to their walk, about
-   two-thirds a colonist's height, legs stepping while they walk.
-3. Wait half a minute: the nearby deer's `task` is "Grazing", some have `walking` true, and their places have moved a
-   few metres. Deer far from the colony read "Waiting for the area to settle" and stand still.
-4. Pause the clock and click a nearby deer: it gets the selection outline, and the info panel reads "Red Deer" with
-   "Status: Wild" and "Activity: Grazing", and no buttons. Clicking empty ground clears it.
-5. `/api/dev/spawn?def=RedDeer&at=<x>,<y>&n=3` a few metres from the colonist: ok with three entity ids, and three deer
-   stand there and start grazing. The same at a spot 400 m out (no ground near the colony): a 400 that says no spot
-   takes a RedDeer.
-6. The colonist goes on with his own needs and work; no deer appears in the colonist list or the colony count.
+1. `/api/state?what=animals`: several herds of Red Deer (`def` "RedDeer") across the loaded chunks.
+2. Read the far deer's `task`: those away from the colony read "Waiting for the area to settle" and stand still.
+3. `/api/dev/spawn?def=RedDeer&at=<colonist x + 5>,<colonist y>&n=3`: ok with three entity ids.
+4. Look at the colonist: three brown deer stand a few metres off him, side-on or end-on to their walk.
+5. Wait half a minute and read `what=animals`: the three read "Grazing".
+6. Read them again a little later: some have `walking` true and their places have moved a few metres.
+7. Watch one walk: its legs step.
+8. Pause the clock and click one of the three: it gets the selection outline.
+9. Read the info panel: "Red Deer", "Status: Wild", "Activity: Grazing", and no buttons.
+10. Click empty ground: the selection clears.
+11. `/api/dev/spawn?def=RedDeer&at=0,-400`: a 400 refusing the spot (no meshed ground there).
+12. Read `what=colonists`: the colonist goes on with his own needs and work, and no deer is listed.

@@ -32,7 +32,6 @@ namespace ecs {
 	namespace {
 		/// The stream herd placement draws from, apart from every other use of the world seed.
 		constexpr uint64_t kHerdStream = 0x48455244; // "HERD"
-		constexpr uint64_t kLandingHerdStream = 0x4C414E44; // "LAND"
 
 		uint64_t chunkKey(world::ChunkCoordinate chunk) {
 			const uint64_t column = static_cast<uint32_t>(chunk.column());
@@ -100,31 +99,6 @@ namespace ecs {
 		return animals;
 	}
 
-	std::vector<HerdAnimal>
-	landingHerd(const assets::EntryLibrary& library, world::WorldPoint origin, uint64_t worldSeed, const HerdGround& ground) {
-		const world::Biome biome = ground.biomeAt(origin);
-		for (const assets::CreatureEntry& creature : library.creatures) {
-			const auto row = std::ranges::find(creature.herds, biome, &assets::HerdRow::biome);
-			if (row == creature.herds.end()) {
-				continue;
-			}
-			std::mt19937	 rng(static_cast<uint32_t>(foundation::deriveSeed(worldSeed, kLandingHerdStream)));
-			const double	 bearing = drawUnit(rng) * 2.0 * std::numbers::pi;
-			const glm::dvec2 centre = glm::dvec2(std::cos(bearing), std::sin(bearing)) * kLandingHerdMeters;
-			std::vector<HerdAnimal> animals;
-			for (uint32_t member = 0; member < row->most; ++member) {
-				const double angle = drawUnit(rng) * 2.0 * std::numbers::pi;
-				const double distance = std::sqrt(drawUnit(rng)) * kHerdSpreadMeters;
-				const world::WorldPoint point = origin + (centre + glm::dvec2(std::cos(angle), std::sin(angle)) * distance);
-				if (ground.standable(point)) {
-					animals.push_back({.creature = creature.name, .point = point});
-				}
-			}
-			return animals;
-		}
-		return {};
-	}
-
 	std::vector<std::string> WildAnimals::load(const assets::EntryLibrary& library) {
 		std::vector<Species>	 loaded;
 		std::vector<std::string> errors;
@@ -132,7 +106,7 @@ namespace ecs {
 			if (creature.name == kHumanDefinition) {
 				continue;
 			}
-			Species					 kind{.name = creature.name, .needs = {}};
+			Species kind{.name = creature.name, .needs = {}, .walkSpeed = creature.walkSpeed, .sightRadius = creature.sightRadius};
 			std::vector<std::string> needErrors = kind.needs.load(library, creature.name);
 			errors.insert(errors.end(), needErrors.begin(), needErrors.end());
 			loaded.push_back(std::move(kind));
@@ -156,14 +130,21 @@ namespace ecs {
 		setPosition(world, entity, point);
 		world.addComponent<Rotation>(entity, Rotation{0.0F});
 		world.addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-		world.addComponent<MovementTarget>(entity, MovementTarget{.speed = kWildWalkSpeed, .active = false});
+		MovementTarget movement{.active = false};
+		if (kind->walkSpeed) {
+			movement.speed = *kind->walkSpeed;
+		}
+		world.addComponent<MovementTarget>(entity, movement);
 		world.addComponent<FacingDirection>(entity, FacingDirection{});
 		world.addComponent<AnimationState>(entity, AnimationState{});
 		world.addComponent<Appearance>(entity, Appearance{kind->name, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 		world.addComponent<NeedsComponent>(entity, NeedsComponent(kind->needs));
-		// A route is planned over what its mover has seen, so an animal keeps the sight a route needs and no more.
+		// A route is planned over what its mover has seen, so an animal keeps a sight radius for its routes; it has no
+		// colonist's Mood or Thoughts.
 		Memory memory{.owner = entity};
-		memory.sightRadius = kWildSightMeters;
+		if (kind->sightRadius) {
+			memory.sightRadius = *kind->sightRadius;
+		}
 		world.addComponent<Memory>(entity, std::move(memory));
 		world.addComponent<Inventory>(entity, Inventory{});
 		world.addComponent<Task>(entity, Task{});
