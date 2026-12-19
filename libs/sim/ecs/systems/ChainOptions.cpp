@@ -1931,7 +1931,7 @@ namespace ecs {
 			if (source == nullptr || !source->capabilities.harvestable.has_value()) {
 				return true;
 			}
-			if (!inventoryHoldsToolType(decision.inventory, m_registry, source->capabilities.harvestable->requiredToolType)) {
+			if (!holdsToolToCut(decision.inventory, m_registry, source)) {
 				return false;
 			}
 			const uint32_t unbounded = std::numeric_limits<uint32_t>::max();

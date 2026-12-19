@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  The kinds of mark the player puts on a thing: what each takes (`on`), the action that does it, and the row of the
+  The kinds of mark the player puts on a thing: what each takes (`on`), its badge, and the row of the
   work-priorities table its work falls under. A harvestable names its kind with `order`, and the work that does a mark
   of each kind is in work/orders.xml. See /docs/technical/colony-orders.md (Order kinds as data).
 
-  Hunt (on="huntable", action="hunt", row="hunting") joins these once a huntable creature and its action exist.
+  Hunt (on="huntable", row="hunting") joins these once a huntable creature and its action exist.
 -->
 <orders>
-  <mark id="chop" label="Chop" verb="Chopping {source}" icon="axe" colour="mark.chop" on="harvestable" action="harvest" row="fell_trees"/>
-  <mark id="harvest" label="Harvest" verb="Harvesting {source}" icon="hand" colour="mark.harvest" on="harvestable" action="harvest" row="foraging"/>
-  <mark id="mine" label="Mine" verb="Mining {source}" icon="pick" colour="mark.mine" on="harvestable" action="harvest" row="mine"/>
+  <mark id="chop" label="Chop" icon="axe" colour="mark.chop" on="harvestable" row="fell_trees"/>
+  <mark id="harvest" label="Harvest" icon="hand" colour="mark.harvest" on="harvestable" row="foraging"/>
+  <mark id="mine" label="Mine" icon="pick" colour="mark.mine" on="harvestable" row="mine"/>
 </orders>

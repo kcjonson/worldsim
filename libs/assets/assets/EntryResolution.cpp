@@ -280,9 +280,6 @@ namespace assets::entry_loading {
 				resolveReference(*work.mark, library.markIds, "", label, "mark", "mark");
 			}
 		}
-		for (MarkEntry& mark : library.marks) {
-			resolveReference(mark.action, library.actionIds, "", mark.file + ": " + entryLabel("mark", mark.id), "action", "action");
-		}
 		for (OrderEntry& order : library.orders) {
 			resolveReference(order.chain, library.chainIds, "", order.file + ": " + entryLabel("order", order.id), "chain", "chain");
 		}

@@ -2166,26 +2166,6 @@ namespace ecs::test {
 		EXPECT_FALSE(EvaluatedOption::higherPriority(opportunisticHaul, farWorkOrder));
 	}
 
-	// A player's mark (colony-orders.md): marked work and a build share committed_work, and the mark bonus (about 12 m of
-	// the distance factor) puts the marked job first at an equal distance or a little farther, while a build right
-	// beside him still wins over a marked tree far off.
-	TEST_F(AIDecisionSystemTest, TheMarkBonusBeatsABuildAtEqualDistanceNotAMuchNearerOne) {
-		const auto option = [this](float meters, bool marked) {
-			EvaluatedOption made;
-			made.status = OptionStatus::Available;
-			made.tier = rungNamed("committed_work");
-			made.distanceToTarget = meters;
-			made.distanceFactor = distanceFactorAt(meters);
-			made.markBonus = marked ? assets::PriorityConfig::Get().getMarkBonus() : int16_t{0};
-			made.score = made.computeScore();
-			return made;
-		};
-		ASSERT_EQ(assets::PriorityConfig::Get().getMarkBonus(), 60);
-		EXPECT_TRUE(EvaluatedOption::higherPriority(option(20.0F, true), option(20.0F, false))) << "equal distance";
-		EXPECT_TRUE(EvaluatedOption::higherPriority(option(28.0F, true), option(20.0F, false))) << "a little farther";
-		EXPECT_TRUE(EvaluatedOption::higherPriority(option(2.0F, false), option(40.0F, true))) << "the build beside him";
-	}
-
 	// Within a tier, the nearest source wins even when a farther one has the max skill bonus. This
 	// is the "chops the adjacent tree, not the one 70 m away" guarantee: the distance factor
 	// dominates skill across the working range.

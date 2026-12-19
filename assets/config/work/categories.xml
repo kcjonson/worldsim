@@ -12,6 +12,7 @@
   <category id="construction" label="Construction" order="5"/>
   <category id="hauling" label="Hauling" order="6"/>
   <category id="cleaning" label="Cleaning" order="7"/>
+  <!-- The player's marked work (orders.xml), a stopgap until the work-priorities table takes its rows. -->
   <category id="gathering" label="Gathering" order="8"/>
   <category id="food" label="Food" order="9"/>
 </colonyWork>

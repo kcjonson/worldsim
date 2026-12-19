@@ -679,11 +679,11 @@ namespace queries {
 				if (row.fact == fact::kDistance) {
 					distanceWeight += weight;
 				} else if (kFactSpecs[row.fact].scope == FactScope::Item && kFactSpecs[row.fact].answered && !isPlaceFact(row.fact) &&
-						   weight != 0.0F && (row.fact != fact::kMarked || anyMarks())) {
+						   weight != 0.0F) {
 					// The best a remembered thing could add apart from distance: place facts read 0 on a thing, and so
-					// does a fact nothing answers.
+					// does a fact nothing answers. `marked` reaches only the definitions the colony has marks on (boundOf).
 					const FactSpec& spec = kFactSpecs[row.fact];
-					itemBound += std::max(weight * spec.low, weight * spec.high);
+					(row.fact == fact::kMarked ? markedBound : itemBound) += std::max(weight * spec.low, weight * spec.high);
 				}
 			}
 			placesRankBelow = placeClassKnown && placeBeyondSomeLine;
@@ -1726,7 +1726,7 @@ namespace queries {
 				if ((!fallbackPhase && seed.terms->excluded) || !gateLets(seed.definition)) {
 					continue;
 				}
-				seed.bound = seed.terms->score + itemBound;
+				seed.bound = seed.terms->score + boundOf(seed.definition);
 				maxBound = std::max(maxBound, seed.bound);
 				seed.walk = walkOf(memo, seed.definition, *remembered);
 				seed.next = 0;
@@ -1925,8 +1925,12 @@ namespace queries {
 				   request.goal->footprint->blockedBy(evaluator.registry, known.defNameId, known.position);
 		}
 
-		/// Whether the colony holds any mark, so `marked` can lift some candidate.
-		[[nodiscard]] bool anyMarks() const { return world.marks != nullptr && !world.marks->empty(); }
+		/// The best a remembered thing of `definition` could add apart from distance: `marked` only while some thing of it is
+		/// marked, so a query weighing marks searches no farther for a definition with none.
+		[[nodiscard]] float boundOf(uint32_t definition) const {
+			const bool marked = markedBound != 0.0F && world.marks != nullptr && world.marks->markedOf(definition) > 0;
+			return itemBound + (marked ? markedBound : 0.0F);
+		}
 
 		/// The thing a Marked goal works, when the creature remembers it, as a candidate of the goal's marked row `source`.
 		void considerMarked(const SourcePlan& source, bool fallbackPhase) {
@@ -2015,7 +2019,7 @@ namespace queries {
 				const ecs::KnownWorldEntity& known = *memory.getWorldEntity(step.key);
 				if (!counting) {
 					const DefinitionTerms& terms = termsOf(known.defNameId);
-					const float reach = horizon(terms.score + itemBound, thresholdFor(fallbackPhase, !fallbackPhase && terms.preferredBelow));
+					const float reach = horizon(terms.score + boundOf(known.defNameId), thresholdFor(fallbackPhase, !fallbackPhase && terms.preferredBelow));
 					if (std::sqrt(step.distanceSquared) > reach + kHorizonSlackMeters) {
 						anyCandidate = true;
 						continue;
@@ -2258,6 +2262,7 @@ namespace queries {
 		CellFrame					  cellFrame;
 		float						  distanceWeight = 0.0F;
 		float						  itemBound = 0.0F;
+		float						  markedBound = 0.0F;
 		uint64_t					  requestStamp = 0;
 		std::size_t					  capacity = 1;
 		bool						  itemPreferRows = false;

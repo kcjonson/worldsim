@@ -128,7 +128,7 @@ namespace ecs {
 		GoalType type{};
 
 		// Destination (where items go / work happens)
-		EntityID		  destinationEntity; // Storage, crafting station, build site
+		EntityID		  destinationEntity = kInvalidEntity; // Storage, crafting station, build site; none for a mark's goal
 		world::WorldPoint destinationPosition;
 		uint32_t		  destinationDefNameId = 0; // For display
 
@@ -297,7 +297,8 @@ namespace ecs {
 
 		// Index: destination entity → goalId
 		std::unordered_map<EntityID, uint64_t> destinationToGoal;
-		// Top-level goals on an entity; a goal on a place (a mark's) is told apart by its own data.
+		// Top-level goals on an entity; a goal on a place (a mark's) is told apart by its own data. Only Marked goals are
+		// made top-level with no destination entity (GoalTaskRegistry.test.cpp pins it).
 		[[nodiscard]] static bool indexedByDestination(const GoalTask& goal) {
 			return !goal.parentGoalId.has_value() && goal.destinationEntity != kInvalidEntity;
 		}

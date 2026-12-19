@@ -19,28 +19,27 @@ How marks are stored, offered as work, ranked, drawn, and authored. Paths are as
 
 ```xml
 <orders>
-  <mark id="chop" label="Chop" verb="Chopping {source}" icon="axe" colour="mark.chop"
-        on="harvestable" action="harvest" row="fell_trees"/>
-  <mark id="harvest" label="Harvest" verb="Harvesting {source}" icon="hand" colour="mark.harvest"
-        on="harvestable" action="harvest" row="foraging"/>
-  <mark id="mine" label="Mine" verb="Mining {source}" icon="pick" colour="mark.mine"
-        on="harvestable" action="harvest" row="mine"/>
+  <mark id="chop" label="Chop" icon="axe" colour="mark.chop" on="harvestable" row="fell_trees"/>
+  <mark id="harvest" label="Harvest" icon="hand" colour="mark.harvest" on="harvestable" row="foraging"/>
+  <mark id="mine" label="Mine" icon="pick" colour="mark.mine" on="harvestable" row="mine"/>
 </orders>
 ```
 
 `on` names a capability the loader knows, so hunt (`on="huntable"`) joins with the huntable capability and its action; until then it is a comment in the file. `label`, `icon`, and `row` are required; `row` is kept as data for the priorities table, which has no rows yet. The game's config load (`GameConfig.cpp`) refuses a harvestable whose `order` names no mark kind that takes harvestables.
 
-The `harvestable` capability gains a required `order` attribute (`chop`, `harvest`, `mine`) naming its kind; load validation fails a harvestable without one, and every shipped harvestable is given its kind in the same change. This is the same fact the priorities table needs (which row a harvest falls under), so it's data the work rows read too, not a separate setting. Icons the UI icon set lacks (axe, hand, pick, bow) are added to it.
+The `harvestable` capability gains a required `order` attribute (`chop`, `harvest`, `mine`) naming its kind; the game's config load fails a harvestable without one, or one naming a kind marks.xml lacks (`GameConfig.cpp`, its one check), and every shipped harvestable is given its kind in the same change. This is the same fact the priorities table needs (which row a harvest falls under), so it's data the work rows read too, not a separate setting. Icons the UI icon set lacks (axe, hand, pick, bow) are added to it.
 
 ## The mark store
 
 `libs/sim` holds a colony-wide `MarkRegistry`: target identity to `{kind, placedAt}`.
 
 - Target identity for static things is the `PlaceKey` (`placeKey(point, defNameId)`, a 0.1 m cell and the def), the key memory, claims, and regrowth already use; for animals, the ECS entity (not built).
-- `ecs::MarkSystem` (priority 54) owns the registry. Each update it drops the mark of any thing its loaded chunk's index no longer holds (felled, cleared, removed); the placement executor's removal queue has one reader (the nav mesh), so the system asks the index instead of listening. A harvest that lands on a marked thing (`ActionSystem::takeFromSource`) completes the mark, whichever goal the cut was for.
+- `ecs::MarkSystem` (priority 54) owns the registry. Each update it drops the mark of any thing its loaded chunk's index no longer holds (felled, cleared, removed); the placement executor's removal queue has one reader (the nav mesh), so the system asks the index instead of listening. A harvest that lands on a marked thing (`ActionSystem::takeFromSource`) completes the mark, whichever goal the cut was for; a pooled source (a bush's sticks drawn over several cuts) only once its pool runs dry or it is cleared. A mark on a thing whose chunk is unloaded stays, since an unplaced chunk says nothing of what stands in it. A mark whose goal is gone, or whose goal id now names another goal (ids start over when the goal registry is cleared for a new game), is forgotten.
+- Marking a thing again with its own kind changes nothing (the goal, and a cut under way, stay); another kind replaces the mark and its goal.
+- The registry keeps how many things of each def are marked (`markedOf`), for the query horizon below.
 - Each mark is a goal in `GoalTaskRegistry` (`GoalType::Marked`, owner `GoalOwner::MarkRegistry`, `GoalTask::marked` holding the key and the kind), made and removed with the mark. Goals on a place rather than an entity are not indexed by destination entity, so many marks never collapse into one goal.
 - A mark carries `MarkOwner` (only `Player` so far) for the region marks below.
-- Waits (`ecs::MarkWait`, read every 30 updates and at once when a mark changes): `unseen` (no colonist remembers the thing) sets the goal `NoSource`; `needs_tool` (no colonist holds the tool the cut needs) and `not_ripe` (regrowing) set it `Blocked`; `unreachable` (every colonist who knows it holds a no-route verdict on it) is reported on the mark and leaves the goal `Available`, since each colonist finds his own way.
+- Waits (`ecs::MarkWait`, read for every mark every 30 updates, and for a new mark the update it is placed): each is the decision's own gate asked of the colony, the tool gate through `toolToCut` (InventoryMass.h, which the decision's cut and the harvest also ask), regrowth through `worldSourceRegrowingUntil`, and the reach verdict through `SourceReachMemo::hasVerdict`; a reading gathers the colony's memories, packs, and verdicts once, and asks each tool type once. `unseen` (no colonist remembers the thing) sets the goal `NoSource`; `needs_tool` (no colonist holds the tool the cut needs) and `not_ripe` (regrowing) set it `Blocked`; `unreachable` (every colonist who knows it holds a no-route verdict on it) is reported on the mark and leaves the goal `Available`, since each colonist finds his own way.
 
 ## Offering and ranking
 
@@ -55,12 +54,12 @@ Work entries in `assets/config/work/orders.xml`, one per kind (`chop_marked`, `h
 
 The chain grammar has no optional legs, and none is needed: what he carries off goes on as any carried goods do, delivered by `carry_in` (gathering.xml) to a build, craft, or storage root that wants it, and an armful nothing wants is set down before he idles; what he can't carry drops at the source, as the harvest's overflow always has.
 
-The categories are `gathering` (chop, mine) and `food` (harvest), added to categories.xml, since a work entry's category must be one. The kind's `row` maps onto the priorities table when it lands.
+The categories are `gathering` (chop, mine) and `food` (harvest), added to categories.xml, since a work entry's category must be one. They are a stopgap until the priorities table lands: the kind's `row` maps onto the table then, and these categories go.
 
 Ranking:
 
 - A `mark` score term (`<MarkBonus><bonus>60</bonus></MarkBonus>` in `priority-tuning.xml`, about 12 m of the distance factor) on every marked work entry (`EvaluatedOption::markBonus`). A rung of its own was rejected, because it would put every mark above every build whatever the distance, and leave the priorities table nothing to trade.
-- `cut_for_goal`'s source query gains `<weigh fact="marked" by="300"/>`, so a marked source wins over an unmarked one up to 300 m farther for the same goal. Completing that cut completes the mark. `marked` is an item fact the query evaluator answers from the colony's marks; it widens the search horizon only while some mark exists.
+- `cut_for_goal`'s source query gains `<weigh fact="marked" by="300"/>`, so a marked source wins over an unmarked one up to 300 m farther for the same goal. Completing that cut completes the mark. `marked` is an item fact the query evaluator answers from the colony's marks; it widens the search horizon (by the row's weight, 300 m) only for a def with some thing marked.
 - Work-priority forbid and priority apply through the row when the table lands. No code is needed here beyond the row mapping.
 - Claims: `use` on the target, as `cut_and_carry_in` does. A hunted animal's claim also stops its wander (below).
 - Waiting states (no capable colonist, not ripe, unreachable) are reported the way blocked goals already are, and the marker reads them.
@@ -83,7 +82,7 @@ The rewrite:
 
 ## Cancel
 
-Removing a mark ends its goal; a colonist whose task's root goal ends drops it through the existing goal-retired path (task-claims.md). The harvest action can't be interrupted by other work, but a withdrawn mark stops it at once (`AIDecisionSystem`, `markWithdrawn`). Harvest has no saved progress, so a part-done chop is lost.
+Removing a mark ends its goal; a colonist whose task's root goal ends drops it through the existing goal-retired path (task-claims.md). The harvest action can't be interrupted by other work, but the marked entries carry `stopsWhenWithdrawn="true"` (queries-and-chains.md), so a cut whose root goal is gone stops at once. The decision reads the attribute, never the goal type; builds and teardowns leave it out, and started work there finishes. Harvest has no saved progress, so a part-done chop is lost.
 
 ## Player input
 
@@ -112,6 +111,6 @@ Removing a mark ends its goal; a colonist whose task's root goal ends drops it t
 
 ## Testing
 
-- Unit: mark registry lifecycle (mark, replace, removal drops it, player and region marks on one thing done by one job), a region's chop falls under Clear site and a player's under Fell trees, keep-clear (a plant spawned on a site waiting for materials is marked and holds the materials; marks drop at build start and on a cut), ranking (a marked tree beats an unmarked one for a wood goal at any distance; mark bonus versus a build at equal and unequal distance), forbid removes marked work for that colonist, cancel ends the task, hunt kills and spawns a carcass.
+- Unit: mark registry lifecycle (mark, replace, removal drops it, player and region marks on one thing done by one job), a region's chop falls under Clear site and a player's under Fell trees, keep-clear (a plant spawned on a site waiting for materials is marked and holds the materials; marks drop at build start and on a cut), ranking (a marked tree beats an unmarked one for a wood goal up to 300 m farther; the mark bonus reaches the marked option through the decision), forbid removes marked work for that colonist, cancel ends the task, hunt kills and spawns a carcass.
 - Scenario `docs/testing/scenarios/36-colony-orders.md`: draw a foundation over trees and see their badges clear as they fall; chop a single tree from the panel; drag-chop a grove and see badges; Ctrl-drag unmarks half; Cancel tool clears a mark; a storage container calling for wood takes marked trees first; the asset-drawn sign shows up close and the badge far out; mine a rock; harvest a bush; hunt an animal and see the carcass hauled.
 - Perf: the bulk-mark rebake, as above. Everything else is a few badges a frame.

@@ -39,7 +39,12 @@ namespace ecs {
 	const Mark&
 	MarkRegistry::mark(assets::EntryHandle<assets::MarkEntry> kind, uint32_t defNameId, world::WorldPoint position, double now) {
 		const PlaceKey target = placeKey(position, defNameId);
-		unmark(target);
+		if (const auto found = marks.find(target); found != marks.end()) {
+			if (found->second.kind == kind) {
+				return found->second;
+			}
+			erase(found, true);
+		}
 		GoalTask goal;
 		goal.type = GoalType::Marked;
 		goal.owner = GoalOwner::MarkRegistry;
@@ -48,8 +53,20 @@ namespace ecs {
 		goal.marked = MarkedThing{.key = target, .kind = kind};
 		const uint64_t goalId = GoalTaskRegistry::Get().createGoal(std::move(goal));
 		++changes;
+		++byDefinition[defNameId];
 		return marks[target] =
 				   Mark{.target = target, .position = position, .defNameId = defNameId, .kind = kind, .placedAt = now, .goalId = goalId};
+	}
+
+	void MarkRegistry::erase(std::map<PlaceKey, Mark>::iterator found, bool withGoal) {
+		if (withGoal) {
+			GoalTaskRegistry::Get().removeGoal(found->second.goalId);
+		}
+		if (const auto count = byDefinition.find(found->second.defNameId); count != byDefinition.end() && --count->second == 0) {
+			byDefinition.erase(count);
+		}
+		marks.erase(found);
+		++changes;
 	}
 
 	bool MarkRegistry::unmark(const PlaceKey& target) {
@@ -57,9 +74,7 @@ namespace ecs {
 		if (found == marks.end()) {
 			return false;
 		}
-		GoalTaskRegistry::Get().removeGoal(found->second.goalId);
-		marks.erase(found);
-		++changes;
+		erase(found, true);
 		return true;
 	}
 
@@ -70,7 +85,11 @@ namespace ecs {
 
 	void MarkRegistry::setWait(const PlaceKey& target, MarkWait wait) {
 		const auto found = marks.find(target);
-		if (found == marks.end() || found->second.wait == wait) {
+		if (found == marks.end()) {
+			return;
+		}
+		found->second.waitRead = true;
+		if (found->second.wait == wait) {
 			return;
 		}
 		found->second.wait = wait;
@@ -78,18 +97,14 @@ namespace ecs {
 	}
 
 	void MarkRegistry::clear() {
-		for (const auto& [target, mark] : marks) {
-			GoalTaskRegistry::Get().removeGoal(mark.goalId);
+		while (!marks.empty()) {
+			erase(marks.begin(), true);
 		}
-		if (!marks.empty()) {
-			++changes;
-		}
-		marks.clear();
 	}
 
 	void MarkRegistry::forget(const PlaceKey& target) {
-		if (marks.erase(target) > 0) {
-			++changes;
+		if (const auto found = marks.find(target); found != marks.end()) {
+			erase(found, false);
 		}
 	}
 

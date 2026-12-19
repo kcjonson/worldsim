@@ -58,7 +58,7 @@
     <do action="deposit" claims="inbound in_flight" amount="carried"/>
   </chain>
 
-  <!-- A source the player marked (colony-orders.md) wins over an unmarked one across the whole distance range. -->
+  <!-- A source the player marked (colony-orders.md) wins over an unmarked one up to 300 m farther. -->
   <query id="cut_for_goal">
     <from yields="goal"/>
     <weigh fact="distance" by="-1"/>

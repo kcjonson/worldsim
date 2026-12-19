@@ -86,6 +86,8 @@ namespace ecs {
 		uint32_t added = 0;
 		// Whether the collection happened: something came off the source, or a clear removed it.
 		bool took = false;
+		// A pooled source (a bush's sticks) gives over several cuts; its mark asks for the whole pool.
+		bool poolLeft = false;
 
 		// Take the source from the world and report what it was just before; a source that is gone,
 		// whoever took it, is forgotten so the colonist doesn't walk back to it.
@@ -255,6 +257,8 @@ namespace ecs {
 				);
 				if (draw.depleted || clears) {
 					takeSource(SourceTake::Remove);
+				} else {
+					poolLeft = true;
 				}
 			} else {
 				LOG_DEBUG(
@@ -325,8 +329,10 @@ namespace ecs {
 			// Below the full yield when carry- or slot-limited, or the source was gone or regrowing.
 			LOG_INFO(Engine, "[Action] Collected %u of %u x %s", added, source.quantity, source.itemDefName.c_str());
 		}
-		// A cut that landed on a marked thing is the work its mark asked for, whatever goal it was cut for.
-		if (took && source.sourceDefName != source.itemDefName && world != nullptr) {
+		// A cut that landed on a marked thing is the work its mark asked for, whatever goal it was cut for; a pooled
+		// source's, once its pool is drawn dry or it is cleared. A pickup takes the item itself (source and item are one
+		// def, a pile or a loose stone), and the player marks no such thing.
+		if (took && !poolLeft && source.sourceDefName != source.itemDefName && world != nullptr) {
 			if (auto* marks = world->tryGetSystem<MarkSystem>()) {
 				marks->harvested(placeKey(sourceAt, harvestRegistry.getDefNameId(source.sourceDefName)));
 			}

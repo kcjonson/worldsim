@@ -13,6 +13,7 @@
 #include <test-support/RepoRoot.h>
 #include <test-support/TempFolder.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -252,6 +253,35 @@ TEST_F(GameConfigNamesTest, ASleepableThingNoBetterThanTheGroundFailsTheLoad) {
 	assets::AssetRegistry::Get().registerTestDefinition(std::move(mat));
 	EXPECT_EQ(
 		loadAll().errors, std::vector<std::string>{"[assets] Test_Mat: its sleepable quality 40 sleeps no better than the ground (50)"}
+	);
+}
+
+// A harvestable names the kind of mark that takes it (colony-orders.md): one naming none, or a kind marks.xml lacks,
+// fails the load.
+TEST_F(GameConfigNamesTest, AHarvestableNamingNoMarkKindFailsTheLoad) {
+	assets::AssetDefinition rock;
+	rock.defName = "Test_Rock";
+	rock.capabilities.harvestable = assets::HarvestableCapability{.orderKind = "mine"};
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(rock));
+	const world_sim::GameConfigLoad named = loadAll();
+	EXPECT_TRUE(named.errors.empty()) << ::testing::PrintToString(named.errors);
+
+	assets::AssetDefinition unnamed;
+	unnamed.defName = "Test_Bush";
+	unnamed.capabilities.harvestable = assets::HarvestableCapability{};
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(unnamed));
+	assets::AssetDefinition unknown;
+	unknown.defName = "Test_Stump";
+	unknown.capabilities.harvestable = assets::HarvestableCapability{.orderKind = "dig"};
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(unknown));
+	std::vector<std::string> errors = loadAll().errors;
+	std::ranges::sort(errors);
+	EXPECT_EQ(
+		errors,
+		(std::vector<std::string>{
+			"[assets] Test_Bush: its harvestable order \"\" names no mark kind that takes harvestables",
+			"[assets] Test_Stump: its harvestable order \"dig\" names no mark kind that takes harvestables",
+		})
 	);
 }
 

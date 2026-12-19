@@ -9,12 +9,19 @@
 #include "../MarkRegistry.h"
 
 #include <cstdint>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 namespace assets {
 	class PlacementExecutor;
 }
 
 namespace ecs {
+
+	struct Inventory;
+	struct Memory;
+	struct SourceReachMemo;
 
 	/// Priority 54: before the goal systems and the decision, after vision.
 	class MarkSystem : public ISystem {
@@ -25,24 +32,39 @@ namespace ecs {
 		[[nodiscard]] const char* name() const override { return "Mark"; }
 
 		/// The placement index the marked things stand in. With none, no mark is dropped as gone and none waits to ripen.
-		void setPlacementData(assets::PlacementExecutor* placementExecutor) { m_placementExecutor = placementExecutor; }
+		void setPlacementData(assets::PlacementExecutor* placement) { placementExecutor = placement; }
 
-		[[nodiscard]] MarkRegistry&		  registry() { return m_registry; }
-		[[nodiscard]] const MarkRegistry& registry() const { return m_registry; }
+		[[nodiscard]] MarkRegistry&		  registry() { return marks; }
+		[[nodiscard]] const MarkRegistry& registry() const { return marks; }
 
 		/// A harvest landed on the thing at `target`: the work its mark asked for is done.
 		void harvested(const PlaceKey& target);
 
 	  private:
+		/// What one reading of the waits asks of the colony, gathered once for every mark it reads.
+		struct Colony {
+			struct Member {
+				const Memory*		   memory = nullptr;
+				const Inventory*	   inventory = nullptr;
+				const SourceReachMemo* reach = nullptr;
+			};
+			std::vector<Member> members;
+			/// Whether some member holds each tool type asked so far.
+			std::unordered_map<std::string, bool> toolHeld;
+		};
+
 		/// The thing is no longer in its chunk's index (felled, cleared, removed). A chunk not placed says nothing.
 		[[nodiscard]] bool	   targetGone(const Mark& mark) const;
-		[[nodiscard]] MarkWait waitOf(const Mark& mark, double now) const;
+		void				   gatherColony(Colony& colony) const;
+		[[nodiscard]] MarkWait waitOf(const Mark& mark, Colony& colony, double now) const;
+		/// Read the waits of every mark, or with `unreadOnly` of the marks placed since the last reading.
+		void readWaits(bool unreadOnly);
 
-		MarkRegistry			   m_registry;
-		assets::PlacementExecutor* m_placementExecutor = nullptr;
-		uint32_t				   m_frames = 0;
-		/// The registry's version when the waits were last read; a mark placed or taken off reads them again at once.
-		uint64_t m_waitsReadAt = 0;
+		MarkRegistry			   marks;
+		assets::PlacementExecutor* placementExecutor = nullptr;
+		uint32_t				   frames = 0;
+		/// The registry's version when the waits were last read: a mark placed since has its wait read at once.
+		uint64_t waitsReadAt = 0;
 
 		/// The waits read the colonists' memories and packs, so they are read every this many updates.
 		static constexpr uint32_t kWaitInterval = 30;

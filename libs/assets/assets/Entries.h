@@ -527,8 +527,6 @@ namespace assets {
 	/// The placeholders a work entry's text may name: the thing its goal works on, the source its query picked, and the
 	/// item the goal wants. Any other `{...}` in a work or idle text is a load error.
 	inline constexpr std::array<std::string_view, 3> kWorkTextPlaceholders = {"{}", "{source}", "{item}"};
-	/// The placeholder a mark kind's `verb` may name: the thing marked.
-	inline constexpr std::array<std::string_view, 1> kMarkTextPlaceholders = {"{source}"};
 
 	/// A `<text root>` row: the option's text for goals whose root is of its kind. Each one left out reads as the entry's.
 	struct WorkRootText {
@@ -537,19 +535,17 @@ namespace assets {
 		std::string noRoom;
 	};
 
-	/// A kind of mark the player puts on a thing (assets/config/orders/marks.xml): the capability it takes, the action that
-	/// does it, and the row of the work-priorities table its work falls under. A harvestable names its kind (`order`).
+	/// A kind of mark the player puts on a thing (assets/config/orders/marks.xml): the capability it takes, how its badge
+	/// looks, and the row of the work-priorities table its work falls under. A harvestable names its kind (`order`); the
+	/// work entry that does it (`mark`) holds its text and its chain.
 	struct MarkEntry {
-		std::string id;
-		std::string file;
-		std::string label;
-		/// The task's text while the mark is worked, `{source}` naming the thing; empty for none.
-		std::string					verb;
-		std::string					icon;
-		std::string					colour;
-		CapabilityType				on = CapabilityType::Harvestable;
-		EntryReference<ActionEntry> action;
-		std::string					row;
+		std::string	   id;
+		std::string	   file;
+		std::string	   label;
+		std::string	   icon;
+		std::string	   colour;
+		CapabilityType on = CapabilityType::Harvestable;
+		std::string	   row;
 	};
 
 	struct WorkEntry {
@@ -593,6 +589,9 @@ namespace assets {
 		std::string deliveringCard;
 		/// Its option rises within its rung with its goal's age (`ages`, true when left out).
 		bool ages = true;
+		/// Its uninterruptable action stops once its root goal is gone (`stopsWhenWithdrawn`, false when left out): the
+		/// player took the job back. Left out, work under way finishes as any uninterruptable action does.
+		bool stopsWhenWithdrawn = false;
 		/// The skill its option scores with, as the sim names it; left out, the skill of the first action its chain performs.
 		std::string skill;
 		/// The kind of mark a `marked` entry works; set exactly when its goal is `marked`.

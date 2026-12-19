@@ -45,6 +45,7 @@ namespace assets::entry_loading {
 			 "ages",
 			 "skill",
 			 "mark",
+			 "stopsWhenWithdrawn",
 			 "script"},
 			label
 		);
@@ -86,6 +87,7 @@ namespace assets::entry_loading {
 		}
 		optional(node, "skill", entry.skill, label);
 		entry.ages = boolean(node, "ages", label).value_or(true);
+		entry.stopsWhenWithdrawn = boolean(node, "stopsWhenWithdrawn", label).value_or(false);
 		const std::optional<std::size_t> goal = choice(node, "goal", label, kWorkGoalNames, true);
 		if (goal) {
 			entry.goal = static_cast<WorkGoal>(*goal);
@@ -218,13 +220,9 @@ namespace assets::entry_loading {
 	std::optional<MarkEntry> FileReader::mark(pugi::xml_node node) {
 		const std::string shortId = declaredId(node, "mark");
 		const std::string label = entryLabel("mark", shortId);
-		attributesOnly(node, {"id", "label", "verb", "icon", "colour", "on", "action", "row"}, label);
+		attributesOnly(node, {"id", "label", "icon", "colour", "on", "row"}, label);
 		childrenOnly(node, {}, label);
 		MarkEntry entry{.id = shortId, .file = source, .label = required(node, "label", label)};
-		if (!node.attribute("verb").empty()) {
-			entry.verb = required(node, "verb", label);
-			placeholdersOnly(entry.verb, kMarkTextPlaceholders, "verb", label);
-		}
 		entry.icon = required(node, "icon", label);
 		if (!node.attribute("colour").empty()) {
 			entry.colour = required(node, "colour", label);
@@ -235,7 +233,6 @@ namespace assets::entry_loading {
 		} else if (!on.empty()) {
 			refuse(label, node, "on", "a capability (" + capabilityNames() + ")");
 		}
-		entry.action = reference<ActionEntry>(node, "action", label);
 		entry.row = required(node, "row", label);
 		if (shortId.empty()) {
 			return std::nullopt;

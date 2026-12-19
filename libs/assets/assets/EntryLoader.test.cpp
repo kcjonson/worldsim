@@ -1879,7 +1879,6 @@ TEST_F(ShippedEntriesTest, EveryShippedHarvestableNamesAMarkKindThatTakesIt) {
 		const EntryHandle<MarkEntry> mark = library.findMark(kind);
 		ASSERT_TRUE(mark.valid()) << kind;
 		EXPECT_EQ(library.marks[mark.index].on, CapabilityType::Harvestable) << kind;
-		EXPECT_TRUE(library.marks[mark.index].action.handle.valid()) << kind;
 		const auto work = std::ranges::find_if(library.work, [&](const WorkEntry& entry) {
 			return entry.goal == WorkGoal::Marked && entry.mark.has_value() && entry.mark->handle == mark;
 		});
@@ -1889,6 +1888,18 @@ TEST_F(ShippedEntriesTest, EveryShippedHarvestableNamesAMarkKindThatTakesIt) {
 
 	AssetRegistry& registry = AssetRegistry::Get();
 	registry.clear();
+	// The registry is shared by every test: an ASSERT below must not leave the world's definitions in it.
+	class ClearedAfter {
+	  public:
+		explicit ClearedAfter(AssetRegistry& cleared) : registry(cleared) {}
+		ClearedAfter(const ClearedAfter&) = delete;
+		ClearedAfter& operator=(const ClearedAfter&) = delete;
+		~ClearedAfter() { registry.clear(); }
+
+	  private:
+		AssetRegistry& registry;
+	};
+	const ClearedAfter clearedAfter(registry);
 	registry.setSharedScriptsPath(test_support::repoRoot() / "assets" / "shared" / "scripts");
 	ASSERT_GT(registry.loadDefinitionsFromFolder((test_support::repoRoot() / "assets" / "world").string(), AssetChecks::Game), 0U);
 	std::map<std::string, std::string> kindOf;
@@ -1902,7 +1913,6 @@ TEST_F(ShippedEntriesTest, EveryShippedHarvestableNamesAMarkKindThatTakesIt) {
 		EXPECT_TRUE(mark.valid() && library.marks[mark.index].on == CapabilityType::Harvestable) << name << " names \"" << order << "\"";
 		kindOf[name] = order;
 	}
-	registry.clear();
 	EXPECT_GE(kindOf.size(), 29U);
 	EXPECT_EQ(kindOf["Flora_TreeOak"], "chop");
 	EXPECT_EQ(kindOf["Granite"], "mine");

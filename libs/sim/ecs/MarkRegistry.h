@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <unordered_map>
 
 namespace ecs {
 
@@ -41,11 +42,14 @@ namespace ecs {
 		MarkOwner owner = MarkOwner::Player;
 		uint64_t  goalId = 0;
 		MarkWait  wait = MarkWait::None;
+		/// Whether its wait has been read since it was placed; MarkSystem reads a new mark's at once, the rest on its cadence.
+		bool waitRead = false;
 	};
 
 	class MarkRegistry {
 	  public:
-		/// Mark the thing of `defNameId` at `position` with `kind`. A mark already on it is replaced, its goal with it.
+		/// Mark the thing of `defNameId` at `position` with `kind`. A mark of the same kind already on it stays as it is (its
+		/// goal and the work on it with it); one of another kind is replaced, its goal with it.
 		const Mark& mark(assets::EntryHandle<assets::MarkEntry> kind, uint32_t defNameId, world::WorldPoint position, double now);
 
 		/// Take the mark off `target`, and its goal out of the registry; false when it had none.
@@ -54,7 +58,7 @@ namespace ecs {
 		[[nodiscard]] const Mark* find(const PlaceKey& target) const;
 		[[nodiscard]] bool		  marked(const PlaceKey& target) const { return find(target) != nullptr; }
 
-		/// Record why the mark on `target` waits; its goal is Available while nothing stops the work (or only the way
+		/// Record why the mark on `target` waits, and that it was read; its goal is Available while nothing stops the work (or only the way
 		/// there, which each colonist finds for himself), Blocked while the thing is regrowing or wants a tool no one has,
 		/// and NoSource while no one knows it.
 		void setWait(const PlaceKey& target, MarkWait wait);
@@ -63,6 +67,11 @@ namespace ecs {
 		[[nodiscard]] const std::map<PlaceKey, Mark>& all() const { return marks; }
 		[[nodiscard]] bool							  empty() const { return marks.empty(); }
 		[[nodiscard]] std::size_t					  size() const { return marks.size(); }
+		/// How many things of `defNameId` are marked, so a query weighing marks reaches farther only for a definition with one.
+		[[nodiscard]] uint32_t markedOf(uint32_t defNameId) const {
+			const auto found = byDefinition.find(defNameId);
+			return found != byDefinition.end() ? found->second : 0;
+		}
 
 		/// Moves whenever a mark is placed or taken off, so what is kept against the marks knows when to look again.
 		[[nodiscard]] uint64_t version() const { return changes; }
@@ -74,8 +83,12 @@ namespace ecs {
 		void forget(const PlaceKey& target);
 
 	  private:
-		std::map<PlaceKey, Mark> marks;
-		uint64_t				 changes = 0;
+		/// Take the mark `found` out; its goal too when `withGoal`.
+		void erase(std::map<PlaceKey, Mark>::iterator found, bool withGoal);
+
+		std::map<PlaceKey, Mark>			   marks;
+		std::unordered_map<uint32_t, uint32_t> byDefinition;
+		uint64_t							   changes = 0;
 	};
 
 } // namespace ecs
