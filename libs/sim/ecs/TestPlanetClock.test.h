@@ -9,6 +9,7 @@
 #include <worldgen/data/PlanetParams.h>
 #include <worldgen/orbit/PlanetClock.h>
 #include <worldgen/orbit/PlanetOrbit.h>
+#include <worldgen/sampling/SheetMapping.h>
 
 #include <memory>
 #include <utility>
@@ -38,7 +39,7 @@ namespace ecs {
 		return {
 			.orbit = std::move(orbit),
 			.clockStart = {.planetTimeOrigin = {}, .clockSecondsAtStart = clockSecondsAtStart, .timeZoneLongitudeDegrees = 0.0},
-			.locator = world::PlanetLocator(kTestPlanetRadiusMeters, {.latDeg = 0.0, .lonDeg = 0.0}),
+			.locator = world::PlanetLocator(worldgen::SheetMapping::landingLaid(kTestPlanetRadiusMeters, 0.0, 0.0)),
 		};
 	}
 
