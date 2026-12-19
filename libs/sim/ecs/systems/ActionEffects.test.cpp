@@ -14,6 +14,7 @@
 #include "../components/Action.h"
 #include "../components/Appearance.h"
 #include "../components/Inventory.h"
+#include "../components/Location.h"
 #include "../components/Memory.h"
 #include "../components/Needs.h"
 #include "../components/Packaged.h"
@@ -169,7 +170,7 @@ namespace ecs::test {
 
 			EntityID createColonist(glm::vec2 position = {0.0F, 0.0F}) {
 				const EntityID entity = world->createEntity();
-				ecs::setPosition(*world, entity, position);
+				ecs::setPosition(*world, entity, ecs::playFramePoint(position));
 				world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 				world->addComponent<Memory>(entity, Memory{});
 				world->addComponent<Inventory>(entity, Inventory::createForColonist());
@@ -411,7 +412,7 @@ namespace ecs::test {
 		ASSERT_NO_FATAL_FAILURE(load());
 		const EntityID bob = createColonist();
 		const EntityID container = world->createEntity();
-		ecs::setPosition(*world, container, glm::vec2{0.5F, 0.0F});
+		ecs::setPosition(*world, container, ecs::playFramePoint(glm::vec2{0.5F, 0.0F}));
 		Inventory store = Inventory::createForStorage();
 		store.addItem("Berry", 5);
 		world->addComponent<Inventory>(container, std::move(store));
@@ -525,7 +526,7 @@ namespace ecs::test {
 	TEST_F(ActionEffectsTest, TheCraftServiceSpendsTheStoreMakesTheOutputAndAdvancesTheJob) {
 		ASSERT_NO_FATAL_FAILURE(load());
 		const EntityID station = world->createEntity();
-		ecs::setPosition(*world, station, glm::vec2{0.5F, 0.0F});
+		ecs::setPosition(*world, station, ecs::playFramePoint(glm::vec2{0.5F, 0.0F}));
 		WorkQueue queue;
 		queue.addJob("Recipe_Test", 2);
 		world->addComponent<WorkQueue>(station, queue);
@@ -574,11 +575,11 @@ namespace ecs::test {
 		start(bob, Action::fromEntry(values("leave_mark")));
 		advance(1.0F);
 		int piles = 0;
-		for (auto [entity, position, appearance] : world->view<Position, Appearance>()) {
+		for (auto [entity, position, appearance] : world->view<Location, Appearance>()) {
 			if (appearance.defName == "Misc_BioPile") {
 				++piles;
-				EXPECT_FLOAT_EQ(position.value.x, 3.0F);
-				EXPECT_FLOAT_EQ(position.value.y, 4.0F);
+				EXPECT_FLOAT_EQ(ecs::playFrameMeters(position.point).x, 3.0F);
+				EXPECT_FLOAT_EQ(ecs::playFrameMeters(position.point).y, 4.0F);
 			}
 		}
 		EXPECT_EQ(piles, 1);
@@ -605,14 +606,14 @@ namespace ecs::test {
 		start(bob, Action::fromEntry(ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction("human/defecate"))));
 		advance(1.0F);
 		// Something moves him mid-action without clearing it (a wall finishing over him steps him out).
-		ecs::setPosition(*world, bob, glm::vec2{6.0F, 4.0F});
+		ecs::setPosition(*world, bob, ecs::playFramePoint(glm::vec2{6.0F, 4.0F}));
 		advance(240.0F);
 		int piles = 0;
-		for (auto [entity, position, appearance] : world->view<Position, Appearance>()) {
+		for (auto [entity, position, appearance] : world->view<Location, Appearance>()) {
 			if (appearance.defName == "Misc_BioPile") {
 				++piles;
-				EXPECT_FLOAT_EQ(position.value.x, 3.0F);
-				EXPECT_FLOAT_EQ(position.value.y, 4.0F);
+				EXPECT_FLOAT_EQ(ecs::playFrameMeters(position.point).x, 3.0F);
+				EXPECT_FLOAT_EQ(ecs::playFrameMeters(position.point).y, 4.0F);
 			}
 		}
 		EXPECT_EQ(piles, 1);
@@ -622,7 +623,7 @@ namespace ecs::test {
 		ASSERT_NO_FATAL_FAILURE(load());
 		const EntityID bob = createColonist();
 		const EntityID shelf = world->createEntity();
-		ecs::setPosition(*world, shelf, glm::vec2{0.0F, 0.0F});
+		ecs::setPosition(*world, shelf, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
 		world->addComponent<Packaged>(shelf, Packaged{glm::vec2{5.0F, 5.0F}, true});
 		inventory(bob).carryingPackagedEntity = shelf;
 		inventory(bob).leftHand = ItemStack{"Shelf", 1};
@@ -636,8 +637,8 @@ namespace ecs::test {
 		start(bob, settle);
 		advance(1.0F);
 		EXPECT_FALSE(world->hasComponent<Packaged>(shelf));
-		ASSERT_NE(world->getComponent<Position>(shelf), nullptr);
-		EXPECT_FLOAT_EQ(world->getComponent<Position>(shelf)->value.x, 5.0F);
+		ASSERT_NE(world->getComponent<Location>(shelf), nullptr);
+		EXPECT_FLOAT_EQ(ecs::playFrameMeters(world->getComponent<ecs::Location>(shelf)->point).x, 5.0F);
 		EXPECT_FALSE(inventory(bob).leftHand.has_value());
 		EXPECT_FALSE(inventory(bob).carryingPackagedEntity.has_value());
 		EXPECT_EQ(finished[bob], 1);

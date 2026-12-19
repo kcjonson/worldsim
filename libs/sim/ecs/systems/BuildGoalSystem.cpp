@@ -2,6 +2,7 @@
 
 #include "../GoalTaskRegistry.h"
 #include "../World.h"
+#include "../components/Location.h"
 #include "../components/Packaged.h"
 #include "../components/Transform.h"
 
@@ -23,8 +24,8 @@ void BuildGoalSystem::update(float /*deltaTime*/) {
 
 	activeGoalCount = 0;
 
-	// Query all entities with Packaged + Position
-	for (auto [entity, packaged, position] : world->view<Packaged, Position>()) {
+	// Query all entities with Packaged + Location
+	for (auto [entity, packaged, position] : world->view<Packaged, Location>()) {
 		// Another system's goal on the entity (a moved storage container's storage umbrella, which StorageGoalSystem
 		// retires at its next poll) is not ours to remove or overwrite: wait for the destination to come free
 		const auto* existingGoal = registry.getGoalByDestination(entity);

@@ -1633,8 +1633,8 @@ namespace ecs {
 		const auto		packaged = static_cast<EntityID>(carried);
 		const glm::vec2 standing  = playFrameMeters(position);
 		const glm::vec2 setDownAt = onSetDownSpot ? onSetDownSpot(standing) : standing;
-		if (world->hasComponent<Position>(packaged)) {
-			setPosition(*world, packaged, setDownAt);
+		if (world->hasComponent<Location>(packaged)) {
+			setPosition(*world, packaged, ecs::playFramePoint(setDownAt));
 			storageChanged();
 		}
 		if (auto* state = world->getComponent<Packaged>(packaged)) {

@@ -26,7 +26,7 @@ namespace world_sim {
 
 		ecs::EntityID colonistAt(ecs::World& world, const char* name, glm::vec2 at) {
 			const ecs::EntityID colonist = world.createEntity();
-			ecs::setPosition(world, colonist, at);
+			ecs::setPosition(world, colonist, ecs::playFramePoint(at));
 			world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{.name = name});
 			world.addComponent<ecs::Mood>(colonist, ecs::Mood{.value = 20.0F});
 			ecs::joinColony(world, colonist);

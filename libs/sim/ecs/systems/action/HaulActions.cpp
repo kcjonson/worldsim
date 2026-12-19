@@ -9,6 +9,7 @@
 #include "../../components/Action.h"
 #include "../../components/Appearance.h"
 #include "../../components/Inventory.h"
+#include "../../components/Location.h"
 #include "../../components/Packaged.h"
 #include "../../components/StorageConfiguration.h"
 #include "../../components/StructureBlueprint.h"
@@ -258,7 +259,7 @@ namespace ecs {
 		if (auto* rotation = world->getComponent<Rotation>(packagedEntity); rotation != nullptr && installed.targetRotation.has_value()) {
 			rotation->radians = *installed.targetRotation;
 		}
-		if (world->hasComponent<Position>(packagedEntity)) {
+		if (world->hasComponent<Location>(packagedEntity)) {
 			setPosition(*world, packagedEntity, installed.targetPosition);
 			LOG_INFO(
 				Engine,

@@ -4,6 +4,7 @@
 
 #include "WorldSource.h"
 
+#include "EntityPosition.h"
 #include "LoosePileIndex.h"
 #include "World.h"
 #include "components/ResourceStack.h"

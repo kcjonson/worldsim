@@ -32,7 +32,7 @@ namespace {
 
 		EntityID createStorageContainer(glm::vec2 position) {
 			const EntityID container = world.createEntity();
-			ecs::setPosition(world, container, position);
+			ecs::setPosition(world, container, ecs::playFramePoint(position));
 			Inventory store;
 			store.maxCapacity = 4;
 			world.addComponent<Inventory>(container, std::move(store));

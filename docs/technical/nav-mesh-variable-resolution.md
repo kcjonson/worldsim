@@ -147,7 +147,7 @@ takes over.
 | Connectivity | A path needs both ends in one rectangle. Another rectangle reads unreachable, no rectangle holds | Paths cross all meshed ground; component labels answer "is there a known way" with no search (4.6) |
 | Placed obstacles | Every tree, everywhere a rectangle exists | Every placed obstacle within a mover's sight distance plus a buffer enters the mesh, blocks, and stays (rules 23, 32 and 33) |
 | Camera | Drives a rectangle like a colonist does, so it reshapes and can stall colonist coverage | Loads chunks to draw them; no effect on the mesh (rule 22) |
-| Movers | Colonists only, and not in the mesh | Every `Position` + `AgentRadius` entity meshes, holds chunks, and is snapped and collided with. Footprints in the mesh are WOR-710 (Step 7: Mover footprints in the mesh) |
+| Movers | Colonists only, and not in the mesh | Every `Location` + `AgentRadius` entity meshes, holds chunks, and is snapped and collided with. Footprints in the mesh are WOR-710 (Step 7: Mover footprints in the mesh) |
 | Chunks | Loaded 1 chunk around the camera, unloaded at 2 | Also loaded and held around every mover, by its own range (4.5) |
 | Threads | Input gathered on the main thread in the frame, mesh on one `std::async` thread per build | Edits gathered on the main thread under per-tick count budgets and applied on one patch worker after every system has run; route searches on a route worker, one slice a tick (4.8) |
 
@@ -490,7 +490,7 @@ crowd behaviour (P5 there) still stand, and still do the work between patches.
 
 ### 4.4 Who meshes what, and how far
 
-**Movers.** A mover is any entity with `Position` and `AgentRadius`. Every mover meshes, holds
+**Movers.** A mover is any entity with `Location` and `AgentRadius`. Every mover meshes, holds
 chunks, and is snapped and collided with. The camera does none of these (rule 22).
 
 **Range.** A mover's range R is its sight distance (`Memory::sightRadius`, or
@@ -813,7 +813,7 @@ ready, so its caller settles chunk generation and placement first.
 
 ### 4.9 All movers
 
-Meshing, chunk holding, the snap and collision key on one mover definition, `Position` +
+Meshing, chunk holding, the snap and collision key on one mover definition, `Location` +
 `AgentRadius`. The route logic (requests by ticket, replans on staleness, off-mesh recovery)
 still lives in `AIDecisionSystem` and reads colonist tasks and memory. It moves to a mover-generic
 route system that the colonist AI sets goals on: WOR-709 (Step 6: Movers (route system out of
@@ -1220,7 +1220,7 @@ plan and why, and what four review rounds found. Entry 116 records the meshed-ar
 13. **Forests rebuild whole.** At 0.13 us per triangle a structural-layer rebuild is well under a millisecond at current sizes, so no per-chunk repair is built.
 
 14. **A mover loads chunks within 128 m and keeps them within 256 m (step 2).** The gap is hysteresis, so a mover pacing near a chunk side doesn't load and unload it. Two constants on `ChunkManager`. Measured: one loaded chunk is 2.8 MB on land and about 7.5 MB beside water before placement data, so an off-camera group at a chunk corner costs 11 to 31 MB.
-15. **A mover is a colonist for now.** Anchors are the Position + Colonist entities, the set that drove nav regions. Step 6 widens it when the route system stops being colonist-only.
+15. **A mover is a colonist for now.** Anchors are the Colonist entities with a `Location`, the set that drove nav regions. Step 6 widens it when the route system stops being colonist-only.
 16. **`ChunkManager::update`'s anchor argument has a default.** Making it required means editing one call in `AIDecisionSystem.test.cpp`, which the parent branch is changing. To be made required after that merge.
 17. **Two things found and filed, not fixed:** WOR-717 (Felled trees and harvested nodes come back when their chunk unloads and reloads), an existing bug that anchors make rarer; WOR-718 (Off-camera chunks hold flora meshes on the GPU and grass instance lists on the CPU), memory that now grows with how spread out the colony is.
 
@@ -1348,7 +1348,7 @@ plan and why, and what four review rounds found. Entry 116 records the meshed-ar
     - Entries 24 and 35 (patches on two workers, one per mesh): one patch worker, plus a route worker (4.8).
     - Entries 45, 50, 54, 55, 58 and 66 (placed obstacles priced, a route through them exempt from collision and the snap): they block, and nothing is passed a price.
     - Entries 47, 60, 77 and 88's cap (the view brings placed obstacles in, collision only where detail is on, the 40,000 cap and its trim): movers bring them in, nothing trims them.
-    - Entries 14 and 15 as the area a mover meshes and the anchor set: a mover is `Position` + `AgentRadius` and holds the larger of 128 m and its range; entry 14's 128 m and 256 m stand as the floors.
+    - Entries 14 and 15 as the area a mover meshes and the anchor set: a mover is `Location` + `AgentRadius` and holds the larger of 128 m and its range; entry 14's 128 m and 256 m stand as the floors.
     - Entries 26, 56 and 92's re-pricing, 73 to 76, and 79 to 87 (reach on the structural mesh, its memo and stamps, the step budgets, the far route, "search gave up", the gave-up record, ground shed when only the camera held it, the settled-ground wake): deleted. Entry 76's anchors on a route's rest and a waiting goal are deleted too.
     - Rule 19 and entry 82 (the far route's main-thread stall): there is no far route.
 100. **Component labels answer "is there a known way" (4.6).** One label per triangle, owned by the mesh and kept per patch from its report. Water and placed obstacles block; walls read open; width is zero. A patch report now lists each changed triangle with why (freed, created, flipped, border, widths) and whether the patch can open a way. Widths are no longer refreshed inside a patch: `refreshWidths` is one batched call per job that returns its own report, so a tick's changes are its patch reports plus that one. The label epoch moves on a join, split, fresh or emptied label, an opening patch, and a door added; the emptied-label case was a bug found by an independent epoch test and fixed. `connected` and `connectivityEpoch` read them; no query reads anything else for reach.
@@ -1397,7 +1397,7 @@ mesh).
 - `placedObstacleAt` takes play-frame metres and keys its lookup on their point: step 16, which deletes the metres.
 - `ObstacleKey.point` is the placed entity's point (`PlacedEntity::point()`, step 5), which until step 16 is read from its float position; a removal's key is still made from the removal record's float (`playFramePoint(entry.position)`) until step 17 keys removals by candidate. Every key's chunk is its point's chunk, so west of the small sheet's seam it is not the play-frame chunk `everyChunkIn` walked to find the entity; `PlacementExecutor` files its indexes under the same wrapped chunk, whichever chunk it is handed.
 - Placement's `takeLandedPatchBoxes` are in play-frame float metres (a limit's placed obstacles are found with point queries since step 5): step 16 at the latest, since it deletes float positions.
-- `collectAnchors` finds the chunks round each anchor with `world::worldToChunk` of its float position, and `appendAnchors` reads movers' `ecs::Position`: step 16.
+- `collectAnchors` finds the chunks round each anchor with `world::worldToChunk` of its float position, and `appendAnchors` reads movers' play-frame metres from `Location` (the float `ecs::Position` mirror went in step 16's first part): step 16.
 - The walk out of a placed obstacle and the snap test and move in play-frame floats (`stopsTheWalk`, `clearFor`, `setPosition` with metres), reading the mover's point from `Location`: step 16.
 - The landing limit is centred on `playFramePoint(drop)`, the landing's float drop point: step 16, when the landing hands over a point.
 - `NavigationSystem`'s wall shift (`shiftWalls`, world coordinates step 12) moves each structure's walls by `nav::sheetMillimeters` of its frame's corner, which is the same unreduced conversion: step 17 reduces it with the rest.

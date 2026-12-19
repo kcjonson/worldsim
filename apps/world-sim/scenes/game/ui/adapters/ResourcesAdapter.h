@@ -3,7 +3,7 @@
 // ResourcesAdapter - Query layer for the storage resources panel
 //
 // Walks the same container set the dev API's /api/state?what=storage
-// serializer does (entities with StorageConfiguration + Position + Inventory)
+// serializer does (entities with StorageConfiguration + Location + Inventory)
 // and aggregates their contents into display-ready rows.
 
 #include <cstdint>

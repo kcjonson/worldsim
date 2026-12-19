@@ -413,7 +413,7 @@ namespace {
 		// A mover meshes the disc of its sight distance plus the buffer around it.
 		void addMover(glm::vec2 at, float sightMeters = ecs::kDefaultSightRadius) {
 			const ecs::EntityID e = world.createEntity();
-			ecs::setPosition(world, e, at);
+			ecs::setPosition(world, e, ecs::playFramePoint(at));
 			world.addComponent<ecs::Colonist>(e, ecs::Colonist{"Bench"});
 			world.addComponent<ecs::Task>(e, ecs::Task{});
 			world.addComponent<ecs::AgentRadius>(e, ecs::AgentRadius{kAgentRadius, 1.0F});
@@ -423,7 +423,7 @@ namespace {
 			movers.push_back(e);
 		}
 
-		void moveMover(std::size_t i, glm::vec2 by) { ecs::setPosition(world, movers[i], world.getComponent<ecs::Position>(movers[i])->value + by); }
+		void moveMover(std::size_t i, glm::vec2 by) { ecs::setPosition(world, movers[i], ecs::playFramePoint(ecs::playFrameMeters(world.getComponent<ecs::Location>(movers[i])->point) + by)); }
 
 		// One World::update (update, then endTick), timed without the wait, then the gap.
 		void tick(TickStats& stats) {
@@ -600,12 +600,12 @@ namespace {
 				rig.nav.update(kTickSeconds * speed);
 				const double updateUs = std::chrono::duration<double, std::micro>(Clock::now() - updateStart).count();
 				for (const ecs::EntityID mover : rig.movers) {
-					const glm::vec2 at		= rig.world.getComponent<ecs::Position>(mover)->value;
+					const glm::vec2 at		= ecs::playFrameMeters(rig.world.getComponent<ecs::Location>(mover)->point);
 					const glm::vec2 to		= at + glm::vec2{stride, 0.0F};
 					const glm::vec2 reached = ecs::playFrameMeters(rig.nav.stepWithinSight(mover, ecs::playFramePoint(at), ecs::playFramePoint(to)));
 					++strides;
 					stopped += reached != to ? 1U : 0U;
-					ecs::setPosition(rig.world, mover, reached);
+					ecs::setPosition(rig.world, mover, ecs::playFramePoint(reached));
 				}
 				const Clock::time_point endStart = Clock::now();
 				rig.nav.endTick();
@@ -820,7 +820,7 @@ namespace {
 			for (int i = 0; i < 20; ++i) {
 				const glm::vec2		at = kColony + glm::vec2{static_cast<float>(i % 5) * 4.0F - 8.0F, static_cast<float>(i / 5) * 4.0F - 6.0F};
 				const ecs::EntityID e  = rig.world.createEntity();
-				ecs::setPosition(rig.world, e, at);
+				ecs::setPosition(rig.world, e, ecs::playFramePoint(at));
 				rig.world.addComponent<ecs::Velocity>(e, ecs::Velocity{{0.0F, 0.0F}});
 				rig.world.addComponent<ecs::MovementTarget>(e, ecs::MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 				ecs::NeedsComponent needs = ecs::testing::shippedNeeds();
@@ -950,7 +950,7 @@ namespace {
 			const ecs::EntityID e = rig.world.createEntity();
 			rig.world.addComponent<ecs::Appearance>(e, ecs::Appearance{"Human"});
 			rig.world.addComponent<ecs::Action>(e, ecs::Action{});
-			ecs::setPosition(rig.world, e, kColony);
+			ecs::setPosition(rig.world, e, ecs::playFramePoint(kColony));
 			rig.world.addComponent<ecs::Velocity>(e, ecs::Velocity{{0.0F, 0.0F}});
 			rig.world.addComponent<ecs::MovementTarget>(e, ecs::MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 			ecs::NeedsComponent needs = ecs::testing::shippedNeeds();
@@ -988,7 +988,7 @@ namespace {
 			std::vector<double> decisionUs;
 			const std::uint64_t asked = rig.nav.routeStats().requests;
 			for (int i = 0; i < kDecisions; ++i) {
-				ecs::setPosition(rig.world, e, kColony);
+				ecs::setPosition(rig.world, e, ecs::playFramePoint(kColony));
 				ecs::requestDecision(*rig.world.getComponent<ecs::Task>(e));
 				const Clock::time_point start = Clock::now();
 				ai.update(kTickSeconds);

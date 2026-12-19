@@ -117,7 +117,7 @@ namespace ecs::test {
 			EntityID addColonist(const std::string& name) {
 				const EntityID added = world.createEntity();
 				world.addComponent<Colonist>(added, Colonist{.name = name});
-				ecs::setPosition(world, added, glm::vec2{0.0F, 0.0F});
+				ecs::setPosition(world, added, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
 				world.addComponent<NeedsComponent>(added, ecs::testing::shippedNeeds());
 				world.addComponent<Memory>(added, Memory{});
 				world.addComponent<Knowledge>(added, Knowledge{});
@@ -137,7 +137,7 @@ namespace ecs::test {
 			/// Sleeps where he stands on the shipped sleeping chain, in the bed of definition `bed` he remembers there (0
 			/// for the bare ground).
 			void sleep(uint32_t bed) {
-				const glm::vec2 at = world.getComponent<Position>(colonist)->value;
+				const glm::vec2 at = ecs::playFrameMeters(world.getComponent<ecs::Location>(colonist)->point);
 				ChainTarget		target;
 				target.kind = bed == 0 ? ChainTarget::Kind::Place : ChainTarget::Kind::Thing;
 				target.identity = bed == 0 ? TargetIdentity{} : TargetIdentity{placeKey(playFramePoint(at), bed)};
@@ -386,7 +386,7 @@ namespace ecs::test {
 )");
 		const auto place = [&harness](const char* defName, glm::vec2 where) {
 			const EntityID thing = harness.world.createEntity();
-			ecs::setPosition(harness.world, thing, where);
+			ecs::setPosition(harness.world, thing, ecs::playFramePoint(where));
 			harness.world.addComponent<Appearance>(thing, Appearance{.defName = defName});
 		};
 

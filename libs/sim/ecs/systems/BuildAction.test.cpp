@@ -89,7 +89,7 @@ namespace ecs::test {
 		/// Construction skill at the given level.
 		EntityID createBuilder(float constructionSkill, glm::vec2 position = {0.0F, 0.0F}) {
 			auto entity = world->createEntity();
-			ecs::setPosition(*world, entity, position);
+			ecs::setPosition(*world, entity, ecs::playFramePoint(position));
 			world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 			world->addComponent<Memory>(entity, Memory{});
 			world->addComponent<Inventory>(entity, Inventory::createForColonist());
@@ -105,7 +105,7 @@ namespace ecs::test {
 		/// Create a blueprint entity ready to build (UnderConstruction) with the given workTotal.
 		EntityID createBlueprint(float workTotal, glm::vec2 position = {0.0F, 0.0F}) {
 			auto entity = world->createEntity();
-			ecs::setPosition(*world, entity, position);
+			ecs::setPosition(*world, entity, ecs::playFramePoint(position));
 			StructureBlueprint bp;
 			bp.phase = StructureBlueprint::BuildPhase::UnderConstruction;
 			bp.workTotal = workTotal;
@@ -449,7 +449,7 @@ namespace ecs::test {
 		ASSERT_FALSE(world->getComponent<Action>(builder)->isActive()) << "still walking";
 
 		world->getComponent<StructureBlueprint>(blueprint)->demolishing = true;
-		ecs::setPosition(*world, builder, glm::vec2{0.0F, 0.0F});
+		ecs::setPosition(*world, builder, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
 		world->update(1.0F);
 
 		EXPECT_FALSE(world->getComponent<Action>(builder)->isActive());
@@ -610,7 +610,7 @@ namespace ecs::test {
 
 		EntityID colonistAt(glm::vec2 position, bool playerControlled) {
 			const EntityID colonist = world->createEntity();
-			ecs::setPosition(*world, colonist, position);
+			ecs::setPosition(*world, colonist, ecs::playFramePoint(position));
 			world->addComponent<AgentRadius>(colonist, AgentRadius{});
 			if (playerControlled) {
 				world->addComponent<PlayerControlled>(colonist, PlayerControlled{});
@@ -646,15 +646,15 @@ namespace ecs::test {
 		EXPECT_EQ(site->phase, StructureBlueprint::BuildPhase::UnderConstruction) << "the wall is not";
 		EXPECT_EQ(completions, 0);
 		EXPECT_EQ(heldBy, std::vector<EntityID>{standing}) << "the hold is told once, naming who holds it";
-		EXPECT_EQ(world->getComponent<Position>(standing)->value, glm::vec2(2.0F, 0.35F)) << "a controlled colonist is the player's to move";
-		EXPECT_EQ(world->getComponent<Position>(crossing)->value, glm::vec2(1.0F, 0.1F)) << "nobody is moved while the wall waits";
+		EXPECT_EQ(ecs::playFrameMeters(world->getComponent<ecs::Location>(standing)->point), glm::vec2(2.0F, 0.35F)) << "a controlled colonist is the player's to move";
+		EXPECT_EQ(ecs::playFrameMeters(world->getComponent<ecs::Location>(crossing)->point), glm::vec2(1.0F, 0.1F)) << "nobody is moved while the wall waits";
 		EXPECT_TRUE(world->getComponent<Action>(builder)->interruptable) << "waiting is no work to commit to";
 
-		ecs::setPosition(*world, standing, glm::vec2{2.0F, 0.45F});
+		ecs::setPosition(*world, standing, ecs::playFramePoint(glm::vec2{2.0F, 0.45F}));
 		world->update(0.5F);
 		EXPECT_EQ(site->phase, StructureBlueprint::BuildPhase::Complete);
 		EXPECT_EQ(completions, 1);
-		EXPECT_GT(world->getComponent<Position>(crossing)->value.y, 0.1F + 0.3F) << "the other colonist steps out, on his side, as it completes";
+		EXPECT_GT(ecs::playFrameMeters(world->getComponent<ecs::Location>(crossing)->point).y, 0.1F + 0.3F) << "the other colonist steps out, on his side, as it completes";
 	}
 
 	// Anyone else in the band steps out as the wall completes, to the outside of the room it closes.
@@ -667,11 +667,11 @@ namespace ecs::test {
 		EXPECT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::Complete);
 		const auto band = construction::wallBand(construction, *construction.getSegment(world->getComponent<Structure>(blueprint)->graphId));
 		for (const EntityID colonist : {inside, onLine}) {
-			const glm::vec2 at = world->getComponent<Position>(colonist)->value;
+			const glm::vec2 at = ecs::playFrameMeters(world->getComponent<ecs::Location>(colonist)->point);
 			EXPECT_LT(at.y, 0.0F) << "outside the room, which lies at y > 0";
 			EXPECT_FALSE(band->overlaps(at, AgentRadius{}.radiusMeters));
 		}
-		EXPECT_NEAR(world->getComponent<Position>(inside)->value.x, 1.0F, 1e-4F) << "level with where he stood";
+		EXPECT_NEAR(ecs::playFrameMeters(world->getComponent<ecs::Location>(inside)->point).x, 1.0F, 1e-4F) << "level with where he stood";
 	}
 
 	// A wall that closes nothing: a colonist in its band keeps the side he is on, and one exactly on its
@@ -685,10 +685,10 @@ namespace ecs::test {
 		world->update(0.5F);
 		ASSERT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::Complete);
 		const auto band = construction::wallBand(construction, *construction.getSegment(world->getComponent<Structure>(blueprint)->graphId));
-		EXPECT_GT(world->getComponent<Position>(above)->value.y, 0.0F);
-		EXPECT_LT(world->getComponent<Position>(below)->value.y, 0.0F);
+		EXPECT_GT(ecs::playFrameMeters(world->getComponent<ecs::Location>(above)->point).y, 0.0F);
+		EXPECT_LT(ecs::playFrameMeters(world->getComponent<ecs::Location>(below)->point).y, 0.0F);
 		for (const EntityID colonist : {above, below, onLine}) {
-			EXPECT_FALSE(band->overlaps(world->getComponent<Position>(colonist)->value, AgentRadius{}.radiusMeters));
+			EXPECT_FALSE(band->overlaps(ecs::playFrameMeters(world->getComponent<ecs::Location>(colonist)->point), AgentRadius{}.radiusMeters));
 		}
 	}
 
@@ -702,10 +702,10 @@ namespace ecs::test {
 		world->update(0.5F);
 		ASSERT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::UnderConstruction);
 
-		ecs::setPosition(*world, standing, glm::vec2{2.0F, 2.0F});
+		ecs::setPosition(*world, standing, ecs::playFramePoint(glm::vec2{2.0F, 2.0F}));
 		world->update(0.0F);
 		EXPECT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::UnderConstruction);
-		EXPECT_EQ(world->getComponent<Position>(crossing)->value, glm::vec2(1.0F, 0.1F));
+		EXPECT_EQ(ecs::playFrameMeters(world->getComponent<ecs::Location>(crossing)->point), glm::vec2(1.0F, 0.1F));
 
 		world->update(0.5F);
 		EXPECT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::Complete);
@@ -721,7 +721,7 @@ namespace ecs::test {
 		EXPECT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::UnderConstruction);
 		EXPECT_FALSE(world->getComponent<Action>(builder)->isActive()) << "his work ends so he decides again";
 
-		ecs::setPosition(*world, builder, glm::vec2{2.0F, -0.6F});
+		ecs::setPosition(*world, builder, ecs::playFramePoint(glm::vec2{2.0F, -0.6F}));
 		world->getComponent<Task>(builder)->targetPosition = ecs::playFramePoint(glm::vec2{2.0F, -0.6F});
 		world->update(0.5F);
 		world->update(0.5F);
@@ -754,9 +754,9 @@ namespace ecs::test {
 		world->update(0.5F);
 		world->update(0.5F);
 		EXPECT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::UnderConstruction) << "it waits for the one leaving";
-		EXPECT_EQ(world->getComponent<Position>(leaving)->value, glm::vec2(2.0F, 1.0F)) << "nobody is moved while it waits";
+		EXPECT_EQ(ecs::playFrameMeters(world->getComponent<ecs::Location>(leaving)->point), glm::vec2(2.0F, 1.0F)) << "nobody is moved while it waits";
 
-		ecs::setPosition(*world, leaving, glm::vec2{2.0F, -1.0F});
+		ecs::setPosition(*world, leaving, ecs::playFramePoint(glm::vec2{2.0F, -1.0F}));
 		world->update(0.5F);
 		EXPECT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::Complete) << "those staying inside are not waited for";
 	}

@@ -11,6 +11,7 @@
 #include <construction/RectangleSnap.h>
 #include <construction/StructureFrame.h>
 #include <construction/WallJoin.h>
+#include <ecs/components/Location.h>
 #include <ecs/components/Structure.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/StructureHealth.h>
@@ -62,7 +63,7 @@ namespace world_sim {
 			return {c.r, c.g, c.b, alpha};
 		}
 
-		// A foundation entity's Position (world meters): the build, haul, and
+		// A foundation entity's Location: the build, haul, and
 		// deconstruct goals all target it, so it must lie on the footprint, which the
 		// area centroid of a concave outline (a U's notch) does not.
 		world::WorldPoint sitePosition(const world::PointRing& ring) {
@@ -1247,7 +1248,7 @@ namespace world_sim {
 		if (auto* health = ecsWorld_->getComponent<ecs::StructureHealth>(foundation->entity)) {
 			*health = ecs::StructureHealth{sizing.maxHp, sizing.maxHp};
 		}
-		if (ecsWorld_->hasComponent<ecs::Position>(foundation->entity)) {
+		if (ecsWorld_->hasComponent<ecs::Location>(foundation->entity)) {
 			ecs::setPosition(*ecsWorld_, foundation->entity, sitePosition(foundation->ring));
 		}
 
@@ -1379,7 +1380,7 @@ namespace world_sim {
 				const float			   share = health->maxHp > 0.0F ? health->hp / health->maxHp : 1.0F;
 				*health = ecs::StructureHealth{sizing.maxHp * share, sizing.maxHp};
 			}
-			if (ecsWorld_->hasComponent<ecs::Position>(target->entity)) {
+			if (ecsWorld_->hasComponent<ecs::Location>(target->entity)) {
 				ecs::setPosition(*ecsWorld_, target->entity, sitePosition(target->ring));
 			}
 		}
@@ -1747,7 +1748,7 @@ namespace world_sim {
 				targetHp->hp += extensionHp->hp;
 				targetHp->maxHp += extensionHp->maxHp;
 			}
-			if (ecsWorld_->hasComponent<ecs::Position>(targetEntity)) {
+			if (ecsWorld_->hasComponent<ecs::Location>(targetEntity)) {
 				ecs::setPosition(*ecsWorld_, targetEntity, sitePosition(constructionWorld_.get(targetId)->ring));
 			}
 		}
@@ -2735,7 +2736,7 @@ namespace world_sim {
 
 		auto entity = ecsWorld_->createEntity();
 
-		// Position at the segment midpoint (world meters); the build site / haul
+		// Its Location at the segment midpoint; the build site / haul
 		// destination centers on the wall.
 		const world::Frame at = world::Frame::at(vert0->point);
 		ecs::setPosition(*ecsWorld_, entity, at.point(at.metersExact(vert0->point) + glm::dvec2{dx, dy} * 0.5));
@@ -2957,8 +2958,8 @@ namespace world_sim {
 		auto* constructionSystem = ecsWorld_->tryGetSystem<ecs::ConstructionSystem>();
 		for (std::size_t index = 0; index < ordered.size() && constructionSystem != nullptr; ++index) {
 			const ecs::EntityID entity = constructionWorld_.getSegment(ordered[index].id)->entity;
-			if (const auto* position = ecsWorld_->getComponent<ecs::Position>(entity); position != nullptr) {
-				constructionSystem->dropDeliveredBeyondRequired(entity, position->value);
+			if (const auto* position = ecsWorld_->getComponent<ecs::Location>(entity); position != nullptr) {
+				constructionSystem->dropDeliveredBeyondRequired(entity, ecs::playFrameMeters(position->point));
 			}
 		}
 	}

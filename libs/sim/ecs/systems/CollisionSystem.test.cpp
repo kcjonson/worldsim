@@ -2,6 +2,7 @@
 
 #include "../World.h"
 #include "../components/AgentRadius.h"
+#include "../components/Location.h"
 #include "../components/Transform.h"
 
 #include <ecs/EntityPosition.h>
@@ -24,11 +25,11 @@ struct TwoAgentFixture {
                     float rA = 0.3f, float rB = 0.3f,
                     float invMassA = 1.0f, float invMassB = 1.0f) {
         a = world.createEntity();
-        ecs::setPosition(world, a, posA);
+        ecs::setPosition(world, a, ecs::playFramePoint(posA));
         world.addComponent<AgentRadius>(a, AgentRadius{rA, invMassA});
 
         b = world.createEntity();
-        ecs::setPosition(world, b, posB);
+        ecs::setPosition(world, b, ecs::playFramePoint(posB));
         world.addComponent<AgentRadius>(b, AgentRadius{rB, invMassB});
 
         sys = &world.registerSystem<CollisionSystem>();
@@ -45,23 +46,23 @@ TEST(CollisionSystem, CoincidentAgentsSeparateToAtLeastSumOfRadii) {
         f.sys->update(0.0f);
     }
 
-    auto* posA = f.world.getComponent<Position>(f.a);
-    auto* posB = f.world.getComponent<Position>(f.b);
+    auto* posA = f.world.getComponent<Location>(f.a);
+    auto* posB = f.world.getComponent<Location>(f.b);
     ASSERT_NE(posA, nullptr);
     ASSERT_NE(posB, nullptr);
 
-    float dx = posB->value.x - posA->value.x;
-    float dy = posB->value.y - posA->value.y;
+    float dx = ecs::playFrameMeters(posB->point).x - ecs::playFrameMeters(posA->point).x;
+    float dy = ecs::playFrameMeters(posB->point).y - ecs::playFrameMeters(posA->point).y;
     float dist = std::sqrt(dx * dx + dy * dy);
 
     // They must be at least ~0.6 apart (2 * 0.3) — allow a small epsilon.
     EXPECT_GE(dist, 0.55f);
 
     // Neither should have teleported to infinity.
-    EXPECT_LT(std::abs(posA->value.x), 5.0f);
-    EXPECT_LT(std::abs(posA->value.y), 5.0f);
-    EXPECT_LT(std::abs(posB->value.x), 5.0f);
-    EXPECT_LT(std::abs(posB->value.y), 5.0f);
+    EXPECT_LT(std::abs(ecs::playFrameMeters(posA->point).x), 5.0f);
+    EXPECT_LT(std::abs(ecs::playFrameMeters(posA->point).y), 5.0f);
+    EXPECT_LT(std::abs(ecs::playFrameMeters(posB->point).x), 5.0f);
+    EXPECT_LT(std::abs(ecs::playFrameMeters(posB->point).y), 5.0f);
 }
 
 TEST(CollisionSystem, OverlappingAlongXSeparatesSymmetrically) {
@@ -70,20 +71,20 @@ TEST(CollisionSystem, OverlappingAlongXSeparatesSymmetrically) {
     TwoAgentFixture f({0.0f, 0.0f}, {0.2f, 0.0f});
     f.sys->update(0.0f);
 
-    auto* posA = f.world.getComponent<Position>(f.a);
-    auto* posB = f.world.getComponent<Position>(f.b);
+    auto* posA = f.world.getComponent<Location>(f.a);
+    auto* posB = f.world.getComponent<Location>(f.b);
 
     // B should be to the right of A after separation.
-    EXPECT_LT(posA->value.x, posB->value.x);
+    EXPECT_LT(ecs::playFrameMeters(posA->point).x, ecs::playFrameMeters(posB->point).x);
 
-    float dist = posB->value.x - posA->value.x;
+    float dist = ecs::playFrameMeters(posB->point).x - ecs::playFrameMeters(posA->point).x;
     // Should have increased toward 0.6 (sum of radii).
     EXPECT_GT(dist, 0.2f);
 
     // Symmetric: A moved left roughly the same amount B moved right.
     // posA should be negative (pushed left) and posB positive (pushed right).
-    EXPECT_LT(posA->value.x, 0.0f);
-    EXPECT_GT(posB->value.x, 0.2f);
+    EXPECT_LT(ecs::playFrameMeters(posA->point).x, 0.0f);
+    EXPECT_GT(ecs::playFrameMeters(posB->point).x, 0.2f);
 }
 
 TEST(CollisionSystem, PinnedAgentDoesNotMove) {
@@ -95,15 +96,15 @@ TEST(CollisionSystem, PinnedAgentDoesNotMove) {
     glm::vec2 pinnedPos = {0.2f, 0.0f};
     f.sys->update(0.0f);
 
-    auto* posA = f.world.getComponent<Position>(f.a);
-    auto* posB = f.world.getComponent<Position>(f.b);
+    auto* posA = f.world.getComponent<Location>(f.a);
+    auto* posB = f.world.getComponent<Location>(f.b);
 
     // B must not move.
-    EXPECT_FLOAT_EQ(posB->value.x, pinnedPos.x);
-    EXPECT_FLOAT_EQ(posB->value.y, pinnedPos.y);
+    EXPECT_FLOAT_EQ(ecs::playFrameMeters(posB->point).x, pinnedPos.x);
+    EXPECT_FLOAT_EQ(ecs::playFrameMeters(posB->point).y, pinnedPos.y);
 
     // A must have moved left (away from B).
-    EXPECT_LT(posA->value.x, 0.0f);
+    EXPECT_LT(ecs::playFrameMeters(posA->point).x, 0.0f);
 }
 
 TEST(CollisionSystem, NonOverlappingAgentsAreUnchanged) {
@@ -111,11 +112,11 @@ TEST(CollisionSystem, NonOverlappingAgentsAreUnchanged) {
     TwoAgentFixture f({0.0f, 0.0f}, {1.0f, 0.0f});
     f.sys->update(0.0f);
 
-    auto* posA = f.world.getComponent<Position>(f.a);
-    auto* posB = f.world.getComponent<Position>(f.b);
+    auto* posA = f.world.getComponent<Location>(f.a);
+    auto* posB = f.world.getComponent<Location>(f.b);
 
-    EXPECT_FLOAT_EQ(posA->value.x, 0.0f);
-    EXPECT_FLOAT_EQ(posA->value.y, 0.0f);
-    EXPECT_FLOAT_EQ(posB->value.x, 1.0f);
-    EXPECT_FLOAT_EQ(posB->value.y, 0.0f);
+    EXPECT_FLOAT_EQ(ecs::playFrameMeters(posA->point).x, 0.0f);
+    EXPECT_FLOAT_EQ(ecs::playFrameMeters(posA->point).y, 0.0f);
+    EXPECT_FLOAT_EQ(ecs::playFrameMeters(posB->point).x, 1.0f);
+    EXPECT_FLOAT_EQ(ecs::playFrameMeters(posB->point).y, 0.0f);
 }

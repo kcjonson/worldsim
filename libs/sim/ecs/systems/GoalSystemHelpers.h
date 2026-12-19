@@ -27,7 +27,7 @@ namespace ecs {
 	/// The storage containers any colonist remembers. A storage-to-storage pull may only source from a
 	/// storage container the colony actually knows about (no god-view), mirroring how a loose pickup is gated
 	/// on the pile being in memory. A storage container is recorded in memory by its Appearance defName +
-	/// Position (the same key VisionSystem's Pass 2 uses when it sees it). A colony-placed/-built storage
+	/// Location (the same key VisionSystem's Pass 2 uses when it sees it). A colony-placed/-built storage
 	/// container is normally already in memory.
 	///
 	/// A memo for one pass (an AI update, a UI model refresh): a storage container's answer is worked out the

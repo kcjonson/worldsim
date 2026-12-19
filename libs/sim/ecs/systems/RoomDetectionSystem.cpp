@@ -2,6 +2,7 @@
 
 #include "../EntityPosition.h"
 #include "../World.h"
+#include "../components/Location.h"
 #include "../components/Room.h"
 #include "../components/Structure.h"
 #include "../components/Transform.h"
@@ -158,7 +159,7 @@ namespace ecs {
 					room->area = face.area;
 					room->boundingSegmentIds = face.boundingSegmentIds;
 				}
-				if (world->hasComponent<Position>(rec.entity)) {
+				if (world->hasComponent<Location>(rec.entity)) {
 					setPosition(*world, rec.entity, rec.rep);
 				}
 

@@ -152,7 +152,7 @@ namespace {
 		ecs::EntityID spawnColonist(glm::vec2 position) {
 			const ecs::EntityID entity = world.createEntity();
 			world.addComponent<ecs::Colonist>(entity, ecs::Colonist{.name = "Test"});
-			ecs::setPosition(world, entity, position);
+			ecs::setPosition(world, entity, ecs::playFramePoint(position));
 			ecs::joinColony(world, entity);
 			return entity;
 		}
@@ -561,7 +561,7 @@ TEST(SimTermsData, AKindAddedThroughDataWorksWithNear) {
 
 	ecs::World			world;
 	const ecs::EntityID colonist = world.createEntity();
-	ecs::setPosition(world, colonist, glm::vec2{0.0F, 0.0F});
+	ecs::setPosition(world, colonist, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
 	ecs::Memory& memory = world.addComponent<ecs::Memory>(colonist, ecs::Memory{});
 	memory.rememberWorldEntity(ecs::playFramePoint(glm::vec2{4.0F, 0.0F}), kCrate, capabilityBit(assets::CapabilityType::Drinkable));
 
@@ -624,7 +624,7 @@ TEST_F(SimTermsTest, ObservedIsAnotherMembersSightAtVisionsLastPass) {
 	ecs::leaveColony(world, watcher);
 	EXPECT_EQ(evaluate("observed"), Truth::False) << "a human who left the colony is no member";
 	ecs::joinColony(world, watcher);
-	ecs::setPosition(world, watcher, glm::vec2{500.0F, 0.0F});
+	ecs::setPosition(world, watcher, ecs::playFramePoint(glm::vec2{500.0F, 0.0F}));
 	world.getSystem<ecs::TimeSystem>().skipTime(60.0);
 	vision.update(0.0F);
 	EXPECT_EQ(evaluate("observed"), Truth::False) << "seen at an earlier pass, out of sight at the last";

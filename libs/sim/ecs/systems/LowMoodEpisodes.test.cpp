@@ -293,7 +293,7 @@ namespace ecs::test {
 		/// A colony member of the creature Moody at `mood`, which nothing changes (no MoodSystem runs).
 		EntityID colonist(float mood, glm::vec2 at = {0.0F, 0.0F}) {
 			const EntityID entity = world->createEntity();
-			ecs::setPosition(*world, entity, at);
+			ecs::setPosition(*world, entity, ecs::playFramePoint(at));
 			world->addComponent<AgentRadius>(entity, AgentRadius{});
 			world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
 			world->addComponent<MovementTarget>(entity, MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
@@ -392,7 +392,7 @@ namespace ecs::test {
 				assets::AssetRegistry::Get().registerSyntheticDefinition("Test_LowMoodStorage", storageBit);
 			}
 			const EntityID store = world->createEntity();
-			ecs::setPosition(*world, store, at);
+			ecs::setPosition(*world, store, ecs::playFramePoint(at));
 			world->addComponent<Appearance>(store, Appearance{"Test_LowMoodStorage"});
 			world->addComponent<Inventory>(store, Inventory::createForStorage());
 			world->addComponent<StorageConfiguration>(store, StorageConfiguration{});
@@ -1181,7 +1181,7 @@ namespace ecs::test {
 		ASSERT_NE(world->getComponent<LowMoodEpisode>(low), nullptr) << "50 game minutes napping and walking";
 		EXPECT_FALSE(world->getComponent<LowMoodEpisode>(low)->actStartedAt.has_value());
 
-		ecs::setPosition(*world, low, berryAt);
+		ecs::setPosition(*world, low, ecs::playFramePoint(berryAt));
 		world->getComponent<Task>(low)->state = TaskState::Arrived;
 		world->update(0.016F);
 		ASSERT_TRUE(testing::isPerforming(*world->getComponent<Action>(low), "brood"));
@@ -1260,7 +1260,7 @@ namespace ecs::test {
 			world->update(0.6F);
 		}
 		ASSERT_NE(world->getComponent<LowMoodEpisode>(low), nullptr) << "urgent on the walk, and not asked";
-		ecs::setPosition(*world, low, berryAt);
+		ecs::setPosition(*world, low, ecs::playFramePoint(berryAt));
 		world->getComponent<Task>(low)->state = TaskState::Arrived;
 		world->update(0.016F);
 		ASSERT_TRUE(world->getComponent<LowMoodEpisode>(low)->actStartedAt.has_value());
@@ -1373,7 +1373,7 @@ namespace ecs::test {
 		assets::AssetRegistry::Get().registerSyntheticDefinition("Test_LowMoodStorage", storageBit);
 		const glm::vec2 shelfAt{5.0F, 5.0F};
 		const EntityID	shelf = world->createEntity();
-		ecs::setPosition(*world, shelf, shelfAt);
+		ecs::setPosition(*world, shelf, ecs::playFramePoint(shelfAt));
 		world->addComponent<Appearance>(shelf, Appearance{"Test_LowMoodStorage"});
 		world->addComponent<Inventory>(shelf, Inventory::createForStorage());
 		world->addComponent<StorageConfiguration>(shelf, StorageConfiguration{});
@@ -1555,7 +1555,7 @@ namespace ecs::test {
 			world->update(0.05F);
 			working = world->getComponent<Task>(hungry)->state == TaskState::Arrived && world->getComponent<Action>(hungry)->isActive();
 		}
-		ASSERT_TRUE(working) << "he walked there and began " << world->getComponent<Position>(hungry)->value.x << " state "
+		ASSERT_TRUE(working) << "he walked there and began " << ecs::playFrameMeters(world->getComponent<ecs::Location>(hungry)->point).x << " state "
 							 << static_cast<int>(world->getComponent<Task>(hungry)->state) << " "
 							 << world->getComponent<MovementTarget>(hungry)->active << " " << world->getComponent<Task>(hungry)->reason;
 
@@ -1673,7 +1673,7 @@ namespace ecs::test {
 		world->update(0.016F);
 		ASSERT_TRUE(running(hungry, "human/fetch_food"));
 		const uint64_t walkedFor = world->getComponent<Task>(hungry)->instanceId;
-		ecs::setPosition(*world, hungry, bushAt);
+		ecs::setPosition(*world, hungry, ecs::playFramePoint(bushAt));
 		world->getComponent<Task>(hungry)->state = TaskState::Arrived;
 
 		lookNow(low);
@@ -1710,7 +1710,7 @@ namespace ecs::test {
 		ASSERT_NE(world->getComponent<LowMoodEpisode>(eating), nullptr) << "picked, held off by the meal";
 		// He reaches the bush and begins gathering, and a hungry colonist, whom idle gathering only holds food against,
 		// follows.
-		ecs::setPosition(*world, working, bushAt);
+		ecs::setPosition(*world, working, ecs::playFramePoint(bushAt));
 		world->getComponent<Task>(working)->state = TaskState::Arrived;
 		world->update(0.016F);
 		ASSERT_TRUE(world->getComponent<Action>(working)->isActive());
@@ -1785,7 +1785,7 @@ namespace ecs::test {
 
 		// He stands at the store, still walking, when the episode bumps him; the chain runner then has him arrive and
 		// begin the withdraw, an action that cannot be interrupted.
-		ecs::setPosition(*world, hungry, storeAt);
+		ecs::setPosition(*world, hungry, ecs::playFramePoint(storeAt));
 		lookNow(low);
 		world->update(0.016F);
 		ASSERT_EQ(world->getComponent<Task>(hungry)->bumpedBy, low);
@@ -2057,7 +2057,7 @@ namespace ecs::test {
 				// unseen, and Tom, beside him, is seen.
 				if (episode.landed + 1 == rinsBursts && episode.runActed && !turned) {
 					turned = true;
-					ecs::setPosition(*world, rin, glm::vec2{100.0F, 0.0F});
+					ecs::setPosition(*world, rin, ecs::playFramePoint(glm::vec2{100.0F, 0.0F}));
 					const uint32_t human = assets::AssetRegistry::Get().getDefNameId(std::string(kHumanDefinition));
 					world->getComponent<Memory>(low)->rememberDynamicEntity(tom, human, ecs::playFramePoint(glm::vec2{-0.5F, 0.0F}), time->simulationSeconds());
 				}
@@ -2095,9 +2095,9 @@ namespace ecs::test {
 			if (episode == nullptr) {
 				break;
 			}
-			const bool arrives = episode->landed == 1 && world->getComponent<Position>(late)->value.x > 100.0F;
+			const bool arrives = episode->landed == 1 && ecs::playFrameMeters(world->getComponent<ecs::Location>(late)->point).x > 100.0F;
 			if (arrives) {
-				ecs::setPosition(*world, late, glm::vec2{-3.0F, 0.0F});
+				ecs::setPosition(*world, late, ecs::playFramePoint(glm::vec2{-3.0F, 0.0F}));
 			}
 			if (episode->landed == 3) {
 				EXPECT_EQ(episode->heardBy(rin), 3U);
@@ -2279,7 +2279,7 @@ namespace ecs::test {
 		ranUntil(
 			R"(<go to="target"><ends on="target_asleep"/></go><do action="rant"/><think thought="test_ranted_at" to="target"/>)",
 			[&](EntityID, EntityID rin) {
-				const ChainTarget whereSheStands = placeAt(world->getComponent<Position>(rin)->value);
+				const ChainTarget whereSheStands = placeAt(ecs::playFrameMeters(world->getComponent<ecs::Location>(rin)->point));
 				EXPECT_EQ(
 					world->getSystem<AIDecisionSystem>().issueOrder(rin, loaded.library.findOrder("doze_here"), whereSheStands), AIDecisionSystem::OrderRefusal::None
 				);
@@ -2319,12 +2319,12 @@ namespace ecs::test {
 			landed = episode.landed;
 			if (episode.landed == 1 && !moved) {
 				moved = true;
-				ecs::setPosition(*world, rin, walkedTo);
+				ecs::setPosition(*world, rin, ecs::playFramePoint(walkedTo));
 			}
 			const Task& task = *world->getComponent<Task>(low);
 			if (moved && episode.landed == 2 && task.state == TaskState::Moving) {
 				followed = followed || glm::distance(ecs::playFrameMeters(task.targetPosition), walkedTo) < 1.5F;
-				ecs::setPosition(*world, low, walkedTo - glm::vec2{0.9F, 0.0F});
+				ecs::setPosition(*world, low, ecs::playFramePoint(walkedTo - glm::vec2{0.9F, 0.0F}));
 			}
 		});
 		EXPECT_TRUE(followed) << "the walk headed to where she stands";

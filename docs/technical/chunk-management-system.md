@@ -457,7 +457,7 @@ void LoadChunksAroundPlayer(WorldPosition playerPos) {
 ```
 
 **Simulation anchors (as built)**: `ChunkManager::update(camera, anchors)` takes the camera and the
-positions of every active mover (the same Position + Colonist set that drives the nav regions,
+positions of every active mover (the same Location + Colonist set that drives the nav regions,
 from `NavigationSystem::appendMoverPositions`). The camera keeps its chunk radii (the game uses
 load 1, unload 2). Each anchor loads every chunk within 128 m of it and keeps every chunk within
 256 m, measured per axis to the chunk's square, so a mover near a corner holds up to four chunks

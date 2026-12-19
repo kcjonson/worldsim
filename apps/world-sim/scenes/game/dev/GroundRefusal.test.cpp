@@ -111,7 +111,7 @@ TEST_F(GroundRefusalTest, SpawnRefusesAPartsItemIntoAnotherItem) {
 
 	// A crate's install target is in no mesh: the overlap rule refuses a spawn onto it.
 	const ecs::EntityID crate = world.createEntity();
-	ecs::setPosition(world, crate, glm::vec2{at.x - 4.0F, at.y});
+	ecs::setPosition(world, crate, ecs::playFramePoint(glm::vec2{at.x - 4.0F, at.y}));
 	world.addComponent<ecs::Appearance>(crate, ecs::Appearance{kPartsBox});
 	world.addComponent<ecs::Packaged>(crate, ecs::Packaged{.targetPosition = glm::vec2{at.x, at.y + 3.0F}});
 	world.update(0.016F);

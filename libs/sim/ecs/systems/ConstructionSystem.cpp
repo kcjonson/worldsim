@@ -314,11 +314,11 @@ namespace ecs {
 			glm::vec2	from;
 		};
 		std::vector<Moved> moved;
-		for (auto [pile, stack, position, location, appearance] : world->view<ResourceStack, Position, Location, Appearance>()) {
+		for (auto [pile, stack, location, appearance] : world->view<ResourceStack, Location, Appearance>()) {
 			for (const FootprintBounds& site : sites) {
 				if (stack.quantity > 0 && site.contains(location.point)) {
 					moved.push_back(
-						{pile, appearance.defName, stack.quantity, playFrameMeters(site.nearestOutside(location.point, kPileMoveMargin)), position.value}
+						{pile, appearance.defName, stack.quantity, playFrameMeters(site.nearestOutside(location.point, kPileMoveMargin)), playFrameMeters(location.point)}
 					);
 					break;
 				}
@@ -374,7 +374,7 @@ namespace ecs {
 		// One at a time, so each set-down sees where the one before it went.
 		for (const Lying& move : lying) {
 			const glm::vec2 setDownAt = m_packagedSetDown(move.to);
-			setPosition(*world, move.item, setDownAt);
+			setPosition(*world, move.item, ecs::playFramePoint(setDownAt));
 			if (world->hasComponent<StorageConfiguration>(move.item)) {
 				storageChanged(*world);
 			}
@@ -397,13 +397,13 @@ namespace ecs {
 	void ConstructionSystem::followReshapedFoundation(EntityID blueprintEntity) {
 		auto&		registry = GoalTaskRegistry::Get();
 		const auto* structure = world->getComponent<Structure>(blueprintEntity);
-		const auto* position = world->getComponent<Position>(blueprintEntity);
+		const auto* position = world->getComponent<Location>(blueprintEntity);
 		const auto* umbrella = registry.getGoalByDestination(blueprintEntity);
 		if (structure == nullptr || position == nullptr || umbrella == nullptr || umbrella->type != GoalType::Build ||
 			m_constructionWorld == nullptr) {
 			return;
 		}
-		const glm::vec2						 site = position->value;
+		const glm::vec2						 site = ecs::playFrameMeters(position->point);
 		const uint64_t						 umbrellaId = umbrella->id;
 		const std::vector<world::WorldPoint> spots =
 			umbrella->builderSpots.empty() ? std::vector<world::WorldPoint>{} : foundationBuilderSpots(*structure);
@@ -449,12 +449,13 @@ namespace ecs {
 	void ConstructionSystem::gatherSpawnedHarvestables() {
 		m_spawnedHarvestables.clear();
 		const auto& assetRegistry = assets::AssetRegistry::Get();
-		for (auto [entity, position, appearance] : world->view<Position, Appearance>()) {
+		for (auto [entity, location, appearance] : world->view<Location, Appearance>()) {
+			const glm::vec2 position = ecs::playFrameMeters(location.point);
 			const uint32_t defNameId = assetRegistry.getDefNameId(appearance.defName);
 			if (!assetRegistry.hasCapability(defNameId, assets::CapabilityType::Harvestable)) {
 				continue;
 			}
-			m_spawnedHarvestables.push_back({defNameId, spawnedPlacement(*world, entity, position.value, appearance)});
+			m_spawnedHarvestables.push_back({defNameId, spawnedPlacement(*world, entity, position, appearance)});
 		}
 	}
 
@@ -579,8 +580,8 @@ namespace ecs {
 		auto& registry = GoalTaskRegistry::Get();
 		auto& assetRegistry = assets::AssetRegistry::Get();
 
-		const auto*		position = world->getComponent<Position>(blueprintEntity);
-		const glm::vec2 sitePos = position != nullptr ? position->value : glm::vec2{0.0F, 0.0F};
+		const auto*		position = world->getComponent<Location>(blueprintEntity);
+		const glm::vec2 sitePos = position != nullptr ? ecs::playFrameMeters(position->point) : glm::vec2{0.0F, 0.0F};
 
 		// The umbrella accepts every material the site still lacks; its remaining need for each is
 		// the manifest less delivered[], which any colonist holding the material may carry in. One
@@ -729,8 +730,8 @@ namespace ecs {
 	) {
 		auto& registry = GoalTaskRegistry::Get();
 
-		const auto*		position = world->getComponent<Position>(blueprintEntity);
-		const glm::vec2 sitePos = position != nullptr ? position->value : glm::vec2{0.0F, 0.0F};
+		const auto*		position = world->getComponent<Location>(blueprintEntity);
+		const glm::vec2 sitePos = position != nullptr ? ecs::playFrameMeters(position->point) : glm::vec2{0.0F, 0.0F};
 
 		// The umbrella owns the destination slot. Because every child carries parentGoalId it is
 		// always the (only) goal getGoalByDestination returns for this blueprint.
@@ -823,8 +824,8 @@ namespace ecs {
 	void ConstructionSystem::dumpDeliveredToGround(EntityID blueprintEntity, StructureBlueprint& blueprint) {
 		// Every staged material in full, for a cancel (removeCancelled): all of it returns to the ground, no
 		// longer staged on this about-to-be-removed blueprint, whatever work was done on it.
-		const auto* position = world->getComponent<Position>(blueprintEntity);
-		dropDelivered(blueprint, position != nullptr ? position->value : glm::vec2{0.0F, 0.0F}, /*keepRequired=*/false);
+		const auto* position = world->getComponent<Location>(blueprintEntity);
+		dropDelivered(blueprint, position != nullptr ? ecs::playFrameMeters(position->point) : glm::vec2{0.0F, 0.0F}, /*keepRequired=*/false);
 	}
 
 	void ConstructionSystem::dropDeliveredBeyondRequired(EntityID blueprintEntity, glm::vec2 at) {
@@ -976,8 +977,8 @@ namespace ecs {
 		// via the deconstructed-completion callback in GameScene, NOT here at the order tick while the
 		// structure is still standing.
 
-		const auto*		position = world->getComponent<Position>(blueprintEntity);
-		const glm::vec2 sitePos = position != nullptr ? position->value : glm::vec2{0.0F, 0.0F};
+		const auto*		position = world->getComponent<Location>(blueprintEntity);
+		const glm::vec2 sitePos = position != nullptr ? ecs::playFrameMeters(position->point) : glm::vec2{0.0F, 0.0F};
 
 		// Cascade gate: a structure's Deconstruct goal goes Available only once its dependents are
 		// gone (openings off a wall, walls off a foundation). Until then it holds a Blocked goal so

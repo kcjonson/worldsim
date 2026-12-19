@@ -68,7 +68,7 @@ namespace world_sim::adapters {
 			}
 			const ecs::EntityID entity = world.createEntity();
 			world.addComponent<ecs::Colonist>(entity, ecs::Colonist{.name = name});
-			ecs::setPosition(world, entity, glm::vec2{0.0F, 0.0F});
+			ecs::setPosition(world, entity, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
 			world.addComponent<ecs::NeedsComponent>(entity, ecs::testing::shippedNeeds());
 			world.addComponent<ecs::Memory>(entity, ecs::Memory{});
 			world.addComponent<ecs::Inventory>(entity, ecs::Inventory::createForColonist());
@@ -136,7 +136,7 @@ namespace world_sim::adapters {
 		EXPECT_EQ(walking.label, "Deconstructing");
 		EXPECT_FLOAT_EQ(walking.progress, -1.0F);
 
-		ecs::setPosition(world, worker, glm::vec2{5.0F, 0.0F});
+		ecs::setPosition(world, worker, ecs::playFramePoint(glm::vec2{5.0F, 0.0F}));
 		world.getComponent<ecs::Task>(worker)->state = ecs::TaskState::Arrived;
 		world.getSystem<ecs::ActionSystem>().update(0.0F);
 		const ColonistActivity working = getColonistActivity(world, worker);

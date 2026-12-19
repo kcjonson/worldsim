@@ -521,8 +521,8 @@ namespace {
 				// below reads empty for it).
 				auto structureDeconstructed = [this](ecs::EntityID blueprintEntity) {
 					const auto*		structure = ecsWorld->getComponent<ecs::Structure>(blueprintEntity);
-					const auto*		position = ecsWorld->getComponent<ecs::Position>(blueprintEntity);
-					const glm::vec2 dropPos = position != nullptr ? position->value : glm::vec2{0.0F, 0.0F};
+					const auto*		position = ecsWorld->getComponent<ecs::Location>(blueprintEntity);
+					const glm::vec2 dropPos = position != nullptr ? ecs::playFrameMeters(position->point) : glm::vec2{0.0F, 0.0F};
 
 					// A removal order completes only with no wall over its part. Its salvage, the part's share, drops only
 					// then, and the order is destroyed only then: refused, it stays and waits again.
@@ -543,7 +543,7 @@ namespace {
 					// Salvage refundPercent% of a BUILT structure's delivered[] manifest as loose piles queued
 					// HERE, at tear-down completion (the structure is gone), not at the demolish-order tick when it
 					// was still standing. The entity is still alive (destruction is deferred to the queue), so
-					// delivered[] and Position read fine. A no-work cancel already dumped 100% and cleared
+					// delivered[] and Location read fine. A no-work cancel already dumped 100% and cleared
 					// delivered[] at order-time in ConstructionSystem, so this reads empty for it and drops
 					// nothing -- no double-dump.
 					if (const auto* blueprint = ecsWorld->getComponent<ecs::StructureBlueprint>(blueprintEntity);
@@ -1879,7 +1879,7 @@ namespace {
 		ecs::EntityID spawnColonist(glm::vec2 newPosition, const std::string& newName) {
 			auto entity = ecsWorld->createEntity();
 
-			ecs::setPosition(*ecsWorld, entity, newPosition);
+			ecs::setPosition(*ecsWorld, entity, ecs::playFramePoint(newPosition));
 			ecsWorld->addComponent<ecs::Rotation>(entity, ecs::Rotation{0.0F});
 			ecsWorld->addComponent<ecs::Velocity>(entity, ecs::Velocity{{0.0F, 0.0F}});
 			ecsWorld->addComponent<ecs::MovementTarget>(entity, ecs::MovementTarget{.speed = 2.0F, .active = false});
@@ -2154,16 +2154,18 @@ namespace {
 
 			// Every pile and crate, not a radius around the drop: the spiral has no fixed reach, so
 			// any cutoff could leave out something a crowded drop ends up next to.
-			for (auto [entity, pos, appearance, stack] : ecsWorld->view<ecs::Position, ecs::Appearance, ecs::ResourceStack>()) {
-				const bool topUpTarget = !dropDef.empty() && appearance.defName == dropDef && !survey.onSite(pos.value);
-				survey.occupants.push_back({pos.value, pileRadius(appearance.defName, appearance.scale), stack.quantity, topUpTarget});
+			for (auto [entity, location, appearance, stack] : ecsWorld->view<ecs::Location, ecs::Appearance, ecs::ResourceStack>()) {
+				const glm::vec2 meters = ecs::playFrameMeters(location.point);
+				const bool topUpTarget = !dropDef.empty() && appearance.defName == dropDef && !survey.onSite(meters);
+				survey.occupants.push_back({meters, pileRadius(appearance.defName, appearance.scale), stack.quantity, topUpTarget});
 				survey.stacks.push_back(&stack);
 			}
-			for (auto [entity, pos, packaged] : ecsWorld->view<ecs::Position, ecs::Packaged>()) {
+			for (auto [entity, location, packaged] : ecsWorld->view<ecs::Location, ecs::Packaged>()) {
+				const glm::vec2 meters = ecs::playFrameMeters(location.point);
 				if (packaged.beingCarried) {
 					continue;
 				}
-				survey.occupants.push_back({worldview::packagedFootprintCenter(pos.value), worldview::kPackagedFootprintRadius, 0, false});
+				survey.occupants.push_back({worldview::packagedFootprintCenter(meters), worldview::kPackagedFootprintRadius, 0, false});
 			}
 			if (!dropDef.empty()) {
 				survey.dropRadius = pileRadius(dropDef, 1.0F);

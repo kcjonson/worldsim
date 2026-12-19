@@ -3,6 +3,7 @@
 #include "EntityPosition.h"
 #include "World.h"
 #include "components/Appearance.h"
+#include "components/Location.h"
 #include "components/ResourceStack.h"
 #include "components/Transform.h"
 #include "systems/TimeSystem.h"
@@ -51,13 +52,14 @@ namespace ecs {
 		EntityID spawned = kInvalidEntity;
 		if (!placed) {
 			constexpr float kSpawnedMatchEps = 0.25F;
-			for (auto [entity, position, appearance] : world.view<Position, Appearance>()) {
+			for (auto [entity, location, appearance] : world.view<Location, Appearance>()) {
+				const glm::vec2 position = ecs::playFrameMeters(location.point);
 				// A loose pile is found only through LoosePileIndex: one missing from it is gone, and
 				// taking a neighbouring pile here would remove it whole for one pickup's pay.
 				if (world.getComponent<ResourceStack>(entity) != nullptr) {
 					continue;
 				}
-				const glm::vec2 d = position.value - at;
+				const glm::vec2 d = position - at;
 				if (appearance.defName == defName && d.x * d.x + d.y * d.y <= kSpawnedMatchEps * kSpawnedMatchEps &&
 					std::ranges::find(pendingRemoval, entity) == pendingRemoval.end()) {
 					spawned = entity;

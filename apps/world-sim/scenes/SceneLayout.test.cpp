@@ -221,7 +221,7 @@ namespace world_sim::testing {
 			void spawnColonist() {
 				const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 				spawned.colonist = world.createEntity();
-				ecs::setPosition(world, spawned.colonist, glm::vec2{0.0F, 0.0F});
+				ecs::setPosition(world, spawned.colonist, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
 				world.addComponent<ecs::Colonist>(spawned.colonist, ecs::Colonist{"Ada Lovelace"});
 				ecs::joinColony(world, spawned.colonist);
 				world.addComponent<ecs::NeedsComponent>(spawned.colonist, ecs::testing::shippedNeeds());
@@ -305,7 +305,7 @@ namespace world_sim::testing {
 				world.getSystem<ecs::MoodSystem>().update(0.0F);
 
 				spawned.newcomer = world.createEntity();
-				ecs::setPosition(world, spawned.newcomer, glm::vec2{2.0F, 0.0F});
+				ecs::setPosition(world, spawned.newcomer, ecs::playFramePoint(glm::vec2{2.0F, 0.0F}));
 				world.addComponent<ecs::Colonist>(spawned.newcomer, ecs::Colonist{"Grace Hopper"});
 				ecs::joinColony(world, spawned.newcomer);
 				world.addComponent<ecs::NeedsComponent>(spawned.newcomer, ecs::testing::shippedNeeds());

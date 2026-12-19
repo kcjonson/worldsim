@@ -10,6 +10,7 @@
 #include <format>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
+#include <ecs/components/Location.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Mood.h>
@@ -21,6 +22,7 @@
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
 
+#include <ecs/EntityPosition.h>
 #include <ecs/InventoryMass.h>
 
 #include <algorithm>
@@ -456,9 +458,9 @@ namespace world_sim {
 
 		// Get colonist position for distance calculations
 		glm::vec2	colonistPosition{0.0F, 0.0F};
-		const auto* position = world.getComponent<ecs::Position>(colonistId);
+		const auto* position = world.getComponent<ecs::Location>(colonistId);
 		if (position != nullptr) {
-			colonistPosition = position->value;
+			colonistPosition = ecs::playFrameMeters(position->point);
 		}
 
 		std::vector<adapters::GlobalTaskDisplayData> rows = adapters::getKnownTasks(world, claimIndex, colonistId, colonistPosition);

@@ -3,27 +3,29 @@
 #include "ConditionVocabulary.h"
 
 #include <ecs/DayPhase.h>
+#include <ecs/EntityPosition.h>
 #include <ecs/World.h>
-#include <ecs/components/Transform.h>
+#include <ecs/components/Location.h>
 #include <ecs/systems/TimeSystem.h>
 
 namespace conditions {
 
 	namespace {
 
-		[[nodiscard]] const ecs::Position* positionOf(const TermCall& call) {
-			return call.context.world.getComponent<ecs::Position>(call.context.colonist);
+		[[nodiscard]] const ecs::Location* positionOf(const TermCall& call) {
+			return call.context.world.getComponent<ecs::Location>(call.context.colonist);
 		}
 
-		[[nodiscard]] world::WorldPosition worldPositionOf(const ecs::Position& position) {
-			return {position.value.x, position.value.y};
+		[[nodiscard]] world::WorldPosition worldPositionOf(const ecs::Location& location) {
+			const glm::vec2 meters = ecs::playFrameMeters(location.point);
+			return {meters.x, meters.y};
 		}
 
 	} // namespace
 
 	void provideTimeTerms(ConditionVocabulary& vocabulary, std::vector<std::string>& errors) {
 		const auto hourRefused = vocabulary.provide("hour", ValueType::Number, {}, [](const TermCall& call) {
-			const ecs::Position* position = positionOf(call);
+			const ecs::Location* position = positionOf(call);
 			if (position == nullptr) {
 				return TermValue::unknown();
 			}
@@ -38,7 +40,7 @@ namespace conditions {
 		}
 
 		const auto nightRefused = vocabulary.provide("is_night", ValueType::Truth, {}, [](const TermCall& call) {
-			const ecs::Position* position = positionOf(call);
+			const ecs::Location* position = positionOf(call);
 			if (position == nullptr) {
 				return TermValue::unknown();
 			}
