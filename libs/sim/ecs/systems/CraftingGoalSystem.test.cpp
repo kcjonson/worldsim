@@ -459,7 +459,7 @@ TEST_F(MultiSystemGoalTest, HarvestableInputCreatesHarvestNotHaul) {
 	joinColony(*world, colonist);
 	auto& mem = world->addComponent<Memory>(colonist);
 	uint32_t treeId = assetReg.getDefNameId("TestTree");
-	mem.rememberWorldEntity({2.0F, 2.0F}, treeId, assetReg.getCapabilityMask(treeId));
+	mem.rememberWorldEntity(ecs::playFramePoint(glm::vec2{2.0F, 2.0F}), treeId, assetReg.getCapabilityMask(treeId));
 
 	auto  station = createCraftingStation({0.0F, 0.0F}, "WoodRecipe");
 	auto& registry = GoalTaskRegistry::Get();
@@ -508,7 +508,7 @@ TEST_F(MultiSystemGoalTest, LeftoverInOtherStationStoreDoesNotBlockHarvest) {
 	joinColony(*world, colonist);
 	auto&	 mem = world->addComponent<Memory>(colonist);
 	uint32_t treeId = assetReg.getDefNameId("TestTree");
-	mem.rememberWorldEntity({2.0F, 2.0F}, treeId, assetReg.getCapabilityMask(treeId));
+	mem.rememberWorldEntity(ecs::playFramePoint(glm::vec2{2.0F, 2.0F}), treeId, assetReg.getCapabilityMask(treeId));
 
 	// A SECOND, unrelated crafting station holding leftover Wood in its store. This is the trap:
 	// it is an Inventory-bearing entity, but it is not a colonist, so its store is not deliverable.
@@ -617,7 +617,7 @@ TEST_F(MultiSystemGoalTest, NoSourceReresolvesToHarvestWhenSourceDiscovered) {
 	joinColony(*world, colonist);
 	auto& mem = world->addComponent<Memory>(colonist);
 	uint32_t treeId = assetReg.getDefNameId("TestTree");
-	mem.rememberWorldEntity({2.0F, 2.0F}, treeId, assetReg.getCapabilityMask(treeId));
+	mem.rememberWorldEntity(ecs::playFramePoint(glm::vec2{2.0F, 2.0F}), treeId, assetReg.getCapabilityMask(treeId));
 
 	runUpdates(60); // re-resolution pass
 
@@ -815,7 +815,7 @@ namespace {
 		joinColony(world, colonist);
 		auto&	 mem = world.addComponent<Memory>(colonist);
 		uint32_t treeId = assetReg.getDefNameId("TestTree");
-		mem.rememberWorldEntity(treePos, treeId, assetReg.getCapabilityMask(treeId));
+		mem.rememberWorldEntity(ecs::playFramePoint(treePos), treeId, assetReg.getCapabilityMask(treeId));
 	}
 
 	// A storage with a SPECIFIC-item rule: keep at least `minAmount` of `defName`.
@@ -987,7 +987,7 @@ TEST_F(MultiSystemGoalTest, StockingHarvestRetiresWhenSourceVanishes) {
 	joinColony(*world, colonist);
 	auto&	 mem = world->addComponent<Memory>(colonist);
 	uint32_t treeId = assetReg.getDefNameId("TestTree");
-	mem.rememberWorldEntity({5.0F, 5.0F}, treeId, assetReg.getCapabilityMask(treeId));
+	mem.rememberWorldEntity(ecs::playFramePoint(glm::vec2{5.0F, 5.0F}), treeId, assetReg.getCapabilityMask(treeId));
 
 	createStorageWithMin(*world, {0.0F, 0.0F}, "Wood", assets::ItemCategory::RawMaterial, 10);
 

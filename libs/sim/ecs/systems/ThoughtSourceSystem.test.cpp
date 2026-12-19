@@ -140,7 +140,7 @@ namespace ecs::test {
 				const glm::vec2 at = world.getComponent<Position>(colonist)->value;
 				ChainTarget		target;
 				target.kind = bed == 0 ? ChainTarget::Kind::Place : ChainTarget::Kind::Thing;
-				target.key = bed == 0 ? 0U : hashWorldEntity(at, bed);
+				target.key = bed == 0 ? 0U : placeKey(playFramePoint(at), bed);
 				target.defNameId = bed;
 				target.position = ecs::playFramePoint(at);
 				target.goal = ecs::playFramePoint(at);
@@ -237,7 +237,7 @@ namespace ecs::test {
 		);
 		Harness		   harness(kSleepThoughts);
 		Memory&		   memory = *harness.world.getComponent<Memory>(harness.colonist);
-		memory.rememberWorldEntity({0.0F, 0.0F}, bed, registry.getCapabilityMask(bed));
+		memory.rememberWorldEntity(playFramePoint(glm::vec2{0.0F, 0.0F}), bed, registry.getCapabilityMask(bed));
 
 		harness.sleep(0);
 		EXPECT_EQ(harness.count("dozing_off"), 1);

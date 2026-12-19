@@ -885,7 +885,7 @@ TEST_F(NavigationSystemTest, FreshMoverOnUnmeshedGroundStandsUntilHisFirstLimitL
 	ecs::setPosition(world, mover, at);
 	world.addComponent<AgentRadius>(mover, AgentRadius{});
 	world.addComponent<Velocity>(mover, Velocity{{0.0F, 0.0F}});
-	world.addComponent<MovementTarget>(mover, MovementTarget{playFramePoint(at + glm::vec2{1.5F, 0.0F}), 2.0F, true});
+	world.addComponent<MovementTarget>(mover, MovementTarget{ecs::playFramePoint(at + glm::vec2{1.5F, 0.0F}), 2.0F, true});
 	NavPath route;
 	route.waypoints = test::playFramePointsOf({at, at + glm::vec2{1.5F, 0.0F}});
 	route.current	= 1;
@@ -1925,7 +1925,7 @@ TEST_F(NavigationSystemTest, ForestShapeIsBuiltOnceAStepWalkingAmongSoftTrees) {
 	sys.setPlacementData(&executor, &processed);
 	meshingMover(world, {0.0F, 0.0F});
 	const EntityID observer = sightObserver(world, {0.0F, 0.0F});
-	world.addComponent<MovementTarget>(observer, MovementTarget{.target = playFramePoint(glm::vec2{5.0F, 0.0F}), .speed = 6.0F, .active = true});
+	world.addComponent<MovementTarget>(observer, MovementTarget{.target = ecs::playFramePoint(glm::vec2{5.0F, 0.0F}), .speed = 6.0F, .active = true});
 	settle(sys);
 	time.skipTime(600.0);
 
@@ -3634,7 +3634,7 @@ namespace {
 		joinColony(world, c);
 		ecs::setPosition(world, c, at);
 		world.addComponent<Velocity>(c, Velocity{{0.0F, 0.0F}});
-		world.addComponent<MovementTarget>(c, MovementTarget{playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
+		world.addComponent<MovementTarget>(c, MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world.addComponent<NeedsComponent>(c, ecs::testing::shippedNeeds());
 		world.addComponent<Memory>(c, Memory{});
 		world.addComponent<Inventory>(c, Inventory::createForColonist());
@@ -3750,14 +3750,14 @@ TEST_F(NavigationSystemTest, PointFormsAnswerAsTheFloatForms) {
 		if (point.has_value() != meters.has_value()) {
 			return false;
 		}
-		return !point.has_value() || glm::length(world::offset(*point, playFramePoint(*meters))) < 1e-6F;
+		return !point.has_value() || glm::length(world::offset(*point, ecs::playFramePoint(*meters))) < 1e-6F;
 	};
 	const glm::vec2 from{2.0F, -3.0F};
 	int			   onMesh = 0;
 	for (float y = -9.0F; y <= 5.0F; y += 0.5F) {
 		for (float x = -4.0F; x <= 8.0F; x += 0.5F) {
 			const glm::vec2			p{x, y};
-			const world::WorldPoint point = playFramePoint(p);
+			const world::WorldPoint point = ecs::playFramePoint(p);
 			SCOPED_TRACE(::testing::Message() << x << ", " << y);
 			ASSERT_EQ(sys.inSimArea(point), sys.inSimArea(p));
 			ASSERT_EQ(sys.isOnMesh(point), sys.isOnMesh(p));
@@ -3767,7 +3767,7 @@ TEST_F(NavigationSystemTest, PointFormsAnswerAsTheFloatForms) {
 			ASSERT_TRUE(agree(sys.nearestPathablePoint(point, kAgentRadius), sys.nearestPathablePoint(p, kAgentRadius)));
 			ASSERT_EQ(sys.discFitsAt(point, kAgentRadius), sys.discFitsAt(p, kAgentRadius));
 			const StandPoints	   stands	   = sys.standPointsBeside(p, from, kAgentRadius);
-			const WorldStandPoints worldStands = sys.standPointsBeside(point, playFramePoint(from), kAgentRadius);
+			const WorldStandPoints worldStands = sys.standPointsBeside(point, ecs::playFramePoint(from), kAgentRadius);
 			ASSERT_EQ(worldStands.size(), stands.size());
 			for (std::size_t index = 0; index < stands.size(); ++index) {
 				ASSERT_TRUE(agree(worldStands[index], stands[index]));
@@ -5028,7 +5028,7 @@ TEST_F(NavigationSystemTest, FarColonistReachesWaterItKnows) {
 
 	const EntityID	colonist = needyColonist(rig, {110.0F, 0.0F}, "thirst", 10.0F);
 	rig.world.getComponent<Memory>(colonist)->rememberWorldEntity(
-		water, kTestWaterDefId, static_cast<std::uint16_t>(1U << static_cast<std::size_t>(assets::CapabilityType::Drinkable)));
+		ecs::playFramePoint(water), kTestWaterDefId, static_cast<std::uint16_t>(1U << static_cast<std::size_t>(assets::CapabilityType::Drinkable)));
 
 	const Position& position = *rig.world.getComponent<Position>(colonist);
 	const Task&		task	 = *rig.world.getComponent<Task>(colonist);
@@ -5055,7 +5055,7 @@ TEST_F(NavigationSystemTest, FarColonistDoesNotHoldForWaterNobodyWalkedTo) {
 
 	const EntityID colonist = needyColonist(rig, {110.0F, 0.0F}, "thirst", 10.0F);
 	rig.world.getComponent<Memory>(colonist)->rememberWorldEntity(
-		water, kTestWaterDefId, static_cast<std::uint16_t>(1U << static_cast<std::size_t>(assets::CapabilityType::Drinkable)));
+		ecs::playFramePoint(water), kTestWaterDefId, static_cast<std::uint16_t>(1U << static_cast<std::size_t>(assets::CapabilityType::Drinkable)));
 	const Task& task = *rig.world.getComponent<Task>(colonist);
 	for (int i = 0; i < 40; ++i) {
 		rig.world.update(0.1F);
@@ -5168,7 +5168,7 @@ TEST_F(NavigationSystemTest, FarPointsJustOffTheMeshAreSnappedOnto) {
 	rig.start();
 	const EntityID colonist = needyColonist(rig, {0.0F, 0.0F}, "thirst", 100.0F);
 	rig.world.update(0.1F);
-	const world::WorldPoint base = playFramePoint(far);
+	const world::WorldPoint base = ecs::playFramePoint(far);
 	const auto				at	 = [&base](std::int64_t xMillimeters, double y) {
 		  return base + glm::dvec2{static_cast<double>(xMillimeters) / 1000.0, y};
 	};
@@ -5204,7 +5204,7 @@ TEST_F(NavigationSystemTest, FarPointsJustOffTheMeshAreSnappedOnto) {
 		// What a search in play-frame floats answers, brought back to a point: off the mesh, or the point itself.
 		const glm::vec2				   offMeters = playFrameMeters(off);
 		const std::optional<glm::vec2> inFloats	 = rig.nav.nearestPathablePoint(offMeters);
-		misreads += !inFloats.has_value() || *inFloats == offMeters || !rig.nav.isOnMesh(playFramePoint(*inFloats)) ? 1 : 0;
+		misreads += !inFloats.has_value() || *inFloats == offMeters || !rig.nav.isOnMesh(ecs::playFramePoint(*inFloats)) ? 1 : 0;
 		firstOff = firstOff.value_or(off);
 	}
 	EXPECT_GT(misreads, 0) << "test setup: no row reads as land in floats, so nothing here tells the frames apart";
@@ -5252,7 +5252,7 @@ namespace {
 
 	void rememberWater(World& world, EntityID colonist, glm::vec2 at) {
 		world.getComponent<Memory>(colonist)->rememberWorldEntity(
-			at, kTestWaterDefId, static_cast<std::uint16_t>(1U << static_cast<std::size_t>(assets::CapabilityType::Drinkable)));
+			ecs::playFramePoint(at), kTestWaterDefId, static_cast<std::uint16_t>(1U << static_cast<std::size_t>(assets::CapabilityType::Drinkable)));
 	}
 } // namespace
 
@@ -6996,7 +6996,7 @@ namespace {
 	EntityID routeWalker(World& world, const std::vector<glm::vec2>& route) {
 		const EntityID e = addColonist(world, route.front(), "Walker");
 		world.addComponent<Velocity>(e, Velocity{});
-		world.addComponent<MovementTarget>(e, MovementTarget{.target = playFramePoint(route.back()), .active = true});
+		world.addComponent<MovementTarget>(e, MovementTarget{.target = ecs::playFramePoint(route.back()), .active = true});
 		world.getComponent<Task>(e)->state = TaskState::Moving;
 		NavPath path;
 		path.waypoints = test::playFramePointsOf(route);
@@ -7981,7 +7981,7 @@ TEST_P(SeenRecordOnALongWalk, StaysOnTheMesh) {
 	const EntityID				  walker	= addColonist(world, waypoints.front(), "Walker");
 	world.addComponent<Memory>(walker, Memory{});
 	world.addComponent<Velocity>(walker, Velocity{});
-	world.addComponent<MovementTarget>(walker, MovementTarget{playFramePoint(waypoints.back()), 8.0F, true});
+	world.addComponent<MovementTarget>(walker, MovementTarget{ecs::playFramePoint(waypoints.back()), 8.0F, true});
 	NavPath route;
 	route.waypoints = test::playFramePointsOf(waypoints);
 	route.current	= 1;

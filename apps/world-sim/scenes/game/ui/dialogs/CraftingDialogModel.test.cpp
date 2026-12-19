@@ -124,7 +124,7 @@ namespace world_sim {
 			void remember(ecs::EntityID who, const char* defName, glm::vec2 position) {
 				const auto&	   registry = assets::AssetRegistry::Get();
 				const uint32_t id = registry.getDefNameId(defName);
-				world.getComponent<ecs::Memory>(who)->rememberWorldEntity(position, id, registry.getCapabilityMask(id));
+				world.getComponent<ecs::Memory>(who)->rememberWorldEntity(ecs::playFramePoint(position), id, registry.getCapabilityMask(id));
 			}
 
 			void giveAxe(ecs::EntityID who) { world.getComponent<ecs::Inventory>(who)->addItem(kAxe, 1); }

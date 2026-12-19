@@ -602,7 +602,7 @@ namespace ecs::test {
 
 			[[nodiscard]] static uint32_t id(const std::string& defName) { return assets::AssetRegistry::Get().getDefNameId(defName); }
 
-			EntityID createColonist(glm::vec2 position = {0.0F, 0.0F}) { return createColonist(playFramePoint(position)); }
+			EntityID createColonist(glm::vec2 position = {0.0F, 0.0F}) { return createColonist(ecs::playFramePoint(position)); }
 
 			EntityID createColonist(world::WorldPoint position) {
 				const EntityID entity = world->createEntity();
@@ -641,11 +641,11 @@ namespace ecs::test {
 			/// A remembered thing of `defName` at `at`, as a chain's target: what a query's pick of it would be.
 			ChainTarget remember(EntityID colonist, glm::vec2 at, const std::string& defName, assets::CapabilityType capability) {
 				Memory& memory = *world->getComponent<Memory>(colonist);
-				memory.rememberWorldEntity(at, id(defName), static_cast<uint16_t>(1U << static_cast<unsigned>(capability)));
+				memory.rememberWorldEntity(ecs::playFramePoint(at), id(defName), static_cast<uint16_t>(1U << static_cast<unsigned>(capability)));
 				const auto* def = assets::AssetRegistry::Get().getDefinition(defName);
 				ChainTarget target;
 				target.kind = ChainTarget::Kind::Thing;
-				target.key = hashWorldEntity(at, id(defName));
+				target.key = placeKey(ecs::playFramePoint(at), id(defName));
 				target.defNameId = id(defName);
 				target.item =
 					def != nullptr && def->capabilities.harvestable ? id(def->capabilities.harvestable->yieldDefName) : id(defName);
@@ -1233,7 +1233,7 @@ namespace ecs::test {
 
 		ASSERT_TRUE(startChainAt(colonist, "dawdle", 0, placeTarget({-20.0F, 0.0F})));
 		// As a route's answer leaves it: a path it walks, then no way found.
-		world->addComponent<NavPath>(colonist, NavPath{.waypoints = {playFramePoint(position(colonist)), playFramePoint(glm::vec2{-20.0F, 0.0F})}, .valid = true});
+		world->addComponent<NavPath>(colonist, NavPath{.waypoints = {ecs::playFramePoint(position(colonist)), ecs::playFramePoint(glm::vec2{-20.0F, 0.0F})}, .valid = true});
 		task(colonist).navState = NavState::CantFindWayTo;
 		world->update(kTick);
 		EXPECT_FALSE(running(colonist, "dawdle")) << "a chain whose route failed is not held";
@@ -1319,7 +1319,7 @@ namespace ecs::test {
 		setNeed(colonist, "hunger", 40.0F);
 		const uint8_t ordinary = assets::PriorityConfig::Get().decisionRungs().ordinaryNeed;
 		ASSERT_TRUE(startChainAt(colonist, "dawdle", 0, placeTarget({-30.0F, 0.0F}), {.tier = ordinary}));
-		world->addComponent<NavPath>(colonist, NavPath{.waypoints = {playFramePoint(position(colonist)), playFramePoint(glm::vec2{-30.0F, 0.0F})}, .valid = true});
+		world->addComponent<NavPath>(colonist, NavPath{.waypoints = {ecs::playFramePoint(position(colonist)), ecs::playFramePoint(glm::vec2{-30.0F, 0.0F})}, .valid = true});
 		task(colonist).navState = NavState::CantFindWayTo;
 		world->update(kTick);
 		EXPECT_TRUE(running(colonist, "human/eat_a_meal")) << "not frozen on the chain: the need it can meet is taken";
@@ -1351,14 +1351,14 @@ namespace ecs::test {
 		EXPECT_EQ(task(colonist).state, TaskState::Moving);
 		EXPECT_EQ(ecs::playFrameMeters(task(colonist).targetPosition), glm::vec2(5.0F, 0.0F));
 		EXPECT_TRUE(world->getComponent<MovementTarget>(colonist)->active);
-		EXPECT_EQ(world->getComponent<MovementTarget>(colonist)->target, playFramePoint(glm::vec2(5.0F, 0.0F)));
+		EXPECT_EQ(world->getComponent<MovementTarget>(colonist)->target, ecs::playFramePoint(glm::vec2(5.0F, 0.0F)));
 	}
 
 	TEST_F(ChainsTest, R11_ADoStartsOnlyWithinReachOfItsTarget) {
 		const EntityID colonist = createColonist();
 		ASSERT_TRUE(startChainAt(colonist, "dawdle", 0, placeTarget({5.0F, 0.0F})));
 		ASSERT_TRUE(runUntil([&] { return action(colonist).isActive(); }));
-		EXPECT_LE(world::distanceMeters(world->getComponent<Location>(colonist)->point, playFramePoint(glm::vec2{5.0F, 0.0F})), 0.4);
+		EXPECT_LE(world::distanceMeters(world->getComponent<Location>(colonist)->point, ecs::playFramePoint(glm::vec2{5.0F, 0.0F})), 0.4);
 	}
 
 	TEST_F(ChainsTest, R12_APackageACarrierLeavesForAHigherRungIsSetDownStillPackaged) {
@@ -1440,7 +1440,7 @@ namespace ecs::test {
 		const EntityID colonist = createColonist();
 		ASSERT_TRUE(startChainAt(colonist, "dawdle", 0, placeTarget({7.0F, 0.0F})));
 		// As nav leaves a route whose ground is on its way.
-		world->addComponent<NavPath>(colonist, NavPath{.waypoints = {playFramePoint(position(colonist))}, .valid = true});
+		world->addComponent<NavPath>(colonist, NavPath{.waypoints = {ecs::playFramePoint(position(colonist))}, .valid = true});
 		task(colonist).navState = NavState::AwaitingMesh;
 		world->getComponent<MovementTarget>(colonist)->active = false;
 		run(2.0F);
@@ -2133,7 +2133,7 @@ namespace ecs::test {
 		carrying.routeFailureDecided = true;
 		carrying.timeSinceEvaluation = 0.0F;
 		world->getComponent<MovementTarget>(hauler)->active = false;
-		world->getComponent<SourceReachMemo>(hauler)->recordVerdict(hashWorldEntity({8.0F, 0.0F}, 0), {}, 1);
+		world->getComponent<SourceReachMemo>(hauler)->recordVerdict(placeKey(ecs::playFramePoint(glm::vec2{8.0F, 0.0F}), 0), {}, 1);
 		world->update(kTick);
 		EXPECT_TRUE(running(hauler, "haul_from_pile")) << "a verdict on the destination it was given does not end the chain";
 		EXPECT_EQ(ai->claimIndex().inFlight(site.goal, id("Stick"), {}), 2U) << "the carried sticks are still on their way";
@@ -2769,7 +2769,7 @@ namespace ecs::test {
 		ASSERT_TRUE(startChainAt(colonist, "dawdle_watching", 0, pond));
 		run(1.0F);
 		ASSERT_TRUE(action(colonist).isActive());
-		memory(colonist).forgetWorldEntity({0.0F, 0.0F}, id("Pond"));
+		memory(colonist).forgetWorldEntity(ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), id("Pond"));
 		run(0.3F);
 		EXPECT_FALSE(running(colonist, "dawdle_watching"));
 		EXPECT_EQ(finishedCount("test/dawdle"), 0U) << "cut short, it finishes nothing";
@@ -2848,10 +2848,10 @@ namespace ecs::test {
 		ASSERT_TRUE(startChainAt(colonist, "drink", 0, {}));
 		ASSERT_EQ(task(colonist).chain.stepTarget.key, first.key);
 		run(0.5F);
-		memory(colonist).forgetWorldEntity({6.0F, 0.0F}, id("Pond"));
+		memory(colonist).forgetWorldEntity(ecs::playFramePoint(glm::vec2{6.0F, 0.0F}), id("Pond"));
 		run(0.2F);
 		EXPECT_EQ(task(colonist).chain.stepTarget.key, second.key);
-		memory(colonist).forgetWorldEntity({-8.0F, 0.0F}, id("Pond"));
+		memory(colonist).forgetWorldEntity(ecs::playFramePoint(glm::vec2{-8.0F, 0.0F}), id("Pond"));
 		run(0.2F);
 		EXPECT_FALSE(running(colonist, "drink")) << "with nothing left to walk to, the chain ends";
 	}
@@ -3071,7 +3071,7 @@ namespace ecs::test {
 		EXPECT_TRUE(indexedClaims(instance).empty()) << "interrupted";
 
 		instance = claimedBush();
-		memory(colonist).forgetWorldEntity({4.0F, 0.0F}, id("BerryBush"));
+		memory(colonist).forgetWorldEntity(ecs::playFramePoint(glm::vec2{4.0F, 0.0F}), id("BerryBush"));
 		world->update(kTick);
 		world->update(kTick);
 		EXPECT_FALSE(running(colonist, "take_target"));
@@ -3220,7 +3220,7 @@ namespace ecs::test {
 		}
 		world->update(kTick);
 		for (const EntityID colonist : {first, second}) {
-			memory(colonist).forgetWorldEntity({-10.0F, 0.0F}, id("StickBush"));
+			memory(colonist).forgetWorldEntity(ecs::playFramePoint(glm::vec2{-10.0F, 0.0F}), id("StickBush"));
 		}
 		world->update(kTick);
 		int onLeft = 0;
@@ -3271,7 +3271,7 @@ namespace ecs::test {
 
 		// Goods beyond what it was handed, at a source it no longer remembers: done as lifted, not refused.
 		ChainTarget stale = second;
-		stale.key = hashWorldEntity({30.0F, 30.0F}, id("Stick"));
+		stale.key = placeKey(ecs::playFramePoint(glm::vec2{30.0F, 30.0F}), id("Stick"));
 		stale.goal = ecs::playFramePoint(position(colonist));
 		stale.position = stale.goal;
 		ASSERT_TRUE(
@@ -3536,7 +3536,7 @@ namespace ecs::test {
 		ASSERT_TRUE(startChainAt(colonist, "clear_site", 0, {}, {.source = bush, .goal = {.goalId = clearGoal, .rootGoalId = umbrella}}));
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "clear_site"); }));
 		ASSERT_EQ(droppedAt.size(), 1U);
-		EXPECT_FALSE(rectangleFootprint({-2.0F, -2.0F}, {2.0F, 2.0F}).contains(playFramePoint(droppedAt[0]))) << "dropped off the site";
+		EXPECT_FALSE(rectangleFootprint({-2.0F, -2.0F}, {2.0F, 2.0F}).contains(ecs::playFramePoint(droppedAt[0]))) << "dropped off the site";
 	}
 
 	TEST_F(ChainsTest, ARootGoneAfterATakeEndsTheChain) {
@@ -3647,7 +3647,7 @@ namespace ecs::test {
 		const uint64_t instance = task(colonist).instanceId;
 		run(0.3F);
 		ASSERT_EQ(claimed(task(colonist), ClaimKind::Use), 1U);
-		memory(colonist).forgetWorldEntity({0.0F, 0.0F}, id("Pond"));
+		memory(colonist).forgetWorldEntity(ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), id("Pond"));
 		world->update(kTick);
 		ASSERT_TRUE(running(colonist, "dawdle_claimed")) << "the chain goes on to its next step";
 		EXPECT_TRUE(indexedClaims(instance).empty()) << "released, and gone from the index while the chain runs";
@@ -4326,7 +4326,7 @@ namespace ecs::test {
 		ASSERT_FALSE(indexedClaims(instance).empty());
 
 		// The further cut's tree is gone: the next decision hands the goods to the carry-in, which finishes where he stands.
-		memory(colonist).forgetWorldEntity({20.0F, 0.0F}, id("StickTree"));
+		memory(colonist).forgetWorldEntity(ecs::playFramePoint(glm::vec2{20.0F, 0.0F}), id("StickTree"));
 		decideAtOnce(colonist);
 		world->update(kTick);
 		const EvaluatedOption* selected = world->getComponent<DecisionTrace>(colonist)->getSelected();
@@ -4375,7 +4375,7 @@ namespace ecs::test {
 		remember(colonist, {2.0F, 0.0F}, "PebbleRock", assets::CapabilityType::Harvestable);
 		ASSERT_TRUE(runUntil([&] { return running(colonist, "cut_and_deliver") && task(colonist).chain.goodsTaken; }));
 		const uint64_t instance = task(colonist).instanceId;
-		memory(colonist).forgetWorldEntity({2.0F, 0.0F}, id("PebbleRock"));
+		memory(colonist).forgetWorldEntity(ecs::playFramePoint(glm::vec2{2.0F, 0.0F}), id("PebbleRock"));
 		pileAt(colonist, {6.0F, 0.0F}, "Pebble", 3, 3);
 		world->update(kTick);
 		ASSERT_TRUE(running(colonist, "haul_from_pile")) << "the pile did not top the trip up";
@@ -4449,7 +4449,7 @@ namespace ecs::test {
 		remember(colonist, {2.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
 		ASSERT_TRUE(runUntil([&] { return running(colonist, "cut_and_deliver") && task(colonist).chain.goodsTaken; }));
 		const uint64_t instance = task(colonist).instanceId;
-		memory(colonist).forgetWorldEntity({2.0F, 0.0F}, id("StickTree"));
+		memory(colonist).forgetWorldEntity(ecs::playFramePoint(glm::vec2{2.0F, 0.0F}), id("StickTree"));
 		remember(colonist, {0.0F, 6.0F}, "Pond", assets::CapabilityType::Drinkable);
 		setNeed(colonist, "recreation", 5.0F);
 		world->update(kTick);
@@ -4475,7 +4475,7 @@ namespace ecs::test {
 		remember(colonist, {2.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
 		ASSERT_TRUE(runUntil([&] { return running(colonist, "cut_and_deliver") && task(colonist).chain.goodsTaken; }));
 		const uint64_t instance = task(colonist).instanceId;
-		memory(colonist).forgetWorldEntity({2.0F, 0.0F}, id("StickTree"));
+		memory(colonist).forgetWorldEntity(ecs::playFramePoint(glm::vec2{2.0F, 0.0F}), id("StickTree"));
 		remember(colonist, {0.0F, 30.0F}, "Pond", assets::CapabilityType::Drinkable);
 		setNeed(colonist, "recreation", 5.0F);
 		world->update(kTick);
@@ -4512,7 +4512,7 @@ namespace ecs::test {
 		const std::optional<EvaluatedOption> tree = offeredOf(colonist, "gather_cut", site.goal);
 		ASSERT_TRUE(tree.has_value());
 		EXPECT_EQ(tree->targetDefNameId, id("StickTree"));
-		memory(colonist).forgetWorldEntity({3.0F, 0.0F}, id("StickTree"));
+		memory(colonist).forgetWorldEntity(ecs::playFramePoint(glm::vec2{3.0F, 0.0F}), id("StickTree"));
 		decideAtOnce(colonist);
 		world->update(kTick);
 		const std::optional<EvaluatedOption> bush = offeredOf(colonist, "gather_cut", site.goal);
@@ -5143,7 +5143,7 @@ namespace ecs::test {
 		const EntityID	  colonist = createTester();
 		ruledContainer(colonist, {4.0F, 0.0F}, "Stick", 6, StoragePriority::Low);
 		const StorageRoot high = ruledRoot(colonist, {0.0F, 8.0F}, "Stick", 0, StoragePriority::High);
-		memory(colonist).forgetWorldEntity({4.0F, 0.0F}, id("StorageContainer"));
+		memory(colonist).forgetWorldEntity(ecs::playFramePoint(glm::vec2{4.0F, 0.0F}), id("StorageContainer"));
 		world->update(kTick);
 		EXPECT_FALSE(offeredOf(colonist, "pull_up", high.goal).has_value());
 		EXPECT_FALSE(running(colonist, "pull_from_container"));
@@ -5765,8 +5765,8 @@ namespace ecs::test {
 		const Root	   siteBesidePile = gatheringSite("Stick", 3, {6.0F, 20.0F});
 		pileAt(besidePile, {6.3F, 20.0F}, "Stick", 3, 3);
 		settle();
-		recordVerdict(atPile, hashWorldEntity({6.0F, 0.0F}, 0));
-		recordVerdict(besidePile, hashWorldEntity({6.0F, 20.0F}, 0));
+		recordVerdict(atPile, placeKey(ecs::playFramePoint(glm::vec2{6.0F, 0.0F}), 0));
+		recordVerdict(besidePile, placeKey(ecs::playFramePoint(glm::vec2{6.0F, 20.0F}), 0));
 		world->update(kTick);
 		EXPECT_TRUE(offeredOf(atPile, "gather_pile", siteAtPile.goal).has_value()) << "a site at the pile's very point was reach-tested";
 		const std::vector<EvaluatedOption> passed = optionsOf(besidePile, "gather_pile", siteBesidePile.goal);
@@ -5920,7 +5920,7 @@ namespace ecs::test {
 		remember(colonist, {2.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
 		ASSERT_TRUE(runUntil([&] { return running(colonist, "cut_and_deliver") && task(colonist).chain.goodsTaken; }));
 		const uint64_t instance = task(colonist).instanceId;
-		memory(colonist).forgetWorldEntity({2.0F, 0.0F}, id("StickTree"));
+		memory(colonist).forgetWorldEntity(ecs::playFramePoint(glm::vec2{2.0F, 0.0F}), id("StickTree"));
 		remember(colonist, {0.0F, 6.0F}, "Pond", assets::CapabilityType::Drinkable);
 		setNeed(colonist, "recreation", 5.0F);
 		world->update(kTick);
@@ -5956,8 +5956,8 @@ namespace ecs::test {
 		const uint64_t cut = GoalTaskRegistry::Get().createGoal(std::move(harvest));
 		remember(colonist, {6.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
 		settle();
-		recordVerdict(colonist, hashWorldEntity({6.0F, 0.0F}, 0));
-		recordVerdict(colonist, hashWorldEntity({6.0F, 0.0F}, id("StickTree")));
+		recordVerdict(colonist, placeKey(ecs::playFramePoint(glm::vec2{6.0F, 0.0F}), 0));
+		recordVerdict(colonist, placeKey(ecs::playFramePoint(glm::vec2{6.0F, 0.0F}), id("StickTree")));
 		decideAtOnce(colonist);
 		world->update(kTick);
 		const std::vector<EvaluatedOption> cuts = optionsOf(colonist, "text_cut", cut);
@@ -5971,8 +5971,7 @@ namespace ecs::test {
 	// to eat and one gathering, and the run shifted by whole chunks near and far on the landing-laid sheet and across the
 	// small wrapping sheet's seam gives bit-identical traces measured from its shifted origin. The bushes lie west of the
 	// origin's chunk edge too, across the seam meridian in column 0, and two are as near as each other to the eater, so
-	// the tie-break is in the trace. Place keys still cut from play-frame floats (step 15): the bushes are metres apart,
-	// so no two share one at any of these shifts.
+	// the tie-break is in the trace.
 	TEST_F(ChainsTest, WholeChunkShiftsGiveTheSameDecisionsClaimsAndActions) {
 		const std::vector<glm::vec2> kBushes{{-5.0F, 0.0F}, {5.0F, 0.0F}, {0.0F, -9.0F}, {-12.0F, 4.0F}};
 		constexpr glm::vec2			 kEaterAt{0.0F, 0.0F};

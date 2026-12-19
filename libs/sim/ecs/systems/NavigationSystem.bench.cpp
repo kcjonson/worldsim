@@ -969,7 +969,7 @@ namespace {
 			for (int i = 0; i < sources; ++i) {
 				const float x = kColony.x + (unit() - 0.5F) * 200.0F;
 				const float y = i % 3 == 2 ? riverY(x) + 10.0F + unit() * 50.0F : riverY(x) - 10.0F - unit() * 80.0F;
-				memory.rememberWorldEntity({x, y}, 7, drinkable);
+				memory.rememberWorldEntity(ecs::playFramePoint(glm::vec2{x, y}), 7, drinkable);
 			}
 			rig.world.addComponent<ecs::Memory>(e, std::move(memory));
 			rig.world.addComponent<ecs::Inventory>(e, ecs::Inventory::createForColonist());

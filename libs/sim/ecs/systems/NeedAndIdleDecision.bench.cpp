@@ -242,7 +242,7 @@ namespace {
 		int placed = 0;
 		for (int draws = 0; placed < count && draws < 2 * count; ++draws) {
 			const glm::vec2 at{(unit() - 0.5F) * 200.0F, (unit() - 0.5F) * 200.0F};
-			placed += memory.rememberWorldEntity(at, defId, mask) ? 1 : 0;
+			placed += memory.rememberWorldEntity(ecs::playFramePoint(at), defId, mask) ? 1 : 0;
 		}
 		return placed == count;
 	}

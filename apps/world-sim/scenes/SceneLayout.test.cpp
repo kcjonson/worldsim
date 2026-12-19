@@ -238,7 +238,7 @@ namespace world_sim::testing {
 				for (int index = 0; index < 12; ++index) {
 					const char*	   defName = index % 2 == 0 ? "Flora_BerryBush" : "Flora_TreeOak";
 					const uint32_t defNameId = registry.getDefNameId(defName);
-					memory.rememberWorldEntity({static_cast<float>(index) * 3.0F, 6.0F}, defNameId, registry.getCapabilityMask(defNameId));
+					memory.rememberWorldEntity(ecs::playFramePoint(glm::vec2{static_cast<float>(index) * 3.0F, 6.0F}), defNameId, registry.getCapabilityMask(defNameId));
 				}
 				world.addComponent<ecs::Memory>(spawned.colonist, std::move(memory));
 

@@ -168,7 +168,7 @@ namespace ecs::test {
 			ecs::setPosition(*world, entity, position);
 			world->addComponent<AgentRadius>(entity, AgentRadius{});
 			world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-			world->addComponent<MovementTarget>(entity, MovementTarget{playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
+			world->addComponent<MovementTarget>(entity, MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 			world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 			world->addComponent<Memory>(entity, Memory{});
 			world->addComponent<Inventory>(entity, Inventory::createForColonist());
@@ -184,7 +184,7 @@ namespace ecs::test {
 
 		void remember(EntityID colonist, glm::vec2 position, const std::string& defName, assets::CapabilityType capability) {
 			const auto mask = static_cast<uint16_t>(1U << static_cast<size_t>(capability));
-			world->getComponent<Memory>(colonist)->rememberWorldEntity(position, assets::AssetRegistry::Get().getDefNameId(defName), mask);
+			world->getComponent<Memory>(colonist)->rememberWorldEntity(ecs::playFramePoint(position), assets::AssetRegistry::Get().getDefNameId(defName), mask);
 		}
 
 		EntityID makeStorageContainer(glm::vec2 position, StoragePriority priority, uint32_t stone = 0) {
@@ -460,7 +460,7 @@ namespace ecs::test {
 
 		/// A loose pile of `item` at `position` as a chain's source, `quantity` of it to take.
 		static ChainTarget pileSource(glm::vec2 position, uint32_t item, uint32_t quantity) {
-			const uint64_t key = hashWorldEntity(position, item);
+			const uint64_t key = placeKey(ecs::playFramePoint(position), item);
 			return {
 				.kind = ChainTarget::Kind::Thing,
 				.key = key,
@@ -582,11 +582,11 @@ namespace ecs::test {
 		const auto	   source = claimOf(task, ClaimKind::SourceQuantity);
 		ASSERT_TRUE(source.has_value());
 		EXPECT_EQ(source->targetKind(), TargetKind::WorldKey);
-		EXPECT_EQ(source->target(), hashWorldEntity(pilePos, stoneId));
+		EXPECT_EQ(source->target(), placeKey(ecs::playFramePoint(pilePos), stoneId));
 		EXPECT_EQ(source->quantity(), planned);
 		EXPECT_EQ(claimOf(task, ClaimKind::Inbound)->target(), static_cast<uint64_t>(container));
 		EXPECT_EQ(claimOf(task, ClaimKind::InFlight)->target(), goal);
-		EXPECT_EQ(ai->claimIndex().sourceClaimed({.kind = TargetKind::WorldKey, .key = hashWorldEntity(pilePos, stoneId)}, stoneId, {}), planned);
+		EXPECT_EQ(ai->claimIndex().sourceClaimed({.kind = TargetKind::WorldKey, .key = placeKey(ecs::playFramePoint(pilePos), stoneId)}, stoneId, {}), planned);
 
 		// The pickup lifts what was claimed, here the whole pile: the source claim is spent and the rest
 		// follows the goods.
@@ -675,7 +675,7 @@ namespace ecs::test {
 		decide(colonist);
 		Task& task = *getTask(colonist);
 		ASSERT_TRUE(cutting(colonist));
-		const uint64_t bushKey = hashWorldEntity(bushPos, assets::AssetRegistry::Get().getDefNameId("StickBush"));
+		const uint64_t bushKey = placeKey(ecs::playFramePoint(bushPos), assets::AssetRegistry::Get().getDefNameId("StickBush"));
 		const auto	   use = claimOf(task, ClaimKind::Use);
 		ASSERT_TRUE(use.has_value());
 		EXPECT_EQ(use->targetKind(), TargetKind::WorldKey);
@@ -756,7 +756,7 @@ namespace ecs::test {
 		ASSERT_TRUE(running(colonist, "human/fetch_food"));
 		ASSERT_EQ(task.claims.size(), 1);
 		EXPECT_EQ(task.claims[0].kind(), ClaimKind::Use);
-		EXPECT_EQ(task.claims[0].target(), hashWorldEntity(bushPos, assets::AssetRegistry::Get().getDefNameId("BerryBush")));
+		EXPECT_EQ(task.claims[0].target(), placeKey(ecs::playFramePoint(bushPos), assets::AssetRegistry::Get().getDefNameId("BerryBush")));
 
 		const EntityID thirsty = createColonist({0.0F, 20.0F});
 		makeHuman(thirsty);
@@ -861,8 +861,8 @@ namespace ecs::test {
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const uint32_t shelfId = assets::AssetRegistry::Get().getDefNameId("Shelf");
 		const auto	   storageMask = static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Storage));
-		world->getComponent<Memory>(colonist)->rememberWorldEntity(itemPos, shelfId, storageMask);
-		world->getComponent<Memory>(colonist)->rememberWorldEntity(stoodAt, shelfId, storageMask);
+		world->getComponent<Memory>(colonist)->rememberWorldEntity(ecs::playFramePoint(itemPos), shelfId, storageMask);
+		world->getComponent<Memory>(colonist)->rememberWorldEntity(ecs::playFramePoint(stoodAt), shelfId, storageMask);
 		const auto listedAt = [&]() -> std::optional<glm::vec2> {
 			uint64_t stamp = 0;
 			for (const queries::KnownStorageContainer& known : ai->storageContainers(stamp)) {
@@ -891,7 +891,7 @@ namespace ecs::test {
 	TEST_F(ChainClaimsTest, FurnitureSetDownOnASiteGoesToGroundOffIt) {
 		registerItem("Shelf", 2, 12.0F);
 		const FootprintBounds site = rectangleFootprint({4.0F, 0.0F}, {7.0F, 3.0F});
-		const auto			  onSite = [site](glm::vec2 p) { return site.contains(playFramePoint(p)); };
+		const auto			  onSite = [site](glm::vec2 p) { return site.contains(ecs::playFramePoint(p)); };
 		const auto			  isGround = [](glm::vec2 p) { return p.x < 9.0F; };
 		ai->setSetDownSpotCallback([&](glm::vec2 at) {
 			return resourcePileDrops(1, 1, at, 0.6F, {}, isGround, onSite).spawns.front().first;
@@ -938,7 +938,7 @@ namespace ecs::test {
 		ASSERT_TRUE(running(colonist, "place_packaged"));
 		EXPECT_EQ(ecs::playFrameMeters(getTask(colonist)->targetPosition), spot);
 		EXPECT_EQ(placingLeg(colonist), 1U);
-		EXPECT_EQ(world->getComponent<MovementTarget>(colonist)->target, playFramePoint(spot));
+		EXPECT_EQ(world->getComponent<MovementTarget>(colonist)->target, ecs::playFramePoint(spot));
 
 		act(colonist, spot);
 		EXPECT_FALSE(world->hasComponent<Packaged>(shelf)) << "installed at the spot";
@@ -1096,7 +1096,7 @@ namespace ecs::test {
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "place_packaged"));
 		EXPECT_EQ(ecs::playFrameMeters(getTask(colonist)->chain.destination.position), glm::vec2(8.0F, 5.0F));
-		EXPECT_EQ(world->getComponent<MovementTarget>(colonist)->target, playFramePoint(glm::vec2(8.0F, 5.0F)));
+		EXPECT_EQ(world->getComponent<MovementTarget>(colonist)->target, ecs::playFramePoint(glm::vec2(8.0F, 5.0F)));
 	}
 
 	// A placement's goal follows the spot the player gives its thing, and its option does not rise with the goal's age.
@@ -3274,7 +3274,7 @@ namespace ecs::test {
 		ASSERT_TRUE(walkUntil(site, colonist, [&] { return carryingIn(colonist) && getTask(colonist)->deliveryChosen; }));
 		// The reed is ready, and he sees it so: a regrowing source is not asked about again before the time it gave.
 		std::erase(cut, later);
-		world->getComponent<Memory>(colonist)->forgetWorldEntity(later, assets::AssetRegistry::Get().getDefNameId("Reed"));
+		world->getComponent<Memory>(colonist)->forgetWorldEntity(ecs::playFramePoint(later), assets::AssetRegistry::Get().getDefNameId("Reed"));
 		rememberReeds(colonist, {later});
 		decide(colonist);
 		const Task& task = *getTask(colonist);
@@ -3332,7 +3332,7 @@ namespace ecs::test {
 
 		decideAll({other, colonist});
 		ASSERT_TRUE(cutting(other));
-		ASSERT_EQ(getTask(other)->chain.source.key, hashWorldEntity(taken, assets::AssetRegistry::Get().getDefNameId("Reed")));
+		ASSERT_EQ(getTask(other)->chain.source.key, placeKey(ecs::playFramePoint(taken), assets::AssetRegistry::Get().getDefNameId("Reed")));
 		// Walk until the colonist has decided again with its first cut in hand, and chosen to carry it in.
 		ASSERT_TRUE(walkUntil(site, colonist, [&] { return carriedFibre(colonist) == 3U && carryingIn(colonist) && getTask(colonist)->deliveryChosen; }
 		));
@@ -3399,7 +3399,7 @@ namespace ecs::test {
 		const EntityID	colonist = createColonist({0.0F, 0.0F});
 		rememberReeds(colonist, {{2.0F, 0.0F}, next});
 		ASSERT_TRUE(walkUntil(site, colonist, [&] { return cutting(colonist) && claimOf(*getTask(colonist), ClaimKind::Inbound).has_value(); }));
-		const uint64_t nextKey = hashWorldEntity(next, assets::AssetRegistry::Get().getDefNameId("Reed"));
+		const uint64_t nextKey = placeKey(ecs::playFramePoint(next), assets::AssetRegistry::Get().getDefNameId("Reed"));
 		ASSERT_EQ(getTask(colonist)->chain.source.key, nextKey);
 		const uint64_t gathering = getTask(colonist)->instanceId;
 
@@ -3571,7 +3571,7 @@ namespace ecs::test {
 			const Task& task = *getTask(colonist);
 			return heldWood() == 3 && cutting(colonist) && task.state == TaskState::Moving && glm::distance(ecs::playFrameMeters(task.targetPosition), second) < 1.0F;
 		})) << "he never went on to the second tree";
-		world->getComponent<Memory>(colonist)->forgetWorldEntity(second, assets::AssetRegistry::Get().getDefNameId("Pine"));
+		world->getComponent<Memory>(colonist)->forgetWorldEntity(ecs::playFramePoint(second), assets::AssetRegistry::Get().getDefNameId("Pine"));
 		felled.push_back(second);
 
 		ASSERT_TRUE(run([&] { return delivered(site) == 3; }, 600)) << "delivered " << delivered(site);
@@ -3912,7 +3912,7 @@ namespace ecs::test {
 		decide(second);
 		ASSERT_TRUE(running(second, "haul_from_pile"));
 		EXPECT_EQ(getTask(second)->chain.goal.quantity, 100U - firstTakes) << "sized to what the first left";
-		const ClaimTarget source{.kind = TargetKind::WorldKey, .key = hashWorldEntity(pilePos, stoneId)};
+		const ClaimTarget source{.kind = TargetKind::WorldKey, .key = placeKey(ecs::playFramePoint(pilePos), stoneId)};
 		EXPECT_EQ(ai->claimIndex().sourceClaimed(source, stoneId, {}), 100U);
 
 		decide(third);
@@ -4013,7 +4013,7 @@ namespace ecs::test {
 		ASSERT_EQ(getTask(stuck)->instanceId, instance);
 		EXPECT_EQ(indexedClaimsOf(stuck), 0U);
 		EXPECT_TRUE(running(other, "cut_and_carry_in")) << "the stranded colonist's bush is offered";
-		EXPECT_EQ(getTask(other)->chain.source.key, hashWorldEntity(bushPos, assets::AssetRegistry::Get().getDefNameId("StickBush")));
+		EXPECT_EQ(getTask(other)->chain.source.key, placeKey(ecs::playFramePoint(bushPos), assets::AssetRegistry::Get().getDefNameId("StickBush")));
 		decide(stuck);
 		EXPECT_FALSE(running(stuck, "cut_and_carry_in")) << "and the stranded colonist, seeing it taken, lets it go at his next decision";
 	}
@@ -4267,7 +4267,7 @@ namespace ecs::test {
 		ASSERT_EQ(spotOf(builder), 2U);
 		const uint64_t instance = getTask(builder)->instanceId;
 
-		GoalTaskRegistry::Get().getGoalMutable(site.umbrella)->builderSpots = {playFramePoint(glm::vec2{4.2F, 6.0F})};
+		GoalTaskRegistry::Get().getGoalMutable(site.umbrella)->builderSpots = {ecs::playFramePoint(glm::vec2{4.2F, 6.0F})};
 		decide(builder);
 		ASSERT_TRUE(running(builder, "build"));
 		EXPECT_EQ(spotOf(builder), 0U);
@@ -4786,7 +4786,7 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(hungry)->get("hunger").value = 30.0F;
 		decide(hungry);
 		ASSERT_TRUE(running(hungry, "human/fetch_food"));
-		EXPECT_EQ(foodSourceOf(hungry), hashWorldEntity(bushPos, assets::AssetRegistry::Get().getDefNameId("BerryBush")))
+		EXPECT_EQ(foodSourceOf(hungry), placeKey(ecs::playFramePoint(bushPos), assets::AssetRegistry::Get().getDefNameId("BerryBush")))
 			<< "a work claim never keeps a hungry colonist from known food";
 
 		world->getComponent<NeedsComponent>(alsoHungry)->get("hunger").value = 30.0F;
@@ -4800,7 +4800,7 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(alsoHungry)->get("hunger").value = 5.0F;
 		decide(alsoHungry);
 		ASSERT_TRUE(running(alsoHungry, "human/fetch_food"));
-		EXPECT_EQ(foodSourceOf(alsoHungry), hashWorldEntity(bushPos, assets::AssetRegistry::Get().getDefNameId("BerryBush")));
+		EXPECT_EQ(foodSourceOf(alsoHungry), placeKey(ecs::playFramePoint(bushPos), assets::AssetRegistry::Get().getDefNameId("BerryBush")));
 	}
 
 	// A worker cutting the nearest bush for a craft doesn't keep food from a hungry colonist, but a free
@@ -4821,7 +4821,7 @@ namespace ecs::test {
 		remember(worker, heldBush, "BerryBush", assets::CapabilityType::Harvestable);
 		decide(worker);
 		ASSERT_TRUE(running(worker, "cut_and_carry_in"));
-		ASSERT_EQ(getTask(worker)->chain.source.key, hashWorldEntity(heldBush, bushId));
+		ASSERT_EQ(getTask(worker)->chain.source.key, placeKey(ecs::playFramePoint(heldBush), bushId));
 
 		const EntityID hungry = createColonist({0.0F, 1.0F});
 		const EntityID idle = createColonist({0.0F, -1.0F});
@@ -4832,11 +4832,11 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(hungry)->get("hunger").value = 5.0F;
 		decide(hungry);
 		ASSERT_TRUE(running(hungry, "human/fetch_food"));
-		EXPECT_EQ(foodSourceOf(hungry), hashWorldEntity(freeBush, bushId));
+		EXPECT_EQ(foodSourceOf(hungry), placeKey(ecs::playFramePoint(freeBush), bushId));
 
 		// The idle colonist knows the worker's bush and another free one farther off.
 		const glm::vec2 otherFree{-7.0F, 0.0F};
-		world->getComponent<Memory>(idle)->forgetWorldEntity(freeBush, bushId);
+		world->getComponent<Memory>(idle)->forgetWorldEntity(ecs::playFramePoint(freeBush), bushId);
 		remember(idle, otherFree, "BerryBush", assets::CapabilityType::Harvestable);
 		decide(idle);
 		bool gathersFree = false;
@@ -4960,7 +4960,7 @@ namespace ecs::test {
 		const EntityID	starving = hungryColonist({0.0F, 0.0F}, 5.0F);
 		rememberBush(routine, bushPos);
 		rememberBush(starving, bushPos);
-		const uint64_t bushKey = hashWorldEntity(bushPos, bushId);
+		const uint64_t bushKey = placeKey(ecs::playFramePoint(bushPos), bushId);
 
 		decide(routine);
 		ASSERT_EQ(foodSourceOf(routine), bushKey);
@@ -5103,7 +5103,7 @@ namespace ecs::test {
 		berryPile(pilePos, 2, {colonist});
 
 		decide(colonist);
-		EXPECT_EQ(foodSourceOf(colonist), hashWorldEntity(bushPos, bushId));
+		EXPECT_EQ(foodSourceOf(colonist), placeKey(ecs::playFramePoint(bushPos), bushId));
 		EXPECT_EQ(mealItemOf(colonist), 0U);
 
 		cut.push_back(bushPos);
@@ -5115,7 +5115,7 @@ namespace ecs::test {
 		decide(colonist);
 		EXPECT_EQ(mealStorageOf(colonist), 0U);
 		EXPECT_EQ(mealItemOf(colonist), berryId);
-		EXPECT_EQ(foodSourceOf(colonist), hashWorldEntity(pilePos, berryId));
+		EXPECT_EQ(foodSourceOf(colonist), placeKey(ecs::playFramePoint(pilePos), berryId));
 	}
 
 	// Food preference (human/food_to_eat): quality weighs 4 and a metre -0.1, so Good stew (75) is worth 10 m more walk
@@ -5153,13 +5153,13 @@ namespace ecs::test {
 
 		decide(near);
 		EXPECT_EQ(mealItemOf(near), stewId);
-		EXPECT_EQ(foodSourceOf(near), hashWorldEntity(nearStew, stewId));
+		EXPECT_EQ(foodSourceOf(near), placeKey(ecs::playFramePoint(nearStew), stewId));
 		decide(far);
 		EXPECT_EQ(mealItemOf(far), berryId);
-		EXPECT_EQ(foodSourceOf(far), hashWorldEntity(glm::vec2{0.0F, 40.0F} + berriesAt, berryId));
+		EXPECT_EQ(foodSourceOf(far), placeKey(ecs::playFramePoint(glm::vec2{0.0F, 40.0F} + berriesAt), berryId));
 		decide(gourmand);
 		EXPECT_EQ(mealItemOf(gourmand), stewId);
-		EXPECT_EQ(foodSourceOf(gourmand), hashWorldEntity(gourmandStew, stewId));
+		EXPECT_EQ(foodSourceOf(gourmand), placeKey(ecs::playFramePoint(gourmandStew), stewId));
 
 		// The same trade between storage containers: stew 9.4 m off beats berries 1.4 m off (3 - 0.94 against 2 - 0.14).
 		const EntityID stored = hungryColonist({0.0F, 120.0F}, 30.0F);
@@ -5197,7 +5197,7 @@ namespace ecs::test {
 
 		world->getComponent<NeedsComponent>(pileEater)->get("hunger").value = 5.0F;
 		decide(pileEater);
-		EXPECT_EQ(foodSourceOf(pileEater), hashWorldEntity(pilePos, berryId)) << getTask(pileEater)->reason;
+		EXPECT_EQ(foodSourceOf(pileEater), placeKey(ecs::playFramePoint(pilePos), berryId)) << getTask(pileEater)->reason;
 
 		for (const EntityID colonist : {containerEater, pileEater}) {
 			const uint64_t instanceId = getTask(colonist)->instanceId;
@@ -5222,14 +5222,14 @@ namespace ecs::test {
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "human/gather_food"));
 		ASSERT_EQ(mealOf(colonist), 0U) << "it is gathering, not eating";
-		ASSERT_EQ(foodSourceOf(colonist), hashWorldEntity(bushPos, bushId));
+		ASSERT_EQ(foodSourceOf(colonist), placeKey(ecs::playFramePoint(bushPos), bushId));
 		const uint64_t instanceId = getTask(colonist)->instanceId;
 
 		for (int pass = 0; pass < 2; ++pass) {
 			decide(colonist);
 			EXPECT_EQ(getTask(colonist)->instanceId, instanceId);
 			EXPECT_EQ(mealStorageOf(colonist), 0U) << getTask(colonist)->reason;
-			EXPECT_EQ(foodSourceOf(colonist), hashWorldEntity(bushPos, bushId));
+			EXPECT_EQ(foodSourceOf(colonist), placeKey(ecs::playFramePoint(bushPos), bushId));
 		}
 	}
 
@@ -5343,7 +5343,7 @@ namespace ecs::test {
 		rememberBush(colonist, {-6.0F, 0.0F});
 
 		decide(colonist);
-		ASSERT_EQ(foodSourceOf(colonist), hashWorldEntity(bushPos, bushId));
+		ASSERT_EQ(foodSourceOf(colonist), placeKey(ecs::playFramePoint(bushPos), bushId));
 		EXPECT_GT(mealOf(colonist), 0U) << "a meal is sized whatever the pack holds";
 
 		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 95.0F; }));
@@ -5540,7 +5540,7 @@ namespace ecs::test {
 		ASSERT_EQ(getTask(colonist)->instanceId, instance) << "the same meal, kept";
 		EXPECT_EQ(getTask(colonist)->priorityTier, rungNamed("critical_need"));
 		EXPECT_EQ(mealOf(colonist), 3U) << "three berries take hunger from 5 past 95";
-		EXPECT_EQ(ai->claimIndex().sourceClaimed({.kind = TargetKind::WorldKey, .key = hashWorldEntity(pilePos, berryId)}, berryId, {}), 3U);
+		EXPECT_EQ(ai->claimIndex().sourceClaimed({.kind = TargetKind::WorldKey, .key = placeKey(ecs::playFramePoint(pilePos), berryId)}, berryId, {}), 3U);
 	}
 
 	// A critically hungry colonist whose only food is regrowing goes on with the work he has, deciding on
@@ -5677,7 +5677,7 @@ namespace ecs::test {
 		const EntityID	pile = berryPile(pilePos, 2, {colonist});
 		destroyWorldEntity(*world, pile);
 		rememberBush(colonist, bushPos);
-		const uint64_t pileKey = hashWorldEntity(pilePos, berryId);
+		const uint64_t pileKey = placeKey(ecs::playFramePoint(pilePos), berryId);
 		decide(colonist);
 		ASSERT_EQ(foodSourceOf(colonist), pileKey) << "a stale pile is still worth a look";
 
@@ -6299,7 +6299,7 @@ namespace ecs::test {
 		ASSERT_TRUE(nav->hasMesh());
 		const glm::vec2 centre{6.0F, 0.0F};
 		world->getComponent<SourceReachMemo>(builder)->recordVerdict(
-			hashWorldEntity(centre, 0),
+			placeKey(ecs::playFramePoint(centre), 0),
 			{.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = world->getComponent<Memory>(builder)->beliefVersion}, 0
 		);
 

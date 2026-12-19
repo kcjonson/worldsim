@@ -125,7 +125,7 @@ ChainRun startShippedWork(World& world, ecs::testing::WiredChains& chains, Entit
 ChainTarget pileSource(uint32_t item, glm::vec2 at, uint32_t quantity) {
 	ChainTarget pile;
 	pile.kind = ChainTarget::Kind::Thing;
-	pile.key = hashWorldEntity(at, item);
+	pile.key = placeKey(ecs::playFramePoint(at), item);
 	pile.defNameId = item;
 	pile.item = item;
 	pile.position = ecs::playFramePoint(at);
@@ -141,7 +141,7 @@ ChainTarget pileSource(uint32_t item, glm::vec2 at, uint32_t quantity) {
 ChainTarget containerSource(EntityID container, uint32_t item, glm::vec2 at, uint32_t quantity) {
 	ChainTarget source;
 	source.kind = ChainTarget::Kind::StorageContainer;
-	source.key = hashWorldEntity(at, 0);
+	source.key = placeKey(ecs::playFramePoint(at), 0);
 	source.entity = container;
 	source.item = item;
 	source.position = ecs::playFramePoint(at);
@@ -157,7 +157,7 @@ ChainTarget containerSource(EntityID container, uint32_t item, glm::vec2 at, uin
 ChainTarget harvestSource(uint32_t definition, uint32_t item, glm::vec2 at, glm::vec2 standAt) {
 	ChainTarget source;
 	source.kind = ChainTarget::Kind::Thing;
-	source.key = hashWorldEntity(at, definition);
+	source.key = placeKey(ecs::playFramePoint(at), definition);
 	source.defNameId = definition;
 	source.item = item;
 	source.position = ecs::playFramePoint(at);
@@ -454,7 +454,7 @@ class ActionSystemTest : public ::testing::Test {
 		auto entity = world->createEntity();
 		ecs::setPosition(*world, entity, position);
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-		world->addComponent<MovementTarget>(entity, MovementTarget{playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
+		world->addComponent<MovementTarget>(entity, MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 		world->addComponent<Memory>(entity, Memory{});
 		world->addComponent<Inventory>(entity, Inventory::createForColonist());
@@ -468,10 +468,10 @@ class ActionSystemTest : public ::testing::Test {
 	void setupOnDrinkingChain(EntityID entity, std::optional<glm::vec2> waterAt = std::nullopt) {
 		const glm::vec2 at = waterAt.value_or(world->getComponent<Position>(entity)->value);
 		const auto		drinkable = static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Drinkable));
-		world->getComponent<Memory>(entity)->rememberWorldEntity(at, kWaterDefId, drinkable);
+		world->getComponent<Memory>(entity)->rememberWorldEntity(ecs::playFramePoint(at), kWaterDefId, drinkable);
 		ChainTarget water;
 		water.kind = ChainTarget::Kind::Thing;
-		water.key = hashWorldEntity(at, kWaterDefId);
+		water.key = placeKey(ecs::playFramePoint(at), kWaterDefId);
 		water.defNameId = kWaterDefId;
 		water.position = ecs::playFramePoint(at);
 		water.goal = ecs::playFramePoint(at);
@@ -518,10 +518,10 @@ class ActionSystemTest : public ::testing::Test {
 		auto&			registry = assets::AssetRegistry::Get();
 		const glm::vec2 at = world->getComponent<Position>(entity)->value;
 		const uint32_t	bed = registry.getDefNameId(defName);
-		world->getComponent<Memory>(entity)->rememberWorldEntity(at, bed, registry.getCapabilityMask(bed));
+		world->getComponent<Memory>(entity)->rememberWorldEntity(ecs::playFramePoint(at), bed, registry.getCapabilityMask(bed));
 		ChainTarget target;
 		target.kind = ChainTarget::Kind::Thing;
-		target.key = hashWorldEntity(at, bed);
+		target.key = placeKey(ecs::playFramePoint(at), bed);
 		target.defNameId = bed;
 		target.position = ecs::playFramePoint(at);
 		target.goal = ecs::playFramePoint(at);
@@ -695,12 +695,12 @@ TEST_F(ActionSystemTest, HungerHarvestsTheSourceTheDecisionNamed) {
 	auto*			memory = world->getComponent<Memory>(colonist);
 	for (const char* name : {"Flora_TestBushA", "Flora_TestBushB"}) {
 		const uint32_t id = registry.getDefNameId(name);
-		memory->rememberWorldEntity(spot, id, registry.getCapabilityMask(id));
+		memory->rememberWorldEntity(ecs::playFramePoint(spot), id, registry.getCapabilityMask(id));
 	}
 	ChainTarget named;
 	named.kind = ChainTarget::Kind::Thing;
 	named.defNameId = registry.getDefNameId("Flora_TestBushB");
-	named.key = hashWorldEntity(spot, named.defNameId);
+	named.key = placeKey(ecs::playFramePoint(spot), named.defNameId);
 	named.item = registry.getDefNameId("Berry");
 	named.position = ecs::playFramePoint(spot);
 	named.goal = ecs::playFramePoint(spot);
@@ -1000,7 +1000,7 @@ class ActionSystemGoalTest : public ::testing::Test {
 		auto entity = world->createEntity();
 		ecs::setPosition(*world, entity, position);
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-		world->addComponent<MovementTarget>(entity, MovementTarget{playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
+		world->addComponent<MovementTarget>(entity, MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 		world->addComponent<Memory>(entity, Memory{});
 		world->addComponent<Inventory>(entity, Inventory::createForColonist());
@@ -1075,7 +1075,7 @@ TEST_F(ActionSystemGoalTest, HarvestBecomesItsDepositLegAndDeliversTheYield) {
 	// The cut's chain as its selection starts it: Use on the bush and the cut's expected yield toward the root.
 	auto colonist = createColonist({1.0F, 1.0F});
 	world->getComponent<Memory>(colonist)->rememberWorldEntity(
-		{1.0F, 1.0F}, bushId, assets::AssetRegistry::Get().getCapabilityMask(bushId)
+		ecs::playFramePoint(glm::vec2{1.0F, 1.0F}), bushId, assets::AssetRegistry::Get().getCapabilityMask(bushId)
 	);
 	ASSERT_EQ(
 		startShippedWork(
@@ -1454,7 +1454,7 @@ TEST_F(ActionSystemGoalTest, CraftFetchFromPileTakesOnlyRemainingNeedLeavesRest)
 	auto colonist = createColonist(pilePos);
 	auto* memory = world->getComponent<Memory>(colonist);
 	const uint32_t stoneId = assets::AssetRegistry::Get().getDefNameId("SmallStone");
-	memory->rememberWorldEntity(pilePos, stoneId, assets::AssetRegistry::Get().getCapabilityMask(stoneId));
+	memory->rememberWorldEntity(ecs::playFramePoint(pilePos), stoneId, assets::AssetRegistry::Get().getCapabilityMask(stoneId));
 	ASSERT_EQ(
 		startShippedWork(
 			*world, shippedChains, colonist, "haul_pile",
@@ -1534,7 +1534,7 @@ TEST_F(ActionSystemGoalTest, HarvestTakesFullYieldEvenAboveRecipeNeed) {
 	auto		   colonist = createColonist(reedPos);
 	const uint32_t reedId = assets::AssetRegistry::Get().getDefNameId("Flora_Reed");
 	const uint32_t fiberId = assets::AssetRegistry::Get().getDefNameId("PlantFiber");
-	world->getComponent<Memory>(colonist)->rememberWorldEntity(reedPos, reedId, assets::AssetRegistry::Get().getCapabilityMask(reedId));
+	world->getComponent<Memory>(colonist)->rememberWorldEntity(ecs::playFramePoint(reedPos), reedId, assets::AssetRegistry::Get().getCapabilityMask(reedId));
 	ASSERT_EQ(
 		startShippedWork(
 			*world, shippedChains, colonist, "cut_for_goal",
@@ -1621,7 +1621,7 @@ TEST_F(ActionSystemGoalTest, LooseFetchHaulCommitsToDepositAndCreditsCraftStatio
 	auto colonist = createColonist(sourcePos);
 	auto* memory = world->getComponent<Memory>(colonist);
 	memory->rememberWorldEntity(
-		sourcePos, assets::AssetRegistry::Get().getDefNameId("SmallStone"),
+		ecs::playFramePoint(sourcePos), assets::AssetRegistry::Get().getDefNameId("SmallStone"),
 		assets::AssetRegistry::Get().getCapabilityMask(assets::AssetRegistry::Get().getDefNameId("SmallStone")));
 	// The pile entity the Pickup will find at the source (Appearance defName == the material).
 	auto pile = world->createEntity();
@@ -1710,7 +1710,7 @@ TEST_F(ActionSystemGoalTest, PickupFromAGoneSourceEndsTheHaul) {
 	const glm::vec2 storagePos{5.0F, 0.0F};
 	auto			colonist = createColonist(sourcePos);
 	const uint32_t	stoneId = assets::AssetRegistry::Get().getDefNameId("SmallStone");
-	world->getComponent<Memory>(colonist)->rememberWorldEntity(sourcePos, stoneId, assets::AssetRegistry::Get().getCapabilityMask(stoneId));
+	world->getComponent<Memory>(colonist)->rememberWorldEntity(ecs::playFramePoint(sourcePos), stoneId, assets::AssetRegistry::Get().getCapabilityMask(stoneId));
 	// The storage container the haul would carry the stone to.
 	const EntityID container = world->createEntity();
 	ecs::setPosition(*world, container, storagePos);
@@ -1793,7 +1793,7 @@ TEST_F(ActionSystemGoalTest, LooseFetchPicksUpWhenSourceOverlapsStation) {
 	auto  colonist = createColonist(sourcePos);
 	auto* memory = world->getComponent<Memory>(colonist);
 	memory->rememberWorldEntity(
-		sourcePos, assets::AssetRegistry::Get().getDefNameId("SmallStone"),
+		ecs::playFramePoint(sourcePos), assets::AssetRegistry::Get().getDefNameId("SmallStone"),
 		assets::AssetRegistry::Get().getCapabilityMask(
 			assets::AssetRegistry::Get().getDefNameId("SmallStone")));
 	auto pile = world->createEntity();
@@ -2150,7 +2150,7 @@ class FellingTest : public ::testing::Test {
 		auto entity = world->createEntity();
 		ecs::setPosition(*world, entity, position);
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-		world->addComponent<MovementTarget>(entity, MovementTarget{playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
+		world->addComponent<MovementTarget>(entity, MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 		world->addComponent<Memory>(entity, Memory{});
 		world->addComponent<Inventory>(entity, Inventory::createForColonist());
@@ -2526,7 +2526,7 @@ class LoosePileHaulTest : public ::testing::Test {
 		auto entity = world->createEntity();
 		ecs::setPosition(*world, entity, position);
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-		world->addComponent<MovementTarget>(entity, MovementTarget{playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
+		world->addComponent<MovementTarget>(entity, MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 		world->addComponent<Memory>(entity, Memory{});
 		world->addComponent<Inventory>(entity, Inventory::createForColonist());
@@ -2685,7 +2685,7 @@ TEST_F(LoosePileHaulTest, TwoPilesInOneCellDrainOneAfterTheOther) {
 	const EntityID	pileB = spawnPile(5, {pilePos.x + 0.04F, pilePos.y});
 	const uint32_t	woodId = assets::AssetRegistry::Get().getDefNameId("Wood");
 	const auto&		piles = world->getSystem<ActionSystem>().loosePiles();
-	ASSERT_EQ(hashWorldEntity(pilePos, woodId), hashWorldEntity({pilePos.x + 0.04F, pilePos.y}, woodId));
+	ASSERT_EQ(placeKey(ecs::playFramePoint(pilePos), woodId), placeKey(ecs::playFramePoint(glm::vec2{pilePos.x + 0.04F, pilePos.y}), woodId));
 	ASSERT_EQ(piles.size(), 2U);
 
 	auto  colonist = createColonist(pilePos);
@@ -2775,7 +2775,7 @@ TEST_F(LoosePileHaulTest, PileIndexMissTakesNothingFromANeighbour) {
 	const EntityID	neighbour = spawnPile(5, {1.2F, 1.0F});
 	const EntityID	colonist = createColonist(rememberedAt);
 	auto*			memory = world->getComponent<Memory>(colonist);
-	memory->rememberWorldEntity(rememberedAt, woodId, registry.getCapabilityMask(woodId));
+	memory->rememberWorldEntity(ecs::playFramePoint(rememberedAt), woodId, registry.getCapabilityMask(woodId));
 	ASSERT_EQ(startPileHaul(colonist, rememberedAt, 5, {5.0F, 0.0F}), ChainRun::Running);
 	auto* task = world->getComponent<Task>(colonist);
 
@@ -2843,7 +2843,7 @@ class HandMaterialActionTest : public ::testing::Test {
 		auto entity = world->createEntity();
 		ecs::setPosition(*world, entity, position);
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-		world->addComponent<MovementTarget>(entity, MovementTarget{playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
+		world->addComponent<MovementTarget>(entity, MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 		world->addComponent<Memory>(entity, Memory{});
 		world->addComponent<Inventory>(entity, Inventory::createForColonist());
@@ -3371,7 +3371,7 @@ class ActionSystemTimeTest : public ::testing::Test {
 		auto entity = world->createEntity();
 		ecs::setPosition(*world, entity, position);
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-		world->addComponent<MovementTarget>(entity, MovementTarget{playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
+		world->addComponent<MovementTarget>(entity, MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 		world->addComponent<Memory>(entity, Memory{});
 		world->addComponent<Inventory>(entity, Inventory::createForColonist());
@@ -3540,7 +3540,7 @@ class ActionSystemHarvestTimeTest : public ::testing::Test {
 		auto entity = world->createEntity();
 		ecs::setPosition(*world, entity, treePos);
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-		world->addComponent<MovementTarget>(entity, MovementTarget{playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
+		world->addComponent<MovementTarget>(entity, MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 		world->addComponent<Inventory>(entity, Inventory::createForColonist());
 		world->addComponent<Action>(entity, Action{});
@@ -3552,7 +3552,7 @@ class ActionSystemHarvestTimeTest : public ::testing::Test {
 
 		Memory memory;
 		const uint32_t treeId = registry.getDefNameId("Flora_TestTree");
-		memory.rememberWorldEntity(treePos, treeId, registry.getCapabilityMask(treeId));
+		memory.rememberWorldEntity(ecs::playFramePoint(treePos), treeId, registry.getCapabilityMask(treeId));
 		world->addComponent<Memory>(entity, std::move(memory));
 
 		EXPECT_EQ(
@@ -3648,7 +3648,7 @@ class ActionSystemHarvestLocateTest : public ::testing::Test {
 		auto entity = world->createEntity();
 		ecs::setPosition(*world, entity, standPos);
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-		world->addComponent<MovementTarget>(entity, MovementTarget{playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
+		world->addComponent<MovementTarget>(entity, MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 		world->addComponent<Inventory>(entity, Inventory::createForColonist());
 		world->addComponent<Action>(entity, Action{});
@@ -3661,7 +3661,7 @@ class ActionSystemHarvestLocateTest : public ::testing::Test {
 		const uint32_t treeDefNameId = registry.getDefNameId("Flora_TestTree");
 
 		Memory memory;
-		memory.rememberWorldEntity(treePos, treeDefNameId, registry.getCapabilityMask(treeDefNameId));
+		memory.rememberWorldEntity(ecs::playFramePoint(treePos), treeDefNameId, registry.getCapabilityMask(treeDefNameId));
 		world->addComponent<Memory>(entity, std::move(memory));
 
 		// The source is keyed to the tree; its walk ends at the stand point, NOT the tree.
@@ -3716,9 +3716,9 @@ TEST_F(ActionSystemHarvestLocateTest, VanishedTargetIdClearsActionWithoutGrabbin
 	// points at the original tree; we then forget the original so its id is absent.
 	const uint32_t treeDefNameId = registry.getDefNameId("Flora_TestTree");
 	auto*		   memory = world->getComponent<Memory>(harvester);
-	memory->rememberWorldEntity(standPos, treeDefNameId, registry.getCapabilityMask(treeDefNameId));
+	memory->rememberWorldEntity(ecs::playFramePoint(standPos), treeDefNameId, registry.getCapabilityMask(treeDefNameId));
 	// The original target id is now stale: forget the original tree entry.
-	memory->forgetWorldEntity(treePos, treeDefNameId);
+	memory->forgetWorldEntity(ecs::playFramePoint(treePos), treeDefNameId);
 	ASSERT_FALSE(memory->knowsWorldEntity(ecs::playFramePoint(treePos), treeDefNameId)) << "original target removed from memory";
 	ASSERT_TRUE(memory->knowsWorldEntity(ecs::playFramePoint(standPos), treeDefNameId)) << "decoy remains in memory at the stand point";
 
@@ -3873,7 +3873,7 @@ class ClearHarvestTest : public ::testing::Test {
 		const uint32_t bushId = assetRegistry.getDefNameId(sourceDefName);
 		ChainTarget	   bush;
 		bush.kind = ChainTarget::Kind::Thing;
-		bush.key = hashWorldEntity(bushPos, bushId);
+		bush.key = placeKey(ecs::playFramePoint(bushPos), bushId);
 		bush.defNameId = bushId;
 		bush.item = assetRegistry.getDefNameId("TestBerry");
 		bush.position = ecs::playFramePoint(bushPos);
@@ -3889,14 +3889,14 @@ class ClearHarvestTest : public ::testing::Test {
 		EntityID entity = world->createEntity();
 		ecs::setPosition(*world, entity, bushPos + glm::vec2{1.0F, 0.0F});
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-		world->addComponent<MovementTarget>(entity, MovementTarget{playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
+		world->addComponent<MovementTarget>(entity, MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 		world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 		world->addComponent<Inventory>(entity, Inventory::createForColonist());
 		world->addComponent<Action>(entity, Action{});
 
 		const uint32_t bushId = assetRegistry.getDefNameId(sourceDefName);
 		Memory memory;
-		memory.rememberWorldEntity(bushPos, bushId, assetRegistry.getCapabilityMask(bushId));
+		memory.rememberWorldEntity(ecs::playFramePoint(bushPos), bushId, assetRegistry.getCapabilityMask(bushId));
 		world->addComponent<Memory>(entity, std::move(memory));
 		return entity;
 	}

@@ -8,7 +8,6 @@
 // See /docs/design/game-systems/colonists/memory.md for design details.
 
 #include "../EntityID.h"
-#include "../EntityPosition.h"
 #include "../PlaceKey.h"
 #include "../systems/TimeSystem.h"
 
@@ -17,12 +16,9 @@
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
 
-#include <glm/vec2.hpp>
-
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <span>
@@ -49,10 +45,6 @@ namespace ecs {
 	/// The side of a square cell of the grid remembered things are filed under, per definition.
 	inline constexpr float			 kMemoryCellMeters = 16.0F;
 	inline constexpr world::CellSize kMemoryCellSize = *world::CellSize::fromMillimeters(16'000);
-
-	/// The farthest from the landing a remembered thing may be: its key's 0.1 m cell, cut from its play-frame float
-	/// until step 15, is a 32-bit integer.
-	inline constexpr float kMaxRememberedMeters = 1.0e8F;
 
 	/// One cell of a definition's grid: the keys of its remembered things that lie in it, in no order.
 	struct MemoryCell {
@@ -283,25 +275,12 @@ namespace ecs {
 		/// @param defNameId Asset definition ID from AssetRegistry::getDefNameId()
 		/// @param capabilityMask Bitmask of capabilities from AssetRegistry::getCapabilityMask()
 		/// @return true if this was a NEW discovery; false if already known (just touched LRU), or refused for no
-		/// capabilities or a position that is not finite or past kMaxRememberedMeters
-		/// The play-frame form, for sight until it adopts points (step 14): a position that is not a number is refused.
-		bool rememberWorldEntity(glm::vec2 playFrame, uint32_t defNameId, uint16_t capabilityMask) {
-			if (!std::isfinite(playFrame.x) || !std::isfinite(playFrame.y)) {
-				return false;
-			}
-			return rememberWorldEntity(playFramePoint(playFrame), defNameId, capabilityMask);
-		}
+		/// capabilities
 
 		bool rememberWorldEntity(world::WorldPoint position, uint32_t defNameId, uint16_t capabilityMask) {
 			// Skip entities with no capabilities - they're purely decorative (grass, etc.)
 			// and have no gameplay relevance for colonist decision-making
 			if (capabilityMask == 0) {
-				return false;
-			}
-			// Too far out for the 0.1 m key's integers (cut from the play-frame float until step 15): no key that
-			// could be found again.
-			const glm::vec2 playFrame = playFrameMeters(position);
-			if (!(std::abs(playFrame.x) <= kMaxRememberedMeters) || !(std::abs(playFrame.y) <= kMaxRememberedMeters)) {
 				return false;
 			}
 
@@ -361,11 +340,6 @@ namespace ecs {
 
 		/// Record a sighting of a mover: a new entry, or its entry moved to where and when it was seen. A new
 		/// mover past kMaxDynamicEntities forgets the one seen longest ago (ties: the lowest id).
-		/// The play-frame form, for sight until it adopts points (step 14).
-		void rememberDynamicEntity(EntityID entityId, uint32_t defNameId, glm::vec2 playFrame, double seenAt) {
-			rememberDynamicEntity(entityId, defNameId, playFramePoint(playFrame), seenAt);
-		}
-
 		void rememberDynamicEntity(EntityID entityId, uint32_t defNameId, world::WorldPoint position, double seenAt) {
 			const KnownDynamicEntity sighting{.entityId = entityId, .defNameId = defNameId, .lastKnownPosition = position, .lastSeenAt = seenAt};
 			if (auto found = knownDynamicEntities.find(entityId); found != knownDynamicEntities.end()) {
@@ -402,9 +376,6 @@ namespace ecs {
 
 		/// Forget a world entity (e.g., when it's destroyed or proven stale)
 		void forgetWorldEntity(world::WorldPoint position, uint32_t defNameId) { removeEntity(placeKey(position, defNameId)); }
-
-		/// The play-frame form, for sight until it adopts points (step 14).
-		void forgetWorldEntity(glm::vec2 playFrame, uint32_t defNameId) { removeEntity(hashWorldEntity(playFrame, defNameId)); }
 
 		/// Clear all memory
 		void clear() {

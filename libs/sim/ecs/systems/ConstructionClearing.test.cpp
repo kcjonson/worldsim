@@ -253,7 +253,7 @@ namespace ecs::test {
 				auto entity = world->createEntity();
 				ecs::setPosition(*world, entity, position);
 				world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-				world->addComponent<MovementTarget>(entity, MovementTarget{playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
+				world->addComponent<MovementTarget>(entity, MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 				world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 				world->addComponent<Inventory>(entity, Inventory::createForColonist());
 				world->addComponent<Task>(entity, Task{});
@@ -272,7 +272,7 @@ namespace ecs::test {
 			static void remember(Memory& memory, glm::vec2 pos, const char* defName = kTree) {
 				auto&		   registry = assets::AssetRegistry::Get();
 				const uint32_t id = registry.getDefNameId(defName);
-				memory.rememberWorldEntity(pos, id, registry.getCapabilityMask(id));
+				memory.rememberWorldEntity(ecs::playFramePoint(pos), id, registry.getCapabilityMask(id));
 			}
 
 			bool treeStands(glm::vec2 pos, const char* defName = kTree) const {
@@ -875,8 +875,8 @@ namespace ecs::test {
 		const EntityID colonist = createColonist({1.0F, 1.0F}, {});
 		const uint32_t containerId = assets::AssetRegistry::Get().getDefNameId("StorageContainer_ClearTest");
 		const auto	   storageMask = static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Storage));
-		world->getComponent<Memory>(colonist)->rememberWorldEntity(from, containerId, storageMask);
-		world->getComponent<Memory>(colonist)->rememberWorldEntity(to, containerId, storageMask);
+		world->getComponent<Memory>(colonist)->rememberWorldEntity(ecs::playFramePoint(from), containerId, storageMask);
+		world->getComponent<Memory>(colonist)->rememberWorldEntity(ecs::playFramePoint(to), containerId, storageMask);
 		const auto listedAt = [&]() -> std::optional<glm::vec2> {
 			uint64_t stamp = 0;
 			for (const queries::KnownStorageContainer& known : world->getSystem<AIDecisionSystem>().storageContainers(stamp)) {
@@ -1007,7 +1007,7 @@ namespace ecs::test {
 		const EntityID colonist = createColonist({20.0F, 4.0F}, {tree});
 		ASSERT_TRUE(runUntil([&] { return clearing(colonist); }, 60, colonist));
 
-		world->getComponent<Memory>(colonist)->forgetWorldEntity(tree, assets::AssetRegistry::Get().getDefNameId(kTree));
+		world->getComponent<Memory>(colonist)->forgetWorldEntity(ecs::playFramePoint(tree), assets::AssetRegistry::Get().getDefNameId(kTree));
 		EXPECT_TRUE(runUntil([&] { return !clearing(colonist); }, 120, colonist)) << "kept walking to a tree he forgot";
 	}
 
