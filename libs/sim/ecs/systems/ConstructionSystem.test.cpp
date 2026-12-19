@@ -111,7 +111,7 @@ TEST(ConstructionSystemTests, ClearingGateTakesPriorityOverMaterials) {
 }
 
 namespace {
-	// A footprint on the play frame, read and answered in play-frame metres as these cases are written.
+	// A footprint read and answered in metres from the landing, as these cases are written.
 	struct MetersFootprint {
 		explicit MetersFootprint(const geometry::Ring& millimeters)
 			: bounds(construction::test::points(millimeters)),

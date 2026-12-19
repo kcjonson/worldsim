@@ -381,7 +381,7 @@ No shipped game was found that keeps an unlimited number of far places fully sim
 
 The game runs correctly after every step. Old and new forms sit side by side only inside this migration. A step is a body of work and several are more than one change: steps 4, 7, 11, 12, 13, and 18 each land in parts.
 
-**The play frame.** While systems move over, a system that has not adopted world points reads what it always has: float metres and integer millimetres measured from the landing, and chunk numbers counted from the landing's chunk. Those numbers are defined, for the length of the migration, as the play frame: unbounded, unwrapped, with float precision falling with distance exactly as before. It is not a `Frame` and section 4's reach does not apply to it. A system reading it keeps the behaviour it had.
+**The play frame (steps 2 to 16).** While systems moved over, a system that had not adopted world points read what it always had: float metres and integer millimetres measured from the landing, and chunk numbers counted from the landing's chunk. Those numbers were defined, for that part of the migration, as the play frame: unbounded, unwrapped, with float precision falling with distance as before, not a `Frame`, and outside section 4's reach. Step 16 deleted it. What replaced it: points and their offsets (`world::offset`, `world::offsetExact`, `ecs::metersApart`) between things, a `Frame` at the subject (`world::Frame::at`, its `meters` and `point`) for local geometry, the render frame for drawing, `nav::sheetMillimeters` for the mesh, and for the dev API only, metres from the landing through the dev coordinate functions (`devPointFromLanding`, `devMetersFromLanding`). Generation alone still rolls float metres from the landing, until step 17.
 
 **The landing-laid sheet.** Until step 17 the game's grid is one sheet laid from the landing as before, with no wrap: `WorldGrid` in its landing-laid form. Nothing before step 17 changes what the world generates, step 5's border placement aside (decision 31): seeds, the cell a tree's traits are drawn from, lattices, and every sum generation makes keep their values to the bit. Placement draws a whole chunk from one random stream, so one changed low bit in a river's edge or a grove's value re-rolls every draw after it in that chunk; "the same output" before step 17 means the same arithmetic, not arithmetic that looks the same. The wrap, the local scale, the sheet edges, and the planet-sheet arithmetic run in tests on small sheets until then.
 
@@ -420,7 +420,7 @@ Step 14 is the only one in another owner's hands. Steps 3 to 13 can merge before
 
 ### 13.1 How the visibility system adopts
 
-The visibility system (`libs/sim/vision`, `VisionSystem`, `PlayerVisibilitySystem`, `VisibilityCoverRenderer`) is exact inside already: it works in integer millimetres. What it takes from outside is in the play frame until its owner changes it. Every one of those reads has a point form waiting beside it, and the step named leaves the old form in place for it:
+The visibility system (`libs/sim/vision`, `VisionSystem`, `PlayerVisibilitySystem`, `VisibilityCoverRenderer`) is exact inside already: it works in integer millimetres. What it took from outside was in the play frame until its owner changed it (step 14); step 16 deleted the old forms. Every one of those reads had a point form waiting beside it, and the step named left the old form in place for it:
 
 | It reads or computes | Point form | Left in place by step |
 |---|---|---|
