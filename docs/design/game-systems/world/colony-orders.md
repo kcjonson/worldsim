@@ -46,7 +46,7 @@ One colonist works one marked thing at a time; two never fell the same tree.
 
 ## Single order: the selection panel
 
-A selected tree, plant, rock, or animal shows its order button in the selection panel: `Chop`, `Harvest`, `Mine`, or `Hunt`. Pressed, it marks the thing and reads `Cancel chop` (and so on) until the mark is done or cancelled. Animals become selectable for this; today a click passes over them.
+A selected tree, plant, rock, or animal shows its order button in the selection panel: `Chop`, `Harvest`, `Mine`, or `Hunt`. It's one button: an unmarked thing shows `Chop`, a marked one shows `Cancel chop` in its place, never both. Animals become selectable for this; today a click passes over them.
 
 ## Bulk order: the order tools
 
