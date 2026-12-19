@@ -21,16 +21,19 @@
 // - Circular dependencies throw CyclicDependencyError
 // - Missing dependencies are silently added as nodes (allows forward refs)
 //
+// Order: nodes and each node's dependencies are kept sorted by name, so the spawn order
+// is the same whatever order they were added in and with every standard library.
+//
 // Complexity:
 // - Build: O(E) where E = number of dependency edges
 // - getSpawnOrder(): O(V + E) where V = number of entity types
 //
 // Used exclusively by PlacementExecutor::initialize() to compute m_spawnOrder.
 
+#include <map>
+#include <set>
 #include <stdexcept>
 #include <string>
-#include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 namespace assets {
@@ -55,7 +58,8 @@ namespace assets {
 		/// Both nodes are automatically added if not present.
 		void addDependency(const std::string& dependent, const std::string& dependency);
 
-		/// Returns spawn order (dependencies first).
+		/// Returns spawn order (dependencies first): a depth-first walk over the nodes by name, each node's
+		/// dependencies by name.
 		/// @throws CyclicDependencyError if circular dependencies exist
 		[[nodiscard]] std::vector<std::string> getSpawnOrder() const;
 
@@ -63,7 +67,7 @@ namespace assets {
 		[[nodiscard]] bool hasCycle() const;
 
 		/// Get all nodes in the graph
-		[[nodiscard]] const std::unordered_set<std::string>& getNodes() const { return m_nodes; }
+		[[nodiscard]] const std::set<std::string>& getNodes() const { return m_nodes; }
 
 		/// Get direct dependencies of a node (what it requires)
 		[[nodiscard]] std::vector<std::string> getDependencies(const std::string& node) const;
@@ -72,8 +76,8 @@ namespace assets {
 		void clear();
 
 	  private:
-		std::unordered_set<std::string>									 m_nodes;
-		std::unordered_map<std::string, std::unordered_set<std::string>> m_edges; // node → dependencies
+		std::set<std::string>						   m_nodes;
+		std::map<std::string, std::set<std::string>> m_edges; // node to its dependencies
 
 		/// DFS helper for topological sort
 		/// @param node Current node
@@ -83,8 +87,8 @@ namespace assets {
 		/// @returns false if cycle detected
 		bool
 		dfs(const std::string&				 node,
-			std::unordered_set<std::string>& visited,
-			std::unordered_set<std::string>& inStack,
+			std::set<std::string>&	   visited,
+			std::set<std::string>&	   inStack,
 			std::vector<std::string>&		 order) const;
 	};
 

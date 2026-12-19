@@ -19,7 +19,8 @@
 // - queryRadius(): O(k*m) - get all entities in radius (m = entities per cell)
 //
 // Used By:
-// - PlacementExecutor: relationship checks during spawning
+// - PlacementExecutor: relationship checks during spawning, against the chunk's own entities and the border-strip
+//   candidates it works out for its neighbours
 // - VisionSystem: entity discovery queries
 // - AI systems: finding nearest resource of type
 //
@@ -70,6 +71,10 @@ namespace assets {
 
 		// Age class and mesh variant (computeTreeTraits), set where the entity is made.
 		TreeTraits traits{};
+
+		// The candidate placement made it from, numbered within its chunk and def: what its draws, its removal record,
+		// and its first resource roll are keyed on (docs/technical/world-coordinates.md section 8).
+		uint32_t candidate = 0;
 	};
 
 	/// The cells a chunk's placed entities are filed in.
