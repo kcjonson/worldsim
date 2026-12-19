@@ -101,8 +101,8 @@ namespace assets {
 		/// A def's place in the keys: a hash of its name's bytes, so it is the same whatever order defs load in.
 		[[nodiscard]] uint64_t nameKey(std::string_view name);
 
-		/// All 64 bits of a hash of the chunk's sheet, its column reduced on a sheet that wraps, its row, and the world seed.
-		[[nodiscard]] uint64_t chunkSeed(world::ChunkCoordinate chunk, uint64_t worldSeed);
+		/// All 64 bits of a hash of the chunk's sheet, its column reduced on `grid` where it wraps, its row, and the world seed.
+		[[nodiscard]] uint64_t chunkSeed(const world::WorldGrid& grid, world::ChunkCoordinate chunk, uint64_t worldSeed);
 
 		/// The key of one candidate: its chunk's seed, its def, and its number in the chunk.
 		[[nodiscard]] uint64_t candidateKey(uint64_t chunkSeed, uint64_t defKey, uint32_t candidate);
@@ -158,6 +158,7 @@ namespace assets {
 	struct AsyncChunkPlacementResult {
 		world::ChunkCoordinate	  coord;
 		uint64_t				  worldSeed = 0;	///< World seed for deterministic resource count init
+		world::WorldGrid		  grid = world::WorldGrid::landingLaid(); ///< The sheet the chunk's seed reduces its column on
 		std::vector<PlacedEntity> entities;
 		SpatialIndex			  spatialIndex;
 		size_t					  entitiesPlaced = 0;
@@ -396,9 +397,13 @@ namespace assets {
 
 		[[nodiscard]] std::vector<ResolvedRelationship> resolveRelationships(const AssetDefinition& def) const;
 
+		// The largest a def's relationships can scale its spawn chance: the product of its affinities above 1.
+		[[nodiscard]] static float mostBoost(const std::vector<ResolvedRelationship>& relationships);
+
 		/// The neighbours' candidates near the chunk, for every def a relationship names, each within the farthest
-		/// distance a relationship naming it reaches: worked out from the neighbours' keyed draws before any veto
-		/// (water, spacing, relationships), with the spawn chance of this chunk's biome nearest each.
+		/// distance a relationship naming it reaches: worked out from the neighbours' keyed draws in each neighbour's
+		/// own biome, in its own square, rolled at the def's spawn chance times its mostBoost, and before any other
+		/// veto (water, spacing, relationships). Every candidate a neighbour places is among them.
 		[[nodiscard]] SpatialIndex borderCandidates(const ChunkPlacementContext& context) const;
 
 		/// Place all entities of a given type in a chunk. Relationships are tested against `chunkIndex`, what the

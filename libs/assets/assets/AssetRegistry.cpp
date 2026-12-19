@@ -299,7 +299,7 @@ namespace assets {
 					// Keep defaults
 				}
 			}
-			// Ensure min <= max for std::uniform_int_distribution
+			// A range is low to high, whichever order it was written in
 			if (outMin > outMax) {
 				std::swap(outMin, outMax);
 			}
@@ -328,7 +328,7 @@ namespace assets {
 					// Keep defaults
 				}
 			}
-			// Ensure min <= max for std::uniform_real_distribution
+			// A range is low to high, whichever order it was written in
 			if (outMin > outMax) {
 				std::swap(outMin, outMax);
 			}

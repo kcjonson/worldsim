@@ -15,17 +15,18 @@
 #include <assets/placement/BakedEntityMesh.h>
 #include <core/Vec2i64.h>
 #include <cedar/utils/Log.h>
-#include <world/chunk/ApronField.h>
 #include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkCoordinate.h>
-#include <world/chunk/ChunkSampleResult.h>
 #include <world/chunk/RenderTiles.h>
 #include <world/chunk/SurfaceField.h>
 #include <world/chunk/TerrainPolygonQuery.h>
+#include <world/chunk/TileBiomes.h>
 
+#include <array>
 #include <chrono>
 #include <future>
 #include <memory>
+#include <optional>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -40,12 +41,22 @@ namespace assets {
 	/// that say where water is (D1), shared rather than copied; the sheet the
 	/// chunk is laid on; and the corner biomes of the chunk's 3x3 neighbourhood,
 	/// from which a neighbour's tiles are picked as that neighbour picks them.
+	/// The corner biomes of a chunk and its eight neighbours, as each would sample its own, from the chunk's sample.
+	struct NeighborhoodCorners {
+		/// Index (rowSteps + 1) * 3 + columnSteps + 1, steps each in [-1, 1]; NW, NE, SW, SE.
+		std::array<std::array<world::BiomeWeights, 4>, 9> corners{};
+
+		[[nodiscard]] static size_t indexOf(int32_t columnSteps, int32_t rowSteps) {
+			return static_cast<size_t>((rowSteps + 1) * 3 + columnSteps + 1);
+		}
+	};
+
 	struct ChunkDataSnapshot {
 		world::ChunkCoordinate							   coord;
 		world::WorldGrid								   grid = world::WorldGrid::landingLaid();
 		uint64_t										   worldSeed = 0;
 		std::vector<world::Biome>						   biomes;
-		world::ChunkSampleResult						   neighborhoodCorners; ///< cornerBiomes and neighborhoodCornerBiomes only
+		NeighborhoodCorners								   neighborhood;
 		std::vector<world::TileRenderData>				   renderTiles;
 		world::SurfaceFieldParams						   landParams;
 		std::shared_ptr<const world::ChunkTerrainPolygons> terrainPolygons;
@@ -71,8 +82,13 @@ namespace assets {
 		snapshot.renderTiles.assign(renderTiles, renderTiles + static_cast<size_t>(world::kRenderTilesSide) * world::kRenderTilesSide);
 		snapshot.landParams = world::SurfaceFieldTunables::get().params(snapshot.worldSeed);
 		snapshot.terrainPolygons = chunk->sharedTerrainPolygons();
-		snapshot.neighborhoodCorners.cornerBiomes = chunk->biomeData().cornerBiomes;
-		snapshot.neighborhoodCorners.neighborhoodCornerBiomes = chunk->biomeData().neighborhoodCornerBiomes;
+		for (int32_t rowSteps = -1; rowSteps <= 1; ++rowSteps) {
+			for (int32_t columnSteps = -1; columnSteps <= 1; ++columnSteps) {
+				snapshot.neighborhood.corners[NeighborhoodCorners::indexOf(columnSteps, rowSteps)] =
+					columnSteps == 0 && rowSteps == 0 ? chunk->biomeData().cornerBiomes
+													  : chunk->biomeData().neighborCornerBiomes(columnSteps, rowSteps);
+			}
+		}
 		return snapshot;
 	}
 
@@ -83,8 +99,7 @@ namespace assets {
 		explicit SnapshotPlacement(const ChunkDataSnapshot& captured)
 			: data(captured),
 			  water(*captured.terrainPolygons),
-			  land(world::chunkRenderTiles(captured.coord, captured.renderTiles)),
-			  neighborhood(captured.coord, captured.neighborhoodCorners, captured.worldSeed, captured.grid) {
+			  land(world::chunkRenderTiles(captured.coord, captured.renderTiles)) {
 			placementContext.coord = data.coord;
 			placementContext.grid = data.grid;
 			placementContext.worldSeed = data.worldSeed;
@@ -92,7 +107,7 @@ namespace assets {
 				return data.biomes[y * world::kChunkSize + x];
 			};
 			placementContext.neighborBiome = [this](int32_t columnSteps, int32_t rowSteps, uint16_t x, uint16_t y) {
-				return neighborhood.biomes(columnSteps, rowSteps).at(x, y).primary;
+				return neighborBiomes(columnSteps, rowSteps).at(x, y).primary;
 			};
 			placementContext.isWater = [this](world::WorldPoint point) { return world::isInsideWater(water, data.coord, point); };
 			placementContext.landSurface = [this](glm::vec2 pos) {
@@ -109,11 +124,22 @@ namespace assets {
 		[[nodiscard]] const ChunkPlacementContext& context() const { return placementContext; }
 
 	  private:
-		const ChunkDataSnapshot&		 data;
-		const world::TerrainPolygonQuery water;
-		const world::RenderTileView		 land;
-		world::ChunkNeighborhood		 neighborhood;
-		ChunkPlacementContext			 placementContext;
+		// A neighbour's tile biomes, picked as the neighbour picks its own (world::ChunkNeighborhood's numbering), built
+		// on first use
+		const world::ChunkBiomes& neighborBiomes(int32_t columnSteps, int32_t rowSteps) {
+			std::optional<world::ChunkBiomes>& biomes = neighbors[NeighborhoodCorners::indexOf(columnSteps, rowSteps)];
+			if (!biomes) {
+				const world::ChunkCoordinate chunk(data.coord.sheet(), data.coord.column() + columnSteps, data.coord.row() + rowSteps);
+				biomes.emplace(data.grid, chunk, data.neighborhood.corners[NeighborhoodCorners::indexOf(columnSteps, rowSteps)], data.worldSeed);
+			}
+			return *biomes;
+		}
+
+		const ChunkDataSnapshot&						 data;
+		const world::TerrainPolygonQuery				 water;
+		const world::RenderTileView						 land;
+		std::array<std::optional<world::ChunkBiomes>, 9> neighbors;
+		ChunkPlacementContext							 placementContext;
 	};
 
 	/// Result of one worker task: placement plus the CPU-side entity mesh bake.

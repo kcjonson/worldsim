@@ -4,6 +4,7 @@
 
 #include <assets/AssetRegistry.h>
 
+#include <world/chunk/ApronField.h>
 #include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/SyntheticWorldSampler.h>

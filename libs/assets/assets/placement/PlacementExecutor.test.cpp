@@ -974,48 +974,104 @@ TEST(PlacementExecutorTests, RelationshipsReachAcrossChunkBorders) {
 	registry.clear();
 }
 
-// The neighbour's candidates are drawn in the neighbour's own biome, not this chunk's: grass grows west of the
-// border and a fern that shuns it grows in the forest east of it, so the fern sees the grass only through the
-// grassland neighbour.
+namespace {
+	// Grass grows west of the border between chunks (0,0) and (1,0), and a fern that shuns it grows in the forest east
+	// of it, so the fern sees the grass only through the grassland neighbour's border strip. `grassAffinity` above 1 has
+	// the grass favour standing near more grass, which lifts its chance where it does.
+	void expectFernsShunTheGrassAcrossTheBorder(float grassAffinity) {
+		constexpr float kApart = 6.0F;
+		auto&			registry = AssetRegistry::Get();
+		registry.clear();
+		AssetDefinition grass = makeFloraDef("Border_Grass", world::Biome::TemperateGrassland, Distribution::Uniform, 0.5F, 0.0F);
+		if (grassAffinity > 1.0F) {
+			grass.placement.relationships.push_back(relationship(RelationshipKind::Affinity, EntityRef::Type::Same, "", 8.0F, grassAffinity));
+		}
+		registry.registerTestDefinition(grass);
+		AssetDefinition fern = makeFloraDef("Border_Fern", world::Biome::TemperateDeciduousForest, Distribution::Uniform, 0.5F, 0.0F);
+		fern.placement.relationships.push_back(relationship(RelationshipKind::Avoids, EntityRef::Type::DefName, "Border_Grass", kApart, 0.0F));
+		registry.registerTestDefinition(fern);
+		PlacementExecutor executor(registry);
+		executor.initialize();
+
+		auto biomeOfColumn = [](int32_t column) {
+			return column <= 0 ? world::Biome::TemperateGrassland : world::Biome::TemperateDeciduousForest;
+		};
+		auto contextFor = [&](world::ChunkCoordinate coord) {
+			ChunkPlacementContext ctx = createTestContext(coord, 11, biomeOfColumn(coord.column()));
+			ctx.neighborBiome = [&biomeOfColumn, column = coord.column()](int32_t columnSteps, int32_t, uint16_t, uint16_t) {
+				return biomeOfColumn(column + columnSteps);
+			};
+			return ctx;
+		};
+
+		const std::vector<PlacedEntity> blades = executor.computeChunkEntities(contextFor({world::Sheet::Main, 0, 0})).entities;
+		const std::vector<PlacedEntity> fronds = executor.computeChunkEntities(contextFor({world::Sheet::Main, 1, 0})).entities;
+		ASSERT_FALSE(blades.empty());
+		ASSERT_FALSE(fronds.empty());
+		size_t pairsTested = 0;
+		size_t tooClose = 0;
+		for (const PlacedEntity& blade : blades) {
+			EXPECT_EQ(blade.defName, "Border_Grass");
+			for (const PlacedEntity& frond : fronds) {
+				EXPECT_EQ(frond.defName, "Border_Fern");
+				const double gap = world::distanceMeters(blade.point, frond.point);
+				pairsTested += gap < 2.0 * kApart ? 1 : 0;
+				tooClose += gap < kApart ? 1 : 0;
+			}
+		}
+		EXPECT_EQ(tooClose, 0U) << "ferns within " << kApart << " m of grass across the border";
+		EXPECT_GT(pairsTested, 20U) << "grass and ferns should stand near the border";
+		registry.clear();
+	}
+} // namespace
+
+// The neighbour's candidates are drawn in the neighbour's own biome, not this chunk's.
 TEST(PlacementExecutorTests, ABorderReadsTheNeighboursOwnBiome) {
-	constexpr float kApart = 6.0F;
-	auto&			registry = AssetRegistry::Get();
+	expectFernsShunTheGrassAcrossTheBorder(1.0F);
+}
+
+// A neighbour's candidate a relationship lifts past its spawn chance is in the border strip too: the strip rolls at the
+// most the def's relationships can lift it to, since this chunk can't see what stands near it there.
+TEST(PlacementExecutorTests, ABorderHoldsTheCandidatesARelationshipLifts) {
+	expectFernsShunTheGrassAcrossTheBorder(1.5F);
+}
+
+// Across the seam of a sheet that wraps, column -1 is column W-1: the same seed, so the same placement, and the
+// relationships across the seam read the candidates the far chunk places.
+TEST(PlacementExecutorTests, PlacementIsTheSameAcrossTheSeam) {
+	constexpr int32_t			  kColumns = 256;
+	constexpr float				  kApart = 6.0F;
+	const world::WorldGrid		  sheet = world::WorldGrid::wrappingSheet(kColumns, 8);
+	const world::WorldGrid::Scope scope(sheet);
+	EXPECT_EQ(
+		draws::chunkSeed(sheet, {world::Sheet::Main, -1, 0}, 5), draws::chunkSeed(sheet, {world::Sheet::Main, kColumns - 1, 0}, 5)
+	);
+
+	auto& registry = AssetRegistry::Get();
 	registry.clear();
-	registry.registerTestDefinition(makeFloraDef("Border_Grass", world::Biome::TemperateGrassland, Distribution::Uniform, 0.5F, 0.0F));
-	AssetDefinition fern = makeFloraDef("Border_Fern", world::Biome::TemperateDeciduousForest, Distribution::Uniform, 0.5F, 0.0F);
-	fern.placement.relationships.push_back(relationship(RelationshipKind::Avoids, EntityRef::Type::DefName, "Border_Grass", kApart, 0.0F));
-	registry.registerTestDefinition(fern);
+	AssetDefinition loner = makeFloraDef("Seam_Loner", world::Biome::TemperateGrassland, Distribution::Uniform, 0.5F, 0.0F);
+	loner.placement.relationships.push_back(relationship(RelationshipKind::Avoids, EntityRef::Type::Same, "", kApart, 0.0F));
+	registry.registerTestDefinition(loner);
 	PlacementExecutor executor(registry);
 	executor.initialize();
-
-	auto biomeOfColumn = [](int32_t column) {
-		return column <= 0 ? world::Biome::TemperateGrassland : world::Biome::TemperateDeciduousForest;
-	};
 	auto contextFor = [&](world::ChunkCoordinate coord) {
-		ChunkPlacementContext ctx = createTestContext(coord, 11, biomeOfColumn(coord.column()));
-		ctx.neighborBiome = [&biomeOfColumn, column = coord.column()](int32_t columnSteps, int32_t, uint16_t, uint16_t) {
-			return biomeOfColumn(column + columnSteps);
-		};
+		ChunkPlacementContext ctx = createTestContext(coord, 5);
+		ctx.grid = sheet;
 		return ctx;
 	};
 
-	const std::vector<PlacedEntity> grass = executor.computeChunkEntities(contextFor({world::Sheet::Main, 0, 0})).entities;
-	const std::vector<PlacedEntity> ferns = executor.computeChunkEntities(contextFor({world::Sheet::Main, 1, 0})).entities;
-	ASSERT_FALSE(grass.empty());
-	ASSERT_FALSE(ferns.empty());
+	const std::vector<PlacedEntity> east = executor.computeChunkEntities(contextFor({world::Sheet::Main, kColumns - 1, 0})).entities;
+	EXPECT_TRUE(sameEntities(executor.computeChunkEntities(contextFor({world::Sheet::Main, -1, 0})).entities, east));
+	const std::vector<PlacedEntity> west = executor.computeChunkEntities(contextFor({world::Sheet::Main, 0, 0})).entities;
 	size_t pairsTested = 0;
-	for (const PlacedEntity& blade : grass) {
-		EXPECT_EQ(blade.defName, "Border_Grass");
-		for (const PlacedEntity& frond : ferns) {
-			EXPECT_EQ(frond.defName, "Border_Fern");
-			const double gap = world::distanceMeters(blade.point, frond.point);
-			if (gap < 2.0 * kApart) {
-				++pairsTested;
-			}
-			EXPECT_GE(gap, kApart);
+	for (const PlacedEntity& a : east) {
+		for (const PlacedEntity& b : west) {
+			const double gap = world::distanceMeters(a.point, b.point);
+			pairsTested += gap < 2.0 * kApart ? 1 : 0;
+			EXPECT_GE(gap, kApart) << "across the seam";
 		}
 	}
-	EXPECT_GT(pairsTested, 20U) << "grass and ferns should stand near the border";
+	EXPECT_GT(pairsTested, 20U) << "loners should stand near the seam";
 	registry.clear();
 }
 
