@@ -1,5 +1,5 @@
 // The translation gate for construction (docs/technical/world-coordinates.md section 10, section 13 step 12): one
-// build, shifted by whole chunks near and far on the landing-laid sheet and across the small wrapping sheet's seam,
+// build, shifted by whole chunks near and far (to 10,000 km) on the landing-laid sheet and across the small wrapping sheet's seam,
 // gives the same stored points and the same derived geometry, each read in the frame the game reads it in (its
 // structure's, the validator's at the chain's first point, the snap's at the pointer) and compared in a frame at the
 // shifted origin. Two turned foundations meet at a seam, one walled whole and split by a partition with a door in it,
@@ -414,6 +414,7 @@ namespace construction {
 		};
 		expectSame("landing-laid sheet, a few chunks over", {world::Sheet::Main, 8, -2});
 		expectSame("landing-laid sheet, 3,000 km east and 1,000 km south", {world::Sheet::Main, 6003, -1998});
+		expectSame("landing-laid sheet, just over 10,000 km east", {world::Sheet::Main, 19532, 0});
 
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
 		expectSame("small wrapping sheet", {world::Sheet::Main, 5, 3});

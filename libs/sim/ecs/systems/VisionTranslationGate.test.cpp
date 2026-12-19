@@ -1,5 +1,5 @@
 // The translation gate for player visibility (docs/technical/world-coordinates.md section 10, section 13 step 14):
-// one scenario on flat synthetic ground, shifted by whole chunks near and far on the landing-laid sheet and astride
+// one scenario on flat synthetic ground, shifted by whole chunks near and far (to 10,000 km) on the landing-laid sheet and astride
 // the small wrapping sheet's seam, gives bit-identical sight, seen record, and remembered places measured from its
 // shifted origin. A colonist lands, walks past a built wall's free end and two placed bodies nav hands vision (one
 // opaque, one soft), and sees a still mover and a placed thing to remember; then what he saw is committed. The
@@ -68,8 +68,7 @@ namespace ecs {
 		using geometry::Vec2i64;
 
 		// Procedural, so tall (sight-softening.md 2.2): padded by nav's 50 mm, the body is 1.5 m square, opaque, and the trunk
-		// 0.5 m, soft. Their padded corners are on quarter metres, exact floats 3,000 km out, where nav still builds a placed
-		// ring from play-frame floats.
+		// 0.5 m, soft.
 		constexpr const char* kTallBodyDefName = "Test_GateTallBody";
 		constexpr const char* kTrunkDefName = "Test_GateTrunk";
 		// Remembered, and nothing to sight or nav.
@@ -78,8 +77,7 @@ namespace ecs {
 		constexpr float		  kLandingMeters = 30.0F;
 
 		// The scenario, in metres from its origin, a chunk's south-west corner. It reaches west and south of that
-		// corner, so it lies across chunk edges, and across the seam meridian when the origin is in column 0. Placed
-		// things sit on quarter metres, exact play-frame floats 3,000 km out, where placement still files them by float.
+		// corner, so it lies across chunk edges, and across the seam meridian when the origin is in column 0.
 		constexpr glm::vec2 kTallBody{6.0F, 2.5F};
 		constexpr glm::vec2 kTrunk{-4.0F, -3.5F};
 		constexpr glm::vec2 kTarget{-9.0F, 6.0F};
@@ -114,21 +112,13 @@ namespace ecs {
 			out.push_back(std::bit_cast<std::int64_t>(offset.y));
 		}
 
-		// Placement holds play-frame floats: the thing's position there must be its point exactly, or a shift moves it.
-		glm::vec2 exactPlayFrame(world::WorldPoint point) {
-			const glm::vec2 meters = world::offset(kLanding, point);
-			EXPECT_EQ(kLanding + meters, point) << "a placed thing isn't on the float lattice there";
-			return meters;
-		}
-
 		Trace runScenario(world::ChunkCoordinate originChunk) {
 			const world::test::TestPoints at{world::test::origin(originChunk)};
 			const auto					  point = [&](glm::vec2 meters) { return at(meters.x, meters.y); };
 			const world::WorldPoint		  origin = at(0.0, 0.0);
 			const Vec2i64				  originMm = vision::millimetersOf(origin);
 			const auto					  relative = [&](const Vec2i64& mm) { return vision::nearestCopy(mm, originMm) - originMm; };
-			const glm::vec2				  playOrigin = world::offset(kLanding, origin);
-			const world::ChunkCoordinate  playChunk = world::heldChunkOf(kLanding + playOrigin);
+			const world::ChunkCoordinate  originChunkHeld = world::heldChunkOf(origin);
 
 			assets::AssetRegistry&				registry = assets::AssetRegistry::Get();
 			assets::PlacementExecutor			executor(registry);
@@ -136,8 +126,8 @@ namespace ecs {
 			{
 				std::vector<assets::AsyncChunkPlacementResult> results;
 				for (const auto& [defName, where] : {std::pair{kTallBodyDefName, kTallBody}, std::pair{kTrunkDefName, kTrunk}, std::pair{kTargetDefName, kTarget}}) {
-					const glm::vec2				 meters = exactPlayFrame(point(where));
-					const world::ChunkCoordinate coord = world::heldChunkOf(kLanding + meters);
+					const world::WorldPoint		 placed = point(where);
+					const world::ChunkCoordinate coord = world::heldChunkOf(placed);
 					auto found = std::ranges::find_if(results, [&](const assets::AsyncChunkPlacementResult& result) { return result.coord == coord; });
 					if (found == results.end()) {
 						results.emplace_back();
@@ -146,7 +136,7 @@ namespace ecs {
 					}
 					assets::PlacedEntity entity;
 					entity.defName = defName;
-					entity.point = kLanding + meters;
+					entity.point = placed;
 					found->spatialIndex.insert(entity);
 				}
 				for (assets::AsyncChunkPlacementResult& result : results) {
@@ -154,11 +144,11 @@ namespace ecs {
 					executor.storeChunkResult(std::move(result));
 				}
 			}
-			placeNothingElsewhere(executor, &processed, {world::Sheet::Main, playChunk.column() - 2, playChunk.row() - 2}, {world::Sheet::Main, playChunk.column() + 2, playChunk.row() + 2});
+			placeNothingElsewhere(executor, &processed, {world::Sheet::Main, originChunkHeld.column() - 2, originChunkHeld.row() - 2}, {world::Sheet::Main, originChunkHeld.column() + 2, originChunkHeld.row() + 2});
 			world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(7, world::SyntheticMap{}));
 			chunks.setLoadRadius(1);
 			chunks.setUnloadRadius(2);
-			chunks.update(kLanding + glm::vec2(playOrigin.x, playOrigin.y));
+			chunks.update(origin);
 			chunks.finishPendingGeneration();
 
 			construction::ConstructionWorld construction;
@@ -426,6 +416,7 @@ namespace ecs {
 		};
 		expectSame("landing-laid sheet, a few chunks over", {world::Sheet::Main, 8, -2});
 		expectSame("landing-laid sheet, 3,000 km east and 1,000 km south", {world::Sheet::Main, 6003, -1998});
+		expectSame("landing-laid sheet, just over 10,000 km east", {world::Sheet::Main, 19532, 0});
 
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
 		expectSame("small wrapping sheet", {world::Sheet::Main, 5, 3});
@@ -441,6 +432,10 @@ namespace ecs {
 		{
 			SCOPED_TRACE("3,000 km east and 1,000 km south");
 			expectShoreAsStored({world::Sheet::Main, 6003, -1998});
+		}
+		{
+			SCOPED_TRACE("just over 10,000 km east");
+			expectShoreAsStored({world::Sheet::Main, 19532, 0});
 		}
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
 		SCOPED_TRACE("small wrapping sheet, the last column");

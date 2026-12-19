@@ -1,5 +1,5 @@
-// The translation gate for terrain (docs/technical/world-coordinates.md section 10, section 13 step 12): a pond
-// generated in a chunk near the landing, 3,000 km out on the landing-laid sheet, and either side of the small
+// The translation gate for terrain (docs/technical/world-coordinates.md section 10, section 13 steps 12 and 16): a pond
+// generated in a chunk near the landing, 3,000 km and 10,000 km out on the landing-laid sheet, and either side of the small
 // wrapping sheet's seam, read through the readers that take a chunk's stored rings: the terrain's pace, the chunk's
 // point queries (what the shore fact and the wading pace read), nav's water gathering, and placement's water veto.
 // Each must answer as the stored rings do at the point's exact millimetres in the chunk, which the gate works out
@@ -42,20 +42,12 @@ namespace nav {
 		constexpr double kPondNorthM = 200.0;
 		constexpr double kSearchMm = 3000.0;
 
-		struct Place {
-			world::ChunkCoordinate chunk;
-			// Whether float metres from the landing are exact there, where placement's veto, which still reads them,
-			// is held to the rings too.
-			bool landingMetersExact = false;
-		};
-
 		struct Tally {
 			std::size_t water = 0;
 			std::size_t shore = 0;
 		};
 
-		void expectReadersAgree(const Place& place, const std::string& label, Tally& tally) {
-			const world::ChunkCoordinate chunk = place.chunk;
+		void expectReadersAgree(world::ChunkCoordinate chunk, const std::string& label, Tally& tally) {
 			// The chunk's corner in its sheet's millimetres.
 			const Vec2i64 corner = world::test::origin(chunk).millimeters();
 			// The chunk manager holds the chunk, and the synthetic sampler lays its pond, in heldChunkOf's numbering, which
@@ -89,8 +81,7 @@ namespace nav {
 			const world::test::TestPoints	 at{world::test::origin(chunk)};
 			for (double north = kPondNorthM - 25.0; north < kPondNorthM + 25.0; north += 0.25) {
 				for (double east = kPondEastM - 25.0; east < kPondEastM + 25.0; east += 0.25) {
-					// Off the quarter-metre grid, which a float still holds exactly 3,000 km out, and under a millimetre off
-					// the lattice, as a mover stands.
+					// Off the quarter-metre grid, and under a millimetre off the lattice, as a mover stands.
 					const world::WorldPoint point = at(east + 0.1104, north - 0.0703);
 					EXPECT_EQ(point.chunk(), chunk) << label;
 					// The point's millimetres in the chunk, by integers: its sheet millimetres less the chunk's corner.
@@ -103,15 +94,7 @@ namespace nav {
 					ASSERT_EQ(speeds.speedModifierAt(point) == kWading, inside) << label << " pace at " << east << ", " << north;
 					ASSERT_EQ(generated->isInsideWater(point), inside) << label << " at " << east << ", " << north;
 					ASSERT_EQ(generated->distanceToWaterMm(point, kSearchMm), distance) << label << " at " << east << ", " << north;
-					if (place.landingMetersExact) {
-						const glm::vec2 playMeters{
-							static_cast<float>(static_cast<double>(corner.x) / 1000.0 + east),
-							static_cast<float>(static_cast<double>(corner.y) / 1000.0 + north)
-						};
-						const Vec2i64 vetoAt = Vec2i64{corner.x + static_cast<std::int64_t>(east * 1000.0), corner.y + static_cast<std::int64_t>(north * 1000.0)};
-						ASSERT_EQ(world::isInsideWaterAtPlayFrame(stored, chunk, playMeters), stored.isInsideWater(vetoAt - corner))
-							<< label << " veto at " << east << ", " << north;
-					}
+					ASSERT_EQ(world::isInsideWater(stored, chunk, point), inside) << label << " veto at " << east << ", " << north;
 				}
 			}
 
@@ -144,20 +127,23 @@ namespace nav {
 	TEST(TerrainTranslationGateTest, EveryReaderAnswersAsTheStoredRingsWhereverThePondLies) {
 		{
 			const world::WorldGrid::Scope grid{world::WorldGrid::landingLaid()};
-			for (const Place& place : {Place{{world::Sheet::Main, 3, 2}, true}, Place{{world::Sheet::Main, -1, 1}, true}, Place{{world::Sheet::Main, 6003, -1998}, false}}) {
-				const std::string label = "landing-laid (" + std::to_string(place.chunk.column()) + ", " + std::to_string(place.chunk.row()) + ")";
+			// Near the landing, 3,000 km east and 1,000 km south, and just over 10,000 km east.
+			for (const world::ChunkCoordinate chunk : {world::ChunkCoordinate{world::Sheet::Main, 3, 2}, world::ChunkCoordinate{world::Sheet::Main, -1, 1},
+													   world::ChunkCoordinate{world::Sheet::Main, 6003, -1998}, world::ChunkCoordinate{world::Sheet::Main, 19532, 0}}) {
+				const std::string label = "landing-laid (" + std::to_string(chunk.column()) + ", " + std::to_string(chunk.row()) + ")";
 				Tally			  tally;
-				expectReadersAgree(place, label, tally);
+				expectReadersAgree(chunk, label, tally);
 				EXPECT_GT(tally.water, 5000U) << label << ": the pond is there";
 				EXPECT_GT(tally.shore, 500U) << label << ": its shore is read";
 			}
 		}
 		{
 			const world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
-			for (const Place& place : {Place{{world::Sheet::Main, world::test::kSmallSheetColumns - 1, 3}}, Place{{world::Sheet::Main, 0, -2}}}) {
-				const std::string label = "wrapping (" + std::to_string(place.chunk.column()) + ", " + std::to_string(place.chunk.row()) + ")";
+			for (const world::ChunkCoordinate chunk :
+				 {world::ChunkCoordinate{world::Sheet::Main, world::test::kSmallSheetColumns - 1, 3}, world::ChunkCoordinate{world::Sheet::Main, 0, -2}}) {
+				const std::string label = "wrapping (" + std::to_string(chunk.column()) + ", " + std::to_string(chunk.row()) + ")";
 				Tally			  tally;
-				expectReadersAgree(place, label, tally);
+				expectReadersAgree(chunk, label, tally);
 				EXPECT_GT(tally.water, 5000U) << label << ": the pond is there";
 				EXPECT_GT(tally.shore, 500U) << label << ": its shore is read";
 			}

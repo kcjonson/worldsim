@@ -1,9 +1,9 @@
 // The translation gate for movement, physics, and collision (docs/technical/world-coordinates.md section 10,
-// section 13 step 3): one scenario on flat synthetic ground, shifted by whole chunks near and far on the
-// landing-laid sheet and across the small wrapping sheet's seam, gives bit-identical positions measured from its
+// section 13 step 3): one scenario on flat synthetic ground, shifted by whole chunks near and far (to 10,000 km) on
+// the landing-laid sheet and across the small wrapping sheet's seam, gives bit-identical positions measured from its
 // shifted origin. Two movers walk past each other, one rounds the free end of a built wall, one skirts a placed
-// obstacle. Nav, which has not moved to points, is left out of the movers' world: their routes are laid out here
-// as points, and a NavigationSystem in a world of its own answers only which placed obstacles are in its mesh.
+// obstacle. Their routes are laid out here as points, and a NavigationSystem in a world of its own answers a route
+// past the tree and which placed obstacles are in its mesh.
 
 #include "CollisionSystem.h"
 #include "MovementSystem.h"
@@ -56,8 +56,7 @@ namespace ecs {
 	namespace {
 
 		constexpr const char* kTreeDefName = "Test_TranslationGateRect";
-		// Padded by nav's 50 mm, the box's corners are half a metre out: exact floats 3,000 km out too, where nav
-		// still builds the ring from play-frame floats (world-coordinates.md 13, step 11).
+		// Padded by nav's 50 mm, the box's corners are half a metre out.
 		constexpr float		  kTreeHalfExtent = 0.45F;
 		constexpr float		  kTickSeconds = 0.05F;
 		constexpr int		  kTicks = 160;
@@ -261,12 +260,13 @@ namespace ecs {
 		};
 		expectSame("landing-laid sheet, a few chunks over", {world::Sheet::Main, 8, -2});
 		expectSame("landing-laid sheet, 3,000 km east and 1,000 km south", {world::Sheet::Main, 6003, -1998});
+		expectSame("landing-laid sheet, just over 10,000 km east", {world::Sheet::Main, 19532, 0});
 
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
 		expectSame("small wrapping sheet", {world::Sheet::Main, 5, 3});
 		expectSame("small wrapping sheet, astride the seam meridian", {world::Sheet::Main, 0, -2});
-		// The tree in the last column, which the play frame numbers -1: placement files it there, the grid's sweeps
-		// ask for it by its wrapped column.
+		// The tree in the last column, just west of the seam, where the grid's sweeps ask
+		// for it by its wrapped column.
 		expectSame("small wrapping sheet, the tree west of the seam", {world::Sheet::Main, world::test::kSmallSheetColumns - 1, -2});
 	}
 
