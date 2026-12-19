@@ -39,7 +39,7 @@ class ChunkNeighborhood {
 	);
 
 	[[nodiscard]] ChunkCoordinate coord() const { return center; }
-	/// The chunk at offset (dx, dy), each in [-1, 1], from the grid, which wraps the column.
+	/// The chunk at offset (dx, dy), each in [-1, 1], in held numbering (heldChunkOf): no wrap until step 17.
 	[[nodiscard]] ChunkCoordinate neighbor(int32_t dx, int32_t dy) const;
 	[[nodiscard]] uint64_t worldSeed() const { return seed; }
 

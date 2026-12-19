@@ -176,6 +176,7 @@ namespace world {
 		}
 		std::int64_t columnSteps = std::abs(static_cast<std::int64_t>(to.column()) - from.column());
 		if (wraps() && from.sheet() == Sheet::Main) {
+			columnSteps %= columns;
 			columnSteps = std::min<std::int64_t>(columnSteps, columns - columnSteps);
 		}
 		const std::int64_t rowSteps = std::abs(static_cast<std::int64_t>(to.row()) - from.row());
@@ -385,6 +386,24 @@ namespace world {
 			static_cast<std::int32_t>(geometry::floorDiv(millimeters.x, kChunkMillimeters)),
 			static_cast<std::int32_t>(geometry::floorDiv(millimeters.y, kChunkMillimeters)),
 		};
+	}
+
+	std::vector<ChunkCoordinate> heldChunksCovering(WorldPoint low, glm::dvec2 sizeMeters) {
+		if (!(sizeMeters.x >= 0.0 && sizeMeters.y >= 0.0)) {
+			return {};
+		}
+		const ChunkCoordinate first = heldChunkOf(low);
+		const glm::dvec2	  high = offsetExact(WorldPoint(first, glm::dvec2(0.0)), low) + sizeMeters;
+		const auto			  lastStep = [](double meters) {
+			 return static_cast<std::int32_t>(std::floor(meters / static_cast<double>(kChunkWorldSize)));
+		};
+		std::vector<ChunkCoordinate> result;
+		for (std::int32_t row = 0; row <= lastStep(high.y); ++row) {
+			for (std::int32_t column = 0; column <= lastStep(high.x); ++column) {
+				result.emplace_back(first.sheet(), first.column() + column, first.row() + row);
+			}
+		}
+		return result;
 	}
 
 } // namespace world

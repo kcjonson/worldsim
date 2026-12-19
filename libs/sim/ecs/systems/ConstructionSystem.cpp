@@ -52,13 +52,14 @@ namespace ecs {
 			};
 		}
 
-		// The chunks under a site's box widened by `reach` on every side, edges included, row by row.
+		// The held chunks under a site's box widened by `reach` on every side, edges included, row by row: the numbering
+		// placement processes chunks under until step 17.
 		std::vector<world::ChunkCoordinate> chunksUnder(const FootprintBounds& site, float reach) {
 			const glm::dvec2 widening(static_cast<double>(reach));
 			const glm::dvec2 size = glm::dvec2(site.highest.x - site.lowest.x, site.highest.y - site.lowest.y) /
 										static_cast<double>(geometry::kMillimetersPerMeter) +
 									2.0 * widening;
-			return world::WorldGrid::active().chunksCovering(site.frame.point(site.lowest) + (-widening), size);
+			return world::heldChunksCovering(site.frame.point(site.lowest) + (-widening), size);
 		}
 	} // namespace
 

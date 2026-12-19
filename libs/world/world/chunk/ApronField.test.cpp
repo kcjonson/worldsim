@@ -12,6 +12,8 @@
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/chunk/ChunkSampleResult.h"
 #include "world/chunk/MockWorldSampler.h"
+#include "world/coordinates/WorldGrid.h"
+#include "world/coordinates/WorldPointTestSupport.h"
 
 #include <gtest/gtest.h>
 
@@ -136,6 +138,40 @@ TEST(ApronFieldTest, NegativeCoordinateNeighborMatches) {
 		}
 	}
 	EXPECT_EQ(checked, kApronTiles * kApronTiles);
+}
+
+// On a sheet that wraps, chunk (0,0)'s west apron is held chunk (-1,0), the chunk the chunk manager generates there
+// until world coordinates step 17, not the wrapped column the grid would name.
+TEST(ApronFieldTest, WestOfTheSeamMatchesTheHeldChunk) {
+	const WorldGrid		  sheet = test::smallWrappingSheet();
+	const WorldGrid::Scope grid{sheet};
+	MockWorldSampler	  sampler(4242);
+	const ChunkCoordinate origin{Sheet::Main, 0, 0};
+	const ChunkCoordinate west{Sheet::Main, -1, 0};
+
+	const auto generateOnSheet = [&](ChunkCoordinate coord) {
+		auto chunk = std::make_unique<Chunk>(coord, sampler.sampleChunk(coord), sampler.getWorldSeed(), grove::CanopyCover{}, sheet);
+		chunk->generate();
+		return chunk;
+	};
+	const std::unique_ptr<Chunk> chunk00 = generateOnSheet(origin);
+	const std::unique_ptr<Chunk> chunkWest = generateOnSheet(west);
+
+	ChunkNeighborhood neighborhood(origin, chunk00->biomeData(), sampler.getWorldSeed(), sheet);
+	EXPECT_EQ(neighborhood.neighbor(-1, 0), west);
+	ApronField apron = ApronField::build(neighborhood, chunk00->biomeData().rasterHydrology(origin));
+
+	int checked = 0;
+	for (int32_t ey = kApronTiles; ey < kApronTiles + kChunkSize; ++ey) {
+		for (int32_t ex = 0; ex < kApronTiles; ++ex) {
+			const OwningNeighbor owner = owningNeighbor(ex, ey);
+			ASSERT_EQ(owner.dx, -1);
+			ASSERT_EQ(owner.dy, 0);
+			expectApronTileMatchesNeighbor(apron.tileAt(ex, ey), *chunkWest, owner);
+			++checked;
+		}
+	}
+	EXPECT_EQ(checked, kApronTiles * kChunkSize);
 }
 
 // ExtendedTiles reads the chunk's own interior from Chunk::getTile and falls back

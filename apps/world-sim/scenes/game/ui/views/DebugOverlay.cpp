@@ -5,6 +5,7 @@
 #include <ecs/EntityPosition.h>
 #include <sitka/Context.h>
 #include <world/Biome.h>
+#include <world/coordinates/WorldGrid.h>
 
 #include <format>
 
@@ -34,7 +35,7 @@ namespace world_sim {
 			return;
 		}
 		chunks.get()->setText(std::format("Chunks: {}", chunkManager.loadedChunkCount()));
-		const auto		chunk = camera.currentChunk();
+		const auto		chunk = world::heldChunkOf(camera.center());
 		const glm::vec2 position = ecs::playFrameMeters(camera.center());
 		cameraLine.get()->setText(
 			std::format(

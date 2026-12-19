@@ -196,19 +196,9 @@ namespace worldview {
 	} // namespace
 
 	std::vector<world::ChunkCoordinate> chunksInView(const assets::RenderFrame& frame) {
-		const assets::VisibleBounds			view = frame.visible(0.0F);
-		const world::ChunkCoordinate		anchor = frame.anchor();
-		const world::WorldGrid&				grid = world::WorldGrid::active();
-		const auto							chunksFrom = [](float meters) { return static_cast<int32_t>(std::floor(meters / world::kChunkWorldSize)); };
-		std::vector<world::ChunkCoordinate> chunks;
-		for (int32_t row = chunksFrom(view.minY); row <= chunksFrom(view.maxY); ++row) {
-			for (int32_t column = chunksFrom(view.minX); column <= chunksFrom(view.maxX); ++column) {
-				if (const std::optional<world::ChunkCoordinate> chunk = grid.neighbor(anchor, column, row)) {
-					chunks.push_back(*chunk);
-				}
-			}
-		}
-		return chunks;
+		const assets::VisibleBounds view = frame.visible(0.0F);
+		const world::WorldPoint		 low(frame.anchor(), glm::dvec2(view.minX, view.minY));
+		return world::heldChunksCovering(low, glm::dvec2(view.maxX - view.minX, view.maxY - view.minY));
 	}
 
 	std::optional<ChunkDraw> chunkDraw(

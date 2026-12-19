@@ -8,7 +8,9 @@
 #include <assets/placement/RenderFrame.h>
 #include <world/camera/WorldCamera.h>
 #include <world/chunk/ChunkCoordinate.h>
+#include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <gtest/gtest.h>
 
@@ -94,4 +96,17 @@ TEST(ChunkRendererTest, TheSameViewDrawsTheSameChunksAtAnyWholeChunkShift) {
 	EXPECT_LT(sliver(world::ChunkCoordinate(world::Sheet::Main, 1, 0))->shown.maxX - sliver(world::ChunkCoordinate(world::Sheet::Main, 1, 0))->shown.minX, 1.0F);
 	ASSERT_TRUE(sliver(world::ChunkCoordinate(world::Sheet::Main, 0, 1)).has_value());
 	EXPECT_LT(sliver(world::ChunkCoordinate(world::Sheet::Main, 0, 1))->shown.maxY - sliver(world::ChunkCoordinate(world::Sheet::Main, 0, 1))->shown.minY, 1.0F);
+}
+
+TEST(ChunkRendererTest, AViewAstrideTheSeamPicksHeldChunks) {
+	// The chunk manager holds the ground west of the seam as column -1 until world coordinates step 17; the view
+	// looks it up there, and draws it a chunk west of the camera's.
+	const world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
+	world::WorldCamera			  view;
+	view.setCenter(world::WorldPoint{} + glm::dvec2(10.0, 200.0));
+	view.setZoom(1.0F);
+	const assets::RenderFrame frame(view, kViewportWidth, kViewportHeight, kPixelsPerMeter);
+	const std::vector<world::ChunkCoordinate> expected{{world::Sheet::Main, -1, 0}, {world::Sheet::Main, 0, 0}};
+	EXPECT_EQ(worldview::chunksInView(frame), expected);
+	EXPECT_EQ(frame.origin(expected.front()), glm::vec2(-world::kChunkWorldSize, 0.0F));
 }

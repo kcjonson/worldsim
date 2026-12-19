@@ -4,7 +4,6 @@
 
 #include <array>
 #include <cassert>
-#include <optional>
 
 namespace world {
 
@@ -25,11 +24,9 @@ namespace world {
 
 	ChunkCoordinate ChunkNeighborhood::neighbor(int32_t dx, int32_t dy) const {
 		assert(dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1);
-		// No chunk exists past a sheet's last row; the margin a sheet builds past its edge comes with the main sheet
-		// (world-coordinates.md 8 and 13, step 17).
-		const std::optional<ChunkCoordinate> stepped = grid.neighbor(center, dx, dy);
-		assert(stepped.has_value());
-		return *stepped;
+		// Held numbering, unwrapped, as the chunk manager generates the neighbour itself (heldChunkOf); step 17 wraps
+		// it through WorldGrid::neighbor (world-coordinates.md 13).
+		return {center.sheet(), center.column() + dx, center.row() + dy};
 	}
 
 	const ChunkBiomes& ChunkNeighborhood::biomes(int32_t dx, int32_t dy) {

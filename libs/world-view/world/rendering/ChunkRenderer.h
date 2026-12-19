@@ -35,8 +35,8 @@
 
 namespace worldview {
 
-/// The chunks the frame's view meets, counted in whole chunks from its anchor, so the same view picks the same chunks
-/// relative to the camera at any distance.
+/// The held chunks (world::heldChunksCovering) the frame's view meets, edges included, row by row, so the same view picks
+/// the same chunks relative to the camera at any distance.
 [[nodiscard]] std::vector<world::ChunkCoordinate> chunksInView(const assets::RenderFrame& frame);
 
 /// What the tile pass hands the GPU for one chunk.

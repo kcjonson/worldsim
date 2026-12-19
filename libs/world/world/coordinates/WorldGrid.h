@@ -179,6 +179,11 @@ namespace world {
 	// sheet takes its period. Step 17 makes it `point.chunk()` (docs/technical/world-coordinates.md 13).
 	[[nodiscard]] ChunkCoordinate heldChunkOf(WorldPoint point);
 
+	// The held chunks a box touches, edges included: a low corner and a size in metres east and north, numbered from
+	// heldChunkOf(low) without a wrap, row by row, each row's columns west to east. Empty for a negative size. Step 17
+	// makes it WorldGrid::chunksCovering.
+	[[nodiscard]] std::vector<ChunkCoordinate> heldChunksCovering(WorldPoint low, glm::dvec2 sizeMeters);
+
 } // namespace world
 
 namespace std {

@@ -24,10 +24,6 @@ namespace world {
 			return {chunk, offsetExact(WorldPoint(chunk, glm::dvec2(0.0)), point)};
 		}
 
-		int32_t chunkSteps(double meters) {
-			return static_cast<int32_t>(std::floor(meters / static_cast<double>(kChunkWorldSize)));
-		}
-
 		/// A block of chunks on one sheet, inclusive; empty when a first is past its last.
 		struct ChunkSpan {
 			Sheet	sheet = Sheet::Main;
@@ -180,19 +176,8 @@ namespace world {
 	}
 
 	std::vector<const Chunk*> ChunkManager::getVisibleChunks(WorldPoint low, glm::dvec2 sizeMeters) const {
-		const HeldPlace				 place = heldPlaceOf(low);
-		const glm::dvec2			 high = place.meters + sizeMeters;
-		std::vector<ChunkCoordinate> covered;
-		appendSpan(
-			{place.chunk.sheet(),
-			 place.chunk.column(),
-			 place.chunk.row(),
-			 place.chunk.column() + chunkSteps(high.x),
-			 place.chunk.row() + chunkSteps(high.y)},
-			covered
-		);
 		std::vector<const Chunk*> result;
-		for (const ChunkCoordinate& coord : covered) {
+		for (const ChunkCoordinate& coord : heldChunksCovering(low, sizeMeters)) {
 			if (const Chunk* chunk = getChunk(coord); chunk != nullptr) {
 				result.push_back(chunk);
 			}

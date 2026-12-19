@@ -148,6 +148,26 @@ TEST_F(ChunkManagerTest, ChunksWithinUnloadRadiusRemain) {
 	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, 0, 0)), nullptr);
 }
 
+// On a sheet that wraps, the held numbering jumps from column 127 to -128 at the half-width line; the two are
+// neighbours, so crossing the line keeps the chunk behind, and a chunk farther round still goes.
+TEST_F(ChunkManagerTest, UnloadDistanceCountsTheShortWayRoundTheWrap) {
+	const WorldGrid::Scope smallSheet{test::smallWrappingSheet()};
+	const double		   halfWidth = test::kSmallSheetColumns * 256.0;
+	manager->setLoadRadius(0);
+	manager->setUnloadRadius(1);
+	manager->update(at(halfWidth - 100.0, 10.0));
+	ASSERT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, 127, 0)), nullptr);
+	manager->finishPendingGeneration();
+
+	manager->update(at(halfWidth + 100.0, 10.0));
+	ASSERT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, -128, 0)), nullptr);
+	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, 127, 0)), nullptr) << "one chunk away across the wrap";
+	manager->finishPendingGeneration();
+
+	manager->update(at(halfWidth + 1200.0, 10.0));
+	EXPECT_EQ(manager->getChunk(ChunkCoordinate(Sheet::Main, 127, 0)), nullptr) << "three chunks away across the wrap";
+}
+
 // ============================================================================
 // Center Chunk Tracking Tests
 // ============================================================================

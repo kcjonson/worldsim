@@ -42,6 +42,8 @@
 #include <core/Vec2i64.h>
 #include <predicates/Predicates.h>
 #include <world/chunk/ChunkCoordinate.h>
+#include <world/coordinates/WorldGrid.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <gtest/gtest.h>
 
@@ -603,6 +605,15 @@ namespace ecs::test {
 		EXPECT_FALSE(runUntil([&] { return phase() != StructureBlueprint::BuildPhase::Clearing; }, 300))
 			<< "nothing placed under the footprint yet";
 		placeBareChunk({4.0F, 4.0F});
+		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }, 300));
+	}
+
+	// The same just west of the seam on a sheet that wraps: the footprint's chunk is held, and checked, as (-1, 0).
+	TEST_F(FootprintClearingTest, SiteJustWestOfTheSeamClearsOnceItsChunkIsPlaced) {
+		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
+		reshapeSite({{-12000, 4000}, {-4000, 4000}, {-4000, 12000}, {-12000, 12000}});
+		placeBareChunk({-8.0F, 8.0F});
+		ASSERT_EQ(world::heldChunkOf(ecs::playFramePoint(glm::vec2{-8.0F, 8.0F})), world::ChunkCoordinate(world::Sheet::Main, -1, 0));
 		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }, 300));
 	}
 

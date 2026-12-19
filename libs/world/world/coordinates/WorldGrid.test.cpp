@@ -102,7 +102,28 @@ TEST_F(SmallSheetTest, ChebyshevDistanceTakesTheShortWayRoundTheSeam) {
 	const WorldGrid& sheet = WorldGrid::active();
 	EXPECT_EQ(sheet.chebyshevDistance({Sheet::Main, 255, 0}, {Sheet::Main, 1, 0}), 2);
 	EXPECT_EQ(sheet.chebyshevDistance({Sheet::Main, 10, 3}, {Sheet::Main, 12, -4}), 7);
+	EXPECT_EQ(sheet.chebyshevDistance({Sheet::Main, -1, 0}, {Sheet::Main, 300, 0}), 45) << "held columns more than a sheet apart";
 	EXPECT_EQ(sheet.chebyshevDistance({Sheet::Main, 0, 0}, {Sheet::North, 0, 0}), std::numeric_limits<std::int32_t>::max()) << "another sheet is never near";
+}
+
+TEST_F(SmallSheetTest, HeldChunkOfNumbersFromTheSheetZeroTheShortWayRound) {
+	EXPECT_EQ(heldChunkOf(at(-600.0, -0.001)), ChunkCoordinate(Sheet::Main, -2, -1)) << "floors below zero";
+	EXPECT_EQ(heldChunkOf(at(511.999, 1023.999)), ChunkCoordinate(Sheet::Main, 0, 1));
+	EXPECT_EQ(heldChunkOf(at(512.0, 1024.0)), ChunkCoordinate(Sheet::Main, 1, 2)) << "a chunk's west and south edges are its own";
+	EXPECT_EQ(heldChunkOf(at(-0.5, 10.0)), ChunkCoordinate(Sheet::Main, -1, 0)) << "just west of the seam, where point.chunk() says 255";
+	EXPECT_EQ(at(-0.5, 10.0).chunk().column(), test::kSmallSheetColumns - 1);
+	const double halfWidth = kSmallWidthMeters / 2.0;
+	EXPECT_EQ(heldChunkOf(at(halfWidth - 0.5, 0.0)).column(), test::kSmallSheetColumns / 2 - 1);
+	EXPECT_EQ(heldChunkOf(at(halfWidth + 0.5, 0.0)).column(), -test::kSmallSheetColumns / 2) << "past the half-width line it counts west";
+}
+
+TEST_F(SmallSheetTest, HeldChunksCoveringStepOnFromTheLowCornerWithoutAWrap) {
+	const std::vector<ChunkCoordinate> expected{
+		{Sheet::Main, -1, -1}, {Sheet::Main, 0, -1}, {Sheet::Main, 1, -1},
+		{Sheet::Main, -1, 0},	{Sheet::Main, 0, 0},  {Sheet::Main, 1, 0},
+	};
+	EXPECT_EQ(heldChunksCovering(at(-1.0, -1.0), glm::dvec2(513.0, 1.0)), expected);
+	EXPECT_TRUE(heldChunksCovering(at(0.0, 0.0), glm::dvec2(-1.0, 4.0)).empty());
 }
 
 TEST(WorldGridLandingLaidTest, ChebyshevDistanceDoesNotWrap) {
