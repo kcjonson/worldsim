@@ -90,7 +90,7 @@ namespace world_sim {
 	world::WorldPoint devPointFromLanding(glm::dvec2 eastNorthMeters);
 	glm::dvec2		  devMetersFromLanding(world::WorldPoint point);
 
-	/// A point for a state view: {"sheet","chunk":[column,row] in held numbering (world::heldChunkOf, until step 17),
+	/// A point for a state view: {"sheet","chunk":[column,row], the chunk the point lies in (point.chunk()),
 	/// "inChunk":[east,north] to the millimetre, "fromLanding":[east,north] to the nanometre}.
 	std::string devPointJson(world::WorldPoint point);
 

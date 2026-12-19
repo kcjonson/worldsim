@@ -438,7 +438,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, AgentInsideRectIsPushedOut) {
 	PlacementExecutor executor(reg);
 
 	const glm::vec2					   treeAt{20.0F, 20.0F};
-	const world::ChunkCoordinate coord = world::heldChunkOf(kLanding + glm::vec2(treeAt.x, treeAt.y));
+	const world::ChunkCoordinate coord = (kLanding + glm::vec2(treeAt.x, treeAt.y)).chunk();
 	SpatialIndex					   index;
 	PlacedEntity					   pe;
 	pe.defName	= "Test_PlacedRectTree";
@@ -490,7 +490,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, RectFollowsAgeClass) {
 	for (const uint8_t ageClass : {uint8_t{0}, uint8_t{1}}) {
 		PlacementExecutor executor(reg);
 		const glm::vec2					   treeAt{20.0F, 20.0F};
-		const world::ChunkCoordinate coord = world::heldChunkOf(kLanding + glm::vec2(treeAt.x, treeAt.y));
+		const world::ChunkCoordinate coord = (kLanding + glm::vec2(treeAt.x, treeAt.y)).chunk();
 		SpatialIndex					   index;
 		PlacedEntity					   pe;
 		pe.defName		= "Test_PlacedRectAged";
@@ -526,7 +526,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, DeterministicCorrection) {
 
 	auto buildExecutor = [&](PlacementExecutor& executor) {
 		const glm::vec2					   treeAt{20.0F, 20.0F};
-		const world::ChunkCoordinate coord = world::heldChunkOf(kLanding + glm::vec2(treeAt.x, treeAt.y));
+		const world::ChunkCoordinate coord = (kLanding + glm::vec2(treeAt.x, treeAt.y)).chunk();
 		SpatialIndex					   index;
 		PlacedEntity					   pe;
 		pe.defName	= "Test_PlacedRectTreeDet";
@@ -573,7 +573,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, NonUnitScaleRegressionJustOutside) {
 	reg.registerTestDefinition(tree);
 
 	const glm::vec2					   treeAt{50.0F, 50.0F};
-	const world::ChunkCoordinate coord = world::heldChunkOf(kLanding + glm::vec2(treeAt.x, treeAt.y));
+	const world::ChunkCoordinate coord = (kLanding + glm::vec2(treeAt.x, treeAt.y)).chunk();
 	PlacementExecutor				   executor(reg);
 	{
 		SpatialIndex index;
@@ -621,7 +621,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, AgentInQueryBoxButOutsideObbNotMoved) 
 	reg.registerTestDefinition(tree);
 
 	const glm::vec2					   treeAt{30.0F, 30.0F};
-	const world::ChunkCoordinate coord = world::heldChunkOf(kLanding + glm::vec2(treeAt.x, treeAt.y));
+	const world::ChunkCoordinate coord = (kLanding + glm::vec2(treeAt.x, treeAt.y)).chunk();
 	PlacementExecutor				   executor(reg);
 	{
 		SpatialIndex index;
@@ -670,7 +670,7 @@ namespace {
 		SpatialIndex index;
 		index.insert(pe);
 		assets::AsyncChunkPlacementResult result;
-		result.coord		= world::heldChunkOf(kLanding + glm::vec2(kNotchedAt.x, kNotchedAt.y));
+		result.coord		= (kLanding + glm::vec2(kNotchedAt.x, kNotchedAt.y)).chunk();
 		result.spatialIndex = std::move(index);
 		executor.storeChunkResult(std::move(result));
 		return pe;
@@ -735,8 +735,8 @@ TEST_F(PlacedObstacleCollisionSystemTest, PushedOutOfAMeshedObstacleWhereverItIs
 
 	const glm::vec2				 nearTree{20.0F, 20.0F};
 	const glm::vec2				 farTree{480.0F, 480.0F};
-	const world::ChunkCoordinate coord = world::heldChunkOf(kLanding + glm::vec2(nearTree.x, nearTree.y));
-	ASSERT_EQ(coord, world::heldChunkOf(kLanding + glm::vec2(farTree.x, farTree.y)));
+	const world::ChunkCoordinate coord = (kLanding + glm::vec2(nearTree.x, nearTree.y)).chunk();
+	ASSERT_EQ(coord, (kLanding + glm::vec2(farTree.x, farTree.y)).chunk());
 	PlacementExecutor executor(reg);
 	{
 		SpatialIndex index;
@@ -790,7 +790,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, TreeNotYetInNavMeshIsNotPushed) {
 	pe.offset = assets::ChunkOffset::of(kLanding + treeAt);
 	index.insert(pe);
 	assets::AsyncChunkPlacementResult result;
-	result.coord		= world::heldChunkOf(kLanding + glm::vec2(treeAt.x, treeAt.y));
+	result.coord		= (kLanding + glm::vec2(treeAt.x, treeAt.y)).chunk();
 	result.spatialIndex = std::move(index);
 	executor.storeChunkResult(std::move(result));
 	sys.update(0.0F);
@@ -808,7 +808,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, MirroredTreeIsCollidedWith) {
 	reg.registerTestDefinition(tree);
 
 	const glm::vec2				 treeAt{50.0F, 50.0F};
-	const world::ChunkCoordinate coord = world::heldChunkOf(kLanding + glm::vec2(treeAt.x, treeAt.y));
+	const world::ChunkCoordinate coord = (kLanding + glm::vec2(treeAt.x, treeAt.y)).chunk();
 	PlacementExecutor			 executor(reg);
 	{
 		SpatialIndex index;
@@ -839,7 +839,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, ColliderFarFromItsPositionIsFound) {
 	AssetRegistry& reg = AssetRegistry::Get();
 
 	const glm::vec2				 rockAt{20.0F, 20.0F};
-	const world::ChunkCoordinate coord = world::heldChunkOf(kLanding + glm::vec2(rockAt.x, rockAt.y));
+	const world::ChunkCoordinate coord = (kLanding + glm::vec2(rockAt.x, rockAt.y)).chunk();
 	PlacementExecutor			 executor(reg);
 	{
 		SpatialIndex index;

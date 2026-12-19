@@ -1285,7 +1285,7 @@ namespace world_sim {
 				<< flag(m_ctx.navigation->isPointBuildableOnceCleared(worldPoint)) << ",\"buildableNow\":"
 				<< flag(m_ctx.navigation->isAreaBuildableNow(std::vector<world::WorldPoint>{worldPoint}));
 			first = false;
-			const world::Chunk*		chunk = m_ctx.chunks->getChunk(world::heldChunkOf(worldPoint));
+			const world::Chunk*		chunk = m_ctx.chunks->getChunk(worldPoint.chunk());
 			if (chunk == nullptr || !chunk->isReady()) {
 				out << ",\"chunk\":false}";
 				continue;

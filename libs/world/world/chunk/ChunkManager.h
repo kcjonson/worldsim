@@ -146,7 +146,7 @@ class ChunkManager {
 	[[nodiscard]] bool isGenerating(ChunkCoordinate coord) const;
 
 	/// Reduce the anchors to anchorLoadChunks and anchorKeepChunks
-	void gatherAnchorChunks(std::span<const ChunkAnchor> anchors);
+	void gatherAnchorChunks(const WorldGrid& grid, std::span<const ChunkAnchor> anchors);
 
 	/// Unload chunks neither the camera nor an anchor holds
 	void unloadUnheldChunks();

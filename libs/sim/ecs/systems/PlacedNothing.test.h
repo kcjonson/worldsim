@@ -7,6 +7,7 @@
 #include <world/coordinates/WorldGrid.h>
 
 #include <cstdint>
+#include <optional>
 #include <unordered_set>
 
 namespace ecs {
@@ -17,13 +18,19 @@ namespace ecs {
 	// Every fixture chunk with no placement yet is stored placed with nothing, and marked processed
 	// when `processed` is given, as the game's placement does for a chunk it generates empty: a
 	// mesh limit over it then need not wait for placement. `lo` and `hi` bound the chunks, for
-	// a fixture whose region lies beyond the usual one.
+	// a fixture whose region lies beyond the usual one: the chunks are the grid's steps from `lo`, so on a
+	// sheet that wraps a bound past the seam names the wrapped column.
 	inline void placeNothingElsewhere(assets::PlacementExecutor& executor, std::unordered_set<world::ChunkCoordinate>* processed,
 									  world::ChunkCoordinate lo = {world::Sheet::Main, -kFixtureChunkReach, -kFixtureChunkReach},
 									  world::ChunkCoordinate hi = {world::Sheet::Main, kFixtureChunkReach, kFixtureChunkReach}) {
-		for (std::int32_t row = lo.row(); row <= hi.row(); ++row) {
-			for (std::int32_t column = lo.column(); column <= hi.column(); ++column) {
-				const world::ChunkCoordinate chunk(world::Sheet::Main, column, row);
+		const world::WorldGrid& grid = world::WorldGrid::active();
+		for (std::int32_t row = 0; row <= hi.row() - lo.row(); ++row) {
+			for (std::int32_t column = 0; column <= hi.column() - lo.column(); ++column) {
+				const std::optional<world::ChunkCoordinate> stepped = grid.neighbor(lo, column, row);
+				if (!stepped.has_value()) {
+					continue;
+				}
+				const world::ChunkCoordinate chunk = *stepped;
 				if (executor.getChunkIndex(chunk) != nullptr) {
 					continue;
 				}

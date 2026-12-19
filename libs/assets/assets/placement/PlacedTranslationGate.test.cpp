@@ -84,8 +84,7 @@ namespace assets {
 			const world::test::TestPoints at{world::test::origin(originChunk)};
 			const world::WorldPoint		  origin = at(0.0, 0.0);
 
-			// Each entity filed as the game files it, in its held chunk: west of the small sheet's seam that is not the
-			// wrapped chunk the grid names.
+			// Each entity filed as the game files it, in the chunk it lies in.
 			PlacementExecutor													  executor(AssetRegistry::Get());
 			std::map<std::tuple<std::int32_t, std::int32_t>, AsyncChunkPlacementResult> byChunk;
 			for (const Placed& placed : kPlaced) {
@@ -93,7 +92,7 @@ namespace assets {
 				PlacedEntity			entity;
 				entity.defName = placed.defName;
 				entity.offset = ChunkOffset::of(point);
-				const world::ChunkCoordinate held = world::heldChunkOf(point);
+				const world::ChunkCoordinate held = point.chunk();
 				AsyncChunkPlacementResult&	 result = byChunk[{held.column(), held.row()}];
 				result.coord = held;
 				result.grid = grid;
