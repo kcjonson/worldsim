@@ -185,8 +185,7 @@ namespace assets {
 		// `inChunk` is where the candidate is in the chunk, carried in doubles from its tile and draws:
 		// on a sheet that wraps its traits come from that point, not from its float position.
 		auto resolve = [&](PlacedEntity& entity, glm::vec2 position, glm::dvec2 inChunk) -> const ResolvedTemplate& {
-			entity.traits = context.grid.wraps() ? computeTreeTraits(*def, context.grid, world::WorldPoint(context.coord, inChunk), context.worldSeed)
-												 : computeTreeTraits(*def, position, context.worldSeed);
+			entity.traits = placedTreeTraits(*def, context.grid, world::WorldPoint(context.coord, inChunk), position, context.worldSeed);
 			ResolvedTemplate& tmpl = templates[classFirstSlot[entity.traits.ageClass] + entity.traits.variant];
 			if (!tmpl.resolved) {
 				tmpl.id = registry.templateId(defName, entity.traits);

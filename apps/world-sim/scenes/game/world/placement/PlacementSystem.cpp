@@ -27,6 +27,7 @@
 #include <ecs/systems/UseRoom.h>
 #include <cedar/primitives/Primitives.h>
 #include <cedar/utils/Log.h>
+#include <utils/WorldHash.h>
 #include <world/rendering/PackagedLayout.h>
 
 #include <glm/common.hpp>
@@ -34,7 +35,7 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
+#include <cmath>
 #include <iterator>
 #include <random>
 #include <utility>
@@ -88,11 +89,23 @@ namespace world_sim {
 			return points;
 		}
 
-		// Where generation's float forms read a point: metres east and north of the sheet's zero, the landing on the
-		// landing-laid sheet (world::sheetMeters).
+		// Generation's numbering of a point until step 17 (docs/technical/world-coordinates.md section 13): float metres
+		// east and north of the landing-laid sheet's zero, read only for a tree's traits on that sheet.
 		glm::vec2 generationMeters(world::WorldPoint point) {
 			const glm::dvec2 inChunk = point.metersInChunk();
 			return glm::vec2(world::sheetMeters({.chunk = point.chunk(), .eastMeters = inChunk.x, .northMeters = inChunk.y}));
+		}
+
+		// The seed of a spawned harvestable's resource pool: the world seed, its def, and its whole millimetres inside its
+		// chunk. Nothing absolute goes in, so a spawn shifted by whole chunks rolls the same pool (the translation gate,
+		// docs/technical/world-coordinates.md section 10), and spawns a millimetre apart take different seeds anywhere.
+		std::uint32_t resourcePoolSeed(const std::string& defName, world::WorldPoint point, std::uint64_t worldSeed) {
+			const glm::dvec2 inChunk = point.metersInChunk();
+			std::uint64_t	 hash = foundation::hashBytes(defName.data(), defName.size());
+			hash = foundation::hashCombine(hash, worldSeed);
+			hash = foundation::hashCombine(hash, static_cast<std::uint64_t>(std::llround(inChunk.x * 1000.0)));
+			hash = foundation::hashCombine(hash, static_cast<std::uint64_t>(std::llround(inChunk.y * 1000.0)));
+			return static_cast<std::uint32_t>(hash ^ (hash >> 32U));
 		}
 	} // namespace
 
@@ -790,15 +803,13 @@ namespace world_sim {
 		auto entity = ecsWorld->createEntity();
 
 		ecs::setPosition(*ecsWorld, entity, point);
-		const glm::vec2 sheetPosition = generationMeters(point);
 		ecsWorld->addComponent<ecs::Rotation>(entity, ecs::Rotation{assets::turnRadiansFromQuanta(turnQuanta)});
 		auto&		assetRegistry = assets::AssetRegistry::Get();
 		const auto* assetDef = assetRegistry.getDefinition(defName);
 		ecs::Appearance appearance{defName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}};
 		if (assetDef != nullptr) {
-			const world::WorldGrid& grid = world::WorldGrid::active();
-			appearance.traits = grid.wraps() ? assets::computeTreeTraits(*assetDef, grid, point, worldSeed)
-											 : assets::computeTreeTraits(*assetDef, sheetPosition, worldSeed);
+			appearance.traits =
+				assets::placedTreeTraits(*assetDef, world::WorldGrid::active(), point, generationMeters(point), worldSeed);
 		}
 		ecsWorld->addComponent<ecs::Appearance>(entity, std::move(appearance));
 
@@ -810,7 +821,7 @@ namespace world_sim {
 			// delivered materials), and the Craft action consumes them from here.
 			ecsWorld->addComponent<ecs::WorkQueue>(entity, ecs::WorkQueue{});
 			ecsWorld->addComponent<ecs::Inventory>(entity, ecs::Inventory::createForStorage());
-			LOG_INFO(Game, "Spawned station '%s' at (%.1f, %.1f) with WorkQueue and material store", defName.c_str(), sheetPosition.x, sheetPosition.y);
+			LOG_INFO(Game, "Spawned station '%s' at %s with WorkQueue and material store", defName.c_str(), ecs::pointText(point).c_str());
 		} else if (assetDef != nullptr && assetDef->capabilities.storage.has_value()) {
 			// Storage container - add Inventory configured from StorageCapability
 			const auto&	   storageCap = assetDef->capabilities.storage.value();
@@ -823,30 +834,23 @@ namespace world_sim {
 
 			LOG_INFO(
 				Game,
-				"Spawned storage '%s' at (%.1f, %.1f) with Inventory (capacity=%u) and %zu storage rules",
+				"Spawned storage '%s' at %s with Inventory (capacity=%u) and %zu storage rules",
 				defName.c_str(),
-				sheetPosition.x,
-				sheetPosition.y,
+				ecs::pointText(point).c_str(),
 				storageCap.maxCapacity,
 				config.getRuleCount()
 			);
 		} else {
-			LOG_INFO(Game, "Spawned '%s' at (%.1f, %.1f)", defName.c_str(), sheetPosition.x, sheetPosition.y);
+			LOG_INFO(Game, "Spawned '%s' at %s", defName.c_str(), ecs::pointText(point).c_str());
 		}
 
-		// Harvestables with a resource pool need that pool seeded, exactly like the chunk
-		// placement path does (PlacementExecutor::storeChunkResult). Without this a dev- or
-		// tool-placed tree has no wood to give and a chop withdraws nothing.
+		// Harvestables with a resource pool need that pool seeded, as a placed chunk seeds its own from the chunk's
+		// stream (PlacementExecutor::storeChunkResult). Without this a dev- or tool-placed tree has no wood to give and a
+		// chop withdraws nothing. A spawn has no stream to draw from, so its pool rolls from its own seed.
 		if (placementExecutor != nullptr && assetDef != nullptr && assetDef->capabilities.harvestable.has_value()) {
 			const auto& harv = assetDef->capabilities.harvestable.value();
 			if (harv.totalResourceMin > 0 && harv.totalResourceMax > 0) {
-				// Position-seeded so a given spot rolls the same amount across runs, without a
-				// shared RNG. Mix the raw IEEE-754 bits (std::hash<float> is implementation-defined
-				// and not stable across platforms); a deterministic bit mix keeps it reproducible.
-				const uint32_t bx = std::bit_cast<uint32_t>(sheetPosition.x);
-				const uint32_t by = std::bit_cast<uint32_t>(sheetPosition.y);
-				const uint32_t seed = (bx * 0x9E3779B9U) ^ (by + 0x85EBCA6BU + (bx << 6) + (bx >> 2));
-				std::mt19937   rng(seed);
+				std::mt19937 rng(resourcePoolSeed(defName, point, worldSeed));
 				std::uniform_int_distribution<uint32_t> dist(harv.totalResourceMin, harv.totalResourceMax);
 				const uint32_t initialCount = dist(rng);
 				placementExecutor->initResourceCount(point, defName, initialCount);

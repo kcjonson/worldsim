@@ -11,6 +11,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/TurnQuanta.h>
 #include <assets/UseAreaRoom.h>
+#include <assets/placement/PlacementExecutor.h>
 #include <construction/ConstructionWorld.h>
 #include <core/Vec2i64.h>
 #include <ecs/GoalTaskRegistry.h>
@@ -29,6 +30,7 @@
 #include <ecs/systems/UseRoom.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/SyntheticWorldSampler.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 #include <world/rendering/PackagedLayout.h>
 
 #include <gtest/gtest.h>
@@ -39,6 +41,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
@@ -1393,4 +1396,52 @@ TEST_F(PlacementFordTest, AStationMovedBackOverItsOwnSpotHasRoom) {
 	const cedar::Vec2 back{stationAt.x, stationAt.y - 0.7F};
 	EXPECT_EQ(placement->refusalAt("TestPartsStation", fromLandingPoint(back), 0, station, kPlayer), std::nullopt);
 	EXPECT_EQ(placement->refusalAt("TestPartsStation", fromLandingPoint(back), 0, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::NoRoomToUse);
+}
+
+namespace {
+
+	constexpr const char* kPoolTree = "Test_SpawnPoolTree";
+
+	// The pools a run of spawns rolls, at metres from `origin`: some a quarter metre apart on one axis only, finer than a
+	// float measured from the landing holds 10,000 km out.
+	std::vector<uint32_t> spawnedPools(world::ChunkCoordinate originChunk) {
+		const world::test::TestPoints at{world::test::origin(originChunk)};
+		const std::vector<glm::dvec2> offsets{
+			{100.0, 200.0}, {100.25, 200.0}, {100.5, 200.0}, {100.75, 200.0}, {0.25, 0.25}, {3.0, 0.7}, {450.5, 10.2}, {-12.5, 30.0},
+		};
+
+		ecs::World				  world;
+		assets::PlacementExecutor executor(assets::AssetRegistry::Get());
+		world_sim::PlacementSystem placement(world_sim::PlacementSystem::Args{
+			.world = &world, .camera = nullptr, .placementExecutor = &executor, .navigation = nullptr, .worldSeed = 7, .callbacks = {}
+		});
+		std::vector<uint32_t> pools;
+		for (const glm::dvec2 offset : offsets) {
+			const world::WorldPoint point = at(offset.x, offset.y);
+			placement.spawnEntity(kPoolTree, point, 0);
+			pools.push_back(executor.getResourceCount(point, kPoolTree).value_or(0));
+		}
+		return pools;
+	}
+
+} // namespace
+
+// The translation gate for a spawned harvestable's pool (docs/technical/world-coordinates.md section 10): the same spawns
+// roll the same pools at the landing and 10,000 km out, and spawns a quarter metre apart roll their own there too.
+TEST(PlacementSpawnGate, SpawnedPoolsAreTheSameShiftedByWholeChunks) {
+	assets::AssetDefinition tree;
+	tree.defName = kPoolTree;
+	assets::HarvestableCapability harvestable;
+	harvestable.totalResourceMin = 1;
+	harvestable.totalResourceMax = 1'000'000;
+	tree.capabilities.harvestable = harvestable;
+	assets::AssetRegistry::Get().registerTestDefinition(tree);
+
+	const std::vector<uint32_t> atLanding = spawnedPools({world::Sheet::Main, 0, 0});
+	const std::vector<uint32_t> farOut = spawnedPools({world::Sheet::Main, 19532, 0});
+	EXPECT_EQ(farOut, atLanding);
+	for (const std::vector<uint32_t>& pools : {atLanding, farOut}) {
+		EXPECT_EQ(std::set<uint32_t>(pools.begin(), pools.end()).size(), pools.size()) << "two spawns rolled one pool";
+		EXPECT_EQ(std::count(pools.begin(), pools.end(), 0U), 0) << "a spawn rolled no pool";
+	}
 }
