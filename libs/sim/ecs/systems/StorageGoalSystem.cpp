@@ -3,9 +3,11 @@
 #include "GoalSystemHelpers.h"
 #include "PlacedItemSystem.h"
 
+#include "../EntityPosition.h"
 #include "../GoalTaskRegistry.h"
 #include "../World.h"
 #include "../components/Inventory.h"
+#include "../components/Location.h"
 #include "../components/Packaged.h"
 #include "../components/StorageConfiguration.h"
 #include "../components/Transform.h"
@@ -51,9 +53,9 @@ namespace ecs {
 			}
 		};
 
-		// Query all entities with StorageConfiguration + Inventory + Position
+		// Query all entities with StorageConfiguration + Inventory + Location
 		for ([[maybe_unused]] auto [entity, config, inventory, position] :
-			 world->view<StorageConfiguration, Inventory, Position>()) {
+			 world->view<StorageConfiguration, Inventory, Location>()) {
 			// A storage container with no rules, or a packaged one (being placed or moved, it wants nothing), has no storage goal
 			if (!config.hasRules() || world->hasComponent<Packaged>(entity)) {
 				removeStorageGoalTree(entity);
@@ -96,7 +98,7 @@ namespace ecs {
 				goal.type = GoalType::Haul;
 				goal.owner = GoalOwner::StorageGoalSystem;
 				goal.destinationEntity = entity;
-				goal.destinationPosition = position.value;
+				goal.destinationPosition = ecs::playFrameMeters(position.point);
 				goal.acceptedDefNameIds = acceptedDefNameIds;
 				goal.acceptedCategories = acceptedCategories;
 				umbrellaId = registry.createGoal(std::move(goal));

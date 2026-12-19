@@ -48,7 +48,7 @@ namespace world_sim::testing {
 		// A player colonist who sees `sightRadius` round him once vision has run.
 		ecs::EntityID addColonist(glm::vec2 at, float sightRadius) {
 			const ecs::EntityID colonist = world.createEntity();
-			ecs::setPosition(world, colonist, at);
+			ecs::setPosition(world, colonist, ecs::playFramePoint(at));
 			world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Tester"});
 			ecs::joinColony(world, colonist);
 			ecs::Memory memory;

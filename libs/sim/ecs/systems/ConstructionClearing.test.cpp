@@ -20,6 +20,7 @@
 #include "../components/Appearance.h"
 #include "../components/DecisionTrace.h"
 #include "../components/Inventory.h"
+#include "../components/Location.h"
 #include "../components/Memory.h"
 #include "../components/Movement.h"
 #include "../components/Needs.h"
@@ -157,7 +158,7 @@ namespace ecs::test {
 				const construction::CommitResult foundation = topology.commitFoundation(construction::test::points(std::move(ring)), "wood");
 				EXPECT_TRUE(foundation.ok());
 				site = world->createEntity();
-				ecs::setPosition(*world, site, glm::vec2{4.0F, 4.0F});
+				ecs::setPosition(*world, site, ecs::playFramePoint(glm::vec2{4.0F, 4.0F}));
 				world->addComponent<Structure>(site, Structure{StructureKind::Foundation, foundation.id});
 				StructureBlueprint bp;
 				bp.phase = StructureBlueprint::BuildPhase::Clearing;
@@ -251,7 +252,7 @@ namespace ecs::test {
 
 			EntityID createColonist(glm::vec2 position, const std::vector<glm::vec2>& knownTrees) {
 				auto entity = world->createEntity();
-				ecs::setPosition(*world, entity, position);
+				ecs::setPosition(*world, entity, ecs::playFramePoint(position));
 				world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
 				world->addComponent<MovementTarget>(entity, MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 				world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
@@ -290,7 +291,7 @@ namespace ecs::test {
 						world->destroyEntity(taken);
 					}
 					pendingRemoval.clear();
-					for (auto [entity, task, pos] : world->view<Task, Position>()) {
+					for (auto [entity, task, location] : world->view<Task, Location>()) {
 						if (task.state == TaskState::Moving && entity != held) {
 							ecs::setPosition(*world, entity, task.targetPosition);
 							task.state = TaskState::Arrived;
@@ -490,7 +491,7 @@ namespace ecs::test {
 		placeAroundTheOrigin({});
 		const auto spawnTree = [&](glm::vec2 at, float radians, float scale) {
 			const EntityID tree = world->createEntity();
-			ecs::setPosition(*world, tree, at);
+			ecs::setPosition(*world, tree, ecs::playFramePoint(at));
 			Appearance appearance{kTree};
 			appearance.scale = scale;
 			world->addComponent<Appearance>(tree, std::move(appearance));
@@ -517,7 +518,7 @@ namespace ecs::test {
 		const glm::vec2 at{6.0F, 6.0F};
 		placeBareChunk(at);
 		const EntityID	bush = world->createEntity();
-		ecs::setPosition(*world, bush, at);
+		ecs::setPosition(*world, bush, ecs::playFramePoint(at));
 		world->addComponent<Appearance>(bush, Appearance{kBush});
 		auto colonist = createColonist({1.0F, 1.0F}, {});
 		remember(*world->getComponent<Memory>(colonist), at, kBush);
@@ -658,7 +659,7 @@ namespace ecs::test {
 		});
 		placeBareChunk({4.0F, 4.0F});
 		const EntityID pile = world->createEntity();
-		ecs::setPosition(*world, pile, glm::vec2{5.0F, 4.0F});
+		ecs::setPosition(*world, pile, ecs::playFramePoint(glm::vec2{5.0F, 4.0F}));
 		world->addComponent<Appearance>(pile, Appearance{"Berry", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 		makeLoosePile(*world, pile, assets::AssetRegistry::Get().getDefNameId("Berry"), {5.0F, 4.0F}, 7);
 		world->getComponent<StructureBlueprint>(site)->delivered = {{"Wood", 10}};
@@ -763,7 +764,7 @@ namespace ecs::test {
 
 		const auto pileAt = [&](glm::vec2 at) {
 			const EntityID pile = world->createEntity();
-			ecs::setPosition(*world, pile, at);
+			ecs::setPosition(*world, pile, ecs::playFramePoint(at));
 			world->addComponent<Appearance>(pile, Appearance{"Berry", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			makeLoosePile(*world, pile, assets::AssetRegistry::Get().getDefNameId("Berry"), at, 4);
 			return pile;
@@ -801,7 +802,7 @@ namespace ecs::test {
 		});
 		const auto packagedAt = [&](glm::vec2 at, std::optional<glm::vec2> target, bool carried) {
 			const EntityID item = world->createEntity();
-			ecs::setPosition(*world, item, at);
+			ecs::setPosition(*world, item, ecs::playFramePoint(at));
 			world->addComponent<Appearance>(item, Appearance{"Crate_ClearTest"});
 			world->addComponent<Packaged>(item, Packaged{target, carried});
 			return item;
@@ -815,7 +816,7 @@ namespace ecs::test {
 		const EntityID	fetched = packagedAt({3.0F, 1.0F}, awayTarget, false);
 		// A colonist on his way to fetch it, on the placing chain, who decides nothing else meanwhile (no decision trace).
 		const EntityID fetcher = world->createEntity();
-		ecs::setPosition(*world, fetcher, glm::vec2{30.0F, 30.0F});
+		ecs::setPosition(*world, fetcher, ecs::playFramePoint(glm::vec2{30.0F, 30.0F}));
 		world->addComponent<NeedsComponent>(fetcher, ecs::testing::shippedNeeds());
 		world->addComponent<Memory>(fetcher, Memory{});
 		world->addComponent<Inventory>(fetcher, Inventory::createForColonist());
@@ -840,7 +841,7 @@ namespace ecs::test {
 		world->getComponent<StructureBlueprint>(site)->delivered = {{"Wood", 10}};
 
 		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::UnderConstruction; }, 300)) << "packaged items do not hold the site";
-		const auto at = [&](EntityID item) { return world->getComponent<Position>(item)->value; };
+		const auto at = [&](EntityID item) { return ecs::playFrameMeters(world->getComponent<ecs::Location>(item)->point); };
 		EXPECT_FALSE(onRing(lShapedRing(), at(waiting))) << "at (" << at(waiting).x << ", " << at(waiting).y << ")";
 		EXPECT_FALSE(onRing(lShapedRing(), at(bound))) << "at (" << at(bound).x << ", " << at(bound).y << ")";
 		EXPECT_EQ(world->getComponent<Packaged>(bound)->targetPosition, awayTarget) << "its placement still stands";
@@ -865,7 +866,7 @@ namespace ecs::test {
 		containerDef.capabilities.storage = assets::StorageCapability{};
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(containerDef));
 		const EntityID container = world->createEntity();
-		ecs::setPosition(*world, container, from);
+		ecs::setPosition(*world, container, ecs::playFramePoint(from));
 		world->addComponent<Appearance>(container, Appearance{"StorageContainer_ClearTest"});
 		Inventory goods = Inventory::createForStorage();
 		goods.addItem("Berry", 3);
@@ -890,7 +891,7 @@ namespace ecs::test {
 		world->getComponent<StructureBlueprint>(site)->delivered = {{"Wood", 10}};
 
 		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::UnderConstruction; }, 300));
-		ASSERT_EQ(world->getComponent<Position>(container)->value, to);
+		ASSERT_EQ(ecs::playFrameMeters(world->getComponent<ecs::Location>(container)->point), to);
 		EXPECT_EQ(listedAt(), to);
 	}
 
@@ -1046,7 +1047,7 @@ namespace ecs::test {
 		const glm::vec2 containerAt{20.0F, 4.0F};
 		plantTrees({tree});
 		const EntityID container = world->createEntity();
-		ecs::setPosition(*world, container, containerAt);
+		ecs::setPosition(*world, container, ecs::playFramePoint(containerAt));
 		world->addComponent<Inventory>(container, Inventory::createForStorage());
 		StorageConfiguration config;
 		config.addRule(StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium});

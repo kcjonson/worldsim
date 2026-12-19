@@ -85,7 +85,7 @@ namespace ecs {
 
 		/// Entity ID of a packaged entity being carried (requires both hands)
 		/// This is separate from hand ItemStacks because packaged entities are
-		/// full ECS entities (with Position, components, etc.), not simple items.
+		/// full ECS entities (with Location, components, etc.), not simple items.
 		/// When set, leftHand/rightHand should show the entity's defName for UI display.
 		std::optional<uint64_t> carryingPackagedEntity;
 

@@ -64,7 +64,7 @@ namespace {
 
 		ecs::EntityID addEntity(glm::vec2 at, const char* defName) {
 			const ecs::EntityID entity = world.createEntity();
-			ecs::setPosition(world, entity, at);
+			ecs::setPosition(world, entity, ecs::playFramePoint(at));
 			world.addComponent<ecs::Rotation>(entity, ecs::Rotation{0.0F});
 			world.addComponent<ecs::Appearance>(entity, ecs::Appearance{defName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			return entity;
@@ -136,7 +136,7 @@ namespace {
 
 		ecs::EntityID add(const char* defName, glm::vec2 at, float radians) {
 			const ecs::EntityID entity = world.createEntity();
-			ecs::setPosition(world, entity, at);
+			ecs::setPosition(world, entity, ecs::playFramePoint(at));
 			world.addComponent<ecs::Rotation>(entity, ecs::Rotation{radians});
 			world.addComponent<ecs::Appearance>(entity, ecs::Appearance{defName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			return entity;
@@ -339,7 +339,7 @@ namespace {
 			ASSERT_NE(registry.getDefinition(kWalkerDefName), nullptr);
 
 			walker = world.createEntity();
-			ecs::setPosition(world, walker, glm::vec2{0.0F, 0.0F});
+			ecs::setPosition(world, walker, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
 			world.addComponent<ecs::Rotation>(walker, ecs::Rotation{0.0F});
 			world.addComponent<ecs::Appearance>(walker, ecs::Appearance{kWalkerDefName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			world.addComponent<ecs::AnimationState>(walker, ecs::AnimationState{});

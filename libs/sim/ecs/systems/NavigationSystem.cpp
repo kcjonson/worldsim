@@ -968,11 +968,12 @@ namespace ecs {
 		if (world == nullptr) {
 			return;
 		}
-		for (auto [entity, position, agent] : world->view<Position, AgentRadius>()) {
+		for (auto [entity, location, agent] : world->view<Location, AgentRadius>()) {
+			const glm::vec2 position = ecs::playFrameMeters(location.point);
 			(void)agent;
 			const float circumradius = static_cast<float>(gnav::limitCircumradius(radiusMm(meshingRange(entity)))) /
 									   static_cast<float>(geometry::kMillimetersPerMeter);
-			out.push_back({{position.value.x, position.value.y},
+			out.push_back({{position.x, position.y},
 						   circumradius + footprintReachMeters() + static_cast<float>(kLimitRetakeStepMm) / static_cast<float>(geometry::kMillimetersPerMeter)});
 		}
 	}
@@ -2126,8 +2127,9 @@ namespace ecs {
 			return !gnav::truthTraversable(t) && !isDetailTag(t.faceBlocker);
 		};
 
-		for (auto [entity, position, location, agent] : world->view<Position, Location, AgentRadius>()) {
-			const std::int32_t tri = detailMesh.locate(nav::toMm(position.value));
+		for (auto [entity, location, agent] : world->view<Location, AgentRadius>()) {
+			const glm::vec2	   standing = ecs::playFrameMeters(location.point);
+			const std::int32_t tri = detailMesh.locate(nav::toMm(standing));
 			if (tri < 0 || !isDetailTag(detailMesh.triangles()[static_cast<std::size_t>(tri)].faceBlocker)) {
 				continue;
 			}
@@ -2154,12 +2156,12 @@ namespace ecs {
 					heading = velocity->value;
 				}
 				const auto reachable = [&](glm::vec2 to) {
-					if (glm::dot(to - position.value, heading) < 0.0F) {
+					if (glm::dot(to - standing, heading) < 0.0F) {
 						return false;
 					}
-					const int steps = std::max(1, static_cast<int>(std::ceil(std::sqrt(dist2(position.value, to)) / step)));
+					const int steps = std::max(1, static_cast<int>(std::ceil(std::sqrt(dist2(standing, to)) / step)));
 					for (int i = 1; i <= steps; ++i) {
-						if (stopsTheWalk(position.value + (to - position.value) * (static_cast<float>(i) / static_cast<float>(steps)))) {
+						if (stopsTheWalk(standing + (to - standing) * (static_cast<float>(i) / static_cast<float>(steps)))) {
 							return false;
 						}
 					}
@@ -2171,9 +2173,9 @@ namespace ecs {
 				for (float r = step; r <= kMaxReach && !snapped; r += step) {
 					for (int k = 0; k < kSpokes && !snapped; ++k) {
 						const float		angle = 6.2831853F * static_cast<float>(k) / static_cast<float>(kSpokes);
-						const glm::vec2 spot  = position.value + r * glm::vec2{std::cos(angle), std::sin(angle)};
+						const glm::vec2 spot  = standing + r * glm::vec2{std::cos(angle), std::sin(angle)};
 						if (clearFor(spot, radius) && reachable(spot)) {
-							setPosition(*world, entity, spot);
+							setPosition(*world, entity, ecs::playFramePoint(spot));
 							snapped		   = true;
 						}
 					}
@@ -2185,11 +2187,11 @@ namespace ecs {
 			}
 			bool	  moved	  = false;
 			bool	  stopped = false;
-			glm::vec2 from	  = position.value;
+			glm::vec2 from	  = standing;
 			// Walked in the play frame the snap tests read, each waypoint placed by its offset from him.
 			const world::WorldPoint here = location.point;
 			for (std::size_t next = path->current; next < path->waypoints.size() && !moved && !stopped; ++next) {
-				const glm::vec2 to	   = position.value + world::offset(here, path->waypoints[next]);
+				const glm::vec2 to	   = standing + world::offset(here, path->waypoints[next]);
 				const float		length = std::sqrt(dist2(from, to));
 				const int		steps  = std::max(1, static_cast<int>(std::ceil(length / step)));
 				for (int i = 1; i <= steps && !moved && !stopped; ++i) {
@@ -2197,7 +2199,7 @@ namespace ecs {
 					if (stopsTheWalk(p)) {
 						stopped = true;
 					} else if (clearFor(p, radius)) {
-						setPosition(*world, entity, p);
+						setPosition(*world, entity, ecs::playFramePoint(p));
 						path->current  = next;
 						moved		   = true;
 					}

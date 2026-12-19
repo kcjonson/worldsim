@@ -14,7 +14,7 @@
 // pivot frame, put in the world by assets::InstanceTransform): a Rect is its four corners padded by
 // kPlacedObstaclePadMm in local space before scale, a Polygon its points as authored, convex or
 // concave. The push is the agent CENTER against that ring, at clearance 0; AgentRadius (0.3 m) is
-// used ONLY to identify agents (view<Position, AgentRadius>), never as the clearance, since a disc
+// used ONLY to identify agents (view<Location, AgentRadius>), never as the clearance, since a disc
 // push would overshoot the navmesh boundary the path keeps to and the two would fight.
 //
 // Runs at priority 270, after CollisionSystem (250) does agent-agent separation

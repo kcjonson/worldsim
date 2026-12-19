@@ -1,6 +1,6 @@
 #pragma once
 
-// The ECS entities that are placed obstacles: every entity with a Position and an Appearance whose
+// The ECS entities that are placed obstacles: every entity with a Location and an Appearance whose
 // def has a blocking collider at its age class (a parts def's collider rings, rotatable-placed-items.md
 // 11.1), movers (AgentRadius) and packaged things (Packaged) aside. Each is held as the
 // assets::PlacedEntity the placement executor would hold for it (def, position, rotation, scale, age

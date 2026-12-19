@@ -14,6 +14,7 @@
 #include "../ActionEntries.h"
 #include "../ChainEntries.h"
 #include "../ColonyMembership.h"
+#include "../EntityPosition.h"
 #include "../FoodServices.h"
 #include "../InventoryMass.h"
 #include "../WorkServices.h"

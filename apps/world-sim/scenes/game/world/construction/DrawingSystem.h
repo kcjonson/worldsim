@@ -1022,7 +1022,7 @@ namespace world_sim {
 		/// not a known opening type (the opening tool can't snap/commit then).
 		[[nodiscard]] const assets::OpeningTypeDef* activeOpeningType() const;
 
-		/// Spawn the ECS mirror entity for a single opening (Position at the centerline
+		/// Spawn the ECS mirror entity for a single opening (Location at the centerline
 		/// point at t, Structure{Opening, openingId}, StructureBlueprint with the type's
 		/// constant manifest/work, Inventory, StructureHealth). A `built` opening spawns
 		/// Complete (full work, delivered == required); otherwise AwaitingMaterials

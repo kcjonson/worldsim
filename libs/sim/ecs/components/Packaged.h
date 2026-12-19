@@ -37,7 +37,7 @@ struct Packaged {
 
 	/// True when a colonist is currently carrying this entity.
 	/// Used to hide the entity from world rendering while in transit.
-	/// The entity's Position stays at original location until placed.
+	/// The entity's Location stays at original location until placed.
 	bool beingCarried = false;
 
 	/// The turn it is installed at (ecs::Rotation's meaning, a whole number of turn quanta), set with targetPosition.

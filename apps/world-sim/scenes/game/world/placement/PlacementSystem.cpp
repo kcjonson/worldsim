@@ -731,7 +731,7 @@ namespace world_sim {
 		// Create ECS entity with components needed for rendering
 		auto entity = ecsWorld->createEntity();
 
-		ecs::setPosition(*ecsWorld, entity, glm::vec2{worldPos.x, worldPos.y});
+		ecs::setPosition(*ecsWorld, entity, ecs::playFramePoint(glm::vec2{worldPos.x, worldPos.y}));
 		ecsWorld->addComponent<ecs::Rotation>(entity, ecs::Rotation{assets::turnRadiansFromQuanta(turnQuanta)});
 		auto&		assetRegistry = assets::AssetRegistry::Get();
 		const auto* assetDef = assetRegistry.getDefinition(defName);

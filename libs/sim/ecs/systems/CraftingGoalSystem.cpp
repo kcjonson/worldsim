@@ -3,9 +3,11 @@
 #include "GoalSystemHelpers.h"
 #include "PlacedItemSystem.h"
 
+#include "../EntityPosition.h"
 #include "../GoalTaskRegistry.h"
 #include "../World.h"
 #include "../WorkingStation.h"
+#include "../components/Location.h"
 #include "../components/Memory.h"
 #include "../components/Transform.h"
 #include "../components/WorkQueue.h"
@@ -87,7 +89,8 @@ namespace ecs {
 
 		activeGoalCount = 0;
 
-		for (auto [entity, workQueue, position] : world->view<WorkQueue, Position>()) {
+		for (auto [entity, workQueue, location] : world->view<WorkQueue, Location>()) {
+			const glm::vec2 position = ecs::playFrameMeters(location.point);
 			if (!isWorkingStation(*world, entity)) {
 				continue;
 			}
@@ -122,7 +125,7 @@ namespace ecs {
 				craftGoal.type = GoalType::Craft;
 				craftGoal.owner = GoalOwner::CraftingGoalSystem;
 				craftGoal.destinationEntity = entity;
-				craftGoal.destinationPosition = position.value;
+				craftGoal.destinationPosition = position;
 				craftGoal.status = GoalStatus::Blocked;
 				craftGoal.recipeNameHash = recipeId;
 				craftId = goalRegistry.createGoal(std::move(craftGoal));

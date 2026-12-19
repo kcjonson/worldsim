@@ -279,7 +279,7 @@ namespace {
 		for (int index = 0; index < count; ++index) {
 			const glm::vec2		at{-20.0F + 4.0F * static_cast<float>(index), 20.0F};
 			const ecs::EntityID station = world.createEntity();
-			ecs::setPosition(world, station, at);
+			ecs::setPosition(world, station, ecs::playFramePoint(at));
 			world.addComponent<ecs::WorkQueue>(station).addJob(kSmallRecipe, 1);
 			ecs::Inventory store = ecs::Inventory::createForStorage();
 			if (index % 2 == 0) {
@@ -325,7 +325,7 @@ namespace {
 		for (int index = 0; index < count; ++index) {
 			const glm::vec2		at{-20.0F + 4.0F * static_cast<float>(index), -20.0F};
 			const ecs::EntityID container = world.createEntity();
-			ecs::setPosition(world, container, at);
+			ecs::setPosition(world, container, ecs::playFramePoint(at));
 			world.addComponent<ecs::Appearance>(container, ecs::Appearance{kStorageContainerDef, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			world.addComponent<ecs::Inventory>(container, ecs::Inventory::createForStorage());
 			world.addComponent<ecs::StorageConfiguration>(container, rules);
@@ -342,7 +342,7 @@ namespace {
 			for (int pile = 0; pile < kPilesPerItem; ++pile) {
 				const glm::vec2		at{-30.0F + 5.0F * static_cast<float>(item), 30.0F + 5.0F * static_cast<float>(pile)};
 				const ecs::EntityID entity = world.createEntity();
-				ecs::setPosition(world, entity, at);
+				ecs::setPosition(world, entity, ecs::playFramePoint(at));
 				ecs::makeLoosePile(world, entity, itemId, at, 5);
 				memory.rememberWorldEntity(ecs::playFramePoint(at), itemId, carryableMask);
 			}
@@ -370,7 +370,7 @@ namespace {
 		// A storage container stocking wood by cutting, toward a minimum far above what one cut lands.
 		const glm::vec2		containerAt{10.0F, 10.0F};
 		const ecs::EntityID container = world.createEntity();
-		ecs::setPosition(world, container, containerAt);
+		ecs::setPosition(world, container, ecs::playFramePoint(containerAt));
 		world.addComponent<ecs::Appearance>(container, ecs::Appearance{kStorageContainerDef, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 		world.addComponent<ecs::Inventory>(container, ecs::Inventory::createForStorage());
 		ecs::StorageConfiguration config;
@@ -388,7 +388,7 @@ namespace {
 		// A station whose queued job needs wood.
 		const glm::vec2		stationAt{-10.0F, 10.0F};
 		const ecs::EntityID station = world.createEntity();
-		ecs::setPosition(world, station, stationAt);
+		ecs::setPosition(world, station, ecs::playFramePoint(stationAt));
 		world.addComponent<ecs::WorkQueue>(station).addJob(kRecipe, 1);
 		world.addComponent<ecs::Inventory>(station, ecs::Inventory::createForStorage());
 		ecs::GoalTask craft;
@@ -402,7 +402,7 @@ namespace {
 		// A blueprint awaiting wood.
 		const glm::vec2		siteAt{0.0F, -12.0F};
 		const ecs::EntityID site = world.createEntity();
-		ecs::setPosition(world, site, siteAt);
+		ecs::setPosition(world, site, ecs::playFramePoint(siteAt));
 		ecs::StructureBlueprint blueprint;
 		blueprint.phase	   = ecs::StructureBlueprint::BuildPhase::AwaitingMaterials;
 		blueprint.required = {{kWoodDef, 400}};
@@ -553,7 +553,7 @@ namespace {
 			for (int c = 0; c < colonistCount; ++c) {
 				const glm::vec2		home{static_cast<float>(c) * 2.0F, 0.0F};
 				const ecs::EntityID e = world.createEntity();
-				ecs::setPosition(world, e, home);
+				ecs::setPosition(world, e, ecs::playFramePoint(home));
 				world.addComponent<ecs::Velocity>(e, ecs::Velocity{{0.0F, 0.0F}});
 				world.addComponent<ecs::MovementTarget>(e, ecs::MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 				world.addComponent<ecs::NeedsComponent>(e, ecs::testing::shippedNeeds());
@@ -577,7 +577,7 @@ namespace {
 			// One update deciding every colonist, its time in us; nullopt if one did not decide.
 			const auto decide = [&]() -> std::optional<double> {
 				for (std::size_t c = 0; c < colonists.size(); ++c) {
-					ecs::setPosition(world, colonists[c], homes[c]);
+					ecs::setPosition(world, colonists[c], ecs::playFramePoint(homes[c]));
 					ecs::requestDecision(*world.getComponent<ecs::Task>(colonists[c]));
 				}
 				const Clock::time_point start = Clock::now();

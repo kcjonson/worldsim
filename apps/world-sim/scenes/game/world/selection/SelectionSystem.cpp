@@ -369,9 +369,10 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 	float		  closestColonistDist = kSelectionRadius;
 	ecs::EntityID closestColonist = 0;
 
-	for (auto [entity, pos, member] : ecsWorld->view<ecs::Position, ecs::ColonyMember>()) {
-		float dx = pos.value.x - worldPos.x;
-		float dy = pos.value.y - worldPos.y;
+	for (auto [entity, location, member] : ecsWorld->view<ecs::Location, ecs::ColonyMember>()) {
+		const glm::vec2 standing = ecs::playFrameMeters(location.point);
+		float dx = standing.x - worldPos.x;
+		float dy = standing.y - worldPos.y;
 		float dist = std::sqrt(dx * dx + dy * dy);
 
 		if (dist >= closestColonistDist) {
@@ -381,7 +382,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		const auto* appearance = ecsWorld->getComponent<ecs::Appearance>(entity);
 		const bool	under = (appearance == nullptr)
 							 ? true
-							 : dynamicUnderClick(ecsWorld, entity, *appearance, pos.value, worldPos);
+							 : dynamicUnderClick(ecsWorld, entity, *appearance, standing, worldPos);
 		if (!under) {
 			continue;
 		}
@@ -417,34 +418,36 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 	// Priority 1.5: Check ECS stations, installed ones only (a station in its crate is picked as crated furniture
 	// below). Same centroid pre-cull then silhouette test as colonists.
 	SelectionPick station;
-	for (auto [entity, pos, appearance, workQueue] : ecsWorld->view<ecs::Position, ecs::Appearance, ecs::WorkQueue>()) {
+	for (auto [entity, location, appearance, workQueue] : ecsWorld->view<ecs::Location, ecs::Appearance, ecs::WorkQueue>()) {
+		const glm::vec2 meters = ecs::playFrameMeters(location.point);
 		if (!ecs::isWorkingStation(*ecsWorld, entity)) {
 			continue;
 		}
-		if (!selectableAt(entity, pos.value)) {
+		if (!selectableAt(entity, meters)) {
 			continue;
 		}
-		float dx = pos.value.x - worldPos.x;
-		float dy = pos.value.y - worldPos.y;
+		float dx = meters.x - worldPos.x;
+		float dy = meters.y - worldPos.y;
 		float dist = std::sqrt(dx * dx + dy * dy);
 
 		if (dist >= kSelectionRadius || !isPartsTemplate(dynamicRenderTemplate(ecsWorld, entity, appearance))) {
 			continue;
 		}
-		if (!dynamicUnderClick(ecsWorld, entity, appearance, pos.value, worldPos)) {
+		if (!dynamicUnderClick(ecsWorld, entity, appearance, meters, worldPos)) {
 			continue;
 		}
-		if (const SelectionPick pick = pickOf(entity, appearance, pos.value, dist, false); pick.beats(station)) {
+		if (const SelectionPick pick = pickOf(entity, appearance, meters, dist, false); pick.beats(station)) {
 			station = pick;
 		}
 	}
 
 	if (const ecs::EntityID closestStation = station.entity; closestStation != 0) {
-		auto* pos = ecsWorld->getComponent<ecs::Position>(closestStation);
+		auto* location = ecsWorld->getComponent<ecs::Location>(closestStation);
 		auto* appearance = ecsWorld->getComponent<ecs::Appearance>(closestStation);
-		if (pos != nullptr && appearance != nullptr) {
+		if (location != nullptr && appearance != nullptr) {
+			const glm::vec2 meters = ecs::playFrameMeters(location->point);
 			candidates.emplace_back(
-				CraftingStationSelection{closestStation, appearance->defName, cedar::Vec2{pos->value.x, pos->value.y}}
+				CraftingStationSelection{closestStation, appearance->defName, cedar::Vec2{meters.x, meters.y}}
 			);
 		}
 	}
@@ -456,9 +459,10 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 	// click within kPilePickSlop of its center also hits. Centroid pre-cull first, same as the other dynamic types.
 	SelectionPick furniture;
 	SelectionPick groundThing;
-	for (auto [entity, pos, appearance] : ecsWorld->view<ecs::Position, ecs::Appearance>()) {
-		float dx = pos.value.x - worldPos.x;
-		float dy = pos.value.y - worldPos.y;
+	for (auto [entity, location, appearance] : ecsWorld->view<ecs::Location, ecs::Appearance>()) {
+		const glm::vec2 meters = ecs::playFrameMeters(location.point);
+		float dx = meters.x - worldPos.x;
+		float dy = meters.y - worldPos.y;
 		float dist = std::sqrt(dx * dx + dy * dy);
 
 		if (dist >= kSelectionRadius) {
@@ -474,7 +478,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		if (packaging != nullptr && packaging->beingCarried) {
 			continue;
 		}
-		if (!selectableAt(entity, pos.value)) {
+		if (!selectableAt(entity, meters)) {
 			continue;
 		}
 		if (!isPartsTemplate(dynamicRenderTemplate(ecsWorld, entity, appearance))) {
@@ -487,33 +491,34 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 			if (def == nullptr || !def->capabilities.hasAny()) {
 				continue;
 			}
-			if (dist >= kPilePickSlop && !dynamicUnderClick(ecsWorld, entity, appearance, pos.value, worldPos)) {
+			if (dist >= kPilePickSlop && !dynamicUnderClick(ecsWorld, entity, appearance, meters, worldPos)) {
 				continue;
 			}
-			if (const SelectionPick pick = pickOf(entity, appearance, pos.value, dist, false); pick.beats(groundThing)) {
+			if (const SelectionPick pick = pickOf(entity, appearance, meters, dist, false); pick.beats(groundThing)) {
 				groundThing = pick;
 			}
 			continue;
 		}
 		const bool packaged = packaging != nullptr;
 		const bool under = packaged
-							 ? packagedUnderClick(appearance, pos.value, worldPos, kSelectionRadius)
-							 : dynamicUnderClick(ecsWorld, entity, appearance, pos.value, worldPos);
+							 ? packagedUnderClick(appearance, meters, worldPos, kSelectionRadius)
+							 : dynamicUnderClick(ecsWorld, entity, appearance, meters, worldPos);
 		if (!under) {
 			continue;
 		}
-		if (const SelectionPick pick = pickOf(entity, appearance, pos.value, dist, packaged); pick.beats(furniture)) {
+		if (const SelectionPick pick = pickOf(entity, appearance, meters, dist, packaged); pick.beats(furniture)) {
 			furniture = pick;
 		}
 	}
 
 	if (const ecs::EntityID closestStorage = furniture.entity; closestStorage != 0) {
-		auto* pos = ecsWorld->getComponent<ecs::Position>(closestStorage);
+		auto* location = ecsWorld->getComponent<ecs::Location>(closestStorage);
 		auto* appearance = ecsWorld->getComponent<ecs::Appearance>(closestStorage);
-		if (pos != nullptr && appearance != nullptr) {
+		if (location != nullptr && appearance != nullptr) {
 			bool isPackaged = ecsWorld->getComponent<ecs::Packaged>(closestStorage) != nullptr;
+			const glm::vec2 meters = ecs::playFrameMeters(location->point);
 			candidates.emplace_back(
-				FurnitureSelection{closestStorage, appearance->defName, cedar::Vec2{pos->value.x, pos->value.y}, isPackaged}
+				FurnitureSelection{closestStorage, appearance->defName, cedar::Vec2{meters.x, meters.y}, isPackaged}
 			);
 		}
 	}
@@ -528,12 +533,13 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 	float		  closestSlopDist = kPilePickSlop;
 	ecs::EntityID closestSlop = 0;
 
-	for (auto [entity, pos, appearance, stack] : ecsWorld->view<ecs::Position, ecs::Appearance, ecs::ResourceStack>()) {
-		if (!selectableAt(entity, pos.value)) {
+	for (auto [entity, location, appearance, stack] : ecsWorld->view<ecs::Location, ecs::Appearance, ecs::ResourceStack>()) {
+		const glm::vec2 meters = ecs::playFrameMeters(location.point);
+		if (!selectableAt(entity, meters)) {
 			continue;
 		}
-		const float dx = pos.value.x - worldPos.x;
-		const float dy = pos.value.y - worldPos.y;
+		const float dx = meters.x - worldPos.x;
+		const float dy = meters.y - worldPos.y;
 		const float dist = std::sqrt(dx * dx + dy * dy);
 		if (dist < closestSlopDist) {
 			closestSlopDist = dist;
@@ -542,7 +548,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		if (dist >= closestHitDist) {
 			continue;
 		}
-		const worldview::PileLayout pile = pileLayoutFor(appearance, stack.quantity, pos.value);
+		const worldview::PileLayout pile = pileLayoutFor(appearance, stack.quantity, meters);
 		bool						under = false;
 		for (std::size_t i = 0; i < pile.count && !under; ++i) {
 			under = placedUnderClick(pile.sprites[i], worldPos, kPilePickSlop);
@@ -554,22 +560,24 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 	}
 
 	if (const ecs::EntityID closestPile = closestHit != 0 ? closestHit : closestSlop; closestPile != 0) {
-		auto* pos = ecsWorld->getComponent<ecs::Position>(closestPile);
+		auto* location = ecsWorld->getComponent<ecs::Location>(closestPile);
 		auto* appearance = ecsWorld->getComponent<ecs::Appearance>(closestPile);
-		if (pos != nullptr && appearance != nullptr) {
+		if (location != nullptr && appearance != nullptr) {
+			const glm::vec2 meters = ecs::playFrameMeters(location->point);
 			candidates.emplace_back(
-				ResourcePileSelection{closestPile, appearance->defName, cedar::Vec2{pos->value.x, pos->value.y}}
+				ResourcePileSelection{closestPile, appearance->defName, cedar::Vec2{meters.x, meters.y}}
 			);
 		}
 	}
 
 	// Priority 1.9: the loose ground thing the furniture loop picked.
 	if (const ecs::EntityID closestGround = groundThing.entity; closestGround != 0) {
-		const auto* pos = ecsWorld->getComponent<ecs::Position>(closestGround);
+		const auto* location = ecsWorld->getComponent<ecs::Location>(closestGround);
 		const auto* appearance = ecsWorld->getComponent<ecs::Appearance>(closestGround);
-		if (pos != nullptr && appearance != nullptr) {
+		if (location != nullptr && appearance != nullptr) {
+			const glm::vec2 meters = ecs::playFrameMeters(location->point);
 			candidates.emplace_back(
-				GroundThingSelection{closestGround, appearance->defName, cedar::Vec2{pos->value.x, pos->value.y}}
+				GroundThingSelection{closestGround, appearance->defName, cedar::Vec2{meters.x, meters.y}}
 			);
 		}
 	}

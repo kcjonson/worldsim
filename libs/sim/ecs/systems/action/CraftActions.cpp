@@ -1,6 +1,7 @@
 #include "../ActionSystem.h"
 #include "../TimeSystem.h"
 
+#include "../../EntityPosition.h"
 #include "../../InventoryMass.h"
 #include "../../StoreOrDrop.h"
 #include "../../World.h"

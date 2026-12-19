@@ -7,7 +7,7 @@
 // on it): ground and water, built walls and doors, and placed obstacles. Routes,
 // connectivity (connected), and every position check (validity, buildability, stand points, the
 // landing) read it.
-// Ground is the union of mesh limits, and the mesh ends at its edge. A mover (Position +
+// Ground is the union of mesh limits, and the mesh ends at its edge. A mover (Location +
 // AgentRadius) takes a limit, a polygon round where it stands holding the disc of its range R (its
 // sight distance plus kSightBufferMeters), when it first appears, when it has moved
 // kLimitRetakeStepMm from where it last took one, or when its R changes; a limit the meshed ground
@@ -162,7 +162,7 @@ class NavigationSystem : public ISystem {
 	// loaded defs (nav::placedObstacleReachMeters). A limit's obstacles are found by position in its
 	// box grown by this, so none is missed.
 	[[nodiscard]] static float footprintReachMeters();
-	// Append the anchors: every mover (Position + AgentRadius) with the reach of its limit's
+	// Append the anchors: every mover (Location + AgentRadius) with the reach of its limit's
 	// obstacle query (the limit's circumradius for its range R, its sight distance -- Memory::sightRadius,
 	// kDefaultSightRadius without Memory -- plus kSightBufferMeters, and footprintReachMeters()), and
 	// kLimitRetakeStepMm, since his newest limit was taken up to that far from where he stands. The
@@ -707,7 +707,7 @@ class NavigationSystem : public ISystem {
 	// Drops the requests whose answers have waited kUntakenAnswerTicks untaken.
 	void dropUntakenAnswers();
 	void countOutstandingRoutes();
-	// Every mover (Position + AgentRadius) standing on a placed obstacle in the mesh moves forward
+	// Every mover (Location + AgentRadius) standing on a placed obstacle in the mesh moves forward
 	// along its route to the first point walkable in truth, never past a wall or water on the way;
 	// with none, it stays, its route goes stale, and the snap holds it (snapHolds), so collision
 	// leaves it be and the next route starts where it stands. Without a route, or with one still stale

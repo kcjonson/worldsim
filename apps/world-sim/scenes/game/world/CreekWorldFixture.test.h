@@ -67,7 +67,7 @@ namespace world_sim::testing {
 		navigation.setChunkManager(chunks);
 		navigation.setPlacementData(&placement.executor, &placement.processed);
 		const ecs::EntityID mesher = world.createEntity();
-		ecs::setPosition(world, mesher, glm::vec2{0.0F, 0.0F});
+		ecs::setPosition(world, mesher, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
 		world.addComponent<ecs::AgentRadius>(mesher, ecs::AgentRadius{});
 		ecs::Memory memory;
 		memory.sightRadius = 100.0F;

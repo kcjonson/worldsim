@@ -56,7 +56,7 @@ class CraftingGoalSystemTest : public ::testing::Test {
 	/// Create a crafting station with a job queued
 	EntityID createCraftingStation(glm::vec2 pos, const std::string& recipe, uint32_t quantity = 1) {
 		auto entity = world->createEntity();
-		ecs::setPosition(*world, entity, pos);
+		ecs::setPosition(*world, entity, ecs::playFramePoint(pos));
 		auto& queue = world->addComponent<WorkQueue>(entity);
 		if (!recipe.empty()) {
 			queue.addJob(recipe, quantity);
@@ -230,7 +230,7 @@ class MultiSystemGoalTest : public ::testing::Test {
 
 	EntityID createCraftingStation(glm::vec2 pos, const std::string& recipe) {
 		auto entity = world->createEntity();
-		ecs::setPosition(*world, entity, pos);
+		ecs::setPosition(*world, entity, ecs::playFramePoint(pos));
 		auto& queue = world->addComponent<WorkQueue>(entity);
 		if (!recipe.empty()) {
 			queue.addJob(recipe, 1);
@@ -240,7 +240,7 @@ class MultiSystemGoalTest : public ::testing::Test {
 
 	EntityID createStorage(glm::vec2 pos) {
 		auto entity = world->createEntity();
-		ecs::setPosition(*world, entity, pos);
+		ecs::setPosition(*world, entity, ecs::playFramePoint(pos));
 		world->addComponent<Inventory>(entity);
 		auto& config = world->addComponent<StorageConfiguration>(entity);
 		// Accept all raw materials
@@ -367,7 +367,7 @@ TEST_F(MultiSystemGoalTest, MultiUnitCraftReprovisionsBetweenUnitsAndCompletesAl
 
 	// Station with a 3-unit job. createCraftingStation hardcodes quantity=1, so queue the job here.
 	auto  station = world->createEntity();
-	ecs::setPosition(*world, station, glm::vec2{0.0F, 0.0F});
+	ecs::setPosition(*world, station, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
 	auto& queue = world->addComponent<WorkQueue>(station);
 	queue.addJob("MultiUnitRecipe", 3);
 	auto& store = world->addComponent<Inventory>(station, Inventory::createForStorage());
@@ -822,7 +822,7 @@ namespace {
 	EntityID createStorageWithMin(World& world, glm::vec2 pos, const std::string& defName,
 								  assets::ItemCategory category, uint32_t minAmount) {
 		auto entity = world.createEntity();
-		ecs::setPosition(world, entity, pos);
+		ecs::setPosition(world, entity, ecs::playFramePoint(pos));
 		world.addComponent<Inventory>(entity, Inventory::createForStorage());
 		auto& config = world.addComponent<StorageConfiguration>(entity);
 		config.addRule(StorageRule{
@@ -886,7 +886,7 @@ TEST_F(MultiSystemGoalTest, WildcardRuleDoesNotDriveHarvest) {
 	giveColonistKnownTree(*world, {5.0F, 5.0F});
 
 	auto  storage = world->createEntity();
-	ecs::setPosition(*world, storage, glm::vec2{0.0F, 0.0F});
+	ecs::setPosition(*world, storage, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
 	world->addComponent<Inventory>(storage, Inventory::createForStorage());
 	auto& config = world->addComponent<StorageConfiguration>(storage);
 	config.addRule(StorageRule{
@@ -950,7 +950,7 @@ TEST_F(MultiSystemGoalTest, StockingHarvestRetiresWhenStorageContainerReachesMin
 TEST_F(MultiSystemGoalTest, AFullStorageContainerKeepsItsUmbrella) {
 	auto& registry = GoalTaskRegistry::Get();
 	auto  container = world->createEntity();
-	ecs::setPosition(*world, container, glm::vec2{0.0F, 0.0F});
+	ecs::setPosition(*world, container, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
 	auto store = Inventory::createForStorage();
 	store.maxCapacity = 1;
 	world->addComponent<Inventory>(container, std::move(store));

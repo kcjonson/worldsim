@@ -15,6 +15,7 @@
 #include <ecs/World.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/components/Colonist.h>
+#include <ecs/components/Location.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/NavigationSystem.h>
@@ -81,7 +82,7 @@ namespace {
 
 		ecs::EntityID addColonist(glm::vec2 at) {
 			const ecs::EntityID colonist = world.createEntity();
-			ecs::setPosition(world, colonist, at);
+			ecs::setPosition(world, colonist, ecs::playFramePoint(at));
 			world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Test"});
 			ecs::joinColony(world, colonist);
 			world.addComponent<ecs::Memory>(colonist, ecs::Memory{});
@@ -90,10 +91,10 @@ namespace {
 		}
 
 		void walk(ecs::EntityID colonist, glm::vec2 to, float stepMeters) {
-			const glm::vec2 from = world.getComponent<ecs::Position>(colonist)->value;
+			const glm::vec2 from = ecs::playFrameMeters(world.getComponent<ecs::Location>(colonist)->point);
 			const int		steps = static_cast<int>(std::ceil(glm::length(to - from) / stepMeters));
 			for (int step = 1; step <= steps; ++step) {
-				ecs::setPosition(world, colonist, from + (to - from) * (static_cast<float>(step) / static_cast<float>(steps)));
+				ecs::setPosition(world, colonist, ecs::playFramePoint(from + (to - from) * (static_cast<float>(step) / static_cast<float>(steps))));
 				world.update(0.016F);
 			}
 		}
@@ -361,7 +362,7 @@ TEST_F(VisibilityCoverTest, AStepUploadsTheNearRingAlone) {
 	}
 	ASSERT_EQ(cover->colonists().size(), 1U);
 	ASSERT_GT(cover->colonists()[0].shadows->rings()[0].pieces.size(), 0U);
-	ecs::setPosition(world, colonist, world.getComponent<ecs::Position>(colonist)->value + glm::vec2{0.15F, 0.0F});
+	ecs::setPosition(world, colonist, ecs::playFramePoint(ecs::playFrameMeters(world.getComponent<ecs::Location>(colonist)->point) + glm::vec2{0.15F, 0.0F}));
 	world.update(0.016F);
 	frame();
 	EXPECT_EQ(cover->counts().softRingsBuilt, 1U);
@@ -398,7 +399,7 @@ TEST_F(VisibilityCoverTest, ThePendingCutRedoneWhereItChangedIsTheWholeCut) {
 	camera.setPosition({150.0F, 0.0F});
 	const auto stepAll = [&](glm::vec2 step) {
 		for (const ecs::EntityID colonist : colonists) {
-			ecs::setPosition(world, colonist, world.getComponent<ecs::Position>(colonist)->value + (step));
+			ecs::setPosition(world, colonist, ecs::playFramePoint(ecs::playFrameMeters(world.getComponent<ecs::Location>(colonist)->point) + (step)));
 		}
 		world.update(1.0F / 60.0F);
 		frame();
@@ -438,7 +439,7 @@ TEST_F(VisibilityCoverTest, AnEasedRimInForestReDuesOnlyWhatItCrosses) {
 	int farBuilds = 0;
 	int rimMoves  = 0;
 	for (int step = 0; step < 120; ++step) {
-		ecs::setPosition(world, colonist, world.getComponent<ecs::Position>(colonist)->value + glm::vec2{2.0F / 60.0F, 0.0F});
+		ecs::setPosition(world, colonist, ecs::playFramePoint(ecs::playFrameMeters(world.getComponent<ecs::Location>(colonist)->point) + glm::vec2{2.0F / 60.0F, 0.0F}));
 		world.update(1.0F / 60.0F);
 		frame();
 		ASSERT_EQ(cover->colonists().size(), 1U);
@@ -512,18 +513,18 @@ TEST_F(VisibilityCoverTest, FiftyWalkingKeepToTheBudgetAndEveryOneIsBuilt) {
 	std::size_t					 backlogFrames = 0;
 	for (int step = 0; step < kFrames; ++step) {
 		for (const ecs::EntityID walker : walkers) {
-			ecs::setPosition(world, walker, world.getComponent<ecs::Position>(walker)->value + glm::vec2{2.0F / 60.0F, 0.0F});
+			ecs::setPosition(world, walker, ecs::playFramePoint(ecs::playFrameMeters(world.getComponent<ecs::Location>(walker)->point) + glm::vec2{2.0F / 60.0F, 0.0F}));
 		}
 		if (step < kStopFrame) {
-			ecs::setPosition(world, stopper, world.getComponent<ecs::Position>(stopper)->value + glm::vec2{2.0F / 60.0F, 0.0F});
+			ecs::setPosition(world, stopper, ecs::playFramePoint(ecs::playFrameMeters(world.getComponent<ecs::Location>(stopper)->point) + glm::vec2{2.0F / 60.0F, 0.0F}));
 		}
 		world.update(1.0F / 60.0F);
 		frame();
 		const VisibilityCoverRenderer::Counts& counts = cover->counts();
 		ASSERT_EQ(counts.colonists, 51U);
 		if (step > kStopFrame && stoppedBuiltFrame < 0) {
-			const glm::dvec2 standing{static_cast<double>(nav::toMm(world.getComponent<ecs::Position>(stopper)->value).x),
-									  static_cast<double>(nav::toMm(world.getComponent<ecs::Position>(stopper)->value).y)};
+			const glm::dvec2 standing{static_cast<double>(nav::toMm(ecs::playFrameMeters(world.getComponent<ecs::Location>(stopper)->point)).x),
+									  static_cast<double>(nav::toMm(ecs::playFrameMeters(world.getComponent<ecs::Location>(stopper)->point)).y)};
 			for (const VisibilityCoverRenderer::ColonistCover& colonist : cover->colonists()) {
 				if (colonist.colonist == stopper &&
 					std::ranges::all_of(colonist.shadows->rings(), [&](const worldview::DrawnShadows::Ring& ring) { return ring.builtFrom == standing; })) {
