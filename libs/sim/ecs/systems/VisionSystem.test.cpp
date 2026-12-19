@@ -190,7 +190,7 @@ namespace {
 			result.coord = coord;
 			PlacedEntity placed;
 			placed.defName = kTargetDefName;
-			placed.position = at;
+			placed.point = playFramePoint(at);
 			result.spatialIndex.insert(placed);
 		}
 		for (auto& [coord, result] : byChunk) {
@@ -346,7 +346,7 @@ TEST_F(VisionSystemTest, IndoorSightEndsAtTheSightPolygon) {
 		tick(vision);
 		EXPECT_EQ(vision.polygonBuildCount(), 1u);
 		const glm::vec2 targetPos = observerPos + heading * distance;
-		EXPECT_NE(geometry::pointInPolygon(nav::toMm(targetPos), *vision.sightShape(observer)->polygon), geometry::PointInPolygon::Outside)
+		EXPECT_NE(geometry::pointInPolygon(nav::sheetMillimeters(ecs::playFramePoint(targetPos)), *vision.sightShape(observer)->polygon), geometry::PointInPolygon::Outside)
 			<< "the polygon reaches past sight";
 		ecs::setPosition(world, observer, ecs::playFramePoint(standAfter));
 		spawnTarget(world, targetPos);
@@ -688,7 +688,7 @@ TEST_F(VisionSystemTest, PlainObserverTakesThePolygonOnThePassAWallComesIntoReac
 			}
 		}
 		int expected = 0;
-		while (nav::toMm({0.1F * static_cast<float>(expected), 0.0F}).x + reachMm < faceMm) {
+		while (nav::sheetMillimeters(ecs::playFramePoint(glm::vec2{0.1F * static_cast<float>(expected), 0.0F})).x + reachMm < faceMm) {
 			++expected;
 		}
 		EXPECT_EQ(firstPolygon, expected) << (halfLengthMm == 250 ? "the stub" : "the wall");
@@ -1082,7 +1082,7 @@ TEST_F(VisionSystemTest, RemovedEntityInViewIsForgotten) {
 
 	// Destructive removal: gone from the index.
 	const ChunkCoordinate coord = world::worldToChunk({targetPos.x, targetPos.y});
-	ASSERT_TRUE(executor.removeEntity(coord, targetPos, kTargetDefName));
+	ASSERT_TRUE(executor.removeEntity(coord, playFramePoint(targetPos), kTargetDefName));
 
 	tick(sys);
 	EXPECT_FALSE(remembers(world, observer, targetPos)) << "seeing the empty spot must forget the stale entry";
@@ -1109,8 +1109,8 @@ TEST_F(VisionSystemTest, PresentEntityInViewIsKept) {
 	ASSERT_TRUE(remembers(world, observer, targetPos));
 
 	// Put it on cooldown: still in the index, just not harvestable -> must be kept.
-	executor.startRegrowth(targetPos, reg.getDefNameId(kTargetDefName), 0.0, 30.0);
-	ASSERT_TRUE(executor.regrowthReadyAt(targetPos, reg.getDefNameId(kTargetDefName), 0.0).has_value());
+	executor.startRegrowth(playFramePoint(targetPos), reg.getDefNameId(kTargetDefName), 0.0, 30.0);
+	ASSERT_TRUE(executor.regrowthReadyAt(playFramePoint(targetPos), reg.getDefNameId(kTargetDefName), 0.0).has_value());
 
 	tick(sys);
 	EXPECT_TRUE(remembers(world, observer, targetPos)) << "a cooldowned (still-indexed) entity must not be forgotten";
@@ -1151,7 +1151,7 @@ TEST_F(VisionSystemTest, RemovedButOccludedEntityIsKept) {
 
 	// Remove it from the world. The observer still can't SEE the spot (wall).
 	const ChunkCoordinate coord = world::worldToChunk({targetPos.x, targetPos.y});
-	ASSERT_TRUE(executor.removeEntity(coord, targetPos, kTargetDefName));
+	ASSERT_TRUE(executor.removeEntity(coord, playFramePoint(targetPos), kTargetDefName));
 
 	tick(sys);
 	EXPECT_TRUE(remembers(world, observer, targetPos)) << "can't see behind the wall -> must not forget";
@@ -1181,7 +1181,7 @@ TEST_F(VisionSystemTest, RemovedButOutOfRadiusEntityIsKept) {
 	ASSERT_TRUE(remembers(world, observer, targetPos));
 
 	const ChunkCoordinate coord = world::worldToChunk({targetPos.x, targetPos.y});
-	ASSERT_TRUE(executor.removeEntity(coord, targetPos, kTargetDefName));
+	ASSERT_TRUE(executor.removeEntity(coord, playFramePoint(targetPos), kTargetDefName));
 
 	tick(sys);
 	EXPECT_TRUE(remembers(world, observer, targetPos)) << "out of sight radius -> must not forget";
@@ -1368,7 +1368,7 @@ TEST_F(VisionSystemTest, LandingCrewKnowsTheLandingArea) {
 	spawnTarget(world, nearEcs);
 	spawnTarget(world, farEcs);
 
-	ASSERT_TRUE(executor.removeEntity(world::worldToChunk({cleared.x, cleared.y}), cleared, kTargetDefName));
+	ASSERT_TRUE(executor.removeEntity(world::worldToChunk({cleared.x, cleared.y}), playFramePoint(cleared), kTargetDefName));
 	const EntityID member = spawnObserver(world, drop + glm::vec2{0.5F, 0.0F});
 	sys.rememberArea(member, ecs::playFramePoint(drop), NavigationSystem::kLandingSightMeters);
 

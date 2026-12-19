@@ -16,7 +16,7 @@
 
 namespace ecs {
 
-	std::optional<double> worldSourceRegrowingUntil(assets::PlacementExecutor& placement, uint32_t defNameId, glm::vec2 at, double now) {
+	std::optional<double> worldSourceRegrowingUntil(assets::PlacementExecutor& placement, uint32_t defNameId, world::WorldPoint at, double now) {
 		return placement.regrowthReadyAt(at, defNameId, now);
 	}
 
@@ -39,13 +39,13 @@ namespace ecs {
 		World&					   world,
 		std::vector<EntityID>&	   pendingRemoval,
 		const std::string&		   defName,
-		glm::vec2				   at,
+		world::WorldPoint		   at,
 		ActionSystem::SourceTake   take,
 		float					   regrowthSeconds
 	) {
 		using State = ActionSystem::SourceState;
 		using Take = ActionSystem::SourceTake;
-		const auto	coord = playFramePoint(at).chunk();
+		const auto	coord = at.chunk();
 		const auto* index = placement.getChunkIndex(coord);
 		const bool	placed = index != nullptr && index->contains(at, defName);
 
@@ -53,13 +53,12 @@ namespace ecs {
 		if (!placed) {
 			constexpr float kSpawnedMatchEps = 0.25F;
 			for (auto [entity, location, appearance] : world.view<Location, Appearance>()) {
-				const glm::vec2 position = ecs::playFrameMeters(location.point);
 				// A loose pile is found only through LoosePileIndex: one missing from it is gone, and
 				// taking a neighbouring pile here would remove it whole for one pickup's pay.
 				if (world.getComponent<ResourceStack>(entity) != nullptr) {
 					continue;
 				}
-				const glm::vec2 d = position - at;
+				const glm::vec2 d = world::offset(at, location.point);
 				if (appearance.defName == defName && d.x * d.x + d.y * d.y <= kSpawnedMatchEps * kSpawnedMatchEps &&
 					std::ranges::find(pendingRemoval, entity) == pendingRemoval.end()) {
 					spawned = entity;

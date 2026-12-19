@@ -788,7 +788,7 @@ namespace world_sim {
 				std::mt19937   rng(seed);
 				std::uniform_int_distribution<uint32_t> dist(harv.totalResourceMin, harv.totalResourceMax);
 				const uint32_t initialCount = dist(rng);
-				placementExecutor->initResourceCount({worldPos.x, worldPos.y}, defName, initialCount);
+				placementExecutor->initResourceCount(ecs::playFramePoint(glm::vec2{worldPos.x, worldPos.y}), defName, initialCount);
 			}
 		}
 

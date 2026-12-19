@@ -80,7 +80,7 @@ namespace {
 				const assets::ItemLayout* layout = registry.stripLayout(box, assets::turnQuantaFromDegrees(degrees[i]));
 				const glm::vec2			  position{static_cast<float>(i) * 3.0F, 0.0F};
 				for (uint32_t strip = 0; strip < layout->layout.strips.size(); ++strip) {
-					assets::PlacedEntity record;
+					assets::EntitySprite record;
 					record.templateId = box;
 					record.position = position;
 					record.anchorY = position.y + layout->layout.strips[strip].anchorLocalY;
@@ -95,7 +95,7 @@ namespace {
 		// One frame over the records with the camera at `zoom` over the row.
 		worldview::RenderStats frame(float zoom) {
 			uprights.clear();
-			for (const assets::PlacedEntity& record : records) {
+			for (const assets::EntitySprite& record : records) {
 				uprights.push_back(assets::uprightOf(record));
 			}
 			std::vector<assets::DepthSortItem> items;
@@ -130,7 +130,7 @@ namespace {
 		uint32_t							   box = 0;
 		std::unique_ptr<worldview::InstancedEntityRenderer> renderer;
 		worldview::WallViews				   walls; // none built: the stream here holds no wall
-		std::vector<assets::PlacedEntity>	   records;
+		std::vector<assets::EntitySprite>	   records;
 		std::vector<assets::Upright>		   uprights;
 	};
 
@@ -454,7 +454,7 @@ TEST_F(ItemFirstFrameTest, AConfigChangeThatRefusesAViewAndItsTemplateDrawsNothi
 	const SinkReset sinkReset;
 	renderer = std::make_unique<worldview::InstancedEntityRenderer>();
 	placeBoxes({0.0});
-	assets::PlacedEntity crate;
+	assets::EntitySprite crate;
 	crate.templateId = box;
 	crate.position = {20.0F, 0.0F};
 	crate.anchorY = 0.0F;
@@ -609,7 +609,7 @@ TEST_F(WallStreamTest, WallsPartlyInViewNumberOnlyTheirStripsInTheStream) {
 			const assets::ItemLayout* layout = registry.stripLayout(box, assets::turnQuantaFromDegrees(gap < 0.0F ? 0.0 : 35.0));
 			const glm::vec2			  position = overTheWalls(row) + glm::vec2{gap, 0.0F};
 			for (uint32_t strip = 0; strip < layout->layout.strips.size(); ++strip) {
-				assets::PlacedEntity record;
+				assets::EntitySprite record;
 				record.templateId = box;
 				record.position = position;
 				record.anchorY = position.y + layout->layout.strips[strip].anchorLocalY;

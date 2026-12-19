@@ -144,7 +144,7 @@ namespace {
 
 std::optional<glm::vec2> landOutside(const geometry::Vec2d& boundaryMm, const geometry::Vec2d& outward, const geometry::Ring& outlineMm) {
 	const auto roundsOutside = [&](glm::vec2 landing) {
-		return geometry::pointInPolygon(nav::toMm(landing), outlineMm) == geometry::PointInPolygon::Outside;
+		return geometry::pointInPolygon(nav::sheetMillimeters(ecs::playFramePoint(landing)), outlineMm) == geometry::PointInPolygon::Outside;
 	};
 
 	// Never finer than the float spacing at the position, which far from the origin is coarser than a mm.
@@ -178,7 +178,7 @@ std::optional<glm::vec2> landOutside(const geometry::Vec2d& boundaryMm, const ge
 }
 
 std::optional<glm::vec2> resolveCenterAgainstOutline(glm::vec2 center, const geometry::Ring& outlineMm) {
-	if (outlineMm.size() < 3 || geometry::pointInPolygon(nav::toMm(center), outlineMm) != geometry::PointInPolygon::Inside) {
+	if (outlineMm.size() < 3 || geometry::pointInPolygon(nav::sheetMillimeters(ecs::playFramePoint(center)), outlineMm) != geometry::PointInPolygon::Inside) {
 		return std::nullopt;
 	}
 	const geometry::Vec2d centerMm{static_cast<double>(center.x) * kMillimetersPerMeter, static_cast<double>(center.y) * kMillimetersPerMeter};
@@ -217,7 +217,7 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 	// Nav cuts rings in play-frame millimetres until it holds points (world-coordinates.md 13, step 11): an
 	// entity's point is read into the frame at the agent, and the ring is moved into it by the anchor's whole
 	// millimetres, so the push is against that very ring wherever it is.
-	const auto framePosition = [](const world::Frame& frame, const assets::PlacedEntity& placed) { return frame.meters(placed.point()); };
+	const auto framePosition = [](const world::Frame& frame, const assets::PlacedEntity& placed) { return frame.meters(placed.point); };
 
 	// This collider's own reach, not the largest any def has: most of what the query finds is trees
 	// whose trunk is nowhere near the agent. The slack covers the mm rounding of the ring and of the
@@ -291,7 +291,7 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 			}
 
 			// Deterministic ordering: resolve in a fixed (position x, then y in the frame, then def, then
-			// entity) order so the accumulated push-out is independent of queryRect/chunk layout.
+			// entity) order so the accumulated push-out is independent of the placed index's cell and chunk layout.
 			std::sort(obstacles.begin(), obstacles.end(), [](const Obstacle& left, const Obstacle& right) {
 				if (left.position.x != right.position.x) {
 					return left.position.x < right.position.x;

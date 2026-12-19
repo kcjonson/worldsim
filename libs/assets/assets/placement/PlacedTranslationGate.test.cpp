@@ -69,7 +69,7 @@ namespace assets {
 		void record(Trace& trace, world::WorldPoint origin, const std::vector<PlacementExecutor::PlacedHit>& hits) {
 			for (const PlacementExecutor::PlacedHit& hit : hits) {
 				const auto [column, row] = chunkSteps(origin, hit.chunk);
-				const glm::dvec2 at = world::offsetExact(origin, hit.entity->point());
+				const glm::dvec2 at = world::offsetExact(origin, hit.entity->point);
 				trace.hits.emplace_back(column, row, hit.entity->defName, std::bit_cast<std::uint64_t>(at.x), std::bit_cast<std::uint64_t>(at.y));
 			}
 		}
@@ -87,9 +87,10 @@ namespace assets {
 				const world::WorldPoint point = at(placed.at.x, placed.at.y);
 				PlacedEntity			entity;
 				entity.defName = placed.defName;
-				entity.position = world::offset(world::WorldPoint{}, point);
-				EXPECT_EQ(entity.point(), point) << "the scenario's entity isn't on the float lattice there";
-				const world::ChunkCoordinate playChunk = world::worldToChunk({entity.position.x, entity.position.y});
+				const glm::vec2 playMeters = world::offset(world::WorldPoint{}, point);
+				entity.point = world::WorldPoint{} + playMeters;
+				EXPECT_EQ(entity.point, point) << "the scenario's entity isn't on the float lattice there";
+				const world::ChunkCoordinate playChunk = world::worldToChunk({playMeters.x, playMeters.y});
 				AsyncChunkPlacementResult&	 result = byChunk[{playChunk.x, playChunk.y}];
 				result.coord = playChunk;
 				result.spatialIndex.insert(entity);
@@ -123,12 +124,12 @@ namespace assets {
 			// float measured from the landing loses far out.
 			record(trace, origin, executor.placedNear(at(0.3, 0.1), 3.7015F));
 
-			// Take one entity out through the float form placement still keys removals on, and ask again.
+			// Take one entity out by the point it holds, and ask again.
 			const std::vector<PlacementExecutor::PlacedHit> nearCorner = executor.placedNear(at(0.0, 0.0), 0.5F);
 			EXPECT_EQ(nearCorner.size(), 1U);
 			if (!nearCorner.empty()) {
 				const PlacementExecutor::PlacedHit hit = nearCorner.front();
-				EXPECT_TRUE(executor.removeEntity(hit.chunk, hit.entity->position, hit.entity->defName));
+				EXPECT_TRUE(executor.removeEntity(hit.chunk, hit.entity->point, hit.entity->defName));
 			}
 			record(trace, origin, executor.placedNear(at(0.0, 0.0), 13.0F));
 			return trace;

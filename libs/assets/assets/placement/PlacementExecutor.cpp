@@ -44,6 +44,12 @@ namespace assets {
 			return world::WorldPoint(coord, glm::dvec2(0.0)).chunk();
 		}
 
+		// Placement rolls in the landing-laid sheet's float metres from its zero, today's arithmetic, until world
+		// coordinates step 17 gives it the planet sheet's draws (docs/technical/world-coordinates.md 8, 13).
+		world::WorldPoint rolledPoint(glm::vec2 meters) {
+			return world::WorldPoint{} + meters;
+		}
+
 	} // namespace
 
 	PlacementExecutor::PlacementExecutor(const AssetRegistry& registry)
@@ -178,9 +184,9 @@ namespace assets {
 
 		// `inChunk` is where the candidate is in the chunk, carried in doubles from its tile and draws:
 		// on a sheet that wraps its traits come from that point, not from its float position.
-		auto resolve = [&](PlacedEntity& entity, glm::dvec2 inChunk) -> const ResolvedTemplate& {
+		auto resolve = [&](PlacedEntity& entity, glm::vec2 position, glm::dvec2 inChunk) -> const ResolvedTemplate& {
 			entity.traits = context.grid.wraps() ? computeTreeTraits(*def, context.grid, world::WorldPoint(context.coord, inChunk), context.worldSeed)
-												 : computeTreeTraits(*def, entity.position, context.worldSeed);
+												 : computeTreeTraits(*def, position, context.worldSeed);
 			ResolvedTemplate& tmpl = templates[classFirstSlot[entity.traits.ageClass] + entity.traits.variant];
 			if (!tmpl.resolved) {
 				tmpl.id = registry.templateId(defName, entity.traits);
@@ -206,7 +212,7 @@ namespace assets {
 			}
 			const float r = found->second;
 			const float k = def->placement.crownSpacing * tighten;
-			for (const PlacedEntity* other : chunkIndex.queryRadius(candidate.position, k * (r + crowns.largest))) {
+			for (const PlacedEntity* other : chunkIndex.queryRadius(candidate.point, k * (r + crowns.largest))) {
 				const auto otherCrown = crowns.byTemplate.find(other->templateId);
 				if (otherCrown == crowns.byTemplate.end() || otherCrown->second <= 0.0F) {
 					continue;
@@ -214,7 +220,7 @@ namespace assets {
 				const float		small = std::min(r, otherCrown->second);
 				const float		large = std::max(r, otherCrown->second);
 				const float		need = k * (r + otherCrown->second) * (0.5F + 0.5F * small / large);
-				const glm::vec2 d = other->position - candidate.position;
+				const glm::vec2 d = world::offset(candidate.point, other->point);
 				if (d.x * d.x + d.y * d.y < need * need) {
 					return true;
 				}
@@ -223,11 +229,11 @@ namespace assets {
 		};
 
 		// Stamp a placed instance's traits, template, and depth attributes, then file it in
-		// the chunk index and the result list. anchorY + isTallOccluder then ride along on
+		// the chunk index and the result list. anchorRise + isTallOccluder then ride along on
 		// the frozen index copies for the gather to read directly. Traits draw nothing from rng.
 		auto record = [&](PlacedEntity& entity, const ResolvedTemplate& tmpl) {
-			entity.anchorY = assets::computeAnchorY(
-				entity.position.y, assets::anchorLocalY(def, entity.traits.ageClass, tmpl.extent, entity.rotation), entity.scale
+			entity.anchorRise = assets::computeAnchorY(
+				0.0F, assets::anchorLocalY(def, entity.traits.ageClass, tmpl.extent, entity.rotation), entity.scale
 			);
 			entity.isTallOccluder = isTall;
 			chunkIndex.insert(entity);
@@ -374,7 +380,7 @@ namespace assets {
 							}
 
 							// Check relationship modifiers for this position
-							float modifier = calculateRelationshipModifier(*def, position, chunkIndex);
+							float modifier = calculateRelationshipModifier(*def, rolledPoint(position), chunkIndex);
 							if (modifier <= 0.0F) {
 								continue;
 							}
@@ -385,12 +391,12 @@ namespace assets {
 
 							PlacedEntity entity;
 							entity.defName = defName;
-							entity.position = position;
+							entity.point = rolledPoint(position);
 							entity.rotation = rotationDist(rng);
 							entity.scale = scaleDist(rng);
 							entity.colorTint = glm::vec4(brightness, brightness, brightness, 1.0F);
 
-							record(entity, resolve(entity, inChunk));
+							record(entity, resolve(entity, position, inChunk));
 						}
 						break;
 					}
@@ -415,18 +421,18 @@ namespace assets {
 						// both tighten so small patches read denser than the forest.
 						const float tighten = 1.0F - world::grove::kThicketTighten * world::grove::thicketWeight(groveG);
 						const float effMinDist = bp->spacing.minDistance * tighten;
-						if (effMinDist > 0.0F && chunkIndex.hasNearby(position, effMinDist, defName)) {
+						if (effMinDist > 0.0F && chunkIndex.hasNearby(rolledPoint(position), effMinDist, defName)) {
 							break;
 						}
 						PlacedEntity entity;
-						entity.position = position;
-						const ResolvedTemplate& tmpl = resolve(entity, inChunk);
+						entity.point = rolledPoint(position);
+						const ResolvedTemplate& tmpl = resolve(entity, position, inChunk);
 						if (crowded(entity, tighten)) {
 							break;
 						}
 
 						// Relationship modifiers (cross-species avoidance/affinity).
-						float modifier = calculateRelationshipModifier(*def, position, chunkIndex);
+						float modifier = calculateRelationshipModifier(*def, rolledPoint(position), chunkIndex);
 						if (modifier <= 0.0F) {
 							break;
 						}
@@ -455,7 +461,7 @@ namespace assets {
 						}
 
 						// Check relationship modifiers
-						float modifier = calculateRelationshipModifier(*def, position, chunkIndex);
+						float modifier = calculateRelationshipModifier(*def, rolledPoint(position), chunkIndex);
 						if (modifier <= 0.0F) {
 							continue;
 						}
@@ -466,12 +472,12 @@ namespace assets {
 
 						PlacedEntity entity;
 						entity.defName = defName;
-						entity.position = position;
+						entity.point = rolledPoint(position);
 						entity.rotation = rotationDist(rng);
 						entity.scale = scaleDist(rng);
 						entity.colorTint = glm::vec4(brightness, brightness, brightness, 1.0F);
 
-						record(entity, resolve(entity, inChunk));
+						record(entity, resolve(entity, position, inChunk));
 						break;
 					}
 				}
@@ -481,7 +487,7 @@ namespace assets {
 
 	float PlacementExecutor::calculateRelationshipModifier(
 		const AssetDefinition&		  def,
-		glm::vec2					  position,
+		world::WorldPoint			  point,
 		const SpatialIndex&			  chunkIndex
 	) const {
 		float modifier = 1.0F;
@@ -489,7 +495,7 @@ namespace assets {
 		for (const auto& rel : def.placement.relationships) {
 			switch (rel.kind) {
 				case RelationshipKind::Requires: {
-					if (!isRequirementSatisfied(rel, def.defName, position, chunkIndex)) {
+					if (!isRequirementSatisfied(rel, def.defName, point, chunkIndex)) {
 						return 0.0F; // Hard requirement not met
 					}
 					break;
@@ -500,15 +506,15 @@ namespace assets {
 					bool hasNearby = false;
 					switch (rel.target.type) {
 						case EntityRef::Type::DefName:
-							hasNearby = chunkIndex.hasNearby(position, rel.distance, rel.target.value);
+							hasNearby = chunkIndex.hasNearby(point, rel.distance, rel.target.value);
 							break;
 						case EntityRef::Type::Group: {
 							auto members = getGroupMembersSet(rel.target.value);
-							hasNearby = chunkIndex.hasNearbyGroup(position, rel.distance, members);
+							hasNearby = chunkIndex.hasNearbyGroup(point, rel.distance, members);
 							break;
 						}
 						case EntityRef::Type::Same:
-							hasNearby = chunkIndex.hasNearby(position, rel.distance, def.defName);
+							hasNearby = chunkIndex.hasNearby(point, rel.distance, def.defName);
 							break;
 					}
 
@@ -523,15 +529,15 @@ namespace assets {
 					bool hasNearby = false;
 					switch (rel.target.type) {
 						case EntityRef::Type::DefName:
-							hasNearby = chunkIndex.hasNearby(position, rel.distance, rel.target.value);
+							hasNearby = chunkIndex.hasNearby(point, rel.distance, rel.target.value);
 							break;
 						case EntityRef::Type::Group: {
 							auto members = getGroupMembersSet(rel.target.value);
-							hasNearby = chunkIndex.hasNearbyGroup(position, rel.distance, members);
+							hasNearby = chunkIndex.hasNearbyGroup(point, rel.distance, members);
 							break;
 						}
 						case EntityRef::Type::Same:
-							hasNearby = chunkIndex.hasNearby(position, rel.distance, def.defName);
+							hasNearby = chunkIndex.hasNearby(point, rel.distance, def.defName);
 							break;
 					}
 
@@ -549,20 +555,20 @@ namespace assets {
 	bool PlacementExecutor::isRequirementSatisfied(
 		const PlacementRelationship&  rel,
 		const std::string&			  defName,
-		glm::vec2					  position,
+		world::WorldPoint			  point,
 		const SpatialIndex&			  chunkIndex
 	) const {
 		switch (rel.target.type) {
 			case EntityRef::Type::DefName:
-				return chunkIndex.hasNearby(position, rel.distance, rel.target.value);
+				return chunkIndex.hasNearby(point, rel.distance, rel.target.value);
 
 			case EntityRef::Type::Group: {
 				auto members = getGroupMembersSet(rel.target.value);
-				return chunkIndex.hasNearbyGroup(position, rel.distance, members);
+				return chunkIndex.hasNearbyGroup(point, rel.distance, members);
 			}
 
 			case EntityRef::Type::Same:
-				return chunkIndex.hasNearby(position, rel.distance, defName);
+				return chunkIndex.hasNearby(point, rel.distance, defName);
 		}
 
 		return false;
@@ -668,10 +674,10 @@ namespace assets {
 				defName = entity.defName;
 				defNameId = m_registry.getDefNameId(defName);
 			}
-			if (!removed.contains({entity.position, defNameId})) {
+			if (!removed.contains({entity.point, defNameId})) {
 				return false;
 			}
-			result.spatialIndex.remove(entity.position, entity.defName);
+			result.spatialIndex.remove(entity.point, entity.defName);
 			return true;
 		});
 	}
@@ -692,7 +698,7 @@ namespace assets {
 					// yet: an entity whose chunk is placed again keeps what harvesting left it
 					std::uniform_int_distribution<uint32_t> resourceDist(harv.totalResourceMin, harv.totalResourceMax);
 					const uint32_t							rolled = resourceDist(rng);
-					m_resourceCounts.try_emplace(makeEntityStateKey(entity.position, entity.defName), rolled);
+					m_resourceCounts.try_emplace(makeEntityStateKey(entity.point, entity.defName), rolled);
 				}
 			}
 		}
@@ -718,15 +724,15 @@ namespace assets {
 		m_initialized = false;
 	}
 
-	PlacementExecutor::EntityStateKey PlacementExecutor::makeEntityStateKey(glm::vec2 position, const std::string& defName) const {
-		return makeEntityStateKey(position, m_registry.getDefNameId(defName));
+	PlacementExecutor::EntityStateKey PlacementExecutor::makeEntityStateKey(world::WorldPoint point, const std::string& defName) const {
+		return makeEntityStateKey(point, m_registry.getDefNameId(defName));
 	}
 
-	PlacementExecutor::EntityStateKey PlacementExecutor::makeEntityStateKey(glm::vec2 position, uint32_t defNameId) {
-		return EntityStateKey{decimeterCell(position), defNameId};
+	PlacementExecutor::EntityStateKey PlacementExecutor::makeEntityStateKey(world::WorldPoint point, uint32_t defNameId) {
+		return EntityStateKey{world::WorldGrid::active().cell(point, kEntityStateCellSize), defNameId};
 	}
 
-	bool PlacementExecutor::removeEntity(world::ChunkCoordinate coord, glm::vec2 position, const std::string& defName) {
+	bool PlacementExecutor::removeEntity(world::ChunkCoordinate coord, world::WorldPoint point, const std::string& defName) {
 		const world::ChunkCoordinate filed = filedChunk(coord);
 		auto						 it = m_chunkIndices.find(filed);
 		if (it == m_chunkIndices.end()) {
@@ -734,20 +740,18 @@ namespace assets {
 			return false;
 		}
 
-		const PlacedEntity* found = it->second.find(position, defName);
+		const PlacedEntity* found = it->second.find(point, defName);
 		if (found == nullptr) {
 			return false;
 		}
-		// The log records the stored position: the match allows 1 mm of slack, and the entry is
+		// The log records the stored point: the match allows 1 mm of slack, and the entry is
 		// how the nav mesh finds the entity's ring.
-		const glm::vec2 stored = found->position;
+		const world::WorldPoint stored = found->point;
 		if (!found->isTallOccluder) {
 			const AssetDefinition* def = m_registry.getDefinition(defName);
 			StaticRemovals&		   removals = m_staticRemovals[filed];
 			SubRegionCounts&	   counts = def != nullptr && def->role == AssetRole::Groundcover ? removals.groundcover : removals.baked;
-			// Its sub-region read from the point, so a play-frame float west of a seam finds it in the filed chunk.
-			const glm::vec2 inFiled = glm::vec2(world::sheetMeters({filed})) + glm::vec2(world::offsetExact(world::WorldPoint(filed, glm::dvec2(0.0)), found->point()));
-			++counts[static_cast<size_t>(subChunkIndexOf(filed, inFiled))];
+			++counts[static_cast<size_t>(subChunkIndexOf(filed, stored))];
 		}
 		it->second.remove(stored, defName);
 		forgetEntityState(stored, defName);
@@ -758,40 +762,40 @@ namespace assets {
 		m_removals.push_back({filed, stored, defName});
 		LOG_DEBUG(
 			Engine,
-			"PlacementExecutor: Removed entity %s at (%.1f, %.1f) in chunk (%d, %d)",
+			"PlacementExecutor: Removed entity %s at (%lld, %lld) mm in chunk (%d, %d)",
 			defName.c_str(),
-			position.x,
-			position.y,
+			static_cast<long long>(stored.millimeters().x),
+			static_cast<long long>(stored.millimeters().y),
 			coord.x,
 			coord.y
 		);
 		return true;
 	}
 
-	void PlacementExecutor::forgetEntityState(glm::vec2 position, const std::string& defName) {
-		const EntityStateKey key = makeEntityStateKey(position, defName);
+	void PlacementExecutor::forgetEntityState(world::WorldPoint point, const std::string& defName) {
+		const EntityStateKey key = makeEntityStateKey(point, defName);
 		m_regrowthReadyAt.erase(key);
 		m_resourceCounts.erase(key);
 	}
 
-	void PlacementExecutor::startRegrowth(glm::vec2 position, uint32_t defNameId, double now, double seconds) {
+	void PlacementExecutor::startRegrowth(world::WorldPoint point, uint32_t defNameId, double now, double seconds) {
 		if (m_regrowthReadyAt.size() >= m_regrowthSweepSize) {
 			std::erase_if(m_regrowthReadyAt, [now](const auto& entry) { return entry.second <= now; });
 			m_regrowthSweepSize = std::max(kMinRegrowthSweepSize, 2 * m_regrowthReadyAt.size());
 		}
-		m_regrowthReadyAt.insert_or_assign(makeEntityStateKey(position, defNameId), now + seconds);
+		m_regrowthReadyAt.insert_or_assign(makeEntityStateKey(point, defNameId), now + seconds);
 		LOG_DEBUG(
 			Engine,
-			"PlacementExecutor: %s at (%.1f, %.1f) regrows for %.1fs",
+			"PlacementExecutor: %s at (%lld, %lld) mm regrows for %.1fs",
 			m_registry.getDefName(defNameId).c_str(),
-			position.x,
-			position.y,
+			static_cast<long long>(point.millimeters().x),
+			static_cast<long long>(point.millimeters().y),
 			seconds
 		);
 	}
 
-	std::optional<double> PlacementExecutor::regrowthReadyAt(glm::vec2 position, uint32_t defNameId, double now) {
-		const auto it = m_regrowthReadyAt.find(makeEntityStateKey(position, defNameId));
+	std::optional<double> PlacementExecutor::regrowthReadyAt(world::WorldPoint point, uint32_t defNameId, double now) {
+		const auto it = m_regrowthReadyAt.find(makeEntityStateKey(point, defNameId));
 		if (it == m_regrowthReadyAt.end()) {
 			return std::nullopt;
 		}
@@ -802,28 +806,28 @@ namespace assets {
 		return it->second;
 	}
 
-	void PlacementExecutor::initResourceCount(glm::vec2 position, const std::string& defName, uint32_t count) {
-		m_resourceCounts[makeEntityStateKey(position, defName)] = count;
+	void PlacementExecutor::initResourceCount(world::WorldPoint point, const std::string& defName, uint32_t count) {
+		m_resourceCounts[makeEntityStateKey(point, defName)] = count;
 		LOG_DEBUG(
 			Engine,
-			"PlacementExecutor: Initialized resource count for %s at (%.1f, %.1f) = %u",
+			"PlacementExecutor: Initialized resource count for %s at (%lld, %lld) mm = %u",
 			defName.c_str(),
-			position.x,
-			position.y,
+			static_cast<long long>(point.millimeters().x),
+			static_cast<long long>(point.millimeters().y),
 			count
 		);
 	}
 
-	std::optional<uint32_t> PlacementExecutor::getResourceCount(glm::vec2 position, const std::string& defName) const {
-		auto it = m_resourceCounts.find(makeEntityStateKey(position, defName));
+	std::optional<uint32_t> PlacementExecutor::getResourceCount(world::WorldPoint point, const std::string& defName) const {
+		auto it = m_resourceCounts.find(makeEntityStateKey(point, defName));
 		if (it != m_resourceCounts.end() && it->second > 0) {
 			return it->second;
 		}
 		return std::nullopt;
 	}
 
-	uint32_t PlacementExecutor::decrementResourceCount(glm::vec2 position, const std::string& defName, uint32_t requested) {
-		auto it = m_resourceCounts.find(makeEntityStateKey(position, defName));
+	uint32_t PlacementExecutor::decrementResourceCount(world::WorldPoint point, const std::string& defName, uint32_t requested) {
+		auto it = m_resourceCounts.find(makeEntityStateKey(point, defName));
 		if (it == m_resourceCounts.end()) {
 			// No resource tracking for this entity - nothing to withdraw
 			return 0;
@@ -834,16 +838,17 @@ namespace assets {
 
 		if (it->second == 0) {
 			LOG_DEBUG(
-				Engine, "PlacementExecutor: Resource depleted for %s at (%.1f, %.1f)", defName.c_str(), position.x, position.y
+				Engine, "PlacementExecutor: Resource depleted for %s at (%lld, %lld) mm", defName.c_str(),
+				static_cast<long long>(point.millimeters().x), static_cast<long long>(point.millimeters().y)
 			);
 		} else {
 			LOG_DEBUG(
 				Engine,
-				"PlacementExecutor: Withdrew %u from %s at (%.1f, %.1f), remaining = %u",
+				"PlacementExecutor: Withdrew %u from %s at (%lld, %lld) mm, remaining = %u",
 				removed,
 				defName.c_str(),
-				position.x,
-				position.y,
+				static_cast<long long>(point.millimeters().x),
+				static_cast<long long>(point.millimeters().y),
 				it->second
 			);
 		}

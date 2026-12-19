@@ -2,7 +2,7 @@
 
 #include "assets/AssetRegistry.h"
 #include "assets/placement/InstanceTransform.h"
-#include "assets/placement/SpatialIndex.h" // PlacedEntity
+#include "assets/placement/EntitySprite.h"
 #include <cedar/graphics/Rect.h>
 
 #include <glm/vec2.hpp>
@@ -32,9 +32,9 @@ namespace worldview {
 	inline constexpr float kCrateItemMargin = 0.03F;  // kept between the item and the posts / rim
 
 	struct PackagedLayout {
-		assets::PlacedEntity crateBack;
-		assets::PlacedEntity item;
-		assets::PlacedEntity crateFront;
+		assets::EntitySprite crateBack;
+		assets::EntitySprite item;
+		assets::EntitySprite crateFront;
 	};
 
 	/// The packaged item at `posValue` (bottom-center of the crate). `itemBounds` is the item
@@ -61,7 +61,7 @@ namespace worldview {
 		// Each crate layer's drawing spans the crate's whole box, so its pivot (its bbox centre)
 		// is the box's centre.
 		auto crateSprite = [&](const char* defName) {
-			assets::PlacedEntity sprite;
+			assets::EntitySprite sprite;
 			sprite.defName = defName;
 			sprite.position = crateTopLeft + glm::vec2{kCrateWidth, kCrateHeight} * 0.5F;
 			sprite.rotation = 0.0F;

@@ -260,7 +260,6 @@ namespace ecs {
 		}
 		struct Standing {
 			std::string		  defName;
-			glm::vec2		  position;
 			world::WorldPoint point;
 		};
 		const auto&			  assetRegistry = assets::AssetRegistry::Get();
@@ -279,9 +278,9 @@ namespace ecs {
 					}
 					// Copied out first: a removal moves the entities the query points at.
 					standing.clear();
-					for (const auto* placed : chunkIndex->queryRect(low.x, low.y, high.x, high.y)) {
+					for (const auto* placed : chunkIndex->queryBox(playFramePoint(low), high - low)) {
 						if (site.overlappedBy(assetRegistry, *placed)) {
-							standing.push_back({placed->defName, placed->position, placed->point()});
+							standing.push_back({placed->defName, placed->point});
 						}
 					}
 					for (const Standing& gone : standing) {
@@ -290,10 +289,10 @@ namespace ecs {
 						if (carried && !m_onDropResource) {
 							continue;
 						}
-						m_placementExecutor->removeEntity(coord, gone.position, gone.defName);
+						m_placementExecutor->removeEntity(coord, gone.point, gone.defName);
 						if (carried) {
 							const glm::vec2 to = playFrameMeters(site.nearestOutside(gone.point, kPileMoveMargin));
-							m_onDropResource(gone.defName, to.x, to.y, def->capabilities.carryable->quantity, gone.position);
+							m_onDropResource(gone.defName, to.x, to.y, def->capabilities.carryable->quantity, playFrameMeters(gone.point));
 						}
 					}
 				}
@@ -449,12 +448,11 @@ namespace ecs {
 		m_spawnedHarvestables.clear();
 		const auto& assetRegistry = assets::AssetRegistry::Get();
 		for (auto [entity, location, appearance] : world->view<Location, Appearance>()) {
-			const glm::vec2 position = ecs::playFrameMeters(location.point);
 			const uint32_t defNameId = assetRegistry.getDefNameId(appearance.defName);
 			if (!assetRegistry.hasCapability(defNameId, assets::CapabilityType::Harvestable)) {
 				continue;
 			}
-			m_spawnedHarvestables.push_back({defNameId, spawnedPlacement(*world, entity, position, appearance)});
+			m_spawnedHarvestables.push_back({defNameId, spawnedPlacement(*world, entity, location.point, appearance)});
 		}
 	}
 
@@ -469,8 +467,8 @@ namespace ecs {
 				return;
 			}
 			clear = false;
-			if (!bounds.contains(placed.point())) {
-				bounds.reachers.push_back({defNameId, placed.point()});
+			if (!bounds.contains(placed.point)) {
+				bounds.reachers.push_back({defNameId, placed.point});
 			}
 		};
 
@@ -504,7 +502,7 @@ namespace ecs {
 					clear = false;
 					continue;
 				}
-				for (const auto* placed : chunkIndex->queryRect(minX, minY, maxX, maxY)) {
+				for (const auto* placed : chunkIndex->queryBox(playFramePoint(low), high - low)) {
 					check(assetRegistry.getDefNameId(placed->defName), *placed);
 				}
 			}

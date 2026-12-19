@@ -57,7 +57,7 @@ namespace ecs {
 			};
 			// Reach is a straight arm's length, so a built wall between the colonist and the storage container
 			// rules the storage container out. Doors and windows are gaps in the occluders, as they are for sight.
-			const geometry::Vec2i64				   fromMm = nav::toMm(position);
+			const geometry::Vec2i64				   fromMm = nav::sheetMillimeters(ecs::playFramePoint(position));
 			const auto							   reachMm = static_cast<std::int64_t>(std::ceil(kStoreWithinReachMeters * 1000.0F)) + 1;
 			std::vector<geometry::OccluderSegment> walls;
 			if (const auto* vision = world.tryGetSystem<VisionSystem>()) {
@@ -77,7 +77,7 @@ namespace ecs {
 				if (distSq > kStoreWithinReachMeters * kStoreWithinReachMeters) {
 					continue;
 				}
-				if (!walls.empty() && !geometry::hasLineOfSight(fromMm, nav::toMm(meters), reachMm, walls)) {
+				if (!walls.empty() && !geometry::hasLineOfSight(fromMm, nav::sheetMillimeters(ecs::playFramePoint(meters)), reachMm, walls)) {
 					continue;
 				}
 				const uint32_t room = storageRoomFor(config, inventory, defName, def->category);

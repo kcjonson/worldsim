@@ -2756,7 +2756,7 @@ TEST_F(LoosePileHaulTest, PileIndexMissTakesNothingFromANeighbour) {
 	assets::PlacementExecutor executor{registry};
 	world->getSystem<ActionSystem>().setTakeSourceCallback(
 		[&](const std::string& defName, float x, float y, ActionSystem::SourceTake take, float seconds) {
-			return takeWorldSource(executor, *world, pendingRemoval, defName, {x, y}, take, seconds);
+			return takeWorldSource(executor, *world, pendingRemoval, defName, playFramePoint(glm::vec2{x, y}), take, seconds);
 		}
 	);
 

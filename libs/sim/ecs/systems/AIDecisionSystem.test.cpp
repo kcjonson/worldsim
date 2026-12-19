@@ -3153,7 +3153,7 @@ namespace ecs::test {
 		assets::PlacementExecutor		  executor(registry);
 		assets::AsyncChunkPlacementResult chunk;
 		chunk.coord = world::worldToChunk({bushAt.x, bushAt.y});
-		chunk.spatialIndex.insert({"Flora_BerryBush", bushAt});
+		chunk.spatialIndex.insert({"Flora_BerryBush", ecs::playFramePoint(bushAt)});
 		executor.storeChunkResult(std::move(chunk));
 		const std::unordered_set<world::ChunkCoordinate> processed{world::worldToChunk({bushAt.x, bushAt.y})};
 		auto&											 vision = world->registerSystem<VisionSystem>();
@@ -3393,26 +3393,25 @@ namespace ecs::test {
 		assets::PlacementExecutor executor(registry);
 		assets::AsyncChunkPlacementResult chunk;
 		chunk.coord = world::worldToChunk({bushAt.x, bushAt.y});
-		chunk.spatialIndex.insert({"Flora_BerryBush", bushAt});
+		chunk.spatialIndex.insert({"Flora_BerryBush", ecs::playFramePoint(bushAt)});
 		executor.storeChunkResult(std::move(chunk));
 
 		auto& time = world->getSystem<TimeSystem>();
 		time.setSpeed(GameSpeed::VeryFast);
 		std::vector<EntityID> pendingRemoval;
 		world->getSystem<AIDecisionSystem>().setSourceRegrowthCallback([&](uint32_t defNameId, world::WorldPoint point, double now) {
-			const glm::vec2 at = ecs::playFrameMeters(point);
-			return worldSourceRegrowingUntil(executor, defNameId, at, now);
+			return worldSourceRegrowingUntil(executor, defNameId, point, now);
 		});
 		world->getSystem<ActionSystem>().setTakeSourceCallback(
 			[&](const std::string& defName, float x, float y, ActionSystem::SourceTake take, float seconds) {
-				return takeWorldSource(executor, *world, pendingRemoval, defName, {x, y}, take, seconds);
+				return takeWorldSource(executor, *world, pendingRemoval, defName, ecs::playFramePoint(glm::vec2{x, y}), take, seconds);
 			}
 		);
-		const auto bushReady = [&] { return !worldSourceRegrowingUntil(executor, bushId, bushAt, time.simulationSeconds()).has_value(); };
+		const auto bushReady = [&] { return !worldSourceRegrowingUntil(executor, bushId, ecs::playFramePoint(bushAt), time.simulationSeconds()).has_value(); };
 
 		// Someone just cut it.
 		ASSERT_EQ(
-			takeWorldSource(executor, *world, pendingRemoval, "Flora_BerryBush", bushAt, ActionSystem::SourceTake::Regrow, 3600.0F),
+			takeWorldSource(executor, *world, pendingRemoval, "Flora_BerryBush", ecs::playFramePoint(bushAt), ActionSystem::SourceTake::Regrow, 3600.0F),
 			ActionSystem::SourceState::Ready
 		);
 
@@ -9018,7 +9017,7 @@ namespace ecs::test {
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(boulder));
 		assets::AsyncChunkPlacementResult placedBoulder;
 		placedBoulder.coord = world::worldToChunk({4.0F, 1.3F});
-		placedBoulder.spatialIndex.insert({"Test_WallBoulder", {4.0F, 1.3F}});
+		placedBoulder.spatialIndex.insert({"Test_WallBoulder", ecs::playFramePoint(glm::vec2{4.0F, 1.3F})});
 		obstacleChunks.insert(placedBoulder.coord);
 		obstacles.storeChunkResult(std::move(placedBoulder));
 		placeNothingElsewhere(obstacles, &obstacleChunks);
@@ -9246,12 +9245,11 @@ namespace ecs::test {
 			world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 			world->getSystem<ActionSystem>().setTakeSourceCallback(
 				[this](const std::string& defName, float x, float y, ActionSystem::SourceTake take, float seconds) {
-					return takeWorldSource(trees, *world, pendingRemoval, defName, {x, y}, take, seconds);
+					return takeWorldSource(trees, *world, pendingRemoval, defName, ecs::playFramePoint(glm::vec2{x, y}), take, seconds);
 				}
 			);
 			world->getSystem<AIDecisionSystem>().setSourceRegrowthCallback([this](uint32_t defNameId, world::WorldPoint point, double now) {
-				const glm::vec2 at = ecs::playFrameMeters(point);
-				return worldSourceRegrowingUntil(trees, defNameId, at, now);
+				return worldSourceRegrowingUntil(trees, defNameId, point, now);
 			});
 			assets::RecipeDef recipe;
 			recipe.defName = "Recipe_BerryNeed";
@@ -9296,7 +9294,7 @@ namespace ecs::test {
 			placed.coord = world::worldToChunk({at.front().second.x, at.front().second.y});
 			for (const auto& [defName, p] : at) {
 				EXPECT_EQ(world::worldToChunk({p.x, p.y}), placed.coord);
-				placed.spatialIndex.insert({defName, p});
+				placed.spatialIndex.insert({defName, ecs::playFramePoint(p)});
 			}
 			processed.insert(placed.coord);
 			trees.storeChunkResult(std::move(placed));
@@ -9353,7 +9351,7 @@ namespace ecs::test {
 				return;
 			}
 			const auto& [defName, at] = churnLeft.back();
-			EXPECT_TRUE(trees.removeEntity(world::worldToChunk({at.x, at.y}), at, defName));
+			EXPECT_TRUE(trees.removeEntity(world::worldToChunk({at.x, at.y}), ecs::playFramePoint(at), defName));
 			churnLeft.pop_back();
 		}
 		static constexpr int							 kChurnTicks = 4;
@@ -9433,7 +9431,7 @@ namespace ecs::test {
 				if (!startedAt.has_value() && action.isActive() && action.values != nullptr && action.values->id == "harvest") {
 					startedAt = ecs::playFrameMeters(world->getComponent<ecs::Location>(colonist)->point);
 				}
-				harvested = worldSourceRegrowingUntil(trees, treeId, tree, time.simulationSeconds()).has_value();
+				harvested = worldSourceRegrowingUntil(trees, treeId, ecs::playFramePoint(tree), time.simulationSeconds()).has_value();
 			}
 			ASSERT_TRUE(startedAt.has_value()) << "the harvest never started";
 			EXPECT_TRUE(harvested) << "the harvest never completed";
@@ -9596,7 +9594,7 @@ namespace ecs::test {
 		for (const int k : {1, 11}) {
 			const float		angle  = 6.2831853F * static_cast<float>(k) / 12.0F;
 			const glm::vec2 felled = kRingedA + 0.7F * glm::vec2{std::cos(angle), std::sin(angle)};
-			ASSERT_TRUE(trees.removeEntity(world::worldToChunk({felled.x, felled.y}), felled, "Test_ThicketTrunk"));
+			ASSERT_TRUE(trees.removeEntity(world::worldToChunk({felled.x, felled.y}), ecs::playFramePoint(felled), "Test_ThicketTrunk"));
 		}
 		bool drank = false;
 		for (int i = 0; i < 600 && !drank; ++i) {
@@ -10638,7 +10636,7 @@ namespace ecs::test {
 		bool		harvested = false;
 		for (int i = 0; i < 600 && !harvested; ++i) {
 			world->update(kTick);
-			harvested = worldSourceRegrowingUntil(trees, assets::AssetRegistry::Get().getDefNameId(tree), at, time.simulationSeconds()).has_value();
+			harvested = worldSourceRegrowingUntil(trees, assets::AssetRegistry::Get().getDefNameId(tree), ecs::playFramePoint(at), time.simulationSeconds()).has_value();
 		}
 		EXPECT_TRUE(harvested);
 	}
@@ -10986,7 +10984,7 @@ namespace ecs::test {
 			for (std::size_t k = 0; k < placed.size(); ++k) {
 				assets::PlacedEntity e;
 				e.defName		  = placed[k].first;
-				e.position		  = placed[k].second;
+				e.point			  = ecs::playFramePoint(placed[k].second);
 				e.traits.ageClass = static_cast<std::uint8_t>(k % 7 == 0 ? 0 : k % 4 == 0 ? 2 : 1);
 				result.spatialIndex.insert(e);
 			}
@@ -11021,7 +11019,7 @@ namespace ecs::test {
 		const auto		   left			   = [&] {
 			  int standing = 0;
 			  for (const glm::vec2 p : inFootprint) {
-				  standing += trees.getChunkIndex(world::worldToChunk({p.x, p.y}))->queryRect(p.x - 0.01F, p.y - 0.01F, p.x + 0.01F, p.y + 0.01F).empty() ? 0 : 1;
+				  standing += trees.getChunkIndex(world::worldToChunk({p.x, p.y}))->queryBox(ecs::playFramePoint(p - glm::vec2{0.01F}), glm::vec2{0.02F}).empty() ? 0 : 1;
 			  }
 			  return standing;
 		};
@@ -12583,7 +12581,7 @@ namespace ecs::test {
 			placed.coord = world::worldToChunk({kFarTree.x, kFarTree.y});
 			assets::PlacedEntity entity;
 			entity.defName	= "Test_FarTree";
-			entity.position = kFarTree;
+			entity.point	= ecs::playFramePoint(kFarTree);
 			placed.spatialIndex.insert(entity);
 			farProcessed.insert(placed.coord);
 			farFlora.storeChunkResult(std::move(placed));

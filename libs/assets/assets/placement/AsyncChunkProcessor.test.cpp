@@ -72,7 +72,8 @@ namespace {
 		std::vector<Placement> layout;
 		layout.reserve(entities.size());
 		for (const PlacedEntity& entity : entities) {
-			layout.emplace_back(entity.position.x, entity.position.y, entity.defName, entity.rotation, entity.scale, entity.colorTint.r);
+			const glm::vec2 position = world::offset(world::WorldPoint{}, entity.point);
+			layout.emplace_back(position.x, position.y,entity.defName, entity.rotation, entity.scale, entity.colorTint.r);
 		}
 		std::sort(layout.begin(), layout.end());
 		return layout;
@@ -154,7 +155,7 @@ namespace {
 			std::vector<std::optional<uint32_t>> pools;
 			pools.reserve(layout.size());
 			for (const Placement& placed : layout) {
-				pools.push_back(executor->getResourceCount({std::get<0>(placed), std::get<1>(placed)}, std::get<2>(placed)));
+				pools.push_back(executor->getResourceCount(world::WorldPoint{} + glm::vec2{std::get<0>(placed), std::get<1>(placed)},std::get<2>(placed)));
 			}
 			return pools;
 		}
@@ -241,7 +242,7 @@ TEST_F(AsyncChunkProcessorTests, RemovedEntityStaysRemovedWhenItsChunkReloads) {
 	ASSERT_GT(expected.size(), 1U);
 
 	const auto		  removed = expected.begin() + static_cast<std::ptrdiff_t>(expected.size() / 2);
-	const glm::vec2	  removedAt{std::get<0>(*removed), std::get<1>(*removed)};
+	const world::WorldPoint removedAt = world::WorldPoint{} + glm::vec2{std::get<0>(*removed), std::get<1>(*removed)};
 	const std::string removedDef = std::get<2>(*removed);
 	ASSERT_TRUE(executor->removeEntity(chunk->coordinate(), removedAt, removedDef));
 	expected.erase(removed);
@@ -271,7 +272,7 @@ TEST_F(AsyncChunkProcessorTests, HarvestedPoolsKeepTheirCountsWhenTheirChunkRelo
 	ASSERT_EQ(std::count(pools.begin(), pools.end(), std::optional<uint32_t>{}), 0);
 
 	const auto draw = [&](size_t placed, uint32_t units) {
-		const glm::vec2 at{std::get<0>(atLoad[placed]), std::get<1>(atLoad[placed])};
+		const world::WorldPoint at = world::WorldPoint{} + glm::vec2{std::get<0>(atLoad[placed]), std::get<1>(atLoad[placed])};
 		return executor->decrementResourceCount(at, std::get<2>(atLoad[placed]), units);
 	};
 	const size_t partly = atLoad.size() / 2;

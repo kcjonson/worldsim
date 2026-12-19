@@ -2,7 +2,7 @@
 
 #include "assets/AssetDefinition.h"
 #include "assets/placement/InstanceTransform.h"
-#include "assets/placement/SpatialIndex.h"	 // PlacedEntity
+#include "assets/placement/EntitySprite.h"
 #include "assets/placement/WorldDepthSort.h" // computeAnchorY
 #include <cedar/graphics/Rect.h>
 
@@ -29,7 +29,7 @@ namespace worldview {
 	inline constexpr std::size_t kMaxPileSprites = 5;
 
 	struct PileLayout {
-		std::array<assets::PlacedEntity, kMaxPileSprites> sprites;
+		std::array<assets::EntitySprite, kMaxPileSprites> sprites;
 		std::size_t										   count = 0;
 	};
 
@@ -99,7 +99,7 @@ namespace worldview {
 				posValue.x + kStagger[i] * unit,
 				posValue.y + (firstRow + static_cast<float>(i) * kRowStep) * unit,
 			};
-			assets::PlacedEntity& sprite = out.sprites[i];
+			assets::EntitySprite& sprite = out.sprites[i];
 			sprite.defName = defName;
 			sprite.templateId = templateId;
 			sprite.position = center;
@@ -121,7 +121,7 @@ namespace worldview {
 		float			 reachX = 0.0F;
 		float			 reachY = 0.0F;
 		for (std::size_t i = 0; i < pile.count; ++i) {
-			const assets::PlacedEntity&		sprite = pile.sprites[i];
+			const assets::EntitySprite&		sprite = pile.sprites[i];
 			const assets::InstanceTransform drawn(sprite.position, sprite.rotation, sprite.scale);
 			const glm::vec2					low	 = drawn.toWorld({itemBounds.x, itemBounds.y});
 			const glm::vec2					high = drawn.toWorld({itemBounds.x + itemBounds.width, itemBounds.y + itemBounds.height});

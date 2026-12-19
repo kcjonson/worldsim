@@ -21,7 +21,7 @@ namespace assets {
 		PlacedEntity tree(const std::string& defName, float x, float y, bool tall = true, uint8_t ageClass = 0) {
 			PlacedEntity e;
 			e.defName = defName;
-			e.position = {x, y};
+			e.point = world::WorldPoint{} + glm::vec2{x, y};
 			e.isTallOccluder = tall;
 			e.traits.ageClass = ageClass;
 			return e;

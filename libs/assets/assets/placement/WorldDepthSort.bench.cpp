@@ -34,7 +34,7 @@ namespace {
 	struct Scene {
 		assets::PlacementExecutor				   executor{assets::AssetRegistry::Get()};
 		std::unordered_set<world::ChunkCoordinate> processed;
-		std::vector<PlacedEntity>				   actors;
+		std::vector<assets::EntitySprite>		   actors;
 		world::WorldCamera						   camera;
 	};
 
@@ -51,8 +51,8 @@ namespace {
 				for (int i = 0; i < perChunk; ++i) {
 					PlacedEntity entity;
 					entity.defName = "Tree";
-					entity.position = {x0 + (unit(rng) * kChunkWidth), y0 + (unit(rng) * kChunkHeight)};
-					entity.anchorY = entity.position.y + foot(rng);
+					entity.point = world::WorldPoint{} + glm::vec2{x0 + (unit(rng) * kChunkWidth), y0 + (unit(rng) * kChunkHeight)};
+					entity.anchorRise = foot(rng);
 					entity.isTallOccluder = (i % 2) == 0;
 					index.insert(entity);
 				}
@@ -64,7 +64,7 @@ namespace {
 			}
 		}
 		scene.actors.resize(kActors);
-		for (PlacedEntity& actor : scene.actors) {
+		for (assets::EntitySprite& actor : scene.actors) {
 			actor.position = {(unit(rng) - 0.5F) * 100.0F, (unit(rng) - 0.5F) * 60.0F};
 			actor.anchorY = actor.position.y + 0.9F;
 		}

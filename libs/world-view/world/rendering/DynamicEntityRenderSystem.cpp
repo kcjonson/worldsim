@@ -86,7 +86,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         }
 
         // Normal (non-packaged) entity rendering
-        assets::PlacedEntity placed;
+        assets::EntitySprite placed;
 
         // Check if entity has FacingDirection for directional sprite selection
         std::string defName = appearance.defName;
@@ -187,7 +187,7 @@ void DynamicEntityRenderSystem::pushItemStrips(uint32_t templateId, const ecs::A
     }
     // Carried by template id and layout: no name on the records.
     for (uint32_t strip = 0; strip < layout->layout.strips.size(); ++strip) {
-        assets::PlacedEntity placed;
+        assets::EntitySprite placed;
         placed.traits = appearance.traits;
         placed.templateId = templateId;
         placed.position = position;

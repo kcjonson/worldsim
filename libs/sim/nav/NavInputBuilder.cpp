@@ -149,19 +149,23 @@ namespace nav {
 		}
 
 		// Every shape goes to the world through the one instance transform: a rect as its four
-		// corners, padded in its local frame before scale, a polygon as its points.
-		const assets::InstanceTransform transform(entity.position, entity.rotation, entity.scale);
+		// corners, padded in its local frame before scale, a polygon as its points. Each corner is
+		// its offset from the entity's point, rounded to the millimetre once from the exact point.
+		const assets::InstanceTransform transform({0.0F, 0.0F}, entity.rotation, entity.scale);
+		const auto						cornerAt = [&](glm::vec2 local) {
+			 return sheetMillimeters(entity.point + glm::dvec2(transform.toWorld(local)));
+		};
 		if (collision.type == assets::CollisionShapeType::Rect) {
 			const float		pad	  = static_cast<float>(kPlacedObstaclePadMm) / static_cast<float>(kTileMm);
 			const glm::vec2 reach = collision.halfExtentsMeters + glm::vec2{pad, pad};
 			ring.reserve(4);
 			for (const glm::vec2 corner : {glm::vec2{-1.0F, -1.0F}, glm::vec2{1.0F, -1.0F}, glm::vec2{1.0F, 1.0F}, glm::vec2{-1.0F, 1.0F}}) {
-				ring.push_back(toMm(transform.toWorld(collision.offsetMeters + corner * reach)));
+				ring.push_back(cornerAt(collision.offsetMeters + corner * reach));
 			}
 		} else if (collision.type == assets::CollisionShapeType::Polygon) {
 			ring.reserve(collision.pointsMeters.size());
 			for (const glm::vec2& point : collision.pointsMeters) {
-				ring.push_back(toMm(transform.toWorld(point)));
+				ring.push_back(cornerAt(point));
 			}
 		}
 

@@ -7,6 +7,7 @@
 // in separate by-reference params; this struct is read-only.
 
 #include "assets/placement/DrawBound.h"
+#include "assets/placement/EntitySprite.h"
 #include "assets/placement/PlacementExecutor.h"
 #include "assets/placement/RenderFrame.h"
 #include "world/camera/WorldCamera.h"
@@ -23,7 +24,7 @@ namespace assets {
 struct RenderContext {
 	const assets::PlacementExecutor&		   executor;
 	const std::unordered_set<world::ChunkCoordinate>& processedChunks;
-	const std::vector<assets::PlacedEntity>*   dynamicEntities; // may be null
+	const std::vector<assets::EntitySprite>*   dynamicEntities; // may be null
 	const RenderFrame&						   frame;
 	uint64_t								   frameCounter = 0;
 	// What the frame can show, in the render frame: every path culls against it as it culls against the view.

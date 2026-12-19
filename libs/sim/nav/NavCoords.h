@@ -1,11 +1,8 @@
 #pragma once
 
-// The single place the navmesh pipeline crosses the meters<->millimeters boundary.
-// Game data (entity positions, tile sizes) is float meters; committed geometry and
-// the navmesh are integer millimeters (geometry::Vec2i64). Every conversion in the
-// nav extractors routes through these inlines so the rounding rule lives in one
-// spot and is trivially auditable. tile == meter in this game (kTileSize = 1.0), so
-// a tile coordinate is a meter coordinate is a *1000 mm coordinate.
+// Where world points and the navmesh's integer millimetres (geometry::Vec2i64) meet: a point
+// reaches the mesh through sheetMillimeters and comes back through sheetPoint, and a span between
+// two mesh points is read in metres through offsetMeters.
 
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/coordinates/Nanometers.h"
@@ -22,17 +19,11 @@
 
 namespace nav {
 
-	inline geometry::Vec2i64 toMm(glm::vec2 meters) {
+	// A span in mesh millimetres (a box's size, or the gap between two mesh points), in metres.
+	inline glm::vec2 offsetMeters(geometry::Vec2i64 spanMm) {
 		return {
-			std::llround(static_cast<double>(meters.x) * static_cast<double>(geometry::kMillimetersPerMeter)),
-			std::llround(static_cast<double>(meters.y) * static_cast<double>(geometry::kMillimetersPerMeter)),
-		};
-	}
-
-	inline glm::vec2 toMeters(geometry::Vec2i64 mm) {
-		return {
-			static_cast<float>(static_cast<double>(mm.x) / static_cast<double>(geometry::kMillimetersPerMeter)),
-			static_cast<float>(static_cast<double>(mm.y) / static_cast<double>(geometry::kMillimetersPerMeter)),
+			static_cast<float>(static_cast<double>(spanMm.x) / static_cast<double>(geometry::kMillimetersPerMeter)),
+			static_cast<float>(static_cast<double>(spanMm.y) / static_cast<double>(geometry::kMillimetersPerMeter)),
 		};
 	}
 

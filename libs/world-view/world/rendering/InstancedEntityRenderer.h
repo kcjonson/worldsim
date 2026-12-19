@@ -347,10 +347,10 @@ class InstancedEntityRenderer {
 	/// Strokes outline pieces [first, first + count) and flushes, at this point in the stream.
 	void drawOutlinePieces(size_t first, size_t count, const assets::RenderContext& ctx);
 
-	/// Append one animated entity's per-part-deformed, screen-space triangles to
+	/// Append one animated upright's per-part-deformed, screen-space triangles to
 	/// the CPU batch (anim*). animVertexBase tracks the batch's 16-bit index base.
 	void emitAnimated(
-		const assets::PlacedEntity&		 entity,
+		const assets::Upright&			 upright,
 		const cedar::TessellatedMesh* mesh,
 		glm::vec2 origin, const assets::RenderFrame& frame,
 		uint32_t& animVertexBase
