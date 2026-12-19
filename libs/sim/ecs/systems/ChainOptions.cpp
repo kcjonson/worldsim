@@ -17,6 +17,7 @@
 #include "../EntityPosition.h"
 #include "../FoodServices.h"
 #include "../InventoryMass.h"
+#include "../PointText.h"
 #include "../WorkServices.h"
 #include "../WorkingStation.h"
 #include "../components/Action.h"
@@ -320,8 +321,7 @@ namespace ecs {
 			target.identity =
 				goal.destinationEntity != kInvalidEntity ? TargetIdentity{EntityKey{goal.destinationEntity}} : TargetIdentity{PointPlace{}};
 			target.defNameId = goal.destinationDefNameId;
-			// The goals keep their places in the play frame until the goal registry takes points.
-			target.position = playFramePoint(goal.destinationPosition);
+			target.position = goal.destinationPosition;
 			target.goal = target.position;
 			return target;
 		}
@@ -505,7 +505,7 @@ namespace ecs {
 		queries::QueryGoal query{
 			.goalId = goal.id,
 			.destination = goal.destinationEntity,
-			.destinationPosition = playFramePoint(goal.destinationPosition),
+			.destinationPosition = goal.destinationPosition,
 			.item = item,
 			.builderSpots = goal.builderSpots,
 			.outline = foundation != nullptr ? &foundation->ring : nullptr,
@@ -1302,8 +1302,8 @@ namespace ecs {
 			task->timeSinceEvaluation = std::max(task->timeSinceEvaluation, kReEvalInterval);
 		}
 		LOG_INFO(
-			Engine, "[AI] Entity %llu: ordered %s at (%.1f, %.1f)", static_cast<unsigned long long>(colonist), library->orders[order.index].id.c_str(),
-			playFrameMeters(target.position).x, playFrameMeters(target.position).y
+			Engine, "[AI] Entity %llu: ordered %s at %s", static_cast<unsigned long long>(colonist), library->orders[order.index].id.c_str(),
+			pointText(target.position).c_str()
 		);
 		return OrderRefusal::None;
 	}
@@ -1577,9 +1577,9 @@ namespace ecs {
 			}
 			const auto* at = world->getComponent<Location>(goal.destinationEntity);
 			offer.target = destinationOf(goal);
-			offer.target.position = at != nullptr ? at->point : playFramePoint(*package->targetPosition);
+			offer.target.position = at != nullptr ? at->point : *package->targetPosition;
 			offer.target.goal = offer.target.position;
-			offer.destination = placeAt(playFramePoint(*package->targetPosition));
+			offer.destination = placeAt(*package->targetPosition);
 			offer.destination.turn = package->targetRotation;
 			offer.exactDestination = true;
 		} else {
@@ -1767,7 +1767,7 @@ namespace ecs {
 		const ChainDecision& decision, ChainOffer&& offer, EvaluatedOption& option, const GoalTask& goal, DecisionTrace& trace
 	) {
 		const EntityID			   station = goal.destinationEntity;
-		const CraftStationReading& reading = craftStationReading(station, playFramePoint(goal.destinationPosition));
+		const CraftStationReading& reading = craftStationReading(station, goal.destinationPosition);
 		if (reading.state == CraftStationReading::State::NoCraft) {
 			return;
 		}

@@ -9,7 +9,7 @@
 
 #include <assets/ThoughtConfig.h>
 
-#include <glm/vec2.hpp>
+#include <world/coordinates/WorldPoint.h>
 
 #include <cstdint>
 #include <optional>
@@ -36,8 +36,8 @@ namespace ecs {
 		ThoughtSubjectKind kind = ThoughtSubjectKind::Nothing;
 		EntityID		   entity = kInvalidEntity;
 		/// The definition's AssetRegistry id, for a kind.
-		uint32_t  definition = 0;
-		glm::vec2 place{0.0F, 0.0F};
+		uint32_t		  definition = 0;
+		world::WorldPoint place;
 
 		[[nodiscard]] static ThoughtSubject aboutNothing() { return {}; }
 		[[nodiscard]] static ThoughtSubject aboutColonist(EntityID colonistId) {
@@ -49,7 +49,7 @@ namespace ecs {
 		[[nodiscard]] static ThoughtSubject aboutKind(uint32_t definitionId) {
 			return {.kind = ThoughtSubjectKind::Kind, .definition = definitionId};
 		}
-		[[nodiscard]] static ThoughtSubject aboutPlace(glm::vec2 position) {
+		[[nodiscard]] static ThoughtSubject aboutPlace(world::WorldPoint position) {
 			return {.kind = ThoughtSubjectKind::Place, .place = position};
 		}
 

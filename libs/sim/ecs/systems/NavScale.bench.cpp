@@ -44,6 +44,9 @@
 #define NOMINMAX
 #include <windows.h>
 #include <psapi.h>
+#include <ecs/LandingPoints.test.h>
+
+using ecs::test::kLanding;
 #endif
 
 namespace {
@@ -54,7 +57,7 @@ namespace {
 	// water and obstacles all stand on it.
 	gnav::NavInputPolygon chunkGround(world::ChunkCoordinate coord) {
 		const std::int64_t		side = static_cast<std::int64_t>(world::kChunkSize) * geometry::kMillimetersPerMeter;
-		const geometry::Vec2i64 lo	 = world::playFrameCornerMillimeters(coord);
+		const geometry::Vec2i64 lo	 = nav::sheetMillimeters(world::WorldPoint(coord, glm::dvec2(0.0)));
 		return nav::meshLimit({lo.x + side / 2, lo.y + side / 2}, side * 3 / 4);
 	}
 
@@ -112,9 +115,9 @@ namespace {
 			world::ChunkManager chunks(std::make_unique<world::GeneratedWorldSampler>(landing->planet, site.latDeg, site.lonDeg));
 			chunks.setLoadRadius(0);
 			chunks.setUnloadRadius(0);
-			for (const world::ChunkCoordinate coord : spiral(world::heldChunkOf(ecs::playFramePoint(glm::vec2(out.start.x, out.start.y))), 32)) {
+			for (const world::ChunkCoordinate coord : spiral(world::heldChunkOf(kLanding + glm::vec2(out.start.x, out.start.y)), 32)) {
 				const glm::vec2 centre{(static_cast<float>(coord.column()) + 0.5F) * 512.0F, (static_cast<float>(coord.row()) + 0.5F) * 512.0F};
-				chunks.update(ecs::playFramePoint(glm::vec2(centre.x, centre.y)));
+				chunks.update(kLanding + glm::vec2(centre.x, centre.y));
 				chunks.finishPendingGeneration();
 				const world::Chunk* chunk = chunks.getChunk(coord);
 				if (chunk == nullptr) {
@@ -147,7 +150,7 @@ namespace {
 	gnav::PatchableMesh makeMesh() { return gnav::PatchableMesh{}; }
 
 	gnav::NavInputPolygon box(glm::vec2 lo, glm::vec2 hi, bool blocked, std::int64_t provenance) {
-		return {{nav::sheetMillimeters(ecs::playFramePoint(lo)), nav::sheetMillimeters(ecs::playFramePoint(glm::vec2{hi.x, lo.y})), nav::sheetMillimeters(ecs::playFramePoint(hi)), nav::sheetMillimeters(ecs::playFramePoint(glm::vec2{lo.x, hi.y}))}, blocked, provenance};
+		return {{nav::sheetMillimeters(kLanding + lo), nav::sheetMillimeters(kLanding + glm::vec2{hi.x, lo.y}), nav::sheetMillimeters(kLanding + hi), nav::sheetMillimeters(kLanding + glm::vec2{lo.x, hi.y})}, blocked, provenance};
 	}
 
 	// A land point near `p` (the mesh walkable there in truth).
@@ -155,7 +158,7 @@ namespace {
 		for (int r = 0; r < 60; ++r) {
 			for (int k = 0; k < 8; ++k) {
 				const glm::vec2	   q   = p + static_cast<float>(r) * 2.0F * glm::vec2{std::cos(0.785398F * k), std::sin(0.785398F * k)};
-				const std::int32_t tri = mesh.locate(nav::sheetMillimeters(ecs::playFramePoint(q)));
+				const std::int32_t tri = mesh.locate(nav::sheetMillimeters(kLanding + q));
 				if (tri >= 0 && gnav::truthTraversable(mesh.triangles()[static_cast<std::size_t>(tri)])) {
 					return q;
 				}
@@ -286,7 +289,7 @@ namespace {
 			out->mesh.applyPatch({.adds = c.rings});
 		}
 		if (g == Ground::Obstacles) {
-			out->mesh.applyPatch({.adds = obstaclesOver(world::heldChunkOf(ecs::playFramePoint(glm::vec2(out->centre.x, out->centre.y))))});
+			out->mesh.applyPatch({.adds = obstaclesOver(world::heldChunkOf(kLanding + glm::vec2(out->centre.x, out->centre.y)))});
 		}
 		out->mesh.refreshWidths();
 		if (g == Ground::Real) {
@@ -304,7 +307,7 @@ namespace {
 	Timed timedSearch(const SearchGround& g, glm::vec2 from, glm::vec2 to) {
 		const Clock::time_point t = Clock::now();
 		Timed					out;
-		out.result = gnav::pathThrough(g.mesh.view(), nav::sheetMillimeters(ecs::playFramePoint(from)), nav::sheetMillimeters(ecs::playFramePoint(to)), 300);
+		out.result = gnav::pathThrough(g.mesh.view(), nav::sheetMillimeters(kLanding + from), nav::sheetMillimeters(kLanding + to), 300);
 		out.us	   = std::chrono::duration<double, std::micro>(Clock::now() - t).count();
 		return out;
 	}
@@ -322,7 +325,7 @@ namespace {
 		while (static_cast<int>(out.size()) < count) {
 			const glm::vec2 p = ground.centre + glm::vec2{(unit() - 0.5F) * spread, (unit() - 0.5F) * spread};
 			const std::optional<glm::vec2> land = landNear(ground.mesh, p);
-			if (land.has_value() && (g != Ground::Obstacles || ground.mesh.locate(nav::sheetMillimeters(ecs::playFramePoint(*land))) >= 0)) {
+			if (land.has_value() && (g != Ground::Obstacles || ground.mesh.locate(nav::sheetMillimeters(kLanding + *land)) >= 0)) {
 				out.push_back(*land);
 			}
 		}

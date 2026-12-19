@@ -7,7 +7,7 @@
 
 #include "DropResourceCallback.h"
 
-#include <glm/vec2.hpp>
+#include <world/coordinates/WorldPoint.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -64,7 +64,7 @@ namespace ecs {
 		const Task&					task,
 		const std::string&			food,
 		uint32_t					meal,
-		glm::vec2					position,
+		world::WorldPoint			position,
 		const DropResourceCallback& drop
 	);
 

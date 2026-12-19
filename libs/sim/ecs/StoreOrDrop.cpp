@@ -1,6 +1,5 @@
 #include "StoreOrDrop.h"
 
-#include "EntityPosition.h"
 #include "StorageChanges.h"
 #include "World.h"
 #include "components/Inventory.h"
@@ -40,7 +39,7 @@ namespace ecs {
 	}
 
 	uint32_t storeOrDrop(
-		World& world, const std::string& defName, uint32_t quantity, glm::vec2 position, const DropResourceCallback& drop,
+		World& world, const std::string& defName, uint32_t quantity, world::WorldPoint position, const DropResourceCallback& drop,
 		const std::function<void(EntityID container)>& stored
 	) {
 		if (quantity == 0) {
@@ -57,7 +56,7 @@ namespace ecs {
 			};
 			// Reach is a straight arm's length, so a built wall between the colonist and the storage container
 			// rules the storage container out. Doors and windows are gaps in the occluders, as they are for sight.
-			const geometry::Vec2i64				   fromMm = nav::sheetMillimeters(ecs::playFramePoint(position));
+			const geometry::Vec2i64				   fromMm = nav::sheetMillimeters(position);
 			const auto							   reachMm = static_cast<std::int64_t>(std::ceil(kStoreWithinReachMeters * 1000.0F)) + 1;
 			std::vector<geometry::OccluderSegment> walls;
 			if (const auto* vision = world.tryGetSystem<VisionSystem>()) {
@@ -66,18 +65,16 @@ namespace ecs {
 
 			std::vector<Candidate> inReach;
 			for (auto [entity, config, inventory, location] : world.view<StorageConfiguration, Inventory, Location>()) {
-				const glm::vec2 meters = ecs::playFrameMeters(location.point);
 				// A packaged storage container isn't set down yet and a station's store only takes its recipe's bill.
 				if (world.hasComponent<Packaged>(entity) || world.hasComponent<WorkQueue>(entity)) {
 					continue;
 				}
-				const float dx = meters.x - position.x;
-				const float dy = meters.y - position.y;
-				const float distSq = dx * dx + dy * dy;
+				const glm::vec2 apart = world::offset(position, location.point);
+				const float		distSq = apart.x * apart.x + apart.y * apart.y;
 				if (distSq > kStoreWithinReachMeters * kStoreWithinReachMeters) {
 					continue;
 				}
-				if (!walls.empty() && !geometry::hasLineOfSight(fromMm, nav::sheetMillimeters(ecs::playFramePoint(meters)), reachMm, walls)) {
+				if (!walls.empty() && !geometry::hasLineOfSight(fromMm, nav::sheetMillimeters(location.point), reachMm, walls)) {
 					continue;
 				}
 				const uint32_t room = storageRoomFor(config, inventory, defName, def->category);
@@ -108,7 +105,7 @@ namespace ecs {
 
 		if (remaining > 0) {
 			if (drop) {
-				drop(defName, position.x, position.y, remaining, position);
+				drop(defName, position, remaining, position);
 			} else {
 				LOG_WARNING(Engine, "[Action] Cannot drop %u x %s - drop callback not configured (lost)", remaining, defName.c_str());
 			}

@@ -6,7 +6,6 @@
 // as points, and a NavigationSystem in a world of its own answers only which placed obstacles are in its mesh.
 
 #include "CollisionSystem.h"
-#include <construction/ConstructionPoints.test.h>
 #include "MovementSystem.h"
 #include "NavigationSystem.h"
 #include "PhysicsSystem.h"
@@ -34,6 +33,7 @@
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/SyntheticWorldSampler.h>
+#include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
 #include <world/coordinates/WorldPointTestSupport.h>
@@ -87,44 +87,30 @@ namespace ecs {
 			std::vector<std::uint64_t> route;
 		};
 
-		geometry::Vec2i64 playFrameMillimeters(world::WorldPoint point) {
-			const glm::dvec2 meters = world::offsetExact(world::WorldPoint{}, point);
-			return {std::llround(meters.x * 1000.0), std::llround(meters.y * 1000.0)};
-		}
-
-		// Placement holds play-frame floats: the tree's position there must be its point exactly, or a shift moves it.
-		glm::vec2 exactPlayFrame(world::WorldPoint point) {
-			const glm::vec2 meters = playFrameMeters(point);
-			EXPECT_EQ(playFramePoint(meters), point) << "the scenario's placed obstacle isn't on the float lattice there";
-			return meters;
-		}
-
 		Trace runScenario(world::ChunkCoordinate originChunk) {
 			const world::test::TestPoints at{world::test::origin(originChunk)};
 			const auto					  point = [&](glm::vec2 meters) { return at(meters.x, meters.y); };
-			const glm::vec2				  playOrigin = playFrameMeters(at(0.0, 0.0));
-			const world::ChunkCoordinate  playChunk = world::heldChunkOf(ecs::playFramePoint(playOrigin));
+			const world::ChunkCoordinate  originHeld = world::heldChunkOf(at(0.0, 0.0));
 
-			// The tree, placed in its play-frame chunk, and the nav mesh round it, in a world of nav's own.
+			// The tree, placed in its held chunk, and the nav mesh round it, in a world of nav's own.
 			assets::AssetRegistry&	   registry = assets::AssetRegistry::Get();
 			assets::PlacementExecutor executor(registry);
-			const glm::vec2			   treeAt = exactPlayFrame(point(kTree));
 			{
 				assets::SpatialIndex index;
 				assets::PlacedEntity tree;
 				tree.defName = kTreeDefName;
-				tree.point = playFramePoint(treeAt);
+				tree.point = point(kTree);
 				index.insert(tree);
 				assets::AsyncChunkPlacementResult result;
-				result.coord = world::heldChunkOf(ecs::playFramePoint(treeAt));
+				result.coord = world::heldChunkOf(point(kTree));
 				result.spatialIndex = std::move(index);
 				executor.storeChunkResult(std::move(result));
 			}
-			placeNothingElsewhere(executor, nullptr, {world::Sheet::Main, playChunk.column() - 2, playChunk.row() - 2}, {world::Sheet::Main, playChunk.column() + 2, playChunk.row() + 2});
+			placeNothingElsewhere(executor, nullptr, {world::Sheet::Main, originHeld.column() - 2, originHeld.row() - 2}, {world::Sheet::Main, originHeld.column() + 2, originHeld.row() + 2});
 			world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(7, world::SyntheticMap{}));
 			chunks.setLoadRadius(1);
 			chunks.setUnloadRadius(2);
-			chunks.update(ecs::playFramePoint(glm::vec2(treeAt.x, treeAt.y)));
+			chunks.update(point(kTree));
 			chunks.finishPendingGeneration();
 
 			World navWorld;
@@ -136,7 +122,7 @@ namespace ecs {
 			nav.setChunkManager(&chunks);
 			nav.setPlacementData(&executor, nullptr);
 			nav.finishPendingBuilds();
-			EXPECT_FALSE(nav.isValidPosition(treeAt + glm::vec2{0.0F, 0.1F})) << "the tree is in nav's mesh";
+			EXPECT_FALSE(nav.isValidPosition(point(kTree + glm::vec2{0.0F, 0.1F}))) << "the tree is in nav's mesh";
 
 			Trace trace;
 			const nav::RouteTicket ticket = nav.requestRoute(point(kRouteWest), std::array{point(kRouteEast)}, AgentRadius{}.radiusMeters);
@@ -157,10 +143,12 @@ namespace ecs {
 				}
 			}
 
-			// The wall, built in construction's play-frame millimetres.
+			// The wall, its ends on whole millimetres.
+			const world::Frame				wallFrame = world::Frame::at(at(0.0, 0.0));
+			const auto						wholeMillimeter = [&](glm::vec2 meters) { return wallFrame.point(wallFrame.millimeters(point(meters))); };
 			construction::ConstructionWorld construction;
 			const construction::SegmentCommitResult wall = construction.commitSegment(
-				construction::test::at(playFrameMillimeters(point(kWallSouth))), construction::test::at(playFrameMillimeters(point(kWallNorth))), "Wood", "Standard",
+				wholeMillimeter(kWallSouth), wholeMillimeter(kWallNorth), "Wood", "Standard",
 				construction::kInvalidFoundation, construction.version()
 			);
 			EXPECT_TRUE(wall.ok());

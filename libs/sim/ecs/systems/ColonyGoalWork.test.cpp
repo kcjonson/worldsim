@@ -27,6 +27,9 @@
 #include <string_view>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
+#include <ecs/LandingPoints.test.h>
+
+using ecs::test::fromLanding;
 
 namespace ecs::test {
 
@@ -136,14 +139,14 @@ namespace ecs::test {
 				testing::wireChains(world, testing::shippedEntries(), chains);
 			}
 			const EntityID entity = colonist(Task{}, std::move(options));
-			ecs::setPosition(world, entity, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
+			ecs::setPosition(world, entity, fromLanding(0.0F, 0.0F));
 			world.addComponent<NeedsComponent>(entity, testing::shippedNeeds());
 			world.addComponent<Memory>(entity, Memory{});
 			world.addComponent<Inventory>(entity, Inventory::createForColonist());
 			world.addComponent<Action>(entity, Action{});
 			ChainTarget target;
 			target.identity = EntityKey{structure};
-			target.position = ecs::playFramePoint(glm::vec2{5.0F, 0.0F});
+			target.position = fromLanding(5.0F, 0.0F);
 			target.goal = target.position;
 			// The place a build is worked from: one of no foundation's spots, which no claim holds.
 			ChainTarget place;

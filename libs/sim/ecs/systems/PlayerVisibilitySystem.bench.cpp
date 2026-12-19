@@ -37,6 +37,10 @@
 #include <random>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
+#include <ecs/LandingPoints.test.h>
+
+using ecs::test::fromLanding;
+using ecs::test::kLanding;
 
 namespace {
 
@@ -79,14 +83,14 @@ namespace {
 			PlayerVisibilitySystem& visibility = world.registerSystem<PlayerVisibilitySystem>();
 			std::mt19937			random(29);
 			std::uniform_real_distribution<float> unit(0.0F, 1.0F);
-			visibility.revealLanding(ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 150.0F);
+			visibility.revealLanding(fromLanding(0.0F, 0.0F), 150.0F);
 
 			std::vector<Walker> walkers;
 			for (int i = 0; i < colonists; ++i) {
 				Walker walker;
 				walker.colonist = world.createEntity();
 				const float angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(i) / static_cast<float>(colonists);
-				ecs::setPosition(world, walker.colonist, ecs::playFramePoint(glm::vec2{std::cos(angle), std::sin(angle)} * 3.0F));
+				ecs::setPosition(world, walker.colonist, kLanding + (glm::vec2{std::cos(angle), std::sin(angle)} * 3.0F));
 				world.addComponent<Colonist>(walker.colonist, Colonist{"Walker"});
 				joinColony(world, walker.colonist);
 				world.addComponent<Memory>(walker.colonist, Memory{});
@@ -99,7 +103,7 @@ namespace {
 			std::size_t mostPending = 0;
 			for (int tick = 0; tick < kTicks; ++tick) {
 				for (Walker& walker : walkers) {
-					glm::vec2 at = ecs::playFrameMeters(world.getComponent<ecs::Location>(walker.colonist)->point);
+					glm::vec2 at = world::offset(kLanding, world.getComponent<ecs::Location>(walker.colonist)->point);
 					walker.untilTurn -= kTick * speed;
 					if (walker.untilTurn <= 0.0F) {
 						const float turn  = (unit(random) - 0.5F) * 2.0F * std::numbers::pi_v<float> / 3.0F;
@@ -111,7 +115,7 @@ namespace {
 						}
 					}
 					at += glm::vec2{std::cos(walker.heading), std::sin(walker.heading)} * (kWalkMps * speed * kTick);
-					ecs::setPosition(world, walker.colonist, ecs::playFramePoint(at));
+					ecs::setPosition(world, walker.colonist, kLanding + at);
 				}
 				vision.update(kTick);
 				const auto start = std::chrono::steady_clock::now();
@@ -259,7 +263,7 @@ namespace {
 			PlayerVisibilitySystem& visibility = world.registerSystem<PlayerVisibilitySystem>();
 			vision.setConstructionWorld(&walls);
 			visibility.setConstructionWorld(&walls);
-			visibility.revealLanding(ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 150.0F);
+			visibility.revealLanding(fromLanding(0.0F, 0.0F), 150.0F);
 			std::mt19937 random(31);
 
 			std::vector<Resident> residents;
@@ -269,7 +273,7 @@ namespace {
 				resident.colonist = world.createEntity();
 				resident.column	  = static_cast<std::size_t>(i) % rooms % (kColumnsAt.size() - 1);
 				resident.row	  = static_cast<std::size_t>(i) % rooms / (kColumnsAt.size() - 1);
-				ecs::setPosition(world, resident.colonist, ecs::playFramePoint(roomCentre(resident.column, resident.row)));
+				ecs::setPosition(world, resident.colonist, kLanding + roomCentre(resident.column, resident.row));
 				world.addComponent<Colonist>(resident.colonist, Colonist{"Resident"});
 				joinColony(world, resident.colonist);
 				world.addComponent<Memory>(resident.colonist, Memory{});
@@ -291,7 +295,7 @@ namespace {
 			SlowestTick slowest;
 			for (int tick = 0; tick < kTicks; ++tick) {
 				for (Resident& resident : residents) {
-					glm::vec2  at		 = ecs::playFrameMeters(world.getComponent<ecs::Location>(resident.colonist)->point);
+					glm::vec2  at		 = world::offset(kLanding, world.getComponent<ecs::Location>(resident.colonist)->point);
 					float	   remaining = kWalkMps * speed * kTick;
 					while (remaining > 0.0F) {
 						if (resident.route.empty()) {
@@ -308,7 +312,7 @@ namespace {
 							remaining = 0.0F;
 						}
 					}
-					ecs::setPosition(world, resident.colonist, ecs::playFramePoint(at));
+					ecs::setPosition(world, resident.colonist, kLanding + at);
 				}
 				const auto visionStart = std::chrono::steady_clock::now();
 				vision.update(kTick);

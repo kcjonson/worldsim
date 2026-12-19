@@ -14,6 +14,9 @@
 #include <memory>
 #include <optional>
 #include <vector>
+#include <ecs/LandingPoints.test.h>
+
+using ecs::test::fromLanding;
 
 namespace ecs {
 
@@ -38,7 +41,7 @@ namespace ecs {
 
 		EntityID installedStorageContainer(StorageConfiguration config) {
 			const EntityID container = world->createEntity();
-			ecs::setPosition(*world, container, ecs::playFramePoint(glm::vec2{2.0F, 2.0F}));
+			ecs::setPosition(*world, container, fromLanding(2.0F, 2.0F));
 			world->addComponent<Inventory>(container, Inventory::createForStorage());
 			world->addComponent<StorageConfiguration>(container, std::move(config));
 			return container;
@@ -48,7 +51,7 @@ namespace ecs {
 		// until the player places it, which gives it one.
 		EntityID craftedStorageContainer(std::optional<glm::vec2> target) {
 			const EntityID container = installedStorageContainer(StorageConfiguration::createDefault(assets::StorageCapability{}));
-			world->addComponent<Packaged>(container, Packaged{target, false});
+			world->addComponent<Packaged>(container, Packaged{test::pointFromLanding(target), false});
 			return container;
 		}
 
@@ -58,7 +61,7 @@ namespace ecs {
 			runFrames(kFramesUntilBothPolled);
 			const GoalTask* umbrella = GoalTaskRegistry::Get().getGoalByDestination(container);
 			EXPECT_NE(umbrella, nullptr) << "an installed storage container with rules has its storage umbrella before the move";
-			world->addComponent<Packaged>(container, Packaged{target, false});
+			world->addComponent<Packaged>(container, Packaged{test::pointFromLanding(target), false});
 			return container;
 		}
 
@@ -138,7 +141,7 @@ namespace ecs {
 
 	TEST_F(StorageContainerGoalOwnershipTest, AStorageContainerWithNoRulesKeepsItsPlacementGoal) {
 		const EntityID container = installedStorageContainer(StorageConfiguration::createEmpty());
-		world->addComponent<Packaged>(container, Packaged{glm::vec2{6.0F, 2.0F}, false});
+		world->addComponent<Packaged>(container, Packaged{fromLanding(6.0F, 2.0F), false});
 
 		const uint64_t goal = placementGoalOnceUp(container);
 		ASSERT_NE(goal, 0U);

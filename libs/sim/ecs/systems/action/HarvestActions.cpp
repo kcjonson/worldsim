@@ -2,6 +2,7 @@
 
 #include "../../EntityPosition.h"
 #include "../../InventoryMass.h"
+#include "../../PointText.h"
 #include "../../StorageChanges.h"
 #include "../../World.h"
 #include "../../components/Action.h"
@@ -68,8 +69,7 @@ namespace ecs {
 
 	bool ActionSystem::takeFromSource(bool clears, const Action& action, world::WorldPoint colonistPosition, Inventory& inventory, Memory& memory) {
 		const auto& source = action.takeSource();
-		// The app takes, drops and decrements in the play frame until its callbacks take points.
-		const glm::vec2 sourceAt = playFrameMeters(source.sourcePosition);
+		const world::WorldPoint sourceAt = source.sourcePosition;
 
 		auto& harvestRegistry = assets::AssetRegistry::Get();
 
@@ -91,7 +91,7 @@ namespace ecs {
 		const auto takeSource = [&](SourceTake take) {
 			const SourceState state =
 				m_onTakeSource
-					? m_onTakeSource(source.sourceDefName, sourceAt.x, sourceAt.y, take, source.regrowthTime)
+					? m_onTakeSource(source.sourceDefName, sourceAt, take, source.regrowthTime)
 					: SourceState::Ready;
 			if (take == SourceTake::Remove || state == SourceState::Gone) {
 				memory.forgetWorldEntity(source.sourcePosition, harvestRegistry.getDefNameId(source.sourceDefName));
@@ -99,10 +99,9 @@ namespace ecs {
 			if (state != SourceState::Ready) {
 				LOG_DEBUG(
 					Engine,
-					"[Action] Source %s at (%.1f, %.1f) was %s at completion: no yield",
+					"[Action] Source %s at %s was %s at completion: no yield",
 					source.sourceDefName.c_str(),
-					sourceAt.x,
-					sourceAt.y,
+					pointText(sourceAt).c_str(),
 					state == SourceState::Gone ? "gone" : "regrowing"
 				);
 			}
@@ -115,9 +114,9 @@ namespace ecs {
 			if (quantity == 0 || !m_onDropResource) {
 				return;
 			}
-			const glm::vec2 at = playFrameMeters(source.dropAt.value_or(source.sourcePosition));
-			m_onDropResource(source.itemDefName, at.x, at.y, quantity, playFrameMeters(colonistPosition));
-			LOG_INFO(Engine, "[Action] Dropped loose pile of %u x %s at (%.1f, %.1f)", quantity, source.itemDefName.c_str(), at.x, at.y);
+			const world::WorldPoint at = source.dropAt.value_or(source.sourcePosition);
+			m_onDropResource(source.itemDefName, at, quantity, colonistPosition);
+			LOG_INFO(Engine, "[Action] Dropped loose pile of %u x %s at %s", quantity, source.itemDefName.c_str(), pointText(at).c_str());
 		};
 
 		// A take from a storage container (a withdraw): take the item OUT of the source storage container's
@@ -211,20 +210,18 @@ namespace ecs {
 				memory.forgetWorldEntity(source.sourcePosition, pileDefNameId);
 				LOG_INFO(
 					Engine,
-					"[Action] Hauled last %u x %s from loose pile at (%.1f, %.1f) - pile removed",
+					"[Action] Hauled last %u x %s from loose pile at %s - pile removed",
 					added,
 					source.itemDefName.c_str(),
-					sourceAt.x,
-					sourceAt.y
+					pointText(sourceAt).c_str()
 				);
 			} else {
 				LOG_INFO(
 					Engine,
-					"[Action] Hauled %u x %s from loose pile at (%.1f, %.1f) - %u left",
+					"[Action] Hauled %u x %s from loose pile at %s - %u left",
 					added,
 					source.itemDefName.c_str(),
-					sourceAt.x,
-					sourceAt.y,
+					pointText(sourceAt).c_str(),
 					pile.stack->quantity
 				);
 			}
@@ -244,7 +241,7 @@ namespace ecs {
 				}
 			} else if (request > 0) {
 				const ResourceDraw draw =
-					m_onDecrementResource(source.sourceDefName, sourceAt.x, sourceAt.y, request);
+					m_onDecrementResource(source.sourceDefName, sourceAt, request);
 				added = inventory.addItem(source.itemDefName, std::min(draw.removed, packRoom));
 				dropUncarried(draw.removed - added);
 				took = draw.removed > 0 || clears;
@@ -261,10 +258,9 @@ namespace ecs {
 			} else {
 				LOG_DEBUG(
 					Engine,
-					"[Action] Colonist at carry limit - leaving %s at (%.1f, %.1f) for next trip",
+					"[Action] Colonist at carry limit - leaving %s at %s for next trip",
 					source.sourceDefName.c_str(),
-					sourceAt.x,
-					sourceAt.y
+					pointText(sourceAt).c_str()
 				);
 			}
 		} else {

@@ -10,6 +10,10 @@
 #include "assets/AssetRegistry.h"
 
 #include <gtest/gtest.h>
+#include <ecs/LandingPoints.test.h>
+
+using ecs::test::fromLanding;
+using ecs::test::kLanding;
 
 using namespace ecs;
 
@@ -32,7 +36,7 @@ namespace {
 
 		EntityID createStorageContainer(glm::vec2 position) {
 			const EntityID container = world.createEntity();
-			ecs::setPosition(world, container, ecs::playFramePoint(position));
+			ecs::setPosition(world, container, kLanding + position);
 			Inventory store;
 			store.maxCapacity = 4;
 			world.addComponent<Inventory>(container, std::move(store));
@@ -65,7 +69,7 @@ TEST_F(StoreOrDropTest, SkipsCraftingStationInReach) {
 	const EntityID container = createStorageContainer({1.2F, 0.0F});
 
 	int		 dropCalls = 0;
-	uint32_t stored = storeOrDrop(world, "Wood", 5, {0.0F, 0.0F}, [&](const std::string&, float, float, uint32_t, glm::vec2) { ++dropCalls; });
+	uint32_t stored = storeOrDrop(world, "Wood", 5, fromLanding(0.0F, 0.0F), [&](const std::string&, world::WorldPoint, uint32_t, world::WorldPoint) { ++dropCalls; });
 
 	EXPECT_EQ(stored, 5U);
 	EXPECT_EQ(world.getComponent<Inventory>(station)->getQuantity("Wood"), 0U);

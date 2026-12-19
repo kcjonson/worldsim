@@ -98,6 +98,10 @@
 #include <string>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
+#include <ecs/LandingPoints.test.h>
+
+using ecs::test::fromLanding;
+using ecs::test::kLanding;
 
 namespace {
 
@@ -242,7 +246,7 @@ namespace {
 		int placed = 0;
 		for (int draws = 0; placed < count && draws < 2 * count; ++draws) {
 			const glm::vec2 at{(unit() - 0.5F) * 200.0F, (unit() - 0.5F) * 200.0F};
-			placed += memory.rememberWorldEntity(ecs::playFramePoint(at), defId, mask) ? 1 : 0;
+			placed += memory.rememberWorldEntity(kLanding + at, defId, mask) ? 1 : 0;
 		}
 		return placed == count;
 	}
@@ -271,9 +275,9 @@ namespace {
 	// A Human at `home` with the shipped needs, all met, and `memory`.
 	ecs::EntityID addColonist(ecs::World& world, glm::vec2 home, const ecs::Memory& memory) {
 		const ecs::EntityID colonist = world.createEntity();
-		ecs::setPosition(world, colonist, ecs::playFramePoint(home));
+		ecs::setPosition(world, colonist, kLanding + home);
 		world.addComponent<ecs::Velocity>(colonist, ecs::Velocity{{0.0F, 0.0F}});
-		world.addComponent<ecs::MovementTarget>(colonist, ecs::MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
+		world.addComponent<ecs::MovementTarget>(colonist, ecs::MovementTarget{fromLanding(0.0F, 0.0F), 2.0F, false});
 		world.addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
 		world.addComponent<ecs::Memory>(colonist, memory);
 		world.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist());
@@ -380,7 +384,7 @@ namespace {
 				  decisions,
 				  [&] {
 					  for (std::size_t index = 0; index < colonists.size(); ++index) {
-						  ecs::setPosition(world, colonists[index], ecs::playFramePoint(homes[index]));
+						  ecs::setPosition(world, colonists[index], kLanding + homes[index]);
 						  ecs::Task& task = *world.getComponent<ecs::Task>(colonists[index]);
 						  if (freshPick) {
 							  task.clear();
