@@ -468,13 +468,20 @@ namespace ecs {
 						}
 						task.clear();
 					} else if (world->hasComponent<WildAnimal>(entity)) {
-						// An animal has no home to go back to: it drops what it was doing and decides again where it stands.
+						// An animal has no home to go back to: it drops what it was doing, stands, and decides again where it
+						// stands at its interval, not every tick while the ground round it stays unwalkable.
+						if (auto* np = world->getComponent<NavPath>(entity)) {
+							np->valid = false;
+						}
+						movementTarget.active = false;
 						m_claims.retire(task.instanceId);
 						dropRoute(task);
 						if (auto* stale = world->getComponent<Action>(entity)) {
 							stale->clear();
 						}
 						task.clear();
+						task.decideAtInterval = true;
+						task.timeSinceEvaluation = 0.0F;
 					} else if (m_colonyOrigin.has_value()) {
 						// Last-resort guarantee: the mesh has NO walkable face anywhere in range
 						// (nearestPathablePoint found nothing -- a degenerate or all-blocked local

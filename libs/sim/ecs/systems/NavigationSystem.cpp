@@ -989,8 +989,8 @@ namespace ecs {
 	// Read as offsets from the served limit's centre.
 	world::WorldPoint NavigationSystem::stepWithinSight(EntityID mover, world::WorldPoint from, world::WorldPoint to) const {
 		const auto disc = moverDiscs.find(mover);
-		if (disc == moverDiscs.end()) {
-			// A mover with no disc of its own (a wild animal) steps only onto ground another's served limit holds.
+		if (disc == moverDiscs.end() && world != nullptr && world->hasComponent<WildAnimal>(mover)) {
+			// A wild animal has no disc of its own: it steps only inside another mover's served limit.
 			const bool held = std::ranges::any_of(moverDiscs, [to](const auto& entry) {
 				if (!entry.second.served.has_value()) {
 					return false;
@@ -1001,7 +1001,7 @@ namespace ecs {
 			});
 			return held ? to : from;
 		}
-		if (!disc->second.served.has_value()) {
+		if (disc == moverDiscs.end() || !disc->second.served.has_value()) {
 			return from;
 		}
 		const world::WorldPoint& centre = disc->second.served->centre;
