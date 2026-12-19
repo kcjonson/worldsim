@@ -615,12 +615,12 @@ namespace ecs::test {
 		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }, 300));
 	}
 
-	// The same just west of the seam on a sheet that wraps: the footprint's chunk is held, and checked, as (-1, 0).
+	// The same just west of the seam on a sheet that wraps: the footprint's chunk is held, and checked, in the last column.
 	TEST_F(FootprintClearingTest, SiteJustWestOfTheSeamClearsOnceItsChunkIsPlaced) {
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
 		reshapeSite({{-12000, 4000}, {-4000, 4000}, {-4000, 12000}, {-12000, 12000}});
 		placeBareChunk({-8.0F, 8.0F});
-		ASSERT_EQ(fromLanding(-8.0F, 8.0F).chunk(), world::ChunkCoordinate(world::Sheet::Main, -1, 0));
+		ASSERT_EQ(fromLanding(-8.0F, 8.0F).chunk(), world::ChunkCoordinate(world::Sheet::Main, world::test::kSmallSheetColumns - 1, 0));
 		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }, 300));
 	}
 

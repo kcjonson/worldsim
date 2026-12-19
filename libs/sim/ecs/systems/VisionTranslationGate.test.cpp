@@ -33,6 +33,7 @@
 
 #include <vision/SeenArea.h>
 #include <vision/SightPoints.h>
+#include <visibility/SightPolygon.h>
 
 #include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkCoordinate.h>
@@ -49,8 +50,10 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <memory>
+#include <numbers>
 #include <string>
 #include <tuple>
 #include <unordered_set>
@@ -336,7 +339,12 @@ namespace ecs {
 			ASSERT_NE(shoreId, 0U);
 			const Memory&						  memory = *world.getComponent<Memory>(observer);
 			const std::int64_t					  sightMm = std::llround(static_cast<double>(memory.sightRadius) * 1000.0);
-			// Sight's radius test is a float one: a point within a millimetre of the rim may go either way.
+			// Sight is bounded by the sides of a polygon whose corners lie on its radius (geometry::kSightSides), and its
+			// radius test is a float one: a point between the sides' nearest reach, less a millimetre, and a millimetre
+			// past the radius may go either way.
+			const auto sidesReachMm = static_cast<std::int64_t>(
+				std::floor(static_cast<double>(sightMm) * std::cos(std::numbers::pi / static_cast<double>(geometry::kSightSides)))
+			) - 1;
 			std::vector<std::pair<std::int64_t, std::int64_t>> expected;
 			std::vector<std::pair<std::int64_t, std::int64_t>> onTheRim;
 			const Vec2i64									   eyeInChunk{40000, 20000};
@@ -344,7 +352,7 @@ namespace ecs {
 				const Vec2i64			apart = stored - eyeInChunk;
 				const std::int64_t		squared = (apart.x * apart.x) + (apart.y * apart.y);
 				const world::WorldPoint place = frame.point(stored);
-				if (squared <= (sightMm - 1) * (sightMm - 1)) {
+				if (squared <= sidesReachMm * sidesReachMm) {
 					expected.emplace_back(place.millimeters().x, place.millimeters().y);
 				} else if (squared <= (sightMm + 1) * (sightMm + 1)) {
 					onTheRim.emplace_back(place.millimeters().x, place.millimeters().y);
