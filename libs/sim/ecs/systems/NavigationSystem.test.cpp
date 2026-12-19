@@ -274,7 +274,7 @@ namespace {
 					const std::vector<glm::vec2>& positions) {
 		std::unordered_map<ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 		for (const glm::vec2 p : positions) {
-			const ChunkCoordinate coord = ecs::playFramePoint(glm::vec2(p.x, p.y)).chunk();
+			const ChunkCoordinate coord = world::heldChunkOf(ecs::playFramePoint(glm::vec2(p.x, p.y)));
 			auto&				  r		= byChunk[coord];
 			r.coord						= coord;
 			PlacedEntity e;
@@ -1007,7 +1007,7 @@ TEST_F(NavigationSystemTest, FelledObstaclePatchesOnlyItsHole) {
 	ASSERT_GT(far.size(), 10u);
 	sys.resetNavQueryStats();
 
-	ASSERT_TRUE(executor.removeEntity(ecs::playFramePoint(glm::vec2(obstacleAt.x, obstacleAt.y)).chunk(), playFramePoint(obstacleAt), "Test_NavFellObstacle"));
+	ASSERT_TRUE(executor.removeEntity(world::heldChunkOf(ecs::playFramePoint(glm::vec2(obstacleAt.x, obstacleAt.y))), playFramePoint(obstacleAt), "Test_NavFellObstacle"));
 	step(world, sys);
 	EXPECT_EQ(sys.navQueryStats().navPatches, 1u) << "the felled obstacle is patched out on the next tick";
 	EXPECT_FALSE(sys.isBuilding());
@@ -1041,7 +1041,7 @@ TEST_F(NavigationSystemTest, GenerationIgnoresObstaclePatches) {
 	settle(sys);
 	const std::uint64_t generation = sys.generation();
 
-	ASSERT_TRUE(executor.removeEntity(ecs::playFramePoint(glm::vec2(obstacleAt.x, obstacleAt.y)).chunk(), playFramePoint(obstacleAt), "Test_NavReachKeyObstacle"));
+	ASSERT_TRUE(executor.removeEntity(world::heldChunkOf(ecs::playFramePoint(glm::vec2(obstacleAt.x, obstacleAt.y))), playFramePoint(obstacleAt), "Test_NavReachKeyObstacle"));
 	step(world, sys);
 	ASSERT_TRUE(meshClear(sys, obstacleAt)) << "the felled obstacle was patched out";
 	EXPECT_EQ(sys.generation(), generation) << "an obstacle patch moved the generation";
@@ -1085,7 +1085,7 @@ namespace {
 					const std::vector<std::pair<std::string, glm::vec2>>& entities) {
 		std::unordered_map<ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 		for (const auto& [defName, at] : entities) {
-			const ChunkCoordinate coord = ecs::playFramePoint(glm::vec2(at.x, at.y)).chunk();
+			const ChunkCoordinate coord = world::heldChunkOf(ecs::playFramePoint(glm::vec2(at.x, at.y)));
 			auto&				  result = byChunk[coord];
 			result.coord				 = coord;
 			PlacedEntity entity;
@@ -1199,7 +1199,7 @@ TEST_F(NavigationSystemTest, FellingATreeRebuildsSightAndNewGroundDoesNot) {
 	ASSERT_TRUE(sys.inSimArea({200.0F, 200.0F})) << "new ground went in";
 	EXPECT_EQ(vision.polygonBuildCount(), built) << "new ground with no obstacle rebuilt his shape";
 
-	ASSERT_TRUE(executor.removeEntity(ecs::playFramePoint(glm::vec2(tree.x, tree.y)).chunk(), playFramePoint(tree), kSightTrunk));
+	ASSERT_TRUE(executor.removeEntity(world::heldChunkOf(ecs::playFramePoint(glm::vec2(tree.x, tree.y))), playFramePoint(tree), kSightTrunk));
 	for (int i = 0; i < 3; ++i) {
 		step(world, sys);
 	}
@@ -1245,7 +1245,7 @@ TEST_F(NavigationSystemTest, ATreeOnARingIdFreedInTheSameJobIsOneEntry) {
 
 	// The removal and the limit that brings the new tree in are gathered in one tick, removal first: a
 	// mover whose first limit reaches back over the new tree and out past the meshed ground.
-	ASSERT_TRUE(executor.removeEntity(ecs::playFramePoint(glm::vec2(felled.x, felled.y)).chunk(), playFramePoint(felled), kSightTrunk));
+	ASSERT_TRUE(executor.removeEntity(world::heldChunkOf(ecs::playFramePoint(glm::vec2(felled.x, felled.y))), playFramePoint(felled), kSightTrunk));
 	placeMixed(executor, processed, {{kSightTrunk, grown}});
 	addColonist(world, grown + glm::vec2{0.9F * kColonistRange, 0.0F}, "Past the edge");
 	sys.resetNavQueryStats();
@@ -1710,7 +1710,7 @@ TEST_F(NavigationSystemTest, MovedColliderEntityLeavesItsOldSpotPastARemovalBack
 	ASSERT_FALSE(meshClear(sys, posts.back()));
 
 	for (const glm::vec2 post : posts) {
-		ASSERT_TRUE(executor.removeEntity(ecs::playFramePoint(glm::vec2(post.x, post.y)).chunk(), playFramePoint(post), "Test_NavBacklogPost"));
+		ASSERT_TRUE(executor.removeEntity(world::heldChunkOf(ecs::playFramePoint(glm::vec2(post.x, post.y))), playFramePoint(post), "Test_NavBacklogPost"));
 	}
 	ecs::setPosition(world, box, ecs::playFramePoint(to));
 	step(world, sys); // the removals and the add gathered in one job, joined by the read below
@@ -1749,7 +1749,7 @@ TEST_F(NavigationSystemTest, VisionNeverJoinsThePatchJob) {
 	sightObserver(world, {0.0F, 0.0F});
 	settle(sys);
 
-	ASSERT_TRUE(executor.removeEntity(ecs::playFramePoint(glm::vec2(tree.x, tree.y)).chunk(), playFramePoint(tree), kSightTrunk));
+	ASSERT_TRUE(executor.removeEntity(world::heldChunkOf(ecs::playFramePoint(glm::vec2(tree.x, tree.y))), playFramePoint(tree), kSightTrunk));
 	sys.update(0.016F);
 	sys.endTick(); // the removal's job goes to the worker
 	sys.resetNavQueryStats();
@@ -2304,7 +2304,7 @@ TEST_F(NavigationSystemTest, FelledBacklogDoesntHoldBackAdds) {
 	// Every obstacle round the mover is felled as the other mover's sight grows over the other obstacles: a
 	// limit not urgent, under the budgets.
 	for (const glm::vec2 t : lost) {
-		ASSERT_TRUE(executor.removeEntity(ecs::playFramePoint(glm::vec2(t.x, t.y)).chunk(), playFramePoint(t), "Test_NavLostObstacle"));
+		ASSERT_TRUE(executor.removeEntity(world::heldChunkOf(ecs::playFramePoint(glm::vec2(t.x, t.y))), playFramePoint(t), "Test_NavLostObstacle"));
 	}
 	world.getComponent<Memory>(other)->sightRadius += kSightGrowthShortOfUrgent;
 	sys.resetNavQueryStats();
@@ -2838,7 +2838,7 @@ TEST_F(NavigationSystemTest, SameScenarioSameMeshAndPaths) {
 			r.world.update(0.016F);
 		}
 		buildRoom(r.cw, true, true);
-		r.executor.removeEntity(ecs::playFramePoint(glm::vec2(obstacles[30].x, obstacles[30].y)).chunk(), playFramePoint(obstacles[30]), "Test_NavDeterminismObstacle");
+		r.executor.removeEntity(world::heldChunkOf(ecs::playFramePoint(glm::vec2(obstacles[30].x, obstacles[30].y))), playFramePoint(obstacles[30]), "Test_NavDeterminismObstacle");
 		for (int i = 0; i < 40; ++i) {
 			r.world.update(0.016F);
 		}
@@ -3094,7 +3094,7 @@ TEST_F(NavigationSystemTest, InSimAreaIsTheUnionOfLimits) {
 	}
 	EXPECT_FALSE(sys.inSimArea(a - glm::vec2{circumradius + 1.0F, 0.0F})) << "a metre past the edge along an axis";
 	EXPECT_FALSE(sys.inSimArea(a - glm::vec2{circumradius + 1.0F} * 0.70710678F)) << "a metre past the edge along a diagonal";
-	ASSERT_NE(landChunks()->getChunk(ecs::playFramePoint(glm::vec2(1000.0F, -900.0F)).chunk()), nullptr);
+	ASSERT_NE(landChunks()->getChunk(world::heldChunkOf(ecs::playFramePoint(glm::vec2(1000.0F, -900.0F)))), nullptr);
 	EXPECT_FALSE(sys.inSimArea({1000.0F, -900.0F})) << "a loaded chunk no limit meets";
 	EXPECT_FALSE(sys.inSimArea(kUnmeshed));
 }
@@ -3158,7 +3158,7 @@ TEST_F(NavigationSystemTest, LandingClearingLeavesTheCrewOnClearGround) {
 		std::vector<glm::vec2> round{spawn.center};
 		round.insert(round.end(), spawn.points.begin(), spawn.points.end());
 		for (const glm::vec2 at : round) {
-			const ChunkCoordinate coord = ecs::playFramePoint(glm::vec2(at.x, at.y)).chunk();
+			const ChunkCoordinate coord = world::heldChunkOf(ecs::playFramePoint(glm::vec2(at.x, at.y)));
 			std::vector<std::pair<std::string, world::WorldPoint>> victims;
 			for (const PlacedEntity* e : executor.getChunkIndex(coord)->queryRadius(playFramePoint(at), kClearRadius)) {
 				victims.emplace_back(e->defName, e->point);
@@ -4357,7 +4357,7 @@ TEST_F(NavigationSystemTest, OverlappingLimitsAddEachObstacleOnce) {
 	ASSERT_GT(seen, static_cast<std::size_t>(both));
 
 	for (const glm::vec2 t : obstacles) {
-		ASSERT_TRUE(executor.removeEntity(ecs::playFramePoint(glm::vec2(t.x, t.y)).chunk(), playFramePoint(t), "Test_NavOverlapObstacle"));
+		ASSERT_TRUE(executor.removeEntity(world::heldChunkOf(ecs::playFramePoint(glm::vec2(t.x, t.y))), playFramePoint(t), "Test_NavOverlapObstacle"));
 	}
 	settle(sys);
 	for (const glm::vec2 t : obstacles) {
@@ -4502,7 +4502,7 @@ TEST_F(NavigationSystemTest, FelledWhileItsLimitWaitsNeverEnters) {
 	ASSERT_NE(sys.inSimArea(past[0]), sys.inSimArea(past[1])) << "one limit a tick";
 	const std::size_t waiting = sys.inSimArea(past[0]) ? 1 : 0;
 	ASSERT_TRUE(sys.isBuilding());
-	ASSERT_TRUE(executor.removeEntity(ecs::playFramePoint(glm::vec2(obstacles[waiting].x, obstacles[waiting].y)).chunk(), playFramePoint(obstacles[waiting]), "Test_NavWaitFellObstacle"));
+	ASSERT_TRUE(executor.removeEntity(world::heldChunkOf(ecs::playFramePoint(glm::vec2(obstacles[waiting].x, obstacles[waiting].y))), playFramePoint(obstacles[waiting]), "Test_NavWaitFellObstacle"));
 
 	sys.resetNavQueryStats();
 	step(world, sys);
@@ -4535,7 +4535,7 @@ TEST_F(NavigationSystemTest, FelledOutsideMeshedGroundChangesNothing) {
 	ASSERT_FALSE(sys.inSimArea(unmeshedObstacle));
 	const std::uint64_t epoch = sys.navMesh().epoch();
 
-	ASSERT_TRUE(executor.removeEntity(ecs::playFramePoint(glm::vec2(unmeshedObstacle.x, unmeshedObstacle.y)).chunk(), playFramePoint(unmeshedObstacle), "Test_NavUnmeshedFellObstacle"));
+	ASSERT_TRUE(executor.removeEntity(world::heldChunkOf(ecs::playFramePoint(glm::vec2(unmeshedObstacle.x, unmeshedObstacle.y))), playFramePoint(unmeshedObstacle), "Test_NavUnmeshedFellObstacle"));
 	sys.resetNavQueryStats();
 	step(world, sys);
 	EXPECT_EQ(sys.navQueryStats().navPatches, 0U);
@@ -4793,7 +4793,7 @@ TEST_F(NavigationSystemTest, ObstacleBackOverMeshedGroundMarksOnlyTheRoutesItCro
 	meshDisc(world, {0.0F, 0.0F}, kMeshedRange);
 	settle(sys);
 	ASSERT_TRUE(obstacleMeshed(sys, obstacleAt));
-	ASSERT_TRUE(executor.removeEntity(ecs::playFramePoint(glm::vec2(obstacleAt.x, obstacleAt.y)).chunk(), playFramePoint(obstacleAt), "Test_NavRegrownObstacle"));
+	ASSERT_TRUE(executor.removeEntity(world::heldChunkOf(ecs::playFramePoint(glm::vec2(obstacleAt.x, obstacleAt.y))), playFramePoint(obstacleAt), "Test_NavRegrownObstacle"));
 	settle(sys);
 	ASSERT_TRUE(meshClear(sys, obstacleAt));
 
@@ -5128,7 +5128,7 @@ TEST_F(NavigationSystemTest, TeleportOntoUnmeshedGroundMeshesOnArrival) {
 // takes a limit where he lands.
 TEST_F(NavigationSystemTest, FarTeleportMeshesOnArrival) {
 	const glm::vec2 far{3100000.0F, 0.0F};
-	const ChunkCoordinate farChunk = ecs::playFramePoint(glm::vec2(far.x, far.y)).chunk();
+	const ChunkCoordinate farChunk = world::heldChunkOf(ecs::playFramePoint(glm::vec2(far.x, far.y)));
 	world::ChunkManager	  chunks(landSampler());
 	chunks.setLoadRadius(2);
 	chunks.setUnloadRadius(1 << 20);
@@ -5154,7 +5154,7 @@ TEST_F(NavigationSystemTest, FarTeleportMeshesOnArrival) {
 // search in floats keeps them where they are.
 TEST_F(NavigationSystemTest, FarPointsJustOffTheMeshAreSnappedOnto) {
 	const glm::vec2		  far{3100000.0F, 0.0F};
-	const ChunkCoordinate farChunk = ecs::playFramePoint(glm::vec2(far.x, far.y)).chunk();
+	const ChunkCoordinate farChunk = world::heldChunkOf(ecs::playFramePoint(glm::vec2(far.x, far.y)));
 	world::ChunkManager	  chunks(std::make_unique<world::SyntheticWorldSampler>(
 		  kWorldSeed, world::SyntheticMap{.pond = worldgen::PondNetwork2D::Pond{
 										  .cx = 3100040.0, .cy = 40.0, .radius = 8.0F, .phaseA = 0.0F, .phaseB = 0.0F, .depth = 120}}));
@@ -5264,7 +5264,7 @@ TEST_F(NavigationSystemTest, WaterInGroundThatIsntComingIsSkipped) {
 	WalkRig rig({0.0F, 0.0F});
 	rig.start();
 	ASSERT_FALSE(rig.nav.inSimArea(kUnmeshed));
-	ASSERT_EQ(landChunks()->getChunk(ecs::playFramePoint(glm::vec2(kUnmeshed.x, kUnmeshed.y)).chunk()), nullptr) << "not loaded";
+	ASSERT_EQ(landChunks()->getChunk(world::heldChunkOf(ecs::playFramePoint(glm::vec2(kUnmeshed.x, kUnmeshed.y)))), nullptr) << "not loaded";
 	EXPECT_FALSE(rig.nav.connected({0.0F, 0.0F}, kUnmeshed));
 
 	const EntityID colonist = needyColonist(rig, {0.0F, 0.0F}, "thirst", 10.0F);
@@ -5289,7 +5289,7 @@ TEST_F(NavigationSystemTest, FartherReachableWaterBeatsNearerWaterInGroundThatIs
 	WalkRig			rig(meshed);
 	meshBand(rig.world, {meshed, at});
 	rig.start();
-	ASSERT_EQ(landChunks()->getChunk(ecs::playFramePoint(glm::vec2(gone.x, gone.y)).chunk()), nullptr);
+	ASSERT_EQ(landChunks()->getChunk(world::heldChunkOf(ecs::playFramePoint(glm::vec2(gone.x, gone.y)))), nullptr);
 	ASSERT_TRUE(rig.nav.inSimArea(meshed));
 
 	const EntityID colonist = needyColonist(rig, at, "thirst", 10.0F);
@@ -5489,14 +5489,14 @@ TEST_F(NavigationSystemTest, MirroredColliderIsMeshedOnItsMirroredSide) {
 	PlacementExecutor					executor(AssetRegistry::Get());
 	std::unordered_set<ChunkCoordinate> processed;
 	assets::AsyncChunkPlacementResult	placed;
-	placed.coord = ecs::playFramePoint(glm::vec2(20.0F, 20.0F)).chunk();
+	placed.coord = world::heldChunkOf(ecs::playFramePoint(glm::vec2(20.0F, 20.0F)));
 	PlacedEntity mirrored;
 	mirrored.defName  = "Test_NavMirroredObstacle";
 	mirrored.point = playFramePoint(glm::vec2{20.0F, 20.0F});
 	mirrored.scale	  = -1.0F;
 	placed.spatialIndex.insert(mirrored);
 	executor.storeChunkResult(std::move(placed));
-	processed.insert(ecs::playFramePoint(glm::vec2(20.0F, 20.0F)).chunk());
+	processed.insert(world::heldChunkOf(ecs::playFramePoint(glm::vec2(20.0F, 20.0F))));
 	placeNothingElsewhere(executor, &processed);
 
 	ConstructionWorld cw;
@@ -5696,7 +5696,7 @@ namespace {
 						const std::vector<std::pair<glm::vec2, std::uint8_t>>& obstacles) {
 		std::unordered_map<ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 		for (const auto& [p, ageClass] : obstacles) {
-			const ChunkCoordinate coord = ecs::playFramePoint(glm::vec2(p.x, p.y)).chunk();
+			const ChunkCoordinate coord = world::heldChunkOf(ecs::playFramePoint(glm::vec2(p.x, p.y)));
 			auto&				  r		= byChunk[coord];
 			r.coord						= coord;
 			PlacedEntity e;
@@ -5866,7 +5866,7 @@ namespace {
 
 		void tick() { world.update(kTick); }
 
-		void fell(glm::vec2 obstacle) { ASSERT_TRUE(executor.removeEntity(ecs::playFramePoint(glm::vec2(obstacle.x, obstacle.y)).chunk(), playFramePoint(obstacle), kFieldObstacle)); }
+		void fell(glm::vec2 obstacle) { ASSERT_TRUE(executor.removeEntity(world::heldChunkOf(ecs::playFramePoint(glm::vec2(obstacle.x, obstacle.y))), playFramePoint(obstacle), kFieldObstacle)); }
 
 		// Ticks until the answer is takeable, counting them.
 		std::optional<RouteAnswer> await(nav::RouteTicket ticket, int& ticks, int limit = 60) {
@@ -6414,8 +6414,8 @@ TEST_F(NavigationSystemTest, DroppedLimitReleasesItsWaiters) {
 	std::unordered_set<ChunkCoordinate> processed;
 	placeNothingElsewhere(executor, &processed);
 	// The walker's limits wait for their chunks' placement.
-	processed.erase(ecs::playFramePoint(glm::vec2(away.x, away.y)).chunk());
-	processed.erase(ecs::playFramePoint(glm::vec2(awayAgain.x, awayAgain.y)).chunk());
+	processed.erase(world::heldChunkOf(ecs::playFramePoint(glm::vec2(away.x, away.y))));
+	processed.erase(world::heldChunkOf(ecs::playFramePoint(glm::vec2(awayAgain.x, awayAgain.y))));
 
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());

@@ -174,6 +174,11 @@ namespace world {
 		const WorldGrid* const previous;
 	};
 
+	// The chunk the chunk manager and placement hold a point in: the chunk of its sheet millimetres taken the short way
+	// round from the sheet's zero, with no wrap, which is how nav's mesh and sight number chunks too until the main
+	// sheet takes its period. Step 17 makes it `point.chunk()` (docs/technical/world-coordinates.md 13).
+	[[nodiscard]] ChunkCoordinate heldChunkOf(WorldPoint point);
+
 } // namespace world
 
 namespace std {

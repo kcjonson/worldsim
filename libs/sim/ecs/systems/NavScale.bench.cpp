@@ -112,7 +112,7 @@ namespace {
 			world::ChunkManager chunks(std::make_unique<world::GeneratedWorldSampler>(landing->planet, site.latDeg, site.lonDeg));
 			chunks.setLoadRadius(0);
 			chunks.setUnloadRadius(0);
-			for (const world::ChunkCoordinate coord : spiral(ecs::playFramePoint(glm::vec2(out.start.x, out.start.y)).chunk(), 32)) {
+			for (const world::ChunkCoordinate coord : spiral(world::heldChunkOf(ecs::playFramePoint(glm::vec2(out.start.x, out.start.y))), 32)) {
 				const glm::vec2 centre{(static_cast<float>(coord.column()) + 0.5F) * 512.0F, (static_cast<float>(coord.row()) + 0.5F) * 512.0F};
 				chunks.update(ecs::playFramePoint(glm::vec2(centre.x, centre.y)));
 				chunks.finishPendingGeneration();
@@ -286,7 +286,7 @@ namespace {
 			out->mesh.applyPatch({.adds = c.rings});
 		}
 		if (g == Ground::Obstacles) {
-			out->mesh.applyPatch({.adds = obstaclesOver(ecs::playFramePoint(glm::vec2(out->centre.x, out->centre.y)).chunk())});
+			out->mesh.applyPatch({.adds = obstaclesOver(world::heldChunkOf(ecs::playFramePoint(glm::vec2(out->centre.x, out->centre.y))))});
 		}
 		out->mesh.refreshWidths();
 		if (g == Ground::Real) {

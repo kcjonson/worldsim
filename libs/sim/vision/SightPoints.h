@@ -12,6 +12,7 @@
 #include "nav/NavCoords.h"
 
 #include <world/chunk/ChunkCoordinate.h>
+#include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <core/IntegerDivision.h>
@@ -54,15 +55,9 @@ namespace vision {
 
 	inline constexpr std::int64_t kChunkMillimeters = static_cast<std::int64_t>(world::kChunkSize) * 1000;
 
-	// The chunk `point` lies in as the chunk manager and placement's processed set number it: by sight's millimetres, so
-	// west of a wrapping sheet's seam meridian the column counts down from -1 rather than wrapping, the play frame's
-	// numbering until step 17. The grid's own chunk() wraps it, and names no chunk the manager holds there.
-	[[nodiscard]] inline world::ChunkCoordinate chunkOf(world::WorldPoint point) {
-		const geometry::Vec2i64 millimeters = millimetersOf(point);
-		return {world::Sheet::Main,
-				static_cast<std::int32_t>(geometry::floorDiv(millimeters.x, kChunkMillimeters)),
-				static_cast<std::int32_t>(geometry::floorDiv(millimeters.y, kChunkMillimeters))};
-	}
+	// The chunk `point` lies in as the chunk manager and placement's processed set number it (world::heldChunkOf):
+	// west of a wrapping sheet's seam meridian the column counts down from -1 rather than wrapping, until step 17.
+	[[nodiscard]] inline world::ChunkCoordinate chunkOf(world::WorldPoint point) { return world::heldChunkOf(point); }
 
 	// Calls visit(ChunkCoordinate) for each chunk the box of `radiusMeters` round `center` meets, numbered as chunkOf
 	// does, row by row from the south and west to east in each.

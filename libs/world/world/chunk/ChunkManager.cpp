@@ -13,19 +13,19 @@ namespace world {
 
 	namespace {
 
-		// Chunks are numbered as nav and sight number them, by the point's place on its sheet the short way round from
-		// the sheet's zero, with no wrap, until the main sheet takes its period (world coordinates step 17).
-		glm::dvec2 sheetMeters(WorldPoint point) {
-			return offsetExact(WorldPoint::fromMillimeters(point.sheet(), {0, 0}), point);
+		// Chunks are held as heldChunkOf numbers them: a point's held chunk, and its metres from that chunk's corner.
+		struct HeldPlace {
+			ChunkCoordinate chunk;
+			glm::dvec2		meters{0.0};
+		};
+
+		HeldPlace heldPlaceOf(WorldPoint point) {
+			const ChunkCoordinate chunk = heldChunkOf(point);
+			return {chunk, offsetExact(WorldPoint(chunk, glm::dvec2(0.0)), point)};
 		}
 
-		int32_t chunkAt(double meters) {
+		int32_t chunkSteps(double meters) {
 			return static_cast<int32_t>(std::floor(meters / static_cast<double>(kChunkWorldSize)));
-		}
-
-		ChunkCoordinate sheetChunk(WorldPoint point) {
-			const glm::dvec2 meters = sheetMeters(point);
-			return {point.sheet(), chunkAt(meters.x), chunkAt(meters.y)};
 		}
 
 		/// A block of chunks on one sheet, inclusive; empty when a first is past its last.
@@ -43,12 +43,18 @@ namespace world {
 		/// `point`. Open, so an anchor exactly `range` from a border doesn't reach across it
 		/// and a keep range of half a chunk holds at most two chunks per axis.
 		ChunkSpan chunksWithin(WorldPoint point, float range) {
-			const glm::dvec2 meters = sheetMeters(point);
-			const auto		 reach = static_cast<double>(range);
-			const auto		 chunkMeters = static_cast<double>(kChunkWorldSize);
-			auto			 first = [&](double at) { return static_cast<int32_t>(std::floor((at - reach) / chunkMeters)); };
-			auto			 last = [&](double at) { return static_cast<int32_t>(std::ceil((at + reach) / chunkMeters)) - 1; };
-			return {point.sheet(), first(meters.x), first(meters.y), last(meters.x), last(meters.y)};
+			const HeldPlace place = heldPlaceOf(point);
+			const auto		reach = static_cast<double>(range);
+			const auto		chunkMeters = static_cast<double>(kChunkWorldSize);
+			auto			first = [&](double at) { return static_cast<int32_t>(std::floor((at - reach) / chunkMeters)); };
+			auto			last = [&](double at) { return static_cast<int32_t>(std::ceil((at + reach) / chunkMeters)) - 1; };
+			return {
+				place.chunk.sheet(),
+				place.chunk.column() + first(place.meters.x),
+				place.chunk.row() + first(place.meters.y),
+				place.chunk.column() + last(place.meters.x),
+				place.chunk.row() + last(place.meters.y),
+			};
 		}
 
 		void appendSpan(const ChunkSpan& span, std::vector<ChunkCoordinate>& out) {
@@ -81,7 +87,7 @@ namespace world {
 		// Integrate any chunks whose generation worker finished
 		pollGeneratedChunks();
 
-		cameraChunk = sheetChunk(cameraCenter);
+		cameraChunk = heldChunkOf(cameraCenter);
 		std::vector<ChunkCoordinate> cameraChunks;
 		appendSpan(
 			{cameraChunk.sheet(),
@@ -174,10 +180,17 @@ namespace world {
 	}
 
 	std::vector<const Chunk*> ChunkManager::getVisibleChunks(WorldPoint low, glm::dvec2 sizeMeters) const {
-		const glm::dvec2			 lowMeters = sheetMeters(low);
-		const glm::dvec2			 highMeters = lowMeters + sizeMeters;
+		const HeldPlace				 place = heldPlaceOf(low);
+		const glm::dvec2			 high = place.meters + sizeMeters;
 		std::vector<ChunkCoordinate> covered;
-		appendSpan({low.sheet(), chunkAt(lowMeters.x), chunkAt(lowMeters.y), chunkAt(highMeters.x), chunkAt(highMeters.y)}, covered);
+		appendSpan(
+			{place.chunk.sheet(),
+			 place.chunk.column(),
+			 place.chunk.row(),
+			 place.chunk.column() + chunkSteps(high.x),
+			 place.chunk.row() + chunkSteps(high.y)},
+			covered
+		);
 		std::vector<const Chunk*> result;
 		for (const ChunkCoordinate& coord : covered) {
 			if (const Chunk* chunk = getChunk(coord); chunk != nullptr) {

@@ -16,7 +16,6 @@
 #include <glm/vec2.hpp>
 
 #include <bit>
-#include <cmath>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -91,11 +90,7 @@ namespace assets {
 				const glm::vec2 playMeters = world::offset(world::WorldPoint{}, point);
 				entity.point = world::WorldPoint{} + playMeters;
 				EXPECT_EQ(entity.point, point) << "the scenario's entity isn't on the float lattice there";
-				const world::ChunkCoordinate playChunk(
-					world::Sheet::Main,
-					static_cast<std::int32_t>(std::floor(playMeters.x / world::kChunkWorldSize)),
-					static_cast<std::int32_t>(std::floor(playMeters.y / world::kChunkWorldSize))
-				);
+				const world::ChunkCoordinate playChunk = world::heldChunkOf(point);
 				AsyncChunkPlacementResult&	 result = byChunk[{playChunk.column(), playChunk.row()}];
 				result.coord = playChunk;
 				result.spatialIndex.insert(entity);

@@ -45,7 +45,7 @@ namespace ecs::test {
 				registry.registerTestDefinition(std::move(bush));
 
 				assets::AsyncChunkPlacementResult chunk;
-				chunk.coord = ecs::playFramePoint(glm::vec2(bushAt.x, bushAt.y)).chunk();
+				chunk.coord = world::heldChunkOf(ecs::playFramePoint(glm::vec2(bushAt.x, bushAt.y)));
 				chunk.spatialIndex.insert({kBush, playFramePoint(bushAt)});
 				executor.storeChunkResult(std::move(chunk));
 
@@ -103,7 +103,7 @@ namespace ecs::test {
 	// Unloading and reloading the bush's chunk changes neither state.
 	TEST_F(WorldSourceTest, ChunkReloadKeepsRegrowthState) {
 		const auto reload = [&] {
-			const auto coord = ecs::playFramePoint(glm::vec2(bushAt.x, bushAt.y)).chunk();
+			const auto coord = world::heldChunkOf(ecs::playFramePoint(glm::vec2(bushAt.x, bushAt.y)));
 			executor.unloadChunk(coord);
 			assets::AsyncChunkPlacementResult chunk;
 			chunk.coord = coord;
@@ -153,7 +153,7 @@ namespace ecs::test {
 		const glm::vec2			  at{10.0F, 10.0F};
 		assets::PlacementExecutor executor{registry};
 		assets::AsyncChunkPlacementResult chunk;
-		chunk.coord = ecs::playFramePoint(glm::vec2(at.x, at.y)).chunk();
+		chunk.coord = world::heldChunkOf(ecs::playFramePoint(glm::vec2(at.x, at.y)));
 		chunk.spatialIndex.insert({kBush, playFramePoint(at)});
 		executor.storeChunkResult(std::move(chunk));
 		World				  world;

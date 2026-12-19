@@ -30,7 +30,6 @@
 #include <assets/placement/PlacementExecutor.h>
 #include <assets/placement/SpatialIndex.h>
 #include <construction/ConstructionWorld.h>
-#include <vision/SightPoints.h>
 
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/chunk/ChunkManager.h>
@@ -104,7 +103,7 @@ namespace ecs {
 			const world::test::TestPoints at{world::test::origin(originChunk)};
 			const auto					  point = [&](glm::vec2 meters) { return at(meters.x, meters.y); };
 			const glm::vec2				  playOrigin = playFrameMeters(at(0.0, 0.0));
-			const world::ChunkCoordinate  playChunk = vision::chunkOf(ecs::playFramePoint(playOrigin));
+			const world::ChunkCoordinate  playChunk = world::heldChunkOf(ecs::playFramePoint(playOrigin));
 
 			// The tree, placed in its play-frame chunk, and the nav mesh round it, in a world of nav's own.
 			assets::AssetRegistry&	   registry = assets::AssetRegistry::Get();
@@ -117,7 +116,7 @@ namespace ecs {
 				tree.point = playFramePoint(treeAt);
 				index.insert(tree);
 				assets::AsyncChunkPlacementResult result;
-				result.coord = vision::chunkOf(ecs::playFramePoint(treeAt));
+				result.coord = world::heldChunkOf(ecs::playFramePoint(treeAt));
 				result.spatialIndex = std::move(index);
 				executor.storeChunkResult(std::move(result));
 			}

@@ -4,6 +4,8 @@
 #include "world/coordinates/Nanometers.h"
 
 #include <core/Int128.h>
+#include <core/IntegerDivision.h>
+#include <core/Period.h>
 #include <predicates/Predicates.h>
 #include <worldgen/data/PhysicalConstants.h>
 #include <worldgen/grid/WrappedLattice.h>
@@ -371,6 +373,18 @@ namespace world {
 			return true;
 		}
 		return !bounds.wraps && (x < bounds.lowX || x >= bounds.highX);
+	}
+
+	ChunkCoordinate heldChunkOf(WorldPoint point) {
+		const SheetExtent		 bounds = WorldGrid::active().extent(point.sheet());
+		const std::int64_t		 periodMillimeters = bounds.wraps ? bounds.highX / nanometers::kPerMillimeter : 0;
+		const geometry::Vec2i64 millimeters = geometry::relative(point.millimeters(), {0, 0}, periodMillimeters);
+		constexpr std::int64_t	 kChunkMillimeters = static_cast<std::int64_t>(kChunkSize) * 1000;
+		return {
+			point.sheet(),
+			static_cast<std::int32_t>(geometry::floorDiv(millimeters.x, kChunkMillimeters)),
+			static_cast<std::int32_t>(geometry::floorDiv(millimeters.y, kChunkMillimeters)),
+		};
 	}
 
 } // namespace world

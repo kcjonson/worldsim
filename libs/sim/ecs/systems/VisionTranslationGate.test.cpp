@@ -125,7 +125,7 @@ namespace ecs {
 			const Vec2i64				  originMm = vision::millimetersOf(origin);
 			const auto					  relative = [&](const Vec2i64& mm) { return vision::nearestCopy(mm, originMm) - originMm; };
 			const glm::vec2				  playOrigin = playFrameMeters(origin);
-			const world::ChunkCoordinate  playChunk = vision::chunkOf(ecs::playFramePoint(playOrigin));
+			const world::ChunkCoordinate  playChunk = world::heldChunkOf(ecs::playFramePoint(playOrigin));
 
 			assets::AssetRegistry&				registry = assets::AssetRegistry::Get();
 			assets::PlacementExecutor			executor(registry);
@@ -134,7 +134,7 @@ namespace ecs {
 				std::vector<assets::AsyncChunkPlacementResult> results;
 				for (const auto& [defName, where] : {std::pair{kTallBodyDefName, kTallBody}, std::pair{kTrunkDefName, kTrunk}, std::pair{kTargetDefName, kTarget}}) {
 					const glm::vec2				 meters = exactPlayFrame(point(where));
-					const world::ChunkCoordinate coord = vision::chunkOf(ecs::playFramePoint(meters));
+					const world::ChunkCoordinate coord = world::heldChunkOf(ecs::playFramePoint(meters));
 					auto found = std::ranges::find_if(results, [&](const assets::AsyncChunkPlacementResult& result) { return result.coord == coord; });
 					if (found == results.end()) {
 						results.emplace_back();

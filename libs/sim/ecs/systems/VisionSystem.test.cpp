@@ -185,7 +185,7 @@ namespace {
 		const std::vector<glm::vec2>&		 positions) {
 		std::unordered_map<ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 		for (const glm::vec2 at : positions) {
-			const ChunkCoordinate coord = ecs::playFramePoint(glm::vec2(at.x, at.y)).chunk();
+			const ChunkCoordinate coord = world::heldChunkOf(ecs::playFramePoint(glm::vec2(at.x, at.y)));
 			assets::AsyncChunkPlacementResult& result = byChunk[coord];
 			result.coord = coord;
 			PlacedEntity placed;
@@ -1081,7 +1081,7 @@ TEST_F(VisionSystemTest, RemovedEntityInViewIsForgotten) {
 	ASSERT_TRUE(remembers(world, observer, targetPos)) << "precondition: observer discovers the placed entity";
 
 	// Destructive removal: gone from the index.
-	const ChunkCoordinate coord = ecs::playFramePoint(glm::vec2(targetPos.x, targetPos.y)).chunk();
+	const ChunkCoordinate coord = world::heldChunkOf(ecs::playFramePoint(glm::vec2(targetPos.x, targetPos.y)));
 	ASSERT_TRUE(executor.removeEntity(coord, playFramePoint(targetPos), kTargetDefName));
 
 	tick(sys);
@@ -1150,7 +1150,7 @@ TEST_F(VisionSystemTest, RemovedButOccludedEntityIsKept) {
 	ASSERT_TRUE(remembers(world, observer, targetPos));
 
 	// Remove it from the world. The observer still can't SEE the spot (wall).
-	const ChunkCoordinate coord = ecs::playFramePoint(glm::vec2(targetPos.x, targetPos.y)).chunk();
+	const ChunkCoordinate coord = world::heldChunkOf(ecs::playFramePoint(glm::vec2(targetPos.x, targetPos.y)));
 	ASSERT_TRUE(executor.removeEntity(coord, playFramePoint(targetPos), kTargetDefName));
 
 	tick(sys);
@@ -1180,7 +1180,7 @@ TEST_F(VisionSystemTest, RemovedButOutOfRadiusEntityIsKept) {
 		reg.getCapabilityMask(reg.getDefNameId(kTargetDefName)));
 	ASSERT_TRUE(remembers(world, observer, targetPos));
 
-	const ChunkCoordinate coord = ecs::playFramePoint(glm::vec2(targetPos.x, targetPos.y)).chunk();
+	const ChunkCoordinate coord = world::heldChunkOf(ecs::playFramePoint(glm::vec2(targetPos.x, targetPos.y)));
 	ASSERT_TRUE(executor.removeEntity(coord, playFramePoint(targetPos), kTargetDefName));
 
 	tick(sys);
@@ -1368,7 +1368,7 @@ TEST_F(VisionSystemTest, LandingCrewKnowsTheLandingArea) {
 	spawnTarget(world, nearEcs);
 	spawnTarget(world, farEcs);
 
-	ASSERT_TRUE(executor.removeEntity(ecs::playFramePoint(glm::vec2(cleared.x, cleared.y)).chunk(), playFramePoint(cleared), kTargetDefName));
+	ASSERT_TRUE(executor.removeEntity(world::heldChunkOf(ecs::playFramePoint(glm::vec2(cleared.x, cleared.y))), playFramePoint(cleared), kTargetDefName));
 	const EntityID member = spawnObserver(world, drop + glm::vec2{0.5F, 0.0F});
 	sys.rememberArea(member, ecs::playFramePoint(drop), NavigationSystem::kLandingSightMeters);
 

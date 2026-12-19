@@ -55,11 +55,15 @@ namespace nav {
 		};
 
 		void expectReadersAgree(const Place& place, const std::string& label, Tally& tally) {
-			const world::ChunkCoordinate		chunk = place.chunk;
-			const Vec2i64						corner = world::playFrameCornerMillimeters(chunk);
+			const world::ChunkCoordinate chunk = place.chunk;
+			const Vec2i64				 corner = world::playFrameCornerMillimeters(chunk);
+			// The chunk manager holds the chunk, and the synthetic sampler lays its pond, in heldChunkOf's numbering, which
+			// west of the seam counts down from -1 where the grid's chunk wraps.
+			const world::ChunkCoordinate		held = world::heldChunkOf(world::WorldPoint(chunk, glm::dvec2(kPondEastM, kPondNorthM)));
+			const Vec2i64						heldCorner = world::playFrameCornerMillimeters(held);
 			const worldgen::PondNetwork2D::Pond pond{
-				.cx = static_cast<double>(corner.x) / 1000.0 + kPondEastM,
-				.cy = static_cast<double>(corner.y) / 1000.0 + kPondNorthM,
+				.cx = static_cast<double>(heldCorner.x) / 1000.0 + kPondEastM,
+				.cy = static_cast<double>(heldCorner.y) / 1000.0 + kPondNorthM,
 				.radius = 15.0F,
 				.phaseA = 0.0F,
 				.phaseB = 0.0F,
@@ -69,7 +73,7 @@ namespace nav {
 			chunks.setLoadRadius(0);
 			chunks.update(world::WorldPoint(chunk, glm::dvec2(kPondEastM, kPondNorthM)));
 			chunks.finishPendingGeneration();
-			const world::Chunk* generated = chunks.getChunk(chunk);
+			const world::Chunk* generated = chunks.getChunk(held);
 			EXPECT_NE(generated, nullptr) << label;
 			if (generated == nullptr || !generated->isReady()) {
 				return;
@@ -110,7 +114,7 @@ namespace nav {
 
 			// Nav's water: each ring's vertices, back on the sheet, are the stored vertices where the chunk holds them.
 			std::vector<geometry::nav::NavInputPolygon> gathered;
-			appendChunkWater(chunk, generated->terrainPolygons(), gathered);
+			appendChunkWater(held, generated->terrainPolygons(), gathered);
 			const world::Frame frame(chunk);
 			std::size_t		   ring = 0;
 			for (const world::TerrainRing& terrain : generated->terrainPolygons().navRings) {

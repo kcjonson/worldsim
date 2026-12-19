@@ -309,7 +309,7 @@ namespace {
 					if (std::abs(p.y - riverY(p.x)) >= 6.0F) {
 						const float	  pick	   = static_cast<float>(hashU32(h) & 0xFFFFU) / 65535.0F;
 						const uint8_t ageClass = !layout.ageClasses ? 0 : pick < 0.15F ? 0 : pick < 0.75F ? 1 : 2;
-						obstacles.push_back({ecs::playFramePoint(glm::vec2(p.x, p.y)).chunk(), p, ageClass});
+						obstacles.push_back({world::heldChunkOf(ecs::playFramePoint(glm::vec2(p.x, p.y))), p, ageClass});
 					}
 				}
 			}
@@ -1600,7 +1600,7 @@ namespace {
 			chunks.setUnloadRadius(4);
 			chunks.update(ecs::playFramePoint(glm::vec2(landing->drop.x, landing->drop.y)));
 			chunks.finishPendingGeneration();
-			const world::ChunkCoordinate home = ecs::playFramePoint(glm::vec2(landing->drop.x, landing->drop.y)).chunk();
+			const world::ChunkCoordinate home = world::heldChunkOf(ecs::playFramePoint(glm::vec2(landing->drop.x, landing->drop.y)));
 
 			struct Counted {
 				int	   ring		  = 0; // Chebyshev distance from the landing chunk

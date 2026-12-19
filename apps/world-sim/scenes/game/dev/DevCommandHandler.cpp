@@ -67,6 +67,7 @@
 #include <ecs/components/Task.h>
 #include <ecs/EntityPosition.h>
 #include <world/coordinates/Frame.h>
+#include <world/coordinates/WorldGrid.h>
 #include <ecs/components/Transform.h>
 #include <ecs/components/WorkQueue.h>
 #include <ecs/WorkingStation.h>
@@ -1291,7 +1292,7 @@ namespace world_sim {
 				<< flag(m_ctx.navigation->isAreaBuildableNow({meters}));
 			first = false;
 			const world::WorldPoint worldPoint = worldPoints.points[index];
-			const world::Chunk*		chunk = m_ctx.chunks->getChunk(worldPoint.chunk());
+			const world::Chunk*		chunk = m_ctx.chunks->getChunk(world::heldChunkOf(worldPoint));
 			if (chunk == nullptr || !chunk->isReady()) {
 				out << ",\"chunk\":false}";
 				continue;
