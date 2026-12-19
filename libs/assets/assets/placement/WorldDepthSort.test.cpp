@@ -256,7 +256,7 @@ namespace assets {
 			const glm::vec2			size{vis.maxX - vis.minX, vis.maxY - vis.minY};
 			std::vector<std::pair<float, uint32_t>> entities;
 			for (const auto& coord : order) {
-				for (const PlacedEntity* entity : executor.getChunkIndex(coord)->queryBox(metersInChunk(coord, low), size)) {
+				for (const PlacedEntity* entity : executor.getChunkIndex(coord)->queryBox(metersInChunk(world::WorldGrid::active(), coord, low), size)) {
 					if (entity->isTallOccluder) {
 						entities.emplace_back(landingAnchorOf(coord, *entity), entity->templateId);
 					}

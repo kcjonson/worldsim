@@ -679,9 +679,9 @@ TEST(PlacementExecutorTests, RemovingABakedStaticCallsForItsSubRegionToBeBakedAg
 	triangle.vertices = {{0.0F, 0.0F}, {1.0F, 0.0F}, {0.0F, 1.0F}};
 	triangle.indices = {0, 1, 2};
 	const TemplateLookup lookup = [&](const PlacedEntity&) { return &triangle; };
-	const int			 bushRegion = subChunkIndexOf(metersInChunk(coord, bush));
-	ASSERT_EQ(subChunkIndexOf(metersInChunk(coord, neighbour)), bushRegion);
-	ASSERT_NE(subChunkIndexOf(metersInChunk(coord, tree)), bushRegion);
+	const int			 bushRegion = subChunkIndexOf(metersInChunk(world::WorldGrid::active(), coord, bush));
+	ASSERT_EQ(subChunkIndexOf(metersInChunk(world::WorldGrid::active(), coord, neighbour)), bushRegion);
+	ASSERT_NE(subChunkIndexOf(metersInChunk(world::WorldGrid::active(), coord, tree)), bushRegion);
 	EXPECT_EQ(bakeSubChunkEntities(*executor.getChunkIndex(coord), bushRegion, lookup).floraMesh.entityCount, 3U);
 
 	ASSERT_TRUE(executor.removeEntity(coord, tree, "Oak"));

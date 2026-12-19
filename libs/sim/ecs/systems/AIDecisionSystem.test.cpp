@@ -11029,7 +11029,7 @@ namespace ecs::test {
 			  int standing = 0;
 			  for (const glm::vec2 p : inFootprint) {
 				  const world::ChunkCoordinate chunk = world::heldChunkOf(kLanding + glm::vec2(p.x, p.y));
-				  standing += trees.getChunkIndex(chunk)->queryBox(assets::metersInChunk(chunk, kLanding + (p - glm::vec2{0.01F})), glm::vec2{0.02F}).empty() ? 0 : 1;
+				  standing += trees.getChunkIndex(chunk)->queryBox(assets::metersInChunk(world::WorldGrid::active(), chunk, kLanding + (p - glm::vec2{0.01F})), glm::vec2{0.02F}).empty() ? 0 : 1;
 			  }
 			  return standing;
 		};

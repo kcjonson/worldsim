@@ -283,7 +283,7 @@ namespace ecs {
 				}
 				// Copied out first: a removal moves the entities the query points at.
 				standing.clear();
-				for (const auto* placed : chunkIndex->queryBox(assets::metersInChunk(coord, box.low), box.size)) {
+				for (const auto* placed : chunkIndex->queryBox(assets::metersInChunk(world::WorldGrid::active(), coord, box.low), box.size)) {
 					if (site.overlappedBy(assetRegistry, coord, *placed)) {
 						standing.push_back({placed->defName, placed->point(coord)});
 					}
@@ -494,7 +494,7 @@ namespace ecs {
 				clear = false;
 				continue;
 			}
-			for (const auto* placed : chunkIndex->queryBox(assets::metersInChunk(coord, box.low), box.size)) {
+			for (const auto* placed : chunkIndex->queryBox(assets::metersInChunk(world::WorldGrid::active(), coord, box.low), box.size)) {
 				check(assetRegistry.getDefNameId(placed->defName), coord, *placed);
 			}
 		}

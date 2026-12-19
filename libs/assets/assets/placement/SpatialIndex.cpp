@@ -55,7 +55,7 @@ namespace assets {
 	ChunkOffset ChunkOffset::of(world::WorldPoint point) {
 		const std::optional<ChunkOffset> offset = fromMeters(point.metersInChunk());
 		assert(offset.has_value() && "a point's metres in its chunk are in the chunk");
-		return offset.value_or(ChunkOffset{});
+		return *offset;
 	}
 
 	glm::dvec2 ChunkOffset::meters() const {
@@ -63,8 +63,24 @@ namespace assets {
 		return {static_cast<double>(x) / kPerMeter, static_cast<double>(y) / kPerMeter};
 	}
 
-	glm::dvec2 metersInChunk(world::ChunkCoordinate chunk, world::WorldPoint point) {
-		return world::offsetExact(world::WorldPoint(chunk, glm::dvec2(0.0)), point);
+	glm::dvec2 metersInChunk(const world::WorldGrid& grid, world::ChunkCoordinate chunk, world::WorldPoint point) {
+		assert(point.sheet() == chunk.sheet() && "a chunk's frame holds only its own sheet's points");
+		namespace nanometers = world::nanometers;
+		const world::ChunkCoordinate pointChunk = point.chunk();
+		const glm::dvec2			 inPointChunk = point.metersInChunk();
+		std::int64_t				 east = static_cast<std::int64_t>(pointChunk.column() - chunk.column()) * nanometers::kPerChunk +
+							nanometers::fromMeters(inPointChunk.x);
+		const std::int64_t north = static_cast<std::int64_t>(pointChunk.row() - chunk.row()) * nanometers::kPerChunk +
+								   nanometers::fromMeters(inPointChunk.y);
+		if (grid.wraps()) {
+			// The short way round, the rule world::offsetExact keeps
+			const std::int64_t width = static_cast<std::int64_t>(grid.columnsAround()) * nanometers::kPerChunk;
+			east = nanometers::floorModulo(east, width);
+			if (east > width / 2) {
+				east -= width;
+			}
+		}
+		return {nanometers::toMeters(east), nanometers::toMeters(north)};
 	}
 
 	world::WorldPoint PlacedEntity::point(world::ChunkCoordinate chunk) const {

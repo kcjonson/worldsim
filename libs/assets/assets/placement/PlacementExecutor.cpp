@@ -42,9 +42,13 @@ namespace assets {
 		}
 
 		// The chunk a chunk's records are filed under: the grid's, the column wrapped on a sheet that wraps, so the
-		// held chunks (placement's, the chunk manager's) and the grid's sweeps name the same entry.
-		world::ChunkCoordinate filedChunk(world::ChunkCoordinate coord) {
-			return world::WorldPoint(coord, glm::dvec2(0.0)).chunk();
+		// held chunks (placement's, the chunk manager's) and the grid's sweeps name the same entry. With no grid yet,
+		// nothing is filed and the chunk is its own.
+		world::ChunkCoordinate filedChunk(const std::optional<world::WorldGrid>& grid, world::ChunkCoordinate coord) {
+			if (!grid || !grid->wraps()) {
+				return coord;
+			}
+			return {coord.sheet(), static_cast<int32_t>(world::nanometers::floorModulo(coord.column(), grid->columnsAround())), coord.row()};
 		}
 
 		// Which of a candidate's numbers a draw is. Appending a draw keeps every other; renumbering them changes the world.
@@ -782,7 +786,7 @@ namespace assets {
 	}
 
 	const SpatialIndex* PlacementExecutor::getChunkIndex(world::ChunkCoordinate coord) const {
-		auto it = m_chunkIndices.find(filedChunk(coord));
+		auto it = m_chunkIndices.find(filedChunk(m_grid, coord));
 		if (it != m_chunkIndices.end()) {
 			return &it->second;
 		}
@@ -796,7 +800,7 @@ namespace assets {
 		}
 		for (const world::ChunkCoordinate& chunk : m_grid->chunksNear(center, radius)) {
 			if (const SpatialIndex* index = getChunkIndex(chunk)) {
-				for (const PlacedEntity* entity : index->queryRadius(metersInChunk(chunk, center), radius)) {
+				for (const PlacedEntity* entity : index->queryRadius(metersInChunk(*m_grid, chunk, center), radius)) {
 					hits.push_back({chunk, entity});
 				}
 			}
@@ -811,7 +815,7 @@ namespace assets {
 		}
 		for (const world::ChunkCoordinate& chunk : m_grid->chunksCovering(low, size)) {
 			if (const SpatialIndex* index = getChunkIndex(chunk)) {
-				for (const PlacedEntity* entity : index->queryBox(metersInChunk(chunk, low), size)) {
+				for (const PlacedEntity* entity : index->queryBox(metersInChunk(*m_grid, chunk, low), size)) {
 					hits.push_back({chunk, entity});
 				}
 			}
@@ -820,13 +824,13 @@ namespace assets {
 	}
 
 	void PlacementExecutor::unloadChunk(world::ChunkCoordinate coord) {
-		const world::ChunkCoordinate filed = filedChunk(coord);
+		const world::ChunkCoordinate filed = filedChunk(m_grid, coord);
 		m_chunkIndices.erase(filed);
 		m_staticRemovals.erase(filed);
 	}
 
 	const PlacementExecutor::StaticRemovals* PlacementExecutor::staticRemovals(world::ChunkCoordinate coord) const {
-		const auto it = m_staticRemovals.find(filedChunk(coord));
+		const auto it = m_staticRemovals.find(filedChunk(m_grid, coord));
 		return it != m_staticRemovals.end() ? &it->second : nullptr;
 	}
 
@@ -866,7 +870,7 @@ namespace assets {
 		RemovedEntityKeys removed;
 		{
 			const std::lock_guard lock(removedEntitiesMutex);
-			const auto			  found = removedEntities.find(filedChunk(result.coord));
+			const auto			  found = removedEntities.find(filedChunk(result.grid, result.coord));
 			if (found == removedEntities.end()) {
 				return;
 			}
@@ -917,7 +921,7 @@ namespace assets {
 		m_grid = result.grid;
 
 		// A new index arrives with a bake of its own, so what is drawn of the chunk starts level with it.
-		const world::ChunkCoordinate filed = filedChunk(result.coord);
+		const world::ChunkCoordinate filed = filedChunk(m_grid, result.coord);
 		m_chunkIndices[filed] = std::move(result.spatialIndex);
 		m_staticRemovals.erase(filed);
 	}
@@ -954,14 +958,14 @@ namespace assets {
 	}
 
 	bool PlacementExecutor::removeEntity(world::ChunkCoordinate coord, world::WorldPoint point, const std::string& defName) {
-		const world::ChunkCoordinate filed = filedChunk(coord);
+		const world::ChunkCoordinate filed = filedChunk(m_grid, coord);
 		auto						 it = m_chunkIndices.find(filed);
 		if (it == m_chunkIndices.end()) {
 			LOG_WARNING(Engine, "PlacementExecutor::removeEntity: Chunk (%d, %d) not found", coord.column(), coord.row());
 			return false;
 		}
 
-		const PlacedEntity* found = it->second.find(metersInChunk(filed, point), defName);
+		const PlacedEntity* found = it->second.find(metersInChunk(*m_grid, filed, point), defName);
 		if (found == nullptr) {
 			return false;
 		}

@@ -1882,7 +1882,7 @@ namespace ecs {
 		const glm::vec2				 size	  = nav::offsetMeters(limit.query.size);
 		const geometry::Vec2i64		 centreMm = nav::sheetMillimeters(limit.centre);
 		everyChunkIn(limit.query, detailMesh.period(), [&](world::ChunkCoordinate coord) {
-			for (const assets::PlacedEntity* e : placement->getChunkIndex(coord)->queryBox(assets::metersInChunk(coord, low), size)) {
+			for (const assets::PlacedEntity* e : placement->getChunkIndex(coord)->queryBox(assets::metersInChunk(world::WorldGrid::active(), coord, low), size)) {
 				const world::WorldPoint at = e->point(coord);
 				ObstacleKey				key{at.chunk(), at, e->defName};
 				if (obstacleInMesh.contains(key)) {

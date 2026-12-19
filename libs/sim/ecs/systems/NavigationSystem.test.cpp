@@ -3186,7 +3186,7 @@ TEST_F(NavigationSystemTest, LandingClearingLeavesTheCrewOnClearGround) {
 		for (const world::WorldPoint at : round) {
 			const ChunkCoordinate coord = world::heldChunkOf(at);
 			std::vector<std::pair<std::string, world::WorldPoint>> victims;
-			for (const PlacedEntity* e : executor.getChunkIndex(coord)->queryRadius(assets::metersInChunk(coord, at), kClearRadius)) {
+			for (const PlacedEntity* e : executor.getChunkIndex(coord)->queryRadius(assets::metersInChunk(world::WorldGrid::active(), coord, at), kClearRadius)) {
 				victims.emplace_back(e->defName, e->point(coord));
 			}
 			for (const auto& [defName, point] : victims) {
