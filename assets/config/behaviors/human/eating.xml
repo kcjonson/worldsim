@@ -13,7 +13,7 @@
   <chain id="eat_a_meal">
     <have capability="edible" fetch="fetch_food"/>
     <go query="place_to_eat"/>
-    <do action="eat"/>
+    <do action="eat" claims="use"/>
   </chain>
   <!-- A meal into the pack: what takes hunger to the eat's bound. -->
   <chain id="fetch_food">

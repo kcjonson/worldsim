@@ -64,6 +64,9 @@ Capabilities can have properties that affect how well they fulfill needs:
 **Drinkable:**
 - `quality` — Clean water vs dirty water (health effects)
 
+**Sittable:**
+- `comfort` - How good a seat it is, 0 to 100 on the quality scale; a colonist choosing where to eat weighs it against the walk
+
 ### Quality
 
 Quality is a number from 0 to 100, the scale needs and mood use, written as the capability's
@@ -96,6 +99,7 @@ good meal" needs food of the Good tier or better ([mood](../colonists/mood.md)).
 | Sleepable | Energy | Ground, sleeping spot, straw bed |
 | Toilet | Bladder | Latrine, toilet, ground (fallback) |
 | Washable | Hygiene | Pond, bath, shower |
+| Sittable | none yet (a seat to eat at) | Chair, stool, bench |
 | Recreational | Recreation | Horseshoe pit, chess table |
 
 ### Work Targets

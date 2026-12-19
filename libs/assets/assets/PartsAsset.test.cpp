@@ -477,6 +477,54 @@ TEST_F(PartsAssetTest, Rule11AreaShapesAreValidAndEveryUseAreaHasRoom) {
 	EXPECT_TRUE(hasIssue("Outline", "has no filled shape")) << "strokes are guides, not area";
 }
 
+// <usePose> is read with its motion, point, and turn; one with no motion or a bad turns is refused, and so is one on a
+// def that is not parts. A sittable's comfort reads as a quality does.
+TEST_F(PartsAssetTest, AUsePoseIsReadAndASittableComfort) {
+	const std::string body = "<parts>" + block("box", -0.5F, -0.5F, 0.5F, 0.5F, 0, 1) + "</parts><placements>" + place("box") + "</placements>";
+	writeDef("Chair", "<capabilities><sittable comfort=\"60\"/></capabilities>" + body + "<usePose motion=\"sit\" x=\"0.1\" y=\"0.05\"/>");
+	writeDef("Bed", body + "<usePose motion=\"sleep\" x=\"0.2\" turns=\"true\"/>");
+	writeDef("Bare", "<capabilities><sittable/></capabilities>" + body);
+	writeDef("NoMotion", body + "<usePose x=\"0\"/>");
+	writeDef("BadTurns", "<capabilities><sittable comfort=\"140\"/></capabilities>" + body + "<usePose motion=\"sit\" turns=\"maybe\"/>");
+	folder.write(
+		"Rock/Rock.xml",
+		"<AssetDefinitions><AssetDef><defName>Rock</defName><assetType>procedural</assetType><usePose motion=\"sit\"/></AssetDef></AssetDefinitions>"
+	);
+
+	const AssetDefinition* chair = load("Chair");
+	ASSERT_NE(chair, nullptr);
+	EXPECT_TRUE(issues("Chair").empty()) << ::testing::PrintToString(issues("Chair"));
+	ASSERT_TRUE(chair->usePose.has_value());
+	EXPECT_EQ(chair->usePose->motion, "sit");
+	EXPECT_FLOAT_EQ(chair->usePose->point.x, 0.1F);
+	EXPECT_FLOAT_EQ(chair->usePose->point.y, 0.05F);
+	EXPECT_FALSE(chair->usePose->turns);
+	ASSERT_TRUE(chair->capabilities.sittable.has_value());
+	EXPECT_TRUE(chair->capabilities.has(CapabilityType::Sittable));
+	EXPECT_FLOAT_EQ(chair->capabilities.sitComfort(), 0.6F);
+	const AssetRegistry& registry = AssetRegistry::Get();
+	EXPECT_NE(registry.getCapabilityMask(registry.getDefNameId("Chair")) & (1U << static_cast<unsigned>(CapabilityType::Sittable)), 0U);
+
+	const AssetDefinition* bed = registry.getDefinition("Bed");
+	ASSERT_TRUE(bed != nullptr && bed->usePose.has_value());
+	EXPECT_TRUE(bed->usePose->turns);
+	EXPECT_FLOAT_EQ(bed->usePose->point.x, 0.2F);
+	EXPECT_FLOAT_EQ(bed->usePose->point.y, 0.0F);
+	EXPECT_FLOAT_EQ(bed->capabilities.sitComfort(), 0.0F);
+
+	const AssetDefinition* bare = registry.getDefinition("Bare");
+	ASSERT_NE(bare, nullptr);
+	EXPECT_FALSE(bare->usePose.has_value());
+	EXPECT_FLOAT_EQ(bare->capabilities.sitComfort(), 0.5F) << "left out, a comfort is the default quality";
+
+	EXPECT_TRUE(hasIssue("NoMotion", "<usePose> needs motion"));
+	EXPECT_FALSE(registry.getDefinition("NoMotion")->usePose.has_value());
+	EXPECT_TRUE(hasIssue("BadTurns", "turns=\"maybe\" is not true or false"));
+	EXPECT_TRUE(hasIssue("BadTurns", "<sittable> comfort must be a number from 0 to 100"));
+	EXPECT_FALSE(registry.getDefinition("BadTurns")->capabilities.sittable.has_value());
+	EXPECT_TRUE(hasIssue("Rock", "<usePose> is for a parts def"));
+}
+
 TEST_F(PartsAssetTest, AnXmlRectAndADrawingOfItGiveTheSameArea) {
 	const std::string body = "<parts>" + block("box", -0.5F, -0.5F, 0.5F, 0.5F, 0, 1) + "</parts><placements>" + place("box") + "</placements>";
 	folder.write("Drawn/front.svg", svg(2.0F, 1.0F));

@@ -632,6 +632,29 @@ namespace queries::test {
 		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run("sleep")).identity), keyOf({0.0F, 19.0F}, bed)) << "70 - 19 against 55 - 5";
 	}
 
+	// A seat's comfort is its sittable comfort over 100; a thing that is not sittable, and a place, read 0.
+	TEST_F(QueriesTest, ComfortReadsASittableThingsComfort) {
+		load(
+			R"(<query id="seat"><from capability="sittable"/><from capability="sleepable"/><from place="here"/><weigh fact="comfort" by="10"/><weigh fact="distance" by="-1"/></query>)"
+		);
+		const auto registerSittable = [](const char* name, float comfort) {
+			assets::AssetDefinition def;
+			def.defName = name;
+			def.capabilities.sittable = assets::SittableCapability{.comfort = comfort};
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(def));
+			return assets::AssetRegistry::Get().getDefNameId(name);
+		};
+		const uint32_t bed = registerSleepable("Bed", 90.0F);
+		remember({0.5F, 0.0F}, bed, assets::CapabilityType::Sleepable);
+		EXPECT_EQ(pickOf(run("seat")).kind(), CandidateKind::Place) << "a bed is no seat: 0 - 0.5 against where he stands";
+
+		const uint32_t chair = registerSittable("Chair", 60.0F);
+		const uint32_t stool = registerSittable("Stool", 20.0F);
+		remember({5.0F, 0.0F}, chair, assets::CapabilityType::Sittable);
+		remember({1.5F, 0.0F}, stool, assets::CapabilityType::Sittable);
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run("seat")).identity), keyOf({5.0F, 0.0F}, chair)) << "6 - 5 against 2 - 1.5, and 0 where he stands";
+	}
+
 	TEST_F(QueriesTest, ScaleMultipliesAFactsWeightForACreatureWithTheTrait) {
 		load(R"(<query id="food"><from pile="edible"/><weigh fact="distance" by="-1"/><weigh fact="quality" by="4"/>
 			<scale trait="gourmand" fact="quality" by="2"/></query>)");

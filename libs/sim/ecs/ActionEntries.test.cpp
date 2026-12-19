@@ -216,6 +216,7 @@ namespace ecs::test {
 		EXPECT_EQ(describe(sleep, load.actions.needIds), std::vector<std::string>{"restore Energy 100 sleep_quality"});
 		EXPECT_EQ(primaryNeed(sleep, load.actions.needIds), "energy");
 		EXPECT_TRUE(sleep.asleep);
+		EXPECT_EQ(sleep.motion, "sleep");
 		EXPECT_EQ(sleep.label, "Sleep");
 
 		// human/wash is a chain's action, held by its handle, with its values.
