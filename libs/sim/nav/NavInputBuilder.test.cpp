@@ -230,8 +230,8 @@ TEST(NavInputBuilder, Water_EmitsBlockingRingsWithProvenanceAndHoleCapability) {
 	EXPECT_FALSE(water[2].holeCapable) << "a Channel ring is solid";
 }
 
-// On the small wrapping sheet a chunk's water is in the sheet's millimetres, taken the short way round from the sheet's
-// zero at the chunk's corner and one piece from there. The chunk at the half-width line has its corner there whichever number it is held by, and a lake in the
+// On the small wrapping sheet a chunk's water is in the sheet's millimetres, reduced at the chunk's corner and one piece
+// from there. The chunk at the half-width line has its corner there whichever number it is held by, and a lake in the
 // last column that reaches past the seam meridian stays whole; in a mesh with the sheet's period it blocks either side.
 TEST(NavInputBuilder, Water_ChunksAtTheHalfWidthLineAndTheSeamOnASheetThatWraps) {
 	const world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
@@ -256,7 +256,7 @@ TEST(NavInputBuilder, Water_ChunksAtTheHalfWidthLineAndTheSeamOnASheetThatWraps)
 	appendChunkWater({world::Sheet::Main, -1, 0}, lake, heldLast);
 	ASSERT_EQ(last.size(), 1U);
 	EXPECT_EQ(last[0].ring, heldLast[0].ring);
-	EXPECT_EQ(last[0].ring.front().x, -112000) << "west of the sheet's zero";
+	EXPECT_EQ(last[0].ring.front().x, period - 112000) << "reduced, at the end of the period";
 	const auto [lowest, highest] = std::minmax_element(last[0].ring.begin(), last[0].ring.end(), [](const Vec2i64& a, const Vec2i64& b) { return a.x < b.x; });
 	EXPECT_EQ(highest->x - lowest->x, 200000) << "one piece across the seam";
 

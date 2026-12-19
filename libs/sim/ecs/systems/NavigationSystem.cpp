@@ -1745,7 +1745,6 @@ namespace ecs {
 		// refused ring takes the rest out (the patch never refuses a blocked ring, but the rule holds), and its rings
 		// share one body and one kind (rotatable-placed-items 11.2).
 		std::vector<vision::PlacedOccluderIndex::BodyRing> body;
-		std::vector<geometry::Ring>							inSight;
 		for (std::size_t first = 0; first < keys.size();) {
 			std::size_t end = first + 1;
 			while (end < keys.size() && keys[first].entity != kInvalidEntity && keys[end].sameObstacle(keys[first])) {
@@ -1771,32 +1770,18 @@ namespace ecs {
 			// A body lower than a colonist's eye stays out of the occluder index: it blocks walking, never
 			// sight (sight-softening.md 2.2).
 			const assets::AssetDefinition* def = registry.getDefinition(keys[first].defName);
-			// The mesh holds each ring from its first vertex reduced; sight reads the body as one piece near the entity in
-			// its own millimetres, nav::sheetMillimeters'. Deleted when sheetMillimeters reduces and sight lifts its reads.
+			// The mesh holds each ring from its first vertex reduced, as sight reads it.
 			body.clear();
-			inSight.clear();
 			if (def == nullptr || !vision::reachesEyeHeight(*def)) {
 				first = end;
 				continue;
 			}
-			const std::int64_t		period = detailMesh.period();
-			inSight.reserve(period != 0 ? end - first : 0);
-			const geometry::Vec2i64 entity = nav::sheetMillimeters(keys[first].point);
 			for (std::size_t k = first; k < end; ++k) {
 				const gnav::NavInputPolygon& ring = detailMesh.ring(added[k]).polygon;
 				if (ring.provenanceId != nav::kProvenancePlaced || !ring.blocked) {
 					continue;
 				}
-				if (period == 0) {
-					body.push_back({added[k], &ring.ring});
-					continue;
-				}
-				geometry::Ring& lifted = inSight.emplace_back();
-				lifted.reserve(ring.ring.size());
-				for (const geometry::Vec2i64& vertex : ring.ring) {
-					lifted.push_back(geometry::lift(vertex, entity, period));
-				}
-				body.push_back({added[k], &lifted});
+				body.push_back({added[k], &ring.ring});
 			}
 			if (!body.empty()) {
 				placedOccluderIndex.addBody(body, keys[first].defName, arrived);

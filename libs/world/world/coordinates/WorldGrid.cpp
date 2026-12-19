@@ -180,7 +180,7 @@ namespace world {
 		return static_cast<std::int32_t>(std::min<std::int64_t>(std::max(columnSteps, rowSteps), std::numeric_limits<std::int32_t>::max()));
 	}
 
-	std::vector<WorldGrid::CellStep> WorldGrid::cellStepsNear(WorldPoint point, float radiusMeters, std::int64_t cellNanometers) const {
+	template <typename Visit> void WorldGrid::eachCellStepNear(WorldPoint point, float radiusMeters, std::int64_t cellNanometers, Visit&& visit) const {
 		assert(radiusMeters >= 0.0F);
 		const std::int64_t radius = fromMeters(radiusMeters);
 		assert(radius <= frameReachNanometers() && "a search wider than a frame's reach");
@@ -201,30 +201,27 @@ namespace world {
 			return 0;
 		};
 
-		std::vector<CellStep> steps;
 		for (std::int64_t rowStep = -stepsEachWay; rowStep <= stepsEachWay; ++rowStep) {
 			const std::int64_t gapY = nearestGap(rowStep, insideY);
 			for (std::int64_t columnStep = -stepsEachWay; columnStep <= stepsEachWay; ++columnStep) {
 				const std::int64_t gapX = nearestGap(columnStep, insideX);
 				if (geometry::Int128::product(gapX, gapX) + geometry::Int128::product(gapY, gapY) <= radiusSquared) {
-					steps.push_back({.columnSteps = columnStep, .rowSteps = rowStep});
+					visit(CellStep{.columnSteps = columnStep, .rowSteps = rowStep});
 				}
 			}
 		}
-		return steps;
 	}
 
-	std::vector<ChunkCoordinate> WorldGrid::chunksNear(WorldPoint point, float radiusMeters) const {
-		const ChunkCoordinate		 center = point.chunk();
-		std::vector<ChunkCoordinate> result;
-		for (const CellStep& step : cellStepsNear(point, radiusMeters, kPerChunk)) {
+	void WorldGrid::chunksNear(WorldPoint point, float radiusMeters, std::vector<ChunkCoordinate>& out) const {
+		out.clear();
+		const ChunkCoordinate center = point.chunk();
+		eachCellStepNear(point, radiusMeters, kPerChunk, [&](const CellStep& step) {
 			const std::optional<ChunkCoordinate> chunk =
 				neighbor(center, static_cast<std::int32_t>(step.columnSteps), static_cast<std::int32_t>(step.rowSteps));
 			if (chunk) {
-				result.push_back(*chunk);
+				out.push_back(*chunk);
 			}
-		}
-		return result;
+		});
 	}
 
 	std::vector<ChunkCoordinate> WorldGrid::chunksCovering(const PointRing& ring) const {
@@ -273,11 +270,11 @@ namespace world {
 		const std::int64_t	   size = cellSize.nanometers();
 		const WorldCell		   center = cell(point, cellSize);
 		std::vector<WorldCell> result;
-		for (const CellStep& step : cellStepsNear(point, radiusMeters, size)) {
+		eachCellStepNear(point, radiusMeters, size, [&](const CellStep& step) {
 			if (const std::optional<WorldCell> stepped = steppedCell(center, step, size)) {
 				result.push_back(*stepped);
 			}
-		}
+		});
 		return result;
 	}
 

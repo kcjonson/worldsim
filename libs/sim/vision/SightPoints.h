@@ -5,9 +5,10 @@
 // frame they measure in is decided here once.
 //
 // They are the sheet millimetres nav's mesh holds (nav::sheetMillimeters), the form the placed occluders already come
-// in. On the landing-laid sheet those are millimetres from the landing, so nothing sight decides changes there. The seen
-// record is one mesh in them, never cut by chunk (world-coordinates.md decision 32), and takes the sheet's period at
-// step 17 with nav's mesh; reads already lift by it (nearestCopy).
+// in, reduced by the sheet's period. On the landing-laid sheet those are millimetres from the landing. The seen record is
+// one mesh in them, never cut by chunk (world-coordinates.md decision 32), and takes the sheet's period with nav's mesh.
+// Every read that compares a point with a stored shape (an occluder, a body, a cell) takes the copy of one nearest the
+// other (nearestCopy, geometry::liftShift), and what sight builds round an eye is in the eye's copy.
 
 #include "nav/NavCoords.h"
 
@@ -16,6 +17,7 @@
 #include <core/IntegerDivision.h>
 #include <core/Period.h>
 #include <core/Vec2i64.h>
+#include <visibility/Visibility.h>
 
 #include <cstdint>
 
@@ -53,6 +55,12 @@ namespace vision {
 	// `millimeters` as read from `reference`: the copy of it nearest the reference on a sheet that wraps.
 	[[nodiscard]] inline geometry::Vec2i64 nearestCopy(const geometry::Vec2i64& millimeters, const geometry::Vec2i64& reference) {
 		return geometry::lift(millimeters, reference, periodMillimeters());
+	}
+
+	// The segment moved east by `shiftMm`, the whole periods geometry::liftShift gives to take a stored shape to the
+	// copy nearest a reader.
+	[[nodiscard]] inline geometry::OccluderSegment shiftedEast(const geometry::OccluderSegment& segment, std::int64_t shiftMm) {
+		return {{segment.a.x + shiftMm, segment.a.y}, {segment.b.x + shiftMm, segment.b.y}};
 	}
 
 } // namespace vision

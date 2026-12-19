@@ -97,7 +97,9 @@ namespace assets {
 			}
 
 			Trace trace;
-			for (const world::ChunkCoordinate& chunk : grid.chunksNear(at(1.0, 1.0), 20.0F)) {
+			std::vector<world::ChunkCoordinate> near;
+			grid.chunksNear(at(1.0, 1.0), 20.0F, near);
+			for (const world::ChunkCoordinate& chunk : near) {
 				trace.chunks.push_back(chunkSteps(origin, chunk));
 			}
 			for (const world::ChunkCoordinate& chunk : grid.chunksCovering(at(-20.0, -520.0), glm::dvec2(540.0, 1040.0))) {

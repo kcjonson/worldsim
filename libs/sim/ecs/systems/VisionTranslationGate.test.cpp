@@ -1,6 +1,6 @@
 // The translation gate for player visibility (docs/technical/world-coordinates.md section 10, section 13 step 14):
 // one scenario on flat synthetic ground, shifted by whole chunks near and far (to 10,000 km) on the landing-laid sheet and astride
-// the small wrapping sheet's seam, gives bit-identical sight, seen record, and remembered places measured from its
+// the small wrapping sheet's seam and its half-width line, gives bit-identical sight, seen record, and remembered places measured from its
 // shifted origin. A colonist lands, walks past a built wall's free end and two placed bodies nav hands vision (one
 // opaque, one soft), and sees a still mover and a placed thing to remember; then what he saw is committed. The
 // cover renderer's inputs (the record's triangles, seen boxes, changed boxes, and edges) are traced with the rest.
@@ -433,6 +433,7 @@ namespace ecs {
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
 		expectSame("small wrapping sheet", {world::Sheet::Main, 5, 3});
 		expectSame("small wrapping sheet, astride the seam meridian", {world::Sheet::Main, 0, -2});
+		expectSame("small wrapping sheet, astride the half-width line", {world::Sheet::Main, world::test::kSmallSheetColumns / 2, -2});
 		expectSame("small wrapping sheet, the origin in the last column", {world::Sheet::Main, world::test::kSmallSheetColumns - 1, -2});
 	}
 
@@ -450,8 +451,12 @@ namespace ecs {
 			expectShoreAsStored({world::Sheet::Main, 19532, 0});
 		}
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
-		SCOPED_TRACE("small wrapping sheet, the last column");
-		expectShoreAsStored({world::Sheet::Main, world::test::kSmallSheetColumns - 1, -2});
+		{
+			SCOPED_TRACE("small wrapping sheet, the last column");
+			expectShoreAsStored({world::Sheet::Main, world::test::kSmallSheetColumns - 1, -2});
+		}
+		SCOPED_TRACE("small wrapping sheet, the column east of the half-width line");
+		expectShoreAsStored({world::Sheet::Main, world::test::kSmallSheetColumns / 2, -2});
 	}
 
 } // namespace ecs

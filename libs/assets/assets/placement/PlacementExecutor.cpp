@@ -766,8 +766,10 @@ namespace assets {
 	}
 
 	std::vector<PlacementExecutor::PlacedHit> PlacementExecutor::placedNear(world::WorldPoint center, float radius) const {
-		std::vector<PlacedHit> hits;
-		for (const world::ChunkCoordinate& chunk : world::WorldGrid::active().chunksNear(center, radius)) {
+		std::vector<PlacedHit>				hits;
+		std::vector<world::ChunkCoordinate> chunks;
+		world::WorldGrid::active().chunksNear(center, radius, chunks);
+		for (const world::ChunkCoordinate& chunk : chunks) {
 			if (const SpatialIndex* index = getChunkIndex(chunk)) {
 				for (const PlacedEntity* entity : index->queryRadius(center, radius)) {
 					hits.push_back({chunk, entity});

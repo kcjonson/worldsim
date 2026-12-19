@@ -3814,6 +3814,111 @@ TEST_F(NavigationSystemTest, BuiltWallAstrideTheSeamOnASheetThatWraps) {
 	}
 }
 
+// The mesh holds its vertices reduced, so a read that walks it from a point west of the seam meridian meets a face east
+// of it only when each triangle is read as one piece near the point (triangleCorners). A built wall starts 0.5 m east
+// of the line: groundNear from a seed west of it lists the wall's blocked faces east of it. Doors are then built in
+// three walls astride the line, and the patches they land are boxed. At the half-width line, where sheet millimetres do
+// not jump, the same scenario gives the faces and boxes the seam must match, measured from the line to the millimetre.
+TEST_F(NavigationSystemTest, MeshReadsMeetBlockedFacesAcrossTheSeam) {
+	const world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
+	ASSERT_GT(nav::sheetPeriodMillimeters(world::Sheet::Main), 0);
+	struct Read {
+		std::vector<std::int64_t> blockedCorners; // each corner's x then y, millimetres from the line
+		std::vector<std::int64_t> doorBoxes;	  // each box's low x and y, then its size, millimetres from the line
+	};
+	const auto fromLine = [](world::WorldPoint line, world::WorldPoint point, std::vector<std::int64_t>& out) {
+		const glm::vec2 offset = world::offset(line, point);
+		out.push_back(std::llround(static_cast<double>(offset.x) * 1000.0));
+		out.push_back(std::llround(static_cast<double>(offset.y) * 1000.0));
+	};
+	std::vector<Read> reads;
+	for (const std::int32_t column : {world::test::kSmallSheetColumns / 2, 0}) {
+		SCOPED_TRACE(column == 0 ? "the seam meridian" : "the half-width line");
+		Read& read = reads.emplace_back();
+		const world::test::TestPoints at{world::test::origin({world::Sheet::Main, column, 0})};
+		const world::WorldPoint		  line = at(0.0, 0.0);
+		const world::WorldPoint		  standing = at(-5.0, 0.0);
+
+		world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(kWorldSeed, world::SyntheticMap{}));
+		chunks.setLoadRadius(1);
+		chunks.setUnloadRadius(2);
+		chunks.update(standing);
+		chunks.finishPendingGeneration();
+		PlacementExecutor					executor(AssetRegistry::Get());
+		std::unordered_set<ChunkCoordinate> processed;
+		const ChunkCoordinate				held = standing.chunk();
+		placeNothingElsewhere(executor, &processed, {world::Sheet::Main, held.column() - 2, held.row() - 2}, {world::Sheet::Main, held.column() + 2, held.row() + 2});
+
+		ConstructionWorld	   cw;
+		std::vector<SegmentId> astride;
+		for (const auto& [from, to] : {std::pair{at(0.5, 0.0), at(3.0, 0.0)}, std::pair{at(-2.0, 6.0), at(2.0, 6.0)}, std::pair{at(-2.0, 10.0), at(2.0, 10.0)},
+									   std::pair{at(-2.0, 14.0), at(2.0, 14.0)}}) {
+			const SegmentCommitResult wall = cw.commitSegment(from, to, "Wood", "Standard", kInvalidFoundation, cw.version());
+			ASSERT_TRUE(wall.ok());
+			for (const SegmentId id : wall.createdSegments) {
+				cw.setSegmentState(id, FoundationState::Built);
+			}
+			astride.push_back(wall.createdSegments.back());
+		}
+		astride.erase(astride.begin());
+
+		World world;
+		world.registerSystem<TimeSystem>(testPlanetClock());
+		NavigationSystem& sys = world.registerSystem<NavigationSystem>();
+		sys.setChunkManager(&chunks);
+		sys.setPlacementData(&executor, &processed);
+		sys.setConstructionWorld(&cw);
+		const EntityID mover = world.createEntity();
+		ecs::setPosition(world, mover, standing);
+		world.addComponent<AgentRadius>(mover, AgentRadius{});
+		Memory memory;
+		memory.sightRadius = 30.0F;
+		world.addComponent<Memory>(mover, std::move(memory));
+		settle(sys);
+		ASSERT_TRUE(sys.hasMesh()) << "navmesh never built";
+
+		// Each face's corners as offsets from the line: one piece, and near it.
+		const auto eastmost = [&](const std::vector<geometry::Ring>& faces) {
+			double most = -1.0e9;
+			for (const geometry::Ring& face : faces) {
+				for (const geometry::Vec2i64& corner : face) {
+					const glm::vec2 offset = world::offset(line, nav::sheetPoint(world::Sheet::Main, corner));
+					EXPECT_LT(std::abs(offset.x), 40.0F) << "a face read a period away";
+					most = std::max(most, static_cast<double>(offset.x));
+				}
+			}
+			return most;
+		};
+		const NavigationSystem::GroundNear ground = sys.groundNear(at(-1.0, -1.0), at(4.0, 1.0), {at(-0.5, -0.8)}, {});
+		EXPECT_FALSE(ground.blocked.empty()) << "the wall's band east of the line";
+		EXPECT_GT(eastmost(ground.blocked), 2.0) << "the blocked faces east of the line";
+		EXPECT_FALSE(ground.blockedEdges.empty());
+		for (const geometry::Ring& face : ground.blocked) {
+			for (const geometry::Vec2i64& corner : face) {
+				fromLine(line, nav::sheetPoint(world::Sheet::Main, corner), read.blockedCorners);
+			}
+		}
+
+		[[maybe_unused]] const auto wallsLanded = sys.takeLandedPatchBoxes();
+		// Doors centred on the line and a little either side of it, so the triangles on their edges start on both sides.
+		for (std::size_t index = 0; index < astride.size(); ++index) {
+			const OpeningId door = cw.addOpening(astride[index], std::array{0.5F, 0.45F, 0.55F}[index], "Door", "Wood", "Regular");
+			ASSERT_NE(door, kInvalidOpening);
+			ASSERT_TRUE(cw.setOpeningState(door, FoundationState::Built));
+		}
+		settle(sys);
+		const std::vector<std::pair<world::WorldPoint, world::WorldPoint>> boxes = sys.takeLandedPatchBoxes();
+		EXPECT_FALSE(boxes.empty()) << "the door's patch";
+		for (const auto& [low, high] : boxes) {
+			fromLine(line, low, read.doorBoxes);
+			fromLine(low, high, read.doorBoxes);
+		}
+	}
+	ASSERT_EQ(reads.size(), 2U);
+	EXPECT_EQ(reads[1].blockedCorners, reads[0].blockedCorners) << "groundNear's blocked faces";
+	EXPECT_EQ(reads[1].doorBoxes, reads[0].doorBoxes) << "the door's patch boxes";
+}
+
 // A target inside a built wall (a door not yet built in a sealed room's wall, a thick wall's centreline)
 // is stood beside, one spot each side of the wall, nearest the asker first, each clear of the wall as
 // the recovery snap reads it. Open ground the disc fits, a wall still a blueprint's included, is its own stand
