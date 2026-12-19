@@ -139,6 +139,7 @@ namespace assets {
 		const ChunkDataSnapshot&						 data;
 		const world::TerrainPolygonQuery				 water;
 		const world::RenderTileView						 land;
+		const world::LandWarpLattices					 landLattices;
 		std::array<std::optional<world::ChunkBiomes>, 9> neighbors;
 		ChunkPlacementContext							 placementContext;
 	};
