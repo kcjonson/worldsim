@@ -105,6 +105,7 @@
 #include <utility>
 #include <vector>
 
+#include <ecs/LandingPoints.test.h>
 #include <ecs/TestPlanetClock.test.h>
 
 #ifdef _WIN32
@@ -113,11 +114,10 @@
 #include <malloc.h>
 #include <windows.h>
 #include <psapi.h>
-#include <ecs/LandingPoints.test.h>
+#endif
 
 using ecs::test::fromLanding;
 using ecs::test::kLanding;
-#endif
 
 namespace {
 

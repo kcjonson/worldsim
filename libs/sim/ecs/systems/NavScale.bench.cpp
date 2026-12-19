@@ -14,6 +14,7 @@
 #include "NavigationSystem.h"
 #include "QuickStartLanding.bench.h"
 
+#include <ecs/LandingPoints.test.h>
 #include <nav/NavCoords.h>
 #include <nav/NavInputBuilder.h>
 #include <nav/PatchableMesh.h>
@@ -22,6 +23,7 @@
 #include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/GeneratedWorldSampler.h>
+#include <world/coordinates/WorldPoint.h>
 
 #include <benchmark/benchmark.h>
 
@@ -43,9 +45,6 @@
 #define NOMINMAX
 #include <windows.h>
 #include <psapi.h>
-#include <ecs/LandingPoints.test.h>
-
-using ecs::test::kLanding;
 #endif
 
 namespace {
@@ -85,7 +84,7 @@ namespace {
 	// The chunks of a 32 x 32 block, nearest the middle first.
 	struct Region {
 		std::vector<ChunkRings> chunks;
-		glm::vec2				start{0.0F, 0.0F}; // land near the middle
+		world::WorldPoint		start; // land near the middle
 	};
 
 	std::vector<world::ChunkCoordinate> spiral(world::ChunkCoordinate centre, int side) {
@@ -110,13 +109,12 @@ namespace {
 		static const Region region = [landing] {
 			const worldgen::LatLon site = landing->landing.origin;
 			Region				   out;
-			out.start = landing->drop;
+			out.start = ecs::test::pointFromLanding(landing->drop);
 			world::ChunkManager chunks(std::make_unique<world::GeneratedWorldSampler>(landing->planet, site.latDeg, site.lonDeg));
 			chunks.setLoadRadius(0);
 			chunks.setUnloadRadius(0);
-			for (const world::ChunkCoordinate coord : spiral(world::heldChunkOf(kLanding + glm::vec2(out.start.x, out.start.y)), 32)) {
-				const glm::vec2 centre{(static_cast<float>(coord.column()) + 0.5F) * 512.0F, (static_cast<float>(coord.row()) + 0.5F) * 512.0F};
-				chunks.update(kLanding + glm::vec2(centre.x, centre.y));
+			for (const world::ChunkCoordinate coord : spiral(world::heldChunkOf(out.start), 32)) {
+				chunks.update(world::WorldPoint(coord, glm::dvec2(256.0)));
 				chunks.finishPendingGeneration();
 				const world::Chunk* chunk = chunks.getChunk(coord);
 				if (chunk == nullptr) {
@@ -137,7 +135,7 @@ namespace {
 	const Region* openRegion() {
 		static const Region region = [] {
 			Region out;
-			out.start = {256.0F, 256.0F};
+			out.start = world::WorldPoint({world::Sheet::Main, 0, 0}, glm::dvec2(256.0));
 			for (const world::ChunkCoordinate coord : spiral({world::Sheet::Main, 0, 0}, 32)) {
 				out.chunks.push_back({coord, {chunkGround(coord)}, 0});
 			}
@@ -148,16 +146,20 @@ namespace {
 
 	gnav::PatchableMesh makeMesh() { return gnav::PatchableMesh{}; }
 
-	gnav::NavInputPolygon box(glm::vec2 lo, glm::vec2 hi, bool blocked, std::int64_t provenance) {
-		return {{nav::sheetMillimeters(kLanding + lo), nav::sheetMillimeters(kLanding + glm::vec2{hi.x, lo.y}), nav::sheetMillimeters(kLanding + hi), nav::sheetMillimeters(kLanding + glm::vec2{lo.x, hi.y})}, blocked, provenance};
+	// The box `size` metres east and north of `lo`.
+	gnav::NavInputPolygon box(world::WorldPoint lo, glm::dvec2 size, bool blocked, std::int64_t provenance) {
+		return {{nav::sheetMillimeters(lo), nav::sheetMillimeters(lo + glm::dvec2(size.x, 0.0)), nav::sheetMillimeters(lo + size),
+				 nav::sheetMillimeters(lo + glm::dvec2(0.0, size.y))},
+				blocked,
+				provenance};
 	}
 
 	// A land point near `p` (the mesh walkable there in truth).
-	std::optional<glm::vec2> landNear(const gnav::PatchableMesh& mesh, glm::vec2 p) {
+	std::optional<world::WorldPoint> landNear(const gnav::PatchableMesh& mesh, world::WorldPoint p) {
 		for (int r = 0; r < 60; ++r) {
 			for (int k = 0; k < 8; ++k) {
-				const glm::vec2	   q   = p + static_cast<float>(r) * 2.0F * glm::vec2{std::cos(0.785398F * k), std::sin(0.785398F * k)};
-				const std::int32_t tri = mesh.locate(nav::sheetMillimeters(kLanding + q));
+				const world::WorldPoint q	= p + static_cast<float>(r) * 2.0F * glm::vec2{std::cos(0.785398F * k), std::sin(0.785398F * k)};
+				const std::int32_t		tri = mesh.locate(nav::sheetMillimeters(q));
 				if (tri >= 0 && gnav::truthTraversable(mesh.triangles()[static_cast<std::size_t>(tri)])) {
 					return q;
 				}
@@ -192,11 +194,11 @@ namespace {
 			const double	   widthsMs = msSince(widthsStart);
 			const std::int64_t navBytes = privateBytes() - before;
 
-			const glm::vec2 start = *landNear(mesh, region->start);
+			const world::WorldPoint start = *landNear(mesh, region->start);
 
 			// A wall edit's job.
 			const Clock::time_point wallStart = Clock::now();
-			mesh.applyPatch({.adds = {box(start + glm::vec2{10.0F, 10.0F}, start + glm::vec2{18.0F, 10.2F}, true, 99)}});
+			mesh.applyPatch({.adds = {box(start + glm::dvec2(10.0, 10.0), glm::dvec2(8.0, 0.2), true, 99)}});
 			const double			wallPatchMs = msSince(wallStart);
 			const Clock::time_point wallWidths	= Clock::now();
 			mesh.refreshWidths();
@@ -253,20 +255,20 @@ namespace {
 
 	struct SearchGround {
 		gnav::PatchableMesh mesh = makeMesh();
-		glm::vec2			centre{0.0F, 0.0F};
+		world::WorldPoint	centre;
 	};
 
 	// Placed obstacles at the game's density over the chunk holding `centre`.
 	std::vector<gnav::NavInputPolygon> obstaclesOver(world::ChunkCoordinate chunk) {
 		const float						   halfExtents[] = {0.125F + 0.05F, 0.225F + 0.05F, 0.36F + 0.05F};
-		const glm::vec2					   origin{static_cast<float>(chunk.column()) * 512.0F, static_cast<float>(chunk.row()) * 512.0F};
+		const world::WorldPoint			   origin(chunk, glm::dvec2(0.0));
 		std::vector<gnav::NavInputPolygon> obstacles;
 		for (float x = 1.0F; x < 511.0F; x += 3.54F) {
 			for (float y = 1.0F; y < 511.0F; y += 3.54F) {
-				const glm::vec2		p = origin + glm::vec2{x + std::fmod(y * 0.37F, 1.4F), y + std::fmod(x * 0.53F, 1.4F)};
+				const world::WorldPoint p = origin + glm::vec2{x + std::fmod(y * 0.37F, 1.4F), y + std::fmod(x * 0.53F, 1.4F)};
 				const std::uint32_t h = static_cast<std::uint32_t>(x * 131.0F + y * 7.0F) % 100U;
 				const float			e = halfExtents[h < 15 ? 0 : h < 75 ? 1 : 2];
-				obstacles.push_back(box(p - glm::vec2{e}, p + glm::vec2{e}, true, nav::kProvenancePlaced));
+				obstacles.push_back(box(p + glm::dvec2(-e), glm::dvec2(2.0 * e), true, nav::kProvenancePlaced));
 			}
 		}
 		return obstacles;
@@ -288,7 +290,7 @@ namespace {
 			out->mesh.applyPatch({.adds = c.rings});
 		}
 		if (g == Ground::Obstacles) {
-			out->mesh.applyPatch({.adds = obstaclesOver(world::heldChunkOf(kLanding + glm::vec2(out->centre.x, out->centre.y)))});
+			out->mesh.applyPatch({.adds = obstaclesOver(world::heldChunkOf(out->centre))});
 		}
 		out->mesh.refreshWidths();
 		if (g == Ground::Real) {
@@ -303,18 +305,18 @@ namespace {
 		double			 us = 0.0;
 	};
 
-	Timed timedSearch(const SearchGround& g, glm::vec2 from, glm::vec2 to) {
+	Timed timedSearch(const SearchGround& g, world::WorldPoint from, world::WorldPoint to) {
 		const Clock::time_point t = Clock::now();
 		Timed					out;
-		out.result = gnav::pathThrough(g.mesh.view(), nav::sheetMillimeters(kLanding + from), nav::sheetMillimeters(kLanding + to), 300);
+		out.result = gnav::pathThrough(g.mesh.view(), nav::sheetMillimeters(from), nav::sheetMillimeters(to), 300);
 		out.us	   = std::chrono::duration<double, std::micro>(Clock::now() - t).count();
 		return out;
 	}
 
 	// Starts round the ground's centre: within 2 km on open and real ground, inside the obstacle chunk's
 	// middle 200 m.
-	std::vector<glm::vec2> startsFor(Ground g, const SearchGround& ground, int count) {
-		std::vector<glm::vec2> out;
+	std::vector<world::WorldPoint> startsFor(Ground g, const SearchGround& ground, int count) {
+		std::vector<world::WorldPoint> out;
 		std::uint32_t		   seed = 97;
 		const auto			   unit = [&seed] {
 			  seed = seed * 1664525U + 1013904223U;
@@ -322,9 +324,9 @@ namespace {
 		};
 		const float spread = g == Ground::Obstacles ? 200.0F : 4000.0F;
 		while (static_cast<int>(out.size()) < count) {
-			const glm::vec2 p = ground.centre + glm::vec2{(unit() - 0.5F) * spread, (unit() - 0.5F) * spread};
-			const std::optional<glm::vec2> land = landNear(ground.mesh, p);
-			if (land.has_value() && (g != Ground::Obstacles || ground.mesh.locate(nav::sheetMillimeters(kLanding + *land)) >= 0)) {
+			const world::WorldPoint				   p = ground.centre + glm::vec2{(unit() - 0.5F) * spread, (unit() - 0.5F) * spread};
+			const std::optional<world::WorldPoint> land = landNear(ground.mesh, p);
+			if (land.has_value() && (g != Ground::Obstacles || ground.mesh.locate(nav::sheetMillimeters(*land)) >= 0)) {
 				out.push_back(*land);
 			}
 		}
@@ -345,10 +347,10 @@ namespace {
 			std::vector<double> work;
 			std::vector<double> ms;
 			int					none = 0;
-			for (const glm::vec2 start : startsFor(g, *ground, 8)) {
+			for (const world::WorldPoint start : startsFor(g, *ground, 8)) {
 				for (int k = 0; k < 16; ++k) {
 					const float					   a	= 0.392699F * static_cast<float>(k) + 0.1F;
-					const std::optional<glm::vec2> goal = landNear(ground->mesh, start + d * glm::vec2{std::cos(a), std::sin(a)});
+					const std::optional<world::WorldPoint> goal = landNear(ground->mesh, start + d * glm::vec2{std::cos(a), std::sin(a)});
 					if (!goal.has_value()) {
 						continue;
 					}
