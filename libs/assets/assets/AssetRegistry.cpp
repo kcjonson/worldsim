@@ -44,7 +44,7 @@ namespace assets {
 
 	namespace {
 		/// Pack a definition's present capabilities into the bitmask the interning index stores.
-		/// 16-bit: there are 10 capability types, and Storage (bit 8) and Washable (bit 9) overflow a uint8_t.
+		/// 16-bit: there are 11 capability types, and Storage (bit 8) and those after it overflow a uint8_t.
 		[[nodiscard]] uint16_t computeCapabilityMask(const AssetDefinition& def) {
 			uint16_t mask = 0;
 			if (def.capabilities.edible.has_value()) {
@@ -76,6 +76,9 @@ namespace assets {
 			}
 			if (def.capabilities.washable.has_value()) {
 				mask |= static_cast<uint16_t>(1U << static_cast<uint8_t>(CapabilityType::Washable));
+			}
+			if (def.capabilities.sittable.has_value()) {
+				mask |= static_cast<uint16_t>(1U << static_cast<uint8_t>(CapabilityType::Sittable));
 			}
 			return mask;
 		}
@@ -777,6 +780,7 @@ namespace assets {
 		ResolvedParts resolved = resolveParts(authored, folder, def.defName, loadConfig, m_validationReport);
 		def.parts = std::make_shared<const PartsAsset>(std::move(resolved.asset));
 		def.partsColliders = std::move(resolved.colliders);
+		def.usePose = std::move(authored.usePose);
 		// A placed item stands at its authored size.
 		def.placement.scale = {.min = 1.0F, .max = 1.0F};
 
@@ -1089,10 +1093,10 @@ namespace assets {
 			// Tool type this item provides (e.g. "Axe" enables chopping); empty = not a tool
 			def.toolType = defNode.child_value("toolType");
 
-			// A capability's quality: a number from 0 to 100, kQualityDefault when left out. Anything else is a
+			// A capability's quality (a sittable's `comfort`): a number from 0 to 100, kQualityDefault when left out. Anything else is a
 			// load error and the capability is dropped, so a bad value never stands in as some other quality.
-			const auto readQuality = [&](pugi::xml_node node) -> std::optional<float> {
-				const pugi::xml_attribute attribute = node.attribute("quality");
+			const auto readQuality = [&](pugi::xml_node node, const char* name = "quality") -> std::optional<float> {
+				const pugi::xml_attribute attribute = node.attribute(name);
 				if (!attribute) {
 					return kQualityDefault;
 				}
@@ -1100,10 +1104,10 @@ namespace assets {
 				if (quality.has_value() && *quality >= kQualityLowest && *quality <= kQualityHighest) {
 					return quality;
 				}
-				const std::string message = std::string("<") + node.name() + "> quality must be a number from 0 to 100, got \"" +
+				const std::string message = std::string("<") + node.name() + "> " + name + " must be a number from 0 to 100, got \"" +
 											attribute.as_string() + "\"; the capability is dropped";
 				LOG_ERROR(Engine, "AssetDef '%s' %s", def.defName.c_str(), message.c_str());
-				m_validationReport.add(Severity::Error, def.defName, "quality", message, attribute.as_string());
+				m_validationReport.add(Severity::Error, def.defName, name, message, attribute.as_string());
 				return std::nullopt;
 			};
 
@@ -1263,6 +1267,12 @@ namespace assets {
 					def.capabilities.washable = WashableCapability{};
 				}
 
+				if (const pugi::xml_node sittableNode = capabilitiesNode.child(capabilityName(CapabilityType::Sittable))) {
+					if (const std::optional<float> comfort = readQuality(sittableNode, "comfort")) {
+						def.capabilities.sittable = SittableCapability{.comfort = *comfort};
+					}
+				}
+
 				// Storage capability (containers)
 				pugi::xml_node storageNode = capabilitiesNode.child(capabilityName(CapabilityType::Storage));
 				if (storageNode) {
@@ -1366,11 +1376,18 @@ namespace assets {
 
 			if (def.assetType == AssetType::Parts) {
 				loadParts(defNode, baseFolder, def, checks);
-			} else if (def.isPlacedItem()) {
-				m_validationReport.add(
-					Severity::Error, def.defName, "assetType",
-					"a station, storage, or furniture is placed by the player, so it is a parts def (<assetType>parts</assetType>); it can't be placed"
-				);
+			} else {
+				if (defNode.child("usePose")) {
+					m_validationReport.add(
+						Severity::Error, def.defName, "usePose", "<usePose> is for a parts def (<assetType>parts</assetType>), the items a creature uses"
+					);
+				}
+				if (def.isPlacedItem()) {
+					m_validationReport.add(
+						Severity::Error, def.defName, "assetType",
+						"a station, storage, or furniture is placed by the player, so it is a parts def (<assetType>parts</assetType>); it can't be placed"
+					);
+				}
 			}
 
 			// Store base folder for relative path resolution

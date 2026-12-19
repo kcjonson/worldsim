@@ -99,6 +99,7 @@ namespace assets {
 		std::vector<AuthoredPlacement>	 placements;
 		std::optional<std::vector<AuthoredArea>> useAreas;	///< unset: no <useAreas>, so the default one
 		std::optional<AuthoredArea>				 clearance; ///< unset: no <clearance>
+		std::optional<UsePose>					 usePose;	///< unset: no <usePose>, or one that can't be read
 		std::string								 scriptPath; ///< <partsScript>, relative to the item's folder
 	};
 
@@ -292,7 +293,7 @@ namespace assets {
 	/// order. A cycle, which validation refuses (rule 9), leaves the rest in placement order.
 	[[nodiscard]] std::vector<uint32_t> partsDrawOrder(const PartsAsset& asset, float itemTurnRadians);
 
-	/// Reads a parts def's <parts>, <placements>, <useAreas>, <clearance>, and <partsScript>. What can't be read as
+	/// Reads a parts def's <parts>, <placements>, <useAreas>, <clearance>, <usePose>, and <partsScript>. What can't be read as
 	/// written (a malformed number, an unknown element) is an error in `report`.
 	[[nodiscard]] PartsAuthored readPartsXml(const pugi::xml_node& defNode, const std::string& defName, ValidationReport& report);
 

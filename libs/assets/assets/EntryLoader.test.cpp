@@ -236,7 +236,7 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
     <prefer fact="sleep_quality" below="1"/>
     <weigh fact="distance" by="-1"/>
   </query>
-  <action id="sleep" seconds="8" hands="any" interruptable="true" asleep="true">
+  <action id="sleep" seconds="8" hands="any" interruptable="true" asleep="true" motion="sleep">
     <restore need="energy" amount="60" scaleBy="sleep_quality"/>
   </action>
 </behavior>)");
@@ -373,6 +373,8 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
 	EXPECT_EQ(enjoy.pays, Pays::Along);
 	ASSERT_TRUE(library.findAction("human/sleep").valid());
 	EXPECT_TRUE(library.actions[library.findAction("human/sleep").index].asleep);
+	EXPECT_EQ(library.actions[library.findAction("human/sleep").index].motion, "sleep");
+	EXPECT_EQ(enjoy.motion, "") << "left out, it names no clip";
 	ASSERT_TRUE(library.findAction("harvest").valid());
 	EXPECT_EQ(library.actions[library.findAction("harvest").index].duration, ActionDuration::FromDurability);
 	ASSERT_TRUE(library.findQuery("human/place_to_relieve").valid());
@@ -1037,10 +1039,12 @@ TEST_F(ActionLoaderTest, GroupAndFolderMistakesNameTheFileAndTheEntry) {
 		{R"(<actionGroup id="take"/>)", "<actionGroup id=\"take\"> names no member action"},
 		{pickup + R"(<actionGroup id="pickup">pickup</actionGroup>)",
 		 "<actionGroup id=\"pickup\"> action \"pickup\" is defined twice, first in [actions] shared.xml"},
+		{R"(<action id="lift" seconds="1" interruptable="false" motion=""><take/></action>)",
+		 "<action id=\"lift\"> motion must be letters, digits, and underscores, got \"\""},
 		{R"(<action id="lift" on="tree" seconds="1" interruptable="false"><take/></action>)",
 		 "<action id=\"lift\"> on must be a capability (edible, drinkable, sleepable, toilet, waste, carryable, harvestable, craftable, "
 		 "storage, "
-		 "washable), loose_item, or packaged, got \"tree\""},
+		 "washable, sittable), loose_item, or packaged, got \"tree\""},
 	};
 	for (const Case& entry : cases) {
 		SCOPED_TRACE(entry.written);
@@ -1383,7 +1387,7 @@ TEST_F(OrderLoaderTest, OrderMistakesNameTheOrder) {
 		{R"(<order id="harvest" label="Harvest" on="tree" chain="harvest_target"/>)",
 		 "<order id=\"harvest\"> on must be a capability (edible, drinkable, sleepable, toilet, waste, carryable, harvestable, craftable, "
 		 "storage, "
-		 "washable) or ground, got \"tree\""},
+		 "washable, sittable) or ground, got \"tree\""},
 		{R"(<order id="harvest" label="Harvest" on="harvestable" chain="harvest_targt"/>)",
 		 "<order id=\"harvest\"> chain \"harvest_targt\" names no chain"},
 		{R"(<order id="harvest" on="harvestable" chain="harvest_target"/>)", "<order id=\"harvest\"> label is missing"},
