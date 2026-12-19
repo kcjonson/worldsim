@@ -51,7 +51,7 @@ class EntityRenderer {
 	/// @param frame The render frame (world-coordinates.md section 7)
 	void render(const assets::PlacementExecutor& executor,
 				const std::unordered_set<world::ChunkCoordinate>& processedChunks,
-				const std::vector<assets::PlacedEntity>& dynamicEntities,
+				const std::vector<assets::EntitySprite>& dynamicEntities,
 				world::ChunkCoordinate dynamicOrigin,
 				const assets::DrawBound& drawBound,
 				const assets::RenderFrame& frame);

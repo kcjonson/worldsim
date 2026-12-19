@@ -107,7 +107,7 @@ namespace {
 
 		// A square trunk `sideMeters` wide round `centre`, placed long ago.
 		void place(glm::vec2 centre, float sideMeters) {
-			const Vec2i64	   middle = nav::toMm(centre);
+			const Vec2i64	   middle = nav::sheetMillimeters(ecs::playFramePoint(centre));
 			const std::int64_t half	  = std::llround(sideMeters * 500.0F);
 			navigation.placedOccluders().add(
 				nextRing++,
@@ -523,8 +523,8 @@ TEST_F(VisibilityCoverTest, FiftyWalkingKeepToTheBudgetAndEveryOneIsBuilt) {
 		const VisibilityCoverRenderer::Counts& counts = cover->counts();
 		ASSERT_EQ(counts.colonists, 51U);
 		if (step > kStopFrame && stoppedBuiltFrame < 0) {
-			const glm::dvec2 standing{static_cast<double>(nav::toMm(ecs::playFrameMeters(world.getComponent<ecs::Location>(stopper)->point)).x),
-									  static_cast<double>(nav::toMm(ecs::playFrameMeters(world.getComponent<ecs::Location>(stopper)->point)).y)};
+			const glm::dvec2 standing{static_cast<double>(nav::sheetMillimeters(ecs::playFramePoint(ecs::playFrameMeters(world.getComponent<ecs::Location>(stopper)->point))).x),
+									  static_cast<double>(nav::sheetMillimeters(ecs::playFramePoint(ecs::playFrameMeters(world.getComponent<ecs::Location>(stopper)->point))).y)};
 			for (const VisibilityCoverRenderer::ColonistCover& colonist : cover->colonists()) {
 				if (colonist.colonist == stopper &&
 					std::ranges::all_of(colonist.shadows->rings(), [&](const worldview::DrawnShadows::Ring& ring) { return ring.builtFrom == standing; })) {
@@ -570,7 +570,7 @@ TEST_F(VisibilityCoverTest, TheBrightShapeIsSeenAndTheSeenEdgeFadesInside) {
 	frame();
 	ASSERT_EQ(cover->colonists().size(), 1U);
 	for (const Vec2i64& vertex : *cover->colonists()[0].bright) {
-		EXPECT_TRUE(visibility.isSeen(ecs::playFramePoint(nav::toMeters(vertex))));
+		EXPECT_TRUE(visibility.isSeen(nav::sheetPoint(world::WorldPoint{}.sheet(), vertex)));
 	}
 
 	camera.setPosition({140.0F, 0.0F});

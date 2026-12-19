@@ -143,7 +143,7 @@ namespace ecs {
 					}
 					assets::PlacedEntity entity;
 					entity.defName = defName;
-					entity.position = meters;
+					entity.point = playFramePoint(meters);
 					found->spatialIndex.insert(entity);
 				}
 				for (assets::AsyncChunkPlacementResult& result : results) {

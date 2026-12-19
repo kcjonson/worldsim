@@ -563,12 +563,12 @@ namespace worldview {
 	}
 
 	void InstancedEntityRenderer::emitAnimated(
-		const assets::PlacedEntity&		 entity,
+		const assets::Upright&			 upright,
 		const cedar::TessellatedMesh* mesh,
 		glm::vec2 origin, const assets::RenderFrame& frame,
 		uint32_t& animVertexBase
 	) {
-		const auto& xforms = *entity.partTransforms;
+		const auto& xforms = *upright.partTransforms;
 		const bool	hasMeshColors = mesh->hasColors();
 
 		// Copy the template verts, then deform each part's range by its transform.
@@ -583,16 +583,16 @@ namespace worldview {
 			}
 		}
 
-		const assets::InstanceTransform transform(entity.position + origin, entity.rotation, entity.scale);
+		const assets::InstanceTransform transform(upright.position + origin, upright.rotation, upright.scale);
 		for (size_t i = 0; i < animVerts.size(); ++i) {
 			animVertices.push_back(frame.toScreen(transform.toWorld({animVerts[i].x, animVerts[i].y})));
 			if (hasMeshColors) {
 				const auto& mc = mesh->colors[i];
 				animColors.emplace_back(
-					mc.r * entity.colorTint.r, mc.g * entity.colorTint.g, mc.b * entity.colorTint.b, mc.a * entity.colorTint.a
+					mc.r * upright.colorTint.r, mc.g * upright.colorTint.g, mc.b * upright.colorTint.b, mc.a * upright.colorTint.a
 				);
 			} else {
-				animColors.emplace_back(entity.colorTint.r, entity.colorTint.g, entity.colorTint.b, entity.colorTint.a);
+				animColors.emplace_back(upright.colorTint.r, upright.colorTint.g, upright.colorTint.b, upright.colorTint.a);
 			}
 		}
 		for (const auto idx : mesh->indices) {
@@ -982,7 +982,7 @@ namespace worldview {
 				if (animVertexBase + static_cast<uint32_t>(templateMesh->vertices.size()) > 65535U) {
 					flushAnim();
 				}
-				emitAnimated(*upright.entity, templateMesh, item.origin, frame, animVertexBase);
+				emitAnimated(upright, templateMesh, item.origin, frame, animVertexBase);
 				stats.entities++;
 				continue;
 			}

@@ -290,8 +290,8 @@ namespace {
 				.onDemolishWallSegment = [this]() { handleDemolishWallSegment(); },
 				.onDemolishOpening = [this]() { handleDemolishOpening(); },
 				.onCancelRemoval = [this]() { handleCancelRemoval(); },
-				.queryResources = [this](const std::string& defName, cedar::Vec2 position) -> std::optional<uint32_t> {
-					return m_placementExecutor->getResourceCount({position.x, position.y}, defName);
+				.queryResources = [this](const std::string& defName, world::WorldPoint point) -> std::optional<uint32_t> {
+					return m_placementExecutor->getResourceCount(point, defName);
 				},
 				.onStructureSelected =
 					[this](const std::string& structure) {
@@ -1649,7 +1649,7 @@ namespace {
 			aiDecisionSystem.setSetDownSpotCallback([this](glm::vec2 at) { return packageSetDownSpot(at); });
 			constructionSystem.setPackagedSetDownCallback([this](glm::vec2 at) { return packageSetDownSpot(at); });
 			const auto regrowingUntil = [this](uint32_t defNameId, world::WorldPoint at, double now) {
-				return ecs::worldSourceRegrowingUntil(*m_placementExecutor, defNameId, ecs::playFrameMeters(at), now);
+				return ecs::worldSourceRegrowingUntil(*m_placementExecutor, defNameId, at, now);
 			};
 			aiDecisionSystem.setSourceRegrowthCallback(regrowingUntil);
 			// An episode takes a colonist from the player's direct control: the sim has already released him, so the scene
@@ -1692,7 +1692,7 @@ namespace {
 			// completes, reporting what it was just before: gone, standing, or regrowing.
 			actionSystem.setTakeSourceCallback(
 				[this](const std::string& defName, float x, float y, ecs::ActionSystem::SourceTake take, float regrowthSeconds) {
-					return ecs::takeWorldSource(*m_placementExecutor, *ecsWorld, m_pendingEntityRemoval, defName, {x, y}, take, regrowthSeconds);
+					return ecs::takeWorldSource(*m_placementExecutor, *ecsWorld, m_pendingEntityRemoval, defName, ecs::playFramePoint(glm::vec2{x, y}), take, regrowthSeconds);
 				}
 			);
 
@@ -1706,8 +1706,9 @@ namespace {
 			// was actually taken plus whether the pool is now empty (so the tree gets removed).
 			actionSystem.setDecrementResourceCallback(
 				[this](const std::string& defName, float x, float y, uint32_t requested) -> ecs::ActionSystem::ResourceDraw {
-					const uint32_t removed = m_placementExecutor->decrementResourceCount({x, y}, defName, requested);
-					const bool	   depleted = !m_placementExecutor->getResourceCount({x, y}, defName).has_value();
+					const world::WorldPoint at = ecs::playFramePoint(glm::vec2{x, y});
+					const uint32_t			removed = m_placementExecutor->decrementResourceCount(at, defName, requested);
+					const bool				depleted = !m_placementExecutor->getResourceCount(at, defName).has_value();
 					return {removed, depleted};
 				}
 			);
@@ -1846,16 +1847,16 @@ namespace {
 			struct Victim {
 				world::ChunkCoordinate chunk;
 				std::string			   defName;
-				glm::vec2			   position;
+				world::WorldPoint	   point;
 			};
 			std::vector<Victim> victims;
 			for (const assets::PlacementExecutor::PlacedHit& hit : m_placementExecutor->placedNear(ecs::playFramePoint(center), radius)) {
-				victims.push_back({hit.chunk, hit.entity->defName, hit.entity->position});
+				victims.push_back({hit.chunk, hit.entity->defName, hit.entity->point});
 			}
 			size_t								 removed = 0;
 			std::vector<world::ChunkCoordinate> touched;
 			for (const Victim& victim : victims) {
-				if (m_placementExecutor->removeEntity(victim.chunk, victim.position, victim.defName)) {
+				if (m_placementExecutor->removeEntity(victim.chunk, victim.point, victim.defName)) {
 					++removed;
 				}
 				if (std::find(touched.begin(), touched.end(), victim.chunk) == touched.end()) {

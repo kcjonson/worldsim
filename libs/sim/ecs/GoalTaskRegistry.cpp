@@ -181,7 +181,7 @@ namespace ecs {
 	}
 
 	bool FootprintBounds::overlappedBy(const assets::AssetRegistry& registry, const assets::PlacedEntity& placed) const {
-		const world::WorldPoint at = placed.point();
+		const world::WorldPoint at = placed.point;
 		if (contains(at)) {
 			return true;
 		}

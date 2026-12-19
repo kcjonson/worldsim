@@ -23,7 +23,7 @@ namespace {
 	struct Box {
 		float minX, minY, maxX, maxY;
 	};
-	Box itemBox(const assets::PlacedEntity& item, const cedar::Rect& b) {
+	Box itemBox(const assets::EntitySprite& item, const cedar::Rect& b) {
 		return {
 			item.position.x + b.x * item.scale,
 			item.position.y + b.y * item.scale,
@@ -75,12 +75,16 @@ TEST(PackagedLayout, SmallItemKeepsItsSize) {
 // same baseline ahead of them, and still come out back, item, front.
 TEST(PackagedLayout, LayersStayOrderedThroughDepthSort) {
 	const auto			 pl = packagedLayout({2.0F, 5.0F}, "StorageBox", 1.0F, {1, 1, 1, 1}, cedar::Rect{0.0F, 0.0F, 0.857F, 0.6F});
-	assets::PlacedEntity other;
+	assets::EntitySprite other;
 	other.defName = "Rock";
 	other.position = {2.0F, 4.0F};
 	other.anchorY = pl.item.anchorY;
 
-	const std::vector<assets::PlacedEntity>			dynamics = {other, pl.crateBack, pl.item, pl.crateFront};
+	// Each sprite gets a template id of its own, which its upright carries, to find it in the stream by.
+	std::vector<assets::EntitySprite> dynamics = {other, pl.crateBack, pl.item, pl.crateFront};
+	for (std::size_t i = 0; i < dynamics.size(); ++i) {
+		dynamics[i].templateId = static_cast<uint32_t>(i + 1);
+	}
 	const assets::PlacementExecutor					executor(assets::AssetRegistry::Get());
 	const std::unordered_set<world::ChunkCoordinate> noChunks;
 	const world::WorldCamera						camera;
@@ -93,9 +97,9 @@ TEST(PackagedLayout, LayersStayOrderedThroughDepthSort) {
 	gather.gather(ctx, {}, items);
 
 	ASSERT_EQ(items.size(), 4U);
-	auto indexOf = [&](const assets::PlacedEntity* e) {
+	auto indexOf = [&](const assets::EntitySprite* sprite) {
 		for (int i = 0; i < static_cast<int>(items.size()); ++i) {
-			if (items[i].upright->entity == e) {
+			if (items[i].upright->templateId == sprite->templateId) {
 				return i;
 			}
 		}

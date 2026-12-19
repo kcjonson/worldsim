@@ -85,7 +85,7 @@ namespace world_sim::testing {
 
 		const glm::vec2						inCreek{10.0F, kCreekY};
 		const geometry::nav::PatchableMesh& mesh = navigation.navMesh();
-		const std::int32_t					face = mesh.locate(nav::toMm(inCreek));
+		const std::int32_t					face = mesh.locate(nav::sheetMillimeters(ecs::playFramePoint(inCreek)));
 		EXPECT_TRUE(navigation.isValidPosition(inCreek)) << "the creek fixture: a colonist wades the creek";
 		EXPECT_FALSE(navigation.isAreaBuildableNow({inCreek})) << "the creek fixture: nothing is built in the creek";
 		EXPECT_FALSE(navigation.isPointBuildableOnceCleared(inCreek)) << "the creek fixture: no foundation goes in the creek";

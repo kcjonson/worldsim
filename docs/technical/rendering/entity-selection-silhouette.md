@@ -110,7 +110,7 @@ Stroke each transformed `outerRing` in screen space with `Primitives::drawLine` 
 
 ## 10. Animated colonists (PO decision: rest-pose for v1)
 
-The cached silhouette is rest pose. While walking, limbs sway a few degrees; the thick stroke hides the drift and the outline tracks the colonist's live `Position` exactly (translation is exact, only intra-body sway is unreflected). Hit-test accepts the rest-pose region (deltas within click slop). This keeps one cached silhouette per `defName` and no per-frame union.
+The cached silhouette is rest pose. While walking, limbs sway a few degrees; the thick stroke hides the drift and the outline tracks the colonist's live `Location` exactly (translation is exact, only intra-body sway is unreflected). Hit-test accepts the rest-pose region (deltas within click slop). This keeps one cached silhouette per `defName` and no per-frame union.
 
 Deferred (Tier-2, documented not built): a per-frame posed outline for the single selected colonist by re-running the clip on the posed contours — **not** by deforming the unioned ring (Steiner vertices belong to no `MeshPart`, so deforming the union tears at seams; a faithful posed outline must rebuild from posed contours, cheap at n=1).
 

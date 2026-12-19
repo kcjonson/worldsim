@@ -46,7 +46,6 @@
 // - /docs/technical/procedural-generation.md (algorithm details)
 // - AssetDefinition.h for PlacementRelationship struct
 
-#include "DecimeterGrid.h"
 #include "DependencyGraph.h"
 #include "PlacementTypes.h"
 #include "SpatialIndex.h"
@@ -181,50 +180,50 @@ namespace assets {
 		/// Remove an entity at the specified position, with its cooldown and resource pool, for
 		/// the rest of the session: placing its chunk again leaves it out.
 		/// @param coord Chunk coordinate containing the entity
-		/// @param position World position of the entity
+		/// @param point Where the entity stands
 		/// @param defName DefName of the entity to remove
 		/// @return true if entity was found and removed
-		bool removeEntity(world::ChunkCoordinate coord, glm::vec2 position, const std::string& defName);
+		bool removeEntity(world::ChunkCoordinate coord, world::WorldPoint point, const std::string& defName);
 
 		/// Erase an entity's cooldown and resource pool. removeEntity does this for placed flora; a
 		/// runtime-spawned harvestable (an ECS entity in no chunk index) is forgotten here when taken.
-		void forgetEntityState(glm::vec2 position, const std::string& defName);
+		void forgetEntityState(world::WorldPoint point, const std::string& defName);
 
 		/// Start an entity regrowing after a non-destructive harvest: it is ready again at now + seconds,
-		/// on the caller's clock. Every entry is kept across chunk unloads (it is keyed by world position,
+		/// on the caller's clock. Every entry is kept across chunk unloads (it is keyed by the entity's point,
 		/// not by chunk), so a bush regrowing when its chunk unloads is still regrowing on reload until
 		/// its time. Lapsed entries nothing looked up again are swept here once the map has doubled since
 		/// the last sweep, so it stays within twice the entities regrowing at that sweep.
-		void startRegrowth(glm::vec2 position, uint32_t defNameId, double now, double seconds);
+		void startRegrowth(world::WorldPoint point, uint32_t defNameId, double now, double seconds);
 
 		/// When a regrowing entity is ready again, or nullopt if it is ready at `now`. An entry whose time
 		/// has come is erased here. Keyed by interned def id (AssetRegistry::getDefNameId), so a lookup
 		/// hashes three integers and never a name.
-		[[nodiscard]] std::optional<double> regrowthReadyAt(glm::vec2 position, uint32_t defNameId, double now);
+		[[nodiscard]] std::optional<double> regrowthReadyAt(world::WorldPoint point, uint32_t defNameId, double now);
 
 		/// Regrowth entries held, lapsed ones not yet looked up or swept included
 		[[nodiscard]] size_t regrowthEntryCount() const { return m_regrowthReadyAt.size(); }
 
 		/// Initialize resource count for an entity (called during spawn)
-		/// @param position World position of the entity
+		/// @param point Where the entity stands
 		/// @param defName DefName of the entity
 		/// @param count Initial resource count
-		void initResourceCount(glm::vec2 position, const std::string& defName, uint32_t count);
+		void initResourceCount(world::WorldPoint point, const std::string& defName, uint32_t count);
 
 		/// Get the current resource count for an entity
 		/// @return Resource count, or nullopt if entity has no resource tracking or its pool is empty
-		[[nodiscard]] std::optional<uint32_t> getResourceCount(glm::vec2 position, const std::string& defName) const;
+		[[nodiscard]] std::optional<uint32_t> getResourceCount(world::WorldPoint point, const std::string& defName) const;
 
 		/// Withdraw up to `requested` units from an entity's resource pool after a harvest.
 		/// @return The number of units actually removed (clamped to what the pool held; 0 if
 		///         the entity has no resource tracking). Once this empties the pool, a following
 		///         getResourceCount() returns nullopt (= depleted), on later loads of its chunk too.
-		uint32_t decrementResourceCount(glm::vec2 position, const std::string& defName, uint32_t requested);
+		uint32_t decrementResourceCount(world::WorldPoint point, const std::string& defName, uint32_t requested);
 
 		/// One entity removeEntity took out of a chunk index, by the identity removeEntity takes.
 		struct RemovedEntity {
 			world::ChunkCoordinate coord;
-			glm::vec2			   position;
+			world::WorldPoint	   point;
 			std::string			   defName;
 		};
 
@@ -273,24 +272,21 @@ namespace assets {
 
 		std::unordered_map<world::ChunkCoordinate, StaticRemovals> m_staticRemovals;
 
-		/// One entity's identity for its cooldown and resource pool: its placed position on the 0.1 m
-		/// grid colonist Memory keys it by, and its interned def id. Two bushes of one def in the same tile
-		/// are two entities and never share a regrowth timer or a pool.
-		struct EntityStateKey {
-			DecimeterCell cell;
-			uint32_t	  defNameId = 0;
+		static constexpr world::CellSize kEntityStateCellSize = *world::CellSize::fromMillimeters(100);
 
-			bool operator==(const EntityStateKey& other) const {
-				return cell.x == other.cell.x && cell.y == other.cell.y && defNameId == other.defNameId;
-			}
+		/// One entity's identity for its cooldown and resource pool: its point's 0.1 m cell, the cell colonist
+		/// Memory's place key cuts, and its interned def id. Two bushes of one def in the same tile are two
+		/// entities and never share a regrowth timer or a pool.
+		struct EntityStateKey {
+			world::WorldCell cell;
+			uint32_t		 defNameId = 0;
+
+			bool operator==(const EntityStateKey& other) const = default;
 		};
 
 		struct EntityStateKeyHash {
 			std::size_t operator()(const EntityStateKey& key) const {
-				std::size_t seed = std::hash<int32_t>{}(key.cell.x);
-				seed = seed * 31 + std::hash<int32_t>{}(key.cell.y);
-				seed = seed * 31 + std::hash<uint32_t>{}(key.defNameId);
-				return seed;
+				return std::hash<world::WorldCell>{}(key.cell) * 31 + std::hash<uint32_t>{}(key.defNameId);
 			}
 		};
 
@@ -305,23 +301,20 @@ namespace assets {
 		/// zero, which tells it from one never rolled, so placing its chunk again does not refill it.
 		std::unordered_map<EntityStateKey, uint32_t, EntityStateKeyHash> m_resourceCounts;
 
-		/// A removed entity by what the chunk's roll gave it: its position, exactly, and its def. A
-		/// chunk rolls the same every time, so the entity comes back at the same position to the bit,
+		/// A removed entity by what the chunk's roll gave it: its point, exactly, and its def. A
+		/// chunk rolls the same every time, so the entity comes back at the same point to the nanometre,
 		/// and a neighbour of the same def a few centimetres away is never taken for it. That holds
 		/// because no roll reads another chunk.
 		struct RemovedEntityKey {
-			glm::vec2 position{};
-			uint32_t  defNameId = 0;
+			world::WorldPoint point;
+			uint32_t		  defNameId = 0;
 
-			bool operator==(const RemovedEntityKey& other) const { return position == other.position && defNameId == other.defNameId; }
+			bool operator==(const RemovedEntityKey& other) const = default;
 		};
 
 		struct RemovedEntityKeyHash {
 			std::size_t operator()(const RemovedEntityKey& key) const {
-				std::size_t seed = std::hash<float>{}(key.position.x);
-				seed = seed * 31 + std::hash<float>{}(key.position.y);
-				seed = seed * 31 + std::hash<uint32_t>{}(key.defNameId);
-				return seed;
+				return std::hash<world::WorldPoint>{}(key.point) * 31 + std::hash<uint32_t>{}(key.defNameId);
 			}
 		};
 
@@ -333,8 +326,8 @@ namespace assets {
 		std::unordered_map<world::ChunkCoordinate, RemovedEntityKeys> removedEntities;
 		mutable std::mutex											  removedEntitiesMutex;
 
-		[[nodiscard]] EntityStateKey makeEntityStateKey(glm::vec2 position, const std::string& defName) const;
-		[[nodiscard]] static EntityStateKey makeEntityStateKey(glm::vec2 position, uint32_t defNameId);
+		[[nodiscard]] EntityStateKey makeEntityStateKey(world::WorldPoint point, const std::string& defName) const;
+		[[nodiscard]] static EntityStateKey makeEntityStateKey(world::WorldPoint point, uint32_t defNameId);
 
 		/// Take the chunk's removed entities out of a freshly rolled result, entity list and index both
 		void dropRemovedEntities(AsyncChunkPlacementResult& result) const;
@@ -362,12 +355,12 @@ namespace assets {
 
 		/// Calculate spawn probability modifier from relationships
 		/// @param def Asset definition with relationships
-		/// @param position World position being tested
+		/// @param point The place being tested
 		/// @param chunkIndex Current chunk's spatial index
 		/// @return Probability multiplier (1.0 = no change, 0 = don't spawn)
 		float calculateRelationshipModifier(
 			const AssetDefinition&		  def,
-			glm::vec2					  position,
+			world::WorldPoint			  point,
 			const SpatialIndex&			  chunkIndex
 		) const;
 
@@ -375,7 +368,7 @@ namespace assets {
 		bool isRequirementSatisfied(
 			const PlacementRelationship&  rel,
 			const std::string&			  defName,
-			glm::vec2					  position,
+			world::WorldPoint			  point,
 			const SpatialIndex&			  chunkIndex
 		) const;
 

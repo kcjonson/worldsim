@@ -324,7 +324,7 @@ namespace {
 				r.coord								 = t.coord;
 				assets::PlacedEntity e;
 				e.defName			= kObstacleDef;
-				e.position			= t.position;
+				e.point			   = ecs::playFramePoint(t.position);
 				e.traits.ageClass	= t.ageClass;
 				r.spatialIndex.insert(e);
 			}
@@ -544,7 +544,7 @@ namespace {
 			rig.settle();
 			begin();
 			const Obstacle& obstacle =obstacleField().nearest(kColony + glm::vec2{5.0F, 5.0F});
-			rig.placement->removeEntity(obstacle.coord, obstacle.position, kObstacleDef);
+			rig.placement->removeEntity(obstacle.coord, ecs::playFramePoint(obstacle.position), kObstacleDef);
 			TickStats stats;
 			rig.ticks(stats, 120);
 			end();
@@ -1466,7 +1466,7 @@ namespace {
 				const std::uint32_t h = static_cast<std::uint32_t>(p.x * 131.0F + p.y * 7.0F) % 100U;
 				const float			e = halfExtents[h < 15 ? 0 : h < 75 ? 1 : 2];
 				obstacles.push_back({p,
-									 {{nav::toMm(p - glm::vec2{e}), nav::toMm({p.x + e, p.y - e}), nav::toMm(p + glm::vec2{e}), nav::toMm({p.x - e, p.y + e})},
+									 {{nav::sheetMillimeters(ecs::playFramePoint(p - glm::vec2{e})), nav::sheetMillimeters(ecs::playFramePoint(glm::vec2{p.x + e, p.y - e})), nav::sheetMillimeters(ecs::playFramePoint(p + glm::vec2{e})), nav::sheetMillimeters(ecs::playFramePoint(glm::vec2{p.x - e, p.y + e}))},
 									  true,
 									  nav::kProvenancePlaced}});
 			}
@@ -1499,7 +1499,7 @@ namespace {
 			auto						 take = [&](std::int64_t x) {
 				 geometry::nav::PatchEdits edits;
 				 for (std::size_t i = 0; i < obstacles.size(); ++i) {
-					 const geometry::Vec2i64 at = nav::toMm(obstacles[i].first);
+					 const geometry::Vec2i64 at = nav::sheetMillimeters(ecs::playFramePoint(obstacles[i].first));
 					 if (added[i] == 0 && (at.x - x) * (at.x - x) + at.y * at.y <= (reach + 1000) * (reach + 1000)) {
 						 edits.adds.push_back(obstacles[i].second);
 						 added[i] = 1;

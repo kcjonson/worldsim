@@ -87,20 +87,17 @@ TEST(InstanceTransform, BakedStaticsEmitIt) {
 	assets::PlacedEntity entity;
 	entity.defName	  = "Block";
 	entity.templateId = registry.templateId("Block", {});
-	entity.position	  = {10.0F, 12.0F};
 	entity.rotation	  = 0.7F;
 	entity.scale	  = 1.3F;
 	const cedar::TessellatedMesh* mesh = registry.getTemplate(entity.templateId);
 	ASSERT_NE(mesh, nullptr);
 	ASSERT_FALSE(mesh->vertices.empty());
 
-	const InstanceTransform transform(entity.position, entity.rotation, entity.scale);
-	const glm::vec2			inChunk = entity.position;
-	// Placed positions are play-frame floats until the index hands out points (world-coordinates.md 13, step 16), so
-	// the shifts stay where a float holds a quarter metre exactly.
+	const glm::vec2			inChunk{10.0F, 12.0F};
+	const InstanceTransform transform(inChunk, entity.rotation, entity.scale);
 	for (const glm::ivec2 shift : {glm::ivec2{0, 0}, glm::ivec2{3, -2}, glm::ivec2{-40, 25}}) {
 		const world::ChunkCoordinate coord{shift.x, shift.y};
-		entity.position = inChunk + glm::vec2(world::sheetMeters({coord}));
+		entity.point = world::WorldPoint(coord, glm::dvec2(inChunk));
 		const assets::BakedChunkCPUData baked = assets::bakeChunkEntities({&entity}, coord, [&](const assets::PlacedEntity&) { return mesh; });
 		const assets::BakedMeshCPU*		bucket = nullptr;
 		for (const auto& sub : baked.subChunks) {

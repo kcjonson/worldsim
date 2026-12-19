@@ -173,19 +173,25 @@ namespace assets {
 	TEST(WorldDepthSort, GatherMatchesOneStableSortAcrossChunksAndEdits) {
 		PlacementExecutor executor(AssetRegistry::Get());
 		std::unordered_set<world::ChunkCoordinate> processed;
+		// Every static and actor gets a template id of its own, which the stream's uprights carry, so an item names
+		// what it was gathered from. Actors' ids start at kFirstActorId.
+		constexpr uint32_t kFirstActorId = 1000;
+		uint32_t		   nextStaticId = 1;
 		const auto addChunk = [&](world::ChunkCoordinate coord, const std::vector<std::pair<glm::vec2, float>>& statics) {
 			SpatialIndex index;
 			for (const auto& [position, anchorY] : statics) {
 				PlacedEntity entity;
 				entity.defName = "Tree";
-				entity.position = position;
-				entity.anchorY = anchorY;
+				entity.point = world::WorldPoint{} + position;
+				entity.anchorRise = anchorY - position.y;
 				entity.isTallOccluder = true;
+				entity.templateId = nextStaticId++;
 				index.insert(entity);
 			}
 			PlacedEntity shortFlora;
 			shortFlora.defName = "Bush";
-			shortFlora.position = statics.front().first;
+			shortFlora.point = world::WorldPoint{} + statics.front().first;
+			shortFlora.templateId = nextStaticId++;
 			index.insert(shortFlora);
 			AsyncChunkPlacementResult result;
 			result.coord = coord;
@@ -200,11 +206,24 @@ namespace assets {
 		addChunk({0, -1}, {{{3.0F, -5.0F}, -4.0F}, {{6.0F, -1.0F}, 5.0F}});
 		addChunk({-1, -1}, {{{-3.0F, -3.0F}, 3.0F}});
 
-		std::vector<PlacedEntity> actors(2);
+		std::vector<EntitySprite> actors(2);
 		actors[0].position = {0.5F, 2.5F};
 		actors[0].anchorY = 3.0F;
+		actors[0].templateId = kFirstActorId;
 		actors[1].position = {-1.0F, -1.0F};
 		actors[1].anchorY = -1.0F;
+		actors[1].templateId = kFirstActorId + 1;
+		const auto actorOf = [&](uint32_t templateId) -> const EntitySprite* {
+			for (const EntitySprite& actor : actors) {
+				if (actor.templateId == templateId) {
+					return &actor;
+				}
+			}
+			return nullptr;
+		};
+		// A static's play-frame position and depth key, as the stream's items carry them.
+		const auto playPositionOf = [](const PlacedEntity& entity) { return world::offset(world::WorldPoint{}, entity.point); };
+		const auto playAnchorOf = [&](const PlacedEntity& entity) { return playPositionOf(entity).y + entity.anchorRise; };
 
 		world::WorldCamera camera;
 		camera.setPosition({0.0F, 0.0F});
@@ -214,21 +233,23 @@ namespace assets {
 			const VisibleBounds vis = computeVisibleBounds(camera, 800, 600, 16.0F, entityCullMarginMeters(AssetRegistry::Get().maxReachMeters()));
 			std::vector<world::ChunkCoordinate> order(processed.begin(), processed.end());
 			std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.y != b.y ? a.y < b.y : a.x < b.x; });
-			std::vector<std::pair<float, const PlacedEntity*>> entities;
+			const world::WorldPoint low = world::WorldPoint{} + glm::vec2{vis.minX, vis.minY};
+			const glm::vec2			size{vis.maxX - vis.minX, vis.maxY - vis.minY};
+			std::vector<std::pair<float, uint32_t>> entities;
 			for (const auto& coord : order) {
-				for (const PlacedEntity* entity : executor.getChunkIndex(coord)->queryRect(vis.minX, vis.minY, vis.maxX, vis.maxY)) {
+				for (const PlacedEntity* entity : executor.getChunkIndex(coord)->queryBox(low, size)) {
 					if (entity->isTallOccluder) {
-						entities.emplace_back(entity->anchorY, entity);
+						entities.emplace_back(playAnchorOf(*entity), entity->templateId);
 					}
 				}
 			}
-			for (const PlacedEntity& actor : actors) {
+			for (const EntitySprite& actor : actors) {
 				if (actor.position.x >= vis.minX && actor.position.x <= vis.maxX && actor.position.y >= vis.minY && actor.position.y <= vis.maxY) {
-					entities.emplace_back(actor.anchorY, &actor);
+					entities.emplace_back(actor.anchorY, actor.templateId);
 				}
 			}
 			std::stable_sort(entities.begin(), entities.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-			std::vector<const PlacedEntity*> sorted;
+			std::vector<uint32_t> sorted;
 			for (const auto& entry : entities) {
 				sorted.push_back(entry.second);
 			}
@@ -241,45 +262,52 @@ namespace assets {
 		const auto entitiesOf = [&](const std::vector<DepthSortItem>& items) {
 			const RenderFrame				 frame(camera, 800, 600, 16.0F);
 			const glm::vec2					 play = frame.playOrigin();
-			std::vector<const PlacedEntity*> entities;
+			std::vector<uint32_t>			 entities;
 			for (const DepthSortItem& item : items) {
 				const Upright& upright = *item.upright;
-				EXPECT_FLOAT_EQ(item.anchorY - play.y, upright.entity->anchorY);
-				EXPECT_FLOAT_EQ(item.position().x - play.x, upright.entity->position.x);
-				EXPECT_FLOAT_EQ(item.position().y - play.y, upright.entity->position.y);
-				EXPECT_EQ(upright.templateId, upright.entity->templateId);
-				const bool isActor = upright.entity >= actors.data() && upright.entity < actors.data() + actors.size();
-				if (!isActor) {
-					const glm::vec2 at = upright.entity->position;
-					std::optional<world::ChunkCoordinate> holder;
-					for (const world::ChunkCoordinate chunk : processed) {
-						for (const PlacedEntity* held : executor.getChunkIndex(chunk)->queryRect(at.x, at.y, at.x, at.y)) {
-							if (held == upright.entity) {
-								holder = chunk;
-							}
-						}
-					}
-					EXPECT_TRUE(holder.has_value());
-					if (!holder) {
+				entities.push_back(upright.templateId);
+				if (upright.templateId >= kFirstActorId) {
+					const EntitySprite* actor = actorOf(upright.templateId);
+					EXPECT_NE(actor, nullptr);
+					if (actor == nullptr) {
 						continue;
 					}
-					const world::ChunkCoordinate coord = *holder;
-					EXPECT_EQ(item.origin, frame.origin(coord));
-					const world::WorldPosition corner = coord.origin();
-					EXPECT_EQ(upright.position, upright.entity->position - glm::vec2(corner.x, corner.y));
-					EXPECT_EQ(upright.anchorY, upright.entity->anchorY - corner.y);
-					staticChunks.insert(coord);
+					EXPECT_FLOAT_EQ(item.anchorY - play.y, actor->anchorY);
+					EXPECT_FLOAT_EQ(item.position().x - play.x, actor->position.x);
+					EXPECT_FLOAT_EQ(item.position().y - play.y, actor->position.y);
+					continue;
 				}
-				entities.push_back(upright.entity);
+				const PlacedEntity*					  entity = nullptr;
+				std::optional<world::ChunkCoordinate> holder;
+				for (const world::ChunkCoordinate chunk : processed) {
+					for (const PlacedEntity* held : executor.getChunkIndex(chunk)->all()) {
+						if (held->templateId == upright.templateId) {
+							entity = held;
+							holder = chunk;
+						}
+					}
+				}
+				EXPECT_TRUE(holder.has_value());
+				if (!holder) {
+					continue;
+				}
+				EXPECT_FLOAT_EQ(item.anchorY - play.y, playAnchorOf(*entity));
+				EXPECT_FLOAT_EQ(item.position().x - play.x, playPositionOf(*entity).x);
+				EXPECT_FLOAT_EQ(item.position().y - play.y, playPositionOf(*entity).y);
+				const world::ChunkCoordinate coord = *holder;
+				EXPECT_EQ(item.origin, frame.origin(coord));
+				const glm::vec2 inChunk = world::offset(world::WorldPoint(coord, glm::dvec2(0.0)), entity->point);
+				EXPECT_EQ(upright.position, inChunk);
+				EXPECT_EQ(upright.anchorY, inChunk.y + entity->anchorRise);
+				staticChunks.insert(coord);
 			}
 			return entities;
 		};
 		const auto uprightsOf = [&](const std::vector<DepthSortItem>& items) {
-			std::unordered_map<const PlacedEntity*, const Upright*> uprights;
+			std::unordered_map<uint32_t, const Upright*> uprights;
 			for (const DepthSortItem& item : items) {
-				const PlacedEntity* entity = item.upright->entity;
-				if (entity < actors.data() || entity >= actors.data() + actors.size()) {
-					uprights.emplace(entity, item.upright);
+				if (item.upright->templateId < kFirstActorId) {
+					uprights.emplace(item.upright->templateId, item.upright);
 				}
 			}
 			return uprights;
@@ -315,7 +343,7 @@ namespace assets {
 		}
 		camera.setPosition({0.0F, 0.0F});
 
-		ASSERT_TRUE(executor.removeEntity({0, 0}, {9.0F, 1.0F}, "Tree"));
+		ASSERT_TRUE(executor.removeEntity({0, 0}, world::WorldPoint{} + glm::vec2{9.0F, 1.0F}, "Tree"));
 		gatherFrame();
 		EXPECT_EQ(out.size(), 11U);
 		EXPECT_EQ(entitiesOf(out), expected());
@@ -354,8 +382,7 @@ namespace assets {
 		for (const float anchorY : {1.0F, 2.0F, 5.0F}) {
 			PlacedEntity entity;
 			entity.defName = "Tree";
-			entity.position = {1.0F, anchorY};
-			entity.anchorY = anchorY;
+			entity.point = world::WorldPoint{} + glm::vec2{1.0F, anchorY};
 			entity.isTallOccluder = true;
 			index.insert(entity);
 		}
@@ -365,7 +392,7 @@ namespace assets {
 		executor.storeChunkResult(std::move(result));
 		const std::unordered_set<world::ChunkCoordinate> processed{{0, 0}};
 
-		std::vector<PlacedEntity> actors(2);
+		std::vector<EntitySprite> actors(2);
 		actors[0].position = {3.0F, 2.0F};
 		actors[0].anchorY = 2.0F;
 		actors[1].position = {3.0F, 4.0F};
@@ -410,8 +437,8 @@ namespace assets {
 		for (const auto& [position, anchorY] : std::vector<std::pair<glm::vec2, float>>{{{2.0F, 2.0F}, 2.0F}, {{1.0F, 4.0F}, 4.0F}, {{20.0F, 2.0F}, 1.0F}}) {
 			PlacedEntity entity;
 			entity.defName = "Tree";
-			entity.position = position;
-			entity.anchorY = anchorY;
+			entity.point = world::WorldPoint{} + position;
+			entity.anchorRise = anchorY - position.y;
 			entity.isTallOccluder = true;
 			index.insert(entity);
 		}
@@ -421,7 +448,7 @@ namespace assets {
 		executor.storeChunkResult(std::move(result));
 		const std::unordered_set<world::ChunkCoordinate> processed{{0, 0}};
 
-		std::vector<PlacedEntity> actors(2);
+		std::vector<EntitySprite> actors(2);
 		actors[0].position = {3.0F, 3.0F};
 		actors[0].anchorY = 3.0F;
 		actors[1].position = {-20.0F, 3.0F};
@@ -498,7 +525,7 @@ namespace assets {
 				const ItemLayout* layout = AssetRegistry::Get().stripLayout(forge, turnQuantaFromDegrees(degrees));
 				ASSERT_NE(layout, nullptr);
 				for (uint32_t strip = 0; strip < layout->layout.strips.size(); ++strip) {
-					PlacedEntity record;
+					EntitySprite record;
 					record.templateId = forge;
 					record.position = position;
 					record.anchorY = computeAnchorY(position.y, layout->layout.strips[strip].anchorLocalY, 1.0F);
@@ -521,7 +548,7 @@ namespace assets {
 			}
 
 			uint32_t				  forge = 0;
-			std::vector<PlacedEntity> actors;
+			std::vector<EntitySprite> actors;
 			world::WorldCamera		  camera;
 			WorldDepthGather		  gather;
 		};

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "assets/placement/SpatialIndex.h"
+#include "assets/placement/EntitySprite.h"
 #include <ecs/ISystem.h>
 #include <ecs/components/Appearance.h>
 #include <world/chunk/ChunkCoordinate.h>
@@ -21,7 +21,7 @@ public:
 
     /// Get the render data for this frame.
     /// Call this after update() to get entities for rendering.
-    [[nodiscard]] const std::vector<assets::PlacedEntity>& getRenderData() const {
+    [[nodiscard]] const std::vector<assets::EntitySprite>& getRenderData() const {
         return renderData;
     }
 
@@ -35,11 +35,11 @@ private:
     /// One record a depth strip of a parts item at its turn, at scale 1 and rotation 0 (the view is turned).
     void pushItemStrips(uint32_t templateId, const ecs::Appearance& appearance, glm::vec2 position, uint32_t turnQuanta);
 
-    std::vector<assets::PlacedEntity> renderData;
+    std::vector<assets::EntitySprite> renderData;
     world::ChunkCoordinate            origin;
 
     // Per-frame backing store for animated entities' per-part transforms. A deque so push_back
-    // keeps earlier entries' addresses stable (PlacedEntity::partTransforms points in here).
+    // keeps earlier entries' addresses stable (EntitySprite::partTransforms points in here).
     // Cleared at the top of each update.
     std::deque<std::vector<assets::PartTransform>> m_partXformStore;
 };

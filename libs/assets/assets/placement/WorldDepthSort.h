@@ -13,6 +13,7 @@
 // groundcover, and baked SHORT flora stay an unsorted background below this
 // stream. GL_DEPTH_TEST stays disabled; this is a pure CPU painter's sort.
 
+#include "assets/placement/EntitySprite.h"
 #include "assets/placement/InstanceTransform.h"
 #include "assets/placement/SpatialIndex.h"
 #include "world/chunk/ChunkCoordinate.h"
@@ -74,14 +75,14 @@ namespace assets {
 		const ItemLayout*	itemLayout = nullptr; // a parts item's depth strip: drawn from its view, not its template
 		uint32_t			strip = 0;
 		uint64_t			layoutGeneration = 0;
-		const PlacedEntity* entity = nullptr;
+		const std::vector<PartTransform>* partTransforms = nullptr; // an animated sprite's, for its CPU path
 		/// A wall graph's depth strip (walls-with-height 8.3): the graph as the wall views number it this frame, with
 		/// `strip` its strip in the graph's cut and `position` the graph's origin.
 		uint32_t wallGraph = kNotAWall;
 	};
 
-	/// The upright an entity draws as; animated when it carries part transforms.
-	[[nodiscard]] Upright uprightOf(const PlacedEntity& entity);
+	/// The upright a sprite draws as; animated when it carries part transforms.
+	[[nodiscard]] Upright uprightOf(const EntitySprite& sprite);
 
 	/// The upright a placed static draws as in the depth gather: measured from the corner of `chunk`, the chunk whose
 	/// index holds it, so its key is the same wherever the camera is. Anything that must match a static's key bit for

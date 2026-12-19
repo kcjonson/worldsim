@@ -33,6 +33,11 @@ namespace assets {
 			return x >= r.minX && x < r.maxX && y >= r.minY && y < r.maxY;
 		}
 
+		// The rects are in metres from the landing, the dev views' measure.
+		glm::dvec2 metersFromLanding(world::WorldPoint point) {
+			return world::offsetExact(world::WorldPoint{}, point);
+		}
+
 		double overlapArea(const FloraRect& a, const FloraRect& b) {
 			const double w = std::min(a.maxX, b.maxX) - std::max(a.minX, b.minX);
 			const double h = std::min(a.maxY, b.maxY) - std::max(a.minY, b.minY);
@@ -192,8 +197,9 @@ namespace assets {
 			const FloraDefTraits* const def = traitIt != traits.end() ? &traitIt->second : nullptr;
 			const bool					isTree = def != nullptr && def->isTree;
 
-			const double x = entity->position.x;
-			const double y = entity->position.y;
+			const glm::dvec2 at = metersFromLanding(entity->point);
+			const double	 x = at.x;
+			const double	 y = at.y;
 			const bool	 counted = contains(rect, x, y) &&
 								 std::any_of(loadedAreas.begin(), loadedAreas.end(), [&](const FloraRect& a) { return contains(a, x, y); });
 			if (counted) {
@@ -217,7 +223,7 @@ namespace assets {
 			if (crown == nullptr) {
 				continue;
 			}
-			const InstanceTransform transform(entity->position, entity->rotation, entity->scale);
+			const InstanceTransform transform(glm::vec2(at), entity->rotation, entity->scale);
 			for (const geometry::Ring& ring : *crown) {
 				worldRing.clear();
 				for (const auto& p : ring) {
@@ -273,9 +279,10 @@ namespace assets {
 			if (entity->traits.ageClass >= names.size() || names[entity->traits.ageClass] != ageClass) {
 				continue;
 			}
-			const double dx = static_cast<double>(entity->position.x) - near.x;
-			const double dy = static_cast<double>(entity->position.y) - near.y;
-			found.push_back({entity->defName, entity->position, ageClass, entity->traits.variant, std::sqrt(dx * dx + dy * dy)});
+			const glm::dvec2 at = metersFromLanding(entity->point);
+			const double	 dx = at.x - near.x;
+			const double	 dy = at.y - near.y;
+			found.push_back({entity->defName, glm::vec2(at), ageClass, entity->traits.variant, std::sqrt(dx * dx + dy * dy)});
 		}
 		const size_t kept = std::min(limit, found.size());
 		std::partial_sort(found.begin(), found.begin() + static_cast<std::ptrdiff_t>(kept), found.end(), [](const FloraTreeSighting& a, const FloraTreeSighting& b) {

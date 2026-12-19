@@ -143,7 +143,7 @@ namespace ecs::test {
 				auto& action = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 				action.setTakeSourceCallback(
 					[this](const std::string& defName, float x, float y, ActionSystem::SourceTake take, float seconds) {
-						return takeWorldSource(executor, *world, pendingRemoval, defName, {x, y}, take, seconds);
+						return takeWorldSource(executor, *world, pendingRemoval, defName, playFramePoint(glm::vec2{x, y}), take, seconds);
 					}
 				);
 				action.setDropResourceCallback([this](const std::string& /*defName*/, float /*x*/, float /*y*/, uint32_t /*qty*/, glm::vec2) {
@@ -187,13 +187,13 @@ namespace ecs::test {
 				for (const glm::vec2& pos : at) {
 					assets::PlacedEntity tree;
 					tree.defName = kTree;
-					tree.position = pos;
+					tree.point = playFramePoint(pos);
 					index.insert(tree);
 				}
 				for (const glm::vec2& pos : bushes) {
 					assets::PlacedEntity bush;
 					bush.defName = kBush;
-					bush.position = pos;
+					bush.point = playFramePoint(pos);
 					index.insert(bush);
 				}
 				assets::AsyncChunkPlacementResult result;
@@ -237,7 +237,7 @@ namespace ecs::test {
 			static assets::PlacedEntity placed(const char* defName, glm::vec2 position, float rotation = 0.0F) {
 				assets::PlacedEntity thing;
 				thing.defName = defName;
-				thing.position = position;
+				thing.point = playFramePoint(position);
 				thing.rotation = rotation;
 				return thing;
 			}
@@ -278,7 +278,7 @@ namespace ecs::test {
 
 			bool treeStands(glm::vec2 pos, const char* defName = kTree) const {
 				const auto* index = executor.getChunkIndex(world::worldToChunk({pos.x, pos.y}));
-				return index != nullptr && index->hasNearby(pos, 0.1F, defName);
+				return index != nullptr && index->hasNearby(playFramePoint(pos), 0.1F, defName);
 			}
 
 			/// Run frames, arriving each colonist at its task target at once (unless `held`, who stays
@@ -459,7 +459,7 @@ namespace ecs::test {
 			<< "precondition: the blocked site emits its clear goal";
 
 		// The first tree goes some other way; the colonist only ever learns about the second.
-		executor.removeEntity(world::worldToChunk({trees[0].x, trees[0].y}), trees[0], kTree);
+		executor.removeEntity(world::worldToChunk({trees[0].x, trees[0].y}), playFramePoint(trees[0]), kTree);
 		remember(*world->getComponent<Memory>(colonist), trees[1]);
 
 		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }))
@@ -691,18 +691,18 @@ namespace ecs::test {
 		const world::ChunkCoordinate coord = world::worldToChunk({4.0F, 4.0F});
 		assets::AsyncChunkPlacementResult chunk;
 		chunk.coord = coord;
-		chunk.spatialIndex.insert({kGrass, tuft});
-		chunk.spatialIndex.insert({"Berry", berry});
-		chunk.spatialIndex.insert({kGrass, outside});
+		chunk.spatialIndex.insert({kGrass, playFramePoint(tuft)});
+		chunk.spatialIndex.insert({"Berry", playFramePoint(berry)});
+		chunk.spatialIndex.insert({kGrass, playFramePoint(outside)});
 		executor.storeChunkResult(std::move(chunk));
 		processed.insert(coord);
 		world->getComponent<StructureBlueprint>(site)->delivered = {{"Wood", 10}};
 
 		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::UnderConstruction; }, 300)) << "grass does not block the site";
 		const assets::SpatialIndex* index = executor.getChunkIndex(coord);
-		EXPECT_FALSE(index->contains(tuft, kGrass)) << "no grass is built over";
-		EXPECT_FALSE(index->contains(berry, "Berry"));
-		EXPECT_TRUE(index->contains(outside, kGrass)) << "grass beside the site still grows";
+		EXPECT_FALSE(index->contains(playFramePoint(tuft), kGrass)) << "no grass is built over";
+		EXPECT_FALSE(index->contains(playFramePoint(berry), "Berry"));
+		EXPECT_TRUE(index->contains(playFramePoint(outside), kGrass)) << "grass beside the site still grows";
 		ASSERT_EQ(drops.size(), 1U) << "the berry is dropped again, not lost";
 		EXPECT_GT(drops.front().x, 8.0F) << "out past the nearest edge";
 	}
@@ -755,10 +755,10 @@ namespace ecs::test {
 		const world::ChunkCoordinate coord = world::worldToChunk({4.0F, 4.0F});
 		assets::AsyncChunkPlacementResult chunk;
 		chunk.coord = coord;
-		chunk.spatialIndex.insert({kGrass, floorTuft});
-		chunk.spatialIndex.insert({kGrass, notchTuft});
-		chunk.spatialIndex.insert({"Berry", floorStone});
-		chunk.spatialIndex.insert({"Berry", notchStone});
+		chunk.spatialIndex.insert({kGrass, playFramePoint(floorTuft)});
+		chunk.spatialIndex.insert({kGrass, playFramePoint(notchTuft)});
+		chunk.spatialIndex.insert({"Berry", playFramePoint(floorStone)});
+		chunk.spatialIndex.insert({"Berry", playFramePoint(notchStone)});
 		executor.storeChunkResult(std::move(chunk));
 		processed.insert(coord);
 
@@ -775,10 +775,10 @@ namespace ecs::test {
 
 		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::UnderConstruction; }, 300));
 		const assets::SpatialIndex* index = executor.getChunkIndex(coord);
-		EXPECT_FALSE(index->contains(floorTuft, kGrass));
-		EXPECT_TRUE(index->contains(notchTuft, kGrass)) << "grass in the notch still grows";
-		EXPECT_FALSE(index->contains(floorStone, "Berry"));
-		EXPECT_TRUE(index->contains(notchStone, "Berry")) << "a stone in the notch is not carried off";
+		EXPECT_FALSE(index->contains(playFramePoint(floorTuft), kGrass));
+		EXPECT_TRUE(index->contains(playFramePoint(notchTuft), kGrass)) << "grass in the notch still grows";
+		EXPECT_FALSE(index->contains(playFramePoint(floorStone), "Berry"));
+		EXPECT_TRUE(index->contains(playFramePoint(notchStone), "Berry")) << "a stone in the notch is not carried off";
 		EXPECT_FALSE(world->isAlive(floorPile));
 		EXPECT_TRUE(world->isAlive(notchPile)) << "a pile in the notch is not moved";
 		ASSERT_EQ(drops.size(), 2U) << "the floor's stone and pile";

@@ -75,8 +75,8 @@ void GroundcoverRenderer::buildGroundcoverChunk(
 	cache.byDef.clear();
 	cache.built = true;
 
-	const world::WorldPosition chunkOrigin = coord.origin();
-	const auto*				   index = executor.getChunkIndex(coord);
+	const world::WorldPoint chunkCorner(coord, glm::dvec2(0.0));
+	const auto*				index = executor.getChunkIndex(coord);
 	if (index == nullptr) {
 		return;
 	}
@@ -85,9 +85,7 @@ void GroundcoverRenderer::buildGroundcoverChunk(
 	cache.removals = removals != nullptr ? removals->groundcover : assets::PlacementExecutor::SubRegionCounts{};
 
 	auto&					registry = assets::AssetRegistry::Get();
-	auto					entities = index->queryRect(
-		   chunkOrigin.x, chunkOrigin.y, chunkOrigin.x + world::kChunkWorldSize, chunkOrigin.y + world::kChunkWorldSize
-	   );
+	auto					entities = index->queryBox(chunkCorner, glm::vec2{world::kChunkWorldSize, world::kChunkWorldSize});
 	const world::WorldGrid& grid = world::WorldGrid::active();
 	for (const auto* e : entities) {
 		const auto* def = registry.getDefinition(e->defName);
@@ -102,7 +100,7 @@ void GroundcoverRenderer::buildGroundcoverChunk(
 		// The variant from the instance's quarter-meter cell, taken round the sheet, so a chunk
 		// rebuilds identically and the cell is the same at any distance.
 		// Kept from the chunk's corner, so the list never changes as the camera moves.
-		const glm::vec2		  local{e->position.x - chunkOrigin.x, e->position.y - chunkOrigin.y};
+		const glm::vec2		  local = world::offset(chunkCorner, e->point);
 		const GroundcoverCell cell = groundcoverVariantCell(grid, coord, local);
 		const auto hx = static_cast<uint32_t>(cell.column);
 		const auto hy = static_cast<uint32_t>(cell.row);
@@ -124,7 +122,7 @@ void GroundcoverRenderer::dropRemovedGroundcover(
 	if (index == nullptr) {
 		return;
 	}
-	const world::WorldPosition				 chunkOrigin = coord.origin();
+	const world::WorldPoint					 chunkCorner(coord, glm::dvec2(0.0));
 	std::array<bool, assets::kSubChunkCount> edited{};
 	for (size_t subIndex = 0; subIndex < edited.size(); ++subIndex) {
 		edited[subIndex] = removals->groundcover[subIndex] != cache.removals[subIndex];
@@ -132,8 +130,8 @@ void GroundcoverRenderer::dropRemovedGroundcover(
 	for (auto& [defName, buckets] : cache.byDef) {
 		for (auto& instances : buckets) {
 			std::erase_if(instances, [&](const cedar::InstanceData& instance) {
-				const glm::vec2 position{instance.worldPosition.x + chunkOrigin.x, instance.worldPosition.y + chunkOrigin.y};
-				return edited[static_cast<size_t>(assets::subChunkIndexOf(coord, position))] && !index->contains(position, defName);
+				const world::WorldPoint point = chunkCorner + glm::vec2{instance.worldPosition.x, instance.worldPosition.y};
+				return edited[static_cast<size_t>(assets::subChunkIndexOf(coord, point))] && !index->contains(point, defName);
 			});
 		}
 	}

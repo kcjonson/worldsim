@@ -405,8 +405,8 @@ drawnRadius  = drawnVisibleRadiusMm(sightRadius) - rimEaseMm
 
 **The bright shape.** `PlayerVisibilitySystem::drawnVisible` gives:
 
-- on a leg, the eased forest shape, round his `Position` that frame. 6.2 shows it lies inside the leg's ring.
-- on the polygon path, vision's shape cut by `starClippedToConvex` to the sight polygon of `drawnVisibleRadiusMm` round his current `Position` (`PlayerVisibilitySystem.cpp`) and then to the eased forest shape round his `Position`, while the observer's path took this revision. After a jump, nothing until vision builds the next.
+- on a leg, the eased forest shape, round his `Location` point that frame. 6.2 shows it lies inside the leg's ring.
+- on the polygon path, vision's shape cut by `starClippedToConvex` to the sight polygon of `drawnVisibleRadiusMm` round his current `Location` point (`PlayerVisibilitySystem.cpp`) and then to the eased forest shape round it, while the observer's path took this revision. After a jump, nothing until vision builds the next.
 
 Both paths so draw the same rim where forest depth limits it, and the ease runs across a change of path as within one. On the polygon path, and in the first `rimEaseMm` after a change from it to a leg, the bright shape can reach up to `lead` past the record ahead of him, onto ground nothing holds until the next build; there it is under the unseen fill, which is opaque and drawn over the tint, so what shows bright is seen by the fills' order (player-visibility.md 3.1).
 

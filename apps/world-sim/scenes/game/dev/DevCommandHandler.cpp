@@ -1344,7 +1344,7 @@ namespace world_sim {
 				}
 				const world::WorldPosition origin = coord.origin();
 				loadedAreas.push_back({origin.x, origin.y, origin.x + world::kChunkWorldSize, origin.y + world::kChunkWorldSize});
-				const auto nearby = index->queryRect(area.minX, area.minY, area.maxX, area.maxY);
+				const auto nearby = index->queryBox(low, glm::vec2(size));
 				entities.insert(entities.end(), nearby.begin(), nearby.end());
 			}
 		};

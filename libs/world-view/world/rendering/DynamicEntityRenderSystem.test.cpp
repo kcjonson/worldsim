@@ -80,7 +80,7 @@ namespace {
 		[[nodiscard]] std::size_t drawn(const char* defName) {
 			world.update(0.016F);
 			const auto& data = render.getRenderData();
-			return static_cast<std::size_t>(std::count_if(data.begin(), data.end(), [defName](const assets::PlacedEntity& placed) {
+			return static_cast<std::size_t>(std::count_if(data.begin(), data.end(), [defName](const assets::EntitySprite& placed) {
 				return placed.defName == defName;
 			}));
 		}
@@ -142,7 +142,7 @@ namespace {
 			return entity;
 		}
 
-		const std::vector<assets::PlacedEntity>& records() {
+		const std::vector<assets::EntitySprite>& records() {
 			world.update(0.016F);
 			return render.getRenderData();
 		}
@@ -157,14 +157,14 @@ namespace {
 TEST_F(ItemStripRecordTest, APartsItemIsOneRecordAStripAnchoredByItsLayout) {
 	const glm::vec2 at{10.0F, 20.0F};
 	add("Bench", at, std::numbers::pi_v<float> / 4.0F);
-	const std::vector<assets::PlacedEntity>& data = records();
+	const std::vector<assets::EntitySprite>& data = records();
 	assets::AssetRegistry&					 registry = assets::AssetRegistry::Get();
 	const assets::ItemLayout* layout = registry.stripLayout(registry.templateId("Bench", {}), assets::turnQuantaFromDegrees(45.0));
 	ASSERT_NE(layout, nullptr);
 	ASSERT_EQ(layout->layout.strips.size(), 31U);
 	ASSERT_EQ(data.size(), layout->layout.strips.size());
 	for (uint32_t i = 0; i < data.size(); ++i) {
-		const assets::PlacedEntity& record = data[i];
+		const assets::EntitySprite& record = data[i];
 		EXPECT_EQ(record.itemLayout, layout);
 		EXPECT_EQ(record.strip, i) << "in the layout's stored order";
 		EXPECT_EQ(record.position, at);
@@ -179,7 +179,7 @@ TEST_F(ItemStripRecordTest, APartsItemIsOneRecordAStripAnchoredByItsLayout) {
 
 TEST_F(ItemStripRecordTest, TheTurnComesFromTheEntitysRotation) {
 	add("Bench", {0.0F, 0.0F}, -std::numbers::pi_v<float> / 2.0F);
-	const std::vector<assets::PlacedEntity>& data = records();
+	const std::vector<assets::EntitySprite>& data = records();
 	ASSERT_FALSE(data.empty());
 	EXPECT_EQ(data.front().itemLayout->turnQuanta, 27000U) << "a quarter turn back is 270 degrees";
 }
@@ -226,7 +226,7 @@ TEST_F(ItemStripRecordTest, TellingAPartsItemApartTakesNoNameLookup) {
 	const uint64_t stones = lookupsOfAFrame();
 	add("Bench", {20.0F, 0.0F}, std::numbers::pi_v<float> / 4.0F);
 	EXPECT_EQ(lookupsOfAFrame() - stones, templateIdAlone) << "31 strips, one template id";
-	for (const assets::PlacedEntity& record : render.getRenderData()) {
+	for (const assets::EntitySprite& record : render.getRenderData()) {
 		if (record.itemLayout != nullptr) {
 			EXPECT_TRUE(record.defName.empty()) << "a strip carries its template id and layout, not a name";
 		}
@@ -259,10 +259,10 @@ TEST_F(ItemStripRecordTest, LayoutsFollowTheItemsAndAReload) {
 	const uint64_t generation = registry.generation();
 	ASSERT_NE(load("Bench"), nullptr);
 	ASSERT_NE(registry.generation(), generation);
-	const std::vector<assets::PlacedEntity>& data = records();
+	const std::vector<assets::EntitySprite>& data = records();
 	ASSERT_FALSE(data.empty());
 	const assets::ItemLayout* fresh = registry.stripLayout(registry.templateId("Bench", {}), 4500U);
-	for (const assets::PlacedEntity& record : data) {
+	for (const assets::EntitySprite& record : data) {
 		EXPECT_EQ(record.itemLayout, fresh) << "the next frame's records carry the layouts made after the clear";
 	}
 }
@@ -300,7 +300,7 @@ TEST_F(ItemStripRecordTest, APendingInstallKeepsTheLayoutAtItsTarget) {
 // Everything that isn't a parts def is one record as before: rotation forced to 0, no layout.
 TEST_F(ItemStripRecordTest, AnEntityThatIsNotAPartsItemIsUntouched) {
 	add("Test_RenderedStill", {3.0F, 4.0F}, 1.0F);
-	const std::vector<assets::PlacedEntity>& data = records();
+	const std::vector<assets::EntitySprite>& data = records();
 	ASSERT_EQ(data.size(), 1U);
 	EXPECT_EQ(data.front().itemLayout, nullptr);
 	EXPECT_EQ(data.front().strip, 0U);
@@ -451,14 +451,14 @@ TEST_F(DynamicEntityTranslationTest, TheSameThingsHandCedarTheSameDrawsAtAnyWhol
 		const world::ChunkCoordinate beside(view.currentChunk().x + 1, view.currentChunk().y);
 		render.setOrigin(beside);
 		things.update(0.016F);
-		const std::vector<assets::PlacedEntity>& records = render.getRenderData();
+		const std::vector<assets::EntitySprite>& records = render.getRenderData();
 		EXPECT_FALSE(records.empty());
 
 		const assets::RenderFrame frame(view, 1920, 1080, 16.0F);
 		EXPECT_NE(frame.origin(render.renderDataOrigin()), glm::vec2(0.0F, 0.0F)) << "measured from a chunk that isn't the anchor";
 
 		// The first bench selected, its outline built as SelectionSystem builds it: measured from the render data's chunk.
-		const assets::PlacedEntity& owner = records.front();
+		const assets::EntitySprite& owner = records.front();
 		worldview::SelectionOutline outline;
 		outline.origin = render.renderDataOrigin();
 		outline.itemLayout = owner.itemLayout;

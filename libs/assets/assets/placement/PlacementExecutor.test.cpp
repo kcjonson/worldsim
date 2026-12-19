@@ -22,6 +22,18 @@
 
 using namespace assets;
 
+namespace {
+	// A point the given metres from the landing.
+	world::WorldPoint at(float x, float y) {
+		return world::WorldPoint{} + glm::vec2{x, y};
+	}
+
+	// An entity's place in metres from the landing, as placement rolled it.
+	glm::vec2 metersOf(const PlacedEntity& entity) {
+		return world::offset(world::WorldPoint{}, entity.point);
+	}
+} // namespace
+
 // ============================================================================
 // Test Fixtures and Helpers
 // ============================================================================
@@ -326,11 +338,11 @@ TEST(PlacementExecutorTests, EntityIsReadyUntilItStartsRegrowing) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
 
-	EXPECT_FALSE(executor.regrowthReadyAt({10.0F, 20.0F}, defId(registry, "BerryBush"), 0.0).has_value());
-	executor.startRegrowth({10.0F, 20.0F}, defId(registry, "BerryBush"), 100.0, 60.0);
-	EXPECT_EQ(executor.regrowthReadyAt({10.0F, 20.0F}, defId(registry, "BerryBush"), 100.0), 160.0);
-	EXPECT_FALSE(executor.regrowthReadyAt({15.0F, 25.0F}, defId(registry, "BerryBush"), 100.0).has_value()) << "another position";
-	EXPECT_FALSE(executor.regrowthReadyAt({10.0F, 20.0F}, defId(registry, "WoodyBush"), 100.0).has_value()) << "another def";
+	EXPECT_FALSE(executor.regrowthReadyAt(at(10.0F, 20.0F), defId(registry, "BerryBush"), 0.0).has_value());
+	executor.startRegrowth(at(10.0F, 20.0F), defId(registry, "BerryBush"), 100.0, 60.0);
+	EXPECT_EQ(executor.regrowthReadyAt(at(10.0F, 20.0F), defId(registry, "BerryBush"), 100.0), 160.0);
+	EXPECT_FALSE(executor.regrowthReadyAt(at(15.0F, 25.0F), defId(registry, "BerryBush"), 100.0).has_value()) << "another position";
+	EXPECT_FALSE(executor.regrowthReadyAt(at(10.0F, 20.0F), defId(registry, "WoodyBush"), 100.0).has_value()) << "another def";
 }
 
 // Ready again exactly at its stamped time, read against whatever clock the caller passes: nothing
@@ -342,12 +354,12 @@ TEST(PlacementExecutorTests, RegrowthLapsesAtItsTime) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
 
-	executor.startRegrowth({10.0F, 20.0F}, defId(registry, "BerryBush"), 0.0, 5.0);
-	executor.startRegrowth({30.0F, 40.0F}, defId(registry, "BerryBush"), 0.0, 10.0);
-	EXPECT_TRUE(executor.regrowthReadyAt({10.0F, 20.0F}, defId(registry, "BerryBush"), 4.9).has_value());
-	EXPECT_FALSE(executor.regrowthReadyAt({10.0F, 20.0F}, defId(registry, "BerryBush"), 5.0).has_value());
-	EXPECT_TRUE(executor.regrowthReadyAt({30.0F, 40.0F}, defId(registry, "BerryBush"), 5.0).has_value());
-	EXPECT_FALSE(executor.regrowthReadyAt({10.0F, 20.0F}, defId(registry, "BerryBush"), 0.0).has_value()) << "a lapsed entry is gone";
+	executor.startRegrowth(at(10.0F, 20.0F), defId(registry, "BerryBush"), 0.0, 5.0);
+	executor.startRegrowth(at(30.0F, 40.0F), defId(registry, "BerryBush"), 0.0, 10.0);
+	EXPECT_TRUE(executor.regrowthReadyAt(at(10.0F, 20.0F), defId(registry, "BerryBush"), 4.9).has_value());
+	EXPECT_FALSE(executor.regrowthReadyAt(at(10.0F, 20.0F), defId(registry, "BerryBush"), 5.0).has_value());
+	EXPECT_TRUE(executor.regrowthReadyAt(at(30.0F, 40.0F), defId(registry, "BerryBush"), 5.0).has_value());
+	EXPECT_FALSE(executor.regrowthReadyAt(at(10.0F, 20.0F), defId(registry, "BerryBush"), 0.0).has_value()) << "a lapsed entry is gone";
 }
 
 // Unloading a chunk leaves its entities' regrowth alone: a regrowing bush is still regrowing when the
@@ -359,16 +371,16 @@ TEST(PlacementExecutorTests, RegrowthOutlivesAChunkUnload) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
 
-	const glm::vec2 bush{10.0F, 20.0F};
+	const world::WorldPoint bush = at(10.0F, 20.0F);
 	AsyncChunkPlacementResult chunk;
-	chunk.coord = world::worldToChunk({bush.x, bush.y});
+	chunk.coord = bush.chunk();
 	chunk.spatialIndex.insert({"BerryBush", bush});
 	executor.storeChunkResult(std::move(chunk));
 	executor.startRegrowth(bush, defId(registry, "BerryBush"), 0.0, 60.0);
 
-	executor.unloadChunk(world::worldToChunk({bush.x, bush.y}));
+	executor.unloadChunk(bush.chunk());
 	AsyncChunkPlacementResult reloaded;
-	reloaded.coord = world::worldToChunk({bush.x, bush.y});
+	reloaded.coord = bush.chunk();
 	reloaded.spatialIndex.insert({"BerryBush", bush});
 	executor.storeChunkResult(std::move(reloaded));
 
@@ -385,11 +397,11 @@ TEST(PlacementExecutorTests, LapsedRegrowthIsSweptAsTheMapGrows) {
 	executor.initialize();
 
 	for (int i = 0; i < 5000; ++i) {
-		executor.startRegrowth({static_cast<float>(i), 0.0F}, defId(registry, "BerryBush"), static_cast<double>(i), 1.0);
+		executor.startRegrowth(at(static_cast<float>(i), 0.0F), defId(registry, "BerryBush"), static_cast<double>(i), 1.0);
 	}
-	const glm::vec2 last{4999.0F, 0.0F};
+	const world::WorldPoint last = at(4999.0F, 0.0F);
 	EXPECT_TRUE(executor.regrowthReadyAt(last, defId(registry, "BerryBush"), 4999.5).has_value()) << "the live entry survives sweeps";
-	EXPECT_FALSE(executor.regrowthReadyAt({0.0F, 0.0F}, defId(registry, "BerryBush"), 4999.5).has_value());
+	EXPECT_FALSE(executor.regrowthReadyAt(at(0.0F, 0.0F), defId(registry, "BerryBush"), 4999.5).has_value());
 	EXPECT_LE(executor.regrowthEntryCount(), 2048U) << "lapsed entries were swept, not kept for the session";
 }
 
@@ -437,8 +449,9 @@ TEST(PlacementExecutorTests, SpacedRespectsMinDistance) {
 	const float floorDist = 0.55F * kMinDist;
 	for (size_t i = 0; i < result.entities.size(); ++i) {
 		for (size_t j = i + 1; j < result.entities.size(); ++j) {
-			const float dx = result.entities[i].position.x - result.entities[j].position.x;
-			const float dy = result.entities[i].position.y - result.entities[j].position.y;
+			const glm::vec2 gap = world::offset(result.entities[i].point, result.entities[j].point);
+			const float		dx = gap.x;
+			const float		dy = gap.y;
 			EXPECT_GE(dx * dx + dy * dy, floorDist * floorDist - 0.01F)
 				<< "two spaced instances closer than the thicket spacing floor";
 		}
@@ -490,13 +503,13 @@ TEST(PlacementExecutorTests, CrownSpacedTreesKeepTheirCrownsApart) {
 		const float r = crown(e);
 		const float trunk = trunkOf(e);
 		const float reach = std::max(k * (r + largestCrown), (trunk + largestTrunk) * std::sqrt(2.0F)) + 0.01F;
-		for (const PlacedEntity* o : index->queryRadius(e.position, reach)) {
-			if (o->position == e.position) {
+		for (const PlacedEntity* o : index->queryRadius(e.point, reach)) {
+			if (o->point == e.point) {
 				continue;
 			}
 			const float ro = crown(*o);
 			const float need = k * (r + ro) * (0.5F + 0.5F * std::min(r, ro) / std::max(r, ro));
-			const float d = glm::length(o->position - e.position);
+			const float d = glm::length(world::offset(e.point, o->point));
 			ASSERT_GE(d, need - 1e-3F) << e.defName << " and " << o->defName << " crowd each other";
 			ASSERT_GT(d, (trunk + trunkOf(*o)) * std::sqrt(2.0F)) << "trunks overlap";
 		}
@@ -521,13 +534,13 @@ TEST(PlacementExecutorTests, RemovalTakesOneEntityUntilClear) {
 	ASSERT_GT(placed, 3U);
 
 	const PlacedEntity removed = executor.getChunkIndex(coord)->allEntities().front();
-	ASSERT_EQ(executor.getChunkIndex(coord)->queryRadius(removed.position, 0.1F).size(), 3U) << "its clump stands within 0.1 m of it";
-	ASSERT_TRUE(executor.removeEntity(coord, removed.position, removed.defName));
+	ASSERT_EQ(executor.getChunkIndex(coord)->queryRadius(removed.point, 0.1F).size(), 3U) << "its clump stands within 0.1 m of it";
+	ASSERT_TRUE(executor.removeEntity(coord, removed.point, removed.defName));
 	executor.unloadChunk(coord);
 
 	EXPECT_EQ(executor.processChunk(ctx).entities.size(), placed - 1);
-	EXPECT_FALSE(executor.getChunkIndex(coord)->contains(removed.position, removed.defName));
-	EXPECT_EQ(executor.getChunkIndex(coord)->queryRadius(removed.position, 0.1F).size(), 2U) << "its clump-mates are back";
+	EXPECT_FALSE(executor.getChunkIndex(coord)->contains(removed.point, removed.defName));
+	EXPECT_EQ(executor.getChunkIndex(coord)->queryRadius(removed.point, 0.1F).size(), 2U) << "its clump-mates are back";
 
 	executor.clear();
 	executor.initialize();
@@ -558,7 +571,7 @@ TEST(PlacementExecutorTests, RiparianFloraSpawnsNearWater) {
 	auto result = executor.processChunk(ctx);
 	ASSERT_GT(result.entities.size(), 0u) << "near-water flora should appear at the waterline";
 	for (const auto& e : result.entities) {
-		const float lx = e.position.x; // chunk origin is (0,0), so world == local
+		const float lx = metersOf(e).x; // chunk origin is (0,0), so world == local
 		const float dist = lx < 250.0F ? (250.0F - lx) : (lx >= 253.0F ? lx - 253.0F : 0.0F);
 		EXPECT_LE(dist, 8.0F) << "near-water flora spawned far from the water (x=" << lx << ")";
 		EXPECT_GT(dist, 0.0F) << "near-water flora spawned in the water (x=" << lx << ")";
@@ -590,8 +603,8 @@ TEST(PlacementExecutorTests, NearSurfaceReadsThePaintedLand) {
 	ASSERT_GT(result.entities.size(), 0u) << "flora near painted mud should grow beside it";
 	for (const auto& e : result.entities) {
 		// Tile centers within one tile of the sampled tile's: tiles 99 to 102.
-		EXPECT_GE(e.position.y, 99.0F);
-		EXPECT_LT(e.position.y, 103.0F);
+		EXPECT_GE(metersOf(e).y, 99.0F);
+		EXPECT_LT(metersOf(e).y, 103.0F);
 	}
 }
 
@@ -602,9 +615,9 @@ TEST(PlacementExecutorTests, ClearRemovesRegrowth) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
 
-	executor.startRegrowth({10.0F, 20.0F}, defId(registry, "BerryBush"), 0.0, 60.0);
+	executor.startRegrowth(at(10.0F, 20.0F), defId(registry, "BerryBush"), 0.0, 60.0);
 	executor.clear();
-	EXPECT_FALSE(executor.regrowthReadyAt({10.0F, 20.0F}, defId(registry, "BerryBush"), 0.0).has_value());
+	EXPECT_FALSE(executor.regrowthReadyAt(at(10.0F, 20.0F), defId(registry, "BerryBush"), 0.0).has_value());
 }
 
 // Regrowth and a resource pool belong to one entity, named by its position on Memory's 0.1 m grid:
@@ -617,12 +630,12 @@ TEST(PlacementExecutorTests, EntityStateIsPerEntityNotPerTile) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
 
-	const glm::vec2 cut{10.3F, 20.7F};
-	const glm::vec2 neighbour{10.8F, 20.2F};
+	const world::WorldPoint cut = at(10.3F, 20.7F);
+	const world::WorldPoint neighbour = at(10.8F, 20.2F);
 	executor.startRegrowth(cut, defId(registry, "BerryBush"), 0.0, 60.0);
-	EXPECT_TRUE(executor.regrowthReadyAt({10.31F, 20.71F}, defId(registry, "BerryBush"), 0.0).has_value());
+	EXPECT_TRUE(executor.regrowthReadyAt(at(10.31F, 20.71F), defId(registry, "BerryBush"), 0.0).has_value());
 	EXPECT_FALSE(executor.regrowthReadyAt(neighbour, defId(registry, "BerryBush"), 0.0).has_value()) << "the other bush in the tile is not regrowing";
-	EXPECT_FALSE(executor.regrowthReadyAt({-10.3F, -20.7F}, defId(registry, "BerryBush"), 0.0).has_value());
+	EXPECT_FALSE(executor.regrowthReadyAt(at(-10.3F, -20.7F), defId(registry, "BerryBush"), 0.0).has_value());
 
 	executor.initResourceCount(cut, "BerryBush", 5);
 	executor.initResourceCount(neighbour, "BerryBush", 5);
@@ -632,11 +645,11 @@ TEST(PlacementExecutorTests, EntityStateIsPerEntityNotPerTile) {
 
 	// Removing an entity takes its regrowth and pool with it, so neither outlives the plant.
 	AsyncChunkPlacementResult chunk;
-	chunk.coord = world::worldToChunk({neighbour.x, neighbour.y});
+	chunk.coord = neighbour.chunk();
 	chunk.spatialIndex.insert({"BerryBush", neighbour});
 	executor.storeChunkResult(std::move(chunk));
 	executor.startRegrowth(neighbour, defId(registry, "BerryBush"), 0.0, 60.0);
-	ASSERT_TRUE(executor.removeEntity(world::worldToChunk({neighbour.x, neighbour.y}), neighbour, "BerryBush"));
+	ASSERT_TRUE(executor.removeEntity(neighbour.chunk(), neighbour, "BerryBush"));
 	EXPECT_FALSE(executor.regrowthReadyAt(neighbour, defId(registry, "BerryBush"), 0.0).has_value());
 	EXPECT_FALSE(executor.getResourceCount(neighbour, "BerryBush").has_value());
 }
@@ -654,11 +667,11 @@ TEST(PlacementExecutorTests, RemovingABakedStaticCallsForItsSubRegionToBeBakedAg
 
 	// Away from the play frame's zero, so the rebake's query and the bake's corner are both measured.
 	const world::ChunkCoordinate coord{3, -2};
-	const glm::vec2				 corner(world::sheetMeters({coord}));
-	const glm::vec2				 bush = corner + glm::vec2{70.0F, 10.0F};
-	const glm::vec2				 neighbour = corner + glm::vec2{100.0F, 20.0F};
-	const glm::vec2				 tree = corner + glm::vec2{10.0F, 10.0F};
-	const glm::vec2				 tuft = corner + glm::vec2{80.0F, 30.0F};
+	const world::WorldPoint		 corner(coord, glm::dvec2(0.0));
+	const world::WorldPoint		 bush = corner + glm::vec2{70.0F, 10.0F};
+	const world::WorldPoint		 neighbour = corner + glm::vec2{100.0F, 20.0F};
+	const world::WorldPoint		 tree = corner + glm::vec2{10.0F, 10.0F};
+	const world::WorldPoint		 tuft = corner + glm::vec2{80.0F, 30.0F};
 	AssetDefinition				 grass;
 	grass.defName = "TestGrass";
 	grass.role = AssetRole::Groundcover;
@@ -700,8 +713,8 @@ TEST(PlacementExecutorTests, RemovingABakedStaticCallsForItsSubRegionToBeBakedAg
 	const BakedSubChunkCPUData rebaked = bakeSubChunkEntities(*executor.getChunkIndex(coord), coord, bushRegion, lookup);
 	EXPECT_EQ(rebaked.floraMesh.entityCount, 1U) << "only the neighbour is left to draw";
 	ASSERT_EQ(rebaked.floraMesh.vertices.size(), 3U);
-	EXPECT_FLOAT_EQ(rebaked.floraMesh.vertices[0].position.x, neighbour.x - corner.x) << "measured from the chunk's corner";
-	EXPECT_FLOAT_EQ(rebaked.floraMesh.vertices[0].position.y, neighbour.y - corner.y);
+	EXPECT_FLOAT_EQ(rebaked.floraMesh.vertices[0].position.x, 100.0F) << "measured from the chunk's corner";
+	EXPECT_FLOAT_EQ(rebaked.floraMesh.vertices[0].position.y, 20.0F);
 
 	executor.unloadChunk(coord);
 	EXPECT_EQ(executor.staticRemovals(coord), nullptr) << "a reloaded chunk starts level with its new bake";
@@ -728,7 +741,8 @@ namespace {
 		uint64_t hash = 0xCBF29CE484222325ULL;
 		for (const PlacedEntity& e : entities) {
 			hash = fnvMix(hash, e.defName.data(), e.defName.size() + 1);
-			const float fields[] = {e.position.x, e.position.y, e.rotation, e.scale, e.colorTint.r, e.colorTint.g, e.colorTint.b, e.colorTint.a};
+			const glm::vec2 position = metersOf(e);
+			const float		fields[] = {position.x, position.y, e.rotation, e.scale, e.colorTint.r, e.colorTint.g, e.colorTint.b, e.colorTint.a};
 			hash = fnvMix(hash, fields, sizeof(fields));
 		}
 		return hash;
@@ -817,7 +831,7 @@ TEST(PlacementExecutorTests, PlacementMatchesGolden) {
 		EXPECT_EQ(result.entities.size(), chunk.count) << "chunk " << chunk.coord.x << "," << chunk.coord.y;
 		EXPECT_EQ(placementHash(result.entities), chunk.hash) << "chunk " << chunk.coord.x << "," << chunk.coord.y;
 		for (const PlacedEntity& e : result.entities) {
-			EXPECT_EQ(e.traits, computeTreeTraits(*registry.getDefinition(e.defName), e.position, 424242));
+			EXPECT_EQ(e.traits, computeTreeTraits(*registry.getDefinition(e.defName), metersOf(e), 424242));
 		}
 	}
 #endif
@@ -844,7 +858,7 @@ TEST(PlacementExecutorTests, DefScaleRangeMovesOnlyThatDefsScale) {
 	size_t oaks = 0;
 	for (size_t i = 0; i < after.size(); ++i) {
 		ASSERT_EQ(after[i].defName, before[i].defName);
-		EXPECT_EQ(after[i].position, before[i].position);
+		EXPECT_EQ(after[i].point, before[i].point);
 		EXPECT_EQ(after[i].rotation, before[i].rotation);
 		EXPECT_EQ(after[i].colorTint, before[i].colorTint);
 		if (after[i].defName == "Golden_Oak") {
@@ -920,7 +934,8 @@ TEST(PlacementExecutorTests, FarOnAWrappingSheetTraitsComeFromTheTreesOwnPoints)
 	};
 	std::unordered_map<uint64_t, Block> blocks;
 	for (const PlacedEntity& entity : result.entities) {
-		const uint64_t key = (static_cast<uint64_t>(std::bit_cast<uint32_t>(entity.position.x)) << 32U) | std::bit_cast<uint32_t>(entity.position.y);
+		const glm::vec2 position = metersOf(entity); // the float the old position held
+		const uint64_t	key = (static_cast<uint64_t>(std::bit_cast<uint32_t>(position.x)) << 32U) | std::bit_cast<uint32_t>(position.y);
 		Block&		   block = blocks[key];
 		if (block.trees == 0) {
 			block.first = entity.traits;

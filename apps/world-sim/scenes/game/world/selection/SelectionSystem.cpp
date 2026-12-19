@@ -104,14 +104,21 @@ namespace {
 	// Falls back to a centroid radius test when the def has no cached silhouette so a
 	// silhouette-less asset stays selectable. Reused for world entities and for each
 	// packaged crate/item sub-entity.
-	bool placedUnderClick(const assets::PlacedEntity& pe, glm::vec2 worldPos, float fallbackRadius) {
-		const auto* sil = assets::AssetRegistry::Get().getSilhouette(pe.templateId);
+	bool underClick(uint32_t templateId, const assets::InstanceTransform& drawn, glm::vec2 worldPos, float fallbackRadius) {
+		const auto* sil = assets::AssetRegistry::Get().getSilhouette(templateId);
 		if (sil == nullptr || !sil->valid) {
-			const float dx = pe.position.x - worldPos.x;
-			const float dy = pe.position.y - worldPos.y;
-			return (dx * dx + dy * dy) < (fallbackRadius * fallbackRadius);
+			const glm::vec2 offset = drawn.position - worldPos;
+			return (offset.x * offset.x + offset.y * offset.y) < (fallbackRadius * fallbackRadius);
 		}
-		return silhouetteRingsContain(*sil, assets::InstanceTransform(pe.position, pe.rotation, pe.scale), worldPos);
+		return silhouetteRingsContain(*sil, drawn, worldPos);
+	}
+
+	bool placedUnderClick(const assets::PlacedEntity& pe, glm::vec2 worldPos, float fallbackRadius) {
+		return underClick(pe.templateId, assets::InstanceTransform(ecs::playFrameMeters(pe.point), pe.rotation, pe.scale), worldPos, fallbackRadius);
+	}
+
+	bool spriteUnderClick(const assets::EntitySprite& sprite, glm::vec2 worldPos, float fallbackRadius) {
+		return underClick(sprite.templateId, assets::InstanceTransform(sprite.position, sprite.rotation, sprite.scale), worldPos, fallbackRadius);
 	}
 
 	// The template a dynamic entity draws, as DynamicEntityRenderSystem resolves it.
@@ -201,8 +208,8 @@ namespace {
 	// True if the click is under any sprite of a packaged item: the crate layers or the item.
 	bool packagedUnderClick(const ecs::Appearance& appearance, glm::vec2 entityPos, glm::vec2 worldPos, float fallbackRadius) {
 		const worldview::PackagedLayout pl = packagedLayoutFor(appearance, entityPos);
-		return placedUnderClick(pl.crateBack, worldPos, fallbackRadius) || placedUnderClick(pl.item, worldPos, fallbackRadius)
-			   || placedUnderClick(pl.crateFront, worldPos, fallbackRadius);
+		return spriteUnderClick(pl.crateBack, worldPos, fallbackRadius) || spriteUnderClick(pl.item, worldPos, fallbackRadius)
+			   || spriteUnderClick(pl.crateFront, worldPos, fallbackRadius);
 	}
 
 	// The sprites a loose pile draws, laid out exactly as DynamicEntityRenderSystem lays them
@@ -252,15 +259,10 @@ namespace {
 				} else if constexpr (std::is_same_v<T, FloorRemovalSelection>) {
 					return {type, static_cast<std::uint64_t>(s.id)};
 				} else if constexpr (std::is_same_v<T, WorldEntitySelection>) {
-					// Positional, no integer id: fold the quantized position (low 32 bits
-					// of each mm axis) with a hash of the defName so two different-defName
-					// entities stacked at the same spot get distinct, frame-stable keys
-					// (same entity -> same key, so click-cycling holds).
-					const auto			mm = geometry::quantize(s.position);
-					const std::uint64_t x = static_cast<std::uint64_t>(mm.x) & 0xFFFFFFFFULL;
-					const std::uint64_t y = static_cast<std::uint64_t>(mm.y) & 0xFFFFFFFFULL;
-					const std::uint64_t nameHash = std::hash<std::string>{}(s.defName);
-					return {type, ((x << 32) | y) ^ nameHash};
+					// Positional, no integer id: the point's hash folded with the defName's, so two different-defName
+					// entities stacked at the same spot get distinct, frame-stable keys (same entity -> same key, so
+					// click-cycling holds).
+					return {type, static_cast<std::uint64_t>(std::hash<world::WorldPoint>{}(s.point) ^ std::hash<std::string>{}(s.defName))};
 				} else {
 					// NoSelection never appears in a candidate list.
 					return {type, 0};
@@ -551,7 +553,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		const worldview::PileLayout pile = pileLayoutFor(appearance, stack.quantity, meters);
 		bool						under = false;
 		for (std::size_t i = 0; i < pile.count && !under; ++i) {
-			under = placedUnderClick(pile.sprites[i], worldPos, kPilePickSlop);
+			under = spriteUnderClick(pile.sprites[i], worldPos, kPilePickSlop);
 		}
 		if (under) {
 			closestHitDist = dist;
@@ -601,7 +603,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 			if (def == nullptr || !def->capabilities.hasAny()) {
 				continue;
 			}
-			if (visibility != nullptr && !visibility->isSeen(placedEntity->point())) {
+			if (visibility != nullptr && !visibility->isSeen(placedEntity->point)) {
 				continue;
 			}
 			if (!placedUnderClick(*placedEntity, worldPos, kSelectionRadius)) {
@@ -614,10 +616,10 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		// WorldDepthSort's stability): the candidate-key vector stays identical across
 		// same-spot clicks, so click-cycling advances instead of resetting.
 		std::stable_sort(hits.begin(), hits.end(), [](const assets::PlacedEntity* a, const assets::PlacedEntity* b) {
-			return a->anchorY > b->anchorY; // largest anchorY = frontmost = topmost candidate
+			return ecs::playFrameMeters(a->point).y + a->anchorRise > ecs::playFrameMeters(b->point).y + b->anchorRise; // largest anchorY = frontmost
 		});
 		for (const auto* placedEntity : hits) {
-			candidates.emplace_back(WorldEntitySelection{placedEntity->defName, placedEntity->position});
+			candidates.emplace_back(WorldEntitySelection{placedEntity->defName, placedEntity->point});
 		}
 	}
 
@@ -974,7 +976,7 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 			return outline;
 		}
 		for (std::size_t i = 0; i < pile.count; ++i) {
-			const assets::PlacedEntity& sprite = pile.sprites[i];
+			const assets::EntitySprite& sprite = pile.sprites[i];
 			appendWorldRingsMm(sil->rings, assets::InstanceTransform(sprite.position, sprite.rotation, sprite.scale), compositeMm);
 		}
 		anchorY = pile.sprites[pile.count - 1].anchorY; // the front-most sprite's key
@@ -1006,7 +1008,7 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 		// crate's silhouette.
 		if (ecsWorld->getComponent<ecs::Packaged>(entityId) != nullptr) {
 			const worldview::PackagedLayout pl = packagedLayoutFor(*appearance, *position);
-			for (const assets::PlacedEntity* sub : {&pl.crateBack, &pl.item, &pl.crateFront}) {
+			for (const assets::EntitySprite* sub : {&pl.crateBack, &pl.item, &pl.crateFront}) {
 				const auto* sil = assetRegistry.getSilhouette(sub->templateId);
 				if (sil != nullptr && sil->valid) {
 					appendWorldRingsMm(sil->rings, assets::InstanceTransform(sub->position, sub->rotation, sub->scale), compositeMm);
@@ -1086,12 +1088,10 @@ const assets::PlacedEntity* SelectionSystem::resolveWorldEntity(const WorldEntit
 	if (placementExecutor == nullptr) {
 		return nullptr;
 	}
-	// The stored position is an exact copy of the placed entity's; a millimeter of slop
-	// absorbs any float round-trip. Match on defName too so a same-spot stack of
-	// different assets never cross-resolves.
+	// The stored point is an exact copy of the placed entity's; a millimeter of slop is kept for a
+	// neighbour placed again. Match on defName too so a same-spot stack of different assets never cross-resolves.
 	constexpr float kMatchTolMeters = 0.001F;
-	for (const assets::PlacementExecutor::PlacedHit& hit :
-		 placementExecutor->placedNear(ecs::playFramePoint(glm::vec2{sel.position.x, sel.position.y}), kMatchTolMeters)) {
+	for (const assets::PlacementExecutor::PlacedHit& hit : placementExecutor->placedNear(sel.point, kMatchTolMeters)) {
 		if (hit.entity->defName != sel.defName) {
 			continue;
 		}
