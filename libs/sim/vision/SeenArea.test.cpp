@@ -848,12 +848,19 @@ TEST(SeenArea, ReadsTheSameInEveryCopyOnASheetThatWraps) {
 		}
 		EXPECT_TRUE(seen.covers(westward));
 		EXPECT_TRUE(seen.covers(eastward));
-		// Half in the record, half in the pending shape.
+		// Half in the record, half in the pending shape: from 5 m east, inside the record's circle alone, to 35 m east,
+		// inside the pending shape's alone. Asked a period either side too, so the pending shape is moved to it.
 		std::vector<Vec2i64> across;
-		for (const Vec2i64& corner : square(20.0, 3.0, 5.0)) {
+		for (const Vec2i64& corner : {metres(5.0, 1.0), metres(35.0, 1.0), metres(35.0, 5.0), metres(5.0, 5.0)}) {
 			across.push_back(geometry::lift(geometry::reduce(Vec2i64{line, 0} + corner, period), drop, period));
 		}
-		EXPECT_TRUE(seen.covers(across));
+		for (const std::int64_t copy : {-period, std::int64_t{0}, period}) {
+			std::vector<Vec2i64> copied;
+			for (const Vec2i64& corner : across) {
+				copied.push_back(corner + Vec2i64{copy, 0});
+			}
+			EXPECT_TRUE(seen.covers(copied)) << "across the rim, the copy " << copy;
+		}
 
 		// From west of the line to past the pending shape: the far end of the last seen stretch, in the start's copy.
 		const Vec2i64				 from = at(-20.0, 3.0);

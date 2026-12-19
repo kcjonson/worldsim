@@ -276,6 +276,27 @@ TEST(NavInputBuilder, Water_ChunksAtTheHalfWidthLineAndTheSeamOnASheetThatWraps)
 	EXPECT_TRUE(geometry::nav::terrainTraversable(mesh.triangles()[static_cast<std::size_t>(dry)]));
 }
 
+// On the small wrapping sheet the sheet's millimetres jump by the period at the half-width line: a placed obstacle
+// astride it keeps its outline one piece, each corner the copy nearest the entity.
+TEST(NavInputBuilder, PlacedObstacleAstrideTheHalfWidthLineIsOnePiece) {
+	const world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
+	const world::test::TestPoints at{world::test::origin({world::Sheet::Main, world::test::kSmallSheetColumns / 2, 0})};
+	assets::CollisionShape		  collision{.type = CollisionShapeType::Rect, .halfExtentsMeters = {1.0F, 1.0F}};
+	for (const double east : {-0.4, 0.4}) {
+		PlacedEntity entity;
+		entity.point = at(east, 5.0);
+		geometry::Ring outline;
+		ASSERT_TRUE(placedObstacleOutline(entity, collision, outline));
+		ASSERT_EQ(outline.size(), 4U);
+		const auto [lowest, highest] = std::minmax_element(outline.begin(), outline.end(), [](const Vec2i64& a, const Vec2i64& b) { return a.x < b.x; });
+		EXPECT_LT(highest->x - lowest->x, 3000) << "one piece, the entity " << east << " m from the line";
+		const Vec2i64 middle = sheetMillimeters(entity.point);
+		for (const Vec2i64& corner : outline) {
+			EXPECT_LT(std::abs(corner.x - middle.x), 1500) << "near the entity";
+		}
+	}
+}
+
 TEST(NavInputBuilder, Water_LakeWithIsland_IslandWalkableLakeBlocked) {
 	FakeTerrain			  terrain;
 	ChunkTerrainPolygons& c = terrain.at({world::Sheet::Main, 0, 0});

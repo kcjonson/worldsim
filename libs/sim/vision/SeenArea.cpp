@@ -831,6 +831,8 @@ namespace vision {
 
 	std::int64_t SeenArea::heldColumnShift(std::int64_t cellX) const {
 		const std::int64_t period = mesh->period();
+		// Each column's copies are whole columns apart, so a cell keyed in the first period is the same cell.
+		assert(period % kSeenBoxCellMm == 0);
 		return period == 0 ? 0 : (geometry::reduceX(cellX * kSeenBoxCellMm, period) - cellX * kSeenBoxCellMm);
 	}
 

@@ -30,7 +30,6 @@
 
 #include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkManager.h>
-#include <world/coordinates/WorldGrid.h>
 
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
@@ -831,8 +830,8 @@ namespace ecs {
 				}
 			};
 			for (const gnav::DoorPortal& portal : portals) {
-				const geometry::Vec2i64 b = geometry::lift(portal.b, portal.a, period);
-				const std::int32_t		t = mesh.locate({(portal.a.x + b.x) / 2, (portal.a.y + b.y) / 2});
+				const geometry::Vec2i64 other = geometry::lift(portal.b, portal.a, period);
+				const std::int32_t		t = mesh.locate({(portal.a.x + other.x) / 2, (portal.a.y + other.y) / 2});
 				if (t < 0) {
 					continue;
 				}
@@ -840,7 +839,7 @@ namespace ecs {
 				for (std::size_t e = 0; e < 3; ++e) {
 					const geometry::Vec2i64 p = geometry::lift(mesh.vertices()[tri.v[e]], portal.a, period);
 					const geometry::Vec2i64 q = geometry::lift(mesh.vertices()[tri.v[(e + 1) % 3]], portal.a, period);
-					if ((p == portal.a && q == b) || (p == b && q == portal.a)) {
+					if ((p == portal.a && q == other) || (p == other && q == portal.a)) {
 						take(t);
 						if (tri.neighbor[e] >= 0) {
 							take(tri.neighbor[e]);
@@ -1027,14 +1026,16 @@ namespace ecs {
 
 	namespace {
 		// Calls `visit` for each chunk the box meets, edges included, row by row, numbered as the chunk manager numbers
-		// its held chunks (world::heldChunksCovering) until world coordinates step 17 moves both to wrapped chunks. False
-		// as soon as `visit` is.
-		template <typename Visit> bool everyChunkIn(const nav::SheetBox& box, const Visit& visit) {
-			constexpr double kPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
-			const glm::dvec2 size{static_cast<double>(box.size.x) / kPerMeter, static_cast<double>(box.size.y) / kPerMeter};
-			for (const world::ChunkCoordinate& chunk : world::heldChunksCovering(nav::sheetPoint(world::Sheet::Main, box.low), size)) {
-				if (!visit(chunk)) {
-					return false;
+		// its held chunks (world::heldChunksCovering): from the box's low corner taken the short way round from the
+		// sheet's zero, without a wrap. False as soon as `visit` is.
+		template <typename Visit> bool everyChunkIn(const nav::SheetBox& box, std::int64_t periodMm, const Visit& visit) {
+			const geometry::Vec2i64 low = geometry::relative(box.low, {0, 0}, periodMm);
+			const geometry::Vec2i64 high = low + box.size;
+			for (std::int64_t row = geometry::floorDiv(low.y, kChunkMm); row <= geometry::floorDiv(high.y, kChunkMm); ++row) {
+				for (std::int64_t column = geometry::floorDiv(low.x, kChunkMm); column <= geometry::floorDiv(high.x, kChunkMm); ++column) {
+					if (!visit(world::ChunkCoordinate{world::Sheet::Main, static_cast<std::int32_t>(column), static_cast<std::int32_t>(row)})) {
+						return false;
+					}
 				}
 			}
 			return true;
@@ -1048,7 +1049,7 @@ namespace ecs {
 		for (const world::ChunkAnchor& anchor : held) {
 			const auto				reach = static_cast<std::int64_t>(std::ceil(world::ChunkManager::anchorLoadRange(anchor.rangeMeters) * 1000.0F));
 			const geometry::Vec2i64 middle = nav::sheetMillimeters(anchor.position);
-			everyChunkIn(nav::SheetBox{middle - geometry::Vec2i64{reach, reach}, {2 * reach, 2 * reach}}, [this](world::ChunkCoordinate chunk) {
+			everyChunkIn(nav::SheetBox{middle - geometry::Vec2i64{reach, reach}, {2 * reach, 2 * reach}}, detailMesh.period(), [this](world::ChunkCoordinate chunk) {
 				anchorChunks.insert(chunk);
 				return true;
 			});
@@ -1132,7 +1133,7 @@ namespace ecs {
 	}
 
 	bool NavigationSystem::limitServable(const MeshLimit& limit) const {
-		return everyChunkIn(limit.query, [this, &limit](world::ChunkCoordinate coord) {
+		return everyChunkIn(limit.query, detailMesh.period(), [this, &limit](world::ChunkCoordinate coord) {
 			const world::Chunk* chunk = chunkManager->getChunk(coord);
 			return chunk != nullptr && chunk->isReady() && placementReady(coord) && (limit.mover == kInvalidEntity || anchorHolds(coord));
 		});
@@ -1140,7 +1141,7 @@ namespace ecs {
 
 	bool NavigationSystem::limitStranded(const MeshLimit& limit) const {
 		return limit.mover != kInvalidEntity &&
-			   !everyChunkIn(limit.query, [this](world::ChunkCoordinate coord) { return anchorHolds(coord); });
+			   !everyChunkIn(limit.query, detailMesh.period(), [this](world::ChunkCoordinate coord) { return anchorHolds(coord); });
 	}
 
 	bool NavigationSystem::groundComing(geometry::Vec2i64 pointMm) const {
@@ -1764,26 +1765,34 @@ namespace ecs {
 			// A body lower than a colonist's eye stays out of the occluder index: it blocks walking, never
 			// sight (sight-softening.md 2.2).
 			const assets::AssetDefinition* def = registry.getDefinition(keys[first].defName);
-			// The mesh holds each ring from its first vertex reduced; sight reads the body as one piece in its own
-			// millimetres, nav::sheetMillimeters', which run on past the seam meridian until sight takes the period.
+			// The mesh holds each ring from its first vertex reduced; sight reads the body as one piece near the entity in
+			// its own millimetres, nav::sheetMillimeters'. Deleted when sheetMillimeters reduces and sight lifts its reads.
 			body.clear();
 			inSight.clear();
-			inSight.reserve(end - first);
+			if (def == nullptr || !vision::reachesEyeHeight(*def)) {
+				first = end;
+				continue;
+			}
+			const std::int64_t		period = detailMesh.period();
+			inSight.reserve(period != 0 ? end - first : 0);
+			const geometry::Vec2i64 entity = nav::sheetMillimeters(keys[first].point);
 			for (std::size_t k = first; k < end; ++k) {
 				const gnav::NavInputPolygon& ring = detailMesh.ring(added[k]).polygon;
 				if (ring.provenanceId != nav::kProvenancePlaced || !ring.blocked) {
 					continue;
 				}
-				const geometry::Vec2i64 reference =
-					inSight.empty() ? geometry::relative(ring.ring.front(), {0, 0}, detailMesh.period()) : inSight.front().front();
+				if (period == 0) {
+					body.push_back({added[k], &ring.ring});
+					continue;
+				}
 				geometry::Ring& lifted = inSight.emplace_back();
 				lifted.reserve(ring.ring.size());
 				for (const geometry::Vec2i64& vertex : ring.ring) {
-					lifted.push_back(geometry::lift(vertex, lifted.empty() ? reference : lifted.front(), detailMesh.period()));
+					lifted.push_back(geometry::lift(vertex, entity, period));
 				}
 				body.push_back({added[k], &lifted});
 			}
-			if (!body.empty() && def != nullptr && vision::reachesEyeHeight(*def)) {
+			if (!body.empty()) {
 				placedOccluderIndex.addBody(body, keys[first].defName, arrived);
 			}
 			first = end;
@@ -1872,7 +1881,7 @@ namespace ecs {
 		const world::WorldPoint		 low	  = nav::sheetPoint(limit.centre.sheet(), limit.query.low);
 		const glm::vec2				 size	  = nav::offsetMeters(limit.query.size);
 		const geometry::Vec2i64		 centreMm = nav::sheetMillimeters(limit.centre);
-		everyChunkIn(limit.query, [&](world::ChunkCoordinate coord) {
+		everyChunkIn(limit.query, detailMesh.period(), [&](world::ChunkCoordinate coord) {
 			for (const assets::PlacedEntity* e : placement->getChunkIndex(coord)->queryBox(low, size)) {
 				const world::WorldPoint at = e->point;
 				ObstacleKey				key{at.chunk(), at, e->defName};
@@ -1920,7 +1929,7 @@ namespace ecs {
 		std::vector<world::ChunkCoordinate> waterChunks;
 		std::vector<std::size_t>			waterRings; // per chunk in waterChunks, how many rings
 		if (withGround) {
-			everyChunkIn(limit.query, [&](world::ChunkCoordinate coord) {
+			everyChunkIn(limit.query, detailMesh.period(), [&](world::ChunkCoordinate coord) {
 				if (water.contains(coord)) {
 					return true;
 				}
