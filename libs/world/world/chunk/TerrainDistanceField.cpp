@@ -275,9 +275,9 @@ namespace world {
 
 		class Rings {
 		  public:
-			Rings(const std::vector<TerrainRing>& rings, Vec2i64 chunkOrigin)
-				: pieceGrid(areaOrigin(chunkOrigin), areaCells(), areaCells()),
-				  vertexGrid(areaOrigin(chunkOrigin), areaCells(), areaCells()) {
+			explicit Rings(const std::vector<TerrainRing>& rings)
+				: pieceGrid(areaOrigin(), areaCells(), areaCells()),
+				  vertexGrid(areaOrigin(), areaCells(), areaCells()) {
 				std::vector<const TerrainRing*> kept;
 				Vec2i64							lo{INT64_MAX, INT64_MAX};
 				Vec2i64							hi{INT64_MIN, INT64_MIN};
@@ -300,7 +300,7 @@ namespace world {
 					return;
 				}
 				buildBands(lo.y, hi.y);
-				buildShoreline(kept, chunkOrigin);
+				buildShoreline(kept);
 			}
 
 			[[nodiscard]] bool empty() const { return info.empty(); }
@@ -411,7 +411,7 @@ namespace world {
 		  private:
 			// The area the texel queries fall in: the chunk square plus the gutter,
 			// less one cell so a point on the far edge still has one.
-			static Vec2i64 areaOrigin(Vec2i64 chunkOrigin) { return {chunkOrigin.x - kQueryPadMm, chunkOrigin.y - kQueryPadMm}; }
+			static Vec2i64 areaOrigin() { return {-kQueryPadMm, -kQueryPadMm}; }
 			static int32_t areaCells() { return static_cast<int32_t>((Field::kChunkMm + 2 * kQueryPadMm) / kCellMm) + 1; }
 
 			void buildBands(int64_t minY, int64_t maxY) {
@@ -493,9 +493,9 @@ namespace world {
 			// tests; the split parameter is the one rounding), keeping the pieces
 			// whose midpoint is not submerged. Only edges within reach of a stored
 			// texel are considered.
-			void buildShoreline(const std::vector<const TerrainRing*>& rings, Vec2i64 chunkOrigin) {
+			void buildShoreline(const std::vector<const TerrainRing*>& rings) {
 				const int64_t reach = kSdfNearMm + kCellMm;
-				const Vec2i64 areaLo{chunkOrigin.x - kQueryPadMm - reach, chunkOrigin.y - kQueryPadMm - reach};
+				const Vec2i64 areaLo{-kQueryPadMm - reach, -kQueryPadMm - reach};
 				const auto	  cells = static_cast<int32_t>((Field::kChunkMm + 2 * (kQueryPadMm + reach)) / kCellMm) + 1;
 				BucketGrid	  edgeGrid(areaLo, cells, cells);
 				for (uint32_t k = 0; k < edges.size(); ++k) {
@@ -504,10 +504,8 @@ namespace world {
 				}
 				edgeGrid.finish();
 
-				const DPoint queryLo{static_cast<double>(chunkOrigin.x - kQueryPadMm), static_cast<double>(chunkOrigin.y - kQueryPadMm)};
-				const DPoint queryHi{
-					static_cast<double>(chunkOrigin.x + Field::kChunkMm + kQueryPadMm), static_cast<double>(chunkOrigin.y + Field::kChunkMm + kQueryPadMm)
-				};
+				const DPoint queryLo{static_cast<double>(-kQueryPadMm), static_cast<double>(-kQueryPadMm)};
+				const DPoint queryHi{static_cast<double>(Field::kChunkMm + kQueryPadMm), static_cast<double>(Field::kChunkMm + kQueryPadMm)};
 				std::vector<uint8_t>  inside(info.size());
 				std::vector<uint32_t> candidates;
 				std::vector<double>	  splits;
@@ -687,10 +685,10 @@ namespace world {
 
 		class Thalwegs {
 		  public:
-			Thalwegs(const std::vector<ThalwegPath>& paths, Vec2i64 chunkOrigin)
+			explicit Thalwegs(const std::vector<ThalwegPath>& paths)
 				: paths(paths),
 				  grid(
-					  {chunkOrigin.x - kQueryPadMm, chunkOrigin.y - kQueryPadMm},
+					  {-kQueryPadMm, -kQueryPadMm},
 					  static_cast<int32_t>((Field::kChunkMm + 2 * kQueryPadMm) / kCellMm) + 1,
 					  static_cast<int32_t>((Field::kChunkMm + 2 * kQueryPadMm) / kCellMm) + 1
 				  ) {
@@ -838,12 +836,12 @@ namespace world {
 		// ============ The bake ============
 
 		// One row of terrainSdf texels on a lattice of spacing texelMm: lattice
-		// texels first .. first + out.size() - 1 of row `row` (both relative to the
-		// chunk origin, so -1 is the gutter); only the texels `needed` marks (all
+		// texels first .. first + out.size() - 1 of row `row` (both counted from the
+		// chunk's corner, so -1 is the gutter); only the texels `needed` marks (all
 		// when empty) are written.
-		void sdfRow(const Rings& rings, const Thalwegs& thalwegs, Vec2i64 origin, int64_t texelMm, int32_t first, int32_t row,
+		void sdfRow(const Rings& rings, const Thalwegs& thalwegs, int64_t texelMm, int32_t first, int32_t row,
 					std::span<const uint8_t> needed, std::span<HalfTexel> out, std::vector<Crossing>& crossings) {
-			const int64_t yMm = origin.y + static_cast<int64_t>(row) * texelMm + texelMm / 2;
+			const int64_t yMm = static_cast<int64_t>(row) * texelMm + texelMm / 2;
 			rings.crossingsAt(yMm, crossings);
 			RowContainment containment(rings, crossings);
 			uint32_t	   shoreHint   = UINT32_MAX;
@@ -852,7 +850,7 @@ namespace world {
 				if (!needed.empty() && needed[idx] == 0) {
 					continue;
 				}
-				const int64_t xMm = origin.x + (static_cast<int64_t>(first) + static_cast<int64_t>(idx)) * texelMm + texelMm / 2;
+				const int64_t xMm = (static_cast<int64_t>(first) + static_cast<int64_t>(idx)) * texelMm + texelMm / 2;
 				const Vec2i64 p{xMm, yMm};
 				containment.advanceTo(xMm);
 				const bool	  water	  = containment.water();
@@ -870,23 +868,23 @@ namespace world {
 		}
 
 		// Near tiles within kSdfNearM plus one texel of the shoreline, row-major.
-		std::vector<uint16_t> allocateNearTiles(const Rings& rings, Vec2i64 origin, uint16_t& count) {
+		std::vector<uint16_t> allocateNearTiles(const Rings& rings, uint16_t& count) {
 			std::vector<uint8_t> want(static_cast<size_t>(Field::kTilesPerSide) * Field::kTilesPerSide, 0);
 			const auto			 reach = static_cast<int64_t>(kNearTileReachMm) + 1;
 			for (const ShorePiece& s : rings.shoreline()) {
 				const DPoint  a	  = along(s.a, s.b, s.t0);
 				const DPoint  b	  = along(s.a, s.b, s.t1);
-				const int64_t tx0 = std::max<int64_t>(floorDiv(s.lo.x - reach - origin.x, Field::kNearTileMm), 0);
-				const int64_t ty0 = std::max<int64_t>(floorDiv(s.lo.y - reach - origin.y, Field::kNearTileMm), 0);
-				const int64_t tx1 = std::min<int64_t>(floorDiv(s.hi.x + reach - origin.x, Field::kNearTileMm), Field::kTilesPerSide - 1);
-				const int64_t ty1 = std::min<int64_t>(floorDiv(s.hi.y + reach - origin.y, Field::kNearTileMm), Field::kTilesPerSide - 1);
+				const int64_t tx0 = std::max<int64_t>(floorDiv(s.lo.x - reach, Field::kNearTileMm), 0);
+				const int64_t ty0 = std::max<int64_t>(floorDiv(s.lo.y - reach, Field::kNearTileMm), 0);
+				const int64_t tx1 = std::min<int64_t>(floorDiv(s.hi.x + reach, Field::kNearTileMm), Field::kTilesPerSide - 1);
+				const int64_t ty1 = std::min<int64_t>(floorDiv(s.hi.y + reach, Field::kNearTileMm), Field::kTilesPerSide - 1);
 				for (int64_t ty = ty0; ty <= ty1; ++ty) {
 					for (int64_t tx = tx0; tx <= tx1; ++tx) {
 						uint8_t& w = want[static_cast<size_t>(ty * Field::kTilesPerSide + tx)];
 						if (w != 0) {
 							continue;
 						}
-						const DPoint lo{static_cast<double>(origin.x + tx * Field::kNearTileMm), static_cast<double>(origin.y + ty * Field::kNearTileMm)};
+						const DPoint lo{static_cast<double>(tx * Field::kNearTileMm), static_cast<double>(ty * Field::kNearTileMm)};
 						const DPoint hi{lo.x + static_cast<double>(Field::kNearTileMm), lo.y + static_cast<double>(Field::kNearTileMm)};
 						w = segmentBoxDistanceMm(a, b, lo, hi) <= kNearTileReachMm ? 1 : 0;
 					}
@@ -937,7 +935,7 @@ namespace world {
 				if (rowTiles.empty()) {
 					continue;
 				}
-				sdfRow(rings, thalwegs, field.originMm, Field::kSdfNearTexelMm, -1, j, needed, rowBuffer, crossings);
+				sdfRow(rings, thalwegs, Field::kSdfNearTexelMm, -1, j, needed, rowBuffer, crossings);
 				for (const RowTarget& target : rowTiles) {
 					std::copy_n(
 						rowBuffer.begin() + target.tx * Field::kNearTileTexels,
@@ -960,20 +958,19 @@ namespace world {
 
 	} // namespace
 
-	TerrainDistanceField TerrainDistanceField::bake(const ChunkTerrainPolygons& polygons, ChunkCoordinate coord) {
+	TerrainDistanceField TerrainDistanceField::bake(const ChunkTerrainPolygons& polygons) {
 		TerrainDistanceField field;
-		field.originMm = {static_cast<int64_t>(coord.column()) * kChunkMm, static_cast<int64_t>(coord.row()) * kChunkMm};
-		field.version  = polygons.version;
+		field.version = polygons.version;
 		field.tileMap.assign(static_cast<size_t>(kTilesPerSide) * kTilesPerSide, kNoNearTile);
 		if (polygons.rings.empty() && polygons.thalwegs.empty()) {
 			return field;
 		}
 
-		const Rings	   rings(polygons.rings, field.originMm);
-		const Thalwegs thalwegs(polygons.thalwegs, field.originMm);
+		const Rings	   rings(polygons.rings);
+		const Thalwegs thalwegs(polygons.thalwegs);
 
 		uint16_t tileCount = 0;
-		field.tileMap	   = allocateNearTiles(rings, field.originMm, tileCount);
+		field.tileMap	   = allocateNearTiles(rings, tileCount);
 		bakeNear(field, rings, thalwegs, tileCount);
 
 		// Far level: every texel exact at its center; past kSdfNearM the value is
@@ -981,7 +978,7 @@ namespace world {
 		std::vector<Crossing> crossings;
 		field.farTexels.resize(static_cast<size_t>(kFarStride) * kFarStride);
 		for (int32_t j = -1; j <= kFarTexels; ++j) {
-			sdfRow(rings, thalwegs, field.originMm, kFarTexelMm, -1, j, {},
+			sdfRow(rings, thalwegs, kFarTexelMm, -1, j, {},
 				   std::span(field.farTexels).subspan(static_cast<size_t>(j + 1) * kFarStride, kFarStride), crossings);
 		}
 		clearIfUniform(field.farTexels, kLandSdfTexel);
@@ -996,8 +993,8 @@ namespace world {
 			uint32_t hint = UINT32_MAX;
 			for (int32_t i = -1; i <= kDetailTexels; ++i) {
 				const Vec2i64 p{
-					field.originMm.x + static_cast<int64_t>(i) * kDetailTexelMm + kDetailTexelMm / 2,
-					field.originMm.y + static_cast<int64_t>(j) * kDetailTexelMm + kDetailTexelMm / 2
+					static_cast<int64_t>(i) * kDetailTexelMm + kDetailTexelMm / 2,
+					static_cast<int64_t>(j) * kDetailTexelMm + kDetailTexelMm / 2
 				};
 				const size_t index = gutteredIndex(i, j, kDetailStride);
 				if (!field.shoreProfile.empty()) {

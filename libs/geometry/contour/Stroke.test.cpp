@@ -1,10 +1,12 @@
 #include "Stroke.h"
+#include "../core/ShiftGrid.h"
 #include "../polygon/Polygon.h"
 #include "CatmullRom.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <numbers>
 #include <span>
@@ -290,4 +292,23 @@ TEST(LocalRadiusOfCurvature, Values) {
 	EXPECT_NEAR(localRadiusOfCurvatureM({0.0, 0.0}, {1.0, 0.0}, {1.0, 1.0}), std::sqrt(0.5), 1e-12);
 	EXPECT_EQ(localRadiusOfCurvatureM({0.0, 0.0}, {1.0, 0.0}, {2.0, 0.0}), std::numeric_limits<double>::infinity());
 	EXPECT_EQ(localRadiusOfCurvatureM({0.0, 0.0}, {1.0, 0.0}, {0.5, 0.0}), 0.0);
+}
+
+// Two chunks' frames a chunk apart read one bank point. Each offset here aims the point at a
+// half-millimetre boundary from a centre on the shift grid, where a sum rounded at the frame's own
+// magnitude would land on either side of it in the two frames.
+TEST(StrokeBankPoint, SameMillimetreInFramesAWholeNumberOfMetresApart) {
+	constexpr double  kFrameShiftM = 512.0;
+	constexpr std::int64_t kFrameShiftMm = 512000;
+	for (int j = 0; j < 2000; ++j) {
+		const double center = onShiftGrid(0.25 + 0.000731 * static_cast<double>(j));
+		const double boundary = (std::floor(center * 1000.0) + 37.5) / 1000.0;
+		for (const Vec2d normal : {Vec2d{1.0, 0.0}, Vec2d{0.0, 1.0}}) {
+			const double  leftward = boundary - center;
+			const Vec2i64 east = strokeBankPoint({center, center}, normal, leftward);
+			const Vec2i64 west = strokeBankPoint({center + kFrameShiftM, center + kFrameShiftM}, normal, leftward);
+			ASSERT_EQ(west.x, east.x + kFrameShiftMm) << j;
+			ASSERT_EQ(west.y, east.y + kFrameShiftMm) << j;
+		}
+	}
 }

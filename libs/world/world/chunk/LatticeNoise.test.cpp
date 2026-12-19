@@ -71,9 +71,13 @@ namespace world {
 	}
 
 	TEST(LatticeNoise, ShoreNoiseIsTheLandingFormOnTheLandingSheet) {
-		const WorldGrid	   landing = WorldGrid::landingLaid();
-		const WorldGrid	   sheet = smallSheet();
-		const std::int64_t widthMm = sheet.widthNanometers() / nanometers::kPerMillimeter;
+		using terrain_detail::NoiseFrame;
+		const NoiseFrame	  landing{WorldGrid::landingLaid(), {Sheet::Main, 0, 0}};
+		const NoiseFrame	  landingEast{WorldGrid::landingLaid(), {Sheet::Main, 1, 0}};
+		const WorldGrid	  sheet = smallSheet();
+		const NoiseFrame	  home{sheet, {Sheet::Main, 0, 0}};
+		const NoiseFrame	  lapped{sheet, {Sheet::Main, static_cast<int32_t>(sheet.columnsAround()), 0}};
+		const std::int64_t chunkMm = static_cast<std::int64_t>(kChunkSize) * TerrainPolygonBuilder::kTileMm;
 		for (int i = 0; i < 20; ++i) {
 			const geometry::Vec2i64 at{i * 7919 - 50000, i * 104729 % 300000};
 			const float				expected = foundation::fractalNoise2(
@@ -85,10 +89,12 @@ namespace world {
 				TerrainPolygonBuilder::kNoiseGain
 			);
 			EXPECT_EQ(terrain_detail::worldNoise(landing, at, 6.0, kSeed, 4), std::clamp(expected, -1.0F, 1.0F));
+			// A chunk's frame reads the same place as chunk (0, 0)'s a chunk further on, and once round the sheet.
 			EXPECT_EQ(
-				terrain_detail::worldNoise(sheet, at, 6.0, kSeed, 4),
-				terrain_detail::worldNoise(sheet, {at.x + widthMm, at.y}, 6.0, kSeed, 4)
+				terrain_detail::worldNoise(landingEast, at, 6.0, kSeed, 4),
+				terrain_detail::worldNoise(landing, {at.x + chunkMm, at.y}, 6.0, kSeed, 4)
 			);
+			EXPECT_EQ(terrain_detail::worldNoise(home, at, 6.0, kSeed, 4), terrain_detail::worldNoise(lapped, at, 6.0, kSeed, 4));
 		}
 	}
 

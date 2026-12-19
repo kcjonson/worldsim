@@ -91,11 +91,8 @@ namespace {
 			return tiles[static_cast<size_t>(ey) * static_cast<size_t>(kExtendedSize) + static_cast<size_t>(ex)];
 		};
 		// Channel-free, so only the extended tiles are ever asked.
-		const TerrainPolygonBuilder::BiomeWaterFn waterFn = [&fn, coord](int64_t tx, int64_t ty) {
-			return world::isBiomeWater(fn(
-				static_cast<int32_t>(tx - static_cast<int64_t>(coord.column()) * world::kChunkSize + world::kApronTiles),
-				static_cast<int32_t>(ty - static_cast<int64_t>(coord.row()) * world::kChunkSize + world::kApronTiles)
-			));
+		const TerrainPolygonBuilder::BiomeWaterFn waterFn = [&fn](int64_t tx, int64_t ty) {
+			return world::isBiomeWater(fn(static_cast<int32_t>(tx + world::kApronTiles), static_cast<int32_t>(ty + world::kApronTiles)));
 		};
 		ChunkTerrainPolygons polys;
 		for (auto _ : state) {
@@ -115,12 +112,16 @@ namespace {
 			return extended.at(ex, ey);
 		};
 		const world::ChunkSampleResult& sample = chunk->biomeData();
-		const TerrainPolygonBuilder::BiomeWaterFn waterFn = [&neighborhood](int64_t tx, int64_t ty) {
-			return neighborhood.isBiomeWaterAt(tx, ty);
+		const int64_t cornerX = static_cast<int64_t>(coord.column()) * world::kChunkSize;
+		const int64_t cornerY = static_cast<int64_t>(coord.row()) * world::kChunkSize;
+		const TerrainPolygonBuilder::BiomeWaterFn waterFn = [&neighborhood, cornerX, cornerY](int64_t tx, int64_t ty) {
+			return neighborhood.isBiomeWaterAt(cornerX + tx, cornerY + ty);
 		};
+		const auto rivers = sample.riverSegmentsIn(coord);
+		const auto ponds = sample.pondBlobsIn(coord);
 		ChunkTerrainPolygons polys;
 		for (auto _ : state) {
-			polys = TerrainPolygonBuilder::build(coord, worldSeed, fn, waterFn, sample.riverSegments, sample.pondBlobs);
+			polys = TerrainPolygonBuilder::build(coord, worldSeed, fn, waterFn, rivers, ponds);
 			benchmark::DoNotOptimize(polys);
 		}
 		reportCounts(state, polys);
