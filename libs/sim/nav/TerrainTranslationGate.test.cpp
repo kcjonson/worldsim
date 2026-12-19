@@ -139,9 +139,17 @@ namespace nav {
 		}
 		{
 			const world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
+			// Either side of the seam, and the column at half the width: the first the grid numbers past W/2 - 1, whose
+			// pond lies past the half-width line and so is held, and read by movers, at sheet millimetres taken the
+			// short way round, west of the sheet's zero.
 			for (const world::ChunkCoordinate chunk :
-				 {world::ChunkCoordinate{world::Sheet::Main, world::test::kSmallSheetColumns - 1, 3}, world::ChunkCoordinate{world::Sheet::Main, 0, -2}}) {
+				 {world::ChunkCoordinate{world::Sheet::Main, world::test::kSmallSheetColumns - 1, 3}, world::ChunkCoordinate{world::Sheet::Main, 0, -2},
+				  world::ChunkCoordinate{world::Sheet::Main, world::test::kSmallSheetColumns / 2, 1}}) {
 				const std::string label = "wrapping (" + std::to_string(chunk.column()) + ", " + std::to_string(chunk.row()) + ")";
+				if (chunk.column() == world::test::kSmallSheetColumns / 2) {
+					const world::ChunkCoordinate held = world::heldChunkOf(world::WorldPoint(chunk, glm::dvec2(kPondEastM, kPondNorthM)));
+					EXPECT_EQ(held.column(), -world::test::kSmallSheetColumns / 2) << label << ": held west of the sheet's zero";
+				}
 				Tally			  tally;
 				expectReadersAgree(chunk, label, tally);
 				EXPECT_GT(tally.water, 5000U) << label << ": the pond is there";

@@ -98,6 +98,7 @@ namespace ecs {
 		// edge, the build across its south edge.
 		constexpr glm::vec2 kHarvesterAt{-9.0F, 6.0F};
 		constexpr glm::vec2 kBoulder{-3.0F, 6.0F};
+		constexpr float		kBoulderHalfExtent = 1.0F;
 		constexpr glm::vec2 kTree{3.0F, 6.0F};
 		constexpr glm::vec2 kBuilderAt{2.0F, -14.0F};
 		constexpr glm::vec2 kWallSouth{8.0F, -18.0F};
@@ -386,7 +387,7 @@ namespace ecs {
 				assets::AssetDefinition boulder;
 				boulder.defName = kBoulderDefName;
 				boulder.label = "Boulder";
-				boulder.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {1.0F, 1.0F}});
+				boulder.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {kBoulderHalfExtent, kBoulderHalfExtent}});
 				registry.registerTestDefinition(std::move(boulder));
 
 				assets::AssetDefinition wood;
@@ -428,7 +429,8 @@ namespace ecs {
 		// harvested it; the builder built the door from its blueprint; the record holds ground.
 		EXPECT_TRUE(base.treeSeen) << "the harvester never saw the tree";
 		EXPECT_TRUE(base.harvested) << "the tree was never harvested";
-		EXPECT_GT(base.closestToBoulder, 1.0) << "the harvester walked through the boulder";
+		// No nearer than his radius from the boulder's side: the nearest his centre comes to the boulder's.
+		EXPECT_GE(base.closestToBoulder, kBoulderHalfExtent + AgentRadius{}.radiusMeters) << "the harvester walked into the boulder";
 		EXPECT_TRUE(base.built) << "the door was never built";
 		EXPECT_GT(base.record.size(), 300U) << "nothing committed to the record";
 
