@@ -30,6 +30,7 @@
 
 #include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkManager.h>
+#include <world/coordinates/WorldGrid.h>
 
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
@@ -48,6 +49,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <queue>
 #include <stop_token>
 #include <thread>
@@ -1025,15 +1027,19 @@ namespace ecs {
 	}
 
 	namespace {
-		// Calls `visit` for each chunk the box meets, edges included, row by row, numbered as the chunk manager numbers
-		// its held chunks (world::heldChunksCovering): from the box's low corner taken the short way round from the
-		// sheet's zero, without a wrap. False as soon as `visit` is.
-		template <typename Visit> bool everyChunkIn(const nav::SheetBox& box, std::int64_t periodMm, const Visit& visit) {
-			const geometry::Vec2i64 low = geometry::relative(box.low, {0, 0}, periodMm);
-			const geometry::Vec2i64 high = low + box.size;
-			for (std::int64_t row = geometry::floorDiv(low.y, kChunkMm); row <= geometry::floorDiv(high.y, kChunkMm); ++row) {
-				for (std::int64_t column = geometry::floorDiv(low.x, kChunkMm); column <= geometry::floorDiv(high.x, kChunkMm); ++column) {
-					if (!visit(world::ChunkCoordinate{world::Sheet::Main, static_cast<std::int32_t>(column), static_cast<std::int32_t>(row)})) {
+		// Calls `visit` for each chunk the box meets, edges included, row by row, as the grid numbers them
+		// (WorldGrid::neighbor from the low corner's chunk): the column wrapped, as the chunk manager holds them. False as
+		// soon as `visit` is.
+		template <typename Visit> bool everyChunkIn(const nav::SheetBox& box, const Visit& visit) {
+			const world::WorldGrid&		 grid = world::WorldGrid::active();
+			const world::ChunkCoordinate first = nav::sheetPoint(world::Sheet::Main, box.low).chunk();
+			const std::int64_t			 lastColumn = geometry::floorDiv(box.low.x - geometry::floorDiv(box.low.x, kChunkMm) * kChunkMm + box.size.x, kChunkMm);
+			const std::int64_t			 lastRow = geometry::floorDiv(box.low.y - geometry::floorDiv(box.low.y, kChunkMm) * kChunkMm + box.size.y, kChunkMm);
+			for (std::int64_t row = 0; row <= lastRow; ++row) {
+				for (std::int64_t column = 0; column <= lastColumn; ++column) {
+					const std::optional<world::ChunkCoordinate> chunk =
+						grid.neighbor(first, static_cast<std::int32_t>(column), static_cast<std::int32_t>(row));
+					if (chunk.has_value() && !visit(*chunk)) {
 						return false;
 					}
 				}
@@ -1049,7 +1055,7 @@ namespace ecs {
 		for (const world::ChunkAnchor& anchor : held) {
 			const auto				reach = static_cast<std::int64_t>(std::ceil(world::ChunkManager::anchorLoadRange(anchor.rangeMeters) * 1000.0F));
 			const geometry::Vec2i64 middle = nav::sheetMillimeters(anchor.position);
-			everyChunkIn(nav::SheetBox{middle - geometry::Vec2i64{reach, reach}, {2 * reach, 2 * reach}}, detailMesh.period(), [this](world::ChunkCoordinate chunk) {
+			everyChunkIn(nav::SheetBox{middle - geometry::Vec2i64{reach, reach}, {2 * reach, 2 * reach}}, [this](world::ChunkCoordinate chunk) {
 				anchorChunks.insert(chunk);
 				return true;
 			});
@@ -1133,7 +1139,7 @@ namespace ecs {
 	}
 
 	bool NavigationSystem::limitServable(const MeshLimit& limit) const {
-		return everyChunkIn(limit.query, detailMesh.period(), [this, &limit](world::ChunkCoordinate coord) {
+		return everyChunkIn(limit.query, [this, &limit](world::ChunkCoordinate coord) {
 			const world::Chunk* chunk = chunkManager->getChunk(coord);
 			return chunk != nullptr && chunk->isReady() && placementReady(coord) && (limit.mover == kInvalidEntity || anchorHolds(coord));
 		});
@@ -1141,7 +1147,7 @@ namespace ecs {
 
 	bool NavigationSystem::limitStranded(const MeshLimit& limit) const {
 		return limit.mover != kInvalidEntity &&
-			   !everyChunkIn(limit.query, detailMesh.period(), [this](world::ChunkCoordinate coord) { return anchorHolds(coord); });
+			   !everyChunkIn(limit.query, [this](world::ChunkCoordinate coord) { return anchorHolds(coord); });
 	}
 
 	bool NavigationSystem::groundComing(geometry::Vec2i64 pointMm) const {
@@ -1881,7 +1887,7 @@ namespace ecs {
 		const world::WorldPoint		 low	  = nav::sheetPoint(limit.centre.sheet(), limit.query.low);
 		const glm::vec2				 size	  = nav::offsetMeters(limit.query.size);
 		const geometry::Vec2i64		 centreMm = nav::sheetMillimeters(limit.centre);
-		everyChunkIn(limit.query, detailMesh.period(), [&](world::ChunkCoordinate coord) {
+		everyChunkIn(limit.query, [&](world::ChunkCoordinate coord) {
 			for (const assets::PlacedEntity* e : placement->getChunkIndex(coord)->queryBox(low, size)) {
 				const world::WorldPoint at = e->point;
 				ObstacleKey				key{at.chunk(), at, e->defName};
@@ -1929,7 +1935,7 @@ namespace ecs {
 		std::vector<world::ChunkCoordinate> waterChunks;
 		std::vector<std::size_t>			waterRings; // per chunk in waterChunks, how many rings
 		if (withGround) {
-			everyChunkIn(limit.query, detailMesh.period(), [&](world::ChunkCoordinate coord) {
+			everyChunkIn(limit.query, [&](world::ChunkCoordinate coord) {
 				if (water.contains(coord)) {
 					return true;
 				}
