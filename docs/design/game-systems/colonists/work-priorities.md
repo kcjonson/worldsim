@@ -74,7 +74,7 @@ Crafting
     (each: its crafts)
 Construction
   Build
-    Foundations, Walls, Furniture install
+    Clear site, Foundations, Walls, Furniture install
   Deconstruct
   Repair
 Gathering
