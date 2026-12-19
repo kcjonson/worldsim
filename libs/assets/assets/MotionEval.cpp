@@ -1,5 +1,6 @@
 #include "assets/MotionEval.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace assets {
@@ -19,35 +20,35 @@ namespace assets {
 				}
 				return 4.0F * t - 4.0F;
 			}
-			return std::sin(kTwoPi * t);
+			const float sine = std::sin(kTwoPi * t);
+			return wave == MotionWave::HalfSine ? std::max(sine, 0.0F) : sine;
+		}
+
+		PartTransform driverTransform(const MotionDriver& driver, float value) {
+			switch (driver.channel) {
+				case MotionChannel::Rotation: {
+					const float c = std::cos(value);
+					const float s = std::sin(value);
+					return PartTransform::linearAbout(glm::mat2(c, s, -s, c), driver.pivot);
+				}
+				case MotionChannel::PosX:
+					return {.translate = {value, 0.0F}};
+				case MotionChannel::PosY:
+					return {.translate = {0.0F, value}};
+				case MotionChannel::ScaleX:
+					return PartTransform::linearAbout(glm::mat2(1.0F + value, 0.0F, 0.0F, 1.0F), driver.pivot);
+				case MotionChannel::ScaleY:
+					return PartTransform::linearAbout(glm::mat2(1.0F, 0.0F, 0.0F, 1.0F + value), driver.pivot);
+			}
+			return {};
 		}
 	} // namespace
 
 	void evaluateClip(const MotionClip& clip, float phase, std::unordered_map<std::string, PartTransform>& out) {
-		for (const MotionDriver& drv : clip.drivers) {
-			const float value = drv.amp * waveValue(drv.wave, drv.freq * phase + drv.phaseOffset);
-
-			PartTransform& pt = out[drv.part];
-			if (drv.hasPivot) {
-				pt.pivot = drv.pivot; // all of a part's drivers share its joint node
-			}
-			switch (drv.channel) {
-				case MotionChannel::Rotation:
-					pt.rotation += value;
-					break;
-				case MotionChannel::PosX:
-					pt.translate.x += value;
-					break;
-				case MotionChannel::PosY:
-					pt.translate.y += value;
-					break;
-				case MotionChannel::ScaleX:
-					pt.scale.x += value;
-					break;
-				case MotionChannel::ScaleY:
-					pt.scale.y += value;
-					break;
-			}
+		for (const MotionDriver& driver : clip.drivers) {
+			const float value = driver.offset + driver.amp * waveValue(driver.wave, driver.freq * phase + driver.phaseOffset);
+			PartTransform& part = out[driver.part];
+			part = part.then(driverTransform(driver, value));
 		}
 	}
 

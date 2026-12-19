@@ -571,7 +571,12 @@ namespace assets {
 			return MotionChannel::Rotation;
 		}
 
-		MotionWave parseMotionWave(const std::string& s) { return (s == "triangle") ? MotionWave::Triangle : MotionWave::Sine; }
+		MotionWave parseMotionWave(const std::string& s) {
+			if (s == "triangle") {
+				return MotionWave::Triangle;
+			}
+			return s == "halfsine" ? MotionWave::HalfSine : MotionWave::Sine;
+		}
 
 		// Parse a <Motion>/<clip>/<drive> file into unresolved drivers (pivots not yet bound).
 		bool parseMotionXml(const std::string& path, MotionDef& out) {
@@ -590,12 +595,15 @@ namespace assets {
 				MotionClip clip;
 				clip.name	= clipNode.attribute("name").as_string();
 				clip.stride = clipNode.attribute("stride").as_float(1.0F);
+				clip.period = clipNode.attribute("period").as_float(0.0F);
 				for (pugi::xml_node drvNode : clipNode.children("drive")) {
 					MotionDriver d;
 					d.part		  = drvNode.attribute("part").as_string();
+					d.pivotPart	  = drvNode.attribute("pivotPart").as_string();
 					d.node		  = drvNode.attribute("node").as_int(0);
 					d.channel	  = parseMotionChannel(drvNode.attribute("channel").as_string("rotation"));
 					d.wave		  = parseMotionWave(drvNode.attribute("fn").as_string("sine"));
+					d.offset	  = drvNode.attribute("offset").as_float(0.0F);
 					d.amp		  = drvNode.attribute("amp").as_float(0.0F);
 					d.freq		  = drvNode.attribute("freq").as_float(1.0F);
 					d.phaseOffset = drvNode.attribute("phase").as_float(0.0F);
@@ -2658,45 +2666,64 @@ namespace assets {
 						return found->second;
 					};
 
+					// A drive of part="*" is one drive of every part of the drawing, in the drawing's order.
+					std::vector<std::string> everyPart;
+					for (const cedar::LoadedSVGShape& shape : shapes) {
+						if (!shape.id.empty() && std::ranges::find(everyPart, shape.id) == everyPart.end()) {
+							everyPart.push_back(shape.id);
+						}
+					}
+
 					int count = 0;
 					for (auto& clip : parsed.clips) {
-						for (auto& drv : clip.drivers) {
-							const auto& nodes = nodesFor(drv.part);
-							if (drv.node >= 0 && static_cast<size_t>(drv.node) < nodes.size()) {
-								drv.pivot	 = frame.toPivotMeters(nodes[static_cast<size_t>(drv.node)]);
-								drv.hasPivot = true;
-							} else {
-								LOG_WARNING(
+						std::vector<MotionDriver> drivers;
+						for (const MotionDriver& written : clip.drivers) {
+							const std::vector<std::string> targets = written.part == "*" ? everyPart : std::vector<std::string>{written.part};
+							for (const std::string& target : targets) {
+								MotionDriver drv = written;
+								drv.part = target;
+								const std::string& pivotPart = drv.pivotPart.empty() ? drv.part : drv.pivotPart;
+								const auto&		   nodes = nodesFor(pivotPart);
+								if (drv.node >= 0 && static_cast<size_t>(drv.node) < nodes.size()) {
+									drv.pivot = frame.toPivotMeters(nodes[static_cast<size_t>(drv.node)]);
+								} else if (drv.channel != MotionChannel::PosX && drv.channel != MotionChannel::PosY) {
+									LOG_WARNING(
+										Engine,
+										"[Motion] %s: part '%s' node %d out of range (%zu nodes)",
+										defName.c_str(),
+										pivotPart.c_str(),
+										drv.node,
+										nodes.size()
+									);
+								}
+								// Bring values into runtime units: rotation -> radians, pos -> meters.
+								constexpr float kDegToRad = 3.14159265358979323846F / 180.0F;
+								if (drv.channel == MotionChannel::Rotation) {
+									drv.offset *= kDegToRad;
+									drv.amp *= kDegToRad;
+								} else if (drv.channel == MotionChannel::PosX || drv.channel == MotionChannel::PosY) {
+									drv.offset *= sf;
+									drv.amp *= sf;
+								}
+								++count;
+								LOG_DEBUG(
 									Engine,
-									"[Motion] %s: part '%s' node %d out of range (%zu nodes)",
+									"[Motion] %s '%s' part=%s node=%d pivot=(%.4f,%.4f) offset=%.4f amp=%.4f freq=%.2f phase=%.2f",
 									defName.c_str(),
+									clip.name.c_str(),
 									drv.part.c_str(),
 									drv.node,
-									nodes.size()
+									drv.pivot.x,
+									drv.pivot.y,
+									drv.offset,
+									drv.amp,
+									drv.freq,
+									drv.phaseOffset
 								);
+								drivers.push_back(std::move(drv));
 							}
-							// Bring amplitudes into runtime units: rotation -> radians, pos -> meters.
-							constexpr float kDegToRad = 3.14159265358979323846F / 180.0F;
-							if (drv.channel == MotionChannel::Rotation) {
-								drv.amp *= kDegToRad;
-							} else if (drv.channel == MotionChannel::PosX || drv.channel == MotionChannel::PosY) {
-								drv.amp *= sf;
-							}
-							++count;
-							LOG_DEBUG(
-								Engine,
-								"[Motion] %s '%s' part=%s node=%d pivot=(%.4f,%.4f) amp=%.4f freq=%.2f phase=%.2f",
-								defName.c_str(),
-								clip.name.c_str(),
-								drv.part.c_str(),
-								drv.node,
-								drv.pivot.x,
-								drv.pivot.y,
-								drv.amp,
-								drv.freq,
-								drv.phaseOffset
-							);
 						}
+						clip.drivers = std::move(drivers);
 					}
 					resolved = std::move(parsed);
 					LOG_INFO(Engine, "[Motion] %s resolved %d driver(s), scaleFactor=%.5f", defName.c_str(), count, sf);
