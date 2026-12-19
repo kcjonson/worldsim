@@ -124,6 +124,16 @@ TEST_F(SmallSheetTest, HeldChunksCoveringStepOnFromTheLowCornerWithoutAWrap) {
 	};
 	EXPECT_EQ(heldChunksCovering(at(-1.0, -1.0), glm::dvec2(513.0, 1.0)), expected);
 	EXPECT_TRUE(heldChunksCovering(at(0.0, 0.0), glm::dvec2(-1.0, 4.0)).empty());
+
+	// Eastward across the half-width line the columns run on past W/2-1, as the chunk manager's spans do, where
+	// heldChunkOf of a point there counts from -W/2.
+	const double					   halfWidth = kSmallWidthMeters / 2.0;
+	const std::vector<ChunkCoordinate> across{
+		{Sheet::Main, test::kSmallSheetColumns / 2 - 1, 0},
+		{Sheet::Main, test::kSmallSheetColumns / 2, 0},
+	};
+	EXPECT_EQ(heldChunksCovering(at(halfWidth - 1.0, 1.0), glm::dvec2(2.0, 1.0)), across);
+	EXPECT_EQ(heldChunkOf(at(halfWidth + 1.0, 1.0)).column(), -test::kSmallSheetColumns / 2);
 }
 
 TEST(WorldGridLandingLaidTest, ChebyshevDistanceDoesNotWrap) {

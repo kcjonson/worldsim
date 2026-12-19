@@ -87,10 +87,15 @@ class TerrainPolygonBuilder {
 		const WorldGrid& sheet = WorldGrid::landingLaid()
 	);
 
+	/// The chunk's south-west corner in the millimetres build() computes in:
+	/// generation's numbering on the landing-laid sheet, chunk (0,0)'s corner at
+	/// zero, which step 17 replaces (world-coordinates.md section 13). Exact.
+	[[nodiscard]] static geometry::Vec2i64 buildCornerMillimeters(ChunkCoordinate coord);
+
 	/// A built set as its chunk holds it: every position moved by whole chunks from
-	/// landing millimetres into the chunk's frame, an exact integer shift that
-	/// changes nothing build() computed (world-coordinates.md section 13, steps 12
-	/// and 14).
+	/// build()'s millimetres (buildCornerMillimeters) into the chunk's frame, an
+	/// exact integer shift that changes nothing build() computed
+	/// (world-coordinates.md section 13, steps 12 and 14).
 	[[nodiscard]] static ChunkTerrainPolygons inChunkFrame(ChunkTerrainPolygons built, ChunkCoordinate coord);
 
 	// ============ Recipe parameters (spec section 4) ============

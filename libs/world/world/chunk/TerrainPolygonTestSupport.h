@@ -226,11 +226,11 @@ inline bool navWater(const std::vector<TerrainRing>& rings, Vec2i64 p, bool& onB
 	return solid || (parity % 2) == 1;
 }
 
-// A chunk's stored set (its own frame) back in the landing millimetres TerrainPolygonBuilder::build
+// A chunk's stored set (its own frame) back in the millimetres TerrainPolygonBuilder::build
 // hands out: the inverse of TerrainPolygonBuilder::inChunkFrame, so a test reads a chunk's set beside
 // a built one or its neighbour's in one frame. It also lays a built set at another chunk.
 inline ChunkTerrainPolygons inLandingFrame(ChunkTerrainPolygons polys, ChunkCoordinate coord) {
-	const Vec2i64 corner = playFrameCornerMillimeters(coord);
+	const Vec2i64 corner = TerrainPolygonBuilder::buildCornerMillimeters(coord);
 	for (std::vector<TerrainRing>* rings : {&polys.rings, &polys.navRings}) {
 		for (TerrainRing& terrain : *rings) {
 			for (Vec2i64& vertex : terrain.ring) {

@@ -455,7 +455,7 @@ namespace world::terrain_detail {
 	Region regionOf(ChunkCoordinate coord, int32_t apronTiles) {
 		constexpr int64_t kChunkMm = static_cast<int64_t>(kChunkSize) * Builder::kTileMm;
 		const int64_t	  apronMm  = static_cast<int64_t>(apronTiles) * Builder::kTileMm;
-		const Vec2i64	  chunkMin = playFrameCornerMillimeters(coord);
+		const Vec2i64	  chunkMin = Builder::buildCornerMillimeters(coord);
 		const Vec2i64	  chunkMax{chunkMin.x + kChunkMm, chunkMin.y + kChunkMm};
 		return {
 			chunkMin,
@@ -743,9 +743,14 @@ namespace world {
 		return out;
 	}
 
+	geometry::Vec2i64 TerrainPolygonBuilder::buildCornerMillimeters(ChunkCoordinate coord) {
+		constexpr int64_t kChunkMm = static_cast<int64_t>(kChunkSize) * kTileMm;
+		return {static_cast<int64_t>(coord.column()) * kChunkMm, static_cast<int64_t>(coord.row()) * kChunkMm};
+	}
+
 	ChunkTerrainPolygons TerrainPolygonBuilder::inChunkFrame(ChunkTerrainPolygons built, ChunkCoordinate coord) {
 		using geometry::Vec2i64;
-		const Vec2i64 origin = playFrameCornerMillimeters(coord);
+		const Vec2i64 origin = buildCornerMillimeters(coord);
 		for (std::vector<TerrainRing>* rings : {&built.rings, &built.navRings}) {
 			for (TerrainRing& terrain : *rings) {
 				for (Vec2i64& vertex : terrain.ring) {

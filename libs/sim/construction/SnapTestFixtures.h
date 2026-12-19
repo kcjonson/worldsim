@@ -87,7 +87,7 @@ namespace construction::snap_test {
 		return geometry::dequantize(point);
 	}
 
-	/// The frame at the landing's chunk, whose metres are the play frame's: the tests' float points read as both.
+	/// The frame at the landing's chunk: the tests' float points are its metres.
 	inline const world::Frame& landingFrame() {
 		static const world::Frame frame = world::Frame::at(world::WorldPoint{});
 		return frame;

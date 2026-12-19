@@ -262,25 +262,25 @@ TEST(ConstructionWorldTests, FloorSpeedModifierIsTheTopmostBuiltFloors) {
 	const CommitResult second = world.commitFoundation(points(box(4000, 0, 8000, 4000)), "Plain");
 	ASSERT_TRUE(first.ok());
 	ASSERT_TRUE(second.ok());
-	EXPECT_EQ(world.floorSpeedModifierAt(ecs::playFramePoint(glm::vec2{2.0F, 2.0F})), std::nullopt) << "a blueprint is not floor";
+	EXPECT_EQ(world.floorSpeedModifierAt((world::WorldPoint{} + glm::vec2{2.0F, 2.0F})), std::nullopt) << "a blueprint is not floor";
 
 	ASSERT_TRUE(world.setState(first.id, FoundationState::Built));
-	EXPECT_EQ(world.floorSpeedModifierAt(ecs::playFramePoint(glm::vec2{2.0F, 2.0F})), wood->speedModifier);
-	EXPECT_EQ(world.floorSpeedModifierAt(ecs::playFramePoint(glm::vec2{0.0F, 2.0F})), wood->speedModifier) << "on the outline";
-	EXPECT_EQ(world.floorSpeedModifierAt(ecs::playFramePoint(glm::vec2{9.0F, 9.0F})), std::nullopt) << "off every floor";
+	EXPECT_EQ(world.floorSpeedModifierAt((world::WorldPoint{} + glm::vec2{2.0F, 2.0F})), wood->speedModifier);
+	EXPECT_EQ(world.floorSpeedModifierAt((world::WorldPoint{} + glm::vec2{0.0F, 2.0F})), wood->speedModifier) << "on the outline";
+	EXPECT_EQ(world.floorSpeedModifierAt((world::WorldPoint{} + glm::vec2{9.0F, 9.0F})), std::nullopt) << "off every floor";
 	EXPECT_EQ(world.foundationAt(at({4000, 2000})), second.id);
-	EXPECT_EQ(world.floorSpeedModifierAt(ecs::playFramePoint(glm::vec2{4.0F, 2.0F})), wood->speedModifier) << "a higher blueprint on the edge is not floor";
+	EXPECT_EQ(world.floorSpeedModifierAt((world::WorldPoint{} + glm::vec2{4.0F, 2.0F})), wood->speedModifier) << "a higher blueprint on the edge is not floor";
 
 	// Built on both sides of a shared edge, the higher id answers, whichever material that is.
 	ASSERT_TRUE(world.setState(second.id, FoundationState::Built));
-	EXPECT_EQ(world.floorSpeedModifierAt(ecs::playFramePoint(glm::vec2{4.0F, 2.0F})), 1.0F) << "the higher id is Plain, a floor that leaves the pace alone";
+	EXPECT_EQ(world.floorSpeedModifierAt((world::WorldPoint{} + glm::vec2{4.0F, 2.0F})), 1.0F) << "the higher id is Plain, a floor that leaves the pace alone";
 	const CommitResult third = world.commitFoundation(points(box(8000, 0, 12000, 4000)), "Wood");
 	ASSERT_TRUE(third.ok());
 	ASSERT_TRUE(world.setState(third.id, FoundationState::Built));
-	EXPECT_EQ(world.floorSpeedModifierAt(ecs::playFramePoint(glm::vec2{8.0F, 2.0F})), wood->speedModifier) << "the higher id is Wood";
+	EXPECT_EQ(world.floorSpeedModifierAt((world::WorldPoint{} + glm::vec2{8.0F, 2.0F})), wood->speedModifier) << "the higher id is Wood";
 
 	ASSERT_TRUE(world.removeFoundation(first.id));
-	EXPECT_EQ(world.floorSpeedModifierAt(ecs::playFramePoint(glm::vec2{2.0F, 2.0F})), std::nullopt) << "a removed floor";
+	EXPECT_EQ(world.floorSpeedModifierAt((world::WorldPoint{} + glm::vec2{2.0F, 2.0F})), std::nullopt) << "a removed floor";
 	registry.clear();
 }
 

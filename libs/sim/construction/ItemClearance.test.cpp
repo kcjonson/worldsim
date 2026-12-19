@@ -95,7 +95,7 @@ namespace {
 
 		ecs::EntityID install(const char* defName, glm::vec2 at, float turnRadians = 0.0F) {
 			const ecs::EntityID entity = world.createEntity();
-			ecs::setPosition(world, entity, ecs::playFramePoint(at));
+			ecs::setPosition(world, entity, world::WorldPoint{} + at);
 			world.addComponent<ecs::Rotation>(entity, ecs::Rotation{turnRadians});
 			world.addComponent<ecs::Appearance>(entity, ecs::Appearance{defName});
 			refresh();
@@ -226,7 +226,7 @@ TEST_F(ItemClearanceTest, ClearancesMayOverlap) {
 // is not tested against its own target.
 TEST_F(ItemClearanceTest, APendingTargetRefusesLikeAnInstalledItem) {
 	const ecs::EntityID crate = world.createEntity();
-	ecs::setPosition(world, crate, ecs::playFramePoint(glm::vec2{2.0F, 2.0F}));
+	ecs::setPosition(world, crate, world::WorldPoint{} + glm::vec2{2.0F, 2.0F});
 	world.addComponent<ecs::Appearance>(crate, ecs::Appearance{kBox});
 	world.addComponent<ecs::Packaged>(crate, ecs::Packaged{});
 	refresh();
@@ -243,7 +243,7 @@ TEST_F(ItemClearanceTest, APendingTargetRefusesLikeAnInstalledItem) {
 TEST_F(ItemClearanceTest, AWallIsTestedByItsBandBothWays) {
 	install(kBench, {10.0F, 10.0F});
 	// The clearance's front edge is at y = 10.85; a centreline 0.05 m past it puts the band 0.05 m into it.
-	const auto drawn = [&](glm::vec2 start, glm::vec2 end) { return wallMeetsItems(items, drawnWallOutline(walls, construction::test::playFrame(), chainOf({start, end}), 100)); };
+	const auto drawn = [&](glm::vec2 start, glm::vec2 end) { return wallMeetsItems(items, drawnWallOutline(walls, construction::test::landingFrame(), chainOf({start, end}), 100)); };
 	EXPECT_TRUE(drawn({5.0F, 10.9F}, {15.0F, 10.9F}));
 	EXPECT_FALSE(drawn({5.0F, 10.95F}, {15.0F, 10.95F})) << "its face on the clearance's edge";
 	EXPECT_TRUE(drawn({10.0F, 5.0F}, {10.0F, 15.0F})) << "through the body";
@@ -285,8 +285,8 @@ TEST_F(ItemClearanceTest, AWallsOuterCornerIsWall) {
 	// The outer corner square runs from (10, -0.1) to (10.1, 0); a box with its corner 5 cm into it.
 	const glm::vec2 inCorner{10.35F - 0.05F, -0.35F + 0.05F};
 	const ecs::EntityID cornerBox = install(kBox, inCorner);
-	EXPECT_TRUE(wallMeetsItems(items, drawnWallOutline(walls, construction::test::playFrame(), chainOf({{10.0F, 0.0F}, {10.0F, 10.0F}}), 100))) << "the wall drawn after the box";
-	EXPECT_FALSE(wallMeetsItems(items, drawnWallOutline(walls, construction::test::playFrame(), chainOf({{10.0F, 1.0F}, {10.0F, 10.0F}}), 100))) << "a wall clear of the joint";
+	EXPECT_TRUE(wallMeetsItems(items, drawnWallOutline(walls, construction::test::landingFrame(), chainOf({{10.0F, 0.0F}, {10.0F, 10.0F}}), 100))) << "the wall drawn after the box";
+	EXPECT_FALSE(wallMeetsItems(items, drawnWallOutline(walls, construction::test::landingFrame(), chainOf({{10.0F, 1.0F}, {10.0F, 10.0F}}), 100))) << "a wall clear of the joint";
 
 	world.destroyEntity(cornerBox);
 	refresh();
@@ -304,7 +304,7 @@ TEST_F(ItemClearanceTest, AnAcuteJointsMiterIsWallBothWays) {
 	const glm::vec2 inTip{10.55F, -0.1F};
 	const glm::vec2 pastTip{10.85F, -0.1F};
 	install(kBox, inTip);
-	EXPECT_TRUE(wallMeetsItems(items, drawnWallOutline(walls, construction::test::playFrame(), chainOf({{10.0F, 0.0F}, back}), 100))) << "drawn after the box";
+	EXPECT_TRUE(wallMeetsItems(items, drawnWallOutline(walls, construction::test::landingFrame(), chainOf({{10.0F, 0.0F}, back}), 100))) << "drawn after the box";
 
 	const ecs::PlacedItemIndex noItems;
 	wall({10.0F, 0.0F}, back);
@@ -338,24 +338,24 @@ TEST_F(ItemClearanceTest, AnItemOnTheCutRefusesItAndThePartBeingRemovedRefusesAn
 	ASSERT_TRUE(floor.ok());
 	ASSERT_TRUE(walls.setState(floor.id, FoundationState::Built));
 	const geometry::Ring		cornerCut{millimeters(7.0F, 0.0F), millimeters(7.0F, 4.0F), millimeters(10.0F, 4.0F)};
-	const ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), walls, construction::test::playFrame(), &items);
+	const ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), walls, construction::test::landingFrame(), &items);
 
 	const ecs::EntityID box = install(kBox, {8.5F, 2.0F});
 	EXPECT_EQ(validator.validateModify(floor.id, cornerCut, true, nullptr).validation.code, ValidationCode::ItemInstalledThere);
 	EXPECT_EQ(validationReason(ValidationCode::ItemInstalledThere), "an item is installed there");
 	EXPECT_TRUE(
-		ConstructionValidator(assets::ConstructionRegistry::Get().constraints(), walls, construction::test::playFrame())
+		ConstructionValidator(assets::ConstructionRegistry::Get().constraints(), walls, construction::test::landingFrame())
 			.validateModify(floor.id, cornerCut, true, nullptr)
 			.ok()
 	) << "with no item index nothing refuses it";
 
-	ecs::setPosition(world, box, ecs::playFramePoint(glm::vec2{3.0F, 3.0F}));
+	ecs::setPosition(world, box, world::WorldPoint{} + glm::vec2{3.0F, 3.0F});
 	refresh();
 	const FoundationModifyResult cut = validator.validateModify(floor.id, cornerCut, true, nullptr);
 	ASSERT_TRUE(cut.ok()) << validationReason(cut.validation.code);
 
 	const ecs::EntityID crate = world.createEntity();
-	ecs::setPosition(world, crate, ecs::playFramePoint(glm::vec2{1.0F, 1.0F}));
+	ecs::setPosition(world, crate, world::WorldPoint{} + glm::vec2{1.0F, 1.0F});
 	world.addComponent<ecs::Appearance>(crate, ecs::Appearance{kBox});
 	world.addComponent<ecs::Packaged>(crate, ecs::Packaged{glm::vec2{9.0F, 3.0F}});
 	refresh();
@@ -484,7 +484,7 @@ TEST_F(ItemClearanceTest, WallRoundATallItemIsNotRefused) {
 	for (std::size_t index = 0; index < corners.size(); ++index) {
 		const glm::vec2 start = corners[index];
 		const glm::vec2 end = corners[(index + 1) % corners.size()];
-		EXPECT_FALSE(wallMeetsItems(items, drawnWallOutline(walls, construction::test::playFrame(), chainOf({start, end}), 100))) << "wall " << index;
+		EXPECT_FALSE(wallMeetsItems(items, drawnWallOutline(walls, construction::test::landingFrame(), chainOf({start, end}), 100))) << "wall " << index;
 		builtWall(start, end);
 	}
 	ASSERT_EQ(detectRooms(walls).size(), 1U);

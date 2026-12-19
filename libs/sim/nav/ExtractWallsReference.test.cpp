@@ -72,7 +72,7 @@ namespace {
 				if (half <= 0) {
 					continue;
 				}
-				geoSegments.push_back({v0->pos, v1->pos, half});
+				geoSegments.push_back({construction::test::millimeters(v0->point), construction::test::millimeters(v1->point), half});
 				segmentIds.push_back(seg.id);
 				segmentStarts.push_back(seg.v0);
 				segmentEnds.push_back(seg.v1);
@@ -108,7 +108,7 @@ namespace {
 				if (type == nullptr) {
 					continue;
 				}
-				const Ring footprint = construction::openingFootprint(world, construction::test::playFrame(), op);
+				const Ring footprint = construction::openingFootprint(world, construction::test::landingFrame(), op);
 				if (footprint.size() < 4) {
 					continue;
 				}
@@ -134,8 +134,8 @@ namespace {
 				if (v0 == nullptr || v1 == nullptr) {
 					continue;
 				}
-				const double dx		  = static_cast<double>(v1->pos.x - v0->pos.x);
-				const double dy		  = static_cast<double>(v1->pos.y - v0->pos.y);
+				const double dx		  = static_cast<double>(construction::test::millimeters(v1->point).x - construction::test::millimeters(v0->point).x);
+				const double dy		  = static_cast<double>(construction::test::millimeters(v1->point).y - construction::test::millimeters(v0->point).y);
 				const double lengthMm = std::sqrt(dx * dx + dy * dy);
 				if (lengthMm <= 0.0) {
 					continue;
@@ -263,10 +263,10 @@ namespace {
 	using Extractor = std::function<void(const ConstructionWorld&, const ConstructionRegistry&, std::vector<gnav::NavInputPolygon>&,
 										 std::vector<gnav::DoorPortal>&, std::vector<nav::WallJunction>*)>;
 
-	// nav's extractor in the frame whose millimetres are the play frame's, the reference's.
+	// nav's extractor in the frame at the landing, whose millimetres the reference reads.
 	void navExtractWalls(const ConstructionWorld& world, const ConstructionRegistry& registry, std::vector<gnav::NavInputPolygon>& polys,
 						 std::vector<gnav::DoorPortal>& doors, std::vector<nav::WallJunction>* junctions) {
-		nav::extractWalls(world, construction::piecesInReach(world, construction::test::playFrame()), registry, polys, doors, junctions);
+		nav::extractWalls(world, construction::piecesInReach(world, construction::test::landingFrame()), registry, polys, doors, junctions);
 	}
 
 	// How a layout's output may differ from the reference's.

@@ -104,7 +104,7 @@ namespace {
 			const VertexId far = other->v0 == vertexId ? other->v1 : other->v0;
 			incidents.push_back({construction::test::millimeters(world.getVertex(far)->point), halfOf(*other), incidents.size()});
 		}
-		const geometry::JunctionResolution junction = geometry::resolveJunction(vertex->pos, incidents, geometry::kDefaultMiterLimit);
+		const geometry::JunctionResolution junction = geometry::resolveJunction(construction::test::millimeters(vertex->point), incidents, geometry::kDefaultMiterLimit);
 		EXPECT_EQ(junction.status, geometry::OffsetStatus::Ok);
 		for (const geometry::JunctionTrim& trim : junction.trims) {
 			if (trim.index == own) {
@@ -193,7 +193,7 @@ TEST_F(OpeningRangeTest, DoorRangeOnAWallBesideASteppedJoinIsMeasuredFromTheStep
 	EXPECT_NEAR(range->maxT * range->lengthMeters, 1.25, 1e-3);
 
 	const auto&					registry = ConstructionRegistry::Get();
-	const ConstructionValidator validator(registry.constraints(), world, construction::test::playFrame());
+	const ConstructionValidator validator(registry.constraints(), world, construction::test::landingFrame());
 	EXPECT_TRUE(validator.validateOpening(heavy, 0.5F, "Door", "Wood", "Regular").ok());
 	EXPECT_TRUE(validator.validateOpening(heavy, range->minT, "Door", "Wood", "Regular").ok());
 	EXPECT_EQ(validator.validateOpening(heavy, range->minT - 0.002F, "Door", "Wood", "Regular").code, ValidationCode::OpeningMarginTooSmall);
@@ -303,7 +303,7 @@ TEST_F(OpeningRangeTest, OpeningOnTheRescuedShortWall) {
 	const auto [drawnV0, drawnV1] = drawnTrimsMm(world, shortWall);
 	const double drawnLength = 1.0 - static_cast<double>(drawnV0 + drawnV1) / 1000.0;
 
-	const ConstructionValidator	   validator(ConstructionRegistry::Get().constraints(), world, construction::test::playFrame());
+	const ConstructionValidator	   validator(ConstructionRegistry::Get().constraints(), world, construction::test::landingFrame());
 	const ValidationResult door = validator.validateOpening(shortWall, 0.5F, "Door", "Wood", "Regular");
 	EXPECT_EQ(door.code, ValidationCode::OpeningWallTooShort);
 	EXPECT_NEAR(door.measuredValue, drawnLength, 1e-6);
@@ -337,16 +337,16 @@ TEST_F(OpeningRangeTest, LeafFootprintTakesItsOwnThickness) {
 	EXPECT_EQ(openingHalfThicknessMm(*world.getOpening(thin)), 25);
 	EXPECT_EQ(openingHalfThicknessMm(*world.getOpening(thick)), 60);
 	// The whole-thickness footprint is the wall's 0.30 m; the leaf's is its own, over the same clear width.
-	EXPECT_EQ(spanOf(openingFootprint(world, construction::test::playFrame(), *world.getOpening(thin))), (std::array<std::int64_t, 4>{700, 1300, -150, 150}));
-	const geometry::Ring glass = openingLeafFootprint(world, construction::test::playFrame(), *world.getOpening(thin));
+	EXPECT_EQ(spanOf(openingFootprint(world, construction::test::landingFrame(), *world.getOpening(thin))), (std::array<std::int64_t, 4>{700, 1300, -150, 150}));
+	const geometry::Ring glass = openingLeafFootprint(world, construction::test::landingFrame(), *world.getOpening(thin));
 	ASSERT_EQ(glass.size(), 4U);
 	EXPECT_EQ(spanOf(glass), (std::array<std::int64_t, 4>{700, 1300, -25, 25}));
-	EXPECT_EQ(spanOf(openingLeafFootprint(world, construction::test::playFrame(), *world.getOpening(thick))), (std::array<std::int64_t, 4>{2550, 3450, -60, 60}));
+	EXPECT_EQ(spanOf(openingLeafFootprint(world, construction::test::landingFrame(), *world.getOpening(thick))), (std::array<std::int64_t, 4>{2550, 3450, -60, 60}));
 
 	Opening unknown = *world.getOpening(thin);
 	unknown.thicknessPreset = "Vault";
 	EXPECT_EQ(openingHalfThicknessMm(unknown), 0);
-	EXPECT_TRUE(openingLeafFootprint(world, construction::test::playFrame(), unknown).empty());
+	EXPECT_TRUE(openingLeafFootprint(world, construction::test::landingFrame(), unknown).empty());
 }
 
 // One span, kept on the wall, gives an opening its gap and both its footprints, so the three agree even where
@@ -375,10 +375,10 @@ TEST_F(OpeningRangeTest, FootprintsAndGapShareOneSpanAtAWallsEnd) {
 		}
 		return std::array<std::int64_t, 2>{minX, maxX};
 	};
-	EXPECT_EQ(alongOf(openingFootprint(world, construction::test::playFrame(), *world.getOpening(atTheStart))), (std::array<std::int64_t, 2>{0, 650}));
-	EXPECT_EQ(alongOf(openingLeafFootprint(world, construction::test::playFrame(), *world.getOpening(atTheStart))), (std::array<std::int64_t, 2>{0, 650}));
-	EXPECT_EQ(alongOf(openingFootprint(world, construction::test::playFrame(), *world.getOpening(atTheEnd))), (std::array<std::int64_t, 2>{3500, 4000}));
-	EXPECT_EQ(alongOf(openingLeafFootprint(world, construction::test::playFrame(), *world.getOpening(atTheEnd))), (std::array<std::int64_t, 2>{3500, 4000}));
+	EXPECT_EQ(alongOf(openingFootprint(world, construction::test::landingFrame(), *world.getOpening(atTheStart))), (std::array<std::int64_t, 2>{0, 650}));
+	EXPECT_EQ(alongOf(openingLeafFootprint(world, construction::test::landingFrame(), *world.getOpening(atTheStart))), (std::array<std::int64_t, 2>{0, 650}));
+	EXPECT_EQ(alongOf(openingFootprint(world, construction::test::landingFrame(), *world.getOpening(atTheEnd))), (std::array<std::int64_t, 2>{3500, 4000}));
+	EXPECT_EQ(alongOf(openingLeafFootprint(world, construction::test::landingFrame(), *world.getOpening(atTheEnd))), (std::array<std::int64_t, 2>{3500, 4000}));
 }
 
 // The renderer draws a graph the offsetter rejects as bare centerlines, and nav keeps
@@ -399,7 +399,7 @@ TEST_F(OpeningRangeTest, NoRangeOnAWallInARejectedGraph) {
 
 	EXPECT_FALSE(openingRange(world, longWall, kDoorWidthMeters, marginMeters()).has_value());
 	EXPECT_FALSE(openingRange(world, shortWall, kDoorWidthMeters, marginMeters()).has_value());
-	const ConstructionValidator validator(ConstructionRegistry::Get().constraints(), world, construction::test::playFrame());
+	const ConstructionValidator validator(ConstructionRegistry::Get().constraints(), world, construction::test::landingFrame());
 	EXPECT_EQ(validator.validateOpening(longWall, 0.5F, "Door", "Wood", "Regular").code, ValidationCode::OpeningSegmentInvalid);
 }
 
