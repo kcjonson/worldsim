@@ -117,7 +117,6 @@ namespace ecs {
 		expectSame("landing-laid sheet, a few chunks over", {world::Sheet::Main, 8, -2}, base);
 		expectSame("landing-laid sheet, 3,000 km east and 1,000 km south", {world::Sheet::Main, 6003, -1998}, base);
 		expectSame("landing-laid sheet, just over 10,000 km east", {world::Sheet::Main, 19532, 0}, base);
-		expectSame("landing-laid sheet, just over 10,000 km east", {world::Sheet::Main, 19532, 0}, base);
 
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
 		expectSame("small wrapping sheet", {world::Sheet::Main, 5, 3}, base);
