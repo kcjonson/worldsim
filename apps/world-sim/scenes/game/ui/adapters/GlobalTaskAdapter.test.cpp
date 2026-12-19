@@ -93,7 +93,7 @@ namespace world_sim::adapters {
 			return entity;
 		}
 
-		std::vector<GlobalTaskDisplayData> panel() { return getGlobalTasks(world, claims, {0.0F, 0.0F}); }
+		std::vector<GlobalTaskDisplayData> panel() { return getGlobalTasks(world, claims, world::WorldPoint{}); }
 
 		ecs::testing::WiredChains chains; // outlives the world whose actions read it
 		ecs::World				  world;
@@ -110,7 +110,7 @@ namespace world_sim::adapters {
 		EXPECT_EQ(rows[0].status, "Deconstructing");
 		EXPECT_EQ(rows[0].statusDetail, "Mara (75%)");
 
-		const auto known = getKnownTasks(world, claims, worker, {0.0F, 0.0F});
+		const auto known = getKnownTasks(world, claims, worker, world::WorldPoint{});
 		ASSERT_EQ(known.size(), 1U) << "the tab lists it for the colonist tearing it down";
 		EXPECT_EQ(known[0].status, "Deconstructing");
 	}

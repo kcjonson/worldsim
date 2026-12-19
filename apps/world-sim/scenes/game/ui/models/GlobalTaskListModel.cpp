@@ -16,7 +16,7 @@ bool distanceChanged(float oldDist, float newDist) {
 
 } // namespace
 
-bool GlobalTaskListModel::refresh(ecs::World& world, const glm::vec2& cameraCenter, float deltaTime) {
+bool GlobalTaskListModel::refresh(ecs::World& world, world::WorldPoint cameraCenter, float deltaTime) {
 	// Throttle refreshes to 5Hz unless forced
 	if (!forceRefresh) {
 		timeSinceRefresh += deltaTime;

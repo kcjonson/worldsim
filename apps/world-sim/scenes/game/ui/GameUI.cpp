@@ -3,7 +3,6 @@
 #include "scenes/shared/SalalUi.h"
 
 #include <ecs/ColonyMembership.h>
-#include <ecs/EntityPosition.h>
 #include <world/coordinates/Frame.h>
 #include <cedar/primitives/Primitives.h>
 #include <sitka/Context.h>
@@ -256,8 +255,7 @@ namespace world_sim {
 		if (resourcesModel.refresh(ecsWorld, assetRegistry, deltaTime)) {
 			resourcesPanel.get()->setResources(resourcesModel.rows(), resourcesModel.containerCount());
 		}
-		const glm::vec2 cameraCenter = ecs::playFrameMeters(camera.center());
-		if (globalTaskListModel.refresh(ecsWorld, cameraCenter, deltaTime)) {
+		if (globalTaskListModel.refresh(ecsWorld, camera.center(), deltaTime)) {
 			globalTaskList.get()->setTasks(globalTaskListModel.tasks());
 		}
 		globalTaskList.get()->setTaskCount(globalTaskListModel.taskCount());

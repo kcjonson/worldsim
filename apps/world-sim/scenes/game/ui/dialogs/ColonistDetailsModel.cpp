@@ -22,7 +22,6 @@
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
 
-#include <ecs/EntityPosition.h>
 #include <ecs/InventoryMass.h>
 
 #include <algorithm>
@@ -462,14 +461,10 @@ namespace world_sim {
 		timeSinceTasksRefresh = 0.0F;
 		tasksStale = false;
 
-		// Get colonist position for distance calculations
-		glm::vec2	colonistPosition{0.0F, 0.0F};
-		const auto* position = world.getComponent<ecs::Location>(colonistId);
-		if (position != nullptr) {
-			colonistPosition = ecs::playFrameMeters(position->point);
-		}
-
-		std::vector<adapters::GlobalTaskDisplayData> rows = adapters::getKnownTasks(world, claimIndex, colonistId, colonistPosition);
+		// Places and distances are from where the colonist stands.
+		const auto*									 standing = world.getComponent<ecs::Location>(colonistId);
+		std::vector<adapters::GlobalTaskDisplayData> rows =
+			adapters::getKnownTasks(world, claimIndex, colonistId, standing != nullptr ? standing->point : world::WorldPoint{});
 		adapters::sortTasksForDisplay(rows);
 		const bool changed = !std::ranges::equal(rows, tasksData.tasks, [](const auto& now, const auto& before) {
 			return now.id == before.id && now.status == before.status && now.statusDetail == before.statusDetail;
