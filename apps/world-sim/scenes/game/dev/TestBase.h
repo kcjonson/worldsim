@@ -8,6 +8,8 @@
 // free angles. Every cell is checked against the ground gate and the foundation validator (so a cell over a standing foundation refuses) before anything is built; one refusal builds nothing.
 
 #include <construction/ConstructionWorld.h>
+#include <world/coordinates/Frame.h>
+#include <world/coordinates/WorldPoint.h>
 #include <cedar/math/Types.h> // cedar::Vec2
 
 #include <functional>
@@ -23,6 +25,8 @@ namespace world_sim {
 	class DrawingSystem;
 
 	struct TestBaseBuilding {
+		// Its places are metres in the base's frame, a frame at the base's centre.
+		world::Frame				  frame{world::ChunkCoordinate{}};
 		int							  rank = 0;
 		cedar::Vec2			  centre;
 		float						  turnDegrees = 0.0F; // clockwise on screen; 0 is square to it
@@ -41,8 +45,8 @@ namespace world_sim {
 
 	/// A cell the ground refused.
 	struct TestBaseRefusal {
-		int				 rank = 0;
-		cedar::Vec2 centre;
+		int				  rank = 0;
+		world::WorldPoint centre;
 		std::string		 reason;
 	};
 
@@ -60,7 +64,7 @@ namespace world_sim {
 	/// cell is refused nothing is built and `refused` names each. Otherwise every building is committed, and one that does
 	/// not get its foundation, its four walls, and its door stops the build with `error` naming it.
 	TestBaseResult buildTestBase(
-		DrawingSystem& drawing, ecs::World& world, cedar::Vec2 at, int wanted, const std::function<std::string(const TestBaseBuilding&)>& groundRefusal
+		DrawingSystem& drawing, ecs::World& world, world::WorldPoint at, int wanted, const std::function<std::string(const TestBaseBuilding&)>& groundRefusal
 	);
 
 	/// The message of a 400 for a result that built nothing or not all of it; empty for one that built everything.

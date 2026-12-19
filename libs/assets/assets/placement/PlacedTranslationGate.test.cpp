@@ -28,7 +28,7 @@ namespace assets {
 	namespace {
 
 		// In metres from the scenario's origin, a chunk's south-west corner, on the quarter metre so each is a float
-		// exactly 3,000 km out too, where placement still holds play-frame floats. They reach west and south of the
+		// exactly 3,000 km out too, where placement still rolls in float metres from the landing. They reach west and south of the
 		// corner, so the scenario lies across chunk edges, and across the seam meridian when the origin is in column 0.
 		struct Placed {
 			const char* defName;
@@ -79,7 +79,7 @@ namespace assets {
 			const world::test::TestPoints at{world::test::origin(originChunk)};
 			const world::WorldPoint		  origin = at(0.0, 0.0);
 
-			// Each entity holding the play-frame float and filed as the game files it, in the play frame's chunk: west of the
+			// Each entity holding the float from the landing and filed as the game files it, in its held chunk: west of the
 			// small sheet's seam that is not the wrapped chunk the grid names.
 			PlacementExecutor													  executor(AssetRegistry::Get());
 			std::map<std::tuple<std::int32_t, std::int32_t>, AsyncChunkPlacementResult> byChunk;
@@ -87,8 +87,8 @@ namespace assets {
 				const world::WorldPoint point = at(placed.at.x, placed.at.y);
 				PlacedEntity			entity;
 				entity.defName = placed.defName;
-				const glm::vec2 playMeters = world::offset(world::WorldPoint{}, point);
-				entity.point = world::WorldPoint{} + playMeters;
+				const glm::vec2 landingMeters = world::offset(world::WorldPoint{}, point);
+				entity.point = world::WorldPoint{} + landingMeters;
 				EXPECT_EQ(entity.point, point) << "the scenario's entity isn't on the float lattice there";
 				const world::ChunkCoordinate playChunk = world::heldChunkOf(point);
 				AsyncChunkPlacementResult&	 result = byChunk[{playChunk.column(), playChunk.row()}];

@@ -44,6 +44,9 @@
 
 namespace {
 
+	// Places in these tests are metres from the landing.
+	const world::WorldPoint kLanding{};
+
 	constexpr const char* kMoverDefName = "Test_RenderedMover";
 
 	class MoverRenderTest : public ::testing::Test {
@@ -64,7 +67,7 @@ namespace {
 
 		ecs::EntityID addEntity(glm::vec2 at, const char* defName) {
 			const ecs::EntityID entity = world.createEntity();
-			ecs::setPosition(world, entity, ecs::playFramePoint(at));
+			ecs::setPosition(world, entity, kLanding + at);
 			world.addComponent<ecs::Rotation>(entity, ecs::Rotation{0.0F});
 			world.addComponent<ecs::Appearance>(entity, ecs::Appearance{defName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			return entity;
@@ -96,19 +99,19 @@ namespace {
 
 TEST_F(MoverRenderTest, MoverOutOfEveryColonistsSightIsAbsentFromTheRenderData) {
 	addMover({100.0F, 0.0F});
-	ASSERT_FALSE(visibility.isVisible(ecs::playFramePoint(glm::vec2{100.0F, 0.0F})));
+	ASSERT_FALSE(visibility.isVisible(kLanding + glm::vec2{100.0F, 0.0F}));
 	EXPECT_EQ(drawn(kMoverDefName), 0U);
 }
 
 TEST_F(MoverRenderTest, MoverInsideAColonistsSightIsPresent) {
 	addMover({5.0F, 0.0F});
-	ASSERT_TRUE(visibility.isVisible(ecs::playFramePoint(glm::vec2{5.0F, 0.0F})));
+	ASSERT_TRUE(visibility.isVisible(kLanding + glm::vec2{5.0F, 0.0F}));
 	EXPECT_EQ(drawn(kMoverDefName), 1U);
 }
 
 TEST_F(MoverRenderTest, ColonistsAndThingsThatDoNotMoveAlwaysDraw) {
 	addEntity({100.0F, 0.0F}, "Test_RenderedStill");
-	ASSERT_FALSE(visibility.isVisible(ecs::playFramePoint(glm::vec2{100.0F, 0.0F})));
+	ASSERT_FALSE(visibility.isVisible(kLanding + glm::vec2{100.0F, 0.0F}));
 	EXPECT_EQ(drawn("Test_RenderedStill"), 1U);
 	EXPECT_EQ(drawn("Test_RenderedColonist"), 1U);
 }
@@ -136,7 +139,7 @@ namespace {
 
 		ecs::EntityID add(const char* defName, glm::vec2 at, float radians) {
 			const ecs::EntityID entity = world.createEntity();
-			ecs::setPosition(world, entity, ecs::playFramePoint(at));
+			ecs::setPosition(world, entity, kLanding + at);
 			world.addComponent<ecs::Rotation>(entity, ecs::Rotation{radians});
 			world.addComponent<ecs::Appearance>(entity, ecs::Appearance{defName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			return entity;
@@ -339,7 +342,7 @@ namespace {
 			ASSERT_NE(registry.getDefinition(kWalkerDefName), nullptr);
 
 			walker = world.createEntity();
-			ecs::setPosition(world, walker, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
+			ecs::setPosition(world, walker, kLanding + glm::vec2{0.0F, 0.0F});
 			world.addComponent<ecs::Rotation>(walker, ecs::Rotation{0.0F});
 			world.addComponent<ecs::Appearance>(walker, ecs::Appearance{kWalkerDefName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			world.addComponent<ecs::AnimationState>(walker, ecs::AnimationState{});

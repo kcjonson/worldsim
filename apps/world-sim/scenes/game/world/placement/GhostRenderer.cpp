@@ -4,7 +4,6 @@
 #include <assets/ConstructionRegistry.h>
 #include <cedar/font/FontRenderer.h>
 #include <cedar/primitives/Primitives.h>
-#include <ecs/EntityPosition.h>
 #include <world/rendering/InstancedEntityRenderer.h>
 #include <world/rendering/ItemViewDrawing.h>
 
@@ -26,11 +25,11 @@ constexpr float	  kFontBaseSize = 16.0F;
 } // namespace
 
 void GhostRenderer::renderRefusal(
-	std::string_view label, cedar::Vec2 worldPos, const world::WorldCamera& camera, int viewportWidth, int viewportHeight, float uiScale
+	std::string_view label, world::WorldPoint point, const world::WorldCamera& camera, int viewportWidth, int viewportHeight, float uiScale
 ) {
 	// As the drawing tools' reason beside the cursor; its look is the overlays' (rendering.xml, <ItemOverlays>).
 	const assets::ItemOverlayStyle& look = assets::ConstructionRegistry::Get().rendering().itemOverlays;
-	const cedar::Vec2			pivot = camera.worldToScreen(ecs::playFramePoint(worldPos), viewportWidth, viewportHeight, kPixelsPerMeter);
+	const cedar::Vec2			pivot = camera.worldToScreen(point, viewportWidth, viewportHeight, kPixelsPerMeter);
 	const cedar::Vec2			at{pivot.x + look.refusalOffsetXPx * uiScale, pivot.y + look.refusalOffsetYPx * uiScale};
 	const float						scale = look.refusalTextScale * uiScale;
 	const std::string				text(label);
@@ -58,7 +57,7 @@ void GhostRenderer::renderRefusal(
 }
 
 void GhostRenderer::renderBlockedUseAreas(
-	const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta, const world::WorldCamera& camera, int viewportWidth, int viewportHeight,
+	const std::string& defName, world::WorldPoint point, uint32_t turnQuanta, const world::WorldCamera& camera, int viewportWidth, int viewportHeight,
 	float uiScale
 ) {
 	const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(defName);
@@ -67,7 +66,7 @@ void GhostRenderer::renderBlockedUseAreas(
 	}
 	const assets::ItemOverlayStyle& look = assets::ConstructionRegistry::Get().rendering().itemOverlays;
 	const worldview::ItemScreenFrame frame{
-		.pivot = camera.worldToScreen(ecs::playFramePoint(worldPos), viewportWidth, viewportHeight, kPixelsPerMeter),
+		.pivot = camera.worldToScreen(point, viewportWidth, viewportHeight, kPixelsPerMeter),
 		.pixelsPerMeter = camera.worldDistanceToScreen(1.0F, kPixelsPerMeter),
 	};
 	worldview::drawItemOverlays(
@@ -96,7 +95,7 @@ void GhostRenderer::endFrame() {
 
 void GhostRenderer::render(worldview::InstancedEntityRenderer& itemViews,
 						   const std::string& defName,
-						   cedar::Vec2 worldPos,
+						   world::WorldPoint point,
 						   uint32_t turnQuanta,
 						   const world::WorldCamera& camera,
 						   int viewportWidth,
@@ -113,7 +112,7 @@ void GhostRenderer::render(worldview::InstancedEntityRenderer& itemViews,
 
 	// The view is about the pivot, turned already.
 	const worldview::ItemScreenFrame frame{
-		.pivot = camera.worldToScreen(ecs::playFramePoint(worldPos), viewportWidth, viewportHeight, kPixelsPerMeter),
+		.pivot = camera.worldToScreen(point, viewportWidth, viewportHeight, kPixelsPerMeter),
 		.pixelsPerMeter = camera.worldDistanceToScreen(1.0F, kPixelsPerMeter),
 	};
 	const assets::ItemOverlayStyle& look = assets::ConstructionRegistry::Get().rendering().itemOverlays;

@@ -1,6 +1,6 @@
 #include "scenes/game/dev/CameraStateJson.h"
+#include "scenes/game/LandingTestPoints.test.h"
 
-#include <ecs/EntityPosition.h>
 #include <world/camera/WorldCamera.h>
 
 #include <gtest/gtest.h>
@@ -14,7 +14,7 @@ namespace {
 
 	world::WorldCamera cameraAt(float x, float y, float zoom) {
 		world::WorldCamera camera;
-		camera.setCenter(ecs::playFramePoint(glm::vec2(x, y)));
+		camera.setCenter(world_sim::testing::fromLandingPoint(glm::vec2(x, y)));
 		camera.setZoom(zoom);
 		return camera;
 	}
@@ -51,11 +51,11 @@ TEST(CameraStateJson, TheReadmeFormulasMatchTheCamerasOwnTransform) {
 	const double height = parsed.at("window").at("height").get<double>();
 	const double pixelX = width / 2.0 + (103.5 - centerX) * scale;
 	const double pixelY = height / 2.0 + (-45.25 - centerY) * scale;
-	const auto	 screen = camera.worldToScreen(ecs::playFramePoint(glm::vec2(103.5F, -45.25F)), kWindowWidth, kWindowHeight, kPixelsPerMeter);
+	const auto	 screen = camera.worldToScreen(world_sim::testing::fromLandingPoint(glm::vec2(103.5F, -45.25F)), kWindowWidth, kWindowHeight, kPixelsPerMeter);
 	EXPECT_NEAR(pixelX, screen.x, 1e-3);
 	EXPECT_NEAR(pixelY, screen.y, 1e-3);
 	const auto world =
-		ecs::playFrameMeters(camera.screenToWorld(static_cast<float>(pixelX), static_cast<float>(pixelY), kWindowWidth, kWindowHeight, kPixelsPerMeter));
+		world_sim::testing::landingMetersOf(camera.screenToWorld(static_cast<float>(pixelX), static_cast<float>(pixelY), kWindowWidth, kWindowHeight, kPixelsPerMeter));
 	EXPECT_NEAR(centerX + (pixelX - width / 2.0) / scale, world.x, 1e-3);
 	EXPECT_NEAR(centerY + (pixelY - height / 2.0) / scale, world.y, 1e-3);
 	EXPECT_NEAR(world.x, 103.5, 1e-3);

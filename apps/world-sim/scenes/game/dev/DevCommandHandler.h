@@ -87,9 +87,9 @@ namespace world_sim {
 		std::shared_ptr<const worldgen::GeneratedWorld> planet;
 		const worldgen::LandingSite* landing = nullptr; // the origin, its tile, and the raw drop, for the landing view
 
-		std::function<ecs::EntityID(glm::vec2, const std::string&)> spawnColonist;
+		std::function<ecs::EntityID(world::WorldPoint, const std::string&)> spawnColonist;
 		// GameScene::dropResourcePiles: the one loose-ground drop path (merge, then stack-capped piles).
-		std::function<void(const std::string& defName, float x, float y, uint32_t quantity)> dropLoose;
+		std::function<void(const std::string& defName, world::WorldPoint at, uint32_t quantity)> dropLoose;
 		// GameScene::setWallLook: the wall view, as the GameplayBar's button sets it.
 		std::function<void(worldview::WallLook)> setWallLook;
 	};
@@ -238,9 +238,9 @@ namespace world_sim {
 		DevRefusal refuse(const std::string& message);
 
 		// --- entity lookup helpers ---
-		ecs::EntityID	nearestColonist(cedar::Vec2 at);
-		ecs::Inventory* nearestColonistInventory(cedar::Vec2 at);
-		ecs::EntityID	nearestStorageEntity(cedar::Vec2 at);
+		ecs::EntityID	nearestColonist(world::WorldPoint at);
+		ecs::Inventory* nearestColonistInventory(world::WorldPoint at);
+		ecs::EntityID	nearestStorageEntity(world::WorldPoint at);
 		/// The definition a storage entity was placed from; null when it has none.
 		const assets::AssetDefinition* storageDefinition(ecs::EntityID storage) const;
 
@@ -255,7 +255,7 @@ namespace world_sim {
 		void serializeEpisodes(std::ostringstream& out, ecs::EntityID colonist);
 		// A colonist's "movement", "route", and "nav" readouts. The route's "sightStop" is where his stride toward the
 		// next waypoint stops for sight; equal to "next" when sight does not hold him.
-		void serializeMovement(std::ostringstream& out, ecs::EntityID colonist, glm::vec2 position);
+		void serializeMovement(std::ostringstream& out, ecs::EntityID colonist, world::WorldPoint position);
 		void serializeConstruction(std::ostringstream& out);
 		void serializeStations(std::ostringstream& out);
 		void serializeStorage(std::ostringstream& out);
@@ -288,7 +288,6 @@ namespace world_sim {
 		DevPoints						pointsParam(const app::DevRequest& cmd, const std::string& key) const;
 		// `,"point":{...}` for a view (devPointJson), empty for an entity with no Location.
 		std::string						pointField(ecs::EntityID entity) const;
-		static std::vector<cedar::Vec2> playFrameVecs(const std::vector<world::WorldPoint>& points);
 		static cedar::Vec2				 spreadOffset(long i, long n, float radius);
 
 		DevCommandContext m_ctx;

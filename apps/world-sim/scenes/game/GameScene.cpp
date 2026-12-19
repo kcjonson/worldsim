@@ -1,6 +1,7 @@
 // Game Scene - Main gameplay with chunk-based world rendering
 
 #include "GameContext.h"
+#include "GameStartConfig.h"
 #include "GameWorldState.h"
 #include "NewGameSetup.h"
 #include "SceneTypes.h"
@@ -661,9 +662,10 @@ namespace {
 				.entries = &entries,
 				.planet = m_planet,
 				.landing = &landingSite,
-				.spawnColonist = [this](glm::vec2 pos, const std::string& name) { return spawnColonist(pos, name); },
-				.dropLoose = [this](const std::string& defName, float x, float y, uint32_t quantity) {
-					dropResourcePiles(defName, {x, y}, {x, y}, quantity);
+				.spawnColonist = [this](world::WorldPoint pos, const std::string& name) { return spawnColonist(pos, name); },
+				.dropLoose = [this](const std::string& defName, world::WorldPoint at, uint32_t quantity) {
+					const glm::vec2 meters = ecs::playFrameMeters(at);
+					dropResourcePiles(defName, meters, meters, quantity);
 				},
 				.setWallLook = [this](worldview::WallLook look) { setWallLook(look); },
 			});
@@ -958,13 +960,13 @@ namespace {
 			// (snapped to the nearest walkable spot inside issuePlayerMoveOrder). Return before the
 			// selection dispatch so right-click never changes the selection or falls through.
 			if (event.mouseButton == sitka::MouseButton::Right && m_controlledColonist != 0) {
-				const auto worldPt = ecs::playFrameMeters(m_camera->screenToWorld(event.position.x, event.position.y, logicalW, logicalH, kPixelsPerMeter));
-				auto&	   ai = ecsWorld->getSystem<ecs::AIDecisionSystem>();
-				const auto ordered = world_sim::moveOrderGoal(*ecsWorld, m_controlledColonist, glm::vec2{worldPt.x, worldPt.y});
+				const world::WorldPoint clicked = m_camera->screenToWorld(event.position.x, event.position.y, logicalW, logicalH, kPixelsPerMeter);
+				auto&					ai = ecsWorld->getSystem<ecs::AIDecisionSystem>();
+				const auto				ordered = world_sim::moveOrderGoal(*ecsWorld, m_controlledColonist, clicked);
 				if (!ordered.has_value()) {
 					return true;
 				}
-				if (const auto goal = ai.issuePlayerMoveOrder(m_controlledColonist, *ordered)) {
+				if (const auto goal = ai.issuePlayerMoveOrder(m_controlledColonist, ecs::playFrameMeters(*ordered))) {
 					m_moveMarkerWorld = ecs::playFramePoint(*goal);
 					m_moveMarkerTtl = 1.0F;
 				}
@@ -1219,13 +1221,10 @@ namespace {
 			// Physical viewport is 2x on Retina displays, which causes coordinate mismatches
 			cedar::Primitives::getLogicalViewport(w, h);
 
-			// Everything outside it is under the cover's opaque fill, so the world culls to it as to the view. The cover
-			// measures it in the play frame until it moves to points (world-coordinates.md 13, step 14).
-			const assets::DrawBound drawBound = worldview::coverDrawBound(*ecsWorld, *m_camera, w, h, kPixelsPerMeter);
-
 			// The frame this frame is drawn in, at the camera's chunk (world-coordinates.md section 7).
 			const assets::RenderFrame renderFrame(*m_camera, w, h, kPixelsPerMeter);
-			const assets::DrawBound	  frameBound = drawBound.shifted(renderFrame.playOrigin().x, renderFrame.playOrigin().y);
+			// Everything outside the seen area is under the cover's opaque fill, so the world culls to it as to the view.
+			const assets::DrawBound frameBound = worldview::coverDrawBound(*ecsWorld, renderFrame);
 
 			// Time tile rendering
 			auto tileStart = Clock::now();
@@ -1721,26 +1720,26 @@ namespace {
 			// remove the placed entities around them so there is an open clearing, and
 			// return those points with the clearing center.
 			const size_t							crewSize = std::max<size_t>(m_party.size(), 1);
-			const glm::vec2							drop = m_spawnPosition;
-			const ecs::NavigationSystem::GroupSpawn landing = prepareLandingClearing(drop, crewSize, navSystem);
+			const world::WorldPoint					drop = world_sim::landingDropPoint(landingSite.spawn);
+			const ecs::NavigationSystem::GroupSpawn landing = prepareLandingClearing(m_spawnPosition, crewSize, navSystem);
 			// The landing area is seen before the crew exists (player-visibility rule 8), round the same drop and
 			// from the same radius as nav's landing limit.
-			ecsWorld->getSystem<ecs::PlayerVisibilitySystem>().revealLanding(ecs::playFramePoint(drop), ecs::NavigationSystem::kLandingSightMeters);
+			ecsWorld->getSystem<ecs::PlayerVisibilitySystem>().revealLanding(drop, ecs::NavigationSystem::kLandingSightMeters);
 			m_spawnPosition = landing.center;
 
 			// The clearing center is the colony's home anchor. Store it once here, in the one
 			// place that owns colony state for the session; every other consumer reads it from
 			// m_colony.originPosition rather than keeping its own copy.
-			m_colony.originPosition = ecs::playFramePoint(m_spawnPosition);
+			m_colony.originPosition = ecs::playFramePoint(landing.center);
 			LOG_INFO(Game, "Colony origin set to (%.2f, %.2f)", m_spawnPosition.x, m_spawnPosition.y);
 
 			// Keep the camera (set from the spawn in GameLoadingScene) in sync with the clearing.
-			m_camera->setCenter(ecs::playFramePoint(m_spawnPosition));
+			m_camera->setCenter(m_colony.originPosition);
 
 			// The clearing center is also the region minimap's fixed window center;
 			// hand it over with the landing coordinates once, here, where it is final.
 			gameUI->setMinimapContext(
-				{m_spawnPosition.x, m_spawnPosition.y}, landingSite.origin.latDeg, landingSite.origin.lonDeg, kPixelsPerMeter
+				m_colony.originPosition, landingSite.origin.latDeg, landingSite.origin.lonDeg, kPixelsPerMeter
 			);
 
 			// Hand the colony origin to the AI: if a stranded colonist ever finds no walkable
@@ -1754,10 +1753,10 @@ namespace {
 			// scene jumps) spawns the single default colonist.
 			std::vector<ecs::EntityID> crew;
 			if (m_party.empty()) {
-				crew.push_back(spawnColonist(landing.points.front(), "Bob"));
+				crew.push_back(spawnColonist(ecs::playFramePoint(landing.points.front()), "Bob"));
 			} else {
 				for (size_t i = 0; i < m_party.size(); ++i) {
-					const auto entity = spawnColonist(landing.points[i], m_party[i].name);
+					const auto entity = spawnColonist(ecs::playFramePoint(landing.points[i]), m_party[i].name);
 					crew.push_back(entity);
 					// Replace the default starting skills with the member's rolled set.
 					if (auto* skills = ecsWorld->getComponent<ecs::Skills>(entity)) {
@@ -1773,7 +1772,7 @@ namespace {
 			// what is within the nav landing limit's radius of the drop. groupSpawnPoints has already
 			// waited for that area's chunks and cleared round the crew, so nothing cleared is remembered.
 			for (const ecs::EntityID member : crew) {
-				visionSystem.rememberArea(member, ecs::playFramePoint(drop), ecs::NavigationSystem::kLandingSightMeters);
+				visionSystem.rememberArea(member, drop, ecs::NavigationSystem::kLandingSightMeters);
 				if (const auto* memory = ecsWorld->getComponent<ecs::Memory>(member)) {
 					LOG_DEBUG(
 						Game,
@@ -1877,10 +1876,10 @@ namespace {
 		}
 
 		/// Spawn a new colonist entity at the given position.
-		ecs::EntityID spawnColonist(glm::vec2 newPosition, const std::string& newName) {
+		ecs::EntityID spawnColonist(world::WorldPoint newPosition, const std::string& newName) {
 			auto entity = ecsWorld->createEntity();
 
-			ecs::setPosition(*ecsWorld, entity, ecs::playFramePoint(newPosition));
+			ecs::setPosition(*ecsWorld, entity, newPosition);
 			ecsWorld->addComponent<ecs::Rotation>(entity, ecs::Rotation{0.0F});
 			ecsWorld->addComponent<ecs::Velocity>(entity, ecs::Velocity{{0.0F, 0.0F}});
 			ecsWorld->addComponent<ecs::MovementTarget>(entity, ecs::MovementTarget{.speed = 2.0F, .active = false});
@@ -1920,7 +1919,16 @@ namespace {
 			// Medicine: 0 (untrained) - omitted from map
 			ecsWorld->addComponent<ecs::Skills>(entity, std::move(skills));
 
-			LOG_INFO(Game, "Spawned colonist '%s' at (%.1f, %.1f)", newName.c_str(), newPosition.x, newPosition.y);
+			const glm::dvec2 inChunk = newPosition.metersInChunk();
+			LOG_INFO(
+				Game,
+				"Spawned colonist '%s' in chunk (%d, %d) at (%.1f, %.1f)",
+				newName.c_str(),
+				newPosition.chunk().column(),
+				newPosition.chunk().row(),
+				inChunk.x,
+				inChunk.y
+			);
 			return entity;
 		}
 
@@ -2230,7 +2238,7 @@ namespace {
 			}
 			const uint32_t defNameId = registry.getDefNameId(defName);
 			for (const auto& [pos, qty] : plan.spawns) {
-				ecs::makeLoosePile(*ecsWorld, m_placementSystem->spawnEntity(defName, {pos.x, pos.y}, 0), defNameId, pos, qty);
+				ecs::makeLoosePile(*ecsWorld, m_placementSystem->spawnEntity(defName, ecs::playFramePoint(pos), 0), defNameId, pos, qty);
 			}
 			LOG_INFO(
 				Game,

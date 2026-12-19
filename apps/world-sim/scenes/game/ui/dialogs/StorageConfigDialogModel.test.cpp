@@ -1,6 +1,7 @@
 // The storage dialog's rule edits reach the storage container list colonists' chains read.
 
 #include "StorageConfigDialogModel.h"
+#include "scenes/game/LandingTestPoints.test.h"
 
 #include <ecs/EntityPosition.h>
 #include <assets/AssetRegistry.h>
@@ -49,7 +50,7 @@ namespace world_sim {
 
 				world.registerSystem<ecs::AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), 7U);
 				container = world.createEntity();
-				ecs::setPosition(world, container, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
+				ecs::setPosition(world, container, world_sim::testing::fromLandingPoint(glm::vec2{0.0F, 0.0F}));
 				world.addComponent<ecs::Appearance>(container, ecs::Appearance{kStorageContainer});
 				ecs::Inventory inventory = ecs::Inventory::createForStorage();
 				inventory.addItem(kStone, 4);
@@ -58,7 +59,7 @@ namespace world_sim {
 
 				const ecs::EntityID colonist = world.createEntity();
 				ecs::Memory			memory;
-				memory.rememberWorldEntity(ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), registry.getDefNameId(kStorageContainer), static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Storage)));
+				memory.rememberWorldEntity(world_sim::testing::fromLandingPoint(glm::vec2{0.0F, 0.0F}), registry.getDefNameId(kStorageContainer), static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Storage)));
 				world.addComponent<ecs::Memory>(colonist, std::move(memory));
 				ecs::joinColony(world, colonist);
 
@@ -124,7 +125,7 @@ namespace world_sim {
 			registry.registerTestDefinition(shelfDef);
 
 			const ecs::EntityID shelf = world.createEntity();
-			ecs::setPosition(world, shelf, ecs::playFramePoint(glm::vec2{6.0F, 0.0F}));
+			ecs::setPosition(world, shelf, world_sim::testing::fromLandingPoint(glm::vec2{6.0F, 0.0F}));
 			world.addComponent<ecs::Appearance>(shelf, ecs::Appearance{kToolShelf});
 			world.addComponent<ecs::Inventory>(shelf, ecs::Inventory::createForStorage());
 			world.addComponent<ecs::StorageConfiguration>(shelf, ecs::StorageConfiguration::createDefault(*shelfDef.capabilities.storage));

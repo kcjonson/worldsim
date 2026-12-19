@@ -15,7 +15,6 @@
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/ColonyMembership.h>
-#include <ecs/EntityPosition.h>
 #include <ecs/components/FacingDirection.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
@@ -113,8 +112,9 @@ namespace {
 		return silhouetteRingsContain(*sil, drawn, worldPos);
 	}
 
-	bool placedUnderClick(const assets::PlacedEntity& pe, glm::vec2 worldPos, float fallbackRadius) {
-		return underClick(pe.templateId, assets::InstanceTransform(ecs::playFrameMeters(pe.point), pe.rotation, pe.scale), worldPos, fallbackRadius);
+	// `frameMeters` is the click in `frame`, where the entity is placed too.
+	bool placedUnderClick(const assets::PlacedEntity& pe, const world::Frame& frame, glm::vec2 frameMeters, float fallbackRadius) {
+		return underClick(pe.templateId, assets::InstanceTransform(frame.meters(pe.point), pe.rotation, pe.scale), frameMeters, fallbackRadius);
 	}
 
 	bool spriteUnderClick(const assets::EntitySprite& sprite, glm::vec2 worldPos, float fallbackRadius) {
@@ -348,20 +348,20 @@ SelectionSystem::SelectionSystem(const Args& args)
 	, callbacks(args.callbacks) {}
 
 std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point) {
-	// Entities and items are still read in play-frame metres; construction is asked at the point, exactly.
-	const glm::vec2			 worldPos = ecs::playFrameMeters(point);
+	// The hit tests run in metres of a frame at the click; construction is asked at the point, exactly.
 	const world::Frame		 clickFrame = world::Frame::at(point);
+	const glm::vec2			 worldPos = clickFrame.meters(point);
 	const geometry::Vec2i64 clickMm = clickFrame.millimeters(point);
 	std::vector<Selection> candidates;
 
 	// Player visibility (player-visibility.md 3.7): a mover that is not a colonist can be picked only
 	// while it is in sight, and everything else only where its position is seen. Colonists always.
 	const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(*ecsWorld);
-	const auto						   selectableAt = [this, visibility](ecs::EntityID entity, glm::vec2 position) {
+	const auto						   selectableAt = [this, visibility](ecs::EntityID entity, world::WorldPoint position) {
 		  if (visibility == nullptr || ecs::isColonyMember(*ecsWorld, entity)) {
 			  return true;
 		  }
-		  return ecsWorld->getComponent<ecs::AgentRadius>(entity) != nullptr ? visibility->isVisible(ecs::playFramePoint(position)) : visibility->isSeen(ecs::playFramePoint(position));
+		  return ecsWorld->getComponent<ecs::AgentRadius>(entity) != nullptr ? visibility->isVisible(position) : visibility->isSeen(position);
 	};
 
 	// Priority 1: Check ECS colonists first (dynamic, moving entities). Centroid pre-cull
@@ -372,7 +372,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 	ecs::EntityID closestColonist = 0;
 
 	for (auto [entity, location, member] : ecsWorld->view<ecs::Location, ecs::ColonyMember>()) {
-		const glm::vec2 standing = ecs::playFrameMeters(location.point);
+		const glm::vec2 standing = clickFrame.meters(location.point);
 		float dx = standing.x - worldPos.x;
 		float dy = standing.y - worldPos.y;
 		float dist = std::sqrt(dx * dx + dy * dy);
@@ -421,11 +421,11 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 	// below). Same centroid pre-cull then silhouette test as colonists.
 	SelectionPick station;
 	for (auto [entity, location, appearance, workQueue] : ecsWorld->view<ecs::Location, ecs::Appearance, ecs::WorkQueue>()) {
-		const glm::vec2 meters = ecs::playFrameMeters(location.point);
+		const glm::vec2 meters = clickFrame.meters(location.point);
 		if (!ecs::isWorkingStation(*ecsWorld, entity)) {
 			continue;
 		}
-		if (!selectableAt(entity, meters)) {
+		if (!selectableAt(entity, location.point)) {
 			continue;
 		}
 		float dx = meters.x - worldPos.x;
@@ -447,10 +447,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		auto* location = ecsWorld->getComponent<ecs::Location>(closestStation);
 		auto* appearance = ecsWorld->getComponent<ecs::Appearance>(closestStation);
 		if (location != nullptr && appearance != nullptr) {
-			const glm::vec2 meters = ecs::playFrameMeters(location->point);
-			candidates.emplace_back(
-				CraftingStationSelection{closestStation, appearance->defName, cedar::Vec2{meters.x, meters.y}}
-			);
+			candidates.emplace_back(CraftingStationSelection{closestStation, appearance->defName, location->point});
 		}
 	}
 
@@ -462,7 +459,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 	SelectionPick furniture;
 	SelectionPick groundThing;
 	for (auto [entity, location, appearance] : ecsWorld->view<ecs::Location, ecs::Appearance>()) {
-		const glm::vec2 meters = ecs::playFrameMeters(location.point);
+		const glm::vec2 meters = clickFrame.meters(location.point);
 		float dx = meters.x - worldPos.x;
 		float dy = meters.y - worldPos.y;
 		float dist = std::sqrt(dx * dx + dy * dy);
@@ -480,7 +477,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		if (packaging != nullptr && packaging->beingCarried) {
 			continue;
 		}
-		if (!selectableAt(entity, meters)) {
+		if (!selectableAt(entity, location.point)) {
 			continue;
 		}
 		if (!isPartsTemplate(dynamicRenderTemplate(ecsWorld, entity, appearance))) {
@@ -518,10 +515,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		auto* appearance = ecsWorld->getComponent<ecs::Appearance>(closestStorage);
 		if (location != nullptr && appearance != nullptr) {
 			bool isPackaged = ecsWorld->getComponent<ecs::Packaged>(closestStorage) != nullptr;
-			const glm::vec2 meters = ecs::playFrameMeters(location->point);
-			candidates.emplace_back(
-				FurnitureSelection{closestStorage, appearance->defName, cedar::Vec2{meters.x, meters.y}, isPackaged}
-			);
+			candidates.emplace_back(FurnitureSelection{closestStorage, appearance->defName, location->point, isPackaged});
 		}
 	}
 
@@ -536,8 +530,8 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 	ecs::EntityID closestSlop = 0;
 
 	for (auto [entity, location, appearance, stack] : ecsWorld->view<ecs::Location, ecs::Appearance, ecs::ResourceStack>()) {
-		const glm::vec2 meters = ecs::playFrameMeters(location.point);
-		if (!selectableAt(entity, meters)) {
+		const glm::vec2 meters = clickFrame.meters(location.point);
+		if (!selectableAt(entity, location.point)) {
 			continue;
 		}
 		const float dx = meters.x - worldPos.x;
@@ -565,10 +559,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		auto* location = ecsWorld->getComponent<ecs::Location>(closestPile);
 		auto* appearance = ecsWorld->getComponent<ecs::Appearance>(closestPile);
 		if (location != nullptr && appearance != nullptr) {
-			const glm::vec2 meters = ecs::playFrameMeters(location->point);
-			candidates.emplace_back(
-				ResourcePileSelection{closestPile, appearance->defName, cedar::Vec2{meters.x, meters.y}}
-			);
+			candidates.emplace_back(ResourcePileSelection{closestPile, appearance->defName, location->point});
 		}
 	}
 
@@ -577,10 +568,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		const auto* location = ecsWorld->getComponent<ecs::Location>(closestGround);
 		const auto* appearance = ecsWorld->getComponent<ecs::Appearance>(closestGround);
 		if (location != nullptr && appearance != nullptr) {
-			const glm::vec2 meters = ecs::playFrameMeters(location->point);
-			candidates.emplace_back(
-				GroundThingSelection{closestGround, appearance->defName, cedar::Vec2{meters.x, meters.y}}
-			);
+			candidates.emplace_back(GroundThingSelection{closestGround, appearance->defName, location->point});
 		}
 	}
 
@@ -606,7 +594,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 			if (visibility != nullptr && !visibility->isSeen(placedEntity->point)) {
 				continue;
 			}
-			if (!placedUnderClick(*placedEntity, worldPos, kSelectionRadius)) {
+			if (!placedUnderClick(*placedEntity, clickFrame, worldPos, kSelectionRadius)) {
 				continue;
 			}
 			hits.push_back(placedEntity);
@@ -615,8 +603,8 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		// stable_sort so entities with equal anchorY keep a deterministic order (matches
 		// WorldDepthSort's stability): the candidate-key vector stays identical across
 		// same-spot clicks, so click-cycling advances instead of resetting.
-		std::stable_sort(hits.begin(), hits.end(), [](const assets::PlacedEntity* a, const assets::PlacedEntity* b) {
-			return ecs::playFrameMeters(a->point).y + a->anchorRise > ecs::playFrameMeters(b->point).y + b->anchorRise; // largest anchorY = frontmost
+		std::stable_sort(hits.begin(), hits.end(), [&clickFrame](const assets::PlacedEntity* a, const assets::PlacedEntity* b) {
+			return clickFrame.meters(a->point).y + a->anchorRise > clickFrame.meters(b->point).y + b->anchorRise; // largest anchorY = frontmost
 		});
 		for (const auto* placedEntity : hits) {
 			candidates.emplace_back(WorldEntitySelection{placedEntity->defName, placedEntity->point});
@@ -632,7 +620,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 	// insertion order; a contained hit wins, tie-break the highest id (deterministic,
 	// matching foundationAt / segmentAt). Openings don't overlap, so "contained"
 	// resolves uniquely except on a shared boundary, which the id tie-break settles.
-	const bool clickSeen = visibility == nullptr || visibility->isSeen(ecs::playFramePoint(worldPos));
+	const bool clickSeen = visibility == nullptr || visibility->isSeen(point);
 	if (constructionWorld != nullptr && clickSeen) {
 		construction::OpeningId hitOpening = construction::kInvalidOpening;
 		for (const auto& opening : constructionWorld->openings()) {
@@ -710,9 +698,12 @@ void SelectionSystem::handleClick(float screenX, float screenY, int viewportW, i
 
 	// Convert screen position to world position
 	const world::WorldPoint point = camera->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter);
-	const glm::vec2			worldPos = ecs::playFrameMeters(point);
+	const glm::dvec2		inChunk = point.metersInChunk();
 
-	LOG_DEBUG(Game, "Click at screen (%.1f, %.1f) -> world (%.2f, %.2f)", screenX, screenY, worldPos.x, worldPos.y);
+	LOG_DEBUG(
+		Game, "Click at screen (%.1f, %.1f) -> chunk (%d, %d) at (%.2f, %.2f)", screenX, screenY, point.chunk().column(), point.chunk().row(),
+		inChunk.x, inChunk.y
+	);
 
 	// Gather every entity under the cursor, ordered highest-priority-first, then build
 	// the matching identity keys so we can tell a repeat same-spot click from a new one.

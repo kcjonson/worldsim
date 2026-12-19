@@ -31,9 +31,7 @@ namespace world_sim {
 			error = "foundation-modify: " + chain.error;
 			return std::nullopt;
 		}
-		for (const world::WorldPoint point : chain.points) {
-			command.chain.push_back(playFrameVec(point));
-		}
+		command.chain = std::move(chain.points);
 		if (std::string refusal = pointCountRefusal("foundation-modify", 2, command.chain.size()); !refusal.empty()) {
 			error = std::move(refusal);
 			return std::nullopt;

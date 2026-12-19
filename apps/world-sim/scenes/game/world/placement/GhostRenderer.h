@@ -35,7 +35,7 @@ class GhostRenderer {
 	/// Render the ghost at the given world position; nothing for a def that is not a parts def
 	/// @param itemViews The renderer whose item view cache the ghost's view is read from and built into
 	/// @param defName Asset definition name to render
-	/// @param worldPos World position (center of entity)
+	/// @param point Where the item's pivot is
 	/// @param turnQuanta The turn the item is drawn at
 	/// @param camera World camera for coordinate transforms
 	/// @param viewportWidth Viewport width in pixels
@@ -45,7 +45,7 @@ class GhostRenderer {
 	/// @param uiScale The interface size: a logical pixel of the overlays' lines and labels is this many screen pixels
 	void render(worldview::InstancedEntityRenderer& itemViews,
 				const std::string& defName,
-				cedar::Vec2 worldPos,
+				world::WorldPoint point,
 				uint32_t turnQuanta,
 				const world::WorldCamera& camera,
 				int viewportWidth,
@@ -54,14 +54,14 @@ class GhostRenderer {
 				bool isValid,
 				float uiScale);
 
-	/// The reason a ghost at `worldPos` can't go there (rotatable-placed-items 14.4), a short label beside it in the
+	/// The reason a ghost at `point` can't go there (rotatable-placed-items 14.4), a short label beside it in the
 	/// invalid tint, sized by the interface scale.
-	void renderRefusal(std::string_view label, cedar::Vec2 worldPos, const world::WorldCamera& camera, int viewportWidth, int viewportHeight, float uiScale);
+	void renderRefusal(std::string_view label, world::WorldPoint point, const world::WorldCamera& camera, int viewportWidth, int viewportHeight, float uiScale);
 
 	/// The use areas of the item a ghost would leave with nowhere to stand, at its own spot and turn, in the refused tint
 	/// (rotatable-placed-items 14.4, "Blocks another item").
 	void renderBlockedUseAreas(
-		const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta, const world::WorldCamera& camera, int viewportWidth,
+		const std::string& defName, world::WorldPoint point, uint32_t turnQuanta, const world::WorldCamera& camera, int viewportWidth,
 		int viewportHeight, float uiScale
 	);
 

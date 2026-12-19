@@ -12,7 +12,6 @@
 #include <construction/StructureFrame.h>
 #include <construction/WallHostInvariant.test.h>
 #include <ecs/components/AgentRadius.h>
-#include <ecs/EntityPosition.h>
 #include <nav/NavInputBuilder.h>
 #include <nav/NavMesh.h>
 #include <nav/PathQuery.h>
@@ -35,6 +34,9 @@
 #include <construction/StructureFrame.h>
 
 using world_sim::testing::DrawingWallChainTest;
+using world_sim::testing::fromLandingPoint;
+using world_sim::testing::landingFrame;
+using world_sim::testing::landingMeters;
 using world_sim::testing::kDrawingZoom;
 using world_sim::testing::kViewportHeight;
 using world_sim::testing::kViewportWidth;
@@ -206,10 +208,10 @@ namespace {
 				assets::ConstructionRegistry::Get().snapping(), world_sim::testing::kPixelsPerMeter * seen.camera.zoom()
 			);
 			const Refusal refused{
-				.onOwnCorner = shown.wallHost == foundation && onInsetCorner(foundation, geometry::quantize(shown.snap->point)),
+				.onOwnCorner = shown.wallHost == foundation && onInsetCorner(foundation, geometry::quantize(landingMeters(shown, shown.snap->point))),
 				.shownHost = shown.wallHost,
 				.pointerNamed = construction::pointedFoundation(
-					drawing->world(), drawing->toolFrame(), drawing->toolFrame().meters(ecs::playFramePoint(aimed)), snapping, {}
+					drawing->world(), drawing->toolFrame(), drawing->toolFrame().meters(fromLandingPoint(aimed)), snapping, {}
 				),
 			};
 			if (toasts.size() == toastsBefore && !shown.verdict.proposed) {
@@ -308,7 +310,7 @@ namespace {
 			if (!open.points.empty()) {
 				loop.onOwnCorners = loop.onOwnCorners && open.wallHost == foundation;
 				for (const cedar::Vec2 point : open.points) {
-					loop.onOwnCorners = loop.onOwnCorners && onInsetCorner(foundation, geometry::quantize(point));
+					loop.onOwnCorners = loop.onOwnCorners && onInsetCorner(foundation, geometry::quantize(landingMeters(open, point)));
 				}
 			}
 			loop.closed = open.points.empty() && added == count && hostedThere;
@@ -329,10 +331,10 @@ TEST_F(DrawingWallNeighboursTest, AChainStartedOnTheNeighboursSideOfASharedCorne
 	clickWith(*drawing, {-hair, -2.0F + hair}); // the shared corner (0, -2), a pixel inside the first foundation
 	ASSERT_EQ(drawing->status().pointCount, 1) << lastToast();
 	EXPECT_EQ(drawing->snapshot().wallHost, pair.first);
-	EXPECT_LT(drawing->snapshot().points.front().x, 0.0F);
+	EXPECT_LT(landingMeters(drawing->snapshot(), drawing->snapshot().points.front()).x, 0.0F);
 	hover({5.0F, -2.0F});
 	EXPECT_EQ(drawing->snapshot().wallHost, pair.second);
-	EXPECT_GT(drawing->snapshot().points.front().x, 0.0F);
+	EXPECT_GT(landingMeters(drawing->snapshot(), drawing->snapshot().points.front()).x, 0.0F);
 	for (const glm::vec2 corner : {glm::vec2{5.0F, -2.0F}, glm::vec2{5.0F, 2.0F}, glm::vec2{0.0F, 2.0F}, glm::vec2{-hair, -2.0F + hair}}) {
 		clickWith(*drawing, corner);
 	}
@@ -406,8 +408,8 @@ TEST_F(DrawingWallNeighboursTest, APointerExactlyOnASharedEdgeIsJudgedOnClickAsI
 	const glm::vec2 onSharedEdge{0.0F, 0.0F};
 	drawing->activateWallTool();
 	hoverFreeform(onSharedEdge);
-	ASSERT_EQ(drawing->snapshot().pointer->x, 0.0F);
-	EXPECT_GT(drawing->snapshot().snap->point.x, 0.0F);
+	ASSERT_EQ(landingMeters(drawing->snapshot(), *drawing->snapshot().pointer).x, 0.0F);
+	EXPECT_GT(landingMeters(drawing->snapshot(), drawing->snapshot().snap->point).x, 0.0F);
 	const world_sim::DrawingSnapshot::Verdict first = drawing->snapshot().verdict;
 	ASSERT_TRUE(first.valid && first.proposed) << first.reason;
 	clickFreeform(onSharedEdge);
@@ -422,7 +424,7 @@ TEST_F(DrawingWallNeighboursTest, APointerExactlyOnASharedEdgeIsJudgedOnClickAsI
 	const world_sim::DrawingSnapshot::Verdict later = drawing->snapshot().verdict;
 	toasts.clear();
 	clickFreeform(onSharedEdge);
-	EXPECT_LT(drawing->snapshot().snap->point.x, 0.0F);
+	EXPECT_LT(landingMeters(drawing->snapshot(), drawing->snapshot().snap->point).x, 0.0F);
 	if (later.valid) {
 		EXPECT_EQ(drawing->status().pointCount, 2) << lastToast();
 	} else {
@@ -455,7 +457,7 @@ TEST_F(DrawingWallNeighboursTest, AHelperOverTheNeighbourNeverSettlesOntoItsWall
 	ASSERT_TRUE(shown.snap.has_value());
 	EXPECT_NE(shown.snap->kind, construction::SnapKind::None) << "a helper took the point";
 	EXPECT_NE(shown.snap->kind, construction::SnapKind::WallEndpoint);
-	EXPECT_NE(geometry::quantize(shown.snap->point), neighbourCorner);
+	EXPECT_NE(geometry::quantize(landingMeters(shown, shown.snap->point)), neighbourCorner);
 	EXPECT_EQ(shown.wallHost, pair.first);
 	EXPECT_FALSE(shown.verdict.valid);
 }
@@ -510,7 +512,7 @@ TEST_F(DrawingWallNeighboursTest, EachFoundationOfAPairIsWalledWholeAndItsNeighb
 						EXPECT_TRUE(construction::wall_host_test::wallsInsideHostsAndOpeningsOnWalls(drawing->world()));
 						EXPECT_TRUE(
 							construction::seamState(
-								drawing->world(), construction::piecesInReach(drawing->world(), construction::test::playFrame()), construction::SeamWalls::Every,
+								drawing->world(), construction::piecesInReach(drawing->world(), landingFrame()), construction::SeamWalls::Every,
 								assets::ConstructionRegistry::Get().constraints().minParallelClearanceMm
 							)
 								.unclosed.empty()
@@ -590,8 +592,8 @@ namespace {
 		[[nodiscard]] geometry::nav::NavMesh mesh() const {
 			geometry::nav::NavMeshInput input;
 			input.polygons.push_back(nav::borderRing({-10000, -10000}, {10000, 10000}));
-			nav::extractWalls(drawing->world(), construction::piecesInReach(drawing->world(), construction::test::playFrame()), assets::ConstructionRegistry::Get(), input.polygons, input.doors);
-			nav::appendSeamClosures(drawing->world(), construction::piecesInReach(drawing->world(), construction::test::playFrame()), input.polygons);
+			nav::extractWalls(drawing->world(), construction::piecesInReach(drawing->world(), landingFrame()), assets::ConstructionRegistry::Get(), input.polygons, input.doors);
+			nav::appendSeamClosures(drawing->world(), construction::piecesInReach(drawing->world(), landingFrame()), input.polygons);
 			return geometry::nav::buildNavMesh(input);
 		}
 
@@ -741,7 +743,7 @@ TEST_F(DrawingSeamRoomTest, OneSquareWalledOnTheSeamMakesTwoRoomsADoorJoins) {
 	EXPECT_FALSE(reachable(mesh(), kEast, kOutside));
 
 	const construction::SegmentId			  seamWall = wallNear({0.0F, 0.0F});
-	const construction::ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), drawing->world(), construction::test::playFrame());
+	const construction::ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), drawing->world(), landingFrame());
 	const construction::ValidationResult	  verdict = validator.validateOpening(seamWall, 0.5F, "Door", "Wood", "Regular");
 	ASSERT_TRUE(verdict.ok()) << construction::validationReason(verdict.code);
 	ASSERT_NE(drawing->world().addOpening(seamWall, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
@@ -796,7 +798,7 @@ TEST_F(DrawingWallNeighboursTest, ASharedCornerIsTakenOnTheSmallOneFromEitherSid
 
 		hover({side, 1.0F - pixel}); // its other shared corner
 		EXPECT_EQ(drawing->snapshot().wallHost, pair.second);
-		EXPECT_GT(drawing->snapshot().points.front().x, 0.0F);
+		EXPECT_GT(landingMeters(drawing->snapshot(), drawing->snapshot().points.front()).x, 0.0F);
 		EXPECT_TRUE(drawing->snapshot().verdict.valid) << drawing->snapshot().verdict.reason;
 		clickWith(*drawing, {side, 1.0F - pixel});
 		EXPECT_EQ(drawing->status().pointCount, 2) << lastToast();
@@ -1051,7 +1053,7 @@ TEST_F(DrawingSeamRoomTest, AChainConvergingOnTheSeamIsTakenDrawnEitherWayRound)
 		EXPECT_EQ(drawing->world().segments().size(), before + 2U);
 		EXPECT_TRUE(
 			construction::seamState(
-				drawing->world(), construction::piecesInReach(drawing->world(), construction::test::playFrame()), construction::SeamWalls::Every, assets::ConstructionRegistry::Get().constraints().minParallelClearanceMm
+				drawing->world(), construction::piecesInReach(drawing->world(), landingFrame()), construction::SeamWalls::Every, assets::ConstructionRegistry::Get().constraints().minParallelClearanceMm
 			)
 				.unclosed.empty()
 		);
@@ -1137,7 +1139,7 @@ TEST_F(DrawingSeamRoomTest, ADoorKeepsTheOpeningMarginFromAClosure) {
 					}
 				} else {
 					ASSERT_TRUE(eastWalls().empty());
-					const construction::ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), built, construction::test::playFrame());
+					const construction::ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), built, landingFrame());
 					const construction::ValidationResult verdict = validator.validateOpening(seamWall, doorAt, "Door", "Wood", "Regular");
 					EXPECT_EQ(verdict.ok(), taken) << construction::validationReason(verdict.code);
 				}
@@ -1157,7 +1159,7 @@ TEST_F(DrawingSeamRoomTest, ADoorOnAThirdWallAtACornerClosureRefusesTheNeighbour
 	ASSERT_TRUE(wallRound(ids[0], 0, 1, std::nullopt).refusals.empty());
 	ASSERT_TRUE(wallRound(ids[1], 0, 1, std::nullopt).refusals.empty());
 	const construction::ConstructionWorld&		 walled = drawing->world();
-	const std::vector<construction::SeamClosure> closures = construction::seamClosures(walled, construction::piecesInReach(walled, construction::test::playFrame()), construction::SeamWalls::Every);
+	const std::vector<construction::SeamClosure> closures = construction::seamClosures(walled, construction::piecesInReach(walled, landingFrame()), construction::SeamWalls::Every);
 	const auto									 corner = std::ranges::find_if(closures, [](const construction::SeamClosure& closure) {
 		  return closure.shape == construction::SeamClosureShape::CornerToCorner;
 	  });
@@ -1173,7 +1175,7 @@ TEST_F(DrawingSeamRoomTest, ADoorOnAThirdWallAtACornerClosureRefusesTheNeighbour
 		}
 	}
 	ASSERT_NE(third, construction::kInvalidSegment);
-	const std::optional<std::pair<double, double>> stretch = construction::seamClosureStretch(walled, construction::test::playFrame(), *corner, third);
+	const std::optional<std::pair<double, double>> stretch = construction::seamClosureStretch(walled, landingFrame(), *corner, third);
 	ASSERT_TRUE(stretch.has_value()) << "the closure reaches the third wall";
 	const construction::WallSegment& thirdWall = *walled.getSegment(third);
 	const cedar::Vec2				 first = geometry::dequantize(construction::test::millimeters(walled.getVertex(thirdWall.v0)->point));

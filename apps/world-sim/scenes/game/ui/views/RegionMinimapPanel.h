@@ -7,8 +7,6 @@
 // and click-to-navigate belong to the Minimap epic; the map is a flat inset surface, and a press on the
 // panel goes no further. kWidth wide unless its size says otherwise.
 
-#include "scenes/game/ui/adapters/ColonistAdapter.h"
-
 #include <theme/Panel.h>
 
 #include <cedar/graphics/Rect.h>
@@ -30,8 +28,8 @@ namespace world_sim {
 
 		// Once: the map window's centre, and the landing coordinates its label shows.
 		void setContext(cedar::Vec2 crashSite, double latDeg, double lonDeg);
-		// Each frame: the camera's visible rect and the colonists, in world metres.
-		void updateData(const cedar::Rect& visibleRect, const std::vector<adapters::ColonistData>& colonists);
+		// Each frame: the camera's visible rect and the colonists' dots, in the metres of the crash site's.
+		void updateData(const cedar::Rect& visibleRect, const std::vector<cedar::Vec2>& colonistDots);
 
 		[[nodiscard]] const char* typeName() const override { return "RegionMinimapPanel"; }
 

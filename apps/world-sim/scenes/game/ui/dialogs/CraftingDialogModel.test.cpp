@@ -1,6 +1,7 @@
 // The crafting dialog's model and the station panel: what they say of a recipe's time and materials.
 
 #include "CraftingDialogModel.h"
+#include "scenes/game/LandingTestPoints.test.h"
 
 #include "scenes/game/ui/adapters/CraftingAdapter.h"
 
@@ -124,7 +125,7 @@ namespace world_sim {
 			void remember(ecs::EntityID who, const char* defName, glm::vec2 position) {
 				const auto&	   registry = assets::AssetRegistry::Get();
 				const uint32_t id = registry.getDefNameId(defName);
-				world.getComponent<ecs::Memory>(who)->rememberWorldEntity(ecs::playFramePoint(position), id, registry.getCapabilityMask(id));
+				world.getComponent<ecs::Memory>(who)->rememberWorldEntity(world_sim::testing::fromLandingPoint(position), id, registry.getCapabilityMask(id));
 			}
 
 			void giveAxe(ecs::EntityID who) { world.getComponent<ecs::Inventory>(who)->addItem(kAxe, 1); }
@@ -179,12 +180,12 @@ namespace world_sim {
 					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 				);
 				ecs::testing::wireChains(world, ecs::testing::shippedEntries(), chains);
-				ecs::setPosition(world, station, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
+				ecs::setPosition(world, station, world_sim::testing::fromLandingPoint(glm::vec2{0.0F, 0.0F}));
 				ecs::Inventory store = ecs::Inventory::createForStorage();
 				store.addItem(kWood, kWoodNeeded);
 				world.addComponent<ecs::Inventory>(station, std::move(store));
 				const ecs::EntityID crafter = world.createEntity();
-				ecs::setPosition(world, crafter, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
+				ecs::setPosition(world, crafter, world_sim::testing::fromLandingPoint(glm::vec2{0.0F, 0.0F}));
 				world.addComponent<ecs::NeedsComponent>(crafter, ecs::testing::shippedNeeds());
 				world.addComponent<ecs::Memory>(crafter);
 				world.addComponent<ecs::Inventory>(crafter, ecs::Inventory::createForColonist());

@@ -14,7 +14,7 @@ namespace world_sim {
 
 	struct MemoryEntity {
 		std::string name; // "Berry Bush"
-		float		x = 0.0F;
+		float		x = 0.0F; // metres east and north of the colonist
 		float		y = 0.0F;
 	};
 

@@ -5,7 +5,6 @@
 
 #include <ecs/World.h>
 #include <ecs/ColonyMembership.h>
-#include <ecs/EntityPosition.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/Memory.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
@@ -145,23 +144,20 @@ namespace worldview {
 		return meshes;
 	}
 
-	assets::DrawBound coverDrawBound(ecs::World& world, const world::WorldCamera& camera, int viewportWidth, int viewportHeight, float pixelsPerMeter) {
+	assets::DrawBound coverDrawBound(ecs::World& world, const assets::RenderFrame& frame) {
 		const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(world);
 		if (visibility == nullptr) {
 			return assets::DrawBound::everywhere();
 		}
-		const assets::VisibleBounds view = assets::computeVisibleBounds(
-			camera, viewportWidth, viewportHeight, pixelsPerMeter, assets::entityCullMarginMeters(assets::AssetRegistry::Get().maxReachMeters())
-		);
-		// The draw bound is in the play frame, as the entities culled against it are until they hand out points.
+		const assets::VisibleBounds view = frame.visible(assets::entityCullMarginMeters(assets::AssetRegistry::Get().maxReachMeters()));
 		std::vector<ecs::PlayerVisibilitySystem::SeenBox> boxes;
 		visibility->appendSeenBoxes(
-			ecs::playFramePoint(glm::vec2{view.minX, view.minY}), glm::dvec2{view.maxX - view.minX, view.maxY - view.minY}, boxes
+			world::WorldPoint(frame.anchor(), glm::dvec2{0.0}) + glm::vec2{view.minX, view.minY}, glm::dvec2{view.maxX - view.minX, view.maxY - view.minY}, boxes
 		);
-		const float		  margin = drawBoundMarginMeters(camera, pixelsPerMeter);
+		const float		  margin = kDrawBoundMarginPixels / frame.scale();
 		assets::DrawBound bound;
 		for (const ecs::PlayerVisibilitySystem::SeenBox& box : boxes) {
-			const glm::vec2 low	 = ecs::playFrameMeters(box.low);
+			const glm::vec2 low	 = frame.meters(box.low);
 			const glm::vec2 high = low + glm::vec2(box.size);
 			bound.add({low.x - margin, high.x + margin, low.y - margin, high.y + margin});
 		}

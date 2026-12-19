@@ -128,7 +128,8 @@ namespace world_sim {
 	};
 
 	/// What the tool holds right now, as plain data for the dev state view (`what=drawing`). Built on
-	/// request by DrawingSystem::snapshot(); nothing in the frame loop fills it.
+	/// request by DrawingSystem::snapshot(); nothing in the frame loop fills it. Every place in it is metres in
+	/// `frame`, the tool's frame (DrawingSystem::toolFrame).
 	struct DrawingSnapshot {
 		/// What the pointer proposed on its last move: the snapped point and what placed it.
 		struct Snap {
@@ -151,6 +152,7 @@ namespace world_sim {
 			std::string reason; // empty unless refused
 		};
 
+		world::Frame									frame{world::ChunkCoordinate{}};
 		std::optional<ToolKind>							tool;
 		float											lengthIncrementMeters = 0.0F; // what Round lengths rounds to at the current zoom
 		construction::FoundationId						modifyTarget = construction::kInvalidFoundation; // Modify only
@@ -158,9 +160,9 @@ namespace world_sim {
 		std::string										openingType;								   // the opening tool only
 		construction::FoundationId						wallHost = construction::kInvalidFoundation;   // the wall tool only
 		bool											followingPointer = false;
-		std::optional<cedar::Vec2>					pointer;			  // the pointer's world position before any snap, while following it
+		std::optional<cedar::Vec2>					pointer;			  // the pointer before any snap, while following it
 		bool											pressPending = false; // the Rectangle tool saw a press and awaits its release
-		std::vector<cedar::Vec2>					points;				  // placed, world meters (the Rectangle tool: its first corner)
+		std::vector<cedar::Vec2>					points;				  // placed (the Rectangle tool: its first corner)
 		std::vector<cedar::Vec2>					rectangleCorners;	  // the pending rectangle, empty when none
 		std::string										rectangleLabel;
 		std::optional<Snap>								snap;		 // none while paused, and for the opening tool
@@ -373,9 +375,10 @@ namespace world_sim {
 		/// draws in the wall views.
 		void renderCommittedWalls(int viewportW, int viewportH);
 
-		/// Draw each cached opening (on a wall of a graph with no wall view) that intersects `visibleWorld`: a built
-		/// one as its plan drawing, a blueprint as the outline of its footprint in the blueprint's line.
-		void renderCommittedOpenings(const cedar::Rect& visibleWorld, int viewportW, int viewportH);
+		/// Draw each cached opening (on a wall of a graph with no wall view) that comes within `marginMeters` of what
+		/// the screen shows (`visible`): a built one as its plan drawing, a blueprint as the outline of its footprint in
+		/// the blueprint's line.
+		void renderCommittedOpenings(const world::VisibleArea& visible, float marginMeters, int viewportW, int viewportH);
 
 		/// Build progress in [0,1] for a blueprint foundation: workDone/workTotal off its ECS mirror (0 when
 		/// unspawned).
@@ -475,7 +478,7 @@ namespace world_sim {
 		/// Precondition: callers must nav-validate the chain first (the dev verb does
 		/// via wallChainGroundRefusal); this bypasses the on-mesh check.
 		DevWallCommit devCommitWalls(
-			const std::vector<cedar::Vec2>& pts,
+			const std::vector<world::WorldPoint>& pts,
 			const std::string&					 material,
 			const std::string&					 thicknessPreset,
 			construction::FoundationId			 host,
@@ -499,14 +502,14 @@ namespace world_sim {
 		/// own ring and material (manifest, work, HP). kInvalidEntity for an unknown id.
 		ecs::EntityID spawnBlueprintEntity(construction::FoundationId id);
 
-		/// Validate and apply the finished Modify chain `chain` (world meters, both ends on
+		/// Validate and apply the finished Modify chain `chain` (both ends on
 		/// `target`'s outline) as an addition, or with `subtract` a cut. The one Modify
 		/// path: the tool's commit and /api/dev/foundation-modify both land here. A
 		/// blueprint is reshaped in place (resizeBlueprintEntity), a cut cancelling the
 		/// wall blueprints it takes; an addition to a Built foundation commits an extension
 		/// blueprint that merges once built; a cut on a Built foundation places a pending
 		/// removal order (spawnRemovalOrder) and takes its walls down (takeDownWalls).
-		FoundationModifyOutcome applyModify(construction::FoundationId target, const std::vector<cedar::Vec2>& chain, bool subtract);
+		FoundationModifyOutcome applyModify(construction::FoundationId target, const std::vector<world::WorldPoint>& chain, bool subtract);
 
 		/// Merge a just-Built extension into its target: the topology union, and the
 		/// target entity takes over the extension's manifest, work, and HP and
@@ -578,12 +581,6 @@ namespace world_sim {
 		/// placeable.
 		[[nodiscard]] bool pointOnBuildableGround(cedar::Vec2 p) const;
 
-		/// Frame metres as play-frame metres, for the systems that still take them (player visibility, the nav mesh,
-		/// the placed-item index, the dev state view). Exact only near the landing; each goes when its owner's step
-		/// moves it to points.
-		[[nodiscard]] glm::vec2				 playMeters(cedar::Vec2 frameMeters) const;
-		[[nodiscard]] std::vector<glm::vec2> playMeters(const std::vector<cedar::Vec2>& frameMeters) const;
-		[[nodiscard]] cedar::Vec2			 playMetersFloat(cedar::Vec2 frameMeters) const;
 		[[nodiscard]] std::vector<world::WorldPoint> worldPoints(const std::vector<cedar::Vec2>& frameMeters) const;
 		[[nodiscard]] cedar::Vec2			 screenOf(cedar::Vec2 frameMeters, int viewportWidth, int viewportHeight) const;
 		/// Takes the pointer's world point into the tool's frame, first moving the frame to the pointer's chunk when
@@ -853,12 +850,12 @@ namespace world_sim {
 		/// validate the chain it would finish into modifyPreview_ and mark the click a commit.
 		void refreshModifyPreview();
 
-		/// Apply a chain already validated as `result` (validateModify of `chain`, in `frame`), refusing it
-		/// when modifyRefusal does. applyModify validates, then lands here.
+		/// Apply a chain of `chainPoints` points already validated as `result` (validateModify's, in `frame`),
+		/// refusing it when modifyRefusal does. applyModify validates, then lands here.
 		FoundationModifyOutcome applyValidatedModify(
 			construction::FoundationId					target,
 			const world::Frame&							frame,
-			const std::vector<cedar::Vec2>&				chain,
+			std::size_t									chainPoints,
 			const construction::FoundationModifyResult& result
 		);
 
@@ -876,7 +873,9 @@ namespace world_sim {
 		/// Clearing (the added ground may hold blockers). A cut keeps its phase for the construction
 		/// tick to re-decide, drops the materials beyond the smaller manifest on the ground it freed,
 		/// and keeps the share of the work done that the area it keeps holds.
-		void resizeBlueprintEntity(construction::FoundationId id, float areaBefore, const construction::FoundationModifyResult& result);
+		void resizeBlueprintEntity(
+			construction::FoundationId id, float areaBefore, const world::Frame& frame, const construction::FoundationModifyResult& result
+		);
 
 		/// Take down the walls a cut takes (result.takenWalls), blueprint and built cuts alike: a built
 		/// wall is marked for demolition (its openings follow through the demolition path), and a wall

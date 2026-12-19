@@ -41,6 +41,19 @@ namespace assets {
 			return mesh;
 		}
 
+		// The landing in a render frame: these tests measure their actors and their expected bounds from it.
+		glm::vec2 landingIn(const RenderFrame& frame) {
+			return frame.meters(world::WorldPoint{});
+		}
+
+		// What the camera's 800 x 600 view shows at 16 px a metre, padded by `margin`, in metres from the landing.
+		VisibleBounds visibleFromLanding(const world::WorldCamera& camera, float margin) {
+			const RenderFrame	frame(camera, 800, 600, 16.0F);
+			const VisibleBounds view = frame.visible(margin);
+			const glm::vec2		landing = landingIn(frame);
+			return {view.minX - landing.x, view.maxX - landing.x, view.minY - landing.y, view.maxY - landing.y};
+		}
+
 	} // namespace
 
 	TEST(WorldDepthSort, MeshYExtentScansVertices) {
@@ -154,9 +167,9 @@ namespace assets {
 	// reach-based margins, so a wide short template still gathers with no tall one loaded.
 	TEST(WorldDepthSort, VisibleBoundsPadByAtLeastTwoMetersAndByAWiderReach) {
 		const world::WorldCamera camera;
-		const VisibleBounds		 base  = computeVisibleBounds(camera, 800, 600, 16.0F, 0.0F);
+		const VisibleBounds		 base  = visibleFromLanding(camera, 0.0F);
 		const auto				 padOf = [&](float reachMeters) {
-			 const VisibleBounds vis = computeVisibleBounds(camera, 800, 600, 16.0F, entityCullMarginMeters(reachMeters));
+			 const VisibleBounds vis = visibleFromLanding(camera, entityCullMarginMeters(reachMeters));
 			 EXPECT_FLOAT_EQ(base.minX - vis.minX, vis.maxX - base.maxX);
 			 return base.minX - vis.minX;
 		};
@@ -221,16 +234,16 @@ namespace assets {
 			}
 			return nullptr;
 		};
-		// A static's play-frame position and depth key, as the stream's items carry them.
-		const auto playPositionOf = [](const PlacedEntity& entity) { return world::offset(world::WorldPoint{}, entity.point); };
-		const auto playAnchorOf = [&](const PlacedEntity& entity) { return playPositionOf(entity).y + entity.anchorRise; };
+		// A static's position from the landing and depth key, as the stream's items carry them.
+		const auto landingPositionOf = [](const PlacedEntity& entity) { return world::offset(world::WorldPoint{}, entity.point); };
+		const auto landingAnchorOf = [&](const PlacedEntity& entity) { return landingPositionOf(entity).y + entity.anchorRise; };
 
 		world::WorldCamera camera;
 		camera.setCenter(world::WorldPoint{} + glm::vec2(0.0F, 0.0F));
 		const DrawBound			everywhere = DrawBound::everywhere();
 
 		const auto expected = [&]() {
-			const VisibleBounds vis = computeVisibleBounds(camera, 800, 600, 16.0F, entityCullMarginMeters(AssetRegistry::Get().maxReachMeters()));
+			const VisibleBounds vis = visibleFromLanding(camera, entityCullMarginMeters(AssetRegistry::Get().maxReachMeters()));
 			std::vector<world::ChunkCoordinate> order(processed.begin(), processed.end());
 			std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.row() != b.row() ? a.row() < b.row() : a.column() < b.column(); });
 			const world::WorldPoint low = world::WorldPoint{} + glm::vec2{vis.minX, vis.minY};
@@ -239,7 +252,7 @@ namespace assets {
 			for (const auto& coord : order) {
 				for (const PlacedEntity* entity : executor.getChunkIndex(coord)->queryBox(low, size)) {
 					if (entity->isTallOccluder) {
-						entities.emplace_back(playAnchorOf(*entity), entity->templateId);
+						entities.emplace_back(landingAnchorOf(*entity), entity->templateId);
 					}
 				}
 			}
@@ -256,12 +269,12 @@ namespace assets {
 			return sorted;
 		};
 		// Each item's upright carries its entity's draw fields, and the item is where its entity is: moved back from the
-		// render frame to the play frame the entities are in. A static is measured from the corner of the chunk whose
+		// render frame to the landing the entities are measured from. A static is measured from the corner of the chunk whose
 		// index holds it, and its item carries that corner's place in the render frame.
 		std::unordered_set<world::ChunkCoordinate> staticChunks;
 		const auto entitiesOf = [&](const std::vector<DepthSortItem>& items) {
 			const RenderFrame				 frame(camera, 800, 600, 16.0F);
-			const glm::vec2					 play = frame.playOrigin();
+			const glm::vec2					 landing = landingIn(frame);
 			std::vector<uint32_t>			 entities;
 			for (const DepthSortItem& item : items) {
 				const Upright& upright = *item.upright;
@@ -272,9 +285,9 @@ namespace assets {
 					if (actor == nullptr) {
 						continue;
 					}
-					EXPECT_FLOAT_EQ(item.anchorY - play.y, actor->anchorY);
-					EXPECT_FLOAT_EQ(item.position().x - play.x, actor->position.x);
-					EXPECT_FLOAT_EQ(item.position().y - play.y, actor->position.y);
+					EXPECT_FLOAT_EQ(item.anchorY - landing.y, actor->anchorY);
+					EXPECT_FLOAT_EQ(item.position().x - landing.x, actor->position.x);
+					EXPECT_FLOAT_EQ(item.position().y - landing.y, actor->position.y);
 					continue;
 				}
 				const PlacedEntity*					  entity = nullptr;
@@ -291,9 +304,9 @@ namespace assets {
 				if (!holder) {
 					continue;
 				}
-				EXPECT_FLOAT_EQ(item.anchorY - play.y, playAnchorOf(*entity));
-				EXPECT_FLOAT_EQ(item.position().x - play.x, playPositionOf(*entity).x);
-				EXPECT_FLOAT_EQ(item.position().y - play.y, playPositionOf(*entity).y);
+				EXPECT_FLOAT_EQ(item.anchorY - landing.y, landingAnchorOf(*entity));
+				EXPECT_FLOAT_EQ(item.position().x - landing.x, landingPositionOf(*entity).x);
+				EXPECT_FLOAT_EQ(item.position().y - landing.y, landingPositionOf(*entity).y);
 				const world::ChunkCoordinate coord = *holder;
 				EXPECT_EQ(item.origin, frame.origin(coord));
 				const glm::vec2 inChunk = world::offset(world::WorldPoint(coord, glm::dvec2(0.0)), entity->point);
@@ -318,8 +331,8 @@ namespace assets {
 		// Each gather is a frame, drawn in the render frame of the camera as it is then.
 		const auto gatherFrame = [&]() {
 			const RenderFrame	frame(camera, 800, 600, 16.0F);
-			const DrawBound		bound = everywhere.shifted(frame.playOrigin().x, frame.playOrigin().y);
-			const RenderContext ctx{executor, processed, &actors, frame, 1, bound, frame.playOrigin()};
+			const DrawBound		bound = everywhere.shifted(landingIn(frame).x, landingIn(frame).y);
+			const RenderContext ctx{executor, processed, &actors, frame, 1, bound, landingIn(frame)};
 			gather.gather(ctx, {}, out);
 		};
 		gatherFrame();
@@ -411,8 +424,8 @@ namespace assets {
 		camera.setCenter(world::WorldPoint{} + glm::vec2(0.0F, 0.0F));
 		const DrawBound		everywhere = DrawBound::everywhere();
 		const RenderFrame ctxFrame(camera, 8000, 6000, 16.0F);
-		const DrawBound ctxBound = everywhere.shifted(ctxFrame.playOrigin().x, ctxFrame.playOrigin().y);
-		const RenderContext ctx{executor, processed, &actors, ctxFrame, 1, ctxBound, ctxFrame.playOrigin()};
+		const DrawBound ctxBound = everywhere.shifted(landingIn(ctxFrame).x, landingIn(ctxFrame).y);
+		const RenderContext ctx{executor, processed, &actors, ctxFrame, 1, ctxBound, landingIn(ctxFrame)};
 		WorldDepthGather	gather;
 		std::vector<DepthSortItem> out;
 		gather.gather(ctx, stretches, out);
@@ -460,8 +473,8 @@ namespace assets {
 		DrawBound	seen;
 		seen.add({0.0F, 5.0F, 0.0F, 5.0F});
 		const RenderFrame ctxFrame(camera, 8000, 6000, 16.0F);
-		const DrawBound ctxBound = seen.shifted(ctxFrame.playOrigin().x, ctxFrame.playOrigin().y);
-		const RenderContext ctx{executor, processed, &actors, ctxFrame, 1, ctxBound, ctxFrame.playOrigin()};
+		const DrawBound ctxBound = seen.shifted(landingIn(ctxFrame).x, landingIn(ctxFrame).y);
+		const RenderContext ctx{executor, processed, &actors, ctxFrame, 1, ctxBound, landingIn(ctxFrame)};
 		WorldDepthGather	gather;
 		std::vector<DepthSortItem> out;
 		gather.gather(ctx, {}, out);
@@ -477,8 +490,8 @@ namespace assets {
 		DrawBound near;
 		near.add({20.0F - reach + 0.01F, 30.0F, 0.0F, 5.0F});
 		const RenderFrame nearCtxFrame(camera, 8000, 6000, 16.0F);
-		const DrawBound nearCtxBound = near.shifted(nearCtxFrame.playOrigin().x, nearCtxFrame.playOrigin().y);
-		const RenderContext nearCtx{executor, processed, &actors, nearCtxFrame, 1, nearCtxBound, nearCtxFrame.playOrigin()};
+		const DrawBound nearCtxBound = near.shifted(landingIn(nearCtxFrame).x, landingIn(nearCtxFrame).y);
+		const RenderContext nearCtx{executor, processed, &actors, nearCtxFrame, 1, nearCtxBound, landingIn(nearCtxFrame)};
 		gather.gather(nearCtx, {}, out);
 		ASSERT_EQ(out.size(), 1U);
 		EXPECT_EQ(out.front().upright->position, glm::vec2(20.0F, 2.0F));
@@ -486,15 +499,15 @@ namespace assets {
 		// The view alone holds all five, so the culls above are the bound's.
 		const DrawBound		everywhere = DrawBound::everywhere();
 		const RenderFrame wholeCtxFrame(camera, 8000, 6000, 16.0F);
-		const DrawBound wholeCtxBound = everywhere.shifted(wholeCtxFrame.playOrigin().x, wholeCtxFrame.playOrigin().y);
-		const RenderContext wholeCtx{executor, processed, &actors, wholeCtxFrame, 1, wholeCtxBound, wholeCtxFrame.playOrigin()};
+		const DrawBound wholeCtxBound = everywhere.shifted(landingIn(wholeCtxFrame).x, landingIn(wholeCtxFrame).y);
+		const RenderContext wholeCtx{executor, processed, &actors, wholeCtxFrame, 1, wholeCtxBound, landingIn(wholeCtxFrame)};
 		gather.gather(wholeCtx, {}, out);
 		EXPECT_EQ(out.size(), 5U);
 
 		const DrawBound		nothing;
 		const RenderFrame emptyCtxFrame(camera, 8000, 6000, 16.0F);
-		const DrawBound emptyCtxBound = nothing.shifted(emptyCtxFrame.playOrigin().x, emptyCtxFrame.playOrigin().y);
-		const RenderContext emptyCtx{executor, processed, &actors, emptyCtxFrame, 1, emptyCtxBound, emptyCtxFrame.playOrigin()};
+		const DrawBound emptyCtxBound = nothing.shifted(landingIn(emptyCtxFrame).x, landingIn(emptyCtxFrame).y);
+		const RenderContext emptyCtx{executor, processed, &actors, emptyCtxFrame, 1, emptyCtxBound, landingIn(emptyCtxFrame)};
 		gather.gather(emptyCtx, {}, out);
 		EXPECT_TRUE(out.empty());
 	}
@@ -539,8 +552,8 @@ namespace assets {
 				PlacementExecutor								executor(AssetRegistry::Get());
 				const std::unordered_set<world::ChunkCoordinate> processed;
 				const RenderFrame ctxFrame(camera, 800, 600, 16.0F);
-				const DrawBound ctxBound = DrawBound::everywhere().shifted(ctxFrame.playOrigin().x, ctxFrame.playOrigin().y);
-				const RenderContext ctx{executor, processed, &actors, ctxFrame, 1, ctxBound, ctxFrame.playOrigin()};
+				const DrawBound ctxBound = DrawBound::everywhere().shifted(landingIn(ctxFrame).x, landingIn(ctxFrame).y);
+				const RenderContext ctx{executor, processed, &actors, ctxFrame, 1, ctxBound, landingIn(ctxFrame)};
 				std::vector<DepthSortItem> out;
 				gather.gather(ctx, {}, out);
 				EXPECT_EQ(gather.stripUprightCount(), out.size()) << "every upright here is a strip";
@@ -559,7 +572,7 @@ namespace assets {
 	// below the view's bottom edge still draws into the view, and is gathered.
 	TEST_F(PartsGatherTest, ATurnedItemJustOutsideTheViewIsGathered) {
 		camera.setCenter(world::WorldPoint{} + glm::vec2(0.0F, 0.0F));
-		const VisibleBounds view = computeVisibleBounds(camera, 800, 600, 16.0F, 0.0F);
+		const VisibleBounds view = visibleFromLanding(camera, 0.0F);
 		const float			reach = AssetRegistry::Get().maxReachMeters();
 		ASSERT_GT(reach, 2.5F);
 		addItem({0.0F, view.maxY + 2.5F}, 270.0);

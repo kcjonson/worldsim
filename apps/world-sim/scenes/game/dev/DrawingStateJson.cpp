@@ -1,5 +1,6 @@
 #include "scenes/game/dev/DrawingStateJson.h"
 
+#include "scenes/game/dev/DevCoordinate.h"
 #include "scenes/game/dev/DevJson.h"
 #include "scenes/game/world/construction/DrawingStatusHint.h"
 #include "scenes/game/world/construction/KeyGuideVisibility.h"
@@ -77,26 +78,28 @@ namespace world_sim {
 			return "None";
 		}
 
-		std::string pointJson(cedar::Vec2 point) {
-			return "{\"x\":" + jsonNumber(static_cast<double>(point.x)) + ",\"y\":" + jsonNumber(static_cast<double>(point.y)) + "}";
+		// A snapshot place, metres in its frame, printed as metres from the landing.
+		std::string pointJson(const world::Frame& frame, cedar::Vec2 point) {
+			const glm::dvec2 meters = devMetersFromLanding(frame.point(glm::vec2(point)));
+			return "{\"x\":" + jsonNumber(meters.x) + ",\"y\":" + jsonNumber(meters.y) + "}";
 		}
 
-		std::string pointListJson(const std::vector<cedar::Vec2>& points) {
+		std::string pointListJson(const world::Frame& frame, const std::vector<cedar::Vec2>& points) {
 			std::string out = "[";
 			for (std::size_t index = 0; index < points.size(); ++index) {
-				out += (index == 0 ? "" : ",") + pointJson(points[index]);
+				out += (index == 0 ? "" : ",") + pointJson(frame, points[index]);
 			}
 			return out + "]";
 		}
 
-		std::string snapJson(const DrawingSnapshot::Snap& snap, bool rectangleTool) {
+		std::string snapJson(const world::Frame& frame, const DrawingSnapshot::Snap& snap, bool rectangleTool) {
 			std::ostringstream out;
-			out << "{\"point\":" << pointJson(snap.point) << ",\"kind\":\""
+			out << "{\"point\":" << pointJson(frame, snap.point) << ",\"kind\":\""
 				<< (rectangleTool ? rectangleSnapKindName(snap.rectangleKind) : snapKindName(snap.kind)) << "\",\"guides\":[";
 			for (std::size_t index = 0; index < snap.guides.size(); ++index) {
 				const construction::SnapGuide& guide = snap.guides[index];
 				out << (index == 0 ? "" : ",") << "{\"source\":\"" << guideSourceName(guide.source) << "\",\"relation\":\""
-					<< guideRelationName(guide.relation) << "\",\"from\":" << pointJson(guide.from)
+					<< guideRelationName(guide.relation) << "\",\"from\":" << pointJson(frame, guide.from)
 					<< ",\"distanceFromNodeMeters\":" << jsonNumber(static_cast<double>(guide.distanceFromNodeMeters)) << "}";
 			}
 			out << "],\"lengthSnap\":\"" << lengthSnapName(snap.lengthSnap) << "\",\"lengthMeters\":" << jsonNumber(static_cast<double>(snap.lengthMeters))
@@ -162,12 +165,12 @@ namespace world_sim {
 		out << "{\"tool\":\"" << toolName(snapshot.tool)
 			<< "\",\"lengthIncrementMeters\":" << jsonNumber(static_cast<double>(snapshot.lengthIncrementMeters))
 			<< ",\"followingPointer\":" << (snapshot.followingPointer ? "true" : "false")
-			<< ",\"pointer\":" << (snapshot.pointer ? pointJson(*snapshot.pointer) : "null")
-			<< ",\"points\":" << pointListJson(snapshot.points);
+			<< ",\"pointer\":" << (snapshot.pointer ? pointJson(snapshot.frame, *snapshot.pointer) : "null")
+			<< ",\"points\":" << pointListJson(snapshot.frame, snapshot.points);
 
 		if (rectangleTool) {
 			out << ",\"rectangle\":{\"pressPending\":" << (snapshot.pressPending ? "true" : "false") << ",\"firstCorner\":"
-				<< (snapshot.points.empty() ? "null" : pointJson(snapshot.points.front())) << ",\"corners\":" << pointListJson(snapshot.rectangleCorners)
+				<< (snapshot.points.empty() ? "null" : pointJson(snapshot.frame, snapshot.points.front())) << ",\"corners\":" << pointListJson(snapshot.frame, snapshot.rectangleCorners)
 				<< ",\"sizeLabel\":\"" << jsonEscape(snapshot.rectangleLabel) << "\"}";
 		}
 		if (snapshot.tool == ToolKind::FoundationModify) {
@@ -181,14 +184,14 @@ namespace world_sim {
 			out << ",\"opening\":{\"type\":\"" << jsonEscape(snapshot.openingType) << "\",\"snap\":";
 			if (snapshot.openingSnap && snapshot.openingSnap->valid) {
 				out << "{\"wall\":" << static_cast<unsigned long long>(snapshot.openingSnap->segment)
-					<< ",\"fractionAlongWall\":" << jsonNumber(static_cast<double>(snapshot.openingSnap->t)) << ",\"point\":" << pointJson(snapshot.openingSnap->point) << "}";
+					<< ",\"fractionAlongWall\":" << jsonNumber(static_cast<double>(snapshot.openingSnap->t)) << ",\"point\":" << pointJson(snapshot.frame, snapshot.openingSnap->point) << "}";
 			} else {
 				out << "null";
 			}
 			out << "}";
 		}
 
-		out << ",\"snap\":" << (snapshot.snap ? snapJson(*snapshot.snap, rectangleTool) : "null") << ",\"verdict\":{\"valid\":"
+		out << ",\"snap\":" << (snapshot.snap ? snapJson(snapshot.frame, *snapshot.snap, rectangleTool) : "null") << ",\"verdict\":{\"valid\":"
 			<< (snapshot.verdict.valid ? "true" : "false") << ",\"proposed\":" << (snapshot.verdict.proposed ? "true" : "false")
 			<< ",\"reason\":\"" << jsonEscape(snapshot.verdict.reason) << "\"},\"status\":" << statusJson(snapshot)
 			<< ",\"settings\":" << settingsJson(context.settings) << ",\"keyGuide\":{\"shown\":"

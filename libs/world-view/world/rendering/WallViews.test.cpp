@@ -13,7 +13,6 @@
 #include <construction/ConstructionWorld.h>
 #include <core/Vec2i64.h>
 #include <ecs/EntityID.h>
-#include <ecs/EntityPosition.h>
 #include <ecs/World.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <world/camera/WorldCamera.h>
@@ -37,6 +36,9 @@
 #include <vector>
 
 namespace {
+
+	// Places in these tests are metres from the landing.
+	const world::WorldPoint kLanding{};
 
 	using geometry::Vec2i64;
 
@@ -174,7 +176,7 @@ namespace {
 		void SetUp() override {
 			WallViewsTest::SetUp();
 			cedar::Primitives::init(std::make_unique<cedar::backend::NullBackend>(), base_shader::source());
-			camera.setCenter(ecs::playFramePoint(glm::vec2(4.0F, 2.0F)));
+			camera.setCenter(kLanding + glm::vec2(4.0F, 2.0F));
 		}
 		void TearDown() override {
 			views.reset(); // its meshes go before the backend does
@@ -198,12 +200,12 @@ namespace {
 			});
 			graphsInView = stretches.size();
 			gathered.clear();
-			// Kept in the play frame, where the tests' walls and camera are: each stretch is measured from its graph's chunk.
+			// Kept in metres from the landing, where the tests' walls and camera are: each stretch is measured from its graph's chunk.
 			for (const assets::WallStretch& stretch : stretches) {
-				const glm::vec2 toPlay = stretch.origin - renderFrame.playOrigin();
+				const glm::vec2 toLanding = stretch.origin - renderFrame.meters(kLanding);
 				for (assets::Upright upright : stretch.uprights) {
-					upright.position += toPlay;
-					upright.anchorY += toPlay.y;
+					upright.position += toLanding;
+					upright.anchorY += toLanding.y;
 					gathered.push_back(upright);
 				}
 			}
@@ -251,10 +253,10 @@ namespace {
 
 		static constexpr float kBasePixelsPerMeter = 8.0F;
 
-		/// What the camera shows, in the play frame the walls are held in.
+		/// What the camera shows, in metres from the landing, where the walls are held.
 		[[nodiscard]] cedar::Rect visibleRect() const {
 			const world::VisibleArea visible = camera.visibleArea(viewportPixels, viewportPixels, kBasePixelsPerMeter);
-			const glm::vec2			 low = ecs::playFrameMeters(visible.low);
+			const glm::vec2			 low = world::offset(kLanding, visible.low);
 			return {low.x, low.y, static_cast<float>(visible.sizeMeters.x), static_cast<float>(visible.sizeMeters.y)};
 		}
 
@@ -592,7 +594,7 @@ namespace {
 			blueprints.push_back(entity);
 		}
 		worked = &entities;
-		camera.setCenter(ecs::playFramePoint(glm::vec2(28.0F, 18.0F)));
+		camera.setCenter(kLanding + glm::vec2(28.0F, 18.0F));
 		const auto workAt = [&](float done) {
 			for (const ecs::EntityID entity : blueprints) {
 				entities.getComponent<ecs::StructureBlueprint>(entity)->workDone = done;
@@ -705,13 +707,13 @@ namespace {
 		for (const float density : {8.0F, 24.0F}) {
 			SCOPED_TRACE(density);
 			viewportPixels = 4000;
-			camera.setCenter(ecs::playFramePoint(glm::vec2(4.0F, 2.0F)));
+			camera.setCenter(kLanding + glm::vec2(4.0F, 2.0F));
 			drawsEachGraphAt(frame(density), density);
 			const Rows	rows = drawnRows();
 			const float pixel = 1.0F / density;
 			viewportPixels = static_cast<int>(10.0F * density);
 			const auto loneInView = [&](float cameraY) {
-				camera.setCenter(ecs::playFramePoint(glm::vec2(12.0F, cameraY)));
+				camera.setCenter(kLanding + glm::vec2(12.0F, cameraY));
 				const worldview::WallViewsReport report = frame(density);
 				EXPECT_EQ(report.stripsDrawn > 0U, graphsInView == 1U);
 				return graphsInView;
@@ -722,7 +724,7 @@ namespace {
 			EXPECT_EQ(loneInView(rows.south + 0.1F + 5.0F), 0U);
 		}
 		viewportPixels = 4000;
-		camera.setCenter(ecs::playFramePoint(glm::vec2(4.0F, 2.0F)));
+		camera.setCenter(kLanding + glm::vec2(4.0F, 2.0F));
 
 		// Back: the 8 level's views were the full height's and go, and the reference view at the short lift draws.
 		look = worldview::WallLook::ShortWalls;
@@ -888,7 +890,7 @@ namespace {
 		const float wallHeight = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
 		// The northmost y the wall's one strip draws at, read with the wall in the middle of the view.
 		const auto drawnTop = [&] {
-			camera.setCenter(ecs::playFramePoint(glm::vec2(2.0F, 0.0F)));
+			camera.setCenter(kLanding + glm::vec2(2.0F, 0.0F));
 			frame(24.0F);
 			const worldview::WallViewStrip* held = views->strip(0, 0);
 			EXPECT_NE(held, nullptr);
@@ -900,11 +902,11 @@ namespace {
 
 		// The view's southern edge just inside the full-height wall's drawing, north of the wall's ground, then 0.1 m
 		// clear of it.
-		camera.setCenter(ecs::playFramePoint(glm::vec2(2.0F, tall + 0.02F - 5.0F)));
+		camera.setCenter(kLanding + glm::vec2(2.0F, tall + 0.02F - 5.0F));
 		const worldview::WallViewsReport inside = frame(24.0F);
 		EXPECT_EQ(graphsInView, 1U);
 		EXPECT_GT(inside.stripsDrawn, 0U);
-		camera.setCenter(ecs::playFramePoint(glm::vec2(2.0F, tall - 0.1F - 5.0F)));
+		camera.setCenter(kLanding + glm::vec2(2.0F, tall - 0.1F - 5.0F));
 		frame(24.0F);
 		EXPECT_EQ(graphsInView, 0U);
 
@@ -913,10 +915,10 @@ namespace {
 		const float shortWall = drawnTop();
 		EXPECT_LT(shortWall, -0.1F - config.walls.shortLift * wallHeight);
 		ASSERT_GT(shortWall, tall + 0.2F);
-		camera.setCenter(ecs::playFramePoint(glm::vec2(2.0F, tall + 0.02F - 5.0F)));
+		camera.setCenter(kLanding + glm::vec2(2.0F, tall + 0.02F - 5.0F));
 		frame(24.0F);
 		EXPECT_EQ(graphsInView, 0U);
-		camera.setCenter(ecs::playFramePoint(glm::vec2(2.0F, shortWall + 0.02F - 5.0F)));
+		camera.setCenter(kLanding + glm::vec2(2.0F, shortWall + 0.02F - 5.0F));
 		frame(24.0F);
 		EXPECT_EQ(graphsInView, 1U);
 	}
@@ -953,7 +955,7 @@ namespace {
 			SCOPED_TRACE(each == worldview::WallLook::ShortWalls ? "short walls" : "full height");
 			look = each;
 			const float lift = worldview::wallLiftFor(look, config) * assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
-			camera.setCenter(ecs::playFramePoint(glm::vec2(cameraY * 0.5F, cameraY)));
+			camera.setCenter(kLanding + glm::vec2(cameraY * 0.5F, cameraY));
 			const worldview::WallViewsReport report = frame(24.0F);
 			const cedar::Rect  visible = visibleRect();
 			ASSERT_EQ(report.graphs.size(), 1U);
@@ -1009,7 +1011,7 @@ namespace {
 		wall({60000, 0}, {70000, 0});
 		sync();
 		EXPECT_EQ(views->streamedStrips(0).count + views->streamedStrips(1).count, 0U);
-		camera.setCenter(ecs::playFramePoint(glm::vec2(-30.0F, -60.0F)));
+		camera.setCenter(kLanding + glm::vec2(-30.0F, -60.0F));
 		frame(24.0F);
 		EXPECT_EQ(graphsInView, 0U);
 		EXPECT_EQ(views->streamedStrips(0).count, 0U) << "the stretch of an earlier frame is not kept";
@@ -1041,7 +1043,7 @@ namespace {
 				for (const float density : {4.0F, 8.0F, 16.0F, 24.0F, 160.0F}) {
 					// The whole graph in view, until its view at this level is the one drawn.
 					viewportPixels = 4000;
-					camera.setCenter(ecs::playFramePoint(glm::vec2(0.0F, 0.0F)));
+					camera.setCenter(kLanding + glm::vec2(0.0F, 0.0F));
 					bool arrived = false;
 					for (int waited = 0; waited < 5000 && !arrived; ++waited) {
 						const worldview::WallViewsReport report = frame(density);
@@ -1090,7 +1092,7 @@ namespace {
 							return std::string(thickness) + " turn " + std::to_string(turn) + " at " + std::to_string(density) + " px, camera " +
 								   std::to_string(at.x) + "," + std::to_string(at.y);
 						};
-						camera.setCenter(ecs::playFramePoint(glm::vec2(at.x, at.y)));
+						camera.setCenter(kLanding + glm::vec2(at.x, at.y));
 						const worldview::WallViewsReport report = frame(density);
 						ASSERT_EQ(graphsInView, 1U) << where();
 						ASSERT_EQ(report.graphs.front().level, density) << where();

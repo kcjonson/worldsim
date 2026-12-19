@@ -39,7 +39,7 @@ namespace assets {
 		}
 
 		// The chunk a chunk's records are filed under: the grid's, the column wrapped on a sheet that wraps, so the
-		// play frame's chunks (placement's, the chunk manager's) and the grid's sweeps name the same entry.
+		// held chunks (placement's, the chunk manager's) and the grid's sweeps name the same entry.
 		world::ChunkCoordinate filedChunk(world::ChunkCoordinate coord) {
 			return world::WorldPoint(coord, glm::dvec2(0.0)).chunk();
 		}
@@ -179,7 +179,7 @@ namespace assets {
 
 		// Stamp a candidate's traits and template from its position (drawing nothing from rng),
 		// so spacing can read its crown before anything is drawn for it.
-		// The chunk's south-west corner in the play frame.
+		// The chunk's south-west corner in the landing-laid sheet's metres, the ones placement rolls in.
 		const glm::vec2 origin(world::sheetMeters({context.coord}));
 
 		// `inChunk` is where the candidate is in the chunk, carried in doubles from its tile and draws:

@@ -85,7 +85,6 @@ namespace assets {
 		EXPECT_LT(frame.cameraPosition().y, 512.0F);
 		EXPECT_EQ(frame.cameraPosition(), glm::vec2(frame.meters(camera.center())));
 		EXPECT_EQ(frame.origin(frame.anchor()), glm::vec2(0.0F, 0.0F));
-		EXPECT_EQ(frame.playOrigin(), frame.origin(world::ChunkCoordinate(world::Sheet::Main, 0, 0))) << "the play frame's zero is chunk (0,0)'s corner";
 	}
 
 } // namespace assets

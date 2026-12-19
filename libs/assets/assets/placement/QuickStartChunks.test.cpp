@@ -19,6 +19,7 @@
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/GeneratedWorldSampler.h>
 #include <world/chunk/TerrainPolygons.h>
+#include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldPoint.h>
 #include <worldgen/io/PlanetIO.h>
 #include <worldgen/sampling/LandingSite.h>
@@ -88,7 +89,7 @@ namespace {
 
 	std::uint64_t hashOf(std::vector<assets::PlacedEntity> entities) {
 		const auto bitsOf = [](float number) { return std::bit_cast<std::uint32_t>(number); };
-		// The hashes were recorded over the play-frame float position and depth key; both are rebuilt from the point.
+		// The hashes were recorded over the float position from the landing and the depth key; both are rebuilt from the point.
 		const auto positionOf = [](const assets::PlacedEntity& entity) { return world::offset(world::WorldPoint{}, entity.point); };
 		std::sort(entities.begin(), entities.end(), [&](const assets::PlacedEntity& a, const assets::PlacedEntity& b) {
 			if (a.defName != b.defName) {
@@ -169,7 +170,8 @@ namespace {
 
 	std::uint64_t terrainHashOf(const world::Chunk& chunk) {
 		const world::ChunkTerrainPolygons& polygons = chunk.terrainPolygons();
-		const geometry::Vec2i64			   corner = world::playFrameCornerMillimeters(chunk.coordinate());
+		// The chunk's corner in millimetres from the landing, the place the pinned hashes were recorded from.
+		const geometry::Vec2i64			   corner = world::Frame::at(world::WorldPoint{}).millimeters(world::WorldPoint(chunk.coordinate(), glm::dvec2(0.0)));
 		Hasher							   hasher;
 		addRings(hasher, polygons.rings, corner);
 		addRings(hasher, polygons.navRings, corner);

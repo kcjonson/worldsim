@@ -6,6 +6,8 @@
 
 namespace {
 
+	using world_sim::testing::fromLanding;
+	using world_sim::testing::fromLandingPoint;
 	using world_sim::testing::kSeenPoint;
 	using world_sim::testing::kSeenRadiusMeters;
 
@@ -18,30 +20,31 @@ namespace {
 } // namespace
 
 TEST_F(MoveOrderGoalTest, SeenGoalIsOrderedAsClicked) {
-	const auto goal = world_sim::moveOrderGoal(seen.world, colonist, kSeenPoint);
+	const auto goal = world_sim::moveOrderGoal(seen.world, colonist, fromLandingPoint(kSeenPoint));
 	ASSERT_TRUE(goal.has_value());
-	EXPECT_EQ(*goal, kSeenPoint);
+	EXPECT_EQ(*goal, fromLandingPoint(kSeenPoint));
 }
 
 TEST_F(MoveOrderGoalTest, UnseenGoalBecomesTheSeenEdgeOnTheWayThere) {
-	const glm::vec2 clicked{kSeenRadiusMeters * 3.0F, 0.0F};
-	const auto		goal = world_sim::moveOrderGoal(seen.world, colonist, clicked);
+	const world::WorldPoint clicked = fromLanding(kSeenRadiusMeters * 3.0, 0.0);
+	const auto				goal = world_sim::moveOrderGoal(seen.world, colonist, clicked);
 	ASSERT_TRUE(goal.has_value());
-	EXPECT_TRUE(seen.visibility.isSeen(ecs::playFramePoint(*goal)));
-	EXPECT_NEAR(goal->y, 0.0F, 0.01F);
-	EXPECT_GT(goal->x, kSeenRadiusMeters * 0.9F);
-	EXPECT_LE(goal->x, kSeenRadiusMeters);
+	EXPECT_TRUE(seen.visibility.isSeen(*goal));
+	const glm::vec2 meters = world::offset(fromLanding.origin, *goal);
+	EXPECT_NEAR(meters.y, 0.0F, 0.01F);
+	EXPECT_GT(meters.x, kSeenRadiusMeters * 0.9F);
+	EXPECT_LE(meters.x, kSeenRadiusMeters);
 }
 
 TEST_F(MoveOrderGoalTest, NothingSeenOnTheWayOrdersNothing) {
 	const ecs::EntityID stranded = seen.addColonist({500.0F, 0.0F}, 5.0F);
-	EXPECT_FALSE(world_sim::moveOrderGoal(seen.world, stranded, {600.0F, 0.0F}).has_value());
+	EXPECT_FALSE(world_sim::moveOrderGoal(seen.world, stranded, fromLanding(600.0, 0.0)).has_value());
 }
 
 TEST_F(MoveOrderGoalTest, RevealOrdersTheClickedPoint) {
 	seen.visibility.setRevealed(true);
-	const glm::vec2 clicked{kSeenRadiusMeters * 3.0F, 0.0F};
-	const auto		goal = world_sim::moveOrderGoal(seen.world, colonist, clicked);
+	const world::WorldPoint clicked = fromLanding(kSeenRadiusMeters * 3.0, 0.0);
+	const auto				goal = world_sim::moveOrderGoal(seen.world, colonist, clicked);
 	ASSERT_TRUE(goal.has_value());
 	EXPECT_EQ(*goal, clicked);
 }

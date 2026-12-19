@@ -38,9 +38,6 @@ namespace assets {
 		/// A chunk's south-west corner in the frame: a whole number of chunks.
 		[[nodiscard]] glm::vec2 origin(world::ChunkCoordinate chunk) const;
 
-		/// The play frame's zero (section 13), the origin of the data that has not moved to points yet.
-		[[nodiscard]] glm::vec2 playOrigin() const { return playZero; }
-
 		/// The camera for data in the frame, and for data measured from `origin` (a place in the frame).
 		[[nodiscard]] cedar::Primitives::WorldCamera camera() const { return cameraFrom({0.0F, 0.0F}); }
 		[[nodiscard]] cedar::Primitives::WorldCamera cameraFrom(glm::vec2 origin) const;
@@ -55,7 +52,6 @@ namespace assets {
 		world::ChunkCoordinate anchorChunk;
 		world::WorldPoint	   anchorPoint;
 		glm::vec2			   cameraMeters{0.0F, 0.0F};
-		glm::vec2			   playZero{0.0F, 0.0F};
 		float				   cameraZoom = 1.0F;
 		float				   metersToPixels = 1.0F;
 		int					   width = 0;

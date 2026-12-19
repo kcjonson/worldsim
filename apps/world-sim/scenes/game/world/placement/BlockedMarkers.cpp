@@ -44,7 +44,7 @@ namespace world_sim {
 				}
 			}
 			const glm::vec2 north{entry.position.x, northmost - top * heightRatio};
-			// The placed items are in the play frame until they hand out points (world-coordinates.md 13, step 16).
+			// The placed-item index is in landing metres until it hands out points.
 			cedar::Vec2 screen = camera.worldToScreen(ecs::playFramePoint(north), viewportW, viewportH, pixelsPerMeter);
 			screen.y -= radius + kGapUiPx * uiScale;
 			if (screen.x < -radius || screen.y < -radius || screen.x > static_cast<float>(viewportW) + radius ||
