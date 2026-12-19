@@ -11,12 +11,14 @@
 // waterless. All geometry is a pure function of world position + seed, so ponds are
 // identical across chunk seams with nothing stored.
 //
-// Unit contract matches RiverNetwork2D/PlanetSampler: 2D positions are sheet meters
-// (+x east, +y north). On a sheet that wraps the lattice closes round it, and a pond
-// is worked out relative to its cell and moved into the query box's frame by the
-// cell's whole-nanometre origin.
+// Unit contract matches RiverNetwork2D/PlanetSampler: 2D positions are meters (+x
+// east, +y north) from a gather's frame (GatherFrame.h), the sheet's zero unless the
+// caller names one. On a sheet that wraps the lattice closes round it, and a pond is
+// worked out relative to the whole metre at its cell's south-west corner and moved
+// into the frame by whole metres, so every frame that gathers it holds it to the bit.
 
 #include "worldgen/data/GeneratedWorld.h"
+#include "worldgen/sampling/GatherFrame.h"
 #include "worldgen/sampling/SheetMapping.h"
 
 #include <cstdint>
@@ -35,7 +37,7 @@ class PondNetwork2D {
     // radius modulated by two angle sinusoids (phaseA/phaseB), so it tiles seamlessly
     // and never notches.
     struct Pond {
-        double  cx{}, cy{};   // center, sheet meters
+        double  cx{}, cy{};   // center, meters from the gather's frame
         float   radius{};     // base radius (meters)
         float   phaseA{};     // rim sinusoid phases
         float   phaseB{};
@@ -53,10 +55,10 @@ class PondNetwork2D {
     static constexpr double kCellMeters = 380.0;
 
     // Append every pond whose footprint may intersect the box [minX,maxX] x
-    // [minY,maxY] (meters). Deterministic and self-contained: no global index,
-    // no mutable state.
+    // [minY,maxY], meters from `frame`, with its center in the same frame.
+    // Deterministic and self-contained: no global index, no mutable state.
     void gatherPonds(double minX, double minY, double maxX, double maxY,
-                     std::vector<Pond>& out) const;
+                     std::vector<Pond>& out, GatherFrame frame = {}) const;
 
     // Cosmetic water-depth byte at (x,y): >0 inside a pond, 0 elsewhere (widest
     // covering pond wins). Standalone query that gathers a small box; the chunk
@@ -80,11 +82,11 @@ class PondNetwork2D {
     // tile, via a bounded ring BFS over the grid (returns a definitively-far value
     // if none is within the ring cap). `scratch` is cleared and reused per call.
     [[nodiscard]] double nearestWaterMeters(TileId from, PondWaterSearch& scratch) const;
-    void gatherWrapped(double minX, double minY, double maxX, double maxY, long j0, long j1,
+    void gatherWrapped(double minX, double minY, double maxX, double maxY, long j0, long j1, GatherFrame frame,
                        std::vector<Pond>& out, PondWaterSearch& scratch) const;
     // Decide and build the pond for lattice cell (i,j); false if no pond there. On a sheet that
     // wraps, i is reduced, the cell starts cellWestMeters east of the sheet's zero and is
-    // cellEastMeters wide, and the pond's cx is measured from the cell's west edge.
+    // cellEastMeters wide, and the pond's center is measured from the cell's south-west corner.
     [[nodiscard]] bool   cellPond(long i, long j, double cellWestMeters, double cellEastMeters, Pond& out,
                                   PondWaterSearch& scratch) const;
 

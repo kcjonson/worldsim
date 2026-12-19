@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -489,13 +490,16 @@ TEST(RiverNetwork2D, ArcCoordinateIncreasesDownstreamAndCarriesAcrossJoins) {
 
 } // namespace worldgen
 
-// On the main sheet a river that crosses longitude 0 crosses the sheet's seam. A box gathered either
-// side of the seam gets the same river, and two boxes that share a segment get the same sums for it.
+// On the main sheet a river that crosses longitude 0 crosses the sheet's seam. Two chunks either side
+// of the seam that gather one segment hold it to the bit, a whole chunk apart, and two boxes that
+// share a segment get the same sums for it.
 namespace worldgen {
 
 namespace {
 
 constexpr double kMainSheetWidth = 55296.0 * 512.0; // Earth radius, section 2.1
+constexpr double kSmallSheetWidth = 256.0 * 512.0;  // the small wrapping sheet the world tests use
+constexpr int64_t kChunkMeters = 512;
 
 bool sameSegment(const RiverNetwork2D::Segment& a, const RiverNetwork2D::Segment& b) {
     return a.s0 == b.s0 && a.s1 == b.s1 && a.halfWidth0 == b.halfWidth0 && a.halfWidth1 == b.halfWidth1;
@@ -503,25 +507,43 @@ bool sameSegment(const RiverNetwork2D::Segment& a, const RiverNetwork2D::Segment
 
 } // namespace
 
-TEST(RiverNetwork2DMainSheet, GathersTheSameRiverEitherSideOfTheSeam) {
+TEST(RiverNetwork2DMainSheet, ChunksAstrideTheSeamHoldASharedSegmentToTheBit) {
     auto world = makeLandWorld();
     buildRiver(*world, 0.4, -20.0, 0.4, 20.0);
-    const RiverNetwork2D net(world, SheetMapping::mainSheet(world->derived.planetRadiusMeters, kMainSheetWidth));
-    const SheetMapping   mapping = SheetMapping::mainSheet(world->derived.planetRadiusMeters, kMainSheetWidth);
-    const double         riverY = mapping.toSheet({0.4, 0.0}).y;
-
-    std::vector<RiverNetwork2D::Segment> west;
-    std::vector<RiverNetwork2D::Segment> east;
-    net.gatherSegments(-3000.0, riverY - 60000.0, 3000.0, riverY + 60000.0, west);
-    net.gatherSegments(kMainSheetWidth - 3000.0, riverY - 60000.0, kMainSheetWidth + 3000.0, riverY + 60000.0, east);
-    ASSERT_FALSE(west.empty());
-    ASSERT_EQ(west.size(), east.size());
-    for (size_t i = 0; i < west.size(); ++i) {
-        ASSERT_TRUE(sameSegment(west[i], east[i]));
-        EXPECT_NEAR(east[i].x0 - kMainSheetWidth, west[i].x0, 1e-6);
-        EXPECT_NEAR(east[i].x1 - kMainSheetWidth, west[i].x1, 1e-6);
-        EXPECT_EQ(east[i].y0, west[i].y0);
-        EXPECT_EQ(east[i].y1, west[i].y1);
+    for (const double width : {kSmallSheetWidth, kMainSheetWidth}) {
+        const SheetMapping   mapping = SheetMapping::mainSheet(world->derived.planetRadiusMeters, width);
+        const RiverNetwork2D net(world, mapping);
+        // The chunk row the river crosses the seam in.
+        const double                         riverY = mapping.toSheet({0.4, 0.0}).y;
+        std::vector<RiverNetwork2D::Segment> probe;
+        net.gatherSegments(-1.0, riverY - 300000.0, 1.0, riverY + 300000.0, probe);
+        const auto crossing = std::find_if(probe.begin(), probe.end(), [](const RiverNetwork2D::Segment& s) {
+            return std::min(s.x0, s.x1) <= 0.0 && std::max(s.x0, s.x1) >= 0.0 && s.x0 != s.x1;
+        });
+        ASSERT_NE(crossing, probe.end()) << width;
+        const double seamY = crossing->y0 + (crossing->y1 - crossing->y0) * (0.0 - crossing->x0) / (crossing->x1 - crossing->x0);
+        const auto   row = static_cast<int64_t>(std::floor(seamY / static_cast<double>(kChunkMeters)));
+        // The last chunk west of the seam and the first east of it, each gathering its square plus a margin.
+        const GatherFrame westChunk{static_cast<int64_t>(width) - kChunkMeters, row * kChunkMeters};
+        const GatherFrame eastChunk{0, row * kChunkMeters};
+        std::vector<RiverNetwork2D::Segment> west;
+        std::vector<RiverNetwork2D::Segment> east;
+        net.gatherSegments(-490.0, -490.0, 1002.0, 1002.0, west, westChunk);
+        net.gatherSegments(-490.0, -490.0, 1002.0, 1002.0, east, eastChunk);
+        size_t shared = 0;
+        for (const RiverNetwork2D::Segment& a : west) {
+            for (const RiverNetwork2D::Segment& b : east) {
+                if (!sameSegment(a, b)) {
+                    continue;
+                }
+                ++shared;
+                EXPECT_EQ(a.x0, b.x0 + static_cast<double>(kChunkMeters)) << width;
+                EXPECT_EQ(a.x1, b.x1 + static_cast<double>(kChunkMeters)) << width;
+                EXPECT_EQ(a.y0, b.y0) << width;
+                EXPECT_EQ(a.y1, b.y1) << width;
+            }
+        }
+        EXPECT_GT(shared, 0U) << width;
     }
 }
 

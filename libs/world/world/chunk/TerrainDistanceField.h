@@ -6,11 +6,12 @@
 // rings and thalwegs. CPU side only: every texel is already in its GPU format
 // (RGB16F as IEEE half bits, RGBA8), so the upload is a straight copy.
 //
-// The bake region is the chunk square. Every lattice is world-aligned: texel k
-// of a lattice with spacing s covers [k*s, (k+1)*s) in world mm with its center
-// at +s/2, so two chunks that both store a world position produce the same texel
-// there, bit for bit, given the same rings and thalwegs within reach of it (D4,
-// D14). Each texture also stores a one-texel gutter ring past the square holding
+// The bake region is the chunk square, in the chunk's frame (millimetres from
+// its south-west corner). Every lattice divides a chunk: texel k of a lattice
+// with spacing s covers [k*s, (k+1)*s) with its center at +s/2, so the lattices
+// line up across chunk borders, and two chunks that both store a place produce
+// the same texel there, bit for bit, given the same rings and thalwegs within
+// reach of it (D4, D14). Each texture also stores a one-texel gutter ring past the square holding
 // the true neighboring samples, so bilinear filtering never needs another chunk.
 //
 //  - terrainSdf, two levels (10.4), RGB16F. Near: kSdfNearTexelMm texels in
@@ -72,11 +73,11 @@ struct ByteTexel {
 
 class TerrainDistanceField {
   public:
-	/// Bake the three textures from a chunk's unclipped rings and thalwegs, as
-	/// TerrainPolygonBuilder::build hands them out (landing millimetres), before
-	/// the chunk moves them into its frame. The result carries polygons.version,
-	/// so a GPU cache keyed on terrainPolygons().version stays in step with it.
-	[[nodiscard]] static TerrainDistanceField bake(const ChunkTerrainPolygons& polygons, ChunkCoordinate coord);
+	/// Bake the three textures from a chunk's unclipped rings and thalwegs, in its
+	/// frame, as TerrainPolygonBuilder::build hands them out. The result carries
+	/// polygons.version, so a GPU cache keyed on terrainPolygons().version stays
+	/// in step with it.
+	[[nodiscard]] static TerrainDistanceField bake(const ChunkTerrainPolygons& polygons);
 
 	// ============ Lattices (10.1, 10.4) ============
 
@@ -122,8 +123,6 @@ class TerrainDistanceField {
 
 	// ============ Data ============
 
-	/// World mm of the chunk square's min corner.
-	geometry::Vec2i64 originMm{};
 	/// ChunkTerrainPolygons::version of the rings this was baked from.
 	uint32_t version = 0;
 	/// kTilesPerSide^2, row-major (y outer): index into the near tiles, or kNoNearTile.

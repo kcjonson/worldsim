@@ -25,6 +25,8 @@ namespace world {
 		constexpr double  kMmPerM	 = 1000.0;
 		constexpr int64_t kSdfNearMm = static_cast<int64_t>(Field::kSdfNearM * kMmPerM);
 		constexpr int64_t kCellMm	 = 4000;
+		// The chunk square's south-west corner: the frame the rings come in.
+		constexpr Vec2i64 kOrigin{0, 0};
 		// The farthest any stored texel center lies outside the chunk square: the
 		// far level's gutter, half a far texel out.
 		constexpr int64_t kQueryPadMm = Field::kFarTexelMm / 2;
@@ -937,7 +939,7 @@ namespace world {
 				if (rowTiles.empty()) {
 					continue;
 				}
-				sdfRow(rings, thalwegs, field.originMm, Field::kSdfNearTexelMm, -1, j, needed, rowBuffer, crossings);
+				sdfRow(rings, thalwegs, kOrigin, Field::kSdfNearTexelMm, -1, j, needed, rowBuffer, crossings);
 				for (const RowTarget& target : rowTiles) {
 					std::copy_n(
 						rowBuffer.begin() + target.tx * Field::kNearTileTexels,
@@ -960,20 +962,19 @@ namespace world {
 
 	} // namespace
 
-	TerrainDistanceField TerrainDistanceField::bake(const ChunkTerrainPolygons& polygons, ChunkCoordinate coord) {
+	TerrainDistanceField TerrainDistanceField::bake(const ChunkTerrainPolygons& polygons) {
 		TerrainDistanceField field;
-		field.originMm = {static_cast<int64_t>(coord.column()) * kChunkMm, static_cast<int64_t>(coord.row()) * kChunkMm};
-		field.version  = polygons.version;
+		field.version = polygons.version;
 		field.tileMap.assign(static_cast<size_t>(kTilesPerSide) * kTilesPerSide, kNoNearTile);
 		if (polygons.rings.empty() && polygons.thalwegs.empty()) {
 			return field;
 		}
 
-		const Rings	   rings(polygons.rings, field.originMm);
-		const Thalwegs thalwegs(polygons.thalwegs, field.originMm);
+		const Rings	   rings(polygons.rings, kOrigin);
+		const Thalwegs thalwegs(polygons.thalwegs, kOrigin);
 
 		uint16_t tileCount = 0;
-		field.tileMap	   = allocateNearTiles(rings, field.originMm, tileCount);
+		field.tileMap	   = allocateNearTiles(rings, kOrigin, tileCount);
 		bakeNear(field, rings, thalwegs, tileCount);
 
 		// Far level: every texel exact at its center; past kSdfNearM the value is
@@ -981,7 +982,7 @@ namespace world {
 		std::vector<Crossing> crossings;
 		field.farTexels.resize(static_cast<size_t>(kFarStride) * kFarStride);
 		for (int32_t j = -1; j <= kFarTexels; ++j) {
-			sdfRow(rings, thalwegs, field.originMm, kFarTexelMm, -1, j, {},
+			sdfRow(rings, thalwegs, kOrigin, kFarTexelMm, -1, j, {},
 				   std::span(field.farTexels).subspan(static_cast<size_t>(j + 1) * kFarStride, kFarStride), crossings);
 		}
 		clearIfUniform(field.farTexels, kLandSdfTexel);
@@ -996,8 +997,8 @@ namespace world {
 			uint32_t hint = UINT32_MAX;
 			for (int32_t i = -1; i <= kDetailTexels; ++i) {
 				const Vec2i64 p{
-					field.originMm.x + static_cast<int64_t>(i) * kDetailTexelMm + kDetailTexelMm / 2,
-					field.originMm.y + static_cast<int64_t>(j) * kDetailTexelMm + kDetailTexelMm / 2
+					kOrigin.x + static_cast<int64_t>(i) * kDetailTexelMm + kDetailTexelMm / 2,
+					kOrigin.y + static_cast<int64_t>(j) * kDetailTexelMm + kDetailTexelMm / 2
 				};
 				const size_t index = gutteredIndex(i, j, kDetailStride);
 				if (!field.shoreProfile.empty()) {

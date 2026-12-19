@@ -14,15 +14,20 @@
 //    clamp), mouth flares into lakes and ponds, split where the width crosses
 //    the fordable threshold, stroked into ribbons.
 //
-// Then one tail for all three: world-lattice pins, resample, simplify, validate.
+// Then one tail for all three: pin-lattice pins, resample, simplify, validate.
 // Rings come out over the extended region (`rings`, with per-vertex
 // ShoreProfiles) and clipped to the chunk square (`navRings`); channels also
 // emit thalwegs and mark point-bar tiles (D12). Last, the rings are indexed for
 // TerrainPolygonQuery and walked for shore points (D11).
 //
-// Everything is a pure function of world position, the tiles, the gathered
-// segments and ponds, and the world seed. Pins sit on a world lattice, so every
-// resampled run depends only on the curve between two lattice crossings, and the
+// It works in the chunk's frame, millimetres from the chunk's south-west corner
+// (world-coordinates.md section 4), and hands the set out in it, as the chunk
+// holds it. Everything is a pure function of the place, the tiles, the gathered
+// segments and ponds, and the world seed: the noise reads the sheet point a frame
+// millimetre names, and the lattices (pins, the waterline's tiles and fine cells)
+// have chunk borders among their lines, so they are the same lattices in every
+// chunk's frame. Every resampled run depends only on the curve between two
+// lattice crossings, and the
 // apron and channel reaches are sized so that curve is free of edge effects
 // wherever a border texel of the distance-field bake can see it. Two chunks built
 // independently therefore produce bit-identical ring edges within the bake's
@@ -56,8 +61,10 @@ class TerrainPolygonBuilder {
 	/// apronTiles); (apronTiles, apronTiles) is the chunk's own tile (0, 0).
 	using ExtendedTileFn = std::function<const TileData&(int32_t ex, int32_t ey)>;
 
-	/// isBiomeWater of world tile (tx, ty), the tile covering [tx, tx + 1) m x
-	/// [ty, ty + 1) m. Must agree with ExtendedTileFn over the extended region and
+	/// isBiomeWater of tile (tx, ty) in the chunk's frame, the tile covering
+	/// [tx, tx + 1) m x [ty, ty + 1) m from the chunk's south-west corner: the
+	/// chunk's own tiles are 0 up to kChunkSize. Must agree with ExtendedTileFn
+	/// over the extended region and
 	/// answer for every tile within kBiomeWaterReachM of the chunk square: river
 	/// mouths are found by evaluating the waterline field along the centerline
 	/// out there (D7). Chunk::generate answers from the extended tiles where they
@@ -71,11 +78,13 @@ class TerrainPolygonBuilder {
 	/// Build the chunk's rings from its extended-region tiles, the biome water
 	/// around it, and the river segments and ponds gathered for it
 	/// (ChunkSampleResult, gathered over the chunk square plus
-	/// kRiverGatherMarginM). Chunk::generate passes ExtendedTiles over its own
-	/// tiles plus an ApronField; tests can pass hand-built tiles and segment
-	/// lists, and build a reference with a wider apron to measure edge effects.
-	/// The shore, bank, slope, and pond-rim noise reads through `sheet`'s lattices where it wraps.
-	/// The set comes out in landing millimetres, the frame this computes in (TerrainPolygons.h).
+	/// kRiverGatherMarginM), the segments and ponds in meters in the chunk's
+	/// frame (ChunkSampleResult::riverSegmentsIn). Chunk::generate passes
+	/// ExtendedTiles over its own tiles plus an ApronField; tests can pass
+	/// hand-built tiles and segment lists, and build a reference with a wider
+	/// apron to measure edge effects. The shore, bank, slope, and pond-rim noise
+	/// reads through `sheet`'s lattices where it wraps. The set comes out in the
+	/// chunk's frame, as the chunk holds it (TerrainPolygons.h).
 	[[nodiscard]] static ChunkTerrainPolygons build(
 		ChunkCoordinate coord,
 		uint64_t worldSeed,
@@ -87,23 +96,13 @@ class TerrainPolygonBuilder {
 		const WorldGrid& sheet = WorldGrid::landingLaid()
 	);
 
-	/// The chunk's south-west corner in the millimetres build() computes in:
-	/// generation's numbering on the landing-laid sheet, chunk (0,0)'s corner at
-	/// zero, which step 17 replaces (world-coordinates.md section 13). Exact.
-	[[nodiscard]] static geometry::Vec2i64 buildCornerMillimeters(ChunkCoordinate coord);
-
-	/// A built set as its chunk holds it: every position moved by whole chunks from
-	/// build()'s millimetres (buildCornerMillimeters) into the chunk's frame, an
-	/// exact integer shift that changes nothing build() computed
-	/// (world-coordinates.md section 13, steps 12 and 14).
-	[[nodiscard]] static ChunkTerrainPolygons inChunkFrame(ChunkTerrainPolygons built, ChunkCoordinate coord);
-
 	// ============ Recipe parameters (spec section 4) ============
 
 	static constexpr int64_t kTileMm = 1000;
 	/// Every ring is pinned where it crosses a line x = k * kPinLatticeMm or
 	/// y = k * kPinLatticeMm (D4, D6). Chunk borders are lattice lines, so the
-	/// nav clip meets its pins there. A resample and simplify run then spans one
+	/// nav clip meets its pins there, and it is the same lattice in every
+	/// chunk's frame. A resample and simplify run then spans one
 	/// lattice cell at most.
 	static constexpr int64_t kPinLatticeMm = 16000;
 	static_assert((static_cast<int64_t>(kChunkSize) * kTileMm) % kPinLatticeMm == 0, "chunk borders must be lattice lines");
@@ -209,8 +208,7 @@ class TerrainPolygonBuilder {
 	// relevant sample (mouth flare, mouth extension, the whole-crossing rule, the
 	// bend a point bar spans) looks at most kChannelDecisionReachM along the
 	// centerline, so samples that far from a relevant one are kept too and read
-	// ground from the waterline field, which is a function of world position
-	// alone. A kept run therefore ends where its butt cap lies outside the
+	// ground from the waterline field, which is a function of the place alone. A kept run therefore ends where its butt cap lies outside the
 	// extended region. The gather and the biome water query cover all of it.
 
 	/// Sample spacing (one parameter step can run ~10% over kCenterlineSpacingM),

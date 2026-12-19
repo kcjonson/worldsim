@@ -13,12 +13,14 @@
 // scale and size each point by accumulated flow (hydraulic geometry, w ~ sqrt Q).
 // The result is a set of 2D channel segments the chunk layer rasterizes to water.
 //
-// Unit contract matches PlanetSampler: 2D positions are sheet meters (+x east, +y
-// north); widths are meters. On a sheet that wraps, each segment is worked out
-// relative to its upstream tile and moved into the query box's frame by a
-// whole-metre shift, so every box that gathers it gets the same sums.
+// Unit contract matches PlanetSampler: 2D positions are meters (+x east, +y
+// north) from a gather's frame (GatherFrame.h), the sheet's zero unless the
+// caller names one; widths are meters. On a sheet that wraps, each segment is
+// worked out relative to its upstream tile and moved into the frame by whole
+// metres, so every frame that gathers it holds the same points to the bit.
 
 #include "worldgen/data/GeneratedWorld.h"
+#include "worldgen/sampling/GatherFrame.h"
 #include "worldgen/sampling/SheetMapping.h"
 
 #include <cstdint>
@@ -63,10 +65,11 @@ class RiverNetwork2D {
                    double landingLatDeg, double landingLonDeg);
 
     // Append every channel sub-segment whose footprint may intersect the
-    // axis-aligned box [minX,maxX] x [minY,maxY] (meters). Deterministic and
-    // self-contained: no global index, no mutable state.
+    // axis-aligned box [minX,maxX] x [minY,maxY], meters from `frame`, with its
+    // points in the same frame. Deterministic and self-contained: no global
+    // index, no mutable state.
     void gatherSegments(double minX, double minY, double maxX, double maxY,
-                        std::vector<Segment>& out) const;
+                        std::vector<Segment>& out, GatherFrame frame = {}) const;
 
     // Point query: is (x,y) inside a river channel, and how wide is it there.
     [[nodiscard]] PointSample sampleAt(double xMeters, double yMeters) const;
@@ -85,15 +88,16 @@ class RiverNetwork2D {
     // should read as a convergence of trickle springs rather than an abrupt start.
     [[nodiscard]] bool       isHeadwaterRiverTile(TileId t) const;
 
-    // Collect river tiles whose downstream segment may reach the box, by a small
-    // bounded flood fill over the grid from the box-center tile.
+    // Collect river tiles whose downstream segment may reach the box (sheet
+    // meters), by a small bounded flood fill over the grid from the box-center tile.
     void collectRiverTiles(double minX, double minY, double maxX, double maxY,
                            std::vector<TileId>& out) const;
 
     // Emit the meandered, flow-sized sub-segments for the segment tile->downstream,
-    // culled to those whose footprint intersects the (grown) query box.
+    // culled to those whose footprint intersects the (grown) query box, box and
+    // points in meters from `frame`.
     void emitSegment(TileId tile, double minX, double minY, double maxX, double maxY,
-                     std::vector<Segment>& out) const;
+                     GatherFrame frame, std::vector<Segment>& out) const;
 
     std::shared_ptr<const GeneratedWorld> world;
     SheetMapping mapping;

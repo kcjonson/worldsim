@@ -243,7 +243,7 @@ bool PondNetwork2D::cellPond(long i, long j, double cellWestMeters, double cellE
     const double radius =
         (kRadiusMin + (kRadiusMax - kRadiusMin) * hashUnit(foundation::hashCombine(h, 0x31))) * radiusFrac;
     out.cx = cx;
-    out.cy = cy;
+    out.cy = cellsAround == 0 ? cy : (0.5 + jy) * kCellMeters;
     out.radius = static_cast<float>(radius);
     out.phaseA = static_cast<float>(2.0 * kPi * hashUnit(foundation::hashCombine(h, 0x41)));
     out.phaseB = static_cast<float>(2.0 * kPi * hashUnit(foundation::hashCombine(h, 0x42)));
@@ -252,22 +252,27 @@ bool PondNetwork2D::cellPond(long i, long j, double cellWestMeters, double cellE
 }
 
 void PondNetwork2D::gatherPonds(double minX, double minY, double maxX, double maxY,
-                                std::vector<Pond>& out) const {
+                                std::vector<Pond>& out, GatherFrame frame) const {
+    const auto   east = static_cast<double>(frame.eastMeters);
+    const auto   north = static_cast<double>(frame.northMeters);
     const double maxFootprint = kRadiusMax * (1.0 + kRimAmp) + 1.0;
-    const long i0 = static_cast<long>(std::floor((minX - maxFootprint) / kCellMeters));
-    const long i1 = static_cast<long>(std::floor((maxX + maxFootprint) / kCellMeters));
-    const long j0 = static_cast<long>(std::floor((minY - maxFootprint) / kCellMeters));
-    const long j1 = static_cast<long>(std::floor((maxY + maxFootprint) / kCellMeters));
+    const long j0 = static_cast<long>(std::floor((minY + north - maxFootprint) / kCellMeters));
+    const long j1 = static_cast<long>(std::floor((maxY + north + maxFootprint) / kCellMeters));
 
     PondWaterSearch scratch;
     if (cellsAround != 0) {
-        gatherWrapped(minX, minY, maxX, maxY, j0, j1, out, scratch);
+        gatherWrapped(minX, minY, maxX, maxY, j0, j1, frame, out, scratch);
         return;
     }
+    // The landing-laid sheet works in its sheet metres, as it always has, and takes the frame's metres off.
+    const long i0 = static_cast<long>(std::floor((minX + east - maxFootprint) / kCellMeters));
+    const long i1 = static_cast<long>(std::floor((maxX + east + maxFootprint) / kCellMeters));
     for (long j = j0; j <= j1; ++j) {
         for (long i = i0; i <= i1; ++i) {
             Pond p;
             if (!cellPond(i, j, 0.0, 0.0, p, scratch)) continue;
+            p.cx -= east;
+            p.cy -= north;
             const double pr = static_cast<double>(p.radius) * (1.0 + kRimAmp);
             if (p.cx + pr < minX || p.cx - pr > maxX || p.cy + pr < minY || p.cy - pr > maxY) continue;
             out.push_back(p);
@@ -275,15 +280,18 @@ void PondNetwork2D::gatherPonds(double minX, double minY, double maxX, double ma
     }
 }
 
-void PondNetwork2D::gatherWrapped(double minX, double minY, double maxX, double maxY, long j0, long j1,
+void PondNetwork2D::gatherWrapped(double minX, double minY, double maxX, double maxY, long j0, long j1, GatherFrame frame,
                                   std::vector<Pond>& out, PondWaterSearch& scratch) const {
+    constexpr int64_t kNanometersPerWholeMeter = 1'000'000'000;
     const double  maxFootprint = kRadiusMax * (1.0 + kRimAmp) + 1.0;
     const double  width = mapping.widthMeters();
     const int64_t widthNm = toNanometers(width);
+    const int64_t widthWholeMeters = widthNm / kNanometersPerWholeMeter;
     const double  around = static_cast<double>(cellsAround);
+    const auto    east = static_cast<double>(frame.eastMeters);
     // The range only bounds the search; the cull below decides which ponds a box keeps.
-    const long i0 = static_cast<long>(std::floor((minX - maxFootprint) * around / width));
-    const long i1 = static_cast<long>(std::floor((maxX + maxFootprint) * around / width));
+    const long i0 = static_cast<long>(std::floor((minX + east - maxFootprint) * around / width));
+    const long i1 = static_cast<long>(std::floor((maxX + east + maxFootprint) * around / width));
     auto cellWestNm = [&](int64_t cell) { return multiplyDivide(cell, widthNm, cellsAround).quotient; };
     for (long j = j0; j <= j1; ++j) {
         for (long i = i0; i <= i1; ++i) {
@@ -296,7 +304,12 @@ void PondNetwork2D::gatherWrapped(double minX, double minY, double maxX, double 
                           scratch)) {
                 continue;
             }
-            p.cx += static_cast<double>(lap * widthNm + westNm) / kNanometersPerMeter;
+            // The pond's own frame is the whole metre at or west of its cell's west edge, on the cell's south edge.
+            const int64_t anchorWest = westNm / kNanometersPerWholeMeter;
+            const double  intoCell = static_cast<double>(westNm - anchorWest * kNanometersPerWholeMeter) / kNanometersPerMeter;
+            const double  anchorSouth = static_cast<double>(j) * kCellMeters;
+            p.cx = onShiftGrid(intoCell + p.cx) + static_cast<double>(lap * widthWholeMeters + anchorWest - frame.eastMeters);
+            p.cy = onShiftGrid(p.cy) + (anchorSouth - static_cast<double>(frame.northMeters));
             const double pr = static_cast<double>(p.radius) * (1.0 + kRimAmp);
             if (p.cx + pr < minX || p.cx - pr > maxX || p.cy + pr < minY || p.cy - pr > maxY) continue;
             out.push_back(p);

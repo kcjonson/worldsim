@@ -53,8 +53,10 @@ namespace {
 	// square share the empty-rings terrain hash. The hashes date from when placement read its placed
 	// neighbours ((4, 1) after (3, 1) and (5, 0)); it reads only its own chunk now, and they held.
 	// (5, 0) re-recorded when points came in: tufts millimetres off the x axis round to the nanometre.
+	// (0, 0)'s terrain re-recorded when the builder moved into the chunk's frame: its river's centerline
+	// is summed span by span from each span's first node, and a millimetre tie rounds up.
 	const std::vector<PinnedChunk> kPinned = {
-		{{world::Sheet::Main, 0, 0}, "the landing, by its river", 26420, 0xcfac898700590f02ULL, 0xc051b1f59dc1fcd6ULL, 0xa0406dda17af4ab9ULL},
+		{{world::Sheet::Main, 0, 0}, "the landing, by its river", 26420, 0xcfac898700590f02ULL, 0xc051b1f59dc1fcd6ULL, 0x46d7b4a653dfa6c6ULL},
 		{{world::Sheet::Main, 2, 2}, "a wide reach of the river", 42402, 0x05dcf23bed87743dULL, 0xbf50d315b9c6c7fdULL, 0x06d1af4856ef9a2bULL},
 		{{world::Sheet::Main, 3, 1}, "a river meeting a pond in forest", 75556, 0x0bdefc2dbd901d44ULL, 0xc3254ecdad4662bcULL, 0x81d23fd7003c2305ULL},
 		{{world::Sheet::Main, 5, 0}, "ponds in grassland", 147653, 0xee451f64399cc211ULL, 0x073cb928be2cee15ULL, 0x81d23fd7003c2305ULL},
@@ -145,7 +147,7 @@ namespace {
 		return hasher.value;
 	}
 
-	// Points the chunk holds in its own frame, hashed in the landing millimetres the builder computed them in.
+	// Points the chunk holds in its own frame, hashed in landing millimetres.
 	void addPoints(Hasher& hasher, const std::vector<geometry::Vec2i64>& points, geometry::Vec2i64 corner) {
 		hasher.add(static_cast<std::uint64_t>(points.size()));
 		for (const geometry::Vec2i64& point : points) {
