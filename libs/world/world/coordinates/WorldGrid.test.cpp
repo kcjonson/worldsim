@@ -48,6 +48,8 @@ TEST(WorldGridPlanetTest, RadiusRangeEnds) {
 	ASSERT_TRUE(largest.has_value());
 	EXPECT_EQ(smallest->columnsAround(), 5'632);
 	EXPECT_EQ(largest->columnsAround(), 552'960);
+	EXPECT_EQ(smallest->rowsEachWay(), 1'180);
+	EXPECT_EQ(largest->rowsEachWay(), 115'900);
 	EXPECT_EQ(smallest->frameReachNanometers(), (std::int64_t{1} << 29) * 1'000'000);
 	EXPECT_LT(largest->widthNanometers(), std::int64_t{1} << 58);
 }

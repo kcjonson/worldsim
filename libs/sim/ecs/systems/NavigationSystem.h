@@ -390,7 +390,8 @@ class NavigationSystem : public ISystem {
 	// point inside a placed obstacle or a built wall.
 	[[nodiscard]] WorldStandPoints standPointsBeside(world::WorldPoint target, world::WorldPoint from, float agentRadiusMeters) const;
 
-	// The meshed faces that meet the box from `lower` to `upper`, reached from the faces under `seeds`, in millimetres:
+	// The meshed faces that meet the box from `lower` to `upper`, reached from the faces under `seeds`, in the mesh's
+	// millimetres as the copies nearest the box's low corner:
 	// those a mover may stand on (walkable in truth), those he may not, and the edges where standable ground ends,
 	// against a face he may not stand on or against the mesh's edge. The faces only the rings of `openUnder` cover read as the
 	// ground beneath them, as if those were gone.

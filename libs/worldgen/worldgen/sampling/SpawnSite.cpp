@@ -91,18 +91,26 @@ struct Choice {
 
 } // namespace
 
-SpawnSite findWatersideSpawn(const std::shared_ptr<const GeneratedWorld>& world, double landingLatDeg,
-                             double landingLonDeg, double searchRadiusMeters) {
-    const PlanetSampler sampler(world, landingLatDeg, landingLonDeg);
+SpawnSite findWatersideSpawn(const std::shared_ptr<const GeneratedWorld>& world, const SheetMapping& sheet,
+                             WorldPos2d origin, double searchRadiusMeters) {
+    const PlanetSampler sampler(world, sheet);
     const double        reach = kLandingWaterDistanceMeters + kLandingWaterDistanceToleranceMeters;
 
+    // Channels are moved to offsets from the origin, as the candidates are. The gather hands them out on the
+    // near side of the seam to the box it was asked for.
     std::vector<RiverNetwork2D::Segment> channels;
     constexpr uint32_t kRiverFields = static_cast<uint32_t>(WorldField::FlowAccum) |
                                       static_cast<uint32_t>(WorldField::Downhill);
     if ((world->validFields & kRiverFields) == kRiverFields) {
-        const RiverNetwork2D rivers(world, landingLatDeg, landingLonDeg);
+        const RiverNetwork2D rivers(world, sheet);
         const double         extent = searchRadiusMeters + reach;
-        rivers.gatherSegments(-extent, -extent, extent, extent, channels);
+        rivers.gatherSegments(origin.x - extent, origin.y - extent, origin.x + extent, origin.y + extent, channels);
+        for (RiverNetwork2D::Segment& segment : channels) {
+            segment.x0 -= origin.x;
+            segment.y0 -= origin.y;
+            segment.x1 -= origin.x;
+            segment.y1 -= origin.y;
+        }
     }
 
     // Signed distance to the nearest channel edge: <= 0 inside a channel.
@@ -134,7 +142,7 @@ SpawnSite findWatersideSpawn(const std::shared_ptr<const GeneratedWorld>& world,
     std::vector<double>  oceanSquared(cellCount, kNoWaterSquared);
     for (int row = 0; row < side; ++row) {
         for (int column = 0; column < side; ++column) {
-            const PlanetSampler::PositionSample sample = sampler.sampleAt(coordinate(column), coordinate(row));
+            const PlanetSampler::PositionSample sample = sampler.sampleAt(origin.x + coordinate(column), origin.y + coordinate(row));
             if (!sample.water) continue;
             const std::size_t cell = cellOf(column, row);
             if (sample.weights[0].biome == Biome::Lake) {
