@@ -551,7 +551,7 @@ namespace world_sim {
 			// The placed item index sees the item only at the next tick: held until then, so the next spot keeps off it.
 			if (PlacementSystem::isPartsDef(def)) {
 				if (ecs::PlacedItemSystem* items = m_ctx.world->tryGetSystem<ecs::PlacedItemSystem>()) {
-					items->items().hold(def, ecs::playFrameMeters(*placed), assets::turnRadiansFromQuanta(turn), assets::AssetRegistry::Get());
+					items->items().hold(def, *placed, assets::turnRadiansFromQuanta(turn), assets::AssetRegistry::Get());
 				}
 			}
 		}
@@ -923,12 +923,9 @@ namespace world_sim {
 			return refuse("package: the crate at " + refusal);
 		}
 		// The target is held to the rules a target the player picks is, but for the explored rule, as for any dev verb.
-		// The placement gates and Packaged hold the placed-item index's landing metres.
-		const std::optional<glm::vec2> targetMeters =
-			targetSpot.has_value() ? std::optional<glm::vec2>(ecs::playFrameMeters(*targetSpot)) : std::nullopt;
-		if (targetMeters.has_value()) {
+		if (targetSpot.has_value()) {
 			if (const std::optional<construction::PlacementRefusal> refusal =
-					m_ctx.placement->refusalAt(def, *targetMeters, turn, ecs::kInvalidEntity, PlacementSystem::PlacementRules::Dev)) {
+					m_ctx.placement->refusalAt(def, *targetSpot, turn, ecs::kInvalidEntity, PlacementSystem::PlacementRules::Dev)) {
 				return refuse("package: the target is refused: " + std::string(construction::placementRefusalLabel(*refusal)));
 			}
 		}
@@ -936,7 +933,7 @@ namespace world_sim {
 		const glm::vec2 atMeters(devMetersFromLanding(at));
 		if (targetSpot.has_value()) {
 			m_ctx.world->addComponent<ecs::Packaged>(
-				crate, ecs::Packaged{.targetPosition = targetMeters, .targetRotation = assets::turnRadiansFromQuanta(turn)}
+				crate, ecs::Packaged{.targetPosition = targetSpot, .targetRotation = assets::turnRadiansFromQuanta(turn)}
 			);
 			const glm::vec2 targetLanding(devMetersFromLanding(*targetSpot));
 			LOG_INFO(Game, "[DevAPI] package: '%s' at (%.1f, %.1f), target (%.1f, %.1f)", def.c_str(), atMeters.x, atMeters.y, targetLanding.x, targetLanding.y);
@@ -954,8 +951,9 @@ namespace world_sim {
 																						 : "none";
 		out << "{\"state\":\"" << state << "\"";
 		if (placement.state() == PlacementState::Placing) {
-			const cedar::Vec2 ghost = placement.ghostPosition();
-			out << ",\"def\":\"" << jsonEscape(placement.selectedDefName()) << "\",\"x\":" << ghost.x << ",\"y\":" << ghost.y << ",\"point\":" << devPointJson(ecs::playFramePoint(glm::vec2{ghost.x, ghost.y}))
+			const world::WorldPoint ghost = placement.ghostPosition();
+			const glm::vec2			ghostLanding(devMetersFromLanding(ghost));
+			out << ",\"def\":\"" << jsonEscape(placement.selectedDefName()) << "\",\"x\":" << ghostLanding.x << ",\"y\":" << ghostLanding.y << ",\"point\":" << devPointJson(ghost)
 				<< ",\"turnDegrees\":" << degreesOfQuanta(placement.ghostTurnQuanta()) << ",\"valid\":" << (placement.ghostValid() ? "true" : "false");
 			if (const std::optional<construction::PlacementRefusal> refusal = placement.ghostRefusal()) {
 				out << ",\"reason\":\"" << construction::placementRefusalLabel(*refusal) << "\"";
@@ -1283,7 +1281,7 @@ namespace world_sim {
 			const glm::vec2 landing(devMetersFromLanding(worldPoint));
 			out << (first ? "" : ",") << "{\"x\":" << landing.x << ",\"y\":" << landing.y << ",\"point\":" << devPointJson(worldPoint)
 				<< ",\"onMesh\":" << flag(m_ctx.navigation->isOnMesh(worldPoint))
-				<< ",\"valid\":" << flag(m_ctx.navigation->isValidPosition(ecs::playFrameMeters(worldPoint))) << ",\"buildable\":"
+				<< ",\"valid\":" << flag(m_ctx.navigation->isValidPosition(worldPoint)) << ",\"buildable\":"
 				<< flag(m_ctx.navigation->isPointBuildableOnceCleared(worldPoint)) << ",\"buildableNow\":"
 				<< flag(m_ctx.navigation->isAreaBuildableNow(std::vector<world::WorldPoint>{worldPoint}));
 			first = false;
@@ -1560,7 +1558,7 @@ namespace world_sim {
 				continue;
 			}
 			++spawned;
-			if (!ai.issuePlayerMoveOrder(walker, ecs::playFrameMeters(building.frame.point(glm::vec2(building.doorstepInside))))) {
+			if (!ai.issuePlayerMoveOrder(walker, building.frame.point(glm::vec2(building.doorstepInside))).has_value()) {
 				LOG_WARNING(Game, "[DevAPI] test-base: walker %d has no way into its room", spawned);
 			}
 		}

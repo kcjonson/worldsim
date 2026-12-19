@@ -50,6 +50,7 @@
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/TerrainSpeeds.h>
+#include <world/coordinates/Frame.h>
 #include <world/rendering/ChunkRenderer.h>
 #include <world/rendering/EntityRenderer.h>
 #include <world/rendering/NightShade.h>
@@ -104,6 +105,7 @@
 #include <ecs/components/Task.h>
 #include <ecs/components/Traits.h>
 #include <ecs/EntityPosition.h>
+#include <ecs/PointText.h>
 #include <ecs/components/Transform.h>
 #include <ecs/components/WorkQueue.h>
 #include <ecs/WorkingStation.h>
@@ -184,7 +186,6 @@ namespace {
 			m_planet = std::move(loadedState->planet);
 			landingSite = loadedState->landing;
 			clockStart = loadedState->clockStart;
-			m_spawnPosition = {static_cast<float>(landingSite.spawn.xMeters), static_cast<float>(landingSite.spawn.yMeters)};
 			m_party = std::move(loadedState->party);
 			colonistRules = std::move(loadedState->colonistRules);
 			actionEntries = std::move(loadedState->actionEntries);
@@ -523,7 +524,7 @@ namespace {
 				auto structureDeconstructed = [this](ecs::EntityID blueprintEntity) {
 					const auto*		structure = ecsWorld->getComponent<ecs::Structure>(blueprintEntity);
 					const auto*		position = ecsWorld->getComponent<ecs::Location>(blueprintEntity);
-					const glm::vec2 dropPos = position != nullptr ? ecs::playFrameMeters(position->point) : glm::vec2{0.0F, 0.0F};
+					const world::WorldPoint dropPos = position != nullptr ? position->point : world::WorldPoint{};
 
 					// A removal order completes only with no wall over its part. Its salvage, the part's share, drops only
 					// then, and the order is destroyed only then: refused, it stays and waits again.
@@ -534,7 +535,7 @@ namespace {
 							return;
 						}
 						for (const auto& [defName, salvageQty] : *salvage) {
-							m_pendingSpawns.push_back({defName, dropPos.x, dropPos.y, salvageQty, /*packaged=*/false, dropPos});
+							m_pendingSpawns.push_back({defName, dropPos, salvageQty, /*packaged=*/false, dropPos});
 						}
 						gameUI->pushNotification("Demolition complete", "Part of the foundation removed", sitka::ToastSeverity::Info);
 						m_pendingEntityRemoval.push_back(blueprintEntity);
@@ -551,7 +552,7 @@ namespace {
 						blueprint != nullptr && !blueprint->delivered.empty()) {
 						const float refundPercent = assets::ConstructionRegistry::Get().constraints().refundPercent;
 						for (const auto& [defName, salvageQty] : blueprint->salvage(refundPercent)) {
-							m_pendingSpawns.push_back({defName, dropPos.x, dropPos.y, salvageQty, /*packaged=*/false, dropPos});
+							m_pendingSpawns.push_back({defName, dropPos, salvageQty, /*packaged=*/false, dropPos});
 						}
 					}
 
@@ -664,8 +665,7 @@ namespace {
 				.landing = &landingSite,
 				.spawnColonist = [this](world::WorldPoint pos, const std::string& name) { return spawnColonist(pos, name); },
 				.dropLoose = [this](const std::string& defName, world::WorldPoint at, uint32_t quantity) {
-					const glm::vec2 meters = ecs::playFrameMeters(at);
-					dropResourcePiles(defName, meters, meters, quantity);
+					dropResourcePiles(defName, at, at, quantity);
 				},
 				.setWallLook = [this](worldview::WallLook look) { setWallLook(look); },
 			});
@@ -966,8 +966,8 @@ namespace {
 				if (!ordered.has_value()) {
 					return true;
 				}
-				if (const auto goal = ai.issuePlayerMoveOrder(m_controlledColonist, ecs::playFrameMeters(*ordered))) {
-					m_moveMarkerWorld = ecs::playFramePoint(*goal);
+				if (const auto goal = ai.issuePlayerMoveOrder(m_controlledColonist, *ordered)) {
+					m_moveMarkerWorld = *goal;
 					m_moveMarkerTtl = 1.0F;
 				}
 				return true;
@@ -1631,22 +1631,22 @@ namespace {
 
 			// Crafted furniture comes out in a crate set down by the station, with no target: it stays a crate until
 			// the player places it. ENQUEUE only, since this fires from inside the ActionSystem view loop.
-			actionSystem.setSpawnPackagedAtCallback([this](const std::string& defName, glm::vec2 stationPos) {
-				m_pendingSpawns.push_back({defName, stationPos.x, stationPos.y, 0, /*packaged=*/true});
+			actionSystem.setSpawnPackagedAtCallback([this](const std::string& defName, world::WorldPoint stationPos) {
+				m_pendingSpawns.push_back({defName, stationPos, 0, /*packaged=*/true, stationPos});
 			});
 
 			// Every loose drop (felling remainder, hand overflow, a stowed tool, a chain-interrupted
 			// carry, a cancelled build site's staged materials) lands as a ResourceStack pile, not
 			// Packaged. The callbacks fire from inside their system's view loop, so they ENQUEUE; the
 			// drain runs dropResourcePiles (the single loose-drop path) in drainDeferredEdits.
-			auto enqueueResourceDrop = [this](const std::string& defName, float x, float y, uint32_t quantity, glm::vec2 fallback) {
-				m_pendingSpawns.push_back({defName, x, y, quantity, /*packaged=*/false, fallback});
+			auto enqueueResourceDrop = [this](const std::string& defName, world::WorldPoint at, uint32_t quantity, world::WorldPoint fallback) {
+				m_pendingSpawns.push_back({defName, at, quantity, /*packaged=*/false, fallback});
 			};
 			actionSystem.setDropResourceCallback(enqueueResourceDrop);
 			constructionSystem.setDropResourceCallback(enqueueResourceDrop);
 			aiDecisionSystem.setDropResourceCallback(enqueueResourceDrop);
-			aiDecisionSystem.setSetDownSpotCallback([this](glm::vec2 at) { return packageSetDownSpot(at); });
-			constructionSystem.setPackagedSetDownCallback([this](glm::vec2 at) { return packageSetDownSpot(at); });
+			aiDecisionSystem.setSetDownSpotCallback([this](world::WorldPoint at) { return packageSetDownSpot(at); });
+			constructionSystem.setPackagedSetDownCallback([this](world::WorldPoint at) { return packageSetDownSpot(at); });
 			const auto regrowingUntil = [this](uint32_t defNameId, world::WorldPoint at, double now) {
 				return ecs::worldSourceRegrowingUntil(*m_placementExecutor, defNameId, at, now);
 			};
@@ -1690,8 +1690,8 @@ namespace {
 			// Wire up ActionSystem to take a harvested or picked-up source from the world as the action
 			// completes, reporting what it was just before: gone, standing, or regrowing.
 			actionSystem.setTakeSourceCallback(
-				[this](const std::string& defName, float x, float y, ecs::ActionSystem::SourceTake take, float regrowthSeconds) {
-					return ecs::takeWorldSource(*m_placementExecutor, *ecsWorld, m_pendingEntityRemoval, defName, ecs::playFramePoint(glm::vec2{x, y}), take, regrowthSeconds);
+				[this](const std::string& defName, world::WorldPoint at, ecs::ActionSystem::SourceTake take, float regrowthSeconds) {
+					return ecs::takeWorldSource(*m_placementExecutor, *ecsWorld, m_pendingEntityRemoval, defName, at, take, regrowthSeconds);
 				}
 			);
 
@@ -1704,8 +1704,7 @@ namespace {
 			// Wire up ActionSystem to withdraw from harvestable resource pools. Returns how much
 			// was actually taken plus whether the pool is now empty (so the tree gets removed).
 			actionSystem.setDecrementResourceCallback(
-				[this](const std::string& defName, float x, float y, uint32_t requested) -> ecs::ActionSystem::ResourceDraw {
-					const world::WorldPoint at = ecs::playFramePoint(glm::vec2{x, y});
+				[this](const std::string& defName, world::WorldPoint at, uint32_t requested) -> ecs::ActionSystem::ResourceDraw {
 					const uint32_t			removed = m_placementExecutor->decrementResourceCount(at, defName, requested);
 					const bool				depleted = !m_placementExecutor->getResourceCount(at, defName).has_value();
 					return {removed, depleted};
@@ -1721,17 +1720,15 @@ namespace {
 			// return those points with the clearing center.
 			const size_t							crewSize = std::max<size_t>(m_party.size(), 1);
 			const world::WorldPoint					drop = world_sim::landingDropPoint(landingSite.spawn);
-			const ecs::NavigationSystem::GroupSpawn landing = prepareLandingClearing(m_spawnPosition, crewSize, navSystem);
+			const ecs::NavigationSystem::GroupSpawn landing = prepareLandingClearing(drop, crewSize, navSystem);
 			// The landing area is seen before the crew exists (player-visibility rule 8), round the same drop and
 			// from the same radius as nav's landing limit.
 			ecsWorld->getSystem<ecs::PlayerVisibilitySystem>().revealLanding(drop, ecs::NavigationSystem::kLandingSightMeters);
-			m_spawnPosition = landing.center;
-
 			// The clearing center is the colony's home anchor. Store it once here, in the one
 			// place that owns colony state for the session; every other consumer reads it from
 			// m_colony.originPosition rather than keeping its own copy.
-			m_colony.originPosition = ecs::playFramePoint(landing.center);
-			LOG_INFO(Game, "Colony origin set to (%.2f, %.2f)", m_spawnPosition.x, m_spawnPosition.y);
+			m_colony.originPosition = landing.center;
+			LOG_INFO(Game, "Colony origin set to %s", ecs::pointText(m_colony.originPosition).c_str());
 
 			// Keep the camera (set from the spawn in GameLoadingScene) in sync with the clearing.
 			m_camera->setCenter(m_colony.originPosition);
@@ -1753,10 +1750,10 @@ namespace {
 			// scene jumps) spawns the single default colonist.
 			std::vector<ecs::EntityID> crew;
 			if (m_party.empty()) {
-				crew.push_back(spawnColonist(ecs::playFramePoint(landing.points.front()), "Bob"));
+				crew.push_back(spawnColonist(landing.points.front(), "Bob"));
 			} else {
 				for (size_t i = 0; i < m_party.size(); ++i) {
-					const auto entity = spawnColonist(ecs::playFramePoint(landing.points[i]), m_party[i].name);
+					const auto entity = spawnColonist(landing.points[i], m_party[i].name);
 					crew.push_back(entity);
 					// Replace the default starting skills with the member's rolled set.
 					if (auto* skills = ecsWorld->getComponent<ecs::Skills>(entity)) {
@@ -1806,7 +1803,7 @@ namespace {
 		///  2. clear the placed entities within kLandingClearRadius of every point, which the nav mesh
 		///     takes out before groupSpawnPoints returns, so the crew drops onto open ground.
 		[[nodiscard]] ecs::NavigationSystem::GroupSpawn
-		prepareLandingClearing(glm::vec2 rawSpawn, size_t crewSize, ecs::NavigationSystem& navSystem) {
+		prepareLandingClearing(world::WorldPoint rawSpawn, size_t crewSize, ecs::NavigationSystem& navSystem) {
 			ecs::NavigationSystem::GroupSpawn landing = navSystem.groupSpawnPoints(
 				rawSpawn,
 				crewSize,
@@ -1815,8 +1812,8 @@ namespace {
 				kSpawnClearance,
 				[this](const ecs::NavigationSystem::GroupSpawn& spawn) {
 					clearLandingArea(spawn.center, kLandingClearRadius);
-					for (const glm::vec2& p : spawn.points) {
-						if (glm::length(p - spawn.center) > kLandingClearRadius - kSpawnClearance) {
+					for (const world::WorldPoint& p : spawn.points) {
+						if (world::distanceMeters(spawn.center, p) > kLandingClearRadius - kSpawnClearance) {
 							clearLandingArea(p, kLandingClearRadius);
 						}
 					}
@@ -1825,11 +1822,9 @@ namespace {
 			if (landing.center != rawSpawn) {
 				LOG_INFO(
 					Game,
-					"Landing: drop (%.1f, %.1f) -> clearing center (%.2f, %.2f)",
-					rawSpawn.x,
-					rawSpawn.y,
-					landing.center.x,
-					landing.center.y
+					"Landing: drop %s -> clearing center %s",
+					ecs::pointText(rawSpawn).c_str(),
+					ecs::pointText(landing.center).c_str()
 				);
 			}
 			return landing;
@@ -1840,7 +1835,7 @@ namespace {
 		/// gather from every chunk the clearing circle overlaps, not just the spawn chunk. They leave
 		/// the placement index, the one source the navmesh and the renderer read: the renderer bakes
 		/// the sub-regions that lost a static again by itself.
-		void clearLandingArea(glm::vec2 center, float radius) {
+		void clearLandingArea(world::WorldPoint center, float radius) {
 			// Copy out each in-radius entity first: removeEntity mutates the index, which would
 			// invalidate the query's pointers mid-loop.
 			struct Victim {
@@ -1849,7 +1844,7 @@ namespace {
 				world::WorldPoint	   point;
 			};
 			std::vector<Victim> victims;
-			for (const assets::PlacementExecutor::PlacedHit& hit : m_placementExecutor->placedNear(ecs::playFramePoint(center), radius)) {
+			for (const assets::PlacementExecutor::PlacedHit& hit : m_placementExecutor->placedNear(center, radius)) {
 				victims.push_back({hit.chunk, hit.entity->defName, hit.entity->point});
 			}
 			size_t								 removed = 0;
@@ -1866,11 +1861,10 @@ namespace {
 
 			LOG_INFO(
 				Game,
-				"Landing: cleared %zu ent(s) within %.1f m of (%.2f, %.2f) across %zu chunk(s)",
+				"Landing: cleared %zu ent(s) within %.1f m of %s across %zu chunk(s)",
 				removed,
 				radius,
-				center.x,
-				center.y,
+				ecs::pointText(center).c_str(),
 				touchedChunks
 			);
 		}
@@ -2129,7 +2123,7 @@ namespace {
 			std::vector<ecs::ResourceStack*>  stacks; // the piles' stacks, in occupants' order
 			float							  dropRadius = 0.0F; // `dropDef`'s full-pile footprint at scale 1
 
-			[[nodiscard]] bool onSite(glm::vec2 p) const { return ecs::anyFootprintContains(sites, ecs::playFramePoint(p)); }
+			[[nodiscard]] bool onSite(world::WorldPoint p) const { return ecs::anyFootprintContains(sites, p); }
 		};
 
 		/// Every construction site (ecs::constructionSiteFootprints): what a ground drop keeps off and
@@ -2164,17 +2158,18 @@ namespace {
 			// Every pile and crate, not a radius around the drop: the spiral has no fixed reach, so
 			// any cutoff could leave out something a crowded drop ends up next to.
 			for (auto [entity, location, appearance, stack] : ecsWorld->view<ecs::Location, ecs::Appearance, ecs::ResourceStack>()) {
-				const glm::vec2 meters = ecs::playFrameMeters(location.point);
-				const bool topUpTarget = !dropDef.empty() && appearance.defName == dropDef && !survey.onSite(meters);
-				survey.occupants.push_back({meters, pileRadius(appearance.defName, appearance.scale), stack.quantity, topUpTarget});
+				const bool topUpTarget = !dropDef.empty() && appearance.defName == dropDef && !survey.onSite(location.point);
+				survey.occupants.push_back({location.point, pileRadius(appearance.defName, appearance.scale), stack.quantity, topUpTarget});
 				survey.stacks.push_back(&stack);
 			}
 			for (auto [entity, location, packaged] : ecsWorld->view<ecs::Location, ecs::Packaged>()) {
-				const glm::vec2 meters = ecs::playFrameMeters(location.point);
 				if (packaged.beingCarried) {
 					continue;
 				}
-				survey.occupants.push_back({worldview::packagedFootprintCenter(meters), worldview::kPackagedFootprintRadius, 0, false});
+				const world::Frame frame = world::Frame::at(location.point);
+				survey.occupants.push_back(
+					{frame.point(worldview::packagedFootprintCenter(frame.meters(location.point))), worldview::kPackagedFootprintRadius, 0, false}
+				);
 			}
 			if (!dropDef.empty()) {
 				survey.dropRadius = pileRadius(dropDef, 1.0F);
@@ -2207,9 +2202,9 @@ namespace {
 			if (!m_pendingSpawns.empty()) {
 				for (const PendingSpawn& spawn : m_pendingSpawns) {
 					if (spawn.packaged) {
-						m_placementSystem->spawnCrate(spawn.defName, {spawn.x, spawn.y}, surveyGround({}).occupants);
+						m_placementSystem->spawnCrate(spawn.defName, spawn.at, surveyGround({}).occupants);
 					} else {
-						dropResourcePiles(spawn.defName, {spawn.x, spawn.y}, spawn.fallback, spawn.quantity);
+						dropResourcePiles(spawn.defName, spawn.at, spawn.fallback, spawn.quantity);
 					}
 				}
 				m_pendingSpawns.clear();
@@ -2223,37 +2218,36 @@ namespace {
 		/// `at`, then from `fallback` (resourcePileDrops). No def / no itemProperties means unbounded
 		/// -> one pile. The SINGLE loose-drop path: every sim drop callback, the cancelled site's
 		/// salvage, and the dev `give where=loose` route through it.
-		void dropResourcePiles(const std::string& defName, glm::vec2 at, glm::vec2 fallback, uint32_t quantity) {
+		void dropResourcePiles(const std::string& defName, world::WorldPoint at, world::WorldPoint fallback, uint32_t quantity) {
 			auto&		   registry = assets::AssetRegistry::Get();
 			const auto*	   def = registry.getDefinition(defName);
 			const uint32_t cap = (def != nullptr && def->itemProperties.has_value()) ? def->itemProperties->stackSize : UINT32_MAX;
 
 			const GroundSurvey survey = surveyGround(defName);
-			const auto		   onSite = [&survey](glm::vec2 p) { return survey.onSite(p); };
+			const auto		   onSite = [&survey](world::WorldPoint p) { return survey.onSite(p); };
 			const auto&		   nav = ecsWorld->getSystem<ecs::NavigationSystem>();
-			const auto		   isGround = [&nav](glm::vec2 p) { return nav.isValidPosition(p); };
+			const auto		   isGround = [&nav](world::WorldPoint p) { return nav.isValidPosition(p); };
 			const auto plan = ecs::resourcePileDrops(cap, quantity, at, survey.dropRadius, survey.occupants, isGround, onSite, fallback);
 			for (const auto& [index, added] : plan.topUps) {
 				survey.stacks[index]->quantity += added;
 			}
 			const uint32_t defNameId = registry.getDefNameId(defName);
 			for (const auto& [pos, qty] : plan.spawns) {
-				ecs::makeLoosePile(*ecsWorld, m_placementSystem->spawnEntity(defName, ecs::playFramePoint(pos), 0), defNameId, pos, qty);
+				ecs::makeLoosePile(*ecsWorld, m_placementSystem->spawnEntity(defName, pos, 0), defNameId, pos, qty);
 			}
 			LOG_INFO(
 				Game,
-				"Dropped %u x '%s' at (%.1f, %.1f): topped up %zu piles, spawned %zu",
+				"Dropped %u x '%s' at %s: topped up %zu piles, spawned %zu",
 				quantity,
 				defName.c_str(),
-				at.x,
-				at.y,
+				ecs::pointText(at).c_str(),
 				plan.topUps.size(),
 				plan.spawns.size()
 			);
 		}
 
 		/// Where a packaged item a colonist sets down at his feet (`at`) goes (PlacementSystem::crateSetDownSpot).
-		glm::vec2 packageSetDownSpot(glm::vec2 at) { return m_placementSystem->crateSetDownSpot(at, surveyGround({}).occupants); }
+		world::WorldPoint packageSetDownSpot(world::WorldPoint at) { return m_placementSystem->crateSetDownSpot(at, surveyGround({}).occupants); }
 
 		/// A removal a demolition order or Cancel dropped: its order entity goes to the deferred destroy.
 		void despawnCancelledRemoval(ecs::EntityID order) {
@@ -2444,7 +2438,6 @@ namespace {
 		std::unique_ptr<world::ChunkManager>		 m_chunkManager;
 		std::unique_ptr<world::TerrainSpeeds>		 m_terrainSpeeds; // reads m_chunkManager, so declared after it
 		std::unique_ptr<world::WorldCamera>			 m_camera;
-		glm::vec2									 m_spawnPosition{0.0F, 0.0F};
 		// The movers handed to the chunk manager each frame; a member so the frame reuses its storage.
 		std::vector<world::ChunkAnchor> anchors;
 		std::vector<ecs::PlayerVisibilitySystem::SeenBox> seenBoxes;
@@ -2588,15 +2581,14 @@ namespace {
 		// spawnEntity grows the component pools, which would reallocate and dangle the live view's
 		// bound refs -- so the callbacks ENQUEUE here and the real spawn happens at the drain,
 		// in drainDeferredEdits, after the removal drain. `packaged` is crafted furniture
-		// only (a crate set down from x, y); loose drops route through dropResourcePiles.
+		// only (a crate set down from `at`); loose drops route through dropResourcePiles.
 		struct PendingSpawn {
-			std::string defName;
-			float		x = 0.0F;
-			float		y = 0.0F;
-			uint32_t	quantity = 0; // resource-pile count; unused for packaged items
-			bool		packaged = false;
+			std::string		  defName;
+			world::WorldPoint at;
+			uint32_t		  quantity = 0; // resource-pile count; unused for packaged items
+			bool			  packaged = false;
 			// A loose drop's fallback: where the goods came from (DropResourceCallback).
-			glm::vec2 fallback{0.0F, 0.0F};
+			world::WorldPoint fallback;
 		};
 		std::vector<PendingSpawn> m_pendingSpawns;
 	};

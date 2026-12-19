@@ -1,6 +1,7 @@
 #include "PlacementMode.h"
 
 #include <cedar/utils/Log.h>
+#include <ecs/PointText.h>
 
 namespace world_sim {
 
@@ -42,8 +43,8 @@ void PlacementMode::cancel() {
 	m_isValidPlacement = false;
 }
 
-void PlacementMode::updateGhost(cedar::Vec2 worldPos, uint32_t turnQuanta, bool valid) {
-	m_ghostPosition = worldPos;
+void PlacementMode::updateGhost(world::WorldPoint point, uint32_t turnQuanta, bool valid) {
+	m_ghostPosition = point;
 	m_ghostTurnQuanta = turnQuanta;
 	m_isValidPlacement = valid;
 }
@@ -63,7 +64,7 @@ bool PlacementMode::tryPlace() {
 	}
 
 	LOG_DEBUG(
-		Game, "PlacementMode: placing '%s' at (%.1f, %.1f) turned %u quanta", m_selectedDefName.c_str(), m_ghostPosition.x, m_ghostPosition.y,
+		Game, "PlacementMode: placing '%s' at %s turned %u quanta", m_selectedDefName.c_str(), ecs::pointText(m_ghostPosition).c_str(),
 		m_ghostTurnQuanta
 	);
 

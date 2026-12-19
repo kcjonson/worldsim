@@ -172,7 +172,7 @@ namespace world_sim::testing {
 		static Topology topologyOf(const construction::ConstructionWorld& built) {
 			Topology topology;
 			for (const construction::Vertex& vertex : built.vertices()) {
-				topology.vertices.push_back(vertex.pos);
+				topology.vertices.push_back(construction::test::millimeters(vertex.point));
 			}
 			for (const construction::WallSegment& segment : built.segments()) {
 				const geometry::Vec2i64 a = construction::test::millimeters(built.getVertex(segment.v0)->point);

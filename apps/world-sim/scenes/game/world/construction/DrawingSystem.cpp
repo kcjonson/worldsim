@@ -1228,7 +1228,7 @@ namespace world_sim {
 			const geometry::Vec2d	freed = geometry::interiorPoint(result.piece);
 			const double			millimetersPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
 			const world::WorldPoint freedPoint = frame.point(glm::dvec2(freed.x, freed.y) / millimetersPerMeter);
-			constructionSystem.dropDeliveredBeyondRequired(foundation->entity, ecs::playFrameMeters(freedPoint));
+			constructionSystem.dropDeliveredBeyondRequired(foundation->entity, freedPoint);
 			// Work is spread over the floor, so what was done on the removed part goes with it.
 			if (areaBefore > 0.0F) {
 				blueprint->workDone = std::min(blueprint->workDone * (areaAfter / areaBefore), blueprint->workTotal);
@@ -1904,7 +1904,7 @@ namespace world_sim {
 			return false;
 		}
 		return construction::wallMeetsItems(
-			*items, construction::drawnWallOutline(world, frame_, ec::nearestMillimeters(chain), preset.halfThicknessMm)
+			*items, frame_, construction::drawnWallOutline(world, frame_, ec::nearestMillimeters(chain), preset.halfThicknessMm)
 		);
 	}
 
@@ -2952,7 +2952,7 @@ namespace world_sim {
 		for (std::size_t index = 0; index < ordered.size() && constructionSystem != nullptr; ++index) {
 			const ecs::EntityID entity = constructionWorld_.getSegment(ordered[index].id)->entity;
 			if (const auto* position = ecsWorld_->getComponent<ecs::Location>(entity); position != nullptr) {
-				constructionSystem->dropDeliveredBeyondRequired(entity, ecs::playFrameMeters(position->point));
+				constructionSystem->dropDeliveredBeyondRequired(entity, position->point);
 			}
 		}
 	}

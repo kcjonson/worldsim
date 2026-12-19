@@ -1028,9 +1028,9 @@ TEST_F(DrawingRillTest, AnOpenEndWaitsOnlyForAClosingWallOnBuildableGround) {
 	const auto foundation = drawing->world().commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{9.0F, 9.0F}, {27.0F, 9.0F}, {27.0F, 15.0F}, {9.0F, 15.0F}}), "Wood");
 	ASSERT_TRUE(foundation.ok());
 	drawing->world().setState(foundation.id, construction::FoundationState::Built);
-	ASSERT_FALSE(navigation->isLineBuildableOnceCleared({{11.0F, 10.75F}, {10.0F, 10.0F}})) << "the rill is under the closing line";
-	ASSERT_TRUE(navigation->isLineBuildableOnceCleared({{10.0F, 10.0F}, {16.0F, 10.0F}})) << "the rill is clear of the first wall";
-	ASSERT_TRUE(navigation->isLineBuildableOnceCleared({{11.0F, 14.0F}, {11.0F, 10.75F}})) << "the rill is clear of the last wall";
+	ASSERT_FALSE(navigation->isLineBuildableOnceCleared(std::vector<world::WorldPoint>{fromLandingPoint({11.0F, 10.75F}), fromLandingPoint({10.0F, 10.0F})})) << "the rill is under the closing line";
+	ASSERT_TRUE(navigation->isLineBuildableOnceCleared(std::vector<world::WorldPoint>{fromLandingPoint({10.0F, 10.0F}), fromLandingPoint({16.0F, 10.0F})})) << "the rill is clear of the first wall";
+	ASSERT_TRUE(navigation->isLineBuildableOnceCleared(std::vector<world::WorldPoint>{fromLandingPoint({11.0F, 14.0F}), fromLandingPoint({11.0F, 10.75F})})) << "the rill is clear of the last wall";
 	for (const float east : {10.0F, 0.0F}) {
 		SCOPED_TRACE(east == 0.0F ? "beside the rill" : "on dry ground");
 		const glm::vec2 origin{10.0F + east, 10.0F};
@@ -1105,7 +1105,7 @@ TEST_F(DrawingFordTest, AWallAlongAnEdgeATrunkReachesOverIsPlaced) {
 	seen.world.addComponent<ecs::Appearance>(trunk, ecs::Appearance{kTrunk});
 	seen.world.update(0.016F);
 	navigation->finishPendingBuilds();
-	ASSERT_FALSE(navigation->isAreaBuildableNow({glm::vec2{15.9F, trunkAt.y}})) << "the trunk's hole reaches the wall's centreline";
+	ASSERT_FALSE(navigation->isAreaBuildableNow(std::vector<world::WorldPoint>{fromLandingPoint(glm::vec2{15.9F, trunkAt.y})})) << "the trunk's hole reaches the wall's centreline";
 
 	hostFoundation(kCreekY - 14.0F, kCreekY - 2.0F);
 	drawing->activateWallTool();
@@ -1137,7 +1137,7 @@ TEST_F(DrawingFordTest, AWallThroughAPlacedItemIsRefused) {
 	const ecs::EntityID crate = seen.world.createEntity();
 	ecs::setPosition(seen.world, crate, fromLandingPoint(glm::vec2{5.0F, kCreekY - 13.0F}));
 	seen.world.addComponent<ecs::Appearance>(crate, ecs::Appearance{kCrateItem});
-	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{.targetPosition = glm::vec2{10.0F, kCreekY - 8.0F}});
+	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{.targetPosition = fromLandingPoint(glm::vec2{10.0F, kCreekY - 8.0F})});
 	seen.world.update(0.016F);
 
 	hostFoundation(kCreekY - 14.0F, kCreekY - 2.0F);
@@ -1179,7 +1179,7 @@ TEST_F(DrawingFordTest, AnItemRemovedUnderAStillPointerNoLongerRefusesTheSegment
 	const ecs::EntityID crate = seen.world.createEntity();
 	ecs::setPosition(seen.world, crate, fromLandingPoint(glm::vec2{5.0F, kCreekY - 13.0F}));
 	seen.world.addComponent<ecs::Appearance>(crate, ecs::Appearance{kCrateItem});
-	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{.targetPosition = glm::vec2{10.0F, kCreekY - 8.0F}});
+	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{.targetPosition = fromLandingPoint(glm::vec2{10.0F, kCreekY - 8.0F})});
 	seen.world.update(0.016F);
 
 	hostFoundation(kCreekY - 14.0F, kCreekY - 2.0F);
@@ -1902,8 +1902,8 @@ namespace {
 			DrawingCloseTest::SetUp();
 			auto& construction = seen.world.getSystem<ecs::ConstructionSystem>();
 			construction.setConstructionWorld(&drawing->world());
-			construction.setDropResourceCallback([this](const std::string& defName, float x, float y, uint32_t quantity, glm::vec2) {
-				drops.push_back({defName, quantity, {x, y}});
+			construction.setDropResourceCallback([this](const std::string& defName, world::WorldPoint at, uint32_t quantity, world::WorldPoint) {
+				drops.push_back({defName, quantity, world_sim::testing::landingMetersOf(at)});
 			});
 			construction.setStructureDeconstructedCallback([this](ecs::EntityID entity) {
 				const auto* structure = seen.world.getComponent<ecs::Structure>(entity);
@@ -2420,7 +2420,7 @@ TEST_F(DrawingWallSplitTest, AnEvenSplitSharesTheSameWayWhicheverEndTheWallWasDr
 			if (construction::test::millimeters(wall.lineStart).y != geometry::quantize(cedar::Vec2{0.0F, y}).y || construction::test::millimeters(wall.lineEnd).y != construction::test::millimeters(wall.lineStart).y) {
 				continue;
 			}
-			const bool	   lowerPiece = std::min(drawing->world().getVertex(wall.v0)->pos.x, drawing->world().getVertex(wall.v1)->pos.x) == 1000;
+			const bool	   lowerPiece = std::min(construction::test::millimeters(drawing->world().getVertex(wall.v0)->point).x, construction::test::millimeters(drawing->world().getVertex(wall.v1)->point).x) == 1000;
 			const uint32_t wood = amountOf(seen.world.getComponent<ecs::StructureBlueprint>(wall.entity)->required, "Wood");
 			EXPECT_EQ(wood, lowerPiece ? 4U : 3U) << (reversed ? "drawn right to left" : "drawn left to right");
 		}
@@ -2445,7 +2445,7 @@ TEST_F(DrawingWallSplitTest, AnEvenSplitSharesTheSameWayWhicheverEndTheWallWasDr
 				continue;
 			}
 			++pieces;
-			const bool	   topPiece = std::max(drawing->world().getVertex(wall.v0)->pos.y, drawing->world().getVertex(wall.v1)->pos.y) == top.y;
+			const bool	   topPiece = std::max(construction::test::millimeters(drawing->world().getVertex(wall.v0)->point).y, construction::test::millimeters(drawing->world().getVertex(wall.v1)->point).y) == top.y;
 			const uint32_t wood = amountOf(seen.world.getComponent<ecs::StructureBlueprint>(wall.entity)->required, "Wood");
 			EXPECT_EQ(wood, topPiece ? 4U : 3U) << (upward ? "drawn upward" : "drawn downward");
 		}
@@ -3048,7 +3048,7 @@ TEST_F(DrawingCutTest, ACutWhileBuildingKeepsTheSitesGoalsAndMovesTheirSpots) {
 		EXPECT_TRUE(footprint.contains(spot)) << "spot (" << world::offset(world::WorldPoint{}, spot).x << ", " << world::offset(world::WorldPoint{}, spot).y << ") is off what is left";
 	}
 	const auto* position = seen.world.getComponent<ecs::Location>(siteEntity);
-	EXPECT_EQ(followed->destinationPosition, world::offset(world::WorldPoint{}, position->point));
+	EXPECT_EQ(followed->destinationPosition, position->point);
 }
 
 // A cut hovered on a blueprint being built, which is built before the click: the click lands as a cut on

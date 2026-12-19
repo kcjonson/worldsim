@@ -4,7 +4,6 @@
 #include "scenes/game/world/placement/PlacementSystem.h"
 
 #include <assets/AssetRegistry.h>
-#include <ecs/EntityPosition.h>
 #include <ecs/systems/NavigationSystem.h>
 
 namespace world_sim {
@@ -45,13 +44,11 @@ namespace world_sim {
 			return where() + "is a station, storage, or furniture with no <parts>, so it can't be placed (rule 14)";
 		}
 		if (PlacementSystem::isPartsDef(def)) {
-			// The placement tool's gates take the placed-item index's landing metres.
-			const glm::vec2 meters = ecs::playFrameMeters(at);
-			if (placement.insideConstructionSite(meters)) {
+			if (placement.insideConstructionSite(at)) {
 				return where() + "is inside a foundation that is not built yet";
 			}
 			const std::optional<construction::PlacementRefusal> refusal =
-				placement.refusalAt(def, meters, turnQuanta, ecs::kInvalidEntity, PlacementSystem::PlacementRules::Dev);
+				placement.refusalAt(def, at, turnQuanta, ecs::kInvalidEntity, PlacementSystem::PlacementRules::Dev);
 			if (!refusal.has_value()) {
 				return {};
 			}
@@ -66,7 +63,7 @@ namespace world_sim {
 		if (navigation == nullptr) {
 			return where + "has no nav mesh to stand on";
 		}
-		if (navigation->isValidPosition(ecs::playFrameMeters(at))) {
+		if (navigation->isValidPosition(at)) {
 			return {};
 		}
 		return where + (navigation->inSimArea(at) ? "is water or a placed obstacle" : "is ground no mover has meshed (off the nav mesh)");

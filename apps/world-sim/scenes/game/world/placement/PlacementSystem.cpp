@@ -19,6 +19,7 @@
 #include <ecs/components/Packaged.h>
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/EntityPosition.h>
+#include <ecs/PointText.h>
 #include <ecs/components/Transform.h>
 #include <ecs/components/WorkQueue.h>
 #include <ecs/systems/NavigationSystem.h>
@@ -65,6 +66,28 @@ namespace world_sim {
 			return construction::itemAlignmentQuanta(*world, frame, frame.meters(point), snapping);
 		}
 
+		// `ring`, metres in `from`, in `to`'s metres.
+		std::vector<glm::vec2> ringIn(const world::Frame& to, const world::Frame& from, const std::vector<glm::vec2>& ring) {
+			if (to == from) {
+				return ring;
+			}
+			std::vector<glm::vec2> moved;
+			moved.reserve(ring.size());
+			for (const glm::vec2 vertex : ring) {
+				moved.push_back(to.meters(from.point(vertex)));
+			}
+			return moved;
+		}
+
+		std::vector<world::WorldPoint> pointsOf(const world::Frame& frame, const std::vector<glm::vec2>& ring) {
+			std::vector<world::WorldPoint> points;
+			points.reserve(ring.size());
+			for (const glm::vec2 vertex : ring) {
+				points.push_back(frame.point(vertex));
+			}
+			return points;
+		}
+
 		// Where generation's float forms read a point: metres east and north of the sheet's zero, the landing on the
 		// landing-laid sheet (world::sheetMeters).
 		glm::vec2 generationMeters(world::WorldPoint point) {
@@ -78,11 +101,13 @@ namespace world_sim {
 		return system != nullptr ? &system->items() : nullptr;
 	}
 
-	const std::vector<std::vector<glm::vec2>>& PlacementSystem::wallRings() const {
+	const std::vector<std::vector<glm::vec2>>& PlacementSystem::wallRings(const world::Frame& frame) const {
 		const std::uint64_t version = constructionWorld != nullptr ? constructionWorld->version() + 1 : 0;
-		if (version != wallRingsVersion) {
-			wallRingsCache = constructionWorld != nullptr ? construction::wallOutlines(*constructionWorld) : std::vector<std::vector<glm::vec2>>{};
+		if (version != wallRingsVersion || wallRingsFrame != frame) {
+			wallRingsCache =
+				constructionWorld != nullptr ? construction::wallOutlines(*constructionWorld, frame) : std::vector<std::vector<glm::vec2>>{};
 			wallRingsVersion = version;
+			wallRingsFrame = frame;
 		}
 		return wallRingsCache;
 	}
@@ -98,7 +123,7 @@ namespace world_sim {
 	}
 
 	std::optional<construction::PlacementRefusal>
-	PlacementSystem::indoorRefusal(const std::string& defName, const ecs::ItemOutlines& held) const {
+	PlacementSystem::indoorRefusal(const std::string& defName, const world::Frame& frame, const ecs::ItemOutlines& held) const {
 		const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(defName);
 		if (def == nullptr || def->parts == nullptr) {
 			return std::nullopt;
@@ -109,11 +134,12 @@ namespace world_sim {
 		if (!construction::isOverWallHeight(heightMeters, wallHeightMm) || constructionWorld == nullptr) {
 			return std::nullopt;
 		}
-		return construction::indoorHeightRefusal(held, heightMeters, rooms(), wallHeightMm);
+		return construction::indoorHeightRefusal(held, frame, heightMeters, rooms(), wallHeightMm);
 	}
 
-	std::vector<std::vector<glm::vec2>> PlacementSystem::footprintAt(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta) const {
-		ecs::ItemOutlines					outlines = outlinesAt(defName, worldPos, turnQuanta);
+	std::vector<std::vector<glm::vec2>>
+	PlacementSystem::footprintAt(const std::string& defName, const world::Frame& frame, world::WorldPoint point, uint32_t turnQuanta) const {
+		ecs::ItemOutlines					outlines = outlinesAt(defName, frame, point, turnQuanta);
 		std::vector<std::vector<glm::vec2>> rings = std::move(outlines.collider);
 		rings.insert(rings.end(), std::make_move_iterator(outlines.flat.begin()), std::make_move_iterator(outlines.flat.end()));
 		return rings;
@@ -127,19 +153,18 @@ namespace world_sim {
 		  worldSeed(args.worldSeed),
 		  callbacks(args.callbacks),
 		  constructionSites(args.constructionSites) {
-		placementMode = PlacementMode{PlacementMode::Args{.onPlace = [this](const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta) {
+		placementMode = PlacementMode{PlacementMode::Args{.onPlace = [this](const std::string& defName, world::WorldPoint point, uint32_t turnQuanta) {
 			lastTurns[defName] = turnQuanta;
 			if (relocatingEntityId != ecs::EntityID{0}) {
 				// Set target position on packaged item - colonist will carry it there
 				auto* packaged = ecsWorld->getComponent<ecs::Packaged>(relocatingEntityId);
 				if (packaged != nullptr) {
-					packaged->targetPosition = glm::vec2{worldPos.x, worldPos.y};
+					packaged->targetPosition = point;
 					packaged->targetRotation = assets::turnRadiansFromQuanta(turnQuanta);
 					LOG_INFO(
 						Game,
-						"Set placement target (%.1f, %.1f) turned %u quanta for entity %u - awaiting colonist delivery",
-						worldPos.x,
-						worldPos.y,
+						"Set placement target %s turned %u quanta for entity %u - awaiting colonist delivery",
+						ecs::pointText(point).c_str(),
 						turnQuanta,
 						static_cast<uint32_t>(relocatingEntityId)
 					);
@@ -160,7 +185,7 @@ namespace world_sim {
 				}
 			} else {
 				// Spawning new entity
-				spawnEntity(defName, ecs::playFramePoint(glm::vec2{worldPos.x, worldPos.y}), turnQuanta);
+				spawnEntity(defName, point, turnQuanta);
 			}
 		}}};
 	}
@@ -232,9 +257,9 @@ namespace world_sim {
 		LOG_INFO(Game, "Placing entity '%s' (entity %u)", defName.c_str(), static_cast<uint32_t>(entityId));
 	}
 
-	PlacementSystem::PointerState PlacementSystem::pointerState(glm::vec2 pointerMeters, bool freeform) const {
+	PlacementSystem::PointerState PlacementSystem::pointerState(world::WorldPoint pointer, bool freeform) const {
 		PointerState state{
-			.pointer = pointerMeters, .freeform = freeform, .pressed = press.has_value(), .zoom = camera != nullptr ? camera->zoom() : 0.0F
+			.pointer = pointer, .freeform = freeform, .pressed = press.has_value(), .zoom = camera != nullptr ? camera->zoom() : 0.0F
 		};
 		if (constructionWorld != nullptr) {
 			state.constructionVersion = constructionWorld->version();
@@ -257,27 +282,26 @@ namespace world_sim {
 			return;
 		}
 
-		const world::WorldPoint pointerPoint = camera->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter);
-		const auto				pointer = ecs::playFrameMeters(pointerPoint);
-		const glm::vec2			pointerMeters{pointer.x, pointer.y};
+		const world::WorldPoint pointer = camera->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter);
 		// The preview follows the pointer every frame; with the pointer, Alt, the press and the world as they were,
 		// nothing moved.
-		const PointerState now = pointerState(pointerMeters, freeform);
+		const PointerState now = pointerState(pointer, freeform);
 		if (lastMove == now) {
 			return;
 		}
 		lastMove = now;
 		uint32_t turnQuanta = placementMode.ghostTurnQuanta();
 		if (!press.has_value()) {
-			rawPosition = {pointer.x, pointer.y};
-			rawPoint = pointerPoint;
+			rawPoint = pointer;
 		} else {
 			const float clickDistance = assets::ConstructionRegistry::Get().snapping().doubleClickDistancePx;
 			press->turning = press->turning || glm::distance(glm::vec2{screenX, screenY}, press->screen) > clickDistance;
 			if (press->turning) {
-				const std::optional<uint32_t> alignment = alignmentAt(constructionWorld, press->pivotPoint, snappingAtZoom());
+				const std::optional<uint32_t> alignment = alignmentAt(constructionWorld, press->pivot, snappingAtZoom());
+				// Read in a frame at the pivot, the turn's subject.
+				const world::Frame frame = world::Frame::at(press->pivot);
 				turnQuanta = construction::snapItemTurn(
-					construction::turnDegreesToward(press->pivot, {pointer.x, pointer.y}), alignment, snappingAtZoom(), freeform
+					construction::turnDegreesToward(frame.meters(press->pivot), frame.meters(pointer)), alignment, snappingAtZoom(), freeform
 				);
 			}
 		}
@@ -288,11 +312,9 @@ namespace world_sim {
 		if (placementMode.state() != PlacementState::Placing || camera == nullptr) {
 			return false;
 		}
-		const world::WorldPoint pointerPoint = camera->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter);
-		const auto				pointer = ecs::playFrameMeters(pointerPoint);
-		press = Press{.pivot = {pointer.x, pointer.y}, .pivotPoint = pointerPoint, .screen = {screenX, screenY}};
-		rawPosition = press->pivot;
-		rawPoint = pointerPoint;
+		const world::WorldPoint pointer = camera->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter);
+		press = Press{.pivot = pointer, .screen = {screenX, screenY}};
+		rawPoint = pointer;
 		settleGhost(placementMode.ghostTurnQuanta());
 		return true;
 	}
@@ -314,7 +336,10 @@ namespace world_sim {
 	void PlacementSystem::settleGhost(uint32_t turnQuanta) {
 		const std::string&			defName = placementMode.selectedDefName();
 		const ecs::PlacedItemIndex* items = placedItems();
-		glm::vec2					position = rawPosition;
+		// The slide is found in a frame at the pointer.
+		const world::Frame frame = world::Frame::at(rawPoint);
+		const glm::vec2	   raw = frame.meters(rawPoint);
+		world::WorldPoint  position = rawPoint;
 		if (items != nullptr) {
 			const std::vector<std::vector<glm::vec2>>& outlines = items->outlinesOf(defName, assets::AssetRegistry::Get()).reserved;
 			if (!outlines.empty()) {
@@ -322,65 +347,67 @@ namespace world_sim {
 				const float					  reach = reachOf(outlines) + snapping.edgeSnapRadiusMeters;
 				std::vector<construction::FlushFace> faces;
 				if (constructionWorld != nullptr) {
-					// Found in a frame at the pointer, then handed to the placed-item index's landing metres.
-					const world::Frame frame = world::Frame::at(rawPoint);
-					faces = construction::wallFaces(*constructionWorld, frame, frame.meters(rawPoint), reach);
-					for (construction::FlushFace& face : faces) {
-						const glm::vec2 start = ecs::playFrameMeters(frame.point(glm::vec2{face.start.x, face.start.y}));
-						const glm::vec2 end = ecs::playFrameMeters(frame.point(glm::vec2{face.end.x, face.end.y}));
-						face.start = {start.x, start.y};
-						face.end = {end.x, end.y};
-					}
+					faces = construction::wallFaces(*constructionWorld, frame, raw, reach);
 				}
 				std::vector<const ecs::PlacedItemIndex::Entry*> near;
-				items->query(rawPosition - glm::vec2{reach, reach}, rawPosition + glm::vec2{reach, reach}, near);
+				items->query(frame.point(raw - glm::vec2{reach, reach}), frame.point(raw + glm::vec2{reach, reach}), near);
 				for (const ecs::PlacedItemIndex::Entry* other : near) {
 					if (relocatingEntityId != ecs::EntityID{0} && other->entity == relocatingEntityId) {
 						continue;
 					}
 					for (const std::vector<glm::vec2>& ring : other->world.reserved) {
-						construction::appendRingFaces(ring, faces);
+						construction::appendRingFaces(ringIn(frame, other->frame, ring), faces);
 					}
 				}
-				const ecs::ItemOutlines held = ecs::placedOutlines({.reserved = outlines}, rawPosition, assets::turnRadiansFromQuanta(turnQuanta));
-				position += construction::flushSlide(held.reserved, faces, snapping);
+				const ecs::ItemOutlines held = ecs::placedOutlines({.reserved = outlines}, raw, assets::turnRadiansFromQuanta(turnQuanta));
+				const glm::vec2			slide = construction::flushSlide(held.reserved, faces, snapping);
+				if (slide != glm::vec2{0.0F, 0.0F}) {
+					position = frame.point(raw + slide);
+				}
 			}
 		}
-		std::optional<Refusal> refused = refusedAt(defName, {position.x, position.y}, turnQuanta, relocatingEntityId, PlacementRules::Player);
+		std::optional<Refusal> refused = refusedAt(defName, position, turnQuanta, relocatingEntityId, PlacementRules::Player);
 		// The slide is a help: one that would take the ghost from a spot it can stand on to one it can't is not taken.
-		if (refused.has_value() && position != rawPosition &&
-			!refusedAt(defName, {rawPosition.x, rawPosition.y}, turnQuanta, relocatingEntityId, PlacementRules::Player).has_value()) {
-			position = rawPosition;
+		if (refused.has_value() && position != rawPoint &&
+			!refusedAt(defName, rawPoint, turnQuanta, relocatingEntityId, PlacementRules::Player).has_value()) {
+			position = rawPoint;
 			refused.reset();
 		}
 		refusal = refused.has_value() ? std::optional<construction::PlacementRefusal>(refused->reason) : std::nullopt;
 		blockedItem = refused.has_value() ? refused->blocks : ecs::kInvalidEntity;
-		placementMode.updateGhost({position.x, position.y}, turnQuanta, !refusal.has_value());
+		placementMode.updateGhost(position, turnQuanta, !refusal.has_value());
 	}
 
-	bool PlacementSystem::insideConstructionSite(cedar::Vec2 worldPos) const {
-		return constructionSites && ecs::anyFootprintContains(constructionSites(), ecs::playFramePoint(glm::vec2{worldPos.x, worldPos.y}));
+	bool PlacementSystem::insideConstructionSite(world::WorldPoint point) const {
+		return constructionSites && ecs::anyFootprintContains(constructionSites(), point);
 	}
 
-	bool PlacementSystem::footprintBuildableNow(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta) const {
-		if (navigation == nullptr || insideConstructionSite(worldPos)) {
+	bool PlacementSystem::footprintBuildableNow(const std::string& defName, world::WorldPoint point, uint32_t turnQuanta) const {
+		if (navigation == nullptr || insideConstructionSite(point)) {
 			return false;
 		}
 		// Taken in by the flush tolerance: an item may stand flush against another, or against a wall.
-		return std::ranges::all_of(footprintAt(defName, worldPos, turnQuanta), [this](const std::vector<glm::vec2>& ring) {
-			return navigation->isAreaBuildableNow(construction::takenIn(ring));
+		const world::Frame frame = world::Frame::at(point);
+		return std::ranges::all_of(footprintAt(defName, frame, point, turnQuanta), [this, &frame](const std::vector<glm::vec2>& ring) {
+			return navigation->isAreaBuildableNow(pointsOf(frame, construction::takenIn(ring)));
 		});
 	}
 
-	glm::vec2 PlacementSystem::crateSetDownSpot(glm::vec2 at, const std::vector<ecs::GroundOccupant>& occupants) const {
+	world::WorldPoint PlacementSystem::crateSetDownSpot(world::WorldPoint atPoint, const std::vector<ecs::GroundOccupant>& occupants) const {
+		// Worked in a frame at the colonist's feet.
+		const world::Frame						   frame = world::Frame::at(atPoint);
+		const glm::vec2							   at = frame.meters(atPoint);
 		const ecs::PlacedItemIndex*				   items = placedItems();
-		const std::vector<std::vector<glm::vec2>>& walls = wallRings();
+		const std::vector<std::vector<glm::vec2>>& walls = wallRings(frame);
 		std::vector<std::vector<glm::vec2>>		   sites;
 		if (constructionSites) {
 			for (const ecs::FootprintBounds& site : constructionSites()) {
+				if (!std::ranges::all_of(site.ring, [&frame](const world::WorldPoint& point) { return frame.reaches(point); })) {
+					continue;
+				}
 				std::vector<glm::vec2>& ring = sites.emplace_back();
 				for (const world::WorldPoint& point : site.ring) {
-					ring.push_back(ecs::playFrameMeters(point));
+					ring.push_back(frame.meters(point));
 				}
 			}
 		}
@@ -404,11 +431,12 @@ namespace world_sim {
 				return false;
 			}
 			std::vector<const ecs::PlacedItemIndex::Entry*> near;
-			items->query(center - halfCrate, center + halfCrate, near);
+			items->query(frame.point(center - halfCrate), frame.point(center + halfCrate), near);
 			return std::ranges::any_of(near, [&](const ecs::PlacedItemIndex::Entry* entry) {
-				return std::ranges::any_of(entry->world.reserved, meetsCrate) || std::ranges::any_of(entry->world.flat, meetsCrate) ||
+				const auto meetsCrateIn = [&](const std::vector<glm::vec2>& ring) { return meetsCrate(ringIn(frame, entry->frame, ring)); };
+				return std::ranges::any_of(entry->world.reserved, meetsCrateIn) || std::ranges::any_of(entry->world.flat, meetsCrateIn) ||
 					   std::ranges::any_of(entry->world.useAreas, [&](const std::vector<assets::AreaPolygon>& area) {
-						   return std::ranges::any_of(area, [&](const assets::AreaPolygon& polygon) { return meetsCrate(polygon.outer); });
+						   return std::ranges::any_of(area, [&](const assets::AreaPolygon& polygon) { return meetsCrateIn(polygon.outer); });
 					   });
 			});
 		};
@@ -417,7 +445,7 @@ namespace world_sim {
 		// in the room he stands in. A wall he stands in (a doorway, whose band runs whole across the opening) is no wall to
 		// him. The crate keeps off planned walls as well as built ones (`kept`), but only a built one stops him reaching across.
 		const std::vector<std::vector<glm::vec2>> builtWalls =
-			constructionWorld != nullptr ? construction::wallOutlines(*constructionWorld, construction::WallsOf::Built)
+			constructionWorld != nullptr ? construction::wallOutlines(*constructionWorld, frame, construction::WallsOf::Built)
 										 : std::vector<std::vector<glm::vec2>>{};
 
 		const glm::vec2				 standHalf{kWallLineHalfWidth, kWallLineHalfWidth};
@@ -443,18 +471,22 @@ namespace world_sim {
 			});
 		};
 		const auto reachable = [&](glm::vec2 center) {
-			return navigation != nullptr && navigation->connected(at, center) && !acrossAWall(center);
+			return navigation != nullptr && navigation->connected(atPoint, frame.point(center)) && !acrossAWall(center);
 		};
 		const auto clearGround = [&](glm::vec2 center) {
-			return navigation != nullptr && navigation->isValidPosition(center);
+			return navigation != nullptr && navigation->isValidPosition(frame.point(center));
 		};
 		const auto buildable = [&](glm::vec2 center) {
-			return navigation != nullptr && navigation->isAreaBuildableNow(construction::takenIn(crateBox(center)));
+			return navigation != nullptr && navigation->isAreaBuildableNow(pointsOf(frame, construction::takenIn(crateBox(center))));
 		};
 		const glm::vec2 center = worldview::packagedFootprintCenter(at);
 
 		const auto search = [&](const std::function<bool(glm::vec2)>& ground) {
-			return ecs::resourcePileDrops(1, 1, center, worldview::kPackagedFootprintRadius, occupants, ground, kept).spawns.front().first;
+			const ecs::PileDropPlan plan = ecs::resourcePileDrops(
+				1, 1, frame.point(center), worldview::kPackagedFootprintRadius, occupants,
+				[&](world::WorldPoint point) { return ground(frame.meters(point)); }, [&](world::WorldPoint point) { return kept(frame.meters(point)); }
+			);
+			return frame.meters(plan.spawns.front().first);
 		};
 		// Each search's own last resort lays the crate by clearance alone, so a spot that fails its search's ground test
 		// sends it to the next: reachable buildable ground, then reachable clear ground, then any clear ground.
@@ -470,19 +502,20 @@ namespace world_sim {
 				break;
 			}
 		}
-		return at + (spot - center);
+		return frame.point(at + (spot - center));
 	}
 
 	ecs::EntityID
-	PlacementSystem::spawnCrate(const std::string& defName, glm::vec2 stationPos, const std::vector<ecs::GroundOccupant>& occupants) {
-		const glm::vec2		spot = crateSetDownSpot(stationPos, occupants);
-		const ecs::EntityID entity = spawnEntity(defName, ecs::playFramePoint(spot), 0);
+	PlacementSystem::spawnCrate(const std::string& defName, world::WorldPoint station, const std::vector<ecs::GroundOccupant>& occupants) {
+		const world::WorldPoint spot = crateSetDownSpot(station, occupants);
+		const ecs::EntityID		entity = spawnEntity(defName, spot, 0);
 		ecsWorld->addComponent<ecs::Packaged>(entity, ecs::Packaged{});
-		LOG_INFO(Game, "Crated '%s' at (%.1f, %.1f), awaiting placement", defName.c_str(), spot.x, spot.y);
+		LOG_INFO(Game, "Crated '%s' at %s, awaiting placement", defName.c_str(), ecs::pointText(spot).c_str());
 		return entity;
 	}
 
-	ecs::ItemOutlines PlacementSystem::outlinesAt(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta) const {
+	ecs::ItemOutlines
+	PlacementSystem::outlinesAt(const std::string& defName, const world::Frame& frame, world::WorldPoint point, uint32_t turnQuanta) const {
 		const assets::AssetRegistry&   registry = assets::AssetRegistry::Get();
 		const assets::AssetDefinition* def = registry.getDefinition(defName);
 		if (def == nullptr || def->parts == nullptr) {
@@ -490,63 +523,68 @@ namespace world_sim {
 		}
 		const ecs::PlacedItemIndex* items = placedItems();
 		return ecs::placedOutlines(
-			items != nullptr ? items->outlinesOf(defName, registry) : ecs::itemOutlines(*def), {worldPos.x, worldPos.y}, assets::turnRadiansFromQuanta(turnQuanta)
+			items != nullptr ? items->outlinesOf(defName, registry) : ecs::itemOutlines(*def), frame.meters(point), assets::turnRadiansFromQuanta(turnQuanta)
 		);
 	}
 
 	std::optional<construction::PlacementRefusal>
-	PlacementSystem::refusalAt(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const {
-		const std::optional<Refusal> refused = refusedAt(defName, worldPos, turnQuanta, ignore, rules);
+	PlacementSystem::refusalAt(const std::string& defName, world::WorldPoint point, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const {
+		const std::optional<Refusal> refused = refusedAt(defName, point, turnQuanta, ignore, rules);
 		return refused.has_value() ? std::optional<construction::PlacementRefusal>(refused->reason) : std::nullopt;
 	}
 
 	std::optional<PlacementSystem::Refusal>
-	PlacementSystem::refusedAt(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const {
+	PlacementSystem::refusedAt(const std::string& defName, world::WorldPoint point, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const {
 		if (!isPartsDef(defName)) {
 			return Refusal{.reason = construction::PlacementRefusal::NotPlaceable};
 		}
+		// Every rule is read in the item's frame.
+		const world::Frame			frame = world::Frame::at(point);
 		const ecs::PlacedItemIndex* items = placedItems();
-		const ecs::ItemOutlines		held = outlinesAt(defName, worldPos, turnQuanta);
+		const ecs::ItemOutlines		held = outlinesAt(defName, frame, point, turnQuanta);
 		if (items != nullptr) {
-			if (std::optional<construction::PlacementRefusal> body = construction::bodyRefusal(*items, wallRings(), held, ignore)) {
+			if (std::optional<construction::PlacementRefusal> body = construction::bodyRefusal(*items, frame, wallRings(frame), held, ignore)) {
 				return Refusal{.reason = *body};
 			}
 		}
-		if (std::optional<construction::PlacementRefusal> indoor = indoorRefusal(defName, held)) {
+		if (std::optional<construction::PlacementRefusal> indoor = indoorRefusal(defName, frame, held)) {
 			return Refusal{.reason = *indoor};
 		}
-		if (constructionWorld != nullptr && construction::bodyMeetsRemoval(*constructionWorld, held)) {
+		if (constructionWorld != nullptr && construction::bodyMeetsRemoval(*constructionWorld, frame, held)) {
 			return Refusal{.reason = construction::PlacementRefusal::BeingRemoved};
 		}
-		if (!footprintBuildableNow(defName, worldPos, turnQuanta)) {
+		if (!footprintBuildableNow(defName, point, turnQuanta)) {
 			return Refusal{.reason = construction::PlacementRefusal::NotBuildableGround};
 		}
 		const ecs::PlayerVisibilitySystem* visibility =
 			rules == PlacementRules::Player && ecsWorld != nullptr ? ecs::PlayerVisibilitySystem::gate(*ecsWorld) : nullptr;
-		if (visibility != nullptr && !std::ranges::all_of(footprintAt(defName, worldPos, turnQuanta), [visibility](const std::vector<glm::vec2>& ring) {
-				return visibility->covers(ecs::playFramePoints(ring));
+		if (visibility != nullptr &&
+			!std::ranges::all_of(footprintAt(defName, frame, point, turnQuanta), [visibility, &frame](const std::vector<glm::vec2>& ring) {
+				return visibility->covers(pointsOf(frame, ring));
 			})) {
 			return Refusal{.reason = construction::PlacementRefusal::Unexplored};
 		}
 		if (items == nullptr) {
 			return std::nullopt;
 		}
-		if (std::optional<construction::PlacementRefusal> clearance = construction::clearanceRefusal(*items, wallRings(), held, ignore)) {
+		if (std::optional<construction::PlacementRefusal> clearance = construction::clearanceRefusal(*items, frame, wallRings(frame), held, ignore)) {
 			return Refusal{.reason = *clearance};
 		}
-		return useRefusal(*items, held, {worldPos.x, worldPos.y}, assets::turnRadiansFromQuanta(turnQuanta), ignore, visibility);
+		return useRefusal(*items, frame, held, point, assets::turnRadiansFromQuanta(turnQuanta), ignore, visibility);
 	}
 
 	std::optional<PlacementSystem::Refusal> PlacementSystem::useRefusal(
-		const ecs::PlacedItemIndex& items, const ecs::ItemOutlines& held, glm::vec2 position, float turnRadians, ecs::EntityID ignore,
-		const ecs::PlayerVisibilitySystem* visibility
+		const ecs::PlacedItemIndex& items, const world::Frame& frame, const ecs::ItemOutlines& held, world::WorldPoint position,
+		float turnRadians, ecs::EntityID ignore, const ecs::PlayerVisibilitySystem* visibility
 	) const {
 		if (navigation == nullptr) {
 			return std::nullopt;
 		}
 		// Rule 8: some use area of its own has room, with its collider and the walls, blueprints among them, counted.
-		const ecs::UseInputs own{.navigation = *navigation, .items = items, .visibility = visibility, .extraObstacles = wallRings(), .self = ignore, .ignore = ignore};
-		switch (ecs::judgeUse(own, held, position, turnRadians).use) {
+		const ecs::UseInputs own{
+			.navigation = *navigation, .items = items, .visibility = visibility, .extraObstacles = wallRings(frame), .self = ignore, .ignore = ignore
+		};
+		switch (ecs::judgeUse(own, held, frame, position, turnRadians).use) {
 			case ecs::UseState::Blocked:
 				return Refusal{.reason = construction::PlacementRefusal::NoRoomToUse};
 			case ecs::UseState::Unexplored:
@@ -568,18 +606,28 @@ namespace world_sim {
 		}
 		const glm::vec2								 reach{assets::kLargestColonistRadiusMeters, assets::kLargestColonistRadiusMeters};
 		std::vector<const ecs::PlacedItemIndex::Entry*> near;
-		items.query(lower - reach, upper + reach, near);
+		items.query(frame.point(lower - reach), frame.point(upper + reach), near);
 		for (const ecs::PlacedItemIndex::Entry* other : near) {
-			const bool overlapsUse = other->useLower.x <= upper.x + reach.x && other->useUpper.x >= lower.x - reach.x &&
-									 other->useLower.y <= upper.y + reach.y && other->useUpper.y >= lower.y - reach.y;
-			if (other->entity == ecs::kInvalidEntity || other->entity == ignore || other->use != ecs::UseState::Usable || other->world.useAreas.empty() ||
-				!overlapsUse) {
+			if (other->entity == ecs::kInvalidEntity || other->entity == ignore || other->use != ecs::UseState::Usable || other->world.useAreas.empty()) {
 				continue;
 			}
+			// Its use areas' box, in this frame.
+			const glm::vec2 useLower = frame.meters(other->frame.point(other->useLower));
+			const glm::vec2 useUpper = frame.meters(other->frame.point(other->useUpper));
+			if (useLower.x > upper.x + reach.x || useUpper.x < lower.x - reach.x || useLower.y > upper.y + reach.y || useUpper.y < lower.y - reach.y) {
+				continue;
+			}
+			// Judged in its own frame, the ghost's collider read into it.
+			std::vector<std::vector<glm::vec2>> collider;
+			collider.reserve(held.collider.size());
+			for (const std::vector<glm::vec2>& ring : held.collider) {
+				collider.push_back(ringIn(other->frame, frame, ring));
+			}
 			const ecs::UseInputs beside{
-				.navigation = *navigation, .items = items, .visibility = visibility, .extraObstacles = held.collider, .self = other->entity, .ignore = ignore
+				.navigation = *navigation, .items = items, .visibility = visibility, .extraObstacles = std::move(collider), .self = other->entity,
+				.ignore = ignore
 			};
-			if (ecs::judgeUse(beside, other->world, other->position, other->turnRadians).use != ecs::UseState::Usable) {
+			if (ecs::judgeUse(beside, other->world, other->frame, other->position, other->turnRadians).use != ecs::UseState::Usable) {
 				return Refusal{.reason = construction::PlacementRefusal::BlocksAnotherItem, .blocks = other->entity};
 			}
 		}
@@ -664,7 +712,7 @@ namespace world_sim {
 		// Render active placement ghost (during placement mode)
 		if (placementMode.state() == PlacementState::Placing) {
 			ghostRenderer.render(
-				itemViews, placementMode.selectedDefName(), ecs::playFramePoint(placementMode.ghostPosition()), placementMode.ghostTurnQuanta(), *camera,
+				itemViews, placementMode.selectedDefName(), placementMode.ghostPosition(), placementMode.ghostTurnQuanta(), *camera,
 				viewportW, viewportH, true,
 				placementMode.isValidPlacement(),
 				uiScale
@@ -674,14 +722,16 @@ namespace world_sim {
 			const ecs::PlacedItemIndex::Entry* blocked = items != nullptr && blockedItem != ecs::kInvalidEntity ? items->find(blockedItem) : nullptr;
 			if (blocked != nullptr) {
 				ghostRenderer.renderBlockedUseAreas(
-					blocked->defName, ecs::playFramePoint(blocked->position), assets::turnQuantaFromRadians(blocked->turnRadians), *camera, viewportW,
+					blocked->defName, blocked->position, assets::turnQuantaFromRadians(blocked->turnRadians), *camera, viewportW,
 					viewportH, uiScale
 				);
 			}
 			if (refusal.has_value()) {
 				// East of the ghost's outlines and the blocked item's areas, so the label covers none of what it explains.
-				const cedar::Vec2	pivot = placementMode.ghostPosition();
-				const ecs::ItemOutlines held = outlinesAt(placementMode.selectedDefName(), pivot, placementMode.ghostTurnQuanta());
+				const world::WorldPoint ghost = placementMode.ghostPosition();
+				const world::Frame		frame = world::Frame::at(ghost);
+				const glm::vec2			pivot = frame.meters(ghost);
+				const ecs::ItemOutlines held = outlinesAt(placementMode.selectedDefName(), frame, ghost, placementMode.ghostTurnQuanta());
 				float					east = pivot.x;
 				const auto				reach = [&east](const std::vector<glm::vec2>& ring) {
 					 for (const glm::vec2 point : ring) {
@@ -696,10 +746,10 @@ namespace world_sim {
 					}
 				}
 				if (blocked != nullptr) {
-					east = std::max(east, blocked->useUpper.x);
+					east = std::max(east, frame.meters(blocked->frame.point(blocked->useUpper)).x);
 				}
 				ghostRenderer.renderRefusal(
-					construction::placementRefusalLabel(*refusal), ecs::playFramePoint(glm::vec2{east, pivot.y}), *camera, viewportW, viewportH, uiScale
+					construction::placementRefusalLabel(*refusal), frame.point(glm::vec2{east, pivot.y}), *camera, viewportW, viewportH, uiScale
 				);
 			}
 		}
@@ -715,7 +765,7 @@ namespace world_sim {
 					ghostRenderer.render(
 						itemViews,
 						appearance.defName,
-						ecs::playFramePoint(target),
+						target,
 						assets::turnQuantaFromRadians(turn),
 						*camera,
 						viewportW,

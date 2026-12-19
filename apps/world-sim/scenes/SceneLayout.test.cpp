@@ -257,7 +257,7 @@ namespace world_sim::testing {
 					goal.type = ecs::GoalType::Deconstruct;
 					goal.owner = ecs::GoalOwner::ConstructionGoalSystem;
 					goal.destinationEntity = structure;
-					goal.destinationPosition = {static_cast<float>(index) * 5.0F, -8.0F};
+					goal.destinationPosition = world_sim::testing::fromLandingPoint(glm::vec2{static_cast<float>(index) * 5.0F, -8.0F});
 					const uint64_t goalId = ecs::GoalTaskRegistry::Get().createGoal(std::move(goal));
 					if (index == 0) {
 						worked = structure;

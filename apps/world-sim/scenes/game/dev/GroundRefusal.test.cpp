@@ -61,7 +61,7 @@ namespace {
 
 // Nothing is built in a stream a colonist could wade: a freestanding wall across the creek is refused.
 TEST_F(GroundRefusalTest, WallChainAcrossTheCreekIsRefused) {
-	ASSERT_TRUE(navigation.isValidPosition({10.0F, kCreekY})) << "a colonist wades the creek";
+	ASSERT_TRUE(navigation.isValidPosition(world_sim::testing::fromLandingPoint({10.0F, kCreekY}))) << "a colonist wades the creek";
 	EXPECT_FALSE(world_sim::wallChainGroundRefusal(&navigation, std::vector<world::WorldPoint>{world_sim::testing::fromLandingPoint({10.0F, kCreekY - 3.0F}), world_sim::testing::fromLandingPoint({10.0F, kCreekY + 3.0F})}).empty());
 	EXPECT_TRUE(world_sim::wallChainGroundRefusal(&navigation, std::vector<world::WorldPoint>{world_sim::testing::fromLandingPoint({10.0F, kCreekY - 6.0F}), world_sim::testing::fromLandingPoint({10.0F, kCreekY - 2.0F})}).empty()) << "on the bank";
 	EXPECT_TRUE(world_sim::wallChainGroundRefusal(nullptr, std::vector<world::WorldPoint>{world_sim::testing::fromLandingPoint({10.0F, kCreekY - 3.0F}), world_sim::testing::fromLandingPoint({10.0F, kCreekY + 3.0F})}).empty()) << "headless takes anything";
@@ -114,7 +114,7 @@ TEST_F(GroundRefusalTest, SpawnRefusesAPartsItemIntoAnotherItem) {
 	const ecs::EntityID crate = world.createEntity();
 	ecs::setPosition(world, crate, world_sim::testing::fromLandingPoint(glm::vec2{at.x - 4.0F, at.y}));
 	world.addComponent<ecs::Appearance>(crate, ecs::Appearance{kPartsBox});
-	world.addComponent<ecs::Packaged>(crate, ecs::Packaged{.targetPosition = glm::vec2{at.x, at.y + 3.0F}});
+	world.addComponent<ecs::Packaged>(crate, ecs::Packaged{.targetPosition = world_sim::testing::fromLandingPoint({at.x, at.y + 3.0F})});
 	world.update(0.016F);
 	const std::string refusal = world_sim::spawnGroundRefusal(placement, &navigation, kPartsBox, world_sim::testing::fromLandingPoint({at.x + 0.3F, at.y + 3.0F}), 0);
 	EXPECT_NE(refusal.find("Overlaps an item"), std::string::npos) << refusal;

@@ -262,8 +262,8 @@ namespace {
 					if (std::ranges::find(before, wall.id) != before.end()) {
 						continue;
 					}
-					const geometry::Vec2i64 wallStart = drawing->world().getVertex(wall.v0)->pos;
-					const geometry::Vec2i64 wallEnd = drawing->world().getVertex(wall.v1)->pos;
+					const geometry::Vec2i64 wallStart = construction::test::millimeters(drawing->world().getVertex(wall.v0)->point);
+					const geometry::Vec2i64 wallEnd = construction::test::millimeters(drawing->world().getVertex(wall.v1)->point);
 					walls.onOwnCorners = walls.onOwnCorners && wall.hostFoundation == foundation && onInsetCorner(foundation, wallStart) &&
 										 onInsetCorner(foundation, wallEnd);
 					if (wall.hostFoundation == foundation && ((near(wallStart, fromInset) && near(wallEnd, toInset)) ||
@@ -302,8 +302,8 @@ namespace {
 				if (std::ranges::find(before, wall.id) == before.end()) {
 					++added;
 					hostedThere = hostedThere && wall.hostFoundation == foundation;
-					loop.onOwnCorners = loop.onOwnCorners && onInsetCorner(foundation, drawing->world().getVertex(wall.v0)->pos) &&
-										onInsetCorner(foundation, drawing->world().getVertex(wall.v1)->pos);
+					loop.onOwnCorners = loop.onOwnCorners && onInsetCorner(foundation, construction::test::millimeters(drawing->world().getVertex(wall.v0)->point)) &&
+										onInsetCorner(foundation, construction::test::millimeters(drawing->world().getVertex(wall.v1)->point));
 				}
 			}
 			const world_sim::DrawingSnapshot open = drawing->snapshot();
@@ -387,8 +387,8 @@ TEST_F(DrawingWallNeighboursTest, ThePlacementOrderOfThePairChangesNoHostAndNoPo
 			EXPECT_TRUE(loop.onOwnCorners) << "foundation " << foundation;
 		}
 		for (const construction::WallSegment& wall : drawing->world().segments()) {
-			const geometry::Vec2i64			 start = drawing->world().getVertex(wall.v0)->pos;
-			const geometry::Vec2i64			 end = drawing->world().getVertex(wall.v1)->pos;
+			const geometry::Vec2i64			 start = construction::test::millimeters(drawing->world().getVertex(wall.v0)->point);
+			const geometry::Vec2i64			 end = construction::test::millimeters(drawing->world().getVertex(wall.v1)->point);
 			const construction::FoundationId west =
 				onInsetCorner(pair.first, start) && onInsetCorner(pair.first, end) ? pair.first : pair.second;
 			EXPECT_EQ(wall.hostFoundation, west);
@@ -442,8 +442,8 @@ TEST_F(DrawingWallNeighboursTest, AHelperOverTheNeighbourNeverSettlesOntoItsWall
 	ASSERT_TRUE(wallRound(pair.second, 0, 1, std::nullopt).closed);
 	geometry::Vec2i64 neighbourCorner{};
 	for (const construction::Vertex& vertex : drawing->world().vertices()) {
-		if (vertex.pos.x > 4000 && vertex.pos.y > 1000) {
-			neighbourCorner = vertex.pos;
+		if (construction::test::millimeters(vertex.point).x > 4000 && construction::test::millimeters(vertex.point).y > 1000) {
+			neighbourCorner = construction::test::millimeters(vertex.point);
 		}
 	}
 	ASSERT_GT(neighbourCorner.x, 4000);
@@ -844,7 +844,7 @@ TEST_F(DrawingWallNeighboursTest, EdgeFillOnASharedEdgeFillsTheLowerIdFoundation
 	ASSERT_EQ(drawing->world().segments().size(), 1U) << lastToast();
 	const construction::WallSegment& wall = drawing->world().segments().front();
 	EXPECT_EQ(wall.hostFoundation, pair.first);
-	EXPECT_LT(drawing->world().getVertex(wall.v0)->pos.x, 0);
+	EXPECT_LT(construction::test::millimeters(drawing->world().getVertex(wall.v0)->point).x, 0);
 }
 
 // Foundations that meet at corners, walled whole one after another, each in one loop, in the first and last orders

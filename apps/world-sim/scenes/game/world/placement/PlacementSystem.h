@@ -18,8 +18,9 @@
 #include <ecs/components/ResourceStack.h>
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/World.h>
-#include <cedar/math/Types.h>
 #include <world/camera/WorldCamera.h>
+#include <world/coordinates/Frame.h>
+#include <world/coordinates/WorldPoint.h>
 
 #include <glm/vec2.hpp>
 
@@ -154,7 +155,7 @@ class PlacementSystem {
 	/// Why the ghost can't go where it stands (rotatable-placed-items 14.2); nothing while it can.
 	[[nodiscard]] std::optional<construction::PlacementRefusal> ghostRefusal() const { return refusal; }
 	[[nodiscard]] const std::string& selectedDefName() const { return placementMode.selectedDefName(); }
-	[[nodiscard]] cedar::Vec2 ghostPosition() const { return placementMode.ghostPosition(); }
+	[[nodiscard]] world::WorldPoint ghostPosition() const { return placementMode.ghostPosition(); }
 	[[nodiscard]] uint32_t ghostTurnQuanta() const { return placementMode.ghostTurnQuanta(); }
 
 	// --- Entity Spawning (public for ActionSystem callback) ---
@@ -163,24 +164,24 @@ class PlacementSystem {
 	/// Used by the placement workflow, the dev verbs, and spawnCrate
 	ecs::EntityID spawnEntity(const std::string& defName, world::WorldPoint point, uint32_t turnQuanta);
 
-	/// Whether `worldPos` lies inside a construction site: a foundation that is not built yet (a blueprint
+	/// Whether `point` lies inside a construction site: a foundation that is not built yet (a blueprint
 	/// being cleared, awaiting materials, or under construction), or a part of a floor being removed.
 	/// Furniture is never set up there: the structure would be built around it, or the floor taken from
 	/// under it. A built foundation's floor is fine.
-	[[nodiscard]] bool insideConstructionSite(cedar::Vec2 worldPos) const;
+	[[nodiscard]] bool insideConstructionSite(world::WorldPoint point) const;
 
-	/// Whether `defName` may be set up at `worldPos` turned `turnQuanta`: not on a construction site
+	/// Whether `defName` may be set up at `point` turned `turnQuanta`: not on a construction site
 	/// (insideConstructionSite), and its footprint, taken in by the flush tolerance (construction::takenIn) so it may stand
 	/// flush against an obstacle or a wall, is clear ground out of any ford (NavigationSystem::isAreaBuildableNow).
 	/// The footprint is every footprint the item covers: its collider rings and its flat parts'. False with no nav system.
 	/// The ground rule of refusalAt.
-	[[nodiscard]] bool footprintBuildableNow(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta) const;
+	[[nodiscard]] bool footprintBuildableNow(const std::string& defName, world::WorldPoint point, uint32_t turnQuanta) const;
 
 	/// Which of the placement rules a check applies: all of them, as the player's ghost does, or all but the explored
 	/// rule, as the dev verbs do (they put things on meshed ground no one has seen).
 	enum class PlacementRules : uint8_t { Player, Dev };
 
-	/// Why `defName` can't be set up at `worldPos` turned `turnQuanta` (rotatable-placed-items 14.2), the checks in order:
+	/// Why `defName` can't be set up at `point` turned `turnQuanta` (rotatable-placed-items 14.2), the checks in order:
 	/// its body against other items' bodies, installed and pending, then against the walls (construction::bodyRefusal);
 	/// its height indoors (construction::indoorHeightRefusal: an item taller than a wall stands in no room, walls-with-height
 	/// 12); the part of a floor being removed (construction::bodyMeetsRemoval); its ground (footprintBuildableNow); its
@@ -188,7 +189,7 @@ class PlacementSystem {
 	/// room to use it, and room left for the items beside it (useRefusal). `ignore` (the crate being moved) is left out.
 	/// Nothing when it can. The ghost's and the dev spawn's.
 	[[nodiscard]] std::optional<construction::PlacementRefusal>
-	refusalAt(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const;
+	refusalAt(const std::string& defName, world::WorldPoint point, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const;
 
 	/// A refusal, and for BlocksAnotherItem the item it would block.
 	struct Refusal {
@@ -198,17 +199,17 @@ class PlacementSystem {
 
 	/// refusalAt with the item a BlocksAnotherItem refusal names.
 	[[nodiscard]] std::optional<Refusal>
-	refusedAt(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const;
+	refusedAt(const std::string& defName, world::WorldPoint point, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const;
 
-	/// Rules 8 and 9 of rotatable-placed-items 14.2 for an item whose outlines in the world are `held`, at `position` and
-	/// `turnRadians`: NoRoomToUse when no use area of its own has room with its collider and the walls counted,
+	/// Rules 8 and 9 of rotatable-placed-items 14.2 for an item whose outlines are `held` (metres in `frame`), at `position`
+	/// and `turnRadians`: NoRoomToUse when no use area of its own has room with its collider and the walls counted,
 	/// UseAreaUnexplored when it would have some were the unseen and unmeshed ground open, and BlocksAnotherItem when an
 	/// item, installed or pending, that has room now would have none with `held`'s collider standing here
 	/// (ecs::judgeUse). The ground under `ignore` (an item being moved) reads open. `visibility` null takes all ground as
 	/// explored, as the dev verbs do.
 	[[nodiscard]] std::optional<Refusal> useRefusal(
-		const ecs::PlacedItemIndex& items, const ecs::ItemOutlines& held, glm::vec2 position, float turnRadians, ecs::EntityID ignore,
-		const ecs::PlayerVisibilitySystem* visibility
+		const ecs::PlacedItemIndex& items, const world::Frame& frame, const ecs::ItemOutlines& held, world::WorldPoint position,
+		float turnRadians, ecs::EntityID ignore, const ecs::PlayerVisibilitySystem* visibility
 	) const;
 
 	/// Where a crate set down at `at` (a colonist's feet, the spot a crafter worked from) goes, by the loose-drop rule
@@ -219,11 +220,11 @@ class PlacementSystem {
 	/// so it never sits in a stream, against a wall, beyond one, or in a station's work spot. With no such ground in
 	/// reach, reachable clear ground (isValidPosition at its centre), then any clear ground, whose search's own last
 	/// resort is clearance alone, so a set-down never fails.
-	[[nodiscard]] glm::vec2 crateSetDownSpot(glm::vec2 at, const std::vector<ecs::GroundOccupant>& occupants) const;
+	[[nodiscard]] world::WorldPoint crateSetDownSpot(world::WorldPoint at, const std::vector<ecs::GroundOccupant>& occupants) const;
 
-	/// A freshly crafted `defName` in its crate, set down from `stationPos` (crateSetDownSpot) with no target: it stays a
+	/// A freshly crafted `defName` in its crate, set down from `station` (crateSetDownSpot) with no target: it stays a
 	/// crate until the player places it.
-	ecs::EntityID spawnCrate(const std::string& defName, glm::vec2 stationPos, const std::vector<ecs::GroundOccupant>& occupants);
+	ecs::EntityID spawnCrate(const std::string& defName, world::WorldPoint station, const std::vector<ecs::GroundOccupant>& occupants);
 
 	/// Whether `defName` is a parts def: the only kind the player places, turns, and moves, and that the dev verbs spawn by
 	/// the placement rules. Every other def (a tree, a rock, a loose item) is put down at turn 0, and a station, storage,
@@ -248,10 +249,9 @@ class PlacementSystem {
 
 	/// A left press held on the world: where the item stays while a drag turns it, and the press in screen px.
 	struct Press {
-		glm::vec2		  pivot{0.0F, 0.0F};
-		world::WorldPoint pivotPoint;
+		world::WorldPoint pivot;
 		glm::vec2		  screen{0.0F, 0.0F};
-		bool	  turning = false;
+		bool			  turning = false;
 	};
 	std::optional<Press> press;
 	/// Placement was cancelled with a press held; its release is not a click on the world.
@@ -260,7 +260,7 @@ class PlacementSystem {
 	/// What the last pointer move settled the ghost with, the world's revisions among it; a move that changes none
 	/// of it settles nothing.
 	struct PointerState {
-		glm::vec2	  pointer{0.0F, 0.0F};
+		world::WorldPoint pointer;
 		bool		  freeform = false;
 		bool		  pressed = false;
 		float		  zoom = 0.0F;				   // the flush slide's edge catch is screen pixels
@@ -279,32 +279,36 @@ class PlacementSystem {
 	ecs::EntityID blockedItem = ecs::kInvalidEntity;
 
 	/// The pointer state now, with the world's revisions.
-	[[nodiscard]] PointerState pointerState(glm::vec2 pointerMeters, bool freeform) const;
+	[[nodiscard]] PointerState pointerState(world::WorldPoint pointer, bool freeform) const;
 
 	/// Where the item stands before the flush slide: the pointer, or the press during a drag.
-	glm::vec2		  rawPosition{0.0F, 0.0F};
-	world::WorldPoint rawPoint; // the same place, exact: construction is asked there
+	world::WorldPoint rawPoint;
 
 	/// The last turn used for each def this game, the ghost's starting turn (rotatable-placed-items 14.1).
 	std::unordered_map<std::string, uint32_t> lastTurns;
 
-	/// Sets the ghost at `rawPosition` turned `turnQuanta`: slid flush when a parts item, its validity read there.
+	/// Sets the ghost at `rawPoint` turned `turnQuanta`: slid flush when a parts item, its validity read there.
 	void settleGhost(uint32_t turnQuanta);
 
-	/// `defName`'s outlines at `worldPos` turned `turnQuanta`: its collider, reserved region, and use areas; empty for a
-	/// def that is not a parts def.
-	[[nodiscard]] ecs::ItemOutlines outlinesAt(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta) const;
+	/// `defName`'s outlines at `point` turned `turnQuanta`, in `frame`'s metres: its collider, reserved region, and use areas;
+	/// empty for a def that is not a parts def.
+	[[nodiscard]] ecs::ItemOutlines
+	outlinesAt(const std::string& defName, const world::Frame& frame, world::WorldPoint point, uint32_t turnQuanta) const;
 
-	/// `defName`'s footprints at `worldPos` turned `turnQuanta`: outlinesAt's collider rings and flat footprints.
-	[[nodiscard]] std::vector<std::vector<glm::vec2>> footprintAt(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta) const;
+	/// `defName`'s footprints at `point` turned `turnQuanta`, in `frame`'s metres: outlinesAt's collider rings and flat
+	/// footprints.
+	[[nodiscard]] std::vector<std::vector<glm::vec2>>
+	footprintAt(const std::string& defName, const world::Frame& frame, world::WorldPoint point, uint32_t turnQuanta) const;
 
 	/// The placed item index, from the world's PlacedItemSystem; null when it has none.
 	[[nodiscard]] const ecs::PlacedItemIndex* placedItems() const;
 
-	/// The walls' outlines (construction::wallOutlines), kept until the construction world's version moves.
-	[[nodiscard]] const std::vector<std::vector<glm::vec2>>& wallRings() const;
+	/// The walls' outlines in `frame`'s metres (construction::wallOutlines), kept until the construction world's version
+	/// moves or another frame asks.
+	[[nodiscard]] const std::vector<std::vector<glm::vec2>>& wallRings(const world::Frame& frame) const;
 	mutable std::vector<std::vector<glm::vec2>> wallRingsCache;
 	mutable std::uint64_t						wallRingsVersion = UINT64_MAX;
+	mutable std::optional<world::Frame>			wallRingsFrame;
 
 	/// The rooms the built walls enclose (construction::detectRooms), kept until the construction world's version moves,
 	/// so the ghost reads the rooms of the walls it reads. Found only when an item over the wall height asks.
@@ -312,10 +316,10 @@ class PlacementSystem {
 	mutable std::vector<construction::RoomFace>				 roomsCache;
 	mutable std::uint64_t									 roomsVersion = UINT64_MAX;
 
-	/// The indoor height rule for `defName` standing at `held` (construction::indoorHeightRefusal), its height the
+	/// The indoor height rule for `defName` standing at `held`, metres in `frame` (construction::indoorHeightRefusal), its height the
 	/// greatest top of its parts (assets::partsHeightMeters) against the wall height (construction::isOverWallHeight).
 	[[nodiscard]] std::optional<construction::PlacementRefusal>
-	indoorRefusal(const std::string& defName, const ecs::ItemOutlines& held) const;
+	indoorRefusal(const std::string& defName, const world::Frame& frame, const ecs::ItemOutlines& held) const;
 
 	/// The snapping config at the camera's zoom (assets::snappingAtScale): the flush slide's edge catch and the turn's
 	/// alignment range are screen pixels, the same on screen at every zoom.
