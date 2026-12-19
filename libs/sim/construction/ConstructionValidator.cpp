@@ -1392,15 +1392,13 @@ namespace construction {
 		}
 
 		if (subtract && target->state == FoundationState::Built && items_ != nullptr) {
-			// Placed items are still in the play frame's metres.
-			const geometry::Vec2i64 toPlayFrame = playFrameOffsetMillimeters(frame_);
-			std::vector<glm::vec2>	piece;
+			std::vector<glm::vec2> piece;
 			piece.reserve(splice.piece.size());
 			for (const geometry::Vec2i64& point : splice.piece) {
-				const ::cedar::Vec2 meters = geometry::dequantize(point + toPlayFrame);
+				const ::cedar::Vec2 meters = geometry::dequantize(point);
 				piece.emplace_back(meters.x, meters.y);
 			}
-			if (itemMeetsArea(*items_, piece)) {
+			if (itemMeetsArea(*items_, frame_, piece)) {
 				return rejectCode(ValidationCode::ItemInstalledThere);
 			}
 		}

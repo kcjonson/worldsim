@@ -48,7 +48,7 @@ ChunkPlacementContext createTestContext(world::ChunkCoordinate coord,
 	ctx.getBiome = [defaultBiome](uint16_t /*localX*/, uint16_t /*localY*/) {
 		return defaultBiome;
 	};
-	ctx.isWater = [](glm::vec2 /*pos*/) { return false; };
+	ctx.isWater = [](world::WorldPoint /*point*/) { return false; };
 	ctx.landSurface = [](glm::vec2 /*pos*/) { return world::Surface::Grass; };
 	return ctx;
 }
@@ -542,8 +542,8 @@ TEST(PlacementExecutorTests, RiparianFloraSpawnsNearWater) {
 	ctx.coord = {world::Sheet::Main, 0, 0};
 	ctx.worldSeed = 999;
 	ctx.getBiome = [](uint16_t, uint16_t) { return world::Biome::BorealForest; };
-	// A vertical water stripe over x in [250, 253); land (Grass) elsewhere.
-	ctx.isWater = [](glm::vec2 pos) { return pos.x >= 250.0F && pos.x < 253.0F; };
+	// A vertical water stripe over x in [250, 253) of the chunk; land (Grass) elsewhere.
+	ctx.isWater = [](world::WorldPoint point) { return point.metersInChunk().x >= 250.0 && point.metersInChunk().x < 253.0; };
 	ctx.landSurface = [](glm::vec2 /*pos*/) { return world::Surface::Grass; };
 
 	auto result = executor.processChunk(ctx);
@@ -571,7 +571,7 @@ TEST(PlacementExecutorTests, NearSurfaceReadsThePaintedLand) {
 	ctx.coord = {world::Sheet::Main, 0, 0};
 	ctx.worldSeed = 4242;
 	ctx.getBiome = [](uint16_t, uint16_t) { return world::Biome::BorealForest; };
-	ctx.isWater = [](glm::vec2 /*pos*/) { return false; };
+	ctx.isWater = [](world::WorldPoint /*point*/) { return false; };
 	// Mud painted over y in [100, 102.5), off the tile grid; grass elsewhere.
 	ctx.landSurface = [](glm::vec2 pos) {
 		return pos.y >= 100.0F && pos.y < 102.5F ? world::Surface::Mud : world::Surface::Grass;
@@ -769,9 +769,9 @@ namespace {
 		ctx.getBiome = [](uint16_t localX, uint16_t /*localY*/) {
 			return localX < 300 ? world::Biome::TemperateDeciduousForest : world::Biome::TemperateGrassland;
 		};
-		ctx.isWater = [originY = static_cast<float>(coord.row()) * static_cast<float>(world::kChunkSize)](glm::vec2 pos) {
-			const float localY = pos.y - originY;
-			return localY >= 200.0F && localY < 206.0F;
+		ctx.isWater = [](world::WorldPoint point) {
+			const double localY = point.metersInChunk().y;
+			return localY >= 200.0 && localY < 206.0;
 		};
 		ctx.landSurface = [](glm::vec2 /*pos*/) { return world::Surface::Grass; };
 		return ctx;
@@ -901,7 +901,7 @@ TEST(PlacementExecutorTests, FarOnAWrappingSheetTraitsComeFromTheTreesOwnPoints)
 	ctx.getBiome = [](uint16_t localX, uint16_t localY) {
 		return localX < 128 && localY < 128 ? world::Biome::TemperateDeciduousForest : world::Biome::TemperateGrassland;
 	};
-	ctx.isWater = [](glm::vec2 /*pos*/) { return false; };
+	ctx.isWater = [](world::WorldPoint /*point*/) { return false; };
 	ctx.landSurface = [](glm::vec2 /*pos*/) { return world::Surface::Grass; };
 	const auto result = executor.processChunk(ctx);
 

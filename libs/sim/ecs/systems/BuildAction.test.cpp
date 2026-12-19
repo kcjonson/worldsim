@@ -667,7 +667,7 @@ namespace ecs::test {
 
 		world->update(0.5F);
 		EXPECT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::Complete);
-		const auto band = construction::wallBand(construction, *construction.getSegment(world->getComponent<Structure>(blueprint)->graphId));
+		const auto band = construction::wallBand(construction, world::Frame::at(kLanding), *construction.getSegment(world->getComponent<Structure>(blueprint)->graphId));
 		for (const EntityID colonist : {inside, onLine}) {
 			const glm::vec2 at = world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point);
 			EXPECT_LT(at.y, 0.0F) << "outside the room, which lies at y > 0";
@@ -686,7 +686,7 @@ namespace ecs::test {
 
 		world->update(0.5F);
 		ASSERT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::Complete);
-		const auto band = construction::wallBand(construction, *construction.getSegment(world->getComponent<Structure>(blueprint)->graphId));
+		const auto band = construction::wallBand(construction, world::Frame::at(kLanding), *construction.getSegment(world->getComponent<Structure>(blueprint)->graphId));
 		EXPECT_GT(world::offset(kLanding, world->getComponent<ecs::Location>(above)->point).y, 0.0F);
 		EXPECT_LT(world::offset(kLanding, world->getComponent<ecs::Location>(below)->point).y, 0.0F);
 		for (const EntityID colonist : {above, below, onLine}) {

@@ -4,8 +4,6 @@
 // landing-laid sheet the sim tests run on: readable literals, as the sheet's millimetres (WorldPoint::fromMillimeters),
 // exact at any distance. They hand construction the world points they name.
 
-#include <ecs/EntityPosition.h>
-
 #include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldPoint.h>
 
@@ -30,11 +28,6 @@ namespace construction::test {
 	// The frame at the landing, a chunk corner, whose millimetres are the tests' literals within its reach.
 	[[nodiscard]] inline world::Frame landingFrame() {
 		return world::Frame::at(world::WorldPoint{});
-	}
-
-	// landingFrame() under its old name, for the tests outside construction and nav still calling it.
-	[[nodiscard]] inline world::Frame playFrame() {
-		return landingFrame();
 	}
 
 	[[nodiscard]] inline world::PointRing points(const geometry::Ring& millimeters) {

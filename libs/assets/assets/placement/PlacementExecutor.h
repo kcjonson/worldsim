@@ -94,9 +94,9 @@ namespace assets {
 		/// @return Primary biome at this tile
 		std::function<world::Biome(uint16_t localX, uint16_t localY)> getBiome;
 
-		/// Whether a world position (meters) is in water, from the chunk's terrain
-		/// polygons (terrain-polygons-architecture.md D1).
-		std::function<bool(glm::vec2 worldPos)> isWater;
+		/// Whether a point is in water, from the chunk's terrain polygons
+		/// (terrain-polygons-architecture.md D1).
+		std::function<bool(world::WorldPoint point)> isWater;
 
 		/// The land surface painted at a world position (meters) in the chunk square:
 		/// the ground shader's field (SurfaceField, D16), so what grows on a spot is

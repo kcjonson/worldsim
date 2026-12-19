@@ -4,8 +4,6 @@
 
 #include "world/coordinates/Sheet.h"
 
-#include <core/Vec2i64.h>
-
 #include <cstdint>
 #include <functional>
 
@@ -51,14 +49,6 @@ class ChunkCoordinate {
 	int32_t columnValue = 0;
 	int32_t rowValue = 0;
 };
-
-/// The chunk's south-west corner in landing millimetres (the play frame, world-coordinates.md
-/// 13): what a reader still in the play frame takes off its point to read a chunk's stored
-/// set. Exact.
-[[nodiscard]] inline geometry::Vec2i64 playFrameCornerMillimeters(ChunkCoordinate coord) {
-	constexpr int64_t kChunkMm = static_cast<int64_t>(kChunkSize) * 1000;
-	return {static_cast<int64_t>(coord.column()) * kChunkMm, static_cast<int64_t>(coord.row()) * kChunkMm};
-}
 
 }  // namespace world
 

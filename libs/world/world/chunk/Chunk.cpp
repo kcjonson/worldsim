@@ -297,7 +297,7 @@ namespace world {
 	}
 
 	bool Chunk::isInsideWater(WorldPoint point) const {
-		return TerrainPolygonQuery(*m_terrainPolygons).isInsideWater(Frame(m_coord).millimeters(point));
+		return world::isInsideWater(TerrainPolygonQuery(*m_terrainPolygons), m_coord, point);
 	}
 
 	double Chunk::distanceToWaterMm(WorldPoint point, double searchMm) const {

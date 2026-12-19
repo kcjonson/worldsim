@@ -23,7 +23,9 @@
 // counted (they close rings). Both use the edge index the builder stores with
 // the polygons, so a query costs a few cells, not the whole ring set.
 
+#include "world/chunk/ChunkCoordinate.h"
 #include "world/chunk/TerrainPolygons.h"
+#include "world/coordinates/WorldPoint.h"
 
 #include <contour/ClipRing.h>
 #include <core/Vec2i64.h>
@@ -68,8 +70,8 @@ class TerrainPolygonQuery {
 	const ChunkTerrainPolygons& polygons;
 };
 
-/// A play-frame position against a chunk's stored rings: placement's water veto, which works in the
-/// play frame until generation comes off it (world-coordinates.md 13, step 13).
-[[nodiscard]] bool isInsideWaterAtPlayFrame(const TerrainPolygonQuery& stored, ChunkCoordinate chunk, cedar::Vec2 playMeters);
+/// Whether `point` is in water by `chunk`'s stored rings, which are in the chunk's frame: Chunk::isInsideWater, and
+/// placement's water veto on its worker, which holds the rings and not the chunk.
+[[nodiscard]] bool isInsideWater(const TerrainPolygonQuery& stored, ChunkCoordinate chunk, WorldPoint point);
 
 } // namespace world

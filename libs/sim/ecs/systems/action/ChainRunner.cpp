@@ -6,7 +6,6 @@
 #include "../ActionSystem.h"
 
 #include "../../ColonyMembership.h"
-#include "../../EntityPosition.h"
 #include "../../FoodServices.h"
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"

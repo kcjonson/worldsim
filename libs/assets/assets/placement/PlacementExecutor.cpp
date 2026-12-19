@@ -251,7 +251,7 @@ namespace assets {
 			const float localX = position.x - origin.x;
 			const float localY = position.y - origin.y;
 			const auto	size   = static_cast<float>(world::kChunkSize);
-			return localX >= 0.0F && localY >= 0.0F && localX < size && localY < size && !context.isWater(position);
+			return localX >= 0.0F && localY >= 0.0F && localX < size && localY < size && !context.isWater(rolledPoint(position));
 		};
 
 		// RNG distributions
@@ -291,7 +291,7 @@ namespace assets {
 				float tileWorldY = origin.y + static_cast<float>(localY);
 
 				// Skip water tiles - entities should not spawn in water
-				if (context.isWater({tileWorldX + 0.5F, tileWorldY + 0.5F})) {
+				if (context.isWater(rolledPoint(glm::vec2{tileWorldX + 0.5F, tileWorldY + 0.5F}))) {
 					continue;
 				}
 
@@ -317,7 +317,7 @@ namespace assets {
 
 							if (checkX >= 0 && checkX < world::kChunkSize && checkY >= 0 && checkY < world::kChunkSize) {
 								const glm::vec2		 center{origin.x + static_cast<float>(checkX) + 0.5F, origin.y + static_cast<float>(checkY) + 0.5F};
-								const world::Surface surface = context.isWater(center) ? world::Surface::Water : context.landSurface(center);
+								const world::Surface surface = context.isWater(rolledPoint(center)) ? world::Surface::Water : context.landSurface(center);
 								if (world::surfaceToString(surface) == bp->nearTileType) {
 									foundNearby = true;
 								}

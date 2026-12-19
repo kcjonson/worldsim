@@ -124,18 +124,6 @@ namespace ecs {
 			[[nodiscard]] glm::vec2			meters(const geometry::Vec2i64& millimeters) const { return nav::offsetMeters(millimeters - anchor); }
 			[[nodiscard]] geometry::Vec2i64 millimeters(glm::vec2 meters) const { return offsetMillimeters(anchor, meters); }
 			[[nodiscard]] std::int32_t		locate(glm::vec2 meters) const { return mesh.locate(millimeters(meters)); }
-			// A play-frame value (a built wall's band, a placed obstacle's key) in this frame and back, until world
-			// coordinates steps 5 and 12 give those points.
-			[[nodiscard]] glm::vec2 fromPlayFrame(glm::vec2 play) const {
-				constexpr double kPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
-				return {static_cast<float>(static_cast<double>(play.x) - static_cast<double>(anchor.x) / kPerMeter),
-						static_cast<float>(static_cast<double>(play.y) - static_cast<double>(anchor.y) / kPerMeter)};
-			}
-			[[nodiscard]] glm::vec2 toPlayFrame(glm::vec2 meters) const {
-				constexpr double kPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
-				return {static_cast<float>(static_cast<double>(anchor.x) / kPerMeter + static_cast<double>(meters.x)),
-						static_cast<float>(static_cast<double>(anchor.y) / kPerMeter + static_cast<double>(meters.y))};
-			}
 		};
 
 		// Where a search asked at a world point runs: anchored at its millimetres on its sheet, the point
@@ -329,7 +317,11 @@ namespace ecs {
 		constexpr float kSettleMeters = 0.001F;
 
 		struct BuiltBand {
+			// Its ends in a search's frame once read into it (bandsIn); as resolved, in the frame at its first end.
 			construction::WallBand				 shape;
+			// Its ends in sheet millimetres, exact: what a search's frame reads them from.
+			geometry::Vec2i64					 startMillimeters;
+			geometry::Vec2i64					 endMillimeters;
 			// Centreline [t0,t1] of pathable openings, shared so a band read into a search's frame copies none.
 			std::shared_ptr<const std::vector<std::pair<float, float>>> doorSpans;
 		};
@@ -357,11 +349,21 @@ namespace ecs {
 				if (seg.state != cons::FoundationState::Built) {
 					continue;
 				}
-				const std::optional<cons::WallBand> wallBand = cons::wallBand(*cw, seg);
+				const cons::Vertex* first = cw->getVertex(seg.v0);
+				const cons::Vertex* second = cw->getVertex(seg.v1);
+				if (first == nullptr || second == nullptr) {
+					continue;
+				}
+				const std::optional<cons::WallBand> wallBand = cons::wallBand(*cw, world::Frame::at(first->point), seg);
 				if (!wallBand.has_value()) {
 					continue;
 				}
-				BuiltBand							 band{.shape = *wallBand, .doorSpans = nullptr};
+				BuiltBand band{
+					.shape			  = *wallBand,
+					.startMillimeters = nav::sheetMillimeters(first->point),
+					.endMillimeters	  = nav::sheetMillimeters(second->point),
+					.doorSpans		  = nullptr,
+				};
 				std::vector<std::pair<float, float>> spans;
 
 				const float dx			= (band.shape.end.x - band.shape.start.x) * kMmPerM;
@@ -587,10 +589,27 @@ namespace ecs {
 		std::vector<BuiltBand> bandsIn(const Anchored& mesh, const std::vector<BuiltBand>& bands) {
 			std::vector<BuiltBand> moved = bands;
 			for (BuiltBand& band : moved) {
-				band.shape.start = mesh.fromPlayFrame(band.shape.start);
-				band.shape.end	 = mesh.fromPlayFrame(band.shape.end);
+				band.shape.start = mesh.meters(band.startMillimeters);
+				band.shape.end	 = mesh.meters(band.endMillimeters);
 			}
 			return moved;
+		}
+
+		// The built bands in `mesh`'s frame whose solid part comes within `reachMeters` of `point` (bandsNear), `point`
+		// in that frame.
+		std::vector<BuiltBand> bandsNearIn(const Anchored& mesh, const std::vector<BuiltBand>& bands, glm::vec2 point, float reachMeters) {
+			std::vector<BuiltBand> near;
+			for (const BuiltBand& band : bands) {
+				BuiltBand moved = band;
+				moved.shape.start = mesh.meters(band.startMillimeters);
+				moved.shape.end	  = mesh.meters(band.endMillimeters);
+				const glm::vec2 centre = moved.shape.closestPoint(point);
+				const float		within = reachMeters + moved.shape.halfThicknessMeters;
+				if (dist2(point, centre) <= within * within) {
+					near.push_back(std::move(moved));
+				}
+			}
+			return near;
 		}
 
 		// The bands whose solid part comes within `reachMeters` of `point`: all a disc or a straight line kept within
@@ -984,7 +1003,7 @@ namespace ecs {
 	}
 
 	namespace {
-		// Calls `visit` for each chunk the box meets, row by row, in the play frame's chunks until the
+		// Calls `visit` for each chunk the box meets, row by row, the chunks numbered from the sheet's millimetres until the
 		// mesh takes the sheet's period (world coordinates step 17).
 		template <typename Visit> bool everyChunkIn(const nav::SheetBox& box, const Visit& visit) {
 			const geometry::Vec2i64 hi = box.high();
@@ -2742,8 +2761,8 @@ namespace ecs {
 			return false;
 		}
 		// pushedClear leaves a point alone only when no band comes within its clearance and margin.
-		const std::vector<BuiltBand> near = bandsIn(
-			mesh, bandsNear(builtBands(builtWallBands, constructionWorld), mesh.toPlayFrame(asked), agentRadiusMeters + kClearMarginMeters));
+		const std::vector<BuiltBand> near =
+			bandsNearIn(mesh, builtBands(builtWallBands, constructionWorld), asked, agentRadiusMeters + kClearMarginMeters);
 		return pushedClear(mesh, asked, agentRadiusMeters, near) == std::optional<glm::vec2>(asked);
 	}
 

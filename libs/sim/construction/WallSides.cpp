@@ -3,8 +3,6 @@
 #include "SnapGuidesDetail.h"
 #include "StructureFrame.h"
 
-#include <ecs/EntityPosition.h>
-
 #include <assets/ConstructionRegistry.h>
 #include <predicates/Predicates.h>
 
@@ -175,10 +173,6 @@ namespace construction {
 		}
 
 	} // namespace
-
-	std::optional<WallBand> wallBand(const ConstructionWorld& world, const WallSegment& segment) {
-		return bandOf(world, segment, [](const Vertex& vertex) { return ecs::playFrameMeters(vertex.point); });
-	}
 
 	std::optional<WallBand> wallBand(const ConstructionWorld& world, const world::Frame& frame, const WallSegment& segment) {
 		const std::optional<WallInFrame> inReach = inFrame(frame, world, segment);

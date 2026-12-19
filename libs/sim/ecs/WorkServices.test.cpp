@@ -1,6 +1,5 @@
 #include "WorkServices.h"
 
-#include "EntityPosition.h"
 #include "GoalTaskRegistry.h"
 #include "components/Inventory.h"
 #include "components/Task.h"

@@ -1,6 +1,5 @@
 #include "ActionSystem.h"
 
-#include "../EntityPosition.h"
 #include "../World.h"
 #include "NavigationSystem.h"
 #include "TimeSystem.h"

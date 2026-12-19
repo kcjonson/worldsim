@@ -6,12 +6,12 @@
 #include "RoomDetection.h"
 #include "SnapTestFixtures.h"
 
-#include <ecs/EntityPosition.h>
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
 #include <assets/PartsAsset.h>
 #include <ecs/ColliderEntityIndex.h>
+#include <ecs/EntityPosition.h>
 #include <ecs/World.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Packaged.h>
@@ -108,12 +108,12 @@ namespace {
 
 		// The body rules, then the clearance rule, against the items and the walls.
 		[[nodiscard]] std::optional<PlacementRefusal> refusal(const char* defName, glm::vec2 at, float turnRadians = 0.0F) const {
-			const std::vector<std::vector<glm::vec2>> wallRings = wallOutlines(walls);
+			const std::vector<std::vector<glm::vec2>> wallRings = wallOutlines(walls, landing);
 			const ecs::ItemOutlines					  outlines = held(defName, at, turnRadians);
-			if (std::optional<PlacementRefusal> body = bodyRefusal(items, wallRings, outlines, ecs::kInvalidEntity)) {
+			if (std::optional<PlacementRefusal> body = bodyRefusal(items, landing, wallRings, outlines, ecs::kInvalidEntity)) {
 				return body;
 			}
-			return clearanceRefusal(items, wallRings, outlines, ecs::kInvalidEntity);
+			return clearanceRefusal(items, landing, wallRings, outlines, ecs::kInvalidEntity);
 		}
 
 		void wall(glm::vec2 start, glm::vec2 end) {
@@ -144,9 +144,11 @@ namespace {
 		// wall height.
 		[[nodiscard]] std::optional<PlacementRefusal> indoors(const ecs::ItemOutlines& outlines, float heightMeters) const {
 			const std::vector<RoomFace> rooms = detectRooms(walls);
-			return indoorHeightRefusal(outlines, heightMeters, rooms, assets::ConstructionRegistry::Get().constraints().wallHeightMm);
+			return indoorHeightRefusal(outlines, landing, heightMeters, rooms, assets::ConstructionRegistry::Get().constraints().wallHeightMm);
 		}
 
+		// The frame the cases are written in: their metres are metres from the landing.
+		const world::Frame landing = construction::test::landingFrame();
 		ecs::World				 world;
 		ecs::ColliderEntityIndex obstacles;
 		ecs::PlacedItemIndex	 items;
@@ -232,10 +234,10 @@ TEST_F(ItemClearanceTest, APendingTargetRefusesLikeAnInstalledItem) {
 	refresh();
 	EXPECT_EQ(refusal(kBox, {2.0F, 2.0F}), std::nullopt);
 
-	world.getComponent<ecs::Packaged>(crate)->targetPosition = glm::vec2{30.0F, 30.0F};
+	world.getComponent<ecs::Packaged>(crate)->targetPosition = world::WorldPoint{} + glm::vec2{30.0F, 30.0F};
 	refresh();
 	EXPECT_EQ(refusal(kBox, {30.2F, 30.0F}), PlacementRefusal::OverlapsItem);
-	EXPECT_EQ(bodyRefusal(items, {}, held(kBox, {30.2F, 30.0F}), crate), std::nullopt) << "its own target";
+	EXPECT_EQ(bodyRefusal(items, landing, {}, held(kBox, {30.2F, 30.0F}), crate), std::nullopt) << "its own target";
 }
 
 // A body across a wall is "A wall is in the way"; a clearance into a wall is "Too close". A wall's band, not its
@@ -243,7 +245,7 @@ TEST_F(ItemClearanceTest, APendingTargetRefusesLikeAnInstalledItem) {
 TEST_F(ItemClearanceTest, AWallIsTestedByItsBandBothWays) {
 	install(kBench, {10.0F, 10.0F});
 	// The clearance's front edge is at y = 10.85; a centreline 0.05 m past it puts the band 0.05 m into it.
-	const auto drawn = [&](glm::vec2 start, glm::vec2 end) { return wallMeetsItems(items, drawnWallOutline(walls, construction::test::landingFrame(), chainOf({start, end}), 100)); };
+	const auto drawn = [&](glm::vec2 start, glm::vec2 end) { return wallMeetsItems(items, landing, drawnWallOutline(walls, landing, chainOf({start, end}), 100)); };
 	EXPECT_TRUE(drawn({5.0F, 10.9F}, {15.0F, 10.9F}));
 	EXPECT_FALSE(drawn({5.0F, 10.95F}, {15.0F, 10.95F})) << "its face on the clearance's edge";
 	EXPECT_TRUE(drawn({10.0F, 5.0F}, {10.0F, 15.0F})) << "through the body";
@@ -285,8 +287,8 @@ TEST_F(ItemClearanceTest, AWallsOuterCornerIsWall) {
 	// The outer corner square runs from (10, -0.1) to (10.1, 0); a box with its corner 5 cm into it.
 	const glm::vec2 inCorner{10.35F - 0.05F, -0.35F + 0.05F};
 	const ecs::EntityID cornerBox = install(kBox, inCorner);
-	EXPECT_TRUE(wallMeetsItems(items, drawnWallOutline(walls, construction::test::landingFrame(), chainOf({{10.0F, 0.0F}, {10.0F, 10.0F}}), 100))) << "the wall drawn after the box";
-	EXPECT_FALSE(wallMeetsItems(items, drawnWallOutline(walls, construction::test::landingFrame(), chainOf({{10.0F, 1.0F}, {10.0F, 10.0F}}), 100))) << "a wall clear of the joint";
+	EXPECT_TRUE(wallMeetsItems(items, landing, drawnWallOutline(walls, landing, chainOf({{10.0F, 0.0F}, {10.0F, 10.0F}}), 100))) << "the wall drawn after the box";
+	EXPECT_FALSE(wallMeetsItems(items, landing, drawnWallOutline(walls, landing, chainOf({{10.0F, 1.0F}, {10.0F, 10.0F}}), 100))) << "a wall clear of the joint";
 
 	world.destroyEntity(cornerBox);
 	refresh();
@@ -304,13 +306,13 @@ TEST_F(ItemClearanceTest, AnAcuteJointsMiterIsWallBothWays) {
 	const glm::vec2 inTip{10.55F, -0.1F};
 	const glm::vec2 pastTip{10.85F, -0.1F};
 	install(kBox, inTip);
-	EXPECT_TRUE(wallMeetsItems(items, drawnWallOutline(walls, construction::test::landingFrame(), chainOf({{10.0F, 0.0F}, back}), 100))) << "drawn after the box";
+	EXPECT_TRUE(wallMeetsItems(items, landing, drawnWallOutline(walls, landing, chainOf({{10.0F, 0.0F}, back}), 100))) << "drawn after the box";
 
 	const ecs::PlacedItemIndex noItems;
 	wall({10.0F, 0.0F}, back);
-	EXPECT_EQ(bodyRefusal(noItems, wallOutlines(walls), held(kBox, inTip), ecs::kInvalidEntity), PlacementRefusal::WallInTheWay)
+	EXPECT_EQ(bodyRefusal(noItems, landing, wallOutlines(walls, landing), held(kBox, inTip), ecs::kInvalidEntity), PlacementRefusal::WallInTheWay)
 		<< "the box placed after the wall";
-	EXPECT_EQ(bodyRefusal(noItems, wallOutlines(walls), held(kBox, pastTip), ecs::kInvalidEntity), std::nullopt) << "past the tip";
+	EXPECT_EQ(bodyRefusal(noItems, landing, wallOutlines(walls, landing), held(kBox, pastTip), ecs::kInvalidEntity), std::nullopt) << "past the tip";
 }
 
 // The flush tolerance is the same in either order: a box turned 45 degrees with its corner 2.5 mm into a square box's
@@ -357,15 +359,15 @@ TEST_F(ItemClearanceTest, AnItemOnTheCutRefusesItAndThePartBeingRemovedRefusesAn
 	const ecs::EntityID crate = world.createEntity();
 	ecs::setPosition(world, crate, world::WorldPoint{} + glm::vec2{1.0F, 1.0F});
 	world.addComponent<ecs::Appearance>(crate, ecs::Appearance{kBox});
-	world.addComponent<ecs::Packaged>(crate, ecs::Packaged{glm::vec2{9.0F, 3.0F}});
+	world.addComponent<ecs::Packaged>(crate, ecs::Packaged{world::WorldPoint{} + glm::vec2{9.0F, 3.0F}});
 	refresh();
 	EXPECT_EQ(validator.validateModify(floor.id, cornerCut, true, nullptr).validation.code, ValidationCode::ItemInstalledThere)
 		<< "a pending install target too";
 
 	ASSERT_TRUE(walls.commitRemoval(floor.id, construction::test::points(cut.piece), construction::test::points(cut.outline)).ok());
-	EXPECT_TRUE(bodyMeetsRemoval(walls, held(kBox, {8.5F, 2.0F})));
-	EXPECT_TRUE(bodyMeetsRemoval(walls, held(kBox, {7.0F, 2.0F}))) << "half on it";
-	EXPECT_FALSE(bodyMeetsRemoval(walls, held(kBox, {6.7F, 2.0F}))) << "flush against the cut line";
+	EXPECT_TRUE(bodyMeetsRemoval(walls, landing, held(kBox, {8.5F, 2.0F})));
+	EXPECT_TRUE(bodyMeetsRemoval(walls, landing, held(kBox, {7.0F, 2.0F}))) << "half on it";
+	EXPECT_FALSE(bodyMeetsRemoval(walls, landing, held(kBox, {6.7F, 2.0F}))) << "flush against the cut line";
 	EXPECT_EQ(placementRefusalLabel(PlacementRefusal::BeingRemoved), "Being removed");
 }
 
@@ -377,7 +379,7 @@ TEST_F(ItemClearanceTest, TallItemRefusedIndoors) {
 	builtRoom({0.0F, 0.0F}, {8.0F, 6.0F});
 	EXPECT_EQ(indoors(held(kBox, {4.0F, 3.0F}), 3.0F), PlacementRefusal::TooTallIndoors);
 	EXPECT_EQ(indoors(held(kBox, {0.4F, 0.4F}), 3.0F), PlacementRefusal::TooTallIndoors) << "flush in a corner, against two inner faces";
-	EXPECT_EQ(bodyRefusal(items, wallOutlines(walls), held(kBox, {0.4F, 0.4F}), ecs::kInvalidEntity), std::nullopt)
+	EXPECT_EQ(bodyRefusal(items, landing, wallOutlines(walls, landing), held(kBox, {0.4F, 0.4F}), ecs::kInvalidEntity), std::nullopt)
 		<< "which no wall refuses";
 	ecs::ItemOutlines mat;
 	mat.flat.push_back(rect(3.0F, 2.0F, 4.0F, 3.0F));
@@ -484,7 +486,7 @@ TEST_F(ItemClearanceTest, WallRoundATallItemIsNotRefused) {
 	for (std::size_t index = 0; index < corners.size(); ++index) {
 		const glm::vec2 start = corners[index];
 		const glm::vec2 end = corners[(index + 1) % corners.size()];
-		EXPECT_FALSE(wallMeetsItems(items, drawnWallOutline(walls, construction::test::landingFrame(), chainOf({start, end}), 100))) << "wall " << index;
+		EXPECT_FALSE(wallMeetsItems(items, landing, drawnWallOutline(walls, landing, chainOf({start, end}), 100))) << "wall " << index;
 		builtWall(start, end);
 	}
 	ASSERT_EQ(detectRooms(walls).size(), 1U);

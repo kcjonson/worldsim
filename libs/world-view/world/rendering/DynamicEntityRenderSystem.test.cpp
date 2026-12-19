@@ -282,7 +282,7 @@ TEST_F(ItemStripRecordTest, APendingInstallKeepsTheLayoutAtItsTarget) {
 	EXPECT_FALSE(registry.keepsStripLayout(bench, 4500U)) << "no target yet";
 
 	ecs::Packaged* packaged = world.getComponent<ecs::Packaged>(crate);
-	packaged->targetPosition = glm::vec2{5.0F, 5.0F};
+	packaged->targetPosition = kLanding + glm::vec2{5.0F, 5.0F};
 	packaged->targetRotation = std::numbers::pi_v<float> / 4.0F;
 	for (int frame = 0; frame < 3; ++frame) {
 		(void)records();

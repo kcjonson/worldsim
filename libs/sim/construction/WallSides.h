@@ -17,11 +17,8 @@
 
 namespace construction {
 
-	// nullopt when a vertex is missing or the segment's thickness preset is unknown or has no thickness.
-	// The band's ends in the play frame's metres, for the callers outside construction that still read them.
-	[[nodiscard]] std::optional<WallBand> wallBand(const ConstructionWorld& world, const WallSegment& segment);
-	// The band's ends in `frame`'s metres; nullopt also where the frame does not reach the wall and the line it was
-	// drawn as.
+	// The band's ends in `frame`'s metres; nullopt when a vertex is missing, the segment's thickness preset is unknown or
+	// has no thickness, or the frame does not reach the wall and the line it was drawn as.
 	[[nodiscard]] std::optional<WallBand> wallBand(const ConstructionWorld& world, const world::Frame& frame, const WallSegment& segment);
 
 	// What completing a segment closes. Nothing, unless it closes a loop: its two ends, or the wall ends closing a

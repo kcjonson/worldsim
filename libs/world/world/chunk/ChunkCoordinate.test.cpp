@@ -31,10 +31,6 @@ TEST(ChunkCoordinateTests, EqualityComparesSheetColumnAndRow) {
 	EXPECT_NE(a, ChunkCoordinate(Sheet::South, 1, 2));
 }
 
-TEST(ChunkCoordinateTests, PlayFrameCornerIsWholeChunksOfMillimeters) {
-	EXPECT_EQ(playFrameCornerMillimeters(ChunkCoordinate(Sheet::Main, 1, -2)), (geometry::Vec2i64{512'000, -1'024'000}));
-}
-
 // ============================================================================
 // Hash Function Tests
 // ============================================================================

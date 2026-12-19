@@ -3,7 +3,6 @@
 #include "GoalSystemHelpers.h"
 #include "PlacedItemSystem.h"
 
-#include "../EntityPosition.h"
 #include "../GoalTaskRegistry.h"
 #include "../World.h"
 #include "../components/Inventory.h"

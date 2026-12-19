@@ -9,7 +9,6 @@
 // crashed the game whenever a second colonist spawned.
 
 #include "Memory.h"
-#include <ecs/EntityPosition.h>
 #include "MemoryQueries.h"
 #include "SourceReachMemo.h"
 

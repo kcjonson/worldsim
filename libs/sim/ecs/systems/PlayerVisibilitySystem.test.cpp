@@ -326,7 +326,7 @@ TEST(PlayerVisibilitySystem, CornerJunctionJoinsWithEitherWall) {
 	for (const construction::WallSegment& segment : walls.segments()) {
 		const construction::Vertex* start = walls.getVertex(segment.v0);
 		const construction::Vertex* end	  = walls.getVertex(segment.v1);
-		if (start->pos.x == end->pos.x) {
+		if (start->point.millimeters().x == end->point.millimeters().x) {
 			seenWall = segment.id;
 		} else {
 			hiddenWall = segment.id;

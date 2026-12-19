@@ -14,7 +14,6 @@
 #include "NavigationSystem.h"
 #include "QuickStartLanding.bench.h"
 
-#include <ecs/EntityPosition.h>
 #include <nav/NavCoords.h>
 #include <nav/NavInputBuilder.h>
 #include <nav/PatchableMesh.h>

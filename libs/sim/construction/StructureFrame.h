@@ -69,9 +69,4 @@ namespace construction {
 	// Vertex `id` of `world` in `frame`; nullopt where it is missing or out of the frame's reach.
 	[[nodiscard]] std::optional<geometry::Vec2i64> vertexInFrame(const world::Frame& frame, const ConstructionWorld& world, VertexId id);
 
-	// What to add to `frame`'s millimetres for the play frame's (world-coordinates.md 13): for the readers that have not
-	// moved to points, placed items' outlines and the wall bands colonists collide with, until step 16 deletes the play
-	// frame.
-	[[nodiscard]] geometry::Vec2i64 playFrameOffsetMillimeters(const world::Frame& frame);
-
 } // namespace construction

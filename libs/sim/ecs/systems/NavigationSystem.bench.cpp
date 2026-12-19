@@ -1633,13 +1633,12 @@ namespace {
 						ctx.coord		= data.coord;
 						ctx.worldSeed	= data.worldSeed;
 						ctx.getBiome	= [&data](uint16_t x, uint16_t y) { return data.biomes[y * world::kChunkSize + x]; };
-						ctx.isWater		= [&water, coord = data.coord](glm::vec2 pos) { return world::isInsideWaterAtPlayFrame(water, coord, pos); };
+						ctx.isWater		= [&water, coord = data.coord](world::WorldPoint point) { return world::isInsideWater(water, coord, point); };
 						ctx.landSurface = [&land, &data](glm::vec2 pos) {
 							return world::evaluateSurfaceField(land, world::tilePointOf(pos.x, pos.y), data.landParams).surface;
 						};
 						assets::AsyncChunkPlacementResult result = placement.computeChunkEntities(ctx);
 
-						const glm::vec2 origin{static_cast<float>(coord.column()) * 512.0F, static_cast<float>(coord.row()) * 512.0F};
 						Counted			c;
 						c.ring	   = r;
 						c.entities = static_cast<int>(result.entities.size());
@@ -1649,7 +1648,8 @@ namespace {
 						int waterSamples = 0;
 						for (int j = 0; j < 256; ++j) {
 							for (int i = 0; i < 256; ++i) {
-								if (water.isInsideWater(geometry::quantize(origin + glm::vec2{static_cast<float>(i) * 2.0F + 1.0F, static_cast<float>(j) * 2.0F + 1.0F}))) {
+								// The stored rings are in the chunk's frame: millimetres from its south-west corner.
+								if (water.isInsideWater(geometry::quantize(glm::vec2{static_cast<float>(i) * 2.0F + 1.0F, static_cast<float>(j) * 2.0F + 1.0F}))) {
 									++waterSamples;
 								}
 							}

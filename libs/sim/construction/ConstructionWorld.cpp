@@ -407,7 +407,6 @@ namespace construction {
 		Vertex vertex;
 		vertex.id = nextVertexId_++;
 		vertex.point = point;
-		vertex.pos = point.millimeters();
 		const VertexId id = vertex.id;
 		assert((vertices_.empty() || vertices_.back().id < id) && "ConstructionWorld: vertices_ must stay in ascending id order");
 		vertices_.push_back(std::move(vertex));

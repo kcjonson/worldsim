@@ -173,9 +173,6 @@ namespace construction {
 	struct Vertex {
 		VertexId			   id = kInvalidVertex;
 		world::WorldPoint	   point;
-		// The point's sheet millimetres (WorldPoint::millimeters), which only tests outside construction still read;
-		// nothing in the game does.
-		geometry::Vec2i64	   pos;
 		std::vector<SegmentId> segments; // incident segment ids, insertion order
 	};
 

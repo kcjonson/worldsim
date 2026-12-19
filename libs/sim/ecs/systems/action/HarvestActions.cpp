@@ -1,6 +1,5 @@
 #include "../ActionSystem.h"
 
-#include "../../EntityPosition.h"
 #include "../../InventoryMass.h"
 #include "../../PointText.h"
 #include "../../StorageChanges.h"

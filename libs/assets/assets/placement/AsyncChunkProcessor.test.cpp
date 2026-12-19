@@ -98,7 +98,7 @@ namespace {
 			return chunk.getTile(x, y).primaryBiome;
 		};
 		// The sampled world is all land, so the polygon water test the processor uses is false everywhere too.
-		ctx.isWater = [](glm::vec2 /*pos*/) {
+		ctx.isWater = [](world::WorldPoint /*point*/) {
 			return false;
 		};
 		ctx.landSurface = [](glm::vec2 /*pos*/) {
