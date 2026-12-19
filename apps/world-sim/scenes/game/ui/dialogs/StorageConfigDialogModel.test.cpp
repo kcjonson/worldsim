@@ -58,7 +58,7 @@ namespace world_sim {
 
 				const ecs::EntityID colonist = world.createEntity();
 				ecs::Memory			memory;
-				memory.rememberWorldEntity({0.0F, 0.0F}, registry.getDefNameId(kStorageContainer), static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Storage)));
+				memory.rememberWorldEntity(ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), registry.getDefNameId(kStorageContainer), static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Storage)));
 				world.addComponent<ecs::Memory>(colonist, std::move(memory));
 				ecs::joinColony(world, colonist);
 

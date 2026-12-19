@@ -344,7 +344,7 @@ namespace {
 				const ecs::EntityID entity = world.createEntity();
 				ecs::setPosition(world, entity, at);
 				ecs::makeLoosePile(world, entity, itemId, at, 5);
-				memory.rememberWorldEntity(at, itemId, carryableMask);
+				memory.rememberWorldEntity(ecs::playFramePoint(at), itemId, carryableMask);
 			}
 		}
 	}
@@ -538,7 +538,7 @@ namespace {
 			for (int draws = 0; trees.worldEntityCount() < static_cast<std::size_t>(treeCount) && draws < 2 * treeCount; ++draws) {
 				const float x = (unit() - 0.5F) * 200.0F;
 				const float y = (unit() - 0.5F) * 200.0F;
-				trees.rememberWorldEntity({x, y}, treeId, harvestableMask);
+				trees.rememberWorldEntity(ecs::playFramePoint(glm::vec2{x, y}), treeId, harvestableMask);
 			}
 			if (trees.worldEntityCount() != static_cast<std::size_t>(treeCount)) {
 				state.SkipWithError("could not place every tree in its own memory cell");

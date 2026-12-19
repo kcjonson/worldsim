@@ -195,10 +195,10 @@ namespace queries::test {
 		QueryResult run(std::string_view name) { return run(request(name)); }
 
 		void remember(glm::vec2 position, uint32_t def, assets::CapabilityType capability) {
-			memory.rememberWorldEntity(position, def, bitOf(capability));
+			memory.rememberWorldEntity(ecs::playFramePoint(position), def, bitOf(capability));
 		}
 
-		[[nodiscard]] static uint64_t keyOf(glm::vec2 position, uint32_t def) { return ecs::hashWorldEntity(position, def); }
+		[[nodiscard]] static uint64_t keyOf(glm::vec2 position, uint32_t def) { return ecs::placeKey(ecs::playFramePoint(position), def); }
 
 		/// Claims of `kinds` read for a creature whose option serves hunger on the rung `rung`.
 		[[nodiscard]] static ClaimReading readingAt(uint8_t kinds, std::string_view rung) {
@@ -247,7 +247,7 @@ namespace queries::test {
 			if (member) {
 				ecs::joinColony(conditionWorld, seen);
 			}
-			memory.rememberDynamicEntity(seen, human, at, seenAt);
+			memory.rememberDynamicEntity(seen, human, ecs::playFramePoint(at), seenAt);
 			world.world = &conditionWorld;
 			return seen;
 		}
@@ -1335,7 +1335,7 @@ namespace queries::test {
 			}
 			for (const auto& [position, def] : things) {
 				memory.rememberWorldEntity(
-					position, def, static_cast<uint16_t>(bitOf(assets::CapabilityType::Carryable) | bitOf(assets::CapabilityType::Edible))
+					ecs::playFramePoint(position), def, static_cast<uint16_t>(bitOf(assets::CapabilityType::Carryable) | bitOf(assets::CapabilityType::Edible))
 				);
 			}
 		}
@@ -1451,8 +1451,8 @@ namespace queries::test {
 		rememberTenThousand(shuffled, {berry, stew}, 3, true);
 		const std::vector<glm::vec2> mirror = {{13.0F, -2.0F}, {13.0F, -12.0F}, {8.0F, -7.0F}, {18.0F, -7.0F}};
 		for (std::size_t index = 0; index < mirror.size(); ++index) {
-			memory.rememberWorldEntity(mirror[index], kWater, bitOf(assets::CapabilityType::Drinkable));
-			shuffled.rememberWorldEntity(mirror[mirror.size() - 1 - index], kWater, bitOf(assets::CapabilityType::Drinkable));
+			memory.rememberWorldEntity(ecs::playFramePoint(mirror[index]), kWater, bitOf(assets::CapabilityType::Drinkable));
+			shuffled.rememberWorldEntity(ecs::playFramePoint(mirror[mirror.size() - 1 - index]), kWater, bitOf(assets::CapabilityType::Drinkable));
 		}
 		ASSERT_EQ(memory.worldEntityCount(), shuffled.worldEntityCount());
 
@@ -1807,7 +1807,7 @@ namespace queries::test {
 #endif
 
 		// Forgotten between two asks, as the chain runner asks between decisions.
-		memory.forgetWorldEntity({2.0F, 0.0F}, berry);
+		memory.forgetWorldEntity(ecs::playFramePoint(glm::vec2{2.0F, 0.0F}), berry);
 		EXPECT_EQ(pickOf(run("piles")).key, keyOf({-5.0F, 0.0F}, berry));
 
 		QueryRequest elsewhere = request("piles");
@@ -1817,7 +1817,7 @@ namespace queries::test {
 		// Another creature, as many things remembered (the same memory version), standing where the first stood.
 		ecs::Memory other;
 		for (const float x : {9.0F, 12.0F, 15.0F, 18.0F}) {
-			other.rememberWorldEntity({x, 0.0F}, berry, bitOf(assets::CapabilityType::Carryable));
+			other.rememberWorldEntity(ecs::playFramePoint(glm::vec2{x, 0.0F}), berry, bitOf(assets::CapabilityType::Carryable));
 		}
 		ASSERT_EQ(other.worldEntityVersion, memory.worldEntityVersion);
 		EXPECT_EQ(pickOf(run("piles")).key, keyOf({-5.0F, 0.0F}, berry));

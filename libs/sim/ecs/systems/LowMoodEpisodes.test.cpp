@@ -296,7 +296,7 @@ namespace ecs::test {
 			ecs::setPosition(*world, entity, at);
 			world->addComponent<AgentRadius>(entity, AgentRadius{});
 			world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-			world->addComponent<MovementTarget>(entity, MovementTarget{playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
+			world->addComponent<MovementTarget>(entity, MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 			world->addComponent<NeedsComponent>(entity, testing::shippedNeeds());
 			world->addComponent<Memory>(entity, Memory{});
 			world->addComponent<Inventory>(entity, Inventory::createForColonist());
@@ -379,10 +379,10 @@ namespace ecs::test {
 			const uint32_t bushDefinition = assets::AssetRegistry::Get().getDefNameId("Test_BerryBush");
 			for (const EntityID entity : knownBy) {
 				world->getComponent<Memory>(entity)->rememberWorldEntity(
-					at, bushDefinition, static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Harvestable))
+					ecs::playFramePoint(at), bushDefinition, static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Harvestable))
 				);
 			}
-			return hashWorldEntity(at, bushDefinition);
+			return placeKey(ecs::playFramePoint(at), bushDefinition);
 		}
 
 		/// A storage container at `at` holding `berries`, which the colony knows through each of `knownBy`.
@@ -399,7 +399,7 @@ namespace ecs::test {
 			world->getComponent<Inventory>(store)->addItem("Berry", berries);
 			const uint32_t storeDefinition = assets::AssetRegistry::Get().getDefNameId("Test_LowMoodStorage");
 			for (const EntityID entity : knownBy) {
-				world->getComponent<Memory>(entity)->rememberWorldEntity(at, storeDefinition, storageBit);
+				world->getComponent<Memory>(entity)->rememberWorldEntity(ecs::playFramePoint(at), storeDefinition, storageBit);
 			}
 			return store;
 		}
@@ -441,7 +441,7 @@ namespace ecs::test {
 			world->addComponent<Colonist>(entity, Colonist{.name = name});
 			world->getComponent<Appearance>(entity)->defName = std::string(kHumanDefinition);
 			const uint32_t human = assets::AssetRegistry::Get().getDefNameId(std::string(kHumanDefinition));
-			world->getComponent<Memory>(knownBy)->rememberDynamicEntity(entity, human, at, time->simulationSeconds());
+			world->getComponent<Memory>(knownBy)->rememberDynamicEntity(entity, human, ecs::playFramePoint(at), time->simulationSeconds());
 			return entity;
 		}
 
@@ -1078,7 +1078,7 @@ namespace ecs::test {
 		const uint32_t berry = assets::AssetRegistry::Get().getDefNameId("Berry");
 		const auto edible = static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Edible));
 		for (int at = 1; at <= 3; ++at) {
-			world->getComponent<Memory>(knowing)->rememberWorldEntity({static_cast<float>(at), 2.0F}, berry, edible);
+			world->getComponent<Memory>(knowing)->rememberWorldEntity(ecs::playFramePoint(glm::vec2{static_cast<float>(at), 2.0F}), berry, edible);
 		}
 		world->update(0.016F);
 		hours(100);
@@ -1113,7 +1113,7 @@ namespace ecs::test {
 			const std::size_t before = thoughtsOf(low, "test_sighed");
 			for (int hour = 0; hour < count; ++hour) {
 				time->skipTime(60.0 * kSimulationSecondsPerGameMinute);
-				world->getComponent<Memory>(low)->rememberDynamicEntity(peer, human, at, time->simulationSeconds());
+				world->getComponent<Memory>(low)->rememberDynamicEntity(peer, human, ecs::playFramePoint(at), time->simulationSeconds());
 				lookNow(low);
 				world->update(0.016F);
 			}
@@ -1164,7 +1164,7 @@ namespace ecs::test {
 		const EntityID low = colonist(0.0F);
 		const glm::vec2 berryAt{30.0F, 0.0F};
 		world->getComponent<Memory>(low)->rememberWorldEntity(
-			berryAt, assets::AssetRegistry::Get().getDefNameId("Berry"), static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Edible))
+			ecs::playFramePoint(berryAt), assets::AssetRegistry::Get().getDefNameId("Berry"), static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Edible))
 		);
 		world->update(0.016F);
 		lookNow(low);
@@ -1207,7 +1207,7 @@ namespace ecs::test {
 		const glm::vec2 berryAt{30.0F, 0.0F};
 		for (const EntityID entity : {wandering, stopped}) {
 			world->getComponent<Memory>(entity)->rememberWorldEntity(
-				berryAt, assets::AssetRegistry::Get().getDefNameId("Berry"), static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Edible))
+				ecs::playFramePoint(berryAt), assets::AssetRegistry::Get().getDefNameId("Berry"), static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Edible))
 			);
 		}
 		world->update(0.016F);
@@ -1245,7 +1245,7 @@ namespace ecs::test {
 		const EntityID low = colonist(0.0F);
 		const glm::vec2 berryAt{30.0F, 0.0F};
 		world->getComponent<Memory>(low)->rememberWorldEntity(
-			berryAt, assets::AssetRegistry::Get().getDefNameId("Berry"), static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Edible))
+			ecs::playFramePoint(berryAt), assets::AssetRegistry::Get().getDefNameId("Berry"), static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Edible))
 		);
 		for (Need& need : world->getComponent<NeedsComponent>(low)->all()) {
 			need.value = 100.0F;
@@ -1367,7 +1367,7 @@ namespace ecs::test {
 		const EntityID low = colonist(0.0F);
 		const uint32_t berry = assets::AssetRegistry::Get().getDefNameId("Berry");
 		world->getComponent<Memory>(low)->rememberWorldEntity(
-			{2.0F, 0.0F}, berry, static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Edible))
+			ecs::playFramePoint(glm::vec2{2.0F, 0.0F}), berry, static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Edible))
 		);
 		const uint16_t storageBit = static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Storage));
 		assets::AssetRegistry::Get().registerSyntheticDefinition("Test_LowMoodStorage", storageBit);
@@ -1379,7 +1379,7 @@ namespace ecs::test {
 		world->addComponent<StorageConfiguration>(shelf, StorageConfiguration{});
 		world->getComponent<Inventory>(shelf)->addItem("Berry", 5);
 		const uint32_t shelfDefinition = assets::AssetRegistry::Get().getDefNameId("Test_LowMoodStorage");
-		world->getComponent<Memory>(low)->rememberWorldEntity(shelfAt, shelfDefinition, storageBit);
+		world->getComponent<Memory>(low)->rememberWorldEntity(ecs::playFramePoint(shelfAt), shelfDefinition, storageBit);
 		world->update(0.016F);
 		hours(40);
 		EXPECT_GE(thoughtsOf(low, "test_sighed"), 34U) << "five berries in store: 10 x 100 against 30";
@@ -1604,7 +1604,7 @@ namespace ecs::test {
 		const glm::vec2 pileAt{20.0F, 0.0F};
 		for (const EntityID entity : {hungry, low}) {
 			world->getComponent<Memory>(entity)->rememberWorldEntity(
-				pileAt, berry,
+				ecs::playFramePoint(pileAt), berry,
 				static_cast<uint16_t>(
 					(1U << static_cast<unsigned>(assets::CapabilityType::Carryable)) | (1U << static_cast<unsigned>(assets::CapabilityType::Edible))
 				)
@@ -1619,7 +1619,7 @@ namespace ecs::test {
 		ASSERT_TRUE(running(low, "test/brood_by_pile"));
 		EXPECT_EQ(world->getComponent<Task>(hungry)->bumpedBy, kInvalidEntity);
 		EXPECT_TRUE(running(hungry, "human/fetch_food"));
-		const ClaimTarget pile{.kind = TargetKind::WorldKey, .key = hashWorldEntity(pileAt, berry)};
+		const ClaimTarget pile{.kind = TargetKind::WorldKey, .key = placeKey(ecs::playFramePoint(pileAt), berry)};
 		EXPECT_EQ(world->getSystem<AIDecisionSystem>().claimIndex().sourceClaimed(pile, berry, {}), 3U)
 			<< "both hold their share: his meal of two, from 40 to 95, and the brooder's one";
 		world.reset();
@@ -1940,7 +1940,7 @@ namespace ecs::test {
 		world->addComponent<Colonist>(rin, Colonist{.name = "Rin"});
 		world->getComponent<Appearance>(rin)->defName = std::string(kHumanDefinition);
 		const uint32_t human = assets::AssetRegistry::Get().getDefNameId(std::string(kHumanDefinition));
-		world->getComponent<Memory>(low)->rememberDynamicEntity(rin, human, {6.0F, 0.0F}, time->simulationSeconds());
+		world->getComponent<Memory>(low)->rememberDynamicEntity(rin, human, ecs::playFramePoint(glm::vec2{6.0F, 0.0F}), time->simulationSeconds());
 		world->update(0.016F);
 		ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(low, "test/glare", rin), AIDecisionSystem::EpisodeRefusal::None);
 		world->update(0.016F);
@@ -2058,7 +2058,7 @@ namespace ecs::test {
 					turned = true;
 					ecs::setPosition(*world, rin, glm::vec2{100.0F, 0.0F});
 					const uint32_t human = assets::AssetRegistry::Get().getDefNameId(std::string(kHumanDefinition));
-					world->getComponent<Memory>(low)->rememberDynamicEntity(tom, human, {-0.5F, 0.0F}, time->simulationSeconds());
+					world->getComponent<Memory>(low)->rememberDynamicEntity(tom, human, ecs::playFramePoint(glm::vec2{-0.5F, 0.0F}), time->simulationSeconds());
 				}
 			});
 			EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr);

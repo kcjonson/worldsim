@@ -237,7 +237,7 @@ namespace ecs::test {
 			ecs::setPosition(*world, entity, at);
 			world->addComponent<AgentRadius>(entity, AgentRadius{});
 			world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
-			world->addComponent<MovementTarget>(entity, MovementTarget{playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
+			world->addComponent<MovementTarget>(entity, MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
 			world->addComponent<NeedsComponent>(entity, testing::shippedNeeds());
 			world->addComponent<Memory>(entity, Memory{});
 			world->addComponent<Inventory>(entity, Inventory::createForColonist());
@@ -276,7 +276,7 @@ namespace ecs::test {
 		void knows(EntityID who, EntityID other) {
 			const uint32_t	human = assets::AssetRegistry::Get().getDefNameId(std::string(kHumanDefinition));
 			const glm::vec2 at = world->getComponent<Position>(other)->value;
-			world->getComponent<Memory>(who)->rememberDynamicEntity(other, human, at, time->simulationSeconds());
+			world->getComponent<Memory>(who)->rememberDynamicEntity(other, human, ecs::playFramePoint(at), time->simulationSeconds());
 		}
 
 		/// What he is doing, to tell it untouched by another's episode: his task, his action and how far along it is, and
@@ -449,7 +449,7 @@ namespace ecs::test {
 			}
 			const uint32_t definition = assets::AssetRegistry::Get().getDefNameId("Test_LowMoodStorage");
 			for (const EntityID entity : knownBy) {
-				world->getComponent<Memory>(entity)->rememberWorldEntity(at, definition, storageBit);
+				world->getComponent<Memory>(entity)->rememberWorldEntity(ecs::playFramePoint(at), definition, storageBit);
 			}
 			return store;
 		}
@@ -483,7 +483,7 @@ namespace ecs::test {
 			makeLoosePile(*world, pile, defNameId, at, count);
 			for (const EntityID entity : knownBy) {
 				world->getComponent<Memory>(entity)->rememberWorldEntity(
-					at, defNameId, static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Carryable))
+					ecs::playFramePoint(at), defNameId, static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Carryable))
 				);
 			}
 			return pile;
@@ -516,7 +516,7 @@ namespace ecs::test {
 			const uint32_t definition = assets::AssetRegistry::Get().getDefNameId("Test_LowMoodWorkbench");
 			const auto	   craftableBit = static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Craftable));
 			for (const EntityID entity : knownBy) {
-				world->getComponent<Memory>(entity)->rememberWorldEntity(at, definition, craftableBit);
+				world->getComponent<Memory>(entity)->rememberWorldEntity(ecs::playFramePoint(at), definition, craftableBit);
 			}
 		}
 
@@ -925,8 +925,8 @@ namespace ecs::test {
 		const EntityID near = colonist(kLowMood);
 		const EntityID far = colonist(kLowMood, {0.0F, 200.0F});
 		const glm::vec2 nearBed{40.0F, 0.0F};
-		world->getComponent<Memory>(near)->rememberWorldEntity(nearBed, bed, sleepable);
-		world->getComponent<Memory>(far)->rememberWorldEntity({60.0F, 200.0F}, bed, sleepable);
+		world->getComponent<Memory>(near)->rememberWorldEntity(ecs::playFramePoint(nearBed), bed, sleepable);
+		world->getComponent<Memory>(far)->rememberWorldEntity(ecs::playFramePoint(glm::vec2{60.0F, 200.0F}), bed, sleepable);
 		world->update(0.016F);
 		lookNow(near);
 		lookNow(far);
@@ -941,7 +941,7 @@ namespace ecs::test {
 		task.state = TaskState::Arrived;
 		const auto bedHolder = [&] {
 			const auto holder = world->getSystem<AIDecisionSystem>().claimIndex().useHolder(
-				{.kind = TargetKind::WorldKey, .key = hashWorldEntity(nearBed, bed)}, {}
+				{.kind = TargetKind::WorldKey, .key = placeKey(ecs::playFramePoint(nearBed), bed)}, {}
 			);
 			return holder.has_value() ? holder->colonist : kInvalidEntity;
 		};
@@ -983,7 +983,7 @@ namespace ecs::test {
 		needAt(ground, "energy", 80.0F);
 		needAt(bedded, "energy", 80.0F);
 		const glm::vec2 bedAt{0.0F, 100.0F};
-		world->getComponent<Memory>(bedded)->rememberWorldEntity(bedAt, bed, sleepable);
+		world->getComponent<Memory>(bedded)->rememberWorldEntity(ecs::playFramePoint(bedAt), bed, sleepable);
 		world->update(0.016F);
 		lookNow(ground);
 		lookNow(bedded);

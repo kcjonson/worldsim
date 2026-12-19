@@ -138,7 +138,7 @@ Each claim carries a target-kind tag, because the three key spaces overlap as ra
 
 | Kind | Key | Example |
 |---|---|---|
-| WorldKey | the Memory world-entity key, `hashWorldEntity(position, defNameId)` | tree, berry bush, ground pile |
+| WorldKey | the Memory world-entity key, `placeKey(point, defNameId)` | tree, berry bush, ground pile |
 | Entity | `EntityID` | storage container, crafting station, blueprint, packaged item, colonist |
 | Goal | `GoalTask::id` | craft, storage umbrella, construction umbrella |
 

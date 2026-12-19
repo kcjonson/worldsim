@@ -245,8 +245,8 @@ namespace ecs {
 				world.update(0.016F);
 				traceSight();
 			}
-			// Remembered places: the placed and ECS things he saw, and the still mover's sighting. The keys are hashes
-			// of the play frame until step 15, so they are read by what they hold, in sorted order.
+			// Remembered places: the placed and ECS things he saw, and the still mover's sighting. The keys name places
+			// absolutely, so they are read by what they hold, in sorted order.
 			{
 				const Memory&											  memory = *world.getComponent<Memory>(colonist);
 				std::vector<std::tuple<std::uint32_t, std::uint64_t, std::uint64_t>> places;

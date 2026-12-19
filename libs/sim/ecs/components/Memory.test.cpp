@@ -9,6 +9,7 @@
 // crashed the game whenever a second colonist spawned.
 
 #include "Memory.h"
+#include <ecs/EntityPosition.h>
 #include "MemoryQueries.h"
 #include "SourceReachMemo.h"
 
@@ -24,7 +25,6 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
-#include <limits>
 #include <random>
 #include <string>
 #include <utility>
@@ -48,7 +48,7 @@ TEST(MemoryComponent, LruSurvivesContainerRelocation) {
 	pool.emplace_back();
 	constexpr size_t kEntries = 64;
 	for (size_t i = 0; i < kEntries; ++i) {
-		ASSERT_TRUE(pool[0].rememberWorldEntity(posFor(i), kDefId, kMask));
+		ASSERT_TRUE(pool[0].rememberWorldEntity(ecs::playFramePoint(posFor(i)), kDefId, kMask));
 	}
 
 	// Grow the vector past capacity several times so pool[0] relocates.
@@ -59,14 +59,14 @@ TEST(MemoryComponent, LruSurvivesContainerRelocation) {
 	ecs::Memory& m = pool[0];
 	// Touch every key (the old implementation corrupted the heap here).
 	for (size_t i = 0; i < kEntries; ++i) {
-		EXPECT_FALSE(m.rememberWorldEntity(posFor(i), kDefId, kMask)) << "entry " << i << " should already be known";
+		EXPECT_FALSE(m.rememberWorldEntity(ecs::playFramePoint(posFor(i)), kDefId, kMask)) << "entry " << i << " should already be known";
 	}
 	// Forget them all, then verify the component is still fully usable.
 	for (size_t i = 0; i < kEntries; ++i) {
-		m.forgetWorldEntity(posFor(i), kDefId);
+		m.forgetWorldEntity(ecs::playFramePoint(posFor(i)), kDefId);
 	}
 	EXPECT_EQ(m.worldEntityCount(), 0U);
-	EXPECT_TRUE(m.rememberWorldEntity({999.0F, 0.0F}, kDefId, kMask));
+	EXPECT_TRUE(m.rememberWorldEntity(ecs::playFramePoint(glm::vec2{999.0F, 0.0F}), kDefId, kMask));
 }
 
 // An explicit copy must be independent of its source: mutating the copy's LRU
@@ -74,16 +74,16 @@ TEST(MemoryComponent, LruSurvivesContainerRelocation) {
 TEST(MemoryComponent, CopyIsIndependent) {
 	ecs::Memory a;
 	for (size_t i = 0; i < 16; ++i) {
-		a.rememberWorldEntity(posFor(i), kDefId, kMask);
+		a.rememberWorldEntity(ecs::playFramePoint(posFor(i)), kDefId, kMask);
 	}
 	ecs::Memory b = a;
 	for (size_t i = 0; i < 16; ++i) {
-		b.forgetWorldEntity(posFor(i), kDefId);
+		b.forgetWorldEntity(ecs::playFramePoint(posFor(i)), kDefId);
 	}
 	EXPECT_EQ(b.worldEntityCount(), 0U);
 	EXPECT_EQ(a.worldEntityCount(), 16U);
 	for (size_t i = 0; i < 16; ++i) {
-		EXPECT_FALSE(a.rememberWorldEntity(posFor(i), kDefId, kMask)); // touch still works on the source
+		EXPECT_FALSE(a.rememberWorldEntity(ecs::playFramePoint(posFor(i)), kDefId, kMask)); // touch still works on the source
 	}
 }
 
@@ -92,13 +92,13 @@ TEST(MemoryComponent, CopyIsIndependent) {
 TEST(MemoryComponent, EvictsOldestRespectingTouch) {
 	ecs::Memory m;
 	for (size_t i = 0; i < ecs::Memory::kMaxWorldEntities; ++i) {
-		ASSERT_TRUE(m.rememberWorldEntity(posFor(i), kDefId, kMask));
+		ASSERT_TRUE(m.rememberWorldEntity(ecs::playFramePoint(posFor(i)), kDefId, kMask));
 	}
 	// Touch the very first entry so it is no longer the eviction candidate.
-	EXPECT_FALSE(m.rememberWorldEntity(posFor(0), kDefId, kMask));
+	EXPECT_FALSE(m.rememberWorldEntity(ecs::playFramePoint(posFor(0)), kDefId, kMask));
 
 	// Overflow by one: evicts the second-oldest (index 1), not the touched index 0.
-	EXPECT_TRUE(m.rememberWorldEntity({-10.0F, 0.0F}, kDefId, kMask));
+	EXPECT_TRUE(m.rememberWorldEntity(ecs::playFramePoint(glm::vec2{-10.0F, 0.0F}), kDefId, kMask));
 	EXPECT_TRUE(m.knowsWorldEntity(ecs::playFramePoint(posFor(0)), kDefId));
 	EXPECT_FALSE(m.knowsWorldEntity(ecs::playFramePoint(posFor(1)), kDefId));
 	EXPECT_EQ(m.worldEntityCount(), ecs::Memory::kMaxWorldEntities);
@@ -110,19 +110,19 @@ TEST(MemoryComponent, EvictsOldestRespectingTouch) {
 TEST(MemoryComponent, SlotRecycleKeepsEvictionOrder) {
 	ecs::Memory m;
 	for (size_t i = 0; i < ecs::Memory::kMaxWorldEntities; ++i) {
-		ASSERT_TRUE(m.rememberWorldEntity(posFor(i), kDefId, kMask));
+		ASSERT_TRUE(m.rememberWorldEntity(ecs::playFramePoint(posFor(i)), kDefId, kMask));
 	}
 	// Forget a middle entry, then re-remember it: its node slot is recycled and
 	// it becomes the NEWEST entry.
-	m.forgetWorldEntity(posFor(5), kDefId);
+	m.forgetWorldEntity(ecs::playFramePoint(posFor(5)), kDefId);
 	EXPECT_EQ(m.worldEntityCount(), ecs::Memory::kMaxWorldEntities - 1);
-	EXPECT_TRUE(m.rememberWorldEntity(posFor(5), kDefId, kMask));
+	EXPECT_TRUE(m.rememberWorldEntity(ecs::playFramePoint(posFor(5)), kDefId, kMask));
 	EXPECT_EQ(m.worldEntityCount(), ecs::Memory::kMaxWorldEntities);
 
 	// Two overflows evict the two oldest untouched entries (0 then 1), not the
 	// recycled entry.
-	EXPECT_TRUE(m.rememberWorldEntity({-10.0F, 0.0F}, kDefId, kMask));
-	EXPECT_TRUE(m.rememberWorldEntity({-20.0F, 0.0F}, kDefId, kMask));
+	EXPECT_TRUE(m.rememberWorldEntity(ecs::playFramePoint(glm::vec2{-10.0F, 0.0F}), kDefId, kMask));
+	EXPECT_TRUE(m.rememberWorldEntity(ecs::playFramePoint(glm::vec2{-20.0F, 0.0F}), kDefId, kMask));
 	EXPECT_FALSE(m.knowsWorldEntity(ecs::playFramePoint(posFor(0)), kDefId));
 	EXPECT_FALSE(m.knowsWorldEntity(ecs::playFramePoint(posFor(1)), kDefId));
 	EXPECT_TRUE(m.knowsWorldEntity(ecs::playFramePoint(posFor(2)), kDefId));
@@ -135,7 +135,7 @@ TEST(MemoryComponent, SlotRecycleKeepsEvictionOrder) {
 TEST(MemoryComponent, MovedFromIsReusable) {
 	ecs::Memory a;
 	for (size_t i = 0; i < 8; ++i) {
-		a.rememberWorldEntity(posFor(i), kDefId, kMask);
+		a.rememberWorldEntity(ecs::playFramePoint(posFor(i)), kDefId, kMask);
 	}
 
 	ecs::Memory b = std::move(a);
@@ -143,11 +143,11 @@ TEST(MemoryComponent, MovedFromIsReusable) {
 
 	// Reuse the moved-from source: remember, touch, forget, all through the LRU.
 	for (size_t i = 0; i < 4; ++i) {
-		EXPECT_TRUE(a.rememberWorldEntity(posFor(100 + i), kDefId, kMask));
+		EXPECT_TRUE(a.rememberWorldEntity(ecs::playFramePoint(posFor(100 + i)), kDefId, kMask));
 	}
-	EXPECT_FALSE(a.rememberWorldEntity(posFor(100), kDefId, kMask)); // touch
+	EXPECT_FALSE(a.rememberWorldEntity(ecs::playFramePoint(posFor(100)), kDefId, kMask)); // touch
 	for (size_t i = 0; i < 4; ++i) {
-		a.forgetWorldEntity(posFor(100 + i), kDefId);
+		a.forgetWorldEntity(ecs::playFramePoint(posFor(100 + i)), kDefId);
 	}
 	EXPECT_EQ(a.worldEntityCount(), 0U);
 
@@ -155,8 +155,8 @@ TEST(MemoryComponent, MovedFromIsReusable) {
 	ecs::Memory c;
 	c = std::move(b);
 	EXPECT_EQ(c.worldEntityCount(), 8U);
-	EXPECT_TRUE(b.rememberWorldEntity(posFor(200), kDefId, kMask));
-	EXPECT_FALSE(b.rememberWorldEntity(posFor(200), kDefId, kMask)); // touch
+	EXPECT_TRUE(b.rememberWorldEntity(ecs::playFramePoint(posFor(200)), kDefId, kMask));
+	EXPECT_FALSE(b.rememberWorldEntity(ecs::playFramePoint(posFor(200)), kDefId, kMask)); // touch
 	EXPECT_EQ(b.worldEntityCount(), 1U);
 }
 
@@ -165,12 +165,12 @@ TEST(MemoryComponent, MovedFromIsReusable) {
 TEST(MemoryComponent, ClearResetsLru) {
 	ecs::Memory m;
 	for (size_t i = 0; i < 32; ++i) {
-		m.rememberWorldEntity(posFor(i), kDefId, kMask);
+		m.rememberWorldEntity(ecs::playFramePoint(posFor(i)), kDefId, kMask);
 	}
 	m.clear();
 	EXPECT_EQ(m.worldEntityCount(), 0U);
 	for (size_t i = 0; i < 32; ++i) {
-		EXPECT_TRUE(m.rememberWorldEntity(posFor(i), kDefId, kMask));
+		EXPECT_TRUE(m.rememberWorldEntity(ecs::playFramePoint(posFor(i)), kDefId, kMask));
 	}
 	EXPECT_EQ(m.worldEntityCount(), 32U);
 }
@@ -286,38 +286,38 @@ TEST(MemoryComponent, DefListsFollowRememberForgetAndEvict) {
 	constexpr uint32_t kOtherDefId = 8;
 	ecs::Memory		   m;
 	for (size_t i = 0; i < 20; ++i) {
-		m.rememberWorldEntity(posFor(i), i % 2 == 0 ? kDefId : kOtherDefId, kMask);
+		m.rememberWorldEntity(ecs::playFramePoint(posFor(i)), i % 2 == 0 ? kDefId : kOtherDefId, kMask);
 	}
 	EXPECT_EQ(m.worldEntitiesOfDef(kDefId).size(), 10U);
 	EXPECT_EQ(m.worldEntitiesOfDef(kOtherDefId).size(), 10U);
 	EXPECT_TRUE(m.worldEntitiesOfDef(99).empty());
 
 	// Forget the first, a middle, and the last of one def: each swap-removal re-slots the moved key.
-	m.forgetWorldEntity(posFor(0), kDefId);
-	m.forgetWorldEntity(posFor(10), kDefId);
-	m.forgetWorldEntity(posFor(18), kDefId);
+	m.forgetWorldEntity(ecs::playFramePoint(posFor(0)), kDefId);
+	m.forgetWorldEntity(ecs::playFramePoint(posFor(10)), kDefId);
+	m.forgetWorldEntity(ecs::playFramePoint(posFor(18)), kDefId);
 	EXPECT_EQ(m.worldEntitiesOfDef(kDefId).size(), 7U);
 	expectDefListsMatch(m);
 
 	ecs::Memory copy = m;
-	copy.forgetWorldEntity(posFor(1), kOtherDefId);
+	copy.forgetWorldEntity(ecs::playFramePoint(posFor(1)), kOtherDefId);
 	expectDefListsMatch(copy);
 	expectDefListsMatch(m);
 
 	// A def is listed under a capability while any of its things carries it.
 	constexpr uint32_t kThirdDefId = 9;
-	m.rememberWorldEntity({-1.0F, 40.0F}, kDefId, 0b110);
-	m.rememberWorldEntity({-2.0F, 40.0F}, kThirdDefId, 0b100);
+	m.rememberWorldEntity(ecs::playFramePoint(glm::vec2{-1.0F, 40.0F}), kDefId, 0b110);
+	m.rememberWorldEntity(ecs::playFramePoint(glm::vec2{-2.0F, 40.0F}), kThirdDefId, 0b100);
 	expectDefListsMatch(m);
-	m.forgetWorldEntity({-1.0F, 40.0F}, kDefId);
+	m.forgetWorldEntity(ecs::playFramePoint(glm::vec2{-1.0F, 40.0F}), kDefId);
 	expectDefListsMatch(m);
 
 	// Fill to capacity and overflow: evictions leave the lists in step.
 	for (size_t i = 100; m.worldEntityCount() < ecs::Memory::kMaxWorldEntities; ++i) {
-		m.rememberWorldEntity(posFor(i), kOtherDefId, kMask);
+		m.rememberWorldEntity(ecs::playFramePoint(posFor(i)), kOtherDefId, kMask);
 	}
-	m.rememberWorldEntity({-10.0F, 0.0F}, kDefId, kMask);
-	m.rememberWorldEntity({-20.0F, 0.0F}, kDefId, kMask);
+	m.rememberWorldEntity(ecs::playFramePoint(glm::vec2{-10.0F, 0.0F}), kDefId, kMask);
+	m.rememberWorldEntity(ecs::playFramePoint(glm::vec2{-20.0F, 0.0F}), kDefId, kMask);
 	EXPECT_EQ(m.worldEntityCount(), ecs::Memory::kMaxWorldEntities);
 	expectDefListsMatch(m);
 
@@ -328,7 +328,7 @@ TEST(MemoryComponent, DefListsFollowRememberForgetAndEvict) {
 
 // Seeded random remembers, forgets, copies, moves, and clears over a few defs and capability masks, at
 // positions of mixed sign, on cell boundaries, and far from the origin, then a fill past the cap so it
-// evicts: the whole index holds after every step. A position that is not a number is refused.
+// evicts: the whole index holds after every step.
 TEST(MemoryComponent, IndexHoldsUnderRandomRememberForgetEvictCopyAndMove) {
 	const std::array<glm::vec2, 8> boundaries = {
 		{{-16.0F, 0.0F},
@@ -357,11 +357,11 @@ TEST(MemoryComponent, IndexHoldsUnderRandomRememberForgetEvictCopyAndMove) {
 			const glm::vec2 position = randomPosition();
 			const uint32_t	def = 1 + generator() % 4;
 			const auto		mask = static_cast<uint16_t>(1 + generator() % 1023);
-			memory.rememberWorldEntity(position, def, mask);
+			memory.rememberWorldEntity(ecs::playFramePoint(position), def, mask);
 			remembered.emplace_back(position, def);
 		} else if (operation < 88 && !remembered.empty()) {
 			const auto& [position, def] = remembered[generator() % remembered.size()];
-			memory.forgetWorldEntity(position, def);
+			memory.forgetWorldEntity(ecs::playFramePoint(position), def);
 		} else if (operation < 93) {
 			const ecs::Memory copy = memory;
 			memory = copy;
@@ -375,23 +375,17 @@ TEST(MemoryComponent, IndexHoldsUnderRandomRememberForgetEvictCopyAndMove) {
 		ASSERT_EQ(indexViolation(memory), "") << "step " << step;
 	}
 	for (std::size_t i = 0; memory.worldEntityCount() < ecs::Memory::kMaxWorldEntities; ++i) {
-		memory.rememberWorldEntity(posFor(i), 1 + static_cast<uint32_t>(i % 4), static_cast<uint16_t>(1 + i % 1023));
+		memory.rememberWorldEntity(ecs::playFramePoint(posFor(i)), 1 + static_cast<uint32_t>(i % 4), static_cast<uint16_t>(1 + i % 1023));
 	}
 	ASSERT_EQ(indexViolation(memory), "");
 	for (int overflow = 0; overflow < 20; ++overflow) {
 		const glm::vec2 position = randomPosition();
 		const uint32_t	def = 1 + generator() % 4;
 		const auto		mask = static_cast<uint16_t>(1 + generator() % 1023);
-		memory.rememberWorldEntity(position, def, mask);
+		memory.rememberWorldEntity(ecs::playFramePoint(position), def, mask);
 		ASSERT_EQ(memory.worldEntityCount(), ecs::Memory::kMaxWorldEntities);
 		ASSERT_EQ(indexViolation(memory), "") << "overflow " << overflow;
 	}
-
-	const std::size_t before = memory.worldEntityCount();
-	EXPECT_FALSE(memory.rememberWorldEntity({std::numeric_limits<float>::quiet_NaN(), 1.0F}, 1, 1));
-	EXPECT_FALSE(memory.rememberWorldEntity({1.0F, std::numeric_limits<float>::infinity()}, 1, 1));
-	EXPECT_FALSE(memory.rememberWorldEntity({-1.0e9F, 1.0F}, 1, 1)) << "past the key's integers";
-	EXPECT_EQ(memory.worldEntityCount(), before);
 }
 
 namespace {
@@ -434,7 +428,7 @@ TEST(MemoryQueries, TheConfiguredWindowDecidesWhoIsRecent) {
 	const ecs::EntityID seen = ecs::makeEntityID(1, 1);
 	const double		now = 10000.0;
 	ecs::Memory			memory;
-	memory.rememberDynamicEntity(seen, kColonistKind, {1.0F, 2.0F}, now - (20.0 * ecs::kSimulationSecondsPerGameMinute));
+	memory.rememberDynamicEntity(seen, kColonistKind, ecs::playFramePoint(glm::vec2{1.0F, 2.0F}), now - (20.0 * ecs::kSimulationSecondsPerGameMinute));
 
 	EXPECT_EQ(moversSeenWithin(memory, kColonistKind, now, configuredWindow("30")), std::vector<ecs::EntityID>{seen});
 	EXPECT_TRUE(moversSeenWithin(memory, kColonistKind, now, configuredWindow("10")).empty());
@@ -447,8 +441,8 @@ TEST(MemoryQueries, TheWindowIncludesItsOwnEdge) {
 	const ecs::EntityID atEdge = ecs::makeEntityID(1, 1);
 	const ecs::EntityID pastEdge = ecs::makeEntityID(2, 1);
 	ecs::Memory			memory;
-	memory.rememberDynamicEntity(atEdge, kColonistKind, {0.0F, 0.0F}, now - (window * ecs::kSimulationSecondsPerGameMinute));
-	memory.rememberDynamicEntity(pastEdge, kColonistKind, {0.0F, 0.0F}, std::nextafter(now - (window * ecs::kSimulationSecondsPerGameMinute), 0.0));
+	memory.rememberDynamicEntity(atEdge, kColonistKind, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), now - (window * ecs::kSimulationSecondsPerGameMinute));
+	memory.rememberDynamicEntity(pastEdge, kColonistKind, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), std::nextafter(now - (window * ecs::kSimulationSecondsPerGameMinute), 0.0));
 
 	EXPECT_EQ(moversSeenWithin(memory, kColonistKind, now, window), std::vector<ecs::EntityID>{atEdge});
 }
@@ -457,7 +451,7 @@ TEST(MemoryQueries, TheWindowIncludesItsOwnEdge) {
 TEST(MemoryQueries, TheVisitorEndsTheQuery) {
 	ecs::Memory memory;
 	for (uint32_t index = 1; index <= 5; ++index) {
-		memory.rememberDynamicEntity(ecs::makeEntityID(index, 1), kColonistKind, {0.0F, 0.0F}, 100.0);
+		memory.rememberDynamicEntity(ecs::makeEntityID(index, 1), kColonistKind, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 100.0);
 	}
 	int visits = 0;
 	memory.forEachDynamicEntitySeenWithin(kColonistKind, 100.0, 1.0, [&](const ecs::KnownDynamicEntity&) { return ++visits < 2; });
@@ -477,9 +471,9 @@ TEST(MemoryQueries, MoversSeenWithinTheShippedWindow) {
 	const ecs::EntityID otherKind = ecs::makeEntityID(3, 1);
 	const double		now = 10000.0;
 	ecs::Memory			memory;
-	memory.rememberDynamicEntity(fresh, kColonistKind, {1.0F, 2.0F}, now - (window * ecs::kSimulationSecondsPerGameMinute * 0.5));
-	memory.rememberDynamicEntity(stale, kColonistKind, {3.0F, 4.0F}, now - (window * ecs::kSimulationSecondsPerGameMinute) - 1.0);
-	memory.rememberDynamicEntity(otherKind, kOtherKind, {5.0F, 6.0F}, now);
+	memory.rememberDynamicEntity(fresh, kColonistKind, ecs::playFramePoint(glm::vec2{1.0F, 2.0F}), now - (window * ecs::kSimulationSecondsPerGameMinute * 0.5));
+	memory.rememberDynamicEntity(stale, kColonistKind, ecs::playFramePoint(glm::vec2{3.0F, 4.0F}), now - (window * ecs::kSimulationSecondsPerGameMinute) - 1.0);
+	memory.rememberDynamicEntity(otherKind, kOtherKind, ecs::playFramePoint(glm::vec2{5.0F, 6.0F}), now);
 
 	EXPECT_EQ(moversSeenWithin(memory, kColonistKind, now, window), std::vector<ecs::EntityID>{fresh});
 	EXPECT_EQ(moversSeenWithin(memory, kOtherKind, now, window), std::vector<ecs::EntityID>{otherKind});
@@ -491,13 +485,13 @@ TEST(MemoryQueries, MoversSeenWithinTheShippedWindow) {
 TEST(MemoryComponent, MoverMemoryForgetsTheLongestUnseen) {
 	ecs::Memory memory;
 	for (uint32_t index = 1; index <= ecs::Memory::kMaxDynamicEntities; ++index) {
-		memory.rememberDynamicEntity(ecs::makeEntityID(index, 1), kColonistKind, {0.0F, 0.0F}, static_cast<double>(index));
+		memory.rememberDynamicEntity(ecs::makeEntityID(index, 1), kColonistKind, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), static_cast<double>(index));
 	}
-	memory.rememberDynamicEntity(ecs::makeEntityID(1, 1), kColonistKind, {9.0F, 9.0F}, 10000.0);
+	memory.rememberDynamicEntity(ecs::makeEntityID(1, 1), kColonistKind, ecs::playFramePoint(glm::vec2{9.0F, 9.0F}), 10000.0);
 	EXPECT_EQ(memory.knownDynamicEntities.size(), ecs::Memory::kMaxDynamicEntities);
 
 	const ecs::EntityID newcomer = ecs::makeEntityID(100000, 1);
-	memory.rememberDynamicEntity(newcomer, kColonistKind, {0.0F, 0.0F}, 10001.0);
+	memory.rememberDynamicEntity(newcomer, kColonistKind, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 10001.0);
 	EXPECT_EQ(memory.knownDynamicEntities.size(), ecs::Memory::kMaxDynamicEntities);
 	EXPECT_TRUE(memory.knowsDynamicEntity(newcomer));
 	EXPECT_TRUE(memory.knowsDynamicEntity(ecs::makeEntityID(1, 1))) << "seen again, so not the longest unseen";
