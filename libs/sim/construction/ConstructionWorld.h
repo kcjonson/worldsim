@@ -173,8 +173,8 @@ namespace construction {
 	struct Vertex {
 		VertexId			   id = kInvalidVertex;
 		world::WorldPoint	   point;
-		// The point's play-frame millimetres, the old form the visibility system reads until it adopts points
-		// (world-coordinates.md 13.1, step 14). Nothing else reads it.
+		// The point's sheet millimetres (WorldPoint::millimeters), which only tests outside construction still read;
+		// nothing in the game does.
 		geometry::Vec2i64	   pos;
 		std::vector<SegmentId> segments; // incident segment ids, insertion order
 	};

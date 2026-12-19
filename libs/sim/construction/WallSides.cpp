@@ -148,26 +148,50 @@ namespace construction {
 
 	} // namespace
 
+	namespace {
+
+		// The band of `segment`, its ends where `place` puts its vertices.
+		template <typename Place>
+		std::optional<WallBand> bandOf(const ConstructionWorld& world, const WallSegment& segment, Place&& place) {
+			const Vertex* first = world.getVertex(segment.v0);
+			const Vertex* second = world.getVertex(segment.v1);
+			const float	  halfThickness = halfThicknessMeters(segment);
+			if (first == nullptr || second == nullptr || halfThickness <= 0.0F) {
+				return std::nullopt;
+			}
+			const auto freeAt = [&](const Vertex& vertex) {
+				return std::none_of(vertex.segments.begin(), vertex.segments.end(), [&](SegmentId other) {
+					const WallSegment* wall = world.getSegment(other);
+					return other != segment.id && wall != nullptr && isBuilt(*wall);
+				});
+			};
+			return WallBand{
+				.start				 = place(*first),
+				.end				 = place(*second),
+				.halfThicknessMeters = halfThickness,
+				.freeStart			 = freeAt(*first),
+				.freeEnd			 = freeAt(*second),
+			};
+		}
+
+	} // namespace
+
 	std::optional<WallBand> wallBand(const ConstructionWorld& world, const WallSegment& segment) {
-		const Vertex* first = world.getVertex(segment.v0);
-		const Vertex* second = world.getVertex(segment.v1);
-		const float	  halfThickness = halfThicknessMeters(segment);
-		if (first == nullptr || second == nullptr || halfThickness <= 0.0F) {
+		return bandOf(world, segment, [](const Vertex& vertex) { return ecs::playFrameMeters(vertex.point); });
+	}
+
+	std::optional<WallBand> wallBand(const ConstructionWorld& world, const world::Frame& frame, const WallSegment& segment) {
+		const std::optional<WallInFrame> inReach = inFrame(frame, world, segment);
+		if (!inReach) {
 			return std::nullopt;
 		}
-		const auto freeAt = [&](const Vertex& vertex) {
-			return std::none_of(vertex.segments.begin(), vertex.segments.end(), [&](SegmentId other) {
-				const WallSegment* wall = world.getSegment(other);
-				return other != segment.id && wall != nullptr && isBuilt(*wall);
-			});
+		const auto meters = [](const geometry::Vec2i64& millimeters) {
+			const auto perMeter = static_cast<double>(geometry::kMillimetersPerMeter);
+			return glm::vec2{
+				static_cast<float>(static_cast<double>(millimeters.x) / perMeter), static_cast<float>(static_cast<double>(millimeters.y) / perMeter)
+			};
 		};
-		return WallBand{
-			.start				 = ecs::playFrameMeters(first->point),
-			.end				 = ecs::playFrameMeters(second->point),
-			.halfThicknessMeters = halfThickness,
-			.freeStart			 = freeAt(*first),
-			.freeEnd			 = freeAt(*second),
-		};
+		return bandOf(world, segment, [&](const Vertex& vertex) { return meters(vertex.id == segment.v0 ? inReach->start : inReach->end); });
 	}
 
 	WallClosure::WallClosure(const ConstructionWorld& world, SegmentId segmentId) {

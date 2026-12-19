@@ -44,9 +44,9 @@ namespace nav {
 
 		struct Place {
 			world::ChunkCoordinate chunk;
-			// Whether the chunk's play-frame metres are exact floats there, where placement's veto, which reads them
-			// until step 13, is held to the rings too.
-			bool playFrameExact = false;
+			// Whether float metres from the landing are exact there, where placement's veto, which still reads them,
+			// is held to the rings too.
+			bool landingMetersExact = false;
 		};
 
 		struct Tally {
@@ -56,14 +56,17 @@ namespace nav {
 
 		void expectReadersAgree(const Place& place, const std::string& label, Tally& tally) {
 			const world::ChunkCoordinate chunk = place.chunk;
-			const Vec2i64				 corner = world::playFrameCornerMillimeters(chunk);
+			// The chunk's corner in its sheet's millimetres.
+			const Vec2i64 corner = world::test::origin(chunk).millimeters();
 			// The chunk manager holds the chunk, and the synthetic sampler lays its pond, in heldChunkOf's numbering, which
-			// west of the seam counts down from -1 where the grid's chunk wraps.
-			const world::ChunkCoordinate		held = world::heldChunkOf(world::WorldPoint(chunk, glm::dvec2(kPondEastM, kPondNorthM)));
-			const Vec2i64						heldCorner = world::playFrameCornerMillimeters(held);
+			// west of the seam counts down from -1 where the grid's chunk wraps: the sheet's millimetres taken the short
+			// way round from its zero, nav's.
+			const world::WorldPoint				centre = world::WorldPoint(chunk, glm::dvec2(kPondEastM, kPondNorthM));
+			const world::ChunkCoordinate		held = world::heldChunkOf(centre);
+			const Vec2i64						heldCentre = sheetMillimeters(centre);
 			const worldgen::PondNetwork2D::Pond pond{
-				.cx = static_cast<double>(heldCorner.x) / 1000.0 + kPondEastM,
-				.cy = static_cast<double>(heldCorner.y) / 1000.0 + kPondNorthM,
+				.cx = static_cast<double>(heldCentre.x) / 1000.0,
+				.cy = static_cast<double>(heldCentre.y) / 1000.0,
 				.radius = 15.0F,
 				.phaseA = 0.0F,
 				.phaseB = 0.0F,
@@ -71,7 +74,7 @@ namespace nav {
 			};
 			world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{.pond = pond}));
 			chunks.setLoadRadius(0);
-			chunks.update(world::WorldPoint(chunk, glm::dvec2(kPondEastM, kPondNorthM)));
+			chunks.update(centre);
 			chunks.finishPendingGeneration();
 			const world::Chunk* generated = chunks.getChunk(held);
 			EXPECT_NE(generated, nullptr) << label;
@@ -100,7 +103,7 @@ namespace nav {
 					ASSERT_EQ(speeds.speedModifierAt(point) == kWading, inside) << label << " pace at " << east << ", " << north;
 					ASSERT_EQ(generated->isInsideWater(point), inside) << label << " at " << east << ", " << north;
 					ASSERT_EQ(generated->distanceToWaterMm(point, kSearchMm), distance) << label << " at " << east << ", " << north;
-					if (place.playFrameExact) {
+					if (place.landingMetersExact) {
 						const glm::vec2 playMeters{
 							static_cast<float>(static_cast<double>(corner.x) / 1000.0 + east),
 							static_cast<float>(static_cast<double>(corner.y) / 1000.0 + north)

@@ -48,20 +48,6 @@ namespace construction {
 			return assets::turnQuantaFromDegrees(degrees);
 		}
 
-		// A wall's band with its centreline read in `frame`; nothing where the frame does not reach it.
-		std::optional<WallBand> bandInFrame(const ConstructionWorld& world, const world::Frame& frame, const WallSegment& wall) {
-			const std::optional<WallInFrame> inReach = inFrame(frame, world, wall);
-			if (!inReach) {
-				return std::nullopt;
-			}
-			std::optional<WallBand> band = wallBand(world, wall);
-			if (band.has_value()) {
-				band->start = metersFloatOf(inReach->start);
-				band->end = metersFloatOf(inReach->end);
-			}
-			return band;
-		}
-
 	} // namespace
 
 	std::optional<uint32_t>
@@ -75,7 +61,7 @@ namespace construction {
 			best = edge->distanceMeters;
 		}
 		for (const WallSegment& wall : world.segments()) {
-			const std::optional<WallBand> band = bandInFrame(world, frame, wall);
+			const std::optional<WallBand> band = wallBand(world, frame, wall);
 			if (!band.has_value()) {
 				continue;
 			}
@@ -162,7 +148,7 @@ namespace construction {
 	std::vector<FlushFace> wallFaces(const ConstructionWorld& world, const world::Frame& frame, ::cedar::Vec2 point, float rangeMeters) {
 		std::vector<FlushFace> faces;
 		for (const WallSegment& wall : world.segments()) {
-			const std::optional<WallBand> band = bandInFrame(world, frame, wall);
+			const std::optional<WallBand> band = wallBand(world, frame, wall);
 			if (!band.has_value()) {
 				continue;
 			}

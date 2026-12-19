@@ -12,7 +12,6 @@
 
 #include <assets/ConstructionRegistry.h>
 #include <core/Vec2i64.h>
-#include <ecs/EntityPosition.h>
 #include <offset/WallOffset.h>
 #include <predicates/Predicates.h>
 
@@ -830,7 +829,7 @@ TEST(SnapEngine, WallEndNearAFoundationCornerLandsFlushSoTheRoomCloses) {
 	const SnapResult closing = SnapEngine(snapping, built.world, snap_test::landingFrame()).snapWall({lastCorner}, {farCorner.x - 0.1F, farCorner.y}, everyAid);
 	EXPECT_EQ(closing.kind, SnapKind::WallEndpoint);
 	const assets::ConstraintConfig constraints;
-	const ConstructionValidator	   validator(constraints, built.world, construction::test::playFrame());
+	const ConstructionValidator	   validator(constraints, built.world, construction::test::landingFrame());
 	EXPECT_TRUE(validator.validateWallPoint(snap_test::stored(std::vector<Vec2>{lastCorner}), snap_test::stored(closing.point), presetOfHalfThickness(kHalfThicknessMm), host).ok());
 }
 
@@ -851,7 +850,7 @@ TEST(SnapEngine, WallEndInAnEdgeBandGoesToTheInsetLine) {
 		const SnapEngine			   engine(snapping, built.world, snap_test::landingFrame());
 		const SnapInput				   aids = wallAids(kAngleAndRounding, kHalfThicknessMm);
 		const assets::ConstraintConfig constraints;
-		const ConstructionValidator	   validator(constraints, built.world, construction::test::playFrame());
+		const ConstructionValidator	   validator(constraints, built.world, construction::test::landingFrame());
 
 		// 4.4 m from (0.102, 0.102) ends 0.100 m from the right edge, where flush is 0.102.
 		const SnapResult shortOfFlush = engine.snapWall({start}, {4.49F, 0.15F}, aids);
@@ -884,7 +883,7 @@ TEST(SnapEngine, WallEndInAnEdgeBandGoesToTheInsetLine) {
 		const Vec2			   corner = insetCornerAt(ring, 6.0, 0.0, kHeavyHalfThicknessMm);
 		const SnapEngine	   engine(snapping, built.world, snap_test::landingFrame());
 		const assets::ConstraintConfig constraints;
-		const ConstructionValidator	   validator(constraints, built.world, construction::test::playFrame());
+		const ConstructionValidator	   validator(constraints, built.world, construction::test::landingFrame());
 		const SnapInput				   aids = wallAids(kAngleAndRounding, kHeavyHalfThicknessMm);
 
 		// A rounded 5.3 m lands 0.010 m short of the hypotenuse's inset line.
@@ -945,7 +944,7 @@ TEST(SnapEngine, WallEndInTwoBandsTakesTheOtherLineOrTheInsetCorner) {
 		const Vec2		 start = geometry::dequantize(outerFaceFlushCorner(ring, 0, kHalfThicknessMm));
 		const Vec2		 target = geometry::dequantize(outerFaceFlushCorner(ring, 3, kHalfThicknessMm));
 		const SnapEngine engine(assets::snappingAtScale(defaults(), 160.0F), built.world, snap_test::landingFrame());
-		const ConstructionValidator validator(constraints, built.world, construction::test::playFrame());
+		const ConstructionValidator validator(constraints, built.world, construction::test::landingFrame());
 		int							crossings = 0;
 		for (int column = -15; column <= 15; ++column) {
 			for (int row = -15; row <= 15; ++row) {
@@ -1007,7 +1006,7 @@ TEST(SnapEngine, WallEndNoBandMoveFitsStillGoesOntoTheInsetLine) {
 		EXPECT_EQ(result.kind, SnapKind::Edge);
 		EXPECT_NEAR(result.point.y, 0.102F, 0.0005F);
 		EXPECT_EQ(
-			ConstructionValidator(constraints, built.world, construction::test::playFrame()).validateWallPoint(snap_test::stored(std::vector<Vec2>{start}), snap_test::stored(result.point), standard, host).code,
+			ConstructionValidator(constraints, built.world, construction::test::landingFrame()).validateWallPoint(snap_test::stored(std::vector<Vec2>{start}), snap_test::stored(result.point), standard, host).code,
 			ValidationCode::SegmentTooShort
 		);
 	}
@@ -1024,7 +1023,7 @@ TEST(SnapEngine, WallEndNoBandMoveFitsStillGoesOntoTheInsetLine) {
 		EXPECT_EQ(result.kind, SnapKind::Edge);
 		EXPECT_EQ(result.lengthSnap, LengthSnapKind::None);
 		EXPECT_LT(dist(result.point, {pointer.x, 0.102F}), 0.001F);
-		EXPECT_TRUE(ConstructionValidator(constraints, built.world, construction::test::playFrame()).validateWallPoint(snap_test::stored(std::vector<Vec2>{start}), snap_test::stored(result.point), standard, host).ok());
+		EXPECT_TRUE(ConstructionValidator(constraints, built.world, construction::test::landingFrame()).validateWallPoint(snap_test::stored(std::vector<Vec2>{start}), snap_test::stored(result.point), standard, host).ok());
 	}
 	{
 		// A foundation 0.8 degrees off the axes: the 0 degree angle step from its inset corner drifts into the
@@ -1038,7 +1037,7 @@ TEST(SnapEngine, WallEndNoBandMoveFitsStillGoesOntoTheInsetLine) {
 			SnapEngine(snapping, built.world, snap_test::landingFrame()).snapWall({start}, pointer, wallAids(DrawingAids{.angleSteps = true}, kHalfThicknessMm));
 		EXPECT_EQ(result.kind, SnapKind::Edge);
 		EXPECT_GT(result.point.x, start.x + 2.9F);
-		EXPECT_TRUE(ConstructionValidator(constraints, built.world, construction::test::playFrame()).validateWallPoint(snap_test::stored(std::vector<Vec2>{start}), snap_test::stored(result.point), standard, host).ok());
+		EXPECT_TRUE(ConstructionValidator(constraints, built.world, construction::test::landingFrame()).validateWallPoint(snap_test::stored(std::vector<Vec2>{start}), snap_test::stored(result.point), standard, host).ok());
 	}
 	{
 		// A raw line along the bottom edge 0.08 m from it, past its edge catch: the end goes onto the inset line,
@@ -1050,7 +1049,7 @@ TEST(SnapEngine, WallEndNoBandMoveFitsStillGoesOntoTheInsetLine) {
 		EXPECT_NEAR(result.point.x, 4.0F, 0.0005F);
 		EXPECT_NEAR(result.point.y, 0.102F, 0.0005F);
 		EXPECT_EQ(
-			ConstructionValidator(constraints, built.world, construction::test::playFrame()).validateWallPoint(snap_test::stored({{1.0F, 0.08F}}), snap_test::stored(result.point), standard, host).code,
+			ConstructionValidator(constraints, built.world, construction::test::landingFrame()).validateWallPoint(snap_test::stored({{1.0F, 0.08F}}), snap_test::stored(result.point), standard, host).code,
 			ValidationCode::NotContainedInHostFoundation
 		);
 	}
@@ -1256,7 +1255,7 @@ TEST(SnapEngine, TheMoveOntoTheInsetRingNeverUnfitsAWallPastAnLsInnerCorner) {
 	const SnapEngine			   engine(catchesOutOfTheWay(), built.world, snap_test::landingFrame());
 	const SnapInput				   helpersOff = wallAids(DrawingAids{}, kHalfThicknessMm);
 	const assets::ConstraintConfig constraints;
-	const ConstructionValidator	   validator(constraints, built.world, construction::test::playFrame());
+	const ConstructionValidator	   validator(constraints, built.world, construction::test::landingFrame());
 
 	const Vec2		 previous{2.6F, 5.2F};
 	const Vec2		 pointer{3.3F, 0.05F};
@@ -1454,7 +1453,7 @@ TEST(SnapEngine, TheSettleAfterTheInsetRingMoveKeepsTheArrivingWallFitting) {
 		const SnapResult	 result =
 			SnapEngine(snapping, built.world, snap_test::landingFrame()).snapWall({tried.previous}, tried.pointer, wallAids(DrawingAids{}, kHalfThicknessMm));
 		EXPECT_EQ(geometry::quantize(result.point), tried.lands) << result.point.x << ", " << result.point.y;
-		EXPECT_TRUE(ConstructionValidator(constraints, built.world, construction::test::playFrame())
+		EXPECT_TRUE(ConstructionValidator(constraints, built.world, construction::test::landingFrame())
 						.validateWallPoint(snap_test::stored(std::vector<Vec2>{tried.previous}), snap_test::stored(result.point), presetOfHalfThickness(kHalfThicknessMm), host)
 						.ok());
 	}
@@ -1543,7 +1542,7 @@ TEST(SnapEngine, AnEndIsNotSlidBackFartherThanTheBandMovesReach) {
 		SnapEngine(catchesOutOfTheWay(), built.world, snap_test::landingFrame()).snapWall({previous}, pointer, wallAids(DrawingAids{}, kHeavyHalfThicknessMm));
 	EXPECT_EQ(result.kind, SnapKind::None);
 	EXPECT_EQ(geometry::quantize(result.point), geometry::quantize(pointer));
-	EXPECT_TRUE(ConstructionValidator(assets::ConstraintConfig{}, built.world, construction::test::playFrame())
+	EXPECT_TRUE(ConstructionValidator(assets::ConstraintConfig{}, built.world, construction::test::landingFrame())
 					.validateWallPoint(snap_test::stored(std::vector<Vec2>{previous}), snap_test::stored(result.point), presetOfHalfThickness(kHeavyHalfThicknessMm), host)
 					.ok());
 }
@@ -1585,7 +1584,7 @@ class WallRoomDrawing : public ::testing::Test {
 	// The frame the tool draws in: the landing's, unless a test moves it to its room as the tool would.
 	world::Frame frame = snap_test::landingFrame();
 
-	// Tool metres in `frame` as the play-frame millimetres the stored graph is read in here, and back.
+	// Tool metres in `frame` as the millimetres from the landing the stored graph is read in here, and back.
 	[[nodiscard]] geometry::Vec2i64 stored(Vec2 meters) const { return construction::test::millimeters(frame.point(nearestMillimeter(meters))); }
 	[[nodiscard]] geometry::Ring	stored(const std::vector<Vec2>& meters) const {
 		geometry::Ring ring;
@@ -1594,7 +1593,7 @@ class WallRoomDrawing : public ::testing::Test {
 		}
 		return ring;
 	}
-	// Where a click places `snap`, in play-frame millimetres.
+	// Where a click places `snap`, in millimetres from the landing.
 	[[nodiscard]] geometry::Vec2i64 placed(const SnapResult& snap) const {
 		return construction::test::millimeters(frame.point(committedPoint(snap)));
 	}
@@ -1686,7 +1685,7 @@ class WallRoomDrawing : public ::testing::Test {
 		for (geometry::Vec2i64& vertex : outline) {
 			vertex = vertex + shift;
 		}
-		frame = world::Frame::at(ecs::playFramePoint(outline.front() + frameShift));
+		frame = world::Frame::at(construction::test::at(outline.front() + frameShift));
 		return outline;
 	}
 
@@ -2414,7 +2413,7 @@ TEST_F(WallRoomDrawing, APartitionAcrossARotatedRoomMakesTwoRoomsAndLeavesItsOpe
 			const SegmentId wall = wallAlong(middleOf(edge));
 			ASSERT_NE(wall, kInvalidSegment) << name;
 			const OpeningId id = built.world.addOpening(wall, t, type, "Wood", "Regular");
-			ASSERT_TRUE(ConstructionValidator(ConstructionRegistry::Get().constraints(), built.world, construction::test::playFrame()).validateOpening(wall, t, type, "Wood", "Regular", id).ok())
+			ASSERT_TRUE(ConstructionValidator(ConstructionRegistry::Get().constraints(), built.world, construction::test::landingFrame()).validateOpening(wall, t, type, "Wood", "Regular", id).ok())
 				<< name << ": " << type;
 			openings.push_back({id, where(built.world, id)});
 		}
@@ -2430,7 +2429,7 @@ TEST_F(WallRoomDrawing, APartitionAcrossARotatedRoomMakesTwoRoomsAndLeavesItsOpe
 		EXPECT_FALSE(notJoinedAt(built.world, stored(end.point), 3)) << name;
 		EXPECT_TRUE(wall_host_test::wallsInsideHostsAndOpeningsOnWalls(built.world)) << name;
 
-		const ConstructionValidator validator(ConstructionRegistry::Get().constraints(), built.world, construction::test::playFrame());
+		const ConstructionValidator validator(ConstructionRegistry::Get().constraints(), built.world, construction::test::landingFrame());
 		for (const Placed& placed : openings) {
 			const Opening* opening = built.world.getOpening(placed.id);
 			ASSERT_NE(opening, nullptr) << name;
@@ -2590,7 +2589,7 @@ TEST_F(WallRoomDrawing, WallsJoinedAlongAWallStayOnTheLineItWasDrawnAs) {
 					 const double y = static_cast<double>(farStart.y) + farY / farLength * (farLength / 2.0 + alongMm) + farX / farLength * inwardMm;
 					 return geometry::Vec2i64{std::llround(x), std::llround(y)};
 				};
-				const FoundationModifyResult cut = ConstructionValidator(ConstructionRegistry::Get().constraints(), built.world, construction::test::playFrame())
+				const FoundationModifyResult cut = ConstructionValidator(ConstructionRegistry::Get().constraints(), built.world, construction::test::landingFrame())
 													   .validateModify(
 														   host,
 														   {onFarEdge(-1500.0, 0.0), onFarEdge(-1500.0, 1500.0), onFarEdge(1500.0, 1500.0), onFarEdge(1500.0, 0.0)},
@@ -2748,7 +2747,7 @@ class OpeningSnapAtCorners : public ::testing::Test {
 		const double half = 0.45;
 		const auto [trimV0, trimV1] = drawnTrims(world, segment);
 		SnapEngine			  engine(cfg.snapping(), world, snap_test::landingFrame());
-		ConstructionValidator validator(cfg.constraints(), world, construction::test::playFrame());
+		ConstructionValidator validator(cfg.constraints(), world, construction::test::landingFrame());
 
 		for (float along = 0.05F; along < length - 0.04F; along += 0.05F) {
 			const OpeningSnap snap = engine.snapOpening({x0 + along, y - 0.1F}, 0.9F);
