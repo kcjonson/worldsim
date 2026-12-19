@@ -55,6 +55,8 @@
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/SyntheticWorldSampler.h>
 #include <world/chunk/ChunkSampleResult.h>
+#include <world/coordinates/WorldGrid.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 #include <world/BiomeWeights.h>
 #include <worldgen/sampling/RiverNetwork2D.h>
 #include <worldgen/sampling/PondNetwork2D.h>
@@ -3749,6 +3751,67 @@ TEST_F(NavigationSystemTest, RecoverySnapClearsWallCollisionBand) {
 	EXPECT_TRUE(meshClear(sys, *clearSnap));
 	EXPECT_GE(std::abs(clearSnap->y), kClearance) << "band-aware snap landed inside the wall collision band";
 	EXPECT_LT(std::abs(nearWall.y), kClearance) << "test setup: the input point should start inside the band";
+}
+
+// On the small wrapping sheet the mesh takes the sheet's period. A built wall astride the seam meridian, and one
+// astride the half-width line, read the same from either side: the disc and snap queries see its band (the band
+// prefilter reads its ends as the copies nearest the asked point), and a footprint astride the line is one piece.
+TEST_F(NavigationSystemTest, BuiltWallAstrideTheSeamOnASheetThatWraps) {
+	const world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
+	const std::int64_t			  period = nav::sheetPeriodMillimeters(world::Sheet::Main);
+	ASSERT_GT(period, 0);
+	for (const std::int32_t column : {0, world::test::kSmallSheetColumns / 2}) {
+		SCOPED_TRACE(column == 0 ? "astride the seam meridian" : "astride the half-width line");
+		const world::test::TestPoints at{world::test::origin({world::Sheet::Main, column, 0})};
+		// The mover just west of the line, so the chunks nav walks and the chunk manager loads are numbered alike.
+		const world::WorldPoint		  standing = at(-5.0, 0.0);
+		const world::ChunkCoordinate  held = world::heldChunkOf(standing);
+
+		world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(kWorldSeed, world::SyntheticMap{}));
+		chunks.setLoadRadius(1);
+		chunks.setUnloadRadius(2);
+		chunks.update(standing);
+		chunks.finishPendingGeneration();
+		PlacementExecutor					executor(AssetRegistry::Get());
+		std::unordered_set<ChunkCoordinate> processed;
+		placeNothingElsewhere(executor, &processed, {world::Sheet::Main, held.column() - 2, held.row() - 2}, {world::Sheet::Main, held.column() + 2, held.row() + 2});
+
+		ConstructionWorld			cw;
+		const SegmentCommitResult	wall = cw.commitSegment(at(-2.0, 0.0), at(2.0, 0.0), "Wood", "Standard", kInvalidFoundation, cw.version());
+		ASSERT_TRUE(wall.ok());
+		for (const SegmentId id : wall.createdSegments) {
+			cw.setSegmentState(id, FoundationState::Built);
+		}
+
+		World world;
+		world.registerSystem<TimeSystem>(testPlanetClock());
+		NavigationSystem& sys = world.registerSystem<NavigationSystem>();
+		ASSERT_EQ(sys.navMesh().period(), period);
+		sys.setChunkManager(&chunks);
+		sys.setPlacementData(&executor, &processed);
+		sys.setConstructionWorld(&cw);
+		const EntityID mover = world.createEntity();
+		ecs::setPosition(world, mover, standing);
+		world.addComponent<AgentRadius>(mover, AgentRadius{});
+		Memory memory;
+		memory.sightRadius = 30.0F;
+		world.addComponent<Memory>(mover, std::move(memory));
+		settle(sys);
+		ASSERT_TRUE(sys.hasMesh()) << "navmesh never built";
+
+		constexpr float kClearance = 0.10F + kAgentRadius;
+		for (const double x : {-1.0, 1.0}) {
+			EXPECT_TRUE(sys.isValidPosition(at(x, -3.0))) << x;
+			EXPECT_FALSE(sys.discFitsAt(at(x, 0.15), kAgentRadius)) << "inside the band at " << x;
+			EXPECT_TRUE(sys.discFitsAt(at(x, 1.5), kAgentRadius)) << "clear of the band at " << x;
+			const std::optional<world::WorldPoint> snapped = sys.nearestPathablePoint(at(x, 0.15), kAgentRadius);
+			ASSERT_TRUE(snapped.has_value()) << x;
+			EXPECT_GE(std::abs(world::offset(at(0.0, 0.0), *snapped).y), kClearance) << "the snap clears the band at " << x;
+			EXPECT_LT(std::abs(world::offset(at(x, 0.15), *snapped).x), 0.05F) << "straight out from the band at " << x;
+		}
+		const std::vector<world::WorldPoint> footprint{at(-1.0, -6.0), at(1.0, -6.0), at(1.0, -4.0), at(-1.0, -4.0)};
+		EXPECT_TRUE(sys.isAreaBuildableNow(footprint)) << "a footprint astride the line";
+	}
 }
 
 // A target inside a built wall (a door not yet built in a sealed room's wall, a thick wall's centreline)
