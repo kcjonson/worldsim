@@ -50,6 +50,9 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include <ecs/LandingPoints.test.h>
+
+using ecs::test::kLanding;
 
 namespace {
 
@@ -166,12 +169,12 @@ namespace {
 
 		std::unordered_map<world::ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 		for (const Placed& thing : placed) {
-			const world::ChunkCoordinate	   coord = world::heldChunkOf(ecs::playFramePoint(glm::vec2(thing.position.x, thing.position.y)));
+			const world::ChunkCoordinate	   coord = world::heldChunkOf(kLanding + glm::vec2(thing.position.x, thing.position.y));
 			assets::AsyncChunkPlacementResult& result = byChunk[coord];
 			result.coord = coord;
 			assets::PlacedEntity entity;
 			entity.defName = thing.defName;
-			entity.point = ecs::playFramePoint(thing.position);
+			entity.point = kLanding + thing.position;
 			result.spatialIndex.insert(entity);
 		}
 		for (auto& [coord, result] : byChunk) {
@@ -203,8 +206,8 @@ namespace {
 				const float			side = index % 2 == 0 ? 1.0F : -1.0F;
 				const float			y = side * static_cast<float>((index + 1) / 2) * 2.0F;
 				const ecs::EntityID colonist = world.createEntity();
-				ecs::setPosition(world, colonist, ecs::playFramePoint(glm::vec2{0.0F, y}));
-				world.addComponent<ecs::MovementTarget>(colonist, ecs::MovementTarget{ecs::playFramePoint(glm::vec2{kStandEastM, y}), kWalkMps, true});
+				ecs::setPosition(world, colonist, kLanding + glm::vec2{0.0F, y});
+				world.addComponent<ecs::MovementTarget>(colonist, ecs::MovementTarget{kLanding + glm::vec2{kStandEastM, y}, kWalkMps, true});
 				world.addComponent<ecs::Memory>(colonist, ecs::Memory{});
 				world.getComponent<ecs::Memory>(colonist)->owner = colonist;
 				world.addComponent<ecs::Knowledge>(colonist, ecs::Knowledge{});
@@ -232,7 +235,7 @@ namespace {
 
 			const ecs::Memory& memory = *world.getComponent<ecs::Memory>(lead);
 			const auto		   knownToLead = [&](const Placed& thing) {
-				return memory.knowsWorldEntity(ecs::playFramePoint(thing.position), registry.getDefNameId(thing.defName));
+				return memory.knowsWorldEntity(kLanding + thing.position, registry.getDefNameId(thing.defName));
 			};
 			std::vector<double> passUs;
 			passUs.reserve(kPasses);
@@ -244,12 +247,12 @@ namespace {
 			for (int pass = 0; pass <= kPasses && !takenUnknown && takenThisPass.empty(); ++pass) {
 				const float walked = kWalkMps * kPassSeconds * static_cast<float>(pass);
 				for (const ecs::EntityID colonist : colonists) {
-					ecs::setPosition(world, colonist, ecs::playFramePoint(glm::vec2{walked, ecs::playFrameMeters(world.getComponent<ecs::Location>(colonist)->point).y}));
+					ecs::setPosition(world, colonist, kLanding + glm::vec2{walked, world::offset(kLanding, world.getComponent<ecs::Location>(colonist)->point).y});
 				}
 				while (nextHarvest < harvests.size() && harvests[nextHarvest].position.x <= walked + kHarvestAheadM) {
 					const Placed& taken = harvests[nextHarvest++];
 					takenUnknown = takenUnknown || !knownToLead(taken);
-					executor.removeEntity(world::heldChunkOf(ecs::playFramePoint(glm::vec2(taken.position.x, taken.position.y))), ecs::playFramePoint(taken.position), taken.defName);
+					executor.removeEntity(world::heldChunkOf(kLanding + glm::vec2(taken.position.x, taken.position.y)), kLanding + taken.position, taken.defName);
 					takenThisPass.push_back(taken);
 				}
 				const Clock::time_point start = Clock::now();

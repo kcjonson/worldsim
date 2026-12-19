@@ -155,7 +155,7 @@ public:
 	/// resource: it comes out as a crate the app sets down beside `stationPos` with no target, and
 	/// it stays a crate until the player places it. Fires from inside the ActionSystem view loop,
 	/// so the app must ENQUEUE the spawn (deferred-spawn rule), never spawn synchronously here.
-	using SpawnPackagedAtCallback = std::function<void(const std::string& defName, glm::vec2 stationPos)>;
+	using SpawnPackagedAtCallback = std::function<void(const std::string& defName, world::WorldPoint stationPos)>;
 	void setSpawnPackagedAtCallback(SpawnPackagedAtCallback callback) { m_onSpawnPackagedAt = std::move(callback); }
 
 	/// Set callback for dropping loose units on the ground (fell remainder, hand overflow,
@@ -189,7 +189,7 @@ public:
 	/// it) once the draw empties the pool or a clear takes it. `regrowthSeconds` is read for Regrow.
 	/// Unwired (unit contexts with no world behind them), every source reads Ready.
 	using TakeSourceCallback =
-		std::function<SourceState(const std::string& defName, float x, float y, SourceTake take, float regrowthSeconds)>;
+		std::function<SourceState(const std::string& defName, world::WorldPoint at, SourceTake take, float regrowthSeconds)>;
 	void setTakeSourceCallback(TakeSourceCallback callback) { m_onTakeSource = std::move(callback); }
 
 	/// Set callback for removing a specific world entity by id.
@@ -217,7 +217,7 @@ public:
 	/// found the source still standing. `requested` is how many yield units the colonist wants this
 	/// chop; the callback removes up to that from the pool and reports how many it actually took plus
 	/// whether the pool is now empty.
-	using DecrementResourceCallback = std::function<ResourceDraw(const std::string& defName, float x, float y, uint32_t requested)>;
+	using DecrementResourceCallback = std::function<ResourceDraw(const std::string& defName, world::WorldPoint at, uint32_t requested)>;
 	void setDecrementResourceCallback(DecrementResourceCallback callback) { m_onDecrementResource = std::move(callback); }
 
 	/// Set callback fired when a Build action completes a structure (workDone reached workTotal).

@@ -1,8 +1,8 @@
 #include "DebugOverlay.h"
 
+#include "scenes/game/dev/DevCoordinate.h"
 #include "scenes/shared/SalalUi.h"
 
-#include <ecs/EntityPosition.h>
 #include <sitka/Context.h>
 #include <world/Biome.h>
 #include <world/coordinates/WorldGrid.h>
@@ -36,7 +36,8 @@ namespace world_sim {
 		}
 		chunks.get()->setText(std::format("Chunks: {}", chunkManager.loadedChunkCount()));
 		const auto		chunk = world::heldChunkOf(camera.center());
-		const glm::vec2 position = ecs::playFrameMeters(camera.center());
+		// A dev readout: the camera's metres from the landing, as the dev API's coordinates give them.
+		const glm::dvec2 position = devMetersFromLanding(camera.center());
 		cameraLine.get()->setText(
 			std::format(
 				"Position: ({}, {}) Chunk: ({}, {})",

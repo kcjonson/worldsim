@@ -53,4 +53,11 @@ namespace assets {
 	[[nodiscard]] TreeTraits
 	computeTreeTraits(const AssetDefinition& def, const world::WorldGrid& sheet, world::WorldPoint point, uint64_t worldSeed);
 
+	/// The traits generation gives an instance at `point` on `sheet`: from the point on a sheet that wraps, and on the
+	/// landing-laid sheet from `generationMeters`, the float metres from the landing placement rolls in, until the game
+	/// moves to the planet's sheet (docs/technical/world-coordinates.md section 13, step 17).
+	[[nodiscard]] TreeTraits placedTreeTraits(
+		const AssetDefinition& def, const world::WorldGrid& sheet, world::WorldPoint point, glm::vec2 generationMeters, uint64_t worldSeed
+	);
+
 } // namespace assets

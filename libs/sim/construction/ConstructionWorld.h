@@ -173,9 +173,6 @@ namespace construction {
 	struct Vertex {
 		VertexId			   id = kInvalidVertex;
 		world::WorldPoint	   point;
-		// The point's play-frame millimetres, the old form the visibility system reads until it adopts points
-		// (world-coordinates.md 13.1, step 14). Nothing else reads it.
-		geometry::Vec2i64	   pos;
 		std::vector<SegmentId> segments; // incident segment ids, insertion order
 	};
 

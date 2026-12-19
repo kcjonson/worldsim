@@ -3,7 +3,6 @@
 #include <assets/AssetRegistry.h>
 #include <assets/PartsAsset.h>
 #include <assets/ViewConfig.h>
-#include <ecs/EntityPosition.h>
 #include <ecs/systems/PlacedItemSystem.h>
 #include <cedar/primitives/Primitives.h>
 
@@ -37,15 +36,16 @@ namespace world_sim {
 			// The top of the item's tallest part drawn above its northmost edge: the highest the item reaches on the screen.
 			const assets::AssetDefinition* def = registry.getDefinition(entry.defName);
 			const float					   top = def != nullptr && def->parts != nullptr ? def->parts->bodyTopMeters : 0.0F;
-			float northmost = entry.position.y;
+			// In the entry's frame, which its outlines are in.
+			const glm::vec2 position = entry.frame.meters(entry.position);
+			float			northmost = position.y;
 			for (const std::vector<glm::vec2>& ring : entry.world.collider) {
 				for (const glm::vec2 point : ring) {
 					northmost = std::min(northmost, point.y);
 				}
 			}
-			const glm::vec2 north{entry.position.x, northmost - top * heightRatio};
-			// The placed items are in the play frame until they hand out points (world-coordinates.md 13, step 16).
-			cedar::Vec2 screen = camera.worldToScreen(ecs::playFramePoint(north), viewportW, viewportH, pixelsPerMeter);
+			const glm::vec2 north{position.x, northmost - top * heightRatio};
+			cedar::Vec2		screen = camera.worldToScreen(entry.frame.point(north), viewportW, viewportH, pixelsPerMeter);
 			screen.y -= radius + kGapUiPx * uiScale;
 			if (screen.x < -radius || screen.y < -radius || screen.x > static_cast<float>(viewportW) + radius ||
 				screen.y > static_cast<float>(viewportH) + radius) {

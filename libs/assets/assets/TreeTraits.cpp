@@ -159,4 +159,10 @@ namespace assets {
 		});
 	}
 
+	TreeTraits placedTreeTraits(
+		const AssetDefinition& def, const world::WorldGrid& sheet, world::WorldPoint point, glm::vec2 generationMeters, uint64_t worldSeed
+	) {
+		return sheet.wraps() ? computeTreeTraits(def, sheet, point, worldSeed) : computeTreeTraits(def, generationMeters, worldSeed);
+	}
+
 } // namespace assets

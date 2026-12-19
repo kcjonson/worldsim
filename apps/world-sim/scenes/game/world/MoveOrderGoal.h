@@ -6,7 +6,7 @@
 
 #include <ecs/EntityID.h>
 
-#include <glm/vec2.hpp>
+#include <world/coordinates/WorldPoint.h>
 
 #include <optional>
 
@@ -17,6 +17,6 @@ namespace ecs {
 namespace world_sim {
 
 	/// Nullopt when the click is unseen and nothing on the way is: nothing is ordered.
-	[[nodiscard]] std::optional<glm::vec2> moveOrderGoal(ecs::World& world, ecs::EntityID colonist, glm::vec2 clicked);
+	[[nodiscard]] std::optional<world::WorldPoint> moveOrderGoal(ecs::World& world, ecs::EntityID colonist, world::WorldPoint clicked);
 
 } // namespace world_sim

@@ -31,6 +31,10 @@
 #include <string>
 #include <tuple>
 #include <vector>
+#include <ecs/LandingPoints.test.h>
+
+using ecs::test::fromLanding;
+using ecs::test::kLanding;
 
 using namespace ecs;
 
@@ -107,16 +111,16 @@ TEST(ConstructionSystemTests, ClearingGateTakesPriorityOverMaterials) {
 }
 
 namespace {
-	// A footprint on the play frame, read and answered in play-frame metres as these cases are written.
+	// A footprint read and answered in metres from the landing, as these cases are written.
 	struct MetersFootprint {
 		explicit MetersFootprint(const geometry::Ring& millimeters)
 			: bounds(construction::test::points(millimeters)),
 			  ring(millimeters),
-			  min(playFrameMeters(bounds.frame.point(bounds.lowest))),
-			  max(playFrameMeters(bounds.frame.point(bounds.highest))) {}
-		[[nodiscard]] bool		contains(glm::vec2 meters) const { return bounds.contains(playFramePoint(meters)); }
+			  min(world::offset(kLanding, bounds.frame.point(bounds.lowest))),
+			  max(world::offset(kLanding, bounds.frame.point(bounds.highest))) {}
+		[[nodiscard]] bool		contains(glm::vec2 meters) const { return bounds.contains(kLanding + meters); }
 		[[nodiscard]] glm::vec2 nearestOutside(glm::vec2 meters, float margin) const {
-			return playFrameMeters(bounds.nearestOutside(playFramePoint(meters), margin));
+			return world::offset(kLanding, bounds.nearestOutside(kLanding + meters, margin));
 		}
 
 		FootprintBounds bounds;
@@ -337,7 +341,7 @@ namespace {
 		/// A two-material foundation blueprint that is clear of blockers but has no materials yet.
 		EntityID createTwoMaterialFoundation(glm::vec2 pos = {5.0F, 7.0F}) {
 			auto entity = world->createEntity();
-			ecs::setPosition(*world, entity, ecs::playFramePoint(pos));
+			ecs::setPosition(*world, entity, kLanding + pos);
 			world->addComponent<Structure>(entity, Structure{StructureKind::Foundation, /*graphId=*/0});
 			StructureBlueprint bp;
 			bp.phase = StructureBlueprint::BuildPhase::Clearing;
@@ -351,7 +355,7 @@ namespace {
 		/// (the bug case: 313 Wood with a 99 stack size).
 		EntityID createLargeWoodFoundation(uint32_t woodNeeded, glm::vec2 pos = {5.0F, 7.0F}) {
 			auto entity = world->createEntity();
-			ecs::setPosition(*world, entity, ecs::playFramePoint(pos));
+			ecs::setPosition(*world, entity, kLanding + pos);
 			world->addComponent<Structure>(entity, Structure{StructureKind::Foundation, /*graphId=*/0});
 			StructureBlueprint bp;
 			bp.phase = StructureBlueprint::BuildPhase::Clearing;
@@ -365,7 +369,7 @@ namespace {
 		/// AwaitingMaterials (no clear phase), single-material manifest, graphId = openingId.
 		EntityID createOpeningBlueprint(uint64_t openingId, glm::vec2 pos = {5.0F, 7.0F}) {
 			auto entity = world->createEntity();
-			ecs::setPosition(*world, entity, ecs::playFramePoint(pos));
+			ecs::setPosition(*world, entity, kLanding + pos);
 			world->addComponent<Structure>(entity, Structure{StructureKind::Opening, openingId});
 			StructureBlueprint bp;
 			bp.phase = StructureBlueprint::BuildPhase::AwaitingMaterials;
@@ -380,7 +384,7 @@ namespace {
 		/// Deconstruct goal goes Available immediately. kind selects the structural role.
 		EntityID createBuiltDemolishing(StructureKind kind, glm::vec2 pos = {5.0F, 7.0F}) {
 			auto entity = world->createEntity();
-			ecs::setPosition(*world, entity, ecs::playFramePoint(pos));
+			ecs::setPosition(*world, entity, kLanding + pos);
 			world->addComponent<Structure>(entity, Structure{kind, /*graphId=*/0});
 			StructureBlueprint bp;
 			bp.phase = StructureBlueprint::BuildPhase::Complete;
@@ -488,17 +492,17 @@ TEST_F(ConstructionGoalEmissionTest, ResetBlueprintGoalsRebuildsTheTreeFromTheNe
 	EXPECT_EQ(registry.goalCount(GoalOwner::ConstructionGoalSystem), otherGoals) << "only the reset blueprint's goals go";
 
 	// The resize moved the site and dropped Stone from the manifest.
-	ecs::setPosition(*world, foundation, ecs::playFramePoint(glm::vec2{12.0F, 3.0F}));
+	ecs::setPosition(*world, foundation, fromLanding(12.0F, 3.0F));
 	world->getComponent<StructureBlueprint>(foundation)->required = {{"Wood", 12}};
 	refresh();
 
 	const auto* umbrella = registry.getGoalByDestination(foundation);
 	ASSERT_NE(umbrella, nullptr);
-	EXPECT_EQ(umbrella->destinationPosition, glm::vec2(12.0F, 3.0F));
+	EXPECT_EQ(umbrella->destinationPosition, fromLanding(12.0F, 3.0F));
 	auto children = registry.getChildGoals(umbrella->id);
 	EXPECT_EQ(countOfType(children, GoalType::Harvest), 1U);
 	for (const auto* child : children) {
-		EXPECT_EQ(child->destinationPosition, glm::vec2(12.0F, 3.0F));
+		EXPECT_EQ(child->destinationPosition, fromLanding(12.0F, 3.0F));
 	}
 }
 
@@ -528,7 +532,7 @@ TEST_F(ConstructionGoalEmissionTest, NoWorkDemolishingStructureIsRemovedImmediat
 	// work-deconstructed (the `<work>` guards refuse it). It must fire the deconstructed callback
 	// immediately and emit NO Deconstruct goal.
 	auto entity = world->createEntity();
-	ecs::setPosition(*world, entity, ecs::playFramePoint(glm::vec2{1.0F, 2.0F}));
+	ecs::setPosition(*world, entity, fromLanding(1.0F, 2.0F));
 	world->addComponent<Structure>(entity, Structure{StructureKind::Foundation, /*graphId=*/0});
 	StructureBlueprint bp;
 	bp.phase = StructureBlueprint::BuildPhase::AwaitingMaterials;
@@ -643,7 +647,10 @@ TEST_F(ConstructionGoalEmissionTest, CancelledPartiallyDeliveredSiteDumpsDeliver
 	// Capture ground-pile drops the system requests, and accept the no-work removal so the branch
 	// runs to completion (a null deconstructed callback would only warn).
 	std::vector<std::tuple<std::string, float, float, uint32_t>> drops;
-	construction->setDropResourceCallback([&](const std::string& defName, float x, float y, uint32_t qty, glm::vec2) {
+	construction->setDropResourceCallback([&](const std::string& defName, world::WorldPoint at, uint32_t qty, world::WorldPoint) {
+				const glm::vec2 landed = world::offset(kLanding, at);
+				const float		x = landed.x;
+				const float		y = landed.y;
 		drops.emplace_back(defName, x, y, qty);
 	});
 	bool removed = false;
@@ -710,7 +717,10 @@ TEST_F(ConstructionGoalEmissionTest, BuiltStructureDemolishDoesNotDropSalvageAtO
 	auto foundation = createBuiltDemolishing(StructureKind::Foundation); // built, delivered Wood 30
 
 	std::vector<std::tuple<std::string, float, float, uint32_t>> drops;
-	construction->setDropResourceCallback([&](const std::string& defName, float x, float y, uint32_t qty, glm::vec2) {
+	construction->setDropResourceCallback([&](const std::string& defName, world::WorldPoint at, uint32_t qty, world::WorldPoint) {
+				const glm::vec2 landed = world::offset(kLanding, at);
+				const float		x = landed.x;
+				const float		y = landed.y;
 		drops.emplace_back(defName, x, y, qty);
 	});
 
@@ -821,7 +831,7 @@ namespace {
 
 		EntityID createOpeningBlueprint(uint64_t openingId, glm::vec2 pos = {1.0F, 1.0F}) {
 			auto entity = world->createEntity();
-			ecs::setPosition(*world, entity, ecs::playFramePoint(pos));
+			ecs::setPosition(*world, entity, kLanding + pos);
 			world->addComponent<Structure>(entity, Structure{StructureKind::Opening, openingId});
 			StructureBlueprint bp;
 			bp.phase = StructureBlueprint::BuildPhase::AwaitingMaterials;
@@ -835,7 +845,7 @@ namespace {
 		/// topology node by graphId, so the cascade gate queries the live ConstructionWorld.
 		EntityID createBuiltDemolishing(StructureKind kind, uint64_t graphId, glm::vec2 pos = {1.0F, 1.0F}) {
 			auto entity = world->createEntity();
-			ecs::setPosition(*world, entity, ecs::playFramePoint(pos));
+			ecs::setPosition(*world, entity, kLanding + pos);
 			world->addComponent<Structure>(entity, Structure{kind, graphId});
 			StructureBlueprint bp;
 			bp.phase = StructureBlueprint::BuildPhase::Complete;
@@ -992,7 +1002,7 @@ TEST_F(OpeningHostGateTest, CancellingABlueprintWallCancelsItsOpeningBlueprintAn
 	topology.setOpeningEntity(opening, openingEntity);
 
 	auto wallEntity = world->createEntity();
-	ecs::setPosition(*world, wallEntity, ecs::playFramePoint(glm::vec2{1.0F, 1.0F}));
+	ecs::setPosition(*world, wallEntity, fromLanding(1.0F, 1.0F));
 	world->addComponent<Structure>(wallEntity, Structure{StructureKind::Wall, hostSegment});
 	StructureBlueprint wallBlueprint;
 	wallBlueprint.phase = StructureBlueprint::BuildPhase::AwaitingMaterials;
@@ -1002,7 +1012,7 @@ TEST_F(OpeningHostGateTest, CancellingABlueprintWallCancelsItsOpeningBlueprintAn
 	world->addComponent<StructureBlueprint>(wallEntity, wallBlueprint);
 
 	std::vector<std::pair<std::string, uint32_t>> drops;
-	construction->setDropResourceCallback([&](const std::string& defName, float, float, uint32_t qty, glm::vec2) { drops.emplace_back(defName, qty); });
+	construction->setDropResourceCallback([&](const std::string& defName, world::WorldPoint, uint32_t qty, world::WorldPoint) { drops.emplace_back(defName, qty); });
 	std::vector<EntityID> removed;
 	construction->setStructureDeconstructedCallback([&](EntityID entity) { removed.push_back(entity); });
 
@@ -1034,7 +1044,7 @@ TEST_F(OpeningHostGateTest, ADemolishedWorkedWallMarksAnOpeningAndLeavesItsMater
 	auto wallEntity = createBuiltDemolishing(StructureKind::Wall, hostSegment);
 
 	std::vector<std::pair<std::string, uint32_t>> drops;
-	construction->setDropResourceCallback([&](const std::string& defName, float, float, uint32_t qty, glm::vec2) { drops.emplace_back(defName, qty); });
+	construction->setDropResourceCallback([&](const std::string& defName, world::WorldPoint, uint32_t qty, world::WorldPoint) { drops.emplace_back(defName, qty); });
 	std::vector<EntityID> removed;
 	construction->setStructureDeconstructedCallback([&](EntityID entity) { removed.push_back(entity); });
 
@@ -1072,7 +1082,7 @@ TEST_F(OpeningHostGateTest, CancelBlueprintRemovesAWallAndItsOpeningsAtOnce) {
 	topology.setSegmentEntity(hostSegment, wallEntity);
 
 	std::vector<std::pair<std::string, uint32_t>> drops;
-	construction->setDropResourceCallback([&](const std::string& defName, float, float, uint32_t qty, glm::vec2) {
+	construction->setDropResourceCallback([&](const std::string& defName, world::WorldPoint, uint32_t qty, world::WorldPoint) {
 		drops.emplace_back(defName, qty);
 	});
 	// What GameScene's deconstructed callback does with the topology; the entities stay alive, as they do
@@ -1110,19 +1120,22 @@ TEST_F(OpeningHostGateTest, DropDeliveredBeyondRequiredKeepsTheNeedAndDropsTheRe
 	blueprint->required = {{"Wood", 6}};
 	std::vector<std::pair<std::string, uint32_t>> drops;
 	glm::vec2									  droppedAt{0.0F, 0.0F};
-	construction->setDropResourceCallback([&](const std::string& defName, float x, float y, uint32_t qty, glm::vec2) {
+	construction->setDropResourceCallback([&](const std::string& defName, world::WorldPoint at, uint32_t qty, world::WorldPoint) {
+				const glm::vec2 landed = world::offset(kLanding, at);
+				const float		x = landed.x;
+				const float		y = landed.y;
 		drops.emplace_back(defName, qty);
 		droppedAt = {x, y};
 	});
 
-	construction->dropDeliveredBeyondRequired(site, {5.0F, 7.0F});
+	construction->dropDeliveredBeyondRequired(site, fromLanding(5.0F, 7.0F));
 	EXPECT_EQ(drops, (std::vector<std::pair<std::string, uint32_t>>{{"Wood", 4}}));
 	EXPECT_EQ(droppedAt, glm::vec2(5.0F, 7.0F));
 	EXPECT_EQ(blueprint->delivered, (std::vector<std::pair<std::string, uint32_t>>{{"Wood", 6}}));
 	EXPECT_TRUE(blueprint->materialsComplete());
 
 	drops.clear();
-	construction->dropDeliveredBeyondRequired(site, {5.0F, 7.0F});
+	construction->dropDeliveredBeyondRequired(site, fromLanding(5.0F, 7.0F));
 	EXPECT_TRUE(drops.empty()) << "nothing beyond the need is left";
 }
 
@@ -1184,20 +1197,23 @@ TEST_F(OpeningHostGateTest, AFloorRemovalWaitsOnTheWallsOverItsPartThenClearsIt)
 	const EntityID order = createBuiltDemolishing(StructureKind::FloorRemoval, removal.id, {8.5F, 2.0F});
 
 	std::vector<std::pair<std::string, glm::vec2>> drops;
-	construction->setDropResourceCallback([&](const std::string& defName, float x, float y, uint32_t, glm::vec2) {
+	construction->setDropResourceCallback([&](const std::string& defName, world::WorldPoint at, uint32_t, world::WorldPoint) {
+				const glm::vec2 landed = world::offset(kLanding, at);
+				const float		x = landed.x;
+				const float		y = landed.y;
 		drops.emplace_back(defName, glm::vec2{x, y});
 	});
 	std::vector<glm::vec2> setDowns;
-	construction->setPackagedSetDownCallback([&](glm::vec2 at) {
-		setDowns.push_back(at);
+	construction->setPackagedSetDownCallback([&](world::WorldPoint at) {
+		setDowns.push_back(world::offset(kLanding, at));
 		return at;
 	});
 	const EntityID pile = world->createEntity();
-	ecs::setPosition(*world, pile, ecs::playFramePoint(glm::vec2{9.0F, 1.0F}));
+	ecs::setPosition(*world, pile, fromLanding(9.0F, 1.0F));
 	world->addComponent<Appearance>(pile, Appearance{"Wood", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
-	makeLoosePile(*world, pile, assets::AssetRegistry::Get().getDefNameId("Wood"), {9.0F, 1.0F}, 3);
+	makeLoosePile(*world, pile, assets::AssetRegistry::Get().getDefNameId("Wood"), fromLanding(9.0F, 1.0F), 3);
 	const EntityID crate = world->createEntity();
-	ecs::setPosition(*world, crate, ecs::playFramePoint(glm::vec2{8.0F, 3.0F}));
+	ecs::setPosition(*world, crate, fromLanding(8.0F, 3.0F));
 	world->addComponent<Packaged>(crate, Packaged{});
 
 	auto& registry = GoalTaskRegistry::Get();
@@ -1215,7 +1231,7 @@ TEST_F(OpeningHostGateTest, AFloorRemovalWaitsOnTheWallsOverItsPartThenClearsIt)
 	EXPECT_EQ(goal->status, GoalStatus::Available) << "the wall on the kept floor does not hold it";
 	ASSERT_EQ(drops.size(), 1U) << "the pile is dropped once, as the work opens";
 	EXPECT_FALSE(world->isAlive(pile));
-	EXPECT_FALSE(FootprintBounds(topology.getRemoval(removal.id)->piece).contains(playFramePoint(drops.front().second)));
+	EXPECT_FALSE(FootprintBounds(topology.getRemoval(removal.id)->piece).contains(kLanding + drops.front().second));
 	ASSERT_EQ(setDowns.size(), 1U);
 	EXPECT_FALSE(FootprintBounds(topology.getRemoval(removal.id)->piece).contains(world->getComponent<Location>(crate)->point));
 
@@ -1243,7 +1259,7 @@ TEST_F(OpeningHostGateTest, AFloorRemovalWithNoWorkStillWaitsOnItsWall) {
 	std::vector<EntityID> completed;
 	std::size_t			  drops = 0;
 	construction->setStructureDeconstructedCallback([&](EntityID entity) { completed.push_back(entity); });
-	construction->setDropResourceCallback([&](const std::string&, float, float, uint32_t, glm::vec2) { ++drops; });
+	construction->setDropResourceCallback([&](const std::string&, world::WorldPoint, uint32_t, world::WorldPoint) { ++drops; });
 
 	refresh();
 	EXPECT_TRUE(completed.empty()) << "the wall over the part goes first";
@@ -1267,7 +1283,7 @@ TEST(ConstructionSystemTests, AZeroWorkRemovalOrderCompletesHeadless) {
 	std::vector<EntityID> completed;
 	construction.setStructureDeconstructedCallback([&](EntityID entity) { completed.push_back(entity); });
 	const EntityID order = world.createEntity();
-	ecs::setPosition(world, order, ecs::playFramePoint(glm::vec2{1.0F, 1.0F}));
+	ecs::setPosition(world, order, fromLanding(1.0F, 1.0F));
 	world.addComponent<Structure>(order, Structure{StructureKind::FloorRemoval, 1});
 	StructureBlueprint blueprint;
 	blueprint.phase = StructureBlueprint::BuildPhase::Complete;
@@ -1331,7 +1347,7 @@ namespace {
 		/// A blueprint of `kind` on topology node `graphId` whose Wood manifest is still due.
 		EntityID createBlueprint(StructureKind kind, uint64_t graphId) {
 			auto entity = world->createEntity();
-			ecs::setPosition(*world, entity, ecs::playFramePoint(glm::vec2{2.0F, 2.5F}));
+			ecs::setPosition(*world, entity, fromLanding(2.0F, 2.5F));
 			world->addComponent<Structure>(entity, Structure{kind, graphId});
 			StructureBlueprint bp;
 			bp.phase = kind == StructureKind::Foundation ? StructureBlueprint::BuildPhase::Clearing
@@ -1371,7 +1387,7 @@ TEST_F(BuilderSpotEmissionTest, AFoundationsUmbrellaTakesItsSpotsAsItTurnsAvaila
 	ASSERT_EQ(available->builderSpots.size(), 3U);
 	const FootprintBounds footprint{topology.get(foundationId)->ring};
 	for (const world::WorldPoint& spot : available->builderSpots) {
-		EXPECT_TRUE(footprint.contains(spot)) << "spot (" << playFrameMeters(spot).x << ", " << playFrameMeters(spot).y << ") is off the footprint";
+		EXPECT_TRUE(footprint.contains(spot)) << "spot (" << world::offset(kLanding, spot).x << ", " << world::offset(kLanding, spot).y << ") is off the footprint";
 	}
 }
 
@@ -1426,8 +1442,8 @@ TEST_F(BuilderSpotEmissionTest, AReshapeBeforeDeliveryKeepsTheUmbrellaAndItsSpot
 	const FootprintBounds footprint{topology.get(foundationId)->ring};
 	bool				  anyOnTheAddedHalf = false;
 	for (const world::WorldPoint& spot : available->builderSpots) {
-		EXPECT_TRUE(footprint.contains(spot)) << "spot (" << playFrameMeters(spot).x << ", " << playFrameMeters(spot).y << ") is off the footprint";
-		anyOnTheAddedHalf = anyOnTheAddedHalf || playFrameMeters(spot).y > 5.0F;
+		EXPECT_TRUE(footprint.contains(spot)) << "spot (" << world::offset(kLanding, spot).x << ", " << world::offset(kLanding, spot).y << ") is off the footprint";
+		anyOnTheAddedHalf = anyOnTheAddedHalf || world::offset(kLanding, spot).y > 5.0F;
 	}
 	EXPECT_TRUE(anyOnTheAddedHalf) << "the spots are placed round the new ring";
 }
@@ -1448,17 +1464,17 @@ TEST_F(BuilderSpotEmissionTest, ACutWhileBuildingMovesTheSpotsOntoWhatIsLeft) {
 	const uint64_t goalId = goal->id;
 
 	ASSERT_EQ(topology.reshapeFoundation(foundationId, construction::test::points({{0, 0}, {4000, 0}, {4000, 2500}, {0, 2500}})), cw::CommitStatus::Ok);
-	ecs::setPosition(*world, blueprint, ecs::playFramePoint(glm::vec2{2.0F, 1.25F}));
+	ecs::setPosition(*world, blueprint, fromLanding(2.0F, 1.25F));
 	construction->followReshapedFoundation(blueprint);
 
 	const auto* followed = registry.getGoalByDestination(blueprint);
 	ASSERT_NE(followed, nullptr);
 	EXPECT_EQ(followed->id, goalId);
-	EXPECT_EQ(followed->destinationPosition, glm::vec2(2.0F, 1.25F));
+	EXPECT_EQ(followed->destinationPosition, fromLanding(2.0F, 1.25F));
 	ASSERT_EQ(followed->builderSpots.size(), 2U) << "10 m2: base 1 + floor(10 * 0.1)";
 	const FootprintBounds footprint{topology.get(foundationId)->ring};
 	for (const world::WorldPoint& spot : followed->builderSpots) {
-		EXPECT_TRUE(footprint.contains(spot)) << "spot (" << playFrameMeters(spot).x << ", " << playFrameMeters(spot).y << ") is off what is left";
+		EXPECT_TRUE(footprint.contains(spot)) << "spot (" << world::offset(kLanding, spot).x << ", " << world::offset(kLanding, spot).y << ") is off what is left";
 	}
 	const std::vector<world::WorldPoint> spots = followed->builderSpots;
 	refresh();
@@ -1527,8 +1543,8 @@ TEST(ConstructionSystemTests, ConstructionSitesAreTheFoundationsNotBuiltAndThePa
 
 	const std::vector<FootprintBounds> sites = constructionSiteFootprints(topology);
 	ASSERT_EQ(sites.size(), 1U);
-	EXPECT_TRUE(anyFootprintContains(sites, playFramePoint(glm::vec2{2.0F, 2.0F}))) << "inside the blueprint";
-	EXPECT_FALSE(anyFootprintContains(sites, playFramePoint(glm::vec2{12.0F, 2.0F}))) << "inside the built foundation";
+	EXPECT_TRUE(anyFootprintContains(sites, fromLanding(2.0F, 2.0F))) << "inside the blueprint";
+	EXPECT_FALSE(anyFootprintContains(sites, fromLanding(12.0F, 2.0F))) << "inside the built foundation";
 
 	ASSERT_TRUE(topology
 					.commitRemoval(
@@ -1539,6 +1555,6 @@ TEST(ConstructionSystemTests, ConstructionSitesAreTheFoundationsNotBuiltAndThePa
 					.ok());
 	const std::vector<FootprintBounds> withRemoval = constructionSiteFootprints(topology);
 	ASSERT_EQ(withRemoval.size(), 2U);
-	EXPECT_TRUE(anyFootprintContains(withRemoval, playFramePoint(glm::vec2{13.5F, 1.0F}))) << "the part being removed";
-	EXPECT_FALSE(anyFootprintContains(withRemoval, playFramePoint(glm::vec2{12.0F, 2.0F}))) << "the floor that stays";
+	EXPECT_TRUE(anyFootprintContains(withRemoval, fromLanding(13.5F, 1.0F))) << "the part being removed";
+	EXPECT_FALSE(anyFootprintContains(withRemoval, fromLanding(12.0F, 2.0F))) << "the floor that stays";
 }

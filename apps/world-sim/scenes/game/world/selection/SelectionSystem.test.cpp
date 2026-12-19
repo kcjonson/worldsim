@@ -88,7 +88,7 @@ namespace {
 
 		ecs::EntityID addPile(glm::vec2 at) {
 			const ecs::EntityID pile = seen.world.createEntity();
-			ecs::setPosition(seen.world, pile, ecs::playFramePoint(at));
+			ecs::setPosition(seen.world, pile, ecs::test::pointFromLanding(at));
 			seen.world.addComponent<ecs::Appearance>(pile, ecs::Appearance{kPile, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			seen.world.addComponent<ecs::ResourceStack>(pile, ecs::ResourceStack{3});
 			return pile;
@@ -96,7 +96,7 @@ namespace {
 
 		ecs::EntityID addMarker(glm::vec2 at, const char* defName = kMarker) {
 			const ecs::EntityID thing = seen.world.createEntity();
-			ecs::setPosition(seen.world, thing, ecs::playFramePoint(at));
+			ecs::setPosition(seen.world, thing, ecs::test::pointFromLanding(at));
 			seen.world.addComponent<ecs::Rotation>(thing, ecs::Rotation{});
 			seen.world.addComponent<ecs::Appearance>(thing, ecs::Appearance{defName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			return thing;
@@ -105,11 +105,11 @@ namespace {
 		void placeTrees(const std::vector<glm::vec2>& positions) {
 			std::unordered_map<world::ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 			for (const glm::vec2 at : positions) {
-				assets::AsyncChunkPlacementResult& result = byChunk[world::heldChunkOf(ecs::playFramePoint(glm::vec2(at.x, at.y)))];
-				result.coord = world::heldChunkOf(ecs::playFramePoint(glm::vec2(at.x, at.y)));
+				assets::AsyncChunkPlacementResult& result = byChunk[world::heldChunkOf(ecs::test::pointFromLanding(at))];
+				result.coord = world::heldChunkOf(ecs::test::pointFromLanding(at));
 				assets::PlacedEntity tree;
 				tree.defName = kTree;
-				tree.point = ecs::playFramePoint(at);
+				tree.point = ecs::test::pointFromLanding(at);
 				result.spatialIndex.insert(tree);
 			}
 			for (auto& [coord, result] : byChunk) {
@@ -244,9 +244,9 @@ TEST_F(SelectionVisibilityTest, MoverThatIsNotAColonistIsSelectableOnlyWhileVisi
 	addMover({10.0F, 0.0F});
 	addMover({30.0F, 0.0F});
 	seen.look();
-	ASSERT_TRUE(seen.visibility.isVisible(ecs::playFramePoint(glm::vec2{10.0F, 0.0F})));
-	ASSERT_TRUE(seen.visibility.isSeen(ecs::playFramePoint(glm::vec2{30.0F, 0.0F})));
-	ASSERT_FALSE(seen.visibility.isVisible(ecs::playFramePoint(glm::vec2{30.0F, 0.0F})));
+	ASSERT_TRUE(seen.visibility.isVisible(ecs::test::pointFromLanding({10.0F, 0.0F})));
+	ASSERT_TRUE(seen.visibility.isSeen(ecs::test::pointFromLanding({30.0F, 0.0F})));
+	ASSERT_FALSE(seen.visibility.isVisible(ecs::test::pointFromLanding({30.0F, 0.0F})));
 	clickAt({10.0F, 0.0F});
 	EXPECT_TRUE(selected<world_sim::ResourcePileSelection>());
 	clickAt({30.0F, 0.0F});
@@ -284,7 +284,7 @@ namespace {
 
 		ecs::EntityID addBox(glm::vec2 at, double degrees) {
 			const ecs::EntityID box = seen.world.createEntity();
-			ecs::setPosition(seen.world, box, ecs::playFramePoint(at));
+			ecs::setPosition(seen.world, box, ecs::test::pointFromLanding(at));
 			seen.world.addComponent<ecs::Rotation>(box, ecs::Rotation{assets::turnRadiansFromQuanta(assets::turnQuantaFromDegrees(degrees))});
 			seen.world.addComponent<ecs::Appearance>(box, ecs::Appearance{"Box", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			return box;
@@ -411,13 +411,13 @@ TEST_F(SelectionPartsTest, ACrateDrawnInFrontOfAPlacedItemIsPicked) {
 TEST_F(SelectionPartsTest, APackagedStationOutlinesAsItsCrate) {
 	const ecs::EntityID station = addBox({5.0F, 5.0F}, 35.0);
 	seen.world.addComponent<ecs::WorkQueue>(station, ecs::WorkQueue{});
-	selection->setSelection(world_sim::CraftingStationSelection{station, "Box", cedar::Vec2{5.0F, 5.0F}});
+	selection->setSelection(world_sim::CraftingStationSelection{station, "Box", ecs::test::pointFromLanding({5.0F, 5.0F})});
 	const worldview::SelectionOutline installed = selection->buildEntityOutline();
 	ASSERT_TRUE(installed.valid);
 	EXPECT_NE(installed.itemLayout, nullptr) << "installed: the turned item's strip pieces";
 
 	seen.world.addComponent<ecs::Packaged>(station, ecs::Packaged{});
-	selection->setSelection(world_sim::FurnitureSelection{station, "Box", cedar::Vec2{5.0F, 5.0F}, true});
+	selection->setSelection(world_sim::FurnitureSelection{station, "Box", ecs::test::pointFromLanding({5.0F, 5.0F}), true});
 	const worldview::SelectionOutline packaged = selection->buildEntityOutline();
 	ASSERT_TRUE(packaged.valid);
 	EXPECT_EQ(packaged.itemLayout, nullptr);

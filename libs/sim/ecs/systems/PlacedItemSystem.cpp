@@ -15,8 +15,11 @@
 namespace ecs {
 
 	namespace {
-		bool boxesMeet(glm::vec2 lower, glm::vec2 upper, const std::pair<glm::vec2, glm::vec2>& box) {
-			return lower.x <= box.second.x && upper.x >= box.first.x && lower.y <= box.second.y && upper.y >= box.first.y;
+		// Whether the box from `lower` to `upper` (metres in `frame`) meets `box`.
+		bool boxesMeet(const world::Frame& frame, glm::vec2 lower, glm::vec2 upper, const std::pair<world::WorldPoint, world::WorldPoint>& box) {
+			const glm::vec2 first = frame.meters(box.first);
+			const glm::vec2 second = first + world::offset(box.first, box.second);
+			return lower.x <= second.x && upper.x >= first.x && lower.y <= second.y && upper.y >= first.y;
 		}
 	} // namespace
 
@@ -30,7 +33,7 @@ namespace ecs {
 		if (navigation == nullptr) {
 			return;
 		}
-		std::vector<std::pair<glm::vec2, glm::vec2>> touched = navigation->takeLandedPatchBoxes();
+		std::vector<std::pair<world::WorldPoint, world::WorldPoint>> touched = navigation->takeLandedPatchBoxes();
 		touched.insert(touched.end(), index.changedBoxes().begin(), index.changedBoxes().end());
 		const PlayerVisibilitySystem* visibility = PlayerVisibilitySystem::gate(*world);
 		const std::uint64_t			  epoch = visibility != nullptr ? visibility->epoch() : 0;
@@ -49,7 +52,7 @@ namespace ecs {
 			}
 			const glm::vec2 lower = entry.useLower - reach;
 			const glm::vec2 upper = entry.useUpper + reach;
-			const bool		near = std::ranges::any_of(touched, [&](const auto& box) { return boxesMeet(lower, upper, box); });
+			const bool		near = std::ranges::any_of(touched, [&](const auto& box) { return boxesMeet(entry.frame, lower, upper, box); });
 			if (near || !entry.judged || (seenMoved && entry.reachesUnexplored)) {
 				due.push_back(&entry);
 			}
@@ -58,7 +61,7 @@ namespace ecs {
 			const EntityID	  entity = entry->entity;
 			const bool		  pending = entry->pending;
 			const std::string defName = entry->defName;
-			UseVerdict		  verdict = judgeUse({.navigation = *navigation, .items = index, .visibility = visibility, .self = entity}, entry->world, entry->position, entry->turnRadians);
+			UseVerdict		  verdict = judgeUse({.navigation = *navigation, .items = index, .visibility = visibility, .self = entity}, entry->world, entry->frame, entry->position, entry->turnRadians);
 			++judgementCount;
 			const UseState				  after = verdict.use;
 			const std::optional<UseState> before = index.setUse(entity, pending, after, std::move(verdict.standing), verdict.reachesUnexplored);

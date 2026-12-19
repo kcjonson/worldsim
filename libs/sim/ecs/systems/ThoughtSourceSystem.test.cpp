@@ -30,6 +30,10 @@
 #include <utility>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
+#include <ecs/LandingPoints.test.h>
+
+using ecs::test::fromLanding;
+using ecs::test::kLanding;
 
 namespace ecs::test {
 
@@ -117,7 +121,7 @@ namespace ecs::test {
 			EntityID addColonist(const std::string& name) {
 				const EntityID added = world.createEntity();
 				world.addComponent<Colonist>(added, Colonist{.name = name});
-				ecs::setPosition(world, added, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
+				ecs::setPosition(world, added, fromLanding(0.0F, 0.0F));
 				world.addComponent<NeedsComponent>(added, ecs::testing::shippedNeeds());
 				world.addComponent<Memory>(added, Memory{});
 				world.addComponent<Knowledge>(added, Knowledge{});
@@ -137,12 +141,12 @@ namespace ecs::test {
 			/// Sleeps where he stands on the shipped sleeping chain, in the bed of definition `bed` he remembers there (0
 			/// for the bare ground).
 			void sleep(uint32_t bed) {
-				const glm::vec2 at = ecs::playFrameMeters(world.getComponent<ecs::Location>(colonist)->point);
+				const glm::vec2 at = world::offset(kLanding, world.getComponent<ecs::Location>(colonist)->point);
 				ChainTarget		target;
-				target.identity = bed == 0 ? TargetIdentity{PointPlace{}} : TargetIdentity{placeKey(playFramePoint(at), bed)};
+				target.identity = bed == 0 ? TargetIdentity{PointPlace{}} : TargetIdentity{placeKey(kLanding + at, bed)};
 				target.defNameId = bed;
-				target.position = ecs::playFramePoint(at);
-				target.goal = ecs::playFramePoint(at);
+				target.position = kLanding + at;
+				target.goal = kLanding + at;
 				const NeedMask energy = world.getComponent<NeedsComponent>(colonist)->bitOf("energy");
 				ASSERT_EQ(
 					ecs::testing::startChainAt(
@@ -236,7 +240,7 @@ namespace ecs::test {
 		);
 		Harness		   harness(kSleepThoughts);
 		Memory&		   memory = *harness.world.getComponent<Memory>(harness.colonist);
-		memory.rememberWorldEntity(playFramePoint(glm::vec2{0.0F, 0.0F}), bed, registry.getCapabilityMask(bed));
+		memory.rememberWorldEntity(fromLanding(0.0F, 0.0F), bed, registry.getCapabilityMask(bed));
 
 		harness.sleep(0);
 		EXPECT_EQ(harness.count("dozing_off"), 1);
@@ -385,13 +389,13 @@ namespace ecs::test {
 )");
 		const auto place = [&harness](const char* defName, glm::vec2 where) {
 			const EntityID thing = harness.world.createEntity();
-			ecs::setPosition(harness.world, thing, ecs::playFramePoint(where));
+			ecs::setPosition(harness.world, thing, kLanding + where);
 			harness.world.addComponent<Appearance>(thing, Appearance{.defName = defName});
 		};
 
 		// The landing look learns the stick by the landing site, and creates nothing.
 		place("Stick", {1.0F, 0.0F});
-		harness.vision->rememberArea(harness.colonist, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F);
+		harness.vision->rememberArea(harness.colonist, fromLanding(0.0F, 0.0F), 2.0F);
 		harness.world.update(0.0F);
 		EXPECT_TRUE(harness.arrivals.empty());
 

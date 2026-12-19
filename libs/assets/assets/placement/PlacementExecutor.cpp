@@ -39,7 +39,7 @@ namespace assets {
 		}
 
 		// The chunk a chunk's records are filed under: the grid's, the column wrapped on a sheet that wraps, so the
-		// play frame's chunks (placement's, the chunk manager's) and the grid's sweeps name the same entry.
+		// held chunks (placement's, the chunk manager's) and the grid's sweeps name the same entry.
 		world::ChunkCoordinate filedChunk(world::ChunkCoordinate coord) {
 			return world::WorldPoint(coord, glm::dvec2(0.0)).chunk();
 		}
@@ -179,14 +179,13 @@ namespace assets {
 
 		// Stamp a candidate's traits and template from its position (drawing nothing from rng),
 		// so spacing can read its crown before anything is drawn for it.
-		// The chunk's south-west corner in the play frame.
+		// The chunk's south-west corner in the landing-laid sheet's metres, the ones placement rolls in.
 		const glm::vec2 origin(world::sheetMeters({context.coord}));
 
 		// `inChunk` is where the candidate is in the chunk, carried in doubles from its tile and draws:
 		// on a sheet that wraps its traits come from that point, not from its float position.
 		auto resolve = [&](PlacedEntity& entity, glm::vec2 position, glm::dvec2 inChunk) -> const ResolvedTemplate& {
-			entity.traits = context.grid.wraps() ? computeTreeTraits(*def, context.grid, world::WorldPoint(context.coord, inChunk), context.worldSeed)
-												 : computeTreeTraits(*def, position, context.worldSeed);
+			entity.traits = placedTreeTraits(*def, context.grid, world::WorldPoint(context.coord, inChunk), position, context.worldSeed);
 			ResolvedTemplate& tmpl = templates[classFirstSlot[entity.traits.ageClass] + entity.traits.variant];
 			if (!tmpl.resolved) {
 				tmpl.id = registry.templateId(defName, entity.traits);
@@ -251,7 +250,7 @@ namespace assets {
 			const float localX = position.x - origin.x;
 			const float localY = position.y - origin.y;
 			const auto	size   = static_cast<float>(world::kChunkSize);
-			return localX >= 0.0F && localY >= 0.0F && localX < size && localY < size && !context.isWater(position);
+			return localX >= 0.0F && localY >= 0.0F && localX < size && localY < size && !context.isWater(rolledPoint(position));
 		};
 
 		// RNG distributions
@@ -291,7 +290,7 @@ namespace assets {
 				float tileWorldY = origin.y + static_cast<float>(localY);
 
 				// Skip water tiles - entities should not spawn in water
-				if (context.isWater({tileWorldX + 0.5F, tileWorldY + 0.5F})) {
+				if (context.isWater(rolledPoint(glm::vec2{tileWorldX + 0.5F, tileWorldY + 0.5F}))) {
 					continue;
 				}
 
@@ -317,7 +316,7 @@ namespace assets {
 
 							if (checkX >= 0 && checkX < world::kChunkSize && checkY >= 0 && checkY < world::kChunkSize) {
 								const glm::vec2		 center{origin.x + static_cast<float>(checkX) + 0.5F, origin.y + static_cast<float>(checkY) + 0.5F};
-								const world::Surface surface = context.isWater(center) ? world::Surface::Water : context.landSurface(center);
+								const world::Surface surface = context.isWater(rolledPoint(center)) ? world::Surface::Water : context.landSurface(center);
 								if (world::surfaceToString(surface) == bp->nearTileType) {
 									foundNearby = true;
 								}

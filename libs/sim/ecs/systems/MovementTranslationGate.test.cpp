@@ -1,12 +1,11 @@
 // The translation gate for movement, physics, and collision (docs/technical/world-coordinates.md section 10,
-// section 13 step 3): one scenario on flat synthetic ground, shifted by whole chunks near and far on the
-// landing-laid sheet and across the small wrapping sheet's seam, gives bit-identical positions measured from its
+// section 13 step 3): one scenario on flat synthetic ground, shifted by whole chunks near and far (to 10,000 km) on
+// the landing-laid sheet and across the small wrapping sheet's seam, gives bit-identical positions measured from its
 // shifted origin. Two movers walk past each other, one rounds the free end of a built wall, one skirts a placed
-// obstacle. Nav, which has not moved to points, is left out of the movers' world: their routes are laid out here
-// as points, and a NavigationSystem in a world of its own answers only which placed obstacles are in its mesh.
+// obstacle. Their routes are laid out here as points, and a NavigationSystem in a world of its own answers a route
+// past the tree and which placed obstacles are in its mesh.
 
 #include "CollisionSystem.h"
-#include <construction/ConstructionPoints.test.h>
 #include "MovementSystem.h"
 #include "NavigationSystem.h"
 #include "PhysicsSystem.h"
@@ -34,6 +33,7 @@
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/SyntheticWorldSampler.h>
+#include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
 #include <world/coordinates/WorldPointTestSupport.h>
@@ -56,8 +56,7 @@ namespace ecs {
 	namespace {
 
 		constexpr const char* kTreeDefName = "Test_TranslationGateRect";
-		// Padded by nav's 50 mm, the box's corners are half a metre out: exact floats 3,000 km out too, where nav
-		// still builds the ring from play-frame floats (world-coordinates.md 13, step 11).
+		// Padded by nav's 50 mm, the box's corners are half a metre out.
 		constexpr float		  kTreeHalfExtent = 0.45F;
 		constexpr float		  kTickSeconds = 0.05F;
 		constexpr int		  kTicks = 160;
@@ -87,44 +86,30 @@ namespace ecs {
 			std::vector<std::uint64_t> route;
 		};
 
-		geometry::Vec2i64 playFrameMillimeters(world::WorldPoint point) {
-			const glm::dvec2 meters = world::offsetExact(world::WorldPoint{}, point);
-			return {std::llround(meters.x * 1000.0), std::llround(meters.y * 1000.0)};
-		}
-
-		// Placement holds play-frame floats: the tree's position there must be its point exactly, or a shift moves it.
-		glm::vec2 exactPlayFrame(world::WorldPoint point) {
-			const glm::vec2 meters = playFrameMeters(point);
-			EXPECT_EQ(playFramePoint(meters), point) << "the scenario's placed obstacle isn't on the float lattice there";
-			return meters;
-		}
-
 		Trace runScenario(world::ChunkCoordinate originChunk) {
 			const world::test::TestPoints at{world::test::origin(originChunk)};
 			const auto					  point = [&](glm::vec2 meters) { return at(meters.x, meters.y); };
-			const glm::vec2				  playOrigin = playFrameMeters(at(0.0, 0.0));
-			const world::ChunkCoordinate  playChunk = world::heldChunkOf(ecs::playFramePoint(playOrigin));
+			const world::ChunkCoordinate  originHeld = world::heldChunkOf(at(0.0, 0.0));
 
-			// The tree, placed in its play-frame chunk, and the nav mesh round it, in a world of nav's own.
+			// The tree, placed in its held chunk, and the nav mesh round it, in a world of nav's own.
 			assets::AssetRegistry&	   registry = assets::AssetRegistry::Get();
 			assets::PlacementExecutor executor(registry);
-			const glm::vec2			   treeAt = exactPlayFrame(point(kTree));
 			{
 				assets::SpatialIndex index;
 				assets::PlacedEntity tree;
 				tree.defName = kTreeDefName;
-				tree.point = playFramePoint(treeAt);
+				tree.point = point(kTree);
 				index.insert(tree);
 				assets::AsyncChunkPlacementResult result;
-				result.coord = world::heldChunkOf(ecs::playFramePoint(treeAt));
+				result.coord = world::heldChunkOf(point(kTree));
 				result.spatialIndex = std::move(index);
 				executor.storeChunkResult(std::move(result));
 			}
-			placeNothingElsewhere(executor, nullptr, {world::Sheet::Main, playChunk.column() - 2, playChunk.row() - 2}, {world::Sheet::Main, playChunk.column() + 2, playChunk.row() + 2});
+			placeNothingElsewhere(executor, nullptr, {world::Sheet::Main, originHeld.column() - 2, originHeld.row() - 2}, {world::Sheet::Main, originHeld.column() + 2, originHeld.row() + 2});
 			world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(7, world::SyntheticMap{}));
 			chunks.setLoadRadius(1);
 			chunks.setUnloadRadius(2);
-			chunks.update(ecs::playFramePoint(glm::vec2(treeAt.x, treeAt.y)));
+			chunks.update(point(kTree));
 			chunks.finishPendingGeneration();
 
 			World navWorld;
@@ -136,7 +121,7 @@ namespace ecs {
 			nav.setChunkManager(&chunks);
 			nav.setPlacementData(&executor, nullptr);
 			nav.finishPendingBuilds();
-			EXPECT_FALSE(nav.isValidPosition(treeAt + glm::vec2{0.0F, 0.1F})) << "the tree is in nav's mesh";
+			EXPECT_FALSE(nav.isValidPosition(point(kTree + glm::vec2{0.0F, 0.1F}))) << "the tree is in nav's mesh";
 
 			Trace trace;
 			const nav::RouteTicket ticket = nav.requestRoute(point(kRouteWest), std::array{point(kRouteEast)}, AgentRadius{}.radiusMeters);
@@ -157,10 +142,12 @@ namespace ecs {
 				}
 			}
 
-			// The wall, built in construction's play-frame millimetres.
+			// The wall, its ends on whole millimetres.
+			const world::Frame				wallFrame = world::Frame::at(at(0.0, 0.0));
+			const auto						wholeMillimeter = [&](glm::vec2 meters) { return wallFrame.point(wallFrame.millimeters(point(meters))); };
 			construction::ConstructionWorld construction;
 			const construction::SegmentCommitResult wall = construction.commitSegment(
-				construction::test::at(playFrameMillimeters(point(kWallSouth))), construction::test::at(playFrameMillimeters(point(kWallNorth))), "Wood", "Standard",
+				wholeMillimeter(kWallSouth), wholeMillimeter(kWallNorth), "Wood", "Standard",
 				construction::kInvalidFoundation, construction.version()
 			);
 			EXPECT_TRUE(wall.ok());
@@ -273,12 +260,13 @@ namespace ecs {
 		};
 		expectSame("landing-laid sheet, a few chunks over", {world::Sheet::Main, 8, -2});
 		expectSame("landing-laid sheet, 3,000 km east and 1,000 km south", {world::Sheet::Main, 6003, -1998});
+		expectSame("landing-laid sheet, just over 10,000 km east", {world::Sheet::Main, 19532, 0});
 
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
 		expectSame("small wrapping sheet", {world::Sheet::Main, 5, 3});
 		expectSame("small wrapping sheet, astride the seam meridian", {world::Sheet::Main, 0, -2});
-		// The tree in the last column, which the play frame numbers -1: placement files it there, the grid's sweeps
-		// ask for it by its wrapped column.
+		// The tree in the last column, just west of the seam, where the grid's sweeps ask
+		// for it by its wrapped column.
 		expectSame("small wrapping sheet, the tree west of the seam", {world::Sheet::Main, world::test::kSmallSheetColumns - 1, -2});
 	}
 

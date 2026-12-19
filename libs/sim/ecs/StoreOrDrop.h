@@ -10,7 +10,7 @@
 
 #include "assets/AssetDefinition.h" // ItemCategory
 
-#include <glm/vec2.hpp>
+#include <world/coordinates/WorldPoint.h>
 
 #include <cstdint>
 #include <functional>
@@ -42,7 +42,7 @@ namespace ecs {
 	/// the drop callback enqueues. `stored`, when set, is told each storage container that took something. Returns
 	/// units stored.
 	uint32_t storeOrDrop(
-		World& world, const std::string& defName, uint32_t quantity, glm::vec2 position, const DropResourceCallback& drop,
+		World& world, const std::string& defName, uint32_t quantity, world::WorldPoint position, const DropResourceCallback& drop,
 		const std::function<void(EntityID container)>& stored = {}
 	);
 

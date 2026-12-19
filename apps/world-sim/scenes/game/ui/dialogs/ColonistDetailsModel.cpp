@@ -22,7 +22,6 @@
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
 
-#include <ecs/EntityPosition.h>
 #include <ecs/InventoryMass.h>
 
 #include <algorithm>
@@ -369,6 +368,10 @@ namespace world_sim {
 
 		memoryData.sightRadius = memory->sightRadius;
 
+		// Each remembered place is shown as metres east and north of where the colonist stands.
+		const auto*				standing = world.getComponent<ecs::Location>(colonistId);
+		const world::WorldPoint here = standing != nullptr ? standing->point : world::WorldPoint{};
+
 		auto& assetRegistry = assets::AssetRegistry::Get();
 
 		// Helper to build category from capability
@@ -392,8 +395,9 @@ namespace world_sim {
 				if (entity != nullptr) {
 					MemoryEntity memEntity;
 					memEntity.name = assetRegistry.getDefName(entity->defNameId);
-					memEntity.x = ecs::playFrameMeters(entity->position).x;
-					memEntity.y = ecs::playFrameMeters(entity->position).y;
+					const glm::vec2 fromHere = world::offset(here, entity->position);
+					memEntity.x = fromHere.x;
+					memEntity.y = fromHere.y;
 					category.entities.push_back(memEntity);
 					++displayed;
 				}
@@ -430,8 +434,9 @@ namespace world_sim {
 			const auto*	 colonist = world.getComponent<ecs::Colonist>(sighting->entityId);
 			MemoryEntity memEntity;
 			memEntity.name = colonist != nullptr ? colonist->name : assetRegistry.getDefName(sighting->defNameId);
-			memEntity.x = ecs::playFrameMeters(sighting->lastKnownPosition).x;
-			memEntity.y = ecs::playFrameMeters(sighting->lastKnownPosition).y;
+			const glm::vec2 fromHere = world::offset(here, sighting->lastKnownPosition);
+			memEntity.x = fromHere.x;
+			memEntity.y = fromHere.y;
 			others.entities.push_back(memEntity);
 		}
 		memoryData.categories.push_back(others);
@@ -456,14 +461,10 @@ namespace world_sim {
 		timeSinceTasksRefresh = 0.0F;
 		tasksStale = false;
 
-		// Get colonist position for distance calculations
-		glm::vec2	colonistPosition{0.0F, 0.0F};
-		const auto* position = world.getComponent<ecs::Location>(colonistId);
-		if (position != nullptr) {
-			colonistPosition = ecs::playFrameMeters(position->point);
-		}
-
-		std::vector<adapters::GlobalTaskDisplayData> rows = adapters::getKnownTasks(world, claimIndex, colonistId, colonistPosition);
+		// Places and distances are from where the colonist stands.
+		const auto*									 standing = world.getComponent<ecs::Location>(colonistId);
+		std::vector<adapters::GlobalTaskDisplayData> rows =
+			adapters::getKnownTasks(world, claimIndex, colonistId, standing != nullptr ? standing->point : world::WorldPoint{});
 		adapters::sortTasksForDisplay(rows);
 		const bool changed = !std::ranges::equal(rows, tasksData.tasks, [](const auto& now, const auto& before) {
 			return now.id == before.id && now.status == before.status && now.statusDetail == before.statusDetail;

@@ -1,5 +1,6 @@
 #include "GlobalTaskAdapter.h"
 #include "TaskRowText.h"
+#include "scenes/game/ui/RelativePlaceText.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/RecipeRegistry.h>
@@ -10,8 +11,8 @@
 #include <ecs/components/WorkQueue.h>
 #include <ecs/systems/ColonyGoalWork.h>
 
+#include <glm/geometric.hpp>
 #include <algorithm>
-#include <cmath>
 #include <format>
 #include <optional>
 #include <span>
@@ -182,7 +183,7 @@ namespace world_sim::adapters {
 			const ecs::GoalTaskRegistry& goalRegistry,
 			const ecs::ColonyGoalWork&	 work,
 			const ecs::GoalTask&		 goal,
-			const glm::vec2&			 referencePosition
+			world::WorldPoint			 referencePosition
 		) {
 			GlobalTaskDisplayData data;
 			data.id = goal.id;
@@ -190,15 +191,10 @@ namespace world_sim::adapters {
 			// Build description with parent context
 			data.description = buildGoalDescription(goal, goalRegistry);
 
-			// Format position (destination position)
-			data.position = std::format("({}, {})",
-										static_cast<int>(goal.destinationPosition.x),
-										static_cast<int>(goal.destinationPosition.y));
-
-			// Calculate distance to destination
-			float dx = goal.destinationPosition.x - referencePosition.x;
-			float dy = goal.destinationPosition.y - referencePosition.y;
-			data.distanceValue = std::sqrt(dx * dx + dy * dy);
+			// The destination, from the reference.
+			const glm::vec2 fromReference = world::offset(referencePosition, goal.destinationPosition);
+			data.position = relativePlaceText(fromReference);
+			data.distanceValue = glm::length(fromReference);
 			data.distance = std::format("{}m", static_cast<int>(data.distanceValue));
 
 			TaskRowFacts facts{
@@ -249,7 +245,7 @@ namespace world_sim::adapters {
 		/// and is left out until some colonist is offered work toward it. With `knownTo`, only the goals
 		/// that colonist works or its last decision offered work toward.
 		std::vector<GlobalTaskDisplayData>
-		goalsForDisplay(ecs::World& world, ecs::ClaimIndex& claims, const glm::vec2& referencePosition, std::optional<ecs::EntityID> knownTo) {
+		goalsForDisplay(ecs::World& world, ecs::ClaimIndex& claims, world::WorldPoint referencePosition, std::optional<ecs::EntityID> knownTo) {
 			auto&							   registry = ecs::GoalTaskRegistry::Get();
 			std::vector<GlobalTaskDisplayData> result;
 			const ecs::ColonyGoalWork		   work(world, claims);
@@ -286,12 +282,12 @@ namespace world_sim::adapters {
 
 	} // anonymous namespace
 
-	std::vector<GlobalTaskDisplayData> getGlobalTasks(ecs::World& world, ecs::ClaimIndex& claims, const glm::vec2& referencePosition) {
+	std::vector<GlobalTaskDisplayData> getGlobalTasks(ecs::World& world, ecs::ClaimIndex& claims, world::WorldPoint referencePosition) {
 		return goalsForDisplay(world, claims, referencePosition, std::nullopt);
 	}
 
 	std::vector<GlobalTaskDisplayData>
-	getKnownTasks(ecs::World& world, ecs::ClaimIndex& claims, ecs::EntityID colonist, const glm::vec2& referencePosition) {
+	getKnownTasks(ecs::World& world, ecs::ClaimIndex& claims, ecs::EntityID colonist, world::WorldPoint referencePosition) {
 		return goalsForDisplay(world, claims, referencePosition, colonist);
 	}
 

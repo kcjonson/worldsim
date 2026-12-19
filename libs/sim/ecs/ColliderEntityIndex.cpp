@@ -1,6 +1,5 @@
 #include "ColliderEntityIndex.h"
 
-#include "EntityPosition.h"
 #include "World.h"
 #include "components/AgentRadius.h"
 #include "components/Appearance.h"

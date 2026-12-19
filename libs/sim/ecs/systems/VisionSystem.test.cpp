@@ -55,6 +55,10 @@
 #include <vision/SightPoints.h>
 #include <test-support/TempFolder.h>
 #include <ecs/TestPlanetClock.test.h>
+#include <ecs/LandingPoints.test.h>
+
+using ecs::test::fromLanding;
+using ecs::test::kLanding;
 
 using namespace ecs;
 using assets::AssetRegistry;
@@ -134,7 +138,7 @@ namespace {
 	// PlacementExecutor or ChunkManager wired. Returns the observer's id.
 	EntityID spawnObserver(World& world, glm::vec2 where) {
 		EntityID e = world.createEntity();
-		ecs::setPosition(world, e, ecs::playFramePoint(where));
+		ecs::setPosition(world, e, kLanding + where);
 		world.addComponent<Memory>(e, Memory{});
 		world.getComponent<Memory>(e)->owner = e;
 		return e;
@@ -142,7 +146,7 @@ namespace {
 
 	EntityID spawnTarget(World& world, glm::vec2 at) {
 		EntityID e = world.createEntity();
-		ecs::setPosition(world, e, ecs::playFramePoint(at));
+		ecs::setPosition(world, e, kLanding + at);
 		Appearance ap;
 		ap.defName = kTargetDefName;
 		world.addComponent<Appearance>(e, ap);
@@ -172,7 +176,7 @@ namespace {
 	bool remembers(World& world, EntityID observer, glm::vec2 at) {
 		const Memory* mem = world.getComponent<Memory>(observer);
 		const uint32_t id = assets::AssetRegistry::Get().getDefNameId(kTargetDefName);
-		return mem != nullptr && id != 0 && mem->knowsWorldEntity(ecs::playFramePoint(at), id);
+		return mem != nullptr && id != 0 && mem->knowsWorldEntity(kLanding + at, id);
 	}
 
 	// A minimal pass-1 placement setup: a PlacementExecutor holding one index per chunk with a placed
@@ -185,12 +189,12 @@ namespace {
 		const std::vector<glm::vec2>&		 positions) {
 		std::unordered_map<ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 		for (const glm::vec2 at : positions) {
-			const ChunkCoordinate coord = world::heldChunkOf(ecs::playFramePoint(glm::vec2(at.x, at.y)));
+			const ChunkCoordinate coord = world::heldChunkOf(kLanding + glm::vec2(at.x, at.y));
 			assets::AsyncChunkPlacementResult& result = byChunk[coord];
 			result.coord = coord;
 			PlacedEntity placed;
 			placed.defName = kTargetDefName;
-			placed.point = playFramePoint(at);
+			placed.point = kLanding + at;
 			result.spatialIndex.insert(placed);
 		}
 		for (auto& [coord, result] : byChunk) {
@@ -346,9 +350,9 @@ TEST_F(VisionSystemTest, IndoorSightEndsAtTheSightPolygon) {
 		tick(vision);
 		EXPECT_EQ(vision.polygonBuildCount(), 1u);
 		const glm::vec2 targetPos = observerPos + heading * distance;
-		EXPECT_NE(geometry::pointInPolygon(nav::sheetMillimeters(ecs::playFramePoint(targetPos)), *vision.sightShape(observer)->polygon), geometry::PointInPolygon::Outside)
+		EXPECT_NE(geometry::pointInPolygon(nav::sheetMillimeters(kLanding + targetPos), *vision.sightShape(observer)->polygon), geometry::PointInPolygon::Outside)
 			<< "the polygon reaches past sight";
-		ecs::setPosition(world, observer, ecs::playFramePoint(standAfter));
+		ecs::setPosition(world, observer, kLanding + standAfter);
 		spawnTarget(world, targetPos);
 		tick(vision);
 		EXPECT_EQ(vision.polygonBuildCount(), 1u) << "no rebuild";
@@ -398,7 +402,7 @@ TEST_F(VisionSystemTest, WallPastSightHidesWhatAMoveBringsIntoSight) {
 	tick(sys);
 	ASSERT_EQ(sys.polygonBuildCount(), 1u);
 
-	ecs::setPosition(world, observer, ecs::playFramePoint(glm::vec2{-0.4F, 0.0F}));
+	ecs::setPosition(world, observer, fromLanding(-0.4F, 0.0F));
 	const glm::vec2 targetPos{-30.38F, 0.0F};
 	spawnTarget(world, targetPos);
 	tick(sys);
@@ -525,16 +529,16 @@ TEST_F(VisionSystemTest, OutdoorSightShapeIsCircle) {
 	tick(sys);
 	auto shape = sys.sightShape(observer);
 	ASSERT_TRUE(shape.has_value());
-	EXPECT_EQ(shape->center, ecs::playFramePoint(glm::vec2{4.0F, 7.0F}));
+	EXPECT_EQ(shape->center, fromLanding(4.0F, 7.0F));
 	EXPECT_FLOAT_EQ(shape->radius, 12.5F);
 	EXPECT_EQ(shape->polygon, nullptr);
 	const std::uint64_t revision = shape->polygonRevision;
 
-	ecs::setPosition(world, observer, ecs::playFramePoint(glm::vec2{20.0F, 7.0F}));
+	ecs::setPosition(world, observer, fromLanding(20.0F, 7.0F));
 	tick(sys);
 	shape = sys.sightShape(observer);
 	ASSERT_TRUE(shape.has_value());
-	EXPECT_EQ(shape->center, ecs::playFramePoint(glm::vec2{20.0F, 7.0F}));
+	EXPECT_EQ(shape->center, fromLanding(20.0F, 7.0F));
 	EXPECT_EQ(shape->polygonRevision, revision);
 }
 
@@ -556,18 +560,18 @@ TEST_F(VisionSystemTest, SightShapePolygonRevisionTracksRebuilds) {
 	ASSERT_TRUE(shape.has_value());
 	ASSERT_NE(shape->polygon, nullptr);
 	EXPECT_GE(shape->polygon->size(), 3u);
-	EXPECT_EQ(shape->center, ecs::playFramePoint(glm::vec2{0.5F, 1.5F}));
+	EXPECT_EQ(shape->center, fromLanding(0.5F, 1.5F));
 	EXPECT_FLOAT_EQ(shape->radius, world.getComponent<Memory>(observer)->sightRadius);
 	std::uint64_t revision = shape->polygonRevision;
 
 	tick(sys);
 	EXPECT_EQ(sys.sightShape(observer)->polygonRevision, revision) << "no rebuild, same revision";
 
-	ecs::setPosition(world, observer, ecs::playFramePoint(glm::vec2{0.7F, 1.5F}));
+	ecs::setPosition(world, observer, fromLanding(0.7F, 1.5F));
 	tick(sys);
 	EXPECT_EQ(sys.sightShape(observer)->polygonRevision, revision) << "under the move threshold";
 
-	ecs::setPosition(world, observer, ecs::playFramePoint(glm::vec2{0.5F, 2.2F}));
+	ecs::setPosition(world, observer, fromLanding(0.5F, 2.2F));
 	tick(sys);
 	EXPECT_NE(sys.sightShape(observer)->polygonRevision, revision) << "past the move threshold";
 	revision = sys.sightShape(observer)->polygonRevision;
@@ -649,7 +653,7 @@ TEST_F(VisionSystemTest, LeadHoldsUnderFrameTimeJitter) {
 	sys.setConstructionWorld(&cw);
 	sys.setUpdateInterval(1);
 	const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
-	world.addComponent<MovementTarget>(observer, MovementTarget{.target = ecs::playFramePoint(glm::vec2{5.0F, 0.0F}), .speed = 2.0F, .active = false});
+	world.addComponent<MovementTarget>(observer, MovementTarget{.target = fromLanding(5.0F, 0.0F), .speed = 2.0F, .active = false});
 	constexpr std::array kFrames = {0.0121F, 0.0166F, 0.0213F, 0.0333F, 0.0158F};
 	for (int pass = 0; pass < 20; ++pass) {
 		sys.update(kFrames[static_cast<std::size_t>(pass) % kFrames.size()]);
@@ -681,14 +685,14 @@ TEST_F(VisionSystemTest, PlainObserverTakesThePolygonOnThePassAWallComesIntoReac
 		const std::int64_t faceMm	= 40000 - construction::halfThicknessMm(cw.segments().front());
 		int				   firstPolygon = -1;
 		for (int pass = 0; pass <= 150 && firstPolygon < 0; ++pass) {
-			ecs::setPosition(world, observer, ecs::playFramePoint(glm::vec2{0.1F * static_cast<float>(pass), 0.0F}));
+			ecs::setPosition(world, observer, kLanding + glm::vec2{0.1F * static_cast<float>(pass), 0.0F});
 			tick(sys);
 			if (sys.polygonBuildCount() > 0) {
 				firstPolygon = pass;
 			}
 		}
 		int expected = 0;
-		while (nav::sheetMillimeters(ecs::playFramePoint(glm::vec2{0.1F * static_cast<float>(expected), 0.0F})).x + reachMm < faceMm) {
+		while (nav::sheetMillimeters(kLanding + glm::vec2{0.1F * static_cast<float>(expected), 0.0F}).x + reachMm < faceMm) {
 			++expected;
 		}
 		EXPECT_EQ(firstPolygon, expected) << (halfLengthMm == 250 ? "the stub" : "the wall");
@@ -712,9 +716,9 @@ TEST_F(VisionSystemTest, LeadJitterAcrossAStepBoundaryRebuildsNone) {
 	sys.setConstructionWorld(&cw);
 	sys.setUpdateInterval(1);
 	const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
-	world.addComponent<MovementTarget>(observer, MovementTarget{.target = ecs::playFramePoint(glm::vec2{5.0F, 0.0F}), .speed = 2.0F, .active = true});
+	world.addComponent<MovementTarget>(observer, MovementTarget{.target = fromLanding(5.0F, 0.0F), .speed = 2.0F, .active = true});
 	for (int pass = 0; pass < 20; ++pass) {
-		ecs::setPosition(world, observer, ecs::playFramePoint(glm::vec2{0.1F * static_cast<float>(pass), 0.0F}));
+		ecs::setPosition(world, observer, kLanding + glm::vec2{0.1F * static_cast<float>(pass), 0.0F});
 		sys.update(pass % 2 == 0 ? 0.049F : 0.051F);
 	}
 	EXPECT_EQ(sys.polygonBuildCount(), 4U);
@@ -725,7 +729,7 @@ namespace {
 	// Walks `observer` to `x` metres along +x and runs one pass of `dt`; true when it built.
 	bool walkPass(World& world, VisionSystem& sys, EntityID observer, float x, float dt) {
 		const std::uint64_t before = sys.buildCount();
-		ecs::setPosition(world, observer, ecs::playFramePoint(glm::vec2{x, 0.0F}));
+		ecs::setPosition(world, observer, kLanding + glm::vec2{x, 0.0F});
 		sys.update(dt);
 		return sys.buildCount() != before;
 	}
@@ -742,7 +746,7 @@ TEST_F(VisionSystemTest, HitchFrameLeadIsGoneAtTheNextStepBuild) {
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setUpdateInterval(1);
 	const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
-	world.addComponent<MovementTarget>(observer, MovementTarget{.target = ecs::playFramePoint(glm::vec2{50.0F, 0.0F}), .speed = 2.0F, .active = true});
+	world.addComponent<MovementTarget>(observer, MovementTarget{.target = fromLanding(50.0F, 0.0F), .speed = 2.0F, .active = true});
 	std::vector<int>		  builtAt;
 	std::vector<std::int64_t> leads;
 	for (int pass = 0; pass < 24; ++pass) {
@@ -764,7 +768,7 @@ TEST_F(VisionSystemTest, TenTimesLeadIsGoneAtTheNextStepBuildAtOneTimes) {
 	VisionSystem& sys  = world.registerSystem<VisionSystem>();
 	sys.setUpdateInterval(1);
 	const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
-	world.addComponent<MovementTarget>(observer, MovementTarget{.target = ecs::playFramePoint(glm::vec2{50.0F, 0.0F}), .speed = 2.0F, .active = true});
+	world.addComponent<MovementTarget>(observer, MovementTarget{.target = fromLanding(50.0F, 0.0F), .speed = 2.0F, .active = true});
 	const float		 oneTimes = time.speedScale();
 	std::vector<int> builtAt;
 	for (int pass = 0; pass < 14; ++pass) {
@@ -789,7 +793,7 @@ TEST_F(VisionSystemTest, WalkingAgainAfterStandingStoresAFreshWalkersLead) {
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setUpdateInterval(1);
 	const EntityID walker = spawnObserver(world, {0.0F, 0.0F});
-	world.addComponent<MovementTarget>(walker, MovementTarget{.target = ecs::playFramePoint(glm::vec2{50.0F, 0.0F}), .speed = 2.0F, .active = true});
+	world.addComponent<MovementTarget>(walker, MovementTarget{.target = fromLanding(50.0F, 0.0F), .speed = 2.0F, .active = true});
 	walkPass(world, sys, walker, 0.0F, 0.0163F);
 	ASSERT_TRUE(walkPass(world, sys, walker, 0.1F, 0.29F)) << "the hitch";
 	ASSERT_EQ(sys.sightBodies(walker)->reachLeadMm, 1200);
@@ -804,7 +808,7 @@ TEST_F(VisionSystemTest, WalkingAgainAfterStandingStoresAFreshWalkersLead) {
 	}
 
 	const EntityID fresh = spawnObserver(world, {500.0F, 0.0F});
-	world.addComponent<MovementTarget>(fresh, MovementTarget{.target = ecs::playFramePoint(glm::vec2{550.0F, 0.0F}), .speed = 2.0F, .active = true});
+	world.addComponent<MovementTarget>(fresh, MovementTarget{.target = fromLanding(550.0F, 0.0F), .speed = 2.0F, .active = true});
 	sys.update(0.0163F);
 	EXPECT_EQ(sys.sightBodies(walker)->reachLeadMm, sys.sightBodies(fresh)->reachLeadMm);
 	EXPECT_EQ(sys.sightBodies(walker)->reachLeadMm, kWalkingLeadMm);
@@ -1081,8 +1085,8 @@ TEST_F(VisionSystemTest, RemovedEntityInViewIsForgotten) {
 	ASSERT_TRUE(remembers(world, observer, targetPos)) << "precondition: observer discovers the placed entity";
 
 	// Destructive removal: gone from the index.
-	const ChunkCoordinate coord = world::heldChunkOf(ecs::playFramePoint(glm::vec2(targetPos.x, targetPos.y)));
-	ASSERT_TRUE(executor.removeEntity(coord, playFramePoint(targetPos), kTargetDefName));
+	const ChunkCoordinate coord = world::heldChunkOf(kLanding + glm::vec2(targetPos.x, targetPos.y));
+	ASSERT_TRUE(executor.removeEntity(coord, kLanding + targetPos, kTargetDefName));
 
 	tick(sys);
 	EXPECT_FALSE(remembers(world, observer, targetPos)) << "seeing the empty spot must forget the stale entry";
@@ -1109,8 +1113,8 @@ TEST_F(VisionSystemTest, PresentEntityInViewIsKept) {
 	ASSERT_TRUE(remembers(world, observer, targetPos));
 
 	// Put it on cooldown: still in the index, just not harvestable -> must be kept.
-	executor.startRegrowth(playFramePoint(targetPos), reg.getDefNameId(kTargetDefName), 0.0, 30.0);
-	ASSERT_TRUE(executor.regrowthReadyAt(playFramePoint(targetPos), reg.getDefNameId(kTargetDefName), 0.0).has_value());
+	executor.startRegrowth(kLanding + targetPos, reg.getDefNameId(kTargetDefName), 0.0, 30.0);
+	ASSERT_TRUE(executor.regrowthReadyAt(kLanding + targetPos, reg.getDefNameId(kTargetDefName), 0.0).has_value());
 
 	tick(sys);
 	EXPECT_TRUE(remembers(world, observer, targetPos)) << "a cooldowned (still-indexed) entity must not be forgotten";
@@ -1145,13 +1149,13 @@ TEST_F(VisionSystemTest, RemovedButOccludedEntityIsKept) {
 	Memory* mem = world.getComponent<Memory>(observer);
 	ASSERT_NE(mem, nullptr);
 	mem->rememberWorldEntity(
-		ecs::playFramePoint(targetPos), reg.getDefNameId(kTargetDefName),
+		kLanding + targetPos, reg.getDefNameId(kTargetDefName),
 		reg.getCapabilityMask(reg.getDefNameId(kTargetDefName)));
 	ASSERT_TRUE(remembers(world, observer, targetPos));
 
 	// Remove it from the world. The observer still can't SEE the spot (wall).
-	const ChunkCoordinate coord = world::heldChunkOf(ecs::playFramePoint(glm::vec2(targetPos.x, targetPos.y)));
-	ASSERT_TRUE(executor.removeEntity(coord, playFramePoint(targetPos), kTargetDefName));
+	const ChunkCoordinate coord = world::heldChunkOf(kLanding + glm::vec2(targetPos.x, targetPos.y));
+	ASSERT_TRUE(executor.removeEntity(coord, kLanding + targetPos, kTargetDefName));
 
 	tick(sys);
 	EXPECT_TRUE(remembers(world, observer, targetPos)) << "can't see behind the wall -> must not forget";
@@ -1176,12 +1180,12 @@ TEST_F(VisionSystemTest, RemovedButOutOfRadiusEntityIsKept) {
 	Memory*	 mem = world.getComponent<Memory>(observer);
 	ASSERT_NE(mem, nullptr);
 	mem->rememberWorldEntity(
-		ecs::playFramePoint(targetPos), reg.getDefNameId(kTargetDefName),
+		kLanding + targetPos, reg.getDefNameId(kTargetDefName),
 		reg.getCapabilityMask(reg.getDefNameId(kTargetDefName)));
 	ASSERT_TRUE(remembers(world, observer, targetPos));
 
-	const ChunkCoordinate coord = world::heldChunkOf(ecs::playFramePoint(glm::vec2(targetPos.x, targetPos.y)));
-	ASSERT_TRUE(executor.removeEntity(coord, playFramePoint(targetPos), kTargetDefName));
+	const ChunkCoordinate coord = world::heldChunkOf(kLanding + glm::vec2(targetPos.x, targetPos.y));
+	ASSERT_TRUE(executor.removeEntity(coord, kLanding + targetPos, kTargetDefName));
 
 	tick(sys);
 	EXPECT_TRUE(remembers(world, observer, targetPos)) << "out of sight radius -> must not forget";
@@ -1219,11 +1223,11 @@ TEST_F(VisionSystemTest, ShoreNeverReconciled) {
 	const glm::vec2 shorePos{2.0F, 0.0F}; // in view, in the (empty) processed chunk
 	Memory*			mem = world.getComponent<Memory>(observer);
 	ASSERT_NE(mem, nullptr);
-	mem->rememberWorldEntity(ecs::playFramePoint(shorePos), shoreId, reg.getCapabilityMask(shoreId));
-	ASSERT_TRUE(mem->knowsWorldEntity(ecs::playFramePoint(shorePos), shoreId));
+	mem->rememberWorldEntity(kLanding + shorePos, shoreId, reg.getCapabilityMask(shoreId));
+	ASSERT_TRUE(mem->knowsWorldEntity(kLanding + shorePos, shoreId));
 
 	tick(sys);
-	EXPECT_TRUE(mem->knowsWorldEntity(ecs::playFramePoint(shorePos), shoreId)) << "the shore is terrain, never reconciled away";
+	EXPECT_TRUE(mem->knowsWorldEntity(kLanding + shorePos, shoreId)) << "the shore is terrain, never reconciled away";
 }
 
 // Piles and storage containers live only in the ECS, never in the placement index. Seen by pass 2 each tick, they
@@ -1304,7 +1308,7 @@ TEST_F(VisionSystemTest, CratedItemIsNotRememberedAndRecratingForgetsIt) {
 TEST_F(VisionSystemTest, ShorePointsInSightAreRemembered) {
 	world::ChunkManager chunks(lakeSampler());
 	chunks.setLoadRadius(0);
-	chunks.update(ecs::playFramePoint(glm::vec2(48.0F, 48.0F)));
+	chunks.update(fromLanding(48.0F, 48.0F));
 	chunks.finishPendingGeneration();
 	const world::Chunk* chunk = chunks.getChunk({world::Sheet::Main, 0, 0});
 	ASSERT_TRUE(chunk != nullptr && chunk->isReady());
@@ -1332,7 +1336,7 @@ TEST_F(VisionSystemTest, ShorePointsInSightAreRemembered) {
 		const float			   dy	= at.y - eye.y;
 		const bool			   seen = dx * dx + dy * dy <= mem->sightRadius * mem->sightRadius;
 		inSight += seen ? 1 : 0;
-		EXPECT_EQ(mem->knowsWorldEntity(ecs::playFramePoint(at), shoreId), seen) << at.x << ", " << at.y;
+		EXPECT_EQ(mem->knowsWorldEntity(kLanding + at, shoreId), seen) << at.x << ", " << at.y;
 		EXPECT_FALSE(water.isInsideWater(p)) << at.x << ", " << at.y;
 		EXPECT_LE(water.distanceToWaterMm(p), 301.0) << at.x << ", " << at.y;
 	}
@@ -1368,9 +1372,9 @@ TEST_F(VisionSystemTest, LandingCrewKnowsTheLandingArea) {
 	spawnTarget(world, nearEcs);
 	spawnTarget(world, farEcs);
 
-	ASSERT_TRUE(executor.removeEntity(world::heldChunkOf(ecs::playFramePoint(glm::vec2(cleared.x, cleared.y))), playFramePoint(cleared), kTargetDefName));
+	ASSERT_TRUE(executor.removeEntity(world::heldChunkOf(kLanding + glm::vec2(cleared.x, cleared.y)), kLanding + cleared, kTargetDefName));
 	const EntityID member = spawnObserver(world, drop + glm::vec2{0.5F, 0.0F});
-	sys.rememberArea(member, ecs::playFramePoint(drop), NavigationSystem::kLandingSightMeters);
+	sys.rememberArea(member, kLanding + drop, NavigationSystem::kLandingSightMeters);
 
 	EXPECT_TRUE(remembers(world, member, nearPlaced)) << "a placed thing 100 m from the drop, behind a wall";
 	EXPECT_FALSE(world.getComponent<Memory>(member)->knowsSegment(wall)) << "no structure pass";
@@ -1395,7 +1399,7 @@ TEST_F(VisionSystemTest, LaterColonistDoesNotKnowTheLandingArea) {
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setPlacementData(&executor, &processed);
 	const EntityID member = spawnObserver(world, drop);
-	sys.rememberArea(member, ecs::playFramePoint(drop), NavigationSystem::kLandingSightMeters);
+	sys.rememberArea(member, kLanding + drop, NavigationSystem::kLandingSightMeters);
 	tick(sys);
 
 	const EntityID arrival = spawnObserver(world, drop);
@@ -1423,7 +1427,7 @@ TEST_F(VisionSystemTest, MoverInSightIsRememberedWithKindPositionAndTime) {
 	ASSERT_NE(sighting, nullptr);
 	EXPECT_EQ(sighting->entityId, second);
 	EXPECT_EQ(sighting->defNameId, AssetRegistry::Get().getDefNameId(kMoverDefName));
-	EXPECT_EQ(ecs::playFrameMeters(sighting->lastKnownPosition), glm::vec2(5.0F, 0.0F));
+	EXPECT_EQ(world::offset(kLanding, sighting->lastKnownPosition), glm::vec2(5.0F, 0.0F));
 	EXPECT_DOUBLE_EQ(sighting->lastSeenAt, clock.simulationSeconds());
 	EXPECT_NE(sightingOf(world, second, first), nullptr) << "the other looks back";
 	EXPECT_EQ(sightingOf(world, first, first), nullptr) << "a colonist does not record itself";
@@ -1463,14 +1467,14 @@ TEST_F(VisionSystemTest, SecondSightingUpdatesTheSameEntry) {
 	tick(sys);
 	const double firstSeen = sightingOf(world, observer, walker)->lastSeenAt;
 
-	ecs::setPosition(world, walker, ecs::playFramePoint(glm::vec2{8.0F, 3.0F}));
+	ecs::setPosition(world, walker, fromLanding(8.0F, 3.0F));
 	clock.skipTime(15.0F);
 	tick(sys);
 
 	const KnownDynamicEntity* sighting = sightingOf(world, observer, walker);
 	ASSERT_NE(sighting, nullptr);
 	EXPECT_EQ(world.getComponent<Memory>(observer)->knownDynamicEntities.size(), 1u);
-	EXPECT_EQ(ecs::playFrameMeters(sighting->lastKnownPosition), glm::vec2(8.0F, 3.0F));
+	EXPECT_EQ(world::offset(kLanding, sighting->lastKnownPosition), glm::vec2(8.0F, 3.0F));
 	EXPECT_DOUBLE_EQ(sighting->lastSeenAt, firstSeen + 15.0);
 }
 
@@ -1492,7 +1496,7 @@ TEST_F(VisionSystemTest, DestroyedMoverStaysAsSeenAndAReusedIndexIsAnotherMover)
 	tick(sys);
 	const KnownDynamicEntity* kept = sightingOf(world, observer, gone);
 	ASSERT_NE(kept, nullptr);
-	EXPECT_EQ(ecs::playFrameMeters(kept->lastKnownPosition), glm::vec2(5.0F, 0.0F));
+	EXPECT_EQ(world::offset(kLanding, kept->lastKnownPosition), glm::vec2(5.0F, 0.0F));
 	EXPECT_DOUBLE_EQ(kept->lastSeenAt, seenAt);
 
 	const EntityID newcomer = spawnMover(world, {-4.0F, 2.0F});
@@ -1502,8 +1506,8 @@ TEST_F(VisionSystemTest, DestroyedMoverStaysAsSeenAndAReusedIndexIsAnotherMover)
 
 	const Memory& memory = *world.getComponent<Memory>(observer);
 	EXPECT_EQ(memory.knownDynamicEntities.size(), 2u);
-	EXPECT_EQ(ecs::playFrameMeters(sightingOf(world, observer, gone)->lastKnownPosition), glm::vec2(5.0F, 0.0F)) << "the old entry is untouched";
-	EXPECT_EQ(ecs::playFrameMeters(sightingOf(world, observer, newcomer)->lastKnownPosition), glm::vec2(-4.0F, 2.0F));
+	EXPECT_EQ(world::offset(kLanding, sightingOf(world, observer, gone)->lastKnownPosition), glm::vec2(5.0F, 0.0F)) << "the old entry is untouched";
+	EXPECT_EQ(world::offset(kLanding, sightingOf(world, observer, newcomer)->lastKnownPosition), glm::vec2(-4.0F, 2.0F));
 
 	const uint32_t			   kind = AssetRegistry::Get().getDefNameId(kMoverDefName);
 	std::vector<EntityID>	   company;

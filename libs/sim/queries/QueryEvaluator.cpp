@@ -1,7 +1,6 @@
 #include "QueryEvaluator.h"
 
 #include <ecs/ColonyMembership.h>
-#include <ecs/EntityPosition.h>
 #include <ecs/FoodServices.h>
 #include <ecs/InventoryMass.h>
 #include <ecs/GoalTaskRegistry.h>
@@ -977,11 +976,9 @@ namespace queries {
 			return end;
 		}
 
-		/// The placed items read the play frame until they hold points (step 5).
 		[[nodiscard]] std::optional<world::WorldPoint> askRouteEnd(world::WorldPoint target) const {
-			const glm::vec2 at = ecs::playFrameMeters(target);
 			// An item used from its use areas is reached at its stand point on his own component (rotatable-placed-items 12).
-			const ecs::PlacedItemIndex::Entry* item = world.placedItems != nullptr ? world.placedItems->installedAt(at) : nullptr;
+			const ecs::PlacedItemIndex::Entry* item = world.placedItems != nullptr ? world.placedItems->installedAt(target) : nullptr;
 			const ecs::PlacedItemIndex::Entry* usedItem = item != nullptr && !item->world.useAreas.empty() ? item : nullptr;
 			return ecs::routeEndAt(*world.navigation, usedItem, request.position, hisLabel, request.agentRadius, target);
 		}

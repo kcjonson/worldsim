@@ -180,8 +180,9 @@ namespace world {
 	[[nodiscard]] ChunkCoordinate heldChunkOf(WorldPoint point);
 
 	// The held chunks a box touches, edges included: a low corner and a size in metres east and north, numbered from
-	// heldChunkOf(low) without a wrap, row by row, each row's columns west to east. Empty for a negative size. Step 17
-	// makes it WorldGrid::chunksCovering.
+	// heldChunkOf(low) without a wrap, row by row, each row's columns west to east. A box that crosses the half-width
+	// line eastward names columns past W/2-1, the same way the chunk manager's spans do, though heldChunkOf of a point
+	// there counts from -W/2. Empty for a negative size. Step 17 makes it WorldGrid::chunksCovering.
 	[[nodiscard]] std::vector<ChunkCoordinate> heldChunksCovering(WorldPoint low, glm::dvec2 sizeMeters);
 
 } // namespace world

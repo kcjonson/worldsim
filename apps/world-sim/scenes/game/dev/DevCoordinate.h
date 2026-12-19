@@ -9,14 +9,12 @@
 //     landing                    the landing point
 //     latlon:<latitude>,<longitude>  parses, and is refused until the grid maps latitude and longitude
 //
-// A list (pts=) is coordinates separated by ';'. Offsets parse and print as doubles. The landing is the
-// play frame's zero (ecs::playFramePoint).
+// A list (pts=) is coordinates separated by ';'. Offsets parse and print as doubles. The landing is the landing-laid
+// sheet's zero until step 17.
 
 #include <ecs/EntityID.h>
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/coordinates/WorldPoint.h>
-
-#include <cedar/math/Types.h> // cedar::Vec2
 
 #include <glm/vec2.hpp>
 
@@ -85,11 +83,15 @@ namespace world_sim {
 	/// refuses the whole list.
 	DevPoints parseDevPoints(std::string_view text, const EntityPlace& entityPlace);
 
-	/// The point's play-frame metres, for the systems that still read them (world-coordinates.md section 13).
-	cedar::Vec2 playFrameVec(world::WorldPoint point);
+	/// The landing point, every dev coordinate's anchor when none is named.
+	world::WorldPoint devLandingPoint();
+	/// The point that many metres east and north of the landing, and a point's metres from the landing: how the dev
+	/// API reads and prints its landing offsets (x,y fields and plain at=x,y).
+	world::WorldPoint devPointFromLanding(glm::dvec2 eastNorthMeters);
+	glm::dvec2		  devMetersFromLanding(world::WorldPoint point);
 
-	/// A point for a state view: {"sheet","chunk":[column,row],"inChunk":[east,north] to the millimetre,
-	/// "fromLanding":[east,north] to the nanometre}.
+	/// A point for a state view: {"sheet","chunk":[column,row] in held numbering (world::heldChunkOf, until step 17),
+	/// "inChunk":[east,north] to the millimetre, "fromLanding":[east,north] to the nanometre}.
 	std::string devPointJson(world::WorldPoint point);
 
 	/// Empty when `got` reaches `least`; otherwise the message naming the verb and how many points it needs.

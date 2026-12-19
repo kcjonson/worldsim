@@ -6,7 +6,6 @@
 #include "../ActionSystem.h"
 
 #include "../../ColonyMembership.h"
-#include "../../EntityPosition.h"
 #include "../../FoodServices.h"
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
@@ -463,7 +462,7 @@ namespace ecs {
 
 	bool ActionSystem::usedFromUseArea(const ChainTarget& target) const {
 		const PlacedItemSystem*		  items = world->tryGetSystem<PlacedItemSystem>();
-		const PlacedItemIndex::Entry* item = items != nullptr ? items->items().installedAt(playFrameMeters(target.position)) : nullptr;
+		const PlacedItemIndex::Entry* item = items != nullptr ? items->items().installedAt(target.position) : nullptr;
 		return item != nullptr && !item->world.useAreas.empty();
 	}
 
@@ -1612,7 +1611,7 @@ namespace ecs {
 			if (const auto* packaged = world.getComponent<Packaged>(packagedEntity)) {
 				const auto* at = world.getComponent<Location>(packagedEntity);
 				return packaged->targetPosition.has_value() && at != nullptr &&
-					   world::distanceMeters(at->point, playFramePoint(*packaged->targetPosition)) <= ActionSystem::kSameSpotMeters;
+					   world::distanceMeters(at->point, *packaged->targetPosition) <= ActionSystem::kSameSpotMeters;
 			}
 		}
 		const auto& registry = assets::AssetRegistry::Get();
@@ -1752,7 +1751,7 @@ namespace ecs {
 			const uint32_t	   quantity = std::min(progress.takenQuantity, ecs::availableQuantity(actor.inventory, name));
 			const uint32_t	   removed = ecs::removeAvailable(actor.inventory, name, quantity);
 			if (removed > 0) {
-				ecs::storeOrDrop(*world, name, removed, playFrameMeters(actor.position), m_onDropResource);
+				ecs::storeOrDrop(*world, name, removed, actor.position, m_onDropResource);
 			}
 		}
 		if (auto* episode = progress.entryKind == ChainEntryKind::LowMood ? world->getComponent<LowMoodEpisode>(actor.entity) : nullptr;
@@ -1791,8 +1790,7 @@ namespace ecs {
 		}
 		const uint32_t removed = ecs::removeAvailable(*inventory, name, std::min(quantity, ecs::availableQuantity(*inventory, name)));
 		if (removed > 0) {
-			const glm::vec2 standing = playFrameMeters(position->point);
-			m_onDropResource(name, standing.x, standing.y, removed, standing);
+			m_onDropResource(name, position->point, removed, position->point);
 		}
 		return removed;
 	}

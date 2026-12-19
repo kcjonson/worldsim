@@ -149,6 +149,17 @@ namespace world_sim {
 			}
 		}
 
+		// What the screen shows, padded by `marginMeters`, in `frame`'s metres.
+		cedar::Rect visibleIn(const world::Frame& frame, const world::VisibleArea& visible, float marginMeters) {
+			const glm::vec2 low = world::offset(frame.point(glm::vec2{0.0F, 0.0F}), visible.low);
+			return {
+				low.x - marginMeters,
+				low.y - marginMeters,
+				static_cast<float>(visible.sizeMeters.x) + 2.0F * marginMeters,
+				static_cast<float>(visible.sizeMeters.y) + 2.0F * marginMeters,
+			};
+		}
+
 		// Why commitRemoval refused, in the validator's words where it has them.
 		std::string removalRefusal(ec::CommitStatus status) {
 			switch (status) {
@@ -211,12 +222,12 @@ namespace world_sim {
 
 	bool DrawingSystem::pointSeen(cedar::Vec2 p) const {
 		const ecs::PlayerVisibilitySystem* visibility = visibilityGate();
-		return visibility == nullptr || visibility->isSeen(ecs::playFramePoint(playMeters(p)));
+		return visibility == nullptr || visibility->isSeen(frame_.point(p));
 	}
 
 	bool DrawingSystem::areaSeen(const std::vector<cedar::Vec2>& pts) const {
 		const ecs::PlayerVisibilitySystem* visibility = visibilityGate();
-		return visibility == nullptr || visibility->covers(ecs::playFramePoints(playMeters(pts)));
+		return visibility == nullptr || visibility->covers(worldPoints(pts));
 	}
 
 	bool DrawingSystem::chainSeen(const std::vector<cedar::Vec2>& pts) const {
@@ -224,21 +235,20 @@ namespace world_sim {
 		if (visibility == nullptr) {
 			return true;
 		}
-		const std::vector<glm::vec2> play = playMeters(pts);
-		for (const glm::vec2 point : play) {
-			if (!visibility->isSeen(ecs::playFramePoint(point))) {
+		for (const cedar::Vec2 point : pts) {
+			if (!visibility->isSeen(frame_.point(point))) {
 				return false;
 			}
 		}
 		for (std::size_t i = 0; i + 1 < pts.size(); ++i) {
-			const glm::vec2 from = play[i];
-			const glm::vec2 to = play[i + 1];
+			const glm::vec2 from = pts[i];
+			const glm::vec2 to = pts[i + 1];
 			const float		length = glm::distance(from, to);
 			if (length < kChainSeenMinLengthMeters) {
 				continue;
 			}
 			const glm::vec2 side = glm::vec2{from.y - to.y, to.x - from.x} / length * kChainSeenHalfWidthMeters;
-			if (!visibility->covers(ecs::playFramePoints({from + side, to + side, to - side, from - side}))) {
+			if (!visibility->covers(worldPoints({from + side, to + side, to - side, from - side}))) {
 				return false;
 			}
 		}
@@ -299,24 +309,6 @@ namespace world_sim {
 			points.push_back(frame_.point(point));
 		}
 		return points;
-	}
-
-	glm::vec2 DrawingSystem::playMeters(cedar::Vec2 frameMeters) const {
-		return ecs::playFrameMeters(frame_.point(frameMeters));
-	}
-
-	std::vector<glm::vec2> DrawingSystem::playMeters(const std::vector<cedar::Vec2>& frameMeters) const {
-		std::vector<glm::vec2> play;
-		play.reserve(frameMeters.size());
-		for (const cedar::Vec2 point : frameMeters) {
-			play.push_back(playMeters(point));
-		}
-		return play;
-	}
-
-	cedar::Vec2 DrawingSystem::playMetersFloat(cedar::Vec2 frameMeters) const {
-		const glm::vec2 play = playMeters(frameMeters);
-		return {play.x, play.y};
 	}
 
 	cedar::Vec2 DrawingSystem::screenOf(cedar::Vec2 frameMeters, int viewportWidth, int viewportHeight) const {
@@ -1211,7 +1203,9 @@ namespace world_sim {
 		return entity;
 	}
 
-	void DrawingSystem::resizeBlueprintEntity(ec::FoundationId id, float areaBefore, const construction::FoundationModifyResult& result) {
+	void DrawingSystem::resizeBlueprintEntity(
+		ec::FoundationId id, float areaBefore, const world::Frame& frame, const construction::FoundationModifyResult& result
+	) {
 		const auto* foundation = constructionWorld_.get(id);
 		if (ecsWorld_ == nullptr || foundation == nullptr) {
 			return;
@@ -1231,11 +1225,10 @@ namespace world_sim {
 		blueprint->workTotal = sizing.workTotal;
 		if (result.subtract) {
 			// The excess lands on the ground the cut freed, not on a floor that may be under construction.
-			const geometry::Vec2d freed = geometry::interiorPoint(result.piece);
-			const double		  millimetersPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
-			constructionSystem.dropDeliveredBeyondRequired(
-				foundation->entity, {static_cast<float>(freed.x / millimetersPerMeter), static_cast<float>(freed.y / millimetersPerMeter)}
-			);
+			const geometry::Vec2d	freed = geometry::interiorPoint(result.piece);
+			const double			millimetersPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
+			const world::WorldPoint freedPoint = frame.point(glm::dvec2(freed.x, freed.y) / millimetersPerMeter);
+			constructionSystem.dropDeliveredBeyondRequired(foundation->entity, freedPoint);
 			// Work is spread over the floor, so what was done on the removed part goes with it.
 			if (areaBefore > 0.0F) {
 				blueprint->workDone = std::min(blueprint->workDone * (areaAfter / areaBefore), blueprint->workTotal);
@@ -1613,35 +1606,36 @@ namespace world_sim {
 	}
 
 	DrawingSystem::FoundationModifyOutcome
-	DrawingSystem::applyModify(ec::FoundationId target, const std::vector<cedar::Vec2>& chain, bool subtract) {
-		// The two ends land on the target as the tool lands them, once, and the chain is judged in millimetres. The dev
-		// verb's chain is play-frame metres, read in a frame at its first point (the tool's frame follows its pointer).
-		const auto		   pointOf = [](cedar::Vec2 meters) { return ecs::playFramePoint(geometry::quantize(meters)); };
-		const world::Frame frame = world::Frame::at(chain.empty() ? world::WorldPoint{} : pointOf(chain.front()));
+	DrawingSystem::applyModify(ec::FoundationId target, const std::vector<world::WorldPoint>& chain, bool subtract) {
+		// The two ends land on the target as the tool lands them, once, and the chain is judged in millimetres, in a
+		// frame at its first point (the tool's frame follows its pointer).
+		if (chain.empty()) {
+			// No chain to read: validateModify refuses it, in any frame.
+			const world::Frame frame{world::ChunkCoordinate{}};
+			const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_, frame, placedItems());
+			return applyValidatedModify(target, frame, 0, validator.validateModify(target, {}, subtract, foundationBlueprint(target)));
+		}
+		const world::Frame frame = world::Frame::at(chain.front());
 		geometry::Ring	   chainMm;
 		chainMm.reserve(chain.size());
-		for (const cedar::Vec2 point : chain) {
-			chainMm.push_back(frame.millimeters(pointOf(point)));
+		for (const world::WorldPoint& point : chain) {
+			chainMm.push_back(frame.millimeters(point));
 		}
-		if (!chainMm.empty()) {
-			const assets::SnappingConfig& snapping = ConstructionRegistry::Get().snapping();
-			const world::WorldPoint		  corner = frame.point(geometry::Vec2i64{0, 0});
-			const auto					  unrounded = [&corner](cedar::Vec2 meters) {
-				 const glm::dvec2 at = world::offsetExact(corner, ecs::playFramePoint(glm::vec2{meters.x, meters.y})) *
-									   static_cast<double>(geometry::kMillimetersPerMeter);
-				 return geometry::Vec2d{at.x, at.y};
-			};
-			chainMm.front() = landOnTarget(target, frame, unrounded(chain.front()), snapping).value_or(chainMm.front());
-			chainMm.back() = landOnTarget(target, frame, unrounded(chain.back()), snapping).value_or(chainMm.back());
-		}
+		const assets::SnappingConfig& snapping = ConstructionRegistry::Get().snapping();
+		const auto					  unrounded = [&frame](world::WorldPoint point) {
+			 const glm::dvec2 at = frame.metersExact(point) * static_cast<double>(geometry::kMillimetersPerMeter);
+			 return geometry::Vec2d{at.x, at.y};
+		};
+		chainMm.front() = landOnTarget(target, frame, unrounded(chain.front()), snapping).value_or(chainMm.front());
+		chainMm.back() = landOnTarget(target, frame, unrounded(chain.back()), snapping).value_or(chainMm.back());
 		const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_, frame, placedItems());
-		return applyValidatedModify(target, frame, chain, validator.validateModify(target, chainMm, subtract, foundationBlueprint(target)));
+		return applyValidatedModify(target, frame, chain.size(), validator.validateModify(target, chainMm, subtract, foundationBlueprint(target)));
 	}
 
 	DrawingSystem::FoundationModifyOutcome DrawingSystem::applyValidatedModify(
 		construction::FoundationId					target,
 		const world::Frame&							frame,
-		const std::vector<cedar::Vec2>&				chain,
+		std::size_t									chainPoints,
 		const construction::FoundationModifyResult& result
 	) {
 		FoundationModifyOutcome outcome;
@@ -1684,7 +1678,7 @@ namespace world_sim {
 				return outcome;
 			}
 			takeDownWalls(result);
-			resizeBlueprintEntity(target, areaBefore, result);
+			resizeBlueprintEntity(target, areaBefore, frame, result);
 			outcome.entity = constructionWorld_.get(target)->entity;
 		}
 
@@ -1695,7 +1689,7 @@ namespace world_sim {
 			"Foundation #%llu modified (%s, %zu points): outline %.1f m^2%s, %zu walls and %zu openings taken",
 			static_cast<unsigned long long>(target),
 			result.subtract ? "cut" : "addition",
-			chain.size(),
+			chainPoints,
 			static_cast<double>(outcome.areaSquareMeters),
 			outcome.extension != ec::kInvalidFoundation ? " (extension blueprint)"
 			: outcome.removal != ec::kInvalidRemoval	? " (removal pending)"
@@ -1854,7 +1848,7 @@ namespace world_sim {
 		// The verdict passed modifyPreview_, the chain's validation from this click's move.
 		std::vector<cedar::Vec2> chain = points_;
 		chain.push_back(cursor_);
-		const FoundationModifyOutcome outcome = applyValidatedModify(modifyTarget_, frame_, chain, modifyPreview_);
+		const FoundationModifyOutcome outcome = applyValidatedModify(modifyTarget_, frame_, chain.size(), modifyPreview_);
 		if (!outcome.ok) {
 			if (callbacks_.onToast) {
 				callbacks_.onToast("Can't modify foundation", outcome.reason);
@@ -1910,7 +1904,7 @@ namespace world_sim {
 			return false;
 		}
 		return construction::wallMeetsItems(
-			*items, construction::drawnWallOutline(world, frame_, ec::nearestMillimeters(chain), preset.halfThicknessMm)
+			*items, frame_, construction::drawnWallOutline(world, frame_, ec::nearestMillimeters(chain), preset.halfThicknessMm)
 		);
 	}
 
@@ -2539,7 +2533,7 @@ namespace world_sim {
 	}
 
 	DrawingSystem::DevWallCommit DrawingSystem::devCommitWalls(
-		const std::vector<cedar::Vec2>& pts,
+		const std::vector<world::WorldPoint>& pts,
 		const std::string&					 material,
 		const std::string&					 thicknessPreset,
 		ec::FoundationId					 host,
@@ -2562,12 +2556,11 @@ namespace world_sim {
 		if (pts.empty()) {
 			return outcome;
 		}
-		// The chain is play-frame metres, read in a frame at its first point.
-		const auto		   pointOf = [](cedar::Vec2 meters) { return ecs::playFramePoint(geometry::quantize(meters)); };
-		const world::Frame frame = world::Frame::at(pointOf(pts.front()));
+		// The chain is read in a frame at its first point.
+		const world::Frame frame = world::Frame::at(pts.front());
 		for (std::size_t i = 0; i + 1 < pts.size(); ++i) {
-			const geometry::Vec2i64 qa = frame.millimeters(pointOf(pts[i]));
-			const geometry::Vec2i64 qb = frame.millimeters(pointOf(pts[i + 1]));
+			const geometry::Vec2i64 qa = frame.millimeters(pts[i]);
+			const geometry::Vec2i64 qb = frame.millimeters(pts[i + 1]);
 			const construction::ConstructionValidator devValidator(ConstructionRegistry::Get().constraints(), constructionWorld_, frame);
 			if (!devValidator.checkSpanClearOfOpenings(qa, qb, devPreset, host).ok()) {
 				++outcome.skippedOnOpening;
@@ -2959,7 +2952,7 @@ namespace world_sim {
 		for (std::size_t index = 0; index < ordered.size() && constructionSystem != nullptr; ++index) {
 			const ecs::EntityID entity = constructionWorld_.getSegment(ordered[index].id)->entity;
 			if (const auto* position = ecsWorld_->getComponent<ecs::Location>(entity); position != nullptr) {
-				constructionSystem->dropDeliveredBeyondRequired(entity, ecs::playFrameMeters(position->point));
+				constructionSystem->dropDeliveredBeyondRequired(entity, position->point);
 			}
 		}
 	}
@@ -3271,6 +3264,7 @@ namespace world_sim {
 
 	DrawingSnapshot DrawingSystem::snapshot() const {
 		DrawingSnapshot shot;
+		shot.frame = frame_;
 		shot.tool = activeTool();
 		shot.lengthIncrementMeters = snappingAtZoom().lengthIncrementMeters;
 		if (!shot.tool) {
@@ -3280,22 +3274,13 @@ namespace world_sim {
 			return shot;
 		}
 
-		// The dev view reads play-frame metres.
-		const auto play = [this](const std::vector<cedar::Vec2>& points) {
-			std::vector<cedar::Vec2> out;
-			out.reserve(points.size());
-			for (const cedar::Vec2 point : points) {
-				out.push_back(playMetersFloat(point));
-			}
-			return out;
-		};
 		shot.followingPointer = followingPointer_;
 		if (followingPointer_) {
-			shot.pointer = playMetersFloat(pointerWorld_);
+			shot.pointer = pointerWorld_;
 		}
 		shot.pressPending = hasPendingPress();
-		shot.points = play(points_);
-		shot.rectangleCorners = play(rectangleCorners_);
+		shot.points = points_;
+		shot.rectangleCorners = rectangleCorners_;
 		shot.rectangleLabel = rectangleLabel_;
 		shot.status = status();
 		switch (activeTool_) {
@@ -3314,7 +3299,6 @@ namespace world_sim {
 		if (activeTool_ == ToolKind::Opening) {
 			if (followingPointer_) {
 				shot.openingSnap = openingSnap_;
-				shot.openingSnap->point = playMetersFloat(openingSnap_.point);
 			}
 			return shot;
 		}
@@ -3324,12 +3308,8 @@ namespace world_sim {
 				segmentLength = std::hypot(lastSnap_.point.x - points_.back().x, lastSnap_.point.y - points_.back().y);
 			}
 			std::vector<construction::SnapGuide> guides(lastSnap_.guides.begin(), lastSnap_.guides.begin() + static_cast<std::ptrdiff_t>(lastSnap_.guideCount));
-			for (construction::SnapGuide& guide : guides) {
-				guide.from = playMetersFloat(guide.from);
-				guide.to = playMetersFloat(guide.to);
-			}
 			shot.snap = DrawingSnapshot::Snap{
-				.point = playMetersFloat(lastSnap_.point),
+				.point = lastSnap_.point,
 				.kind = lastSnap_.kind,
 				.rectangleKind = rectangleSnapKind_,
 				.guides = std::move(guides),
@@ -3373,23 +3353,12 @@ namespace world_sim {
 			}
 		);
 
-		// Cull to the viewport, in the play frame the committed geometry is held in (world-coordinates.md 13). The
-		// margin covers outline widths and the band half-thickness so edge geometry doesn't pop at the screen border.
+		// Cull to the viewport, in each piece's own frame. The margin covers outline widths and the band
+		// half-thickness so edge geometry doesn't pop at the screen border.
 		constexpr float			 kCullMarginMeters = 2.0F;
 		const world::VisibleArea visible = camera_->visibleArea(viewportW, viewportH, kPixelsPerMeter);
-		const glm::vec2			 visibleLow = ecs::playFrameMeters(visible.low);
-		const cedar::Rect		 visibleWorld{
-			   visibleLow.x - kCullMarginMeters,
-			   visibleLow.y - kCullMarginMeters,
-			   static_cast<float>(visible.sizeMeters.x) + 2.0F * kCullMarginMeters,
-			   static_cast<float>(visible.sizeMeters.y) + 2.0F * kCullMarginMeters,
-		};
 
 		const auto& fs = ConstructionRegistry::Get().rendering().foundation;
-
-		auto toScreen = [&](cedar::Vec2 w) -> cedar::Vec2 {
-			return camera_->worldToScreen(frame_.point(w), viewportW, viewportH, kPixelsPerMeter);
-		};
 
 		// --- Unbuilt foundations: the wireframe of the slab, with a fill (D8) ----------
 		// Each renders in three layers over its floor: a faint translucent "blueprint"
@@ -3400,10 +3369,13 @@ namespace world_sim {
 		std::vector<cedar::Vec2> screen;
 		std::vector<cedar::Vec2> fill;
 		for (const auto& g : committedCache_.foundations()) {
-			if (!g.aabb.intersects(visibleWorld)) {
+			if (!g.aabb.intersects(visibleIn(g.frame, visible, kCullMarginMeters))) {
 				continue;
 			}
 			const float progress = blueprintProgress(g.entity);
+			const auto	toScreen = [&](cedar::Vec2 meters) {
+				 return camera_->worldToScreen(g.frame.point(meters), viewportW, viewportH, kPixelsPerMeter);
+			};
 
 			screen.clear();
 			screen.reserve(g.ring.size());
@@ -3471,9 +3443,12 @@ namespace world_sim {
 		const cedar::Color removalFill = toColor(removalStyle.subtractColor, removalStyle.removalFillAlpha);
 		const cedar::Color removalEdge = toColor(removalStyle.subtractColor);
 		for (const auto& part : committedCache_.removals()) {
-			if (!part.aabb.intersects(visibleWorld)) {
+			if (!part.aabb.intersects(visibleIn(part.frame, visible, kCullMarginMeters))) {
 				continue;
 			}
+			const auto toScreen = [&](cedar::Vec2 meters) {
+				return camera_->worldToScreen(part.frame.point(meters), viewportW, viewportH, kPixelsPerMeter);
+			};
 			fill.clear();
 			for (const auto& vertex : part.fillVertices) {
 				fill.push_back(toScreen(vertex));
@@ -3502,7 +3477,7 @@ namespace world_sim {
 		// z values (50-64) only order committed construction against itself: the caller flushes this pass before
 		// the entity pass, so they never compete with entity, preview, or UI order.
 		renderCommittedWalls(viewportW, viewportH);
-		renderCommittedOpenings(visibleWorld, viewportW, viewportH);
+		renderCommittedOpenings(visible, kCullMarginMeters, viewportW, viewportH);
 	}
 
 	void DrawingSystem::renderPreview(int viewportWidth, int viewportHeight, float uiScale) {
@@ -3699,16 +3674,12 @@ namespace world_sim {
 	void DrawingSystem::renderCommittedWalls(int viewportW, int viewportH) {
 		const auto& ws = ConstructionRegistry::Get().rendering().wall;
 
-		auto toScreen = [&](cedar::Vec2 w) -> cedar::Vec2 {
-			return camera_->worldToScreen(frame_.point(w), viewportW, viewportH, kPixelsPerMeter);
-		};
-
 		// Reject-don't-repair: resolveWallBands refused these graphs at rebuild time;
 		// bare centerlines still show the walls exist, never garbage bands.
-		for (const auto& line : committedCache_.fallbackCenterlines()) {
+		for (const CenterlineGeom& line : committedCache_.fallbackCenterlines()) {
 			cedar::Primitives::drawLine({
-				.start = toScreen(line[0]),
-				.end = toScreen(line[1]),
+				.start = camera_->worldToScreen(line.frame.point(line.start), viewportW, viewportH, kPixelsPerMeter),
+				.end = camera_->worldToScreen(line.frame.point(line.end), viewportW, viewportH, kPixelsPerMeter),
 				.style = {.color = toColor(ws.outlineColor, 0.8F), .width = ws.outlineWidthBuilt},
 				.id = "committed_wall_fallback",
 				.key = 60,
@@ -3743,19 +3714,19 @@ namespace world_sim {
 
 	} // namespace
 
-	void DrawingSystem::renderCommittedOpenings(const cedar::Rect& visibleWorld, int viewportW, int viewportH) {
+	void DrawingSystem::renderCommittedOpenings(const world::VisibleArea& visible, float marginMeters, int viewportW, int viewportH) {
 		const auto& os = ConstructionRegistry::Get().rendering().opening;
 		const auto& ws = ConstructionRegistry::Get().rendering().wall;
 
-		auto toScreen = [&](cedar::Vec2 w) -> cedar::Vec2 {
-			return camera_->worldToScreen(frame_.point(w), viewportW, viewportH, kPixelsPerMeter);
-		};
 		const float pixelsPerMeter = camera_->worldDistanceToScreen(1.0F, kPixelsPerMeter);
 
 		for (const auto& g : committedCache_.openings()) {
-			if (!g.aabb.intersects(visibleWorld)) {
+			if (!g.aabb.intersects(visibleIn(g.frame, visible, marginMeters))) {
 				continue;
 			}
+			const auto toScreen = [&](cedar::Vec2 meters) {
+				return camera_->worldToScreen(g.frame.point(meters), viewportW, viewportH, kPixelsPerMeter);
+			};
 			if (!g.built) {
 				// A blueprint is lines and no fill here as in a wall view (walls-with-height 7.8).
 				for (std::size_t corner = 0; corner < g.footprint.size(); ++corner) {

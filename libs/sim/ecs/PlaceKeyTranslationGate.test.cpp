@@ -1,7 +1,8 @@
 // The translation gate for the place key (docs/technical/world-coordinates.md section 10, section 13 step 15): things
 // a few centimetres apart, either side of the scenario origin's axes and on its cell edges, share a key exactly when
 // they share a 0.1 m cell and a definition, and a colonist's memory of them answers the same, with the scenario at
-// the landing, a few chunks over, 3,000 km out on the landing-laid sheet, and astride the small wrapping sheet's seam.
+// the landing, a few chunks over, 3,000 km and 10,000 km out on the landing-laid sheet, and astride the small wrapping
+// sheet's seam.
 
 #include "PlaceKey.h"
 
@@ -115,6 +116,7 @@ namespace ecs {
 		expectSame("landing-laid sheet, south-west of the landing", {world::Sheet::Main, -1, -1}, base);
 		expectSame("landing-laid sheet, a few chunks over", {world::Sheet::Main, 8, -2}, base);
 		expectSame("landing-laid sheet, 3,000 km east and 1,000 km south", {world::Sheet::Main, 6003, -1998}, base);
+		expectSame("landing-laid sheet, just over 10,000 km east", {world::Sheet::Main, 19532, 0}, base);
 
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
 		expectSame("small wrapping sheet", {world::Sheet::Main, 5, 3}, base);

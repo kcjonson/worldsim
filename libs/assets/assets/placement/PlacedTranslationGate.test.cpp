@@ -1,7 +1,7 @@
 // The translation gate for the placed-entity index and the cell and chunk walks over it (docs/technical/world-coordinates.md
 // section 10, section 13 step 5): placed entities filed round a chunk corner, queried by point, give bit-identical answers
 // in the same order, measured from the scenario's origin, when the scenario is shifted by whole chunks near and thousands
-// of kilometres out on the landing-laid sheet, and across the small wrapping sheet's seam meridian.
+// of kilometres out (to 10,000 km) on the landing-laid sheet, and across the small wrapping sheet's seam meridian.
 
 #include "PlacementExecutor.h"
 #include "SpatialIndex.h"
@@ -27,8 +27,7 @@
 namespace assets {
 	namespace {
 
-		// In metres from the scenario's origin, a chunk's south-west corner, on the quarter metre so each is a float
-		// exactly 3,000 km out too, where placement still holds play-frame floats. They reach west and south of the
+		// In metres from the scenario's origin, a chunk's south-west corner. They reach west and south of the
 		// corner, so the scenario lies across chunk edges, and across the seam meridian when the origin is in column 0.
 		struct Placed {
 			const char* defName;
@@ -79,20 +78,18 @@ namespace assets {
 			const world::test::TestPoints at{world::test::origin(originChunk)};
 			const world::WorldPoint		  origin = at(0.0, 0.0);
 
-			// Each entity holding the play-frame float and filed as the game files it, in the play frame's chunk: west of the
-			// small sheet's seam that is not the wrapped chunk the grid names.
+			// Each entity filed as the game files it, in its held chunk: west of the small sheet's seam that is not the
+			// wrapped chunk the grid names.
 			PlacementExecutor													  executor(AssetRegistry::Get());
 			std::map<std::tuple<std::int32_t, std::int32_t>, AsyncChunkPlacementResult> byChunk;
 			for (const Placed& placed : kPlaced) {
 				const world::WorldPoint point = at(placed.at.x, placed.at.y);
 				PlacedEntity			entity;
 				entity.defName = placed.defName;
-				const glm::vec2 playMeters = world::offset(world::WorldPoint{}, point);
-				entity.point = world::WorldPoint{} + playMeters;
-				EXPECT_EQ(entity.point, point) << "the scenario's entity isn't on the float lattice there";
-				const world::ChunkCoordinate playChunk = world::heldChunkOf(point);
-				AsyncChunkPlacementResult&	 result = byChunk[{playChunk.column(), playChunk.row()}];
-				result.coord = playChunk;
+				entity.point = point;
+				const world::ChunkCoordinate held = world::heldChunkOf(point);
+				AsyncChunkPlacementResult&	 result = byChunk[{held.column(), held.row()}];
+				result.coord = held;
 				result.spatialIndex.insert(entity);
 				result.entities.push_back(entity);
 			}
@@ -147,6 +144,7 @@ namespace assets {
 		// 6,000 chunks is 3,072 km: the scenario's floats are still exact there, its cells and chunks far from zero.
 		EXPECT_EQ(runScenario(landingLaid, {world::Sheet::Main, 6000, -5800}), reference) << "thousands of kilometres out";
 		EXPECT_EQ(runScenario(landingLaid, {world::Sheet::Main, -6000, 5800}), reference) << "thousands of kilometres the other way";
+		EXPECT_EQ(runScenario(landingLaid, {world::Sheet::Main, 19532, 0}), reference) << "just over 10,000 km east";
 
 		const world::WorldGrid smallSheet = world::test::smallWrappingSheet();
 		EXPECT_EQ(runScenario(smallSheet, {world::Sheet::Main, 0, 0}), reference) << "astride the seam meridian";

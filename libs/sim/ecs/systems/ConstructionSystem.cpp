@@ -4,6 +4,7 @@
 
 #include "../ColliderEntityIndex.h"
 #include "../GoalTaskRegistry.h"
+#include "../PointText.h"
 #include "../StorageChanges.h"
 #include "../EntityPosition.h"
 #include <construction/StructureFrame.h>
@@ -39,17 +40,14 @@
 namespace ecs {
 
 	namespace {
-		// A site's box widened by `reach` on every side, in play-frame metres, as the placement indexes are queried
-		// until placed things hold points (world coordinates step 16).
-		struct PlayFrameBox {
-			glm::vec2 low;
-			glm::vec2 high;
+		// A site's box widened by `reach` on every side, as the placement indexes are queried: its low corner and its size.
+		struct SiteBox {
+			world::WorldPoint low;
+			glm::vec2		  size;
 		};
-		PlayFrameBox playFrameBoxOf(const FootprintBounds& site, float reach) {
-			return {
-				playFrameMeters(site.frame.point(site.lowest)) - glm::vec2{reach, reach},
-				playFrameMeters(site.frame.point(site.highest)) + glm::vec2{reach, reach}
-			};
+		SiteBox siteBoxOf(const FootprintBounds& site, float reach) {
+			const world::WorldPoint lowest = site.frame.point(site.lowest);
+			return {lowest + glm::vec2{-reach, -reach}, world::offset(lowest, site.frame.point(site.highest)) + glm::vec2{2.0F * reach, 2.0F * reach}};
 		}
 
 		// The held chunks under a site's box widened by `reach` on every side, edges included, row by row: the numbering
@@ -277,7 +275,7 @@ namespace ecs {
 		const float			  reach = nav::placedObstacleReachMeters(assetRegistry);
 		std::vector<Standing> standing;
 		for (const FootprintBounds& site : m_sitesEnteringConstruction) {
-			const auto [low, high] = playFrameBoxOf(site, reach);
+			const SiteBox box = siteBoxOf(site, reach);
 			for (const world::ChunkCoordinate& coord : chunksUnder(site, reach)) {
 				const auto* chunkIndex = m_placementExecutor->getChunkIndex(coord);
 				if (chunkIndex == nullptr) {
@@ -285,7 +283,7 @@ namespace ecs {
 				}
 				// Copied out first: a removal moves the entities the query points at.
 				standing.clear();
-				for (const auto* placed : chunkIndex->queryBox(playFramePoint(low), high - low)) {
+				for (const auto* placed : chunkIndex->queryBox(box.low, box.size)) {
 					if (site.overlappedBy(assetRegistry, *placed)) {
 						standing.push_back({placed->defName, placed->point});
 					}
@@ -298,8 +296,7 @@ namespace ecs {
 					}
 					m_placementExecutor->removeEntity(coord, gone.point, gone.defName);
 					if (carried) {
-						const glm::vec2 to = playFrameMeters(site.nearestOutside(gone.point, kPileMoveMargin));
-						m_onDropResource(gone.defName, to.x, to.y, def->capabilities.carryable->quantity, playFrameMeters(gone.point));
+						m_onDropResource(gone.defName, site.nearestOutside(gone.point, kPileMoveMargin), def->capabilities.carryable->quantity, gone.point);
 					}
 				}
 			}
@@ -312,18 +309,18 @@ namespace ecs {
 			return;
 		}
 		struct Moved {
-			EntityID	pile;
-			std::string defName;
-			uint32_t	quantity;
-			glm::vec2	to;
-			glm::vec2	from;
+			EntityID		  pile;
+			std::string		  defName;
+			uint32_t		  quantity;
+			world::WorldPoint to;
+			world::WorldPoint from;
 		};
 		std::vector<Moved> moved;
 		for (auto [pile, stack, location, appearance] : world->view<ResourceStack, Location, Appearance>()) {
 			for (const FootprintBounds& site : sites) {
 				if (stack.quantity > 0 && site.contains(location.point)) {
 					moved.push_back(
-						{pile, appearance.defName, stack.quantity, playFrameMeters(site.nearestOutside(location.point, kPileMoveMargin)), playFrameMeters(location.point)}
+						{pile, appearance.defName, stack.quantity, site.nearestOutside(location.point, kPileMoveMargin), location.point}
 					);
 					break;
 				}
@@ -333,10 +330,10 @@ namespace ecs {
 			destroyWorldEntity(*world, move.pile);
 			// The old spot is on the site, so the drop never lands there: it is where the search for
 			// ground restarts when none lies past the nearest edge.
-			m_onDropResource(move.defName, move.to.x, move.to.y, move.quantity, move.from);
+			m_onDropResource(move.defName, move.to, move.quantity, move.from);
 			LOG_DEBUG(
-				Engine, "[Construction] Moved %u x %s off a site about to be built, to (%.1f, %.1f)", move.quantity, move.defName.c_str(), move.to.x,
-				move.to.y
+				Engine, "[Construction] Moved %u x %s off a site about to be built, to %s", move.quantity, move.defName.c_str(),
+				pointText(move.to).c_str()
 			);
 		}
 	}
@@ -357,8 +354,8 @@ namespace ecs {
 			}
 		}
 		struct Lying {
-			EntityID  item;
-			glm::vec2 to;
+			EntityID		  item;
+			world::WorldPoint to;
 		};
 		std::vector<Lying> lying;
 		for (auto [item, packaged, location] : world->view<Packaged, Location>()) {
@@ -368,23 +365,23 @@ namespace ecs {
 			}
 			for (const FootprintBounds& site : sites) {
 				// One whose placement is on the footprint is installed there; moving it off gains nothing.
-				const bool placedOnSite = packaged.targetPosition.has_value() && site.contains(playFramePoint(*packaged.targetPosition));
+				const bool placedOnSite = packaged.targetPosition.has_value() && site.contains(*packaged.targetPosition);
 				if (site.contains(location.point) && !placedOnSite) {
-					lying.push_back({item, playFrameMeters(site.nearestOutside(location.point, kPileMoveMargin))});
+					lying.push_back({item, site.nearestOutside(location.point, kPileMoveMargin)});
 					break;
 				}
 			}
 		}
 		// One at a time, so each set-down sees where the one before it went.
 		for (const Lying& move : lying) {
-			const glm::vec2 setDownAt = m_packagedSetDown(move.to);
-			setPosition(*world, move.item, ecs::playFramePoint(setDownAt));
+			const world::WorldPoint setDownAt = m_packagedSetDown(move.to);
+			setPosition(*world, move.item, setDownAt);
 			if (world->hasComponent<StorageConfiguration>(move.item)) {
 				storageChanged(*world);
 			}
 			LOG_DEBUG(
-				Engine, "[Construction] Moved packaged entity %u off a site about to be built, to (%.1f, %.1f)",
-				static_cast<uint32_t>(move.item), setDownAt.x, setDownAt.y
+				Engine, "[Construction] Moved packaged entity %u off a site about to be built, to %s",
+				static_cast<uint32_t>(move.item), pointText(setDownAt).c_str()
 			);
 		}
 	}
@@ -407,7 +404,7 @@ namespace ecs {
 			m_constructionWorld == nullptr) {
 			return;
 		}
-		const glm::vec2						 site = ecs::playFrameMeters(position->point);
+		const world::WorldPoint				 site = position->point;
 		const uint64_t						 umbrellaId = umbrella->id;
 		const std::vector<world::WorldPoint> spots =
 			umbrella->builderSpots.empty() ? std::vector<world::WorldPoint>{} : foundationBuilderSpots(*structure);
@@ -424,7 +421,7 @@ namespace ecs {
 			registry.updateGoal(child, [&site, &footprint](GoalTask& goal) {
 				if (goal.type == GoalType::Clear) {
 					goal.clearFootprint = footprint;
-					goal.destinationPosition = playFrameMeters(footprint.interiorPoint());
+					goal.destinationPosition = footprint.interiorPoint();
 				} else {
 					goal.destinationPosition = site;
 				}
@@ -488,7 +485,7 @@ namespace ecs {
 
 		// Widened by the farthest any collider's outline reaches: a trunk standing outside may have its foot on the site.
 		const float reach = nav::placedObstacleReachMeters(assetRegistry);
-		const auto [low, high] = playFrameBoxOf(bounds, reach);
+		const SiteBox box = siteBoxOf(bounds, reach);
 		for (const world::ChunkCoordinate& coord : chunksUnder(bounds, reach)) {
 			// A chunk whose flora isn't placed yet may hold a blocker: not known clear, so the site waits.
 			const auto* chunkIndex = m_processedChunks->contains(coord) ? m_placementExecutor->getChunkIndex(coord) : nullptr;
@@ -496,7 +493,7 @@ namespace ecs {
 				clear = false;
 				continue;
 			}
-			for (const auto* placed : chunkIndex->queryBox(playFramePoint(low), high - low)) {
+			for (const auto* placed : chunkIndex->queryBox(box.low, box.size)) {
 				check(assetRegistry.getDefNameId(placed->defName), *placed);
 			}
 		}
@@ -558,7 +555,7 @@ namespace ecs {
 		clearGoal.type = GoalType::Clear;
 		clearGoal.owner = GoalOwner::ConstructionGoalSystem;
 		clearGoal.destinationEntity = blueprintEntity;
-		clearGoal.destinationPosition = playFrameMeters(bounds.interiorPoint());
+		clearGoal.destinationPosition = bounds.interiorPoint();
 		clearGoal.clearFootprint = bounds;
 		clearGoal.parentGoalId = umbrellaGoalId; // child of the umbrella: skips the destination guard
 		clearGoal.status = GoalStatus::Available;
@@ -571,7 +568,7 @@ namespace ecs {
 		auto& assetRegistry = assets::AssetRegistry::Get();
 
 		const auto*		position = world->getComponent<Location>(blueprintEntity);
-		const glm::vec2 sitePos = position != nullptr ? ecs::playFrameMeters(position->point) : glm::vec2{0.0F, 0.0F};
+		const world::WorldPoint sitePos = position != nullptr ? position->point : world::WorldPoint{};
 
 		// The umbrella accepts every material the site still lacks; its remaining need for each is
 		// the manifest less delivered[], which any colonist holding the material may carry in. One
@@ -721,7 +718,7 @@ namespace ecs {
 		auto& registry = GoalTaskRegistry::Get();
 
 		const auto*		position = world->getComponent<Location>(blueprintEntity);
-		const glm::vec2 sitePos = position != nullptr ? ecs::playFrameMeters(position->point) : glm::vec2{0.0F, 0.0F};
+		const world::WorldPoint sitePos = position != nullptr ? position->point : world::WorldPoint{};
 
 		// The umbrella owns the destination slot. Because every child carries parentGoalId it is
 		// always the (only) goal getGoalByDestination returns for this blueprint.
@@ -815,16 +812,16 @@ namespace ecs {
 		// Every staged material in full, for a cancel (removeCancelled): all of it returns to the ground, no
 		// longer staged on this about-to-be-removed blueprint, whatever work was done on it.
 		const auto* position = world->getComponent<Location>(blueprintEntity);
-		dropDelivered(blueprint, position != nullptr ? ecs::playFrameMeters(position->point) : glm::vec2{0.0F, 0.0F}, /*keepRequired=*/false);
+		dropDelivered(blueprint, position != nullptr ? position->point : world::WorldPoint{}, /*keepRequired=*/false);
 	}
 
-	void ConstructionSystem::dropDeliveredBeyondRequired(EntityID blueprintEntity, glm::vec2 at) {
+	void ConstructionSystem::dropDeliveredBeyondRequired(EntityID blueprintEntity, world::WorldPoint at) {
 		if (auto* blueprint = world->getComponent<StructureBlueprint>(blueprintEntity)) {
 			dropDelivered(*blueprint, at, /*keepRequired=*/true);
 		}
 	}
 
-	void ConstructionSystem::dropDelivered(StructureBlueprint& blueprint, glm::vec2 at, bool keepRequired) {
+	void ConstructionSystem::dropDelivered(StructureBlueprint& blueprint, world::WorldPoint at, bool keepRequired) {
 		std::vector<std::pair<std::string, uint32_t>> kept;
 		for (const auto& [defName, qty] : blueprint.delivered) {
 			uint32_t keep = 0;
@@ -837,7 +834,7 @@ namespace ecs {
 			}
 			// The drop callback splits each quantity into stacks and scatters them, so one call per material is enough.
 			if (qty > keep && m_onDropResource) {
-				m_onDropResource(defName, at.x, at.y, qty - keep, at);
+				m_onDropResource(defName, at, qty - keep, at);
 			}
 			if (keep > 0) {
 				kept.emplace_back(defName, keep);
@@ -968,7 +965,7 @@ namespace ecs {
 		// structure is still standing.
 
 		const auto*		position = world->getComponent<Location>(blueprintEntity);
-		const glm::vec2 sitePos = position != nullptr ? ecs::playFrameMeters(position->point) : glm::vec2{0.0F, 0.0F};
+		const world::WorldPoint sitePos = position != nullptr ? position->point : world::WorldPoint{};
 
 		// Cascade gate: a structure's Deconstruct goal goes Available only once its dependents are
 		// gone (openings off a wall, walls off a foundation). Until then it holds a Blocked goal so

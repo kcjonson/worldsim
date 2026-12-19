@@ -11,8 +11,6 @@
 
 #include <world/coordinates/WorldPoint.h>
 
-#include <glm/vec2.hpp>
-
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -35,7 +33,7 @@ namespace ecs {
 
 	/// Make `entity`, already spawned at `position` with the item's Appearance, a loose pile of
 	/// `quantity` x `defNameId` and file it in the ActionSystem's pile index.
-	void makeLoosePile(World& world, EntityID entity, uint32_t defNameId, glm::vec2 position, uint32_t quantity);
+	void makeLoosePile(World& world, EntityID entity, uint32_t defNameId, world::WorldPoint position, uint32_t quantity);
 
 	/// Destroy a world entity outside any view (the deferred removal drain, a dev kill), taking it out
 	/// of the pile index first if it is a pile.

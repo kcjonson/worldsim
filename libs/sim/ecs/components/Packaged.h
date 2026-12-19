@@ -16,7 +16,7 @@
 // UI: When selected and no target, shows "[Place]" button
 // Carrying: Packaged items are typically 2-handed
 
-#include <glm/vec2.hpp>
+#include <world/coordinates/WorldPoint.h>
 
 #include <optional>
 
@@ -33,7 +33,7 @@ struct Packaged {
 	/// Target position for placement.
 	/// - nullopt: Player hasn't chosen a location yet (shows [Place] button)
 	/// - has value: Colonist should pick up and deliver to this position
-	std::optional<glm::vec2> targetPosition;
+	std::optional<world::WorldPoint> targetPosition;
 
 	/// True when a colonist is currently carrying this entity.
 	/// Used to hide the entity from world rendering while in transit.

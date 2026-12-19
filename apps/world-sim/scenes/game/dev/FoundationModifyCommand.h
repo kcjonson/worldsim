@@ -16,12 +16,12 @@ namespace world_sim {
 
 	struct FoundationModifyCommand {
 		construction::FoundationId	  target = construction::kInvalidFoundation;
-		std::vector<cedar::Vec2> chain;
+		std::vector<world::WorldPoint> chain;
 		bool						  subtract = false;
 	};
 
 	/// The verb's parameters; nullopt, with the 400's message in error, when id is not a foundation id, pts
-	/// holds fewer than two points or one that is no coordinate (DevCoordinate.h, the chain in play-frame metres), or subtract isn't 0 or 1.
+	/// holds fewer than two points or one that is no coordinate (DevCoordinate.h), or subtract isn't 0 or 1.
 	std::optional<FoundationModifyCommand>
 	parseFoundationModifyCommand(const std::map<std::string, std::string>& params, const EntityPlace& entityPlace, std::string& error);
 

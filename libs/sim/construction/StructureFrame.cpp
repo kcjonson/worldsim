@@ -1,6 +1,5 @@
 #include "StructureFrame.h"
 
-#include <ecs/EntityPosition.h>
 #include <world/coordinates/Nanometers.h>
 #include <world/coordinates/WorldGrid.h>
 
@@ -294,10 +293,6 @@ namespace construction {
 			geometry::roundHalfUp(meters.x * static_cast<double>(world::nanometers::kPerMeter / world::nanometers::kPerMillimeter)),
 			geometry::roundHalfUp(meters.y * static_cast<double>(world::nanometers::kPerMeter / world::nanometers::kPerMillimeter)),
 		};
-	}
-
-	geometry::Vec2i64 playFrameOffsetMillimeters(const world::Frame& frame) {
-		return ecs::playFrameMillimeters(frame.point(geometry::Vec2i64{0, 0}));
 	}
 
 } // namespace construction

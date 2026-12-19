@@ -1,6 +1,5 @@
 #include "MovementSystem.h"
 
-#include "../EntityPosition.h"
 #include "../World.h"
 #include "../components/FacingDirection.h"
 #include "../components/Location.h"

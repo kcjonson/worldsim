@@ -58,13 +58,9 @@ namespace world_sim {
 			coords.get()->setVisible(true);
 		}
 
-		void setData(const cedar::Rect& visibleRect, const std::vector<adapters::ColonistData>& colonists) {
+		void setData(const cedar::Rect& visibleRect, const std::vector<cedar::Vec2>& colonistDots) {
 			viewRect = visibleRect;
-			dots.clear();
-			dots.reserve(colonists.size());
-			for (const adapters::ColonistData& colonist : colonists) {
-				dots.push_back(colonist.position);
-			}
+			dots = colonistDots;
 		}
 
 		[[nodiscard]] const char* typeName() const override { return "RegionMap"; }
@@ -270,9 +266,9 @@ namespace world_sim {
 		}
 	}
 
-	void RegionMinimapPanel::updateData(const cedar::Rect& visibleRect, const std::vector<adapters::ColonistData>& colonists) {
+	void RegionMinimapPanel::updateData(const cedar::Rect& visibleRect, const std::vector<cedar::Vec2>& colonistDots) {
 		if (Map* shown = map.get()) {
-			shown->setData(visibleRect, colonists);
+			shown->setData(visibleRect, colonistDots);
 		}
 	}
 

@@ -6,10 +6,59 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <functional>
+#include <optional>
+#include <utility>
+#include <vector>
+#include <ecs/LandingPoints.test.h>
+
+using ecs::test::kLanding;
 
 using namespace ecs;
 
 namespace {
+
+// The drop planned from the landing, in metres from it both ways.
+struct MeterOccupant {
+	glm::vec2 position{0.0F, 0.0F};
+	float	  radius = 0.0F;
+	uint32_t  quantity = 0;
+	bool	  sameDef = false;
+};
+
+struct MeterPlan {
+	std::vector<std::pair<std::size_t, uint32_t>> topUps;
+	std::vector<std::pair<glm::vec2, uint32_t>>	   spawns;
+};
+
+MeterPlan drops(
+	uint32_t							   stackCap,
+	uint32_t							   totalQty,
+	glm::vec2							   origin,
+	float								   footprintRadius,
+	const std::vector<MeterOccupant>&	   nearby,
+	const std::function<bool(glm::vec2)>& isGround = {},
+	const std::function<bool(glm::vec2)>& kept = {},
+	std::optional<glm::vec2>			   fallback = std::nullopt
+) {
+	std::vector<GroundOccupant> occupants;
+	for (const MeterOccupant& occupant : nearby) {
+		occupants.push_back({kLanding + occupant.position, occupant.radius, occupant.quantity, occupant.sameDef});
+	}
+	const auto meters = [](const std::function<bool(glm::vec2)>& test) {
+		return test ? std::function<bool(world::WorldPoint)>([test](world::WorldPoint point) { return test(world::offset(kLanding, point)); })
+					: std::function<bool(world::WorldPoint)>{};
+	};
+	const PileDropPlan plan = resourcePileDrops(
+		stackCap, totalQty, kLanding + origin, footprintRadius, occupants, meters(isGround), meters(kept),
+		fallback.has_value() ? std::optional<world::WorldPoint>(kLanding + *fallback) : std::nullopt
+	);
+	MeterPlan out{.topUps = plan.topUps, .spawns = {}};
+	for (const auto& [point, quantity] : plan.spawns) {
+		out.spawns.emplace_back(world::offset(kLanding, point), quantity);
+	}
+	return out;
+}
 
 // A Wood-sized footprint: Wood draws ~1.07 m wide, so a full pile's radius is ~0.6 m.
 constexpr float kWoodRadius = 0.6F;
@@ -21,7 +70,7 @@ float dist(glm::vec2 a, glm::vec2 b) {
 }
 
 // Every pair of new piles keeps both footprints plus the gap apart (never overlapping).
-void expectSpawnsClear(const PileDropPlan& plan, float radius) {
+void expectSpawnsClear(const MeterPlan& plan, float radius) {
 	for (size_t i = 0; i < plan.spawns.size(); ++i) {
 		for (size_t j = i + 1; j < plan.spawns.size(); ++j) {
 			EXPECT_GE(dist(plan.spawns[i].first, plan.spawns[j].first), 2.0F * radius + kGroundClearanceGap - 1e-3F)
@@ -30,7 +79,7 @@ void expectSpawnsClear(const PileDropPlan& plan, float radius) {
 	}
 }
 
-uint32_t sumQty(const PileDropPlan& plan) {
+uint32_t sumQty(const MeterPlan& plan) {
 	uint32_t total = 0;
 	for (const auto& [pos, qty] : plan.spawns) {
 		total += qty;
@@ -44,7 +93,7 @@ uint32_t sumQty(const PileDropPlan& plan) {
 } // namespace
 
 TEST(ResourcePileDropsTests, SplitsOverCapIntoFullCapsPlusRemainder) {
-	const auto plan = resourcePileDrops(40, 90, {5.0F, 7.0F}, kWoodRadius, {});
+	const auto plan = drops(40, 90, {5.0F, 7.0F}, kWoodRadius, {});
 	ASSERT_EQ(plan.spawns.size(), 3U);
 	EXPECT_TRUE(plan.topUps.empty());
 	EXPECT_EQ(plan.spawns[0].second, 40U);
@@ -57,7 +106,7 @@ TEST(ResourcePileDropsTests, SplitsOverCapIntoFullCapsPlusRemainder) {
 }
 
 TEST(ResourcePileDropsTests, UnderCapStaysSinglePileAtOrigin) {
-	const auto plan = resourcePileDrops(40, 30, {2.0F, -3.0F}, kWoodRadius, {});
+	const auto plan = drops(40, 30, {2.0F, -3.0F}, kWoodRadius, {});
 	ASSERT_EQ(plan.spawns.size(), 1U);
 	EXPECT_EQ(plan.spawns[0].second, 30U);
 	EXPECT_FLOAT_EQ(plan.spawns[0].first.x, 2.0F);
@@ -65,26 +114,26 @@ TEST(ResourcePileDropsTests, UnderCapStaysSinglePileAtOrigin) {
 }
 
 TEST(ResourcePileDropsTests, UnboundedCapStaysSinglePileRegardlessOfQty) {
-	const auto plan = resourcePileDrops(UINT32_MAX, 100000, {0.0F, 0.0F}, kWoodRadius, {});
+	const auto plan = drops(UINT32_MAX, 100000, {0.0F, 0.0F}, kWoodRadius, {});
 	ASSERT_EQ(plan.spawns.size(), 1U);
 	EXPECT_EQ(plan.spawns[0].second, 100000U);
 }
 
 TEST(ResourcePileDropsTests, ZeroCapTreatedAsUnbounded) {
-	const auto plan = resourcePileDrops(0, 500, {1.0F, 1.0F}, kWoodRadius, {});
+	const auto plan = drops(0, 500, {1.0F, 1.0F}, kWoodRadius, {});
 	ASSERT_EQ(plan.spawns.size(), 1U);
 	EXPECT_EQ(plan.spawns[0].second, 500U);
 }
 
 TEST(ResourcePileDropsTests, ZeroQuantityYieldsNoPiles) {
-	const auto plan = resourcePileDrops(40, 0, {0.0F, 0.0F}, kWoodRadius, {});
+	const auto plan = drops(40, 0, {0.0F, 0.0F}, kWoodRadius, {});
 	EXPECT_TRUE(plan.spawns.empty());
 	EXPECT_TRUE(plan.topUps.empty());
 }
 
 // Many overflow piles of a wide item spill past the first ring and still never overlap.
 TEST(ResourcePileDropsTests, OverflowPilesOfWideItemNeverOverlap) {
-	const auto plan = resourcePileDrops(10, 200, {0.0F, 0.0F}, kWoodRadius, {}); // 20 piles -> rings 0,1,2
+	const auto plan = drops(10, 200, {0.0F, 0.0F}, kWoodRadius, {}); // 20 piles -> rings 0,1,2
 	ASSERT_EQ(plan.spawns.size(), 20U);
 	EXPECT_EQ(sumQty(plan), 200U);
 	expectSpawnsClear(plan, kWoodRadius);
@@ -94,7 +143,7 @@ TEST(ResourcePileDropsTests, OverflowPilesOfWideItemNeverOverlap) {
 // lands just past its edge.
 TEST(ResourcePileDropsTests, NeverDropsOnKeptGround) {
 	const auto onSite = [](glm::vec2 p) { return p.x >= -2.0F && p.x <= 2.0F && p.y >= -2.0F && p.y <= 2.0F; };
-	const auto plan	  = resourcePileDrops(10, 60, {0.0F, 0.0F}, kWoodRadius, {}, {}, onSite);
+	const auto plan	  = drops(10, 60, {0.0F, 0.0F}, kWoodRadius, {}, {}, onSite);
 	EXPECT_EQ(sumQty(plan), 60U);
 	for (const auto& [pos, qty] : plan.spawns) {
 		EXPECT_FALSE(onSite(pos)) << "a pile at (" << pos.x << ", " << pos.y << ")";
@@ -104,8 +153,8 @@ TEST(ResourcePileDropsTests, NeverDropsOnKeptGround) {
 
 // Repeated drops at one spot grow the pile already there instead of stacking a second sprite on it.
 TEST(ResourcePileDropsTests, TopsUpSameDefPileAtOrigin) {
-	const std::vector<GroundOccupant> nearby{{{3.0F, 4.0F}, kWoodRadius, 5, true}};
-	const auto						  plan = resourcePileDrops(40, 10, {3.0F, 4.0F}, kWoodRadius, nearby);
+	const std::vector<MeterOccupant> nearby{{{3.0F, 4.0F}, kWoodRadius, 5, true}};
+	const auto						  plan = drops(40, 10, {3.0F, 4.0F}, kWoodRadius, nearby);
 	EXPECT_TRUE(plan.spawns.empty());
 	ASSERT_EQ(plan.topUps.size(), 1U);
 	EXPECT_EQ(plan.topUps[0].first, 0U);
@@ -114,8 +163,8 @@ TEST(ResourcePileDropsTests, TopsUpSameDefPileAtOrigin) {
 
 // Once the pile at the spot is full, the overflow starts a new pile clear of it.
 TEST(ResourcePileDropsTests, FillsPileToCapThenSpawnsBesideIt) {
-	const std::vector<GroundOccupant> nearby{{{0.0F, 0.0F}, kWoodRadius, 35, true}};
-	const auto						  plan = resourcePileDrops(40, 12, {0.0F, 0.0F}, kWoodRadius, nearby);
+	const std::vector<MeterOccupant> nearby{{{0.0F, 0.0F}, kWoodRadius, 35, true}};
+	const auto						  plan = drops(40, 12, {0.0F, 0.0F}, kWoodRadius, nearby);
 	ASSERT_EQ(plan.topUps.size(), 1U);
 	EXPECT_EQ(plan.topUps[0].second, 5U);
 	ASSERT_EQ(plan.spawns.size(), 1U);
@@ -126,8 +175,8 @@ TEST(ResourcePileDropsTests, FillsPileToCapThenSpawnsBesideIt) {
 // A different item lying at the drop spot pushes the new pile clear by both footprints.
 TEST(ResourcePileDropsTests, DifferentItemAtOriginPushesNewPileClear) {
 	constexpr float					  kStoneRadius = 0.25F;
-	const std::vector<GroundOccupant> nearby{{{0.0F, 0.0F}, kStoneRadius, 3, false}};
-	const auto						  plan = resourcePileDrops(40, 20, {0.0F, 0.0F}, kWoodRadius, nearby);
+	const std::vector<MeterOccupant> nearby{{{0.0F, 0.0F}, kStoneRadius, 3, false}};
+	const auto						  plan = drops(40, 20, {0.0F, 0.0F}, kWoodRadius, nearby);
 	EXPECT_TRUE(plan.topUps.empty()) << "a different item never takes units";
 	ASSERT_EQ(plan.spawns.size(), 1U);
 	EXPECT_EQ(plan.spawns[0].second, 20U);
@@ -138,8 +187,8 @@ TEST(ResourcePileDropsTests, DifferentItemAtOriginPushesNewPileClear) {
 TEST(ResourcePileDropsTests, AvoidsPackagedCrateFootprint) {
 	constexpr float					  kCrateRadius = 0.63F;
 	const glm::vec2					  crate{0.3F, -0.2F};
-	const std::vector<GroundOccupant> nearby{{crate, kCrateRadius, 0, false}};
-	const auto						  plan = resourcePileDrops(1, 3, {0.0F, 0.0F}, 0.3F, nearby);
+	const std::vector<MeterOccupant> nearby{{crate, kCrateRadius, 0, false}};
+	const auto						  plan = drops(1, 3, {0.0F, 0.0F}, 0.3F, nearby);
 	ASSERT_EQ(plan.spawns.size(), 3U) << "unstackable: one pile per unit";
 	for (const auto& [pos, qty] : plan.spawns) {
 		EXPECT_GE(dist(pos, crate), 0.3F + kCrateRadius + kGroundClearanceGap - 1e-3F);
@@ -150,11 +199,11 @@ TEST(ResourcePileDropsTests, AvoidsPackagedCrateFootprint) {
 // A second drop at a full origin pile fills the partial overflow pile the first drop left on ring 1.
 TEST(ResourcePileDropsTests, TopsUpPartialRingOnePileBeforeSpawning) {
 	const float						  step = 2.0F * kWoodRadius + kGroundClearanceGap;
-	const std::vector<GroundOccupant> nearby{
+	const std::vector<MeterOccupant> nearby{
 		{{0.0F, 0.0F}, kWoodRadius, 40, true},
 		{{step * std::cos(0.5236F), step * std::sin(0.5236F)}, kWoodRadius, 7, true},
 	};
-	const auto plan = resourcePileDrops(40, 5, {0.0F, 0.0F}, kWoodRadius, nearby);
+	const auto plan = drops(40, 5, {0.0F, 0.0F}, kWoodRadius, nearby);
 	EXPECT_TRUE(plan.spawns.empty());
 	ASSERT_EQ(plan.topUps.size(), 1U);
 	EXPECT_EQ(plan.topUps[0].first, 1U);
@@ -164,8 +213,8 @@ TEST(ResourcePileDropsTests, TopsUpPartialRingOnePileBeforeSpawning) {
 // A same-item pile just past the merge radius is left alone when the origin spot is free.
 TEST(ResourcePileDropsTests, IgnoresPileOutsideMergeRadiusWhenOriginFree) {
 	constexpr float					  kSmallRadius = 0.2F;
-	const std::vector<GroundOccupant> nearby{{{kPileMergeRadius + 0.05F, 0.0F}, kSmallRadius, 3, true}};
-	const auto						  plan = resourcePileDrops(40, 5, {0.0F, 0.0F}, kSmallRadius, nearby);
+	const std::vector<MeterOccupant> nearby{{{kPileMergeRadius + 0.05F, 0.0F}, kSmallRadius, 3, true}};
+	const auto						  plan = drops(40, 5, {0.0F, 0.0F}, kSmallRadius, nearby);
 	EXPECT_TRUE(plan.topUps.empty());
 	ASSERT_EQ(plan.spawns.size(), 1U);
 	EXPECT_FLOAT_EQ(plan.spawns[0].first.x, 0.0F);
@@ -174,12 +223,12 @@ TEST(ResourcePileDropsTests, IgnoresPileOutsideMergeRadiusWhenOriginFree) {
 
 // Ring top-ups go nearest first, whatever order the occupants arrive in.
 TEST(ResourcePileDropsTests, RingTopUpsFillNearestFirst) {
-	const std::vector<GroundOccupant> nearby{
+	const std::vector<MeterOccupant> nearby{
 		{{0.0F, 1.3F}, kWoodRadius, 30, true},
 		{{0.0F, 0.0F}, kWoodRadius, 40, true},
 		{{1.2F, 0.0F}, kWoodRadius, 35, true},
 	};
-	const auto plan = resourcePileDrops(40, 15, {0.0F, 0.0F}, kWoodRadius, nearby);
+	const auto plan = drops(40, 15, {0.0F, 0.0F}, kWoodRadius, nearby);
 	EXPECT_TRUE(plan.spawns.empty());
 	ASSERT_EQ(plan.topUps.size(), 2U);
 	EXPECT_EQ(plan.topUps[0].first, 2U);
@@ -191,7 +240,7 @@ TEST(ResourcePileDropsTests, RingTopUpsFillNearestFirst) {
 // With no ground anywhere the search still ends: the goods land where they came from.
 TEST(ResourcePileDropsTests, NoGroundAnywhereLandsAtTheFallback) {
 	const auto plan =
-		resourcePileDrops(40, 10, {0.0F, 0.0F}, kWoodRadius, {}, [](glm::vec2) { return false; }, {}, glm::vec2{6.0F, -2.0F});
+		drops(40, 10, {0.0F, 0.0F}, kWoodRadius, {}, [](glm::vec2) { return false; }, {}, glm::vec2{6.0F, -2.0F});
 	ASSERT_EQ(plan.spawns.size(), 1U);
 	EXPECT_EQ(plan.spawns[0].second, 10U);
 	EXPECT_FLOAT_EQ(plan.spawns[0].first.x, 6.0F);
@@ -202,14 +251,14 @@ TEST(ResourcePileDropsTests, NoGroundAnywhereLandsAtTheFallback) {
 TEST(ResourcePileDropsTests, NoGroundNearOriginSearchesAroundTheFallback) {
 	const glm::vec2 from{40.0F, 0.0F};
 	const auto		isGround = [from](glm::vec2 p) { return p.x > from.x + 1.0F && p.x < from.x + 2.0F; };
-	const auto		plan = resourcePileDrops(40, 10, {0.0F, 0.0F}, kWoodRadius, {}, isGround, {}, from);
+	const auto		plan = drops(40, 10, {0.0F, 0.0F}, kWoodRadius, {}, isGround, {}, from);
 	ASSERT_EQ(plan.spawns.size(), 1U);
 	EXPECT_TRUE(isGround(plan.spawns[0].first)) << "a pile at (" << plan.spawns[0].first.x << ", " << plan.spawns[0].first.y << ")";
 }
 
 // A spot off walkable ground is skipped while the walkable search lasts.
 TEST(ResourcePileDropsTests, SkipsSpotsOffGround) {
-	const auto plan = resourcePileDrops(40, 10, {0.0F, 0.0F}, kWoodRadius, {}, [](glm::vec2 p) { return p.x > 0.5F; });
+	const auto plan = drops(40, 10, {0.0F, 0.0F}, kWoodRadius, {}, [](glm::vec2 p) { return p.x > 0.5F; });
 	ASSERT_EQ(plan.spawns.size(), 1U);
 	EXPECT_GT(plan.spawns[0].first.x, 0.5F);
 }
@@ -221,7 +270,7 @@ namespace {
 const FootprintBounds kSite = rectangleFootprint({0.0F, 0.0F}, {8.0F, 8.0F});
 
 void expectOnGroundOffSites(
-	const PileDropPlan& plan, const std::function<bool(glm::vec2)>& isGround, const std::function<bool(glm::vec2)>& onSite
+	const MeterPlan& plan, const std::function<bool(glm::vec2)>& isGround, const std::function<bool(glm::vec2)>& onSite
 ) {
 	ASSERT_FALSE(plan.spawns.empty());
 	for (const auto& [pos, qty] : plan.spawns) {
@@ -236,11 +285,11 @@ void expectOnGroundOffSites(
 // goes to the nearest dry ground off the site instead.
 TEST(ResourcePileDropsTests, SiteBesideWaterDropsOnDryGroundOffTheSite) {
 	const glm::vec2 oldSpot{7.5F, 4.0F};
-	const glm::vec2 origin = ecs::playFrameMeters(kSite.nearestOutside(ecs::playFramePoint(oldSpot), 0.5F));
+	const glm::vec2 origin = world::offset(kLanding, kSite.nearestOutside(kLanding + oldSpot, 0.5F));
 	const auto		isGround = [](glm::vec2 p) { return p.x <= 8.0F || p.x >= 14.0F; };
-	const auto		onSite = [](glm::vec2 p) { return kSite.contains(ecs::playFramePoint(p)); };
+	const auto		onSite = [](glm::vec2 p) { return kSite.contains(kLanding + p); };
 	ASSERT_FALSE(isGround(origin)) << "the nearest point outside is in the river";
-	const auto plan = resourcePileDrops(40, 60, origin, kWoodRadius, {}, isGround, onSite, oldSpot);
+	const auto plan = drops(40, 60, origin, kWoodRadius, {}, isGround, onSite, oldSpot);
 	EXPECT_EQ(sumQty(plan), 60U);
 	expectOnGroundOffSites(plan, isGround, onSite);
 }
@@ -250,11 +299,11 @@ TEST(ResourcePileDropsTests, SiteBesideWaterDropsOnDryGroundOffTheSite) {
 TEST(ResourcePileDropsTests, SiteBesideWallDropsOnGroundOffEverySite) {
 	const FootprintBounds northSite = rectangleFootprint({0.0F, 8.2F}, {8.0F, 16.0F});
 	const glm::vec2		  oldSpot{7.8F, 4.0F};
-	const glm::vec2		  origin = ecs::playFrameMeters(kSite.nearestOutside(ecs::playFramePoint(oldSpot), 0.5F));
+	const glm::vec2		  origin = world::offset(kLanding, kSite.nearestOutside(kLanding + oldSpot, 0.5F));
 	const auto			  isGround = [](glm::vec2 p) { return p.x < 8.1F || p.x > 8.6F || p.y > 16.0F || p.y < 0.0F; };
-	const auto			  onSite = [northSite](glm::vec2 p) { return kSite.contains(ecs::playFramePoint(p)) || northSite.contains(ecs::playFramePoint(p)); };
+	const auto			  onSite = [northSite](glm::vec2 p) { return kSite.contains(kLanding + p) || northSite.contains(kLanding + p); };
 	ASSERT_FALSE(isGround(origin)) << "the nearest point outside is in the wall";
-	const auto plan = resourcePileDrops(40, 60, origin, kWoodRadius, {}, isGround, onSite, oldSpot);
+	const auto plan = drops(40, 60, origin, kWoodRadius, {}, isGround, onSite, oldSpot);
 	EXPECT_EQ(sumQty(plan), 60U);
 	expectOnGroundOffSites(plan, isGround, onSite);
 }

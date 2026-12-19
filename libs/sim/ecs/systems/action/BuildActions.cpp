@@ -14,6 +14,7 @@
 #include "../../components/Transform.h"
 
 #include "../../GoalTaskRegistry.h"
+#include "../../PointText.h"
 
 #include <assets/ConstructionRegistry.h>
 #include <construction/BuilderSpots.h>
@@ -268,8 +269,13 @@ namespace ecs {
 		const construction::WallSegment* segment = constructionWorld != nullptr && structure != nullptr && structure->kind == StructureKind::Wall
 													   ? constructionWorld->getSegment(structure->graphId)
 													   : nullptr;
-		const std::optional<construction::WallBand> band =
-			segment != nullptr ? construction::wallBand(*constructionWorld, *segment) : std::nullopt;
+		const construction::StructureGroup* structureOf = segment != nullptr ? constructionWorld->structureOfWall(segment->id) : nullptr;
+		if (structureOf == nullptr) {
+			return true;
+		}
+		// The wall's own structure's frame: whoever stands in its band is within a few metres of it.
+		const world::Frame							frame = structureOf->frame;
+		const std::optional<construction::WallBand> band = construction::wallBand(*constructionWorld, frame, *segment);
 		if (!band.has_value()) {
 			return true;
 		}
@@ -299,7 +305,7 @@ namespace ecs {
 		EntityID controlledInBand = kInvalidEntity;
 		for (auto [agent, location, radius] : world->view<Location, AgentRadius>()) {
 			if (controlledInBand == kInvalidEntity && world->getComponent<PlayerControlled>(agent) != nullptr &&
-				band->overlaps(ecs::playFrameMeters(location.point), radius.radiusMeters)) {
+				frame.reaches(location.point) && band->overlaps(frame.meters(location.point), radius.radiusMeters)) {
 				controlledInBand = agent;
 			}
 		}
@@ -316,17 +322,20 @@ namespace ecs {
 
 		const std::vector<construction::WallStand>& sides = closure.stands();
 		for (auto [agent, location, radius] : world->view<Location, AgentRadius>()) {
-			const glm::vec2 standing = ecs::playFrameMeters(location.point);
+			if (!frame.reaches(location.point)) {
+				continue;
+			}
+			const glm::vec2 standing = frame.meters(location.point);
 			if (!band->overlaps(standing, radius.radiusMeters)) {
 				continue;
 			}
 			const auto side = std::find_if(sides.begin(), sides.end(), [&](const construction::WallStand& stand) { return stand.onSide(location.point); });
 			const glm::vec2 outward = side != sides.end() ? side->outward : sides.front().outward;
 			const glm::vec2 steppedOut = band->stepOut(standing, radius.radiusMeters, outward);
-			setPosition(*world, agent, ecs::playFramePoint(steppedOut));
+			setPosition(*world, agent, frame.point(steppedOut));
 			LOG_DEBUG(
-				Engine, "[Action] Entity %llu stepped out of wall %llu as it completes, to (%.2f, %.2f)", static_cast<unsigned long long>(agent),
-				static_cast<unsigned long long>(segment->id), steppedOut.x, steppedOut.y
+				Engine, "[Action] Entity %llu stepped out of wall %llu as it completes, to %s", static_cast<unsigned long long>(agent),
+				static_cast<unsigned long long>(segment->id), pointText(frame.point(steppedOut)).c_str()
 			);
 		}
 		return true;

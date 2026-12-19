@@ -3,6 +3,7 @@
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
 #include "../../StorageChanges.h"
+#include "../../PointText.h"
 #include "../../StoreOrDrop.h"
 #include "../../EntityPosition.h"
 #include "../../World.h"
@@ -53,7 +54,7 @@ namespace ecs {
 				}
 			}
 			if (returned < leftover) {
-				ecs::storeOrDrop(*world, receiver.itemDefName, leftover - returned, playFrameMeters(colonistPosition), m_onDropResource);
+				ecs::storeOrDrop(*world, receiver.itemDefName, leftover - returned, colonistPosition, m_onDropResource);
 			}
 		};
 
@@ -263,10 +264,9 @@ namespace ecs {
 			setPosition(*world, packagedEntity, installed.targetPosition);
 			LOG_INFO(
 				Engine,
-				"[Action] Placed entity %llu at (%.1f, %.1f)",
+				"[Action] Placed entity %llu at %s",
 				static_cast<unsigned long long>(installed.packagedEntityId),
-				playFrameMeters(installed.targetPosition).x,
-				playFrameMeters(installed.targetPosition).y
+				pointText(installed.targetPosition).c_str()
 			);
 		}
 		world->removeComponent<Packaged>(packagedEntity);
@@ -305,12 +305,12 @@ namespace ecs {
 			} else {
 				// Backpack full - put away or drop what couldn't fit
 				const uint32_t toDispose = quantity - added;
-				ecs::storeOrDrop(*world, itemName, toDispose, playFrameMeters(dropPosition), m_onDropResource);
+				ecs::storeOrDrop(*world, itemName, toDispose, dropPosition, m_onDropResource);
 				LOG_DEBUG(Engine, "[Action] Got rid of %u x %s from %s hand (backpack full)", toDispose, itemName.c_str(), handName);
 			}
 		} else {
 			// 2-handed item in hand - can't be packed, so put away or drop
-			ecs::storeOrDrop(*world, itemName, quantity, playFrameMeters(dropPosition), m_onDropResource);
+			ecs::storeOrDrop(*world, itemName, quantity, dropPosition, m_onDropResource);
 			LOG_DEBUG(Engine, "[Action] Got rid of %u x %s from %s hand (2-handed item)", quantity, itemName.c_str(), handName);
 		}
 
@@ -325,7 +325,7 @@ namespace ecs {
 			inventory,
 			assets::AssetRegistry::Get(),
 			[this, dropPosition](const std::string& defName, uint32_t count) {
-				ecs::storeOrDrop(*world, defName, count, playFrameMeters(dropPosition), m_onDropResource);
+				ecs::storeOrDrop(*world, defName, count, dropPosition, m_onDropResource);
 			}
 		);
 	}
@@ -339,7 +339,7 @@ namespace ecs {
 			&& ecs::itemIsTwoHand(assets::AssetRegistry::Get(), inventory.leftHand->defName)) {
 			const std::string defName  = inventory.leftHand->defName;
 			const uint32_t	  quantity = inventory.leftHand->quantity;
-			ecs::storeOrDrop(*world, defName, quantity, playFrameMeters(dropPosition), m_onDropResource);
+			ecs::storeOrDrop(*world, defName, quantity, dropPosition, m_onDropResource);
 			inventory.leftHand.reset();
 			inventory.rightHand.reset();
 			return;

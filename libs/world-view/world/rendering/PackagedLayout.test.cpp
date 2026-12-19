@@ -19,6 +19,9 @@ using namespace worldview;
 
 namespace {
 
+	// Places in these tests are metres from the landing.
+	const world::WorldPoint kLanding{};
+
 	// The item's world box under its position-as-origin transform.
 	struct Box {
 		float minX, minY, maxX, maxY;
@@ -90,8 +93,8 @@ TEST(PackagedLayout, LayersStayOrderedThroughDepthSort) {
 	const world::WorldCamera						camera;
 	const assets::DrawBound							everywhere = assets::DrawBound::everywhere();
 	const assets::RenderFrame ctxFrame(camera, 800, 600, 16.0F);
-	const assets::DrawBound ctxBound = everywhere.shifted(ctxFrame.playOrigin().x, ctxFrame.playOrigin().y);
-	const assets::RenderContext						ctx{executor, noChunks, &dynamics, ctxFrame, 1, ctxBound, ctxFrame.playOrigin()};
+	const assets::DrawBound ctxBound = everywhere.shifted(ctxFrame.meters(kLanding).x, ctxFrame.meters(kLanding).y);
+	const assets::RenderContext						ctx{executor, noChunks, &dynamics, ctxFrame, 1, ctxBound, ctxFrame.meters(kLanding)};
 	assets::WorldDepthGather						gather;
 	std::vector<assets::DepthSortItem>				items;
 	gather.gather(ctx, {}, items);

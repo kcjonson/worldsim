@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 namespace ecs::test {
 
@@ -652,7 +653,7 @@ namespace ecs::test {
 		TimeSystem&			 time = world.registerSystem<TimeSystem>(testPlanetClock());
 		ThoughtSystem&		 thoughts = world.registerSystem<ThoughtSystem>(rules.types, kSeed);
 		const EntityID		 who = world.createEntity();
-		const ThoughtSubject river = ThoughtSubject::aboutPlace({3.0F, 4.0F});
+		const ThoughtSubject river = ThoughtSubject::aboutPlace(world::test::origin() + glm::dvec2(3.0, 4.0));
 
 		thoughts.create({.colonist = who, .eventType = rules.type("soaked"), .subject = river});
 		ASSERT_TRUE(thoughts.endByCause(who, rules.type("soaked"), river));
@@ -777,7 +778,7 @@ namespace ecs::test {
 		}
 		EXPECT_EQ(aboutStatue, (std::set<std::string>{"Nice TestStatue.", "Huh."}));
 		for (int pick = 0; pick < 5; ++pick) {
-			EXPECT_EQ(lineOf("admired", ThoughtSubject::aboutPlace({1.0F, 1.0F})), "Huh.") << "a place has no name to fill in";
+			EXPECT_EQ(lineOf("admired", ThoughtSubject::aboutPlace(world::test::origin() + glm::dvec2(1.0, 1.0))), "Huh.") << "a place has no name to fill in";
 		}
 	}
 

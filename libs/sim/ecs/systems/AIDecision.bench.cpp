@@ -81,6 +81,10 @@
 #include <string_view>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
+#include <ecs/LandingPoints.test.h>
+
+using ecs::test::fromLanding;
+using ecs::test::kLanding;
 
 namespace {
 
@@ -279,7 +283,7 @@ namespace {
 		for (int index = 0; index < count; ++index) {
 			const glm::vec2		at{-20.0F + 4.0F * static_cast<float>(index), 20.0F};
 			const ecs::EntityID station = world.createEntity();
-			ecs::setPosition(world, station, ecs::playFramePoint(at));
+			ecs::setPosition(world, station, kLanding + at);
 			world.addComponent<ecs::WorkQueue>(station).addJob(kSmallRecipe, 1);
 			ecs::Inventory store = ecs::Inventory::createForStorage();
 			if (index % 2 == 0) {
@@ -290,7 +294,7 @@ namespace {
 			craft.type				  = ecs::GoalType::Craft;
 			craft.owner				  = ecs::GoalOwner::CraftingGoalSystem;
 			craft.destinationEntity	  = station;
-			craft.destinationPosition = at;
+			craft.destinationPosition = kLanding + at;
 			craft.status			  = index % 2 == 0 ? ecs::GoalStatus::Available : ecs::GoalStatus::Blocked;
 			ecs::GoalTaskRegistry::Get().createGoal(std::move(craft));
 		}
@@ -325,7 +329,7 @@ namespace {
 		for (int index = 0; index < count; ++index) {
 			const glm::vec2		at{-20.0F + 4.0F * static_cast<float>(index), -20.0F};
 			const ecs::EntityID container = world.createEntity();
-			ecs::setPosition(world, container, ecs::playFramePoint(at));
+			ecs::setPosition(world, container, kLanding + at);
 			world.addComponent<ecs::Appearance>(container, ecs::Appearance{kStorageContainerDef, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			world.addComponent<ecs::Inventory>(container, ecs::Inventory::createForStorage());
 			world.addComponent<ecs::StorageConfiguration>(container, rules);
@@ -342,9 +346,9 @@ namespace {
 			for (int pile = 0; pile < kPilesPerItem; ++pile) {
 				const glm::vec2		at{-30.0F + 5.0F * static_cast<float>(item), 30.0F + 5.0F * static_cast<float>(pile)};
 				const ecs::EntityID entity = world.createEntity();
-				ecs::setPosition(world, entity, ecs::playFramePoint(at));
-				ecs::makeLoosePile(world, entity, itemId, at, 5);
-				memory.rememberWorldEntity(ecs::playFramePoint(at), itemId, carryableMask);
+				ecs::setPosition(world, entity, kLanding + at);
+				ecs::makeLoosePile(world, entity, itemId, kLanding + at, 5);
+				memory.rememberWorldEntity(kLanding + at, itemId, carryableMask);
 			}
 		}
 	}
@@ -359,7 +363,7 @@ namespace {
 			harvest.type				= ecs::GoalType::Harvest;
 			harvest.owner				= owner;
 			harvest.destinationEntity	= destination;
-			harvest.destinationPosition = at;
+			harvest.destinationPosition = kLanding + at;
 			harvest.acceptedDefNameIds	= {woodId};
 			harvest.yieldDefNameId		= woodId;
 			harvest.parentGoalId		= root;
@@ -370,7 +374,7 @@ namespace {
 		// A storage container stocking wood by cutting, toward a minimum far above what one cut lands.
 		const glm::vec2		containerAt{10.0F, 10.0F};
 		const ecs::EntityID container = world.createEntity();
-		ecs::setPosition(world, container, ecs::playFramePoint(containerAt));
+		ecs::setPosition(world, container, kLanding + containerAt);
 		world.addComponent<ecs::Appearance>(container, ecs::Appearance{kStorageContainerDef, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 		world.addComponent<ecs::Inventory>(container, ecs::Inventory::createForStorage());
 		ecs::StorageConfiguration config;
@@ -380,7 +384,7 @@ namespace {
 		umbrella.type				 = ecs::GoalType::Haul;
 		umbrella.owner				 = ecs::GoalOwner::StorageGoalSystem;
 		umbrella.destinationEntity	 = container;
-		umbrella.destinationPosition = containerAt;
+		umbrella.destinationPosition = kLanding + containerAt;
 		umbrella.acceptedDefNameIds	 = {woodId};
 		umbrella.status				 = ecs::GoalStatus::Available;
 		cut(goals.createGoal(std::move(umbrella)), ecs::GoalOwner::StorageGoalSystem, container,containerAt);
@@ -388,21 +392,21 @@ namespace {
 		// A station whose queued job needs wood.
 		const glm::vec2		stationAt{-10.0F, 10.0F};
 		const ecs::EntityID station = world.createEntity();
-		ecs::setPosition(world, station, ecs::playFramePoint(stationAt));
+		ecs::setPosition(world, station, kLanding + stationAt);
 		world.addComponent<ecs::WorkQueue>(station).addJob(kRecipe, 1);
 		world.addComponent<ecs::Inventory>(station, ecs::Inventory::createForStorage());
 		ecs::GoalTask craft;
 		craft.type				  = ecs::GoalType::Craft;
 		craft.owner				  = ecs::GoalOwner::CraftingGoalSystem;
 		craft.destinationEntity	  = station;
-		craft.destinationPosition = stationAt;
+		craft.destinationPosition = kLanding + stationAt;
 		craft.status			  = ecs::GoalStatus::Blocked;
 		cut(goals.createGoal(std::move(craft)), ecs::GoalOwner::CraftingGoalSystem, station, stationAt);
 
 		// A blueprint awaiting wood.
 		const glm::vec2		siteAt{0.0F, -12.0F};
 		const ecs::EntityID site = world.createEntity();
-		ecs::setPosition(world, site, ecs::playFramePoint(siteAt));
+		ecs::setPosition(world, site, kLanding + siteAt);
 		ecs::StructureBlueprint blueprint;
 		blueprint.phase	   = ecs::StructureBlueprint::BuildPhase::AwaitingMaterials;
 		blueprint.required = {{kWoodDef, 400}};
@@ -411,7 +415,7 @@ namespace {
 		build.type				  = ecs::GoalType::Build;
 		build.owner				  = ecs::GoalOwner::ConstructionGoalSystem;
 		build.destinationEntity	  = site;
-		build.destinationPosition = siteAt;
+		build.destinationPosition = kLanding + siteAt;
 		build.acceptedDefNameIds  = {woodId};
 		build.status			  = ecs::GoalStatus::Blocked;
 		cut(goals.createGoal(std::move(build)), ecs::GoalOwner::ConstructionGoalSystem, site, siteAt);
@@ -538,7 +542,7 @@ namespace {
 			for (int draws = 0; trees.worldEntityCount() < static_cast<std::size_t>(treeCount) && draws < 2 * treeCount; ++draws) {
 				const float x = (unit() - 0.5F) * 200.0F;
 				const float y = (unit() - 0.5F) * 200.0F;
-				trees.rememberWorldEntity(ecs::playFramePoint(glm::vec2{x, y}), treeId, harvestableMask);
+				trees.rememberWorldEntity(kLanding + glm::vec2{x, y}, treeId, harvestableMask);
 			}
 			if (trees.worldEntityCount() != static_cast<std::size_t>(treeCount)) {
 				state.SkipWithError("could not place every tree in its own memory cell");
@@ -553,9 +557,9 @@ namespace {
 			for (int c = 0; c < colonistCount; ++c) {
 				const glm::vec2		home{static_cast<float>(c) * 2.0F, 0.0F};
 				const ecs::EntityID e = world.createEntity();
-				ecs::setPosition(world, e, ecs::playFramePoint(home));
+				ecs::setPosition(world, e, kLanding + home);
 				world.addComponent<ecs::Velocity>(e, ecs::Velocity{{0.0F, 0.0F}});
-				world.addComponent<ecs::MovementTarget>(e, ecs::MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
+				world.addComponent<ecs::MovementTarget>(e, ecs::MovementTarget{fromLanding(0.0F, 0.0F), 2.0F, false});
 				world.addComponent<ecs::NeedsComponent>(e, ecs::testing::shippedNeeds());
 				world.addComponent<ecs::Memory>(e, trees);
 				world.addComponent<ecs::Inventory>(e, ecs::Inventory::createForColonist());
@@ -577,7 +581,7 @@ namespace {
 			// One update deciding every colonist, its time in us; nullopt if one did not decide.
 			const auto decide = [&]() -> std::optional<double> {
 				for (std::size_t c = 0; c < colonists.size(); ++c) {
-					ecs::setPosition(world, colonists[c], ecs::playFramePoint(homes[c]));
+					ecs::setPosition(world, colonists[c], kLanding + homes[c]);
 					ecs::requestDecision(*world.getComponent<ecs::Task>(colonists[c]));
 				}
 				const Clock::time_point start = Clock::now();

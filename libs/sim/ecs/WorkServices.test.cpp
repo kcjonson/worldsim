@@ -1,6 +1,5 @@
 #include "WorkServices.h"
 
-#include "EntityPosition.h"
 #include "GoalTaskRegistry.h"
 #include "components/Inventory.h"
 #include "components/Task.h"
@@ -9,6 +8,9 @@
 #include "assets/AssetRegistry.h"
 
 #include <gtest/gtest.h>
+#include <ecs/LandingPoints.test.h>
+
+using ecs::test::fromLanding;
 
 using namespace ecs;
 
@@ -121,13 +123,13 @@ TEST(WorkServicesAmountsTest, DestinationReachTest) {
 		++asked;
 		return false;
 	};
-	EXPECT_TRUE(destinationReachable(ecs::playFramePoint(glm::vec2{4.0F, 0.0F}), ecs::playFramePoint(glm::vec2{4.0F, 0.0F}), unconnected));
+	EXPECT_TRUE(destinationReachable(fromLanding(4.0F, 0.0F), fromLanding(4.0F, 0.0F), unconnected));
 	EXPECT_EQ(asked, 0) << "a destination at the source was tested";
-	EXPECT_FALSE(destinationReachable(ecs::playFramePoint(glm::vec2{4.0F, 0.0F}), ecs::playFramePoint(glm::vec2{4.3F, 0.0F}), unconnected)) << "one a step from the source is tested";
-	EXPECT_FALSE(destinationReachable(ecs::playFramePoint(glm::vec2{3000.0F, 0.0F}), ecs::playFramePoint(glm::vec2{10.0F, 0.0F}), unconnected));
-	EXPECT_FALSE(destinationReachable(ecs::playFramePoint(glm::vec2{3000.0F, 0.0F}), std::nullopt, unconnected)) << "an option with no first target";
+	EXPECT_FALSE(destinationReachable(fromLanding(4.0F, 0.0F), fromLanding(4.3F, 0.0F), unconnected)) << "one a step from the source is tested";
+	EXPECT_FALSE(destinationReachable(fromLanding(3000.0F, 0.0F), fromLanding(10.0F, 0.0F), unconnected));
+	EXPECT_FALSE(destinationReachable(fromLanding(3000.0F, 0.0F), std::nullopt, unconnected)) << "an option with no first target";
 	EXPECT_EQ(asked, 3);
-	EXPECT_TRUE(destinationReachable(ecs::playFramePoint(glm::vec2{3000.0F, 0.0F}), ecs::playFramePoint(glm::vec2{10.0F, 0.0F}), [](world::WorldPoint) { return true; }));
+	EXPECT_TRUE(destinationReachable(fromLanding(3000.0F, 0.0F), fromLanding(10.0F, 0.0F), [](world::WorldPoint) { return true; }));
 }
 
 // All he holds of an ordinary item is cargo toward any root; of a tool, only what his task's claims carry toward that root.

@@ -2,7 +2,6 @@
 
 #include <assets/RecipeRegistry.h>
 #include <ecs/ColonyMembership.h>
-#include <ecs/EntityPosition.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Location.h>
@@ -103,18 +102,14 @@ namespace world_sim::adapters {
 
 		// The colony's members; a human who left the colony is no colonist the player sees.
 		for (auto [entity, colonist, member, mood] : world.view<ecs::Colonist, ecs::ColonyMember, ecs::Mood>()) {
-			cedar::Vec2 position{0.0F, 0.0F};
-			if (const auto* location = world.getComponent<ecs::Location>(entity)) {
-				const glm::vec2 standing = ecs::playFrameMeters(location->point);
-				position = {standing.x, standing.y};
-			}
+			const auto* location = world.getComponent<ecs::Location>(entity);
 
 			ColonistActivity activity = getColonistActivity(world, entity);
 			result.push_back({
 				.id = entity,
 				.name = colonist.name,
 				.mood = mood.value,
-				.position = position,
+				.point = location != nullptr ? location->point : world::WorldPoint{},
 				.activity = std::move(activity.label),
 				.activityProgress = activity.progress,
 				.playerControlled = world.getComponent<ecs::PlayerControlled>(entity) != nullptr,

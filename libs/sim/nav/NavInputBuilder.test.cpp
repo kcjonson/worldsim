@@ -148,7 +148,7 @@ namespace {
 		geometry::nav::PatchableMesh mesh;
 		geometry::nav::PatchEdits	 edits;
 		for (const auto& [coord, polygons] : terrain.chunks) {
-			const Vec2i64 lo = world::playFrameCornerMillimeters({world::Sheet::Main, coord.first, coord.second});
+			const Vec2i64 lo = nav::sheetMillimeters(world::WorldPoint(world::ChunkCoordinate(world::Sheet::Main, coord.first, coord.second), glm::dvec2(0.0)));
 			const Vec2i64 side{static_cast<std::int64_t>(world::kChunkSize) * 1000, static_cast<std::int64_t>(world::kChunkSize) * 1000};
 			edits.adds.push_back(borderRing(lo, lo + side));
 			appendChunkWater({world::Sheet::Main, coord.first, coord.second}, polygons, edits.adds);
@@ -529,7 +529,7 @@ TEST_F(NavWallTest, SingleHorizontalSegment_OneBandWithSegmentProvenance) {
 
 	std::vector<NavInputPolygon> polys;
 	std::vector<DoorPortal>		 doors;
-	extractWalls(cw, construction::piecesInReach(cw, construction::test::playFrame()), ConstructionRegistry::Get(), polys, doors);
+	extractWalls(cw, construction::piecesInReach(cw, construction::test::landingFrame()), ConstructionRegistry::Get(), polys, doors);
 
 	ASSERT_EQ(polys.size(), 1u);
 	EXPECT_TRUE(polys[0].blocked);
@@ -546,7 +546,7 @@ TEST_F(NavWallTest, LShape_TwoBandsPlusJunction_AreasSumToUnion) {
 
 	std::vector<NavInputPolygon> polys;
 	std::vector<DoorPortal>		 doors;
-	extractWalls(cw, construction::piecesInReach(cw, construction::test::playFrame()), ConstructionRegistry::Get(), polys, doors);
+	extractWalls(cw, construction::piecesInReach(cw, construction::test::landingFrame()), ConstructionRegistry::Get(), polys, doors);
 
 	// Two trimmed wall bands plus one junction polygon, last. The junction is tagged with the
 	// corner vertex and lists both walls as its blocker group, so belief sees it with either.
@@ -651,7 +651,7 @@ namespace {
 		}
 		std::vector<NavInputPolygon> polys;
 		std::vector<DoorPortal>		 doors;
-		extractWalls(cw, construction::piecesInReach(cw, construction::test::playFrame()), ConstructionRegistry::Get(), polys, doors);
+		extractWalls(cw, construction::piecesInReach(cw, construction::test::landingFrame()), ConstructionRegistry::Get(), polys, doors);
 		ASSERT_FALSE(polys.empty());
 
 		const PlanarPoint				jointPoint = planar(joint);
@@ -819,7 +819,7 @@ TEST_F(NavWallTest, BlueprintSegment_EmitsNothing) {
 
 	std::vector<NavInputPolygon> polys;
 	std::vector<DoorPortal>		 doors;
-	extractWalls(cw, construction::piecesInReach(cw, construction::test::playFrame()), ConstructionRegistry::Get(), polys, doors);
+	extractWalls(cw, construction::piecesInReach(cw, construction::test::landingFrame()), ConstructionRegistry::Get(), polys, doors);
 	EXPECT_TRUE(polys.empty());
 	EXPECT_TRUE(doors.empty());
 }
@@ -837,7 +837,7 @@ TEST_F(NavWallTest, Door_EmitsFullFootprintWithTaggedDoorSpan) {
 
 	std::vector<NavInputPolygon> polys;
 	std::vector<DoorPortal>		 doors;
-	extractWalls(cw, construction::piecesInReach(cw, construction::test::playFrame()), ConstructionRegistry::Get(), polys, doors);
+	extractWalls(cw, construction::piecesInReach(cw, construction::test::landingFrame()), ConstructionRegistry::Get(), polys, doors);
 
 	// The gap is no longer physically cut: the wall is now its FULL band footprint,
 	// split into two SOLID flank spans (openingId == kNoOpening) and one PATHABLE door
@@ -878,7 +878,7 @@ TEST_F(NavWallTest, Window_LeavesBandSolidEmitsZeroWidthPortal) {
 
 	std::vector<NavInputPolygon> polys;
 	std::vector<DoorPortal>		 doors;
-	extractWalls(cw, construction::piecesInReach(cw, construction::test::playFrame()), ConstructionRegistry::Get(), polys, doors);
+	extractWalls(cw, construction::piecesInReach(cw, construction::test::landingFrame()), ConstructionRegistry::Get(), polys, doors);
 
 	int solid = 0;
 	for (const auto& p : polys) {
@@ -906,7 +906,7 @@ TEST_F(NavWallTest, RejectedGraphElsewhere_LeavesRoomPolygonsUnchanged) {
 	auto polygonsOf = [](const ConstructionWorld& cw) {
 		std::vector<NavInputPolygon> polys;
 		std::vector<DoorPortal>		 doors;
-		extractWalls(cw, construction::piecesInReach(cw, construction::test::playFrame()), ConstructionRegistry::Get(), polys, doors);
+		extractWalls(cw, construction::piecesInReach(cw, construction::test::landingFrame()), ConstructionRegistry::Get(), polys, doors);
 		std::vector<std::tuple<std::int64_t, std::int64_t, Ring>> keys;
 		for (const NavInputPolygon& polygon : polys) {
 			keys.emplace_back(polygon.provenanceId, polygon.openingId, polygon.ring);
@@ -981,7 +981,7 @@ class NavEndToEndTest : public ::testing::Test {
 
 		NavMeshInput input;
 		input.polygons.push_back(borderRing({-2000, -2000}, {6000, 5000}));
-		extractWalls(cw, construction::piecesInReach(cw, construction::test::playFrame()), ConstructionRegistry::Get(), input.polygons, input.doors);
+		extractWalls(cw, construction::piecesInReach(cw, construction::test::landingFrame()), ConstructionRegistry::Get(), input.polygons, input.doors);
 		return input;
 	}
 };
@@ -1061,7 +1061,7 @@ TEST_F(NavEndToEndTest, BeliefRoutesIntoRoomBehindSharedWallByItsDoor) {
 	NavMeshInput					input;
 	std::vector<WallJunction>		junctions;
 	input.polygons.push_back(borderRing(meters(12, -5), meters(45, 15)));
-	extractWalls(cw, construction::piecesInReach(cw, construction::test::playFrame()), ConstructionRegistry::Get(), input.polygons, input.doors, &junctions);
+	extractWalls(cw, construction::piecesInReach(cw, construction::test::landingFrame()), ConstructionRegistry::Get(), input.polygons, input.doors, &junctions);
 	const NavMesh mesh = geometry::nav::buildNavMesh(input);
 	ASSERT_EQ(input.doors.size(), 2u);
 	auto portalOf = [&](OpeningId door) {
@@ -1158,7 +1158,7 @@ TEST(NavInputBuilder, Water_GeneratedLakeAcrossChunkSeamHasNoGap) {
 	auto mgr = std::make_unique<ChunkManager>(std::make_unique<WaterRegionSampler>(std::vector<ChunkCoordinate>{{world::Sheet::Main, 0, 0}, {world::Sheet::Main, 1, 0}}));
 	mgr->setLoadRadius(1);
 	mgr->setUnloadRadius(3);
-	mgr->update(ecs::playFramePoint(glm::vec2(512.0F, 256.0F)));
+	mgr->update(world::WorldPoint{} + glm::dvec2(512.0, 256.0));
 	mgr->finishPendingGeneration();
 
 	FakeTerrain terrain;
@@ -1262,8 +1262,8 @@ namespace {
 			}
 		}
 		out.input.polygons.push_back(borderRing({-3000, -3000}, {15000, 11000}));
-		extractWalls(cw, construction::piecesInReach(cw, construction::test::playFrame()), ConstructionRegistry::Get(), out.input.polygons, out.input.doors);
-		appendSeamClosures(cw, construction::piecesInReach(cw, construction::test::playFrame()), out.input.polygons);
+		extractWalls(cw, construction::piecesInReach(cw, construction::test::landingFrame()), ConstructionRegistry::Get(), out.input.polygons, out.input.doors);
+		appendSeamClosures(cw, construction::piecesInReach(cw, construction::test::landingFrame()), out.input.polygons);
 		return out;
 	}
 

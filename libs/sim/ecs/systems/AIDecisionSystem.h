@@ -392,9 +392,8 @@ public:
 	/// wall, off the sim area) snaps to the nearest pathable point. Sets a Moving task and resolves
 	/// a navmesh route through the normal pipeline (so vision-driven repath and the arrival hand-off
 	/// work for free). Returns the goal actually routed to (post-snap), or nullopt if nothing
-	/// reachable is near the click (no order issued). In the play frame, which the pointer and the dev verbs hand out
-	/// until they hand out points (steps 6 and 9).
-	[[nodiscard]] std::optional<glm::vec2> issuePlayerMoveOrder(EntityID entity, glm::vec2 worldGoal);
+	/// reachable is near the click (no order issued).
+	[[nodiscard]] std::optional<world::WorldPoint> issuePlayerMoveOrder(EntityID entity, world::WorldPoint worldGoal);
 
 	/// Give `colonist` the player's order `order` on `target`, replacing any order he holds; he decides at his next update.
 	/// The order is offered on the player_order rung until its chain ends (queries-and-chains.md, Idle and player orders).

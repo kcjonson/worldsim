@@ -26,12 +26,4 @@ namespace ecs {
 		EXPECT_EQ(world.getComponent<Location>(entity)->point, at(-3.25, 40.0));
 	}
 
-	TEST(EntityPosition, KeepsAPlayFrameValueFarFromTheLanding) {
-		World			world;
-		const EntityID	entity = world.createEntity();
-		const glm::vec2 far{-123456.78F, 98765.43F};
-		setPosition(world, entity, playFramePoint(far));
-		EXPECT_EQ(playFrameMeters(world.getComponent<Location>(entity)->point), far);
-	}
-
 } // namespace ecs

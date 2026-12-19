@@ -3,7 +3,6 @@
 #include "GoalSystemHelpers.h"
 #include "PlacedItemSystem.h"
 
-#include "../EntityPosition.h"
 #include "../GoalTaskRegistry.h"
 #include "../World.h"
 #include "../WorkingStation.h"
@@ -90,7 +89,7 @@ namespace ecs {
 		activeGoalCount = 0;
 
 		for (auto [entity, workQueue, location] : world->view<WorkQueue, Location>()) {
-			const glm::vec2 position = ecs::playFrameMeters(location.point);
+			const world::WorldPoint position = location.point;
 			if (!isWorkingStation(*world, entity)) {
 				continue;
 			}

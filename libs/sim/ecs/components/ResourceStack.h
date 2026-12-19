@@ -20,6 +20,9 @@
 #include <utility>
 #include <vector>
 
+#include <world/coordinates/Frame.h>
+#include <world/coordinates/WorldPoint.h>
+
 #include <glm/vec2.hpp>
 
 namespace ecs {
@@ -38,17 +41,17 @@ inline constexpr uint32_t kWalkableSearchRings = 12;  // rings searched for grou
 /// and, for a pile, what it holds and whether it is the dropped item (only a same-item pile can
 /// be topped up; a crate or any other pile only takes up room).
 struct GroundOccupant {
-	glm::vec2 position{0.0F, 0.0F};
-	float	  radius = 0.0F;
-	uint32_t  quantity = 0;
-	bool	  sameDef = false;
+	world::WorldPoint position;
+	float			  radius = 0.0F;
+	uint32_t		  quantity = 0;
+	bool			  sameDef = false;
 };
 
 /// What a drop does to the ground: units added to existing piles (index into the `nearby`
 /// list, units added) and new piles to spawn (position, quantity).
 struct PileDropPlan {
 	std::vector<std::pair<std::size_t, uint32_t>> topUps;
-	std::vector<std::pair<glm::vec2, uint32_t>>	   spawns;
+	std::vector<std::pair<world::WorldPoint, uint32_t>> spawns;
 };
 
 /// Lays `totalQty` units of one item onto the ground at `origin`, given what is already there.
@@ -67,16 +70,17 @@ struct PileDropPlan {
 /// radius are topped up, nearest first, so repeated drops fill the overflow piles earlier drops left.
 /// A spot where `kept` holds (ground a site will be built on) is never used, on any ring.
 ///
-/// A stackCap of 0 or UINT32_MAX means unbounded: everything lands in one pile.
+/// A stackCap of 0 or UINT32_MAX means unbounded: everything lands in one pile. The spiral is laid in a frame anchored at
+/// the origin.
 [[nodiscard]] inline PileDropPlan resourcePileDrops(
 	uint32_t							   stackCap,
 	uint32_t							   totalQty,
-	glm::vec2							   origin,
-	float								   footprintRadius,
-	const std::vector<GroundOccupant>&	   nearby,
-	const std::function<bool(glm::vec2)>& isGround = {},
-	const std::function<bool(glm::vec2)>& kept = {},
-	std::optional<glm::vec2>			   fallback = std::nullopt
+	world::WorldPoint							   originPoint,
+	float										   footprintRadius,
+	const std::vector<GroundOccupant>&			   nearby,
+	const std::function<bool(world::WorldPoint)>& isGround = {},
+	const std::function<bool(world::WorldPoint)>& kept = {},
+	std::optional<world::WorldPoint>			   fallback = std::nullopt
 ) {
 	PileDropPlan plan;
 	if (totalQty == 0) {
@@ -84,6 +88,19 @@ struct PileDropPlan {
 	}
 	const bool unbounded = stackCap == 0 || stackCap == UINT32_MAX;
 	uint32_t   remaining = totalQty;
+
+	const world::Frame frame = world::Frame::at(originPoint);
+	const glm::vec2	   origin = frame.meters(originPoint);
+	// Every occupant's position in the frame, and what this drop has placed after them.
+	struct Placed {
+		glm::vec2 position;
+		float	  radius;
+	};
+	std::vector<Placed> occupied;
+	occupied.reserve(nearby.size());
+	for (const GroundOccupant& other : nearby) {
+		occupied.push_back({frame.meters(other.position), other.radius});
+	}
 
 	auto distSq = [](glm::vec2 a, glm::vec2 b) {
 		const float dx = a.x - b.x;
@@ -99,15 +116,15 @@ struct PileDropPlan {
 		}
 	}
 	std::sort(sameDefByDistance.begin(), sameDefByDistance.end(), [&](std::size_t a, std::size_t b) {
-		const float da = distSq(nearby[a].position, origin);
-		const float db = distSq(nearby[b].position, origin);
+		const float da = distSq(occupied[a].position, origin);
+		const float db = distSq(occupied[b].position, origin);
 		return da != db ? da < db : a < b;
 	});
 	std::size_t topUpCursor = 0;
 	auto		topUpWithin = [&](float reach) {
 		for (; topUpCursor < sameDefByDistance.size() && remaining > 0; ++topUpCursor) {
 			const std::size_t i = sameDefByDistance[topUpCursor];
-			if (distSq(nearby[i].position, origin) > reach * reach) {
+			if (distSq(occupied[i].position, origin) > reach * reach) {
 				return;
 			}
 			const uint32_t room = unbounded ? remaining : (nearby[i].quantity < stackCap ? stackCap - nearby[i].quantity : 0U);
@@ -120,7 +137,6 @@ struct PileDropPlan {
 	};
 	topUpWithin(kPileMergeRadius);
 
-	std::vector<GroundOccupant> occupied = nearby;
 	constexpr float				kPi = 3.14159265358979323846F;
 	constexpr float				kMinStep = 0.05F;		   // a zero-size footprint still steps outward
 	constexpr float				kEpsilon = 1e-4F;		   // float slack on a ring whose spacing is exactly the step
@@ -147,19 +163,20 @@ struct PileDropPlan {
 				const glm::vec2 pos{center.x + radius * std::cos(angle), center.y + radius * std::sin(angle)};
 
 				bool clear = true;
-				for (const GroundOccupant& other : occupied) {
+				for (const Placed& other : occupied) {
 					const float minDist = footprintRadius + other.radius + kGroundClearanceGap - kEpsilon;
 					if (distSq(pos, other.position) < minDist * minDist) {
 						clear = false;
 						break;
 					}
 				}
-				if (!clear || (checkGround && !isGround(pos)) || (kept && kept(pos))) {
+				const world::WorldPoint spot = frame.point(pos);
+				if (!clear || (checkGround && !isGround(spot)) || (kept && kept(spot))) {
 					continue;
 				}
 				const uint32_t qty = (unbounded || remaining < stackCap) ? remaining : stackCap;
-				plan.spawns.emplace_back(pos, qty);
-				occupied.push_back({pos, footprintRadius, qty, true});
+				plan.spawns.emplace_back(spot, qty);
+				occupied.push_back({pos, footprintRadius});
 				remaining -= qty;
 			}
 		}
@@ -170,7 +187,7 @@ struct PileDropPlan {
 		return plan;
 	}
 	spiral(origin, kWalkableSearchRings, true, true);
-	const glm::vec2 from = fallback.value_or(origin);
+	const glm::vec2 from = fallback.has_value() ? frame.meters(*fallback) : origin;
 	if (from != origin) {
 		spiral(from, kWalkableSearchRings, true, false);
 	}

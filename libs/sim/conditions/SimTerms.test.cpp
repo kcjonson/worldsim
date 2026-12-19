@@ -48,6 +48,10 @@
 #include <string_view>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
+#include <ecs/LandingPoints.test.h>
+
+using ecs::test::fromLanding;
+using ecs::test::kLanding;
 
 using namespace conditions;
 
@@ -152,7 +156,7 @@ namespace {
 		ecs::EntityID spawnColonist(glm::vec2 position) {
 			const ecs::EntityID entity = world.createEntity();
 			world.addComponent<ecs::Colonist>(entity, ecs::Colonist{.name = "Test"});
-			ecs::setPosition(world, entity, ecs::playFramePoint(position));
+			ecs::setPosition(world, entity, kLanding + position);
 			ecs::joinColony(world, entity);
 			return entity;
 		}
@@ -423,10 +427,10 @@ TEST_F(SimTermsTest, HourAndNightReadTheSunAtTheColonistsPlace) {
 
 TEST_F(SimTermsTest, NearCountsRememberedThingsWithinTheRadius) {
 	const uint16_t edible = capabilityBit(assets::CapabilityType::Edible);
-	memory().rememberWorldEntity(ecs::playFramePoint(glm::vec2{10.0F, 0.0F}), kBerryBush, edible);
-	memory().rememberWorldEntity(ecs::playFramePoint(glm::vec2{0.0F, 14.0F}), kBerryBush, edible);
-	memory().rememberWorldEntity(ecs::playFramePoint(glm::vec2{30.0F, 0.0F}), kBerryBush, edible);
-	memory().rememberWorldEntity(ecs::playFramePoint(glm::vec2{3.0F, 0.0F}), kCrate, capabilityBit(assets::CapabilityType::Storage));
+	memory().rememberWorldEntity(fromLanding(10.0F, 0.0F), kBerryBush, edible);
+	memory().rememberWorldEntity(fromLanding(0.0F, 14.0F), kBerryBush, edible);
+	memory().rememberWorldEntity(fromLanding(30.0F, 0.0F), kBerryBush, edible);
+	memory().rememberWorldEntity(fromLanding(3.0F, 0.0F), kCrate, capabilityBit(assets::CapabilityType::Storage));
 
 	EXPECT_EQ(evaluate("near(food, 15)"), Truth::True);
 	EXPECT_EQ(evaluate("near(food, 5)"), Truth::False);
@@ -468,19 +472,19 @@ TEST_F(SimTermsTest, NearAColonistIsARecentSightingWithinTheRadius) {
 	EXPECT_EQ(evaluate("near(colonist, 5)"), Truth::False);
 	EXPECT_EQ(evaluate("count_near(colonist, 100) == 0"), Truth::True);
 
-	memory().rememberDynamicEntity(other, colonistDef, ecs::playFramePoint(glm::vec2{4.0F, 0.0F}), now);
+	memory().rememberDynamicEntity(other, colonistDef, fromLanding(4.0F, 0.0F), now);
 	EXPECT_EQ(evaluate("near(colonist, 5)"), Truth::True) << "remembered at 4 m, though he stands 50 m off";
 	EXPECT_EQ(evaluate("near(colonist, 3)"), Truth::False);
 	EXPECT_EQ(evaluate("count_near(colonist, 5) == 1"), Truth::True);
 
-	memory().rememberDynamicEntity(another, colonistDef, ecs::playFramePoint(glm::vec2{0.0F, 6.0F}), now - window);
+	memory().rememberDynamicEntity(another, colonistDef, fromLanding(0.0F, 6.0F), now - window);
 	EXPECT_EQ(evaluate("count_near(colonist, 10) >= 2"), Truth::True) << "seen exactly a window ago still counts";
 
-	memory().rememberDynamicEntity(other, colonistDef, ecs::playFramePoint(glm::vec2{4.0F, 0.0F}), now - window - 1.0);
+	memory().rememberDynamicEntity(other, colonistDef, fromLanding(4.0F, 0.0F), now - window - 1.0);
 	EXPECT_EQ(evaluate("count_near(colonist, 10) == 1"), Truth::True) << "seen longer ago than the window";
 	EXPECT_EQ(evaluate("near(colonist, 5)"), Truth::False);
 
-	memory().rememberDynamicEntity(other, defId("Deer"), ecs::playFramePoint(glm::vec2{1.0F, 0.0F}), now);
+	memory().rememberDynamicEntity(other, defId("Deer"), fromLanding(1.0F, 0.0F), now);
 	EXPECT_EQ(evaluate("near(colonist, 5)"), Truth::False) << "a mover of another definition is not a colonist";
 }
 
@@ -488,7 +492,7 @@ TEST_F(SimTermsTest, NearAColonistIsARecentSightingWithinTheRadius) {
 TEST_F(SimTermsTest, TheColonistKindIsAHumanWhoIsAMember) {
 	const ecs::TimeSystem& time = world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 	const ecs::EntityID	   other = spawnColonist({4.0F, 0.0F});
-	memory().rememberDynamicEntity(other, defId("Human"), ecs::playFramePoint(glm::vec2{4.0F, 0.0F}), time.simulationSeconds());
+	memory().rememberDynamicEntity(other, defId("Human"), fromLanding(4.0F, 0.0F), time.simulationSeconds());
 	EXPECT_EQ(evaluate("near(colonist, 5)"), Truth::True);
 
 	ecs::leaveColony(world, other);
@@ -497,7 +501,7 @@ TEST_F(SimTermsTest, TheColonistKindIsAHumanWhoIsAMember) {
 }
 
 TEST_F(SimTermsTest, NearAMoverIsUnknownWithoutAClock) {
-	memory().rememberDynamicEntity(spawnColonist({1.0F, 0.0F}), defId("Human"), ecs::playFramePoint(glm::vec2{1.0F, 0.0F}), 0.0);
+	memory().rememberDynamicEntity(spawnColonist({1.0F, 0.0F}), defId("Human"), fromLanding(1.0F, 0.0F), 0.0);
 	EXPECT_EQ(evaluate("near(colonist, 5)"), Truth::Unknown);
 	EXPECT_EQ(evaluate("near(food, 5)"), Truth::False);
 }
@@ -547,7 +551,7 @@ TEST_F(SimTermsTest, AnEntityWithoutTheComponentsIsUnknown) {
 }
 
 TEST_F(SimTermsTest, ASpecConditionMixesProvidedAndUnprovidedTerms) {
-	memory().rememberWorldEntity(ecs::playFramePoint(glm::vec2{5.0F, 0.0F}), kBerryBush, capabilityBit(assets::CapabilityType::Sleepable));
+	memory().rememberWorldEntity(fromLanding(5.0F, 0.0F), kBerryBush, capabilityBit(assets::CapabilityType::Sleepable));
 	EXPECT_EQ(evaluate("near(bed, 15) and not in_room"), Truth::Unknown);
 	EXPECT_EQ(evaluate("near(bed, 2) and not in_room"), Truth::False);
 }
@@ -561,9 +565,9 @@ TEST(SimTermsData, AKindAddedThroughDataWorksWithNear) {
 
 	ecs::World			world;
 	const ecs::EntityID colonist = world.createEntity();
-	ecs::setPosition(world, colonist, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
+	ecs::setPosition(world, colonist, fromLanding(0.0F, 0.0F));
 	ecs::Memory& memory = world.addComponent<ecs::Memory>(colonist, ecs::Memory{});
-	memory.rememberWorldEntity(ecs::playFramePoint(glm::vec2{4.0F, 0.0F}), kCrate, capabilityBit(assets::CapabilityType::Drinkable));
+	memory.rememberWorldEntity(fromLanding(4.0F, 0.0F), kCrate, capabilityBit(assets::CapabilityType::Drinkable));
 
 	const ParseResult result = vocabulary.parse("near(well, 5) and count_near(well, 3) == 0");
 	ASSERT_TRUE(result.ok()) << result.error->describe();
@@ -577,7 +581,7 @@ TEST_F(SimTermsTest, AMoverKindAddedThroughDataWorksWithNear) {
 	ASSERT_TRUE(buildSimVocabulary(modded, load.config, ecs::testing::shippedTraits(), names.names()).empty());
 
 	const ecs::TimeSystem& time = world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
-	memory().rememberDynamicEntity(world.createEntity(), defId("Deer"), ecs::playFramePoint(glm::vec2{3.0F, 0.0F}), time.simulationSeconds());
+	memory().rememberDynamicEntity(world.createEntity(), defId("Deer"), fromLanding(3.0F, 0.0F), time.simulationSeconds());
 
 	const auto evaluateModded = [&](std::string_view text) {
 		const ParseResult result = modded.parse(text);
@@ -624,7 +628,7 @@ TEST_F(SimTermsTest, ObservedIsAnotherMembersSightAtVisionsLastPass) {
 	ecs::leaveColony(world, watcher);
 	EXPECT_EQ(evaluate("observed"), Truth::False) << "a human who left the colony is no member";
 	ecs::joinColony(world, watcher);
-	ecs::setPosition(world, watcher, ecs::playFramePoint(glm::vec2{500.0F, 0.0F}));
+	ecs::setPosition(world, watcher, fromLanding(500.0F, 0.0F));
 	world.getSystem<ecs::TimeSystem>().skipTime(60.0);
 	vision.update(0.0F);
 	EXPECT_EQ(evaluate("observed"), Truth::False) << "seen at an earlier pass, out of sight at the last";

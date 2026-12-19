@@ -121,7 +121,8 @@ namespace world_sim {
 			const ecs::RoomDetectionSystem*		   roomDetection = nullptr
 		);
 
-		void setMinimapContext(cedar::Vec2 crashSite, double latDeg, double lonDeg, float pixelsPerMeter);
+		// The minimap is measured in a frame at the crash site, its window's centre.
+		void setMinimapContext(world::WorldPoint crashSite, double latDeg, double lonDeg, float pixelsPerMeter);
 
 		void pushNotification(
 			const std::string&	  title,
@@ -199,6 +200,7 @@ namespace world_sim {
 		bool				  taskListExpanded = false;
 		ecs::EntityID		  selectedColonistId{0};
 		float				  worldPixelsPerMeter = 0.0F;
+		world::WorldPoint	  minimapSite;
 		cedar::Vec2	  fittedViewport{0.0F, 0.0F};
 		std::function<void()> onSelectionCleared;
 	};

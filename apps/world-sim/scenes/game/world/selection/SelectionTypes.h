@@ -15,7 +15,6 @@
 
 #include <construction/ConstructionWorld.h>
 #include <ecs/EntityID.h>
-#include <cedar/math/Types.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <cstdint>
@@ -42,7 +41,7 @@ struct WorldEntitySelection {
 struct CraftingStationSelection {
 	ecs::EntityID	 entityId; // ECS entity ID
 	std::string		 defName;  // Asset definition name (e.g., "CraftingArea")
-	cedar::Vec2 position; // World position
+	world::WorldPoint point; // Where it stands
 };
 
 /// A furniture item (a storage container, a station, etc.) is selected
@@ -50,7 +49,7 @@ struct CraftingStationSelection {
 struct FurnitureSelection {
 	ecs::EntityID	 entityId;	  // ECS entity ID
 	std::string		 defName;	  // Asset definition name (e.g., "Shelf")
-	cedar::Vec2 position;	  // World position
+	world::WorldPoint point;	  // Where it stands
 	bool			 isPackaged;  // True if has Packaged component
 };
 
@@ -59,7 +58,7 @@ struct FurnitureSelection {
 struct ResourcePileSelection {
 	ecs::EntityID	 entityId; // ECS entity ID
 	std::string		 defName;  // Item definition name (e.g., "Wood")
-	cedar::Vec2 position; // World position
+	world::WorldPoint point; // Where it stands
 };
 
 /// A loose ECS thing with a capability and no ResourceStack (a bio pile) is selected. Selectable for the
@@ -67,7 +66,7 @@ struct ResourcePileSelection {
 struct GroundThingSelection {
 	ecs::EntityID	 entityId; // ECS entity ID
 	std::string		 defName;  // Asset definition name (e.g., "Misc_BioPile")
-	cedar::Vec2 position; // World position
+	world::WorldPoint point; // Where it stands
 };
 
 /// A construction foundation is selected. Geometry, material, and state are

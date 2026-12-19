@@ -1,5 +1,6 @@
 #include "scenes/game/dev/FoundationModifyCommand.h"
 
+#include <ecs/LandingPoints.test.h>
 #include <gtest/gtest.h>
 
 #include <map>
@@ -11,7 +12,7 @@ TEST(FoundationModifyCommand, ReadsTheTargetTheChainAndTheMode) {
 	ASSERT_TRUE(addition.has_value()) << error;
 	EXPECT_EQ(addition->target, 7U);
 	ASSERT_EQ(addition->chain.size(), 4U);
-	EXPECT_FLOAT_EQ(addition->chain[2].x, 14.0F);
+	EXPECT_EQ(addition->chain[2], ecs::test::fromLanding(14.0, 8.0));
 	EXPECT_FALSE(addition->subtract) << "left out, it adds";
 
 	const auto cut = world_sim::parseFoundationModifyCommand({{"id", "7"}, {"pts", "7,0;10,4"}, {"subtract", "1"}}, {}, error);

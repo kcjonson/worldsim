@@ -15,6 +15,8 @@
 
 using world_sim::testing::DrawingWallChainTest;
 using world_sim::testing::testedSettings;
+using ecs::test::pointFromLanding;
+using world_sim::testing::landingMeters;
 
 // Rooms clicked by hand along a foundation's edges, as played with the drawing helpers off. A pointer near a corner
 // but past its catch lands where Round lengths puts it, a few millimetres outside the inset line of the edge ahead;
@@ -35,9 +37,9 @@ class DrawingByHandAlongAFoundationTest : public DrawingWallChainTest {
 	// with the wall tool on.
 	void startRoom(const world_sim::DrawingSettings& settings, glm::vec2 centre, std::span<const glm::vec2> ring) {
 		world_sim::UserSettings::Get().drawing = settings;
-		seen.camera.setCenter(ecs::playFramePoint(glm::vec2(centre.x, centre.y)));
+		seen.camera.setCenter(pointFromLanding(centre));
 		seen.camera.setZoom(kCloseZoom);
-		seen.visibility.revealLanding(ecs::playFramePoint(centre), 15.0F);
+		seen.visibility.revealLanding(pointFromLanding(centre), 15.0F);
 		restartDrawing();
 		const auto foundation = drawing->world().commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>(ring.begin(), ring.end())), "Wood");
 		ASSERT_TRUE(foundation.ok());
@@ -158,10 +160,11 @@ TEST_F(DrawingByHandAlongAFoundationTest, APointInsideStaysAndOneOffTheFoundatio
 
 	const glm::vec2 inside{-5.1F, -28.7F};
 	hover(inside);
-	const auto proposed = drawing->snapshot().snap;
+	const world_sim::DrawingSnapshot shown = drawing->snapshot();
+	const auto						 proposed = shown.snap;
 	ASSERT_TRUE(proposed.has_value());
 	EXPECT_EQ(proposed->kind, construction::SnapKind::None);
-	EXPECT_EQ(geometry::quantize(proposed->point), geometry::quantize(cedar::Vec2{inside.x, inside.y}));
+	EXPECT_EQ(geometry::quantize(landingMeters(shown, proposed->point)), geometry::quantize(cedar::Vec2{inside.x, inside.y}));
 	EXPECT_TRUE(drawing->status().valid) << drawing->status().message;
 
 	// 0.15 m off the foundation past the middle of its south-west edge, beyond the edge catch.

@@ -4,6 +4,7 @@
 // camera over the origin that maps metres to screen pixels for the click handlers.
 
 #include <ecs/EntityPosition.h>
+#include <ecs/LandingPoints.test.h>
 #include <ecs/World.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/components/Colonist.h>
@@ -35,20 +36,20 @@ namespace world_sim::testing {
 		world::WorldCamera			 camera;
 
 		SeenWorld() {
-			camera.setCenter(ecs::playFramePoint(glm::vec2(0.0F, 0.0F)));
+			camera.setCenter(ecs::test::fromLanding(0.0, 0.0));
 			camera.setZoom(1.0F);
-			visibility.revealLanding(ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), kSeenRadiusMeters);
+			visibility.revealLanding(ecs::test::fromLanding(0.0, 0.0), kSeenRadiusMeters);
 		}
 
 		[[nodiscard]] glm::vec2 screenOf(glm::vec2 meters) const {
-			const auto screen = camera.worldToScreen(ecs::playFramePoint(glm::vec2(meters.x, meters.y)), kViewportWidth, kViewportHeight, kPixelsPerMeter);
+			const auto screen = camera.worldToScreen(ecs::test::pointFromLanding(meters), kViewportWidth, kViewportHeight, kPixelsPerMeter);
 			return {screen.x, screen.y};
 		}
 
 		// A player colonist who sees `sightRadius` round him once vision has run.
 		ecs::EntityID addColonist(glm::vec2 at, float sightRadius) {
 			const ecs::EntityID colonist = world.createEntity();
-			ecs::setPosition(world, colonist, ecs::playFramePoint(at));
+			ecs::setPosition(world, colonist, ecs::test::pointFromLanding(at));
 			world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Tester"});
 			ecs::joinColony(world, colonist);
 			ecs::Memory memory;

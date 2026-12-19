@@ -18,7 +18,7 @@
 #include "scenes/game/ui/adapters/GlobalTaskAdapter.h"
 
 #include <ecs/ClaimIndex.h>
-#include <glm/vec2.hpp>
+#include <world/coordinates/WorldPoint.h>
 
 #include <vector>
 
@@ -36,7 +36,7 @@ class GlobalTaskListModel {
 	/// @param cameraCenter Camera position for distance calculations
 	/// @param deltaTime Time since last frame (seconds)
 	/// @return true if data changed since last refresh
-	bool refresh(ecs::World& world, const glm::vec2& cameraCenter, float deltaTime);
+	bool refresh(ecs::World& world, world::WorldPoint cameraCenter, float deltaTime);
 
 	/// Get the cached task data (already sorted for display)
 	[[nodiscard]] const std::vector<TaskData>& tasks() const { return tasksData; }

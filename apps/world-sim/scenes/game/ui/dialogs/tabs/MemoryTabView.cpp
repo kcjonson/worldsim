@@ -1,4 +1,6 @@
 #include "MemoryTabView.h"
+
+#include "scenes/game/ui/RelativePlaceText.h"
 #include "TabStyles.h"
 
 #include <sitka/Context.h>
@@ -47,9 +49,7 @@ namespace world_sim {
 					if (i < shown) {
 						const MemoryEntity& entity = category.entities[i];
 						entityNames[i].get()->setText(entity.name);
-						entityPositions[i].get()->setText(
-							"(" + std::to_string(static_cast<int>(entity.x)) + ", " + std::to_string(static_cast<int>(entity.y)) + ")"
-						);
+						entityPositions[i].get()->setText(relativePlaceText({entity.x, entity.y}));
 					}
 				}
 				const bool truncated = !category.entities.empty() && category.count > shown;

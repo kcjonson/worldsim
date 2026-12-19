@@ -10,7 +10,7 @@
 // - TasksTabView (colonist-specific dialog tab)
 
 #include <ecs/EntityID.h>
-#include <glm/vec2.hpp>
+#include <world/coordinates/WorldPoint.h>
 
 #include <cstdint>
 #include <string>
@@ -27,7 +27,7 @@ namespace world_sim::adapters {
 struct GlobalTaskDisplayData {
 	uint64_t id = 0;				// Task ID (for sorting stability)
 	std::string description;		// "Cut Tree (for Axe)"
-	std::string position;			// "(10, 15)" or empty if no specific location
+	std::string position;			// "10 m E, 15 m N" of the reference, or empty if no specific location
 	std::string distance;			// "5m" or empty if no specific location
 	std::string status;				// "Working" / "Unassigned" / "Waiting (no source found)" / ...
 	std::string statusDetail;		// "Alice, Bob; needs 12, 4 on the way" / "far; known to Alice"
@@ -42,7 +42,7 @@ struct GlobalTaskDisplayData {
 [[nodiscard]] std::vector<GlobalTaskDisplayData> getGlobalTasks(
 	ecs::World&		 world,
 	ecs::ClaimIndex& claims,
-	const glm::vec2& referencePosition
+	world::WorldPoint referencePosition
 );
 
 /// The same rows, for the colonist details tab: only the goals the colonist works or its last decision
@@ -51,7 +51,7 @@ struct GlobalTaskDisplayData {
 	ecs::World&		 world,
 	ecs::ClaimIndex& claims,
 	ecs::EntityID	 colonist,
-	const glm::vec2& referencePosition
+	world::WorldPoint referencePosition
 );
 
 /// Sort tasks for display (by type, then by distance)

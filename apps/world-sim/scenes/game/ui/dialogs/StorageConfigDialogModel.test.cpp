@@ -6,6 +6,7 @@
 #include <assets/AssetRegistry.h>
 #include <assets/RecipeRegistry.h>
 #include <ecs/ColonyMembership.h>
+#include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/World.h>
 #include <ecs/components/Appearance.h>
@@ -49,7 +50,7 @@ namespace world_sim {
 
 				world.registerSystem<ecs::AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), 7U);
 				container = world.createEntity();
-				ecs::setPosition(world, container, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
+				ecs::setPosition(world, container, ecs::test::pointFromLanding(glm::vec2{0.0F, 0.0F}));
 				world.addComponent<ecs::Appearance>(container, ecs::Appearance{kStorageContainer});
 				ecs::Inventory inventory = ecs::Inventory::createForStorage();
 				inventory.addItem(kStone, 4);
@@ -58,7 +59,7 @@ namespace world_sim {
 
 				const ecs::EntityID colonist = world.createEntity();
 				ecs::Memory			memory;
-				memory.rememberWorldEntity(ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), registry.getDefNameId(kStorageContainer), static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Storage)));
+				memory.rememberWorldEntity(ecs::test::pointFromLanding(glm::vec2{0.0F, 0.0F}), registry.getDefNameId(kStorageContainer), static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Storage)));
 				world.addComponent<ecs::Memory>(colonist, std::move(memory));
 				ecs::joinColony(world, colonist);
 
@@ -124,7 +125,7 @@ namespace world_sim {
 			registry.registerTestDefinition(shelfDef);
 
 			const ecs::EntityID shelf = world.createEntity();
-			ecs::setPosition(world, shelf, ecs::playFramePoint(glm::vec2{6.0F, 0.0F}));
+			ecs::setPosition(world, shelf, ecs::test::pointFromLanding(glm::vec2{6.0F, 0.0F}));
 			world.addComponent<ecs::Appearance>(shelf, ecs::Appearance{kToolShelf});
 			world.addComponent<ecs::Inventory>(shelf, ecs::Inventory::createForStorage());
 			world.addComponent<ecs::StorageConfiguration>(shelf, ecs::StorageConfiguration::createDefault(*shelfDef.capabilities.storage));

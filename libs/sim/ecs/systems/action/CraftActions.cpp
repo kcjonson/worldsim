@@ -1,7 +1,6 @@
 #include "../ActionSystem.h"
 #include "../TimeSystem.h"
 
-#include "../../EntityPosition.h"
 #include "../../InventoryMass.h"
 #include "../../StoreOrDrop.h"
 #include "../../World.h"
@@ -84,8 +83,8 @@ namespace ecs {
 		// backpack, then a loose ground drop -- weight-respecting at every step. Keying on category
 		// (not handsRequired) is deliberate: Wood is also two-hand but must stay a carryable
 		// resource, not become a packaged install.
-		// The colonist crafts standing at the station; the app sets crates down in the play frame.
-		const glm::vec2 dropPos = playFrameMeters(action.targetPosition);
+		// The colonist crafts standing at the station.
+		const world::WorldPoint dropPos = action.targetPosition;
 		bool			crated = false;
 		for (const auto& [itemName, count] : craft.outputs) {
 			const auto* outputDef = assetRegistry.getDefinition(itemName);

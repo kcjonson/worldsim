@@ -11,8 +11,6 @@
 
 #include "EntityID.h"
 
-#include <glm/vec2.hpp>
-
 #include <assets/AssetDefinition.h>
 #include <construction/WallStand.h>
 #include <polygon/Polygon.h>
@@ -121,9 +119,9 @@ namespace ecs {
 		GoalType type{};
 
 		// Destination (where items go / work happens)
-		EntityID  destinationEntity; // Storage, crafting station, build site
-		glm::vec2 destinationPosition{0.0F, 0.0F};
-		uint32_t  destinationDefNameId = 0; // For display
+		EntityID		  destinationEntity; // Storage, crafting station, build site
+		world::WorldPoint destinationPosition;
+		uint32_t		  destinationDefNameId = 0; // For display
 
 		// What this goal accepts (for Haul/Gather tasks): the items it names, and every category a storage container's
 		// category rules take, each once, in rule order.

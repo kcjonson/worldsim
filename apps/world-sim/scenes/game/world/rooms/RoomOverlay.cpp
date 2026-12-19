@@ -3,7 +3,6 @@
 #include <construction/RoomHitTest.h>
 #include <construction/SnapEngine.h>
 #include <core/Vec2i64.h>
-#include <ecs/EntityPosition.h>
 #include <cedar/primitives/Primitives.h>
 #include <cedar/utils/Log.h>
 #include <cedar/vector/Tessellator.h>

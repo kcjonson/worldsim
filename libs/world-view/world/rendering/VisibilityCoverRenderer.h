@@ -15,6 +15,7 @@
 #include "world/chunk/ChunkCoordinate.h"
 
 #include "assets/placement/DrawBound.h"
+#include "assets/placement/RenderFrame.h"
 
 #include <ecs/EntityID.h>
 #include <vision/SeenArea.h>
@@ -69,10 +70,10 @@ namespace worldview {
 	// record has no cracks. Each triangle is read near the anchor from its first corner.
 	std::vector<cedar::TessellatedMesh> seenMeshes(const std::vector<vision::SeenArea::Triangle>& triangles, const geometry::Vec2i64& anchor);
 
-	// What this frame can show, for drawing to cull against: with the cover drawn, the seen boxes in
-	// view (PlayerVisibilitySystem::appendSeenBoxes), each grown by kDrawBoundMarginPixels, since
+	// What this frame can show, in the render frame, for drawing to cull against: with the cover drawn, the seen
+	// boxes in view (PlayerVisibilitySystem::appendSeenBoxes), each grown by kDrawBoundMarginPixels, since
 	// everything else is under the opaque fill; with reveal on, or no player visibility, everywhere.
-	assets::DrawBound coverDrawBound(ecs::World& world, const world::WorldCamera& camera, int viewportWidth, int viewportHeight, float pixelsPerMeter);
+	assets::DrawBound coverDrawBound(ecs::World& world, const assets::RenderFrame& frame);
 
 	// kDrawBoundMarginPixels in world meters at the camera's zoom.
 	[[nodiscard]] float drawBoundMarginMeters(const world::WorldCamera& camera, float pixelsPerMeter);

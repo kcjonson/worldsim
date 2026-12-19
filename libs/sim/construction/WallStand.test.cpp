@@ -5,7 +5,6 @@
 #include "ConstructionWorld.h"
 
 #include <assets/ConstructionRegistry.h>
-#include <ecs/EntityPosition.h>
 #include <core/Vec2i64.h>
 
 #include <glm/geometric.hpp>
@@ -29,12 +28,12 @@ namespace {
 
 	constexpr float kAgentRadius = 0.3F;
 
-	// Tests write places in play-frame metres; stands take and give world points.
+	// Tests write places in metres from the landing, world::WorldPoint{}; stands take and give world points.
 	world::WorldPoint pointAt(glm::vec2 meters) {
-		return ecs::playFramePoint(meters);
+		return world::WorldPoint{} + meters;
 	}
 	glm::vec2 metersOf(const world::WorldPoint& point) {
-		return ecs::playFrameMeters(point);
+		return world::offset(world::WorldPoint{}, point);
 	}
 
 	class WallStandTest : public ::testing::Test {
@@ -121,7 +120,8 @@ namespace {
 		const SegmentId segment = wall({0, 4000}, {0, 0}, false);
 		const auto		stands = wallStands(world, segment);
 		ASSERT_EQ(stands.size(), 2U);
-		const float halfThickness = 0.1F; // Wood Standard, 0.20 m
+		const float		   halfThickness = 0.1F; // Wood Standard, 0.20 m
+		const world::Frame landing = construction::test::landingFrame();
 		for (const WallStand& stand : stands) {
 			EXPECT_NEAR(metersOf(stand.midpoint).x, 0.0F, 1e-5F);
 			EXPECT_NEAR(metersOf(stand.midpoint).y, 2.0F, 1e-5F);
@@ -129,7 +129,7 @@ namespace {
 			const world::WorldPoint point = stand.standPoint(kAgentRadius);
 			EXPECT_NEAR(std::abs(metersOf(point).x), halfThickness + kAgentRadius + WallStand::kStandMarginMeters, 1e-5F);
 			EXPECT_TRUE(stand.serves(point, point, kAgentRadius));
-			EXPECT_FALSE(wallBand(world, *world.getSegment(segment))->overlaps(metersOf(point), kAgentRadius));
+			EXPECT_FALSE(wallBand(world, landing, *world.getSegment(segment))->overlaps(landing.meters(point), kAgentRadius));
 		}
 		EXPECT_LT(glm::dot(stands[0].outward, stands[1].outward), 0.0F) << "one on each side";
 	}

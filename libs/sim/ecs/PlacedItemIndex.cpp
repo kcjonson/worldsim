@@ -2,7 +2,6 @@
 
 #include "World.h"
 #include "ColliderEntityIndex.h"
-#include "EntityPosition.h"
 #include "components/Appearance.h"
 #include "components/Packaged.h"
 #include "components/Transform.h"
@@ -80,8 +79,9 @@ namespace ecs {
 					first = false;
 				}
 			};
-			entry.useLower = entry.position;
-			entry.useUpper = entry.position;
+			const glm::vec2 position = entry.frame.meters(entry.position);
+			entry.useLower = position;
+			entry.useUpper = position;
 			bool firstUse = true;
 			for (const std::vector<assets::AreaPolygon>& area : entry.world.useAreas) {
 				for (const assets::AreaPolygon& polygon : area) {
@@ -89,8 +89,8 @@ namespace ecs {
 				}
 			}
 			// The whole box holds the position too, so installedAt finds an item whose outlines all lie off its pivot.
-			entry.lower = glm::min(entry.useLower, entry.position);
-			entry.upper = glm::max(entry.useUpper, entry.position);
+			entry.lower = glm::min(entry.useLower, position);
+			entry.upper = glm::max(entry.useUpper, position);
 			bool first = false;
 			for (const std::vector<std::vector<glm::vec2>>* rings : {&entry.world.collider, &entry.world.reserved, &entry.world.flat}) {
 				for (const std::vector<glm::vec2>& ring : *rings) {
@@ -99,7 +99,14 @@ namespace ecs {
 			}
 		}
 
-		bool boxesMeet(const PlacedItemIndex::Entry& entry, glm::vec2 lower, glm::vec2 upper) {
+		std::pair<world::WorldPoint, world::WorldPoint> worldBoxOf(const PlacedItemIndex::Entry& entry) {
+			return {entry.frame.point(entry.lower), entry.frame.point(entry.upper)};
+		}
+
+		// The box from `lowerPoint` to `upperPoint` read in the entry's frame.
+		bool boxesMeet(const PlacedItemIndex::Entry& entry, world::WorldPoint lowerPoint, world::WorldPoint upperPoint) {
+			const glm::vec2 lower = entry.frame.meters(lowerPoint);
+			const glm::vec2 upper = lower + world::offset(lowerPoint, upperPoint);
 			return entry.lower.x <= upper.x && entry.upper.x >= lower.x && entry.lower.y <= upper.y && entry.upper.y >= lower.y;
 		}
 	} // namespace
@@ -121,7 +128,7 @@ namespace ecs {
 		return outlinesByDef.emplace(defName, def != nullptr ? itemOutlines(*def) : ItemOutlines{}).first->second;
 	}
 
-	bool PlacedItemIndex::place(Key key, const std::string& defName, glm::vec2 position, float turnRadians, const assets::AssetRegistry& registry) {
+	bool PlacedItemIndex::place(Key key, const std::string& defName, world::WorldPoint position, float turnRadians, const assets::AssetRegistry& registry) {
 		const auto held = entries.find(key);
 		// A moved item keeps its use state until it is worked out again, so leaving one blocked spot for another is no
 		// new blocking.
@@ -142,16 +149,18 @@ namespace ecs {
 			.entity = key.entity,
 			.defName = defName,
 			.position = position,
+			.frame = world::Frame::at(position),
 			.turnRadians = turnRadians,
 			.pending = key.pending,
 			.use = use,
 			.judged = judged,
 			.pass = pass
 		};
-		entry.world = placedOutlines(outlinesOf(defName, registry), position, turnRadians);
+		entry.world = placedOutlines(outlinesOf(defName, registry), entry.frame.meters(position), turnRadians);
 		boxOf(entry);
-		eachBucket(entry.lower, entry.upper, [&](BucketKey bucket) { buckets[bucket].push_back(key); });
-		changed.emplace_back(entry.lower, entry.upper);
+		const auto [lower, upper] = worldBoxOf(entry);
+		eachBucket(lower, upper, [&](BucketKey bucket) { buckets[bucket].push_back(key); });
+		changed.emplace_back(lower, upper);
 		entries.emplace(key, std::move(entry));
 		return true;
 	}
@@ -161,7 +170,7 @@ namespace ecs {
 		changed.clear();
 		bool moved = !heldSpawns.empty();
 		for (const Entry& held : heldSpawns) {
-			changed.emplace_back(held.lower, held.upper);
+			changed.push_back(worldBoxOf(held));
 		}
 		heldSpawns.clear();
 		// Its own record of the registry's generation: outlinesOf, read by placement between refreshes, keeps another.
@@ -180,7 +189,7 @@ namespace ecs {
 		if (rereadInstalled) {
 			for (const auto& [entity, item] : obstacles.placedParts()) {
 				if (!outlinesOf(item.placed.defName, registry).empty()) {
-					moved = place({entity, false}, item.placed.defName, playFrameMeters(item.placed.point), item.placed.rotation, registry) || moved;
+					moved = place({entity, false}, item.placed.defName, item.placed.point, item.placed.rotation, registry) || moved;
 				}
 			}
 		}
@@ -208,26 +217,25 @@ namespace ecs {
 		}
 	}
 
-	void PlacedItemIndex::hold(const std::string& defName, glm::vec2 position, float turnRadians, const assets::AssetRegistry& registry) {
-		Entry entry{.defName = defName, .position = position, .turnRadians = turnRadians, .pending = true};
-		entry.world = placedOutlines(outlinesOf(defName, registry), position, turnRadians);
+	void PlacedItemIndex::hold(const std::string& defName, world::WorldPoint position, float turnRadians, const assets::AssetRegistry& registry) {
+		Entry entry{.defName = defName, .position = position, .frame = world::Frame::at(position), .turnRadians = turnRadians, .pending = true};
+		entry.world = placedOutlines(outlinesOf(defName, registry), entry.frame.meters(position), turnRadians);
 		boxOf(entry);
 		heldSpawns.push_back(std::move(entry));
 		++revisionCount;
 	}
 
-	// The boxes are play-frame metres until the index holds points (world-coordinates.md 13, step 16); the chunks they
-	// meet come from the grid, which wraps.
-	template <typename Visit> void PlacedItemIndex::eachBucket(glm::vec2 lower, glm::vec2 upper, Visit&& visit) {
-		const world::WorldPoint low = playFramePoint(lower);
-		for (const world::ChunkCoordinate& chunk : world::WorldGrid::active().chunksCovering(low, world::offsetExact(low, playFramePoint(upper)))) {
+	// The chunks a box meets come from the grid, which wraps.
+	template <typename Visit> void PlacedItemIndex::eachBucket(world::WorldPoint lower, world::WorldPoint upper, Visit&& visit) {
+		for (const world::ChunkCoordinate& chunk : world::WorldGrid::active().chunksCovering(lower, world::offsetExact(lower, upper))) {
 			visit(chunk);
 		}
 	}
 
 	void PlacedItemIndex::unlist(const Key& key, const Entry& entry) {
-		changed.emplace_back(entry.lower, entry.upper);
-		eachBucket(entry.lower, entry.upper, [&](BucketKey bucket) {
+		const auto [lower, upper] = worldBoxOf(entry);
+		changed.emplace_back(lower, upper);
+		eachBucket(lower, upper, [&](BucketKey bucket) {
 			std::vector<Key>& listed = buckets.at(bucket);
 			std::erase_if(listed, [&key](const Key& other) { return other.entity == key.entity && other.pending == key.pending; });
 			if (listed.empty()) {
@@ -236,7 +244,7 @@ namespace ecs {
 		});
 	}
 
-	void PlacedItemIndex::query(glm::vec2 lower, glm::vec2 upper, std::vector<const Entry*>& out) const {
+	void PlacedItemIndex::query(world::WorldPoint lower, world::WorldPoint upper, std::vector<const Entry*>& out) const {
 		std::vector<Key> found;
 		eachBucket(lower, upper, [&](BucketKey bucket) {
 			if (const auto listed = buckets.find(bucket); listed != buckets.end()) {
@@ -259,7 +267,7 @@ namespace ecs {
 		}
 	}
 
-	const PlacedItemIndex::Entry* PlacedItemIndex::installedAt(glm::vec2 position) const {
+	const PlacedItemIndex::Entry* PlacedItemIndex::installedAt(world::WorldPoint position) const {
 		std::vector<const Entry*> near;
 		query(position, position, near);
 		for (const Entry* entry : near) {

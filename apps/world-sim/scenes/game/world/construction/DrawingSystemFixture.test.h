@@ -11,6 +11,8 @@
 
 #include <assets/ConstructionRegistry.h>
 #include <construction/ConstructionWorld.h>
+#include <world/coordinates/WorldPoint.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -22,6 +24,16 @@
 #include <vector>
 
 namespace world_sim::testing {
+
+	// The frame at the landing, where the drawing cases' shapes are.
+	inline world::Frame landingFrame() {
+		return world::Frame::at(world::WorldPoint{});
+	}
+
+	// A place the drawing snapshot holds (metres in its frame), as metres east and north of the landing.
+	inline glm::vec2 landingMeters(const world_sim::DrawingSnapshot& shot, cedar::Vec2 frameMeters) {
+		return world::offset(world::WorldPoint{}, shot.frame.point(frameMeters));
+	}
 
 	inline std::string constructionConfigFolder() {
 		return (test_support::repoRoot() / "assets" / "config" / "construction").string();
@@ -150,7 +162,7 @@ namespace world_sim::testing {
 		static Topology topologyOf(const construction::ConstructionWorld& built) {
 			Topology topology;
 			for (const construction::Vertex& vertex : built.vertices()) {
-				topology.vertices.push_back(vertex.pos);
+				topology.vertices.push_back(construction::test::millimeters(vertex.point));
 			}
 			for (const construction::WallSegment& segment : built.segments()) {
 				const geometry::Vec2i64 a = construction::test::millimeters(built.getVertex(segment.v0)->point);

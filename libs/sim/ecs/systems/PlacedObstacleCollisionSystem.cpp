@@ -53,6 +53,11 @@ namespace {
 	// near the landing site; far out the float spacing is coarser and this is not enough (WOR-972).
 	constexpr float kReachSlackMeters = 0.002F;
 
+	// A frame position in metres as nav rounds it to the millimetre: to the nanometre, then the nearest millimetre, ties up.
+	geometry::Vec2i64 roundedMillimeters(glm::vec2 meters) {
+		return world::rounded({0, 0}, {static_cast<double>(meters.x) * kMillimetersPerMeter, static_cast<double>(meters.y) * kMillimetersPerMeter});
+	}
+
 	glm::vec2 metersFromMm(const geometry::Vec2d& pointMm) {
 		return {static_cast<float>(pointMm.x / kMillimetersPerMeter), static_cast<float>(pointMm.y / kMillimetersPerMeter)};
 	}
@@ -144,7 +149,7 @@ namespace {
 
 std::optional<glm::vec2> landOutside(const geometry::Vec2d& boundaryMm, const geometry::Vec2d& outward, const geometry::Ring& outlineMm) {
 	const auto roundsOutside = [&](glm::vec2 landing) {
-		return geometry::pointInPolygon(nav::sheetMillimeters(ecs::playFramePoint(landing)), outlineMm) == geometry::PointInPolygon::Outside;
+		return geometry::pointInPolygon(roundedMillimeters(landing), outlineMm) == geometry::PointInPolygon::Outside;
 	};
 
 	// Never finer than the float spacing at the position, which far from the origin is coarser than a mm.
@@ -178,7 +183,7 @@ std::optional<glm::vec2> landOutside(const geometry::Vec2d& boundaryMm, const ge
 }
 
 std::optional<glm::vec2> resolveCenterAgainstOutline(glm::vec2 center, const geometry::Ring& outlineMm) {
-	if (outlineMm.size() < 3 || geometry::pointInPolygon(nav::sheetMillimeters(ecs::playFramePoint(center)), outlineMm) != geometry::PointInPolygon::Inside) {
+	if (outlineMm.size() < 3 || geometry::pointInPolygon(roundedMillimeters(center), outlineMm) != geometry::PointInPolygon::Inside) {
 		return std::nullopt;
 	}
 	const geometry::Vec2d centerMm{static_cast<double>(center.x) * kMillimetersPerMeter, static_cast<double>(center.y) * kMillimetersPerMeter};
@@ -214,9 +219,8 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 	std::vector<const ColliderEntityIndex::Entry*> colliderEntities; // reused per agent
 	geometry::Ring									 outline;		   // reused per obstacle
 
-	// Nav cuts rings in play-frame millimetres until it holds points (world-coordinates.md 13, step 11): an
-	// entity's point is read into the frame at the agent, and the ring is moved into it by the anchor's whole
-	// millimetres, so the push is against that very ring wherever it is.
+	// Nav cuts rings in sheet millimetres: an entity's point is read into the frame at the agent, and the ring is
+	// moved into it by the anchor's whole millimetres, so the push is against that very ring wherever it is.
 	const auto framePosition = [](const world::Frame& frame, const assets::PlacedEntity& placed) { return frame.meters(placed.point); };
 
 	// This collider's own reach, not the largest any def has: most of what the query finds is trees
@@ -248,8 +252,7 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 			const world::Frame		frame = world::Frame::at(location.point);
 			const glm::vec2			start = frame.meters(location.point);
 			glm::vec2				center = start;
-			const glm::dvec2		anchorMeters = world::offsetExact(world::WorldPoint{}, world::WorldPoint(location.point.chunk(), glm::dvec2(0.0)));
-			const geometry::Vec2i64 anchorMm{std::llround(anchorMeters.x * kMillimetersPerMeter), std::llround(anchorMeters.y * kMillimetersPerMeter)};
+			const geometry::Vec2i64 anchorMm = nav::sheetMillimeters(world::WorldPoint(location.point.chunk(), glm::dvec2(0.0)));
 
 			// --- Gather the nearby obstacles: every placed one whose position is within the padded collision reach ---
 			obstacles.clear();

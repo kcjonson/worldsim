@@ -105,6 +105,7 @@
 #include <utility>
 #include <vector>
 
+#include <ecs/LandingPoints.test.h>
 #include <ecs/TestPlanetClock.test.h>
 
 #ifdef _WIN32
@@ -114,6 +115,9 @@
 #include <windows.h>
 #include <psapi.h>
 #endif
+
+using ecs::test::fromLanding;
+using ecs::test::kLanding;
 
 namespace {
 
@@ -295,7 +299,7 @@ namespace {
 			chunks = std::make_unique<world::ChunkManager>(std::make_unique<RiverSampler>());
 			chunks->setLoadRadius(1);
 			chunks->setUnloadRadius(3);
-			chunks->update(ecs::playFramePoint(glm::vec2(768.0F, 768.0F)));
+			chunks->update(fromLanding(768.0F, 768.0F));
 			chunks->finishPendingGeneration();
 
 			const int cells = static_cast<int>((kWorldMaxM - kWorldMinM) / layout.spacingM);
@@ -309,7 +313,7 @@ namespace {
 					if (std::abs(p.y - riverY(p.x)) >= 6.0F) {
 						const float	  pick	   = static_cast<float>(hashU32(h) & 0xFFFFU) / 65535.0F;
 						const uint8_t ageClass = !layout.ageClasses ? 0 : pick < 0.15F ? 0 : pick < 0.75F ? 1 : 2;
-						obstacles.push_back({world::heldChunkOf(ecs::playFramePoint(glm::vec2(p.x, p.y))), p, ageClass});
+						obstacles.push_back({world::heldChunkOf(kLanding + glm::vec2(p.x, p.y)), p, ageClass});
 					}
 				}
 			}
@@ -324,7 +328,7 @@ namespace {
 				r.coord								 = t.coord;
 				assets::PlacedEntity e;
 				e.defName			= kObstacleDef;
-				e.point			   = ecs::playFramePoint(t.position);
+				e.point			   = kLanding + t.position;
 				e.traits.ageClass	= t.ageClass;
 				r.spatialIndex.insert(e);
 			}
@@ -413,7 +417,7 @@ namespace {
 		// A mover meshes the disc of its sight distance plus the buffer around it.
 		void addMover(glm::vec2 at, float sightMeters = ecs::kDefaultSightRadius) {
 			const ecs::EntityID e = world.createEntity();
-			ecs::setPosition(world, e, ecs::playFramePoint(at));
+			ecs::setPosition(world, e, kLanding + at);
 			world.addComponent<ecs::Colonist>(e, ecs::Colonist{"Bench"});
 			world.addComponent<ecs::Task>(e, ecs::Task{});
 			world.addComponent<ecs::AgentRadius>(e, ecs::AgentRadius{kAgentRadius, 1.0F});
@@ -423,7 +427,7 @@ namespace {
 			movers.push_back(e);
 		}
 
-		void moveMover(std::size_t i, glm::vec2 by) { ecs::setPosition(world, movers[i], ecs::playFramePoint(ecs::playFrameMeters(world.getComponent<ecs::Location>(movers[i])->point) + by)); }
+		void moveMover(std::size_t i, glm::vec2 by) { ecs::setPosition(world, movers[i], kLanding + (world::offset(kLanding, world.getComponent<ecs::Location>(movers[i])->point) + by)); }
 
 		// One World::update (update, then endTick), timed without the wait, then the gap.
 		void tick(TickStats& stats) {
@@ -462,7 +466,7 @@ namespace {
 
 		// The route by ticket, ticking the world (no gap) until it is answered; `ticks` counts them.
 		std::optional<ecs::NavigationSystem::RouteAnswer> route(glm::vec2 a, glm::vec2 b, const geometry::nav::BeliefFilter& belief, int& ticks) {
-			const nav::RouteTicket ticket = nav.requestRoute(ecs::playFramePoint(a), std::array{ecs::playFramePoint(b)}, kAgentRadius, belief);
+			const nav::RouteTicket ticket = nav.requestRoute(kLanding + a, std::array{kLanding + b}, kAgentRadius, belief);
 			for (ticks = 0; ticks < 6000; ++ticks) {
 				if (std::optional<ecs::NavigationSystem::RouteAnswer> answer = nav.takeRouteAnswer(ticket)) {
 					return answer;
@@ -544,7 +548,7 @@ namespace {
 			rig.settle();
 			begin();
 			const Obstacle& obstacle =obstacleField().nearest(kColony + glm::vec2{5.0F, 5.0F});
-			rig.placement->removeEntity(obstacle.coord, ecs::playFramePoint(obstacle.position), kObstacleDef);
+			rig.placement->removeEntity(obstacle.coord, kLanding + obstacle.position, kObstacleDef);
 			TickStats stats;
 			rig.ticks(stats, 120);
 			end();
@@ -600,12 +604,12 @@ namespace {
 				rig.nav.update(kTickSeconds * speed);
 				const double updateUs = std::chrono::duration<double, std::micro>(Clock::now() - updateStart).count();
 				for (const ecs::EntityID mover : rig.movers) {
-					const glm::vec2 at		= ecs::playFrameMeters(rig.world.getComponent<ecs::Location>(mover)->point);
+					const glm::vec2 at		= world::offset(kLanding, rig.world.getComponent<ecs::Location>(mover)->point);
 					const glm::vec2 to		= at + glm::vec2{stride, 0.0F};
-					const glm::vec2 reached = ecs::playFrameMeters(rig.nav.stepWithinSight(mover, ecs::playFramePoint(at), ecs::playFramePoint(to)));
+					const glm::vec2 reached = world::offset(kLanding, rig.nav.stepWithinSight(mover, kLanding + at, kLanding + to));
 					++strides;
 					stopped += reached != to ? 1U : 0U;
-					ecs::setPosition(rig.world, mover, ecs::playFramePoint(reached));
+					ecs::setPosition(rig.world, mover, kLanding + reached);
 				}
 				const Clock::time_point endStart = Clock::now();
 				rig.nav.endTick();
@@ -657,7 +661,7 @@ namespace {
 			Rig rig(0);
 			begin();
 			const Clock::time_point					start = Clock::now();
-			const ecs::NavigationSystem::GroupSpawn spawn = rig.nav.groupSpawnPoints(kColony, 1, 0.0F, 0.0F, kAgentRadius);
+			const ecs::NavigationSystem::GroupSpawn spawn = rig.nav.groupSpawnPoints(kLanding + kColony, 1, 0.0F, 0.0F, kAgentRadius);
 			const double							callMs = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 			end();
 			benchmark::DoNotOptimize(spawn.center);
@@ -820,9 +824,9 @@ namespace {
 			for (int i = 0; i < 20; ++i) {
 				const glm::vec2		at = kColony + glm::vec2{static_cast<float>(i % 5) * 4.0F - 8.0F, static_cast<float>(i / 5) * 4.0F - 6.0F};
 				const ecs::EntityID e  = rig.world.createEntity();
-				ecs::setPosition(rig.world, e, ecs::playFramePoint(at));
+				ecs::setPosition(rig.world, e, kLanding + at);
 				rig.world.addComponent<ecs::Velocity>(e, ecs::Velocity{{0.0F, 0.0F}});
-				rig.world.addComponent<ecs::MovementTarget>(e, ecs::MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
+				rig.world.addComponent<ecs::MovementTarget>(e, ecs::MovementTarget{fromLanding(0.0F, 0.0F), 2.0F, false});
 				ecs::NeedsComponent needs = ecs::testing::shippedNeeds();
 				for (const std::string_view need : {"hunger", "thirst", "energy", "bladder", "digestion"}) {
 					needs.get(need).value = 100.0F;
@@ -840,7 +844,7 @@ namespace {
 					state.SkipWithError("a walker was refused direct control");
 					return;
 				}
-				static_cast<void>(ai.issuePlayerMoveOrder(e, at + glm::vec2{80.0F, 0.0F}));
+				static_cast<void>(ai.issuePlayerMoveOrder(e, kLanding + (at + glm::vec2{80.0F, 0.0F})));
 				rig.movers.push_back(e);
 			}
 			rig.settle();
@@ -891,7 +895,7 @@ namespace {
 				const Clock::time_point start = Clock::now();
 				while (open.size() < pending) {
 					const glm::vec2 a = roundColony();
-					open.push_back(rig.nav.requestRoute(ecs::playFramePoint(a), std::array{ecs::playFramePoint(roundColony())}, kAgentRadius));
+					open.push_back(rig.nav.requestRoute(kLanding + a, std::array{kLanding + roundColony()}, kAgentRadius));
 				}
 				requestUs.push_back(std::chrono::duration<double, std::micro>(Clock::now() - start).count());
 				const std::uint64_t slicesBefore = rig.nav.routeStats().slices;
@@ -950,9 +954,9 @@ namespace {
 			const ecs::EntityID e = rig.world.createEntity();
 			rig.world.addComponent<ecs::Appearance>(e, ecs::Appearance{"Human"});
 			rig.world.addComponent<ecs::Action>(e, ecs::Action{});
-			ecs::setPosition(rig.world, e, ecs::playFramePoint(kColony));
+			ecs::setPosition(rig.world, e, kLanding + kColony);
 			rig.world.addComponent<ecs::Velocity>(e, ecs::Velocity{{0.0F, 0.0F}});
-			rig.world.addComponent<ecs::MovementTarget>(e, ecs::MovementTarget{ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 2.0F, false});
+			rig.world.addComponent<ecs::MovementTarget>(e, ecs::MovementTarget{fromLanding(0.0F, 0.0F), 2.0F, false});
 			ecs::NeedsComponent needs = ecs::testing::shippedNeeds();
 			for (const std::string_view need : {"hunger", "energy", "bladder", "digestion"}) {
 				needs.get(need).value = 100.0F;
@@ -969,7 +973,7 @@ namespace {
 			for (int i = 0; i < sources; ++i) {
 				const float x = kColony.x + (unit() - 0.5F) * 200.0F;
 				const float y = i % 3 == 2 ? riverY(x) + 10.0F + unit() * 50.0F : riverY(x) - 10.0F - unit() * 80.0F;
-				memory.rememberWorldEntity(ecs::playFramePoint(glm::vec2{x, y}), 7, drinkable);
+				memory.rememberWorldEntity(kLanding + glm::vec2{x, y}, 7, drinkable);
 			}
 			rig.world.addComponent<ecs::Memory>(e, std::move(memory));
 			rig.world.addComponent<ecs::Inventory>(e, ecs::Inventory::createForColonist());
@@ -988,7 +992,7 @@ namespace {
 			std::vector<double> decisionUs;
 			const std::uint64_t asked = rig.nav.routeStats().requests;
 			for (int i = 0; i < kDecisions; ++i) {
-				ecs::setPosition(rig.world, e, ecs::playFramePoint(kColony));
+				ecs::setPosition(rig.world, e, kLanding + kColony);
 				ecs::requestDecision(*rig.world.getComponent<ecs::Task>(e));
 				const Clock::time_point start = Clock::now();
 				ai.update(kTickSeconds);
@@ -1024,9 +1028,10 @@ namespace {
 			int			  clear	  = 0;
 			for (int i = 0; i < kFrames; ++i) {
 				const glm::vec2				 at = kColony + glm::vec2{(unit() - 0.5F) * 60.0F, (unit() - 0.5F) * 30.0F};
-				const std::vector<glm::vec2> footprint{at, at + glm::vec2{4.0F, 0.0F}, at + glm::vec2{4.0F, 4.0F}, at + glm::vec2{0.0F, 4.0F}};
-				const std::vector<glm::vec2> wall{at, at + glm::vec2{20.0F, 0.0F}};
-				const Clock::time_point		 start = Clock::now();
+				const std::vector<world::WorldPoint> footprint =
+					ecs::test::pointsFromLanding({at, at + glm::vec2{4.0F, 0.0F}, at + glm::vec2{4.0F, 4.0F}, at + glm::vec2{0.0F, 4.0F}});
+				const std::vector<world::WorldPoint> wall = ecs::test::pointsFromLanding({at, at + glm::vec2{20.0F, 0.0F}});
+				const Clock::time_point				 start = Clock::now();
 				clear += rig.nav.isAreaBuildableNow(footprint) ? 1 : 0;
 				clear += rig.nav.isLineBuildableOnceCleared(wall) ? 1 : 0;
 				const double us = std::chrono::duration<double, std::micro>(Clock::now() - start).count();
@@ -1063,7 +1068,7 @@ namespace {
 		world::ChunkManager chunks(std::make_unique<RiverSampler>());
 		chunks.setLoadRadius(radius);
 		chunks.setUnloadRadius(radius + 2);
-		chunks.update(ecs::playFramePoint(glm::vec2(768.0F, 768.0F)));
+		chunks.update(fromLanding(768.0F, 768.0F));
 		chunks.finishPendingGeneration();
 		for (auto _ : state) {
 			Rig rig(state.range(1), &chunks);
@@ -1092,7 +1097,7 @@ namespace {
 		);
 		chunks.setLoadRadius(2);
 		chunks.setUnloadRadius(4);
-		chunks.update(ecs::playFramePoint(glm::vec2(at.x, at.y)));
+		chunks.update(kLanding + glm::vec2(at.x, at.y));
 		chunks.finishPendingGeneration();
 		std::size_t waterRings = 0;
 		std::size_t waterVerts = 0;
@@ -1466,7 +1471,7 @@ namespace {
 				const std::uint32_t h = static_cast<std::uint32_t>(p.x * 131.0F + p.y * 7.0F) % 100U;
 				const float			e = halfExtents[h < 15 ? 0 : h < 75 ? 1 : 2];
 				obstacles.push_back({p,
-									 {{nav::sheetMillimeters(ecs::playFramePoint(p - glm::vec2{e})), nav::sheetMillimeters(ecs::playFramePoint(glm::vec2{p.x + e, p.y - e})), nav::sheetMillimeters(ecs::playFramePoint(p + glm::vec2{e})), nav::sheetMillimeters(ecs::playFramePoint(glm::vec2{p.x - e, p.y + e}))},
+									 {{nav::sheetMillimeters(kLanding + (p - glm::vec2{e})), nav::sheetMillimeters(kLanding + glm::vec2{p.x + e, p.y - e}), nav::sheetMillimeters(kLanding + (p + glm::vec2{e})), nav::sheetMillimeters(kLanding + glm::vec2{p.x - e, p.y + e})},
 									  true,
 									  nav::kProvenancePlaced}});
 			}
@@ -1499,7 +1504,7 @@ namespace {
 			auto						 take = [&](std::int64_t x) {
 				 geometry::nav::PatchEdits edits;
 				 for (std::size_t i = 0; i < obstacles.size(); ++i) {
-					 const geometry::Vec2i64 at = nav::sheetMillimeters(ecs::playFramePoint(obstacles[i].first));
+					 const geometry::Vec2i64 at = nav::sheetMillimeters(kLanding + obstacles[i].first);
 					 if (added[i] == 0 && (at.x - x) * (at.x - x) + at.y * at.y <= (reach + 1000) * (reach + 1000)) {
 						 edits.adds.push_back(obstacles[i].second);
 						 added[i] = 1;
@@ -1598,9 +1603,9 @@ namespace {
 			);
 			chunks.setLoadRadius(2);
 			chunks.setUnloadRadius(4);
-			chunks.update(ecs::playFramePoint(glm::vec2(landing->drop.x, landing->drop.y)));
+			chunks.update(kLanding + glm::vec2(landing->drop.x, landing->drop.y));
 			chunks.finishPendingGeneration();
-			const world::ChunkCoordinate home = world::heldChunkOf(ecs::playFramePoint(glm::vec2(landing->drop.x, landing->drop.y)));
+			const world::ChunkCoordinate home = world::heldChunkOf(kLanding + glm::vec2(landing->drop.x, landing->drop.y));
 
 			struct Counted {
 				int	   ring		  = 0; // Chebyshev distance from the landing chunk
@@ -1628,14 +1633,12 @@ namespace {
 						ctx.coord		= data.coord;
 						ctx.worldSeed	= data.worldSeed;
 						ctx.getBiome	= [&data](uint16_t x, uint16_t y) { return data.biomes[y * world::kChunkSize + x]; };
-						const geometry::Vec2i64 corner = world::playFrameCornerMillimeters(data.coord);
-						ctx.isWater		= [&water, corner](glm::vec2 pos) { return water.isInsideWater(geometry::quantize(pos) - corner); };
+						ctx.isWater		= [&water, coord = data.coord](world::WorldPoint point) { return world::isInsideWater(water, coord, point); };
 						ctx.landSurface = [&land, &data](glm::vec2 pos) {
 							return world::evaluateSurfaceField(land, world::tilePointOf(pos.x, pos.y), data.landParams).surface;
 						};
 						assets::AsyncChunkPlacementResult result = placement.computeChunkEntities(ctx);
 
-						const glm::vec2 origin{static_cast<float>(coord.column()) * 512.0F, static_cast<float>(coord.row()) * 512.0F};
 						Counted			c;
 						c.ring	   = r;
 						c.entities = static_cast<int>(result.entities.size());
@@ -1645,7 +1648,8 @@ namespace {
 						int waterSamples = 0;
 						for (int j = 0; j < 256; ++j) {
 							for (int i = 0; i < 256; ++i) {
-								if (water.isInsideWater(geometry::quantize(origin + glm::vec2{static_cast<float>(i) * 2.0F + 1.0F, static_cast<float>(j) * 2.0F + 1.0F}))) {
+								// The stored rings are in the chunk's frame: millimetres from its south-west corner.
+								if (water.isInsideWater(geometry::quantize(glm::vec2{static_cast<float>(i) * 2.0F + 1.0F, static_cast<float>(j) * 2.0F + 1.0F}))) {
 									++waterSamples;
 								}
 							}

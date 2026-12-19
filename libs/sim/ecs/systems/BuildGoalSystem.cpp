@@ -47,7 +47,7 @@ void BuildGoalSystem::update(float /*deltaTime*/) {
 		// The goal follows the spot the player gave it, as the placing work reads it.
 		if (existingGoal != nullptr) {
 			if (existingGoal->destinationPosition != *packaged.targetPosition) {
-				const glm::vec2 spot = *packaged.targetPosition;
+				const world::WorldPoint spot = *packaged.targetPosition;
 				registry.updateGoal(existingGoal->id, [spot](GoalTask& goal) { goal.destinationPosition = spot; });
 			}
 			continue;

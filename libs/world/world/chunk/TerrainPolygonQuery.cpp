@@ -1,5 +1,7 @@
 #include "TerrainPolygonQuery.h"
 
+#include "world/coordinates/Frame.h"
+
 #include <core/IntegerDivision.h>
 #include <predicates/Predicates.h>
 
@@ -285,8 +287,8 @@ namespace world {
 		return water.waterlineParity != 0 || water.solidDepth > 0;
 	}
 
-	bool isInsideWaterAtPlayFrame(const TerrainPolygonQuery& stored, ChunkCoordinate chunk, cedar::Vec2 playMeters) {
-		return stored.isInsideWater(geometry::quantize(playMeters) - playFrameCornerMillimeters(chunk));
+	bool isInsideWater(const TerrainPolygonQuery& stored, ChunkCoordinate chunk, WorldPoint point) {
+		return stored.isInsideWater(Frame(chunk).millimeters(point));
 	}
 
 } // namespace world

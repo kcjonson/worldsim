@@ -22,6 +22,8 @@
 #include <assets/UseAreaRoom.h>
 
 #include <world/chunk/ChunkCoordinate.h>
+#include <world/coordinates/Frame.h>
+#include <world/coordinates/WorldPoint.h>
 
 #include <glm/vec2.hpp>
 
@@ -60,7 +62,7 @@ namespace ecs {
 	/// A parts def's outlines in the item's frame at turn 0; empty for any other def.
 	[[nodiscard]] ItemOutlines itemOutlines(const assets::AssetDefinition& def);
 
-	/// `local` put in the world at `position` turned `turnRadians` (assets::placedRing).
+	/// `local` put at `position` (metres in some frame) turned `turnRadians` (assets::placedRing), in that frame.
 	[[nodiscard]] ItemOutlines placedOutlines(const ItemOutlines& local, glm::vec2 position, float turnRadians);
 
 	/// Whether a colonist can use an item (section 12): some use area has room; none has and some use area ground is
@@ -69,13 +71,16 @@ namespace ecs {
 
 	class PlacedItemIndex {
 	  public:
+		/// The outlines, boxes, and standing region of an entry are in metres in its frame, anchored at its position (its
+		/// standing region's millimetres too).
 		struct Entry {
-			EntityID	  entity = kInvalidEntity; ///< kInvalidEntity for a held spawn
-			std::string	  defName;
-			glm::vec2	  position{0.0F, 0.0F};
-			float		  turnRadians = 0.0F;
-			bool		  pending = false; ///< an install target, not yet installed
-			ItemOutlines  world;			///< in the world
+			EntityID		  entity = kInvalidEntity; ///< kInvalidEntity for a held spawn
+			std::string		  defName;
+			world::WorldPoint position;
+			world::Frame	  frame{world::ChunkCoordinate{}};
+			float			  turnRadians = 0.0F;
+			bool			  pending = false; ///< an install target, not yet installed
+			ItemOutlines	  world;		   ///< in the frame
 			glm::vec2	  lower{0.0F, 0.0F}; ///< the box of every outline and the position
 			glm::vec2	  upper{0.0F, 0.0F};
 			glm::vec2	  useLower{0.0F, 0.0F}; ///< the box of its use areas, or the position when it has none
@@ -95,16 +100,16 @@ namespace ecs {
 
 		/// Holds an item given a spot before a refresh can see it (an item a dev spawn has just put down), as a pending
 		/// entry, until the next refresh.
-		void hold(const std::string& defName, glm::vec2 position, float turnRadians, const assets::AssetRegistry& registry);
+		void hold(const std::string& defName, world::WorldPoint position, float turnRadians, const assets::AssetRegistry& registry);
 
 		/// The entries whose box (outlines and use areas) meets the box from `lower` to `upper`, appended to `out`:
 		/// installed and pending in entity order, then the held spawns.
-		void query(glm::vec2 lower, glm::vec2 upper, std::vector<const Entry*>& out) const;
+		void query(world::WorldPoint lower, world::WorldPoint upper, std::vector<const Entry*>& out) const;
 
 		/// `entity`'s entry, installed or pending.
 		[[nodiscard]] const Entry* find(EntityID entity) const;
 		/// The installed item standing exactly at `position`, the point a task aims at for it; null for none.
-		[[nodiscard]] const Entry* installedAt(glm::vec2 position) const;
+		[[nodiscard]] const Entry* installedAt(world::WorldPoint position) const;
 		/// Every installed and pending entry, in entity order.
 		template <typename Visit> void forEach(Visit&& visit) const {
 			for (const auto& [key, entry] : entries) {
@@ -117,7 +122,7 @@ namespace ecs {
 
 		/// The boxes of the entries the last refresh added, moved, or removed: where an item's standing region may have
 		/// changed because of them.
-		[[nodiscard]] const std::vector<std::pair<glm::vec2, glm::vec2>>& changedBoxes() const { return changed; }
+		[[nodiscard]] const std::vector<std::pair<world::WorldPoint, world::WorldPoint>>& changedBoxes() const { return changed; }
 
 		/// Sets the use state and standing region of `entity`'s entry, installed or pending, moving revision() when its
 		/// state changes. The state it had, or nothing on its first judgement (after a load, a reload, or a new item, when
@@ -135,17 +140,17 @@ namespace ecs {
 			bool	 operator<(const Key& other) const;
 		};
 		using BucketKey = world::ChunkCoordinate;
-		template <typename Visit> static void eachBucket(glm::vec2 lower, glm::vec2 upper, Visit&& visit);
+		template <typename Visit> static void eachBucket(world::WorldPoint lower, world::WorldPoint upper, Visit&& visit);
 
 		/// Puts `defName` at the spot under `key`, replacing an entry there that stands elsewhere; true when it changed.
-		bool place(Key key, const std::string& defName, glm::vec2 position, float turnRadians, const assets::AssetRegistry& registry);
+		bool place(Key key, const std::string& defName, world::WorldPoint position, float turnRadians, const assets::AssetRegistry& registry);
 		void unlist(const Key& key, const Entry& entry);
 
 		std::map<Key, Entry>							   entries;
 		/// Items a dev spawn has put down since the last refresh, before the ECS reports them.
 		std::vector<Entry>								   heldSpawns;
 		std::unordered_map<BucketKey, std::vector<Key>> buckets;
-		std::vector<std::pair<glm::vec2, glm::vec2>>	   changed;
+		std::vector<std::pair<world::WorldPoint, world::WorldPoint>> changed;
 		std::uint64_t									   revisionCount = 0;
 		std::uint64_t									   pass = 0;
 		std::uint64_t									   registrySeen = UINT64_MAX;

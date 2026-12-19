@@ -75,15 +75,18 @@ void WallCollisionSystem::update(float /*deltaTime*/) {
 		if (seg.state != cons::FoundationState::Built) {
 			continue;
 		}
-		const std::optional<cons::WallBand> wallBand = cons::wallBand(*m_construction, seg);
+		const cons::Vertex* first = m_construction->getVertex(seg.v0);
+		const cons::Vertex* second = m_construction->getVertex(seg.v1);
+		if (first == nullptr || second == nullptr) {
+			continue;
+		}
+		// Its ends are read into each mover's frame below; the band here gives its thickness and its free ends.
+		const std::optional<cons::WallBand> wallBand = cons::wallBand(*m_construction, world::Frame::at(first->point), seg);
 		if (!wallBand.has_value()) {
 			continue;
 		}
 
-		SolidWall band{.band	  = *wallBand,
-					   .start	  = m_construction->getVertex(seg.v0)->point,
-					   .end		  = m_construction->getVertex(seg.v1)->point,
-					   .doorSpans = {}};
+		SolidWall band{.band = *wallBand, .start = first->point, .end = second->point, .doorSpans = {}};
 
 		// Precompute this segment's door gaps ONCE here, not per agent: the
 		// centerline span [t0,t1] of every BUILT, PATHABLE opening. Windows

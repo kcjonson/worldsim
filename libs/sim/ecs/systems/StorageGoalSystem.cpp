@@ -3,7 +3,6 @@
 #include "GoalSystemHelpers.h"
 #include "PlacedItemSystem.h"
 
-#include "../EntityPosition.h"
 #include "../GoalTaskRegistry.h"
 #include "../World.h"
 #include "../components/Inventory.h"
@@ -98,7 +97,7 @@ namespace ecs {
 				goal.type = GoalType::Haul;
 				goal.owner = GoalOwner::StorageGoalSystem;
 				goal.destinationEntity = entity;
-				goal.destinationPosition = ecs::playFrameMeters(position.point);
+				goal.destinationPosition = position.point;
 				goal.acceptedDefNameIds = acceptedDefNameIds;
 				goal.acceptedCategories = acceptedCategories;
 				umbrellaId = registry.createGoal(std::move(goal));

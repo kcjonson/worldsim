@@ -45,6 +45,9 @@
 
 namespace {
 
+	// Places in these tests are metres from the landing.
+	const world::WorldPoint kLanding{};
+
 	using namespace assets::parts_fixtures;
 
 	constexpr int	kViewportWidth = 800;
@@ -106,7 +109,7 @@ namespace {
 				return left.anchorY < right.anchorY;
 			});
 			world::WorldCamera camera;
-			camera.setCenter(ecs::playFramePoint(glm::vec2(6.0F, 0.0F)));
+			camera.setCenter(kLanding + glm::vec2(6.0F, 0.0F));
 			camera.setZoom(zoom);
 			const assets::PlacementExecutor				executor(assets::AssetRegistry::Get());
 			const std::unordered_set<world::ChunkCoordinate> processed;
@@ -119,7 +122,7 @@ namespace {
 								.frame = frame,
 								.frameCounter = 0,
 								.drawBound = bound,
-								.dynamicOrigin = frame.playOrigin(),
+								.dynamicOrigin = frame.meters(kLanding),
 			};
 			worldview::RenderStats	stats;
 			worldview::UploadBudget uploads;
@@ -545,7 +548,7 @@ namespace {
 				.renderingRevision = assets::ConstructionRegistry::Get().renderingRevision(),
 			});
 			world::WorldCamera camera;
-			camera.setCenter(ecs::playFramePoint(glm::vec2(at.x, at.y)));
+			camera.setCenter(kLanding + glm::vec2(at.x, at.y));
 			camera.setZoom(kReferenceDensity / kPixelsPerMeter);
 			const assets::PlacementExecutor					 executor(assets::AssetRegistry::Get());
 			const std::unordered_set<world::ChunkCoordinate> processed;
@@ -558,7 +561,7 @@ namespace {
 									 .frame = frame,
 									 .frameCounter = 0,
 									 .drawBound = bound,
-									 .dynamicOrigin = frame.playOrigin(),
+									 .dynamicOrigin = frame.meters(kLanding),
 			 };
 			worldview::RenderStats	stats;
 			worldview::UploadBudget uploads;
