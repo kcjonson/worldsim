@@ -51,6 +51,7 @@
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/TerrainSpeeds.h>
 #include <world/coordinates/Frame.h>
+#include <world/coordinates/WorldGrid.h>
 #include <world/rendering/ChunkRenderer.h>
 #include <world/rendering/EntityRenderer.h>
 #include <world/rendering/NightShade.h>
@@ -1540,7 +1541,9 @@ namespace {
 			ecsWorld->registerSystem<ecs::TimeSystem>(ecs::TimeSystem::Args{
 				.orbit = std::make_shared<const worldgen::PlanetOrbit>(m_planet->orbit),
 				.clockStart = clockStart,
-				.locator = world::PlanetLocator(m_planet->derived.planetRadiusMeters, landingSite.origin),
+				.locator = world::PlanetLocator(world::WorldGrid::active().sheetMapping(
+					m_planet->derived.planetRadiusMeters, landingSite.origin.latDeg, landingSite.origin.lonDeg
+				)),
 			}); // Priority 10 - runs first
 			ecsWorld->registerSystem<ecs::ThoughtSystem>(*colonistRules.thoughtTypes, systemSeeds.thought); // Priority 11 - ends mood effects
 			ecsWorld->registerSystem<ecs::MoodSystem>(assets::MoodConfig::Get());			// Priority 12 - mood follows needs and thoughts

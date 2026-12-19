@@ -141,10 +141,42 @@ TEST(DependencyGraphTests, SpawnOrderIndependentNodes) {
 
 	auto order = graph.getSpawnOrder();
 	EXPECT_EQ(order.size(), 3);
-	// All nodes should be present (order doesn't matter for independent nodes)
 	EXPECT_NE(std::find(order.begin(), order.end(), "A"), order.end());
 	EXPECT_NE(std::find(order.begin(), order.end(), "B"), order.end());
 	EXPECT_NE(std::find(order.begin(), order.end(), "C"), order.end());
+}
+
+// The spawn order is a walk by name, whatever order nodes and dependencies were added in, so it is the same with every
+// standard library. Twenty-six nodes make it all but certain that a hashed container's order is not alphabetical, so
+// this fails on any graph that iterates its nodes or dependencies in hash order.
+TEST(DependencyGraphTests, SpawnOrderIsByNameWhateverOrderNodesWereAdded) {
+	std::vector<std::string> names;
+	for (char letter = 'a'; letter <= 'z'; ++letter) {
+		names.push_back(std::string("Def_") + letter);
+	}
+	auto build = [&](bool reversed) {
+		DependencyGraph graph;
+		for (size_t i = 0; i < names.size(); ++i) {
+			graph.addNode(names[reversed ? names.size() - 1 - i : i]);
+		}
+		// Def_m requires Def_y and Def_c, added in that order
+		graph.addDependency("Def_m", "Def_y");
+		graph.addDependency("Def_m", "Def_c");
+		return graph.getSpawnOrder();
+	};
+
+	std::vector<std::string> expected;
+	for (const std::string& name : names) {
+		if (name == "Def_y") {
+			continue;
+		}
+		if (name == "Def_m") {
+			expected.push_back("Def_y"); // its dependencies by name: Def_c is already placed
+		}
+		expected.push_back(name);
+	}
+	EXPECT_EQ(build(false), expected);
+	EXPECT_EQ(build(true), expected);
 }
 
 // ============================================================================
@@ -210,7 +242,7 @@ TEST(DependencyGraphTests, GetSpawnOrderThrowsOnCycle) {
 	graph.addDependency("A", "B");
 	graph.addDependency("B", "A");
 
-	EXPECT_THROW(graph.getSpawnOrder(), CyclicDependencyError);
+	EXPECT_THROW(static_cast<void>(graph.getSpawnOrder()), CyclicDependencyError);
 }
 
 // ============================================================================

@@ -25,11 +25,10 @@ namespace world {
 
 		const WorldGrid* activeGrid = nullptr;
 
-		// The cosine of 45 degrees and atanh(sin(60 degrees)), written out so that no
-		// library call decides the world's layout (section 2.1).
+		// The cosine of 45 degrees, written out so that no library call decides the
+		// world's layout (section 2.1).
 		constexpr double kLifeSizeCosine = 0.70710678118654752;
-		constexpr double kJoinLineStretch = 1.3169578969248166;
-		constexpr double kChunkMeters = 512.0;
+		constexpr double kChunkMeters = worldgen::SheetMapping::kChunkMeters;
 		constexpr int	 kColumnMultiple = 256;
 		constexpr double kSmallestRadiusShare = 0.1;
 		constexpr double kLargestRadiusShare = 10.0;
@@ -84,9 +83,7 @@ namespace world {
 		const double	   columnGroups = std::round(2.0 * pi * radiusMeters * kLifeSizeCosine / (kChunkMeters * kColumnMultiple));
 		const std::int32_t columnsAround = kColumnMultiple * static_cast<std::int32_t>(columnGroups);
 		const double	   widthMeters = static_cast<double>(columnsAround) * kChunkMeters;
-		const double	   sheetScale = widthMeters / (2.0 * pi * radiusMeters);
-		const std::int32_t rowsEachWay = static_cast<std::int32_t>(std::floor(radiusMeters * sheetScale * kJoinLineStretch / kChunkMeters));
-		return WorldGrid(columnsAround, rowsEachWay);
+		return WorldGrid(columnsAround, worldgen::SheetMapping::mainSheet(radiusMeters, widthMeters).rowsEachWay());
 	}
 
 	WorldGrid WorldGrid::landingLaid() {

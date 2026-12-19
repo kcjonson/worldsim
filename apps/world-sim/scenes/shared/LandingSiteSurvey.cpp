@@ -1,8 +1,19 @@
 #include "scenes/shared/LandingSiteSurvey.h"
 
+#include <worldgen/sampling/SheetMapping.h>
+
 #include <utility>
 
 namespace world_sim {
+
+	namespace {
+
+		// The sheet the crew lands on: the landing-laid one, which each landing lays again from its own anchor.
+		worldgen::SheetMapping landingSheet(const worldgen::GeneratedWorld& world) {
+			return worldgen::SheetMapping::landingLaid(world.derived.planetRadiusMeters, 0.0, 0.0);
+		}
+
+	} // namespace
 
 	LandingSiteSurvey::~LandingSiteSurvey() {
 		cancel();
@@ -78,7 +89,7 @@ namespace world_sim {
 	) {
 		query.stopToken = stop;
 		query.checkpoint = [&] { resolveWaitingPick(world, provisions); };
-		std::vector<worldgen::LandingSite> found = worldgen::findSuggestedLandingSites(world, provisions, query);
+		std::vector<worldgen::LandingSite> found = worldgen::findSuggestedLandingSites(world, provisions, landingSheet(*world), query);
 		{
 			const std::scoped_lock lock(mutex);
 			if (!stop.stop_requested()) {
@@ -111,7 +122,7 @@ namespace world_sim {
 			waitingPick.reset();
 			pickInProgress = true;
 		}
-		worldgen::LandingSite landing = worldgen::resolveLandingSite(world, provisions, pick);
+		worldgen::LandingSite landing = worldgen::resolveLandingSite(world, provisions, landingSheet(*world), pick);
 		const std::scoped_lock lock(mutex);
 		pickInProgress = false;
 		if (!waitingPick) {

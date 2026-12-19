@@ -15,6 +15,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -202,8 +203,8 @@ TEST(PondNetwork2D, DepthInsidePondAndDryElsewhere) {
 
 } // namespace worldgen
 
-// On the main sheet the pond lattice closes round the planet: a box either side of the seam finds the
-// same ponds, one lap apart.
+// On the main sheet the pond lattice closes round the planet: a chunk either side of the seam finds
+// the same ponds, to the bit, a whole number of metres apart in their frames.
 namespace worldgen {
 
 TEST(PondNetwork2DMainSheet, FindsTheSamePondsEitherSideOfTheSeam) {
@@ -211,17 +212,20 @@ TEST(PondNetwork2DMainSheet, FindsTheSamePondsEitherSideOfTheSeam) {
     auto world = makeWorld(Biome::TemperateWetland, 1500, /*withOcean=*/false);
     const PondNetwork2D net(world, SheetMapping::mainSheet(world->derived.planetRadiusMeters, kWidth));
 
-    std::vector<PondNetwork2D::Pond> west;
+    // Frames at the first chunk east of the seam and at the last chunk west of it, two rows up.
+    const GatherFrame eastChunk{0, 0};
+    const GatherFrame westChunk{static_cast<int64_t>(kWidth) - 512, 1024};
     std::vector<PondNetwork2D::Pond> east;
-    net.gatherPonds(-6000.0, 0.0, 6000.0, 12000.0, west);
-    net.gatherPonds(kWidth - 6000.0, 0.0, kWidth + 6000.0, 12000.0, east);
-    ASSERT_FALSE(west.empty());
+    std::vector<PondNetwork2D::Pond> west;
+    net.gatherPonds(-6000.0, 0.0, 6000.0, 12000.0, east, eastChunk);
+    net.gatherPonds(-6000.0 + 512.0, -1024.0, 6000.0 + 512.0, 12000.0 - 1024.0, west, westChunk);
+    ASSERT_FALSE(east.empty());
     ASSERT_EQ(west.size(), east.size());
     for (size_t i = 0; i < west.size(); ++i) {
-        EXPECT_NEAR(east[i].cx - kWidth, west[i].cx, 1e-6);
-        EXPECT_EQ(east[i].cy, west[i].cy);
-        EXPECT_EQ(east[i].radius, west[i].radius);
-        EXPECT_EQ(east[i].phaseA, west[i].phaseA);
+        EXPECT_EQ(west[i].cx, east[i].cx + 512.0);
+        EXPECT_EQ(west[i].cy, east[i].cy - 1024.0);
+        EXPECT_EQ(west[i].radius, east[i].radius);
+        EXPECT_EQ(west[i].phaseA, east[i].phaseA);
     }
 }
 

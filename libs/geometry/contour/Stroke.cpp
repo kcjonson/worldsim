@@ -1,6 +1,7 @@
 #include "Stroke.h"
 
 #include "ContourDetail.h"
+#include "../core/ShiftGrid.h"
 
 #include <math/DeterministicMath.h>
 
@@ -19,9 +20,16 @@ namespace geometry {
 
 		Vec2d leftNormal(const Vec2d& v) { return {-v.y, v.x}; }
 
+		// Nearest millimetre, a tie rounding up, so two frames a whole number of metres apart round alike.
 		Vec2i64 quantizeMeters(const Vec2d& p) {
 			constexpr auto kMm = static_cast<double>(kMillimetersPerMeter);
-			return {std::llround(p.x * kMm), std::llround(p.y * kMm)};
+			return {static_cast<std::int64_t>(std::floor(p.x * kMm + 0.5)), static_cast<std::int64_t>(std::floor(p.y * kMm + 0.5))};
+		}
+
+		// `center` plus an offset snapped to the shift grid before it is added: on a centre on the grid the
+		// sum is exact, so the vertex is the same in every frame the centre is read in.
+		Vec2i64 offsetPoint(const Vec2d& center, const Vec2d& offset) {
+			return quantizeMeters(center + onShiftGrid(offset));
 		}
 
 		double meanOffset(const StrokeArgs& args, std::size_t i) { return 0.5 * (args.leftOffsetM[i] + args.rightOffsetM[i]); }
@@ -53,7 +61,7 @@ namespace geometry {
 				const double angle = std::numbers::pi * static_cast<double>(s) / static_cast<double>(steps);
 				const double side  = foundation::det_math::cos(angle);
 				const double sideR = side >= 0.0 ? fromOffset : toOffset;
-				out[k++] = quantizeMeters(center + fromSide * (side * sideR) + forward * (foundation::det_math::sin(angle) * reach));
+				out[k++] = offsetPoint(center, fromSide * (side * sideR) + forward * (foundation::det_math::sin(angle) * reach));
 			}
 		}
 
@@ -86,7 +94,7 @@ namespace geometry {
 	}
 
 	Vec2i64 strokeBankPoint(const Vec2d& center, const Vec2d& normal, double leftwardM) {
-		return quantizeMeters(center + normal * leftwardM);
+		return offsetPoint(center, normal * leftwardM);
 	}
 
 	Ring strokePolyline(const StrokeArgs& args) {

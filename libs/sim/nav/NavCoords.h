@@ -34,9 +34,10 @@ namespace nav {
 	}
 
 	// A world point in the mesh's millimetres: the one way a point reaches the mesh
-	// (nav-mesh-variable-resolution.md 4.13). Until world coordinates step 17 the game's mesh has
-	// no period, so this is the point's sheet millimetres taken the
-	// short way round from the sheet's origin, which on the landing-laid sheet are the point's own.
+	// (nav-mesh-variable-resolution.md 4.13). The point's sheet millimetres taken the short way round from
+	// the sheet's origin, which on the landing-laid sheet are the point's own. The mesh takes the sheet's
+	// period and reads any copy; sight still compares these without lifting, so they stay unreduced until
+	// sight takes the period too.
 	inline geometry::Vec2i64 sheetMillimeters(world::WorldPoint point) {
 		return geometry::relative(point.millimeters(), {0, 0}, sheetPeriodMillimeters(point.sheet()));
 	}

@@ -5,6 +5,10 @@
 // live in a nav mesh of their own that holds them as ground rings and nothing else; open legs and
 // shapes waiting for the budget are pending, and every query and the drawing read the record and the
 // pending shapes together. Nothing is ever removed.
+//
+// The millimetres are the sheet's, nav's (vision::millimetersOf): the record takes the sheet's period, so its mesh
+// holds them reduced, and every read takes what it compares as the copy nearest its own reference. A shape is given
+// as one piece round its centre, in any copy.
 
 #include <core/Vec2i64.h>
 #include <visibility/ForestDepth.h>
@@ -227,7 +231,7 @@ namespace vision {
 		[[nodiscard]] bool covers(const std::vector<geometry::Vec2i64>& outline) const;
 		// The seen point on the segment from `from` to `to` nearest `to`: `to` itself when it is
 		// seen, else the far end of the last seen stretch, to the millimetre. None when no point of
-		// the segment is seen.
+		// the segment is seen. `to` is read as its copy nearest `from`, and the answer is in that copy.
 		[[nodiscard]] std::optional<geometry::Vec2i64> lastSeenToward(const geometry::Vec2i64& from, const geometry::Vec2i64& to) const;
 		// Moves whenever the committed record does.
 		[[nodiscard]] std::uint64_t epoch() const;
@@ -244,14 +248,14 @@ namespace vision {
 		// undrained boxes they are merged into the one box round them all, so it stays bounded whoever reads.
 		void takeChangedBoxes(std::vector<Box>& out);
 
-		// The committed record as triangles, for drawing.
+		// The committed record as triangles, for drawing, each read from its first corner, which is reduced.
 		void appendTriangles(std::vector<Triangle>& out) const;
 		// Every pending shape: the open legs by id, then the queue in order, then the pieces waiting.
 		void appendPendingShapes(std::vector<const std::vector<geometry::Vec2i64>*>& out) const;
 		// Boxes that together hold every seen point in the box from `low` to `high`: for each cell of
 		// kSeenBoxCellMm the query meets, the box of what the record holds in it, and the box of each
-		// pending shape that meets the query. A cache over the record, kept as pieces register: it
-		// never shrinks, and a box can hold ground that is not seen, never the other way.
+		// pending shape that meets the query, each in the query's copy. A cache over the record, kept as pieces
+		// register: it never shrinks, and a box can hold ground that is not seen, never the other way.
 		void appendSeenBoxes(const geometry::Vec2i64& low, const geometry::Vec2i64& high, std::vector<Box>& out) const;
 		// Whether appendSeenBoxes would give any box for the same query: false means nothing there is seen.
 		[[nodiscard]] bool anySeenBox(const geometry::Vec2i64& low, const geometry::Vec2i64& high) const;
@@ -323,6 +327,9 @@ namespace vision {
 		void thinSweeps();
 		// Grows the committed boxes of the cells the box from `low` to `high` meets by its part in each.
 		void holdCommitted(const geometry::Vec2i64& low, const geometry::Vec2i64& high);
+		// The whole periods, in millimetres, that move seen-box cell column `cellX` into the first period: the
+		// committed boxes are held there.
+		[[nodiscard]] std::int64_t heldColumnShift(std::int64_t cellX) const;
 		// Builds a sweep point's shape and enters it when it adds anything.
 		void commitSweep(const PendingShape& point);
 		// Queues the sweep's points along the shape's walk and on to its centre, short of the walk's two
@@ -367,7 +374,7 @@ namespace vision {
 		std::size_t											 mostCutWait  = 0;
 		TickWork											 work;
 		TickWork											 lastWork;
-		std::map<std::pair<std::int64_t, std::int64_t>, Box> committedBoxes; // by cell of kSeenBoxCellMm, each cut to its cell
+		std::map<std::pair<std::int64_t, std::int64_t>, Box> committedBoxes; // by cell of kSeenBoxCellMm in the first period, each cut to its cell
 		std::vector<Box>									 changedBoxes;	 // registered since the reader last took them
 	};
 

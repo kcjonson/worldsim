@@ -16,8 +16,8 @@ namespace assets {
 	}
 
 	std::vector<std::string> DependencyGraph::getSpawnOrder() const {
-		std::unordered_set<std::string> visited;
-		std::unordered_set<std::string> inStack;
+		std::set<std::string> visited;
+		std::set<std::string> inStack;
 		std::vector<std::string>		order;
 		order.reserve(m_nodes.size());
 
@@ -36,8 +36,8 @@ namespace assets {
 	}
 
 	bool DependencyGraph::hasCycle() const {
-		std::unordered_set<std::string> visited;
-		std::unordered_set<std::string> inStack;
+		std::set<std::string> visited;
+		std::set<std::string> inStack;
 		std::vector<std::string>		order;
 
 		for (const auto& node : m_nodes) {
@@ -64,8 +64,8 @@ namespace assets {
 	}
 
 	bool DependencyGraph::dfs(const std::string& node,
-							  std::unordered_set<std::string>& visited,
-							  std::unordered_set<std::string>& inStack,
+							  std::set<std::string>& visited,
+							  std::set<std::string>& inStack,
 							  std::vector<std::string>& order) const {
 		// Mark node as being processed
 		inStack.insert(node);

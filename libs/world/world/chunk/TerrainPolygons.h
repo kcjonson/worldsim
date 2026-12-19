@@ -6,11 +6,9 @@
 // only defines the types and Chunk's storage for them; TerrainPolygonBuilder is
 // what fills a ChunkTerrainPolygons.
 //
-// Positions are in one of two frames (world-coordinates.md sections 4 and 5). A
-// chunk holds its set in its own frame, millimetres from its south-west corner.
-// TerrainPolygonBuilder::build hands a set out in the landing millimetres it
-// computes in, and TerrainPolygonBuilder::inChunkFrame moves it into the chunk's
-// frame by whole chunks, exactly, when the chunk stores it.
+// Positions are in the chunk's frame (world-coordinates.md sections 4 and 5),
+// millimetres from its south-west corner: TerrainPolygonBuilder::build computes
+// and hands the set out in it, and the chunk holds it so.
 
 #include "world/chunk/ChunkCoordinate.h"
 

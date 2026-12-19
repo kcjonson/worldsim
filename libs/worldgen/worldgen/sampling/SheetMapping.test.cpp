@@ -90,6 +90,7 @@ namespace worldgen {
 		EXPECT_NEAR(mapping.localScale(joinLine), 1.4142, 1e-3);
 		// The rows end at the join line: M = floor(R s j / 512 m).
 		EXPECT_EQ(static_cast<int>(std::floor(joinLine / 512.0)), kEarthRowsEachWay);
+		EXPECT_EQ(mapping.rowsEachWay(), kEarthRowsEachWay);
 		EXPECT_NEAR(mapping.toSheet({-60.0, 0.0}).y, -joinLine, 1e-6);
 	}
 
