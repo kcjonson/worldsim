@@ -30,6 +30,7 @@
 
 #include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkManager.h>
+#include <world/coordinates/WorldGrid.h>
 
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
@@ -116,12 +117,14 @@ namespace ecs {
 
 		// The mesh as a search reads it: metres from an anchor in its millimetres, so the floats keep their
 		// precision near the anchor however far it is from the sheet's origin (world-coordinates.md 3.1).
-		// Every metre value a search handles is in this frame.
+		// Every metre value a search handles is in this frame, read the short way round from the anchor.
 		struct Anchored {
 			const gnav::PatchableMesh& mesh;
 			geometry::Vec2i64		   anchor;
 
-			[[nodiscard]] glm::vec2			meters(const geometry::Vec2i64& millimeters) const { return nav::offsetMeters(millimeters - anchor); }
+			[[nodiscard]] glm::vec2 meters(const geometry::Vec2i64& millimeters) const {
+				return nav::offsetMeters(geometry::relative(millimeters, anchor, mesh.period()));
+			}
 			[[nodiscard]] geometry::Vec2i64 millimeters(glm::vec2 meters) const { return offsetMillimeters(anchor, meters); }
 			[[nodiscard]] std::int32_t		locate(glm::vec2 meters) const { return mesh.locate(millimeters(meters)); }
 		};
@@ -604,10 +607,11 @@ namespace ecs {
 				// Only a band whose box, grown by the reach and its half thickness, holds the point is read into the frame.
 				const float		   growMeters = reachMeters + band.shape.halfThicknessMeters;
 				const std::int64_t grow = static_cast<std::int64_t>(std::ceil(growMeters * static_cast<float>(geometry::kMillimetersPerMeter))) + 1;
-				if (pointMillimeters.x < std::min(band.startMillimeters.x, band.endMillimeters.x) - grow ||
-					pointMillimeters.x > std::max(band.startMillimeters.x, band.endMillimeters.x) + grow ||
-					pointMillimeters.y < std::min(band.startMillimeters.y, band.endMillimeters.y) - grow ||
-					pointMillimeters.y > std::max(band.startMillimeters.y, band.endMillimeters.y) + grow) {
+				// The band's ends as copies nearest the point, so a band across the seam meridian is not read the long way round.
+				const geometry::Vec2i64 start = geometry::lift(band.startMillimeters, pointMillimeters, mesh.mesh.period());
+				const geometry::Vec2i64 end	  = geometry::lift(band.endMillimeters, pointMillimeters, mesh.mesh.period());
+				if (pointMillimeters.x < std::min(start.x, end.x) - grow || pointMillimeters.x > std::max(start.x, end.x) + grow ||
+					pointMillimeters.y < std::min(start.y, end.y) - grow || pointMillimeters.y > std::max(start.y, end.y) + grow) {
 					continue;
 				}
 				BuiltBand moved = band;
@@ -685,9 +689,13 @@ namespace ecs {
 			return false;
 		}
 
-		std::array<geometry::Vec2i64, 3> triangleCorners(const gnav::PatchableMesh& mesh, std::int32_t tri) {
-			const gnav::NavTriangle& t = mesh.triangles()[static_cast<std::size_t>(tri)];
-			return {mesh.vertices()[t.v[0]], mesh.vertices()[t.v[1]], mesh.vertices()[t.v[2]]};
+		// A triangle's corners read as one piece near `reference`: its first corner's copy nearest the reference, the
+		// others read from that one, so a triangle astride the seam meridian is not torn across it.
+		std::array<geometry::Vec2i64, 3> triangleCorners(const gnav::PatchableMesh& mesh, std::int32_t tri, const geometry::Vec2i64& reference) {
+			const gnav::NavTriangle& t		= mesh.triangles()[static_cast<std::size_t>(tri)];
+			const std::int64_t		 period = mesh.period();
+			const geometry::Vec2i64	 first	= geometry::lift(mesh.vertices()[t.v[0]], reference, period);
+			return {first, geometry::lift(mesh.vertices()[t.v[1]], first, period), geometry::lift(mesh.vertices()[t.v[2]], first, period)};
 		}
 
 		// Whether the closed triangle (counter-clockwise, as the mesh holds them) and the closed
@@ -745,14 +753,14 @@ namespace ecs {
 					return false;
 				}
 				const gnav::NavTriangle&			   triangle = mesh.triangles()[static_cast<std::size_t>(tri)];
-				const std::array<geometry::Vec2i64, 3> corners	= triangleCorners(mesh, tri);
+				const std::array<geometry::Vec2i64, 3> corners	= triangleCorners(mesh, tri, start);
 				for (std::size_t e = 0; e < 3; ++e) {
 					const std::int32_t across = triangle.neighbor[e];
 					if (across < 0) {
 						if (meetsSegment(corners[e], corners[(e + 1) % 3])) {
 							return false;
 						}
-					} else if (reached.insert(across).second && meetsTriangle(triangleCorners(mesh, across))) {
+					} else if (reached.insert(across).second && meetsTriangle(triangleCorners(mesh, across, start))) {
 						pending.push_back(across);
 					}
 				}
@@ -762,7 +770,7 @@ namespace ecs {
 
 		// Whole-line validity: every point of the open polyline, its vertices and every segment between
 		// them, on triangles `face` accepts (shapeOnFaces per segment). One point validates just it;
-		// empty is trivially true.
+		// empty is trivially true. The points are one piece, each read near the one before (the shape's own copy).
 		template <typename Face> bool lineOnFaces(const gnav::PatchableMesh& mesh, const std::vector<geometry::Vec2i64>& pointsMm, const Face& face) {
 			if (pointsMm.size() == 1) {
 				return pointOnGround(mesh, pointsMm.front(), face);
@@ -809,27 +817,30 @@ namespace ecs {
 		// PatchReport of its own: this is one for them. The edge's midpoint locates to the lower id of
 		// the two, which has the edge; its neighbour across it is the other.
 		gnav::PatchReport doorEdgeReport(const gnav::PatchableMesh& mesh, const std::vector<gnav::DoorPortal>& portals) {
-			gnav::PatchReport report;
-			bool			  boxed = false;
-			const auto		  take	= [&](std::int32_t t) {
-				   report.changes.push_back({.id = t, .why = gnav::kTriangleBorder});
-				   for (const std::uint32_t v : mesh.triangles()[static_cast<std::size_t>(t)].v) {
-					   const geometry::Vec2i64& p = mesh.vertices()[v];
-					   report.lo				  = boxed ? geometry::Vec2i64{std::min(report.lo.x, p.x), std::min(report.lo.y, p.y)} : p;
-					   report.hi				  = boxed ? geometry::Vec2i64{std::max(report.hi.x, p.x), std::max(report.hi.y, p.y)} : p;
-					   boxed					  = true;
-				   }
+			gnav::PatchReport  report;
+			bool			   boxed  = false;
+			const std::int64_t period = mesh.period();
+			// The box is read from its first corner, each triangle from its own first corner.
+			const auto take = [&](std::int32_t t) {
+				report.changes.push_back({.id = t, .why = gnav::kTriangleBorder});
+				const std::array<geometry::Vec2i64, 3> corners = triangleCorners(mesh, t, boxed ? report.lo : mesh.vertices()[mesh.triangles()[static_cast<std::size_t>(t)].v[0]]);
+				for (const geometry::Vec2i64& p : corners) {
+					report.lo = boxed ? geometry::Vec2i64{std::min(report.lo.x, p.x), std::min(report.lo.y, p.y)} : p;
+					report.hi = boxed ? geometry::Vec2i64{std::max(report.hi.x, p.x), std::max(report.hi.y, p.y)} : p;
+					boxed	  = true;
+				}
 			};
 			for (const gnav::DoorPortal& portal : portals) {
-				const std::int32_t t = mesh.locate({(portal.a.x + portal.b.x) / 2, (portal.a.y + portal.b.y) / 2});
+				const geometry::Vec2i64 b = geometry::lift(portal.b, portal.a, period);
+				const std::int32_t		t = mesh.locate({(portal.a.x + b.x) / 2, (portal.a.y + b.y) / 2});
 				if (t < 0) {
 					continue;
 				}
 				const gnav::NavTriangle& tri = mesh.triangles()[static_cast<std::size_t>(t)];
 				for (std::size_t e = 0; e < 3; ++e) {
-					const geometry::Vec2i64& p = mesh.vertices()[tri.v[e]];
-					const geometry::Vec2i64& q = mesh.vertices()[tri.v[(e + 1) % 3]];
-					if ((p == portal.a && q == portal.b) || (p == portal.b && q == portal.a)) {
+					const geometry::Vec2i64 p = geometry::lift(mesh.vertices()[tri.v[e]], portal.a, period);
+					const geometry::Vec2i64 q = geometry::lift(mesh.vertices()[tri.v[(e + 1) % 3]], portal.a, period);
+					if ((p == portal.a && q == b) || (p == b && q == portal.a)) {
 						take(t);
 						if (tri.neighbor[e] >= 0) {
 							take(tri.neighbor[e]);
@@ -941,7 +952,9 @@ namespace ecs {
 	}
 
 	NavigationSystem::NavigationSystem()
-		: patchWorker(std::make_unique<Worker>()),
+		: detailMesh(geometry::nav::PatchableMeshArgs{.periodMm = nav::sheetPeriodMillimeters(world::Sheet::Main)}),
+		  patchWorker(std::make_unique<Worker>()),
+		  routes(nav::sheetPeriodMillimeters(world::Sheet::Main)),
 		  routeWorker(std::make_unique<Worker>()) {}
 
 	NavigationSystem::~NavigationSystem() {
@@ -1013,19 +1026,15 @@ namespace ecs {
 	}
 
 	namespace {
-		// Calls `visit` for each chunk the box meets, row by row, the chunks numbered from the sheet's millimetres until the
-		// mesh takes the sheet's period (world coordinates step 17).
+		// Calls `visit` for each chunk the box meets, edges included, row by row, numbered as the chunk manager numbers
+		// its held chunks (world::heldChunksCovering) until world coordinates step 17 moves both to wrapped chunks. False
+		// as soon as `visit` is.
 		template <typename Visit> bool everyChunkIn(const nav::SheetBox& box, const Visit& visit) {
-			const geometry::Vec2i64 hi = box.high();
-			const std::int64_t		x0 = geometry::floorDiv(box.low.x, kChunkMm);
-			const std::int64_t		x1 = geometry::floorDiv(hi.x, kChunkMm);
-			const std::int64_t		y0 = geometry::floorDiv(box.low.y, kChunkMm);
-			const std::int64_t		y1 = geometry::floorDiv(hi.y, kChunkMm);
-			for (std::int64_t cy = y0; cy <= y1; ++cy) {
-				for (std::int64_t cx = x0; cx <= x1; ++cx) {
-					if (!visit(world::ChunkCoordinate{world::Sheet::Main, static_cast<std::int32_t>(cx), static_cast<std::int32_t>(cy)})) {
-						return false;
-					}
+			constexpr double kPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
+			const glm::dvec2 size{static_cast<double>(box.size.x) / kPerMeter, static_cast<double>(box.size.y) / kPerMeter};
+			for (const world::ChunkCoordinate& chunk : world::heldChunksCovering(nav::sheetPoint(world::Sheet::Main, box.low), size)) {
+				if (!visit(chunk)) {
+					return false;
 				}
 			}
 			return true;
@@ -1037,7 +1046,6 @@ namespace ecs {
 		appendAnchors(held);
 		anchorChunks.clear();
 		for (const world::ChunkAnchor& anchor : held) {
-			// Numbered as the chunk manager numbers its chunks, in sheet millimetres, until step 17.
 			const auto				reach = static_cast<std::int64_t>(std::ceil(world::ChunkManager::anchorLoadRange(anchor.rangeMeters) * 1000.0F));
 			const geometry::Vec2i64 middle = nav::sheetMillimeters(anchor.position);
 			everyChunkIn(nav::SheetBox{middle - geometry::Vec2i64{reach, reach}, {2 * reach, 2 * reach}}, [this](world::ChunkCoordinate chunk) {
@@ -1730,6 +1738,7 @@ namespace ecs {
 		// refused ring takes the rest out (the patch never refuses a blocked ring, but the rule holds), and its rings
 		// share one body and one kind (rotatable-placed-items 11.2).
 		std::vector<vision::PlacedOccluderIndex::BodyRing> body;
+		std::vector<geometry::Ring>							inSight;
 		for (std::size_t first = 0; first < keys.size();) {
 			std::size_t end = first + 1;
 			while (end < keys.size() && keys[first].entity != kInvalidEntity && keys[end].sameObstacle(keys[first])) {
@@ -1755,12 +1764,24 @@ namespace ecs {
 			// A body lower than a colonist's eye stays out of the occluder index: it blocks walking, never
 			// sight (sight-softening.md 2.2).
 			const assets::AssetDefinition* def = registry.getDefinition(keys[first].defName);
+			// The mesh holds each ring from its first vertex reduced; sight reads the body as one piece in its own
+			// millimetres, nav::sheetMillimeters', which run on past the seam meridian until sight takes the period.
 			body.clear();
+			inSight.clear();
+			inSight.reserve(end - first);
 			for (std::size_t k = first; k < end; ++k) {
 				const gnav::NavInputPolygon& ring = detailMesh.ring(added[k]).polygon;
-				if (ring.provenanceId == nav::kProvenancePlaced && ring.blocked) {
-					body.push_back({added[k], &ring.ring});
+				if (ring.provenanceId != nav::kProvenancePlaced || !ring.blocked) {
+					continue;
 				}
+				const geometry::Vec2i64 reference =
+					inSight.empty() ? geometry::relative(ring.ring.front(), {0, 0}, detailMesh.period()) : inSight.front().front();
+				geometry::Ring& lifted = inSight.emplace_back();
+				lifted.reserve(ring.ring.size());
+				for (const geometry::Vec2i64& vertex : ring.ring) {
+					lifted.push_back(geometry::lift(vertex, lifted.empty() ? reference : lifted.front(), detailMesh.period()));
+				}
+				body.push_back({added[k], &lifted});
 			}
 			if (!body.empty() && def != nullptr && vision::reachesEyeHeight(*def)) {
 				placedOccluderIndex.addBody(body, keys[first].defName, arrived);
@@ -2586,7 +2607,7 @@ namespace ecs {
 		join();
 		GroundNear				  found;
 		const geometry::Vec2i64	  low = nav::sheetMillimeters(lower);
-		const geometry::Vec2i64	  high = nav::sheetMillimeters(upper);
+		const geometry::Vec2i64	  high = geometry::lift(nav::sheetMillimeters(upper), low, detailMesh.period());
 		std::unordered_set<RingId> under;
 		for (const EntityID entity : openUnder) {
 			const ColliderEntityIndex::Entry* entry = entity != kInvalidEntity ? colliderEntityIndex.find(entity) : nullptr;
@@ -2634,7 +2655,7 @@ namespace ecs {
 		while (!pending.empty()) {
 			const std::int32_t triangle = pending.back();
 			pending.pop_back();
-			const std::array<geometry::Vec2i64, 3> corners = triangleCorners(detailMesh, triangle);
+			const std::array<geometry::Vec2i64, 3> corners = triangleCorners(detailMesh, triangle, low);
 			const gnav::NavTriangle&			   face = detailMesh.triangles()[static_cast<std::size_t>(triangle)];
 			const bool							   standable = open(triangle);
 			(standable ? found.open : found.blocked).push_back({corners[0], corners[1], corners[2]});
@@ -2649,7 +2670,7 @@ namespace ecs {
 				} else if (standable && !open(across)) {
 					found.blockedEdges.push_back(side);
 				}
-				if (across >= 0 && !reached.contains(across) && meetsBox(triangleCorners(detailMesh, across))) {
+				if (across >= 0 && !reached.contains(across) && meetsBox(triangleCorners(detailMesh, across, low))) {
 					reached.insert(across);
 					pending.push_back(across);
 				}
@@ -2669,11 +2690,13 @@ namespace ecs {
 	}
 
 	namespace {
-		std::vector<geometry::Vec2i64> millimetersOf(const std::vector<world::WorldPoint>& points) {
+		// The points as one piece in the mesh's millimetres: each the copy nearest the first.
+		std::vector<geometry::Vec2i64> millimetersOf(const std::vector<world::WorldPoint>& points, std::int64_t periodMm) {
 			std::vector<geometry::Vec2i64> out;
 			out.reserve(points.size());
 			for (const world::WorldPoint p : points) {
-				out.push_back(nav::sheetMillimeters(p));
+				const geometry::Vec2i64 millimeters = nav::sheetMillimeters(p);
+				out.push_back(out.empty() ? millimeters : geometry::lift(millimeters, out.front(), periodMm));
 			}
 			return out;
 		}
@@ -2681,12 +2704,12 @@ namespace ecs {
 
 	bool NavigationSystem::isAreaBuildableNow(const std::vector<world::WorldPoint>& polygon) const {
 		join();
-		return areaOnFaces(detailMesh, millimetersOf(polygon), buildableNowFace);
+		return areaOnFaces(detailMesh, millimetersOf(polygon, detailMesh.period()), buildableNowFace);
 	}
 
 	bool NavigationSystem::isAreaBuildableOnceCleared(const std::vector<world::WorldPoint>& polygon) const {
 		join();
-		return areaOnFaces(detailMesh, millimetersOf(polygon), buildableOnceClearedFace);
+		return areaOnFaces(detailMesh, millimetersOf(polygon, detailMesh.period()), buildableOnceClearedFace);
 	}
 
 	bool NavigationSystem::isPointBuildableOnceCleared(world::WorldPoint point) const {
@@ -2696,7 +2719,7 @@ namespace ecs {
 
 	bool NavigationSystem::isLineBuildableOnceCleared(const std::vector<world::WorldPoint>& points) const {
 		join();
-		return lineOnFaces(detailMesh, millimetersOf(points), buildableOnceClearedFace);
+		return lineOnFaces(detailMesh, millimetersOf(points, detailMesh.period()), buildableOnceClearedFace);
 	}
 
 	std::optional<world::WorldPoint> NavigationSystem::nearestTerrainWalkablePoint(world::WorldPoint point) const {
