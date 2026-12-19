@@ -190,6 +190,24 @@ TEST_F(ChunkManagerTest, ChunksAstrideTheSeamTakeTheWrappedColumn) {
 	EXPECT_EQ(visible[1]->coordinate(), ChunkCoordinate(Sheet::Main, 0, 0));
 }
 
+// A camera ring and an anchor's span that run past the sheet's last row load nothing there: the grid names no chunk
+// past the edge.
+TEST_F(ChunkManagerTest, NothingLoadsPastTheLastRow) {
+	const WorldGrid::Scope smallSheet{test::smallWrappingSheet()};
+	const int32_t		   lastRow = test::kSmallSheetRows - 1;
+	const double		   lastRowMiddle = lastRow * 512.0 + 256.0;
+	manager->setLoadRadius(1);
+	manager->setUnloadRadius(1);
+	const std::vector<ChunkAnchor> mover{{at(256.0, lastRowMiddle + 250.0), 46.0F}};
+	manager->update(at(256.0, lastRowMiddle), mover);
+	manager->finishPendingGeneration();
+	EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(Sheet::Main, 0, lastRow));
+	EXPECT_EQ(manager->loadedChunkCount(), 6U) << "three columns of the last two rows";
+	for (const Chunk* chunk : manager->getLoadedChunks()) {
+		EXPECT_LE(chunk->coordinate().row(), lastRow);
+	}
+}
+
 // ============================================================================
 // Center Chunk Tracking Tests
 // ============================================================================
