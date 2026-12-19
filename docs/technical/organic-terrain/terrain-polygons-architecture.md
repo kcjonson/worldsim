@@ -107,10 +107,11 @@ render apron (D16) reads the same bars the owning chunk paints (D11's border rul
 
 `Chunk` owns one `ChunkTerrainPolygons`, built in `Chunk::generate()` on the worker thread
 (D4), exposed as `terrainPolygons()`, versioned like `m_renderDataVersion`. The builder computes
-in landing millimetres; the distance field (D10) is baked from that output, and the chunk then
-keeps the set in its own frame, millimetres from its south-west corner, by an exact whole-chunk
-shift ([World coordinates](../world-coordinates.md) section 5, step 12). The shore points stay in
-landing millimetres for the vision system until it adopts world points (step 14).
+in the chunk's own frame, millimetres from its south-west corner ([World
+coordinates](../world-coordinates.md) sections 5 and 8), from river segments and ponds moved into
+that frame; the distance field (D10) is baked from its output and the chunk keeps the set as built.
+Its noise reads the sheet point a frame millimetre names, and its lattices (pins, tiles, fine cells,
+bake texels) divide a chunk, so two chunks that see the same water build the same shore.
 
 ### D3: Module placement
 
