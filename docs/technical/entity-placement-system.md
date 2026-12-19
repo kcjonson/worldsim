@@ -315,7 +315,7 @@ struct PlacementRelationship {
     EntityRef target;           // What we relate to
     float distance = 5.0f;      // Radius for neighbor check
     float strength = 1.0f;      // Multiplier (for affinity)
-    float penalty = 0.5f;       // Multiplier (for avoids)
+    float penalty = 0.5f;       // Multiplier (for avoids), clamped to 0..1: an avoidance only lowers the chance
     bool required = false;      // For requires: must exist to spawn?
 };
 ```
@@ -409,6 +409,6 @@ assets/definitions/
 
 2. **Self-declared groups**: Assets declare what groups they belong to. The system builds a group index at load time from all asset definitions.
 
-3. **Relationships read one chunk**: a chunk's relationships read only its own index, never a neighbour's, so what a chunk holds does not depend on which chunks were placed before it ([World coordinates](./world-coordinates.md) section 8). A relationship across a chunk border is tested against the neighbour's candidates in the border strip, which the chunk works out for itself from the same keyed draws: every candidate of a def a relationship names, in the neighbour's square and within that relationship's distance of the chunk, whose chance roll passes in the neighbour's own biome at that spot (picked as the neighbour picks it from the corner samples this chunk's sample holds for its 3x3 neighbourhood) at the spawn chance times the most the def's relationships can lift it. The strip holds every candidate the neighbour places and errs only toward including: candidates the neighbour vetoes (water, spacing, crown spacing, surface proximity, its own relationships, a lift that didn't come) still count, since vetoing them would need the neighbour's ground and its whole placement.
+3. **Relationships read one chunk**: a chunk's relationships read only its own index, never a neighbour's, so what a chunk holds does not depend on which chunks were placed before it ([World coordinates](./world-coordinates.md) section 8). A relationship across a chunk border is tested against the neighbour's candidates in the border strip, which the chunk works out for itself from the same keyed draws: every candidate of a def a relationship names, in the neighbour's square and within that relationship's distance of the chunk, whose chance roll passes in the neighbour's own biome at that spot (picked as the neighbour picks it from the corner samples this chunk's sample holds for its 3x3 neighbourhood) at the spawn chance times the most the def's relationships can lift it. The strip holds every candidate the neighbour places and errs only toward including: candidates the neighbour vetoes (water, spacing, crown spacing, surface proximity, its own relationships, a lift that didn't come) still count, since vetoing them would need the neighbour's ground and its whole placement. Such a candidate can thin this chunk's through an avoidance, satisfy a requirement, or grant an affinity's lift.
 
 4. **Conflicting affinities**: Multiplicative - all applicable modifiers multiply together. Simple, predictable, no priority system needed initially.

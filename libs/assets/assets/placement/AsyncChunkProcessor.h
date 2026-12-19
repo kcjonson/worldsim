@@ -33,14 +33,6 @@
 
 namespace assets {
 
-	/// Snapshot of chunk data for thread-safe async processing, so async tasks
-	/// don't access the Chunk (it may unload first): the seed of the world the
-	/// chunk belongs to, which placement is rolled from; biomes by tile; the render
-	/// tiles and parameters the land field reads (SurfaceField, D16), the
-	/// parameters as the game thread's tunables hold them; the terrain polygons
-	/// that say where water is (D1), shared rather than copied; the sheet the
-	/// chunk is laid on; and the corner biomes of the chunk's 3x3 neighbourhood,
-	/// from which a neighbour's tiles are picked as that neighbour picks them.
 	/// The corner biomes of a chunk and its eight neighbours, as each would sample its own, from the chunk's sample.
 	struct NeighborhoodCorners {
 		/// Index (rowSteps + 1) * 3 + columnSteps + 1, steps each in [-1, 1]; NW, NE, SW, SE.
@@ -51,6 +43,14 @@ namespace assets {
 		}
 	};
 
+	/// Snapshot of chunk data for thread-safe async processing, so async tasks
+	/// don't access the Chunk (it may unload first): the seed of the world the
+	/// chunk belongs to, which placement is rolled from; biomes by tile; the render
+	/// tiles and parameters the land field reads (SurfaceField, D16), the
+	/// parameters as the game thread's tunables hold them; the terrain polygons
+	/// that say where water is (D1), shared rather than copied; the sheet the
+	/// chunk is laid on; and the corner biomes of the chunk's 3x3 neighbourhood,
+	/// from which a neighbour's tiles are picked as that neighbour picks them.
 	struct ChunkDataSnapshot {
 		world::ChunkCoordinate							   coord;
 		world::WorldGrid								   grid = world::WorldGrid::landingLaid();

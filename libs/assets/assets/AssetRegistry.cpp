@@ -1021,7 +1021,9 @@ namespace assets {
 						if (rel.kind == RelationshipKind::Affinity) {
 							rel.strength = relNode.attribute("strength").as_float(1.5F);
 						} else if (rel.kind == RelationshipKind::Avoids) {
-							rel.penalty = relNode.attribute("penalty").as_float(0.5F);
+							// A penalty only lowers the chance; only affinities raise it, so a border strip rolled at the
+							// most the affinities lift a def holds every candidate a neighbour places
+							rel.penalty = std::clamp(relNode.attribute("penalty").as_float(0.5F), 0.0F, 1.0F);
 						} else if (rel.kind == RelationshipKind::Requires) {
 							std::string effect = relNode.attribute("effect").as_string();
 							rel.required = (effect == "required");

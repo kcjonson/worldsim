@@ -1036,34 +1036,52 @@ TEST(PlacementExecutorTests, ABorderHoldsTheCandidatesARelationshipLifts) {
 	expectFernsShunTheGrassAcrossTheBorder(1.5F);
 }
 
-// Across the seam of a sheet that wraps, column -1 is column W-1: the same seed, so the same placement, and the
-// relationships across the seam read the candidates the far chunk places.
+// Across the seam of a sheet that wraps, column -1 is column W-1: the same seed, so the same draws, and the
+// relationships across the seam read the candidates the far chunk places. The seed reduces the column on the
+// context's grid, not the active one, so the draws are compared with a grid that doesn't wrap active (and a def with
+// no relationships, whose distances would be measured on the active grid).
 TEST(PlacementExecutorTests, PlacementIsTheSameAcrossTheSeam) {
-	constexpr int32_t			  kColumns = 256;
-	constexpr float				  kApart = 6.0F;
-	const world::WorldGrid		  sheet = world::WorldGrid::wrappingSheet(kColumns, 8);
-	const world::WorldGrid::Scope scope(sheet);
-	EXPECT_EQ(
-		draws::chunkSeed(sheet, {world::Sheet::Main, -1, 0}, 5), draws::chunkSeed(sheet, {world::Sheet::Main, kColumns - 1, 0}, 5)
-	);
-
-	auto& registry = AssetRegistry::Get();
-	registry.clear();
-	AssetDefinition loner = makeFloraDef("Seam_Loner", world::Biome::TemperateGrassland, Distribution::Uniform, 0.5F, 0.0F);
-	loner.placement.relationships.push_back(relationship(RelationshipKind::Avoids, EntityRef::Type::Same, "", kApart, 0.0F));
-	registry.registerTestDefinition(loner);
-	PlacementExecutor executor(registry);
-	executor.initialize();
+	constexpr int32_t	   kColumns = 256;
+	constexpr float		   kApart = 6.0F;
+	const world::WorldGrid sheet = world::WorldGrid::wrappingSheet(kColumns, 8);
+	auto&				   registry = AssetRegistry::Get();
 	auto contextFor = [&](world::ChunkCoordinate coord) {
 		ChunkPlacementContext ctx = createTestContext(coord, 5);
 		ctx.grid = sheet;
 		return ctx;
 	};
 
+	{
+		const world::WorldGrid::Scope unwrapped(world::WorldGrid::landingLaid());
+		EXPECT_EQ(
+			draws::chunkSeed(sheet, {world::Sheet::Main, -1, 0}, 5), draws::chunkSeed(sheet, {world::Sheet::Main, kColumns - 1, 0}, 5)
+		);
+		registry.clear();
+		registry.registerTestDefinition(makeFloraDef("Seam_Plain", world::Biome::TemperateGrassland, Distribution::Uniform, 0.5F, 0.0F));
+		PlacementExecutor plain(registry);
+		plain.initialize();
+		const std::vector<PlacedEntity> far = plain.computeChunkEntities(contextFor({world::Sheet::Main, kColumns - 1, 0})).entities;
+		const std::vector<PlacedEntity> near = plain.computeChunkEntities(contextFor({world::Sheet::Main, -1, 0})).entities;
+		ASSERT_EQ(near.size(), far.size());
+		ASSERT_FALSE(far.empty());
+		for (size_t i = 0; i < far.size(); ++i) {
+			EXPECT_EQ(near[i].candidate, far[i].candidate);
+			EXPECT_EQ(near[i].point.metersInChunk(), far[i].point.metersInChunk());
+			EXPECT_EQ(near[i].rotation, far[i].rotation);
+			EXPECT_EQ(near[i].scale, far[i].scale);
+		}
+	}
+
+	registry.clear();
+	AssetDefinition loner = makeFloraDef("Seam_Loner", world::Biome::TemperateGrassland, Distribution::Uniform, 0.5F, 0.0F);
+	loner.placement.relationships.push_back(relationship(RelationshipKind::Avoids, EntityRef::Type::Same, "", kApart, 0.0F));
+	registry.registerTestDefinition(loner);
+	PlacementExecutor executor(registry);
+	executor.initialize();
+	const world::WorldGrid::Scope	wrapped(sheet);
 	const std::vector<PlacedEntity> east = executor.computeChunkEntities(contextFor({world::Sheet::Main, kColumns - 1, 0})).entities;
-	EXPECT_TRUE(sameEntities(executor.computeChunkEntities(contextFor({world::Sheet::Main, -1, 0})).entities, east));
 	const std::vector<PlacedEntity> west = executor.computeChunkEntities(contextFor({world::Sheet::Main, 0, 0})).entities;
-	size_t pairsTested = 0;
+	size_t							pairsTested = 0;
 	for (const PlacedEntity& a : east) {
 		for (const PlacedEntity& b : west) {
 			const double gap = world::distanceMeters(a.point, b.point);

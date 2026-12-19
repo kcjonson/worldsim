@@ -17,7 +17,6 @@
 #include <glm/vec2.hpp>
 
 #include <algorithm>
-#include <cassert>
 #include <cmath>
 #include <map>
 #include <optional>
@@ -196,12 +195,14 @@ namespace assets {
 		}
 
 		uint64_t chunkSeed(const world::WorldGrid& grid, world::ChunkCoordinate chunk, uint64_t worldSeed) {
-			const std::optional<world::ChunkCoordinate> reduced = grid.neighbor(chunk, 0, 0);
-			assert(reduced.has_value() && "a placed chunk is on its sheet");
-			const world::ChunkCoordinate filed = *reduced;
-			uint64_t					 hash = combine(worldSeed, static_cast<uint64_t>(filed.sheet()));
-			hash = combine(hash, static_cast<uint32_t>(filed.column()));
-			return combine(hash, static_cast<uint32_t>(filed.row()));
+			int64_t column = chunk.column();
+			if (grid.wraps()) {
+				const int64_t around = grid.columnsAround();
+				column = ((column % around) + around) % around;
+			}
+			uint64_t hash = combine(worldSeed, static_cast<uint64_t>(chunk.sheet()));
+			hash = combine(hash, static_cast<uint32_t>(column));
+			return combine(hash, static_cast<uint32_t>(chunk.row()));
 		}
 
 		uint64_t candidateKey(uint64_t chunkSeed, uint64_t defKey, uint32_t candidate) {
