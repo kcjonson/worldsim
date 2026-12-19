@@ -78,4 +78,4 @@ To add a pose: write the clip, name it on the action or the furniture, and look 
 - A part moves whole. Elbows and knees do not bend; a seated side view angles the whole leg forward.
 - A posed creature is drawn by the CPU path every frame, as a walking one is (the instanced path draws only the rest pose).
 - The selection outline is the rest pose's silhouette, placed where the pose puts the creature and taken through the clip's whole-body drives (`assets::evaluateBody`), so it lies down with a sleeper; it does not follow a single limb.
-- A sitter is sorted by the point on the ground he sits over, so on a chair turned away from the camera he is drawn over its back rail.
+- A sitter is sorted at his feet like anyone standing, so the chair draws under him, except on a chair turned away from the camera: there he is sorted at the point he sits (`CreaturePose::sortsAtPoint`), behind the chair, and its back rail and seat draw over him. A chair is one depth strip, so he is never between its seat and its rail.

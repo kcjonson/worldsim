@@ -27,6 +27,10 @@ namespace ecs {
 		float lift = 0.0F;
 		/// Radians the sprite is turned by (a bed's turn), as ecs::Rotation turns.
 		float rotation = 0.0F;
+
+		/// Seated with its back to the camera, its legs are beyond the seat: it sorts at the point it sits, behind the
+		/// item's near side (a chair's back rail), and not at its feet.
+		[[nodiscard]] bool sortsAtPoint() const { return point.has_value() && facing == CardinalDirection::Up; }
 	};
 
 	/// The pose of `entity`: none unless it runs an action where its task's walk ended. At an installed item whose

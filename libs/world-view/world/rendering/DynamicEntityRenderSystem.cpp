@@ -134,7 +134,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         placed.rotation = pose.rotation;  // a bed's turn; otherwise FacingDirection picks the sprite
         placed.scale = appearance.scale;
         placed.colorTint = appearance.colorTint;
-        placed.anchorY = worldview::dynamicDrawKey(assetRegistry, defName, templateRecord, placed.traits.ageClass, placed.position.y, placed.scale);
+        placed.anchorY = worldview::dynamicDrawKey(assetRegistry, defName, templateRecord, placed.traits.ageClass, placed.position.y, placed.scale, pose.sortsAtPoint());
         placed.position.y -= pose.lift;  // on a seat: drawn higher, sorted where it sits
 
         // Motion: the walk clip while it moves, else the clip of what it is doing, else the rest pose on the

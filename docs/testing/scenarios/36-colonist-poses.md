@@ -32,5 +32,5 @@ Steps 1 and 2 are the asset manager (`asset-manager --background`, port 8070).
 8. `/api/dev/spawn?def=StrawBed&at=<x>,<y>` on open ground, teleport him beside its front edge, set energy to 3. He lies on the mattress with his head on the pillow, eyes closed. With the bed spawned at `turn=90` he lies along it, turned with it.
 9. Wake him as in step 7. `/api/dev/spawn?def=Chair&at=<x>,<y>` on open ground; the chair appears, back rail away from the camera.
 10. `/api/dev/give?material=Berry&n=6&where=colonist`, then set hunger to 12. `action` becomes `human/eat` and he is drawn on the chair's seat, facing the camera, legs short.
-11. Repeat step 10 with chairs spawned at `turn=90`, `180` and `270`. He sits on the seat each time, facing left, away, and right, with bent legs in the side views.
+11. Repeat step 10 with chairs spawned at `turn=90`, `180` and `270`. He sits on the seat each time, facing left, away, and right, with bent legs in the side views. At `180` the chair's back rail covers his back, with his head and shoulders above it.
 12. When hunger passes 95 he stands up from the chair and walks off.

@@ -18,6 +18,7 @@ A colonist is now drawn doing what he is doing. Motion clips gained held poses, 
 
 - `<action motion="work">` names a clip on an action; `<usePose motion="sit" x y lift turns>` on a parts item says where and how a creature using it is drawn. `ecs::creaturePose` reads both each frame, once the action runs where the walk ended. The sim stores none of it.
 - A use pose's `lift` raises the drawing to a seat's height without moving the ground point it is sorted by. The first version folded the height into the point's y, which slid the sitter off a chair turned sideways.
+- A sitter with his back to the camera is sorted at the point he sits and not at his feet, so a chair turned away draws over him, back rail and all.
 - An `asleep` action draws the down facing, so a ground sleeper lies face up.
 - The renderer plays walk while moving, else the pose's clip, else the rest pose on the instanced path. Selection (hit template, outline position, turn, and whole-body transform) reads the same pose.
 - New `sittable` capability with a comfort, `Kind chair`, and the `comfort` fact; `eat` holds a use claim on its seat.
@@ -45,6 +46,5 @@ Asset manager for every clip and facing; in the game, sleeping on the ground and
 
 ## Next Steps
 
-- A sitter on a chair turned away from the camera is drawn over its back rail.
 - The chair's clearance strip stops a table being placed in front of it.
 - Elbows and knees do not bend; carrying, eating, and drinking have no clip yet.
