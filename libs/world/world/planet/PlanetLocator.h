@@ -1,24 +1,23 @@
 #pragma once
 
-// Where a world point is on the planet. It reads the landing's own projection, the one chunk generation samples
-// the planet through (worldgen::SphericalProjection), which distorts with distance from the landing site and is
-// good only near it; the main sheet's mapping replaces it (docs/technical/world-coordinates.md 2.1 and 13, step 17).
+// Where a world point is on the planet: its sheet metres from the sheet's zero, read through the sheet's mapping
+// (docs/technical/world-coordinates.md 2.1).
 
 #include "world/coordinates/WorldPoint.h"
 
 #include <worldgen/data/LatLon.h>
-#include <worldgen/sampling/SphericalProjection.h>
+#include <worldgen/sampling/SheetMapping.h>
 
 namespace world {
 
 	class PlanetLocator {
 	  public:
-		PlanetLocator(double planetRadiusMeters, worldgen::LatLon landingOrigin);
+		explicit PlanetLocator(worldgen::SheetMapping sheetMapping);
 
 		[[nodiscard]] worldgen::LatLon latLonAt(WorldPoint point) const;
 
 	  private:
-		worldgen::SphericalProjection projection;
+		worldgen::SheetMapping mapping;
 	};
 
 } // namespace world

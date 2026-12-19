@@ -41,7 +41,10 @@ namespace bench {
 				return {.error = "no asset definitions loaded from " + worldAssets.string()};
 			}
 			const std::vector<worldgen::LandingSite> sites = worldgen::findSuggestedLandingSites(
-				found.planet, assets::biomeProvisionsFromDefinitions(registry), worldgen::quickStartSiteQuery()
+				found.planet,
+				assets::biomeProvisionsFromDefinitions(registry),
+				worldgen::SheetMapping::landingLaid(found.planet->derived.planetRadiusMeters, 0.0, 0.0),
+				worldgen::quickStartSiteQuery()
 			);
 			if (sites.empty()) {
 				return {.error = "the planet has no Quick Start landing site"};
