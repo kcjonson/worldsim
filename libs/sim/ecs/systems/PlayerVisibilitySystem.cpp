@@ -50,7 +50,7 @@ namespace ecs {
 
 		MillimeterBox boxOf(world::WorldPoint low, glm::dvec2 size) {
 			const Vec2i64 lowMm = vision::millimetersBelow(low);
-			return {.low = lowMm, .high = vision::near(vision::millimetersAbove(low + size), lowMm)};
+			return {.low = lowMm, .high = vision::nearestCopy(vision::millimetersAbove(low + size), lowMm)};
 		}
 
 	} // namespace
@@ -325,7 +325,7 @@ namespace ecs {
 		if (!observer->second.feed.holdsPolygon(shape->polygonRevision)) {
 			return nullptr;
 		}
-		const Vec2i64		 build = vision::near(vision::millimetersOf(shape->center), standing);
+		const Vec2i64		 build = vision::nearestCopy(vision::millimetersOf(shape->center), standing);
 		const std::vector<Vec2i64> disc	 = geometry::sightPolygon(standing, drawnMm);
 		std::vector<Vec2i64> cut   = geometry::starClippedToConvex(*shape->polygon, build, disc);
 		if (!cut.empty()) {
@@ -371,14 +371,14 @@ namespace ecs {
 		millimeters.reserve(outline.size());
 		const Vec2i64 first = vision::millimetersOf(outline.front());
 		for (const world::WorldPoint point : outline) {
-			millimeters.push_back(vision::near(vision::millimetersOf(point), first));
+			millimeters.push_back(vision::nearestCopy(vision::millimetersOf(point), first));
 		}
 		return seen.covers(millimeters);
 	}
 
 	std::optional<world::WorldPoint> PlayerVisibilitySystem::lastSeenToward(world::WorldPoint from, world::WorldPoint to) const {
 		const Vec2i64				 fromMm = vision::millimetersOf(from);
-		const std::optional<Vec2i64> point	= seen.lastSeenToward(fromMm, vision::near(vision::millimetersOf(to), fromMm));
+		const std::optional<Vec2i64> point	= seen.lastSeenToward(fromMm, vision::nearestCopy(vision::millimetersOf(to), fromMm));
 		if (!point.has_value()) {
 			return std::nullopt;
 		}

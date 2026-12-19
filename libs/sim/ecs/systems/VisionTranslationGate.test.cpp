@@ -123,7 +123,7 @@ namespace ecs {
 			const auto					  point = [&](glm::vec2 meters) { return at(meters.x, meters.y); };
 			const world::WorldPoint		  origin = at(0.0, 0.0);
 			const Vec2i64				  originMm = vision::millimetersOf(origin);
-			const auto					  relative = [&](const Vec2i64& mm) { return vision::near(mm, originMm) - originMm; };
+			const auto					  relative = [&](const Vec2i64& mm) { return vision::nearestCopy(mm, originMm) - originMm; };
 			const glm::vec2				  playOrigin = playFrameMeters(origin);
 			const world::ChunkCoordinate  playChunk = world::worldToChunk({playOrigin.x, playOrigin.y});
 

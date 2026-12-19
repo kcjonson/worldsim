@@ -86,7 +86,7 @@ namespace world_sim {
 			}
 			const std::string		idBase	 = "vis_" + std::to_string(static_cast<unsigned long long>(entity));
 			const geometry::Vec2i64 standing = vision::millimetersOf(location.point);
-			const geometry::Vec2i64 build	 = vision::near(vision::millimetersOf(shape->center), standing);
+			const geometry::Vec2i64 build	 = vision::nearestCopy(vision::millimetersOf(shape->center), standing);
 			const std::int64_t		radiusMm = std::llround(static_cast<double>(shape->radius) * 1000.0);
 			if (radiusMm <= 0) {
 				continue;

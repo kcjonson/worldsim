@@ -30,6 +30,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <map>
@@ -130,17 +131,15 @@ namespace {
 TEST(VisibilityCoverMeshes, SplitAtTheSixteenBitLimit) {
 	constexpr std::size_t kTrianglesInOneMesh = worldview::kSeenMeshVertexLimit / 3;
 
-	const std::vector<worldview::SeenMesh> whole = worldview::seenMeshes(triangleStrip(kTrianglesInOneMesh));
+	const std::vector<cedar::TessellatedMesh> whole = worldview::seenMeshes(triangleStrip(kTrianglesInOneMesh), {0, 0});
 	ASSERT_EQ(whole.size(), 1U);
-	EXPECT_EQ(whole[0].mesh.vertices.size(), worldview::kSeenMeshVertexLimit);
+	EXPECT_EQ(whole[0].vertices.size(), worldview::kSeenMeshVertexLimit);
 
 	const std::vector<vision::SeenArea::Triangle> triangles = triangleStrip((2 * kTrianglesInOneMesh) + 5);
-	const std::vector<worldview::SeenMesh>		split = worldview::seenMeshes(triangles);
+	const std::vector<cedar::TessellatedMesh>	  split		= worldview::seenMeshes(triangles, {0, 0});
 	ASSERT_EQ(split.size(), 3U);
 	std::size_t triangleIndex = 0;
-	for (const worldview::SeenMesh& seen : split) {
-		EXPECT_EQ(seen.anchor, (Vec2i64{0, 0}));
-		const cedar::TessellatedMesh& mesh = seen.mesh;
+	for (const cedar::TessellatedMesh& mesh : split) {
 		ASSERT_LE(mesh.vertices.size(), worldview::kSeenMeshVertexLimit);
 		ASSERT_EQ(mesh.colors.size(), mesh.vertices.size());
 		ASSERT_EQ(mesh.indices.size() % 3, 0U);
@@ -154,31 +153,44 @@ TEST(VisibilityCoverMeshes, SplitAtTheSixteenBitLimit) {
 		triangleIndex += mesh.indices.size() / 3;
 	}
 	EXPECT_EQ(triangleIndex, triangles.size()) << "every triangle in exactly one mesh";
-	EXPECT_TRUE(worldview::seenMeshes({}).empty());
+	EXPECT_TRUE(worldview::seenMeshes({}, {0, 0}).empty());
 }
 
-TEST(VisibilityCoverMeshes, OneMeshSetPerCellInMetresFromItsCorner) {
-	constexpr std::int64_t cell = vision::kSeenBoxCellMm;
-	std::vector<vision::SeenArea::Triangle> triangles = triangleStrip(3, {-cell + 2000, 5000});
-	const std::vector<vision::SeenArea::Triangle> east = triangleStrip(2, {(3 * cell) + 7000, -cell + 1000});
-	triangles.insert(triangles.end(), east.begin(), east.end());
+// Two triangles sharing an edge across a cell border, and across the split into two meshes, give the shared corners
+// the same float in both: the record has no cracks to show unseen ground through. Far out, where a float metre is
+// coarse, as near the anchor.
+TEST(VisibilityCoverMeshes, SharedCornersRoundAlikeAcrossCellsAndMeshes) {
+	constexpr std::int64_t kCell = vision::kSeenBoxCellMm;
+	constexpr std::size_t  kTrianglesInOneMesh = worldview::kSeenMeshVertexLimit / 3;
+	for (const Vec2i64 anchor : {Vec2i64{0, 0}, Vec2i64{6003 * kCell, -1998 * kCell}}) {
+		// The shared edge runs from (cell - 0.333 m, 7.777 m) to (cell + 0.111 m, 9.999 m): odd millimetres either side
+		// of the cell border, which rounding about two different anchors would put a hair apart.
+		const Vec2i64 low = anchor + Vec2i64{kCell - 333, 7777};
+		const Vec2i64 high = anchor + Vec2i64{kCell + 111, 9999};
+		std::vector<vision::SeenArea::Triangle> triangles = triangleStrip(kTrianglesInOneMesh - 1, anchor + Vec2i64{-kCell, 0});
+		triangles.push_back({.corners = {{low, high, anchor + Vec2i64{kCell - 5000, 9000}}}});	// the last of the first mesh, its first corner west of the border
+		triangles.push_back({.corners = {{high, low, anchor + Vec2i64{kCell + 5000, 8000}}}});	// the first of the second, east of it
 
-	const std::vector<worldview::SeenMesh> meshes = worldview::seenMeshes(triangles);
-	ASSERT_EQ(meshes.size(), 2U);
-	EXPECT_EQ(meshes[0].anchor, (Vec2i64{-cell, 0}));
-	EXPECT_EQ(meshes[1].anchor, (Vec2i64{3 * cell, -cell}));
-	ASSERT_EQ(meshes[0].mesh.vertices.size(), 9U);
-	ASSERT_EQ(meshes[1].mesh.vertices.size(), 6U);
-	EXPECT_NEAR(meshes[0].mesh.vertices[0].x, 2.0F, 0.001F) << "metres from the cell's corner";
-	EXPECT_NEAR(meshes[0].mesh.vertices[0].y, 5.0F, 0.001F);
-	EXPECT_NEAR(meshes[1].mesh.vertices[0].x, 7.0F, 0.001F);
-	EXPECT_NEAR(meshes[1].mesh.vertices[0].y, 1.0F, 0.001F);
+		const std::vector<cedar::TessellatedMesh> meshes = worldview::seenMeshes(triangles, anchor);
+		ASSERT_EQ(meshes.size(), 2U);
+		const cedar::TessellatedMesh& west = meshes[0];
+		const cedar::TessellatedMesh& east = meshes[1];
+		const std::size_t			  lastWest = west.indices.size() - 3;
+		const glm::vec2				  westLow = west.vertices[west.indices[lastWest]];
+		const glm::vec2				  westHigh = west.vertices[west.indices[lastWest + 1]];
+		const glm::vec2				  eastHigh = east.vertices[east.indices[0]];
+		const glm::vec2				  eastLow = east.vertices[east.indices[1]];
+		EXPECT_EQ(std::bit_cast<std::uint64_t>(westLow), std::bit_cast<std::uint64_t>(eastLow)) << "anchor x " << anchor.x;
+		EXPECT_EQ(std::bit_cast<std::uint64_t>(westHigh), std::bit_cast<std::uint64_t>(eastHigh)) << "anchor x " << anchor.x;
+		EXPECT_NEAR(westLow.x, static_cast<float>(kCell - 333) / 1000.0F, 0.001F) << "metres from the one anchor";
+	}
 }
 
 TEST_F(VisibilityCoverTest, UploadsOnlyWhenTheEpochMoves) {
 	frame();
 	EXPECT_EQ(cover->uploads(), 1U);
-	EXPECT_EQ(cover->meshCount(), 4U) << "the landing, astride the four cells round the origin";
+	EXPECT_EQ(cover->meshCount(), 1U) << "the landing, in one mesh";
+	EXPECT_EQ(cover->meshAnchor(), (Vec2i64{0, 0})) << "about the camera's cell";
 	frame();
 	frame();
 	EXPECT_EQ(cover->uploads(), 1U) << "the record did not change";
@@ -435,6 +447,21 @@ TEST_F(VisibilityCoverTest, AnEasedRimInForestReDuesOnlyWhatItCrosses) {
 	}
 	EXPECT_GT(rimMoves, 60) << "the rim eases on most frames";
 	EXPECT_LE(farBuilds, 30);
+}
+
+// The record is uploaded again about the camera's cell once the camera has gone kSeenMeshReanchorMm from its anchor, and
+// not before.
+TEST_F(VisibilityCoverTest, ReanchorsTheRecordWhenTheCameraGoesFar) {
+	frame();
+	ASSERT_EQ(cover->uploads(), 1U);
+	const float reanchorMeters = static_cast<float>(worldview::kSeenMeshReanchorMm) / 1000.0F;
+	camera.setPosition({reanchorMeters - 10.0F, 0.0F});
+	frame();
+	EXPECT_EQ(cover->uploads(), 1U) << "still within reach of the anchor";
+	camera.setPosition({reanchorMeters + 10.0F, -3.0F});
+	frame();
+	EXPECT_EQ(cover->uploads(), 2U);
+	EXPECT_EQ(cover->meshAnchor(), (Vec2i64{worldview::kSeenMeshReanchorMm, -vision::kSeenBoxCellMm}));
 }
 
 // A colonist who leaves the view and comes back builds nothing for it: his pieces and meshes are kept

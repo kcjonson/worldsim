@@ -7,7 +7,7 @@
 // They are the sheet millimetres nav's mesh holds (nav::sheetMillimeters), the form the placed occluders already come
 // in. On the landing-laid sheet those are the play frame's millimetres, so nothing sight decides changes there. The seen
 // record is one mesh in them, never cut by chunk (world-coordinates.md decision 32), and takes the sheet's period at
-// step 17 with nav's mesh; reads already lift by it (near).
+// step 17 with nav's mesh; reads already lift by it (nearestCopy).
 
 #include "nav/NavCoords.h"
 
@@ -20,7 +20,6 @@
 
 #include <cmath>
 #include <cstdint>
-#include <vector>
 
 namespace vision {
 
@@ -64,25 +63,24 @@ namespace vision {
 				static_cast<std::int32_t>(geometry::floorDiv(millimeters.y, kChunkMillimeters))};
 	}
 
-	// The chunks the box of `radiusMeters` round `center` meets, numbered as chunkOf does, row by row from the south.
-	[[nodiscard]] inline std::vector<world::ChunkCoordinate> chunksNear(world::WorldPoint center, float radiusMeters) {
+	// Calls visit(ChunkCoordinate) for each chunk the box of `radiusMeters` round `center` meets, numbered as chunkOf
+	// does, row by row from the south and west to east in each.
+	template <typename Visit> void forEachChunkNear(world::WorldPoint center, float radiusMeters, Visit&& visit) {
 		const geometry::Vec2i64 middle = millimetersOf(center);
 		const auto				reach = static_cast<std::int64_t>(std::ceil(static_cast<double>(radiusMeters) * 1000.0));
 		const std::int64_t		west = geometry::floorDiv(middle.x - reach, kChunkMillimeters);
 		const std::int64_t		east = geometry::floorDiv(middle.x + reach, kChunkMillimeters);
 		const std::int64_t		south = geometry::floorDiv(middle.y - reach, kChunkMillimeters);
 		const std::int64_t		north = geometry::floorDiv(middle.y + reach, kChunkMillimeters);
-		std::vector<world::ChunkCoordinate> chunks;
 		for (std::int64_t row = south; row <= north; ++row) {
 			for (std::int64_t column = west; column <= east; ++column) {
-				chunks.push_back({static_cast<std::int32_t>(column), static_cast<std::int32_t>(row)});
+				visit(world::ChunkCoordinate{static_cast<std::int32_t>(column), static_cast<std::int32_t>(row)});
 			}
 		}
-		return chunks;
 	}
 
 	// `millimeters` as read from `reference`: the copy of it nearest the reference on a sheet that wraps.
-	[[nodiscard]] inline geometry::Vec2i64 near(const geometry::Vec2i64& millimeters, const geometry::Vec2i64& reference) {
+	[[nodiscard]] inline geometry::Vec2i64 nearestCopy(const geometry::Vec2i64& millimeters, const geometry::Vec2i64& reference) {
 		return geometry::lift(millimeters, reference, periodMillimeters());
 	}
 

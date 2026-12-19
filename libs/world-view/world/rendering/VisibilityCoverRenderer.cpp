@@ -26,7 +26,6 @@
 #include <array>
 #include <chrono>
 #include <cmath>
-#include <map>
 #include <numbers>
 #include <span>
 #include <utility>
@@ -126,31 +125,22 @@ namespace worldview {
 		return alpha >= kAlphaBitsNeeded && depth >= kDepthBitsNeeded;
 	}
 
-	std::vector<SeenMesh> seenMeshes(const std::vector<vision::SeenArea::Triangle>& triangles) {
-		constexpr std::size_t kTrianglesPerMesh = kSeenMeshVertexLimit / kTriangleVertices;
-		const std::int64_t	  periodMm			= vision::periodMillimeters();
-		// Each triangle by the cell its first corner lies in, the cells in order.
-		std::map<std::pair<std::int64_t, std::int64_t>, std::vector<std::size_t>> byCell;
-		for (std::size_t index = 0; index < triangles.size(); ++index) {
-			const geometry::Vec2i64 first = geometry::reduce(triangles[index].corners[0], periodMm);
-			byCell[{geometry::floorDiv(first.x, vision::kSeenBoxCellMm), geometry::floorDiv(first.y, vision::kSeenBoxCellMm)}].push_back(index);
-		}
-		std::vector<SeenMesh> meshes;
-		for (const auto& [cell, members] : byCell) {
-			const geometry::Vec2i64 anchor{cell.first * vision::kSeenBoxCellMm, cell.second * vision::kSeenBoxCellMm};
-			for (std::size_t first = 0; first < members.size(); first += kTrianglesPerMesh) {
-				const std::size_t count = std::min(kTrianglesPerMesh, members.size() - first);
-				SeenMesh&		  seen	= meshes.emplace_back(SeenMesh{.anchor = anchor, .mesh = {}});
-				seen.mesh.vertices.reserve(count * kTriangleVertices);
-				seen.mesh.indices.reserve(count * kTriangleVertices);
-				for (std::size_t member = first; member < first + count; ++member) {
-					for (const geometry::Vec2i64& corner : triangles[members[member]].corners) {
-						seen.mesh.indices.push_back(static_cast<std::uint16_t>(seen.mesh.vertices.size()));
-						seen.mesh.vertices.push_back(toWorldMeters(vision::near(corner, anchor) - anchor));
-					}
+	std::vector<cedar::TessellatedMesh> seenMeshes(const std::vector<vision::SeenArea::Triangle>& triangles, const geometry::Vec2i64& anchor) {
+		constexpr std::size_t				kTrianglesPerMesh = kSeenMeshVertexLimit / kTriangleVertices;
+		std::vector<cedar::TessellatedMesh> meshes;
+		for (std::size_t first = 0; first < triangles.size(); first += kTrianglesPerMesh) {
+			const std::size_t		count = std::min(kTrianglesPerMesh, triangles.size() - first);
+			cedar::TessellatedMesh& mesh  = meshes.emplace_back();
+			mesh.vertices.reserve(count * kTriangleVertices);
+			mesh.indices.reserve(count * kTriangleVertices);
+			for (std::size_t index = first; index < first + count; ++index) {
+				const geometry::Vec2i64 lead = vision::nearestCopy(triangles[index].corners[0], anchor);
+				for (const geometry::Vec2i64& corner : triangles[index].corners) {
+					mesh.indices.push_back(static_cast<std::uint16_t>(mesh.vertices.size()));
+					mesh.vertices.push_back(toWorldMeters(vision::nearestCopy(corner, lead) - anchor));
 				}
-				seen.mesh.colors.assign(seen.mesh.vertices.size(), cedar::Color::white());
 			}
+			mesh.colors.assign(mesh.vertices.size(), cedar::Color::white());
 		}
 		return meshes;
 	}
@@ -202,14 +192,15 @@ namespace worldview {
 		uploaded.clear();
 	}
 
-	void VisibilityCoverRenderer::upload(const vision::SeenArea& seen) {
+	void VisibilityCoverRenderer::upload(const vision::SeenArea& seen, const geometry::Vec2i64& anchor) {
 		triangles.clear();
 		seen.appendTriangles(triangles);
 		// The old meshes are released here; one a pending draw still names waits for the flush (docs/masks.md).
 		meshes.clear();
-		for (const SeenMesh& seen : seenMeshes(triangles)) {
-			meshes.push_back({.anchor = seen.anchor, .mesh = cedar::Primitives::uploadInstancedMesh(seen.mesh, 1)});
+		for (const cedar::TessellatedMesh& mesh : seenMeshes(triangles, anchor)) {
+			meshes.push_back(cedar::Primitives::uploadInstancedMesh(mesh, 1));
 		}
+		uploadedAnchor = anchor;
 		uploadedEpoch = seen.epoch();
 		++uploadCount;
 	}
@@ -265,7 +256,7 @@ namespace worldview {
 			ColonistState&			state	 = states[entity];
 			const geometry::Vec2i64 standing = vision::millimetersOf(location.point);
 			const glm::dvec2		eyeMm	 = toDouble(standing);
-			const double			walkedMm = state.placed ? glm::length(toDouble(standing - vision::near(state.lastStanding, standing))) : 0.0;
+			const double			walkedMm = state.placed ? glm::length(toDouble(standing - vision::nearestCopy(state.lastStanding, standing))) : 0.0;
 			state.placed					 = true;
 			state.lastStanding				 = standing;
 			state.bright.assign(drawn->outline.begin(), drawn->outline.end());
@@ -448,8 +439,16 @@ namespace worldview {
 			frameColonists.clear();
 			return;
 		}
-		if (uploadedEpoch != visibility->epoch()) {
-			upload(visibility->seenArea());
+		// The record is uploaded about the camera's cell when it changes, and again when the camera has gone
+		// kSeenMeshReanchorMm from where it was last uploaded about.
+		const geometry::Vec2i64 cameraMm = vision::millimetersOf(camera.center());
+		const geometry::Vec2i64 cameraCell{
+			geometry::floorDiv(cameraMm.x, vision::kSeenBoxCellMm) * vision::kSeenBoxCellMm,
+			geometry::floorDiv(cameraMm.y, vision::kSeenBoxCellMm) * vision::kSeenBoxCellMm
+		};
+		const geometry::Vec2i64 fromAnchor = vision::nearestCopy(cameraMm, uploadedAnchor) - uploadedAnchor;
+		if (uploadedEpoch != visibility->epoch() || std::abs(fromAnchor.x) > kSeenMeshReanchorMm || std::abs(fromAnchor.y) > kSeenMeshReanchorMm) {
+			upload(visibility->seenArea(), cameraCell);
 		}
 		const ecs::VisionSystem* vision = world.tryGetSystem<ecs::VisionSystem>();
 		const std::int64_t featherMm = vision != nullptr ? vision->sightTunables().sightFeatherMm : vision::SightTunables{}.sightFeatherMm;
@@ -459,7 +458,7 @@ namespace worldview {
 		const glm::dvec2		viewSize{static_cast<double>(viewportWidth) / pixelsPerMetre, static_cast<double>(viewportHeight) / pixelsPerMetre};
 		const world::WorldPoint viewLowPoint = camera.center() + viewSize * -0.5;
 		const geometry::Vec2i64 viewLow		 = vision::millimetersBelow(viewLowPoint);
-		const geometry::Vec2i64 viewHigh	 = vision::near(vision::millimetersAbove(viewLowPoint + viewSize), viewLow);
+		const geometry::Vec2i64 viewHigh	 = vision::nearestCopy(vision::millimetersAbove(viewLowPoint + viewSize), viewLow);
 		const ScreenMap			map{
 					.originMm		  = viewLow,
 					.originFractionMm = world::offsetExact(vision::pointOf(viewLow), viewLowPoint) * static_cast<double>(geometry::kMillimetersPerMeter),
@@ -602,8 +601,9 @@ namespace worldview {
 			unseenMask.push_back({.image = Primitives::MaskImage::svgMask(unseenFeather)});
 		}
 		unseenMask.push_back({.image = Primitives::MaskImage::rect(view), .composite = Primitives::MaskComposite::Subtract});
-		for (const UploadedSeenMesh& seen : meshes) {
-			unseenMask.push_back({.image = Primitives::MaskImage::mesh(seen.mesh, cameraAbout(seen.anchor))});
+		const Primitives::WorldCamera recordCamera = cameraAbout(uploadedAnchor);
+		for (const cedar::InstancedMeshHandle& mesh : meshes) {
+			unseenMask.push_back({.image = Primitives::MaskImage::mesh(mesh, recordCamera)});
 		}
 		for (const std::vector<geometry::Vec2i64>* shape : feather.pendingInView()) {
 			unseenMask.push_back({.image = Primitives::MaskImage::polygon(addOnScreen<geometry::Vec2i64>(screenPoints, *shape, map))});

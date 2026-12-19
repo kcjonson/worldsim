@@ -184,9 +184,9 @@ namespace ecs {
 			return false;
 		}
 		const geometry::Vec2i64 standingMm = vision::millimetersOf(standing);
-		const geometry::Vec2i64 pointMm	   = vision::near(vision::millimetersOf(point), standingMm);
+		const geometry::Vec2i64 pointMm	   = vision::nearestCopy(vision::millimetersOf(point), standingMm);
 		if (polygon != nullptr &&
-			geometry::pointInPolygon(vision::near(pointMm, vision::millimetersOf(center)), *polygon) == geometry::PointInPolygon::Outside) {
+			geometry::pointInPolygon(vision::nearestCopy(pointMm, vision::millimetersOf(center)), *polygon) == geometry::PointInPolygon::Outside) {
 			return false;
 		}
 		return forest == nullptr || geometry::insideForestHalfPlanes(standingMm, *forest, pointMm);
@@ -315,7 +315,7 @@ namespace ecs {
 			// ring) lies within his reach of where he stands, so where he takes the polygon path
 			// follows where he is, not where his last plain build fell. A stationary colonist hits none
 			// of these and keeps his build, and so does one walking over ground with nothing on it.
-			const geometry::Vec2i64 moved = vision::near(observerMm, entry.builtMm) - entry.builtMm;
+			const geometry::Vec2i64 moved = vision::nearestCopy(observerMm, entry.builtMm) - entry.builtMm;
 			bool due = !entry.built || geometry::dot(moved, moved) > geometry::Int128::product(kSightRebuildStepMm, kSightRebuildStepMm) ||
 					   entry.builtVersion != m_geometry.generation() || entry.tunablesVersion != tunablesVersion ||
 					   entry.radius != memory.sightRadius || passReachLeadMm > entry.reachLeadMm;
@@ -640,9 +640,6 @@ namespace ecs {
 	) {
 		auto& registry = assets::AssetRegistry::Get();
 
-		// The chunks the sight's disc reaches, south to north and west to east.
-		const std::vector<world::ChunkCoordinate> chunksInSight = vision::chunksNear(center, radiusMeters);
-
 		const float sightRadiusSq = radiusMeters * radiusMeters;
 		const auto	inRadius	  = [&](world::WorldPoint candidate) {
 			  const glm::vec2 offset = world::offset(center, candidate);
@@ -728,15 +725,15 @@ namespace ecs {
 
 		// Pass 1: placed entities from world generation (needs placement data wired).
 		if (m_placementExecutor != nullptr && m_processedChunks != nullptr) {
-			for (const world::ChunkCoordinate& coord : chunksInSight) {
+			vision::forEachChunkNear(center, radiusMeters, [&](world::ChunkCoordinate coord) {
 				// Only query processed chunks for placed entities
 				if (m_processedChunks->find(coord) == m_processedChunks->end()) {
-					continue;
+					return;
 				}
 
 				const auto* chunkIndex = m_placementExecutor->getChunkIndex(coord);
 				if (chunkIndex == nullptr) {
-					continue;
+					return;
 				}
 
 				// Remember each discovered entity
@@ -761,7 +758,7 @@ namespace ecs {
 						learn(observer, *knowledge, defNameId);
 					}
 				}
-			}
+			});
 		}
 
 		// Pass 2: ECS entities with Appearance (e.g., bio piles created by ActionSystem).
@@ -827,10 +824,10 @@ namespace ecs {
 		// Pass 3: shore points, sampled along each chunk's water rings when the
 		// chunk was generated (terrain polygons D11), in the chunk's own frame.
 		if (m_chunkManager != nullptr && m_shoreDefNameId != 0) {
-			for (const world::ChunkCoordinate& coord : chunksInSight) {
+			vision::forEachChunkNear(center, radiusMeters, [&](world::ChunkCoordinate coord) {
 				const auto* chunk = m_chunkManager->getChunk(coord);
 				if (chunk == nullptr || !chunk->isReady()) {
-					continue;
+					return;
 				}
 
 				const world::Frame chunkFrame(coord);
@@ -850,7 +847,7 @@ namespace ecs {
 						learn(observer, *knowledge, m_shoreDefNameId);
 					}
 				}
-			}
+			});
 		}
 	}
 
