@@ -1,6 +1,7 @@
 // The translation gate for the whole game (docs/technical/world-coordinates.md section 10, section 13 step 16): one
-// scenario on flat synthetic ground, with no generated placement, run by the landing and again just over 10,000 km
-// east on the landing-laid sheet, gives bit-identical observables measured from its own origin. Two colonists run
+// scenario on flat synthetic ground, with no generated placement, run by the landing, again just over 10,000 km
+// east on the landing-laid sheet, and astride the small wrapping sheet's seam meridian, gives
+// bit-identical observables measured from its own origin. Two colonists run
 // the shipped behaviors through every sim system at once. One stands by a station that wants berries, sees a berry
 // tree he does not know of past a boulder, remembers it, claims the harvest the station wants, walks round the
 // boulder, and harvests it. The other carries Wood to a door site in a built wall he knows, and builds it from a
@@ -433,16 +434,21 @@ namespace ecs {
 		EXPECT_TRUE(base.built) << "the door was never built";
 		EXPECT_GT(base.record.size(), 300U) << "nothing committed to the record";
 
-		{
-			SCOPED_TRACE("landing-laid sheet, just over 10,000 km east");
-			const Trace shifted = runScenario({world::Sheet::Main, 19532, 0});
+		const auto expectSame = [&](const char* where, world::ChunkCoordinate origin) {
+			SCOPED_TRACE(where);
+			const Trace shifted = runScenario(origin);
 			EXPECT_EQ(shifted.ticks.size(), base.ticks.size());
 			const auto firstDifference = std::ranges::mismatch(shifted.ticks, base.ticks);
 			EXPECT_EQ(firstDifference.in1, shifted.ticks.end())
 				<< "the tick trace first differs at entry " << (firstDifference.in1 - shifted.ticks.begin()) << " of " << base.ticks.size();
 			EXPECT_EQ(shifted.remembered, base.remembered);
 			EXPECT_EQ(shifted.record, base.record);
-		}
+		};
+		expectSame("landing-laid sheet, just over 10,000 km east", {world::Sheet::Main, 19532, 0});
+
+		// The scenario lies across its origin chunk's west edge, here astride the seam meridian.
+		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
+		expectSame("small wrapping sheet, astride the seam meridian", {world::Sheet::Main, 0, 1});
 	}
 
 } // namespace ecs

@@ -267,6 +267,7 @@ namespace ecs {
 		// The tree in the last column, just west of the seam, where the grid's sweeps ask
 		// for it by its wrapped column.
 		expectSame("small wrapping sheet, the tree west of the seam", {world::Sheet::Main, world::test::kSmallSheetColumns - 1, -2});
+		expectSame("small wrapping sheet, astride the half-width line", {world::Sheet::Main, world::test::kSmallSheetColumns / 2, 1});
 	}
 
 } // namespace ecs
