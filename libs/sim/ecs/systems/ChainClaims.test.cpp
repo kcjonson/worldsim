@@ -2891,7 +2891,7 @@ namespace ecs::test {
 				startHandedLeg(
 					colonist,
 					{.work = "cut_for_goal",
-					 .source = plantSource({50.0F, 50.0F}, {.column = 1, .present = true}, woodId),
+					 .source = plantSource({50.0F, 50.0F}, {.column = 1}, woodId),
 					 .destination = gathered.blueprint,
 					 .destinationAt = {0.0F, 30.0F},
 					 .root = gathered.umbrella,
@@ -3529,7 +3529,7 @@ namespace ecs::test {
 			startHandedLeg(
 				colonist,
 				{.work = "cut_for_goal",
-				 .source = plantSource({50.0F, 50.0F}, {.column = 1, .present = true}, fibreId),
+				 .source = plantSource({50.0F, 50.0F}, {.column = 1}, fibreId),
 				 .destination = site.blueprint,
 				 .destinationAt = {0.0F, 12.0F},
 				 .root = site.umbrella,

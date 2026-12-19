@@ -15,7 +15,7 @@ namespace ecs::test {
 		constexpr uint64_t kTreeColumn = 0x7EE;
 
 		PlaceKey placeAt(uint64_t column) {
-			return {.column = static_cast<int64_t>(column), .present = true};
+			return {.column = static_cast<int64_t>(column)};
 		}
 
 		const PlaceKey	   kPile = placeAt(kPileColumn);

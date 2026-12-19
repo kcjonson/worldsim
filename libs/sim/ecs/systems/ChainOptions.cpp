@@ -1717,7 +1717,7 @@ namespace ecs {
 			held.targetDefNameId = offered.heldAhead->defNameId;
 			held.targetPosition = offered.heldAhead->position;
 			held.targetReachable = false;
-			held.sourceKey = {};
+			held.sourceKey.reset();
 			const bool trip = resolved.ranksByTrip && offered.destination.resolved();
 			held.distanceToTarget = metersApart(decision.position, offered.heldAhead->position) +
 									(trip ? metersApart(offered.heldAhead->position, offered.destination.position) : 0.0F);
@@ -2230,7 +2230,7 @@ namespace ecs {
 		option.targetReachable = true;
 		option.targetDefNameId = first.defNameId;
 		const PlaceKey* firstPlace = placeKeyOf(first.identity);
-		option.sourceKey = firstPlace != nullptr ? *firstPlace : PlaceKey{};
+		option.sourceKey = firstPlace != nullptr ? std::optional(*firstPlace) : std::nullopt;
 		option.targetIsPlace = first.kind() == ChainTarget::Kind::Place;
 		option.distanceToTarget = metersApart(decision.position, offer.workedAt.value_or(structurePlace.value_or(first.position)));
 		// Work whose source query ranks its sources by the whole trip, to the source and on to the goal's destination, and

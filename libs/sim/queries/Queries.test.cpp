@@ -355,22 +355,22 @@ namespace queries::test {
 			<query id="food_container"><from container="edible"/><weigh fact="distance" by="-1"/></query>)");
 		const std::vector<KnownStorageContainer> containers = {
 			{.storageContainer = 50,
-			 .key = {.column = 500, .present = true},
+			 .key = {.column = 500},
 			 .position = ecs::playFramePoint(glm::vec2{5.0F, 0.0F}),
 			 .item = berry,
 			 .quantity = 3},
 			{.storageContainer = 50,
-			 .key = {.column = 500, .present = true},
+			 .key = {.column = 500},
 			 .position = ecs::playFramePoint(glm::vec2{5.0F, 0.0F}),
 			 .item = stew,
 			 .quantity = 2},
 			{.storageContainer = 51,
-			 .key = {.column = 510, .present = true},
+			 .key = {.column = 510},
 			 .position = ecs::playFramePoint(glm::vec2{2.0F, 0.0F}),
 			 .item = stew,
 			 .quantity = 1},
 			{.storageContainer = 52,
-			 .key = {.column = 520, .present = true},
+			 .key = {.column = 520},
 			 .position = ecs::playFramePoint(glm::vec2{1.0F, 0.0F}),
 			 .item = berry,
 			 .quantity = 4,
@@ -1018,12 +1018,12 @@ namespace queries::test {
 		load(R"(<query id="food_container"><from container="edible"/><prefer fact="held"/><weigh fact="distance" by="-1"/></query>)");
 		const std::vector<KnownStorageContainer> containers = {
 			{.storageContainer = 60,
-			 .key = {.column = 600, .present = true},
+			 .key = {.column = 600},
 			 .position = ecs::playFramePoint(glm::vec2{3.0F, 0.0F}),
 			 .item = berry,
 			 .quantity = 2},
 			{.storageContainer = 61,
-			 .key = {.column = 610, .present = true},
+			 .key = {.column = 610},
 			 .position = ecs::playFramePoint(glm::vec2{5.0F, 0.0F}),
 			 .item = meat,
 			 .quantity = 2},
@@ -1101,7 +1101,7 @@ namespace queries::test {
 		// A storage container's one stew is another eater's, so the claims are read and stamped.
 		const std::vector<KnownStorageContainer> containers = {
 			{.storageContainer = 55,
-			 .key = {.column = 550, .present = true},
+			 .key = {.column = 550},
 			 .position = ecs::playFramePoint(glm::vec2{20.0F, 0.0F}),
 			 .item = stew,
 			 .quantity = 1}
@@ -1128,8 +1128,7 @@ namespace queries::test {
 		remember({50.0F, 50.0F}, kWater, assets::CapabilityType::Drinkable);
 		EXPECT_TRUE(walksAgain()) << "the memory moved";
 		ASSERT_TRUE(waits());
-		const uint64_t added =
-			holdClaim(ecs::Claim::use(ecs::PlaceKey{.column = 99, .present = true}), Holding::Work, "opportunistic_work");
+		const uint64_t added = holdClaim(ecs::Claim::use(ecs::PlaceKey{.column = 99}), Holding::Work, "opportunistic_work");
 		EXPECT_TRUE(walksAgain()) << "a claim was added";
 		ASSERT_TRUE(waits());
 		claims.retire(added);
@@ -1138,9 +1137,7 @@ namespace queries::test {
 		world.storageContainersStamp = 1;
 		EXPECT_TRUE(walksAgain()) << "a storage container's contents changed";
 		ASSERT_TRUE(waits());
-		reach.recordVerdict(
-			ecs::PlaceKey{.column = 12345, .present = true}, {.connectivityEpoch = 0, .beliefVersion = memory.beliefVersion}, 0
-		);
+		reach.recordVerdict(ecs::PlaceKey{.column = 12345}, {.connectivityEpoch = 0, .beliefVersion = memory.beliefVersion}, 0);
 		EXPECT_TRUE(walksAgain()) << "a verdict was found";
 		ASSERT_TRUE(waits());
 		world.now = 100.0;
@@ -1194,7 +1191,7 @@ namespace queries::test {
 		remember({3.0F, 0.0F}, bush, assets::CapabilityType::Harvestable);
 		regrowUntil(100.0);
 		EXPECT_EQ(run("food").outcome, QueryOutcome::AllPassedOver);
-		holdClaim(ecs::Claim::use(ecs::PlaceKey{.column = 99, .present = true}), Holding::Work, "opportunistic_work");
+		holdClaim(ecs::Claim::use(ecs::PlaceKey{.column = 99}), Holding::Work, "opportunistic_work");
 		EXPECT_TRUE(run("food").fromWait) << "no claim took a bush, so the claims were not stamped";
 
 		const ecs::EntityID seen = humanSeenAt({2.0F, 0.0F}, 100.0);
@@ -1412,7 +1409,7 @@ namespace queries::test {
 		holdClaim(ecs::Claim::use(1), Holding::Work, "opportunistic_work");
 		const std::vector<KnownStorageContainer> containers = {
 			{.storageContainer = 50,
-			 .key = {.column = 500, .present = true},
+			 .key = {.column = 500},
 			 .position = ecs::playFramePoint(glm::vec2{3.0F, 3.0F}),
 			 .item = berry,
 			 .quantity = 2}
@@ -1442,7 +1439,7 @@ namespace queries::test {
 		const auto gatedAndKept = [&] {
 			QueryRequest asked = food;
 			asked.gate = DefinitionGate::of(noStew);
-			asked.keepKey = ecs::PlaceKey{.column = 501, .present = true};
+			asked.keepKey = ecs::PlaceKey{.column = 501};
 			return run(asked);
 		};
 
@@ -2503,7 +2500,7 @@ namespace queries::test {
 		EXPECT_EQ(pickOf(run("stocked")).item, berry);
 		const std::vector<KnownStorageContainer> containers = {
 			{.storageContainer = 50,
-			 .key = {.column = 500, .present = true},
+			 .key = {.column = 500},
 			 .position = ecs::playFramePoint(glm::vec2{9.0F, 0.0F}),
 			 .item = berry,
 			 .quantity = 5}
@@ -2521,7 +2518,7 @@ namespace queries::test {
 			<query id="stocked"><from pile="edible"/><weigh fact="distance" by="-1"/><weigh fact="colony_stock" by="-1"/></query>)");
 		const std::vector<KnownStorageContainer> containers = {
 			{.storageContainer = 50,
-			 .key = {.column = 500, .present = true},
+			 .key = {.column = 500},
 			 .position = ecs::playFramePoint(glm::vec2{9.0F, 0.0F}),
 			 .item = berry,
 			 .quantity = 5,
@@ -2545,13 +2542,13 @@ namespace queries::test {
 		);
 		const std::vector<KnownStorageContainer> containers = {
 			{.storageContainer = 50,
-			 .key = {.column = 500, .present = true},
+			 .key = {.column = 500},
 			 .position = ecs::playFramePoint(glm::vec2{2.0F, 0.0F}),
 			 .item = berry,
 			 .quantity = 4,
 			 .priority = 2},
 			{.storageContainer = 51,
-			 .key = {.column = 510, .present = true},
+			 .key = {.column = 510},
 			 .position = ecs::playFramePoint(glm::vec2{6.0F, 0.0F}),
 			 .item = berry,
 			 .quantity = 4,

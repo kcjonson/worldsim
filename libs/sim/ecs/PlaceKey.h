@@ -20,9 +20,6 @@ namespace ecs {
 		std::int64_t  row = 0;
 		std::uint32_t defNameId = 0;
 		world::Sheet  sheet = world::Sheet::Main;
-		bool		  present = false; // a default key names nothing
-
-		[[nodiscard]] bool empty() const { return !present; }
 
 		bool				 operator==(const PlaceKey&) const = default;
 		std::strong_ordering operator<=>(const PlaceKey&) const = default;
@@ -32,7 +29,7 @@ namespace ecs {
 
 	[[nodiscard]] inline PlaceKey placeKey(world::WorldPoint point, std::uint32_t defNameId) {
 		const world::WorldCell cell = world::WorldGrid::active().cell(point, kPlaceKeyCellSize);
-		return {.column = cell.column, .row = cell.row, .defNameId = defNameId, .sheet = cell.sheet, .present = true};
+		return {.column = cell.column, .row = cell.row, .defNameId = defNameId, .sheet = cell.sheet};
 	}
 
 } // namespace ecs
@@ -47,9 +44,7 @@ struct std::hash<ecs::PlaceKey> {
 		};
 		std::uint64_t hash = mix(static_cast<std::uint64_t>(key.column) + 0x9e3779b97f4a7c15ULL);
 		hash = mix(hash ^ static_cast<std::uint64_t>(key.row));
-		hash =
-			mix(hash ^ ((static_cast<std::uint64_t>(key.defNameId) << 8) | (static_cast<std::uint64_t>(key.sheet) << 1) |
-						static_cast<std::uint64_t>(key.present)));
+		hash = mix(hash ^ ((static_cast<std::uint64_t>(key.defNameId) << 8) | static_cast<std::uint64_t>(key.sheet)));
 		return static_cast<std::size_t>(hash);
 	}
 };

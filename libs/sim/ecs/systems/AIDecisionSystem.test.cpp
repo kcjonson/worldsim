@@ -1810,11 +1810,9 @@ namespace ecs::test {
 		ChainTarget forgotten = cotTarget;
 		forgotten.identity = placeKey(ecs::playFramePoint(glm::vec2{9.0F, 9.0F}), cotTarget.defNameId);
 		forgotten.position = ecs::playFramePoint(glm::vec2{9.0F, 9.0F});
-		// A thing's kind is its key, so a thing with none is no thing: an unresolved target, or one keyed nowhere he remembers.
+		// A thing's kind is its key, so a thing with none is no thing: an unresolved target.
 		ChainTarget keyless = cotTarget;
 		keyless.identity = std::monostate{};
-		ChainTarget emptyKey = cotTarget;
-		emptyKey.identity = PlaceKey{};
 		ChainTarget place;
 		place.identity = PointPlace{};
 		place.position = ecs::playFramePoint(glm::vec2{2.0F, 2.0F});
@@ -1828,7 +1826,6 @@ namespace ecs::test {
 		EXPECT_EQ(decisions.issueOrder(colonist, lieDown, forgotten), Refusal::WrongTarget) << "a key he does not remember";
 		EXPECT_EQ(decisions.issueOrder(colonist, lieDown, keyless), Refusal::WrongTarget) << "a thing with no key";
 		EXPECT_EQ(decisions.issueOrder(colonist, dawdleHere, keyless), Refusal::WrongTarget) << "a thing with no key, on the ground";
-		EXPECT_EQ(decisions.issueOrder(colonist, lieDown, emptyKey), Refusal::WrongTarget) << "an empty key";
 		EXPECT_EQ(decisions.issueOrder(colonist, lieDown, place), Refusal::WrongTarget) << "a place for an order on a capability";
 		EXPECT_EQ(decisions.issueOrder(colonist, dawdleHere, cotTarget), Refusal::WrongTarget) << "a thing for an order on the ground";
 		const auto* held = world->getComponent<PlayerOrder>(colonist);
@@ -2708,8 +2705,8 @@ namespace ecs::test {
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
 		ASSERT_TRUE(running(colonist, "cut_and_carry_in")) << "colonist commits to the stocking harvest";
-		const PlaceKey committedTarget = std::get<PlaceKey>(task->chain.source.identity);
-		ASSERT_FALSE(committedTarget.empty()) << "a concrete harvest target was selected";
+		ASSERT_NE(task->chain.source.thing(), nullptr) << "a concrete harvest target was selected";
+		const PlaceKey committedTarget = *task->chain.source.thing();
 
 		// Second re-eval with the equidistant sibling still present: the in-progress target holds.
 		// Its +50 hysteresis margin is unbeatable by an equal-distance, equal-skill challenger.

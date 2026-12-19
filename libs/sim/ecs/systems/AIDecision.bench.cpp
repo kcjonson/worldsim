@@ -175,9 +175,7 @@ namespace {
 				task.chain.entryKind		 = ecs::ChainEntryKind::Work;
 				if (c % 2 == 0) {
 					task.priorityTier = committedWork;
-					(void)task.claims.push(
-						ecs::Claim::use(ecs::PlaceKey{.column = static_cast<std::int64_t>(kTreeBase) + c, .present = true})
-					);
+					(void)task.claims.push(ecs::Claim::use(ecs::PlaceKey{.column = static_cast<std::int64_t>(kTreeBase) + c}));
 					(void)task.claims.push(ecs::Claim::inbound(dest, kWood, 3));
 					(void)task.claims.push(ecs::Claim::inFlight(goal, kWood, 3));
 				} else {

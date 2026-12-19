@@ -79,7 +79,7 @@ namespace ecs {
 		}
 
 		/// The claim `target` takes as a use, or as `quantity` units of its item from a pile or storage container, in its own key
-		/// space; none for a target with nothing to claim (ChainTarget::claimedTarget).
+		/// space; none for a target with nothing to claim (ChainTarget::claimedTarget) or one a query named a goal claim on.
 		[[nodiscard]] std::optional<Claim> claimOn(const ChainTarget& target, bool sourceQuantity, uint32_t quantity) {
 			const std::optional<ClaimTarget> on = target.claimedTarget();
 			if (!on.has_value()) {
@@ -88,7 +88,10 @@ namespace ecs {
 			if (const PlaceKey* place = on->place()) {
 				return sourceQuantity ? Claim::sourceQuantity(*place, target.item, quantity) : Claim::use(*place);
 			}
-			return sourceQuantity ? Claim::sourceQuantity(on->entityId(), target.item, quantity) : Claim::use(on->entityId());
+			if (const EntityID* entity = std::get_if<EntityID>(&*on)) {
+				return sourceQuantity ? Claim::sourceQuantity(*entity, target.item, quantity) : Claim::use(*entity);
+			}
+			return std::nullopt;
 		}
 
 		[[nodiscard]] bool performsWork(const ActionValues& values) {
