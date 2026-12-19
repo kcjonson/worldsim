@@ -46,7 +46,7 @@ y                 = R * s * atanh(sin(latitude))
 local scale       = s / cos(latitude)
 ```
 
-`worldgen` owns the mapping (it replaces the landing-centred projection) and hands the samplers latitude and longitude as before, longitude taken into the -180 to 180 range they use. It uses the deterministic maths the planet pipeline already uses (`exp`, `asin`, `sin`, `cos`), plus a natural logarithm for the inverse.
+`worldgen` owns the mapping (it replaces the landing-centred projection) and hands the samplers latitude and longitude as before, longitude taken into the -180 to 180 range they use. It uses the deterministic maths the planet pipeline already uses (`exp`, `atan2`, `sin`, `cos`) and one function of its own. Latitude is taken as `atan2(sinh(u), 1)` with `u = y / (R * s)` and `sinh` built from one `exp`, which is `asin(tanh(u))` held closer near the poles; the inverse's `atanh(sin(latitude))` is half the natural logarithm of `(1 + sin) / (1 - sin)`, and that logarithm is `worldgen::naturalLog`, a series written from exact operations only (`frexp` for the exponent, then 21 odd terms of `2 * atanh(z)`), so it is the same on every platform. The local scale is `s * cosh(u)`, from the same `exp`.
 
 At one Earth radius: `N` = 55,296 chunks (28,311.552 km around), life size at 44.99 degrees, `M` = 11,590 rows each way (5,934 km from the equator to the join line at 60.00 degrees). Planet radii from 0.1 to 10 Earth radii give `N` from 5,632 to 552,960. `WorldGrid` refuses a radius outside that range itself: the widest sheet uses all but a sliver of a point's bits (section 3).
 

@@ -90,8 +90,9 @@ struct LandingSite {
     LatLon            origin;         // the 2D world origin
     TileId            tile{kInvalidTile}; // tile containing origin: what the pane describes
     FreshWaterFeature feature{FreshWaterFeature::None};
-    SpawnSite         spawn;          // the drop, meters from origin
+    SpawnSite         spawn;          // the drop, sheet metres from origin
     TileAssessment    assessment;
+    bool              refused{};      // within kJoinLineMarginRows of a join line (section 3)
 
     [[nodiscard]] bool recommended() const { return feature != FreshWaterFeature::None && assessment.meetsBar(); }
 };
@@ -100,11 +101,11 @@ struct LandingSite {
 `SpawnSite` (`SpawnSite.h`) carries `SpawnWater water` (`None`, `River`, `Lake`, `Ocean`), `float waterDistanceMeters`, and `bool clear`. A landing has a feature only when its drop is clear and its water is a river or a lake (section 3), so every recommended landing has a clear drop.
 
 ```cpp
-SpawnSite findWatersideSpawn(const std::shared_ptr<const GeneratedWorld>& world, double landingLatDeg,
-                             double landingLonDeg, double searchRadiusMeters = 200.0);
+SpawnSite findWatersideSpawn(const std::shared_ptr<const GeneratedWorld>& world, const SheetMapping& sheet,
+                             WorldPos2d origin, double searchRadiusMeters = kSpawnSearchRadiusMeters);
 ```
 
-The drop is found on a 3 m grid over the square of half-side `searchRadiusMeters` round the origin. A point qualifies when it is dry (not lake or ocean, not inside a river channel) and its distance to the edge of the nearest water, of any kind, is `kLandingWaterDistanceMeters` within `kLandingWaterDistanceToleranceMeters`. The nearest water's kind is the point's kind. A river point comes before a lake point before an ocean point, and within a kind the point nearest the origin wins, ties to the first in scan order (rows of increasing y, each row by increasing x); that drop is `clear`. When no dry point qualifies, the land is too narrow: the drop is the dry point farthest from water among those within the distance plus the tolerance of it, in the same order, ties to the nearer to the origin, and `clear` is false. When no dry point is that near any water, the drop is the origin, `water` is `None`, and `clear` is false.
+The search runs on `sheet` in its own metres, round `origin`, a point of that sheet, and the drop is an offset from it in sheet metres. On the landing-laid sheet the origin is the sheet's zero; on the main sheet it is the anchor's `toSheet`, and the channels are gathered on the near side of the seam to it. The drop is found on a 3 m grid over the square of half-side `searchRadiusMeters` round the origin. A point qualifies when it is dry (not lake or ocean, not inside a river channel) and its distance to the edge of the nearest water, of any kind, is `kLandingWaterDistanceMeters` within `kLandingWaterDistanceToleranceMeters`. The nearest water's kind is the point's kind. A river point comes before a lake point before an ocean point, and within a kind the point nearest the origin wins, ties to the first in scan order (rows of increasing y, each row by increasing x); that drop is `clear`. When no dry point qualifies, the land is too narrow: the drop is the dry point farthest from water among those within the distance plus the tolerance of it, in the same order, ties to the nearer to the origin, and `clear` is false. When no dry point is that near any water, the drop is the origin, `water` is `None`, and `clear` is false.
 
 - **River distance** is exact: the distance to a channel segment's centreline less its half-width there, the least over the segments `RiverNetwork2D::gatherSegments` returns for the square widened by the distance plus the tolerance.
 - **Lake and ocean distance**: `PlanetSampler` classifies every grid sample once (land, lake, or ocean) over the square widened by the distance, the tolerance, and one step, and an exact Euclidean distance transform (Felzenszwalb and Huttenlocher, rows then columns) gives every sample its distance to the nearest lake sample and to the nearest ocean sample. The shore lies between that water sample and the dry one before it, so its edge is taken half a step short of the sample.
@@ -115,7 +116,8 @@ Because the samples and segments reach past the search square, a point at the sq
 
 ```cpp
 [[nodiscard]] LandingSite resolveLandingSite(const std::shared_ptr<const GeneratedWorld>& world,
-                                             const BiomeProvisionTable& provisions, LatLon pick);
+                                             const BiomeProvisionTable& provisions, const SheetMapping& sheet,
+                                             LatLon pick);
 [[nodiscard]] bool isWaterTile(const GeneratedWorld& world, TileId tile);
 ```
 
@@ -125,7 +127,9 @@ A planet tile is about 3.5 km across at n=2048, and the area a pick names is the
 2. `T` borders lake tiles: a lake anchor toward each lake neighbour, nearest neighbour centre to the pick first.
 3. `T`'s land river neighbours: each one's centre, nearest to the pick first.
 
-Ties break to the lowest `TileId`. For each anchor, `findWatersideSpawn(world, anchor)` runs with the anchor as origin; the anchor is accepted when `spawn.clear` holds and `spawn.water` is `River` or `Lake`, and the site is `{anchor, fromLatLon(anchor), feature, spawn, assessLandingTile(..., River or Lake)}`. A search that finds fresh water but only the narrow-land drop does not accept its anchor, and the next anchor is tried. When no anchor passes, the landing stays at the pick: origin is the pick, the spawn search runs there and its drop is taken as it comes (clear or not), `feature` is `None`, and the water class is `Coastal` when `T` has an ocean neighbour (a water tile that is not a lake), otherwise `RainFed`. Such a landing is never recommended. The anchors and the spawn search read Elevation, Biome, and Flags; on a world missing any of them no anchor is tried and the drop is the pick itself, with water `None`.
+Ties break to the lowest `TileId`. For each anchor, `findWatersideSpawn` runs with the anchor as origin, on `sheet` (a landing-laid sheet is laid again from each anchor, since that sheet is laid from wherever the crew lands); the anchor is accepted when `spawn.clear` holds and `spawn.water` is `River` or `Lake`, and the site is `{anchor, fromLatLon(anchor), feature, spawn, assessLandingTile(..., River or Lake)}`. A search that finds fresh water but only the narrow-land drop does not accept its anchor, and the next anchor is tried. When no anchor passes, the landing stays at the pick: origin is the pick, the spawn search runs there and its drop is taken as it comes (clear or not), `feature` is `None`, and the water class is `Coastal` when `T` has an ocean neighbour (a water tile that is not a lake), otherwise `RainFed`. Such a landing is never recommended. The anchors and the spawn search read Elevation, Biome, and Flags; on a world missing any of them no anchor is tried and the drop is the pick itself, with water `None`.
+
+**The join lines.** On the main sheet a pick in the last `kJoinLineMarginRows` rows before either join line, or past it, is refused: the landing is the pick with `refused` set, no feature and no drop, and is never recommended. An anchor there is passed over as if its search had failed. The margin is two rows (1,024 m): the drop is at most `kSpawnSearchRadiusMeters` (200 m, its samples 236 m) north or south of the anchor, and the camera starts on the drop holding its own chunk's ring (`GameLoadingScene`'s load radius of one chunk), so the drop's row must not be the last; a colonist's hold, 256 m round it (`ChunkManager::kMinAnchorKeepRangeMeters`), lies inside that. The rows are `WorldGrid::planet`'s (world-coordinates.md 2.1). The landing-laid sheet has no join line and refuses nothing.
 
 Water tiles are `isWaterTile`: a lake or ocean flag, or an elevation below sea level, so a tile below sea level with no flag is ocean. A water pick resolves the same way with no anchors; the world creator rejects water picks with the same test before resolving, and the finder skips water tiles with it.
 
@@ -154,6 +158,7 @@ struct SuggestedSiteQuery {
 
 [[nodiscard]] std::vector<LandingSite> findSuggestedLandingSites(const std::shared_ptr<const GeneratedWorld>& world,
                                                                  const BiomeProvisionTable& provisions,
+                                                                 const SheetMapping& sheet,
                                                                  const SuggestedSiteQuery& query);
 ```
 
