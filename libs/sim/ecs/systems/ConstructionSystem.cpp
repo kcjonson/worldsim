@@ -50,14 +50,13 @@ namespace ecs {
 			return {lowest + glm::vec2{-reach, -reach}, world::offset(lowest, site.frame.point(site.highest)) + glm::vec2{2.0F * reach, 2.0F * reach}};
 		}
 
-		// The held chunks under a site's box widened by `reach` on every side, edges included, row by row: the numbering
-		// placement processes chunks under until step 17.
+		// The chunks under a site's box widened by `reach` on every side, edges included, row by row.
 		std::vector<world::ChunkCoordinate> chunksUnder(const FootprintBounds& site, float reach) {
 			const glm::dvec2 widening(static_cast<double>(reach));
 			const glm::dvec2 size = glm::dvec2(site.highest.x - site.lowest.x, site.highest.y - site.lowest.y) /
 										static_cast<double>(geometry::kMillimetersPerMeter) +
 									2.0 * widening;
-			return world::heldChunksCovering(site.frame.point(site.lowest) + (-widening), size);
+			return world::WorldGrid::active().chunksCovering(site.frame.point(site.lowest) + (-widening), size);
 		}
 	} // namespace
 

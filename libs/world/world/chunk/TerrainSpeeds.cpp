@@ -3,7 +3,6 @@
 #include "world/chunk/ChunkManager.h"
 #include "world/chunk/RenderTiles.h"
 #include "world/coordinates/Frame.h"
-#include "world/coordinates/WorldGrid.h"
 
 namespace world {
 
@@ -22,7 +21,7 @@ namespace world {
 		: chunks(chunks), landModifiers(landModifiers), wadingModifier(wadingModifier) {}
 
 	float TerrainSpeeds::speedModifierAt(WorldPoint point) const {
-		const Chunk* chunk = chunks.getChunk(heldChunkOf(point));
+		const Chunk* chunk = chunks.getChunk(point.chunk());
 		if (chunk == nullptr || !chunk->isReady()) {
 			return 1.0F;
 		}

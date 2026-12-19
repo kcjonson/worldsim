@@ -89,9 +89,8 @@ namespace ecs {
 		Trace runScenario(world::ChunkCoordinate originChunk) {
 			const world::test::TestPoints at{world::test::origin(originChunk)};
 			const auto					  point = [&](glm::vec2 meters) { return at(meters.x, meters.y); };
-			const world::ChunkCoordinate  originHeld = world::heldChunkOf(at(0.0, 0.0));
 
-			// The tree, placed in its held chunk, and the nav mesh round it, in a world of nav's own.
+			// The tree, placed in its chunk, and the nav mesh round it, in a world of nav's own.
 			assets::AssetRegistry&	   registry = assets::AssetRegistry::Get();
 			assets::PlacementExecutor executor(registry);
 			{
@@ -101,11 +100,11 @@ namespace ecs {
 				tree.point = point(kTree);
 				index.insert(tree);
 				assets::AsyncChunkPlacementResult result;
-				result.coord = world::heldChunkOf(point(kTree));
+				result.coord = point(kTree).chunk();
 				result.spatialIndex = std::move(index);
 				executor.storeChunkResult(std::move(result));
 			}
-			placeNothingElsewhere(executor, nullptr, {world::Sheet::Main, originHeld.column() - 2, originHeld.row() - 2}, {world::Sheet::Main, originHeld.column() + 2, originHeld.row() + 2});
+			placeNothingElsewhere(executor, nullptr, {world::Sheet::Main, originChunk.column() - 2, originChunk.row() - 2}, {world::Sheet::Main, originChunk.column() + 2, originChunk.row() + 2});
 			world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(7, world::SyntheticMap{}));
 			chunks.setLoadRadius(1);
 			chunks.setUnloadRadius(2);

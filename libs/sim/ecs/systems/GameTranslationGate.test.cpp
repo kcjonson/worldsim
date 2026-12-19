@@ -152,17 +152,16 @@ namespace ecs {
 			const auto					  point = [&](glm::vec2 meters) { return at(meters.x, meters.y); };
 			const world::WorldPoint		  origin = at(0.0, 0.0);
 			const Vec2i64				  originMm = vision::millimetersOf(origin);
-			const world::ChunkCoordinate  originHeld = world::heldChunkOf(origin);
 			assets::AssetRegistry&		  registry = assets::AssetRegistry::Get();
 
-			// The boulder and the tree, filed in their held chunks; every other chunk round the scenario placed empty.
+			// The boulder and the tree, filed in their chunks; every other chunk round the scenario placed empty.
 			assets::PlacementExecutor				   executor(registry);
 			std::unordered_set<world::ChunkCoordinate> processed;
 			{
 				std::vector<assets::AsyncChunkPlacementResult> results;
 				for (const auto& [defName, where] : {std::pair{kBoulderDefName, kBoulder}, std::pair{kTreeDefName, kTree}}) {
 					const world::WorldPoint		 placed = point(where);
-					const world::ChunkCoordinate coord = world::heldChunkOf(placed);
+					const world::ChunkCoordinate coord = placed.chunk();
 					auto found = std::ranges::find_if(results, [&](const assets::AsyncChunkPlacementResult& result) { return result.coord == coord; });
 					if (found == results.end()) {
 						results.emplace_back();
@@ -177,8 +176,8 @@ namespace ecs {
 				}
 			}
 			placeNothingElsewhere(
-				executor, &processed, {world::Sheet::Main, originHeld.column() - 3, originHeld.row() - 3},
-				{world::Sheet::Main, originHeld.column() + 3, originHeld.row() + 3}
+				executor, &processed, {world::Sheet::Main, originChunk.column() - 3, originChunk.row() - 3},
+				{world::Sheet::Main, originChunk.column() + 3, originChunk.row() + 3}
 			);
 			world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(7, world::SyntheticMap{}));
 			chunks.setLoadRadius(2);

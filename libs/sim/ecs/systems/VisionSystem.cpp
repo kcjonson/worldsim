@@ -22,6 +22,7 @@
 #include "world/chunk/Chunk.h"
 #include "world/chunk/ChunkManager.h"
 #include "world/coordinates/Frame.h"
+#include "world/coordinates/WorldGrid.h"
 
 #include <predicates/Predicates.h>
 #include <visibility/SightClip.h>
@@ -704,7 +705,7 @@ namespace ecs {
 					continue; // unknown id -> can't verify -> keep
 				}
 
-				const world::ChunkCoordinate coord = vision::chunkOf(known.position);
+				const world::ChunkCoordinate coord = known.position.chunk();
 				if (m_processedChunks->find(coord) == m_processedChunks->end()) {
 					continue; // chunk not placement-processed -> can't verify -> keep
 				}
@@ -725,15 +726,15 @@ namespace ecs {
 
 		// Pass 1: placed entities from world generation (needs placement data wired).
 		if (m_placementExecutor != nullptr && m_processedChunks != nullptr) {
-			vision::forEachChunkNear(center, radiusMeters, [&](world::ChunkCoordinate coord) {
+			for (const world::ChunkCoordinate coord : world::WorldGrid::active().chunksNear(center, radiusMeters)) {
 				// Only query processed chunks for placed entities
 				if (m_processedChunks->find(coord) == m_processedChunks->end()) {
-					return;
+					continue;
 				}
 
 				const auto* chunkIndex = m_placementExecutor->getChunkIndex(coord);
 				if (chunkIndex == nullptr) {
-					return;
+					continue;
 				}
 
 				// Remember each discovered entity
@@ -758,7 +759,7 @@ namespace ecs {
 						learn(observer, *knowledge, defNameId);
 					}
 				}
-			});
+			}
 		}
 
 		// Pass 2: ECS entities with Appearance (e.g., bio piles created by ActionSystem).
@@ -824,10 +825,10 @@ namespace ecs {
 		// Pass 3: shore points, sampled along each chunk's water rings when the
 		// chunk was generated (terrain polygons D11), in the chunk's own frame.
 		if (m_chunkManager != nullptr && m_shoreDefNameId != 0) {
-			vision::forEachChunkNear(center, radiusMeters, [&](world::ChunkCoordinate coord) {
+			for (const world::ChunkCoordinate coord : world::WorldGrid::active().chunksNear(center, radiusMeters)) {
 				const auto* chunk = m_chunkManager->getChunk(coord);
 				if (chunk == nullptr || !chunk->isReady()) {
-					return;
+					continue;
 				}
 
 				const world::Frame chunkFrame(coord);
@@ -847,7 +848,7 @@ namespace ecs {
 						learn(observer, *knowledge, m_shoreDefNameId);
 					}
 				}
-			});
+			}
 		}
 	}
 

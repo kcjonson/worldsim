@@ -427,7 +427,7 @@ The visibility system (`libs/sim/vision`, `VisionSystem`, `PlayerVisibilitySyste
 | `ecs::Position::value` | `ecs::Location::point` | 2 |
 | Remembered places in `Memory`, which it also writes, and the place key it matches stale entries with | The same calls taking points, and the key from the point | 4 |
 | `PlacedEntity::position`, the chunk index's radius queries, the set of chunks it has processed | Points, and queries that take a point | 5 |
-| Chunk coordinates worked out from float positions, by `world::worldToChunk` and by hand | The chunk of the point's sheet millimetres (`world::heldChunkOf`, which `vision::chunkOf` calls, and over a box `world::heldChunksCovering` and `vision::forEachChunkNear`), which is how the chunk manager and placement's processed set number chunks until step 17; `point.chunk()` wraps the column and names no chunk they hold west of the seam meridian | 1 and 5 |
+| Chunk coordinates worked out from float positions, by `world::worldToChunk` and by hand | `point.chunk()`, and round a point `WorldGrid::chunksNear`, the column wrapped as the chunk manager and placement's processed set number chunks. From step 1 to step 16 they were the chunk of the point's sheet millimetres, unwrapped (`world::heldChunkOf`) | 1 and 5, wrapped at 17 |
 | The float `world::WorldCamera` and its `worldToScreen` | The camera's point and the render frame | 6 and 7 |
 | Placed obstacles' outlines from nav (`placedOccluders()`), rings in nav's sheet millimetres | The same rings, exact, taken as they are in sheet millimetres (decision 32); reduced by the sheet's period once nav has one | 11, reduced from 17 |
 | `nav::toMm(glm::vec2)` | `nav::sheetMillimeters(WorldPoint)` | 11 |

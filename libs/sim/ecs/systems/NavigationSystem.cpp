@@ -30,6 +30,7 @@
 
 #include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkManager.h>
+#include <world/coordinates/WorldGrid.h>
 
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
@@ -1013,19 +1014,15 @@ namespace ecs {
 	}
 
 	namespace {
-		// Calls `visit` for each chunk the box meets, row by row, the chunks numbered from the sheet's millimetres until the
-		// mesh takes the sheet's period (world coordinates step 17).
+		// Calls `visit` for each chunk the box meets, edges included, row by row, as the grid numbers them
+		// (WorldGrid::chunksCovering): the column wrapped, as the chunk manager holds them.
 		template <typename Visit> bool everyChunkIn(const nav::SheetBox& box, const Visit& visit) {
-			const geometry::Vec2i64 hi = box.high();
-			const std::int64_t		x0 = geometry::floorDiv(box.low.x, kChunkMm);
-			const std::int64_t		x1 = geometry::floorDiv(hi.x, kChunkMm);
-			const std::int64_t		y0 = geometry::floorDiv(box.low.y, kChunkMm);
-			const std::int64_t		y1 = geometry::floorDiv(hi.y, kChunkMm);
-			for (std::int64_t cy = y0; cy <= y1; ++cy) {
-				for (std::int64_t cx = x0; cx <= x1; ++cx) {
-					if (!visit(world::ChunkCoordinate{world::Sheet::Main, static_cast<std::int32_t>(cx), static_cast<std::int32_t>(cy)})) {
-						return false;
-					}
+			const glm::dvec2 sizeMeters = glm::dvec2(static_cast<double>(box.size.x), static_cast<double>(box.size.y)) /
+										  static_cast<double>(geometry::kMillimetersPerMeter);
+			for (const world::ChunkCoordinate chunk :
+				 world::WorldGrid::active().chunksCovering(nav::sheetPoint(world::Sheet::Main, box.low), sizeMeters)) {
+				if (!visit(chunk)) {
+					return false;
 				}
 			}
 			return true;
@@ -1037,13 +1034,11 @@ namespace ecs {
 		appendAnchors(held);
 		anchorChunks.clear();
 		for (const world::ChunkAnchor& anchor : held) {
-			// Numbered as the chunk manager numbers its chunks, in sheet millimetres, until step 17.
-			const auto				reach = static_cast<std::int64_t>(std::ceil(world::ChunkManager::anchorLoadRange(anchor.rangeMeters) * 1000.0F));
-			const geometry::Vec2i64 middle = nav::sheetMillimeters(anchor.position);
-			everyChunkIn(nav::SheetBox{middle - geometry::Vec2i64{reach, reach}, {2 * reach, 2 * reach}}, [this](world::ChunkCoordinate chunk) {
+			const auto reach = static_cast<double>(world::ChunkManager::anchorLoadRange(anchor.rangeMeters));
+			for (const world::ChunkCoordinate chunk :
+				 world::WorldGrid::active().chunksCovering(anchor.position + glm::dvec2(-reach, -reach), glm::dvec2(2.0 * reach, 2.0 * reach))) {
 				anchorChunks.insert(chunk);
-				return true;
-			});
+			}
 		}
 	}
 
