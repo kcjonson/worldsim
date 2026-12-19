@@ -37,7 +37,7 @@ class DrawingByHandAlongAFoundationTest : public DrawingWallChainTest {
 		world_sim::UserSettings::Get().drawing = settings;
 		seen.camera.setPosition({centre.x, centre.y});
 		seen.camera.setZoom(kCloseZoom);
-		seen.visibility.revealLanding(centre, 15.0F);
+		seen.visibility.revealLanding(ecs::playFramePoint(centre), 15.0F);
 		restartDrawing();
 		const auto foundation = drawing->world().commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>(ring.begin(), ring.end())), "Wood");
 		ASSERT_TRUE(foundation.ok());

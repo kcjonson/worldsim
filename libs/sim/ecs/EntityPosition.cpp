@@ -19,6 +19,15 @@ namespace ecs {
 		return world::WorldPoint::fromMillimeters(world::WorldPoint{}.sheet(), millimeters);
 	}
 
+	std::vector<world::WorldPoint> playFramePoints(const std::vector<glm::vec2>& meters) {
+		std::vector<world::WorldPoint> points;
+		points.reserve(meters.size());
+		for (const glm::vec2 point : meters) {
+			points.push_back(playFramePoint(point));
+		}
+		return points;
+	}
+
 	glm::vec2 playFrameMeters(world::WorldPoint point) {
 		return world::offset(world::WorldPoint{}, point);
 	}

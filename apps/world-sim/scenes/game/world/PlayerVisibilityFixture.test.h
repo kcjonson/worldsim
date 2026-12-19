@@ -37,7 +37,7 @@ namespace world_sim::testing {
 		SeenWorld() {
 			camera.setPosition({0.0F, 0.0F});
 			camera.setZoom(1.0F);
-			visibility.revealLanding({0.0F, 0.0F}, kSeenRadiusMeters);
+			visibility.revealLanding(ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), kSeenRadiusMeters);
 		}
 
 		[[nodiscard]] glm::vec2 screenOf(glm::vec2 meters) const {

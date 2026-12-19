@@ -2442,8 +2442,8 @@ namespace world_sim {
 		out << ",\"greatestRangeChangeMm\":" << greatestRangeChangeMm;
 		if (hasParam(cmd, "x") && hasParam(cmd, "y")) {
 			const glm::vec2 point{std::strtof(param(cmd, "x").c_str(), nullptr), std::strtof(param(cmd, "y").c_str(), nullptr)};
-			out << ",\"x\":" << point.x << ",\"y\":" << point.y << ",\"seen\":" << (visibility.isSeen(point) ? "true" : "false")
-			    << ",\"visible\":" << (visibility.isVisible(point) ? "true" : "false");
+			out << ",\"x\":" << point.x << ",\"y\":" << point.y << ",\"seen\":" << (visibility.isSeen(ecs::playFramePoint(point)) ? "true" : "false")
+			    << ",\"visible\":" << (visibility.isVisible(ecs::playFramePoint(point)) ? "true" : "false");
 		}
 		out << "}";
 		return out.str();

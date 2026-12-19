@@ -5,11 +5,15 @@
 
 #include <ecs/World.h>
 #include <ecs/ColonyMembership.h>
+#include <ecs/EntityPosition.h>
+#include <ecs/components/Location.h>
 #include <ecs/components/Memory.h>
-#include <ecs/components/Transform.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <ecs/systems/VisionSystem.h>
-#include <nav/NavCoords.h>
+#include <vision/SightPoints.h>
+
+#include <core/IntegerDivision.h>
+#include <core/Period.h>
 
 #include <cedar/primitives/MaskImage.h>
 #include <cedar/primitives/Primitives.h>
@@ -57,13 +61,21 @@ namespace worldview {
 			return std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count();
 		}
 
-		// World millimetres to screen pixels: the camera's visible rect scaled to the viewport, no turn.
+		// Sight's millimetres to screen pixels: the camera's visible rect scaled to the viewport, no turn. The rect's low
+		// corner is the whole millimetre `originMm` and `originFractionMm` past it; a point is read as the copy of it
+		// nearest that corner on a sheet that wraps.
 		struct ScreenMap {
-			glm::dvec2 originMm{0.0};
-			double	   pixelsPerMm = 1.0;
+			geometry::Vec2i64 originMm{0, 0};
+			glm::dvec2		  originFractionMm{0.0};
+			double			  pixelsPerMm = 1.0;
+			std::int64_t	  periodMm	  = 0;
 
 			[[nodiscard]] cedar::Vec2 operator()(glm::dvec2 millimetres) const {
-				const glm::dvec2 pixel = (millimetres - originMm) * pixelsPerMm;
+				const auto		 shift = static_cast<double>(geometry::liftShift(std::llround(millimetres.x), originMm.x, periodMm));
+				const glm::dvec2 fromOrigin{
+					millimetres.x + shift - static_cast<double>(originMm.x), millimetres.y - static_cast<double>(originMm.y)
+				};
+				const glm::dvec2 pixel = (fromOrigin - originFractionMm) * pixelsPerMm;
 				return {static_cast<float>(pixel.x), static_cast<float>(pixel.y)};
 			}
 		};
@@ -113,23 +125,22 @@ namespace worldview {
 		return alpha >= kAlphaBitsNeeded && depth >= kDepthBitsNeeded;
 	}
 
-	std::vector<cedar::TessellatedMesh> seenMeshes(const std::vector<vision::SeenArea::Triangle>& triangles) {
-		constexpr std::size_t				   kTrianglesPerMesh = kSeenMeshVertexLimit / kTriangleVertices;
+	std::vector<cedar::TessellatedMesh> seenMeshes(const std::vector<vision::SeenArea::Triangle>& triangles, const geometry::Vec2i64& anchor) {
+		constexpr std::size_t				kTrianglesPerMesh = kSeenMeshVertexLimit / kTriangleVertices;
 		std::vector<cedar::TessellatedMesh> meshes;
-		meshes.reserve((triangles.size() + kTrianglesPerMesh - 1) / kTrianglesPerMesh);
 		for (std::size_t first = 0; first < triangles.size(); first += kTrianglesPerMesh) {
-			const std::size_t		  count = std::min(kTrianglesPerMesh, triangles.size() - first);
-			cedar::TessellatedMesh mesh;
+			const std::size_t		count = std::min(kTrianglesPerMesh, triangles.size() - first);
+			cedar::TessellatedMesh& mesh  = meshes.emplace_back();
 			mesh.vertices.reserve(count * kTriangleVertices);
 			mesh.indices.reserve(count * kTriangleVertices);
-			for (std::size_t triangle = first; triangle < first + count; ++triangle) {
-				for (const geometry::Vec2i64& corner : triangles[triangle].corners) {
+			for (std::size_t index = first; index < first + count; ++index) {
+				const geometry::Vec2i64 lead = vision::nearestCopy(triangles[index].corners[0], anchor);
+				for (const geometry::Vec2i64& corner : triangles[index].corners) {
 					mesh.indices.push_back(static_cast<std::uint16_t>(mesh.vertices.size()));
-					mesh.vertices.push_back(toWorldMeters(corner));
+					mesh.vertices.push_back(toWorldMeters(vision::nearestCopy(corner, lead) - anchor));
 				}
 			}
 			mesh.colors.assign(mesh.vertices.size(), cedar::Color::white());
-			meshes.push_back(std::move(mesh));
 		}
 		return meshes;
 	}
@@ -142,12 +153,17 @@ namespace worldview {
 		const assets::VisibleBounds view = assets::computeVisibleBounds(
 			camera, viewportWidth, viewportHeight, pixelsPerMeter, assets::entityCullMarginMeters(assets::AssetRegistry::Get().maxReachMeters())
 		);
+		// The draw bound is in the play frame, as the entities culled against it are until they hand out points.
 		std::vector<ecs::PlayerVisibilitySystem::SeenBox> boxes;
-		visibility->appendSeenBoxes({view.minX, view.minY}, {view.maxX, view.maxY}, boxes);
+		visibility->appendSeenBoxes(
+			ecs::playFramePoint(glm::vec2{view.minX, view.minY}), glm::dvec2{view.maxX - view.minX, view.maxY - view.minY}, boxes
+		);
 		const float		  margin = drawBoundMarginMeters(camera, pixelsPerMeter);
 		assets::DrawBound bound;
 		for (const ecs::PlayerVisibilitySystem::SeenBox& box : boxes) {
-			bound.add({box.low.x - margin, box.high.x + margin, box.low.y - margin, box.high.y + margin});
+			const glm::vec2 low	 = ecs::playFrameMeters(box.low);
+			const glm::vec2 high = low + glm::vec2(box.size);
+			bound.add({low.x - margin, high.x + margin, low.y - margin, high.y + margin});
 		}
 		return bound;
 	}
@@ -163,8 +179,8 @@ namespace worldview {
 		}
 		const float reach =
 			assets::entityCullMarginMeters(assets::AssetRegistry::Get().maxReachMeters()) + drawBoundMarginMeters(camera, pixelsPerMeter);
-		const glm::vec2 low{static_cast<float>(coord.x) * world::kChunkWorldSize, static_cast<float>(coord.y) * world::kChunkWorldSize};
-		return visibility->anySeenBox(low - glm::vec2(reach), low + glm::vec2(world::kChunkWorldSize + reach));
+		const world::WorldPoint low = world::WorldPoint(coord, glm::dvec2{0.0}) + glm::dvec2{-static_cast<double>(reach)};
+		return visibility->anySeenBox(low, glm::dvec2{static_cast<double>(world::kChunkWorldSize) + 2.0 * static_cast<double>(reach)});
 	}
 
 	// A mesh the GPU may still be drawing from is let go a few frames later: deleting its buffers at once
@@ -176,14 +192,15 @@ namespace worldview {
 		uploaded.clear();
 	}
 
-	void VisibilityCoverRenderer::upload(const vision::SeenArea& seen) {
+	void VisibilityCoverRenderer::upload(const vision::SeenArea& seen, const geometry::Vec2i64& anchor) {
 		triangles.clear();
 		seen.appendTriangles(triangles);
 		// The old meshes are released here; one a pending draw still names waits for the flush (docs/masks.md).
 		meshes.clear();
-		for (const cedar::TessellatedMesh& mesh : seenMeshes(triangles)) {
+		for (const cedar::TessellatedMesh& mesh : seenMeshes(triangles, anchor)) {
 			meshes.push_back(cedar::Primitives::uploadInstancedMesh(mesh, 1));
 		}
+		uploadedAnchor = anchor;
 		uploadedEpoch = seen.epoch();
 		++uploadCount;
 	}
@@ -221,12 +238,11 @@ namespace worldview {
 		const double				 featherMm	 = static_cast<double>(tunables.sightFeatherMm);
 		const double				 pixelsPerMm = static_cast<double>(pixelsPerMeter) * static_cast<double>(camera.zoom()) / 1000.0;
 
-		for (auto [entity, position, member, memory] : world.view<ecs::Position, ecs::ColonyMember, ecs::Memory>()) {
+		for (auto [entity, location, member, memory] : world.view<ecs::Location, ecs::ColonyMember, ecs::Memory>()) {
 			// A colonist whose sight misses the view draws nothing in it.
-			const cedar::Vec2 corner =
-				camera.worldToScreen(position.value.x - memory.sightRadius, position.value.y - memory.sightRadius, viewportWidth, viewportHeight, pixelsPerMeter);
-			const cedar::Vec2 opposite =
-				camera.worldToScreen(position.value.x + memory.sightRadius, position.value.y + memory.sightRadius, viewportWidth, viewportHeight, pixelsPerMeter);
+			const glm::dvec2  sightReach{static_cast<double>(memory.sightRadius)};
+			const cedar::Vec2 corner	= camera.worldToScreen(location.point + (-sightReach), viewportWidth, viewportHeight, pixelsPerMeter);
+			const cedar::Vec2 opposite = camera.worldToScreen(location.point + sightReach, viewportWidth, viewportHeight, pixelsPerMeter);
 			if (std::max(corner.x, opposite.x) < view.x || std::max(corner.y, opposite.y) < view.y || std::min(corner.x, opposite.x) > view.x + view.width ||
 				std::min(corner.y, opposite.y) > view.y + view.height) {
 				continue;
@@ -238,11 +254,11 @@ namespace worldview {
 				continue;
 			}
 			ColonistState&			state	 = states[entity];
-			const geometry::Vec2i64 standing = nav::toMm(position.value);
+			const geometry::Vec2i64 standing = vision::millimetersOf(location.point);
 			const glm::dvec2		eyeMm	 = toDouble(standing);
-			const double			walkedMm = state.placed ? glm::length(eyeMm - state.lastPosition) : 0.0;
+			const double			walkedMm = state.placed ? glm::length(toDouble(standing - vision::nearestCopy(state.lastStanding, standing))) : 0.0;
 			state.placed					 = true;
-			state.lastPosition				 = eyeMm;
+			state.lastStanding				 = standing;
 			state.bright.assign(drawn->outline.begin(), drawn->outline.end());
 			state.rim.assign(drawn->rim.begin(), drawn->rim.end());
 
@@ -423,20 +439,31 @@ namespace worldview {
 			frameColonists.clear();
 			return;
 		}
-		if (uploadedEpoch != visibility->epoch()) {
-			upload(visibility->seenArea());
+		// The record is uploaded about the camera's cell when it changes, and again when the camera has gone
+		// kSeenMeshReanchorMm from where it was last uploaded about.
+		const geometry::Vec2i64 cameraMm = vision::millimetersOf(camera.center());
+		const geometry::Vec2i64 cameraCell{
+			geometry::floorDiv(cameraMm.x, vision::kSeenBoxCellMm) * vision::kSeenBoxCellMm,
+			geometry::floorDiv(cameraMm.y, vision::kSeenBoxCellMm) * vision::kSeenBoxCellMm
+		};
+		const geometry::Vec2i64 fromAnchor = vision::nearestCopy(cameraMm, uploadedAnchor) - uploadedAnchor;
+		if (uploadedEpoch != visibility->epoch() || std::abs(fromAnchor.x) > kSeenMeshReanchorMm || std::abs(fromAnchor.y) > kSeenMeshReanchorMm) {
+			upload(visibility->seenArea(), cameraCell);
 		}
 		const ecs::VisionSystem* vision = world.tryGetSystem<ecs::VisionSystem>();
 		const std::int64_t featherMm = vision != nullptr ? vision->sightTunables().sightFeatherMm : vision::SightTunables{}.sightFeatherMm;
 
-		const cedar::Rect visibleRect = camera.getVisibleRect(viewportWidth, viewportHeight, pixelsPerMeter);
-		const ScreenMap		   map{
-			   .originMm	= {static_cast<double>(visibleRect.x) * 1000.0, static_cast<double>(visibleRect.y) * 1000.0},
-			   .pixelsPerMm = static_cast<double>(pixelsPerMeter) * static_cast<double>(camera.zoom()) / 1000.0
-		};
-		const geometry::Vec2i64 viewLow{std::llround(static_cast<double>(visibleRect.x) * 1000.0), std::llround(static_cast<double>(visibleRect.y) * 1000.0)};
-		const geometry::Vec2i64 viewHigh{
-			std::llround(static_cast<double>(visibleRect.x + visibleRect.width) * 1000.0), std::llround(static_cast<double>(visibleRect.y + visibleRect.height) * 1000.0)
+		// The view from its low corner, in sight's millimetres rounded outward.
+		const double			pixelsPerMetre = static_cast<double>(pixelsPerMeter) * static_cast<double>(camera.zoom());
+		const glm::dvec2		viewSize{static_cast<double>(viewportWidth) / pixelsPerMetre, static_cast<double>(viewportHeight) / pixelsPerMetre};
+		const world::WorldPoint viewLowPoint = camera.center() + viewSize * -0.5;
+		const geometry::Vec2i64 viewLow		 = vision::millimetersBelow(viewLowPoint);
+		const geometry::Vec2i64 viewHigh	 = vision::nearestCopy(vision::millimetersAbove(viewLowPoint + viewSize), viewLow);
+		const ScreenMap			map{
+					.originMm		  = viewLow,
+					.originFractionMm = world::offsetExact(vision::pointOf(viewLow), viewLowPoint) * static_cast<double>(geometry::kMillimetersPerMeter),
+					.pixelsPerMm	  = pixelsPerMetre / static_cast<double>(geometry::kMillimetersPerMeter),
+					.periodMm		  = vision::periodMillimeters(),
 		};
 
 		const auto seenStart = std::chrono::steady_clock::now();
@@ -456,16 +483,13 @@ namespace worldview {
 			static_cast<float>(viewportWidth) + 2.0F * kCoverOverhangPixels,
 			static_cast<float>(viewportHeight) + 2.0F * kCoverOverhangPixels
 		};
-		// A camera moved by `anchor`, which draws a mesh built about it where it belongs.
-		const auto cameraAbout = [&](const geometry::Vec2i64& anchor) {
-			return Primitives::WorldCamera{
-				.position	   = {static_cast<float>(static_cast<double>(camera.position().x) - static_cast<double>(anchor.x) / 1000.0),
-							  static_cast<float>(static_cast<double>(camera.position().y) - static_cast<double>(anchor.y) / 1000.0)},
-				.zoom		   = camera.zoom(),
-				.pixelsPerMeter = pixelsPerMeter
-			};
+		// A camera moved by `anchor`, which draws a mesh built about it where it belongs: the camera's centre as an
+		// offset from the anchor's point, worked out exactly and then narrowed.
+		const world::WorldPoint cameraCentre = camera.center();
+		const auto				cameraAbout	 = [&](const geometry::Vec2i64& anchor) {
+			   const glm::vec2 fromAnchor = world::offset(vision::pointOf(anchor), cameraCentre);
+			   return Primitives::WorldCamera{.position = {fromAnchor.x, fromAnchor.y}, .zoom = camera.zoom(), .pixelsPerMeter = pixelsPerMeter};
 		};
-		const Primitives::WorldCamera meshCamera = cameraAbout({0, 0});
 
 		// Every point the masks name, reserved whole before any span into it is taken.
 		std::size_t pointCount = 4;
@@ -577,8 +601,9 @@ namespace worldview {
 			unseenMask.push_back({.image = Primitives::MaskImage::svgMask(unseenFeather)});
 		}
 		unseenMask.push_back({.image = Primitives::MaskImage::rect(view), .composite = Primitives::MaskComposite::Subtract});
+		const Primitives::WorldCamera recordCamera = cameraAbout(uploadedAnchor);
 		for (const cedar::InstancedMeshHandle& mesh : meshes) {
-			unseenMask.push_back({.image = Primitives::MaskImage::mesh(mesh, meshCamera)});
+			unseenMask.push_back({.image = Primitives::MaskImage::mesh(mesh, recordCamera)});
 		}
 		for (const std::vector<geometry::Vec2i64>* shape : feather.pendingInView()) {
 			unseenMask.push_back({.image = Primitives::MaskImage::polygon(addOnScreen<geometry::Vec2i64>(screenPoints, *shape, map))});

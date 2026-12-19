@@ -96,19 +96,19 @@ namespace {
 
 TEST_F(MoverRenderTest, MoverOutOfEveryColonistsSightIsAbsentFromTheRenderData) {
 	addMover({100.0F, 0.0F});
-	ASSERT_FALSE(visibility.isVisible({100.0F, 0.0F}));
+	ASSERT_FALSE(visibility.isVisible(ecs::playFramePoint(glm::vec2{100.0F, 0.0F})));
 	EXPECT_EQ(drawn(kMoverDefName), 0U);
 }
 
 TEST_F(MoverRenderTest, MoverInsideAColonistsSightIsPresent) {
 	addMover({5.0F, 0.0F});
-	ASSERT_TRUE(visibility.isVisible({5.0F, 0.0F}));
+	ASSERT_TRUE(visibility.isVisible(ecs::playFramePoint(glm::vec2{5.0F, 0.0F})));
 	EXPECT_EQ(drawn(kMoverDefName), 1U);
 }
 
 TEST_F(MoverRenderTest, ColonistsAndThingsThatDoNotMoveAlwaysDraw) {
 	addEntity({100.0F, 0.0F}, "Test_RenderedStill");
-	ASSERT_FALSE(visibility.isVisible({100.0F, 0.0F}));
+	ASSERT_FALSE(visibility.isVisible(ecs::playFramePoint(glm::vec2{100.0F, 0.0F})));
 	EXPECT_EQ(drawn("Test_RenderedStill"), 1U);
 	EXPECT_EQ(drawn("Test_RenderedColonist"), 1U);
 }

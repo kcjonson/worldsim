@@ -1715,14 +1715,14 @@ namespace ecs {
 				}
 				// Gathered before any is given, since a first thought adds its holder's record.
 				std::vector<EntityID> witnesses;
-				for (auto [witness, witnessAt, mood] : world->view<Position, Mood>()) {
+				for (auto [witness, witnessAt, mood] : world->view<Location, Mood>()) {
 					(void)mood;
 					// A sleeper sees nothing.
 					if (const auto* doing = world->getComponent<Action>(witness); doing != nullptr && doing->asleep()) {
 						continue;
 					}
 					const auto sight = witness != entity ? vision->sightShape(witness) : std::nullopt;
-					if (sight.has_value() && sight->holds(witnessAt.value, playFrameMeters(standing))) {
+					if (sight.has_value() && sight->holds(witnessAt.point, standing)) {
 						witnesses.push_back(witness);
 					}
 				}

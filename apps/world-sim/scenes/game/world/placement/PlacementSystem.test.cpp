@@ -132,7 +132,7 @@ TEST_F(PlacementVisibilityTest, GhostIsValidOnSeenGroundAndInvalidOnUnseenGround
 
 TEST_F(PlacementVisibilityTest, FootprintHalfOnUnseenGroundIsInvalid) {
 	const glm::vec2 edge{world_sim::testing::kSeenRadiusMeters - 2.0F, 0.0F};
-	ASSERT_TRUE(seen.visibility.isSeen(edge));
+	ASSERT_TRUE(seen.visibility.isSeen(ecs::playFramePoint(edge)));
 	hover(edge);
 	EXPECT_FALSE(placement->ghostValid());
 }
@@ -150,7 +150,7 @@ TEST_F(PlacementVisibilityTest, ADevSpawnOnUnseenMeshedGroundIsTaken) {
 	assets::AssetDefinition shelf = partsSquare("Test_PlacementUnseenShelf", 0.4F);
 	shelf.capabilities.storage = assets::StorageCapability{};
 	assets::AssetRegistry::Get().registerTestDefinition(shelf);
-	ASSERT_FALSE(seen.visibility.isSeen(kUnseenPoint));
+	ASSERT_FALSE(seen.visibility.isSeen(ecs::playFramePoint(kUnseenPoint)));
 	const std::string refusal = world_sim::spawnGroundRefusal(*placement, navigation, shelf.defName, {kUnseenPoint.x, kUnseenPoint.y}, 0);
 	EXPECT_TRUE(refusal.empty()) << refusal;
 	EXPECT_EQ(
@@ -1353,7 +1353,7 @@ TEST_F(PlacementVisibilityTest, AUseAreaAcrossTheSeenEdgeStandsOnlyOnSeenGround)
 	EXPECT_EQ(entry->use, ecs::UseState::Usable);
 	ASSERT_FALSE(entry->standing.empty());
 	for (const geometry::RegionPolygon& piece : entry->standing.pieces) {
-		EXPECT_TRUE(seen.visibility.isSeen(assets::pointInside(piece)));
+		EXPECT_TRUE(seen.visibility.isSeen(ecs::playFramePoint(assets::pointInside(piece))));
 		for (const geometry::Vec2i64& micrometres : piece.outer) {
 			const glm::vec2 corner{static_cast<float>(micrometres.x) * 1.0e-6F, static_cast<float>(micrometres.y) * 1.0e-6F};
 			EXPECT_LE(glm::length(corner), kRadius + 0.05F) << "standing reaches unseen ground at (" << corner.x << ", " << corner.y << ")";
@@ -1361,7 +1361,7 @@ TEST_F(PlacementVisibilityTest, AUseAreaAcrossTheSeenEdgeStandsOnlyOnSeenGround)
 	}
 	const std::optional<glm::vec2> stand = ecs::standPointIn(*navigation, entry->standing, {kRadius + 3.0F, 0.0F}, geometry::nav::kNoComponent);
 	ASSERT_TRUE(stand.has_value());
-	EXPECT_TRUE(seen.visibility.isSeen(*stand)) << "stand point (" << stand->x << ", " << stand->y << ") is unseen";
+	EXPECT_TRUE(seen.visibility.isSeen(ecs::playFramePoint(*stand))) << "stand point (" << stand->x << ", " << stand->y << ") is unseen";
 }
 
 // An item moved a short way reads the ground under its own old body as open: a station slid back so its strip lies where

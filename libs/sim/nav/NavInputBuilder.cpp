@@ -174,17 +174,6 @@ namespace nav {
 		return geometry::windingOrder(ring) != geometry::Winding::Degenerate;
 	}
 
-	void extractWalls(const construction::ConstructionWorld& world, const assets::ConstructionRegistry& registry,
-					  std::vector<gnav::NavInputPolygon>& outPolys, std::vector<gnav::DoorPortal>& outDoors,
-					  std::vector<WallJunction>* outJunctions) {
-		for (const construction::StructureGroup& structure : world.structures()) {
-			const std::size_t firstPolygon = outPolys.size();
-			const std::size_t firstDoor = outDoors.size();
-			extractWalls(world, structure, registry, outPolys, outDoors, outJunctions);
-			shiftWalls(outPolys, firstPolygon, outDoors, firstDoor, construction::playFrameOffsetMillimeters(structure.frame));
-		}
-	}
-
 	void shiftWalls(std::vector<gnav::NavInputPolygon>& polys, std::size_t firstPolygon, std::vector<gnav::DoorPortal>& doors,
 					std::size_t firstDoor, const geometry::Vec2i64& offsetMm) {
 		if (offsetMm == geometry::Vec2i64{0, 0}) {

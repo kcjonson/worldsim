@@ -210,12 +210,12 @@ namespace world_sim {
 
 	bool DrawingSystem::pointSeen(cedar::Vec2 p) const {
 		const ecs::PlayerVisibilitySystem* visibility = visibilityGate();
-		return visibility == nullptr || visibility->isSeen(playMeters(p));
+		return visibility == nullptr || visibility->isSeen(ecs::playFramePoint(playMeters(p)));
 	}
 
 	bool DrawingSystem::areaSeen(const std::vector<cedar::Vec2>& pts) const {
 		const ecs::PlayerVisibilitySystem* visibility = visibilityGate();
-		return visibility == nullptr || visibility->covers(playMeters(pts));
+		return visibility == nullptr || visibility->covers(ecs::playFramePoints(playMeters(pts)));
 	}
 
 	bool DrawingSystem::chainSeen(const std::vector<cedar::Vec2>& pts) const {
@@ -225,7 +225,7 @@ namespace world_sim {
 		}
 		const std::vector<glm::vec2> play = playMeters(pts);
 		for (const glm::vec2 point : play) {
-			if (!visibility->isSeen(point)) {
+			if (!visibility->isSeen(ecs::playFramePoint(point))) {
 				return false;
 			}
 		}
@@ -237,7 +237,7 @@ namespace world_sim {
 				continue;
 			}
 			const glm::vec2 side = glm::vec2{from.y - to.y, to.x - from.x} / length * kChainSeenHalfWidthMeters;
-			if (!visibility->covers({from + side, to + side, to - side, from - side})) {
+			if (!visibility->covers(ecs::playFramePoints({from + side, to + side, to - side, from - side}))) {
 				return false;
 			}
 		}

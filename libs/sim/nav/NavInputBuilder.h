@@ -152,12 +152,6 @@ namespace nav {
 					  std::vector<geometry::nav::NavInputPolygon>& outPolys, std::vector<geometry::nav::DoorPortal>& outDoors,
 					  std::vector<WallJunction>* outJunctions = nullptr);
 
-	// The same over every structure in the play frame's millimetres, for the visibility system, which reads walls there until it adopts world
-	// points (world-coordinates.md 13.1, step 14).
-	void extractWalls(const construction::ConstructionWorld& world, const assets::ConstructionRegistry& registry,
-					  std::vector<geometry::nav::NavInputPolygon>& outPolys, std::vector<geometry::nav::DoorPortal>& outDoors,
-					  std::vector<WallJunction>* outJunctions = nullptr);
-
 	// Moves the rings from `firstPolygon` on and the portals from `firstDoor` on by `offsetMm`, exactly.
 	void shiftWalls(std::vector<geometry::nav::NavInputPolygon>& polys, std::size_t firstPolygon,
 					std::vector<geometry::nav::DoorPortal>& doors, std::size_t firstDoor, const geometry::Vec2i64& offsetMm);

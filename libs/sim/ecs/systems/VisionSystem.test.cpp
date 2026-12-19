@@ -52,6 +52,7 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
+#include <vision/SightPoints.h>
 #include <test-support/TempFolder.h>
 #include <ecs/TestPlanetClock.test.h>
 
@@ -524,7 +525,7 @@ TEST_F(VisionSystemTest, OutdoorSightShapeIsCircle) {
 	tick(sys);
 	auto shape = sys.sightShape(observer);
 	ASSERT_TRUE(shape.has_value());
-	EXPECT_EQ(shape->center, (glm::vec2{4.0F, 7.0F}));
+	EXPECT_EQ(shape->center, ecs::playFramePoint(glm::vec2{4.0F, 7.0F}));
 	EXPECT_FLOAT_EQ(shape->radius, 12.5F);
 	EXPECT_EQ(shape->polygon, nullptr);
 	const std::uint64_t revision = shape->polygonRevision;
@@ -533,7 +534,7 @@ TEST_F(VisionSystemTest, OutdoorSightShapeIsCircle) {
 	tick(sys);
 	shape = sys.sightShape(observer);
 	ASSERT_TRUE(shape.has_value());
-	EXPECT_EQ(shape->center, (glm::vec2{20.0F, 7.0F}));
+	EXPECT_EQ(shape->center, ecs::playFramePoint(glm::vec2{20.0F, 7.0F}));
 	EXPECT_EQ(shape->polygonRevision, revision);
 }
 
@@ -555,7 +556,7 @@ TEST_F(VisionSystemTest, SightShapePolygonRevisionTracksRebuilds) {
 	ASSERT_TRUE(shape.has_value());
 	ASSERT_NE(shape->polygon, nullptr);
 	EXPECT_GE(shape->polygon->size(), 3u);
-	EXPECT_EQ(shape->center, (glm::vec2{0.5F, 1.5F}));
+	EXPECT_EQ(shape->center, ecs::playFramePoint(glm::vec2{0.5F, 1.5F}));
 	EXPECT_FLOAT_EQ(shape->radius, world.getComponent<Memory>(observer)->sightRadius);
 	std::uint64_t revision = shape->polygonRevision;
 
@@ -995,7 +996,7 @@ TEST_F(VisionSystemTest, StructurePassSkippingBackFacesSeesTheSameWalls) {
 			ASSERT_TRUE(shape.has_value());
 			std::vector<SegmentId> expected;
 			if (shape->polygon != nullptr) {
-				const Vec2i64		 centre	  = nav::toMm(shape->center);
+				const Vec2i64		 centre	  = vision::millimetersOf(shape->center);
 				const std::int64_t	 radiusMm = std::llround(static_cast<double>(shape->radius) * 1000.0);
 				const geometry::Ring sight =
 					geometry::starClippedToConvex(*shape->polygon, centre, geometry::sightPolygon(centre, radiusMm));
@@ -1369,7 +1370,7 @@ TEST_F(VisionSystemTest, LandingCrewKnowsTheLandingArea) {
 
 	ASSERT_TRUE(executor.removeEntity(world::worldToChunk({cleared.x, cleared.y}), cleared, kTargetDefName));
 	const EntityID member = spawnObserver(world, drop + glm::vec2{0.5F, 0.0F});
-	sys.rememberArea(member, drop, NavigationSystem::kLandingSightMeters);
+	sys.rememberArea(member, ecs::playFramePoint(drop), NavigationSystem::kLandingSightMeters);
 
 	EXPECT_TRUE(remembers(world, member, nearPlaced)) << "a placed thing 100 m from the drop, behind a wall";
 	EXPECT_FALSE(world.getComponent<Memory>(member)->knowsSegment(wall)) << "no structure pass";
@@ -1394,7 +1395,7 @@ TEST_F(VisionSystemTest, LaterColonistDoesNotKnowTheLandingArea) {
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setPlacementData(&executor, &processed);
 	const EntityID member = spawnObserver(world, drop);
-	sys.rememberArea(member, drop, NavigationSystem::kLandingSightMeters);
+	sys.rememberArea(member, ecs::playFramePoint(drop), NavigationSystem::kLandingSightMeters);
 	tick(sys);
 
 	const EntityID arrival = spawnObserver(world, drop);

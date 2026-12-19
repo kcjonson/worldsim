@@ -15,6 +15,7 @@
 #include <visibility/ForestShape.h>
 
 #include <world/chunk/ChunkCoordinate.h>
+#include <world/coordinates/WorldPoint.h>
 
 #include <glm/vec2.hpp>
 
@@ -165,7 +166,7 @@ class VisionSystem : public ISystem {
 	/// the observer's polygon is rebuilt or dropped, so a consumer can tell a new polygon from the one
 	/// it already used. The pointers are valid until the next update().
 	struct SightShape {
-		glm::vec2			   center{0.0F, 0.0F}; // world position (meters) the shape was built at
+		world::WorldPoint	   center;			   // where the shape was built
 		float				   radius = 0.0F;	   // meters
 		SightPath			   path	  = SightPath::Open;
 		const geometry::Ring* polygon = nullptr;  // set on the polygon path
@@ -189,7 +190,7 @@ class VisionSystem : public ISystem {
 
 		/// Whether `point` is in his sight while he stands at `standing`: within `radius` of it, inside
 		/// the polygon on the polygon path, and inside the forest shape of `ranges` placed there.
-		[[nodiscard]] bool holds(glm::vec2 standing, glm::vec2 point) const;
+		[[nodiscard]] bool holds(world::WorldPoint standing, world::WorldPoint point) const;
 	};
 
 	/// The sight shape vision used for `observer` on its last pass. Empty for an entity vision has not
@@ -203,7 +204,7 @@ class VisionSystem : public ISystem {
 	/// learns there is told to no discovery observer. The landing crew's memory of the landing area
 	/// (player-visibility.md 3.8): no occluder is read and no shape built, so it agrees with the plain
 	/// disc the seen record commits (sight-softening.md 5.3). Leaves his sight shape alone.
-	void rememberArea(EntityID observer, glm::vec2 center, float radiusMeters);
+	void rememberArea(EntityID observer, world::WorldPoint center, float radiusMeters);
 
   private:
 	/// Ensure synthetic terrain definitions are registered (called once on first update)
@@ -231,7 +232,7 @@ class VisionSystem : public ISystem {
 	/// the plain disc), into memory: reconciliation, then placed entities, ECS entities (movers among
 	/// them, stamped with the game time), and shore.
 	void lookOver(
-		EntityID observer, glm::vec2 center, float radiusMeters, const SightShape* shape, Memory& memory, Knowledge* knowledge
+		EntityID observer, world::WorldPoint center, float radiusMeters, const SightShape* shape, Memory& memory, Knowledge* knowledge
 	);
 
 	assets::PlacementExecutor*							  m_placementExecutor = nullptr;
@@ -263,10 +264,10 @@ class VisionSystem : public ISystem {
 
 	// Per-observer sight cache, one entry per observer. A stationary colonist indoors builds
 	// its star-shaped sight polygon once, then reuses it every tick. The polygon is
-	// in integer mm (same frame as the occluders); builtPos is the observer's
-	// meters position the shape was built from (the current position outdoors).
+	// in integer mm (same frame as the occluders); builtPoint is where the observer
+	// stood when the shape was built (where he stands now outdoors).
 	struct VisibilityCache {
-		glm::vec2		  builtPos{0.0F, 0.0F};
+		world::WorldPoint builtPoint;
 		geometry::Vec2i64 builtMm{0, 0};
 		float			  radius = 0.0F;		// meters, the sight radius of the last pass or build
 		std::int64_t	  leadMm = 0;			// how far he can be from the eye before the next pass: the step and the pass's walk
@@ -311,8 +312,8 @@ class VisionSystem : public ISystem {
 	// A remembered entity in view that the placement index doesn't hold: forgotten unless pass 2
 	// sees it in the ECS. Sorted by key for pass 2's lookup; reused across observers.
 	struct StaleCandidate {
-		uint64_t  key = 0;
-		glm::vec2 position{0.0F, 0.0F};
+		uint64_t		  key = 0;
+		world::WorldPoint position;
 		uint32_t  defNameId = 0;
 		bool	  seen = false;
 	};

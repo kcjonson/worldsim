@@ -9,10 +9,11 @@
 #include "../components/Knowledge.h"
 #include "../components/Memory.h"
 #include "../components/Movement.h"
+#include "../components/Location.h"
 #include "../components/Packaged.h"
-#include "../components/Transform.h"
 
 #include <vision/SeenArea.h>
+#include <vision/SightPoints.h>
 
 #include "assets/AssetDefinition.h"
 #include "assets/AssetRegistry.h"
@@ -20,8 +21,7 @@
 #include "assets/placement/PlacementExecutor.h"
 #include "world/chunk/Chunk.h"
 #include "world/chunk/ChunkManager.h"
-
-#include "nav/NavCoords.h"
+#include "world/coordinates/Frame.h"
 
 #include <predicates/Predicates.h>
 #include <visibility/SightClip.h>
@@ -178,20 +178,23 @@ namespace ecs {
 		return rangesFrom(sightMm, forestDepthOf(centre, sightMm, bodies, forest));
 	}
 
-	bool VisionSystem::SightShape::holds(glm::vec2 standing, glm::vec2 point) const {
-		const glm::vec2 offset = point - standing;
+	bool VisionSystem::SightShape::holds(world::WorldPoint standing, world::WorldPoint point) const {
+		const glm::vec2 offset = world::offset(standing, point);
 		if (offset.x * offset.x + offset.y * offset.y > radius * radius) {
 			return false;
 		}
-		if (polygon != nullptr && geometry::pointInPolygon(nav::toMm(point), *polygon) == geometry::PointInPolygon::Outside) {
+		const geometry::Vec2i64 standingMm = vision::millimetersOf(standing);
+		const geometry::Vec2i64 pointMm	   = vision::nearestCopy(vision::millimetersOf(point), standingMm);
+		if (polygon != nullptr &&
+			geometry::pointInPolygon(vision::nearestCopy(pointMm, vision::millimetersOf(center)), *polygon) == geometry::PointInPolygon::Outside) {
 			return false;
 		}
-		return forest == nullptr || geometry::insideForestHalfPlanes(nav::toMm(standing), *forest, nav::toMm(point));
+		return forest == nullptr || geometry::insideForestHalfPlanes(standingMm, *forest, pointMm);
 	}
 
 	VisionSystem::SightShape VisionSystem::shapeOf(const VisibilityCache& entry) {
 		return SightShape{
-			.center			 = entry.builtPos,
+			.center			 = entry.builtPoint,
 			.radius			 = entry.radius,
 			.path			 = entry.path,
 			.polygon		 = entry.hasPolygon ? &entry.polygon : nullptr,
@@ -277,16 +280,15 @@ namespace ecs {
 		std::vector<std::size_t>				   wallScratch;
 		std::vector<geometry::ForestBody>		   forestScratch;
 
-		// Iterate all entities with Position and Memory components
-		for (auto [entity, pos, memory] : world->view<Position, Memory>()) {
+		for (auto [entity, location, memory] : world->view<Location, Memory>()) {
 			// Get optional Knowledge component for permanent discovery tracking
 			auto* knowledge = world->getComponent<Knowledge>(entity);
 
-			// The meters->mm boundary is crossed here (and only here) via NavCoords. `lead` is how far
+			// A point becomes sight's millimetres here, through vision::millimetersOf. `lead` is how far
 			// he can be from his build eye before the next pass: the rebuild step plus the farthest he
 			// walks until then.
 			const std::int64_t		radiusMm   = std::llround(static_cast<double>(memory.sightRadius) * 1000.0);
-			const geometry::Vec2i64 observerMm = nav::toMm(pos.value);
+			const geometry::Vec2i64 observerMm = vision::millimetersOf(location.point);
 			// A still colonist walks nothing. `lead` is the pass's walk as it is, what the drawing widens
 			// by. What the shape is built to takes the walk up to whole kLeadWalkStepMm, and a build stores
 			// that with one kLeadWalkStepMm more, its reach lead, so a frame time jittering across one such
@@ -313,7 +315,7 @@ namespace ecs {
 			// ring) lies within his reach of where he stands, so where he takes the polygon path
 			// follows where he is, not where his last plain build fell. A stationary colonist hits none
 			// of these and keeps his build, and so does one walking over ground with nothing on it.
-			const geometry::Vec2i64 moved = observerMm - entry.builtMm;
+			const geometry::Vec2i64 moved = vision::nearestCopy(observerMm, entry.builtMm) - entry.builtMm;
 			bool due = !entry.built || geometry::dot(moved, moved) > geometry::Int128::product(kSightRebuildStepMm, kSightRebuildStepMm) ||
 					   entry.builtVersion != m_geometry.generation() || entry.tunablesVersion != tunablesVersion ||
 					   entry.radius != memory.sightRadius || passReachLeadMm > entry.reachLeadMm;
@@ -346,7 +348,7 @@ namespace ecs {
 			}
 			if (!due && !entry.hasPolygon) {
 				// On the plain disc his sight is the circle round where he stands.
-				entry.builtPos = pos.value;
+				entry.builtPoint = location.point;
 			}
 			// `lead` is the farthest he walks a pass since the build: a pass whose walk the reach lead's
 			// margin absorbs keeps the build but lengthens the lead the drawing widens by.
@@ -480,11 +482,11 @@ namespace ecs {
 				entry.reachMm		  = reachMm;
 				entry.built			  = true;
 				++entry.buildRevision;
-				entry.builtPos		  = pos.value;
+				entry.builtPoint	  = location.point;
 			}
 
 			const SightShape shape = shapeOf(entry);
-			lookOver(entity, pos.value, memory.sightRadius, &shape, memory, knowledge);
+			lookOver(entity, location.point, memory.sightRadius, &shape, memory, knowledge);
 		}
 
 		for (const Discovery& discovery : m_learnedScratch) {
@@ -506,7 +508,7 @@ namespace ecs {
 		}
 	}
 
-	void VisionSystem::rememberArea(EntityID observer, glm::vec2 center, float radiusMeters) {
+	void VisionSystem::rememberArea(EntityID observer, world::WorldPoint center, float radiusMeters) {
 		auto* memory = world->getComponent<Memory>(observer);
 		if (memory == nullptr) {
 			return;
@@ -630,34 +632,23 @@ namespace ecs {
 
 	void VisionSystem::lookOver(
 		EntityID			  observer,
-		glm::vec2			  center,
+		world::WorldPoint	  center,
 		float				  radiusMeters,
 		const SightShape*	  shape,
 		Memory&				  memory,
 		Knowledge*			  knowledge
 	) {
-		// Chunk size in world units (meters, since kTileSize = 1.0F)
-		constexpr float kChunkWorldSize = static_cast<float>(world::kChunkSize);
-
 		auto& registry = assets::AssetRegistry::Get();
 
-		// Calculate bounding box of vision in world coordinates
-		float minX = center.x - radiusMeters;
-		float maxX = center.x + radiusMeters;
-		float minY = center.y - radiusMeters;
-		float maxY = center.y + radiusMeters;
-
-		// Convert to chunk coordinate range
-		int32_t chunkMinX = static_cast<int32_t>(std::floor(minX / kChunkWorldSize));
-		int32_t chunkMaxX = static_cast<int32_t>(std::floor(maxX / kChunkWorldSize));
-		int32_t chunkMinY = static_cast<int32_t>(std::floor(minY / kChunkWorldSize));
-		int32_t chunkMaxY = static_cast<int32_t>(std::floor(maxY / kChunkWorldSize));
-
-		float sightRadiusSq = radiusMeters * radiusMeters;
+		const float sightRadiusSq = radiusMeters * radiusMeters;
+		const auto	inRadius	  = [&](world::WorldPoint candidate) {
+			  const glm::vec2 offset = world::offset(center, candidate);
+			  return offset.x * offset.x + offset.y * offset.y <= sightRadiusSq;
+		};
 
 		// A candidate already inside the sight radius is visible iff his sight shape holds it from where he
 		// stands (on its boundary counts as seen). The plain disc holds everything in radius.
-		auto visible = [&](const glm::vec2& candidatePos) -> bool { return shape == nullptr || shape->holds(center, candidatePos); };
+		auto visible = [&](world::WorldPoint candidate) -> bool { return shape == nullptr || shape->holds(center, candidate); };
 
 		// Reconciliation (vision-architecture D4): a remembered entity whose position
 		// the observer can see RIGHT NOW, but which is neither in the placement index
@@ -697,13 +688,10 @@ namespace ecs {
 					continue;
 				}
 
-				const glm::vec2 knownAt = playFrameMeters(known.position);
-				const float ddx = knownAt.x - center.x;
-				const float ddy = knownAt.y - center.y;
-				if (ddx * ddx + ddy * ddy > sightRadiusSq) {
+				if (!inRadius(known.position)) {
 					continue; // out of sight radius
 				}
-				if (!visible(knownAt)) {
+				if (!visible(known.position)) {
 					continue; // occluded -- can't see whether it's gone
 				}
 
@@ -716,7 +704,7 @@ namespace ecs {
 					continue; // unknown id -> can't verify -> keep
 				}
 
-				const world::ChunkCoordinate coord = world::worldToChunk({knownAt.x, knownAt.y});
+				const world::ChunkCoordinate coord = vision::chunkOf(known.position);
 				if (m_processedChunks->find(coord) == m_processedChunks->end()) {
 					continue; // chunk not placement-processed -> can't verify -> keep
 				}
@@ -728,8 +716,8 @@ namespace ecs {
 				constexpr float kPresenceEpsilon = 0.2F; // tiles; covers the 0.1m memory quantization
 				// hasNearby is the allocation-free presence check (queryRadius would
 				// build a vector just to test emptiness).
-				if (!chunkIndex->hasNearby(knownAt, kPresenceEpsilon, defName)) {
-					stale.push_back({key, knownAt, known.defNameId, false});
+				if (!chunkIndex->hasNearby(known.position, kPresenceEpsilon, defName)) {
+					stale.push_back({key, known.position, known.defNameId, false});
 				}
 			}
 			std::ranges::sort(stale, {}, &StaleCandidate::key);
@@ -737,100 +725,92 @@ namespace ecs {
 
 		// Pass 1: placed entities from world generation (needs placement data wired).
 		if (m_placementExecutor != nullptr && m_processedChunks != nullptr) {
-			// Query each potentially visible chunk for placed entities
-			for (int32_t cy = chunkMinY; cy <= chunkMaxY; ++cy) {
-				for (int32_t cx = chunkMinX; cx <= chunkMaxX; ++cx) {
-					world::ChunkCoordinate coord{cx, cy};
+			vision::forEachChunkNear(center, radiusMeters, [&](world::ChunkCoordinate coord) {
+				// Only query processed chunks for placed entities
+				if (m_processedChunks->find(coord) == m_processedChunks->end()) {
+					return;
+				}
 
-					// Only query processed chunks for placed entities
-					if (m_processedChunks->find(coord) == m_processedChunks->end()) {
+				const auto* chunkIndex = m_placementExecutor->getChunkIndex(coord);
+				if (chunkIndex == nullptr) {
+					return;
+				}
+
+				// Remember each discovered entity
+				for (const auto* placedEntity : chunkIndex->queryRadius(center, radiusMeters)) {
+					const world::WorldPoint placedAt = placedEntity->point();
+					// Occlusion gate: skip entities a wall hides.
+					if (!visible(placedAt)) {
 						continue;
 					}
 
-					const auto* chunkIndex = m_placementExecutor->getChunkIndex(coord);
-					if (chunkIndex == nullptr) {
+					// Get defNameId and capability mask for registry notification
+					uint32_t defNameId = registry.getDefNameId(placedEntity->defName);
+					if (defNameId == 0) {
 						continue;
 					}
+					uint16_t capabilityMask = registry.getCapabilityMask(defNameId);
 
-					// Query entities within sight radius from this chunk
-					auto nearbyEntities = chunkIndex->queryRadius(center, radiusMeters);
+					// Remember in colonist's memory (returns true only for NEW discoveries)
+					bool isNewDiscovery = memory.rememberWorldEntity(placedAt, defNameId, capabilityMask);
 
-					// Remember each discovered entity
-					for (const auto* placedEntity : nearbyEntities) {
-						// Occlusion gate: skip entities a wall hides.
-						if (!visible(placedEntity->position)) {
-							continue;
-						}
-
-						// Get defNameId and capability mask for registry notification
-						uint32_t defNameId = registry.getDefNameId(placedEntity->defName);
-						if (defNameId == 0) {
-							continue;
-						}
-						uint16_t capabilityMask = registry.getCapabilityMask(defNameId);
-
-						// Remember in colonist's memory (returns true only for NEW discoveries)
-						bool isNewDiscovery = memory.rememberWorldEntity(placedEntity->position, defNameId, capabilityMask);
-
-						if (isNewDiscovery && knowledge != nullptr) {
-							learn(observer, *knowledge, defNameId);
-						}
+					if (isNewDiscovery && knowledge != nullptr) {
+						learn(observer, *knowledge, defNameId);
 					}
 				}
-			}
+			});
 		}
 
 		// Pass 2: ECS entities with Appearance (e.g., bio piles created by ActionSystem).
 		// These are runtime-spawned entities, as opposed to those placed during world generation, movers
 		// (other colonists) among them.
-		for (auto [otherEntity, otherPos, appearance] : world->view<Position, Appearance>()) {
+		for (auto [otherEntity, otherLocation, appearance] : world->view<Location, Appearance>()) {
 			// Don't "see" yourself
 			if (otherEntity == observer) {
 				continue;
 			}
 
-			// Check if within sight radius
-			float dx = otherPos.value.x - center.x;
-			float dy = otherPos.value.y - center.y;
-			if (dx * dx + dy * dy <= sightRadiusSq) {
-				// Occlusion gate: skip entities a wall hides.
-				if (!visible(otherPos.value)) {
-					continue;
+			const world::WorldPoint otherAt = otherLocation.point;
+			if (!inRadius(otherAt)) {
+				continue;
+			}
+			// Occlusion gate: skip entities a wall hides.
+			if (!visible(otherAt)) {
+				continue;
+			}
+
+			// Get defNameId and capability mask from registry
+			uint32_t defNameId = registry.getDefNameId(appearance.defName);
+			if (defNameId != 0 && world->hasComponent<AgentRadius>(otherEntity)) {
+				// A mover (a Location and an AgentRadius): remembered where and when it was seen,
+				// its kind the def it appears as. Never a world entity, which is keyed by where it stands.
+				if (!m_sightingTime.has_value()) {
+					m_sightingTime = simulationSeconds(*world);
+				}
+				memory.rememberDynamicEntity(otherEntity, defNameId, otherAt, *m_sightingTime);
+				continue;
+			}
+			// A crated item is used for nothing until it is set up: a crated bed is no bed. Not counted as
+			// seen either, so an item the player re-crates where it stood is forgotten.
+			if (world->hasComponent<Packaged>(otherEntity)) {
+				continue;
+			}
+			if (defNameId != 0) {
+				if (!stale.empty()) {
+					const PlaceKey key = placeKey(otherAt, defNameId);
+					const auto	   it  = std::ranges::lower_bound(stale, key, {}, &StaleCandidate::key);
+					if (it != stale.end() && it->key == key) {
+						it->seen = true; // here in the ECS, so not gone
+					}
 				}
 
-				// Get defNameId and capability mask from registry
-				uint32_t defNameId = registry.getDefNameId(appearance.defName);
-				if (defNameId != 0 && world->hasComponent<AgentRadius>(otherEntity)) {
-					// A mover (navigation's Position + AgentRadius): remembered where and when it was seen,
-					// its kind the def it appears as. Never a world entity, which is keyed by where it stands.
-					if (!m_sightingTime.has_value()) {
-						m_sightingTime = simulationSeconds(*world);
-					}
-					memory.rememberDynamicEntity(otherEntity, defNameId, otherPos.value, *m_sightingTime);
-					continue;
-				}
-				// A crated item is used for nothing until it is set up: a crated bed is no bed. Not counted as
-				// seen either, so an item the player re-crates where it stood is forgotten.
-				if (world->hasComponent<Packaged>(otherEntity)) {
-					continue;
-				}
-				if (defNameId != 0) {
-					if (!stale.empty()) {
-						const uint64_t key = hashWorldEntity(otherPos.value, defNameId);
-						const auto	   it = std::ranges::lower_bound(stale, key, {}, &StaleCandidate::key);
-						if (it != stale.end() && it->key == key) {
-							it->seen = true; // here in the ECS, so not gone
-						}
-					}
+				uint16_t capabilityMask = registry.getCapabilityMask(defNameId);
 
-					uint16_t capabilityMask = registry.getCapabilityMask(defNameId);
+				// Remember in colonist's memory (returns true only for NEW discoveries)
+				bool isNewDiscovery = memory.rememberWorldEntity(otherAt, defNameId, capabilityMask);
 
-					// Remember in colonist's memory (returns true only for NEW discoveries)
-					bool isNewDiscovery = memory.rememberWorldEntity(otherPos.value, defNameId, capabilityMask);
-
-					if (isNewDiscovery && knowledge != nullptr) {
-						learn(observer, *knowledge, defNameId);
-					}
+				if (isNewDiscovery && knowledge != nullptr) {
+					learn(observer, *knowledge, defNameId);
 				}
 			}
 		}
@@ -842,39 +822,32 @@ namespace ecs {
 		}
 
 		// Pass 3: shore points, sampled along each chunk's water rings when the
-		// chunk was generated (terrain polygons D11).
+		// chunk was generated (terrain polygons D11), in the chunk's own frame.
 		if (m_chunkManager != nullptr && m_shoreDefNameId != 0) {
-			for (int32_t cy = chunkMinY; cy <= chunkMaxY; ++cy) {
-				for (int32_t cx = chunkMinX; cx <= chunkMaxX; ++cx) {
-					world::ChunkCoordinate coord{cx, cy};
+			vision::forEachChunkNear(center, radiusMeters, [&](world::ChunkCoordinate coord) {
+				const auto* chunk = m_chunkManager->getChunk(coord);
+				if (chunk == nullptr || !chunk->isReady()) {
+					return;
+				}
 
-					const auto* chunk = m_chunkManager->getChunk(coord);
-					if (chunk == nullptr || !chunk->isReady()) {
+				const world::Frame chunkFrame(coord);
+				for (const geometry::Vec2i64& shoreMillimeters : chunk->terrainPolygons().shorePoints) {
+					const world::WorldPoint shoreAt = chunkFrame.point(shoreMillimeters);
+					if (!inRadius(shoreAt)) {
+						continue;
+					}
+					// Occlusion gate: skip shore a wall hides.
+					if (!visible(shoreAt)) {
 						continue;
 					}
 
-					for (const geometry::Vec2i64& shorePoint : chunk->terrainPolygons().shorePoints) {
-						const cedar::Vec2 meters = geometry::dequantize(shorePoint);
-						const glm::vec2		   shoreWorldPos{meters.x, meters.y};
+					memory.rememberWorldEntity(shoreAt, m_shoreDefNameId, m_shoreCapabilityMask);
 
-						// Check if within sight radius
-						float dx = shoreWorldPos.x - center.x;
-						float dy = shoreWorldPos.y - center.y;
-						if (dx * dx + dy * dy <= sightRadiusSq) {
-							// Occlusion gate: skip shore a wall hides.
-							if (!visible(shoreWorldPos)) {
-								continue;
-							}
-
-							memory.rememberWorldEntity(shoreWorldPos, m_shoreDefNameId, m_shoreCapabilityMask);
-
-							if (knowledge != nullptr) {
-								learn(observer, *knowledge, m_shoreDefNameId);
-							}
-						}
+					if (knowledge != nullptr) {
+						learn(observer, *knowledge, m_shoreDefNameId);
 					}
 				}
-			}
+			});
 		}
 	}
 

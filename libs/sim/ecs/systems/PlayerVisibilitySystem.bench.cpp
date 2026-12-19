@@ -78,7 +78,7 @@ namespace {
 			PlayerVisibilitySystem& visibility = world.registerSystem<PlayerVisibilitySystem>();
 			std::mt19937			random(29);
 			std::uniform_real_distribution<float> unit(0.0F, 1.0F);
-			visibility.revealLanding({0.0F, 0.0F}, 150.0F);
+			visibility.revealLanding(ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 150.0F);
 
 			std::vector<Walker> walkers;
 			for (int i = 0; i < colonists; ++i) {
@@ -258,7 +258,7 @@ namespace {
 			PlayerVisibilitySystem& visibility = world.registerSystem<PlayerVisibilitySystem>();
 			vision.setConstructionWorld(&walls);
 			visibility.setConstructionWorld(&walls);
-			visibility.revealLanding({0.0F, 0.0F}, 150.0F);
+			visibility.revealLanding(ecs::playFramePoint(glm::vec2{0.0F, 0.0F}), 150.0F);
 			std::mt19937 random(31);
 
 			std::vector<Resident> residents;

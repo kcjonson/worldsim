@@ -1,8 +1,11 @@
 #include "GeometryIndex.h"
 
+#include "SightPoints.h"
+
 #include <assets/ConstructionRegistry.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/OpeningGeometry.h>
+#include <construction/StructureFrame.h>
 
 #include <offset/WallOffset.h>
 
@@ -19,15 +22,6 @@ namespace ecs {
 
 		// A hit snaps to the millimetre, so one within 0.71 mm of the eye or of a ray lands on it.
 		constexpr std::int64_t kHitSnapsOntoTheRayMm = 1;
-
-		// The centerline point `alongMm` from `a` toward `b`, clamped to the segment
-		// and rounded to the millimetre.
-		geometry::Vec2i64 pointAlong(const geometry::Vec2i64& a, const geometry::Vec2i64& b, double lengthMm, std::int64_t alongMm) {
-			const double fraction = std::clamp(static_cast<double>(alongMm) / lengthMm, 0.0, 1.0);
-			return {
-				a.x + std::llround(static_cast<double>(b.x - a.x) * fraction), a.y + std::llround(static_cast<double>(b.y - a.y) * fraction)
-			};
-		}
 
 		// An occluder from `from` to `to` of wall `source` in body `body`, with its box.
 		GeometryIndex::OccluderRecord record(construction::SegmentId source, std::size_t body, geometry::Vec2i64 from, geometry::Vec2i64 to) {
@@ -56,7 +50,7 @@ namespace ecs {
 				sum		  = sum + corner;
 			}
 			const auto count = static_cast<std::int64_t>(corners.size());
-			body.centre		 = {sum.x / count, sum.y / count};
+			body.centre		 = vision::meanOf(sum, count);
 			body.previousEdge.resize(body.edges.size());
 			for (std::uint32_t index = 0; index < body.edges.size(); ++index) {
 				// Every outline loop closes, so some edge ends at each corner.
@@ -262,6 +256,22 @@ namespace ecs {
 
 		const construction::ConstructionWorld& world = *m_world;
 
+		// Each built wall's ends in sight's millimetres, read in its structure's frame and moved out of it by the
+		// frame's corner, a whole-chunk shift.
+		std::unordered_map<construction::SegmentId, std::pair<geometry::Vec2i64, geometry::Vec2i64>> wallEnds;
+		for (const construction::StructureGroup& structure : world.structures()) {
+			const geometry::Vec2i64 corner = vision::millimetersOf(structure.frame.point(geometry::Vec2i64{0, 0}));
+			for (const construction::SegmentId id : structure.walls) {
+				const construction::WallSegment* segment = world.getSegment(id);
+				if (segment == nullptr || !construction::isBuilt(*segment)) {
+					continue;
+				}
+				if (const std::optional<construction::WallInFrame> wall = construction::inFrame(structure.frame, world, *segment)) {
+					wallEnds.emplace(id, std::pair{wall->start + corner, wall->end + corner});
+				}
+			}
+		}
+
 		// The built walls as the offsetter takes them, the spans their transparent
 		// openings leave open, and the id of each.
 		const std::unordered_map<construction::SegmentId, construction::OpeningGaps> openingsByWall =
@@ -274,14 +284,13 @@ namespace ecs {
 			if (!construction::isBuilt(segment)) {
 				continue; // blueprint walls do not occlude
 			}
-			const construction::Vertex* v0 = world.getVertex(segment.v0);
-			const construction::Vertex* v1 = world.getVertex(segment.v1);
-			const std::int64_t			half = construction::halfThicknessMm(segment);
-			if (v0 == nullptr || v1 == nullptr || half <= 0) {
+			const auto		   ends = wallEnds.find(segment.id);
+			const std::int64_t half = construction::halfThicknessMm(segment);
+			if (ends == wallEnds.end() || half <= 0) {
 				continue;
 			}
-			const geometry::Vec2i64 a		 = v0->pos;
-			const geometry::Vec2i64 b		 = v1->pos;
+			const geometry::Vec2i64 a		 = ends->second.first;
+			const geometry::Vec2i64 b		 = ends->second.second;
 			const double			lengthMm = std::hypot(static_cast<double>(b.x - a.x), static_cast<double>(b.y - a.y));
 			if (lengthMm <= 0.0) {
 				continue; // degenerate; a built zero-length wall should not exist

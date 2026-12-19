@@ -60,8 +60,14 @@ namespace worldview {
 	// crosses, and a thing's anti-aliased fringe.
 	constexpr float kDrawBoundMarginPixels = 2.0F;
 
-	// The committed record's triangles as meshes in world meters, each within kSeenMeshVertexLimit.
-	std::vector<cedar::TessellatedMesh> seenMeshes(const std::vector<vision::SeenArea::Triangle>& triangles);
+	// How far the camera may move from the record's anchor, on either axis, before the record is uploaded again about
+	// the camera's cell: float metres hold a tenth of a millimetre this close.
+	constexpr std::int64_t kSeenMeshReanchorMm = 4 * vision::kSeenBoxCellMm;
+
+	// The committed record's triangles in order as meshes, each within kSeenMeshVertexLimit, all in metres from the one
+	// `anchor` (sight's millimetres), so a corner two triangles share rounds to the same float in every mesh and the
+	// record has no cracks. Each triangle is read near the anchor from its first corner.
+	std::vector<cedar::TessellatedMesh> seenMeshes(const std::vector<vision::SeenArea::Triangle>& triangles, const geometry::Vec2i64& anchor);
 
 	// What this frame can show, for drawing to cull against: with the cover drawn, the seen boxes in
 	// view (PlayerVisibilitySystem::appendSeenBoxes), each grown by kDrawBoundMarginPixels, since
@@ -164,6 +170,8 @@ namespace worldview {
 		[[nodiscard]] const SeenFeather&				seenFeather() const { return feather; }
 		// The record's meshes as uploaded, and how many times the record has been uploaded.
 		[[nodiscard]] std::size_t	meshCount() const { return meshes.size(); }
+		// Where every uploaded mesh of the record is measured from.
+		[[nodiscard]] const geometry::Vec2i64& meshAnchor() const { return uploadedAnchor; }
 		[[nodiscard]] std::uint64_t uploads() const { return uploadCount; }
 
 	  private:
@@ -173,7 +181,7 @@ namespace worldview {
 		struct ColonistState {
 			DrawnShadows							   shadows;
 			bool									   placed = false;
-			glm::dvec2								   lastPosition{0.0};
+			geometry::Vec2i64						   lastStanding{0, 0};
 			bool									   hasOffsets = false;
 			std::vector<std::int64_t>				   lastOffsets;
 			std::vector<geometry::Vec2i64>			   bright;
@@ -200,7 +208,7 @@ namespace worldview {
 			std::size_t		  colonist = 0; // into the frame's colonists in view
 		};
 
-		void upload(const vision::SeenArea& seen);
+		void upload(const vision::SeenArea& seen, const geometry::Vec2i64& anchor);
 		void retire(std::vector<cedar::InstancedMeshHandle>& uploaded);
 		void uploadPieces(std::span<const ValueTriangle> pieces, glm::dvec2 anchorMm, std::vector<cedar::InstancedMeshHandle>& into);
 		void gather(
@@ -213,7 +221,8 @@ namespace worldview {
 			float							   frameSeconds
 		);
 
-		std::vector<cedar::InstancedMeshHandle>		   meshes;
+		std::vector<cedar::InstancedMeshHandle>			   meshes;
+		geometry::Vec2i64								   uploadedAnchor{0, 0};
 		std::optional<std::uint64_t>					   uploadedEpoch;
 		std::uint64_t									   uploadCount = 0;
 		std::uint64_t									   frameNumber = 0;

@@ -25,7 +25,7 @@ namespace ecs {
 					upper = glm::max(upper, point);
 				}
 				seeds.insert(seeds.end(), polygon.outer.begin(), polygon.outer.end());
-				verdict.reachesUnexplored = verdict.reachesUnexplored || (inputs.visibility != nullptr && !inputs.visibility->covers(polygon.outer));
+				verdict.reachesUnexplored = verdict.reachesUnexplored || (inputs.visibility != nullptr && !inputs.visibility->covers(playFramePoints(polygon.outer)));
 			}
 		}
 		const glm::vec2 reach{assets::kLargestColonistRadiusMeters, assets::kLargestColonistRadiusMeters};
@@ -51,7 +51,7 @@ namespace ecs {
 			.faces = std::move(meshed.open), .blocked = std::move(meshed.blocked), .edges = std::move(meshed.blockedEdges), .meshEdges = std::move(meshed.meshEdges)
 		};
 		if (inputs.visibility != nullptr) {
-			inputs.visibility->appendSeenEdges(lower - reach, upper + reach, ground.seenEdges);
+			inputs.visibility->appendSeenEdges(playFramePoint(lower - reach), glm::dvec2(upper - lower + 2.0F * reach), ground.seenEdges);
 		}
 
 		// Each area as eroded on its own when its def loaded, put where the item stands: only the world is subtracted here.
@@ -61,7 +61,7 @@ namespace ecs {
 			);
 			for (geometry::RegionPolygon& piece : region.pieces) {
 				// Cut at the seen edge, a piece lies all on seen ground or all off it.
-				if (inputs.visibility == nullptr || inputs.visibility->isSeen(assets::pointInside(piece))) {
+				if (inputs.visibility == nullptr || inputs.visibility->isSeen(playFramePoint(assets::pointInside(piece)))) {
 					verdict.standing.pieces.push_back(std::move(piece));
 				}
 			}

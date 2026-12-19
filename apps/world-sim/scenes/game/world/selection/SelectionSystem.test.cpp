@@ -244,9 +244,9 @@ TEST_F(SelectionVisibilityTest, MoverThatIsNotAColonistIsSelectableOnlyWhileVisi
 	addMover({10.0F, 0.0F});
 	addMover({30.0F, 0.0F});
 	seen.look();
-	ASSERT_TRUE(seen.visibility.isVisible({10.0F, 0.0F}));
-	ASSERT_TRUE(seen.visibility.isSeen({30.0F, 0.0F}));
-	ASSERT_FALSE(seen.visibility.isVisible({30.0F, 0.0F}));
+	ASSERT_TRUE(seen.visibility.isVisible(ecs::playFramePoint(glm::vec2{10.0F, 0.0F})));
+	ASSERT_TRUE(seen.visibility.isSeen(ecs::playFramePoint(glm::vec2{30.0F, 0.0F})));
+	ASSERT_FALSE(seen.visibility.isVisible(ecs::playFramePoint(glm::vec2{30.0F, 0.0F})));
 	clickAt({10.0F, 0.0F});
 	EXPECT_TRUE(selected<world_sim::ResourcePileSelection>());
 	clickAt({30.0F, 0.0F});

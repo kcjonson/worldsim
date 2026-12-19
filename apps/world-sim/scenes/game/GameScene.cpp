@@ -1724,7 +1724,7 @@ namespace {
 			const ecs::NavigationSystem::GroupSpawn landing = prepareLandingClearing(drop, crewSize, navSystem);
 			// The landing area is seen before the crew exists (player-visibility rule 8), round the same drop and
 			// from the same radius as nav's landing limit.
-			ecsWorld->getSystem<ecs::PlayerVisibilitySystem>().revealLanding(drop, ecs::NavigationSystem::kLandingSightMeters);
+			ecsWorld->getSystem<ecs::PlayerVisibilitySystem>().revealLanding(ecs::playFramePoint(drop), ecs::NavigationSystem::kLandingSightMeters);
 			m_spawnPosition = landing.center;
 
 			// The clearing center is the colony's home anchor. Store it once here, in the one
@@ -1772,7 +1772,7 @@ namespace {
 			// what is within the nav landing limit's radius of the drop. groupSpawnPoints has already
 			// waited for that area's chunks and cleared round the crew, so nothing cleared is remembered.
 			for (const ecs::EntityID member : crew) {
-				visionSystem.rememberArea(member, drop, ecs::NavigationSystem::kLandingSightMeters);
+				visionSystem.rememberArea(member, ecs::playFramePoint(drop), ecs::NavigationSystem::kLandingSightMeters);
 				if (const auto* memory = ecsWorld->getComponent<ecs::Memory>(member)) {
 					LOG_DEBUG(
 						Game,

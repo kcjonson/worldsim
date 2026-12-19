@@ -175,6 +175,9 @@ namespace assets {
 		/// box round the circle, each cell's in the order they were filed.
 		[[nodiscard]] std::vector<const PlacedEntity*> queryRadius(world::WorldPoint center, float radius) const;
 
+		/// Whether an entity of `defName` lies within `radius` metres of `center`, edge included.
+		[[nodiscard]] bool hasNearby(world::WorldPoint center, float radius, const std::string& defName) const;
+
 		/// The entities in the box with low corner `low` and `size` metres east and north, edges included, in the
 		/// same order.
 		[[nodiscard]] std::vector<const PlacedEntity*> queryBox(world::WorldPoint low, glm::vec2 size) const;

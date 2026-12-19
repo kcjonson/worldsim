@@ -9,6 +9,7 @@
 #include <construction/RoomDetection.h>
 #include <construction/SeamClosure.h>
 #include <construction/SnapEngine.h>
+#include <construction/StructureFrame.h>
 #include <construction/WallHostInvariant.test.h>
 #include <ecs/components/AgentRadius.h>
 #include <ecs/EntityPosition.h>
@@ -589,7 +590,7 @@ namespace {
 		[[nodiscard]] geometry::nav::NavMesh mesh() const {
 			geometry::nav::NavMeshInput input;
 			input.polygons.push_back(nav::borderRing({-10000, -10000}, {10000, 10000}));
-			nav::extractWalls(drawing->world(), assets::ConstructionRegistry::Get(), input.polygons, input.doors);
+			nav::extractWalls(drawing->world(), construction::piecesInReach(drawing->world(), construction::test::playFrame()), assets::ConstructionRegistry::Get(), input.polygons, input.doors);
 			nav::appendSeamClosures(drawing->world(), construction::piecesInReach(drawing->world(), construction::test::playFrame()), input.polygons);
 			return geometry::nav::buildNavMesh(input);
 		}

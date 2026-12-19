@@ -359,7 +359,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		  if (visibility == nullptr || ecs::isColonyMember(*ecsWorld, entity)) {
 			  return true;
 		  }
-		  return ecsWorld->getComponent<ecs::AgentRadius>(entity) != nullptr ? visibility->isVisible(position) : visibility->isSeen(position);
+		  return ecsWorld->getComponent<ecs::AgentRadius>(entity) != nullptr ? visibility->isVisible(ecs::playFramePoint(position)) : visibility->isSeen(ecs::playFramePoint(position));
 	};
 
 	// Priority 1: Check ECS colonists first (dynamic, moving entities). Centroid pre-cull
@@ -593,7 +593,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 			if (def == nullptr || !def->capabilities.hasAny()) {
 				continue;
 			}
-			if (visibility != nullptr && !visibility->isSeen(placedEntity->position)) {
+			if (visibility != nullptr && !visibility->isSeen(placedEntity->point())) {
 				continue;
 			}
 			if (!placedUnderClick(*placedEntity, worldPos, kSelectionRadius)) {
@@ -622,7 +622,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 	// insertion order; a contained hit wins, tie-break the highest id (deterministic,
 	// matching foundationAt / segmentAt). Openings don't overlap, so "contained"
 	// resolves uniquely except on a shared boundary, which the id tie-break settles.
-	const bool clickSeen = visibility == nullptr || visibility->isSeen(worldPos);
+	const bool clickSeen = visibility == nullptr || visibility->isSeen(ecs::playFramePoint(worldPos));
 	if (constructionWorld != nullptr && clickSeen) {
 		construction::OpeningId hitOpening = construction::kInvalidOpening;
 		for (const auto& opening : constructionWorld->openings()) {

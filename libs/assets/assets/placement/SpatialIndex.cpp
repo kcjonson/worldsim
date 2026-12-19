@@ -124,6 +124,20 @@ namespace assets {
 		return result;
 	}
 
+	bool SpatialIndex::hasNearby(world::WorldPoint center, float radius, const std::string& defName) const {
+		const float radiusSq = radius * radius;
+		bool		found = false;
+		eachInBox(center + glm::vec2{-radius, -radius}, glm::dvec2{2.0 * radius}, [&](const PlacedEntity& entity) {
+			if (entity.defName != defName) {
+				return true;
+			}
+			const glm::vec2 diff = world::offset(center, entity.point());
+			found				 = diff.x * diff.x + diff.y * diff.y <= radiusSq;
+			return !found;
+		});
+		return found;
+	}
+
 	std::vector<const PlacedEntity*> SpatialIndex::queryBox(world::WorldPoint low, glm::vec2 size) const {
 		std::vector<const PlacedEntity*> result;
 		eachInBox(low, glm::dvec2{size}, [&](const PlacedEntity& entity) {

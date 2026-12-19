@@ -46,9 +46,9 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
     for (auto [entity, location, rot, appearance] :
          world->view<ecs::Location, ecs::Rotation, ecs::Appearance>()) {
         // A thing that moves by itself shows only while a colonist can see it (player-visibility.md 3.6);
-        // colonists always draw. Sight answers in the play frame until it moves to points (world-coordinates.md 13, step 14).
+        // colonists always draw.
         if (visibility != nullptr && world->getComponent<ecs::AgentRadius>(entity) != nullptr &&
-            !ecs::isColonyMember(*world, entity) && !visibility->isVisible(world->getComponent<ecs::Position>(entity)->value)) {
+            !ecs::isColonyMember(*world, entity) && !visibility->isVisible(location.point)) {
             continue;
         }
         const glm::vec2 position = world::offset(originPoint, location.point);
