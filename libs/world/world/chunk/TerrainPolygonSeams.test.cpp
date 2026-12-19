@@ -32,6 +32,8 @@
 #include "world/chunk/TerrainPolygonTestSupport.h"
 #include "world/chunk/TilePostProcessor.h"
 
+#include <core/ShiftGrid.h>
+#include <math/DeterministicMath.h>
 #include <random/HashNoise.h>
 
 #include <gtest/gtest.h>
@@ -814,4 +816,58 @@ TEST(TerrainPolygonSeamsTest, RealRiverBorderTilesPostProcessTheSameFromEitherCh
 	}
 	std::cout << "[ real surface seams ] " << tally.tiles << " border tiles (" << tally.mud << " mud, " << tally.bars << " bar)\n";
 	EXPECT_GT(tally.mud, 20U) << "the river crosses the borders with mud on its banks";
+}
+
+// One pond read in two chunks' frames 512 m apart. For each world seed, near a place of its own,
+// the centre is put on the shift grid where the rim's first vertex (straight east, its noise worked
+// out as pondRim does) lands within 1e-13 m of a half-millimetre boundary; a vertex summed from an
+// unsnapped offset rounds a millimetre apart in the two frames there.
+TEST(TerrainPolygonPondRim, SameMillimetreInFramesAWholeNumberOfMetresApart) {
+	const WorldGrid					 sheet = WorldGrid::landingLaid();
+	const terrain_detail::NoiseFrame east{sheet, {Sheet::Main, 1, 0}};
+	const terrain_detail::NoiseFrame west{sheet, {Sheet::Main, 0, 0}};
+	constexpr double				 kFrameShiftM  = 512.0;
+	constexpr int64_t				 kFrameShiftMm = 512000;
+	const double					 noiseAmpM	   = static_cast<double>(Builder::kPondRimNoiseAmpMm) / 1000.0;
+	const double					 c			   = foundation::det_math::cos(0.0);
+	const double					 s			   = foundation::det_math::sin(0.0);
+	int								 aimed		   = 0;
+	for (uint64_t worldSeed = 1; worldSeed <= 400000 && aimed < 8; ++worldSeed) {
+		// A half-millimetre boundary is (2m + 1) / 2000 m, which sits on the shift grid's 1/125ths
+		// only, so the radius varies too, or no centre gets near enough.
+		Pond		 pond{0.0, geometry::onShiftGrid(200.25), 1.0F + 0.001F * static_cast<float>(worldSeed % 997), 0.7F, 2.1F, 150};
+		const double radius = worldgen::PondNetwork2D::rimRadiusAt(pond, 0.0);
+		const uint32_t seed		= terrain_detail::purposeSeed(worldSeed, terrain_detail::kSaltPondRim);
+		double		   cx		= geometry::onShiftGrid(64.0 + 0.00737 * static_cast<double>(worldSeed % 20000));
+		double		   offset	= 0.0;
+		double		   boundary = 0.0;
+		bool		   settled	= false;
+		for (int round = 0; round < 3 && !settled; ++round) {
+			const Vec2i64 rimMm = terrain_detail::toMm(geometry::Vec2d{cx, pond.cy} + geometry::onShiftGrid(geometry::Vec2d{radius * c, radius * s}));
+			const double  perturbation =
+				noiseAmpM *
+				static_cast<double>(terrain_detail::worldNoise(east, rimMm, Builder::kBankNoiseWavelengthM, seed, Builder::kBankNoiseOctaves));
+			const double next = (radius + perturbation) * c;
+			settled			  = round > 0 && next == offset;
+			offset			  = next;
+			if (!settled) {
+				boundary = (std::floor((cx + offset) * 1000.0) + 0.5) / 1000.0;
+				cx		 = geometry::onShiftGrid(boundary - offset);
+			}
+		}
+		if (!settled || std::abs((cx + offset) - boundary) > 1.0e-13) {
+			continue;
+		}
+		++aimed;
+		pond.cx			   = cx;
+		const Ring eastRim = terrain_detail::pondRim(pond, worldSeed, east);
+		Pond	   moved   = pond;
+		moved.cx		   = cx + kFrameShiftM;
+		const Ring westRim = terrain_detail::pondRim(moved, worldSeed, west);
+		ASSERT_EQ(westRim.size(), eastRim.size());
+		for (size_t k = 0; k < eastRim.size(); ++k) {
+			EXPECT_EQ(westRim[k], (Vec2i64{eastRim[k].x + kFrameShiftMm, eastRim[k].y})) << "seed " << worldSeed << " vertex " << k;
+		}
+	}
+	EXPECT_GE(aimed, 4);
 }

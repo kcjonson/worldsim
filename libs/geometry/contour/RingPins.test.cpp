@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 #include <gtest/gtest.h>
@@ -147,6 +148,33 @@ TEST(ResampleRing, UnpinnedRingStartsAtVertexZero) {
 	EXPECT_EQ(r[4], (Vec2i64{4000, 0}));
 	EXPECT_EQ(r[15], (Vec2i64{0, 1000}));
 	EXPECT_EQ(std::count(pinned.begin(), pinned.end(), std::uint8_t{1}), 0);
+}
+
+// One pinned square read in frames a whole number of metres apart, some of them
+// negative. Each 7 mm side resamples to four steps, so the middle point sits on
+// a half-millimetre tie; rounded at the frame's own coordinates it went away
+// from zero, a millimetre apart either side of zero.
+TEST(ResampleRing, SameRingInFramesAWholeNumberOfMetresApart) {
+	const Ring					 square = {{0, 0}, {7, 0}, {7, 7}, {0, 7}};
+	const std::array<Vec2i64, 5> shifts = {
+		Vec2i64{0, 0}, Vec2i64{512000, 512000}, Vec2i64{-512000, -512000}, Vec2i64{-1024000, 512000}, Vec2i64{131072000, -3584000}
+	};
+	Ring					  home = square;
+	std::vector<std::uint8_t> homePinned(home.size(), 1);
+	resampleRing(home, 2, homePinned);
+	ASSERT_EQ(home.size(), 16u);
+	for (const Vec2i64& shift : shifts) {
+		Ring moved = square;
+		for (Vec2i64& point : moved) {
+			point = {point.x + shift.x, point.y + shift.y};
+		}
+		std::vector<std::uint8_t> pinned(moved.size(), 1);
+		resampleRing(moved, 2, pinned);
+		ASSERT_EQ(moved.size(), home.size());
+		for (std::size_t k = 0; k < home.size(); ++k) {
+			EXPECT_EQ(moved[k], (Vec2i64{home[k].x + shift.x, home[k].y + shift.y})) << shift.x << ',' << shift.y << " vertex " << k;
+		}
+	}
 }
 
 TEST(ResampleRing, KeepsPinsAndSpacing) {
