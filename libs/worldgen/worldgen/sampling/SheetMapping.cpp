@@ -15,6 +15,9 @@ namespace worldgen {
 		constexpr double kRadToDeg = 180.0 / kPi;
 		constexpr double kLn2 = 0.69314718055994530942;
 		constexpr double kSqrtHalf = 0.70710678118654752440;
+		// atanh(sin(60 degrees)), written out so that no library call decides the world's layout (section 2.1).
+		constexpr double kJoinLineStretch = 1.3169578969248166;
+		constexpr double kChunkMeters = 512.0;
 		// Short of a pole, where the cylinder runs to infinity; far past the join lines either way.
 		constexpr double kLargestSine = 1.0 - 1e-12;
 
@@ -104,6 +107,11 @@ namespace worldgen {
 		// s / cos(latitude), and on this cylinder 1 / cos(latitude) is cosh(y / (R s)).
 		const double rise = foundation::det_math::exp(yMeters / scaledRadius);
 		return sheetScale * 0.5 * (rise + 1.0 / rise);
+	}
+
+	std::int32_t SheetMapping::rowsEachWay() const {
+		assert(wraps());
+		return static_cast<std::int32_t>(std::floor(scaledRadius * kJoinLineStretch / kChunkMeters));
 	}
 
 	double SheetMapping::wrapEast(double dxMeters) const {

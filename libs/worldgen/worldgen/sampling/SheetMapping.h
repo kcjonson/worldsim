@@ -10,6 +10,7 @@
 #include "worldgen/grid/SphereGrid.h"
 #include "worldgen/sampling/SphericalProjection.h"
 
+#include <cstdint>
 #include <optional>
 
 namespace worldgen {
@@ -23,6 +24,10 @@ namespace worldgen {
 
 		[[nodiscard]] bool	 wraps() const { return width > 0.0; }
 		[[nodiscard]] double widthMeters() const { return width; }
+
+		// The main sheet's rows of 512 m chunks each way of the equator, -M to M - 1: M = floor(R s j / 512 m), the
+		// join lines at their outer edges (docs/technical/world-coordinates.md 2.1). Only on a sheet that wraps.
+		[[nodiscard]] std::int32_t rowsEachWay() const;
 
 		// Longitude in [-180, 180).
 		[[nodiscard]] LatLon toLatLon(double xMeters, double yMeters) const;

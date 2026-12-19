@@ -132,16 +132,12 @@ std::vector<TileId> neighboursNearestFirst(const SphereGrid& grid, TileId tile, 
     return out;
 }
 
-// Whether a place lies in the last kJoinLineMarginRows rows before a join line, or past it. The rows are
-// WorldGrid::planet's: -M to M - 1, M = floor(R s j / 512 m), with j written out as it is there
-// (docs/technical/world-coordinates.md 2.1). A sheet that does not wrap has no join line.
-bool nearJoinLine(const GeneratedWorld& world, const SheetMapping& sheet, LatLon place) {
+// Whether a place lies in the last kJoinLineMarginRows rows before a join line, or past it. A sheet that does
+// not wrap has no join line.
+bool nearJoinLine(const SheetMapping& sheet, LatLon place) {
     if (!sheet.wraps()) return false;
-    constexpr double kJoinLineStretch = 1.3169578969248166;
     constexpr double kChunkMeters = 512.0;
-    const double     radius = world.derived.planetRadiusMeters;
-    const double     sheetScale = sheet.widthMeters() / (2.0 * std::numbers::pi * radius);
-    const double     rowsEachWay = std::floor(radius * sheetScale * kJoinLineStretch / kChunkMeters);
+    const double     rowsEachWay = static_cast<double>(sheet.rowsEachWay());
     const double     row = std::floor(sheet.toSheet(place).y / kChunkMeters);
     return row >= rowsEachWay - kJoinLineMarginRows || row < -rowsEachWay + kJoinLineMarginRows;
 }
@@ -157,7 +153,7 @@ SpawnSite spawnAt(const std::shared_ptr<const GeneratedWorld>& world, const Shee
 // clear drop.
 std::optional<LandingSite> landAt(const std::shared_ptr<const GeneratedWorld>& world, const BiomeProvisionTable& provisions,
                                   const SheetMapping& sheet, LatLon anchor) {
-    if (nearJoinLine(*world, sheet, anchor)) return std::nullopt;
+    if (nearJoinLine(sheet, anchor)) return std::nullopt;
     const SpawnSite spawn = spawnAt(world, sheet, anchor);
     if (!spawn.clear || (spawn.water != SpawnWater::River && spawn.water != SpawnWater::Lake)) return std::nullopt;
     const bool river = spawn.water == SpawnWater::River;
@@ -339,7 +335,7 @@ LandingSite resolveLandingSite(const std::shared_ptr<const GeneratedWorld>& worl
     const bool spawnFields = (planet.validFields & kSpawnSearchFields) == kSpawnSearchFields;
     const WaterClass water = hasOceanNeighbor(planet, picked) ? WaterClass::Coastal : WaterClass::RainFed;
 
-    if (nearJoinLine(planet, sheet, pick)) {
+    if (nearJoinLine(sheet, pick)) {
         return LandingSite{pick, picked, FreshWaterFeature::None, SpawnSite{}, assessLandingTile(planet, provisions, picked, water), true};
     }
 
