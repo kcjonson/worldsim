@@ -30,7 +30,7 @@ namespace world {
 		// The phase moves every sample before it is split into a cell and the meters into it. On the
 		// landing-laid sheet a sample is whole meters, so that is the cell and remainder the whole
 		// meters gave with the phase added after.
-		const int64_t	  origin = static_cast<int64_t>(east ? args.chunk.x : args.chunk.y) * kPerChunk +
+		const int64_t	  origin = static_cast<int64_t>(east ? args.chunk.column() : args.chunk.row()) * kPerChunk +
 								   (east ? args.offsetX : args.offsetY) * kPerMeter + fromMeters(static_cast<double>(args.phaseM));
 		const auto		  axisAt = [&](int64_t place) { return east ? lattice.column(place) : lattice.row(place); };
 		const float		  inverse = 1.0F / static_cast<float>(east ? lattice.cellMetersEast() : lattice.cellMetersNorth());

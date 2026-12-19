@@ -434,7 +434,7 @@ TEST_F(DynamicEntityTranslationTest, TheSameThingsHandCedarTheSameDrawsAtAnyWhol
 	const std::array<glm::dvec2, 3>			 around{glm::dvec2(2.0, 1.0), glm::dvec2(9.75, -6.5), glm::dvec2(-0.003, 4.004)};
 	const auto drawnAt = [&](std::int32_t columns, std::int32_t rows) {
 		const auto shifted = [&](world::WorldPoint point) {
-			return world::WorldPoint(world::ChunkCoordinate(point.chunk().x + columns, point.chunk().y + rows), point.metersInChunk());
+			return world::WorldPoint(world::ChunkCoordinate(world::Sheet::Main, point.chunk().column() + columns, point.chunk().row() + rows), point.metersInChunk());
 		};
 		ecs::World							  things;
 		things.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
@@ -448,7 +448,7 @@ TEST_F(DynamicEntityTranslationTest, TheSameThingsHandCedarTheSameDrawsAtAnyWhol
 		world::WorldCamera view;
 		view.setCenter(shifted(camera));
 		view.setZoom(3.0F);
-		const world::ChunkCoordinate beside(view.currentChunk().x + 1, view.currentChunk().y);
+		const world::ChunkCoordinate beside(world::Sheet::Main, view.currentChunk().column() + 1, view.currentChunk().row());
 		render.setOrigin(beside);
 		things.update(0.016F);
 		const std::vector<assets::EntitySprite>& records = render.getRenderData();

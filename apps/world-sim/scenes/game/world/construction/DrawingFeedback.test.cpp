@@ -4,6 +4,7 @@
 
 #include <assets/ConstructionRegistry.h>
 #include <construction/CornerAngles.h>
+#include <ecs/EntityPosition.h>
 #include <world/camera/WorldCamera.h>
 
 #include <gtest/gtest.h>
@@ -145,7 +146,7 @@ namespace {
 		}
 
 		cedar::Vec2 screen(cedar::Vec2 world) const {
-			return camera.worldToScreen(world.x, world.y, viewportWidth, viewportHeight, kPixelsPerMeter);
+			return camera.worldToScreen(ecs::playFramePoint(glm::vec2(world.x, world.y)), viewportWidth, viewportHeight, kPixelsPerMeter);
 		}
 
 		// The world point at `screenPoint`, at the camera's current zoom.
@@ -1527,7 +1528,7 @@ TEST_F(DrawingFeedbackTest, OnlyTheLabelsFollowTheUiScale) {
 		if (chance(0.3F)) {
 			// Where the preview puts its rejection reason: below and right of the snapped point.
 			camera.setZoom(frame.zoom);
-			const cedar::Vec2 tip = camera.worldToScreen(frame.cursor.x, frame.cursor.y, kWidth, kHeight, kPixelsPerMeter);
+			const cedar::Vec2 tip = camera.worldToScreen(ecs::playFramePoint(glm::vec2(frame.cursor.x, frame.cursor.y)), kWidth, kHeight, kPixelsPerMeter);
 			const float left = chance(0.5F) ? tip.x + between(10.0F, 30.0F) : between(0.0F, static_cast<float>(kWidth));
 			const float top = chance(0.5F) ? tip.y + between(10.0F, 30.0F) : between(0.0F, static_cast<float>(kHeight));
 			frame.keepClear = FeedbackBox{left, top, left + between(40.0F, 200.0F), top + between(10.0F, 30.0F)};

@@ -35,7 +35,7 @@ namespace {
 	std::unique_ptr<world::ChunkManager> loadOriginChunk(uint64_t worldSeed) {
 		auto chunks = std::make_unique<world::ChunkManager>(std::make_unique<world::SyntheticWorldSampler>(worldSeed, world::SyntheticMap{}));
 		chunks->setLoadRadius(0);
-		chunks->update({0.0F, 0.0F});
+		chunks->update(world::WorldPoint{} + glm::vec2(0.0F, 0.0F));
 		chunks->finishPendingGeneration();
 		return chunks;
 	}
@@ -141,8 +141,8 @@ namespace {
 		}
 		void TearDown() override { AssetRegistry::Get().clear(); }
 
-		static const world::Chunk* quickstartChunk() { return quickstartWorld->getChunk({0, 0}); }
-		static const world::Chunk* otherChunk() { return otherWorld->getChunk({0, 0}); }
+		static const world::Chunk* quickstartChunk() { return quickstartWorld->getChunk({world::Sheet::Main, 0, 0}); }
+		static const world::Chunk* otherChunk() { return otherWorld->getChunk({world::Sheet::Main, 0, 0}); }
 
 		// What the executor holds for the chunk once a processor has integrated it.
 		[[nodiscard]] std::vector<Placement> storedLayout(const world::Chunk& chunk) const {

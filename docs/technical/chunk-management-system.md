@@ -54,20 +54,9 @@ A **chunk** is a fixed-size square region of the 2D game world that serves as:
 
 ### Chunk Structure
 
+A chunk is found by a `world::ChunkCoordinate`: a sheet, a column, and a row, with no arithmetic of its own; its corner is `WorldPoint(chunk, glm::dvec2(0.0))`, and the chunks around it come from `WorldGrid` ([World Coordinates](./world-coordinates.md) 2.5). The `WorldPosition` in the pseudocode below is the float position `world::WorldPoint` replaced.
+
 ```cpp
-struct ChunkCoordinate {
-    int32_t x;  // Chunk grid coordinates (not world coordinates)
-    int32_t y;
-
-    // Convert to world position
-    WorldPosition ToWorldPos() const {
-        return {x * kChunkSize * kTileSize, y * kChunkSize * kTileSize};
-    }
-
-    // Convert to spherical coordinates for 3D sampling
-    SphericalCoordinate ToSpherical() const;
-};
-
 struct Chunk {
     ChunkCoordinate coordinate;
 

@@ -131,7 +131,7 @@ namespace assets {
 		// fixed order keeps ties between chunks drawn the same way frame to frame.
 		orderedChunks.assign(ctx.processedChunks.begin(), ctx.processedChunks.end());
 		std::sort(orderedChunks.begin(), orderedChunks.end(), [](const world::ChunkCoordinate& a, const world::ChunkCoordinate& b) {
-			return a.y != b.y ? a.y < b.y : a.x < b.x;
+			return a.row() != b.row() ? a.row() < b.row() : a.column() < b.column();
 		});
 		segmentEnds.clear();
 		for (const auto& coord : orderedChunks) {

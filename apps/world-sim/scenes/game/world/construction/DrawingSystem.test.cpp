@@ -1001,7 +1001,7 @@ namespace {
 			auto manager = std::make_unique<world::ChunkManager>(std::make_unique<RillSampler>());
 			manager->setLoadRadius(2);
 			manager->setUnloadRadius(4);
-			manager->update({0.0F, 0.0F});
+			manager->update(ecs::playFramePoint(glm::vec2(0.0F, 0.0F)));
 			manager->finishPendingGeneration();
 			return manager;
 		}();
@@ -1058,7 +1058,7 @@ TEST_F(DrawingRillTest, AnOpenEndWaitsOnlyForAClosingWallOnBuildableGround) {
 TEST_F(DrawingVisibilityTest, AnOpenEndReadsTheClosingWallsGroundAsItIsNow) {
 	world_sim::UserSettings::Get().drawing = world_sim::DrawingSettings{};
 	const glm::vec2 origin{-world_sim::testing::kSeenRadiusMeters - 0.5F, 0.0F};
-	seen.camera.setPosition({origin.x + 3.0F, origin.y + 2.0F});
+	seen.camera.setCenter(ecs::playFramePoint(glm::vec2(origin.x + 3.0F, origin.y + 2.0F)));
 	const auto foundation = drawing->world().commitFoundation(
 		construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{origin.x - 1.0F, origin.y - 1.0F}, {origin.x + 8.0F, origin.y - 1.0F}, {origin.x + 8.0F, origin.y + 6.0F}, {origin.x - 1.0F, origin.y + 6.0F}}),
 		"Wood"
@@ -1446,7 +1446,7 @@ TEST_F(DrawingCloseTest, AStraightCutThroughAThirdPointLeavesNoCornerOnTheLine) 
 // no landed end is refused, and a chain from one commits.
 TEST_F(DrawingCloseTest, FarFromTheOriginAnEndIsJudgedWhereItLanded) {
 	seen.visibility.setRevealed(true);
-	seen.camera.setPosition({40005.0F, 40000.0F});
+	seen.camera.setCenter(ecs::playFramePoint(glm::vec2(40005.0F, 40000.0F)));
 	const auto far = drawing->world().commitFoundation(
 		construction::test::points(geometry::Ring{{40000000, 40000000}, {40010000, 40001000}, {40010000, 40010000}, {40000000, 40010000}}), "Wood"
 	);
@@ -4179,7 +4179,7 @@ TEST_F(DrawingPauseTest, ACameraPanUnderAStillPointerEndsTheRest) {
 		SCOPED_TRACE(::testing::Message() << "zoom " << zoom);
 		toasts.clear();
 		seen.camera.setZoom(zoom);
-		seen.camera.setPosition({0.0F, 0.0F});
+		seen.camera.setCenter(ecs::playFramePoint(glm::vec2(0.0F, 0.0F)));
 		drawing->activateWallTool();
 		click({-8.0F, -8.0F});
 		click({8.0F, -8.0F});
@@ -4189,7 +4189,7 @@ TEST_F(DrawingPauseTest, ACameraPanUnderAStillPointerEndsTheRest) {
 
 		const float pixelMeters = 1.0F / (world_sim::testing::kPixelsPerMeter * zoom);
 		for (int tenths = 1; tenths <= 4; ++tenths) {
-			seen.camera.setPosition({0.0F, static_cast<float>(tenths) * 0.1F * pixelMeters});
+			seen.camera.setCenter(ecs::playFramePoint(glm::vec2(0.0F, static_cast<float>(tenths) * 0.1F * pixelMeters)));
 			drawing->handleMouseMove(screen.x, screen.y, kViewportWidth, kViewportHeight, true);
 			EXPECT_TRUE(drawing->status().valid) << tenths << " tenths: " << drawing->status().message;
 			EXPECT_FALSE(drawing->snapshot().verdict.proposed) << tenths << " tenths";
@@ -4198,7 +4198,7 @@ TEST_F(DrawingPauseTest, ACameraPanUnderAStillPointerEndsTheRest) {
 		EXPECT_EQ(drawing->status().pointCount, 2);
 		EXPECT_TRUE(toasts.empty()) << lastToast();
 
-		seen.camera.setPosition({0.0F, pixelMeters});
+		seen.camera.setCenter(ecs::playFramePoint(glm::vec2(0.0F, pixelMeters)));
 		drawing->handleMouseMove(screen.x, screen.y, kViewportWidth, kViewportHeight, true);
 		EXPECT_FALSE(drawing->status().valid);
 		EXPECT_EQ(drawing->status().message, "wall too short");
@@ -4222,7 +4222,7 @@ TEST_F(DrawingPauseTest, ACameraCreepingInSmallStepsEndsTheRestOnceTheTotalPasse
 	const float pixelMeters = 1.0F / (world_sim::testing::kPixelsPerMeter * seen.camera.zoom());
 	for (int nudge = 1; nudge <= 6; ++nudge) {
 		SCOPED_TRACE(::testing::Message() << nudge << " nudges, " << 0.2F * static_cast<float>(nudge) << " px in all");
-		seen.camera.setPosition({0.0F, static_cast<float>(nudge) * 0.2F * pixelMeters});
+		seen.camera.setCenter(ecs::playFramePoint(glm::vec2(0.0F, static_cast<float>(nudge) * 0.2F * pixelMeters)));
 		drawing->handleMouseMove(screen.x, screen.y, kViewportWidth, kViewportHeight, true);
 		const bool resting = !drawing->snapshot().verdict.proposed;
 		EXPECT_EQ(resting, nudge <= 2);
@@ -4240,22 +4240,22 @@ TEST_F(DrawingPauseTest, AClickWhileTheCameraSettlesFromAPanRests) {
 
 	constexpr float kFrameSeconds = 1.0F / 60.0F;
 	const float		pixelMeters = 1.0F / (world_sim::testing::kPixelsPerMeter * seen.camera.zoom());
-	const float		targetX = seen.camera.position().x + seen.camera.panSpeed() / seen.camera.zoom() * kFrameSeconds;
+	const float		targetX = ecs::playFrameMeters(seen.camera.center()).x + seen.camera.panSpeed() / seen.camera.zoom() * kFrameSeconds;
 	seen.camera.move(1.0F, 0.0F, kFrameSeconds);
 	int frames = 0;
-	while ((targetX - seen.camera.position().x) / pixelMeters >= 0.5F) {
+	while ((targetX - ecs::playFrameMeters(seen.camera.center()).x) / pixelMeters >= 0.5F) {
 		seen.camera.update(kFrameSeconds);
 		ASSERT_LT(++frames, 600);
 	}
-	ASSERT_GT(seen.camera.position().x, 1.0F) << "the pan moved the world";
-	ASSERT_GT(targetX - seen.camera.position().x, 0.0F) << "the camera is still settling";
+	ASSERT_GT(ecs::playFrameMeters(seen.camera.center()).x, 1.0F) << "the pan moved the world";
+	ASSERT_GT(targetX - ecs::playFrameMeters(seen.camera.center()).x, 0.0F) << "the camera is still settling";
 
 	click({8.0F, -8.0F});
 	ASSERT_EQ(drawing->status().pointCount, 2) << lastToast();
 	const glm::vec2 screen = seen.screenOf({8.0F, -8.0F});
 	float			settled = std::numeric_limits<float>::quiet_NaN();
-	for (int frame = 0; frame < 600 && seen.camera.position().x != settled; ++frame) {
-		settled = seen.camera.position().x;
+	for (int frame = 0; frame < 600 && ecs::playFrameMeters(seen.camera.center()).x != settled; ++frame) {
+		settled = ecs::playFrameMeters(seen.camera.center()).x;
 		seen.camera.update(kFrameSeconds);
 		drawing->handleMouseMove(screen.x, screen.y, kViewportWidth, kViewportHeight, false);
 		EXPECT_TRUE(drawing->status().valid) << "frame " << frame << ": " << drawing->status().message;

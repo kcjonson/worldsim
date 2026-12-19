@@ -6,6 +6,7 @@
 #include <cedar/primitives/Primitives.h>
 #include <random/HashNoise.h>
 #include <cedar/utils/Log.h>
+#include <world/coordinates/WorldGrid.h>
 
 #include <GL/glew.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -195,16 +196,9 @@ namespace worldview {
 	} // namespace
 
 	std::vector<world::ChunkCoordinate> chunksInView(const assets::RenderFrame& frame) {
-		const assets::VisibleBounds			view = frame.visible(0.0F);
-		const world::ChunkCoordinate		anchor = frame.anchor();
-		const auto							chunksFrom = [](float meters) { return static_cast<int32_t>(std::floor(meters / world::kChunkWorldSize)); };
-		std::vector<world::ChunkCoordinate> chunks;
-		for (int32_t row = chunksFrom(view.minY); row <= chunksFrom(view.maxY); ++row) {
-			for (int32_t column = chunksFrom(view.minX); column <= chunksFrom(view.maxX); ++column) {
-				chunks.emplace_back(anchor.x + column, anchor.y + row);
-			}
-		}
-		return chunks;
+		const assets::VisibleBounds view = frame.visible(0.0F);
+		const world::WorldPoint		 low(frame.anchor(), glm::dvec2(view.minX, view.minY));
+		return world::heldChunksCovering(low, glm::dvec2(view.maxX - view.minX, view.maxY - view.minY));
 	}
 
 	std::optional<ChunkDraw> chunkDraw(
@@ -475,8 +469,8 @@ namespace worldview {
 					LOG_DEBUG(
 						Renderer,
 						"ChunkRenderer: chunk (%d,%d) distance field v%u: %zu B (near %zu tiles, far %zu, profile %zu, frame %zu); cache tile %zu B, water %zu B",
-						chunk.coordinate().x,
-						chunk.coordinate().y,
+						chunk.coordinate().column(),
+						chunk.coordinate().row(),
 						field.version,
 						uploaded,
 						field.nearTileCount(),

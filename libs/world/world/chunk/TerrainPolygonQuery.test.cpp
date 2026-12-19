@@ -71,7 +71,7 @@ namespace {
 
 	const Built& queryBuild() {
 		static const Built built = [] {
-			HandTiles				 tiles({0, 0}, queryWorld);
+			HandTiles				 tiles({Sheet::Main, 0, 0}, queryWorld);
 			const auto				 rivers = queryRivers();
 			ChunkTerrainPolygons	 polys	= buildHand(tiles, kSeed, rivers, kPonds);
 			return Built{std::move(tiles), std::move(polys)};
@@ -190,15 +190,15 @@ TEST(TerrainPolygonQueryTest, AChunkHoldsItsWaterTheSameWhereverItLies) {
 
 	{
 		const WorldGrid::Scope grid{WorldGrid::landingLaid()};
-		for (const ChunkCoordinate chunk : {ChunkCoordinate{0, 0}, ChunkCoordinate{1, -1}, ChunkCoordinate{5000, -3000}, ChunkCoordinate{-4000, 2500}}) {
-			expectSameAt(chunk, "landing-laid (" + std::to_string(chunk.x) + ", " + std::to_string(chunk.y) + ")");
+		for (const ChunkCoordinate chunk : {ChunkCoordinate{Sheet::Main, 0, 0}, ChunkCoordinate{Sheet::Main, 1, -1}, ChunkCoordinate{Sheet::Main, 5000, -3000}, ChunkCoordinate{Sheet::Main, -4000, 2500}}) {
+			expectSameAt(chunk, "landing-laid (" + std::to_string(chunk.column()) + ", " + std::to_string(chunk.row()) + ")");
 		}
 	}
 	{
 		// The samples reach 10 m past each side: east of column 255 is column 0, west of column 0 is column 255.
 		const WorldGrid::Scope grid{world::test::smallWrappingSheet()};
-		for (const ChunkCoordinate chunk : {ChunkCoordinate{world::test::kSmallSheetColumns - 1, 3}, ChunkCoordinate{0, -2}}) {
-			expectSameAt(chunk, "wrapping (" + std::to_string(chunk.x) + ", " + std::to_string(chunk.y) + ")");
+		for (const ChunkCoordinate chunk : {ChunkCoordinate{Sheet::Main, world::test::kSmallSheetColumns - 1, 3}, ChunkCoordinate{Sheet::Main, 0, -2}}) {
+			expectSameAt(chunk, "wrapping (" + std::to_string(chunk.column()) + ", " + std::to_string(chunk.row()) + ")");
 		}
 	}
 }

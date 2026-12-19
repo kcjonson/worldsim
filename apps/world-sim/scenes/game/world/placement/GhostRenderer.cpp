@@ -4,6 +4,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <cedar/font/FontRenderer.h>
 #include <cedar/primitives/Primitives.h>
+#include <ecs/EntityPosition.h>
 #include <world/rendering/InstancedEntityRenderer.h>
 #include <world/rendering/ItemViewDrawing.h>
 
@@ -29,7 +30,7 @@ void GhostRenderer::renderRefusal(
 ) {
 	// As the drawing tools' reason beside the cursor; its look is the overlays' (rendering.xml, <ItemOverlays>).
 	const assets::ItemOverlayStyle& look = assets::ConstructionRegistry::Get().rendering().itemOverlays;
-	const cedar::Vec2			pivot = camera.worldToScreen(worldPos.x, worldPos.y, viewportWidth, viewportHeight, kPixelsPerMeter);
+	const cedar::Vec2			pivot = camera.worldToScreen(ecs::playFramePoint(worldPos), viewportWidth, viewportHeight, kPixelsPerMeter);
 	const cedar::Vec2			at{pivot.x + look.refusalOffsetXPx * uiScale, pivot.y + look.refusalOffsetYPx * uiScale};
 	const float						scale = look.refusalTextScale * uiScale;
 	const std::string				text(label);
@@ -66,7 +67,7 @@ void GhostRenderer::renderBlockedUseAreas(
 	}
 	const assets::ItemOverlayStyle& look = assets::ConstructionRegistry::Get().rendering().itemOverlays;
 	const worldview::ItemScreenFrame frame{
-		.pivot = camera.worldToScreen(worldPos.x, worldPos.y, viewportWidth, viewportHeight, kPixelsPerMeter),
+		.pivot = camera.worldToScreen(ecs::playFramePoint(worldPos), viewportWidth, viewportHeight, kPixelsPerMeter),
 		.pixelsPerMeter = camera.worldDistanceToScreen(1.0F, kPixelsPerMeter),
 	};
 	worldview::drawItemOverlays(
@@ -112,7 +113,7 @@ void GhostRenderer::render(worldview::InstancedEntityRenderer& itemViews,
 
 	// The view is about the pivot, turned already.
 	const worldview::ItemScreenFrame frame{
-		.pivot = camera.worldToScreen(worldPos.x, worldPos.y, viewportWidth, viewportHeight, kPixelsPerMeter),
+		.pivot = camera.worldToScreen(ecs::playFramePoint(worldPos), viewportWidth, viewportHeight, kPixelsPerMeter),
 		.pixelsPerMeter = camera.worldDistanceToScreen(1.0F, kPixelsPerMeter),
 	};
 	const assets::ItemOverlayStyle& look = assets::ConstructionRegistry::Get().rendering().itemOverlays;

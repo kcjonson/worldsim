@@ -201,10 +201,10 @@ namespace assets {
 		};
 		// Both sides of the origin, so the view spans four chunks; anchorY 3 and 5 tie across chunks. The
 		// static at (5, 8) has its anchorY far below the view's rows, which the cull must still reach.
-		addChunk({0, 0}, {{{4.0F, 3.0F}, 3.0F}, {{9.0F, 1.0F}, 5.0F}, {{1.0F, 8.0F}, 8.0F}, {{2.0F, 2.0F}, 1.0F}, {{5.0F, 8.0F}, 45.0F}});
-		addChunk({-1, 0}, {{{-4.0F, 3.0F}, 3.0F}, {{-2.0F, 6.0F}, 6.0F}, {{-900.0F, 3.0F}, 2.0F}});
-		addChunk({0, -1}, {{{3.0F, -5.0F}, -4.0F}, {{6.0F, -1.0F}, 5.0F}});
-		addChunk({-1, -1}, {{{-3.0F, -3.0F}, 3.0F}});
+		addChunk({world::Sheet::Main, 0, 0}, {{{4.0F, 3.0F}, 3.0F}, {{9.0F, 1.0F}, 5.0F}, {{1.0F, 8.0F}, 8.0F}, {{2.0F, 2.0F}, 1.0F}, {{5.0F, 8.0F}, 45.0F}});
+		addChunk({world::Sheet::Main, -1, 0}, {{{-4.0F, 3.0F}, 3.0F}, {{-2.0F, 6.0F}, 6.0F}, {{-900.0F, 3.0F}, 2.0F}});
+		addChunk({world::Sheet::Main, 0, -1}, {{{3.0F, -5.0F}, -4.0F}, {{6.0F, -1.0F}, 5.0F}});
+		addChunk({world::Sheet::Main, -1, -1}, {{{-3.0F, -3.0F}, 3.0F}});
 
 		std::vector<EntitySprite> actors(2);
 		actors[0].position = {0.5F, 2.5F};
@@ -226,13 +226,13 @@ namespace assets {
 		const auto playAnchorOf = [&](const PlacedEntity& entity) { return playPositionOf(entity).y + entity.anchorRise; };
 
 		world::WorldCamera camera;
-		camera.setPosition({0.0F, 0.0F});
+		camera.setCenter(world::WorldPoint{} + glm::vec2(0.0F, 0.0F));
 		const DrawBound			everywhere = DrawBound::everywhere();
 
 		const auto expected = [&]() {
 			const VisibleBounds vis = computeVisibleBounds(camera, 800, 600, 16.0F, entityCullMarginMeters(AssetRegistry::Get().maxReachMeters()));
 			std::vector<world::ChunkCoordinate> order(processed.begin(), processed.end());
-			std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.y != b.y ? a.y < b.y : a.x < b.x; });
+			std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.row() != b.row() ? a.row() < b.row() : a.column() < b.column(); });
 			const world::WorldPoint low = world::WorldPoint{} + glm::vec2{vis.minX, vis.minY};
 			const glm::vec2			size{vis.maxX - vis.minX, vis.maxY - vis.minY};
 			std::vector<std::pair<float, uint32_t>> entities;
@@ -325,15 +325,15 @@ namespace assets {
 		gatherFrame();
 		EXPECT_EQ(out.size(), 12U); // the far static at x -900 is culled
 		EXPECT_EQ(entitiesOf(out), expected());
-		for (const world::ChunkCoordinate coord : {world::ChunkCoordinate{0, -1}, world::ChunkCoordinate{-1, 0}, world::ChunkCoordinate{-1, -1}}) {
-			EXPECT_TRUE(staticChunks.contains(coord)) << "no static checked in chunk " << coord.x << "," << coord.y;
+		for (const world::ChunkCoordinate coord : {world::ChunkCoordinate{world::Sheet::Main, 0, -1}, world::ChunkCoordinate{world::Sheet::Main, -1, 0}, world::ChunkCoordinate{world::Sheet::Main, -1, -1}}) {
+			EXPECT_TRUE(staticChunks.contains(coord)) << "no static checked in chunk " << coord.column() << "," << coord.row();
 		}
 
 		// A camera move into another chunk moves the frame, not the statics: each is the same upright as before.
 		const auto beforeMove = uprightsOf(out);
-		camera.setPosition({-10.0F, -10.0F});
+		camera.setCenter(world::WorldPoint{} + glm::vec2(-10.0F, -10.0F));
 		gatherFrame();
-		ASSERT_NE(RenderFrame(camera, 800, 600, 16.0F).anchor(), (world::ChunkCoordinate{0, 0}));
+		ASSERT_NE(RenderFrame(camera, 800, 600, 16.0F).anchor(), (world::ChunkCoordinate{world::Sheet::Main, 0, 0}));
 		EXPECT_EQ(entitiesOf(out), expected());
 		for (const auto& [entity, upright] : uprightsOf(out)) {
 			const auto before = beforeMove.find(entity);
@@ -341,34 +341,34 @@ namespace assets {
 				EXPECT_EQ(upright, before->second);
 			}
 		}
-		camera.setPosition({0.0F, 0.0F});
+		camera.setCenter(world::WorldPoint{} + glm::vec2(0.0F, 0.0F));
 
-		ASSERT_TRUE(executor.removeEntity({0, 0}, world::WorldPoint{} + glm::vec2{9.0F, 1.0F}, "Tree"));
+		ASSERT_TRUE(executor.removeEntity({world::Sheet::Main, 0, 0}, world::WorldPoint{} + glm::vec2{9.0F, 1.0F}, "Tree"));
 		gatherFrame();
 		EXPECT_EQ(out.size(), 11U);
 		EXPECT_EQ(entitiesOf(out), expected());
 
 		// A chunk that unloads leaves the stream, and comes back with the index it reloads with.
-		processed.erase({-1, 0});
+		processed.erase({world::Sheet::Main, -1, 0});
 		gatherFrame();
 		EXPECT_EQ(out.size(), 9U);
 		EXPECT_EQ(entitiesOf(out), expected());
-		addChunk({-1, 0}, {{{-4.0F, 3.0F}, 7.0F}});
+		addChunk({world::Sheet::Main, -1, 0}, {{{-4.0F, 3.0F}, 7.0F}});
 		gatherFrame();
 		EXPECT_EQ(out.size(), 10U);
 		EXPECT_EQ(entitiesOf(out), expected());
 
 		// Moving the camera culls the same statics differently, then changes which chunks reach the view.
-		camera.setPosition({10.0F, 0.0F});
+		camera.setCenter(world::WorldPoint{} + glm::vec2(10.0F, 0.0F));
 		gatherFrame();
 		EXPECT_EQ(entitiesOf(out), expected());
-		camera.setPosition({-890.0F, 0.0F});
-		processed.erase({-1, 0});
-		addChunk({-1, 0}, {{{-4.0F, 3.0F}, 7.0F}, {{-900.0F, 3.0F}, 2.0F}});
+		camera.setCenter(world::WorldPoint{} + glm::vec2(-890.0F, 0.0F));
+		processed.erase({world::Sheet::Main, -1, 0});
+		addChunk({world::Sheet::Main, -1, 0}, {{{-4.0F, 3.0F}, 7.0F}, {{-900.0F, 3.0F}, 2.0F}});
 		gatherFrame();
 		EXPECT_EQ(out.size(), 1U);
 		EXPECT_EQ(entitiesOf(out), expected());
-		camera.setPosition({0.0F, 0.0F});
+		camera.setCenter(world::WorldPoint{} + glm::vec2(0.0F, 0.0F));
 		gatherFrame();
 		EXPECT_EQ(entitiesOf(out), expected());
 	}
@@ -387,10 +387,10 @@ namespace assets {
 			index.insert(entity);
 		}
 		AsyncChunkPlacementResult result;
-		result.coord = {0, 0};
+		result.coord = {world::Sheet::Main, 0, 0};
 		result.spatialIndex = std::move(index);
 		executor.storeChunkResult(std::move(result));
-		const std::unordered_set<world::ChunkCoordinate> processed{{0, 0}};
+		const std::unordered_set<world::ChunkCoordinate> processed{{world::Sheet::Main, 0, 0}};
 
 		std::vector<EntitySprite> actors(2);
 		actors[0].position = {3.0F, 2.0F};
@@ -408,7 +408,7 @@ namespace assets {
 		const std::vector<WallStretch> stretches{{std::span<const Upright>(wall), {0.0F, 0.0F}}, {}};
 
 		world::WorldCamera camera;
-		camera.setPosition({0.0F, 0.0F});
+		camera.setCenter(world::WorldPoint{} + glm::vec2(0.0F, 0.0F));
 		const DrawBound		everywhere = DrawBound::everywhere();
 		const RenderFrame ctxFrame(camera, 8000, 6000, 16.0F);
 		const DrawBound ctxBound = everywhere.shifted(ctxFrame.playOrigin().x, ctxFrame.playOrigin().y);
@@ -443,10 +443,10 @@ namespace assets {
 			index.insert(entity);
 		}
 		AsyncChunkPlacementResult result;
-		result.coord = {0, 0};
+		result.coord = {world::Sheet::Main, 0, 0};
 		result.spatialIndex = std::move(index);
 		executor.storeChunkResult(std::move(result));
-		const std::unordered_set<world::ChunkCoordinate> processed{{0, 0}};
+		const std::unordered_set<world::ChunkCoordinate> processed{{world::Sheet::Main, 0, 0}};
 
 		std::vector<EntitySprite> actors(2);
 		actors[0].position = {3.0F, 3.0F};
@@ -455,7 +455,7 @@ namespace assets {
 		actors[1].anchorY = 3.0F;
 
 		world::WorldCamera camera;
-		camera.setPosition({0.0F, 0.0F});
+		camera.setCenter(world::WorldPoint{} + glm::vec2(0.0F, 0.0F));
 		const float reach = entityCullMarginMeters(AssetRegistry::Get().maxReachMeters());
 		DrawBound	seen;
 		seen.add({0.0F, 5.0F, 0.0F, 5.0F});
@@ -558,7 +558,7 @@ namespace assets {
 	// At 270 degrees the chimney stands at the north end and its top reaches 2.59 m north of the pivot: an item 2.5 m
 	// below the view's bottom edge still draws into the view, and is gathered.
 	TEST_F(PartsGatherTest, ATurnedItemJustOutsideTheViewIsGathered) {
-		camera.setPosition({0.0F, 0.0F});
+		camera.setCenter(world::WorldPoint{} + glm::vec2(0.0F, 0.0F));
 		const VisibleBounds view = computeVisibleBounds(camera, 800, 600, 16.0F, 0.0F);
 		const float			reach = AssetRegistry::Get().maxReachMeters();
 		ASSERT_GT(reach, 2.5F);
@@ -576,7 +576,7 @@ namespace assets {
 
 	// The planner is sized from the strips in the stream: kept layouts the view doesn't hold add nothing.
 	TEST_F(PartsGatherTest, TheStripCountIsTheStreamsWhateverTheRegistryKeeps) {
-		camera.setPosition({0.0F, 0.0F});
+		camera.setCenter(world::WorldPoint{} + glm::vec2(0.0F, 0.0F));
 		addItem({0.0F, 0.0F}, 45.0);
 		const uint32_t withOneLayout = gathered();
 		EXPECT_EQ(withOneLayout, actors.size());

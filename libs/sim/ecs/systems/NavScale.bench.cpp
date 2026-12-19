@@ -90,11 +90,11 @@ namespace {
 		std::vector<world::ChunkCoordinate> out;
 		for (int y = -side / 2; y < side - side / 2; ++y) {
 			for (int x = -side / 2; x < side - side / 2; ++x) {
-				out.push_back({centre.x + x, centre.y + y});
+				out.push_back({world::Sheet::Main, centre.column() + x, centre.row() + y});
 			}
 		}
 		std::stable_sort(out.begin(), out.end(), [centre](world::ChunkCoordinate a, world::ChunkCoordinate b) {
-			return std::max(std::abs(a.x - centre.x), std::abs(a.y - centre.y)) < std::max(std::abs(b.x - centre.x), std::abs(b.y - centre.y));
+			return std::max(std::abs(a.column() - centre.column()), std::abs(a.row() - centre.row())) < std::max(std::abs(b.column() - centre.column()), std::abs(b.row() - centre.row()));
 		});
 		return out;
 	}
@@ -112,9 +112,9 @@ namespace {
 			world::ChunkManager chunks(std::make_unique<world::GeneratedWorldSampler>(landing->planet, site.latDeg, site.lonDeg));
 			chunks.setLoadRadius(0);
 			chunks.setUnloadRadius(0);
-			for (const world::ChunkCoordinate coord : spiral(world::worldToChunk({out.start.x, out.start.y}), 32)) {
-				const glm::vec2 centre{(static_cast<float>(coord.x) + 0.5F) * 512.0F, (static_cast<float>(coord.y) + 0.5F) * 512.0F};
-				chunks.update({centre.x, centre.y});
+			for (const world::ChunkCoordinate coord : spiral(world::heldChunkOf(ecs::playFramePoint(glm::vec2(out.start.x, out.start.y))), 32)) {
+				const glm::vec2 centre{(static_cast<float>(coord.column()) + 0.5F) * 512.0F, (static_cast<float>(coord.row()) + 0.5F) * 512.0F};
+				chunks.update(ecs::playFramePoint(glm::vec2(centre.x, centre.y)));
 				chunks.finishPendingGeneration();
 				const world::Chunk* chunk = chunks.getChunk(coord);
 				if (chunk == nullptr) {
@@ -136,7 +136,7 @@ namespace {
 		static const Region region = [] {
 			Region out;
 			out.start = {256.0F, 256.0F};
-			for (const world::ChunkCoordinate coord : spiral({0, 0}, 32)) {
+			for (const world::ChunkCoordinate coord : spiral({world::Sheet::Main, 0, 0}, 32)) {
 				out.chunks.push_back({coord, {chunkGround(coord)}, 0});
 			}
 			return out;
@@ -257,7 +257,7 @@ namespace {
 	// Placed obstacles at the game's density over the chunk holding `centre`.
 	std::vector<gnav::NavInputPolygon> obstaclesOver(world::ChunkCoordinate chunk) {
 		const float						   halfExtents[] = {0.125F + 0.05F, 0.225F + 0.05F, 0.36F + 0.05F};
-		const glm::vec2					   origin{static_cast<float>(chunk.x) * 512.0F, static_cast<float>(chunk.y) * 512.0F};
+		const glm::vec2					   origin{static_cast<float>(chunk.column()) * 512.0F, static_cast<float>(chunk.row()) * 512.0F};
 		std::vector<gnav::NavInputPolygon> obstacles;
 		for (float x = 1.0F; x < 511.0F; x += 3.54F) {
 			for (float y = 1.0F; y < 511.0F; y += 3.54F) {
@@ -286,7 +286,7 @@ namespace {
 			out->mesh.applyPatch({.adds = c.rings});
 		}
 		if (g == Ground::Obstacles) {
-			out->mesh.applyPatch({.adds = obstaclesOver(world::worldToChunk({out->centre.x, out->centre.y}))});
+			out->mesh.applyPatch({.adds = obstaclesOver(world::heldChunkOf(ecs::playFramePoint(glm::vec2(out->centre.x, out->centre.y))))});
 		}
 		out->mesh.refreshWidths();
 		if (g == Ground::Real) {

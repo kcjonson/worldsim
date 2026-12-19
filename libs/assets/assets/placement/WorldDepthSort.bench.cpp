@@ -57,10 +57,10 @@ namespace {
 					index.insert(entity);
 				}
 				assets::AsyncChunkPlacementResult result;
-				result.coord = {cx - (kChunksPerSide / 2), cy - (kChunksPerSide / 2)};
+				result.coord = {world::Sheet::Main, cx - (kChunksPerSide / 2), cy - (kChunksPerSide / 2)};
 				result.spatialIndex = std::move(index);
 				scene.executor.storeChunkResult(std::move(result));
-				scene.processed.insert({cx - (kChunksPerSide / 2), cy - (kChunksPerSide / 2)});
+				scene.processed.insert({world::Sheet::Main, cx - (kChunksPerSide / 2), cy - (kChunksPerSide / 2)});
 			}
 		}
 		scene.actors.resize(kActors);
@@ -68,7 +68,7 @@ namespace {
 			actor.position = {(unit(rng) - 0.5F) * 100.0F, (unit(rng) - 0.5F) * 60.0F};
 			actor.anchorY = actor.position.y + 0.9F;
 		}
-		scene.camera.setPosition({0.0F, 0.0F});
+		scene.camera.setCenter(world::WorldPoint{} + glm::vec2(0.0F, 0.0F));
 	}
 
 } // namespace

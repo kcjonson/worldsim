@@ -65,8 +65,8 @@ namespace world_sim {
 		const assets::VisibleBounds view = frame.visible(0.0F);
 		const bool			   drawVertexDots = camera->worldDistanceToScreen(1.0F, kPixelsPerMeter) >= kVertexDotMinPixelsPerMeter;
 
-		const auto									   corners = camera->getVisibleCorners(viewportW, viewportH, kPixelsPerMeter);
-		const std::vector<const world::Chunk*> visible = chunks->getVisibleChunks(corners.first, corners.second);
+		const world::VisibleArea			   area = camera->visibleArea(viewportW, viewportH, kPixelsPerMeter);
+		const std::vector<const world::Chunk*> visible = chunks->getVisibleChunks(area.low, area.sizeMeters);
 
 		// Draw one ring set (rings or navRings): every edge, colored by kind, with
 		// small vertex dots once zoomed in enough to make them useful rather than
@@ -145,7 +145,7 @@ namespace world_sim {
 
 			const world::ChunkCoordinate coord = chunk->coordinate();
 			const glm::vec2				 origin = frame.origin(coord);
-			const std::string					 idBase = "terrainpoly_" + std::to_string(coord.x) + "_" + std::to_string(coord.y);
+			const std::string					 idBase = "terrainpoly_" + std::to_string(coord.column()) + "_" + std::to_string(coord.row());
 
 			// Chunk square outline, thin and faint, so seams between chunks are
 			// easy to spot.

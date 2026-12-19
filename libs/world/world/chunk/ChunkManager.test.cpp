@@ -1,7 +1,12 @@
 #include "ChunkManager.h"
 #include "MockWorldSampler.h"
 
+#include "world/coordinates/WorldGrid.h"
+#include "world/coordinates/WorldPointTestSupport.h"
+
 #include <gtest/gtest.h>
+
+#include <glm/vec2.hpp>
 
 #include <initializer_list>
 #include <vector>
@@ -20,6 +25,8 @@ class ChunkManagerTest : public ::testing::Test {
 	}
 
 	static constexpr uint64_t kTestSeed = 12345;
+	WorldGrid::Scope		  grid{WorldGrid::landingLaid()};
+	const test::TestPoints	  at{test::origin()};
 	// Each loaded chunk generates its 262k tiles on a worker and the manager's
 	// destructor waits for them, so a test loads only as many chunks as it checks.
 	std::unique_ptr<ChunkManager> manager;
@@ -32,8 +39,8 @@ TEST_F(ChunkManagerTest, InitiallyEmpty) {
 TEST_F(ChunkManagerTest, InitialCenterChunk) {
 	ChunkCoordinate center = manager->centerChunk();
 
-	EXPECT_EQ(center.x, 0);
-	EXPECT_EQ(center.y, 0);
+	EXPECT_EQ(center.column(), 0);
+	EXPECT_EQ(center.row(), 0);
 }
 
 TEST_F(ChunkManagerTest, DefaultLoadRadius) {
@@ -57,14 +64,14 @@ TEST_F(ChunkManagerTest, AnchorRangesFollowTheAnchorsOwnRange) {
 
 TEST_F(ChunkManagerTest, UpdateLoadsChunksAtOrigin) {
 	manager->setLoadRadius(0);
-	manager->update(WorldPosition(0.0F, 0.0F));
+	manager->update(at(0.0F, 0.0F));
 
 	EXPECT_GT(manager->loadedChunkCount(), 0);
 }
 
 TEST_F(ChunkManagerTest, LoadsCorrectNumberOfChunks) {
 	manager->setLoadRadius(1);
-	manager->update(WorldPosition(256.0F, 256.0F));
+	manager->update(at(256.0F, 256.0F));
 
 	// With radius 1: 3x3 = 9 chunks
 	EXPECT_EQ(manager->loadedChunkCount(), 9);
@@ -72,14 +79,14 @@ TEST_F(ChunkManagerTest, LoadsCorrectNumberOfChunks) {
 
 TEST_F(ChunkManagerTest, LoadRadiusAffectsChunkCount) {
 	manager->setLoadRadius(1);
-	manager->update(WorldPosition(0.0F, 0.0F));
+	manager->update(at(0.0F, 0.0F));
 
 	size_t countRadius1 = manager->loadedChunkCount();
 
 	// Reset
 	manager = std::make_unique<ChunkManager>(std::make_unique<MockWorldSampler>(kTestSeed));
 	manager->setLoadRadius(0);
-	manager->update(WorldPosition(0.0F, 0.0F));
+	manager->update(at(0.0F, 0.0F));
 
 	size_t countRadius0 = manager->loadedChunkCount();
 
@@ -88,19 +95,19 @@ TEST_F(ChunkManagerTest, LoadRadiusAffectsChunkCount) {
 
 TEST_F(ChunkManagerTest, GetChunkReturnsNullForUnloaded) {
 	// Don't call update
-	const Chunk* chunk = manager->getChunk(ChunkCoordinate(0, 0));
+	const Chunk* chunk = manager->getChunk(ChunkCoordinate(Sheet::Main, 0, 0));
 
 	EXPECT_EQ(chunk, nullptr);
 }
 
 TEST_F(ChunkManagerTest, LoadedChunksHaveCorrectCoordinate) {
 	manager->setLoadRadius(0);
-	manager->update(WorldPosition(256.0F, 256.0F));
+	manager->update(at(256.0F, 256.0F));
 
-	const Chunk* chunk = manager->getChunk(ChunkCoordinate(0, 0));
+	const Chunk* chunk = manager->getChunk(ChunkCoordinate(Sheet::Main, 0, 0));
 	ASSERT_NE(chunk, nullptr);
-	EXPECT_EQ(chunk->coordinate().x, 0);
-	EXPECT_EQ(chunk->coordinate().y, 0);
+	EXPECT_EQ(chunk->coordinate().column(), 0);
+	EXPECT_EQ(chunk->coordinate().row(), 0);
 }
 
 // ============================================================================
@@ -111,34 +118,54 @@ TEST_F(ChunkManagerTest, MovingCameraUnloadsDistantChunks) {
 	// First load at origin
 	manager->setLoadRadius(0);
 	manager->setUnloadRadius(1);
-	manager->update(WorldPosition(0.0F, 0.0F));
+	manager->update(at(0.0F, 0.0F));
 
 	// Chunk at origin should be loaded
-	EXPECT_NE(manager->getChunk(ChunkCoordinate(0, 0)), nullptr);
+	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, 0, 0)), nullptr);
 
 	// Chunks mid-generation are never unloaded; drain the workers first
 	manager->finishPendingGeneration();
 
 	// Move camera far away (beyond unload radius)
-	manager->update(WorldPosition(5000.0F, 5000.0F));
+	manager->update(at(5000.0F, 5000.0F));
 
 	// Chunk at origin should now be unloaded (distance > unload radius)
-	EXPECT_EQ(manager->getChunk(ChunkCoordinate(0, 0)), nullptr);
+	EXPECT_EQ(manager->getChunk(ChunkCoordinate(Sheet::Main, 0, 0)), nullptr);
 }
 
 TEST_F(ChunkManagerTest, ChunksWithinUnloadRadiusRemain) {
 	manager->setLoadRadius(0);
 	manager->setUnloadRadius(3);
-	manager->update(WorldPosition(256.0F, 256.0F));
+	manager->update(at(256.0F, 256.0F));
 
 	// Chunks mid-generation are never unloaded; drain the workers first
 	manager->finishPendingGeneration();
 
 	// Move camera slightly (chunk 0,0 to chunk 1,1)
-	manager->update(WorldPosition(768.0F, 768.0F));
+	manager->update(at(768.0F, 768.0F));
 
 	// Chunk (0, 0) is 1.41 chunks away (chebyshev = 1), should still be loaded
-	EXPECT_NE(manager->getChunk(ChunkCoordinate(0, 0)), nullptr);
+	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, 0, 0)), nullptr);
+}
+
+// On a sheet that wraps, the held numbering jumps from column 127 to -128 at the half-width line; the two are
+// neighbours, so crossing the line keeps the chunk behind, and a chunk farther round still goes.
+TEST_F(ChunkManagerTest, UnloadDistanceCountsTheShortWayRoundTheWrap) {
+	const WorldGrid::Scope smallSheet{test::smallWrappingSheet()};
+	const double		   halfWidth = test::kSmallSheetColumns * 256.0;
+	manager->setLoadRadius(0);
+	manager->setUnloadRadius(1);
+	manager->update(at(halfWidth - 100.0, 10.0));
+	ASSERT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, 127, 0)), nullptr);
+	manager->finishPendingGeneration();
+
+	manager->update(at(halfWidth + 100.0, 10.0));
+	ASSERT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, -128, 0)), nullptr);
+	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, 127, 0)), nullptr) << "one chunk away across the wrap";
+	manager->finishPendingGeneration();
+
+	manager->update(at(halfWidth + 1200.0, 10.0));
+	EXPECT_EQ(manager->getChunk(ChunkCoordinate(Sheet::Main, 127, 0)), nullptr) << "three chunks away across the wrap";
 }
 
 // ============================================================================
@@ -147,14 +174,14 @@ TEST_F(ChunkManagerTest, ChunksWithinUnloadRadiusRemain) {
 
 TEST_F(ChunkManagerTest, CenterChunkUpdatesWithCamera) {
 	manager->setLoadRadius(0);
-	manager->update(WorldPosition(0.0F, 0.0F));
-	EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(0, 0));
+	manager->update(at(0.0F, 0.0F));
+	EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(Sheet::Main, 0, 0));
 
-	manager->update(WorldPosition(600.0F, 0.0F));
-	EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(1, 0));
+	manager->update(at(600.0F, 0.0F));
+	EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(Sheet::Main, 1, 0));
 
-	manager->update(WorldPosition(-600.0F, -600.0F));
-	EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(-2, -2));
+	manager->update(at(-600.0F, -600.0F));
+	EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(Sheet::Main, -2, -2));
 }
 
 // ============================================================================
@@ -163,7 +190,7 @@ TEST_F(ChunkManagerTest, CenterChunkUpdatesWithCamera) {
 
 TEST_F(ChunkManagerTest, GetLoadedChunksReturnsAllChunks) {
 	manager->setLoadRadius(1);
-	manager->update(WorldPosition(256.0F, 256.0F));
+	manager->update(at(256.0F, 256.0F));
 
 	auto chunks = manager->getLoadedChunks();
 
@@ -172,7 +199,7 @@ TEST_F(ChunkManagerTest, GetLoadedChunksReturnsAllChunks) {
 
 TEST_F(ChunkManagerTest, GetLoadedChunksConstVersion) {
 	manager->setLoadRadius(1);
-	manager->update(WorldPosition(256.0F, 256.0F));
+	manager->update(at(256.0F, 256.0F));
 
 	const ChunkManager& constManager = *manager;
 	auto chunks = constManager.getLoadedChunks();
@@ -186,10 +213,10 @@ TEST_F(ChunkManagerTest, GetLoadedChunksConstVersion) {
 
 TEST_F(ChunkManagerTest, GetVisibleChunksBasic) {
 	manager->setLoadRadius(0);
-	manager->update(WorldPosition(256.0F, 256.0F));
+	manager->update(at(256.0F, 256.0F));
 
 	// Query a rectangle that covers chunk (0, 0)
-	auto visibleChunks = manager->getVisibleChunks(WorldPosition(0.0F, 0.0F), WorldPosition(512.0F, 512.0F));
+	auto visibleChunks = manager->getVisibleChunks(at(0.0, 0.0), glm::dvec2(512.0, 512.0));
 
 	// Should include at least chunk (0, 0)
 	EXPECT_GE(visibleChunks.size(), 1);
@@ -197,10 +224,10 @@ TEST_F(ChunkManagerTest, GetVisibleChunksBasic) {
 
 TEST_F(ChunkManagerTest, GetVisibleChunksReturnsOnlyLoadedChunks) {
 	manager->setLoadRadius(1);
-	manager->update(WorldPosition(256.0F, 256.0F));
+	manager->update(at(256.0F, 256.0F));
 
 	// Query a very large area
-	auto visibleChunks = manager->getVisibleChunks(WorldPosition(-10000.0F, -10000.0F), WorldPosition(10000.0F, 10000.0F));
+	auto visibleChunks = manager->getVisibleChunks(at(-10000.0, -10000.0), glm::dvec2(20000.0, 20000.0));
 
 	// Should return all loaded chunks (none outside the loaded area)
 	EXPECT_EQ(visibleChunks.size(), manager->loadedChunkCount());
@@ -236,49 +263,50 @@ class ChunkManagerAnchorTest : public ChunkManagerTest {
 		manager->setUnloadRadius(0);
 	}
 
-	void update(std::initializer_list<WorldPosition> anchors, float rangeMeters = kColonistRange) {
+	void update(std::initializer_list<WorldPoint> anchors, float rangeMeters = kColonistRange) {
 		std::vector<ChunkAnchor> list;
-		for (const WorldPosition& p : anchors) {
-			list.push_back({p, rangeMeters});
+		for (const WorldPoint& anchor : anchors) {
+			list.push_back({anchor, rangeMeters});
 		}
-		manager->update(kFarCamera, list);
+		manager->update(farCamera(), list);
 	}
 
 	[[nodiscard]] bool loaded(int32_t x, int32_t y) const {
-		return manager->getChunk(ChunkCoordinate(x, y)) != nullptr;
+		return manager->getChunk(ChunkCoordinate(Sheet::Main, x, y)) != nullptr;
 	}
 
 	[[nodiscard]] size_t anchorChunkCount() const { return manager->loadedChunkCount() - 1; }
 
-	inline static const WorldPosition kFarCamera{-100000.0F, -100000.0F};
-	static constexpr float			  kColonistRange = 46.0F;
+	[[nodiscard]] WorldPoint farCamera() const { return at(-100000.0, -100000.0); }
+
+	static constexpr float kColonistRange = 46.0F;
 };
 
 TEST_F(ChunkManagerTest, AnchoredChunkSurvivesCameraLeaving) {
 	manager->setLoadRadius(1);
 	manager->setUnloadRadius(2);
-	const std::vector<ChunkAnchor> colony{{WorldPosition(256.0F, 256.0F), 46.0F}};
+	const std::vector<ChunkAnchor> colony{{at(256.0F, 256.0F), 46.0F}};
 
-	manager->update(WorldPosition(256.0F, 256.0F), colony);
+	manager->update(at(256.0F, 256.0F), colony);
 	manager->finishPendingGeneration();
 
 	// Pan far away: the camera's ring unloads, the colony's chunk stays
-	manager->update(WorldPosition(5000.0F, 5000.0F), colony);
-	EXPECT_NE(manager->getChunk(ChunkCoordinate(0, 0)), nullptr);
-	EXPECT_EQ(manager->getChunk(ChunkCoordinate(1, 0)), nullptr);
-	EXPECT_EQ(manager->getChunk(ChunkCoordinate(-1, -1)), nullptr);
-	EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(9, 9));
+	manager->update(at(5000.0F, 5000.0F), colony);
+	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, 0, 0)), nullptr);
+	EXPECT_EQ(manager->getChunk(ChunkCoordinate(Sheet::Main, 1, 0)), nullptr);
+	EXPECT_EQ(manager->getChunk(ChunkCoordinate(Sheet::Main, -1, -1)), nullptr);
+	EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(Sheet::Main, 9, 9));
 }
 
 TEST_F(ChunkManagerAnchorTest, ChunkLoadsOnlyWithinLoadRange) {
 	// 129 m short of the (0,0)/(1,0) border: out of the 128 m load range
-	update({WorldPosition(383.0F, 256.0F)});
+	update({at(383.0F, 256.0F)});
 	EXPECT_TRUE(loaded(0, 0));
 	EXPECT_FALSE(loaded(1, 0));
 	EXPECT_EQ(anchorChunkCount(), 1U);
 
 	// 127 m short: in range
-	update({WorldPosition(385.0F, 256.0F)});
+	update({at(385.0F, 256.0F)});
 	EXPECT_TRUE(loaded(1, 0));
 	EXPECT_EQ(anchorChunkCount(), 2U);
 }
@@ -287,50 +315,50 @@ TEST_F(ChunkManagerAnchorTest, ChunkLoadsOnlyWithinLoadRange) {
 TEST_F(ChunkManagerAnchorTest, LongSightedMoverHoldsChunksOutToItsRange) {
 	constexpr float kRange = 250.0F;
 	// 212 m short of the (0,0)/(1,0) border: past a colonist's 128 m, inside R
-	update({WorldPosition(300.0F, 256.0F)}, kColonistRange);
+	update({at(300.0F, 256.0F)}, kColonistRange);
 	EXPECT_FALSE(loaded(1, 0));
-	update({WorldPosition(300.0F, 256.0F)}, kRange);
+	update({at(300.0F, 256.0F)}, kRange);
 	EXPECT_TRUE(loaded(1, 0));
 	EXPECT_FALSE(loaded(-1, 0)) << "300 m from the west border is outside R";
 	EXPECT_EQ(anchorChunkCount(), 2U);
 	manager->finishPendingGeneration();
-	const Chunk* east = manager->getChunk(ChunkCoordinate(1, 0));
+	const Chunk* east = manager->getChunk(ChunkCoordinate(Sheet::Main, 1, 0));
 
 	// 412 m from the border: a colonist would drop it (keep 256 m), this mover keeps it (2R = 500 m)
-	update({WorldPosition(100.0F, 256.0F)}, kRange);
+	update({at(100.0F, 256.0F)}, kRange);
 	manager->finishPendingGeneration();
-	EXPECT_EQ(manager->getChunk(ChunkCoordinate(1, 0)), east);
-	update({WorldPosition(100.0F, 256.0F)}, kColonistRange);
+	EXPECT_EQ(manager->getChunk(ChunkCoordinate(Sheet::Main, 1, 0)), east);
+	update({at(100.0F, 256.0F)}, kColonistRange);
 	EXPECT_FALSE(loaded(1, 0));
 
 	// 507 m: past 2R
-	update({WorldPosition(300.0F, 256.0F)}, kRange);
+	update({at(300.0F, 256.0F)}, kRange);
 	manager->finishPendingGeneration();
-	update({WorldPosition(5.0F, 256.0F)}, kRange);
+	update({at(5.0F, 256.0F)}, kRange);
 	EXPECT_FALSE(loaded(1, 0));
 }
 
 TEST_F(ChunkManagerAnchorTest, PacingAcrossLoadBoundaryDoesNotThrash) {
-	update({WorldPosition(385.0F, 256.0F)});
+	update({at(385.0F, 256.0F)});
 	manager->finishPendingGeneration();
 	ASSERT_TRUE(loaded(1, 0));
-	const Chunk* east = manager->getChunk(ChunkCoordinate(1, 0));
+	const Chunk* east = manager->getChunk(ChunkCoordinate(Sheet::Main, 1, 0));
 
 	// Back and forth across the load boundary, and out to the edge of the keep range:
 	// the chunk loaded once and is held throughout
 	for (const float x : {383.0F, 385.0F, 383.0F, 300.0F, 257.0F, 385.0F, 257.0F}) {
-		update({WorldPosition(x, 256.0F)});
-		EXPECT_EQ(manager->getChunk(ChunkCoordinate(1, 0)), east) << "anchor at x=" << x;
+		update({at(x, 256.0F)});
+		EXPECT_EQ(manager->getChunk(ChunkCoordinate(Sheet::Main, 1, 0)), east) << "anchor at x=" << x;
 	}
 
 	// 256 m from the border is outside the keep range
-	update({WorldPosition(256.0F, 256.0F)});
+	update({at(256.0F, 256.0F)});
 	EXPECT_FALSE(loaded(1, 0));
 	EXPECT_TRUE(loaded(0, 0));
 }
 
 TEST_F(ChunkManagerAnchorTest, AnchorNearCornerHoldsFourChunks) {
-	update({WorldPosition(500.0F, 500.0F)});
+	update({at(500.0F, 500.0F)});
 	manager->finishPendingGeneration();
 	EXPECT_TRUE(loaded(0, 0));
 	EXPECT_TRUE(loaded(1, 0));
@@ -339,12 +367,12 @@ TEST_F(ChunkManagerAnchorTest, AnchorNearCornerHoldsFourChunks) {
 	EXPECT_EQ(anchorChunkCount(), 4U);
 
 	// Halfway between the corner and the chunk center: all four are still kept
-	update({WorldPosition(378.0F, 378.0F)});
+	update({at(378.0F, 378.0F)});
 	EXPECT_EQ(anchorChunkCount(), 4U);
 }
 
 TEST_F(ChunkManagerAnchorTest, RemovingAnchorLetsChunkUnload) {
-	update({WorldPosition(256.0F, 256.0F)});
+	update({at(256.0F, 256.0F)});
 	manager->finishPendingGeneration();
 	ASSERT_TRUE(loaded(0, 0));
 
@@ -357,16 +385,16 @@ TEST_F(ChunkManagerAnchorTest, ManyAnchorsInOneChunkCostOneChunk) {
 	// 1000 anchors spread over the middle of chunk (0,0), each over 128 m from every border
 	std::vector<ChunkAnchor> crowd;
 	for (int i = 0; i < 1000; ++i) {
-		crowd.push_back({WorldPosition(200.0F + static_cast<float>(i % 40) * 2.8F, 200.0F + static_cast<float>(i / 40) * 4.4F), kColonistRange});
+		crowd.push_back({at(200.0F + static_cast<float>(i % 40) * 2.8F, 200.0F + static_cast<float>(i / 40) * 4.4F), kColonistRange});
 	}
-	manager->update(kFarCamera, crowd);
+	manager->update(farCamera(), crowd);
 	EXPECT_TRUE(loaded(0, 0));
 	EXPECT_EQ(anchorChunkCount(), 1U);
 }
 
 TEST_F(ChunkManagerAnchorTest, GeneratingChunksAreNotUnloaded) {
-	update({WorldPosition(256.0F, 256.0F)});
-	const Chunk* chunk = manager->getChunk(ChunkCoordinate(0, 0));
+	update({at(256.0F, 256.0F)});
+	const Chunk* chunk = manager->getChunk(ChunkCoordinate(Sheet::Main, 0, 0));
 	ASSERT_NE(chunk, nullptr);
 	if (chunk->isReady()) {
 		GTEST_SKIP() << "generation finished before the anchor could be dropped";
@@ -388,19 +416,19 @@ TEST_F(ChunkManagerAnchorTest, GeneratingChunksAreNotUnloaded) {
 
 TEST_F(ChunkManagerTest, LoadAtNegativeCoordinates) {
 	manager->setLoadRadius(0);
-	manager->update(WorldPosition(-256.0F, -256.0F));
+	manager->update(at(-256.0F, -256.0F));
 
 	// Chunk (-1, -1) should be loaded
-	EXPECT_NE(manager->getChunk(ChunkCoordinate(-1, -1)), nullptr);
+	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, -1, -1)), nullptr);
 }
 
 TEST_F(ChunkManagerTest, MultipleUpdatesIdempotent) {
 	manager->setLoadRadius(1);
 
-	manager->update(WorldPosition(256.0F, 256.0F));
+	manager->update(at(256.0F, 256.0F));
 	size_t count1 = manager->loadedChunkCount();
 
-	manager->update(WorldPosition(256.0F, 256.0F));
+	manager->update(at(256.0F, 256.0F));
 	size_t count2 = manager->loadedChunkCount();
 
 	// Same position should not change loaded count
@@ -414,13 +442,13 @@ TEST_F(ChunkManagerTest, RapidCameraMovement) {
 	// Simulate rapid camera movement
 	for (int i = 0; i < 10; i++) {
 		float x = static_cast<float>(i * 600);
-		manager->update(WorldPosition(x, 0.0F));
+		manager->update(at(x, 0.0F));
 	}
 
 	// Drain generation workers (in-flight chunks are exempt from unloading),
 	// then move once more so the unload pass runs without that exemption
 	manager->finishPendingGeneration();
-	manager->update(WorldPosition(6000.0F, 0.0F));
+	manager->update(at(6000.0F, 0.0F));
 
 	// Should still have a reasonable number of chunks
 	EXPECT_GT(manager->loadedChunkCount(), 0);
@@ -432,21 +460,21 @@ TEST_F(ChunkManagerTest, RapidCameraMovement) {
 TEST_F(ChunkManagerTest, CameraLoadsOnlyWhatItsFilterAllows) {
 	manager->setLoadRadius(1);
 	bool eastAllowed = false;
-	manager->setCameraLoads([&eastAllowed](ChunkCoordinate coord) { return coord == ChunkCoordinate(0, 0) || (eastAllowed && coord == ChunkCoordinate(1, 0)); });
+	manager->setCameraLoads([&eastAllowed](ChunkCoordinate coord) { return coord == ChunkCoordinate(Sheet::Main, 0, 0) || (eastAllowed && coord == ChunkCoordinate(Sheet::Main, 1, 0)); });
 
-	const std::vector<ChunkAnchor> mover{{WorldPosition(-256.0F, 256.0F), 46.0F}};
-	manager->update(WorldPosition(256.0F, 256.0F), mover);
-	EXPECT_NE(manager->getChunk(ChunkCoordinate(0, 0)), nullptr);
-	EXPECT_NE(manager->getChunk(ChunkCoordinate(-1, 0)), nullptr) << "the mover's own";
-	EXPECT_EQ(manager->getChunk(ChunkCoordinate(1, 0)), nullptr);
+	const std::vector<ChunkAnchor> mover{{at(-256.0F, 256.0F), 46.0F}};
+	manager->update(at(256.0F, 256.0F), mover);
+	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, 0, 0)), nullptr);
+	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, -1, 0)), nullptr) << "the mover's own";
+	EXPECT_EQ(manager->getChunk(ChunkCoordinate(Sheet::Main, 1, 0)), nullptr);
 	EXPECT_EQ(manager->loadedChunkCount(), 2U);
 
 	eastAllowed = true;
-	manager->update(WorldPosition(256.0F, 256.0F), mover);
-	EXPECT_NE(manager->getChunk(ChunkCoordinate(1, 0)), nullptr);
+	manager->update(at(256.0F, 256.0F), mover);
+	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, 1, 0)), nullptr);
 	EXPECT_EQ(manager->loadedChunkCount(), 3U);
 
 	eastAllowed = false;
-	manager->update(WorldPosition(256.0F, 256.0F), mover);
-	EXPECT_NE(manager->getChunk(ChunkCoordinate(1, 0)), nullptr) << "loaded, so kept while the camera holds it";
+	manager->update(at(256.0F, 256.0F), mover);
+	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, 1, 0)), nullptr) << "loaded, so kept while the camera holds it";
 }

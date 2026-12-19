@@ -140,7 +140,7 @@ namespace {
 	struct FakeTerrain {
 		std::map<std::pair<std::int32_t, std::int32_t>, ChunkTerrainPolygons> chunks;
 
-		ChunkTerrainPolygons& at(world::ChunkCoordinate coord) { return chunks[{coord.x, coord.y}]; }
+		ChunkTerrainPolygons& at(world::ChunkCoordinate coord) { return chunks[{coord.column(), coord.row()}]; }
 	};
 
 	// Each chunk's water in one mesh over ground covering the chunk.
@@ -148,10 +148,10 @@ namespace {
 		geometry::nav::PatchableMesh mesh;
 		geometry::nav::PatchEdits	 edits;
 		for (const auto& [coord, polygons] : terrain.chunks) {
-			const Vec2i64 lo = world::playFrameCornerMillimeters({coord.first, coord.second});
+			const Vec2i64 lo = world::playFrameCornerMillimeters({world::Sheet::Main, coord.first, coord.second});
 			const Vec2i64 side{static_cast<std::int64_t>(world::kChunkSize) * 1000, static_cast<std::int64_t>(world::kChunkSize) * 1000};
 			edits.adds.push_back(borderRing(lo, lo + side));
-			appendChunkWater({coord.first, coord.second}, polygons, edits.adds);
+			appendChunkWater({world::Sheet::Main, coord.first, coord.second}, polygons, edits.adds);
 		}
 		mesh.applyPatch(edits);
 		mesh.refreshWidths();
@@ -214,7 +214,7 @@ TEST(NavInputBuilder, Water_EmitsBlockingRingsWithProvenanceAndHoleCapability) {
 	c.navRings.push_back(terrainRing(box(120, 80, 124, 100), TerrainRingKind::Channel));
 
 	std::vector<NavInputPolygon> water;
-	appendChunkWater(world::ChunkCoordinate{0, 0}, c, water);
+	appendChunkWater(world::ChunkCoordinate{world::Sheet::Main, 0, 0}, c, water);
 	ASSERT_EQ(water.size(), 3u);
 	for (const NavInputPolygon& p : water) {
 		EXPECT_TRUE(p.blocked);
@@ -230,7 +230,7 @@ TEST(NavInputBuilder, Water_EmitsBlockingRingsWithProvenanceAndHoleCapability) {
 
 TEST(NavInputBuilder, Water_LakeWithIsland_IslandWalkableLakeBlocked) {
 	FakeTerrain			  terrain;
-	ChunkTerrainPolygons& c = terrain.at({0, 0});
+	ChunkTerrainPolygons& c = terrain.at({world::Sheet::Main, 0, 0});
 	c.navRings.push_back(terrainRing(box(100, 100, 200, 200), TerrainRingKind::Waterline));
 	c.navRings.push_back(terrainRing(box(140, 140, 160, 160, true), TerrainRingKind::Waterline));
 
@@ -244,7 +244,7 @@ TEST(NavInputBuilder, Water_LakeWithIsland_IslandWalkableLakeBlocked) {
 // The lake covers the whole chunk: only the island inside it is land.
 TEST(NavInputBuilder, Water_LakeCoveringChunk_OnlyIslandWalkable) {
 	FakeTerrain			  terrain;
-	ChunkTerrainPolygons& c = terrain.at({0, 0});
+	ChunkTerrainPolygons& c = terrain.at({world::Sheet::Main, 0, 0});
 	c.navRings.push_back(terrainRing(box(0, 0, 512, 512), TerrainRingKind::Waterline));
 	c.navRings.push_back(terrainRing(box(240, 240, 270, 270, true), TerrainRingKind::Waterline));
 
@@ -260,10 +260,10 @@ TEST(NavInputBuilder, Water_LakeCoveringChunk_OnlyIslandWalkable) {
 // triangles tile both chunks exactly (no sliver, no overlap).
 TEST(NavInputBuilder, Water_LakeAcrossChunkBorder_NoGapNoSliver) {
 	FakeTerrain terrain;
-	terrain.at({0, 0}).navRings.push_back(
+	terrain.at({world::Sheet::Main, 0, 0}).navRings.push_back(
 		terrainRing({meters(470, 230), meters(512, 230), meters(512, 250), meters(512, 290), meters(470, 290)}, TerrainRingKind::Waterline));
 	// The east chunk's ring in its own frame, 512 m west of the landing's.
-	terrain.at({1, 0}).navRings.push_back(
+	terrain.at({world::Sheet::Main, 1, 0}).navRings.push_back(
 		terrainRing({meters(0, 230), meters(38, 230), meters(38, 290), meters(0, 290), meters(0, 271)}, TerrainRingKind::Waterline));
 
 	const geometry::nav::PatchableMesh mesh	   = meshFor(terrain);
@@ -290,7 +290,7 @@ TEST(NavInputBuilder, Water_LakeAcrossChunkBorder_NoGapNoSliver) {
 // into a walkable hole.
 TEST(NavInputBuilder, Water_ConfluenceAndMouthOverlaps_NeverWalkable) {
 	FakeTerrain			  terrain;
-	ChunkTerrainPolygons& c		 = terrain.at({0, 0});
+	ChunkTerrainPolygons& c		 = terrain.at({world::Sheet::Main, 0, 0});
 	const Ring			  lake	 = box(200, 200, 300, 300);
 	const Ring			  island = box(230, 230, 270, 270);
 	const Ring			  trunk	 = box(246, 170, 254, 290); // enters the lake from the south, crosses the island
@@ -328,14 +328,14 @@ TEST(NavInputBuilder, Water_ConfluenceAndMouthOverlaps_NeverWalkable) {
 // the creek, and the creek bed's cover names the ford.
 TEST(NavInputBuilder, Water_FordableCreek_WalkableAcrossBlockingPieceBlocks) {
 	FakeTerrain			  terrain;
-	ChunkTerrainPolygons& c = terrain.at({0, 0});
+	ChunkTerrainPolygons& c = terrain.at({world::Sheet::Main, 0, 0});
 	const Ring wide = {meters(100, 95), meters(150, 95), meters(150, 99.5), meters(150, 100.5), meters(150, 105), meters(100, 105)};
 	const Ring creek = {meters(150, 99.5), meters(200, 99.5), meters(200, 100.5), meters(150, 100.5)};
 	c.navRings.push_back(terrainRing(wide, TerrainRingKind::Channel));
 	c.navRings.push_back(terrainRing(creek, TerrainRingKind::Channel, /*blocksMovement=*/false));
 
 	std::vector<NavInputPolygon> water;
-	appendChunkWater(world::ChunkCoordinate{0, 0}, c, water);
+	appendChunkWater(world::ChunkCoordinate{world::Sheet::Main, 0, 0}, c, water);
 	ASSERT_EQ(water.size(), 2u);
 	EXPECT_EQ(water[0].provenanceId, kProvenanceWater);
 	EXPECT_FALSE(water[0].coverOnly);
@@ -363,7 +363,7 @@ TEST(NavInputBuilder, Water_FordableCreek_WalkableAcrossBlockingPieceBlocks) {
 // A neighbour that was never loaded has no ground: no triangle there, water or land.
 TEST(NavInputBuilder, Water_MissingNeighbourHasNoGround) {
 	FakeTerrain terrain;
-	terrain.at({0, 0}).navRings.push_back(terrainRing(box(480, 200, 512, 300), TerrainRingKind::Waterline));
+	terrain.at({world::Sheet::Main, 0, 0}).navRings.push_back(terrainRing(box(480, 200, 512, 300), TerrainRingKind::Waterline));
 
 	const geometry::nav::PatchableMesh mesh = meshFor(terrain);
 	EXPECT_FALSE(walkableAt(mesh, meters(500, 250)));
@@ -1132,7 +1132,6 @@ namespace {
 	using world::ChunkManager;
 	using world::ChunkSampleResult;
 	using world::IWorldSampler;
-	using world::WorldPosition;
 
 	// All tiles Lake (water) inside a chosen set of chunks, land (TemperateGrassland) elsewhere.
 	class WaterRegionSampler : public IWorldSampler {
@@ -1156,15 +1155,15 @@ namespace {
 // Real generation: chunks (0,0) and (1,0) are one lake, so each gives its navRings clipped to its
 // own square, meeting along x = 512 m. Their ground in one mesh has no floor sliver at the seam.
 TEST(NavInputBuilder, Water_GeneratedLakeAcrossChunkSeamHasNoGap) {
-	auto mgr = std::make_unique<ChunkManager>(std::make_unique<WaterRegionSampler>(std::vector<ChunkCoordinate>{{0, 0}, {1, 0}}));
+	auto mgr = std::make_unique<ChunkManager>(std::make_unique<WaterRegionSampler>(std::vector<ChunkCoordinate>{{world::Sheet::Main, 0, 0}, {world::Sheet::Main, 1, 0}}));
 	mgr->setLoadRadius(1);
 	mgr->setUnloadRadius(3);
-	mgr->update({512.0F, 256.0F});
+	mgr->update(ecs::playFramePoint(glm::vec2(512.0F, 256.0F)));
 	mgr->finishPendingGeneration();
 
 	FakeTerrain terrain;
 	int			waterRings = 0;
-	for (const ChunkCoordinate coord : {ChunkCoordinate{0, 0}, ChunkCoordinate{1, 0}}) {
+	for (const ChunkCoordinate coord : {ChunkCoordinate{world::Sheet::Main, 0, 0}, ChunkCoordinate{world::Sheet::Main, 1, 0}}) {
 		const world::Chunk* chunk = mgr->getChunk(coord);
 		ASSERT_NE(chunk, nullptr);
 		ASSERT_TRUE(chunk->isReady());

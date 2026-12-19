@@ -54,7 +54,7 @@ namespace {
 			auto null = std::make_unique<cedar::backend::NullBackend>();
 			backend = null.get();
 			cedar::Primitives::init(std::move(null), base_shader::source());
-			camera.setPosition({8.0F, 4.0F});
+			camera.setCenter(ecs::playFramePoint(glm::vec2(8.0F, 4.0F)));
 		}
 		void TearDown() override {
 			views.reset(); // its meshes go before the backend does
@@ -218,7 +218,7 @@ namespace {
 				foundation({column * 9000, row * 7000}, {column * 9000 + 6000, row * 7000 + 4000});
 			}
 		}
-		camera.setPosition({54.0F, 28.0F});
+		camera.setCenter(ecs::playFramePoint(glm::vec2(54.0F, 28.0F)));
 		const worldview::FloorViewsReport loaded = frame(24.0F);
 		ASSERT_EQ(loaded.groups.size(), 96U);
 		EXPECT_GT(loaded.viewBuilds, 0U);

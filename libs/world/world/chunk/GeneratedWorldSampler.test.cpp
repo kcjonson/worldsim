@@ -142,8 +142,8 @@ TEST(GeneratedWorldSamplerRivers, ApronReachesRiverJustAcrossChunkCorner) {
 
     GeneratedWorldSampler sampler(world, lat, lon);
 
-    ChunkSampleResult originResult = sampler.sampleChunk(ChunkCoordinate(0, 0));
-    ChunkSampleResult farCornerResult = sampler.sampleChunk(ChunkCoordinate(-1, -1));
+    ChunkSampleResult originResult = sampler.sampleChunk(ChunkCoordinate(Sheet::Main, 0, 0));
+    ChunkSampleResult farCornerResult = sampler.sampleChunk(ChunkCoordinate(Sheet::Main, -1, -1));
 
     EXPECT_FALSE(originResult.riverSegments.empty())
         << "the chunk touching the river source directly must gather it";
@@ -162,10 +162,10 @@ TEST(GeneratedWorldSamplerRivers, NoDrainageMeansNoWater) {
     world->grid->latLonOf(source, lat, lon);
 
     GeneratedWorldSampler sampler(world, lat, lon);
-    ChunkSampleResult result = sampler.sampleChunk(ChunkCoordinate(0, 0));
+    ChunkSampleResult result = sampler.sampleChunk(ChunkCoordinate(Sheet::Main, 0, 0));
     EXPECT_TRUE(result.riverSegments.empty());
 
-    auto chunk = generateChunk(ChunkCoordinate(0, 0), std::move(result), sampler.getWorldSeed());
+    auto chunk = generateChunk(ChunkCoordinate(Sheet::Main, 0, 0), std::move(result), sampler.getWorldSeed());
     EXPECT_EQ(countWater(*chunk), 0u) << "a SemiDesert world with no drainage must have no water";
 }
 
@@ -186,8 +186,8 @@ TEST(GeneratedWorldSamplerRivers, TileWaterMatchesTrueWidthRule) {
     // A few chunks along the trunk and around its headwater feeders (chunk (0,0)
     // sits on the source, where the headwater springs fan out and taper).
     const std::array<ChunkCoordinate, 5> coords = {
-        ChunkCoordinate(0, 0), ChunkCoordinate(1, 0), ChunkCoordinate(0, 1),
-        ChunkCoordinate(-1, 0), ChunkCoordinate(0, -1)};
+        ChunkCoordinate(Sheet::Main, 0, 0), ChunkCoordinate(Sheet::Main, 1, 0), ChunkCoordinate(Sheet::Main, 0, 1),
+        ChunkCoordinate(Sheet::Main, -1, 0), ChunkCoordinate(Sheet::Main, 0, -1)};
 
     bool sawSubFloorSegment = false;
     bool sawWaterTile = false;
@@ -197,7 +197,7 @@ TEST(GeneratedWorldSamplerRivers, TileWaterMatchesTrueWidthRule) {
         // The shared river world holds every chunk here but (0, 1); that one is generated
         // from the same carved world the same way.
         std::unique_ptr<Chunk> generated;
-        const auto shared = real.chunks.find({coord.x, coord.y});
+        const auto shared = real.chunks.find({coord.column(), coord.row()});
         if (shared == real.chunks.end()) {
             const CarvedRiverWorld carved = makeCarvedRiverWorld();
             const GeneratedWorldSampler sampler(carved.world, carved.landingLat, carved.landingLon);
@@ -209,7 +209,7 @@ TEST(GeneratedWorldSamplerRivers, TileWaterMatchesTrueWidthRule) {
             if (s.halfWidth0 < 0.8f || s.halfWidth1 < 0.8f) sawSubFloorSegment = true;
         }
 
-        const WorldPosition origin = coord.origin();
+        const glm::dvec2 origin(static_cast<double>(coord.column()) * kChunkSize, static_cast<double>(coord.row()) * kChunkSize);
 
         // Around each sub-floor segment's midpoint in this chunk, look for a tile
         // the old floor would have made water that is land at true width.
@@ -247,11 +247,11 @@ TEST(GeneratedWorldSamplerRivers, TileWaterMatchesTrueWidthRule) {
                 const TileData& tile = chunk->getTile(x, y);
                 const bool actualIsWater = tile.surface == Surface::Water;
                 ASSERT_EQ(refIsWater, actualIsWater)
-                    << "chunk (" << coord.x << "," << coord.y << ") tile (" << x << "," << y << ")";
+                    << "chunk (" << coord.column() << "," << coord.row() << ") tile (" << x << "," << y << ")";
                 if (refIsWater) {
                     sawWaterTile = true;
                     EXPECT_EQ(referenceDepthFromWidth(2.0f * refHalf), tile.waterDepth)
-                        << "chunk (" << coord.x << "," << coord.y << ") tile (" << x << "," << y << ")";
+                        << "chunk (" << coord.column() << "," << coord.row() << ") tile (" << x << "," << y << ")";
                 }
             }
         }

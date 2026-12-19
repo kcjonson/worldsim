@@ -969,11 +969,10 @@ namespace ecs {
 			return;
 		}
 		for (auto [entity, location, agent] : world->view<Location, AgentRadius>()) {
-			const glm::vec2 position = ecs::playFrameMeters(location.point);
 			(void)agent;
 			const float circumradius = static_cast<float>(gnav::limitCircumradius(radiusMm(meshingRange(entity)))) /
 									   static_cast<float>(geometry::kMillimetersPerMeter);
-			out.push_back({{position.x, position.y},
+			out.push_back({location.point,
 						   circumradius + footprintReachMeters() + static_cast<float>(kLimitRetakeStepMm) / static_cast<float>(geometry::kMillimetersPerMeter)});
 		}
 	}
@@ -1010,20 +1009,38 @@ namespace ecs {
 		return (memory != nullptr ? memory->sightRadius : kDefaultSightRadius) + kSightBufferMeters;
 	}
 
+	namespace {
+		// Calls `visit` for each chunk the box meets, row by row, in the play frame's chunks until the
+		// mesh takes the sheet's period (world coordinates step 17).
+		template <typename Visit> bool everyChunkIn(const nav::SheetBox& box, const Visit& visit) {
+			const geometry::Vec2i64 hi = box.high();
+			const std::int64_t		x0 = geometry::floorDiv(box.low.x, kChunkMm);
+			const std::int64_t		x1 = geometry::floorDiv(hi.x, kChunkMm);
+			const std::int64_t		y0 = geometry::floorDiv(box.low.y, kChunkMm);
+			const std::int64_t		y1 = geometry::floorDiv(hi.y, kChunkMm);
+			for (std::int64_t cy = y0; cy <= y1; ++cy) {
+				for (std::int64_t cx = x0; cx <= x1; ++cx) {
+					if (!visit(world::ChunkCoordinate{world::Sheet::Main, static_cast<std::int32_t>(cx), static_cast<std::int32_t>(cy)})) {
+						return false;
+					}
+				}
+			}
+			return true;
+		}
+	} // namespace
+
 	void NavigationSystem::collectAnchors() {
 		std::vector<world::ChunkAnchor> held;
 		appendAnchors(held);
 		anchorChunks.clear();
 		for (const world::ChunkAnchor& anchor : held) {
-			const world::WorldPosition	 p	   = anchor.position;
-			const float					 range = world::ChunkManager::anchorLoadRange(anchor.rangeMeters);
-			const world::ChunkCoordinate lo	   = world::worldToChunk({p.x - range, p.y - range});
-			const world::ChunkCoordinate hi	   = world::worldToChunk({p.x + range, p.y + range});
-			for (std::int32_t cy = lo.y; cy <= hi.y; ++cy) {
-				for (std::int32_t cx = lo.x; cx <= hi.x; ++cx) {
-					anchorChunks.insert({cx, cy});
-				}
-			}
+			// Numbered as the chunk manager numbers its chunks, in sheet millimetres, until step 17.
+			const auto				reach = static_cast<std::int64_t>(std::ceil(world::ChunkManager::anchorLoadRange(anchor.rangeMeters) * 1000.0F));
+			const geometry::Vec2i64 middle = nav::sheetMillimeters(anchor.position);
+			everyChunkIn(nav::SheetBox{middle - geometry::Vec2i64{reach, reach}, {2 * reach, 2 * reach}}, [this](world::ChunkCoordinate chunk) {
+				anchorChunks.insert(chunk);
+				return true;
+			});
 		}
 	}
 
@@ -1102,26 +1119,6 @@ namespace ecs {
 	bool NavigationSystem::anchorHolds(world::ChunkCoordinate coord) const {
 		return anchorChunks.contains(coord);
 	}
-
-	namespace {
-		// Calls `visit` for each chunk the box meets, row by row, in the play frame's chunks until the
-		// mesh takes the sheet's period (world coordinates step 17).
-		template <typename Visit> bool everyChunkIn(const nav::SheetBox& box, const Visit& visit) {
-			const geometry::Vec2i64 hi = box.high();
-			const std::int64_t		x0 = geometry::floorDiv(box.low.x, kChunkMm);
-			const std::int64_t		x1 = geometry::floorDiv(hi.x, kChunkMm);
-			const std::int64_t		y0 = geometry::floorDiv(box.low.y, kChunkMm);
-			const std::int64_t		y1 = geometry::floorDiv(hi.y, kChunkMm);
-			for (std::int64_t cy = y0; cy <= y1; ++cy) {
-				for (std::int64_t cx = x0; cx <= x1; ++cx) {
-					if (!visit(world::ChunkCoordinate{static_cast<std::int32_t>(cx), static_cast<std::int32_t>(cy)})) {
-						return false;
-					}
-				}
-			}
-			return true;
-		}
-	} // namespace
 
 	bool NavigationSystem::limitServable(const MeshLimit& limit) const {
 		return everyChunkIn(limit.query, [this, &limit](world::ChunkCoordinate coord) {
@@ -1420,7 +1417,7 @@ namespace ecs {
 		}
 
 		std::string chunkName(world::ChunkCoordinate coord) {
-			return "chunk (" + std::to_string(coord.x) + ", " + std::to_string(coord.y) + ")";
+			return "chunk (" + std::to_string(coord.column()) + ", " + std::to_string(coord.row()) + ")";
 		}
 
 		// A patch the mesh could not take as given (PatchReport::unreadCovers, coverConflicts, refusedRings) is unsupported

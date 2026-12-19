@@ -28,6 +28,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <world/chunk/ChunkCoordinate.h>
+#include <world/coordinates/WorldGrid.h>
 
 #include <cedar/utils/Log.h>
 
@@ -49,6 +50,16 @@ namespace ecs {
 				playFrameMeters(site.frame.point(site.lowest)) - glm::vec2{reach, reach},
 				playFrameMeters(site.frame.point(site.highest)) + glm::vec2{reach, reach}
 			};
+		}
+
+		// The held chunks under a site's box widened by `reach` on every side, edges included, row by row: the numbering
+		// placement processes chunks under until step 17.
+		std::vector<world::ChunkCoordinate> chunksUnder(const FootprintBounds& site, float reach) {
+			const glm::dvec2 widening(static_cast<double>(reach));
+			const glm::dvec2 size = glm::dvec2(site.highest.x - site.lowest.x, site.highest.y - site.lowest.y) /
+										static_cast<double>(geometry::kMillimetersPerMeter) +
+									2.0 * widening;
+			return world::heldChunksCovering(site.frame.point(site.lowest) + (-widening), size);
 		}
 	} // namespace
 
@@ -267,33 +278,28 @@ namespace ecs {
 		std::vector<Standing> standing;
 		for (const FootprintBounds& site : m_sitesEnteringConstruction) {
 			const auto [low, high] = playFrameBoxOf(site, reach);
-			const world::ChunkCoordinate first = world::worldToChunk({low.x, low.y});
-			const world::ChunkCoordinate last = world::worldToChunk({high.x, high.y});
-			for (int32_t cy = first.y; cy <= last.y; ++cy) {
-				for (int32_t cx = first.x; cx <= last.x; ++cx) {
-					const world::ChunkCoordinate coord{cx, cy};
-					const auto*					 chunkIndex = m_placementExecutor->getChunkIndex(coord);
-					if (chunkIndex == nullptr) {
+			for (const world::ChunkCoordinate& coord : chunksUnder(site, reach)) {
+				const auto* chunkIndex = m_placementExecutor->getChunkIndex(coord);
+				if (chunkIndex == nullptr) {
+					continue;
+				}
+				// Copied out first: a removal moves the entities the query points at.
+				standing.clear();
+				for (const auto* placed : chunkIndex->queryBox(playFramePoint(low), high - low)) {
+					if (site.overlappedBy(assetRegistry, *placed)) {
+						standing.push_back({placed->defName, placed->point});
+					}
+				}
+				for (const Standing& gone : standing) {
+					const auto* def = assetRegistry.getDefinition(gone.defName);
+					const bool	carried = def != nullptr && def->capabilities.carryable.has_value();
+					if (carried && !m_onDropResource) {
 						continue;
 					}
-					// Copied out first: a removal moves the entities the query points at.
-					standing.clear();
-					for (const auto* placed : chunkIndex->queryBox(playFramePoint(low), high - low)) {
-						if (site.overlappedBy(assetRegistry, *placed)) {
-							standing.push_back({placed->defName, placed->point});
-						}
-					}
-					for (const Standing& gone : standing) {
-						const auto* def = assetRegistry.getDefinition(gone.defName);
-						const bool	carried = def != nullptr && def->capabilities.carryable.has_value();
-						if (carried && !m_onDropResource) {
-							continue;
-						}
-						m_placementExecutor->removeEntity(coord, gone.point, gone.defName);
-						if (carried) {
-							const glm::vec2 to = playFrameMeters(site.nearestOutside(gone.point, kPileMoveMargin));
-							m_onDropResource(gone.defName, to.x, to.y, def->capabilities.carryable->quantity, playFrameMeters(gone.point));
-						}
+					m_placementExecutor->removeEntity(coord, gone.point, gone.defName);
+					if (carried) {
+						const glm::vec2 to = playFrameMeters(site.nearestOutside(gone.point, kPileMoveMargin));
+						m_onDropResource(gone.defName, to.x, to.y, def->capabilities.carryable->quantity, playFrameMeters(gone.point));
 					}
 				}
 			}
@@ -481,30 +487,17 @@ namespace ecs {
 		}
 
 		// Widened by the farthest any collider's outline reaches: a trunk standing outside may have its foot on the site.
-		const auto [low, high] = playFrameBoxOf(bounds, nav::placedObstacleReachMeters(assetRegistry));
-		const float minX = low.x;
-		const float minY = low.y;
-		const float maxX = high.x;
-		const float maxY = high.y;
-
-		constexpr float kChunkWorldSize = static_cast<float>(world::kChunkSize);
-		const int32_t	chunkMinX = static_cast<int32_t>(std::floor(minX / kChunkWorldSize));
-		const int32_t	chunkMaxX = static_cast<int32_t>(std::floor(maxX / kChunkWorldSize));
-		const int32_t	chunkMinY = static_cast<int32_t>(std::floor(minY / kChunkWorldSize));
-		const int32_t	chunkMaxY = static_cast<int32_t>(std::floor(maxY / kChunkWorldSize));
-
-		for (int32_t cy = chunkMinY; cy <= chunkMaxY; ++cy) {
-			for (int32_t cx = chunkMinX; cx <= chunkMaxX; ++cx) {
-				// A chunk whose flora isn't placed yet may hold a blocker: not known clear, so the site waits.
-				world::ChunkCoordinate coord{cx, cy};
-				const auto* chunkIndex = m_processedChunks->contains(coord) ? m_placementExecutor->getChunkIndex(coord) : nullptr;
-				if (chunkIndex == nullptr) {
-					clear = false;
-					continue;
-				}
-				for (const auto* placed : chunkIndex->queryBox(playFramePoint(low), high - low)) {
-					check(assetRegistry.getDefNameId(placed->defName), *placed);
-				}
+		const float reach = nav::placedObstacleReachMeters(assetRegistry);
+		const auto [low, high] = playFrameBoxOf(bounds, reach);
+		for (const world::ChunkCoordinate& coord : chunksUnder(bounds, reach)) {
+			// A chunk whose flora isn't placed yet may hold a blocker: not known clear, so the site waits.
+			const auto* chunkIndex = m_processedChunks->contains(coord) ? m_placementExecutor->getChunkIndex(coord) : nullptr;
+			if (chunkIndex == nullptr) {
+				clear = false;
+				continue;
+			}
+			for (const auto* placed : chunkIndex->queryBox(playFramePoint(low), high - low)) {
+				check(assetRegistry.getDefNameId(placed->defName), *placed);
 			}
 		}
 		return clear;

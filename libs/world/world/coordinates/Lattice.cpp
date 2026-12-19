@@ -59,8 +59,8 @@ namespace world {
 
 	LatticePlace Lattice::at(ChunkCoordinate chunk, std::int64_t insideXNanometers, std::int64_t insideYNanometers) const {
 		return {
-			.column = column(static_cast<std::int64_t>(chunk.x) * kPerChunk + insideXNanometers),
-			.row = row(static_cast<std::int64_t>(chunk.y) * kPerChunk + insideYNanometers),
+			.column = column(static_cast<std::int64_t>(chunk.column()) * kPerChunk + insideXNanometers),
+			.row = row(static_cast<std::int64_t>(chunk.row()) * kPerChunk + insideYNanometers),
 		};
 	}
 

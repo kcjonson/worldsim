@@ -327,9 +327,9 @@ TEST_F(MovementTimeScaleTest, TerrainSetsThePaceAndABuiltFloorWinsOverIt) {
 	// One desert chunk: sand with a few rock outcrops.
 	world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{.biome = world::Biome::HotDesert}));
 	chunks.setLoadRadius(0);
-	chunks.update({256.0F, 256.0F});
+	chunks.update(ecs::playFramePoint(glm::vec2(256.0F, 256.0F)));
 	chunks.finishPendingGeneration();
-	const world::Chunk* chunk = chunks.getChunk({0, 0});
+	const world::Chunk* chunk = chunks.getChunk({world::Sheet::Main, 0, 0});
 	ASSERT_NE(chunk, nullptr);
 	const world::TerrainSpeeds terrain(chunks, modifiers, 0.5F);
 	MovementSystem&			   movement = world->getSystem<MovementSystem>();

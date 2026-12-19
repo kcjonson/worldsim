@@ -100,7 +100,7 @@ TEST(PlacementExecutorTests, ProcessChunkReturnsEmptyForUninitializedExecutor) {
 	PlacementExecutor executor(registry);
 	// Don't initialize
 
-	auto ctx = createTestContext({0, 0}, 12345);
+	auto ctx = createTestContext({world::Sheet::Main, 0, 0}, 12345);
 	auto result = executor.processChunk(ctx);
 
 	EXPECT_EQ(result.entitiesPlaced, 0);
@@ -114,12 +114,12 @@ TEST(PlacementExecutorTests, ProcessChunkWithNoDefinitions) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
 
-	auto ctx = createTestContext({0, 0}, 12345);
+	auto ctx = createTestContext({world::Sheet::Main, 0, 0}, 12345);
 	auto result = executor.processChunk(ctx);
 
 	EXPECT_EQ(result.entitiesPlaced, 0);
-	EXPECT_EQ(result.coord.x, 0);
-	EXPECT_EQ(result.coord.y, 0);
+	EXPECT_EQ(result.coord.column(), 0);
+	EXPECT_EQ(result.coord.row(), 0);
 }
 
 TEST(PlacementExecutorTests, ProcessChunkIsDeterministic) {
@@ -132,7 +132,7 @@ TEST(PlacementExecutorTests, ProcessChunkIsDeterministic) {
 	PlacementExecutor executor2(registry);
 	executor2.initialize();
 
-	auto ctx = createTestContext({5, 10}, 42);
+	auto ctx = createTestContext({world::Sheet::Main, 5, 10}, 42);
 	auto result1 = executor1.processChunk(ctx);
 	auto result2 = executor2.processChunk(ctx);
 
@@ -147,15 +147,15 @@ TEST(PlacementExecutorTests, DifferentChunksProduceDifferentResults) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
 
-	auto ctx1 = createTestContext({0, 0}, 12345);
-	auto ctx2 = createTestContext({1, 0}, 12345);
+	auto ctx1 = createTestContext({world::Sheet::Main, 0, 0}, 12345);
+	auto ctx2 = createTestContext({world::Sheet::Main, 1, 0}, 12345);
 
 	auto result1 = executor.processChunk(ctx1);
 	auto result2 = executor.processChunk(ctx2);
 
 	// Different chunks should have different coordinates in result
-	EXPECT_EQ(result1.coord.x, 0);
-	EXPECT_EQ(result2.coord.x, 1);
+	EXPECT_EQ(result1.coord.column(), 0);
+	EXPECT_EQ(result2.coord.column(), 1);
 }
 
 // ============================================================================
@@ -169,7 +169,7 @@ TEST(PlacementExecutorTests, GetChunkIndexReturnsNullForUnprocessedChunk) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
 
-	const SpatialIndex* index = executor.getChunkIndex({0, 0});
+	const SpatialIndex* index = executor.getChunkIndex({world::Sheet::Main, 0, 0});
 	EXPECT_EQ(index, nullptr);
 }
 
@@ -180,10 +180,10 @@ TEST(PlacementExecutorTests, GetChunkIndexReturnsIndexForProcessedChunk) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
 
-	auto ctx = createTestContext({5, 5}, 12345);
+	auto ctx = createTestContext({world::Sheet::Main, 5, 5}, 12345);
 	executor.processChunk(ctx);
 
-	const SpatialIndex* index = executor.getChunkIndex({5, 5});
+	const SpatialIndex* index = executor.getChunkIndex({world::Sheet::Main, 5, 5});
 	EXPECT_NE(index, nullptr);
 }
 
@@ -194,14 +194,14 @@ TEST(PlacementExecutorTests, UnloadChunkRemovesIndex) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
 
-	auto ctx = createTestContext({5, 5}, 12345);
+	auto ctx = createTestContext({world::Sheet::Main, 5, 5}, 12345);
 	executor.processChunk(ctx);
 
-	EXPECT_NE(executor.getChunkIndex({5, 5}), nullptr);
+	EXPECT_NE(executor.getChunkIndex({world::Sheet::Main, 5, 5}), nullptr);
 
-	executor.unloadChunk({5, 5});
+	executor.unloadChunk({world::Sheet::Main, 5, 5});
 
-	EXPECT_EQ(executor.getChunkIndex({5, 5}), nullptr);
+	EXPECT_EQ(executor.getChunkIndex({world::Sheet::Main, 5, 5}), nullptr);
 }
 
 // ============================================================================
@@ -217,7 +217,7 @@ TEST(PlacementExecutorTests, BiomeFunctionIsCalled) {
 
 	int callCount = 0;
 	ChunkPlacementContext ctx;
-	ctx.coord = {0, 0};
+	ctx.coord = {world::Sheet::Main, 0, 0};
 	ctx.worldSeed = 12345;
 	ctx.getBiome = [&callCount](uint16_t /*localX*/, uint16_t /*localY*/) {
 		++callCount;
@@ -232,28 +232,6 @@ TEST(PlacementExecutorTests, BiomeFunctionIsCalled) {
 }
 
 // ============================================================================
-// Coordinate System Tests
-// ============================================================================
-
-TEST(PlacementExecutorTests, ChunkCoordinateOriginCalculation) {
-	// Verify that chunk coordinate origins are calculated correctly
-	world::ChunkCoordinate coord0{0, 0};
-	world::ChunkCoordinate coord1{1, 0};
-	world::ChunkCoordinate coordNeg{-1, -1};
-
-	auto origin0 = coord0.origin();
-	auto origin1 = coord1.origin();
-	auto originNeg = coordNeg.origin();
-
-	EXPECT_EQ(origin0.x, 0.0F);
-	EXPECT_EQ(origin0.y, 0.0F);
-	EXPECT_EQ(origin1.x, static_cast<float>(world::kChunkSize));
-	EXPECT_EQ(origin1.y, 0.0F);
-	EXPECT_EQ(originNeg.x, -static_cast<float>(world::kChunkSize));
-	EXPECT_EQ(originNeg.y, -static_cast<float>(world::kChunkSize));
-}
-
-// ============================================================================
 // Edge Cases
 // ============================================================================
 
@@ -264,7 +242,7 @@ TEST(PlacementExecutorTests, ProcessSameChunkTwice) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
 
-	auto ctx = createTestContext({0, 0}, 12345);
+	auto ctx = createTestContext({world::Sheet::Main, 0, 0}, 12345);
 	auto result1 = executor.processChunk(ctx);
 	auto result2 = executor.processChunk(ctx);
 
@@ -282,17 +260,17 @@ TEST(PlacementExecutorTests, ProcessMultipleChunks) {
 	// Process a grid of chunks
 	for (int x = -2; x <= 2; ++x) {
 		for (int y = -2; y <= 2; ++y) {
-			auto ctx = createTestContext({x, y}, 12345);
+			auto ctx = createTestContext({world::Sheet::Main, x, y}, 12345);
 			auto result = executor.processChunk(ctx);
-			EXPECT_EQ(result.coord.x, x);
-			EXPECT_EQ(result.coord.y, y);
+			EXPECT_EQ(result.coord.column(), x);
+			EXPECT_EQ(result.coord.row(), y);
 		}
 	}
 
 	// All chunk indices should be accessible
 	for (int x = -2; x <= 2; ++x) {
 		for (int y = -2; y <= 2; ++y) {
-			EXPECT_NE(executor.getChunkIndex({x, y}), nullptr);
+			EXPECT_NE(executor.getChunkIndex({world::Sheet::Main, x, y}), nullptr);
 		}
 	}
 }
@@ -304,12 +282,12 @@ TEST(PlacementExecutorTests, NegativeChunkCoordinates) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
 
-	auto ctx = createTestContext({-100, -50}, 12345);
+	auto ctx = createTestContext({world::Sheet::Main, -100, -50}, 12345);
 	auto result = executor.processChunk(ctx);
 
-	EXPECT_EQ(result.coord.x, -100);
-	EXPECT_EQ(result.coord.y, -50);
-	EXPECT_NE(executor.getChunkIndex({-100, -50}), nullptr);
+	EXPECT_EQ(result.coord.column(), -100);
+	EXPECT_EQ(result.coord.row(), -50);
+	EXPECT_NE(executor.getChunkIndex({world::Sheet::Main, -100, -50}), nullptr);
 }
 
 // ============================================================================
@@ -439,7 +417,7 @@ TEST(PlacementExecutorTests, SpacedRespectsMinDistance) {
 
 	PlacementExecutor executor(registry);
 	executor.initialize();
-	auto ctx = createTestContext({0, 0}, 777, world::Biome::TemperateGrassland); // getSurface = Grass
+	auto ctx = createTestContext({world::Sheet::Main, 0, 0}, 777, world::Biome::TemperateGrassland); // getSurface = Grass
 	auto result = executor.processChunk(ctx);
 
 	ASSERT_GT(result.entities.size(), 1u) << "spaced stand should place many instances";
@@ -474,7 +452,7 @@ TEST(PlacementExecutorTests, CrownSpacedTreesKeepTheirCrownsApart) {
 	registry.loadDefinitions((flora / "MapleTree" / "MapleTree.xml").string(), assets::AssetChecks::Game);
 	PlacementExecutor executor(registry);
 	executor.initialize();
-	const auto result = executor.processChunk(createTestContext({0, 0}, 424242, world::Biome::TemperateDeciduousForest));
+	const auto result = executor.processChunk(createTestContext({world::Sheet::Main, 0, 0}, 424242, world::Biome::TemperateDeciduousForest));
 	ASSERT_GT(result.entities.size(), 1000U);
 
 	auto crown = [&](const PlacedEntity& e) {
@@ -498,7 +476,7 @@ TEST(PlacementExecutorTests, CrownSpacedTreesKeepTheirCrownsApart) {
 		largestCrown = std::max(largestCrown, crown(e));
 		largestTrunk = std::max(largestTrunk, trunkOf(e));
 	}
-	const SpatialIndex* index = executor.getChunkIndex({0, 0});
+	const SpatialIndex* index = executor.getChunkIndex({world::Sheet::Main, 0, 0});
 	for (const PlacedEntity& e : result.entities) {
 		const float r = crown(e);
 		const float trunk = trunkOf(e);
@@ -528,7 +506,7 @@ TEST(PlacementExecutorTests, RemovalTakesOneEntityUntilClear) {
 
 	PlacementExecutor executor(registry);
 	executor.initialize();
-	const world::ChunkCoordinate coord{0, 0};
+	const world::ChunkCoordinate coord{world::Sheet::Main, 0, 0};
 	const ChunkPlacementContext	 ctx = createTestContext(coord, 777);
 	const size_t				 placed = executor.processChunk(ctx).entities.size();
 	ASSERT_GT(placed, 3U);
@@ -561,7 +539,7 @@ TEST(PlacementExecutorTests, RiparianFloraSpawnsNearWater) {
 	executor.initialize();
 
 	ChunkPlacementContext ctx;
-	ctx.coord = {0, 0};
+	ctx.coord = {world::Sheet::Main, 0, 0};
 	ctx.worldSeed = 999;
 	ctx.getBiome = [](uint16_t, uint16_t) { return world::Biome::BorealForest; };
 	// A vertical water stripe over x in [250, 253); land (Grass) elsewhere.
@@ -590,7 +568,7 @@ TEST(PlacementExecutorTests, NearSurfaceReadsThePaintedLand) {
 	executor.initialize();
 
 	ChunkPlacementContext ctx;
-	ctx.coord = {0, 0};
+	ctx.coord = {world::Sheet::Main, 0, 0};
 	ctx.worldSeed = 4242;
 	ctx.getBiome = [](uint16_t, uint16_t) { return world::Biome::BorealForest; };
 	ctx.isWater = [](glm::vec2 /*pos*/) { return false; };
@@ -666,7 +644,7 @@ TEST(PlacementExecutorTests, RemovingABakedStaticCallsForItsSubRegionToBeBakedAg
 	executor.initialize();
 
 	// Away from the play frame's zero, so the rebake's query and the bake's corner are both measured.
-	const world::ChunkCoordinate coord{3, -2};
+	const world::ChunkCoordinate coord{world::Sheet::Main, 3, -2};
 	const world::WorldPoint		 corner(coord, glm::dvec2(0.0));
 	const world::WorldPoint		 bush = corner + glm::vec2{70.0F, 10.0F};
 	const world::WorldPoint		 neighbour = corner + glm::vec2{100.0F, 20.0F};
@@ -791,8 +769,8 @@ namespace {
 		ctx.getBiome = [](uint16_t localX, uint16_t /*localY*/) {
 			return localX < 300 ? world::Biome::TemperateDeciduousForest : world::Biome::TemperateGrassland;
 		};
-		ctx.isWater = [origin = coord.origin()](glm::vec2 pos) {
-			const float localY = pos.y - origin.y;
+		ctx.isWater = [originY = static_cast<float>(coord.row()) * static_cast<float>(world::kChunkSize)](glm::vec2 pos) {
+			const float localY = pos.y - originY;
 			return localY >= 200.0F && localY < 206.0F;
 		};
 		ctx.landSurface = [](glm::vec2 /*pos*/) { return world::Surface::Grass; };
@@ -822,14 +800,14 @@ TEST(PlacementExecutorTests, PlacementMatchesGolden) {
 	executor.initialize();
 
 	const GoldenChunk golden[] = {
-		{{0, 0}, 5577, 3182917791355955508ULL},
-		{{3, -2}, 4857, 14393224247676498899ULL},
-		{{-5, 7}, 5332, 10402357055143013362ULL},
+		{{world::Sheet::Main, 0, 0}, 5577, 3182917791355955508ULL},
+		{{world::Sheet::Main, 3, -2}, 4857, 14393224247676498899ULL},
+		{{world::Sheet::Main, -5, 7}, 5332, 10402357055143013362ULL},
 	};
 	for (const GoldenChunk& chunk : golden) {
 		const auto result = executor.processChunk(goldenContext(chunk.coord));
-		EXPECT_EQ(result.entities.size(), chunk.count) << "chunk " << chunk.coord.x << "," << chunk.coord.y;
-		EXPECT_EQ(placementHash(result.entities), chunk.hash) << "chunk " << chunk.coord.x << "," << chunk.coord.y;
+		EXPECT_EQ(result.entities.size(), chunk.count) << "chunk " << chunk.coord.column() << "," << chunk.coord.row();
+		EXPECT_EQ(placementHash(result.entities), chunk.hash) << "chunk " << chunk.coord.column() << "," << chunk.coord.row();
 		for (const PlacedEntity& e : result.entities) {
 			EXPECT_EQ(e.traits, computeTreeTraits(*registry.getDefinition(e.defName), metersOf(e), 424242));
 		}
@@ -841,7 +819,7 @@ TEST(PlacementExecutorTests, PlacementMatchesGolden) {
 // scales move into the range and nothing else in the chunk moves.
 TEST(PlacementExecutorTests, DefScaleRangeMovesOnlyThatDefsScale) {
 	auto& registry = AssetRegistry::Get();
-	const world::ChunkCoordinate coord{3, -2};
+	const world::ChunkCoordinate coord{world::Sheet::Main, 3, -2};
 
 	registerGoldenDefs(registry);
 	PlacementExecutor shared(registry);
@@ -917,7 +895,7 @@ TEST(PlacementExecutorTests, FarOnAWrappingSheetTraitsComeFromTheTreesOwnPoints)
 	executor.initialize();
 
 	ChunkPlacementContext ctx;
-	ctx.coord = {40000, 40000};
+	ctx.coord = {world::Sheet::Main, 40000, 40000};
 	ctx.worldSeed = 424242;
 	ctx.grid = sheet;
 	ctx.getBiome = [](uint16_t localX, uint16_t localY) {

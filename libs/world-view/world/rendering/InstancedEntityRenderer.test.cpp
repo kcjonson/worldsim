@@ -106,7 +106,7 @@ namespace {
 				return left.anchorY < right.anchorY;
 			});
 			world::WorldCamera camera;
-			camera.setPosition({6.0F, 0.0F});
+			camera.setCenter(ecs::playFramePoint(glm::vec2(6.0F, 0.0F)));
 			camera.setZoom(zoom);
 			const assets::PlacementExecutor				executor(assets::AssetRegistry::Get());
 			const std::unordered_set<world::ChunkCoordinate> processed;
@@ -545,7 +545,7 @@ namespace {
 				.renderingRevision = assets::ConstructionRegistry::Get().renderingRevision(),
 			});
 			world::WorldCamera camera;
-			camera.setPosition({at.x, at.y});
+			camera.setCenter(ecs::playFramePoint(glm::vec2(at.x, at.y)));
 			camera.setZoom(kReferenceDensity / kPixelsPerMeter);
 			const assets::PlacementExecutor					 executor(assets::AssetRegistry::Get());
 			const std::unordered_set<world::ChunkCoordinate> processed;

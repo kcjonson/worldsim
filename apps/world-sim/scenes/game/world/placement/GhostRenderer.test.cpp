@@ -12,6 +12,7 @@
 #include <assets/PartsAsset.test.h>
 #include <assets/TurnQuanta.h>
 #include <cedar/utils/Log.h>
+#include <ecs/EntityPosition.h>
 #include <world/camera/WorldCamera.h>
 #include <world/rendering/InstancedEntityRenderer.h>
 
@@ -61,7 +62,7 @@ TEST_F(GhostRendererTest, ARefusedViewIsBuiltAndLoggedOnceWhileTheGhostStaysAtIt
 	auto						 views = std::make_unique<worldview::InstancedEntityRenderer>();
 	world_sim::GhostRenderer	 ghost;
 	world::WorldCamera			 camera;
-	camera.setPosition({0.0F, 0.0F});
+	camera.setCenter(ecs::playFramePoint(glm::vec2(0.0F, 0.0F)));
 	for (int frame = 0; frame < 30; ++frame) {
 		ghost.beginFrame();
 		ghost.render(*views, "Overflowing", {0.0F, 0.0F}, assets::turnQuantaFromDegrees(135.0), camera, 800, 600, false, true, 1.0F);

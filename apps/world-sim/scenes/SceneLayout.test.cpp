@@ -130,7 +130,7 @@ namespace world_sim::testing {
 			[[nodiscard]] DrawingSystem&		  drawing() { return *drawingSystem; }
 			// The drawing tool's pointer at a point of the world, in metres.
 			void pointToolAt(cedar::Vec2 meters) {
-				const auto screen = camera.worldToScreen(meters.x, meters.y, kToolViewportWidth, kToolViewportHeight, kToolPixelsPerMeter);
+				const auto screen = camera.worldToScreen(ecs::playFramePoint(glm::vec2(meters.x, meters.y)), kToolViewportWidth, kToolViewportHeight, kToolPixelsPerMeter);
 				drawingSystem->handleMouseMove(screen.x, screen.y, kToolViewportWidth, kToolViewportHeight, false);
 			}
 			// What the strip's tool picker asked for, in order.

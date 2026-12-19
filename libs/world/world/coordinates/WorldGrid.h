@@ -95,6 +95,9 @@ namespace world {
 		std::vector<ChunkCoordinate>   chunksNear(WorldPoint point, float radiusMeters) const;
 		std::vector<ChunkCoordinate>   chunksCovering(const PointRing& ring) const;
 		WorldCell					   cell(WorldPoint point, CellSize cellSize) const;
+		// The larger of the column and row steps between two chunks, the columns counted the short way round on a
+		// sheet that wraps. Chunks on different sheets are as far apart as an int32 holds.
+		std::int32_t chebyshevDistance(ChunkCoordinate from, ChunkCoordinate to) const;
 		std::vector<WorldCell>		   cellsNear(WorldPoint point, float radiusMeters, CellSize cellSize) const;
 
 		// The cells and chunks a box touches, edges included: a low corner and a size in metres east and north,
@@ -170,6 +173,16 @@ namespace world {
 		const WorldGrid		   installed;
 		const WorldGrid* const previous;
 	};
+
+	// The chunk the chunk manager and placement hold a point in: the chunk of its sheet millimetres taken the short way
+	// round from the sheet's zero, with no wrap, which is how nav's mesh and sight number chunks too until the main
+	// sheet takes its period. Step 17 makes it `point.chunk()` (docs/technical/world-coordinates.md 13).
+	[[nodiscard]] ChunkCoordinate heldChunkOf(WorldPoint point);
+
+	// The held chunks a box touches, edges included: a low corner and a size in metres east and north, numbered from
+	// heldChunkOf(low) without a wrap, row by row, each row's columns west to east. Empty for a negative size. Step 17
+	// makes it WorldGrid::chunksCovering.
+	[[nodiscard]] std::vector<ChunkCoordinate> heldChunksCovering(WorldPoint low, glm::dvec2 sizeMeters);
 
 } // namespace world
 

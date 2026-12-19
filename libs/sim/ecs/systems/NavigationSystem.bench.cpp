@@ -295,7 +295,7 @@ namespace {
 			chunks = std::make_unique<world::ChunkManager>(std::make_unique<RiverSampler>());
 			chunks->setLoadRadius(1);
 			chunks->setUnloadRadius(3);
-			chunks->update({768.0F, 768.0F});
+			chunks->update(ecs::playFramePoint(glm::vec2(768.0F, 768.0F)));
 			chunks->finishPendingGeneration();
 
 			const int cells = static_cast<int>((kWorldMaxM - kWorldMinM) / layout.spacingM);
@@ -309,7 +309,7 @@ namespace {
 					if (std::abs(p.y - riverY(p.x)) >= 6.0F) {
 						const float	  pick	   = static_cast<float>(hashU32(h) & 0xFFFFU) / 65535.0F;
 						const uint8_t ageClass = !layout.ageClasses ? 0 : pick < 0.15F ? 0 : pick < 0.75F ? 1 : 2;
-						obstacles.push_back({world::worldToChunk({p.x, p.y}), p, ageClass});
+						obstacles.push_back({world::heldChunkOf(ecs::playFramePoint(glm::vec2(p.x, p.y))), p, ageClass});
 					}
 				}
 			}
@@ -398,11 +398,11 @@ namespace {
 		// Swaps the obstacle field's placement for placement holding nothing over the loaded chunks, for a
 		// scenario that measures ground alone.
 		void placeNothing(world::ChunkManager& chunks) {
-			world::ChunkCoordinate lo{std::numeric_limits<std::int32_t>::max(), std::numeric_limits<std::int32_t>::max()};
-			world::ChunkCoordinate hi{std::numeric_limits<std::int32_t>::min(), std::numeric_limits<std::int32_t>::min()};
+			world::ChunkCoordinate lo{world::Sheet::Main, std::numeric_limits<std::int32_t>::max(), std::numeric_limits<std::int32_t>::max()};
+			world::ChunkCoordinate hi{world::Sheet::Main, std::numeric_limits<std::int32_t>::min(), std::numeric_limits<std::int32_t>::min()};
 			for (const world::Chunk* chunk : chunks.getLoadedChunks()) {
-				lo = {std::min(lo.x, chunk->coordinate().x), std::min(lo.y, chunk->coordinate().y)};
-				hi = {std::max(hi.x, chunk->coordinate().x), std::max(hi.y, chunk->coordinate().y)};
+				lo = {world::Sheet::Main, std::min(lo.column(), chunk->coordinate().column()), std::min(lo.row(), chunk->coordinate().row())};
+				hi = {world::Sheet::Main, std::max(hi.column(), chunk->coordinate().column()), std::max(hi.row(), chunk->coordinate().row())};
 			}
 			placement = std::make_unique<assets::PlacementExecutor>(assets::AssetRegistry::Get());
 			processed.clear();
@@ -1063,7 +1063,7 @@ namespace {
 		world::ChunkManager chunks(std::make_unique<RiverSampler>());
 		chunks.setLoadRadius(radius);
 		chunks.setUnloadRadius(radius + 2);
-		chunks.update({768.0F, 768.0F});
+		chunks.update(ecs::playFramePoint(glm::vec2(768.0F, 768.0F)));
 		chunks.finishPendingGeneration();
 		for (auto _ : state) {
 			Rig rig(state.range(1), &chunks);
@@ -1092,7 +1092,7 @@ namespace {
 		);
 		chunks.setLoadRadius(2);
 		chunks.setUnloadRadius(4);
-		chunks.update({at.x, at.y});
+		chunks.update(ecs::playFramePoint(glm::vec2(at.x, at.y)));
 		chunks.finishPendingGeneration();
 		std::size_t waterRings = 0;
 		std::size_t waterVerts = 0;
@@ -1598,9 +1598,9 @@ namespace {
 			);
 			chunks.setLoadRadius(2);
 			chunks.setUnloadRadius(4);
-			chunks.update({landing->drop.x, landing->drop.y});
+			chunks.update(ecs::playFramePoint(glm::vec2(landing->drop.x, landing->drop.y)));
 			chunks.finishPendingGeneration();
-			const world::ChunkCoordinate home = world::worldToChunk({landing->drop.x, landing->drop.y});
+			const world::ChunkCoordinate home = world::heldChunkOf(ecs::playFramePoint(glm::vec2(landing->drop.x, landing->drop.y)));
 
 			struct Counted {
 				int	   ring		  = 0; // Chebyshev distance from the landing chunk
@@ -1615,7 +1615,7 @@ namespace {
 						if (std::max(std::abs(dx), std::abs(dy)) != r) {
 							continue;
 						}
-						const world::ChunkCoordinate coord{home.x + dx, home.y + dy};
+						const world::ChunkCoordinate coord{world::Sheet::Main, home.column() + dx, home.row() + dy};
 						const world::Chunk*			 chunk = chunks.getChunk(coord);
 						if (chunk == nullptr || !chunk->isReady()) {
 							state.SkipWithError("chunk not ready");
@@ -1635,7 +1635,7 @@ namespace {
 						};
 						assets::AsyncChunkPlacementResult result = placement.computeChunkEntities(ctx);
 
-						const glm::vec2 origin{static_cast<float>(coord.x) * 512.0F, static_cast<float>(coord.y) * 512.0F};
+						const glm::vec2 origin{static_cast<float>(coord.column()) * 512.0F, static_cast<float>(coord.row()) * 512.0F};
 						Counted			c;
 						c.ring	   = r;
 						c.entities = static_cast<int>(result.entities.size());

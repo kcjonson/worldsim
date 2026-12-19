@@ -42,6 +42,8 @@
 #include <core/Vec2i64.h>
 #include <predicates/Predicates.h>
 #include <world/chunk/ChunkCoordinate.h>
+#include <world/coordinates/WorldGrid.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <gtest/gtest.h>
 
@@ -182,7 +184,7 @@ namespace ecs::test {
 
 			/// Plant trees (and berry bushes) in the placement index, as world generation would.
 			void plantTrees(const std::vector<glm::vec2>& at, const std::vector<glm::vec2>& bushes = {}) {
-				const world::ChunkCoordinate coord = world::worldToChunk({at.front().x, at.front().y});
+				const world::ChunkCoordinate coord = world::heldChunkOf(ecs::playFramePoint(glm::vec2(at.front().x, at.front().y)));
 				assets::SpatialIndex		 index;
 				for (const glm::vec2& pos : at) {
 					assets::PlacedEntity tree;
@@ -225,10 +227,10 @@ namespace ecs::test {
 					index.insert(thing);
 				}
 				assets::AsyncChunkPlacementResult result;
-				result.coord = world::worldToChunk({1.0F, 1.0F});
+				result.coord = world::heldChunkOf(ecs::playFramePoint(glm::vec2(1.0F, 1.0F)));
 				result.spatialIndex = std::move(index);
 				executor.storeChunkResult(std::move(result));
-				processed.insert(world::worldToChunk({1.0F, 1.0F}));
+				processed.insert(world::heldChunkOf(ecs::playFramePoint(glm::vec2(1.0F, 1.0F))));
 				for (const glm::vec2 neighbour : {glm::vec2{-1.0F, -1.0F}, glm::vec2{-1.0F, 1.0F}, glm::vec2{1.0F, -1.0F}}) {
 					placeBareChunk(neighbour);
 				}
@@ -245,7 +247,7 @@ namespace ecs::test {
 			/// Place the chunk under `at` with nothing growing in it, as world generation would for bare ground.
 			void placeBareChunk(glm::vec2 at) {
 				assets::AsyncChunkPlacementResult result;
-				result.coord = world::worldToChunk({at.x, at.y});
+				result.coord = world::heldChunkOf(ecs::playFramePoint(glm::vec2(at.x, at.y)));
 				processed.insert(result.coord);
 				executor.storeChunkResult(std::move(result));
 			}
@@ -277,7 +279,7 @@ namespace ecs::test {
 			}
 
 			bool treeStands(glm::vec2 pos, const char* defName = kTree) const {
-				const auto* index = executor.getChunkIndex(world::worldToChunk({pos.x, pos.y}));
+				const auto* index = executor.getChunkIndex(world::heldChunkOf(ecs::playFramePoint(glm::vec2(pos.x, pos.y))));
 				return index != nullptr && index->hasNearby(playFramePoint(pos), 0.1F, defName);
 			}
 
@@ -459,7 +461,7 @@ namespace ecs::test {
 			<< "precondition: the blocked site emits its clear goal";
 
 		// The first tree goes some other way; the colonist only ever learns about the second.
-		executor.removeEntity(world::worldToChunk({trees[0].x, trees[0].y}), playFramePoint(trees[0]), kTree);
+		executor.removeEntity(world::heldChunkOf(ecs::playFramePoint(glm::vec2(trees[0].x, trees[0].y))), playFramePoint(trees[0]), kTree);
 		remember(*world->getComponent<Memory>(colonist), trees[1]);
 
 		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }))
@@ -606,6 +608,15 @@ namespace ecs::test {
 		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }, 300));
 	}
 
+	// The same just west of the seam on a sheet that wraps: the footprint's chunk is held, and checked, as (-1, 0).
+	TEST_F(FootprintClearingTest, SiteJustWestOfTheSeamClearsOnceItsChunkIsPlaced) {
+		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
+		reshapeSite({{-12000, 4000}, {-4000, 4000}, {-4000, 12000}, {-12000, 12000}});
+		placeBareChunk({-8.0F, 8.0F});
+		ASSERT_EQ(world::heldChunkOf(ecs::playFramePoint(glm::vec2{-8.0F, 8.0F})), world::ChunkCoordinate(world::Sheet::Main, -1, 0));
+		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }, 300));
+	}
+
 	// Past Clearing the footprint is not rescanned each pass, but it is checked once more as the materials
 	// complete: a tree placed under it after the site left Clearing sends it back to Clearing instead of
 	// into UnderConstruction.
@@ -688,7 +699,7 @@ namespace ecs::test {
 		const glm::vec2				 tuft{3.0F, 3.0F};
 		const glm::vec2				 berry{5.0F, 4.0F};
 		const glm::vec2				 outside{9.0F, 3.0F};
-		const world::ChunkCoordinate coord = world::worldToChunk({4.0F, 4.0F});
+		const world::ChunkCoordinate coord = world::heldChunkOf(ecs::playFramePoint(glm::vec2(4.0F, 4.0F)));
 		assets::AsyncChunkPlacementResult chunk;
 		chunk.coord = coord;
 		chunk.spatialIndex.insert({kGrass, playFramePoint(tuft)});
@@ -752,7 +763,7 @@ namespace ecs::test {
 		const glm::vec2				 notchTuft{6.0F, 6.0F};
 		const glm::vec2				 floorStone{6.0F, 3.0F};
 		const glm::vec2				 notchStone{7.0F, 5.0F};
-		const world::ChunkCoordinate coord = world::worldToChunk({4.0F, 4.0F});
+		const world::ChunkCoordinate coord = world::heldChunkOf(ecs::playFramePoint(glm::vec2(4.0F, 4.0F)));
 		assets::AsyncChunkPlacementResult chunk;
 		chunk.coord = coord;
 		chunk.spatialIndex.insert({kGrass, playFramePoint(floorTuft)});

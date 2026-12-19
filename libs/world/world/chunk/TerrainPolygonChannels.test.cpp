@@ -84,8 +84,8 @@ namespace {
 	Gathered gatherFor(
 		ChunkCoordinate coord, const std::vector<Segment>& segments, const std::vector<Pond>& ponds, double marginM = kRiverGatherMarginM
 	) {
-		const double minX = static_cast<double>(coord.x) * static_cast<double>(kChunkSize) - marginM;
-		const double minY = static_cast<double>(coord.y) * static_cast<double>(kChunkSize) - marginM;
+		const double minX = static_cast<double>(coord.column()) * static_cast<double>(kChunkSize) - marginM;
+		const double minY = static_cast<double>(coord.row()) * static_cast<double>(kChunkSize) - marginM;
 		const double maxX = minX + static_cast<double>(kChunkSize) + 2.0 * marginM;
 		const double maxY = minY + static_cast<double>(kChunkSize) + 2.0 * marginM;
 		Gathered	 out;
@@ -243,8 +243,8 @@ namespace {
 
 TEST(TerrainPolygonChannelsTest, ChannelsSeamAcrossABorder) {
 	const std::vector<Segment> rivers = seamWorldRivers();
-	const ChunkCoordinate	   westCoord{0, 0};
-	const ChunkCoordinate	   eastCoord{1, 0};
+	const ChunkCoordinate	   westCoord{Sheet::Main, 0, 0};
+	const ChunkCoordinate	   eastCoord{Sheet::Main, 1, 0};
 	const ChunkTerrainPolygons west = buildChunk(westCoord, HandTiles(westCoord, seamWorldBiome), rivers);
 	const ChunkTerrainPolygons east = buildChunk(eastCoord, HandTiles(eastCoord, seamWorldBiome), rivers);
 	expectAllSimple(west, "west");
@@ -320,8 +320,8 @@ namespace {
 // the two chunks' border vertices differed by a millimeter.
 TEST(TerrainPolygonChannelsTest, FoldSeenByOneChunkSeamsAcrossABorder) {
 	const std::vector<Segment> rivers = foldedRiverAcrossABorder(7.672);
-	const ChunkCoordinate	   westCoord{0, 0};
-	const ChunkCoordinate	   eastCoord{1, 0};
+	const ChunkCoordinate	   westCoord{Sheet::Main, 0, 0};
+	const ChunkCoordinate	   eastCoord{Sheet::Main, 1, 0};
 	const ChunkTerrainPolygons west = buildChunk(westCoord, HandTiles(westCoord, Biome::TemperateGrassland), rivers);
 	const ChunkTerrainPolygons east = buildChunk(eastCoord, HandTiles(eastCoord, Biome::TemperateGrassland), rivers);
 	expectAllSimple(west, "west");
@@ -337,8 +337,8 @@ TEST(TerrainPolygonChannelsTest, FoldSeenByOneChunkSeamsAcrossABorder) {
 TEST(TerrainPolygonChannelsTest, PondStraddlingABorderSeams) {
 	// The largest pond PondNetwork2D makes (radius 22 m, rim up to 1.34 x that).
 	const std::vector<Pond> ponds = {{512.4, 300.2, 22.0F, 0.9F, 2.3F, 200}};
-	const ChunkCoordinate	westCoord{0, 0};
-	const ChunkCoordinate	eastCoord{1, 0};
+	const ChunkCoordinate	westCoord{Sheet::Main, 0, 0};
+	const ChunkCoordinate	eastCoord{Sheet::Main, 1, 0};
 	const ChunkTerrainPolygons west = buildChunk(westCoord, HandTiles(westCoord, Biome::TemperateGrassland), {}, ponds);
 	const ChunkTerrainPolygons east = buildChunk(eastCoord, HandTiles(eastCoord, Biome::TemperateGrassland), {}, ponds);
 	expectAllSimple(west, "west");
@@ -374,7 +374,7 @@ TEST(TerrainPolygonChannelsTest, PondStraddlingABorderSeams) {
 // ============================================================================
 
 TEST(TerrainPolygonChannelsTest, FordableSplitSharesItsCutVertices) {
-	const ChunkCoordinate	   coord{0, 0};
+	const ChunkCoordinate	   coord{Sheet::Main, 0, 0};
 	const std::vector<Segment> river = riverAlong(
 		100.0, 400.0, 15.0, [](double x) { return 256.0 + 0.02 * (x - 100.0); }, [](double x) { return 1.0 - 0.7 * (x - 100.0) / 300.0; }
 	);
@@ -428,7 +428,7 @@ TEST(TerrainPolygonChannelsTest, FordableSplitSharesItsCutVertices) {
 // ============================================================================
 
 TEST(TerrainPolygonChannelsTest, RoundCapsAtTrueEndsAndNoCapAtACut) {
-	const ChunkCoordinate coord{0, 0};
+	const ChunkCoordinate coord{Sheet::Main, 0, 0};
 	// D: both ends inside the chunk. E: runs out of the gather box on both sides.
 	std::vector<Segment> rivers = riverAlong(100.0, 300.0, 15.0, [](double) { return 256.0; }, [](double) { return 2.0; });
 	for (const Segment& s : riverAlong(
@@ -531,7 +531,7 @@ TEST(TerrainPolygonChannelsTest, TightBendInnerBankStaysUnderTheRadius) {
 		x += kStepM * std::cos(heading);
 		y += kStepM * std::sin(heading);
 	}
-	const ChunkTerrainPolygons polys = buildChunk({0, 0}, HandTiles({0, 0}, Biome::TemperateGrassland), segmentsOf(pts));
+	const ChunkTerrainPolygons polys = buildChunk({Sheet::Main, 0, 0}, HandTiles({Sheet::Main, 0, 0}, Biome::TemperateGrassland), segmentsOf(pts));
 	expectAllSimple(polys, "bend");
 	const std::vector<const TerrainRing*> channels = ringsOfKind(polys, TerrainRingKind::Channel);
 	ASSERT_EQ(channels.size(), 1U);
@@ -548,7 +548,7 @@ namespace {
 	// A folded reach's stroke crosses itself; its water is kept, as simple rings.
 	void expectFoldedReachKeepsItsWater(const std::vector<Segment>& segments, const std::vector<std::pair<double, double>>& waterM,
 										const std::vector<std::pair<double, double>>& landM, const std::string& label) {
-		const ChunkTerrainPolygons polys = buildChunk({0, 0}, HandTiles({0, 0}, Biome::TemperateGrassland), segments);
+		const ChunkTerrainPolygons polys = buildChunk({Sheet::Main, 0, 0}, HandTiles({Sheet::Main, 0, 0}, Biome::TemperateGrassland), segments);
 		expectAllSimple(polys, label);
 		EXPECT_FALSE(ringsOfKind(polys, TerrainRingKind::Channel).empty()) << label;
 		const TerrainPolygonQuery query(polys);
@@ -616,7 +616,7 @@ TEST(TerrainPolygonChannelsTest, FoldAtAFordKeepsTheCutInternal) {
 	const std::vector<Segment> segments = acuteJoint(256.0, 100.0, 10.0, 12, [](int i) {
 		return i < 12 ? 0.5F : (i == 12 ? 0.55F : 1.0F);
 	});
-	const ChunkTerrainPolygons polys	= buildChunk({0, 0}, HandTiles({0, 0}, Biome::TemperateGrassland), segments);
+	const ChunkTerrainPolygons polys	= buildChunk({Sheet::Main, 0, 0}, HandTiles({Sheet::Main, 0, 0}, Biome::TemperateGrassland), segments);
 	expectAllSimple(polys, "fold at a ford");
 	const std::vector<const TerrainRing*> channels = ringsOfKind(polys, TerrainRingKind::Channel);
 	ASSERT_EQ(std::count_if(channels.begin(), channels.end(), [](const TerrainRing* r) { return !r->blocksMovement; }), 1);
@@ -723,7 +723,7 @@ namespace {
 } // namespace
 
 TEST(TerrainPolygonChannelsTest, RiverFlaresIntoALake) {
-	const ChunkCoordinate	   coord{0, 0};
+	const ChunkCoordinate	   coord{Sheet::Main, 0, 0};
 	const std::vector<Segment> river = straightRiver(330.0);
 	const ChunkTerrainPolygons withLake =
 		buildChunk(coord, HandTiles(coord, [](int64_t tx, int64_t) { return tx >= 300 ? Biome::Lake : Biome::TemperateGrassland; }), river);
@@ -743,7 +743,7 @@ TEST(TerrainPolygonChannelsTest, RiverFlaresIntoALake) {
 }
 
 TEST(TerrainPolygonChannelsTest, RiverFlaresIntoAPond) {
-	const ChunkCoordinate	   coord{0, 0};
+	const ChunkCoordinate	   coord{Sheet::Main, 0, 0};
 	const std::vector<Segment> river = straightRiver(335.0);
 	const std::vector<Pond>	   ponds = {{330.0, 256.0, 12.0F, 0.4F, 1.7F, 180}};
 	const ChunkTerrainPolygons withPond = buildChunk(coord, HandTiles(coord, Biome::TemperateGrassland), river, ponds);
@@ -767,7 +767,7 @@ TEST(TerrainPolygonChannelsTest, RiverFlaresIntoAPond) {
 
 TEST(TerrainPolygonChannelsTest, PondRingMatchesItsRim) {
 	const Pond				   pond{200.3, 310.7, 9.5F, 0.7F, 2.1F, 150};
-	const ChunkTerrainPolygons polys = buildChunk({0, 0}, HandTiles({0, 0}, Biome::TemperateGrassland), {}, {pond});
+	const ChunkTerrainPolygons polys = buildChunk({Sheet::Main, 0, 0}, HandTiles({Sheet::Main, 0, 0}, Biome::TemperateGrassland), {}, {pond});
 	expectAllSimple(polys, "pond");
 	ASSERT_EQ(polys.rings.size(), 1U);
 	const TerrainRing& ring = polys.rings[0];
@@ -810,7 +810,7 @@ TEST(TerrainPolygonChannelsTest, ThalwegHugsTheOuterBankOfABend) {
 		const double a = static_cast<double>(deg) * std::numbers::pi / 180.0;
 		pts.push_back({256.0 + kRadiusM * std::cos(a), 150.0 + kRadiusM * std::sin(a), 4.0F});
 	}
-	const ChunkTerrainPolygons polys = buildChunk({0, 0}, HandTiles({0, 0}, Biome::TemperateGrassland), segmentsOf(pts));
+	const ChunkTerrainPolygons polys = buildChunk({Sheet::Main, 0, 0}, HandTiles({Sheet::Main, 0, 0}, Biome::TemperateGrassland), segmentsOf(pts));
 	expectAllSimple(polys, "thalweg");
 	ASSERT_EQ(polys.thalwegs.size(), 1U);
 	const ThalwegPath& path = polys.thalwegs[0];
@@ -839,7 +839,7 @@ TEST(TerrainPolygonChannelsTest, OuterBankOfABendIsSteeperThanTheInner) {
 		const double a = static_cast<double>(deg) * std::numbers::pi / 180.0;
 		pts.push_back({kCenterX + kRadiusM * std::cos(a), kCenterY + kRadiusM * std::sin(a), 4.0F});
 	}
-	const ChunkTerrainPolygons polys = buildChunk({0, 0}, HandTiles({0, 0}, Biome::TemperateGrassland), segmentsOf(pts));
+	const ChunkTerrainPolygons polys = buildChunk({Sheet::Main, 0, 0}, HandTiles({Sheet::Main, 0, 0}, Biome::TemperateGrassland), segmentsOf(pts));
 	expectAllSimple(polys, "bend");
 
 	double outerSum = 0.0;
@@ -876,7 +876,7 @@ TEST(TerrainPolygonChannelsTest, OuterBankOfABendIsSteeperThanTheInner) {
 TEST(TerrainPolygonChannelsTest, IdenticalAcrossThreadCountsWithRiversAndPonds) {
 	const std::vector<Segment>		   rivers = seamWorldRivers();
 	const std::vector<Pond>			   ponds  = {{512.4, 300.2, 14.0F, 0.9F, 2.3F, 200}, {760.0, 620.0, 8.0F, 1.1F, 0.2F, 90}};
-	const std::vector<ChunkCoordinate> coords = {{0, 0}, {1, 0}, {0, 1}, {1, 1}};
+	const std::vector<ChunkCoordinate> coords = {{Sheet::Main, 0, 0}, {Sheet::Main, 1, 0}, {Sheet::Main, 0, 1}, {Sheet::Main, 1, 1}};
 
 	auto generate = [&rivers, &ponds](ChunkCoordinate c) {
 		ChunkSampleResult sample = makeUniformChunkSampleResult(BiomeWeights::single(Biome::TemperateGrassland), 10.0F);
@@ -936,7 +936,7 @@ TEST(TerrainPolygonChannelsTest, RealRiverWithFeedersStaysSimpleAndSeamed) {
 	const auto start = std::chrono::steady_clock::now();
 	for (int32_t y = kMinY; y <= kMaxY; ++y) {
 		for (int32_t x = kMinX; x <= kMaxX; ++x) {
-			const ChunkCoordinate c{x, y};
+			const ChunkCoordinate c{Sheet::Main, x, y};
 			auto				  chunk = std::make_unique<Chunk>(c, sampler.sampleChunk(c), sampler.getWorldSeed());
 			chunk->generate();
 			chunks[{x, y}] = std::move(chunk);

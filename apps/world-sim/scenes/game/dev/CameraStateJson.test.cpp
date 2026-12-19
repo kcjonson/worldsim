@@ -14,7 +14,7 @@ namespace {
 
 	world::WorldCamera cameraAt(float x, float y, float zoom) {
 		world::WorldCamera camera;
-		camera.setPosition({x, y});
+		camera.setCenter(ecs::playFramePoint(glm::vec2(x, y)));
 		camera.setZoom(zoom);
 		return camera;
 	}
@@ -51,7 +51,7 @@ TEST(CameraStateJson, TheReadmeFormulasMatchTheCamerasOwnTransform) {
 	const double height = parsed.at("window").at("height").get<double>();
 	const double pixelX = width / 2.0 + (103.5 - centerX) * scale;
 	const double pixelY = height / 2.0 + (-45.25 - centerY) * scale;
-	const auto	 screen = camera.worldToScreen(103.5F, -45.25F, kWindowWidth, kWindowHeight, kPixelsPerMeter);
+	const auto	 screen = camera.worldToScreen(ecs::playFramePoint(glm::vec2(103.5F, -45.25F)), kWindowWidth, kWindowHeight, kPixelsPerMeter);
 	EXPECT_NEAR(pixelX, screen.x, 1e-3);
 	EXPECT_NEAR(pixelY, screen.y, 1e-3);
 	const auto world =

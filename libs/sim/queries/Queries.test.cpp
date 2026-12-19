@@ -821,8 +821,8 @@ namespace queries::test {
 			}
 			return walked;
 		};
-		const Walked astride = walk({0, 2}, true);
-		const Walked away = walk({90, 2}, false);
+		const Walked astride = walk({world::Sheet::Main, 0, 2}, true);
+		const Walked away = walk({world::Sheet::Main, 90, 2}, false);
 		EXPECT_EQ(astride.offsets, away.offsets);
 		EXPECT_EQ(astride.cellsTouched, away.cellsTouched) << "the seam costs the walk nothing";
 	}
@@ -843,9 +843,9 @@ namespace queries::test {
 			EXPECT_EQ(result.outcome, QueryOutcome::Found);
 			return result.ranked.empty() ? -1.0F : result.ranked.front().score;
 		};
-		const float astrideTheSeam = scoreAt({0, 2});
+		const float astrideTheSeam = scoreAt({world::Sheet::Main, 0, 2});
 		EXPECT_GT(astrideTheSeam, 0.0F) << "the food across the seam was not counted";
-		EXPECT_EQ(astrideTheSeam, scoreAt({5, 3}));
+		EXPECT_EQ(astrideTheSeam, scoreAt({world::Sheet::Main, 5, 3}));
 	}
 
 	TEST_F(QueriesTest, AFallbackRowIsTakenOnlyWhenNothingElseSurvivesAndIgnoresTheRows) {

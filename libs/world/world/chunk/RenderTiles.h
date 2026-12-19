@@ -72,8 +72,8 @@ class RenderTileView {
 		tiles,
 		kRenderTilesSide,
 		kRenderTilesSide,
-		static_cast<int64_t>(coord.x) * kChunkSize - kRenderApronTiles,
-		static_cast<int64_t>(coord.y) * kChunkSize - kRenderApronTiles
+		static_cast<int64_t>(coord.column()) * kChunkSize - kRenderApronTiles,
+		static_cast<int64_t>(coord.row()) * kChunkSize - kRenderApronTiles
 	};
 }
 

@@ -52,7 +52,7 @@ TEST(DevCoordinate, OffsetsParseAsDoubles) {
 TEST(DevCoordinate, NamedAnchorsParse) {
 	const DevCoordinate chunk = parsed("1.5,2@chunk:main,3,-2");
 	EXPECT_EQ(chunk.anchor.kind, DevAnchor::Kind::Chunk);
-	EXPECT_EQ(chunk.anchor.chunk, world::ChunkCoordinate(3, -2));
+	EXPECT_EQ(chunk.anchor.chunk, world::ChunkCoordinate(world::Sheet::Main, 3, -2));
 	EXPECT_EQ(chunk.offsetMeters, glm::dvec2(1.5, 2.0));
 
 	const DevCoordinate entity = parsed("entity:42");
@@ -65,7 +65,7 @@ TEST(DevCoordinate, NamedAnchorsParse) {
 	EXPECT_EQ(latlon.anchor.latitude, -41.5);
 	EXPECT_EQ(latlon.anchor.longitude, 174.75);
 
-	EXPECT_EQ(parsed("chunk:north,0,0").anchor.chunk.sheet, world::Sheet::North);
+	EXPECT_EQ(parsed("chunk:north,0,0").anchor.chunk.sheet(), world::Sheet::North);
 }
 
 TEST(DevCoordinate, TextThatIsNoCoordinateIsRefused) {
@@ -90,7 +90,7 @@ TEST(DevCoordinate, TheTextReadsBackAsTheSameCoordinate) {
 
 TEST(DevCoordinate, AChunkAnchorIsItsSouthWestCorner) {
 	const world::WorldPoint point = resolved("1.5,2@chunk:main,3,-2");
-	EXPECT_EQ(point.chunk(), world::ChunkCoordinate(3, -2));
+	EXPECT_EQ(point.chunk(), world::ChunkCoordinate(world::Sheet::Main, 3, -2));
 	EXPECT_EQ(point.metersInChunk(), glm::dvec2(1.5, 2.0));
 	EXPECT_NE(refusal("chunk:north,0,0").find("not a chunk of the world's grid"), std::string::npos);
 }
@@ -114,7 +114,7 @@ TEST(DevCoordinate, LatitudeAndLongitudeAreRefusedUntilTheGridMapsThem) {
 TEST(DevCoordinate, AnOffsetWrapsAroundASheetAndStopsAtItsEdge) {
 	const world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
 	const world::WorldPoint		  pastSeam = resolved("600,0@chunk:main,255,0");
-	EXPECT_EQ(pastSeam.chunk(), world::ChunkCoordinate(0, 0));
+	EXPECT_EQ(pastSeam.chunk(), world::ChunkCoordinate(world::Sheet::Main, 0, 0));
 	EXPECT_NEAR(pastSeam.metersInChunk().x, 88.0, 1e-9);
 	EXPECT_NE(refusal("0,600@chunk:main,0,52").find("past the edge"), std::string::npos);
 }

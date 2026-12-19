@@ -17,15 +17,15 @@
 
 namespace world::shore_test {
 
-	inline const ChunkCoordinate kLakeShoreChunk{3, -2};
+	inline const ChunkCoordinate kLakeShoreChunk{Sheet::Main, 3, -2};
 
 	/// The planet's weights at `p` across a cell edge through the chunk's center at 0.6 rad: Lake on the
 	/// side the edge's normal points to, grassland on the other, 50/50 on the edge and pure 500 m out.
 	inline BiomeWeights lakeShoreWeights(const ChunkPlace& place) {
 		const glm::dvec2 p = sheetMeters(place);
 		constexpr double kAngle = 0.6;
-		const double	 x0 = (static_cast<double>(kLakeShoreChunk.x) + 0.5) * kChunkWorldSize;
-		const double	 y0 = (static_cast<double>(kLakeShoreChunk.y) + 0.5) * kChunkWorldSize;
+		const double	 x0 = (static_cast<double>(kLakeShoreChunk.column()) + 0.5) * kChunkWorldSize;
+		const double	 y0 = (static_cast<double>(kLakeShoreChunk.row()) + 0.5) * kChunkWorldSize;
 		const double	 d = (p.x - x0) * std::cos(kAngle) + (p.y - y0) * std::sin(kAngle);
 		const auto		 lake = static_cast<float>(0.5 * (1.0 + std::clamp(d / 500.0, -1.0, 1.0)));
 		BiomeWeights	 weights;

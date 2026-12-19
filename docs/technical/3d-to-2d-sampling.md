@@ -13,22 +13,22 @@ The 3D to 2D sampling system converts data from the spherical world model into 2
 
 ### Three Coordinate Spaces
 
+The code today names the first two `world::ChunkCoordinate` and `world::WorldPoint`, defined in [World Coordinates](./world-coordinates.md); the `WorldPosition` in this document's later pseudocode is the float position they replaced.
+
 **1. Chunk Coordinates** (2D integer grid):
 ```cpp
-struct ChunkCoordinate {
-    int32_t x;  // Chunk index in X direction
-    int32_t y;  // Chunk index in Y direction
+class ChunkCoordinate {
+    Sheet sheet() const;    // which sheet the chunk is on
+    int32_t column() const; // chunks east
+    int32_t row() const;    // chunks north
 };
-// Example: Chunk (5, -3) means 5 chunks east, 3 chunks south of origin
+// Example: chunk (Main, 5, -3) is 5 chunks east and 3 chunks south of the sheet's zero
 ```
 
-**2. World Coordinates** (2D continuous, meters):
+**2. World Coordinates** (2D, exact):
 ```cpp
-struct WorldPosition {
-    float x;  // Meters east from origin
-    float y;  // Meters north from origin
-};
-// Example: (2560.0, -1536.0) means 2.56km east, 1.536km south
+class WorldPoint;  // a sheet and whole nanometres on it
+// Example: WorldPoint{} + glm::dvec2(2560.0, -1536.0) is 2.56 km east and 1.536 km south of the sheet's zero
 ```
 
 **3. Spherical Coordinates** (3D surface, lat/lon):
@@ -49,19 +49,12 @@ constexpr int kChunkSize = 512;        // Tiles per chunk
 constexpr float kTileSize = 1.0f;      // Meters per tile
 constexpr float kChunkWorldSize = kChunkSize * kTileSize;  // 512m
 
-WorldPosition ChunkToWorld(ChunkCoordinate chunk) {
-    return {
-        chunk.x * kChunkWorldSize,
-        chunk.y * kChunkWorldSize
-    };
-}
+// A chunk's south-west corner, exact.
+WorldPoint corner = WorldPoint(chunk, glm::dvec2(0.0));
 
-ChunkCoordinate WorldToChunk(WorldPosition world) {
-    return {
-        int32_t(floor(world.x / kChunkWorldSize)),
-        int32_t(floor(world.y / kChunkWorldSize))
-    };
-}
+// The chunk a point is in. Until world coordinates step 17 the chunk manager holds chunks as
+// world::heldChunkOf numbers them (unwrapped); point.chunk() wraps the column on a sheet that wraps.
+ChunkCoordinate held = world::heldChunkOf(point);
 ```
 
 #### World ↔ Spherical

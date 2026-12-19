@@ -19,6 +19,7 @@
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/GeneratedWorldSampler.h>
 #include <world/chunk/TerrainPolygons.h>
+#include <world/coordinates/WorldPoint.h>
 #include <worldgen/io/PlanetIO.h>
 #include <worldgen/sampling/LandingSite.h>
 
@@ -52,12 +53,12 @@ namespace {
 	// neighbours ((4, 1) after (3, 1) and (5, 0)); it reads only its own chunk now, and they held.
 	// (5, 0) re-recorded when points came in: tufts millimetres off the x axis round to the nanometre.
 	const std::vector<PinnedChunk> kPinned = {
-		{{0, 0}, "the landing, by its river", 26420, 0xcfac898700590f02ULL, 0xc051b1f59dc1fcd6ULL, 0xa0406dda17af4ab9ULL},
-		{{2, 2}, "a wide reach of the river", 42402, 0x05dcf23bed87743dULL, 0xbf50d315b9c6c7fdULL, 0x06d1af4856ef9a2bULL},
-		{{3, 1}, "a river meeting a pond in forest", 75556, 0x0bdefc2dbd901d44ULL, 0xc3254ecdad4662bcULL, 0x81d23fd7003c2305ULL},
-		{{5, 0}, "ponds in grassland", 147653, 0xee451f64399cc211ULL, 0x073cb928be2cee15ULL, 0x81d23fd7003c2305ULL},
-		{{-2, -2}, "dense forest, dry", 23472, 0xaff5a70a1a357398ULL, 0x88201fb960ff6465ULL, 0x81d23fd7003c2305ULL},
-		{{4, 1}, "a pond's rim", 146726, 0xde180f447899bfd6ULL, 0x8734dd1cfba9f8daULL, 0x70ef0cce5a767f5eULL},
+		{{world::Sheet::Main, 0, 0}, "the landing, by its river", 26420, 0xcfac898700590f02ULL, 0xc051b1f59dc1fcd6ULL, 0xa0406dda17af4ab9ULL},
+		{{world::Sheet::Main, 2, 2}, "a wide reach of the river", 42402, 0x05dcf23bed87743dULL, 0xbf50d315b9c6c7fdULL, 0x06d1af4856ef9a2bULL},
+		{{world::Sheet::Main, 3, 1}, "a river meeting a pond in forest", 75556, 0x0bdefc2dbd901d44ULL, 0xc3254ecdad4662bcULL, 0x81d23fd7003c2305ULL},
+		{{world::Sheet::Main, 5, 0}, "ponds in grassland", 147653, 0xee451f64399cc211ULL, 0x073cb928be2cee15ULL, 0x81d23fd7003c2305ULL},
+		{{world::Sheet::Main, -2, -2}, "dense forest, dry", 23472, 0xaff5a70a1a357398ULL, 0x88201fb960ff6465ULL, 0x81d23fd7003c2305ULL},
+		{{world::Sheet::Main, 4, 1}, "a pond's rim", 146726, 0xde180f447899bfd6ULL, 0x8734dd1cfba9f8daULL, 0x70ef0cce5a767f5eULL},
 	};
 
 	struct Hasher {
@@ -242,8 +243,7 @@ TEST_F(QuickStartChunks, PlaceWhatTheyPlacedBefore) {
 	const world::GeneratedWorldSampler		   sampler(planet, landing.latDeg, landing.lonDeg);
 
 	for (const PinnedChunk& pinned : kPinned) {
-		const world::WorldPosition center = pinned.coord.center();
-		chunks->update(center);
+		chunks->update(world::WorldPoint(pinned.coord, glm::dvec2(world::kChunkWorldSize / 2.0F)));
 		chunks->finishPendingGeneration();
 		const world::Chunk* chunk = chunks->getChunk(pinned.coord);
 		ASSERT_NE(chunk, nullptr);
@@ -256,7 +256,7 @@ TEST_F(QuickStartChunks, PlaceWhatTheyPlacedBefore) {
 		const std::uint64_t						waterHash = waterHashOf(sampler.sampleChunk(pinned.coord));
 		const std::uint64_t						terrainHash = terrainHashOf(*chunk);
 		std::printf(
-			"pinned chunk (%d, %d), %s: %zu entities, hash 0x%016llx, water 0x%016llx, terrain 0x%016llx\n", pinned.coord.x, pinned.coord.y,
+			"pinned chunk (%d, %d), %s: %zu entities, hash 0x%016llx, water 0x%016llx, terrain 0x%016llx\n", pinned.coord.column(), pinned.coord.row(),
 			pinned.holds, entities.size(), static_cast<unsigned long long>(hash), static_cast<unsigned long long>(waterHash),
 			static_cast<unsigned long long>(terrainHash)
 		);
@@ -272,7 +272,7 @@ TEST_F(QuickStartChunks, DISABLED_Survey) {
 	const world::GeneratedWorldSampler sampler(planet, landing.latDeg, landing.lonDeg);
 	for (int32_t y = -6; y <= 6; ++y) {
 		for (int32_t x = -6; x <= 6; ++x) {
-			const world::ChunkSampleResult sample = sampler.sampleChunk({x, y});
+			const world::ChunkSampleResult sample = sampler.sampleChunk({world::Sheet::Main, x, y});
 			int water = 0;
 			for (const float elevation : sample.cornerElevations) {
 				water += elevation <= 0.0F ? 1 : 0;

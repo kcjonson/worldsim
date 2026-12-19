@@ -78,8 +78,8 @@ struct HandTiles {
 		}
 	}
 
-	[[nodiscard]] int64_t originX() const { return static_cast<int64_t>(coord.x) * kChunkSize - apronTiles; }
-	[[nodiscard]] int64_t originY() const { return static_cast<int64_t>(coord.y) * kChunkSize - apronTiles; }
+	[[nodiscard]] int64_t originX() const { return static_cast<int64_t>(coord.column()) * kChunkSize - apronTiles; }
+	[[nodiscard]] int64_t originY() const { return static_cast<int64_t>(coord.row()) * kChunkSize - apronTiles; }
 
 	TileData& at(int32_t ex, int32_t ey) { return tiles[static_cast<size_t>(ey) * static_cast<size_t>(size) + static_cast<size_t>(ex)]; }
 	[[nodiscard]] const TileData& at(int32_t ex, int32_t ey) const {
@@ -261,7 +261,7 @@ struct SeamSide {
 };
 
 inline SeamSide seamSide(ChunkCoordinate c, const ChunkTerrainPolygons& polys) {
-	const Vec2i64 min{static_cast<int64_t>(c.x) * kChunkMm, static_cast<int64_t>(c.y) * kChunkMm};
+	const Vec2i64 min{static_cast<int64_t>(c.column()) * kChunkMm, static_cast<int64_t>(c.row()) * kChunkMm};
 	return {std::make_shared<const ChunkTerrainPolygons>(polys), min, {min.x + kChunkMm, min.y + kChunkMm}};
 }
 

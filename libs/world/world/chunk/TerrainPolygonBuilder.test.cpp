@@ -43,8 +43,8 @@ namespace {
 	// World mm of the center of extended tile (ex, ey) of chunk `coord`.
 	Vec2i64 extendedTileCenterMm(ChunkCoordinate coord, int32_t ex, int32_t ey) {
 		return {
-			static_cast<int64_t>(coord.x) * kChunkMm - kApronMm + ex * TerrainPolygonBuilder::kTileMm + 500,
-			static_cast<int64_t>(coord.y) * kChunkMm - kApronMm + ey * TerrainPolygonBuilder::kTileMm + 500
+			static_cast<int64_t>(coord.column()) * kChunkMm - kApronMm + ex * TerrainPolygonBuilder::kTileMm + 500,
+			static_cast<int64_t>(coord.row()) * kChunkMm - kApronMm + ey * TerrainPolygonBuilder::kTileMm + 500
 		};
 	}
 
@@ -253,12 +253,12 @@ namespace {
 		static const std::map<std::pair<int32_t, int32_t>, std::unique_ptr<Chunk>> built = [] {
 			const CornerBiomeSampler										  sampler = cornerLakeSampler();
 			std::map<std::pair<int32_t, int32_t>, std::unique_ptr<Chunk>> out;
-			for (const ChunkCoordinate c : {ChunkCoordinate{0, 0}, ChunkCoordinate{1, 0}, ChunkCoordinate{0, 1}, ChunkCoordinate{1, 1}}) {
-				out.emplace(std::pair{c.x, c.y}, generateChunk(sampler, c));
+			for (const ChunkCoordinate c : {ChunkCoordinate{Sheet::Main, 0, 0}, ChunkCoordinate{Sheet::Main, 1, 0}, ChunkCoordinate{Sheet::Main, 0, 1}, ChunkCoordinate{Sheet::Main, 1, 1}}) {
+				out.emplace(std::pair{c.column(), c.row()}, generateChunk(sampler, c));
 			}
 			return out;
 		}();
-		return *built.at({coord.x, coord.y});
+		return *built.at({coord.column(), coord.row()});
 	}
 
 } // namespace
@@ -268,7 +268,7 @@ namespace {
 // ============================================================================
 
 TEST(TerrainPolygonBuilderTest, OneTilePoolSurvives) {
-	const ChunkCoordinate coord{3, -2};
+	const ChunkCoordinate coord{Sheet::Main, 3, -2};
 	HandTiles			  tiles(coord, Biome::TemperateGrassland);
 	const int32_t		  ex = kApronTiles + 200;
 	const int32_t		  ey = kApronTiles + 311;
@@ -288,7 +288,7 @@ TEST(TerrainPolygonBuilderTest, OneTilePoolSurvives) {
 }
 
 TEST(TerrainPolygonBuilderTest, OneTileIsletSurvivesAsHole) {
-	const ChunkCoordinate coord{-1, 4};
+	const ChunkCoordinate coord{Sheet::Main, -1, 4};
 	HandTiles			  tiles(coord, Biome::Lake);
 	const int32_t		  ex = kApronTiles + 57;
 	const int32_t		  ey = kApronTiles + 402;
@@ -367,7 +367,7 @@ TEST(TerrainPolygonBuilderTest, GuardFiresOnStraightOneWideRunsNotOnCornersOrTwo
 // flickered it in and out. Floored, it is a band the warp bends but never pinches
 // shut: a lake with an inlet along each axis is one ring.
 TEST(TerrainPolygonBuilderTest, StraightOneWideInletStaysOpen) {
-	const ChunkCoordinate coord{5, 2};
+	const ChunkCoordinate coord{Sheet::Main, 5, 2};
 	HandTiles			  tiles(coord, Biome::TemperateGrassland);
 	for (int32_t ey = 200; ey < 240; ++ey) {
 		for (int32_t ex = 200; ex < 240; ++ex) {
@@ -391,7 +391,7 @@ TEST(TerrainPolygonBuilderTest, StraightOneWideInletStaysOpen) {
 // flooded over it. Capped, the wall holds a land band its whole length, so four
 // lakes parted by a cross of walls stay four rings.
 TEST(TerrainPolygonBuilderTest, StraightOneWideIsthmusKeepsTheWaterApart) {
-	const ChunkCoordinate coord{-2, 3};
+	const ChunkCoordinate coord{Sheet::Main, -2, 3};
 	HandTiles			  tiles(coord, Biome::TemperateGrassland);
 	for (int32_t ey = 300; ey < 360; ++ey) {
 		for (int32_t ex = 300; ex < 360; ++ex) {
@@ -419,7 +419,7 @@ TEST(TerrainPolygonBuilderTest, StraightOneWideIsthmusKeepsTheWaterApart) {
 // (2 x 0.85 + 2 x 0.25) / 4 = 0.55, and 0.525 where it meets a lake's corner. Two
 // lakes joined corner to corner by a diagonal channel, rising or falling, are one ring.
 TEST(TerrainPolygonBuilderTest, DiagonalOneWideChannelStaysConnected) {
-	const ChunkCoordinate coord{1, -3};
+	const ChunkCoordinate coord{Sheet::Main, 1, -3};
 	HandTiles			  tiles(coord, Biome::TemperateGrassland);
 	paintDiagonalPairs(tiles, Biome::Lake);
 
@@ -437,7 +437,7 @@ TEST(TerrainPolygonBuilderTest, DiagonalOneWideChannelStaysConnected) {
 // 1-wide isthmus, rising or falling. Its saddles are 0.45, and 0.475 at the
 // islands' corners, so each pair of islands is one hole.
 TEST(TerrainPolygonBuilderTest, DiagonalOneWideIsthmusStaysConnected) {
-	const ChunkCoordinate coord{-4, -1};
+	const ChunkCoordinate coord{Sheet::Main, -4, -1};
 	HandTiles			  tiles(coord, Biome::Lake);
 	paintDiagonalPairs(tiles, Biome::TemperateGrassland);
 
@@ -462,7 +462,7 @@ TEST(TerrainPolygonBuilderTest, DiagonalOneWideIsthmusStaysConnected) {
 // ============================================================================
 
 TEST(TerrainPolygonBuilderTest, BoundaryTouchingLakeClosesSyntheticallyOutsideTheChunk) {
-	const ChunkCoordinate coord{0, 0};
+	const ChunkCoordinate coord{Sheet::Main, 0, 0};
 	HandTiles			  tiles(coord, Biome::TemperateGrassland);
 	for (int32_t ey = 0; ey < kExtendedSize; ++ey) {
 		for (int32_t ex = 0; ex < 100; ++ex) {
@@ -533,7 +533,7 @@ TEST(TerrainPolygonBuilderTest, BoundaryTouchingLakeClosesSyntheticallyOutsideTh
 // A lake filling the west half, its east shore sandy in the south and rocky in
 // the north: profiles read the land side of each vertex.
 TEST(TerrainPolygonBuilderTest, ShoreProfilesReadTheLandSide) {
-	const ChunkCoordinate coord{0, 0};
+	const ChunkCoordinate coord{Sheet::Main, 0, 0};
 	HandTiles			  tiles(coord, Biome::TemperateGrassland);
 	constexpr int32_t	  kShoreEx = kExtendedSize / 2;
 	for (int32_t ey = 0; ey < kExtendedSize; ++ey) {
@@ -585,7 +585,7 @@ TEST(TerrainPolygonBuilderTest, ShoreProfilesReadTheLandSide) {
 // Slope is a heuristic (tile elevation carries no local relief): never a
 // degenerate 0 or 255, and never uniform along a shore (D15).
 TEST(TerrainPolygonBuilderTest, ShoreSlopeIsBoundedAndVariesAlongTheShore) {
-	const ChunkCoordinate coord{0, 0};
+	const ChunkCoordinate coord{Sheet::Main, 0, 0};
 	HandTiles			  tiles(coord, Biome::TemperateGrassland);
 	for (int32_t ey = 0; ey < kExtendedSize; ++ey) {
 		for (int32_t ex = 0; ex < kExtendedSize / 2; ++ex) {
@@ -622,8 +622,8 @@ TEST(TerrainPolygonBuilderTest, ShoreSlopeIsBoundedAndVariesAlongTheShore) {
 // ============================================================================
 
 TEST(TerrainPolygonBuilderTest, HorizontalNeighborsMeetAtIdenticalBorderVertices) {
-	const Chunk& west = cornerLakeChunk({0, 0});
-	const Chunk& east = cornerLakeChunk({1, 0});
+	const Chunk& west = cornerLakeChunk({Sheet::Main, 0, 0});
+	const Chunk& east = cornerLakeChunk({Sheet::Main, 1, 0});
 	expectAllSimple(west.terrainPolygons(), "west");
 	expectAllSimple(east.terrainPolygons(), "east");
 	for (const TerrainRing& ring : west.terrainPolygons().rings) {
@@ -640,8 +640,8 @@ TEST(TerrainPolygonBuilderTest, HorizontalNeighborsMeetAtIdenticalBorderVertices
 }
 
 TEST(TerrainPolygonBuilderTest, VerticalNeighborsMeetAtIdenticalBorderVertices) {
-	const Chunk& south = cornerLakeChunk({0, 0});
-	const Chunk& north = cornerLakeChunk({0, 1});
+	const Chunk& south = cornerLakeChunk({Sheet::Main, 0, 0});
+	const Chunk& north = cornerLakeChunk({Sheet::Main, 0, 1});
 	expectAllSimple(south.terrainPolygons(), "south");
 	expectAllSimple(north.terrainPolygons(), "north");
 
@@ -655,10 +655,10 @@ TEST(TerrainPolygonBuilderTest, VerticalNeighborsMeetAtIdenticalBorderVertices) 
 }
 
 TEST(TerrainPolygonBuilderTest, FourChunksMeetingAtACornerAgreeOnEveryBorder) {
-	const Chunk& c00 = cornerLakeChunk({0, 0});
-	const Chunk& c10 = cornerLakeChunk({1, 0});
-	const Chunk& c01 = cornerLakeChunk({0, 1});
-	const Chunk& c11 = cornerLakeChunk({1, 1});
+	const Chunk& c00 = cornerLakeChunk({Sheet::Main, 0, 0});
+	const Chunk& c10 = cornerLakeChunk({Sheet::Main, 1, 0});
+	const Chunk& c01 = cornerLakeChunk({Sheet::Main, 0, 1});
+	const Chunk& c11 = cornerLakeChunk({Sheet::Main, 1, 1});
 
 	expectBorderVerticesMatch(c00, c10, true);
 	expectBorderVerticesMatch(c01, c11, true);
@@ -688,7 +688,7 @@ TEST(TerrainPolygonBuilderTest, FourChunksMeetingAtACornerAgreeOnEveryBorder) {
 
 TEST(TerrainPolygonBuilderTest, IdenticalAcrossThreadCountsAndCompletionOrders) {
 	const CornerBiomeSampler			 sampler = cornerLakeSampler();
-	const std::vector<ChunkCoordinate> coords	 = {{0, 0}, {1, 0}, {0, 1}, {1, 1}};
+	const std::vector<ChunkCoordinate> coords	 = {{Sheet::Main, 0, 0}, {Sheet::Main, 1, 0}, {Sheet::Main, 0, 1}, {Sheet::Main, 1, 1}};
 
 	// The shared corner-lake chunks are the serial run.
 	std::vector<const Chunk*> serial;
@@ -734,8 +734,8 @@ TEST(TerrainPolygonBuilderTest, RandomizedCornerBiomesStaySimpleAndSeamed) {
 			},
 			[seed](int32_t lx, int32_t ly) { return static_cast<float>(foundation::hash3(lx, ly, 1, seed) % 4000U) / 100.0F; }
 		);
-		const auto west = generateChunk(sampler, {0, 0});
-		const auto east = generateChunk(sampler, {1, 0});
+		const auto west = generateChunk(sampler, {Sheet::Main, 0, 0});
+		const auto east = generateChunk(sampler, {Sheet::Main, 1, 0});
 		expectAllSimple(west->terrainPolygons(), "sweep west " + std::to_string(seed));
 		expectAllSimple(east->terrainPolygons(), "sweep east " + std::to_string(seed));
 		const std::vector<Vec2i64> westBorder = navVerticesOnLine(landingPolygons(*west), true, kChunkMm);

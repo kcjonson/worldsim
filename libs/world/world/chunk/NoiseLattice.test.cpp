@@ -36,12 +36,12 @@ namespace world {
 			Origin origin, const Lattice& lattice, int32_t side, int32_t step, float phase, uint32_t seed
 		) {
 			const auto chunkOf = [](int64_t meters) { return meters >= 0 ? meters / kChunkSize : -((-meters + kChunkSize - 1) / kChunkSize); };
-			const ChunkCoordinate chunk(static_cast<int32_t>(chunkOf(origin.x)), static_cast<int32_t>(chunkOf(origin.y)));
+			const ChunkCoordinate chunk(Sheet::Main, static_cast<int32_t>(chunkOf(origin.x)), static_cast<int32_t>(chunkOf(origin.y)));
 			return {
 				.lattice = lattice,
 				.chunk = chunk,
-				.offsetX = origin.x - static_cast<int64_t>(chunk.x) * kChunkSize,
-				.offsetY = origin.y - static_cast<int64_t>(chunk.y) * kChunkSize,
+				.offsetX = origin.x - static_cast<int64_t>(chunk.column()) * kChunkSize,
+				.offsetY = origin.y - static_cast<int64_t>(chunk.row()) * kChunkSize,
 				.side = side,
 				.stepM = step,
 				.phaseM = phase,

@@ -33,10 +33,10 @@ namespace world {
 
 	WorldPoint::WorldPoint(ChunkCoordinate chunk, glm::dvec2 metersInChunk)
 		: WorldPoint(onSheet(
-			  chunk.sheet,
+			  chunk.sheet(),
 			  {
-				  .x = chunk.x * kPerChunk + fromMeters(metersInChunk.x),
-				  .y = chunk.y * kPerChunk + fromMeters(metersInChunk.y),
+				  .x = chunk.column() * kPerChunk + fromMeters(metersInChunk.x),
+				  .y = chunk.row() * kPerChunk + fromMeters(metersInChunk.y),
 			  }
 		  )) {}
 
@@ -91,11 +91,7 @@ namespace world {
 
 	ChunkCoordinate WorldPoint::chunk() const {
 		const Nanometers place = nanometers();
-		ChunkCoordinate	 chunk(
-			 static_cast<std::int32_t>(floorDivide(place.x, kPerChunk)), static_cast<std::int32_t>(floorDivide(place.y, kPerChunk))
-		 );
-		chunk.sheet = sheet();
-		return chunk;
+		return {sheet(), static_cast<std::int32_t>(floorDivide(place.x, kPerChunk)), static_cast<std::int32_t>(floorDivide(place.y, kPerChunk))};
 	}
 
 	glm::dvec2 WorldPoint::metersInChunk() const {

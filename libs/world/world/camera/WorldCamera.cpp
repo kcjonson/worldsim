@@ -42,32 +42,9 @@ namespace world {
 		};
 	}
 
-	void WorldCamera::setPosition(WorldPosition pos) {
-		setCenter(WorldPoint{} + glm::vec2(pos.x, pos.y));
-	}
-
-	WorldPosition WorldCamera::position() const {
-		const glm::vec2 meters = offset(WorldPoint{}, m_center);
-		return {meters.x, meters.y};
-	}
-
-	cedar::Rect WorldCamera::getVisibleRect(int viewportWidth, int viewportHeight, float pixelsPerMeter) const {
-		const float			worldWidth = static_cast<float>(viewportWidth) / (pixelsPerMeter * m_zoom);
-		const float			worldHeight = static_cast<float>(viewportHeight) / (pixelsPerMeter * m_zoom);
-		const WorldPosition at = position();
-		return cedar::Rect{at.x - worldWidth * 0.5F, at.y - worldHeight * 0.5F, worldWidth, worldHeight};
-	}
-
-	std::pair<WorldPosition, WorldPosition> WorldCamera::getVisibleCorners(int viewportWidth, int viewportHeight, float pixelsPerMeter) const {
-		const cedar::Rect rect = getVisibleRect(viewportWidth, viewportHeight, pixelsPerMeter);
-		return {WorldPosition{rect.x, rect.y}, WorldPosition{rect.x + rect.width, rect.y + rect.height}};
-	}
-
-	cedar::Vec2 WorldCamera::worldToScreen(float worldX, float worldY, int viewportWidth, int viewportHeight, float pixelsPerMeter) const {
-		const cedar::Rect rect = getVisibleRect(viewportWidth, viewportHeight, pixelsPerMeter);
-		const float		  normalizedX = (worldX - rect.x) / rect.width;
-		const float		  normalizedY = (worldY - rect.y) / rect.height;
-		return cedar::Vec2{normalizedX * static_cast<float>(viewportWidth), normalizedY * static_cast<float>(viewportHeight)};
+	VisibleArea WorldCamera::visibleArea(int viewportWidth, int viewportHeight, float pixelsPerMeter) const {
+		const glm::dvec2 view = viewMeters(viewportWidth, viewportHeight, pixelsPerMeter, m_zoom);
+		return {.low = m_center + view * -0.5, .sizeMeters = view};
 	}
 
 } // namespace world

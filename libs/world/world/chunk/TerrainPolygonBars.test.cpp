@@ -68,7 +68,7 @@ namespace {
 
 // The bend grows a bar inside its inner bank; the outer bank grows none.
 TEST(TerrainPolygonBarsTest, ABendGrowsABarOnItsInnerSideOnly) {
-	const HandTiles					   tiles({0, 0}, Biome::TemperateGrassland);
+	const HandTiles					   tiles({Sheet::Main, 0, 0}, Biome::TemperateGrassland);
 	const std::vector<geometry::Vec2d> bars = barCenters(buildHand(tiles, kSeed, bendRiver(kRadius)));
 	EXPECT_GT(bars.size(), 15U);
 	expectInnerSideOnly(bars, kRadius, kHalfWidth, "radius 14 m");
@@ -78,7 +78,7 @@ TEST(TerrainPolygonBarsTest, ABendGrowsABarOnItsInnerSideOnly) {
 // every width: a 3 m creek, a 12 m stream, and a 40 m river whose 100 m bend
 // turns at a fifth of the curvature a creek needs.
 TEST(TerrainPolygonBarsTest, AnOrdinaryMeanderGrowsABarAtAnyWidth) {
-	const HandTiles tiles({0, 0}, Biome::TemperateGrassland);
+	const HandTiles tiles({Sheet::Main, 0, 0}, Biome::TemperateGrassland);
 	for (const float halfWidth : {1.5F, 6.0F, 20.0F}) {
 		const double					   radius = 5.0 * static_cast<double>(halfWidth);
 		const std::vector<geometry::Vec2d> bars	  = barCenters(buildHand(tiles, kSeed, bendRiver(radius, halfWidth)));
@@ -91,7 +91,7 @@ TEST(TerrainPolygonBarsTest, AnOrdinaryMeanderGrowsABarAtAnyWidth) {
 // Neither a straight reach nor a gentle bend grows a bar, and the 14 m bend
 // that is a bend for a 4 m half-width is a gentle one for a 1.5 m creek.
 TEST(TerrainPolygonBarsTest, StraightReachesAndGentleBendsGrowNone) {
-	const HandTiles tiles({0, 0}, Biome::TemperateGrassland);
+	const HandTiles tiles({Sheet::Main, 0, 0}, Biome::TemperateGrassland);
 	const auto		straight = riverSegmentsThrough({{100.0, 300.0}, {250.0, 300.0}, {400.0, 300.0}}, kHalfWidth);
 	EXPECT_TRUE(buildHand(tiles, kSeed, straight).barTiles.words.empty());
 	// Curvature x half-width 4 / 60 and 1.5 / 14, both under kBarBend.
@@ -101,7 +101,7 @@ TEST(TerrainPolygonBarsTest, StraightReachesAndGentleBendsGrowNone) {
 
 // A bar never lands on a Water tile, whatever the crescent covers.
 TEST(TerrainPolygonBarsTest, BarsNeverCoverWaterTiles) {
-	HandTiles				   tiles({0, 0}, Biome::TemperateGrassland);
+	HandTiles				   tiles({Sheet::Main, 0, 0}, Biome::TemperateGrassland);
 	const auto				   rivers = bendRiver(kRadius);
 	const ChunkTerrainPolygons first  = buildHand(tiles, kSeed, rivers);
 	// The tile raster's channel: every tile whose center the ribbon covers.
@@ -137,11 +137,11 @@ TEST(TerrainPolygonBarsTest, ABarFadesOutOverAMouthFlare) {
 	auto	   lake	  = [](int64_t tx, int64_t ty) {
 		  return tx >= 180 && tx < 330 && ty >= 256 && ty < 330 ? Biome::Lake : Biome::TemperateGrassland;
 	};
-	HandTiles lakeTiles({0, 0}, lake);
+	HandTiles lakeTiles({Sheet::Main, 0, 0}, lake);
 	for (TileData& tile : lakeTiles.tiles) {
 		tile.surface = Surface::Grass;
 	}
-	const ChunkTerrainPolygons open	  = buildHand(HandTiles({0, 0}, Biome::TemperateGrassland), kSeed, rivers);
+	const ChunkTerrainPolygons open	  = buildHand(HandTiles({Sheet::Main, 0, 0}, Biome::TemperateGrassland), kSeed, rivers);
 	const ChunkTerrainPolygons mouth  = buildHand(lakeTiles, kSeed, rivers);
 	auto					   pastIt = [](double, double y) { return y > 259.0; };
 	auto					   flared = [](double x, double y) { return y < 256.0 && x > kCenterX; };

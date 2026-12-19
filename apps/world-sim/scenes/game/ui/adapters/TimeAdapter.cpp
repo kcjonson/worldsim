@@ -7,7 +7,7 @@ double morningSideNegative(double hourAngleRadians, const worldgen::PlanetOrbit&
 	return orbit.solarDaysPerOrbit < 0.0 ? -hourAngleRadians : hourAngleRadians;
 }
 
-TimeData getTimeData(const ecs::World& world, world::WorldPosition viewCentre) {
+TimeData getTimeData(const ecs::World& world, world::WorldPoint viewCentre) {
 	const auto&					timeSystem = world.getSystem<ecs::TimeSystem>();
 	const ecs::ClockTime		clock = timeSystem.clockTime();
 	const worldgen::SunState	sun = timeSystem.sunAt(viewCentre);

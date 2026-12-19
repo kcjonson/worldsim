@@ -86,7 +86,7 @@ namespace {
 	}
 
 	Box chunkBox(ChunkCoordinate c) {
-		const Vec2i64 min{static_cast<int64_t>(c.x) * kChunkMm, static_cast<int64_t>(c.y) * kChunkMm};
+		const Vec2i64 min{static_cast<int64_t>(c.column()) * kChunkMm, static_cast<int64_t>(c.row()) * kChunkMm};
 		return {min, {min.x + kChunkMm, min.y + kChunkMm}};
 	}
 
@@ -324,8 +324,8 @@ namespace {
 	// The gather GeneratedWorldSampler does (RiverNetwork2D and PondNetwork2D
 	// footprint culls), with a margin.
 	Gathered gatherFor(ChunkCoordinate coord, const std::vector<Segment>& segments, const std::vector<Pond>& ponds, double marginM) {
-		const double minX = static_cast<double>(coord.x) * static_cast<double>(kChunkSize) - marginM;
-		const double minY = static_cast<double>(coord.y) * static_cast<double>(kChunkSize) - marginM;
+		const double minX = static_cast<double>(coord.column()) * static_cast<double>(kChunkSize) - marginM;
+		const double minY = static_cast<double>(coord.row()) * static_cast<double>(kChunkSize) - marginM;
 		const double maxX = minX + static_cast<double>(kChunkSize) + 2.0 * marginM;
 		const double maxY = minY + static_cast<double>(kChunkSize) + 2.0 * marginM;
 		Gathered	 out;
@@ -355,21 +355,21 @@ namespace {
 	const ChunkTerrainPolygons& seamWorldChunk(ChunkCoordinate coord) {
 		static const std::map<std::pair<int32_t, int32_t>, ChunkTerrainPolygons> built = [] {
 			std::map<std::pair<int32_t, int32_t>, ChunkTerrainPolygons> out;
-			for (const ChunkCoordinate c : {ChunkCoordinate{0, 0}, ChunkCoordinate{1, 0}, ChunkCoordinate{0, 1}, ChunkCoordinate{1, 1}}) {
-				out.emplace(std::pair{c.x, c.y}, buildSeamWorld(c, kApronTiles, kRiverGatherMarginM));
+			for (const ChunkCoordinate c : {ChunkCoordinate{Sheet::Main, 0, 0}, ChunkCoordinate{Sheet::Main, 1, 0}, ChunkCoordinate{Sheet::Main, 0, 1}, ChunkCoordinate{Sheet::Main, 1, 1}}) {
+				out.emplace(std::pair{c.column(), c.row()}, buildSeamWorld(c, kApronTiles, kRiverGatherMarginM));
 			}
 			return out;
 		}();
-		return built.at({coord.x, coord.y});
+		return built.at({coord.column(), coord.row()});
 	}
 
 	std::string name(ChunkCoordinate c) {
-		return "(" + std::to_string(c.x) + ", " + std::to_string(c.y) + ")";
+		return "(" + std::to_string(c.column()) + ", " + std::to_string(c.row()) + ")";
 	}
 
 	// Every pair among the four chunks meeting at the corner (1, 1) in chunk units.
 	const std::vector<std::pair<ChunkCoordinate, ChunkCoordinate>> kCornerPairs = {
-		{{0, 0}, {1, 0}}, {{0, 1}, {1, 1}}, {{0, 0}, {0, 1}}, {{1, 0}, {1, 1}}, {{0, 0}, {1, 1}}, {{1, 0}, {0, 1}}
+		{{Sheet::Main, 0, 0}, {Sheet::Main, 1, 0}}, {{Sheet::Main, 0, 1}, {Sheet::Main, 1, 1}}, {{Sheet::Main, 0, 0}, {Sheet::Main, 0, 1}}, {{Sheet::Main, 1, 0}, {Sheet::Main, 1, 1}}, {{Sheet::Main, 0, 0}, {Sheet::Main, 1, 1}}, {{Sheet::Main, 1, 0}, {Sheet::Main, 0, 1}}
 	};
 
 } // namespace
@@ -411,7 +411,7 @@ namespace {
 // skipped the warp (its whole neighborhood on one side of the isoline), exactly
 // the unwarped read, and on the same side either way.
 TEST(TerrainPolygonSeamsTest, PointFieldIsTheLatticeFormulaBitForBit) {
-	const ChunkCoordinate		coord{2, -1};
+	const ChunkCoordinate		coord{Sheet::Main, 2, -1};
 	const FieldBuild			build = fineFieldOf(coord, kApronTiles);
 	const Builder::BiomeWaterFn water = build.tiles.waterFn();
 	const terrain_detail::WaterlineField field(water, kWorldSeed, WorldGrid::landingLaid());
@@ -450,7 +450,7 @@ TEST(TerrainPolygonSeamsTest, PointFieldIsTheLatticeFormulaBitForBit) {
 // cell next to the border, so the apron must hold that cell, this depth, and a
 // safety tile (D4).
 TEST(TerrainPolygonSeamsTest, ApronHoldsTheBorderLatticeCellPlusTheEdgeEffect) {
-	const ChunkCoordinate coord{0, 0};
+	const ChunkCoordinate coord{Sheet::Main, 0, 0};
 	const FieldBuild	  game		= fineFieldOf(coord, kApronTiles);
 	const FieldBuild	  reference = fineFieldOf(coord, kReferenceApron);
 	const Box			  extended{game.region.extMin, game.region.extMax};
@@ -479,7 +479,7 @@ TEST(TerrainPolygonSeamsTest, ApronHoldsTheBorderLatticeCellPlusTheEdgeEffect) {
 // ============================================================================
 
 TEST(TerrainPolygonSeamsTest, BorderTexelsReadTheSameGeometryFromEitherChunk) {
-	for (const ChunkCoordinate c : {ChunkCoordinate{0, 0}, ChunkCoordinate{1, 0}, ChunkCoordinate{0, 1}, ChunkCoordinate{1, 1}}) {
+	for (const ChunkCoordinate c : {ChunkCoordinate{Sheet::Main, 0, 0}, ChunkCoordinate{Sheet::Main, 1, 0}, ChunkCoordinate{Sheet::Main, 0, 1}, ChunkCoordinate{Sheet::Main, 1, 1}}) {
 		expectAllSimple(seamWorldChunk(c), "seam world " + name(c));
 	}
 
@@ -497,7 +497,7 @@ TEST(TerrainPolygonSeamsTest, BorderTexelsReadTheSameGeometryFromEitherChunk) {
 }
 
 TEST(TerrainPolygonSeamsTest, BorderGeometryMatchesAWideApronBuild) {
-	for (const ChunkCoordinate c : {ChunkCoordinate{0, 0}, ChunkCoordinate{1, 0}, ChunkCoordinate{0, 1}, ChunkCoordinate{1, 1}}) {
+	for (const ChunkCoordinate c : {ChunkCoordinate{Sheet::Main, 0, 0}, ChunkCoordinate{Sheet::Main, 1, 0}, ChunkCoordinate{Sheet::Main, 0, 1}, ChunkCoordinate{Sheet::Main, 1, 1}}) {
 		const ChunkTerrainPolygons reference = buildSeamWorld(c, kReferenceApron, kReferenceMarginM);
 		const auto [edges, points]			 = expectMatchesReference(c, seamWorldChunk(c), reference, "reference " + name(c));
 		EXPECT_GT(edges, 100U);
@@ -509,8 +509,8 @@ TEST(TerrainPolygonSeamsTest, BorderGeometryMatchesAWideApronBuild) {
 // rivers exactly as chunk (1, 0) does, because both read the ground along the
 // centerline from the world, not from their rings.
 TEST(TerrainPolygonSeamsTest, AMouthPastTheApronFlaresTheSameInBothChunks) {
-	const ChunkTerrainPolygons& west = seamWorldChunk({0, 0});
-	const ChunkTerrainPolygons& east = seamWorldChunk({1, 0});
+	const ChunkTerrainPolygons& west = seamWorldChunk({Sheet::Main, 0, 0});
+	const ChunkTerrainPolygons& east = seamWorldChunk({Sheet::Main, 1, 0});
 	// Chunk (0, 0) has neither receiving lake among its rings.
 	for (const TerrainRing& ring : west.rings) {
 		if (ring.kind == TerrainRingKind::Waterline) {
@@ -555,14 +555,14 @@ namespace {
 		HandTiles tiles(coord, [neighborhood](int64_t tx, int64_t ty) { return neighborhood->tileBiomeAt(tx, ty).primary; }, apronTiles);
 		for (int32_t ey = 0; ey < tiles.size; ++ey) {
 			for (int32_t ex = 0; ex < tiles.size; ++ex) {
-				const int64_t lx = tiles.originX() + ex - static_cast<int64_t>(coord.x) * kChunkSize;
-				const int64_t ly = tiles.originY() + ey - static_cast<int64_t>(coord.y) * kChunkSize;
+				const int64_t lx = tiles.originX() + ex - static_cast<int64_t>(coord.column()) * kChunkSize;
+				const int64_t ly = tiles.originY() + ey - static_cast<int64_t>(coord.row()) * kChunkSize;
 				const int32_t dx = lx < 0 ? -1 : (lx >= kChunkSize ? 1 : 0);
 				const int32_t dy = ly < 0 ? -1 : (ly >= kChunkSize ? 1 : 0);
 				const auto	  nx = static_cast<uint16_t>(lx - dx * kChunkSize);
 				const auto	  ny = static_cast<uint16_t>(ly - dy * kChunkSize);
 				tiles.at(ex, ey) = Chunk::computeTileFrom({
-					.coord			 = {coord.x + dx, coord.y + dy},
+					.coord			 = {Sheet::Main, coord.column() + dx, coord.row() + dy},
 					.localX			 = nx,
 					.localY			 = ny,
 					.biome			 = neighborhood->biomes(dx, dy).at(nx, ny),
@@ -691,11 +691,11 @@ namespace {
 	// square (Chebyshev): the tiles `reader`'s render tiles are built from.
 	std::vector<std::pair<int64_t, int64_t>> tilesInApronOf(ChunkCoordinate owner, ChunkCoordinate reader) {
 		auto outside = [](int64_t t, int64_t lo) { return std::max({lo - t, t - (lo + kChunkSize - 1), int64_t{0}}); };
-		const int64_t rx = static_cast<int64_t>(reader.x) * kChunkSize;
-		const int64_t ry = static_cast<int64_t>(reader.y) * kChunkSize;
+		const int64_t rx = static_cast<int64_t>(reader.column()) * kChunkSize;
+		const int64_t ry = static_cast<int64_t>(reader.row()) * kChunkSize;
 		std::vector<std::pair<int64_t, int64_t>> out;
-		for (int64_t ty = static_cast<int64_t>(owner.y) * kChunkSize; ty < static_cast<int64_t>(owner.y + 1) * kChunkSize; ++ty) {
-			for (int64_t tx = static_cast<int64_t>(owner.x) * kChunkSize; tx < static_cast<int64_t>(owner.x + 1) * kChunkSize; ++tx) {
+		for (int64_t ty = static_cast<int64_t>(owner.row()) * kChunkSize; ty < static_cast<int64_t>(owner.row() + 1) * kChunkSize; ++ty) {
+			for (int64_t tx = static_cast<int64_t>(owner.column()) * kChunkSize; tx < static_cast<int64_t>(owner.column() + 1) * kChunkSize; ++tx) {
 				if (std::max(outside(tx, rx), outside(ty, ry)) <= kRenderSurfaceReachTiles) {
 					out.emplace_back(tx, ty);
 				}
@@ -737,18 +737,18 @@ namespace {
 
 TEST(TerrainPolygonSeamsTest, BorderTilesPostProcessTheSameFromEitherChunk) {
 	std::map<std::pair<int32_t, int32_t>, SurfaceChunk> built;
-	for (const ChunkCoordinate& c : {ChunkCoordinate{0, 0}, ChunkCoordinate{1, 0}, ChunkCoordinate{0, 1}, ChunkCoordinate{1, 1}}) {
-		built.emplace(std::pair{c.x, c.y}, buildSurfaceChunk(c));
+	for (const ChunkCoordinate& c : {ChunkCoordinate{Sheet::Main, 0, 0}, ChunkCoordinate{Sheet::Main, 1, 0}, ChunkCoordinate{Sheet::Main, 0, 1}, ChunkCoordinate{Sheet::Main, 1, 1}}) {
+		built.emplace(std::pair{c.column(), c.row()}, buildSurfaceChunk(c));
 	}
 	SurfaceTally straight;
 	SurfaceTally diagonal;
 	for (const auto& [ca, cb] : kCornerPairs) {
 		for (const auto& [owner, reader] : {std::pair{ca, cb}, std::pair{cb, ca}}) {
-			const SurfaceChunk&		  o = built.at({owner.x, owner.y});
-			const SurfaceChunk&		  r = built.at({reader.x, reader.y});
+			const SurfaceChunk&		  o = built.at({owner.column(), owner.row()});
+			const SurfaceChunk&		  r = built.at({reader.column(), reader.row()});
 			const TerrainPolygonQuery ownerQuery(o.polys);
 			const TerrainPolygonQuery readerQuery(r.polys);
-			SurfaceTally&			  tally = owner.x != reader.x && owner.y != reader.y ? diagonal : straight;
+			SurfaceTally&			  tally = owner.column() != reader.column() && owner.row() != reader.row() ? diagonal : straight;
 			for (const auto& [tx, ty] : tilesInApronOf(owner, reader)) {
 				expectSameSurface(tx, ty, finalFrom(o.tiles, ownerQuery, tx, ty), ownerQuery, finalFrom(r.tiles, readerQuery, tx, ty),
 								  readerQuery, name(owner) + " read by " + name(reader), tally);
@@ -791,14 +791,14 @@ TEST(TerrainPolygonSeamsTest, RealRiverBorderTilesPostProcessTheSameFromEitherCh
 				const ChunkTerrainPolygons readerPolygons = landingPolygons(*reader);
 				const TerrainPolygonQuery  ownerQuery(ownerPolygons);
 				const TerrainPolygonQuery  readerQuery(readerPolygons);
-				const ApronField&		  apron = aprons.at({rc.x, rc.y});
+				const ApronField&		  apron = aprons.at({rc.column(), rc.row()});
 				// The reader asks as Chunk::computeRenderData does: its own stored rings, the tile in its own frame.
 				const TerrainPolygonQuery readerStored(reader->terrainPolygons());
 				for (const auto& [tx, ty] : tilesInApronOf(oc, rc)) {
-					const auto	  lx		= static_cast<uint16_t>(tx - static_cast<int64_t>(oc.x) * kChunkSize);
-					const auto	  ly		= static_cast<uint16_t>(ty - static_cast<int64_t>(oc.y) * kChunkSize);
-					const auto	  ex		= static_cast<int32_t>(tx - (static_cast<int64_t>(rc.x) * kChunkSize - kApronTiles));
-					const auto	  ey		= static_cast<int32_t>(ty - (static_cast<int64_t>(rc.y) * kChunkSize - kApronTiles));
+					const auto	  lx		= static_cast<uint16_t>(tx - static_cast<int64_t>(oc.column()) * kChunkSize);
+					const auto	  ly		= static_cast<uint16_t>(ty - static_cast<int64_t>(oc.row()) * kChunkSize);
+					const auto	  ex		= static_cast<int32_t>(tx - (static_cast<int64_t>(rc.column()) * kChunkSize - kApronTiles));
+					const auto	  ey		= static_cast<int32_t>(ty - (static_cast<int64_t>(rc.row()) * kChunkSize - kApronTiles));
 					const Surface fromApron = TilePostProcessor::finalSurface({.raw = apron.tileAt(ex, ey).surface,
 																			   .chunk = rc,
 																			   .tileX = Chunk::apronTileInChunkFrame(ex),

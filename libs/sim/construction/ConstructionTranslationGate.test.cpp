@@ -398,7 +398,7 @@ namespace construction {
 		Trace base;
 		{
 			SCOPED_TRACE("landing-laid sheet, by the landing");
-			base = runScenario({3, 2});
+			base = runScenario({world::Sheet::Main, 3, 2});
 		}
 		// The build did what it is here for.
 		EXPECT_GE(base.seamClosures, 1U) << "no wall closed the seam";
@@ -412,19 +412,19 @@ namespace construction {
 			const Trace shifted = runScenario(origin);
 			EXPECT_EQ(shifted.values, base.values);
 		};
-		expectSame("landing-laid sheet, a few chunks over", {8, -2});
-		expectSame("landing-laid sheet, 3,000 km east and 1,000 km south", {6003, -1998});
+		expectSame("landing-laid sheet, a few chunks over", {world::Sheet::Main, 8, -2});
+		expectSame("landing-laid sheet, 3,000 km east and 1,000 km south", {world::Sheet::Main, 6003, -1998});
 
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
-		expectSame("small wrapping sheet", {5, 3});
-		expectSame("small wrapping sheet, astride the seam meridian", {0, -2});
+		expectSame("small wrapping sheet", {world::Sheet::Main, 5, 3});
+		expectSame("small wrapping sheet, astride the seam meridian", {world::Sheet::Main, 0, -2});
 	}
 
 	// Two builds far apart in one store, built in either order, are two structures, each in a frame at its own first
 	// piece, and each commits and reads as the build does alone.
 	TEST_F(ConstructionTranslationGateTest, TwoStructuresFarApartEachReadAsTheBuildAlone) {
-		const world::ChunkCoordinate landing{3, 2};
-		const world::ChunkCoordinate farOut{3 + 1172, 2 - 40}; // about 600 km east and 20 km south
+		const world::ChunkCoordinate landing{world::Sheet::Main, 3, 2};
+		const world::ChunkCoordinate farOut{world::Sheet::Main, 3 + 1172, 2 - 40}; // about 600 km east and 20 km south
 		const Trace					 alone = runScenario(landing);
 
 		for (const bool landingFirst : {true, false}) {
@@ -445,7 +445,7 @@ namespace construction {
 	// A structure spans no more than the frame reach less a chunk: a wall that would stretch one past it is refused,
 	// whether it alone or the structure it joins is too large, and a piece out on its own is a structure of its own.
 	TEST_F(ConstructionTranslationGateTest, AStructureLargerThanItsSpanIsRefused) {
-		const world::Frame frame = world::Frame::at(world::test::origin({3, 2}));
+		const world::Frame frame = world::Frame::at(world::test::origin({world::Sheet::Main, 3, 2}));
 		const std::int64_t span = structureSpanMillimeters();
 		const auto		   at = [&frame](std::int64_t eastMillimeters) { return frame.point(Vec2i64{eastMillimeters, 0}); };
 		ConstructionWorld  store;

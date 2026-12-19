@@ -96,7 +96,7 @@ TEST(InstanceTransform, BakedStaticsEmitIt) {
 	const glm::vec2			inChunk{10.0F, 12.0F};
 	const InstanceTransform transform(inChunk, entity.rotation, entity.scale);
 	for (const glm::ivec2 shift : {glm::ivec2{0, 0}, glm::ivec2{3, -2}, glm::ivec2{-40, 25}}) {
-		const world::ChunkCoordinate coord{shift.x, shift.y};
+		const world::ChunkCoordinate coord{world::Sheet::Main, shift.x, shift.y};
 		entity.point = world::WorldPoint(coord, glm::dvec2(inChunk));
 		const assets::BakedChunkCPUData baked = assets::bakeChunkEntities({&entity}, coord, [&](const assets::PlacedEntity&) { return mesh; });
 		const assets::BakedMeshCPU*		bucket = nullptr;

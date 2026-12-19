@@ -40,7 +40,7 @@ namespace {
 	using world::TileData;
 
 	constexpr uint64_t	  kSeed = 424242;
-	const ChunkCoordinate kCoord{3, -2};
+	const ChunkCoordinate kCoord{world::Sheet::Main, 3, -2};
 
 	ChunkTerrainPolygons buildFromTiles(bool (*isWater)(int32_t ex, int32_t ey)) {
 		std::vector<TileData> tiles(static_cast<size_t>(kExtendedSize) * static_cast<size_t>(kExtendedSize));
@@ -57,8 +57,8 @@ namespace {
 		// Channel-free, so only the extended tiles are ever asked.
 		const TerrainPolygonBuilder::BiomeWaterFn waterFn = [&fn](int64_t tx, int64_t ty) {
 			return world::isBiomeWater(fn(
-				static_cast<int32_t>(tx - static_cast<int64_t>(kCoord.x) * world::kChunkSize + world::kApronTiles),
-				static_cast<int32_t>(ty - static_cast<int64_t>(kCoord.y) * world::kChunkSize + world::kApronTiles)
+				static_cast<int32_t>(tx - static_cast<int64_t>(kCoord.column()) * world::kChunkSize + world::kApronTiles),
+				static_cast<int32_t>(ty - static_cast<int64_t>(kCoord.row()) * world::kChunkSize + world::kApronTiles)
 			));
 		};
 		return TerrainPolygonBuilder::build(kCoord, kSeed, fn, waterFn, {}, {});
@@ -97,7 +97,7 @@ namespace {
 		auto chunk = std::make_unique<world::Chunk>(world::shore_test::kLakeShoreChunk, world::shore_test::lakeShoreSample(), kSeed);
 		chunk->generate();
 		// The chunk holds its rings in its own frame, which is chunk (0, 0)'s landing millimetres: the same bake.
-		runBake(state, chunk->terrainPolygons(), {0, 0});
+		runBake(state, chunk->terrainPolygons(), {world::Sheet::Main, 0, 0});
 	}
 
 	void BM_TerrainDistanceField_Archipelago(benchmark::State& state) {
@@ -105,7 +105,7 @@ namespace {
 	}
 
 	void BM_TerrainDistanceField_RiverSource(benchmark::State& state) {
-		const ChunkCoordinate								coord{0, 0};
+		const ChunkCoordinate								coord{world::Sheet::Main, 0, 0};
 		const world::river_test::CarvedRiverWorld world = world::river_test::makeCarvedRiverWorld();
 		const world::GeneratedWorldSampler			sampler(world.world, world.landingLat, world.landingLon);
 		auto chunk = std::make_unique<world::Chunk>(coord, sampler.sampleChunk(coord), sampler.getWorldSeed());

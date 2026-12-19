@@ -20,7 +20,7 @@ namespace {
 	constexpr std::int64_t kNanometersPerMeter = 1'000'000'000;
 
 	bool containsChunk(const std::vector<ChunkCoordinate>& chunks, std::int32_t x, std::int32_t y) {
-		return std::find(chunks.begin(), chunks.end(), ChunkCoordinate(x, y)) != chunks.end();
+		return std::find(chunks.begin(), chunks.end(), ChunkCoordinate(Sheet::Main, x, y)) != chunks.end();
 	}
 
 	class SmallSheetTest : public ::testing::Test {
@@ -83,19 +83,52 @@ TEST_F(SmallSheetTest, FrameReachIsJustUnderAQuarterOfTheWidth) {
 
 TEST_F(SmallSheetTest, NeighborWrapsTheColumnAndStopsAtTheLastRow) {
 	const WorldGrid& sheet = WorldGrid::active();
-	EXPECT_EQ(sheet.neighbor({255, 0}, 1, 0), ChunkCoordinate(0, 0));
-	EXPECT_EQ(sheet.neighbor({0, 0}, -1, 0), ChunkCoordinate(255, 0));
-	EXPECT_EQ(sheet.neighbor({0, 0}, 512 + 3, 0), ChunkCoordinate(3, 0));
-	EXPECT_EQ(sheet.neighbor({10, test::kSmallSheetRows - 2}, 0, 1), ChunkCoordinate(10, test::kSmallSheetRows - 1));
-	EXPECT_FALSE(sheet.neighbor({10, test::kSmallSheetRows - 1}, 0, 1).has_value());
-	EXPECT_FALSE(sheet.neighbor({10, -test::kSmallSheetRows}, 0, -1).has_value());
+	EXPECT_EQ(sheet.neighbor({Sheet::Main, 255, 0}, 1, 0), ChunkCoordinate(Sheet::Main, 0, 0));
+	EXPECT_EQ(sheet.neighbor({Sheet::Main, 0, 0}, -1, 0), ChunkCoordinate(Sheet::Main, 255, 0));
+	EXPECT_EQ(sheet.neighbor({Sheet::Main, 0, 0}, 512 + 3, 0), ChunkCoordinate(Sheet::Main, 3, 0));
+	EXPECT_EQ(sheet.neighbor({Sheet::Main, 10, test::kSmallSheetRows - 2}, 0, 1), ChunkCoordinate(Sheet::Main, 10, test::kSmallSheetRows - 1));
+	EXPECT_FALSE(sheet.neighbor({Sheet::Main, 10, test::kSmallSheetRows - 1}, 0, 1).has_value());
+	EXPECT_FALSE(sheet.neighbor({Sheet::Main, 10, -test::kSmallSheetRows}, 0, -1).has_value());
 }
 
 TEST(WorldGridLandingLaidTest, NeighborDoesNotWrap) {
 	WorldGrid::Scope grid{WorldGrid::landingLaid()};
 	EXPECT_FALSE(WorldGrid::active().wraps());
-	EXPECT_EQ(WorldGrid::active().neighbor({0, 0}, -5, -7), ChunkCoordinate(-5, -7));
-	EXPECT_EQ(WorldGrid::active().neighbor({0, 0}, 40'000, 0), ChunkCoordinate(40'000, 0));
+	EXPECT_EQ(WorldGrid::active().neighbor({Sheet::Main, 0, 0}, -5, -7), ChunkCoordinate(Sheet::Main, -5, -7));
+	EXPECT_EQ(WorldGrid::active().neighbor({Sheet::Main, 0, 0}, 40'000, 0), ChunkCoordinate(Sheet::Main, 40'000, 0));
+}
+
+TEST_F(SmallSheetTest, ChebyshevDistanceTakesTheShortWayRoundTheSeam) {
+	const WorldGrid& sheet = WorldGrid::active();
+	EXPECT_EQ(sheet.chebyshevDistance({Sheet::Main, 255, 0}, {Sheet::Main, 1, 0}), 2);
+	EXPECT_EQ(sheet.chebyshevDistance({Sheet::Main, 10, 3}, {Sheet::Main, 12, -4}), 7);
+	EXPECT_EQ(sheet.chebyshevDistance({Sheet::Main, -1, 0}, {Sheet::Main, 300, 0}), 45) << "held columns more than a sheet apart";
+	EXPECT_EQ(sheet.chebyshevDistance({Sheet::Main, 0, 0}, {Sheet::North, 0, 0}), std::numeric_limits<std::int32_t>::max()) << "another sheet is never near";
+}
+
+TEST_F(SmallSheetTest, HeldChunkOfNumbersFromTheSheetZeroTheShortWayRound) {
+	EXPECT_EQ(heldChunkOf(at(-600.0, -0.001)), ChunkCoordinate(Sheet::Main, -2, -1)) << "floors below zero";
+	EXPECT_EQ(heldChunkOf(at(511.999, 1023.999)), ChunkCoordinate(Sheet::Main, 0, 1));
+	EXPECT_EQ(heldChunkOf(at(512.0, 1024.0)), ChunkCoordinate(Sheet::Main, 1, 2)) << "a chunk's west and south edges are its own";
+	EXPECT_EQ(heldChunkOf(at(-0.5, 10.0)), ChunkCoordinate(Sheet::Main, -1, 0)) << "just west of the seam, where point.chunk() says 255";
+	EXPECT_EQ(at(-0.5, 10.0).chunk().column(), test::kSmallSheetColumns - 1);
+	const double halfWidth = kSmallWidthMeters / 2.0;
+	EXPECT_EQ(heldChunkOf(at(halfWidth - 0.5, 0.0)).column(), test::kSmallSheetColumns / 2 - 1);
+	EXPECT_EQ(heldChunkOf(at(halfWidth + 0.5, 0.0)).column(), -test::kSmallSheetColumns / 2) << "past the half-width line it counts west";
+}
+
+TEST_F(SmallSheetTest, HeldChunksCoveringStepOnFromTheLowCornerWithoutAWrap) {
+	const std::vector<ChunkCoordinate> expected{
+		{Sheet::Main, -1, -1}, {Sheet::Main, 0, -1}, {Sheet::Main, 1, -1},
+		{Sheet::Main, -1, 0},	{Sheet::Main, 0, 0},  {Sheet::Main, 1, 0},
+	};
+	EXPECT_EQ(heldChunksCovering(at(-1.0, -1.0), glm::dvec2(513.0, 1.0)), expected);
+	EXPECT_TRUE(heldChunksCovering(at(0.0, 0.0), glm::dvec2(-1.0, 4.0)).empty());
+}
+
+TEST(WorldGridLandingLaidTest, ChebyshevDistanceDoesNotWrap) {
+	WorldGrid::Scope grid{WorldGrid::landingLaid()};
+	EXPECT_EQ(WorldGrid::active().chebyshevDistance({Sheet::Main, -40'000, 0}, {Sheet::Main, 40'000, 1}), 80'000);
 }
 
 TEST_F(SmallSheetTest, ChunksNearReachAcrossTheSeam) {
@@ -200,14 +233,15 @@ TEST_F(SmallSheetTest, BoxCoveringWalksColumnsFromTheLowCornerAcrossTheSeam) {
 TEST_F(SmallSheetTest, BoxCoveringChunksGoRowByRowAndStopAtTheEdge) {
 	const std::vector<ChunkCoordinate> chunks = WorldGrid::active().chunksCovering(at(-1.0, -1.0), glm::dvec2(513.0, 1.0));
 	const std::vector<ChunkCoordinate> expected{
-		{test::kSmallSheetColumns - 1, -1}, {0, -1}, {1, -1}, {test::kSmallSheetColumns - 1, 0}, {0, 0}, {1, 0},
+		{Sheet::Main, test::kSmallSheetColumns - 1, -1}, {Sheet::Main, 0, -1}, {Sheet::Main, 1, -1},
+		{Sheet::Main, test::kSmallSheetColumns - 1, 0}, {Sheet::Main, 0, 0},  {Sheet::Main, 1, 0},
 	};
 	EXPECT_EQ(chunks, expected);
 
 	const double						 northEdge = test::kSmallSheetRows * kChunkMeters;
 	const std::vector<ChunkCoordinate> atEdge = WorldGrid::active().chunksCovering(at(10.0, northEdge - 10.0), glm::dvec2(1.0, 100.0));
 	ASSERT_EQ(atEdge.size(), 1U);
-	EXPECT_EQ(atEdge.front().y, test::kSmallSheetRows - 1);
+	EXPECT_EQ(atEdge.front().row(), test::kSmallSheetRows - 1);
 }
 
 TEST_F(SmallSheetTest, LeavesAndTheEdgeClampAtTheLastRow) {
@@ -220,12 +254,12 @@ TEST_F(SmallSheetTest, LeavesAndTheEdgeClampAtTheLastRow) {
 	EXPECT_FALSE(WorldGrid::active().leaves(at(-1.0, 0.0), glm::vec2(5.0F, 0.0F)));
 
 	const WorldPoint clamped = nearEdge + glm::vec2(0.0F, 5.0F);
-	EXPECT_EQ(clamped.chunk().y, test::kSmallSheetRows - 1);
+	EXPECT_EQ(clamped.chunk().row(), test::kSmallSheetRows - 1);
 	EXPECT_DOUBLE_EQ(offsetExact(nearEdge, clamped).y, 0.999999999);
 	EXPECT_EQ(clamped + glm::vec2(0.0F, 1.0F), clamped);
 
 	const WorldPoint southEdge = at(100.0, -northEdge) + glm::vec2(0.0F, -3.0F);
-	EXPECT_EQ(southEdge.chunk().y, -test::kSmallSheetRows);
+	EXPECT_EQ(southEdge.chunk().row(), -test::kSmallSheetRows);
 	EXPECT_EQ(southEdge.metersInChunk().y, 0.0);
 	EXPECT_FALSE(WorldGrid::active().leaves(southEdge, glm::vec2(0.0F, 0.0F)));
 	EXPECT_TRUE(WorldGrid::active().leaves(southEdge, glm::vec2(0.0F, -0.001F)));
@@ -240,7 +274,7 @@ TEST(WorldGridLandingLaidTest, KeepsNanometersFarFromTheLanding) {
 	EXPECT_NE(far, nudged);
 	EXPECT_EQ(offsetExact(far, nudged), glm::dvec2(1e-9, -1e-9));
 	EXPECT_EQ(offsetExact(at(0.0, 0.0), far), glm::dvec2(10'000'000.0, -10'000'000.0));
-	EXPECT_EQ(far.chunk(), ChunkCoordinate(19'531, -19'532));
+	EXPECT_EQ(far.chunk(), ChunkCoordinate(Sheet::Main, 19'531, -19'532));
 
 	const Frame frame = Frame::at(far);
 	EXPECT_NEAR(frame.metersExact(nudged).x - frame.metersExact(far).x, 1e-9, 1e-13);

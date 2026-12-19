@@ -24,7 +24,7 @@ namespace world {
 			for (int32_t j = 0; j < kGroundMacroSide; ++j) {
 				for (int32_t i = 0; i < kGroundMacroSide; ++i) {
 					cover[(static_cast<size_t>(j) * kGroundMacroSide) + static_cast<size_t>(i)] =
-						coverAt((coord.x * kChunkSize) + (i * kGroundMacroMetersPerTexel), (coord.y * kChunkSize) + (j * kGroundMacroMetersPerTexel));
+						coverAt((coord.column() * kChunkSize) + (i * kGroundMacroMetersPerTexel), (coord.row() * kChunkSize) + (j * kGroundMacroMetersPerTexel));
 				}
 			}
 			fillGroundMacro(WorldGrid::landingLaid(), coord, kSeed, cover, rgba);
@@ -45,10 +45,10 @@ namespace world {
 	} // namespace
 
 	TEST(GroundMacroTest, NeighborsShareTheirBorderTexels) {
-		const ChunkCoordinate	   here{-1, 2};
+		const ChunkCoordinate	   here{Sheet::Main, -1, 2};
 		const std::vector<uint8_t> self = fill(here);
-		const std::vector<uint8_t> east = fill({here.x + 1, here.y});
-		const std::vector<uint8_t> south = fill({here.x, here.y + 1});
+		const std::vector<uint8_t> east = fill({Sheet::Main, here.column() + 1, here.row()});
+		const std::vector<uint8_t> south = fill({Sheet::Main, here.column(), here.row() + 1});
 		const int32_t			   last = kGroundMacroSide - 1;
 		for (int32_t k = 0; k < kGroundMacroSide; ++k) {
 			EXPECT_TRUE(std::equal(texel(self.data(), last, k), texel(self.data(), last, k) + 4, texel(east.data(), 0, k))) << "row " << k;
@@ -77,9 +77,9 @@ namespace world {
 	// The corner texel is shared by four chunks: (0, 0)'s last is (1, 1)'s first, and its first is
 	// (-1, -1)'s last, every channel and the floor included.
 	TEST(GroundMacroTest, DiagonalNeighborsShareTheCornerTexel) {
-		const std::vector<uint8_t> self = fill({0, 0}, fullCover);
-		const std::vector<uint8_t> after = fill({1, 1}, fullCover);
-		const std::vector<uint8_t> before = fill({-1, -1}, fullCover);
+		const std::vector<uint8_t> self = fill({Sheet::Main, 0, 0}, fullCover);
+		const std::vector<uint8_t> after = fill({Sheet::Main, 1, 1}, fullCover);
+		const std::vector<uint8_t> before = fill({Sheet::Main, -1, -1}, fullCover);
 		const int32_t			   last = kGroundMacroSide - 1;
 		EXPECT_TRUE(std::equal(texel(self.data(), last, last), texel(self.data(), last, last) + 4, texel(after.data(), 0, 0)));
 		EXPECT_TRUE(std::equal(texel(self.data(), 0, 0), texel(self.data(), 0, 0) + 4, texel(before.data(), last, last)));
@@ -95,9 +95,9 @@ namespace world {
 			}
 			return x < -100 ? 0.3F : 1.0F;
 		};
-		const std::vector<uint8_t> west = fill({-1, 0}, coverAt);
-		const std::vector<uint8_t> east = fill({0, 0}, coverAt);
-		const std::vector<uint8_t> north = fill({0, -1}, coverAt);
+		const std::vector<uint8_t> west = fill({Sheet::Main, -1, 0}, coverAt);
+		const std::vector<uint8_t> east = fill({Sheet::Main, 0, 0}, coverAt);
+		const std::vector<uint8_t> north = fill({Sheet::Main, 0, -1}, coverAt);
 		const int32_t			   last = kGroundMacroSide - 1;
 		size_t					   floor = 0;
 		for (int32_t k = 0; k < kGroundMacroSide; ++k) {
@@ -111,13 +111,13 @@ namespace world {
 	// Under a closed canopy a glade still has no floor: wherever the grove field is at or below the
 	// floor's edge, alpha is exactly 0.
 	TEST(GroundMacroTest, AGladeUnderFullCoverHasNoFloor) {
-		const ChunkCoordinate	   coord{-2, 1};
+		const ChunkCoordinate	   coord{Sheet::Main, -2, 1};
 		const std::vector<uint8_t> rgba = fill(coord, fullCover);
 		size_t					   glade = 0;
 		for (int32_t j = 0; j < kGroundMacroSide; ++j) {
 			for (int32_t i = 0; i < kGroundMacroSide; ++i) {
-				const auto x = static_cast<float>((coord.x * kChunkSize) + (i * kGroundMacroMetersPerTexel));
-				const auto y = static_cast<float>((coord.y * kChunkSize) + (j * kGroundMacroMetersPerTexel));
+				const auto x = static_cast<float>((coord.column() * kChunkSize) + (i * kGroundMacroMetersPerTexel));
+				const auto y = static_cast<float>((coord.row() * kChunkSize) + (j * kGroundMacroMetersPerTexel));
 				if (grove::groveValue(x, y, kSeed) <= grove::kFloorEdgeLo) {
 					ASSERT_EQ(texel(rgba.data(), i, j)[3], 0) << i << ", " << j;
 					++glade;
@@ -141,9 +141,9 @@ namespace world {
 			  chunk->generate();
 			  return chunk;
 		};
-		const auto	  self = generated({0, 0});
-		const auto	  east = generated({1, 0});
-		const auto	  south = generated({0, 1});
+		const auto	  self = generated({Sheet::Main, 0, 0});
+		const auto	  east = generated({Sheet::Main, 1, 0});
+		const auto	  south = generated({Sheet::Main, 0, 1});
 		const int32_t last = kGroundMacroSide - 1;
 		for (int32_t k = 0; k < kGroundMacroSide; ++k) {
 			EXPECT_EQ(texel(self->groundMacro(), last, k)[3], texel(east->groundMacro(), 0, k)[3]) << "row " << k;

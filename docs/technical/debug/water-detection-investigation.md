@@ -5,6 +5,8 @@
 **Started:** 2024-12-09
 **Status:** INVESTIGATING
 
+> Historical log. `WorldPosition`, `ChunkCoordinate::origin()`, and `worldToChunk` named below are gone: a place is a `world::WorldPoint` and a chunk's corner is `WorldPoint(chunk, glm::dvec2(0.0))` ([World Coordinates](../world-coordinates.md)).
+
 ---
 
 ## Problem Summary

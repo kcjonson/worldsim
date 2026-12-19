@@ -35,7 +35,7 @@ class DrawingByHandAlongAFoundationTest : public DrawingWallChainTest {
 	// with the wall tool on.
 	void startRoom(const world_sim::DrawingSettings& settings, glm::vec2 centre, std::span<const glm::vec2> ring) {
 		world_sim::UserSettings::Get().drawing = settings;
-		seen.camera.setPosition({centre.x, centre.y});
+		seen.camera.setCenter(ecs::playFramePoint(glm::vec2(centre.x, centre.y)));
 		seen.camera.setZoom(kCloseZoom);
 		seen.visibility.revealLanding(ecs::playFramePoint(centre), 15.0F);
 		restartDrawing();

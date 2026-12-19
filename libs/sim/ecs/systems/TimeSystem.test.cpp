@@ -3,6 +3,7 @@
 #include "TimeSystem.h"
 
 #include "../DayPhase.h"
+#include "../EntityPosition.h"
 #include "../TestPlanetClock.test.h"
 #include "../World.h"
 
@@ -66,7 +67,7 @@ namespace ecs {
 					.locator = world::PlanetLocator(kTestPlanetRadiusMeters, site),
 				});
 				for (int step = 0; step < 4; ++step) {
-					EXPECT_NEAR(time.localHoursAt({0.0F, 0.0F}) * kHour, time.clockReading().secondsSinceMidnight, 1e-3)
+					EXPECT_NEAR(time.localHoursAt(playFramePoint(glm::vec2(0.0F, 0.0F))) * kHour, time.clockReading().secondsSinceMidnight, 1e-3)
 						<< solarDayHours << "-hour day, step " << step;
 					time.skipTime(7.0 * kHour);
 				}
@@ -126,7 +127,7 @@ namespace ecs {
 			time.skipTime(100.0 * kHour);
 			EXPECT_EQ(time.clockTime(), (ClockTime{.day = 1, .minuteOfDay = 106 * 60}));
 			EXPECT_EQ(time.solarDaySeconds(), std::numeric_limits<double>::infinity());
-			EXPECT_DOUBLE_EQ(time.localHoursAt({0.0F, 0.0F}), 106.0);
+			EXPECT_DOUBLE_EQ(time.localHoursAt(playFramePoint(glm::vec2(0.0F, 0.0F))), 106.0);
 			EXPECT_FALSE(time.advanceToClock(8.0 * kHour)) << "there is no next 08:00";
 		}
 
@@ -135,7 +136,7 @@ namespace ecs {
 		TEST(TimeSystemTest, TheSunFollowsTheClockAtTheLanding) {
 			World		world;
 			TimeSystem& time = world.registerSystem<TimeSystem>(testPlanetClock());
-			const world::WorldPosition landing{0.0F, 0.0F};
+			const world::WorldPoint	   landing{};
 			constexpr double		   kTenMinutesOfHourAngle = std::numbers::pi / 72.0;
 			EXPECT_NEAR(time.sunAt(landing).elevationRadians, 0.0, kTenMinutesOfHourAngle);
 			EXPECT_NEAR(time.localHoursAt(landing), 6.0, 1e-6);
@@ -151,11 +152,11 @@ namespace ecs {
 		TEST(TimeSystemTest, GroundToTheEastIsLaterInItsDay) {
 			World		world;
 			TimeSystem& time = world.registerSystem<TimeSystem>(testPlanetClock());
-			const double atLanding = time.localHoursAt({0.0F, 0.0F});
-			const double eastward = time.localHoursAt({100000.0F, 0.0F});
+			const double atLanding = time.localHoursAt(playFramePoint(glm::vec2(0.0F, 0.0F)));
+			const double eastward = time.localHoursAt(playFramePoint(glm::vec2(100000.0F, 0.0F)));
 			// 100 km on the equator of a 6371 km planet is 0.9 degrees of longitude, 3.6 minutes.
 			EXPECT_NEAR(eastward - atLanding, 100000.0 / kTestPlanetRadiusMeters / (2.0 * std::numbers::pi) * 24.0, 1e-4);
-			EXPECT_NEAR(time.latLonAt({100000.0F, 0.0F}).lonDeg, 0.8993, 1e-3);
+			EXPECT_NEAR(time.latLonAt(playFramePoint(glm::vec2(100000.0F, 0.0F))).lonDeg, 0.8993, 1e-3);
 		}
 
 	} // namespace
