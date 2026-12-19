@@ -127,8 +127,8 @@ namespace assets {
 					return chunkData.biomes[y * world::kChunkSize + x];
 				};
 				ctx.isWater = [&water, coord = chunkData.coord](world::WorldPoint point) { return world::isInsideWater(water, coord, point); };
-				ctx.landSurface = [&land, &chunkData](glm::vec2 pos) {
-					return world::evaluateSurfaceField(land, world::tilePointOf(pos.x, pos.y), chunkData.landParams).surface;
+				ctx.landSurface = [&land, &chunkData, lattices = world::landWarpLattices(chunkData.grid, chunkData.landParams)](glm::vec2 pos) {
+					return world::evaluateSurfaceField(land, world::tilePointOf(pos.x, pos.y), chunkData.landParams, lattices).surface;
 				};
 
 				ChunkTaskResult result;

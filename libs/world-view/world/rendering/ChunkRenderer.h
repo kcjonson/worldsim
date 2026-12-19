@@ -215,6 +215,8 @@ class ChunkRenderer {
 		int landWarpFine = -1;
 		int landWarpLow = -1;
 		int landWarpCellMeters = -1;
+		int landWarpCellWhole = -1;
+		int landWarpCellExcess = -1;
 		int landWarpInverse = -1;
 		int landWarpFineGain = -1;
 		int landWarpSeeds = -1;

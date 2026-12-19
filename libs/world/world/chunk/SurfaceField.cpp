@@ -3,7 +3,6 @@
 #include "world/chunk/LatticeNoise.h"
 #include "world/coordinates/Lattice.h"
 #include "world/coordinates/Nanometers.h"
-#include "world/coordinates/WorldGrid.h"
 
 #include <debug/Tunables.h>
 #include <random/HashNoise.h>
@@ -288,7 +287,12 @@ namespace world {
 		return out;
 	}
 
-	SurfaceFieldSample evaluateSurfaceField(const RenderTileView& tiles, TilePoint point, const SurfaceFieldParams& params) {
+	LandWarpLattices landWarpLattices(const WorldGrid& grid, const SurfaceFieldParams& params) {
+		return {.fine = grid.lattice(params.warpFineWavelengthM), .low = grid.lattice(params.warpLowWavelengthM)};
+	}
+
+	SurfaceFieldSample
+	evaluateSurfaceField(const RenderTileView& tiles, TilePoint point, const SurfaceFieldParams& params, const LandWarpLattices& lattices) {
 		const TileRenderData& own = tiles.at(point.x, point.y);
 		if ((own.edge & kRenderInteriorBit) != 0) {
 			return {.surface = static_cast<Surface>(own.surfaceId)};
@@ -321,9 +325,8 @@ namespace world {
 		const float	  noiseFx = phasedX >= 1.0F ? phasedX - 1.0F : phasedX;
 		const float	  noiseFy = phasedY >= 1.0F ? phasedY - 1.0F : phasedY;
 		// Each term's noise pair is the offset's x and y.
-		const WorldGrid&				grid	= WorldGrid::active();
 		const foundation::NoisePair lowSum =
-			splitNoiseSum(splitNoisePoint(grid.lattice(params.warpLowWavelengthM), noiseX, noiseY, noiseFx, noiseFy), params.seeds.low, kWarpLowOctaves, kWarpLowGain);
+			splitNoiseSum(splitNoisePoint(lattices.low, noiseX, noiseY, noiseFx, noiseFy), params.seeds.low, kWarpLowOctaves, kWarpLowGain);
 		const foundation::NoisePair lowNoise = {std::clamp(lowSum.first, -1.0F, 1.0F), std::clamp(lowSum.second, -1.0F, 1.0F)};
 
 		// In a near-interior tile the fine term moves the read at most fineAmp from
@@ -342,7 +345,7 @@ namespace world {
 			return {.surface = static_cast<Surface>(own.surfaceId)};
 		}
 
-		const SplitNoisePoint finePoint = splitNoisePoint(grid.lattice(params.warpFineWavelengthM), noiseX, noiseY, noiseFx, noiseFy);
+		const SplitNoisePoint finePoint = splitNoisePoint(lattices.fine, noiseX, noiseY, noiseFx, noiseFy);
 		float				  total		= 0.0F;
 		float				  amplitude	= 1.0F;
 		for (int i = 0; i < kWarpFineOctaves; ++i) {

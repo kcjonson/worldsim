@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <functional>
 #include <utility>
 #include <vector>
@@ -62,8 +63,13 @@ namespace {
 		return params;
 	}
 
+	// The warp lattices of the landing-laid sheet, which the tests here are on but one.
+	LandWarpLattices onLanding(const SurfaceFieldParams& params) {
+		return landWarpLattices(WorldGrid::landingLaid(), params);
+	}
+
 	Surface paintedAt(const HandField& field, double x, double y, const SurfaceFieldParams& params) {
-		return evaluateSurfaceField(field.view(), tilePointOf(x, y), params).surface;
+		return evaluateSurfaceField(field.view(), tilePointOf(x, y), params, onLanding(params)).surface;
 	}
 
 	// A lone tile of `patch` at (10, 10) in `sea`.
@@ -71,17 +77,12 @@ namespace {
 		return handField(0, 0, 21, 21, [patch, sea](int64_t tx, int64_t ty) { return tx == 10 && ty == 10 ? patch : sea; });
 	}
 
-	// The field reads its warp lattices from the active grid.
-	class SurfaceFieldTest : public testing::Test {
-		const WorldGrid::Scope grid{WorldGrid::landingLaid()};
-	};
-
 } // namespace
 
 // The lone tile's field is floored at 0.85 and falls to its neighbors' 0.125 along
 // an axis, crossing 0.5 at 0.483 m from its center; on the diagonal toward the
 // 0.0625 corner it crosses at 0.276 tile per axis. A rounded blob about 1 m across.
-TEST_F(SurfaceFieldTest, LoneTileSurvivesAsRoundedBlob) {
+TEST(SurfaceFieldTest, LoneTileSurvivesAsRoundedBlob) {
 	const SurfaceFieldParams params = unwarped();
 	for (const auto& [patch, sea] : {std::pair{Surface::Grass, Surface::Dirt}, std::pair{Surface::Dirt, Surface::Grass}}) {
 		const HandField field = loneTile(patch, sea);
@@ -100,7 +101,7 @@ TEST_F(SurfaceFieldTest, LoneTileSurvivesAsRoundedBlob) {
 
 // A lone hole is the same shape from the other side: the sea's field is capped at
 // 0.15 on it, so a lower surface shows through a higher one and the reverse.
-TEST_F(SurfaceFieldTest, LoneHoleStaysOpen) {
+TEST(SurfaceFieldTest, LoneHoleStaysOpen) {
 	const SurfaceFieldParams params = unwarped();
 	const HandField			 field	= loneTile(Surface::Mud, Surface::Rock);
 	EXPECT_EQ(paintedAt(field, 10.5, 10.5, params), Surface::Mud);
@@ -113,7 +114,7 @@ TEST_F(SurfaceFieldTest, LoneHoleStaysOpen) {
 // (D5 as written) never guards it: its blur is exactly 0.5 all along its centerline
 // and the path would vanish or flicker with the warp. With the axis rule it is a
 // band 1.17 m wide (0.15 or 0.85 on the path, 0.75 or 0.25 on the rows beside it).
-TEST_F(SurfaceFieldTest, StraightOneWidePathIsContinuous) {
+TEST(SurfaceFieldTest, StraightOneWidePathIsContinuous) {
 	for (const auto& [path, sea] : {std::pair{Surface::Dirt, Surface::GrassTall}, std::pair{Surface::GrassTall, Surface::Dirt}}) {
 		const HandField field = handField(0, 0, 21, 21, [path, sea](int64_t, int64_t ty) { return ty == 10 ? path : sea; });
 
@@ -141,7 +142,7 @@ TEST_F(SurfaceFieldTest, StraightOneWidePathIsContinuous) {
 // mean of the two path tiles and the two beside it. At the spec's 0.70 floor that is
 // (2 * 0.70 + 2 * 0.25) / 4 = 0.475 and the path breaks into beads; at 0.85 it is
 // 0.55 and the path stays whole, about 0.58 m wide at its narrowest.
-TEST_F(SurfaceFieldTest, DiagonalOneWidePathStaysConnected) {
+TEST(SurfaceFieldTest, DiagonalOneWidePathStaysConnected) {
 	for (const auto& [path, sea] : {std::pair{Surface::Grass, Surface::Sand}, std::pair{Surface::Sand, Surface::Grass}}) {
 		const HandField field = handField(0, 0, 21, 21, [path, sea](int64_t tx, int64_t ty) { return tx == ty ? path : sea; });
 
@@ -163,7 +164,7 @@ TEST_F(SurfaceFieldTest, DiagonalOneWidePathStaysConnected) {
 // Priority paint: where two surfaces' fields both pass 0.5 the higher one paints;
 // where none passes (four surfaces meeting at a point) the largest field does, ties
 // to the higher surface.
-TEST_F(SurfaceFieldTest, HigherSurfacePaintsOverLowerAndLargestFieldFillsJunctions) {
+TEST(SurfaceFieldTest, HigherSurfacePaintsOverLowerAndLargestFieldFillsJunctions) {
 	const SurfaceFieldParams params = unwarped();
 	// A 1-wide Grass path along row 10 beside a lone Rock tile at (10, 9): both are
 	// guarded up, and Rock (higher) takes the overlap between them.
@@ -177,7 +178,7 @@ TEST_F(SurfaceFieldTest, HigherSurfacePaintsOverLowerAndLargestFieldFillsJunctio
 	const TilePoint		 point = tilePointOf(10.5, 9.95);
 	EXPECT_GT(surfaceFieldValue(view, point, static_cast<uint8_t>(Surface::Rock), params.thinFloor, params.thinCeil), 0.5F);
 	EXPECT_GT(surfaceFieldValue(view, point, static_cast<uint8_t>(Surface::Grass), params.thinFloor, params.thinCeil), 0.5F);
-	EXPECT_EQ(evaluateSurfaceField(view, point, params).surface, Surface::Rock);
+	EXPECT_EQ(evaluateSurfaceField(view, point, params, onLanding(params)).surface, Surface::Rock);
 
 	const HandField quadrants = handField(0, 0, 21, 21, [](int64_t tx, int64_t ty) {
 		if (tx < 10) {
@@ -185,14 +186,14 @@ TEST_F(SurfaceFieldTest, HigherSurfacePaintsOverLowerAndLargestFieldFillsJunctio
 		}
 		return ty < 10 ? Surface::Dirt : Surface::Snow;
 	});
-	const SurfaceFieldSample corner = evaluateSurfaceField(quadrants.view(), tilePointOf(10.0, 10.0), params);
+	const SurfaceFieldSample corner = evaluateSurfaceField(quadrants.view(), tilePointOf(10.0, 10.0), params, onLanding(params));
 	EXPECT_EQ(corner.surface, Surface::Snow) << "a four-way tie goes to the highest";
 	EXPECT_FLOAT_EQ(corner.field, 0.25F);
 }
 
 // The warp is clamped per component whatever the amplitudes, which keeps every read
 // within the render apron (the view here is exactly the apron around one tile).
-TEST_F(SurfaceFieldTest, WarpStaysWithinClamp) {
+TEST(SurfaceFieldTest, WarpStaysWithinClamp) {
 	SurfaceFieldParams params = defaultSurfaceFieldParams(kSeed);
 	params.warpFineM.fill(50.0F);
 	params.warpLowM.fill(100.0F);
@@ -204,7 +205,7 @@ TEST_F(SurfaceFieldTest, WarpStaysWithinClamp) {
 	for (int j = 0; j < 16; ++j) {
 		for (int i = 0; i < 16; ++i) {
 			const TilePoint			 p{tile, -40 + kRenderApronTiles, (static_cast<float>(i) + 0.5F) / 16.0F, (static_cast<float>(j) + 0.5F) / 16.0F};
-			const SurfaceFieldSample s = evaluateSurfaceField(field.view(), p, params);
+			const SurfaceFieldSample s = evaluateSurfaceField(field.view(), p, params, onLanding(params));
 			EXPECT_LE(std::abs(s.warpXM), kMaxLandWarpM);
 			EXPECT_LE(std::abs(s.warpYM), kMaxLandWarpM);
 			most = std::max({most, std::abs(s.warpXM), std::abs(s.warpYM)});
@@ -215,7 +216,7 @@ TEST_F(SurfaceFieldTest, WarpStaysWithinClamp) {
 
 // The same world point evaluates to the same bits from any window that holds its
 // reach: nothing depends on where a window starts.
-TEST_F(SurfaceFieldTest, FieldIsAFunctionOfWorldPositionOnly) {
+TEST(SurfaceFieldTest, FieldIsAFunctionOfWorldPositionOnly) {
 	const SurfaceAt world = [](int64_t tx, int64_t ty) {
 		const int64_t h = (tx * 73856093LL) ^ (ty * 19349663LL);
 		return (h & 7) < 3 ? Surface::GrassShort : ((h & 7) < 5 ? Surface::Dirt : Surface::Grass);
@@ -229,8 +230,8 @@ TEST_F(SurfaceFieldTest, FieldIsAFunctionOfWorldPositionOnly) {
 			const double			 x	= 70006.0 + 0.37 * i;
 			const double			 y	= -16.0 + 0.29 * j;
 			const TilePoint			 p	= tilePointOf(x, y);
-			const SurfaceFieldSample sa = evaluateSurfaceField(a.view(), p, params);
-			const SurfaceFieldSample sb = evaluateSurfaceField(b.view(), p, params);
+			const SurfaceFieldSample sa = evaluateSurfaceField(a.view(), p, params, onLanding(params));
+			const SurfaceFieldSample sb = evaluateSurfaceField(b.view(), p, params, onLanding(params));
 			EXPECT_EQ(sa.surface, sb.surface);
 			EXPECT_EQ(sa.field, sb.field);
 			EXPECT_EQ(sa.warpXM, sb.warpXM);
@@ -243,14 +244,14 @@ TEST_F(SurfaceFieldTest, FieldIsAFunctionOfWorldPositionOnly) {
 
 // 70 km out the warp still moves smoothly at millimeter steps, and the edges it
 // shapes wobble off the tile lines: a straight tile edge is crossed away from x = 70010.
-TEST_F(SurfaceFieldTest, WarpHoldsPrecisionFarFromOrigin) {
+TEST(SurfaceFieldTest, WarpHoldsPrecisionFarFromOrigin) {
 	const HandField			 field	= handField(70000, 0, 20, 20, [](int64_t tx, int64_t) { return tx < 70010 ? Surface::Grass : Surface::Sand; });
 	const SurfaceFieldParams params = defaultSurfaceFieldParams(kSeed);
 	float					 previousX = 0.0F;
 	int						 changed   = 0;
 	for (int k = 0; k < 1000; ++k) {
 		const TilePoint			 p{70008, 9, static_cast<float>(k) / 1000.0F, 0.5F};
-		const SurfaceFieldSample s = evaluateSurfaceField(field.view(), p, params);
+		const SurfaceFieldSample s = evaluateSurfaceField(field.view(), p, params, onLanding(params));
 		if (k > 0) {
 			EXPECT_LT(std::abs(s.warpXM - previousX), 0.01F);
 			changed += s.warpXM != previousX ? 1 : 0;
@@ -275,45 +276,62 @@ TEST_F(SurfaceFieldTest, WarpHoldsPrecisionFarFromOrigin) {
 
 // On a sheet that wraps, the low warp's 26 m lattice closes round it on cells a hair
 // over 26 m (WorldGrid::lattice). A point by the seam meridian reads the same warp to
-// the bit whichever side of the wrap its tiles are numbered from, and the warp runs
-// smoothly across the seam, where the lattice's columns go round from the last to the
-// first.
-TEST_F(SurfaceFieldTest, WarpClosesRoundAWrappingSheet) {
-	const WorldGrid::Scope sheet{WorldGrid::wrappingSheet(256, 8)};
-	ASSERT_NE(WorldGrid::active().lattice(26.0).cellMetersEast(), 26.0) << "the low lattice's cells should not be whole meters";
+// the bit whichever side of the wrap its tiles are numbered from. And the warp is as
+// smooth across the seam as anywhere: the noise reads the seam at x = -0.375 (its
+// phase), where the lattice's columns go round from the last to the first, and a
+// second difference there no larger than far from it rules out a jump (a hash that
+// doesn't wrap) and a kink (a cell that doesn't close round the sheet).
+TEST(SurfaceFieldTest, WarpClosesRoundAWrappingSheet) {
+	const WorldGrid seamSheet = WorldGrid::wrappingSheet(256, 8);
+	ASSERT_NE(seamSheet.lattice(26.0).cellMetersEast(), 26.0) << "the low lattice's cells should not be whole meters";
 
-	// A checkerboard has an edge at every tile, so no point takes the interior shortcut.
+	// A checkerboard has an edge at every tile, so no point takes the interior shortcut,
+	// and one edge surface, so the warp's amplitudes are the same everywhere.
 	const SurfaceAt checkerboard = [](int64_t tx, int64_t ty) {
 		return (nanometers::floorModulo(tx, kSeamSheetWidth) + ty) % 2 == 0 ? Surface::Grass : Surface::Dirt;
 	};
-	const HandField			 east	= handField(-20, -10, 40, 20, checkerboard);
-	const HandField			 west	= handField(kSeamSheetWidth - 20, -10, 40, 20, checkerboard);
-	const SurfaceFieldParams params = defaultSurfaceFieldParams(kSeed);
-	glm::vec2				 previous{0.0F};
-	int						 changed = 0;
-	for (int k = 0; k < 4000; ++k) {
-		const TilePoint fromEast = tilePointOf(-4.0 + 0.002 * k, 0.3);
+	const HandField			 east	  = handField(-20, -10, 40, 20, checkerboard);
+	const HandField			 west	  = handField(kSeamSheetWidth - 20, -10, 40, 20, checkerboard);
+	const SurfaceFieldParams params	  = defaultSurfaceFieldParams(kSeed);
+	const LandWarpLattices	 lattices = landWarpLattices(seamSheet, params);
+	constexpr double		 kStartM  = -4.0;
+	constexpr double		 kStepM	  = 0.002;
+	constexpr int			 kSteps	  = 4000;
+	std::vector<glm::vec2>	 warps;
+	for (int k = 0; k < kSteps; ++k) {
+		const TilePoint fromEast = tilePointOf(kStartM + kStepM * k, 0.3);
 		TilePoint		fromWest = fromEast;
 		fromWest.x += kSeamSheetWidth;
-		const SurfaceFieldSample a = evaluateSurfaceField(east.view(), fromEast, params);
-		const SurfaceFieldSample b = evaluateSurfaceField(west.view(), fromWest, params);
-		EXPECT_EQ(a.warpXM, b.warpXM) << k;
-		EXPECT_EQ(a.warpYM, b.warpYM) << k;
-		EXPECT_EQ(a.field, b.field) << k;
-		EXPECT_EQ(a.surface, b.surface) << k;
-		if (k > 0) {
-			EXPECT_LT(std::abs(a.warpXM - previous.x), 0.01F) << k;
-			EXPECT_LT(std::abs(a.warpYM - previous.y), 0.01F) << k;
-			changed += a.warpXM != previous.x ? 1 : 0;
-		}
-		previous = {a.warpXM, a.warpYM};
+		const SurfaceFieldSample eastSample = evaluateSurfaceField(east.view(), fromEast, params, lattices);
+		const SurfaceFieldSample westSample = evaluateSurfaceField(west.view(), fromWest, params, lattices);
+		EXPECT_EQ(eastSample.warpXM, westSample.warpXM) << k;
+		EXPECT_EQ(eastSample.warpYM, westSample.warpYM) << k;
+		EXPECT_EQ(eastSample.field, westSample.field) << k;
+		EXPECT_EQ(eastSample.surface, westSample.surface) << k;
+		warps.emplace_back(eastSample.warpXM, eastSample.warpYM);
 	}
-	EXPECT_GT(changed, 3600) << "the warp should move at every step";
+
+	// The largest second difference within a meter of the seam, and far from it.
+	float nearSeam = 0.0F;
+	float farFromIt = 0.0F;
+	for (int k = 1; k + 1 < kSteps; ++k) {
+		const glm::vec2 second = warps[static_cast<size_t>(k + 1)] - 2.0F * warps[static_cast<size_t>(k)] + warps[static_cast<size_t>(k - 1)];
+		const float		size = std::max(std::abs(second.x), std::abs(second.y));
+		const double	x = kStartM + kStepM * k;
+		if (std::abs(x + 0.375) < 1.0) {
+			nearSeam = std::max(nearSeam, size);
+		} else if (std::abs(x + 0.375) > 2.0) {
+			farFromIt = std::max(farFromIt, size);
+		}
+	}
+	std::printf("[seam] largest second difference within a meter of the seam %.3g m, far from it %.3g m\n", static_cast<double>(nearSeam), static_cast<double>(farFromIt));
+	EXPECT_GT(farFromIt, 0.0F);
+	EXPECT_LT(nearSeam, 2.0F * farFromIt) << "the warp bends at the seam: near " << nearSeam << ", far " << farFromIt;
 }
 
 // A Water tile paints as the nearest land within three tiles, ties broken by world
 // y then x; with none in reach it paints Sand.
-TEST_F(SurfaceFieldTest, WaterPaintsAsNearestLandBed) {
+TEST(SurfaceFieldTest, WaterPaintsAsNearestLandBed) {
 	constexpr uint8_t kW = static_cast<uint8_t>(Surface::Water);
 	constexpr uint8_t kD = static_cast<uint8_t>(Surface::Dirt);
 	constexpr uint8_t kS = static_cast<uint8_t>(Surface::Snow);
@@ -357,7 +375,7 @@ TEST_F(SurfaceFieldTest, WaterPaintsAsNearestLandBed) {
 // Render tiles: the edge surface is the highest within two tiles, and a tile is
 // interior only when everything within three is its own surface, near-interior
 // when everything within two is.
-TEST_F(SurfaceFieldTest, RenderTilesCarryEdgeSurfaceAndInteriorBit) {
+TEST(SurfaceFieldTest, RenderTilesCarryEdgeSurfaceAndInteriorBit) {
 	const HandField field = handField(0, 0, 21, 21, [](int64_t tx, int64_t ty) { return tx == 10 && ty == 10 ? Surface::Rock : Surface::Grass; });
 	const RenderTileView view = field.view();
 	for (int64_t y = 0; y < 21; ++y) {
@@ -377,7 +395,7 @@ TEST_F(SurfaceFieldTest, RenderTilesCarryEdgeSurfaceAndInteriorBit) {
 // cleared, every point paints the same surface with the same field and margin. At a
 // fine amplitude of 1 m the low-warped test can never pass (its window is empty), so
 // every shortcut there is the test after the first fine octave.
-TEST_F(SurfaceFieldTest, NearInteriorShortcutMatchesTheFullField) {
+TEST(SurfaceFieldTest, NearInteriorShortcutMatchesTheFullField) {
 	const HandField field = handField(40, -60, 48, 48, [](int64_t tx, int64_t ty) {
 		const int64_t bx = tx / 9;
 		const int64_t by = ty / 7;
@@ -395,8 +413,8 @@ TEST_F(SurfaceFieldTest, NearInteriorShortcutMatchesTheFullField) {
 		for (int j = 0; j < 160; ++j) {
 			for (int i = 0; i < 160; ++i) {
 				const TilePoint			 p	   = tilePointOf(46.0 + 0.23 * i, -54.0 + 0.23 * j);
-				const SurfaceFieldSample quick = evaluateSurfaceField(field.view(), p, params);
-				const SurfaceFieldSample slow  = evaluateSurfaceField(full.view(), p, params);
+				const SurfaceFieldSample quick = evaluateSurfaceField(field.view(), p, params, onLanding(params));
+				const SurfaceFieldSample slow  = evaluateSurfaceField(full.view(), p, params, onLanding(params));
 				EXPECT_EQ(quick.surface, slow.surface) << i << ", " << j;
 				EXPECT_EQ(quick.field, slow.field) << i << ", " << j;
 				EXPECT_EQ(quick.margin, slow.margin) << i << ", " << j;
@@ -409,7 +427,7 @@ TEST_F(SurfaceFieldTest, NearInteriorShortcutMatchesTheFullField) {
 
 // The test after the first fine octave bounds what the others add by their weight,
 // which holds only while each octave's noise stays within [-1, 1].
-TEST_F(SurfaceFieldTest, WarpNoiseOctaveStaysWithinOne) {
+TEST(SurfaceFieldTest, WarpNoiseOctaveStaysWithinOne) {
 	float most = 0.0F;
 	for (uint32_t seed = 0; seed < 8; ++seed) {
 		for (int32_t cell = -40; cell < 40; ++cell) {
@@ -429,7 +447,7 @@ TEST_F(SurfaceFieldTest, WarpNoiseOctaveStaysWithinOne) {
 // Far-zoom LOD (D16 step 7): at the game's 8 px/m, the shader draws all four fine
 // octaves (4, 2, 1, 0.5 m) from zoom 1 in, drops the 0.5 m one at zoom 0.75 and
 // 0.5, and the 1 m one too at zoom 0.25, each under 4 px there.
-TEST_F(SurfaceFieldTest, FarZoomDropsFineOctavesUnderFourPixels) {
+TEST(SurfaceFieldTest, FarZoomDropsFineOctavesUnderFourPixels) {
 	auto octavesAtZoom = [](float zoom, int32_t wavelengthM) { return landWarpFineOctaves(1.0F / (8.0F * zoom), wavelengthM); };
 	const int32_t wavelength = defaultSurfaceFieldParams(kSeed).warpFineWavelengthM;
 	for (const float zoom : {20.0F, 3.0F, 1.5F, 1.0F}) {

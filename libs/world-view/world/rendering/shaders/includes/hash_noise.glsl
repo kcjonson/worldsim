@@ -114,19 +114,23 @@ struct SplitNoisePoint {
 /// `cellMeters` (east, north) with inverses `inverse`, where the corner sits `remainder`
 /// meters into cell `cellOrigin` (worked out on the CPU, TileNoiseLattices.h), `around`
 /// cells round the sheet (0: it doesn't wrap). A cell east to west on a wrapping sheet
-/// need not be whole meters, so the steps inside the chunk are floats, all on numbers
-/// under a chunk; where the cell is whole meters they are exact, the CPU's bits.
-SplitNoisePoint splitNoisePoint(ivec2 cellOrigin, vec2 remainder, int around, ivec2 whole, vec2 frac, vec2 cellMeters, vec2 inverse) {
-	vec2 at = remainder + vec2(whole);
-	vec2 k	= floor(at * inverse);
-	// The product can round a whole number of cells to just under it: that point
-	// starts the next cell.
-	vec2 base = at - k * cellMeters;
-	vec2 over = vec2(greaterThanEqual(base, cellMeters));
-	k += over;
-	base -= over * cellMeters;
+/// need not be whole meters, so it comes as whole meters `cellWhole` and a small
+/// `cellExcess`: the point's meters into its cell take the whole meters in integers,
+/// and only the remainder and k times the excess round, a micrometer or so, the same
+/// at every tile of the chunk. Where the cell is whole meters it is exact, the CPU's
+/// bits.
+SplitNoisePoint splitNoisePoint(
+	ivec2 cellOrigin, vec2 remainder, int around, ivec2 whole, vec2 frac, vec2 cellMeters, ivec2 cellWhole, vec2 cellExcess, vec2 inverse
+) {
+	vec2  k	   = floor((remainder + vec2(whole)) * inverse);
+	ivec2 cell = ivec2(roundToInt(k.x), roundToInt(k.y));
+	vec2  base = remainder + vec2(whole - cell * cellWhole) - k * cellExcess;
+	// The product can round a whole number of cells to either side of it: step to the
+	// cell the point is in. Subtracting a cell from a base in [cell, 2 cell) is exact.
+	vec2 step = vec2(greaterThanEqual(base, cellMeters)) - vec2(lessThan(base, vec2(0.0)));
+	base -= step * cellMeters;
 	SplitNoisePoint p;
-	p.q		  = cellOrigin + ivec2(roundToInt(k.x), roundToInt(k.y));
+	p.q		  = cellOrigin + cell + ivec2(roundToInt(step.x), roundToInt(step.y));
 	p.base	  = base + frac;
 	p.inverse = inverse;
 	p.around  = around;

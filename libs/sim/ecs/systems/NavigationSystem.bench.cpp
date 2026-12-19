@@ -1634,8 +1634,8 @@ namespace {
 						ctx.worldSeed	= data.worldSeed;
 						ctx.getBiome	= [&data](uint16_t x, uint16_t y) { return data.biomes[y * world::kChunkSize + x]; };
 						ctx.isWater		= [&water, coord = data.coord](world::WorldPoint point) { return world::isInsideWater(water, coord, point); };
-						ctx.landSurface = [&land, &data](glm::vec2 pos) {
-							return world::evaluateSurfaceField(land, world::tilePointOf(pos.x, pos.y), data.landParams).surface;
+						ctx.landSurface = [&land, &data, lattices = world::landWarpLattices(data.grid, data.landParams)](glm::vec2 pos) {
+							return world::evaluateSurfaceField(land, world::tilePointOf(pos.x, pos.y), data.landParams, lattices).surface;
 						};
 						assets::AsyncChunkPlacementResult result = placement.computeChunkEntities(ctx);
 

@@ -288,6 +288,8 @@ namespace worldview {
 		loc.landWarpFine = glGetUniformLocation(program, "u_landWarpFine");
 		loc.landWarpLow = glGetUniformLocation(program, "u_landWarpLow");
 		loc.landWarpCellMeters = glGetUniformLocation(program, "u_landWarpCellMeters");
+		loc.landWarpCellWhole = glGetUniformLocation(program, "u_landWarpCellWhole");
+		loc.landWarpCellExcess = glGetUniformLocation(program, "u_landWarpCellExcess");
 		loc.landWarpInverse = glGetUniformLocation(program, "u_landWarpInverse");
 		loc.landWarpFineGain = glGetUniformLocation(program, "u_landWarpFineGain");
 		loc.landWarpSeeds = glGetUniformLocation(program, "u_landWarpSeeds");
@@ -558,6 +560,8 @@ namespace worldview {
 		// The grid's lattice cells and the inverses the CPU evaluation scales by.
 		const LandWarpCells cells = landWarpCells(grid, field.warpFineWavelengthM, field.warpLowWavelengthM);
 		glUniform4fv(loc.landWarpCellMeters, 1, glm::value_ptr(cells.meters));
+		glUniform4iv(loc.landWarpCellWhole, 1, glm::value_ptr(cells.whole));
+		glUniform4fv(loc.landWarpCellExcess, 1, glm::value_ptr(cells.excess));
 		glUniform4fv(loc.landWarpInverse, 1, glm::value_ptr(cells.inverse));
 		glUniform1f(loc.landWarpFineGain, field.warpFineGain);
 		glUniform2ui(loc.landWarpSeeds, field.seeds.fine, field.seeds.low);

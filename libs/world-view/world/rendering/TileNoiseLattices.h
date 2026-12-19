@@ -31,10 +31,14 @@ namespace worldview {
 	landWarpOrigin(const world::WorldGrid& grid, world::ChunkCoordinate chunk, std::int32_t fineWavelengthM, std::int32_t lowWavelengthM);
 
 	/// The warp lattices' cells, the same for every chunk of a sheet: fine (x, y) then low (z, w),
-	/// east then north. The inverses are world::landWarpInverse's, the floats the CPU scales by.
+	/// east then north: each cell's meters, those rounded to whole meters and the excess over
+	/// them (the shader takes the whole meters in integers), and world::landWarpInverse's
+	/// inverses, the floats the CPU scales by.
 	struct LandWarpCells {
-		glm::vec4 meters{0.0F};
-		glm::vec4 inverse{0.0F};
+		glm::vec4  meters{0.0F};
+		glm::ivec4 whole{0};
+		glm::vec4  excess{0.0F};
+		glm::vec4  inverse{0.0F};
 	};
 
 	[[nodiscard]] LandWarpCells landWarpCells(const world::WorldGrid& grid, std::int32_t fineWavelengthM, std::int32_t lowWavelengthM);

@@ -3,6 +3,8 @@
 #include "world/chunk/SurfaceField.h"
 #include "world/coordinates/Nanometers.h"
 
+#include <glm/common.hpp>
+
 #include <cassert>
 #include <cmath>
 
@@ -73,8 +75,11 @@ namespace worldview {
 		const world::Lattice fine = grid.lattice(fineWavelengthM);
 		const world::Lattice low = grid.lattice(lowWavelengthM);
 		const glm::dvec4	 meters{fine.cellMetersEast(), fine.cellMetersNorth(), low.cellMetersEast(), low.cellMetersNorth()};
+		const glm::dvec4	 whole = glm::round(meters);
 		return {
 			.meters = glm::vec4(meters),
+			.whole = glm::ivec4(whole),
+			.excess = glm::vec4(meters - whole),
 			.inverse =
 				{world::landWarpInverse(meters.x), world::landWarpInverse(meters.y), world::landWarpInverse(meters.z), world::landWarpInverse(meters.w)},
 		};

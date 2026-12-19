@@ -11,9 +11,8 @@
 // seam meridian of a small wrapping sheet, whose 26 m low warp lattice closes round
 // it on cells a hair over 26 m: the shader steps that fractional cell in floats from
 // the chunk's origin, the C++ finds it in integers, and the two reads cross the seam
-// on the lattice. A second test holds the band's
-// distance to the painted boundary, and a third the far-zoom LOD (D16 step 7) under
-// the pixel it is drawn at.
+// on the lattice. A second test holds the band's distance to the painted boundary,
+// and a third the far-zoom LOD (D16 step 7) under the pixel it is drawn at.
 //
 // Needs a GL 4.1 context; skips on a headless box, like the other GL tests.
 
@@ -215,6 +214,10 @@ void main() {
 		bool			onSeamSheet = false;
 	};
 
+	WorldGrid gridOf(const Region& region) {
+		return region.onSeamSheet ? seamSheet() : WorldGrid::landingLaid();
+	}
+
 	// The middle of the chunk, and two corners, where the field reads the apron; the
 	// middle of its mirror across the origin; and the far corner of the chunk below
 	// zero, whose warp and block read tiles on both sides of it; and the two corners at
@@ -321,9 +324,11 @@ void main() {
 		[[nodiscard]] std::vector<float> render(const Region& region, int fineOctaves) const {
 			glBindTexture(GL_TEXTURE_2D, find(region.chunk)->texture);
 			const worldview::LandWarpOrigin warp =
-				worldview::landWarpOrigin(WorldGrid::active(), region.chunk, params.warpFineWavelengthM, params.warpLowWavelengthM);
-			const worldview::LandWarpCells cells = worldview::landWarpCells(WorldGrid::active(), params.warpFineWavelengthM, params.warpLowWavelengthM);
+				worldview::landWarpOrigin(gridOf(region), region.chunk, params.warpFineWavelengthM, params.warpLowWavelengthM);
+			const worldview::LandWarpCells cells = worldview::landWarpCells(gridOf(region), params.warpFineWavelengthM, params.warpLowWavelengthM);
 			glUniform4f(at("u_landWarpCellMeters"), cells.meters.x, cells.meters.y, cells.meters.z, cells.meters.w);
+			glUniform4i(at("u_landWarpCellWhole"), cells.whole.x, cells.whole.y, cells.whole.z, cells.whole.w);
+			glUniform4f(at("u_landWarpCellExcess"), cells.excess.x, cells.excess.y, cells.excess.z, cells.excess.w);
 			glUniform4f(at("u_landWarpInverse"), cells.inverse.x, cells.inverse.y, cells.inverse.z, cells.inverse.w);
 			glUniform4i(at("u_landWarpCell"), warp.cell.x, warp.cell.y, warp.cell.z, warp.cell.w);
 			glUniform4f(at("u_landWarpRemainder"), warp.remainder.x, warp.remainder.y, warp.remainder.z, warp.remainder.w);
@@ -347,7 +352,7 @@ void main() {
 			const TilePoint p{
 				tileOrigin(region.chunk.column()) + tileX, tileOrigin(region.chunk.row()) + tileY, localX - static_cast<float>(tileX), localY - static_cast<float>(tileY)
 			};
-			return evaluateSurfaceField(chunkRenderTiles(region.chunk, find(region.chunk)->tiles), p, params);
+			return evaluateSurfaceField(chunkRenderTiles(region.chunk, find(region.chunk)->tiles), p, params, landWarpLattices(gridOf(region), params));
 		}
 
 		[[nodiscard]] const SurfaceFieldParams& fieldParams() const { return params; }
@@ -395,10 +400,6 @@ TEST(SurfaceFieldGoldenTest, GlslMatchesCpp) {
 	ASSERT_TRUE(land.error.empty()) << land.error;
 
 	for (const Region& region : kRegions) {
-		std::optional<WorldGrid::Scope> sheet;
-		if (region.onSeamSheet) {
-			sheet.emplace(seamSheet());
-		}
 		// Every fine octave: the field placement evaluates.
 		const std::vector<float> pixels = land.render(region, kWarpFineOctaves);
 		ASSERT_EQ(glGetError(), static_cast<GLenum>(GL_NO_ERROR));
@@ -478,10 +479,6 @@ TEST(SurfaceFieldGoldenTest, BandDistanceMeetsAtThePaintedBoundary) {
 	int				far				= 0;
 	float			worst			= 0.0F;
 	for (const Region& region : kRegions) {
-		std::optional<WorldGrid::Scope> sheet;
-		if (region.onSeamSheet) {
-			sheet.emplace(seamSheet());
-		}
 		const std::vector<float> pixels = land.render(region, kWarpFineOctaves);
 		ASSERT_EQ(glGetError(), static_cast<GLenum>(GL_NO_ERROR));
 		const auto at = [&](int i, int j) { return &pixels[(static_cast<size_t>(j) * kPixels + static_cast<size_t>(i)) * 4]; };
@@ -541,10 +538,6 @@ TEST(SurfaceFieldGoldenTest, FarZoomLodMovesEdgesUnderAPixel) {
 
 	float worstWarp = 0.0F;
 	for (const Region& region : kRegions) {
-		std::optional<WorldGrid::Scope> sheet;
-		if (region.onSeamSheet) {
-			sheet.emplace(seamSheet());
-		}
 		const std::vector<float> pixels = land.render(region, octaves);
 		ASSERT_EQ(glGetError(), static_cast<GLenum>(GL_NO_ERROR));
 		for (int j = 0; j < kPixels; ++j) {

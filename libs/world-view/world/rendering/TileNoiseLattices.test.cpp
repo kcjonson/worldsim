@@ -20,6 +20,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <optional>
 #include <string>
 #include <vector>
@@ -218,6 +221,7 @@ TEST(TileNoiseLatticesTest, LandWarpOriginsStartEachChunkOnTheGridsLattices) {
 	EXPECT_EQ(landing.cellsAround, glm::ivec2(0, 0));
 	const LandWarpCells landingCells = landWarpCells(WorldGrid::landingLaid(), 4, 26);
 	EXPECT_EQ(landingCells.meters, glm::vec4(4.0F, 4.0F, 26.0F, 26.0F));
+	EXPECT_EQ(landingCells.excess, glm::vec4(0.0F));
 	EXPECT_EQ(landingCells.inverse, glm::vec4(1.0F / 4.0F, 1.0F / 4.0F, 1.0F / 26.0F, 1.0F / 26.0F));
 
 	const WorldGrid		 grid = WorldGrid::wrappingSheet(256, 8);
@@ -231,6 +235,8 @@ TEST(TileNoiseLatticesTest, LandWarpOriginsStartEachChunkOnTheGridsLattices) {
 	const LandWarpCells cells = landWarpCells(grid, 4, 26);
 	EXPECT_EQ(cells.meters, glm::vec4(4.0F, 4.0F, static_cast<float>(131072.0 / 5041.0), 26.0F));
 	EXPECT_EQ(cells.inverse.z, 1.0F / static_cast<float>(131072.0 / 5041.0));
+	EXPECT_EQ(cells.whole, glm::ivec4(4, 4, 26, 26));
+	EXPECT_EQ(cells.excess, glm::vec4(0.0F, 0.0F, static_cast<float>(131072.0 / 5041.0 - 26.0), 0.0F));
 	for (const std::int32_t column : {0, 1, 100, 254, 255}) {
 		const LandWarpOrigin origin = landWarpOrigin(grid, {world::Sheet::Main, column, -3}, 4, 26);
 		EXPECT_EQ(origin.cellsAround, glm::ivec2(256 * 128, 5041));
@@ -242,6 +248,41 @@ TEST(TileNoiseLatticesTest, LandWarpOriginsStartEachChunkOnTheGridsLattices) {
 		EXPECT_EQ(origin.remainder.w, static_cast<float>(-1536 + 60 * 26));
 		EXPECT_EQ(landWarpOrigin(grid, {world::Sheet::Main, column + 256, -3}, 4, 26).cell, origin.cell);
 	}
+}
+
+// hash_noise.glsl's splitNoisePoint east to west, mirrored in floats, against the cell and remainder worked in
+// integers from the sheet: every chunk of a small sheet and of an Earth-sized one, at every whole meter a chunk's
+// tiles read. The noise's input is off by about a micrometer at most, the same at each tile of a chunk, so the warp
+// has no step at tile lines or chunk borders that a float of it would show.
+TEST(TileNoiseLatticesTest, LandWarpStepsHoldTheLatticeToAMicrometer) {
+	float worst = 0.0F;
+	for (const std::int32_t columns : {256, 55296}) {
+		const WorldGrid		 grid = WorldGrid::wrappingSheet(columns, 8);
+		const world::Lattice lattice = grid.lattice(26.0);
+		const LandWarpCells	 cells = landWarpCells(grid, 4, 26);
+		const double		 cellMeters = lattice.cellMetersEast();
+		const std::int64_t	 around = lattice.cellsAround();
+		for (std::int32_t column = 0; column < columns; column += columns / 256) {
+			const LandWarpOrigin origin = landWarpOrigin(grid, {world::Sheet::Main, column, 0}, 4, 26);
+			for (std::int32_t whole = -4; whole <= 516; ++whole) {
+				const float		   k = std::floor((origin.remainder.z + static_cast<float>(whole)) * cells.inverse.z);
+				const auto		   cell = static_cast<std::int32_t>(k);
+				float			   base = origin.remainder.z + static_cast<float>(whole - cell * cells.whole.z) - k * cells.excess.z;
+				const float		   step = (base >= cells.meters.z ? 1.0F : 0.0F) - (base < 0.0F ? 1.0F : 0.0F);
+				base -= step * cells.meters.z;
+				const std::int64_t q = origin.cell.z + cell + static_cast<std::int32_t>(step);
+
+				const world::LatticeAxis exact = lattice.column((static_cast<std::int64_t>(column) * 512 + whole) * 1'000'000'000);
+				std::int64_t			 apart = (q - exact.cell) % around;
+				apart = apart > around / 2 ? apart - around : (apart < -around / 2 ? apart + around : apart);
+				ASSERT_LE(std::abs(apart), 1) << columns << " columns, chunk " << column << ", " << whole << " m";
+				const double error = static_cast<double>(apart) * cellMeters + static_cast<double>(base) - exact.remainderMeters;
+				worst = std::max(worst, static_cast<float>(std::abs(error)));
+			}
+		}
+	}
+	std::printf("[land warp] worst noise input error %.3g m\n", static_cast<double>(worst));
+	EXPECT_LT(worst, 4e-6F);
 }
 
 TEST(TileNoiseLatticesTest, GroundcoverCellsWrapTheirColumns) {
