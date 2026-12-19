@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Red Deer: the first wild animal, a grazer of temperate forest and grassland. Four facings like the human; the
+     base definition is the creature, read by the creature loader. See /docs/technical/colony-orders.md (Animals and
+     hunting). -->
+<AssetDefinitions>
+  <AssetDef>
+    <defName>RedDeer</defName>
+    <label>Red Deer</label>
+    <assetType>simple</assetType>
+    <svgPath>side-right.svg</svgPath>
+    <motion>side.motion.xml</motion>
+    <worldHeight>1.25</worldHeight>
+    <!-- No mood and no needs: it grazes about (herbivore/grazing). A <herd> row places it wild: each 128 m square
+         whose middle is in the biome holds a herd of fewest to most deer with the chance given. -->
+    <creature mood="false">
+      <behavior id="herbivore/grazing"/>
+      <herd biome="TemperateDeciduousForest" chance="0.3" fewest="2" most="4"/>
+      <herd biome="TemperateGrassland" chance="0.2" fewest="3" most="6"/>
+      <herd biome="TemperateRainforest" chance="0.2" fewest="2" most="3"/>
+      <herd biome="BorealForest" chance="0.1" fewest="2" most="3"/>
+    </creature>
+  </AssetDef>
+
+  <AssetDef>
+    <defName>RedDeer_up</defName>
+    <label>Red Deer</label>
+    <assetType>simple</assetType>
+    <svgPath>back.svg</svgPath>
+    <motion>end.motion.xml</motion>
+    <worldHeight>1.25</worldHeight>
+  </AssetDef>
+
+  <AssetDef>
+    <defName>RedDeer_down</defName>
+    <label>Red Deer</label>
+    <assetType>simple</assetType>
+    <svgPath>front.svg</svgPath>
+    <motion>end.motion.xml</motion>
+    <worldHeight>1.25</worldHeight>
+  </AssetDef>
+
+  <AssetDef>
+    <defName>RedDeer_left</defName>
+    <label>Red Deer</label>
+    <assetType>simple</assetType>
+    <svgPath>side-left.svg</svgPath>
+    <motion>side.motion.xml</motion>
+    <worldHeight>1.25</worldHeight>
+  </AssetDef>
+
+  <AssetDef>
+    <defName>RedDeer_right</defName>
+    <label>Red Deer</label>
+    <assetType>simple</assetType>
+    <svgPath>side-right.svg</svgPath>
+    <motion>side.motion.xml</motion>
+    <worldHeight>1.25</worldHeight>
+  </AssetDef>
+</AssetDefinitions>

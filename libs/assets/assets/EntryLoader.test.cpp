@@ -1541,6 +1541,7 @@ TEST_F(CreatureLoaderTest, TheSpecsCowIncludesItsBehaviorsAndOverridesOneValue) 
   <behavior id="common/drinking_at_water"/>
   <behavior id="Cow/being_milked"/>
   <need id="hunger"><drains perGameMinute="0.05"/></need>
+  <herd biome="TemperateGrassland" chance="0.25" fewest="2" most="5"/>
 </creature>)");
 	const EntryLoad		 loaded = clean({"Cow"});
 	const EntryLibrary&	 library = loaded.library;
@@ -1560,6 +1561,11 @@ TEST_F(CreatureLoaderTest, TheSpecsCowIncludesItsBehaviorsAndOverridesOneValue) 
 	EXPECT_EQ(hunger.satisfiedBy.front().chain->handle, library.findChain("herbivore/graze"));
 	EXPECT_EQ(library.needIds[creature->needs[2].id.index], "milking");
 	EXPECT_FALSE(hunger.moodCost.has_value());
+	ASSERT_EQ(creature->herds.size(), 1U);
+	EXPECT_EQ(creature->herds[0].biome, world::Biome::TemperateGrassland);
+	EXPECT_FLOAT_EQ(creature->herds[0].chance, 0.25F);
+	EXPECT_EQ(creature->herds[0].fewest, 2U);
+	EXPECT_EQ(creature->herds[0].most, 5U);
 }
 
 TEST_F(CreatureLoaderTest, OwnBehaviorsJoinTheOrderAfterTheIncludesAndCreatureFilesAddRows) {
@@ -1610,6 +1616,10 @@ TEST_F(CreatureLoaderTest, EachCreatureMistakeIsOneError) {
 		{R"(<creature mood="false"><behavior id="herbivore/eatin"/></creature>)",
 		 "[creatures] Cow/Cow.xml: <creature> row 1 <behavior> id \"herbivore/eatin\" names no behavior"},
 		{R"(<creature/>)", "[creatures] Cow/Cow.xml: <creature> mood is missing"},
+		{R"(<creature mood="false"><herd biome="Meadow" chance="0.2" fewest="1" most="2"/></creature>)",
+		 "[creatures] Cow/Cow.xml: <creature> row 1 <herd> biome must be a biome's name (TemperateDeciduousForest), got \"Meadow\""},
+		{R"(<creature mood="false"><herd biome="TemperateGrassland" chance="0.2" fewest="4" most="2"/></creature>)",
+		 "[creatures] Cow/Cow.xml: <creature> row 1 <herd> has most 2 below fewest 4"},
 		{R"(<creature mood="false" script="cow.lua"/>)",
 		 "[creatures] Cow/Cow.xml: <creature> script must be left out; it is reserved for a Lua hook that runs nothing yet, got \"cow.lua\""},
 		{"<creature mood=\"false\">" + twoGrazers + "</creature>",

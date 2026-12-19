@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- herbivore/grazing. See /docs/technical/colony-orders.md (Animals and hunting). A grazer's idle day: a short walk, a
+     while with its head down, and again. -->
+<behavior id="grazing" label="Grazing">
+  <idle chain="graze_about" label="Grazing" card="Grazing"/>
+
+  <chain id="graze_about">
+    <go query="graze_spot"/>
+    <do action="graze"/>
+  </chain>
+
+  <!-- A point 2 to 7 m off, drawn up to six times until its disc fits on ground joined to it. -->
+  <query id="graze_spot" pick="weighted">
+    <from place="around" minRadius="2" radius="7" count="6"/>
+  </query>
+
+  <action id="graze" label="Graze" seconds="40" hands="any" interruptable="true"/>
+</behavior>

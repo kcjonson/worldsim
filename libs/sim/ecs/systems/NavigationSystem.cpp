@@ -9,6 +9,7 @@
 #include "../components/Movement.h"
 #include "../components/NavPath.h"
 #include "../components/Transform.h"
+#include "../components/WildAnimal.h"
 #include "TimeSystem.h"
 
 #include "nav/NavCoords.h"
@@ -973,6 +974,11 @@ namespace ecs {
 		}
 		for (auto [entity, location, agent] : world->view<Location, AgentRadius>()) {
 			(void)agent;
+			// A wild animal holds no ground: each newly loaded chunk places herds, so animals holding theirs would load the
+			// world chunk by chunk. It is meshed only where another mover's anchor holds the ground.
+			if (world->hasComponent<WildAnimal>(entity)) {
+				continue;
+			}
 			const float circumradius = static_cast<float>(gnav::limitCircumradius(radiusMm(meshingRange(entity)))) /
 									   static_cast<float>(geometry::kMillimetersPerMeter);
 			out.push_back({location.point,

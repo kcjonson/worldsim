@@ -79,6 +79,9 @@ using ResourceQueryCallback = std::function<std::optional<uint32_t>(const std::s
 /// Convert a loose ground thing (a bio pile) into panel content: its label.
 [[nodiscard]] PanelContent adaptGroundThing(const assets::AssetRegistry& registry, const GroundThingSelection& selection);
 
+/// Convert a wild animal into panel content: its creature's label, that it is wild, and what it is doing.
+[[nodiscard]] PanelContent adaptAnimal(const ecs::World& world, const assets::AssetRegistry& registry, const AnimalSelection& selection);
+
 /// Foundation panel action callbacks, each nullable.
 struct FoundationActions {
 	std::function<void()> onDemolish;		  ///< Demolish foundation, or Cancel on a blueprint

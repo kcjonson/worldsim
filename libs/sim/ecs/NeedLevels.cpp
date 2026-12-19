@@ -22,6 +22,7 @@ namespace ecs {
 		}
 		auto loadedList = std::make_shared<NeedList>();
 		loadedList->creature = creature->name;
+		loadedList->mood = creature->mood;
 		for (const assets::CreatureNeed& need : creature->needs) {
 			loadedList->needs.push_back(NeedLevel{
 				.name = library.needIds[need.id.index],

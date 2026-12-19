@@ -9,6 +9,8 @@
 #include "assets/AssetDefinition.h"
 #include "assets/ToastLevel.h"
 
+#include <world/Biome.h>
+
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -609,6 +611,18 @@ namespace assets {
 		EntryHandle<BehaviorEntry> behavior;
 	};
 
+	/// The most animals one herd holds.
+	inline constexpr uint32_t kMostInHerd = 12;
+
+	/// A `<herd>` row: where the creature lives wild. Each herd square of the world (ecs::kHerdSquareMeters on a side)
+	/// whose middle lies in `biome` holds a herd with this chance, of `fewest` to `most` animals.
+	struct HerdRow {
+		world::Biome biome = world::Biome::TemperateGrassland;
+		float		 chance = 0.0F;
+		uint32_t	 fewest = 1;
+		uint32_t	 most = 1;
+	};
+
 	struct CreatureEntry {
 		/// The creature's definition name, its folder's name.
 		std::string name;
@@ -618,6 +632,8 @@ namespace assets {
 		/// The behaviors it includes, in the creature's order.
 		std::vector<EntryHandle<BehaviorEntry>> behaviors;
 		std::vector<CreatureNeed>				needs;
+		/// Where it lives wild, in the order written; none for a creature the world never places.
+		std::vector<HerdRow> herds;
 	};
 
 	// --- The library ---------------------------------------------------------------------------------------

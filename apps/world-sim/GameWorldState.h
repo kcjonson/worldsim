@@ -13,6 +13,7 @@
 #include <ecs/ChainEntries.h>
 #include <ecs/ColonistRules.h>
 #include <ecs/NeedLevels.h>
+#include <ecs/WildAnimals.h>
 #include <ecs/components/Colony.h>
 #include <world/camera/WorldCamera.h>
 #include <world/chunk/ChunkCoordinate.h>
@@ -87,6 +88,9 @@ namespace world_sim {
 
 		/// The human's need levels, drains, and mood costs, resolved from `entries`.
 		ecs::NeedLevels needLevels;
+
+		/// The wild creatures, which herd placement and the dev spawn verb spawn.
+		ecs::WildAnimals wildAnimals;
 
 		/// Store pending state (call from GameLoadingScene when done)
 		static void SetPending(std::unique_ptr<GameWorldState> state);
