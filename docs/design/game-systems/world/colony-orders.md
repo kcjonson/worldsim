@@ -96,17 +96,29 @@ Hunting is new, so this spec brings its basic form:
 - Who does a particular mark: marks name no colonist. A direct order to one colonist is the player order.
 - Hunting danger, fleeing, weapons, and butchering.
 
-## Area clearing shows the same badges
+## Clearing a region places marks
 
-A region being cleared ([Area clearing](./area-clearing.md): a foundation's footprint, a field, a dumping zone, a path) shows the badge on every thing its clear is still waiting on: the axe on each tree, the pick on each rock, the hand on each plant to be harvested before it's pulled. It's the same work on the same rows, so it looks the same, and the player sees at a glance what the build is held up by.
+Area clearing ([Area clearing](./area-clearing.md)) does its felling, mining, and harvesting through marks. When the player draws a foundation (or a field, dumping zone, or path), the region marks every thing that has to go: Chop on each tree, Mine on each rock, and Harvest on each wild plant. Colonists do these as ordinary marked jobs, with the same rows, the same ranking, and the same badges. Clearing has no separate kind of work.
 
-These badges aren't marks. They belong to the region:
+A region's marks differ from the player's in three ways:
 
-- Hovering one says what it's for: `Clearing for Foundation 2`.
-- The order tools and Cancel don't touch them; the player changes the clear by changing or removing the region.
-- An asset that draws its own mark draws it here too, under the same zoom rule.
-- A thing that is both marked and inside a clear shows one badge; the work is done once, and both are satisfied.
-- Groundcover that a clear bares (grass) gets no badge.
+- **The region owns them.** The order tools, Ctrl-unmark, and Cancel skip them. Unmarking one tree would leave the build waiting forever. The player changes them by reshaping or removing the region. A region taken away drops its marks, and a cut drops the marks on ground it takes out.
+- **A plant goes as well.** A region's Harvest mark picks whatever is ripe, then pulls the plant. A player's Harvest mark leaves it to regrow.
+- **The hover names the region**: `Clearing for Foundation 2`.
+
+A thing the player already marked keeps one badge. The work is done once, and it settles both marks. An asset that draws its own mark draws it here too, under the same zoom rule. Groundcover gets no mark; the region bares it when its work starts.
+
+### A foundation is a keep-clear area until building starts
+
+From the moment it's drawn until its building starts, a foundation blueprint keeps its footprint clear. That covers what's there when it's drawn and anything that turns up while it waits:
+
+- **Something new arrives** (a plant spawns or spreads in, a rock is set there): the region marks it as soon as it's there. It doesn't wait for the last delivery to notice.
+- **The build is held up**: material hauling and building wait while any of the region's marks are outstanding.
+- **Loose items** set down on the footprint are moved off when building starts, as they are today. Hauling them off sooner belongs to the Haul order's spec.
+
+When building starts, anything still on the footprint is bared, its marks go, and keep-clear ends. From then on the floor is the barrier: nothing grows on a built or half-built floor ([Wild plant spread](./wild-plant-spread.md)), so nothing can come back.
+
+Fields, dumping zones, and paths keep their own keep-clear rules from [Area clearing](./area-clearing.md#keep-clear-areas). Where those rules clear a thing, they do it with a mark the same way.
 
 ## Related documents
 

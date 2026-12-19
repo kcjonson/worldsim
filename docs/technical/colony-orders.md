@@ -58,6 +58,21 @@ Ranking:
 - Claims: `use` on the target, as `cut_and_carry_in` does. A hunted animal's claim also stops its wander (below).
 - Waiting states (no capable colonist, not ripe, unreachable) are reported the way blocked goals already are, and the marker reads them.
 
+## Region marks: clearing through marks
+
+Today a foundation's clear runs on its own path. `ConstructionSystem::isFootprintClear` scans the footprint, `emitClearGoals` keeps one `GoalType::Clear` child whose blockers are served by `clear_site` (clearing.xml, the `clear` action), and `bareSites` removes what's left as building starts. The footprint is scanned every update while the foundation is `Clearing`, and once more as its materials complete (`ConstructionSystem.cpp:177`). Nothing is scanned while it waits in `AwaitingMaterials` or once it's `UnderConstruction`. No plant spread exists yet, and `startRegrowth` only refills a harvested plant's yield, so nothing grows back today. Removed placed entities stay removed across chunk reloads (`removedEntities` is kept on unload).
+
+The rewrite:
+
+- **Owner on a mark.** Each `MarkRegistry` entry carries an owner: the player, or a region (a blueprint entity, later a field, zone, or path). A thing can hold one player mark and any number of region marks, and it draws one badge. One completed job completes every mark on it.
+- **Remove on a mark.** A region's Harvest mark on a non-destructive plant harvests what's ripe, then removes the plant: the work `clear` does today. The `clear` action's removal moves onto the marked harvest chain as a step that only a region mark asks for.
+- **Keep-clear scan.** While a foundation is `Clearing` or `AwaitingMaterials`, `ConstructionSystem` keeps its region marks matched to what `isFootprintClear` finds. It adds marks for what has arrived, reachers over the edge included, and drops marks for what has gone. The scan is the same chunk `queryBox` the `Clearing` phase already runs every update, so extending it to `AwaitingMaterials` costs one query per waiting site per update. If that shows in a profile, it can run on arrival events (placement, spawn, set-down inside a blueprint's box) instead. An arrival during `AwaitingMaterials` holds the material goals as `Blocked` until its marks are done, rather than sending the site back to `Clearing`.
+- **The footprint is clear** when the region has no outstanding marks and no chunk under it is unplaced. This replaces the Clear goal's blockers list.
+- **Building starts.** `bareSites` stays as it is, and also drops the region's marks. Keep-clear ends with the `UnderConstruction` phase.
+- **Cuts and removal.** A footprint edited by Modify rescans and drops marks outside the new outline. A blueprint removed (`resetBlueprintGoals`) drops all its marks.
+- **Deleted in the same change:** `clear_site` (clearing.xml), `GoalType::Clear`, `emitClearGoals`, the `blocker` query source, and the `clear` action once its removal step has moved. `ConstructionClearing.test.cpp` is rewritten against marks, keeping every test's intent: the reacher over an edge, the unknown blocker, the tool a tree names, the nearest-trip order, a clearer letting go of a cancelled site, and the bare at build start.
+- **A built floor blocks spread.** When wild plant spread is built, it refuses to place a plant on a foundation past `Clearing`/`AwaitingMaterials` (half-built or built). This is a requirement on the spread work, recorded here and in wild-plant-spread.md.
+
 ## Cancel
 
 Removing a mark ends its goal; a colonist whose task's root goal ends drops it through the existing goal-retired path (task-claims.md). Harvest has no saved progress, so a part-done chop is lost.
@@ -71,8 +86,6 @@ Removing a mark ends its goal; a colonist whose task's root goal ends drops it t
 ## Drawing marks
 
 **Generic badge**: `world/orders/MarkMarkers`, the `BlockedMarkers` pattern: screen-constant Primitives badges drawn after the entities, positioned above the thing's top (the silhouette's highest point), following an animal's interpolated position. Icon and colour come from the kind. Dimmed for a waiting mark. Hover text comes from the goal's blocked reason.
-
-**Clearing badges**: `MarkMarkers` also draws a badge for every outstanding blocker of a `clear` goal (the `blocker` query's source set in clearing.xml), with the kind taken from the blocker's harvestable `order`. Their hover names the goal's owner (`Clearing for Foundation 2`). A thing that is both marked and a blocker draws one badge. When the clear's harvest takes a blocker, it completes any mark on it, the same way a goal cut does. Groundcover blockers get no badge. The asset-drawn mark swap applies to blockers too, so the template-key change has to key off "has a badge" rather than off the registry alone.
 
 **Asset's own mark**:
 
@@ -91,6 +104,6 @@ Removing a mark ends its goal; a colonist whose task's root goal ends drops it t
 
 ## Testing
 
-- Unit: mark registry lifecycle (mark, replace, removal drops it), ranking (a marked tree beats an unmarked one for a wood goal at any distance; mark bonus versus a build at equal and unequal distance), forbid removes marked work for that colonist, cancel ends the task, hunt kills and spawns a carcass.
+- Unit: mark registry lifecycle (mark, replace, removal drops it, player and region marks on one thing done by one job), keep-clear (a plant spawned on a site waiting for materials is marked and holds the materials; marks drop at build start and on a cut), ranking (a marked tree beats an unmarked one for a wood goal at any distance; mark bonus versus a build at equal and unequal distance), forbid removes marked work for that colonist, cancel ends the task, hunt kills and spawns a carcass.
 - Scenario `docs/testing/scenarios/36-colony-orders.md`: draw a foundation over trees and see their badges clear as they fall; chop a single tree from the panel; drag-chop a grove and see badges; Ctrl-drag unmarks half; Cancel tool clears a mark; a storage container calling for wood takes marked trees first; the asset-drawn sign shows up close and the badge far out; mine a rock; harvest a bush; hunt an animal and see the carcass hauled.
 - Perf: the bulk-mark rebake, as above. Everything else is a few badges a frame.
