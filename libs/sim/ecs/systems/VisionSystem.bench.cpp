@@ -25,6 +25,7 @@
 
 #include "../World.h"
 #include "../components/Knowledge.h"
+#include "../components/Location.h"
 #include "../components/Memory.h"
 #include "../components/Movement.h"
 #include "../components/Transform.h"
@@ -49,7 +50,6 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
-#include <ecs/components/Location.h>
 
 namespace {
 

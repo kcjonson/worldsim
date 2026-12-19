@@ -16,6 +16,7 @@
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
+#include <ecs/components/Location.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
@@ -41,7 +42,6 @@
 #include <string>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
-#include <ecs/components/Location.h>
 
 namespace {
 

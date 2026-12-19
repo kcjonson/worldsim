@@ -1,8 +1,10 @@
 #include "ColliderEntityIndex.h"
 
+#include "EntityPosition.h"
 #include "World.h"
 #include "components/AgentRadius.h"
 #include "components/Appearance.h"
+#include "components/Location.h"
 #include "components/Packaged.h"
 #include "components/Transform.h"
 
@@ -13,7 +15,6 @@
 
 #include <algorithm>
 #include <utility>
-#include <ecs/components/Location.h>
 
 namespace ecs {
 

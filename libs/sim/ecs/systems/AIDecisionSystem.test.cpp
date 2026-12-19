@@ -308,7 +308,7 @@ namespace ecs::test {
 		/// `destination`, offered as the decision offers it. This fixture is a friend of AIDecisionSystem (derived fixtures
 		/// are not), so the seam lives here.
 		void callHandleChainInterruptionForWork(
-			EntityID entity, Task& task, Inventory& inventory, const Location& position, std::string_view work, const ChainTarget& destination
+			EntityID entity, Task& task, Inventory& inventory, const Location& location, std::string_view work, const ChainTarget& destination
 		) {
 			auto&							   ai = world->getSystem<AIDecisionSystem>();
 			const assets::EntryLibrary&		   entries = ecs::testing::shippedEntries();
@@ -319,7 +319,7 @@ namespace ecs::test {
 			);
 			EvaluatedOption selected;
 			selected.chainOffer = 0;
-			ai.handleChainInterruption(entity, task, inventory, ecs::playFramePoint(ecs::playFrameMeters(position.point)), selected);
+			ai.handleChainInterruption(entity, task, inventory, location.point, selected);
 		}
 
 		/// Read the AI system's colony-origin fallback target. The fixture is a friend of

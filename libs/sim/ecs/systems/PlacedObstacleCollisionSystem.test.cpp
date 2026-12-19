@@ -8,6 +8,7 @@
 #include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
 #include "../components/Colonist.h"
+#include "../components/Location.h"
 #include "../components/Transform.h"
 
 #include <ecs/EntityPosition.h>
@@ -48,7 +49,6 @@
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
 #include <ecs/TestPlanetClock.test.h>
-#include <ecs/components/Location.h>
 
 using namespace ecs;
 using assets::AssetDefinition;
@@ -416,10 +416,10 @@ TEST_F(PlacedObstacleCollisionSystemTest, UnwiredUpdateIsNoOp) {
 	// Deliberately wire neither placement nor detail.
 	sys.update(0.0F);
 
-	auto* pos = world.getComponent<Location>(agent);
-	ASSERT_NE(pos, nullptr);
-	EXPECT_FLOAT_EQ(ecs::playFrameMeters(pos->point).x, start.x);
-	EXPECT_FLOAT_EQ(ecs::playFrameMeters(pos->point).y, start.y);
+	auto* location = world.getComponent<Location>(agent);
+	ASSERT_NE(location, nullptr);
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(location->point).x, start.x);
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(location->point).y, start.y);
 }
 
 // A rect collider: an agent whose CENTER is inside the rect padded by 0.05 m is pushed out
@@ -638,10 +638,10 @@ TEST_F(PlacedObstacleCollisionSystemTest, AgentInQueryBoxButOutsideObbNotMoved) 
 	World	 world;
 	EntityID agent = spawnAgent(world, start);
 	wire(world, executor).update(0.0F);
-	auto* pos = world.getComponent<Location>(agent);
-	ASSERT_NE(pos, nullptr);
-	EXPECT_FLOAT_EQ(ecs::playFrameMeters(pos->point).x, start.x);
-	EXPECT_FLOAT_EQ(ecs::playFrameMeters(pos->point).y, start.y);
+	auto* location = world.getComponent<Location>(agent);
+	ASSERT_NE(location, nullptr);
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(location->point).x, start.x);
+	EXPECT_FLOAT_EQ(ecs::playFrameMeters(location->point).y, start.y);
 }
 
 namespace {

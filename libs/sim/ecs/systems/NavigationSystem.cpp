@@ -968,8 +968,8 @@ namespace ecs {
 		if (world == nullptr) {
 			return;
 		}
-		for (auto [entity, positionLocation, agent] : world->view<Location, AgentRadius>()) {
-			const glm::vec2 position = ecs::playFrameMeters(positionLocation.point);
+		for (auto [entity, location, agent] : world->view<Location, AgentRadius>()) {
+			const glm::vec2 position = ecs::playFrameMeters(location.point);
 			(void)agent;
 			const float circumradius = static_cast<float>(gnav::limitCircumradius(radiusMm(meshingRange(entity)))) /
 									   static_cast<float>(geometry::kMillimetersPerMeter);
@@ -2131,10 +2131,9 @@ namespace ecs {
 			return !gnav::truthTraversable(t) && !isDetailTag(t.faceBlocker);
 		};
 
-		for (auto [entity, locationLocation, agent] : world->view<Location, AgentRadius>()) {
-			const glm::vec2 location = ecs::playFrameMeters(locationLocation.point);
-			const glm::vec2	   standing = location;
-			const std::int32_t tri = detailMesh.locate(nav::sheetMillimeters(ecs::playFramePoint(standing)));
+		for (auto [entity, location, agent] : world->view<Location, AgentRadius>()) {
+			const glm::vec2	   standing = ecs::playFrameMeters(location.point);
+			const std::int32_t tri = detailMesh.locate(nav::sheetMillimeters(location.point));
 			if (tri < 0 || !isDetailTag(detailMesh.triangles()[static_cast<std::size_t>(tri)].faceBlocker)) {
 				continue;
 			}
@@ -2155,7 +2154,7 @@ namespace ecs {
 				// heading: the leg of a stale route it steers along, else its velocity.
 				glm::vec2 heading{0.0F, 0.0F};
 				if (path != nullptr && !path->done()) {
-					const world::WorldPoint here = locationLocation.point;
+					const world::WorldPoint here = location.point;
 					heading = world::offset(path->current > 0 ? path->waypoints[path->current - 1] : here, path->waypoints[path->current]);
 				} else if (const Velocity* velocity = world->getComponent<Velocity>(entity); velocity != nullptr) {
 					heading = velocity->value;
@@ -2194,7 +2193,7 @@ namespace ecs {
 			bool	  stopped = false;
 			glm::vec2 from	  = standing;
 			// Walked in the play frame the snap tests read, each waypoint placed by its offset from him.
-			const world::WorldPoint here = locationLocation.point;
+			const world::WorldPoint here = location.point;
 			for (std::size_t next = path->current; next < path->waypoints.size() && !moved && !stopped; ++next) {
 				const glm::vec2 to	   = standing + world::offset(here, path->waypoints[next]);
 				const float		length = std::sqrt(dist2(from, to));

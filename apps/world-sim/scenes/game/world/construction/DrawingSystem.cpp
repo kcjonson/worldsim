@@ -11,6 +11,7 @@
 #include <construction/RectangleSnap.h>
 #include <construction/StructureFrame.h>
 #include <construction/WallJoin.h>
+#include <ecs/components/Location.h>
 #include <ecs/components/Structure.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/StructureHealth.h>
@@ -40,7 +41,6 @@
 #include <span>
 #include <tuple>
 #include <unordered_set>
-#include <ecs/components/Location.h>
 
 namespace world_sim {
 

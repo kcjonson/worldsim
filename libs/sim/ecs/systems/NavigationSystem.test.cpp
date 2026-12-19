@@ -21,6 +21,7 @@
 #include "../components/Colonist.h"
 #include "../components/DecisionTrace.h"
 #include "../components/Inventory.h"
+#include "../components/Location.h"
 #include "../components/Memory.h"
 #include "../components/Movement.h"
 #include "../components/NavPath.h"
@@ -84,7 +85,6 @@
 #include <test-support/RepoRoot.h>
 #include <vision/SightPoints.h>
 #include <ecs/TestPlanetClock.test.h>
-#include <ecs/components/Location.h>
 
 using namespace ecs;
 using construction::ConstructionWorld;
@@ -3671,10 +3671,10 @@ TEST_F(NavigationSystemTest, OffMeshColonistSnappedOntoMesh) {
 	EntityID colonist = spawnRecoverableColonist(world, pond);
 	ai.update(0.016F);
 
-	const auto* pos = world.getComponent<Location>(colonist);
-	ASSERT_NE(pos, nullptr);
-	EXPECT_NE(ecs::playFrameMeters(pos->point), pond) << "recovery must move the stranded colonist";
-	EXPECT_TRUE(nav.isOnMesh(ecs::playFrameMeters(pos->point))) << "the colonist must land on ground it may stand on";
+	const auto* location = world.getComponent<Location>(colonist);
+	ASSERT_NE(location, nullptr);
+	EXPECT_NE(ecs::playFrameMeters(location->point), pond) << "recovery must move the stranded colonist";
+	EXPECT_TRUE(nav.isOnMesh(ecs::playFrameMeters(location->point))) << "the colonist must land on ground it may stand on";
 }
 
 // A colonist standing in an obstacle stands on the obstacle's face of the mesh, which the forward snap moves
@@ -3922,9 +3922,9 @@ TEST_F(NavigationSystemTest, UnmeshedColonistNotRelocated) {
 	EntityID colonist = spawnRecoverableColonist(world, kUnmeshed);
 	ai.update(0.016F);
 
-	const auto* pos = world.getComponent<Location>(colonist);
-	ASSERT_NE(pos, nullptr);
-	EXPECT_EQ(ecs::playFrameMeters(pos->point), kUnmeshed) << "a colonist off meshed ground must NOT be relocated";
+	const auto* location = world.getComponent<Location>(colonist);
+	ASSERT_NE(location, nullptr);
+	EXPECT_EQ(ecs::playFrameMeters(location->point), kUnmeshed) << "a colonist off meshed ground must NOT be relocated";
 }
 
 // --- nearestPathablePoint: where the dev spawn puts a thing asked for at a point ------

@@ -6,6 +6,7 @@
 #include "../ActionSystem.h"
 
 #include "../../ColonyMembership.h"
+#include "../../EntityPosition.h"
 #include "../../FoodServices.h"
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
@@ -52,7 +53,6 @@
 #include <limits>
 #include <optional>
 #include <variant>
-#include <ecs/EntityPosition.h>
 
 namespace ecs {
 

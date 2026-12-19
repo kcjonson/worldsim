@@ -2,12 +2,12 @@
 
 #include "../World.h"
 #include "../components/AgentRadius.h"
+#include "../components/Location.h"
 #include "../components/Transform.h"
 
 #include <ecs/EntityPosition.h>
 #include <cmath>
 #include <gtest/gtest.h>
-#include <ecs/components/Location.h>
 
 using namespace ecs;
 

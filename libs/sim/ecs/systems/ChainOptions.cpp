@@ -14,6 +14,7 @@
 #include "../ActionEntries.h"
 #include "../ChainEntries.h"
 #include "../ColonyMembership.h"
+#include "../EntityPosition.h"
 #include "../FoodServices.h"
 #include "../InventoryMass.h"
 #include "../WorkServices.h"
@@ -56,7 +57,6 @@
 #include <cassert>
 #include <cstdlib>
 #include <limits>
-#include <ecs/EntityPosition.h>
 
 namespace ecs {
 

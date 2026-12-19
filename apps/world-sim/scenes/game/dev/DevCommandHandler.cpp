@@ -603,10 +603,10 @@ namespace world_sim {
 	ecs::EntityID DevCommandHandler::nearestColonist(cedar::Vec2 at) {
 		ecs::EntityID best = ecs::kInvalidEntity;
 		float		  bestDistSq = 0.0F;
-		for (auto [entity, member, posLocation] : m_ctx.world->view<ecs::ColonyMember, ecs::Location>()) {
-			const glm::vec2 pos = ecs::playFrameMeters(posLocation.point);
-			const float dx = pos.x - at.x;
-			const float dy = pos.y - at.y;
+		for (auto [entity, member, location] : m_ctx.world->view<ecs::ColonyMember, ecs::Location>()) {
+			const glm::vec2 standing = ecs::playFrameMeters(location.point);
+			const float dx = standing.x - at.x;
+			const float dy = standing.y - at.y;
 			const float distSq = dx * dx + dy * dy;
 			if (best == ecs::kInvalidEntity || distSq < bestDistSq) {
 				best = entity;
@@ -629,10 +629,10 @@ namespace world_sim {
 	ecs::EntityID DevCommandHandler::nearestStorageEntity(cedar::Vec2 at) {
 		ecs::EntityID best = ecs::kInvalidEntity;
 		float		  bestDistSq = 0.0F;
-		for (auto [entity, storage, posLocation] : m_ctx.world->view<ecs::StorageConfiguration, ecs::Location>()) {
-			const glm::vec2 pos = ecs::playFrameMeters(posLocation.point);
-			const float dx = pos.x - at.x;
-			const float dy = pos.y - at.y;
+		for (auto [entity, storage, location] : m_ctx.world->view<ecs::StorageConfiguration, ecs::Location>()) {
+			const glm::vec2 meters = ecs::playFrameMeters(location.point);
+			const float dx = meters.x - at.x;
+			const float dy = meters.y - at.y;
 			const float distSq = dx * dx + dy * dy;
 			if (best == ecs::kInvalidEntity || distSq < bestDistSq) {
 				best = entity;
@@ -963,8 +963,8 @@ namespace world_sim {
 		}
 		out << ",\"items\":[";
 		bool first = true;
-		for (auto [entity, positionLocation, rotation, appearance] : m_ctx.world->view<ecs::Location, ecs::Rotation, ecs::Appearance>()) {
-			const glm::vec2 position = ecs::playFrameMeters(positionLocation.point);
+		for (auto [entity, location, rotation, appearance] : m_ctx.world->view<ecs::Location, ecs::Rotation, ecs::Appearance>()) {
+			const glm::vec2 position = ecs::playFrameMeters(location.point);
 			if (!PlacementSystem::isPartsDef(appearance.defName)) {
 				continue;
 			}
@@ -1685,8 +1685,8 @@ namespace world_sim {
 		const cedar::Vec2 at = playFrameVec(*point.point);
 		ecs::EntityID		   station = ecs::kInvalidEntity;
 		float				   stationDistanceSquared = 0.0F;
-		for (auto [entity, workQueue, positionLocation, appearance] : m_ctx.world->view<ecs::WorkQueue, ecs::Location, ecs::Appearance>()) {
-			const glm::vec2 position = ecs::playFrameMeters(positionLocation.point);
+		for (auto [entity, workQueue, location, appearance] : m_ctx.world->view<ecs::WorkQueue, ecs::Location, ecs::Appearance>()) {
+			const glm::vec2 position = ecs::playFrameMeters(location.point);
 			if (appearance.defName != recipe->stationDefName || !ecs::isWorkingStation(*m_ctx.world, entity)) {
 				continue;
 			}
@@ -2049,14 +2049,14 @@ namespace world_sim {
 		}
 		out << "\"colonists\":[";
 		bool first = true;
-		for (auto [entity, colonist, posLocation, needs, mood] : m_ctx.world->view<ecs::Colonist, ecs::Location, ecs::NeedsComponent, ecs::Mood>()) {
-			const glm::vec2 pos = ecs::playFrameMeters(posLocation.point);
+		for (auto [entity, colonist, location, needs, mood] : m_ctx.world->view<ecs::Colonist, ecs::Location, ecs::NeedsComponent, ecs::Mood>()) {
+			const glm::vec2 standing = ecs::playFrameMeters(location.point);
 			out << (first ? "" : ",");
 			first = false;
 			out << "{\"id\":" << static_cast<unsigned long long>(entity) << ",\"name\":\"" << jsonEscape(colonist.name) << "\""
-				<< ",\"member\":" << (ecs::isColonyMember(*m_ctx.world, entity) ? "true" : "false") << ",\"x\":" << pos.x << ",\"y\":" << pos.y << pointField(entity);
+				<< ",\"member\":" << (ecs::isColonyMember(*m_ctx.world, entity) ? "true" : "false") << ",\"x\":" << standing.x << ",\"y\":" << standing.y << pointField(entity);
 			// The sun where he stands, which his hour and is_night conditions read.
-			const world::WorldPosition stand{pos.x, pos.y};
+			const world::WorldPosition stand{standing.x, standing.y};
 			out << ",\"localHour\":" << time.localHoursAt(stand) << ",\"isNight\":"
 				<< (ecs::isNight(ecs::dayPhaseOf(time.sunAt(stand), ecs::kCivilTwilightElevationRadians)) ? "true" : "false") << ",\"traits\":[";
 			if (const auto* traits = m_ctx.world->getComponent<ecs::Traits>(entity)) {
@@ -2111,7 +2111,7 @@ namespace world_sim {
 				}
 				out << "}";
 			}
-			serializeMovement(out, entity, pos);
+			serializeMovement(out, entity, standing);
 			if (const auto* inv = m_ctx.world->getComponent<ecs::Inventory>(entity)) {
 				// Aggregate hands + backpack so each defName appears once (no duplicate keys).
 				std::unordered_map<std::string, uint32_t> totals;
@@ -2272,14 +2272,14 @@ namespace world_sim {
 	void DevCommandHandler::serializeStations(std::ostringstream& out) {
 		out << "{\"stations\":[";
 		bool first = true;
-		for (auto [entity, workQueue, posLocation] : m_ctx.world->view<ecs::WorkQueue, ecs::Location>()) {
-			const glm::vec2 pos = ecs::playFrameMeters(posLocation.point);
+		for (auto [entity, workQueue, location] : m_ctx.world->view<ecs::WorkQueue, ecs::Location>()) {
+			const glm::vec2 meters = ecs::playFrameMeters(location.point);
 			if (!ecs::isWorkingStation(*m_ctx.world, entity)) {
 				continue;
 			}
 			out << (first ? "" : ",");
 			first = false;
-			out << "{\"id\":" << static_cast<unsigned long long>(entity) << ",\"x\":" << pos.x << ",\"y\":" << pos.y << pointField(entity)
+			out << "{\"id\":" << static_cast<unsigned long long>(entity) << ",\"x\":" << meters.x << ",\"y\":" << meters.y << pointField(entity)
 				<< ",\"turnDegrees\":" << turnDegreesOf(*m_ctx.world, entity) << useFields(*m_ctx.world, entity);
 
 			out << ",\"jobs\":[";
@@ -2309,8 +2309,8 @@ namespace world_sim {
 	void DevCommandHandler::serializeStorage(std::ostringstream& out) {
 		out << "{\"storages\":[";
 		bool first = true;
-		for (auto [entity, storageConfig, posLocation, inventory] : m_ctx.world->view<ecs::StorageConfiguration, ecs::Location, ecs::Inventory>()) {
-			const glm::vec2 pos = ecs::playFrameMeters(posLocation.point);
+		for (auto [entity, storageConfig, location, inventory] : m_ctx.world->view<ecs::StorageConfiguration, ecs::Location, ecs::Inventory>()) {
+			const glm::vec2 meters = ecs::playFrameMeters(location.point);
 			out << (first ? "" : ",");
 			first = false;
 
@@ -2322,7 +2322,7 @@ namespace world_sim {
 			}
 
 			out << "{\"id\":" << static_cast<unsigned long long>(entity) << ",\"defName\":\"" << jsonEscape(defName) << "\",\"x\":"
-				<< pos.x << ",\"y\":" << pos.y << pointField(entity) << ",\"turnDegrees\":" << turnDegreesOf(*m_ctx.world, entity) << useFields(*m_ctx.world, entity);
+				<< meters.x << ",\"y\":" << meters.y << pointField(entity) << ",\"turnDegrees\":" << turnDegreesOf(*m_ctx.world, entity) << useFields(*m_ctx.world, entity);
 
 			// Inventory contents (backpack only; storage containers don't use hand slots)
 			out << ",\"inventory\":{";

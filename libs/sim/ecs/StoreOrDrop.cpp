@@ -1,8 +1,10 @@
 #include "StoreOrDrop.h"
 
+#include "EntityPosition.h"
 #include "StorageChanges.h"
 #include "World.h"
 #include "components/Inventory.h"
+#include "components/Location.h"
 #include "components/Packaged.h"
 #include "components/StorageConfiguration.h"
 #include "components/Transform.h"
@@ -18,8 +20,6 @@
 #include <algorithm>
 #include <cmath>
 #include <vector>
-#include <ecs/components/Location.h>
-#include <ecs/EntityPosition.h>
 
 namespace ecs {
 
@@ -65,19 +65,19 @@ namespace ecs {
 			}
 
 			std::vector<Candidate> inReach;
-			for (auto [entity, config, inventory, posLocation] : world.view<StorageConfiguration, Inventory, Location>()) {
-				const glm::vec2 pos = ecs::playFrameMeters(posLocation.point);
+			for (auto [entity, config, inventory, location] : world.view<StorageConfiguration, Inventory, Location>()) {
+				const glm::vec2 meters = ecs::playFrameMeters(location.point);
 				// A packaged storage container isn't set down yet and a station's store only takes its recipe's bill.
 				if (world.hasComponent<Packaged>(entity) || world.hasComponent<WorkQueue>(entity)) {
 					continue;
 				}
-				const float dx = pos.x - position.x;
-				const float dy = pos.y - position.y;
+				const float dx = meters.x - position.x;
+				const float dy = meters.y - position.y;
 				const float distSq = dx * dx + dy * dy;
 				if (distSq > kStoreWithinReachMeters * kStoreWithinReachMeters) {
 					continue;
 				}
-				if (!walls.empty() && !geometry::hasLineOfSight(fromMm, nav::sheetMillimeters(ecs::playFramePoint(pos)), reachMm, walls)) {
+				if (!walls.empty() && !geometry::hasLineOfSight(fromMm, nav::sheetMillimeters(ecs::playFramePoint(meters)), reachMm, walls)) {
 					continue;
 				}
 				const uint32_t room = storageRoomFor(config, inventory, defName, def->category);

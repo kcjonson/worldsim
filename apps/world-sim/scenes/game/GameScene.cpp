@@ -2155,18 +2155,18 @@ namespace {
 
 			// Every pile and crate, not a radius around the drop: the spiral has no fixed reach, so
 			// any cutoff could leave out something a crowded drop ends up next to.
-			for (auto [entity, posLocation, appearance, stack] : ecsWorld->view<ecs::Location, ecs::Appearance, ecs::ResourceStack>()) {
-				const glm::vec2 pos = ecs::playFrameMeters(posLocation.point);
-				const bool topUpTarget = !dropDef.empty() && appearance.defName == dropDef && !survey.onSite(pos);
-				survey.occupants.push_back({pos, pileRadius(appearance.defName, appearance.scale), stack.quantity, topUpTarget});
+			for (auto [entity, location, appearance, stack] : ecsWorld->view<ecs::Location, ecs::Appearance, ecs::ResourceStack>()) {
+				const glm::vec2 meters = ecs::playFrameMeters(location.point);
+				const bool topUpTarget = !dropDef.empty() && appearance.defName == dropDef && !survey.onSite(meters);
+				survey.occupants.push_back({meters, pileRadius(appearance.defName, appearance.scale), stack.quantity, topUpTarget});
 				survey.stacks.push_back(&stack);
 			}
-			for (auto [entity, posLocation, packaged] : ecsWorld->view<ecs::Location, ecs::Packaged>()) {
-				const glm::vec2 pos = ecs::playFrameMeters(posLocation.point);
+			for (auto [entity, location, packaged] : ecsWorld->view<ecs::Location, ecs::Packaged>()) {
+				const glm::vec2 meters = ecs::playFrameMeters(location.point);
 				if (packaged.beingCarried) {
 					continue;
 				}
-				survey.occupants.push_back({worldview::packagedFootprintCenter(pos), worldview::kPackagedFootprintRadius, 0, false});
+				survey.occupants.push_back({worldview::packagedFootprintCenter(meters), worldview::kPackagedFootprintRadius, 0, false});
 			}
 			if (!dropDef.empty()) {
 				survey.dropRadius = pileRadius(dropDef, 1.0F);

@@ -2,9 +2,9 @@
 
 #include "../GoalTaskRegistry.h"
 #include "../World.h"
+#include "../components/Location.h"
 #include "../components/Packaged.h"
 #include "../components/Transform.h"
-#include <ecs/components/Location.h>
 
 namespace ecs {
 

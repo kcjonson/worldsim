@@ -4,6 +4,7 @@
 
 #include "WorldSource.h"
 
+#include "EntityPosition.h"
 #include "LoosePileIndex.h"
 #include "World.h"
 #include "components/ResourceStack.h"
@@ -19,7 +20,6 @@
 #include <algorithm>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
-#include <ecs/EntityPosition.h>
 
 namespace ecs::test {
 

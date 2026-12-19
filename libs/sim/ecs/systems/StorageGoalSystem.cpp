@@ -3,9 +3,11 @@
 #include "GoalSystemHelpers.h"
 #include "PlacedItemSystem.h"
 
+#include "../EntityPosition.h"
 #include "../GoalTaskRegistry.h"
 #include "../World.h"
 #include "../components/Inventory.h"
+#include "../components/Location.h"
 #include "../components/Packaged.h"
 #include "../components/StorageConfiguration.h"
 #include "../components/Transform.h"
@@ -14,8 +16,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <ecs/components/Location.h>
-#include <ecs/EntityPosition.h>
 
 namespace ecs {
 

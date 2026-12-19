@@ -1,6 +1,7 @@
 #include "QueryEvaluator.h"
 
 #include <ecs/ColonyMembership.h>
+#include <ecs/EntityPosition.h>
 #include <ecs/FoodServices.h>
 #include <ecs/InventoryMass.h>
 #include <ecs/GoalTaskRegistry.h>
@@ -44,7 +45,6 @@
 #include <numbers>
 #include <string_view>
 #include <tuple>
-#include <ecs/EntityPosition.h>
 
 namespace queries {
 

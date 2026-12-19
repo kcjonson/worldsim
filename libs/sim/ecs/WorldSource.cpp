@@ -3,6 +3,7 @@
 #include "EntityPosition.h"
 #include "World.h"
 #include "components/Appearance.h"
+#include "components/Location.h"
 #include "components/ResourceStack.h"
 #include "components/Transform.h"
 #include "systems/TimeSystem.h"
@@ -12,7 +13,6 @@
 #include <world/chunk/ChunkCoordinate.h>
 
 #include <algorithm>
-#include <ecs/components/Location.h>
 
 namespace ecs {
 
