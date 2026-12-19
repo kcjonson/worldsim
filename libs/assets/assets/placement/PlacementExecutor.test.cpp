@@ -16,6 +16,8 @@
 #include <bit>
 #include <cmath>
 #include <filesystem>
+#include <iterator>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -48,6 +50,7 @@ ChunkPlacementContext createTestContext(world::ChunkCoordinate coord,
 	ctx.getBiome = [defaultBiome](uint16_t /*localX*/, uint16_t /*localY*/) {
 		return defaultBiome;
 	};
+	ctx.neighborBiome = [defaultBiome](int32_t, int32_t, uint16_t, uint16_t) { return defaultBiome; };
 	ctx.isWater = [](world::WorldPoint /*point*/) { return false; };
 	ctx.landSurface = [](glm::vec2 /*pos*/) { return world::Surface::Grass; };
 	return ctx;
@@ -542,6 +545,7 @@ TEST(PlacementExecutorTests, RiparianFloraSpawnsNearWater) {
 	ctx.coord = {world::Sheet::Main, 0, 0};
 	ctx.worldSeed = 999;
 	ctx.getBiome = [](uint16_t, uint16_t) { return world::Biome::BorealForest; };
+	ctx.neighborBiome = [](int32_t, int32_t, uint16_t, uint16_t) { return world::Biome::BorealForest; };
 	// A vertical water stripe over x in [250, 253) of the chunk; land (Grass) elsewhere.
 	ctx.isWater = [](world::WorldPoint point) { return point.metersInChunk().x >= 250.0 && point.metersInChunk().x < 253.0; };
 	ctx.landSurface = [](glm::vec2 /*pos*/) { return world::Surface::Grass; };
@@ -571,6 +575,7 @@ TEST(PlacementExecutorTests, NearSurfaceReadsThePaintedLand) {
 	ctx.coord = {world::Sheet::Main, 0, 0};
 	ctx.worldSeed = 4242;
 	ctx.getBiome = [](uint16_t, uint16_t) { return world::Biome::BorealForest; };
+	ctx.neighborBiome = [](int32_t, int32_t, uint16_t, uint16_t) { return world::Biome::BorealForest; };
 	ctx.isWater = [](world::WorldPoint /*point*/) { return false; };
 	// Mud painted over y in [100, 102.5), off the tile grid; grass elsewhere.
 	ctx.landSurface = [](glm::vec2 pos) {
@@ -769,6 +774,9 @@ namespace {
 		ctx.getBiome = [](uint16_t localX, uint16_t /*localY*/) {
 			return localX < 300 ? world::Biome::TemperateDeciduousForest : world::Biome::TemperateGrassland;
 		};
+		ctx.neighborBiome = [](int32_t, int32_t, uint16_t localX, uint16_t /*localY*/) {
+			return localX < 300 ? world::Biome::TemperateDeciduousForest : world::Biome::TemperateGrassland;
+		};
 		ctx.isWater = [](world::WorldPoint point) {
 			const double localY = point.metersInChunk().y;
 			return localY >= 200.0 && localY < 206.0;
@@ -786,23 +794,20 @@ namespace {
 } // namespace
 
 // Placement of every entity, for a fixed seed, matches the golden, and each carries its
-// computed traits. A change that draws from or reorders the chunk RNG, or changes how many
-// trees the grove field lets through, changes the hashes: recaptured from this test's output
-// when the grove and gap bands changed for tree scale and density (WOR-664). The standard
-// library's distributions are implementation-defined, so the golden is MSVC's.
+// computed traits. A change to the keyed draws, or to how many trees the grove field lets
+// through, changes the hashes: recaptured from this test's output when placement took its
+// keyed draws (world coordinates step 17). The draws are explicit hashes and maps, so the
+// golden holds with every standard library.
 TEST(PlacementExecutorTests, PlacementMatchesGolden) {
-#if !defined(_MSVC_STL_VERSION)
-	GTEST_SKIP() << "golden captured with MSVC's standard library; other libraries draw differently";
-#else
 	auto& registry = AssetRegistry::Get();
 	registerGoldenDefs(registry);
 	PlacementExecutor executor(registry);
 	executor.initialize();
 
 	const GoldenChunk golden[] = {
-		{{world::Sheet::Main, 0, 0}, 5577, 3182917791355955508ULL},
-		{{world::Sheet::Main, 3, -2}, 4857, 14393224247676498899ULL},
-		{{world::Sheet::Main, -5, 7}, 5332, 10402357055143013362ULL},
+		{{world::Sheet::Main, 0, 0}, 5752, 2039670159227972463ULL},
+		{{world::Sheet::Main, 3, -2}, 4885, 6320026714757696405ULL},
+		{{world::Sheet::Main, -5, 7}, 5432, 6136369240584717651ULL},
 	};
 	for (const GoldenChunk& chunk : golden) {
 		const auto result = executor.processChunk(goldenContext(chunk.coord));
@@ -812,7 +817,280 @@ TEST(PlacementExecutorTests, PlacementMatchesGolden) {
 			EXPECT_EQ(e.traits, computeTreeTraits(*registry.getDefinition(e.defName), metersOf(e), 424242));
 		}
 	}
-#endif
+}
+
+namespace {
+
+	bool sameEntity(const PlacedEntity& a, const PlacedEntity& b) {
+		return a.defName == b.defName && a.point == b.point && a.candidate == b.candidate && a.rotation == b.rotation &&
+			   a.scale == b.scale && a.colorTint == b.colorTint && a.traits == b.traits;
+	}
+
+	bool sameEntities(const std::vector<PlacedEntity>& a, const std::vector<PlacedEntity>& b) {
+		return std::equal(a.begin(), a.end(), b.begin(), b.end(), sameEntity);
+	}
+
+	PlacementRelationship relationship(RelationshipKind kind, EntityRef::Type type, const std::string& target, float distance, float factor) {
+		PlacementRelationship made;
+		made.kind = kind;
+		made.target = {.type = type, .value = target};
+		made.distance = distance;
+		made.strength = factor;
+		made.penalty = factor;
+		return made;
+	}
+
+} // namespace
+
+// A candidate's draws are its own: water that vetoes some candidates moves nothing any other draws, of its def or
+// another, so every entity on dry ground stands, turns, scales, and tints as it does where nothing was vetoed.
+TEST(PlacementExecutorTests, AVetoedCandidateMovesNoOtherCandidatesDraws) {
+	auto& registry = AssetRegistry::Get();
+	registry.clear();
+	AssetDefinition rock = makeFloraDef("Veto_Rock", world::Biome::TemperateGrassland, Distribution::Uniform, 0.05F, 0.0F);
+	rock.maxRandomRotation = 3.0F;
+	registry.registerTestDefinition(rock);
+	registry.registerTestDefinition(makeFloraDef("Veto_Stone", world::Biome::TemperateGrassland, Distribution::Uniform, 0.03F, 0.0F));
+	PlacementExecutor executor(registry);
+	executor.initialize();
+
+	const world::ChunkCoordinate	coord{world::Sheet::Main, 2, -1};
+	const std::vector<PlacedEntity> dry = executor.computeChunkEntities(createTestContext(coord, 4242)).entities;
+	// Bands of water 8 m wide every 32 m: a uniform candidate's tile and its spot share their whole metre
+	ChunkPlacementContext wet = createTestContext(coord, 4242);
+	wet.isWater = [](world::WorldPoint point) { return std::fmod(std::floor(point.metersInChunk().x), 32.0) < 8.0; };
+	const std::vector<PlacedEntity> wetEntities = executor.computeChunkEntities(wet).entities;
+
+	std::vector<PlacedEntity> expected;
+	std::copy_if(dry.begin(), dry.end(), std::back_inserter(expected), [&](const PlacedEntity& entity) { return !wet.isWater(entity.point); });
+	ASSERT_GT(dry.size(), expected.size() + 100) << "the water should veto many candidates";
+	ASSERT_GT(expected.size(), 1000U);
+	EXPECT_TRUE(sameEntities(wetEntities, expected));
+	registry.clear();
+}
+
+// Defs place the same whatever order the registry loaded them in: the spawn order, and with it what each def's
+// relationships and spacing read, comes from their names.
+TEST(PlacementExecutorTests, PlacementIsTheSameWhateverOrderDefsLoadIn) {
+	std::vector<AssetDefinition> defs;
+	defs.push_back(makeFloraDef("Order_Tree", world::Biome::TemperateGrassland, Distribution::Spaced, 0.2F, 6.0F));
+	for (const char* name : {"Order_Rock", "Order_Stone", "Order_Pebble", "Order_Boulder"}) {
+		AssetDefinition rock = makeFloraDef(name, world::Biome::TemperateGrassland, Distribution::Uniform, 0.03F, 0.0F);
+		rock.placement.relationships.push_back(relationship(RelationshipKind::Avoids, EntityRef::Type::DefName, "Order_Tree", 4.0F, 0.2F));
+		rock.placement.relationships.push_back(relationship(RelationshipKind::Avoids, EntityRef::Type::Same, "", 3.0F, 0.0F));
+		defs.push_back(rock);
+	}
+	for (const char* name : {"Order_Bush", "Order_Shrub", "Order_Fern"}) {
+		AssetDefinition bush = makeFloraDef(name, world::Biome::TemperateGrassland, Distribution::Clumped, 0.01F, 0.0F);
+		bush.placement.relationships.push_back(relationship(RelationshipKind::Affinity, EntityRef::Type::DefName, "Order_Tree", 5.0F, 2.0F));
+		bush.placement.relationships.push_back(relationship(RelationshipKind::Avoids, EntityRef::Type::DefName, "Order_Rock", 4.0F, 0.0F));
+		defs.push_back(bush);
+	}
+
+	struct Placed {
+		std::vector<std::string>  loaded;
+		std::vector<std::string>  spawnOrder;
+		std::vector<PlacedEntity> entities;
+	};
+	auto placeLoading = [&](bool reversed) {
+		auto& registry = AssetRegistry::Get();
+		registry.clear();
+		for (size_t i = 0; i < defs.size(); ++i) {
+			registry.registerTestDefinition(defs[reversed ? defs.size() - 1 - i : i]);
+		}
+		PlacementExecutor executor(registry);
+		executor.initialize();
+		return Placed{
+			registry.getDefinitionNames(), executor.getSpawnOrder(),
+			executor.computeChunkEntities(createTestContext({world::Sheet::Main, -3, 4}, 99)).entities
+		};
+	};
+	const Placed forward = placeLoading(false);
+	const Placed backward = placeLoading(true);
+	ASSERT_NE(forward.loaded, backward.loaded) << "the registry should list its defs in load order";
+	EXPECT_EQ(forward.spawnOrder, backward.spawnOrder);
+	ASSERT_GT(forward.entities.size(), 500U);
+	EXPECT_TRUE(sameEntities(forward.entities, backward.entities));
+	AssetRegistry::Get().clear();
+}
+
+// Affinities and avoidances scale the spawn chance where a candidate stands, as the asset files ask: a def that
+// avoids its own kind thins out, and one drawn to its own kind fills in.
+TEST(PlacementExecutorTests, RelationshipsScaleTheSpawnChance) {
+	auto countWith = [](std::optional<PlacementRelationship> rule) {
+		auto& registry = AssetRegistry::Get();
+		registry.clear();
+		AssetDefinition plant = makeFloraDef("Kin_Plant", world::Biome::TemperateGrassland, Distribution::Uniform, 0.3F, 0.0F);
+		if (rule) {
+			plant.placement.relationships.push_back(*rule);
+		}
+		registry.registerTestDefinition(plant);
+		PlacementExecutor executor(registry);
+		executor.initialize();
+		return executor.computeChunkEntities(createTestContext({world::Sheet::Main, 1, 1}, 31)).entities.size();
+	};
+	const size_t plain = countWith(std::nullopt);
+	const size_t avoiding = countWith(relationship(RelationshipKind::Avoids, EntityRef::Type::Same, "", 5.0F, 0.2F));
+	const size_t liking = countWith(relationship(RelationshipKind::Affinity, EntityRef::Type::Same, "", 5.0F, 2.0F));
+	EXPECT_LT(avoiding, plain * 8 / 10) << plain << " plain";
+	EXPECT_GT(liking, plain * 11 / 10) << plain << " plain";
+	AssetRegistry::Get().clear();
+}
+
+// A relationship reaches across a chunk border: each chunk tests its candidates against its neighbours' candidates in
+// the border strip, which it works out from their keyed draws, so a def that will not stand within 6 m of its own kind
+// keeps that distance across the border as it does inside a chunk.
+TEST(PlacementExecutorTests, RelationshipsReachAcrossChunkBorders) {
+	constexpr float kApart = 6.0F;
+	auto&			registry = AssetRegistry::Get();
+	registry.clear();
+	AssetDefinition loner = makeFloraDef("Border_Loner", world::Biome::TemperateGrassland, Distribution::Uniform, 0.5F, 0.0F);
+	loner.placement.relationships.push_back(relationship(RelationshipKind::Avoids, EntityRef::Type::Same, "", kApart, 0.0F));
+	registry.registerTestDefinition(loner);
+	PlacementExecutor executor(registry);
+	executor.initialize();
+
+	const world::ChunkCoordinate	west{world::Sheet::Main, 0, 0};
+	std::vector<PlacedEntity> westEntities = executor.computeChunkEntities(createTestContext(west, 5)).entities;
+	// Only the west chunk's loners by its east and north borders can come near the others
+	std::erase_if(westEntities, [&](const PlacedEntity& entity) {
+		const glm::dvec2 inChunk = entity.point.metersInChunk();
+		return inChunk.x < world::kChunkSize - 2.0 * kApart && inChunk.y < world::kChunkSize - 2.0 * kApart;
+	});
+	size_t pairsTested = 0;
+	for (const world::ChunkCoordinate other : {world::ChunkCoordinate{world::Sheet::Main, 1, 0}, world::ChunkCoordinate{world::Sheet::Main, 0, 1}}) {
+		const std::vector<PlacedEntity> otherEntities = executor.computeChunkEntities(createTestContext(other, 5)).entities;
+		for (const PlacedEntity& a : westEntities) {
+			for (const PlacedEntity& b : otherEntities) {
+				const double gap = world::distanceMeters(a.point, b.point);
+				if (gap < 2.0 * kApart) {
+					++pairsTested;
+				}
+				EXPECT_GE(gap, kApart) << "across the border to (" << other.column() << ", " << other.row() << ")";
+			}
+		}
+	}
+	EXPECT_GT(pairsTested, 20U) << "loners should stand near both borders";
+	registry.clear();
+}
+
+namespace {
+	// Grass grows west of the border between chunks (0,0) and (1,0), and a fern that shuns it grows in the forest east
+	// of it, so the fern sees the grass only through the grassland neighbour's border strip. `grassAffinity` above 1 has
+	// the grass favour standing near more grass, which lifts its chance where it does.
+	void expectFernsShunTheGrassAcrossTheBorder(float grassAffinity) {
+		constexpr float kApart = 6.0F;
+		auto&			registry = AssetRegistry::Get();
+		registry.clear();
+		AssetDefinition grass = makeFloraDef("Border_Grass", world::Biome::TemperateGrassland, Distribution::Uniform, 0.5F, 0.0F);
+		if (grassAffinity > 1.0F) {
+			grass.placement.relationships.push_back(relationship(RelationshipKind::Affinity, EntityRef::Type::Same, "", 8.0F, grassAffinity));
+		}
+		registry.registerTestDefinition(grass);
+		AssetDefinition fern = makeFloraDef("Border_Fern", world::Biome::TemperateDeciduousForest, Distribution::Uniform, 0.5F, 0.0F);
+		fern.placement.relationships.push_back(relationship(RelationshipKind::Avoids, EntityRef::Type::DefName, "Border_Grass", kApart, 0.0F));
+		registry.registerTestDefinition(fern);
+		PlacementExecutor executor(registry);
+		executor.initialize();
+
+		auto biomeOfColumn = [](int32_t column) {
+			return column <= 0 ? world::Biome::TemperateGrassland : world::Biome::TemperateDeciduousForest;
+		};
+		auto contextFor = [&](world::ChunkCoordinate coord) {
+			ChunkPlacementContext ctx = createTestContext(coord, 11, biomeOfColumn(coord.column()));
+			ctx.neighborBiome = [&biomeOfColumn, column = coord.column()](int32_t columnSteps, int32_t, uint16_t, uint16_t) {
+				return biomeOfColumn(column + columnSteps);
+			};
+			return ctx;
+		};
+
+		const std::vector<PlacedEntity> blades = executor.computeChunkEntities(contextFor({world::Sheet::Main, 0, 0})).entities;
+		const std::vector<PlacedEntity> fronds = executor.computeChunkEntities(contextFor({world::Sheet::Main, 1, 0})).entities;
+		ASSERT_FALSE(blades.empty());
+		ASSERT_FALSE(fronds.empty());
+		size_t pairsTested = 0;
+		size_t tooClose = 0;
+		for (const PlacedEntity& blade : blades) {
+			EXPECT_EQ(blade.defName, "Border_Grass");
+			for (const PlacedEntity& frond : fronds) {
+				EXPECT_EQ(frond.defName, "Border_Fern");
+				const double gap = world::distanceMeters(blade.point, frond.point);
+				pairsTested += gap < 2.0 * kApart ? 1 : 0;
+				tooClose += gap < kApart ? 1 : 0;
+			}
+		}
+		EXPECT_EQ(tooClose, 0U) << "ferns within " << kApart << " m of grass across the border";
+		EXPECT_GT(pairsTested, 20U) << "grass and ferns should stand near the border";
+		registry.clear();
+	}
+} // namespace
+
+// The neighbour's candidates are drawn in the neighbour's own biome, not this chunk's.
+TEST(PlacementExecutorTests, ABorderReadsTheNeighboursOwnBiome) {
+	expectFernsShunTheGrassAcrossTheBorder(1.0F);
+}
+
+// A neighbour's candidate a relationship lifts past its spawn chance is in the border strip too: the strip rolls at the
+// most the def's relationships can lift it to, since this chunk can't see what stands near it there.
+TEST(PlacementExecutorTests, ABorderHoldsTheCandidatesARelationshipLifts) {
+	expectFernsShunTheGrassAcrossTheBorder(1.5F);
+}
+
+// Across the seam of a sheet that wraps, column -1 is column W-1: the same seed, so the same draws, and the
+// relationships across the seam read the candidates the far chunk places. The seed reduces the column on the
+// context's grid, not the active one, so the draws are compared with a grid that doesn't wrap active (and a def with
+// no relationships, whose distances would be measured on the active grid).
+TEST(PlacementExecutorTests, PlacementIsTheSameAcrossTheSeam) {
+	constexpr int32_t	   kColumns = 256;
+	constexpr float		   kApart = 6.0F;
+	const world::WorldGrid sheet = world::WorldGrid::wrappingSheet(kColumns, 8);
+	auto&				   registry = AssetRegistry::Get();
+	auto contextFor = [&](world::ChunkCoordinate coord) {
+		ChunkPlacementContext ctx = createTestContext(coord, 5);
+		ctx.grid = sheet;
+		return ctx;
+	};
+
+	{
+		const world::WorldGrid::Scope unwrapped(world::WorldGrid::landingLaid());
+		EXPECT_EQ(
+			draws::chunkSeed(sheet, {world::Sheet::Main, -1, 0}, 5), draws::chunkSeed(sheet, {world::Sheet::Main, kColumns - 1, 0}, 5)
+		);
+		registry.clear();
+		registry.registerTestDefinition(makeFloraDef("Seam_Plain", world::Biome::TemperateGrassland, Distribution::Uniform, 0.5F, 0.0F));
+		PlacementExecutor plain(registry);
+		plain.initialize();
+		const std::vector<PlacedEntity> far = plain.computeChunkEntities(contextFor({world::Sheet::Main, kColumns - 1, 0})).entities;
+		const std::vector<PlacedEntity> near = plain.computeChunkEntities(contextFor({world::Sheet::Main, -1, 0})).entities;
+		ASSERT_EQ(near.size(), far.size());
+		ASSERT_FALSE(far.empty());
+		for (size_t i = 0; i < far.size(); ++i) {
+			EXPECT_EQ(near[i].candidate, far[i].candidate);
+			EXPECT_EQ(near[i].point.metersInChunk(), far[i].point.metersInChunk());
+			EXPECT_EQ(near[i].rotation, far[i].rotation);
+			EXPECT_EQ(near[i].scale, far[i].scale);
+		}
+	}
+
+	registry.clear();
+	AssetDefinition loner = makeFloraDef("Seam_Loner", world::Biome::TemperateGrassland, Distribution::Uniform, 0.5F, 0.0F);
+	loner.placement.relationships.push_back(relationship(RelationshipKind::Avoids, EntityRef::Type::Same, "", kApart, 0.0F));
+	registry.registerTestDefinition(loner);
+	PlacementExecutor executor(registry);
+	executor.initialize();
+	const world::WorldGrid::Scope	wrapped(sheet);
+	const std::vector<PlacedEntity> east = executor.computeChunkEntities(contextFor({world::Sheet::Main, kColumns - 1, 0})).entities;
+	const std::vector<PlacedEntity> west = executor.computeChunkEntities(contextFor({world::Sheet::Main, 0, 0})).entities;
+	size_t							pairsTested = 0;
+	for (const PlacedEntity& a : east) {
+		for (const PlacedEntity& b : west) {
+			const double gap = world::distanceMeters(a.point, b.point);
+			pairsTested += gap < 2.0 * kApart ? 1 : 0;
+			EXPECT_GE(gap, kApart) << "across the seam";
+		}
+	}
+	EXPECT_GT(pairsTested, 20U) << "loners should stand near the seam";
+	registry.clear();
 }
 
 // A def's own scale range replaces the shared one and draws as many values, so its
@@ -899,6 +1177,9 @@ TEST(PlacementExecutorTests, FarOnAWrappingSheetTraitsComeFromTheTreesOwnPoints)
 	ctx.worldSeed = 424242;
 	ctx.grid = sheet;
 	ctx.getBiome = [](uint16_t localX, uint16_t localY) {
+		return localX < 128 && localY < 128 ? world::Biome::TemperateDeciduousForest : world::Biome::TemperateGrassland;
+	};
+	ctx.neighborBiome = [](int32_t, int32_t, uint16_t localX, uint16_t localY) {
 		return localX < 128 && localY < 128 ? world::Biome::TemperateDeciduousForest : world::Biome::TemperateGrassland;
 	};
 	ctx.isWater = [](world::WorldPoint /*point*/) { return false; };
