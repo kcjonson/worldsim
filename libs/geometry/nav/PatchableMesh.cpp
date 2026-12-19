@@ -383,6 +383,7 @@ namespace geometry::nav {
 		Vec2i64 lo = boxLow;
 		Vec2i64 hi = boxHigh;
 		held(lo, hi);
+		heldHigh				 = std::max(heldHigh, hi.x);
 		const int		   level = levelFor(lo, hi);
 		const std::int64_t side	 = kBaseCell << level;
 		for (std::int64_t cy = floorDiv(lo.y, side); cy <= floorDiv(hi.y, side); ++cy) {
@@ -430,17 +431,23 @@ namespace geometry::nav {
 
 	// Held boxes have their low x in [0, period) and are under a quarter of the period wide,
 	// and a query box under half of it: the query moved into the first period, and the copies
-	// a period either side, meet every held box its true place meets, each once.
+	// a period either side, meet every held box its true place meets, each once. Held boxes
+	// lie within zero and heldHigh, so a copy is read only there: one wholly outside is
+	// skipped, and the rest is cut to that range, which meets the same boxes.
 	template <typename Visit>
 	void PatchableMesh::BoxGrid::forEachInBox(const Vec2i64& lo, const Vec2i64& hi, std::int64_t scale, Visit visit) const {
 		if (period == 0) {
 			forEachInBoxPlane(lo, hi, scale, visit);
 			return;
 		}
-		const std::int64_t span = period * scale;
-		const std::int64_t shift = floorDiv(lo.x, span) * span;
+		const std::int64_t span	 = period * scale;
+		const std::int64_t low	 = lo.x - floorDiv(lo.x, span) * span;
+		const std::int64_t high	 = hi.x + (low - lo.x);
+		const std::int64_t reach = heldHigh * scale;
 		for (const std::int64_t copy : {-span, std::int64_t{0}, span}) {
-			forEachInBoxPlane({lo.x - shift + copy, lo.y}, {hi.x - shift + copy, hi.y}, scale, visit);
+			if (high + copy >= 0 && low + copy <= reach) {
+				forEachInBoxPlane({std::max(low + copy, std::int64_t{0}), lo.y}, {std::min(high + copy, reach), hi.y}, scale, visit);
+			}
 		}
 	}
 
@@ -565,7 +572,7 @@ namespace geometry::nav {
 				continue;
 			}
 			if (forEachAtPointPlane(first, scale, level, visit) ||
-				(period != 0 && forEachAtPointPlane({first.x + span, first.y}, scale, level, visit))) {
+				(period != 0 && first.x + span <= heldHigh * scale && forEachAtPointPlane({first.x + span, first.y}, scale, level, visit))) {
 				return;
 			}
 		}
@@ -638,18 +645,29 @@ namespace geometry::nav {
 		if (periodMm == 0 || stored.polygon.ring.empty()) {
 			return stored;
 		}
-		const std::int64_t shift = liftShift(stored.polygon.ring.front().x, lifts.reference.x, periodMm);
-		if (shift == 0) {
+		// Within half a period of the reference the ring reads as stored (liftShift is zero);
+		// only a ring farther off is looked up or copied.
+		const std::int64_t offset = stored.polygon.ring.front().x - lifts.reference.x;
+		if (offset < periodMm / 2 && offset >= -(periodMm / 2)) {
 			return stored;
 		}
-		for (const auto& [id, copy] : lifts.copies) {
-			if (id == ring) {
-				return copy;
-			}
+		const auto at = std::lower_bound(lifts.index.begin(), lifts.index.end(), ring, [](const std::pair<RingId, std::uint32_t>& entry, RingId id) {
+			return entry.first < id;
+		});
+		if (at != lifts.index.end() && at->first == ring) {
+			return lifts.copies[at->second].second;
 		}
-		lifts.copies.emplace_back(ring, stored);
-		shiftRing(lifts.copies.back().second, shift);
-		return lifts.copies.back().second;
+		const std::uint32_t slot = static_cast<std::uint32_t>(lifts.index.size());
+		if (slot == lifts.copies.size()) {
+			lifts.copies.emplace_back(ring, stored);
+		} else {
+			lifts.copies[slot].first  = ring;
+			lifts.copies[slot].second = stored;
+		}
+		lifts.index.insert(at, {ring, slot});
+		RegisteredRing& copy = lifts.copies[slot].second;
+		shiftRing(copy, liftShift(stored.polygon.ring.front().x, lifts.reference.x, periodMm));
+		return copy;
 	}
 
 	std::int64_t PatchableMesh::extentLimitMm() const {
@@ -3680,8 +3698,13 @@ namespace geometry::nav {
 		auto			   cellKey	 = [](std::int64_t cx, std::int64_t cy) { return (static_cast<std::uint64_t>(cx) << 32) ^ (static_cast<std::uint64_t>(cy) & 0xFFFFFFFFULL); };
 		std::vector<std::pair<std::uint64_t, std::int32_t>>& buckets = seedBuckets;
 		buckets.clear();
+		// The seeds' x extent: a copy of a box clear of it by the margin meets no seed.
+		std::int64_t seedLow  = std::numeric_limits<std::int64_t>::max();
+		std::int64_t seedHigh = std::numeric_limits<std::int64_t>::min();
 		for (std::int32_t i = 0; i < static_cast<std::int32_t>(seeds.size()); ++i) {
 			const WidthSeed& s = seeds[static_cast<std::size_t>(i)];
+			seedLow			   = std::min(seedLow, std::min(s.a.x, s.b.x));
+			seedHigh		   = std::max(seedHigh, std::max(s.a.x, s.b.x));
 			for (std::int64_t cy = floorDiv(std::min(s.a.y, s.b.y), cell); cy <= floorDiv(std::max(s.a.y, s.b.y), cell); ++cy) {
 				for (std::int64_t cx = floorDiv(std::min(s.a.x, s.b.x), cell); cx <= floorDiv(std::max(s.a.x, s.b.x), cell); ++cx) {
 					buckets.push_back({cellKey(cx, cy), i});
@@ -3725,6 +3748,9 @@ namespace geometry::nav {
 				const Vec2i64 by{copies[copy], 0};
 				const Vec2i64 lo = boxLow + by;
 				const Vec2i64 hi = boxHigh + by;
+				if (hi.x + margin < seedLow || lo.x - margin > seedHigh) {
+					continue;
+				}
 				auto		  boxNear = [&](const WidthSeed& s) {
 					 return std::min(s.a.x, s.b.x) - margin <= hi.x && lo.x <= std::max(s.a.x, s.b.x) + margin &&
 							std::min(s.a.y, s.b.y) - margin <= hi.y && lo.y <= std::max(s.a.y, s.b.y) + margin;

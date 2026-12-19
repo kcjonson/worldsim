@@ -311,6 +311,9 @@ namespace geometry::nav {
 			std::vector<std::int32_t>					   freeCells;
 			std::array<PagedVector<std::int32_t>, kLevels> levelCells;
 			std::uint64_t								   levelMask = 0; // levels holding any id
+			// With a period, the largest high x any box has been held at: a query copy past it,
+			// or wholly below zero, meets nothing and is not read. Never lowered by an erase.
+			std::int64_t heldHigh = 0;
 		};
 
 		struct VertexHash {
@@ -336,13 +339,16 @@ namespace geometry::nav {
 
 		// Rings as read from one reference: a stored ring within half a period of it as it is,
 		// any other a copy shifted by whole periods, made once. Copies are stale once a patch
-		// splices; reset starts afresh.
+		// splices; reset starts afresh. The copies in use are the first index.size() of
+		// copies, found through index (by ring id, ascending); the rest keep their storage
+		// for the next copies made.
 		struct RingLifts {
 			Vec2i64										  reference;
 			std::deque<std::pair<RingId, RegisteredRing>> copies;
+			std::vector<std::pair<RingId, std::uint32_t>> index;
 			void										  reset(const Vec2i64& from) {
 				 reference = from;
-				 copies.clear();
+				 index.clear();
 			}
 		};
 		const RegisteredRing& ringFrom(RingId ring, RingLifts& lifts) const;
