@@ -10,7 +10,9 @@
 #include <construction/ConstructionWorld.h>
 #include <construction/ItemSnap.h>
 #include <construction/RoomDetection.h>
+#include <world/chunk/ChunkSampleResult.h>
 #include <world/coordinates/Frame.h>
+#include <world/coordinates/WorldGrid.h>
 #include <core/Vec2i64.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Inventory.h>
@@ -63,10 +65,11 @@ namespace world_sim {
 			return construction::itemAlignmentQuanta(*world, frame, frame.meters(point), snapping);
 		}
 
-		// Frame metres as the play-frame metres the placed-item index still reads (it takes points at step 16).
-		cedar::Vec2 playMeters(const world::Frame& frame, cedar::Vec2 frameMeters) {
-			const glm::vec2 play = ecs::playFrameMeters(frame.point(glm::vec2{frameMeters.x, frameMeters.y}));
-			return {play.x, play.y};
+		// Where generation's float forms read a point: metres east and north of the sheet's zero, the landing on the
+		// landing-laid sheet (world::sheetMeters).
+		glm::vec2 generationMeters(world::WorldPoint point) {
+			const glm::dvec2 inChunk = point.metersInChunk();
+			return glm::vec2(world::sheetMeters({.chunk = point.chunk(), .eastMeters = inChunk.x, .northMeters = inChunk.y}));
 		}
 	} // namespace
 
@@ -157,7 +160,7 @@ namespace world_sim {
 				}
 			} else {
 				// Spawning new entity
-				spawnEntity(defName, worldPos, turnQuanta);
+				spawnEntity(defName, ecs::playFramePoint(glm::vec2{worldPos.x, worldPos.y}), turnQuanta);
 			}
 		}}};
 	}
@@ -319,12 +322,14 @@ namespace world_sim {
 				const float					  reach = reachOf(outlines) + snapping.edgeSnapRadiusMeters;
 				std::vector<construction::FlushFace> faces;
 				if (constructionWorld != nullptr) {
-					// Found in a frame at the pointer, then handed to the item side's play-frame metres.
+					// Found in a frame at the pointer, then handed to the placed-item index's landing metres.
 					const world::Frame frame = world::Frame::at(rawPoint);
 					faces = construction::wallFaces(*constructionWorld, frame, frame.meters(rawPoint), reach);
 					for (construction::FlushFace& face : faces) {
-						face.start = playMeters(frame, face.start);
-						face.end = playMeters(frame, face.end);
+						const glm::vec2 start = ecs::playFrameMeters(frame.point(glm::vec2{face.start.x, face.start.y}));
+						const glm::vec2 end = ecs::playFrameMeters(frame.point(glm::vec2{face.end.x, face.end.y}));
+						face.start = {start.x, start.y};
+						face.end = {end.x, end.y};
 					}
 				}
 				std::vector<const ecs::PlacedItemIndex::Entry*> near;
@@ -471,7 +476,7 @@ namespace world_sim {
 	ecs::EntityID
 	PlacementSystem::spawnCrate(const std::string& defName, glm::vec2 stationPos, const std::vector<ecs::GroundOccupant>& occupants) {
 		const glm::vec2		spot = crateSetDownSpot(stationPos, occupants);
-		const ecs::EntityID entity = spawnEntity(defName, {spot.x, spot.y}, 0);
+		const ecs::EntityID entity = spawnEntity(defName, ecs::playFramePoint(spot), 0);
 		ecsWorld->addComponent<ecs::Packaged>(entity, ecs::Packaged{});
 		LOG_INFO(Game, "Crated '%s' at (%.1f, %.1f), awaiting placement", defName.c_str(), spot.x, spot.y);
 		return entity;
@@ -659,7 +664,8 @@ namespace world_sim {
 		// Render active placement ghost (during placement mode)
 		if (placementMode.state() == PlacementState::Placing) {
 			ghostRenderer.render(
-				itemViews, placementMode.selectedDefName(), placementMode.ghostPosition(), placementMode.ghostTurnQuanta(), *camera, viewportW, viewportH, true,
+				itemViews, placementMode.selectedDefName(), ecs::playFramePoint(placementMode.ghostPosition()), placementMode.ghostTurnQuanta(), *camera,
+				viewportW, viewportH, true,
 				placementMode.isValidPlacement(),
 				uiScale
 			);
@@ -668,7 +674,7 @@ namespace world_sim {
 			const ecs::PlacedItemIndex::Entry* blocked = items != nullptr && blockedItem != ecs::kInvalidEntity ? items->find(blockedItem) : nullptr;
 			if (blocked != nullptr) {
 				ghostRenderer.renderBlockedUseAreas(
-					blocked->defName, {blocked->position.x, blocked->position.y}, assets::turnQuantaFromRadians(blocked->turnRadians), *camera, viewportW,
+					blocked->defName, ecs::playFramePoint(blocked->position), assets::turnQuantaFromRadians(blocked->turnRadians), *camera, viewportW,
 					viewportH, uiScale
 				);
 			}
@@ -692,7 +698,9 @@ namespace world_sim {
 				if (blocked != nullptr) {
 					east = std::max(east, blocked->useUpper.x);
 				}
-				ghostRenderer.renderRefusal(construction::placementRefusalLabel(*refusal), {east, pivot.y}, *camera, viewportW, viewportH, uiScale);
+				ghostRenderer.renderRefusal(
+					construction::placementRefusalLabel(*refusal), ecs::playFramePoint(glm::vec2{east, pivot.y}), *camera, viewportW, viewportH, uiScale
+				);
 			}
 		}
 
@@ -707,7 +715,7 @@ namespace world_sim {
 					ghostRenderer.render(
 						itemViews,
 						appearance.defName,
-						{target.x, target.y},
+						ecs::playFramePoint(target),
 						assets::turnQuantaFromRadians(turn),
 						*camera,
 						viewportW,
@@ -722,7 +730,7 @@ namespace world_sim {
 		ghostRenderer.endFrame();
 	}
 
-	ecs::EntityID PlacementSystem::spawnEntity(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta) {
+	ecs::EntityID PlacementSystem::spawnEntity(const std::string& defName, world::WorldPoint point, uint32_t turnQuanta) {
 		if (ecsWorld == nullptr) {
 			LOG_ERROR(Game, "PlacementSystem: no world set");
 			return ecs::EntityID{0};
@@ -731,13 +739,16 @@ namespace world_sim {
 		// Create ECS entity with components needed for rendering
 		auto entity = ecsWorld->createEntity();
 
-		ecs::setPosition(*ecsWorld, entity, ecs::playFramePoint(glm::vec2{worldPos.x, worldPos.y}));
+		ecs::setPosition(*ecsWorld, entity, point);
+		const glm::vec2 sheetPosition = generationMeters(point);
 		ecsWorld->addComponent<ecs::Rotation>(entity, ecs::Rotation{assets::turnRadiansFromQuanta(turnQuanta)});
 		auto&		assetRegistry = assets::AssetRegistry::Get();
 		const auto* assetDef = assetRegistry.getDefinition(defName);
 		ecs::Appearance appearance{defName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}};
 		if (assetDef != nullptr) {
-			appearance.traits = assets::computeTreeTraits(*assetDef, {worldPos.x, worldPos.y}, worldSeed);
+			const world::WorldGrid& grid = world::WorldGrid::active();
+			appearance.traits = grid.wraps() ? assets::computeTreeTraits(*assetDef, grid, point, worldSeed)
+											 : assets::computeTreeTraits(*assetDef, sheetPosition, worldSeed);
 		}
 		ecsWorld->addComponent<ecs::Appearance>(entity, std::move(appearance));
 
@@ -749,7 +760,7 @@ namespace world_sim {
 			// delivered materials), and the Craft action consumes them from here.
 			ecsWorld->addComponent<ecs::WorkQueue>(entity, ecs::WorkQueue{});
 			ecsWorld->addComponent<ecs::Inventory>(entity, ecs::Inventory::createForStorage());
-			LOG_INFO(Game, "Spawned station '%s' at (%.1f, %.1f) with WorkQueue and material store", defName.c_str(), worldPos.x, worldPos.y);
+			LOG_INFO(Game, "Spawned station '%s' at (%.1f, %.1f) with WorkQueue and material store", defName.c_str(), sheetPosition.x, sheetPosition.y);
 		} else if (assetDef != nullptr && assetDef->capabilities.storage.has_value()) {
 			// Storage container - add Inventory configured from StorageCapability
 			const auto&	   storageCap = assetDef->capabilities.storage.value();
@@ -764,13 +775,13 @@ namespace world_sim {
 				Game,
 				"Spawned storage '%s' at (%.1f, %.1f) with Inventory (capacity=%u) and %zu storage rules",
 				defName.c_str(),
-				worldPos.x,
-				worldPos.y,
+				sheetPosition.x,
+				sheetPosition.y,
 				storageCap.maxCapacity,
 				config.getRuleCount()
 			);
 		} else {
-			LOG_INFO(Game, "Spawned '%s' at (%.1f, %.1f)", defName.c_str(), worldPos.x, worldPos.y);
+			LOG_INFO(Game, "Spawned '%s' at (%.1f, %.1f)", defName.c_str(), sheetPosition.x, sheetPosition.y);
 		}
 
 		// Harvestables with a resource pool need that pool seeded, exactly like the chunk
@@ -782,13 +793,13 @@ namespace world_sim {
 				// Position-seeded so a given spot rolls the same amount across runs, without a
 				// shared RNG. Mix the raw IEEE-754 bits (std::hash<float> is implementation-defined
 				// and not stable across platforms); a deterministic bit mix keeps it reproducible.
-				const uint32_t bx = std::bit_cast<uint32_t>(worldPos.x);
-				const uint32_t by = std::bit_cast<uint32_t>(worldPos.y);
+				const uint32_t bx = std::bit_cast<uint32_t>(sheetPosition.x);
+				const uint32_t by = std::bit_cast<uint32_t>(sheetPosition.y);
 				const uint32_t seed = (bx * 0x9E3779B9U) ^ (by + 0x85EBCA6BU + (bx << 6) + (bx >> 2));
 				std::mt19937   rng(seed);
 				std::uniform_int_distribution<uint32_t> dist(harv.totalResourceMin, harv.totalResourceMax);
 				const uint32_t initialCount = dist(rng);
-				placementExecutor->initResourceCount(ecs::playFramePoint(glm::vec2{worldPos.x, worldPos.y}), defName, initialCount);
+				placementExecutor->initResourceCount(point, defName, initialCount);
 			}
 		}
 

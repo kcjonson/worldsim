@@ -1,12 +1,12 @@
 #include "scenes/game/dev/TestBase.h"
 
+#include "scenes/game/dev/DevCoordinate.h"
 #include "scenes/game/dev/DevJson.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
 
 #include <assets/ConstructionRegistry.h>
 #include <construction/ConstructionValidator.h>
 #include <core/Vec2i64.h>
-#include <ecs/EntityPosition.h>
 #include <ecs/World.h>
 #include <ecs/systems/ConstructionSystem.h>
 #include <world/coordinates/Frame.h>
@@ -53,7 +53,10 @@ namespace world_sim {
 		}
 
 		// The segment on `foundation` whose middle is nearest `point`.
-		construction::SegmentId wallNearest(const construction::ConstructionWorld& world, construction::FoundationId foundation, cedar::Vec2 point) {
+		// `point` is metres in `frame`.
+		construction::SegmentId wallNearest(
+			const construction::ConstructionWorld& world, const world::Frame& frame, construction::FoundationId foundation, cedar::Vec2 point
+		) {
 			construction::SegmentId best = construction::kInvalidSegment;
 			double					bestDistance = std::numeric_limits<double>::max();
 			for (const construction::SegmentId id : world.segmentsOnFoundation(foundation)) {
@@ -63,8 +66,8 @@ namespace world_sim {
 				if (start == nullptr || end == nullptr) {
 					continue;
 				}
-				const glm::vec2 from = ecs::playFrameMeters(start->point);
-				const glm::vec2 to = ecs::playFrameMeters(end->point);
+				const glm::vec2 from = frame.meters(start->point);
+				const glm::vec2 to = frame.meters(end->point);
 				const double	middleX = (static_cast<double>(from.x) + static_cast<double>(to.x)) * 0.5;
 				const double	middleY = (static_cast<double>(from.y) + static_cast<double>(to.y)) * 0.5;
 				const double distance = std::hypot(middleX - static_cast<double>(point.x), middleY - static_cast<double>(point.y));
@@ -76,17 +79,23 @@ namespace world_sim {
 			return best;
 		}
 
+		// A place as the dev API prints it: metres from the landing.
+		std::string placeText(world::WorldPoint point) {
+			const glm::dvec2 meters = devMetersFromLanding(point);
+			return "(" + std::to_string(static_cast<float>(meters.x)) + ", " + std::to_string(static_cast<float>(meters.y)) + ")";
+		}
+
 		std::string describe(const TestBaseBuilding& building) {
-			return "building " + std::to_string(building.rank) + " at (" + std::to_string(building.centre.x) + ", " + std::to_string(building.centre.y) + ")";
+			return "building " + std::to_string(building.rank) + " at " + placeText(building.frame.point(glm::vec2(building.centre)));
 		}
 
 
-		// Play-frame metres as the lattice points construction stores.
-		world::PointRing pointsOf(const std::vector<cedar::Vec2>& ring) {
+		// Metres in `frame` as the lattice points construction stores.
+		world::PointRing pointsOf(const world::Frame& frame, const std::vector<cedar::Vec2>& ring) {
 			world::PointRing points;
 			points.reserve(ring.size());
 			for (const cedar::Vec2 point : ring) {
-				points.push_back(ecs::playFramePoint(geometry::quantize(point)));
+				points.push_back(frame.point(geometry::quantize(point)));
 			}
 			return points;
 		}
@@ -129,28 +138,29 @@ namespace world_sim {
 	}
 
 	TestBaseResult buildTestBase(
-		DrawingSystem& drawing, ecs::World& world, cedar::Vec2 at, int wanted, const std::function<std::string(const TestBaseBuilding&)>& groundRefusal
+		DrawingSystem& drawing, ecs::World& world, world::WorldPoint at, int wanted, const std::function<std::string(const TestBaseBuilding&)>& groundRefusal
 	) {
 		TestBaseResult result;
 		auto&		constructionWorld = drawing.world();
 		const auto& registry = assets::ConstructionRegistry::Get();
-		// The base is judged in a frame at its centre.
-		const world::Frame						  frame = world::Frame::at(ecs::playFramePoint(geometry::quantize(at)));
+		// The base is laid out and judged in a frame at its centre.
+		const world::Frame						  frame = world::Frame::at(at);
 		const construction::ConstructionValidator validator(registry.constraints(), constructionWorld, frame);
 		std::vector<TestBaseBuilding> plan;
-		const std::vector<cedar::Vec2> cells = testBaseCells(at, wanted);
+		const std::vector<cedar::Vec2> cells = testBaseCells(frame.meters(at), wanted);
 		for (int rank = 0; rank < wanted; ++rank) {
 			TestBaseBuilding building = testBaseBuilding(cells[static_cast<std::size_t>(rank)], rank);
+			building.frame = frame;
 			std::string reason = groundRefusal(building);
 			if (reason.empty()) {
 				if (const std::string material = foundationMaterialRefusal("Wood"); !material.empty()) {
 					reason = "foundation: " + material;
-				} else if (const construction::ValidationResult ring = validator.validateRing(frame.millimeters(pointsOf(building.footprint))); !ring.ok()) {
+				} else if (const construction::ValidationResult ring = validator.validateRing(frame.millimeters(pointsOf(frame, building.footprint))); !ring.ok()) {
 					reason = "foundation: " + construction::validationReason(ring.code);
 				}
 			}
 			if (!reason.empty()) {
-				result.refused.push_back({rank, building.centre, std::move(reason)});
+				result.refused.push_back({rank, frame.point(glm::vec2(building.centre)), std::move(reason)});
 			}
 			plan.push_back(std::move(building));
 		}
@@ -165,7 +175,7 @@ namespace world_sim {
 		};
 
 		for (const TestBaseBuilding& building : plan) {
-			const construction::CommitResult foundation = constructionWorld.commitFoundation(pointsOf(building.footprint), "Wood");
+			const construction::CommitResult foundation = constructionWorld.commitFoundation(pointsOf(frame, building.footprint), "Wood");
 			if (!foundation.ok()) {
 				return stop(building, "the foundation was rejected (status " + std::to_string(static_cast<int>(foundation.status)) + ")");
 			}
@@ -180,7 +190,10 @@ namespace world_sim {
 				return stop(building, "its foundation did not complete");
 			}
 
-			std::vector<cedar::Vec2> loop = building.room;
+			std::vector<world::WorldPoint> loop;
+			for (const cedar::Vec2 corner : building.room) {
+				loop.push_back(frame.point(glm::vec2(corner)));
+			}
 			loop.push_back(loop.front());
 			const DrawingSystem::DevWallCommit walls = drawing.devCommitWalls(loop, "Wood", "Standard", foundation.id, true);
 			if (walls.committed != static_cast<int>(building.room.size())) {
@@ -190,7 +203,7 @@ namespace world_sim {
 				result.walls.push_back(id);
 			}
 
-			const construction::SegmentId southWall = wallNearest(constructionWorld, foundation.id, building.doorAt);
+			const construction::SegmentId southWall = wallNearest(constructionWorld, frame, foundation.id, building.doorAt);
 			if (southWall == construction::kInvalidSegment || doorType == nullptr) {
 				return stop(building, "no south wall to hold its door");
 			}
@@ -214,7 +227,7 @@ namespace world_sim {
 		if (!result.refused.empty()) {
 			std::string message = "test-base: nothing was built; " + std::to_string(result.refused.size()) + " cell(s) refused:";
 			for (const TestBaseRefusal& refusal : result.refused) {
-				message += " [rank " + std::to_string(refusal.rank) + " at (" + std::to_string(refusal.centre.x) + ", " + std::to_string(refusal.centre.y) + "): " +
+				message += " [rank " + std::to_string(refusal.rank) + " at " + placeText(refusal.centre) + ": " +
 						   refusal.reason + "]";
 			}
 			return message;

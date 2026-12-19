@@ -4,6 +4,7 @@
 
 #include <ecs/ColonyMembership.h>
 #include <ecs/EntityPosition.h>
+#include <world/coordinates/Frame.h>
 #include <cedar/primitives/Primitives.h>
 #include <sitka/Context.h>
 
@@ -200,9 +201,11 @@ namespace world_sim {
 		buildMenu.get()->setLayout(menu);
 	}
 
-	void GameUI::setMinimapContext(cedar::Vec2 crashSite, double latDeg, double lonDeg, float pixelsPerMeter) {
+	void GameUI::setMinimapContext(world::WorldPoint crashSite, double latDeg, double lonDeg, float pixelsPerMeter) {
 		worldPixelsPerMeter = pixelsPerMeter;
-		minimapPanel.get()->setContext(crashSite, latDeg, lonDeg);
+		minimapSite = crashSite;
+		const glm::vec2 site = world::Frame::at(crashSite).meters(crashSite);
+		minimapPanel.get()->setContext({site.x, site.y}, latDeg, lonDeg);
 	}
 
 	void GameUI::update(
@@ -236,11 +239,17 @@ namespace world_sim {
 			int windowWidth = 0;
 			int windowHeight = 0;
 			cedar::Primitives::getLogicalViewport(windowWidth, windowHeight);
-			// The minimap reads the play frame (world-coordinates.md 13).
+			const world::Frame		 minimapFrame = world::Frame::at(minimapSite);
 			const world::VisibleArea visible = camera.visibleArea(windowWidth, windowHeight, worldPixelsPerMeter);
-			const glm::vec2			 low = ecs::playFrameMeters(visible.low);
+			const glm::vec2			 low = minimapFrame.meters(visible.low);
 			const glm::vec2			 size(visible.sizeMeters);
-			minimapPanel.get()->updateData(cedar::Rect{low.x, low.y, size.x, size.y}, colonistListModel.colonists());
+			std::vector<cedar::Vec2> dots;
+			dots.reserve(colonistListModel.colonists().size());
+			for (const adapters::ColonistData& colonist : colonistListModel.colonists()) {
+				const glm::vec2 meters = minimapFrame.meters(colonist.point);
+				dots.push_back({meters.x, meters.y});
+			}
+			minimapPanel.get()->updateData(cedar::Rect{low.x, low.y, size.x, size.y}, dots);
 		}
 
 		// Throttled: the resources at 2 Hz, the global tasks at 5 Hz.

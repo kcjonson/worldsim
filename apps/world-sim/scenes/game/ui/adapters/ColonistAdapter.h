@@ -9,7 +9,7 @@
 #include <ecs/EntityID.h>
 #include <ecs/World.h>
 
-#include <cedar/math/Types.h>
+#include <world/coordinates/WorldPoint.h>
 
 #include <string>
 #include <vector>
@@ -22,10 +22,10 @@ struct ColonistData {
 	std::string name;
 	float mood;  // 0-100, the sim's mood
 
-	// World position (meters). Ticks every frame while walking; deliberately
+	// Where he stands. Ticks every frame while walking; deliberately
 	// excluded from ColonistListModel's change detection (it feeds the region
 	// minimap, not the roster rebuild).
-	cedar::Vec2 position{0.0F, 0.0F};
+	world::WorldPoint point;
 
 	// Current activity, for the roster tile's task meter. `activity` is a concise verb
 	// ("Harvesting"), empty when idle. `activityProgress` is 0..1 once the action is

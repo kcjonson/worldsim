@@ -6,7 +6,6 @@ namespace assets {
 		: anchorChunk(camera.center().chunk()),
 		  anchorPoint(anchorChunk, glm::dvec2(0.0)),
 		  cameraMeters(world::offset(anchorPoint, camera.center())),
-		  playZero(world::offset(anchorPoint, world::WorldPoint{})),
 		  cameraZoom(camera.zoom()),
 		  metersToPixels(pixelsPerMeter),
 		  width(viewportWidth),

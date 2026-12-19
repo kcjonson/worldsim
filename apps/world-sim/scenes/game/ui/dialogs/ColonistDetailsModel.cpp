@@ -369,6 +369,10 @@ namespace world_sim {
 
 		memoryData.sightRadius = memory->sightRadius;
 
+		// Each remembered place is shown as metres east and north of where the colonist stands.
+		const auto*				standing = world.getComponent<ecs::Location>(colonistId);
+		const world::WorldPoint here = standing != nullptr ? standing->point : world::WorldPoint{};
+
 		auto& assetRegistry = assets::AssetRegistry::Get();
 
 		// Helper to build category from capability
@@ -392,8 +396,9 @@ namespace world_sim {
 				if (entity != nullptr) {
 					MemoryEntity memEntity;
 					memEntity.name = assetRegistry.getDefName(entity->defNameId);
-					memEntity.x = ecs::playFrameMeters(entity->position).x;
-					memEntity.y = ecs::playFrameMeters(entity->position).y;
+					const glm::vec2 fromHere = world::offset(here, entity->position);
+					memEntity.x = fromHere.x;
+					memEntity.y = fromHere.y;
 					category.entities.push_back(memEntity);
 					++displayed;
 				}
@@ -430,8 +435,9 @@ namespace world_sim {
 			const auto*	 colonist = world.getComponent<ecs::Colonist>(sighting->entityId);
 			MemoryEntity memEntity;
 			memEntity.name = colonist != nullptr ? colonist->name : assetRegistry.getDefName(sighting->defNameId);
-			memEntity.x = ecs::playFrameMeters(sighting->lastKnownPosition).x;
-			memEntity.y = ecs::playFrameMeters(sighting->lastKnownPosition).y;
+			const glm::vec2 fromHere = world::offset(here, sighting->lastKnownPosition);
+			memEntity.x = fromHere.x;
+			memEntity.y = fromHere.y;
 			others.entities.push_back(memEntity);
 		}
 		memoryData.categories.push_back(others);

@@ -2,7 +2,6 @@
 
 #include "scenes/game/dev/DevJson.h"
 
-#include <ecs/EntityPosition.h>
 #include <ecs/World.h>
 #include <ecs/components/Location.h>
 #include <world/coordinates/WorldGrid.h>
@@ -219,7 +218,7 @@ namespace world_sim {
 
 	DevPoint resolveDevCoordinate(const DevCoordinate& coordinate, const EntityPlace& entityPlace) {
 		const world::WorldGrid& grid = world::WorldGrid::active();
-		world::WorldPoint		anchor = ecs::playFramePoint(glm::vec2(0.0F));
+		world::WorldPoint		anchor = devLandingPoint();
 		switch (coordinate.anchor.kind) {
 			case DevAnchor::Kind::Landing:
 				break;
@@ -279,15 +278,22 @@ namespace world_sim {
 		return answer;
 	}
 
-	cedar::Vec2 playFrameVec(world::WorldPoint point) {
-		const glm::vec2 meters = ecs::playFrameMeters(point);
-		return {meters.x, meters.y};
+	world::WorldPoint devLandingPoint() {
+		return world::WorldPoint{};
+	}
+
+	world::WorldPoint devPointFromLanding(glm::dvec2 eastNorthMeters) {
+		return devLandingPoint() + eastNorthMeters;
+	}
+
+	glm::dvec2 devMetersFromLanding(world::WorldPoint point) {
+		return world::offsetExact(devLandingPoint(), point);
 	}
 
 	std::string devPointJson(world::WorldPoint point) {
-		const world::ChunkCoordinate chunk = point.chunk();
+		const world::ChunkCoordinate chunk = world::heldChunkOf(point);
 		const glm::dvec2			 inChunk = point.metersInChunk();
-		const glm::dvec2			 fromLanding = world::offsetExact(ecs::playFramePoint(glm::vec2(0.0F)), point);
+		const glm::dvec2			 fromLanding = devMetersFromLanding(point);
 		return std::string("{\"sheet\":\"") + sheetName(point.sheet()) + "\",\"chunk\":[" + std::to_string(chunk.column()) + "," +
 			   std::to_string(chunk.row()) + "],\"inChunk\":[" + jsonNumber(inChunk.x) + "," + jsonNumber(inChunk.y) + "],\"fromLanding\":[" +
 			   doubleText(fromLanding.x) + "," + doubleText(fromLanding.y) + "]}";

@@ -643,7 +643,7 @@ TEST(PlacementExecutorTests, RemovingABakedStaticCallsForItsSubRegionToBeBakedAg
 	PlacementExecutor executor(registry);
 	executor.initialize();
 
-	// Away from the play frame's zero, so the rebake's query and the bake's corner are both measured.
+	// Away from the landing's chunk, so the rebake's query and the bake's corner are both measured.
 	const world::ChunkCoordinate coord{world::Sheet::Main, 3, -2};
 	const world::WorldPoint		 corner(coord, glm::dvec2(0.0));
 	const world::WorldPoint		 bush = corner + glm::vec2{70.0F, 10.0F};

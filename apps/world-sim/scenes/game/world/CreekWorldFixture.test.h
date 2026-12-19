@@ -4,6 +4,7 @@
 // origin generated once and shared, and a nav mesh a mover at the origin has meshed out past it.
 
 #include <ecs/EntityPosition.h>
+#include "scenes/game/LandingTestPoints.test.h"
 #include <ecs/World.h>
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Memory.h>
@@ -52,7 +53,7 @@ namespace world_sim::testing {
 			auto manager = std::make_unique<world::ChunkManager>(std::make_unique<CreekSampler>());
 			manager->setLoadRadius(2);
 			manager->setUnloadRadius(4);
-			manager->update(ecs::playFramePoint(glm::vec2(0.0F, 0.0F)));
+			manager->update(world_sim::testing::fromLandingPoint(glm::vec2(0.0F, 0.0F)));
 			manager->finishPendingGeneration();
 			return manager;
 		}();
@@ -67,7 +68,7 @@ namespace world_sim::testing {
 		navigation.setChunkManager(chunks);
 		navigation.setPlacementData(&placement.executor, &placement.processed);
 		const ecs::EntityID mesher = world.createEntity();
-		ecs::setPosition(world, mesher, ecs::playFramePoint(glm::vec2{0.0F, 0.0F}));
+		ecs::setPosition(world, mesher, world_sim::testing::fromLandingPoint(glm::vec2{0.0F, 0.0F}));
 		world.addComponent<ecs::AgentRadius>(mesher, ecs::AgentRadius{});
 		ecs::Memory memory;
 		memory.sightRadius = 100.0F;
@@ -85,7 +86,7 @@ namespace world_sim::testing {
 
 		const glm::vec2						inCreek{10.0F, kCreekY};
 		const geometry::nav::PatchableMesh& mesh = navigation.navMesh();
-		const std::int32_t					face = mesh.locate(nav::sheetMillimeters(ecs::playFramePoint(inCreek)));
+		const std::int32_t					face = mesh.locate(nav::sheetMillimeters(world_sim::testing::fromLandingPoint(inCreek)));
 		EXPECT_TRUE(navigation.isValidPosition(inCreek)) << "the creek fixture: a colonist wades the creek";
 		EXPECT_FALSE(navigation.isAreaBuildableNow({inCreek})) << "the creek fixture: nothing is built in the creek";
 		EXPECT_FALSE(navigation.isPointBuildableOnceCleared(inCreek)) << "the creek fixture: no foundation goes in the creek";

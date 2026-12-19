@@ -158,7 +158,7 @@ namespace {
 				cut = std::make_shared<const assets::StripCut>(worldview::wallStripCut(build.shape, config));
 			}
 			build.strips = cut;
-			origin = construction::test::millimeters(build.shape.originPoint); // play-frame millimetres, as the tests measure
+			origin = construction::test::millimeters(build.shape.originPoint); // millimetres from the landing, as the tests measure
 			shape = build.shape;
 			return worldview::buildWallView(build);
 		}
@@ -3690,7 +3690,7 @@ namespace {
 			laid.leading = {wall(at(0.0, 0.0), at(5000.0, 0.0), thickness, state)};
 			if (plan == Plan::NarrowU) {
 				const double apart =
-					static_cast<double>(construction::wallGraphShapes(world, construction::piecesInReach(world, construction::test::playFrame()), config.walls.taperFraction).front().geometrySegments.front().halfThicknessMm) * 2.0 +
+					static_cast<double>(construction::wallGraphShapes(world, construction::piecesInReach(world, world::Frame::at(world::WorldPoint{})), config.walls.taperFraction).front().geometrySegments.front().halfThicknessMm) * 2.0 +
 					50.0;
 				laid.joining = {wall(at(0.0, 0.0), at(0.0, apart), thickness, state)};
 				laid.trailing = {wall(at(0.0, apart), at(5000.0, apart), thickness, state)};

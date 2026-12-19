@@ -161,7 +161,7 @@ class PlacementSystem {
 
 	/// Spawn a placed entity with appropriate components, turned `turnQuanta` (rotatable-placed-items 3).
 	/// Used by the placement workflow, the dev verbs, and spawnCrate
-	ecs::EntityID spawnEntity(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta);
+	ecs::EntityID spawnEntity(const std::string& defName, world::WorldPoint point, uint32_t turnQuanta);
 
 	/// Whether `worldPos` lies inside a construction site: a foundation that is not built yet (a blueprint
 	/// being cleared, awaiting materials, or under construction), or a part of a floor being removed.

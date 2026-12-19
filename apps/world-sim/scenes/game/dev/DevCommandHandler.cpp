@@ -436,11 +436,10 @@ namespace world_sim {
 			if (!point.point) {
 				return reject(point.error);
 			}
-			const cedar::Vec2 at = playFrameVec(*point.point);
-			if (const std::string refusal = putDownRefusal(m_ctx.navigation, at); !refusal.empty()) {
+			if (const std::string refusal = putDownRefusal(m_ctx.navigation, *point.point); !refusal.empty()) {
 				return reject(refusal);
 			}
-			m_ctx.dropLoose(material, at.x, at.y, n);
+			m_ctx.dropLoose(material, *point.point, n);
 			return answer(n, "the ground", {});
 		}
 
@@ -449,7 +448,7 @@ namespace world_sim {
 			if (!point.point) {
 				return reject(point.error);
 			}
-			const cedar::Vec2	at = playFrameVec(*point.point);
+			const world::WorldPoint at = *point.point;
 			const ecs::EntityID	   storage = where == "storage" ? nearestStorageEntity(at) : ecs::kInvalidEntity;
 			ecs::Inventory*		   inventory =
 				   where == "colonist" ? nearestColonistInventory(at)
@@ -529,7 +528,7 @@ namespace world_sim {
 		if (!centre.point) {
 			return reject("spawn: " + centre.error);
 		}
-		const cedar::Vec2 at = playFrameVec(*centre.point);
+		const world::WorldPoint at = *centre.point;
 		if (const std::string refusal = spawnGroundRefusal(*m_ctx.placement, m_ctx.navigation, def, at, turn); !refusal.empty()) {
 			return reject(refusal);
 		}
@@ -544,24 +543,24 @@ namespace world_sim {
 		std::vector<ecs::EntityID> spawned;
 		for (long i = 0; i < n; ++i) {
 			const cedar::Vec2 off = spreadOffset(i, n, scatter);
-			const glm::vec2		   raw{at.x + off.x, at.y + off.y};
-			const std::optional<glm::vec2> placed = m_ctx.navigation->nearestPathablePoint(raw);
-			if (!placed.has_value() || !spawnGroundRefusal(*m_ctx.placement, m_ctx.navigation, def, {placed->x, placed->y}, turn).empty()) {
+			const std::optional<world::WorldPoint> placed = m_ctx.navigation->nearestPathablePoint(at + glm::dvec2(off));
+			if (!placed.has_value() || !spawnGroundRefusal(*m_ctx.placement, m_ctx.navigation, def, *placed, turn).empty()) {
 				continue;
 			}
-			spawned.push_back(m_ctx.placement->spawnEntity(def, {placed->x, placed->y}, turn));
+			spawned.push_back(m_ctx.placement->spawnEntity(def, *placed, turn));
 			// The placed item index sees the item only at the next tick: held until then, so the next spot keeps off it.
 			if (PlacementSystem::isPartsDef(def)) {
 				if (ecs::PlacedItemSystem* items = m_ctx.world->tryGetSystem<ecs::PlacedItemSystem>()) {
-					items->items().hold(def, *placed, assets::turnRadiansFromQuanta(turn), assets::AssetRegistry::Get());
+					items->items().hold(def, ecs::playFrameMeters(*placed), assets::turnRadiansFromQuanta(turn), assets::AssetRegistry::Get());
 				}
 			}
 		}
+		const glm::vec2 atMeters(devMetersFromLanding(at));
 		if (spawned.empty()) {
-			return reject("spawn: none of the " + std::to_string(n) + " scattered spots near (" + std::to_string(at.x) + ", " +
-						  std::to_string(at.y) + ") takes " + def);
+			return reject("spawn: none of the " + std::to_string(n) + " scattered spots near (" + std::to_string(atMeters.x) + ", " +
+						  std::to_string(atMeters.y) + ") takes " + def);
 		}
-		LOG_INFO(Game, "[DevAPI] spawn: %zu/%ld x '%s' near (%.1f, %.1f)", spawned.size(), n, def.c_str(), at.x, at.y);
+		LOG_INFO(Game, "[DevAPI] spawn: %zu/%ld x '%s' near (%.1f, %.1f)", spawned.size(), n, def.c_str(), atMeters.x, atMeters.y);
 		m_ctx.ui->pushNotification("Dev", "Spawned " + std::to_string(spawned.size()) + " " + def, sitka::ToastSeverity::Info);
 		std::string body = "{\"status\":\"ok\",\"verb\":\"spawn\",\"entities\":[";
 		for (std::size_t i = 0; i < spawned.size(); ++i) {
@@ -575,7 +574,7 @@ namespace world_sim {
 		if (!point.point) {
 			return refuse("colonist: " + point.error);
 		}
-		const cedar::Vec2 at = playFrameVec(*point.point);
+		const world::WorldPoint at = *point.point;
 		if (const std::string refusal = moverGroundRefusal(m_ctx.navigation, at); !refusal.empty()) {
 			return refuse("colonist: " + refusal);
 		}
@@ -586,9 +585,10 @@ namespace world_sim {
 		for (long i = 0; i < n; ++i) {
 			const cedar::Vec2 off = spreadOffset(i, n, n > 1 ? 1.0F : 0.0F);
 			const std::string	   name = (n == 1) ? baseName : baseName + std::to_string(i + 1);
-			m_ctx.spawnColonist({at.x + off.x, at.y + off.y}, name);
+			m_ctx.spawnColonist(at + glm::dvec2(off), name);
 		}
-		LOG_INFO(Game, "[DevAPI] colonist: spawned %ld at (%.1f, %.1f)", n, at.x, at.y);
+		const glm::vec2 atMeters(devMetersFromLanding(at));
+		LOG_INFO(Game, "[DevAPI] colonist: spawned %ld at (%.1f, %.1f)", n, atMeters.x, atMeters.y);
 		m_ctx.ui->pushNotification("Dev", "Spawned " + std::to_string(n) + " colonist(s)", sitka::ToastSeverity::Info);
 		return {.okFields = ",\"point\":" + devPointJson(*point.point)};
 	}
@@ -601,23 +601,20 @@ namespace world_sim {
 		return {message};
 	}
 
-	ecs::EntityID DevCommandHandler::nearestColonist(cedar::Vec2 at) {
+	ecs::EntityID DevCommandHandler::nearestColonist(world::WorldPoint at) {
 		ecs::EntityID best = ecs::kInvalidEntity;
-		float		  bestDistSq = 0.0F;
+		double		  bestDistance = 0.0;
 		for (auto [entity, member, location] : m_ctx.world->view<ecs::ColonyMember, ecs::Location>()) {
-			const glm::vec2 standing = ecs::playFrameMeters(location.point);
-			const float dx = standing.x - at.x;
-			const float dy = standing.y - at.y;
-			const float distSq = dx * dx + dy * dy;
-			if (best == ecs::kInvalidEntity || distSq < bestDistSq) {
+			const double distance = world::distanceMeters(at, location.point);
+			if (best == ecs::kInvalidEntity || distance < bestDistance) {
 				best = entity;
-				bestDistSq = distSq;
+				bestDistance = distance;
 			}
 		}
 		return best;
 	}
 
-	ecs::Inventory* DevCommandHandler::nearestColonistInventory(cedar::Vec2 at) {
+	ecs::Inventory* DevCommandHandler::nearestColonistInventory(world::WorldPoint at) {
 		const ecs::EntityID id = nearestColonist(at);
 		return id == ecs::kInvalidEntity ? nullptr : m_ctx.world->getComponent<ecs::Inventory>(id);
 	}
@@ -627,17 +624,14 @@ namespace world_sim {
 		return appearance != nullptr ? assets::AssetRegistry::Get().getDefinition(appearance->defName) : nullptr;
 	}
 
-	ecs::EntityID DevCommandHandler::nearestStorageEntity(cedar::Vec2 at) {
+	ecs::EntityID DevCommandHandler::nearestStorageEntity(world::WorldPoint at) {
 		ecs::EntityID best = ecs::kInvalidEntity;
-		float		  bestDistSq = 0.0F;
+		double		  bestDistance = 0.0;
 		for (auto [entity, storage, location] : m_ctx.world->view<ecs::StorageConfiguration, ecs::Location>()) {
-			const glm::vec2 meters = ecs::playFrameMeters(location.point);
-			const float dx = meters.x - at.x;
-			const float dy = meters.y - at.y;
-			const float distSq = dx * dx + dy * dy;
-			if (best == ecs::kInvalidEntity || distSq < bestDistSq) {
+			const double distance = world::distanceMeters(at, location.point);
+			if (best == ecs::kInvalidEntity || distance < bestDistance) {
 				best = entity;
-				bestDistSq = distSq;
+				bestDistance = distance;
 			}
 		}
 		return best;
@@ -804,8 +798,7 @@ namespace world_sim {
 		if (!destination.point) {
 			return refuse("teleport: " + destination.error);
 		}
-		const cedar::Vec2 to = playFrameVec(*destination.point);
-		if (const std::string refusal = moverGroundRefusal(m_ctx.navigation, to); !refusal.empty()) {
+		if (const std::string refusal = moverGroundRefusal(m_ctx.navigation, *destination.point); !refusal.empty()) {
 			return refuse("teleport: " + refusal);
 		}
 		// A colonist drops his task, its route and claims, and his action, the way he does when the
@@ -829,6 +822,7 @@ namespace world_sim {
 		if (auto* target = m_ctx.world->getComponent<ecs::MovementTarget>(id)) {
 			target->active = false;
 		}
+		const glm::vec2 to(devMetersFromLanding(*destination.point));
 		LOG_INFO(Game, "[DevAPI] teleport: #%llu -> (%.1f, %.1f)", static_cast<unsigned long long>(id), to.x, to.y);
 		m_ctx.ui->pushNotification("Dev", "Teleported", sitka::ToastSeverity::Info);
 		return {.okFields = ",\"point\":" + devPointJson(*destination.point)};
@@ -843,7 +837,7 @@ namespace world_sim {
 			if (!point.point) {
 				return refuse("select: " + point.error);
 			}
-			id = nearestColonist(playFrameVec(*point.point));
+			id = nearestColonist(*point.point);
 		} else {
 			LOG_WARNING(Game, "[DevAPI] select: needs colonist=<id> or at=x,y");
 			return {};
@@ -906,18 +900,18 @@ namespace world_sim {
 		if (!crateSpot.point) {
 			return refuse("package: " + crateSpot.error);
 		}
-		std::optional<cedar::Vec2> targetSpot;
+		std::optional<world::WorldPoint> targetSpot;
 		if (hasParam(cmd, "target")) {
 			const DevPoint target = pointParam(cmd, "target");
 			if (!target.point) {
 				return refuse("package: " + target.error);
 			}
-			targetSpot = playFrameVec(*target.point);
+			targetSpot = *target.point;
 		}
 		if (!targetSpot.has_value() && hasParam(cmd, "turn")) {
 			return refuse("package: turn= is the target's turn, and there is no target=; a crate waiting to be placed is turned as it is placed");
 		}
-		const cedar::Vec2 at = playFrameVec(*crateSpot.point);
+		const world::WorldPoint at = *crateSpot.point;
 		char*				   end = nullptr;
 		const std::string	   turnText = param(cmd, "turn", "0");
 		const double		   degrees = std::strtod(turnText.c_str(), &end);
@@ -929,21 +923,26 @@ namespace world_sim {
 			return refuse("package: the crate at " + refusal);
 		}
 		// The target is held to the rules a target the player picks is, but for the explored rule, as for any dev verb.
-		if (targetSpot.has_value()) {
+		// The placement gates and Packaged hold the placed-item index's landing metres.
+		const std::optional<glm::vec2> targetMeters =
+			targetSpot.has_value() ? std::optional<glm::vec2>(ecs::playFrameMeters(*targetSpot)) : std::nullopt;
+		if (targetMeters.has_value()) {
 			if (const std::optional<construction::PlacementRefusal> refusal =
-					m_ctx.placement->refusalAt(def, *targetSpot, turn, ecs::kInvalidEntity, PlacementSystem::PlacementRules::Dev)) {
+					m_ctx.placement->refusalAt(def, *targetMeters, turn, ecs::kInvalidEntity, PlacementSystem::PlacementRules::Dev)) {
 				return refuse("package: the target is refused: " + std::string(construction::placementRefusalLabel(*refusal)));
 			}
 		}
 		const ecs::EntityID crate = m_ctx.placement->spawnEntity(def, at, 0);
+		const glm::vec2 atMeters(devMetersFromLanding(at));
 		if (targetSpot.has_value()) {
 			m_ctx.world->addComponent<ecs::Packaged>(
-				crate, ecs::Packaged{.targetPosition = glm::vec2{targetSpot->x, targetSpot->y}, .targetRotation = assets::turnRadiansFromQuanta(turn)}
+				crate, ecs::Packaged{.targetPosition = targetMeters, .targetRotation = assets::turnRadiansFromQuanta(turn)}
 			);
-			LOG_INFO(Game, "[DevAPI] package: '%s' at (%.1f, %.1f), target (%.1f, %.1f)", def.c_str(), at.x, at.y, targetSpot->x, targetSpot->y);
+			const glm::vec2 targetLanding(devMetersFromLanding(*targetSpot));
+			LOG_INFO(Game, "[DevAPI] package: '%s' at (%.1f, %.1f), target (%.1f, %.1f)", def.c_str(), atMeters.x, atMeters.y, targetLanding.x, targetLanding.y);
 		} else {
 			m_ctx.world->addComponent<ecs::Packaged>(crate, ecs::Packaged{});
-			LOG_INFO(Game, "[DevAPI] package: '%s' at (%.1f, %.1f), waiting to be placed", def.c_str(), at.x, at.y);
+			LOG_INFO(Game, "[DevAPI] package: '%s' at (%.1f, %.1f), waiting to be placed", def.c_str(), atMeters.x, atMeters.y);
 		}
 		return {.okFields = ",\"entity\":" + std::to_string(static_cast<unsigned long long>(crate))};
 	}
@@ -965,7 +964,7 @@ namespace world_sim {
 		out << ",\"items\":[";
 		bool first = true;
 		for (auto [entity, location, rotation, appearance] : m_ctx.world->view<ecs::Location, ecs::Rotation, ecs::Appearance>()) {
-			const glm::vec2 position = ecs::playFrameMeters(location.point);
+			const glm::vec2 position(devMetersFromLanding(location.point));
 			if (!PlacementSystem::isPartsDef(appearance.defName)) {
 				continue;
 			}
@@ -1082,18 +1081,17 @@ namespace world_sim {
 		if (!order.valid()) {
 			return refuse("order: no order named \"" + name + "\"");
 		}
-		glm::vec2 at = ecs::playFrameMeters(position->point);
+		world::WorldPoint at = position->point;
 		if (hasParam(cmd, "at")) {
 			const DevPoint point = pointParam(cmd, "at");
 			if (!point.point) {
 				return refuse("order: " + point.error);
 			}
-			const cedar::Vec2 meters = playFrameVec(*point.point);
-			at = {meters.x, meters.y};
+			at = *point.point;
 		}
 		ecs::ChainTarget target;
 		target.identity = ecs::PointPlace{};
-		target.position = ecs::playFramePoint(at);
+		target.position = at;
 		target.goal = target.position;
 		switch (m_ctx.world->getSystem<ecs::AIDecisionSystem>().issueOrder(id, order, target)) {
 			case ecs::AIDecisionSystem::OrderRefusal::None:
@@ -1109,7 +1107,8 @@ namespace world_sim {
 			case ecs::AIDecisionSystem::OrderRefusal::InEpisode:
 				return refuse("order: #" + param(cmd, "colonist") + " is in an episode");
 		}
-		LOG_INFO(Game, "[DevAPI] order: #%llu %s at (%.1f, %.1f)", static_cast<unsigned long long>(id), name.c_str(), at.x, at.y);
+		const glm::vec2 atMeters(devMetersFromLanding(at));
+		LOG_INFO(Game, "[DevAPI] order: #%llu %s at (%.1f, %.1f)", static_cast<unsigned long long>(id), name.c_str(), atMeters.x, atMeters.y);
 		return {};
 	}
 
@@ -1150,7 +1149,7 @@ namespace world_sim {
 	}
 
 	DevRefusal DevCommandHandler::devFoundation(const app::DevRequest& cmd) {
-		const std::vector<cedar::Vec2> pts = playFrameVecs(pointsParam(cmd, "pts").points);
+		const std::vector<world::WorldPoint> pts = pointsParam(cmd, "pts").points;
 		// The WHOLE footprint must sit on buildable land (vertices, edges, AND interior).
 		// A footprint that spans water between on-land corners, or clips a water hole,
 		// refuses the whole placement (stamp nothing), matching the real build tool's gate.
@@ -1165,12 +1164,11 @@ namespace world_sim {
 
 		auto& constructionWorld = m_ctx.drawing->world();
 		// The one shape rule the verb keeps: nothing new flush against a part a removal is taking off, as the tools refuse.
-		// The corners are play-frame metres, read in a frame at the first.
-		const auto		   pointOf = [](cedar::Vec2 meters) { return ecs::playFramePoint(geometry::quantize(meters)); };
-		const world::Frame frame = world::Frame::at(pts.empty() ? world::WorldPoint{} : pointOf(pts.front()));
+		// The corners are read in a frame at the first, rounded to the millimetre lattice construction stores.
+		const world::Frame frame = world::Frame::at(pts.empty() ? devLandingPoint() : pts.front());
 		geometry::Ring	   ring;
-		for (const cedar::Vec2 point : pts) {
-			ring.push_back(frame.millimeters(pointOf(point)));
+		for (const world::WorldPoint point : pts) {
+			ring.push_back(frame.millimeters(point));
 		}
 		geometry::ensureCounterClockwise(ring);
 		const construction::ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), constructionWorld, frame);
@@ -1271,27 +1269,24 @@ namespace world_sim {
 		if (worldPoints.points.empty()) {
 			return reject("pts needs at least one 'x,y' pair");
 		}
-		const std::vector<cedar::Vec2> points = playFrameVecs(worldPoints.points);
-		for (const cedar::Vec2& point : points) {
-			if (!std::isfinite(point.x) || !std::isfinite(point.y) || std::abs(point.x) > kMaxCoordinateMeters ||
-				std::abs(point.y) > kMaxCoordinateMeters) {
-				return reject("a point is not finite or is out of range");
+		for (const world::WorldPoint point : worldPoints.points) {
+			const glm::dvec2 meters = devMetersFromLanding(point);
+			if (std::abs(meters.x) > kMaxCoordinateMeters || std::abs(meters.y) > kMaxCoordinateMeters) {
+				return reject("a point is out of range");
 			}
 		}
 
 		std::ostringstream out;
 		out << std::setprecision(std::numeric_limits<float>::max_digits10) << "{\"points\":[";
 		bool first = true;
-		for (std::size_t index = 0; index < points.size(); ++index) {
-			const cedar::Vec2& point = points[index];
-			const glm::vec2	   meters{point.x, point.y};
-			out << (first ? "" : ",") << "{\"x\":" << point.x << ",\"y\":" << point.y << ",\"point\":" << devPointJson(worldPoints.points[index])
-				<< ",\"onMesh\":" << flag(m_ctx.navigation->isOnMesh(meters))
-				<< ",\"valid\":" << flag(m_ctx.navigation->isValidPosition(meters)) << ",\"buildable\":"
-				<< flag(m_ctx.navigation->isPointBuildableOnceCleared(meters)) << ",\"buildableNow\":"
-				<< flag(m_ctx.navigation->isAreaBuildableNow({meters}));
+		for (const world::WorldPoint worldPoint : worldPoints.points) {
+			const glm::vec2 landing(devMetersFromLanding(worldPoint));
+			out << (first ? "" : ",") << "{\"x\":" << landing.x << ",\"y\":" << landing.y << ",\"point\":" << devPointJson(worldPoint)
+				<< ",\"onMesh\":" << flag(m_ctx.navigation->isOnMesh(worldPoint))
+				<< ",\"valid\":" << flag(m_ctx.navigation->isValidPosition(ecs::playFrameMeters(worldPoint))) << ",\"buildable\":"
+				<< flag(m_ctx.navigation->isPointBuildableOnceCleared(worldPoint)) << ",\"buildableNow\":"
+				<< flag(m_ctx.navigation->isAreaBuildableNow(std::vector<world::WorldPoint>{worldPoint}));
 			first = false;
-			const world::WorldPoint worldPoint = worldPoints.points[index];
 			const world::Chunk*		chunk = m_ctx.chunks->getChunk(world::heldChunkOf(worldPoint));
 			if (chunk == nullptr || !chunk->isReady()) {
 				out << ",\"chunk\":false}";
@@ -1336,14 +1331,14 @@ namespace world_sim {
 		std::vector<assets::FloraRect>			 loadedAreas;
 		std::vector<const assets::PlacedEntity*> entities;
 		const auto gather = [&](const assets::FloraRect& area) {
-			const world::WorldPoint low = ecs::playFramePoint(glm::vec2{area.minX, area.minY});
-			const glm::dvec2		size = world::offsetExact(low, ecs::playFramePoint(glm::vec2{area.maxX, area.maxY}));
+			const world::WorldPoint low = devPointFromLanding(glm::dvec2(area.minX, area.minY));
+			const glm::dvec2		size = world::offsetExact(low, devPointFromLanding(glm::dvec2(area.maxX, area.maxY)));
 			for (const world::ChunkCoordinate& coord : world::WorldGrid::active().chunksCovering(low, size)) {
 				const assets::SpatialIndex* index = m_ctx.placementIndex->getChunkIndex(coord);
 				if (index == nullptr) {
 					continue;
 				}
-				const glm::vec2 corner = ecs::playFrameMeters(world::WorldPoint(coord, glm::dvec2(0.0)));
+				const glm::vec2 corner(devMetersFromLanding(world::WorldPoint(coord, glm::dvec2(0.0))));
 				loadedAreas.push_back({corner.x, corner.y, corner.x + world::kChunkWorldSize, corner.y + world::kChunkWorldSize});
 				const auto nearby = index->queryBox(low, glm::vec2(size));
 				entities.insert(entities.end(), nearby.begin(), nearby.end());
@@ -1378,7 +1373,7 @@ namespace world_sim {
 			if (!nearPoint.point) {
 				return {.status = 400, .body = "{\"error\":\"flora: " + jsonEscape(nearPoint.error) + "\"}"};
 			}
-			const cedar::Vec2 nearMeters = playFrameVec(*nearPoint.point);
+			const glm::vec2 nearMeters(devMetersFromLanding(*nearPoint.point));
 			const float		  nearX = nearMeters.x;
 			const float		  nearY = nearMeters.y;
 			if (!assets::floraPointWithinWorld(nearX, nearY)) {
@@ -1421,7 +1416,7 @@ namespace world_sim {
 			int h = 0;
 			cedar::Primitives::getLogicalViewport(w, h);
 			const world::VisibleArea visible = m_ctx.camera->visibleArea(w, h, m_ctx.pixelsPerMeter);
-			const glm::vec2			 low = ecs::playFrameMeters(visible.low);
+			const glm::vec2			 low(devMetersFromLanding(visible.low));
 			const glm::vec2			 high = low + glm::vec2(visible.sizeMeters);
 			rect = {low.x, low.y, high.x, high.y};
 		}
@@ -1469,7 +1464,7 @@ namespace world_sim {
 	}
 
 	DevRefusal DevCommandHandler::devWalls(const app::DevRequest& cmd) {
-		std::vector<cedar::Vec2> pts = playFrameVecs(pointsParam(cmd, "pts").points);
+		std::vector<world::WorldPoint> pts = pointsParam(cmd, "pts").points;
 		const std::string material = param(cmd, "material", "Wood");
 		const std::string thickness = param(cmd, "thickness", "Standard");
 		// strtoull, not strtoul: FoundationId is 64-bit, and unsigned long is only 32-bit on Windows.
@@ -1527,7 +1522,6 @@ namespace world_sim {
 		if (!point.point) {
 			return refuse("test-base: " + point.error);
 		}
-		const std::optional<cedar::Vec2> at = playFrameVec(*point.point);
 		const std::optional<long> buildingsAsked = parseWholeNumber(param(cmd, "buildings", "12"));
 		if (!buildingsAsked.has_value() || *buildingsAsked < 1 || *buildingsAsked > kMostBuildings) {
 			return refuse("test-base: buildings must be a whole number from 1 to " + std::to_string(kMostBuildings));
@@ -1540,9 +1534,13 @@ namespace world_sim {
 
 		const ecs::NavigationSystem* navigation = m_ctx.navigation;
 		const auto					 groundRefusal = [navigation](const TestBaseBuilding& building) {
-			   return foundationGroundRefusal(navigation, building.footprint);
+			   std::vector<world::WorldPoint> footprint;
+			   for (const cedar::Vec2 corner : building.footprint) {
+				   footprint.push_back(building.frame.point(glm::vec2(corner)));
+			   }
+			   return foundationGroundRefusal(navigation, footprint);
 		};
-		const TestBaseResult result = buildTestBase(*m_ctx.drawing, *m_ctx.world, *at, static_cast<int>(*buildingsAsked), groundRefusal);
+		const TestBaseResult result = buildTestBase(*m_ctx.drawing, *m_ctx.world, *point.point, static_cast<int>(*buildingsAsked), groundRefusal);
 		if (const std::string failure = testBaseFailure(result); !failure.empty()) {
 			return refuse(failure);
 		}
@@ -1553,15 +1551,16 @@ namespace world_sim {
 			if (spawned >= *colonistsAsked) {
 				break;
 			}
-			if (!putDownRefusal(navigation, building.doorstepOutside).empty()) {
+			const world::WorldPoint doorstepOutside = building.frame.point(glm::vec2(building.doorstepOutside));
+			if (!putDownRefusal(navigation, doorstepOutside).empty()) {
 				continue;
 			}
-			const ecs::EntityID walker = m_ctx.spawnColonist({building.doorstepOutside.x, building.doorstepOutside.y}, "Walker " + std::to_string(spawned + 1));
+			const ecs::EntityID walker = m_ctx.spawnColonist(doorstepOutside, "Walker " + std::to_string(spawned + 1));
 			if (walker == ecs::kInvalidEntity) {
 				continue;
 			}
 			++spawned;
-			if (!ai.issuePlayerMoveOrder(walker, {building.doorstepInside.x, building.doorstepInside.y})) {
+			if (!ai.issuePlayerMoveOrder(walker, ecs::playFrameMeters(building.frame.point(glm::vec2(building.doorstepInside))))) {
 				LOG_WARNING(Game, "[DevAPI] test-base: walker %d has no way into its room", spawned);
 			}
 		}
@@ -1685,20 +1684,16 @@ namespace world_sim {
 		if (!point.point) {
 			return refuse("craft: " + point.error);
 		}
-		const cedar::Vec2 at = playFrameVec(*point.point);
-		ecs::EntityID		   station = ecs::kInvalidEntity;
-		float				   stationDistanceSquared = 0.0F;
+		ecs::EntityID station = ecs::kInvalidEntity;
+		double		  stationDistance = 0.0;
 		for (auto [entity, workQueue, location, appearance] : m_ctx.world->view<ecs::WorkQueue, ecs::Location, ecs::Appearance>()) {
-			const glm::vec2 position = ecs::playFrameMeters(location.point);
 			if (appearance.defName != recipe->stationDefName || !ecs::isWorkingStation(*m_ctx.world, entity)) {
 				continue;
 			}
-			const float distanceX = position.x - at.x;
-			const float distanceY = position.y - at.y;
-			const float distanceSquared = distanceX * distanceX + distanceY * distanceY;
-			if (station == ecs::kInvalidEntity || distanceSquared < stationDistanceSquared) {
+			const double distance = world::distanceMeters(*point.point, location.point);
+			if (station == ecs::kInvalidEntity || distance < stationDistance) {
 				station = entity;
-				stationDistanceSquared = distanceSquared;
+				stationDistance = distance;
 			}
 		}
 		if (station == ecs::kInvalidEntity) {
@@ -1723,7 +1718,7 @@ namespace world_sim {
 		if (!point.point) {
 			return reject(point.error);
 		}
-		const ecs::EntityID id = nearestStorageEntity(playFrameVec(*point.point));
+		const ecs::EntityID id = nearestStorageEntity(*point.point);
 		if (id == ecs::kInvalidEntity) {
 			return reject("no storage entity near the point");
 		}
@@ -1848,7 +1843,7 @@ namespace world_sim {
 
 	DevPoint DevCommandHandler::pointParam(const app::DevRequest& cmd, const std::string& key) const {
 		if (!hasParam(cmd, key)) {
-			return {.point = ecs::playFramePoint(glm::vec2(0.0F))};
+			return {.point = devLandingPoint()};
 		}
 		DevPoint point = parseDevPoint(param(cmd, key), entityLocations(*m_ctx.world));
 		if (!point.point) {
@@ -1868,15 +1863,6 @@ namespace world_sim {
 	std::string DevCommandHandler::pointField(ecs::EntityID entity) const {
 		const auto* location = m_ctx.world->getComponent<ecs::Location>(entity);
 		return location != nullptr ? ",\"point\":" + devPointJson(location->point) : std::string{};
-	}
-
-	std::vector<cedar::Vec2> DevCommandHandler::playFrameVecs(const std::vector<world::WorldPoint>& points) {
-		std::vector<cedar::Vec2> meters;
-		meters.reserve(points.size());
-		for (const world::WorldPoint point : points) {
-			meters.push_back(playFrameVec(point));
-		}
-		return meters;
 	}
 
 	cedar::Vec2 DevCommandHandler::spreadOffset(long i, long n, float radius) {
@@ -1941,7 +1927,8 @@ namespace world_sim {
 			if (episode->target.entity() != ecs::kInvalidEntity) {
 				out << "{\"entity\":" << static_cast<unsigned long long>(episode->target.entity()) << "}";
 			} else if (episode->target.resolved()) {
-				out << "{\"at\":[" << ecs::playFrameMeters(episode->target.position).x << "," << ecs::playFrameMeters(episode->target.position).y << "]}";
+				const glm::vec2 at(devMetersFromLanding(episode->target.position));
+				out << "{\"at\":[" << at.x << "," << at.y << "]}";
 			} else {
 				out << "null";
 			}
@@ -2001,10 +1988,11 @@ namespace world_sim {
 		}
 	} // namespace
 
-	void DevCommandHandler::serializeMovement(std::ostringstream& out, ecs::EntityID colonist, glm::vec2 position) {
+	void DevCommandHandler::serializeMovement(std::ostringstream& out, ecs::EntityID colonist, world::WorldPoint position) {
 		if (const auto* target = m_ctx.world->getComponent<ecs::MovementTarget>(colonist)) {
-			out << ",\"movement\":{\"active\":" << (target->active ? "true" : "false") << ",\"target\":[" << ecs::playFrameMeters(target->target).x << ","
-				<< ecs::playFrameMeters(target->target).y << "]";
+			const glm::vec2 targetMeters(devMetersFromLanding(target->target));
+			out << ",\"movement\":{\"active\":" << (target->active ? "true" : "false") << ",\"target\":[" << targetMeters.x << ","
+				<< targetMeters.y << "]";
 			if (const auto* velocity = m_ctx.world->getComponent<ecs::Velocity>(colonist)) {
 				out << ",\"velocity\":[" << velocity->value.x << "," << velocity->value.y << "]";
 			}
@@ -2018,16 +2006,16 @@ namespace world_sim {
 			out << ",\"route\":{\"valid\":" << (route->valid ? "true" : "false") << ",\"waypoints\":" << route->waypoints.size()
 				<< ",\"current\":" << route->current << ",\"builtNavVersion\":" << route->builtNavVersion << ",\"points\":[";
 			for (std::size_t index = 0; index < route->waypoints.size(); ++index) {
-				const glm::vec2 waypoint = ecs::playFrameMeters(route->waypoints[index]);
+				const glm::vec2 waypoint(devMetersFromLanding(route->waypoints[index]));
 				out << (index > 0 ? "," : "") << "[" << waypoint.x << "," << waypoint.y << "]";
 			}
 			out << "]";
 			if (!route->done()) {
-				const glm::vec2 next = ecs::playFrameMeters(route->waypoints[route->current]);
+				const glm::vec2 next(devMetersFromLanding(route->waypoints[route->current]));
 				out << ",\"next\":[" << next.x << "," << next.y << "]";
 				if (m_ctx.navigation != nullptr) {
-					const glm::vec2 sightStop = ecs::playFrameMeters(
-						m_ctx.navigation->stepWithinSight(colonist, ecs::playFramePoint(position), route->waypoints[route->current]));
+					const glm::vec2 sightStop(
+						devMetersFromLanding(m_ctx.navigation->stepWithinSight(colonist, position, route->waypoints[route->current])));
 					out << ",\"sightStop\":[" << sightStop.x << "," << sightStop.y << "]";
 				}
 			}
@@ -2053,7 +2041,7 @@ namespace world_sim {
 		out << "\"colonists\":[";
 		bool first = true;
 		for (auto [entity, colonist, location, needs, mood] : m_ctx.world->view<ecs::Colonist, ecs::Location, ecs::NeedsComponent, ecs::Mood>()) {
-			const glm::vec2 standing = ecs::playFrameMeters(location.point);
+			const glm::vec2 standing(devMetersFromLanding(location.point));
 			out << (first ? "" : ",");
 			first = false;
 			out << "{\"id\":" << static_cast<unsigned long long>(entity) << ",\"name\":\"" << jsonEscape(colonist.name) << "\""
@@ -2102,8 +2090,8 @@ namespace world_sim {
 			// Where his task sends him and what it works on there (a stand point beside its target, or the target itself),
 			// and a running chain by its chain id and the step it is on, the outermost chain's.
 			if (const auto* task = m_ctx.world->getComponent<ecs::Task>(entity); task != nullptr && task->isActive()) {
-				const glm::vec2 workTarget = ecs::playFrameMeters(task->workTarget());
-				const glm::vec2 standPoint = ecs::playFrameMeters(task->targetPosition);
+				const glm::vec2 workTarget(devMetersFromLanding(task->workTarget()));
+				const glm::vec2 standPoint(devMetersFromLanding(task->targetPosition));
 				out << ",\"task\":{\"reason\":\"" << jsonEscape(task->reason) << "\",\"standPoint\":[" << standPoint.x << ","
 					<< standPoint.y << "],\"workTarget\":[" << workTarget.x << "," << workTarget.y << "]";
 				if (task->chain.active() && m_ctx.entries != nullptr &&
@@ -2113,7 +2101,7 @@ namespace world_sim {
 				}
 				out << "}";
 			}
-			serializeMovement(out, entity, standing);
+			serializeMovement(out, entity, location.point);
 			if (const auto* inv = m_ctx.world->getComponent<ecs::Inventory>(entity)) {
 				// Aggregate hands + backpack so each defName appears once (no duplicate keys).
 				std::unordered_map<std::string, uint32_t> totals;
@@ -2247,12 +2235,12 @@ namespace world_sim {
 				<< (seg.state == construction::FoundationState::Built ? "Built" : "Blueprint") << "\",\"entity\":"
 				<< static_cast<unsigned long long>(seg.entity);
 			if (v0 != nullptr) {
-				const geometry::Vec2i64 start = ecs::playFrameMillimeters(v0->point);
-				out << ",\"x0\":" << (static_cast<double>(start.x) / 1000.0) << ",\"y0\":" << (static_cast<double>(start.y) / 1000.0);
+				const glm::dvec2 start = devMetersFromLanding(v0->point);
+				out << ",\"x0\":" << start.x << ",\"y0\":" << start.y;
 			}
 			if (v1 != nullptr) {
-				const geometry::Vec2i64 end = ecs::playFrameMillimeters(v1->point);
-				out << ",\"x1\":" << (static_cast<double>(end.x) / 1000.0) << ",\"y1\":" << (static_cast<double>(end.y) / 1000.0);
+				const glm::dvec2 end = devMetersFromLanding(v1->point);
+				out << ",\"x1\":" << end.x << ",\"y1\":" << end.y;
 			}
 
 			// Material progress from ECS mirror entity's StructureBlueprint
@@ -2275,7 +2263,7 @@ namespace world_sim {
 		out << "{\"stations\":[";
 		bool first = true;
 		for (auto [entity, workQueue, location] : m_ctx.world->view<ecs::WorkQueue, ecs::Location>()) {
-			const glm::vec2 meters = ecs::playFrameMeters(location.point);
+			const glm::vec2 meters(devMetersFromLanding(location.point));
 			if (!ecs::isWorkingStation(*m_ctx.world, entity)) {
 				continue;
 			}
@@ -2312,7 +2300,7 @@ namespace world_sim {
 		out << "{\"storages\":[";
 		bool first = true;
 		for (auto [entity, storageConfig, location, inventory] : m_ctx.world->view<ecs::StorageConfiguration, ecs::Location, ecs::Inventory>()) {
-			const glm::vec2 meters = ecs::playFrameMeters(location.point);
+			const glm::vec2 meters(devMetersFromLanding(location.point));
 			out << (first ? "" : ",");
 			first = false;
 
@@ -2368,7 +2356,7 @@ namespace world_sim {
 		if (m_ctx.camera != nullptr) {
 			// The sun at the centre of the view, which the day dial shows.
 			const world::WorldPoint		  centre = m_ctx.camera->center();
-			const glm::vec2				  centreMeters = ecs::playFrameMeters(centre);
+			const glm::vec2				  centreMeters(devMetersFromLanding(centre));
 			const worldgen::LatLon		  place = timeSystem.latLonAt(centre);
 			const worldgen::SunState	  sun = timeSystem.sunAt(centre);
 			const worldgen::SeasonState	  sunlight = worldgen::seasonAt(timeSystem.planetOrbit(), timeSystem.planetTime(), place);
@@ -2452,8 +2440,9 @@ namespace world_sim {
 		out << ",\"greatestRangeChangeMm\":" << greatestRangeChangeMm;
 		if (hasParam(cmd, "x") && hasParam(cmd, "y")) {
 			const glm::vec2 point{std::strtof(param(cmd, "x").c_str(), nullptr), std::strtof(param(cmd, "y").c_str(), nullptr)};
-			out << ",\"x\":" << point.x << ",\"y\":" << point.y << ",\"seen\":" << (visibility.isSeen(ecs::playFramePoint(point)) ? "true" : "false")
-			    << ",\"visible\":" << (visibility.isVisible(ecs::playFramePoint(point)) ? "true" : "false");
+			const world::WorldPoint asked = devPointFromLanding(glm::dvec2(point));
+			out << ",\"x\":" << point.x << ",\"y\":" << point.y << ",\"seen\":" << (visibility.isSeen(asked) ? "true" : "false")
+			    << ",\"visible\":" << (visibility.isVisible(asked) ? "true" : "false");
 		}
 		out << "}";
 		return out.str();

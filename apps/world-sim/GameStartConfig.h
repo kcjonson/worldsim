@@ -7,8 +7,11 @@
 
 #include "NewGameSetup.h"
 
+#include <world/coordinates/WorldPoint.h>
 #include <worldgen/data/GeneratedWorld.h>
 #include <worldgen/sampling/LandingSite.h>
+
+#include <glm/vec2.hpp>
 
 #include <memory>
 #include <vector>
@@ -22,6 +25,12 @@ namespace world_sim {
 // GameLoadingScene loads it (no in-game generation fallback).
 inline constexpr const char* kQuickstartPlanetResource =
 	"assets/planets/quickstart.wsplanet";
+
+// The drop the landing resolution chose, as a point: the spawn site is an offset from the landing origin, which is
+// the landing-laid sheet's zero until step 17 (world-coordinates.md section 13).
+[[nodiscard]] inline world::WorldPoint landingDropPoint(const worldgen::SpawnSite& spawn) {
+	return world::WorldPoint{} + glm::dvec2(spawn.xMeters, spawn.yMeters);
+}
 
 struct GameStartConfig {
 	// QuickStart: GameLoadingScene loads the prebuilt shipped planet and picks

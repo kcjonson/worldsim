@@ -1,11 +1,11 @@
 #include "scenes/game/dev/ConstructionStateJson.h"
 
+#include "scenes/game/dev/DevCoordinate.h"
 #include "scenes/game/dev/DevJson.h"
 
 #include <assets/ConstructionRegistry.h>
 #include <construction/ConstructionValidator.h>
 #include <construction/StructureFrame.h>
-#include <ecs/EntityPosition.h>
 
 #include <cstdint>
 #include <sstream>
@@ -34,9 +34,8 @@ namespace world_sim {
 		std::ostringstream out;
 		out << "[";
 		for (std::size_t corner = 0; corner < ring.size(); ++corner) {
-			const geometry::Vec2i64 millimeters = ecs::playFrameMillimeters(ring[corner]);
-			out << (corner == 0 ? "" : ",") << "{\"x\":" << jsonNumber(toMeters(static_cast<double>(millimeters.x)))
-				<< ",\"y\":" << jsonNumber(toMeters(static_cast<double>(millimeters.y))) << "}";
+			const glm::dvec2 meters = devMetersFromLanding(ring[corner]);
+			out << (corner == 0 ? "" : ",") << "{\"x\":" << jsonNumber(meters.x) << ",\"y\":" << jsonNumber(meters.y) << "}";
 		}
 		out << "]";
 		return out.str();
@@ -87,10 +86,10 @@ namespace world_sim {
 			const auto* end = segment != nullptr ? world.getVertex(segment->v1) : nullptr;
 			if (start != nullptr && end != nullptr) {
 				const double			along = static_cast<double>(opening.t);
-				const geometry::Vec2i64 from = ecs::playFrameMillimeters(start->point);
+				const glm::dvec2		from = devMetersFromLanding(start->point);
 				const geometry::Vec2i64 run = construction::millimetersBetween(start->point, end->point);
-				out << ",\"x\":" << jsonNumber(toMeters(static_cast<double>(from.x) + static_cast<double>(run.x) * along))
-					<< ",\"y\":" << jsonNumber(toMeters(static_cast<double>(from.y) + static_cast<double>(run.y) * along));
+				out << ",\"x\":" << jsonNumber(from.x + toMeters(static_cast<double>(run.x) * along))
+					<< ",\"y\":" << jsonNumber(from.y + toMeters(static_cast<double>(run.y) * along));
 			}
 
 			if (opening.entity != ecs::kInvalidEntity) {
