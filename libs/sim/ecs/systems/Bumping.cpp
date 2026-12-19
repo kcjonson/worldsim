@@ -18,16 +18,15 @@
 namespace ecs {
 
 	void AIDecisionSystem::bumpLowerRungs(EntityID bumper, const Task& task, const ChainTarget& target) {
-		const uint8_t rung = task.rankedTier(assets::PriorityConfig::Get().decisionRungs().idle);
-		if (!assets::PriorityConfig::Get().bumps(rung) || !target.resolved() || target.kind == ChainTarget::Kind::Place) {
+		const uint8_t					 rung = task.rankedTier(assets::PriorityConfig::Get().decisionRungs().idle);
+		const std::optional<ClaimTarget> claimed = target.claimedTarget();
+		if (!assets::PriorityConfig::Get().bumps(rung) || target.kind() == ChainTarget::Kind::Place || !claimed.has_value()) {
 			return;
 		}
 		ensureClaimIndex();
 		const ClaimExclusion self = ClaimExclusion::of(task);
-		const bool			 storage = target.kind == ChainTarget::Kind::StorageContainer;
-		const uint64_t		 targetKey = target.claimKey != 0 ? target.claimKey : storage ? static_cast<uint64_t>(target.entity) : target.key;
 		for (const Claim& claim : task.claims) {
-			if ((claim.kind() != ClaimKind::Use && claim.kind() != ClaimKind::SourceQuantity) || claim.target() != targetKey) {
+			if ((claim.kind() != ClaimKind::Use && claim.kind() != ClaimKind::SourceQuantity) || claim.target() != claimed) {
 				continue;
 			}
 			bumpCandidates.clear();
@@ -92,8 +91,7 @@ namespace ecs {
 		// switch path, which settles his hands, his record, and his cargo as any interruption does.
 		const uint8_t held = task->claims.size();
 		task->claims.eraseIf([&taken](const Claim& claim) {
-			return (claim.kind() == ClaimKind::Use || claim.kind() == ClaimKind::SourceQuantity) && claim.targetKind() == taken.targetKind() &&
-				   claim.target() == taken.target();
+			return (claim.kind() == ClaimKind::Use || claim.kind() == ClaimKind::SourceQuantity) && claim.target() == taken.target();
 		});
 		// A holder with two claims under one key is bumped once.
 		if (task->claims.size() == held) {

@@ -6,6 +6,7 @@
 // See /docs/design/game-systems/colonists/memory.md for design details.
 
 #include "../ISystem.h"
+#include "../PlaceKey.h"
 #include "../EntityID.h"
 
 #include <vision/GeometryIndex.h>
@@ -312,7 +313,7 @@ class VisionSystem : public ISystem {
 	// A remembered entity in view that the placement index doesn't hold: forgotten unless pass 2
 	// sees it in the ECS. Sorted by key for pass 2's lookup; reused across observers.
 	struct StaleCandidate {
-		uint64_t		  key = 0;
+			PlaceKey		  key;
 		world::WorldPoint position;
 		uint32_t  defNameId = 0;
 		bool	  seen = false;

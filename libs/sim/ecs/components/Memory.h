@@ -152,8 +152,7 @@ namespace ecs {
 
 		// --- Primary Storage ---
 
-		/// Known static world entities (from SpatialIndex)
-		/// Key: hash of position + defNameId
+		/// Known static world entities (from SpatialIndex), by place key: the 0.1 m cell and the definition.
 		std::unordered_map<PlaceKey, KnownWorldEntity> knownWorldEntities;
 
 		/// Bumped whenever a world entity is remembered for the first time or forgotten, so a decision can
@@ -197,7 +196,7 @@ namespace ecs {
 
 		static constexpr uint32_t kLruNull = 0xFFFFFFFFU;
 		struct LruNode {
-			PlaceKey key = 0;
+			PlaceKey key;
 			uint32_t prev = kLruNull;
 			uint32_t next = kLruNull;
 		};

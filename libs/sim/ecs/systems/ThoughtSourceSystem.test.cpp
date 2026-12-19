@@ -139,8 +139,7 @@ namespace ecs::test {
 			void sleep(uint32_t bed) {
 				const glm::vec2 at = ecs::playFrameMeters(world.getComponent<ecs::Location>(colonist)->point);
 				ChainTarget		target;
-				target.kind = bed == 0 ? ChainTarget::Kind::Place : ChainTarget::Kind::Thing;
-				target.key = bed == 0 ? 0U : placeKey(playFramePoint(at), bed);
+				target.identity = bed == 0 ? TargetIdentity{PointPlace{}} : TargetIdentity{placeKey(playFramePoint(at), bed)};
 				target.defNameId = bed;
 				target.position = ecs::playFramePoint(at);
 				target.goal = ecs::playFramePoint(at);
@@ -159,7 +158,7 @@ namespace ecs::test {
 			void eat() {
 				setHunger(20.0F);
 				ChainTarget here;
-				here.kind = ChainTarget::Kind::Place;
+				here.identity = PointPlace{};
 				here.position = world.getComponent<Location>(colonist)->point;
 				here.goal = here.position;
 				const NeedMask hunger = world.getComponent<NeedsComponent>(colonist)->bitOf("hunger");

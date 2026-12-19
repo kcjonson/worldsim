@@ -15,6 +15,7 @@
 #include <ecs/ClaimIndex.h>
 #include <ecs/EntityID.h>
 #include <ecs/PlaceKey.h>
+#include <ecs/TargetIdentity.h>
 
 #include <assets/ConditionConfig.h>
 #include <assets/Entries.h>
@@ -31,8 +32,10 @@
 #include <random>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace assets {
@@ -59,7 +62,7 @@ namespace queries {
 	/// A storage container the colony knows and one item it holds: each pair is a candidate of a `<from container>` row.
 	struct KnownStorageContainer {
 		ecs::EntityID storageContainer = ecs::kInvalidEntity;
-		ecs::PlaceKey	  key = 0; // the storage container's place key, as Memory files it
+		ecs::PlaceKey	  key; // the storage container's place key, as Memory files it
 		world::WorldPoint position;
 		uint32_t	  item = 0;
 		uint32_t	  quantity = 0;
@@ -204,7 +207,7 @@ namespace queries {
 		/// The memory key (or storage container key) of the target the creature is heading for: asked first, among the rows that
 		/// are not fallback rows, and taken alone when it still survives in the upper prefer class, or in the
 		/// lower class when nothing of the upper class survives.
-		std::optional<uint64_t> keepKey;
+		std::optional<ecs::PlaceKey> keepKey;
 		/// With a margin, a kept remembered thing is not taken alone: it is asked first with the score of this many metres of
 		/// distance added, and the walk goes on, so another wins only by beating it by more than that.
 		float keepMarginMeters = 0.0F;
@@ -262,21 +265,20 @@ namespace queries {
 	enum class PassOverReason : uint8_t { None, Verdict, Packaged, Exhausted, Unreachable, Regrowing, Claimed };
 
 	struct QueryCandidate {
-		CandidateKind kind = CandidateKind::Thing;
+		/// Which one it is, and so its kind: a thing's place key as Memory files it, a storage container's, a mover, a
+		/// destination, a builder spot or the goal's stand, an `around` point or a point alone. The evaluator never makes one
+		/// with none.
+		ecs::TargetIdentity identity;
 		/// The first `<from>` row that names it, by its position among the query's rows.
 		uint16_t sourceRow = 0;
 		bool	 fallback = false;
 		/// Found by a `<from goal="blockers"/>` row: removed whatever it would give, so never passed over for regrowing.
 		bool blocker = false;
 		/// 0 when every prefer row keeps it, 1 when one would exclude it.
-		uint8_t preferClass = 0;
-		/// A thing's memory key, a storage container's world key, a mover's entity id, an `around` point's draw
-		/// index, a spot's index.
-		uint64_t	  key = 0;
-		uint32_t	  defNameId = 0;
+		uint8_t	 preferClass = 0;
+		uint32_t defNameId = 0;
 		/// What it is a source of: a pile's or a storage container's item, a harvestable's yield.
 		uint32_t	  item = 0;
-		ecs::EntityID entity = ecs::kInvalidEntity;
 		world::WorldPoint position;
 		/// Where a route to it ends: itself, or the stand point beside the obstacle it lies in.
 		world::WorldPoint goal;
@@ -294,9 +296,34 @@ namespace queries {
 		/// The claim the target takes when its step names it: use for a thing taken whole, source quantity for
 		/// a pile or a storage container (the smaller of what is wanted and what is left), a slot for a builder spot. A
 		/// thing cut for a meal carries the meal as its quantity.
-		ecs::ClaimTarget  claimTarget{};
+		std::optional<ecs::ClaimTarget> claimTarget;
 		assets::ClaimKind claimKind = assets::ClaimKind::Use;
 		uint32_t		  claimQuantity = 1;
+
+		[[nodiscard]] CandidateKind kind() const {
+			return std::visit(
+				[]<typename Alternative>(const Alternative&) {
+					if constexpr (std::is_same_v<Alternative, ecs::PlaceKey>) {
+						return CandidateKind::Thing;
+					} else if constexpr (std::is_same_v<Alternative, ecs::StorageContainerKey>) {
+						return CandidateKind::StorageContainer;
+					} else if constexpr (std::is_same_v<Alternative, ecs::MoverKey>) {
+						return CandidateKind::Mover;
+					} else if constexpr (std::is_same_v<Alternative, ecs::EntityKey>) {
+						return CandidateKind::Destination;
+					} else if constexpr (std::is_same_v<Alternative, ecs::SpotIndex> || std::is_same_v<Alternative, ecs::GoalStand>) {
+						return CandidateKind::Spot;
+					} else {
+						return CandidateKind::Place;
+					}
+				},
+				identity
+			);
+		}
+		/// The remembered thing's place key; none for any other kind.
+		[[nodiscard]] const ecs::PlaceKey* thing() const { return std::get_if<ecs::PlaceKey>(&identity); }
+		/// A storage container, a mover, or a destination; kInvalidEntity otherwise.
+		[[nodiscard]] ecs::EntityID entity() const { return ecs::entityOf(identity); }
 	};
 
 	enum class QueryOutcome : uint8_t {
@@ -533,7 +560,7 @@ namespace queries {
 
 		struct ThingStep {
 			float		   distanceSquared = 0.0F;
-			ecs::PlaceKey  key = 0;
+			ecs::PlaceKey key;
 			glm::vec2	   offset{0.0F, 0.0F}; // from the creature
 			uint32_t	   defNameId = 0;
 		};
@@ -541,7 +568,7 @@ namespace queries {
 		/// What one seed offers the evaluation next: its next thing (`ordered`), or the nearest its next cell can hold.
 		struct SeedStep {
 			float		  distanceSquared = 0.0F;
-			ecs::PlaceKey key = 0;
+			ecs::PlaceKey key;
 			glm::vec2	  offset{0.0F, 0.0F}; // a thing's, from the creature
 			uint32_t	  definition = 0;
 			uint32_t	  seed = 0;

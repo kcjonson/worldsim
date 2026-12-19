@@ -12,6 +12,7 @@
 // the entries under one key. Table slots carry a generation, so a rebuild empties the table without
 // touching it; entries, groups, and table keep their storage across rebuilds.
 
+#include "ClaimTarget.h"
 #include "EntityID.h"
 #include "components/Task.h"
 
@@ -25,10 +26,6 @@ namespace ecs {
 
 	class World;
 
-	struct ClaimTarget {
-		TargetKind kind = TargetKind::Entity;
-		uint64_t   key = 0;
-	};
 
 	/// The instance ids a query leaves out: a colonist's own current task and its suspended record,
 	/// so the work it is doing does not read as taken. 0 excludes nothing.
@@ -113,7 +110,7 @@ namespace ecs {
 		[[nodiscard]] SourceShare sourceClaimedWhere(ClaimTarget source, uint32_t itemDefNameId, ClaimExclusion exclude, Accept&& accept) const {
 			uint64_t	total = 0;
 			SourceShare share;
-			forEachUnder(keyOf(KeyTag::Source, source.kind, source.key, itemDefNameId), exclude, [&](const Entry& entry) {
+			forEachUnder(keyOf(KeyTag::Source, source, itemDefNameId), exclude, [&](const Entry& entry) {
 				if (accept(entry.holder)) {
 					total += entry.claim.quantity();
 					if (!share.holder || outranks(entry.holder, *share.holder)) {
@@ -143,7 +140,7 @@ namespace ecs {
 		template <typename Accept>
 		[[nodiscard]] std::optional<ClaimHolder> useHolderWhere(ClaimTarget target, ClaimExclusion exclude, Accept&& accept) const {
 			std::optional<ClaimHolder> best;
-			forEachUnder(keyOf(KeyTag::Use, target.kind, target.key, 0), exclude, [&](const Entry& entry) {
+			forEachUnder(keyOf(KeyTag::Use, target, 0), exclude, [&](const Entry& entry) {
 				if (accept(entry.holder) && (!best || outranks(entry.holder, *best))) {
 					best = entry.holder;
 				}
@@ -210,21 +207,18 @@ namespace ecs {
 
 		// Built only through keyOf, which names every field, so no key falls back to a default key space.
 		struct Key {
-			uint64_t   target = 0;
-			uint32_t   sub = 0; // item, or 0
-			KeyTag	   tag = KeyTag::Use;
-			TargetKind targetKind = TargetKind::WorldKey;
+			ClaimTarget target;
+			uint32_t	sub = 0; // item, or 0
+			KeyTag		tag = KeyTag::Use;
 
 			bool operator==(const Key&) const = default;
 		};
-		[[nodiscard]] static Key keyOf(KeyTag tag, TargetKind targetKind, uint64_t target, uint32_t sub) {
-			return {.target = target, .sub = sub, .tag = tag, .targetKind = targetKind};
-		}
+		[[nodiscard]] static Key keyOf(KeyTag tag, ClaimTarget target, uint32_t sub) { return {.target = target, .sub = sub, .tag = tag}; }
 
 		struct Bucket {
-			Key		 key;
-			uint32_t value = kNone;
-			uint32_t generation = 0;
+			std::optional<Key> key; // none in a slot never filled
+			uint32_t		   value = kNone;
+			uint32_t		   generation = 0;
 		};
 
 		[[nodiscard]] static uint64_t bucketOf(const Key& key);
@@ -265,13 +259,12 @@ namespace ecs {
 		// One claim's identity for the validator's subset comparison. Tier is left out: isSameTask may
 		// re-tier a live task between the rebuild and the check without changing what it claims.
 		struct ClaimIdentity {
-			uint64_t   instanceId;
-			uint64_t   target;
-			uint32_t   itemDefNameId;
-			uint16_t   slotIndex;
-			ClaimKind  kind;
-			TargetKind targetKind;
-			uint32_t   quantity;
+			uint64_t	instanceId;
+			ClaimTarget target;
+			uint32_t	itemDefNameId;
+			uint16_t	slotIndex;
+			ClaimKind	kind;
+			uint32_t	quantity;
 		};
 		/// Every unretired entry's identity into `out`, sorted, equal identities merged into one summed
 		/// quantity.
@@ -296,7 +289,7 @@ namespace ecs {
 	template <typename StackRoomFn>
 	uint32_t ClaimIndex::inboundSlots(EntityID destination, ClaimExclusion exclude, StackRoomFn&& stackRoom) const {
 		uint64_t slots = 0;
-		for (uint32_t group = find(keyOf(KeyTag::InboundDestination, TargetKind::Entity, destination, 0)); group != kNone;
+		for (uint32_t group = find(keyOf(KeyTag::InboundDestination, ClaimTarget::entity(destination), 0)); group != kNone;
 			 group = groups[group].nextGroup) {
 			uint64_t quantity = 0;
 			for (uint32_t index = groups[group].firstEntry; index != kNone; index = entries[index].next) {

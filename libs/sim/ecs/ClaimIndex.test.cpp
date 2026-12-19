@@ -11,8 +11,15 @@
 namespace ecs::test {
 
 	namespace {
-		constexpr uint64_t kPile = 0xA11CE;
-		constexpr uint64_t kTree = 0x7EE;
+		constexpr uint64_t kPileColumn = 0xA11CE;
+		constexpr uint64_t kTreeColumn = 0x7EE;
+
+		PlaceKey placeAt(uint64_t column) {
+			return {.column = static_cast<int64_t>(column)};
+		}
+
+		const PlaceKey	   kPile = placeAt(kPileColumn);
+		const PlaceKey	   kTree = placeAt(kTreeColumn);
 		constexpr EntityID kStorageContainer = 501;
 		constexpr EntityID kStation = 502;
 		constexpr uint64_t kRoot = 77;
@@ -47,20 +54,24 @@ namespace ecs::test {
 			return colonist;
 		}
 
-		const ClaimTarget kPileTarget{.kind = TargetKind::WorldKey, .key = kPile};
-		const ClaimTarget kTreeTarget{.kind = TargetKind::WorldKey, .key = kTree};
-		const ClaimTarget kStationTarget{.kind = TargetKind::Entity, .key = kStation};
+		const ClaimTarget kPileTarget = ClaimTarget::worldKey(kPile);
+		const ClaimTarget kTreeTarget = ClaimTarget::worldKey(kTree);
+		const ClaimTarget kStationTarget = ClaimTarget::entity(kStation);
 	} // namespace
 
 	TEST(ClaimIndexTest, RebuildSumsEveryKindAcrossTasks) {
 		World world;
 		addColonist(world, {.instanceId = 1,
-							.claims = {Claim::sourceQuantity(TargetKind::WorldKey, kPile, kWood, 5), Claim::inbound(kStorageContainer, kWood, 5),
-									   Claim::inFlight(kRoot, kWood, 5)}});
+			 .claims = {
+				 Claim::sourceQuantity(kPile, kWood, 5), Claim::inbound(kStorageContainer, kWood, 5), Claim::inFlight(kRoot, kWood, 5)
+			 }}
+		);
 		addColonist(world, {.instanceId = 2,
-							.claims = {Claim::sourceQuantity(TargetKind::WorldKey, kPile, kWood, 3), Claim::inbound(kStorageContainer, kWood, 3),
-									   Claim::inFlight(kRoot, kWood, 3)}});
-		addColonist(world, {.instanceId = 3, .claims = {Claim::use(TargetKind::WorldKey, kTree), Claim::inFlight(kRoot, kWood, 8)}});
+			 .claims = {
+				 Claim::sourceQuantity(kPile, kWood, 3), Claim::inbound(kStorageContainer, kWood, 3), Claim::inFlight(kRoot, kWood, 3)
+			 }}
+		);
+		addColonist(world, {.instanceId = 3, .claims = {Claim::use(kTree), Claim::inFlight(kRoot, kWood, 8)}});
 		addColonist(world, {.instanceId = 4, .rung = "committed_work", .claims = {Claim::slot(kStation)}});
 
 		ClaimIndex index;
@@ -76,13 +87,13 @@ namespace ecs::test {
 		// The station's one unnumbered slot is held against every numbered slot on it too.
 		EXPECT_EQ(index.slotHolder(kStationTarget, 0, {})->instanceId, 4U);
 		// The same integer in another key space is a different target.
-		EXPECT_FALSE(index.useHolder({.kind = TargetKind::Entity, .key = kTree}, {}).has_value());
+		EXPECT_FALSE(index.useHolder(ClaimTarget::entity(kTreeColumn), {}).has_value());
 	}
 
 	TEST(ClaimIndexTest, QueriesLeaveOutTheExcludedInstance) {
 		World world;
-		addColonist(world, {.instanceId = 1, .claims = {Claim::sourceQuantity(TargetKind::WorldKey, kPile, kWood, 5), Claim::use(TargetKind::WorldKey, kTree)}});
-		addColonist(world, {.instanceId = 2, .claims = {Claim::sourceQuantity(TargetKind::WorldKey, kPile, kWood, 3)}});
+		addColonist(world, {.instanceId = 1, .claims = {Claim::sourceQuantity(kPile, kWood, 5), Claim::use(kTree)}});
+		addColonist(world, {.instanceId = 2, .claims = {Claim::sourceQuantity(kPile, kWood, 3)}});
 
 		ClaimIndex index;
 		index.rebuild(world);
@@ -99,10 +110,8 @@ namespace ecs::test {
 	// A filtered holder query passes over holders the filter rejects, however they rank.
 	TEST(ClaimIndexTest, UseHolderWhereSkipsHoldersTheFilterRejects) {
 		World		   world;
-		const EntityID worker =
-			addColonist(world, {.instanceId = 1, .rung = "committed_work", .claims = {Claim::use(TargetKind::WorldKey, kTree)}});
-		const EntityID eater =
-			addColonist(world, {.instanceId = 2, .rung = "ordinary_need", .claims = {Claim::use(TargetKind::WorldKey, kTree)}});
+		const EntityID worker = addColonist(world, {.instanceId = 1, .rung = "committed_work", .claims = {Claim::use(kTree)}});
+		const EntityID eater = addColonist(world, {.instanceId = 2, .rung = "ordinary_need", .claims = {Claim::use(kTree)}});
 		world.getComponent<Task>(eater)->chain.needs = slotBit(0);
 
 		ClaimIndex index;
@@ -115,7 +124,7 @@ namespace ecs::test {
 
 	TEST(ClaimIndexTest, ClearedTaskContributesNothing) {
 		World		   world;
-		const EntityID colonist = addColonist(world, {.instanceId = 1, .claims = {Claim::use(TargetKind::WorldKey, kTree), Claim::inFlight(kRoot, kWood, 4)}});
+		const EntityID colonist = addColonist(world, {.instanceId = 1, .claims = {Claim::use(kTree), Claim::inFlight(kRoot, kWood, 4)}});
 
 		ClaimIndex index;
 		index.rebuild(world);
@@ -210,14 +219,10 @@ namespace ecs::test {
 	TEST(ClaimIndexTest, HolderIsTheHighestRankedClaimant) {
 		World world;
 		addColonist(
-			world,
-			{.instanceId = 1,
-			 .claimSeq = 1,
-			 .rung = "opportunistic_work",
-			 .claims = {Claim::use(TargetKind::WorldKey, kTree), Claim::slot(kStation)}}
+			world, {.instanceId = 1, .claimSeq = 1, .rung = "opportunistic_work", .claims = {Claim::use(kTree), Claim::slot(kStation)}}
 		);
-		addColonist(world, {.instanceId = 2, .claimSeq = 3, .rung = "critical_need", .claims = {Claim::use(TargetKind::WorldKey, kTree)}});
-		addColonist(world, {.instanceId = 3, .claimSeq = 2, .rung = "critical_need", .claims = {Claim::use(TargetKind::WorldKey, kTree)}});
+		addColonist(world, {.instanceId = 2, .claimSeq = 3, .rung = "critical_need", .claims = {Claim::use(kTree)}});
+		addColonist(world, {.instanceId = 3, .claimSeq = 2, .rung = "critical_need", .claims = {Claim::use(kTree)}});
 		addColonist(world, {.instanceId = 4, .claimSeq = 4, .rung = "committed_work", .claims = {Claim::slot(kStation)}});
 
 		ClaimIndex index;
@@ -232,8 +237,13 @@ namespace ecs::test {
 		World world;
 		for (uint64_t colonist = 1; colonist <= 100; ++colonist) {
 			addColonist(world, {.instanceId = colonist,
-								.claims = {Claim::sourceQuantity(TargetKind::WorldKey, kPile + colonist, kWood, 2), Claim::inbound(kStorageContainer + colonist, kWood, 2),
-										   Claim::inFlight(kRoot, kWood, 2), Claim::use(TargetKind::WorldKey, kTree + colonist)}});
+				 .claims = {
+					 Claim::sourceQuantity(placeAt(kPileColumn + colonist), kWood, 2),
+					 Claim::inbound(kStorageContainer + colonist, kWood, 2),
+					 Claim::inFlight(kRoot, kWood, 2),
+					 Claim::use(placeAt(kTreeColumn + colonist))
+				 }}
+			);
 		}
 
 		ClaimIndex index;
@@ -243,9 +253,9 @@ namespace ecs::test {
 		EXPECT_EQ(index.size(), 400U);
 		EXPECT_EQ(index.inFlight(kRoot, kWood, {}), 200U);
 		for (uint64_t colonist = 1; colonist <= 100; ++colonist) {
-			ASSERT_EQ(index.sourceClaimed({.kind = TargetKind::WorldKey, .key = kPile + colonist}, kWood, {}), 2U);
+			ASSERT_EQ(index.sourceClaimed(ClaimTarget::worldKey(placeAt(kPileColumn + colonist)), kWood, {}), 2U);
 			ASSERT_EQ(index.inboundItems(kStorageContainer + colonist, kWood, {}), 2U);
-			ASSERT_EQ(index.useHolder({.kind = TargetKind::WorldKey, .key = kTree + colonist}, {})->instanceId, colonist);
+			ASSERT_EQ(index.useHolder(ClaimTarget::worldKey(placeAt(kTreeColumn + colonist)), {})->instanceId, colonist);
 		}
 	}
 
@@ -322,7 +332,7 @@ namespace ecs::test {
 
 	TEST(ClaimIndexValidatorTest, AcceptsSurplusLeftByAClearedInstance) {
 		World		   world;
-		const EntityID colonist = addColonist(world, {.instanceId = 1, .claims = {Claim::use(TargetKind::WorldKey, kTree)}});
+		const EntityID colonist = addColonist(world, {.instanceId = 1, .claims = {Claim::use(kTree)}});
 		ClaimIndex	   index;
 		ClaimIndex	   scratch;
 		index.rebuild(world);
@@ -331,7 +341,7 @@ namespace ecs::test {
 		task.clear();
 		task.chain.depth = 1;
 		task.instanceId = 2;
-		ASSERT_TRUE(task.claims.push(Claim::sourceQuantity(TargetKind::WorldKey, kPile, kWood, 4)));
+		ASSERT_TRUE(task.claims.push(Claim::sourceQuantity(kPile, kWood, 4)));
 		index.append(colonist, task);
 
 		EXPECT_EQ(index.findViolation(world, scratch), std::nullopt);
@@ -339,7 +349,7 @@ namespace ecs::test {
 
 	TEST(ClaimIndexValidatorTest, RejectsAClaimMissingFromTheIndex) {
 		World		   world;
-		const EntityID colonist = addColonist(world, {.instanceId = 1, .claims = {Claim::use(TargetKind::WorldKey, kTree)}});
+		const EntityID colonist = addColonist(world, {.instanceId = 1, .claims = {Claim::use(kTree)}});
 		ClaimIndex	   index;
 		ClaimIndex	   scratch;
 		index.rebuild(world);

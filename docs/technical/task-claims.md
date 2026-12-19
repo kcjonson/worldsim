@@ -134,15 +134,21 @@ because someone else claimed it.
 
 ### Target keys
 
-Each claim carries a target-kind tag, because the three key spaces overlap as raw integers:
+Each claim's target (`ClaimTarget`) is a variant with one alternative per key space: a `PlaceKey` (the 0.1 m cell
+and the definition themselves), an `EntityID`, or a `GoalId`. No integer is read in two key spaces, and a target
+holds only its own kind's key. Its constructors are typed (a `PlaceKey`, a `GoalId`, or `ClaimTarget::entity`), so a
+bare integer is no target, and none builds an empty one: where there may be no target, it is a
+`std::optional<ClaimTarget>` (`ChainTarget::claimedTarget()` for a place or an unresolved target).
+
+The kinds:
 
 | Kind | Key | Example |
 |---|---|---|
-| WorldKey | the Memory world-entity key, `placeKey(point, defNameId)` | tree, berry bush, ground pile |
-| Entity | `EntityID` | storage container, crafting station, blueprint, packaged item, colonist |
-| Goal | `GoalTask::id` | craft, storage umbrella, construction umbrella |
+| WorldKey | the Memory place key, `placeKey(point, defNameId)` (`ClaimTarget::place()`) | tree, berry bush, ground pile |
+| Entity | `EntityID` (`ClaimTarget::entityId()`) | storage container, crafting station, blueprint, packaged item, colonist |
+| Goal | `GoalTask::id`, as a `GoalId` (`ClaimTarget::goalId()`) | craft, storage umbrella, construction umbrella |
 
-The Memory key is what a chain's target holds for a remembered thing (`ChainTarget::key`), so claims on
+The place key is what a chain's target holds for a remembered thing (`ChainTarget::identity`), so claims on
 remembered things use the key every colonist computes for the same object. A pile is both a WorldKey
 (how colonists know it) and an `EntityID` (its `ResourceStack`); claims use the WorldKey, and
 `LoosePileIndex` (below) resolves it to the pile entity.
@@ -163,15 +169,17 @@ The data on the task (`Task.h`):
 
 ```cpp
 enum class ClaimKind : uint8_t { Use, SourceQuantity, Slot, Inbound, InFlight };
-enum class TargetKind : uint8_t { WorldKey, Entity, Goal };
+struct GoalId { uint64_t value; };
 
-class Claim {                   // built only through per-kind factories, which fix the target kind
-    uint64_t   targetId;
-    uint32_t   item;            // 0 for Use and Slot
-    uint32_t   count;           // 1 for Use and Slot
-    uint16_t   slotNumber;      // numbered slots (builder positions); kAnySlot otherwise
-    ClaimKind  claimKind;
-    TargetKind space;
+// built through ClaimTarget::worldKey, ::entity, ::goal; no default, no bare integer
+struct ClaimTarget : std::variant<PlaceKey, EntityID, GoalId> {};
+
+class Claim {                   // built only through per-kind factories, typed by the key they take
+    ClaimTarget on;
+    uint32_t    item;           // 0 for Use and Slot
+    uint32_t    count;          // 1 for Use and Slot
+    uint16_t    slotNumber;     // numbered slots (builder positions); kAnySlot otherwise
+    ClaimKind   claimKind;
 };
 
 struct SuspendedWork {          // one interrupted work task, kept across a need
@@ -194,8 +202,9 @@ aborts in development builds. Both ids come from one counter on `GoalTaskRegistr
 (`allocateClaimSeq`): at acceptance a task takes the next number as its instance id and its sequence
 alike; a task that takes over cargo or adopts a record keeps that record's older ones.
 
-The factories fix the key space (Use and SourceQuantity name theirs, Slot and Inbound are Entity,
-InFlight is Goal), so no claim can be filed where its queries never look. A target's `kAnySlot` is
+The factories fix the key space by their argument's type (Use and SourceQuantity take a `PlaceKey` for a
+remembered thing or an `EntityID` for an entity, Slot and Inbound an `EntityID`, InFlight a goal id), so no claim
+can be filed where its queries never look. A target's `kAnySlot` is
 its one unnumbered slot (a station) and conflicts with every slot on that target, numbered or not;
 two numbered slots conflict only with themselves.
 

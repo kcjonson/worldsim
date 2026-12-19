@@ -282,9 +282,8 @@ namespace ecs::test {
 		/// An entity at `at` as a work chain's destination: a station a craft is switched to.
 		ChainTarget stationAt(glm::vec2 at) {
 			ChainTarget station;
-			station.kind = ChainTarget::Kind::Entity;
-			station.entity = world->createEntity();
-			ecs::setPosition(*world, station.entity, ecs::playFramePoint(at));
+			station.identity = EntityKey{world->createEntity()};
+			ecs::setPosition(*world, station.entity(), ecs::playFramePoint(at));
 			station.position = ecs::playFramePoint(at);
 			station.goal = ecs::playFramePoint(at);
 			return station;
@@ -299,7 +298,7 @@ namespace ecs::test {
 				.chain = ecs::testing::shippedEntries().findChain(std::string(chain)).index,
 				.goalId = goalId,
 				.kind = ChainTarget::Kind::Place,
-				.target = spot,
+				.target = {.identity = SpotIndex{static_cast<uint32_t>(spot)}},
 				.until = ai.m_tick + AIDecisionSystem::kChainRefusalTicks,
 			});
 		}
@@ -330,11 +329,11 @@ namespace ecs::test {
 
 		/// The memory keys of what `colonist` knows standing on clear goal `goalId`'s footprint: the shipped site clear's
 		/// source query (`blocker`) asked for every candidate it keeps.
-		std::vector<uint64_t> blockerKeys(EntityID colonist, uint64_t goalId) { return sourceKeys(colonist, goalId, "blocker", 0); }
+		std::vector<PlaceKey> blockerKeys(EntityID colonist, uint64_t goalId) { return sourceKeys(colonist, goalId, "blocker", 0); }
 
 		/// The memory keys, in rank order, of every candidate the shipped source query `query` keeps for `colonist` serving
 		/// goal `goalId` with `item` (0 for a goal that names none), asked from where he stands.
-		std::vector<uint64_t> sourceKeys(EntityID colonist, uint64_t goalId, std::string_view query, uint32_t item) {
+		std::vector<PlaceKey> sourceKeys(EntityID colonist, uint64_t goalId, std::string_view query, uint32_t item) {
 			const GoalTask*			 goal = GoalTaskRegistry::Get().getGoal(goalId);
 			const queries::QueryGoal asked = queryGoalOf(*world, assets::AssetRegistry::Get(), nullptr, *goal, item);
 			const queries::QueryResult result = shippedChains.evaluator->evaluate(
@@ -346,9 +345,9 @@ namespace ecs::test {
 				 .goal = &asked},
 				{}
 			);
-			std::vector<uint64_t> keys;
+			std::vector<PlaceKey> keys;
 			for (const queries::QueryCandidate& candidate : result.ranked) {
-				keys.push_back(candidate.key);
+				keys.push_back(std::get<PlaceKey>(candidate.identity));
 			}
 			return keys;
 		}
@@ -519,12 +518,12 @@ namespace ecs::test {
 
 		/// The shipped chain `chain` refused on the remembered thing `key` for `colonist`, as a failed start leaves it, for
 		/// as long as the test runs.
-		void refuseShippedChain(EntityID colonist, std::string_view chain, uint64_t key) {
+		void refuseShippedChain(EntityID colonist, std::string_view chain, PlaceKey key) {
 			world->getSystem<AIDecisionSystem>().chainRefusals.push_back({
 				.creature = colonist,
 				.chain = ecs::testing::shippedEntries().findChain(std::string(chain)).index,
 				.kind = ChainTarget::Kind::Thing,
-				.target = key,
+				.target = {.identity = key},
 				.until = std::numeric_limits<uint64_t>::max(),
 			});
 		}
@@ -1289,7 +1288,7 @@ namespace ecs::test {
 			ASSERT_NE(pull, nullptr) << "every colonist is offered the pull from the known low storage container";
 			if (colonist == colonists.front()) {
 				ASSERT_TRUE(running(colonist, "haul_from_container"));
-				EXPECT_EQ(task->chain.source.entity, lowStorageContainer);
+				EXPECT_EQ(task->chain.source.entity(), lowStorageContainer);
 			} else {
 				EXPECT_EQ(pull->status, OptionStatus::Reserved);
 				EXPECT_EQ(pull->reservedBy, colonists.front());
@@ -1696,7 +1695,7 @@ namespace ecs::test {
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		world->addComponent<Action>(colonist, Action{});
 		ChainTarget here;
-		here.kind = ChainTarget::Kind::Place;
+		here.identity = PointPlace{};
 		auto& decisions = world->getSystem<AIDecisionSystem>();
 		ASSERT_EQ(decisions.issueOrder(colonist, loaded.library.findOrder("drink_from_here"), here), AIDecisionSystem::OrderRefusal::None);
 		world->update(0.016F);
@@ -1761,7 +1760,7 @@ namespace ecs::test {
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		world->addComponent<Action>(colonist, Action{});
 		ChainTarget here;
-		here.kind = ChainTarget::Kind::Place;
+		here.identity = PointPlace{};
 		auto& decisions = world->getSystem<AIDecisionSystem>();
 		ASSERT_EQ(decisions.issueOrder(colonist, orders->loaded.library.findOrder("dawdle_here"), here), AIDecisionSystem::OrderRefusal::None);
 		world->update(0.016F);
@@ -1799,8 +1798,7 @@ namespace ecs::test {
 			  const uint32_t id = registry.getDefNameId(definition);
 			  memory.rememberWorldEntity(ecs::playFramePoint(at), id, registry.getCapabilityMask(id));
 			  ChainTarget thing;
-			  thing.kind = ChainTarget::Kind::Thing;
-			  thing.key = placeKey(ecs::playFramePoint(at), id);
+			thing.identity = placeKey(ecs::playFramePoint(at), id);
 			  thing.defNameId = id;
 			  thing.position = ecs::playFramePoint(at);
 			  thing.goal = ecs::playFramePoint(at);
@@ -1808,12 +1806,15 @@ namespace ecs::test {
 		};
 		const ChainTarget cotTarget = remembered({3.0F, 0.0F}, "Order_Cot");
 		const ChainTarget rockTarget = remembered({-3.0F, 0.0F}, "Order_Rock");
-		ASSERT_NE(memory.getWorldEntity(cotTarget.key), nullptr) << "a thing is keyed in memory as the test keys it";
+		ASSERT_NE(memory.getWorldEntity(*cotTarget.thing()), nullptr) << "a thing is keyed in memory as the test keys it";
 		ChainTarget forgotten = cotTarget;
-		forgotten.key = placeKey(ecs::playFramePoint(glm::vec2{9.0F, 9.0F}), cotTarget.defNameId);
+		forgotten.identity = placeKey(ecs::playFramePoint(glm::vec2{9.0F, 9.0F}), cotTarget.defNameId);
 		forgotten.position = ecs::playFramePoint(glm::vec2{9.0F, 9.0F});
+		// A thing's kind is its key, so a thing with none is no thing: an unresolved target.
+		ChainTarget keyless = cotTarget;
+		keyless.identity = std::monostate{};
 		ChainTarget place;
-		place.kind = ChainTarget::Kind::Place;
+		place.identity = PointPlace{};
 		place.position = ecs::playFramePoint(glm::vec2{2.0F, 2.0F});
 
 		auto&		 decisions = world->getSystem<AIDecisionSystem>();
@@ -1823,12 +1824,14 @@ namespace ecs::test {
 		ASSERT_EQ(decisions.issueOrder(colonist, lieDown, cotTarget), Refusal::None) << "a remembered thing with the capability";
 		EXPECT_EQ(decisions.issueOrder(colonist, lieDown, rockTarget), Refusal::WrongTarget) << "a remembered thing without it";
 		EXPECT_EQ(decisions.issueOrder(colonist, lieDown, forgotten), Refusal::WrongTarget) << "a key he does not remember";
+		EXPECT_EQ(decisions.issueOrder(colonist, lieDown, keyless), Refusal::WrongTarget) << "a thing with no key";
+		EXPECT_EQ(decisions.issueOrder(colonist, dawdleHere, keyless), Refusal::WrongTarget) << "a thing with no key, on the ground";
 		EXPECT_EQ(decisions.issueOrder(colonist, lieDown, place), Refusal::WrongTarget) << "a place for an order on a capability";
 		EXPECT_EQ(decisions.issueOrder(colonist, dawdleHere, cotTarget), Refusal::WrongTarget) << "a thing for an order on the ground";
 		const auto* held = world->getComponent<PlayerOrder>(colonist);
 		ASSERT_NE(held, nullptr);
 		EXPECT_EQ(held->order, lieDown) << "the order he holds is unchanged";
-		EXPECT_EQ(held->target.key, cotTarget.key);
+		EXPECT_EQ(held->target.identity, cotTarget.identity);
 		world.reset();
 	}
 
@@ -2465,8 +2468,8 @@ namespace ecs::test {
 		const auto* pull = findPullOption(*getTrace(colonist));
 		ASSERT_NE(pull, nullptr) << "a high storage container should pull Wood from a low storage container";
 		ASSERT_TRUE(running(colonist, "haul_from_container"));
-		EXPECT_EQ(getTask(colonist)->chain.source.entity, lowStorageContainer);
-		EXPECT_EQ(getTask(colonist)->chain.destination.entity, highStorageContainer);
+		EXPECT_EQ(getTask(colonist)->chain.source.entity(), lowStorageContainer);
+		EXPECT_EQ(getTask(colonist)->chain.destination.entity(), highStorageContainer);
 		// Stocking work is ordered by its destination's priority within its rung.
 		EXPECT_GT(pull->storagePriorityBias, 0) << "the pull is not ranked as stocking a storage container";
 	}
@@ -2565,7 +2568,7 @@ namespace ecs::test {
 		ASSERT_NE(getTrace(colonist)->getSelected(), nullptr);
 		EXPECT_EQ(getTrace(colonist)->getSelected()->chainGoalId, critGoal);
 		ASSERT_TRUE(running(colonist, "haul_from_container"));
-		EXPECT_EQ(getTask(colonist)->chain.destination.entity, critStorageContainer);
+		EXPECT_EQ(getTask(colonist)->chain.destination.entity(), critStorageContainer);
 	}
 
 	// 8. Discovery-gating: the source storage container is NOT in any colonist's memory -> no pull option (no god-view).
@@ -2659,7 +2662,7 @@ namespace ecs::test {
 		// It is the delivery the colonist is already on: kept as it is, not cleared and re-selected.
 		EXPECT_TRUE(running(colonist, "haul_from_container")) << "the armful's delivery to B lost to Wander";
 		EXPECT_EQ(task->instanceId, instance) << "the delivery was replaced, not kept";
-		EXPECT_EQ(task->chain.destination.entity, destinationContainer) << "still delivering to the dest storage container";
+		EXPECT_EQ(task->chain.destination.entity(), destinationContainer) << "still delivering to the dest storage container";
 		EXPECT_TRUE(inventory->isHolding("Wood")) << "the two-hand armful stayed in hands (not stranded by a wander)";
 		EXPECT_EQ(ecs::handHeldQuantity(*inventory, "Wood"), 14U) << "the full armful is intact -- nothing dropped";
 
@@ -2702,13 +2705,13 @@ namespace ecs::test {
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
 		ASSERT_TRUE(running(colonist, "cut_and_carry_in")) << "colonist commits to the stocking harvest";
-		const uint64_t committedTarget = task->chain.source.key;
-		ASSERT_NE(committedTarget, 0U) << "a concrete harvest target was selected";
+		ASSERT_NE(task->chain.source.thing(), nullptr) << "a concrete harvest target was selected";
+		const PlaceKey committedTarget = *task->chain.source.thing();
 
 		// Second re-eval with the equidistant sibling still present: the in-progress target holds.
 		// Its +50 hysteresis margin is unbeatable by an equal-distance, equal-skill challenger.
 		world->update(0.5F);
-		EXPECT_EQ(task->chain.source.key, committedTarget)
+		EXPECT_EQ(std::get<PlaceKey>(task->chain.source.identity), committedTarget)
 			<< "an equidistant same-tier sibling must not overcome the hysteresis margin (no thrash)";
 
 		// Now introduce a clearly-closer source (5 m vs 30 m: 25 m closer, far beyond the ~10 m margin).
@@ -2716,7 +2719,7 @@ namespace ecs::test {
 		addKnownEntity(colonist, {5.0F, 0.0F}, bushId, assets::CapabilityType::Harvestable);  // C
 		world->update(0.5F);
 		EXPECT_TRUE(running(colonist, "cut_and_carry_in"));
-		EXPECT_NE(task->chain.source.key, committedTarget)
+		EXPECT_NE(std::get<PlaceKey>(task->chain.source.identity), committedTarget)
 			<< "a clearly-closer same-tier target overcomes hysteresis and wins the switch";
 	}
 
@@ -2734,7 +2737,7 @@ namespace ecs::test {
 		world->update(0.5F);
 		auto* task = getTask(colonist);
 		ASSERT_TRUE(running(colonist, "cut_and_carry_in"));
-		const uint64_t committedTarget = task->chain.source.key;
+		const PlaceKey committedTarget = std::get<PlaceKey>(task->chain.source.identity);
 
 		addKnownEntity(colonist, {0.0F, 28.0F}, bushId, assets::CapabilityType::Harvestable);
 		const float decidedAt = getTrace(colonist)->lastEvaluationTime;
@@ -2742,7 +2745,8 @@ namespace ecs::test {
 		world->update(0.016F);
 		ASSERT_NE(getTrace(colonist)->lastEvaluationTime, decidedAt) << "he did not decide again";
 		EXPECT_TRUE(running(colonist, "cut_and_carry_in"));
-		EXPECT_EQ(task->chain.source.key, committedTarget) << "a source nearer by less than the margin took the running cut";
+		EXPECT_EQ(std::get<PlaceKey>(task->chain.source.identity), committedTarget)
+			<< "a source nearer by less than the margin took the running cut";
 	}
 
 	// The gather-food option (emitted when the colonist has no food and knows an edible harvestable)
@@ -3057,7 +3061,8 @@ namespace ecs::test {
 		ASSERT_NE(selected, nullptr);
 		EXPECT_TRUE(onChain(*selected, "cut_and_carry_in"));
 		ASSERT_TRUE(running(colonist, "cut_and_carry_in"));
-		EXPECT_EQ(getTask(colonist)->chain.source.key, placeKey(ecs::playFramePoint(readySticks), stickBushId)) << "the work harvests the ready bush";
+		EXPECT_EQ(std::get<PlaceKey>(getTask(colonist)->chain.source.identity), placeKey(ecs::playFramePoint(readySticks), stickBushId))
+			<< "the work harvests the ready bush";
 		EXPECT_LE(readinessAsked, 4) << "asked only of the candidates that would otherwise win";
 	}
 
@@ -3609,8 +3614,7 @@ namespace ecs::test {
 		const EntityID site = world->createEntity();
 		ecs::setPosition(*world, site, ecs::playFramePoint(glm::vec2{8.0F, 5.0F}));
 		ChainTarget blueprint;
-		blueprint.kind = ChainTarget::Kind::Entity;
-		blueprint.entity = site;
+		blueprint.identity = EntityKey{site};
 		blueprint.position = ecs::playFramePoint(glm::vec2{8.0F, 5.0F});
 		blueprint.goal = blueprint.position;
 		callHandleChainInterruptionForWork(colonist, *task, *inventory, *world->getComponent<Location>(colonist), "build", blueprint);
@@ -3821,7 +3825,7 @@ namespace ecs::test {
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
 		EXPECT_TRUE(ecs::testing::isRunning(ecs::testing::shippedEntries(), *task, "deconstruct"));
-		EXPECT_EQ(static_cast<uint64_t>(task->chain.destination.entity), static_cast<uint64_t>(blueprint));
+		EXPECT_EQ(static_cast<uint64_t>(task->chain.destination.entity()), static_cast<uint64_t>(blueprint));
 	}
 
 	// Colony work is offered to colony members: beside a member offered a deconstruct, a storage haul, a craft, and a
@@ -3944,7 +3948,8 @@ namespace ecs::test {
 
 		world->update(0.016F);
 		ASSERT_TRUE(running(colonist, "build"));
-		EXPECT_EQ(getTask(colonist)->chain.source.key, 1U) << "the refused nearer spot is passed over for the free one";
+		EXPECT_EQ(getTask(colonist)->chain.source.identity, TargetIdentity{SpotIndex{1}})
+			<< "the refused nearer spot is passed over for the free one";
 	}
 
 	// He keeps his needs and meets them: leaving the colony takes nothing from the person.
@@ -4022,7 +4027,7 @@ namespace ecs::test {
 		ASSERT_NE(task, nullptr);
 		ASSERT_TRUE(running(colonist, "haul_from_pile")) << "colonist takes the storage haul when all needs are met";
 		EXPECT_EQ(assets::AssetRegistry::Get().getDefName(task->chain.goal.item), "Pellet");
-		EXPECT_EQ(task->chain.destination.entity, storage);
+		EXPECT_EQ(task->chain.destination.entity(), storage);
 		EXPECT_EQ(task->chain.goal.quantity, 200U)
 			<< "sized by the storage's addableCount (5 slots x 40 stack = 200), not the 5-slot count";
 		EXPECT_GT(task->chain.goal.quantity, 5U) << "not capped at the free-slot count";
@@ -4146,7 +4151,7 @@ namespace ecs::test {
 		ASSERT_TRUE(running(colonist, "carry_in"));
 		EXPECT_TRUE(task->chain.goal.carried);
 		EXPECT_EQ(assets::AssetRegistry::Get().getDefName(task->chain.goal.item), "Ballast");
-		EXPECT_EQ(task->chain.destination.entity, storage);
+		EXPECT_EQ(task->chain.destination.entity(), storage);
 		EXPECT_EQ(task->chain.goal.quantity, 20U);
 
 		world->registerSystem<MovementSystem>();
@@ -4305,13 +4310,14 @@ namespace ecs::test {
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
 		ASSERT_TRUE(running(colonist, "clear_site"));
-		EXPECT_EQ(task->chain.source.key, placeKey(ecs::playFramePoint(inside), bushId)) << "only a blocker inside the footprint serves a clear";
+		EXPECT_EQ(std::get<PlaceKey>(task->chain.source.identity), placeKey(ecs::playFramePoint(inside), bushId))
+			<< "only a blocker inside the footprint serves a clear";
 		const auto& options = getTrace(colonist)->options;
 		EXPECT_EQ(std::count_if(options.begin(), options.end(), [&](const EvaluatedOption& o) { return o.chainGoalId == clearGoal; }), 1)
 			<< "one option stands for the clear";
-		std::vector<uint64_t> offered = blockerKeys(colonist, clearGoal);
+		std::vector<PlaceKey> offered = blockerKeys(colonist, clearGoal);
 		std::sort(offered.begin(), offered.end());
-		std::vector<uint64_t> expected{placeKey(ecs::playFramePoint(inside), bushId), placeKey(ecs::playFramePoint(treeInside), treeId)};
+		std::vector<PlaceKey> expected{placeKey(ecs::playFramePoint(inside), bushId), placeKey(ecs::playFramePoint(treeInside), treeId)};
 		std::sort(expected.begin(), expected.end());
 		EXPECT_EQ(offered, expected) << "both blockers inside, and nothing else";
 	}
@@ -4349,7 +4355,7 @@ namespace ecs::test {
 		world->update(0.016F);
 
 		ASSERT_TRUE(running(colonist, "clear_site")) << "a regrowing bush was passed over";
-		EXPECT_EQ(getTask(colonist)->chain.source.key, placeKey(ecs::playFramePoint(inside), bushId));
+		EXPECT_EQ(std::get<PlaceKey>(getTask(colonist)->chain.source.identity), placeKey(ecs::playFramePoint(inside), bushId));
 		for (int tick = 0; tick < 40 && running(colonist, "clear_site"); ++tick) {
 			world->update(0.1F);
 		}
@@ -4404,9 +4410,9 @@ namespace ecs::test {
 			}
 		}
 		EXPECT_EQ(cuts, 1) << "one option stands for every source of the goal";
-		std::vector<uint64_t> cut = sourceKeys(colonist, woodGoal, "cut_for_goal", woodId);
+		std::vector<PlaceKey> cut = sourceKeys(colonist, woodGoal, "cut_for_goal", woodId);
 		std::sort(cut.begin(), cut.end());
-		std::vector<uint64_t> expected{
+		std::vector<PlaceKey> expected{
 			placeKey(ecs::playFramePoint(glm::vec2{3.0F, 0.0F}), oakId), placeKey(ecs::playFramePoint(glm::vec2{0.0F, 3.0F}), pineId), placeKey(ecs::playFramePoint(glm::vec2{0.0F, -3.0F}), pineId)
 		};
 		std::sort(expected.begin(), expected.end());
@@ -4495,16 +4501,16 @@ namespace ecs::test {
 #ifdef DEVELOPMENT_BUILD
 		EXPECT_EQ(shippedChains.evaluator->memoryWalks - walksBefore, 2U) << "each item's piles once, however many goals ask; the trinkets never";
 #endif
-		const auto sorted = [](std::vector<uint64_t> keys) {
+		const auto sorted = [](std::vector<PlaceKey> keys) {
 			std::sort(keys.begin(), keys.end());
 			return keys;
 		};
-		const uint64_t pelletNear = placeKey(ecs::playFramePoint(glm::vec2{2.0F, 0.0F}), pelletId);
-		const uint64_t pelletFar = placeKey(ecs::playFramePoint(glm::vec2{3.0F, 0.0F}), pelletId);
-		const uint64_t bread = placeKey(ecs::playFramePoint(glm::vec2{0.0F, 2.0F}), breadId);
+		const PlaceKey pelletNear = placeKey(ecs::playFramePoint(glm::vec2{2.0F, 0.0F}), pelletId);
+		const PlaceKey pelletFar = placeKey(ecs::playFramePoint(glm::vec2{3.0F, 0.0F}), pelletId);
+		const PlaceKey bread = placeKey(ecs::playFramePoint(glm::vec2{0.0F, 2.0F}), breadId);
 		EXPECT_EQ(sorted(sourceKeys(colonist, categoryGoal, "pile_for_goal", pelletId)), sorted({pelletNear, pelletFar}))
 			<< "each pile once among the options' sources";
-		EXPECT_EQ(sourceKeys(colonist, categoryGoal, "pile_for_goal", breadId), (std::vector<uint64_t>{bread}));
+		EXPECT_EQ(sourceKeys(colonist, categoryGoal, "pile_for_goal", breadId), (std::vector<PlaceKey>{bread}));
 		EXPECT_EQ(sorted(sourceKeys(colonist, namedGoal, "pile_for_goal", pelletId)), sorted({pelletNear, pelletFar}));
 	}
 
@@ -4740,7 +4746,7 @@ namespace ecs::test {
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		setNeedValue(colonist, "hunger", 20.0F);
 		ChainTarget here;
-		here.kind = ChainTarget::Kind::Place;
+		here.identity = PointPlace{};
 		ASSERT_EQ(
 			ecs::testing::startChainAt(
 				*world, ecs::testing::shippedEntries(), colonist, "human/eat_a_meal", 2,
@@ -4777,15 +4783,13 @@ namespace ecs::test {
 		addKnownEntity(colonist, farPile, berry, assets::CapabilityType::Carryable);
 		const auto pileTarget = [berry](glm::vec2 at, uint32_t meal) {
 			ChainTarget target;
-			target.kind = ChainTarget::Kind::Thing;
-			target.key = placeKey(ecs::playFramePoint(at), berry);
+			target.identity = placeKey(ecs::playFramePoint(at), berry);
 			target.defNameId = berry;
 			target.item = berry;
 			target.position = ecs::playFramePoint(at);
 			target.goal = ecs::playFramePoint(at);
 			target.claimKind = assets::ClaimKind::SourceQuantity;
-			target.claimSpace = static_cast<uint8_t>(TargetKind::WorldKey);
-			target.claimKey = target.key;
+			target.claimTarget = ClaimTarget::worldKey(std::get<PlaceKey>(target.identity));
 			target.claimQuantity = meal;
 			return target;
 		};
@@ -4807,7 +4811,7 @@ namespace ecs::test {
 		const uint32_t meal = mealUnits(assets::AssetRegistry::Get(), berry, 95.0F - 5.0F);
 		ASSERT_GT(meal, 1U) << "test setup: a critical meal is larger than the one the round sized";
 		ASSERT_TRUE(moveToSourceChoice(colonist, 1));
-		EXPECT_EQ(task.chain.stepTarget.key, placeKey(ecs::playFramePoint(farPile), berry));
+		EXPECT_EQ(std::get<PlaceKey>(task.chain.stepTarget.identity), placeKey(ecs::playFramePoint(farPile), berry));
 		EXPECT_EQ(task.chain.stepTarget.claimQuantity, meal);
 		uint32_t claimed = 0;
 		for (const Claim& claim : task.claims) {
@@ -5824,7 +5828,7 @@ namespace ecs::test {
 
 		void orderToDawdle(EntityID colonist) {
 			ChainTarget target;
-			target.kind = ChainTarget::Kind::Place;
+			target.identity = PointPlace{};
 			target.position = ecs::playFramePoint(kSpot);
 			target.goal = ecs::playFramePoint(kSpot);
 			auto& decisions = world->getSystem<AIDecisionSystem>();
@@ -6162,7 +6166,9 @@ namespace ecs::test {
 		world->update(kTick);
 		ASSERT_TRUE(running(colonist, "common/drink_at_water"));
 		ASSERT_NE(getTask(colonist)->needSourceHeadingFor(), nullptr);
-		ASSERT_EQ(getTask(colonist)->needSourceHeadingFor()->key, placeKey(ecs::playFramePoint(drinkShore), kWaterDefId)) << "the nearer shore is the drink's";
+		ASSERT_EQ(
+			getTask(colonist)->needSourceHeadingFor()->identity, TargetIdentity{placeKey(ecs::playFramePoint(drinkShore), kWaterDefId)}
+		) << "the nearer shore is the drink's";
 		refuseShippedChain(colonist, "human/wash_at_water", placeKey(ecs::playFramePoint(drinkShore), kWaterDefId));
 
 		getNeeds(colonist)->get("hygiene").value = 30.0F;
@@ -6188,7 +6194,7 @@ namespace ecs::test {
 		/// Give `colonist` the shipped `relieve_here` order on the ground at `at`.
 		AIDecisionSystem::OrderRefusal relieveAt(EntityID colonist, glm::vec2 at) {
 			ChainTarget target;
-			target.kind = ChainTarget::Kind::Place;
+			target.identity = PointPlace{};
 			target.position = ecs::playFramePoint(at);
 			target.goal = ecs::playFramePoint(at);
 			return world->getSystem<AIDecisionSystem>().issueOrder(colonist, ecs::testing::shippedEntries().findOrder("relieve_here"), target);
@@ -6622,9 +6628,9 @@ namespace ecs::test {
 
 		/// Whether his task holds a use claim on the bed at `at`.
 		[[nodiscard]] bool holdsBed(EntityID colonist, glm::vec2 at = kLatrine) {
-			const uint64_t key = placeKey(ecs::playFramePoint(at), assets::AssetRegistry::Get().getDefNameId("Test_Bed"));
+			const PlaceKey key = placeKey(ecs::playFramePoint(at), assets::AssetRegistry::Get().getDefNameId("Test_Bed"));
 			return std::ranges::any_of(getTask(colonist)->claims, [key](const Claim& claim) {
-				return claim.kind() == ClaimKind::Use && claim.target() == key;
+				return claim.kind() == ClaimKind::Use && claim.target() == ClaimTarget::worldKey(key);
 			});
 		}
 
@@ -7320,7 +7326,7 @@ namespace ecs::test {
 			ASSERT_FALSE(spots.empty()) << seed;
 			EXPECT_LE(spots.size(), kDrawn);
 			for (const queries::QueryCandidate& spot : spots) {
-				EXPECT_EQ(spot.kind, queries::CandidateKind::Place);
+				EXPECT_EQ(spot.kind(), queries::CandidateKind::Place);
 				EXPECT_LE(spot.distance, 20.0F) << seed;
 				EXPECT_LE(spots.front().distance, spot.distance) << seed;
 				EXPECT_FLOAT_EQ(spot.score, -spot.distance) << seed;
@@ -7446,7 +7452,7 @@ namespace ecs::test {
 			 if (result.target() == nullptr) {
 				 return kStart;
 			 }
-			 EXPECT_EQ(result.target()->kind, queries::CandidateKind::Thing);
+			 EXPECT_EQ(result.target()->kind(), queries::CandidateKind::Thing);
 			 return ecs::playFrameMeters(result.target()->position);
 		};
 		ASSERT_LT(glm::length(onShore - kStart), 18.0F);
@@ -7525,7 +7531,7 @@ namespace ecs::test {
 		eater.chain.needs = testing::shippedNeeds().bitOf("thirst");
 		eater.instanceId = 1;
 		eater.priorityTier = rungNamed("critical_need");
-		ASSERT_TRUE(eater.claims.push(Claim::use(TargetKind::WorldKey, placeKey(ecs::playFramePoint(kReachable), kWaterDefId))));
+		ASSERT_TRUE(eater.claims.push(Claim::use(placeKey(ecs::playFramePoint(kReachable), kWaterDefId))));
 		claims.rebuild(claimWorld);
 
 		Memory taken;
@@ -7622,13 +7628,16 @@ namespace ecs::test {
 
 		world->update(kTick);
 
-		EXPECT_EQ(sourceKeys(colonist, woodGoal, "cut_for_goal", woodId), (std::vector<uint64_t>{placeKey(ecs::playFramePoint(across), oakId), placeKey(ecs::playFramePoint(nearOak), oakId)}))
-			<< "the far bank ranks first";
+		EXPECT_EQ(
+			sourceKeys(colonist, woodGoal, "cut_for_goal", woodId),
+			(std::vector<PlaceKey>{placeKey(ecs::playFramePoint(across), oakId), placeKey(ecs::playFramePoint(nearOak), oakId)})
+		) << "the far bank ranks first";
 		const auto* selected = getTrace(colonist)->getSelected();
 		ASSERT_NE(selected, nullptr);
 		EXPECT_EQ(selected->chainGoalId, stickGoal);
 		ASSERT_TRUE(running(colonist, "cut_and_carry_in"));
-		EXPECT_EQ(getTask(colonist)->chain.source.key, placeKey(ecs::playFramePoint(stickBush), bushId)) << "the other cut's tree outranks the near oak";
+		EXPECT_EQ(std::get<PlaceKey>(getTask(colonist)->chain.source.identity), placeKey(ecs::playFramePoint(stickBush), bushId))
+			<< "the other cut's tree outranks the near oak";
 		const auto* wood = findOption(*getTrace(colonist), [&](const EvaluatedOption& o) {
 			return onChain(o, "cut_and_carry_in") && o.chainGoalId == woodGoal;
 		});
@@ -7646,7 +7655,8 @@ namespace ecs::test {
 		ASSERT_NE(selected, nullptr);
 		EXPECT_EQ(selected->chainGoalId, woodGoal);
 		ASSERT_TRUE(running(colonist, "cut_and_carry_in"));
-		EXPECT_EQ(getTask(colonist)->chain.source.key, placeKey(ecs::playFramePoint(nearOak), oakId)) << "the near oak, in the same decision as the far bank failed";
+		EXPECT_EQ(std::get<PlaceKey>(getTask(colonist)->chain.source.identity), placeKey(ecs::playFramePoint(nearOak), oakId))
+			<< "the near oak, in the same decision as the far bank failed";
 	}
 
 	// A cut's best-ranked tree is across the river and its only other tree is regrowing. The option runs
@@ -7666,8 +7676,10 @@ namespace ecs::test {
 
 		world->update(kTick);
 
-		EXPECT_EQ(sourceKeys(colonist, woodGoal, "cut_for_goal", woodId), (std::vector<uint64_t>{placeKey(ecs::playFramePoint(across), oakId), placeKey(ecs::playFramePoint(regrowingOak), oakId)}))
-			<< "the far bank ranks first";
+		EXPECT_EQ(
+			sourceKeys(colonist, woodGoal, "cut_for_goal", woodId),
+			(std::vector<PlaceKey>{placeKey(ecs::playFramePoint(across), oakId), placeKey(ecs::playFramePoint(regrowingOak), oakId)})
+		) << "the far bank ranks first";
 		const auto* wood = findOption(*getTrace(colonist), [&](const EvaluatedOption& o) {
 			return onChain(o, "cut_and_carry_in") && o.chainGoalId == woodGoal;
 		});
@@ -7705,7 +7717,8 @@ namespace ecs::test {
 		ASSERT_NE(selected, nullptr);
 		EXPECT_EQ(selected->chainGoalId, goalId);
 		ASSERT_TRUE(running(colonist, "haul_from_container"));
-		EXPECT_EQ(getTask(colonist)->chain.source.entity, nearStorageContainer) << "the storage container on his side, in the decision the far one failed";
+		EXPECT_EQ(getTask(colonist)->chain.source.entity(), nearStorageContainer)
+			<< "the storage container on his side, in the decision the far one failed";
 	}
 
 	// A berry bush in a room whose walls the colonist knows is out of reach (a known wall blocks unless the
@@ -8298,10 +8311,11 @@ namespace ecs::test {
 		ASSERT_NE(selected, nullptr);
 		ASSERT_TRUE(onChain(*selected, "haul_from_pile"));
 		ASSERT_TRUE(running(colonist, "haul_from_pile"));
-		EXPECT_EQ(getTask(colonist)->chain.source.key, placeKey(ecs::playFramePoint(farPile), stickId)) << "the farther pile, in the decision the nearer failed";
+		EXPECT_EQ(std::get<PlaceKey>(getTask(colonist)->chain.source.identity), placeKey(ecs::playFramePoint(farPile), stickId))
+			<< "the farther pile, in the decision the nearer failed";
 		EXPECT_EQ(sourceKeys(colonist, selected->chainGoalId, "pile_for_goal", stickId),
-				  (std::vector<uint64_t>{placeKey(ecs::playFramePoint(nearPile), stickId), placeKey(ecs::playFramePoint(farPile), stickId)}))
-			<< "the nearer pile ranks first";
+			(std::vector<PlaceKey>{placeKey(ecs::playFramePoint(nearPile), stickId), placeKey(ecs::playFramePoint(farPile), stickId)})
+		) << "the nearer pile ranks first";
 	}
 
 	namespace {
@@ -9682,7 +9696,7 @@ namespace ecs::test {
 		addCutFor(start);
 		const EntityID colonist = createHuman(start);
 		satisfyAllNeeds(*getNeeds(colonist));
-		const uint64_t treeKey = placeKey(ecs::playFramePoint(kTree), assets::AssetRegistry::Get().getDefNameId(tree));
+		const PlaceKey treeKey = placeKey(ecs::playFramePoint(kTree), assets::AssetRegistry::Get().getDefNameId(tree));
 		addKnownEntity(colonist, kTree, assets::AssetRegistry::Get().getDefNameId(tree), assets::CapabilityType::Harvestable);
 		nav->finishPendingBuilds();
 
@@ -9695,7 +9709,7 @@ namespace ecs::test {
 			world->update(kTick);
 			const Task& task = *getTask(colonist);
 			const bool	cutting = running(colonist, "cut_and_carry_in");
-			if (task.routeTicket != 0 && task.routeTicket != ticket && cutting && task.chain.source.key == treeKey) {
+			if (task.routeTicket != 0 && task.routeTicket != ticket && cutting && task.chain.source.identity == TargetIdentity{treeKey}) {
 				askedAt.push_back(aiTick());
 			}
 			ticket = task.routeTicket;
@@ -9914,8 +9928,10 @@ namespace ecs::test {
 		bool moved = false;
 		for (int i = 0; i < 600 && getNeeds(colonist)->get("recreation").value < 50.0F; ++i) {
 			world->update(kTick);
-			moved = moved || (unwinding(colonist) && getTask(colonist)->chain.stepTarget.key == placeKey(ecs::playFramePoint(kOpen), kWaterDefId) &&
-							  getTask(colonist)->sourceChoices.empty());
+			moved = moved ||
+					(unwinding(colonist) &&
+					 getTask(colonist)->chain.stepTarget.identity == TargetIdentity{placeKey(ecs::playFramePoint(kOpen), kWaterDefId)} &&
+					 getTask(colonist)->sourceChoices.empty());
 		}
 		EXPECT_TRUE(moved) << "the step's target moved to the water the route reached";
 		EXPECT_GT(getNeeds(colonist)->get("recreation").value, 50.0F) << "never relaxed at the open water";
@@ -10780,7 +10796,7 @@ namespace ecs::test {
 		}
 		ASSERT_TRUE(running(colonist, "deconstruct"));
 		const ChainTarget& destination = getTask(colonist)->chain.destination;
-		EXPECT_EQ(destination.entity, structure);
+		EXPECT_EQ(destination.entity(), structure);
 		EXPECT_EQ(ecs::playFrameMeters(destination.position), *stand) << "the stand point is the target";
 		EXPECT_EQ(ecs::playFrameMeters(destination.goal), *stand);
 		EXPECT_EQ(ecs::playFrameMeters(getTask(colonist)->workTarget()), *stand) << "the route is asked for the stand point, not the structure's place";
@@ -11651,7 +11667,7 @@ namespace ecs::test {
 		EXPECT_GT(world->getComponent<WorkQueue>(station)->jobs.front().workDone, 0.0F) << "the work put in was lost";
 		EXPECT_FALSE(running(colonist, "craft_at_station"));
 		for (const Claim& claim : getTask(colonist)->claims) {
-			EXPECT_NE(claim.target(), static_cast<uint64_t>(station)) << "a claim on the station outlived the task";
+			EXPECT_NE(claim.target(), ClaimTarget::entity(station)) << "a claim on the station outlived the task";
 		}
 	}
 
@@ -11739,7 +11755,7 @@ namespace ecs::test {
 			return colonist;
 		};
 		const auto pullsFromLow = [&](EntityID colonist) {
-			return running(colonist, "haul_from_container") && getTask(colonist)->chain.source.entity == lowStorageContainer;
+			return running(colonist, "haul_from_container") && getTask(colonist)->chain.source.entity() == lowStorageContainer;
 		};
 		const EntityID first = pullerAt(kStationAt + glm::vec2{2.0F, 3.0F});
 		ASSERT_TRUE(pullsFromLow(first)) << "sanity: pulled from while it has room";
@@ -12107,7 +12123,7 @@ namespace ecs::test {
 		/// He runs work bringing goods to `to`: a work chain toward it that is not the craft made there.
 		[[nodiscard]] bool delivering(EntityID to) {
 			const Task& task = *getTask(colonist);
-			return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.destination.entity == to &&
+			return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.destination.entity() == to &&
 				   !running(colonist, "craft_at_station");
 		}
 

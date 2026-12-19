@@ -64,20 +64,20 @@ namespace ecs {
 
 	bool ActionSystem::builderSpotLeft(World& world, const construction::ConstructionWorld* topology, const Task& task) {
 		const ChainTarget& spot = task.chain.source;
-		if (!task.chain.active() || spot.kind != ChainTarget::Kind::Place ||
-			spot.claimKind != assets::ClaimKind::Slot) {
+		const SpotIndex*   index = std::get_if<SpotIndex>(&spot.identity);
+		if (!task.chain.active() || index == nullptr || spot.claimKind != assets::ClaimKind::Slot) {
 			return false;
 		}
 		const GoalTask* goal = GoalTaskRegistry::Get().getGoal(task.chain.goal.goalId);
 		if (goal == nullptr || goal->builderSpots.empty()) {
 			return false;
 		}
-		const EntityID blueprint = task.chain.destination.entity;
+		const EntityID blueprint = task.chain.destination.entity();
 		const auto*	   structure = blueprint != kInvalidEntity && world.isAlive(blueprint) ? world.getComponent<Structure>(blueprint) : nullptr;
 		const auto*	   foundation = topology != nullptr && structure != nullptr ? topology->get(structure->graphId) : nullptr;
 		return !construction::standServesBuilderSpot(
 			goal->builderSpots,
-			static_cast<std::size_t>(spot.key),
+			index->value,
 			spot.goal,
 			foundation != nullptr ? &foundation->ring : nullptr,
 			assets::ConstructionRegistry::Get().constraints().builderSpotMinSpacingMeters
@@ -197,7 +197,7 @@ namespace ecs {
 			const ChainGoal& goal = task.chain.goal;
 			const bool		 delivers = goal.item != 0 && (goal.expectedYield == 0 || task.chain.goodsTaken);
 			// A placement: work on a packaged thing, whose destination is its spot.
-			const EntityID thing = task.chain.target.entity;
+			const EntityID thing = task.chain.target.entity();
 			const bool	   places = thing != kInvalidEntity && world.hasComponent<Packaged>(thing);
 			return (delivers || places) && !closure.shutsIn(task.chain.destination.position);
 		}
@@ -220,13 +220,13 @@ namespace ecs {
 		}
 		switch (*acting->on) {
 			case assets::StepTarget::Source:
-				return task.chain.source.entity;
+				return task.chain.source.entity();
 			case assets::StepTarget::Destination:
-				return task.chain.destination.entity;
+				return task.chain.destination.entity();
 			case assets::StepTarget::Target:
 				break;
 		}
-		return task.chain.target.entity;
+		return task.chain.target.entity();
 	}
 
 	bool ActionSystem::raisesAWall(const Task& task) const {

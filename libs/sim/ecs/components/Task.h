@@ -4,6 +4,7 @@
 // Tracks the current task a colonist is performing.
 // See /docs/design/game-systems/colonists/ai-behavior.md for design details.
 
+#include "../ClaimTarget.h"
 #include "ChainProgress.h"
 #include "Needs.h"
 
@@ -29,12 +30,6 @@ enum class ClaimKind : uint8_t {
 	InFlight		// units on their way toward a root goal
 };
 
-/// Which key space Claim::target is in; the raw integers overlap across them.
-enum class TargetKind : uint8_t {
-	WorldKey, // a place key (ecs::placeKey)
-	Entity,	  // EntityID
-	Goal	  // GoalTask::id
-};
 
 constexpr uint16_t kAnySlot = 0xFFFF;
 
@@ -45,48 +40,50 @@ class Claim {
   public:
 	Claim() = default;
 
-	[[nodiscard]] static Claim use(TargetKind targetKind, uint64_t target) {
-		return {target, 0, 1, kAnySlot, ClaimKind::Use, targetKind};
+		/// A remembered thing taken whole, or an entity (a storage container, a creature).
+		[[nodiscard]] static Claim use(PlaceKey thing) { return {ClaimTarget::worldKey(thing), 0, 1, kAnySlot, ClaimKind::Use}; }
+		[[nodiscard]] static Claim use(EntityID entity) { return {ClaimTarget::entity(entity), 0, 1, kAnySlot, ClaimKind::Use}; }
+		/// Units taken from a remembered pile, or from a storage container.
+		[[nodiscard]] static Claim sourceQuantity(PlaceKey pile, uint32_t itemDefNameId, uint32_t quantity) {
+			return {ClaimTarget::worldKey(pile), itemDefNameId, quantity, kAnySlot, ClaimKind::SourceQuantity};
 	}
-	[[nodiscard]] static Claim sourceQuantity(TargetKind targetKind, uint64_t source, uint32_t itemDefNameId, uint32_t quantity) {
-		return {source, itemDefNameId, quantity, kAnySlot, ClaimKind::SourceQuantity, targetKind};
+		[[nodiscard]] static Claim sourceQuantity(EntityID storageContainer, uint32_t itemDefNameId, uint32_t quantity) {
+			return {ClaimTarget::entity(storageContainer), itemDefNameId, quantity, kAnySlot, ClaimKind::SourceQuantity};
 	}
 	/// kAnySlot is the target's one unnumbered slot (a station), held exclusively like every numbered
 	/// one; a numbered slot is one position of several (a builder position).
-	[[nodiscard]] static Claim slot(uint64_t entity, uint16_t slotIndex = kAnySlot) {
-		return {entity, 0, 1, slotIndex, ClaimKind::Slot, TargetKind::Entity};
+		[[nodiscard]] static Claim slot(EntityID entity, uint16_t slotIndex = kAnySlot) {
+			return {ClaimTarget::entity(entity), 0, 1, slotIndex, ClaimKind::Slot};
 	}
-	[[nodiscard]] static Claim inbound(uint64_t destination, uint32_t itemDefNameId, uint32_t quantity) {
-		return {destination, itemDefNameId, quantity, kAnySlot, ClaimKind::Inbound, TargetKind::Entity};
+		[[nodiscard]] static Claim inbound(EntityID destination, uint32_t itemDefNameId, uint32_t quantity) {
+			return {ClaimTarget::entity(destination), itemDefNameId, quantity, kAnySlot, ClaimKind::Inbound};
 	}
 	[[nodiscard]] static Claim inFlight(uint64_t rootGoalId, uint32_t itemDefNameId, uint32_t quantity) {
-		return {rootGoalId, itemDefNameId, quantity, kAnySlot, ClaimKind::InFlight, TargetKind::Goal};
+			return {ClaimTarget::goal(rootGoalId), itemDefNameId, quantity, kAnySlot, ClaimKind::InFlight};
 	}
 
-	[[nodiscard]] uint64_t	 target() const { return targetId; }
-	[[nodiscard]] uint32_t	 itemDefNameId() const { return item; } // 0 for Use and Slot
-	[[nodiscard]] uint32_t	 quantity() const { return count; }		// 1 for Use and Slot
-	[[nodiscard]] uint16_t	 slotIndex() const { return slotNumber; }
-	[[nodiscard]] ClaimKind	 kind() const { return claimKind; }
-	[[nodiscard]] TargetKind targetKind() const { return space; }
+		[[nodiscard]] const ClaimTarget& target() const { return on; }
+		[[nodiscard]] uint32_t			 itemDefNameId() const { return item; } // 0 for Use and Slot
+		[[nodiscard]] uint32_t			 quantity() const { return count; }		// 1 for Use and Slot
+		[[nodiscard]] uint16_t			 slotIndex() const { return slotNumber; }
+		[[nodiscard]] ClaimKind			 kind() const { return claimKind; }
 
 	void setQuantity(uint32_t newQuantity) { count = newQuantity; }
 
   private:
-	Claim(uint64_t newTarget, uint32_t newItem, uint32_t newCount, uint16_t newSlot, ClaimKind newKind, TargetKind newSpace)
-		: targetId(newTarget),
+		Claim(ClaimTarget newTarget, uint32_t newItem, uint32_t newCount, uint16_t newSlot, ClaimKind newKind)
+			: on(newTarget),
 		  item(newItem),
 		  count(newCount),
 		  slotNumber(newSlot),
-		  claimKind(newKind),
-		  space(newSpace) {}
+			  claimKind(newKind) {}
 
-	uint64_t   targetId = 0;
-	uint32_t   item = 0;
-	uint32_t   count = 1;
-	uint16_t   slotNumber = kAnySlot;
-	ClaimKind  claimKind = ClaimKind::Use;
-	TargetKind space = TargetKind::WorldKey;
+		// An unused slot of a claim list holds this; every claim a list holds is built through a factory.
+		ClaimTarget on = ClaimTarget::goal(0);
+		uint32_t	item = 0;
+		uint32_t	count = 1;
+		uint16_t	slotNumber = kAnySlot;
+		ClaimKind	claimKind = ClaimKind::Use;
 };
 
 /// Fixed-capacity inline claim list, so a task's claims never need the heap; overfilling one is a
@@ -154,7 +151,7 @@ template <uint8_t Capacity>
 			toTake += claim.quantity();
 		} else if (claim.kind() == ClaimKind::Inbound) {
 			inbound += claim.quantity();
-		} else if (claim.kind() == ClaimKind::InFlight && claim.target() == rootGoalId) {
+			} else if (claim.kind() == ClaimKind::InFlight && claim.target().goalId() == rootGoalId) {
 			towardRoot = true;
 		}
 	}
@@ -184,7 +181,7 @@ struct AbandonedCargo {
 struct SourceChoice {
 	world::WorldPoint target;
 	world::WorldPoint goal;
-	std::uint64_t sourceKey = 0;
+		PlaceKey		  sourceKey;
 	std::uint64_t storageId = 0;
 	std::uint32_t itemDefNameId = 0;
 	std::uint32_t quantity = 0;
@@ -366,7 +363,7 @@ struct Task {
 	/// The remembered thing or storage container a need chain is heading for, its step target with its kind and item. Every
 	/// need's query asks it first, so two needs met at one place keep the place he walks to.
 	[[nodiscard]] const ChainTarget* needSourceHeadingFor() const {
-		const bool keyed = chain.stepTarget.kind == ChainTarget::Kind::Thing || chain.stepTarget.kind == ChainTarget::Kind::StorageContainer;
+			const bool keyed = placeKeyOf(chain.stepTarget.identity) != nullptr;
 		return chain.active() && chain.needs != 0 && keyed ? &chain.stepTarget : nullptr;
 	}
 
@@ -400,7 +397,7 @@ struct Task {
 	void abandon(const BasicClaimList<Capacity>& ended) {
 		for (const Claim& claim : ended) {
 			if (claim.kind() == ClaimKind::InFlight) {
-				abandon(claim.itemDefNameId(), cargoOnClaims(ended, claim.target(), claim.itemDefNameId()));
+					abandon(claim.itemDefNameId(), cargoOnClaims(ended, claim.target().goalId(), claim.itemDefNameId()));
 			}
 		}
 	}
@@ -422,7 +419,7 @@ struct Task {
 			const uint32_t item = claim.itemDefNameId();
 			const uint32_t planned = chain.goal.carried ? chain.goal.quantity : 0U;
 			const uint32_t held = (chain.goal.item == item ? chain.goal.cargo + planned : 0U) + (chain.takenItem == item ? chain.takenQuantity : 0U);
-			abandon(item, std::min(cargoOnClaims(claims, claim.target(), item), held));
+				abandon(item, std::min(cargoOnClaims(claims, claim.target().goalId(), item), held));
 		}
 	}
 

@@ -1,24 +1,50 @@
 #pragma once
 
 // The place key: what remembered places, claims, loose piles, and route verdicts name a thing at a place by
-// (docs/technical/world-coordinates.md section 5): the point's 0.1 m cell on its sheet, and the thing's definition.
+// (docs/technical/world-coordinates.md section 5). It is the point's 0.1 m cell on its sheet and the thing's
+// definition themselves, so two keys are equal exactly when the cell and the definition are.
 
+#include <world/coordinates/Sheet.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
 
+#include <compare>
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 
 namespace ecs {
 
-	using PlaceKey = std::uint64_t;
+	struct PlaceKey {
+		std::int64_t  column = 0;
+		std::int64_t  row = 0;
+		std::uint32_t defNameId = 0;
+		world::Sheet  sheet = world::Sheet::Main;
+
+		bool				 operator==(const PlaceKey&) const = default;
+		std::strong_ordering operator<=>(const PlaceKey&) const = default;
+	};
 
 	inline constexpr world::CellSize kPlaceKeyCellSize = *world::CellSize::fromMillimeters(100);
 
-	/// The cell's column and row keep their low 32 bits: 0.1 m cells repeat only 429,000 km apart, past any sheet.
 	[[nodiscard]] inline PlaceKey placeKey(world::WorldPoint point, std::uint32_t defNameId) {
 		const world::WorldCell cell = world::WorldGrid::active().cell(point, kPlaceKeyCellSize);
-		const PlaceKey packed = (static_cast<PlaceKey>(static_cast<std::uint32_t>(cell.column)) << 32) | static_cast<std::uint32_t>(cell.row);
-		return packed ^ (static_cast<PlaceKey>(defNameId) * 0x9e3779b97f4a7c15ULL) ^ (static_cast<PlaceKey>(cell.sheet) * 0xc2b2ae3d27d4eb4fULL);
+		return {.column = cell.column, .row = cell.row, .defNameId = defNameId, .sheet = cell.sheet};
 	}
 
 } // namespace ecs
+
+template <>
+struct std::hash<ecs::PlaceKey> {
+	[[nodiscard]] std::size_t operator()(const ecs::PlaceKey& key) const noexcept {
+		const auto mix = [](std::uint64_t value) {
+			value = (value ^ (value >> 30)) * 0xbf58476d1ce4e5b9ULL;
+			value = (value ^ (value >> 27)) * 0x94d049bb133111ebULL;
+			return value ^ (value >> 31);
+		};
+		std::uint64_t hash = mix(static_cast<std::uint64_t>(key.column) + 0x9e3779b97f4a7c15ULL);
+		hash = mix(hash ^ static_cast<std::uint64_t>(key.row));
+		hash = mix(hash ^ ((static_cast<std::uint64_t>(key.defNameId) << 8) | static_cast<std::uint64_t>(key.sheet)));
+		return static_cast<std::size_t>(hash);
+	}
+};

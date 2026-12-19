@@ -282,10 +282,10 @@ namespace ecs::test {
 		/// What he is doing, to tell it untouched by another's episode: his task, his action and how far along it is, and
 		/// his claims.
 		struct Doing {
-			uint64_t													  task = 0;
-			std::string													  action;
-			float														  elapsed = 0.0F;
-			std::vector<std::tuple<uint64_t, uint32_t, uint32_t, uint16_t, ClaimKind, TargetKind>> claims;
+			uint64_t																	  task = 0;
+			std::string																	  action;
+			float																		  elapsed = 0.0F;
+			std::vector<std::tuple<ClaimTarget, uint32_t, uint32_t, uint16_t, ClaimKind>> claims;
 		};
 
 		[[nodiscard]] Doing doingOf(EntityID entity) const {
@@ -297,7 +297,7 @@ namespace ecs::test {
 					  .elapsed = action.elapsed,
 			  };
 			for (const Claim& claim : task.claims) {
-				doing.claims.emplace_back(claim.target(), claim.itemDefNameId(), claim.quantity(), claim.slotIndex(), claim.kind(), claim.targetKind());
+				doing.claims.emplace_back(claim.target(), claim.itemDefNameId(), claim.quantity(), claim.slotIndex(), claim.kind());
 			}
 			return doing;
 		}
@@ -345,7 +345,7 @@ namespace ecs::test {
 			auto&			ai = world->getSystem<AIDecisionSystem>();
 			ChainTarget		here;
 			const glm::vec2 at = ecs::playFrameMeters(world->getComponent<ecs::Location>(entity)->point);
-			here.kind = ChainTarget::Kind::Place;
+			here.identity = PointPlace{};
 			here.position = ecs::playFramePoint(at);
 			here.goal = ecs::playFramePoint(at);
 			ASSERT_EQ(ai.issueOrder(entity, loaded.library.findOrder("carry_here"), here), AIDecisionSystem::OrderRefusal::None);
@@ -644,7 +644,7 @@ namespace ecs::test {
 				total += candidate.score - lowest + 1.0F;
 			}
 			for (const queries::QueryCandidate& candidate : result.ranked) {
-				chances[candidate.entity] = (candidate.score - lowest + 1.0F) / total;
+				chances[candidate.entity()] = (candidate.score - lowest + 1.0F) / total;
 			}
 			return chances;
 		}
@@ -933,15 +933,15 @@ namespace ecs::test {
 		world->update(0.016F);
 		ASSERT_TRUE(inEpisode(near));
 		ASSERT_TRUE(inEpisode(far));
-		EXPECT_EQ(world->getComponent<LowMoodEpisode>(near)->target.kind, ChainTarget::Kind::Thing) << "the bed at 40 m";
-		EXPECT_EQ(world->getComponent<LowMoodEpisode>(far)->target.kind, ChainTarget::Kind::Place) << "not the bed at 60 m";
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(near)->target.kind(), ChainTarget::Kind::Thing) << "the bed at 40 m";
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(far)->target.kind(), ChainTarget::Kind::Place) << "not the bed at 60 m";
 
 		Task& task = *world->getComponent<Task>(near);
 		ecs::setPosition(*world, near, task.targetPosition);
 		task.state = TaskState::Arrived;
 		const auto bedHolder = [&] {
 			const auto holder = world->getSystem<AIDecisionSystem>().claimIndex().useHolder(
-				{.kind = TargetKind::WorldKey, .key = placeKey(ecs::playFramePoint(nearBed), bed)}, {}
+				ClaimTarget::worldKey(placeKey(ecs::playFramePoint(nearBed), bed)), {}
 			);
 			return holder.has_value() ? holder->colonist : kInvalidEntity;
 		};
@@ -992,7 +992,7 @@ namespace ecs::test {
 		ASSERT_TRUE(inEpisode(ground));
 		ASSERT_TRUE(inEpisode(bedded));
 		ASSERT_TRUE(inEpisode(rested));
-		ASSERT_EQ(world->getComponent<LowMoodEpisode>(bedded)->target.kind, ChainTarget::Kind::Thing) << "his bed, where he stands";
+		ASSERT_EQ(world->getComponent<LowMoodEpisode>(bedded)->target.kind(), ChainTarget::Kind::Thing) << "his bed, where he stands";
 		for (int second = 0; second < 1500 && (inEpisode(ground) || inEpisode(bedded) || inEpisode(rested)); ++second) {
 			world->update(1.0F);
 		}
@@ -1131,7 +1131,7 @@ namespace ecs::test {
 				closest = std::min(closest, apart);
 				farthest = std::max(farthest, apart);
 				claimedNothing = claimedNothing && world->getComponent<Task>(bob)->claims.size() == 0U &&
-								 !world->getSystem<AIDecisionSystem>().claimIndex().useHolder({.kind = TargetKind::Entity, .key = rin}, {}).has_value();
+								 !world->getSystem<AIDecisionSystem>().claimIndex().useHolder(ClaimTarget::entity(rin), {}).has_value();
 			}
 		});
 		EXPECT_EQ(run.landed, 6U);
@@ -1383,8 +1383,9 @@ namespace ecs::test {
 			[&] {
 				const LowMoodEpisode* episode = world->getComponent<LowMoodEpisode>(bob);
 				const Task*			  task = world->getComponent<Task>(bob);
-				walkedToAnother = walkedToAnother || (task->chain.entryKind == ChainEntryKind::LowMood &&
-													  task->chain.stepTarget.kind == ChainTarget::Kind::Mover && task->chain.stepTarget.entity != rin);
+				walkedToAnother = walkedToAnother ||
+								  (task->chain.entryKind == ChainEntryKind::LowMood &&
+								   task->chain.stepTarget.kind() == ChainTarget::Kind::Mover && task->chain.stepTarget.entity() != rin);
 				return episode == nullptr || episode->landed == 1;
 			},
 			200, 0.1F
@@ -2185,15 +2186,17 @@ namespace ecs::test {
 		const EntityID pile = pileAt({-25.0F, 0.0F}, "Berry", 5, {rin});
 		world->update(0.016F);
 		ASSERT_TRUE(running(rin, "human/fetch_food"));
-		ASSERT_EQ(world->getComponent<Task>(rin)->chain.stepTarget.entity, store) << "the nearer food, the last two berries";
+		ASSERT_EQ(world->getComponent<Task>(rin)->chain.stepTarget.entity(), store) << "the nearer food, the last two berries";
 		ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(bob, "human/eat_the_last", store), AIDecisionSystem::EpisodeRefusal::None);
 		world->update(0.016F);
 		world->update(0.6F);
 		ASSERT_TRUE(running(bob, "human/eat_the_last"));
 		const Task& rinsTask = *world->getComponent<Task>(rin);
-		const auto	onTheStore = [&](const Claim& claim) { return claim.target() == static_cast<uint64_t>(store); };
+		const auto	onTheStore = [&](const Claim& claim) {
+			 return claim.target() == ClaimTarget::entity(store);
+		};
 		EXPECT_TRUE(running(rin, "human/fetch_food")) << "he goes for food all the same";
-		EXPECT_EQ(rinsTask.chain.stepTarget.kind, ChainTarget::Kind::Thing) << "the pile he knows, not the storage container";
+		EXPECT_EQ(rinsTask.chain.stepTarget.kind(), ChainTarget::Kind::Thing) << "the pile he knows, not the storage container";
 		EXPECT_EQ(rinsTask.chain.stepTarget.position, world->getComponent<Location>(pile)->point);
 		EXPECT_TRUE(std::ranges::none_of(rinsTask.claims, onTheStore));
 		updateUntil([&] { return !inEpisode(bob); }, 100, 0.2F);
@@ -2241,13 +2244,13 @@ namespace ecs::test {
 		world->update(0.016F);
 		ASSERT_TRUE(running(rin, "human/fetch_food"));
 		ASSERT_TRUE(running(ana, "human/fetch_food"));
-		ASSERT_EQ(world->getComponent<Task>(rin)->chain.stepTarget.entity, bobsStore);
-		ASSERT_EQ(world->getComponent<Task>(ana)->chain.stepTarget.entity, tomsStore);
+		ASSERT_EQ(world->getComponent<Task>(rin)->chain.stepTarget.entity(), bobsStore);
+		ASSERT_EQ(world->getComponent<Task>(ana)->chain.stepTarget.entity(), tomsStore);
 		ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(bob, "human/eat_the_last", bobsStore), AIDecisionSystem::EpisodeRefusal::None);
 		ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(tom, "human/eat_the_last", tomsStore), AIDecisionSystem::EpisodeRefusal::None);
 		world->update(0.016F);
 		ASSERT_TRUE(std::ranges::none_of(world->getComponent<Task>(ana)->claims, [&](const Claim& claim) {
-			return claim.target() == static_cast<uint64_t>(tomsStore);
+			return claim.target() == ClaimTarget::entity(tomsStore);
 		})) << "Tom's claim bumped her";
 
 		needAt(tom, "energy", 5.0F);

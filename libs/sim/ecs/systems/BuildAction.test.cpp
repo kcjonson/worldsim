@@ -128,8 +128,7 @@ namespace ecs::test {
 		/// The blueprint as a chain's option target, where it stands.
 		ChainTarget structureTarget(EntityID blueprint) {
 			ChainTarget structure;
-			structure.kind = ChainTarget::Kind::Entity;
-			structure.entity = blueprint;
+			structure.identity = EntityKey{blueprint};
 			structure.position = world->getComponent<Location>(blueprint)->point;
 			structure.goal = structure.position;
 			return structure;
@@ -141,7 +140,7 @@ namespace ecs::test {
 		void startBuild(EntityID builder, EntityID blueprint, bool walking = false) {
 			wireShippedChains();
 			ChainTarget place;
-			place.kind = ChainTarget::Kind::Place;
+			place.identity = PointPlace{};
 			place.position = walking ? world->getComponent<Location>(blueprint)->point : world->getComponent<Location>(builder)->point;
 			place.goal = place.position;
 			ASSERT_EQ(
