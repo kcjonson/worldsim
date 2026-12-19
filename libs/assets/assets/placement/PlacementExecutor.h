@@ -18,15 +18,22 @@
 //
 // 3. ONE CHUNK AT A TIME: a chunk's relationships read only its own index, never a
 //    neighbour's, so what a chunk holds does not depend on which chunks were placed
-//    before it (docs/technical/world-coordinates.md 8).
+//    before it. Across a border they read the neighbour's candidates in the border
+//    strip, which the chunk works out itself from the same keyed draws
+//    (docs/technical/world-coordinates.md 8).
 //
-// 4. ENTITY REMOVAL: Supports removing entities when harvested/destroyed.
+// 4. KEYED DRAWS: every number a candidate draws is a hash of the chunk's seed, its
+//    def's name, its own number, and which draw it is (assets::draws), so a vetoed
+//    candidate moves no other candidate's draws, and the draws are the same with every
+//    compiler and standard library. The draw scheme is part of the world.
+//
+// 5. ENTITY REMOVAL: Supports removing entities when harvested/destroyed.
 //    Called by ActionSystem when collection actions complete. A removal is
-//    kept for the session: a chunk that unloads and is placed again comes
-//    back without what was removed from it, and with its resource pools as
-//    harvesting left them.
+//    kept for the session, by the entity's candidate number in its chunk: a
+//    chunk that unloads and is placed again comes back without what was
+//    removed from it, and with its resource pools as harvesting left them.
 //
-// 5. REGROWTH: A non-destructive harvest (a berry bush) stamps the time the
+// 6. REGROWTH: A non-destructive harvest (a berry bush) stamps the time the
 //    entity is ready again. Times are the caller's simulation clock; assets
 //    keeps none of its own. An entry lapses on the first lookup past its time.
 //
@@ -65,8 +72,8 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <random>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -79,6 +86,37 @@ namespace world {
 namespace assets {
 
 	class AssetRegistry;
+
+	/// The numbers placement draws: explicit 64-bit hashes and explicit maps from their bits to a range, so the same key
+	/// gives the same number with every compiler and standard library (no std:: engine or distribution decides the
+	/// world).
+	namespace draws {
+
+		/// SplitMix64's finalizer.
+		[[nodiscard]] uint64_t mix(uint64_t value);
+
+		/// An order-sensitive hash of `hash` and `value`.
+		[[nodiscard]] uint64_t combine(uint64_t hash, uint64_t value);
+
+		/// A def's place in the keys: a hash of its name's bytes, so it is the same whatever order defs load in.
+		[[nodiscard]] uint64_t nameKey(std::string_view name);
+
+		/// All 64 bits of a hash of the chunk's sheet, its column reduced on a sheet that wraps, its row, and the world seed.
+		[[nodiscard]] uint64_t chunkSeed(world::ChunkCoordinate chunk, uint64_t worldSeed);
+
+		/// The key of one candidate: its chunk's seed, its def, and its number in the chunk.
+		[[nodiscard]] uint64_t candidateKey(uint64_t chunkSeed, uint64_t defKey, uint32_t candidate);
+
+		/// The top 24 bits as a float in [0, 1), every value exact.
+		[[nodiscard]] float unit(uint64_t bits);
+
+		/// A float from `low` up to `high`.
+		[[nodiscard]] float between(uint64_t bits, float low, float high);
+
+		/// A whole number from `low` to `high`, both included (`low` when `high` is below it).
+		[[nodiscard]] uint32_t wholeBetween(uint64_t bits, uint32_t low, uint32_t high);
+
+	} // namespace draws
 
 	/// Chunk data needed for entity placement
 	struct ChunkPlacementContext {
@@ -149,7 +187,8 @@ namespace assets {
 
 		/// Store a pre-computed chunk result (main thread only).
 		/// Call this after computeChunkEntities() completes on a background thread. An entity's
-		/// resource pool is rolled once in a session: one that has a pool already keeps it.
+		/// resource pool is rolled once in a session, from its own candidate's key: one that has a
+		/// pool already keeps it.
 		/// @param result The async result from computeChunkEntities()
 		/// @note NOT thread-safe - call only from main thread
 		void storeChunkResult(AsyncChunkPlacementResult&& result);
@@ -301,20 +340,19 @@ namespace assets {
 		/// zero, which tells it from one never rolled, so placing its chunk again does not refill it.
 		std::unordered_map<EntityStateKey, uint32_t, EntityStateKeyHash> m_resourceCounts;
 
-		/// A removed entity by what the chunk's roll gave it: its point, exactly, and its def. A
-		/// chunk rolls the same every time, so the entity comes back at the same point to the nanometre,
-		/// and a neighbour of the same def a few centimetres away is never taken for it. That holds
-		/// because no roll reads another chunk.
+		/// A removed entity by its candidate number in its chunk and its def. A candidate's draws are its own, so the
+		/// entity comes back as the same candidate whatever else in the chunk was removed, and a neighbour of the same
+		/// def a few centimetres away is never taken for it.
 		struct RemovedEntityKey {
-			world::WorldPoint point;
-			uint32_t		  defNameId = 0;
+			uint32_t candidate = 0;
+			uint32_t defNameId = 0;
 
 			bool operator==(const RemovedEntityKey& other) const = default;
 		};
 
 		struct RemovedEntityKeyHash {
 			std::size_t operator()(const RemovedEntityKey& key) const {
-				return std::hash<world::WorldPoint>{}(key.point) * 31 + std::hash<uint32_t>{}(key.defNameId);
+				return static_cast<std::size_t>(draws::combine(key.candidate, key.defNameId));
 			}
 		};
 
@@ -343,37 +381,32 @@ namespace assets {
 			float								largest = 0.0F;
 		};
 
-		/// Place all entities of a given type in a chunk
+		/// One of a def's relationships with its target resolved to the defs it names.
+		struct ResolvedRelationship {
+			RelationshipKind				kind = RelationshipKind::Affinity;
+			std::unordered_set<std::string> targets;
+			float							distance = 0.0F;
+			float							factor = 1.0F; // strength for an affinity, penalty for an avoidance
+		};
+
+		[[nodiscard]] std::vector<ResolvedRelationship> resolveRelationships(const AssetDefinition& def) const;
+
+		/// The neighbours' candidates near the chunk, for every def a relationship names, each within the farthest
+		/// distance a relationship naming it reaches: worked out from the neighbours' keyed draws before any veto
+		/// (water, spacing, relationships), with the spawn chance of this chunk's biome nearest each.
+		[[nodiscard]] SpatialIndex borderCandidates(const ChunkPlacementContext& context) const;
+
+		/// Place all entities of a given type in a chunk. Relationships are tested against `chunkIndex`, what the
+		/// chunk has placed so far, and `border`, the neighbours' candidates.
 		void placeEntityType(
-			const std::string&			  defName,
-			const ChunkPlacementContext&  context,
-			SpatialIndex&				  chunkIndex,
-			std::mt19937&				  rng,
-			CrownRadii&					  crowns,
-			std::vector<PlacedEntity>&	  outEntities
+			const std::string&			 defName,
+			const ChunkPlacementContext& context,
+			uint64_t					 chunkSeed,
+			SpatialIndex&				 chunkIndex,
+			const SpatialIndex&			 border,
+			CrownRadii&					 crowns,
+			std::vector<PlacedEntity>&	 outEntities
 		) const;
-
-		/// Calculate spawn probability modifier from relationships
-		/// @param def Asset definition with relationships
-		/// @param point The place being tested
-		/// @param chunkIndex Current chunk's spatial index
-		/// @return Probability multiplier (1.0 = no change, 0 = don't spawn)
-		float calculateRelationshipModifier(
-			const AssetDefinition&		  def,
-			world::WorldPoint			  point,
-			const SpatialIndex&			  chunkIndex
-		) const;
-
-		/// Check if a "requires" relationship is satisfied
-		bool isRequirementSatisfied(
-			const PlacementRelationship&  rel,
-			const std::string&			  defName,
-			world::WorldPoint			  point,
-			const SpatialIndex&			  chunkIndex
-		) const;
-
-		/// Get group members as a set for efficient lookup
-		[[nodiscard]] std::unordered_set<std::string> getGroupMembersSet(const std::string& groupName) const;
 	};
 
 } // namespace assets

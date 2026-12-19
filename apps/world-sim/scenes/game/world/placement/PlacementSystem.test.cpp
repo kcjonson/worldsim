@@ -1394,8 +1394,8 @@ namespace {
 
 	constexpr const char* kPoolTree = "Test_SpawnPoolTree";
 
-	// The pools a run of spawns rolls, at metres from `origin`: some a quarter metre apart on one axis only, finer than a
-	// float measured from the landing holds 10,000 km out.
+	// The pools a run of spawns rolls, at metres from the corner of `originChunk`: some a quarter metre apart on one axis
+	// only, finer than a float measured from the landing holds 10,000 km out.
 	std::vector<uint32_t> spawnedPools(world::ChunkCoordinate originChunk) {
 		const world::test::TestPoints at{world::test::origin(originChunk)};
 		const std::vector<glm::dvec2> offsets{
@@ -1418,9 +1418,9 @@ namespace {
 
 } // namespace
 
-// The translation gate for a spawned harvestable's pool (docs/technical/world-coordinates.md section 10): the same spawns
-// roll the same pools at the landing and 10,000 km out, and spawns a quarter metre apart roll their own there too.
-TEST(PlacementSpawnGate, SpawnedPoolsAreTheSameShiftedByWholeChunks) {
+// A spawned harvestable's pool is keyed on its place exactly: spawns at one place roll one pool, and spawns at
+// distinct places roll their own, a quarter metre apart and at the same spot of chunks 10,000 km apart alike.
+TEST(PlacementSpawnGate, SpawnedPoolsAreTheSamePerPlaceAndDistinctBetweenPlaces) {
 	assets::AssetDefinition tree;
 	tree.defName = kPoolTree;
 	assets::HarvestableCapability harvestable;
@@ -1431,9 +1431,10 @@ TEST(PlacementSpawnGate, SpawnedPoolsAreTheSameShiftedByWholeChunks) {
 
 	const std::vector<uint32_t> atLanding = spawnedPools({world::Sheet::Main, 0, 0});
 	const std::vector<uint32_t> farOut = spawnedPools({world::Sheet::Main, 19532, 0});
-	EXPECT_EQ(farOut, atLanding);
-	for (const std::vector<uint32_t>& pools : {atLanding, farOut}) {
-		EXPECT_EQ(std::set<uint32_t>(pools.begin(), pools.end()).size(), pools.size()) << "two spawns rolled one pool";
-		EXPECT_EQ(std::count(pools.begin(), pools.end(), 0U), 0) << "a spawn rolled no pool";
-	}
+	EXPECT_EQ(spawnedPools({world::Sheet::Main, 0, 0}), atLanding) << "spawns at one place rolled different pools";
+	EXPECT_EQ(spawnedPools({world::Sheet::Main, 19532, 0}), farOut) << "spawns at one place rolled different pools";
+	std::vector<uint32_t> everyPool = atLanding;
+	everyPool.insert(everyPool.end(), farOut.begin(), farOut.end());
+	EXPECT_EQ(std::set<uint32_t>(everyPool.begin(), everyPool.end()).size(), everyPool.size()) << "two places rolled one pool";
+	EXPECT_EQ(std::count(everyPool.begin(), everyPool.end(), 0U), 0) << "a spawn rolled no pool";
 }
