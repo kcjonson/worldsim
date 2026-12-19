@@ -1250,6 +1250,19 @@ namespace assets {
 			}
 		}
 
+		if (const pugi::xml_node usePose = defNode.child("usePose")) {
+			const std::string	   motion = usePose.attribute("motion").as_string();
+			const std::string_view turns = usePose.attribute("turns").as_string("false");
+			const glm::vec2		   point{reader.number(usePose, "x", "<usePose>", 0.0F), reader.number(usePose, "y", "<usePose>", 0.0F)};
+			if (motion.empty()) {
+				reader.error("<usePose>", "<usePose> needs motion, the clip a creature using the item plays");
+			} else if (turns != "true" && turns != "false") {
+				reader.error("<usePose>", "<usePose> turns=\"" + std::string(turns) + "\" is not true or false");
+			} else {
+				authored.usePose = UsePose{.motion = motion, .point = point, .turns = turns == "true"};
+			}
+		}
+
 		authored.scriptPath = defNode.child_value("partsScript");
 		return authored;
 	}

@@ -1,4 +1,4 @@
-# Scenario 36: Colony orders
+# Scenario 37: Colony orders
 
 **Status:** ready  
 **Last verified:** 2026-12-19, wild animals steps 1-6 and 8-12 pass; step 7 not run (WOR-1474)

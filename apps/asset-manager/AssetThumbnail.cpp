@@ -87,12 +87,12 @@ namespace asset_manager {
 			}
 		}
 
-		// Wall-clock-driven walk phase [0,1) for the preview sweep, so an asset with a motion
-		// animates continuously through its cycle. ~0.8 cycles/sec reads as a relaxed walk.
-		float sweepPhase() {
+		// Wall-clock phase [0,1) for the preview sweep: a timed clip at its own period, a clip paced by
+		// travel at ~0.8 cycles a second, which reads as a relaxed walk.
+		float sweepPhase(const assets::MotionClip& clip) {
 			static const auto start = std::chrono::steady_clock::now();
 			const float		  secs = std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
-			const float		  p = secs * 0.8F;
+			const float		  p = clip.timed() ? secs / clip.period : secs * 0.8F;
 			return p - std::floor(p);
 		}
 
@@ -125,11 +125,7 @@ namespace asset_manager {
 					if (it == xforms.end()) {
 						continue;
 					}
-					// Convert pivot + translate from meter space into the fitted preview space
-					// (rotation and scale are scale-invariant).
-					assets::PartTransform pt = it->second;
-					pt.pivot = {dstC.x + ((pt.pivot.x - srcC.x) * s), dstC.y + ((pt.pivot.y - srcC.y) * s)};
-					pt.translate = {pt.translate.x * s, pt.translate.y * s};
+					const assets::PartTransform pt = it->second.inSpace(s, dstC - srcC * s);
 					const uint32_t end = std::min<uint32_t>(part.vertexStart + part.vertexCount, static_cast<uint32_t>(posed.size()));
 					for (uint32_t i = part.vertexStart; i < end; ++i) {
 						const glm::vec2 r = pt.apply({posed[i].x, posed[i].y});
@@ -183,6 +179,10 @@ namespace asset_manager {
 	float AssetThumbnail::pixelScale() const {
 		const float ratio = coordinateSystem != nullptr ? coordinateSystem->getPixelRatio() : 1.0F;
 		return ratio * (getContext() != nullptr ? getContext()->getScale() : 1.0F);
+	}
+
+	void AssetThumbnail::setClip(std::string name) {
+		clipName = std::move(name);
 	}
 
 	void AssetThumbnail::setAsset(std::string name, uint32_t assetSeed) {
@@ -258,8 +258,11 @@ namespace asset_manager {
 		if (motion == nullptr || motion->clips.empty()) {
 			return nullptr;
 		}
-		const assets::MotionClip* walk = motion->findClip("walk");
-		const assets::MotionClip* chosen = walk != nullptr ? walk : &motion->clips.front();
+		// A facing sprite's def is named for its side ("Human_left"), which is the side its clips are written for.
+		const std::size_t		  side = defName.rfind('_');
+		const std::string_view	  variant = side == std::string::npos ? std::string_view{} : std::string_view(defName).substr(side);
+		const assets::MotionClip* picked = motion->findClip(clipName, variant);
+		const assets::MotionClip* chosen = picked != nullptr ? picked : &motion->clips.front();
 		return chosen->drivers.empty() ? nullptr : chosen;
 	}
 
@@ -288,7 +291,7 @@ namespace asset_manager {
 			if (const assets::MotionClip* motion = motionClip()) {
 				// Sweep the clip's phase over time, posing the part vertex ranges in the fitted preview space.
 				std::unordered_map<std::string, assets::PartTransform> xforms;
-				assets::evaluateClip(*motion, sweepPhase(), xforms);
+				assets::evaluateClip(*motion, sweepPhase(*motion), xforms);
 				drawMeshes(xforms, opacity(), drawKey());
 			} else {
 				if (pictureStale) {

@@ -233,7 +233,38 @@ namespace asset_manager {
 			});
 		};
 		if (!procedural && !ground) {
+			// A def with a motion picks which clip plays. A clip written again for one side ("work_left" beside
+			// "work") is the same pick: the preview plays the one for the side the def is drawn from.
+			std::vector<std::string> clips;
+			if (const assets::MotionDef* motion = assets::AssetRegistry::Get().getMotion(defName)) {
+				for (const assets::MotionClip& clip : motion->clips) {
+					const std::size_t side = clip.name.rfind('_');
+					if (side == std::string::npos || motion->findClip(std::string_view(clip.name).substr(0, side)) == nullptr) {
+						clips.push_back(clip.name);
+					}
+				}
+			}
+			if (clips.size() > 1) {
+				const auto picked = std::ranges::find(clips, clipPick);
+				column.addChild<sitka::SegmentedControl>({
+					.id = "am_motion_clip",
+					.layout = kHug,
+					.options = clips,
+					.selected = picked == clips.end() ? 0 : static_cast<int>(picked - clips.begin()),
+					.controlSize = sitka::ControlSize::Sm,
+					.onChange =
+						[this, clips](int index) {
+							clipPick = clips[static_cast<std::size_t>(index)];
+							if (AssetThumbnail* thumb = variants[0].get()) {
+								thumb->setClip(clipPick);
+							}
+						},
+				});
+			}
 			cell(column, 0);
+			if (AssetThumbnail* thumb = variants[0].get()) {
+				thumb->setClip(clips.empty() || std::ranges::find(clips, clipPick) != clips.end() ? clipPick : clips.front());
+			}
 		} else {
 			column.addChild<sitka::Button>({.layout = kHug, .label = "Randomize", .controlSize = sitka::ControlSize::Sm, .onPress = [this] {
 											 randomize();

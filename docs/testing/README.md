@@ -307,7 +307,8 @@ spec, and the `/perf-nightly` skill runs it.
 | 33 | A Storage Box takes every category it holds | [scenarios/33-storage-box-takes-every-category.md](./scenarios/33-storage-box-takes-every-category.md) |
 | 34 | Crafts put down for needs | [scenarios/34-crafts-put-down-for-needs.md](./scenarios/34-crafts-put-down-for-needs.md) |
 | 35 | Day and night | [scenarios/35-day-and-night.md](./scenarios/35-day-and-night.md) |
-| 36 | Colony orders | [scenarios/36-colony-orders.md](./scenarios/36-colony-orders.md) |
+| 36 | Colonist poses | [scenarios/36-colonist-poses.md](./scenarios/36-colonist-poses.md) |
+| 37 | Colony orders | [scenarios/37-colony-orders.md](./scenarios/37-colony-orders.md) |
 
 **Scenarios that look away from the colonists turn reveal on** (`/api/dev/reveal?on=1`), since ground no colonist has seen is black (player visibility); a launch starts with it off. Scenario 14 is the one that tests the cover itself.
 
@@ -683,6 +684,7 @@ The `?` key is a typed character: inject `char,63` (a `keydown` of `?` answers 4
 | `Workbench` | 6 Wood + 4 Stick + 4 PlantFiber |
 | `Shelf` | 10 Stick + 5 PlantFiber, at a `Workbench` |
 | `StrawBed` | 4 Wood + 12 PlantFiber, at a `Workbench` |
+| `Chair` | 2 Wood, at a `Workbench` |
 | `SleepingSpot` | nothing; placed from the Production menu, not crafted |
 
 ---

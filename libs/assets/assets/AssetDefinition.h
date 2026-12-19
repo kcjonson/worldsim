@@ -50,14 +50,15 @@ namespace assets {
 		Harvestable, // Entity can be harvested for items (bushes, plants)
 		Craftable,	// Entity is a crafting station where items can be made
 		Storage,	// Entity is a storage container that holds items
-		Washable	// Entity can be washed at to restore hygiene
+		Washable,	// Entity can be washed at to restore hygiene
+		Sittable	// Entity can be sat on (a chair, a stool)
 	};
 
 	/// Each capability's element name under an asset definition's <capabilities>, by CapabilityType.
-	inline constexpr std::array<const char*, 10> kCapabilityNames = {
-		"edible", "drinkable", "sleepable", "toilet", "waste", "carryable", "harvestable", "craftable", "storage", "washable"
+	inline constexpr std::array<const char*, 11> kCapabilityNames = {
+		"edible", "drinkable", "sleepable", "toilet", "waste", "carryable", "harvestable", "craftable", "storage", "washable", "sittable"
 	};
-	static_assert(kCapabilityNames.size() == static_cast<std::size_t>(CapabilityType::Washable) + 1, "a name for every CapabilityType");
+	static_assert(kCapabilityNames.size() == static_cast<std::size_t>(CapabilityType::Sittable) + 1, "a name for every CapabilityType");
 
 	[[nodiscard]] constexpr const char* capabilityName(CapabilityType type) {
 		return kCapabilityNames[static_cast<std::size_t>(type)];
@@ -213,6 +214,11 @@ namespace assets {
 	/// Washable capability - a colonist washes at the entity to restore hygiene (a shore, a bath)
 	struct WashableCapability {};
 
+	/// Sittable capability - a creature sits on the entity (a chair, a stool)
+	struct SittableCapability {
+		float comfort = kQualityDefault; // 0 to 100 (Quality.h)
+	};
+
 	// ─────────────────────────────────────────────────────────────────────────
 	// Item Properties (for entities that can exist in inventory)
 	// Unified model: entities can be "in world" or "in inventory"
@@ -248,6 +254,7 @@ namespace assets {
 		std::optional<CraftableCapability>	 craftable;
 		std::optional<StorageCapability>	 storage;
 		std::optional<WashableCapability>	 washable;
+		std::optional<SittableCapability>	 sittable;
 
 		/// Whether the entity is a storage container that holds items of `category`: the test every storage rule
 		/// passes before it is offered or set.
@@ -257,10 +264,15 @@ namespace assets {
 		/// not sleepable.
 		[[nodiscard]] float sleepQuality() const { return sleepable.has_value() ? sleepable->quality / kQualityHighest : 0.0F; }
 
+		/// How comfortable it is to sit on, 0 to 1 as facts weigh: the sittable comfort over 100; 0 when it is not
+		/// sittable.
+		[[nodiscard]] float sitComfort() const { return sittable.has_value() ? sittable->comfort / kQualityHighest : 0.0F; }
+
 		/// Check if entity has any capabilities
 		[[nodiscard]] bool hasAny() const {
 			return edible.has_value() || drinkable.has_value() || sleepable.has_value() || toilet.has_value() || waste.has_value() ||
-				   carryable.has_value() || harvestable.has_value() || craftable.has_value() || storage.has_value() || washable.has_value();
+				   carryable.has_value() || harvestable.has_value() || craftable.has_value() || storage.has_value() || washable.has_value() ||
+				   sittable.has_value();
 		}
 
 		/// Check if entity has a specific capability type
@@ -286,6 +298,8 @@ namespace assets {
 					return storage.has_value();
 				case CapabilityType::Washable:
 					return washable.has_value();
+				case CapabilityType::Sittable:
+					return sittable.has_value();
 			}
 			return false;
 		}
@@ -328,6 +342,16 @@ namespace assets {
 	}
 
 	struct PartsAsset;
+
+	/// <usePose>: how a creature running an action on a placed item is drawn. `point` is in the item's frame, in
+	/// metres, the frame its use areas are written in.
+	struct UsePose {
+		std::string motion;
+		glm::vec2	point{0.0F};
+		/// The creature turns with the item and faces down (a bed); otherwise it stays upright and faces the item's
+		/// front, its +y (a chair).
+		bool turns = false;
+	};
 
 	/// Distribution pattern for asset placement
 	enum class Distribution {
@@ -587,6 +611,8 @@ namespace assets {
 		// A parts def's collider: one Polygon a ring of the union of its parts with height (empty for a flat-only
 		// item). `collisions` stays empty for a parts def, which the placement executor never places.
 		std::vector<CollisionShape> partsColliders;
+		// A parts def's <usePose>; unset for a def that writes none.
+		std::optional<UsePose> usePose;
 
 		// Item category and carrying
 		ItemCategory category = ItemCategory::None; // What type of item (for storage matching, UI grouping)

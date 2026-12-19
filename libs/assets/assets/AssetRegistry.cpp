@@ -44,7 +44,7 @@ namespace assets {
 
 	namespace {
 		/// Pack a definition's present capabilities into the bitmask the interning index stores.
-		/// 16-bit: there are 10 capability types, and Storage (bit 8) and Washable (bit 9) overflow a uint8_t.
+		/// 16-bit: there are 11 capability types, and Storage (bit 8) and those after it overflow a uint8_t.
 		[[nodiscard]] uint16_t computeCapabilityMask(const AssetDefinition& def) {
 			uint16_t mask = 0;
 			if (def.capabilities.edible.has_value()) {
@@ -76,6 +76,9 @@ namespace assets {
 			}
 			if (def.capabilities.washable.has_value()) {
 				mask |= static_cast<uint16_t>(1U << static_cast<uint8_t>(CapabilityType::Washable));
+			}
+			if (def.capabilities.sittable.has_value()) {
+				mask |= static_cast<uint16_t>(1U << static_cast<uint8_t>(CapabilityType::Sittable));
 			}
 			return mask;
 		}
@@ -555,23 +558,38 @@ namespace assets {
 
 		// --- Motion (animation) parsing helpers -------------------------------------------------
 
-		MotionChannel parseMotionChannel(const std::string& s) {
-			if (s == "posX") {
+		// An unknown channel or fn is warned of and read as the default (rotation, sine).
+		MotionChannel parseMotionChannel(const std::string& channel, const std::string& path, const std::string& clipName) {
+			if (channel == "posX") {
 				return MotionChannel::PosX;
 			}
-			if (s == "posY") {
+			if (channel == "posY") {
 				return MotionChannel::PosY;
 			}
-			if (s == "scaleX") {
+			if (channel == "scaleX") {
 				return MotionChannel::ScaleX;
 			}
-			if (s == "scaleY") {
+			if (channel == "scaleY") {
 				return MotionChannel::ScaleY;
+			}
+			if (channel != "rotation") {
+				LOG_WARNING(Engine, "[Motion] %s clip '%s': unknown channel \"%s\"; using rotation", path.c_str(), clipName.c_str(), channel.c_str());
 			}
 			return MotionChannel::Rotation;
 		}
 
-		MotionWave parseMotionWave(const std::string& s) { return (s == "triangle") ? MotionWave::Triangle : MotionWave::Sine; }
+		MotionWave parseMotionWave(const std::string& wave, const std::string& path, const std::string& clipName) {
+			if (wave == "triangle") {
+				return MotionWave::Triangle;
+			}
+			if (wave == "halfsine") {
+				return MotionWave::HalfSine;
+			}
+			if (wave != "sine") {
+				LOG_WARNING(Engine, "[Motion] %s clip '%s': unknown fn \"%s\"; using sine", path.c_str(), clipName.c_str(), wave.c_str());
+			}
+			return MotionWave::Sine;
+		}
 
 		// Parse a <Motion>/<clip>/<drive> file into unresolved drivers (pivots not yet bound).
 		bool parseMotionXml(const std::string& path, MotionDef& out) {
@@ -590,16 +608,23 @@ namespace assets {
 				MotionClip clip;
 				clip.name	= clipNode.attribute("name").as_string();
 				clip.stride = clipNode.attribute("stride").as_float(1.0F);
-				for (pugi::xml_node drvNode : clipNode.children("drive")) {
-					MotionDriver d;
-					d.part		  = drvNode.attribute("part").as_string();
-					d.node		  = drvNode.attribute("node").as_int(0);
-					d.channel	  = parseMotionChannel(drvNode.attribute("channel").as_string("rotation"));
-					d.wave		  = parseMotionWave(drvNode.attribute("fn").as_string("sine"));
-					d.amp		  = drvNode.attribute("amp").as_float(0.0F);
-					d.freq		  = drvNode.attribute("freq").as_float(1.0F);
-					d.phaseOffset = drvNode.attribute("phase").as_float(0.0F);
-					clip.drivers.push_back(d);
+				clip.period = clipNode.attribute("period").as_float(0.0F);
+				if (!clip.timed() && clip.stride <= 0.0F) {
+					LOG_WARNING(Engine, "[Motion] %s clip '%s': no period and stride %g; clip not loaded", path.c_str(), clip.name.c_str(), static_cast<double>(clip.stride));
+					continue;
+				}
+				for (pugi::xml_node driveNode : clipNode.children("drive")) {
+					MotionDriver driver;
+					driver.part		   = driveNode.attribute("part").as_string();
+					driver.pivotPart   = driveNode.attribute("pivotPart").as_string();
+					driver.node		   = driveNode.attribute("node").as_int(0);
+					driver.channel	   = parseMotionChannel(driveNode.attribute("channel").as_string("rotation"), path, clip.name);
+					driver.wave		   = parseMotionWave(driveNode.attribute("fn").as_string("sine"), path, clip.name);
+					driver.offset	   = driveNode.attribute("offset").as_float(0.0F);
+					driver.amp		   = driveNode.attribute("amp").as_float(0.0F);
+					driver.freq		   = driveNode.attribute("freq").as_float(1.0F);
+					driver.phaseOffset = driveNode.attribute("phase").as_float(0.0F);
+					clip.drivers.push_back(driver);
 				}
 				out.clips.push_back(std::move(clip));
 			}
@@ -769,6 +794,7 @@ namespace assets {
 		ResolvedParts resolved = resolveParts(authored, folder, def.defName, loadConfig, m_validationReport);
 		def.parts = std::make_shared<const PartsAsset>(std::move(resolved.asset));
 		def.partsColliders = std::move(resolved.colliders);
+		def.usePose = std::move(authored.usePose);
 		// A placed item stands at its authored size.
 		def.placement.scale = {.min = 1.0F, .max = 1.0F};
 
@@ -1081,10 +1107,10 @@ namespace assets {
 			// Tool type this item provides (e.g. "Axe" enables chopping); empty = not a tool
 			def.toolType = defNode.child_value("toolType");
 
-			// A capability's quality: a number from 0 to 100, kQualityDefault when left out. Anything else is a
+			// A capability's quality (a sittable's `comfort`): a number from 0 to 100, kQualityDefault when left out. Anything else is a
 			// load error and the capability is dropped, so a bad value never stands in as some other quality.
-			const auto readQuality = [&](pugi::xml_node node) -> std::optional<float> {
-				const pugi::xml_attribute attribute = node.attribute("quality");
+			const auto readQuality = [&](pugi::xml_node node, const char* name = "quality") -> std::optional<float> {
+				const pugi::xml_attribute attribute = node.attribute(name);
 				if (!attribute) {
 					return kQualityDefault;
 				}
@@ -1092,10 +1118,10 @@ namespace assets {
 				if (quality.has_value() && *quality >= kQualityLowest && *quality <= kQualityHighest) {
 					return quality;
 				}
-				const std::string message = std::string("<") + node.name() + "> quality must be a number from 0 to 100, got \"" +
+				const std::string message = std::string("<") + node.name() + "> " + name + " must be a number from 0 to 100, got \"" +
 											attribute.as_string() + "\"; the capability is dropped";
 				LOG_ERROR(Engine, "AssetDef '%s' %s", def.defName.c_str(), message.c_str());
-				m_validationReport.add(Severity::Error, def.defName, "quality", message, attribute.as_string());
+				m_validationReport.add(Severity::Error, def.defName, name, message, attribute.as_string());
 				return std::nullopt;
 			};
 
@@ -1255,6 +1281,12 @@ namespace assets {
 					def.capabilities.washable = WashableCapability{};
 				}
 
+				if (const pugi::xml_node sittableNode = capabilitiesNode.child(capabilityName(CapabilityType::Sittable))) {
+					if (const std::optional<float> comfort = readQuality(sittableNode, "comfort")) {
+						def.capabilities.sittable = SittableCapability{.comfort = *comfort};
+					}
+				}
+
 				// Storage capability (containers)
 				pugi::xml_node storageNode = capabilitiesNode.child(capabilityName(CapabilityType::Storage));
 				if (storageNode) {
@@ -1358,11 +1390,18 @@ namespace assets {
 
 			if (def.assetType == AssetType::Parts) {
 				loadParts(defNode, baseFolder, def, checks);
-			} else if (def.isPlacedItem()) {
-				m_validationReport.add(
-					Severity::Error, def.defName, "assetType",
-					"a station, storage, or furniture is placed by the player, so it is a parts def (<assetType>parts</assetType>); it can't be placed"
-				);
+			} else {
+				if (defNode.child("usePose")) {
+					m_validationReport.add(
+						Severity::Error, def.defName, "usePose", "<usePose> is for a parts def (<assetType>parts</assetType>), the items a creature uses"
+					);
+				}
+				if (def.isPlacedItem()) {
+					m_validationReport.add(
+						Severity::Error, def.defName, "assetType",
+						"a station, storage, or furniture is placed by the player, so it is a parts def (<assetType>parts</assetType>); it can't be placed"
+					);
+				}
 			}
 
 			// Store base folder for relative path resolution
@@ -2624,12 +2663,12 @@ namespace assets {
 		if (def != nullptr && !def->motionPath.empty() && def->assetType == AssetType::Simple && !def->svgPaths.empty()) {
 			// Resolve the motion file path (@shared/<...> or relative to the asset folder).
 			std::filesystem::path motionFile;
-			const std::string&	  mp = def->motionPath;
+			const std::string&	  motionPath = def->motionPath;
 			const std::string	  sharedPrefix = "@shared/";
-			if (mp.rfind(sharedPrefix, 0) == 0 && !m_sharedScriptsPath.empty()) {
-				motionFile = m_sharedScriptsPath.parent_path() / mp.substr(sharedPrefix.size());
+			if (motionPath.rfind(sharedPrefix, 0) == 0 && !m_sharedScriptsPath.empty()) {
+				motionFile = m_sharedScriptsPath.parent_path() / motionPath.substr(sharedPrefix.size());
 			} else {
-				motionFile = def->resolvePath(mp);
+				motionFile = def->resolvePath(motionPath);
 			}
 
 			MotionDef parsed;
@@ -2646,60 +2685,93 @@ namespace assets {
 				if (!svgOk || !frame.valid) {
 					LOG_WARNING(Engine, "[Motion] %s: SVG load/frame failed; motion unresolved", defName.c_str());
 				} else {
-					const float							 sf = frame.scaleFactor;
+					const float							 scaleFactor = frame.scaleFactor;
 					const pugi::xml_node				 svgRoot = svgDoc.child("svg");
 					std::unordered_map<std::string, std::vector<glm::vec2>> partNodes;
 					auto nodesFor = [&](const std::string& part) -> const std::vector<glm::vec2>& {
 						auto found = partNodes.find(part);
 						if (found == partNodes.end()) {
-							const std::string d = findPartFirstPathD(svgRoot, part);
-							found = partNodes.emplace(part, parseSvgPathNodes(d)).first;
+							found = partNodes.emplace(part, parseSvgPathNodes(findPartFirstPathD(svgRoot, part))).first;
 						}
 						return found->second;
 					};
 
-					int count = 0;
-					for (auto& clip : parsed.clips) {
-						for (auto& drv : clip.drivers) {
-							const auto& nodes = nodesFor(drv.part);
-							if (drv.node >= 0 && static_cast<size_t>(drv.node) < nodes.size()) {
-								drv.pivot	 = frame.toPivotMeters(nodes[static_cast<size_t>(drv.node)]);
-								drv.hasPivot = true;
-							} else {
-								LOG_WARNING(
-									Engine,
-									"[Motion] %s: part '%s' node %d out of range (%zu nodes)",
-									defName.c_str(),
-									drv.part.c_str(),
-									drv.node,
-									nodes.size()
-								);
-							}
-							// Bring amplitudes into runtime units: rotation -> radians, pos -> meters.
-							constexpr float kDegToRad = 3.14159265358979323846F / 180.0F;
-							if (drv.channel == MotionChannel::Rotation) {
-								drv.amp *= kDegToRad;
-							} else if (drv.channel == MotionChannel::PosX || drv.channel == MotionChannel::PosY) {
-								drv.amp *= sf;
-							}
-							++count;
-							LOG_DEBUG(
-								Engine,
-								"[Motion] %s '%s' part=%s node=%d pivot=(%.4f,%.4f) amp=%.4f freq=%.2f phase=%.2f",
-								defName.c_str(),
-								clip.name.c_str(),
-								drv.part.c_str(),
-								drv.node,
-								drv.pivot.x,
-								drv.pivot.y,
-								drv.amp,
-								drv.freq,
-								drv.phaseOffset
-							);
+					// A drive of part="*" is one drive of every part of the drawing, in the drawing's order.
+					std::vector<std::string> everyPart;
+					for (const cedar::LoadedSVGShape& shape : shapes) {
+						if (!shape.id.empty() && std::ranges::find(everyPart, shape.id) == everyPart.end()) {
+							everyPart.push_back(shape.id);
 						}
 					}
+
+					int count = 0;
+					for (auto& clip : parsed.clips) {
+						std::vector<MotionDriver> drivers;
+						for (const MotionDriver& written : clip.drivers) {
+							const bool moves = written.channel == MotionChannel::PosX || written.channel == MotionChannel::PosY;
+							if (written.part == "*" && !moves && written.pivotPart.empty()) {
+								LOG_WARNING(
+									Engine,
+									"[Motion] %s '%s': a part=\"*\" rotation or scale drive has no pivotPart, so each part turns about its own node",
+									defName.c_str(),
+									clip.name.c_str()
+								);
+							}
+							const std::vector<std::string> targets = written.part == "*" ? everyPart : std::vector<std::string>{written.part};
+							for (const std::string& target : targets) {
+								// One motion file serves every facing of a creature, and a facing need not draw every part (a back view has no eyes).
+								if (std::ranges::find(everyPart, target) == everyPart.end()) {
+									LOG_DEBUG(Engine, "[Motion] %s '%s': no part '%s' in the drawing; drive skipped", defName.c_str(), clip.name.c_str(), target.c_str());
+									continue;
+								}
+								MotionDriver driver = written;
+								driver.wholeBody = written.part == "*";
+								driver.part = target;
+								const std::string& pivotPart = driver.pivotPart.empty() ? driver.part : driver.pivotPart;
+								const auto&		   nodes = nodesFor(pivotPart);
+								if (driver.node >= 0 && static_cast<size_t>(driver.node) < nodes.size()) {
+									driver.pivot = frame.toPivotMeters(nodes[static_cast<size_t>(driver.node)]);
+								} else if (driver.channel != MotionChannel::PosX && driver.channel != MotionChannel::PosY) {
+									LOG_WARNING(
+										Engine,
+										"[Motion] %s: part '%s' node %d out of range (%zu nodes)",
+										defName.c_str(),
+										pivotPart.c_str(),
+										driver.node,
+										nodes.size()
+									);
+								}
+								// Bring values into runtime units: rotation -> radians, pos -> meters.
+								constexpr float kDegToRad = 3.14159265358979323846F / 180.0F;
+								if (driver.channel == MotionChannel::Rotation) {
+									driver.offset *= kDegToRad;
+									driver.amp *= kDegToRad;
+								} else if (driver.channel == MotionChannel::PosX || driver.channel == MotionChannel::PosY) {
+									driver.offset *= scaleFactor;
+									driver.amp *= scaleFactor;
+								}
+								++count;
+								LOG_DEBUG(
+									Engine,
+									"[Motion] %s '%s' part=%s node=%d pivot=(%.4f,%.4f) offset=%.4f amp=%.4f freq=%.2f phase=%.2f",
+									defName.c_str(),
+									clip.name.c_str(),
+									driver.part.c_str(),
+									driver.node,
+									driver.pivot.x,
+									driver.pivot.y,
+									driver.offset,
+									driver.amp,
+									driver.freq,
+									driver.phaseOffset
+								);
+								drivers.push_back(std::move(driver));
+							}
+						}
+						clip.drivers = std::move(drivers);
+					}
 					resolved = std::move(parsed);
-					LOG_INFO(Engine, "[Motion] %s resolved %d driver(s), scaleFactor=%.5f", defName.c_str(), count, sf);
+					LOG_INFO(Engine, "[Motion] %s resolved %d driver(s), scaleFactor=%.5f", defName.c_str(), count, scaleFactor);
 				}
 			}
 		}
