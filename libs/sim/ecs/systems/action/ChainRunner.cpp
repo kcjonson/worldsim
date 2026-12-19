@@ -80,10 +80,10 @@ namespace ecs {
 		/// The claim `target` takes as a use, or as `quantity` units of its item from a pile or storage container, in its own key space.
 		[[nodiscard]] Claim claimOn(const ChainTarget& target, bool sourceQuantity, uint32_t quantity) {
 			const ClaimTarget on = target.claimedTarget();
-			if (on.kind == TargetKind::WorldKey) {
-				return sourceQuantity ? Claim::sourceQuantity(on.place, target.item, quantity) : Claim::use(on.place);
+			if (const PlaceKey* place = on.place()) {
+				return sourceQuantity ? Claim::sourceQuantity(*place, target.item, quantity) : Claim::use(*place);
 			}
-			return sourceQuantity ? Claim::sourceQuantity(on.id, target.item, quantity) : Claim::use(on.id);
+			return sourceQuantity ? Claim::sourceQuantity(on.entityId(), target.item, quantity) : Claim::use(on.entityId());
 		}
 
 		[[nodiscard]] bool performsWork(const ActionValues& values) {
@@ -135,8 +135,7 @@ namespace ecs {
 				target.kind = ChainTarget::Kind::Entity;
 				break;
 		}
-		target.place = candidate.place;
-		target.key = candidate.key;
+		target.identity = candidate.identity;
 		target.entity = candidate.entity;
 		target.defNameId = candidate.defNameId;
 		target.item = candidate.item;
@@ -816,18 +815,19 @@ namespace ecs {
 									   ? world->getComponent<Location>(target.entity)
 									   : nullptr;
 				const bool gone =
-					(target.kind == ChainTarget::Kind::Thing && actor.memory.getWorldEntity(target.place) == nullptr) ||
+					(target.kind == ChainTarget::Kind::Thing &&
+					 actor.memory.getWorldEntity(std::get<PlaceKey>(target.identity)) == nullptr) ||
 					((target.kind == ChainTarget::Kind::StorageContainer || target.kind == ChainTarget::Kind::Entity) &&
 					 (live == nullptr || world::distanceMeters(live->point, task.chain.targetAtStepStart) > kSameSpotMeters)) ||
 					(target.kind == ChainTarget::Kind::Mover && live == nullptr);
-				const auto*	   memo = world->getComponent<SourceReachMemo>(actor.entity);
-				const bool	   keyed = target.kind == ChainTarget::Kind::Thing || target.kind == ChainTarget::Kind::StorageContainer;
-				const PlaceKey verdictKey = keyed ? target.place : placeKey(target.position, 0);
-				const bool	   picked = go->query.has_value();
-				const char*	   why = gone ? "the target it walked to is gone"
-									 : picked && memo != nullptr && memo->hasVerdict(verdictKey) ? "no known way to the target it walked to"
-									 : goTargetTaken(actor, target)								 ? "the target it walked to is taken"
-																								 : nullptr;
+				const auto*		memo = world->getComponent<SourceReachMemo>(actor.entity);
+				const PlaceKey* place = std::get_if<PlaceKey>(&target.identity);
+				const PlaceKey	verdictKey = place != nullptr ? *place : placeKey(target.position, 0);
+				const bool		picked = go->query.has_value();
+				const char*		why = gone ? "the target it walked to is gone"
+									  : picked && memo != nullptr && memo->hasVerdict(verdictKey) ? "no known way to the target it walked to"
+									  : goTargetTaken(actor, target) ? "the target it walked to is taken"
+																	 : nullptr;
 				if (why != nullptr && !requeryGo(actor, *go, why)) {
 					return;
 				}
@@ -1210,11 +1210,12 @@ namespace ecs {
 		Task&		 task = actor.task;
 		ChainTarget& walked = task.chain.stepTarget;
 		const ChainTarget again = go.query ? goTarget(actor, go) : ChainTarget{};
-		// A place's key is only its draw index and it has no entity: a place is the same one within kSameSpotMeters.
-		const bool same = again.resolved() && again.kind == walked.kind &&
-						  (walked.kind == ChainTarget::Kind::Place
-							   ? world::distanceMeters(again.position, walked.position) <= kSameSpotMeters
-							   : again.place == walked.place && again.key == walked.key && again.entity == walked.entity);
+		// A place's identity is only its draw or spot index and it has no entity: a place is the same one within
+		// kSameSpotMeters.
+		const bool same =
+			again.resolved() && again.kind == walked.kind &&
+			(walked.kind == ChainTarget::Kind::Place ? world::distanceMeters(again.position, walked.position) <= kSameSpotMeters
+													 : again.identity == walked.identity);
 		if (!again.resolved() || same) {
 			endChain(actor, why);
 			return false;
@@ -1320,7 +1321,12 @@ namespace ecs {
 					LOG_ERROR(Engine, "[Chain] A slot claim has no station or site to be on");
 					return false;
 				}
-				take(Claim::slot(static_cast<uint64_t>(site), spot ? static_cast<uint16_t>(progress.source.key) : kAnySlot));
+				take(
+					Claim::slot(
+						static_cast<uint64_t>(site),
+						spot ? static_cast<uint16_t>(std::get<SpotIndex>(progress.source.identity).value) : kAnySlot
+					)
+				);
 			}
 		}
 		if ((step.claims & bit(assets::ClaimKind::Inbound)) != 0) {
@@ -1559,7 +1565,7 @@ namespace ecs {
 		if (names(ends, assets::EndEvent::TargetGone)) {
 			switch (target.kind) {
 				case ChainTarget::Kind::Thing:
-					if (actor.memory.getWorldEntity(target.place) == nullptr) {
+					if (actor.memory.getWorldEntity(std::get<PlaceKey>(target.identity)) == nullptr) {
 						return true;
 					}
 					break;

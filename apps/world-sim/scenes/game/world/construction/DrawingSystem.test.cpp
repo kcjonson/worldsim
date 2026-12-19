@@ -2585,6 +2585,7 @@ namespace {
 			ecs::ChainTarget destination;
 			destination.kind = ecs::ChainTarget::Kind::Entity;
 			destination.entity = structure;
+			destination.identity = destination.entity;
 			destination.position = ecs::playFramePoint(at);
 			destination.goal = ecs::playFramePoint(at);
 			const ecs::GoalTask* goal = goalOn(structure);

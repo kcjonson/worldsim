@@ -511,10 +511,10 @@ are lists over colonists and take `colonist=` to narrow to one. Item maps (`inve
 
 `target.name` resolves through the task's or option's id fields, not its position, because the
 position is snapped to an adjacent nav point for harvest and build targets. Each comes from the
-task's chain (`Task::chain`): its target, source, and destination, each a `ChainTarget` whose `key` is a
-remembered thing's Memory world-entity key (the hash of position and def, not an ECS id; the name table keeps
-index entities by the same key) and whose `entity` is a storage container, station, blueprint, or packaged thing (a
-build's blueprint its destination).
+task's chain (`Task::chain`): its target, source, and destination, each a `ChainTarget` whose `identity` is a
+remembered thing's or a storage container's place key (its 0.1 m cell and def, not an ECS id; the name table keeps
+index entities by the same key), a mover's or a destination's entity, or a spot's or an around point's index, and
+whose `entity` is a storage container, station, blueprint, or packaged thing (a build's blueprint its destination).
 
 Phase-1 event kinds: `colonist-spawned`, `entity-spawned`, `entity-removed`, `task-started`,
 `task-ended` (with outcome), `need-seek` and `need-critical` (threshold crossings, both directions),
@@ -632,7 +632,7 @@ hex of its bits, never as a decimal JSON number. It covers:
 
 - per colonist: position; every need's value; `Task` fields `state`, `targetPosition`, `priorityTier`,
   `navState`, and its chain (`Task::chain`: each frame's chain and step, the entry it came from, its targets'
-  keys and entities, and its goal, the item written as its def name); the running `Action`'s entry id;
+  identities and entities, and its goal, the item written as its def name); the running `Action`'s entry id;
   inventory (hands, belt, pack); Memory entry count; `Knowledge` defs;
 - every ECS entity's def and position, and each pile's `ResourceStack` quantity;
 - every storage and station inventory and work queue;

@@ -824,6 +824,7 @@ namespace ecs::test {
 		ChainTarget package;
 		package.kind = ChainTarget::Kind::Entity;
 		package.entity = fetched;
+		package.identity = package.entity;
 		package.position = ecs::playFramePoint(glm::vec2{3.0F, 1.0F});
 		package.goal = package.position;
 		ChainTarget spot;

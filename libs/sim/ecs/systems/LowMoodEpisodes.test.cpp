@@ -1503,7 +1503,7 @@ namespace ecs::test {
 		world->update(0.016F);
 		ChainTarget target;
 		target.kind = ChainTarget::Kind::Thing;
-		target.place = bush;
+		target.identity = bush;
 		target.position = ecs::playFramePoint(bushAt);
 		target.goal = ecs::playFramePoint(bushAt);
 		target.defNameId = assets::AssetRegistry::Get().getDefNameId("Test_BerryBush");
@@ -2373,6 +2373,7 @@ namespace ecs::test {
 		ChainTarget mover;
 		mover.kind = ChainTarget::Kind::Mover;
 		mover.entity = rin;
+		mover.identity = mover.entity;
 		mover.defNameId = assets::AssetRegistry::Get().getDefNameId(std::string(kHumanDefinition));
 		EXPECT_EQ(lowMoodTargetName(*world, mover), "Rin");
 		ChainTarget thing;

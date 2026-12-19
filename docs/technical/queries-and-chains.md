@@ -1155,10 +1155,10 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
    cleared, never freed.
 8. No allocation in the steady state. The walk, the definition cache, and the results use scratch
    buffers the query system owns and reuses across creatures. Results are in a total order: a fallback
-   candidate after every other, then the prefer class, then the score, the distance, and the key, where
-   the key is the memory key for a thing, the storage container's key and then the item for a storage
-   container, the draw index for an `around` point, and the index for a spot. Nothing depends on hash or
-   view order.
+   candidate after every other, then the prefer class, the score, the distance, the offset from the creature,
+   the definition, the item, the row, the candidate kind, and last the identity (`TargetIdentity`): a thing's or
+   a storage container's place key (column, row, definition, sheet), a mover's or a destination's entity id, a
+   spot's index, an `around` point's draw index. Nothing depends on hash or view order.
 
 ### Claims and the query
 

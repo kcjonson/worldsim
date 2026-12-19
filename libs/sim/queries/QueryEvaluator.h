@@ -15,6 +15,7 @@
 #include <ecs/ClaimIndex.h>
 #include <ecs/EntityID.h>
 #include <ecs/PlaceKey.h>
+#include <ecs/TargetIdentity.h>
 
 #include <assets/ConditionConfig.h>
 #include <assets/Entries.h>
@@ -270,11 +271,9 @@ namespace queries {
 		bool blocker = false;
 		/// 0 when every prefer row keeps it, 1 when one would exclude it.
 		uint8_t preferClass = 0;
-		/// A thing's place key as Memory files it, a storage container's too; empty for the other kinds.
-		ecs::PlaceKey place;
-		/// A mover's or a destination's entity id, an `around` point's draw index, a spot's index; 0 for a thing or a
-		/// storage container.
-		uint64_t	  key = 0;
+		/// Which one it is: a thing's place key as Memory files it, a storage container's place key, a mover's or a
+		/// destination's entity, a spot's index, an `around` point's draw index; none for the creature's own place.
+		ecs::TargetIdentity identity;
 		uint32_t	  defNameId = 0;
 		/// What it is a source of: a pile's or a storage container's item, a harvestable's yield.
 		uint32_t	  item = 0;
@@ -296,7 +295,7 @@ namespace queries {
 		/// The claim the target takes when its step names it: use for a thing taken whole, source quantity for
 		/// a pile or a storage container (the smaller of what is wanted and what is left), a slot for a builder spot. A
 		/// thing cut for a meal carries the meal as its quantity.
-		ecs::ClaimTarget  claimTarget{};
+		std::optional<ecs::ClaimTarget> claimTarget;
 		assets::ClaimKind claimKind = assets::ClaimKind::Use;
 		uint32_t		  claimQuantity = 1;
 	};

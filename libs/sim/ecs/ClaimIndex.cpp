@@ -22,7 +22,11 @@ namespace ecs {
 		}
 
 		uint64_t mixTarget(const ClaimTarget& target) {
-			return target.kind == TargetKind::WorldKey ? std::hash<PlaceKey>{}(target.place) : mix(target.id);
+			const PlaceKey* place = target.place();
+			const uint64_t	value = place != nullptr						   ? std::hash<PlaceKey>{}(*place)
+									: std::holds_alternative<EntityID>(target) ? mix(target.entityId())
+																			   : mix(target.goalId());
+			return mix(value ^ target.index());
 		}
 
 		uint8_t tierOf(const Task& task) {
@@ -35,9 +39,7 @@ namespace ecs {
 		const ClaimHolder& holder = entry.holder;
 		uint64_t		   value = mixTarget(claim.target());
 		value = mix(value ^ ((uint64_t{claim.itemDefNameId()} << 32) | claim.quantity()));
-		value =
-			mix(value ^ ((uint64_t{claim.slotIndex()} << 24) | (uint64_t{static_cast<uint8_t>(claim.kind())} << 16) |
-						 (uint64_t{static_cast<uint8_t>(claim.targetKind())} << 8) | holder.tier));
+		value = mix(value ^ ((uint64_t{claim.slotIndex()} << 24) | (uint64_t{static_cast<uint8_t>(claim.kind())} << 16) | holder.tier));
 		value = mix(value ^ holder.instanceId);
 		value = mix(value ^ holder.claimSeq);
 		value = mix(value ^ holder.colonist);
@@ -45,10 +47,7 @@ namespace ecs {
 	}
 
 	uint64_t ClaimIndex::bucketOf(const Key& key) {
-		return mix(
-			mixTarget(key.target) ^
-			mix((uint64_t{key.sub} << 16) | (uint64_t{static_cast<uint8_t>(key.tag)} << 8) | static_cast<uint8_t>(key.target.kind))
-		);
+		return mix(mixTarget(key.target) ^ mix((uint64_t{key.sub} << 16) | (uint64_t{static_cast<uint8_t>(key.tag)} << 8)));
 	}
 
 	bool outranks(const ClaimHolder& a, const ClaimHolder& b) {
@@ -134,7 +133,7 @@ namespace ecs {
 			uint32_t cargo = 0;
 			for (const Claim& root : task.claims) {
 				if (root.kind() == ClaimKind::InFlight && root.itemDefNameId() == claim.itemDefNameId()) {
-					cargo = cargoOnClaims(task.claims, root.target().id, claim.itemDefNameId());
+					cargo = cargoOnClaims(task.claims, root.target().goalId(), claim.itemDefNameId());
 					break;
 				}
 			}
@@ -302,11 +301,13 @@ namespace ecs {
 #ifdef DEVELOPMENT_BUILD
 	namespace {
 		std::string describeTarget(const ClaimTarget& target) {
-			if (target.kind != TargetKind::WorldKey) {
-				return std::to_string(target.id);
+			const PlaceKey* place = target.place();
+			if (place == nullptr) {
+				return std::holds_alternative<EntityID>(target) ? "entity " + std::to_string(target.entityId())
+																: "goal " + std::to_string(target.goalId());
 			}
-			return "(" + std::to_string(target.place.column) + ", " + std::to_string(target.place.row) + ", sheet " +
-				   std::to_string(static_cast<int>(target.place.sheet)) + ", def " + std::to_string(target.place.defNameId) + ")";
+			return "(" + std::to_string(place->column) + ", " + std::to_string(place->row) + ", sheet " +
+				   std::to_string(static_cast<int>(place->sheet)) + ", def " + std::to_string(place->defNameId) + ")";
 		}
 
 		auto order(const auto& claim) {

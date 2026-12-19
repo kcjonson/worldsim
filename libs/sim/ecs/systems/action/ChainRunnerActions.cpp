@@ -86,8 +86,9 @@ namespace ecs {
 			handle = memberFor(named, target);
 			if (!handle.valid()) {
 				// A remembered thing no member acts on is no longer what it was when the chain set out for it.
-				if (const KnownWorldEntity* known =
-						target.kind == ChainTarget::Kind::Thing ? actor.memory.getWorldEntity(target.place) : nullptr) {
+				if (const KnownWorldEntity* known = target.kind == ChainTarget::Kind::Thing
+														? actor.memory.getWorldEntity(std::get<PlaceKey>(target.identity))
+														: nullptr) {
 					actor.memory.forgetWorldEntity(known->position, known->defNameId);
 				}
 				LOG_DEBUG(Engine, "[Chain] No member of action group %s acts on its target", named.id.c_str());
@@ -303,7 +304,8 @@ namespace ecs {
 			return DoStart::Started;
 		}
 
-		const KnownWorldEntity* known = target.kind == ChainTarget::Kind::Thing ? actor.memory.getWorldEntity(target.place) : nullptr;
+		const KnownWorldEntity* known =
+			target.kind == ChainTarget::Kind::Thing ? actor.memory.getWorldEntity(std::get<PlaceKey>(target.identity)) : nullptr;
 		if (known == nullptr) {
 			LOG_DEBUG(Engine, "[Chain] Its take's target is no thing it remembers");
 			return DoStart::Refused;

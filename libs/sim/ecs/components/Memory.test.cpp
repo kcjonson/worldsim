@@ -560,4 +560,13 @@ TEST(MemoryComponent, KeepsAThingFarFromTheLanding) {
 	EXPECT_FALSE(m.knowsWorldEntity(beside, kDefId));
 	EXPECT_TRUE(m.rememberWorldEntity(beside, kDefId, kMask));
 	EXPECT_EQ(m.worldEntityCount(), 2U);
+
+	// 2^32 cells of 0.1 m east (429,496.7296 km), mid-cell: a key that kept 32 bits of the column read it as `far`.
+	const world::WorldPoint wrapped = far + glm::dvec2{429'496'729.65, 0.0};
+	const world::WorldGrid& grid = world::WorldGrid::active();
+	ASSERT_EQ(grid.cell(wrapped, ecs::kPlaceKeyCellSize).column - grid.cell(far, ecs::kPlaceKeyCellSize).column, std::int64_t{1} << 32);
+	EXPECT_FALSE(m.knowsWorldEntity(wrapped, kDefId));
+	EXPECT_TRUE(m.rememberWorldEntity(wrapped, kDefId, kMask));
+	EXPECT_EQ(m.worldEntityCount(), 3U);
+	EXPECT_TRUE(m.knowsWorldEntity(far, kDefId));
 }

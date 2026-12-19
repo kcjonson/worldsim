@@ -481,8 +481,7 @@ namespace ecs {
 			const queries::QueryResult result =
 				evaluator->evaluate(request, lowMoodQueryWorld(evaluator->readsStorageContainers(request.query), now, &m_rollRng));
 			const auto found = std::ranges::find_if(result.ranked, [&](const queries::QueryCandidate& candidate) {
-				return !target.has_value() || candidate.entity == *target ||
-					   (candidate.kind == queries::CandidateKind::Mover && candidate.key == static_cast<uint64_t>(*target));
+				return !target.has_value() || candidate.entity == *target;
 			});
 			if (found == result.ranked.end()) {
 				return EpisodeRefusal::NoTarget;

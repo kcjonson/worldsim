@@ -7,6 +7,7 @@
 #include "../ClaimTarget.h"
 #include "../EntityID.h"
 #include "../PlaceKey.h"
+#include "../TargetIdentity.h"
 #include "Needs.h"
 
 #include <assets/Entries.h>
@@ -24,10 +25,8 @@ namespace ecs {
 	struct ChainTarget {
 		enum class Kind : uint8_t { None, Thing, StorageContainer, Mover, Place, Entity };
 		Kind kind = Kind::None;
-		/// A thing's place key as Memory files it, a storage container's too; empty otherwise.
-		PlaceKey place;
-		/// A spot's index, an `around` point's draw index, a mover's or a destination's entity id (QueryCandidate::key).
-		uint64_t key = 0;
+		/// Which one it is (QueryCandidate::identity).
+		TargetIdentity identity;
 		/// A storage container, a creature, or an entity target; kInvalidEntity for a thing or a place.
 		EntityID entity = kInvalidEntity;
 		uint32_t defNameId = 0;
@@ -39,9 +38,9 @@ namespace ecs {
 		/// The claim a step naming one takes on it (QueryCandidate's claim): use for a thing taken whole, source quantity
 		/// for a pile or a storage container with the units it takes.
 		assets::ClaimKind claimKind = assets::ClaimKind::Use;
-		/// What the claim is on, when the query named it; empty for the target itself (claimedTarget()).
-		ClaimTarget claimTarget;
-		uint32_t	claimQuantity = 0;
+		/// What the claim is on, when the query named it; none for the target itself (claimedTarget()).
+		std::optional<ClaimTarget> claimTarget;
+		uint32_t				   claimQuantity = 0;
 		/// A placement's turn (ecs::Rotation's meaning), taken with its position; unset keeps the thing's own.
 		std::optional<float> turn;
 
@@ -50,10 +49,10 @@ namespace ecs {
 		/// What a use or source claim on it is on: the query's claim target, else a thing by its place key and anything
 		/// else by its entity.
 		[[nodiscard]] ClaimTarget claimedTarget() const {
-			if (!claimTarget.empty()) {
-				return claimTarget;
+			if (claimTarget.has_value()) {
+				return *claimTarget;
 			}
-			return kind == Kind::Thing ? ClaimTarget::worldKey(place) : ClaimTarget::entity(entity);
+			return kind == Kind::Thing ? ClaimTarget::worldKey(std::get<PlaceKey>(identity)) : ClaimTarget::entity(entity);
 		}
 	};
 

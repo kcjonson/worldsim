@@ -130,6 +130,7 @@ namespace ecs::test {
 			ChainTarget structure;
 			structure.kind = ChainTarget::Kind::Entity;
 			structure.entity = blueprint;
+			structure.identity = structure.entity;
 			structure.position = world->getComponent<Location>(blueprint)->point;
 			structure.goal = structure.position;
 			return structure;

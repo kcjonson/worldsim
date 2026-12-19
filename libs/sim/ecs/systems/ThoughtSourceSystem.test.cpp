@@ -140,7 +140,7 @@ namespace ecs::test {
 				const glm::vec2 at = world.getComponent<Position>(colonist)->value;
 				ChainTarget		target;
 				target.kind = bed == 0 ? ChainTarget::Kind::Place : ChainTarget::Kind::Thing;
-				target.place = bed == 0 ? PlaceKey{} : placeKey(playFramePoint(at), bed);
+				target.identity = bed == 0 ? TargetIdentity{} : TargetIdentity{placeKey(playFramePoint(at), bed)};
 				target.defNameId = bed;
 				target.position = ecs::playFramePoint(at);
 				target.goal = ecs::playFramePoint(at);

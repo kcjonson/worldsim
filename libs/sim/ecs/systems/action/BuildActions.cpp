@@ -77,7 +77,7 @@ namespace ecs {
 		const auto*	   foundation = topology != nullptr && structure != nullptr ? topology->get(structure->graphId) : nullptr;
 		return !construction::standServesBuilderSpot(
 			goal->builderSpots,
-			static_cast<std::size_t>(spot.key),
+			std::get<SpotIndex>(spot.identity).value,
 			spot.goal,
 			foundation != nullptr ? &foundation->ring : nullptr,
 			assets::ConstructionRegistry::Get().constraints().builderSpotMinSpacingMeters

@@ -63,7 +63,6 @@ class Claim {
 	}
 
 		[[nodiscard]] const ClaimTarget& target() const { return on; }
-		[[nodiscard]] TargetKind		 targetKind() const { return on.kind; }
 		[[nodiscard]] uint32_t			 itemDefNameId() const { return item; } // 0 for Use and Slot
 		[[nodiscard]] uint32_t			 quantity() const { return count; }		// 1 for Use and Slot
 		[[nodiscard]] uint16_t			 slotIndex() const { return slotNumber; }
@@ -151,7 +150,7 @@ template <uint8_t Capacity>
 			toTake += claim.quantity();
 		} else if (claim.kind() == ClaimKind::Inbound) {
 			inbound += claim.quantity();
-			} else if (claim.kind() == ClaimKind::InFlight && claim.target().id == rootGoalId) {
+			} else if (claim.kind() == ClaimKind::InFlight && claim.target().goalId() == rootGoalId) {
 			towardRoot = true;
 		}
 	}
@@ -397,7 +396,7 @@ struct Task {
 	void abandon(const BasicClaimList<Capacity>& ended) {
 		for (const Claim& claim : ended) {
 			if (claim.kind() == ClaimKind::InFlight) {
-					abandon(claim.itemDefNameId(), cargoOnClaims(ended, claim.target().id, claim.itemDefNameId()));
+					abandon(claim.itemDefNameId(), cargoOnClaims(ended, claim.target().goalId(), claim.itemDefNameId()));
 			}
 		}
 	}
@@ -419,7 +418,7 @@ struct Task {
 			const uint32_t item = claim.itemDefNameId();
 			const uint32_t planned = chain.goal.carried ? chain.goal.quantity : 0U;
 			const uint32_t held = (chain.goal.item == item ? chain.goal.cargo + planned : 0U) + (chain.takenItem == item ? chain.takenQuantity : 0U);
-				abandon(item, std::min(cargoOnClaims(claims, claim.target().id, item), held));
+				abandon(item, std::min(cargoOnClaims(claims, claim.target().goalId(), item), held));
 		}
 	}
 

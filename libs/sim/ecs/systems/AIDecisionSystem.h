@@ -21,6 +21,7 @@
 #include "../ISystem.h"
 #include "../NeedLevels.h"
 #include "../SetDownSpotCallback.h"
+#include "../TargetIdentity.h"
 #include "../WorkServices.h"
 #include "../components/DecisionTrace.h"
 #include "../components/Memory.h"
@@ -299,12 +300,11 @@ namespace test {
 class AIDecisionSystemTest;
 }
 
-	/// A refused chain's first target (AIDecisionSystem::chainRefusals): a thing by its place key, a storage container by its
-	/// place key and item, a creature or an entity by its id, a builder spot by its index, any other place by its own place key.
+	/// A refused chain's first target (AIDecisionSystem::chainRefusals): its identity, with a storage container's item, so a
+	/// refusal of one item leaves the container's others; any place but a builder spot by its own place key.
 	struct RefusedTarget {
-		PlaceKey place;
-		uint64_t id = 0;
-		uint32_t item = 0;
+		TargetIdentity identity;
+		uint32_t	   item = 0;
 
 		bool operator==(const RefusedTarget&) const = default;
 	};

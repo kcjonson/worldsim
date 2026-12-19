@@ -279,7 +279,7 @@ namespace queries::test {
 
 		const QueryCandidate& water = pickOf(run("water"));
 		EXPECT_EQ(water.kind, CandidateKind::Thing);
-		EXPECT_EQ(water.place, keyOf({3.0F, 0.0F}, kWater));
+		EXPECT_EQ(std::get<ecs::PlaceKey>(water.identity), keyOf({3.0F, 0.0F}, kWater));
 		EXPECT_EQ(water.claimKind, assets::ClaimKind::Use);
 		EXPECT_FLOAT_EQ(water.distance, 3.0F);
 	}
@@ -293,7 +293,7 @@ namespace queries::test {
 		world.now = 6300.0;
 		world.recentSightingGameMinutes = 30.0;
 
-		EXPECT_EQ(pickOf(run("bed")).place, keyOf({4.0F, 0.0F}, kBed));
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run("bed")).identity), keyOf({4.0F, 0.0F}, kBed));
 		const QueryCandidate& someone = pickOf(run("someone"));
 		EXPECT_EQ(someone.kind, CandidateKind::Mover);
 		EXPECT_EQ(someone.entity, recent) << "the nearer mover was seen too long ago to count";
@@ -313,7 +313,7 @@ namespace queries::test {
 		load(R"(<query id="berries"><from item="Berry"/><weigh fact="distance" by="-1"/></query>)");
 		remember({6.0F, 0.0F}, berry, assets::CapabilityType::Carryable);
 		remember({2.0F, 0.0F}, stew, assets::CapabilityType::Carryable);
-		EXPECT_EQ(pickOf(run("berries")).place, keyOf({6.0F, 0.0F}, berry));
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run("berries")).identity), keyOf({6.0F, 0.0F}, berry));
 	}
 
 	// A regrowing bush is passed over for a ready one; when every bush regrows the query waits on the nearest.
@@ -326,7 +326,7 @@ namespace queries::test {
 
 		for (const char* name : {"bushes", "food_bushes"}) {
 			const QueryCandidate& found = pickOf(run(name));
-			EXPECT_EQ(found.place, keyOf({5.0F, 0.0F}, bush)) << name;
+			EXPECT_EQ(std::get<ecs::PlaceKey>(found.identity), keyOf({5.0F, 0.0F}, bush)) << name;
 			EXPECT_EQ(found.item, berry) << name;
 		}
 
@@ -335,7 +335,7 @@ namespace queries::test {
 		EXPECT_EQ(regrowing.outcome, QueryOutcome::AllPassedOver);
 		EXPECT_EQ(regrowing.waitingOnReason, PassOverReason::Regrowing);
 		ASSERT_TRUE(regrowing.waitingOn.has_value());
-		EXPECT_EQ(regrowing.waitingOn->place, keyOf({5.0F, 0.0F}, bush));
+		EXPECT_EQ(std::get<ecs::PlaceKey>(regrowing.waitingOn->identity), keyOf({5.0F, 0.0F}, bush));
 	}
 
 	TEST_F(QueriesTest, PileRowTakesLoosePilesOfTheItem) {
@@ -345,7 +345,7 @@ namespace queries::test {
 		remember({1.0F, 0.0F}, bush, assets::CapabilityType::Harvestable);
 
 		const QueryCandidate& pile = pickOf(run("piles"));
-		EXPECT_EQ(pile.place, keyOf({3.0F, 0.0F}, stew));
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pile.identity), keyOf({3.0F, 0.0F}, stew));
 		EXPECT_EQ(pile.item, stew);
 		EXPECT_EQ(pile.claimKind, assets::ClaimKind::SourceQuantity);
 	}
@@ -505,7 +505,7 @@ namespace queries::test {
 			EXPECT_LE(spot.distance, 20.0F);
 			const double expected = -spot.distance + 10.0 * nearnessAt(ecs::playFrameMeters(spot.position), fact::kWasteNearby) -
 									20.0 * nearnessAt(ecs::playFrameMeters(spot.position), fact::kFoodNearby);
-			EXPECT_NEAR(spot.score, expected, 1.0e-4) << spot.key;
+			EXPECT_NEAR(spot.score, expected, 1.0e-4) << std::get<ecs::SpotIndex>(spot.identity).value;
 			EXPECT_LE(spot.score, result.ranked[0].score);
 		}
 		std::mt19937 reference(29);
@@ -538,10 +538,10 @@ namespace queries::test {
 		QueryRequest toSpot = request("to_spot");
 		toSpot.goal = &goal;
 		toSpot.claims.kinds = 1U << static_cast<unsigned>(assets::ClaimKind::Slot);
-		EXPECT_EQ(pickOf(run(toSpot)).key, 0U);
+		EXPECT_EQ(pickOf(run(toSpot)).identity, ecs::TargetIdentity{ecs::SpotIndex{0}});
 		holdClaim(ecs::Claim::slot(70, 0), Holding::Hunger, "committed_work");
 		const QueryCandidate& spot = pickOf(run(toSpot));
-		EXPECT_EQ(spot.key, 2U) << "the nearest spot is another builder's";
+		EXPECT_EQ(spot.identity, ecs::TargetIdentity{ecs::SpotIndex{2}}) << "the nearest spot is another builder's";
 		EXPECT_EQ(spot.claimKind, assets::ClaimKind::Slot);
 	}
 
@@ -556,7 +556,7 @@ namespace queries::test {
 		EXPECT_FLOAT_EQ(pickOf(run("food")).score, 1.5F);
 
 		remember({10.0F, 0.0F}, stew, assets::CapabilityType::Carryable);
-		EXPECT_EQ(pickOf(run("food")).place, keyOf({10.0F, 0.0F}, stew)) << "stew at 10 m scores 2";
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run("food")).identity), keyOf({10.0F, 0.0F}, stew)) << "stew at 10 m scores 2";
 	}
 
 	TEST_F(QueriesTest, TheQualityFactIsTheAssetsQualityOnZeroToOne) {
@@ -572,7 +572,7 @@ namespace queries::test {
 		remember({10.0F, 0.0F}, kWater, assets::CapabilityType::Drinkable);
 		EXPECT_EQ(run("near").outcome, QueryOutcome::AllExcluded);
 		remember({6.0F, 0.0F}, kWater, assets::CapabilityType::Drinkable);
-		EXPECT_EQ(pickOf(run("near")).place, keyOf({6.0F, 0.0F}, kWater));
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run("near")).identity), keyOf({6.0F, 0.0F}, kWater));
 
 		// A definition-scoped exclusion removes every berry before any is visited.
 		for (int i = 0; i < 20; ++i) {
@@ -598,7 +598,8 @@ namespace queries::test {
 		const uint32_t lowBed = registerSleepable("LowBed", 40.0F);
 		remember({30.0F, 0.0F}, lowBed, assets::CapabilityType::Sleepable);
 		const QueryResult bed = run("sleep");
-		EXPECT_EQ(pickOf(bed).place, keyOf({30.0F, 0.0F}, lowBed)) << "any bed before the ground, at any distance, at any quality";
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(bed).identity), keyOf({30.0F, 0.0F}, lowBed))
+			<< "any bed before the ground, at any distance, at any quality";
 		EXPECT_EQ(bed.visits, 1U) << "the ground, the lower class, is not walked once a bed survives";
 
 		remember({6.0F, 0.0F}, berry, assets::CapabilityType::Carryable);
@@ -617,9 +618,9 @@ namespace queries::test {
 		const uint32_t spot = registerSleepable("Spot", 55.0F);
 		remember({5.0F, 0.0F}, spot, assets::CapabilityType::Sleepable);
 		remember({21.0F, 0.0F}, bed, assets::CapabilityType::Sleepable);
-		EXPECT_EQ(pickOf(run("sleep")).place, keyOf({5.0F, 0.0F}, spot)) << "55 - 5 against 70 - 21";
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run("sleep")).identity), keyOf({5.0F, 0.0F}, spot)) << "55 - 5 against 70 - 21";
 		remember({0.0F, 19.0F}, bed, assets::CapabilityType::Sleepable);
-		EXPECT_EQ(pickOf(run("sleep")).place, keyOf({0.0F, 19.0F}, bed)) << "70 - 19 against 55 - 5";
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run("sleep")).identity), keyOf({0.0F, 19.0F}, bed)) << "70 - 19 against 55 - 5";
 	}
 
 	TEST_F(QueriesTest, ScaleMultipliesAFactsWeightForACreatureWithTheTrait) {
@@ -650,9 +651,9 @@ namespace queries::test {
 		std::vector<ecs::PlaceKey> tied = {keyOf({3.0F, 0.0F}, kWater), keyOf({0.0F, 3.0F}, kWater), keyOf({-3.0F, 0.0F}, kWater)};
 		std::ranges::sort(tied);
 		for (std::size_t index = 0; index < tied.size(); ++index) {
-			EXPECT_EQ(result.ranked[index].place, tied[index]);
+			EXPECT_EQ(std::get<ecs::PlaceKey>(result.ranked[index].identity), tied[index]);
 		}
-		EXPECT_EQ(result.ranked[3].place, keyOf({0.0F, 4.0F}, kWater));
+		EXPECT_EQ(std::get<ecs::PlaceKey>(result.ranked[3].identity), keyOf({0.0F, 4.0F}, kWater));
 
 		// Berries at 3 m score -3 + 2, stew at 4 m -4 + 3: equal, and the nearer is first.
 		remember({4.0F, 0.0F}, stew, assets::CapabilityType::Carryable);
@@ -750,7 +751,7 @@ namespace queries::test {
 			const auto		  expected = bruteForce(from);
 			ASSERT_EQ(result.ranked.size(), ecs::kNearestOfCount);
 			for (std::size_t index = 0; index < ecs::kNearestOfCount; ++index) {
-				EXPECT_EQ(result.ranked[index].place, std::get<3>(expected[index]))
+				EXPECT_EQ(std::get<ecs::PlaceKey>(result.ranked[index].identity), std::get<3>(expected[index]))
 					<< "from (" << from.x << ", " << from.y << ") " << index;
 			}
 			if (from.x > 0.0F) {
@@ -808,7 +809,7 @@ namespace queries::test {
 				const auto		  expected = bruteForce(from);
 				EXPECT_EQ(result.ranked.size(), ecs::kNearestOfCount);
 				for (std::size_t index = 0; index < std::min(result.ranked.size(), ecs::kNearestOfCount); ++index) {
-					EXPECT_EQ(result.ranked[index].place, std::get<3>(expected[index])) << index;
+					EXPECT_EQ(std::get<ecs::PlaceKey>(result.ranked[index].identity), std::get<3>(expected[index])) << index;
 					walked.offsets.push_back(result.ranked[index].offset);
 				}
 				walked.cellsTouched.push_back(result.cellsTouched);
@@ -855,7 +856,7 @@ namespace queries::test {
 		remember({12.0F, 0.0F}, kToilet, assets::CapabilityType::Toilet);
 		const QueryCandidate& latrine = pickOf(run("relief"));
 		EXPECT_FALSE(latrine.fallback);
-		EXPECT_EQ(latrine.place, keyOf({12.0F, 0.0F}, kToilet));
+		EXPECT_EQ(std::get<ecs::PlaceKey>(latrine.identity), keyOf({12.0F, 0.0F}, kToilet));
 	}
 
 	// The place facts read 0 on a thing: a latrine by bio piles is no better than a bare one, and a latrine is
@@ -868,7 +869,7 @@ namespace queries::test {
 		remember({9.0F, 0.0F}, kToilet, assets::CapabilityType::Toilet);
 		remember({9.0F, 0.5F}, kWaste, assets::CapabilityType::Waste);
 		const QueryCandidate& latrine = pickOf(run("relief"));
-		EXPECT_EQ(latrine.place, keyOf({4.0F, 0.0F}, kToilet));
+		EXPECT_EQ(std::get<ecs::PlaceKey>(latrine.identity), keyOf({4.0F, 0.0F}, kToilet));
 		EXPECT_FLOAT_EQ(latrine.score, -4.0F);
 		EXPECT_TRUE(onShoreAtDistance(1500.0, library.factTuning[fact::kOnShore])) << "exactly the tuned distance is on the shore";
 		EXPECT_FALSE(onShoreAtDistance(1500.5, library.factTuning[fact::kOnShore]));
@@ -890,21 +891,21 @@ namespace queries::test {
 
 		holdClaim(ecs::Claim::use(keyOf(nearBush, bush)), Holding::Work, "opportunistic_work");
 		const QueryCandidate& heldByWork = pickOf(run(asked));
-		EXPECT_EQ(heldByWork.place, keyOf(nearBush, bush)) << "work never takes food from a hungry creature";
+		EXPECT_EQ(std::get<ecs::PlaceKey>(heldByWork.identity), keyOf(nearBush, bush)) << "work never takes food from a hungry creature";
 		EXPECT_FLOAT_EQ(heldByWork.held, 1.0F);
 		QueryRequest preferFree = request("free_food");
 		preferFree.claims = asked.claims;
-		EXPECT_EQ(pickOf(run(preferFree)).place, keyOf(farBush, bush)) << "free food before held food";
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run(preferFree)).identity), keyOf(farBush, bush)) << "free food before held food";
 
 		claimWorld.destroyEntity(holders.back());
 		holdClaim(ecs::Claim::use(keyOf(nearBush, bush)), Holding::Hunger, "ordinary_need");
-		EXPECT_EQ(pickOf(run(asked)).place, keyOf(farBush, bush));
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run(asked)).identity), keyOf(farBush, bush));
 
 		const uint64_t	  farEater = holdClaim(ecs::Claim::use(keyOf(farBush, bush)), Holding::Hunger, "critical_need");
 		const QueryResult waiting = run(asked);
 		EXPECT_EQ(waiting.outcome, QueryOutcome::AllPassedOver);
 		ASSERT_TRUE(waiting.waitingOn.has_value());
-		EXPECT_EQ(waiting.waitingOn->place, keyOf(nearBush, bush));
+		EXPECT_EQ(std::get<ecs::PlaceKey>(waiting.waitingOn->identity), keyOf(nearBush, bush));
 		EXPECT_EQ(waiting.waitingOnReason, PassOverReason::Claimed);
 		EXPECT_EQ(waiting.visits, 2U);
 		const QueryResult stillWaiting = run(asked);
@@ -915,7 +916,7 @@ namespace queries::test {
 		claims.retire(farEater);
 		const QueryResult released = run(asked);
 		EXPECT_FALSE(released.fromWait);
-		EXPECT_EQ(pickOf(released).place, keyOf(farBush, bush));
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(released).identity), keyOf(farBush, bush));
 	}
 
 	// The eater rule is food's alone. For a creature whose option serves a need, a bed held by work, or by a creature
@@ -935,7 +936,7 @@ namespace queries::test {
 		asked.claims = readingAt(kUseClaim, "ordinary_need");
 
 		holdClaim(ecs::Claim::use(keyOf(nearBed, bed)), Holding::Work, "opportunistic_work");
-		EXPECT_EQ(pickOf(run(asked)).place, keyOf(farBed, bed)) << "a bed work holds is taken";
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run(asked)).identity), keyOf(farBed, bed)) << "a bed work holds is taken";
 
 		claimWorld.destroyEntity(holders.back());
 		const ecs::EntityID thirsty = claimWorld.createEntity();
@@ -947,7 +948,7 @@ namespace queries::test {
 		drinking.priorityTier = ecs::rungNamed("ordinary_need");
 		ASSERT_TRUE(drinking.claims.push(ecs::Claim::use(keyOf(nearBed, bed))));
 		claims.rebuild(claimWorld);
-		EXPECT_EQ(pickOf(run(asked)).place, keyOf(farBed, bed)) << "a bed held for another need is taken";
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run(asked)).identity), keyOf(farBed, bed)) << "a bed held for another need is taken";
 	}
 
 	// A chain holding food is an eater by the needs its option serves: one serving hunger on a rung no lower takes the
@@ -976,12 +977,12 @@ namespace queries::test {
 
 		chainHolding("thirst");
 		const QueryCandidate& held = pickOf(run(asked));
-		EXPECT_EQ(held.place, keyOf(nearBush, bush)) << "a chain serving another need only holds food";
+		EXPECT_EQ(std::get<ecs::PlaceKey>(held.identity), keyOf(nearBush, bush)) << "a chain serving another need only holds food";
 		EXPECT_FLOAT_EQ(held.held, 1.0F);
 
 		claimWorld.destroyEntity(holders.back());
 		chainHolding("hunger");
-		EXPECT_EQ(pickOf(run(asked)).place, keyOf(farBush, bush)) << "a chain serving hunger takes it";
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run(asked)).identity), keyOf(farBush, bush)) << "a chain serving hunger takes it";
 	}
 
 	TEST_F(QueriesTest, TheReservedRowIsTheBestTakenCandidateAheadOfThePick) {
@@ -995,13 +996,13 @@ namespace queries::test {
 		asked.claims = readingAt(kSourceClaim, "ordinary_need");
 
 		const QueryResult result = run(asked);
-		EXPECT_EQ(pickOf(result).place, keyOf(farPile, berry));
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(result).identity), keyOf(farPile, berry));
 		ASSERT_TRUE(result.reserved.has_value());
-		EXPECT_EQ(result.reserved->place, keyOf(nearPile, berry));
+		EXPECT_EQ(std::get<ecs::PlaceKey>(result.reserved->identity), keyOf(nearPile, berry));
 		EXPECT_EQ(result.reservedBy, holders.front());
 
 		asked.claims.tier = ecs::rungNamed("critical_need");
-		EXPECT_EQ(pickOf(run(asked)).place, keyOf(nearPile, berry)) << "a more urgent eater is not held back";
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run(asked)).identity), keyOf(nearPile, berry)) << "a more urgent eater is not held back";
 	}
 
 	// A meal's units follow the item's nutrition: 70 points short is 3 berries (30 a unit) but 1 piece of meat
@@ -1083,7 +1084,7 @@ namespace queries::test {
 		eat.claims.tier = ecs::rungNamed("critical_need");
 		const QueryResult critical = run(eat);
 		EXPECT_FALSE(critical.fromWait);
-		EXPECT_EQ(pickOf(critical).place, keyOf({6.0F, 0.0F}, bush));
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(critical).identity), keyOf({6.0F, 0.0F}, bush));
 	}
 
 	// Each thing a wait read ends it: the memory, a claim released and a claim added, a storage container's contents, a verdict,
@@ -1140,7 +1141,8 @@ namespace queries::test {
 		world.now = 100.0;
 		const QueryResult ready = run(asked);
 		EXPECT_FALSE(ready.fromWait);
-		EXPECT_EQ(pickOf(ready).place, keyOf({8.0F, 0.0F}, bush)) << "the sources are ready, and from (40, -25) this one is nearer";
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(ready).identity), keyOf({8.0F, 0.0F}, bush))
+			<< "the sources are ready, and from (40, -25) this one is nearer";
 	}
 
 	// A pile's live count is read from the world, and grows with no claim, memory, or storage container changing, so a pile
@@ -1229,7 +1231,7 @@ namespace queries::test {
 		EXPECT_EQ(pickOf(gated).item, berry);
 		EXPECT_EQ(gated.visits, 1U);
 		haveTool = true;
-		EXPECT_EQ(pickOf(run(asked)).place, keyOf({1.0F, 0.0F}, bush));
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run(asked)).identity), keyOf({1.0F, 0.0F}, bush));
 	}
 
 	// The target the creature heads for is asked first: taken alone while it survives, in one visit, however many are
@@ -1247,14 +1249,17 @@ namespace queries::test {
 
 		const QueryResult keptResult = run(asked);
 		ASSERT_EQ(keptResult.ranked.size(), 1U);
-		EXPECT_EQ(keptResult.ranked[0].place, kept);
+		EXPECT_EQ(std::get<ecs::PlaceKey>(keptResult.ranked[0].identity), kept);
 		EXPECT_EQ(keptResult.visits, 1U);
 
 		holdClaim(ecs::Claim::use(kept), Holding::Hunger, "critical_need");
 		const QueryResult passedOver = run(asked);
 		ASSERT_EQ(passedOver.ranked.size(), ecs::kNearestOfCount);
 		for (uint32_t index = 0; index < ecs::kNearestOfCount; ++index) {
-			EXPECT_EQ(passedOver.ranked[index].place, keyOf({static_cast<float>(index + 1), 0.0F}, kWater + 100 + index)) << index;
+			EXPECT_EQ(
+				std::get<ecs::PlaceKey>(passedOver.ranked[index].identity),
+				keyOf({static_cast<float>(index + 1), 0.0F}, kWater + 100 + index)
+			) << index;
 		}
 		EXPECT_EQ(passedOver.visits, 9U);
 	}
@@ -1283,7 +1288,7 @@ namespace queries::test {
 		QueryRequest eat = request("free_food");
 		eat.claims = readingAt(kUseClaim, "ordinary_need");
 		eat.keepKey = keyOf(heldBush, bush);
-		EXPECT_EQ(pickOf(run(eat)).place, keyOf(freeBush, bush)) << "free food first, at any distance";
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run(eat)).identity), keyOf(freeBush, bush)) << "free food first, at any distance";
 	}
 
 	// A kept storage container picks the item a fresh pick would, whatever order the storage container lists its items in, so
@@ -1321,14 +1326,15 @@ namespace queries::test {
 		holdClaim(ecs::Claim::use(keyOf(nearBush, bush)), Holding::Work, "opportunistic_work");
 		QueryRequest eat = request("free_food");
 		eat.claims = readingAt(kUseClaim, "ordinary_need");
-		EXPECT_EQ(pickOf(run(eat)).place, keyOf(nearBush, bush)) << "with nothing kept, the nearer held bush";
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run(eat)).identity), keyOf(nearBush, bush)) << "with nothing kept, the nearer held bush";
 		eat.keepKey = keyOf(keptBush, bush);
 		const QueryResult kept = run(eat);
-		EXPECT_EQ(pickOf(kept).place, keyOf(keptBush, bush));
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(kept).identity), keyOf(keptBush, bush));
 		EXPECT_EQ(kept.ranked.size(), 1U);
 
 		remember({20.0F, 0.0F}, bush, assets::CapabilityType::Harvestable);
-		EXPECT_EQ(pickOf(run(eat)).place, keyOf({20.0F, 0.0F}, bush)) << "free food still wins over the kept held bush";
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run(eat)).identity), keyOf({20.0F, 0.0F}, bush))
+			<< "free food still wins over the kept held bush";
 	}
 
 	// --- Cost, allocation, determinism ---------------------------------------------------------------------------
@@ -1383,7 +1389,7 @@ namespace queries::test {
 		}
 		std::ranges::sort(everything);
 		for (std::size_t index = 0; index < ecs::kNearestOfCount; ++index) {
-			EXPECT_EQ(result.ranked[index].place, everything[index].second) << index;
+			EXPECT_EQ(std::get<ecs::PlaceKey>(result.ranked[index].identity), everything[index].second) << index;
 		}
 	}
 
@@ -1492,8 +1498,7 @@ namespace queries::test {
 			const QueryResult other = run(asked);
 			ASSERT_EQ(other.ranked.size(), inOrder.size()) << name;
 			for (std::size_t index = 0; index < inOrder.size(); ++index) {
-				EXPECT_EQ(other.ranked[index].place, inOrder[index].place) << name << " " << index;
-				EXPECT_EQ(other.ranked[index].key, inOrder[index].key) << name << " " << index;
+				EXPECT_EQ(other.ranked[index].identity, inOrder[index].identity) << name << " " << index;
 				EXPECT_EQ(ecs::playFrameMeters(other.ranked[index].position), ecs::playFrameMeters(inOrder[index].position)) << name << " " << index;
 				EXPECT_EQ(other.ranked[index].score, inOrder[index].score) << name << " " << index << ": scores equal to the bit";
 			}
@@ -1533,7 +1538,7 @@ namespace queries::test {
 		ASSERT_EQ(result.ranked.size(), ecs::kNearestOfCount);
 		for (uint32_t index = 0; index < ecs::kNearestOfCount; ++index) {
 			const auto at = static_cast<float>(index);
-			EXPECT_EQ(result.ranked[index].place, keyOf({at, at}, kWater + 1000 + index)) << index;
+			EXPECT_EQ(std::get<ecs::PlaceKey>(result.ranked[index].identity), keyOf({at, at}, kWater + 1000 + index)) << index;
 		}
 		EXPECT_EQ(result.visits, 8U);
 	}
@@ -1566,8 +1571,7 @@ namespace queries::test {
 
 		void expectSameCandidate(const QueryCandidate& shared, const QueryCandidate& alone, const std::string& context) {
 			EXPECT_EQ(shared.kind, alone.kind) << context;
-			EXPECT_EQ(shared.place, alone.place) << context;
-			EXPECT_EQ(shared.key, alone.key) << context;
+			EXPECT_EQ(shared.identity, alone.identity) << context;
 			EXPECT_EQ(shared.sourceRow, alone.sourceRow) << context;
 			EXPECT_EQ(shared.defNameId, alone.defNameId) << context;
 			EXPECT_EQ(shared.item, alone.item) << context;
@@ -1603,11 +1607,10 @@ namespace queries::test {
 		/// What a query's record holds after a pass, read by asking it again in a new decision: whether it replays a wait,
 		/// and what that wait shows.
 		struct Waited {
-			bool		   fromWait = false;
-			PassOverReason reason = PassOverReason::None;
-			ecs::PlaceKey  waitingOnPlace;
-			uint64_t	   waitingOnKey = 0;
-			bool		   operator==(const Waited&) const = default;
+			bool				fromWait = false;
+			PassOverReason		reason = PassOverReason::None;
+			ecs::TargetIdentity waitingOn;
+			bool				operator==(const Waited&) const = default;
 		};
 
 		/// The orders a shared pass asks in: as written, reversed (the long asks first), and one shuffle from a fixed seed,
@@ -1738,8 +1741,7 @@ namespace queries::test {
 			return Waited{
 				.fromWait = again.fromWait,
 				.reason = again.waitingOnReason,
-				.waitingOnPlace = again.waitingOn.has_value() ? again.waitingOn->place : ecs::PlaceKey{},
-				.waitingOnKey = again.waitingOn.has_value() ? again.waitingOn->key : 0U,
+				.waitingOn = again.waitingOn.has_value() ? again.waitingOn->identity : ecs::TargetIdentity{},
 			};
 		};
 		const auto freshEvaluator = [this] { evaluator.emplace(library, assets::AssetRegistry::Get(), kinds, rowConditions); };
@@ -1759,10 +1761,11 @@ namespace queries::test {
 		EXPECT_TRUE(waitedAlone[regrowingAsk].fromWait) << "the thorns' cut records a wait";
 		EXPECT_EQ(waitedAlone[regrowingAsk].reason, PassOverReason::Regrowing);
 		ASSERT_TRUE(alone[11].reserved.has_value());
-		EXPECT_EQ(alone[11].reserved->place, keyOf(claimedBush, bush)) << "the claimed bush is the nearest cut's Reserved row";
+		EXPECT_EQ(std::get<ecs::PlaceKey>(alone[11].reserved->identity), keyOf(claimedBush, bush))
+			<< "the claimed bush is the nearest cut's Reserved row";
 		ASSERT_EQ(alone[2].ranked.size(), 1U);
-		EXPECT_EQ(alone[2].ranked[0].place, keyOf(keptPile, berry)) << "the kept pile is taken alone";
-		EXPECT_NE(alone[0].ranked.front().place, alone[10].ranked.front().place) << "each goal's destination picks its own pile";
+		EXPECT_EQ(std::get<ecs::PlaceKey>(alone[2].ranked[0].identity), keyOf(keptPile, berry)) << "the kept pile is taken alone";
+		EXPECT_NE(alone[0].ranked.front().identity, alone[10].ranked.front().identity) << "each goal's destination picks its own pile";
 		// The walk's order itself, which alone and shared share: the food round is the eight nearest piles of either
 		// food by distance, then offset (x, then y), then key, a brute-force sort's, and visits those eight alone.
 		std::vector<std::tuple<float, float, float, ecs::PlaceKey>> piles;
@@ -1775,7 +1778,7 @@ namespace queries::test {
 		std::ranges::sort(piles);
 		ASSERT_EQ(alone[5].ranked.size(), ecs::kNearestOfCount);
 		for (std::size_t index = 0; index < ecs::kNearestOfCount; ++index) {
-			EXPECT_EQ(alone[5].ranked[index].place, std::get<3>(piles[index])) << index;
+			EXPECT_EQ(std::get<ecs::PlaceKey>(alone[5].ranked[index].identity), std::get<3>(piles[index])) << index;
 		}
 		EXPECT_EQ(alone[5].visits, ecs::kNearestOfCount);
 
@@ -1815,10 +1818,10 @@ namespace queries::test {
 		uint64_t before = evaluator->memoryWalks;
 #endif
 		const QueryResult first = run("piles");
-		EXPECT_EQ(pickOf(first).place, keyOf({2.0F, 0.0F}, berry));
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(first).identity), keyOf({2.0F, 0.0F}, berry));
 		EXPECT_GT(first.cellsTouched, 0U);
 		const QueryResult again = run("piles");
-		EXPECT_EQ(pickOf(again).place, keyOf({2.0F, 0.0F}, berry));
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(again).identity), keyOf({2.0F, 0.0F}, berry));
 		EXPECT_EQ(again.cellsTouched, 0U) << "the walk the first ask made";
 		evaluator->beginDecision();
 #ifdef DEVELOPMENT_BUILD
@@ -1826,7 +1829,7 @@ namespace queries::test {
 		before = evaluator->memoryWalks;
 #endif
 		const QueryResult nextDecision = run("piles");
-		EXPECT_EQ(pickOf(nextDecision).place, keyOf({2.0F, 0.0F}, berry));
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(nextDecision).identity), keyOf({2.0F, 0.0F}, berry));
 		EXPECT_GT(nextDecision.cellsTouched, 0U) << "the next decision walks again";
 #ifdef DEVELOPMENT_BUILD
 		EXPECT_EQ(evaluator->memoryWalks - before, 1U) << "the next decision walks again";
@@ -1834,11 +1837,11 @@ namespace queries::test {
 
 		// Forgotten between two asks, as the chain runner asks between decisions.
 		memory.forgetWorldEntity(ecs::playFramePoint(glm::vec2{2.0F, 0.0F}), berry);
-		EXPECT_EQ(pickOf(run("piles")).place, keyOf({-5.0F, 0.0F}, berry));
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run("piles")).identity), keyOf({-5.0F, 0.0F}, berry));
 
 		QueryRequest elsewhere = request("piles");
 		elsewhere.position = ecs::playFramePoint(glm::vec2{7.0F, 0.0F});
-		EXPECT_EQ(pickOf(run(elsewhere)).place, keyOf({6.0F, 0.0F}, berry)) << "another place";
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run(elsewhere)).identity), keyOf({6.0F, 0.0F}, berry)) << "another place";
 
 		// Another creature, as many things remembered (the same memory version), standing where the first stood.
 		ecs::Memory other;
@@ -1846,11 +1849,11 @@ namespace queries::test {
 			other.rememberWorldEntity(ecs::playFramePoint(glm::vec2{x, 0.0F}), berry, bitOf(assets::CapabilityType::Carryable));
 		}
 		ASSERT_EQ(other.worldEntityVersion, memory.worldEntityVersion);
-		EXPECT_EQ(pickOf(run("piles")).place, keyOf({-5.0F, 0.0F}, berry));
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run("piles")).identity), keyOf({-5.0F, 0.0F}, berry));
 		QueryRequest otherCreature = request("piles");
 		otherCreature.creature = kSelf + 1;
 		otherCreature.memory = &other;
-		EXPECT_EQ(pickOf(run(otherCreature)).place, keyOf({9.0F, 0.0F}, berry));
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run(otherCreature)).identity), keyOf({9.0F, 0.0F}, berry));
 
 		// A creature forgotten takes its walks with it, so an id used again never reads them.
 		evaluator->forget(kSelf + 1);
@@ -1886,13 +1889,13 @@ namespace queries::test {
 			alone.push_back(answerOf(run(asked)));
 		}
 		ASSERT_EQ(alone[0].ranked.size(), 1U);
-		EXPECT_EQ(alone[0].ranked[0].place, keyOf({1.0F, 0.0F}, bush));
+		EXPECT_EQ(std::get<ecs::PlaceKey>(alone[0].ranked[0].identity), keyOf({1.0F, 0.0F}, bush));
 		ASSERT_EQ(alone[1].ranked.size(), 1U);
-		EXPECT_EQ(alone[1].ranked[0].place, keyOf({2.0F, 0.0F}, berry));
+		EXPECT_EQ(std::get<ecs::PlaceKey>(alone[1].ranked[0].identity), keyOf({2.0F, 0.0F}, berry));
 		ASSERT_EQ(alone[2].ranked.size(), 1U);
-		EXPECT_EQ(alone[2].ranked[0].place, keyOf({3.0F, 0.0F}, bush));
+		EXPECT_EQ(std::get<ecs::PlaceKey>(alone[2].ranked[0].identity), keyOf({3.0F, 0.0F}, bush));
 		ASSERT_TRUE(alone[2].reserved.has_value());
-		EXPECT_EQ(alone[2].reserved->place, keyOf({1.0F, 0.0F}, bush));
+		EXPECT_EQ(std::get<ecs::PlaceKey>(alone[2].reserved->identity), keyOf({1.0F, 0.0F}, bush));
 
 		// Every order of the three.
 		std::vector<std::size_t> order = {0, 1, 2};
@@ -1977,7 +1980,7 @@ namespace queries::test {
 #ifdef DEVELOPMENT_BUILD
 		const uint64_t before = evaluator->memoryWalks;
 #endif
-		EXPECT_EQ(pickOf(run("water")).place, keyOf({5.0F, 0.0F}, kWater));
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run("water")).identity), keyOf({5.0F, 0.0F}, kWater));
 		expectSameAnswer(answerOf(run(draws)), alone, "drawn after a shared walk");
 #ifdef DEVELOPMENT_BUILD
 		EXPECT_EQ(evaluator->memoryWalks - before, 1U);

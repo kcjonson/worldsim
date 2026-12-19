@@ -23,7 +23,7 @@ namespace ecs {
 				return false;
 			}
 			return std::any_of(record.claims.begin(), record.claims.end(), [&](const Claim& claim) {
-				return claim.kind() == ClaimKind::Inbound && claim.target().id == destination;
+				return claim.kind() == ClaimKind::Inbound && claim.target().entityId() == destination;
 			});
 		}
 
@@ -58,7 +58,7 @@ namespace ecs {
 		};
 		for (const Claim& claim : task.claims) {
 			if (claim.kind() == ClaimKind::Inbound && claim.itemDefNameId() == itemDefNameId) {
-				[[maybe_unused]] const bool pushed = handed.claims.push(Claim::inbound(claim.target().id, itemDefNameId, cargo));
+				[[maybe_unused]] const bool pushed = handed.claims.push(Claim::inbound(claim.target().entityId(), itemDefNameId, cargo));
 				[[maybe_unused]] const bool paired = handed.claims.push(Claim::inFlight(rootGoalId, itemDefNameId, cargo));
 				break;
 			}
@@ -70,7 +70,7 @@ namespace ecs {
 		const uint32_t item = chainItem(task);
 		for (const Claim& claim : task.claims) {
 			if (item != 0 && claim.kind() == ClaimKind::InFlight && claim.itemDefNameId() == item) {
-				return cargoOnClaims(task.claims, claim.target().id, item);
+				return cargoOnClaims(task.claims, claim.target().goalId(), item);
 			}
 		}
 		return 0;
@@ -97,7 +97,7 @@ namespace ecs {
 		uint64_t	   root = 0;
 		for (const Claim& claim : task.claims) {
 			if (claim.kind() == ClaimKind::InFlight && claim.itemDefNameId() == item) {
-				root = claim.target().id;
+				root = claim.target().goalId();
 			}
 		}
 		const uint32_t cargo = std::min(cargoOnClaims(task.claims, root, item), held);
@@ -150,7 +150,7 @@ namespace ecs {
 		uint32_t cargo = 0;
 		for (const Claim& claim : task.claims) {
 			if (claim.kind() == ClaimKind::InFlight && claim.itemDefNameId() == itemDefNameId) {
-				cargo += cargoOnClaims(task.claims, claim.target().id, itemDefNameId);
+				cargo += cargoOnClaims(task.claims, claim.target().goalId(), itemDefNameId);
 			}
 		}
 		if (task.suspended && task.suspended->itemDefNameId == itemDefNameId) {
@@ -174,7 +174,7 @@ namespace ecs {
 		}
 		for (const Claim& claim : task.claims) {
 			if (claim.kind() == ClaimKind::InFlight) {
-				carryAbandonedOn(task, claim.itemDefNameId(), cargoOnClaims(task.claims, claim.target().id, claim.itemDefNameId()));
+				carryAbandonedOn(task, claim.itemDefNameId(), cargoOnClaims(task.claims, claim.target().goalId(), claim.itemDefNameId()));
 			}
 		}
 	}

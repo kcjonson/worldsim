@@ -125,13 +125,13 @@ ChainRun startShippedWork(World& world, ecs::testing::WiredChains& chains, Entit
 ChainTarget pileSource(uint32_t item, glm::vec2 at, uint32_t quantity) {
 	ChainTarget pile;
 	pile.kind = ChainTarget::Kind::Thing;
-		pile.place = placeKey(ecs::playFramePoint(at), item);
+		pile.identity = placeKey(ecs::playFramePoint(at), item);
 	pile.defNameId = item;
 	pile.item = item;
 	pile.position = ecs::playFramePoint(at);
 	pile.goal = ecs::playFramePoint(at);
 	pile.claimKind = assets::ClaimKind::SourceQuantity;
-		pile.claimTarget = ClaimTarget::worldKey(pile.place);
+		pile.claimTarget = ClaimTarget::worldKey(std::get<PlaceKey>(pile.identity));
 	pile.claimQuantity = quantity;
 	return pile;
 }
@@ -140,7 +140,7 @@ ChainTarget pileSource(uint32_t item, glm::vec2 at, uint32_t quantity) {
 ChainTarget containerSource(EntityID container, uint32_t item, glm::vec2 at, uint32_t quantity) {
 	ChainTarget source;
 	source.kind = ChainTarget::Kind::StorageContainer;
-		source.place = placeKey(ecs::playFramePoint(at), 0);
+		source.identity = placeKey(ecs::playFramePoint(at), 0);
 	source.entity = container;
 	source.item = item;
 	source.position = ecs::playFramePoint(at);
@@ -155,12 +155,12 @@ ChainTarget containerSource(EntityID container, uint32_t item, glm::vec2 at, uin
 ChainTarget harvestSource(uint32_t definition, uint32_t item, glm::vec2 at, glm::vec2 standAt) {
 	ChainTarget source;
 	source.kind = ChainTarget::Kind::Thing;
-		source.place = placeKey(ecs::playFramePoint(at), definition);
+		source.identity = placeKey(ecs::playFramePoint(at), definition);
 	source.defNameId = definition;
 	source.item = item;
 	source.position = ecs::playFramePoint(at);
 	source.goal = ecs::playFramePoint(standAt);
-		source.claimTarget = ClaimTarget::worldKey(source.place);
+		source.claimTarget = ClaimTarget::worldKey(std::get<PlaceKey>(source.identity));
 	return source;
 }
 
@@ -169,6 +169,7 @@ ChainTarget destinationAt(EntityID entity, glm::vec2 at) {
 	ChainTarget destination;
 	destination.kind = ChainTarget::Kind::Entity;
 	destination.entity = entity;
+		destination.identity = destination.entity;
 	destination.position = ecs::playFramePoint(at);
 	destination.goal = ecs::playFramePoint(at);
 	return destination;
@@ -211,6 +212,7 @@ ChainRun startPlacing(
 	ChainTarget		target;
 	target.kind = ChainTarget::Kind::Entity;
 	target.entity = thing;
+		target.identity = target.entity;
 	target.position = ecs::playFramePoint(at);
 	target.goal = ecs::playFramePoint(at);
 	ChainTarget destination;
@@ -468,7 +470,7 @@ class ActionSystemTest : public ::testing::Test {
 		world->getComponent<Memory>(entity)->rememberWorldEntity(ecs::playFramePoint(at), kWaterDefId, drinkable);
 		ChainTarget water;
 		water.kind = ChainTarget::Kind::Thing;
-			water.place = placeKey(ecs::playFramePoint(at), kWaterDefId);
+			water.identity = placeKey(ecs::playFramePoint(at), kWaterDefId);
 		water.defNameId = kWaterDefId;
 		water.position = ecs::playFramePoint(at);
 		water.goal = ecs::playFramePoint(at);
@@ -518,7 +520,7 @@ class ActionSystemTest : public ::testing::Test {
 		world->getComponent<Memory>(entity)->rememberWorldEntity(ecs::playFramePoint(at), bed, registry.getCapabilityMask(bed));
 		ChainTarget target;
 		target.kind = ChainTarget::Kind::Thing;
-			target.place = placeKey(ecs::playFramePoint(at), bed);
+			target.identity = placeKey(ecs::playFramePoint(at), bed);
 		target.defNameId = bed;
 		target.position = ecs::playFramePoint(at);
 		target.goal = ecs::playFramePoint(at);
@@ -697,7 +699,7 @@ TEST_F(ActionSystemTest, HungerHarvestsTheSourceTheDecisionNamed) {
 	ChainTarget named;
 	named.kind = ChainTarget::Kind::Thing;
 	named.defNameId = registry.getDefNameId("Flora_TestBushB");
-		named.place = placeKey(ecs::playFramePoint(spot), named.defNameId);
+		named.identity = placeKey(ecs::playFramePoint(spot), named.defNameId);
 	named.item = registry.getDefNameId("Berry");
 	named.position = ecs::playFramePoint(spot);
 	named.goal = ecs::playFramePoint(spot);
@@ -3870,12 +3872,12 @@ class ClearHarvestTest : public ::testing::Test {
 		const uint32_t bushId = assetRegistry.getDefNameId(sourceDefName);
 		ChainTarget	   bush;
 		bush.kind = ChainTarget::Kind::Thing;
-			bush.place = placeKey(ecs::playFramePoint(bushPos), bushId);
+			bush.identity = placeKey(ecs::playFramePoint(bushPos), bushId);
 		bush.defNameId = bushId;
 		bush.item = assetRegistry.getDefNameId("TestBerry");
 		bush.position = ecs::playFramePoint(bushPos);
 		bush.goal = ecs::playFramePoint(bushPos + glm::vec2{1.0F, 0.0F});
-			bush.claimTarget = ClaimTarget::worldKey(bush.place);
+			bush.claimTarget = ClaimTarget::worldKey(std::get<PlaceKey>(bush.identity));
 		return bush;
 	}
 

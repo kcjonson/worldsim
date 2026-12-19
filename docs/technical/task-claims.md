@@ -134,16 +134,17 @@ because someone else claimed it.
 
 ### Target keys
 
-Each claim's target (`ClaimTarget`) carries a target-kind tag. A world-key target carries a `PlaceKey`, the
-0.1 m cell and the definition themselves; an entity or a goal carries its id. No integer is read in two key spaces:
+Each claim's target (`ClaimTarget`) is a variant with one alternative per key space: a `PlaceKey` (the 0.1 m cell
+and the definition themselves), an `EntityID`, or a `GoalId`. No integer is read in two key spaces, and a target
+holds only its own kind's key:
 
 | Kind | Key | Example |
 |---|---|---|
-| WorldKey | the Memory place key, `placeKey(point, defNameId)` (`ClaimTarget::place`) | tree, berry bush, ground pile |
-| Entity | `EntityID` (`ClaimTarget::id`) | storage container, crafting station, blueprint, packaged item, colonist |
-| Goal | `GoalTask::id` (`ClaimTarget::id`) | craft, storage umbrella, construction umbrella |
+| WorldKey | the Memory place key, `placeKey(point, defNameId)` (`ClaimTarget::place()`) | tree, berry bush, ground pile |
+| Entity | `EntityID` (`ClaimTarget::entityId()`) | storage container, crafting station, blueprint, packaged item, colonist |
+| Goal | `GoalTask::id`, as a `GoalId` (`ClaimTarget::goalId()`) | craft, storage umbrella, construction umbrella |
 
-The place key is what a chain's target holds for a remembered thing (`ChainTarget::place`), so claims on
+The place key is what a chain's target holds for a remembered thing (`ChainTarget::identity`), so claims on
 remembered things use the key every colonist computes for the same object. A pile is both a WorldKey
 (how colonists know it) and an `EntityID` (its `ResourceStack`); claims use the WorldKey, and
 `LoosePileIndex` (below) resolves it to the pile entity.
@@ -164,15 +165,12 @@ The data on the task (`Task.h`):
 
 ```cpp
 enum class ClaimKind : uint8_t { Use, SourceQuantity, Slot, Inbound, InFlight };
-enum class TargetKind : uint8_t { WorldKey, Entity, Goal };
+struct GoalId { uint64_t value; };
 
-struct ClaimTarget {            // built through ClaimTarget::worldKey, ::entity, ::goal
-    TargetKind kind;
-    uint64_t   id;              // Entity and Goal
-    PlaceKey   place;           // WorldKey
-};
+// built through ClaimTarget::worldKey, ::entity, ::goal
+struct ClaimTarget : std::variant<PlaceKey, EntityID, GoalId> {};
 
-class Claim {                   // built only through per-kind factories, which fix the target kind
+class Claim {                   // built only through per-kind factories, typed by the key they take
     ClaimTarget on;
     uint32_t    item;           // 0 for Use and Slot
     uint32_t    count;          // 1 for Use and Slot

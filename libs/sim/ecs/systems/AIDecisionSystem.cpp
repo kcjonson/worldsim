@@ -129,8 +129,8 @@ namespace ecs {
 			if (task.chain.active()) {
 				// As a query reads its candidates' verdicts: a thing's memory key, a storage container's world key, else the point.
 				const ChainTarget& target = task.chain.stepTarget;
-				const bool		   keyed = target.kind == ChainTarget::Kind::Thing || target.kind == ChainTarget::Kind::StorageContainer;
-				return verdictKey(keyed ? target.place : PlaceKey{}, target.resolved() ? target.position : task.workTarget());
+				const PlaceKey*	   place = std::get_if<PlaceKey>(&target.identity);
+				return verdictKey(place != nullptr ? *place : PlaceKey{}, target.resolved() ? target.position : task.workTarget());
 			}
 			return verdictKey(PlaceKey{}, task.workTarget());
 		}
