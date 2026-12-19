@@ -72,10 +72,9 @@ struct BakedChunkCPUData {
 /// leave it out of the bake. Must be safe to call from the thread running the bake.
 using TemplateLookup = std::function<const cedar::TessellatedMesh*(const assets::PlacedEntity&)>;
 
-/// Transform placed entities into sub-chunk vertex arrays, measured from the corner of chunk `coord`.
+/// Transform one chunk's placed entities into sub-chunk vertex arrays, measured from the chunk's corner.
 [[nodiscard]] BakedChunkCPUData bakeChunkEntities(
 	const std::vector<const assets::PlacedEntity*>& entities,
-	world::ChunkCoordinate coord,
 	const TemplateLookup& getTemplate
 );
 
@@ -83,7 +82,6 @@ using TemplateLookup = std::function<const cedar::TessellatedMesh*(const assets:
 /// short static in it was removed (PlacementExecutor::staticRemovals), a sixty-fourth of the chunk's.
 [[nodiscard]] BakedSubChunkCPUData bakeSubChunkEntities(
 	const assets::SpatialIndex& index,
-	world::ChunkCoordinate coord,
 	int subIndex,
 	const TemplateLookup& getTemplate
 );

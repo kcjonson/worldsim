@@ -716,7 +716,7 @@ namespace ecs {
 				constexpr float kPresenceEpsilon = 0.2F; // tiles; covers the 0.1m memory quantization
 				// hasNearby is the allocation-free presence check (queryRadius would
 				// build a vector just to test emptiness).
-				if (!chunkIndex->hasNearby(known.position, kPresenceEpsilon, defName)) {
+				if (!chunkIndex->hasNearby(assets::metersInChunk(coord, known.position), kPresenceEpsilon, defName)) {
 					stale.push_back({key, known.position, known.defNameId, false});
 				}
 			}
@@ -737,8 +737,8 @@ namespace ecs {
 				}
 
 				// Remember each discovered entity
-				for (const auto* placedEntity : chunkIndex->queryRadius(center, radiusMeters)) {
-					const world::WorldPoint placedAt = placedEntity->point;
+				for (const auto* placedEntity : chunkIndex->queryRadius(assets::metersInChunk(coord, center), radiusMeters)) {
+					const world::WorldPoint placedAt = placedEntity->point(coord);
 					// Occlusion gate: skip entities a wall hides.
 					if (!visible(placedAt)) {
 						continue;

@@ -4,6 +4,7 @@
 #include <assets/placement/PlacementExecutor.h>
 
 #include <world/chunk/ChunkCoordinate.h>
+#include <world/coordinates/WorldGrid.h>
 
 #include <cstdint>
 #include <unordered_set>
@@ -28,6 +29,7 @@ namespace ecs {
 				}
 				assets::AsyncChunkPlacementResult empty;
 				empty.coord = chunk;
+				empty.grid	= world::WorldGrid::active();
 				executor.storeChunkResult(std::move(empty));
 				if (processed != nullptr) {
 					processed->insert(chunk);

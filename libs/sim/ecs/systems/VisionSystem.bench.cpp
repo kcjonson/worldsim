@@ -174,7 +174,7 @@ namespace {
 			result.coord = coord;
 			assets::PlacedEntity entity;
 			entity.defName = thing.defName;
-			entity.point = kLanding + thing.position;
+			entity.offset = assets::ChunkOffset::of(kLanding + thing.position);
 			result.spatialIndex.insert(entity);
 		}
 		for (auto& [coord, result] : byChunk) {

@@ -209,6 +209,7 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 	const float queryHalfSize = nav::placedObstacleReachMeters(registry);
 
 	struct Obstacle {
+		world::ChunkCoordinate		  chunk; // the chunk `entity` is read with
 		const assets::PlacedEntity*	  entity	= nullptr;
 		const assets::CollisionShape* collision = nullptr;
 		glm::vec2					  position{0.0F, 0.0F}; // the entity's, in the frame at the agent
@@ -221,7 +222,9 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 
 	// Nav cuts rings in sheet millimetres: an entity's point is read into the frame at the agent, and the ring is
 	// moved into it by the anchor's whole millimetres, so the push is against that very ring wherever it is.
-	const auto framePosition = [](const world::Frame& frame, const assets::PlacedEntity& placed) { return frame.meters(placed.point); };
+	const auto framePosition = [](const world::Frame& frame, world::ChunkCoordinate chunk, const assets::PlacedEntity& placed) {
+		return frame.meters(placed.point(chunk));
+	};
 
 	// This collider's own reach, not the largest any def has: most of what the query finds is trees
 	// whose trunk is nowhere near the agent. The slack covers the mm rounding of the ring and of the
@@ -260,9 +263,9 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 			const glm::vec2			querySize{2.0F * queryHalfSize};
 			for (const assets::PlacementExecutor::PlacedHit& hit : placement->placedIn(queryLow, querySize)) {
 				const assets::PlacedEntity&	  placed	= *hit.entity;
-				const glm::vec2				  position	= framePosition(frame, placed);
+				const glm::vec2				  position	= framePosition(frame, hit.chunk, placed);
 				const assets::CollisionShape* collision = collisionNear(placed, position, center);
-				if (collision == nullptr || !detail->placedObstacleInNavMesh(placed)) {
+				if (collision == nullptr || !detail->placedObstacleInNavMesh(hit.chunk, placed)) {
 					continue;
 				}
 				if (registry.maxCollisionReachMeters() == 0.0F && !warnedZeroReach) {
@@ -270,7 +273,7 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 					LOG_WARNING(Engine, "[PlacedObstacleCollision] %s blocks but no collider reach is recorded: colliders off their position are not pushed against",
 								placed.defName.c_str());
 				}
-				obstacles.push_back({&placed, collision, position});
+				obstacles.push_back({hit.chunk, &placed, collision, position});
 			}
 
 			colliderEntities.clear();
@@ -281,10 +284,10 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 					continue;
 				}
 				const std::span<const assets::CollisionShape> colliders = nav::placedObstacleColliders(*def, entry->placed.traits.ageClass);
-				const glm::vec2								  position	= framePosition(frame, entry->placed);
+				const glm::vec2								  position	= framePosition(frame, entry->chunk, entry->placed);
 				for (std::uint32_t ring = 0; ring < colliders.size(); ++ring) {
 					if (near(entry->placed, position, colliders[ring], center)) {
-						obstacles.push_back({&entry->placed, &colliders[ring], position, entry->entity, ring});
+						obstacles.push_back({entry->chunk, &entry->placed, &colliders[ring], position, entry->entity, ring});
 					}
 				}
 			}
@@ -312,7 +315,7 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 			});
 
 			for (const Obstacle& obstacle : obstacles) {
-				if (!nav::placedObstacleOutline(*obstacle.entity, *obstacle.collision, outline)) {
+				if (!nav::placedObstacleOutline(obstacle.chunk, *obstacle.entity, *obstacle.collision, outline)) {
 					continue;
 				}
 				for (geometry::Vec2i64& vertex : outline) {

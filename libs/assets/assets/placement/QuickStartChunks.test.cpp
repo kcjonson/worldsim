@@ -13,7 +13,9 @@
 #include "CanopyCover.h"
 #include "PlacementExecutor.h"
 
+#include <assets/AssetBootstrap.h>
 #include <assets/AssetRegistry.h>
+#include <assets/AssetValidator.h>
 #include <test-support/RepoRoot.h>
 #include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkManager.h>
@@ -52,14 +54,17 @@ namespace {
 	// through WorldGrid. Chunks with no water in their square share the empty-rings terrain hash. The
 	// placement counts and hashes were re-recorded when placement took its keyed draws (world coordinates
 	// step 17): every candidate's numbers are its own, relationships scale the spawn chance and reach
-	// across chunk borders in the neighbour's own biome, and the spawn order walks the defs by name.
+	// across chunk borders in the neighbour's own biome, and the spawn order walks the defs by name. The
+	// placement hashes were re-recorded again when placed entities came to hold their offset in their chunk
+	// floored to the micrometre (section 5): the counts held, and the float positions hashed moved in their
+	// last bits. Loading the view config first, so the parts defs load too, moves no hash.
 	const std::vector<PinnedChunk> kPinned = {
-		{{world::Sheet::Main, 0, 0}, "the landing, by its river", 27632, 0x1115d15c087b7779ULL, 0xc051b1f59dc1fcd6ULL, 0xa0406dda17af4ab9ULL},
-		{{world::Sheet::Main, 2, 2}, "a wide reach of the river", 44844, 0x6c6fead5e3804818ULL, 0xbf50d315b9c6c7fdULL, 0x06d1af4856ef9a2bULL},
-		{{world::Sheet::Main, 3, 1}, "a river meeting a pond in forest", 73720, 0xbb35875959dd55f9ULL, 0xc3254ecdad4662bcULL, 0x81d23fd7003c2305ULL},
-		{{world::Sheet::Main, 5, 0}, "ponds in grassland", 148396, 0xb6038346bc2c58bcULL, 0x073cb928be2cee15ULL, 0x81d23fd7003c2305ULL},
-		{{world::Sheet::Main, -2, -2}, "dense forest, dry", 24321, 0xa8ad6cb4a2858688ULL, 0x88201fb960ff6465ULL, 0x81d23fd7003c2305ULL},
-		{{world::Sheet::Main, 4, 1}, "a pond's rim", 152489, 0xd40a13d0c12847f4ULL, 0x8734dd1cfba9f8daULL, 0x70ef0cce5a767f5eULL},
+		{{world::Sheet::Main, 0, 0}, "the landing, by its river", 27632, 0xf74ffaf5c49962f2ULL, 0xc051b1f59dc1fcd6ULL, 0xa0406dda17af4ab9ULL},
+		{{world::Sheet::Main, 2, 2}, "a wide reach of the river", 44844, 0x74324db34c0e3b1cULL, 0xbf50d315b9c6c7fdULL, 0x06d1af4856ef9a2bULL},
+		{{world::Sheet::Main, 3, 1}, "a river meeting a pond in forest", 73720, 0xfb3cce74253ee2dbULL, 0xc3254ecdad4662bcULL, 0x81d23fd7003c2305ULL},
+		{{world::Sheet::Main, 5, 0}, "ponds in grassland", 148396, 0x327f5592fd46cbe5ULL, 0x073cb928be2cee15ULL, 0x81d23fd7003c2305ULL},
+		{{world::Sheet::Main, -2, -2}, "dense forest, dry", 24321, 0x59013f7fb8b5c5f3ULL, 0x88201fb960ff6465ULL, 0x81d23fd7003c2305ULL},
+		{{world::Sheet::Main, 4, 1}, "a pond's rim", 152489, 0x0ec4c7098248a58aULL, 0x8734dd1cfba9f8daULL, 0x70ef0cce5a767f5eULL},
 	};
 
 	struct Hasher {
@@ -87,10 +92,11 @@ namespace {
 		}
 	};
 
-	std::uint64_t hashOf(std::vector<assets::PlacedEntity> entities) {
+	// The entities of `chunk`'s index.
+	std::uint64_t hashOf(world::ChunkCoordinate chunk, std::vector<assets::PlacedEntity> entities) {
 		const auto bitsOf = [](float number) { return std::bit_cast<std::uint32_t>(number); };
 		// The hashes were recorded over the float position from the landing and the depth key; both are rebuilt from the point.
-		const auto positionOf = [](const assets::PlacedEntity& entity) { return world::offset(world::WorldPoint{}, entity.point); };
+		const auto positionOf = [chunk](const assets::PlacedEntity& entity) { return world::offset(world::WorldPoint{}, entity.point(chunk)); };
 		std::sort(entities.begin(), entities.end(), [&](const assets::PlacedEntity& a, const assets::PlacedEntity& b) {
 			if (a.defName != b.defName) {
 				return a.defName < b.defName;
@@ -188,17 +194,31 @@ namespace {
 	class QuickStartChunks : public ::testing::Test {
 	  protected:
 		static void SetUpTestSuite() {
+			// As the game loads them, the view config first: parts defs are read with it, and are skipped without it.
+			const std::filesystem::path repo = test_support::repoRoot();
+			assets::loadAssetSystem(
+				{.definitions = (repo / "assets" / "world").string(),
+				 .sharedScripts = (repo / "assets" / "shared" / "scripts").string(),
+				 .recipes = "",
+				 .config = (repo / "assets" / "config").string()},
+				false,
+				assets::AssetChecks::Game
+			);
+			assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+			loadErrors.clear();
+			for (const assets::ValidationIssue& issue : registry.getValidationReport().issues) {
+				if (issue.severity == assets::Severity::Error) {
+					loadErrors.push_back(issue.defName + ": " + issue.message);
+				}
+			}
+
 			const char*					planetEnv = std::getenv("WORLDSIM_PLANET");
 			const std::filesystem::path planetPath =
-				planetEnv != nullptr ? std::filesystem::path(planetEnv) : test_support::repoRoot() / "planets" / "quickstart.wsplanet";
+				planetEnv != nullptr ? std::filesystem::path(planetEnv) : repo / "planets" / "quickstart.wsplanet";
 			if (!std::filesystem::exists(planetPath)) {
 				return;
 			}
 			planet = worldgen::loadPlanet(planetPath);
-			assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-			registry.clear();
-			registry.setSharedScriptsPath(test_support::repoRoot() / "assets" / "shared" / "scripts");
-			registry.loadDefinitionsFromFolder((test_support::repoRoot() / "assets" / "world").string(), assets::AssetChecks::Game);
 			if (planet) {
 				const std::vector<worldgen::LandingSite> sites = worldgen::findSuggestedLandingSites(
 					planet,
@@ -218,6 +238,8 @@ namespace {
 		}
 
 		void SetUp() override {
+			// Every asset the pins place from loaded, the parts defs included.
+			ASSERT_TRUE(loadErrors.empty()) << loadErrors.size() << " asset validation errors, the first: " << loadErrors.front();
 			if (!planet) {
 				GTEST_SKIP() << "no planet (planets/quickstart.wsplanet or WORLDSIM_PLANET)";
 			}
@@ -235,6 +257,7 @@ namespace {
 		inline static std::shared_ptr<const worldgen::GeneratedWorld> planet;
 		inline static worldgen::LatLon								  landing{};
 		inline static bool											  found = false;
+		inline static std::vector<std::string>						  loadErrors;
 	};
 
 } // namespace
@@ -257,7 +280,7 @@ TEST_F(QuickStartChunks, PlaceWhatTheyPlacedBefore) {
 		const assets::SpatialIndex* index = executor.getChunkIndex(pinned.coord);
 		ASSERT_NE(index, nullptr);
 		const std::vector<assets::PlacedEntity> entities = index->allEntities();
-		const std::uint64_t						hash = hashOf(entities);
+		const std::uint64_t						hash = hashOf(pinned.coord, entities);
 		const std::uint64_t						waterHash = waterHashOf(sampler.sampleChunk(pinned.coord));
 		const std::uint64_t						terrainHash = terrainHashOf(*chunk);
 		std::printf(

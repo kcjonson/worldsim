@@ -296,12 +296,15 @@ namespace {
 					const std::vector<glm::vec2>& positions) {
 		std::unordered_map<ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 		for (const glm::vec2 p : positions) {
-			const ChunkCoordinate coord = world::heldChunkOf(kLanding + glm::vec2(p.x, p.y));
-			auto&				  r		= byChunk[coord];
-			r.coord						= coord;
+			// Filed in the chunk the point is in, to the nanometre: a ring's obstacle a micrometre west of a chunk
+			// border is the western chunk's.
+			const world::WorldPoint point = kLanding + p;
+			const ChunkCoordinate	coord = point.chunk();
+			auto&					r	  = byChunk[coord];
+			r.coord						  = coord;
 			PlacedEntity e;
 			e.defName  = defName;
-			e.point = kLanding + p;
+			e.offset   = assets::ChunkOffset::of(point);
 			r.spatialIndex.insert(e);
 		}
 		for (auto& [coord, result] : byChunk) {
@@ -1107,12 +1110,12 @@ namespace {
 					const std::vector<std::pair<std::string, glm::vec2>>& entities) {
 		std::unordered_map<ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 		for (const auto& [defName, at] : entities) {
-			const ChunkCoordinate coord = world::heldChunkOf(kLanding + glm::vec2(at.x, at.y));
+			const ChunkCoordinate coord = (kLanding + at).chunk();
 			auto&				  result = byChunk[coord];
 			result.coord				 = coord;
 			PlacedEntity entity;
 			entity.defName	= defName;
-			entity.point = kLanding + at;
+			entity.offset	= assets::ChunkOffset::of(kLanding + at);
 			result.spatialIndex.insert(entity);
 		}
 		for (auto& [coord, result] : byChunk) {
@@ -2333,7 +2336,8 @@ TEST_F(NavigationSystemTest, FelledBacklogDoesntHoldBackAdds) {
 	// The new limit's obstacles go in ahead of its ground, hanging over unmeshed ground.
 	auto gathered = [&](const std::vector<glm::vec2>& obstacles) {
 		return static_cast<std::size_t>(std::count_if(obstacles.begin(), obstacles.end(), [&](glm::vec2 t) {
-			return sys.placedObstacleInNavMesh(PlacedEntity{.defName = "Test_NavLostObstacle", .point = kLanding + t});
+			const world::WorldPoint at = kLanding + t;
+			return sys.placedObstacleInNavMesh(at.chunk(), PlacedEntity{.defName = "Test_NavLostObstacle", .offset = assets::ChunkOffset::of(at)});
 		}));
 	};
 	step(world, sys);
@@ -3182,8 +3186,8 @@ TEST_F(NavigationSystemTest, LandingClearingLeavesTheCrewOnClearGround) {
 		for (const world::WorldPoint at : round) {
 			const ChunkCoordinate coord = world::heldChunkOf(at);
 			std::vector<std::pair<std::string, world::WorldPoint>> victims;
-			for (const PlacedEntity* e : executor.getChunkIndex(coord)->queryRadius(at, kClearRadius)) {
-				victims.emplace_back(e->defName, e->point);
+			for (const PlacedEntity* e : executor.getChunkIndex(coord)->queryRadius(assets::metersInChunk(coord, at), kClearRadius)) {
+				victims.emplace_back(e->defName, e->point(coord));
 			}
 			for (const auto& [defName, point] : victims) {
 				executor.removeEntity(coord, point, defName);
@@ -4539,7 +4543,8 @@ TEST_F(NavigationSystemTest, FelledWhileItsLimitWaitsNeverEnters) {
 	EXPECT_TRUE(sys.inSimArea(kLanding + past[waiting])) << "the waiting limit went in";
 	EXPECT_EQ(sys.navQueryStats().navPatches, 1U) << "its limit, and no removal";
 	EXPECT_TRUE(meshClear(sys, obstacles[waiting])) << "the felled obstacle entered";
-	EXPECT_FALSE(sys.placedObstacleInNavMesh(PlacedEntity{.defName = "Test_NavWaitFellObstacle", .point = kLanding + obstacles[waiting]}));
+	const world::WorldPoint felled = kLanding + obstacles[waiting];
+	EXPECT_FALSE(sys.placedObstacleInNavMesh(felled.chunk(), PlacedEntity{.defName = "Test_NavWaitFellObstacle", .offset = assets::ChunkOffset::of(felled)}));
 	EXPECT_TRUE(obstacleMeshed(sys, obstacles[1 - waiting])) << "the other stays";
 	EXPECT_FALSE(sys.isBuilding());
 }
@@ -5515,7 +5520,7 @@ TEST_F(NavigationSystemTest, MirroredColliderIsMeshedOnItsMirroredSide) {
 	placed.coord = world::heldChunkOf(fromLanding(20.0F, 20.0F));
 	PlacedEntity mirrored;
 	mirrored.defName  = "Test_NavMirroredObstacle";
-	mirrored.point = fromLanding(20.0F, 20.0F);
+	mirrored.offset	  = assets::ChunkOffset::of(fromLanding(20.0F, 20.0F));
 	mirrored.scale	  = -1.0F;
 	placed.spatialIndex.insert(mirrored);
 	executor.storeChunkResult(std::move(placed));
@@ -5719,12 +5724,12 @@ namespace {
 						const std::vector<std::pair<glm::vec2, std::uint8_t>>& obstacles) {
 		std::unordered_map<ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 		for (const auto& [p, ageClass] : obstacles) {
-			const ChunkCoordinate coord = world::heldChunkOf(kLanding + glm::vec2(p.x, p.y));
+			const ChunkCoordinate coord = (kLanding + p).chunk();
 			auto&				  r		= byChunk[coord];
 			r.coord						= coord;
 			PlacedEntity e;
 			e.defName		  = defName;
-			e.point			  = kLanding + p;
+			e.offset		  = assets::ChunkOffset::of(kLanding + p);
 			e.traits.ageClass = ageClass;
 			r.spatialIndex.insert(e);
 		}
@@ -6521,8 +6526,8 @@ TEST_F(NavigationSystemTest, GoalOnAPlacedObstaclesEdgeIsRoutedToOneInsideIsNot)
 
 	PlacedEntity obstacle;
 	obstacle.defName = "Test_NavEdgeObstacle";
-	obstacle.point = kLanding + centre;
-	const std::optional<geometry::nav::NavInputPolygon> ring = nav::placedObstacleRing(obstacle, AssetRegistry::Get());
+	obstacle.offset	 = assets::ChunkOffset::of(kLanding + centre);
+	const std::optional<geometry::nav::NavInputPolygon> ring = nav::placedObstacleRing((kLanding + centre).chunk(), obstacle, AssetRegistry::Get());
 	ASSERT_TRUE(ring.has_value());
 	const glm::vec2 start{190.0F, 20.0F};
 	int				locatedInside = 0;

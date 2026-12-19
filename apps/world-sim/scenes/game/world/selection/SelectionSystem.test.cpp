@@ -109,7 +109,7 @@ namespace {
 				result.coord = world::heldChunkOf(ecs::test::pointFromLanding(at));
 				assets::PlacedEntity tree;
 				tree.defName = kTree;
-				tree.point = ecs::test::pointFromLanding(at);
+				tree.offset = assets::ChunkOffset::of(ecs::test::pointFromLanding(at));
 				result.spatialIndex.insert(tree);
 			}
 			for (auto& [coord, result] : byChunk) {

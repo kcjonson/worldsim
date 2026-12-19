@@ -98,10 +98,11 @@ namespace ecs {
 				assets::SpatialIndex index;
 				assets::PlacedEntity tree;
 				tree.defName = kTreeDefName;
-				tree.point = point(kTree);
+				tree.offset = assets::ChunkOffset::of(point(kTree));
 				index.insert(tree);
 				assets::AsyncChunkPlacementResult result;
 				result.coord = world::heldChunkOf(point(kTree));
+				result.grid	 = world::WorldGrid::active();
 				result.spatialIndex = std::move(index);
 				executor.storeChunkResult(std::move(result));
 			}

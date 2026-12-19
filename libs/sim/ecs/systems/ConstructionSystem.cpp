@@ -283,9 +283,9 @@ namespace ecs {
 				}
 				// Copied out first: a removal moves the entities the query points at.
 				standing.clear();
-				for (const auto* placed : chunkIndex->queryBox(box.low, box.size)) {
-					if (site.overlappedBy(assetRegistry, *placed)) {
-						standing.push_back({placed->defName, placed->point});
+				for (const auto* placed : chunkIndex->queryBox(assets::metersInChunk(coord, box.low), box.size)) {
+					if (site.overlappedBy(assetRegistry, coord, *placed)) {
+						standing.push_back({placed->defName, placed->point(coord)});
 					}
 				}
 				for (const Standing& gone : standing) {
@@ -455,7 +455,7 @@ namespace ecs {
 			if (!assetRegistry.hasCapability(defNameId, assets::CapabilityType::Harvestable)) {
 				continue;
 			}
-			m_spawnedHarvestables.push_back({defNameId, spawnedPlacement(*world, entity, location.point, appearance)});
+			m_spawnedHarvestables.push_back({defNameId, location.point.chunk(), spawnedPlacement(*world, entity, location.point, appearance)});
 		}
 	}
 
@@ -464,19 +464,20 @@ namespace ecs {
 		bool  clear = true;
 		bounds.reachers.clear();
 		// Inside the ring blocks; outside it, a body reaching over the edge blocks and is listed for the clear goal.
-		const auto check = [&](uint32_t defNameId, const assets::PlacedEntity& placed) {
+		const auto check = [&](uint32_t defNameId, world::ChunkCoordinate chunk, const assets::PlacedEntity& placed) {
 			if (!assetRegistry.hasCapability(defNameId, assets::CapabilityType::Harvestable) ||
-				!bounds.overlappedBy(assetRegistry, placed)) {
+				!bounds.overlappedBy(assetRegistry, chunk, placed)) {
 				return;
 			}
 			clear = false;
-			if (!bounds.contains(placed.point)) {
-				bounds.reachers.push_back({defNameId, placed.point});
+			const world::WorldPoint at = placed.point(chunk);
+			if (!bounds.contains(at)) {
+				bounds.reachers.push_back({defNameId, at});
 			}
 		};
 
 		for (const SpawnedHarvestable& spawned : m_spawnedHarvestables) {
-			check(spawned.defNameId, spawned.placed);
+			check(spawned.defNameId, spawned.chunk, spawned.placed);
 		}
 
 		if (m_placementExecutor == nullptr || m_processedChunks == nullptr) {
@@ -493,8 +494,8 @@ namespace ecs {
 				clear = false;
 				continue;
 			}
-			for (const auto* placed : chunkIndex->queryBox(box.low, box.size)) {
-				check(assetRegistry.getDefNameId(placed->defName), *placed);
+			for (const auto* placed : chunkIndex->queryBox(assets::metersInChunk(coord, box.low), box.size)) {
+				check(assetRegistry.getDefNameId(placed->defName), coord, *placed);
 			}
 		}
 		return clear;

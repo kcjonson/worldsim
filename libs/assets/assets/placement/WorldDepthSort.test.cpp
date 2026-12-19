@@ -195,7 +195,9 @@ namespace assets {
 			for (const auto& [position, anchorY] : statics) {
 				PlacedEntity entity;
 				entity.defName = "Tree";
-				entity.point = world::WorldPoint{} + position;
+				const world::WorldPoint point = world::WorldPoint{} + position;
+				EXPECT_EQ(point.chunk(), coord) << "a static stands in the chunk whose index holds it";
+				entity.offset = ChunkOffset::of(point);
 				entity.anchorRise = anchorY - position.y;
 				entity.isTallOccluder = true;
 				entity.templateId = nextStaticId++;
@@ -203,7 +205,7 @@ namespace assets {
 			}
 			PlacedEntity shortFlora;
 			shortFlora.defName = "Bush";
-			shortFlora.point = world::WorldPoint{} + statics.front().first;
+			shortFlora.offset = ChunkOffset::of(world::WorldPoint{} + statics.front().first);
 			shortFlora.templateId = nextStaticId++;
 			index.insert(shortFlora);
 			AsyncChunkPlacementResult result;
@@ -215,7 +217,7 @@ namespace assets {
 		// Both sides of the origin, so the view spans four chunks; anchorY 3 and 5 tie across chunks. The
 		// static at (5, 8) has its anchorY far below the view's rows, which the cull must still reach.
 		addChunk({world::Sheet::Main, 0, 0}, {{{4.0F, 3.0F}, 3.0F}, {{9.0F, 1.0F}, 5.0F}, {{1.0F, 8.0F}, 8.0F}, {{2.0F, 2.0F}, 1.0F}, {{5.0F, 8.0F}, 45.0F}});
-		addChunk({world::Sheet::Main, -1, 0}, {{{-4.0F, 3.0F}, 3.0F}, {{-2.0F, 6.0F}, 6.0F}, {{-900.0F, 3.0F}, 2.0F}});
+		addChunk({world::Sheet::Main, -1, 0}, {{{-4.0F, 3.0F}, 3.0F}, {{-2.0F, 6.0F}, 6.0F}, {{-400.0F, 3.0F}, 2.0F}});
 		addChunk({world::Sheet::Main, 0, -1}, {{{3.0F, -5.0F}, -4.0F}, {{6.0F, -1.0F}, 5.0F}});
 		addChunk({world::Sheet::Main, -1, -1}, {{{-3.0F, -3.0F}, 3.0F}});
 
@@ -235,8 +237,12 @@ namespace assets {
 			return nullptr;
 		};
 		// A static's position from the landing and depth key, as the stream's items carry them.
-		const auto landingPositionOf = [](const PlacedEntity& entity) { return world::offset(world::WorldPoint{}, entity.point); };
-		const auto landingAnchorOf = [&](const PlacedEntity& entity) { return landingPositionOf(entity).y + entity.anchorRise; };
+		const auto landingPositionOf = [](world::ChunkCoordinate chunk, const PlacedEntity& entity) {
+			return world::offset(world::WorldPoint{}, entity.point(chunk));
+		};
+		const auto landingAnchorOf = [&](world::ChunkCoordinate chunk, const PlacedEntity& entity) {
+			return landingPositionOf(chunk, entity).y + entity.anchorRise;
+		};
 
 		world::WorldCamera camera;
 		camera.setCenter(world::WorldPoint{} + glm::vec2(0.0F, 0.0F));
@@ -250,9 +256,9 @@ namespace assets {
 			const glm::vec2			size{vis.maxX - vis.minX, vis.maxY - vis.minY};
 			std::vector<std::pair<float, uint32_t>> entities;
 			for (const auto& coord : order) {
-				for (const PlacedEntity* entity : executor.getChunkIndex(coord)->queryBox(low, size)) {
+				for (const PlacedEntity* entity : executor.getChunkIndex(coord)->queryBox(metersInChunk(coord, low), size)) {
 					if (entity->isTallOccluder) {
-						entities.emplace_back(landingAnchorOf(*entity), entity->templateId);
+						entities.emplace_back(landingAnchorOf(coord, *entity), entity->templateId);
 					}
 				}
 			}
@@ -304,12 +310,12 @@ namespace assets {
 				if (!holder) {
 					continue;
 				}
-				EXPECT_FLOAT_EQ(item.anchorY - landing.y, landingAnchorOf(*entity));
-				EXPECT_FLOAT_EQ(item.position().x - landing.x, landingPositionOf(*entity).x);
-				EXPECT_FLOAT_EQ(item.position().y - landing.y, landingPositionOf(*entity).y);
 				const world::ChunkCoordinate coord = *holder;
+				EXPECT_FLOAT_EQ(item.anchorY - landing.y, landingAnchorOf(coord, *entity));
+				EXPECT_FLOAT_EQ(item.position().x - landing.x, landingPositionOf(coord, *entity).x);
+				EXPECT_FLOAT_EQ(item.position().y - landing.y, landingPositionOf(coord, *entity).y);
 				EXPECT_EQ(item.origin, frame.origin(coord));
-				const glm::vec2 inChunk = world::offset(world::WorldPoint(coord, glm::dvec2(0.0)), entity->point);
+				const glm::vec2 inChunk(entity->offset.meters());
 				EXPECT_EQ(upright.position, inChunk);
 				EXPECT_EQ(upright.anchorY, inChunk.y + entity->anchorRise);
 				staticChunks.insert(coord);
@@ -336,7 +342,7 @@ namespace assets {
 			gather.gather(ctx, {}, out);
 		};
 		gatherFrame();
-		EXPECT_EQ(out.size(), 12U); // the far static at x -900 is culled
+		EXPECT_EQ(out.size(), 12U); // the far static at x -400 is culled
 		EXPECT_EQ(entitiesOf(out), expected());
 		for (const world::ChunkCoordinate coord : {world::ChunkCoordinate{world::Sheet::Main, 0, -1}, world::ChunkCoordinate{world::Sheet::Main, -1, 0}, world::ChunkCoordinate{world::Sheet::Main, -1, -1}}) {
 			EXPECT_TRUE(staticChunks.contains(coord)) << "no static checked in chunk " << coord.column() << "," << coord.row();
@@ -375,9 +381,9 @@ namespace assets {
 		camera.setCenter(world::WorldPoint{} + glm::vec2(10.0F, 0.0F));
 		gatherFrame();
 		EXPECT_EQ(entitiesOf(out), expected());
-		camera.setCenter(world::WorldPoint{} + glm::vec2(-890.0F, 0.0F));
+		camera.setCenter(world::WorldPoint{} + glm::vec2(-390.0F, 0.0F));
 		processed.erase({world::Sheet::Main, -1, 0});
-		addChunk({world::Sheet::Main, -1, 0}, {{{-4.0F, 3.0F}, 7.0F}, {{-900.0F, 3.0F}, 2.0F}});
+		addChunk({world::Sheet::Main, -1, 0}, {{{-4.0F, 3.0F}, 7.0F}, {{-400.0F, 3.0F}, 2.0F}});
 		gatherFrame();
 		EXPECT_EQ(out.size(), 1U);
 		EXPECT_EQ(entitiesOf(out), expected());
@@ -395,7 +401,7 @@ namespace assets {
 		for (const float anchorY : {1.0F, 2.0F, 5.0F}) {
 			PlacedEntity entity;
 			entity.defName = "Tree";
-			entity.point = world::WorldPoint{} + glm::vec2{1.0F, anchorY};
+			entity.offset = ChunkOffset::of(world::WorldPoint{} + glm::vec2{1.0F, anchorY});
 			entity.isTallOccluder = true;
 			index.insert(entity);
 		}
@@ -450,7 +456,7 @@ namespace assets {
 		for (const auto& [position, anchorY] : std::vector<std::pair<glm::vec2, float>>{{{2.0F, 2.0F}, 2.0F}, {{1.0F, 4.0F}, 4.0F}, {{20.0F, 2.0F}, 1.0F}}) {
 			PlacedEntity entity;
 			entity.defName = "Tree";
-			entity.point = world::WorldPoint{} + position;
+			entity.offset = ChunkOffset::of(world::WorldPoint{} + position);
 			entity.anchorRise = anchorY - position.y;
 			entity.isTallOccluder = true;
 			index.insert(entity);
