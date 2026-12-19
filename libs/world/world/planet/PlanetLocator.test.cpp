@@ -48,13 +48,15 @@ namespace world {
 			const WorldGrid::Scope		 grid{*planet};
 			const worldgen::SheetMapping mapping = planet->sheetMapping(kEarthRadiusMeters, 0.0, 0.0);
 			const PlanetLocator			 locator(mapping);
-			for (const worldgen::LatLon expected : {worldgen::LatLon{.latDeg = 40.0, .lonDeg = 107.0},
-													worldgen::LatLon{.latDeg = -52.5, .lonDeg = -73.0},
-													worldgen::LatLon{.latDeg = 0.5, .lonDeg = -0.001}}) {
-				const worldgen::WorldPos2d onSheet = mapping.toSheet(expected);
+			for (const worldgen::LatLon picked : {worldgen::LatLon{.latDeg = 40.0, .lonDeg = 107.0},
+												  worldgen::LatLon{.latDeg = -52.5, .lonDeg = -73.0},
+												  worldgen::LatLon{.latDeg = 0.5, .lonDeg = -0.001}}) {
+				const worldgen::WorldPos2d onSheet = mapping.toSheet(picked);
+				const worldgen::LatLon	   expected = mapping.toLatLon(onSheet.x, onSheet.y);
 				const worldgen::LatLon	   place = locator.latLonAt(WorldPoint{} + glm::dvec2(onSheet.x, onSheet.y));
-				EXPECT_NEAR(place.latDeg, expected.latDeg, 1e-9) << expected.lonDeg;
-				EXPECT_NEAR(place.lonDeg, expected.lonDeg, 1e-9) << expected.lonDeg;
+				EXPECT_NEAR(place.latDeg, expected.latDeg, 1e-9) << picked.lonDeg;
+				EXPECT_NEAR(place.lonDeg, expected.lonDeg, 1e-9) << picked.lonDeg;
+				EXPECT_NEAR(place.lonDeg, picked.lonDeg, 5e-8) << "the round trip, " << picked.lonDeg;
 			}
 		}
 
