@@ -5,7 +5,9 @@
 // frame they measure in is decided here once.
 //
 // They are the sheet millimetres nav's mesh holds (nav::sheetMillimeters), the form the placed occluders already come
-// in. On the landing-laid sheet those are the play frame's millimetres, so nothing sight decides changes there.
+// in. On the landing-laid sheet those are the play frame's millimetres, so nothing sight decides changes there. The seen
+// record is one mesh in them, never cut by chunk (world-coordinates.md decision 32), and takes the sheet's period at
+// step 17 with nav's mesh; reads already lift by it (near).
 
 #include "nav/NavCoords.h"
 
