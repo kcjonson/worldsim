@@ -2680,6 +2680,11 @@ namespace assets {
 						for (const MotionDriver& written : clip.drivers) {
 							const std::vector<std::string> targets = written.part == "*" ? everyPart : std::vector<std::string>{written.part};
 							for (const std::string& target : targets) {
+								// One motion file serves every facing of a creature, and a facing need not draw every part (a back view has no eyes).
+								if (std::ranges::find(everyPart, target) == everyPart.end()) {
+									LOG_DEBUG(Engine, "[Motion] %s '%s': no part '%s' in the drawing; drive skipped", defName.c_str(), clip.name.c_str(), target.c_str());
+									continue;
+								}
 								MotionDriver drv = written;
 								drv.part = target;
 								const std::string& pivotPart = drv.pivotPart.empty() ? drv.part : drv.pivotPart;

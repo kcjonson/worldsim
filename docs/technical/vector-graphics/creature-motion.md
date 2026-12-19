@@ -7,7 +7,7 @@ How a creature drawn from one SVG walks, works, sits, and lies down. It is cutou
 
 ## The pieces
 
-- **Parts.** Each movable piece of the drawing is a `<g id="...">` (or a `<path id>`) in the SVG: `head`, `torso`, `arm_left`, and so on. A part carries its own rim and fills so it can move alone. Its first path starts its `d` at the part's joint, so node 0 is the pivot most drives want.
+- **Parts.** Each movable piece of the drawing is a `<g id="...">` (or a `<path id>`) in the SVG: `head`, `torso`, `arm_left`, and so on. A part carries its own rim and fills so it can move alone. Its first path starts its `d` at the part's joint, so node 0 is the pivot most drives want. A part drawn on another (the eyes on the head) moves only by its own drives, so whatever drives the head is written again for the eyes.
 - **Motion file.** An AssetDef names one with `<motion>biped.motion.xml</motion>` (relative to the asset's folder, or `@shared/...`). Every facing sprite of a creature can name the same file.
 - **Clip.** A named pose or cycle in the motion file: `walk`, `work`, `sleep`, `sit`.
 - **Drive.** One row of a clip: one channel of one part.
@@ -45,7 +45,7 @@ A drive's value is `offset + amp * fn(freq * phase + phase offset)`, where the c
 
 | Attribute | Meaning |
 |---|---|
-| `part` | The SVG id it moves. `*` is every part of the drawing, one drive each. |
+| `part` | The SVG id it moves. `*` is every part of the drawing, one drive each. A drive of a part the drawing lacks is skipped, so one file serves a front view with eyes and a back view without. |
 | `channel` | `rotation` (degrees), `posX` / `posY` (SVG user units), `scaleX` / `scaleY` (a change from 1, so `-0.2` is 80%). |
 | `offset` | The held value. Default 0. |
 | `amp` | The swing about the offset. Default 0. |
