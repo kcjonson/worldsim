@@ -2583,8 +2583,7 @@ namespace {
 			seen.world.addComponent<ecs::Task>(colonist, ecs::Task{});
 			seen.world.addComponent<ecs::Action>(colonist, ecs::Action{});
 			ecs::ChainTarget destination;
-			destination.kind = ecs::ChainTarget::Kind::Entity;
-			destination.entity = structure;
+			destination.identity = ecs::EntityKey{structure};
 			destination.position = ecs::playFramePoint(at);
 			destination.goal = ecs::playFramePoint(at);
 			const ecs::GoalTask* goal = goalOn(structure);

@@ -397,7 +397,8 @@ namespace {
 						const ecs::Task& task = *world.getComponent<ecs::Task>(colonists[index]);
 						const bool		 newPick = task.instanceId != 0 && task.instanceId != instances[index];
 						const bool		 onThePath = freshPick ? newPick : task.instanceId == instances[index];
-						pathHeld = pathHeld && onThePath && chainOf(task) == served[index] && task.chain.stepTarget.key != 0 &&
+						pathHeld = pathHeld && onThePath && chainOf(task) == served[index] &&
+								   !std::holds_alternative<std::monostate>(task.chain.stepTarget.identity) &&
 								   task.timeSinceEvaluation <= 1.0F;
 						instances[index] = task.instanceId;
 					}

@@ -375,7 +375,7 @@ namespace ecs::test {
 
 		/// A bush of registerBerryBush's, remembered by each of `knownBy` at `at`; its memory key, the key a use of it is
 		/// claimed under.
-		uint64_t berryBush(glm::vec2 at, std::initializer_list<EntityID> knownBy) {
+		PlaceKey berryBush(glm::vec2 at, std::initializer_list<EntityID> knownBy) {
 			const uint32_t bushDefinition = assets::AssetRegistry::Get().getDefNameId("Test_BerryBush");
 			for (const EntityID entity : knownBy) {
 				world->getComponent<Memory>(entity)->rememberWorldEntity(
@@ -422,14 +422,14 @@ namespace ecs::test {
 		}
 
 		/// Who holds the use of the remembered thing `key`, none when nobody does.
-		[[nodiscard]] EntityID useHolderOf(uint64_t key) const {
-			const auto holder = world->getSystem<AIDecisionSystem>().claimIndex().useHolder({.kind = TargetKind::WorldKey, .key = key}, {});
+		[[nodiscard]] EntityID useHolderOf(PlaceKey key) const {
+			const auto holder = world->getSystem<AIDecisionSystem>().claimIndex().useHolder(ClaimTarget::worldKey(key), {});
 			return holder.has_value() ? holder->colonist : kInvalidEntity;
 		}
 
 		[[nodiscard]] ChainTarget placeAt(glm::vec2 at) const {
 			ChainTarget place;
-			place.kind = ChainTarget::Kind::Place;
+			place.identity = PointPlace{};
 			place.position = ecs::playFramePoint(at);
 			place.goal = ecs::playFramePoint(at);
 			return place;
@@ -1426,7 +1426,7 @@ namespace ecs::test {
 		load({bushBrooder()});
 		const EntityID hungry = colonist(80.0F, {10.0F, 0.0F});
 		const EntityID low = colonist(0.0F, {0.0F, 5.0F});
-		const uint64_t bush = berryBush({20.0F, 0.0F}, {hungry, low});
+		const PlaceKey bush = berryBush({20.0F, 0.0F}, {hungry, low});
 		hungerAt(hungry, 40.0F);
 		hungerAt(low, 100.0F);
 		world->update(0.016F);
@@ -1438,7 +1438,9 @@ namespace ecs::test {
 		world->update(0.016F);
 		ASSERT_TRUE(running(low, "test/brood_by_bush"));
 		EXPECT_EQ(useHolderOf(bush), low) << "the episode holds the bush";
-		const auto onTheBush = [bush](const Claim& claim) { return claim.target() == bush; };
+		const auto onTheBush = [bush](const Claim& claim) {
+			return claim.target() == ClaimTarget::worldKey(bush);
+		};
 		EXPECT_TRUE(std::ranges::none_of(world->getComponent<Task>(hungry)->claims, onTheBush)) << "his claim on it left his task";
 		bool indexed = false;
 		world->getSystem<AIDecisionSystem>().claimIndex().forEachClaim([&](const Claim& claim, const ClaimHolder& holder) {
@@ -1495,19 +1497,17 @@ namespace ecs::test {
 		const EntityID ordered = colonist(80.0F, {10.0F, 0.0F});
 		const EntityID low = colonist(0.0F, {0.0F, 5.0F});
 		const glm::vec2 bushAt{20.0F, 0.0F};
-		const uint64_t	bush = berryBush(bushAt, {ordered, low});
+		const PlaceKey	bush = berryBush(bushAt, {ordered, low});
 		hungerAt(ordered, 100.0F);
 		hungerAt(low, 100.0F);
 		world->update(0.016F);
 		ChainTarget target;
-		target.kind = ChainTarget::Kind::Thing;
-		target.key = bush;
+		target.identity = bush;
 		target.position = ecs::playFramePoint(bushAt);
 		target.goal = ecs::playFramePoint(bushAt);
 		target.defNameId = assets::AssetRegistry::Get().getDefNameId("Test_BerryBush");
 		target.claimKind = assets::ClaimKind::Use;
-		target.claimSpace = static_cast<uint8_t>(TargetKind::WorldKey);
-		target.claimKey = bush;
+		target.claimTarget = ClaimTarget::worldKey(bush);
 		auto& decisions = world->getSystem<AIDecisionSystem>();
 		ASSERT_EQ(decisions.issueOrder(ordered, loaded.library.findOrder("sit_by"), target), AIDecisionSystem::OrderRefusal::None);
 		world->update(0.016F);
@@ -1543,7 +1543,7 @@ namespace ecs::test {
 		world->registerSystem<PhysicsSystem>();
 		const EntityID low = colonist(0.0F, {0.0F, 5.0F});
 		const EntityID hungry = colonist(80.0F, {18.0F, 0.0F});
-		const uint64_t bush = berryBush({20.0F, 0.0F}, {hungry, low});
+		const PlaceKey bush = berryBush({20.0F, 0.0F}, {hungry, low});
 		hungerAt(hungry, 40.0F);
 		hungerAt(low, 100.0F);
 		world->update(0.016F);
@@ -1575,7 +1575,7 @@ namespace ecs::test {
 		load({sulkThenBushBrooder()});
 		const EntityID hungry = colonist(80.0F, {10.0F, 0.0F});
 		const EntityID low = colonist(0.0F, {0.0F, 5.0F});
-		const uint64_t bush = berryBush({20.0F, 0.0F}, {hungry, low});
+		const PlaceKey bush = berryBush({20.0F, 0.0F}, {hungry, low});
 		hungerAt(hungry, 40.0F);
 		hungerAt(low, 100.0F);
 		world->update(0.016F);
@@ -1619,7 +1619,7 @@ namespace ecs::test {
 		ASSERT_TRUE(running(low, "test/brood_by_pile"));
 		EXPECT_EQ(world->getComponent<Task>(hungry)->bumpedBy, kInvalidEntity);
 		EXPECT_TRUE(running(hungry, "human/fetch_food"));
-		const ClaimTarget pile{.kind = TargetKind::WorldKey, .key = placeKey(ecs::playFramePoint(pileAt), berry)};
+		const ClaimTarget pile = ClaimTarget::worldKey(placeKey(ecs::playFramePoint(pileAt), berry));
 		EXPECT_EQ(world->getSystem<AIDecisionSystem>().claimIndex().sourceClaimed(pile, berry, {}), 3U)
 			<< "both hold their share: his meal of two, from 40 to 95, and the brooder's one";
 		world.reset();
@@ -1636,8 +1636,8 @@ namespace ecs::test {
 		const EntityID starving = colonist(80.0F, {-10.0F, 0.0F});
 		const EntityID first = colonist(0.0F, {0.0F, 5.0F});
 		const EntityID second = colonist(0.0F, {0.0F, -5.0F});
-		const uint64_t bush = berryBush({20.0F, 0.0F}, {hungry, first, second});
-		const uint64_t farBush = berryBush({-20.0F, 0.0F}, {starving, first, second});
+		const PlaceKey bush = berryBush({20.0F, 0.0F}, {hungry, first, second});
+		const PlaceKey farBush = berryBush({-20.0F, 0.0F}, {starving, first, second});
 		hungerAt(hungry, 40.0F);
 		hungerAt(starving, 5.0F);
 		hungerAt(first, 100.0F);
@@ -1666,7 +1666,7 @@ namespace ecs::test {
 		const EntityID hungry = colonist(80.0F, {10.0F, 0.0F});
 		const EntityID low = colonist(0.0F, {0.0F, 5.0F});
 		const glm::vec2 bushAt{20.0F, 0.0F};
-		const uint64_t	bush = berryBush(bushAt, {hungry, low});
+		const PlaceKey	bush = berryBush(bushAt, {hungry, low});
 		hungerAt(hungry, 40.0F);
 		hungerAt(low, 100.0F);
 		world->update(0.016F);
@@ -1747,7 +1747,7 @@ namespace ecs::test {
 		hungerAt(low, 100.0F);
 		world->update(0.016F);
 		ASSERT_TRUE(running(hungry, "human/fetch_food"));
-		const ClaimTarget stored{.kind = TargetKind::Entity, .key = static_cast<uint64_t>(store)};
+		const ClaimTarget stored = ClaimTarget::entity(static_cast<uint64_t>(store));
 		const uint32_t	  berry = assets::AssetRegistry::Get().getDefNameId("Berry");
 		ASSERT_EQ(world->getSystem<AIDecisionSystem>().claimIndex().sourceClaimed(stored, berry, {}), 2U) << "a meal of two";
 		const uint64_t walkedFor = world->getComponent<Task>(hungry)->instanceId;
@@ -1843,7 +1843,7 @@ namespace ecs::test {
 		hungerAt(later, 40.0F);
 		world->update(0.016F);
 		ASSERT_TRUE(running(later, "human/fetch_food"));
-		const ClaimTarget stored{.kind = TargetKind::Entity, .key = static_cast<uint64_t>(store)};
+		const ClaimTarget stored = ClaimTarget::entity(static_cast<uint64_t>(store));
 		const uint32_t	  berry = assets::AssetRegistry::Get().getDefNameId("Berry");
 		ASSERT_EQ(world->getSystem<AIDecisionSystem>().claimIndex().sourceClaimed(stored, berry, {}), 3U) << "all three berries claimed";
 		const uint64_t earlierFor = world->getComponent<Task>(earlier)->instanceId;
@@ -2370,12 +2370,11 @@ namespace ecs::test {
 		const EntityID rin = world->createEntity();
 		world->addComponent<Colonist>(rin, Colonist{.name = "Rin"});
 		ChainTarget mover;
-		mover.kind = ChainTarget::Kind::Mover;
-		mover.entity = rin;
+		mover.identity = MoverKey{rin};
 		mover.defNameId = assets::AssetRegistry::Get().getDefNameId(std::string(kHumanDefinition));
 		EXPECT_EQ(lowMoodTargetName(*world, mover), "Rin");
 		ChainTarget thing;
-		thing.kind = ChainTarget::Kind::Thing;
+		thing.identity = PlaceKey{};
 		thing.defNameId = assets::AssetRegistry::Get().getDefNameId("Berry");
 		EXPECT_EQ(lowMoodTargetName(*world, thing), "Berry");
 		const std::string rinName = "Rin";
@@ -2430,7 +2429,7 @@ namespace ecs::test {
 		const EntityID unknown = berryStore({-6.0F, 0.0F}, 5, {});
 		EXPECT_EQ(decisions->startEpisode(content, "test/by_store", unknown), AIDecisionSystem::EpisodeRefusal::NoTarget);
 		ASSERT_EQ(decisions->startEpisode(content, "test/by_store", store), AIDecisionSystem::EpisodeRefusal::None);
-		EXPECT_EQ(world->getComponent<LowMoodEpisode>(content)->target.entity, store);
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(content)->target.entity(), store);
 		EXPECT_EQ(decisions->startEpisode(content, "test/hold", std::nullopt), AIDecisionSystem::EpisodeRefusal::InEpisode);
 		const std::vector<AIDecisionSystem::AffinityReading> readings = decisions->affinitiesOf(content);
 		ASSERT_EQ(readings.size(), 2U);

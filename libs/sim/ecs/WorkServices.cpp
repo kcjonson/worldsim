@@ -40,7 +40,7 @@ namespace ecs {
 	}
 
 	uint64_t deliveryDestination(const Task& task) {
-		return task.chain.active() ? static_cast<uint64_t>(task.chain.destination.entity) : 0U;
+		return task.chain.active() ? static_cast<uint64_t>(task.chain.destination.entity()) : 0U;
 	}
 
 	bool gathersFor(const Task& task, uint64_t root, uint32_t item) {

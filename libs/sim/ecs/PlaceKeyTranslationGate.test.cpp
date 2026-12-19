@@ -12,9 +12,12 @@
 #include <world/coordinates/WorldPoint.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
+#include <core/Vec2i64.h>
+
 #include <glm/vec2.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -126,6 +129,27 @@ namespace ecs {
 		EXPECT_EQ(westOfTheSeam, inTheLastColumn);
 		EXPECT_EQ(placeKey(westOfTheSeam, 1), placeKey(inTheLastColumn, 1));
 		EXPECT_NE(placeKey(westOfTheSeam, 1), placeKey(world::test::TestPoints{world::test::origin({world::Sheet::Main, 0, -2})}(0.05, 0.25), 1));
+	}
+
+	// The key is the cell and the definition themselves: one column and row on two sheets are two places, and so are two
+	// cells 2^32 columns (429,497 km) apart, which a key packed into 64 bits made one.
+	TEST(PlaceKeyTranslationGate, KeysTellSheetsAndFarColumnsApart) {
+		const geometry::Vec2i64 spot{1'250, -730};
+		const PlaceKey			onMain = placeKey(world::WorldPoint::fromMillimeters(world::Sheet::Main, spot), 1);
+		const PlaceKey			onNorth = placeKey(world::WorldPoint::fromMillimeters(world::Sheet::North, spot), 1);
+		const PlaceKey			onSouth = placeKey(world::WorldPoint::fromMillimeters(world::Sheet::South, spot), 1);
+		EXPECT_EQ(onNorth.column, onMain.column);
+		EXPECT_EQ(onNorth.row, onMain.row);
+		EXPECT_NE(onMain, onNorth);
+		EXPECT_NE(onMain, onSouth);
+		EXPECT_NE(onNorth, onSouth);
+
+		constexpr std::int64_t kColumnsApart = std::int64_t{1} << 32;
+		const PlaceKey far = placeKey(world::WorldPoint::fromMillimeters(world::Sheet::Main, {spot.x + kColumnsApart * 100, spot.y}), 1);
+		EXPECT_EQ(far.column, onMain.column + kColumnsApart);
+		EXPECT_EQ(far.row, onMain.row);
+		EXPECT_NE(far, onMain);
+		EXPECT_NE(std::hash<PlaceKey>{}(far), std::hash<PlaceKey>{}(onMain));
 	}
 
 } // namespace ecs

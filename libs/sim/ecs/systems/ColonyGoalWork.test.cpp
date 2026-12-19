@@ -142,13 +142,12 @@ namespace ecs::test {
 			world.addComponent<Inventory>(entity, Inventory::createForColonist());
 			world.addComponent<Action>(entity, Action{});
 			ChainTarget target;
-			target.kind = ChainTarget::Kind::Entity;
-			target.entity = structure;
+			target.identity = EntityKey{structure};
 			target.position = ecs::playFramePoint(glm::vec2{5.0F, 0.0F});
 			target.goal = target.position;
 			// The place a build is worked from: one of no foundation's spots, which no claim holds.
 			ChainTarget place;
-			place.kind = ChainTarget::Kind::Place;
+			place.identity = PointPlace{};
 			place.position = target.position;
 			place.goal = place.position;
 			EXPECT_EQ(

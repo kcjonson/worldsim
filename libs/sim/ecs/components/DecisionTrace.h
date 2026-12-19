@@ -62,8 +62,8 @@ namespace ecs {
 		float					 distanceToTarget = 0.0F;
 		// The builder already proved the target reachable (need sources), so selection skips its probe
 		bool					 targetReachable = false;
-		// Memory key of the remembered source a need option targets; 0 for none (ground, pack, work)
-		std::uint64_t			 sourceKey = 0;
+		// Memory key of the remembered source a need option targets; none for ground, pack, or work
+		std::optional<PlaceKey> sourceKey;
 		// A chain option's first target is a place (`here`, `around`), not a thing: the ground
 		bool					 targetIsPlace = false;
 

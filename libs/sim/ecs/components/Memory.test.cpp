@@ -503,8 +503,8 @@ TEST(MemoryComponent, MoverMemoryForgetsTheLongestUnseen) {
 // recorded after it last moved is held.
 TEST(MemoryQueries, SourceReachMemoHoldsVerdictsUntilTheyMayNoLongerHold) {
 	ecs::SourceReachMemo			memo;
-	constexpr uint64_t				kSource = 77;
-	constexpr uint64_t				kOther = 78;
+	const ecs::PlaceKey				kSource{.column = 77};
+	const ecs::PlaceKey				kOther{.column = 78};
 	constexpr uint64_t				kAge = ecs::SourceReachMemo::kVerdictMinTicks;
 	ecs::SourceReachMemo::Key		now{.connectivityEpoch = 3, .beliefVersion = 5};
 	const ecs::SourceReachMemo::Key beliefMoved{.connectivityEpoch = 100, .beliefVersion = 6};
@@ -544,7 +544,29 @@ TEST(MemoryQueries, SourceReachMemoStaysBounded) {
 	ecs::SourceReachMemo			memo;
 	const ecs::SourceReachMemo::Key now{.connectivityEpoch = 1, .beliefVersion = 1};
 	for (uint64_t target = 0; target < 3 * ecs::SourceReachMemo::kMaxVerdicts; ++target) {
-		memo.recordVerdict(target, now, target);
+		memo.recordVerdict(ecs::PlaceKey{.column = static_cast<int64_t>(target)}, now, target);
 		ASSERT_LE(memo.verdictCount(), ecs::SourceReachMemo::kMaxVerdicts);
 	}
+}
+
+// A thing 200,000 km from the landing on the landing-laid sheet is kept like any other, and one a cell
+// beside it stays apart from it.
+TEST(MemoryComponent, KeepsAThingFarFromTheLanding) {
+	const world::WorldPoint far = world::WorldPoint{} + glm::dvec2{2.0e8, -2.0e8};
+	const world::WorldPoint beside = far + glm::dvec2{0.1, 0.0};
+	ecs::Memory				memory;
+	EXPECT_TRUE(memory.rememberWorldEntity(far, kDefId, kMask));
+	EXPECT_TRUE(memory.knowsWorldEntity(far, kDefId));
+	EXPECT_FALSE(memory.knowsWorldEntity(beside, kDefId));
+	EXPECT_TRUE(memory.rememberWorldEntity(beside, kDefId, kMask));
+	EXPECT_EQ(memory.worldEntityCount(), 2U);
+
+	// 2^32 cells of 0.1 m east (429,496.7296 km), mid-cell: a key that kept 32 bits of the column read it as `far`.
+	const world::WorldPoint wrapped = far + glm::dvec2{429'496'729.65, 0.0};
+	const world::WorldGrid& grid = world::WorldGrid::active();
+	ASSERT_EQ(grid.cell(wrapped, ecs::kPlaceKeyCellSize).column - grid.cell(far, ecs::kPlaceKeyCellSize).column, std::int64_t{1} << 32);
+	EXPECT_FALSE(memory.knowsWorldEntity(wrapped, kDefId));
+	EXPECT_TRUE(memory.rememberWorldEntity(wrapped, kDefId, kMask));
+	EXPECT_EQ(memory.worldEntityCount(), 3U);
+	EXPECT_TRUE(memory.knowsWorldEntity(far, kDefId));
 }

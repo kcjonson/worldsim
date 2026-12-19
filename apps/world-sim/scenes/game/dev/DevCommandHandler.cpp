@@ -1092,7 +1092,7 @@ namespace world_sim {
 			at = {meters.x, meters.y};
 		}
 		ecs::ChainTarget target;
-		target.kind = ecs::ChainTarget::Kind::Place;
+		target.identity = ecs::PointPlace{};
 		target.position = ecs::playFramePoint(at);
 		target.goal = target.position;
 		switch (m_ctx.world->getSystem<ecs::AIDecisionSystem>().issueOrder(id, order, target)) {
@@ -1938,8 +1938,8 @@ namespace world_sim {
 		out << ",\"episode\":";
 		if (episode != nullptr && m_ctx.entries != nullptr && episode->behavior.index < m_ctx.entries->behaviors.size()) {
 			out << "{\"behavior\":\"" << jsonEscape(m_ctx.entries->behaviors[episode->behavior.index].id) << "\",\"target\":";
-			if (episode->target.entity != ecs::kInvalidEntity) {
-				out << "{\"entity\":" << static_cast<unsigned long long>(episode->target.entity) << "}";
+			if (episode->target.entity() != ecs::kInvalidEntity) {
+				out << "{\"entity\":" << static_cast<unsigned long long>(episode->target.entity()) << "}";
 			} else if (episode->target.resolved()) {
 				out << "{\"at\":[" << ecs::playFrameMeters(episode->target.position).x << "," << ecs::playFrameMeters(episode->target.position).y << "]}";
 			} else {

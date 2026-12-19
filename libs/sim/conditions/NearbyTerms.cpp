@@ -59,7 +59,7 @@ namespace conditions {
 		/// than `limit`. Memory has no spatial index, so this walks every remembered thing with it.
 		uint32_t countRemembered(assets::CapabilityType capability, const Rememberer& rememberer, uint32_t limit) {
 			uint32_t count = 0;
-			for (const uint64_t key : rememberer.memory.getEntitiesWithCapability(capability)) {
+			for (const ecs::PlaceKey& key : rememberer.memory.getEntitiesWithCapability(capability)) {
 				if (count >= limit) {
 					break;
 				}

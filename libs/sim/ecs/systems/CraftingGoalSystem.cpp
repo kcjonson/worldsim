@@ -40,7 +40,7 @@ namespace ecs {
 			const auto carryable = static_cast<uint16_t>(1U << static_cast<size_t>(assets::CapabilityType::Carryable));
 			for (auto [colonist, memory, member] : colonyMemories(*world)) {
 				(void)colonist;
-				for (uint64_t key : memory.worldEntitiesOfDef(itemDefNameId)) {
+				for (const PlaceKey& key : memory.worldEntitiesOfDef(itemDefNameId)) {
 					if ((memory.getWorldEntity(key)->capabilityMask & carryable) != 0) {
 						return true;
 					}
