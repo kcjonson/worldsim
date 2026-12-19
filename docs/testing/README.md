@@ -104,8 +104,8 @@ merged tree.
 `worldsim_add_test`, in the same `CMakeLists.txt`, relative to the repo root:
 
 ```cmake
-worldsim_add_test(sim-tests sim-tests)
-worldsim_test_data(sim-tests assets/config)
+worldsim_add_test(theme-tests theme-tests)
+worldsim_test_data(theme-tests fonts)
 ```
 
 - Not needed for files inside the dir of a target in the exe's closure, such as your own
@@ -121,7 +121,7 @@ worldsim_test_data(sim-tests assets/config)
 
 `cmake/test-data.cmake` stores the dirs as the test's `REQUIRED_FILES`, which ctest's JSON reports
 and the script reads back; ctest also reports the test Not Run if one is missing. Today
-`assets-tests` declares `assets`, `sim-tests` `assets/config`, and `theme-tests` `fonts`.
+`assets-tests` declares `assets`, each `sim-tests-<n>` shard `assets/config`, and `theme-tests` `fonts`.
 
 **Forcing a full run.** Run the workflow by hand (Actions, Tests, Run workflow) with "Ignore
 recorded passes and run every test" ticked. The nightly run at 09:00 UTC does the same and records

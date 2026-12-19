@@ -209,9 +209,10 @@ presets PR are both in.
 
 Warm-gate breakdown: the fast-test phase (~5 min) is now the biggest CI chunk — engine-tests
 (since split into sim-tests, world-tests, assets-tests and world-view-tests, which ctest runs
-side by side) plus the PROCESSORS-serialized worldgen-tests/planet-view-tests dominate it. If it
-grows, sharding the largest test exe the same way the heavy bucket is sharded is the next lever
-(measurement-week item).
+side by side) plus the PROCESSORS-serialized worldgen-tests/planet-view-tests dominate it. When
+sim-tests outgrew its 1200 s timeout on the Windows runner (2026-12) it was sharded the same way
+the heavy bucket is, into four entries (`sim-tests-0` to `sim-tests-3`, `SIM_TESTS_SHARDS` in
+`libs/sim/CMakeLists.txt`); the next exe to outgrow its timeout gets the same treatment.
 
 ## Related
 

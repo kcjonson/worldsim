@@ -166,14 +166,32 @@ if(BUILD_TESTING)
         else()
             target_compile_options(sim-tests PRIVATE -O0 -g)
         endif()
-        worldsim_add_test(sim-tests sim-tests)
-        worldsim_test_data(sim-tests assets/config)
-        # TIMEOUT is the only hang guard: the navigation waits block in
-        # NavigationSystem::finishPendingBuilds until every build lands, with no
-        # wall-clock budget of their own.
-        # Calibration (2026-11, CI Debug, ctest -j4): 179-384 s across Linux and
-        # Windows runners, which differ about 2x run to run. 1200 s is 3x the
-        # slowest; keep it at least 2x the slow-runner worst case.
-        set_tests_properties(sim-tests PROPERTIES TIMEOUT 1200)
+        # gtest shards, as worldgen's heavy bucket runs, so `ctest -j4` runs them side by side:
+        # gtest deals the tests out round-robin by index, so NavigationSystemTest's 172 split
+        # evenly with no suite list to maintain.
+        #
+        # TIMEOUT is per shard, and it is the only hang guard: the navigation waits block in
+        # NavigationSystem::finishPendingBuilds until every build lands, with no wall-clock
+        # budget of their own.
+        # Calibration (2026-12-19, Debug): unsharded, sim-tests timed out at 1200 s on the
+        # Windows runner three times in a day and passed in 581-1189 s otherwise. A local run
+        # under load took 1185 s in all, the Windows run that timed out one test short of the
+        # end 1195 s, so the Windows worst case is about 1x local.
+        #   local, ctest -j4:                        shards 251, 232, 415, 367 s
+        #   that Windows run's tests, dealt as gtest
+        #   deals them:                              shards 248, 182, 470, 296 s
+        # Shard 2 is the slow one (it draws WallRoomDrawing's 165 s far-places sweep). The
+        # shards share the runner's 4 cores with each other and the other exes, so 1500 s is
+        # 3.2x the slowest, 2.5x with a quarter more for that.
+        # If shard times grow, remeasure and keep TIMEOUT at least 2.5x the slowest shard.
+        set(SIM_TESTS_SHARDS 4)
+        math(EXPR simTestsLastShard "${SIM_TESTS_SHARDS} - 1")
+        foreach(shard RANGE ${simTestsLastShard})
+            worldsim_add_test(sim-tests-${shard} sim-tests)
+            worldsim_test_data(sim-tests-${shard} assets/config)
+            set_tests_properties(sim-tests-${shard} PROPERTIES
+                TIMEOUT 1500
+                ENVIRONMENT "GTEST_TOTAL_SHARDS=${SIM_TESTS_SHARDS};GTEST_SHARD_INDEX=${shard}")
+        endforeach()
     endif()
 endif()
