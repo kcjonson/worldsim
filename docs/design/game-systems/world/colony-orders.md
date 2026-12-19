@@ -15,7 +15,7 @@ This is separate from a direct order to one colonist ([Idle and player orders](.
 
 | Order | Applies to | Work row | Does |
 |-------|------------|----------|------|
-| Chop | Trees (harvestables whose order kind is chop) | Gathering > Fell trees | Fells the tree; its wood drops or is carried in |
+| Chop | Trees (harvestables whose order kind is chop) | Gathering > Fell trees (a region's: see below) | Fells the tree; its wood drops or is carried in |
 | Harvest | Plants with produce (berries, wild crops) | Food > Foraging | Picks the produce; the plant stays and regrows |
 | Mine | Rocks (harvestables whose order kind is mine) | Gathering > Mine | Breaks the rock out; its stone drops or is carried in |
 | Hunt | Wild animals | Food > Hunting | Kills the animal; its carcass drops or is carried in |
@@ -100,10 +100,11 @@ Hunting is new, so this spec brings its basic form:
 
 Area clearing ([Area clearing](./area-clearing.md)) does its felling, mining, and harvesting through marks. When the player draws a foundation (or a field, dumping zone, or path), the region marks every thing that has to go: Chop on each tree, Mine on each rock, and Harvest on each wild plant. Colonists do these as ordinary marked jobs, with the same rows, the same ranking, and the same badges. Clearing has no separate kind of work.
 
-A region's marks differ from the player's in three ways:
+A region's marks differ from the player's in four ways:
 
 - **The region owns them.** The order tools, Ctrl-unmark, and Cancel skip them. Unmarking one tree would leave the build waiting forever. The player changes them by reshaping or removing the region. A region taken away drops its marks, and a cut drops the marks on ground it takes out.
 - **A plant goes as well.** A region's Harvest mark picks whatever is ripe, then pulls the plant. A player's Harvest mark leaves it to regrow.
+- **The work is the region's, not the thing's.** Which row of the [priorities table](../colonists/work-priorities.md) a job falls under comes from what it serves, the same rule that puts a haul for a build site under Supply and not Stock. A foundation's Chop mark is Construction > Build > Clear site, not Gathering > Fell trees. A builder with Build high and Fell trees low clears his own site first, and a colonist with Fell trees forbidden still clears a site if he builds. Clears for fields, dumping zones, and paths fall under Gathering > Clear areas. A region's mark gets no mark bonus: it ranks as the build's own committed work, the way clearing ranks today. The skill used is still the work's own (felling for a tree), whichever row it falls under.
 - **The hover names the region**: `Clearing for Foundation 2`.
 
 A thing the player already marked keeps one badge. The work is done once, and it settles both marks. An asset that draws its own mark draws it here too, under the same zoom rule. Groundcover gets no mark; the region bares it when its work starts.
