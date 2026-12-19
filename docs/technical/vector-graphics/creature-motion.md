@@ -66,7 +66,7 @@ A part's drives apply in the order written, each onto what the earlier ones left
 Each frame, for a creature with an `AnimationState`:
 
 1. Moving: `walk`.
-2. Otherwise the clip of what it is doing, from `ecs::creaturePose`: the furniture it is using names one with `<usePose motion="sit">` (and puts the creature on the seat or the mattress), else the running action names one with `<action motion="work">`.
+2. Otherwise the clip of what it is doing, from `ecs::creaturePose`: the furniture it is using names one with `<usePose motion="sit">` (and puts the creature on the seat or the mattress, `lift` metres up the screen with its depth still the point on the ground), else the running action names one with `<action motion="work">`. An action that is `asleep` draws the down facing, so a sleeper lies face up whichever way he walked in.
 3. Otherwise none: the rest pose, on the instanced path.
 
 The clip is looked up as `name + facing suffix`, then `name`. A new clip starts at phase 0. The clock runs at the game's speed and stops with it, so a paused sleeper holds still mid-breath.
@@ -77,4 +77,5 @@ To add a pose: write the clip, name it on the action or the furniture, and look 
 
 - A part moves whole. Elbows and knees do not bend; a seated side view angles the whole leg forward.
 - A posed creature is drawn by the CPU path every frame, as a walking one is (the instanced path draws only the rest pose).
-- The selection outline is the rest pose's silhouette.
+- The selection outline is the rest pose's silhouette, placed where the pose puts the creature and taken through the clip's whole-body drives (`assets::evaluateBody`), so it lies down with a sleeper; it does not follow a single limb.
+- A sitter is sorted by the point on the ground he sits over, so on a chair turned away from the camera he is drawn over its back rail.

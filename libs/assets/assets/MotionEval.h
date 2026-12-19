@@ -17,4 +17,8 @@ namespace assets {
 	/// order the clip lists them, each onto what the earlier ones left.
 	void evaluateClip(const MotionClip& clip, float phase, std::unordered_map<std::string, PartTransform>& out);
 
+	/// What the clip does to the creature as one at `phase`: its whole-body drives (part="*") alone, in their
+	/// order. Identity for a clip with none. What an outline of the rest pose is taken through.
+	[[nodiscard]] PartTransform evaluateBody(const MotionClip& clip, float phase);
+
 } // namespace assets

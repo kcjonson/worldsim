@@ -21,8 +21,10 @@ namespace ecs {
 		std::string_view motion;
 		/// Drawn here and not at its Location (a seat, a mattress).
 		std::optional<world::WorldPoint> point;
-		/// Drawn facing this and not its FacingDirection.
+		/// Drawn facing this and not its FacingDirection: an item's front, or down for a sleeper.
 		std::optional<CardinalDirection> facing;
+		/// Metres up the screen it is drawn from that point (a seat's height); its depth stays the point's.
+		float lift = 0.0F;
 		/// Radians the sprite is turned by (a bed's turn), as ecs::Rotation turns.
 		float rotation = 0.0F;
 	};

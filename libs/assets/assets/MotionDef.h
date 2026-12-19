@@ -52,6 +52,7 @@ namespace assets {
 	/// One animated channel of one part: a held offset plus a waveform, about a pivot for rotation/scale.
 	struct MotionDriver {
 		std::string	  part;					   // Target part = SVG shape id
+		bool		  wholeBody = false;	   // Written for every part (part="*"): moves the creature as one
 		std::string	  pivotPart;			   // The part whose node is the pivot; the target part when empty
 		int			  node = 0;				   // Pivot = this authored node index of the pivot part's path
 		MotionChannel channel = MotionChannel::Rotation;

@@ -15,6 +15,8 @@
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/ColonyMembership.h>
+#include <assets/MotionEval.h>
+#include <ecs/CreaturePose.h>
 #include <ecs/components/FacingDirection.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
@@ -71,11 +73,12 @@ namespace {
 	}
 
 	// The defName the dynamic render path resolves for an entity: its base Appearance
-	// defName plus the facing suffix when it carries a FacingDirection. Uses the shared
-	// ecs::directionSuffix so the hit-test/outline pick the exact template the entity draws.
+	// defName plus the facing suffix when it carries a FacingDirection, the facing its pose gives it
+	// (seated on a chair, lying in a bed) first. Uses the shared ecs::directionSuffix so the
+	// hit-test/outline pick the exact template the entity draws.
 	std::string dynamicRenderDefName(ecs::World* world, ecs::EntityID entity, const std::string& baseDefName) {
 		if (const auto* facing = world->getComponent<ecs::FacingDirection>(entity)) {
-			return baseDefName + ecs::directionSuffix(facing->direction);
+			return baseDefName + ecs::directionSuffix(ecs::creaturePose(*world, entity).facing.value_or(facing->direction));
 		}
 		return baseDefName;
 	}
@@ -922,7 +925,7 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 		if (location == nullptr) {
 			return std::nullopt;
 		}
-		return world::offset(world::WorldPoint(renderOrigin, glm::dvec2(0.0)), location->point);
+		return world::offset(world::WorldPoint(renderOrigin, glm::dvec2(0.0)), ecs::creaturePose(*ecsWorld, entity).point.value_or(location->point));
 	};
 	// The entity's own depth key, exactly as the renderer sorts it, so the outline injects at the depth the
 	// entity draws (a silhouette's or a unioned ring's lowest point can differ from it).
@@ -1038,18 +1041,40 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 			return outline;
 		} else {
 			// Non-packaged dynamic entity: the facing sprite's silhouette at its position, at the depth key
-			// DynamicEntityRenderSystem draws it by. The silhouette is the rest pose, so a sprite with a motion (a
-			// walking colonist) has its outline behind it, where the swinging limbs draw over the line.
+			// DynamicEntityRenderSystem draws it by, where and how its pose puts it (on a chair's seat, turned to lie
+			// in a bed). The silhouette is the rest pose, so a sprite with a motion (a walking colonist) has its
+			// outline behind it, where the swinging limbs draw over the line.
 			const auto* sil = assetRegistry.getSilhouette(templateId);
 			if (sil == nullptr || !sil->valid) {
 				return outline;
 			}
-			appendWorldRings(sil->rings, assets::InstanceTransform(*position, 0.0F, appearance->scale), worldRings);
-			const std::string renderDefName = dynamicRenderDefName(ecsWorld, entityId, appearance->defName);
+			const ecs::CreaturePose pose = ecs::creaturePose(*ecsWorld, entityId);
+			const std::string		renderDefName = dynamicRenderDefName(ecsWorld, entityId, appearance->defName);
+			const assets::MotionDef* motion = assetRegistry.getMotion(renderDefName);
+			// A clip that moves the creature as one (laid down to sleep) moves its outline with it.
+			assets::PartTransform body;
+			if (motion != nullptr && !pose.motion.empty()) {
+				const std::string_view side = std::string_view(renderDefName).substr(appearance->defName.size());
+				if (const assets::MotionClip* clip = motion->findClip(pose.motion, side)) {
+					body = assets::evaluateBody(*clip, 0.0F);
+				}
+			}
+			const assets::InstanceTransform placement(*position - glm::vec2{0.0F, pose.lift}, pose.rotation, appearance->scale);
+			for (const geometry::Ring& ring : sil->rings) {
+				if (ring.size() < 2) {
+					continue;
+				}
+				std::vector<cedar::Vec2>& worldRing = worldRings.emplace_back();
+				worldRing.reserve(ring.size());
+				for (const geometry::Vec2i64& millimetres : ring) {
+					const cedar::Vec2 local = geometry::dequantize(millimetres);
+					const glm::vec2	  world = placement.toWorld(body.apply({local.x, local.y}));
+					worldRing.push_back(cedar::Vec2{world.x, world.y});
+				}
+			}
 			anchorY = worldview::dynamicDrawKey(
 				assetRegistry, renderDefName, assetRegistry.templateRecord(templateId), appearance->traits.ageClass, position->y, appearance->scale
 			);
-			const assets::MotionDef* motion = assetRegistry.getMotion(renderDefName);
 			outline.behindOwner = motion != nullptr && !motion->clips.empty();
 		}
 	}

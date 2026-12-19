@@ -135,6 +135,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         placed.scale = appearance.scale;
         placed.colorTint = appearance.colorTint;
         placed.anchorY = worldview::dynamicDrawKey(assetRegistry, defName, templateRecord, placed.traits.ageClass, placed.position.y, placed.scale);
+        placed.position.y -= pose.lift;  // on a seat: drawn higher, sorted where it sits
 
         // Motion: the walk clip while it moves, else the clip of what it is doing, else the rest pose on the
         // fast instanced path. The clip's cycle runs at the player's speed, by metres walked or by seconds.

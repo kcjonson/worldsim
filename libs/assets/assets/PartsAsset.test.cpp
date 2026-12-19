@@ -481,7 +481,7 @@ TEST_F(PartsAssetTest, Rule11AreaShapesAreValidAndEveryUseAreaHasRoom) {
 // def that is not parts. A sittable's comfort reads as a quality does.
 TEST_F(PartsAssetTest, AUsePoseIsReadAndASittableComfort) {
 	const std::string body = "<parts>" + block("box", -0.5F, -0.5F, 0.5F, 0.5F, 0, 1) + "</parts><placements>" + place("box") + "</placements>";
-	writeDef("Chair", "<capabilities><sittable comfort=\"60\"/></capabilities>" + body + "<usePose motion=\"sit\" x=\"0.1\" y=\"0.05\"/>");
+	writeDef("Chair", "<capabilities><sittable comfort=\"60\"/></capabilities>" + body + "<usePose motion=\"sit\" x=\"0.1\" y=\"0.05\" lift=\"0.24\"/>");
 	writeDef("Bed", body + "<usePose motion=\"sleep\" x=\"0.2\" turns=\"true\"/>");
 	writeDef("Bare", "<capabilities><sittable/></capabilities>" + body);
 	writeDef("NoMotion", body + "<usePose x=\"0\"/>");
@@ -497,6 +497,7 @@ TEST_F(PartsAssetTest, AUsePoseIsReadAndASittableComfort) {
 	ASSERT_TRUE(chair->usePose.has_value());
 	EXPECT_EQ(chair->usePose->motion, "sit");
 	EXPECT_FLOAT_EQ(chair->usePose->point.x, 0.1F);
+	EXPECT_FLOAT_EQ(chair->usePose->lift, 0.24F);
 	EXPECT_FLOAT_EQ(chair->usePose->point.y, 0.05F);
 	EXPECT_FALSE(chair->usePose->turns);
 	ASSERT_TRUE(chair->capabilities.sittable.has_value());

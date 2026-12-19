@@ -52,4 +52,23 @@ namespace assets {
 		}
 	}
 
+	PartTransform evaluateBody(const MotionClip& clip, float phase) {
+		PartTransform	   body;
+		const std::string* part = nullptr;
+		for (const MotionDriver& driver : clip.drivers) {
+			if (!driver.wholeBody) {
+				continue;
+			}
+			// Every part carries the same whole-body drives; one part's are the body's.
+			if (part == nullptr) {
+				part = &driver.part;
+			} else if (driver.part != *part) {
+				continue;
+			}
+			const float value = driver.offset + driver.amp * waveValue(driver.wave, driver.freq * phase + driver.phaseOffset);
+			body = body.then(driverTransform(driver, value));
+		}
+		return body;
+	}
+
 } // namespace assets

@@ -2703,6 +2703,7 @@ namespace assets {
 									continue;
 								}
 								MotionDriver drv = written;
+								drv.wholeBody = written.part == "*";
 								drv.part = target;
 								const std::string& pivotPart = drv.pivotPart.empty() ? drv.part : drv.pivotPart;
 								const auto&		   nodes = nodesFor(pivotPart);

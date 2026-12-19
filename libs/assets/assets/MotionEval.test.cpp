@@ -137,8 +137,14 @@ TEST_F(MotionFileTest, AStarDriveIsOneOfEveryPartAboutTheNamedPartsNode) {
 	EXPECT_NEAR(sleep->drivers[0].offset, -0.10F, 1e-5F) << "ten units up is ten centimetres";
 	EXPECT_EQ(sleep->drivers[1].part, "leg");
 	EXPECT_EQ(sleep->drivers[2].part, "torso");
+	EXPECT_FALSE(sleep->drivers[0].wholeBody);
+	// The body's transform is the laying-down alone: a point on the pivot stays, one below it swings to its right.
+	const PartTransform body = evaluateBody(*sleep, 0.0F);
+	expectNear(body.apply({0.15F, -0.50F}), {0.15F, -0.50F});
+	expectNear(body.apply({0.15F, 0.50F}), {1.15F, -0.50F});
 	for (const std::size_t index : {std::size_t{1}, std::size_t{2}}) {
 		SCOPED_TRACE(index);
+		EXPECT_TRUE(sleep->drivers[index].wholeBody);
 		EXPECT_NEAR(sleep->drivers[index].offset, -kQuarterTurn, 1e-5F);
 		// The torso's node 1 is (45,0): 15 cm right of the pivot frame's origin and 50 cm above it.
 		expectNear(sleep->drivers[index].pivot, {0.15F, -0.50F});

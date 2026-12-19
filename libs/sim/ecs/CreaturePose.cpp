@@ -29,6 +29,10 @@ namespace ecs {
 			return {};
 		}
 		CreaturePose pose{.motion = action->values->motion};
+		// A sleeper lies on his back whichever way he walked up; a bed below turns him with it.
+		if (action->values->asleep) {
+			pose.facing = CardinalDirection::Down;
+		}
 
 		const ChainTarget&		target = task->chain.stepTarget;
 		const ChainTarget::Kind kind = target.kind();
@@ -48,6 +52,7 @@ namespace ecs {
 		const float			   cosine = std::cos(item->turnRadians);
 		const float			   sine = std::sin(item->turnRadians);
 		pose.motion = use.motion;
+		pose.lift = use.lift;
 		pose.point = item->position + glm::vec2{use.point.x * cosine - use.point.y * sine, use.point.x * sine + use.point.y * cosine};
 		if (use.turns) {
 			pose.facing = CardinalDirection::Down;
