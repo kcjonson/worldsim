@@ -48,21 +48,13 @@
 
 namespace {
 
-	using world_sim::testing::fromLandingPoint;
+	using ecs::test::metersFromLanding;
+	using ecs::test::pointFromLanding;
+	using ecs::test::pointsFromLanding;
 	using world_sim::testing::kSeenPoint;
 	using world_sim::testing::kUnseenPoint;
 	using world_sim::testing::kViewportHeight;
 	using world_sim::testing::kViewportWidth;
-	using world_sim::testing::landingMetersOf;
-
-	std::vector<world::WorldPoint> fromLandingPoints(const std::vector<glm::vec2>& meters) {
-		std::vector<world::WorldPoint> points;
-		points.reserve(meters.size());
-		for (const glm::vec2 each : meters) {
-			points.push_back(fromLandingPoint(each));
-		}
-		return points;
-	}
 
 	constexpr const char* kCrate = "Test_PlacementCrate";
 	constexpr float		  kCrateHalfExtent = 3.0F;
@@ -86,7 +78,7 @@ namespace {
 			auto manager = std::make_unique<world::ChunkManager>(std::make_unique<world::SyntheticWorldSampler>(7, world::SyntheticMap{}));
 			manager->setLoadRadius(2);
 			manager->setUnloadRadius(4);
-			manager->update(world_sim::testing::fromLandingPoint(glm::vec2(0.0F, 0.0F)));
+			manager->update(ecs::test::pointFromLanding(glm::vec2(0.0F, 0.0F)));
 			manager->finishPendingGeneration();
 			return manager;
 		}();
@@ -104,7 +96,7 @@ namespace {
 			navigation->setChunkManager(landChunks());
 			navigation->setPlacementData(&emptyPlacement.executor, &emptyPlacement.processed);
 			const ecs::EntityID mesher = seen.world.createEntity();
-			ecs::setPosition(seen.world, mesher, world_sim::testing::fromLandingPoint(glm::vec2{0.0F, 0.0F}));
+			ecs::setPosition(seen.world, mesher, ecs::test::pointFromLanding(glm::vec2{0.0F, 0.0F}));
 			seen.world.addComponent<ecs::AgentRadius>(mesher, ecs::AgentRadius{});
 			ecs::Memory memory;
 			memory.sightRadius = 100.0F;
@@ -137,8 +129,8 @@ namespace {
 } // namespace
 
 TEST_F(PlacementVisibilityTest, GhostIsValidOnSeenGroundAndInvalidOnUnseenGround) {
-	ASSERT_TRUE(navigation->isValidPosition(fromLandingPoint(kSeenPoint)));
-	ASSERT_TRUE(navigation->isValidPosition(fromLandingPoint(kUnseenPoint))) << "the mesh reaches past what is seen";
+	ASSERT_TRUE(navigation->isValidPosition(pointFromLanding(kSeenPoint)));
+	ASSERT_TRUE(navigation->isValidPosition(pointFromLanding(kUnseenPoint))) << "the mesh reaches past what is seen";
 	hover(kSeenPoint);
 	EXPECT_TRUE(placement->ghostValid());
 	hover(kUnseenPoint);
@@ -147,7 +139,7 @@ TEST_F(PlacementVisibilityTest, GhostIsValidOnSeenGroundAndInvalidOnUnseenGround
 
 TEST_F(PlacementVisibilityTest, FootprintHalfOnUnseenGroundIsInvalid) {
 	const glm::vec2 edge{world_sim::testing::kSeenRadiusMeters - 2.0F, 0.0F};
-	ASSERT_TRUE(seen.visibility.isSeen(world_sim::testing::fromLandingPoint(edge)));
+	ASSERT_TRUE(seen.visibility.isSeen(ecs::test::pointFromLanding(edge)));
 	hover(edge);
 	EXPECT_FALSE(placement->ghostValid());
 }
@@ -165,11 +157,11 @@ TEST_F(PlacementVisibilityTest, ADevSpawnOnUnseenMeshedGroundIsTaken) {
 	assets::AssetDefinition shelf = partsSquare("Test_PlacementUnseenShelf", 0.4F);
 	shelf.capabilities.storage = assets::StorageCapability{};
 	assets::AssetRegistry::Get().registerTestDefinition(shelf);
-	ASSERT_FALSE(seen.visibility.isSeen(world_sim::testing::fromLandingPoint(kUnseenPoint)));
-	const std::string refusal = world_sim::spawnGroundRefusal(*placement, navigation, shelf.defName, world_sim::testing::fromLandingPoint({kUnseenPoint.x, kUnseenPoint.y}), 0);
+	ASSERT_FALSE(seen.visibility.isSeen(ecs::test::pointFromLanding(kUnseenPoint)));
+	const std::string refusal = world_sim::spawnGroundRefusal(*placement, navigation, shelf.defName, ecs::test::pointFromLanding({kUnseenPoint.x, kUnseenPoint.y}), 0);
 	EXPECT_TRUE(refusal.empty()) << refusal;
 	EXPECT_EQ(
-		placement->refusalAt(shelf.defName, fromLandingPoint({kUnseenPoint.x, kUnseenPoint.y}), 0, ecs::kInvalidEntity, world_sim::PlacementSystem::PlacementRules::Player),
+		placement->refusalAt(shelf.defName, pointFromLanding({kUnseenPoint.x, kUnseenPoint.y}), 0, ecs::kInvalidEntity, world_sim::PlacementSystem::PlacementRules::Player),
 		construction::PlacementRefusal::Unexplored
 	) << "the player's rules refuse it";
 }
@@ -226,8 +218,8 @@ namespace {
 
 TEST_F(PlacementFordTest, TargetInTheCreekIsRefusedAndBesideItIsPlaced) {
 	const glm::vec2 inCreek{10.0F, kCreekY};
-	ASSERT_TRUE(navigation->isValidPosition(fromLandingPoint(inCreek))) << "a colonist wades the creek";
-	ASSERT_FALSE(navigation->isPointBuildableOnceCleared(fromLandingPoint(inCreek))) << "the creek is a ford in the mesh";
+	ASSERT_TRUE(navigation->isValidPosition(pointFromLanding(inCreek))) << "a colonist wades the creek";
+	ASSERT_FALSE(navigation->isPointBuildableOnceCleared(pointFromLanding(inCreek))) << "the creek is a ford in the mesh";
 
 	hover(inCreek);
 	EXPECT_FALSE(placement->ghostValid());
@@ -236,7 +228,7 @@ TEST_F(PlacementFordTest, TargetInTheCreekIsRefusedAndBesideItIsPlaced) {
 
 	// The centre is on the bank, the footprint reaches into the creek.
 	const glm::vec2 overhanging{10.0F, kCreekY + kCreekHalfWidthMeters + kBoxHalfExtent * 0.5F};
-	ASSERT_TRUE(navigation->isAreaBuildableNow(fromLandingPoints({overhanging})));
+	ASSERT_TRUE(navigation->isAreaBuildableNow(pointsFromLanding({overhanging})));
 	hover(overhanging);
 	EXPECT_FALSE(placement->ghostValid()) << "the footprint is tested, not only its centre";
 
@@ -251,7 +243,7 @@ TEST_F(PlacementFordTest, TargetInTheCreekIsRefusedAndBesideItIsPlaced) {
 TEST_F(PlacementFordTest, MovingAnInstalledItemIntoTheCreekIsRefused) {
 	placement->cancel();
 	const ecs::EntityID item = seen.world.createEntity();
-	ecs::setPosition(seen.world, item, world_sim::testing::fromLandingPoint(glm::vec2{10.0F, kCreekY - 3.0F}));
+	ecs::setPosition(seen.world, item, ecs::test::pointFromLanding(glm::vec2{10.0F, kCreekY - 3.0F}));
 	seen.world.addComponent<ecs::Packaged>(item, ecs::Packaged{std::nullopt, false});
 	placement->beginRelocation(item, kBox);
 
@@ -265,7 +257,7 @@ TEST_F(PlacementFordTest, MovingAnInstalledItemIntoTheCreekIsRefused) {
 	ASSERT_TRUE(release());
 	const std::optional<world::WorldPoint> target = seen.world.getComponent<ecs::Packaged>(item)->targetPosition;
 	ASSERT_TRUE(target.has_value());
-	EXPECT_LT(glm::distance(landingMetersOf(*target), onTheBank), 0.01F);
+	EXPECT_LT(glm::distance(metersFromLanding(*target), onTheBank), 0.01F);
 }
 
 // The shipped box is set up by its body: refused where its front reaches the ford, accepted wholly on the bank.
@@ -278,8 +270,8 @@ TEST_F(PlacementFordTest, ShippedBoxReachingIntoTheFordIsRefusedAndOnTheBankIsAc
 
 	// Its lid reaches 0.27 m north and south of its pivot.
 	const float bank = kCreekY + kCreekHalfWidthMeters;
-	EXPECT_FALSE(placement->footprintBuildableNow("StorageBox", fromLandingPoint({10.0F, bank + 0.15F}), 0));
-	EXPECT_TRUE(placement->footprintBuildableNow("StorageBox", fromLandingPoint({10.0F, bank + 0.5F}), 0));
+	EXPECT_FALSE(placement->footprintBuildableNow("StorageBox", pointFromLanding({10.0F, bank + 0.15F}), 0));
+	EXPECT_TRUE(placement->footprintBuildableNow("StorageBox", pointFromLanding({10.0F, bank + 0.5F}), 0));
 }
 
 // A storage container's rules start as the categories its definition lists, set up or still in its crate: the
@@ -312,10 +304,10 @@ TEST_F(PlacementFordTest, AShippedStorageContainerStartsWithTheCategoriesItsDefi
 	const Categories	   shelf{assets::ItemCategory::Tool};
 	const Categories	   storageBox{assets::ItemCategory::RawMaterial, assets::ItemCategory::Food};
 	const cedar::Vec2 bank{10.0F, kCreekY + 5.0F};
-	startsWith(placement->spawnEntity("Shelf", world_sim::testing::fromLandingPoint(bank), 0), shelf, "a Shelf set up");
-	startsWith(placement->spawnCrate("Shelf", fromLandingPoint({bank.x, bank.y}), {}), shelf, "a Shelf in its crate");
-	startsWith(placement->spawnEntity("StorageBox", world_sim::testing::fromLandingPoint({bank.x + 4.0F, bank.y}), 0), storageBox, "a Storage Box set up");
-	startsWith(placement->spawnCrate("StorageBox", fromLandingPoint({bank.x + 4.0F, bank.y}), {}), storageBox, "a Storage Box in its crate");
+	startsWith(placement->spawnEntity("Shelf", ecs::test::pointFromLanding(bank), 0), shelf, "a Shelf set up");
+	startsWith(placement->spawnCrate("Shelf", pointFromLanding({bank.x, bank.y}), {}), shelf, "a Shelf in its crate");
+	startsWith(placement->spawnEntity("StorageBox", ecs::test::pointFromLanding({bank.x + 4.0F, bank.y}), 0), storageBox, "a Storage Box set up");
+	startsWith(placement->spawnCrate("StorageBox", pointFromLanding({bank.x + 4.0F, bank.y}), {}), storageBox, "a Storage Box in its crate");
 }
 
 namespace {
@@ -379,7 +371,7 @@ TEST_F(PlacementFordTest, AWallBuiltBesideAStillGhostSlidesItOnTheNextUpdate) {
 	placement->selectBuildItem("TestPartsBox");
 	const glm::vec2 pivot{10.0F, kCreekY + 4.0F};
 	hover(pivot);
-	ASSERT_LT(glm::distance(glm::vec2{landingMetersOf(placement->ghostPosition()).x, landingMetersOf(placement->ghostPosition()).y}, pivot), 0.001F);
+	ASSERT_LT(glm::distance(glm::vec2{metersFromLanding(placement->ghostPosition()).x, metersFromLanding(placement->ghostPosition()).y}, pivot), 0.001F);
 
 	// The box's back edge is 0.3 m north of its pivot; a 0.2 m wall whose south face is 0.15 m beyond it.
 	const double centreline = static_cast<double>(pivot.y) - 0.3 - 0.15 - 0.1;
@@ -390,7 +382,7 @@ TEST_F(PlacementFordTest, AWallBuiltBesideAStillGhostSlidesItOnTheNextUpdate) {
 					)
 					.ok());
 	hover(pivot);
-	EXPECT_NEAR(landingMetersOf(placement->ghostPosition()).y, pivot.y - 0.15F, 0.002F) << "slid flush with the pointer still";
+	EXPECT_NEAR(metersFromLanding(placement->ghostPosition()).y, pivot.y - 0.15F, 0.002F) << "slid flush with the pointer still";
 	placement->setConstructionWorld(nullptr);
 	assets::ConstructionRegistry::Get().clear();
 }
@@ -414,10 +406,10 @@ TEST_F(PlacementFordTest, AZoomUnderAStillPointerSettlesTheFlushSlideAgain) {
 					)
 					.ok());
 	hover(pivot);
-	EXPECT_NEAR(landingMetersOf(placement->ghostPosition()).y, pivot.y, 0.002F) << "past the catch at 40 px per metre";
+	EXPECT_NEAR(metersFromLanding(placement->ghostPosition()).y, pivot.y, 0.002F) << "past the catch at 40 px per metre";
 	seen.camera.setZoom(1.0F);
 	hover(pivot);
-	EXPECT_NEAR(landingMetersOf(placement->ghostPosition()).y, pivot.y - 0.5F, 0.002F) << "inside it at 8 px per metre";
+	EXPECT_NEAR(metersFromLanding(placement->ghostPosition()).y, pivot.y - 0.5F, 0.002F) << "inside it at 8 px per metre";
 	placement->setConstructionWorld(nullptr);
 	assets::ConstructionRegistry::Get().clear();
 }
@@ -430,7 +422,7 @@ TEST_F(PlacementFordTest, AGhostOverAnotherItemIsRefusedWithItsReason) {
 	loadTestPartsBox();
 	placement->cancel();
 	const cedar::Vec2 boxAt{10.0F, kCreekY + 4.0F};
-	placement->spawnEntity("TestPartsBox", world_sim::testing::fromLandingPoint(boxAt), assets::turnQuantaFromDegrees(45.0));
+	placement->spawnEntity("TestPartsBox", ecs::test::pointFromLanding(boxAt), assets::turnQuantaFromDegrees(45.0));
 	seen.world.update(0.016F);
 	seen.world.update(0.016F);
 	placement->selectBuildItem("TestPartsBox");
@@ -441,7 +433,7 @@ TEST_F(PlacementFordTest, AGhostOverAnotherItemIsRefusedWithItsReason) {
 	EXPECT_FALSE(release());
 
 	const cedar::Vec2 squareAt{boxAt.x - 4.0F, boxAt.y};
-	placement->spawnEntity("TestPartsBox", world_sim::testing::fromLandingPoint(squareAt), 0);
+	placement->spawnEntity("TestPartsBox", ecs::test::pointFromLanding(squareAt), 0);
 	seen.world.update(0.016F);
 	seen.world.update(0.016F);
 	hover({squareAt.x + 1.2F, squareAt.y});
@@ -449,9 +441,9 @@ TEST_F(PlacementFordTest, AGhostOverAnotherItemIsRefusedWithItsReason) {
 
 	const glm::vec2		crateTarget{boxAt.x, boxAt.y + 3.0F};
 	const ecs::EntityID crate = seen.world.createEntity();
-	ecs::setPosition(seen.world, crate, world_sim::testing::fromLandingPoint(glm::vec2{boxAt.x - 6.0F, boxAt.y}));
+	ecs::setPosition(seen.world, crate, ecs::test::pointFromLanding(glm::vec2{boxAt.x - 6.0F, boxAt.y}));
 	seen.world.addComponent<ecs::Appearance>(crate, ecs::Appearance{"TestPartsBox"});
-	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{.targetPosition = fromLandingPoint(crateTarget)});
+	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{.targetPosition = pointFromLanding(crateTarget)});
 	seen.world.update(0.016F);
 	hover({crateTarget.x + 0.3F, crateTarget.y});
 	EXPECT_FALSE(placement->ghostValid());
@@ -462,7 +454,7 @@ TEST_F(PlacementFordTest, AGhostOverAnotherItemIsRefusedWithItsReason) {
 	ASSERT_TRUE(placement->ghostValid());
 	EXPECT_EQ(placement->ghostRefusal(), std::nullopt);
 	// A target moves nothing in the mesh, so only the index's revision can tell the still ghost.
-	seen.world.getComponent<ecs::Packaged>(crate)->targetPosition = fromLandingPoint(clear);
+	seen.world.getComponent<ecs::Packaged>(crate)->targetPosition = pointFromLanding(clear);
 	hover(clear);
 	EXPECT_TRUE(placement->ghostValid()) << "the index has not seen it before the update";
 	seen.world.update(0.016F);
@@ -537,10 +529,10 @@ TEST_F(PlacementFordTest, AGhostOnAPartBeingRemovedIsRefused) {
 	EXPECT_TRUE(placement->ghostValid()) << "on the floor that stays";
 
 	// An item standing on the kept floor, moved onto the part, is refused the same way.
-	const ecs::EntityID standing = placement->spawnEntity("TestPartsBox", world_sim::testing::fromLandingPoint({corner.x + 2.0F, corner.y + 2.0F}), 0);
+	const ecs::EntityID standing = placement->spawnEntity("TestPartsBox", ecs::test::pointFromLanding({corner.x + 2.0F, corner.y + 2.0F}), 0);
 	EXPECT_EQ(
 		placement->refusalAt(
-			"TestPartsBox", fromLandingPoint({corner.x + 6.0F, corner.y + 6.0F}), 0, standing, world_sim::PlacementSystem::PlacementRules::Player
+			"TestPartsBox", pointFromLanding({corner.x + 6.0F, corner.y + 6.0F}), 0, standing, world_sim::PlacementSystem::PlacementRules::Player
 		),
 		construction::PlacementRefusal::BeingRemoved
 	);
@@ -569,8 +561,8 @@ TEST_F(PlacementFordTest, AFlushSlideOntoRefusedGroundIsNotTaken) {
 	const glm::vec2 pointer{10.0F, bank + 0.15F + 0.3F};
 	hover(pointer);
 	EXPECT_TRUE(placement->ghostValid());
-	EXPECT_NEAR(landingMetersOf(placement->ghostPosition()).y, pointer.y, 0.001F) << "not slid into the creek";
-	EXPECT_EQ(placement->refusalAt("TestPartsBox", fromLandingPoint({pointer.x, bank - 0.1F + 0.3F}), 0, ecs::kInvalidEntity, world_sim::PlacementSystem::PlacementRules::Player), construction::PlacementRefusal::NotBuildableGround)
+	EXPECT_NEAR(metersFromLanding(placement->ghostPosition()).y, pointer.y, 0.001F) << "not slid into the creek";
+	EXPECT_EQ(placement->refusalAt("TestPartsBox", pointFromLanding({pointer.x, bank - 0.1F + 0.3F}), 0, ecs::kInvalidEntity, world_sim::PlacementSystem::PlacementRules::Player), construction::PlacementRefusal::NotBuildableGround)
 		<< "where the slide would have put it";
 	placement->setConstructionWorld(nullptr);
 	assets::ConstructionRegistry::Get().clear();
@@ -591,7 +583,7 @@ TEST_F(PlacementFordTest, PressAndDragTurnsTheFrontToThePointer) {
 	const glm::vec2 rightAndALittleDown = seen.screenOf(pivot + glm::vec2{2.0F, 0.2F});
 	placement->handleMouseMove(rightAndALittleDown.x, rightAndALittleDown.y, kViewportWidth, kViewportHeight, false);
 	EXPECT_EQ(placement->ghostTurnQuanta(), assets::turnQuantaFromDegrees(270.0)) << "front to the right, snapped";
-	EXPECT_LT(glm::distance(glm::vec2{landingMetersOf(placement->ghostPosition()).x, landingMetersOf(placement->ghostPosition()).y}, pivot), 0.01F) << "stays at the press";
+	EXPECT_LT(glm::distance(glm::vec2{metersFromLanding(placement->ghostPosition()).x, metersFromLanding(placement->ghostPosition()).y}, pivot), 0.01F) << "stays at the press";
 	placement->handleMouseMove(rightAndALittleDown.x, rightAndALittleDown.y, kViewportWidth, kViewportHeight, true);
 	EXPECT_NE(placement->ghostTurnQuanta(), assets::turnQuantaFromDegrees(270.0)) << "Alt: the raw direction";
 
@@ -637,7 +629,7 @@ TEST_F(PlacementFordTest, MovingATurnedItemStartsAtItsTurnAndCarriesTheNewOne) {
 	loadTestPartsBox();
 	placement->cancel();
 	const ecs::EntityID item = seen.world.createEntity();
-	ecs::setPosition(seen.world, item, world_sim::testing::fromLandingPoint(glm::vec2{10.0F, kCreekY + 6.0F}));
+	ecs::setPosition(seen.world, item, ecs::test::pointFromLanding(glm::vec2{10.0F, kCreekY + 6.0F}));
 	seen.world.addComponent<ecs::Rotation>(item, ecs::Rotation{assets::turnRadiansFromQuanta(assets::turnQuantaFromDegrees(45.0))});
 	seen.world.addComponent<ecs::Packaged>(item, ecs::Packaged{std::nullopt, false});
 	placement->beginRelocation(item, "TestPartsBox");
@@ -681,24 +673,24 @@ TEST_F(PlacementFordTest, AFlatFootprintIsTestedForGroundLikeABody) {
 	assets::AssetRegistry::Get().registerTestDefinition(flatSquare(kPatch, 0.75F));
 	const float bank = kCreekY + kCreekHalfWidthMeters;
 	EXPECT_EQ(
-		placement->refusalAt(kPatch, fromLandingPoint({10.0F, bank + 0.3F}), 0, ecs::kInvalidEntity, world_sim::PlacementSystem::PlacementRules::Player),
+		placement->refusalAt(kPatch, pointFromLanding({10.0F, bank + 0.3F}), 0, ecs::kInvalidEntity, world_sim::PlacementSystem::PlacementRules::Player),
 		construction::PlacementRefusal::NotBuildableGround
 	) << "half in the creek";
-	EXPECT_EQ(placement->refusalAt(kPatch, fromLandingPoint({10.0F, bank + 1.5F}), 0, ecs::kInvalidEntity, world_sim::PlacementSystem::PlacementRules::Player), std::nullopt);
+	EXPECT_EQ(placement->refusalAt(kPatch, pointFromLanding({10.0F, bank + 1.5F}), 0, ecs::kInvalidEntity, world_sim::PlacementSystem::PlacementRules::Player), std::nullopt);
 
 	assets::AssetDefinition trunk;
 	trunk.defName = kTrunk;
 	trunk.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.2F, 0.2F}});
 	assets::AssetRegistry::Get().registerTestDefinition(trunk);
 	const cedar::Vec2 trunkAt{14.0F, kCreekY + 4.0F};
-	placement->spawnEntity(kTrunk, world_sim::testing::fromLandingPoint(trunkAt), 0);
+	placement->spawnEntity(kTrunk, ecs::test::pointFromLanding(trunkAt), 0);
 	for (int i = 0; i < 4; ++i) {
 		seen.world.update(0.016F);
 		navigation->finishPendingBuilds();
 	}
-	ASSERT_FALSE(navigation->isValidPosition(fromLandingPoint({trunkAt.x, trunkAt.y}))) << "the trunk is in the mesh";
+	ASSERT_FALSE(navigation->isValidPosition(pointFromLanding({trunkAt.x, trunkAt.y}))) << "the trunk is in the mesh";
 	EXPECT_EQ(
-		placement->refusalAt(kPatch, fromLandingPoint({trunkAt.x + 0.5F, trunkAt.y}), 0, ecs::kInvalidEntity, world_sim::PlacementSystem::PlacementRules::Player),
+		placement->refusalAt(kPatch, pointFromLanding({trunkAt.x + 0.5F, trunkAt.y}), 0, ecs::kInvalidEntity, world_sim::PlacementSystem::PlacementRules::Player),
 		construction::PlacementRefusal::NotBuildableGround
 	) << "over the trunk";
 }
@@ -708,15 +700,15 @@ TEST_F(PlacementFordTest, FlatFootprintsDoNotOverlapButMayTouch) {
 	assets::AssetRegistry::Get().registerTestDefinition(flatSquare(kPatch, 0.75F));
 	placement->cancel();
 	const cedar::Vec2 at{10.0F, kCreekY + 5.0F};
-	placement->spawnEntity(kPatch, world_sim::testing::fromLandingPoint(at), 0);
+	placement->spawnEntity(kPatch, ecs::test::pointFromLanding(at), 0);
 	seen.world.update(0.016F);
 	seen.world.update(0.016F);
 	constexpr auto kPlayer = world_sim::PlacementSystem::PlacementRules::Player;
-	EXPECT_EQ(placement->refusalAt(kPatch, fromLandingPoint(at), 0, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::OverlapsItem) << "stacked";
-	EXPECT_EQ(placement->refusalAt(kPatch, fromLandingPoint({at.x + 0.75F, at.y}), 0, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::OverlapsItem)
+	EXPECT_EQ(placement->refusalAt(kPatch, pointFromLanding(at), 0, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::OverlapsItem) << "stacked";
+	EXPECT_EQ(placement->refusalAt(kPatch, pointFromLanding({at.x + 0.75F, at.y}), 0, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::OverlapsItem)
 		<< "half over it";
-	EXPECT_EQ(placement->refusalAt(kPatch, fromLandingPoint({at.x + 1.5F, at.y}), 0, ecs::kInvalidEntity, kPlayer), std::nullopt) << "touching";
-	EXPECT_EQ(placement->refusalAt(kPatch, fromLandingPoint({at.x + 1.0F, at.y + 1.0F}), 0, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::OverlapsItem)
+	EXPECT_EQ(placement->refusalAt(kPatch, pointFromLanding({at.x + 1.5F, at.y}), 0, ecs::kInvalidEntity, kPlayer), std::nullopt) << "touching";
+	EXPECT_EQ(placement->refusalAt(kPatch, pointFromLanding({at.x + 1.0F, at.y + 1.0F}), 0, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::OverlapsItem)
 		<< "over its corner, diagonally";
 }
 
@@ -726,14 +718,14 @@ TEST_F(PlacementFordTest, AFlatFootprintIsHeldToTheBodyRules) {
 	assets::AssetRegistry::Get().registerTestDefinition(flatSquare(kPatch, 0.75F));
 	placement->cancel();
 	constexpr auto kPlayer = world_sim::PlacementSystem::PlacementRules::Player;
-	const auto	   refusal = [&](const char* def, cedar::Vec2 at) { return placement->refusalAt(def, fromLandingPoint(at), 0, ecs::kInvalidEntity, kPlayer); };
+	const auto	   refusal = [&](const char* def, cedar::Vec2 at) { return placement->refusalAt(def, pointFromLanding(at), 0, ecs::kInvalidEntity, kPlayer); };
 
 	const cedar::Vec2 boxAt{10.0F, kCreekY + 4.0F};
-	placement->spawnEntity(kBox, world_sim::testing::fromLandingPoint(boxAt), 0);
+	placement->spawnEntity(kBox, ecs::test::pointFromLanding(boxAt), 0);
 	const ecs::EntityID crate = seen.world.createEntity();
-	ecs::setPosition(seen.world, crate, world_sim::testing::fromLandingPoint(glm::vec2{boxAt.x + 6.0F, boxAt.y + 4.0F}));
+	ecs::setPosition(seen.world, crate, ecs::test::pointFromLanding(glm::vec2{boxAt.x + 6.0F, boxAt.y + 4.0F}));
 	seen.world.addComponent<ecs::Appearance>(crate, ecs::Appearance{kBox});
-	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{.targetPosition = fromLandingPoint(glm::vec2{boxAt.x + 4.0F, boxAt.y})});
+	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{.targetPosition = pointFromLanding(glm::vec2{boxAt.x + 4.0F, boxAt.y})});
 	for (int i = 0; i < 4; ++i) {
 		seen.world.update(0.016F);
 		navigation->finishPendingBuilds();
@@ -743,7 +735,7 @@ TEST_F(PlacementFordTest, AFlatFootprintIsHeldToTheBodyRules) {
 	EXPECT_EQ(refusal(kPatch, {boxAt.x + kBoxHalfExtent + 0.75F, boxAt.y}), std::nullopt) << "flush beside the installed box";
 
 	const cedar::Vec2 patchAt{boxAt.x, boxAt.y + 5.0F};
-	placement->spawnEntity(kPatch, world_sim::testing::fromLandingPoint(patchAt), 0);
+	placement->spawnEntity(kPatch, ecs::test::pointFromLanding(patchAt), 0);
 	seen.world.update(0.016F);
 	seen.world.update(0.016F);
 	EXPECT_EQ(refusal(kBox, patchAt), construction::PlacementRefusal::OverlapsItem) << "a box on the patch";
@@ -786,9 +778,9 @@ TEST_F(PlacementFordTest, AStorageDefWithNoPartsIsALoadErrorAndIsNotPlaceable) {
 	placement->selectBuildItem("OldBox");
 	EXPECT_NE(placement->state(), world_sim::PlacementState::Placing);
 	EXPECT_TRUE(
-		placement->refusalAt("OldBox", fromLandingPoint({10.0F, kCreekY + 3.0F}), 0, ecs::kInvalidEntity, world_sim::PlacementSystem::PlacementRules::Player).has_value()
+		placement->refusalAt("OldBox", pointFromLanding({10.0F, kCreekY + 3.0F}), 0, ecs::kInvalidEntity, world_sim::PlacementSystem::PlacementRules::Player).has_value()
 	);
-	const std::string spawn = world_sim::spawnGroundRefusal(*placement, navigation, "OldBox", world_sim::testing::fromLandingPoint({10.0F, kCreekY + 3.0F}), 0);
+	const std::string spawn = world_sim::spawnGroundRefusal(*placement, navigation, "OldBox", ecs::test::pointFromLanding({10.0F, kCreekY + 3.0F}), 0);
 	EXPECT_NE(spawn.find("no <parts>"), std::string::npos) << spawn;
 }
 
@@ -838,7 +830,7 @@ namespace {
 
 TEST_F(PlacementUnbuiltSiteTest, TargetInsideTheSiteIsRefusedAndOutsideItIsPlaced) {
 	const glm::vec2 inside{4.0F, 8.0F};
-	ASSERT_TRUE(navigation->isAreaBuildableNow(fromLandingPoints({inside}))) << "bare ground: only the site rules it out";
+	ASSERT_TRUE(navigation->isAreaBuildableNow(pointsFromLanding({inside}))) << "bare ground: only the site rules it out";
 	hover(inside);
 	EXPECT_FALSE(placement->ghostValid());
 	EXPECT_FALSE(release());
@@ -853,10 +845,10 @@ TEST_F(PlacementUnbuiltSiteTest, TargetInsideTheSiteIsRefusedAndOutsideItIsPlace
 TEST_F(PlacementUnbuiltSiteTest, TargetInTheNotchOfTheLIsPlaced) {
 	const glm::vec2 inNotch{8.0F, 12.0F};
 	const auto&		site = constructionSites.front();
-	const glm::vec2 low = world_sim::testing::landingMetersOf(site.frame.point(site.lowest));
-	const glm::vec2 high = world_sim::testing::landingMetersOf(site.frame.point(site.highest));
+	const glm::vec2 low = ecs::test::metersFromLanding(site.frame.point(site.lowest));
+	const glm::vec2 high = ecs::test::metersFromLanding(site.frame.point(site.highest));
 	ASSERT_TRUE(inNotch.x > low.x && inNotch.x < high.x && inNotch.y > low.y && inNotch.y < high.y);
-	ASSERT_FALSE(site.contains(world_sim::testing::fromLandingPoint(inNotch)));
+	ASSERT_FALSE(site.contains(ecs::test::pointFromLanding(inNotch)));
 	hover(inNotch);
 	EXPECT_TRUE(placement->ghostValid());
 }
@@ -864,10 +856,10 @@ TEST_F(PlacementUnbuiltSiteTest, TargetInTheNotchOfTheLIsPlaced) {
 // A crate set down inside the site lands off it, and the footprint gate refuses inside it.
 TEST_F(PlacementUnbuiltSiteTest, ACrateSetDownKeepsOffTheSite) {
 	const glm::vec2 inside{4.0F, 8.0F};
-	const glm::vec2 spot = landingMetersOf(placement->crateSetDownSpot(fromLandingPoint(inside), {}));
-	EXPECT_FALSE(constructionSites.front().contains(world_sim::testing::fromLandingPoint(worldview::packagedFootprintCenter(spot))));
-	EXPECT_TRUE(navigation->isValidPosition(fromLandingPoint(worldview::packagedFootprintCenter(spot))));
-	EXPECT_FALSE(placement->footprintBuildableNow(kBox, fromLandingPoint({inside.x, inside.y}), 0));
+	const glm::vec2 spot = metersFromLanding(placement->crateSetDownSpot(pointFromLanding(inside), {}));
+	EXPECT_FALSE(constructionSites.front().contains(ecs::test::pointFromLanding(worldview::packagedFootprintCenter(spot))));
+	EXPECT_TRUE(navigation->isValidPosition(pointFromLanding(worldview::packagedFootprintCenter(spot))));
+	EXPECT_FALSE(placement->footprintBuildableNow(kBox, pointFromLanding({inside.x, inside.y}), 0));
 }
 
 namespace {
@@ -895,22 +887,22 @@ TEST_F(PlacementFordTest, NoRoomToUseItAndBlocksAnotherItem) {
 	loadTestPartsStation();
 	placement->cancel();
 	const cedar::Vec2 stationAt{10.0F, kCreekY + 5.0F};
-	placement->spawnEntity("TestPartsStation", world_sim::testing::fromLandingPoint(stationAt), 0);
+	placement->spawnEntity("TestPartsStation", ecs::test::pointFromLanding(stationAt), 0);
 	seen.world.update(0.016F);
 	seen.world.update(0.016F);
 
 	const cedar::Vec2 inStrip{stationAt.x, stationAt.y + 0.75F};
-	EXPECT_EQ(placement->refusalAt("TestPartsBox", fromLandingPoint(inStrip), 0, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::BlocksAnotherItem);
-	EXPECT_EQ(placement->refusalAt("TestPartsBox", fromLandingPoint({stationAt.x + 2.0F, stationAt.y}), 0, ecs::kInvalidEntity, kPlayer), std::nullopt);
+	EXPECT_EQ(placement->refusalAt("TestPartsBox", pointFromLanding(inStrip), 0, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::BlocksAnotherItem);
+	EXPECT_EQ(placement->refusalAt("TestPartsBox", pointFromLanding({stationAt.x + 2.0F, stationAt.y}), 0, ecs::kInvalidEntity, kPlayer), std::nullopt);
 
 	const cedar::Vec2 boxAt{stationAt.x + 5.0F, stationAt.y};
-	placement->spawnEntity("TestPartsBox", world_sim::testing::fromLandingPoint(boxAt), 0);
+	placement->spawnEntity("TestPartsBox", ecs::test::pointFromLanding(boxAt), 0);
 	seen.world.update(0.016F);
 	seen.world.update(0.016F);
 	EXPECT_EQ(
-		placement->refusalAt("TestPartsStation", fromLandingPoint({boxAt.x, boxAt.y - 0.75F}), 0, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::NoRoomToUse
+		placement->refusalAt("TestPartsStation", pointFromLanding({boxAt.x, boxAt.y - 0.75F}), 0, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::NoRoomToUse
 	) << "its strip is under the box";
-	EXPECT_EQ(placement->refusalAt("TestPartsStation", fromLandingPoint({boxAt.x, boxAt.y + 1.5F}), 0, ecs::kInvalidEntity, kPlayer), std::nullopt)
+	EXPECT_EQ(placement->refusalAt("TestPartsStation", pointFromLanding({boxAt.x, boxAt.y + 1.5F}), 0, ecs::kInvalidEntity, kPlayer), std::nullopt)
 		<< "its strip faces away from the box";
 }
 
@@ -953,7 +945,7 @@ TEST_F(PlacementFordTest, ACraftedRunOfCratesSitsApartOffTheStationAndWaitsToBeP
 	loadTestPartsStation();
 	placement->cancel();
 	const cedar::Vec2 stationAt{10.0F, kCreekY + 5.0F};
-	const ecs::EntityID	   station = placement->spawnEntity("TestPartsStation", world_sim::testing::fromLandingPoint(stationAt), 0);
+	const ecs::EntityID	   station = placement->spawnEntity("TestPartsStation", ecs::test::pointFromLanding(stationAt), 0);
 	seen.world.update(0.016F);
 	seen.world.update(0.016F);
 	const ecs::PlacedItemIndex& items = seen.world.getSystem<ecs::PlacedItemSystem>().items();
@@ -963,10 +955,10 @@ TEST_F(PlacementFordTest, ACraftedRunOfCratesSitsApartOffTheStationAndWaitsToBeP
 	std::vector<ecs::GroundOccupant> occupants;
 	std::vector<ecs::EntityID>		 crates;
 	for (int i = 0; i < 3; ++i) {
-		const ecs::EntityID crate = placement->spawnCrate(kBox, fromLandingPoint(crafterAt), occupants);
+		const ecs::EntityID crate = placement->spawnCrate(kBox, pointFromLanding(crafterAt), occupants);
 		crates.push_back(crate);
 		occupants.push_back(
-			{fromLandingPoint(worldview::packagedFootprintCenter(landingMetersOf(seen.world.getComponent<ecs::Location>(crate)->point))),
+			{pointFromLanding(worldview::packagedFootprintCenter(metersFromLanding(seen.world.getComponent<ecs::Location>(crate)->point))),
 			 worldview::kPackagedFootprintRadius,
 			 0,
 			 false}
@@ -977,7 +969,7 @@ TEST_F(PlacementFordTest, ACraftedRunOfCratesSitsApartOffTheStationAndWaitsToBeP
 		const ecs::Packaged* packaged = seen.world.getComponent<ecs::Packaged>(crates[i]);
 		ASSERT_NE(packaged, nullptr);
 		EXPECT_FALSE(packaged->targetPosition.has_value()) << "crate " << i << " has an install target";
-		const glm::vec2				 center = landingMetersOf(occupants[i].position);
+		const glm::vec2				 center = metersFromLanding(occupants[i].position);
 		const std::vector<glm::vec2> box = crateBox(center);
 		for (const std::vector<assets::AreaPolygon>& area : stationOutlines.useAreas) {
 			for (const assets::AreaPolygon& polygon : area) {
@@ -987,7 +979,7 @@ TEST_F(PlacementFordTest, ACraftedRunOfCratesSitsApartOffTheStationAndWaitsToBeP
 		EXPECT_FALSE(meetsAny(box, stationOutlines.reserved)) << "crate " << i << " on the station or its clearance";
 		for (std::size_t j = 0; j < i; ++j) {
 			EXPECT_GE(
-				glm::distance(center, landingMetersOf(occupants[j].position)), 2.0F * worldview::kPackagedFootprintRadius + ecs::kGroundClearanceGap - 0.001F
+				glm::distance(center, metersFromLanding(occupants[j].position)), 2.0F * worldview::kPackagedFootprintRadius + ecs::kGroundClearanceGap - 0.001F
 			) << "crates "
 			  << j << " and " << i << " overlap";
 		}
@@ -1003,14 +995,14 @@ TEST_F(PlacementFordTest, ACrateSetDownOnAFlatPatchLandsOffIt) {
 	assets::AssetRegistry::Get().registerTestDefinition(flatSquare(kPatch, 0.75F));
 	placement->cancel();
 	const cedar::Vec2 patchAt{10.0F, kCreekY + 5.0F};
-	const ecs::EntityID	   patch = placement->spawnEntity(kPatch, world_sim::testing::fromLandingPoint(patchAt), 0);
+	const ecs::EntityID	   patch = placement->spawnEntity(kPatch, ecs::test::pointFromLanding(patchAt), 0);
 	seen.world.update(0.016F);
 	seen.world.update(0.016F);
 	const ecs::PlacedItemIndex::Entry* entry = seen.world.getSystem<ecs::PlacedItemSystem>().items().find(patch);
 	ASSERT_NE(entry, nullptr);
 	ASSERT_FALSE(entry->world.flat.empty());
 
-	const glm::vec2 spot = worldview::packagedFootprintCenter(landingMetersOf(placement->crateSetDownSpot(fromLandingPoint({patchAt.x, patchAt.y}), {})));
+	const glm::vec2 spot = worldview::packagedFootprintCenter(metersFromLanding(placement->crateSetDownSpot(pointFromLanding({patchAt.x, patchAt.y}), {})));
 	EXPECT_FALSE(meetsAny(crateBox(spot), entry->world.flat)) << "crate at (" << spot.x << ", " << spot.y << ") on the patch";
 }
 
@@ -1020,20 +1012,20 @@ TEST_F(PlacementFordTest, ACrateBesideAStationOnTheBankIsOffTheCreek) {
 	loadTestPartsStation();
 	placement->cancel();
 	const cedar::Vec2 stationAt{10.0F, kCreekY - kCreekHalfWidthMeters - 1.5F};
-	placement->spawnEntity("TestPartsStation", world_sim::testing::fromLandingPoint(stationAt), 0);
+	placement->spawnEntity("TestPartsStation", ecs::test::pointFromLanding(stationAt), 0);
 	seen.world.update(0.016F);
 	seen.world.update(0.016F);
 	const glm::vec2 crafterAt{stationAt.x, stationAt.y + 0.75F};
-	ASSERT_TRUE(navigation->isValidPosition(fromLandingPoint({crafterAt.x, kCreekY}))) << "the creek is a ford, walkable ground";
-	ASSERT_FALSE(navigation->isAreaBuildableNow(fromLandingPoints({glm::vec2{crafterAt.x, kCreekY}})));
+	ASSERT_TRUE(navigation->isValidPosition(pointFromLanding({crafterAt.x, kCreekY}))) << "the creek is a ford, walkable ground";
+	ASSERT_FALSE(navigation->isAreaBuildableNow(pointsFromLanding({glm::vec2{crafterAt.x, kCreekY}})));
 
-	const glm::vec2 crafted = worldview::packagedFootprintCenter(landingMetersOf(placement->crateSetDownSpot(fromLandingPoint(crafterAt), {})));
-	EXPECT_TRUE(navigation->isAreaBuildableNow(fromLandingPoints(construction::takenIn(crateBox(crafted)))))
+	const glm::vec2 crafted = worldview::packagedFootprintCenter(metersFromLanding(placement->crateSetDownSpot(pointFromLanding(crafterAt), {})));
+	EXPECT_TRUE(navigation->isAreaBuildableNow(pointsFromLanding(construction::takenIn(crateBox(crafted)))))
 		<< "crate at (" << crafted.x << ", " << crafted.y << ") reaches into the creek";
 
 	const glm::vec2 wading{12.0F, kCreekY};
-	const glm::vec2 setDown = worldview::packagedFootprintCenter(landingMetersOf(placement->crateSetDownSpot(fromLandingPoint(wading), {})));
-	EXPECT_TRUE(navigation->isAreaBuildableNow(fromLandingPoints(construction::takenIn(crateBox(setDown)))))
+	const glm::vec2 setDown = worldview::packagedFootprintCenter(metersFromLanding(placement->crateSetDownSpot(pointFromLanding(wading), {})));
+	EXPECT_TRUE(navigation->isAreaBuildableNow(pointsFromLanding(construction::takenIn(crateBox(setDown)))))
 		<< "crate at (" << setDown.x << ", " << setDown.y << ") reaches into the creek";
 	EXPECT_LT(glm::distance(setDown, wading), 3.0F) << "on the nearest bank";
 }
@@ -1047,7 +1039,7 @@ TEST_F(PlacementFordTest, ACrateSetDownBehindAStationIsClearOfTheWall) {
 	placement->setConstructionWorld(&walls);
 	placement->cancel();
 	const cedar::Vec2 stationAt{10.0F, kCreekY + 6.0F};
-	placement->spawnEntity("TestPartsStation", world_sim::testing::fromLandingPoint(stationAt), 0);
+	placement->spawnEntity("TestPartsStation", ecs::test::pointFromLanding(stationAt), 0);
 	const float wallY = stationAt.y - 0.3F - 0.5F;
 	ASSERT_TRUE(walls
 					.commitSegment(
@@ -1063,7 +1055,7 @@ TEST_F(PlacementFordTest, ACrateSetDownBehindAStationIsClearOfTheWall) {
 	seen.world.update(0.016F);
 
 	const glm::vec2 behind{stationAt.x, stationAt.y - 0.55F};
-	const glm::vec2 spot = worldview::packagedFootprintCenter(landingMetersOf(placement->crateSetDownSpot(fromLandingPoint(behind), {})));
+	const glm::vec2 spot = worldview::packagedFootprintCenter(metersFromLanding(placement->crateSetDownSpot(pointFromLanding(behind), {})));
 	EXPECT_FALSE(meetsAny(crateBox(spot), construction::wallOutlines(walls, construction::test::landingFrame())))
 		<< "crate at (" << spot.x << ", " << spot.y << ") meets the wall";
 	placement->setConstructionWorld(nullptr);
@@ -1110,15 +1102,15 @@ TEST_F(CrateInARoomTest, ACrateInAClosedRoomStaysInsideThoughNearerGroundIsOutsi
 	const glm::vec2 at{center.x, center.y + worldview::kCrateHeight * 0.5F};
 	ASSERT_EQ(worldview::packagedFootprintCenter(at), center);
 	const glm::vec2 outside{center.x + 2.608F, center.y + 0.699F};
-	ASSERT_TRUE(navigation->isAreaBuildableNow(fromLandingPoints(construction::takenIn(crateBox(outside))))) << "buildable ground beyond the east wall";
+	ASSERT_TRUE(navigation->isAreaBuildableNow(pointsFromLanding(construction::takenIn(crateBox(outside))))) << "buildable ground beyond the east wall";
 
 	// One crate at the centre takes the search's first spot, which would otherwise fit inside; two more take the first ring's.
 	const std::vector<ecs::GroundOccupant> crates{
-		{fromLandingPoint(center), worldview::kPackagedFootprintRadius, 0, false},
-		{fromLandingPoint({center.x - 1.169F, center.y + 0.675F}), worldview::kPackagedFootprintRadius, 0, false},
-		{fromLandingPoint({center.x - 1.169F, center.y - 0.675F}), worldview::kPackagedFootprintRadius, 0, false},
+		{pointFromLanding(center), worldview::kPackagedFootprintRadius, 0, false},
+		{pointFromLanding({center.x - 1.169F, center.y + 0.675F}), worldview::kPackagedFootprintRadius, 0, false},
+		{pointFromLanding({center.x - 1.169F, center.y - 0.675F}), worldview::kPackagedFootprintRadius, 0, false},
 	};
-	const glm::vec2 spot = worldview::packagedFootprintCenter(landingMetersOf(placement->crateSetDownSpot(fromLandingPoint(at), crates)));
+	const glm::vec2 spot = worldview::packagedFootprintCenter(metersFromLanding(placement->crateSetDownSpot(pointFromLanding(at), crates)));
 	const bool		inside = spot.x > center.x - 3.5F && spot.x < center.x + 0.5F && std::abs(spot.y - center.y) < 1.1F;
 	EXPECT_TRUE(inside) << "crate at (" << spot.x << ", " << spot.y << ") outside the room";
 	EXPECT_FALSE(meetsAny(crateBox(spot), construction::wallOutlines(walls, construction::test::landingFrame())));
@@ -1130,13 +1122,13 @@ TEST_F(CrateInARoomTest, WithNoBuildableGroundInReachACrateGoesOnClearGround) {
 	ASSERT_NO_FATAL_FAILURE(buildRoom({{8.0F, kCreekY - 0.5F}, {12.0F, kCreekY - 0.5F}, {12.0F, kCreekY + 0.5F}, {8.0F, kCreekY + 0.5F}}));
 	const glm::vec2 center{10.0F, kCreekY};
 	const glm::vec2 at{center.x, center.y + worldview::kCrateHeight * 0.5F};
-	ASSERT_TRUE(navigation->isValidPosition(fromLandingPoint(center))) << "the ford inside the room";
-	ASSERT_FALSE(navigation->isAreaBuildableNow(fromLandingPoints(construction::takenIn(crateBox(center)))));
+	ASSERT_TRUE(navigation->isValidPosition(pointFromLanding(center))) << "the ford inside the room";
+	ASSERT_FALSE(navigation->isAreaBuildableNow(pointsFromLanding(construction::takenIn(crateBox(center)))));
 	const glm::vec2 bank{10.0F, kCreekY + 1.5F};
-	ASSERT_TRUE(navigation->isAreaBuildableNow(fromLandingPoints(construction::takenIn(crateBox(bank))))) << "buildable bank beyond the wall";
+	ASSERT_TRUE(navigation->isAreaBuildableNow(pointsFromLanding(construction::takenIn(crateBox(bank))))) << "buildable bank beyond the wall";
 
-	const glm::vec2 spot = worldview::packagedFootprintCenter(landingMetersOf(placement->crateSetDownSpot(fromLandingPoint(at), {})));
-	EXPECT_TRUE(navigation->isValidPosition(fromLandingPoint(spot))) << "crate at (" << spot.x << ", " << spot.y << ") off clear ground";
+	const glm::vec2 spot = worldview::packagedFootprintCenter(metersFromLanding(placement->crateSetDownSpot(pointFromLanding(at), {})));
+	EXPECT_TRUE(navigation->isValidPosition(pointFromLanding(spot))) << "crate at (" << spot.x << ", " << spot.y << ") off clear ground";
 	EXPECT_LT(std::abs(spot.y - kCreekY), kCreekHalfWidthMeters) << "crate at (" << spot.x << ", " << spot.y << ") beyond the wall";
 	EXPECT_FALSE(meetsAny(crateBox(spot), construction::wallOutlines(walls, construction::test::landingFrame())));
 }
@@ -1149,11 +1141,11 @@ TEST_F(CrateInARoomTest, ReachableClearGroundIsTakenOverNearerClearGroundBeyondA
 	const glm::vec2 center{10.0F, kCreekY};
 	const glm::vec2 at{center.x, center.y + worldview::kCrateHeight * 0.5F};
 	const glm::vec2 beyond{center.x + 1.169F, center.y + 0.675F};
-	ASSERT_TRUE(navigation->isValidPosition(fromLandingPoint(beyond))) << "clear ground beyond the east wall";
+	ASSERT_TRUE(navigation->isValidPosition(pointFromLanding(beyond))) << "clear ground beyond the east wall";
 	ASSERT_FALSE(meetsAny(crateBox(beyond), construction::wallOutlines(walls, construction::test::landingFrame())));
 
-	const glm::vec2 spot = worldview::packagedFootprintCenter(landingMetersOf(placement->crateSetDownSpot(fromLandingPoint(at), {})));
-	EXPECT_TRUE(navigation->isValidPosition(fromLandingPoint(spot))) << "crate at (" << spot.x << ", " << spot.y << ") off clear ground";
+	const glm::vec2 spot = worldview::packagedFootprintCenter(metersFromLanding(placement->crateSetDownSpot(pointFromLanding(at), {})));
+	EXPECT_TRUE(navigation->isValidPosition(pointFromLanding(spot))) << "crate at (" << spot.x << ", " << spot.y << ") off clear ground";
 	EXPECT_LT(spot.x, 10.4F) << "crate at (" << spot.x << ", " << spot.y << ") beyond the wall";
 	EXPECT_FALSE(meetsAny(crateBox(spot), construction::wallOutlines(walls, construction::test::landingFrame())));
 }
@@ -1180,8 +1172,8 @@ TEST_F(CrateInARoomTest, APlannedWallDoesNotKeepACrateFromTheGroundBeyondIt) {
 	seen.world.update(0.016F);
 
 	const glm::vec2						   at{center.x, center.y + worldview::kCrateHeight * 0.5F};
-	const std::vector<ecs::GroundOccupant> first{{fromLandingPoint(center), worldview::kPackagedFootprintRadius, 0, false}};
-	const glm::vec2						   spot = worldview::packagedFootprintCenter(landingMetersOf(placement->crateSetDownSpot(fromLandingPoint(at), first)));
+	const std::vector<ecs::GroundOccupant> first{{pointFromLanding(center), worldview::kPackagedFootprintRadius, 0, false}};
+	const glm::vec2						   spot = worldview::packagedFootprintCenter(metersFromLanding(placement->crateSetDownSpot(pointFromLanding(at), first)));
 	EXPECT_GT(spot.x, wallX) << "crate at (" << spot.x << ", " << spot.y << ") on this side of the planned wall";
 	EXPECT_FALSE(meetsAny(crateBox(spot), construction::wallOutlines(walls, construction::test::landingFrame())));
 }
@@ -1209,8 +1201,8 @@ TEST_F(CrateInARoomTest, ACrateSetDownInADoorwayLandsOnReachableBuildableGround)
 	}
 
 	const glm::vec2 inTheDoorway{10.0F, wallY};
-	const glm::vec2 spot = worldview::packagedFootprintCenter(landingMetersOf(placement->crateSetDownSpot(fromLandingPoint(inTheDoorway), {})));
-	EXPECT_TRUE(navigation->isAreaBuildableNow(fromLandingPoints(construction::takenIn(crateBox(spot)))))
+	const glm::vec2 spot = worldview::packagedFootprintCenter(metersFromLanding(placement->crateSetDownSpot(pointFromLanding(inTheDoorway), {})));
+	EXPECT_TRUE(navigation->isAreaBuildableNow(pointsFromLanding(construction::takenIn(crateBox(spot)))))
 		<< "crate at (" << spot.x << ", " << spot.y << ") off buildable ground";
 	EXPECT_FALSE(meetsAny(crateBox(spot), construction::wallOutlines(walls, construction::test::landingFrame())));
 }
@@ -1249,7 +1241,7 @@ TEST_F(CrateInARoomTest, AnItemTallerThanAWallIsRefusedInARoomEachWayItIsSetUp) 
 	));
 	constexpr auto kPlayer = world_sim::PlacementSystem::PlacementRules::Player;
 	constexpr auto kDev = world_sim::PlacementSystem::PlacementRules::Dev;
-	ASSERT_EQ(placement->refusalAt(kWallHigh, fromLandingPoint({inside.x, inside.y}), 0, ecs::kInvalidEntity, kPlayer), std::nullopt)
+	ASSERT_EQ(placement->refusalAt(kWallHigh, pointFromLanding({inside.x, inside.y}), 0, ecs::kInvalidEntity, kPlayer), std::nullopt)
 		<< "the room's floor takes an item as tall as the wall";
 
 	// Walls still planned enclose nothing: the ground inside a ring of blueprints round `outside` stays outdoors.
@@ -1273,7 +1265,7 @@ TEST_F(CrateInARoomTest, AnItemTallerThanAWallIsRefusedInARoomEachWayItIsSetUp) 
 						)
 						.ok());
 	}
-	EXPECT_EQ(placement->refusalAt(kOverWall, fromLandingPoint({outside.x, outside.y}), 0, ecs::kInvalidEntity, kPlayer), std::nullopt)
+	EXPECT_EQ(placement->refusalAt(kOverWall, pointFromLanding({outside.x, outside.y}), 0, ecs::kInvalidEntity, kPlayer), std::nullopt)
 		<< "inside planned walls";
 
 	placement->cancel();
@@ -1286,13 +1278,13 @@ TEST_F(CrateInARoomTest, AnItemTallerThanAWallIsRefusedInARoomEachWayItIsSetUp) 
 	EXPECT_TRUE(release());
 
 	EXPECT_EQ(
-		placement->refusalAt(kOverWall, fromLandingPoint({inside.x, inside.y}), 0, ecs::kInvalidEntity, kDev), construction::PlacementRefusal::TooTallIndoors
+		placement->refusalAt(kOverWall, pointFromLanding({inside.x, inside.y}), 0, ecs::kInvalidEntity, kDev), construction::PlacementRefusal::TooTallIndoors
 	);
-	const std::string spawn = world_sim::spawnGroundRefusal(*placement, navigation, kOverWall, world_sim::testing::fromLandingPoint({inside.x, inside.y}), 0);
+	const std::string spawn = world_sim::spawnGroundRefusal(*placement, navigation, kOverWall, ecs::test::pointFromLanding({inside.x, inside.y}), 0);
 	EXPECT_NE(spawn.find("Too tall for indoors"), std::string::npos) << spawn;
 
 	const ecs::EntityID crate = seen.world.createEntity();
-	ecs::setPosition(seen.world, crate, world_sim::testing::fromLandingPoint(glm::vec2{outside.x, outside.y + 3.0F}));
+	ecs::setPosition(seen.world, crate, ecs::test::pointFromLanding(glm::vec2{outside.x, outside.y + 3.0F}));
 	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{std::nullopt, false});
 	placement->beginRelocation(crate, kOverWall);
 	hover(inside);
@@ -1305,7 +1297,7 @@ TEST_F(CrateInARoomTest, AnItemTallerThanAWallIsRefusedInARoomEachWayItIsSetUp) 
 TEST_F(PlacementVisibilityTest, AFlatFootprintHalfOnUnseenGroundIsUnexplored) {
 	assets::AssetRegistry::Get().registerTestDefinition(flatSquare(kPatch, 0.75F));
 	const cedar::Vec2 edge{world_sim::testing::kSeenRadiusMeters - 0.2F, 0.0F};
-	EXPECT_EQ(placement->refusalAt(kPatch, fromLandingPoint(edge), 0, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::Unexplored);
+	EXPECT_EQ(placement->refusalAt(kPatch, pointFromLanding(edge), 0, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::Unexplored);
 }
 
 // Rule 8 on the edge of what is seen: a station on seen ground whose strip lies on unseen ground reads "Use area
@@ -1315,9 +1307,9 @@ TEST_F(PlacementVisibilityTest, AUseAreaOnUnseenGroundIsUnexplored) {
 	// Turned so its front faces +x, its body just inside the seen disc and its strip outside it.
 	const cedar::Vec2 edge{world_sim::testing::kSeenRadiusMeters - 0.45F, 0.0F};
 	const uint32_t		   facingEast = assets::turnQuantaFromDegrees(270.0);
-	EXPECT_EQ(placement->refusalAt("TestPartsStation", fromLandingPoint(edge), facingEast, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::UseAreaUnexplored);
+	EXPECT_EQ(placement->refusalAt("TestPartsStation", pointFromLanding(edge), facingEast, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::UseAreaUnexplored);
 	EXPECT_EQ(
-		placement->refusalAt("TestPartsStation", fromLandingPoint(edge), facingEast, ecs::kInvalidEntity, world_sim::PlacementSystem::PlacementRules::Dev), std::nullopt
+		placement->refusalAt("TestPartsStation", pointFromLanding(edge), facingEast, ecs::kInvalidEntity, world_sim::PlacementSystem::PlacementRules::Dev), std::nullopt
 	);
 }
 
@@ -1326,7 +1318,7 @@ TEST_F(PlacementVisibilityTest, AUseAreaOnUnseenGroundIsUnexplored) {
 TEST_F(PlacementVisibilityTest, AnInstalledStationWithItsStripUnseenIsUnexploredNotBlocked) {
 	loadTestPartsStation();
 	const cedar::Vec2 edge{world_sim::testing::kSeenRadiusMeters - 0.45F, 0.0F};
-	const ecs::EntityID	   station = placement->spawnEntity("TestPartsStation", world_sim::testing::fromLandingPoint(edge), assets::turnQuantaFromDegrees(270.0));
+	const ecs::EntityID	   station = placement->spawnEntity("TestPartsStation", ecs::test::pointFromLanding(edge), assets::turnQuantaFromDegrees(270.0));
 	for (int i = 0; i < 4; ++i) {
 		seen.world.update(0.016F);
 		navigation->finishPendingBuilds();
@@ -1355,14 +1347,14 @@ TEST_F(PlacementVisibilityTest, AUseAreaAcrossTheSeenEdgeStandsOnlyOnSeenGround)
 	constexpr float		 kRadius = world_sim::testing::kSeenRadiusMeters;
 	const glm::vec2		 at{kRadius - 1.5F, -1.4F};
 	const ecs::EntityID item = seen.world.createEntity();
-	ecs::setPosition(seen.world, item, world_sim::testing::fromLandingPoint(at));
+	ecs::setPosition(seen.world, item, ecs::test::pointFromLanding(at));
 	seen.world.addComponent<ecs::Rotation>(item, ecs::Rotation{0.0F});
 	seen.world.addComponent<ecs::Appearance>(item, ecs::Appearance{"Test_WideUseAreaBench"});
 	for (int i = 0; i < 4; ++i) {
 		seen.world.update(0.016F);
 		navigation->finishPendingBuilds();
 	}
-	ASSERT_TRUE(navigation->isValidPosition(fromLandingPoint({kRadius + 1.0F, 0.0F}))) << "the unseen half is meshed";
+	ASSERT_TRUE(navigation->isValidPosition(pointFromLanding({kRadius + 1.0F, 0.0F}))) << "the unseen half is meshed";
 	const ecs::PlacedItemIndex::Entry* entry = seen.world.getSystem<ecs::PlacedItemSystem>().items().find(item);
 	ASSERT_NE(entry, nullptr);
 	EXPECT_EQ(entry->use, ecs::UseState::Usable);
@@ -1371,14 +1363,14 @@ TEST_F(PlacementVisibilityTest, AUseAreaAcrossTheSeenEdgeStandsOnlyOnSeenGround)
 		EXPECT_TRUE(seen.visibility.isSeen(entry->frame.point(assets::pointInside(piece))));
 		for (const geometry::Vec2i64& micrometres : piece.outer) {
 			const glm::vec2 corner =
-				landingMetersOf(entry->frame.point(glm::vec2{static_cast<float>(micrometres.x) * 1.0e-6F, static_cast<float>(micrometres.y) * 1.0e-6F}));
+				metersFromLanding(entry->frame.point(glm::vec2{static_cast<float>(micrometres.x) * 1.0e-6F, static_cast<float>(micrometres.y) * 1.0e-6F}));
 			EXPECT_LE(glm::length(corner), kRadius + 0.05F) << "standing reaches unseen ground at (" << corner.x << ", " << corner.y << ")";
 		}
 	}
 	const std::optional<world::WorldPoint> stand =
-		ecs::standPointIn(*navigation, entry->frame, entry->standing, fromLandingPoint({kRadius + 3.0F, 0.0F}), geometry::nav::kNoComponent);
+		ecs::standPointIn(*navigation, entry->frame, entry->standing, pointFromLanding({kRadius + 3.0F, 0.0F}), geometry::nav::kNoComponent);
 	ASSERT_TRUE(stand.has_value());
-	const glm::vec2 standMeters = landingMetersOf(*stand);
+	const glm::vec2 standMeters = metersFromLanding(*stand);
 	EXPECT_TRUE(seen.visibility.isSeen(*stand)) << "stand point (" << standMeters.x << ", " << standMeters.y << ") is unseen";
 }
 
@@ -1388,14 +1380,14 @@ TEST_F(PlacementFordTest, AStationMovedBackOverItsOwnSpotHasRoom) {
 	loadTestPartsStation();
 	placement->cancel();
 	const cedar::Vec2 stationAt{10.0F, kCreekY + 5.0F};
-	const ecs::EntityID	   station = placement->spawnEntity("TestPartsStation", world_sim::testing::fromLandingPoint(stationAt), 0);
+	const ecs::EntityID	   station = placement->spawnEntity("TestPartsStation", ecs::test::pointFromLanding(stationAt), 0);
 	seen.world.update(0.016F);
 	seen.world.update(0.016F);
 	navigation->finishPendingBuilds();
 	ASSERT_TRUE(navigation->placedObstacleInNavMesh(station));
 	const cedar::Vec2 back{stationAt.x, stationAt.y - 0.7F};
-	EXPECT_EQ(placement->refusalAt("TestPartsStation", fromLandingPoint(back), 0, station, kPlayer), std::nullopt);
-	EXPECT_EQ(placement->refusalAt("TestPartsStation", fromLandingPoint(back), 0, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::NoRoomToUse);
+	EXPECT_EQ(placement->refusalAt("TestPartsStation", pointFromLanding(back), 0, station, kPlayer), std::nullopt);
+	EXPECT_EQ(placement->refusalAt("TestPartsStation", pointFromLanding(back), 0, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::NoRoomToUse);
 }
 
 namespace {

@@ -5,7 +5,6 @@
 // dialogs are the game's GameUI over a small world of their own.
 
 #include "GameStartConfig.h"
-#include "scenes/game/LandingTestPoints.test.h"
 #include <construction/ConstructionPoints.test.h>
 #include "NewGameSetup.h"
 #include "SceneTesting.test.h"
@@ -24,6 +23,7 @@
 #include <assets/TraitRegistry.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
+#include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/ThoughtTesting.test.h>
 #include <ecs/World.h>
@@ -131,7 +131,7 @@ namespace world_sim::testing {
 			[[nodiscard]] DrawingSystem&		  drawing() { return *drawingSystem; }
 			// The drawing tool's pointer at a point of the world, in metres.
 			void pointToolAt(cedar::Vec2 meters) {
-				const auto screen = camera.worldToScreen(world_sim::testing::fromLandingPoint(glm::vec2(meters.x, meters.y)), kToolViewportWidth, kToolViewportHeight, kToolPixelsPerMeter);
+				const auto screen = camera.worldToScreen(ecs::test::pointFromLanding(glm::vec2(meters.x, meters.y)), kToolViewportWidth, kToolViewportHeight, kToolPixelsPerMeter);
 				drawingSystem->handleMouseMove(screen.x, screen.y, kToolViewportWidth, kToolViewportHeight, false);
 			}
 			// What the strip's tool picker asked for, in order.
@@ -165,7 +165,7 @@ namespace world_sim::testing {
 				drawingSystem =
 					std::make_unique<DrawingSystem>(DrawingSystem::Args{.world = &world, .camera = &camera, .navigation = nullptr});
 				gameUI->showCatalogue(assets::RecipeRegistry::Get(), assets::ConstructionRegistry::Get(), drawingSystem->activeMaterial());
-				gameUI->setMinimapContext(world_sim::testing::fromLanding(0.0, 0.0), 45.0, 10.0, 8.0F);
+				gameUI->setMinimapContext(ecs::test::fromLanding(0.0, 0.0), 45.0, 10.0, 8.0F);
 
 				world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 				world.registerSystem<ecs::MoodSystem>(assets::MoodConfig::Get());
@@ -184,8 +184,8 @@ namespace world_sim::testing {
 						.onHideBuildMenu = [this] { gameUI->hideBuildMenu(); }
 					},
 				});
-				spawned.station = placement->spawnEntity("CraftingArea", world_sim::testing::fromLandingPoint({4.0F, 0.0F}), 0);
-				spawned.storageContainer = placement->spawnEntity("StorageBox", world_sim::testing::fromLandingPoint({-4.0F, 0.0F}), 0);
+				spawned.station = placement->spawnEntity("CraftingArea", ecs::test::pointFromLanding({4.0F, 0.0F}), 0);
+				spawned.storageContainer = placement->spawnEntity("StorageBox", ecs::test::pointFromLanding({-4.0F, 0.0F}), 0);
 
 				if (open) {
 					open(*this);
@@ -222,7 +222,7 @@ namespace world_sim::testing {
 			void spawnColonist() {
 				const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 				spawned.colonist = world.createEntity();
-				ecs::setPosition(world, spawned.colonist, world_sim::testing::fromLandingPoint(glm::vec2{0.0F, 0.0F}));
+				ecs::setPosition(world, spawned.colonist, ecs::test::pointFromLanding(glm::vec2{0.0F, 0.0F}));
 				world.addComponent<ecs::Colonist>(spawned.colonist, ecs::Colonist{"Ada Lovelace"});
 				ecs::joinColony(world, spawned.colonist);
 				world.addComponent<ecs::NeedsComponent>(spawned.colonist, ecs::testing::shippedNeeds());
@@ -239,7 +239,7 @@ namespace world_sim::testing {
 				for (int index = 0; index < 12; ++index) {
 					const char*	   defName = index % 2 == 0 ? "Flora_BerryBush" : "Flora_TreeOak";
 					const uint32_t defNameId = registry.getDefNameId(defName);
-					memory.rememberWorldEntity(world_sim::testing::fromLandingPoint(glm::vec2{static_cast<float>(index) * 3.0F, 6.0F}), defNameId, registry.getCapabilityMask(defNameId));
+					memory.rememberWorldEntity(ecs::test::pointFromLanding(glm::vec2{static_cast<float>(index) * 3.0F, 6.0F}), defNameId, registry.getCapabilityMask(defNameId));
 				}
 				world.addComponent<ecs::Memory>(spawned.colonist, std::move(memory));
 
@@ -257,7 +257,7 @@ namespace world_sim::testing {
 					goal.type = ecs::GoalType::Deconstruct;
 					goal.owner = ecs::GoalOwner::ConstructionGoalSystem;
 					goal.destinationEntity = structure;
-					goal.destinationPosition = world_sim::testing::fromLandingPoint(glm::vec2{static_cast<float>(index) * 5.0F, -8.0F});
+					goal.destinationPosition = ecs::test::pointFromLanding(glm::vec2{static_cast<float>(index) * 5.0F, -8.0F});
 					const uint64_t goalId = ecs::GoalTaskRegistry::Get().createGoal(std::move(goal));
 					if (index == 0) {
 						worked = structure;
@@ -276,7 +276,7 @@ namespace world_sim::testing {
 				ecs::testing::wireChains(world, ecs::testing::shippedEntries(), chains);
 				ecs::ChainTarget tornDown;
 				tornDown.identity = ecs::EntityKey{worked};
-				tornDown.position = world_sim::testing::fromLandingPoint(glm::vec2{0.0F, -8.0F});
+				tornDown.position = ecs::test::pointFromLanding(glm::vec2{0.0F, -8.0F});
 				tornDown.goal = tornDown.position;
 				EXPECT_EQ(
 					ecs::testing::startChainAt(
@@ -304,7 +304,7 @@ namespace world_sim::testing {
 				world.getSystem<ecs::MoodSystem>().update(0.0F);
 
 				spawned.newcomer = world.createEntity();
-				ecs::setPosition(world, spawned.newcomer, world_sim::testing::fromLandingPoint(glm::vec2{2.0F, 0.0F}));
+				ecs::setPosition(world, spawned.newcomer, ecs::test::pointFromLanding(glm::vec2{2.0F, 0.0F}));
 				world.addComponent<ecs::Colonist>(spawned.newcomer, ecs::Colonist{"Grace Hopper"});
 				ecs::joinColony(world, spawned.newcomer);
 				world.addComponent<ecs::NeedsComponent>(spawned.newcomer, ecs::testing::shippedNeeds());

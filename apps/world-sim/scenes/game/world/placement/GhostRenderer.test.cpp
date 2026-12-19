@@ -4,11 +4,11 @@
 // every frame.
 
 #include "GhostRenderer.h"
-#include "scenes/game/LandingTestPoints.test.h"
 
 #include "BaseShader.h"
 #include <cedar/backend/NullBackend.h>
 #include <cedar/primitives/Primitives.h>
+#include <ecs/LandingPoints.test.h>
 
 #include <assets/PartsAsset.test.h>
 #include <assets/TurnQuanta.h>
@@ -62,10 +62,10 @@ TEST_F(GhostRendererTest, ARefusedViewIsBuiltAndLoggedOnceWhileTheGhostStaysAtIt
 	auto						 views = std::make_unique<worldview::InstancedEntityRenderer>();
 	world_sim::GhostRenderer	 ghost;
 	world::WorldCamera			 camera;
-	camera.setCenter(world_sim::testing::fromLandingPoint(glm::vec2(0.0F, 0.0F)));
+	camera.setCenter(ecs::test::pointFromLanding(glm::vec2(0.0F, 0.0F)));
 	for (int frame = 0; frame < 30; ++frame) {
 		ghost.beginFrame();
-		ghost.render(*views, "Overflowing", world_sim::testing::fromLanding(0.0, 0.0), assets::turnQuantaFromDegrees(135.0), camera, 800, 600, false, true, 1.0F);
+		ghost.render(*views, "Overflowing", ecs::test::fromLanding(0.0, 0.0), assets::turnQuantaFromDegrees(135.0), camera, 800, 600, false, true, 1.0F);
 		ghost.endFrame();
 	}
 	EXPECT_EQ(lines.count.load(), 1) << "built and logged once while the ghost stays at 135 degrees";
@@ -81,7 +81,7 @@ TEST_F(GhostRendererTest, ARefusedViewIsBuiltAndLoggedOnceWhileTheGhostStaysAtIt
 	for (int sweep = 0; sweep < 2; ++sweep) {
 		for (const double degrees : {120.0, 125.0, 130.0, 135.0}) {
 			ghost.beginFrame();
-			ghost.render(*views, "Overflowing", world_sim::testing::fromLanding(0.0, 0.0), assets::turnQuantaFromDegrees(degrees), camera, 800, 600, false, true, 1.0F);
+			ghost.render(*views, "Overflowing", ecs::test::fromLanding(0.0, 0.0), assets::turnQuantaFromDegrees(degrees), camera, 800, 600, false, true, 1.0F);
 			ghost.endFrame();
 		}
 	}

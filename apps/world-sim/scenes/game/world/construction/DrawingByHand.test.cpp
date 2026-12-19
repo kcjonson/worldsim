@@ -15,7 +15,7 @@
 
 using world_sim::testing::DrawingWallChainTest;
 using world_sim::testing::testedSettings;
-using world_sim::testing::fromLandingPoint;
+using ecs::test::pointFromLanding;
 using world_sim::testing::landingMeters;
 
 // Rooms clicked by hand along a foundation's edges, as played with the drawing helpers off. A pointer near a corner
@@ -37,9 +37,9 @@ class DrawingByHandAlongAFoundationTest : public DrawingWallChainTest {
 	// with the wall tool on.
 	void startRoom(const world_sim::DrawingSettings& settings, glm::vec2 centre, std::span<const glm::vec2> ring) {
 		world_sim::UserSettings::Get().drawing = settings;
-		seen.camera.setCenter(fromLandingPoint(centre));
+		seen.camera.setCenter(pointFromLanding(centre));
 		seen.camera.setZoom(kCloseZoom);
-		seen.visibility.revealLanding(fromLandingPoint(centre), 15.0F);
+		seen.visibility.revealLanding(pointFromLanding(centre), 15.0F);
 		restartDrawing();
 		const auto foundation = drawing->world().commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>(ring.begin(), ring.end())), "Wood");
 		ASSERT_TRUE(foundation.ok());

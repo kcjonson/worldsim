@@ -34,7 +34,7 @@
 #include <construction/StructureFrame.h>
 
 using world_sim::testing::DrawingWallChainTest;
-using world_sim::testing::fromLandingPoint;
+using ecs::test::pointFromLanding;
 using world_sim::testing::landingFrame;
 using world_sim::testing::landingMeters;
 using world_sim::testing::kDrawingZoom;
@@ -211,7 +211,7 @@ namespace {
 				.onOwnCorner = shown.wallHost == foundation && onInsetCorner(foundation, geometry::quantize(landingMeters(shown, shown.snap->point))),
 				.shownHost = shown.wallHost,
 				.pointerNamed = construction::pointedFoundation(
-					drawing->world(), drawing->toolFrame(), drawing->toolFrame().meters(fromLandingPoint(aimed)), snapping, {}
+					drawing->world(), drawing->toolFrame(), drawing->toolFrame().meters(pointFromLanding(aimed)), snapping, {}
 				),
 			};
 			if (toasts.size() == toastsBefore && !shown.verdict.proposed) {

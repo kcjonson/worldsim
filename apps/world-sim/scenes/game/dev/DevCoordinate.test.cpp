@@ -1,6 +1,6 @@
 #include "scenes/game/dev/DevCoordinate.h"
-#include "scenes/game/LandingTestPoints.test.h"
 
+#include <ecs/LandingPoints.test.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
@@ -36,17 +36,17 @@ TEST(DevCoordinate, AnOffsetAloneIsFromTheLanding) {
 	const DevCoordinate coordinate = parsed("12,8");
 	EXPECT_EQ(coordinate.anchor.kind, DevAnchor::Kind::Landing);
 	EXPECT_EQ(coordinate.offsetMeters, glm::dvec2(12.0, 8.0));
-	EXPECT_EQ(resolved("12,8"), world_sim::testing::fromLanding(12.0, 8.0));
-	EXPECT_EQ(resolved("-3.25,0.5"), world_sim::testing::fromLanding(-3.25, 0.5));
-	EXPECT_EQ(resolved("landing"), world_sim::testing::fromLanding(0.0, 0.0));
+	EXPECT_EQ(resolved("12,8"), ecs::test::fromLanding(12.0, 8.0));
+	EXPECT_EQ(resolved("-3.25,0.5"), ecs::test::fromLanding(-3.25, 0.5));
+	EXPECT_EQ(resolved("landing"), ecs::test::fromLanding(0.0, 0.0));
 	EXPECT_EQ(resolved("12,8@landing"), resolved("12,8"));
 }
 
 // Offsets are doubles: a tenth of a millimetre past what a float holds at a kilometre survives.
 TEST(DevCoordinate, OffsetsParseAsDoubles) {
 	EXPECT_EQ(parsed("1000.0001,-0.0000005").offsetMeters, glm::dvec2(1000.0001, -0.0000005));
-	const glm::dvec2 fromLanding = world::offsetExact(world_sim::testing::fromLanding(0.0, 0.0), resolved("1000.0001,0"));
-	EXPECT_NEAR(fromLanding.x, 1000.0001, 1e-9);
+	const glm::dvec2 offset = world::offsetExact(ecs::test::fromLanding(0.0, 0.0), resolved("1000.0001,0"));
+	EXPECT_NEAR(offset.x, 1000.0001, 1e-9);
 }
 
 TEST(DevCoordinate, NamedAnchorsParse) {
@@ -96,12 +96,12 @@ TEST(DevCoordinate, AChunkAnchorIsItsSouthWestCorner) {
 }
 
 TEST(DevCoordinate, AnEntityAnchorIsWhereTheEntityIs) {
-	const world::WorldPoint					colonist = world_sim::testing::fromLanding(40.0, -7.0);
+	const world::WorldPoint					colonist = ecs::test::fromLanding(40.0, -7.0);
 	const world_sim::EntityPlace entityPlace = [&](ecs::EntityID entity) -> std::optional<world::WorldPoint> {
 		return entity == 7 ? std::optional(colonist) : std::nullopt;
 	};
 	EXPECT_EQ(resolved("entity:7", entityPlace), colonist);
-	EXPECT_EQ(resolved("0,5@entity:7", entityPlace), world_sim::testing::fromLanding(40.0, -2.0));
+	EXPECT_EQ(resolved("0,5@entity:7", entityPlace), ecs::test::fromLanding(40.0, -2.0));
 	EXPECT_NE(refusal("entity:8", entityPlace).find("entity #8"), std::string::npos);
 	EXPECT_FALSE(refusal("entity:7").empty()) << "no entities to anchor to";
 }
@@ -123,9 +123,9 @@ TEST(DevCoordinate, AListResolvesInOrderAndOneBadItemRefusesIt) {
 	const world_sim::DevPoints points = world_sim::parseDevPoints("1,2;3,4@chunk:main,1,0;;5,6;", {});
 	ASSERT_TRUE(points.error.empty()) << points.error;
 	ASSERT_EQ(points.points.size(), 3U);
-	EXPECT_EQ(points.points[0], world_sim::testing::fromLanding(1.0, 2.0));
-	EXPECT_EQ(points.points[1], world_sim::testing::fromLanding(515.0, 4.0));
-	EXPECT_EQ(points.points[2], world_sim::testing::fromLanding(5.0, 6.0));
+	EXPECT_EQ(points.points[0], ecs::test::fromLanding(1.0, 2.0));
+	EXPECT_EQ(points.points[1], ecs::test::fromLanding(515.0, 4.0));
+	EXPECT_EQ(points.points[2], ecs::test::fromLanding(5.0, 6.0));
 	EXPECT_TRUE(world_sim::parseDevPoints("", {}).points.empty());
 
 	const world_sim::DevPoints broken = world_sim::parseDevPoints("1,2;oops;3,4", {});
@@ -135,7 +135,7 @@ TEST(DevCoordinate, AListResolvesInOrderAndOneBadItemRefusesIt) {
 
 TEST(DevCoordinate, AViewPrintsSheetChunkMetresInChunkAndOffsetFromLanding) {
 	EXPECT_EQ(
-		world_sim::devPointJson(world_sim::testing::fromLanding(1036.5, -3.25)),
+		world_sim::devPointJson(ecs::test::fromLanding(1036.5, -3.25)),
 		R"({"sheet":"main","chunk":[2,-1],"inChunk":[12.500,508.750],"fromLanding":[1036.5,-3.25]})"
 	);
 	EXPECT_EQ(

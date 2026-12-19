@@ -6,8 +6,8 @@
 
 namespace {
 
-	using world_sim::testing::fromLanding;
-	using world_sim::testing::fromLandingPoint;
+	using ecs::test::fromLanding;
+	using ecs::test::pointFromLanding;
 	using world_sim::testing::kSeenPoint;
 	using world_sim::testing::kSeenRadiusMeters;
 
@@ -20,9 +20,9 @@ namespace {
 } // namespace
 
 TEST_F(MoveOrderGoalTest, SeenGoalIsOrderedAsClicked) {
-	const auto goal = world_sim::moveOrderGoal(seen.world, colonist, fromLandingPoint(kSeenPoint));
+	const auto goal = world_sim::moveOrderGoal(seen.world, colonist, pointFromLanding(kSeenPoint));
 	ASSERT_TRUE(goal.has_value());
-	EXPECT_EQ(*goal, fromLandingPoint(kSeenPoint));
+	EXPECT_EQ(*goal, pointFromLanding(kSeenPoint));
 }
 
 TEST_F(MoveOrderGoalTest, UnseenGoalBecomesTheSeenEdgeOnTheWayThere) {

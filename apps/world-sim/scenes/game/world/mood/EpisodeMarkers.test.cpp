@@ -3,12 +3,12 @@
 // the UI).
 
 #include "EpisodeMarkers.h"
-#include "scenes/game/LandingTestPoints.test.h"
 
 #include "scenes/game/ui/adapters/ColonistAdapter.h"
 
 #include <ecs/EntityPosition.h>
 #include <ecs/ColonyMembership.h>
+#include <ecs/LandingPoints.test.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/Colonist.h>
@@ -27,7 +27,7 @@ namespace world_sim {
 
 		ecs::EntityID colonistAt(ecs::World& world, const char* name, glm::vec2 at) {
 			const ecs::EntityID colonist = world.createEntity();
-			ecs::setPosition(world, colonist, world_sim::testing::fromLandingPoint(at));
+			ecs::setPosition(world, colonist, ecs::test::pointFromLanding(at));
 			world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{.name = name});
 			world.addComponent<ecs::Mood>(colonist, ecs::Mood{.value = 20.0F});
 			ecs::joinColony(world, colonist);
@@ -50,8 +50,8 @@ namespace world_sim {
 		const std::vector<EpisodeMarker> markers = episodeMarkers(world);
 		ASSERT_EQ(markers.size(), 1U);
 		EXPECT_EQ(markers.front().colonist, sulking);
-		EXPECT_FLOAT_EQ(world_sim::testing::landingMetersOf(markers.front().headTop).x, 3.0F);
-		EXPECT_LE(world_sim::testing::landingMetersOf(markers.front().headTop).y, 4.0F) << "at or above where he stands";
+		EXPECT_FLOAT_EQ(ecs::test::metersFromLanding(markers.front().headTop).x, 3.0F);
+		EXPECT_LE(ecs::test::metersFromLanding(markers.front().headTop).y, 4.0F) << "at or above where he stands";
 
 		world.removeComponent<ecs::LowMoodEpisode>(sulking);
 		EXPECT_TRUE(episodeMarkers(world).empty()) << "the marker goes as the episode ends";

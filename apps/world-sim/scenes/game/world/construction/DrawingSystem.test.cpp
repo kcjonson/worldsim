@@ -69,8 +69,8 @@
 using world_sim::testing::constructionConfigFolder;
 using world_sim::testing::DrawingVisibilityTest;
 using world_sim::testing::DrawingWallChainTest;
-using world_sim::testing::fromLandingPoint;
-using world_sim::testing::fromLandingPoints;
+using ecs::test::pointFromLanding;
+using ecs::test::pointsFromLanding;
 using world_sim::testing::landingFrame;
 using world_sim::testing::landingMeters;
 using world_sim::testing::kDrawingZoom;
@@ -404,10 +404,10 @@ TEST_F(DrawingWallChainTest, TheDevWallsVerbSkipsASpanThatEndsOnADoor) {
 	const construction::SegmentId south = drawing->world().segments().front().id;
 	ASSERT_NE(drawing->world().addOpening(south, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
 
-	const auto skipped = drawing->devCommitWalls(fromLandingPoints({{0.0F, 4.0F}, {0.0F, -8.0F}}), "Wood", "Standard", host, false);
+	const auto skipped = drawing->devCommitWalls(pointsFromLanding({{0.0F, 4.0F}, {0.0F, -8.0F}}), "Wood", "Standard", host, false);
 	EXPECT_EQ(skipped.committed, 0);
 	EXPECT_EQ(skipped.skippedOnOpening, 1);
-	const auto placed = drawing->devCommitWalls(fromLandingPoints({{-3.0F, 4.0F}, {-3.0F, -8.0F}}), "Wood", "Standard", host, false);
+	const auto placed = drawing->devCommitWalls(pointsFromLanding({{-3.0F, 4.0F}, {-3.0F, -8.0F}}), "Wood", "Standard", host, false);
 	EXPECT_GT(placed.committed, 0);
 	EXPECT_EQ(placed.skippedOnOpening, 0);
 }
@@ -634,7 +634,7 @@ TEST_F(DrawingWallChainTest, DevClosedLoopBuiltFormsARoom) {
 		loop.push_back({corner.x, corner.y});
 	}
 	loop.push_back(loop.front());
-	EXPECT_EQ(drawing->devCommitWalls(fromLandingPoints(loop), "Wood", "Standard", host, true).committed, 4);
+	EXPECT_EQ(drawing->devCommitWalls(pointsFromLanding(loop), "Wood", "Standard", host, true).committed, 4);
 	EXPECT_EQ(drawing->world().vertices().size(), 4U);
 	EXPECT_EQ(construction::detectRooms(drawing->world()).size(), 1U);
 }
@@ -647,7 +647,7 @@ TEST_F(DrawingWallChainTest, DevCommittedChainSharesOnePlacementOrderEqualToTheV
 	}
 	loop.push_back(loop.front());
 	const std::uint64_t versionBefore = drawing->world().version();
-	ASSERT_EQ(drawing->devCommitWalls(fromLandingPoints(loop), "Wood", "Standard", host, false).committed, 4);
+	ASSERT_EQ(drawing->devCommitWalls(pointsFromLanding(loop), "Wood", "Standard", host, false).committed, 4);
 	ASSERT_EQ(drawing->world().segments().size(), 4U);
 	for (const construction::WallSegment& segment : drawing->world().segments()) {
 		EXPECT_EQ(segment.placementOrder, versionBefore);
@@ -1006,7 +1006,7 @@ namespace {
 			auto manager = std::make_unique<world::ChunkManager>(std::make_unique<RillSampler>());
 			manager->setLoadRadius(2);
 			manager->setUnloadRadius(4);
-			manager->update(fromLandingPoint(glm::vec2(0.0F, 0.0F)));
+			manager->update(pointFromLanding(glm::vec2(0.0F, 0.0F)));
 			manager->finishPendingGeneration();
 			return manager;
 		}();
@@ -1028,9 +1028,9 @@ TEST_F(DrawingRillTest, AnOpenEndWaitsOnlyForAClosingWallOnBuildableGround) {
 	const auto foundation = drawing->world().commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{9.0F, 9.0F}, {27.0F, 9.0F}, {27.0F, 15.0F}, {9.0F, 15.0F}}), "Wood");
 	ASSERT_TRUE(foundation.ok());
 	drawing->world().setState(foundation.id, construction::FoundationState::Built);
-	ASSERT_FALSE(navigation->isLineBuildableOnceCleared(std::vector<world::WorldPoint>{fromLandingPoint({11.0F, 10.75F}), fromLandingPoint({10.0F, 10.0F})})) << "the rill is under the closing line";
-	ASSERT_TRUE(navigation->isLineBuildableOnceCleared(std::vector<world::WorldPoint>{fromLandingPoint({10.0F, 10.0F}), fromLandingPoint({16.0F, 10.0F})})) << "the rill is clear of the first wall";
-	ASSERT_TRUE(navigation->isLineBuildableOnceCleared(std::vector<world::WorldPoint>{fromLandingPoint({11.0F, 14.0F}), fromLandingPoint({11.0F, 10.75F})})) << "the rill is clear of the last wall";
+	ASSERT_FALSE(navigation->isLineBuildableOnceCleared(std::vector<world::WorldPoint>{pointFromLanding({11.0F, 10.75F}), pointFromLanding({10.0F, 10.0F})})) << "the rill is under the closing line";
+	ASSERT_TRUE(navigation->isLineBuildableOnceCleared(std::vector<world::WorldPoint>{pointFromLanding({10.0F, 10.0F}), pointFromLanding({16.0F, 10.0F})})) << "the rill is clear of the first wall";
+	ASSERT_TRUE(navigation->isLineBuildableOnceCleared(std::vector<world::WorldPoint>{pointFromLanding({11.0F, 14.0F}), pointFromLanding({11.0F, 10.75F})})) << "the rill is clear of the last wall";
 	for (const float east : {10.0F, 0.0F}) {
 		SCOPED_TRACE(east == 0.0F ? "beside the rill" : "on dry ground");
 		const glm::vec2 origin{10.0F + east, 10.0F};
@@ -1063,7 +1063,7 @@ TEST_F(DrawingRillTest, AnOpenEndWaitsOnlyForAClosingWallOnBuildableGround) {
 TEST_F(DrawingVisibilityTest, AnOpenEndReadsTheClosingWallsGroundAsItIsNow) {
 	world_sim::UserSettings::Get().drawing = world_sim::DrawingSettings{};
 	const glm::vec2 origin{-world_sim::testing::kSeenRadiusMeters - 0.5F, 0.0F};
-	seen.camera.setCenter(fromLandingPoint(glm::vec2(origin.x + 3.0F, origin.y + 2.0F)));
+	seen.camera.setCenter(pointFromLanding(glm::vec2(origin.x + 3.0F, origin.y + 2.0F)));
 	const auto foundation = drawing->world().commitFoundation(
 		construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{origin.x - 1.0F, origin.y - 1.0F}, {origin.x + 8.0F, origin.y - 1.0F}, {origin.x + 8.0F, origin.y + 6.0F}, {origin.x - 1.0F, origin.y + 6.0F}}),
 		"Wood"
@@ -1077,8 +1077,8 @@ TEST_F(DrawingVisibilityTest, AnOpenEndReadsTheClosingWallsGroundAsItIsNow) {
 	}
 	ASSERT_EQ(drawing->status().pointCount, 4) << (toasts.empty() ? "" : toasts.back().second);
 	const glm::vec2 openEnd = origin + glm::vec2{1.0F, 0.75F};
-	ASSERT_TRUE(seen.visibility.isSeen(fromLandingPoint(openEnd))) << "the last wall is on seen ground";
-	ASSERT_FALSE(seen.visibility.isSeen(fromLandingPoint(origin))) << "the closing wall reaches unexplored ground";
+	ASSERT_TRUE(seen.visibility.isSeen(pointFromLanding(openEnd))) << "the last wall is on seen ground";
+	ASSERT_FALSE(seen.visibility.isSeen(pointFromLanding(origin))) << "the closing wall reaches unexplored ground";
 
 	hover(openEnd);
 	EXPECT_TRUE(drawing->status().valid) << "all seen: " << drawing->status().message;
@@ -1101,11 +1101,11 @@ TEST_F(DrawingFordTest, AWallAlongAnEdgeATrunkReachesOverIsPlaced) {
 	assets::AssetRegistry::Get().registerTestDefinition(tree);
 	const glm::vec2		trunkAt{16.1F, kCreekY - 8.0F};
 	const ecs::EntityID trunk = seen.world.createEntity();
-	ecs::setPosition(seen.world, trunk, fromLandingPoint(trunkAt));
+	ecs::setPosition(seen.world, trunk, pointFromLanding(trunkAt));
 	seen.world.addComponent<ecs::Appearance>(trunk, ecs::Appearance{kTrunk});
 	seen.world.update(0.016F);
 	navigation->finishPendingBuilds();
-	ASSERT_FALSE(navigation->isAreaBuildableNow(std::vector<world::WorldPoint>{fromLandingPoint(glm::vec2{15.9F, trunkAt.y})})) << "the trunk's hole reaches the wall's centreline";
+	ASSERT_FALSE(navigation->isAreaBuildableNow(std::vector<world::WorldPoint>{pointFromLanding(glm::vec2{15.9F, trunkAt.y})})) << "the trunk's hole reaches the wall's centreline";
 
 	hostFoundation(kCreekY - 14.0F, kCreekY - 2.0F);
 	drawing->activateWallTool();
@@ -1135,9 +1135,9 @@ TEST_F(DrawingFordTest, AWallThroughAPlacedItemIsRefused) {
 	);
 	assets::AssetRegistry::Get().registerTestDefinition(item);
 	const ecs::EntityID crate = seen.world.createEntity();
-	ecs::setPosition(seen.world, crate, fromLandingPoint(glm::vec2{5.0F, kCreekY - 13.0F}));
+	ecs::setPosition(seen.world, crate, pointFromLanding(glm::vec2{5.0F, kCreekY - 13.0F}));
 	seen.world.addComponent<ecs::Appearance>(crate, ecs::Appearance{kCrateItem});
-	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{.targetPosition = fromLandingPoint(glm::vec2{10.0F, kCreekY - 8.0F})});
+	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{.targetPosition = pointFromLanding(glm::vec2{10.0F, kCreekY - 8.0F})});
 	seen.world.update(0.016F);
 
 	hostFoundation(kCreekY - 14.0F, kCreekY - 2.0F);
@@ -1177,9 +1177,9 @@ TEST_F(DrawingFordTest, AnItemRemovedUnderAStillPointerNoLongerRefusesTheSegment
 	);
 	assets::AssetRegistry::Get().registerTestDefinition(item);
 	const ecs::EntityID crate = seen.world.createEntity();
-	ecs::setPosition(seen.world, crate, fromLandingPoint(glm::vec2{5.0F, kCreekY - 13.0F}));
+	ecs::setPosition(seen.world, crate, pointFromLanding(glm::vec2{5.0F, kCreekY - 13.0F}));
 	seen.world.addComponent<ecs::Appearance>(crate, ecs::Appearance{kCrateItem});
-	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{.targetPosition = fromLandingPoint(glm::vec2{10.0F, kCreekY - 8.0F})});
+	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{.targetPosition = pointFromLanding(glm::vec2{10.0F, kCreekY - 8.0F})});
 	seen.world.update(0.016F);
 
 	hostFoundation(kCreekY - 14.0F, kCreekY - 2.0F);
@@ -1226,7 +1226,7 @@ TEST_F(DrawingFordTest, AnAdditionAcrossTheCreekIsRefusedThroughTheDevVerb) {
 	hostFoundation(kCreekY - 14.0F, kCreekY - 2.0F);
 	const construction::FoundationId						target = drawing->world().foundations().front().id;
 	const world_sim::DrawingSystem::FoundationModifyOutcome outcome = drawing->applyModify(
-		target, fromLandingPoints({{6.0F, kCreekY - 2.0F}, {6.0F, kCreekY + 3.0F}, {14.0F, kCreekY + 3.0F}, {14.0F, kCreekY - 2.0F}}), false
+		target, pointsFromLanding({{6.0F, kCreekY - 2.0F}, {6.0F, kCreekY + 3.0F}, {14.0F, kCreekY + 3.0F}, {14.0F, kCreekY - 2.0F}}), false
 	);
 	EXPECT_FALSE(outcome.ok);
 	EXPECT_EQ(outcome.reason, "not on buildable ground");
@@ -1451,7 +1451,7 @@ TEST_F(DrawingCloseTest, AStraightCutThroughAThirdPointLeavesNoCornerOnTheLine) 
 // no landed end is refused, and a chain from one commits.
 TEST_F(DrawingCloseTest, FarFromTheOriginAnEndIsJudgedWhereItLanded) {
 	seen.visibility.setRevealed(true);
-	seen.camera.setCenter(fromLandingPoint(glm::vec2(40005.0F, 40000.0F)));
+	seen.camera.setCenter(pointFromLanding(glm::vec2(40005.0F, 40000.0F)));
 	const auto far = drawing->world().commitFoundation(
 		construction::test::points(geometry::Ring{{40000000, 40000000}, {40010000, 40001000}, {40010000, 40010000}, {40000000, 40010000}}), "Wood"
 	);
@@ -1567,7 +1567,7 @@ TEST_F(DrawingCloseTest, TheBoxTheLabelsKeepOffIsWhereTheReasonDrawsAtTheUiScale
 }
 
 TEST_F(DrawingCloseTest, AnAdditionOntoUnexploredGroundIsRefused) {
-	seen.visibility.revealLanding(fromLandingPoint(glm::vec2{60.0F, 0.0F}), 15.0F);
+	seen.visibility.revealLanding(pointFromLanding(glm::vec2{60.0F, 0.0F}), 15.0F);
 	const construction::FoundationId target = builtFloor({{20.0F, -5.0F}, {30.0F, -5.0F}, {30.0F, 5.0F}, {20.0F, 5.0F}});
 	drawing->activateModifyTool(target);
 	place({{30.0F, -2.0F}, {65.0F, -2.0F}, {65.0F, 2.0F}});
@@ -1776,7 +1776,7 @@ TEST_F(DrawingCloseTest, ModifyStaysOnAfterACommitForTheNextChange) {
 
 // Only the closing segment reaches past what is seen.
 TEST_F(DrawingCloseTest, WallCloseWhoseClosingSegmentAloneIsUnexploredIsRefused) {
-	seen.visibility.revealLanding(fromLandingPoint(glm::vec2{50.0F, 0.0F}), 15.0F);
+	seen.visibility.revealLanding(pointFromLanding(glm::vec2{50.0F, 0.0F}), 15.0F);
 	builtFloor({{20.0F, -5.0F}, {64.0F, -5.0F}, {64.0F, 30.0F}, {20.0F, 30.0F}});
 	drawing->activateWallTool();
 	place({{30.0F, 25.0F}, {38.0F, 0.0F}, {55.0F, 12.0F}});
@@ -1792,7 +1792,7 @@ TEST_F(DrawingCloseTest, WallCloseWhoseClosingSegmentAloneIsUnexploredIsRefused)
 // The ground checks read state the snap memo's key does not cover, so they run on every move:
 // ground seen after the last move shows the halo on the next one, with the snap reused.
 TEST_F(DrawingCloseTest, GroundSeenAfterAMoveReachesThePictureOnTheNext) {
-	seen.visibility.revealLanding(fromLandingPoint(glm::vec2{50.0F, 0.0F}), 15.0F);
+	seen.visibility.revealLanding(pointFromLanding(glm::vec2{50.0F, 0.0F}), 15.0F);
 	builtFloor({{20.0F, -5.0F}, {64.0F, -5.0F}, {64.0F, 30.0F}, {20.0F, 30.0F}});
 	drawing->activateWallTool();
 	place({{30.0F, 25.0F}, {38.0F, 0.0F}, {55.0F, 12.0F}});
@@ -1903,7 +1903,7 @@ namespace {
 			auto& construction = seen.world.getSystem<ecs::ConstructionSystem>();
 			construction.setConstructionWorld(&drawing->world());
 			construction.setDropResourceCallback([this](const std::string& defName, world::WorldPoint at, uint32_t quantity, world::WorldPoint) {
-				drops.push_back({defName, quantity, world_sim::testing::landingMetersOf(at)});
+				drops.push_back({defName, quantity, ecs::test::metersFromLanding(at)});
 			});
 			construction.setStructureDeconstructedCallback([this](ecs::EntityID entity) {
 				const auto* structure = seen.world.getComponent<ecs::Structure>(entity);
@@ -1936,7 +1936,7 @@ namespace {
 		}
 
 		construction::SegmentId wallBlueprint(construction::FoundationId host, glm::vec2 from, glm::vec2 to) {
-			EXPECT_EQ(drawing->devCommitWalls(fromLandingPoints({{from.x, from.y}, {to.x, to.y}}), "Wood", "Standard", host, false).committed, 1);
+			EXPECT_EQ(drawing->devCommitWalls(pointsFromLanding({{from.x, from.y}, {to.x, to.y}}), "Wood", "Standard", host, false).committed, 1);
 			return drawing->world().segments().back().id;
 		}
 
@@ -2027,14 +2027,14 @@ TEST_F(DrawingCutTest, ACutOnASuppliedBlueprintCancelsTheWallsItTakesAndKeepsWha
 // refund once.
 TEST_F(DrawingCutTest, ABuiltCutPlacesARemovalThatTakesItsWallsDownThenTheFloor) {
 	const construction::FoundationId target = builtSite();
-	ASSERT_EQ(drawing->devCommitWalls(fromLandingPoints({{5.0F, 1.0F}, {7.0F, 1.0F}}), "Wood", "Standard", target, true).committed, 1);
+	ASSERT_EQ(drawing->devCommitWalls(pointsFromLanding({{5.0F, 1.0F}, {7.0F, 1.0F}}), "Wood", "Standard", target, true).committed, 1);
 	const construction::SegmentId inCut = drawing->world().segments().back().id;
-	ASSERT_EQ(drawing->devCommitWalls(fromLandingPoints({{5.0F, 4.05F}, {7.5F, 4.05F}}), "Wood", "Standard", target, true).committed, 1);
+	ASSERT_EQ(drawing->devCommitWalls(pointsFromLanding({{5.0F, 4.05F}, {7.5F, 4.05F}}), "Wood", "Standard", target, true).committed, 1);
 	const construction::SegmentId straddling = drawing->world().segments().back().id;
 	const construction::OpeningId door = drawing->devCommitOpening(straddling, 0.5F, "Door", "Regular", true);
 	ASSERT_NE(door, construction::kInvalidOpening);
 	const construction::SegmentId plan = wallBlueprint(target, {5.0F, 2.5F}, {7.0F, 2.5F});
-	ASSERT_EQ(drawing->devCommitWalls(fromLandingPoints({{1.0F, 6.0F}, {4.0F, 6.0F}}), "Wood", "Standard", target, true).committed, 1);
+	ASSERT_EQ(drawing->devCommitWalls(pointsFromLanding({{1.0F, 6.0F}, {4.0F, 6.0F}}), "Wood", "Standard", target, true).committed, 1);
 	const construction::SegmentId kept = drawing->world().segments().back().id;
 
 	// Read afresh each time: spawning the order moves the component pools.
@@ -2139,7 +2139,7 @@ TEST_F(DrawingCutTest, ADevCutReadsItsChainWhereverThePointerIs) {
 	const construction::FoundationId target = builtSite();
 	hover({-20.0F, 4.0F});
 	hover({-30.0F, -6.0F});
-	const auto outcome = drawing->applyModify(target, fromLandingPoints({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
+	const auto outcome = drawing->applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
 	ASSERT_TRUE(outcome.ok) << outcome.reason;
 	ASSERT_NE(outcome.removal, construction::kInvalidRemoval);
 	EXPECT_NEAR(drawing->world().removalAreaSquareMeters(outcome.removal), 16.0F, 1e-3F);
@@ -2149,7 +2149,7 @@ TEST_F(DrawingCutTest, ADevCutReadsItsChainWhereverThePointerIs) {
 // keeps its outline and manifest, and the order waits again with its work to do. With the wall gone it completes.
 TEST_F(DrawingCutTest, ARemovalDoesNotCompleteUnderAWall) {
 	const construction::FoundationId target = builtSite();
-	const auto						 outcome = drawing->applyModify(target, fromLandingPoints({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
+	const auto						 outcome = drawing->applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
 	ASSERT_TRUE(outcome.ok) << outcome.reason;
 	auto* order = seen.world.getComponent<ecs::StructureBlueprint>(outcome.entity);
 	order->workDone = 0.0F;
@@ -2172,7 +2172,7 @@ TEST_F(DrawingCutTest, ARemovalDoesNotCompleteUnderAWall) {
 // nothing to finish, its salvage reads empty, and completing it fails; the floor's own teardown refunds the whole once.
 TEST_F(DrawingCutTest, ACancelledOrderHasNothingLeftToFinishOrSalvage) {
 	const construction::FoundationId target = builtSite();
-	const auto						 outcome = drawing->applyModify(target, fromLandingPoints({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
+	const auto						 outcome = drawing->applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
 	ASSERT_TRUE(outcome.ok) << outcome.reason;
 	auto* order = seen.world.getComponent<ecs::StructureBlueprint>(outcome.entity);
 	order->workDone = order->workTotal / 2.0F;
@@ -2197,7 +2197,7 @@ TEST_F(DrawingCutTest, ARemovalWithNoSiteToWorkIsRefusedBeforeItsWallsGo) {
 	const auto						 wall =
 		drawing->world().commitSegment(construction::test::at(geometry::quantize({5.0F, 1.0F})), construction::test::at(geometry::quantize({7.0F, 1.0F})), "Wood", "Standard", target, 0);
 	ASSERT_TRUE(wall.ok());
-	const auto outcome = drawing->applyModify(target, fromLandingPoints({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
+	const auto outcome = drawing->applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
 	EXPECT_FALSE(outcome.ok);
 	EXPECT_EQ(outcome.reason, "the foundation has no site to work");
 	EXPECT_TRUE(drawing->world().removals().empty());
@@ -2224,20 +2224,20 @@ TEST_F(DrawingCutTest, ACutHoveredBeforeAnotherChangeWentPendingPlacesNothing) {
 // demolition, no opening on such a wall.
 TEST_F(DrawingCutTest, TheDevVerbsKeepOffAPartBeingRemoved) {
 	const construction::FoundationId target = builtSite();
-	ASSERT_EQ(drawing->devCommitWalls(fromLandingPoints({{1.0F, 6.0F}, {7.0F, 6.0F}}), "Wood", "Standard", target, true).committed, 1);
+	ASSERT_EQ(drawing->devCommitWalls(pointsFromLanding({{1.0F, 6.0F}, {7.0F, 6.0F}}), "Wood", "Standard", target, true).committed, 1);
 	const construction::SegmentId bar = drawing->world().segments().back().id;
-	const auto					  outcome = drawing->applyModify(target, fromLandingPoints({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
+	const auto					  outcome = drawing->applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
 	ASSERT_TRUE(outcome.ok) << outcome.reason;
 	seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(bar)->entity)->demolishing = true;
 
-	const auto onPart = drawing->devCommitWalls(fromLandingPoints({{5.0F, 1.0F}, {7.0F, 1.0F}}), "Wood", "Standard", target, false);
+	const auto onPart = drawing->devCommitWalls(pointsFromLanding({{5.0F, 1.0F}, {7.0F, 1.0F}}), "Wood", "Standard", target, false);
 	EXPECT_EQ(onPart.committed, 0);
 	EXPECT_EQ(onPart.skippedOnRemoval, 1);
-	const auto join = drawing->devCommitWalls(fromLandingPoints({{3.0F, 2.0F}, {3.0F, 6.0F}}), "Wood", "Standard", target, false);
+	const auto join = drawing->devCommitWalls(pointsFromLanding({{3.0F, 2.0F}, {3.0F, 6.0F}}), "Wood", "Standard", target, false);
 	EXPECT_EQ(join.committed, 0);
 	EXPECT_EQ(join.skippedOnRemoval, 1) << "it would split the wall being demolished";
 	EXPECT_EQ(drawing->devCommitOpening(bar, 0.5F, "Door", "Regular", false), construction::kInvalidOpening);
-	const auto kept = drawing->devCommitWalls(fromLandingPoints({{1.0F, 2.0F}, {3.0F, 2.0F}}), "Wood", "Standard", target, false);
+	const auto kept = drawing->devCommitWalls(pointsFromLanding({{1.0F, 2.0F}, {3.0F, 2.0F}}), "Wood", "Standard", target, false);
 	EXPECT_EQ(kept.committed, 1) << "the floor that stays takes a wall";
 }
 
@@ -2245,7 +2245,7 @@ TEST_F(DrawingCutTest, TheDevVerbsKeepOffAPartBeingRemoved) {
 // demolished, it is refused.
 TEST_F(DrawingCutTest, EdgeFillKeepsOffAPartBeingRemovedAndAWallBeingDemolished) {
 	const construction::FoundationId target = builtSite();
-	const auto						 outcome = drawing->applyModify(target, fromLandingPoints({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
+	const auto						 outcome = drawing->applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
 	ASSERT_TRUE(outcome.ok) << outcome.reason;
 	drawing->activateWallTool();
 	clickHolding({6.0F, 0.05F}, true);
@@ -2265,7 +2265,7 @@ TEST_F(DrawingCutTest, EdgeFillKeepsOffAPartBeingRemovedAndAWallBeingDemolished)
 		static_cast<std::size_t>(reflex - lRing.begin()),
 		assets::ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard")->halfThicknessMm
 	));
-	ASSERT_EQ(drawing->devCommitWalls(fromLandingPoints({{fillEnd.x, 1.0F}, {fillEnd.x, 8.0F}}), "Wood", "Standard", l.id, true).committed, 1);
+	ASSERT_EQ(drawing->devCommitWalls(pointsFromLanding({{fillEnd.x, 1.0F}, {fillEnd.x, 8.0F}}), "Wood", "Standard", l.id, true).committed, 1);
 	const construction::SegmentId stem = drawing->world().segments().back().id;
 	seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(stem)->entity)->demolishing = true;
 	clickHolding({27.0F, 3.95F}, true);
@@ -2314,7 +2314,7 @@ namespace {
 
 		// Commit `chain`; the slant is gone, cut into pieces.
 		void split(const std::vector<cedar::Vec2>& chain) {
-			EXPECT_GT(drawing->devCommitWalls(fromLandingPoints(chain), "Wood", "Standard", target, false).committed, 0);
+			EXPECT_GT(drawing->devCommitWalls(pointsFromLanding(chain), "Wood", "Standard", target, false).committed, 0);
 			EXPECT_EQ(drawing->world().getSegment(slant), nullptr);
 		}
 
@@ -2414,7 +2414,7 @@ TEST_F(DrawingWallSplitTest, AnEvenSplitSharesTheSameWayWhicheverEndTheWallWasDr
 		const glm::vec2		right{7.0F, y};
 		const construction::SegmentId bar = wallBlueprint(target, reversed ? right : left, reversed ? left : right);
 		seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(bar)->entity)->required = {{"Wood", 7}};
-		EXPECT_GT(drawing->devCommitWalls(fromLandingPoints({{4.0F, y - 0.4F}, {4.0F, y}}), "Wood", "Standard", target, false).committed, 0);
+		EXPECT_GT(drawing->devCommitWalls(pointsFromLanding({{4.0F, y - 0.4F}, {4.0F, y}}), "Wood", "Standard", target, false).committed, 0);
 		ASSERT_EQ(drawing->world().getSegment(bar), nullptr) << "split";
 		for (const construction::WallSegment& wall : drawing->world().segments()) {
 			if (construction::test::millimeters(wall.lineStart).y != geometry::quantize(cedar::Vec2{0.0F, y}).y || construction::test::millimeters(wall.lineEnd).y != construction::test::millimeters(wall.lineStart).y) {
@@ -2433,11 +2433,11 @@ TEST_F(DrawingWallSplitTest, AnEvenSplitSharesTheSameWayWhicheverEndTheWallWasDr
 		const geometry::Vec2i64 joint{top.x, (top.y + bottom.y) / 2};
 		const geometry::Vec2i64 from = upward ? bottom : top;
 		const geometry::Vec2i64 to = upward ? top : bottom;
-		ASSERT_EQ(drawing->devCommitWalls(fromLandingPoints({geometry::dequantize(from), geometry::dequantize(to)}), "Wood", "Standard", target, false).committed, 1);
+		ASSERT_EQ(drawing->devCommitWalls(pointsFromLanding({geometry::dequantize(from), geometry::dequantize(to)}), "Wood", "Standard", target, false).committed, 1);
 		const construction::SegmentId bar = drawing->world().segments().back().id;
 		seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(bar)->entity)->required = {{"Wood", 7}};
 		const geometry::Vec2i64 partitionStart{joint.x - 1000, joint.y};
-		EXPECT_GT(drawing->devCommitWalls(fromLandingPoints({geometry::dequantize(partitionStart), geometry::dequantize(joint)}), "Wood", "Standard", target, false).committed, 0);
+		EXPECT_GT(drawing->devCommitWalls(pointsFromLanding({geometry::dequantize(partitionStart), geometry::dequantize(joint)}), "Wood", "Standard", target, false).committed, 0);
 		ASSERT_EQ(drawing->world().getSegment(bar), nullptr) << "split";
 		int pieces = 0;
 		for (const construction::WallSegment& wall : drawing->world().segments()) {
@@ -2494,7 +2494,7 @@ TEST_F(DrawingWallSplitTest, DemolishingThePiecesOfABuiltWallReturnsNoMoreThanTh
 // and handed back to be destroyed, and the floor keeps its whole manifest, so its own teardown refunds it once.
 TEST_F(DrawingCutTest, CancellingARemovalLeavesTheWholeFloorToItsOwnTeardown) {
 	const construction::FoundationId target = builtSite();
-	const auto						 outcome = drawing->applyModify(target, fromLandingPoints({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
+	const auto						 outcome = drawing->applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
 	ASSERT_TRUE(outcome.ok) << outcome.reason;
 	ASSERT_NE(outcome.removal, construction::kInvalidRemoval);
 	runConstruction(30);
@@ -2536,7 +2536,7 @@ namespace {
 			playerOrdered = builtWall({5.0F, 2.5F}, {7.0F, 2.5F});
 			blueprintOf(drawing->world().getSegment(playerOrdered)->entity).demolishing = true;
 
-			const auto outcome = drawing->applyModify(target, fromLandingPoints({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
+			const auto outcome = drawing->applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
 			ASSERT_TRUE(outcome.ok) << outcome.reason;
 			removal = outcome.removal;
 			order = outcome.entity;
@@ -2547,7 +2547,7 @@ namespace {
 		}
 
 		construction::SegmentId builtWall(glm::vec2 from, glm::vec2 to) {
-			EXPECT_EQ(drawing->devCommitWalls(fromLandingPoints({{from.x, from.y}, {to.x, to.y}}), "Wood", "Standard", target, true).committed, 1);
+			EXPECT_EQ(drawing->devCommitWalls(pointsFromLanding({{from.x, from.y}, {to.x, to.y}}), "Wood", "Standard", target, true).committed, 1);
 			return drawing->world().segments().back().id;
 		}
 
@@ -2581,7 +2581,7 @@ namespace {
 			const glm::vec2		at = world::offset(world::WorldPoint{}, seen.world.getComponent<ecs::Location>(structure)->point);
 			const ecs::EntityID colonist = seen.world.createEntity();
 			seen.world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{.name = "Mara"});
-			ecs::setPosition(seen.world, colonist, fromLandingPoint(at));
+			ecs::setPosition(seen.world, colonist, pointFromLanding(at));
 			seen.world.addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
 			seen.world.addComponent<ecs::Memory>(colonist, ecs::Memory{});
 			seen.world.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist());
@@ -2589,8 +2589,8 @@ namespace {
 			seen.world.addComponent<ecs::Action>(colonist, ecs::Action{});
 			ecs::ChainTarget destination;
 			destination.identity = ecs::EntityKey{structure};
-			destination.position = fromLandingPoint(at);
-			destination.goal = fromLandingPoint(at);
+			destination.position = pointFromLanding(at);
+			destination.goal = pointFromLanding(at);
 			const ecs::GoalTask* goal = goalOn(structure);
 			EXPECT_EQ(
 				ecs::testing::startChainAt(
@@ -2663,7 +2663,7 @@ TEST_F(DrawingRemovalCancelTest, CancelledBeforeAnyWallWorkEveryWallAndOpeningSt
 	EXPECT_TRUE(validator.validateModifyTarget(target, true, drawing->foundationBlueprint(target)).ok()) << "Modify is offered again";
 	EXPECT_EQ(drawing->world().removalAt(construction::test::at(geometry::quantize({6.0F, 3.5F}))), construction::kInvalidRemoval)
 		<< "nothing reads the part as being removed: items stand on it again";
-	EXPECT_EQ(drawing->devCommitWalls(fromLandingPoints({{5.0F, 3.3F}, {7.0F, 3.3F}}), "Wood", "Standard", target, false).committed, 1)
+	EXPECT_EQ(drawing->devCommitWalls(pointsFromLanding({{5.0F, 3.3F}, {7.0F, 3.3F}}), "Wood", "Standard", target, false).committed, 1)
 		<< "a wall goes on the part again";
 }
 
@@ -2751,7 +2751,7 @@ TEST_F(DrawingRemovalCancelTest, DemolishFoundationWaitsOnWallsThenTakesTheRemov
 // withdraws them, leaving no record and no order behind.
 TEST_F(DrawingRemovalCancelTest, CancelledThenCutAgainThenCancelledAgainKeepsItsRecordsStraight) {
 	ASSERT_EQ(drawing->cancelRemovalForPlayer(removal), order);
-	const auto again = drawing->applyModify(target, fromLandingPoints({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
+	const auto again = drawing->applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
 	ASSERT_TRUE(again.ok) << again.reason;
 	EXPECT_NE(again.removal, removal);
 	EXPECT_NE(again.entity, order);
@@ -2859,9 +2859,9 @@ TEST_F(DrawingCloseTest, ARemovalCancelsWithNoConstructionCallbacks) {
 			.phase = ecs::StructureBlueprint::BuildPhase::Complete, .required = {{"Wood", 40}}, .delivered = {{"Wood", 40}}
 		}
 	);
-	ASSERT_EQ(drawing->devCommitWalls(fromLandingPoints({{5.0F, 1.0F}, {7.0F, 1.0F}}), "Wood", "Standard", target, true).committed, 1);
+	ASSERT_EQ(drawing->devCommitWalls(pointsFromLanding({{5.0F, 1.0F}, {7.0F, 1.0F}}), "Wood", "Standard", target, true).committed, 1);
 	const construction::SegmentId wall = drawing->world().segments().back().id;
-	const auto					  outcome = drawing->applyModify(target, fromLandingPoints({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
+	const auto					  outcome = drawing->applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
 	ASSERT_TRUE(outcome.ok) << outcome.reason;
 	EXPECT_EQ(drawing->cancelRemovalForPlayer(outcome.removal), outcome.entity);
 	EXPECT_FALSE(seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(wall)->entity)->demolishing);
@@ -2873,7 +2873,7 @@ TEST_F(DrawingCloseTest, ARemovalCancelsWithNoConstructionCallbacks) {
 // fraction of a millimetre off the wall as for one exactly on it.
 TEST_F(DrawingCutTest, AWallJoiningAWallBeingDemolishedIsRefused) {
 	const construction::FoundationId target = builtSite();
-	ASSERT_EQ(drawing->devCommitWalls(fromLandingPoints({{1.0F, 6.0F}, {7.0F, 6.0F}}), "Wood", "Standard", target, true).committed, 1);
+	ASSERT_EQ(drawing->devCommitWalls(pointsFromLanding({{1.0F, 6.0F}, {7.0F, 6.0F}}), "Wood", "Standard", target, true).committed, 1);
 	const construction::SegmentId bar = drawing->world().segments().back().id;
 	seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(bar)->entity)->demolishing = true;
 
@@ -2897,7 +2897,7 @@ TEST_F(DrawingCutTest, AWallJoiningAWallBeingDemolishedIsRefused) {
 
 	const construction::SegmentId slant = wallBlueprint(target, kSlantFrom, kSlantTo);
 	seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(slant)->entity)->demolishing = true;
-	const world_sim::DrawingSystem::DevWallCommit outcome = drawing->devCommitWalls(fromLandingPoints(kPartitionOntoSlant), "Wood", "Standard", target, false);
+	const world_sim::DrawingSystem::DevWallCommit outcome = drawing->devCommitWalls(pointsFromLanding(kPartitionOntoSlant), "Wood", "Standard", target, false);
 	EXPECT_EQ(outcome.committed, 0);
 	EXPECT_EQ(outcome.skippedOnRemoval, 1);
 	EXPECT_NE(drawing->world().getSegment(slant), nullptr) << "not split";
@@ -2938,7 +2938,7 @@ namespace {
 // along it, and every wall left is on its host.
 TEST_F(DrawingCutTest, ACutTakesOneLegOfAnLAndKeepsTheOther) {
 	const construction::FoundationId target = blueprintFloor();
-	ASSERT_EQ(drawing->devCommitWalls(fromLandingPoints({{1.0F, 2.0F}, {3.0F, 2.0F}, {3.0F, 7.0F}}), "Wood", "Standard", target, false).committed, 2);
+	ASSERT_EQ(drawing->devCommitWalls(pointsFromLanding({{1.0F, 2.0F}, {3.0F, 2.0F}, {3.0F, 7.0F}}), "Wood", "Standard", target, false).committed, 2);
 	const construction::SegmentId shortLeg = segmentBetween(drawing->world(), {1.0F, 2.0F}, {3.0F, 2.0F});
 	const construction::SegmentId longLeg = segmentBetween(drawing->world(), {3.0F, 2.0F}, {3.0F, 7.0F});
 	ASSERT_NE(shortLeg, construction::kInvalidSegment);
@@ -2947,7 +2947,7 @@ TEST_F(DrawingCutTest, ACutTakesOneLegOfAnLAndKeepsTheOther) {
 	ASSERT_NE(door, construction::kInvalidOpening);
 	const float doorAlong = drawing->world().getOpening(door)->t;
 
-	const auto outcome = drawing->applyModify(target, fromLandingPoints({{0.0F, 1.0F}, {2.0F, 1.0F}, {2.0F, 3.0F}, {0.0F, 3.0F}}), true);
+	const auto outcome = drawing->applyModify(target, pointsFromLanding({{0.0F, 1.0F}, {2.0F, 1.0F}, {2.0F, 3.0F}, {0.0F, 3.0F}}), true);
 	ASSERT_TRUE(outcome.ok) << outcome.reason;
 	EXPECT_EQ(drawing->world().getSegment(shortLeg), nullptr);
 	ASSERT_NE(drawing->world().getSegment(longLeg), nullptr);
@@ -2961,8 +2961,8 @@ TEST_F(DrawingCutTest, ACutTakesOneLegOfAnLAndKeepsTheOther) {
 // stem, which now meet at a corner; a window on the east half stays at the same place along it.
 TEST_F(DrawingCutTest, ACutTakesOneHalfOfATsBarAndKeepsTheRest) {
 	const construction::FoundationId target = blueprintFloor();
-	ASSERT_EQ(drawing->devCommitWalls(fromLandingPoints({{1.0F, 5.0F}, {5.0F, 5.0F}}), "Wood", "Standard", target, false).committed, 1);
-	drawing->devCommitWalls(fromLandingPoints({{3.0F, 5.0F}, {3.0F, 7.5F}}), "Wood", "Standard", target, false);
+	ASSERT_EQ(drawing->devCommitWalls(pointsFromLanding({{1.0F, 5.0F}, {5.0F, 5.0F}}), "Wood", "Standard", target, false).committed, 1);
+	drawing->devCommitWalls(pointsFromLanding({{3.0F, 5.0F}, {3.0F, 7.5F}}), "Wood", "Standard", target, false);
 	ASSERT_EQ(drawing->world().segments().size(), 3U) << "the stem and the bar's two halves";
 	const construction::SegmentId westHalf = segmentBetween(drawing->world(), {1.0F, 5.0F}, {3.0F, 5.0F});
 	const construction::SegmentId eastHalf = segmentBetween(drawing->world(), {3.0F, 5.0F}, {5.0F, 5.0F});
@@ -2973,7 +2973,7 @@ TEST_F(DrawingCutTest, ACutTakesOneHalfOfATsBarAndKeepsTheRest) {
 	const construction::OpeningId window = drawing->devCommitOpening(eastHalf, 0.5F, "Window", "Regular", false);
 	ASSERT_NE(window, construction::kInvalidOpening);
 
-	const auto outcome = drawing->applyModify(target, fromLandingPoints({{0.0F, 4.0F}, {2.0F, 4.0F}, {2.0F, 6.0F}, {0.0F, 6.0F}}), true);
+	const auto outcome = drawing->applyModify(target, pointsFromLanding({{0.0F, 4.0F}, {2.0F, 4.0F}, {2.0F, 6.0F}, {0.0F, 6.0F}}), true);
 	ASSERT_TRUE(outcome.ok) << outcome.reason;
 	EXPECT_EQ(drawing->world().getSegment(westHalf), nullptr);
 	EXPECT_NE(drawing->world().getSegment(eastHalf), nullptr);
@@ -2994,11 +2994,11 @@ TEST_F(DrawingCutTest, ACutThatLeavesTheDeliveriesEnoughStartsTheBuildOnTheNextP
 	site.delivered = {{"Wood", requiredFor(48.0F)}};
 	ASSERT_FALSE(site.materialsComplete());
 	const ecs::EntityID pile = seen.world.createEntity();
-	ecs::setPosition(seen.world, pile, fromLandingPoint(glm::vec2{2.0F, 6.0F}));
+	ecs::setPosition(seen.world, pile, pointFromLanding(glm::vec2{2.0F, 6.0F}));
 	seen.world.addComponent<ecs::ResourceStack>(pile, ecs::ResourceStack{5});
 	seen.world.addComponent<ecs::Appearance>(pile, ecs::Appearance{.defName = "Wood"});
 
-	const auto outcome = drawing->applyModify(target, fromLandingPoints({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
+	const auto outcome = drawing->applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
 	ASSERT_TRUE(outcome.ok) << outcome.reason;
 	EXPECT_TRUE(site.materialsComplete());
 	EXPECT_TRUE(drops.empty()) << "it holds no more than the smaller floor needs";
@@ -3014,7 +3014,7 @@ TEST_F(DrawingCutTest, ACutThatLeavesTheDeliveriesEnoughStartsTheBuildOnTheNextP
 	ASSERT_EQ(drops.size(), 1U);
 	EXPECT_EQ(drops.front().quantity, 5U);
 	const ecs::FootprintBounds footprint{drawing->world().get(target)->ring};
-	EXPECT_FALSE(footprint.contains(fromLandingPoint(drops.front().at)));
+	EXPECT_FALSE(footprint.contains(pointFromLanding(drops.front().at)));
 }
 
 // A cut on a floor being built keeps its goal tree, so the builders' claims on it stay good: the same
@@ -3036,7 +3036,7 @@ TEST_F(DrawingCutTest, ACutWhileBuildingKeepsTheSitesGoalsAndMovesTheirSpots) {
 	const uint64_t	  umbrellaId = umbrella->id;
 	const std::size_t spotsBefore = umbrella->builderSpots.size();
 
-	const auto outcome = drawing->applyModify(target, fromLandingPoints({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
+	const auto outcome = drawing->applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
 	ASSERT_TRUE(outcome.ok) << outcome.reason;
 	const auto* followed = ecs::GoalTaskRegistry::Get().getGoalByDestination(siteEntity);
 	ASSERT_NE(followed, nullptr);
@@ -4184,7 +4184,7 @@ TEST_F(DrawingPauseTest, ACameraPanUnderAStillPointerEndsTheRest) {
 		SCOPED_TRACE(::testing::Message() << "zoom " << zoom);
 		toasts.clear();
 		seen.camera.setZoom(zoom);
-		seen.camera.setCenter(fromLandingPoint(glm::vec2(0.0F, 0.0F)));
+		seen.camera.setCenter(pointFromLanding(glm::vec2(0.0F, 0.0F)));
 		drawing->activateWallTool();
 		click({-8.0F, -8.0F});
 		click({8.0F, -8.0F});
@@ -4194,7 +4194,7 @@ TEST_F(DrawingPauseTest, ACameraPanUnderAStillPointerEndsTheRest) {
 
 		const float pixelMeters = 1.0F / (world_sim::testing::kPixelsPerMeter * zoom);
 		for (int tenths = 1; tenths <= 4; ++tenths) {
-			seen.camera.setCenter(fromLandingPoint(glm::vec2(0.0F, static_cast<float>(tenths) * 0.1F * pixelMeters)));
+			seen.camera.setCenter(pointFromLanding(glm::vec2(0.0F, static_cast<float>(tenths) * 0.1F * pixelMeters)));
 			drawing->handleMouseMove(screen.x, screen.y, kViewportWidth, kViewportHeight, true);
 			EXPECT_TRUE(drawing->status().valid) << tenths << " tenths: " << drawing->status().message;
 			EXPECT_FALSE(drawing->snapshot().verdict.proposed) << tenths << " tenths";
@@ -4203,7 +4203,7 @@ TEST_F(DrawingPauseTest, ACameraPanUnderAStillPointerEndsTheRest) {
 		EXPECT_EQ(drawing->status().pointCount, 2);
 		EXPECT_TRUE(toasts.empty()) << lastToast();
 
-		seen.camera.setCenter(fromLandingPoint(glm::vec2(0.0F, pixelMeters)));
+		seen.camera.setCenter(pointFromLanding(glm::vec2(0.0F, pixelMeters)));
 		drawing->handleMouseMove(screen.x, screen.y, kViewportWidth, kViewportHeight, true);
 		EXPECT_FALSE(drawing->status().valid);
 		EXPECT_EQ(drawing->status().message, "wall too short");
@@ -4227,7 +4227,7 @@ TEST_F(DrawingPauseTest, ACameraCreepingInSmallStepsEndsTheRestOnceTheTotalPasse
 	const float pixelMeters = 1.0F / (world_sim::testing::kPixelsPerMeter * seen.camera.zoom());
 	for (int nudge = 1; nudge <= 6; ++nudge) {
 		SCOPED_TRACE(::testing::Message() << nudge << " nudges, " << 0.2F * static_cast<float>(nudge) << " px in all");
-		seen.camera.setCenter(fromLandingPoint(glm::vec2(0.0F, static_cast<float>(nudge) * 0.2F * pixelMeters)));
+		seen.camera.setCenter(pointFromLanding(glm::vec2(0.0F, static_cast<float>(nudge) * 0.2F * pixelMeters)));
 		drawing->handleMouseMove(screen.x, screen.y, kViewportWidth, kViewportHeight, true);
 		const bool resting = !drawing->snapshot().verdict.proposed;
 		EXPECT_EQ(resting, nudge <= 2);

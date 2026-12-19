@@ -1,5 +1,4 @@
 #include "GlobalTaskAdapter.h"
-#include "scenes/game/LandingTestPoints.test.h"
 
 #include "ColonistAdapter.h"
 
@@ -8,6 +7,7 @@
 #include <assets/RecipeRegistry.h>
 #include <ecs/ClaimIndex.h>
 #include <ecs/GoalTaskRegistry.h>
+#include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
@@ -69,7 +69,7 @@ namespace world_sim::adapters {
 			}
 			const ecs::EntityID entity = world.createEntity();
 			world.addComponent<ecs::Colonist>(entity, ecs::Colonist{.name = name});
-			ecs::setPosition(world, entity, world_sim::testing::fromLandingPoint(glm::vec2{0.0F, 0.0F}));
+			ecs::setPosition(world, entity, ecs::test::pointFromLanding(glm::vec2{0.0F, 0.0F}));
 			world.addComponent<ecs::NeedsComponent>(entity, ecs::testing::shippedNeeds());
 			world.addComponent<ecs::Memory>(entity, ecs::Memory{});
 			world.addComponent<ecs::Inventory>(entity, ecs::Inventory::createForColonist());
@@ -77,7 +77,7 @@ namespace world_sim::adapters {
 			world.addComponent<ecs::Action>(entity, ecs::Action{});
 			ecs::ChainTarget structure;
 			structure.identity = ecs::EntityKey{target};
-			structure.position = world_sim::testing::fromLandingPoint(glm::vec2{5.0F, 0.0F});
+			structure.position = ecs::test::pointFromLanding(glm::vec2{5.0F, 0.0F});
 			structure.goal = structure.position;
 			const ecs::GoalTask* goal = ecs::GoalTaskRegistry::Get().getGoalByDestination(target);
 			EXPECT_EQ(
@@ -135,7 +135,7 @@ namespace world_sim::adapters {
 		EXPECT_EQ(walking.label, "Deconstructing");
 		EXPECT_FLOAT_EQ(walking.progress, -1.0F);
 
-		ecs::setPosition(world, worker, world_sim::testing::fromLandingPoint(glm::vec2{5.0F, 0.0F}));
+		ecs::setPosition(world, worker, ecs::test::pointFromLanding(glm::vec2{5.0F, 0.0F}));
 		world.getComponent<ecs::Task>(worker)->state = ecs::TaskState::Arrived;
 		world.getSystem<ecs::ActionSystem>().update(0.0F);
 		const ColonistActivity working = getColonistActivity(world, worker);

@@ -40,7 +40,7 @@ namespace {
 		}
 
 		world_sim::TestBaseResult build(int buildings) {
-			return world_sim::buildTestBase(*drawing, seen.world, world_sim::testing::fromLanding(0.0, 0.0), buildings, [](const world_sim::TestBaseBuilding&) {
+			return world_sim::buildTestBase(*drawing, seen.world, ecs::test::fromLanding(0.0, 0.0), buildings, [](const world_sim::TestBaseBuilding&) {
 				return std::string();
 			});
 		}
@@ -154,7 +154,7 @@ TEST_F(TestBaseTest, HalfTheBuildingsAreSquareToTheScreenAndTheRestAreNot) {
 
 TEST_F(TestBaseTest, ARefusedCellFailsTheWholeCallNamesTheCellAndBuildsNothing) {
 	BaseScene  scene;
-	const auto result = world_sim::buildTestBase(*scene.drawing, scene.seen.world, world_sim::testing::fromLanding(0.0, 0.0), 6, [](const world_sim::TestBaseBuilding& building) {
+	const auto result = world_sim::buildTestBase(*scene.drawing, scene.seen.world, ecs::test::fromLanding(0.0, 0.0), 6, [](const world_sim::TestBaseBuilding& building) {
 		return building.rank == 2 || building.rank == 4 ? std::string("in the river") : std::string();
 	});
 	ASSERT_EQ(result.refused.size(), 2U);

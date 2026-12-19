@@ -1,7 +1,7 @@
 #pragma once
 
 // Tests place things in metres east and north of the landing, the grid's zero, and read positions back as offsets
-// from it.
+// from it: the sim's tests and the game's.
 
 #include <world/coordinates/WorldPoint.h>
 #include <world/coordinates/WorldPointTestSupport.h>
@@ -16,6 +16,10 @@ namespace ecs::test {
 	inline const world::WorldPoint		  kLanding{};
 	inline const world::test::TestPoints fromLanding{kLanding};
 
+	[[nodiscard]] inline world::WorldPoint pointFromLanding(glm::vec2 meters) {
+		return kLanding + meters;
+	}
+
 	[[nodiscard]] inline std::vector<world::WorldPoint> pointsFromLanding(const std::vector<glm::vec2>& meters) {
 		std::vector<world::WorldPoint> points;
 		points.reserve(meters.size());
@@ -27,6 +31,10 @@ namespace ecs::test {
 
 	[[nodiscard]] inline std::optional<world::WorldPoint> pointFromLanding(std::optional<glm::vec2> meters) {
 		return meters.has_value() ? std::optional<world::WorldPoint>(kLanding + *meters) : std::nullopt;
+	}
+
+	[[nodiscard]] inline glm::vec2 metersFromLanding(world::WorldPoint point) {
+		return world::offset(kLanding, point);
 	}
 
 	[[nodiscard]] inline std::optional<glm::vec2> metersFromLanding(std::optional<world::WorldPoint> point) {
