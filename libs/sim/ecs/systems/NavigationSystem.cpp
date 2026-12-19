@@ -1415,8 +1415,8 @@ namespace ecs {
 			return "(" + std::to_string(meters.x) + ", " + std::to_string(meters.y) + ")";
 		}
 
-		std::string millimetersName(geometry::Vec2i64 mm) {
-			return "(" + std::to_string(mm.x) + " mm, " + std::to_string(mm.y) + " mm)";
+		std::string millimetersName(geometry::Vec2i64 millimeters) {
+			return "(" + std::to_string(millimeters.x) + " mm, " + std::to_string(millimeters.y) + " mm)";
 		}
 
 		std::string chunkName(world::ChunkCoordinate coord) {

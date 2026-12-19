@@ -277,7 +277,6 @@ namespace assets {
 		/// One entity's identity for its cooldown and resource pool: its point's 0.1 m cell, the cell colonist
 		/// Memory's place key cuts, and its interned def id. Two bushes of one def in the same tile are two
 		/// entities and never share a regrowth timer or a pool.
-
 		struct EntityStateKey {
 			world::WorldCell cell;
 			uint32_t		 defNameId = 0;
