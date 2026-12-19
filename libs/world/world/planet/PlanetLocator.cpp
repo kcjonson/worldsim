@@ -1,14 +1,16 @@
 #include "world/planet/PlanetLocator.h"
 
+#include <utility>
+
 namespace world {
 
-	PlanetLocator::PlanetLocator(double planetRadiusMeters, worldgen::LatLon landingOrigin)
-		: projection(planetRadiusMeters, landingOrigin.latDeg, landingOrigin.lonDeg) {}
+	PlanetLocator::PlanetLocator(worldgen::SheetMapping sheetMapping)
+		: mapping(std::move(sheetMapping)) {}
 
 	worldgen::LatLon PlanetLocator::latLonAt(WorldPoint point) const {
-		// The projection is laid from the landing, which is the landing-laid sheet's zero.
-		const glm::dvec2 fromLanding = offsetExact(WorldPoint{}, point);
-		return projection.worldToLatLon(fromLanding.x, fromLanding.y);
+		// The short way round from the sheet's zero; the mapping takes longitude past the seam back into range.
+		const glm::dvec2 fromZero = offsetExact(WorldPoint{}, point);
+		return mapping.toLatLon(fromZero.x, fromZero.y);
 	}
 
 } // namespace world

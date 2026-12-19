@@ -203,7 +203,10 @@ namespace {
 			registry.loadDefinitionsFromFolder((test_support::repoRoot() / "assets" / "world").string(), assets::AssetChecks::Game);
 			if (planet) {
 				const std::vector<worldgen::LandingSite> sites = worldgen::findSuggestedLandingSites(
-					planet, assets::biomeProvisionsFromDefinitions(registry), worldgen::quickStartSiteQuery()
+					planet,
+					assets::biomeProvisionsFromDefinitions(registry),
+					worldgen::SheetMapping::landingLaid(planet->derived.planetRadiusMeters, 0.0, 0.0),
+					worldgen::quickStartSiteQuery()
 				);
 				if (!sites.empty()) {
 					landing = sites.front().origin;
