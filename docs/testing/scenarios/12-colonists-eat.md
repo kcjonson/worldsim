@@ -74,13 +74,13 @@ rely on).
     - Set her Hunger to 40 (`/api/dev/need?colonist=<id>&need=Hunger&value=40`): she walks past the berry box to the stew box (3 - 0.6 against 2 - 0.2).
     - Read `what=storage`: the stew box holds 1 and the berry box still 4. Read `what=colonists`: her Hunger is past 95 and `ate_good_meal` is held.
 
-11. Plain eats nearer berries over stew too far off. Pick a valid spot `HX, HY` at least 60 m from every storage container so far, with `HX+2` and `HX-20` valid too.
+11. Plain eats nearer berries over stew too far off. Pick a valid spot `HX, HY` at least 60 m from every storage container so far, with `HX+2` and `HX-40` valid too.
     - Pause (`/api/control?action=pause`).
     - Spawn the berry box 2 m east: `/api/dev/spawn?def=StorageBox&at=<HX+2>,<HY>&n=1&scatter=0`, then `/api/dev/give?material=Berry&n=4&where=storage&at=<HX+2>,<HY>`.
-    - Spawn the stew box 20 m west: `/api/dev/spawn?def=StorageBox&at=<HX-20>,<HY>&n=1&scatter=0`, then `/api/dev/give?material=MushroomStew&n=2&where=storage&at=<HX-20>,<HY>`.
+    - Spawn the stew box 40 m west: `/api/dev/spawn?def=StorageBox&at=<HX-40>,<HY>&n=1&scatter=0`, then `/api/dev/give?material=MushroomStew&n=2&where=storage&at=<HX-40>,<HY>`.
     - Spawn Plain between them: `/api/dev/colonist?at=<HX>,<HY>&name=Plain`, and read his `id` from `what=colonists`.
     - Resume and wait about 1.5 s.
-    - Set his Hunger to 40 (`/api/dev/need?colonist=<id>&need=Hunger&value=40`): the stew is 8 m past what its quality is worth, so he eats berries, from the berry box or a nearer bush.
+    - Set his Hunger to 40 (`/api/dev/need?colonist=<id>&need=Hunger&value=40`): the stew is 38 m further than the berries, past the 10 m its quality is worth and the 20 m it is worth to a gourmand (a new colonist's traits are random), so he eats berries, from the berry box or a nearer bush.
     - Read `what=storage` once his Hunger is past 95: the stew box still holds 2.
 
 ---
@@ -103,8 +103,8 @@ GET /api/state?what=colonists
 ## Pass / fail
 
 **Pass:** two colonists never cut one bush at once and each eats to 95; each meal from a storage container or heap
-takes 2 to 4 berries, never a pack-full; food in the pack is eaten with no walk to other food; the stew gives `ate_good_meal` and berries never do; stew 6 m off beats berries 2 m off, and stew 20 m off does not.
+takes 2 to 4 berries, never a pack-full; food in the pack is eaten with no walk to other food; the stew gives `ate_good_meal` and berries never do; stew 6 m off beats berries 2 m off, and stew 40 m off does not.
 
 **Fail:** both colonists cut the same bush in one go; a hungry colonist with food in reach stands
 frozen; a meal ends below 95 with food still in the pack; a colonist empties the storage container or heap into its pack; a berry meal gives `ate_good_meal`; the
-stew gives none; a repeat meal records a second `ate_good_meal`; Picky eats berries with the stew 6 m off, or Plain walks 20 m to the stew.
+stew gives none; a repeat meal records a second `ate_good_meal`; Picky eats berries with the stew 6 m off, or Plain walks 40 m to the stew.
