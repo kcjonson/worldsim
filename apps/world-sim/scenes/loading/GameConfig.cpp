@@ -102,6 +102,18 @@ namespace world_sim {
 							load.actions.groundSleepQuality * assets::kQualityHighest
 						));
 					}
+					// A harvestable is marked by the kind its order names, one that takes harvestables.
+					if (def->capabilities.harvestable.has_value()) {
+						const std::string&							 order = def->capabilities.harvestable->orderKind;
+						const assets::EntryHandle<assets::MarkEntry> kind = load.entries.findMark(order);
+						if (!kind.valid() || load.entries.marks[kind.index].on != assets::CapabilityType::Harvestable) {
+							load.errors.push_back(
+								std::format(
+									"[assets] {}: its harvestable order \"{}\" names no mark kind that takes harvestables", name, order
+								)
+							);
+						}
+					}
 				}
 				// Every colonist's needs are built from the human's.
 				std::vector<std::string> needErrors = load.needLevels.load(load.entries, kHuman);

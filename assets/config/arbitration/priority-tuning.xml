@@ -68,5 +68,12 @@
     <StoragePriority>
       <weight>300</weight>
     </StoragePriority>
+
+    <!-- Marked work (colony-orders.md): a player mark adds this to its work option's within-rung score, about one
+         priority step (12 m of the distance factor), so a marked tree wins over a build at a similar distance and a
+         build right beside him wins over a marked tree far off. -->
+    <MarkBonus>
+      <bonus>60</bonus>
+    </MarkBonus>
   </Bonuses>
 </arbitration>

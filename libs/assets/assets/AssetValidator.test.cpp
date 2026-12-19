@@ -76,6 +76,18 @@ TEST(AssetValidatorTest, CleanSimpleDefHasNoErrors) {
 	EXPECT_FALSE(r.hasErrors());
 }
 
+// A harvestable names the kind of mark that takes it (colony-orders.md); one that names none fails the load.
+TEST(AssetValidatorTest, AHarvestableNamesItsOrderKind) {
+	TempAssets		  t;
+	const std::string stone = "<defName>Stone</defName><assetType>simple</assetType><svgPath>stone.svg</svgPath>";
+	t.writeXml("Stone", oneDef(stone + R"(<capabilities><harvestable yield="Pebble" amount="1"/></capabilities>)"));
+	t.writeFile("Stone/stone.svg", "<svg/>");
+	EXPECT_TRUE(hasMessageContaining(AssetValidator::validate(t.root, ""), Severity::Error, "names no order kind"));
+
+	t.writeXml("Stone", oneDef(stone + R"(<capabilities><harvestable order="mine" yield="Pebble" amount="1"/></capabilities>)"));
+	EXPECT_FALSE(hasMessageContaining(AssetValidator::validate(t.root, ""), Severity::Error, "names no order kind"));
+}
+
 TEST(AssetValidatorTest, MissingSvgIsError) {
 	TempAssets t;
 	t.writeXml("Stone", oneDef("<defName>Stone</defName><assetType>simple</assetType><svgPath>stone.svg</svgPath>"));

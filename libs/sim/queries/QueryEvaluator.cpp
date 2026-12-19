@@ -5,6 +5,7 @@
 #include <ecs/InventoryMass.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/LoosePileIndex.h>
+#include <ecs/MarkRegistry.h>
 #include <ecs/PlacedItemIndex.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
@@ -362,6 +363,7 @@ namespace queries {
 					source.count = from.count;
 					break;
 				case assets::CandidateSource::GoalBlockers:
+				case assets::CandidateSource::GoalMarked:
 					source.required = assets::CapabilityType::Harvestable;
 					break;
 				case assets::CandidateSource::GoalDestination:
@@ -677,7 +679,7 @@ namespace queries {
 				if (row.fact == fact::kDistance) {
 					distanceWeight += weight;
 				} else if (kFactSpecs[row.fact].scope == FactScope::Item && kFactSpecs[row.fact].answered && !isPlaceFact(row.fact) &&
-						   weight != 0.0F) {
+						   weight != 0.0F && (row.fact != fact::kMarked || anyMarks())) {
 					// The best a remembered thing could add apart from distance: place facts read 0 on a thing, and so
 					// does a fact nothing answers.
 					const FactSpec& spec = kFactSpecs[row.fact];
@@ -699,6 +701,9 @@ namespace queries {
 				stamp = combined(stamp, goal.destination);
 				stamp = combined(stamp, std::hash<world::WorldPoint>{}(goal.destinationPosition));
 				stamp = combined(stamp, (uint64_t{goal.item} << 8) | goal.destinationPriority);
+				if (goal.marked.has_value()) {
+					stamp = combined(stamp, std::hash<ecs::PlaceKey>{}(*goal.marked));
+				}
 				const auto point = [](const world::WorldPoint& at) { return std::hash<world::WorldPoint>{}(at); };
 				for (const world::WorldPoint& spot : goal.builderSpots) {
 					stamp = combined(stamp, point(spot));
@@ -713,7 +718,8 @@ namespace queries {
 					}
 				}
 			}
-			requestStamp = stamp;
+			// A mark placed or taken off moves what `marked` reads.
+			requestStamp = combined(stamp, world.marks != nullptr ? world.marks->version() : 0U);
 		}
 
 		/// The record kept for this creature and query, made only for an evaluation that walks, its definition
@@ -846,6 +852,9 @@ namespace queries {
 			}
 			if (factIndex == fact::kDestinationDistance) {
 				return request.goal != nullptr ? glm::length(world::offset(request.goal->destinationPosition, candidate.position)) : 0.0F;
+			}
+			if (factIndex == fact::kMarked) {
+				return candidate.thing() != nullptr && world.marks != nullptr && world.marks->marked(*candidate.thing()) ? 1.0F : 0.0F;
 			}
 			if (isPlaceFact(factIndex) && candidate.kind() != CandidateKind::Place) {
 				return 0.0F;
@@ -1319,6 +1328,14 @@ namespace queries {
 				if (source.source == assets::CandidateSource::GoalBlockers && !source.fallback && keptThing != nullptr && footprint) {
 					if (blocks(*keptThing)) {
 						considerBlocker(source, false, keepKey, *keptThing);
+					}
+					keptConsidered = KeptTarget{.kind = CandidateKind::Thing, .identity = keepKey};
+					return !evaluator.upperClass.empty();
+				}
+				if (source.source == assets::CandidateSource::GoalMarked && !source.fallback && keptThing != nullptr &&
+					request.goal != nullptr && request.goal->marked.has_value()) {
+					if (*request.goal->marked == keepKey) {
+						considerMarked(source, false);
 					}
 					keptConsidered = KeptTarget{.kind = CandidateKind::Thing, .identity = keepKey};
 					return !evaluator.upperClass.empty();
@@ -1908,6 +1925,26 @@ namespace queries {
 				   request.goal->footprint->blockedBy(evaluator.registry, known.defNameId, known.position);
 		}
 
+		/// Whether the colony holds any mark, so `marked` can lift some candidate.
+		[[nodiscard]] bool anyMarks() const { return world.marks != nullptr && !world.marks->empty(); }
+
+		/// The thing a Marked goal works, when the creature remembers it, as a candidate of the goal's marked row `source`.
+		void considerMarked(const SourcePlan& source, bool fallbackPhase) {
+			const ecs::PlaceKey			 key = *request.goal->marked;
+			const ecs::KnownWorldEntity* known = memory.getWorldEntity(key);
+			if (known == nullptr || (known->capabilityMask & capabilityBit(assets::CapabilityType::Harvestable)) == 0) {
+				return;
+			}
+			QueryCandidate candidate{.identity = key, .sourceRow = source.row, .fallback = fallbackPhase};
+			candidate.defNameId = known->defNameId;
+			candidate.item = evaluator.registry.harvestYieldId(known->defNameId);
+			candidate.position = known->position;
+			candidate.goal = known->position;
+			candidate.offset = world::offset(request.position, known->position);
+			candidate.distance = glm::length(candidate.offset);
+			considerDefined(candidate, fallbackPhase);
+		}
+
 		/// The remembered thing `known` (under `key`) as a candidate of the goal's blockers row `source`.
 		void considerBlocker(const SourcePlan& source, bool fallbackPhase, ecs::PlaceKey key, const ecs::KnownWorldEntity& known) {
 			QueryCandidate candidate{.identity = key, .sourceRow = source.row, .fallback = fallbackPhase};
@@ -2047,6 +2084,11 @@ namespace queries {
 					case assets::CandidateSource::GoalBlockers:
 						if (!placesBelow && request.goal != nullptr && request.goal->footprint != nullptr) {
 							considerBlockers(source, fallbackPhase);
+						}
+						break;
+					case assets::CandidateSource::GoalMarked:
+						if (!placesBelow && request.goal != nullptr && request.goal->marked.has_value()) {
+							considerMarked(source, fallbackPhase);
 						}
 						break;
 					case assets::CandidateSource::PlaceHere:

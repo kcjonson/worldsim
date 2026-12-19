@@ -12,4 +12,6 @@
   <category id="construction" label="Construction" order="5"/>
   <category id="hauling" label="Hauling" order="6"/>
   <category id="cleaning" label="Cleaning" order="7"/>
+  <category id="gathering" label="Gathering" order="8"/>
+  <category id="food" label="Food" order="9"/>
 </colonyWork>

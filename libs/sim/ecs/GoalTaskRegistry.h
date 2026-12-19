@@ -10,8 +10,10 @@
 // Architecture: docs/technical/task-generation-architecture.md
 
 #include "EntityID.h"
+#include "PlaceKey.h"
 
 #include <assets/AssetDefinition.h>
+#include <assets/Entries.h>
 #include <construction/WallStand.h>
 #include <polygon/Polygon.h>
 #include <world/coordinates/Frame.h>
@@ -41,8 +43,8 @@ namespace ecs {
 
 	/// What colony work a goal stands for, separate from the task a colonist runs to serve it. A Clear removes
 	/// every harvestable on a site's footprint (clearFootprint's blockedBy), which the `clear_site` work entry serves, and a
-	/// Harvest cuts toward the one item it names.
-	enum class GoalType : uint8_t { Haul, Harvest, Clear, Craft, Build, Deconstruct, PlacePackaged };
+	/// Harvest cuts toward the one item it names, and a Marked works the one thing a mark is on (MarkRegistry).
+	enum class GoalType : uint8_t { Haul, Harvest, Clear, Craft, Build, Deconstruct, PlacePackaged, Marked };
 
 	/// Goal status for task hierarchy and dependency tracking
 	enum class GoalStatus : uint8_t {
@@ -59,6 +61,13 @@ namespace ecs {
 		CraftingGoalSystem, // Craft + child Harvest/Haul goals
 		BuildGoalSystem,	// PlacePackaged goals
 		ConstructionGoalSystem, // Foundation lifecycle: Clear, deliver Harvest/Haul, Build goals
+		MarkRegistry,			// One Marked goal per mark
+	};
+
+	/// The thing a Marked goal works: its place key, as Memory and the placement index name it, and its mark's kind.
+	struct MarkedThing {
+		PlaceKey							   key;
+		assets::EntryHandle<assets::MarkEntry> kind;
 	};
 
 	/// A blueprint's footprint: the foundation's ring (CCW, no holes), held as world points and read in the frame at
@@ -142,6 +151,9 @@ namespace ecs {
 		// A Clear goal's footprint, set on Clear goals only: any harvestable inside it serves the goal,
 		// whatever it yields, and the harvest removes it (clearing removes what stands there, regrowing or not).
 		std::optional<FootprintBounds> clearFootprint;
+
+		// A Marked goal's thing, set on Marked goals only. Its destination is where the thing stands.
+		std::optional<MarkedThing> marked;
 
 		// A foundation's construction Build umbrella: the candidate points its builders work from, spaced round the
 		// footprint (construction/BuilderSpots.h). Set as the goal turns Available
@@ -285,6 +297,10 @@ namespace ecs {
 
 		// Index: destination entity → goalId
 		std::unordered_map<EntityID, uint64_t> destinationToGoal;
+		// Top-level goals on an entity; a goal on a place (a mark's) is told apart by its own data.
+		[[nodiscard]] static bool indexedByDestination(const GoalTask& goal) {
+			return !goal.parentGoalId.has_value() && goal.destinationEntity != kInvalidEntity;
+		}
 
 		// Index: GoalType → set of goalIds
 		std::unordered_map<GoalType, std::unordered_set<uint64_t>> typeToGoals;

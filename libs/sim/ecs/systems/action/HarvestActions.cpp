@@ -1,6 +1,8 @@
 #include "../ActionSystem.h"
+#include "../MarkSystem.h"
 
 #include "../../InventoryMass.h"
+#include "../../PlaceKey.h"
 #include "../../PointText.h"
 #include "../../StorageChanges.h"
 #include "../../World.h"
@@ -322,6 +324,12 @@ namespace ecs {
 
 			// Below the full yield when carry- or slot-limited, or the source was gone or regrowing.
 			LOG_INFO(Engine, "[Action] Collected %u of %u x %s", added, source.quantity, source.itemDefName.c_str());
+		}
+		// A cut that landed on a marked thing is the work its mark asked for, whatever goal it was cut for.
+		if (took && source.sourceDefName != source.itemDefName && world != nullptr) {
+			if (auto* marks = world->tryGetSystem<MarkSystem>()) {
+				marks->harvested(placeKey(sourceAt, harvestRegistry.getDefNameId(source.sourceDefName)));
+			}
 		}
 		return took;
 	}

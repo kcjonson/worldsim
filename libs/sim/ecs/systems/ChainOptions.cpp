@@ -7,6 +7,7 @@
 
 #include "ActionSystem.h"
 #include "ChainClaims.h"
+#include "MarkSystem.h"
 #include "NavigationSystem.h"
 #include "PlacedItemSystem.h"
 #include "TimeSystem.h"
@@ -101,6 +102,8 @@ namespace ecs {
 					return GoalType::Deconstruct;
 				case assets::WorkGoal::PlacePackaged:
 					return GoalType::PlacePackaged;
+				case assets::WorkGoal::Marked:
+					return GoalType::Marked;
 				case assets::WorkGoal::Root:
 				case assets::WorkGoal::Care:
 					break;
@@ -108,8 +111,9 @@ namespace ecs {
 			return std::nullopt;
 		}
 
-		constexpr std::array<GoalType, 7> kGoalTypes = {
-			GoalType::Haul, GoalType::Harvest, GoalType::Clear, GoalType::Craft, GoalType::Build, GoalType::Deconstruct, GoalType::PlacePackaged
+		constexpr std::array<GoalType, 8> kGoalTypes = {
+			GoalType::Haul,	 GoalType::Harvest,		GoalType::Clear,		 GoalType::Craft,
+			GoalType::Build, GoalType::Deconstruct, GoalType::PlacePackaged, GoalType::Marked
 		};
 
 		/// A chain target's identity in a refusal (AIDecisionSystem::chainRefusals): a thing's memory key, a storage container's key
@@ -511,6 +515,7 @@ namespace ecs {
 			.outline = foundation != nullptr ? &foundation->ring : nullptr,
 			.wallStands = goal.wallStands,
 			.footprint = goal.clearFootprint.has_value() ? &*goal.clearFootprint : nullptr,
+			.marked = goal.marked.has_value() ? std::optional<PlaceKey>(goal.marked->key) : std::nullopt,
 			.nowhereToStand = GoalTaskRegistry::Get().nowhereToStand(goal.id),
 		};
 		const auto* config = alive ? world.getComponent<StorageConfiguration>(goal.destinationEntity) : nullptr;
@@ -1451,6 +1456,10 @@ namespace ecs {
 				if (goal == nullptr || root == nullptr || root->status == GoalStatus::NowhereToStand) {
 					continue;
 				}
+				// Marked work works the marks of its own kind.
+				if (work.mark.has_value() && (!goal->marked.has_value() || goal->marked->kind != work.mark->handle)) {
+					continue;
+				}
 				const bool stocking = goal->owner == GoalOwner::StorageGoalSystem;
 				if (!work.sourceCarried && !stocking && goal->acceptedDefNameIds.empty()) {
 					// A pile pickup or a withdraw for a goal naming no item has nothing to fetch.
@@ -1562,6 +1571,7 @@ namespace ecs {
 		ChainOffer offer{.chain = work.chain.handle, .kind = ChainEntryKind::Work, .work = {static_cast<uint32_t>(workIndex)}, .carriesIn = work.sourceCarried};
 		offer.goal = {.goalId = goal.id, .rootGoalId = root.id, .item = item, .quantity = item != 0 ? netOfOwnCargo(rootLeft, cargo) : 1U};
 		offer.ages = work.ages;
+		offer.marked = goal.type == GoalType::Marked;
 		offer.gatheringLeg = resolved.gatheringLeg;
 		const bool cuts = resolved.gatheringLeg == GatheringLeg::Cut;
 		const bool picksUp = resolved.gatheringLeg == GatheringLeg::Pile;
@@ -1966,6 +1976,9 @@ namespace ecs {
 		};
 		if (const auto* items = world->tryGetSystem<PlacedItemSystem>()) {
 			queryWorld.placedItems = &items->items();
+		}
+		if (const auto* marks = world->tryGetSystem<MarkSystem>()) {
+			queryWorld.marks = &marks->registry();
 		}
 		if (evaluator->readsStorageContainers(query)) {
 			queryWorld.storageContainers = offer.kind == ChainEntryKind::Work ? storageContainersAboveMinimum(queryWorld.storageContainersStamp)

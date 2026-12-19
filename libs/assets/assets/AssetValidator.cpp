@@ -501,6 +501,18 @@ namespace assets {
 					}
 				}
 
+				// A harvestable names the kind of mark that takes it; the game checks the kind against marks.xml.
+				if (const pugi::xml_node harvestable = assetDef.child("capabilities").child("harvestable");
+					harvestable && std::string_view(harvestable.attribute("order").as_string()).empty()) {
+					report.add(
+						Severity::Error,
+						defName,
+						"order",
+						"<harvestable> names no order kind: give order=\"<a mark id in config/orders/marks.xml>\"",
+						fileCtx
+					);
+				}
+
 				// Documented-but-ignored fields (the parser never reads these).
 				if (assetDef.child("variation")) {
 					report.add(Severity::Warning, defName, "variation", "<variation> is documented but unimplemented; it has no effect", fileCtx);

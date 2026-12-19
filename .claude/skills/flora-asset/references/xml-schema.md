@@ -24,7 +24,7 @@ assets/world/flora/<Name>/<name>.svg      <- for simple assets, referenced by <s
 - `variantCount` — top-level only; number of pre-generated mesh variants. Inside `<rendering>` it is ignored (validator warning).
 - `animation` (optional) — `<type>parametric</type>`, `<windResponse>` 0..1, `<swayFrequency>min,max</swayFrequency>`.
 - `collision` (optional) — physical footprint for nav + Tier-3 collision, separate from the render mesh. **Procedural assets emit it from the generator** (`asset:setCollisionRect(halfW, halfH, cx, cy)`; the shared tree scripts already emit a trunk rect from `trunkWidth`), so a procedural def usually needs no `<collision>` element. For a manual override (or a simple asset), declare `<collision><rect minX="" minY="" maxX="" maxY=""/></collision>` (a trunk-base footprint, not the canopy) or `<collision><polygon><point x="" y=""/>...</polygon></collision>` (>= 3 CCW points). XML wins over a generator emit. Rect or polygon only — there is no `<circle>`.
-- `capabilities` (optional) — `<harvestable .../>`, attrs: `yield`, `amountMin`, `amountMax`, `duration`, `destructive`, `totalResourceMin`, `totalResourceMax`, `requiresTool`, `regrowthTime`.
+- `capabilities` (optional) — `<harvestable .../>`, attrs: `order` (required: `chop` for a tree, `mine` for a rock, `harvest` for any other plant; a kind in `assets/config/orders/marks.xml`), `yield`, `amountMin`, `amountMax`, `duration`, `destructive`, `totalResourceMin`, `totalResourceMax`, `requiresTool`, `regrowthTime`.
 - `placement` — one `<biome name="...">` per biome with `<spawnChance>` and a `<distribution>` (`uniform` | `clumped` | `spaced`) plus its params (`<clumping>` or `<spacing><minDistance>`). Plus `<groups>` and optional `<relationships>` (`<affinity .../>`, `<avoids .../>`).
 
 Biome names must match the worldgen biome ids (e.g. `TemperateDeciduousForest`, `TemperateGrassland`, `TemperateWetland`, `SemiDesert`). Confirm against existing assets / worldgen before inventing one.
@@ -57,7 +57,7 @@ Biome names must match the worldgen biome ids (e.g. `TemperateDeciduousForest`, 
 
 
     <capabilities>
-      <harvestable yield="Wood" amountMin="5" amountMax="8" duration="7.0"
+      <harvestable order="chop" yield="Wood" amountMin="5" amountMax="8" duration="7.0"
                    destructive="false" totalResourceMin="15" totalResourceMax="22" requiresTool="Axe"/>
     </capabilities>
 

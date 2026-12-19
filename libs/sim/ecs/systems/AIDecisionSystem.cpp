@@ -205,6 +205,9 @@ namespace ecs {
 				}
 			}
 
+			option.markBonus =
+				option.chainOffer < offers.size() && offers[option.chainOffer].marked ? priorityConfig.getMarkBonus() : int16_t{0};
+
 			// Task age bonus: old unclaimed goals rise within their tier. A chain option of work ages by the goal it serves,
 			// unless its entry says it does not age.
 			const bool ages = option.chainOffer < offers.size() && offers[option.chainOffer].ages;
@@ -643,6 +646,10 @@ namespace ecs {
 				const bool leftColonyWork = !isColonyMember(*world, entity) && isColonyWork(task);
 				const bool rootGone = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.rootGoalId != 0 &&
 									  GoalTaskRegistry::Get().getGoal(task.chain.goal.rootGoalId) == nullptr;
+				// A mark taken off stops its work at once, a cut under way included: the player took the job back
+				// (colony-orders.md, Cancel).
+				const bool markWithdrawn = rootGone && task.chain.work.valid() && task.chain.work.index < workChains.size() &&
+										   workChains[task.chain.work.index].goalType == GoalType::Marked;
 				// A craft no option of this decision names holds nothing: its next decision picks freely, on any rung.
 				const bool crafts = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.work.valid() &&
 									task.chain.work.index < workChains.size() && workChains[task.chain.work.index].crafts;
@@ -782,7 +789,8 @@ namespace ecs {
 				// non-interruptable block.
 				// A bumped holder was walking when bumped (bumpable), so an action he is in began after, on a target no longer
 				// his: it goes with the task, however uninterruptable.
-				if (shouldSwitch && !leftColonyWork && !bumped && hasActiveAction && previousState == TaskState::Arrived) {
+				if (shouldSwitch && !leftColonyWork && !bumped && !markWithdrawn && hasActiveAction &&
+					previousState == TaskState::Arrived) {
 					// Work under way (a craft at its station, an order's work) ranks on own_unfinished_work: no other work
 					// order takes him off it, only what outranks finishing (an urgent or critical need, a new order, a mood
 					// episode).

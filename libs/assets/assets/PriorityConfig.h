@@ -59,6 +59,11 @@ namespace assets {
 		int16_t weight = 0; // Per-priority-rank score weight (rank 0..3 * weight)
 	};
 
+	/// Marked work (colony-orders.md): a player mark adds `bonus` to its work option's within-rung score.
+	struct MarkBonusConfig {
+		int16_t bonus = 0;
+	};
+
 	/// The rungs the decision ranks its options on, each as its position in the ladder (0 the top), the
 	/// handle a work entry's rung is too: a lower position outranks a higher one.
 	struct DecisionRungs {
@@ -123,6 +128,9 @@ namespace assets {
 		/// @return Storage-priority weight value
 		[[nodiscard]] int16_t getStoragePriorityWeight() const;
 
+		/// The within-rung score a player mark adds to its work option.
+		[[nodiscard]] int16_t getMarkBonus() const { return markBonusConfig.bonus; }
+
 		/// Calculate task age bonus
 		/// @param taskAge Age of task in seconds
 		/// @return Age bonus
@@ -162,6 +170,7 @@ namespace assets {
 		DistanceFactorConfig  distanceFactorConfig;
 		InProgressBonusConfig inProgressConfig;
 		StoragePriorityConfig storagePriorityConfig;
+		MarkBonusConfig		  markBonusConfig;
 		TaskAgeBonusConfig	  taskAgeConfig;
 
 		std::vector<std::string> problemList;

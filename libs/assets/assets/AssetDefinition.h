@@ -173,6 +173,7 @@ namespace assets {
 		uint32_t	totalResourceMin = 0; // Min initial resource pool, in yield units (0 = single harvest)
 		uint32_t	totalResourceMax = 0; // Max initial resource pool, in yield units (0 = single harvest)
 		std::string requiredToolType;	 // Tool type a colonist must hold to harvest (empty = none, e.g. "Axe")
+		std::string orderKind;			 // The kind of mark that takes it (assets/config/orders/marks.xml: chop, harvest, mine); required
 	};
 
 	/// Craftable capability - entity is a crafting station

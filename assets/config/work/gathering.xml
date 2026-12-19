@@ -58,10 +58,12 @@
     <do action="deposit" claims="inbound in_flight" amount="carried"/>
   </chain>
 
+  <!-- A source the player marked (colony-orders.md) wins over an unmarked one across the whole distance range. -->
   <query id="cut_for_goal">
     <from yields="goal"/>
     <weigh fact="distance" by="-1"/>
     <weigh fact="destination_distance" by="-1"/>
+    <weigh fact="marked" by="300"/>
   </query>
   <query id="pile_for_goal">
     <from pile="goal"/>
