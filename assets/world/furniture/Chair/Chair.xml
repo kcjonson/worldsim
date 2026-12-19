@@ -19,6 +19,10 @@
     <handsRequired>2</handsRequired>
     <detailLevels>8, 24, 60</detailLevels>
 
+    <capabilities>
+      <sittable comfort="60"/>
+    </capabilities>
+
     <parts>
       <part name="leg">
         <footprint><rect minX="-0.03" minY="-0.03" maxX="0.03" maxY="0.03"/></footprint>
@@ -63,5 +67,8 @@
     <clearance>
       <rect minX="-0.35" minY="0.21" maxX="0.35" maxY="0.91"/>
     </clearance>
+
+    <!-- He sits on the middle of the seat, facing its front. -->
+    <usePose motion="sit" x="0" y="0.05"/>
   </AssetDef>
 </AssetDefinitions>
