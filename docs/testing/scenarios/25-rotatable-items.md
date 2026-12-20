@@ -84,25 +84,25 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 31. Under Alt, turned parallel to the wall: it still slides flush.
 32. Press on the ground, drag onto the HUD and release there, then move over the ground: the ghost follows the pointer and doesn't turn.
 33. Press on the ground and right-click while holding it, then release the left button: placement ends and nothing is selected.
-34. Order Bob to `83,13`, past the box on a straight line through it: he walks round it, never through it.
+34. Order Bob to `71,62`, past the box on a straight line through it: he walks round it, never through it.
 35. Order him back to `65,62`: he walks round it again.
 36. Start placing a `TestPartsBox`: its ghost follows the pointer.
 37. Press E until `what=placement` reads `turnDegrees` 0: the ghost's red front faces down.
-38. Move the pointer onto the box at `80.3,13`: the ghost reads red with "Overlaps an item" beside it (`what=placement` `valid` false, `reason` "Overlaps an item").
-39. Move it onto the crate's target at `87.3,17.5`: red with "Overlaps an item".
+38. Move the pointer onto the box at `68.3,62`: the ghost reads red with "Overlaps an item" beside it (`what=placement` `valid` false, `reason` "Overlaps an item").
+39. Move it onto the crate's target at `75.3,66.5`: red with "Overlaps an item".
 40. Move it across the built wall at `76.5,62`: red with "A wall is in the way".
 41. Move it in front of the bench at `68,66.6`: red with "Too close".
-42. Move it to `80,18.6`, past the bench's clearance: no label, `valid` true.
-43. Move it to `80,18.4`: it slides to `80,18.15`, flush against the clearance's edge, and stays valid.
-44. Move it to `81.25,17`: it slides to `81.4,17`, flush beside the bench's body, and stays valid.
+42. Move it to `68,67.6`, past the bench's clearance: no label, `valid` true.
+43. Move it to `68,67.4`: it slides to `68,67.15`, flush against the clearance's edge, and stays valid.
+44. Move it to `69.25,66`: it slides to `69.4,66`, flush beside the bench's body, and stays valid.
 45. Press Esc: placement ends.
 46. Pick Wall in the Build menu: the wall tool is active (`what=drawing` `tool` `wall`).
-47. Click `85,17.5` on the foundation: one point placed.
-48. Move the pointer to `89,17.5`, through the crate's target: the band reads red with "an item or its clearance is in the way" (`what=drawing` `status.valid` false).
+47. Click `73,66.5` on the foundation: one point placed.
+48. Move the pointer to `77,66.5`, through the crate's target: the band reads red with "an item or its clearance is in the way" (`what=drawing` `status.valid` false).
 49. Click there: no point is added (`status.pointCount` 1).
 50. Press Esc: the point is dropped (`status.pointCount` 0).
-51. Click `77,17.6`: one point placed.
-52. Move the pointer to `83,17.6`, through the bench's clearance and clear of its body: red with the same reason.
+51. Click `65,66.6`: one point placed.
+52. Move the pointer to `71,66.6`, through the bench's clearance and clear of its body: red with the same reason.
 53. Click there: no point is added (`status.pointCount` 1).
 54. Press Esc until the wall tool closes (`tool` `none`).
 55. `spawn?def=TestPartsBox&at=68.2,62&n=1&scatter=0`, into the box: a 400 naming "Overlaps an item".
