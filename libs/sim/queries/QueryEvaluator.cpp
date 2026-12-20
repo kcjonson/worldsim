@@ -42,6 +42,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdlib>
+#include <functional>
 #include <limits>
 #include <numbers>
 #include <string_view>
@@ -701,7 +702,12 @@ namespace queries {
 				stamp = combined(stamp, std::hash<world::WorldPoint>{}(goal.destinationPosition));
 				stamp = combined(stamp, (uint64_t{goal.item} << 8) | goal.destinationPriority);
 				if (goal.marked.has_value()) {
-					stamp = combined(stamp, std::hash<ecs::PlaceKey>{}(*goal.marked));
+					const auto* creature = std::get_if<ecs::MoverKey>(&*goal.marked);
+					stamp = combined(
+						stamp,
+						creature != nullptr ? std::hash<ecs::EntityID>{}(creature->entity)
+											: std::hash<ecs::PlaceKey>{}(std::get<ecs::PlaceKey>(*goal.marked))
+					);
 				}
 				const auto point = [](const world::WorldPoint& at) { return std::hash<world::WorldPoint>{}(at); };
 				for (const world::WorldPoint& spot : goal.builderSpots) {
@@ -986,10 +992,10 @@ namespace queries {
 			return ecs::routeEndAt(*world.navigation, usedItem, request.position, hisLabel, request.agentRadius, target);
 		}
 
-		/// A thing's or a storage container's verdict is under its place key, anything else's under its point's.
+		/// A thing's or a storage container's verdict is under its place key, a creature's under its own, anything else's under
+		/// its point's.
 		[[nodiscard]] bool hasVerdict(const ecs::TargetIdentity& identity, world::WorldPoint target) const {
-			const ecs::PlaceKey* place = ecs::placeKeyOf(identity);
-			return haveMesh && request.reach != nullptr && request.reach->hasVerdict(place != nullptr ? *place : ecs::placeKey(target, 0));
+			return haveMesh && request.reach != nullptr && request.reach->hasVerdict(ecs::verdictKeyOf(identity, target));
 		}
 
 		[[nodiscard]] bool takes(const ecs::ClaimHolder& holder, bool food) const {
@@ -1320,7 +1326,7 @@ namespace queries {
 			for (const SourcePlan& source : plan.sources) {
 				if (source.source == assets::CandidateSource::GoalMarked && !source.fallback && keptThing != nullptr &&
 					request.goal != nullptr && request.goal->marked.has_value()) {
-					if (*request.goal->marked == keepKey) {
+					if (*request.goal->marked == ecs::MarkTarget{keepKey}) {
 						considerMarked(source, false);
 					}
 					keptConsidered = KeptTarget{.kind = CandidateKind::Thing, .identity = keepKey};
@@ -1911,9 +1917,23 @@ namespace queries {
 			return itemBound + (marked ? markedBound : 0.0F);
 		}
 
-		/// The thing a Marked goal works, when the creature remembers it, as a candidate of the goal's marked row `source`.
+		/// The thing a Marked goal works, when the creature remembers it, as a candidate of the goal's marked row `source`; a
+		/// creature it saw lately (the recent-sighting window), where it saw it last. The walk to it follows it from there
+		/// while it is in sight (ActionSystem::sightedAt).
 		void considerMarked(const SourcePlan& source, bool fallbackPhase) {
-			const ecs::PlaceKey			 key = *request.goal->marked;
+			if (const auto* creature = std::get_if<ecs::MoverKey>(&*request.goal->marked)) {
+				const auto	 known = memory.knownDynamicEntities.find(creature->entity);
+				const double since = world.now - (world.recentSightingGameMinutes * ecs::kSimulationSecondsPerGameMinute);
+				if (known == memory.knownDynamicEntities.end() || known->second.lastSeenAt < since ||
+					(world.world != nullptr && !world.world->isAlive(creature->entity))) {
+					return;
+				}
+				QueryCandidate candidate = directCandidate(*creature, source, fallbackPhase, known->second.lastKnownPosition);
+				candidate.defNameId = known->second.defNameId;
+				considerDefined(candidate, fallbackPhase);
+				return;
+			}
+			const ecs::PlaceKey			 key = std::get<ecs::PlaceKey>(*request.goal->marked);
 			const ecs::KnownWorldEntity* known = memory.getWorldEntity(key);
 			if (known == nullptr || (known->capabilityMask & capabilityBit(assets::CapabilityType::Harvestable)) == 0) {
 				return;

@@ -81,6 +81,9 @@ namespace assets {
 			if (def.capabilities.sittable.has_value()) {
 				mask |= static_cast<uint16_t>(1U << static_cast<uint8_t>(CapabilityType::Sittable));
 			}
+			if (def.capabilities.huntable.has_value()) {
+				mask |= static_cast<uint16_t>(1U << static_cast<uint8_t>(CapabilityType::Huntable));
+			}
 			return mask;
 		}
 	} // namespace
@@ -1361,6 +1364,20 @@ namespace assets {
 				if (const pugi::xml_node sittableNode = capabilitiesNode.child(capabilityName(CapabilityType::Sittable))) {
 					if (const std::optional<float> comfort = readQuality(sittableNode, "comfort")) {
 						def.capabilities.sittable = SittableCapability{.comfort = *comfort};
+					}
+				}
+
+				// Huntable capability (a creature a hunt kills)
+				if (const pugi::xml_node huntableNode = capabilitiesNode.child(capabilityName(CapabilityType::Huntable))) {
+					const std::string yieldName = huntableNode.attribute("yield").as_string("");
+					if (yieldName.empty()) {
+						LOG_WARNING(
+							Engine, "AssetDef '%s' has <huntable> without valid 'yield' attribute; skipping capability", def.defName.c_str()
+						);
+					} else {
+						def.capabilities.huntable = HuntableCapability{
+							.yieldDefName = yieldName, .durability = huntableNode.attribute("durability").as_float(40.0F)
+						};
 					}
 				}
 

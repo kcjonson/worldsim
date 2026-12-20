@@ -18,6 +18,7 @@
 #include <cctype>
 #include <cstddef>
 #include <limits>
+#include <variant>
 #include <vector>
 
 namespace world_sim {
@@ -219,8 +220,13 @@ namespace world_sim {
 			if (!mark.kind.valid() || mark.kind.index >= args.entries.marks.size()) {
 				continue;
 			}
+			// A creature's mark has no badge yet (WOR-1485).
+			const auto* place = std::get_if<ecs::PlaceKey>(&target);
+			if (place == nullptr) {
+				continue;
+			}
 			// A kept top is a map lookup; a mark's thing is looked for only once each time the placed chunks change.
-			const Top* top = placedTop(target, mark.position, mark.defNameId, args.placement);
+			const Top* top = placedTop(*place, mark.position, mark.defNameId, args.placement);
 			if (top == nullptr) {
 				continue;
 			}
@@ -233,7 +239,7 @@ namespace world_sim {
 			if (args.preview != nullptr && !args.preview->tool.cancels() && args.preview->tool.kind != mark.kind) {
 				colour.a *= kOtherKindAlpha;
 			}
-			if (std::ranges::binary_search(losing, target)) {
+			if (std::ranges::binary_search(losing, *place)) {
 				// To be taken off: hollow, the dark plate faint under a dashed rim in the kind's colour. A pending change
 				// is not a placed mark, so it shows even where the thing's own mark stands in for the badge.
 				if (screen.x >= -radius && screen.y >= -radius && screen.x <= width + radius && screen.y <= height + radius) {

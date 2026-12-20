@@ -133,6 +133,17 @@ namespace world_sim {
 							load.errors.push_back(std::format("[assets] {}: a harvestable needs a <noun one other>", name));
 						}
 					}
+					// A hunt leaves its yield where the creature fell, as an item storage hauls.
+					if (def->capabilities.huntable.has_value()) {
+						const assets::AssetDefinition* yield = definitions.getDefinition(def->capabilities.huntable->yieldDefName);
+						if (yield == nullptr || !yield->itemProperties.has_value()) {
+							load.errors.push_back(
+								std::format(
+									"[assets] {}: its huntable yield \"{}\" is no item", name, def->capabilities.huntable->yieldDefName
+								)
+							);
+						}
+					}
 				}
 				std::vector<std::string> markErrors = markKindErrors(load.entries);
 				load.errors.insert(load.errors.end(), markErrors.begin(), markErrors.end());

@@ -41,24 +41,36 @@ namespace assets {
 
 	/// Capability type - what kind of interaction an entity supports
 	enum class CapabilityType {
-		Edible,		// Entity can be eaten to restore hunger
-		Drinkable,	// Entity can be drunk from to restore thirst
-		Sleepable,	// Entity can be slept on to restore energy
-		Toilet,		// Entity can be used to relieve bladder
-		Waste,		// Entity is waste (bio pile) - used for clustering toilet locations
-		Carryable,	// Entity can be picked up directly (ground items like stones)
+		Edible,		 // Entity can be eaten to restore hunger
+		Drinkable,	 // Entity can be drunk from to restore thirst
+		Sleepable,	 // Entity can be slept on to restore energy
+		Toilet,		 // Entity can be used to relieve bladder
+		Waste,		 // Entity is waste (bio pile) - used for clustering toilet locations
+		Carryable,	 // Entity can be picked up directly (ground items like stones)
 		Harvestable, // Entity can be harvested for items (bushes, plants)
-		Craftable,	// Entity is a crafting station where items can be made
-		Storage,	// Entity is a storage container that holds items
-		Washable,	// Entity can be washed at to restore hygiene
-		Sittable	// Entity can be sat on (a chair, a stool)
+		Craftable,	 // Entity is a crafting station where items can be made
+		Storage,	 // Entity is a storage container that holds items
+		Washable,	 // Entity can be washed at to restore hygiene
+		Sittable,	 // Entity can be sat on (a chair, a stool)
+		Huntable	 // A creature that can be hunted for what it leaves (a deer)
 	};
 
 	/// Each capability's element name under an asset definition's <capabilities>, by CapabilityType.
-	inline constexpr std::array<const char*, 11> kCapabilityNames = {
-		"edible", "drinkable", "sleepable", "toilet", "waste", "carryable", "harvestable", "craftable", "storage", "washable", "sittable"
+	inline constexpr std::array<const char*, 12> kCapabilityNames = {
+		"edible",
+		"drinkable",
+		"sleepable",
+		"toilet",
+		"waste",
+		"carryable",
+		"harvestable",
+		"craftable",
+		"storage",
+		"washable",
+		"sittable",
+		"huntable"
 	};
-	static_assert(kCapabilityNames.size() == static_cast<std::size_t>(CapabilityType::Sittable) + 1, "a name for every CapabilityType");
+	static_assert(kCapabilityNames.size() == static_cast<std::size_t>(CapabilityType::Huntable) + 1, "a name for every CapabilityType");
 
 	[[nodiscard]] constexpr const char* capabilityName(CapabilityType type) {
 		return kCapabilityNames[static_cast<std::size_t>(type)];
@@ -220,6 +232,12 @@ namespace assets {
 		float comfort = kQualityDefault; // 0 to 100 (Quality.h)
 	};
 
+	/// Huntable capability - a creature a hunt kills, leaving what it yields where it fell
+	struct HuntableCapability {
+		std::string yieldDefName;		// Item definition the hunt leaves (e.g. "Carcass"); required
+		float		durability = 40.0F; // Work units to hunt through, at the Hunting skill's rate, as a harvestable's cut is
+	};
+
 	// ─────────────────────────────────────────────────────────────────────────
 	// Item Properties (for entities that can exist in inventory)
 	// Unified model: entities can be "in world" or "in inventory"
@@ -256,6 +274,7 @@ namespace assets {
 		std::optional<StorageCapability>	 storage;
 		std::optional<WashableCapability>	 washable;
 		std::optional<SittableCapability>	 sittable;
+		std::optional<HuntableCapability>	 huntable;
 
 		/// Whether the entity is a storage container that holds items of `category`: the test every storage rule
 		/// passes before it is offered or set.
@@ -272,8 +291,8 @@ namespace assets {
 		/// Check if entity has any capabilities
 		[[nodiscard]] bool hasAny() const {
 			return edible.has_value() || drinkable.has_value() || sleepable.has_value() || toilet.has_value() || waste.has_value() ||
-				   carryable.has_value() || harvestable.has_value() || craftable.has_value() || storage.has_value() || washable.has_value() ||
-				   sittable.has_value();
+				   carryable.has_value() || harvestable.has_value() || craftable.has_value() || storage.has_value() ||
+				   washable.has_value() || sittable.has_value() || huntable.has_value();
 		}
 
 		/// Check if entity has a specific capability type
@@ -301,6 +320,8 @@ namespace assets {
 					return washable.has_value();
 				case CapabilityType::Sittable:
 					return sittable.has_value();
+				case CapabilityType::Huntable:
+					return huntable.has_value();
 			}
 			return false;
 		}

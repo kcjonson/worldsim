@@ -90,8 +90,8 @@ namespace queries {
 		const world::PointRing* outline = nullptr;
 		/// The sides of a wall its builders may stand on, when it has no builder spots.
 		std::span<const construction::WallStand> wallStands;
-		/// The thing a Marked goal works (`<from goal="marked"/>`); none for any other goal.
-		std::optional<ecs::PlaceKey> marked;
+		/// The thing or creature a Marked goal works (`<from goal="marked"/>`); none for any other goal.
+		std::optional<ecs::MarkTarget> marked;
 		/// A region owns the mark: its cut removes the thing whatever it gives, so it is never passed over for regrowing.
 		bool markedClears = false;
 		/// The goal, or its root, is ecs::GoalStatus::NowhereToStand: its destination is no candidate.

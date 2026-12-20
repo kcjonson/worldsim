@@ -3,7 +3,7 @@
 // MarkSystem - keeps the colony's marks (MarkRegistry) true to the world: a player's mark goes with the thing it is on (a
 // region's goes when the region's own scan no longer finds it), and each mark's wait (no one knows it, no one has the
 // tool, it regrows, no way to it) is read again as the colony changes. A harvest that lands on a marked thing completes
-// its mark, whoever owns it (ActionSystem calls harvested()).
+// its mark, whoever owns it (ActionSystem calls harvested()), and so does a kill of a marked creature (killed()).
 // See /docs/technical/colony-orders.md (The mark store, Offering and ranking).
 
 #include "../ISystem.h"
@@ -56,6 +56,9 @@ namespace ecs {
 		/// for is done. A region's mark on a thing left standing (regrowing) stays; the region clears it.
 		void harvested(const PlaceKey& target, bool removed);
 
+		/// A kill landed on the marked creature: its mark is done.
+		void killed(const MoverKey& creature);
+
 	  private:
 		/// What one reading of the waits asks of the colony, gathered once for every mark it reads.
 		struct Colony {
@@ -69,7 +72,8 @@ namespace ecs {
 			std::unordered_map<std::string, bool> toolHeld;
 		};
 
-		/// The thing is no longer in its chunk's index (felled, cleared, removed). A chunk not placed says nothing.
+		/// The thing is no longer in its chunk's index (felled, cleared, removed), or the creature no longer exists. A chunk
+		/// not placed says nothing.
 		[[nodiscard]] bool	   targetGone(const Mark& mark) const;
 		void				   gatherColony(Colony& colony) const;
 		[[nodiscard]] MarkWait waitOf(const Mark& mark, Colony& colony, double now) const;

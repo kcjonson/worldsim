@@ -128,12 +128,10 @@ namespace ecs {
 		/// The verdict key of what a task is heading for.
 		[[nodiscard]] PlaceKey verdictKeyOf(const Task& task) {
 			if (task.chain.active()) {
-				// As a query reads its candidates' verdicts: a thing's memory key, a storage container's world key, else the point.
+				// As a query reads its candidates' verdicts: a thing's memory key, a storage container's world key, a creature's
+				// own key, else the point.
 				const ChainTarget& target = task.chain.stepTarget;
-				const PlaceKey*	   place = placeKeyOf(target.identity);
-				return verdictKey(
-					place != nullptr ? std::optional(*place) : std::nullopt, target.resolved() ? target.position : task.workTarget()
-				);
+				return ecs::verdictKeyOf(target.identity, target.resolved() ? target.position : task.workTarget());
 			}
 			return verdictKey(std::nullopt, task.workTarget());
 		}
@@ -473,20 +471,10 @@ namespace ecs {
 						}
 						task.clear();
 					} else if (world->hasComponent<WildAnimal>(entity)) {
-						// An animal has no home to go back to: it drops what it was doing, stands, and decides again where it
-						// stands at its interval, not every tick while the ground round it stays unwalkable.
-						if (auto* np = world->getComponent<NavPath>(entity)) {
-							np->valid = false;
-						}
-						movementTarget.active = false;
-						m_claims.retire(task.instanceId);
-						dropRoute(task);
-						if (auto* stale = world->getComponent<Action>(entity)) {
-							stale->clear();
-						}
-						task.clear();
-						task.decideAtInterval = true;
-						task.timeSinceEvaluation = 0.0F;
+						// An animal has no home to go back to: it drops what it was doing and stands (standStill), deciding
+						// again where it stands only at its wild re-evaluation interval while the ground round it stays
+						// unwalkable.
+						standStill(entity, task, movementTarget);
 					} else if (m_colonyOrigin.has_value()) {
 						// Last-resort guarantee: the mesh has NO walkable face anywhere in range
 						// (nearestPathablePoint found nothing -- a degenerate or all-blocked local
@@ -508,6 +496,12 @@ namespace ecs {
 						task.clear();
 					}
 				}
+			}
+
+			// A creature another's action holds (a hunter's kill) stands, starting nothing, until that action is over.
+			if (actionSystem != nullptr && actionSystem->isHeld(entity)) {
+				standStill(entity, task, movementTarget);
+				continue;
 			}
 
 			// Get optional Action component (may be nullptr if entity doesn't have one)
@@ -928,6 +922,21 @@ namespace ecs {
 		m_claims.append(entity, task);
 	}
 
+	void AIDecisionSystem::standStill(EntityID entity, Task& task, MovementTarget& movementTarget) {
+		if (auto* navPath = world->getComponent<NavPath>(entity)) {
+			navPath->valid = false;
+		}
+		movementTarget.active = false;
+		m_claims.retire(task.instanceId);
+		dropRoute(task);
+		if (auto* stale = world->getComponent<Action>(entity)) {
+			stale->clear();
+		}
+		task.clear();
+		task.decideAtInterval = true;
+		task.timeSinceEvaluation = 0.0F;
+	}
+
 	bool AIDecisionSystem::shouldReEvaluate(const Task& task, const NeedsComponent& needs, bool movementTargetActive, bool wild) {
 		const float interval = wild ? kWildReEvalInterval : kReEvalInterval;
 		// Always re-evaluate if no active task, at the interval when a start refused or he holds with no option; a need
@@ -1026,6 +1035,11 @@ namespace ecs {
 		if (haveMesh) {
 			sourceReach.keep({.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, m_tick);
 		}
+		// A creature that has walked out of the place there was no way to may be reached again.
+		sourceReach.forgetMovedCreatures([this](EntityID creature) -> std::optional<world::WorldPoint> {
+			const auto* at = world->isAlive(creature) ? world->getComponent<Location>(creature) : nullptr;
+			return at != nullptr ? std::optional(at->point) : std::nullopt;
+		});
 		const geometry::nav::ComponentLabel hisLabel =
 			haveMesh ? m_navSystem->componentAt(position) : geometry::nav::kNoComponent;
 		// Where a route to a target ends when he is connected to it (routeEndAt) is asked once a decision and kept in
@@ -1438,7 +1452,12 @@ namespace ecs {
 		if (verdict) {
 			const SourceReachMemo::Key now{.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory.beliefVersion};
 			if (task.sourceChoices.empty()) {
-				memo->recordVerdict(verdictKeyOf(task), now, m_tick);
+				const PlaceKey key = verdictKeyOf(task);
+				if (const EntityID creature = creatureOfVerdictKey(key); creature != kInvalidEntity) {
+					memo->recordCreatureVerdict(creature, task.chain.stepTarget.position, now, m_tick);
+				} else {
+					memo->recordVerdict(key, now, m_tick);
+				}
 			}
 			for (const SourceChoice& choice : task.sourceChoices) {
 				memo->recordVerdict(verdictKey(choice.sourceKey, choice.target), now, m_tick);

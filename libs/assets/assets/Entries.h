@@ -232,8 +232,20 @@ namespace assets {
 		float amount = 0.0F;
 	};
 
-	using EffectRow = std::
-		variant<RestoreEffect, ConsumeEffect, TakeEffect, PutEffect, WorkEffect, CraftEffect, SpawnEffect, InstallEffect, DamageEffect>;
+	/// A hunt's end: the target creature dies, and what its huntable yields is left where it fell.
+	struct KillEffect {};
+
+	using EffectRow = std::variant<
+		RestoreEffect,
+		ConsumeEffect,
+		TakeEffect,
+		PutEffect,
+		WorkEffect,
+		CraftEffect,
+		SpawnEffect,
+		InstallEffect,
+		DamageEffect,
+		KillEffect>;
 
 	/// What an action works on, for matching an action group's member to its step's target.
 	struct ActionTarget {
@@ -273,6 +285,8 @@ namespace assets {
 		Pays									 pays = Pays::End;
 		float									 curve = 1.0F;
 		bool									 asleep = false;
+		/// The creature the action is done to stands still while it runs (`holds="target"`): a kill holds its quarry.
+		bool holdsTarget = false;
 		/// The motion clip the creature plays while the action runs (`motion`); empty for none.
 		std::string								 motion;
 		std::optional<ActionTarget>				 on;

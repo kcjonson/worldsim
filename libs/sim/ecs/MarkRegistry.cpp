@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <utility>
+#include <variant>
 
 namespace ecs {
 
@@ -79,7 +80,26 @@ namespace ecs {
 
 	const Mark&
 	MarkRegistry::mark(assets::EntryHandle<assets::MarkEntry> kind, uint32_t defNameId, world::WorldPoint position, double now) {
-		const PlaceKey target = placeKey(position, defNameId);
+		return place(kind, placeKey(position, defNameId), defNameId, position, now);
+	}
+
+	const Mark& MarkRegistry::markCreature(
+		assets::EntryHandle<assets::MarkEntry> kind,
+		EntityID							   creature,
+		uint32_t							   defNameId,
+		world::WorldPoint					   position,
+		double								   now
+	) {
+		return place(kind, MoverKey{creature}, defNameId, position, now);
+	}
+
+	const Mark& MarkRegistry::place(
+		assets::EntryHandle<assets::MarkEntry> kind,
+		const MarkTarget&					   target,
+		uint32_t							   defNameId,
+		world::WorldPoint					   position,
+		double								   now
+	) {
 		if (const auto found = marks.find(target); found != marks.end()) {
 			Mark& existing = found->second;
 			// A region's mark keeps the kind it was placed with; the player's joins it.
@@ -90,31 +110,38 @@ namespace ecs {
 			erase(found, true);
 		}
 		++byDefinition[defNameId];
-		drawChanges.push_back({.position = position, .defNameId = defNameId, .kind = kind});
+		// Only a placed thing draws its mark; a creature's is not drawn on it.
+		if (std::holds_alternative<PlaceKey>(target)) {
+			drawChanges.push_back({.position = position, .defNameId = defNameId, .kind = kind});
+		}
 		Mark& placed = marks[target] =
 			Mark{.target = target, .position = position, .defNameId = defNameId, .kind = kind, .placedAt = now, .byPlayer = true};
 		placeGoal(placed);
 		return placed;
 	}
 
-	void MarkRegistry::erase(std::map<PlaceKey, Mark>::iterator found, bool withGoal) {
+	void MarkRegistry::erase(std::map<MarkTarget, Mark>::iterator found, bool withGoal) {
 		if (withGoal) {
 			GoalTaskRegistry::Get().removeGoal(found->second.goalId);
 		}
-		for (const EntityID owner : found->second.regions) {
-			if (const auto region = regions.find(owner); region != regions.end()) {
-				region->second.things.erase(found->first);
+		if (const auto* thing = std::get_if<PlaceKey>(&found->first)) {
+			for (const EntityID owner : found->second.regions) {
+				if (const auto region = regions.find(owner); region != regions.end()) {
+					region->second.things.erase(*thing);
+				}
 			}
 		}
 		if (const auto count = byDefinition.find(found->second.defNameId); count != byDefinition.end() && --count->second == 0) {
 			byDefinition.erase(count);
 		}
-		drawChanges.push_back({.position = found->second.position, .defNameId = found->second.defNameId, .kind = {}});
+		if (std::holds_alternative<PlaceKey>(found->first)) {
+			drawChanges.push_back({.position = found->second.position, .defNameId = found->second.defNameId, .kind = {}});
+		}
 		marks.erase(found);
 		++changes;
 	}
 
-	bool MarkRegistry::unmark(const PlaceKey& target) {
+	bool MarkRegistry::unmark(const MarkTarget& target) {
 		const auto found = marks.find(target);
 		if (found == marks.end() || !found->second.byPlayer) {
 			return false;
@@ -128,19 +155,19 @@ namespace ecs {
 	}
 
 	std::size_t MarkRegistry::unmarkAll() {
-		std::vector<PlaceKey> players;
+		std::vector<MarkTarget> players;
 		for (const auto& [target, mark] : marks) {
 			if (mark.byPlayer) {
 				players.push_back(target);
 			}
 		}
-		for (const PlaceKey& target : players) {
+		for (const MarkTarget& target : players) {
 			unmark(target);
 		}
 		return players.size();
 	}
 
-	bool MarkRegistry::settle(const PlaceKey& target) {
+	bool MarkRegistry::settle(const MarkTarget& target) {
 		const auto found = marks.find(target);
 		if (found == marks.end()) {
 			return false;
@@ -252,12 +279,12 @@ namespace ecs {
 		return found != regions.end() ? found->second.things.size() : 0U;
 	}
 
-	const Mark* MarkRegistry::find(const PlaceKey& target) const {
+	const Mark* MarkRegistry::find(const MarkTarget& target) const {
 		const auto found = marks.find(target);
 		return found != marks.end() ? &found->second : nullptr;
 	}
 
-	void MarkRegistry::setWait(const PlaceKey& target, MarkWait wait) {
+	void MarkRegistry::setWait(const MarkTarget& target, MarkWait wait) {
 		const auto found = marks.find(target);
 		if (found == marks.end()) {
 			return;
@@ -277,7 +304,7 @@ namespace ecs {
 		regions.clear();
 	}
 
-	void MarkRegistry::forget(const PlaceKey& target) {
+	void MarkRegistry::forget(const MarkTarget& target) {
 		if (const auto found = marks.find(target); found != marks.end()) {
 			erase(found, false);
 		}

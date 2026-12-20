@@ -460,8 +460,8 @@ namespace assets {
 		/// @return The assigned defNameId, or 0 if registration failed
 		uint32_t registerSyntheticDefinition(const std::string& defName, uint16_t capabilityMask);
 
-		/// Get the total number of capability types (Edible..Sittable)
-		static constexpr size_t kCapabilityTypeCount = 11;
+		/// Get the total number of capability types (Edible..Huntable)
+		static constexpr size_t kCapabilityTypeCount = 12;
 
 #ifdef DEVELOPMENT_BUILD
 		/// Lookups keyed by a definition name (getDefinition, getDefNameId) while counting is on. Tests

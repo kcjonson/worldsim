@@ -50,6 +50,13 @@ bool ConfigValidator::validateMemory(const MemoryConfig& config) {
         addError(source, "RecentSighting gameMinutes must be a positive number", "Set <RecentSighting gameMinutes=\"...\"/>");
         return false;
     }
+    if (!std::isfinite(config.inSightGameMinutes()) || config.inSightGameMinutes() <= 0.0F ||
+        config.inSightGameMinutes() > config.recentSightingGameMinutes()) {
+        addError(
+            source, "InSight gameMinutes must be a positive number no longer than RecentSighting", "Set <InSight gameMinutes=\"...\"/>"
+        );
+        return false;
+    }
     return true;
 }
 

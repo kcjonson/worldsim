@@ -166,7 +166,12 @@ namespace world_sim::testing {
 				drawingSystem =
 					std::make_unique<DrawingSystem>(DrawingSystem::Args{.world = &world, .camera = &camera, .navigation = nullptr});
 				gameUI->showCatalogue(assets::RecipeRegistry::Get(), assets::ConstructionRegistry::Get(), drawingSystem->activeMaterial());
-				gameUI->showOrders({{.id = "chop", .label = "Chop"}, {.id = "harvest", .label = "Harvest"}, {.id = "mine", .label = "Mine"}});
+				gameUI->showOrders(
+					{{.id = "chop", .label = "Chop"},
+					 {.id = "harvest", .label = "Harvest"},
+					 {.id = "mine", .label = "Mine"},
+					 {.id = "hunt", .label = "Hunt", .on = assets::CapabilityType::Huntable}}
+				);
 				gameUI->setMinimapContext(ecs::test::fromLanding(0.0, 0.0), 45.0, 10.0, 8.0F);
 
 				world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
@@ -722,7 +727,7 @@ namespace world_sim::testing {
 		};
 
 		openHud();
-		EXPECT_EQ(itemsOf("orders_dropdown").size(), 4U) << "each mark kind, then Cancel";
+		EXPECT_EQ(itemsOf("orders_dropdown").size(), 4U) << "each mark kind on placed things, then Cancel; no Hunt";
 		EXPECT_TRUE(noneEnabled(itemsOf("orders_dropdown")));
 		EXPECT_EQ(itemsOf("build_dropdown").size(), 4U);
 		EXPECT_TRUE(noneEnabled(itemsOf("build_dropdown")));

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Carcass - What a hunt leaves where the animal fell (a huntable creature's yield), for storage to haul. Butchering it
+     into meat is a later spec (Cooking > Butchering), so it is food that nothing eats yet.
+     Unified entity: exists in world (when dropped) or inventory (when carried)
+     Source: Hunting a Red Deer
+-->
+<AssetDefinitions>
+  <AssetDef>
+    <defName>Carcass</defName>
+    <label>Carcass</label>
+    <assetType>simple</assetType>
+    <svgPath>carcass.svg</svgPath>
+    <worldHeight>0.5</worldHeight>
+
+    <rendering>
+      <complexity>simple</complexity>
+    </rendering>
+
+    <!-- Item category: food, though it is eaten only once butchered -->
+    <category>Food</category>
+
+    <!-- Carried in both arms, one a trip -->
+    <handsRequired>2</handsRequired>
+
+    <!-- Item properties (when in inventory). Carries are abstract: one carcass is one trip for a colonist. -->
+    <item>
+      <stackSize>1</stackSize>
+      <mass>30</mass>
+    </item>
+
+    <!-- Carryable keeps VisionSystem discovery; a loose pile's count lives in its ResourceStack. -->
+    <capabilities>
+      <carryable/>
+    </capabilities>
+
+    <!-- No placement - carcasses come only from a hunt -->
+  </AssetDef>
+</AssetDefinitions>

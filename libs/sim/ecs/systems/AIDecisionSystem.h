@@ -678,6 +678,10 @@ private:
 	/// Cancel the task's route still out, if any.
 	void dropRoute(struct Task& task);
 
+	/// The creature drops what it was doing, its route with it, and stands, deciding again only at its interval: an animal
+	/// stranded off the mesh, or one an action holds (Action::heldTarget).
+	void standStill(EntityID entity, struct Task& task, struct MovementTarget& movementTarget);
+
 	/// Set the task's nav state. Entering or leaving the failed state (CantFindWayTo) re-files the task
 	/// in this update's index: failed, it holds only the goods it carries; routed again, all its claims.
 	void setNavState(EntityID entity, struct Task& task, NavState navState);

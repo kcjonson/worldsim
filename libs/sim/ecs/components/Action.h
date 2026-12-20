@@ -219,9 +219,16 @@ namespace ecs {
 		std::optional<float> targetRotation;
 	};
 
-	/// The target of the action's one target-acting row (`take`, `put`, `work`, `craft`, or `install`), by its kind. A
-	/// row names no target; the chain's `do` supplies it when the action starts.
-	using ActionRowTarget = std::variant<std::monostate, TakeSource, WorkedBlueprint, CraftAtStation, PutReceiver, PackagedThing>;
+	/// The creature a `<kill>` kills, and what its huntable leaves where it falls.
+	struct KilledCreature {
+		EntityID	creature = kInvalidEntity;
+		std::string yieldDefName;
+	};
+
+	/// The target of the action's one target-acting row (`take`, `put`, `work`, `craft`, `install`, or `kill`), by its
+	/// kind. A row names no target; the chain's `do` supplies it when the action starts.
+	using ActionRowTarget =
+		std::variant<std::monostate, TakeSource, WorkedBlueprint, CraftAtStation, PutReceiver, PackagedThing, KilledCreature>;
 
 	// ============================================================================
 	// Action Component
@@ -266,6 +273,10 @@ namespace ecs {
 
 		/// The target of the one row of the action that acts on one, by its kind.
 		ActionRowTarget rowTarget;
+
+		/// The creature this action holds still while it runs, for an entry with `holds="target"` done to a creature;
+		/// kInvalidEntity otherwise.
+		EntityID heldTarget = kInvalidEntity;
 
 		// --- Query methods ---
 
@@ -321,6 +332,9 @@ namespace ecs {
 		[[nodiscard]] const PackagedThing& packagedThing() const { return std::get<PackagedThing>(rowTarget); }
 		[[nodiscard]] PackagedThing&	   packagedThing() { return std::get<PackagedThing>(rowTarget); }
 
+		/// The creature a kill kills; none for any other action.
+		[[nodiscard]] const KilledCreature* killedCreature() const { return std::get_if<KilledCreature>(&rowTarget); }
+
 		// --- Mutation methods ---
 
 		/// Reset action to default state
@@ -337,6 +351,7 @@ namespace ecs {
 			startPosition = {};
 			interruptable = true;
 			rowTarget = std::monostate{};
+			heldTarget = kInvalidEntity;
 		}
 
 		/// An action starting, running the entry `values` (which must outlive it), with its fixed duration and

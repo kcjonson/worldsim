@@ -29,11 +29,26 @@
     <chain id="cut_marked"/>
     <text root="build" category="construction" label="Clearing {source} from build site"/>
   </work>
+  <work id="hunt_marked" goal="marked" mark="hunt" category="food" rung="committed_work" stopsWhenWithdrawn="true"
+        label="Hunting {source}" card="Hunting">
+    <source query="marked_thing"/>
+    <chain id="hunt_marked"/>
+  </work>
 
   <!-- The cut holds the thing's use, so two colonists never work one mark. -->
   <chain id="cut_marked">
     <go to="source"/>
     <do action="harvest" claims="use"/>
+  </chain>
+
+  <!-- The hunter follows the animal while he can see it, and once beside it the kill holds it still. The kill holds its
+       use, so two colonists never hunt one animal; the carcass is left where it fell, for storage to haul. An animal
+       gone mid-kill ends it with nothing left. -->
+  <chain id="hunt_marked">
+    <go to="source"/>
+    <do action="hunt" claims="use">
+      <ends on="target_gone"/>
+    </do>
   </chain>
 
   <!-- A player's mark's goal stands where the thing does; a region's stands on its site, so its things rank by the whole

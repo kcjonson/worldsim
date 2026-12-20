@@ -140,7 +140,7 @@ namespace world_sim {
 		[[nodiscard]] bool isBuildMenuVisible() const;
 		// What the bottom dock offers: the stations the player places directly, the construction materials, the
 		// wall thicknesses of `wallMaterial`, and the door and window thicknesses.
-		/// The Orders menu: one tool for each mark kind, then Cancel.
+		/// The Orders menu: each kind the order tools can pick things for, then Cancel.
 		void showOrders(const std::vector<assets::MarkEntry>& kinds);
 
 		void showCatalogue(

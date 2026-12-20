@@ -294,6 +294,27 @@ TEST_F(GameConfigNamesTest, AHarvestableNamingNoMarkKindOrNoNounFailsTheLoad) {
 	);
 }
 
+// A hunt leaves its yield as an item (colony-orders.md, Animals and hunting): a huntable whose yield is no item fails the
+// load.
+TEST_F(GameConfigNamesTest, AHuntableWhoseYieldIsNoItemFailsTheLoad) {
+	assets::AssetDefinition carcass;
+	carcass.defName = "Test_Carcass";
+	carcass.itemProperties = assets::ItemProperties{};
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(carcass));
+	assets::AssetDefinition deer;
+	deer.defName = "Test_Deer";
+	deer.capabilities.huntable = assets::HuntableCapability{.yieldDefName = "Test_Carcass"};
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(deer));
+	const world_sim::GameConfigLoad named = loadAll();
+	EXPECT_TRUE(named.errors.empty()) << ::testing::PrintToString(named.errors);
+
+	assets::AssetDefinition stag;
+	stag.defName = "Test_Stag";
+	stag.capabilities.huntable = assets::HuntableCapability{.yieldDefName = "Test_Antler"};
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(stag));
+	EXPECT_EQ(loadAll().errors, std::vector<std::string>{"[assets] Test_Stag: its huntable yield \"Test_Antler\" is no item"});
+}
+
 TEST_F(GameConfigNamesTest, AThoughtSourceNamingNoActionEntryFailsTheLoad) {
 	const world_sim::GameConfigLoad shipped = loadAll();
 	EXPECT_TRUE(shipped.errors.empty()) << ::testing::PrintToString(shipped.errors);

@@ -157,6 +157,7 @@ What colonists can do with the asset. Each capability is a child element; one as
 | storage | element | - | - | - | no | Child elements below. |
 | washable | element | - | - | - | no | Marker, no attributes. |
 | sittable | element | - | - | - | no | Attribute: comfort (number from 0 to 100, default 50), read as a quality is. |
+| huntable | element | - | - | - | no | On a creature. Attributes below. |
 
 The quality attribute is a number from 0 to 100, 50 when left out; the player sees it as a tier (Terrible, Poor, Normal, Good, Excellent; thresholds in [entity-capabilities.md](../../design/game-systems/world/entity-capabilities.md#quality)). Anything else is an error and the capability is dropped.
 
@@ -186,6 +187,17 @@ A storage container. Its rules start as every item in the categories it lists, a
 | totalResourceMin | integer | - | 0 | - | no | - |
 | totalResourceMax | integer | - | 0 | - | no | - |
 | requiresTool | string | - | empty | - | no | - |
+
+#### huntable
+
+A creature the player can mark to hunt (the `hunt` kind in [Marks](marks.md)). The hunt kills it and leaves its yield where it fell, for storage to haul.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| yield | string | - | - | an item's defName | yes | What the hunt leaves, one of it. Without it the capability is skipped; the game's config load fails one naming no item. |
+| durability | number | work units | 40 | - | no | The hunt's work, done at the hunter's Hunting skill rate as a harvest's cut is at Harvesting. |
+
+A work unit is what an untrained worker does in a sixth of a game minute: 10 units a game minute at skill 0, 26 at skill 20 (8% more a level). A durability of 200 is 20 game minutes for an untrained hunter. The `durability` of a harvestable is in the same units.
 
 ### collision
 

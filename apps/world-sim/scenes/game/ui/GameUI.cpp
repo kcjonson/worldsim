@@ -339,7 +339,11 @@ namespace world_sim {
 		std::vector<std::pair<std::string, std::string>> items;
 		items.reserve(kinds.size());
 		for (const assets::MarkEntry& kind : kinds) {
-			items.emplace_back(kind.id, kind.label);
+			// The order tools find placed things only, so a kind on creatures (Hunt) is left out until they find animals
+			// (WOR-1485).
+			if (kind.on == assets::CapabilityType::Harvestable) {
+				items.emplace_back(kind.id, kind.label);
+			}
 		}
 		gameplayBar.get()->setOrderItems(items);
 	}
