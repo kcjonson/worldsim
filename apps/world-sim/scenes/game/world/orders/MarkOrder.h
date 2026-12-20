@@ -11,7 +11,7 @@
 #include <assets/Entries.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <ecs/MarkRegistry.h>
-#include <ecs/World.h>
+#include <ecs/SpawnedThings.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <cstdint>
@@ -43,12 +43,12 @@ namespace world_sim {
 	[[nodiscard]] MarkPress markPress(const ecs::Mark* mark);
 
 	/// A selected world thing, and what its order is read against: the placement index holds what world generation put
-	/// down, and the world the harvestables spawned since (ecs/WorldSource.h).
+	/// down, and `spawned` the harvestables put down since (ecs/SpawnedThings.h).
 	struct MarkOrderArgs {
 		const assets::EntryLibrary&		 entries;
 		const assets::AssetRegistry&	 registry;
 		const assets::PlacementExecutor& placement;
-		const ecs::World&				 world;
+		const ecs::SpawnedHarvestables&	 spawned;
 		const WorldEntitySelection&		 thing;
 	};
 

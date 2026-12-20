@@ -75,11 +75,13 @@ namespace ecs {
 		if (index == nullptr) {
 			return false;
 		}
-		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-		if (index->contains(mark.position, registry.getDefName(mark.defNameId))) {
-			return false;
-		}
-		return !spawnedHarvestableAt(*world, registry, std::get<PlaceKey>(mark.target));
+		return !index->contains(mark.position, assets::AssetRegistry::Get().getDefName(mark.defNameId)) &&
+			   !spawned.holds(std::get<PlaceKey>(mark.target));
+	}
+
+	const SpawnedHarvestables& MarkSystem::spawnedHarvestables() {
+		spawned.refresh(*world, assets::AssetRegistry::Get());
+		return spawned;
 	}
 
 	void MarkSystem::gatherColony(Colony& colony) const {
@@ -175,6 +177,7 @@ namespace ecs {
 		// spawned outside the placement index included), and any mark with its goal when the goal registry was cleared under
 		// it (a new game): goal ids start over then, so the goal under its id must be its own.
 		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
+		spawned.refresh(*world, assets::AssetRegistry::Get());
 		std::vector<MarkTarget> gone;
 		std::vector<MarkTarget> orphaned;
 		for (const auto& [target, mark] : marks.all()) {

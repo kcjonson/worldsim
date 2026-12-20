@@ -14,7 +14,7 @@
 #include <assets/Entries.h>
 #include <ecs/MarkRegistry.h>
 #include <ecs/PlaceKey.h>
-#include <ecs/World.h>
+#include <ecs/SpawnedThings.h>
 #include <world/camera/WorldCamera.h>
 
 #include <cedar/graphics/Color.h>
@@ -69,8 +69,8 @@ namespace world_sim {
 			const ecs::MarkRegistry&		 marks;
 			const assets::EntryLibrary&		 entries;
 			const assets::PlacementExecutor& placement;
-			/// Where the spawned harvestables are (ecs/WorldSource.h); a mark on one has its badge too.
-			const ecs::World&				 world;
+			/// The spawned harvestables (ecs/SpawnedThings.h); a mark on one has its badge too.
+			const ecs::SpawnedHarvestables&	 spawned;
 			const world::WorldCamera&		 camera;
 			int								 viewportW = 0;
 			int								 viewportH = 0;
@@ -94,7 +94,7 @@ namespace world_sim {
 
 	  private:
 		/// A marked thing's top as last read: the template, scale, and turn it was read from, and where it is from the
-		/// mark's place (none while the thing is not placed). Read again once the placed chunks or the drawn ECS things
+		/// mark's place (none while the thing is not placed). Read again once the placed chunks or the spawned harvestables
 		/// change.
 		struct Top {
 			uint32_t templateId = 0;
@@ -105,7 +105,7 @@ namespace world_sim {
 			float					 lowest = 0.0F;
 			std::optional<glm::vec2> offset;
 			uint64_t				 placementRevision = 0;
-			uint64_t				 spawnRevision = 0;
+			uint64_t				 spawnedVersion = 0;
 			/// A spawned harvestable: the placement executor draws marks only on what it placed, so its own mark is never
 			/// drawn and its badge always shows.
 			bool spawned = false;

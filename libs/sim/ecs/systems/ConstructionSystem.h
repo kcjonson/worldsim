@@ -67,6 +67,7 @@
 #include "../EntityID.h"
 #include "../ISystem.h"
 #include "../SetDownSpotCallback.h"
+#include "../SpawnedThings.h"
 #include "../components/StructureBlueprint.h"
 
 #include <assets/placement/SpatialIndex.h>
@@ -230,25 +231,13 @@ namespace ecs {
 		/// all measure against (FootprintBounds::overlappedBy).
 		[[nodiscard]] FootprintBounds footprintBounds(uint64_t foundationId) const;
 
-		/// A runtime-spawned harvestable (an ECS entity, not in the placement index): a colonist
-		/// remembers it like placed flora, so it blocks a site and is marked the same way.
-		/// `placed` is it as the nav mesh reads it (position, turn, scale, age class).
-		struct SpawnedHarvestable {
-			uint32_t			 defNameId = 0;
-			assets::PlacedEntity placed;
-		};
-
-		/// Collect every spawned harvestable into m_spawnedHarvestables when a site is to be scanned, so each site's
-		/// scan reads those few rather than every entity. The list is kept until it could have changed.
-		void gatherSpawnedHarvestables();
-
 		/// A harvestable a footprint scan found on the site, by kind and place.
 		struct OnSite {
 			uint32_t		  defNameId = 0;
 			world::WorldPoint position;
 		};
 		/// What stands on a footprint: every harvestable on it (FootprintBounds::overlappedBy), placed flora and spawned
-		/// harvestables (m_spawnedHarvestables) alike, those outside the ring with a body over it included, and whether a
+		/// harvestables (m_spawned, SpawnedThings.h) alike, those outside the ring with a body over it included, and whether a
 		/// chunk under it has no flora placed yet. The site's marks are exactly `things`, the set its gate waits on.
 		struct SiteScan {
 			std::vector<OnSite> things;
@@ -418,11 +407,9 @@ namespace ecs {
 		std::uint64_t wallSidesHash = 0;
 
 		// The spawned harvestables, gathered again only when an entity with an Appearance was added or any was destroyed.
-		std::vector<SpawnedHarvestable> m_spawnedHarvestables;
-		std::size_t						m_appearanceCount = 0;
-		bool							m_spawnedStale = true;
-		const World*					m_watchedWorld = nullptr;
-		bool							m_warnedNoMarks = false;
+		/// The spawned harvestables a site's scan reads, kept until they could have changed.
+		SpawnedHarvestables m_spawned;
+		bool m_warnedNoMarks = false;
 
 		/// Footprints of foundations that entered construction this pass, bared by bareSites
 		std::vector<FootprintBounds> m_sitesEnteringConstruction;

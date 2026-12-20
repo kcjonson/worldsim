@@ -13,6 +13,7 @@
 #include <assets/placement/SpatialIndex.h>
 #include <ecs/EntityPosition.h>
 #include <ecs/GoalTaskRegistry.h>
+#include <ecs/SpawnedThings.h>
 #include <ecs/World.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/ResourceStack.h>
@@ -286,10 +287,15 @@ namespace world_sim {
 			}
 
 			[[nodiscard]] std::vector<OrderThing> inBox(const std::function<bool(world::WorldPoint point)>& seen = {}) const {
-				return orderThingsInBox(executor, world, entries(), assets::AssetRegistry::Get(), marks, low, glm::dvec2(4.0, 4.0), seen);
+				return orderThingsInBox(executor, spawned(), entries(), assets::AssetRegistry::Get(), marks, low, glm::dvec2(4.0, 4.0), seen);
 			}
 
 			[[nodiscard]] static const assets::EntryLibrary& entries() { return ecs::testing::shippedEntries(); }
+
+			[[nodiscard]] const ecs::SpawnedHarvestables& spawned() const {
+				spawnedHarvestables.refresh(world, assets::AssetRegistry::Get());
+				return spawnedHarvestables;
+			}
 
 			const world::WorldPoint low = ecs::test::pointFromLanding({0.0F, 0.0F});
 			const world::WorldPoint oakAt = ecs::test::pointFromLanding({1.0F, 1.0F});
@@ -300,6 +306,7 @@ namespace world_sim {
 			std::unordered_map<world::ChunkCoordinate, assets::SpatialIndex> indexes;
 			assets::PlacementExecutor							   executor{assets::AssetRegistry::Get()};
 			ecs::World											   world;
+			mutable ecs::SpawnedHarvestables					   spawnedHarvestables;
 			ecs::MarkRegistry									   marks;
 		};
 	} // namespace
@@ -339,7 +346,7 @@ namespace world_sim {
 	TEST_F(OrderToolWorldTest, TheBoxBetweenTwoCornersIsTheSameWhicheverCornerComesFirst) {
 		const world::WorldPoint high = ecs::test::pointFromLanding({4.0F, 4.0F});
 		const auto				count = [&](world::WorldPoint corner, world::WorldPoint opposite) {
-			 return orderThingsBetween(executor, world, entries(), assets::AssetRegistry::Get(), marks, corner, opposite).size();
+			 return orderThingsBetween(executor, spawned(), entries(), assets::AssetRegistry::Get(), marks, corner, opposite).size();
 		};
 		const world::WorldPoint northWest = ecs::test::pointFromLanding({0.0F, 4.0F});
 		const world::WorldPoint southEast = ecs::test::pointFromLanding({4.0F, 0.0F});

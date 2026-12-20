@@ -36,6 +36,10 @@ namespace construction {
 class ConstructionWorld;
 }
 
+namespace ecs {
+class SpawnedHarvestables;
+}
+
 namespace world_sim {
 
 /// Selection priority constants (lower = higher priority)
@@ -114,9 +118,9 @@ class SelectionSystem {
 	/// capability, where the player has seen. Selection picks from them, and so does an order tool's click.
 	[[nodiscard]] std::vector<const assets::PlacedEntity*> placedUnder(world::WorldPoint point) const;
 
-	/// The spawned harvestables (ecs/WorldSource.h) a click at `point` lands on, by their silhouettes, where the player
-	/// has seen, nearest first. They sit above the placed things in a click's order, as selection ranks them.
-	[[nodiscard]] std::vector<assets::PlacedEntity> spawnedHarvestablesUnder(world::WorldPoint point) const;
+	/// What an order tool's click at `point` lands on: the placed things (placedUnder) and the `spawned` harvestables
+	/// (ecs/SpawnedThings.h) under it by their silhouettes, where the player has seen, frontmost first as one list.
+	[[nodiscard]] std::vector<assets::PlacedEntity> thingsUnder(world::WorldPoint point, const ecs::SpawnedHarvestables& spawned) const;
 
   private:
 	/// Stable identity for a candidate: (variant type index, entity/structure id).

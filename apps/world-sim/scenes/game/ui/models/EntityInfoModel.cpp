@@ -3,8 +3,7 @@
 #include "scenes/game/ui/adapters/CraftingAdapter.h"
 #include "scenes/game/ui/adapters/SelectionAdapter.h"
 
-#include <ecs/WorldSource.h>
-#include <ecs/components/Appearance.h>
+#include <ecs/SpawnedThings.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/components/AgentRadius.h>
@@ -343,9 +342,8 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 	} else if (isGroundThing) {
 		// A spawned harvestable (a dev-spawned rock, a sapling) is the world thing it would be if world generation had put
 		// it down: the same panel, its order button included.
-		const auto&				   groundSel = std::get<GroundThingSelection>(selection);
-		const ecs::Appearance* appearance = world.getComponent<ecs::Appearance>(groundSel.entityId);
-		if (appearance != nullptr && ecs::isSpawnedHarvestable(world, groundSel.entityId, *appearance, assetRegistry)) {
+		const auto& groundSel = std::get<GroundThingSelection>(selection);
+		if (ecs::isSpawnedHarvestable(world, groundSel.entityId, assetRegistry)) {
 			contentData = worldThingContent(WorldEntitySelection{.defName = groundSel.defName, .point = groundSel.point});
 		} else {
 			contentData = adaptGroundThing(assetRegistry, groundSel);

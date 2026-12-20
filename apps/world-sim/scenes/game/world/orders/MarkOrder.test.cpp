@@ -6,6 +6,7 @@
 
 #include <assets/placement/SpatialIndex.h>
 #include <ecs/EntityPosition.h>
+#include <ecs/SpawnedThings.h>
 #include <ecs/World.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/LandingPoints.test.h>
@@ -49,7 +50,12 @@ namespace world_sim {
 			void TearDown() override { assets::AssetRegistry::Get().clearDefinitions(); }
 
 			[[nodiscard]] MarkOrderArgs args() const {
-				return {.entries = entries(), .registry = assets::AssetRegistry::Get(), .placement = executor, .world = world, .thing = thing};
+				return {.entries = entries(), .registry = assets::AssetRegistry::Get(), .placement = executor, .spawned = spawned(), .thing = thing};
+			}
+
+			[[nodiscard]] const ecs::SpawnedHarvestables& spawned() const {
+				spawnedHarvestables.refresh(world, assets::AssetRegistry::Get());
+				return spawnedHarvestables;
 			}
 
 			void fell() { ASSERT_TRUE(executor.removeEntity(world::heldChunkOf(treeAt), treeAt, kTree)); }
@@ -57,8 +63,9 @@ namespace world_sim {
 			const world::WorldPoint	  treeAt = ecs::test::pointFromLanding({3.0F, 4.0F});
 			const WorldEntitySelection thing{.defName = kTree, .point = treeAt};
 			assets::PlacementExecutor executor{assets::AssetRegistry::Get()};
-			ecs::World				  world;
-			ecs::MarkRegistry		  marks;
+			ecs::World						 world;
+			mutable ecs::SpawnedHarvestables spawnedHarvestables;
+			ecs::MarkRegistry				 marks;
 		};
 	} // namespace
 

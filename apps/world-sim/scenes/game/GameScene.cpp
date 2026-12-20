@@ -1380,7 +1380,7 @@ namespace {
 				.marks = ecsWorld->getSystem<ecs::MarkSystem>().registry(),
 				.entries = entries,
 				.placement = *m_placementExecutor,
-				.world = *ecsWorld,
+				.spawned = spawnedHarvestables(),
 				.camera = *m_camera,
 				.viewportW = w,
 				.viewportH = h,
@@ -2612,8 +2612,17 @@ namespace {
 		/// What the selection panel's order button for `thing` is read against (MarkOrder.h).
 		[[nodiscard]] world_sim::MarkOrderArgs markOrderOf(const world_sim::WorldEntitySelection& thing) const {
 			return {
-				.entries = entries, .registry = assets::AssetRegistry::Get(), .placement = *m_placementExecutor, .world = *ecsWorld, .thing = thing
+				.entries = entries,
+				.registry = assets::AssetRegistry::Get(),
+				.placement = *m_placementExecutor,
+				.spawned = spawnedHarvestables(),
+				.thing = thing,
 			};
+		}
+
+		/// The spawned harvestables the marks are read against (MarkSystem::spawnedHarvestables), brought up to date.
+		[[nodiscard]] const ecs::SpawnedHarvestables& spawnedHarvestables() const {
+			return ecsWorld->getSystem<ecs::MarkSystem>().spawnedHarvestables();
 		}
 
 		/// The Orders menu's pick: the tool of the mark kind `kind`, or Cancel's for "". It takes world input from the
@@ -2645,7 +2654,7 @@ namespace {
 			const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(*ecsWorld);
 			return world_sim::orderThingsBetween(
 				*m_placementExecutor,
-				*ecsWorld,
+				spawnedHarvestables(),
 				entries,
 				assets::AssetRegistry::Get(),
 				ecsWorld->getSystem<ecs::MarkSystem>().registry(),
@@ -2692,7 +2701,7 @@ namespace {
 				.ctrl = ctrl,
 				.marksVersion = ecsWorld->getSystem<ecs::MarkSystem>().registry().version(),
 				.placementRevision = m_placementExecutor->indexRevision(),
-				.spawnRevision = ecsWorld->revisionOf<ecs::Appearance>(),
+				.spawnedVersion = spawnedHarvestables().version(),
 				.seenEpoch = visibility != nullptr ? visibility->epoch() : 0,
 			};
 			if (orderPreviewKey != key) {
@@ -2719,16 +2728,10 @@ namespace {
 				plan = world_sim::planDrag(*orderTool.current(), ctrl, orderThingsBetween(released->press, point));
 			} else {
 				std::vector<world_sim::OrderThing> under;
-				const auto take = [&](const assets::PlacedEntity& placed) {
+				for (const assets::PlacedEntity& placed : m_selectionSystem->thingsUnder(point, spawnedHarvestables())) {
 					if (std::optional<world_sim::OrderThing> thing = world_sim::orderThing(placed, entries, assets::AssetRegistry::Get(), marks)) {
 						under.push_back(*thing);
 					}
-				};
-				for (const assets::PlacedEntity& spawned : m_selectionSystem->spawnedHarvestablesUnder(point)) {
-					take(spawned);
-				}
-				for (const assets::PlacedEntity* placed : m_selectionSystem->placedUnder(point)) {
-					take(*placed);
 				}
 				plan = world_sim::planClick(*orderTool.current(), ctrl, under);
 			}

@@ -6,8 +6,6 @@
 #include <assets/placement/PlacementExecutor.h>
 #include <predicates/Predicates.h>
 #include <ecs/InventoryMass.h>
-#include <ecs/WorldSource.h>
-#include <ecs/components/Appearance.h>
 #include <theme/Theme.h>
 #include <theme/Tokens.h>
 
@@ -115,14 +113,14 @@ namespace world_sim {
 	const MarkMarkers::Top*
 	MarkMarkers::thingTop(const ecs::PlaceKey& target, world::WorldPoint position, uint32_t defNameId, const RenderArgs& args) {
 		const uint64_t placementRevision = args.placement.indexRevision();
-		const uint64_t spawnRevision = args.world.revisionOf<ecs::Appearance>();
+		const uint64_t spawnedVersion = args.spawned.version();
 		const auto	   cached = tops.find(target);
-		if (cached != tops.end() && cached->second.placementRevision == placementRevision && cached->second.spawnRevision == spawnRevision) {
+		if (cached != tops.end() && cached->second.placementRevision == placementRevision && cached->second.spawnedVersion == spawnedVersion) {
 			return cached->second.offset.has_value() ? &cached->second : nullptr;
 		}
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		const std::string&	   defName = registry.getDefName(defNameId);
-		Top top{.placementRevision = placementRevision, .spawnRevision = spawnRevision, .badgeId = badgeId(target)};
+		Top top{.placementRevision = placementRevision, .spawnedVersion = spawnedVersion, .badgeId = badgeId(target)};
 		std::optional<assets::PlacedEntity> found;
 		for (const assets::PlacementExecutor::PlacedHit& hit : args.placement.placedNear(position, kResolveMeters)) {
 			if (hit.entity->defName == defName && ecs::placeKey(hit.entity->point, defNameId) == target) {
@@ -131,15 +129,10 @@ namespace world_sim {
 			}
 		}
 		if (!found.has_value()) {
-			std::vector<ecs::SpawnedHarvestable> spawned;
-			ecs::spawnedHarvestablesIn(args.world, registry, position + glm::dvec2(-kResolveMeters), glm::dvec2(2.0 * kResolveMeters), spawned);
-			for (ecs::SpawnedHarvestable& each : spawned) {
-				if (each.placed.defName == defName && ecs::placeKey(each.placed.point, defNameId) == target) {
-					each.placed.templateId = registry.templateId(defName, each.placed.traits);
-					found = std::move(each.placed);
-					top.spawned = true;
-					break;
-				}
+			if (const ecs::SpawnedHarvestables::Entry* spawned = args.spawned.find(target)) {
+				found = spawned->placed;
+				found->templateId = registry.templateId(defName, found->traits);
+				top.spawned = true;
 			}
 		}
 		if (found.has_value()) {

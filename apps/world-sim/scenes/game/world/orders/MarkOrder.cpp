@@ -2,8 +2,6 @@
 
 #include "scenes/game/world/selection/WorldEntityResolve.h"
 
-#include <ecs/WorldSource.h>
-
 #include <cctype>
 
 namespace world_sim {
@@ -51,7 +49,7 @@ namespace world_sim {
 			}
 			const bool stands =
 				resolveWorldEntity(args.placement, args.thing) != nullptr ||
-				ecs::spawnedHarvestableAt(args.world, args.registry, ecs::placeKey(args.thing.point, args.registry.getDefNameId(args.thing.defName)));
+				args.spawned.holds(ecs::placeKey(args.thing.point, args.registry.getDefNameId(args.thing.defName)));
 			return stands ? kind : assets::EntryHandle<assets::MarkEntry>{};
 		}
 	} // namespace
