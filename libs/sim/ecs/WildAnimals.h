@@ -10,7 +10,7 @@
 #include <assets/Entries.h>
 #include <world/Biome.h>
 #include <world/chunk/ChunkCoordinate.h>
-#include <world/chunk/ChunkManager.h>
+#include <world/chunk/ChunkChanges.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <cstdint>
@@ -59,9 +59,12 @@ namespace ecs {
 	/// puts down none and an animal lives on whatever its chunk does after.
 	class HerdChunks {
 	  public:
-		/// The chunks `changes` placed that have put down no herds yet, in chunk order, so a seed gives the same animals the
-		/// same ids; each is counted as having put them down.
-		[[nodiscard]] std::vector<world::ChunkCoordinate> takeFresh(std::span<const world::ChunkChange> changes);
+		/// The chunks `changes` placed that have put down no herds yet, each once, ordered by (sheet, column, row): the
+		/// order herds went down in before chunk changes, which keeps a seed's animal ids as they were.
+		[[nodiscard]] std::vector<world::ChunkCoordinate> fresh(std::span<const world::ChunkChange> changes) const;
+
+		/// Count `chunk` as having put its herds down.
+		void record(world::ChunkCoordinate chunk) { herded.insert(chunk); }
 
 	  private:
 		std::unordered_set<world::ChunkCoordinate> herded;

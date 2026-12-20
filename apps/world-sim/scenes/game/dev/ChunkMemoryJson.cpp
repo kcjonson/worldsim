@@ -30,10 +30,8 @@ namespace world_sim {
 			row.chunk = chunk->coordinate();
 			row.ready = sources.chunks->groundReady(row.chunk);
 			row.placed = sources.chunks->placed(row.chunk);
-			if (row.ready) {
-				row.biome = world::biomeToString(chunk->primaryBiome());
-				row.ground = chunk->memoryBytes();
-			}
+			row.biome = world::biomeToString(chunk->primaryBiome());
+			row.ground = chunk->memoryBytes();
 			if (sources.placement != nullptr) {
 				if (const assets::SpatialIndex* index = sources.placement->getChunkIndex(row.chunk)) {
 					row.placedEntities = index->size();

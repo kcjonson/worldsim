@@ -153,6 +153,10 @@ class Chunk {
 	/// manager's generation job); the chunk is shared with other threads only once this returns.
 	void generate();
 
+	/// Start this chunk's versions where `earlier`'s stand, so a chunk built to replace it reads as changed once it
+	/// generates. Call before generate().
+	void continueVersions(const Chunk& earlier);
+
 	/// Get the chunk's grid coordinate
 	[[nodiscard]] ChunkCoordinate coordinate() const { return m_coord; }
 
@@ -209,7 +213,7 @@ class Chunk {
 	/// the same version.
 	[[nodiscard]] const TerrainDistanceField& terrainDistanceField() const { return m_terrainDistanceField; }
 
-	/// What the chunk's own data costs, by part. Read once generation is done (isReady), or it races the worker.
+	/// What the chunk's own data costs, by part.
 	[[nodiscard]] ChunkMemory memoryBytes() const;
 
   private:

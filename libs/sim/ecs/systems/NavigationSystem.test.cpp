@@ -4591,11 +4591,10 @@ TEST_F(NavigationSystemTest, TerrainChangeOnMeshedChunkRederivesItsWater) {
 	ASSERT_EQ(sys.generation(), generation);
 
 	const ChunkCoordinate origin{world::Sheet::Main, 0, 0};
-	const world::Chunk*	  chunk = chunks->getChunk(origin);
-	ASSERT_NE(chunk, nullptr);
-	const std::uint32_t version = chunk->terrainPolygons().version;
+	ASSERT_NE(chunks->getChunk(origin), nullptr);
+	const std::uint32_t version = chunks->getChunk(origin)->terrainPolygons().version;
 	chunks->rebuildGround(origin);
-	ASSERT_EQ(chunk->terrainPolygons().version, version + 1);
+	ASSERT_EQ(chunks->getChunk(origin)->terrainPolygons().version, version + 1);
 
 	step(world, sys);
 	EXPECT_EQ(sys.navQueryStats().waterChunksVisited, 1U) << "the rebuilt chunk alone";

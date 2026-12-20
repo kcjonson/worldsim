@@ -112,12 +112,12 @@ namespace {
 			camera.setCenter(kLanding + glm::vec2(6.0F, 0.0F));
 			camera.setZoom(zoom);
 			const assets::PlacementExecutor				executor(assets::AssetRegistry::Get());
-			const std::unordered_set<world::ChunkCoordinate> processed;
+			const std::unordered_set<world::ChunkCoordinate> placedChunks;
 			const assets::DrawBound						bound = assets::DrawBound::everywhere();
 			const assets::RenderFrame					frame(camera, kViewportWidth, kViewportHeight, kPixelsPerMeter);
 			const assets::RenderContext					context{
 								.executor = executor,
-								.placedChunks = processed,
+								.placedChunks = placedChunks,
 								.dynamicEntities = &records,
 								.frame = frame,
 								.frameCounter = 0,
@@ -551,12 +551,12 @@ namespace {
 			camera.setCenter(kLanding + glm::vec2(at.x, at.y));
 			camera.setZoom(kReferenceDensity / kPixelsPerMeter);
 			const assets::PlacementExecutor					 executor(assets::AssetRegistry::Get());
-			const std::unordered_set<world::ChunkCoordinate> processed;
+			const std::unordered_set<world::ChunkCoordinate> placedChunks;
 			const assets::DrawBound							 bound = assets::DrawBound::everywhere();
 			const assets::RenderFrame						 frame(camera, kStreamViewportWidth, kStreamViewportHeight, kPixelsPerMeter);
 			const assets::RenderContext						 context{
 									 .executor = executor,
-									 .placedChunks = processed,
+									 .placedChunks = placedChunks,
 									 .dynamicEntities = &records,
 									 .frame = frame,
 									 .frameCounter = 0,

@@ -79,7 +79,7 @@ ConstructionWorld
 - **Invariant: the editor never commits invalid topology.** All constraint checks (min angle, spacing, clearance, self-intersection, no X-crossings, and an opening's clearance from a new junction, checked by committing the span into a copy of the world and revalidating the openings it touches) run at draw time and reject the candidate point with a reason. This is the Manor Lords pattern (reject degenerate plots with feedback, never repair), and it is what keeps every downstream consumer (face extraction, nav rasterization, band generation) simple. Repair algorithms are explicitly out of scope.
 - **Serialization-friendly by construction:** plain value records with integer ids and no pointers, so a save format can carry them as they are (`libs/sim/construction/ConstructionWorld.h`).
 - **Rooms are not stored here.** `RoomDetectionSystem` derives them from the built walls (D6).
-- **Chunk unload.** Chunks regenerate deterministically on reload and evict their placed entities; player structures cannot regenerate and don't need to. `ConstructionWorld` stays fully resident, since structure counts and per-structure data are small; chunk unload never touches it and drops placement data only (`cleanupUnloadedChunks`, `GameScene.cpp`).
+- **Chunk unload.** Chunks regenerate deterministically on reload and evict their placed entities; player structures cannot regenerate and don't need to. `ConstructionWorld` stays fully resident, since structure counts and per-structure data are small; chunk unload never touches it and drops placement data only (the chunk processor, when the chunk manager reports the chunk unloaded).
 
 ### D5: Navigation, the contract construction publishes into
 

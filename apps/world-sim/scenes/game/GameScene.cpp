@@ -2098,11 +2098,12 @@ namespace {
 		/// Puts down the herds of every chunk placed since the last call, once a session (ecs::HerdChunks).
 		void placeHerds() {
 			const auto& navigation = ecsWorld->getSystem<ecs::NavigationSystem>();
-			for (const world::ChunkCoordinate& coord : herdChunks.takeFresh(herdChanges->take())) {
+			for (const world::ChunkCoordinate& coord : herdChunks.fresh(herdChanges->take())) {
 				const world::Chunk* chunk = m_chunkManager->getChunk(coord);
 				if (chunk == nullptr) {
 					continue;
 				}
+				herdChunks.record(coord);
 				const std::vector<ecs::HerdAnimal> animals = ecs::herdsInChunk(entries, coord, chunk->worldSeed(), herdGround());
 				for (const ecs::HerdAnimal& animal : animals) {
 					// On meshed ground the animal stands on the nearest walkable point (not inside a trunk); off it, only

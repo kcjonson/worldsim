@@ -5,6 +5,7 @@
 // mover), and unload only when neither the camera nor any anchor holds them.
 
 #include "world/chunk/Chunk.h"
+#include "world/chunk/ChunkChanges.h"
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/chunk/ChunkJobs.h"
 #include "world/chunk/IWorldSampler.h"
@@ -29,32 +30,6 @@ namespace world {
 struct ChunkAnchor {
 	WorldPoint position;
 	float	   rangeMeters = 0.0F;
-};
-
-/// What happened to a chunk.
-enum class ChunkChangeKind : uint8_t {
-	GroundReady,   ///< Generated: getChunk hands it out from now on.
-	GroundRebuilt, ///< Its ground was built again in place (ChunkManager::rebuildGround), its polygon version bumped.
-	Placed,		   ///< Its placed entities were handed over (ChunkManager::markPlaced).
-	Unloaded,	   ///< A generated chunk unloaded, placed or not; its ground and its placed state went with it.
-};
-
-struct ChunkChange {
-	ChunkCoordinate coordinate;
-	ChunkChangeKind kind = ChunkChangeKind::GroundReady;
-
-	bool operator==(const ChunkChange&) const = default;
-};
-
-/// One reader's list of chunk changes: the chunk manager adds to it and the reader drains it.
-class ChunkChanges {
-  public:
-	/// The changes since the last take, oldest first.
-	[[nodiscard]] std::vector<ChunkChange> take() { return std::exchange(changes, {}); }
-
-  private:
-	friend class ChunkManager;
-	std::vector<ChunkChange> changes;
 };
 
 /// Manages chunk loading and caching around the camera and simulation anchors.
@@ -134,9 +109,9 @@ class ChunkManager {
 	/// A chunk whose ground isn't ready, or that is placed already, is left as it is.
 	void markPlaced(ChunkCoordinate coord);
 
-	/// Build a generated chunk's ground again in place, on the calling thread, which bumps its polygon version; readers
-	/// hear GroundRebuilt. The one way a loaded chunk's ground changes; nothing in play rebuilds ground yet, and no
-	/// placement job may be reading the chunk while it runs.
+	/// Build a generated chunk's ground again, on the calling thread, as a new chunk that replaces it with its versions
+	/// bumped; a placement job still reading the old one reads it whole. The chunk is no longer placed, and readers hear
+	/// GroundRebuilt. The one way a loaded chunk's ground changes; nothing in play rebuilds ground yet.
 	void rebuildGround(ChunkCoordinate coord);
 
 	/// A new reader's change list. It starts with the chunks as they stand, GroundReady for each generated chunk and
@@ -217,6 +192,10 @@ class ChunkManager {
 
 	/// Add a change to every reader's list
 	void report(ChunkCoordinate coord, ChunkChangeKind kind);
+
+	/// Report one pass's changes in chunk order (coordLess), not the hash order the pass found them in, so every reader
+	/// sees the same order on every compiler.
+	void reportInOrder(std::vector<ChunkCoordinate>& coords, ChunkChangeKind kind);
 
 	/// Last, so it is destroyed first: its workers are joined before the sampler they read goes.
 	std::unique_ptr<ChunkJobs> jobQueue;

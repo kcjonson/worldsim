@@ -195,8 +195,8 @@ namespace assets {
 		}
 
 		/// Follows the chunk manager's changes since the last call, in order: a chunk that unloaded has its placement
-		/// cancelled and its placement data dropped, and a chunk whose ground came ready is queued at the priority the
-		/// manager gives it. Then the placements that finished are published. Cancelling comes first, so a placement
+		/// cancelled and its placement data dropped, a chunk whose ground came ready is queued at the priority the
+		/// manager gives it, and a chunk whose ground was rebuilt has its placement dropped and queued again. Then the placements that finished are published. Cancelling comes first, so a placement
 		/// that finished for a chunk unloaded since is never published. A chunk whose placement failed is not tried
 		/// again until it loads again.
 		/// @return Number of placements published this call
@@ -210,6 +210,14 @@ namespace assets {
 						executor.unloadChunk(coord);
 						LOG_DEBUG(Engine, "Unloaded placement data for chunk (%d, %d)", coord.column(), coord.row());
 					}
+				} else if (change.kind == world::ChunkChangeKind::GroundRebuilt) {
+					// Placement read the old ground: drop it and place the rebuilt chunk afresh.
+					cancel(coord);
+					chunksInProgress.erase(coord);
+					if (executor.getChunkIndex(coord) != nullptr) {
+						executor.unloadChunk(coord);
+					}
+					launchTask(chunks.sharedChunk(coord), chunks.priorityOf(coord));
 				} else if (change.kind == world::ChunkChangeKind::GroundReady && chunks.groundReady(coord) &&
 						   !chunksInProgress.contains(coord) && executor.getChunkIndex(coord) == nullptr) {
 					launchTask(chunks.sharedChunk(coord), chunks.priorityOf(coord));

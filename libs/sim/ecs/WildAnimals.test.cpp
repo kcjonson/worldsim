@@ -60,7 +60,8 @@ namespace ecs::test {
 	}
 
 	// A placed chunk puts its herds down once a session, though it unloads and is placed again, and the chunks placed
-	// together go down in chunk order; a chunk only ground ready, or unloaded, puts down none.
+	// together go down in chunk order; a chunk only ground ready, or unloaded, puts down none, and one the scene could
+	// not put down (not recorded) comes up again.
 	TEST(WildAnimalsTest, HerdsGoDownOncePerPlacedChunkInChunkOrder) {
 		using world::ChunkChange;
 		using world::ChunkChangeKind;
@@ -77,7 +78,9 @@ namespace ecs::test {
 			{north, ChunkChangeKind::Placed},
 			{west, ChunkChangeKind::Placed},
 		};
-		EXPECT_EQ(herds.takeFresh(landing), (std::vector<world::ChunkCoordinate>{west, north, east}));
+		EXPECT_EQ(herds.fresh(landing), (std::vector<world::ChunkCoordinate>{west, north, east}));
+		herds.record(west);
+		herds.record(east);
 
 		const std::vector<ChunkChange> later{
 			{east, ChunkChangeKind::Unloaded},
@@ -86,7 +89,8 @@ namespace ecs::test {
 			{south, ChunkChangeKind::Placed},
 			{west, ChunkChangeKind::Placed},
 		};
-		EXPECT_EQ(herds.takeFresh(later), (std::vector<world::ChunkCoordinate>{south}));
+		EXPECT_EQ(herds.fresh(later), (std::vector<world::ChunkCoordinate>{south}));
+		EXPECT_EQ(herds.fresh(landing), (std::vector<world::ChunkCoordinate>{north}));
 	}
 
 	TEST(WildAnimalsTest, NoHerdOutsideItsBiomeOrWhereItCannotStand) {

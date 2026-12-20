@@ -154,7 +154,11 @@ namespace world {
 		if (found == chunks.end()) {
 			return;
 		}
-		found->second->generate();
+		auto rebuilt = std::make_shared<Chunk>(coord, sampler->sampleChunk(coord), sampler->getWorldSeed(), sampler->grid(), canopyCover);
+		rebuilt->continueVersions(*found->second);
+		rebuilt->generate();
+		found->second = std::move(rebuilt);
+		placedChunkSet.erase(coord);
 		report(coord, ChunkChangeKind::GroundRebuilt);
 	}
 
@@ -177,6 +181,13 @@ namespace world {
 		std::erase_if(readers, [](const std::weak_ptr<ChunkChanges>& earlier) { return earlier.expired(); });
 		readers.push_back(reader);
 		return reader;
+	}
+
+	void ChunkManager::reportInOrder(std::vector<ChunkCoordinate>& coords, ChunkChangeKind kind) {
+		std::sort(coords.begin(), coords.end(), coordLess);
+		for (const ChunkCoordinate& coord : coords) {
+			report(coord, kind);
+		}
 	}
 
 	void ChunkManager::report(ChunkCoordinate coord, ChunkChangeKind kind) {
@@ -237,6 +248,7 @@ namespace world {
 	}
 
 	void ChunkManager::pollGeneratedChunks() {
+		std::vector<ChunkCoordinate> ready;
 		for (auto it = generating.begin(); it != generating.end();) {
 			if (!it->second.job.done()) {
 				++it;
@@ -251,7 +263,7 @@ namespace world {
 				LOG_ERROR(Engine, "Chunk (%d, %d) failed to generate: %s", coord.column(), coord.row(), failure.what());
 				continue;
 			}
-			report(coord, ChunkChangeKind::GroundReady);
+			ready.push_back(coord);
 			LOG_DEBUG(
 				Engine,
 				"Loaded chunk (%d, %d) %.1f ms after its request",
@@ -260,6 +272,7 @@ namespace world {
 				std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - generation.requested).count()
 			);
 		}
+		reportInOrder(ready, ChunkChangeKind::GroundReady);
 	}
 
 	void ChunkManager::finishPendingGeneration() {
@@ -275,7 +288,8 @@ namespace world {
 	}
 
 	void ChunkManager::unloadUnheldChunks() {
-		const WorldGrid& grid = WorldGrid::active();
+		const WorldGrid&			 grid = WorldGrid::active();
+		std::vector<ChunkCoordinate> unloaded;
 		for (auto it = chunks.begin(); it != chunks.end();) {
 			if (held(grid, it->first)) {
 				++it;
@@ -285,8 +299,9 @@ namespace world {
 			LOG_DEBUG(Engine, "Unloaded chunk (%d, %d)", coord.column(), coord.row());
 			it = chunks.erase(it);
 			placedChunkSet.erase(coord);
-			report(coord, ChunkChangeKind::Unloaded);
+			unloaded.push_back(coord);
 		}
+		reportInOrder(unloaded, ChunkChangeKind::Unloaded);
 		// A job not started never runs; one running finishes into a chunk nobody keeps.
 		for (auto it = generating.begin(); it != generating.end();) {
 			if (held(grid, it->first)) {

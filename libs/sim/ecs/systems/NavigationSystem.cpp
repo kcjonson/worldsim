@@ -1636,28 +1636,28 @@ namespace ecs {
 				continue;
 			}
 			const world::ChunkTerrainPolygons& polys = chunk->terrainPolygons();
-			ChunkWater&						   g	 = found->second;
+			ChunkWater&						   chunkWater = found->second;
 			if (!rebuilt) {
-				g.terrainVersion = polys.version;
+				chunkWater.terrainVersion = polys.version;
 				continue;
 			}
-			if (g.terrainVersion == polys.version) {
+			if (chunkWater.terrainVersion == polys.version) {
 				continue;
 			}
 
 			// Terrain changed under meshed water: its old water comes out and the new water goes in,
 			// in one patch.
 			gnav::PatchEdits edits;
-			edits.removes = g.rings;
+			edits.removes = chunkWater.rings;
 			nav::appendChunkWater(chunk->coordinate(), polys, edits.adds);
-			g.rings.assign(edits.adds.size(), kGatheredRing);
-			g.terrainVersion = polys.version;
+			chunkWater.rings.assign(edits.adds.size(), kGatheredRing);
+			chunkWater.terrainVersion = polys.version;
 			gatheredJob.blockingBoxes.push_back(chunkBox(chunk->coordinate(), detailMesh.period()));
 			gatheredJob.patches.push_back(std::move(edits));
 			++gatheredJob.routePatches;
-			gatheredJob.onPatched.emplace_back([&g, coord = chunk->coordinate()](const gnav::PatchReport& report, double) {
+			gatheredJob.onPatched.emplace_back([&chunkWater, coord = chunk->coordinate()](const gnav::PatchReport& report, double) {
 				for (std::size_t k = 0; k < report.added.size(); ++k) {
-					g.rings[k] = report.added[k];
+					chunkWater.rings[k] = report.added[k];
 				}
 				const auto what = [coord] { return "water re-derived in " + chunkName(coord); };
 				logUnsupported(report, what, [&what](std::size_t) { return what(); });
@@ -1669,7 +1669,7 @@ namespace ecs {
 	// --- Detail ---------------------------------------------------------------------
 
 	bool NavigationSystem::placementReady(world::ChunkCoordinate coord) const {
-		return placement->getChunkIndex(coord) != nullptr && (placedChunks == nullptr || placedChunks->contains(coord));
+		return placedChunks != nullptr && placedChunks->contains(coord) && placement->getChunkIndex(coord) != nullptr;
 	}
 
 	std::int64_t NavigationSystem::clockMs() const {

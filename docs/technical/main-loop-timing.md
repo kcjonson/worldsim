@@ -167,7 +167,7 @@ The decision's readers: the `DecisionTrace` component, read the same frame by `T
 | Stale route marks | edge, per join | a newly meshed placed obstacle crosses a route's rest; a mover more than 2 m off its leg | no: a marked route is asked for again once |
 | Chunk load | level | a chunk in the camera's 5x5 or within an anchor's load range (the larger of 128 m and R) isn't loaded | no: the load is recorded at once |
 | Chunk unload | level | outside the camera's radius 4, outside every anchor's keep range (the larger of 256 m and 2R), and not generating; it does nothing to the mesh | checked every frame by design |
-| Placement launch | level | chunk ready, not placed, not in flight | the check runs for every loaded chunk every frame |
+| Placement launch | edge | the chunk manager reports a chunk's ground ready, or rebuilt | no: only chunks that changed are looked at |
 | Placement store | edge | a future is ready | no |
 | Drains | level on queue | removals or spawns queued | no |
 

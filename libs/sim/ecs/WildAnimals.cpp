@@ -49,17 +49,18 @@ namespace ecs {
 		}
 	} // namespace
 
-	std::vector<world::ChunkCoordinate> HerdChunks::takeFresh(std::span<const world::ChunkChange> changes) {
-		std::vector<world::ChunkCoordinate> fresh;
+	std::vector<world::ChunkCoordinate> HerdChunks::fresh(std::span<const world::ChunkChange> changes) const {
+		std::vector<world::ChunkCoordinate> chunks;
 		for (const world::ChunkChange& change : changes) {
-			if (change.kind == world::ChunkChangeKind::Placed && herded.insert(change.coordinate).second) {
-				fresh.push_back(change.coordinate);
+			if (change.kind == world::ChunkChangeKind::Placed && !herded.contains(change.coordinate)) {
+				chunks.push_back(change.coordinate);
 			}
 		}
-		std::sort(fresh.begin(), fresh.end(), [](world::ChunkCoordinate left, world::ChunkCoordinate right) {
+		std::sort(chunks.begin(), chunks.end(), [](world::ChunkCoordinate left, world::ChunkCoordinate right) {
 			return std::tuple(left.sheet(), left.column(), left.row()) < std::tuple(right.sheet(), right.column(), right.row());
 		});
-		return fresh;
+		chunks.erase(std::unique(chunks.begin(), chunks.end()), chunks.end());
+		return chunks;
 	}
 
 	std::vector<HerdAnimal>

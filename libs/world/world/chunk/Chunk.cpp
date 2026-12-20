@@ -283,6 +283,13 @@ namespace world {
 		return generation::BiomeDispatcher::generate(ctx);
 	}
 
+	void Chunk::continueVersions(const Chunk& earlier) {
+		ChunkTerrainPolygons start;
+		start.version = earlier.m_terrainPolygons->version;
+		m_terrainPolygons = std::make_shared<const ChunkTerrainPolygons>(std::move(start));
+		m_renderDataVersion.store(earlier.renderDataVersion(), std::memory_order_release);
+	}
+
 	void Chunk::setTerrainPolygons(ChunkTerrainPolygons built) {
 		built.version = m_terrainPolygons->version + 1;
 		m_terrainDistanceField = TerrainDistanceField::bake(built);

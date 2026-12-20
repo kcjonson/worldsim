@@ -203,8 +203,8 @@ namespace assets {
 		/// @note NOT thread-safe - call only from main thread
 		void storeChunkResult(AsyncChunkPlacementResult&& result);
 
-		/// Get the spatial index for a previously processed chunk.
-		/// Returns nullptr if chunk hasn't been processed.
+		/// Get the spatial index of a chunk whose placement was stored.
+		/// Returns nullptr if none is stored.
 		[[nodiscard]] const SpatialIndex* getChunkIndex(world::ChunkCoordinate coord) const;
 
 		/// What placement keeps for one chunk, in bytes (world/chunk/ChunkMemory.h's rules): its index while it is stored,

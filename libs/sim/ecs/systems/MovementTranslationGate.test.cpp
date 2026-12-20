@@ -110,6 +110,9 @@ namespace ecs {
 			chunks.setUnloadRadius(2);
 			chunks.update(point(kTree));
 			chunks.finishPendingGeneration();
+			for (const world::Chunk* loaded : chunks.getLoadedChunks()) {
+				chunks.markPlaced(loaded->coordinate());
+			}
 
 			World navWorld;
 			navWorld.registerSystem<TimeSystem>(testPlanetClock());
@@ -118,7 +121,7 @@ namespace ecs {
 			setPosition(navWorld, meshAround, point(kTree + glm::vec2{0.1F, 0.05F}));
 			navWorld.addComponent<AgentRadius>(meshAround, AgentRadius{});
 			nav.setChunkManager(&chunks);
-			nav.setPlacementData(&executor, nullptr);
+			nav.setPlacementData(&executor, &chunks.placedChunks());
 			nav.finishPendingBuilds();
 			EXPECT_FALSE(nav.isValidPosition(point(kTree + glm::vec2{0.0F, 0.1F}))) << "the tree is in nav's mesh";
 

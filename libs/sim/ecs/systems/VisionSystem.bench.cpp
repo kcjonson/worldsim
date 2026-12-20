@@ -147,12 +147,12 @@ namespace {
 		const char* defName;
 	};
 
-	// The stand at `perThousandSquareMeters` into `executor`, with the processed chunks vision gates on:
+	// The stand at `perThousandSquareMeters` into `executor`, with the placed chunks vision gates on:
 	// one thing in each cell of a square grid of that density, jittered up to a quarter cell, so no two
 	// stand nearer than half a cell, as placement spaces flora. Reconciliation takes a thing of the same
 	// kind within 0.2 m of a remembered one for it, so random points would hide some takes.
 	std::vector<Placed>
-	placeStand(double perThousandSquareMeters, assets::PlacementExecutor& executor, std::unordered_set<world::ChunkCoordinate>& processed) {
+	placeStand(double perThousandSquareMeters, assets::PlacementExecutor& executor, std::unordered_set<world::ChunkCoordinate>& placedChunks) {
 		const auto	  spacing = static_cast<float>(std::sqrt(1000.0 / perThousandSquareMeters));
 		std::uint32_t seed = 61;
 		const auto	  jitter = [&seed, spacing] {
@@ -179,7 +179,7 @@ namespace {
 		}
 		for (auto& [coord, result] : byChunk) {
 			executor.storeChunkResult(std::move(result));
-			processed.insert(coord);
+			placedChunks.insert(coord);
 		}
 		return placed;
 	}
@@ -193,12 +193,12 @@ namespace {
 
 		for (auto _ : state) {
 			assets::PlacementExecutor				   executor(registry);
-			std::unordered_set<world::ChunkCoordinate> processed;
-			const std::vector<Placed>				   placed = placeStand(density, executor, processed);
+			std::unordered_set<world::ChunkCoordinate> placedChunks;
+			const std::vector<Placed>				   placed = placeStand(density, executor, placedChunks);
 
 			ecs::World		   world;
 			ecs::VisionSystem& vision = world.registerSystem<ecs::VisionSystem>();
-			vision.setPlacementData(&executor, &processed);
+			vision.setPlacementData(&executor, &placedChunks);
 			vision.setUpdateInterval(1);
 
 			std::vector<ecs::EntityID> colonists;

@@ -181,7 +181,7 @@ class NavigationSystem : public ISystem {
 	[[nodiscard]] world::WorldPoint stepWithinSight(EntityID mover, world::WorldPoint from, world::WorldPoint to) const;
 
 	// Detail comes from `executor`'s chunk indices, and only for chunks in `placed` (the chunk manager's placed
-	// chunks, ChunkManager::placedChunks; null reads every indexed chunk as placed). Removals the executor made before
+	// chunks, ChunkManager::placedChunks; null reads none as placed). Removals the executor made before
 	// this call are discarded. Required once a chunk manager is set.
 	void setPlacementData(assets::PlacementExecutor* executor, const std::unordered_set<world::ChunkCoordinate>* placed);
 
