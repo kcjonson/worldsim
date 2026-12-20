@@ -29,6 +29,7 @@
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/SyntheticWorldSampler.h>
 #include <world/chunk/TerrainPolygonQuery.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <glm/geometric.hpp>
 
@@ -638,6 +639,51 @@ TEST_F(VisionSystemTest, WallStubIsLeftOutOfThePolygonAndStillRemembered) {
 	EXPECT_EQ(bodies->bodies->front().source, vision::SightBody::Source::Wall);
 	EXPECT_EQ(bodies->bodies->front().kind, vision::BodyKind::Soft);
 	EXPECT_TRUE(bodies->shadowEdges->empty());
+}
+
+// A wall wholly on one side of the seam meridian and the eye on the other: the wall's sight body is moved to the eye's
+// copy, so both of its far corners tag their shadow edges. The same scenario at the half-width line, where sheet
+// millimetres do not jump, tags the same edges.
+TEST_F(VisionSystemTest, WallShadowEdgesAreTaggedAcrossTheSeam) {
+	const world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
+	struct Layout {
+		glm::dvec2	from;
+		glm::dvec2	to;
+		glm::dvec2	eye;
+		const char* name;
+	};
+	for (const Layout& layout : {Layout{{0.5, 3.0}, {2.5, 3.0}, {-1.0, 0.0}, "the wall east of the line, the eye west"},
+								 Layout{{-2.5, 3.0}, {-0.5, 3.0}, {1.0, 0.0}, "the wall west of the line, the eye east"}}) {
+		SCOPED_TRACE(layout.name);
+		std::vector<std::vector<vision::ShadowEdge>> tagged;
+		for (const std::int32_t column : {world::test::kSmallSheetColumns / 2, 0}) {
+			SCOPED_TRACE(column == 0 ? "the seam meridian" : "the half-width line");
+			const world::test::TestPoints at{world::test::origin({world::Sheet::Main, column, 0})};
+			ConstructionWorld			  cw;
+			const SegmentCommitResult	  wall =
+				cw.commitSegment(at(layout.from.x, layout.from.y), at(layout.to.x, layout.to.y), "Wood", "Standard", kInvalidFoundation, cw.version());
+			ASSERT_TRUE(wall.ok());
+			for (const SegmentId id : wall.createdSegments) {
+				cw.setSegmentState(id, FoundationState::Built);
+			}
+			World world;
+			world.registerSystem<TimeSystem>(testPlanetClock());
+			VisionSystem& sys = world.registerSystem<VisionSystem>();
+			sys.setConstructionWorld(&cw);
+			const EntityID observer = world.createEntity();
+			ecs::setPosition(world, observer, at(layout.eye.x, layout.eye.y));
+			world.addComponent<Memory>(observer, Memory{});
+			world.getComponent<Memory>(observer)->owner = observer;
+			tick(sys);
+			const std::optional<VisionSystem::SightBodies> bodies = sys.sightBodies(observer);
+			ASSERT_TRUE(bodies.has_value());
+			ASSERT_NE(bodies->shadowEdges, nullptr);
+			EXPECT_EQ(bodies->shadowEdges->size(), 2U) << "one shadow edge past each end of the wall";
+			tagged.push_back(*bodies->shadowEdges);
+		}
+		ASSERT_EQ(tagged.size(), 2U);
+		EXPECT_EQ(tagged[1], tagged[0]) << "the seam's tags are the half-width line's";
+	}
 }
 
 // A colonist standing still with a movement target he is not following walks nothing, so his lead
