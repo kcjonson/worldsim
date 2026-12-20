@@ -501,7 +501,7 @@ The first six garments and their numbers:
 <!-- Trousers: main #465068, trim #2B2119 -->
 <piece bone="torso" from="0" to="0.44" standOff="0.01"/>
 <piece bone="thigh" from="0" to="1" standOff="0.012"/>
-<piece bone="shin" from="0" to="0.93" standOff="0.012 0.022"/>
+<piece bone="shin" from="0" to="1" standOff="0.012 0.022"/>
 <piece bone="torso" from="0.39" to="0.45" standOff="0.015" color="trim" over="1">
   <patch color="#C9A44A" points="0.4,-7 0.4,7 0.44,7 0.44,-7"/>
 </piece>
@@ -967,13 +967,14 @@ Measured on the approved look over six dressed people at 24 turns: no loop in 2,
 The Y-sorted stream stays as it is: one float key, painter order.
 
 - **A free figure** (standing, walking, working) is one record keyed at its origin's ground `y`, the point under the hips. The old key was the rest sprite's feet; the origin does not move with the walk cycle, so a walker's order against a nearby trunk does not flicker.
+- **A standing figure beside a low solid** (walking past a bed's end, standing against a carcass) is keyed just after it. The solids are the depth strips of placed parts items with height, each from its northern edge (`DepthStrip::backLocalY`) to its key, and loose piles, each over the lower half of its sprite. When the figure's origin `y` lies between a solid's northern edge and its key, and the figure's mesh reaches into the solid's columns (`FigureMesh::minX`, `maxX`), his key is the next float after the solid's (`assets::figureKeyBeside` over the frame's `GroundSpan`s, applied by `FigureDrawing::orderBeside` once every entity is recorded). He stands on the ground the solid's key would otherwise put in front of him, so an arm or a foot over its columns is not cut off by it. A figure whose origin is north of the solid keeps his own key and is covered by it; one south of its key already draws after it.
 - **A lying figure** on the ground is keyed at the largest ground `y` of its joints.
 - **A figure resting on an item** (a bed) is keyed just after the item's front-most depth strip, at any turn: of two solids one above the other, the higher is nearer the viewer. This is the rule from the `kj/pose-height` branch (`restingDrawKey`), kept.
 - **A figure seated in an item** cannot be one record: at most turns part of the chair is behind him and part in front. He is cut into **slices**. The item's strips are already in key order. Each strip is given proxies from the item's parts that fall in it (a grid of spheres 0.2 m apart over each part's footprint and height, radius `clamp(0.6 * spacing, 0.02, 0.14)`). Walking the figure's ordered parts, a part's slice is the last strip it tests nearer than (5.8, steps 2 to 5), and never earlier than the slice of the part before it, so the figure's own order holds. Each slice is one record keyed just after its strip. A seated figure's shins and feet take the same side of the chair's legs as they take of its seat.
 - **Two figures** order by their keys, whole. Limbs of two people standing chest to chest can cross wrongly; that is accepted.
 - **Walls and trees** are in the same stream and need nothing new.
 
-`EntitySprite` gains `const cedar::TessellatedMesh* figureMesh` (the index range comes with stage 4's slices) and loses `partTransforms` in the animal stage. `InstancedEntityRenderer::emitSorted` sends a figure record through the same triangle batch `emitAnimated` uses: flush the open instanced runs, append the mesh's vertices mapped to the screen (`emitFigure`), flush before the next instanced draw. `assets::figureAnchorY` is the free and lying keys, `worldview::restingDrawKey` the resting one. The mesh build returns `frontGroundY`, the largest ground `y` of its joints, for the lying key.
+`EntitySprite` gains `const cedar::TessellatedMesh* figureMesh` (the index range comes with stage 4's slices) and loses `partTransforms` in the animal stage. `InstancedEntityRenderer::emitSorted` sends a figure record through the same triangle batch `emitAnimated` uses: flush the open instanced runs, append the mesh's vertices mapped to the screen (`emitFigure`), flush before the next instanced draw. `assets::figureAnchorY` is the free and lying keys, `assets::figureKeyBeside` the key beside a low solid, `worldview::restingDrawKey` the resting one. The mesh build returns `frontGroundY`, the largest ground `y` of its joints, for the lying key.
 
 ### 5.10 Shadows
 
@@ -1207,7 +1208,6 @@ These are open work, each to be fixed or accepted in the stage named.
 | A planted foot drifts 3 to 5 cm a step | 1 |
 | The walk was watched in stage 1 as strips of stills only (no leg pops seen); foot drift and shin length were not measured in the game | 2 |
 | A sleeper lies on top of the blanket: a bed's `on` part lifts him to the mattress top and he is drawn over the whole bed | 3 |
-| Walking away from the viewer, an ankle shows skin between the trouser hem and the shoe | 2 |
 | A pose change (stand to walk, walk to work) is instant | not planned; a short blend of channel values is the fix if it reads badly |
 
 ## 10. Open questions
