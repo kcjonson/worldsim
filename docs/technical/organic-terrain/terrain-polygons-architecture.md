@@ -442,7 +442,7 @@ tracks the area, not the chunk, and the clip lands its crossings exactly on the 
 // NavInputBuilder::buildInput, water section (replaces the tile marcher)
 for (const ChunkCoordinate& cc : chunksIntersecting(areaRectMm.expanded(kTileMm))) {
     const Chunk* chunk = chunks.getChunk(cc);
-    if (!chunk || !chunk->isReady()) continue;                 // missing chunk reads as land
+    if (!chunk) continue;                                      // missing chunk reads as land
     for (const TerrainRing& tr : chunk->terrainPolygons().navRings) {
         if (tr.blocksMovement) {
             input.polygons.push_back({.ring = tr.ring, .blocked = true,

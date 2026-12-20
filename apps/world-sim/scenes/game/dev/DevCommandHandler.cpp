@@ -1409,7 +1409,7 @@ namespace world_sim {
 				<< flag(m_ctx.navigation->isAreaBuildableNow(std::vector<world::WorldPoint>{worldPoint}));
 			first = false;
 			const world::Chunk*		chunk = m_ctx.chunks->getChunk(worldPoint.chunk());
-			if (chunk == nullptr || !chunk->isReady()) {
+			if (chunk == nullptr) {
 				out << ",\"chunk\":false}";
 				continue;
 			}

@@ -153,8 +153,9 @@ class Chunk {
 	/// manager's generation job); the chunk is shared with other threads only once this returns.
 	void generate();
 
-	/// Whether generate() has run. Every chunk ChunkManager hands out has.
-	[[nodiscard]] bool isReady() const { return m_generationComplete.load(std::memory_order_acquire); }
+	/// Start this chunk's versions where `earlier`'s stand, so a chunk built to replace it reads as changed once it
+	/// generates. Call before generate().
+	void continueVersions(const Chunk& earlier);
 
 	/// Get the chunk's grid coordinate
 	[[nodiscard]] ChunkCoordinate coordinate() const { return m_coord; }
@@ -212,7 +213,7 @@ class Chunk {
 	/// the same version.
 	[[nodiscard]] const TerrainDistanceField& terrainDistanceField() const { return m_terrainDistanceField; }
 
-	/// What the chunk's own data costs, by part. Read once generation is done (isReady), or it races the worker.
+	/// What the chunk's own data costs, by part.
 	[[nodiscard]] ChunkMemory memoryBytes() const;
 
   private:
@@ -230,9 +231,6 @@ class Chunk {
 
 	/// The ground's macro texture (257 x 257 x 4 bytes)
 	std::array<uint8_t, kGroundMacroBytes> m_groundMacro{};
-
-	/// Thread-safe flag indicating generation is complete
-	std::atomic<bool> m_generationComplete{false};
 
 	/// Bumped whenever m_renderData changes (generation)
 	std::atomic<uint32_t> m_renderDataVersion{0};

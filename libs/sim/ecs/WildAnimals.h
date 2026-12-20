@@ -10,13 +10,16 @@
 #include <assets/Entries.h>
 #include <world/Biome.h>
 #include <world/chunk/ChunkCoordinate.h>
+#include <world/chunk/ChunkChanges.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 namespace ecs {
@@ -51,6 +54,21 @@ namespace ecs {
 	/// moment, so a spawn point there can differ with mesh timing.
 	[[nodiscard]] std::vector<HerdAnimal>
 	herdsInChunk(const assets::EntryLibrary& library, world::ChunkCoordinate chunk, uint64_t worldSeed, const HerdGround& ground);
+
+	/// Which chunks put their herds down: each placed chunk once a session, so a chunk that unloads and is placed again
+	/// puts down none and an animal lives on whatever its chunk does after.
+	class HerdChunks {
+	  public:
+		/// The chunks `changes` placed that have put down no herds yet, each once, ordered by (sheet, column, row): the
+		/// order herds went down in before chunk changes, which keeps a seed's animal ids as they were.
+		[[nodiscard]] std::vector<world::ChunkCoordinate> fresh(std::span<const world::ChunkChange> changes) const;
+
+		/// Count `chunk` as having put its herds down.
+		void record(world::ChunkCoordinate chunk) { herded.insert(chunk); }
+
+	  private:
+		std::unordered_set<world::ChunkCoordinate> herded;
+	};
 
 	/// The wild creatures and their need lists, and the one way an animal is spawned.
 	class WildAnimals {

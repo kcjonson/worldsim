@@ -28,14 +28,12 @@ namespace world_sim {
 		for (const world::Chunk* chunk : sources.chunks->getLoadedChunks()) {
 			ChunkMemoryRow row;
 			row.chunk = chunk->coordinate();
-			row.ready = chunk->isReady();
-			if (row.ready) {
-				row.biome = world::biomeToString(chunk->primaryBiome());
-				row.ground = chunk->memoryBytes();
-			}
+			row.ready = sources.chunks->groundReady(row.chunk);
+			row.placed = sources.chunks->placed(row.chunk);
+			row.biome = world::biomeToString(chunk->primaryBiome());
+			row.ground = chunk->memoryBytes();
 			if (sources.placement != nullptr) {
 				if (const assets::SpatialIndex* index = sources.placement->getChunkIndex(row.chunk)) {
-					row.placed = true;
 					row.placedEntities = index->size();
 				}
 				row.placement = sources.placement->placedChunkMemory(row.chunk);

@@ -1237,7 +1237,6 @@ TEST(NavInputBuilder, Water_GeneratedLakeAcrossChunkSeamHasNoGap) {
 	for (const ChunkCoordinate coord : {ChunkCoordinate{world::Sheet::Main, 0, 0}, ChunkCoordinate{world::Sheet::Main, 1, 0}}) {
 		const world::Chunk* chunk = mgr->getChunk(coord);
 		ASSERT_NE(chunk, nullptr);
-		ASSERT_TRUE(chunk->isReady());
 		terrain.at(coord) = chunk->terrainPolygons();
 		std::vector<NavInputPolygon> water;
 		appendChunkWater(coord, chunk->terrainPolygons(), water);

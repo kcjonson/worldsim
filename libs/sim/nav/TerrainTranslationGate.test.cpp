@@ -68,7 +68,7 @@ namespace nav {
 			chunks.finishPendingGeneration();
 			const world::Chunk* generated = chunks.getChunk(chunk);
 			EXPECT_NE(generated, nullptr) << label;
-			if (generated == nullptr || !generated->isReady()) {
+			if (generated == nullptr) {
 				return;
 			}
 

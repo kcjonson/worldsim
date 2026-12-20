@@ -403,8 +403,14 @@ namespace {
 			world.registerSystem<TimeSystem>(testPlanetClock());
 			auto& nav = world.registerSystem<NavigationSystem>();
 			nav.setChunkManager(landChunk());
-			placeNothingElsewhere(executor, nullptr);
-			nav.setPlacementData(&executor, nullptr);
+			// Every fixture chunk reads as placed, the obstacles' own and the empty ones round them.
+			static std::unordered_set<world::ChunkCoordinate> placedChunks;
+			placedChunks.clear();
+			for (const world::Chunk* chunk : landChunk()->getLoadedChunks()) {
+				placedChunks.insert(chunk->coordinate());
+			}
+			placeNothingElsewhere(executor, &placedChunks);
+			nav.setPlacementData(&executor, &placedChunks);
 			nav.finishPendingBuilds();
 			auto& sys = world.registerSystem<PlacedObstacleCollisionSystem>();
 			sys.setPlacementData(&executor);

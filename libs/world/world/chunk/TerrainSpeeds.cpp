@@ -22,7 +22,7 @@ namespace world {
 
 	float TerrainSpeeds::speedModifierAt(WorldPoint point) const {
 		const Chunk* chunk = chunks.getChunk(point.chunk());
-		if (chunk == nullptr || !chunk->isReady()) {
+		if (chunk == nullptr) {
 			return 1.0F;
 		}
 		if (chunk->isInsideWater(point)) {

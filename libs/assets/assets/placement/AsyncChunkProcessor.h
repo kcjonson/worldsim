@@ -129,18 +129,18 @@ namespace assets {
 		assets::BakedChunkCPUData  bakedMesh;
 	};
 
-	/// Queues placement jobs for generated chunks and hands their results to the executor on the game thread.
+	/// Queues placement jobs for generated chunks and hands their results to the executor on the game thread, marking
+	/// each chunk placed with the chunk manager as it does.
 	class AsyncChunkProcessor {
 	  public:
 		/// Placement is rolled from each chunk's own world seed (Chunk::worldSeed), so a chunk is laid out the same
-		/// whichever scene, and whichever load, places it.
-		/// @param queue The queue the jobs run on (the chunk manager's)
-		/// @param placement PlacementExecutor for entity computation
-		/// @param processed Set to track which chunks have been processed
-		AsyncChunkProcessor(world::ChunkJobs& queue, PlacementExecutor& placement, std::unordered_set<world::ChunkCoordinate>& processed)
-			: jobs(queue),
+		/// whichever scene, and whichever load, places it. The jobs run on the manager's queue, and the processor follows
+		/// the manager's changes from the chunks it holds now on.
+		AsyncChunkProcessor(world::ChunkManager& chunkManager, PlacementExecutor& placement)
+			: chunks(chunkManager),
+			  jobs(chunkManager.jobs()),
 			  executor(placement),
-			  processedChunks(processed) {}
+			  changes(chunkManager.subscribe()) {}
 
 		AsyncChunkProcessor(const AsyncChunkProcessor&) = delete;
 		AsyncChunkProcessor& operator=(const AsyncChunkProcessor&) = delete;
@@ -194,26 +194,36 @@ namespace assets {
 			);
 		}
 
-		/// Follows the chunk manager: cancels the placement of every chunk it no longer has, publishes the placements
-		/// that finished, and queues every generated chunk not yet placed, at the priority the manager gives it.
-		/// Cancelling comes first, so a placement that finished for a chunk unloaded since is never published.
+		/// Follows the chunk manager's changes since the last call, in order: a chunk that unloaded has its placement
+		/// cancelled and its placement data dropped, a chunk whose ground came ready is queued at the priority the
+		/// manager gives it, and a chunk whose ground was rebuilt has its placement dropped and queued again. Then the placements that finished are published. Cancelling comes first, so a placement
+		/// that finished for a chunk unloaded since is never published. A chunk whose placement failed is not tried
+		/// again until it loads again.
 		/// @return Number of placements published this call
-		size_t update(const world::ChunkManager& chunks) {
-			for (size_t i = pending.size(); i-- > 0;) {
-				if (!chunks.isLoaded(pending[i].first)) {
-					cancel(pending[i].first);
-				}
-			}
-			// A chunk whose placement failed stays marked so it isn't retried every frame, until it unloads
-			std::erase_if(chunksInProgress, [&chunks](world::ChunkCoordinate coord) { return !chunks.isLoaded(coord); });
-			const size_t completed = pollCompleted();
-			for (const world::Chunk* chunk : chunks.getLoadedChunks()) {
-				const world::ChunkCoordinate coord = chunk->coordinate();
-				if (!chunksInProgress.contains(coord) && executor.getChunkIndex(coord) == nullptr) {
+		size_t update() {
+			for (const world::ChunkChange& change : changes->take()) {
+				const world::ChunkCoordinate coord = change.coordinate;
+				if (change.kind == world::ChunkChangeKind::Unloaded) {
+					cancel(coord);
+					chunksInProgress.erase(coord);
+					if (executor.getChunkIndex(coord) != nullptr) {
+						executor.unloadChunk(coord);
+						LOG_DEBUG(Engine, "Unloaded placement data for chunk (%d, %d)", coord.column(), coord.row());
+					}
+				} else if (change.kind == world::ChunkChangeKind::GroundRebuilt) {
+					// Placement read the old ground: drop it and place the rebuilt chunk afresh.
+					cancel(coord);
+					chunksInProgress.erase(coord);
+					if (executor.getChunkIndex(coord) != nullptr) {
+						executor.unloadChunk(coord);
+					}
+					launchTask(chunks.sharedChunk(coord), chunks.priorityOf(coord));
+				} else if (change.kind == world::ChunkChangeKind::GroundReady && chunks.groundReady(coord) &&
+						   !chunksInProgress.contains(coord) && executor.getChunkIndex(coord) == nullptr) {
 					launchTask(chunks.sharedChunk(coord), chunks.priorityOf(coord));
 				}
 			}
-			return completed;
+			return pollCompleted();
 		}
 
 		/// Drop a chunk's placement: a queued job never runs, a running one finishes unpublished.
@@ -231,7 +241,7 @@ namespace assets {
 			}
 		}
 
-		/// Publish the placements that finished, without following the chunk manager (non-blocking)
+		/// Publish the placements that finished, without following the chunk manager's changes (non-blocking)
 		/// @return Number of placements published this call
 		size_t pollCompleted() {
 			std::erase_if(abandoned, [](const world::ChunkJob<ChunkTaskResult>& job) { return job.done(); });
@@ -288,13 +298,14 @@ namespace assets {
 		void publish(world::ChunkCoordinate coord, ChunkTaskResult result) {
 			executor.storeChunkResult(std::move(result.placement));
 			readyBakes.emplace_back(coord, std::move(result.bakedMesh));
-			processedChunks.insert(coord);
+			chunks.markPlaced(coord);
 			chunksInProgress.erase(coord);
 		}
 
-		world::ChunkJobs&							jobs;
-		PlacementExecutor&							executor;
-		std::unordered_set<world::ChunkCoordinate>& processedChunks;
+		world::ChunkManager&				 chunks;
+		world::ChunkJobs&					 jobs;
+		PlacementExecutor&					 executor;
+		std::shared_ptr<world::ChunkChanges> changes;
 
 		// In launch order, so results are handed over in the same order whatever the map's hash does
 		std::vector<std::pair<world::ChunkCoordinate, world::ChunkJob<ChunkTaskResult>>> pending;

@@ -133,9 +133,9 @@ namespace assets {
 		// Visible statics: each chunk's sorted list, culled by origin, so each chunk's stretch
 		// of out is already in order. Only tall occluders join the sorted stream (short flora is
 		// baked, groundcover renders instanced). Chunks go in (y, x)
-		// order: processedChunks is an unordered_set whose order can shift on rehash, and a
+		// order: placedChunks is an unordered_set whose order can shift on rehash, and a
 		// fixed order keeps ties between chunks drawn the same way frame to frame.
-		orderedChunks.assign(ctx.processedChunks.begin(), ctx.processedChunks.end());
+		orderedChunks.assign(ctx.placedChunks.begin(), ctx.placedChunks.end());
 		std::sort(orderedChunks.begin(), orderedChunks.end(), [](const world::ChunkCoordinate& a, const world::ChunkCoordinate& b) {
 			return a.row() != b.row() ? a.row() < b.row() : a.column() < b.column();
 		});
