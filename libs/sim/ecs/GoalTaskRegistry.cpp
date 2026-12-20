@@ -225,24 +225,6 @@ namespace ecs {
 		return false;
 	}
 
-	bool FootprintBounds::blockedBy(const assets::AssetRegistry& registry, uint32_t defNameId, const world::WorldPoint& position) const {
-		if (!registry.hasCapability(defNameId, assets::CapabilityType::Harvestable)) {
-			return false;
-		}
-		if (contains(position)) {
-			return true;
-		}
-		// The gate's reachers are the very positions a colonist remembers, so the match is exact up to rounding.
-		constexpr double kSamePlaceMeters = 0.001;
-		return std::any_of(reachers.begin(), reachers.end(), [&](const Reacher& reacher) {
-			if (reacher.defNameId != defNameId) {
-				return false;
-			}
-			const glm::dvec2 apart = world::offsetExact(reacher.position, position);
-			return std::abs(apart.x) <= kSamePlaceMeters && std::abs(apart.y) <= kSamePlaceMeters;
-		});
-	}
-
 	GoalTaskRegistry& GoalTaskRegistry::Get() {
 		static GoalTaskRegistry instance;
 		return instance;
@@ -261,9 +243,6 @@ namespace ecs {
 	}
 
 	uint64_t GoalTaskRegistry::createGoal(GoalTask goal) {
-		// Readers of a Clear goal take its footprint without checking for one.
-		assert((goal.type == GoalType::Clear) == goal.clearFootprint.has_value() && "a Clear goal has a footprint, and only a Clear goal does");
-
 		// Assign ID
 		goal.id = nextGoalId++;
 
@@ -316,6 +295,23 @@ namespace ecs {
 
 		// Re-add to type index
 		typeToGoals[it->second.type].insert(goalId);
+	}
+
+	void GoalTaskRegistry::reparentGoal(uint64_t goalId, std::optional<uint64_t> parent) {
+		auto it = goals.find(goalId);
+		if (it == goals.end() || it->second.parentGoalId == parent) {
+			return;
+		}
+#ifndef NDEBUG
+		for (std::optional<uint64_t> above = parent; above.has_value();) {
+			assert(*above != goalId && "a goal is never moved under itself or its own child");
+			const auto next = goals.find(*above);
+			above = next != goals.end() ? next->second.parentGoalId : std::nullopt;
+		}
+#endif
+		removeFromIndices(it->second);
+		it->second.parentGoalId = parent;
+		addToIndices(it->second);
 	}
 
 	void GoalTaskRegistry::removeGoal(uint64_t goalId) {

@@ -209,8 +209,8 @@ namespace ecs {
 				if (took && episode != nullptr && episode->takenItem != 0 && episode->takenItem == action.context.consumedDefNameId) {
 					episode->ateTaken = true;
 				}
-			} else if (const auto* take = std::get_if<TakeRow>(&row)) {
-				took = applyTake(*take, action, actor.position, actor.inventory, actor.memory);
+			} else if (std::holds_alternative<TakeRow>(row)) {
+				took = applyTake(action, actor.position, actor.inventory, actor.memory);
 			} else if (std::holds_alternative<PutRow>(row)) {
 				took = applyPut(action, actor.position, actor.inventory);
 			} else if (const auto* work = std::get_if<WorkRow>(&row)) {

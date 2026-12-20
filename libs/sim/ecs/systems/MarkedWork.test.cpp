@@ -124,7 +124,8 @@ namespace ecs::test {
 				world->registerSystem<AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), kTestRngSeed);
 				world->registerSystem<TimeSystem>(testPlanetClock());
 				marks = &world->registerSystem<MarkSystem>();
-				marks->setPlacementData(&executor, &ecs::testing::shippedEntries());
+				marks->setPlacementData(&executor);
+				marks->setEntries(&ecs::testing::shippedEntries());
 				auto& action = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 				action.setTakeSourceCallback(
 					[this](const std::string& defName, world::WorldPoint at, ActionSystem::SourceTake take, float seconds) {
@@ -308,7 +309,7 @@ namespace ecs::test {
 		EXPECT_EQ(goal->owner, GoalOwner::MarkRegistry);
 		ASSERT_TRUE(goal->marked.has_value());
 		EXPECT_EQ(goal->marked->key, keyOf(tree));
-		EXPECT_EQ(placed.owner, MarkOwner::Player);
+		EXPECT_EQ(placed.owner(), MarkOwner::Player);
 		EXPECT_TRUE(marks->registry().marked(keyOf(tree)));
 
 		const uint64_t version = marks->registry().version();
@@ -578,12 +579,12 @@ namespace ecs::test {
 		ASSERT_NE(index, nullptr);
 		const uint32_t marked = assets::AssetRegistry::Get().templateId(kSignTree, {}, "chop");
 
-		marks->setPlacementData(nullptr, nullptr);
+		marks->setPlacementData(nullptr);
 		markTree({4.0F, 0.0F}, "chop", kSignTree);
 		marks->drawMarks();
 		EXPECT_NE(index->find(kLanding + glm::vec2{4.0F, 0.0F}, kSignTree)->templateId, marked);
 
-		marks->setPlacementData(&executor, &ecs::testing::shippedEntries());
+		marks->setPlacementData(&executor);
 		marks->drawMarks();
 		EXPECT_EQ(index->find(kLanding + glm::vec2{4.0F, 0.0F}, kSignTree)->templateId, marked) << "the change waited";
 	}

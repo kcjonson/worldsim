@@ -1661,7 +1661,7 @@ namespace {
 			// (which owns the ConstructionWorld) is created, back in initialize().
 			auto& constructionSystem = ecsWorld->getSystem<ecs::ConstructionSystem>();
 			constructionSystem.setPlacementData(m_placementExecutor.get(), &m_processedChunks);
-			ecsWorld->getSystem<ecs::MarkSystem>().setPlacementData(m_placementExecutor.get(), &entries);
+			ecsWorld->getSystem<ecs::MarkSystem>().setPlacementData(m_placementExecutor.get());
 
 			// An item a colonist can no longer use, told once as it becomes blocked.
 			ecsWorld->getSystem<ecs::PlacedItemSystem>().setBlockedCallback([this](ecs::EntityID entity, const std::string& defName) {
@@ -1723,6 +1723,8 @@ namespace {
 			queryEvaluator = std::make_unique<queries::QueryEvaluator>(entries, assetRegistry, colonistRules.kinds, rowConditions);
 			aiDecisionSystem.setChains(entries, *queryEvaluator, rowConditions);
 			ecsWorld->getSystem<ecs::NeedsDecaySystem>().setRates(entries, rowConditions);
+			// A foundation clearing its ground marks each thing with the kind its harvestable names.
+			ecsWorld->getSystem<ecs::MarkSystem>().setEntries(&entries);
 			actionSystem.setChains({
 				.library = &entries,
 				.chains = &chainEntries,

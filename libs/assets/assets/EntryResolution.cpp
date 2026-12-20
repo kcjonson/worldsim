@@ -272,6 +272,11 @@ namespace assets::entry_loading {
 		for (WorkEntry& work : library.work) {
 			const std::string label = work.file + ": " + entryLabel("work", work.id);
 			resolveReference(work.category, library.categoryIds, "", label, "category", "category");
+			for (WorkRootText& text : work.rootTexts) {
+				if (text.category) {
+					resolveReference(*text.category, library.categoryIds, "", label + " <text>", "category", "category");
+				}
+			}
 			if (work.source) {
 				resolveReference(*work.source, library.queryIds, "", label + " <source>", "query", "query");
 			}
