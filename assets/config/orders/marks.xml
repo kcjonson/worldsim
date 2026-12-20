@@ -6,8 +6,8 @@
   /docs/technical/colony-orders.md (Order kinds as data).
 -->
 <orders>
-  <mark id="chop" label="Chop" icon="axe" colour="mark.chop" on="harvestable" row="fell_trees"/>
-  <mark id="harvest" label="Harvest" icon="hand" colour="mark.harvest" on="harvestable" row="foraging"/>
-  <mark id="mine" label="Mine" icon="pick" colour="mark.mine" on="harvestable" row="mine"/>
-  <mark id="hunt" label="Hunt" icon="bow" colour="mark.hunt" on="huntable" row="hunting"/>
+  <mark id="chop" label="Chop" icon="axe" colour="mark-chop" on="harvestable" row="fell_trees"/>
+  <mark id="harvest" label="Harvest" icon="hand" colour="mark-harvest" on="harvestable" row="foraging"/>
+  <mark id="mine" label="Mine" icon="pick" colour="mark-mine" on="harvestable" row="mine"/>
+  <mark id="hunt" label="Hunt" icon="bow" colour="mark-hunt" on="huntable" row="hunting"/>
 </orders>

@@ -6,7 +6,9 @@
 
 #include <sitka/Context.h>
 
+#include <optional>
 #include <span>
+#include <string_view>
 
 namespace theme {
 
@@ -14,5 +16,8 @@ namespace theme {
 
 	// ui's font roles named for worldsim's families, as apply loads the theme with them.
 	std::span<const sitka::FontFamilyName> fontFamilyNames();
+
+	// The theme colour data names by its token name (`mark-chop` is theme.color.mark-chop); none when the theme has no such colour.
+	[[nodiscard]] std::optional<sitka::ColorToken> colorNamed(std::string_view name);
 
 } // namespace theme

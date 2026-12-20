@@ -37,11 +37,21 @@ namespace {
 	// The line set, plusBold and the ten asset icons, three of them renamed past the line set's names.
 	TEST(ThemeIcons, NameEveryIcon) {
 		const sitka::IconAtlasData& atlas = theme::iconAtlas();
-		EXPECT_EQ(atlas.names.size(), 62U);
-		for (const std::string_view name : {"gear", "chevronDown", "plusBold", "pause", "pause_solid", "zoom_reset"}) {
+		EXPECT_EQ(atlas.names.size(), 66U);
+		for (const std::string_view name : {"gear", "chevronDown", "plusBold", "pause", "pause_solid", "zoom_reset", "axe", "hand", "pick", "bow"}) {
 			EXPECT_TRUE(std::ranges::any_of(atlas.names, [&](const sitka::IconName& icon) { return icon.name == name; })) << name;
 		}
 		EXPECT_FALSE(atlas.png.empty());
+	}
+
+	// Data names a theme colour by its token name; a name the theme lacks finds none.
+	TEST(Theme, FindsAColourByItsName) {
+		const std::optional<sitka::ColorToken> warn = theme::colorNamed("status-warn");
+		ASSERT_TRUE(warn.has_value());
+		EXPECT_EQ(warn->index, theme::tokens::theme::color::statusWarn.index);
+		EXPECT_TRUE(theme::colorNamed("mark-chop").has_value());
+		EXPECT_FALSE(theme::colorNamed("warn").has_value());
+		EXPECT_FALSE(theme::colorNamed("fontSize.fsSm").has_value());
 	}
 
 } // namespace
