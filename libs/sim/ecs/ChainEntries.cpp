@@ -34,18 +34,6 @@ namespace ecs {
 			return chainLabel(chain) + " step " + std::to_string(step + 1) + " <" + kStepElements[chain.steps[step].step.index()] + ">";
 		}
 
-		/// The action, any member of a group, takes with `clears`: it clears its source rather than lifting it.
-		[[nodiscard]] bool clearsItsTarget(const assets::EntryLibrary& library, assets::EntryHandle<assets::ActionEntry> action) {
-			const assets::ActionEntry& entry = library.actions[action.index];
-			if (entry.group) {
-				return std::ranges::any_of(entry.members, [&](const auto& member) { return clearsItsTarget(library, member.handle); });
-			}
-			return std::ranges::any_of(entry.effects, [](const assets::EffectRow& row) {
-				const auto* take = std::get_if<assets::TakeEffect>(&row);
-				return take != nullptr && take->clears;
-			});
-		}
-
 		/// The action, or a member of the group, makes a station's job (`<craft>`).
 		[[nodiscard]] bool craftsAtItsTarget(const assets::EntryLibrary& library, assets::EntryHandle<assets::ActionEntry> action) {
 			const assets::ActionEntry& entry = library.actions[action.index];
@@ -329,13 +317,6 @@ namespace ecs {
 		// the option names would be offered, started, and ended at every decision.
 		for (const assets::WorkEntry& work : library.work) {
 			const std::optional<ActingStep> acting = actingStepOf(library, work.chain.handle);
-			// A site clear brings nothing toward a need, so it is never a leg of a gathering.
-			if (work.gathers && acting.has_value() && clearsItsTarget(library, acting->action)) {
-				load.errors.push_back(
-					work.file + ": <work id=\"" + std::string(shortOf(work.id)) + "\"> has gathers=\"true\" but its take clears its source (\"" +
-					library.actions[acting->action.index].id + "\"), which brings nothing toward a need"
-				);
-			}
 			// A craft's waiting texts are read only by a craft, and a craft reads its station from a craft goal alone.
 			const bool		  crafts = acting.has_value() && craftsAtItsTarget(library, acting->action);
 			const std::string label = work.file + ": <work id=\"" + std::string(shortOf(work.id)) + "\">";

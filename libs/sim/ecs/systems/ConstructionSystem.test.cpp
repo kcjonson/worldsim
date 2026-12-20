@@ -57,12 +57,12 @@ namespace {
 // One measured fact each: footprint clear?, materials complete?
 // ============================================================================
 
-TEST(ConstructionSystemTests, BlockedFootprintStaysClearingAndEmitsClearGoals) {
+TEST(ConstructionSystemTests, BlockedFootprintStaysClearingAndHoldsTheMaterials) {
 	auto bp = makeBlueprint(StructureBlueprint::BuildPhase::Clearing);
 	auto decision = decideConstructionPhase(bp, /*footprintClear=*/false, /*materialsComplete=*/false);
 
 	EXPECT_EQ(decision.nextPhase, StructureBlueprint::BuildPhase::Clearing);
-	EXPECT_TRUE(decision.emitClearGoals);
+	EXPECT_TRUE(decision.materialsHeld);
 	EXPECT_FALSE(decision.emitMaterialGoals);
 	EXPECT_FALSE(decision.emitBuildGoal);
 }
@@ -73,7 +73,7 @@ TEST(ConstructionSystemTests, ClearSiteAdvancesToAwaitingMaterialsAndEmitsMateri
 	auto decision = decideConstructionPhase(bp, /*footprintClear=*/true, /*materialsComplete=*/false);
 
 	EXPECT_EQ(decision.nextPhase, StructureBlueprint::BuildPhase::AwaitingMaterials);
-	EXPECT_FALSE(decision.emitClearGoals);
+	EXPECT_FALSE(decision.materialsHeld);
 	EXPECT_TRUE(decision.emitMaterialGoals);
 	EXPECT_FALSE(decision.emitBuildGoal);
 }
@@ -84,7 +84,7 @@ TEST(ConstructionSystemTests, DeliveredEqualsRequiredAdvancesToUnderConstruction
 	auto decision = decideConstructionPhase(bp, /*footprintClear=*/true, /*materialsComplete=*/true);
 
 	EXPECT_EQ(decision.nextPhase, StructureBlueprint::BuildPhase::UnderConstruction);
-	EXPECT_FALSE(decision.emitClearGoals);
+	EXPECT_FALSE(decision.materialsHeld);
 	EXPECT_FALSE(decision.emitMaterialGoals);
 	EXPECT_TRUE(decision.emitBuildGoal);
 }
@@ -94,7 +94,7 @@ TEST(ConstructionSystemTests, CompletePhaseEmitsNothing) {
 	auto decision = decideConstructionPhase(bp, /*footprintClear=*/true, /*materialsComplete=*/true);
 
 	EXPECT_EQ(decision.nextPhase, StructureBlueprint::BuildPhase::Complete);
-	EXPECT_FALSE(decision.emitClearGoals);
+	EXPECT_FALSE(decision.materialsHeld);
 	EXPECT_FALSE(decision.emitMaterialGoals);
 	EXPECT_FALSE(decision.emitBuildGoal);
 }
@@ -106,7 +106,17 @@ TEST(ConstructionSystemTests, ClearingGateTakesPriorityOverMaterials) {
 	auto decision = decideConstructionPhase(bp, /*footprintClear=*/false, /*materialsComplete=*/true);
 
 	EXPECT_EQ(decision.nextPhase, StructureBlueprint::BuildPhase::Clearing);
-	EXPECT_TRUE(decision.emitClearGoals);
+	EXPECT_TRUE(decision.materialsHeld);
+	EXPECT_FALSE(decision.emitBuildGoal);
+}
+
+TEST(ConstructionSystemTests, AnArrivalWhileAwaitingMaterialsHoldsThemWithoutGoingBackToClearing) {
+	auto bp = makeBlueprint(StructureBlueprint::BuildPhase::AwaitingMaterials);
+	auto decision = decideConstructionPhase(bp, /*footprintClear=*/false, /*materialsComplete=*/false);
+
+	EXPECT_EQ(decision.nextPhase, StructureBlueprint::BuildPhase::AwaitingMaterials);
+	EXPECT_TRUE(decision.materialsHeld);
+	EXPECT_FALSE(decision.emitMaterialGoals);
 	EXPECT_FALSE(decision.emitBuildGoal);
 }
 
@@ -328,7 +338,7 @@ namespace {
 
 			world = std::make_unique<World>();
 			construction = &world->registerSystem<ConstructionSystem>();
-			// No ConstructionWorld/placement wired: isFootprintClear() returns true, so the
+			// No ConstructionWorld/placement wired: scanSite() finds the site clear, so the
 			// blueprint advances straight to AwaitingMaterials and emits material goals.
 		}
 
@@ -768,9 +778,9 @@ TEST_F(ConstructionGoalEmissionTest, OpeningWithNoWorldIsUngatedAndHaulsImmediat
 	EXPECT_EQ(countOfType(children, GoalType::Harvest), 1U);
 }
 
-TEST_F(ConstructionGoalEmissionTest, OpeningNeverEmitsClearGoals) {
+TEST_F(ConstructionGoalEmissionTest, AnOpeningMarksNothing) {
 	// An opening sits on a built wall: it has no clear phase, so even on first sight it
-	// emits no Clear goal. (Its only Harvest is the per-material one.)
+	// marks nothing. (Its only Harvest is the per-material one.)
 	auto  opening = createOpeningBlueprint(/*openingId=*/1);
 	auto& registry = GoalTaskRegistry::Get();
 
@@ -779,8 +789,7 @@ TEST_F(ConstructionGoalEmissionTest, OpeningNeverEmitsClearGoals) {
 	const auto* umbrella = registry.getGoalByDestination(opening);
 	ASSERT_NE(umbrella, nullptr);
 	for (const auto* child : registry.getChildGoals(umbrella->id)) {
-		EXPECT_NE(child->type, GoalType::Clear) << "an opening's only Harvest is a material one, never a clear goal";
-		EXPECT_FALSE(child->clearFootprint.has_value()) << "no child of an opening carries a clear footprint";
+		EXPECT_NE(child->type, GoalType::Marked) << "an opening marks nothing to clear";
 	}
 }
 

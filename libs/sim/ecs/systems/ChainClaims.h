@@ -54,6 +54,12 @@ namespace ecs {
 	/// uncommitted (task-claims.md, Batching). Nothing when it carries none of the item toward the root.
 	[[nodiscard]] std::optional<SuspendedWork> handOverCargo(const Task& task, uint64_t rootGoalId, uint32_t itemDefNameId);
 
+	/// Follow a goal moved under another root (a mark a region joined or let go, MarkRegistry::placeGoal): the task's
+	/// chain and its suspended record take the goal's root now, and their InFlight claims are filed under it, so the
+	/// cargo they carry still reads as theirs and the old root keeps no phantom in-flight count. Called before the claim
+	/// index is built.
+	void followMovedRoots(Task& task);
+
 	/// The item a work chain carries for its root: the goal's item, a cut's yield. 0 for anything else.
 	[[nodiscard]] uint32_t chainItem(const Task& task);
 

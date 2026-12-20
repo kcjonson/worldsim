@@ -85,7 +85,7 @@ namespace assets::entry_loading {
 			}
 		} else {
 			attributesOnly(node, {"goal", "fallback"}, label);
-			static constexpr std::array<std::string_view, 4> kGoalSources = {"destination", "spots", "blockers", "marked"};
+			static constexpr std::array<std::string_view, 3> kGoalSources = {"destination", "spots", "marked"};
 			const std::optional<std::size_t>				 goal = choice(node, "goal", label, kGoalSources, true);
 			if (!goal) {
 				return std::nullopt;
@@ -96,8 +96,8 @@ namespace assets::entry_loading {
 				);
 				return std::nullopt;
 			}
-			static constexpr std::array<CandidateSource, 4> kGoalRows = {
-				CandidateSource::GoalDestination, CandidateSource::GoalSpots, CandidateSource::GoalBlockers, CandidateSource::GoalMarked
+			static constexpr std::array<CandidateSource, 3> kGoalRows = {
+				CandidateSource::GoalDestination, CandidateSource::GoalSpots, CandidateSource::GoalMarked
 			};
 			row.source = kGoalRows[*goal];
 		}

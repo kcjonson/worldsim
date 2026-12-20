@@ -6,7 +6,7 @@
 // through the construction loop (building-construction-architecture.md D7).
 // Foundations, walls, and openings share the lifecycle machinery; they differ only
 // at the front of the pipeline:
-//   Foundations start at Clearing and clear their footprint of choppable blockers.
+//   Foundations start at Clearing and keep their footprint clear until building starts.
 //   Walls have no clear phase (they sit on a cleared, built foundation), so they
 //     start at AwaitingMaterials. Their haul + build goals are GATED: a wall's
 //     umbrella stays Blocked, and no material/build goals emit, until the host
@@ -18,17 +18,23 @@
 //     build goals emit, until its host wall SEGMENT is Built. isOpeningHostSegmentBuilt
 //     owns that gate.
 //
-//   Clearing           -> emit a Clear goal for the choppable entities sitting on
-//                         the footprint; advance to AwaitingMaterials once the
-//                         footprint is known clear (every chunk under it placed).
-//                         (Foundations only.)
+//   Clearing           -> the foundation is a region that clears its ground through marks
+//                         (MarkRegistry): each pass its footprint is scanned and every
+//                         harvestable on it, or reaching over its edge, carries the
+//                         region's mark (Chop, Harvest, Mine, by the thing's order), whose
+//                         goal is a child of the umbrella. Advance to AwaitingMaterials once
+//                         the footprint is clear (no harvestable on it, every chunk under it
+//                         placed). (Foundations only.)
 //   AwaitingMaterials  -> accept and emit a Harvest per outstanding material (Wood
 //                         from trees, carried to the site where the deposit records it
 //                         directly onto the blueprint's delivered[] manifest); advance
-//                         to UnderConstruction once materialsComplete(), after one more
-//                         footprint check (a blocker found then sends it back to Clearing).
+//                         to UnderConstruction once materialsComplete(). The footprint is
+//                         still scanned every pass: what turns up is marked at once, and
+//                         the material goals are held (Blocked, nothing accepted) until
+//                         its marks are done.
 //                         A foundation is built on bare ground: entering UnderConstruction,
-//                         what still lies or grows on its footprint leaves it (bareSites).
+//                         its marks go and what still lies or grows on its footprint leaves
+//                         it (bareSites). From then on its floor keeps the ground clear.
 //   UnderConstruction  -> emit one Build goal; ActionSystem's Build action
 //                         advances workDone. Multiple colonists may build the
 //                         same blueprint concurrently.
@@ -42,7 +48,7 @@
 // Goal-graph shape (mirrors CraftingGoalSystem): ONE top-level umbrella goal per
 // blueprint, keyed by destinationEntity, persists across every phase. The umbrella
 // is the Build goal and the root material deliveries count toward. Every phase goal
-// (the Clear, a Harvest per material) is a CHILD of it (parentGoalId = umbrella id), which exempts the
+// (a site mark's, a Harvest per material) is a CHILD of it (parentGoalId = umbrella id), which exempts the
 // children from the registry's single-top-level-goal-per-destination guard so a
 // multi-material site can carry several Harvest goals at once. The umbrella
 // is Blocked while clearing or awaiting materials and flips Available only at
@@ -70,6 +76,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <span>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -101,14 +108,15 @@ namespace ecs {
 	/// which goal kinds to emit this tick.
 	struct ConstructionDecision {
 		StructureBlueprint::BuildPhase nextPhase = StructureBlueprint::BuildPhase::Clearing;
-		bool						   emitClearGoals = false;	  // footprint not yet clear: emit the Clear goal for blockers
+		bool						   materialsHeld = false;	  // footprint not yet clear: its marks are worked, materials wait
 		bool						   emitMaterialGoals = false; // clear, materials outstanding: accept materials, emit their Harvests
 		bool						   emitBuildGoal = false;	  // materials staged: emit a Build goal
 	};
 
 	/// Decide forward build progression only, from the two facts the system measures each
-	/// tick: whether the footprint is clear of blocking entities, and whether the material
-	/// manifest is satisfied. Pure; no side effects.
+	/// tick: whether the footprint is clear of harvestables, and whether the material
+	/// manifest is satisfied. A site waiting for materials that is not clear keeps waiting with
+	/// its materials held, rather than going back to Clearing. Pure; no side effects.
 	///
 	/// Does NOT handle demolishing. Callers MUST route a demolishing blueprint to the
 	/// deconstruct path (decideDeconstruct) before reaching this helper; passing one here
@@ -185,8 +193,9 @@ namespace ecs {
 		void resetBlueprintGoals(EntityID blueprintEntity);
 
 		/// Follow a foundation blueprint reshaped in place: its goal tree keeps its identity, so the claims
-		/// and deliveries in flight on it stay good, and takes the site's new position; the clear goal takes
-		/// the new footprint, and an umbrella holding builder spots takes spots for the new ring. Claims hold
+		/// and deliveries in flight on it stay good, and takes the site's new position; the new outline is
+		/// scanned at once, so marks outside it go and what the added ground holds is marked, and an
+		/// umbrella holding builder spots takes spots for the new ring. Claims hold
 		/// spots by index, so a builder keeps his index and works from where it now lies, and one whose index
 		/// the smaller ring no longer has picks afresh at his next decision.
 		void followReshapedFoundation(EntityID blueprintEntity);
@@ -217,29 +226,43 @@ namespace ecs {
 		uint32_t creditMaterialToSites(const std::string& defName, uint32_t amount);
 
 	  private:
-		/// The foundation's footprint, its ring: what the clear gate, the clear goal a colonist serves, and
-		/// baring the ground all measure against (FootprintBounds::overlappedBy and blockedBy).
+		/// The foundation's footprint, its ring: what the clear gate, the site's marks, and baring the ground
+		/// all measure against (FootprintBounds::overlappedBy).
 		[[nodiscard]] FootprintBounds footprintBounds(uint64_t foundationId) const;
 
 		/// A runtime-spawned harvestable (an ECS entity, not in the placement index): a colonist
-		/// remembers it like placed flora, so it blocks a site and serves its clear goal the same way.
+		/// remembers it like placed flora, so it blocks a site and is marked the same way.
 		/// `placed` is it as the nav mesh reads it (position, turn, scale, age class).
 		struct SpawnedHarvestable {
 			uint32_t			 defNameId = 0;
 			assets::PlacedEntity placed;
 		};
 
-		/// Collect every spawned harvestable into m_spawnedHarvestables, once per pass that has a
-		/// site to check (clearing, or entering UnderConstruction), so each site's check is a scan of
-		/// those few rather than of every entity.
+		/// Collect every spawned harvestable into m_spawnedHarvestables when a site is to be scanned, so each site's
+		/// scan reads those few rather than every entity. The list is kept until it could have changed.
 		void gatherSpawnedHarvestables();
 
-		/// True while no harvestable in the world is on the footprint (FootprintBounds::overlappedBy),
-		/// placed flora and spawned harvestables (m_spawnedHarvestables, gathered this pass) alike. Fills
-		/// `bounds.reachers` with those standing outside the ring with a body over it, so the clear goal
-		/// is served by exactly the set this waits on. A footprint over a chunk whose flora isn't placed
-		/// yet is not known clear and reads false.
-		[[nodiscard]] bool isFootprintClear(FootprintBounds& bounds) const;
+		/// A harvestable a footprint scan found on the site, by kind and place.
+		struct OnSite {
+			uint32_t		  defNameId = 0;
+			world::WorldPoint position;
+		};
+		/// What stands on a footprint: every harvestable on it (FootprintBounds::overlappedBy), placed flora and spawned
+		/// harvestables (m_spawnedHarvestables) alike, those outside the ring with a body over it included, and whether a
+		/// chunk under it has no flora placed yet. The site's marks are exactly `things`, the set its gate waits on.
+		struct SiteScan {
+			std::vector<OnSite> things;
+			bool				unplacedChunk = false;
+			/// Known clear: nothing on it, and every chunk under it placed.
+			[[nodiscard]] bool clear() const { return things.empty() && !unplacedChunk; }
+		};
+		[[nodiscard]] SiteScan scanSite(const FootprintBounds& bounds) const;
+
+		/// Match the marks of the site `blueprintEntity` to `onSite`, what a scan found on its footprint, each a child of
+		/// its umbrella. Nothing with no mark system.
+		void markSite(EntityID blueprintEntity, const FootprintBounds& footprint, uint64_t umbrellaGoalId, std::span<const OnSite> onSite);
+		/// Let go every mark the site `blueprintEntity` holds.
+		void dropSiteMarks(EntityID blueprintEntity);
 
 		/// True once the wall segment's host foundation is Built. Walls draw on a
 		/// foundation blueprint but only BUILD after the foundation finishes (design:
@@ -347,22 +370,17 @@ namespace ecs {
 		/// True (ungated) when there is no ConstructionWorld wired (headless contexts).
 		[[nodiscard]] bool deconstructDependentsCleared(const Structure& structure) const;
 
-		/// Emit the blueprint's one Clear CHILD under the umbrella, or give the one it has `bounds`, the
-		/// gate's latest scan. Any harvestable a colonist knows on the footprint serves it; each served
-		/// harvest removes its blocker but records nothing, so the goal stands until the footprint is
-		/// clear and update() retires it then.
-		void emitClearGoals(EntityID blueprintEntity, const FootprintBounds& bounds, uint64_t umbrellaGoalId);
-
 		/// While materials are due, the umbrella accepts each material the site still lacks (any
 		/// colonist carrying it may deliver it), and one Harvest CHILD per such material marks that
 		/// cutting it is open. Each cut carries its yield to the blueprint, where the deposit records it
-		/// onto delivered[].
+		/// onto delivered[]. A held Harvest child opens again.
 		void emitMaterialGoals(EntityID blueprintEntity, const StructureBlueprint& blueprint, uint64_t umbrellaGoalId);
 
-		/// Retire any leftover child goals of a kind no longer relevant to the current phase
-		/// (e.g. the Clear child once the footprint is clear, or all material children
-		/// once materials are staged). The umbrella itself is left in place.
-		void retireChildGoals(EntityID blueprintEntity, uint64_t umbrellaGoalId, bool keepMaterialChildren);
+		/// Retire the material Harvest children once materials are staged. The umbrella itself is left in place.
+		void retireMaterialGoals(EntityID blueprintEntity, uint64_t umbrellaGoalId);
+		/// Hold the material Harvest children (Blocked) while the site's marks are outstanding; the umbrella
+		/// accepts nothing meanwhile (ensureUmbrellaGoal clears what it accepts each pass).
+		void holdMaterialGoals(uint64_t umbrellaGoalId);
 		/// Shared by the free-build flag path and forceCompleteBlueprint: stage materials,
 		/// finish work, flip phase, fire the completion callback. `blueprint` and `structure`
 		/// belong to `entity`. The caller has already confirmed the blueprint is a non-Complete
@@ -399,8 +417,12 @@ namespace ecs {
 		std::uint64_t wallSidesVersion = 0;
 		std::uint64_t wallSidesHash = 0;
 
-		// This pass's spawned harvestables, gathered by the first site still clearing (reused storage)
+		// The spawned harvestables, gathered again only when an entity with an Appearance was added or any was destroyed.
 		std::vector<SpawnedHarvestable> m_spawnedHarvestables;
+		std::size_t						m_appearanceCount = 0;
+		bool							m_spawnedStale = true;
+		const World*					m_watchedWorld = nullptr;
+		bool							m_warnedNoMarks = false;
 
 		/// Footprints of foundations that entered construction this pass, bared by bareSites
 		std::vector<FootprintBounds> m_sitesEnteringConstruction;
@@ -410,7 +432,7 @@ namespace ecs {
 		std::vector<FootprintBounds> partsOpeningForRemoval;
 
 		/// Bare the ground of each site entering construction, so nothing is built over. Harvestables
-		/// are gone by then (they hold the site in Clearing). Something to carry, a loose pile or a
+		/// are gone by then (their marks hold the site until they are). Something to carry, a loose pile or a
 		/// placed stone, is dropped again just outside; with no drop path wired it stays where it is.
 		/// A packaged item lying there is set down just outside the same way. Every other placed static
 		/// (groundcover, a rock) is removed.

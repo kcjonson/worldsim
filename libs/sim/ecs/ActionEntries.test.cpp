@@ -107,8 +107,8 @@ namespace ecs::test {
 					 << (restore->bySleepQuality ? " sleep_quality" : "");
 			} else if (const auto* consume = std::get_if<ConsumeRow>(&row)) {
 				text << "consume " << assets::capabilityName(consume->capability) << " " << consume->count;
-			} else if (const auto* take = std::get_if<TakeRow>(&row)) {
-				text << "take" << (take->clears ? " clears" : "");
+			} else if (std::holds_alternative<TakeRow>(row)) {
+				text << "take";
 			} else if (std::holds_alternative<PutRow>(row)) {
 				text << "put";
 			} else if (const auto* work = std::get_if<WorkRow>(&row)) {
