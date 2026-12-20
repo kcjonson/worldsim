@@ -432,6 +432,11 @@ namespace assets {
 			} else {
 				(*m_lua)["detailPxPerMeter"] = sol::lua_nil;
 			}
+			if (ctx.mark.has_value()) {
+				(*m_lua)["mark"] = *ctx.mark;
+			} else {
+				(*m_lua)["mark"] = sol::lua_nil;
+			}
 
 			// Seed from the seed alone: it is already distinct per variant (AssetRegistry::generationSeed).
 			seedRandom(*m_lua, ctx.seed);

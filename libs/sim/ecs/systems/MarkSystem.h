@@ -15,6 +15,7 @@
 
 namespace assets {
 	class PlacementExecutor;
+	struct EntryLibrary;
 }
 
 namespace ecs {
@@ -31,8 +32,17 @@ namespace ecs {
 		[[nodiscard]] int		  priority() const override { return 54; }
 		[[nodiscard]] const char* name() const override { return "Mark"; }
 
-		/// The placement index the marked things stand in. With none, no mark is dropped as gone and none waits to ripen.
-		void setPlacementData(assets::PlacementExecutor* placement) { placementExecutor = placement; }
+		/// The placement index the marked things stand in, and the library naming the mark kinds. With no index, no mark is
+		/// dropped as gone, none waits to ripen, and none is drawn by its thing.
+		void setPlacementData(assets::PlacementExecutor* placement, const assets::EntryLibrary* library) {
+			placementExecutor = placement;
+			entries = library;
+		}
+
+		/// Draw each mark placed or taken off since the last call on the thing it is on, for a def that draws its own
+		/// (PlacementExecutor::setMark). Runs in update and each frame before the world is drawn, so a mark placed while
+		/// the game is paused shows at once.
+		void drawMarks();
 
 		[[nodiscard]] MarkRegistry&		  registry() { return marks; }
 		[[nodiscard]] const MarkRegistry& registry() const { return marks; }
@@ -62,6 +72,7 @@ namespace ecs {
 
 		MarkRegistry			   marks;
 		assets::PlacementExecutor* placementExecutor = nullptr;
+		const assets::EntryLibrary* entries = nullptr;
 		uint32_t				   frames = 0;
 		/// The registry's version when the waits were last read: a mark placed since has its wait read at once.
 		uint64_t waitsReadAt = 0;

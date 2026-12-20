@@ -46,7 +46,7 @@ class GroundcoverRenderer {
 		std::unordered_map<std::string, std::vector<std::vector<cedar::InstanceData>>> byDef;
 		uint64_t lastAccessFrame = 0;
 		bool	 built = false;
-		/// The chunk's groundcover removal counts (PlacementExecutor::staticRemovals) these buckets match
+		/// The chunk's groundcover removal counts (PlacementExecutor::staticEdits) these buckets match
 		assets::PlacementExecutor::SubRegionCounts removals{};
 	};
 	std::unordered_map<world::ChunkCoordinate, GroundcoverChunkCache> m_groundcoverChunkCache;

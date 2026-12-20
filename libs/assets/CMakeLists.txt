@@ -2,6 +2,7 @@ add_library(assets
     assets/AttributeConfig.cpp
     assets/AssetBootstrap.cpp
     assets/AssetRegistry.cpp
+    assets/AssetMarks.cpp
     assets/AssetRenderer.cpp
     assets/SvgPathNodes.cpp
     assets/MotionEval.cpp

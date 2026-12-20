@@ -103,7 +103,7 @@ namespace assets {
 
 	} // namespace
 
-	PreparedAsset prepareAsset(const std::string& defName, const cedar::Rect& target, uint32_t seed, float pixelScale) {
+	PreparedAsset prepareAsset(const std::string& defName, const cedar::Rect& target, uint32_t seed, float pixelScale, std::string_view mark) {
 		PreparedAsset		   result;
 		AssetRegistry&		   registry = AssetRegistry::Get();
 		const AssetDefinition* def = registry.getDefinition(defName);
@@ -111,7 +111,7 @@ namespace assets {
 		const float			   period = ground ? def->ground.periodMeters : 0.0F;
 		const float			   pixelsPerMeter =
 			   ground && period > 0.0F ? std::min(target.width, target.height) * pixelScale / period : AssetRegistry::kFullDetail;
-		if (def == nullptr || !registry.buildMeshes(defName, seed, result.meshes, pixelsPerMeter)) {
+		if (def == nullptr || !registry.buildMeshes(defName, seed, result.meshes, pixelsPerMeter, mark)) {
 			result.hasOutput = false;
 			return result;
 		}

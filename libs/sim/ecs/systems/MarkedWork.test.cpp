@@ -120,7 +120,7 @@ namespace ecs::test {
 				world->registerSystem<AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), kTestRngSeed);
 				world->registerSystem<TimeSystem>(testPlanetClock());
 				marks = &world->registerSystem<MarkSystem>();
-				marks->setPlacementData(&executor);
+				marks->setPlacementData(&executor, nullptr);
 				auto& action = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 				action.setTakeSourceCallback(
 					[this](const std::string& defName, world::WorldPoint at, ActionSystem::SourceTake take, float seconds) {

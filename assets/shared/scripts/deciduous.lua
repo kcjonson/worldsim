@@ -13,6 +13,8 @@ local rand = math.random
 
 -- The engine names an age class; an `age` param, when a def or a tool sets one, wins.
 local age = clamp(getFloat("age", ({ sapling = 0.15, mature = 0.55, veteran = 0.9 })[ageClass] or 0.55), 0, 1)
+-- The kind of mark the tree is drawn with (nil unmarked); read here, before the leaf marks below take the name.
+local carriedMark = mark
 
 -- Sizes in meters, smooth in age. The collision rect follows the trunk foot and nothing random.
 local crownWidth = curve(curveParam("crownWidth", "0.15:1.6, 0.55:3.6, 0.9:4.9"), age)
@@ -986,3 +988,40 @@ end
 
 -- 4. the leaves on the near side of their shoots, dark and deep first, lit last
 drawMarks(false)
+
+-- 5. a "cut" sign for a tree marked to be felled (the def's <marks>chop</marks>): a small plank nailed across the
+-- near side of the trunk, under the crown, with a red blaze painted on it. Drawn last, so the crown never hides it, and
+-- from no random stream, so the marked tree is the same tree.
+if carriedMark == "chop" then
+	local _, topY = project(stem)
+	local cx, cy = 0, topY * 0.32
+	local w = max(0.34, trunkWidth * 1.35)
+	local h = w * 0.52
+	local tilt = -7 * DEG
+	local ct, st = cos(tilt), sin(tilt)
+	local function quad(x0, y0, x1, y1)
+		local xs, ys = {}, {}
+		for i, p in ipairs({ { x0, y0 }, { x1, y0 }, { x1, y1 }, { x0, y1 } }) do
+			xs[i], ys[i] = cx + p[1] * ct - p[2] * st, cy + p[1] * st + p[2] * ct
+		end
+		return shape.polygon(xs, ys)
+	end
+	local plank = color.parseHex("#b48c5c")
+	shape.emit(quad(-w / 2 + w * 0.04, -h / 2 + h * 0.18, w / 2 + w * 0.04, h / 2 + h * 0.18), shadowTone, 0.35)
+	shape.emit(quad(-w / 2, -h / 2, w / 2, h / 2), color.shade(plank, 0.45))
+	shape.emit(quad(-w / 2 + h * 0.08, -h / 2 + h * 0.08, w / 2 - h * 0.08, h / 2 - h * 0.08), plank)
+	shape.emit(quad(-w / 2 + h * 0.08, -h / 2 + h * 0.08, w / 2 - h * 0.08, -h * 0.12), color.shade(plank, 1.35))
+	-- the blaze: a slash of red paint corner to corner
+	local blaze = color.parseHex("#c4452c")
+	local bx, by, bw = w * 0.3, h * 0.26, h * 0.17
+	local xs, ys = {}, {}
+	for i, p in ipairs({ { -bx - bw, by }, { bx - bw, -by }, { bx + bw, -by }, { -bx + bw, by } }) do
+		xs[i], ys[i] = cx + p[1] * ct - p[2] * st, cy + p[1] * st + p[2] * ct
+	end
+	shape.emit(shape.polygon(xs, ys), blaze)
+	-- two nails, a pixel or two at the default zoom
+	local nail = color.parseHex("#2e2a26")
+	local n = h * 0.09
+	shape.emit(quad(-w * 0.38 - n, -n, -w * 0.38 + n, n), nail)
+	shape.emit(quad(w * 0.38 - n, -n, w * 0.38 + n, n), nail)
+end

@@ -663,7 +663,7 @@ TEST(PlacementExecutorTests, RemovingABakedStaticCallsForItsSubRegionToBeBakedAg
 	chunk.spatialIndex.insert({"TestGrass", tuft});
 	chunk.spatialIndex.insert(oak);
 	executor.storeChunkResult(std::move(chunk));
-	EXPECT_EQ(executor.staticRemovals(coord), nullptr) << "a chunk as stored is level with its bake";
+	EXPECT_EQ(executor.staticEdits(coord), nullptr) << "a chunk as stored is level with its bake";
 
 	cedar::TessellatedMesh triangle;
 	triangle.vertices = {{0.0F, 0.0F}, {1.0F, 0.0F}, {0.0F, 1.0F}};
@@ -675,10 +675,10 @@ TEST(PlacementExecutorTests, RemovingABakedStaticCallsForItsSubRegionToBeBakedAg
 	EXPECT_EQ(bakeSubChunkEntities(*executor.getChunkIndex(coord), coord, bushRegion, lookup).floraMesh.entityCount, 3U);
 
 	ASSERT_TRUE(executor.removeEntity(coord, tree, "Oak"));
-	EXPECT_EQ(executor.staticRemovals(coord), nullptr) << "a felled tree was never in the bake";
+	EXPECT_EQ(executor.staticEdits(coord), nullptr) << "a felled tree was never in the bake";
 
 	ASSERT_TRUE(executor.removeEntity(coord, bush, "BerryBush"));
-	const PlacementExecutor::StaticRemovals* removals = executor.staticRemovals(coord);
+	const PlacementExecutor::StaticEdits* removals = executor.staticEdits(coord);
 	ASSERT_NE(removals, nullptr);
 	for (int region = 0; region < kSubChunkCount; ++region) {
 		EXPECT_EQ(removals->baked[static_cast<size_t>(region)], region == bushRegion ? 1U : 0U) << "sub-region " << region;
@@ -695,7 +695,7 @@ TEST(PlacementExecutorTests, RemovingABakedStaticCallsForItsSubRegionToBeBakedAg
 	EXPECT_FLOAT_EQ(rebaked.floraMesh.vertices[0].position.y, 20.0F);
 
 	executor.unloadChunk(coord);
-	EXPECT_EQ(executor.staticRemovals(coord), nullptr) << "a reloaded chunk starts level with its new bake";
+	EXPECT_EQ(executor.staticEdits(coord), nullptr) << "a reloaded chunk starts level with its new bake";
 }
 
 // ============================================================================

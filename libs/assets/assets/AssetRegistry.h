@@ -88,8 +88,13 @@ namespace assets {
 		/// variant 0. The id is stable until the next clear and is what the renderers key their
 		/// GPU meshes and instanced runs by. 0 when the def is unknown or the traits are out of
 		/// its range (logged). A template whose generator fails keeps its id and has no mesh.
+		/// `mark` is the kind of mark the thing carries (AssetMarks.h); a def that draws that kind itself has a template
+		/// of its own for it, and for any other def, or an empty kind, it is the unmarked template.
 		/// Thread-safe; generation and tessellation run outside the cache lock.
-		uint32_t templateId(const std::string& defName, TreeTraits traits);
+		uint32_t templateId(const std::string& defName, TreeTraits traits, std::string_view mark = {});
+
+		/// The kind of mark a template is drawn with; empty for an unmarked one, 0, or an id not handed out.
+		[[nodiscard]] std::string templateMark(uint32_t templateId) const;
 
 		/// The mesh of a template id at its def's reference detail level (DetailLevels.h), or nullptr for 0
 		/// or a template that failed to build. Everything that isn't drawing (silhouette, reach, routing,
@@ -244,13 +249,15 @@ namespace assets {
 		/// @param error When given, receives the script error of a failed Lua generation
 		/// @param level The def's detail level to cut for (Lua sees its density as detailPxPerMeter, nil
 		///        for a def without levels); the reference level when left out
+		/// @param mark The kind of mark it is drawn with (Lua sees it as mark, nil when empty)
 		bool generateAsset(
 			const std::string&	   defName,
 			uint32_t			   seed,
 			GeneratedAsset&		   outAsset,
 			TreeTraits			   traits = {},
 			std::string*		   error = nullptr,
-			std::optional<uint8_t> level = std::nullopt
+			std::optional<uint8_t> level = std::nullopt,
+			std::string_view	   mark = {}
 		);
 
 		/// A pixel density that keeps every path, whatever its setLod threshold.
@@ -276,9 +283,14 @@ namespace assets {
 		///        keeps all of them. A def with <detailLevels> is cut for the level this density
 		///        draws (detailLevelFor), its reference level by default. Other simple assets are
 		///        always one drawing, whatever the density.
+		/// @param mark The kind of mark it is drawn with (AssetMarks.h), unmarked when empty or a kind it doesn't draw.
 		/// @return true if at least one non-empty mesh was produced
 		bool buildMeshes(
-			const std::string& defName, uint32_t seed, std::vector<cedar::TessellatedMesh>& outMeshes, float pixelsPerMeter = kFullDetail
+			const std::string&				   defName,
+			uint32_t							   seed,
+			std::vector<cedar::TessellatedMesh>& outMeshes,
+			float								   pixelsPerMeter = kFullDetail,
+			std::string_view					   mark = {}
 		);
 
 		/// The path half of buildMeshes, for callers that want several densities from one generator
@@ -291,7 +303,9 @@ namespace assets {
 		///        more aren't tessellated.
 		/// @return false when the def is neither procedural nor a ground tile, its generator fails, or
 		///         its SVG breaks a ground SVG rule (logged)
-		bool buildPaths(const std::string& defName, uint32_t seed, TessellatedPaths& outPaths, float maxPixelsPerMeter = kFullDetail);
+		bool buildPaths(
+			const std::string& defName, uint32_t seed, TessellatedPaths& outPaths, float maxPixelsPerMeter = kFullDetail, std::string_view mark = {}
+		);
 
 		/// Adds an error to `report` for each age class of a procedural def whose generator emits a
 		/// different collision rect for two of its variants: the rect is per age class, so it may not
@@ -473,6 +487,7 @@ namespace assets {
 		struct TemplateKey {
 			std::string defName;
 			TreeTraits	traits;
+			std::string mark; // empty: unmarked
 
 			bool operator==(const TemplateKey&) const = default;
 		};
@@ -485,6 +500,7 @@ namespace assets {
 		struct TemplateEntry {
 			const AssetDefinition*					 def = nullptr;
 			TreeTraits								 traits;
+			std::string								 mark;
 			// On the heap, so a pointer getTemplate gave stays valid until the next clear: a view config change files a
 			// parts template's rebuild as a new mesh and keeps the one it replaces (retiredTemplateMeshes).
 			std::unique_ptr<const cedar::TessellatedMesh> mesh;
@@ -494,12 +510,13 @@ namespace assets {
 		/// The traits a template of `def` is keyed by (see templateId), or nullopt when out of range.
 		[[nodiscard]] static std::optional<TreeTraits> templateTraits(const AssetDefinition& def, TreeTraits traits);
 
-		/// Generates and tessellates one template at one detail level. Touches no cache, so it runs on any thread.
-		[[nodiscard]] BuiltTemplate buildTemplate(const AssetDefinition& def, TreeTraits traits, uint8_t level);
+		/// Generates and tessellates one template at one detail level, drawn with the mark `mark` (empty: unmarked). Touches
+		/// no cache, so it runs on any thread.
+		[[nodiscard]] BuiltTemplate buildTemplate(const AssetDefinition& def, TreeTraits traits, uint8_t level, std::string_view mark);
 
 		/// Files a built template under its key and returns its id; when another thread filed the
 		/// key first, that one's id. Resolves the def's routing first, outside the lock.
-		uint32_t insertTemplate(const AssetDefinition& def, TreeTraits traits, BuiltTemplate built);
+		uint32_t insertTemplate(const AssetDefinition& def, TreeTraits traits, std::string_view mark, BuiltTemplate built);
 
 		/// Parses one XML file into `definitions`, appending the names it defined to `loadedNames`.
 		/// Runs the per-def collision passes that need no age classes; leaves each aged def's

@@ -81,7 +81,7 @@ void GroundcoverRenderer::buildGroundcoverChunk(
 		return;
 	}
 	// Built from the index as it stands, so level with every removal so far
-	const auto* removals = executor.staticRemovals(coord);
+	const auto* removals = executor.staticEdits(coord);
 	cache.removals = removals != nullptr ? removals->groundcover : assets::PlacementExecutor::SubRegionCounts{};
 
 	auto&					registry = assets::AssetRegistry::Get();
@@ -114,7 +114,7 @@ void GroundcoverRenderer::buildGroundcoverChunk(
 void GroundcoverRenderer::dropRemovedGroundcover(
 	const assets::PlacementExecutor& executor, const world::ChunkCoordinate& coord, GroundcoverChunkCache& cache
 ) {
-	const auto* removals = executor.staticRemovals(coord);
+	const auto* removals = executor.staticEdits(coord);
 	if (removals == nullptr || removals->groundcover == cache.removals) {
 		return;
 	}

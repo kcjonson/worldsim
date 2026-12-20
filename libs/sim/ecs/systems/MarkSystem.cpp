@@ -11,12 +11,25 @@
 #include "../components/SourceReachMemo.h"
 
 #include <assets/AssetRegistry.h>
+#include <assets/Entries.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <world/coordinates/WorldGrid.h>
 
 #include <utility>
 
 namespace ecs {
+
+	void MarkSystem::drawMarks() {
+		const std::vector<MarkRegistry::Change> changes = marks.takeChanges();
+		if (placementExecutor == nullptr || entries == nullptr) {
+			return;
+		}
+		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		for (const MarkRegistry::Change& change : changes) {
+			const std::string_view kind = change.kind.valid() ? std::string_view(entries->marks[change.kind.index].id) : std::string_view{};
+			placementExecutor->setMark(change.position, registry.getDefName(change.defNameId), kind);
+		}
+	}
 
 	void MarkSystem::harvested(const PlaceKey& target) {
 		marks.unmark(target);
@@ -102,6 +115,7 @@ namespace ecs {
 	}
 
 	void MarkSystem::update(float /*deltaTime*/) {
+		drawMarks();
 		if (marks.empty()) {
 			return;
 		}

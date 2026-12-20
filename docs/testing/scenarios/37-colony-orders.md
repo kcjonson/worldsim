@@ -29,3 +29,13 @@ Poll `/api/state?what=animals` until it answers 200. Read the colonist's `x`,`y`
 10. Click empty ground: the selection clears.
 11. `/api/dev/spawn?def=RedDeer&at=0,-400`: a 400 refusing the spot (no meshed ground there).
 12. Read `what=colonists`: the colonist goes on with his own needs and work, and no deer is listed.
+
+## The asset-drawn mark
+
+An Oak marked to be chopped wears a small "cut" sign on its trunk. Same launch as above.
+
+1. `/api/dev/mark?kind=chop&box=<colonist x - 40>,<colonist y - 40>;<colonist x + 40>,<colonist y + 40>`: ok with a count.
+2. `/api/state?what=marks`: Flora_TreeOak entries among them; note one's `x`,`y`.
+3. `/api/control?action=camera&x=<that x>&y=<that y>&zoom=8`: every marked oak in view has a tilted wooden plank with a red slash on its trunk; trees outside the box have none.
+4. `/api/dev/mark?clear=1`: the signs are gone from every tree.
+5. Asset manager, select Flora_TreeOak, pick Chop above the preview: each variant wears the sign; Unmarked: none do.

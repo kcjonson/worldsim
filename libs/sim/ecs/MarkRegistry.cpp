@@ -54,6 +54,7 @@ namespace ecs {
 		const uint64_t goalId = GoalTaskRegistry::Get().createGoal(std::move(goal));
 		++changes;
 		++byDefinition[defNameId];
+		drawChanges.push_back({.position = position, .defNameId = defNameId, .kind = kind});
 		return marks[target] =
 				   Mark{.target = target, .position = position, .defNameId = defNameId, .kind = kind, .placedAt = now, .goalId = goalId};
 	}
@@ -65,6 +66,7 @@ namespace ecs {
 		if (const auto count = byDefinition.find(found->second.defNameId); count != byDefinition.end() && --count->second == 0) {
 			byDefinition.erase(count);
 		}
+		drawChanges.push_back({.position = found->second.position, .defNameId = found->second.defNameId, .kind = {}});
 		marks.erase(found);
 		++changes;
 	}

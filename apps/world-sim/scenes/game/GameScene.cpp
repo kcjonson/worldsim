@@ -1257,6 +1257,8 @@ namespace {
 			// Feed the selected entity's outline into the depth-sort pass so nearer
 			// entities occlude it (construction outlines still draw flat below).
 			m_entityRenderer->setSelectionOutline(m_selectionSystem->buildEntityOutline());
+			// Marks placed since the last frame, paused or not, drawn by the things that draw their own.
+			ecsWorld->getSystem<ecs::MarkSystem>().drawMarks();
 			m_entityRenderer->render(
 				*m_placementExecutor, m_processedChunks, dynamicEntities, renderSystem.renderDataOrigin(), frameBound, renderFrame
 			);
@@ -1623,7 +1625,7 @@ namespace {
 			// (which owns the ConstructionWorld) is created, back in initialize().
 			auto& constructionSystem = ecsWorld->getSystem<ecs::ConstructionSystem>();
 			constructionSystem.setPlacementData(m_placementExecutor.get(), &m_processedChunks);
-			ecsWorld->getSystem<ecs::MarkSystem>().setPlacementData(m_placementExecutor.get());
+			ecsWorld->getSystem<ecs::MarkSystem>().setPlacementData(m_placementExecutor.get(), &entries);
 
 			// An item a colonist can no longer use, told once as it becomes blocked.
 			ecsWorld->getSystem<ecs::PlacedItemSystem>().setBlockedCallback([this](ecs::EntityID entity, const std::string& defName) {

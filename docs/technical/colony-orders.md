@@ -1,6 +1,6 @@
 # Colony orders, technical
 
-Status: In progress (2026-12-19). The sim side (order kinds, the mark store, marked work, ranking, cancel, the dev API) is built; player input, drawing, region marks, and hunting are not. Player-facing spec: [Colony orders](../design/game-systems/world/colony-orders.md).
+Status: In progress (2026-12-19). The sim side (order kinds, the mark store, marked work, ranking, cancel, the dev API) and the asset-drawn marks are built; player input, the generic badge, region marks, and hunting are not. Player-facing spec: [Colony orders](../design/game-systems/world/colony-orders.md).
 
 How marks are stored, offered as work, ranked, drawn, and authored. Paths are as of main at 0f93db778.
 
@@ -102,6 +102,14 @@ Removing a mark ends its goal; a colonist whose task's root goal ends drops it t
 - **Swapping**: an instanced thing (tall trees) swaps its `templateId`. A baked one (bushes, rocks) rebakes its sub-chunk through `rebakeEditedSubChunks`. A bulk drag marks many at once, so the rebakes are batched to one per touched sub-chunk per frame. Perf: measure a 200-tree drag against main when the machine is idle; the rebake already runs on felling, so the cost is of that kind.
 - **Handover to the badge**: when the thing's on-screen height falls below a threshold (tuning, 24 logical px to start), the badge draws even for a def with its own mark. The marked template stays drawn at every zoom, so nothing pops.
 - **Asset manager**: the detail pane shows each mark the def draws beside its normal preview, and validation warns on a `mark-*` id that names no kind.
+
+Built (WOR-1473):
+
+- `AssetDefinition::marks` lists the kinds a def draws, from `<generator><marks>` or the SVG's `mark-<kind>` groups (`assets/AssetMarks.h`, `svgMarks`). `AssetRegistry::templateId(def, traits, mark)` keys on the mark only when the def draws it, so every other def keeps one template however it is marked. `buildTemplate` drops another kind's SVG shapes by their group id (NanoSVG gives a shape with no id its group's), and `GenerationContext::mark` reaches Lua as the `mark` global.
+- `ecs::MarkRegistry` queues a change per mark placed, replaced, or dropped; `MarkSystem::drawMarks` (called by the game each frame before the entities draw, so a paused game shows a mark at once, and again at the top of its update) hands them to `PlacementExecutor::setMark`. The executor keeps the drawn marks per chunk, so a chunk placed again draws them (`drawMarkedEntities`), and a stale async result is reconciled when it is stored.
+- A tall thing swaps its `templateId` in the index (`SpatialIndex::setTemplateId`, which bumps the index version the depth gather caches on). A baked one counts an edit on its sub-chunk in `staticEdits()` (renamed from `staticRemovals()`, since removals and marks both count), and `BakedChunkRenderer` rebakes a sub-chunk whose count moved, once a frame however many changed.
+- **Badge query**: `assets::ownMarkReads(def, kind, screenHeight)` (`assets/AssetMarks.h`) answers whether the asset's own mark stands in for the badge: the def draws that kind and the thing is at least `kOwnMarkMinScreenHeight` (24) logical px tall on screen. `MarkMarkers` skips the badge when it is true.
+- Oak (`Flora_TreeOak`, `@shared/deciduous.lua`) draws a chop mark, a tilted plank nailed to the trunk with a red slash. The Oak is a Lua tree, so its mark is Lua; an SVG def's mark is a `mark-chop` group. The sign is drawn last and takes nothing from the RNG, so the marked oak is the same tree.
 
 ## Animals and hunting
 

@@ -613,12 +613,12 @@ namespace assets {
 	void PlacementExecutor::unloadChunk(world::ChunkCoordinate coord) {
 		const world::ChunkCoordinate filed = filedChunk(coord);
 		m_chunkIndices.erase(filed);
-		m_staticRemovals.erase(filed);
+		m_staticEdits.erase(filed);
 	}
 
-	const PlacementExecutor::StaticRemovals* PlacementExecutor::staticRemovals(world::ChunkCoordinate coord) const {
-		const auto it = m_staticRemovals.find(filedChunk(coord));
-		return it != m_staticRemovals.end() ? &it->second : nullptr;
+	const PlacementExecutor::StaticEdits* PlacementExecutor::staticEdits(world::ChunkCoordinate coord) const {
+		const auto it = m_staticEdits.find(filedChunk(coord));
+		return it != m_staticEdits.end() ? &it->second : nullptr;
 	}
 
 	AsyncChunkPlacementResult
@@ -649,6 +649,7 @@ namespace assets {
 
 		// After every roll, so what stands in the rest of the chunk does not depend on what was removed
 		dropRemovedEntities(result);
+		drawMarkedEntities(result);
 
 		result.entitiesPlaced = result.entities.size();
 		return result;
@@ -681,6 +682,100 @@ namespace assets {
 		});
 	}
 
+	void PlacementExecutor::drawMarkedEntities(AsyncChunkPlacementResult& result) const {
+		DrawnMarks marks;
+		{
+			const std::lock_guard lock(drawnMarksMutex);
+			result.drawnMarksVersion = drawnMarksVersion;
+			const auto found = drawnMarks.find(filedChunk(result.coord));
+			if (found == drawnMarks.end()) {
+				return;
+			}
+			marks = found->second;
+		}
+		AssetRegistry& registry = AssetRegistry::Get();
+		for (PlacedEntity& entity : result.entities) {
+			const auto marked = marks.find({entity.point, m_registry.getDefNameId(entity.defName)});
+			if (marked == marks.end()) {
+				continue;
+			}
+			entity.templateId = registry.templateId(entity.defName, entity.traits, marked->second);
+			result.spatialIndex.setTemplateId(entity.point, entity.defName, entity.templateId);
+		}
+	}
+
+	void PlacementExecutor::drawWithMark(world::ChunkCoordinate filed, world::WorldPoint point, const std::string& defName, std::string_view kind) {
+		const auto indexIt = m_chunkIndices.find(filed);
+		if (indexIt == m_chunkIndices.end()) {
+			return;
+		}
+		const PlacedEntity* entity = indexIt->second.find(point, defName);
+		if (entity == nullptr) {
+			return;
+		}
+		const uint32_t templateId = AssetRegistry::Get().templateId(defName, entity->traits, kind);
+		if (templateId == entity->templateId) {
+			return;
+		}
+		if (!entity->isTallOccluder) {
+			++m_staticEdits[filed].baked[static_cast<size_t>(subChunkIndexOf(filed, entity->point))];
+		}
+		indexIt->second.setTemplateId(point, defName, templateId);
+	}
+
+	void PlacementExecutor::setMark(world::WorldPoint point, const std::string& defName, std::string_view kind) {
+		const AssetDefinition* def = m_registry.getDefinition(defName);
+		const std::string_view drawn = def != nullptr && def->drawsMark(kind) ? kind : std::string_view{};
+		const world::ChunkCoordinate filed = filedChunk(world::heldChunkOf(point));
+		// Keyed by the point the roll gave it, as a removal is: the index's, when the chunk is placed.
+		world::WorldPoint rolled = point;
+		if (const auto indexIt = m_chunkIndices.find(filed); indexIt != m_chunkIndices.end()) {
+			if (const PlacedEntity* entity = indexIt->second.find(point, defName)) {
+				rolled = entity->point;
+			}
+		}
+		{
+			const std::lock_guard lock(drawnMarksMutex);
+			const RolledEntityKey key{rolled, m_registry.getDefNameId(defName)};
+			auto&				  chunkMarks = drawnMarks[filed];
+			const auto			  found = chunkMarks.find(key);
+			const std::string_view before = found != chunkMarks.end() ? std::string_view(found->second) : std::string_view{};
+			if (before == drawn) {
+				if (chunkMarks.empty()) {
+					drawnMarks.erase(filed);
+				}
+				return;
+			}
+			if (drawn.empty()) {
+				chunkMarks.erase(found);
+				if (chunkMarks.empty()) {
+					drawnMarks.erase(filed);
+				}
+			} else {
+				chunkMarks[key] = std::string(drawn);
+			}
+			++drawnMarksVersion;
+		}
+		drawWithMark(filed, rolled, defName, drawn);
+	}
+
+	std::string PlacementExecutor::drawnMark(world::WorldPoint point, const std::string& defName) const {
+		const world::ChunkCoordinate filed = filedChunk(world::heldChunkOf(point));
+		world::WorldPoint			 rolled = point;
+		if (const SpatialIndex* index = getChunkIndex(filed)) {
+			if (const PlacedEntity* entity = index->find(point, defName)) {
+				rolled = entity->point;
+			}
+		}
+		const std::lock_guard lock(drawnMarksMutex);
+		const auto			  chunkMarks = drawnMarks.find(filed);
+		if (chunkMarks == drawnMarks.end()) {
+			return {};
+		}
+		const auto found = chunkMarks->second.find({rolled, m_registry.getDefNameId(defName)});
+		return found != chunkMarks->second.end() ? found->second : std::string();
+	}
+
 	void PlacementExecutor::storeChunkResult(AsyncChunkPlacementResult&& result) {
 		// Pools are rolled from the world seed and chunk coordinates, so a chunk's first load gives each the same count
 		uint64_t chunkSeed = result.worldSeed;
@@ -705,20 +800,41 @@ namespace assets {
 		// A new index arrives with a bake of its own, so what is drawn of the chunk starts level with it.
 		const world::ChunkCoordinate filed = filedChunk(result.coord);
 		m_chunkIndices[filed] = std::move(result.spatialIndex);
-		m_staticRemovals.erase(filed);
+		m_staticEdits.erase(filed);
+
+		// A mark set or taken off while the chunk was rolled on a worker: draw the index level with the marks as they are now.
+		std::optional<DrawnMarks> marks;
+		{
+			const std::lock_guard lock(drawnMarksMutex);
+			if (result.drawnMarksVersion != drawnMarksVersion) {
+				const auto found = drawnMarks.find(filed);
+				marks = found != drawnMarks.end() ? found->second : DrawnMarks{};
+			}
+		}
+		if (marks.has_value()) {
+			for (const PlacedEntity& entity : m_chunkIndices[filed].allEntities()) {
+				const auto marked = marks->find({entity.point, m_registry.getDefNameId(entity.defName)});
+				drawWithMark(filed, entity.point, entity.defName, marked != marks->end() ? std::string_view(marked->second) : std::string_view{});
+			}
+		}
 	}
 
 	void PlacementExecutor::clear() {
 		m_dependencyGraph.clear();
 		m_spawnOrder.clear();
 		m_chunkIndices.clear();
-		m_staticRemovals.clear();
+		m_staticEdits.clear();
 		m_regrowthReadyAt.clear();
 		m_regrowthSweepSize = kMinRegrowthSweepSize;
 		m_resourceCounts.clear();
 		{
 			const std::lock_guard lock(removedEntitiesMutex);
 			removedEntities.clear();
+		}
+		{
+			const std::lock_guard lock(drawnMarksMutex);
+			drawnMarks.clear();
+			++drawnMarksVersion;
 		}
 		m_initialized = false;
 	}
@@ -748,7 +864,7 @@ namespace assets {
 		const world::WorldPoint stored = found->point;
 		if (!found->isTallOccluder) {
 			const AssetDefinition* def = m_registry.getDefinition(defName);
-			StaticRemovals&		   removals = m_staticRemovals[filed];
+			StaticEdits&		   removals = m_staticEdits[filed];
 			SubRegionCounts&	   counts = def != nullptr && def->role == AssetRole::Groundcover ? removals.groundcover : removals.baked;
 			++counts[static_cast<size_t>(subChunkIndexOf(filed, stored))];
 		}
@@ -757,6 +873,15 @@ namespace assets {
 		{
 			const std::lock_guard lock(removedEntitiesMutex);
 			removedEntities[filed].insert({stored, m_registry.getDefNameId(defName)});
+		}
+		{
+			const std::lock_guard lock(drawnMarksMutex);
+			if (const auto chunkMarks = drawnMarks.find(filed); chunkMarks != drawnMarks.end() && chunkMarks->second.erase({stored, m_registry.getDefNameId(defName)}) > 0) {
+				if (chunkMarks->second.empty()) {
+					drawnMarks.erase(chunkMarks);
+				}
+				++drawnMarksVersion;
+			}
 		}
 		m_removals.push_back({filed, stored, defName});
 		LOG_DEBUG(

@@ -14,6 +14,8 @@
 #include <cstdint>
 #include <map>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace ecs {
 
@@ -76,6 +78,16 @@ namespace ecs {
 		/// Moves whenever a mark is placed or taken off, so what is kept against the marks knows when to look again.
 		[[nodiscard]] uint64_t version() const { return changes; }
 
+		/// A mark placed or taken off: the thing, and the kind it carries now (not valid once none).
+		struct Change {
+			world::WorldPoint					   position;
+			uint32_t							   defNameId = 0;
+			assets::EntryHandle<assets::MarkEntry> kind;
+		};
+
+		/// The marks placed and taken off since the last call, oldest first, for what draws them (MarkSystem::drawMarks).
+		[[nodiscard]] std::vector<Change> takeChanges() { return std::exchange(drawChanges, {}); }
+
 		/// Take every mark off, and their goals out of the registry.
 		void clear();
 
@@ -89,6 +101,7 @@ namespace ecs {
 		std::map<PlaceKey, Mark>			   marks;
 		std::unordered_map<uint32_t, uint32_t> byDefinition;
 		uint64_t							   changes = 0;
+		std::vector<Change>					   drawChanges;
 	};
 
 } // namespace ecs
