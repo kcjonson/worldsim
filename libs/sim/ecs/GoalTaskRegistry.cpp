@@ -180,8 +180,7 @@ namespace ecs {
 		return pastEdge(edges.front());
 	}
 
-	bool FootprintBounds::overlappedBy(const assets::AssetRegistry& registry, const assets::PlacedEntity& placed) const {
-		const world::WorldPoint at = placed.point;
+	bool FootprintBounds::overlappedBy(const assets::AssetRegistry& registry, world::WorldPoint at, const assets::PlacedEntity& placed) const {
 		if (contains(at)) {
 			return true;
 		}
@@ -201,7 +200,7 @@ namespace ecs {
 		std::vector<glm::vec2> footprint;
 		geometry::Ring		   outline;
 		for (const assets::CollisionShape& collider : nav::placedObstacleColliders(*def, placed.traits.ageClass)) {
-			if (!nav::placedObstacleOutline(placed, collider, outline)) {
+			if (!nav::placedObstacleOutline(at, placed, collider, outline)) {
 				continue;
 			}
 			if (footprint.empty()) {

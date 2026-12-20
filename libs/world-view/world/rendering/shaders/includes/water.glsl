@@ -123,12 +123,9 @@ float waterHash(ivec2 cell, uint seed) {
 	return float(n >> 8u) * (1.0 / 16777216.0);
 }
 
-// A cell taken round a wrapping sheet, from within one step either side: its column
-// is kept in 0 up to the step's. A step of zero doesn't wrap.
+// A cell taken round the sheet, from within one step either side: its column
+// is kept in 0 up to the step's.
 ivec2 waterWrapCell(ivec2 cell, ivec2 around) {
-	if (around.x == 0) {
-		return cell;
-	}
 	return cell.x >= around.x ? cell - around : (cell.x < 0 ? cell + around : cell);
 }
 

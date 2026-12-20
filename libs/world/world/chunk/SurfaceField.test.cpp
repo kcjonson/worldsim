@@ -4,13 +4,19 @@
 
 #include "SurfaceField.h"
 
+#include "world/coordinates/Nanometers.h"
+#include "world/coordinates/WorldGrid.h"
+#include "world/coordinates/WorldPointTestSupport.h"
+
 #include <random/HashNoise.h>
 
+#include <glm/vec2.hpp>
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <functional>
 #include <utility>
 #include <vector>
@@ -20,6 +26,8 @@ using namespace world;
 namespace {
 
 	constexpr uint64_t kSeed = 0xC0FFEEULL;
+	// WarpClosesRoundAWrappingSheet's sheet, 256 chunks round.
+	constexpr int64_t kSeamSheetWidth = 256 * static_cast<int64_t>(kChunkSize);
 
 	using SurfaceAt = std::function<Surface(int64_t tx, int64_t ty)>;
 
@@ -56,8 +64,13 @@ namespace {
 		return params;
 	}
 
+	// The warp lattices of the Earth-sized main sheet, which the tests here are on but one.
+	LandWarpLattices onLanding(const SurfaceFieldParams& params) {
+		return landWarpLattices(test::earthSheet(), params);
+	}
+
 	Surface paintedAt(const HandField& field, double x, double y, const SurfaceFieldParams& params) {
-		return evaluateSurfaceField(field.view(), tilePointOf(x, y), params).surface;
+		return evaluateSurfaceField(field.view(), tilePointOf(x, y), params, onLanding(params)).surface;
 	}
 
 	// A lone tile of `patch` at (10, 10) in `sea`.
@@ -166,7 +179,7 @@ TEST(SurfaceFieldTest, HigherSurfacePaintsOverLowerAndLargestFieldFillsJunctions
 	const TilePoint		 point = tilePointOf(10.5, 9.95);
 	EXPECT_GT(surfaceFieldValue(view, point, static_cast<uint8_t>(Surface::Rock), params.thinFloor, params.thinCeil), 0.5F);
 	EXPECT_GT(surfaceFieldValue(view, point, static_cast<uint8_t>(Surface::Grass), params.thinFloor, params.thinCeil), 0.5F);
-	EXPECT_EQ(evaluateSurfaceField(view, point, params).surface, Surface::Rock);
+	EXPECT_EQ(evaluateSurfaceField(view, point, params, onLanding(params)).surface, Surface::Rock);
 
 	const HandField quadrants = handField(0, 0, 21, 21, [](int64_t tx, int64_t ty) {
 		if (tx < 10) {
@@ -174,7 +187,7 @@ TEST(SurfaceFieldTest, HigherSurfacePaintsOverLowerAndLargestFieldFillsJunctions
 		}
 		return ty < 10 ? Surface::Dirt : Surface::Snow;
 	});
-	const SurfaceFieldSample corner = evaluateSurfaceField(quadrants.view(), tilePointOf(10.0, 10.0), params);
+	const SurfaceFieldSample corner = evaluateSurfaceField(quadrants.view(), tilePointOf(10.0, 10.0), params, onLanding(params));
 	EXPECT_EQ(corner.surface, Surface::Snow) << "a four-way tie goes to the highest";
 	EXPECT_FLOAT_EQ(corner.field, 0.25F);
 }
@@ -193,7 +206,7 @@ TEST(SurfaceFieldTest, WarpStaysWithinClamp) {
 	for (int j = 0; j < 16; ++j) {
 		for (int i = 0; i < 16; ++i) {
 			const TilePoint			 p{tile, -40 + kRenderApronTiles, (static_cast<float>(i) + 0.5F) / 16.0F, (static_cast<float>(j) + 0.5F) / 16.0F};
-			const SurfaceFieldSample s = evaluateSurfaceField(field.view(), p, params);
+			const SurfaceFieldSample s = evaluateSurfaceField(field.view(), p, params, onLanding(params));
 			EXPECT_LE(std::abs(s.warpXM), kMaxLandWarpM);
 			EXPECT_LE(std::abs(s.warpYM), kMaxLandWarpM);
 			most = std::max({most, std::abs(s.warpXM), std::abs(s.warpYM)});
@@ -218,8 +231,8 @@ TEST(SurfaceFieldTest, FieldIsAFunctionOfWorldPositionOnly) {
 			const double			 x	= 70006.0 + 0.37 * i;
 			const double			 y	= -16.0 + 0.29 * j;
 			const TilePoint			 p	= tilePointOf(x, y);
-			const SurfaceFieldSample sa = evaluateSurfaceField(a.view(), p, params);
-			const SurfaceFieldSample sb = evaluateSurfaceField(b.view(), p, params);
+			const SurfaceFieldSample sa = evaluateSurfaceField(a.view(), p, params, onLanding(params));
+			const SurfaceFieldSample sb = evaluateSurfaceField(b.view(), p, params, onLanding(params));
 			EXPECT_EQ(sa.surface, sb.surface);
 			EXPECT_EQ(sa.field, sb.field);
 			EXPECT_EQ(sa.warpXM, sb.warpXM);
@@ -239,7 +252,7 @@ TEST(SurfaceFieldTest, WarpHoldsPrecisionFarFromOrigin) {
 	int						 changed   = 0;
 	for (int k = 0; k < 1000; ++k) {
 		const TilePoint			 p{70008, 9, static_cast<float>(k) / 1000.0F, 0.5F};
-		const SurfaceFieldSample s = evaluateSurfaceField(field.view(), p, params);
+		const SurfaceFieldSample s = evaluateSurfaceField(field.view(), p, params, onLanding(params));
 		if (k > 0) {
 			EXPECT_LT(std::abs(s.warpXM - previousX), 0.01F);
 			changed += s.warpXM != previousX ? 1 : 0;
@@ -260,6 +273,68 @@ TEST(SurfaceFieldTest, WarpHoldsPrecisionFarFromOrigin) {
 		crossingsOffLine += std::abs(last - 70010.0) > 0.05 ? 1 : 0;
 	}
 	EXPECT_GE(crossingsOffLine, 8) << "the boundary should wander off the tile line";
+}
+
+// On a sheet that wraps, the low warp's 26 m lattice closes round it on cells a hair
+// over 26 m (WorldGrid::lattice). A point by the seam meridian reads the same warp to
+// the bit whichever side of the wrap its tiles are numbered from. And the warp bends
+// across the seam no more than across another of the lattice's column lines: the noise
+// reads the seam at x = -0.375 (its phase), where the columns go round from the last
+// to the first, and a second difference there no larger than at a column line half the
+// sheet away rules out a jump (a hash that doesn't wrap) and a kink (a cell that
+// doesn't close round the sheet).
+TEST(SurfaceFieldTest, WarpClosesRoundAWrappingSheet) {
+	const WorldGrid seamSheet = WorldGrid::wrappingSheet(256, 8);
+	const Lattice	low		  = seamSheet.lattice(26.0);
+	ASSERT_NE(low.cellMetersEast(), 26.0) << "the low lattice's cells should not be whole meters";
+
+	// A checkerboard has an edge at every tile, so no point takes the interior shortcut,
+	// and one edge surface, so the warp's amplitudes are the same everywhere.
+	const SurfaceAt checkerboard = [](int64_t tx, int64_t ty) {
+		return (nanometers::floorModulo(tx, kSeamSheetWidth) + ty) % 2 == 0 ? Surface::Grass : Surface::Dirt;
+	};
+	const SurfaceFieldParams params	  = defaultSurfaceFieldParams(kSeed);
+	const LandWarpLattices	 lattices = landWarpLattices(seamSheet, params);
+	constexpr double		 kStepM	  = 0.002;
+	constexpr double		 kPhaseM  = static_cast<double>(kWarpNoisePhaseM);
+
+	const HandField east = handField(-20, -10, 40, 20, checkerboard);
+	const HandField west = handField(kSeamSheetWidth - 20, -10, 40, 20, checkerboard);
+	for (int k = 0; k < 4000; ++k) {
+		const TilePoint fromEast = tilePointOf(-4.0 + kStepM * k, 0.3);
+		TilePoint		fromWest = fromEast;
+		fromWest.x += kSeamSheetWidth;
+		const SurfaceFieldSample eastSample = evaluateSurfaceField(east.view(), fromEast, params, lattices);
+		const SurfaceFieldSample westSample = evaluateSurfaceField(west.view(), fromWest, params, lattices);
+		EXPECT_EQ(eastSample.warpXM, westSample.warpXM) << k;
+		EXPECT_EQ(eastSample.warpYM, westSample.warpYM) << k;
+		EXPECT_EQ(eastSample.field, westSample.field) << k;
+		EXPECT_EQ(eastSample.surface, westSample.surface) << k;
+	}
+
+	// The largest second difference of the warp within a meter of a column line.
+	auto bendAt = [&](const HandField& field, double lineX) {
+		std::vector<glm::vec2> warps;
+		for (int k = -501; k <= 501; ++k) {
+			const SurfaceFieldSample sample = evaluateSurfaceField(field.view(), tilePointOf(lineX + kStepM * k, 0.3), params, lattices);
+			warps.emplace_back(sample.warpXM, sample.warpYM);
+		}
+		float largest = 0.0F;
+		for (size_t k = 1; k + 1 < warps.size(); ++k) {
+			const glm::vec2 second = warps[k + 1] - 2.0F * warps[k] + warps[k - 1];
+			largest				   = std::max({largest, std::abs(second.x), std::abs(second.y)});
+		}
+		return largest;
+	};
+	const double	controlLine = static_cast<double>(low.cellsAround() / 2) * low.cellMetersEast() - kPhaseM;
+	const auto		controlTile = static_cast<int64_t>(std::floor(controlLine));
+	const HandField control		= handField(controlTile - 20, -10, 40, 20, checkerboard);
+	const float		atSeam		= bendAt(east, -kPhaseM);
+	const float		atControl	= bendAt(control, controlLine);
+	std::printf("[seam] largest second difference within a meter of the seam %.3g m, of a column line half the sheet away %.3g m\n",
+				static_cast<double>(atSeam), static_cast<double>(atControl));
+	EXPECT_GT(atControl, 0.0F);
+	EXPECT_LT(atSeam, 2.0F * atControl) << "the warp bends at the seam";
 }
 
 // A Water tile paints as the nearest land within three tiles, ties broken by world
@@ -346,8 +421,8 @@ TEST(SurfaceFieldTest, NearInteriorShortcutMatchesTheFullField) {
 		for (int j = 0; j < 160; ++j) {
 			for (int i = 0; i < 160; ++i) {
 				const TilePoint			 p	   = tilePointOf(46.0 + 0.23 * i, -54.0 + 0.23 * j);
-				const SurfaceFieldSample quick = evaluateSurfaceField(field.view(), p, params);
-				const SurfaceFieldSample slow  = evaluateSurfaceField(full.view(), p, params);
+				const SurfaceFieldSample quick = evaluateSurfaceField(field.view(), p, params, onLanding(params));
+				const SurfaceFieldSample slow  = evaluateSurfaceField(full.view(), p, params, onLanding(params));
 				EXPECT_EQ(quick.surface, slow.surface) << i << ", " << j;
 				EXPECT_EQ(quick.field, slow.field) << i << ", " << j;
 				EXPECT_EQ(quick.margin, slow.margin) << i << ", " << j;

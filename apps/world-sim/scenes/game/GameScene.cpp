@@ -55,6 +55,7 @@
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/TerrainSpeeds.h>
 #include <world/coordinates/Frame.h>
+#include <world/coordinates/WorldGrid.h>
 #include <world/rendering/ChunkRenderer.h>
 #include <world/rendering/EntityRenderer.h>
 #include <world/rendering/NightShade.h>
@@ -191,6 +192,8 @@ namespace {
 			m_colony = loadedState->colony;
 			m_planet = std::move(loadedState->planet);
 			landingSite = loadedState->landing;
+			landingPoint = loadedState->landingPoint;
+			devLanding.emplace(landingPoint);
 			clockStart = loadedState->clockStart;
 			m_party = std::move(loadedState->party);
 			colonistRules = std::move(loadedState->colonistRules);
@@ -1632,7 +1635,7 @@ namespace {
 			ecsWorld->registerSystem<ecs::TimeSystem>(ecs::TimeSystem::Args{
 				.orbit = std::make_shared<const worldgen::PlanetOrbit>(m_planet->orbit),
 				.clockStart = clockStart,
-				.locator = world::PlanetLocator(m_planet->derived.planetRadiusMeters, landingSite.origin),
+				.locator = world::PlanetLocator(world::WorldGrid::active().sheetMapping(m_planet->derived.planetRadiusMeters)),
 			}); // Priority 10 - runs first
 			ecsWorld->registerSystem<ecs::ThoughtSystem>(*colonistRules.thoughtTypes, systemSeeds.thought); // Priority 11 - ends mood effects
 			ecsWorld->registerSystem<ecs::MoodSystem>(assets::MoodConfig::Get());			// Priority 12 - mood follows needs and thoughts
@@ -1815,7 +1818,7 @@ namespace {
 			// remove the placed entities around them so there is an open clearing, and
 			// return those points with the clearing center.
 			const size_t							crewSize = std::max<size_t>(m_party.size(), 1);
-			const world::WorldPoint					drop = world_sim::landingDropPoint(landingSite.spawn);
+			const world::WorldPoint					drop = world_sim::landingDropPoint(landingPoint, landingSite.spawn);
 			const ecs::NavigationSystem::GroupSpawn landing = prepareLandingClearing(drop, crewSize, navSystem);
 			// The landing area is seen before the crew exists (player-visibility rule 8), round the same drop and
 			// from the same radius as nav's landing limit.
@@ -1941,7 +1944,7 @@ namespace {
 			};
 			std::vector<Victim> victims;
 			for (const assets::PlacementExecutor::PlacedHit& hit : m_placementExecutor->placedNear(center, radius)) {
-				victims.push_back({hit.chunk, hit.entity->defName, hit.entity->point});
+				victims.push_back({hit.chunk, hit.entity->defName, hit.point});
 			}
 			size_t								 removed = 0;
 			std::vector<world::ChunkCoordinate> touched;
@@ -2728,8 +2731,9 @@ namespace {
 				plan = world_sim::planDrag(*orderTool.current(), ctrl, orderThingsBetween(released->press, point));
 			} else {
 				std::vector<world_sim::OrderThing> under;
-				for (const assets::PlacedEntity& placed : m_selectionSystem->thingsUnder(point, spawnedHarvestables())) {
-					if (std::optional<world_sim::OrderThing> thing = world_sim::orderThing(placed, entries, assets::AssetRegistry::Get(), marks)) {
+				for (const world_sim::ThingUnder& clicked : m_selectionSystem->thingsUnder(point, spawnedHarvestables())) {
+					if (std::optional<world_sim::OrderThing> thing =
+							world_sim::orderThing(clicked.point, clicked.placed, entries, assets::AssetRegistry::Get(), marks)) {
 						under.push_back(*thing);
 					}
 				}
@@ -2766,6 +2770,9 @@ namespace {
 		// Planet forwarded from GameWorldState for the /api/state?what=landing readback.
 		std::shared_ptr<const worldgen::GeneratedWorld> m_planet;
 		worldgen::LandingSite							landingSite;
+		// The landing's origin on the grid, and the dev coordinates' anchor set to it for the session.
+		world::WorldPoint						landingPoint;
+		std::optional<world_sim::DevLanding>	devLanding;
 		// Where planet time 0 is in the orbit, from the landing; the TimeSystem's clock starts there.
 		worldgen::ClockStart clockStart;
 		// The colony: home anchor for the session. Single source of truth for the colony

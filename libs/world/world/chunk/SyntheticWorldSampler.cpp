@@ -1,6 +1,7 @@
 #include "world/chunk/SyntheticWorldSampler.h"
 
 #include <algorithm>
+#include <cmath>
 #include <numbers>
 #include <utility>
 
@@ -11,7 +12,8 @@ namespace world {
 	} // namespace
 
 	SyntheticWorldSampler::SyntheticWorldSampler(uint64_t worldSeed, SyntheticMap syntheticMap)
-		: seed(worldSeed),
+		: IWorldSampler(WorldGrid::active()),
+		  seed(worldSeed),
 		  map(std::move(syntheticMap)) {
 		if (map.pond.has_value()) {
 			constexpr int kRimSamples = 720;
@@ -28,14 +30,26 @@ namespace world {
 
 	ChunkSampleResult SyntheticWorldSampler::sampleChunk(ChunkCoordinate coord) const {
 		ChunkSampleResult result = makeUniformChunkSampleResult(BiomeWeights::single(map.biome), kGroundElevationM);
+		result.hydrologyChunk = coord;
 		if (map.pond.has_value()) {
+			const auto		 chunkMeters = static_cast<double>(kChunkSize);
+			const double	 widthMeters = static_cast<double>(grid().columnsAround()) * chunkMeters;
 			const glm::dvec2 origin = sheetMeters({coord});
-			const double	 nearestX = std::clamp(map.pond->cx, origin.x, origin.x + static_cast<double>(kChunkSize));
-			const double	 nearestY = std::clamp(map.pond->cy, origin.y, origin.y + static_cast<double>(kChunkSize));
-			const double dx = map.pond->cx - nearestX;
-			const double dy = map.pond->cy - nearestY;
+			// The pond's centre from the chunk's corner, east the short way round.
+			double east = std::fmod(map.pond->cx - origin.x, widthMeters);
+			if (east < -widthMeters / 2.0) {
+				east += widthMeters;
+			} else if (east >= widthMeters / 2.0) {
+				east -= widthMeters;
+			}
+			const double north = map.pond->cy - origin.y;
+			const double dx = east - std::clamp(east, 0.0, chunkMeters);
+			const double dy = north - std::clamp(north, 0.0, chunkMeters);
 			if (dx * dx + dy * dy <= pondReachM * pondReachM) {
-				result.pondBlobs.push_back(*map.pond);
+				worldgen::PondNetwork2D::Pond inChunk = *map.pond;
+				inChunk.cx = east;
+				inChunk.cy = north;
+				result.pondBlobs.push_back(inChunk);
 			}
 		}
 		return result;

@@ -7,7 +7,8 @@
 
 #include "worldgen/data/PlanetParams.h"
 #include "worldgen/data/WorldData.h"
-#include "worldgen/sampling/SphericalProjection.h"
+#include "worldgen/sampling/MainSheet.test.h"
+#include "worldgen/sampling/SheetMapping.h"
 
 #include <gtest/gtest.h>
 
@@ -57,8 +58,8 @@ std::shared_ptr<GeneratedWorld> makeWorld(float seaLevelMeters) {
 
 // World position of a lat/lon for a sampler landed at (0, 0).
 WorldPos2d worldPosOf(const GeneratedWorld& world, double latDeg, double lonDeg) {
-    SphericalProjection projection(world.derived.planetRadiusMeters, 0.0, 0.0);
-    return projection.latLonToWorld({latDeg, lonDeg});
+    const SheetMapping projection = test_support::mainSheetOf(world);
+    return test_support::sheetPos(projection, {latDeg, lonDeg});
 }
 
 WorldPos2d tileCenterPos(const GeneratedWorld& world, TileId t) {
@@ -72,7 +73,7 @@ WorldPos2d tileCenterPos(const GeneratedWorld& world, TileId t) {
 
 TEST(PlanetSampler, LandSamplesAsGrasslandAboveSeaLevel) {
     auto world = makeWorld(0.0f);
-    PlanetSampler sampler(world, 0.0, 0.0);
+    PlanetSampler sampler(world, test_support::mainSheetOf(*world));
 
     auto sample = sampler.sampleAt(0.0, 0.0);
     EXPECT_FALSE(sample.water);
@@ -87,8 +88,8 @@ TEST(PlanetSampler, ElevationIsRelativeToSeaLevel) {
     // because tile elevations are authored relative to seaLevelMeters.
     auto low = makeWorld(0.0f);
     auto high = makeWorld(250.0f);
-    PlanetSampler lowSampler(low, 0.0, 0.0);
-    PlanetSampler highSampler(high, 0.0, 0.0);
+    PlanetSampler lowSampler(low, test_support::mainSheetOf(*low));
+    PlanetSampler highSampler(high, test_support::mainSheetOf(*high));
 
     EXPECT_FLOAT_EQ(lowSampler.elevationAt(0.0, 0.0), kLandElevationAboveSea);
     EXPECT_FLOAT_EQ(highSampler.elevationAt(0.0, 0.0), kLandElevationAboveSea);
@@ -100,7 +101,7 @@ TEST(PlanetSampler, ElevationIsRelativeToSeaLevel) {
 
 TEST(PlanetSampler, OceanSamplesAsWaterWithNegativeElevation) {
     auto world = makeWorld(0.0f);
-    PlanetSampler sampler(world, 0.0, 0.0);
+    PlanetSampler sampler(world, test_support::mainSheetOf(*world));
 
     WorldPos2d pos = worldPosOf(*world, 0.0, 120.0);
     auto sample = sampler.sampleAt(pos.x, pos.y);
@@ -116,7 +117,7 @@ TEST(PlanetSampler, LakeFlagSamplesAsLakeClampedToSeaLevel) {
     world->data.biome[lakeTile] = static_cast<uint8_t>(Biome::Lake);
     world->data.elevation[lakeTile] = 25.0f;  // lake surface above sea level
 
-    PlanetSampler sampler(world, 0.0, 0.0);
+    PlanetSampler sampler(world, test_support::mainSheetOf(*world));
     WorldPos2d pos = tileCenterPos(*world, lakeTile);
     auto sample = sampler.sampleAt(pos.x, pos.y);
 
@@ -132,7 +133,7 @@ TEST(PlanetSampler, UnflaggedLandBelowSeaLevelSamplesAsOcean) {
     ASSERT_EQ(world->data.flags[sunken], 0);  // land region, no water flags
     world->data.elevation[sunken] = -50.0f;
 
-    PlanetSampler sampler(world, 0.0, 0.0);
+    PlanetSampler sampler(world, test_support::mainSheetOf(*world));
     WorldPos2d pos = tileCenterPos(*world, sunken);
     auto sample = sampler.sampleAt(pos.x, pos.y);
 
@@ -156,7 +157,7 @@ TEST(PlanetSampler, TileCenterIsPureAndBoundaryBlendsNeighbor) {
         world->data.elevation[neighborIds[i]] = 600.0f;
     }
 
-    PlanetSampler sampler(world, 0.0, 0.0);
+    PlanetSampler sampler(world, test_support::mainSheetOf(*world));
 
     // Tile centers are hundreds of km from any edge at this subdivision: pure.
     WorldPos2d centerPos = tileCenterPos(*world, center);
@@ -200,8 +201,8 @@ TEST(PlanetSampler, TileCenterIsPureAndBoundaryBlendsNeighbor) {
 TEST(PlanetSampler, IdenticalInputsProduceIdenticalOutputs) {
     auto worldA = makeWorld(0.0f);
     auto worldB = makeWorld(0.0f);
-    PlanetSampler samplerA(worldA, 12.5, -45.0);
-    PlanetSampler samplerB(worldB, 12.5, -45.0);
+    PlanetSampler samplerA(worldA, test_support::mainSheetOf(*worldA));
+    PlanetSampler samplerB(worldB, test_support::mainSheetOf(*worldB));
 
     for (double y = -50000.0; y <= 50000.0; y += 9100.0) {
         for (double x = -50000.0; x <= 50000.0; x += 9100.0) {
@@ -221,7 +222,7 @@ TEST(PlanetSampler, IdenticalInputsProduceIdenticalOutputs) {
 
 TEST(PlanetSampler, TileLookupMatchesSphereGrid) {
     auto world = makeWorld(0.0f);
-    PlanetSampler sampler(world, 0.0, 0.0);
+    PlanetSampler sampler(world, test_support::mainSheetOf(*world));
 
     EXPECT_EQ(sampler.tileAt(0.0, 0.0), world->grid->fromLatLon(0.0, 0.0));
 

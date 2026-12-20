@@ -125,6 +125,9 @@ namespace nav {
 		std::vector<RouteTicket> answeredTickets() const;
 		// Requested, not cancelled, and not yet delivered.
 		bool waiting(RouteTicket ticket) const;
+		// What a request made since the last admit will search: its start, and its goals lifted to the copies
+		// nearest the start. Null once admitted, or for any other ticket.
+		const geometry::nav::SearchArgs* requestedSearch(RouteTicket ticket) const;
 
 		// Main thread; never while a slice runs.
 		// Restarts every running search, and every finished one not yet delivered, that has

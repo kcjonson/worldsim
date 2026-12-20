@@ -37,7 +37,7 @@ namespace world {
 		}
 	} // namespace
 
-	Chunk::Chunk(ChunkCoordinate coord, ChunkSampleResult biomeData, uint64_t worldSeed, grove::CanopyCover canopyCover, WorldGrid sheetGrid)
+	Chunk::Chunk(ChunkCoordinate coord, ChunkSampleResult biomeData, uint64_t worldSeed, WorldGrid sheetGrid, grove::CanopyCover canopyCover)
 		: m_coord(coord),
 		  m_biomeData(std::move(biomeData)),
 		  m_worldSeed(worldSeed),
@@ -62,7 +62,7 @@ namespace world {
 		// Pre-compute all tiles in the chunk. The tile raster (here and in the apron
 		// below) reads only the segments near the chunk via this hydrology-only
 		// result; the builder reads the whole gather off m_biomeData directly.
-		const ChunkSampleResult raster = m_biomeData.rasterHydrology(m_coord);
+		const ChunkSampleResult raster = m_biomeData.rasterHydrology(grid, m_coord);
 		ChunkNeighborhood		neighborhood(m_coord, m_biomeData, m_worldSeed, grid);
 		const ChunkBiomes&		biomes = neighborhood.biomes(0, 0);
 		const generation::PatchNoise& patchNoise = neighborhood.patchNoise(0, 0);
@@ -76,6 +76,7 @@ namespace world {
 					.patchNoise = &patchNoise,
 					.elevationMeters = neighborhood.tileElevation(0, 0, x, y),
 					.hydrology = &raster,
+					.grid = &grid,
 					.worldSeed = m_worldSeed,
 				});
 			}
@@ -92,24 +93,26 @@ namespace world {
 		double				polygonsMs = 0.0;
 		{
 			// Biome water over the extended region is its tiles' (already picked); beyond it, where
-			// river mouths reach, the neighborhood picks the same tile.
-			const int64_t		 extendedX = static_cast<int64_t>(m_coord.column()) * kChunkSize - kApronTiles;
-			const int64_t		 extendedY = static_cast<int64_t>(m_coord.row()) * kChunkSize - kApronTiles;
+			// river mouths reach, the neighborhood picks the same tile. The builder names tiles in the
+			// chunk's frame, the neighborhood by the chunk's own numbering.
+			const int64_t		 cornerX = static_cast<int64_t>(m_coord.column()) * kChunkSize;
+			const int64_t		 cornerY = static_cast<int64_t>(m_coord.row()) * kChunkSize;
+			const std::vector<worldgen::RiverNetwork2D::Segment> rivers = m_biomeData.riverSegmentsIn(grid, m_coord);
+			const std::vector<worldgen::PondNetwork2D::Pond>	 ponds = m_biomeData.pondBlobsIn(grid, m_coord);
 			ChunkTerrainPolygons polygons = TerrainPolygonBuilder::build(
 				m_coord,
 				m_worldSeed,
 				[&extended](int32_t ex, int32_t ey) -> const TileData& { return extended.at(ex, ey); },
 				[&](int64_t tx, int64_t ty) {
-					const int64_t ex = tx - extendedX;
-					const int64_t ey = ty - extendedY;
+					const int64_t ex = tx + kApronTiles;
+					const int64_t ey = ty + kApronTiles;
 					if (ex >= 0 && ey >= 0 && ex < kExtendedSize && ey < kExtendedSize) {
 						return isBiomeWater(extended.at(static_cast<int32_t>(ex), static_cast<int32_t>(ey)));
 					}
-					return neighborhood.isBiomeWaterAt(tx, ty);
+					return neighborhood.isBiomeWaterAt(cornerX + tx, cornerY + ty);
 				},
-				m_biomeData.riverSegments,
-				m_biomeData.pondBlobs,
-				kApronTiles,
+				rivers,
+				ponds,
 				grid
 			);
 			polygonsMs = stageMs();
@@ -222,20 +225,18 @@ namespace world {
 		// below so streams render shallow and trunks deep.
 		uint8_t depth = (tile.surface == Surface::Water) ? kDeepWaterDepth : 0;
 
-		// This tile's place in meters from the landing, the frame the gathered rivers and ponds are in,
-		// shared by the water overrides.
-		const glm::dvec2 tileMeters = sheetMeters(
-			{args.coord, static_cast<double>(args.localX) * static_cast<double>(kTileSize), static_cast<double>(args.localY) * static_cast<double>(kTileSize)}
-		);
-		const double worldXMeters = tileMeters.x;
-		const double worldYMeters = tileMeters.y;
+		// This tile's place in the frame the gathered rivers and ponds are in, shared by the water overrides.
+		const ChunkPlace tilePlace{
+			args.coord, static_cast<double>(args.localX) * static_cast<double>(kTileSize), static_cast<double>(args.localY) * static_cast<double>(kTileSize)
+		};
+		const glm::dvec2 tileMeters = args.hydrology != nullptr ? args.hydrology->hydrologyMeters(*args.grid, tilePlace) : glm::dvec2(0.0);
 
 		// River channels from the coarse 3D drainage graph override the biome
 		// surface. Continuous across chunk seams: the channel geometry is a
-		// deterministic function of world position, gathered per chunk (extended by
+		// deterministic function of the place, gathered per chunk (extended by
 		// the apron, so apron tiles see the same channels a neighbor chunk would).
 		if (args.hydrology != nullptr && !args.hydrology->riverSegments.empty()) {
-			const float halfWidth = args.hydrology->riverHalfWidthAt(worldXMeters, worldYMeters);
+			const float halfWidth = args.hydrology->riverHalfWidthAt(tileMeters.x, tileMeters.y);
 			if (halfWidth > 0.0F) {
 				tile.surface = Surface::Water;
 				depth = waterDepthFromWidth(2.0F * halfWidth);
@@ -246,7 +247,7 @@ namespace world {
 		// rivers so a channel crossing a pond cell keeps its river; existing water
 		// (river/ocean/lake) is left untouched.
 		if (args.hydrology != nullptr && !args.hydrology->pondBlobs.empty() && tile.surface != Surface::Water) {
-			const uint8_t pondDepth = args.hydrology->pondDepthAt(worldXMeters, worldYMeters);
+			const uint8_t pondDepth = args.hydrology->pondDepthAt(tileMeters.x, tileMeters.y);
 			if (pondDepth > 0) {
 				tile.surface = Surface::Water;
 				depth = pondDepth;
@@ -290,10 +291,8 @@ namespace world {
 
 	void Chunk::setTerrainPolygons(ChunkTerrainPolygons built) {
 		built.version = m_terrainPolygons->version + 1;
-		// The bake reads the rings in the landing millimetres they were built in, as a neighbour reads the same
-		// edges, so the two bake their shared border to the bit (D10).
-		m_terrainDistanceField = TerrainDistanceField::bake(built, m_coord);
-		m_terrainPolygons = std::make_shared<const ChunkTerrainPolygons>(TerrainPolygonBuilder::inChunkFrame(std::move(built), m_coord));
+		m_terrainDistanceField = TerrainDistanceField::bake(built);
+		m_terrainPolygons = std::make_shared<const ChunkTerrainPolygons>(std::move(built));
 	}
 
 	bool Chunk::isInsideWater(WorldPoint point) const {

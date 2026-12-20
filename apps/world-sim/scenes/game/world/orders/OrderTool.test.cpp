@@ -261,7 +261,7 @@ namespace world_sim {
 				place(kBerry, berryAt);
 				place(kStone, stoneAt);
 				for (auto& [coord, index] : indexes) {
-					assets::AsyncChunkPlacementResult result;
+					assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
 					result.coord = coord;
 					result.spatialIndex = std::move(index);
 					executor.storeChunkResult(std::move(result));
@@ -282,8 +282,8 @@ namespace world_sim {
 			void place(const char* defName, world::WorldPoint point) {
 				assets::PlacedEntity placed;
 				placed.defName = defName;
-				placed.point = point;
-				indexes[world::heldChunkOf(point)].insert(placed);
+				placed.offset = assets::ChunkOffset::of(point);
+				indexes[point.chunk()].insert(placed);
 			}
 
 			[[nodiscard]] std::vector<OrderThing> inBox(const std::function<bool(world::WorldPoint point)>& seen = {}) const {
@@ -382,11 +382,11 @@ namespace world_sim {
 	TEST_F(OrderToolWorldTest, AThingNoKindTakesIsNoOrderThing) {
 		assets::PlacedEntity stone;
 		stone.defName = kStone;
-		stone.point = stoneAt;
-		EXPECT_FALSE(orderThing(stone, entries(), assets::AssetRegistry::Get(), marks).has_value());
+		stone.offset = assets::ChunkOffset::of(stoneAt);
+		EXPECT_FALSE(orderThing(stoneAt, stone, entries(), assets::AssetRegistry::Get(), marks).has_value());
 		assets::PlacedEntity unknown;
 		unknown.defName = "No_Such_Thing";
-		EXPECT_FALSE(orderThing(unknown, entries(), assets::AssetRegistry::Get(), marks).has_value());
+		EXPECT_FALSE(orderThing(stoneAt, unknown, entries(), assets::AssetRegistry::Get(), marks).has_value());
 	}
 
 } // namespace world_sim

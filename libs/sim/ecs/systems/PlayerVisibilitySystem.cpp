@@ -36,11 +36,6 @@ namespace ecs {
 				   });
 		}
 
-		static_assert(
-			vision::kSeenBoxCellMm == static_cast<std::int64_t>(world::kChunkWorldSize) * geometry::kMillimetersPerMeter,
-			"a seen-box cell is a chunk"
-		);
-
 		// A query box in sight's millimetres rounded outward, so it holds every millimetre of the box from `low`, `size`
 		// metres east and north.
 		struct MillimeterBox {
@@ -325,8 +320,14 @@ namespace ecs {
 		if (!observer->second.feed.holdsPolygon(shape->polygonRevision)) {
 			return nullptr;
 		}
-		const Vec2i64		 build = vision::nearestCopy(vision::millimetersOf(shape->center), standing);
-		const std::vector<Vec2i64> disc	 = geometry::sightPolygon(standing, drawnMm);
+		// The polygon, its rim, and the bodies are in the build eye's copy, so the cut is made there and moved back to where
+		// he stands whole.
+		const Vec2i64	   build   = vision::millimetersOf(shape->center);
+		const std::int64_t toBuild = geometry::liftShift(standing.x, build.x, vision::periodMillimeters());
+		for (Vec2i64& vertex : eased) {
+			vertex.x += toBuild;
+		}
+		const std::vector<Vec2i64> disc = geometry::sightPolygon({standing.x + toBuild, standing.y}, drawnMm);
 		std::vector<Vec2i64> cut   = geometry::starClippedToConvex(*shape->polygon, build, disc);
 		if (!cut.empty()) {
 			cut = geometry::starClippedToConvex(cut, build, eased);
@@ -346,6 +347,9 @@ namespace ecs {
 		vision::tagRimSides(
 			drawn.outline, build, bodies.has_value() ? std::span<const vision::SightBody>(*bodies->bodies) : std::span<const vision::SightBody>{}, rings, drawn.rim
 		);
+		for (Vec2i64& vertex : drawn.outline) {
+			vertex.x -= toBuild;
+		}
 		cache.drawn = true;
 		return &drawn;
 	}

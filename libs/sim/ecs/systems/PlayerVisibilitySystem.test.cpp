@@ -58,8 +58,17 @@ namespace {
 	constexpr float kSight = kDefaultSightRadius;
 
 	// The bright outline alone, for tests that read only where it lies.
+	// The outline in the copy nearest the sheet's zero, where the tests stand: one drawn round a colonist just west of
+	// it is in his copy, across the sheet's seam.
 	std::optional<std::vector<Vec2i64>> outlineOf(const PlayerVisibilitySystem::DrawnShape* drawn) {
-		return drawn != nullptr ? std::optional(drawn->outline) : std::nullopt;
+		if (drawn == nullptr) {
+			return std::nullopt;
+		}
+		std::vector<Vec2i64> outline = drawn->outline;
+		for (Vec2i64& vertex : outline) {
+			vertex = vision::nearestCopy(vertex, {0, 0});
+		}
+		return outline;
 	}
 
 	// Vision every frame, so each frame's sight shape is the one this frame's position gives.
@@ -1087,11 +1096,13 @@ TEST_P(ForestLegs, BrightShapeSeenEaseBoundedAndRecordNearTheShapesHeld) {
 				continue;
 			}
 			++tested;
-			const Vec2i64 point	  = nav::sheetMillimeters(kLanding + glm::vec2{x, y});
-			double		  nearest = 1e300;
+			const Vec2i64 sheetPoint = nav::sheetMillimeters(kLanding + glm::vec2{x, y});
+			double		  nearest	 = 1e300;
 			double		  radial  = 1e300;
 			for (const Held& shape : held) {
-				nearest = std::min(nearest, distanceOutside(point, shape.shape));
+				// The point in the shape's copy: west of the landing is across the sheet's seam.
+				const Vec2i64 point = vision::nearestCopy(sheetPoint, shape.at);
+				nearest				= std::min(nearest, distanceOutside(point, shape.shape));
 				radial	= std::min(radial, radiallyOutside(point, shape.at, shape.shape));
 				if (radial == 0.0) {
 					break;

@@ -14,7 +14,6 @@
 #include <assets/Entries.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <cedar/utils/Log.h>
-#include <world/coordinates/WorldGrid.h>
 
 #include <utility>
 
@@ -71,11 +70,15 @@ namespace ecs {
 		if (placementExecutor == nullptr) {
 			return false;
 		}
-		const assets::SpatialIndex* index = placementExecutor->getChunkIndex(world::heldChunkOf(mark.position));
+		const world::ChunkCoordinate coord = mark.position.chunk();
+		const assets::SpatialIndex*  index = placementExecutor->getChunkIndex(coord);
 		if (index == nullptr) {
 			return false;
 		}
-		return !index->contains(mark.position, assets::AssetRegistry::Get().getDefName(mark.defNameId)) &&
+		return !index->contains(
+				   assets::metersInChunk(placementExecutor->placedGrid(), coord, mark.position),
+				   assets::AssetRegistry::Get().getDefName(mark.defNameId)
+			   ) &&
 			   !spawned.holds(std::get<PlaceKey>(mark.target));
 	}
 

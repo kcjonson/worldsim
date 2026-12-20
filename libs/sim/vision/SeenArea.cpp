@@ -1,9 +1,12 @@
 #include "SeenArea.h"
 
+#include "SightPoints.h"
+
 #include <nav/NavMesh.h>
 #include <nav/PatchableMesh.h>
 #include <nav/SightCover.h>
 #include <nav/SightFrontier.h>
+#include <core/Period.h>
 #include <predicates/Predicates.h>
 #include <visibility/ForestShape.h>
 #include <visibility/SightPolygon.h>
@@ -68,6 +71,8 @@ namespace vision {
 		bool insideBox(const Vec2i64& point, const Vec2i64& low, const Vec2i64& high) {
 			return point.x >= low.x && point.x <= high.x && point.y >= low.y && point.y <= high.y;
 		}
+
+		Vec2i64 shiftedEast(const Vec2i64& point, std::int64_t shiftMm) { return {point.x + shiftMm, point.y}; }
 
 		bool allEqual(const SightRanges& ranges) {
 			return std::all_of(ranges.begin(), ranges.end(), [&ranges](std::int64_t range) { return range == ranges.front(); });
@@ -242,7 +247,7 @@ namespace vision {
 	}
 
 	SeenArea::SeenArea()
-		: mesh(std::make_unique<geometry::nav::PatchableMesh>()),
+		: mesh(std::make_unique<geometry::nav::PatchableMesh>(geometry::nav::PatchableMeshArgs{.periodMm = periodMillimeters()})),
 		  scratch(std::make_unique<geometry::nav::SightCoverScratch>()),
 		  frontierScratch(std::make_unique<geometry::nav::SightFrontierScratch>()),
 		  hullScratch(std::make_unique<ConvexHullScratch>()) {}
@@ -306,10 +311,13 @@ namespace vision {
 		PendingShape& piece = from.front();
 		holdCommitted(piece.low, piece.high);
 		if (changedBoxes.size() == kSeenChangedBoxesMost) {
+			// Each box read in the first's copy, so the one round them all does not span the period where they lie
+			// either side of the seam.
 			Box whole = changedBoxes.front();
 			for (const Box& box : changedBoxes) {
-				whole.low  = {std::min(whole.low.x, box.low.x), std::min(whole.low.y, box.low.y)};
-				whole.high = {std::max(whole.high.x, box.high.x), std::max(whole.high.y, box.high.y)};
+				const std::int64_t shift = geometry::liftShift(box.low.x, changedBoxes.front().low.x, mesh->period());
+				whole.low				 = {std::min(whole.low.x, box.low.x + shift), std::min(whole.low.y, box.low.y)};
+				whole.high				 = {std::max(whole.high.x, box.high.x + shift), std::max(whole.high.y, box.high.y)};
 			}
 			changedBoxes.assign(1, whole);
 		}
@@ -666,7 +674,11 @@ namespace vision {
 		}
 		bool seen = false;
 		forEachPending([&](const PendingShape& shape) {
-			seen = seen || (insideBox(point, shape.low, shape.high) && geometry::pointInPolygon(point, shape.outline) != geometry::PointInPolygon::Outside);
+			if (seen) {
+				return;
+			}
+			const Vec2i64 near = geometry::lift(point, shape.centre, mesh->period());
+			seen = insideBox(near, shape.low, shape.high) && geometry::pointInPolygon(near, shape.outline) != geometry::PointInPolygon::Outside;
 		});
 		return seen;
 	}
@@ -678,18 +690,23 @@ namespace vision {
 		if (mesh->groundCovers(outline)) {
 			return true;
 		}
-		Vec2i64 low;
-		Vec2i64 high;
+		// Everything is read in the outline's copy: a pending shape or a record triangle is moved by whole periods to
+		// the copy nearest the outline's first vertex.
+		const std::int64_t period = mesh->period();
+		const Vec2i64&	   first  = outline.front();
+		Vec2i64			   low;
+		Vec2i64			   high;
 		boxOf(outline, low, high);
 		bool held	 = false;
 		bool nearAny = false;
 		forEachPending([&](const PendingShape& shape) {
-			if (held || !boxesMeet(low, high, shape.low, shape.high)) {
+			const std::int64_t shift = geometry::liftShift(shape.centre.x, first.x, period);
+			if (held || !boxesMeet(low, high, shiftedEast(shape.low, shift), shiftedEast(shape.high, shift))) {
 				return;
 			}
 			nearAny = true;
-			held	= shape.convex && std::all_of(outline.begin(), outline.end(), [&shape](const Vec2i64& point) {
-						  return geometry::pointInPolygon(point, shape.outline) != geometry::PointInPolygon::Outside;
+			held	= shape.convex && std::all_of(outline.begin(), outline.end(), [&shape, shift](const Vec2i64& point) {
+						  return geometry::pointInPolygon(shiftedEast(point, -shift), shape.outline) != geometry::PointInPolygon::Outside;
 					  });
 		});
 		if (held || !nearAny) {
@@ -700,33 +717,46 @@ namespace vision {
 		// triangles there and the pending shapes that reach it, each a ground ring.
 		geometry::nav::PatchEdits edits;
 		forEachPending([&](const PendingShape& shape) {
-			if (boxesMeet(low, high, shape.low, shape.high)) {
-				edits.adds.push_back(geometry::nav::NavInputPolygon{.ring = shape.outline});
+			const std::int64_t shift = geometry::liftShift(shape.centre.x, first.x, period);
+			if (boxesMeet(low, high, shiftedEast(shape.low, shift), shiftedEast(shape.high, shift))) {
+				std::vector<Vec2i64> ring;
+				ring.reserve(shape.outline.size());
+				for (const Vec2i64& point : shape.outline) {
+					ring.push_back(shiftedEast(point, shift));
+				}
+				edits.adds.push_back(geometry::nav::NavInputPolygon{.ring = std::move(ring)});
 			}
 		});
 		std::vector<Triangle> triangles;
 		appendTriangles(triangles);
 		for (const Triangle& triangle : triangles) {
-			const std::vector<Vec2i64> corners(triangle.corners.begin(), triangle.corners.end());
-			Vec2i64					   triangleLow;
-			Vec2i64					   triangleHigh;
+			const std::int64_t	 shift = geometry::liftShift(triangle.corners[0].x, first.x, period);
+			std::vector<Vec2i64> corners;
+			corners.reserve(triangle.corners.size());
+			for (const Vec2i64& corner : triangle.corners) {
+				corners.push_back(shiftedEast(corner, shift));
+			}
+			Vec2i64 triangleLow;
+			Vec2i64 triangleHigh;
 			boxOf(corners, triangleLow, triangleHigh);
 			if (boxesMeet(low, high, triangleLow, triangleHigh)) {
-				edits.adds.push_back(geometry::nav::NavInputPolygon{.ring = corners});
+				edits.adds.push_back(geometry::nav::NavInputPolygon{.ring = std::move(corners)});
 			}
 		}
-		geometry::nav::PatchableMesh together;
+		geometry::nav::PatchableMesh together(geometry::nav::PatchableMeshArgs{.periodMm = period});
 		together.applyPatch(edits);
 		return together.groundCovers(outline);
 	}
 
 	std::optional<Vec2i64> SeenArea::lastSeenToward(const Vec2i64& from, const Vec2i64& to) const {
-		if (isSeen(to)) {
-			return to;
+		const std::int64_t period = mesh->period();
+		const Vec2i64	   target = geometry::lift(to, from, period);
+		if (isSeen(target)) {
+			return target;
 		}
-		const Vec2i64 direction = to - from;
-		Vec2i64		  low{std::min(from.x, to.x), std::min(from.y, to.y)};
-		Vec2i64		  high{std::max(from.x, to.x), std::max(from.y, to.y)};
+		const Vec2i64 direction = target - from;
+		Vec2i64		  low{std::min(from.x, target.x), std::min(from.y, target.y)};
+		Vec2i64		  high{std::max(from.x, target.x), std::max(from.y, target.y)};
 
 		std::vector<double>						 along{0.0, 1.0};
 		std::vector<std::pair<Vec2i64, Vec2i64>> edges;
@@ -735,11 +765,12 @@ namespace vision {
 			meetings(from, direction, edgeStart, edgeEnd, along);
 		}
 		forEachPending([&](const PendingShape& shape) {
-			if (!boxesMeet(low, high, shape.low, shape.high)) {
+			const std::int64_t shift = geometry::liftShift(shape.centre.x, from.x, period);
+			if (!boxesMeet(low, high, shiftedEast(shape.low, shift), shiftedEast(shape.high, shift))) {
 				return;
 			}
 			for (std::size_t k = 0; k < shape.outline.size(); ++k) {
-				meetings(from, direction, shape.outline[k], shape.outline[(k + 1) % shape.outline.size()], along);
+				meetings(from, direction, shiftedEast(shape.outline[k], shift), shiftedEast(shape.outline[(k + 1) % shape.outline.size()], shift), along);
 			}
 		});
 		std::sort(along.begin(), along.end());
@@ -786,12 +817,14 @@ namespace vision {
 	void SeenArea::appendTriangles(std::vector<Triangle>& out) const {
 		const auto& triangles = mesh->triangles();
 		const auto& vertices  = mesh->vertices();
+		const std::int64_t period	  = mesh->period();
 		for (std::int32_t t = 0; t < static_cast<std::int32_t>(triangles.size()); ++t) {
 			if (!mesh->triangleLive(t)) {
 				continue;
 			}
 			const geometry::nav::NavTriangle& triangle = triangles[static_cast<std::size_t>(t)];
-			out.push_back({{vertices[triangle.v[0]], vertices[triangle.v[1]], vertices[triangle.v[2]]}});
+			const Vec2i64&					  first	   = vertices[triangle.v[0]];
+			out.push_back({{first, geometry::lift(vertices[triangle.v[1]], first, period), geometry::lift(vertices[triangle.v[2]], first, period)}});
 		}
 	}
 
@@ -799,13 +832,25 @@ namespace vision {
 		forEachPending([&out](const PendingShape& shape) { out.push_back(&shape.outline); });
 	}
 
+	std::int64_t SeenArea::heldColumnShift(std::int64_t cellX) const {
+		const std::int64_t period = mesh->period();
+		// Each column's copies are whole columns apart, so a cell keyed in the first period is the same cell.
+		assert(period % kSeenBoxCellMm == 0);
+		return period == 0 ? 0 : (geometry::reduceX(cellX * kSeenBoxCellMm, period) - cellX * kSeenBoxCellMm);
+	}
+
 	void SeenArea::holdCommitted(const Vec2i64& low, const Vec2i64& high) {
 		for (std::int64_t cellY = cellOf(low.y); cellY <= cellOf(high.y); ++cellY) {
 			for (std::int64_t cellX = cellOf(low.x); cellX <= cellOf(high.x); ++cellX) {
 				const Vec2i64 cellLow{cellX * kSeenBoxCellMm, cellY * kSeenBoxCellMm};
 				const Vec2i64 cellHigh{cellLow.x + kSeenBoxCellMm, cellLow.y + kSeenBoxCellMm};
-				const Box	  part{{std::max(low.x, cellLow.x), std::max(low.y, cellLow.y)}, {std::min(high.x, cellHigh.x), std::min(high.y, cellHigh.y)}};
-				const auto [held, fresh] = committedBoxes.try_emplace({cellX, cellY}, part);
+				// Held by the cell's column in the first period, moved there by whole periods.
+				const std::int64_t shift = heldColumnShift(cellX);
+				const Box		   part{
+					  shiftedEast({std::max(low.x, cellLow.x), std::max(low.y, cellLow.y)}, shift),
+					  shiftedEast({std::min(high.x, cellHigh.x), std::min(high.y, cellHigh.y)}, shift),
+				  };
+				const auto [held, fresh] = committedBoxes.try_emplace({cellX + shift / kSeenBoxCellMm, cellY}, part);
 				if (!fresh) {
 					held->second.low  = {std::min(held->second.low.x, part.low.x), std::min(held->second.low.y, part.low.y)};
 					held->second.high = {std::max(held->second.high.x, part.high.x), std::max(held->second.high.y, part.high.y)};
@@ -814,29 +859,33 @@ namespace vision {
 		}
 	}
 
+	// Every box is given in the query's copy.
 	template <typename Take> void SeenArea::forEachSeenBox(const Vec2i64& low, const Vec2i64& high, Take take) const {
-		auto takeMeeting = [&](const Box& box) {
-			if (boxesMeet(low, high, box.low, box.high)) {
-				take(box);
-			}
+		const std::int64_t period	   = mesh->period();
+		auto			   takeMeeting = [&](const Box& box, std::int64_t shift) {
+			  const Box moved{shiftedEast(box.low, shift), shiftedEast(box.high, shift)};
+			  if (boxesMeet(low, high, moved.low, moved.high)) {
+				  take(moved);
+			  }
 		};
 		const std::int64_t columns = cellOf(high.x) - cellOf(low.x) + 1;
 		const std::int64_t rows	   = cellOf(high.y) - cellOf(low.y) + 1;
 		if (static_cast<double>(columns) * static_cast<double>(rows) > static_cast<double>(committedBoxes.size())) {
 			for (const auto& [cell, box] : committedBoxes) {
-				takeMeeting(box);
+				takeMeeting(box, geometry::liftShift(box.low.x, low.x, period));
 			}
 		} else {
 			for (std::int64_t cellY = cellOf(low.y); cellY <= cellOf(high.y); ++cellY) {
 				for (std::int64_t cellX = cellOf(low.x); cellX <= cellOf(high.x); ++cellX) {
-					const auto found = committedBoxes.find({cellX, cellY});
+					const std::int64_t shift = heldColumnShift(cellX);
+					const auto		   found = committedBoxes.find({cellX + shift / kSeenBoxCellMm, cellY});
 					if (found != committedBoxes.end()) {
-						takeMeeting(found->second);
+						takeMeeting(found->second, -shift);
 					}
 				}
 			}
 		}
-		forEachPending([&](const PendingShape& shape) { takeMeeting({shape.low, shape.high}); });
+		forEachPending([&](const PendingShape& shape) { takeMeeting({shape.low, shape.high}, geometry::liftShift(shape.centre.x, low.x, period)); });
 	}
 
 	void SeenArea::appendSeenBoxes(const Vec2i64& low, const Vec2i64& high, std::vector<Box>& out) const {

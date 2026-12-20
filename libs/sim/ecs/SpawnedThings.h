@@ -49,6 +49,7 @@ namespace ecs {
 		struct Entry {
 			EntityID			 entity = kInvalidEntity;
 			uint32_t			 defNameId = 0;
+			world::WorldPoint	 point; // where it stands: `placed` is held as point.chunk()'s index would hold it
 			/// The thing as spawnedPlacement reads it (as the nav mesh does): no template is resolved, since sim draws nothing.
 			assets::PlacedEntity placed;
 		};

@@ -1,9 +1,11 @@
 #include "ApronField.h"
 
 #include "world/chunk/TerrainPolygonBuilder.h"
+#include "world/coordinates/Nanometers.h"
 
 #include <array>
 #include <cassert>
+#include <cstdint>
 
 namespace world {
 
@@ -24,9 +26,7 @@ namespace world {
 
 	ChunkCoordinate ChunkNeighborhood::neighbor(int32_t dx, int32_t dy) const {
 		assert(dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1);
-		// Held numbering, unwrapped, as the chunk manager generates the neighbour itself (heldChunkOf); step 17 wraps
-		// it through WorldGrid::neighbor (world-coordinates.md 13).
-		return {center.sheet(), center.column() + dx, center.row() + dy};
+		return grid.marginNeighbor(center, dx, dy);
 	}
 
 	const ChunkBiomes& ChunkNeighborhood::biomes(int32_t dx, int32_t dy) {
@@ -111,6 +111,7 @@ namespace world {
 				.patchNoise = &neighborhood.patchNoise(dx, dy),
 				.elevationMeters = neighborhood.tileElevation(dx, dy, nx, ny),
 				.hydrology = &hydrology,
+				.grid = &neighborhood.sheet(),
 				.worldSeed = neighborhood.worldSeed(),
 			});
 		};

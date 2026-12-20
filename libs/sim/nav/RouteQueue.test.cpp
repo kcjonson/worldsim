@@ -697,3 +697,24 @@ TEST(RouteQueue, AnAnswerCarriesTheEpochsOfItsSlice) {
 	EXPECT_EQ(answers.at(quick).slice, 1U);
 	EXPECT_GT(answers.at(around).slice, 1U);
 }
+
+// On a sheet that wraps, a request stores its goals lifted to the copies nearest its start: a goal 3 m west of the seam,
+// asked from 2 m east of it, is stored 5 m west of the start, not a period east; a goal on the start's side of the
+// seam is stored as given.
+TEST(RouteQueue, AGoalAcrossTheSeamIsStoredNearestTheStart) {
+	const std::int64_t periodMm = sheetPeriodMillimeters(world::Sheet::Main);
+	ASSERT_GT(periodMm, 0);
+	RouteQueue		  queue(periodMm);
+	const Vec2i64	  start{2'000, 40'000};
+	const Vec2i64	  westOfTheSeam{periodMm - 3'000, 41'000};
+	const Vec2i64	  eastOfTheSeam{9'000, 39'000};
+	const RouteTicket ticket = queue.request(routeArgs(start, {westOfTheSeam, eastOfTheSeam}));
+	const SearchArgs* stored = queue.requestedSearch(ticket);
+	ASSERT_NE(stored, nullptr);
+	EXPECT_EQ(stored->start, start);
+	ASSERT_EQ(stored->goals.size(), 2U);
+	EXPECT_EQ(stored->goals[0], Vec2i64(-3'000, 41'000)) << "the goal west of the seam, lifted to the start's copy";
+	EXPECT_EQ(stored->goals[1], eastOfTheSeam);
+	queue.admit();
+	EXPECT_EQ(queue.requestedSearch(ticket), nullptr) << "admitted, it is the queue's to run";
+}

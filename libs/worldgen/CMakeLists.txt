@@ -17,7 +17,6 @@ add_library(worldgen
     worldgen/stages/BiomeStage.cpp
     worldgen/stages/SnowStage.cpp
     worldgen/stages/GlacierStage.cpp
-    worldgen/sampling/SphericalProjection.cpp
     worldgen/sampling/SheetMapping.cpp
     worldgen/sampling/PlanetSampler.cpp
     worldgen/sampling/RiverNetwork2D.cpp
@@ -46,6 +45,7 @@ target_link_libraries(worldgen
     PUBLIC
         salal::foundation
         cedar::core
+        geometry
 )
 
 # Tests

@@ -21,7 +21,7 @@ namespace world {
 		: nominal(nominalNanometers),
 		  width(widthNanometers),
 		  around(cellsAround),
-		  dividesWidth(widthNanometers == 0 || cellsAround * nominalNanometers == widthNanometers) {}
+		  dividesWidth(cellsAround * nominalNanometers == widthNanometers) {}
 
 	double Lattice::cellMetersEast() const {
 		if (dividesWidth) {
@@ -35,13 +35,10 @@ namespace world {
 	}
 
 	std::int64_t Lattice::wrapColumn(std::int64_t column) const {
-		return around != 0 ? floorModulo(column, around) : column;
+		return floorModulo(column, around);
 	}
 
 	LatticeAxis Lattice::column(std::int64_t xNanometers) const {
-		if (width == 0) {
-			return nominalAxis(xNanometers, nominal);
-		}
 		const std::int64_t x = floorModulo(xNanometers, width);
 		if (dividesWidth) {
 			return nominalAxis(x, nominal);

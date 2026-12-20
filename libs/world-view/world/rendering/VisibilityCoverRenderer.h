@@ -186,6 +186,7 @@ namespace worldview {
 			bool									   hasOffsets = false;
 			std::vector<std::int64_t>				   lastOffsets;
 			std::vector<geometry::Vec2i64>			   bright;
+			std::vector<geometry::Vec2i64>			   brightAtBuild; // the bright shape in his build's copy, which his shadows are worked in
 			std::vector<bool>						   rim;
 			bool									   featherBuilt	  = false;
 			std::int64_t							   featherWidthMm = 0;
@@ -201,6 +202,7 @@ namespace worldview {
 			ecs::EntityID								  entity = ecs::kInvalidEntity;
 			ColonistState*								  state	 = nullptr;
 			geometry::Vec2i64							  standing{0, 0};
+			geometry::Vec2i64							  standingAtBuild{0, 0}; // where he stands, in his build's copy
 			bool										  featherChanged = false;
 			bool										  hasBodies		 = false;
 		};

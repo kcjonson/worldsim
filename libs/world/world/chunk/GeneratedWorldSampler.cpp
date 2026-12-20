@@ -1,13 +1,15 @@
 #include "GeneratedWorldSampler.h"
 
+#include <worldgen/sampling/GatherFrame.h>
+
+#include <cstdint>
+
 namespace world {
 
-	GeneratedWorldSampler::GeneratedWorldSampler(std::shared_ptr<const worldgen::GeneratedWorld> world,
-	                                             double landingLatDeg, double landingLonDeg, WorldGrid sheet)
+	GeneratedWorldSampler::GeneratedWorldSampler(std::shared_ptr<const worldgen::GeneratedWorld> world, WorldGrid sheet)
 		: IWorldSampler(sheet),
-		  sampler(world, sheet.sheetMapping(world->derived.planetRadiusMeters, landingLatDeg, landingLonDeg)) {
-		const worldgen::SheetMapping mapping =
-			sheet.sheetMapping(world->derived.planetRadiusMeters, landingLatDeg, landingLonDeg);
+		  sampler(world, sheet.sheetMapping(world->derived.planetRadiusMeters)) {
+		const worldgen::SheetMapping mapping = sheet.sheetMapping(world->derived.planetRadiusMeters);
 		// Build the river network only when the world carries drainage data, so
 		// older saves (pre-hydrology) degrade to no rivers rather than asserting.
 		// Must match RiverNetwork2D's constructor contract (it reads elevation and
@@ -47,17 +49,23 @@ namespace world {
 		                         [this](const ChunkPlace& p) { return sampleElevation(p); });
 
 		// Gather any river channels and ponds touching this chunk, padded by
-		// kRiverGatherMarginM beyond the chunk square (see its comment).
+		// kRiverGatherMarginM beyond the chunk square (see its comment), in the
+		// chunk's own frame.
 		if (riverNetwork || pondNetwork) {
-			const glm::dvec2 origin = sheetMeters({coord});
+			result.hydrologyChunk = coord;
+			const worldgen::GatherFrame frame{
+				static_cast<int64_t>(result.hydrologyChunk.column()) * kChunkSize,
+				static_cast<int64_t>(result.hydrologyChunk.row()) * kChunkSize
+			};
+			const glm::dvec2 origin = result.hydrologyMeters(grid(), {coord});
 			const double minX = origin.x - kRiverGatherMarginM;
 			const double minY = origin.y - kRiverGatherMarginM;
 			const double maxX = origin.x +
 			                    static_cast<double>(kChunkSize) * static_cast<double>(kTileSize) + kRiverGatherMarginM;
 			const double maxY = origin.y +
 			                    static_cast<double>(kChunkSize) * static_cast<double>(kTileSize) + kRiverGatherMarginM;
-			if (riverNetwork) riverNetwork->gatherSegments(minX, minY, maxX, maxY, result.riverSegments);
-			if (pondNetwork) pondNetwork->gatherPonds(minX, minY, maxX, maxY, result.pondBlobs);
+			if (riverNetwork) riverNetwork->gatherSegments(minX, minY, maxX, maxY, result.riverSegments, frame);
+			if (pondNetwork) pondNetwork->gatherPonds(minX, minY, maxX, maxY, result.pondBlobs, frame);
 		}
 
 		return result;

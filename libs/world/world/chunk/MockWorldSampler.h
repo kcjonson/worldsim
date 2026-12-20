@@ -15,8 +15,8 @@ namespace world {
 /// Creates a simple but varied world for testing chunk rendering and streaming.
 class MockWorldSampler : public IWorldSampler {
   public:
-	/// Create a mock world with the given seed
-	explicit MockWorldSampler(uint64_t seed) : m_seed(seed) {}
+	/// Create a mock world with the given seed, laid on the test's active grid
+	explicit MockWorldSampler(uint64_t seed) : IWorldSampler(WorldGrid::active()), m_seed(seed) {}
 
 	/// Sample biome and elevation data for a chunk
 	[[nodiscard]] ChunkSampleResult sampleChunk(ChunkCoordinate coord) const override;

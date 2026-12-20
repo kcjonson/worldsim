@@ -31,12 +31,16 @@
 #include "world/chunk/TerrainPolygonQuery.h"
 #include "world/chunk/TerrainPolygonTestSupport.h"
 #include "world/chunk/TilePostProcessor.h"
+#include "world/coordinates/WorldPointTestSupport.h"
 
+#include <core/ShiftGrid.h>
+#include <math/DeterministicMath.h>
 #include <random/HashNoise.h>
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -86,8 +90,8 @@ namespace {
 	}
 
 	Box chunkBox(ChunkCoordinate c) {
-		const Vec2i64 min{static_cast<int64_t>(c.column()) * kChunkMm, static_cast<int64_t>(c.row()) * kChunkMm};
-		return {min, {min.x + kChunkMm, min.y + kChunkMm}};
+		const Vec2i64 min{static_cast<int64_t>(c.column()) * kChunkMillimeters, static_cast<int64_t>(c.row()) * kChunkMillimeters};
+		return {min, {min.x + kChunkMillimeters, min.y + kChunkMillimeters}};
 	}
 
 	Box intersect(const Box& a, const Box& b) {
@@ -396,11 +400,11 @@ namespace {
 
 	FieldBuild fineFieldOf(ChunkCoordinate coord, int32_t apronTiles) {
 		HandTiles							 tiles(coord, archipelagoBiome, apronTiles);
-		const terrain_detail::Region		 region = terrain_detail::regionOf(coord, apronTiles);
+		const terrain_detail::Region		 region = terrain_detail::regionOf(apronTiles);
 		const Builder::ExtendedTileFn		 fn		= tiles.fn();
 		const Builder::BiomeWaterFn			 water	= tiles.waterFn();
 		const terrain_detail::ExtendedGrid	 grid(fn, water, region);
-		geometry::ScalarField				 fine = terrain_detail::waterlineFineField(grid, region, kWorldSeed, WorldGrid::landingLaid());
+		geometry::ScalarField				 fine = terrain_detail::waterlineFineField(grid, region, kWorldSeed, {test::earthSheet(), coord});
 		return {std::move(tiles), region, std::move(fine)};
 	}
 
@@ -414,7 +418,7 @@ TEST(TerrainPolygonSeamsTest, PointFieldIsTheLatticeFormulaBitForBit) {
 	const ChunkCoordinate		coord{Sheet::Main, 2, -1};
 	const FieldBuild			build = fineFieldOf(coord, kApronTiles);
 	const Builder::BiomeWaterFn water = build.tiles.waterFn();
-	const terrain_detail::WaterlineField field(water, kWorldSeed, WorldGrid::landingLaid());
+	const terrain_detail::WaterlineField field(water, kWorldSeed, {test::earthSheet(), coord});
 	auto unwarped = [&water](Vec2i64 p) {
 		auto coarse = [&water](int64_t gx, int64_t gy) { return terrain_detail::coarseWaterValue(water, gx, gy); };
 		return geometry::warpedBilinear(coarse, terrain_detail::kCoarsePhaseMm, Builder::kTileMm, p, {});
@@ -551,7 +555,7 @@ namespace {
 	HandTiles realTiles(const Chunk& chunk, int32_t apronTiles, uint64_t worldSeed) {
 		const ChunkCoordinate					 coord		  = chunk.coordinate();
 		const ChunkSampleResult&				 sample		  = chunk.biomeData();
-		const std::shared_ptr<ChunkNeighborhood> neighborhood = std::make_shared<ChunkNeighborhood>(coord, sample, worldSeed);
+		const std::shared_ptr<ChunkNeighborhood> neighborhood = std::make_shared<ChunkNeighborhood>(coord, sample, worldSeed, WorldGrid::active());
 		HandTiles tiles(coord, [neighborhood](int64_t tx, int64_t ty) { return neighborhood->tileBiomeAt(tx, ty).primary; }, apronTiles);
 		for (int32_t ey = 0; ey < tiles.size; ++ey) {
 			for (int32_t ex = 0; ex < tiles.size; ++ex) {
@@ -562,13 +566,14 @@ namespace {
 				const auto	  nx = static_cast<uint16_t>(lx - dx * kChunkSize);
 				const auto	  ny = static_cast<uint16_t>(ly - dy * kChunkSize);
 				tiles.at(ex, ey) = Chunk::computeTileFrom({
-					.coord			 = {Sheet::Main, coord.column() + dx, coord.row() + dy},
+					.coord			 = neighborhood->neighbor(dx, dy),
 					.localX			 = nx,
 					.localY			 = ny,
 					.biome			 = neighborhood->biomes(dx, dy).at(nx, ny),
 					.patchNoise		 = &neighborhood->patchNoise(dx, dy),
 					.elevationMeters = neighborhood->tileElevation(dx, dy, nx, ny),
 					.hydrology		 = &sample,
+					.grid			 = &WorldGrid::active(),
 					.worldSeed		 = worldSeed,
 				});
 			}
@@ -609,18 +614,154 @@ TEST(TerrainPolygonSeamsTest, RealRiverBordersReadTheSameGeometry) {
 	for (const auto& key : {std::pair{0, 0}, std::pair{0, -1}}) {
 		const Chunk&			 chunk	= *chunks.at(key);
 		const ChunkSampleResult& sample = chunk.biomeData();
-		const ChunkTerrainPolygons same = buildHand(realTiles(chunk, kApronTiles, real.worldSeed), real.worldSeed,
-													sample.riverSegments, sample.pondBlobs);
+		// The sample's segments and ponds moved into the chunk's own frame, as Chunk::generate gives them to the builder.
+		const auto fromSample = [&](const HandTiles& tiles) {
+			const WorldGrid& grid = WorldGrid::active();
+			return inLandingFrame(
+				TerrainPolygonBuilder::build(
+					tiles.coord, real.worldSeed, tiles.fn(), tiles.waterFn(), sample.riverSegmentsIn(grid, tiles.coord),
+					sample.pondBlobsIn(grid, tiles.coord), grid, tiles.apronTiles
+				),
+				tiles.coord
+			);
+		};
+		const ChunkTerrainPolygons same = fromSample(realTiles(chunk, kApronTiles, real.worldSeed));
 		const ChunkTerrainPolygons stored = landingPolygons(chunk);
 		EXPECT_TRUE(sameRings(same.rings, stored.rings)) << name(chunk.coordinate());
 		EXPECT_TRUE(sameThalwegs(same.thalwegs, stored.thalwegs)) << name(chunk.coordinate());
-		const ChunkTerrainPolygons reference = buildHand(realTiles(chunk, kReferenceApron, real.worldSeed),
-														 real.worldSeed, sample.riverSegments, sample.pondBlobs);
+		const ChunkTerrainPolygons reference = fromSample(realTiles(chunk, kReferenceApron, real.worldSeed));
 		const auto [e, p] =
 			expectMatchesReference(chunk.coordinate(), stored, reference, "real reference " + name(chunk.coordinate()));
 		EXPECT_GT(e, 100U);
 		EXPECT_GT(p, 100U);
 	}
+}
+
+namespace {
+
+	// The carved-river world with its river carved east across the seam meridian: from a tile a few degrees west of
+	// longitude 0, within 30 degrees of the equator, 40 degrees east. `row` is the row the trunk's chord between the two
+	// tiles either side of the meridian crosses it in.
+	struct SeamRiverWorld {
+		std::shared_ptr<worldgen::GeneratedWorld> world;
+		int32_t									  row = 0;
+	};
+
+	SeamRiverWorld seamRiverWorld() {
+		SeamRiverWorld out;
+		out.world = river_test::makeSemiDesertWorld();
+		const worldgen::SphereGrid&	  sphere = *out.world->grid;
+		const worldgen::SheetMapping mapping = WorldGrid::active().sheetMapping(out.world->derived.planetRadiusMeters);
+		const double				  width = mapping.widthMeters();
+		worldgen::TileId			  source = worldgen::kInvalidTile;
+		for (worldgen::TileId tile = 0; tile < sphere.tileCount() && source == worldgen::kInvalidTile; ++tile) {
+			worldgen::LatLon place;
+			sphere.latLonOf(tile, place.latDeg, place.lonDeg);
+			if (std::abs(place.latDeg) < 30.0 && place.lonDeg > -8.0 && place.lonDeg < -3.0) {
+				source = tile;
+			}
+		}
+		EXPECT_NE(source, worldgen::kInvalidTile);
+		worldgen::LatLon sourcePlace;
+		sphere.latLonOf(source, sourcePlace.latDeg, sourcePlace.lonDeg);
+		river_test::carveRiver(*out.world, source, sphere.fromLatLon(sourcePlace.latDeg, sourcePlace.lonDeg + 40.0));
+
+		// Down the carved chain to the two tiles either side of the meridian.
+		worldgen::TileId upstream = source;
+		for (int guard = 0; guard < 100; ++guard) {
+			std::array<worldgen::TileId, 6> neighbors{};
+			sphere.neighbors(upstream, neighbors);
+			const worldgen::TileId downstream = neighbors[out.world->data.downhill[upstream]];
+			worldgen::LatLon	   west;
+			worldgen::LatLon	   east;
+			sphere.latLonOf(upstream, west.latDeg, west.lonDeg);
+			sphere.latLonOf(downstream, east.latDeg, east.lonDeg);
+			if (west.lonDeg < 0.0 && east.lonDeg >= 0.0) {
+				const worldgen::WorldPos2d from = mapping.toSheet(west);
+				const worldgen::WorldPos2d to = mapping.toSheet(east);
+				const double			   toSeam = width - from.x;
+				const double			   y = from.y + (to.y - from.y) * toSeam / (toSeam + to.x);
+				out.row = static_cast<int32_t>(std::floor(y / static_cast<double>(kChunkSize)));
+				return out;
+			}
+			upstream = downstream;
+		}
+		ADD_FAILURE() << "the carved river never crossed the seam meridian";
+		return out;
+	}
+
+} // namespace
+
+// The river from GeneratedWorldSampler, carved across the seam meridian, reads as a river does across any border: the
+// chunks west of the seam (the last column) and east of it (column 0) build the same ring edges and thalweg points
+// near their shared border, and the same nav water, with no gap or sliver along it. Each chunk gathers the river in its
+// own frame; column 0's polygons are read a period east, beside the last column's, as a reader across the seam lifts
+// them. RealRiverBordersReadTheSameGeometry is the same river world away from the seam.
+TEST(TerrainPolygonSeamsTest, ARiverAcrossTheSeamMeridianReadsTheSameFromEitherSide) {
+	const SeamRiverWorld		river = seamRiverWorld();
+	const WorldGrid&			grid = WorldGrid::active();
+	const int32_t				last = grid.columnsAround() - 1;
+	const GeneratedWorldSampler sampler(river.world, grid);
+	const auto					generated = [&](ChunkCoordinate coord) {
+		auto chunk = std::make_unique<Chunk>(coord, sampler.sampleChunk(coord), sampler.getWorldSeed(), grid);
+		chunk->generate();
+		return chunk;
+	};
+
+	size_t edges = 0;
+	size_t points = 0;
+	size_t crossings = 0;
+	std::map<int32_t, std::pair<SeamSide, SeamSide>> sides;
+	for (int32_t row = river.row - 1; row <= river.row + 1; ++row) {
+		const ChunkCoordinate west{Sheet::Main, last, row};
+		const ChunkCoordinate east{Sheet::Main, 0, row};
+		const ChunkCoordinate eastLifted{Sheet::Main, last + 1, row};
+		const auto			  westChunk = generated(west);
+		const auto			  eastChunk = generated(east);
+		EXPECT_FALSE(westChunk->biomeData().riverSegments.empty()) << "row " << row << ": the last column gathered no river";
+		EXPECT_FALSE(eastChunk->biomeData().riverSegments.empty()) << "row " << row << ": column 0 gathered no river";
+		const ChunkTerrainPolygons westPolygons = landingPolygons(*westChunk);
+		const ChunkTerrainPolygons eastPolygons = inLandingFrame(eastChunk->terrainPolygons(), eastLifted);
+		const auto [e, p] = expectPairSeamless(west, westPolygons, eastLifted, eastPolygons, "seam row " + std::to_string(row));
+		edges += e;
+		points += p;
+		sides.emplace(row, std::pair{seamSide(west, westPolygons), seamSide(eastLifted, eastPolygons)});
+	}
+	for (int32_t row = river.row - 1; row <= river.row; ++row) {
+		const ChunkCoordinate west{Sheet::Main, last, row};
+		const ChunkCoordinate eastLifted{Sheet::Main, last + 1, row};
+		const ChunkCoordinate westAbove{Sheet::Main, last, row + 1};
+		const ChunkCoordinate eastAboveLifted{Sheet::Main, last + 1, row + 1};
+		const auto [e, p] = expectPairSeamless(
+			west, *sides.at(row).first.polys, eastAboveLifted, *sides.at(row + 1).second.polys, "seam diagonal row " + std::to_string(row)
+		);
+		const auto [f, q] = expectPairSeamless(
+			eastLifted, *sides.at(row).second.polys, westAbove, *sides.at(row + 1).first.polys, "seam antidiagonal row " + std::to_string(row)
+		);
+		edges += e + f;
+		points += p + q;
+	}
+	std::cout << "[ river across the seam ] compared " << edges << " ring edges and " << points << " thalweg points\n";
+	EXPECT_GT(edges, 100U);
+	EXPECT_GT(points, 100U);
+
+	std::vector<SeamSide> all;
+	for (const auto& [row, pair] : sides) {
+		all.push_back(pair.first);
+		all.push_back(pair.second);
+	}
+	const geometry::nav::NavMesh mesh = buildSeamMesh(all);
+	for (const auto& [row, pair] : sides) {
+		SCOPED_TRACE("nav water, seam row " + std::to_string(row));
+		// The river's shore meets the seam at about 2 degrees in one row: 1 mm either side of the line it flips 25 mm
+		// from its vertex there.
+		expectSeamClassificationAgrees(mesh, pair.first, pair.second, true, 50);
+		if (!navVerticesOnLine(*pair.first.polys, true, pair.second.min.x).empty()) {
+			expectBorderVerticesMatch(pair.first, pair.second, true);
+			++crossings;
+		}
+	}
+	EXPECT_GE(crossings, 1U) << "no water crosses the seam";
 }
 
 // ============================================================================
@@ -730,7 +871,7 @@ namespace {
 
 	Surface finalFrom(const HandTiles& tiles, const TerrainPolygonQuery& terrain, int64_t tx, int64_t ty) {
 		const Surface raw = tiles.at(static_cast<int32_t>(tx - tiles.originX()), static_cast<int32_t>(ty - tiles.originY())).surface;
-		return TilePostProcessor::finalSurface({.raw = raw, .tileX = tx, .tileY = ty, .terrain = &terrain, .worldSeed = kWorldSeed, .grid = WorldGrid::landingLaid()});
+		return TilePostProcessor::finalSurface({.raw = raw, .tileX = tx, .tileY = ty, .terrain = &terrain, .worldSeed = kWorldSeed, .grid = test::earthSheet()});
 	}
 
 } // namespace
@@ -774,8 +915,8 @@ TEST(TerrainPolygonSeamsTest, RealRiverBorderTilesPostProcessTheSameFromEitherCh
 	std::map<std::pair<int32_t, int32_t>, ApronField> aprons;
 	for (const auto& [key, chunk] : real.chunks) {
 		const ChunkCoordinate coord = chunk->coordinate();
-		ChunkNeighborhood	  neighborhood(coord, chunk->biomeData(), real.worldSeed);
-		aprons.emplace(key, ApronField::build(neighborhood, chunk->biomeData().rasterHydrology(coord)));
+		ChunkNeighborhood	  neighborhood(coord, chunk->biomeData(), real.worldSeed, world::WorldGrid::active());
+		aprons.emplace(std::pair{coord.column(), coord.row()}, ApronField::build(neighborhood, chunk->biomeData().rasterHydrology(world::WorldGrid::active(), coord)));
 	}
 	SurfaceTally tally;
 	for (const auto& [key, chunk] : real.chunks) {
@@ -814,4 +955,58 @@ TEST(TerrainPolygonSeamsTest, RealRiverBorderTilesPostProcessTheSameFromEitherCh
 	}
 	std::cout << "[ real surface seams ] " << tally.tiles << " border tiles (" << tally.mud << " mud, " << tally.bars << " bar)\n";
 	EXPECT_GT(tally.mud, 20U) << "the river crosses the borders with mud on its banks";
+}
+
+// One pond read in two chunks' frames 512 m apart. For each world seed, near a place of its own,
+// the centre is put on the shift grid where the rim's first vertex (straight east, its noise worked
+// out as pondRim does) lands within 1e-13 m of a half-millimetre boundary; a vertex summed from an
+// unsnapped offset rounds a millimetre apart in the two frames there.
+TEST(TerrainPolygonPondRim, SameMillimetreInFramesAWholeNumberOfMetresApart) {
+	const WorldGrid					 sheet = test::earthSheet();
+	const terrain_detail::NoiseFrame east{sheet, {Sheet::Main, 1, 0}};
+	const terrain_detail::NoiseFrame west{sheet, {Sheet::Main, 0, 0}};
+	constexpr double				 kFrameShiftM  = 512.0;
+	constexpr int64_t				 kFrameShiftMm = 512000;
+	const double					 noiseAmpM	   = static_cast<double>(Builder::kPondRimNoiseAmpMm) / 1000.0;
+	const double					 c			   = foundation::det_math::cos(0.0);
+	const double					 s			   = foundation::det_math::sin(0.0);
+	int								 aimed		   = 0;
+	for (uint64_t worldSeed = 1; worldSeed <= 400000 && aimed < 8; ++worldSeed) {
+		// A half-millimetre boundary is (2m + 1) / 2000 m, which sits on the shift grid's 1/125ths
+		// only, so the radius varies too, or no centre gets near enough.
+		Pond		 pond{0.0, geometry::onShiftGrid(200.25), 1.0F + 0.001F * static_cast<float>(worldSeed % 997), 0.7F, 2.1F, 150};
+		const double radius = worldgen::PondNetwork2D::rimRadiusAt(pond, 0.0);
+		const uint32_t seed		= terrain_detail::purposeSeed(worldSeed, terrain_detail::kSaltPondRim);
+		double		   cx		= geometry::onShiftGrid(64.0 + 0.00737 * static_cast<double>(worldSeed % 20000));
+		double		   offset	= 0.0;
+		double		   boundary = 0.0;
+		bool		   settled	= false;
+		for (int round = 0; round < 3 && !settled; ++round) {
+			const Vec2i64 rimMm = terrain_detail::toMm(geometry::Vec2d{cx, pond.cy} + geometry::onShiftGrid(geometry::Vec2d{radius * c, radius * s}));
+			const double  perturbation =
+				noiseAmpM *
+				static_cast<double>(terrain_detail::worldNoise(east, rimMm, Builder::kBankNoiseWavelengthM, seed, Builder::kBankNoiseOctaves));
+			const double next = (radius + perturbation) * c;
+			settled			  = round > 0 && next == offset;
+			offset			  = next;
+			if (!settled) {
+				boundary = (std::floor((cx + offset) * 1000.0) + 0.5) / 1000.0;
+				cx		 = geometry::onShiftGrid(boundary - offset);
+			}
+		}
+		if (!settled || std::abs((cx + offset) - boundary) > 1.0e-13) {
+			continue;
+		}
+		++aimed;
+		pond.cx			   = cx;
+		const Ring eastRim = terrain_detail::pondRim(pond, worldSeed, east);
+		Pond	   moved   = pond;
+		moved.cx		   = cx + kFrameShiftM;
+		const Ring westRim = terrain_detail::pondRim(moved, worldSeed, west);
+		ASSERT_EQ(westRim.size(), eastRim.size());
+		for (size_t k = 0; k < eastRim.size(); ++k) {
+			EXPECT_EQ(westRim[k], (Vec2i64{eastRim[k].x + kFrameShiftMm, eastRim[k].y})) << "seed " << worldSeed << " vertex " << k;
+		}
+	}
+	EXPECT_GE(aimed, 4);
 }

@@ -1,7 +1,7 @@
 #pragma once
 
-// Samples the 3D generated planet at 2D gameplay positions (meters, origin at
-// the landing site). Pure worldgen-side: no engine types here; the engine
+// Samples the 3D generated planet at 2D gameplay positions (metres on the main
+// sheet). Pure worldgen-side: no engine types here; the engine
 // adapter (GeneratedWorldSampler) converts PositionSample to its own types.
 //
 // Unit contract: GeneratedWorld elevations are meters relative to mean radius
@@ -40,9 +40,6 @@ class PlanetSampler {
     // Requires Elevation, Biome, and Flags valid in world->validFields.
     PlanetSampler(std::shared_ptr<const GeneratedWorld> generatedWorld, SheetMapping sheetMapping);
 
-    // The landing-laid sheet, until the main sheet replaces it.
-    PlanetSampler(std::shared_ptr<const GeneratedWorld> generatedWorld,
-                  double landingLatDeg, double landingLonDeg);
 
     [[nodiscard]] PositionSample sampleAt(double xMeters, double yMeters) const;
 

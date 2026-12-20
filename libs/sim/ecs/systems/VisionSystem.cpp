@@ -22,6 +22,7 @@
 #include "world/chunk/Chunk.h"
 #include "world/chunk/ChunkManager.h"
 #include "world/coordinates/Frame.h"
+#include "world/coordinates/WorldGrid.h"
 
 #include <predicates/Predicates.h>
 #include <visibility/SightClip.h>
@@ -55,6 +56,21 @@ namespace ecs {
 		}
 
 		bool forestTakenFor(std::int64_t radiusMm) { return radiusMm > 0 && radiusMm <= kForestSightMostMm; }
+
+		// The body moved east by `shiftMm`, the whole periods that take it to the copy nearest an eye.
+		void shiftEast(vision::SightBody& body, std::int64_t shiftMm) {
+			if (shiftMm == 0) {
+				return;
+			}
+			for (geometry::OccluderSegment& edge : body.edges) {
+				edge = vision::shiftedEast(edge, shiftMm);
+			}
+			for (vision::Face& face : body.faces) {
+				face.from.x += shiftMm;
+				face.to.x += shiftMm;
+			}
+			body.centre.x += shiftMm;
+		}
 
 		// The slope-limited forest depth round `eyeMm` of a sight of `radiusMm` from `bodies`.
 		geometry::SightSideValues forestDepthOf(
@@ -131,14 +147,16 @@ namespace ecs {
 		const std::vector<const vision::PlacedOccluder*>& placed,
 		std::vector<geometry::OccluderSegment>&			  out
 	) const {
-		const bool backFacesHidden = m_geometry.queryFacingOccluders(eye, reachMm, out);
-		// A placed ring goes in on both faces: the eye is never inside one.
+		const bool		   backFacesHidden = m_geometry.queryFacingOccluders(eye, reachMm, out);
+		const std::int64_t period		   = vision::periodMillimeters();
+		// A placed ring goes in on both faces, in the eye's copy: the eye is never inside one.
 		for (const vision::PlacedOccluder* ring : placed) {
 			if (ring->kind != vision::BodyKind::Opaque) {
 				continue;
 			}
+			const std::int64_t shift = geometry::liftShift(ring->centre.x, eye.x, period);
 			for (std::size_t index = 0; index < ring->outline.size(); ++index) {
-				out.push_back({ring->outline[index], ring->outline[(index + 1) % ring->outline.size()]});
+				out.push_back(vision::shiftedEast({ring->outline[index], ring->outline[(index + 1) % ring->outline.size()]}, shift));
 			}
 		}
 		return backFacesHidden;
@@ -168,9 +186,10 @@ namespace ecs {
 		}
 		std::vector<geometry::ForestBody> bodies;
 		bodies.reserve(placed.size());
+		const std::int64_t period = vision::periodMillimeters();
 		for (const vision::PlacedOccluder* ring : placed) {
 			bodies.push_back({
-				.centre		 = ring->centre,
+				.centre		 = geometry::lift(ring->centre, centre, period),
 				.widthFactor = geometry::forestWidthFactor(ring->perimeterMm, forest),
 				.arrival	 = geometry::forestArrivalFraction(clockMs, ring->arrivedMs, forest),
 			});
@@ -257,6 +276,8 @@ namespace ecs {
 		// stays empty.
 		m_geometry.rebuildIfStale();
 		const vision::PlacedOccluderIndex* placed = nav != nullptr ? &nav->placedOccluders() : nullptr;
+		// What each build holds is in its eye's copy: every body is moved there whole.
+		const std::int64_t period = vision::periodMillimeters();
 
 		// Register terrain definitions on first update
 		ensureTerrainDefinitionsRegistered();
@@ -336,10 +357,10 @@ namespace ecs {
 				placed->within(entry.builtMm, queryMm, placedScratch);
 				serialScratch.clear();
 				for (const vision::PlacedOccluder* ring : placedScratch) {
-					if (!entry.hasPolygon && ring->kind == vision::BodyKind::Opaque && ring->within(observerMm, reachMm)) {
+					if (!entry.hasPolygon && ring->kind == vision::BodyKind::Opaque && ring->within(observerMm, reachMm, period)) {
 						due = true;
 					}
-					if (!ring->within(entry.builtMm, entry.reachMm)) {
+					if (!ring->within(entry.builtMm, entry.reachMm, period)) {
 						continue;
 					}
 					serialScratch.push_back(ring->serial);
@@ -372,7 +393,7 @@ namespace ecs {
 				bool ringsInSight = false;
 				for (const std::size_t index : wallScratch) {
 					const GeometryIndex::WallBody& wall = m_geometry.bodies()[index];
-					entry.bodies.push_back({
+					vision::SightBody&			   body = entry.bodies.emplace_back(vision::SightBody{
 						.source		  = vision::SightBody::Source::Wall,
 						.kind		  = wall.kind,
 						.id			  = index,
@@ -382,6 +403,7 @@ namespace ecs {
 						.diameterMm	  = wall.diameterMm,
 						.centre		  = wall.centre,
 					});
+					shiftEast(body, geometry::liftShift(wall.centre.x, observerMm.x, period));
 				}
 				for (const vision::PlacedOccluder* ring : placedScratch) {
 					vision::SightBody& body = entry.bodies.emplace_back(vision::SightBody{
@@ -401,12 +423,13 @@ namespace ecs {
 					if (body.kind == vision::BodyKind::Opaque) {
 						body.faces = vision::facesOf(body.edges, body.previousEdge);
 					}
+					shiftEast(body, geometry::liftShift(ring->centre.x, observerMm.x, period));
 					entry.placedSerials.push_back(ring->serial);
 					polygonPath = polygonPath || ring->kind == vision::BodyKind::Opaque;
-					const geometry::Vec2i64 offset = ring->centre - observerMm;
+					const geometry::Vec2i64 offset = body.centre - observerMm;
 					ringsInSight = ringsInSight || geometry::dot(offset, offset) < geometry::Int128::product(radiusMm, radiusMm);
 					forestScratch.push_back({
-						.centre		 = ring->centre,
+						.centre		 = body.centre,
 						.widthFactor = geometry::forestWidthFactor(ring->perimeterMm, forest),
 						.arrival	 = body.arrival,
 					});
@@ -573,14 +596,16 @@ namespace ecs {
 		// From outside the solid a back face is hidden but for its ends (GeometryIndex.h),
 		// which can touch the polygon where another wall's face meets it.
 		// A wall's edges are listed together, so one already seen is the last one added.
+		// Each structure is read in the polygon's copy, the centre's.
+		const std::int64_t period = vision::periodMillimeters();
 		for (const GeometryIndex::OccluderRecord& occluder : m_geometry.occluders()) {
 			if ((!segments.empty() && segments.back() == occluder.source) ||
-				!occluder.within(centerMm, radiusMm)) {
+				!occluder.within(centerMm, radiusMm, period)) {
 				continue;
 			}
-			const bool seen = backFacesHidden && GeometryIndex::facesAway(occluder.seg, centerMm)
-								  ? pointSeen(occluder.seg.a) || pointSeen(occluder.seg.b)
-								  : structureSeen(occluder.seg.a, occluder.seg.b);
+			const geometry::OccluderSegment edge = vision::shiftedEast(occluder.seg, geometry::liftShift(occluder.centre.x, centerMm.x, period));
+			const bool						seen = backFacesHidden && GeometryIndex::facesAway(edge, centerMm) ? pointSeen(edge.a) || pointSeen(edge.b)
+																								  : structureSeen(edge.a, edge.b);
 			if (seen) {
 				memory.rememberSegment(occluder.source);
 				segments.push_back(occluder.source);
@@ -588,10 +613,13 @@ namespace ecs {
 		}
 
 		for (const auto& op : m_geometry.builtOpenings()) {
-			if (!op.within(centerMm, radiusMm)) {
+			if (!op.within(centerMm, radiusMm, period)) {
 				continue;
 			}
-			if (structureSeen(op.leftFace.start, op.leftFace.end) || structureSeen(op.rightFace.start, op.rightFace.end)) {
+			const std::int64_t				shift = geometry::liftShift(op.centre.x, centerMm.x, period);
+			const geometry::OccluderSegment left  = vision::shiftedEast({op.leftFace.start, op.leftFace.end}, shift);
+			const geometry::OccluderSegment right = vision::shiftedEast({op.rightFace.start, op.rightFace.end}, shift);
+			if (structureSeen(left.a, left.b) || structureSeen(right.a, right.b)) {
 				memory.rememberOpening(op.openingId);
 				openings.push_back(op.openingId);
 			}
@@ -704,7 +732,7 @@ namespace ecs {
 					continue; // unknown id -> can't verify -> keep
 				}
 
-				const world::ChunkCoordinate coord = vision::chunkOf(known.position);
+				const world::ChunkCoordinate coord = known.position.chunk();
 				if (m_processedChunks->find(coord) == m_processedChunks->end()) {
 					continue; // chunk not placement-processed -> can't verify -> keep
 				}
@@ -716,29 +744,38 @@ namespace ecs {
 				constexpr float kPresenceEpsilon = 0.2F; // tiles; covers the 0.1m memory quantization
 				// hasNearby is the allocation-free presence check (queryRadius would
 				// build a vector just to test emptiness).
-				if (!chunkIndex->hasNearby(known.position, kPresenceEpsilon, defName)) {
+				if (!chunkIndex->hasNearby(assets::metersInChunk(m_placementExecutor->placedGrid(), coord, known.position), kPresenceEpsilon, defName)) {
 					stale.push_back({key, known.position, known.defNameId, false});
 				}
 			}
 			std::ranges::sort(stale, {}, &StaleCandidate::key);
 		}
 
+		// The chunks within sight, worked out once a look for pass 1 and pass 3.
+		const bool readsPlaced = m_placementExecutor != nullptr && m_processedChunks != nullptr;
+		const bool readsShore  = m_chunkManager != nullptr && m_shoreDefNameId != 0;
+		std::vector<world::ChunkCoordinate>& chunksInSight = chunksInSightScratch;
+		chunksInSight.clear();
+		if (readsPlaced || readsShore) {
+			world::WorldGrid::active().chunksNear(center, radiusMeters, chunksInSight);
+		}
+
 		// Pass 1: placed entities from world generation (needs placement data wired).
-		if (m_placementExecutor != nullptr && m_processedChunks != nullptr) {
-			vision::forEachChunkNear(center, radiusMeters, [&](world::ChunkCoordinate coord) {
+		if (readsPlaced) {
+			for (const world::ChunkCoordinate coord : chunksInSight) {
 				// Only query processed chunks for placed entities
 				if (m_processedChunks->find(coord) == m_processedChunks->end()) {
-					return;
+					continue;
 				}
 
 				const auto* chunkIndex = m_placementExecutor->getChunkIndex(coord);
 				if (chunkIndex == nullptr) {
-					return;
+					continue;
 				}
 
 				// Remember each discovered entity
-				for (const auto* placedEntity : chunkIndex->queryRadius(center, radiusMeters)) {
-					const world::WorldPoint placedAt = placedEntity->point;
+				for (const auto* placedEntity : chunkIndex->queryRadius(assets::metersInChunk(m_placementExecutor->placedGrid(), coord, center), radiusMeters)) {
+					const world::WorldPoint placedAt = placedEntity->point(m_placementExecutor->placedGrid(), coord);
 					// Occlusion gate: skip entities a wall hides.
 					if (!visible(placedAt)) {
 						continue;
@@ -758,7 +795,7 @@ namespace ecs {
 						learn(observer, *knowledge, defNameId);
 					}
 				}
-			});
+			}
 		}
 
 		// Pass 2: ECS entities with Appearance (e.g., bio piles created by ActionSystem).
@@ -823,11 +860,11 @@ namespace ecs {
 
 		// Pass 3: shore points, sampled along each chunk's water rings when the
 		// chunk was generated (terrain polygons D11), in the chunk's own frame.
-		if (m_chunkManager != nullptr && m_shoreDefNameId != 0) {
-			vision::forEachChunkNear(center, radiusMeters, [&](world::ChunkCoordinate coord) {
+		if (readsShore) {
+			for (const world::ChunkCoordinate coord : chunksInSight) {
 				const auto* chunk = m_chunkManager->getChunk(coord);
 				if (chunk == nullptr || !chunk->isReady()) {
-					return;
+					continue;
 				}
 
 				const world::Frame chunkFrame(coord);
@@ -847,7 +884,7 @@ namespace ecs {
 						learn(observer, *knowledge, m_shoreDefNameId);
 					}
 				}
-			});
+			}
 		}
 	}
 

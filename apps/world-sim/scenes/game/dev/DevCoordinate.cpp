@@ -6,6 +6,7 @@
 #include <ecs/components/Location.h>
 #include <world/coordinates/WorldGrid.h>
 
+#include <cassert>
 #include <cctype>
 #include <cerrno>
 #include <cmath>
@@ -278,8 +279,23 @@ namespace world_sim {
 		return answer;
 	}
 
+	namespace {
+		const DevLanding* activeLanding = nullptr;
+	} // namespace
+
+	DevLanding::DevLanding(world::WorldPoint landing)
+		: landing(landing),
+		  previous(activeLanding) {
+		activeLanding = this;
+	}
+
+	DevLanding::~DevLanding() {
+		assert(activeLanding == this && "dev landings end in the reverse order they began");
+		activeLanding = previous;
+	}
+
 	world::WorldPoint devLandingPoint() {
-		return world::WorldPoint{};
+		return activeLanding != nullptr ? activeLanding->landing : world::WorldPoint{};
 	}
 
 	world::WorldPoint devPointFromLanding(glm::dvec2 eastNorthMeters) {
@@ -291,7 +307,7 @@ namespace world_sim {
 	}
 
 	std::string devPointJson(world::WorldPoint point) {
-		const world::ChunkCoordinate chunk = world::heldChunkOf(point);
+		const world::ChunkCoordinate chunk = point.chunk();
 		const glm::dvec2			 inChunk = point.metersInChunk();
 		const glm::dvec2			 fromLanding = devMetersFromLanding(point);
 		return std::string("{\"sheet\":\"") + sheetName(point.sheet()) + "\",\"chunk\":[" + std::to_string(chunk.column()) + "," +

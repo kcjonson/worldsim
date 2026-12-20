@@ -180,7 +180,7 @@ add_dependencies(world-sim world-sim-shaders)
 if(BUILD_TESTING)
     find_package(GTest CONFIG REQUIRED)
     add_executable(world-sim-tests
-        LandingLaidGrid.test.cpp
+        PlanetGrid.test.cpp
         UserSettings.test.cpp
         scenes/game/dev/CameraCommand.test.cpp
         scenes/game/dev/CameraStateJson.test.cpp

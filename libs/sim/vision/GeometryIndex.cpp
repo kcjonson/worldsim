@@ -121,31 +121,56 @@ namespace ecs {
 		// one graph can still overlap where they share no vertex, since the outline cancels edges only
 		// between rings meeting at one. `loop` numbers each occluder's group (one per offset graph, one
 		// per wall of a rejected graph). Soft bodies never reach a visibility polygon, so they cross
-		// nothing. Occluders are swept in order of their boxes' low x, and only those whose boxes
-		// overlap are tested.
+		// nothing. Occluders are swept in order of their boxes' low x reduced by the period, and only
+		// those whose boxes overlap are tested, each read moved to the sweep's copy. On a sheet that
+		// wraps, those whose low x lies within the widest box of the seam go round again a period on,
+		// so an occluder ending past the seam meets those just after it.
 		void markCrossings(std::vector<GeometryIndex::OccluderRecord>& occluders, const std::vector<std::size_t>& loop,
-						   const std::vector<GeometryIndex::WallBody>& bodies) {
-			std::vector<std::size_t> byLowX;
+						   const std::vector<GeometryIndex::WallBody>& bodies, std::int64_t periodMm) {
+			// An occluder in the sweep: its index, how far east of its own copy it is swept, and whether it is the
+			// second round.
+			struct Swept {
+				std::size_t	 index = 0;
+				std::int64_t shiftMm = 0;
+				bool		 again = false;
+			};
+			std::vector<Swept> sweep;
+			std::int64_t	   widestMm = 0;
 			for (std::size_t index = 0; index < occluders.size(); ++index) {
-				if (bodies[occluders[index].body].kind == vision::BodyKind::Opaque) {
-					byLowX.push_back(index);
+				const GeometryIndex::OccluderRecord& occluder = occluders[index];
+				if (bodies[occluder.body].kind == vision::BodyKind::Opaque) {
+					sweep.push_back({.index = index, .shiftMm = geometry::reduceX(occluder.low.x, periodMm) - occluder.low.x});
+					widestMm = std::max(widestMm, occluder.high.x - occluder.low.x);
 				}
 			}
-			std::ranges::sort(byLowX, {}, [&](std::size_t index) { return occluders[index].low.x; });
-			std::vector<std::size_t> open;
-			for (const std::size_t current : byLowX) {
-				GeometryIndex::OccluderRecord& first = occluders[current];
-				std::erase_if(open, [&](std::size_t other) { return occluders[other].high.x < first.low.x; });
-				for (const std::size_t other : open) {
-					GeometryIndex::OccluderRecord& second = occluders[other];
-					if (second.high.y < first.low.y || first.high.y < second.low.y ||
-						(first.crossesAnotherOccluder && second.crossesAnotherOccluder)) {
+			const std::size_t once = sweep.size();
+			for (std::size_t entry = 0; periodMm != 0 && entry < once; ++entry) {
+				const Swept first = sweep[entry];
+				if (occluders[first.index].low.x + first.shiftMm <= widestMm) {
+					sweep.push_back({.index = first.index, .shiftMm = first.shiftMm + periodMm, .again = true});
+				}
+			}
+			const auto lowOf  = [&](const Swept& entry) { return occluders[entry.index].low.x + entry.shiftMm; };
+			const auto highOf = [&](const Swept& entry) { return occluders[entry.index].high.x + entry.shiftMm; };
+			std::ranges::sort(sweep, [&](const Swept& first, const Swept& second) {
+				return lowOf(first) != lowOf(second) ? lowOf(first) < lowOf(second) : first.index < second.index;
+			});
+			std::vector<Swept> open;
+			for (const Swept& current : sweep) {
+				GeometryIndex::OccluderRecord& first = occluders[current.index];
+				std::erase_if(open, [&](const Swept& other) { return highOf(other) < lowOf(current); });
+				const geometry::OccluderSegment firstSegment = vision::shiftedEast(first.seg, current.shiftMm);
+				for (const Swept& other : open) {
+					GeometryIndex::OccluderRecord& second = occluders[other.index];
+					if ((current.again && other.again) || other.index == current.index || second.high.y < first.low.y ||
+						first.high.y < second.low.y || (first.crossesAnotherOccluder && second.crossesAnotherOccluder)) {
 						continue;
 					}
+					const geometry::OccluderSegment secondSegment = vision::shiftedEast(second.seg, other.shiftMm);
 					const geometry::SegmentRelation relation =
-						geometry::intersectSegments(first.seg.a, first.seg.b, second.seg.a, second.seg.b).relation;
-					const bool joined = loop[other] == loop[current] && relation == geometry::SegmentRelation::EndpointTouch &&
-										shareAnEnd(first.seg, second.seg);
+						geometry::intersectSegments(firstSegment.a, firstSegment.b, secondSegment.a, secondSegment.b).relation;
+					const bool joined = loop[other.index] == loop[current.index] && relation == geometry::SegmentRelation::EndpointTouch &&
+										shareAnEnd(firstSegment, secondSegment);
 					if (relation != geometry::SegmentRelation::Disjoint && !joined) {
 						first.crossesAnotherOccluder  = true;
 						second.crossesAnotherOccluder = true;
@@ -167,10 +192,8 @@ namespace ecs {
 		// are what make it a vertex. Each needs the back faces of the occluders in range.
 		class EyeTally {
 		  public:
-			explicit EyeTally(geometry::Vec2i64 point)
-				: eye(point) {}
-
-			void add(const GeometryIndex::OccluderRecord& occluder, bool inRange) {
+			// `eye` is the eye's copy nearest the occluder's body.
+			void add(const GeometryIndex::OccluderRecord& occluder, bool inRange, const geometry::Vec2i64& eye) {
 				// Out of range, an edge wholly above or below the eye neither holds it nor winds round it.
 				if (!inRange && (occluder.high.y < eye.y || occluder.low.y > eye.y)) {
 					return;
@@ -209,7 +232,6 @@ namespace ecs {
 			[[nodiscard]] bool backFacesHidden() const { return !grazed && !insideSolid(); }
 
 		  private:
-			geometry::Vec2i64 eye;
 			int				  winding = 0;
 			bool			  onOccluder = false;
 			bool			  grazed	   = false;
@@ -312,11 +334,13 @@ namespace ecs {
 			wallIds.push_back(segment.id);
 		}
 
-		// The loop group of each occluder, for markCrossings.
-		std::vector<std::size_t> loop;
-		std::size_t				 loops = 0;
+		// The loop group of each occluder, for markCrossings, and the body each wall is in.
+		std::vector<std::size_t>									  loop;
+		std::size_t												  loops = 0;
+		std::unordered_map<construction::SegmentId, std::size_t> bodyOfWall;
 		for (const std::vector<std::size_t>& graph : geometry::connectedWallGraphs(walls)) {
 			const std::size_t		 body = wallBodies.size();
+			const std::size_t		 firstOccluder = m_occluders.size();
 			std::vector<std::size_t> edgeLoops;
 			WallBody&		  outline = wallBodies.emplace_back();
 			const auto		  add	  = [&](construction::SegmentId source, geometry::Vec2i64 from, geometry::Vec2i64 to) {
@@ -358,8 +382,18 @@ namespace ecs {
 				continue;
 			}
 			measure(outline, edgeLoops, opaqueLeastDiameterMm);
+			for (std::size_t index = firstOccluder; index < m_occluders.size(); ++index) {
+				m_occluders[index].centre = outline.centre;
+			}
+			for (const std::size_t index : graph) {
+				bodyOfWall.emplace(wallIds[index], body);
+			}
 		}
-		markCrossings(m_occluders, loop, wallBodies);
+		for (OpeningRecord& opening : m_openings) {
+			const auto found = bodyOfWall.find(opening.segment);
+			opening.centre	 = found != bodyOfWall.end() ? wallBodies[found->second].centre : opening.low;
+		}
+		markCrossings(m_occluders, loop, wallBodies, vision::periodMillimeters());
 		// Each wall's edges together, so the structure pass is done with a wall at its first seen edge.
 		std::ranges::stable_sort(m_occluders, {}, &OccluderRecord::source);
 	}
@@ -370,11 +404,12 @@ namespace ecs {
 		if (radiusMm <= 0) {
 			return; // non-positive radius sees nothing
 		}
+		const std::int64_t period = vision::periodMillimeters();
 		for (const OccluderRecord& rec : m_occluders) {
 			// Exact integer range test: keep an occluder if any part of it lies within
 			// the sight radius of the observer.
-			if (rec.within(center, radiusMm)) {
-				out.push_back(rec.seg);
+			if (rec.within(center, radiusMm, period)) {
+				out.push_back(vision::shiftedEast(rec.seg, geometry::liftShift(rec.centre.x, center.x, period)));
 			}
 		}
 	}
@@ -385,25 +420,27 @@ namespace ecs {
 		if (radiusMm <= 0) {
 			return false;
 		}
-		const auto opaque  = [&](const OccluderRecord& rec) { return wallBodies[rec.body].kind == vision::BodyKind::Opaque; };
-		const auto inRange = [&](const OccluderRecord& rec) { return opaque(rec) && rec.within(eye, radiusMm); };
+		const std::int64_t period  = vision::periodMillimeters();
+		const auto		   opaque  = [&](const OccluderRecord& rec) { return wallBodies[rec.body].kind == vision::BodyKind::Opaque; };
+		const auto		   inRange = [&](const OccluderRecord& rec) { return opaque(rec) && rec.within(eye, radiusMm, period); };
 		// Outdoors no occluder is in range, and the range test is all the query costs.
 		const auto first = std::ranges::find_if(m_occluders, inRange);
 		if (first == m_occluders.end()) {
 			return false;
 		}
 		// The winding round the eye counts every opaque occluder, those before the first in range too.
-		EyeTally tally(eye);
+		EyeTally tally;
 		for (auto occluder = m_occluders.begin(); occluder != m_occluders.end(); ++occluder) {
 			if (!opaque(*occluder)) {
 				continue;
 			}
-			const bool kept = occluder >= first && (occluder == first || inRange(*occluder));
+			const bool		   kept	 = occluder >= first && (occluder == first || inRange(*occluder));
+			const std::int64_t shift = geometry::liftShift(occluder->centre.x, eye.x, period);
 			if (kept) {
-				out.push_back(occluder->seg);
+				out.push_back(vision::shiftedEast(occluder->seg, shift));
 			}
 			if (!tally.settled()) {
-				tally.add(*occluder, kept);
+				tally.add(*occluder, kept, {eye.x - shift, eye.y});
 			}
 		}
 		const bool culled = tally.backFacesHidden();
@@ -418,18 +455,21 @@ namespace ecs {
 		if (radiusMm < 0) {
 			return;
 		}
+		const std::int64_t period = vision::periodMillimeters();
 		for (std::size_t index = 0; index < wallBodies.size(); ++index) {
-			if (wallBodies[index].within(point, radiusMm)) {
+			if (wallBodies[index].within(point, radiusMm, period)) {
 				out.push_back(index);
 			}
 		}
 	}
 
 	bool GeometryIndex::anyBodyWithin(geometry::Vec2i64 point, std::int64_t radiusMm) const {
-		return radiusMm >= 0 && std::ranges::any_of(wallBodies, [&](const WallBody& body) { return body.within(point, radiusMm); });
+		const std::int64_t period = vision::periodMillimeters();
+		return radiusMm >= 0 && std::ranges::any_of(wallBodies, [&](const WallBody& body) { return body.within(point, radiusMm, period); });
 	}
 
-	bool GeometryIndex::WallBody::within(geometry::Vec2i64 point, std::int64_t radiusMm) const {
+	bool GeometryIndex::WallBody::within(geometry::Vec2i64 point, std::int64_t radiusMm, std::int64_t periodMm) const {
+		point = geometry::lift(point, centre, periodMm);
 		if (point.x + radiusMm < low.x || point.x - radiusMm > high.x || point.y + radiusMm < low.y || point.y - radiusMm > high.y) {
 			return false;
 		}
@@ -447,12 +487,14 @@ namespace ecs {
 	}
 
 	bool GeometryIndex::backFacesHiddenFrom(geometry::Vec2i64 eye, std::int64_t radiusMm) const {
-		EyeTally tally(eye);
+		const std::int64_t period = vision::periodMillimeters();
+		EyeTally		   tally;
 		for (const OccluderRecord& rec : m_occluders) {
-			if (wallBodies[rec.body].kind != vision::BodyKind::Opaque) {
+			const WallBody& body = wallBodies[rec.body];
+			if (body.kind != vision::BodyKind::Opaque) {
 				continue;
 			}
-			tally.add(rec, rec.within(eye, radiusMm));
+			tally.add(rec, rec.within(eye, radiusMm, period), geometry::lift(eye, body.centre, period));
 			if (tally.settled()) {
 				return false;
 			}
@@ -465,12 +507,14 @@ namespace ecs {
 	}
 
 	bool GeometryIndex::insideSolid(geometry::Vec2i64 point) const {
-		EyeTally tally(point);
+		const std::int64_t period = vision::periodMillimeters();
+		EyeTally		   tally;
 		for (const OccluderRecord& rec : m_occluders) {
-			if (wallBodies[rec.body].kind != vision::BodyKind::Opaque) {
+			const WallBody& body = wallBodies[rec.body];
+			if (body.kind != vision::BodyKind::Opaque) {
 				continue;
 			}
-			tally.add(rec, false);
+			tally.add(rec, false, geometry::lift(point, body.centre, period));
 			if (tally.settled()) {
 				break; // on an occluder
 			}

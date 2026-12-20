@@ -53,7 +53,9 @@ namespace vision {
 		[[nodiscard]] static SightRanges rangesOfOffsets(const SideOffsets& offsets);
 
 		// One frame with him at `at` and his last build `build`, the leg tolerance `toleranceMm` and the
-		// rim's ease over `rimEaseMm` of walk. True when it entered a new polygon-path shape.
+		// rim's ease over `rimEaseMm` of walk. True when it entered a new polygon-path shape. His positions
+		// run on in one copy, each read as its copy nearest the last, so a walk across the seam is no jump,
+		// and each build is read in that copy, its eye nearest where he stands.
 		bool follow(SeenArea& seen, SeenArea::LegId id, const geometry::Vec2i64& at, const SightBuild& build, std::int64_t toleranceMm, std::int64_t rimEaseMm);
 		// His sight is too small to hold a leg: his leg and walk end.
 		void stop(SeenArea& seen, SeenArea::LegId id);

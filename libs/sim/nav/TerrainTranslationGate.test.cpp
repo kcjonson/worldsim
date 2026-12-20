@@ -1,5 +1,5 @@
 // The translation gate for terrain (docs/technical/world-coordinates.md section 10, section 13 steps 12 and 16): a pond
-// generated in a chunk near the landing, 3,000 km and 10,000 km out on the landing-laid sheet, and either side of the small
+// generated in a chunk near the landing, 3,000 km and 10,000 km out on the Earth-sized main sheet, and either side of the small
 // wrapping sheet's seam, read through the readers that take a chunk's stored rings: the terrain's pace, the chunk's
 // point queries (what the shore fact and the wading pace read), nav's water gathering, and placement's water veto.
 // Each must answer as the stored rings do at the point's exact millimetres in the chunk, which the gate works out
@@ -50,15 +50,13 @@ namespace nav {
 		void expectReadersAgree(world::ChunkCoordinate chunk, const std::string& label, Tally& tally) {
 			// The chunk's corner in its sheet's millimetres.
 			const Vec2i64 corner = world::test::origin(chunk).millimeters();
-			// The chunk manager holds the chunk, and the synthetic sampler lays its pond, in heldChunkOf's numbering, which
-			// west of the seam counts down from -1 where the grid's chunk wraps: the sheet's millimetres taken the short
-			// way round from its zero, nav's.
+			// The chunk manager holds the chunk the grid names, and the synthetic sampler lays its pond in that chunk's
+			// numbering: its column times the chunk's width, the sheet's millimetres as the point stores them.
 			const world::WorldPoint				centre = world::WorldPoint(chunk, glm::dvec2(kPondEastM, kPondNorthM));
-			const world::ChunkCoordinate		held = world::heldChunkOf(centre);
-			const Vec2i64						heldCentre = sheetMillimeters(centre);
+			const Vec2i64						pondCentre = centre.millimeters();
 			const worldgen::PondNetwork2D::Pond pond{
-				.cx = static_cast<double>(heldCentre.x) / 1000.0,
-				.cy = static_cast<double>(heldCentre.y) / 1000.0,
+				.cx = static_cast<double>(pondCentre.x) / 1000.0,
+				.cy = static_cast<double>(pondCentre.y) / 1000.0,
 				.radius = 15.0F,
 				.phaseA = 0.0F,
 				.phaseB = 0.0F,
@@ -68,7 +66,7 @@ namespace nav {
 			chunks.setLoadRadius(0);
 			chunks.update(centre);
 			chunks.finishPendingGeneration();
-			const world::Chunk* generated = chunks.getChunk(held);
+			const world::Chunk* generated = chunks.getChunk(chunk);
 			EXPECT_NE(generated, nullptr) << label;
 			if (generated == nullptr || !generated->isReady()) {
 				return;
@@ -100,7 +98,7 @@ namespace nav {
 
 			// Nav's water: each ring's vertices, back on the sheet, are the stored vertices where the chunk holds them.
 			std::vector<geometry::nav::NavInputPolygon> gathered;
-			appendChunkWater(held, generated->terrainPolygons(), gathered);
+			appendChunkWater(chunk, generated->terrainPolygons(), gathered);
 			const world::Frame frame(chunk);
 			std::size_t		   ring = 0;
 			for (const world::TerrainRing& terrain : generated->terrainPolygons().navRings) {
@@ -126,11 +124,11 @@ namespace nav {
 
 	TEST(TerrainTranslationGateTest, EveryReaderAnswersAsTheStoredRingsWhereverThePondLies) {
 		{
-			const world::WorldGrid::Scope grid{world::WorldGrid::landingLaid()};
-			// Near the landing, 3,000 km east and 1,000 km south, and just over 10,000 km east.
-			for (const world::ChunkCoordinate chunk : {world::ChunkCoordinate{world::Sheet::Main, 3, 2}, world::ChunkCoordinate{world::Sheet::Main, -1, 1},
+			const world::WorldGrid::Scope grid{world::test::earthSheet()};
+			// Near the sheet's zero, just west of its seam, 3,000 km east and 1,000 km south, and just over 10,000 km east.
+			for (const world::ChunkCoordinate chunk : {world::ChunkCoordinate{world::Sheet::Main, 3, 2}, world::ChunkCoordinate{world::Sheet::Main, 55'295, 1},
 													   world::ChunkCoordinate{world::Sheet::Main, 6003, -1998}, world::ChunkCoordinate{world::Sheet::Main, 19532, 0}}) {
-				const std::string label = "landing-laid (" + std::to_string(chunk.column()) + ", " + std::to_string(chunk.row()) + ")";
+				const std::string label = "Earth-sized main sheet (" + std::to_string(chunk.column()) + ", " + std::to_string(chunk.row()) + ")";
 				Tally			  tally;
 				expectReadersAgree(chunk, label, tally);
 				EXPECT_GT(tally.water, 5000U) << label << ": the pond is there";
@@ -139,17 +137,12 @@ namespace nav {
 		}
 		{
 			const world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
-			// Either side of the seam, and the column at half the width: the first the grid numbers past W/2 - 1, whose
-			// pond lies past the half-width line and so is held, and read by movers, at sheet millimetres taken the
-			// short way round, west of the sheet's zero.
+			// Either side of the seam, and the column at half the width, whose pond lies past the half-width line, where
+			// nav's sheet millimetres, taken the short way round from the sheet's zero, jump by the period.
 			for (const world::ChunkCoordinate chunk :
 				 {world::ChunkCoordinate{world::Sheet::Main, world::test::kSmallSheetColumns - 1, 3}, world::ChunkCoordinate{world::Sheet::Main, 0, -2},
 				  world::ChunkCoordinate{world::Sheet::Main, world::test::kSmallSheetColumns / 2, 1}}) {
 				const std::string label = "wrapping (" + std::to_string(chunk.column()) + ", " + std::to_string(chunk.row()) + ")";
-				if (chunk.column() == world::test::kSmallSheetColumns / 2) {
-					const world::ChunkCoordinate held = world::heldChunkOf(world::WorldPoint(chunk, glm::dvec2(kPondEastM, kPondNorthM)));
-					EXPECT_EQ(held.column(), -world::test::kSmallSheetColumns / 2) << label << ": held west of the sheet's zero";
-				}
 				Tally			  tally;
 				expectReadersAgree(chunk, label, tally);
 				EXPECT_GT(tally.water, 5000U) << label << ": the pond is there";

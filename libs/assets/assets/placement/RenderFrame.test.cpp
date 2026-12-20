@@ -29,8 +29,9 @@ namespace assets {
 			std::int32_t rows = 0;
 		};
 
-		// Near the landing, a few chunks over, and about 10,000 km out on each axis and both together.
-		constexpr std::array<Shift, 5> kShifts{{{0, 0}, {3, -2}, {19532, 0}, {0, -19532}, {-15000, 11000}}};
+		// Near the sheet's zero, a few chunks over, 10,000 km east, 5,600 km south (near the last row of an Earth-sized
+		// sheet), and both together.
+		constexpr std::array<Shift, 5> kShifts{{{0, 0}, {3, -2}, {19532, 0}, {0, -11000}, {-15000, 11000}}};
 
 	} // namespace
 

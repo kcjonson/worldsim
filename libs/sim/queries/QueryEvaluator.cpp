@@ -29,7 +29,6 @@
 #include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/chunk/ChunkManager.h>
-#include <world/coordinates/WorldGrid.h>
 
 #include <core/Vec2i64.h>
 
@@ -806,7 +805,7 @@ namespace queries {
 			if (world.chunks == nullptr) {
 				return false;
 			}
-			const world::Chunk* chunk = world.chunks->getChunk(world::heldChunkOf(at));
+			const world::Chunk* chunk = world.chunks->getChunk(at.chunk());
 			if (chunk == nullptr || !chunk->isReady()) {
 				return false;
 			}

@@ -25,7 +25,7 @@ class ChunkManagerTest : public ::testing::Test {
 	}
 
 	static constexpr uint64_t kTestSeed = 12345;
-	WorldGrid::Scope		  grid{WorldGrid::landingLaid()};
+	WorldGrid::Scope		  grid{test::earthSheet()};
 	const test::TestPoints	  at{test::origin()};
 	// Each loaded chunk generates its 262k tiles on a worker and the manager's
 	// destructor waits for them, so a test loads only as many chunks as it checks.
@@ -148,9 +148,9 @@ TEST_F(ChunkManagerTest, ChunksWithinUnloadRadiusRemain) {
 	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, 0, 0)), nullptr);
 }
 
-// On a sheet that wraps, the held numbering jumps from column 127 to -128 at the half-width line; the two are
-// neighbours, so crossing the line keeps the chunk behind, and a chunk farther round still goes.
-TEST_F(ChunkManagerTest, UnloadDistanceCountsTheShortWayRoundTheWrap) {
+// On a sheet that wraps, the chunks either side of the half-width line are columns 127 and 128 and neighbours: crossing
+// the line keeps the chunk behind, and a chunk farther round still goes.
+TEST_F(ChunkManagerTest, UnloadDistanceCountsAcrossTheHalfWidthLine) {
 	const WorldGrid::Scope smallSheet{test::smallWrappingSheet()};
 	const double		   halfWidth = test::kSmallSheetColumns * 256.0;
 	manager->setLoadRadius(0);
@@ -160,12 +160,52 @@ TEST_F(ChunkManagerTest, UnloadDistanceCountsTheShortWayRoundTheWrap) {
 	manager->finishPendingGeneration();
 
 	manager->update(at(halfWidth + 100.0, 10.0));
-	ASSERT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, -128, 0)), nullptr);
-	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, 127, 0)), nullptr) << "one chunk away across the wrap";
+	EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(Sheet::Main, 128, 0));
+	ASSERT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, 128, 0)), nullptr);
+	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, 127, 0)), nullptr) << "one chunk away across the line";
 	manager->finishPendingGeneration();
 
 	manager->update(at(halfWidth + 1200.0, 10.0));
-	EXPECT_EQ(manager->getChunk(ChunkCoordinate(Sheet::Main, 127, 0)), nullptr) << "three chunks away across the wrap";
+	EXPECT_EQ(manager->getChunk(ChunkCoordinate(Sheet::Main, 127, 0)), nullptr) << "three chunks away";
+}
+
+// Astride the seam meridian the camera's ring, an anchor's chunks, and the visible chunks all take the column the
+// grid wraps to: the last column west of the seam, never a column below zero.
+TEST_F(ChunkManagerTest, ChunksAstrideTheSeamTakeTheWrappedColumn) {
+	const WorldGrid::Scope smallSheet{test::smallWrappingSheet()};
+	const int32_t		   lastColumn = test::kSmallSheetColumns - 1;
+	manager->setLoadRadius(0);
+	manager->setUnloadRadius(0);
+	const std::vector<ChunkAnchor> mover{{at(10.0, 256.0), 46.0F}};
+	manager->update(at(-100.0, 256.0), mover);
+	manager->finishPendingGeneration();
+	EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(Sheet::Main, lastColumn, 0));
+	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, lastColumn, 0)), nullptr) << "the camera's chunk";
+	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, 0, 0)), nullptr) << "the mover's own chunk";
+	EXPECT_EQ(manager->loadedChunkCount(), 2U) << "the mover's reach west of the seam is the camera's chunk";
+
+	const std::vector<const Chunk*> visible = manager->getVisibleChunks(at(-10.0, 100.0), glm::dvec2(20.0, 10.0));
+	ASSERT_EQ(visible.size(), 2U);
+	EXPECT_EQ(visible[0]->coordinate(), ChunkCoordinate(Sheet::Main, lastColumn, 0));
+	EXPECT_EQ(visible[1]->coordinate(), ChunkCoordinate(Sheet::Main, 0, 0));
+}
+
+// A camera ring and an anchor's span that run past the sheet's last row load nothing there: the grid names no chunk
+// past the edge.
+TEST_F(ChunkManagerTest, NothingLoadsPastTheLastRow) {
+	const WorldGrid::Scope smallSheet{test::smallWrappingSheet()};
+	const int32_t		   lastRow = test::kSmallSheetRows - 1;
+	const double		   lastRowMiddle = lastRow * 512.0 + 256.0;
+	manager->setLoadRadius(1);
+	manager->setUnloadRadius(1);
+	const std::vector<ChunkAnchor> mover{{at(256.0, lastRowMiddle + 250.0), 46.0F}};
+	manager->update(at(256.0, lastRowMiddle), mover);
+	manager->finishPendingGeneration();
+	EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(Sheet::Main, 0, lastRow));
+	EXPECT_EQ(manager->loadedChunkCount(), 6U) << "three columns of the last two rows";
+	for (const Chunk* chunk : manager->getLoadedChunks()) {
+		EXPECT_LE(chunk->coordinate().row(), lastRow);
+	}
 }
 
 // ============================================================================
@@ -180,8 +220,9 @@ TEST_F(ChunkManagerTest, CenterChunkUpdatesWithCamera) {
 	manager->update(at(600.0F, 0.0F));
 	EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(Sheet::Main, 1, 0));
 
+	// West of the sheet's zero is across its seam, in its last columns.
 	manager->update(at(-600.0F, -600.0F));
-	EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(Sheet::Main, -2, -2));
+	EXPECT_EQ(manager->centerChunk(), WorldGrid::active().neighbor(ChunkCoordinate(Sheet::Main, 0, 0), -2, -2));
 }
 
 // ============================================================================
@@ -418,8 +459,8 @@ TEST_F(ChunkManagerTest, LoadAtNegativeCoordinates) {
 	manager->setLoadRadius(0);
 	manager->update(at(-256.0F, -256.0F));
 
-	// Chunk (-1, -1) should be loaded
-	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, -1, -1)), nullptr);
+	// The chunk south-west of the sheet's zero, across its seam
+	EXPECT_NE(manager->getChunk(WorldGrid::active().neighbor(ChunkCoordinate(Sheet::Main, 0, 0), -1, -1).value()), nullptr);
 }
 
 TEST_F(ChunkManagerTest, MultipleUpdatesIdempotent) {
@@ -465,7 +506,7 @@ TEST_F(ChunkManagerTest, CameraLoadsOnlyWhatItsFilterAllows) {
 	const std::vector<ChunkAnchor> mover{{at(-256.0F, 256.0F), 46.0F}};
 	manager->update(at(256.0F, 256.0F), mover);
 	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, 0, 0)), nullptr);
-	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, -1, 0)), nullptr) << "the mover's own";
+	EXPECT_NE(manager->getChunk(at(-256.0F, 256.0F).chunk()), nullptr) << "the mover's own";
 	EXPECT_EQ(manager->getChunk(ChunkCoordinate(Sheet::Main, 1, 0)), nullptr);
 	EXPECT_EQ(manager->loadedChunkCount(), 2U);
 
