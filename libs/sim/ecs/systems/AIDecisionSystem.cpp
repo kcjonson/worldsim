@@ -248,7 +248,7 @@ namespace ecs {
 		const float createdAt = goal != nullptr ? goal->createdAt : 0.0F;
 		const float age = work.ages ? static_cast<float>(tuning.calculateTaskAgeBonus(m_elapsedTime - createdAt)) : 0.0F;
 		const float bonus = static_cast<float>(tuning.getMarkBonus());
-		const float mark = goal == nullptr ? std::max(0.0F, bonus) : (goal->marked.has_value() && !goal->marked->region.has_value() ? bonus : 0.0F);
+		const float mark = goal == nullptr ? std::max(0.0F, bonus) : (earnsMarkBonus(*goal) ? bonus : 0.0F);
 		// No mark's option stocks a storage container, and the in-progress margin is the running mark's, offered before any
 		// is read.
 		return distance + skill + age + mark;

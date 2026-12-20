@@ -1424,7 +1424,7 @@ namespace ecs {
 			if (!roots && !resolved.goalType.has_value()) {
 				continue;
 			}
-			if (!roots && *resolved.goalType == GoalType::Marked && !offersEveryMark) {
+			if (!roots && *resolved.goalType == GoalType::Marked) {
 				offerMarkedWork(decision, workIndex, trace);
 				continue;
 			}
@@ -1490,6 +1490,7 @@ namespace ecs {
 		const assets::WorkEntry& work = library->work[workIndex];
 		const WorkChains&		 resolved = workChains[workIndex];
 		const GoalTaskRegistry&	 goals = GoalTaskRegistry::Get();
+		assert(work.mark.has_value() && "the loader gives every marked entry its kind");
 		const float skill = resolved.skill != nullptr ? static_cast<float>(SkillBonus::of(world->getComponent<Skills>(decision.entity), *resolved.skill).bonus)
 													  : 0.0F;
 		// A mark's tier is its work's rung, or committed_work under a build or craft root: the higher of the two bounds it.
@@ -1553,6 +1554,13 @@ namespace ecs {
 				offer(goal);
 			}
 		});
+		// He walks none of the kind's marks when he could take no thing of any def marked with it.
+		const bool takesAny = goals.anyMarkedPlaceDefinition(work.mark->handle, [&](uint32_t definition) {
+			return (!resolved.cutsSource || cuttable(definition)) && !decision.memory.worldEntitiesOfDef(definition).empty();
+		});
+		if (!takesAny) {
+			return;
+		}
 		goals.forEachMarkedPlaceNearestFirst(work.mark->handle, decision.position, [&](const GoalTask& goal, float meters) {
 			if (outranked(markScoreCeiling(workIndex, skill, meters, nullptr), 0)) {
 				return false;
@@ -1657,7 +1665,7 @@ namespace ecs {
 		offer.goal = {.goalId = goal.id, .rootGoalId = root.id, .item = item, .quantity = item != 0 ? netOfOwnCargo(rootLeft, cargo) : 1U};
 		offer.ages = work.ages;
 		// A mark a region holds ranks as the region's own work, the player's too: no mark bonus.
-		offer.marked = goal.type == GoalType::Marked && goal.marked.has_value() && !goal.marked->region.has_value();
+		offer.marked = earnsMarkBonus(goal);
 		offer.gatheringLeg = resolved.gatheringLeg;
 		const bool cuts = resolved.gatheringLeg == GatheringLeg::Cut;
 		const bool picksUp = resolved.gatheringLeg == GatheringLeg::Pile;

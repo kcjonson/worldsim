@@ -316,7 +316,7 @@ class AIDecisionSystem : public ISystem {
 	// Tests drive the private chain-interruption handler directly to assert the real
 	// belt -> backpack -> drop ordering, not a stand-in for it.
 	friend class test::AIDecisionSystemTest;
-	// A test turns offerMarkedWork off to check that the marks it reads give the pick offering every mark gives.
+	// A test offers every mark as a decision offers one, to check offerMarkedWork against it.
 	friend struct test::MarkPruning;
 
 public:
@@ -1158,8 +1158,6 @@ private:
 	std::vector<uint32_t> workItems;
 	/// Whether he holds the tool to cut each kind of thing marked, as offerMarkedWork learns it; reused across work entries.
 	std::vector<std::pair<uint32_t, bool>> cuttableDefinitions;
-	/// Set by a test alone: every mark's goal is offered, none read nearest first (offerMarkedWork).
-	bool offersEveryMark = false;
 	/// Into workItems, the items work is offered for toward `goal`: for a carry-in (`carriesIn`), each item he carries;
 	/// else each item it names once, and toward a storage container with a category rule, each item of the category he
 	/// remembers (a pickup).

@@ -535,7 +535,9 @@ namespace ecs {
 
 		if (goal.marked.has_value()) {
 			if (const auto* place = std::get_if<PlaceKey>(&goal.marked->key)) {
-				markedPlaces.try_emplace(goal.marked->kind.index, kMarkedPlaceCellSize).first->second.insert(goal.id, placeKeyCentre(*place));
+				MarkedPlaces& places = markedPlaces[goal.marked->kind.index];
+				places.points.insert(goal.id, placeKeyCentre(*place));
+				++places.definitions[place->defNameId];
 			} else {
 				markedCreatures.insert(goal.id);
 			}
@@ -580,7 +582,11 @@ namespace ecs {
 		if (goal.marked.has_value()) {
 			if (const auto* place = std::get_if<PlaceKey>(&goal.marked->key)) {
 				if (const auto places = markedPlaces.find(goal.marked->kind.index); places != markedPlaces.end()) {
-					places->second.erase(goal.id, placeKeyCentre(*place));
+					places->second.points.erase(goal.id, placeKeyCentre(*place));
+					if (const auto definition = places->second.definitions.find(place->defNameId);
+						definition != places->second.definitions.end() && --definition->second == 0) {
+						places->second.definitions.erase(definition);
+					}
 				}
 			} else {
 				markedCreatures.erase(goal.id);
