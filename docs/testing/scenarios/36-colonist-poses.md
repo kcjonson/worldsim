@@ -1,7 +1,7 @@
 # Scenario 36: Colonist poses
 
 **Status:** draft  
-**Last verified:** never (rewritten 2026-12-19 for the skeleton colonist)
+**Last verified:** 2026-12-20, steps 1 to 11, 13 to 29, 31 to 33, and 35 to 38 on RelWithDebInfo by dev verbs and injected input, the look read from screenshots; steps 12 and 30 not judged (screenshots come over a second apart), step 34 not confirmed (at zoom 6 the face read as two dots and a mouth)
 
 A colonist is one skeleton figure, drawn doing what he is doing at any turn: he stands, walks any heading,
 works at a bush and at a bench, and sleeps on the ground and in a bed. Spec:
@@ -19,6 +19,11 @@ is in `/api/state?what=colonists`, with his `x` and `y` (BX, BY). To look at him
 A spawn is `/api/dev/spawn?def=<def>&at=<x>,<y>&n=1&scatter=0&turn=<degrees>`: `turn` is degrees clockwise,
 with the item's front down the screen at 0. Pick spots on open ground clear of trees. A spawn that refuses
 its spot answers 400: move it a metre.
+
+The camera call centres on him once and does not follow, so repeat it before each screenshot of a walk. Tree
+canopies cover a colonist under them: look at the screen first and use ground with no canopy over it.
+`/api/dev/time?speed=0` holds everyone still for a screenshot, and `speed=1` lets them go. After a skip or a
+night slept through, `/api/dev/time?set=10:00` brings the daylight back.
 
 Steps 1 to 4 are the asset manager (`asset-manager --background`, port 8070).
 
@@ -48,7 +53,7 @@ Steps 1 to 4 are the asset manager (`asset-manager --background`, port 8070).
 ### Working
 
 14. Click Release, and spawn a bush 3 m from him (`def=Flora_BerryBush`).
-15. Set his Hunger to 40 (`/api/dev/need?colonist=<id>&need=Hunger&value=40`): he walks to a bush.
+15. Set his Hunger to 40 (`/api/dev/need?colonist=<id>&need=Hunger&value=40`): he eats what he carries first. Set it again until his `inventory` holds no food: his task reads "Gathering food (inventory empty)" and he walks to a bush.
 16. When `action` is `harvest`: he has turned to face the bush, leans in a little, and his right arm swings at it. Two screenshots a quarter second apart differ at the arm.
 17. Click his raised arm where it is clear of his body: he is selected, and the yellow line goes round the arm.
 18. Spawn a Workbench 4 m from him at `turn=0`, drop 4 Wood and 12 Plant Fiber beside it (`/api/dev/give?material=Wood&n=4&where=loose&at=<x>,<y>`, then `material=PlantFiber&n=12`), and queue a bed (`/api/dev/craft?recipe=StrawBed&n=1&at=<bench x>,<bench y>`).
@@ -65,15 +70,15 @@ Steps 1 to 4 are the asset manager (`asset-manager --background`, port 8070).
 
 ### Marker
 
-26. With him awake, `/api/dev/episode?colonist=<id>&behavior=human/dawdle`: a round marker stands just above the top of his head, clear of his hair, not at his feet. It stays above his head while he stands.
+26. With him awake, lower his mood as scenario 32 does (`/api/dev/thought?colonist=<id>&type=bottled_up` 30 times, then `/api/dev/time?skip=12h`, his needs set back to 100: his mood reads about 40, band Low; at a higher mood the verb answers ok and no episode holds), then `/api/dev/episode?colonist=<id>&behavior=human/dawdle`: a round marker stands just above the top of his head, clear of his hair, not at his feet. It stays above his head while he stands.
 
 ### In front and behind
 
-27. Teleport a waking Bob to 1 m in front of the centre of the Workbench at `turn=0` (below it on the screen): he is drawn over the bench.
-28. Teleport him to 1 m behind its centre (above it on the screen): the bench covers his legs, and his head and shoulders show over it.
-29. Do the same either side of a tree trunk: in front he covers the trunk; behind, the trunk covers him.
+27. Once his mood is back (`/api/dev/time?skip=25h`, needs set to 100), teleport a waking Bob to 0.5 m in front of the centre of the Workbench at `turn=0` (below it on the screen; at 1 m he stands clear of it): he is drawn over the bench.
+28. Teleport him to 0.6 m behind its centre (above it on the screen): the bench covers his legs, and his head and shoulders show over it.
+29. Do the same 0.5 m in front of and behind the foot of a tree trunk (a teleport nearer than that is refused as an obstacle): in front he covers the trunk; behind, the trunk covers him.
 30. Draft him and walk him past the trunk close on each side: he does not flicker between in front and behind as his legs swing.
-31. Spawn a second colonist (`/api/dev/colonist?at=<x>,<y>&name=Al`) 1 m behind the centre of a Straw Bed Bob sleeps in: Bob is drawn over the bed, and the bed over Al's legs.
+31. Spawn a second colonist (`/api/dev/colonist?at=<x>,<y>&name=Al`) behind the centre of a Straw Bed Bob sleeps in, as near as a teleport allows (0.65 m): Bob is drawn over the bed, and Al stands behind it, drawn over neither the bed nor Bob.
 
 ### Zoom
 
@@ -82,5 +87,5 @@ Steps 1 to 4 are the asset manager (`asset-manager --background`, port 8070).
 34. Zoom 6: a full face (eye whites, brows, nose, mouth), the shirt's button line, the belt buckle, limbs shaded in two tones.
 35. Zoom 15: cheeks, a glint in each eye, strand lines in the hair. No gaps between parts and no faceted outlines.
 36. Step through 0.5, 1, 3, 6, and 15 again while he walks: at every one he reads as a walking person, and nothing pops in or out except the details above.
-37. `/api/state?what=uprights`: `figures.drawn` is the number of colonists and `figures.orderLoops` is 0.
+37. `/api/state?what=uprights`: `figures.drawn` is the number of colonists in view and `figures.orderLoops` is 0.
 38. Exit both apps (`/api/control?action=exit` on each port).
