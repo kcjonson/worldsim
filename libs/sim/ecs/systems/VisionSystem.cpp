@@ -709,7 +709,7 @@ namespace ecs {
 		// radius/visible gate before ever touching the index.
 		std::vector<StaleCandidate>& stale = m_staleScratch;
 		stale.clear();
-		if (m_placementExecutor != nullptr && m_placedChunks != nullptr) {
+		if (m_placementExecutor != nullptr && m_chunkManager != nullptr) {
 			for (const auto& [key, known] : memory.knownWorldEntities) {
 				// Shore points are terrain, not placement entities -- never reconcile.
 				if (known.defNameId == m_shoreDefNameId) {
@@ -733,7 +733,7 @@ namespace ecs {
 				}
 
 				const world::ChunkCoordinate coord = known.position.chunk();
-				if (m_placedChunks->find(coord) == m_placedChunks->end()) {
+				if (!m_chunkManager->placed(coord)) {
 					continue; // chunk not placed -> can't verify -> keep
 				}
 				const auto* chunkIndex = m_placementExecutor->getChunkIndex(coord);
@@ -752,7 +752,7 @@ namespace ecs {
 		}
 
 		// The chunks within sight, worked out once a look for pass 1 and pass 3.
-		const bool readsPlaced = m_placementExecutor != nullptr && m_placedChunks != nullptr;
+		const bool readsPlaced = m_placementExecutor != nullptr && m_chunkManager != nullptr;
 		const bool readsShore  = m_chunkManager != nullptr && m_shoreDefNameId != 0;
 		std::vector<world::ChunkCoordinate>& chunksInSight = chunksInSightScratch;
 		chunksInSight.clear();
@@ -764,7 +764,7 @@ namespace ecs {
 		if (readsPlaced) {
 			for (const world::ChunkCoordinate coord : chunksInSight) {
 				// Only query placed chunks for placed entities
-				if (m_placedChunks->find(coord) == m_placedChunks->end()) {
+				if (!m_chunkManager->placed(coord)) {
 					continue;
 				}
 

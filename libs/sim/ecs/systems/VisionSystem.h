@@ -111,16 +111,11 @@ class VisionSystem : public ISystem {
 	/// stamped then is one an observer's sight holds now. None before the first pass.
 	[[nodiscard]] std::optional<double> lastPassAt() const { return m_lastPassAt; }
 
-	/// Set the placement executor and the chunk manager's placed chunks (ChunkManager::placedChunks) for entity queries
-	/// Must be called before update() can function
-	void setPlacementData(
-		assets::PlacementExecutor*						  executor,
-		const std::unordered_set<world::ChunkCoordinate>* placedChunks) {
-		m_placementExecutor = executor;
-		m_placedChunks = placedChunks;
-	}
+	/// Set the placement executor for entity queries, read only in chunks the chunk manager has placed
+	/// (ChunkManager::placed). Must be called, with the chunk manager, before update() can function
+	void setPlacementData(assets::PlacementExecutor* executor) { m_placementExecutor = executor; }
 
-	/// Set the chunk manager for shore discovery
+	/// Set the chunk manager for shore discovery and for which chunks are placed
 	void setChunkManager(world::ChunkManager* chunkManager) { m_chunkManager = chunkManager; }
 
 	enum class DiscoveryKind : uint8_t { NewKind, Recipe };
@@ -237,7 +232,6 @@ class VisionSystem : public ISystem {
 	);
 
 	assets::PlacementExecutor*							  m_placementExecutor = nullptr;
-	const std::unordered_set<world::ChunkCoordinate>*	  m_placedChunks = nullptr;
 	world::ChunkManager*								  m_chunkManager = nullptr;
 
 	// Cached defNameId for shore points (registered on first update)

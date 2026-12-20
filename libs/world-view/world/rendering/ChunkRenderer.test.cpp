@@ -1,6 +1,6 @@
 // The tile pass's translation gate (world-coordinates.md sections 7 and 13): the same view at whole-chunk shifts, near
-// the landing and thousands of kilometres out, picks the same chunks around the camera and hands each the same draw: its
-// origin, the camera, and its scissor box.
+// the landing and thousands of kilometres out, hands each chunk of the camera's square (what ChunkManager::viewChunks
+// gives the renderer) the same draw: its origin, the camera, and its scissor box, or none.
 
 #include "world/rendering/ChunkRenderer.h"
 
@@ -31,8 +31,22 @@ namespace {
 		std::optional<worldview::ChunkDraw> draw;
 	};
 
-	// What the frame at `camera` moved by whole chunks draws, each chunk counted back by the same shift, the columns
-	// round the sheet.
+	// The chunks within the game's load radius of the camera's, row by row, as ChunkManager::viewChunks lists them; none
+	// past a sheet's edge.
+	std::vector<world::ChunkCoordinate> cameraSquare(world::ChunkCoordinate center) {
+		std::vector<world::ChunkCoordinate> square;
+		for (std::int32_t row = -1; row <= 1; ++row) {
+			for (std::int32_t column = -1; column <= 1; ++column) {
+				if (const std::optional<world::ChunkCoordinate> chunk = world::WorldGrid::active().neighbor(center, column, row)) {
+					square.push_back(*chunk);
+				}
+			}
+		}
+		return square;
+	}
+
+	// What the frame at `camera` moved by whole chunks draws of its square, each chunk counted back by the same shift,
+	// the columns round the sheet.
 	std::vector<Picked> drawnAt(world::WorldPoint camera, float zoom, int framebufferScale, std::int32_t columns, std::int32_t rows) {
 		const world::WorldGrid& grid = world::WorldGrid::active();
 		world::WorldCamera		view;
@@ -41,7 +55,7 @@ namespace {
 		const assets::RenderFrame frame(view, kViewportWidth, kViewportHeight, kPixelsPerMeter);
 		const assets::DrawBound	  bound = assets::DrawBound::everywhere();
 		std::vector<Picked>		  picked;
-		for (const world::ChunkCoordinate chunk : worldview::chunksInView(frame)) {
+		for (const world::ChunkCoordinate chunk : cameraSquare(view.center().chunk())) {
 			picked.push_back(
 				{grid.neighbor(chunk, -columns, -rows).value(),
 				 worldview::chunkDraw(frame, chunk, bound, kViewportWidth * framebufferScale, kViewportHeight * framebufferScale)}
@@ -100,16 +114,23 @@ TEST(ChunkRendererTest, TheSameViewDrawsTheSameChunksAtAnyWholeChunkShift) {
 	EXPECT_LT(sliver(world::ChunkCoordinate(world::Sheet::Main, 0, 1))->shown.maxY - sliver(world::ChunkCoordinate(world::Sheet::Main, 0, 1))->shown.minY, 1.0F);
 }
 
-TEST(ChunkRendererTest, AViewAstrideTheSeamPicksTheChunksEitherSide) {
+TEST(ChunkRendererTest, AViewAstrideTheSeamDrawsTheChunksEitherSide) {
 	// The view's columns run west to east from the last column round to the first, and the last draws a chunk west of
-	// the camera's.
+	// the camera's; the chunk east of the camera's is out of view.
 	const world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
 	world::WorldCamera			  view;
 	view.setCenter(world::WorldPoint{} + glm::dvec2(10.0, 200.0));
 	view.setZoom(1.0F);
 	const assets::RenderFrame frame(view, kViewportWidth, kViewportHeight, kPixelsPerMeter);
 	const std::int32_t		  last = world::WorldGrid::active().columnsAround() - 1;
+	const assets::DrawBound	  bound = assets::DrawBound::everywhere();
+	std::vector<world::ChunkCoordinate> drawn;
+	for (const world::ChunkCoordinate chunk : cameraSquare(view.center().chunk())) {
+		if (worldview::chunkDraw(frame, chunk, bound, kViewportWidth, kViewportHeight).has_value()) {
+			drawn.push_back(chunk);
+		}
+	}
 	const std::vector<world::ChunkCoordinate> expected{{world::Sheet::Main, last, 0}, {world::Sheet::Main, 0, 0}};
-	EXPECT_EQ(worldview::chunksInView(frame), expected);
+	EXPECT_EQ(drawn, expected);
 	EXPECT_EQ(frame.origin(expected.front()), glm::vec2(-world::kChunkWorldSize, 0.0F));
 }

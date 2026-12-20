@@ -195,12 +195,6 @@ namespace worldview {
 		}
 	} // namespace
 
-	std::vector<world::ChunkCoordinate> chunksInView(const assets::RenderFrame& frame) {
-		const assets::VisibleBounds view = frame.visible(0.0F);
-		const world::WorldPoint		 low(frame.anchor(), glm::dvec2(view.minX, view.minY));
-		return world::WorldGrid::active().chunksCovering(low, glm::dvec2(view.maxX - view.minX, view.maxY - view.minY));
-	}
-
 	std::optional<ChunkDraw> chunkDraw(
 		const assets::RenderFrame& frame, world::ChunkCoordinate chunk, const assets::DrawBound& drawBound, int framebufferWidth, int framebufferHeight
 	) {
@@ -668,8 +662,9 @@ namespace worldview {
 		staleBytesThisFrame = 0;
 		frameCounter++;
 
+		// The chunks in view, each cut to the frame by chunkDraw below.
 		std::vector<const world::Chunk*> visibleChunks;
-		for (const world::ChunkCoordinate coord : chunksInView(frame)) {
+		for (const world::ChunkCoordinate coord : chunkManager.viewChunks()) {
 			if (const world::Chunk* chunk = chunkManager.getChunk(coord); chunk != nullptr) {
 				visibleChunks.push_back(chunk);
 			}

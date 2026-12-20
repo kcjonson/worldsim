@@ -568,17 +568,17 @@ is applied and waited for, so the crew stands on open ground before the first ti
 
 ### 4.5 Chunks
 
-`ChunkManager::update(cameraCenter, anchors)` takes one anchor per mover
-(`NavigationSystem::appendAnchors`), each with its own range: the reach of his limit's obstacle
-query (the limit's circumradius plus `footprintReachMeters()`) plus `kLimitRetakeStepMm`, since his
-newest limit was taken up to that far from where he stands. A mover loads every chunk within
-`anchorLoadRange` of that range, the larger of 128 m and it, and keeps every chunk within
-`anchorKeepRange`, the larger of 256 m and twice it. A colonist loads 128 m and keeps 256 m, as
-before the correction; a mover that sees farther holds farther, so every chunk his newest limit
-needs is held. The camera loads the
-chunks within one chunk of its own and keeps those within two, to draw them. A chunk unloads when
-it is outside the camera's keep radius and every anchor's keep range and isn't generating, which
-does nothing to the mesh (4.1).
+Every mover holds chunks (world-coordinates.md section 9): `trackMovers` registers him with the
+world's `ecs::ChunkHolds` at the range `NavigationSystem::holdRangeMeters` gives, the reach of his
+limit's obstacle query (the limit's circumradius plus `footprintReachMeters()`) plus
+`kLimitRetakeStepMm`, since his newest limit was taken up to that far from where he stands, and
+`setPosition` moves his hold as he walks. He takes every chunk within `moverNearRange` of that
+range, the larger of 128 m and it, and gives back every chunk past `moverFarRange`, the larger of
+256 m and twice it. A colonist takes 128 m and keeps 256 m; a mover that sees farther holds farther,
+so every chunk his newest limit needs is held. A limit is served only where every chunk under it is
+held by a mover (`heldBy(coord, HoldKind::Mover)`): a building's or the camera's hold grows no mesh.
+The camera holds the chunks within one chunk of its own and keeps those within two, to draw them. A
+chunk unloads when its last hold goes, which does nothing to the mesh (4.1).
 
 The hold range never shrinks below 128 m because chunks carry the placement data the nav system
 scans for colliders. Routes, buildability, stand points and position checks read the mesh alone
@@ -1406,7 +1406,6 @@ mesh).
 - `placedObstacleAt` takes play-frame metres and keys its lookup on their point: step 16, which deletes the metres.
 - `ObstacleKey.point` is the placed entity's point (`PlacedEntity::point()`, step 5), which until step 16 is read from its float position; a removal's key is still made from the removal record's float (`playFramePoint(entry.position)`) until step 17 keys removals by candidate. Every key's chunk is its point's chunk, so west of the small sheet's seam it is not the play-frame chunk `everyChunkIn` walked to find the entity; `PlacementExecutor` files its indexes under the same wrapped chunk, whichever chunk it is handed.
 - Placement's `takeLandedPatchBoxes` are in play-frame float metres (a limit's placed obstacles are found with point queries since step 5): step 16 at the latest, since it deletes float positions.
-- `collectAnchors` numbers the chunks round each anchor's point in sheet millimetres through `everyChunkIn`, as the chunk manager numbers its chunks, and `appendAnchors` hands each mover's point from `Location` (step 16): step 17 wraps them with the rest.
 - The walk out of a placed obstacle and the snap test and move in play-frame floats (`stopsTheWalk`, `clearFor`, `setPosition` with metres), reading the mover's point from `Location`: step 16.
 - The landing limit is centred on `playFramePoint(drop)`, the landing's float drop point: step 16, when the landing hands over a point.
 - `NavigationSystem`'s wall shift (`shiftWalls`, world coordinates step 12) moves each structure's walls by `nav::sheetMillimeters` of its frame's corner, which is the same unreduced conversion: step 17 reduces it with the rest.

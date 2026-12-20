@@ -1,12 +1,11 @@
-// ChunkManager::update in steady state, where nothing loads or unloads, as the
-// simulation anchors grow (nav-mesh-variable-resolution.md 4.5). The camera uses the
-// game's radii (load 1, unload 2) and sits on the colony; every chunk the camera and
-// anchors reach is generated before the timed loop.
+// ChunkManager::update in steady state, where nothing loads or unloads, with 0 to 1000 movers holding their chunks
+// (docs/technical/world-coordinates.md section 9). The camera uses the game's radii (load 1, unload 2) and sits on the
+// colony; every chunk the camera and the movers hold is generated before the timed loop. The movers' holds are taken
+// once, as a mover takes them when it moves, so the update's cost is the camera's square whatever the count.
 //
-//  - Clustered: every anchor within 40 m of the colony, the realistic case.
-//  - Scattered: anchors spread over the 1.5 km square of the camera's 3x3 chunks, so
-//    nearly every anchor covers a different set of chunks and the reduction sorts
-//    the most coordinates it can for that count.
+//  - Clustered: every mover within 40 m of the colony, the realistic case.
+//  - Scattered: movers spread over the 1.5 km square of the camera's 3x3 chunks, so nearly every mover holds a
+//    different set of chunks.
 //
 // QueueOnMainThread times what the main thread spends per chunk it loads: the update that asks for a 5x5 camera
 // square, with the work queued and none of it waited for. The queue is cancelled and drained outside the timing.
@@ -32,13 +31,12 @@
 
 namespace {
 
-	using world::ChunkAnchor;
 	using world::ChunkManager;
 
 	constexpr uint64_t kSeed = 424242;
 	constexpr glm::vec2 kColony{256.0F, 256.0F};
 
-	/// Deterministic [0, 1) sequence so every run times the same anchors.
+	/// Deterministic [0, 1) sequence so every run times the same movers.
 	float unitRandom(uint32_t& state) {
 		state = state * 1664525U + 1013904223U;
 		return static_cast<float>(state >> 8U) / static_cast<float>(1U << 24U);
@@ -47,38 +45,41 @@ namespace {
 	/// A colonist's range: 30 m sight plus the 16 m buffer.
 	constexpr float kColonistRange = 46.0F;
 
-	std::vector<ChunkAnchor> clusteredAnchors(int64_t count) {
-		uint32_t				 state = 1;
-		std::vector<ChunkAnchor> anchors;
+	std::vector<world::WorldPoint> clusteredMovers(int64_t count) {
+		uint32_t					   state = 1;
+		std::vector<world::WorldPoint> movers;
 		for (int64_t i = 0; i < count; ++i) {
-			anchors.push_back(
-				{world::WorldPoint{} + glm::vec2(kColony.x - 40.0F + 80.0F * unitRandom(state), kColony.y - 40.0F + 80.0F * unitRandom(state)), kColonistRange}
-			);
+			movers.push_back(world::WorldPoint{} + glm::vec2(kColony.x - 40.0F + 80.0F * unitRandom(state), kColony.y - 40.0F + 80.0F * unitRandom(state)));
 		}
-		return anchors;
+		return movers;
 	}
 
-	std::vector<ChunkAnchor> scatteredAnchors(int64_t count) {
-		uint32_t				 state = 2;
-		std::vector<ChunkAnchor> anchors;
+	std::vector<world::WorldPoint> scatteredMovers(int64_t count) {
+		uint32_t					   state = 2;
+		std::vector<world::WorldPoint> movers;
 		for (int64_t i = 0; i < count; ++i) {
-			anchors.push_back({world::WorldPoint{} + glm::vec2(-512.0F + 1536.0F * unitRandom(state), -512.0F + 1536.0F * unitRandom(state)), kColonistRange});
+			movers.push_back(world::WorldPoint{} + glm::vec2(-512.0F + 1536.0F * unitRandom(state), -512.0F + 1536.0F * unitRandom(state)));
 		}
-		return anchors;
+		return movers;
 	}
 
-	void runSteadyUpdate(benchmark::State& state, const std::vector<ChunkAnchor>& anchors) {
+	void runSteadyUpdate(benchmark::State& state, const std::vector<world::WorldPoint>& movers) {
 		const world::WorldPoint colony = world::WorldPoint{} + kColony;
 		ChunkManager			manager(std::make_unique<world::MockWorldSampler>(kSeed));
 		manager.setLoadRadius(1);
 		manager.setUnloadRadius(2);
-		manager.update(colony, anchors);
+		for (const world::WorldPoint& mover : movers) {
+			std::vector<world::ChunkCoordinate> chunks;
+			world::appendSpan(world::WorldGrid::active(), world::chunksWithin(mover, world::moverNearRange(kColonistRange)), chunks);
+			manager.hold(world::HoldKind::Mover, chunks);
+		}
+		manager.update(colony);
 		manager.finishPendingGeneration();
-		manager.update(colony, anchors);
+		manager.update(colony);
 		const size_t chunks = manager.loadedChunkCount();
 
 		for (auto _ : state) {
-			manager.update(colony, anchors);
+			manager.update(colony);
 		}
 
 		if (manager.loadedChunkCount() != chunks) {
@@ -89,12 +90,12 @@ namespace {
 
 	void BM_ChunkManagerUpdate_Clustered(benchmark::State& state) {
 		const world::WorldGrid::Scope grid{world::test::earthSheet()};
-		runSteadyUpdate(state, clusteredAnchors(state.range(0)));
+		runSteadyUpdate(state, clusteredMovers(state.range(0)));
 	}
 
 	void BM_ChunkManagerUpdate_Scattered(benchmark::State& state) {
 		const world::WorldGrid::Scope grid{world::test::earthSheet()};
-		runSteadyUpdate(state, scatteredAnchors(state.range(0)));
+		runSteadyUpdate(state, scatteredMovers(state.range(0)));
 	}
 
 	void BM_ChunkManagerQueueOnMainThread(benchmark::State& state) {

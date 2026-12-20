@@ -5,7 +5,8 @@
 //  - HandOver: the placement processor following the chunk manager's changes (queue, publish, drop placement data)
 //    and the herd reader draining its own list, as GameScene::processNewChunks does. Both read changes only, so the
 //    time is flat in the loaded count.
-//  - WithManagerUpdate: the same after ChunkManager::update, whose unload pass still walks every loaded chunk.
+//  - WithManagerUpdate: the same after ChunkManager::update, which walks no loaded chunk: a still camera's View hold
+//    has nothing to take or give back, so this is flat in the loaded count too.
 
 #include "assets/AssetRegistry.h"
 #include "assets/placement/AsyncChunkProcessor.h"

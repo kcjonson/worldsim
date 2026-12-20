@@ -104,12 +104,13 @@ namespace ecs {
 				result.spatialIndex = std::move(index);
 				executor.storeChunkResult(std::move(result));
 			}
-			placeNothingElsewhere(executor, nullptr, {world::Sheet::Main, originChunk.column() - 2, originChunk.row() - 2}, {world::Sheet::Main, originChunk.column() + 2, originChunk.row() + 2});
+			placeNothingElsewhere(executor, {world::Sheet::Main, originChunk.column() - 2, originChunk.row() - 2}, {world::Sheet::Main, originChunk.column() + 2, originChunk.row() + 2});
 			world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(7, world::SyntheticMap{}));
 			chunks.setLoadRadius(1);
 			chunks.setUnloadRadius(2);
 			chunks.update(point(kTree));
 			chunks.finishPendingGeneration();
+			placeEveryChunk(chunks);
 			for (const world::Chunk* loaded : chunks.getLoadedChunks()) {
 				chunks.markPlaced(loaded->coordinate());
 			}
@@ -121,7 +122,7 @@ namespace ecs {
 			setPosition(navWorld, meshAround, point(kTree + glm::vec2{0.1F, 0.05F}));
 			navWorld.addComponent<AgentRadius>(meshAround, AgentRadius{});
 			nav.setChunkManager(&chunks);
-			nav.setPlacementData(&executor, &chunks.placedChunks());
+			nav.setPlacementData(&executor);
 			nav.finishPendingBuilds();
 			EXPECT_FALSE(nav.isValidPosition(point(kTree + glm::vec2{0.0F, 0.1F}))) << "the tree is in nav's mesh";
 

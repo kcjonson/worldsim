@@ -78,7 +78,8 @@ namespace worldview {
 	// kDrawBoundMarginPixels in world meters at the camera's zoom.
 	[[nodiscard]] float drawBoundMarginMeters(const world::WorldCamera& camera, float pixelsPerMeter);
 
-	// Whether the camera loads the chunk at `coord` (player-visibility.md 3.9): whether the draw bound
+	// Whether the camera's View hold takes the chunk at `coord` (ChunkManager::setCameraLoads, player-visibility.md 3.9),
+	// so whether it is in view (ChunkManager::viewChunks): whether the draw bound
 	// could ever hold anything of it, so whether seen ground lies within the chunk's square grown by the
 	// reach the draw side culls with (entityCullMarginMeters of the registry's reach) and the draw
 	// margin. A chunk with no seen ground of its own loads when its crowns can overhang seen ground

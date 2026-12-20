@@ -391,6 +391,7 @@ namespace {
 				c->setUnloadRadius(2);
 				c->update(fromLanding(256.0F, 256.0F));
 				c->finishPendingGeneration();
+				placeEveryChunk(*c);
 				return c;
 			}();
 			return chunks.get();
@@ -403,14 +404,8 @@ namespace {
 			world.registerSystem<TimeSystem>(testPlanetClock());
 			auto& nav = world.registerSystem<NavigationSystem>();
 			nav.setChunkManager(landChunk());
-			// Every fixture chunk reads as placed, the obstacles' own and the empty ones round them.
-			static std::unordered_set<world::ChunkCoordinate> placedChunks;
-			placedChunks.clear();
-			for (const world::Chunk* chunk : landChunk()->getLoadedChunks()) {
-				placedChunks.insert(chunk->coordinate());
-			}
-			placeNothingElsewhere(executor, &placedChunks);
-			nav.setPlacementData(&executor, &placedChunks);
+			placeNothingElsewhere(executor);
+			nav.setPlacementData(&executor);
 			nav.finishPendingBuilds();
 			auto& sys = world.registerSystem<PlacedObstacleCollisionSystem>();
 			sys.setPlacementData(&executor);

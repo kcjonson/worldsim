@@ -57,6 +57,7 @@ namespace world_sim::testing {
 			manager->setUnloadRadius(4);
 			manager->update(ecs::test::pointFromLanding(glm::vec2(0.0F, 0.0F)));
 			manager->finishPendingGeneration();
+			ecs::placeEveryChunk(*manager);
 			return manager;
 		}();
 		return chunks.get();
@@ -68,7 +69,7 @@ namespace world_sim::testing {
 		auto& navigation = world.registerSystem<ecs::NavigationSystem>();
 		world.registerSystem<ecs::PlacedItemSystem>();
 		navigation.setChunkManager(chunks);
-		navigation.setPlacementData(&placement.executor, &placement.processed);
+		navigation.setPlacementData(&placement.executor);
 		const ecs::EntityID mesher = world.createEntity();
 		ecs::setPosition(world, mesher, ecs::test::pointFromLanding(glm::vec2{0.0F, 0.0F}));
 		world.addComponent<ecs::AgentRadius>(mesher, ecs::AgentRadius{});

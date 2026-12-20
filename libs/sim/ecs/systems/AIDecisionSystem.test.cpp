@@ -14,6 +14,7 @@
 #include "MovementSystem.h"
 #include "NavigationSystem.h"
 #include "NeedsDecaySystem.h"
+#include "OpenLand.test.h"
 #include "PhysicsSystem.h"
 #include "PlacedItemSystem.h"
 #include "PlacedNothing.test.h"
@@ -3166,9 +3167,9 @@ namespace ecs::test {
 		chunk.coord = (kLanding + glm::vec2(bushAt.x, bushAt.y)).chunk();
 		chunk.spatialIndex.insert({.defName = "Flora_BerryBush", .offset = assets::ChunkOffset::of(kLanding + bushAt)});
 		executor.storeChunkResult(std::move(chunk));
-		const std::unordered_set<world::ChunkCoordinate> processed{(kLanding + glm::vec2(bushAt.x, bushAt.y)).chunk()};
-		auto&											 vision = world->registerSystem<VisionSystem>();
-		vision.setPlacementData(&executor, &processed);
+		auto& vision = world->registerSystem<VisionSystem>();
+		vision.setChunkManager(testing::openLandChunks());
+		vision.setPlacementData(&executor);
 		vision.setUpdateInterval(1);
 
 		int asked = 0;
@@ -4859,6 +4860,7 @@ namespace ecs::test {
 			chunks->setUnloadRadius(4);
 			chunks->update(fromLanding(0.0F, 0.0F));
 			chunks->finishPendingGeneration();
+			placeEveryChunk(*chunks);
 			return chunks;
 		}
 
@@ -4894,8 +4896,8 @@ namespace ecs::test {
 
 			nav = &world->registerSystem<NavigationSystem>();
 			nav->setChunkManager(chunkRegion());
-			placeNothingElsewhere(placement, &placed);
-			nav->setPlacementData(&placement, &placed);
+			placeNothingElsewhere(placement);
+			nav->setPlacementData(&placement);
 			nav->setConstructionWorld(&construction);
 			world->getSystem<AIDecisionSystem>().setNavigationSystem(nav);
 			world->registerSystem<MovementSystem>();
@@ -4962,7 +4964,6 @@ namespace ecs::test {
 		construction::ConstructionWorld		 construction;
 		// Every fixture chunk placed with nothing; a test may withhold a chunk's placement (`placed`).
 		assets::PlacementExecutor				 placement{assets::AssetRegistry::Get()};
-		std::unordered_set<world::ChunkCoordinate> placed;
 		NavigationSystem*							 nav = nullptr;
 		// Never generated: withholdChunks wires it.
 		std::unique_ptr<world::ChunkManager> pendingChunks;
@@ -5085,7 +5086,7 @@ namespace ecs::test {
 		withholdChunks();
 		const glm::vec2				 start{-100.0F, 20.0F};
 		const world::ChunkCoordinate late = (kLanding + glm::vec2(start.x, start.y)).chunk();
-		placed.erase(late);
+		placement.unloadChunk(late);
 		// Lookouts in a row whose limits' obstacle queries stay clear of his chunk.
 		constexpr float		  kSpacing = 40.0F;
 		constexpr int		  kLookouts = 12;
@@ -5113,7 +5114,7 @@ namespace ecs::test {
 		for (; ticks <= kLookouts; ++ticks) {
 			world->update(kTick);
 		}
-		placed.insert(late);
+		placeNothingElsewhere(placement);
 		for (; ticks < 200 && task.navState != NavState::Traveling; ++ticks) {
 			world->update(kTick);
 		}
@@ -8539,7 +8540,6 @@ namespace ecs::test {
 		// Placed obstacles a test stands on the ground, in place of the fixture's empty placement. The base
 		// TearDown resets the world, and with it the NavigationSystem reading these, before they go.
 		assets::PlacementExecutor				   obstacles{assets::AssetRegistry::Get()};
-		std::unordered_set<world::ChunkCoordinate> obstacleChunks;
 	};
 
 	// The last wall of a doorless square: one builder starting inside it and one outside both work it from
@@ -8969,10 +8969,9 @@ namespace ecs::test {
 		assets::AsyncChunkPlacementResult placedBoulder{.grid = world::WorldGrid::active()};
 		placedBoulder.coord = fromLanding(4.0F, 1.3F).chunk();
 		placedBoulder.spatialIndex.insert({.defName = "Test_WallBoulder", .offset = assets::ChunkOffset::of(fromLanding(4.0F, 1.3F))});
-		obstacleChunks.insert(placedBoulder.coord);
 		obstacles.storeChunkResult(std::move(placedBoulder));
-		placeNothingElsewhere(obstacles, &obstacleChunks);
-		nav->setPlacementData(&obstacles, &obstacleChunks);
+		placeNothingElsewhere(obstacles);
+		nav->setPlacementData(&obstacles);
 
 		const EntityID blueprint = wallSite(wall({2.0F, kWallY}, {6.0F, kWallY}, false), {4.0F, kWallY});
 		const EntityID builder = idleColonist({4.0F, -1.0F});
@@ -9252,10 +9251,9 @@ namespace ecs::test {
 				EXPECT_EQ((kLanding + glm::vec2(p.x, p.y)).chunk(), placed.coord);
 				placed.spatialIndex.insert({.defName = defName, .offset = assets::ChunkOffset::of(kLanding + p)});
 			}
-			processed.insert(placed.coord);
 			trees.storeChunkResult(std::move(placed));
-			placeNothingElsewhere(trees, &processed);
-			nav->setPlacementData(&trees, &processed);
+			placeNothingElsewhere(trees);
+			nav->setPlacementData(&trees);
 		}
 
 		// Twelve trunks 0.7 m round `centre`, touching: nothing a mover's disc fits through.
@@ -9401,7 +9399,6 @@ namespace ecs::test {
 		}
 
 		assets::PlacementExecutor				   trees{assets::AssetRegistry::Get()};
-		std::unordered_set<world::ChunkCoordinate> processed;
 		std::vector<EntityID>					   pendingRemoval;
 	};
 
@@ -10947,10 +10944,9 @@ namespace ecs::test {
 				e.traits.ageClass = static_cast<std::uint8_t>(k % 7 == 0 ? 0 : k % 4 == 0 ? 2 : 1);
 				result.spatialIndex.insert(e);
 			}
-			processed.insert(result.coord);
 			trees.storeChunkResult(std::move(result));
-			placeNothingElsewhere(trees, &processed);
-			nav->setPlacementData(&trees, &processed);
+			placeNothingElsewhere(trees);
+			nav->setPlacementData(&trees);
 		}
 		ASSERT_GE(inFootprint.size(), 4U);
 
@@ -11792,11 +11788,13 @@ namespace ecs::test {
 	  protected:
 		[[nodiscard]] world::ChunkManager* chunkRegion() const override { return chunks.get(); }
 
+		// The camera's chunks and the ones the movers hold, loaded and placed. Nav's tick registers the movers' holds
+		// first, as GameScene's tick does before the chunk manager's next update.
 		void stream(glm::vec2 camera) {
-			std::vector<world::ChunkAnchor> anchors;
-			nav->appendAnchors(anchors);
-			chunks->update(kLanding + glm::vec2(camera.x, camera.y), anchors);
+			nav->finishPendingBuilds();
+			chunks->update(kLanding + glm::vec2(camera.x, camera.y));
 			chunks->finishPendingGeneration();
+			placeEveryChunk(*chunks);
 		}
 
 		// Movers walking from him round the river's end to the bush, as another colonist might: the ground
@@ -11825,6 +11823,7 @@ namespace ecs::test {
 			manager->setUnloadRadius(0);
 			manager->update(fromLanding(256.0F, 256.0F));
 			manager->finishPendingGeneration();
+			placeEveryChunk(*manager);
 			return manager;
 		}();
 		static constexpr glm::vec2 kAt{500.0F, 250.0F};
@@ -11836,7 +11835,7 @@ namespace ecs::test {
 		const auto colonist = hungryColonistAcrossFromTheBush();
 		nav->finishPendingBuilds();
 		ASSERT_FALSE(nav->hasMesh()) << "his limit waits on chunk (1, 0), not loaded yet";
-		stream({256.0F, 256.0F}); // the colonist's anchor loads chunk (1, 0)
+		stream({256.0F, 256.0F}); // the colonist's hold loads chunk (1, 0)
 		ASSERT_NE(chunks->getChunk({world::Sheet::Main, 1, 0}), nullptr);
 		nav->finishPendingBuilds();
 		ASSERT_TRUE(nav->inSimArea(kLanding + kBush)) << "he sees the bush across";
@@ -12542,21 +12541,21 @@ namespace ecs::test {
 			entity.defName	= "Test_FarTree";
 			entity.offset	= assets::ChunkOffset::of(kLanding + kFarTree);
 			placed.spatialIndex.insert(entity);
-			farProcessed.insert(placed.coord);
 			farFlora.storeChunkResult(std::move(placed));
-			placeNothingElsewhere(farFlora, &farProcessed);
-			nav->setPlacementData(&farFlora, &farProcessed);
+			placeNothingElsewhere(farFlora);
+			nav->setPlacementData(&farFlora);
 			addLookout(kFarTree + glm::vec2{3.0F, 0.0F});
 		}
 
 		// Chunks only the camera loads, far from the colonist: the chunk region widened by a ring the
-		// colonist's anchor doesn't reach, settled as the game would.
+		// colonist's hold doesn't reach, settled as the game would.
 		void loadCameraOnlyChunks() {
 			wider = std::make_unique<world::ChunkManager>(std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{}));
 			wider->setLoadRadius(3);
 			wider->setUnloadRadius(5);
 			wider->update(fromLanding(0.0F, 0.0F));
 			wider->finishPendingGeneration();
+			placeEveryChunk(*wider);
 			nav->setChunkManager(wider.get());
 			nav->finishPendingBuilds();
 		}
@@ -12567,7 +12566,6 @@ namespace ecs::test {
 
 		// The NavigationSystem reads these until the base TearDown resets the world.
 		assets::PlacementExecutor							farFlora{assets::AssetRegistry::Get()};
-		std::unordered_set<world::ChunkCoordinate>			farProcessed;
 		std::unique_ptr<world::ChunkManager>				wider;
 		std::vector<construction::SegmentId>				eastWall;
 	};

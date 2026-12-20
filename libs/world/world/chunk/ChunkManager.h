@@ -1,19 +1,20 @@
 #pragma once
 
 // ChunkManager - Manages chunk loading, unloading, and caching.
-// Chunks load around the camera and around simulation anchors (every active
-// mover), and unload only when neither the camera nor any anchor holds them.
+// A chunk loads while anything holds it and unloads when nothing does
+// (docs/technical/world-coordinates.md section 9).
 
 #include "world/chunk/Chunk.h"
 #include "world/chunk/ChunkChanges.h"
 #include "world/chunk/ChunkCoordinate.h"
+#include "world/chunk/ChunkHold.h"
 #include "world/chunk/ChunkJobs.h"
 #include "world/chunk/IWorldSampler.h"
 #include "world/coordinates/WorldPoint.h"
 
 #include <glm/vec2.hpp>
 
-#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -26,18 +27,11 @@
 
 namespace world {
 
-/// A simulation anchor: a mover and its own range in metres (its sight distance plus a buffer).
-struct ChunkAnchor {
-	WorldPoint position;
-	float	   rangeMeters = 0.0F;
-};
-
-/// Manages chunk loading and caching around the camera and simulation anchors.
-/// The camera loads chunks within loadRadius() chunks of its own and keeps them
-/// within unloadRadius(). Each anchor loads every chunk within anchorLoadRange()
-/// of its range and keeps every chunk within anchorKeepRange(). A chunk unloads
-/// when nothing holds it: a chunk still generating is cancelled if its job has not
-/// started, and dropped if it has, the job finishing into a chunk nobody keeps.
+/// Manages chunk loading and caching by counted holds. Each holder takes chunks with hold() and gives them back with
+/// release(), and a chunk keeps a count per kind of holder. A chunk loads when its first hold arrives and unloads when
+/// its last goes, decided there and then: a chunk still generating is cancelled if its job has not started, and dropped
+/// if it has, the job finishing into a chunk nobody keeps. The camera is the View kind: it holds the chunks within
+/// loadRadius() of its own that can show, and keeps them until they are past unloadRadius().
 ///
 /// A loaded chunk is ready in two steps, and a reader asks for the one it needs: its ground is ready once it is
 /// generated (groundReady), and it is placed once its placed entities are handed over (placed). Both end when it
@@ -45,18 +39,8 @@ struct ChunkAnchor {
 /// find what changed.
 class ChunkManager {
   public:
-	/// Floors of an anchor's load and keep ranges: chunks hold the placement data read
-	/// for remembered targets, so no anchor holds less than this.
-	static constexpr float kMinAnchorLoadRangeMeters = 128.0F;
-	static constexpr float kMinAnchorKeepRangeMeters = 256.0F;
-
 	/// The camera's load radius while a landing loads, in chunks round the drop's.
 	static constexpr int32_t kLandingLoadRadius = 1;
-
-	/// The metres an anchor of range R loads (the larger of the floor and R) and keeps
-	/// (the larger of the floor and 2R), so keep is never below load.
-	[[nodiscard]] static float anchorLoadRange(float rangeMeters) { return std::max(kMinAnchorLoadRangeMeters, rangeMeters); }
-	[[nodiscard]] static float anchorKeepRange(float rangeMeters) { return std::max(kMinAnchorKeepRangeMeters, 2.0F * rangeMeters); }
 
 	/// Create a chunk manager with the given world sampler; its chunks lay the forest floor by
 	/// `canopyCover` (none by default). Chunk work runs on `workerCount` workers.
@@ -74,14 +58,32 @@ class ChunkManager {
 
 	~ChunkManager() = default;
 
-	/// Load what the camera and the anchors reach, unload what none of them holds.
-	/// Sampling and generation run as chunk jobs; a chunk is handed out by getChunk
-	/// from the first update after its job finishes. Runs every frame; the anchors
-	/// are reduced to the chunks they cover before any map lookup, so many anchors in
-	/// one chunk cost one.
-	/// @param cameraCenter The camera's centre
-	/// @param anchors The simulation anchors (movers), each with its own range
-	void update(WorldPoint cameraCenter, std::span<const ChunkAnchor> anchors = {});
+	/// Hand out the chunks whose generation finished and move the camera's View hold. Runs every frame and costs the
+	/// camera's square, not the chunks held: the View hold gives back its trail only when the camera's chunk changes.
+	void update(WorldPoint cameraCenter);
+
+	/// Take a hold of `kind` on each chunk, loading a chunk whose first hold this is. A chunk's record exists from its
+	/// first hold, before its ground. Not for View, which is the camera's own.
+	void hold(HoldKind kind, std::span<const ChunkCoordinate> coordinates);
+
+	/// Give back a hold of `kind` taken on each chunk, unloading a chunk whose last hold this was.
+	void release(HoldKind kind, std::span<const ChunkCoordinate> coordinates);
+
+	/// Whether a holder of `kind` holds the chunk. heldBy(coord, Mover) is the nav mesh's question.
+	[[nodiscard]] bool heldBy(ChunkCoordinate coordinate, HoldKind kind) const { return holdCount(coordinate, kind) > 0; }
+
+	/// How many holds of `kind` the chunk has.
+	[[nodiscard]] uint32_t holdCount(ChunkCoordinate coordinate, HoldKind kind) const;
+
+	/// Whether anything holds the chunk.
+	[[nodiscard]] bool held(ChunkCoordinate coordinate) const { return holdRecords.contains(coordinate); }
+
+	/// The number of chunks anything holds, loaded or not yet.
+	[[nodiscard]] size_t heldChunkCount() const { return holdRecords.size(); }
+
+	/// What is in view: the chunks of the camera's load square that its View hold has, row by row. The one answer for
+	/// everything that asks what the camera loads or draws.
+	[[nodiscard]] const std::vector<ChunkCoordinate>& viewChunks() const { return inView; }
 
 	/// Block until every chunk still generating is generated.
 	/// For tests and loading flows; gameplay uses incremental polling in update().
@@ -112,6 +114,7 @@ class ChunkManager {
 	/// Build a generated chunk's ground again, on the calling thread, as a new chunk that replaces it with its versions
 	/// bumped; a placement job still reading the old one reads it whole. The chunk is no longer placed, and readers hear
 	/// GroundRebuilt. The one way a loaded chunk's ground changes; nothing in play rebuilds ground yet.
+	/// It samples and generates on the main thread, against section 9: its first caller in play must route it through ChunkJobs.
 	void rebuildGround(ChunkCoordinate coord);
 
 	/// A new reader's change list. It starts with the chunks as they stand, GroundReady for each generated chunk and
@@ -144,16 +147,21 @@ class ChunkManager {
 	/// A chunk's job priority: View inside the camera's load square, Hold outside it.
 	[[nodiscard]] ChunkJobPriority priorityOf(ChunkCoordinate coord) const;
 
-	/// Camera radii, in chunks (Chebyshev). Anchor ranges are in world metres,
-	/// measured per axis from the anchor to the chunk's square.
-	void setLoadRadius(int32_t radius) { cameraLoadRadius = radius; }
-	void setUnloadRadius(int32_t radius) { cameraUnloadRadius = radius; }
+	/// Camera radii, in chunks (Chebyshev); a change applies at the next update.
+	void setLoadRadius(int32_t radius) {
+		cameraLoadRadius = radius;
+		viewSquareStale = true;
+	}
+	void setUnloadRadius(int32_t radius) {
+		cameraUnloadRadius = radius;
+		viewSquareStale = true;
+	}
 	[[nodiscard]] int32_t loadRadius() const { return cameraLoadRadius; }
 	[[nodiscard]] int32_t unloadRadius() const { return cameraUnloadRadius; }
 
-	/// Which chunks within the camera's load radius the camera loads; unset, all of them. The game
-	/// loads only those that can show (player-visibility.md 3.9). Anchors load theirs regardless, and
-	/// a chunk already loaded is kept as before.
+	/// Which chunks within the camera's load radius the View hold takes; unset, all of them. The game takes only those
+	/// that can show (player-visibility.md 3.9). Other holders load theirs regardless, and a chunk the View hold has is
+	/// kept until it leaves the trail.
 	void setCameraLoads(std::function<bool(ChunkCoordinate)> loads) { cameraLoads = std::move(loads); }
 
   private:
@@ -170,10 +178,26 @@ class ChunkManager {
 
 	std::function<bool(ChunkCoordinate)> cameraLoads;
 
-	/// Chunks the anchors load and keep this update, sorted and unique. Members so
-	/// the per-frame reduction reuses its storage.
-	std::vector<ChunkCoordinate> anchorLoadChunks;
-	std::vector<ChunkCoordinate> anchorKeepChunks;
+	/// A held chunk's holds, by kind, and their total.
+	struct HoldRecord {
+		std::array<uint32_t, kHoldKindCount> counts{};
+		uint32_t							 total = 0;
+	};
+
+	/// Every held chunk's record, loaded or not yet; a chunk without one is not loaded.
+	std::unordered_map<ChunkCoordinate, HoldRecord> holdRecords;
+
+	/// The camera's load square, row by row, as of the last update that laid it.
+	std::vector<ChunkCoordinate> viewSquare;
+	/// Every chunk the View hold has: the square's chunks that could show, and the trail they leave.
+	std::vector<ChunkCoordinate> viewHeld;
+	/// The square's chunks the View hold has (viewChunks).
+	std::vector<ChunkCoordinate> inView;
+	/// The square's chunks the View hold lacks, asked of the filter again each frame; empty once all are taken, so a
+	/// still camera's update walks nothing.
+	std::vector<ChunkCoordinate> viewWaiting;
+	/// Set until the first update, and when a radius changes, so the next update lays the square and the trail again.
+	bool viewSquareStale = true;
 
 	/// A chunk being sampled and generated: the job makes the chunk.
 	struct Generation {
@@ -206,14 +230,15 @@ class ChunkManager {
 	/// Hand out the chunks whose generation finished; a job that threw is logged and its chunk dropped
 	void pollGeneratedChunks();
 
-	/// Reduce the anchors to anchorLoadChunks and anchorKeepChunks
-	void gatherAnchorChunks(const WorldGrid& grid, std::span<const ChunkAnchor> anchors);
+	/// Move the View hold with the camera: lay its square and give back its trail when the camera's chunk changed, take
+	/// the square's chunks that can show, and list what is in view.
+	void moveViewHold(ChunkCoordinate center);
 
-	/// Whether the camera or an anchor still holds the chunk
-	[[nodiscard]] bool held(const WorldGrid& grid, ChunkCoordinate coord) const;
+	void holdChunks(HoldKind kind, std::span<const ChunkCoordinate> coordinates);
+	void releaseChunks(HoldKind kind, std::span<const ChunkCoordinate> coordinates);
 
-	/// Unload chunks neither the camera nor an anchor holds, cancelling or dropping their generation
-	void unloadUnheldChunks();
+	/// Unload a chunk nothing holds now, cancelling or dropping its generation; a generated one joins `unloaded`.
+	void unload(ChunkCoordinate coordinate, std::vector<ChunkCoordinate>& unloaded);
 };
 
-}  // namespace world
+} // namespace world

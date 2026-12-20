@@ -1,0 +1,150 @@
+#include "ChunkHolds.h"
+
+#include "EntityPosition.h"
+#include "World.h"
+#include "components/Location.h"
+
+#include <ecs/LandingPoints.test.h>
+#include <world/chunk/ChunkManager.h>
+#include <world/chunk/SyntheticWorldSampler.h>
+
+#include <gtest/gtest.h>
+
+#include <memory>
+#include <vector>
+
+namespace ecs {
+
+	namespace {
+
+		using test::fromLanding;
+
+		/// A colonist's range: 30 m sight plus the 16 m buffer.
+		constexpr float kColonistRange = 46.0F;
+
+		const world::ChunkCoordinate kOrigin{world::Sheet::Main, 0, 0};
+		const world::ChunkCoordinate kEast{world::Sheet::Main, 1, 0};
+
+		// A chunk manager whose camera sits far off with load radius 0, so every chunk near the landing is the movers'
+		// doing, and a world whose holds go to it.
+		class ChunkHoldsTest : public ::testing::Test {
+		  protected:
+			void SetUp() override {
+				chunks->setLoadRadius(0);
+				chunks->setUnloadRadius(0);
+				chunks->update(fromLanding(-100000.0F, -100000.0F));
+				world->chunkHolds().attach(chunks.get());
+			}
+
+			EntityID addMover(glm::vec2 at, float range = kColonistRange) {
+				const EntityID entity = world->createEntity();
+				setPosition(*world, entity, fromLanding(at.x, at.y));
+				world->chunkHolds().holdAsMover(entity, fromLanding(at.x, at.y), range);
+				return entity;
+			}
+
+			// One frame of the chunk manager, its generation finished.
+			void frame() {
+				chunks->update(fromLanding(-100000.0F, -100000.0F));
+				chunks->finishPendingGeneration();
+				chunks->update(fromLanding(-100000.0F, -100000.0F));
+			}
+
+			std::unique_ptr<world::ChunkManager> chunks =
+				std::make_unique<world::ChunkManager>(std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{}));
+			// Declared after the manager, so it gives its holds back first.
+			std::unique_ptr<World> world = std::make_unique<World>();
+		};
+
+	} // namespace
+
+	// A mover pacing the border between two chunks a hundred times, out past its near range and back, loads each chunk
+	// once: it takes a chunk inside its near range and gives it back only past its far range.
+	TEST_F(ChunkHoldsTest, PacingAChunkBorderLoadsEachChunkOnce) {
+		const std::shared_ptr<world::ChunkChanges> changes = chunks->subscribe();
+		const EntityID							   mover = addMover({385.0F, 256.0F}); // 127 m short of (1, 0)
+		frame();
+		ASSERT_TRUE(chunks->groundReady(kEast));
+		for (int pass = 0; pass < 100; ++pass) {
+			setPosition(*world, mover, fromLanding(pass % 2 == 0 ? 300.0F : 500.0F, 256.0F));
+			frame();
+		}
+		int originLoads = 0;
+		int eastLoads = 0;
+		for (const world::ChunkChange& change : changes->take()) {
+			EXPECT_NE(change.kind, world::ChunkChangeKind::Unloaded) << change.coordinate.column() << ", " << change.coordinate.row();
+			if (change.kind == world::ChunkChangeKind::GroundReady) {
+				originLoads += change.coordinate == kOrigin ? 1 : 0;
+				eastLoads += change.coordinate == kEast ? 1 : 0;
+			}
+		}
+		EXPECT_EQ(originLoads, 1);
+		EXPECT_EQ(eastLoads, 1);
+	}
+
+	// Two movers in one chunk: the chunk stays while one is left, and goes when the last leaves past its far range.
+	TEST_F(ChunkHoldsTest, AChunkStaysWhileOneOfItsMoversIsLeft) {
+		const EntityID stays = addMover({256.0F, 256.0F});
+		const EntityID leaves = addMover({250.0F, 250.0F});
+		frame();
+		EXPECT_EQ(chunks->holdCount(kOrigin, world::HoldKind::Mover), 2U);
+		const world::Chunk* chunk = chunks->getChunk(kOrigin);
+
+		setPosition(*world, leaves, fromLanding(5000.0F, 256.0F));
+		frame();
+		EXPECT_EQ(chunks->holdCount(kOrigin, world::HoldKind::Mover), 1U);
+		EXPECT_EQ(chunks->getChunk(kOrigin), chunk) << "the mover left behind keeps it";
+
+		world->destroyEntity(stays);
+		EXPECT_FALSE(chunks->isLoaded(kOrigin)) << "the last mover gone, nothing holds it";
+	}
+
+	// A colonist holds up to four chunks: the ones round a corner it stands near, kept out to its far range.
+	TEST_F(ChunkHoldsTest, AColonistNearACornerHoldsFourChunks) {
+		const EntityID colonist = addMover({500.0F, 500.0F});
+		EXPECT_EQ(world->chunkHolds().chunksOf(colonist).size(), 4U);
+		setPosition(*world, colonist, fromLanding(378.0F, 378.0F)); // halfway back to the chunk's centre
+		EXPECT_EQ(world->chunkHolds().chunksOf(colonist).size(), 4U);
+		setPosition(*world, colonist, fromLanding(256.0F, 256.0F));
+		EXPECT_EQ(world->chunkHolds().chunksOf(colonist).size(), 1U);
+		frame();
+	}
+
+	// A mover that sees farther than a colonist (R = 250 m) takes chunks out to R and keeps them out to 2R.
+	TEST_F(ChunkHoldsTest, ALongSightedMoverHoldsOutToItsRange) {
+		const EntityID mover = addMover({300.0F, 256.0F}, 250.0F); // 212 m short of (1, 0)
+		EXPECT_TRUE(chunks->heldBy(kEast, world::HoldKind::Mover));
+		EXPECT_FALSE(chunks->heldBy({world::Sheet::Main, -1, 0}, world::HoldKind::Mover)) << "300 m from the west border";
+		setPosition(*world, mover, fromLanding(100.0F, 256.0F)); // 412 m off: a colonist drops it, 2R keeps it
+		EXPECT_TRUE(chunks->heldBy(kEast, world::HoldKind::Mover));
+		setPosition(*world, mover, fromLanding(5.0F, 256.0F)); // 507 m: past 2R
+		EXPECT_FALSE(chunks->heldBy(kEast, world::HoldKind::Mover));
+		frame();
+	}
+
+	// A position written past setPosition leaves the holder's chunks behind; the end-of-tick check names it.
+	TEST_F(ChunkHoldsTest, AWriteThatSkipsSetPositionIsCaught) {
+		const EntityID mover = addMover({256.0F, 256.0F});
+		EXPECT_TRUE(world->chunkHolds().strayHolders(*world).empty());
+		world->getComponent<Location>(mover)->point = fromLanding(5000.0F, 256.0F);
+		EXPECT_EQ(world->chunkHolds().strayHolders(*world), std::vector{mover});
+		EXPECT_DEBUG_DEATH(world->update(0.016F), "a chunk holder moved without setPosition");
+		setPosition(*world, mover, fromLanding(5000.0F, 256.0F));
+		EXPECT_TRUE(world->chunkHolds().strayHolders(*world).empty());
+		frame();
+	}
+
+	// Holds taken before the world has a manager go to it when it attaches, and back when it detaches.
+	TEST_F(ChunkHoldsTest, AttachingMovesEveryHold) {
+		world->chunkHolds().attach(nullptr);
+		const EntityID mover = addMover({256.0F, 256.0F});
+		EXPECT_FALSE(chunks->held(kOrigin));
+		world->chunkHolds().attach(chunks.get());
+		EXPECT_TRUE(chunks->heldBy(kOrigin, world::HoldKind::Mover));
+		world->chunkHolds().release(mover);
+		EXPECT_FALSE(chunks->held(kOrigin));
+		EXPECT_FALSE(world->chunkHolds().holds(mover));
+		frame();
+	}
+
+} // namespace ecs

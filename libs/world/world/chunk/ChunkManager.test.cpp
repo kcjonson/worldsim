@@ -21,6 +21,19 @@
 
 using namespace world;
 
+namespace {
+
+	/// The chunks within `range` of `point`, as a mover takes them.
+	std::vector<ChunkCoordinate> chunksNear(WorldPoint point, float range) {
+		std::vector<ChunkCoordinate> chunks;
+		appendSpan(WorldGrid::active(), chunksWithin(point, range), chunks);
+		return chunks;
+	}
+
+	constexpr float kColonistRange = 46.0F;
+
+} // namespace
+
 // ============================================================================
 // ChunkManager Basic Tests
 // ============================================================================
@@ -59,11 +72,11 @@ TEST_F(ChunkManagerTest, DefaultUnloadRadius) {
 	EXPECT_EQ(manager->unloadRadius(), 4);
 }
 
-TEST_F(ChunkManagerTest, AnchorRangesFollowTheAnchorsOwnRange) {
-	EXPECT_EQ(ChunkManager::anchorLoadRange(46.0F), 128.0F);
-	EXPECT_EQ(ChunkManager::anchorKeepRange(46.0F), 256.0F);
-	EXPECT_EQ(ChunkManager::anchorLoadRange(300.0F), 300.0F);
-	EXPECT_EQ(ChunkManager::anchorKeepRange(300.0F), 600.0F);
+TEST(ChunkHold, MoverRangesFollowTheMoversOwnRange) {
+	EXPECT_EQ(moverNearRange(kColonistRange), 128.0F);
+	EXPECT_EQ(moverFarRange(kColonistRange), 256.0F);
+	EXPECT_EQ(moverNearRange(300.0F), 300.0F);
+	EXPECT_EQ(moverFarRange(300.0F), 600.0F);
 }
 
 // ============================================================================
@@ -177,15 +190,15 @@ TEST_F(ChunkManagerTest, UnloadDistanceCountsAcrossTheHalfWidthLine) {
 	EXPECT_FALSE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 127, 0))) << "three chunks away";
 }
 
-// Astride the seam meridian the camera's ring, an anchor's chunks, and the visible chunks all take the column the
+// Astride the seam meridian the camera's ring, a mover's chunks, and the visible chunks all take the column the
 // grid wraps to: the last column west of the seam, never a column below zero.
 TEST_F(ChunkManagerTest, ChunksAstrideTheSeamTakeTheWrappedColumn) {
 	const WorldGrid::Scope smallSheet{test::smallWrappingSheet()};
 	const int32_t		   lastColumn = test::kSmallSheetColumns - 1;
 	manager->setLoadRadius(0);
 	manager->setUnloadRadius(0);
-	const std::vector<ChunkAnchor> mover{{at(10.0, 256.0), 46.0F}};
-	manager->update(at(-100.0, 256.0), mover);
+	manager->hold(HoldKind::Mover, chunksNear(at(10.0, 256.0), moverNearRange(kColonistRange)));
+	manager->update(at(-100.0, 256.0));
 	manager->finishPendingGeneration();
 	EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(Sheet::Main, lastColumn, 0));
 	EXPECT_TRUE(manager->isLoaded(ChunkCoordinate(Sheet::Main, lastColumn, 0))) << "the camera's chunk";
@@ -198,7 +211,7 @@ TEST_F(ChunkManagerTest, ChunksAstrideTheSeamTakeTheWrappedColumn) {
 	EXPECT_EQ(visible[1]->coordinate(), ChunkCoordinate(Sheet::Main, 0, 0));
 }
 
-// A camera ring and an anchor's span that run past the sheet's last row load nothing there: the grid names no chunk
+// A camera ring and a mover's span that run past the sheet's last row load nothing there: the grid names no chunk
 // past the edge.
 TEST_F(ChunkManagerTest, NothingLoadsPastTheLastRow) {
 	const WorldGrid::Scope smallSheet{test::smallWrappingSheet()};
@@ -206,8 +219,8 @@ TEST_F(ChunkManagerTest, NothingLoadsPastTheLastRow) {
 	const double		   lastRowMiddle = lastRow * 512.0 + 256.0;
 	manager->setLoadRadius(1);
 	manager->setUnloadRadius(1);
-	const std::vector<ChunkAnchor> mover{{at(256.0, lastRowMiddle + 250.0), 46.0F}};
-	manager->update(at(256.0, lastRowMiddle), mover);
+	manager->hold(HoldKind::Mover, chunksNear(at(256.0, lastRowMiddle + 250.0), moverNearRange(kColonistRange)));
+	manager->update(at(256.0, lastRowMiddle));
 	manager->finishPendingGeneration();
 	EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(Sheet::Main, 0, lastRow));
 	EXPECT_EQ(manager->loadedChunkCount(), 6U) << "three columns of the last two rows";
@@ -301,148 +314,137 @@ TEST_F(ChunkManagerTest, SetUnloadRadius) {
 }
 
 // ============================================================================
-// Simulation Anchor Tests
+// Counted holds
 // ============================================================================
 //
-// The camera sits far away with load radius 0, so it holds exactly one chunk of its
-// own and every other loaded chunk is the anchors' doing. Anchors are colonists
-// (R = 30 m sight + 16 m buffer) unless a test says otherwise.
+// The camera sits far away with load radius 0, so it holds exactly one chunk of its own and every other loaded chunk
+// is the test's holds' doing.
 
-class ChunkManagerAnchorTest : public ChunkManagerTest {
+class ChunkManagerHoldTest : public ChunkManagerTest {
   protected:
 	void SetUp() override {
 		ChunkManagerTest::SetUp();
 		manager->setLoadRadius(0);
 		manager->setUnloadRadius(0);
+		manager->update(at(-100000.0, -100000.0));
 	}
 
-	void update(std::initializer_list<WorldPoint> anchors, float rangeMeters = kColonistRange) {
-		std::vector<ChunkAnchor> list;
-		for (const WorldPoint& anchor : anchors) {
-			list.push_back({anchor, rangeMeters});
-		}
-		manager->update(farCamera(), list);
-	}
+	[[nodiscard]] bool loaded(int32_t x, int32_t y) const { return manager->isLoaded(ChunkCoordinate(Sheet::Main, x, y)); }
 
-	[[nodiscard]] bool loaded(int32_t x, int32_t y) const {
-		return manager->isLoaded(ChunkCoordinate(Sheet::Main, x, y));
-	}
+	[[nodiscard]] size_t heldChunkCount() const { return manager->loadedChunkCount() - 1; }
 
-	[[nodiscard]] size_t anchorChunkCount() const { return manager->loadedChunkCount() - 1; }
-
-	[[nodiscard]] WorldPoint farCamera() const { return at(-100000.0, -100000.0); }
-
-	static constexpr float kColonistRange = 46.0F;
+	const std::vector<ChunkCoordinate> origin{ChunkCoordinate(Sheet::Main, 0, 0)};
 };
 
-TEST_F(ChunkManagerTest, AnchoredChunkSurvivesCameraLeaving) {
+TEST_F(ChunkManagerTest, HeldChunkSurvivesCameraLeaving) {
 	manager->setLoadRadius(1);
 	manager->setUnloadRadius(2);
-	const std::vector<ChunkAnchor> colony{{at(256.0F, 256.0F), 46.0F}};
+	manager->hold(HoldKind::Mover, chunksNear(at(256.0F, 256.0F), moverNearRange(kColonistRange)));
 
-	manager->update(at(256.0F, 256.0F), colony);
+	manager->update(at(256.0F, 256.0F));
 	manager->finishPendingGeneration();
 
 	// Pan far away: the camera's ring unloads, the colony's chunk stays
-	manager->update(at(5000.0F, 5000.0F), colony);
+	manager->update(at(5000.0F, 5000.0F));
 	EXPECT_TRUE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 0, 0)));
+	EXPECT_TRUE(manager->heldBy(ChunkCoordinate(Sheet::Main, 0, 0), HoldKind::Mover));
+	EXPECT_FALSE(manager->heldBy(ChunkCoordinate(Sheet::Main, 0, 0), HoldKind::View));
 	EXPECT_FALSE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 1, 0)));
 	EXPECT_FALSE(manager->isLoaded(ChunkCoordinate(Sheet::Main, -1, -1)));
 	EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(Sheet::Main, 9, 9));
 }
 
-TEST_F(ChunkManagerAnchorTest, ChunkLoadsOnlyWithinLoadRange) {
-	// 129 m short of the (0,0)/(1,0) border: out of the 128 m load range
-	update({at(383.0F, 256.0F)});
-	EXPECT_TRUE(loaded(0, 0));
-	EXPECT_FALSE(loaded(1, 0));
-	EXPECT_EQ(anchorChunkCount(), 1U);
-
-	// 127 m short: in range
-	update({at(385.0F, 256.0F)});
-	EXPECT_TRUE(loaded(1, 0));
-	EXPECT_EQ(anchorChunkCount(), 2U);
-}
-
-// A mover that sees farther than a colonist (R = 250 m) loads out to R and keeps out to 2R.
-TEST_F(ChunkManagerAnchorTest, LongSightedMoverHoldsChunksOutToItsRange) {
-	constexpr float kRange = 250.0F;
-	// 212 m short of the (0,0)/(1,0) border: past a colonist's 128 m, inside R
-	update({at(300.0F, 256.0F)}, kColonistRange);
-	EXPECT_FALSE(loaded(1, 0));
-	update({at(300.0F, 256.0F)}, kRange);
-	EXPECT_TRUE(loaded(1, 0));
-	EXPECT_FALSE(loaded(-1, 0)) << "300 m from the west border is outside R";
-	EXPECT_EQ(anchorChunkCount(), 2U);
+// Each kind's holds are counted apart: the chunk stays while any hold is left, and unloads on the last.
+TEST_F(ChunkManagerHoldTest, HoldsAreCountedByKind) {
+	manager->hold(HoldKind::Mover, origin);
+	manager->hold(HoldKind::Mover, origin);
+	manager->hold(HoldKind::Building, origin);
+	EXPECT_EQ(manager->holdCount(origin[0], HoldKind::Mover), 2U);
+	EXPECT_EQ(manager->holdCount(origin[0], HoldKind::Building), 1U);
 	manager->finishPendingGeneration();
-	const Chunk* east = manager->getChunk(ChunkCoordinate(Sheet::Main, 1, 0));
+	const Chunk* chunk = manager->getChunk(origin[0]);
+	ASSERT_NE(chunk, nullptr);
 
-	// 412 m from the border: a colonist would drop it (keep 256 m), this mover keeps it (2R = 500 m)
-	update({at(100.0F, 256.0F)}, kRange);
-	manager->finishPendingGeneration();
-	EXPECT_EQ(manager->getChunk(ChunkCoordinate(Sheet::Main, 1, 0)), east);
-	update({at(100.0F, 256.0F)}, kColonistRange);
-	EXPECT_FALSE(loaded(1, 0));
+	manager->release(HoldKind::Mover, origin);
+	manager->release(HoldKind::Mover, origin);
+	EXPECT_FALSE(manager->heldBy(origin[0], HoldKind::Mover));
+	EXPECT_TRUE(manager->heldBy(origin[0], HoldKind::Building));
+	EXPECT_EQ(manager->getChunk(origin[0]), chunk) << "the building's hold keeps it";
 
-	// 507 m: past 2R
-	update({at(300.0F, 256.0F)}, kRange);
-	manager->finishPendingGeneration();
-	update({at(5.0F, 256.0F)}, kRange);
-	EXPECT_FALSE(loaded(1, 0));
-}
-
-TEST_F(ChunkManagerAnchorTest, PacingAcrossLoadBoundaryDoesNotThrash) {
-	update({at(385.0F, 256.0F)});
-	manager->finishPendingGeneration();
-	ASSERT_TRUE(loaded(1, 0));
-	const Chunk* east = manager->getChunk(ChunkCoordinate(Sheet::Main, 1, 0));
-
-	// Back and forth across the load boundary, and out to the edge of the keep range:
-	// the chunk loaded once and is held throughout
-	for (const float x : {383.0F, 385.0F, 383.0F, 300.0F, 257.0F, 385.0F, 257.0F}) {
-		update({at(x, 256.0F)});
-		EXPECT_EQ(manager->getChunk(ChunkCoordinate(Sheet::Main, 1, 0)), east) << "anchor at x=" << x;
-	}
-
-	// 256 m from the border is outside the keep range
-	update({at(256.0F, 256.0F)});
-	EXPECT_FALSE(loaded(1, 0));
-	EXPECT_TRUE(loaded(0, 0));
-}
-
-TEST_F(ChunkManagerAnchorTest, AnchorNearCornerHoldsFourChunks) {
-	update({at(500.0F, 500.0F)});
-	manager->finishPendingGeneration();
-	EXPECT_TRUE(loaded(0, 0));
-	EXPECT_TRUE(loaded(1, 0));
-	EXPECT_TRUE(loaded(0, 1));
-	EXPECT_TRUE(loaded(1, 1));
-	EXPECT_EQ(anchorChunkCount(), 4U);
-
-	// Halfway between the corner and the chunk center: all four are still kept
-	update({at(378.0F, 378.0F)});
-	EXPECT_EQ(anchorChunkCount(), 4U);
-}
-
-TEST_F(ChunkManagerAnchorTest, RemovingAnchorLetsChunkUnload) {
-	update({at(256.0F, 256.0F)});
-	manager->finishPendingGeneration();
-	ASSERT_TRUE(loaded(0, 0));
-
-	update({});
+	manager->release(HoldKind::Building, origin);
+	EXPECT_FALSE(manager->held(origin[0]));
 	EXPECT_FALSE(loaded(0, 0));
-	EXPECT_EQ(anchorChunkCount(), 0U);
+	EXPECT_EQ(heldChunkCount(), 0U);
 }
 
-TEST_F(ChunkManagerAnchorTest, ManyAnchorsInOneChunkCostOneChunk) {
-	// 1000 anchors spread over the middle of chunk (0,0), each over 128 m from every border
-	std::vector<ChunkAnchor> crowd;
-	for (int i = 0; i < 1000; ++i) {
-		crowd.push_back({at(200.0F + static_cast<float>(i % 40) * 2.8F, 200.0F + static_cast<float>(i / 40) * 4.4F), kColonistRange});
-	}
-	manager->update(farCamera(), crowd);
+// A chunk's record is there from its first hold, before its ground; given back before its ground is ready, the chunk
+// is dropped and its job never hands it out.
+TEST_F(ChunkManagerHoldTest, AChunkGivenBackWhileGeneratingIsDropped) {
+	const std::shared_ptr<ChunkChanges> changes = manager->subscribe();
+	manager->hold(HoldKind::Mover, origin);
+	EXPECT_TRUE(manager->held(origin[0]));
 	EXPECT_TRUE(loaded(0, 0));
-	EXPECT_EQ(anchorChunkCount(), 1U);
+	EXPECT_FALSE(manager->groundReady(origin[0]));
+
+	manager->release(HoldKind::Mover, origin);
+	EXPECT_FALSE(loaded(0, 0));
+	manager->finishPendingGeneration();
+	EXPECT_EQ(manager->getChunk(origin[0]), nullptr);
+	for (const ChunkChange& change : changes->take()) {
+		EXPECT_NE(change.coordinate, origin[0]) << "a dropped chunk is never reported";
+	}
+}
+
+// The last hold on a generated chunk unloads it there and then, and its readers hear it.
+TEST_F(ChunkManagerHoldTest, TheLastHoldGoingUnloadsTheChunk) {
+	manager->hold(HoldKind::Mover, origin);
+	manager->finishPendingGeneration();
+	manager->markPlaced(origin[0]);
+	const std::shared_ptr<ChunkChanges> changes = manager->subscribe();
+	(void)changes->take();
+
+	manager->release(HoldKind::Mover, origin);
+	EXPECT_FALSE(manager->groundReady(origin[0]));
+	EXPECT_FALSE(manager->placed(origin[0]));
+	EXPECT_EQ(changes->take(), (std::vector<ChunkChange>{{origin[0], ChunkChangeKind::Unloaded}}));
+}
+
+// A thousand holds in one chunk cost one chunk.
+TEST_F(ChunkManagerHoldTest, ManyHoldsInOneChunkCostOneChunk) {
+	for (int i = 0; i < 1000; ++i) {
+		manager->hold(HoldKind::Mover, origin);
+	}
+	EXPECT_TRUE(loaded(0, 0));
+	EXPECT_EQ(heldChunkCount(), 1U);
+	EXPECT_EQ(manager->holdCount(origin[0], HoldKind::Mover), 1000U);
+	manager->finishPendingGeneration();
+}
+
+// The camera's View hold is its load square, row by row, and what is in view; chunks it leaves stay held until they
+// are past the unload radius, so a pan away and back inside that trail loads nothing again.
+TEST_F(ChunkManagerTest, CameraPanInsideItsTrailReloadsNothing) {
+	manager->setLoadRadius(1);
+	manager->setUnloadRadius(2);
+	manager->update(at(256.0F, 256.0F));
+	manager->finishPendingGeneration();
+	ASSERT_EQ(manager->viewChunks().size(), 9U);
+	EXPECT_EQ(manager->viewChunks().front(), WorldGrid::active().neighbor(ChunkCoordinate(Sheet::Main, 0, 0), -1, -1).value());
+	const std::vector<const Chunk*> before = manager->getLoadedChunks();
+
+	for (const glm::dvec2 camera : {glm::dvec2(768.0, 256.0), glm::dvec2(768.0, 768.0), glm::dvec2(256.0, 768.0), glm::dvec2(256.0, 256.0)}) {
+		manager->update(at(camera.x, camera.y));
+		manager->finishPendingGeneration();
+	}
+	for (const Chunk* chunk : before) {
+		EXPECT_EQ(manager->getChunk(chunk->coordinate()), chunk) << "chunk " << chunk->coordinate().column() << ", " << chunk->coordinate().row() << " loaded again";
+	}
+	EXPECT_EQ(manager->viewChunks().size(), 9U);
+
+	manager->update(at(2304.0F, 256.0F)); // chunk (4, 0): column 1 is three chunks off
+	EXPECT_FALSE(manager->heldBy(ChunkCoordinate(Sheet::Main, 1, 0), HoldKind::View));
+	EXPECT_TRUE(manager->heldBy(ChunkCoordinate(Sheet::Main, 2, 0), HoldKind::View)) << "two chunks off, in the trail";
+	EXPECT_EQ(std::count(manager->viewChunks().begin(), manager->viewChunks().end(), ChunkCoordinate(Sheet::Main, 2, 0)), 0)
+		<< "in the trail, not in view";
 }
 
 // ============================================================================
@@ -739,26 +741,28 @@ TEST_F(ChunkManagerTest, RapidCameraMovement) {
 	EXPECT_LE(manager->loadedChunkCount(), 25);  // Shouldn't accumulate too many
 }
 
-// The camera loads only the chunks its filter allows; an anchor loads its own regardless, a chunk
+// The camera loads only the chunks its filter allows; a mover loads its own regardless, a chunk
 // already loaded stays while the camera holds it, and one the filter turns to allowing loads then.
 TEST_F(ChunkManagerTest, CameraLoadsOnlyWhatItsFilterAllows) {
 	manager->setLoadRadius(1);
 	bool eastAllowed = false;
 	manager->setCameraLoads([&eastAllowed](ChunkCoordinate coord) { return coord == ChunkCoordinate(Sheet::Main, 0, 0) || (eastAllowed && coord == ChunkCoordinate(Sheet::Main, 1, 0)); });
 
-	const std::vector<ChunkAnchor> mover{{at(-256.0F, 256.0F), 46.0F}};
-	manager->update(at(256.0F, 256.0F), mover);
+	manager->hold(HoldKind::Mover, std::vector{at(-256.0F, 256.0F).chunk()});
+	manager->update(at(256.0F, 256.0F));
 	EXPECT_TRUE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 0, 0)));
 	EXPECT_TRUE(manager->isLoaded(at(-256.0F, 256.0F).chunk())) << "the mover's own";
 	EXPECT_FALSE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 1, 0)));
 	EXPECT_EQ(manager->loadedChunkCount(), 2U);
 
+	EXPECT_EQ(manager->viewChunks(), std::vector{ChunkCoordinate(Sheet::Main, 0, 0)}) << "what is in view is what the filter let it take";
+
 	eastAllowed = true;
-	manager->update(at(256.0F, 256.0F), mover);
+	manager->update(at(256.0F, 256.0F));
 	EXPECT_TRUE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 1, 0)));
 	EXPECT_EQ(manager->loadedChunkCount(), 3U);
 
 	eastAllowed = false;
-	manager->update(at(256.0F, 256.0F), mover);
+	manager->update(at(256.0F, 256.0F));
 	EXPECT_TRUE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 1, 0))) << "loaded, so kept while the camera holds it";
 }

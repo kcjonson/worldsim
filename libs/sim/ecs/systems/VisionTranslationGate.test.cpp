@@ -56,7 +56,6 @@
 #include <numbers>
 #include <string>
 #include <tuple>
-#include <unordered_set>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -126,7 +125,6 @@ namespace ecs {
 
 			assets::AssetRegistry&				registry = assets::AssetRegistry::Get();
 			assets::PlacementExecutor			executor(registry);
-			std::unordered_set<world::ChunkCoordinate> processed;
 			{
 				std::vector<assets::AsyncChunkPlacementResult> results;
 				for (const auto& [defName, where] : {std::pair{kTallBodyDefName, kTallBody}, std::pair{kTrunkDefName, kTrunk}, std::pair{kTargetDefName, kTarget}}) {
@@ -143,16 +141,16 @@ namespace ecs {
 					found->spatialIndex.insert(entity);
 				}
 				for (assets::AsyncChunkPlacementResult& result : results) {
-					processed.insert(result.coord);
 					executor.storeChunkResult(std::move(result));
 				}
 			}
-			placeNothingElsewhere(executor, &processed, {world::Sheet::Main, originChunk.column() - 2, originChunk.row() - 2}, {world::Sheet::Main, originChunk.column() + 2, originChunk.row() + 2});
+			placeNothingElsewhere(executor, {world::Sheet::Main, originChunk.column() - 2, originChunk.row() - 2}, {world::Sheet::Main, originChunk.column() + 2, originChunk.row() + 2});
 			world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(7, world::SyntheticMap{}));
 			chunks.setLoadRadius(1);
 			chunks.setUnloadRadius(2);
 			chunks.update(origin);
 			chunks.finishPendingGeneration();
+			placeEveryChunk(chunks);
 
 			construction::ConstructionWorld construction;
 			const construction::SegmentCommitResult wall =
@@ -168,12 +166,12 @@ namespace ecs {
 			NavigationSystem&		nav = world.registerSystem<NavigationSystem>();
 			PlayerVisibilitySystem& visibility = world.registerSystem<PlayerVisibilitySystem>();
 			vision.setUpdateInterval(1);
-			vision.setPlacementData(&executor, &processed);
+			vision.setPlacementData(&executor);
 			vision.setChunkManager(&chunks);
 			vision.setConstructionWorld(&construction);
 			visibility.setConstructionWorld(&construction);
 			nav.setChunkManager(&chunks);
-			nav.setPlacementData(&executor, &processed);
+			nav.setPlacementData(&executor);
 			nav.setConstructionWorld(&construction);
 
 			const EntityID colonist = world.createEntity();
@@ -348,6 +346,7 @@ namespace ecs {
 			chunks.setLoadRadius(0);
 			chunks.update(corner + glm::dvec2(40.0, 40.0));
 			chunks.finishPendingGeneration();
+			placeEveryChunk(chunks);
 			const world::Chunk* generated = chunks.getChunk(corner.chunk());
 			ASSERT_NE(generated, nullptr);
 			const std::vector<Vec2i64>& shore = generated->terrainPolygons().shorePoints;

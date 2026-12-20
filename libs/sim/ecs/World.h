@@ -1,10 +1,12 @@
 #pragma once
 
+#include "ChunkHolds.h"
 #include "ISystem.h"
 #include "Registry.h"
 #include "View.h"
 
 #include <algorithm>
+#include <cassert>
 #include <chrono>
 #include <functional>
 #include <memory>
@@ -51,13 +53,18 @@ public:
         return registry.createEntity();
     }
 
-    /// Destroy an entity; each destroy observer hears of it first.
+    /// Destroy an entity; each destroy observer hears of it first, and the chunks it held are given back.
     void destroyEntity(EntityID entity) {
         for (const auto& observer : destroyObservers) {
             observer(entity);
         }
+        holdRegistry.release(entity);
         registry.destroyEntity(entity);
     }
+
+    /// The things that hold chunks (setPosition moves their holds).
+    [[nodiscard]] ChunkHolds& chunkHolds() { return holdRegistry; }
+    [[nodiscard]] const ChunkHolds& chunkHolds() const { return holdRegistry; }
 
     /// Hear of every entity destroyed, just before it goes.
     void addDestroyObserver(std::function<void(EntityID)> observer) {
@@ -220,6 +227,8 @@ public:
         for (auto& system : systems) {
             system->endTick();
         }
+        // Debug only: a holder whose chunks don't match its position was moved by a write that skipped setPosition.
+        assert(holdRegistry.strayHolders(*this).empty() && "a chunk holder moved without setPosition");
     }
 
     /// Get timing information from last update (for profiling)
@@ -256,6 +265,7 @@ private:
     }
 
     Registry registry;
+    ChunkHolds holdRegistry;
     std::vector<std::function<void(EntityID)>> destroyObservers;
     std::vector<std::unique_ptr<ISystem>> systems;
     std::unordered_map<std::type_index, ISystem*> systemMap;
