@@ -209,9 +209,11 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
 
         renderData.push_back(std::move(placed));
     }
-    // Every item and pile is in, so a figure standing beside one can be keyed after it (skeleton-figures 5.9).
+    // Every figure is in, so the frame's build goes to the one that has waited longest, and every item and pile is in,
+    // so a figure standing beside one can be keyed after it (skeleton-figures 5.9, 5.15).
+    figures.buildWaiting();
     for (const FigureRecord& figure : figureRecords) {
-        figures.orderBeside(figure.entity, renderData[figure.record], groundSpans);
+        figures.finish(figure.entity, renderData[figure.record], groundSpans);
     }
     figures.endFrame();
 }

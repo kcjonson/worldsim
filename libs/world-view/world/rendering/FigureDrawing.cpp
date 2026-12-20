@@ -120,8 +120,6 @@ namespace worldview {
 		frame = newFrame;
 		++frameIndex;
 		frameCounters = {};
-		longestWait = nextLongestWait;
-		nextLongestWait = 0;
 		// A cleared registry frees its figure defs, and a new def may stand where an old one did. A mesh is built under
 		// the view config (the height ratio, the outline), so a change of it leaves every mesh and shape stale.
 		const uint64_t generation = assets::AssetRegistry::Get().generation();
@@ -233,63 +231,114 @@ namespace worldview {
 
 		Held& mine = held[entity];
 		mine.frame = frameIndex;
+		mine.look = look;
+		mine.ground = world::offset(frame.origin, pose.point.value_or(location->point));
+		mine.atPosePoint = pose.point.has_value();
+		mine.restingKey = restingDrawKey(pose, frame.origin);
+		const auto take = [&](const FigureKey& at, Cached& cached) {
+			cached.usedFrame = frameIndex;
+			mine.mesh = cached.mesh;
+			mine.key = at;
+		};
 		if (const auto found = cache.find(key); found != cache.end()) {
-			found->second.usedFrame = frameIndex;
-			mine.mesh = found->second.mesh;
+			take(key, found->second);
+			mine.waitingSince = 0;
+		} else if (mine.mesh == nullptr || mine.key.clip->lying != clip->lying) {
+			// Nothing to draw meanwhile, or a mesh that stands where this one lies: built whatever the frame has built.
+			mine.mesh = built(key, *look);
 			mine.key = key;
 			mine.waitingSince = 0;
 		} else {
-			// A build is put off while the figure has a mesh to draw meanwhile, unless that mesh stands where this one
-			// lies. The frame's builds go to whoever has waited longest, so no figure is left behind by the others.
-			const bool	   mustBuild = mine.mesh == nullptr || mine.key.clip->lying != clip->lying;
-			const uint64_t waited = mine.waitingSince != 0 ? frameIndex - mine.waitingSince : 0;
-			if (mustBuild || (frameCounters.meshesRebuilt < kBuildsPerFrame && waited >= longestWait)) {
-				mine.mesh = built(key, *look);
-				mine.key = key;
-				mine.waitingSince = 0;
-			} else {
-				if (mine.waitingSince == 0) {
-					mine.waitingSince = frameIndex;
-				}
-				nextLongestWait = std::max(nextLongestWait, waited + 1);
-				++frameCounters.meshesDeferred;
-				if (const auto kept = cache.find(mine.key); kept != cache.end()) {
-					kept->second.usedFrame = frameIndex;
+			mine.wanted = key;
+			if (mine.waitingSince == 0) {
+				mine.waitingSince = frameIndex;
+			}
+			// A step of the cycle either side of his is nearer his pose than the mesh he holds.
+			if (const uint16_t phases = figurePhaseSteps(density); !holdsOnePose(*clip)) {
+				for (const uint16_t step : {static_cast<uint16_t>((key.phaseStep + 1) % phases), static_cast<uint16_t>((key.phaseStep + phases - 1) % phases)}) {
+					FigureKey beside = key;
+					beside.phaseStep = step;
+					if (const auto found = cache.find(beside); found != cache.end()) {
+						take(beside, found->second);
+						break;
+					}
 				}
 			}
 		}
 		if (mine.mesh == nullptr) {
 			return std::nullopt;
 		}
-		frameCounters.orderLoops += static_cast<uint32_t>(mine.mesh->orderLoops);
-		// Placed as the mesh he draws was built, which is his pose's unless its build was put off.
-		const FigureKey& drawn = mine.key;
-		const bool		 lying = drawn.clip->lying;
-
+		place(mine);
 		assets::EntitySprite placed;
-		placed.position = world::offset(frame.origin, pose.point.value_or(location->point));
-		if (lying && !pose.point.has_value()) {
-			// The mesh of a lying figure is about its head; asleep where he stood, his hips stay where he stood.
-			const float turn = static_cast<float>(drawn.turnStep) * kFullTurn / static_cast<float>(figureTurnSteps(drawn.figure->detailLevels[drawn.level]));
-			placed.position -= glm::vec2{-std::sin(turn), std::cos(turn)} * look->lyingLength;
-		}
-		const std::optional<float> restingKey = restingDrawKey(pose, frame.origin);
-		placed.anchorY = restingKey.value_or(assets::figureAnchorY(placed.position.y, lying, mine.mesh->frontGroundY));
+		placed.position = mine.position;
+		placed.anchorY = mine.anchorY;
 		placed.figureMesh = &mine.mesh->mesh;
-		mine.position = placed.position;
-		mine.anchorY = placed.anchorY;
-		mine.standing = !lying && !restingKey.has_value();
 		return placed;
 	}
 
-	void FigureDrawing::orderBeside(ecs::EntityID entity, assets::EntitySprite& record, std::span<const assets::GroundSpan> spans) {
+	void FigureDrawing::place(Held& mine) const {
+		const FigureKey& drawn = mine.key;
+		const bool		 lying = drawn.clip->lying;
+		mine.position = mine.ground;
+		if (lying && !mine.atPosePoint) {
+			// The mesh of a lying figure is about its head; asleep where he stood, his hips stay where he stood.
+			const float turn = static_cast<float>(drawn.turnStep) * kFullTurn / static_cast<float>(figureTurnSteps(drawn.figure->detailLevels[drawn.level]));
+			mine.position -= glm::vec2{-std::sin(turn), std::cos(turn)} * mine.look->lyingLength;
+		}
+		mine.anchorY = mine.restingKey.value_or(assets::figureAnchorY(mine.position.y, lying, mine.mesh->frontGroundY));
+		mine.standing = !lying && !mine.restingKey.has_value();
+	}
+
+	void FigureDrawing::buildWaiting() {
+		const auto waits = [this](const Held& mine) { return mine.frame == frameIndex && mine.waitingSince != 0; };
+		while (frameCounters.meshesRebuilt < kBuildsPerFrame) {
+			Held* longest = nullptr;
+			for (auto& [entity, mine] : held) {
+				if (waits(mine) && (longest == nullptr || mine.waitingSince < longest->waitingSince)) {
+					longest = &mine;
+				}
+			}
+			if (longest == nullptr) {
+				break;
+			}
+			std::shared_ptr<const assets::FigureMesh> mesh = built(longest->wanted, *longest->look);
+			longest->waitingSince = 0;
+			if (mesh == nullptr) {
+				continue;
+			}
+			// Every figure waiting at that key has it now.
+			for (auto& [entity, mine] : held) {
+				if ((&mine == longest || waits(mine)) && mine.wanted == longest->wanted) {
+					mine.mesh = mesh;
+					mine.key = mine.wanted;
+					mine.waitingSince = 0;
+					place(mine);
+				}
+			}
+		}
+		for (auto& [entity, mine] : held) {
+			if (waits(mine)) {
+				++frameCounters.meshesDeferred;
+				if (const auto kept = cache.find(mine.key); kept != cache.end()) {
+					kept->second.usedFrame = frameIndex;
+				}
+			}
+		}
+	}
+
+	void FigureDrawing::finish(ecs::EntityID entity, assets::EntitySprite& record, std::span<const assets::GroundSpan> spans) {
 		const auto found = held.find(entity);
-		if (found == held.end() || !found->second.standing) {
+		if (found == held.end() || found->second.mesh == nullptr) {
 			return;
 		}
 		Held& mine = found->second;
-		mine.anchorY = assets::figureKeyBeside(mine.position.y, mine.position.x + mine.mesh->minX, mine.position.x + mine.mesh->maxX, spans);
+		frameCounters.orderLoops += static_cast<uint32_t>(mine.mesh->orderLoops);
+		if (mine.standing) {
+			mine.anchorY = assets::figureKeyBeside(mine.position.y, mine.position.x + mine.mesh->minX, mine.position.x + mine.mesh->maxX, spans);
+		}
+		record.position = mine.position;
 		record.anchorY = mine.anchorY;
+		record.figureMesh = &mine.mesh->mesh;
 	}
 
 	std::optional<FigureDrawing::Placed> FigureDrawing::placed(ecs::EntityID entity) const {

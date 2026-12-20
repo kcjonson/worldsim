@@ -83,17 +83,21 @@ namespace worldview {
 		void beginFrame(const Frame& frame);
 
 		/// The stream record of `entity`, a creature whose def is the figure def `def`, doing what `pose` says: its
-		/// clip advanced and its turn eased in its AnimationState, its mesh found or built. Past kBuildsPerFrame a
-		/// figure that holds a mesh keeps it for the frame, and the one that has waited longest builds first in the
-		/// next; a figure that holds none, or that lies down or gets up, is built whatever the frame has built. None
-		/// when the mesh cannot be built (logged once a def).
+		/// clip advanced and its turn eased in its AnimationState, its mesh found in the table. A figure that holds no
+		/// mesh, or that lies down or gets up, has a missing one built here; any other waits for buildWaiting with
+		/// the mesh it holds, or the next step of its cycle either way when the table has that. None when the mesh
+		/// cannot be built (logged once a def).
 		[[nodiscard]] std::optional<assets::EntitySprite>
 		record(ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, const ecs::CreaturePose& pose);
 
-		/// Keys `entity`'s record of this frame, and what `placed` answers for it, after the low solids it stands beside
-		/// (assets::figureKeyBeside), their spans in the record's metres. A figure lying down or resting on an item
-		/// keeps the key it has.
-		void orderBeside(ecs::EntityID entity, assets::EntitySprite& record, std::span<const assets::GroundSpan> spans);
+		/// Once every figure of the frame is recorded: builds kBuildsPerFrame of the meshes figures wait for, less what
+		/// record built, the longest wait first, so no figure is left behind by the others.
+		void buildWaiting();
+
+		/// Finishes `entity`'s record of this frame, after buildWaiting: the mesh it draws and where, and its key, and
+		/// what `placed` answers for it, after the low solids it stands beside (assets::figureKeyBeside), their spans in
+		/// the record's metres. A figure lying down or resting on an item keeps the key it has.
+		void finish(ecs::EntityID entity, assets::EntitySprite& record, std::span<const assets::GroundSpan> spans);
 
 		/// Ends a frame: figures not drawn in it let go of their meshes, and the meshes held shrink to the bound.
 		void endFrame();
@@ -140,7 +144,12 @@ namespace worldview {
 			FigureKey								  key; ///< the key of the mesh it draws, which is not its pose's while it waits
 			std::shared_ptr<const assets::FigureMesh> mesh;
 			uint64_t								  frame = 0;
+			FigureKey								  wanted;			///< its pose's key, while it waits
 			uint64_t								  waitingSince = 0; ///< the frame its build was first put off; 0 when it draws its own
+			const Look*								  look = nullptr;
+			glm::vec2								  ground{0.0F};		///< where its pose or its Location puts it
+			bool									  atPosePoint = false;
+			std::optional<float>					  restingKey;
 			glm::vec2								  position{0.0F};
 			float									  anchorY = 0.0F;
 			bool									  standing = false; ///< keyed at its origin: not lying, resting on nothing
@@ -154,14 +163,14 @@ namespace worldview {
 		[[nodiscard]] const Look*								lookOf(const assets::AssetDefinition& def);
 		[[nodiscard]] std::shared_ptr<const assets::FigureMesh> built(const FigureKey& key, const Look& look);
 		[[nodiscard]] Shape*									shapeOf(ecs::EntityID entity);
+		/// Where the mesh `mine` draws goes and its depth key, from the key that mesh was built at.
+		void place(Held& mine) const;
 
 		Frame														 frame;
 		uint64_t													 frameIndex = 0;
 		uint64_t													 registryGeneration = 0;
 		uint64_t													 viewRevision = 0;
 		Counters													 frameCounters;
-		uint64_t													 longestWait = 0;	  ///< frames the longest waiter of the last frame has waited by this one
-		uint64_t													 nextLongestWait = 0; ///< the same, gathered for the next
 		std::unordered_map<const assets::FigureDef*, Look>			 looks;
 		std::unordered_map<FigureKey, Cached, FigureKeyHash>		 cache;
 		size_t														 cacheBytes = 0;
