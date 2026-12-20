@@ -14,7 +14,7 @@
 namespace planetview {
 
 namespace {
-// Base-tier resolution cap. Up to n=2048 mip 0 carries one texel per tile, which is
+// The colour textures' base-tier resolution cap, texels a rhombus edge, not the bake's n. Up to n=2048 mip 0 carries one texel per tile, which is
 // exactly what the shader's analytic per-pixel hex render reads (one exact tile
 // color per cell); finer than one-texel-per-tile is never needed. Above it (up to
 // kMaxGridSubdivision, 4096) the texel->vertex map downsamples, which keeps the

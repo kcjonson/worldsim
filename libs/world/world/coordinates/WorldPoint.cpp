@@ -114,8 +114,12 @@ namespace world {
 	}
 
 	geometry::Vec2i64 WorldPoint::millimeters() const {
-		const Nanometers place = nanometers();
-		return {toMillimeters(place.x), toMillimeters(place.y)};
+		const Nanometers  place = nanometers();
+		const SheetExtent extent = WorldGrid::active().extent(sheet());
+		// x is reduced in nanometres, and one within half a millimetre below the width rounds up onto it: reduced
+		// again, it is the seam's column 0.
+		const std::int64_t x = toMillimeters(place.x);
+		return {extent.wraps ? floorModulo(x, extent.highX / kPerMillimeter) : x, toMillimeters(place.y)};
 	}
 
 	bool WorldPoint::onMillimeterLattice() const {

@@ -139,6 +139,16 @@ TEST_F(EarthSheetPointTest, MillimeterRoundingTiesUp) {
 	EXPECT_EQ(at(-2.0004, 2.0006).millimeters(), geometry::Vec2i64(widthMm - 2000, 2001)) << "west of the seam";
 }
 
+// A place within half a millimetre below the sheet's width rounds onto the seam, which is column 0, not the width.
+TEST_F(EarthSheetPointTest, MillimetersAtTheSeamAreReduced) {
+	const std::int64_t widthMm = WorldGrid::active().widthNanometers() / nanometers::kPerMillimeter;
+	EXPECT_EQ(at(-0.0000004, 3.0).millimeters(), geometry::Vec2i64(0, 3000)) << "0.4 um west of the seam";
+	EXPECT_EQ(at(0.0000004, 3.0).millimeters(), geometry::Vec2i64(0, 3000)) << "0.4 um east of the seam";
+	EXPECT_EQ(at(-0.0004, 3.0).millimeters(), geometry::Vec2i64(0, 3000)) << "0.4 mm west of the seam";
+	EXPECT_EQ(at(-0.0005, 3.0).millimeters(), geometry::Vec2i64(0, 3000)) << "a tie at the seam rounds up onto it";
+	EXPECT_EQ(at(-0.0006, 3.0).millimeters(), geometry::Vec2i64(widthMm - 1, 3000));
+}
+
 TEST_F(EarthSheetPointTest, FromMillimetersIsOnTheLattice) {
 	const std::int64_t widthMm = WorldGrid::active().widthNanometers() / nanometers::kPerMillimeter;
 	const WorldPoint   place = WorldPoint::fromMillimeters(Sheet::Main, {-12'345, 67'890});
