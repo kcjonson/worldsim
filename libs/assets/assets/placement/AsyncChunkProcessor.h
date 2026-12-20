@@ -21,6 +21,7 @@
 #include <world/chunk/SurfaceField.h>
 #include <world/chunk/TerrainPolygonQuery.h>
 #include <world/chunk/TileBiomes.h>
+#include <world/coordinates/Nanometers.h>
 
 #include <array>
 #include <chrono>
@@ -109,7 +110,13 @@ namespace assets {
 			placementContext.neighborBiome = [this](int32_t columnSteps, int32_t rowSteps, uint16_t x, uint16_t y) {
 				return neighborBiomes(columnSteps, rowSteps).at(x, y).primary;
 			};
-			placementContext.isWater = [this](world::WorldPoint point) { return world::isInsideWater(water, data.coord, point); };
+			// The rings are millimetres in the chunk's frame: the spot to the nanometre, then the nearest millimetre, as
+			// Frame::millimeters takes a point
+			placementContext.isWater = [this](glm::dvec2 metersInChunk) {
+				using world::nanometers::fromMeters;
+				using world::nanometers::toMillimeters;
+				return water.isInsideWater({toMillimeters(fromMeters(metersInChunk.x)), toMillimeters(fromMeters(metersInChunk.y))});
+			};
 			placementContext.landSurface = [this](glm::vec2 pos) {
 				return world::evaluateSurfaceField(land, world::tilePointOf(pos.x, pos.y), data.landParams).surface;
 			};
@@ -201,7 +208,7 @@ namespace assets {
 					entityPtrs.push_back(&entity);
 				}
 				result.bakedMesh = assets::bakeChunkEntities(
-					entityPtrs, chunkData.coord,
+					entityPtrs,
 					[](const PlacedEntity& entity) -> const cedar::TessellatedMesh* {
 						if (assets::isGroundcoverDef(entity.defName)) {
 							return nullptr; // groundcover renders via the instanced path, not baking

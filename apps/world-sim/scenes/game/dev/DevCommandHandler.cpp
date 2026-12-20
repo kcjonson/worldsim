@@ -1326,8 +1326,8 @@ namespace world_sim {
 		constexpr float kNearSearchMeters = 200.0F;
 
 		// The placed statics over a rect, with the chunk squares placement holds data for.
-		std::vector<assets::FloraRect>			 loadedAreas;
-		std::vector<const assets::PlacedEntity*> entities;
+		std::vector<assets::FloraRect>					  loadedAreas;
+		std::vector<assets::PlacementExecutor::PlacedHit> entities;
 		const auto gather = [&](const assets::FloraRect& area) {
 			const world::WorldPoint low = devPointFromLanding(glm::dvec2(area.minX, area.minY));
 			const glm::dvec2		size = world::offsetExact(low, devPointFromLanding(glm::dvec2(area.maxX, area.maxY)));
@@ -1338,27 +1338,29 @@ namespace world_sim {
 				}
 				const glm::vec2 corner(devMetersFromLanding(world::WorldPoint(coord, glm::dvec2(0.0))));
 				loadedAreas.push_back({corner.x, corner.y, corner.x + world::kChunkWorldSize, corner.y + world::kChunkWorldSize});
-				const auto nearby = index->queryBox(low, glm::vec2(size));
-				entities.insert(entities.end(), nearby.begin(), nearby.end());
+				for (const assets::PlacedEntity* entity : index->queryBox(assets::metersInChunk(world::WorldGrid::active(), coord, low), glm::vec2(size))) {
+					entities.push_back({coord, entity});
+				}
 			}
 		};
 
 		auto&											 registry = assets::AssetRegistry::Get();
 		std::unordered_map<std::string, assets::FloraDefTraits> traits;
 		const auto describeDefs = [&] {
-			for (const assets::PlacedEntity* e : entities) {
-				if (!e->isTallOccluder || traits.contains(e->defName)) {
+			for (const assets::PlacementExecutor::PlacedHit& hit : entities) {
+				const assets::PlacedEntity* placed = hit.entity;
+				if (!placed->isTallOccluder || traits.contains(placed->defName)) {
 					continue;
 				}
-				assets::FloraDefTraits t;
-				if (const auto* def = registry.getDefinition(e->defName); def != nullptr && assets::isTreeDef(*def)) {
-					t.isTree = true;
-					t.woodPerTree = assets::woodPerTree(*def);
+				assets::FloraDefTraits defTraits;
+				if (const auto* def = registry.getDefinition(placed->defName); def != nullptr && assets::isTreeDef(*def)) {
+					defTraits.isTree = true;
+					defTraits.woodPerTree = assets::woodPerTree(*def);
 					for (const assets::AgeClass& age : def->ageClasses) {
-						t.ageClassNames.push_back(age.name);
+						defTraits.ageClassNames.push_back(age.name);
 					}
 				}
-				traits.emplace(e->defName, t);
+				traits.emplace(placed->defName, defTraits);
 			}
 		};
 

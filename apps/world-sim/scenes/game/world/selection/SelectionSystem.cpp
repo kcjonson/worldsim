@@ -113,8 +113,9 @@ namespace {
 	}
 
 	// `frameMeters` is the click in `frame`, where the entity is placed too.
-	bool placedUnderClick(const assets::PlacedEntity& pe, const world::Frame& frame, glm::vec2 frameMeters, float fallbackRadius) {
-		return underClick(pe.templateId, assets::InstanceTransform(frame.meters(pe.point), pe.rotation, pe.scale), frameMeters, fallbackRadius);
+	bool placedUnderClick(const assets::PlacementExecutor::PlacedHit& hit, const world::Frame& frame, glm::vec2 frameMeters, float fallbackRadius) {
+		const assets::PlacedEntity& pe = *hit.entity;
+		return underClick(pe.templateId, assets::InstanceTransform(frame.meters(pe.point(hit.chunk)), pe.rotation, pe.scale), frameMeters, fallbackRadius);
 	}
 
 	bool spriteUnderClick(const assets::EntitySprite& sprite, glm::vec2 worldPos, float fallbackRadius) {
@@ -583,7 +584,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		auto&		assetRegistry = assets::AssetRegistry::Get();
 		const float queryRadius = std::max(assetRegistry.maxReachMeters(), kSelectionRadius);
 
-		std::vector<const assets::PlacedEntity*> hits;
+		std::vector<assets::PlacementExecutor::PlacedHit> hits;
 		for (const assets::PlacementExecutor::PlacedHit& hit : placementExecutor->placedNear(point, queryRadius)) {
 			const assets::PlacedEntity* placedEntity = hit.entity;
 			// Only select entities with capabilities (not grass/decorative)
@@ -591,23 +592,26 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 			if (def == nullptr || !def->capabilities.hasAny()) {
 				continue;
 			}
-			if (visibility != nullptr && !visibility->isSeen(placedEntity->point)) {
+			if (visibility != nullptr && !visibility->isSeen(placedEntity->point(hit.chunk))) {
 				continue;
 			}
-			if (!placedUnderClick(*placedEntity, clickFrame, worldPos, kSelectionRadius)) {
+			if (!placedUnderClick(hit, clickFrame, worldPos, kSelectionRadius)) {
 				continue;
 			}
-			hits.push_back(placedEntity);
+			hits.push_back(hit);
 		}
 
 		// stable_sort so entities with equal anchorY keep a deterministic order (matches
 		// WorldDepthSort's stability): the candidate-key vector stays identical across
 		// same-spot clicks, so click-cycling advances instead of resetting.
-		std::stable_sort(hits.begin(), hits.end(), [&clickFrame](const assets::PlacedEntity* a, const assets::PlacedEntity* b) {
-			return clickFrame.meters(a->point).y + a->anchorRise > clickFrame.meters(b->point).y + b->anchorRise; // largest anchorY = frontmost
+		const auto anchorYOf = [&clickFrame](const assets::PlacementExecutor::PlacedHit& hit) {
+			return clickFrame.meters(hit.entity->point(hit.chunk)).y + hit.entity->anchorRise;
+		};
+		std::stable_sort(hits.begin(), hits.end(), [&anchorYOf](const auto& a, const auto& b) {
+			return anchorYOf(a) > anchorYOf(b); // largest anchorY = frontmost
 		});
-		for (const auto* placedEntity : hits) {
-			candidates.emplace_back(WorldEntitySelection{placedEntity->defName, placedEntity->point});
+		for (const assets::PlacementExecutor::PlacedHit& hit : hits) {
+			candidates.emplace_back(WorldEntitySelection{hit.entity->defName, hit.entity->point(hit.chunk)});
 		}
 	}
 
@@ -942,7 +946,7 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 			return outline;
 		}
 		// Measured from the corner of the chunk whose index holds it, as the depth gather keeps it, so the keys match.
-		const assets::Upright drawn = assets::staticUprightOf(*pe, indexedIn);
+		const assets::Upright drawn = assets::staticUprightOf(*pe);
 		outline.origin = indexedIn;
 		anchorY = drawn.anchorY;
 		const auto* sil = assetRegistry.getSilhouette(pe->templateId);

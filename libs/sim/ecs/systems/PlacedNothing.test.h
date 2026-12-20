@@ -36,6 +36,7 @@ namespace ecs {
 				}
 				assets::AsyncChunkPlacementResult empty;
 				empty.coord = chunk;
+				empty.grid	= world::WorldGrid::active();
 				executor.storeChunkResult(std::move(empty));
 				if (processed != nullptr) {
 					processed->insert(chunk);

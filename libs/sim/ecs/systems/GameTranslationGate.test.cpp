@@ -167,9 +167,10 @@ namespace ecs {
 					if (found == results.end()) {
 						results.emplace_back();
 						results.back().coord = coord;
+						results.back().grid	 = world::WorldGrid::active();
 						found = std::prev(results.end());
 					}
-					found->spatialIndex.insert({defName, placed});
+					found->spatialIndex.insert({.defName = defName, .offset = assets::ChunkOffset::of(placed)});
 				}
 				for (assets::AsyncChunkPlacementResult& result : results) {
 					processed.insert(result.coord);

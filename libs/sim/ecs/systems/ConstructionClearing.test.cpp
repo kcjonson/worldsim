@@ -196,13 +196,13 @@ namespace ecs::test {
 				for (const glm::vec2& pos : at) {
 					assets::PlacedEntity tree;
 					tree.defName = kTree;
-					tree.point = kLanding + pos;
+					tree.offset = assets::ChunkOffset::of(kLanding + pos);
 					index.insert(tree);
 				}
 				for (const glm::vec2& pos : bushes) {
 					assets::PlacedEntity bush;
 					bush.defName = kBush;
-					bush.point = kLanding + pos;
+					bush.offset = assets::ChunkOffset::of(kLanding + pos);
 					index.insert(bush);
 				}
 				assets::AsyncChunkPlacementResult result;
@@ -246,7 +246,7 @@ namespace ecs::test {
 			static assets::PlacedEntity placed(const char* defName, glm::vec2 position, float rotation = 0.0F) {
 				assets::PlacedEntity thing;
 				thing.defName = defName;
-				thing.point = kLanding + position;
+				thing.offset = assets::ChunkOffset::of(kLanding + position);
 				thing.rotation = rotation;
 				return thing;
 			}
@@ -255,6 +255,7 @@ namespace ecs::test {
 			void placeBareChunk(glm::vec2 at) {
 				assets::AsyncChunkPlacementResult result;
 				result.coord = (kLanding + glm::vec2(at.x, at.y)).chunk();
+				result.grid = world::WorldGrid::active();
 				processed.insert(result.coord);
 				executor.storeChunkResult(std::move(result));
 			}
@@ -286,8 +287,9 @@ namespace ecs::test {
 			}
 
 			bool treeStands(glm::vec2 pos, const char* defName = kTree) const {
-				const auto* index = executor.getChunkIndex((kLanding + glm::vec2(pos.x, pos.y)).chunk());
-				return index != nullptr && index->hasNearby(kLanding + pos, 0.1F, defName);
+				const world::ChunkCoordinate chunk = (kLanding + glm::vec2(pos.x, pos.y)).chunk();
+				const auto*					 index = executor.getChunkIndex(chunk);
+				return index != nullptr && index->hasNearby(assets::metersInChunk(world::WorldGrid::active(), chunk, kLanding + pos), 0.1F, defName);
 			}
 
 			/// Run frames, arriving each colonist at its task target at once (unless `held`, who stays
@@ -718,18 +720,18 @@ namespace ecs::test {
 		const world::ChunkCoordinate coord = fromLanding(4.0F, 4.0F).chunk();
 		assets::AsyncChunkPlacementResult chunk;
 		chunk.coord = coord;
-		chunk.spatialIndex.insert({kGrass, kLanding + tuft});
-		chunk.spatialIndex.insert({"Berry", kLanding + berry});
-		chunk.spatialIndex.insert({kGrass, kLanding + outside});
+		chunk.spatialIndex.insert({.defName = kGrass, .offset = assets::ChunkOffset::of(kLanding + tuft)});
+		chunk.spatialIndex.insert({.defName = "Berry", .offset = assets::ChunkOffset::of(kLanding + berry)});
+		chunk.spatialIndex.insert({.defName = kGrass, .offset = assets::ChunkOffset::of(kLanding + outside)});
 		executor.storeChunkResult(std::move(chunk));
 		processed.insert(coord);
 		world->getComponent<StructureBlueprint>(site)->delivered = {{"Wood", 10}};
 
 		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::UnderConstruction; }, 300)) << "grass does not block the site";
 		const assets::SpatialIndex* index = executor.getChunkIndex(coord);
-		EXPECT_FALSE(index->contains(kLanding + tuft, kGrass)) << "no grass is built over";
-		EXPECT_FALSE(index->contains(kLanding + berry, "Berry"));
-		EXPECT_TRUE(index->contains(kLanding + outside, kGrass)) << "grass beside the site still grows";
+		EXPECT_FALSE(index->contains(assets::metersInChunk(world::WorldGrid::active(), coord, kLanding + tuft), kGrass)) << "no grass is built over";
+		EXPECT_FALSE(index->contains(assets::metersInChunk(world::WorldGrid::active(), coord, kLanding + berry), "Berry"));
+		EXPECT_TRUE(index->contains(assets::metersInChunk(world::WorldGrid::active(), coord, kLanding + outside), kGrass)) << "grass beside the site still grows";
 		ASSERT_EQ(drops.size(), 1U) << "the berry is dropped again, not lost";
 		EXPECT_GT(drops.front().x, 8.0F) << "out past the nearest edge";
 	}
@@ -788,10 +790,10 @@ namespace ecs::test {
 		const world::ChunkCoordinate coord = fromLanding(4.0F, 4.0F).chunk();
 		assets::AsyncChunkPlacementResult chunk;
 		chunk.coord = coord;
-		chunk.spatialIndex.insert({kGrass, kLanding + floorTuft});
-		chunk.spatialIndex.insert({kGrass, kLanding + notchTuft});
-		chunk.spatialIndex.insert({"Berry", kLanding + floorStone});
-		chunk.spatialIndex.insert({"Berry", kLanding + notchStone});
+		chunk.spatialIndex.insert({.defName = kGrass, .offset = assets::ChunkOffset::of(kLanding + floorTuft)});
+		chunk.spatialIndex.insert({.defName = kGrass, .offset = assets::ChunkOffset::of(kLanding + notchTuft)});
+		chunk.spatialIndex.insert({.defName = "Berry", .offset = assets::ChunkOffset::of(kLanding + floorStone)});
+		chunk.spatialIndex.insert({.defName = "Berry", .offset = assets::ChunkOffset::of(kLanding + notchStone)});
 		executor.storeChunkResult(std::move(chunk));
 		processed.insert(coord);
 
@@ -808,10 +810,10 @@ namespace ecs::test {
 
 		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::UnderConstruction; }, 300));
 		const assets::SpatialIndex* index = executor.getChunkIndex(coord);
-		EXPECT_FALSE(index->contains(kLanding + floorTuft, kGrass));
-		EXPECT_TRUE(index->contains(kLanding + notchTuft, kGrass)) << "grass in the notch still grows";
-		EXPECT_FALSE(index->contains(kLanding + floorStone, "Berry"));
-		EXPECT_TRUE(index->contains(kLanding + notchStone, "Berry")) << "a stone in the notch is not carried off";
+		EXPECT_FALSE(index->contains(assets::metersInChunk(world::WorldGrid::active(), coord, kLanding + floorTuft), kGrass));
+		EXPECT_TRUE(index->contains(assets::metersInChunk(world::WorldGrid::active(), coord, kLanding + notchTuft), kGrass)) << "grass in the notch still grows";
+		EXPECT_FALSE(index->contains(assets::metersInChunk(world::WorldGrid::active(), coord, kLanding + floorStone), "Berry"));
+		EXPECT_TRUE(index->contains(assets::metersInChunk(world::WorldGrid::active(), coord, kLanding + notchStone), "Berry")) << "a stone in the notch is not carried off";
 		EXPECT_FALSE(world->isAlive(floorPile));
 		EXPECT_TRUE(world->isAlive(notchPile)) << "a pile in the notch is not moved";
 		ASSERT_EQ(drops.size(), 2U) << "the floor's stone and pile";

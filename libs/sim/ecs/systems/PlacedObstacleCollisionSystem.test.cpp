@@ -442,7 +442,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, AgentInsideRectIsPushedOut) {
 	SpatialIndex					   index;
 	PlacedEntity					   pe;
 	pe.defName	= "Test_PlacedRectTree";
-	pe.point = kLanding + treeAt;
+	pe.offset = assets::ChunkOffset::of(kLanding + treeAt);
 	index.insert(pe);
 	assets::AsyncChunkPlacementResult result;
 	result.coord		= coord;
@@ -494,7 +494,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, RectFollowsAgeClass) {
 		SpatialIndex					   index;
 		PlacedEntity					   pe;
 		pe.defName		= "Test_PlacedRectAged";
-		pe.point		= kLanding + treeAt;
+		pe.offset		= assets::ChunkOffset::of(kLanding + treeAt);
 		pe.traits.ageClass = ageClass;
 		index.insert(pe);
 		assets::AsyncChunkPlacementResult result;
@@ -530,7 +530,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, DeterministicCorrection) {
 		SpatialIndex					   index;
 		PlacedEntity					   pe;
 		pe.defName	= "Test_PlacedRectTreeDet";
-		pe.point = kLanding + treeAt;
+		pe.offset = assets::ChunkOffset::of(kLanding + treeAt);
 		index.insert(pe);
 		assets::AsyncChunkPlacementResult result;
 		result.coord		= coord;
@@ -579,7 +579,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, NonUnitScaleRegressionJustOutside) {
 		SpatialIndex index;
 		PlacedEntity pe;
 		pe.defName	= "Test_ScaleRect_JustOutside";
-		pe.point = kLanding + treeAt;
+		pe.offset = assets::ChunkOffset::of(kLanding + treeAt);
 		pe.scale	= 0.8F;
 		index.insert(pe);
 		assets::AsyncChunkPlacementResult result;
@@ -627,7 +627,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, AgentInQueryBoxButOutsideObbNotMoved) 
 		SpatialIndex index;
 		PlacedEntity pe;
 		pe.defName	= "Test_ScaleRect_InBox";
-		pe.point = kLanding + treeAt;
+		pe.offset = assets::ChunkOffset::of(kLanding + treeAt);
 		index.insert(pe);
 		assets::AsyncChunkPlacementResult result;
 		result.coord		= coord;
@@ -664,7 +664,7 @@ namespace {
 
 		PlacedEntity pe;
 		pe.defName	= kNotchedDefName;
-		pe.point = kLanding + kNotchedAt;
+		pe.offset = assets::ChunkOffset::of(kLanding + kNotchedAt);
 		pe.rotation = kNotchedRotation;
 		pe.scale	= kNotchedScale;
 		SpatialIndex index;
@@ -683,7 +683,8 @@ namespace {
 TEST_F(PlacedObstacleCollisionSystemTest, TurnedScaledConcavePolygonPushesOut) {
 	PlacementExecutor				executor(AssetRegistry::Get());
 	const PlacedEntity				placed = placeNotched(executor);
-	const assets::InstanceTransform transform(world::offset(kLanding, placed.point), placed.rotation, placed.scale);
+	const world::WorldPoint			at	   = kLanding + kNotchedAt;
+	const assets::InstanceTransform transform(world::offset(kLanding, placed.point(at.chunk())), placed.rotation, placed.scale);
 
 	const glm::vec2 start = transform.toWorld({0.6F, 0.05F});
 	World			world;
@@ -703,9 +704,10 @@ TEST_F(PlacedObstacleCollisionSystemTest, TurnedScaledConcavePolygonPushesOut) {
 TEST_F(PlacedObstacleCollisionSystemTest, CollisionOutlineIsTheNavRing) {
 	PlacementExecutor				executor(AssetRegistry::Get());
 	const PlacedEntity				placed = placeNotched(executor);
-	const assets::InstanceTransform transform(world::offset(kLanding, placed.point), placed.rotation, placed.scale);
+	const world::WorldPoint			at	   = kLanding + kNotchedAt;
+	const assets::InstanceTransform transform(world::offset(kLanding, placed.point(at.chunk())), placed.rotation, placed.scale);
 
-	const std::optional<geometry::nav::NavInputPolygon> navRing = nav::placedObstacleRing(placed, AssetRegistry::Get());
+	const std::optional<geometry::nav::NavInputPolygon> navRing = nav::placedObstacleRing(at.chunk(), placed, AssetRegistry::Get());
 	ASSERT_TRUE(navRing.has_value());
 	ASSERT_EQ(navRing->ring.size(), kNotchedPoints.size());
 	for (const glm::vec2 point : kNotchedPoints) {
@@ -741,7 +743,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, PushedOutOfAMeshedObstacleWhereverItIs
 		for (const glm::vec2 at : {nearTree, farTree}) {
 			PlacedEntity pe;
 			pe.defName	= "Test_PlacedRectTreeMeshed";
-			pe.point = kLanding + at;
+			pe.offset = assets::ChunkOffset::of(kLanding + at);
 			index.insert(pe);
 		}
 		assets::AsyncChunkPlacementResult result;
@@ -785,7 +787,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, TreeNotYetInNavMeshIsNotPushed) {
 	SpatialIndex index;
 	PlacedEntity pe;
 	pe.defName	= "Test_PlacedRectTreeLate";
-	pe.point = kLanding + treeAt;
+	pe.offset = assets::ChunkOffset::of(kLanding + treeAt);
 	index.insert(pe);
 	assets::AsyncChunkPlacementResult result;
 	result.coord		= (kLanding + glm::vec2(treeAt.x, treeAt.y)).chunk();
@@ -812,7 +814,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, MirroredTreeIsCollidedWith) {
 		SpatialIndex index;
 		PlacedEntity pe;
 		pe.defName	= "Test_MirroredRect";
-		pe.point = kLanding + treeAt;
+		pe.offset = assets::ChunkOffset::of(kLanding + treeAt);
 		pe.scale	= -1.0F;
 		index.insert(pe);
 		assets::AsyncChunkPlacementResult result;
@@ -845,7 +847,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, ColliderFarFromItsPositionIsFound) {
 		pe.defName	  = kFarColliderDefName;
 		pe.templateId = loadFarColliderDef(reg);
 		ASSERT_NE(pe.templateId, 0U);
-		pe.point = kLanding + rockAt;
+		pe.offset = assets::ChunkOffset::of(kLanding + rockAt);
 		index.insert(pe);
 		assets::AsyncChunkPlacementResult result;
 		result.coord		= coord;

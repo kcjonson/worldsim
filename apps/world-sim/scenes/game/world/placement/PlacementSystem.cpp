@@ -803,7 +803,7 @@ namespace world_sim {
 		ecs::Appearance appearance{defName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}};
 		if (assetDef != nullptr) {
 			appearance.traits =
-				assets::placedTreeTraits(*assetDef, world::WorldGrid::active(), point, generationMeters(point), worldSeed);
+				assets::placedTreeTraits(*assetDef, world::WorldGrid::active(), point.chunk(), point.metersInChunk(), generationMeters(point), worldSeed);
 		}
 		ecsWorld->addComponent<ecs::Appearance>(entity, std::move(appearance));
 
