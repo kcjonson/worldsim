@@ -270,4 +270,41 @@ namespace ecs {
 		expectSame("small wrapping sheet, astride the half-width line", {world::Sheet::Main, world::test::kSmallSheetColumns / 2, 1});
 	}
 
+	// Until the caps exist the join line is the edge of the world (world-coordinates.md 2.4): a push (collision) that
+	// would carry a mover past the last row clamps it there, as a wall would. A colonist walks north into one standing
+	// a hand's width from the line and shoves him at it; the one shoved never leaves the last row, and ends at its edge.
+	TEST_F(MovementTranslationGateTest, APushAcrossTheLastRowClampsThere) {
+		const world::WorldGrid&		 grid = world::WorldGrid::active();
+		const world::ChunkCoordinate lastRow{world::Sheet::Main, 7000, grid.rowsEachWay() - 1};
+		const auto					 belowTheLine = [&](double southMeters) {
+			return world::WorldPoint(lastRow, glm::dvec2(100.0, static_cast<double>(world::kChunkSize) - southMeters));
+		};
+		World world;
+		world.registerSystem<TimeSystem>(testPlanetClock());
+		world.registerSystem<MovementSystem>();
+		world.registerSystem<PhysicsSystem>();
+		world.registerSystem<CollisionSystem>();
+		const EntityID shoved = world.createEntity();
+		setPosition(world, shoved, belowTheLine(0.1));
+		world.addComponent<Velocity>(shoved, Velocity{});
+		world.addComponent<AgentRadius>(shoved, AgentRadius{});
+		const EntityID walker = world.createEntity();
+		setPosition(world, walker, belowTheLine(3.0));
+		world.addComponent<Velocity>(walker, Velocity{});
+		world.addComponent<MovementTarget>(walker, MovementTarget{.target = belowTheLine(0.01), .speed = 2.0F, .active = true});
+		world.addComponent<AgentRadius>(walker, AgentRadius{});
+
+		double northmost = 0.0;
+		for (int tick = 0; tick < 60; ++tick) {
+			world.update(kTickSeconds);
+			for (const EntityID mover : {shoved, walker}) {
+				ASSERT_EQ(world.getComponent<Location>(mover)->point.chunk(), lastRow) << "tick " << tick << ": a mover left the last row";
+			}
+			northmost = std::max(northmost, world.getComponent<Location>(shoved)->point.metersInChunk().y);
+		}
+		EXPECT_GT(northmost, static_cast<double>(world::kChunkSize) - 0.001) << "the shove never reached the line";
+		const glm::vec2 apart = world::offset(world.getComponent<Location>(walker)->point, world.getComponent<Location>(shoved)->point);
+		EXPECT_GT(apart.y, 0.0F) << "the walker went past the one he shoved";
+	}
+
 } // namespace ecs
