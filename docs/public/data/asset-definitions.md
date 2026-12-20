@@ -375,7 +375,7 @@ A creature running an action on the item plays a clip, in place of the one its a
 | on | string | - | - | a part's name | no | The part whose top the creature rests on (a bed's mattress). Left out, the ground. The part is placed exactly once. |
 | hands | string | - | - | a part's name | no | The part whose top its hands rest on (a worktop), for a clip with `hands="pinned"`. Each hand goes 0.03 m above the top, 0.15 m either side of the creature's middle, and 0.46 m ahead of it or 0.05 m short of the part's far edge, whichever is nearer. The part is placed exactly once. |
 
-`facing`, `on`, and `hands` are read for a [figure](figures.md); a cutout creature takes the clip and the point only. The three use poses the game ships:
+`facing`, `on`, and `hands` are read for a [figure](figures.md); a cutout creature takes the clip and the point only. `x` and `y` move where the creature is drawn, not where it walks to, so they suit a pose that leaves the ground (lying in a bed). To choose where a standing creature works, shape the use area: it stands at the point of the area nearest where it came from, 0.3 m in from the area's edge, so an area 0.7 m wide holds it within 0.05 m of the area's middle. The three use poses the game ships:
 
 ```xml
 <!-- Straw Bed: lying on the mattress, head 0.18 m in from the head end, which is the bed's -x end. -->
@@ -384,7 +384,8 @@ A creature running an action on the item plays a clip, in place of the one its a
 <!-- Sleeping Spot: the same on the ground. -->
 <usePose motion="sleep" x="-0.6" y="0" facing="-90"/>
 
-<!-- Workbench: standing where he walked to at its front, facing it, hands on the worktop. -->
+<!-- Workbench: standing where he walked to, facing it, hands on the worktop. Its use area is one colonist wide
+     at the middle of its front, so that is where he stands. -->
 <usePose motion="workAtSurface" facing="180" hands="worktop"/>
 ```
 

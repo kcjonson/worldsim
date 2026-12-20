@@ -4,10 +4,11 @@
      four posts hewn 10 cm square (one leg part placed four times), with a stick rail lashed between
      the front legs and another between the back legs. A billet being worked, a stone chopper and a
      wooden mallet are drawn on the top; the slabs' edges and the rails are plain wood. It stands
-     under a colonist's eye, so he sees over it. Colonists work it standing in a strip along its
-     front; its clearance is as deep as that strip, so a wall drawn flush against the clearance still
-     leaves room to stand. Its back and ends have none, so it backs flush onto a wall and stands end
-     to end with another bench. Crafted, it comes out packaged and is set up where the player places
+     under a colonist's eye, so he sees over it. A colonist works it standing at the middle of its
+     front: its use area is only as wide as one colonist there, so wherever he walks up from he ends
+     square to the bench's middle. Its clearance is the whole strip along its front, as deep as the
+     use area, so a wall drawn flush against the clearance still leaves room to stand. Its back and
+     ends have none, so it backs flush onto a wall and stands end to end with another bench. Crafted, it comes out packaged and is set up where the player places
      it. -->
 <AssetDefinitions>
   <AssetDef>
@@ -54,12 +55,12 @@
     </placements>
 
     <useAreas>
-      <rect minX="-1.0" minY="0.35" maxX="1.0" maxY="1.1"/>
+      <rect minX="-0.35" minY="0.37" maxX="0.35" maxY="1.07"/>
     </useAreas>
     <clearance>
       <rect minX="-0.9" minY="0.35" maxX="0.9" maxY="1.1"/>
     </clearance>
-    <!-- He stands where he walked to along its front, squarely facing it, his hands on the worktop. -->
+    <!-- He stands in the use area, squarely facing the bench, his hands on the worktop. -->
     <usePose motion="workAtSurface" facing="180" hands="worktop"/>
   </AssetDef>
 </AssetDefinitions>

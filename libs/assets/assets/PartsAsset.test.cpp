@@ -9,6 +9,7 @@
 #include "assets/ItemView.h"
 #include "assets/PointTurn.h"
 #include "assets/TurnQuanta.h"
+#include "assets/UseAreaRoom.h"
 #include "assets/ViewConfig.h"
 
 #include <glm/geometric.hpp>
@@ -1143,6 +1144,28 @@ TEST_F(PartsAssetTest, EveryShippedPartsDefPassesRule12) {
 	EXPECT_EQ(report.errorCount(), 0) << ::testing::PrintToString(issues("Workbench"));
 	EXPECT_EQ(report.warningCount(), 0) << ::testing::PrintToString(issues("Workbench", Severity::Warning));
 	EXPECT_NE(registry.getDefinition("Workbench"), nullptr);
+}
+
+// A crafter stands where he walked to in the use area, so the shipped Workbench's holds him at the middle of its front:
+// the ground one colonist's centre may stand on is within a hand of that point, wherever he comes from.
+TEST_F(PartsAssetTest, TheShippedWorkbenchsUseAreaHoldsACrafterAtTheMiddleOfItsFront) {
+	ASSERT_TRUE(loadShippedViewConfig());
+	AssetRegistry& registry = AssetRegistry::Get();
+	registry.clearDefinitions();
+	const std::filesystem::path bench = shippedConfigFolder().parent_path() / "world" / "stations" / "Workbench";
+	ASSERT_GT(registry.loadDefinitionsFromFolder(bench.string(), AssetChecks::Authoring), 0U);
+	const AssetDefinition* def = registry.getDefinition("Workbench");
+	ASSERT_TRUE(def != nullptr && def->parts != nullptr);
+	ASSERT_EQ(def->parts->useAreas.size(), 1U);
+	const StandingRegion standing = erodedArea(def->parts->useAreas[0].polygons, kLargestColonistRadiusMeters);
+	ASSERT_FALSE(standing.empty());
+	constexpr double kMicrometresPerMeter = 1e6;
+	for (const geometry::RegionPolygon& piece : standing.pieces) {
+		for (const geometry::Vec2i64& point : piece.outer) {
+			EXPECT_LE(std::abs(static_cast<double>(point.x) / kMicrometresPerMeter), 0.1);
+			EXPECT_NEAR(static_cast<double>(point.y) / kMicrometresPerMeter, 0.72, 0.1) << "his radius clear of the worktop's edge at 0.35";
+		}
+	}
 }
 
 // ─── Malformed numbers (rule 13) ────────────────────────────────────────────────────────────────────────

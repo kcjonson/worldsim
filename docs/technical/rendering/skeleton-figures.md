@@ -758,7 +758,7 @@ One-hand items (a tool, a berry) are not drawn in this design.
 <!-- Wooden Chair: he sits on the seat, facing the chair's front. -->
 <usePose motion="sit" x="0" y="0.03" on="seat"/>
 
-<!-- Workbench: he faces the bench from its use area at its front, his hands on the worktop. -->
+<!-- Workbench: he faces the bench from its use area at the middle of its front, his hands on the worktop. -->
 <usePose motion="workAtSurface" facing="180" hands="worktop"/>
 ```
 
@@ -771,6 +771,8 @@ One-hand items (a tool, a berry) are not drawn in this design.
 | `hands` | A part of this item. Each hand's target is on that part's top, 0.03 m above it, 0.15 m either side of the figure's middle, and as far ahead as 0.46 m or the part's far edge less 0.05 m, whichever is nearer |
 
 Validation: `on` and `hands` name a part the item places exactly once, and an attribute `<usePose>` does not read is a load error. That a `seated` or `lying` clip has `x` and `y` is not checked: an item's def does not know which figure will use it, so it cannot read the clip.
+
+A standing pose with no `x` and `y` is placed by the item's use area: the sim walks him to the point of the area's standing ground nearest where he came from (`standPointIn`), and the standing ground is the area less 0.3 m, the largest colonist's radius, all round. The Workbench's use area is 0.7 m square at the middle of its front (x -0.35 to 0.35, y 0.37 to 1.07), so he stands within 0.05 m of (0, 0.72) from wherever he walks up and at every turn of the bench, and no draw-time move is needed; its clearance stays the whole strip. `x` and `y` on a standing pose would draw him away from where the sim has him.
 
 The item is the one installed at the target's position (`PlacedItemIndex::installedAt`), and its own def gives the use pose. The chain target's def is not used: a craft's target is its station as an entity, named for what the goal makes.
 

@@ -170,7 +170,7 @@ Each drawing's viewBox has the proportions of what it covers, at any scale.
 
 ### 4.4 Worked example: the workbench
 
-The ui-sandbox's demo bench, which its item-turntable scene shows: a carcass under a worktop, with a vise and a toolbox standing on it as parts of their own. The game's Workbench (`assets/world/stations/Workbench`) is another shape of the same schema: a worktop 1.8 m by 0.7 m on four legs, one leg part placed four times, with a rail part placed front and back, the tools on it drawn on the worktop's top drawing rather than standing on it as parts, and its use area and clearance a strip along its front as here.
+The ui-sandbox's demo bench, which its item-turntable scene shows: a carcass under a worktop, with a vise and a toolbox standing on it as parts of their own. The game's Workbench (`assets/world/stations/Workbench`) is another shape of the same schema: a worktop 1.8 m by 0.7 m on four legs, one leg part placed four times, with a rail part placed front and back, the tools on it drawn on the worktop's top drawing rather than standing on it as parts, its clearance a strip along its front as here, and its use area the middle 0.7 m of that strip, so a crafter stands at the middle of the bench ([Skeleton figures](./skeleton-figures.md) 4.12).
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
