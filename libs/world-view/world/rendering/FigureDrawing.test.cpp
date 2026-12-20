@@ -200,6 +200,65 @@ TEST_F(FigureDrawingTest, FiguresAtOneKeyShareAMesh) {
 	EXPECT_EQ(render.getRenderData()[0].figureMesh, render.getRenderData()[1].figureMesh);
 }
 
+// A frame builds one mesh for figures that have one to draw meanwhile: the rest keep the mesh they held, none goes
+// missing, and each gets its own in a later frame.
+TEST_F(FigureDrawingTest, BuildsPastTheFramesBudgetArePutOffAndTheFigureKeepsItsMesh) {
+	world.getComponent<ecs::Rotation>(add({3.0F, 0.0F}))->radians = kPi;
+	world.getComponent<ecs::Rotation>(add({6.0F, 0.0F}))->radians = 0.0F;
+	world.update(kFrameSeconds);
+	EXPECT_EQ(render.figureCounters().meshesRebuilt, 3U) << "a figure with no mesh is built whatever the frame has built";
+	EXPECT_EQ(render.figureCounters().meshesDeferred, 0U);
+	std::vector<const cedar::TessellatedMesh*> coarse;
+	for (const assets::EntitySprite& sprite : render.getRenderData()) {
+		coarse.push_back(sprite.figureMesh);
+	}
+	ASSERT_EQ(coarse.size(), 3U);
+
+	render.setScreenDensity(96.0F);
+	for (uint32_t waiting = 2; waiting > 0; --waiting) {
+		world.update(kFrameSeconds);
+		EXPECT_EQ(render.figureCounters().meshesRebuilt, worldview::FigureDrawing::kBuildsPerFrame);
+		EXPECT_EQ(render.figureCounters().meshesDeferred, waiting);
+		ASSERT_EQ(render.getRenderData().size(), 3U) << "every figure is drawn";
+		uint32_t kept = 0;
+		for (size_t index = 0; index < 3; ++index) {
+			kept += render.getRenderData()[index].figureMesh == coarse[index] ? 1 : 0;
+		}
+		EXPECT_EQ(kept, waiting) << "with the mesh it held";
+	}
+	world.update(kFrameSeconds);
+	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U);
+	EXPECT_EQ(render.figureCounters().meshesDeferred, 0U);
+	world.update(kFrameSeconds);
+	EXPECT_EQ(render.figureCounters().meshesRebuilt, 0U);
+}
+
+// The frame's build goes to the figure that has waited longest, so a walker, who wants a new mesh every frame, does
+// not keep a figure standing beside him from ever getting his.
+TEST_F(FigureDrawingTest, AWalkerDoesNotStarveAnotherFiguresBuild) {
+	const ecs::EntityID stander = add({3.0F, 0.0F});
+	world.getComponent<ecs::Rotation>(stander)->radians = kPi;
+	walking({0.0F, 1.0F});
+	world.update(kFrameSeconds);
+	const auto standersMesh = [&] {
+		for (const assets::EntitySprite& sprite : render.getRenderData()) {
+			if (sprite.position.x > 1.5F) {
+				return sprite.figureMesh;
+			}
+		}
+		return static_cast<const cedar::TessellatedMesh*>(nullptr);
+	};
+	const cedar::TessellatedMesh* coarse = standersMesh();
+	ASSERT_NE(coarse, nullptr);
+	const size_t coarseIndices = coarse->indices.size();
+
+	render.setScreenDensity(96.0F);
+	world.update(kFrameSeconds);
+	world.update(kFrameSeconds);
+	ASSERT_NE(standersMesh(), nullptr);
+	EXPECT_GT(standersMesh()->indices.size(), coarseIndices * 2) << "the finer mesh, by the second frame";
+}
+
 // The walk's cycle runs by the ground covered at the player's speed: held while paused, three times as far on fast.
 TEST_F(FigureDrawingTest, TheWalkRunsOnGameTimeByItsStride) {
 	walking({0.0F, 1.0F});

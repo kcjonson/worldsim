@@ -88,5 +88,5 @@ Steps 1 to 4 are the asset manager (`asset-manager --background`, port 8070).
 34. Zoom 6: eyes as dark dots and a mouth, limbs shaded in two tones, and `/api/state?what=uprights` reads about 8,200 figure triangles for one colonist against about 1,500 at zoom 3. The eye whites, brows, button line, and belt buckle are drawn but about a pixel each, so they do not read yet.
 35. Zoom 15: a full face (eye whites, brows, nose, mouth), the shirt's button line, the belt buckle, cheeks, a glint in each eye, strand lines in the hair. No gaps between parts and no faceted outlines.
 36. Step through 0.5, 1, 3, 6, and 15 again while he walks: at every one he reads as a walking person, and nothing pops in or out except the details above.
-37. `/api/state?what=uprights`: `figures.drawn` is the number of colonists in view and `figures.orderLoops` is 0.
+37. `/api/state?what=uprights`: `figures.drawn` is the number of colonists in view and `figures.orderLoops` is 0. Read it a few times while several colonists walk: `figures.meshesRebuilt` is 0 or 1 (more only in the frame a colonist first appears, lies down, or gets up), and `figures.meshesDeferred` falls back to 0 within a few seconds of a zoom. No colonist blinks, goes missing, or slides along in one pose.
 38. Exit both apps (`/api/control?action=exit` on each port).

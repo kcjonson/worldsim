@@ -120,6 +120,8 @@ namespace worldview {
 		frame = newFrame;
 		++frameIndex;
 		frameCounters = {};
+		longestWait = nextLongestWait;
+		nextLongestWait = 0;
 		// A cleared registry frees its figure defs, and a new def may stand where an old one did.
 		if (const uint64_t generation = assets::AssetRegistry::Get().generation(); generation != registryGeneration) {
 			registryGeneration = generation;
@@ -145,30 +147,26 @@ namespace worldview {
 		return &looks.emplace(def.figure.get(), std::move(look)).first->second;
 	}
 
-	std::shared_ptr<const assets::FigureMesh> FigureDrawing::meshAt(const FigureKey& key, const Look& look) {
-		if (const auto found = cache.find(key); found != cache.end()) {
-			found->second.usedFrame = frameIndex;
-			return found->second.mesh;
-		}
+	std::shared_ptr<const assets::FigureMesh> FigureDrawing::built(const FigureKey& key, const Look& look) {
 		const auto began = std::chrono::steady_clock::now();
-		auto	   built = std::make_shared<assets::FigureMesh>(assets::buildFigureMesh(meshArgs(key, look.drawn)));
+		auto	   mesh = std::make_shared<assets::FigureMesh>(assets::buildFigureMesh(meshArgs(key, look.drawn)));
 		frameCounters.buildMicroseconds +=
 			static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count());
 		++frameCounters.meshesRebuilt;
-		if (!built->error.empty()) {
+		if (!mesh->error.empty()) {
 			if (std::ranges::find(refused, key.figure) == refused.end()) {
 				refused.push_back(key.figure);
-				LOG_ERROR(Engine, "A figure's mesh was not built: %s", built->error.c_str());
+				LOG_ERROR(Engine, "A figure's mesh was not built: %s", mesh->error.c_str());
 			}
 			return nullptr;
 		}
-		built->mesh.vertices.shrink_to_fit();
-		built->mesh.colors.shrink_to_fit();
-		built->mesh.indices.shrink_to_fit();
-		const size_t bytes = bytesOf(*built);
+		mesh->mesh.vertices.shrink_to_fit();
+		mesh->mesh.colors.shrink_to_fit();
+		mesh->mesh.indices.shrink_to_fit();
+		const size_t bytes = bytesOf(*mesh);
 		cacheBytes += bytes;
-		cache.emplace(key, Cached{.mesh = built, .bytes = bytes, .usedFrame = frameIndex});
-		return built;
+		cache.emplace(key, Cached{.mesh = mesh, .bytes = bytes, .usedFrame = frameIndex});
+		return mesh;
 	}
 
 	std::optional<assets::EntitySprite>
@@ -228,31 +226,53 @@ namespace worldview {
 		};
 
 		Held& mine = held[entity];
-		if (mine.mesh == nullptr || !(mine.key == key)) {
-			mine.mesh = meshAt(key, *look);
-			mine.key = key;
-		} else if (const auto found = cache.find(key); found != cache.end()) {
-			found->second.usedFrame = frameIndex;
-		}
 		mine.frame = frameIndex;
+		if (const auto found = cache.find(key); found != cache.end()) {
+			found->second.usedFrame = frameIndex;
+			mine.mesh = found->second.mesh;
+			mine.key = key;
+			mine.waitingSince = 0;
+		} else {
+			// A build is put off while the figure has a mesh to draw meanwhile, unless that mesh stands where this one
+			// lies. The frame's builds go to whoever has waited longest, so no figure is left behind by the others.
+			const bool	   mustBuild = mine.mesh == nullptr || mine.key.clip->lying != clip->lying;
+			const uint64_t waited = mine.waitingSince != 0 ? frameIndex - mine.waitingSince : 0;
+			if (mustBuild || (frameCounters.meshesRebuilt < kBuildsPerFrame && waited >= longestWait)) {
+				mine.mesh = built(key, *look);
+				mine.key = key;
+				mine.waitingSince = 0;
+			} else {
+				if (mine.waitingSince == 0) {
+					mine.waitingSince = frameIndex;
+				}
+				nextLongestWait = std::max(nextLongestWait, waited + 1);
+				++frameCounters.meshesDeferred;
+				if (const auto kept = cache.find(mine.key); kept != cache.end()) {
+					kept->second.usedFrame = frameIndex;
+				}
+			}
+		}
 		if (mine.mesh == nullptr) {
 			return std::nullopt;
 		}
 		frameCounters.orderLoops += static_cast<uint32_t>(mine.mesh->orderLoops);
+		// Placed as the mesh he draws was built, which is his pose's unless its build was put off.
+		const FigureKey& drawn = mine.key;
+		const bool		 lying = drawn.clip->lying;
 
 		assets::EntitySprite placed;
 		placed.position = world::offset(frame.origin, pose.point.value_or(location->point));
-		if (clip->lying && !pose.point.has_value()) {
+		if (lying && !pose.point.has_value()) {
 			// The mesh of a lying figure is about its head; asleep where he stood, his hips stay where he stood.
-			const float turn = static_cast<float>(key.turnStep) * kFullTurn / static_cast<float>(figureTurnSteps(density));
+			const float turn = static_cast<float>(drawn.turnStep) * kFullTurn / static_cast<float>(figureTurnSteps(drawn.figure->detailLevels[drawn.level]));
 			placed.position -= glm::vec2{-std::sin(turn), std::cos(turn)} * look->lyingLength;
 		}
 		const std::optional<float> restingKey = restingDrawKey(pose, frame.origin);
-		placed.anchorY = restingKey.value_or(assets::figureAnchorY(placed.position.y, clip->lying, mine.mesh->frontGroundY));
+		placed.anchorY = restingKey.value_or(assets::figureAnchorY(placed.position.y, lying, mine.mesh->frontGroundY));
 		placed.figureMesh = &mine.mesh->mesh;
 		mine.position = placed.position;
 		mine.anchorY = placed.anchorY;
-		mine.standing = !clip->lying && !restingKey.has_value();
+		mine.standing = !lying && !restingKey.has_value();
 		return placed;
 	}
 

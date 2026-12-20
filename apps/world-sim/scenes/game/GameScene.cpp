@@ -746,6 +746,7 @@ namespace {
 					ecsWorld->getSystem<worldview::DynamicEntityRenderSystem>().figureCounters();
 				const std::string figuresJson = "{\"drawn\":" + std::to_string(levels.figuresDrawn) +
 												",\"meshesRebuilt\":" + std::to_string(figures.meshesRebuilt) +
+												",\"meshesDeferred\":" + std::to_string(figures.meshesDeferred) +
 												",\"triangles\":" + std::to_string(levels.figureTriangles) +
 												",\"buildMicroseconds\":" + std::to_string(figures.buildMicroseconds) +
 												",\"emitMicroseconds\":" + std::to_string(levels.figureEmitMicroseconds) +

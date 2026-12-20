@@ -2,8 +2,9 @@
 
 // The skeleton figures of one frame (docs/technical/rendering/skeleton-figures.md, sections 5.1, 5.9, and 5.14): what
 // each is doing is read from the sim into a figure key, and its mesh is built only when no figure has stood at that
-// key lately. A figure holds its mesh for as long as its key stays; figures at the same key share one. What reads a
-// figure as drawn (a click, the selection outline, a marker over its head) asks here, sections 5.11 and 5.12.
+// key lately. A figure holds its mesh for as long as its key stays; figures at the same key share one. Builds are
+// capped a frame: a figure whose new mesh is not built yet keeps drawing the one it holds. What reads a figure as
+// drawn (a click, the selection outline, a marker over its head) asks here, sections 5.11 and 5.12.
 
 #include <assets/AssetDefinition.h>
 #include <assets/figure/FigureBody.h>
@@ -62,6 +63,7 @@ namespace worldview {
 		/// What the last frame's figures cost, for /api/state?what=uprights.
 		struct Counters {
 			uint32_t meshesRebuilt = 0;		///< meshes built this frame
+			uint32_t meshesDeferred = 0;	///< figures drawn with the mesh they held, their own not built yet
 			uint32_t buildMicroseconds = 0; ///< spent building them
 			uint32_t orderLoops = 0;		///< part-order loops in the meshes this frame's figures drew
 			uint32_t cachedMeshes = 0;		///< meshes held
@@ -80,8 +82,10 @@ namespace worldview {
 		void beginFrame(const Frame& frame);
 
 		/// The stream record of `entity`, a creature whose def is the figure def `def`, doing what `pose` says: its
-		/// clip advanced and its turn eased in its AnimationState, its mesh found or built. None when the mesh cannot
-		/// be built (logged once a def).
+		/// clip advanced and its turn eased in its AnimationState, its mesh found or built. Past kBuildsPerFrame a
+		/// figure that holds a mesh keeps it for the frame, and the one that has waited longest builds first in the
+		/// next; a figure that holds none, or that lies down or gets up, is built whatever the frame has built. None
+		/// when the mesh cannot be built (logged once a def).
 		[[nodiscard]] std::optional<assets::EntitySprite>
 		record(ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, const ecs::CreaturePose& pose);
 
@@ -115,6 +119,10 @@ namespace worldview {
 		/// The most the held meshes may take before the least lately drawn are let go.
 		static constexpr size_t kCacheBytes = size_t{128} * 1024 * 1024;
 
+		/// The meshes a frame builds for figures that hold one to draw meanwhile. A build at the default zoom is
+		/// about half the millisecond fifty figures have (section 5.15).
+		static constexpr uint32_t kBuildsPerFrame = 1;
+
 	  private:
 		/// A figure def's body and outfit, resolved once.
 		struct Look {
@@ -128,9 +136,10 @@ namespace worldview {
 			uint64_t								  usedFrame = 0;
 		};
 		struct Held {
-			FigureKey								  key;
+			FigureKey								  key; ///< the key of the mesh it draws, which is not its pose's while it waits
 			std::shared_ptr<const assets::FigureMesh> mesh;
 			uint64_t								  frame = 0;
+			uint64_t								  waitingSince = 0; ///< the frame its build was first put off; 0 when it draws its own
 			glm::vec2								  position{0.0F};
 			float									  anchorY = 0.0F;
 			bool									  standing = false; ///< keyed at its origin: not lying, resting on nothing
@@ -142,13 +151,15 @@ namespace worldview {
 		};
 
 		[[nodiscard]] const Look*								lookOf(const assets::AssetDefinition& def);
-		[[nodiscard]] std::shared_ptr<const assets::FigureMesh> meshAt(const FigureKey& key, const Look& look);
+		[[nodiscard]] std::shared_ptr<const assets::FigureMesh> built(const FigureKey& key, const Look& look);
 		[[nodiscard]] Shape*									shapeOf(ecs::EntityID entity);
 
 		Frame														 frame;
 		uint64_t													 frameIndex = 0;
 		uint64_t													 registryGeneration = 0;
 		Counters													 frameCounters;
+		uint64_t													 longestWait = 0;	  ///< frames the longest waiter of the last frame has waited by this one
+		uint64_t													 nextLongestWait = 0; ///< the same, gathered for the next
 		std::unordered_map<const assets::FigureDef*, Look>			 looks;
 		std::unordered_map<FigureKey, Cached, FigureKeyHash>		 cache;
 		size_t														 cacheBytes = 0;
