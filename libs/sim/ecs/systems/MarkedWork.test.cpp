@@ -729,7 +729,7 @@ namespace ecs::test {
 		const EntityID			deer = spawnDeer({6.0F, 0.0F}, colonist);
 		const world::WorldPoint wentTo = kLanding + glm::vec2(40.0F, 0.0F);
 		ecs::setPosition(*world, deer, wentTo);
-		// Past the in-sight window (ActionSystem::kInSightSeconds) with no sighting since.
+		// Past the in-sight window (assets::MemoryConfig::inSightGameMinutes) with no sighting since.
 		runUntil([] { return false; }, 90, deer);
 		markDeer(deer);
 		bool  tookTheHunt = false;

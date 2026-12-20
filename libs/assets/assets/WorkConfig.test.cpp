@@ -455,6 +455,22 @@ TEST_F(WorkConfigTest, ConfigValidator_MemoryWindowMustBeAPositiveNumber) {
 			std::string(": <RecentSighting> gameMinutes must be a number, got \"") + window + "\""
 		);
 	}
+
+	const auto inSightProblemFor = [this](const std::string& inSight) {
+		const std::string path = writeTempFile("<Memory><RecentSighting gameMinutes=\"30\"/>" + inSight + "</Memory>", ".xml");
+		MemoryConfig	  config;
+		EXPECT_FALSE(loadTemp(config, path)) << inSight;
+		EXPECT_FALSE(config.loaded());
+		return config.problems().size() == 1 ? config.problems().front().substr(fileNameOf(path).size()) : std::string("several problems");
+	};
+	EXPECT_EQ(inSightProblemFor(""), ": <InSight> gameMinutes is missing");
+	EXPECT_EQ(inSightProblemFor("<InSight/>"), ": <InSight> gameMinutes is missing");
+	for (const char* window : {"abc", "1abc", "", "nan"}) {
+		EXPECT_EQ(
+			inSightProblemFor(std::string("<InSight gameMinutes=\"") + window + "\"/>"),
+			std::string(": <InSight> gameMinutes must be a number, got \"") + window + "\""
+		);
+	}
 }
 
 TEST_F(WorkConfigTest, ConfigValidator_WadingSpeedModifierMustBePositive) {
