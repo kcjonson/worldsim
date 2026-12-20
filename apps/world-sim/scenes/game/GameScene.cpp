@@ -1053,7 +1053,6 @@ namespace {
 			// A Rectangle drag whose release the interface took, or that ended without the window's focus, never
 			// reached handleEvent.
 			const world_sim::PointerTarget pointer = pointerTargetOf(frame.input.pointer);
-			lastPointer = frame.input.pointer;
 			const bool withTool =
 				world_sim::pointerWithTool(pointer, windowPresence.pointerInWindow, windowPresence.windowFocused, backgroundLaunch);
 			// One tool owns world input. Each pick of a drawing tool or placement leaves the order tool itself; this
@@ -1097,10 +1096,13 @@ namespace {
 			// The drawing tool's and placement's previews follow the pointer every frame, so they track the world
 			// moving under a still cursor, but not while the pointer is over the ui. Placement settles again only when
 			// the pointer, Alt, the press, or a world revision moved, and every few frames for items placed nearby.
-			// A mark badge's reason reads while the pointer is over it, so only while the pointer is over the world.
+			// A mark badge's reason reads while the pointer is over it, so only while the pointer is over the world and
+			// no tool has it.
 			markPointer.reset();
 			if (windowPresence.pointerInWindow && pointer == world_sim::PointerTarget::World) {
-				markPointer = frame.input.pointer;
+				if (!m_drawingSystem->isActive() && !m_placementSystem->isActive() && !orderTool.active()) {
+					markPointer = frame.input.pointer;
+				}
 				int logicalW = 0;
 				int logicalH = 0;
 				cedar::Primitives::getLogicalViewport(logicalW, logicalH);
@@ -1320,6 +1322,8 @@ namespace {
 			// Feed the selected entity's outline into the depth-sort pass so nearer
 			// entities occlude it (construction outlines still draw flat below).
 			m_entityRenderer->setSelectionOutline(m_selectionSystem->buildEntityOutline());
+			// Marks placed since the last frame, paused or not, drawn by the things that draw their own.
+			ecsWorld->getSystem<ecs::MarkSystem>().drawMarks();
 			m_entityRenderer->render(
 				*m_placementExecutor, m_processedChunks, dynamicEntities, renderSystem.renderDataOrigin(), frameBound, renderFrame
 			);
@@ -1383,7 +1387,7 @@ namespace {
 				.uiScale = ui().getScale(),
 				.theme = ui().getTheme(),
 				.icons = ui().icons(),
-				.pointer = orderPreview.has_value() && orderPreview->plan != nullptr ? std::optional(lastPointer) : markPointer,
+				.pointer = markPointer,
 				.preview = orderPreview.has_value() ? &*orderPreview : nullptr,
 			});
 
@@ -2676,6 +2680,7 @@ namespace {
 			const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(*ecsWorld);
 			const cedar::Vec2		pressScreen = m_camera->worldToScreen(*anchor, logicalW, logicalH, kPixelsPerMeter);
 			orderPreview->rectangle = std::pair(glm::vec2(pressScreen.x, pressScreen.y), pointer);
+			orderPreview->pointer = pointer;
 			const world_sim::OrderPreviewKey key{
 				.tool = *tool,
 				.press = *anchor,
@@ -2736,8 +2741,6 @@ namespace {
 		world_sim::OrderPlan					 orderPlan;
 		std::optional<world_sim::OrderPreview>	 orderPreview;
 		std::optional<world_sim::OrderPreviewKey> orderPreviewKey;
-		// Where the pointer was this frame, for the drag's count, which follows it over the interface too.
-		glm::vec2 lastPointer{};
 
 		// Direct player control of a colonist. m_controlledColonist is the entity currently driven
 		// by the player (0 = none); it is always the selected colonist (control is released when the

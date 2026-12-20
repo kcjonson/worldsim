@@ -39,6 +39,8 @@ A def's `defName` is its key in its registry: unique among every definition in t
 
 An asset's folder and its XML take the `defName`: `assets/world/storage/StorageBox/StorageBox.xml`; a recipe's file takes its `defName` too (`assets/recipes/furniture/StorageBox.xml`). Folder names above an asset's own folder are lowercase (`flora`, `storage`, `stations`). Files inside an asset's folder are lowercase words joined by hyphens, named for what they draw or do, never for the item again: a parts item's drawings are named for the part and the face or top they cover (`body-front.svg`, `lid-top.svg`, `frame-top.svg`), and a drawing used by several faces takes the name they share (`body-end.svg` for the left and right ends). An area drawing is named for its area (`front-use.svg`, `clear.svg`), a script for its job (`parts.lua`).
 
+An SVG's own mark is a group with the id `mark-<kind>`, the kind as marks.xml names it (`mark-chop`).
+
 ## Test assets
 
 A def made for testing is named `Test...` (`TestPartsBox`, `TestTallBox`) and is never shown to a player: it has no recipe and no `<placement>`, so it is in no build menu and the world never places it; only the dev verbs spawn it.

@@ -1,5 +1,6 @@
 #include "assets/PartsAsset.h"
 
+#include "assets/AssetMarks.h"
 #include "assets/LodSvg.h"
 #include "assets/PointTurn.h"
 #include "assets/UseAreaRoom.h"
@@ -728,6 +729,17 @@ namespace assets {
 					cedar::svg::checkArt(file, bytes, problems);
 					for (const cedar::svg::Problem& problem : problems) {
 						error("drawing", "drawing " + problem.text(), resolved.string(), fileParts);
+					}
+					// A parts item draws no marks, so a mark group in its drawing would be drawn always.
+					for (const std::string& kind : svgMarks(resolved).kinds) {
+						report.add(
+							Severity::Warning,
+							defName,
+							"drawing",
+							"drawing " + inQuotes(file) + " has a mark-" + kind + " group, which a parts item draws always: remove it",
+							resolved.string(),
+							fileParts
+						);
 					}
 
 					// An area drawing's fills are unioned by the nonzero rule, so an even-odd fill would read as another shape.

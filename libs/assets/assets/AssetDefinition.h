@@ -613,6 +613,9 @@ namespace assets {
 		// for, one mesh a level (DetailLevels.h). Empty: one mesh, cut for no density.
 		std::vector<float>				  detailLevels;
 		GroundParams					  ground;			// Only meaningful when role == Ground
+		// The kinds of mark (chop, harvest, mine) its own art draws (AssetMarks.h): a simple def's, the mark-<kind>
+		// groups in its SVG; a procedural def's, its generator's <marks>. A template is built for each, marked.
+		std::vector<std::string>		  marks;
 
 		// Physical footprint for navmesh/collision, one per age class (one entry when the def has no
 		// <ageClasses>); empty = doesn't block. Read it through collisionFor, write it through setCollision.
@@ -665,6 +668,9 @@ namespace assets {
 
 		/// Check if this definition uses a Lua script generator
 		[[nodiscard]] bool isLuaGenerator() const { return !scriptPath.empty(); }
+
+		/// Whether its own art draws a mark of `kind`.
+		[[nodiscard]] bool drawsMark(std::string_view kind) const { return !kind.empty() && std::ranges::find(marks, kind) != marks.end(); }
 
 		/// Resolve a relative path to absolute using this asset's base folder
 		[[nodiscard]] std::filesystem::path resolvePath(const std::string& relativePath) const {

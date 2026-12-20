@@ -20,6 +20,19 @@
 
 namespace ecs {
 
+	void MarkSystem::drawMarks() {
+		// Unwired, the changes wait, so what was marked before the placement index arrived is drawn once it has.
+		if (placementExecutor == nullptr || entries == nullptr) {
+			return;
+		}
+		const std::vector<MarkRegistry::Change> changes = marks.takeChanges();
+		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		for (const MarkRegistry::Change& change : changes) {
+			const std::string_view kind = change.kind.valid() ? std::string_view(entries->marks[change.kind.index].id) : std::string_view{};
+			placementExecutor->setMark(change.position, registry.getDefName(change.defNameId), kind);
+		}
+	}
+
 	void MarkSystem::harvested(const PlaceKey& target, bool removed) {
 		// A plant left standing to regrow is still on a region's ground: only the player's ask is done.
 		const Mark* mark = marks.find(target);
@@ -128,6 +141,7 @@ namespace ecs {
 	}
 
 	void MarkSystem::update(float /*deltaTime*/) {
+		drawMarks();
 		if (marks.empty()) {
 			return;
 		}

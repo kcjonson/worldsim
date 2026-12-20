@@ -1,13 +1,16 @@
 #include "MarkMarkers.h"
 
+#include <assets/AssetMarks.h>
 #include <assets/AssetRegistry.h>
 #include <assets/placement/InstanceTransform.h>
 #include <assets/placement/PlacementExecutor.h>
+#include <predicates/Predicates.h>
 #include <ecs/InventoryMass.h>
 #include <theme/Theme.h>
 #include <theme/Tokens.h>
 
 #include <cedar/primitives/Primitives.h>
+#include <glm/geometric.hpp>
 #include <sitka/icons/IconService.h>
 #include <sitka/theme/Theme.h>
 
@@ -50,6 +53,7 @@ namespace world_sim {
 		constexpr float	  kCountTextScale = 0.9F;
 		constexpr float	  kCountPaddingUiPx = 6.0F;
 		constexpr int32_t kCountKey = 104;
+
 
 		[[nodiscard]] glm::vec4 vec4Of(cedar::Color color) { return {color.r, color.g, color.b, color.a}; }
 
@@ -99,16 +103,22 @@ namespace world_sim {
 		return {};
 	}
 
-	std::optional<glm::vec2> MarkMarkers::topOffset(
+	bool markBadgeShows(
+		const assets::AssetDefinition* def, std::string_view kind, float drawnHeight, const world::WorldCamera& camera, float pixelsPerMeter
+	) {
+		return def == nullptr || !assets::ownMarkReads(*def, kind, camera.worldDistanceToScreen(drawnHeight, pixelsPerMeter));
+	}
+
+	const MarkMarkers::Top* MarkMarkers::placedTop(
 		const ecs::PlaceKey& target, world::WorldPoint position, uint32_t defNameId, const assets::PlacementExecutor& placement
 	) {
 		const auto cached = tops.find(target);
 		if (cached != tops.end() && cached->second.placementRevision == placement.indexRevision()) {
-			return cached->second.offset;
+			return cached->second.offset.has_value() ? &cached->second : nullptr;
 		}
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		const std::string&	   defName = registry.getDefName(defNameId);
-		Top					   top{.placementRevision = placement.indexRevision()};
+		Top					   top{.placementRevision = placement.indexRevision(), .badgeId = badgeId(target)};
 		for (const assets::PlacementExecutor::PlacedHit& hit : placement.placedNear(position, kResolveMeters)) {
 			const assets::PlacedEntity& thing = *hit.entity;
 			if (thing.defName != defName || ecs::placeKey(thing.point, defNameId) != target) {
@@ -122,46 +132,33 @@ namespace world_sim {
 									 cached->second.rotation == thing.rotation;
 			if (sameDrawing) {
 				top.highest = cached->second.highest;
+				top.lowest = cached->second.lowest;
 			} else if (const assets::AssetSilhouette* silhouette = registry.getSilhouette(thing.templateId);
 					   silhouette != nullptr && silhouette->valid) {
-				// The silhouette's highest point as drawn, from the thing's point: its rings turned and scaled as the renderers place it.
+				// The silhouette's highest and lowest points as drawn, from the thing's point: its rings turned and
+				// scaled as the renderers place it.
 				const assets::InstanceTransform drawn({0.0F, 0.0F}, thing.rotation, thing.scale);
 				float							highest = std::numeric_limits<float>::max();
+				float							lowest = std::numeric_limits<float>::lowest();
 				for (const geometry::Ring& ring : silhouette->rings) {
 					for (const geometry::Vec2i64& millimetres : ring) {
 						const cedar::Vec2 local = geometry::dequantize(millimetres);
-						highest = std::min(highest, drawn.toWorld({local.x, local.y}).y);
+						const float		  y = drawn.toWorld({local.x, local.y}).y;
+						highest = std::min(highest, y);
+						lowest = std::max(lowest, y);
 					}
 				}
 				if (highest != std::numeric_limits<float>::max()) {
 					top.highest = highest;
+					top.lowest = lowest;
 				}
 			}
 			// The offset is taken from the mark's place, which the thing's point rounds into.
 			top.offset = glm::vec2(0.0F, top.highest) + glm::vec2(world::offset(position, thing.point));
 			break;
 		}
-		tops.insert_or_assign(target, top);
-		return top.offset;
-	}
-
-	std::optional<cedar::Vec2>
-	MarkMarkers::badgeCentre(const RenderArgs& args, const ecs::PlaceKey& target, world::WorldPoint position, uint32_t defNameId) {
-		const float		  radius = kRadiusUiPx * args.uiScale;
-		const float		  lift = radius + kGapUiPx * args.uiScale;
-		const float		  width = static_cast<float>(args.viewportW);
-		const float		  height = static_cast<float>(args.viewportH);
-		// A kept top is a map lookup; a thing is looked for only once each time the placed chunks change.
-		const std::optional<glm::vec2> top = topOffset(target, position, defNameId, args.placement);
-		if (!top.has_value()) {
-			return std::nullopt;
-		}
-		cedar::Vec2 screen = args.camera.worldToScreen(position + *top, args.viewportW, args.viewportH, args.pixelsPerMeter);
-		screen.y -= lift;
-		if (screen.x < -radius || screen.y < -radius || screen.x > width + radius || screen.y > height + radius) {
-			return std::nullopt;
-		}
-		return screen;
+		const auto stored = tops.insert_or_assign(target, top).first;
+		return stored->second.offset.has_value() ? &stored->second : nullptr;
 	}
 
 	void MarkMarkers::render(const RenderArgs& args) {
@@ -202,38 +199,81 @@ namespace world_sim {
 			}
 		}
 
-		const float		 radius = kRadiusUiPx * args.uiScale;
-		const float		 iconSize = kIconUiPx * args.uiScale;
-		const float		 rimWidth = kRimUiPx * args.uiScale;
-		const ecs::Mark* hovered = nullptr;
-		cedar::Vec2		 hoveredAt{};
+		const float			   radius = kRadiusUiPx * args.uiScale;
+		const float			   iconSize = kIconUiPx * args.uiScale;
+		const float			   rimWidth = kRimUiPx * args.uiScale;
+		const float			   lift = radius + kGapUiPx * args.uiScale;
+		const float			   width = static_cast<float>(args.viewportW);
+		const float			   height = static_cast<float>(args.viewportH);
+		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		const ecs::Mark*	   hovered = nullptr;
+		cedar::Vec2			   hoveredAt{};
+		// Of the marks under the pointer, the one whose anchor (badge, or the thing's point when its own mark stands in)
+		// is nearest it, so overlapping canopies read the tree the pointer is closest to.
+		float								 hoveredDistance = std::numeric_limits<float>::max();
+		std::optional<world::WorldPoint>	 pointerWorld;
+		if (args.pointer.has_value()) {
+			pointerWorld = args.camera.screenToWorld(args.pointer->x, args.pointer->y, args.viewportW, args.viewportH, args.pixelsPerMeter);
+		}
 		for (const auto& [target, mark] : args.marks.all()) {
 			if (!mark.kind.valid() || mark.kind.index >= args.entries.marks.size()) {
 				continue;
 			}
-			const std::optional<cedar::Vec2> centre = badgeCentre(args, target, mark.position, mark.defNameId);
-			if (!centre.has_value()) {
+			// A kept top is a map lookup; a mark's thing is looked for only once each time the placed chunks change.
+			const Top* top = placedTop(target, mark.position, mark.defNameId, args.placement);
+			if (top == nullptr) {
 				continue;
 			}
-			const cedar::Vec2		 screen = *centre;
-			const assets::MarkEntry& kind = args.entries.marks[mark.kind.index];
-			cedar::Color			 colour = args.theme.get(kindColours[mark.kind.index]);
+			cedar::Vec2 screen = args.camera.worldToScreen(mark.position + *top->offset, args.viewportW, args.viewportH, args.pixelsPerMeter);
+			screen.y -= lift;
+			const assets::MarkEntry&	   kind = args.entries.marks[mark.kind.index];
+			const bool					   waiting = mark.wait != ecs::MarkWait::None;
+			const assets::AssetDefinition* def = registry.getDefinition(registry.getDefName(mark.defNameId));
+			cedar::Color				   colour = args.theme.get(kindColours[mark.kind.index]);
 			if (args.preview != nullptr && !args.preview->tool.cancels() && args.preview->tool.kind != mark.kind) {
 				colour.a *= kOtherKindAlpha;
 			}
 			if (std::ranges::binary_search(losing, target)) {
-				// To be taken off: hollow, the dark plate faint under a dashed rim in the kind's colour.
-				drawPendingBadge(screen, radius, withAlpha(waitingPlate, kPreviewPlateAlpha), colour, rimWidth, args.uiScale, "mark-badge-losing");
-				const std::optional<cedar::FontRenderer::GlyphQuad> icon = args.icons.quad(
-					kind.icon, {screen.x - iconSize * 0.5F, screen.y - iconSize * 0.5F}, iconSize, vec4Of(withAlpha(colour, kPreviewPlateAlpha))
-				);
-				if (icon.has_value()) {
-					cedar::Primitives::drawGlyphs(&*icon, 1, kIconKey);
+				// To be taken off: hollow, the dark plate faint under a dashed rim in the kind's colour. A pending change
+				// is not a placed mark, so it shows even where the thing's own mark stands in for the badge.
+				if (screen.x >= -radius && screen.y >= -radius && screen.x <= width + radius && screen.y <= height + radius) {
+					drawPendingBadge(screen, radius, withAlpha(waitingPlate, kPreviewPlateAlpha), colour, rimWidth, args.uiScale, "mark-badge-losing");
+					const std::optional<cedar::FontRenderer::GlyphQuad> icon = args.icons.quad(
+						kind.icon, {screen.x - iconSize * 0.5F, screen.y - iconSize * 0.5F}, iconSize, vec4Of(withAlpha(colour, kPreviewPlateAlpha))
+					);
+					if (icon.has_value()) {
+						cedar::Primitives::drawGlyphs(&*icon, 1, kIconKey);
+					}
 				}
 				continue;
 			}
-			const bool		  waiting = mark.wait != ecs::MarkWait::None;
-			const std::string id = badgeId(target);
+			if (!markBadgeShows(def, kind.id, top->lowest - top->highest, args.camera, args.pixelsPerMeter)) {
+				// The thing's own mark stands in for the badge; the pointer over the thing (its silhouette's hit
+				// region, as a click selects it) reads why it waits.
+				if (waiting && pointerWorld.has_value()) {
+					const glm::vec2					thingOffset = *top->offset - glm::vec2(0.0F, top->highest);
+					const glm::vec2					fromThing = world::offset(mark.position, *pointerWorld) - thingOffset;
+					const assets::InstanceTransform drawn({0.0F, 0.0F}, top->rotation, top->scale);
+					const glm::vec2					local = drawn.toLocal(fromThing);
+					const geometry::Vec2i64			localMm = geometry::quantize(cedar::Vec2{local.x, local.y});
+					const assets::AssetSilhouette*	silhouette = registry.getSilhouette(top->templateId);
+					const bool						over =
+						silhouette != nullptr && silhouette->valid &&
+						std::ranges::any_of(silhouette->hitRegion, [&](const geometry::Ring& ring) {
+							return geometry::pointInPolygon(localMm, ring) == geometry::PointInPolygon::Inside;
+						});
+					const float distance = glm::length(fromThing) * args.camera.worldDistanceToScreen(1.0F, args.pixelsPerMeter);
+					if (over && distance < hoveredDistance) {
+						hovered = &mark;
+						hoveredAt = screen;
+						hoveredDistance = distance;
+					}
+				}
+				continue;
+			}
+			if (screen.x < -radius || screen.y < -radius || screen.x > width + radius || screen.y > height + radius) {
+				continue;
+			}
 			// Ready: the kind's colour fills the plate under a dark icon. Waiting: a dark plate, the kind's colour in
 			// the rim and the icon, so the kind still reads and the two never look alike.
 			cedar::Primitives::drawCircle(cedar::Primitives::CircleArgs{
@@ -244,7 +284,7 @@ namespace world_sim {
 						.fill = waiting ? waitingPlate : colour,
 						.border = cedar::BorderStyle{.color = waiting ? colour : dark, .width = rimWidth}
 					},
-				.id = id.c_str(),
+				.id = top->badgeId.c_str(),
 				.key = kBadgeKey,
 			});
 			const std::optional<cedar::FontRenderer::GlyphQuad> icon =
@@ -254,9 +294,11 @@ namespace world_sim {
 			}
 			if (waiting && args.pointer.has_value()) {
 				const glm::vec2 offset = *args.pointer - glm::vec2(screen.x, screen.y);
-				if (offset.x * offset.x + offset.y * offset.y <= radius * radius) {
+				const float distance = glm::length(offset);
+				if (distance <= radius && distance < hoveredDistance) {
 					hovered = &mark;
 					hoveredAt = screen;
+					hoveredDistance = distance;
 				}
 			}
 		}
@@ -265,8 +307,7 @@ namespace world_sim {
 		if (hovered == nullptr) {
 			return;
 		}
-		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-		const std::string			 reason =
+		const std::string reason =
 			markWaitReason(hovered->wait, ecs::toolToCut(registry.getDefinition(registry.getDefName(hovered->defNameId))));
 		if (reason.empty()) {
 			return;
@@ -316,6 +357,9 @@ namespace world_sim {
 			const float radius = kRadiusUiPx * args.uiScale;
 			const float iconSize = kIconUiPx * args.uiScale;
 			const float rimWidth = kRimUiPx * args.uiScale;
+			const float lift = radius + kGapUiPx * args.uiScale;
+			const float width = static_cast<float>(args.viewportW);
+			const float height = static_cast<float>(args.viewportH);
 			std::size_t drawn = 0;
 			for (const OrderThing& thing : preview.plan->things) {
 				if (drawn == kPreviewBadgeCap) {
@@ -324,16 +368,21 @@ namespace world_sim {
 				if (thing.kind.index >= args.entries.marks.size()) {
 					continue;
 				}
-				const std::optional<cedar::Vec2> centre =
-					badgeCentre(args, ecs::placeKey(thing.point, thing.defNameId), thing.point, thing.defNameId);
-				if (!centre.has_value()) {
+				// A preview is not a placed mark: its badge shows even up close, where the thing's own mark would stand in.
+				const Top* top = placedTop(ecs::placeKey(thing.point, thing.defNameId), thing.point, thing.defNameId, args.placement);
+				if (top == nullptr) {
+					continue;
+				}
+				cedar::Vec2 centre = args.camera.worldToScreen(thing.point + *top->offset, args.viewportW, args.viewportH, args.pixelsPerMeter);
+				centre.y -= lift;
+				if (centre.x < -radius || centre.y < -radius || centre.x > width + radius || centre.y > height + radius) {
 					continue;
 				}
 				++drawn;
 				const cedar::Color colour = args.theme.get(kindColours[thing.kind.index]);
-				drawPendingBadge(*centre, radius, withAlpha(colour, kPreviewPlateAlpha), colour, rimWidth, args.uiScale, "order-preview-badge");
+				drawPendingBadge(centre, radius, withAlpha(colour, kPreviewPlateAlpha), colour, rimWidth, args.uiScale, "order-preview-badge");
 				const std::optional<cedar::FontRenderer::GlyphQuad> icon = args.icons.quad(
-					args.entries.marks[thing.kind.index].icon, {centre->x - iconSize * 0.5F, centre->y - iconSize * 0.5F}, iconSize, vec4Of(dark)
+					args.entries.marks[thing.kind.index].icon, {centre.x - iconSize * 0.5F, centre.y - iconSize * 0.5F}, iconSize, vec4Of(dark)
 				);
 				if (icon.has_value()) {
 					cedar::Primitives::drawGlyphs(&*icon, 1, kIconKey);
@@ -342,12 +391,12 @@ namespace world_sim {
 		}
 
 		// The count, on a solid panel plate with the tool's colour round it.
-		if (preview.label.empty() || !args.pointer.has_value()) {
+		if (preview.label.empty()) {
 			return;
 		}
 		const float		  scale = kCountTextScale * args.uiScale;
 		const float		  pad = kCountPaddingUiPx * args.uiScale;
-		const cedar::Vec2 at{args.pointer->x + kCountOffsetUiPx * args.uiScale, args.pointer->y + kCountOffsetUiPx * args.uiScale};
+		const cedar::Vec2 at{preview.pointer.x + kCountOffsetUiPx * args.uiScale, preview.pointer.y + kCountOffsetUiPx * args.uiScale};
 		if (const cedar::FontRenderer* fonts = cedar::Primitives::getFontRenderer()) {
 			const glm::vec2 size = fonts->MeasureText(preview.label, scale);
 			cedar::Primitives::drawRect({
@@ -368,5 +417,6 @@ namespace world_sim {
 			.key = kCountKey + 1,
 		});
 	}
+
 
 } // namespace world_sim

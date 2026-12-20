@@ -80,7 +80,7 @@ using TemplateLookup = std::function<const cedar::TessellatedMesh*(const assets:
 );
 
 /// One sub-region of a chunk baked again from what its index holds now: the re-bake after a
-/// short static in it was removed (PlacementExecutor::staticRemovals), a sixty-fourth of the chunk's.
+/// short static in it was removed or marked (PlacementExecutor::staticEdits), a sixty-fourth of the chunk's.
 [[nodiscard]] BakedSubChunkCPUData bakeSubChunkEntities(
 	const assets::SpatialIndex& index,
 	world::ChunkCoordinate coord,

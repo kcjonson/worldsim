@@ -37,7 +37,8 @@ Poll `/api/state?what=animals` until it answers 200. Read the colonist's `x`,`y`
 A selected tree, bush, or rock shows one order button, its kind's name while unmarked and "Cancel <kind>" while the
 player's mark is on it. A marked thing shows a round badge above its top with its kind's icon (axe, hand, pick): a plate
 in the kind's colour while the mark can be worked, a dark plate with a coloured rim while it waits; the pointer over a
-waiting badge reads why.
+waiting badge reads why. A thing whose own art draws the mark (an Oak's sign) has no badge while it is at least 24 px
+tall on screen; the next section checks that, so for these steps pick a tree that isn't an Oak, or zoom fully out.
 
 Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the dev server is on 127.0.0.1:8081.
 
@@ -53,6 +54,22 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 
 ---
 
+## The asset-drawn mark
+
+An Oak marked to be chopped wears a small "cut" sign on its trunk, at every zoom. While the tree is at least 24 px tall
+on screen the sign stands in for the badge; smaller than that, the badge is drawn over it too. Same launch as above.
+
+1. `/api/dev/mark?kind=chop&box=<colonist x - 40>,<colonist y - 40>;<colonist x + 40>,<colonist y + 40>`: ok with a count.
+2. `/api/state?what=marks`: Flora_TreeOak entries among them; note one's `x`,`y`.
+3. `/api/control?action=camera&x=<that x>&y=<that y>&zoom=8`: every marked oak in view has a tilted wooden plank with a red slash on its trunk and no round badge above it; marked trees of other kinds have their badge; trees outside the box have none.
+4. With the colonist holding no axe, point at a marked oak's trunk: "Needs: Axe" shows beside where the badge would be, above the tree. With a build, drawing, or order tool picked, the same point shows no reason.
+5. `/api/control?action=camera&x=<that x>&y=<that y>&zoom=0.25`: each marked oak has its round axe badge above it again, and its sign is still drawn.
+6. Back to `zoom=8`: the oaks' badges go again. `/api/ui/lint` reads count 0 at both zooms (it covers the HUD; the badges and the hover reason are drawn outside the ui tree, so check them by eye).
+7. `/api/dev/mark?clear=1`: the signs are gone from every tree.
+8. Asset manager, select Flora_TreeOak, pick Chop above the preview: each variant wears the sign; Unmarked: none do.
+
+---
+
 ## Order tools
 
 The Orders menu in the bottom bar holds a tool for each mark kind (Chop, Harvest, Mine, and Hunt once it exists) and
@@ -64,7 +81,7 @@ Drive the drags with `/api/input` (`ev=down,x,y&ev=move,x,y`, then a screenshot,
 1. Open Orders in the bottom bar: Chop, Harvest, Mine, and Cancel, with no Haul.
 2. Pick Chop.
 3. Press beside a few trees and drag across them, holding the button: a thin rectangle follows the pointer.
-4. Look at the trees in it: each shows a pale tan badge with a dashed rim and a dark axe, plainly not yet placed; bushes and rocks in it show none.
+4. Look at the trees in it: each shows a pale tan badge with a dashed rim and a dark axe, plainly not yet placed, an Oak too however close the camera is (a preview is not a placed mark, so its sign does not stand in); bushes and rocks in it show none.
 5. Look beside the pointer: a label counts them, "Chop 4 trees" (or however many).
 6. Release: the dashed badges become solid, and `/api/state?what=marks` lists that many chop marks.
 7. Drag again over the same trees with nothing new: no label shows.

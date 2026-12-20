@@ -33,8 +33,14 @@ namespace ecs {
 		[[nodiscard]] int		  priority() const override { return 54; }
 		[[nodiscard]] const char* name() const override { return "Mark"; }
 
-		/// The placement index the marked things stand in. With none, no mark is dropped as gone and none waits to ripen.
+		/// The placement index the marked things stand in. With none, no mark is dropped as gone, none waits to ripen, and
+		/// none is drawn by its thing (nor with no entries).
 		void setPlacementData(assets::PlacementExecutor* placement) { placementExecutor = placement; }
+
+		/// Draw each mark placed or taken off since the last call on the thing it is on, for a def that draws its own
+		/// (PlacementExecutor::setMark). Runs in update and each frame before the world is drawn, so a mark placed while
+		/// the game is paused shows at once.
+		void drawMarks();
 
 		/// The entries a region's marks take their kinds from. With none, a region marks nothing.
 		void setEntries(const assets::EntryLibrary* library) { entries = library; }
