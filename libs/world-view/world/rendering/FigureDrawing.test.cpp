@@ -1,0 +1,210 @@
+// The skeleton figures' frame (skeleton-figures.md, sections 5.1, 5.9, 5.14): what the sim says becomes a key, a mesh
+// is built only for a key no figure stood at, and the record is keyed where the design says.
+
+#include "FigureDrawing.h"
+
+#include "DynamicEntityRenderSystem.h"
+
+#include <assets/AssetRegistry.h>
+#include <assets/ViewConfig.h>
+#include <ecs/EntityPosition.h>
+#include <ecs/TestPlanetClock.test.h>
+#include <ecs/World.h>
+#include <ecs/components/Action.h>
+#include <ecs/components/AnimationState.h>
+#include <ecs/components/Appearance.h>
+#include <ecs/components/Movement.h>
+#include <ecs/components/Task.h>
+#include <ecs/components/Transform.h>
+#include <ecs/systems/TimeSystem.h>
+
+#include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
+
+#include <cmath>
+#include <filesystem>
+#include <numbers>
+
+namespace {
+
+	const world::WorldPoint kLanding{};
+	constexpr float			kPi = std::numbers::pi_v<float>;
+	constexpr float			kFrameSeconds = 0.1F;
+
+	class FigureDrawingTest : public ::testing::Test {
+	  protected:
+		void SetUp() override {
+			const std::filesystem::path repo = test_support::repoRoot() / "assets";
+			std::filesystem::copy(repo / "world" / "creatures" / "Human", temporary.path() / "Human");
+			std::filesystem::copy(repo / "world" / "garments", temporary.path() / "garments", std::filesystem::copy_options::recursive);
+			ASSERT_TRUE(assets::GameViewConfig::Get().loadFromFile(repo / "config", assets::kViewConfigFile));
+			assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+			registry.clear();
+			registry.loadDefinitionsFromFolder(temporary.path().string(), assets::AssetChecks::Authoring);
+			human = registry.getDefinition("Human");
+			ASSERT_TRUE(human != nullptr && human->figure != nullptr);
+			time.setSpeed(ecs::GameSpeed::Normal);
+			colonist = add({0.0F, 0.0F});
+		}
+		void TearDown() override { assets::AssetRegistry::Get().clear(); }
+
+		ecs::EntityID add(glm::vec2 at) {
+			const ecs::EntityID entity = world.createEntity();
+			ecs::setPosition(world, entity, kLanding + at);
+			world.addComponent<ecs::Rotation>(entity, ecs::Rotation{kPi / 2.0F});
+			world.addComponent<ecs::Appearance>(entity, ecs::Appearance{"Human", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			world.addComponent<ecs::AnimationState>(entity, ecs::AnimationState{});
+			world.addComponent<ecs::Velocity>(entity, ecs::Velocity{{0.0F, 0.0F}});
+			return entity;
+		}
+
+		/// One frame, and the colonist's record in it.
+		const assets::EntitySprite& frame(float seconds = kFrameSeconds) {
+			world.update(seconds);
+			for (const assets::EntitySprite& sprite : render.getRenderData()) {
+				if (sprite.figureMesh != nullptr) {
+					return sprite;
+				}
+			}
+			ADD_FAILURE() << "no figure record";
+			static const assets::EntitySprite none;
+			return none;
+		}
+
+		[[nodiscard]] ecs::AnimationState& animation() { return *world.getComponent<ecs::AnimationState>(colonist); }
+		void walking(glm::vec2 velocity) { world.getComponent<ecs::Velocity>(colonist)->value = velocity; }
+		void asleepWhereHeStands() {
+			world.addComponent<ecs::Action>(colonist, ecs::Action{});
+			world.addComponent<ecs::Task>(colonist, ecs::Task{});
+			world.getComponent<ecs::Action>(colonist)->values = &sleeping;
+			world.getComponent<ecs::Task>(colonist)->state = ecs::TaskState::Arrived;
+		}
+
+		test_support::TempFolder			  temporary{"figure-drawing"};
+		const assets::AssetDefinition*		  human = nullptr;
+		ecs::World							  world;
+		ecs::TimeSystem&					  time = world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
+		worldview::DynamicEntityRenderSystem& render = world.registerSystem<worldview::DynamicEntityRenderSystem>();
+		ecs::EntityID						  colonist = ecs::kInvalidEntity;
+		ecs::ActionValues					  sleeping{.asleep = true, .motion = "sleep"};
+	};
+
+} // namespace
+
+TEST(FigureSteps, AreFewerAtACoarserLevelAndNeverPastTheDesigns) {
+	EXPECT_EQ(worldview::figurePhaseSteps(4.0F), 8);
+	EXPECT_EQ(worldview::figurePhaseSteps(24.0F), 16);
+	EXPECT_EQ(worldview::figurePhaseSteps(48.0F), 32);
+	EXPECT_EQ(worldview::figurePhaseSteps(96.0F), 64);
+	EXPECT_EQ(worldview::figureTurnSteps(4.0F), 16);
+	EXPECT_EQ(worldview::figureTurnSteps(24.0F), 32);
+	EXPECT_EQ(worldview::figureTurnSteps(48.0F), 64);
+	EXPECT_EQ(worldview::figureTurnSteps(96.0F), 128);
+}
+
+// A colonist standing still builds his mesh once and holds it: every later frame costs no build.
+TEST_F(FigureDrawingTest, AHeldPoseBuildsOnceAndIsKeyedAtItsOrigin) {
+	const assets::EntitySprite first = frame();
+	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U);
+	EXPECT_EQ(animation().clip, "stand");
+	EXPECT_FLOAT_EQ(first.anchorY, first.position.y) << "the ground under his hips";
+	EXPECT_EQ(first.templateId, 0U);
+	EXPECT_FALSE(first.figureMesh->indices.empty());
+
+	const assets::EntitySprite second = frame();
+	EXPECT_EQ(render.figureCounters().meshesRebuilt, 0U) << "stand holds one pose whatever its clock";
+	EXPECT_EQ(second.figureMesh, first.figureMesh);
+	EXPECT_EQ(render.figureCounters().orderLoops, 0U);
+	EXPECT_EQ(render.figureCounters().cachedMeshes, 1U);
+}
+
+// Two colonists at one key draw one mesh.
+TEST_F(FigureDrawingTest, FiguresAtOneKeyShareAMesh) {
+	add({3.0F, 0.0F});
+	world.update(kFrameSeconds);
+	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U);
+	ASSERT_EQ(render.getRenderData().size(), 2U);
+	EXPECT_EQ(render.getRenderData()[0].figureMesh, render.getRenderData()[1].figureMesh);
+}
+
+// The walk's cycle runs by the ground covered at the player's speed: held while paused, three times as far on fast.
+TEST_F(FigureDrawingTest, TheWalkRunsOnGameTimeByItsStride) {
+	walking({0.0F, 1.0F});
+	(void)frame();
+	EXPECT_EQ(animation().clip, "walk");
+	const assets::FigureBody body = assets::resolveBody(*human->figure, human->figure->body.base);
+	const float				 leg = body.value("thigh") + body.value("shin");
+	EXPECT_NEAR(animation().phase, kFrameSeconds / (human->figure->clip("walk")->stride * leg), 1e-5F);
+
+	const float held = animation().phase;
+	time.pause();
+	(void)frame(1.0F);
+	EXPECT_EQ(animation().phase, held);
+
+	time.setSpeed(ecs::GameSpeed::Normal);
+	(void)frame();
+	const float normal = animation().phase - held;
+	time.setSpeed(ecs::GameSpeed::Fast);
+	const float before = animation().phase;
+	(void)frame();
+	EXPECT_NEAR(animation().phase - before, 3.0F * normal, 1e-5F);
+}
+
+// Once a walker has been round his cycle at a heading, every step of it is held: the next cycle builds nothing.
+TEST_F(FigureDrawingTest, AWalkersCycleIsBuiltOnce) {
+	walking({0.0F, 1.0F});
+	const assets::FigureBody body = assets::resolveBody(*human->figure, human->figure->body.base);
+	const float	 cycleSeconds = human->figure->clip("walk")->stride * (body.value("thigh") + body.value("shin"));
+	const int	 steps = worldview::figurePhaseSteps(24.0F);
+	uint32_t	 built = 0;
+	for (int step = 0; step < steps; ++step) {
+		(void)frame(cycleSeconds / static_cast<float>(steps));
+		built += render.figureCounters().meshesRebuilt;
+	}
+	EXPECT_GT(built, static_cast<uint32_t>(steps) / 2);
+	EXPECT_LE(built, static_cast<uint32_t>(steps));
+	uint32_t again = 0;
+	for (int step = 0; step < steps; ++step) {
+		(void)frame(cycleSeconds / static_cast<float>(steps));
+		again += render.figureCounters().meshesRebuilt;
+	}
+	EXPECT_LE(again, 2U) << "a step or two missed the first time round, at most";
+}
+
+// A change of heading is eased, 540 degrees a second, the short way round.
+TEST_F(FigureDrawingTest, AChangeOfHeadingIsEased) {
+	(void)frame();
+	ASSERT_TRUE(animation().turnRadians.has_value());
+	EXPECT_NEAR(*animation().turnRadians, 0.0F, 1e-5F) << "a heading down the screen faces the viewer";
+
+	world.getComponent<ecs::Rotation>(colonist)->radians = kPi;
+	(void)frame();
+	EXPECT_NEAR(*animation().turnRadians, glm::radians(54.0F), 1e-4F) << "toward a quarter turn clockwise, a tenth of a second of it";
+	(void)frame();
+	EXPECT_NEAR(*animation().turnRadians, kPi / 2.0F, 1e-4F) << "and no further than the heading";
+}
+
+// The camera's density picks the level the mesh is cut at.
+TEST_F(FigureDrawingTest, ACloserCameraDrawsAFinerMesh) {
+	render.setScreenDensity(8.0F);
+	const size_t far = frame().figureMesh->indices.size();
+	render.setScreenDensity(96.0F);
+	const size_t near = frame().figureMesh->indices.size();
+	EXPECT_GT(near, far * 4);
+}
+
+// Asleep on the ground where he stood: he lies down at once, his hips where he stood, keyed at the point of him
+// nearest the viewer.
+TEST_F(FigureDrawingTest, ASleeperOnTheGroundLiesWhereHeStoodAndIsKeyedAtHisNearestPoint) {
+	const assets::EntitySprite standing = frame();
+	world.getComponent<ecs::Rotation>(colonist)->radians = 0.0F; // heading +x: a turn of a quarter back
+	asleepWhereHeStands();
+	const assets::EntitySprite lying = frame();
+	EXPECT_EQ(animation().clip, "sleep");
+	EXPECT_NEAR(*animation().turnRadians, -kPi / 2.0F, 1e-5F) << "lying down is not a turn on the spot";
+	const assets::FigureBody body = assets::resolveBody(*human->figure, human->figure->body.base);
+	EXPECT_NEAR(lying.position.x, standing.position.x - (body.value("spine") + body.value("neck")), 1e-4F) << "his head behind his hips";
+	EXPECT_NEAR(lying.position.y, standing.position.y, 1e-4F);
+	EXPECT_GT(lying.anchorY, lying.position.y) << "some joint lies nearer the viewer than his head";
+}

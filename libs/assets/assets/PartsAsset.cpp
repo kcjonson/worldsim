@@ -9,6 +9,7 @@
 #include <cedar/vector/ArtBuild.h>
 
 #include <glm/common.hpp>
+#include <glm/trigonometric.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
@@ -1251,15 +1252,27 @@ namespace assets {
 		}
 
 		if (const pugi::xml_node usePose = defNode.child("usePose")) {
-			const std::string	   motion = usePose.attribute("motion").as_string();
-			const std::string_view turns = usePose.attribute("turns").as_string("false");
-			const glm::vec2		   point{reader.number(usePose, "x", "<usePose>", 0.0F), reader.number(usePose, "y", "<usePose>", 0.0F)};
-			if (motion.empty()) {
+			AuthoredUsePose pose{.motion = usePose.attribute("motion").as_string()};
+			bool			known = true;
+			for (const pugi::xml_attribute attribute : usePose.attributes()) {
+				const std::string_view name = attribute.name();
+				if (name != "motion" && name != "x" && name != "y" && name != "facing" && name != "on" && name != "hands") {
+					reader.error("<usePose>", "<usePose> " + std::string(name) + " is not read; it takes motion, x, y, facing, on, and hands");
+					known = false;
+				}
+			}
+			if (usePose.attribute("x") || usePose.attribute("y")) {
+				pose.point = glm::vec2{reader.number(usePose, "x", "<usePose>", 0.0F), reader.number(usePose, "y", "<usePose>", 0.0F)};
+			}
+			if (usePose.attribute("facing")) {
+				pose.facingDegrees = reader.number(usePose, "facing", "<usePose>", 0.0F);
+			}
+			pose.on = usePose.attribute("on").as_string();
+			pose.hands = usePose.attribute("hands").as_string();
+			if (pose.motion.empty()) {
 				reader.error("<usePose>", "<usePose> needs motion, the clip a creature using the item plays");
-			} else if (turns != "true" && turns != "false") {
-				reader.error("<usePose>", "<usePose> turns=\"" + std::string(turns) + "\" is not true or false");
-			} else {
-				authored.usePose = UsePose{.motion = motion, .point = point, .turns = turns == "true"};
+			} else if (known) {
+				authored.usePose = std::move(pose);
 			}
 		}
 
@@ -1807,6 +1820,50 @@ namespace assets {
 		}
 		if (pendingClearance.has_value()) {
 			asset.clearance = {.name = {}, .polygons = unionInMeters(pendingClearance->groups), .shapes = pendingClearance->shapes};
+		}
+		if (authored.usePose.has_value()) {
+			// A part named by `on` or `hands`, placed exactly once: its placement's number.
+			bool	   found = true;
+			const auto placedOnce = [&](const std::string& name, const char* attribute) -> std::optional<size_t> {
+				std::optional<size_t> placement;
+				size_t				  count = 0;
+				for (size_t i = 0; i < asset.placements.size(); ++i) {
+					if (asset.parts[asset.placements[i].part].name == name) {
+						placement = i;
+						++count;
+					}
+				}
+				if (count != 1) {
+					error(
+						"usePose",
+						std::string("<usePose> ") + attribute + "=" + inQuotes(name) + " names a part the item places " +
+							(count == 0 ? "nowhere" : "more than once") + "; it names a part placed exactly once"
+					);
+					found = false;
+					return std::nullopt;
+				}
+				return placement;
+			};
+			const AuthoredUsePose& written = *authored.usePose;
+			UsePose				   pose{.motion = written.motion, .point = written.point};
+			if (written.facingDegrees.has_value()) {
+				pose.facingRadians = glm::radians(*written.facingDegrees);
+			}
+			if (!written.on.empty()) {
+				if (const std::optional<size_t> placement = placedOnce(written.on, "on")) {
+					pose.restTopMeters = asset.parts[asset.placements[*placement].part].topMeters;
+				}
+			}
+			if (!written.hands.empty()) {
+				if (const std::optional<size_t> placement = placedOnce(written.hands, "hands")) {
+					pose.hands = UsePose::HandSurface{
+						.topMeters = asset.parts[asset.placements[*placement].part].topMeters, .outline = asset.placedFootprints[*placement]
+					};
+				}
+			}
+			if (found) {
+				resolved.usePose = std::move(pose);
+			}
 		}
 		return resolved;
 	}

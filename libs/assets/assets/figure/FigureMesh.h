@@ -51,6 +51,9 @@ namespace assets {
 		std::vector<std::vector<glm::vec2>> outlineHulls;
 		/// The top of the head and its hair on the screen, in the mesh's frame: where a marker above the head stands.
 		glm::vec2 crown{0.0F};
+		/// The largest ground y of the drawn joints, from the origin: the point of a lying figure nearest the viewer,
+		/// which its depth key is (section 5.9).
+		float frontGroundY = 0.0F;
 		/// Parts the order had to draw before something they follow (FigureOrder.h); 0 for a clean order.
 		int orderLoops = 0;
 		/// Why there is no mesh: the level is not one of the figure's, or the mesh has more vertices than 16-bit

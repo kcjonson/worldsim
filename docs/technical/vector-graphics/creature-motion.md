@@ -3,12 +3,12 @@
 Created: 2026-12-19
 Status: Implemented
 
-How a creature drawn from one SVG walks, works, and lies down. It is cutout animation: the drawing's named parts are moved whole from their rest position by clips written as data. There are no bones, no per-vertex bending, and no scripting.
+How a creature drawn from one SVG walks, works, and lies down. The red deer is drawn this way. A colonist is not: he is a skeleton figure ([Skeleton figures](../rendering/skeleton-figures.md)), with clips of his own in `Human/clips.xml`. It is cutout animation: the drawing's named parts are moved whole from their rest position by clips written as data. There are no bones, no per-vertex bending, and no scripting.
 
 ## The pieces
 
 - **Parts.** Each movable piece of the drawing is a `<g id="...">` (or a `<path id>`) in the SVG: `head`, `torso`, `arm_left`, and so on. A part carries its own rim and fills so it can move alone. Its first path starts its `d` at the part's joint, so node 0 is the pivot most drives want. A part drawn on another (the eyes on the head) moves only by its own drives, so whatever drives the head is written again for the eyes.
-- **Motion file.** An AssetDef names one with `<motion>biped.motion.xml</motion>` (relative to the asset's folder, or `@shared/...`). Every facing sprite of a creature can name the same file.
+- **Motion file.** An AssetDef names one with `<motion>side.motion.xml</motion>` (relative to the asset's folder, or `@shared/...`). Every facing sprite of a creature can name the same file.
 - **Clip.** A named pose or cycle in the motion file: `walk`, `work`, `sleep`.
 - **Drive.** One row of a clip: one channel of one part.
 
@@ -66,7 +66,7 @@ A part's drives apply in the order written, each onto what the earlier ones left
 Each frame, for a creature with an `AnimationState`:
 
 1. Moving: `walk`.
-2. Otherwise the clip of what it is doing, from `ecs::creaturePose`: the furniture it is using names one with `<usePose motion="sleep">` (and puts the creature on the mattress), else the running action names one with `<action motion="work">`. An action that is `asleep` draws the down facing, so a sleeper lies face up whichever way he walked in.
+2. Otherwise the clip of what it is doing, from `ecs::creaturePose`: the furniture it is using names one with `<usePose motion="sleep">`, else the running action names one with `<action motion="work">`. A use pose's turn, rest, and hands are a skeleton figure's; a cutout creature takes its clip and its point only.
 3. Otherwise none: the rest pose, on the instanced path.
 
 The clip is looked up as `name + facing suffix`, then `name`. A new clip starts at phase 0. The clock runs at the game's speed and stops with it, so a paused sleeper holds still mid-breath.

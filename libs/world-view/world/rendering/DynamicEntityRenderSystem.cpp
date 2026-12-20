@@ -42,6 +42,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
     const float timeScale = world->getSystem<ecs::TimeSystem>().speedScale();
 
     const world::WorldPoint originPoint(origin, glm::dvec2(0.0));
+    figures.beginFrame({.seconds = deltaTime * timeScale, .origin = originPoint, .pixelsPerMeter = screenPixelsPerMeter});
 
     // Collect all entities with position and appearance
     for (auto [entity, location, rot, appearance] :
@@ -52,7 +53,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
             !ecs::isColonyMember(*world, entity) && !visibility->isVisible(location.point)) {
             continue;
         }
-        // What it is doing may put it somewhere, turn it, or face it (a bed).
+        // What it is doing may put it somewhere and turn it (a bed).
         const ecs::CreaturePose pose = ecs::creaturePose(*world, entity);
         const glm::vec2 position = world::offset(originPoint, pose.point.value_or(location.point));
 
@@ -95,7 +96,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         std::string defName = appearance.defName;
         std::string_view side;
         if (auto* facing = world->getComponent<ecs::FacingDirection>(entity)) {
-            side = ecs::directionSuffix(pose.facing.value_or(facing->direction));
+            side = ecs::directionSuffix(facing->direction);
             defName += side;
         }
 
@@ -106,6 +107,13 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         // item's collider, its turn carried by the strip layout (rotatable-placed-items 8). Told by the
         // template's def, read with its mesh under the one lock that lookup always took.
         const assets::AssetRegistry::TemplateRecord templateRecord = assetRegistry.templateRecord(placed.templateId);
+        // A skeleton figure: its mesh at its pose, one record.
+        if (templateRecord.def != nullptr && templateRecord.def->figure != nullptr) {
+            if (std::optional<assets::EntitySprite> figure = figures.record(*world, entity, *templateRecord.def, pose)) {
+                renderData.push_back(std::move(*figure));
+            }
+            continue;
+        }
         if (templateRecord.def != nullptr && templateRecord.def->parts != nullptr) {
             pushItemStrips(placed.templateId, appearance, position, assets::turnQuantaFromRadians(rot.radians));
             continue;
@@ -131,7 +139,6 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         }
 
         placed.position = position;
-        placed.rotation = pose.rotation;  // a bed's turn; otherwise FacingDirection picks the sprite
         placed.scale = appearance.scale;
         placed.colorTint = appearance.colorTint;
         placed.anchorY = worldview::dynamicDrawKey(assetRegistry, defName, templateRecord, placed.traits.ageClass, placed.position.y, placed.scale);
@@ -179,6 +186,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
 
         renderData.push_back(std::move(placed));
     }
+    figures.endFrame();
 }
 
 void DynamicEntityRenderSystem::pushItemStrips(uint32_t templateId, const ecs::Appearance& appearance, glm::vec2 position, uint32_t turnQuanta) {

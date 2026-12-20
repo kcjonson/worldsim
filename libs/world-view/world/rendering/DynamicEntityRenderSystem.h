@@ -1,6 +1,8 @@
 #pragma once
 
 #include "assets/placement/EntitySprite.h"
+#include "world/rendering/FigureDrawing.h"
+#include <assets/DetailLevels.h>
 #include <ecs/ISystem.h>
 #include <ecs/components/Appearance.h>
 #include <world/chunk/ChunkCoordinate.h>
@@ -10,7 +12,8 @@
 
 namespace worldview {
 
-/// Collects renderable entities and produces PlacedEntity data for EntityRenderer.
+/// Collects renderable entities and produces their records for the entity renderer. A creature whose def is a
+/// skeleton figure is FigureDrawing's; every other creature draws its facing's cutout sprite.
 /// Priority: 900 (runs late, after all movement/physics updates)
 class DynamicEntityRenderSystem : public ecs::ISystem {
 public:
@@ -29,6 +32,13 @@ public:
     /// it to the camera's chunk before the update, so the floats are small where the camera looks; the renderer shifts
     /// them into its frame by whole chunks.
     void setOrigin(world::ChunkCoordinate chunk) { origin = chunk; }
+
+    /// The camera's density in pixels a metre, which picks the detail level a skeleton figure's mesh is cut at. The
+    /// game sets it before the update, as it sets the origin.
+    void setScreenDensity(float pixelsPerMeter) { screenPixelsPerMeter = pixelsPerMeter; }
+
+    /// What the last update's skeleton figures cost (/api/state?what=uprights).
+    [[nodiscard]] const FigureDrawing::Counters& figureCounters() const { return figures.counters(); }
     [[nodiscard]] world::ChunkCoordinate renderDataOrigin() const { return origin; }
 
 private:
@@ -37,6 +47,8 @@ private:
 
     std::vector<assets::EntitySprite> renderData;
     world::ChunkCoordinate            origin;
+    float                             screenPixelsPerMeter = assets::kReferencePixelsPerMeter;
+    FigureDrawing                     figures;
 
     // Per-frame backing store for animated entities' per-part transforms. A deque so push_back
     // keeps earlier entries' addresses stable (EntitySprite::partTransforms points in here).

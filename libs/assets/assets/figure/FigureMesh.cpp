@@ -65,9 +65,10 @@ namespace assets {
 			return area / 2.0F;
 		}
 
-		/// The part of `ring` on the side of the line through `from` and `to` that `keepSign` names (positive: its left).
-		Ring clipToLine(const Ring& ring, glm::vec2 from, glm::vec2 to, float keepSign) {
-			Ring			out;
+		/// The part of `ring` on the side of the line through `from` and `to` that `keepSign` names (positive: its left),
+		/// into `out`.
+		void clipToLine(const Ring& ring, glm::vec2 from, glm::vec2 to, float keepSign, Ring& out) {
+			out.clear();
 			const glm::vec2 edge = to - from;
 			const auto		side = [&](glm::vec2 point) { return keepSign * (edge.x * (point.y - from.y) - edge.y * (point.x - from.x)); };
 			for (size_t i = 0; i < ring.size(); ++i) {
@@ -82,16 +83,42 @@ namespace assets {
 					out.push_back(current + (next - current) * (currentSide / (currentSide - nextSide)));
 				}
 			}
+		}
+
+		Ring clipToLine(const Ring& ring, glm::vec2 from, glm::vec2 to, float keepSign) {
+			Ring out;
+			clipToLine(ring, from, to, keepSign, out);
 			return out;
 		}
 
 		/// The part of the convex `subject` inside the convex `clip`.
 		Ring clipConvex(Ring subject, const Ring& clip) {
 			const float sign = signedArea(clip) >= 0.0F ? 1.0F : -1.0F;
+			Ring		spare;
+			spare.reserve(subject.size() + clip.size());
 			for (size_t i = 0; i < clip.size() && subject.size() >= 3; ++i) {
-				subject = clipToLine(subject, clip[i], clip[(i + 1) % clip.size()], sign);
+				clipToLine(subject, clip[i], clip[(i + 1) % clip.size()], sign, spare);
+				subject.swap(spare);
 			}
 			return subject.size() >= 3 ? subject : Ring{};
+		}
+
+		struct Box {
+			glm::vec2 low{std::numeric_limits<float>::max()};
+			glm::vec2 high{std::numeric_limits<float>::lowest()};
+
+			[[nodiscard]] bool apartFrom(const Box& other) const {
+				return low.x > other.high.x || high.x < other.low.x || low.y > other.high.y || high.y < other.low.y;
+			}
+		};
+
+		Box boxOf(std::span<const glm::vec2> ring) {
+			Box box;
+			for (const glm::vec2 point : ring) {
+				box.low = glm::min(box.low, point);
+				box.high = glm::max(box.high, point);
+			}
+			return box;
 		}
 
 		/// The convex `subject` less the convex `hole`, as convex pieces that do not overlap.
@@ -162,13 +189,8 @@ namespace assets {
 		}
 
 		glm::vec2 smallerSide(const Ring& ring) {
-			glm::vec2 low{std::numeric_limits<float>::max()};
-			glm::vec2 high{std::numeric_limits<float>::lowest()};
-			for (const glm::vec2 point : ring) {
-				low = glm::min(low, point);
-				high = glm::max(high, point);
-			}
-			return high - low;
+			const Box box = boxOf(ring);
+			return box.high - box.low;
 		}
 
 		Ring shifted(const Ring& ring, glm::vec2 by) {
@@ -187,6 +209,7 @@ namespace assets {
 		struct Segment {
 			Ring	  hull;
 			Ring	  lit;
+			Box		  hullBox;
 			glm::vec3 centre{0.0F};
 		};
 
@@ -228,6 +251,7 @@ namespace assets {
 			TriangleWork	  work;
 			std::vector<Ring> hulls;
 			glm::vec2		  crown{0.0F, std::numeric_limits<float>::max()};
+			float			  frontGroundY = std::numeric_limits<float>::lowest();
 			int				  loops = 0;
 
 		  private:
@@ -282,32 +306,37 @@ namespace assets {
 				const LoftGeometry geometry = loftGeometry(part.spec, stretch.from, stretch.to, chunk.layer->standOff, detail);
 				std::vector<Ring>  rings;
 				std::vector<Ring>  lit;
+				rings.reserve(geometry.rings.size());
+				lit.reserve(geometry.rings.size());
 				for (const std::vector<glm::vec3>& ring : geometry.rings) {
-					Ring&	  screen = rings.emplace_back();
-					glm::vec2 low{std::numeric_limits<float>::max()};
-					glm::vec2 high{std::numeric_limits<float>::lowest()};
+					Ring& screen = rings.emplace_back();
+					screen.reserve(ring.size());
 					for (const glm::vec3 point : ring) {
 						screen.push_back(project(point));
-						low = glm::min(low, screen.back());
-						high = glm::max(high, screen.back());
 					}
-					const glm::vec2 centre = (low + high) / 2.0F;
-					const glm::vec2 half = (high - low) / 2.0F;
+					const Box		box = boxOf(screen);
+					const glm::vec2 centre = (box.low + box.high) / 2.0F;
+					const glm::vec2 half = (box.high - box.low) / 2.0F;
 					Ring&			pulled = lit.emplace_back();
+					pulled.reserve(screen.size());
 					for (const glm::vec2 point : screen) {
 						pulled.push_back(centre + (point - centre) * kLitShrink - kLitShift * half);
 					}
 				}
+				const auto hullOfBoth = [](const Ring& first, const Ring& second) {
+					Ring both;
+					both.reserve(first.size() + second.size());
+					both.insert(both.end(), first.begin(), first.end());
+					both.insert(both.end(), second.begin(), second.end());
+					return convexHull(std::move(both));
+				};
+				chunk.segments.reserve(rings.size());
 				for (size_t ring = 0; ring + 1 < rings.size(); ++ring) {
-					Ring both = rings[ring];
-					both.insert(both.end(), rings[ring + 1].begin(), rings[ring + 1].end());
-					Ring bothLit = lit[ring];
-					bothLit.insert(bothLit.end(), lit[ring + 1].begin(), lit[ring + 1].end());
-					chunk.segments.push_back({
-						.hull = convexHull(std::move(both)),
-						.lit = convexHull(std::move(bothLit)),
-						.centre = (geometry.centres[ring] + geometry.centres[ring + 1]) / 2.0F,
-					});
+					Segment& segment = chunk.segments.emplace_back();
+					segment.hull = hullOfBoth(rings[ring], rings[ring + 1]);
+					segment.lit = hullOfBoth(lit[ring], lit[ring + 1]);
+					segment.hullBox = boxOf(segment.hull);
+					segment.centre = (geometry.centres[ring] + geometry.centres[ring + 1]) / 2.0F;
 				}
 			}
 			// Nearer stretches cover farther ones: along the bone when it points toward the viewer, else against it.
@@ -430,9 +459,16 @@ namespace assets {
 						const float angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(side) / static_cast<float>(kSeamDiscSides);
 						disc.push_back(centre + glm::vec2{std::cos(angle), std::sin(angle)} * seam.radius);
 					}
+					// Nearly every rim and every segment of theirs is clear of the disc, which its box says without a clip.
+					const Box		  discBox{.low = centre - seam.radius, .high = centre + seam.radius};
 					std::vector<Ring> regions;
+					std::vector<Box>  regionBoxes;
 					for (const Ring& rim : rims) {
+						if (boxOf(rim).apartFrom(discBox)) {
+							continue;
+						}
 						if (Ring region = clipConvex(disc, rim); !region.empty()) {
+							regionBoxes.push_back(boxOf(region));
 							regions.push_back(std::move(region));
 						}
 					}
@@ -441,12 +477,15 @@ namespace assets {
 						if (lit && !theirTone) {
 							continue;
 						}
-						for (const Ring& region : regions) {
+						for (size_t region = 0; region < regions.size(); ++region) {
 							for (const Segment& segment : theirs->segments) {
-								if (glm::distance(project(segment.centre), centre) > seam.radius * 3.0F) {
+								// The lit ring lies inside its hull, so the hull's box clears both.
+								if (glm::distance(project(segment.centre), centre) > seam.radius * 3.0F || segment.hullBox.apartFrom(regionBoxes[region])) {
 									continue;
 								}
-								appendConvexFill(clipConvex(lit ? segment.lit : segment.hull, region), lit || !theirTone ? color : shaded(color, shade), work);
+								appendConvexFill(
+									clipConvex(lit ? segment.lit : segment.hull, regions[region]), lit || !theirTone ? color : shaded(color, shade), work
+								);
 							}
 						}
 					}
@@ -622,6 +661,9 @@ namespace assets {
 			const FigureChannels channels = evaluateClip(figure, args.clip, phase, body.girth);
 			const FigurePose	 pose = poseFigure(figure, body, args.clip, channels, args.pins, args.turnRadians);
 			const std::vector<DressedBone> dressed = dressFigure(figure, args.outfit, body.parameters.skin, pixelsPerMeter);
+			for (const glm::vec3 joint : pose.joints) {
+				frontGroundY = std::max(frontGroundY, joint.y);
+			}
 
 			keys.assign(skeleton.boneCount(), {});
 			for (size_t bone = 0; bone < keys.size(); ++bone) {
@@ -748,6 +790,7 @@ namespace assets {
 			result.mesh.indices.push_back(static_cast<uint16_t>(index));
 		}
 		result.crown = builder.crown;
+		result.frontGroundY = builder.frontGroundY;
 		result.orderLoops = builder.loops;
 		if (args.outlineHulls) {
 			const uint8_t reference = referenceDetailLevel(args.figure.detailLevels);

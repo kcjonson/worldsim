@@ -94,12 +94,21 @@ namespace assets {
 		std::vector<AuthoredAreaShape> shapes;
 	};
 
+	/// <usePose> as written: `on` and `hands` name parts, empty for none.
+	struct AuthoredUsePose {
+		std::string				 motion;
+		std::optional<glm::vec2> point;
+		std::optional<float>	 facingDegrees;
+		std::string				 on;
+		std::string				 hands;
+	};
+
 	struct PartsAuthored {
 		std::vector<AuthoredPart>		 parts;
 		std::vector<AuthoredPlacement>	 placements;
 		std::optional<std::vector<AuthoredArea>> useAreas;	///< unset: no <useAreas>, so the default one
 		std::optional<AuthoredArea>				 clearance; ///< unset: no <clearance>
-		std::optional<UsePose>					 usePose;	///< unset: no <usePose>, or one that can't be read
+		std::optional<AuthoredUsePose>			 usePose;	///< unset: no <usePose>, or one that can't be read
 		std::string								 scriptPath; ///< <partsScript>, relative to the item's folder
 	};
 
@@ -304,6 +313,7 @@ namespace assets {
 	struct ResolvedParts {
 		PartsAsset					asset;
 		std::vector<CollisionShape> colliders; ///< the derived collider's rings (section 11.1), each a Polygon
+		std::optional<UsePose>		usePose;   ///< the <usePose>, its parts found; unset for none or one naming no such part
 	};
 
 	/// Resolves what was written into the item, loading each drawing from `folder`, and checks it: every rule of

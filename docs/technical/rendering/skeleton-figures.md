@@ -1,7 +1,7 @@
 # Skeleton figures: technical design
 
 Created: 2026-12-19
-Status: Stage 1 in progress. Packages A and B (the data, its loader, and the pose and mesh code in `libs/assets/assets/figure/`) are built and tested; the game still draws the old colonist until package D.
+Status: Stage 1 in progress. Packages A to D are built: the game draws colonists as skeleton figures and the old colonist art is deleted. Package E (the selection outline and hit test, the marker's crown, the asset manager's figure preview) is not: a figure is selected by a click near his ground point, has no outline, and wears his marker at his feet.
 
 How a colonist is defined, posed, dressed, and drawn once the hand-drawn facing views are gone. A colonist is a skeleton of joints in metres, posed by joint angles, wrapped in lofted body parts and garments, and drawn through the same view rule as furniture ([Rotatable placed items](./rotatable-placed-items.md), section 2): the ground plan is undistorted and free to turn, and a point at height `z` is drawn at `screenY = y - z * heightRatio`, with `heightRatio` 0.35 from `assets/config/rendering/view.xml`.
 
@@ -120,7 +120,7 @@ assets/world/creatures/Human/
 
 Validation: each named file exists and has its root; every name one file uses from another resolves (a clip's channel is a channel the skeleton has, a section's bone is a bone, a clip's expression is one of the face, an outfit's garment is a garment def that fits this figure, a garment's piece names a bone of the figure it fits); every bone has a part; `<detailLevels>` is there and lists 24; each `<tessellation>` list has one whole number a level; every `lod` is 0 or more. An element or attribute the loader does not know is an error, which is how a later stage's elements (`<hang>`, `<fall>`, `seated`) are refused until that stage reads them. A figure or garment with any problem is not loaded at all.
 
-Until package D switches the drawing over, the Human def keeps `<assetType>simple</assetType>` and its sprite fields and carries the `<figure>` block beside them: the loader reads a `<figure>` on any def, and a `figure`-typed def without one is an error. Package D flips the type and deletes the sprite fields, the four facing defs, the five SVGs, `biped.motion.xml`, and `HumanDirectionalAssets.test.cpp`.
+A `figure`-typed def without a `<figure>` is a load error, and so is a `<figure>` on a def of any other type. A figure has no template mesh: `AssetRegistry::templateId` files it a template that holds no mesh and names its def, which is how the mover stream tells a figure from a cutout creature with the one name lookup it always made.
 
 ### 4.2 Skeleton
 
@@ -759,19 +759,21 @@ One-hand items (a tool, a berry) are not drawn in this design.
 <!-- Wooden Chair: he sits on the seat, facing the chair's front. -->
 <usePose motion="sit" x="0" y="0.03" on="seat"/>
 
-<!-- Workbench: his hands rest on the worktop. -->
-<usePose motion="workAtSurface" hands="worktop"/>
+<!-- Workbench: he faces the bench from its use area at its front, his hands on the worktop. -->
+<usePose motion="workAtSurface" facing="180" hands="worktop"/>
 ```
 
 | Attribute | Meaning |
 |---|---|
 | `motion` | The clip, as today |
 | `x`, `y` | A point in the item's frame. For a `lying` clip it is where the head's centre lies; for a `seated` clip where the hips are; otherwise where the figure stands. Left out, the figure stays where it walked to |
-| `facing` | Degrees added to the item's turn to get the figure's turn. 0 faces the item's front. A lying figure's head points away from where it faces, so a bed whose head end is `-x` has `facing="-90"`. Replaces `turns` |
+| `facing` | Degrees added to the item's turn to get the figure's turn. 0 faces the way the item's front faces, so a figure standing at an item's front and looking at it has `facing="180"`. A lying figure's head points away from where it faces, so a bed whose head end is `-x` has `facing="-90"`. Left out, the figure turns toward the item's position from where it stands. Replaces `turns`, which is now a load error |
 | `on` | A part of this item. The figure rests on that part's top: a seated root sits at `top + thighTop + 0.03`, a lying root at `top + backDepth + 0.012`. Left out, the ground |
 | `hands` | A part of this item. Each hand's target is on that part's top, 0.03 m above it, 0.15 m either side of the figure's middle, and as far ahead as 0.46 m or the part's far edge less 0.05 m, whichever is nearer |
 
-Validation: `on` and `hands` name a part the item places exactly once; a `seated` or `lying` clip has `x` and `y`.
+Validation: `on` and `hands` name a part the item places exactly once, and an attribute `<usePose>` does not read is a load error. That a `seated` or `lying` clip has `x` and `y` is not checked: an item's def does not know which figure will use it, so it cannot read the clip.
+
+The item is the one installed at the target's position (`PlacedItemIndex::installedAt`), and its own def gives the use pose. The chain target's def is not used: a craft's target is its station as an entity, named for what the goal makes.
 
 `ecs::CreaturePose` changes to carry this (stage 1):
 
@@ -783,11 +785,11 @@ struct CreaturePose {
     struct RestsOn { uint32_t defNameId; world::WorldPoint position; float turnRadians; float topMeters; };
     std::optional<RestsOn> restsOn;               // the item, and the top of the part it rests on
     std::optional<float> handSurfaceMeters;       // the top of the part the hands rest on
-    std::optional<glm::vec2> handReach;           // how far ahead the hands may go
+    float handForwardMeters;                      // how far ahead of him the hands go on it
 };
 ```
 
-`facing` (a `CardinalDirection`) and `rotation` are removed. A creature working at a target with no `usePose` gets `turnRadians` toward the target, so he faces what he works on (today he keeps the facing he walked in with).
+`facing` (a `CardinalDirection`) and `rotation` are removed. A creature working at a target with no `usePose` gets `turnRadians` toward the target, so he faces what he works on (before, he kept the facing he walked in with). `handForwardMeters` is one number where this section first had a `handReach` vector: the hands go straight ahead of him, 0.46 m or to the part's far edge along his facing less 0.05 m, whichever is nearer. `ecs::turnToward(direction)` is the turn whose front is a ground direction.
 
 ### 4.13 Per-colonist data
 
@@ -819,14 +821,18 @@ struct Worn {
 
 Each frame, per figure, `DynamicEntityRenderSystem` gathers:
 
-- **Clip and phase.** As today (`DynamicEntityRenderSystem.cpp:141-160`): `walk` above 0.05 m/s (`carry` when both hands hold one thing), else the pose's `motion`, else `stand`. Phase advances by time over `period`, or by distance over `stride * (thigh + shin)`.
-- **Turn.** `pose.turnRadians` when the pose gives one; else from `ecs::Rotation`, eased toward it at no more than 540 degrees a second so a change of path does not snap. The eased turn is kept in `ecs::AnimationState` beside the phase.
+- **Clip and phase.** `walk` above 0.05 m/s (`carry` when both hands hold one thing), else the pose's `motion`, else `stand`. Phase advances by time over `period`, or by distance over `stride * (thigh + shin)`, at the player's speed.
+- **Turn.** `pose.turnRadians` when the pose gives one, else `ecs::Rotation` less a quarter turn (a heading down the screen is turn 0). The drawn turn is eased toward it at no more than 540 degrees a second, the short way round, so neither a change of path nor turning to a bush snaps. It is taken at once when the figure is first drawn and when he lies down or gets up, which are not turns on the spot. The eased turn is kept in `ecs::AnimationState` beside the phase (`ecs::easedTurn`).
 - **Posture and expression** from 4.10.
 - **Pins** from `CreaturePose`.
 - **Body and outfit** from `ecs::Body` and `ecs::Worn`.
 - **Detail level** from the camera's density.
 
-These make the figure key: (body, outfit, clip, phase step, turn step, posture, pins, level). Phase is stepped to 1/64 of a cycle and turn to 1/256 of a turn (1.4 degrees). The mesh is rebuilt only when the key changes (5.14).
+These make the figure key (`worldview::FigureKey`): (figure, clip, phase step, turn step, pins, level). Body, outfit, and posture join it in the stages that give a colonist his own; until then every colonist is the def's base body in its first outfit. A mesh is built only for a key no figure has stood at (5.14).
+
+The steps are as coarse as the level's density lets them be, so a far level has few meshes to build and keep: phase in `clamp(bit_ceil(density * 2 / 3), 8, 64)` steps a cycle and turn in `clamp(bit_ceil(density * 4 / 3), 16, 128)` steps a turn (`figurePhaseSteps`, `figureTurnSteps`). That is 8 and 16 at 4 and 8 px/m, 16 and 32 at 24, 32 and 64 at 48, and 64 and 128 at 96, where this section first had 64 and 256 at every level. A foot's swing moves about two pixels a step at the level's own density and a shoulder's arc under one; the eased turn moves nine degrees a frame at 60 frames a second, so a finer turn step is never seen in a turn. At 24 px/m the whole walk is 512 meshes. A clip that holds one pose (every drive's `amp` is 0: `stand`) has one phase step.
+
+A figure asleep on the ground with no item under him has no pin point: he lies with his hips where he stood, so the mesh, which a lying clip builds about the head, is placed the spine's and neck's length behind them.
 
 ### 5.2 Pose evaluation
 
@@ -966,7 +972,7 @@ The Y-sorted stream stays as it is: one float key, painter order.
 - **Two figures** order by their keys, whole. Limbs of two people standing chest to chest can cross wrongly; that is accepted.
 - **Walls and trees** are in the same stream and need nothing new.
 
-`EntitySprite` gains `const cedar::TessellatedMesh* figureMesh` and an index range, and loses `partTransforms` in the animal stage. `InstancedEntityRenderer::emitSorted` sends a figure record through the same triangle batch `emitAnimated` uses today: flush the open instanced runs, append the mesh's vertices mapped to the screen, flush before the next instanced draw.
+`EntitySprite` gains `const cedar::TessellatedMesh* figureMesh` (the index range comes with stage 4's slices) and loses `partTransforms` in the animal stage. `InstancedEntityRenderer::emitSorted` sends a figure record through the same triangle batch `emitAnimated` uses: flush the open instanced runs, append the mesh's vertices mapped to the screen (`emitFigure`), flush before the next instanced draw. `assets::figureAnchorY` is the free and lying keys, `worldview::restingDrawKey` the resting one. The mesh build returns `frontGroundY`, the largest ground `y` of its joints, for the lying key.
 
 ### 5.10 Shadows
 
@@ -1020,24 +1026,26 @@ A list whose length is not the number of detail levels is a load error, as is a 
 | Level (px/m) | Figure height | Ring points | Stations | Round ends | Lump points | Cover | What its tags let in |
 |---|---|---|---|---|---|---|---|
 | 4 | under 7 px | 6 | end keys (the torso keeps its hips and shoulders) | flat | 8 | 8 x 1 | flat parts in their outermost colour, the hair cover, shirt, trousers, shoes; no rim |
-| 8 | 7 to 20 px | 6 | the same | flat | 10 | 12 x 1 | the torso's and head's rims |
-| 24 | 20 to 40 px | 8 | every key | 1 ring | 16 | 24 x 2 | every rim, two tones, seams, eyes as iris dots, ears, the bun, the belt, the open collar |
-| 48 | 40 to 81 px | 12 | keys and one between | 2 | 24 | 40 x 3 | eye whites, lash lines, brows, mouth, nose, the hair's forehead shadow, edge line and shine, the button line, the buckle |
+| 8 | 7 to 20 px | 6 | the same | flat | 10 | 12 x 1 | nothing more: a rim is 0.75 px at the least (5.7), which on a figure this small left it mostly black |
+| 24 | 20 to 40 px | 8 | the torso's keys; a limb part's end keys | 1 ring | 16 | 24 x 2 | every rim, two tones on the torso, neck, and head, seams, eyes as iris dots, ears, the bun, the belt, the open collar |
+| 48 | 40 to 81 px | 12 | every key and one between | 2 | 24 | 40 x 3 | a limb part's middle key and its lit tone (a limb is 3 px wide at 24 px/m, where neither shows), eye whites, lash lines, brows, mouth, nose, the hair's forehead shadow, edge line and shine, the button line, the buckle |
 | 96 | over 81 px | 16 | the same | 2 | 30 | 60 x 3 | blush, eye glints, the hair's marks |
 
 The top level is the approved look. The lower rows are this design's and are judged on a labelled sheet in stage 1, at each level's own zoom. Two things differ from the first draft of this section: the hair cover is drawn at every level in coarse columns (a head "in the cover colour when seen from behind" would have been a second way to draw hair), and the torso keeps its hip and shoulder keys at the lowest levels, without which it is a straight tube from crotch to neck.
 
-**Measured** on the base human in the Settler outfit, walking (`FigureMesh.bench.cpp`, RelWithDebInfo; the counts are the frame mid-stride facing the viewer, the time is the mean over the cycle and 24 turns; the machine read `idle` before and `mostly-idle` after, and run to run the times moved by a third, so they are good as ratios between levels and not as a baseline):
+**Measured** on the base human in the Settler outfit, walking (`FigureMesh.bench.cpp`, RelWithDebInfo; the counts are the frame mid-stride facing the viewer, the time is the mean over the cycle and 24 turns). The machine read `busy` for every run after the first, and run to run the times moved by a third, so they are good as ratios and not as a baseline.
 
-| Level (px/m) | Triangles | Vertices | One build |
-|---|---|---|---|
-| 4 | 142 | 202 | 0.11 ms |
-| 8 | 230 | 346 | 0.11 ms |
-| 24 | 2,483 | 3,490 | 0.8 ms |
-| 48 | 7,768 | 9,907 | 2.8 ms |
-| 96 | 10,428 | 12,801 | 3.5 ms |
+| Level (px/m) | Triangles | Vertices | One build, as first built | One build, now |
+|---|---|---|---|---|
+| 4 | 142 | 202 | 0.11 ms | 0.09 to 0.13 ms |
+| 8 | 152 (was 230) | 220 | 0.11 ms | 0.09 to 0.13 ms |
+| 24 | 1,515 (was 2,483) | 2,246 | 0.8 ms | 0.44 to 0.49 ms |
+| 48 | 7,768 | 9,907 | 2.8 to 3.1 ms | 1.2 to 1.8 ms |
+| 96 | 10,428 | 12,801 | 3.5 to 4.2 ms | 1.6 to 2.0 ms |
 
-These are above this section's first estimates (1,200 at 24, 3,500 at 48, 7,000 at 96). Every hull is drawn three times (rim, shade, lit) as the estimate assumed, but there are more hulls than the approved look's 377: a station between keys doubles a part's segments at 48 and up, and each seam redraws its neighbour's segments clipped to a disc and to each of this part's hulls. The largest mesh the tests build is under 14,000 vertices, well inside the 65,535 one mesh can index. Against 5.15's budget, fifty figures at the default zoom are about 120,000 triangles where it supposed 60,000, and a walker's rebuild at 24 px/m costs 0.8 ms, so fifty walkers rebuilt in one frame would not fit 1 ms; package D's counters and the capture in 5.15 say what that costs on screen, and the seam redraw and the station between keys are the places to cut first.
+Where the first build's time went, at 24 px/m: seams 485 us of 890, cutting parts to their visible stretches 181, the head 72, rims 46, fills 39. A seam clipped every segment of its neighbour against a disc and against each of this part's hulls, and each clip allocated a ring. Now a segment whose box is clear of the disc or the hull is skipped, the clips write into two buffers kept for the build, and a seam under a mask skips the rims; the triangles are the same, and the build at 24 px/m went from about 0.85 ms to 0.49 ms. The rest of the fall at 8 and 24 is data: no rim at 8, and at 24 a limb part lofts from its end keys alone and is drawn in one tone, which took 970 triangles off the figure. At 24 px/m the triangles are 495 of rim, 437 of seam, 568 of fill, 575 of lit tone, and 388 of head before that change.
+
+These are above this section's first estimates at the fine levels (3,500 at 48, 7,000 at 96). Every hull is drawn three times (rim, shade, lit) as the estimate assumed, but there are more hulls than the approved look's 377: a station between keys doubles a part's segments at 48 and up, and each seam redraws its neighbour's segments. The largest mesh the tests build is under 14,000 vertices, well inside the 65,535 one mesh can index.
 
 ### 5.14 Caching
 
@@ -1048,19 +1056,33 @@ These are above this section's first estimates (1,200 at 24, 3,500 at 48, 7,000 
 | body and outfit | layers per bone, stand-off stacking, visible stretches, resolved colours | the outfit changes |
 | figure key (5.1) | the mesh in view metres, the outline hulls, the crown, the slices | the key changes |
 
-A colonist standing, working at a held pose, sitting, or sleeping keeps one mesh for as long as he holds it; each frame costs a copy to the screen. A walker changes phase step most frames at walking speed, so he rebuilds most frames. That is the cost to measure. If it is too high the next step is a per-body cache of walk meshes by (phase step, turn step, level), filled as they are first needed; it is not built until a measurement asks for it.
+Meshes are kept by figure key in one table shared by every figure (`FigureDrawing`), so two colonists of one body at one pose, turn step, and level draw one mesh, and a walker's cycle is built once and then read: the per-body cache of walk meshes this section first held back is what the table is, since a 0.5 ms build a walker a frame did not fit the budget. It is filled as keys are first drawn. A colonist standing, working at a held pose, sitting, or sleeping costs a copy of his mesh to the screen each frame and nothing else.
 
-Meshes are kept on the CPU and go through the triangle batch every frame, moving or not. This is one route where today a colonist switches between two (instanced at rest, batched in motion).
+The table is bounded by size, not by count: past 128 MiB (`FigureDrawing::kCacheBytes`) the meshes least lately drawn are let go until it is three quarters full. A mesh at 24 px/m is about 60 KiB and a level's whole walk there is 512 meshes (5.1's steps), so the default zoom's walk fits several times over; a mesh at 96 px/m is about 370 KiB. Everything is dropped when the registry reloads. Body and outfit are not in the key while there is one body and one outfit a figure def; they join it with 4.8's variety.
+
+Figures off screen are not culled before their meshes are found: `figures.drawn` counts every figure in the stream. A figure far from the camera costs a table read and a copy.
+
+Meshes are kept on the CPU and go through the triangle batch every frame, moving or not. This is one route where the cutout colonist switched between two (instanced at rest, batched in motion).
 
 ### 5.15 Budget and how it is measured
 
 What the route costs is not known. The triangle batch draws each triangle as an instanced quad (`InstancedEntityRenderer.cpp:818-820`), and [rotatable placed items](./rotatable-placed-items.md) section 9.3 turned the batch down for 200 items at 400,000 to 600,000 vertices a frame. No doc holds a measured per-colonist cost today.
 
-Expected counts: three colonists at the start, the `town` perf view's fifteen (a quarter of its sixty buildings; `test-base` takes `colonists=<n>`), herds of two to six deer. The budget this design sets: **fifty figures on screen at the default zoom inside 1 ms of CPU and with no change the `compare` verdict calls a regression.** At the default zoom that is about 120,000 triangles a frame as measured in 5.13 (2,480 a figure; this section first supposed 1,200); at the near limit three or four figures fit on screen at 10,400 each.
+Expected counts: three colonists at the start, the `town` perf view's fifteen (a quarter of its sixty buildings; `test-base` takes `colonists=<n>`), herds of two to six deer. The budget this design sets: **fifty figures on screen at the default zoom inside 1 ms of CPU and with no change the `compare` verdict calls a regression.** At the default zoom that is about 77,000 triangles a frame (1,540 a figure; this section first supposed 1,200); at the near limit three or four figures fit on screen at 10,400 each.
+
+**Read from the counters** in the game (RelWithDebInfo, colonists wandering at the default zoom, the machine `busy` with other work, so these are a ballpark):
+
+| Figures | Triangles | Copy to the screen | Builds, table warm | Builds, as colonists arrive |
+|---|---|---|---|---|
+| 3 | 4,700 | 0.04 ms | 0 | under 0.03 ms a frame |
+| 15 | 23,000 | 0.21 ms | 0.07 to 0.10 ms a frame, one build of 0.6 ms in a frame at the most | 0.5 ms a frame, 4.1 ms in the worst frame (ten builds) |
+| 50 | 77,000 | 0.68 ms | 0.01 to 0.13 ms a frame, 0.5 to 1.0 ms in the worst frame | 0.19 ms a frame, 2.4 ms in the worst frame |
+
+Fifty figures are inside the budget on the mean and outside it in a frame that builds two meshes or more. The builds a frame are not capped. Before the copy was written as a scale and a shift (it called `RenderFrame::toScreen` a vertex) and before the limbs were thinned at 24 px/m, fifty figures took 3.7 ms to copy. Not in these numbers: the triangle batch's own copy and upload of what it is handed, which no counter times. The route that removes both copies is a mesh uploaded once a key and drawn instanced, as item views are; it is not built.
 
 The plan, under the repo's perf rules ([testing README](../../testing/README.md), the perf section):
 
-1. Stage 1 adds figure counters to `/api/state?what=uprights`: figures drawn, figure meshes rebuilt this frame, figure triangles, microseconds in figure builds, and part-order loops.
+1. Stage 1 adds figure counters to `/api/state?what=uprights`, under `figures`: `drawn`, `meshesRebuilt` this frame, `triangles`, `buildMicroseconds`, `emitMicroseconds` (copying the meshes into the frame's triangles), `orderLoops`, and the table's `cachedMeshes` and `cachedBytes`.
 2. A unit bench beside `AssetLoad.bench.cpp` times one build of the base human in the Settler outfit at each level, walking. This number does not need an idle machine to be useful as a ratio between levels.
 3. One capture pair, `main` against the branch, on the `town` view at zooms 3 and 8 with `--no-scroll`, only when `node scripts/machine-load.mjs` reads `idle` or `mostly-idle` before and after. The verdict comes from `node scripts/perf.mjs compare`.
 4. The PR's `Perf:` line says what was measured under which verdict. Worse under load is written as "worse under load, unconfirmed" and left to the nightly batch.
@@ -1179,7 +1201,10 @@ These are open work, each to be fixed or accepted in the stage named.
 | 7 of 432 sit, lie, and carry cases have a part-order loop | 4, 7 |
 | The shin's drawn length varies up to 16% through the walk (the reach rule shortens a swinging shin: 0.308 to 0.368 m on the base human) | 1 |
 | A planted foot drifts 3 to 5 cm a step | 1 |
-| The walk was never watched in motion | 1 |
+| The walk was watched in stage 1 as strips of stills only (no leg pops seen); foot drift and shin length were not measured in the game | 2 |
+| Lying head away from the viewer (a bed at turn 90), the neck is drawn over the chin: part order (5.8) between neck and head when the figure lies | 3 |
+| A sleeper lies on top of the blanket: a bed's `on` part lifts him to the mattress top and he is drawn over the whole bed | 3 |
+| Walking away from the viewer, an ankle shows skin between the trouser hem and the shoe | 2 |
 | A pose change (stand to walk, walk to work) is instant | not planned; a short blend of channel values is the fix if it reads badly |
 
 ## 10. Open questions

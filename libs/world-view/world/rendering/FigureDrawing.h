@@ -1,0 +1,127 @@
+#pragma once
+
+// The skeleton figures of one frame (docs/technical/rendering/skeleton-figures.md, sections 5.1, 5.9, and 5.14): what
+// each is doing is read from the sim into a figure key, and its mesh is built only when no figure has stood at that
+// key lately. A figure holds its mesh for as long as its key stays; figures at the same key share one.
+
+#include <assets/AssetDefinition.h>
+#include <assets/figure/FigureBody.h>
+#include <assets/figure/FigureDef.h>
+#include <assets/figure/FigureLoft.h>
+#include <assets/figure/FigureMesh.h>
+#include <assets/figure/FigurePose.h>
+#include <assets/placement/EntitySprite.h>
+#include <ecs/CreaturePose.h>
+#include <ecs/EntityID.h>
+#include <world/coordinates/WorldPoint.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <unordered_map>
+#include <vector>
+
+namespace ecs {
+	class World;
+}
+
+namespace worldview {
+
+	/// A clip's cycle and a full turn are cut into steps, and a figure is drawn at the nearest: 64 and 256 where a
+	/// step shows, fewer at a coarser level, where a step would move nothing on the screen by a pixel.
+	[[nodiscard]] uint16_t figurePhaseSteps(float levelPixelsPerMeter);
+	[[nodiscard]] uint16_t figureTurnSteps(float levelPixelsPerMeter);
+
+	/// Everything a figure's mesh is built from. Two figures with one key draw one mesh. The body and the outfit are
+	/// the figure def's own until colonists have theirs, so the def stands for both.
+	struct FigureKey {
+		const assets::FigureDef* figure = nullptr;
+		const assets::ClipDef*	 clip = nullptr;
+		uint16_t				 phaseStep = 0; ///< 0 for a clip that holds one pose
+		uint16_t				 turnStep = 0;
+		int32_t					 restTopMillimeters = 0;
+		int32_t					 handSurfaceMillimeters = kNoHandSurface;
+		int32_t					 handForwardMillimeters = 0;
+		uint8_t					 level = 0;
+
+		static constexpr int32_t kNoHandSurface = INT32_MIN;
+		bool					 operator==(const FigureKey&) const = default;
+	};
+
+	struct FigureKeyHash {
+		[[nodiscard]] size_t operator()(const FigureKey& key) const;
+	};
+
+	class FigureDrawing {
+	  public:
+		/// What the last frame's figures cost, for /api/state?what=uprights.
+		struct Counters {
+			uint32_t meshesRebuilt = 0;		///< meshes built this frame
+			uint32_t buildMicroseconds = 0; ///< spent building them
+			uint32_t orderLoops = 0;		///< part-order loops in the meshes this frame's figures drew
+			uint32_t cachedMeshes = 0;		///< meshes held
+			size_t	 cachedBytes = 0;
+		};
+
+		/// One frame's inputs: the seconds it advances clips and turns by (the frame's, at the player's speed), where
+		/// positions are measured from, and the camera's density.
+		struct Frame {
+			float			  seconds = 0.0F;
+			world::WorldPoint origin;
+			float			  pixelsPerMeter = 0.0F;
+		};
+
+		/// Starts a frame: the counters reset, and everything is dropped when the asset registry was cleared.
+		void beginFrame(const Frame& frame);
+
+		/// The stream record of `entity`, a creature whose def is the figure def `def`, doing what `pose` says: its
+		/// clip advanced and its turn eased in its AnimationState, its mesh found or built. None when the mesh cannot
+		/// be built (logged once a def).
+		[[nodiscard]] std::optional<assets::EntitySprite>
+		record(ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, const ecs::CreaturePose& pose);
+
+		/// Ends a frame: figures not drawn in it let go of their meshes, and the meshes held shrink to the bound.
+		void endFrame();
+
+		[[nodiscard]] const Counters& counters() const { return frameCounters; }
+
+		/// The most the held meshes may take before the least lately drawn are let go.
+		static constexpr size_t kCacheBytes = size_t{128} * 1024 * 1024;
+
+	  private:
+		/// A figure def's body and outfit, resolved once.
+		struct Look {
+			std::shared_ptr<const assets::FigureDef>				figure;
+			assets::FigureBody										body;
+			std::vector<std::shared_ptr<const assets::GarmentDef>> garments;
+			std::vector<assets::FigureWorn>							outfit;
+			float													legLength = 0.0F;
+			float													lyingLength = 0.0F; ///< head's centre to the hips, lying
+		};
+		struct Cached {
+			std::shared_ptr<const assets::FigureMesh> mesh;
+			size_t									  bytes = 0;
+			uint64_t								  usedFrame = 0;
+		};
+		struct Held {
+			FigureKey								  key;
+			std::shared_ptr<const assets::FigureMesh> mesh;
+			uint64_t								  frame = 0;
+		};
+
+		[[nodiscard]] const Look*								lookOf(const assets::AssetDefinition& def);
+		[[nodiscard]] std::shared_ptr<const assets::FigureMesh> meshAt(const FigureKey& key, const Look& look);
+
+		Frame														 frame;
+		uint64_t													 frameIndex = 0;
+		uint64_t													 registryGeneration = 0;
+		Counters													 frameCounters;
+		std::unordered_map<const assets::FigureDef*, Look>			 looks;
+		std::unordered_map<FigureKey, Cached, FigureKeyHash>		 cache;
+		size_t														 cacheBytes = 0;
+		std::unordered_map<ecs::EntityID, Held>						 held;
+		std::vector<const assets::FigureDef*>						 refused; ///< defs whose mesh failed, each logged once
+	};
+
+} // namespace worldview

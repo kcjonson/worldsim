@@ -795,7 +795,7 @@ namespace assets {
 		ResolvedParts resolved = resolveParts(authored, folder, def.defName, loadConfig, m_validationReport);
 		def.parts = std::make_shared<const PartsAsset>(std::move(resolved.asset));
 		def.partsColliders = std::move(resolved.colliders);
-		def.usePose = std::move(authored.usePose);
+		def.usePose = std::move(resolved.usePose);
 		// A placed item stands at its authored size.
 		def.placement.scale = {.min = 1.0F, .max = 1.0F};
 
@@ -1411,10 +1411,14 @@ namespace assets {
 			} else if (defNode.child("garment")) {
 				m_validationReport.add(Severity::Error, def.defName, "garment", "<garment> is for a garment def (<assetType>garment</assetType>)");
 			}
-			if (defNode.child("figure")) {
-				def.figure = loadFigure(defNode, baseFolder, def.defName, m_validationReport);
-			} else if (def.assetType == AssetType::Figure) {
-				m_validationReport.add(Severity::Error, def.defName, "figure", "a figure def (<assetType>figure</assetType>) has a <figure>");
+			if (def.assetType == AssetType::Figure) {
+				if (defNode.child("figure")) {
+					def.figure = loadFigure(defNode, baseFolder, def.defName, m_validationReport);
+				} else {
+					m_validationReport.add(Severity::Error, def.defName, "figure", "a figure def (<assetType>figure</assetType>) has a <figure>");
+				}
+			} else if (defNode.child("figure")) {
+				m_validationReport.add(Severity::Error, def.defName, "figure", "<figure> is for a figure def (<assetType>figure</assetType>)");
 			}
 
 			// Store base folder for relative path resolution
@@ -1823,9 +1827,14 @@ namespace assets {
 			out.mesh = std::move(view.mesh);
 			return out;
 		}
-		// A figure's mesh is one a pose (figure/FigureMesh.h), and a garment is drawn on a figure.
-		if (def.assetType == AssetType::Figure || def.assetType == AssetType::Garment) {
-			out.error = def.defName + " is a " + (def.assetType == AssetType::Figure ? "figure" : "garment") + ", which has no template";
+		// A figure's mesh is one a pose (figure/FigureMesh.h): its template has no mesh and only names its def, which
+		// is how the mover stream tells a figure with the one lookup it always made.
+		if (def.assetType == AssetType::Figure) {
+			return out;
+		}
+		// A garment is drawn on a figure.
+		if (def.assetType == AssetType::Garment) {
+			out.error = def.defName + " is a garment, which has no template";
 			return out;
 		}
 		if (def.assetType == AssetType::Simple) {

@@ -59,6 +59,13 @@ namespace assets {
 	// forward in the sort. The footprint and the mesh are both in the def's pivot frame.
 	[[nodiscard]] float anchorLocalY(const AssetDefinition* def, uint8_t ageClass, MeshYExtent mesh, float rotation);
 
+	/// A skeleton figure's depth key (skeleton-figures 5.9): its origin on the ground, the point under its hips, which
+	/// stays put through its walk; lying on the ground, the point of it nearest the viewer, `frontGroundY` from its
+	/// origin (FigureMesh's).
+	[[nodiscard]] inline float figureAnchorY(float originWorldY, bool lying, float frontGroundY) {
+		return lying ? originWorldY + frontGroundY : originWorldY;
+	}
+
 	/// The wallGraph of an upright that is no wall's.
 	inline constexpr uint32_t kNotAWall = std::numeric_limits<uint32_t>::max();
 
@@ -76,6 +83,7 @@ namespace assets {
 		uint32_t			strip = 0;
 		uint64_t			layoutGeneration = 0;
 		const std::vector<PartTransform>* partTransforms = nullptr; // an animated sprite's, for its CPU path
+		const cedar::TessellatedMesh*	  figureMesh = nullptr;		// a skeleton figure's mesh at its pose, for the CPU path
 		/// A wall graph's depth strip (walls-with-height 8.3): the graph as the wall views number it this frame, with
 		/// `strip` its strip in the graph's cut and `position` the graph's origin.
 		uint32_t wallGraph = kNotAWall;

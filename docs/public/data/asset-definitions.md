@@ -329,14 +329,16 @@ Both hold shape children: `<around distanceMeters>`, `<circle x y radius>`, `<re
 
 #### usePose
 
-A creature running an action on the item is drawn at a point of the item, playing a motion clip, in place of where it stands and what its action plays. Only a parts def has one.
+A creature running an action on the item plays a clip, in place of the one its action plays, and may be put at a point of the item, turned with it, rested on one of its parts, and given a part to lay its hands on. Only a parts def has one. An attribute not listed here is a load error.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
-| motion | string | - | - | a motion clip's name | yes | Clip the creature plays (`sleep`). |
-| x | number | metres | 0 | - | no | Where it is drawn, in the item's frame, turning with the item as its use areas do. |
-| y | number | metres | 0 | - | no | As x. |
-| turns | bool | - | false | true, false | no | `true` (a bed): the creature is turned with the item and drawn facing down. `false`: it stays upright and faces the item's front, its +y side, to the nearest of the four directions. |
+| motion | string | - | - | a clip's name | yes | Clip the creature plays (`sleep`). |
+| x | number | metres | - | - | no | Where it is drawn, in the item's frame, turning with the item as its use areas do: where the head lies for a lying clip, else where it stands. With neither x nor y, it stays where it walked to; with one, the other is 0. |
+| y | number | metres | - | - | no | As x. |
+| facing | number | degrees | - | - | no | Added to the item's turn to give the creature's. 0 faces the way the item's front (+y) faces; 180 looks at the item from its front. A lying creature's head points away from where it faces. Left out, it turns toward the item. |
+| on | string | - | - | a part's name | no | The part whose top the creature rests on (a bed's mattress). Left out, the ground. The part is placed exactly once. |
+| hands | string | - | - | a part's name | no | The part whose top its hands rest on (a worktop), for a clip that pins the hands. The part is placed exactly once. |
 
 ## Examples
 

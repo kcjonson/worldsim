@@ -74,12 +74,11 @@ namespace {
 	}
 
 	// The defName the dynamic render path resolves for an entity: its base Appearance
-	// defName plus the facing suffix when it carries a FacingDirection, the facing its pose gives it
-	// (lying in a bed) first. Uses the shared ecs::directionSuffix so the
+	// defName plus the facing suffix when it carries a FacingDirection. Uses the shared ecs::directionSuffix so the
 	// hit-test/outline pick the exact template the entity draws.
 	std::string dynamicRenderDefName(ecs::World* world, ecs::EntityID entity, const std::string& baseDefName) {
 		if (const auto* facing = world->getComponent<ecs::FacingDirection>(entity)) {
-			return baseDefName + ecs::directionSuffix(ecs::creaturePose(*world, entity).facing.value_or(facing->direction));
+			return baseDefName + ecs::directionSuffix(facing->direction);
 		}
 		return baseDefName;
 	}

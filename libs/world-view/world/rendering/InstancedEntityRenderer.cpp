@@ -8,6 +8,7 @@
 #include <cedar/vector/Types.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cassert>
 #include <cmath>
 #include <limits>
@@ -601,6 +602,28 @@ namespace worldview {
 		animVertexBase += static_cast<uint32_t>(animVerts.size());
 	}
 
+	void InstancedEntityRenderer::emitFigure(const assets::Upright& upright, glm::vec2 origin, const assets::RenderFrame& frame, uint32_t& animVertexBase) {
+		const cedar::TessellatedMesh& mesh = *upright.figureMesh;
+		// The screen is the frame scaled and shifted, so the mesh goes there from where its origin lands.
+		const cedar::Vec2 anchor = frame.toScreen(upright.position + origin);
+		const float		  scale = frame.scale();
+		const size_t	  firstVertex = animVertices.size();
+		animVertices.resize(firstVertex + mesh.vertices.size());
+		cedar::Vec2*	  vertexOut = animVertices.data() + firstVertex;
+		for (const cedar::Vec2& vertex : mesh.vertices) {
+			*vertexOut++ = cedar::Vec2{anchor.x + vertex.x * scale, anchor.y + vertex.y * scale};
+		}
+		animColors.insert(animColors.end(), mesh.colors.begin(), mesh.colors.end());
+		const size_t firstIndex = animIndices.size();
+		animIndices.resize(firstIndex + mesh.indices.size());
+		uint16_t*	   indexOut = animIndices.data() + firstIndex;
+		const uint16_t base = static_cast<uint16_t>(animVertexBase);
+		for (const uint16_t index : mesh.indices) {
+			*indexOut++ = static_cast<uint16_t>(base + index);
+		}
+		animVertexBase += static_cast<uint32_t>(mesh.vertices.size());
+	}
+
 	void InstancedEntityRenderer::settleLevel(uint32_t templateId, TemplateLevels& levels, LevelStats& levelStats) {
 		levels.frame = frameIndex;
 		const uint8_t wanted = assets::detailLevelFor(levels.densities, levelStats.screenPixelsPerMeter);
@@ -695,6 +718,7 @@ namespace worldview {
 		// has handed out, and every slot the walk can draw is below this bound.
 		const uint32_t		   slotBound = (assets::AssetRegistry::Get().templateCount() + 1) * static_cast<uint32_t>(assets::kMaxDetailLevels);
 		LevelStats			   levelStats{.screenPixelsPerMeter = scale};
+		std::chrono::steady_clock::duration figureEmitTime{};
 		const cedar::Vec2 screenOffset = frame.toScreen({0.0F, 0.0F});
 		// The strips' planner mesh ids go on from the template slots, and stripUprights bounds them: a layout numbers
 		// its every strip at its first strip in the stream, where a whole item of it is (the gather keeps or culls an
@@ -966,6 +990,22 @@ namespace worldview {
 				continue;
 			}
 
+			// A skeleton figure: its own mesh at its pose, on the CPU triangle path at its sorted position.
+			if (upright.figureMesh != nullptr) {
+				injectOutline(item.anchorY, std::nullopt, false);
+				flushRuns(); // draw the open runs behind this figure
+				if (animVertexBase + static_cast<uint32_t>(upright.figureMesh->vertices.size()) > 65535U) {
+					flushAnim();
+				}
+				const auto emitStart = std::chrono::steady_clock::now();
+				emitFigure(upright, item.origin, frame, animVertexBase);
+				figureEmitTime += std::chrono::steady_clock::now() - emitStart;
+				stats.entities++;
+				++levelStats.figuresDrawn;
+				levelStats.figureTriangles += static_cast<uint32_t>(upright.figureMesh->indices.size() / 3);
+				continue;
+			}
+
 			const uint32_t		   templateId = upright.templateId;
 			TemplateLevels&		   levels =
 				  templateId < templateLevels.size() && templateLevels[templateId].resolved ? templateLevels[templateId] : levelsOf(templateId);
@@ -1035,6 +1075,8 @@ namespace worldview {
 
 		flushRuns();
 		flushAnim();
+		levelStats.figureEmitMicroseconds =
+			static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(figureEmitTime).count());
 		stats.uprightOverlapSplits += planner.splits();
 		const size_t firstLeft = outlineCursor.drawnSoFar();
 		if (const size_t left = outlineCursor.remaining(); left > 0) {

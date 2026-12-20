@@ -38,6 +38,7 @@
 #include <cstdio>
 #include <cedar/graphics/Rect.h>
 #include <limits>
+#include <numbers>
 #include <tuple>
 #include <cedar/metrics/GPUTimer.h>
 #include <cedar/metrics/MetricsCollector.h>
@@ -90,7 +91,6 @@
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Colony.h>
 #include <ecs/components/DecisionTrace.h>
-#include <ecs/components/FacingDirection.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Knowledge.h>
 #include <ecs/components/Memory.h>
@@ -718,6 +718,17 @@ namespace {
 					return json;
 				};
 				const std::string uses = usesJson(levels.uses);
+				// The skeleton figures (skeleton-figures 5.15): what the stream drew, and what the last update built.
+				const worldview::FigureDrawing::Counters& figures =
+					ecsWorld->getSystem<worldview::DynamicEntityRenderSystem>().figureCounters();
+				const std::string figuresJson = "{\"drawn\":" + std::to_string(levels.figuresDrawn) +
+												",\"meshesRebuilt\":" + std::to_string(figures.meshesRebuilt) +
+												",\"triangles\":" + std::to_string(levels.figureTriangles) +
+												",\"buildMicroseconds\":" + std::to_string(figures.buildMicroseconds) +
+												",\"emitMicroseconds\":" + std::to_string(levels.figureEmitMicroseconds) +
+												",\"orderLoops\":" + std::to_string(figures.orderLoops) +
+												",\"cachedMeshes\":" + std::to_string(figures.cachedMeshes) +
+												",\"cachedBytes\":" + std::to_string(figures.cachedBytes) + "}";
 				return "{\"uprightDrawCalls\":" + std::to_string(m_entityRenderer->lastUprightDrawCallCount()) +
 					   ",\"uprightTriangles\":" + std::to_string(m_entityRenderer->lastUprightTriangleCount()) +
 					   ",\"uprightOverlapSplits\":" + std::to_string(m_entityRenderer->lastUprightOverlapSplits()) +
@@ -728,7 +739,7 @@ namespace {
 					   ",\"screenPxPerMeter\":" + number(levels.screenPixelsPerMeter) + ",\"levels\":[" + uses +
 					   "],\"levelRequestsPending\":" + std::to_string(levels.pendingRequests) +
 					   ",\"residentLevels\":" + std::to_string(levels.residentLevels) +
-					   ",\"residentLevelBytes\":" + std::to_string(levels.residentBytes) + "}";
+					   ",\"residentLevelBytes\":" + std::to_string(levels.residentBytes) + ",\"figures\":" + figuresJson + "}";
 			}));
 
 			// The wall views (walls-with-height 10.3): the level the camera picked, how many views each level holds on
@@ -1141,7 +1152,9 @@ namespace {
 
 			// Update ECS world (movement, physics, render system)
 			// The entities are drawn from the camera's chunk, so their floats are small where it looks.
-			ecsWorld->getSystem<worldview::DynamicEntityRenderSystem>().setOrigin(m_camera->currentChunk());
+			auto& dynamicEntityRender = ecsWorld->getSystem<worldview::DynamicEntityRenderSystem>();
+			dynamicEntityRender.setOrigin(m_camera->currentChunk());
+			dynamicEntityRender.setScreenDensity(m_camera->zoom() * kPixelsPerMeter);
 			ecsWorld->update(dt);
 
 			// A selected pile drains away as colonists haul from it; when it's gone, the
@@ -1884,15 +1897,15 @@ namespace {
 			const assets::CreatureEntry* human = entries.findCreature(ecs::kHumanDefinition);
 
 			ecs::setPosition(*ecsWorld, entity, newPosition);
-			ecsWorld->addComponent<ecs::Rotation>(entity, ecs::Rotation{0.0F});
+			// He lands facing the viewer: a heading down the screen.
+			ecsWorld->addComponent<ecs::Rotation>(entity, ecs::Rotation{std::numbers::pi_v<float> / 2.0F});
 			ecsWorld->addComponent<ecs::Velocity>(entity, ecs::Velocity{{0.0F, 0.0F}});
 			ecs::MovementTarget movement{.active = false};
 			if (human != nullptr && human->walkSpeed) {
 				movement.speed = *human->walkSpeed;
 			}
 			ecsWorld->addComponent<ecs::MovementTarget>(entity, movement);
-			ecsWorld->addComponent<ecs::FacingDirection>(entity, ecs::FacingDirection{}); // Default: Down
-			ecsWorld->addComponent<ecs::AnimationState>(entity, ecs::AnimationState{});	  // Walk-cycle phase
+			ecsWorld->addComponent<ecs::AnimationState>(entity, ecs::AnimationState{}); // Clip phase and eased turn
 			ecsWorld->addComponent<ecs::Appearance>(entity, ecs::Appearance{std::string(ecs::kHumanDefinition), 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			ecsWorld->addComponent<ecs::Colonist>(entity, ecs::Colonist{newName});
 			ecs::joinColony(*ecsWorld, entity);

@@ -1,13 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Human Asset Definition - Directional sprites for 4-way movement -->
+<!-- Human: a skeleton figure, posed and drawn from the data files beside this one. -->
 <AssetDefinitions>
-  <!-- Base human -->
   <AssetDef>
     <defName>Human</defName>
-    <assetType>simple</assetType>
-    <svgPath>human.svg</svgPath>
-    <motion>biped.motion.xml</motion>
-    <worldHeight>1.0</worldHeight>
+    <assetType>figure</assetType>
     <!-- The skeleton figure (docs/technical/rendering/skeleton-figures.md): its data files beside this one, the
          screen densities its mesh is cut for, and how finely at each (one number a density). -->
     <figure skeleton="skeleton.xml" body="body.xml" clips="clips.xml" face="face.xml" hair="hair.xml"
@@ -57,38 +53,5 @@
       <moodCost need="recreation" cost="15"/>
       <moodCost need="temperature" cost="60"/>
     </creature>
-  </AssetDef>
-
-  <!-- Directional variants -->
-  <AssetDef>
-    <defName>Human_up</defName>
-    <assetType>simple</assetType>
-    <svgPath>human_up.svg</svgPath>
-    <motion>biped.motion.xml</motion>
-    <worldHeight>1.0</worldHeight>
-  </AssetDef>
-
-  <AssetDef>
-    <defName>Human_down</defName>
-    <assetType>simple</assetType>
-    <svgPath>human_down.svg</svgPath>
-    <motion>biped.motion.xml</motion>
-    <worldHeight>1.0</worldHeight>
-  </AssetDef>
-
-  <AssetDef>
-    <defName>Human_left</defName>
-    <assetType>simple</assetType>
-    <svgPath>human_left.svg</svgPath>
-    <motion>biped.motion.xml</motion>
-    <worldHeight>1.0</worldHeight>
-  </AssetDef>
-
-  <AssetDef>
-    <defName>Human_right</defName>
-    <assetType>simple</assetType>
-    <svgPath>human_right.svg</svgPath>
-    <motion>biped.motion.xml</motion>
-    <worldHeight>1.0</worldHeight>
   </AssetDef>
 </AssetDefinitions>

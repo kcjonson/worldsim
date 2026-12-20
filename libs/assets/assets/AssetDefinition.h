@@ -355,14 +355,22 @@ namespace assets {
 	struct FigureDef;
 	struct GarmentDef;
 
-	/// <usePose>: how a creature running an action on a placed item is drawn. `point` is in the item's frame, in
-	/// metres, the frame its use areas are written in.
+	/// <usePose>: how a creature running an action on a placed item is drawn (skeleton-figures.md, section 4.12).
+	/// Lengths are metres in the item's frame, the frame its use areas are written in.
 	struct UsePose {
 		std::string motion;
-		glm::vec2	point{0.0F};
-		/// The creature turns with the item and faces down (a bed); otherwise it stays upright and faces the item's
-		/// front, its +y (a chair).
-		bool turns = false;
+		/// Where it is drawn: a lying clip's head, otherwise where it stands. Unset: where it walked to.
+		std::optional<glm::vec2> point;
+		/// Added to the item's turn for the creature's: 0 faces the item's front. Unset: it turns toward the item.
+		std::optional<float> facingRadians;
+		/// The top of the part it rests on (`on`); unset for the ground.
+		std::optional<float> restTopMeters;
+		/// The part its hands rest on (`hands`): its top and its footprint as placed.
+		struct HandSurface {
+			float				   topMeters = 0.0F;
+			std::vector<glm::vec2> outline;
+		};
+		std::optional<HandSurface> hands;
 	};
 
 	/// Distribution pattern for asset placement

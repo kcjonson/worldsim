@@ -81,14 +81,11 @@ namespace assets {
 		EXPECT_FLOAT_EQ(anchorY, 11.0F); // 10 + 0.5 * 2
 	}
 
-	// Dynamic colonist: anchorY = position.y + meshMaxY * scale (its feet).
-	TEST(WorldDepthSort, ColonistAnchorIsFeetWorldY) {
-		const cedar::TessellatedMesh body = makeMesh(-0.9F, 0.9F);
-		const MeshYExtent				ext = meshYExtent(&body);
-		const float						placedPositionY = 20.0F;
-		const float						scale = 1.0F;
-		const float						anchorY = computeAnchorY(placedPositionY, ext.maxY, scale);
-		EXPECT_FLOAT_EQ(anchorY, 20.9F);
+	// A colonist is a figure: his key is his origin on the ground, wherever his feet are in their stride, and the
+	// point of him nearest the viewer when he lies on the ground.
+	TEST(WorldDepthSort, ColonistAnchorIsHisOriginOnTheGround) {
+		EXPECT_FLOAT_EQ(figureAnchorY(20.0F, false, 0.3F), 20.0F);
+		EXPECT_FLOAT_EQ(figureAnchorY(20.0F, true, 0.9F), 20.9F);
 	}
 
 	// A def with a footprint anchors at the footprint's lower edge for the instance's age class (a

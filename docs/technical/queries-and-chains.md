@@ -282,10 +282,8 @@ carries a `<creature>` block; a `<creature>` block on any other definition is a 
 <AssetDefinitions>
   <AssetDef>
     <defName>Human</defName>
-    <assetType>simple</assetType>
-    <svgPath>human.svg</svgPath>
-    <motion>biped.motion.xml</motion>
-    <worldHeight>1.0</worldHeight>
+    <assetType>figure</assetType>
+    <figure skeleton="skeleton.xml" body="body.xml" clips="clips.xml" face="face.xml" hair="hair.xml" .../>
 
     <creature mood="true">
       <behavior id="human/eating"/>
@@ -371,8 +369,8 @@ set, follows membership. The condition kind `colonist` is a human who is a membe
 
 | File | Holds |
 |---|---|
-| `assets/world/creatures/Human/Human.xml` | the human's asset definitions (`Human`, `Human_up`, `Human_down`, `Human_left`, `Human_right`) and the `<creature>` block |
-| `assets/world/creatures/Human/biped.motion.xml` | the walk motion |
+| `assets/world/creatures/Human/Human.xml` | the human's asset definition (a skeleton figure) and the `<creature>` block |
+| `assets/world/creatures/Human/skeleton.xml`, `body.xml`, `clips.xml`, `face.xml`, `hair.xml` | the figure's data ([Skeleton figures](./rendering/skeleton-figures.md)) |
 | `assets/world/creatures/Human/mood.xml` | the penalty curve, easing, and bands |
 | `assets/world/creatures/Human/memory.xml` | memory tuning |
 | `assets/world/creatures/Human/traits.xml` | the traits |

@@ -3,6 +3,7 @@
 #include "assets/figure/FigureLoader.h"
 
 #include "assets/AssetDefinition.h"
+#include "assets/AssetRegistry.h"
 #include "assets/figure/Figure.test.h"
 
 #include <gtest/gtest.h>
@@ -183,6 +184,38 @@ TEST_F(FigureLoaderTest, GarmentsAndOutfitsResolveAcrossDefs) {
 	EXPECT_NE(all.find("Trousers: it fits 'Cow', which is no figure def"), std::string::npos) << all;
 	EXPECT_NE(all.find("Human: <outfit name=\"Settler\">: Trousers fits Cow, not this figure"), std::string::npos) << all;
 	EXPECT_NE(all.find("Human: <outfit name=\"Settler\">: 'Shoes' is no garment def"), std::string::npos) << all;
+}
+
+// Through the registry the shipped Human is a figure def with its figure and no template, and a <figure> on a def of
+// another type is refused.
+TEST_F(FigureLoaderTest, OnlyAFigureDefCarriesAFigure) {
+	std::filesystem::copy(test_support::repoRoot() / "assets" / "world" / "garments", temporary.path() / "garments", std::filesystem::copy_options::recursive);
+	AssetRegistry& registry = AssetRegistry::Get();
+	registry.clear();
+	registry.loadDefinitionsFromFolder(temporary.path().string(), AssetChecks::Authoring);
+	const AssetDefinition* human = registry.getDefinition("Human");
+	ASSERT_NE(human, nullptr);
+	EXPECT_EQ(human->assetType, AssetType::Figure);
+	EXPECT_NE(human->figure, nullptr);
+	for (const ValidationIssue& issue : registry.getValidationReport().issues) {
+		if (issue.severity == Severity::Error) {
+			ADD_FAILURE() << issue.defName << " " << issue.field << ": " << issue.message;
+		}
+	}
+	EXPECT_EQ(registry.getDefinition("Human_down"), nullptr) << "no facing defs";
+
+	edit("Human.xml", "<assetType>figure</assetType>", "<assetType>procedural</assetType>");
+	registry.clear();
+	registry.loadDefinitionsFromFolder(temporary.path().string(), AssetChecks::Authoring);
+	human = registry.getDefinition("Human");
+	ASSERT_NE(human, nullptr);
+	EXPECT_EQ(human->figure, nullptr);
+	bool refused = false;
+	for (const ValidationIssue& issue : registry.getValidationReport().issues) {
+		refused = refused || (issue.defName == "Human" && issue.message.find("<figure> is for a figure def") != std::string::npos);
+	}
+	EXPECT_TRUE(refused);
+	registry.clear();
 }
 
 TEST_F(FigureLoaderTest, ALyingClipNeedsTheBodysBackDepth) {

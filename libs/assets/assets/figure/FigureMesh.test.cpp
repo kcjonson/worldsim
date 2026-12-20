@@ -102,11 +102,12 @@ TEST_F(FigureMeshTest, ANodeAppearsAtTheLevelItsLodNames) {
 	EXPECT_TRUE(hasColor(build("stand", 0.0F, 0.0F, 48.0F), "#7D3A24"));
 	EXPECT_FALSE(hasColor(build("stand", 0.0F, 0.0F, 24.0F), "#C9A44A"));
 	EXPECT_TRUE(hasColor(build("stand", 0.0F, 0.0F, 48.0F), "#C9A44A"));
-	// The belt is a piece with a lod of its own (24), and the rim is the torso's and head's alone at 8 and nobody's at 4.
+	// The belt is a piece with a lod of its own (24), and no part has a rim below 24, where its least width on the
+	// screen would be most of the figure.
 	EXPECT_FALSE(hasColor(build("stand", 0.0F, 180.0F, 8.0F), "#2B2119"));
 	EXPECT_TRUE(hasColor(build("stand", 0.0F, 180.0F, 24.0F), "#2B2119"));
-	EXPECT_FALSE(hasColor(build("stand", 0.0F, 0.0F, 4.0F), "#1E1712"));
-	EXPECT_TRUE(hasColor(build("stand", 0.0F, 0.0F, 8.0F), "#1E1712"));
+	EXPECT_FALSE(hasColor(build("stand", 0.0F, 0.0F, 8.0F), "#1E1712"));
+	EXPECT_TRUE(hasColor(build("stand", 0.0F, 0.0F, 24.0F), "#1E1712"));
 	// Every level wears the whole outfit and has its hair.
 	for (const float density : human->figure->detailLevels) {
 		const FigureMesh built = build("stand", 0.0F, 0.0F, density);

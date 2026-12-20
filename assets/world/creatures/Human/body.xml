@@ -12,14 +12,14 @@
   <base height="1.72" legs="0.515" shoulders="0.205" hips="0.168" girth="0.3" muscle="0.45" chest="0.3" head="1.0"
         skin="#E3AB7C" hairStyle="Bun" hairColor="#6B3D22" beard="none"/>
 
-  <head rimLod="8" toneLod="24"/>
+  <head rimLod="24" toneLod="24"/>
 
   <width name="chestHalf" from="shoulderOffset" times="0.84" girth="0.015"/>
   <width name="waist" between="hipHalf chestHalf" low="0.8" high="1.1" by="girth"/>
 
   <!-- at: 0 is the part's bottom (0.10 m below the hips), 1 the neck base. spine places a key at that share of
        the spine. -->
-  <part bone="torso" exponent="2.35" roundStart="true" rimLod="8" toneLod="24">
+  <part bone="torso" exponent="2.35" roundStart="true" rimLod="24" toneLod="24">
     <key at="0"       width="hipHalf*0.62"          depth="0.075" depthGirth="0.03"  depthScale="trunk"/>
     <key spine="0"    width="hipHalf" widthGirth="0.02" depth="0.103" depthGirth="0.045" depthScale="trunk"
                       forward="-0.008" forwardGirth="-0.012"/>
@@ -43,34 +43,34 @@
   <radius name="elbow"    value="0.041" muscle="0.006" girth="0.006" scale="limb"/>
   <radius name="wrist"    value="0.031" girth="0.003" scale="limb"/>
 
-  <part bone="thigh" exponent="2" roundStart="true" roundEnd="true" rimLod="24" toneLod="24">
+  <part bone="thigh" exponent="2" roundStart="true" roundEnd="true" rimLod="24" toneLod="48">
     <key at="0"   width="thighTop" depth="thighTop*1.06"/>
-    <key at="0.5" width="mix(thighTop,knee,0.45)" depth="mix(thighTop,knee,0.4)" lod="24"/>
+    <key at="0.5" width="mix(thighTop,knee,0.45)" depth="mix(thighTop,knee,0.4)" lod="48"/>
     <key at="1"   width="knee" depth="knee*1.05"/>
   </part>
-  <part bone="shin" exponent="2" roundStart="true" roundEnd="true" rimLod="24" toneLod="24">
+  <part bone="shin" exponent="2" roundStart="true" roundEnd="true" rimLod="24" toneLod="48">
     <key at="0"   width="knee" depth="knee*1.05"/>
-    <key at="0.3" width="knee+0.004" widthMuscle="0.008" depth="knee+0.008" depthMuscle="0.01" forward="-0.012" lod="24"/>
+    <key at="0.3" width="knee+0.004" widthMuscle="0.008" depth="knee+0.008" depthMuscle="0.01" forward="-0.012" lod="48"/>
     <key at="1"   width="ankle" depth="ankle*1.08"/>
   </part>
-  <part bone="foot" exponent="2" roundStart="true" roundEnd="true" rimLod="24" toneLod="24">
+  <part bone="foot" exponent="2" roundStart="true" roundEnd="true" rimLod="24" toneLod="48">
     <key at="0"   width="0.044" depth="0.046" scale="limb"/>
-    <key at="0.6" width="0.047" depth="0.036" scale="limb" lod="24"/>
+    <key at="0.6" width="0.047" depth="0.036" scale="limb" lod="48"/>
     <key at="1"   width="0.040" depth="0.030" scale="limb"/>
   </part>
-  <part bone="upperArm" exponent="2" roundStart="true" roundEnd="true" rimLod="24" toneLod="24">
+  <part bone="upperArm" exponent="2" roundStart="true" roundEnd="true" rimLod="24" toneLod="48">
     <key at="0"    width="armTop" depth="armTop*1.05"/>
-    <key at="0.45" width="mix(armTop,elbow,0.35)" widthMuscle="0.006" depth="mix(armTop,elbow,0.35)" depthMuscle="0.008" lod="24"/>
+    <key at="0.45" width="mix(armTop,elbow,0.35)" widthMuscle="0.006" depth="mix(armTop,elbow,0.35)" depthMuscle="0.008" lod="48"/>
     <key at="1"    width="elbow" depth="elbow"/>
   </part>
-  <part bone="forearm" exponent="2" roundStart="true" roundEnd="true" rimLod="24" toneLod="24">
+  <part bone="forearm" exponent="2" roundStart="true" roundEnd="true" rimLod="24" toneLod="48">
     <key at="0"    width="elbow" depth="elbow"/>
-    <key at="0.28" width="elbow+0.003" widthMuscle="0.006" depth="elbow+0.004" depthMuscle="0.006" lod="24"/>
+    <key at="0.28" width="elbow+0.003" widthMuscle="0.006" depth="elbow+0.004" depthMuscle="0.006" lod="48"/>
     <key at="1"    width="wrist" depth="wrist*1.1"/>
   </part>
-  <part bone="hand" exponent="2" roundStart="true" roundEnd="true" rimLod="24" toneLod="24">
+  <part bone="hand" exponent="2" roundStart="true" roundEnd="true" rimLod="24" toneLod="48">
     <key at="0"   width="0.024" depth="0.030" scale="limb"/>
-    <key at="0.5" width="0.026" depth="0.042" scale="limb" lod="24"/>
+    <key at="0.5" width="0.026" depth="0.042" scale="limb" lod="48"/>
     <key at="1"   width="0.020" depth="0.032" scale="limb"/>
   </part>
 
