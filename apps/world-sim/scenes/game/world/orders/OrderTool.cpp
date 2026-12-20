@@ -4,6 +4,7 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/placement/PlacementExecutor.h>
+#include <ecs/WorldSource.h>
 #include <world/coordinates/WorldGrid.h>
 
 #include <algorithm>
@@ -111,6 +112,7 @@ namespace world_sim {
 
 	std::vector<OrderThing> orderThingsInBox(
 		const assets::PlacementExecutor&					placement,
+		const ecs::World&									world,
 		const assets::EntryLibrary&							entries,
 		const assets::AssetRegistry&						registry,
 		const ecs::MarkRegistry&							marks,
@@ -119,25 +121,34 @@ namespace world_sim {
 		const std::function<bool(world::WorldPoint point)>& seen
 	) {
 		std::vector<OrderThing> things;
+		const auto				take = [&](const assets::PlacedEntity& placed) {
+			   if (seen && !seen(placed.point)) {
+				   return;
+			   }
+			   if (std::optional<OrderThing> thing = orderThing(placed, entries, registry, marks)) {
+				   things.push_back(*thing);
+			   }
+		};
 		for (const world::ChunkCoordinate& coord : world::WorldGrid::active().chunksCovering(low, size)) {
 			const assets::SpatialIndex* index = placement.getChunkIndex(coord);
 			if (index == nullptr) {
 				continue;
 			}
 			for (const assets::PlacedEntity* placed : index->queryBox(low, glm::vec2(size))) {
-				if (seen && !seen(placed->point)) {
-					continue;
-				}
-				if (std::optional<OrderThing> thing = orderThing(*placed, entries, registry, marks)) {
-					things.push_back(*thing);
-				}
+				take(*placed);
 			}
+		}
+		std::vector<ecs::SpawnedHarvestable> spawned;
+		ecs::spawnedHarvestablesIn(world, registry, low, size, spawned);
+		for (const ecs::SpawnedHarvestable& each : spawned) {
+			take(each.placed);
 		}
 		return things;
 	}
 
 	std::vector<OrderThing> orderThingsBetween(
 		const assets::PlacementExecutor&					placement,
+		const ecs::World&									world,
 		const assets::EntryLibrary&							entries,
 		const assets::AssetRegistry&						registry,
 		const ecs::MarkRegistry&							marks,
@@ -146,7 +157,7 @@ namespace world_sim {
 		const std::function<bool(world::WorldPoint point)>& seen
 	) {
 		const glm::dvec2 span = world::offsetExact(corner, opposite);
-		return orderThingsInBox(placement, entries, registry, marks, corner + glm::min(span, glm::dvec2(0.0)), glm::abs(span), seen);
+		return orderThingsInBox(placement, world, entries, registry, marks, corner + glm::min(span, glm::dvec2(0.0)), glm::abs(span), seen);
 	}
 
 	void OrderTool::pick(OrderToolPick tool) {

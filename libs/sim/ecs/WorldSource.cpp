@@ -1,8 +1,11 @@
 #include "WorldSource.h"
 
+#include "ColliderEntityIndex.h"
 #include "World.h"
+#include "components/AgentRadius.h"
 #include "components/Appearance.h"
 #include "components/Location.h"
+#include "components/Packaged.h"
 #include "components/ResourceStack.h"
 #include "components/Transform.h"
 #include "systems/TimeSystem.h"
@@ -84,6 +87,45 @@ namespace ecs {
 			placement.startRegrowth(at, defNameId, simulationSeconds(world), regrowthSeconds);
 		}
 		return regrowing ? State::OnCooldown : State::Ready;
+	}
+
+	bool isSpawnedHarvestable(const World& world, EntityID entity, const Appearance& appearance, const assets::AssetRegistry& registry) {
+		if (world.hasComponent<ResourceStack>(entity) || world.hasComponent<AgentRadius>(entity) || world.hasComponent<Packaged>(entity)) {
+			return false;
+		}
+		const assets::AssetDefinition* def = registry.getDefinition(appearance.defName);
+		return def != nullptr && def->capabilities.harvestable.has_value();
+	}
+
+	void spawnedHarvestablesIn(
+		const World& world, const assets::AssetRegistry& registry, world::WorldPoint low, glm::dvec2 size, std::vector<SpawnedHarvestable>& out
+	) {
+		world.visitEach<Appearance>([&](EntityID entity, const Appearance& appearance) {
+			const Location* location = world.getComponent<Location>(entity);
+			if (location == nullptr || !isSpawnedHarvestable(world, entity, appearance, registry)) {
+				return true;
+			}
+			const glm::dvec2 from = world::offsetExact(low, location->point);
+			if (from.x >= 0.0 && from.y >= 0.0 && from.x <= size.x && from.y <= size.y) {
+				out.push_back({.entity = entity, .placed = spawnedPlacement(world, entity, location->point, appearance)});
+			}
+			return true;
+		});
+	}
+
+	bool spawnedHarvestableAt(const World& world, const assets::AssetRegistry& registry, const PlaceKey& target) {
+		const std::string& defName = registry.getDefName(target.defNameId);
+		bool			   found = false;
+		world.visitEach<Appearance>([&](EntityID entity, const Appearance& appearance) {
+			if (appearance.defName != defName) {
+				return true;
+			}
+			const Location* location = world.getComponent<Location>(entity);
+			found = location != nullptr && placeKey(location->point, target.defNameId) == target &&
+					isSpawnedHarvestable(world, entity, appearance, registry);
+			return !found;
+		});
+		return found;
 	}
 
 } // namespace ecs

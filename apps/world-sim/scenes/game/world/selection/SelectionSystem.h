@@ -114,6 +114,10 @@ class SelectionSystem {
 	/// capability, where the player has seen. Selection picks from them, and so does an order tool's click.
 	[[nodiscard]] std::vector<const assets::PlacedEntity*> placedUnder(world::WorldPoint point) const;
 
+	/// The spawned harvestables (ecs/WorldSource.h) a click at `point` lands on, by their silhouettes, where the player
+	/// has seen, nearest first. They sit above the placed things in a click's order, as selection ranks them.
+	[[nodiscard]] std::vector<assets::PlacedEntity> spawnedHarvestablesUnder(world::WorldPoint point) const;
+
   private:
 	/// Stable identity for a candidate: (variant type index, entity/structure id).
 	/// Used to detect "the same stack is under the cursor" between clicks so repeated

@@ -25,6 +25,7 @@
 #include <ecs/components/WildAnimal.h>
 #include <ecs/components/WorkQueue.h>
 #include <ecs/WorkingStation.h>
+#include <ecs/WorldSource.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <offset/WallOffset.h>
 #include <predicates/Predicates.h>
@@ -402,6 +403,31 @@ std::vector<const assets::PlacedEntity*> SelectionSystem::placedUnder(world::Wor
 	std::stable_sort(hits.begin(), hits.end(), [&clickFrame](const assets::PlacedEntity* a, const assets::PlacedEntity* b) {
 		return clickFrame.meters(a->point).y + a->anchorRise > clickFrame.meters(b->point).y + b->anchorRise; // largest anchorY = frontmost
 	});
+	return hits;
+}
+
+std::vector<assets::PlacedEntity> SelectionSystem::spawnedHarvestablesUnder(world::WorldPoint point) const {
+	std::vector<assets::PlacedEntity> hits;
+	if (ecsWorld == nullptr) {
+		return hits;
+	}
+	const world::Frame				   clickFrame = world::Frame::at(point);
+	const glm::vec2					   worldPos = clickFrame.meters(point);
+	const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(*ecsWorld);
+	auto&							   assetRegistry = assets::AssetRegistry::Get();
+	const float						   reach = std::max(assetRegistry.maxReachMeters(), kSelectionRadius);
+	std::vector<ecs::SpawnedHarvestable> near;
+	ecs::spawnedHarvestablesIn(*ecsWorld, assetRegistry, point + glm::dvec2(-reach), glm::dvec2(2.0 * reach), near);
+	for (ecs::SpawnedHarvestable& spawned : near) {
+		if (visibility != nullptr && !visibility->isSeen(spawned.placed.point)) {
+			continue;
+		}
+		spawned.placed.templateId = assetRegistry.templateId(spawned.placed.defName, spawned.placed.traits);
+		if (placedUnderClick(spawned.placed, clickFrame, worldPos, kSelectionRadius)) {
+			hits.push_back(std::move(spawned.placed));
+		}
+	}
+	std::ranges::stable_sort(hits, {}, [&](const assets::PlacedEntity& hit) { return glm::length(clickFrame.meters(hit.point) - worldPos); });
 	return hits;
 }
 

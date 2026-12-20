@@ -1191,7 +1191,7 @@ namespace world_sim {
 		std::vector<Markable> things;
 		const auto			  gather = [&](world::WorldPoint low, glm::dvec2 size) {
 			   for (const world_sim::OrderThing& thing :
-					world_sim::orderThingsInBox(*m_ctx.placementIndex, *m_ctx.entries, assetRegistry, registry, low, size)) {
+					world_sim::orderThingsInBox(*m_ctx.placementIndex, *m_ctx.world, *m_ctx.entries, assetRegistry, registry, low, size)) {
 				   if (!kind.valid() || thing.kind == kind) {
 					   things.push_back(
 						   {.target = ecs::placeKey(thing.point, thing.defNameId), .defNameId = thing.defNameId, .point = thing.point}

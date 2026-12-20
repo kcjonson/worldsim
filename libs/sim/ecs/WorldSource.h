@@ -7,9 +7,13 @@
 // and of how a loose pile enters and leaves the pile index a pickup finds it by.
 
 #include "EntityID.h"
+#include "PlaceKey.h"
 #include "systems/ActionSystem.h"
 
+#include <assets/placement/SpatialIndex.h>
 #include <world/coordinates/WorldPoint.h>
+
+#include <glm/vec2.hpp>
 
 #include <cstdint>
 #include <optional>
@@ -17,12 +21,14 @@
 #include <vector>
 
 namespace assets {
+	class AssetRegistry;
 	class PlacementExecutor;
 }
 
 namespace ecs {
 
 	class World;
+	struct Appearance;
 
 	/// When the source `defNameId` (interned, AssetRegistry::getDefNameId) at `at` is ready to give again while it regrows from a cut, or nullopt when
 	/// it is ready at `now`, a time on the world's simulation clock (simulationSeconds). The one answer to "is this
@@ -56,5 +62,25 @@ namespace ecs {
 		ActionSystem::SourceTake   take,
 		float					   regrowthSeconds
 	);
+
+	/// Whether `entity`, drawn as `appearance`, is a spawned harvestable: an ECS thing on the ground whose def is
+	/// harvestable (a dev spawn, a future sapling), never a loose pile, a mover, or a crate.
+	[[nodiscard]] bool
+	isSpawnedHarvestable(const World& world, EntityID entity, const Appearance& appearance, const assets::AssetRegistry& registry);
+
+	/// A spawned harvestable as the placement executor would hold it (spawnedPlacement), with its entity.
+	struct SpawnedHarvestable {
+		EntityID			 entity = kInvalidEntity;
+		assets::PlacedEntity placed;
+	};
+
+	/// Every spawned harvestable whose point lies in the box from `low`, `size` metres east and north, edges included,
+	/// appended to `out` in pool order. A walk of the drawn entities: spawning makes a handful, never the placed thousands.
+	void spawnedHarvestablesIn(
+		const World& world, const assets::AssetRegistry& registry, world::WorldPoint low, glm::dvec2 size, std::vector<SpawnedHarvestable>& out
+	);
+
+	/// Whether a spawned harvestable stands at the place `target` names (its cell and def), as a mark or a memory keys it.
+	[[nodiscard]] bool spawnedHarvestableAt(const World& world, const assets::AssetRegistry& registry, const PlaceKey& target);
 
 } // namespace ecs

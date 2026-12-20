@@ -510,11 +510,12 @@ namespace ecs {
 		m_spawnedHarvestables.clear();
 		const auto& assetRegistry = assets::AssetRegistry::Get();
 		for (auto [entity, location, appearance] : world->view<Location, Appearance>()) {
-			const uint32_t defNameId = assetRegistry.getDefNameId(appearance.defName);
-			if (!assetRegistry.hasCapability(defNameId, assets::CapabilityType::Harvestable)) {
+			if (!isSpawnedHarvestable(*world, entity, appearance, assetRegistry)) {
 				continue;
 			}
-			m_spawnedHarvestables.push_back({defNameId, spawnedPlacement(*world, entity, location.point, appearance)});
+			m_spawnedHarvestables.push_back(
+				{assetRegistry.getDefNameId(appearance.defName), spawnedPlacement(*world, entity, location.point, appearance)}
+			);
 		}
 	}
 

@@ -1,7 +1,8 @@
 # Scenario 37: Colony orders
 
 **Status:** ready  
-**Last verified:** 2026-12-19, wild animals steps 1-6 and 8-12 pass; step 7 not run (WOR-1474); hunting steps 1-11 pass
+**Last verified:** 2026-12-19, wild animals steps 1-6 and 8-12 pass; step 7 not run (WOR-1474); hunting steps 1-11 pass;
+2026-12-20, mining steps 1-13 pass (Debug)
 
 Colony orders (epic WOR-1469). Spec: [colony-orders.md](../../design/game-systems/world/colony-orders.md),
 technical: [colony-orders.md](../../technical/colony-orders.md). Each section is its own pass; later work adds its
@@ -69,8 +70,35 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 5. If the colonist holds no axe, point at the badge: its plate is dark with a tan rim and axe, and it reads "Needs: Axe".
 6. Press Cancel chop: the button reads "Chop" again and the badge goes.
 7. Read `what=marks`: no marks.
-8. Click a berry bush: its button reads "Harvest"; a rock's reads "Mine".
+8. Click a berry bush: its button reads "Harvest". Spawn a rock beside the colonist
+   (`/api/dev/spawn?def=MossyBoulder&at=<colonist x + 4>,<colonist y>`) and click it: its button reads "Mine".
 9. Keep a marked tree selected and give the colonist an axe (`/api/dev/give?material=AxePrimitive&n=1&where=colonist`): its badge turns to the tan plate, and once the tree falls the panel shows no Chop button.
+
+---
+
+## Mining
+
+A rock marked to be mined is broken up by a colonist who has seen it, and the stone it gives is hauled to storage. The
+Quick Start landing (temperate deciduous forest) places no rock a mark takes, so the rocks here are spawned; a spawned
+harvestable takes marks, from the panel and the order tools, as a placed one does. Mining needs no tool.
+
+Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the dev server is on 127.0.0.1:8081.
+Read the colonist's `x`,`y` from `/api/state?what=colonists`.
+
+1. `/api/dev/spawn?def=MossyBoulder&at=<colonist x + 4>,<colonist y>`: ok with one entity id.
+2. Pause the clock (`/api/dev/time?speed=0`) and click the boulder: the info panel reads "Mossy Boulder" with one button, "Mine".
+3. Press Mine: the button reads "Cancel mine", and a round badge with a pick sits above the boulder.
+4. `/api/state?what=marks`: one `mine` mark, `def` "MossyBoulder", state `ready` once the colonist has seen it.
+5. `/api/ui/lint`: count 0.
+6. Place a storage container (`/api/dev/spawn?def=StorageBox&at=<colonist x>,<colonist y + 3>`) and resume (`/api/dev/time?speed=3`).
+7. Read `what=colonists` until one's task reads "Mining Mossy Boulder": he walks to it and works it.
+8. Once he is done: the boulder is gone, its badge with it, and `what=marks` is empty.
+9. The stone goes to the container: a colonist carries Small Stone to it (`/api/state?what=storage`, or look).
+10. Spawn three boulders a few metres off (`/api/dev/spawn?def=MossyBoulder&at=<colonist x + 8>,<colonist y>&n=3&scatter=2`).
+11. Open Orders in the bottom bar, pick Mine, and drag over them: each shows a dashed pick badge and the label reads
+    "Mine 3 boulders". Release: `what=marks` lists three `mine` marks.
+12. Click one of them with Mine still picked: its badge goes and `what=marks` lists two.
+13. `/api/dev/mark?kind=mine&box=<colonist x + 4>,<colonist y - 4>;<colonist x + 12>,<colonist y + 4>&clear=1`: count 2.
 
 ---
 

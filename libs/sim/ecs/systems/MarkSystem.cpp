@@ -75,7 +75,11 @@ namespace ecs {
 		if (index == nullptr) {
 			return false;
 		}
-		return !index->contains(mark.position, assets::AssetRegistry::Get().getDefName(mark.defNameId));
+		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		if (index->contains(mark.position, registry.getDefName(mark.defNameId))) {
+			return false;
+		}
+		return !spawnedHarvestableAt(*world, registry, std::get<PlaceKey>(mark.target));
 	}
 
 	void MarkSystem::gatherColony(Colony& colony) const {

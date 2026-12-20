@@ -6,6 +6,8 @@
 #include <assets/placement/PlacementExecutor.h>
 #include <predicates/Predicates.h>
 #include <ecs/InventoryMass.h>
+#include <ecs/WorldSource.h>
+#include <ecs/components/Appearance.h>
 #include <theme/Theme.h>
 #include <theme/Tokens.h>
 
@@ -110,21 +112,38 @@ namespace world_sim {
 		return def == nullptr || !assets::ownMarkReads(*def, kind, camera.worldDistanceToScreen(drawnHeight, pixelsPerMeter));
 	}
 
-	const MarkMarkers::Top* MarkMarkers::placedTop(
-		const ecs::PlaceKey& target, world::WorldPoint position, uint32_t defNameId, const assets::PlacementExecutor& placement
-	) {
-		const auto cached = tops.find(target);
-		if (cached != tops.end() && cached->second.placementRevision == placement.indexRevision()) {
+	const MarkMarkers::Top*
+	MarkMarkers::thingTop(const ecs::PlaceKey& target, world::WorldPoint position, uint32_t defNameId, const RenderArgs& args) {
+		const uint64_t placementRevision = args.placement.indexRevision();
+		const uint64_t spawnRevision = args.world.revisionOf<ecs::Appearance>();
+		const auto	   cached = tops.find(target);
+		if (cached != tops.end() && cached->second.placementRevision == placementRevision && cached->second.spawnRevision == spawnRevision) {
 			return cached->second.offset.has_value() ? &cached->second : nullptr;
 		}
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		const std::string&	   defName = registry.getDefName(defNameId);
-		Top					   top{.placementRevision = placement.indexRevision(), .badgeId = badgeId(target)};
-		for (const assets::PlacementExecutor::PlacedHit& hit : placement.placedNear(position, kResolveMeters)) {
-			const assets::PlacedEntity& thing = *hit.entity;
-			if (thing.defName != defName || ecs::placeKey(thing.point, defNameId) != target) {
-				continue;
+		Top top{.placementRevision = placementRevision, .spawnRevision = spawnRevision, .badgeId = badgeId(target)};
+		std::optional<assets::PlacedEntity> found;
+		for (const assets::PlacementExecutor::PlacedHit& hit : args.placement.placedNear(position, kResolveMeters)) {
+			if (hit.entity->defName == defName && ecs::placeKey(hit.entity->point, defNameId) == target) {
+				found = *hit.entity;
+				break;
 			}
+		}
+		if (!found.has_value()) {
+			std::vector<ecs::SpawnedHarvestable> spawned;
+			ecs::spawnedHarvestablesIn(args.world, registry, position + glm::dvec2(-kResolveMeters), glm::dvec2(2.0 * kResolveMeters), spawned);
+			for (ecs::SpawnedHarvestable& each : spawned) {
+				if (each.placed.defName == defName && ecs::placeKey(each.placed.point, defNameId) == target) {
+					each.placed.templateId = registry.templateId(defName, each.placed.traits);
+					found = std::move(each.placed);
+					top.spawned = true;
+					break;
+				}
+			}
+		}
+		if (found.has_value()) {
+			const assets::PlacedEntity& thing = *found;
 			top.templateId = thing.templateId;
 			top.scale = thing.scale;
 			top.rotation = thing.rotation;
@@ -156,7 +175,6 @@ namespace world_sim {
 			}
 			// The offset is taken from the mark's place, which the thing's point rounds into.
 			top.offset = glm::vec2(0.0F, top.highest) + glm::vec2(world::offset(position, thing.point));
-			break;
 		}
 		const auto stored = tops.insert_or_assign(target, top).first;
 		return stored->second.offset.has_value() ? &stored->second : nullptr;
@@ -226,7 +244,7 @@ namespace world_sim {
 				continue;
 			}
 			// A kept top is a map lookup; a mark's thing is looked for only once each time the placed chunks change.
-			const Top* top = placedTop(*place, mark.position, mark.defNameId, args.placement);
+			const Top* top = thingTop(*place, mark.position, mark.defNameId, args);
 			if (top == nullptr) {
 				continue;
 			}
@@ -253,7 +271,7 @@ namespace world_sim {
 				}
 				continue;
 			}
-			if (!markBadgeShows(def, kind.id, top->lowest - top->highest, args.camera, args.pixelsPerMeter)) {
+			if (!top->spawned && !markBadgeShows(def, kind.id, top->lowest - top->highest, args.camera, args.pixelsPerMeter)) {
 				// The thing's own mark stands in for the badge; the pointer over the thing (its silhouette's hit
 				// region, as a click selects it) reads why it waits.
 				if (waiting && pointerWorld.has_value()) {
@@ -375,7 +393,7 @@ namespace world_sim {
 					continue;
 				}
 				// A preview is not a placed mark: its badge shows even up close, where the thing's own mark would stand in.
-				const Top* top = placedTop(ecs::placeKey(thing.point, thing.defNameId), thing.point, thing.defNameId, args.placement);
+				const Top* top = thingTop(ecs::placeKey(thing.point, thing.defNameId), thing.point, thing.defNameId, args);
 				if (top == nullptr) {
 					continue;
 				}

@@ -3,6 +3,8 @@
 #include "scenes/game/ui/adapters/CraftingAdapter.h"
 #include "scenes/game/ui/adapters/SelectionAdapter.h"
 
+#include <ecs/WorldSource.h>
+#include <ecs/components/Appearance.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/components/AgentRadius.h>
@@ -302,6 +304,21 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 	// never render (and stale ones linger).
 	const size_t prevSlotCount = contentData.slots.size();
 
+	// A world thing's panel: what is left on it, and its order button.
+	const auto worldThingContent = [&](const WorldEntitySelection& thing) {
+		std::optional<MarkButton> markButton;
+		if (callbacks.markOrders.buttonFor) {
+			markButton = callbacks.markOrders.buttonFor(thing);
+		}
+		std::function<void()> onMarkButton;
+		if (callbacks.markOrders.toggle) {
+			onMarkButton = [toggle = callbacks.markOrders.toggle, thing]() { toggle(thing); };
+		}
+		return adaptWorldEntity(
+			assetRegistry, thing, {.queryResources = callbacks.queryResources, .markButton = markButton, .onMarkButton = onMarkButton}
+		);
+	};
+
 	// Generate content
 	if (isColonist) {
 		contentData = adaptColonistStatus(world, colonistId);
@@ -324,7 +341,15 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 	} else if (isPile) {
 		contentData = adaptResourcePile(world, assetRegistry, std::get<ResourcePileSelection>(selection));
 	} else if (isGroundThing) {
-		contentData = adaptGroundThing(assetRegistry, std::get<GroundThingSelection>(selection));
+		// A spawned harvestable (a dev-spawned rock, a sapling) is the world thing it would be if world generation had put
+		// it down: the same panel, its order button included.
+		const auto&				   groundSel = std::get<GroundThingSelection>(selection);
+		const ecs::Appearance* appearance = world.getComponent<ecs::Appearance>(groundSel.entityId);
+		if (appearance != nullptr && ecs::isSpawnedHarvestable(world, groundSel.entityId, *appearance, assetRegistry)) {
+			contentData = worldThingContent(WorldEntitySelection{.defName = groundSel.defName, .point = groundSel.point});
+		} else {
+			contentData = adaptGroundThing(assetRegistry, groundSel);
+		}
 	} else if (isAnimal) {
 		contentData = adaptAnimal(world, assetRegistry, std::get<AnimalSelection>(selection));
 	} else if (isWallSegment && constructionWorld != nullptr) {
@@ -354,17 +379,7 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 	} else if (isRoom && roomRecord != nullptr && constructionWorld != nullptr) {
 		contentData = adaptRoom(world, *constructionWorld, *roomRecord);
 	} else if (const auto* worldSel = std::get_if<WorldEntitySelection>(&selection)) {
-		std::optional<MarkButton> markButton;
-		if (callbacks.markOrders.buttonFor) {
-			markButton = callbacks.markOrders.buttonFor(*worldSel);
-		}
-		std::function<void()> onMarkButton;
-		if (callbacks.markOrders.toggle) {
-			onMarkButton = [toggle = callbacks.markOrders.toggle, thing = *worldSel]() { toggle(thing); };
-		}
-		contentData = adaptWorldEntity(
-			assetRegistry, *worldSel, {.queryResources = callbacks.queryResources, .markButton = markButton, .onMarkButton = onMarkButton}
-		);
+		contentData = worldThingContent(*worldSel);
 	}
 
 	// A change in slot composition (not just values) needs a full relayout.

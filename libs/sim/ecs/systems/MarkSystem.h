@@ -72,8 +72,8 @@ namespace ecs {
 			std::unordered_map<std::string, bool> toolHeld;
 		};
 
-		/// The thing is no longer in its chunk's index (felled, cleared, removed), or the creature no longer exists. A chunk
-		/// not placed says nothing.
+		/// The thing is neither in its chunk's index nor a spawned harvestable (felled, cleared, removed), or the creature no
+		/// longer exists. A chunk not placed says nothing.
 		[[nodiscard]] bool	   targetGone(const Mark& mark) const;
 		void				   gatherColony(Colony& colony) const;
 		[[nodiscard]] MarkWait waitOf(const Mark& mark, Colony& colony, double now) const;
