@@ -2,6 +2,7 @@
 
 #include "assets/AssetRegistry.h"
 #include "world/chunk/ChunkCoordinate.h"
+#include "world/chunk/ChunkMemory.h"
 
 #include <algorithm>
 #include <cmath>
@@ -74,6 +75,23 @@ namespace worldview {
 		}
 	}
 
+	BakedChunkRenderer::ChunkBytes BakedChunkRenderer::chunkBytes(const world::ChunkCoordinate& chunk) const {
+		ChunkBytes bytes;
+		if (const auto cached = m_bakedChunkCache.find(chunk); cached != m_bakedChunkCache.end()) {
+			for (const BakedSubChunkData& subChunk : cached->second.subChunks) {
+				bytes.gpu += subChunk.floraMesh.bytes;
+			}
+		}
+		for (const PendingUpload& pending : m_pendingUploads) {
+			if (pending.coord == chunk) {
+				for (const assets::BakedSubChunkCPUData& subChunk : pending.cpuData.subChunks) {
+					bytes.pendingCpu += world::vectorBytes(subChunk.floraMesh.vertices) + world::vectorBytes(subChunk.floraMesh.indices);
+				}
+			}
+		}
+		return bytes;
+	}
+
 	size_t BakedChunkRenderer::uploadSubChunk(BakedChunkData& bakedData, assets::BakedSubChunkCPUData& cpu, int subIndex) {
 		auto&  subChunk = bakedData.subChunks[subIndex];
 		size_t bytesUploaded = 0;
@@ -116,6 +134,7 @@ namespace worldview {
 		cedar::GLVertexArray::unbind();
 
 		bytesUploaded += cpuMesh.vertices.size() * sizeof(assets::BakedVertex) + cpuMesh.indices.size() * sizeof(uint32_t);
+		gpuMesh.bytes = bytesUploaded;
 
 		// Release CPU-side arrays as they're consumed
 		cpuMesh.vertices = {};

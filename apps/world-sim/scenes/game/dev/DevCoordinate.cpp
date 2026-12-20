@@ -186,14 +186,17 @@ namespace world_sim {
 		return {.coordinate = coordinate};
 	}
 
+	std::string devChunkText(world::ChunkCoordinate chunk) {
+		return std::string(kChunkPrefix) + sheetName(chunk.sheet()) + "," + std::to_string(chunk.column()) + "," + std::to_string(chunk.row());
+	}
+
 	std::string devCoordinateText(const DevCoordinate& coordinate) {
 		std::string anchor;
 		switch (coordinate.anchor.kind) {
 			case DevAnchor::Kind::Landing:
 				break;
 			case DevAnchor::Kind::Chunk:
-				anchor = std::string(kChunkPrefix) + sheetName(coordinate.anchor.chunk.sheet()) + "," + std::to_string(coordinate.anchor.chunk.column()) +
-						 "," + std::to_string(coordinate.anchor.chunk.row());
+				anchor = devChunkText(coordinate.anchor.chunk);
 				break;
 			case DevAnchor::Kind::LatLon:
 				anchor = std::string(kLatLonPrefix) + doubleText(coordinate.anchor.latitude) + "," + doubleText(coordinate.anchor.longitude);

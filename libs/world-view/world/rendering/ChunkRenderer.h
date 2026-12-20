@@ -83,6 +83,15 @@ class ChunkRenderer {
 	[[nodiscard]] size_t cachedTileBytes() const;
 	[[nodiscard]] size_t cachedWaterBytes() const;
 
+	/// One chunk's textures on the GPU: render tiles with the macro, and the distance field; and whether the last
+	/// render shaded it.
+	struct ChunkTextureBytes {
+		size_t tiles = 0;
+		size_t water = 0;
+		bool   drawnLastFrame = false;
+	};
+	[[nodiscard]] ChunkTextureBytes chunkTextureBytes(world::ChunkCoordinate chunk) const;
+
   private:
 	/// A chunk's GPU textures: the tile data (keyed by renderDataVersion) and the
 	/// distance field (keyed by terrainPolygons().version). A chunk with no water

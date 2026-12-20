@@ -2,6 +2,7 @@
 
 #include "UserSettings.h"
 #include "scenes/game/dev/CameraStateJson.h"
+#include "scenes/game/dev/ChunkMemoryJson.h"
 #include "scenes/game/dev/ConstructionStateJson.h"
 #include "scenes/game/dev/DevCoordinate.h"
 #include "scenes/game/dev/DevJson.h"
@@ -270,6 +271,11 @@ namespace world_sim {
 		view("marks", &DevCommandHandler::serializeMarks);
 		view("landing", &DevCommandHandler::serializeLanding);
 		view("summary", &DevCommandHandler::serializeSummary);
+		registrations.push_back(server.stateProvider("chunks", [this] {
+			return chunkMemoryJson(
+				chunkMemoryReport({.chunks = m_ctx.chunks, .placement = m_ctx.placementIndex, .drawing = m_ctx.chunkDrawing}), processMemory()
+			);
+		}));
 		view("thoughttypes", &DevCommandHandler::serializeThoughtTypes);
 		registrations.push_back(server.stateProvider("visibility", [this] { return visibilityJson({}); }));
 		registrations.push_back(server.stateProvider("sightBodies", [this] { return sightBodiesView(); }));

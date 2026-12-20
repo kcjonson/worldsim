@@ -23,16 +23,16 @@ curl.exe "http://127.0.0.1:<PORT>/api/dev/give?material=AxePrimitive&n=1&where=c
 
 ## Setup
 
-The crew lands west of the river, so put Bob on the east bank (`<BOB_ID>` is `colonists[0].id`):
+The crew lands north of the river, so put Bob on its south bank, east of the creek (`<BOB_ID>` is `colonists[0].id`):
 
 ```
 curl.exe "http://127.0.0.1:<PORT>/api/dev/teleport?colonist=<BOB_ID>&to=12,8"
 ```
 
-Choose a ~3x3 area on the east bank with at least one or two trees and a berry bush
-(`Flora_BerryBush`) standing on it: at the Quick Start landing (18, 7) to (21, 10) holds three trees (an oak
-and two maples; a fourth maple stands just outside its south edge), and
-`spawn?def=Flora_BerryBush&at=20,7.8` adds the bush. A tree or bush placed with `/api/dev/spawn` blocks the footprint and is cleared the same way
+Choose a ~3x3 area on the south bank with at least one or two trees and a berry bush
+(`Flora_BerryBush`) standing on it: at the Quick Start landing (23, 8) to (26, 11.5) holds two oaks, at (24.60, 8.44)
+and (24.10, 11.25), and
+`spawn?def=Flora_BerryBush&at=25,10` adds the bush. A tree or bush placed with `/api/dev/spawn` blocks the footprint and is cleared the same way
 as world-generated ones. Note the corner coordinates as `FX0,FY0` and `FX1,FY1`.
 
 Blueprint the foundation (built=0 queues the colonist to build it):
@@ -126,7 +126,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=construction"
 
 8. Blueprint an L-shaped foundation beside the first (six points: an 8 m square with its north-east
    quarter cut away, `pts=X,Y;X+8,Y;X+8,Y+4;X+4,Y+4;X+4,Y+8;X,Y+8`), placed so a tree stands in the
-   notch (`X+6,Y+6`) and grass grows there (at the Quick Start landing X=26, Y=1.5 puts an oak at (31.34, 8.36) in the notch). Bob does not clear the notch's tree (no "Clearing ...
+   notch (`X+6,Y+6`) and grass grows there (at the Quick Start landing X=28.5, Y=5.5 puts a maple at (34.85, 11.71) in the notch). Bob does not clear the notch's tree (no "Clearing ...
    from build site" for it), the site leaves `Clearing` with it standing (he may still cut it later
    for Wood, as any tree), and once built the notch's grass is still drawn while the floor is bare. A packaged storage container (one not yet placed) lying on its floor before the blueprint was drawn sits
    just outside the floor once building starts; one lying in the notch has not moved.
@@ -271,7 +271,7 @@ value at the time of freeze. Cross-check against the harvest-reachability regres
 
 ## Notes
 
-The crew lands about 28 m west of the river, which blocks movement, and the footprints are on the east bank, hence the teleport in Setup. Steps 12 to 61 only draw, so they need no crew.
+The crew lands about 28 m north of the river, which blocks movement, and the footprints are on its south bank, hence the teleport in Setup. Steps 12 to 61 only draw, so they need no crew.
 
 Wood floors take 540 work a m2, 50 game minutes a m2 for Bob (Construction 1, 10.8 work a game
 minute), and a fell is 3 game hours. At speed 3 (a game minute is 0.1 real s) the 3x3 site's three

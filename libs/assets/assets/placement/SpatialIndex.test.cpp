@@ -55,6 +55,28 @@ TEST(SpatialIndexTests, ClearIndex) {
 	EXPECT_EQ(index.size(), 0);
 }
 
+TEST(SpatialIndexTests, MemoryGrowsWithEachEntityAndCountsHeapNames) {
+	SpatialIndex index;
+	const SpatialIndex::Memory empty = index.memoryBytes();
+	EXPECT_EQ(empty.entities, 0U);
+	for (int i = 0; i < 200; ++i) {
+		index.insert(placed("Grass", static_cast<float>(i % 50) - 25.0F, static_cast<float>(i / 50)));
+	}
+	const SpatialIndex::Memory shortNames = index.memoryBytes();
+	EXPECT_GE(shortNames.entities, 200 * sizeof(PlacedEntity));
+	EXPECT_GT(shortNames.cells, empty.cells);
+	EXPECT_EQ(shortNames.defNames, 0U) << "a name in the string's own buffer holds no heap";
+
+	const std::string longName = "GroundcoverMeadowTuftWithALongName";
+	for (int i = 0; i < 200; ++i) {
+		index.insert(placed(longName, static_cast<float>(i % 50) - 25.0F, static_cast<float>(i / 50) + 10.0F));
+	}
+	const SpatialIndex::Memory longNames = index.memoryBytes();
+	EXPECT_GE(longNames.entities, 400 * sizeof(PlacedEntity));
+	EXPECT_GE(longNames.defNames, 200 * (longName.size() + 1));
+	EXPECT_EQ(longNames.total(), longNames.cells + longNames.entities + longNames.defNames);
+}
+
 // ============================================================================
 // Query Radius Tests (All Types)
 // ============================================================================

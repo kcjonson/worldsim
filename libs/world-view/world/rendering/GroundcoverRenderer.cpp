@@ -2,6 +2,7 @@
 
 #include "assets/AssetRegistry.h"
 #include "world/chunk/ChunkCoordinate.h"
+#include "world/chunk/ChunkMemory.h"
 #include "world/rendering/GroundcoverUniforms.h"
 #include "world/rendering/TileNoiseLattices.h"
 
@@ -15,6 +16,21 @@
 namespace worldview {
 
 // --- Groundcover (grass) GPU-instanced path ---
+
+size_t GroundcoverRenderer::chunkBytes(const world::ChunkCoordinate& chunk) const {
+	const auto cached = m_groundcoverChunkCache.find(chunk);
+	if (cached == m_groundcoverChunkCache.end()) {
+		return 0;
+	}
+	size_t bytes = world::hashNodeBytes<decltype(m_groundcoverChunkCache)>() + world::hashTableBytes(cached->second.byDef);
+	for (const auto& [defName, variants] : cached->second.byDef) {
+		bytes += world::stringHeapBytes(defName) + world::vectorBytes(variants);
+		for (const std::vector<cedar::InstanceData>& instances : variants) {
+			bytes += world::vectorBytes(instances);
+		}
+	}
+	return bytes;
+}
 
 void GroundcoverRenderer::evictLRU(const std::unordered_set<world::ChunkCoordinate>& placedChunks) {
 	if (m_groundcoverChunkCache.size() <= kMaxCachedChunks) {

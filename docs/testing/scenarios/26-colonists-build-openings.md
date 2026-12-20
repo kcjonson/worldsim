@@ -24,10 +24,10 @@ seconds at `time?speed=3`. The log is read with `curl.exe -m 3 http://127.0.0.1:
 ## Setup
 
 The site is a foundation like [scenario 04](./04-build-walls.md)'s, grown to 16 m by 12 m, with its
-corner at (-46, 0). Every coordinate below is written as an offset from it, `FX = -46`, `FY = 0`.
+corner at (-46, -16). Every coordinate below is written as an offset from it, `FX = -46`, `FY = -16`.
 
 1. `/api/dev/time?speed=0`, then `/api/dev/reveal?on=1`.
-2. Check the ground: `/api/dev/ground?pts=-46,0;-30,0;-30,12;-46,12` reads `buildableNow` true at all four.
+2. Check the ground: `/api/dev/ground?pts=-46,-16;-30,-16;-30,-4;-46,-4` reads `buildableNow` true at all four.
    If any is false, add the same amount to every x (or y) below until all four are true, and use the
    shifted values for `FX`, `FY` from then on.
 3. Build the foundation: `/api/dev/foundation?pts=<FX>,<FY>;<FX+16>,<FY>;<FX+16>,<FY+12>;<FX>,<FY+12>&material=Wood&built=1`,

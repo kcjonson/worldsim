@@ -17,14 +17,14 @@ Fresh launch (Quick Start). Full launch and environment setup in [../README.md](
 
 ## Setup
 
-Spawn four more colonists first (`/api/dev/colonist?at=-50,2&n=4`): a dev `colonist` spawn only applies while time runs (at speed 0 it queues silently, the reply still says ok, and it lands on resume), so let time run a moment, then stop it (`/api/dev/time?speed=0`; other dev verbs still run) so nobody wanders off while you set up, and
+Spawn four more colonists first (`/api/dev/colonist?at=-20,-40&n=4`): a dev `colonist` spawn only applies while time runs (at speed 0 it queues silently, the reply still says ok, and it lands on resume), so let time run a moment, then stop it (`/api/dev/time?speed=0`; other dev verbs still run) so nobody wanders off while you set up, and
 read every dev reply (a teleport or give that did nothing answers a 400 with the reason). Use the open ground near the landing, which the colonists have meshed (the
-foundation verb refuses ground they have not): corners `FX0,FY0` = -48,0 and `FX1,FY1` = -44,5, 4 x 5 m.
+foundation verb refuses ground they have not): corners `FX0,FY0` = -18,-42 and `FX1,FY1` = -14,-37, 4 x 5 m.
 
 Then teleport the five onto the west
-side of the site, one each at `-50,0` to `-50,4` (`/api/dev/teleport?colonist=<id>&to=-50,<y>`, ids from
+side of the site, one each at `-20,-42` to `-20,-38` (`/api/dev/teleport?colonist=<id>&to=-20,<y>`, ids from
 `what=colonists`), and give each an axe at its own spot
-(`/api/dev/give?material=AxePrimitive&n=1&where=colonist&slot=hands&at=-50,<y>`; clearing a site needs
+(`/api/dev/give?material=AxePrimitive&n=1&where=colonist&slot=hands&at=-20,<y>`; clearing a site needs
 one).
 
 ---
