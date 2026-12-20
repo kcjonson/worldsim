@@ -1,6 +1,9 @@
 #include "SurfaceField.h"
 
-#include <core/IntegerDivision.h>
+#include "world/chunk/LatticeNoise.h"
+#include "world/coordinates/Lattice.h"
+#include "world/coordinates/Nanometers.h"
+
 #include <debug/Tunables.h>
 #include <random/HashNoise.h>
 
@@ -108,41 +111,53 @@ namespace world {
 
 		// foundation::fractalNoise2SplitPair split into its position and its octaves, so
 		// the fine term can stop after its first: its expressions in its order, so the
-		// sums are its bits. land.glsl's splitNoisePoint and splitNoiseOctave are these.
+		// sums are its bits where the lattice is the nominal one. The position is a cell of
+		// the term's lattice (WorldGrid::lattice) and how far into it, found in integers
+		// from the sheet tile, so on a sheet that wraps the cells close round it whatever
+		// their size. land.glsl's splitNoisePoint and splitNoiseOctave are these.
 		struct SplitNoisePoint {
 			int64_t qx;
 			int64_t qy;
-			float	baseX; // in [0, wavelength)
+			float	baseX; // meters into cell qx: under its width plus the tile offset
 			float	baseY;
-			float	inverse;
+			float	inverseX;
+			float	inverseY;
+			int64_t cellsAround;
 		};
 
-		SplitNoisePoint splitNoisePoint(int64_t wholeX, int64_t wholeY, float fracX, float fracY, int32_t wavelength) {
-			const int64_t qx = geometry::floorDiv(wholeX, wavelength);
-			const int64_t qy = geometry::floorDiv(wholeY, wavelength);
+		SplitNoisePoint splitNoisePoint(const Lattice& lattice, int64_t wholeX, int64_t wholeY, float fracX, float fracY) {
+			const LatticeAxis column = lattice.column(wholeX * nanometers::kPerMeter);
+			const LatticeAxis row	 = lattice.row(wholeY * nanometers::kPerMeter);
 			return {
-				qx,
-				qy,
-				static_cast<float>(wholeX - qx * wavelength) + fracX,
-				static_cast<float>(wholeY - qy * wavelength) + fracY,
-				1.0F / static_cast<float>(wavelength)
+				column.cell,
+				row.cell,
+				static_cast<float>(column.remainderMeters) + fracX,
+				static_cast<float>(row.remainderMeters) + fracY,
+				landWarpInverse(lattice.cellMetersEast()),
+				landWarpInverse(lattice.cellMetersNorth()),
+				lattice.cellsAround()
 			};
 		}
 
 		// Octave `octave` at lacunarity 2, unweighted.
 		foundation::NoisePair splitNoiseOctave(const SplitNoisePoint& p, uint32_t seed, int octave) {
-			const int64_t cells = int64_t{1} << octave;
-			const float	  scale = p.inverse * static_cast<float>(cells); // a power of two times 1 / wavelength: exact
-			const float	  u		= p.baseX * scale;						 // [0, 2^octave), so truncation is floor
-			const float	  v		= p.baseY * scale;
-			const auto	  cu	= static_cast<int32_t>(u);
-			const auto	  cv	= static_cast<int32_t>(v);
-			return foundation::gradientNoise2PairCell(
-				static_cast<int32_t>(p.qx * cells + cu),
+			const int64_t cells	 = int64_t{1} << octave;
+			const float	  scaleX = p.inverseX * static_cast<float>(cells); // a power of two times the inverse: exact
+			const float	  scaleY = p.inverseY * static_cast<float>(cells);
+			// Non-negative, so truncation is floor. A base past its cell's width (a cell that
+			// isn't whole meters, with the tile offset added) counts into the next cell, which
+			// is the same place.
+			const float u  = p.baseX * scaleX;
+			const float v  = p.baseY * scaleY;
+			const auto	cu = static_cast<int32_t>(u);
+			const auto	cv = static_cast<int32_t>(v);
+			return wrappedPairCell(
+				p.qx * cells + cu,
 				static_cast<int32_t>(p.qy * cells + cv),
 				u - static_cast<float>(cu),
 				v - static_cast<float>(cv),
-				seed + static_cast<uint32_t>(octave)
+				seed + static_cast<uint32_t>(octave),
+				p.cellsAround * cells
 			);
 		}
 
@@ -198,6 +213,10 @@ namespace world {
 
 	SurfaceFieldSeeds surfaceFieldSeeds(uint64_t worldSeed) {
 		return {purposeSeed(worldSeed, kSaltFine), purposeSeed(worldSeed, kSaltLow)};
+	}
+
+	float landWarpInverse(double cellMeters) {
+		return 1.0F / static_cast<float>(cellMeters);
 	}
 
 	int32_t landWavelength(float meters) {
@@ -268,7 +287,12 @@ namespace world {
 		return out;
 	}
 
-	SurfaceFieldSample evaluateSurfaceField(const RenderTileView& tiles, TilePoint point, const SurfaceFieldParams& params) {
+	LandWarpLattices landWarpLattices(const WorldGrid& grid, const SurfaceFieldParams& params) {
+		return {.fine = grid.lattice(params.warpFineWavelengthM), .low = grid.lattice(params.warpLowWavelengthM)};
+	}
+
+	SurfaceFieldSample
+	evaluateSurfaceField(const RenderTileView& tiles, TilePoint point, const SurfaceFieldParams& params, const LandWarpLattices& lattices) {
 		const TileRenderData& own = tiles.at(point.x, point.y);
 		if ((own.edge & kRenderInteriorBit) != 0) {
 			return {.surface = static_cast<Surface>(own.surfaceId)};
@@ -302,7 +326,7 @@ namespace world {
 		const float	  noiseFy = phasedY >= 1.0F ? phasedY - 1.0F : phasedY;
 		// Each term's noise pair is the offset's x and y.
 		const foundation::NoisePair lowSum =
-			splitNoiseSum(splitNoisePoint(noiseX, noiseY, noiseFx, noiseFy, params.warpLowWavelengthM), params.seeds.low, kWarpLowOctaves, kWarpLowGain);
+			splitNoiseSum(splitNoisePoint(lattices.low, noiseX, noiseY, noiseFx, noiseFy), params.seeds.low, kWarpLowOctaves, kWarpLowGain);
 		const foundation::NoisePair lowNoise = {std::clamp(lowSum.first, -1.0F, 1.0F), std::clamp(lowSum.second, -1.0F, 1.0F)};
 
 		// In a near-interior tile the fine term moves the read at most fineAmp from
@@ -321,7 +345,7 @@ namespace world {
 			return {.surface = static_cast<Surface>(own.surfaceId)};
 		}
 
-		const SplitNoisePoint finePoint = splitNoisePoint(noiseX, noiseY, noiseFx, noiseFy, params.warpFineWavelengthM);
+		const SplitNoisePoint finePoint = splitNoisePoint(lattices.fine, noiseX, noiseY, noiseFx, noiseFy);
 		float				  total		= 0.0F;
 		float				  amplitude	= 1.0F;
 		for (int i = 0; i < kWarpFineOctaves; ++i) {

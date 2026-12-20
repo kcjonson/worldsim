@@ -14,7 +14,7 @@ namespace world {
 		at.x += static_cast<int64_t>(chunk.coordinate().column()) * kChunkSize;
 		at.y += static_cast<int64_t>(chunk.coordinate().row()) * kChunkSize;
 		const SurfaceFieldParams params = SurfaceFieldTunables::get().params(chunk.worldSeed());
-		return evaluateSurfaceField(chunk.renderTiles(), at, params).surface;
+		return evaluateSurfaceField(chunk.renderTiles(), at, params, landWarpLattices(chunk.worldGrid(), params)).surface;
 	}
 
 	TerrainSpeeds::TerrainSpeeds(const ChunkManager& chunks, SurfaceSpeedModifiers landModifiers, float wadingModifier)
