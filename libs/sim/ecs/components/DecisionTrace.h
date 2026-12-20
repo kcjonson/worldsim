@@ -95,6 +95,9 @@ namespace ecs {
 		uint64_t chainGoalId = 0;
 		// The item a chain option of work serves its goal with, which its entry's `{item}` names; 0 for every other option.
 		uint32_t chainItem = 0;
+		// The work category a chain option of work falls under, by what it serves: its root kind's `<text root category>`,
+		// else its entry's (work-priorities.md, Rows); none for every other option.
+		assets::EntryHandle<assets::CategoryEntry> category;
 
 		// --- (tier, score) arbitration key ---
 		// tier: the position of the option's rung in the ladder, compared FIRST. Lower number = higher
@@ -120,6 +123,11 @@ namespace ecs {
 		// a tier (tier is compared first).
 		int16_t storagePriorityBias = 0;
 
+		// Work on a player's mark only (ChainOffer::marked; a region's mark ranks as the region's work): the mark bonus, about one priority
+		// step, so a marked job wins over other work of its rung at a similar distance and loses to work right beside him. 0 for everything
+		// else.
+		int16_t markBonus = 0;
+
 		// Stable tiebreak key for deterministic option ordering. When two options have the same
 		// (tier, score) (e.g. two equidistant, equal-skill build sites), the sort must not fall back
 		// to container iteration order: the goal registry is backed by unordered containers, so that
@@ -138,8 +146,8 @@ namespace ecs {
 		// The reason is the option's whole text, an idle row's own for its status or a work entry's own, with nothing added
 		// but a holder; a work entry's `{}` names the thing its goal works on, `{source}` its source, and `{item}` its item.
 		bool wholeReason = false;
-		// A work entry's `{}` names the option's source (its target), as the entry's source query picked it (a blocker it
-		// clears), and not the thing its goal works on.
+		// A work entry's `{}` names the option's source (its target), as the entry's source query picked it (a thing it
+		// cuts), and not the thing its goal works on.
 		bool namesSource = false;
 		// An episode's option: the reason is its behavior's label, read whole, its `{target}` naming labelTarget, the name
 		// its episode drew (AIDecisionSystem keeps it for as long as the system lives).
@@ -156,7 +164,7 @@ namespace ecs {
 		/// distanceFactor dominates; skill and age refine; hysteresis sticks the in-progress option.
 		[[nodiscard]] float computeScore() const {
 			return distanceFactor + static_cast<float>(skillBonus) + static_cast<float>(taskAgeBonus) + static_cast<float>(hysteresisBonus) +
-				   static_cast<float>(storagePriorityBias);
+				   static_cast<float>(storagePriorityBias) + static_cast<float>(markBonus);
 		}
 
 		/// Lexicographic (tier, score) ordering: returns true if `a` is HIGHER priority than `b`.

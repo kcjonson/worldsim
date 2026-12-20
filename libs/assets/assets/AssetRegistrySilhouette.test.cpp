@@ -274,7 +274,7 @@ asset:addPath(p)
   <assetType>procedural</assetType>
   <variantCount>3</variantCount>
   <generator><scriptPath>gen.lua</scriptPath></generator>
-  <capabilities><harvestable yield="Stick" amountMin="1" amountMax="1"/></capabilities>
+  <capabilities><harvestable order="harvest" yield="Stick" amountMin="1" amountMax="1"/></capabilities>
 </AssetDef></AssetDefinitions>)");
 			folder.write("Picked/gen.lua", script);
 			folder.write("Scenery/Scenery.xml", R"(<?xml version="1.0"?><AssetDefinitions><AssetDef>

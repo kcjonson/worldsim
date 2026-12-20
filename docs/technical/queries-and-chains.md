@@ -87,7 +87,7 @@ Kept structures keyed on `TaskType` or `NeedType` take a new key:
 
 | Structure | Keyed on | Becomes |
 |---|---|---|
-| `GoalTask::type`, the registry's index of goals | `TaskType` | `GoalType`: `haul`, `harvest`, `clear`, `craft`, `build`, `deconstruct`, `place_packaged`, `care`; a clear is its own type, not a harvest goal with `clearFootprint` |
+| `GoalTask::type`, the registry's index of goals | `TaskType` | `GoalType`: `haul`, `harvest`, `marked`, `craft`, `build`, `deconstruct`, `place_packaged`, `care`; a site's clear is a region's `marked` goal, not a harvest goal with `clearFootprint` |
 | `ClaimHolder::taskType`, which the food rule reads | `TaskType` | the holder's entry id, its need id when it serves one, and its rung |
 | a suspended record filed as a work chain | `TaskType::Chain` | the record's root, item, and destination |
 | `ClaimIndex::addSuspended`'s sleeper rule | the need the task serves (Energy) | `Task::boundForSleep`, set from the choice of a chain whose next action is `asleep` until that action ends |
@@ -557,7 +557,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
   <chain id="eat_a_meal">
     <have capability="edible" fetch="fetch_food"/>
     <go query="place_to_eat"/>
-    <do action="eat"/>
+    <do action="eat" claims="use"/>
   </chain>
   <chain id="fetch_food">
     <go query="food_to_eat"/>
@@ -616,7 +616,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <from capability="washable"/>
     <weigh fact="distance" by="-1"/>
   </query>
-  <action id="wash" label="Wash" seconds="1080" hands="free" interruptable="false">
+  <action id="wash" label="Wash" motion="work" seconds="1080" hands="free" interruptable="false">
     <restore need="hygiene" amount="100"/>
   </action>
 </behavior>
@@ -638,7 +638,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <weigh fact="sleep_quality" by="100"/>
     <weigh fact="distance" by="-1"/>
   </query>
-  <action id="sleep" label="Sleep" seconds="28800" hands="any" interruptable="true" pays="along" asleep="true">
+  <action id="sleep" label="Sleep" seconds="28800" hands="any" interruptable="true" pays="along" asleep="true" motion="sleep">
     <restore need="energy" amount="100" scaleBy="sleep_quality"/>
   </action>
 </behavior>
@@ -787,7 +787,7 @@ whether it needs free hands, whether it may be interrupted, and when it pays.
 |---|---|
 | `<restore need amount>` | moves a need by a signed amount, the creature's own or, with `who="target"`, the target creature's. `amount` is a number, or `from` names a property of what the step consumes (`nutrition`) with `scale`, or `scaleBy` names a fact of the step's target (`sleep_quality`). With `seconds` and `upTo`, it restores `amount` per that many seconds and the action is open-ended, ending when the level reaches `upTo`, where it stops exactly |
 | `<consume capability count>` | uses up held units with the capability, chosen among the units in the creature's pack each time it applies; a `from="nutrition"` restore credits the nutrition of the unit used. An action that consumes is offered only while the creature holds such a unit. With `seconds`, `upTo`, and `need` the action is open-ended and runs in rounds: each `seconds`, the first after `seconds`, one round of every row in the order written; it ends when the need reaches `upTo` or a round takes nothing. The last unit may pass `upTo`, and the need stops at 100 |
-| `<take>` | takes from the target into hands or pack: cuts a harvestable (its yield, its regrowth), picks up from a pile, withdraws from a storage container, lifts a packaged item. How much is the step's amount ([Amounts](#amounts)); `clears="true"` removes the source whatever it is, and belongs to the site clear's own entry, not the shared `harvest` |
+| `<take>` | takes from the target into hands or pack: cuts a harvestable (its yield, its regrowth), picks up from a pile, withdraws from a storage container, lifts a packaged item. How much is the step's amount ([Amounts](#amounts)). A cut for a region's mark removes the source whatever it gives ([Colony orders](./colony-orders.md#region-marks-clearing-through-marks)) |
 | `<put>` | puts what the step carries into the target: a storage container, a station's store, a blueprint's manifest, metered to what the target still needs and has room for |
 | `<work rate direction>` | advances the work saved on the target, a blueprint's `workDone`, up or down, at the rate the named skill gives. The action is open-ended and ends when the work reaches its bound |
 | `<craft>` | makes one unit of the station's current job at the end of a fixed-duration action ([Craft completion](#craft-completion)) |
@@ -828,6 +828,10 @@ finish.
   gives nothing. `pays="along"` applies them as it goes, so an interrupted action keeps what it earned.
 - `asleep="true"` marks the creature asleep while the action runs: its suspended record counts for no
   one else ([What survives an interruption](#what-survives-an-interruption)).
+- `motion` names the motion clip the creature plays while the action runs (`motion="work"`, `motion="sleep"`);
+  left out, it plays none and stands. An item the action is run on may give its own with a `<usePose>`
+  ([asset definitions](../public/data/asset-definitions.md)), which the drawing takes over the action's
+  (`ecs::creaturePose`).
 - `on` names the target an action works on (a capability, `storage`, `loose_item`, or `packaged`),
   for action groups.
 
@@ -942,7 +946,6 @@ A `<from>` row names one source of candidates, and a query may have several:
 | `<from place="around" radius="r" count="n" minRadius="m"/>` | up to `n` points: for each, an angle and then a distance between `m` (default 0) and `r` drawn from the sim's seeded generator, and the point skipped where the creature's disc does not fit on walkable ground joined to it, clear of built walls too; with no generator nothing is drawn. In a decision the row draws once for the creature at its spot: the query asked again in the same decision (sibling chains whose first `go` asks it) answers from the same points and draws nothing, so the siblings tie, and each new decision draws afresh. A weighted query with no `weigh` or `prefer` row whose one `<from>` row this is, asked for no alternates, stops drawing at the first point that survives, since its candidates are alike and the first is as likely as any. A query only counted (`count_of`) may not have this row, a load error, since counting would draw |
 | `<from goal="destination"/>` | the destination of the goal the work serves: a storage container, a station, a blueprint, a creature |
 | `<from goal="spots"/>` | the places the goal is worked from: the builder spots of its foundation, each at its stand point; else the sides of a wall its builders may stand on, each at its stand point; else its destination's nearest walkable point ([Builder spots and station slots](#builder-spots-and-station-slots)) |
-| `<from goal="blockers"/>` | what stands on a site clear's footprint, whatever it yields: remembered harvestables inside the footprint, and those the site's last scan found reaching over its edge from outside ([Build-site clear](./task-claims.md#build-site-clear)). Only the memory cells under the footprint's box, and each reacher's, are opened. A blocker is not passed over for regrowing, since the clear removes it whatever it would give |
 
 In a work entry's queries, an item argument may be `goal`, the item the option is for
 ([A work entry](#a-work-entry)).
@@ -1003,7 +1006,7 @@ Number of one target, else the load refuses it. [Low-mood behaviors](#low-mood-b
 | `freshness` | item | 0 to 1 | 1 fresh, 0 spoiled |
 | `maker_opinion` | item | -1 to 1 | the creature's opinion of who made it, 0 when nobody did or the maker is unknown |
 | `fits_meal_time` | definition | 0 or 1 | the definition's `meal` tag names the meal of the hour, by the meal hours in the condition vocabulary |
-| `comfort` | definition | 0 to 1 | how comfortable a place to sit, sleep, or eat is, the `comfort` of the definition's furniture capability |
+| `comfort` | definition | 0 to 1 | how comfortable a thing is to sit on, the `comfort` of the definition's sittable capability over 100; 0 for a thing that is not sittable, and for a place |
 | `opinion` | item | -1 to 1 | for a human candidate, the creature's opinion of them |
 | `mood_source` | item | -1 to 1 | for a human candidate, how much of how the creature feels right now is about them, and which way: the held mood effects whose thought has that human as its subject, as a share of all it holds, below 0 when they have lowered its mood and above 0 when they have lifted it |
 | `human_mood` | item | 0 to 1 | for a human candidate, their mood over its 100 points; 0 in a row for any other candidate or a human with no mood |
@@ -1624,6 +1627,9 @@ The gathering and the pull, with their texts:
 </colonyWork>
 ```
 - `ages="false"` keeps the option from rising within its rung with its goal's age; left out, it rises.
+- `stopsWhenWithdrawn="true"` ends the work at once when its own goal or its root goal goes, an uninterruptable action
+  under way included (a marked cut whose mark the player took off, or a site's mark its region let go). Left out, an uninterruptable action finishes, as a build or a
+  teardown does.
 - `skill` names the skill the option scores with, as the sim names it; left out, the skill of the first action its chain
   performs.
 - `<category>` declares a category, its label, its default order, and `canDisable`. A colony member's
@@ -1942,7 +1948,6 @@ left to hold it to. The chain's id is the work entry's, `build`, the name the `w
 |---|---|---|---|
 | `deconstruct` | deconstruct | `committed_work` | go to the structure's nearest walkable point; `deconstruct`; no claim |
 | `place_packaged` | place_packaged | `opportunistic_work` | `have item` the packaged thing, fetched by go to it and `pickup_packaged` with `claims="use"`; go to its placement target; `place_packaged`. A carrier who selects anything else sets it down still packaged, off any site |
-| `clear_site` | clear | `committed_work` | go to the blocker, the source its query picks; `clear` with `claims="use"` |
 
 The placement ships in `assets/config/work/placing.xml`, in the `hauling` category:
 
@@ -1979,39 +1984,21 @@ The teardown ships in `assets/config/work/deconstructing.xml`, in the `construct
 </colonyWork>
 ```
 
-The site clear ships in `assets/config/work/clearing.xml`, in the `construction` category:
-
-```xml
-<colonyWork>
-  <work id="clear_site" goal="clear" category="construction" rung="committed_work" skill="Farming"
-        label="Clearing {} from build site" card="Harvesting">
-    <source query="blocker"/>
-    <chain id="clear_site"/>
-  </work>
-  <chain id="clear_site">
-    <go to="source"/>
-    <do action="clear" claims="use"/>
-  </chain>
-  <query id="blocker">
-    <from goal="blockers"/>
-    <weigh fact="distance" by="-1"/>
-    <weigh fact="destination_distance" by="-1"/>
-  </query>
-</colonyWork>
-```
-
-The blockers rank by the whole trip, to the blocker and on to the clear goal's destination, a point inside the
-footprint, and a work option whose source query weighs `destination_distance` and whose chain walks first to that source
-is as far as that whole trip. A source a take cuts is gated on the tool its cut names (the query request's definition gate), so a
-colonist without the axe is offered no clear of a tree, and a work entry whose take draws from its source (a cut, a
-pickup from a pile, a withdraw from a storage container), and whose source query knows of no source, none remembered or
-every one gated out, offers no option and leaves no row; a source known but passed over (no way to it, nothing left)
-leaves the option's no-source row, and work that takes nothing from a source keeps its rows. A remembered thing another holds that ranks ahead
-of the pick shows beside the option as a Reserved row of its own; a builder spot does not. The label's `{}` names the
-source the query picked, for an entry with a source query. A clear whose blocker stands off the goal's footprint, or whose
-goal is gone, is not held against lower rungs by the rule that keeps a running chain no option names: nothing is left to
-clear there. A walk to a blocker the creature has forgotten ends at once, as any walk to a remembered thing does. The cut's yield lands as any cut's does, and what he cannot carry drops just outside the footprint;
-a take toward a goal that wants no item finds nothing it carries already taken.
+A foundation's site is cleared by marks ([Colony orders](./colony-orders.md#region-marks-clearing-through-marks)): the
+site marks what stands on its footprint, and the marked entries in `assets/config/work/orders.xml` cut each, under the
+build's `construction` row by their `<text root="build" category="construction">`. Their `marked_thing` query weighs
+`destination_distance`, and a region's mark's goal stands inside its footprint, so the site's things rank by the whole
+trip, to the thing and on to the site; a work option whose source query weighs `destination_distance` and whose chain
+walks first to that source is as far as that whole trip. A source a take cuts is gated on the tool its cut names (the
+query request's definition gate), so a colonist without the axe is offered no cut of a tree, and a work entry whose take
+draws from its source (a cut, a pickup from a pile, a withdraw from a storage container), and whose source query knows of
+no source, none remembered or every one gated out, offers no option and leaves no row; a source known but passed over (no
+way to it, nothing left) leaves the option's no-source row, and work that takes nothing from a source keeps its rows. A
+remembered thing another holds that ranks ahead of the pick shows beside the option as a Reserved row of its own; a
+builder spot does not. The label's `{source}` names the source the query picked, for an entry with a source query. Work
+whose entry has `stopsWhenWithdrawn` ends at once when its goal goes, as when its root goal does: a site's mark let go
+(the site cut smaller, cancelled, or ordered demolished) leaves nothing to clear there. A walk to a thing the creature
+has forgotten ends at once, as any walk to a remembered thing does.
 
 A structure the chain walks to is worked from the nearest point a creature stands on: its own place where that is walkable
 (a built wall's line reads as clear ground, and the route asked for it ends beside the wall, a built door's in its doorway),
@@ -2816,7 +2803,7 @@ walks to a place to eat first:
 <chain id="eat_a_meal">
   <have capability="edible" fetch="fetch_food"/>
   <go query="place_to_eat"/>
-  <do action="eat"/>
+  <do action="eat" claims="use"/>
 </chain>
 <query id="place_to_eat">
   <from kind="dining_table"/>
@@ -2828,9 +2815,10 @@ walks to a place to eat first:
 ```
 
 Hunger's `<satisfiedBy>` rows are the one `eat_a_meal`. The kinds `dining_table` and `chair` are
-`<Kind>` declarations in `conditions/kinds.xml` that no furniture carries yet; with none known the query's only
-candidate is where the colonist stands, and it eats there. `comfort` is unanswered and reads 0 until a provider
-gives it.
+`<Kind>` declarations in `conditions/kinds.xml`: a chair is a thing with the sittable capability, which no furniture
+has yet (the Wooden Chair is plain furniture), and nothing is a dining table. With neither known the query's only candidate is where the colonist stands, and it eats there.
+`comfort` is a chair's sittable comfort over 100. The eat holds a use claim on the chair, as a sleep does on its
+bed, so two colonists never share one; a place has nothing to claim.
 
 Carried food is eaten first: the `have` is met by any edible unit in the pack, so a colonist carrying food walks to
 no food at all, and he eats what he carries until hunger reaches 95 or it runs out. With none, `fetch_food` takes a
@@ -3478,6 +3466,7 @@ Made in building the work entries' texts, so the gathering's and the pull's rows
 - 2026-12-13: Relief spots are sampled: `human/place_to_relieve` draws 16 points within 20 m (`place="around"`) in place of the grid, and `waste_nearby` and `food_nearby` read how near the nearest pile or food is, 0 to 1, in place of a sum over all of them; the weights stay 10 and -20 and the tuned distances 8 m and 15 m; `place="grid"` is deleted, since nothing else drew on it (WOR-1087, as signed off by the owner).
 - 2026-12-13: In a decision a `place="around"` row draws once for the creature at its spot, and the query asked again in that decision answers from the same points, so sibling chains asking one query tie and `relieve_both` keeps winning when both relief needs seek; each new decision draws afresh, and an ask outside a decision (the chain runner) draws its own (the owner's decision, WOR-1087).
 - 2026-12-13: Food preference built (WOR-1086): `human/food_to_eat` weighs diet, distance at -0.1, liking, recent meals, quality, freshness, maker, and meal time, with the gourmand scale, as signed off; only `quality` is answered, so on quality alone Good stew is worth 10 m more walk than Normal berries (the owner's sign-off); a weighed fact nothing answers is left out of the search's bound (the builder's).
+- 2026-12-19: The site clear runs on marks (WOR-1476): `clear_site`, its `clear` action, `<take clears>`, `<from goal="blockers"/>`, and the clear goal are gone; a foundation marks what stands on its footprint, the marked entries cut it under the build's row, and a cut for a region's mark removes its source and drops what can't be carried off the footprint. Marked work whose own goal goes stops when withdrawn.
 - 2026-12-14: A need's nearest-of route request races only the sources as good as the pick apart from distance, so a nearer, worse source can't win on its shorter walk; a better one it can't reach takes a verdict and the next decision takes the next best (the owner's choice of three, WOR-1086).
 
 Choices made in writing this document, not put to the owner:

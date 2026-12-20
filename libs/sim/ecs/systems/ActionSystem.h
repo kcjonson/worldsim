@@ -313,7 +313,7 @@ private:
 	/// kSameSpotMeters, so a leg that arrives this way is at its source or target.
 	static constexpr float kActionReachMeters = 0.4F;
 
-	/// How far outside a footprint a clear's surplus drops: past the edge by about a pile's width.
+		/// How far outside a region's footprint a clear's surplus drops: past the edge by about a pile's width.
 	static constexpr float kClearDropMargin = 0.5F;
 
 	/// The values every action this system starts takes from its entry.
@@ -647,26 +647,16 @@ private:
 	bool refuseWithoutTarget(const struct Action& action, const char* element);
 
 	/// `<take>`: take from the action's target into hands or pack. A harvestable, a loose pile, or a storage container (a
-	/// TakeSource): pool-withdraw vs single-shot, source removal or cooldown, the row's `clears` removing the source
-	/// whatever it is. A packaged item (a PackagedThing): lifted into both hands once they are cleared.
-	/// `colonistPosition` is where a tool stowed to free the hands is put away or dropped from. False when nothing came
-	/// off the source and no clear removed it, or the package is gone, placed, or carried.
-	bool applyTake(
-		const TakeRow&		 row,
-		const struct Action& action,
-		world::WorldPoint	 colonistPosition,
-		struct Inventory&	 inventory,
-		struct Memory&		 memory
-	);
+		/// TakeSource): pool-withdraw vs single-shot, source removal or cooldown, or for a region's mark (TakeSource::clears)
+		/// removal whatever it is. A packaged item (a PackagedThing): lifted into both hands once they are cleared.
+		/// `colonistPosition` is where a tool stowed to free the hands is put away or dropped from. False when nothing came
+		/// off the source and no clear removed it, or the package is gone, placed, or carried.
+		bool applyTake(const struct Action& action, world::WorldPoint colonistPosition, struct Inventory& inventory, struct Memory& memory);
 
-	/// Take from a harvestable, a loose pile, or a storage container, `clears` removing the source whatever it is.
-	bool takeFromSource(
-		bool				 clears,
-		const struct Action& action,
-		world::WorldPoint	 colonistPosition,
-		struct Inventory&	 inventory,
-		struct Memory&		 memory
-	);
+		/// Take from a harvestable, a loose pile, or a storage container, a clear (TakeSource::clears) removing the source
+		/// whatever it is.
+		bool
+		takeFromSource(const struct Action& action, world::WorldPoint colonistPosition, struct Inventory& inventory, struct Memory& memory);
 
 	/// Lift the packaged item into both hands, cleared first.
 	bool liftPackaged(const struct Action& action, struct Inventory& inventory);

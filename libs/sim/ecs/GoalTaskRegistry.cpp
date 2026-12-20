@@ -225,24 +225,6 @@ namespace ecs {
 		return false;
 	}
 
-	bool FootprintBounds::blockedBy(const assets::AssetRegistry& registry, uint32_t defNameId, const world::WorldPoint& position) const {
-		if (!registry.hasCapability(defNameId, assets::CapabilityType::Harvestable)) {
-			return false;
-		}
-		if (contains(position)) {
-			return true;
-		}
-		// The gate's reachers are the very positions a colonist remembers, so the match is exact up to rounding.
-		constexpr double kSamePlaceMeters = 0.001;
-		return std::any_of(reachers.begin(), reachers.end(), [&](const Reacher& reacher) {
-			if (reacher.defNameId != defNameId) {
-				return false;
-			}
-			const glm::dvec2 apart = world::offsetExact(reacher.position, position);
-			return std::abs(apart.x) <= kSamePlaceMeters && std::abs(apart.y) <= kSamePlaceMeters;
-		});
-	}
-
 	GoalTaskRegistry& GoalTaskRegistry::Get() {
 		static GoalTaskRegistry instance;
 		return instance;
@@ -261,15 +243,13 @@ namespace ecs {
 	}
 
 	uint64_t GoalTaskRegistry::createGoal(GoalTask goal) {
-		// Readers of a Clear goal take its footprint without checking for one.
-		assert((goal.type == GoalType::Clear) == goal.clearFootprint.has_value() && "a Clear goal has a footprint, and only a Clear goal does");
-
 		// Assign ID
 		goal.id = nextGoalId++;
 
-		// Check for duplicate destination - only for top-level goals (no parent)
-		// Child goals (Harvest/Haul) can share a destination with their parent Craft goal
-		if (!goal.parentGoalId.has_value()) {
+		// Check for duplicate destination - only for top-level goals (no parent) with a destination entity
+		// Child goals (Harvest/Haul) can share a destination with their parent Craft goal, and goals on a place, not an
+		// entity (a mark's), are told apart by their own data
+		if (indexedByDestination(goal)) {
 			auto existing = destinationToGoal.find(goal.destinationEntity);
 			if (existing != destinationToGoal.end()) {
 				// Goal already exists for this destination - update in place but keep
@@ -315,6 +295,23 @@ namespace ecs {
 
 		// Re-add to type index
 		typeToGoals[it->second.type].insert(goalId);
+	}
+
+	void GoalTaskRegistry::reparentGoal(uint64_t goalId, std::optional<uint64_t> parent) {
+		auto it = goals.find(goalId);
+		if (it == goals.end() || it->second.parentGoalId == parent) {
+			return;
+		}
+#ifndef NDEBUG
+		for (std::optional<uint64_t> above = parent; above.has_value();) {
+			assert(*above != goalId && "a goal is never moved under itself or its own child");
+			const auto next = goals.find(*above);
+			above = next != goals.end() ? next->second.parentGoalId : std::nullopt;
+		}
+#endif
+		removeFromIndices(it->second);
+		it->second.parentGoalId = parent;
+		addToIndices(it->second);
 	}
 
 	void GoalTaskRegistry::removeGoal(uint64_t goalId) {
@@ -518,9 +515,9 @@ namespace ecs {
 	}
 
 	void GoalTaskRegistry::addToIndices(const GoalTask& goal) {
-		// Destination index - only for top-level goals
+		// Destination index - only for top-level goals on an entity
 		// Child goals share their parent's destination
-		if (!goal.parentGoalId.has_value()) {
+		if (indexedByDestination(goal)) {
 			destinationToGoal[goal.destinationEntity] = goal.id;
 		}
 
@@ -537,8 +534,8 @@ namespace ecs {
 	}
 
 	void GoalTaskRegistry::removeFromIndices(const GoalTask& goal) {
-		// Destination index - only for top-level goals
-		if (!goal.parentGoalId.has_value()) {
+		// Destination index - only for top-level goals on an entity
+		if (indexedByDestination(goal)) {
 			destinationToGoal.erase(goal.destinationEntity);
 		}
 

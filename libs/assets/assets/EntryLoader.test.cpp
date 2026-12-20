@@ -2,6 +2,7 @@
 // form the spec gives, the id rules, and each load error once with its exact text.
 
 #include "assets/EntryLoader.h"
+#include "assets/AssetRegistry.h"
 
 #include "assets/PriorityConfig.h"
 #include "assets/ShippedEntries.test.h"
@@ -131,7 +132,6 @@ namespace {
 	/// The spec's shared actions, with the take group.
 	constexpr const char* kSharedActions = R"(<actions>
   <action id="harvest" on="harvestable" workFrom="durability" skill="harvesting" hands="free" interruptable="false"><take/></action>
-  <action id="clear" on="harvestable" workFrom="durability" skill="harvesting" hands="free" interruptable="false"><take clears="true"/></action>
   <action id="pickup" on="loose_item" seconds="0.5" hands="free" interruptable="false"><take/></action>
   <action id="withdraw" on="storage" seconds="0.5" hands="free" interruptable="false"><take/></action>
   <action id="deposit" seconds="1" interruptable="false"><put/></action>
@@ -236,7 +236,7 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
     <prefer fact="sleep_quality" below="1"/>
     <weigh fact="distance" by="-1"/>
   </query>
-  <action id="sleep" seconds="8" hands="any" interruptable="true" asleep="true">
+  <action id="sleep" seconds="8" hands="any" interruptable="true" asleep="true" motion="sleep">
     <restore need="energy" amount="60" scaleBy="sleep_quality"/>
   </action>
 </behavior>)");
@@ -373,6 +373,8 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
 	EXPECT_EQ(enjoy.pays, Pays::Along);
 	ASSERT_TRUE(library.findAction("human/sleep").valid());
 	EXPECT_TRUE(library.actions[library.findAction("human/sleep").index].asleep);
+	EXPECT_EQ(library.actions[library.findAction("human/sleep").index].motion, "sleep");
+	EXPECT_EQ(enjoy.motion, "") << "left out, it names no clip";
 	ASSERT_TRUE(library.findAction("harvest").valid());
 	EXPECT_EQ(library.actions[library.findAction("harvest").index].duration, ActionDuration::FromDurability);
 	ASSERT_TRUE(library.findQuery("human/place_to_relieve").valid());
@@ -963,17 +965,12 @@ TEST_F(ActionLoaderTest, TheSharedActionsLoadAndTheGroupResolvesItsMembers) {
 	write("config/actions/shared.xml", kSharedActions);
 	const EntryLoad		loaded = clean();
 	const EntryLibrary& library = loaded.library;
-	EXPECT_EQ(library.actions.size(), 10U);
+	EXPECT_EQ(library.actions.size(), 9U);
 	ASSERT_TRUE(library.findAction("take").valid());
 	const ActionEntry& take = library.actions[library.findAction("take").index];
 	ASSERT_TRUE(take.group);
 	ASSERT_EQ(take.members.size(), 3U);
 	EXPECT_EQ(take.members[2].handle, library.findAction("withdraw"));
-	ASSERT_TRUE(library.findAction("clear").valid());
-	const ActionEntry& clear = library.actions[library.findAction("clear").index];
-	ASSERT_FALSE(clear.effects.empty());
-	ASSERT_TRUE(std::holds_alternative<TakeEffect>(clear.effects.front()));
-	EXPECT_TRUE(std::get<TakeEffect>(clear.effects.front()).clears);
 	ASSERT_TRUE(library.findAction("deconstruct").valid());
 	const ActionEntry& deconstruct = library.actions[library.findAction("deconstruct").index];
 	ASSERT_FALSE(deconstruct.effects.empty());
@@ -1037,10 +1034,12 @@ TEST_F(ActionLoaderTest, GroupAndFolderMistakesNameTheFileAndTheEntry) {
 		{R"(<actionGroup id="take"/>)", "<actionGroup id=\"take\"> names no member action"},
 		{pickup + R"(<actionGroup id="pickup">pickup</actionGroup>)",
 		 "<actionGroup id=\"pickup\"> action \"pickup\" is defined twice, first in [actions] shared.xml"},
+		{R"(<action id="lift" seconds="1" interruptable="false" motion=""><take/></action>)",
+		 "<action id=\"lift\"> motion must be letters, digits, and underscores, got \"\""},
 		{R"(<action id="lift" on="tree" seconds="1" interruptable="false"><take/></action>)",
 		 "<action id=\"lift\"> on must be a capability (edible, drinkable, sleepable, toilet, waste, carryable, harvestable, craftable, "
 		 "storage, "
-		 "washable), loose_item, or packaged, got \"tree\""},
+		 "washable, sittable), loose_item, or packaged, got \"tree\""},
 	};
 	for (const Case& entry : cases) {
 		SCOPED_TRACE(entry.written);
@@ -1097,12 +1096,13 @@ TEST_F(WorkLoaderTest, AWorkEntryGivesItsOptionsTextAndItsCardOrLeavesThemOut) {
 TEST_F(WorkLoaderTest, AWorkEntrysTextsAreReadByStatusAndByTheKindOfRootAndAKindGivenTwiceIsRefused) {
 	write("config/work/cutting.xml", R"xml(<colonyWork>
   <category id="hauling" label="Hauling" order="6"/>
+  <category id="construction" label="Construction" order="5"/>
   <work id="cut" goal="harvest" category="hauling" rung="opportunistic_work" label="Cutting {source} for {item}"
         noRoom="Cutting for {item} (no room to carry it)" noRoomForCut="Cutting for {item} (too little room left for another cut)"
         noContainerRoomForCut="Cutting for {item} (too little room in the storage container for another cut)"
         regrowing="Cutting {source} for {item} (regrowing)" card="Harvesting" delivering="Delivering {item}" deliveringCard="Hauling">
     <text root="storage" label="Hauling {item} to storage" noRoom="Hauling to storage ({item}: no room to carry it)"/>
-    <text root="build" label="Fetching {item} for a build site"/>
+    <text root="build" label="Fetching {item} for a build site" category="construction"/>
     <source query="spot"/>
     <chain id="walk"/>
   </work>
@@ -1125,6 +1125,10 @@ TEST_F(WorkLoaderTest, AWorkEntrysTextsAreReadByStatusAndByTheKindOfRootAndAKind
 	EXPECT_EQ(cut.rootTexts[0].noRoom, "Hauling to storage ({item}: no room to carry it)");
 	EXPECT_EQ(cut.rootTexts[1].root, WorkRoot::Build);
 	EXPECT_TRUE(cut.rootTexts[1].noRoom.empty()) << "a text the row leaves out reads as the entry's";
+	EXPECT_FALSE(cut.rootTexts[0].category.has_value()) << "a row naming no category falls under the entry's";
+	ASSERT_TRUE(cut.rootTexts[1].category.has_value());
+	EXPECT_EQ(cut.rootTexts[1].category->handle, library.findCategory("construction"))
+		<< "work for a build falls under the build's category";
 
 	const auto written = [&](const char* rows) {
 		write(
@@ -1278,7 +1282,10 @@ TEST_F(WorkLoaderTest, WorkMistakesNameTheEntryAndTheAttribute) {
 		{R"(<work id="w" goal="haul" need="hunger" category="farming" rung="opportunistic_work"><chain id="c"/></work>)",
 		 "<work id=\"w\"> need must be left out; it names the need of a care goal, got \"hunger\""},
 		{R"(<work id="w" goal="mine" need="hunger" category="farming" rung="committed_work"><chain id="c"/></work>)",
-		 "<work id=\"w\"> goal must be one of haul, harvest, clear, craft, build, deconstruct, place_packaged, care, root, got \"mine\""},
+		 "<work id=\"w\"> goal must be one of haul, harvest, craft, build, deconstruct, place_packaged, marked, care, root, got "
+		 "\"mine\""},
+		{R"(<work id="w" goal="haul" mark="chop" category="farming" rung="committed_work"><chain id="c"/></work>)",
+		 "<work id=\"w\"> mark must be left out; it names the kind of mark a marked goal's work works, got \"chop\""},
 		{R"(<work id="w" goal="haul" category="farming" rung="survival"><chain id="c"/></work>)",
 		 "<work id=\"w\"> rung must be a rung other than survival, which is reserved, got \"survival\""},
 		{R"(<work id="w" goal="haul" category="farming" rung="work"><chain id="c"/></work>)",
@@ -1383,7 +1390,7 @@ TEST_F(OrderLoaderTest, OrderMistakesNameTheOrder) {
 		{R"(<order id="harvest" label="Harvest" on="tree" chain="harvest_target"/>)",
 		 "<order id=\"harvest\"> on must be a capability (edible, drinkable, sleepable, toilet, waste, carryable, harvestable, craftable, "
 		 "storage, "
-		 "washable) or ground, got \"tree\""},
+		 "washable, sittable) or ground, got \"tree\""},
 		{R"(<order id="harvest" label="Harvest" on="harvestable" chain="harvest_targt"/>)",
 		 "<order id=\"harvest\"> chain \"harvest_targt\" names no chain"},
 		{R"(<order id="harvest" on="harvestable" chain="harvest_target"/>)", "<order id=\"harvest\"> label is missing"},
@@ -1541,6 +1548,7 @@ TEST_F(CreatureLoaderTest, TheSpecsCowIncludesItsBehaviorsAndOverridesOneValue) 
   <behavior id="common/drinking_at_water"/>
   <behavior id="Cow/being_milked"/>
   <need id="hunger"><drains perGameMinute="0.05"/></need>
+  <herd biome="TemperateGrassland" chance="0.25" fewest="2" most="5"/>
 </creature>)");
 	const EntryLoad		 loaded = clean({"Cow"});
 	const EntryLibrary&	 library = loaded.library;
@@ -1560,6 +1568,11 @@ TEST_F(CreatureLoaderTest, TheSpecsCowIncludesItsBehaviorsAndOverridesOneValue) 
 	EXPECT_EQ(hunger.satisfiedBy.front().chain->handle, library.findChain("herbivore/graze"));
 	EXPECT_EQ(library.needIds[creature->needs[2].id.index], "milking");
 	EXPECT_FALSE(hunger.moodCost.has_value());
+	ASSERT_EQ(creature->herds.size(), 1U);
+	EXPECT_EQ(creature->herds[0].biome, world::Biome::TemperateGrassland);
+	EXPECT_FLOAT_EQ(creature->herds[0].chance, 0.25F);
+	EXPECT_EQ(creature->herds[0].fewest, 2U);
+	EXPECT_EQ(creature->herds[0].most, 5U);
 }
 
 TEST_F(CreatureLoaderTest, OwnBehaviorsJoinTheOrderAfterTheIncludesAndCreatureFilesAddRows) {
@@ -1610,6 +1623,20 @@ TEST_F(CreatureLoaderTest, EachCreatureMistakeIsOneError) {
 		{R"(<creature mood="false"><behavior id="herbivore/eatin"/></creature>)",
 		 "[creatures] Cow/Cow.xml: <creature> row 1 <behavior> id \"herbivore/eatin\" names no behavior"},
 		{R"(<creature/>)", "[creatures] Cow/Cow.xml: <creature> mood is missing"},
+		{R"(<creature mood="false"><herd biome="Meadow" chance="0.2" fewest="1" most="2"/></creature>)",
+		 "[creatures] Cow/Cow.xml: <creature> row 1 <herd> biome must be a biome's name (TemperateDeciduousForest), got \"Meadow\""},
+		{R"(<creature mood="false"><herd biome="TemperateGrassland" chance="0.2" fewest="1.5" most="2"/></creature>)",
+		 "[creatures] Cow/Cow.xml: <creature> row 1 <herd> fewest must be a whole number from 1 to 12, got \"1.5\""},
+		{R"(<creature mood="false"><herd biome="TemperateGrassland" chance="0.2" fewest="1" most="13"/></creature>)",
+		 "[creatures] Cow/Cow.xml: <creature> row 1 <herd> most must be a number from 1 to 12, got \"13\""},
+		{R"(<creature mood="false"><herd biome="TemperateGrassland" chance="0" fewest="1" most="2"/></creature>)",
+		 "[creatures] Cow/Cow.xml: <creature> row 1 <herd> chance must be a number above 0, up to 1, got \"0\""},
+		{R"(<creature mood="false"><herd biome="TemperateGrassland" fewest="1" most="2"/></creature>)",
+		 "[creatures] Cow/Cow.xml: <creature> row 1 <herd> chance is missing"},
+		{R"(<creature mood="false" walkSpeed="0"/>)",
+		 "[creatures] Cow/Cow.xml: <creature> walkSpeed must be a number above 0, up to 20, got \"0\""},
+		{R"(<creature mood="false"><herd biome="TemperateGrassland" chance="0.2" fewest="4" most="2"/></creature>)",
+		 "[creatures] Cow/Cow.xml: <creature> row 1 <herd> has most 2 below fewest 4"},
 		{R"(<creature mood="false" script="cow.lua"/>)",
 		 "[creatures] Cow/Cow.xml: <creature> script must be left out; it is reserved for a Lua hook that runs nothing yet, got \"cow.lua\""},
 		{"<creature mood=\"false\">" + twoGrazers + "</creature>",
@@ -1863,6 +1890,58 @@ TEST_F(ShippedEntriesTest, TheShippedConfigAndCreaturesLoadClean) {
 	);
 }
 
+// The kinds of mark (orders/marks.xml) and the marked work that does each (work/orders.xml), and every shipped
+// harvestable names a kind that takes harvestables: trees are chopped, rocks mined, and every other plant harvested.
+TEST_F(ShippedEntriesTest, EveryShippedHarvestableNamesAMarkKindThatTakesIt) {
+	const std::filesystem::path config = test_support::repoRoot() / "assets" / "config";
+	ASSERT_TRUE(PriorityConfig::Get().loadFromFile(config / "arbitration", "priority-tuning.xml"));
+	const EntryLoad loaded = loadEntries(assets::testing::shippedEntrySources(PriorityConfig::Get().rungs()).sources);
+	ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
+	const EntryLibrary& library = loaded.library;
+	for (const std::string_view kind : {"chop", "harvest", "mine"}) {
+		const EntryHandle<MarkEntry> mark = library.findMark(kind);
+		ASSERT_TRUE(mark.valid()) << kind;
+		EXPECT_EQ(library.marks[mark.index].on, CapabilityType::Harvestable) << kind;
+		const auto work = std::ranges::find_if(library.work, [&](const WorkEntry& entry) {
+			return entry.goal == WorkGoal::Marked && entry.mark.has_value() && entry.mark->handle == mark;
+		});
+		ASSERT_NE(work, library.work.end()) << "marked work does " << kind;
+		EXPECT_EQ(PriorityConfig::Get().rungs()[work->rung], "committed_work") << kind;
+	}
+
+	AssetRegistry& registry = AssetRegistry::Get();
+	registry.clear();
+	// The registry is shared by every test: an ASSERT below must not leave the world's definitions in it.
+	class ClearedAfter {
+	  public:
+		explicit ClearedAfter(AssetRegistry& cleared) : registry(cleared) {}
+		ClearedAfter(const ClearedAfter&) = delete;
+		ClearedAfter& operator=(const ClearedAfter&) = delete;
+		~ClearedAfter() { registry.clear(); }
+
+	  private:
+		AssetRegistry& registry;
+	};
+	const ClearedAfter clearedAfter(registry);
+	registry.setSharedScriptsPath(test_support::repoRoot() / "assets" / "shared" / "scripts");
+	ASSERT_GT(registry.loadDefinitionsFromFolder((test_support::repoRoot() / "assets" / "world").string(), AssetChecks::Game), 0U);
+	std::map<std::string, std::string> kindOf;
+	for (const std::string& name : registry.getDefinitionNames()) {
+		const AssetDefinition* definition = registry.getDefinition(name);
+		if (definition == nullptr || !definition->capabilities.harvestable.has_value()) {
+			continue;
+		}
+		const std::string&			 order = definition->capabilities.harvestable->orderKind;
+		const EntryHandle<MarkEntry> mark = library.findMark(order);
+		EXPECT_TRUE(mark.valid() && library.marks[mark.index].on == CapabilityType::Harvestable) << name << " names \"" << order << "\"";
+		kindOf[name] = order;
+	}
+	EXPECT_GE(kindOf.size(), 29U);
+	EXPECT_EQ(kindOf["Flora_TreeOak"], "chop");
+	EXPECT_EQ(kindOf["Granite"], "mine");
+	EXPECT_EQ(kindOf["Flora_BerryBush"], "harvest");
+}
+
 TEST_F(ShippedEntriesTest, TheShippedWorkCategoriesKeepTheirLabelsOrderAndWhichCanBeTurnedOff) {
 	const std::filesystem::path config = test_support::repoRoot() / "assets" / "config";
 	ASSERT_TRUE(PriorityConfig::Get().loadFromFile(config / "arbitration", "priority-tuning.xml"));
@@ -1882,6 +1961,8 @@ TEST_F(ShippedEntriesTest, TheShippedWorkCategoriesKeepTheirLabelsOrderAndWhichC
 		{"construction", "Construction", 5},
 		{"hauling", "Hauling", 6},
 		{"cleaning", "Cleaning", 7},
+		{"gathering", "Gathering", 8},
+		{"food", "Food", 9},
 	};
 	ASSERT_EQ(loaded.library.categories.size(), shipped.size());
 	for (const Shipped& expected : shipped) {
@@ -1898,5 +1979,5 @@ TEST_F(ShippedEntriesTest, TheShippedWorkCategoriesKeepTheirLabelsOrderAndWhichC
 	std::ranges::sort(byOrder, {}, &CategoryEntry::order);
 	EXPECT_EQ(byOrder.front().id, "emergency");
 	EXPECT_EQ(byOrder[5].id, "hauling");
-	EXPECT_EQ(byOrder.back().id, "cleaning");
+	EXPECT_EQ(byOrder.back().id, "food");
 }

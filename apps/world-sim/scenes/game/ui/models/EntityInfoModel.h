@@ -13,6 +13,7 @@
 // - Values: just update progress bars (same entity, values changed)
 
 #include "scenes/game/ui/components/InfoSlot.h"
+#include "scenes/game/world/orders/MarkOrder.h"
 #include "scenes/game/world/selection/SelectionTypes.h"
 
 #include <assets/AssetRegistry.h>
@@ -32,6 +33,7 @@ struct CachedSelection {
 	enum class Type {
 		None,
 		Colonist,
+		Animal,
 		WorldEntity,
 		CraftingStation,
 		Furniture,
@@ -50,6 +52,7 @@ struct CachedSelection {
 	ecs::EntityID	  furnitureId{0};	 // For Furniture selection
 	ecs::EntityID	  pileId{0};		 // For ResourcePile selection
 	ecs::EntityID	  groundThingId{0}; // For GroundThing selection
+	ecs::EntityID	  animalId{0};		 // For Animal selection
 	std::string		  worldEntityDef;	 // For WorldEntity selection
 	std::string		  stationDefName;	 // For CraftingStation selection
 	std::string		  furnitureDefName;	 // For Furniture selection
@@ -104,6 +107,7 @@ class EntityInfoModel {
 		std::function<void()> onDemolishWallSegment; // Demolish the selected wall segment
 		std::function<void()>	   onDemolishOpening;	  // Demolish the selected opening
 		std::function<void()>	   onCancelRemoval;	  // Cancel the selected floor removal
+		MarkOrderCallbacks		   markOrders;		  // A world thing's order button and its press
 	};
 
 	/// Refresh model with current selection state

@@ -91,7 +91,7 @@ namespace ecs {
 	/// The goal a work chain serves, which sizes its inbound and in-flight claims and the item a `have` names as
 	/// `goal`; none for a need's, an idle, or an order's chain.
 	struct ChainGoal {
-		/// The goal the chain works for (a site clear's own goal, a haul or harvest child), which may be the root.
+		/// The goal the chain works for (a mark's goal, a haul or harvest child), which may be the root.
 		uint64_t goalId = 0;
 		uint64_t rootGoalId = 0;
 		uint32_t item = 0;

@@ -54,6 +54,8 @@ namespace ecs {
 			.instanceId = task.instanceId,
 			.claimSeq = task.claimSeq,
 			.rootGoalId = rootGoalId,
+			// Only work on this root may follow its goal; claims handed for another root have no goal of their own here.
+			.goalId = task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.rootGoalId == rootGoalId ? task.chain.goal.goalId : 0U,
 			.itemDefNameId = itemDefNameId,
 		};
 		for (const Claim& claim : task.claims) {
@@ -64,6 +66,38 @@ namespace ecs {
 			}
 		}
 		return handed;
+	}
+
+	void followMovedRoots(Task& task) {
+		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
+		// The root a goal stands under now; none while its parent chain is broken (a root going), which the decision reads
+		// as the root gone.
+		const auto liveRoot = [&goals](uint64_t goalId) -> uint64_t {
+			const GoalTask* root = goals.getGoal(goals.rootOf(goalId));
+			return root != nullptr && !root->parentGoalId.has_value() ? root->id : 0U;
+		};
+		const auto retarget = [](auto& claims, uint64_t from, uint64_t to) {
+			for (Claim& claim : claims) {
+				if (claim.kind() == ClaimKind::InFlight && claim.target().goalId() == from) {
+					claim = Claim::inFlight(to, claim.itemDefNameId(), claim.quantity());
+				}
+			}
+		};
+		if (task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.goalId != 0) {
+			const uint64_t root = liveRoot(task.chain.goal.goalId);
+			if (root != 0 && root != task.chain.goal.rootGoalId) {
+				retarget(task.claims, task.chain.goal.rootGoalId, root);
+				task.chain.goal.rootGoalId = root;
+			}
+		}
+		if (task.suspended && task.suspended->goalId != 0) {
+			SuspendedWork& record = *task.suspended;
+			const uint64_t root = liveRoot(record.goalId);
+			if (root != 0 && root != record.rootGoalId) {
+				retarget(record.claims, record.rootGoalId, root);
+				record.rootGoalId = root;
+			}
+		}
 	}
 
 	uint32_t taskCargo(const Task& task) {

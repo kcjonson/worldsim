@@ -23,7 +23,7 @@
 
     <!-- Entity capabilities - harvested for sticks with resource pool -->
     <capabilities>
-      <harvestable yield="Stick" amountMin="1" amountMax="1" durability="40"
+      <harvestable order="harvest" yield="Stick" amountMin="1" amountMax="1" durability="40"
                    destructive="false" totalResourceMin="3" totalResourceMax="5"/>
     </capabilities>
 

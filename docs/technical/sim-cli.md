@@ -279,7 +279,7 @@ moved: `select`, `tunable`, `landing`, `tunables`, `gpuhold`, and in phase 1 the
 | Loading scene's chunk polling, placement launch, and bake hand-off | `SimSession::pumpStreaming` | the loading scene's `asyncProcessor` and its loop |
 | `prepareLandingClearing`, `clearLandingArea` | `SimSession::land(rawSpawn, crew)`, returning spawn points, colonist ids, and changed chunks | the GameScene functions |
 | `spawnColonist`, `PlacementSystem::spawnEntity`, `dropResourcePiles` | `EntityFactory` | all three |
-| The ECS-entity scans for spawned harvestables in the take-source path (`ecs::takeWorldSource`, WorldSource.cpp) and in `ConstructionSystem::isFootprintClear`, and the harvestable-pool branch of `PlacementSystem::spawnEntity` | nothing: every harvestable def is static (below) | all three |
+| The ECS-entity scans for spawned harvestables in the take-source path (`ecs::takeWorldSource`, WorldSource.cpp) and in `ConstructionSystem::gatherSpawnedHarvestables` (read by `scanSite`), and the harvestable-pool branch of `PlacementSystem::spawnEntity` | nothing: every harvestable def is static (below) | all three |
 | `DevCommandHandler` verb bodies, `nearestColonist` and friends, `parsePoint`, `jsonEscape` | `SimCommands` | the moved bodies and helpers |
 | Unreachable options relabeled `NoSource` | `Unreachable` status | the relabel |
 

@@ -1,5 +1,6 @@
 #include "SelectionSystem.h"
 #include "SelectionPick.h"
+#include "WorldEntityResolve.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
@@ -15,11 +16,13 @@
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/ColonyMembership.h>
+#include <ecs/CreaturePose.h>
 #include <ecs/components/FacingDirection.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/Transform.h>
+#include <ecs/components/WildAnimal.h>
 #include <ecs/components/WorkQueue.h>
 #include <ecs/WorkingStation.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
@@ -31,6 +34,7 @@
 #include <world/rendering/DynamicEntityRenderSystem.h>
 #include <world/rendering/PackagedLayout.h> // shared crate+item placement (no drift)
 #include <world/rendering/PileLayout.h>	   // shared loose-pile placement (no drift)
+#include <world/rendering/PosedSprite.h>
 #include <world/rendering/TemplateBounds.h>
 
 #include <algorithm>
@@ -71,13 +75,37 @@ namespace {
 	}
 
 	// The defName the dynamic render path resolves for an entity: its base Appearance
-	// defName plus the facing suffix when it carries a FacingDirection. Uses the shared
-	// ecs::directionSuffix so the hit-test/outline pick the exact template the entity draws.
+	// defName plus the facing suffix when it carries a FacingDirection, the facing its pose gives it
+	// (lying in a bed) first. Uses the shared ecs::directionSuffix so the
+	// hit-test/outline pick the exact template the entity draws.
 	std::string dynamicRenderDefName(ecs::World* world, ecs::EntityID entity, const std::string& baseDefName) {
 		if (const auto* facing = world->getComponent<ecs::FacingDirection>(entity)) {
-			return baseDefName + ecs::directionSuffix(facing->direction);
+			return baseDefName + ecs::directionSuffix(ecs::creaturePose(*world, entity).facing.value_or(facing->direction));
 		}
 		return baseDefName;
+	}
+
+	// True if `local` (template-local meters) lies inside the silhouette's closed hitRegion (whole-clump: gaps
+	// between disjoint blobs are clickable), not the crisp outline rings.
+	bool silhouetteContains(const assets::AssetSilhouette& silhouette, glm::vec2 local) {
+		const geometry::Vec2i64 localMm = geometry::quantize(cedar::Vec2{local.x, local.y});
+		for (const auto& ring : silhouette.hitRegion) {
+			if (geometry::pointInPolygon(localMm, ring) == geometry::PointInPolygon::Inside) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// True if the click is under a creature's sprite as its pose draws it (laid down in a bed), `drawnAt` its drawn
+	// position. No cached silhouette: true, deferring to the caller's pre-cull.
+	bool posedUnderClick(const worldview::PosedSprite& posed, const ecs::Appearance& appearance, glm::vec2 drawnAt, glm::vec2 worldPos) {
+		auto&		registry = assets::AssetRegistry::Get();
+		const auto* silhouette = registry.getSilhouette(registry.templateId(posed.defName, appearance.traits));
+		if (silhouette == nullptr || !silhouette->valid) {
+			return true;
+		}
+		return silhouetteContains(*silhouette, posed.toLocal(drawnAt, appearance.scale, worldPos));
 	}
 
 	// True if `worldPos` (meters) lies inside any ring of `sil` under transform `t`. The
@@ -86,16 +114,7 @@ namespace {
 	bool silhouetteRingsContain(
 		const assets::AssetSilhouette& sil, const assets::InstanceTransform& t, glm::vec2 worldPos
 	) {
-		const glm::vec2			local = t.toLocal(worldPos);
-		const geometry::Vec2i64 localMm = geometry::quantize(cedar::Vec2{local.x, local.y});
-		// Hit-test against the closed hitRegion (whole-clump: gaps between disjoint
-		// blobs are clickable), not the crisp outline rings.
-		for (const auto& ring : sil.hitRegion) {
-			if (geometry::pointInPolygon(localMm, ring) == geometry::PointInPolygon::Inside) {
-				return true;
-			}
-		}
-		return false;
+		return silhouetteContains(sil, t.toLocal(worldPos));
 	}
 
 	// True if the click is under a placed (static/baked) entity's rendered silhouette,
@@ -243,6 +262,8 @@ namespace {
 				using T = std::decay_t<decltype(s)>;
 				if constexpr (std::is_same_v<T, ColonistSelection>) {
 					return {type, static_cast<std::uint64_t>(s.entityId)};
+				} else if constexpr (std::is_same_v<T, AnimalSelection>) {
+					return {type, static_cast<std::uint64_t>(s.entityId)};
 				} else if constexpr (std::is_same_v<T, CraftingStationSelection>) {
 					return {type, static_cast<std::uint64_t>(s.entityId)};
 				} else if constexpr (std::is_same_v<T, FurnitureSelection>) {
@@ -365,28 +386,26 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		  return ecsWorld->getComponent<ecs::AgentRadius>(entity) != nullptr ? visibility->isVisible(position) : visibility->isSeen(position);
 	};
 
-	// Priority 1: Check ECS colonists first (dynamic, moving entities). Centroid pre-cull
-	// to kSelectionRadius, then a precise silhouette hit; nearest containing colonist wins
+	// Priority 1: Check ECS colonists first (dynamic, moving entities). Pre-cull to kSelectionRadius of where
+	// he is drawn (his pose's point, on a mattress), then a precise silhouette hit; nearest containing colonist wins
 	// (single-select). The pre-cull bound only shrinks on an accepted hit, so a closer
 	// silhouette-miss never blocks a farther silhouette-hit.
 	float		  closestColonistDist = kSelectionRadius;
 	ecs::EntityID closestColonist = 0;
 
 	for (auto [entity, location, member] : ecsWorld->view<ecs::Location, ecs::ColonyMember>()) {
-		const glm::vec2 standing = clickFrame.meters(location.point);
-		float dx = standing.x - worldPos.x;
-		float dy = standing.y - worldPos.y;
+		// A colonist without an Appearance has no template to test; accept on the pre-cull.
+		const auto* appearance = ecsWorld->getComponent<ecs::Appearance>(entity);
+		const worldview::PosedSprite posed = appearance != nullptr ? worldview::posedSprite(*ecsWorld, entity, appearance->defName) : worldview::PosedSprite{};
+		const glm::vec2 drawnAt = clickFrame.meters(posed.pose.point.value_or(location.point));
+		float dx = drawnAt.x - worldPos.x;
+		float dy = drawnAt.y - worldPos.y;
 		float dist = std::sqrt(dx * dx + dy * dy);
 
 		if (dist >= closestColonistDist) {
 			continue;
 		}
-		// A colonist without an Appearance has no template to test; accept on the pre-cull.
-		const auto* appearance = ecsWorld->getComponent<ecs::Appearance>(entity);
-		const bool	under = (appearance == nullptr)
-							 ? true
-							 : dynamicUnderClick(ecsWorld, entity, *appearance, standing, worldPos);
-		if (!under) {
+		if (appearance != nullptr && !posedUnderClick(posed, *appearance, drawnAt, worldPos)) {
 			continue;
 		}
 		closestColonistDist = dist;
@@ -395,6 +414,23 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 
 	if (closestColonist != 0) {
 		candidates.emplace_back(ColonistSelection{closestColonist});
+	}
+
+	// Priority 1.1: Wild animals, picked like colonists, and only while one is in sight.
+	float		  closestAnimalDist = kSelectionRadius;
+	ecs::EntityID closestAnimal = 0;
+	for (auto [entity, location, animal, appearance] : ecsWorld->view<ecs::Location, ecs::WildAnimal, ecs::Appearance>()) {
+		const glm::vec2 standing = clickFrame.meters(location.point);
+		const glm::vec2 offset = standing - worldPos;
+		const float		dist = std::sqrt(offset.x * offset.x + offset.y * offset.y);
+		if (dist >= closestAnimalDist || !selectableAt(entity, location.point) || !dynamicUnderClick(ecsWorld, entity, appearance, standing, worldPos)) {
+			continue;
+		}
+		closestAnimalDist = dist;
+		closestAnimal = entity;
+	}
+	if (closestAnimal != 0) {
+		candidates.emplace_back(AnimalSelection{closestAnimal});
 	}
 
 	// A candidate's SelectionPick, at the depth it draws at under the click, as the renderer sorts it: a packaged
@@ -941,7 +977,7 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 	// entity resolves to nullptr -> invalid outline (draws nothing).
 	if (const auto* worldSel = std::get_if<WorldEntitySelection>(&selection)) {
 		world::ChunkCoordinate		indexedIn;
-		const assets::PlacedEntity* pe = resolveWorldEntity(*worldSel, &indexedIn);
+		const assets::PlacedEntity* pe = placementExecutor != nullptr ? resolveWorldEntity(*placementExecutor, *worldSel, &indexedIn) : nullptr;
 		if (pe == nullptr) {
 			return outline;
 		}
@@ -976,10 +1012,12 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 		}
 		anchorY = pile.sprites[pile.count - 1].anchorY; // the front-most sprite's key
 	} else {
-		// Colonists, crafting stations, and placed furniture all resolve from the ECS.
+		// Colonists, animals, crafting stations, and placed furniture all resolve from the ECS.
 		ecs::EntityID entityId = 0;
 		if (const auto* colonistSel = std::get_if<ColonistSelection>(&selection)) {
 			entityId = colonistSel->entityId;
+		} else if (const auto* animalSel = std::get_if<AnimalSelection>(&selection)) {
+			entityId = animalSel->entityId;
 		} else if (const auto* stationSel = std::get_if<CraftingStationSelection>(&selection)) {
 			entityId = stationSel->entityId;
 		} else if (const auto* furnitureSel = std::get_if<FurnitureSelection>(&selection)) {
@@ -1042,19 +1080,32 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 			return outline;
 		} else {
 			// Non-packaged dynamic entity: the facing sprite's silhouette at its position, at the depth key
-			// DynamicEntityRenderSystem draws it by. The silhouette is the rest pose, so a sprite with a motion (a
-			// walking colonist) has its outline behind it, where the swinging limbs draw over the line.
+			// DynamicEntityRenderSystem draws it by, where and how its pose puts it (turned to lie in a bed). The
+			// silhouette is the rest pose, so a sprite with a motion (a walking colonist) has its outline behind it,
+			// where the swinging limbs draw over the line.
 			const auto* sil = assetRegistry.getSilhouette(templateId);
 			if (sil == nullptr || !sil->valid) {
 				return outline;
 			}
-			appendWorldRings(sil->rings, assets::InstanceTransform(*position, 0.0F, appearance->scale), worldRings);
-			const std::string renderDefName = dynamicRenderDefName(ecsWorld, entityId, appearance->defName);
+			// A clip that moves the creature as one (laid down to sleep) moves its outline with it.
+			const worldview::PosedSprite posed = worldview::posedSprite(*ecsWorld, entityId, appearance->defName);
+			const glm::vec2 drawnAt = posed.pose.point.has_value() ? world::offset(world::WorldPoint(renderOrigin, glm::dvec2(0.0)), *posed.pose.point) : *position;
+			for (const geometry::Ring& ring : sil->rings) {
+				if (ring.size() < 2) {
+					continue;
+				}
+				std::vector<cedar::Vec2>& worldRing = worldRings.emplace_back();
+				worldRing.reserve(ring.size());
+				for (const geometry::Vec2i64& millimetres : ring) {
+					const cedar::Vec2 local = geometry::dequantize(millimetres);
+					const glm::vec2	  world = posed.toWorld(drawnAt, appearance->scale, {local.x, local.y});
+					worldRing.push_back(cedar::Vec2{world.x, world.y});
+				}
+			}
 			anchorY = worldview::dynamicDrawKey(
-				assetRegistry, renderDefName, assetRegistry.templateRecord(templateId), appearance->traits.ageClass, position->y, appearance->scale
+				assetRegistry, posed.defName, assetRegistry.templateRecord(templateId), appearance->traits.ageClass, drawnAt.y, appearance->scale
 			);
-			const assets::MotionDef* motion = assetRegistry.getMotion(renderDefName);
-			outline.behindOwner = motion != nullptr && !motion->clips.empty();
+			outline.behindOwner = posed.motion != nullptr && !posed.motion->clips.empty();
 		}
 	}
 
@@ -1077,25 +1128,6 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 		outline.widthPx = kOutlineWidthPx;
 	}
 	return outline;
-}
-
-const assets::PlacedEntity* SelectionSystem::resolveWorldEntity(const WorldEntitySelection& sel, world::ChunkCoordinate* indexedIn) const {
-	if (placementExecutor == nullptr) {
-		return nullptr;
-	}
-	// The stored point is an exact copy of the placed entity's; a millimeter of slop is kept for a
-	// neighbour placed again. Match on defName too so a same-spot stack of different assets never cross-resolves.
-	constexpr float kMatchTolMeters = 0.001F;
-	for (const assets::PlacementExecutor::PlacedHit& hit : placementExecutor->placedNear(sel.point, kMatchTolMeters)) {
-		if (hit.entity->defName != sel.defName) {
-			continue;
-		}
-		if (indexedIn != nullptr) {
-			*indexedIn = hit.chunk;
-		}
-		return hit.entity;
-	}
-	return nullptr;
 }
 
 } // namespace world_sim

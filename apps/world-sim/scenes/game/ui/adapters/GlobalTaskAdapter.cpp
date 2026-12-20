@@ -27,7 +27,7 @@ namespace world_sim::adapters {
 		uint8_t goalTypePriority(ecs::GoalType type) {
 			switch (type) {
 				case ecs::GoalType::Harvest:
-				case ecs::GoalType::Clear:
+				case ecs::GoalType::Marked:
 					return 1;
 				case ecs::GoalType::Craft:
 					return 2;
@@ -47,7 +47,7 @@ namespace world_sim::adapters {
 		std::string goalTypePrefix(ecs::GoalType type) {
 			switch (type) {
 				case ecs::GoalType::Harvest:
-				case ecs::GoalType::Clear:
+				case ecs::GoalType::Marked:
 					return "Cut";
 				case ecs::GoalType::Haul:
 					return "Haul";
@@ -93,8 +93,8 @@ namespace world_sim::adapters {
 			std::string prefix = goalTypePrefix(goal.type);
 			std::string context = getParentContext(goalRegistry, goal);
 
-			// For Harvest and Clear goals, describe what's being harvested
-			if (goal.type == ecs::GoalType::Harvest || goal.type == ecs::GoalType::Clear) {
+			// For Harvest goals, describe what's being harvested
+			if (goal.type == ecs::GoalType::Harvest) {
 				if (goal.yieldDefNameId != 0) {
 					// Show what item this harvest yields (e.g., "Cut Tree" for Wood)
 					return prefix + " for " + getAssetLabel(goal.yieldDefNameId) + context;
@@ -251,7 +251,6 @@ namespace world_sim::adapters {
 			const ecs::ColonyGoalWork		   work(world, claims);
 			for (ecs::GoalType type :
 				 {ecs::GoalType::Harvest,
-				  ecs::GoalType::Clear,
 				  ecs::GoalType::Haul,
 				  ecs::GoalType::Build,
 				  ecs::GoalType::Craft,

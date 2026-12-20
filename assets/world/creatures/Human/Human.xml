@@ -10,8 +10,9 @@
     <worldHeight>1.0</worldHeight>
     <!-- The creature: its behaviors and mood costs, read by the creature loader, not the asset registry. A
          behavior brings its needs (assets/config/behaviors). A <moodCost> is the most mood a need takes off, at
-         its worst (a penalty of 1 on the curve in mood.xml beside this file); 0 leaves it out of mood. -->
-    <creature mood="true">
+         its worst (a penalty of 1 on the curve in mood.xml beside this file); 0 leaves it out of mood. walkSpeed is
+         metres a second and sightRadius metres. -->
+    <creature mood="true" walkSpeed="2" sightRadius="30">
       <behavior id="human/eating"/>
       <behavior id="common/drinking_at_water"/>
       <behavior id="human/sleeping"/>

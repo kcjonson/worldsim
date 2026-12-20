@@ -94,6 +94,7 @@ namespace assets {
 		distanceFactorConfig = DistanceFactorConfig{};
 		inProgressConfig = InProgressBonusConfig{};
 		storagePriorityConfig = StoragePriorityConfig{};
+		markBonusConfig = MarkBonusConfig{};
 		taskAgeConfig = TaskAgeBonusConfig{};
 		problemList.clear();
 	}
@@ -134,6 +135,9 @@ namespace assets {
 
 		storagePriorityConfig.weight =
 			static_cast<int16_t>(reader.childInteger(node.child("StoragePriority"), "StoragePriority", "weight", kInt16Min, kInt16Max));
+
+		markBonusConfig.bonus =
+			static_cast<int16_t>(reader.childInteger(node.child("MarkBonus"), "MarkBonus", "bonus", kInt16Min, kInt16Max));
 
 		const pugi::xml_node ageNode = node.child("TaskAge");
 		taskAgeConfig.bonusPerMinute =

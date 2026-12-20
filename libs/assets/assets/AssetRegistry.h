@@ -398,7 +398,7 @@ namespace assets {
 
 		/// Get all capability types for a defName by ID (for capability indexing)
 		/// Returns a bitmask where bit N is set if capability N is present. 16-bit because there are
-		/// 10 capability types (Edible..Washable); Storage (bit 8) and Washable (bit 9) overflow a uint8_t.
+		/// 11 capability types (Edible..Sittable); Storage (bit 8) and those after it overflow a uint8_t.
 		/// @param id The defName ID
 		/// @return Capability bitmask (0 if not found)
 		[[nodiscard]] uint16_t getCapabilityMask(uint32_t id) const;
@@ -441,8 +441,8 @@ namespace assets {
 		/// @return The assigned defNameId, or 0 if registration failed
 		uint32_t registerSyntheticDefinition(const std::string& defName, uint16_t capabilityMask);
 
-		/// Get the total number of capability types (Edible..Washable)
-		static constexpr size_t kCapabilityTypeCount = 10;
+		/// Get the total number of capability types (Edible..Sittable)
+		static constexpr size_t kCapabilityTypeCount = 11;
 
 #ifdef DEVELOPMENT_BUILD
 		/// Lookups keyed by a definition name (getDefinition, getDefNameId) while counting is on. Tests

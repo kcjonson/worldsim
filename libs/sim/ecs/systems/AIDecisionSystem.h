@@ -248,6 +248,8 @@ struct ChainOffer {
 	bool containerGated = false;
 	/// It stocks a storage container: ranked within its rung by the storage container's priority for the item.
 	bool stocks = false;
+	/// It works a player's mark: its score gains the mark bonus.
+	bool marked = false;
 };
 
 /// A need's chain, a player's order, or an episode keeps the colonist's suspended work record, so he goes back to that
@@ -482,12 +484,6 @@ public:
 	/// has lost (ActionSystem::builderSpotLeft). No work is left to hold the chain to.
 	[[nodiscard]] bool workRefused(const Task& task) const;
 
-	/// `task` runs a work entry whose source is one of its goal's blockers (`<from goal="blockers"/>`), and that source
-	/// stands off the goal's footprint (cut smaller) or the goal is gone (the site cancelled or ordered demolished): nothing
-	/// is left to clear there. A blocker gone from his memory needs no rule here: the runner ends a walk to a thing he has
-	/// forgotten at once.
-	[[nodiscard]] bool blockerGone(const Task& task) const;
-
 	/// `option`, of this decision, cuts a source whose yield is `item`: a work chain whose take cuts a remembered
 	/// harvestable yielding it.
 	[[nodiscard]] bool cutsYield(const EvaluatedOption& option, uint32_t item) const;
@@ -576,7 +572,8 @@ private:
 	/// @param movementTargetActive Whether the entity's MovementTarget is active (walking to a point); a wander
 	///        (walksToADrawnPlace) re-evaluates every tick only when true, so one awaiting its route keeps the
 	///        periodic throttle
-	[[nodiscard]] bool shouldReEvaluate(const struct Task& task, const struct NeedsComponent& needs, bool movementTargetActive);
+	/// @param wild Whether the entity is a wild animal: it decides at kWildReEvalInterval, its wander included
+	[[nodiscard]] bool shouldReEvaluate(const struct Task& task, const struct NeedsComponent& needs, bool movementTargetActive, bool wild);
 
 	/// The task is an idle row's chain at its first `go`, walking to a place its query drew (firstGoDrawsAPlace): a
 	/// wander.
@@ -797,9 +794,6 @@ private:
 		/// The acting `do` takes its source and does not cut it: it fetches goods (a pile, a storage container), so it is
 		/// offered only for an item that can be carried.
 		bool fetches = false;
-		/// Its source query reads the goal's blockers (`<from goal="blockers"/>`): a running chain whose source no longer
-		/// stands on the goal's footprint, or whose goal is gone, has nothing left to clear.
-		bool clearsBlockers = false;
 		/// Its source query weighs `destination_distance`, ranking its sources by the whole trip to the source and on to
 		/// the goal's destination: its option is as far as that whole trip.
 		bool ranksByTrip = false;
@@ -830,6 +824,8 @@ private:
 		};
 		/// By the root's kind (assets::WorkRoot), then for a root of no kind a `<text>` row names.
 		std::array<Texts, assets::kWorkRootKinds + 1> texts;
+			/// The category its option falls under, by the root's kind as `texts`: the root kind's `<text>` row's, else the entry's.
+			std::array<assets::EntryHandle<assets::CategoryEntry>, assets::kWorkRootKinds + 1> categories;
 		/// Its text while the creature carries the goal's packaged thing: the entry's `carrying`, else its own label.
 		Text carrying;
 		/// A craft's texts while its station's store lacks an input of the job, and while the room to stand at the station
@@ -1268,6 +1264,9 @@ private:
 
 	/// How often to re-evaluate tasks (seconds)
 	static constexpr float kReEvalInterval = 0.5F;
+
+	/// How often a wild animal re-evaluates (seconds): it has no work to be pulled onto, so it can wait.
+	static constexpr float kWildReEvalInterval = 4.0F;
 
 	/// The frame deltaTime this system was updated with, summed: unscaled by game speed and still
 	/// running while paused, like the re-decide timer (Task::timeSinceEvaluation). Stamps

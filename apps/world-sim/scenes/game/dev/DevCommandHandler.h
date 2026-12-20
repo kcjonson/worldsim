@@ -42,6 +42,9 @@ namespace assets {
 	struct AssetDefinition;
 	struct EntryLibrary;
 }
+namespace ecs {
+	class WildAnimals;
+}
 namespace construction {
 	using FoundationId = std::uint64_t;
 }
@@ -80,6 +83,7 @@ namespace world_sim {
 		const worldview::VisibilityCoverRenderer* cover = nullptr; // the player visibility cover, for its state view
 		const worldview::NightShade*			  nightShade = nullptr; // the night over the view, for the time view's light
 		const assets::EntryLibrary*				  entries = nullptr; // the behavior library, naming a running chain
+		const ecs::WildAnimals*					  wildAnimals = nullptr; // the wild creatures, which spawn= spawns as animals
 
 		// Planet used for the current session; populated from GameStartConfig. Used by
 		// serializeLanding (/api/state?what=landing) for biome + water readback. May be
@@ -132,6 +136,11 @@ namespace world_sim {
 		// quantum (rotatable-placed-items 3); it is for a parts def only, and a 400 for another def or a value
 		// that isn't a finite number. Answers ok with the ids of the entities it created, in the order spawned.
 		app::DevResponse devSpawn(const app::DevRequest& cmd);
+		// spawn with a wild creature's def: n animals (at most kMostAnimalsSpawned) around at, scatter metres apart (default
+		// 1), the centre and each spot refused as spawn refuses a tree (spawnGroundRefusal: meshed clear ground only, since an
+		// animal meshes none). Answers as spawn does.
+		app::DevResponse devSpawnAnimals(const app::DevRequest& cmd, const std::string& creature);
+		static constexpr long kMostAnimalsSpawned = 500;
 		// colonist?at=x,y&n=&name=: refused on water or a placed obstacle (moverGroundRefusal).
 		DevRefusal devColonist(const app::DevRequest& cmd);
 		void devNeed(const app::DevRequest& cmd);
@@ -176,6 +185,9 @@ namespace world_sim {
 		// without one, as issueOrder does. Refused for an entity that does not exist or is no colony member, one under direct
 		// control, an order the library lacks, and an order given on a thing.
 		DevRefusal devOrder(const app::DevRequest& cmd);
+		// mark?kind=chop&at=x,y marks the nearest thing of that kind within 2 m; box=x0,y0;x1,y1 marks every one in the
+		// box instead. clear=1 takes marks off the same way (kind optional), or every mark with neither at nor box.
+		DevRefusal devMark(const app::DevRequest& cmd);
 		void devComplete(const app::DevRequest& cmd);
 		// work?id=<wall entity>&done=<share>: sets the work done on a wall to that share of its total, from 0 to under
 		// 1. A blueprint takes it as its build so far. A built wall takes it as a teardown that far along: it is
@@ -246,6 +258,8 @@ namespace world_sim {
 
 		// --- state serialization ---
 		void serializeColonists(std::ostringstream& out);
+		// Every wild animal: its id, creature, place, what it is doing, and whether it is walking.
+		void serializeAnimals(std::ostringstream& out);
 		// A colonist's "thoughts": held (type, feeling, mood, left in game hours or "while", count) and the
 		// most recent few, newest first, with the rendered line.
 		void serializeThoughts(std::ostringstream& out, const ecs::Thoughts& thoughts);
@@ -263,6 +277,7 @@ namespace world_sim {
 		// position and turn.
 		void serializePlacement(std::ostringstream& out);
 		void serializeTime(std::ostringstream& out);
+		void serializeMarks(std::ostringstream& out);
 		void serializeLanding(std::ostringstream& out);
 		void serializeSummary(std::ostringstream& out);
 		void serializeThoughtTypes(std::ostringstream& out);

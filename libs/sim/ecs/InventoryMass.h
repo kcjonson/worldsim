@@ -112,6 +112,19 @@ namespace ecs {
 		return false;
 	}
 
+	/// The tool type a cut of `definition` needs; empty when it needs none or is no harvestable. The one reading of the
+	/// tool gate: the decision's cut, the harvest as it starts, and a mark's wait (MarkSystem) all ask it.
+	[[nodiscard]] inline const std::string& toolToCut(const assets::AssetDefinition* definition) {
+		static const std::string kNone;
+		return definition != nullptr && definition->capabilities.harvestable.has_value() ? definition->capabilities.harvestable->requiredToolType
+																						   : kNone;
+	}
+
+	/// Whether `inv` holds the tool a cut of `definition` needs: colonists never fetch tools.
+	[[nodiscard]] inline bool holdsToolToCut(const Inventory& inv, const assets::AssetRegistry& registry, const assets::AssetDefinition* definition) {
+		return inventoryHoldsToolType(inv, registry, toolToCut(definition));
+	}
+
 	/// How many units of `defName` an empty colonist with `carryCapacityKg` carries in one trip.
 	[[nodiscard]] inline uint32_t cargoUnitsPerTrip(const assets::AssetRegistry& registry, const std::string& defName, float carryCapacityKg) {
 		return massUnitsPerTrip(carryCapacityKg, registry.getItemMassKg(defName));

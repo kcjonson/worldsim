@@ -53,10 +53,8 @@ namespace ecs {
 		assets::NeedId		   need;
 	};
 
-	/// A `<take>` row; `clears` removes the source whatever it is.
-	struct TakeRow {
-		bool clears = false;
-	};
+	/// A `<take>` row.
+	struct TakeRow {};
 
 	struct PutRow {};
 
@@ -102,6 +100,8 @@ namespace ecs {
 		/// The creature is asleep while the action runs, and a chain bound for it holds no suspended record
 		/// (Task::boundForSleep).
 		bool asleep = false;
+		/// The motion clip the creature plays while the action runs; empty for none (ecs::creaturePose).
+		std::string motion;
 		/// The skill whose work rate sets the duration from durability or advances the work; empty otherwise.
 		std::string skill;
 		/// The effect rows, in the order written.

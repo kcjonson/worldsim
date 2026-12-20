@@ -116,8 +116,8 @@ namespace ecs {
 				}
 				return resolved;
 			}
-			if (const auto* take = std::get_if<assets::TakeEffect>(&row)) {
-				return TakeRow{.clears = take->clears};
+			if (std::holds_alternative<assets::TakeEffect>(row)) {
+				return TakeRow{};
 			}
 			if (std::holds_alternative<assets::PutEffect>(row)) {
 				return PutRow{};
@@ -162,6 +162,7 @@ namespace ecs {
 			values.pays = entry.pays;
 			values.curve = entry.curve;
 			values.asleep = entry.asleep;
+			values.motion = entry.motion;
 			if (entry.duration == ActionDuration::FromDurability) {
 				values.skill = entry.skill;
 			}

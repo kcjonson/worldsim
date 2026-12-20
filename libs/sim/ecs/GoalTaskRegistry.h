@@ -10,8 +10,10 @@
 // Architecture: docs/technical/task-generation-architecture.md
 
 #include "EntityID.h"
+#include "PlaceKey.h"
 
 #include <assets/AssetDefinition.h>
+#include <assets/Entries.h>
 #include <construction/WallStand.h>
 #include <polygon/Polygon.h>
 #include <world/coordinates/Frame.h>
@@ -39,10 +41,9 @@ namespace ecs {
 	/// configured minimum). Craft and construction roots have one target and ignore it.
 	enum class NeedBasis : uint8_t { Stock, Harvest };
 
-	/// What colony work a goal stands for, separate from the task a colonist runs to serve it. A Clear removes
-	/// every harvestable on a site's footprint (clearFootprint's blockedBy), which the `clear_site` work entry serves, and a
-	/// Harvest cuts toward the one item it names.
-	enum class GoalType : uint8_t { Haul, Harvest, Clear, Craft, Build, Deconstruct, PlacePackaged };
+	/// What colony work a goal stands for, separate from the task a colonist runs to serve it. A Harvest cuts toward the
+	/// one item it names, and a Marked works the one thing a mark is on (MarkRegistry), a site's clearing included.
+	enum class GoalType : uint8_t { Haul, Harvest, Craft, Build, Deconstruct, PlacePackaged, Marked };
 
 	/// Goal status for task hierarchy and dependency tracking
 	enum class GoalStatus : uint8_t {
@@ -58,7 +59,8 @@ namespace ecs {
 		StorageGoalSystem,	// Haul goals for storage containers
 		CraftingGoalSystem, // Craft + child Harvest/Haul goals
 		BuildGoalSystem,	// PlacePackaged goals
-		ConstructionGoalSystem, // Foundation lifecycle: Clear, deliver Harvest/Haul, Build goals
+		ConstructionGoalSystem, // Foundation lifecycle: deliver Harvest/Haul, Build goals
+		MarkRegistry,			// One Marked goal per mark
 	};
 
 	/// A blueprint's footprint: the foundation's ring (CCW, no holes), held as world points and read in the frame at
@@ -68,20 +70,11 @@ namespace ecs {
 	struct FootprintBounds {
 		explicit FootprintBounds(const world::PointRing& footprintRing);
 
-		/// A thing standing outside the ring whose body reaches over it, by kind and place.
-		struct Reacher {
-			uint32_t		  defNameId = 0;
-			world::WorldPoint position;
-		};
-
 		world::PointRing  ring;
 		world::Frame	  frame = world::Frame::at(world::WorldPoint{});
 		geometry::Ring	  millimeters; // ring in frame's millimetres
 		geometry::Vec2i64 lowest;	   // the box's corners in frame's millimetres
 		geometry::Vec2i64 highest;
-		/// The harvestables outside the ring the build gate found reaching over it, the last time it looked. A
-		/// colonist remembers a thing's kind and place only, so this is how the clear goal knows them.
-		std::vector<Reacher> reachers;
 
 		[[nodiscard]] bool contains(const world::WorldPoint& position) const;
 		/// A point strictly inside the ring (an L's box centre can lie in its notch).
@@ -98,11 +91,15 @@ namespace ecs {
 		/// (construction::ringsMeet). A thing with no collider is on it only when its position is.
 		[[nodiscard]] bool
 		overlappedBy(const assets::AssetRegistry& registry, world::ChunkCoordinate chunk, const assets::PlacedEntity& placed) const;
+	};
 
-		/// A thing of `defNameId` at `position` blocks the site: a harvestable inside the ring, or one of the
-		/// reachers. The clear goal is served by exactly the blockers a colonist knows, and the build gate
-		/// holds while any blocker stands in the world, so a site is clear exactly when no clear work remains.
-		[[nodiscard]] bool blockedBy(const assets::AssetRegistry& registry, uint32_t defNameId, const world::WorldPoint& position) const;
+	/// The thing a Marked goal works: its place key, as Memory and the placement index name it, and its mark's kind.
+	struct MarkedThing {
+		PlaceKey							   key;
+		assets::EntryHandle<assets::MarkEntry> kind;
+		/// Set while a region owns the mark (MarkRegistry): the ground it clears. The cut removes the thing whatever it
+		/// gives, ripe or regrowing, and what can't be carried off drops just outside this footprint.
+		std::optional<FootprintBounds> region;
 	};
 
 	/// Whether `position` lies inside any of `sites` (FootprintBounds::contains).
@@ -120,7 +117,7 @@ namespace ecs {
 		GoalType type{};
 
 		// Destination (where items go / work happens)
-		EntityID		  destinationEntity; // Storage, crafting station, build site
+		EntityID		  destinationEntity = kInvalidEntity; // Storage, crafting station, build site; none for a mark's goal
 		world::WorldPoint destinationPosition;
 		uint32_t		  destinationDefNameId = 0; // For display
 
@@ -140,9 +137,9 @@ namespace ecs {
 		// For Harvest goals: what item type is yielded when harvesting completes
 		uint32_t yieldDefNameId = 0; // e.g., Tree yields Wood
 
-		// A Clear goal's footprint, set on Clear goals only: any harvestable inside it serves the goal,
-		// whatever it yields, and the harvest removes it (clearing removes what stands there, regrowing or not).
-		std::optional<FootprintBounds> clearFootprint;
+		// A Marked goal's thing, set on Marked goals only. A player's mark's destination is where the thing stands; a
+		// region's is a point inside its footprint, so its things rank by the trip there, as the build's other work does.
+		std::optional<MarkedThing> marked;
 
 		// A foundation's construction Build umbrella: the candidate points its builders work from, spaced round the
 		// footprint (construction/BuilderSpots.h). Set as the goal turns Available
@@ -197,6 +194,9 @@ namespace ecs {
 		/// @param goalId The goal to update
 		/// @param updater Function to modify the goal
 		void updateGoal(uint64_t goalId, const std::function<void(GoalTask&)>& updater);
+
+		/// Move a goal under another parent (or none), keeping its id, so the work and claims on it carry on.
+		void reparentGoal(uint64_t goalId, std::optional<uint64_t> parent);
 
 		/// Remove a goal (e.g., storage destroyed)
 		void removeGoal(uint64_t goalId);
@@ -286,6 +286,11 @@ namespace ecs {
 
 		// Index: destination entity → goalId
 		std::unordered_map<EntityID, uint64_t> destinationToGoal;
+		// Top-level goals on an entity; a goal on a place (a mark's) is told apart by its own data. Only Marked goals are
+		// made top-level with no destination entity (GoalTaskRegistry.test.cpp pins it).
+		[[nodiscard]] static bool indexedByDestination(const GoalTask& goal) {
+			return !goal.parentGoalId.has_value() && goal.destinationEntity != kInvalidEntity;
+		}
 
 		// Index: GoalType → set of goalIds
 		std::unordered_map<GoalType, std::unordered_set<uint64_t>> typeToGoals;

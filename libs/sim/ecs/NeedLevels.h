@@ -39,6 +39,8 @@ namespace ecs {
 		/// The creature's definition name, which a system holding a library finds the creature's entry by (NeedsDecaySystem
 		/// its needs' rate rows).
 		std::string			   creature;
+		/// Whether the creature has a mood (its <creature mood>); MoodSystem keeps one only for a creature that does.
+		bool				   mood = false;
 		std::vector<NeedLevel> needs;
 	};
 

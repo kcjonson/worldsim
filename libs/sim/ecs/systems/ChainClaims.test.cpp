@@ -8,6 +8,7 @@
 #include "../ColonyMembership.h"
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
+#include "../MarkRegistry.h"
 #include "../ShippedConfig.test.h"
 #include "../StorageChanges.h"
 #include "../World.h"
@@ -33,6 +34,7 @@
 #include "../components/Traits.h"
 #include "../components/Transform.h"
 #include "../components/WorkQueue.h"
+#include "FootprintRectangle.test.h"
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
 #include "BuildGoalSystem.h"
@@ -711,20 +713,23 @@ namespace ecs::test {
 		const glm::vec2 sitePos{4.0F, 4.0F};
 		const glm::vec2 bushPos{4.5F, 4.5F};
 		const Site		site = constructionSite(sitePos, "Wood", 4);
-		GoalTask		clear;
-		clear.type = GoalType::Clear;
-		clear.owner = GoalOwner::ConstructionGoalSystem;
-		clear.destinationEntity = site.blueprint;
-		clear.destinationPosition = kLanding + sitePos;
-		clear.clearFootprint = rectangleFootprint({3.0F, 3.0F}, {6.0F, 6.0F});
-		clear.parentGoalId = site.umbrella;
-		GoalTaskRegistry::Get().createGoal(std::move(clear));
+		GoalTask		mark;
+		mark.type = GoalType::Marked;
+		mark.owner = GoalOwner::MarkRegistry;
+		mark.destinationPosition = kLanding + sitePos;
+		mark.marked = MarkedThing{
+			.key = placeKey(kLanding + bushPos, assets::AssetRegistry::Get().getDefNameId("StickBush")),
+			.kind = ecs::testing::shippedEntries().findMark("harvest"),
+			.region = rectangleFootprint({3.0F, 3.0F}, {6.0F, 6.0F}),
+		};
+		mark.parentGoalId = site.umbrella;
+		GoalTaskRegistry::Get().createGoal(std::move(mark));
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		remember(colonist, bushPos, "StickBush", assets::CapabilityType::Harvestable);
 
 		decide(colonist);
 		const Task& task = *getTask(colonist);
-		ASSERT_TRUE(running(colonist, "clear_site"));
+		ASSERT_TRUE(running(colonist, "cut_marked"));
 		ASSERT_EQ(task.claims.size(), 1);
 		EXPECT_EQ(task.claims[0].kind(), ClaimKind::Use);
 	}
@@ -3609,7 +3614,6 @@ namespace ecs::test {
 		const Site	   site = fibreSite({0.0F, 30.0F}, 3);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		rememberReeds(colonist, {{1.0F, 0.0F}});
-		// A skilled cutter, so a clear at his feet outscores the long walk to the site.
 		world->addComponent<Skills>(colonist, Skills{}).setLevel("Farming", 10.0F);
 		ASSERT_TRUE(run([&] { return carryingIn(colonist) && carriedFibre(colonist) == 3U; }));
 		const uint64_t gathering = getTask(colonist)->instanceId;
@@ -3634,21 +3638,24 @@ namespace ecs::test {
 		thistle.capabilities.harvestable->destructive = true;
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(thistle));
 		const glm::vec2 weed = world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point) + glm::vec2{0.4F, 0.4F};
-		GoalTask		clear;
-		clear.type = GoalType::Clear;
-		clear.owner = GoalOwner::ConstructionGoalSystem;
-		clear.destinationEntity = site.blueprint;
-		clear.destinationPosition = fromLanding(0.0F, 30.0F);
-		clear.clearFootprint = rectangleFootprint(weed - 0.2F, weed + 0.2F);
-		clear.parentGoalId = site.umbrella;
-		const uint64_t clearGoal = GoalTaskRegistry::Get().createGoal(std::move(clear));
+		GoalTask		mark;
+		mark.type = GoalType::Marked;
+		mark.owner = GoalOwner::MarkRegistry;
+		mark.destinationPosition = kLanding + weed; // inside its footprint, as MarkRegistry places a region mark's goal
+		mark.marked = MarkedThing{
+			.key = placeKey(kLanding + weed, assets::AssetRegistry::Get().getDefNameId("Thistle")),
+			.kind = ecs::testing::shippedEntries().findMark("harvest"),
+			.region = rectangleFootprint(weed - 0.2F, weed + 0.2F),
+		};
+		mark.parentGoalId = site.umbrella;
+		const uint64_t clearGoal = GoalTaskRegistry::Get().createGoal(std::move(mark));
 		remember(colonist, weed, "Thistle", assets::CapabilityType::Harvestable);
 
 		bool cleared = false;
 		bool clearTookTheGoods = false;
 		ASSERT_TRUE(run([&] {
 			const Task& task = *getTask(colonist);
-			if (!cleared && running(colonist, "clear_site") && task.chain.goal.goalId == clearGoal) {
+			if (!cleared && running(colonist, "cut_marked") && task.chain.goal.goalId == clearGoal) {
 				cleared = true;
 				clearTookTheGoods = task.instanceId == gathering || claimOf(task, ClaimKind::Inbound).has_value();
 			}
@@ -6397,6 +6404,101 @@ namespace ecs::test {
 		}
 		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 5U);
 		EXPECT_LE(nav->routeStats().requests - asked, 10U) << "routes asked for food he cannot stand beside";
+	}
+
+	// Work on a mark carrying cargo follows the mark's goal as a region joins it and then lets it go: the chain, its
+	// suspended record, and their InFlight claims move to the new root each time, so the cargo stays theirs and the root
+	// left behind counts none of it.
+	TEST_F(ChainClaimsTest, CargoOnAMarkFollowsItsGoalAsARegionJoinsAndLeaves) {
+		MarkRegistry		  marks;
+		const world::WorldPoint at = kLanding + glm::vec2{2.0F, 2.0F};
+		const uint64_t		  markGoal = marks.mark({0}, woodId, at, 0.0).goalId;
+		GoalTask			  build;
+		build.type = GoalType::Build;
+		build.owner = GoalOwner::ConstructionGoalSystem;
+		const uint64_t umbrella = GoalTaskRegistry::Get().createGoal(std::move(build));
+
+		Task task;
+		task.instanceId = 5;
+		task.chain.depth = 1;
+		task.chain.entryKind = ChainEntryKind::Work;
+		task.chain.goal.goalId = markGoal;
+		task.chain.goal.rootGoalId = markGoal;
+		task.chain.goal.item = woodId;
+		ASSERT_TRUE(task.claims.push(Claim::inbound(9, woodId, 2)));
+		ASSERT_TRUE(task.claims.push(Claim::inFlight(markGoal, woodId, 2)));
+		task.suspended = SuspendedWork{.instanceId = 3, .claimSeq = 3, .rootGoalId = markGoal, .goalId = markGoal, .itemDefNameId = woodId};
+		ASSERT_TRUE(task.suspended->claims.push(Claim::inbound(9, woodId, 1)));
+		ASSERT_TRUE(task.suspended->claims.push(Claim::inFlight(markGoal, woodId, 1)));
+		ASSERT_EQ(claimedCargo(task, markGoal, woodId), 3U);
+
+		const MarkRegion site{.owner = 77, .rootGoalId = umbrella, .footprint = rectangleFootprint({0.0F, 0.0F}, {5.0F, 5.0F})};
+		const std::vector<RegionThing> standing{{.kind = {0}, .defNameId = woodId, .position = at}};
+		marks.keepRegion(site, standing, 1.0);
+		followMovedRoots(task);
+		EXPECT_EQ(task.chain.goal.goalId, markGoal) << "the same goal";
+		EXPECT_EQ(task.chain.goal.rootGoalId, umbrella);
+		EXPECT_EQ(task.suspended->rootGoalId, umbrella);
+		EXPECT_EQ(claimedCargo(task, umbrella, woodId), 3U) << "the cargo is the work's under its new root";
+		EXPECT_EQ(claimedCargo(task, markGoal, woodId), 0U) << "no phantom in flight toward the old root";
+		EXPECT_EQ(taskCargo(task), 2U);
+
+		marks.keepRegion(site, {}, 2.0);
+		followMovedRoots(task);
+		EXPECT_EQ(task.chain.goal.rootGoalId, markGoal);
+		EXPECT_EQ(task.suspended->rootGoalId, markGoal);
+		EXPECT_EQ(claimedCargo(task, markGoal, woodId), 3U);
+		EXPECT_EQ(claimedCargo(task, umbrella, woodId), 0U);
+		marks.clear();
+	}
+
+	// Following roots touches only work whose goal moved: a goal under a standing root, one whose parent is gone, and an
+	// InFlight claim toward another root are all left as they were.
+	TEST_F(ChainClaimsTest, FollowingRootsLeavesWhatDidNotMove) {
+		GoalTaskRegistry& goals = GoalTaskRegistry::Get();
+		const auto		  goal = [&goals](GoalType type, std::optional<uint64_t> parent) {
+			   GoalTask made;
+			made.type = type;
+			made.owner = GoalOwner::ConstructionGoalSystem;
+			made.parentGoalId = parent;
+			return goals.createGoal(std::move(made));
+		};
+		const auto workOn = [&](uint64_t goalId, uint64_t root) {
+			Task task;
+			task.instanceId = 5;
+			task.chain.depth = 1;
+			task.chain.entryKind = ChainEntryKind::Work;
+			task.chain.goal.goalId = goalId;
+			task.chain.goal.rootGoalId = root;
+			task.chain.goal.item = woodId;
+			EXPECT_TRUE(task.claims.push(Claim::inbound(9, woodId, 2)));
+			EXPECT_TRUE(task.claims.push(Claim::inFlight(root, woodId, 2)));
+			return task;
+		};
+		const uint64_t build = goal(GoalType::Build, std::nullopt);
+
+		Task stable = workOn(goal(GoalType::Harvest, build), build);
+		followMovedRoots(stable);
+		EXPECT_EQ(stable.chain.goal.rootGoalId, build);
+		EXPECT_EQ(claimedCargo(stable, build, woodId), 2U) << "a goal under a standing root keeps its claims";
+
+		constexpr uint64_t kGoneRoot = 999;
+		Task orphaned = workOn(goal(GoalType::Harvest, kGoneRoot), kGoneRoot);
+		followMovedRoots(orphaned);
+		EXPECT_EQ(orphaned.chain.goal.rootGoalId, kGoneRoot) << "a broken parent chain reads as the root gone, not moved";
+		EXPECT_EQ(claimedCargo(orphaned, kGoneRoot, woodId), 2U);
+
+		const uint64_t moved = goal(GoalType::Marked, std::nullopt);
+		const uint64_t other = goal(GoalType::Build, std::nullopt);
+		Task carrying = workOn(moved, moved);
+		ASSERT_TRUE(carrying.claims.push(Claim::inFlight(other, stoneId, 3)));
+		goals.reparentGoal(moved, build);
+		followMovedRoots(carrying);
+		EXPECT_EQ(carrying.chain.goal.rootGoalId, build);
+		const bool otherKept = std::ranges::any_of(carrying.claims, [&](const Claim& claim) {
+			return claim.kind() == ClaimKind::InFlight && claim.target().goalId() == other && claim.itemDefNameId() == stoneId;
+		});
+		EXPECT_TRUE(otherKept) << "an InFlight toward another root stays where it was";
 	}
 
 } // namespace ecs::test

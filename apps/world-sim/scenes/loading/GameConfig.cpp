@@ -13,6 +13,8 @@
 #include <ecs/ThoughtTypes.h>
 #include <ecs/components/Attributes.h>
 #include <queries/Facts.h>
+#include <theme/Icons.h>
+#include <theme/Theme.h>
 #include <cedar/utils/Log.h>
 
 #include <algorithm>
@@ -26,6 +28,19 @@ namespace world_sim {
 		/// The creature every colonist is: its folder's name, and its definition's.
 		constexpr const char* kHuman = "Human";
 	} // namespace
+
+	std::vector<std::string> markKindErrors(const assets::EntryLibrary& entries) {
+		std::vector<std::string> errors;
+		for (const assets::MarkEntry& kind : entries.marks) {
+			if (std::ranges::none_of(::theme::iconAtlas().names, [&](const sitka::IconName& icon) { return icon.name == kind.icon; })) {
+				errors.push_back(std::format("[orders] mark {}: no icon named \"{}\" in the icon set", kind.id, kind.icon));
+			}
+			if (!::theme::colorNamed(kind.colour).has_value()) {
+				errors.push_back(std::format("[orders] mark {}: no theme colour named \"{}\"", kind.id, kind.colour));
+			}
+		}
+		return errors;
+	}
 
 	GameConfigLoad loadGameConfig(const std::filesystem::path& configRoot, const std::filesystem::path& creaturesRoot) {
 		GameConfigLoad load;
@@ -102,10 +117,26 @@ namespace world_sim {
 							load.actions.groundSleepQuality * assets::kQualityHighest
 						));
 					}
+					// A harvestable is marked by the kind its order names, one that takes harvestables.
+					if (def->capabilities.harvestable.has_value()) {
+						const std::string&							 order = def->capabilities.harvestable->orderKind;
+						const assets::EntryHandle<assets::MarkEntry> kind = load.entries.findMark(order);
+						if (!kind.valid() || load.entries.marks[kind.index].on != assets::CapabilityType::Harvestable) {
+							load.errors.push_back(
+								std::format(
+									"[assets] {}: its harvestable order \"{}\" names no mark kind that takes harvestables", name, order
+								)
+							);
+						}
+					}
 				}
+				std::vector<std::string> markErrors = markKindErrors(load.entries);
+				load.errors.insert(load.errors.end(), markErrors.begin(), markErrors.end());
 				// Every colonist's needs are built from the human's.
 				std::vector<std::string> needErrors = load.needLevels.load(load.entries, kHuman);
 				load.errors.insert(load.errors.end(), needErrors.begin(), needErrors.end());
+				std::vector<std::string> wildErrors = load.wildAnimals.load(load.entries);
+				load.errors.insert(load.errors.end(), wildErrors.begin(), wildErrors.end());
 			}
 		}
 		const bool entriesLoaded = workConfigLoaded && load.errors.empty();
@@ -180,6 +211,7 @@ namespace world_sim {
 			load.chains = ecs::ChainEntries{};
 			load.rowConditions = conditions::RowConditions{};
 			load.needLevels = ecs::NeedLevels{};
+			load.wildAnimals = ecs::WildAnimals{};
 			return load;
 		}
 		// A warning is worth reading only about a config that loaded; a failed load's errors say what to fix first.

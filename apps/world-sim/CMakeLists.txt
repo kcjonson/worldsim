@@ -64,11 +64,14 @@ add_library(world-sim-game STATIC
     scenes/game/world/MoveOrderGoal.cpp
     scenes/game/world/WorldPointer.cpp
     scenes/game/world/mood/EpisodeMarkers.cpp
+    scenes/game/world/orders/MarkMarkers.cpp
+    scenes/game/world/orders/MarkOrder.cpp
     scenes/game/world/placement/BlockedMarkers.cpp
     scenes/game/world/placement/GhostRenderer.cpp
     scenes/game/world/placement/PlacementMode.cpp
     scenes/game/world/placement/PlacementSystem.cpp
     scenes/game/world/selection/SelectionSystem.cpp
+    scenes/game/world/selection/WorldEntityResolve.cpp
     scenes/game/world/construction/CommittedGeometryCache.cpp
     scenes/game/world/construction/DrawingFeedback.cpp
     scenes/game/world/construction/DrawingStatusHint.cpp
@@ -126,6 +129,11 @@ target_include_directories(world-sim-game
 )
 
 target_compile_features(world-sim-game PUBLIC cxx_std_20)
+
+# /bigobj: GameScene.cpp outgrows the default section count in a Debug build.
+if(MSVC)
+    set_source_files_properties(scenes/game/GameScene.cpp PROPERTIES COMPILE_OPTIONS /bigobj)
+endif()
 
 target_link_libraries(world-sim-game
     PUBLIC
@@ -197,6 +205,8 @@ if(BUILD_TESTING)
         scenes/game/world/construction/DrawingSeams.test.cpp
         scenes/game/world/construction/DrawingSystem.test.cpp
         scenes/game/world/mood/EpisodeMarkers.test.cpp
+        scenes/game/world/orders/MarkMarkers.test.cpp
+        scenes/game/world/orders/MarkOrder.test.cpp
         scenes/game/world/placement/GhostRenderer.test.cpp
         scenes/game/world/placement/PlacementSystem.test.cpp
         scenes/game/world/selection/SelectionSystem.test.cpp

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Walk motion for the red deer's front and back views, seen end on: each leg lifts in the four-beat order instead of
+     swinging, the body bobs twice a cycle, and the head with it. posY amp is SVG units (negative lifts). -->
+<Motion>
+  <clip name="walk" stride="1.2">
+    <drive part="leg_back_left"   node="0" channel="posY" fn="sine" amp="-1.5" freq="1" phase="0.0"/>
+    <drive part="leg_front_left"  node="0" channel="posY" fn="sine" amp="-1.5" freq="1" phase="0.25"/>
+    <drive part="leg_back_right"  node="0" channel="posY" fn="sine" amp="-1.5" freq="1" phase="0.5"/>
+    <drive part="leg_front_right" node="0" channel="posY" fn="sine" amp="-1.5" freq="1" phase="0.75"/>
+    <drive part="body"            node="0" channel="posY" fn="sine" amp="0.8"  freq="2" phase="0.0"/>
+    <drive part="head"            node="0" channel="posY" fn="sine" amp="0.8"  freq="2" phase="0.1"/>
+  </clip>
+</Motion>
