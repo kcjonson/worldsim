@@ -38,6 +38,8 @@ namespace world_sim::adapters {
 					return 5;
 				case ecs::GoalType::Deconstruct:
 					return 6;
+				case ecs::GoalType::Marked:
+					break; // marks never list here (goalsForDisplay)
 			}
 			return 255;
 		}
@@ -57,6 +59,8 @@ namespace world_sim::adapters {
 					return "Place";
 				case ecs::GoalType::Deconstruct:
 					return "Deconstruct";
+				case ecs::GoalType::Marked:
+					break; // marks never list here (goalsForDisplay)
 			}
 			return "";
 		}
