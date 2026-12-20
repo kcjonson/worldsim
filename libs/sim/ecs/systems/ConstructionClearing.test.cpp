@@ -450,7 +450,6 @@ namespace ecs::test {
 		EXPECT_NE(siteMark(padOverIt), nullptr) << "the mesh holds the pad, so it is on the site";
 		EXPECT_EQ(siteMark(clearOfTheEdge), nullptr) << "the site marks no tree the gate does not wait on";
 
-
 		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }))
 			<< "the trunks over the edge are cleared";
 		EXPECT_FALSE(treeStands(overTheEdge));
@@ -498,7 +497,6 @@ namespace ecs::test {
 		auto colonist = createColonist({1.0F, 1.0F}, {});
 
 		ASSERT_TRUE(runUntil([&] { return siteMarkGoals() == 2U; })) << "precondition: the site marks both trees";
-
 
 		// The first tree goes some other way; the colonist only ever learns about the second.
 		executor.removeEntity(world::heldChunkOf(kLanding + glm::vec2(trees[0].x, trees[0].y)), kLanding + trees[0], kTree);
@@ -742,6 +740,10 @@ namespace ecs::test {
 		ASSERT_NE(siteMark(tree), nullptr);
 		EXPECT_TRUE(siteMark(tree)->byPlayer);
 		EXPECT_EQ(siteMark(tree)->goalId, goal->id) << "his mark joins the site's, which keeps its goal";
+		*world->getComponent<Task>(colonist) = Task{};
+		world->getComponent<DecisionTrace>(colonist)->options.clear();
+		ASSERT_TRUE(runUntil([&] { return !clearOptions(colonist).empty(); }, 10, colonist));
+		EXPECT_EQ(clearOptions(colonist).front()->markBonus, 0) << "his mark on the site's takes no bonus either";
 		EXPECT_TRUE(registry.unmark(keyOf(tree)));
 		ASSERT_NE(siteMark(tree), nullptr) << "taking his own off leaves the site's";
 		EXPECT_FALSE(siteMark(tree)->byPlayer);
@@ -1153,8 +1155,8 @@ namespace ecs::test {
 		construction->cancelBlueprint(site);
 		EXPECT_TRUE(runUntil([&] { return !clearing(colonist); }, 120, colonist)) << "kept walking to a cancelled site";
 		EXPECT_EQ(marks->registry().regionMarkCount(site), 0U);
-		EXPECT_TRUE(marks->registry().empty()) << "the region going away drops its marks";
-		EXPECT_TRUE(GoalTaskRegistry::Get().getGoalsOfType(GoalType::Marked).empty());
+		EXPECT_EQ(siteMark(tree), nullptr) << "the region going away drops its marks";
+		EXPECT_EQ(siteMarkGoals(), 0U);
 		EXPECT_TRUE(treeStands(tree));
 	}
 

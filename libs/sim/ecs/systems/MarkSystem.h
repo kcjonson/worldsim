@@ -19,7 +19,6 @@ namespace assets {
 	struct EntryLibrary;
 } // namespace assets
 
-
 namespace ecs {
 
 	struct Inventory;
@@ -41,14 +40,15 @@ namespace ecs {
 		void setEntries(const assets::EntryLibrary* library) { entries = library; }
 
 		/// The kind of mark a region clears a thing of `defNameId` with: the one its harvestable's `order` names. Invalid for
-		/// a thing nothing harvests, or with no entries.
-		[[nodiscard]] assets::EntryHandle<assets::MarkEntry> regionKindOf(uint32_t defNameId) const;
+		/// a thing nothing harvests, or with no entries (warned of once).
+		[[nodiscard]] assets::EntryHandle<assets::MarkEntry> regionKindOf(uint32_t defNameId);
 
 		[[nodiscard]] MarkRegistry&		  registry() { return marks; }
 		[[nodiscard]] const MarkRegistry& registry() const { return marks; }
 
-		/// A harvest landed on the thing at `target`: the work its mark asked for is done.
-		void harvested(const PlaceKey& target);
+		/// A harvest landed on the thing at `target`, `removed` when the thing left the world: the work its mark asked
+		/// for is done. A region's mark on a thing left standing (regrowing) stays; the region clears it.
+		void harvested(const PlaceKey& target, bool removed);
 
 	  private:
 		/// What one reading of the waits asks of the colony, gathered once for every mark it reads.
@@ -73,6 +73,7 @@ namespace ecs {
 		MarkRegistry				marks;
 		assets::PlacementExecutor*	placementExecutor = nullptr;
 		const assets::EntryLibrary* entries = nullptr;
+		bool						warnedNoEntries = false;
 		uint32_t					frames = 0;
 		/// The registry's version when the waits were last read: a mark placed since has its wait read at once.
 		uint64_t waitsReadAt = 0;

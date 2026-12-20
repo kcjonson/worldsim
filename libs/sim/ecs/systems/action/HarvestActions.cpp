@@ -88,6 +88,8 @@ namespace ecs {
 		bool took = false;
 		// A pooled source (a bush's sticks) gives over several cuts; its mark asks for the whole pool.
 		bool poolLeft = false;
+		// The source left the world: a fell, a clear, or a pool drawn dry. A regrowing plant stays.
+		bool removed = false;
 
 		// Take the source from the world and report what it was just before; a source that is gone,
 		// whoever took it, is forgotten so the colonist doesn't walk back to it.
@@ -96,6 +98,7 @@ namespace ecs {
 				m_onTakeSource
 					? m_onTakeSource(source.sourceDefName, sourceAt, take, source.regrowthTime)
 					: SourceState::Ready;
+			removed = removed || (take == SourceTake::Remove && state != SourceState::Gone);
 			if (take == SourceTake::Remove || state == SourceState::Gone) {
 				memory.forgetWorldEntity(source.sourcePosition, harvestRegistry.getDefNameId(source.sourceDefName));
 			}
@@ -334,7 +337,7 @@ namespace ecs {
 		// def, a pile or a loose stone), and the player marks no such thing.
 		if (took && !poolLeft && source.sourceDefName != source.itemDefName && world != nullptr) {
 			if (auto* marks = world->tryGetSystem<MarkSystem>()) {
-				marks->harvested(placeKey(sourceAt, harvestRegistry.getDefNameId(source.sourceDefName)));
+				marks->harvested(placeKey(sourceAt, harvestRegistry.getDefNameId(source.sourceDefName)), removed);
 			}
 		}
 		return took;

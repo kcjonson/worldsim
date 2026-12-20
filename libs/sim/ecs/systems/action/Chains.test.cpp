@@ -4193,7 +4193,6 @@ namespace ecs::test {
 		EXPECT_EQ(claimed(task(colonist), ClaimKind::InFlight), 2U);
 	}
 
-
 	// A craft's waiting texts belong to a craft, and a craft to a craft goal.
 	TEST_F(ChainsTest, TheLoadRefusesACraftsTextsOnOtherWorkAndACraftForAnotherGoal) {
 		entries->write("work/test_crafting.xml", R"xml(<colonyWork>

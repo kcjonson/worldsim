@@ -90,7 +90,8 @@ namespace ecs {
 		bool settle(const PlaceKey& target);
 
 		/// Match the marks `region` owns to `things`, what stands on its ground now: each is marked for it, and each it
-		/// marked that is no longer listed is let go. Its marks' goals follow its root goal and footprint.
+		/// marked that is no longer listed is let go. A thing the player marked keeps his kind. Its marks' goals follow its
+		/// root goal and footprint when either moved.
 		void keepRegion(const MarkRegion& region, std::span<const RegionThing> things, double now);
 
 		/// Let go every mark `owner`'s region holds, and forget the region.
@@ -135,8 +136,8 @@ namespace ecs {
 		/// Take the mark `found` out; its goal too when `withGoal`.
 		void erase(std::map<PlaceKey, Mark>::iterator found, bool withGoal);
 		/// Give `mark` the goal its owners call for: a child of its first region's root, or a goal of its own for the
-		/// player's alone. A goal already under the right parent of the right kind keeps its id and takes the region's
-		/// footprint; any other is replaced.
+		/// player's alone. A goal of the right kind keeps its id, moved under the right parent and given the region's
+		/// footprint only where they changed; one of another kind is replaced.
 		void placeGoal(Mark& mark);
 		/// Take `owner` off the mark on `target`, and the mark out when nobody owns it any more.
 		void releaseRegion(EntityID owner, const PlaceKey& target);

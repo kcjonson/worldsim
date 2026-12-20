@@ -1562,8 +1562,8 @@ namespace ecs {
 		ChainOffer offer{.chain = work.chain.handle, .kind = ChainEntryKind::Work, .work = {static_cast<uint32_t>(workIndex)}, .carriesIn = work.sourceCarried};
 		offer.goal = {.goalId = goal.id, .rootGoalId = root.id, .item = item, .quantity = item != 0 ? netOfOwnCargo(rootLeft, cargo) : 1U};
 		offer.ages = work.ages;
-		// A region's mark ranks as the region's own work: no mark bonus.
-		offer.marked = goal.type == GoalType::Marked && !goal.parentGoalId.has_value();
+		// A mark a region holds ranks as the region's own work, the player's too: no mark bonus.
+		offer.marked = goal.type == GoalType::Marked && goal.marked.has_value() && !goal.marked->region.has_value();
 		offer.gatheringLeg = resolved.gatheringLeg;
 		const bool cuts = resolved.gatheringLeg == GatheringLeg::Cut;
 		const bool picksUp = resolved.gatheringLeg == GatheringLeg::Pile;

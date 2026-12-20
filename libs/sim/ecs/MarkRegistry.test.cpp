@@ -1,0 +1,168 @@
+#include "MarkRegistry.h"
+
+#include "LandingPoints.test.h"
+#include "systems/FootprintRectangle.test.h"
+
+#include <gtest/gtest.h>
+
+#include <optional>
+#include <vector>
+
+namespace ecs::test {
+
+	namespace {
+
+		constexpr assets::EntryHandle<assets::MarkEntry> kChop{0};
+		constexpr assets::EntryHandle<assets::MarkEntry> kHarvest{1};
+		constexpr uint32_t								 kBush = 7;
+		constexpr EntityID								 kLowSite = 5;
+		constexpr EntityID								 kHighSite = 9;
+
+	} // namespace
+
+	class MarkRegistryTest : public ::testing::Test {
+	  protected:
+		void SetUp() override { GoalTaskRegistry::Get().clear(); }
+		void TearDown() override {
+			registry.clear();
+			GoalTaskRegistry::Get().clear();
+		}
+
+		static uint64_t buildRoot() {
+			GoalTask root;
+			root.type = GoalType::Build;
+			root.owner = GoalOwner::ConstructionGoalSystem;
+			return GoalTaskRegistry::Get().createGoal(std::move(root));
+		}
+
+		static MarkRegion region(EntityID owner, uint64_t root, glm::vec2 min = {0.0F, 0.0F}, glm::vec2 max = {10.0F, 10.0F}) {
+			return MarkRegion{.owner = owner, .rootGoalId = root, .footprint = rectangleFootprint(min, max)};
+		}
+
+		static std::vector<RegionThing> bushesAt(std::initializer_list<glm::vec2> places) {
+			std::vector<RegionThing> things;
+			for (const glm::vec2 at : places) {
+				things.push_back({.kind = kHarvest, .defNameId = kBush, .position = kLanding + at});
+			}
+			return things;
+		}
+
+		[[nodiscard]] const Mark* markAt(glm::vec2 at) const { return registry.find(placeKey(kLanding + at, kBush)); }
+
+		static const GoalTask* goalOf(const Mark* mark) { return mark != nullptr ? GoalTaskRegistry::Get().getGoal(mark->goalId) : nullptr; }
+
+		MarkRegistry registry;
+	};
+
+	// A region joining a mark the player placed keeps his kind and moves the mark's goal under the region's root in place:
+	// the same goal, so a cut under way on it carries on. Its wait is read again for its new owner.
+	TEST_F(MarkRegistryTest, ARegionJoiningThePlayersMarkKeepsHisKindAndItsGoal) {
+		const glm::vec2 at{2.0F, 2.0F};
+		const uint64_t	goalId = registry.mark(kChop, kBush, kLanding + at, 0.0).goalId;
+		registry.setWait(placeKey(kLanding + at, kBush), MarkWait::NotRipe);
+		const uint64_t root = buildRoot();
+
+		registry.keepRegion(region(kLowSite, root), bushesAt({at}), 1.0);
+
+		const Mark* mark = markAt(at);
+		ASSERT_NE(mark, nullptr);
+		EXPECT_EQ(mark->kind, kChop) << "the player's kind";
+		EXPECT_TRUE(mark->byPlayer);
+		EXPECT_EQ(mark->owner(), MarkOwner::Region);
+		EXPECT_EQ(mark->goalId, goalId) << "re-parented in place";
+		EXPECT_FALSE(mark->waitRead) << "its wait is read again";
+		const GoalTask* goal = goalOf(mark);
+		ASSERT_NE(goal, nullptr);
+		EXPECT_EQ(goal->parentGoalId, std::optional(root));
+		EXPECT_TRUE(goal->marked->region.has_value());
+		EXPECT_EQ(GoalTaskRegistry::Get().rootOf(goalId), root);
+		ASSERT_EQ(GoalTaskRegistry::Get().getChildGoals(root).size(), 1U);
+	}
+
+	// The region going leaves the player's mark standing, his own again, its goal the same one with no parent.
+	TEST_F(MarkRegistryTest, ThePlayersMarkSurvivesTheRegionLeaving) {
+		const glm::vec2 kept{2.0F, 2.0F};
+		const glm::vec2 dropped{4.0F, 4.0F};
+		const uint64_t	goalId = registry.mark(kChop, kBush, kLanding + kept, 0.0).goalId;
+		const uint64_t	root = buildRoot();
+		registry.keepRegion(region(kLowSite, root), bushesAt({kept, dropped}), 1.0);
+
+		registry.keepRegion(region(kLowSite, root), bushesAt({dropped}), 2.0);
+		const Mark* mark = markAt(kept);
+		ASSERT_NE(mark, nullptr) << "the scan no longer finding it leaves the player's";
+		EXPECT_EQ(mark->owner(), MarkOwner::Player);
+		EXPECT_EQ(mark->goalId, goalId);
+		EXPECT_EQ(goalOf(mark)->parentGoalId, std::nullopt);
+		EXPECT_FALSE(goalOf(mark)->marked->region.has_value());
+
+		registry.dropRegion(kLowSite);
+		EXPECT_EQ(markAt(dropped), nullptr) << "the region's alone goes with it";
+		ASSERT_NE(markAt(kept), nullptr);
+		EXPECT_EQ(markAt(kept)->goalId, goalId);
+		EXPECT_TRUE(GoalTaskRegistry::Get().getChildGoals(root).empty());
+	}
+
+	// Two regions on one thing: the lower entity leads, and its leaving hands the goal, the same one, to the other.
+	TEST_F(MarkRegistryTest, TheLowerRegionLeadsAndItsLeavingHandsTheGoalOn) {
+		const glm::vec2 at{2.0F, 2.0F};
+		const uint64_t	highRoot = buildRoot();
+		const uint64_t	lowRoot = buildRoot();
+		registry.keepRegion(region(kHighSite, highRoot), bushesAt({at}), 0.0);
+		const uint64_t goalId = markAt(at)->goalId;
+		EXPECT_EQ(goalOf(markAt(at))->parentGoalId, std::optional(highRoot));
+
+		registry.keepRegion(region(kLowSite, lowRoot), bushesAt({at}), 1.0);
+		ASSERT_EQ(markAt(at)->regions, (std::vector<EntityID>{kLowSite, kHighSite}));
+		EXPECT_EQ(markAt(at)->goalId, goalId);
+		EXPECT_EQ(goalOf(markAt(at))->parentGoalId, std::optional(lowRoot)) << "the lower leads";
+
+		registry.dropRegion(kLowSite);
+		ASSERT_NE(markAt(at), nullptr);
+		EXPECT_EQ(markAt(at)->goalId, goalId);
+		EXPECT_EQ(goalOf(markAt(at))->parentGoalId, std::optional(highRoot));
+		EXPECT_TRUE(GoalTaskRegistry::Get().getChildGoals(lowRoot).empty());
+
+		registry.dropRegion(kHighSite);
+		EXPECT_EQ(markAt(at), nullptr);
+		EXPECT_EQ(GoalTaskRegistry::Get().getGoal(goalId), nullptr);
+	}
+
+	// A footprint cut smaller lets go the mark it no longer covers, its goal with it (a cut walking to it is withdrawn),
+	// and the mark it keeps follows the new outline with the same goal.
+	TEST_F(MarkRegistryTest, AReshapeLetsGoTheMarkItNoLongerCovers) {
+		const glm::vec2 inside{2.0F, 2.0F};
+		const glm::vec2 cutOff{8.0F, 8.0F};
+		const uint64_t	root = buildRoot();
+		registry.keepRegion(region(kLowSite, root), bushesAt({inside, cutOff}), 0.0);
+		const uint64_t keptGoal = markAt(inside)->goalId;
+		const uint64_t walkedTo = markAt(cutOff)->goalId;
+
+		const MarkRegion smaller = region(kLowSite, root, {0.0F, 0.0F}, {5.0F, 5.0F});
+		registry.keepRegion(smaller, bushesAt({inside}), 1.0);
+		EXPECT_EQ(markAt(cutOff), nullptr);
+		EXPECT_EQ(GoalTaskRegistry::Get().getGoal(walkedTo), nullptr) << "its goal goes, so the cut under way stops";
+		ASSERT_NE(markAt(inside), nullptr);
+		EXPECT_EQ(markAt(inside)->goalId, keptGoal);
+		EXPECT_EQ(goalOf(markAt(inside))->marked->region->ring, smaller.footprint.ring);
+	}
+
+	// The count is the things the region marks, and a pass that finds what the last one did touches nothing.
+	TEST_F(MarkRegistryTest, RegionMarkCountAndAnUnchangedPass) {
+		const uint64_t root = buildRoot();
+		EXPECT_EQ(registry.regionMarkCount(kLowSite), 0U);
+		registry.keepRegion(region(kLowSite, root), bushesAt({{1.0F, 1.0F}, {2.0F, 2.0F}, {3.0F, 3.0F}}), 0.0);
+		EXPECT_EQ(registry.regionMarkCount(kLowSite), 3U);
+		EXPECT_EQ(registry.regionMarkCount(kHighSite), 0U);
+
+		const uint64_t version = registry.version();
+		registry.keepRegion(region(kLowSite, root), bushesAt({{1.0F, 1.0F}, {2.0F, 2.0F}, {3.0F, 3.0F}}), 1.0);
+		EXPECT_EQ(registry.version(), version);
+
+		registry.keepRegion(region(kLowSite, root), bushesAt({{1.0F, 1.0F}}), 2.0);
+		EXPECT_EQ(registry.regionMarkCount(kLowSite), 1U);
+		registry.dropRegion(kLowSite);
+		EXPECT_EQ(registry.regionMarkCount(kLowSite), 0U);
+		EXPECT_TRUE(registry.empty());
+	}
+
+} // namespace ecs::test

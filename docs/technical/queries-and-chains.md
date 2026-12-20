@@ -87,7 +87,7 @@ Kept structures keyed on `TaskType` or `NeedType` take a new key:
 
 | Structure | Keyed on | Becomes |
 |---|---|---|
-| `GoalTask::type`, the registry's index of goals | `TaskType` | `GoalType`: `haul`, `harvest`, `clear`, `craft`, `build`, `deconstruct`, `place_packaged`, `care`; a clear is its own type, not a harvest goal with `clearFootprint` |
+| `GoalTask::type`, the registry's index of goals | `TaskType` | `GoalType`: `haul`, `harvest`, `marked`, `craft`, `build`, `deconstruct`, `place_packaged`, `care`; a site's clear is a region's `marked` goal, not a harvest goal with `clearFootprint` |
 | `ClaimHolder::taskType`, which the food rule reads | `TaskType` | the holder's entry id, its need id when it serves one, and its rung |
 | a suspended record filed as a work chain | `TaskType::Chain` | the record's root, item, and destination |
 | `ClaimIndex::addSuspended`'s sleeper rule | the need the task serves (Energy) | `Task::boundForSleep`, set from the choice of a chain whose next action is `asleep` until that action ends |
@@ -1627,8 +1627,8 @@ The gathering and the pull, with their texts:
 </colonyWork>
 ```
 - `ages="false"` keeps the option from rising within its rung with its goal's age; left out, it rises.
-- `stopsWhenWithdrawn="true"` ends the work at once when its root goal goes, an uninterruptable action under way
-  included (a marked cut whose mark the player took off). Left out, an uninterruptable action finishes, as a build or a
+- `stopsWhenWithdrawn="true"` ends the work at once when its own goal or its root goal goes, an uninterruptable action
+  under way included (a marked cut whose mark the player took off, or a site's mark its region let go). Left out, an uninterruptable action finishes, as a build or a
   teardown does.
 - `skill` names the skill the option scores with, as the sim names it; left out, the skill of the first action its chain
   performs.

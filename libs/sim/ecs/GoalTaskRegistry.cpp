@@ -297,6 +297,16 @@ namespace ecs {
 		typeToGoals[it->second.type].insert(goalId);
 	}
 
+	void GoalTaskRegistry::reparentGoal(uint64_t goalId, std::optional<uint64_t> parent) {
+		auto it = goals.find(goalId);
+		if (it == goals.end() || it->second.parentGoalId == parent) {
+			return;
+		}
+		removeFromIndices(it->second);
+		it->second.parentGoalId = parent;
+		addToIndices(it->second);
+	}
+
 	void GoalTaskRegistry::removeGoal(uint64_t goalId) {
 		auto it = goals.find(goalId);
 		if (it == goals.end()) {

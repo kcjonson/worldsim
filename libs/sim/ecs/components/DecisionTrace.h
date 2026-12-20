@@ -99,7 +99,6 @@ namespace ecs {
 		// else its entry's (work-priorities.md, Rows); none for every other option.
 		assets::EntryHandle<assets::CategoryEntry> category;
 
-
 		// --- (tier, score) arbitration key ---
 		// tier: the position of the option's rung in the ladder, compared FIRST. Lower number = higher
 		// priority. Set when the option is offered, its rung's position; an option still at

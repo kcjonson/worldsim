@@ -4,7 +4,6 @@
 #include "MarkSystem.h"
 #include "TimeSystem.h"
 
-
 #include "../ColliderEntityIndex.h"
 #include "../GoalTaskRegistry.h"
 #include "../PointText.h"
@@ -187,10 +186,12 @@ namespace ecs {
 				gatheredSpawned = true;
 			}
 			std::optional<FootprintBounds> scanned;
+			SiteScan					   scan;
 			if (keepsClear && m_constructionWorld != nullptr) {
 				scanned = footprintBounds(graphId);
+				scan = scanSite(*scanned);
 			}
-			const bool footprintClear = !scanned.has_value() || isFootprintClear(*scanned);
+			const bool footprintClear = scan.clear();
 
 			const ConstructionDecision decision = decideConstructionPhase(blueprint, footprintClear, materialsDone);
 
@@ -218,7 +219,7 @@ namespace ecs {
 
 			// The site's marks follow what the scan found, each a child of the umbrella.
 			if (scanned.has_value() && decision.nextPhase != StructureBlueprint::BuildPhase::UnderConstruction) {
-				markSite(entity, *scanned, umbrellaId);
+				markSite(entity, *scanned, umbrellaId, scan.things);
 			}
 			if (decision.materialsHeld) {
 				holdMaterialGoals(umbrellaId);
@@ -400,14 +401,21 @@ namespace ecs {
 		}
 	}
 
-	void ConstructionSystem::markSite(EntityID blueprintEntity, const FootprintBounds& footprint, uint64_t umbrellaGoalId) {
+	void ConstructionSystem::markSite(
+		EntityID blueprintEntity, const FootprintBounds& footprint, uint64_t umbrellaGoalId, std::span<const OnSite> onSite
+	) {
 		auto* marks = world->tryGetSystem<MarkSystem>();
 		if (marks == nullptr) {
+			// What stands on the site still holds it, so with no mark system nothing would ever clear it.
+			if (!m_warnedNoMarks) {
+				LOG_WARNING(Engine, "[Construction] No mark system: a site's ground is never marked for clearing");
+				m_warnedNoMarks = true;
+			}
 			return;
 		}
 		std::vector<RegionThing> things;
-		things.reserve(m_onSite.size());
-		for (const OnSite& thing : m_onSite) {
+		things.reserve(onSite.size());
+		for (const OnSite& thing : onSite) {
 			things.push_back({.kind = marks->regionKindOf(thing.defNameId), .defNameId = thing.defNameId, .position = thing.position});
 		}
 		marks->registry().keepRegion(
@@ -461,8 +469,7 @@ namespace ecs {
 		}
 		gatherSpawnedHarvestables();
 		const FootprintBounds footprint = footprintBounds(structure->graphId);
-		(void)isFootprintClear(footprint);
-		markSite(blueprintEntity, footprint, umbrellaId);
+		markSite(blueprintEntity, footprint, umbrellaId, scanSite(footprint).things);
 	}
 
 	std::vector<FootprintBounds> constructionSiteFootprints(const construction::ConstructionWorld& world) {
@@ -484,6 +491,18 @@ namespace ecs {
 	}
 
 	void ConstructionSystem::gatherSpawnedHarvestables() {
+		// A spawned plant neither moves nor changes kind, so the list stands until an entity with an Appearance is added or
+		// any entity is destroyed.
+		if (!m_watchingDestroys) {
+			world->addDestroyObserver([this](EntityID) { m_spawnedStale = true; });
+			m_watchingDestroys = true;
+		}
+		const std::size_t appearances = world->count<Appearance>();
+		if (!m_spawnedStale && appearances == m_appearanceCount) {
+			return;
+		}
+		m_spawnedStale = false;
+		m_appearanceCount = appearances;
 		m_spawnedHarvestables.clear();
 		const auto& assetRegistry = assets::AssetRegistry::Get();
 		for (auto [entity, location, appearance] : world->view<Location, Appearance>()) {
@@ -495,18 +514,16 @@ namespace ecs {
 		}
 	}
 
-	bool ConstructionSystem::isFootprintClear(const FootprintBounds& bounds) {
-		auto& assetRegistry = assets::AssetRegistry::Get();
-		bool  clear = true;
-		m_onSite.clear();
+	ConstructionSystem::SiteScan ConstructionSystem::scanSite(const FootprintBounds& bounds) const {
+		auto&	 assetRegistry = assets::AssetRegistry::Get();
+		SiteScan scan;
 		// Inside the ring, or with a body reaching over its edge from outside.
 		const auto check = [&](uint32_t defNameId, const assets::PlacedEntity& placed) {
 			if (!assetRegistry.hasCapability(defNameId, assets::CapabilityType::Harvestable) ||
 				!bounds.overlappedBy(assetRegistry, placed)) {
 				return;
 			}
-			clear = false;
-			m_onSite.push_back({.defNameId = defNameId, .position = placed.point});
+			scan.things.push_back({.defNameId = defNameId, .position = placed.point});
 		};
 
 		for (const SpawnedHarvestable& spawned : m_spawnedHarvestables) {
@@ -514,7 +531,7 @@ namespace ecs {
 		}
 
 		if (m_placementExecutor == nullptr || m_processedChunks == nullptr) {
-			return clear;
+			return scan;
 		}
 
 		// Widened by the farthest any collider's outline reaches: a trunk standing outside may have its foot on the site.
@@ -524,14 +541,14 @@ namespace ecs {
 			// A chunk whose flora isn't placed yet may hold a blocker: not known clear, so the site waits.
 			const auto* chunkIndex = m_processedChunks->contains(coord) ? m_placementExecutor->getChunkIndex(coord) : nullptr;
 			if (chunkIndex == nullptr) {
-				clear = false;
+				scan.unplacedChunk = true;
 				continue;
 			}
 			for (const auto* placed : chunkIndex->queryBox(box.low, box.size)) {
 				check(assetRegistry.getDefNameId(placed->defName), *placed);
 			}
 		}
-		return clear;
+		return scan;
 	}
 
 	bool ConstructionSystem::isWallHostBuilt(uint64_t segmentId) const {
@@ -604,10 +621,9 @@ namespace ecs {
 			} else {
 				retired.push_back(child->id);
 			}
+		}
 		for (uint64_t id : reopened) {
 			registry.updateGoal(id, [](GoalTask& goal) { goal.status = GoalStatus::Available; });
-		}
-
 		}
 		for (uint64_t id : retired) {
 			registry.removeGoal(id);

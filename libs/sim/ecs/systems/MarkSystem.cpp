@@ -13,19 +13,35 @@
 #include <assets/AssetRegistry.h>
 #include <assets/Entries.h>
 #include <assets/placement/PlacementExecutor.h>
+#include <cedar/utils/Log.h>
 #include <world/coordinates/WorldGrid.h>
 
 #include <utility>
 
 namespace ecs {
 
-	void MarkSystem::harvested(const PlaceKey& target) {
+	void MarkSystem::harvested(const PlaceKey& target, bool removed) {
+		// A plant left standing to regrow is still on a region's ground: only the player's ask is done.
+		const Mark* mark = marks.find(target);
+		if (!removed && mark != nullptr && !mark->regions.empty()) {
+			marks.unmark(target);
+			return;
+		}
 		marks.settle(target);
 	}
 
-	assets::EntryHandle<assets::MarkEntry> MarkSystem::regionKindOf(uint32_t defNameId) const {
+	assets::EntryHandle<assets::MarkEntry> MarkSystem::regionKindOf(uint32_t defNameId) {
+		// A harvestable's order always names a kind (the load rejects one that doesn't), so only missing entries leave a
+		// thing unmarked, and the site it stands on waits on it for good.
+		if (entries == nullptr) {
+			if (!warnedNoEntries) {
+				LOG_WARNING(Engine, "[Mark] No entries wired: a region marks nothing, and its sites wait on what stands on them");
+				warnedNoEntries = true;
+			}
+			return {};
+		}
 		const assets::AssetDefinition* definition = assets::AssetRegistry::Get().getDefinitionById(defNameId);
-		if (entries == nullptr || definition == nullptr || !definition->capabilities.harvestable.has_value()) {
+		if (definition == nullptr || !definition->capabilities.harvestable.has_value()) {
 			return {};
 		}
 		return entries->findMark(definition->capabilities.harvestable->orderKind);

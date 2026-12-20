@@ -45,7 +45,6 @@ namespace ecs {
 	/// one item it names, and a Marked works the one thing a mark is on (MarkRegistry), a site's clearing included.
 	enum class GoalType : uint8_t { Haul, Harvest, Craft, Build, Deconstruct, PlacePackaged, Marked };
 
-
 	/// Goal status for task hierarchy and dependency tracking
 	enum class GoalStatus : uint8_t {
 		Available,		 // Can be worked on now
@@ -76,7 +75,6 @@ namespace ecs {
 		geometry::Ring	  millimeters; // ring in frame's millimetres
 		geometry::Vec2i64 lowest;	   // the box's corners in frame's millimetres
 		geometry::Vec2i64 highest;
-
 
 		[[nodiscard]] bool contains(const world::WorldPoint& position) const;
 		/// A point strictly inside the ring (an L's box centre can lie in its notch).
@@ -195,6 +193,9 @@ namespace ecs {
 		/// @param goalId The goal to update
 		/// @param updater Function to modify the goal
 		void updateGoal(uint64_t goalId, const std::function<void(GoalTask&)>& updater);
+
+		/// Move a goal under another parent (or none), keeping its id, so the work and claims on it carry on.
+		void reparentGoal(uint64_t goalId, std::optional<uint64_t> parent);
 
 		/// Remove a goal (e.g., storage destroyed)
 		void removeGoal(uint64_t goalId);

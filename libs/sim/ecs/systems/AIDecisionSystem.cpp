@@ -638,6 +638,14 @@ namespace ecs {
 				uint8_t		newTier = (selected != nullptr) ? selected->tier : m_rungs.idle;
 				float		newScore = (selected != nullptr) ? selected->score : 0.0F;
 
+				// A goal moved under another root keeps the work on it (a mark a region joined or let go, MarkRegistry::placeGoal).
+				if (task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.goalId != 0) {
+					const GoalTask* root = GoalTaskRegistry::Get().getGoal(GoalTaskRegistry::Get().rootOf(task.chain.goal.goalId));
+					if (root != nullptr && !root->parentGoalId.has_value()) {
+						task.chain.goal.rootGoalId = root->id;
+					}
+				}
+
 				// Check if the new task is actually different from current task
 				bool isSameTask = false;
 				if (selected != nullptr && task.chain.active()) {

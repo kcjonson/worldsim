@@ -208,7 +208,6 @@ namespace assets {
 
 	struct TakeEffect {};
 
-
 	struct PutEffect {};
 
 	enum class WorkDirection : uint8_t { Up, Down };
@@ -521,7 +520,6 @@ namespace assets {
 
 	enum class WorkGoal : uint8_t { Haul, Harvest, Craft, Build, Deconstruct, PlacePackaged, Marked, Care, Root };
 
-
 	/// The kind of root goal a work option serves, which a `<text root>` row names: a build site, a crafting station, or
 	/// a storage container.
 	enum class WorkRoot : uint8_t { Build, Craft, Storage };
@@ -594,8 +592,8 @@ namespace assets {
 		std::string deliveringCard;
 		/// Its option rises within its rung with its goal's age (`ages`, true when left out).
 		bool ages = true;
-		/// Its uninterruptable action stops once its root goal is gone (`stopsWhenWithdrawn`, false when left out): the
-		/// player took the job back. Left out, work under way finishes as any uninterruptable action does.
+		/// Its uninterruptable action stops once its own goal or its root goal is gone (`stopsWhenWithdrawn`, false when left
+		/// out): the job was taken back. Left out, work under way finishes as any uninterruptable action does.
 		bool stopsWhenWithdrawn = false;
 		/// The skill its option scores with, as the sim names it; left out, the skill of the first action its chain performs.
 		std::string skill;

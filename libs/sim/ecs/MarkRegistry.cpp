@@ -47,12 +47,19 @@ namespace ecs {
 		}
 		const std::optional<uint64_t> parent = region != nullptr ? std::optional(region->rootGoalId) : std::nullopt;
 		const world::WorldPoint		  destination = region != nullptr ? region->footprint.interiorPoint() : mark.position;
-		if (const GoalTask* goal = goals.getGoal(mark.goalId);
-			goal != nullptr && goal->parentGoalId == parent && goal->marked.has_value() && goal->marked->kind == mark.kind) {
-			goals.updateGoal(mark.goalId, [&](GoalTask& kept) {
-				kept.destinationPosition = destination;
-				kept.marked->region = region != nullptr ? std::optional(region->footprint) : std::nullopt;
-			});
+		// The goal keeps its id across a change of owner, so work under way on it carries on.
+		if (const GoalTask* goal = goals.getGoal(mark.goalId); goal != nullptr && goal->marked.has_value() && goal->marked->kind == mark.kind) {
+			if (goal->parentGoalId != parent) {
+				goals.reparentGoal(mark.goalId, parent);
+			}
+			const bool sameRegion = region != nullptr ? goal->marked->region.has_value() && goal->marked->region->ring == region->footprint.ring
+													  : !goal->marked->region.has_value();
+			if (!sameRegion || goal->destinationPosition != destination) {
+				goals.updateGoal(mark.goalId, [&](GoalTask& kept) {
+					kept.destinationPosition = destination;
+					kept.marked->region = region != nullptr ? std::optional(region->footprint) : std::nullopt;
+				});
+			}
 			return;
 		}
 		goals.removeGoal(mark.goalId);
@@ -75,6 +82,7 @@ namespace ecs {
 		const PlaceKey target = placeKey(position, defNameId);
 		if (const auto found = marks.find(target); found != marks.end()) {
 			Mark& existing = found->second;
+			// A region's mark keeps the kind it was placed with; the player's joins it.
 			if (existing.kind == kind || !existing.regions.empty()) {
 				existing.byPlayer = true;
 				return existing;
@@ -150,15 +158,22 @@ namespace ecs {
 			erase(found, true);
 			return;
 		}
+		// Its wait is read again for the owners it has left.
+		mark.waitRead = false;
+		++changes;
 		placeGoal(mark);
 	}
 
 	void MarkRegistry::keepRegion(const MarkRegion& region, std::span<const RegionThing> things, double now) {
 		auto [entry, added] = regions.try_emplace(region.owner, RegionMarks{.region = region, .things = {}});
+		// Only a moved root or a reshaped footprint sends every mark's goal after it; otherwise only the marks it joins.
+		const bool moved =
+			added || entry->second.region.rootGoalId != region.rootGoalId || entry->second.region.footprint.ring != region.footprint.ring;
 		if (!added) {
 			entry->second.region = region;
 		}
-		std::set<PlaceKey> standing;
+		std::vector<PlaceKey> joined;
+		std::set<PlaceKey>	  standing;
 		for (const RegionThing& thing : things) {
 			if (!thing.kind.valid()) {
 				continue;
@@ -183,9 +198,12 @@ namespace ecs {
 			}
 			Mark& mark = found->second;
 			if (std::ranges::find(mark.regions, region.owner) == mark.regions.end()) {
+				// A thing the player marked keeps his kind: the region's cut clears it all the same.
 				mark.regions.insert(std::ranges::upper_bound(mark.regions, region.owner), region.owner);
-				// The region clears with its own kind, whatever the player asked of the thing.
-				mark.kind = thing.kind;
+				// Its wait is read again for its new owners (a player's NotRipe does not hold a region's).
+				mark.waitRead = false;
+				++changes;
+				joined.push_back(target);
 			}
 		}
 		const std::set<PlaceKey> held = std::exchange(entry->second.things, standing);
@@ -194,8 +212,8 @@ namespace ecs {
 				releaseRegion(region.owner, target);
 			}
 		}
-		// Every mark it holds follows its root and footprint; a new one takes its goal here.
-		for (const PlaceKey& target : standing) {
+		// The marks it holds follow its root and footprint; a new one takes its goal here.
+		for (const PlaceKey& target : moved ? std::vector<PlaceKey>(standing.begin(), standing.end()) : joined) {
 			if (const auto found = marks.find(target); found != marks.end()) {
 				placeGoal(found->second);
 			}
@@ -215,7 +233,11 @@ namespace ecs {
 				std::erase(mark->second.regions, owner);
 				if (mark->second.regions.empty() && !mark->second.byPlayer) {
 					erase(mark, true);
-				} else if (led) {
+					continue;
+				}
+				mark->second.waitRead = false;
+				++changes;
+				if (led) {
 					placeGoal(mark->second);
 				}
 			}

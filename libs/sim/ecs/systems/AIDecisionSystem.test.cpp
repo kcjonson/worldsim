@@ -345,7 +345,6 @@ namespace ecs::test {
 			return GoalTaskRegistry::Get().createGoal(std::move(mark));
 		}
 
-
 		/// The memory keys, in rank order, of every candidate the shipped source query `query` keeps for `colonist` serving
 		/// goal `goalId` with `item` (0 for a goal that names none), asked from where he stands.
 		std::vector<PlaceKey> sourceKeys(EntityID colonist, uint64_t goalId, std::string_view query, uint32_t item) {
@@ -4302,7 +4301,6 @@ namespace ecs::test {
 		const glm::vec2 inside{20.0F, 0.0F};
 		addKnownEntity(colonist, inside, bushId, assets::CapabilityType::Harvestable);
 		regionMark(bushId, inside, "harvest", rectangleFootprint({16.0F, -4.0F}, {24.0F, 4.0F}), kLanding + inside);
-
 
 		world->update(0.016F);
 
@@ -10955,7 +10953,6 @@ namespace ecs::test {
 		for (const glm::vec2 p : inFootprint) {
 			regionMark(oakId, p, "chop", footprint, kLanding + centre);
 		}
-
 
 		const EntityID colonist = createColonist(centre + glm::vec2{-16.5F, 0.0F});
 		world->addComponent<Action>(colonist, Action{});

@@ -658,7 +658,6 @@ private:
 		bool
 		takeFromSource(const struct Action& action, world::WorldPoint colonistPosition, struct Inventory& inventory, struct Memory& memory);
 
-
 	/// Lift the packaged item into both hands, cleared first.
 	bool liftPackaged(const struct Action& action, struct Inventory& inventory);
 

@@ -1130,7 +1130,6 @@ TEST_F(WorkLoaderTest, AWorkEntrysTextsAreReadByStatusAndByTheKindOfRootAndAKind
 	EXPECT_EQ(cut.rootTexts[1].category->handle, library.findCategory("construction"))
 		<< "work for a build falls under the build's category";
 
-
 	const auto written = [&](const char* rows) {
 		write(
 			"config/work/cutting.xml",

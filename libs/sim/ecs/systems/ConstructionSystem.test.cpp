@@ -338,7 +338,7 @@ namespace {
 
 			world = std::make_unique<World>();
 			construction = &world->registerSystem<ConstructionSystem>();
-			// No ConstructionWorld/placement wired: isFootprintClear() returns true, so the
+			// No ConstructionWorld/placement wired: scanSite() finds the site clear, so the
 			// blueprint advances straight to AwaitingMaterials and emits material goals.
 		}
 

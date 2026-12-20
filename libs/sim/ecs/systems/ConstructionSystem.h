@@ -76,6 +76,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <span>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -237,24 +238,31 @@ namespace ecs {
 			assets::PlacedEntity placed;
 		};
 
-		/// Collect every spawned harvestable into m_spawnedHarvestables, once per pass that has a
-		/// site to check (clearing, or entering UnderConstruction), so each site's check is a scan of
-		/// those few rather than of every entity.
+		/// Collect every spawned harvestable into m_spawnedHarvestables when a site is to be scanned, so each site's
+		/// scan reads those few rather than every entity. The list is kept until it could have changed.
 		void gatherSpawnedHarvestables();
 
-		/// True while no harvestable in the world is on the footprint (FootprintBounds::overlappedBy),
-		/// placed flora and spawned harvestables (m_spawnedHarvestables, gathered this pass) alike. Fills
-		/// m_onSite with every one that is, those standing outside the ring with a body over it included,
-		/// so the site's marks are exactly the set this waits on. A footprint over a chunk whose flora
-		/// isn't placed yet is not known clear and reads false.
-		bool isFootprintClear(const FootprintBounds& bounds);
+		/// A harvestable a footprint scan found on the site, by kind and place.
+		struct OnSite {
+			uint32_t		  defNameId = 0;
+			world::WorldPoint position;
+		};
+		/// What stands on a footprint: every harvestable on it (FootprintBounds::overlappedBy), placed flora and spawned
+		/// harvestables (m_spawnedHarvestables) alike, those outside the ring with a body over it included, and whether a
+		/// chunk under it has no flora placed yet. The site's marks are exactly `things`, the set its gate waits on.
+		struct SiteScan {
+			std::vector<OnSite> things;
+			bool				unplacedChunk = false;
+			/// Known clear: nothing on it, and every chunk under it placed.
+			[[nodiscard]] bool clear() const { return things.empty() && !unplacedChunk; }
+		};
+		[[nodiscard]] SiteScan scanSite(const FootprintBounds& bounds) const;
 
-		/// Match the marks of the site `blueprintEntity` to what the last scan found on its footprint
-		/// (m_onSite), each a child of its umbrella. Nothing with no mark system.
-		void markSite(EntityID blueprintEntity, const FootprintBounds& footprint, uint64_t umbrellaGoalId);
+		/// Match the marks of the site `blueprintEntity` to `onSite`, what a scan found on its footprint, each a child of
+		/// its umbrella. Nothing with no mark system.
+		void markSite(EntityID blueprintEntity, const FootprintBounds& footprint, uint64_t umbrellaGoalId, std::span<const OnSite> onSite);
 		/// Let go every mark the site `blueprintEntity` holds.
 		void dropSiteMarks(EntityID blueprintEntity);
-
 
 		/// True once the wall segment's host foundation is Built. Walls draw on a
 		/// foundation blueprint but only BUILD after the foundation finishes (design:
@@ -409,15 +417,12 @@ namespace ecs {
 		std::uint64_t wallSidesVersion = 0;
 		std::uint64_t wallSidesHash = 0;
 
-		// This pass's spawned harvestables, gathered by the first site still clearing (reused storage)
+		// The spawned harvestables, gathered again only when an entity with an Appearance was added or any was destroyed.
 		std::vector<SpawnedHarvestable> m_spawnedHarvestables;
-
-		/// A harvestable the last footprint scan found on the site, by kind and place.
-		struct OnSite {
-			uint32_t		  defNameId = 0;
-			world::WorldPoint position;
-		};
-		std::vector<OnSite> m_onSite;
+		std::size_t						m_appearanceCount = 0;
+		bool							m_spawnedStale = true;
+		bool							m_watchingDestroys = false;
+		bool							m_warnedNoMarks = false;
 
 		/// Footprints of foundations that entered construction this pass, bared by bareSites
 		std::vector<FootprintBounds> m_sitesEnteringConstruction;

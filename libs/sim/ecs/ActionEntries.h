@@ -56,7 +56,6 @@ namespace ecs {
 	/// A `<take>` row.
 	struct TakeRow {};
 
-
 	struct PutRow {};
 
 	/// A `<work>` row: the work saved on the target advanced up, or down, at the rate the skill gives.
