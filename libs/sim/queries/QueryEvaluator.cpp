@@ -806,7 +806,7 @@ namespace queries {
 				return false;
 			}
 			const world::Chunk* chunk = world.chunks->getChunk(at.chunk());
-			if (chunk == nullptr || !chunk->isReady()) {
+			if (chunk == nullptr) {
 				return false;
 			}
 			const double withinMm = static_cast<double>(evaluator.library.factTuning[fact::kOnShore]) * 1000.0;

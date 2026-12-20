@@ -1314,7 +1314,7 @@ TEST_F(VisionSystemTest, ShorePointsInSightAreRemembered) {
 	chunks.update(fromLanding(48.0F, 48.0F));
 	chunks.finishPendingGeneration();
 	const world::Chunk* chunk = chunks.getChunk({world::Sheet::Main, 0, 0});
-	ASSERT_TRUE(chunk != nullptr && chunk->isReady());
+	ASSERT_NE(chunk, nullptr);
 	const std::vector<Vec2i64>& shore = chunk->terrainPolygons().shorePoints;
 	ASSERT_GT(shore.size(), 100U) << "the lake's shore, a point a meter";
 

@@ -461,10 +461,8 @@ namespace {
 				LOG_INFO(Game, "GameLoadingScene - %d chunks loaded", chunksLoaded);
 
 				// Create async processor for entity placement
-				asyncProcessor = std::make_unique<assets::AsyncChunkProcessor>(
-					worldState->chunkManager->jobs(), *worldState->placementExecutor, worldState->processedChunks
-				);
-				asyncProcessor->update(*worldState->chunkManager);
+				asyncProcessor = std::make_unique<assets::AsyncChunkProcessor>(*worldState->chunkManager, *worldState->placementExecutor);
+				asyncProcessor->update();
 
 				LOG_INFO(Game, "GameLoadingScene - Queued %zu placement jobs", asyncProcessor->pendingCount());
 
@@ -477,7 +475,7 @@ namespace {
 		void placeEntities() {
 			// Chunks that finished generating after phase 2 still need placement
 			worldState->chunkManager->update(worldState->camera->center(), {});
-			chunksProcessed += static_cast<int>(asyncProcessor->update(*worldState->chunkManager));
+			chunksProcessed += static_cast<int>(asyncProcessor->update());
 
 			// Upload worker-baked entity meshes so gameplay starts pre-baked
 			for (auto& [coord, bake] : asyncProcessor->takeReadyBakes()) {
@@ -490,9 +488,9 @@ namespace {
 
 			updateStatusText("Placing entities...");
 
-			// Check if all tasks are complete (every loaded chunk processed and
+			// Check if all tasks are complete (every loaded chunk placed and
 			// nothing in flight; chunks still generating haven't launched yet)
-			if (!asyncProcessor->hasPending() && worldState->processedChunks.size() >= worldState->chunkManager->loadedChunkCount()) {
+			if (!asyncProcessor->hasPending() && worldState->chunkManager->placedChunks().size() >= worldState->chunkManager->loadedChunkCount()) {
 				LOG_INFO(Game, "placeEntities: All %d chunks completed!", chunksProcessed);
 				phase = LoadingPhase::Complete;
 				progress = 1.0F;

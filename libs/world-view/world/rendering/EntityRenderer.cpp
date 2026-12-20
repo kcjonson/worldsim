@@ -11,7 +11,7 @@ namespace worldview {
 
 	void EntityRenderer::render(
 		const assets::PlacementExecutor&				  executor,
-		const std::unordered_set<world::ChunkCoordinate>& processedChunks,
+		const std::unordered_set<world::ChunkCoordinate>& placedChunks,
 		const std::vector<assets::EntitySprite>&		  dynamicEntities,
 		world::ChunkCoordinate							  dynamicOrigin,
 		const assets::DrawBound&						  drawBound,
@@ -22,7 +22,7 @@ namespace worldview {
 		frameCounter++;
 		const assets::RenderContext ctx{
 			.executor = executor,
-			.processedChunks = processedChunks,
+			.placedChunks = placedChunks,
 			.dynamicEntities = &dynamicEntities,
 			.frame = frame,
 			.frameCounter = frameCounter,
@@ -34,11 +34,11 @@ namespace worldview {
 		RenderStats stats;
 
 		// Integrate baked meshes: budgeted upload of worker-baked chunks (capped
-		// bytes per frame), then a synchronous re-bake only for processed chunks
+		// bytes per frame), then a synchronous re-bake only for placed chunks
 		// whose baked mesh was LRU-evicted and later revisited (new chunks arrive
 		// via the queue), and of the sub-regions a baked static was removed from.
 		baked.processPendingUploads();
-		for (const auto& coord : processedChunks) {
+		for (const auto& coord : placedChunks) {
 			if (baked.needsBake(coord)) {
 				baked.buildBakedChunkMesh(executor, coord, frameCounter);
 			} else {
@@ -74,8 +74,8 @@ namespace worldview {
 		floorsUploadFirst = !floorsUploadFirst;
 
 		// LRU cache eviction.
-		baked.evictLRU(processedChunks);
-		groundcover.evictLRU(processedChunks);
+		baked.evictLRU(placedChunks);
+		groundcover.evictLRU(placedChunks);
 
 		m_lastEntityCount = stats.entities;
 		m_lastDrawCallCount = stats.drawCalls;

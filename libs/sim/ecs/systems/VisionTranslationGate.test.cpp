@@ -349,7 +349,7 @@ namespace ecs {
 			chunks.update(corner + glm::dvec2(40.0, 40.0));
 			chunks.finishPendingGeneration();
 			const world::Chunk* generated = chunks.getChunk(corner.chunk());
-			ASSERT_TRUE(generated != nullptr && generated->isReady());
+			ASSERT_NE(generated, nullptr);
 			const std::vector<Vec2i64>& shore = generated->terrainPolygons().shorePoints;
 			ASSERT_GT(shore.size(), 50U) << "the pond's shore";
 

@@ -43,8 +43,7 @@ namespace world {
 		  m_worldSeed(worldSeed),
 		  m_canopyCover(canopyCover),
 		  grid(sheetGrid),
-		  m_tiles{},
-		  m_generationComplete(false) {}
+		  m_tiles{} {}
 
 	void Chunk::generate() {
 		using Clock			= std::chrono::steady_clock;
@@ -158,9 +157,6 @@ namespace world {
 		);
 
 		m_renderDataVersion.fetch_add(1, std::memory_order_release);
-
-		// Mark generation complete (release semantics for thread safety)
-		m_generationComplete.store(true, std::memory_order_release);
 	}
 
 	void Chunk::computeRenderData(const ExtendedTiles& extended, const TerrainPolygonQuery& terrain) {

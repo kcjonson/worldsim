@@ -26,6 +26,7 @@
 #include <cmath>
 #include <numbers>
 #include <random>
+#include <tuple>
 
 namespace ecs {
 
@@ -47,6 +48,19 @@ namespace ecs {
 			return key;
 		}
 	} // namespace
+
+	std::vector<world::ChunkCoordinate> HerdChunks::takeFresh(std::span<const world::ChunkChange> changes) {
+		std::vector<world::ChunkCoordinate> fresh;
+		for (const world::ChunkChange& change : changes) {
+			if (change.kind == world::ChunkChangeKind::Placed && herded.insert(change.coordinate).second) {
+				fresh.push_back(change.coordinate);
+			}
+		}
+		std::sort(fresh.begin(), fresh.end(), [](world::ChunkCoordinate left, world::ChunkCoordinate right) {
+			return std::tuple(left.sheet(), left.column(), left.row()) < std::tuple(right.sheet(), right.column(), right.row());
+		});
+		return fresh;
+	}
 
 	std::vector<HerdAnimal>
 	herdsInChunk(const assets::EntryLibrary& library, world::ChunkCoordinate chunk, uint64_t worldSeed, const HerdGround& ground) {

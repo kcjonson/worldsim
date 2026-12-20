@@ -479,7 +479,7 @@ TEST_F(DynamicEntityTranslationTest, TheSameThingsHandCedarTheSameDrawsAtAnyWhol
 		const assets::DrawBound							 bound = assets::DrawBound::everywhere();
 		const assets::RenderContext						 context{
 									 .executor = executor,
-									 .processedChunks = processed,
+									 .placedChunks = processed,
 									 .dynamicEntities = &records,
 									 .frame = frame,
 									 .frameCounter = 1,

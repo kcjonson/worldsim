@@ -3312,7 +3312,6 @@ TEST_F(NavigationSystemTest, LandAroundWaterPinchedAtAChunkCornerIsValid) {
 	for (const ChunkCoordinate coord : round) {
 		const world::Chunk* chunk = chunks->getChunk(coord);
 		ASSERT_NE(chunk, nullptr);
-		ASSERT_TRUE(chunk->isReady());
 		// The landing's corner, in the chunk's frame.
 		const Vec2i64 corner = world::Frame(coord).millimeters(kLanding);
 		bool		  touchesCorner = false;
@@ -4584,18 +4583,53 @@ TEST_F(NavigationSystemTest, TerrainChangeOnMeshedChunkRederivesItsWater) {
 	const std::int32_t	navTriangles = sys.navMesh().liveTriangleCount();
 	const std::uint64_t generation	 = sys.generation();
 
-	world::Chunk* chunk = chunks->getChunk({world::Sheet::Main, 0, 0});
+	// Re-derivation reads the chunk changes, never the loaded chunks: with every chunk unchanged a tick visits none.
+	sys.resetNavQueryStats();
+	step(world, sys);
+	step(world, sys);
+	EXPECT_EQ(sys.navQueryStats().waterChunksVisited, 0U) << chunks->generatedChunkCount() << " chunks loaded, none changed";
+	ASSERT_EQ(sys.generation(), generation);
+
+	const ChunkCoordinate origin{world::Sheet::Main, 0, 0};
+	const world::Chunk*	  chunk = chunks->getChunk(origin);
 	ASSERT_NE(chunk, nullptr);
 	const std::uint32_t version = chunk->terrainPolygons().version;
-	chunk->generate();
+	chunks->rebuildGround(origin);
 	ASSERT_EQ(chunk->terrainPolygons().version, version + 1);
 
 	step(world, sys);
-	EXPECT_EQ(sys.generation(), generation + 1) << "re-derived in one tick";
+	EXPECT_EQ(sys.navQueryStats().waterChunksVisited, 1U) << "the rebuilt chunk alone";
+	EXPECT_EQ(sys.generation(), generation + 1) << "re-derived in one tick, once";
 	EXPECT_FALSE(sys.isBuilding());
 	EXPECT_FALSE(meshClear(sys, pond)) << "the pond still blocks";
 	EXPECT_TRUE(meshClear(sys, land));
 	EXPECT_EQ(sys.navMesh().liveTriangleCount(), navTriangles);
+}
+
+// A chunk whose ground is ready and whose entities are not handed over serves no limit: nav names the placed state,
+// not the ground alone. Once the chunk manager marks the chunks placed, the limit lands.
+TEST_F(NavigationSystemTest, GroundWithoutPlacementServesNoLimit) {
+	const std::unique_ptr<world::ChunkManager> chunks = readyChunks(landSampler(), {256.0F, 256.0F}, 1);
+	PlacementExecutor						   executor(AssetRegistry::Get());
+	placeNothingElsewhere(executor, nullptr);
+	ConstructionWorld cw;
+	World			  world;
+	world.registerSystem<TimeSystem>(testPlanetClock());
+	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
+	addColonist(world, {20.0F, 20.0F}, "Anchor");
+	sys.setChunkManager(chunks.get());
+	sys.setPlacementData(&executor, &chunks->placedChunks());
+	sys.setConstructionWorld(&cw);
+	settle(sys);
+	ASSERT_TRUE(chunks->groundReady({world::Sheet::Main, 0, 0}));
+	EXPECT_FALSE(sys.hasMesh()) << "ground ready, nothing handed over";
+
+	for (const world::Chunk* chunk : chunks->getLoadedChunks()) {
+		chunks->markPlaced(chunk->coordinate());
+	}
+	settle(sys);
+	EXPECT_TRUE(sys.hasMesh());
+	EXPECT_TRUE(meshClear(sys, {20.0F, 20.0F}));
 }
 
 // Water past the obstacle: the pond's west shore is at x = 32 and the obstacle ends just short of it, too

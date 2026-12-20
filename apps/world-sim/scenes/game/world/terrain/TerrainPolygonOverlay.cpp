@@ -139,10 +139,6 @@ namespace world_sim {
 		};
 
 		for (const world::Chunk* chunk : visible) {
-			if (chunk == nullptr || !chunk->isReady()) {
-				continue;
-			}
-
 			const world::ChunkCoordinate coord = chunk->coordinate();
 			const glm::vec2				 origin = frame.origin(coord);
 			const std::string					 idBase = "terrainpoly_" + std::to_string(coord.column()) + "_" + std::to_string(coord.row());

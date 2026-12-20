@@ -723,10 +723,6 @@ namespace worldview {
 		glEnable(GL_SCISSOR_TEST);
 
 		for (const world::Chunk* chunk : visibleChunks) {
-			if (!chunk->isReady()) {
-				continue;
-			}
-
 			const std::optional<ChunkDraw> draw = chunkDraw(frame, chunk->coordinate(), drawBound, framebufferWidth, framebufferHeight);
 			if (!draw.has_value()) {
 				continue;

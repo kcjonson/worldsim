@@ -41,7 +41,6 @@
 #include <cstdio>
 #include <cedar/graphics/Rect.h>
 #include <limits>
-#include <tuple>
 #include <cedar/metrics/GPUTimer.h>
 #include <cedar/metrics/MetricsCollector.h>
 #include <cedar/metrics/PerformanceMetrics.h>
@@ -147,7 +146,6 @@
 #include <sstream>
 #include <string>
 #include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 namespace {
@@ -188,7 +186,6 @@ namespace {
 			m_renderer = std::move(loadedState->renderer);
 			m_entityRenderer = std::move(loadedState->entityRenderer);
 			m_placementExecutor = std::move(loadedState->placementExecutor);
-			m_processedChunks = std::move(loadedState->processedChunks);
 			m_colony = loadedState->colony;
 			m_planet = std::move(loadedState->planet);
 			landingSite = loadedState->landing;
@@ -203,7 +200,7 @@ namespace {
 			rowConditions = std::move(loadedState->rowConditions);
 			needLevels = loadedState->needLevels;
 			wildAnimals = loadedState->wildAnimals;
-			LOG_INFO(Game, "Loaded world: %zu chunks, %zu processed", m_chunkManager->loadedChunkCount(), m_processedChunks.size());
+			LOG_INFO(Game, "Loaded world: %zu chunks, %zu placed", m_chunkManager->loadedChunkCount(), m_chunkManager->placedChunks().size());
 			m_visibilityCover = std::make_unique<worldview::VisibilityCoverRenderer>();
 			// The camera loads only chunks that can show; the rest would be drawn under the cover's opaque fill.
 			// Every mover's anchor still loads what it needs (player-visibility.md 3.9).
@@ -212,7 +209,9 @@ namespace {
 			});
 
 			// Create async processor for runtime chunk streaming
-			m_asyncProcessor = std::make_unique<assets::AsyncChunkProcessor>(m_chunkManager->jobs(), *m_placementExecutor, m_processedChunks);
+			m_asyncProcessor = std::make_unique<assets::AsyncChunkProcessor>(*m_chunkManager, *m_placementExecutor);
+			// Starts with every chunk the loading scene placed, so their herds go down on the first frame
+			herdChanges = m_chunkManager->subscribe();
 
 			// Create unified game UI (contains overlay and info panel)
 			// Note: Callbacks for placement/selection are set up after systems are created below
@@ -1201,11 +1200,8 @@ namespace {
 			ecsWorld->getSystem<ecs::NavigationSystem>().appendAnchors(anchors);
 			m_chunkManager->update(m_camera->center(), anchors);
 
-			// Process newly loaded chunks for entity placement
+			// Place newly loaded chunks' entities and drop the placement data of unloaded ones
 			processNewChunks();
-
-			// Unload placement data for chunks that were unloaded
-			cleanupUnloadedChunks();
 
 			// Update ECS world (movement, physics, render system)
 			// The entities are drawn from the camera's chunk, so their floats are small where it looks.
@@ -1328,7 +1324,7 @@ namespace {
 			// Marks placed since the last frame, paused or not, drawn by the things that draw their own.
 			ecsWorld->getSystem<ecs::MarkSystem>().drawMarks();
 			m_entityRenderer->render(
-				*m_placementExecutor, m_processedChunks, dynamicEntities, renderSystem.renderDataOrigin(), frameBound, renderFrame
+				*m_placementExecutor, m_chunkManager->placedChunks(), dynamicEntities, renderSystem.renderDataOrigin(), frameBound, renderFrame
 			);
 			float entityMs = elapsedMs(entityStart, Clock::now());
 			if (!m_silhouettesRequested) {
@@ -1493,7 +1489,8 @@ namespace {
 			chainEntries = {};
 			needLevels = {};
 			wildAnimals = {};
-			herdChunks.clear();
+			herdChunks = {};
+			herdChanges.reset();
 			entries = {};
 			m_placementExecutor.reset();
 			m_terrainSpeeds.reset();
@@ -1662,7 +1659,7 @@ namespace {
 
 			// Wire up VisionSystem with placement data for entity queries
 			auto& visionSystem = ecsWorld->getSystem<ecs::VisionSystem>();
-			visionSystem.setPlacementData(m_placementExecutor.get(), &m_processedChunks);
+			visionSystem.setPlacementData(m_placementExecutor.get(), &m_chunkManager->placedChunks());
 			visionSystem.setChunkManager(m_chunkManager.get());
 
 			// Wire up "Aha!" notification callback for recipe discoveries
@@ -1687,7 +1684,7 @@ namespace {
 				*m_chunkManager, assets::groundSpeedModifiers(assetRegistry), assets::TerrainConfig::Get().wadingSpeedModifier()
 			);
 			ecsWorld->getSystem<ecs::MovementSystem>().setTerrainSpeeds(m_terrainSpeeds.get());
-			navSystem.setPlacementData(m_placementExecutor.get(), &m_processedChunks);
+			navSystem.setPlacementData(m_placementExecutor.get(), &m_chunkManager->placedChunks());
 
 			// Tier-3 placed-obstacle safety net gathers placed colliders locally each frame.
 			auto& placedObstacleCollisionSystem = ecsWorld->getSystem<ecs::PlacedObstacleCollisionSystem>();
@@ -1707,7 +1704,7 @@ namespace {
 			// ConstructionWorld pointer and completion callbacks are wired after DrawingSystem
 			// (which owns the ConstructionWorld) is created, back in initialize().
 			auto& constructionSystem = ecsWorld->getSystem<ecs::ConstructionSystem>();
-			constructionSystem.setPlacementData(m_placementExecutor.get(), &m_processedChunks);
+			constructionSystem.setPlacementData(m_placementExecutor.get(), &m_chunkManager->placedChunks());
 			ecsWorld->getSystem<ecs::MarkSystem>().setPlacementData(m_placementExecutor.get());
 
 			// An item a colonist can no longer use, told once as it becomes blocked.
@@ -2031,9 +2028,9 @@ namespace {
 		}
 
 		/// Hands over the chunks placed since the last frame and queues placement jobs for newly generated ones,
-		/// cancelling those of chunks that unloaded.
+		/// cancelling those of chunks that unloaded and dropping their placement data.
 		void processNewChunks() {
-			m_asyncProcessor->update(*m_chunkManager);
+			m_asyncProcessor->update();
 			placeHerds();
 
 			// Queue worker-baked entity meshes for budgeted GPU upload (the bake
@@ -2045,9 +2042,8 @@ namespace {
 
 		/// The loaded ground as herd placement asks about it: a point of a chunk not loaded is no biome and no footing.
 		ecs::HerdGround herdGround() const {
-			const auto readyChunk = [this](world::WorldPoint point) -> const world::Chunk* {
-				const world::Chunk* chunk = m_chunkManager->getChunk(point.chunk());
-				return chunk != nullptr && chunk->isReady() ? chunk : nullptr;
+			const auto readyChunk = [this](world::WorldPoint point) {
+				return m_chunkManager->getChunk(point.chunk());
 			};
 			return ecs::HerdGround{
 				.biomeAt =
@@ -2070,26 +2066,14 @@ namespace {
 			};
 		}
 
-		/// Puts down the herds of every chunk placed since the last call, once a session: a chunk that unloads and loads
-		/// again places none, and an animal lives on whatever its chunk does after. In chunk order, so a seed gives the
-		/// same animals the same ids.
+		/// Puts down the herds of every chunk placed since the last call, once a session (ecs::HerdChunks).
 		void placeHerds() {
-			std::vector<world::ChunkCoordinate> fresh;
-			for (const world::ChunkCoordinate& coord : m_processedChunks) {
-				if (!herdChunks.contains(coord)) {
-					fresh.push_back(coord);
-				}
-			}
-			std::sort(fresh.begin(), fresh.end(), [](world::ChunkCoordinate left, world::ChunkCoordinate right) {
-				return std::tuple(left.sheet(), left.column(), left.row()) < std::tuple(right.sheet(), right.column(), right.row());
-			});
 			const auto& navigation = ecsWorld->getSystem<ecs::NavigationSystem>();
-			for (const world::ChunkCoordinate& coord : fresh) {
+			for (const world::ChunkCoordinate& coord : herdChunks.takeFresh(herdChanges->take())) {
 				const world::Chunk* chunk = m_chunkManager->getChunk(coord);
-				if (chunk == nullptr || !chunk->isReady()) {
+				if (chunk == nullptr) {
 					continue;
 				}
-				herdChunks.insert(coord);
 				const std::vector<ecs::HerdAnimal> animals = ecs::herdsInChunk(entries, coord, chunk->worldSeed(), herdGround());
 				for (const ecs::HerdAnimal& animal : animals) {
 					// On meshed ground the animal stands on the nearest walkable point (not inside a trunk); off it, only
@@ -2105,31 +2089,6 @@ namespace {
 				if (!animals.empty()) {
 					LOG_DEBUG(Game, "Herds: %zu animal(s) in chunk (%d, %d)", animals.size(), coord.column(), coord.row());
 				}
-			}
-		}
-
-		/// Unload placement data for chunks that are no longer loaded.
-		/// Tracks which chunks exist in PlacementExecutor but not in ChunkManager.
-		void cleanupUnloadedChunks() {
-			// Get set of loaded chunk coordinates
-			std::unordered_set<world::ChunkCoordinate> loadedChunks;
-			for (const auto* chunk : m_chunkManager->getLoadedChunks()) {
-				loadedChunks.insert(chunk->coordinate());
-			}
-
-			// Find chunks in PlacementExecutor that are no longer loaded
-			std::vector<world::ChunkCoordinate> toUnload;
-			for (const auto& coord : m_processedChunks) {
-				if (loadedChunks.find(coord) == loadedChunks.end()) {
-					toUnload.push_back(coord);
-				}
-			}
-
-			// Unload them from PlacementExecutor
-			for (const auto& coord : toUnload) {
-				m_placementExecutor->unloadChunk(coord);
-				m_processedChunks.erase(coord);
-				LOG_DEBUG(Game, "Unloaded placement data for chunk (%d, %d)", coord.column(), coord.row());
 			}
 		}
 
@@ -2789,8 +2748,9 @@ namespace {
 		ecs::NeedLevels										needLevels;
 		// The wild creatures, which placeHerds and the dev spawn verb spawn.
 		ecs::WildAnimals									wildAnimals;
-		// The chunks whose herds were placed this session (placeHerds).
-		std::unordered_set<world::ChunkCoordinate>			herdChunks;
+		// The chunks whose herds were placed this session, and the chunk changes placeHerds reads them from.
+		ecs::HerdChunks										herdChunks;
+		std::shared_ptr<world::ChunkChanges>				herdChanges;
 		std::unique_ptr<queries::QueryEvaluator>			queryEvaluator;
 		std::unique_ptr<worldview::ChunkRenderer>		   m_renderer;
 		std::unique_ptr<worldview::EntityRenderer>		   m_entityRenderer;
@@ -2813,7 +2773,7 @@ namespace {
 		void requestSilhouettes() {
 			const auto			  start = Clock::now();
 			std::vector<uint32_t> placed;
-			for (const world::ChunkCoordinate& coord : m_processedChunks) {
+			for (const world::ChunkCoordinate& coord : m_chunkManager->placedChunks()) {
 				if (const assets::SpatialIndex* index = m_placementExecutor->getChunkIndex(coord); index != nullptr) {
 					for (const assets::PlacedEntity& entity : index->allEntities()) {
 						placed.push_back(entity.templateId);
@@ -2827,9 +2787,6 @@ namespace {
 				Engine, "Asked for the selection silhouettes, %zu placed templates first, in %.1f ms", placed.size(), elapsedMs(start, Clock::now())
 			);
 		}
-
-		// Track processed chunk coordinates for cleanup detection
-		std::unordered_set<world::ChunkCoordinate> m_processedChunks;
 
 		// Whether the first frame has asked for the selection silhouettes (requestSilhouettes).
 		bool m_silhouettesRequested = false;

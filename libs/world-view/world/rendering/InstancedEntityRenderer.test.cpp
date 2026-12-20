@@ -117,7 +117,7 @@ namespace {
 			const assets::RenderFrame					frame(camera, kViewportWidth, kViewportHeight, kPixelsPerMeter);
 			const assets::RenderContext					context{
 								.executor = executor,
-								.processedChunks = processed,
+								.placedChunks = processed,
 								.dynamicEntities = &records,
 								.frame = frame,
 								.frameCounter = 0,
@@ -556,7 +556,7 @@ namespace {
 			const assets::RenderFrame						 frame(camera, kStreamViewportWidth, kStreamViewportHeight, kPixelsPerMeter);
 			const assets::RenderContext						 context{
 									 .executor = executor,
-									 .processedChunks = processed,
+									 .placedChunks = processed,
 									 .dynamicEntities = &records,
 									 .frame = frame,
 									 .frameCounter = 0,

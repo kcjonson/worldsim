@@ -144,7 +144,8 @@ class NavigationSystem : public ISystem {
 
 	// --- Resource injection (setter style; no heavy ctor deps) ----------------
 
-	void setChunkManager(world::ChunkManager* manager) { chunkManager = manager; }
+	// The ground comes from the manager's generated chunks, and nav follows its chunk changes from the chunks it holds now on.
+	void setChunkManager(world::ChunkManager* manager);
 
 	// A mover takes a new limit once it is this far from where it last took one.
 	static constexpr std::int64_t kLimitRetakeStepMm = 4000;
@@ -179,10 +180,10 @@ class NavigationSystem : public ISystem {
 	// Movement takes each stride through it.
 	[[nodiscard]] world::WorldPoint stepWithinSight(EntityID mover, world::WorldPoint from, world::WorldPoint to) const;
 
-	// Detail comes from `executor`'s chunk indices, and only for chunks in `processed` (the
-	// chunks that have finished entity placement; null reads every indexed chunk as finished).
-	// Removals the executor made before this call are discarded. Required once a chunk manager is set.
-	void setPlacementData(assets::PlacementExecutor* executor, const std::unordered_set<world::ChunkCoordinate>* processed);
+	// Detail comes from `executor`'s chunk indices, and only for chunks in `placed` (the chunk manager's placed
+	// chunks, ChunkManager::placedChunks; null reads every indexed chunk as placed). Removals the executor made before
+	// this call are discarded. Required once a chunk manager is set.
+	void setPlacementData(assets::PlacementExecutor* executor, const std::unordered_set<world::ChunkCoordinate>* placed);
 
 	// Walls are diffed against this world from the next update on.
 	void setConstructionWorld(const construction::ConstructionWorld* world);
@@ -467,11 +468,12 @@ class NavigationSystem : public ISystem {
 
 	// Cumulative instrumentation since the last resetNavQueryStats(): the patches the joined jobs
 	// applied, and of them the ground, water, and wall patches (those that move generation(), with
-	// door edits, which are not patches); and the urgent limits gathered.
+	// door edits, which are not patches); the urgent limits gathered; and the chunks water re-derivation looked at.
 	struct NavQueryStats {
 		std::uint64_t navPatches			 = 0;
 		std::uint64_t groundWaterWallPatches = 0;
 		std::uint64_t urgentLimits			 = 0;
+		std::uint64_t waterChunksVisited	 = 0;
 	};
 	[[nodiscard]] const NavQueryStats& navQueryStats() const { return navStats; }
 	void							   resetNavQueryStats() { navStats = {}; }
@@ -721,8 +723,9 @@ class NavigationSystem : public ISystem {
 	// The chunk's placement is in and finished, so its placed obstacles can be read.
 	[[nodiscard]] bool placementReady(world::ChunkCoordinate coord) const;
 	void			   gatherWalls();
-	// Water re-derived for each loaded chunk whose terrain changed under its water; a chunk that
-	// became ready since the last call (generated or reloaded) is taken as it is.
+	// Water re-derived for each chunk whose ground was rebuilt under its water since the last call; a chunk whose ground
+	// came ready since (generated or reloaded) is taken as it is. Reads the chunk changes only, so a gather with no
+	// change visits no chunk.
 	void rederiveChangedWater();
 	void gatherRemovals(std::size_t removeBudget);
 	// Queued limits in order: urgent ones whole, outside every budget; the rest kLimitsPerTick within
@@ -735,14 +738,14 @@ class NavigationSystem : public ISystem {
 	bool serveLimit(const MeshLimit& limit, std::size_t& budget);
 
 	world::ChunkManager*							  chunkManager		= nullptr;
+	std::shared_ptr<world::ChunkChanges>			  chunkChanges;
 	assets::PlacementExecutor*						  placement			= nullptr;
-	const std::unordered_set<world::ChunkCoordinate>* processedChunks	= nullptr;
+	const std::unordered_set<world::ChunkCoordinate>* placedChunks		= nullptr;
 	const construction::ConstructionWorld*			  constructionWorld = nullptr;
 
 	geometry::nav::PatchableMesh detailMesh;
 
 	std::map<world::ChunkCoordinate, ChunkWater, ChunkLess> water;
-	std::unordered_set<world::ChunkCoordinate>				readyLastCall; // rederiveChangedWater
 
 	std::uint64_t		  wallsVersion = UINT64_MAX;
 	// Read by the stand-point and clearance queries; resolved again when the construction world or its version moves.

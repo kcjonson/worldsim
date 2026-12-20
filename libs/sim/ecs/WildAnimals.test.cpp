@@ -59,6 +59,36 @@ namespace ecs::test {
 		EXPECT_NE(first.front().point.metersInChunk(), otherChunk.front().point.metersInChunk());
 	}
 
+	// A placed chunk puts its herds down once a session, though it unloads and is placed again, and the chunks placed
+	// together go down in chunk order; a chunk only ground ready, or unloaded, puts down none.
+	TEST(WildAnimalsTest, HerdsGoDownOncePerPlacedChunkInChunkOrder) {
+		using world::ChunkChange;
+		using world::ChunkChangeKind;
+		const world::ChunkCoordinate west(world::Sheet::Main, -1, 0);
+		const world::ChunkCoordinate north(world::Sheet::Main, 0, 3);
+		const world::ChunkCoordinate east(world::Sheet::Main, 2, 0);
+		const world::ChunkCoordinate south(world::Sheet::Main, 0, -3);
+		HerdChunks					 herds;
+
+		const std::vector<ChunkChange> landing{
+			{east, ChunkChangeKind::GroundReady},
+			{south, ChunkChangeKind::GroundReady},
+			{east, ChunkChangeKind::Placed},
+			{north, ChunkChangeKind::Placed},
+			{west, ChunkChangeKind::Placed},
+		};
+		EXPECT_EQ(herds.takeFresh(landing), (std::vector<world::ChunkCoordinate>{west, north, east}));
+
+		const std::vector<ChunkChange> later{
+			{east, ChunkChangeKind::Unloaded},
+			{east, ChunkChangeKind::GroundReady},
+			{east, ChunkChangeKind::Placed},
+			{south, ChunkChangeKind::Placed},
+			{west, ChunkChangeKind::Placed},
+		};
+		EXPECT_EQ(herds.takeFresh(later), (std::vector<world::ChunkCoordinate>{south}));
+	}
+
 	TEST(WildAnimalsTest, NoHerdOutsideItsBiomeOrWhereItCannotStand) {
 		const assets::EntryLibrary library = deerLibrary();
 		EXPECT_TRUE(herdsInChunk(library, kChunk, 424242, everywhere(world::Biome::HotDesert)).empty());

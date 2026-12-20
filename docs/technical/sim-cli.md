@@ -97,7 +97,7 @@ trips the one-session assert.
 |---|---|
 | `ecs::World` with the 16 sim systems registered in priority order, and their callback wiring | `GameScene::initializeECS` |
 | `world::ChunkManager` built from an `IWorldSampler` the host passes in | GameLoadingScene, GameWorldState |
-| `assets::PlacementExecutor`, `AsyncChunkProcessor`, the processed-chunk set | GameLoadingScene, GameScene |
+| `assets::PlacementExecutor`, `AsyncChunkProcessor` | GameLoadingScene, GameScene |
 | `construction::ConstructionWorld` (ownership only in phase 1) | `DrawingSystem` (`DrawingSystem::world()`) |
 | Pending entity removals and pending spawns, and their drains | `GameScene::update`, after the ECS update (`m_pendingEntityRemoval`, `m_pendingSpawns`) |
 | Colony origin and the landing clearing | `GameScene::initializeECS` (the origin), `prepareLandingClearing`, `clearLandingArea` |
@@ -154,7 +154,7 @@ passes none, and nothing else in the processor changes.
 `settle()` brings every asynchronous producer to rest:
 
 1. `ChunkManager::finishPendingGeneration()`.
-2. Launch placement for every ready chunk not yet processed, `AsyncChunkProcessor::waitAll()`, then
+2. Launch placement for every ready chunk not yet placed, `AsyncChunkProcessor::waitAll()`, then
    integrate.
 3. `NavigationSystem::finishPendingBuilds()`: gather every nav queue with no
    budget, apply it as patches and wait for the patch job, repeating until nothing is left: the same
@@ -194,7 +194,7 @@ session with the construction commit paths.
 
 GameLoadingScene constructs the session (after config load, with the planet's
 `GeneratedWorldSampler`) and drives loading through `pumpStreaming()`. `GameWorldState` carries the
-session instead of the chunk manager, placement executor, and processed set. GameScene has no other
+session instead of the chunk manager and placement executor. GameScene has no other
 way in: a switch to it with no loaded world waiting builds GameLoadingScene instead.
 
 ### EntityFactory
@@ -314,7 +314,7 @@ touched.
 | `clock` | `06:00` | starting time of day |
 
 `flora=none` is a world content choice, not a system flag: chunks still go through placement and
-join the processed set, with an empty spawn list, so nav, vision, and collision see every chunk as
+are marked placed, with an empty spawn list, so nav, vision, and collision see every chunk as
 ready.
 
 `chunks=1` generates nine 512 m chunks on every run; that is the first thing the

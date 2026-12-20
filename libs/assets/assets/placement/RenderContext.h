@@ -23,7 +23,7 @@ namespace assets {
 /// Read-only per-frame render inputs shared by all entity render paths.
 struct RenderContext {
 	const assets::PlacementExecutor&		   executor;
-	const std::unordered_set<world::ChunkCoordinate>& processedChunks;
+	const std::unordered_set<world::ChunkCoordinate>& placedChunks;
 	const std::vector<assets::EntitySprite>*   dynamicEntities; // may be null
 	const RenderFrame&						   frame;
 	uint64_t								   frameCounter = 0;

@@ -19,6 +19,8 @@
 #include <memory>
 #include <span>
 #include <unordered_map>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace world {
@@ -29,12 +31,43 @@ struct ChunkAnchor {
 	float	   rangeMeters = 0.0F;
 };
 
+/// What happened to a chunk.
+enum class ChunkChangeKind : uint8_t {
+	GroundReady,   ///< Generated: getChunk hands it out from now on.
+	GroundRebuilt, ///< Its ground was built again in place (ChunkManager::rebuildGround), its polygon version bumped.
+	Placed,		   ///< Its placed entities were handed over (ChunkManager::markPlaced).
+	Unloaded,	   ///< A generated chunk unloaded, placed or not; its ground and its placed state went with it.
+};
+
+struct ChunkChange {
+	ChunkCoordinate coordinate;
+	ChunkChangeKind kind = ChunkChangeKind::GroundReady;
+
+	bool operator==(const ChunkChange&) const = default;
+};
+
+/// One reader's list of chunk changes: the chunk manager adds to it and the reader drains it.
+class ChunkChanges {
+  public:
+	/// The changes since the last take, oldest first.
+	[[nodiscard]] std::vector<ChunkChange> take() { return std::exchange(changes, {}); }
+
+  private:
+	friend class ChunkManager;
+	std::vector<ChunkChange> changes;
+};
+
 /// Manages chunk loading and caching around the camera and simulation anchors.
 /// The camera loads chunks within loadRadius() chunks of its own and keeps them
 /// within unloadRadius(). Each anchor loads every chunk within anchorLoadRange()
 /// of its range and keeps every chunk within anchorKeepRange(). A chunk unloads
 /// when nothing holds it: a chunk still generating is cancelled if its job has not
 /// started, and dropped if it has, the job finishing into a chunk nobody keeps.
+///
+/// A loaded chunk is ready in two steps, and a reader asks for the one it needs: its ground is ready once it is
+/// generated (groundReady), and it is placed once its placed entities are handed over (placed). Both end when it
+/// unloads. Every change is reported to each reader's change list (subscribe), so nothing walks the loaded chunks to
+/// find what changed.
 class ChunkManager {
   public:
 	/// Floors of an anchor's load and keep ranges: chunks hold the placement data read
@@ -80,7 +113,6 @@ class ChunkManager {
 	void finishPendingGeneration();
 
 	/// A generated chunk by coordinate (nullptr if it is not loaded or still generating)
-	[[nodiscard]] Chunk* getChunk(ChunkCoordinate coord);
 	[[nodiscard]] const Chunk* getChunk(ChunkCoordinate coord) const;
 
 	/// The same chunk, shared with a job that reads it after it may have unloaded.
@@ -88,6 +120,29 @@ class ChunkManager {
 
 	/// Whether the chunk is loaded, generated or still generating.
 	[[nodiscard]] bool isLoaded(ChunkCoordinate coord) const { return chunks.contains(coord) || generating.contains(coord); }
+
+	/// Whether the chunk's ground is ready: it is generated, and getChunk hands it out.
+	[[nodiscard]] bool groundReady(ChunkCoordinate coord) const { return chunks.contains(coord); }
+
+	/// Whether the chunk's placed entities have been handed over (markPlaced) since it last loaded.
+	[[nodiscard]] bool placed(ChunkCoordinate coord) const { return placedChunkSet.contains(coord); }
+
+	/// The placed chunks, for a reader wired with them rather than with the manager.
+	[[nodiscard]] const std::unordered_set<ChunkCoordinate>& placedChunks() const { return placedChunkSet; }
+
+	/// Hand over a generated chunk's placed entities: it is placed from now until it unloads, and readers hear Placed.
+	/// A chunk whose ground isn't ready, or that is placed already, is left as it is.
+	void markPlaced(ChunkCoordinate coord);
+
+	/// Build a generated chunk's ground again in place, on the calling thread, which bumps its polygon version; readers
+	/// hear GroundRebuilt. The one way a loaded chunk's ground changes; nothing in play rebuilds ground yet, and no
+	/// placement job may be reading the chunk while it runs.
+	void rebuildGround(ChunkCoordinate coord);
+
+	/// A new reader's change list. It starts with the chunks as they stand, GroundReady for each generated chunk and
+	/// then Placed for each placed one, both in chunk order, and from then on gets every change as it happens. The
+	/// reader owns the list; the manager stops adding to it once the reader lets it go.
+	[[nodiscard]] std::shared_ptr<ChunkChanges> subscribe();
 
 	/// The generated chunks, sorted by (sheet, row, column) so every caller sees one
 	/// order whatever the map's hash does
@@ -153,6 +208,15 @@ class ChunkManager {
 
 	/// Chunks loaded and not yet generated; each moves to `chunks` when its job is done.
 	std::unordered_map<ChunkCoordinate, Generation> generating;
+
+	/// The generated chunks whose placed entities are handed over.
+	std::unordered_set<ChunkCoordinate> placedChunkSet;
+
+	/// Every reader's change list, dropped once its reader has let it go.
+	std::vector<std::weak_ptr<ChunkChanges>> readers;
+
+	/// Add a change to every reader's list
+	void report(ChunkCoordinate coord, ChunkChangeKind kind);
 
 	/// Last, so it is destroyed first: its workers are joined before the sampler they read goes.
 	std::unique_ptr<ChunkJobs> jobQueue;

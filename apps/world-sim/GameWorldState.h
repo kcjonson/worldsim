@@ -16,7 +16,6 @@
 #include <ecs/WildAnimals.h>
 #include <ecs/components/Colony.h>
 #include <world/camera/WorldCamera.h>
-#include <world/chunk/ChunkCoordinate.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/rendering/ChunkRenderer.h>
@@ -27,7 +26,6 @@
 #include <worldgen/sampling/LandingSite.h>
 
 #include <memory>
-#include <unordered_set>
 
 namespace world_sim {
 
@@ -43,9 +41,6 @@ namespace world_sim {
 		std::unique_ptr<worldview::ChunkRenderer>	   renderer;
 		std::unique_ptr<worldview::EntityRenderer>	   entityRenderer;
 		std::unique_ptr<assets::PlacementExecutor> placementExecutor;
-
-		/// Tracks which chunks have completed entity placement
-		std::unordered_set<world::ChunkCoordinate> processedChunks;
 
 		/// The generated planet for this session. Forwarded from GameStartConfig so
 		/// GameScene can pass it to DevCommandHandler for /api/state?what=landing.

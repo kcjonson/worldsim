@@ -16,14 +16,14 @@ namespace worldview {
 
 // --- Groundcover (grass) GPU-instanced path ---
 
-void GroundcoverRenderer::evictLRU(const std::unordered_set<world::ChunkCoordinate>& processedChunks) {
+void GroundcoverRenderer::evictLRU(const std::unordered_set<world::ChunkCoordinate>& placedChunks) {
 	if (m_groundcoverChunkCache.size() <= kMaxCachedChunks) {
 		return;
 	}
 	std::vector<std::pair<world::ChunkCoordinate, uint64_t>> byAge;
 	byAge.reserve(m_groundcoverChunkCache.size());
 	for (const auto& [coord, cache] : m_groundcoverChunkCache) {
-		if (processedChunks.find(coord) == processedChunks.end()) { // never evict visible chunks
+		if (placedChunks.find(coord) == placedChunks.end()) { // never evict visible chunks
 			byAge.emplace_back(coord, cache.lastAccessFrame);
 		}
 	}
@@ -154,7 +154,7 @@ void GroundcoverRenderer::render(const assets::RenderContext& ctx, RenderStats& 
 	setGroundcoverUniforms({.enabled = 1, .openness = 1.0F, .reach = kGroundcoverReachM, .cursorRadius = 0.0F});
 	cedar::Primitives::setBakedAlpha(lodAlpha);
 
-	for (const auto& coord : ctx.processedChunks) {
+	for (const auto& coord : ctx.placedChunks) {
 		auto& cache = m_groundcoverChunkCache[coord];
 		cache.lastAccessFrame = ctx.frameCounter;
 		if (!cache.built) {

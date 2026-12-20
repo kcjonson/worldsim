@@ -970,9 +970,14 @@ namespace ecs {
 		routeWorker->wait();
 	}
 
-	void NavigationSystem::setPlacementData(assets::PlacementExecutor* executor, const std::unordered_set<world::ChunkCoordinate>* processed) {
-		placement		= executor;
-		processedChunks = processed;
+	void NavigationSystem::setChunkManager(world::ChunkManager* manager) {
+		chunkManager = manager;
+		chunkChanges = manager != nullptr ? manager->subscribe() : nullptr;
+	}
+
+	void NavigationSystem::setPlacementData(assets::PlacementExecutor* executor, const std::unordered_set<world::ChunkCoordinate>* placed) {
+		placement	 = executor;
+		placedChunks = placed;
 		if (executor != nullptr) {
 			static_cast<void>(executor->takeRemovals());
 		}
@@ -1168,8 +1173,7 @@ namespace ecs {
 
 	bool NavigationSystem::limitServable(const MeshLimit& limit) const {
 		return everyChunkIn(limit.query, [this, &limit](world::ChunkCoordinate coord) {
-			const world::Chunk* chunk = chunkManager->getChunk(coord);
-			return chunk != nullptr && chunk->isReady() && placementReady(coord) && (limit.mover == kInvalidEntity || anchorHolds(coord));
+			return chunkManager->groundReady(coord) && placementReady(coord) && (limit.mover == kInvalidEntity || anchorHolds(coord));
 		});
 	}
 
@@ -1620,19 +1624,20 @@ namespace ecs {
 	} // namespace
 
 	void NavigationSystem::rederiveChangedWater() {
-		std::unordered_set<world::ChunkCoordinate> ready;
-		for (const world::Chunk* chunk : std::as_const(*chunkManager).getLoadedChunks()) {
-			if (!chunk->isReady()) {
+		for (const world::ChunkChange& change : chunkChanges->take()) {
+			const bool rebuilt = change.kind == world::ChunkChangeKind::GroundRebuilt;
+			if (!rebuilt && change.kind != world::ChunkChangeKind::GroundReady) {
 				continue;
 			}
-			ready.insert(chunk->coordinate());
-			const auto it = water.find(chunk->coordinate());
-			if (it == water.end()) {
+			++navStats.waterChunksVisited;
+			const world::Chunk* chunk = chunkManager->getChunk(change.coordinate);
+			const auto			found = water.find(change.coordinate);
+			if (chunk == nullptr || found == water.end()) {
 				continue;
 			}
 			const world::ChunkTerrainPolygons& polys = chunk->terrainPolygons();
-			ChunkWater&						   g	 = it->second;
-			if (!readyLastCall.contains(chunk->coordinate())) {
+			ChunkWater&						   g	 = found->second;
+			if (!rebuilt) {
 				g.terrainVersion = polys.version;
 				continue;
 			}
@@ -1658,14 +1663,13 @@ namespace ecs {
 				logUnsupported(report, what, [&what](std::size_t) { return what(); });
 			});
 		}
-		readyLastCall = std::move(ready);
 	}
 
 
 	// --- Detail ---------------------------------------------------------------------
 
 	bool NavigationSystem::placementReady(world::ChunkCoordinate coord) const {
-		return placement->getChunkIndex(coord) != nullptr && (processedChunks == nullptr || processedChunks->contains(coord));
+		return placement->getChunkIndex(coord) != nullptr && (placedChunks == nullptr || placedChunks->contains(coord));
 	}
 
 	std::int64_t NavigationSystem::clockMs() const {

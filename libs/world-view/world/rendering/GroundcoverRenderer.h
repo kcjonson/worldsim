@@ -29,7 +29,7 @@ class GroundcoverRenderer {
 
 	/// Evict cached chunk instance buckets not recently visible (mirrors the baked LRU) so the
 	/// per-chunk InstanceData cache does not grow unbounded over a long pan/play session.
-	void evictLRU(const std::unordered_set<world::ChunkCoordinate>& processedChunks);
+	void evictLRU(const std::unordered_set<world::ChunkCoordinate>& placedChunks);
 
 	/// Drop a chunk's buckets: its statics were placed again (a reload), so what was built from
 	/// the index it had before no longer describes it. They are built again when it is next drawn.

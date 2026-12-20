@@ -30,7 +30,7 @@ namespace world {
 	} // namespace
 
 	// The waterline decides wading, never the tile: the pond's bank tiles and its rings disagree in places,
-	// and each side of a ring walks as the ring says.
+	// and each side of a ring walks as the ring says. Speeds read the ground alone: the chunk is never placed.
 	TEST(TerrainSpeedsTest, TheWaterlineDecidesWadingAndTheDrawnSurfaceTheRest) {
 		const WorldGrid::Scope				grid{test::earthSheet()};
 		const worldgen::PondNetwork2D::Pond pond{.cx = 200.0, .cy = 200.0, .radius = 15.0F, .phaseA = 0.0F, .phaseB = 0.0F, .depth = 120};
@@ -40,7 +40,7 @@ namespace world {
 		chunks.finishPendingGeneration();
 		const Chunk* chunk = chunks.getChunk({Sheet::Main, 0, 0});
 		ASSERT_NE(chunk, nullptr);
-		ASSERT_TRUE(chunk->isReady());
+		ASSERT_FALSE(chunks.placed({Sheet::Main, 0, 0})) << "ground ready, entities not handed over";
 
 		const SurfaceSpeedModifiers modifiers = distinctModifiers();
 		const TerrainSpeeds			terrain(chunks, modifiers, kWading);

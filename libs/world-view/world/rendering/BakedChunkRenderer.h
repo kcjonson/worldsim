@@ -64,7 +64,7 @@ class BakedChunkRenderer {
 	/// LRU cache eviction. Keep recently-used chunks cached even when not visible,
 	/// to avoid re-uploading when panning back and forth. Only evict oldest when
 	/// cache exceeds threshold.
-	void evictLRU(const std::unordered_set<world::ChunkCoordinate>& processedChunks);
+	void evictLRU(const std::unordered_set<world::ChunkCoordinate>& placedChunks);
 
   private:
 	// --- LRU Cache Configuration ---
@@ -122,7 +122,7 @@ class BakedChunkRenderer {
 	/// @return Bytes of vertex+index data uploaded
 	size_t uploadSubChunk(BakedChunkData& bakedData, assets::BakedSubChunkCPUData& cpu, int subIndex);
 
-	/// Drop a chunk's baked mesh and its GPU resources; a processed chunk without one is baked
+	/// Drop a chunk's baked mesh and its GPU resources; a placed chunk without one is baked
 	/// again from its index on the next render.
 	void releaseBakedChunkCache(const world::ChunkCoordinate& coord);
 
