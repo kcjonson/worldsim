@@ -12,6 +12,7 @@
 #include "EntityID.h"
 #include "PlaceKey.h"
 #include "TargetIdentity.h"
+#include "spatial/PointIndex.h"
 
 #include <assets/AssetDefinition.h>
 #include <assets/Entries.h>
@@ -20,9 +21,11 @@
 #include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldPoint.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <set>
 #include <span>
 #include <unordered_map>
 #include <unordered_set>
@@ -159,6 +162,11 @@ namespace ecs {
 		uint32_t recipeNameHash = 0;
 	};
 
+	/// Whether work on `goal` earns the mark bonus: a player's mark, not a region's.
+	[[nodiscard]] inline bool earnsMarkBonus(const GoalTask& goal) {
+		return goal.type == GoalType::Marked && goal.marked.has_value() && !goal.marked->region.has_value();
+	}
+
 	/// Global registry of goal-level tasks
 	/// Singleton - access via GoalTaskRegistry::Get()
 	///
@@ -189,7 +197,7 @@ namespace ecs {
 		/// CONTRACT: the updater may only mutate accepted-type and status fields
 		/// (acceptedDefNameIds, acceptedCategories, status, ...).
 		/// It must NOT change indexed identity fields (type, owner, destinationEntity,
-		/// parentGoalId); only the type index is reconciled here. To change
+		/// parentGoalId, marked); only the type index is reconciled here. To change
 		/// identity, remove and recreate the goal.
 		///
 		/// @param goalId The goal to update
@@ -238,6 +246,39 @@ namespace ecs {
 			for (uint64_t goalId : it->second) {
 				if (const auto goalIt = goals.find(goalId); goalIt != goals.end()) {
 					fn(goalIt->second);
+				}
+			}
+		}
+
+		/// Call visit(const GoalTask&, float meters) for every Marked goal of mark kind `kind` on a placed thing, nearest
+		/// first from `from` (the lower id first between equals), until visit returns false. `meters` is the distance to the
+		/// middle of the thing's place key cell (placeKeyCentre), within kPlaceKeyCentreReachMeters of the thing's own.
+		template <typename Visit>
+		void forEachMarkedPlaceNearestFirst(assets::EntryHandle<assets::MarkEntry> kind, world::WorldPoint from, Visit&& visit) const {
+			const auto places = markedPlaces.find(kind.index);
+			if (places == markedPlaces.end()) {
+				return;
+			}
+			places->second.points.nearestFirst(from, [&](uint64_t goalId, float meters) {
+				const auto found = goals.find(goalId);
+				return found == goals.end() || visit(found->second, meters);
+			});
+		}
+
+		/// Whether `test(defNameId)` holds for any def of a thing marked with `kind`.
+		template <typename Test>
+		[[nodiscard]] bool anyMarkedPlaceDefinition(assets::EntryHandle<assets::MarkEntry> kind, Test&& test) const {
+			const auto places = markedPlaces.find(kind.index);
+			return places != markedPlaces.end() &&
+				   std::ranges::any_of(places->second.definitions, [&](const auto& definition) { return test(definition.first); });
+		}
+
+		/// Call visit(const GoalTask&) for every Marked goal of mark kind `kind` on a creature, in id order.
+		template <typename Visit>
+		void forEachMarkedCreature(assets::EntryHandle<assets::MarkEntry> kind, Visit&& visit) const {
+			for (const uint64_t goalId : markedCreatures) {
+				if (const auto found = goals.find(goalId); found != goals.end() && found->second.marked->kind == kind) {
+					visit(found->second);
 				}
 			}
 		}
@@ -301,6 +342,17 @@ namespace ecs {
 
 		// Index: parentGoalId → set of child goalIds
 		std::unordered_map<uint64_t, std::unordered_set<uint64_t>> parentToChildren;
+
+		// Index: Marked goals by the thing each is on, the placed things' by their mark kind's index and place so a
+		// decision reads the few near a colonist of thousands, and the creatures' (which walk) by id.
+		static constexpr world::CellSize kMarkedPlaceCellSize = *world::CellSize::fromMillimeters(16'000);
+		struct MarkedPlaces {
+			PointIndex points{kMarkedPlaceCellSize};
+			/// How many of the kind's marks are on things of each def.
+			std::unordered_map<uint32_t, uint32_t> definitions;
+		};
+		std::unordered_map<uint32_t, MarkedPlaces> markedPlaces;
+		std::set<uint64_t>						   markedCreatures;
 
 		// Next goal ID
 		uint64_t nextGoalId = 1;

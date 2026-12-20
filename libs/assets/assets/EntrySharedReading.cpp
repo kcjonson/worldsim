@@ -117,6 +117,11 @@ namespace assets::entry_loading {
 			refuse(label, node, "rung", "a rung of the ladder (" + joined(loader.rungs()) + ")");
 		}
 		entry.gathers = boolean(node, "gathers", label).value_or(false);
+		// A marked goal's options are ranked by score alone, which the decision's reading of the marks nearest first relies on
+		// (AIDecisionSystem::offerMarkedWork); a gathering leg ranks ahead of the score.
+		if (entry.gathers && goal && entry.goal == WorkGoal::Marked) {
+			refuse(label, node, "gathers", "left out; a marked goal's work is no leg of a gathering");
+		}
 		const auto sources = node.children("source");
 		const auto sourceCount = std::distance(sources.begin(), sources.end());
 		if (!node.attribute("source").empty()) {
