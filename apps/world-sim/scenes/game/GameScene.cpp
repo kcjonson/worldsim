@@ -689,6 +689,18 @@ namespace {
 				.nightShade = &nightShade,
 				.entries = &entries,
 				.wildAnimals = &wildAnimals,
+				.chunkDrawing = [this](world::ChunkCoordinate chunk) {
+					const worldview::ChunkRenderer::ChunkTextureBytes textures = m_renderer->chunkTextureBytes(chunk);
+					const worldview::EntityRenderer::ChunkBytes		  entities = m_entityRenderer->chunkBytes(chunk);
+					return world_sim::ChunkDrawMemory{
+						.textureGpu = textures.tiles + textures.water,
+						.bakedGpu = entities.bakedGpu,
+						.bakedPending = entities.bakedPending,
+						.groundcover = entities.groundcover,
+						.depthStatics = entities.depthStatics,
+						.drawn = textures.drawnLastFrame
+					};
+				},
 				.planet = m_planet,
 				.landing = &landingSite,
 				.spawnColonist = [this](world::WorldPoint pos, const std::string& name) { return spawnColonist(pos, name); },
