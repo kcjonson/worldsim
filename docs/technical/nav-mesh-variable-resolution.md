@@ -975,8 +975,10 @@ the limits below bound it. Component labels read no coordinates.
 **Boxes** are held as a low corner and a size, the corner reduced. The box grids (triangles, rings,
 ring edges) file an entry at its held copy, and a query with a period moves its own low corner into the
 first period and looks at its box and the copies a period either side, so an entry astride the seam is
-found from either side; one that is found twice is visited once where the caller asks for that. The
-width refresh's seed grid does the same with each seed held from its reduced first end.
+found from either side; one that is found twice is visited once where the caller asks for that. Each
+copy is clipped to what the grid holds (from zero to the highest x it has held a box at), and skipped
+when nothing is left, which meets the same entries. The width refresh's seed grid does the same with
+each seed held from its reduced first end, skipping a copy that clears every seed's x extent.
 
 **Path search.** The search works in coordinates relative to its start: it lifts each vertex it reads and
 subtracts the start in integers before anything becomes a double, so the funnel, the scores, the lower
