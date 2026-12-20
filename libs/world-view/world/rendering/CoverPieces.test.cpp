@@ -130,7 +130,7 @@ namespace {
 			double								  seconds = 1.0 / 60.0
 		) {
 			++frame;
-			shadows.update(sight, revision, eye, walkedMm, seconds, kOpenBright, brightReachMm, kPixelsPerMm, tunables, frame);
+			shadows.update(sight, revision, {std::llround(eye.x), std::llround(eye.y)}, walkedMm, seconds, kOpenBright, brightReachMm, kPixelsPerMm, tunables, frame);
 			due.clear();
 			shadows.appendDue(due);
 			for (const worldview::DrawnShadows::Due& ring : due) {
@@ -832,7 +832,7 @@ TEST(CoverPieces, ABodyLeavingARingStaysUntilItsNewRingHoldsIt) {
 	worldview::DrawnShadows		shadows;
 	std::uint64_t				frame = 1;
 	const auto					update = [&](double eyeX, double walked) {
-		 shadows.update(sight, 1, {eyeX, 0.0}, walked, 1.0 / 60.0, kOpenBright, 30000.0, kPixelsPerMm, tunables, frame++);
+		 shadows.update(sight, 1, {std::llround(eyeX), 0}, walked, 1.0 / 60.0, kOpenBright, 30000.0, kPixelsPerMm, tunables, frame++);
 	};
 	update(0.0, 0.0);
 	for (std::size_t ring = 0; ring < worldview::DrawnShadows::kSoftRings; ++ring) {

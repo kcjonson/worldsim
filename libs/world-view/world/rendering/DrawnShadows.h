@@ -102,7 +102,7 @@ namespace worldview {
 		void update(
 			const ecs::VisionSystem::SightBodies& bodies,
 			std::uint64_t						  buildRevision,
-			glm::dvec2							  eyeMm,
+			const geometry::Vec2i64&			  eyeMm,
 			double								  walkedMm,
 			double								  seconds,
 			std::span<const geometry::Vec2i64>	  bright,

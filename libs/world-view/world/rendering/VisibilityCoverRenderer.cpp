@@ -305,7 +305,6 @@ namespace worldview {
 				// drawn about where he stands.
 				const std::int64_t toBuild = geometry::liftShift(standing.x, bodies->eyeCentre.x, vision::periodMillimeters());
 				colonistInView.standingAtBuild = {standing.x + toBuild, standing.y};
-				const glm::dvec2 eyeMm			= toDouble(colonistInView.standingAtBuild);
 				state.brightAtBuild.resize(state.bright.size());
 				std::ranges::transform(state.bright, state.brightAtBuild.begin(), [toBuild](const geometry::Vec2i64& point) {
 					return geometry::Vec2i64{point.x + toBuild, point.y};
@@ -315,7 +314,7 @@ namespace worldview {
 					brightReachMm = std::max(brightReachMm, glm::length(toDouble(point - colonistInView.standingAtBuild)));
 				}
 				state.shadows.update(
-					*bodies, sight->buildRevision, eyeMm, walkedMm, static_cast<double>(frameSeconds), state.brightAtBuild, brightReachMm, pixelsPerMm, tunables, frameNumber
+					*bodies, sight->buildRevision, colonistInView.standingAtBuild, walkedMm, static_cast<double>(frameSeconds), state.brightAtBuild, brightReachMm, pixelsPerMm, tunables, frameNumber
 				);
 				colonistInView.hasBodies = true;
 				cover.shadows			 = &state.shadows;
