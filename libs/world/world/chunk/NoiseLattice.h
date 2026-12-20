@@ -3,8 +3,7 @@
 // One octave of salal's gradient noise (HashNoise's gradientNoise2 field) sampled on a square grid of
 // whole meters from a chunk's corner, with each lattice corner's gradient hashed once for the grid
 // instead of four times a sample. The octave's cells are a WorldGrid lattice (world-coordinates.md
-// section 8): on the landing-laid sheet whole meters of the wavelength, on a wrapping sheet a whole
-// number of cells round it. A sample depends only on its place, the phase, the lattice and the seed,
+// section 8): a whole number of cells round the sheet. A sample depends only on its place, the phase, the lattice and the seed,
 // never on the grid's origin, so two grids that share a point give it the same value bit for bit.
 // Each sample is a lattice cell and the meters into it plus the phase, kept apart, so precision
 // doesn't depend on the distance from the sheet's zero.

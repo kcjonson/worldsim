@@ -883,7 +883,7 @@ TEST(TerrainPolygonChannelsTest, IdenticalAcrossThreadCountsWithRiversAndPonds) 
 		Gathered		  g		 = gatherFor(c, rivers, ponds);
 		sample.riverSegments	 = std::move(g.segments);
 		sample.pondBlobs		 = std::move(g.ponds);
-		auto chunk				 = std::make_unique<Chunk>(c, std::move(sample), kWorldSeed);
+		auto chunk				 = std::make_unique<Chunk>(c, std::move(sample), kWorldSeed, world::WorldGrid::active());
 		chunk->generate();
 		return chunk;
 	};
@@ -920,13 +920,13 @@ TEST(TerrainPolygonChannelsTest, IdenticalAcrossThreadCountsWithRiversAndPonds) 
 // ============================================================================
 
 // The carved-river world the GeneratedWorldSampler river tests use: a flow-80
-// trunk from world (0, 0) eastward, meandering about y = 0 (the border between
-// chunk rows -1 and 0), with two headwater feeders at its source and
+// trunk from the source at its chunk corner eastward, meandering about the
+// border between the corner's chunk rows -1 and 0, with two headwater feeders at its source and
 // along-channel feeders. Six chunks around the source, every ring simple, every
 // adjacent pair seamed.
 TEST(TerrainPolygonChannelsTest, RealRiverWithFeedersStaysSimpleAndSeamed) {
 	const river_test::CarvedRiverWorld world = river_test::makeCarvedRiverWorld();
-	const GeneratedWorldSampler		   sampler(world.world, world.landingLat, world.landingLon);
+	const GeneratedWorldSampler		   sampler(world.world, WorldGrid::active());
 
 	constexpr int32_t kMinX = -1;
 	constexpr int32_t kMaxX = 1;
@@ -936,8 +936,8 @@ TEST(TerrainPolygonChannelsTest, RealRiverWithFeedersStaysSimpleAndSeamed) {
 	const auto start = std::chrono::steady_clock::now();
 	for (int32_t y = kMinY; y <= kMaxY; ++y) {
 		for (int32_t x = kMinX; x <= kMaxX; ++x) {
-			const ChunkCoordinate c{Sheet::Main, x, y};
-			auto				  chunk = std::make_unique<Chunk>(c, sampler.sampleChunk(c), sampler.getWorldSeed());
+			const ChunkCoordinate c = world.chunk(x, y);
+			auto				  chunk = std::make_unique<Chunk>(c, sampler.sampleChunk(c), sampler.getWorldSeed(), world::WorldGrid::active());
 			chunk->generate();
 			chunks[{x, y}] = std::move(chunk);
 		}

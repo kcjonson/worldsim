@@ -31,6 +31,7 @@
 #include "world/chunk/TerrainPolygonQuery.h"
 #include "world/chunk/TerrainPolygonTestSupport.h"
 #include "world/chunk/TilePostProcessor.h"
+#include "world/coordinates/WorldPointTestSupport.h"
 
 #include <core/ShiftGrid.h>
 #include <math/DeterministicMath.h>
@@ -402,7 +403,7 @@ namespace {
 		const Builder::ExtendedTileFn		 fn		= tiles.fn();
 		const Builder::BiomeWaterFn			 water	= tiles.waterFn();
 		const terrain_detail::ExtendedGrid	 grid(fn, water, region);
-		geometry::ScalarField				 fine = terrain_detail::waterlineFineField(grid, region, kWorldSeed, {WorldGrid::landingLaid(), coord});
+		geometry::ScalarField				 fine = terrain_detail::waterlineFineField(grid, region, kWorldSeed, {test::earthSheet(), coord});
 		return {std::move(tiles), region, std::move(fine)};
 	}
 
@@ -416,7 +417,7 @@ TEST(TerrainPolygonSeamsTest, PointFieldIsTheLatticeFormulaBitForBit) {
 	const ChunkCoordinate		coord{Sheet::Main, 2, -1};
 	const FieldBuild			build = fineFieldOf(coord, kApronTiles);
 	const Builder::BiomeWaterFn water = build.tiles.waterFn();
-	const terrain_detail::WaterlineField field(water, kWorldSeed, {WorldGrid::landingLaid(), coord});
+	const terrain_detail::WaterlineField field(water, kWorldSeed, {test::earthSheet(), coord});
 	auto unwarped = [&water](Vec2i64 p) {
 		auto coarse = [&water](int64_t gx, int64_t gy) { return terrain_detail::coarseWaterValue(water, gx, gy); };
 		return geometry::warpedBilinear(coarse, terrain_detail::kCoarsePhaseMm, Builder::kTileMm, p, {});
@@ -553,7 +554,7 @@ namespace {
 	HandTiles realTiles(const Chunk& chunk, int32_t apronTiles, uint64_t worldSeed) {
 		const ChunkCoordinate					 coord		  = chunk.coordinate();
 		const ChunkSampleResult&				 sample		  = chunk.biomeData();
-		const std::shared_ptr<ChunkNeighborhood> neighborhood = std::make_shared<ChunkNeighborhood>(coord, sample, worldSeed);
+		const std::shared_ptr<ChunkNeighborhood> neighborhood = std::make_shared<ChunkNeighborhood>(coord, sample, worldSeed, WorldGrid::active());
 		HandTiles tiles(coord, [neighborhood](int64_t tx, int64_t ty) { return neighborhood->tileBiomeAt(tx, ty).primary; }, apronTiles);
 		for (int32_t ey = 0; ey < tiles.size; ++ey) {
 			for (int32_t ex = 0; ex < tiles.size; ++ex) {
@@ -564,13 +565,14 @@ namespace {
 				const auto	  nx = static_cast<uint16_t>(lx - dx * kChunkSize);
 				const auto	  ny = static_cast<uint16_t>(ly - dy * kChunkSize);
 				tiles.at(ex, ey) = Chunk::computeTileFrom({
-					.coord			 = {Sheet::Main, coord.column() + dx, coord.row() + dy},
+					.coord			 = neighborhood->neighbor(dx, dy),
 					.localX			 = nx,
 					.localY			 = ny,
 					.biome			 = neighborhood->biomes(dx, dy).at(nx, ny),
 					.patchNoise		 = &neighborhood->patchNoise(dx, dy),
 					.elevationMeters = neighborhood->tileElevation(dx, dy, nx, ny),
 					.hydrology		 = &sample,
+					.grid			 = &WorldGrid::active(),
 					.worldSeed		 = worldSeed,
 				});
 			}
@@ -611,13 +613,22 @@ TEST(TerrainPolygonSeamsTest, RealRiverBordersReadTheSameGeometry) {
 	for (const auto& key : {std::pair{0, 0}, std::pair{0, -1}}) {
 		const Chunk&			 chunk	= *chunks.at(key);
 		const ChunkSampleResult& sample = chunk.biomeData();
-		const ChunkTerrainPolygons same = buildHand(realTiles(chunk, kApronTiles, real.worldSeed), real.worldSeed,
-													sample.riverSegments, sample.pondBlobs);
+		// The sample's segments and ponds moved into the chunk's own frame, as Chunk::generate gives them to the builder.
+		const auto fromSample = [&](const HandTiles& tiles) {
+			const WorldGrid& grid = WorldGrid::active();
+			return inLandingFrame(
+				TerrainPolygonBuilder::build(
+					tiles.coord, real.worldSeed, tiles.fn(), tiles.waterFn(), sample.riverSegmentsIn(grid, tiles.coord),
+					sample.pondBlobsIn(grid, tiles.coord), grid, tiles.apronTiles
+				),
+				tiles.coord
+			);
+		};
+		const ChunkTerrainPolygons same = fromSample(realTiles(chunk, kApronTiles, real.worldSeed));
 		const ChunkTerrainPolygons stored = landingPolygons(chunk);
 		EXPECT_TRUE(sameRings(same.rings, stored.rings)) << name(chunk.coordinate());
 		EXPECT_TRUE(sameThalwegs(same.thalwegs, stored.thalwegs)) << name(chunk.coordinate());
-		const ChunkTerrainPolygons reference = buildHand(realTiles(chunk, kReferenceApron, real.worldSeed),
-														 real.worldSeed, sample.riverSegments, sample.pondBlobs);
+		const ChunkTerrainPolygons reference = fromSample(realTiles(chunk, kReferenceApron, real.worldSeed));
 		const auto [e, p] =
 			expectMatchesReference(chunk.coordinate(), stored, reference, "real reference " + name(chunk.coordinate()));
 		EXPECT_GT(e, 100U);
@@ -732,7 +743,7 @@ namespace {
 
 	Surface finalFrom(const HandTiles& tiles, const TerrainPolygonQuery& terrain, int64_t tx, int64_t ty) {
 		const Surface raw = tiles.at(static_cast<int32_t>(tx - tiles.originX()), static_cast<int32_t>(ty - tiles.originY())).surface;
-		return TilePostProcessor::finalSurface({.raw = raw, .tileX = tx, .tileY = ty, .terrain = &terrain, .worldSeed = kWorldSeed, .grid = WorldGrid::landingLaid()});
+		return TilePostProcessor::finalSurface({.raw = raw, .tileX = tx, .tileY = ty, .terrain = &terrain, .worldSeed = kWorldSeed, .grid = test::earthSheet()});
 	}
 
 } // namespace
@@ -776,8 +787,8 @@ TEST(TerrainPolygonSeamsTest, RealRiverBorderTilesPostProcessTheSameFromEitherCh
 	std::map<std::pair<int32_t, int32_t>, ApronField> aprons;
 	for (const auto& [key, chunk] : real.chunks) {
 		const ChunkCoordinate coord = chunk->coordinate();
-		ChunkNeighborhood	  neighborhood(coord, chunk->biomeData(), real.worldSeed);
-		aprons.emplace(key, ApronField::build(neighborhood, chunk->biomeData().rasterHydrology(coord)));
+		ChunkNeighborhood	  neighborhood(coord, chunk->biomeData(), real.worldSeed, world::WorldGrid::active());
+		aprons.emplace(std::pair{coord.column(), coord.row()}, ApronField::build(neighborhood, chunk->biomeData().rasterHydrology(world::WorldGrid::active(), coord)));
 	}
 	SurfaceTally tally;
 	for (const auto& [key, chunk] : real.chunks) {
@@ -823,7 +834,7 @@ TEST(TerrainPolygonSeamsTest, RealRiverBorderTilesPostProcessTheSameFromEitherCh
 // out as pondRim does) lands within 1e-13 m of a half-millimetre boundary; a vertex summed from an
 // unsnapped offset rounds a millimetre apart in the two frames there.
 TEST(TerrainPolygonPondRim, SameMillimetreInFramesAWholeNumberOfMetresApart) {
-	const WorldGrid					 sheet = WorldGrid::landingLaid();
+	const WorldGrid					 sheet = test::earthSheet();
 	const terrain_detail::NoiseFrame east{sheet, {Sheet::Main, 1, 0}};
 	const terrain_detail::NoiseFrame west{sheet, {Sheet::Main, 0, 0}};
 	constexpr double				 kFrameShiftM  = 512.0;

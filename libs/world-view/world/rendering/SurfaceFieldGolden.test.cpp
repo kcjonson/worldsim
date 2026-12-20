@@ -17,6 +17,7 @@
 // Needs a GL 4.1 context; skips on a headless box, like the other GL tests.
 
 #include "world/chunk/SurfaceField.h"
+#include "world/coordinates/WorldPointTestSupport.h"
 #include "world/rendering/GlTest.test.h"
 #include "world/rendering/TileNoiseLattices.h"
 
@@ -215,7 +216,7 @@ void main() {
 	};
 
 	WorldGrid gridOf(const Region& region) {
-		return region.onSeamSheet ? seamSheet() : WorldGrid::landingLaid();
+		return region.onSeamSheet ? seamSheet() : test::earthSheet();
 	}
 
 	// The middle of the chunk, and two corners, where the field reads the apron; the

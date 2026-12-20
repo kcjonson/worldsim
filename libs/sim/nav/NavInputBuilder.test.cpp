@@ -287,7 +287,7 @@ TEST(NavInputBuilder, PlacedObstacleAstrideTheHalfWidthLineIsOnePiece) {
 		const world::WorldPoint point = at(east, 5.0);
 		entity.offset				  = assets::ChunkOffset::of(point);
 		geometry::Ring outline;
-		ASSERT_TRUE(placedObstacleOutline(point.chunk(), entity, collision, outline));
+		ASSERT_TRUE(placedObstacleOutline(entity.point(world::WorldGrid::active(), point.chunk()), entity, collision, outline));
 		ASSERT_EQ(outline.size(), 4U);
 		const auto [lowest, highest] = std::minmax_element(outline.begin(), outline.end(), [](const Vec2i64& a, const Vec2i64& b) { return a.x < b.x; });
 		EXPECT_LT(highest->x - lowest->x, 3000) << "one piece, the entity " << east << " m from the line";
@@ -457,7 +457,7 @@ namespace {
 	std::vector<NavInputPolygon> placedObstaclesOf(const SpatialIndex& index, const AssetRegistry& registry) {
 		std::vector<NavInputPolygon> out;
 		for (const PlacedEntity& e : index.allEntities()) {
-			if (std::optional<NavInputPolygon> ring = placedObstacleRing(world::WorldPoint{}.chunk(), e, registry)) {
+			if (std::optional<NavInputPolygon> ring = placedObstacleRing(e.point(world::WorldGrid::active(), world::WorldPoint{}.chunk()), e, registry)) {
 				out.push_back(std::move(*ring));
 			}
 		}
@@ -1207,7 +1207,8 @@ namespace {
 	class WaterRegionSampler : public IWorldSampler {
 	  public:
 		explicit WaterRegionSampler(std::vector<ChunkCoordinate> waterChunks)
-			: m_waterChunks(std::move(waterChunks)) {}
+			: IWorldSampler(world::WorldGrid::active()),
+			  m_waterChunks(std::move(waterChunks)) {}
 
 		[[nodiscard]] ChunkSampleResult sampleChunk(ChunkCoordinate coord) const override {
 			const bool water = std::find(m_waterChunks.begin(), m_waterChunks.end(), coord) != m_waterChunks.end();

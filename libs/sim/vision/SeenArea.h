@@ -12,6 +12,7 @@
 
 #include <core/Vec2i64.h>
 #include <visibility/ForestDepth.h>
+#include <worldgen/sampling/ChunkSize.h>
 
 #include <array>
 #include <cstddef>
@@ -73,7 +74,7 @@ namespace vision {
 	constexpr std::int64_t kSeenSweepRimBandMm = 600;
 	// The side of a cell of the seen boxes, the cache that says where the record holds ground
 	// (appendSeenBoxes): a chunk's, so a chunk asks its own cell and the neighbours its reach crosses into.
-	constexpr std::int64_t kSeenBoxCellMm = 512000;
+	constexpr std::int64_t kSeenBoxCellMm = std::int64_t{worldgen::kChunkMeters} * 1000;
 	// The most changed boxes the record keeps for its reader (takeChangedBoxes): a second of
 	// kSeenPiecesRegisteredPerTick at 60 ticks a second.
 	constexpr std::size_t kSeenChangedBoxesMost = 240;

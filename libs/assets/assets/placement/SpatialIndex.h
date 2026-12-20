@@ -44,7 +44,7 @@ namespace assets {
 	/// in [0, 512 m). Eight bytes; the chunk is the key of the index that holds it.
 	class ChunkOffset {
 	  public:
-		static constexpr uint32_t kChunkMicrometers = 512'000'000;
+		static constexpr uint32_t kChunkMicrometers = static_cast<uint32_t>(world::kChunkSize) * 1'000'000U;
 
 		/// The spot `metersInChunk` east and north of the corner, taken to the nanometre as a world point takes it and
 		/// floored to the micrometre. None when the spot is outside the chunk on either axis.
@@ -102,8 +102,9 @@ namespace assets {
 		// and its first resource roll are keyed on (docs/technical/world-coordinates.md section 8).
 		uint32_t candidate = 0;
 
-		/// Where it stands, read with `chunk`, the chunk whose index holds it: the one way to a placed entity's point.
-		[[nodiscard]] world::WorldPoint point(world::ChunkCoordinate chunk) const;
+		/// Where it stands, read with `chunk`, the chunk whose index holds it, on `grid`, the sheet it was placed on:
+		/// the one way to a placed entity's point.
+		[[nodiscard]] world::WorldPoint point(const world::WorldGrid& grid, world::ChunkCoordinate chunk) const;
 	};
 
 	/// The cells a chunk's placed entities are filed in.

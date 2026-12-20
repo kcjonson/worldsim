@@ -9,8 +9,8 @@
 //     landing                    the landing point
 //     latlon:<latitude>,<longitude>  parses, and is refused until the grid maps latitude and longitude
 //
-// A list (pts=) is coordinates separated by ';'. Offsets parse and print as doubles. The landing is the landing-laid
-// sheet's zero until step 17.
+// A list (pts=) is coordinates separated by ';'. Offsets parse and print as doubles. The landing is the game's landing
+// point on the planet's main sheet.
 
 #include <ecs/EntityID.h>
 #include <world/chunk/ChunkCoordinate.h>
@@ -83,8 +83,27 @@ namespace world_sim {
 	/// refuses the whole list.
 	DevPoints parseDevPoints(std::string_view text, const EntityPlace& entityPlace);
 
-	/// The landing point, every dev coordinate's anchor when none is named.
+	/// The landing point, every dev coordinate's anchor when none is named: the one the newest DevLanding living holds,
+	/// the sheet's origin while none does (outside a game, as in the tests).
 	world::WorldPoint devLandingPoint();
+
+	/// Makes `landing` devLandingPoint() while it lives; the game scene holds one for its session. Ends in the reverse
+	/// order they began, as world::WorldGrid::Scope does.
+	class DevLanding {
+	  public:
+		explicit DevLanding(world::WorldPoint landing);
+		~DevLanding();
+		DevLanding(const DevLanding&) = delete;
+		DevLanding& operator=(const DevLanding&) = delete;
+		DevLanding(DevLanding&&) = delete;
+		DevLanding& operator=(DevLanding&&) = delete;
+
+	  private:
+		friend world::WorldPoint devLandingPoint();
+
+		world::WorldPoint landing;
+		const DevLanding* previous;
+	};
 	/// The point that many metres east and north of the landing, and a point's metres from the landing: how the dev
 	/// API reads and prints its landing offsets (x,y fields and plain at=x,y).
 	world::WorldPoint devPointFromLanding(glm::dvec2 eastNorthMeters);

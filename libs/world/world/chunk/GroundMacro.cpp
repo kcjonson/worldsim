@@ -9,7 +9,6 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
-#include <optional>
 
 namespace world {
 
@@ -58,17 +57,11 @@ namespace world {
 		const NoiseOctaveGrid mixFine = octave(kGroundMacroMixWavelengthsM[1], 1);
 		const NoiseOctaveGrid mid = octave(kGroundMacroMidWavelengthM, 2);
 		const NoiseOctaveGrid fine = octave(kGroundMacroFineWavelengthM, 3);
-		std::optional<grove::SheetGroveField> sheetGrove;
-		if (grid.wraps()) {
-			sheetGrove.emplace(grid, worldSeed);
-		}
+		const grove::SheetGroveField sheetGrove(grid, worldSeed);
 		auto canopy = [&](int32_t i, int32_t j, float cover) {
 			const int64_t texelX = originX + static_cast<int64_t>(i) * kGroundMacroMetersPerTexel;
 			const int64_t texelY = originY + static_cast<int64_t>(j) * kGroundMacroMetersPerTexel;
-			if (sheetGrove) {
-				return sheetGrove->canopyWeight(texelX * nanometers::kPerMeter, texelY * nanometers::kPerMeter, cover);
-			}
-			return grove::canopyWeight(static_cast<float>(texelX), static_cast<float>(texelY), worldSeed, cover);
+			return sheetGrove.canopyWeight(texelX * nanometers::kPerMeter, texelY * nanometers::kPerMeter, cover);
 		};
 
 		for (int32_t j = 0; j < kGroundMacroSide; ++j) {

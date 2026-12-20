@@ -1,7 +1,7 @@
 #pragma once
 
 // GeneratedWorldSampler - IWorldSampler backed by a 3D generated planet.
-// Samples biomes and elevations around a landing site via worldgen::PlanetSampler;
+// Samples biomes and elevations on the planet's main sheet via worldgen::PlanetSampler;
 // elevations are meters above sea level (the PlanetSampler unit contract).
 
 #include "world/chunk/IWorldSampler.h"
@@ -19,9 +19,8 @@ namespace world {
 
 class GeneratedWorldSampler : public IWorldSampler {
   public:
-	/// The landing places the landing-laid sheet; a sheet that wraps is the planet's own and ignores it.
-	GeneratedWorldSampler(std::shared_ptr<const worldgen::GeneratedWorld> world,
-	                      double landingLatDeg, double landingLonDeg, WorldGrid sheet = WorldGrid::landingLaid());
+	/// `sheet` is the planet's main sheet (WorldGrid::planet at the world's radius).
+	GeneratedWorldSampler(std::shared_ptr<const worldgen::GeneratedWorld> world, WorldGrid sheet);
 
 	/// Sample biome and elevation data for a chunk from the generated planet
 	[[nodiscard]] ChunkSampleResult sampleChunk(ChunkCoordinate coord) const override;

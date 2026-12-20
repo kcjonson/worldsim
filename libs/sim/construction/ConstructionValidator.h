@@ -66,6 +66,7 @@ namespace construction {
 		Ok,
 		TooFewPoints,		   // fewer than 3 points (commit gate only)
 		TooManyPoints,		   // candidate would exceed maxPoints
+		CrossesJoinLine,	   // a point past the sheet's last row: a join line, the world's edge until the caps exist
 		VerticesTooClose,	   // adjacent vertices closer than minVertexSpacing
 		AngleTooSharp,		   // an interior corner below minCornerAngle
 		SelfIntersects,		   // ring is not simple
@@ -426,6 +427,7 @@ namespace construction {
 		// quantized ring. `closed` selects whether the implicit closing edge and
 		// the wrap-around corner/spacing are included.
 		[[nodiscard]] ValidationResult checkShape(const std::vector<geometry::Vec2i64>& ring, bool closed) const;
+		[[nodiscard]] ValidationResult checkOnSheet(const std::vector<geometry::Vec2i64>& ring) const;
 		[[nodiscard]] ValidationResult checkSpacing(const std::vector<geometry::Vec2i64>& ring, bool closed) const;
 		[[nodiscard]] ValidationResult checkAngles(const std::vector<geometry::Vec2i64>& ring, bool closed) const;
 		[[nodiscard]] ValidationResult checkSimple(const std::vector<geometry::Vec2i64>& ring, bool closed) const;

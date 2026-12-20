@@ -79,7 +79,7 @@ namespace assets {
 		}
 
 		// The chunk edge in meters; a ground tile's period must divide it so tiles line up across chunks.
-		constexpr double kChunkMeters = 512.0;
+		constexpr double kChunkMeters = world::kChunkSize;
 		constexpr int	 kMinGroundPixelsPerMeter = 16;
 		constexpr int	 kMaxGroundPixelsPerMeter = 512;
 

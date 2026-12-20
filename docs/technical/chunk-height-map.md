@@ -44,7 +44,7 @@ This spec builds on [world-coordinates.md](./world-coordinates.md), which replac
 - **Lattices come from `WorldGrid::lattice`.** Every repeating grid here (noise, world cells) is worked in 64-bit integer cell plus fraction from the chunk, never as a float measured from a sheet's zero, and has a whole number of cells around the main sheet. The main sheet's chunk count is a multiple of 256, so 1024 m world cells divide its width exactly and wrap with no remainder.
 - **Seeds and cell ids** hash the sheet, the wrapped column and the row with the world seed, in 64 bits.
 - **Join lines.** No plan or carve spans a join line. Each sheet generates its own cells in its margin past the line, as it does for all ground. How features meet across a join is designed with the caps (coordinate migration step 19).
-- **When.** The 2 m node lattice, noise lattices and cells are built on `WorldGrid`'s generation calls (coordinate migration step 13). Until step 17 they answer from the landing-laid sheet; at step 17 they change with the rest of the world.
+- **When.** The 2 m node lattice, noise lattices and cells are built on `WorldGrid`'s generation calls (coordinate migration step 13), on the planet's main sheet since step 17.
 
 ## Layers and how they combine
 

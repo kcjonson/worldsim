@@ -28,8 +28,9 @@ namespace {
 constexpr char kMagic[4] = {'W', 'S', 'P', 'L'};
 constexpr uint32_t kFormatVersion = 5;
 // Subdivision cap is shared with PlanetParams::validate() so file loads and
-// generation reject the same out-of-range n. Raise kMaxGridSubdivision only once
-// the mmap/streamed planet database exists (Specboard WOR-368).
+// generation reject the same out-of-range n. At the cap, n=4096 (167.8M tiles, a
+// 5.16 GiB file), the game's measured peak was 5.74 GB, inside the 8 GiB
+// kMaxPlanetDataBytes limit generation checks (world-coordinates.md, Decisions).
 constexpr uint32_t kMaxPlateCount = 1u << 16;
 
 struct Writer {

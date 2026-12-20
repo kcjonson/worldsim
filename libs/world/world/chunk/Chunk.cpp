@@ -37,7 +37,7 @@ namespace world {
 		}
 	} // namespace
 
-	Chunk::Chunk(ChunkCoordinate coord, ChunkSampleResult biomeData, uint64_t worldSeed, grove::CanopyCover canopyCover, WorldGrid sheetGrid)
+	Chunk::Chunk(ChunkCoordinate coord, ChunkSampleResult biomeData, uint64_t worldSeed, WorldGrid sheetGrid, grove::CanopyCover canopyCover)
 		: m_coord(coord),
 		  m_biomeData(std::move(biomeData)),
 		  m_worldSeed(worldSeed),
@@ -62,7 +62,7 @@ namespace world {
 		// Pre-compute all tiles in the chunk. The tile raster (here and in the apron
 		// below) reads only the segments near the chunk via this hydrology-only
 		// result; the builder reads the whole gather off m_biomeData directly.
-		const ChunkSampleResult raster = m_biomeData.rasterHydrology(m_coord);
+		const ChunkSampleResult raster = m_biomeData.rasterHydrology(grid, m_coord);
 		ChunkNeighborhood		neighborhood(m_coord, m_biomeData, m_worldSeed, grid);
 		const ChunkBiomes&		biomes = neighborhood.biomes(0, 0);
 		const generation::PatchNoise& patchNoise = neighborhood.patchNoise(0, 0);
@@ -76,6 +76,7 @@ namespace world {
 					.patchNoise = &patchNoise,
 					.elevationMeters = neighborhood.tileElevation(0, 0, x, y),
 					.hydrology = &raster,
+					.grid = &grid,
 					.worldSeed = m_worldSeed,
 				});
 			}
@@ -96,8 +97,8 @@ namespace world {
 			// chunk's frame, the neighborhood by the chunk's own numbering.
 			const int64_t		 cornerX = static_cast<int64_t>(m_coord.column()) * kChunkSize;
 			const int64_t		 cornerY = static_cast<int64_t>(m_coord.row()) * kChunkSize;
-			const std::vector<worldgen::RiverNetwork2D::Segment> rivers = m_biomeData.riverSegmentsIn(m_coord);
-			const std::vector<worldgen::PondNetwork2D::Pond>	 ponds = m_biomeData.pondBlobsIn(m_coord);
+			const std::vector<worldgen::RiverNetwork2D::Segment> rivers = m_biomeData.riverSegmentsIn(grid, m_coord);
+			const std::vector<worldgen::PondNetwork2D::Pond>	 ponds = m_biomeData.pondBlobsIn(grid, m_coord);
 			ChunkTerrainPolygons polygons = TerrainPolygonBuilder::build(
 				m_coord,
 				m_worldSeed,
@@ -112,7 +113,6 @@ namespace world {
 				},
 				rivers,
 				ponds,
-				kApronTiles,
 				grid
 			);
 			polygonsMs = stageMs();
@@ -229,7 +229,7 @@ namespace world {
 		const ChunkPlace tilePlace{
 			args.coord, static_cast<double>(args.localX) * static_cast<double>(kTileSize), static_cast<double>(args.localY) * static_cast<double>(kTileSize)
 		};
-		const glm::dvec2 tileMeters = args.hydrology != nullptr ? args.hydrology->hydrologyMeters(tilePlace) : glm::dvec2(0.0);
+		const glm::dvec2 tileMeters = args.hydrology != nullptr ? args.hydrology->hydrologyMeters(*args.grid, tilePlace) : glm::dvec2(0.0);
 
 		// River channels from the coarse 3D drainage graph override the biome
 		// surface. Continuous across chunk seams: the channel geometry is a

@@ -26,28 +26,6 @@ namespace {
 
 } // namespace
 
-TEST(LatticeTest, LandingLaidCellsAreTheNominalSizeFromZero) {
-	const Lattice lattice = WorldGrid::landingLaid().lattice(12.0);
-	EXPECT_EQ(lattice.cellsAround(), 0);
-	EXPECT_EQ(lattice.column(meters(25.0)), (LatticeAxis{.cell = 2, .remainderMeters = 1.0}));
-	EXPECT_EQ(lattice.column(meters(-1.0)), (LatticeAxis{.cell = -1, .remainderMeters = 11.0}));
-	EXPECT_EQ(lattice.row(meters(-24.0)), (LatticeAxis{.cell = -2, .remainderMeters = 0.0}));
-	EXPECT_EQ(lattice.wrapColumn(-7), -7);
-	EXPECT_EQ(lattice.cellMetersEast(), 12.0);
-	EXPECT_EQ(lattice.cellMetersNorth(), 12.0);
-}
-
-// The integer split gives what the float generation code took from whole metres: the cell is
-// floor(metres / size) and the remainder whole metres, at any distance from the landing.
-TEST(LatticeTest, LandingLaidMatchesTheWholeMeterSplitFarOut) {
-	const Lattice		 lattice = WorldGrid::landingLaid().lattice(96.0);
-	const std::int64_t	 farMeters = -3'000'017;
-	const LatticeAxis	 axis = lattice.column(farMeters * kPerMeter);
-	const std::int64_t	 cell = farMeters / 96 - (farMeters % 96 != 0 ? 1 : 0);
-	EXPECT_EQ(axis.cell, cell);
-	EXPECT_EQ(axis.remainderMeters, static_cast<double>(farMeters - cell * 96));
-}
-
 TEST(LatticeTest, ASizeThatDividesTheWidthWrapsAsItIs) {
 	const Lattice lattice = kSmallSheet.lattice(16.0);
 	EXPECT_EQ(lattice.cellsAround(), kSmallWidth / (16 * kPerMeter));

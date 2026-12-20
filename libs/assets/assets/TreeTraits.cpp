@@ -126,30 +126,12 @@ namespace assets {
 
 	} // namespace
 
-	TraitCell traitCell(glm::vec2 worldPosition) {
-		return {static_cast<int32_t>(worldPosition.x * 10.0F), static_cast<int32_t>(worldPosition.y * 10.0F)};
-	}
-
-	TreeTraits computeTreeTraits(const AssetDefinition& def, glm::vec2 worldPosition, uint64_t worldSeed) {
-		const TraitCell cell = traitCell(worldPosition);
-		return traitsOf(def, cell, worldSeed, [cell, worldSeed] {
-			const float x = static_cast<float>(cell.x) * 0.1F;
-			const float y = static_cast<float>(cell.y) * 0.1F;
-			return FieldReads{
-				.age = world::grove::warpedNoise(x, y, kAgeFeatureMeters, worldSeed ^ kAgeFieldSalt),
-				.grove = world::grove::groveValue(x, y, worldSeed),
-			};
-		});
-	}
-
 	TraitCell traitCell(const world::WorldGrid& sheet, world::ChunkCoordinate chunk, glm::dvec2 metersInChunk) {
 		using world::nanometers::floorDivide;
 		using world::nanometers::fromMeters;
 		using world::nanometers::kPerChunk;
-		int64_t x = static_cast<int64_t>(chunk.column()) * kPerChunk + fromMeters(metersInChunk.x);
-		if (sheet.wraps()) {
-			x = world::nanometers::floorModulo(x, sheet.widthNanometers());
-		}
+		const int64_t x =
+			world::nanometers::floorModulo(static_cast<int64_t>(chunk.column()) * kPerChunk + fromMeters(metersInChunk.x), sheet.widthNanometers());
 		const int64_t y = static_cast<int64_t>(chunk.row()) * kPerChunk + fromMeters(metersInChunk.y);
 		return {floorDivide(x, kTraitCellNanometers), floorDivide(y, kTraitCellNanometers)};
 	}
@@ -168,15 +150,5 @@ namespace assets {
 		});
 	}
 
-	TreeTraits placedTreeTraits(
-		const AssetDefinition& def,
-		const world::WorldGrid& sheet,
-		world::ChunkCoordinate	chunk,
-		glm::dvec2				metersInChunk,
-		glm::vec2				generationMeters,
-		uint64_t				worldSeed
-	) {
-		return sheet.wraps() ? computeTreeTraits(def, sheet, chunk, metersInChunk, worldSeed) : computeTreeTraits(def, generationMeters, worldSeed);
-	}
 
 } // namespace assets

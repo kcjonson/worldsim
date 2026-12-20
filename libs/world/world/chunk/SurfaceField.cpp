@@ -113,7 +113,7 @@ namespace world {
 		// the fine term can stop after its first: its expressions in its order, so the
 		// sums are its bits where the lattice is the nominal one. The position is a cell of
 		// the term's lattice (WorldGrid::lattice) and how far into it, found in integers
-		// from the sheet tile, so on a sheet that wraps the cells close round it whatever
+		// from the sheet tile, so the cells close round the sheet whatever
 		// their size. land.glsl's splitNoisePoint and splitNoiseOctave are these.
 		struct SplitNoisePoint {
 			int64_t qx;

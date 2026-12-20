@@ -4,6 +4,8 @@
 #include "world/chunk/Chunk.h"
 #include "world/chunk/GroundMacro.h"
 #include "world/chunk/MockWorldSampler.h"
+#include "world/coordinates/Nanometers.h"
+#include "world/coordinates/WorldPointTestSupport.h"
 #include "world/generation/GroveField.h"
 
 #include <gtest/gtest.h>
@@ -27,7 +29,7 @@ namespace world {
 						coverAt((coord.column() * kChunkSize) + (i * kGroundMacroMetersPerTexel), (coord.row() * kChunkSize) + (j * kGroundMacroMetersPerTexel));
 				}
 			}
-			fillGroundMacro(WorldGrid::landingLaid(), coord, kSeed, cover, rgba);
+			fillGroundMacro(test::earthSheet(), coord, kSeed, cover, rgba);
 			return rgba;
 		}
 
@@ -112,13 +114,14 @@ namespace world {
 	// floor's edge, alpha is exactly 0.
 	TEST(GroundMacroTest, AGladeUnderFullCoverHasNoFloor) {
 		const ChunkCoordinate	   coord{Sheet::Main, -2, 1};
-		const std::vector<uint8_t> rgba = fill(coord, fullCover);
-		size_t					   glade = 0;
+		const std::vector<uint8_t>	rgba = fill(coord, fullCover);
+		const grove::SheetGroveField grove(test::earthSheet(), kSeed);
+		size_t						glade = 0;
 		for (int32_t j = 0; j < kGroundMacroSide; ++j) {
 			for (int32_t i = 0; i < kGroundMacroSide; ++i) {
-				const auto x = static_cast<float>((coord.column() * kChunkSize) + (i * kGroundMacroMetersPerTexel));
-				const auto y = static_cast<float>((coord.row() * kChunkSize) + (j * kGroundMacroMetersPerTexel));
-				if (grove::groveValue(x, y, kSeed) <= grove::kFloorEdgeLo) {
+				const std::int64_t x = static_cast<std::int64_t>((coord.column() * kChunkSize) + (i * kGroundMacroMetersPerTexel)) * nanometers::kPerMeter;
+				const std::int64_t y = static_cast<std::int64_t>((coord.row() * kChunkSize) + (j * kGroundMacroMetersPerTexel)) * nanometers::kPerMeter;
+				if (grove.groveValue(x, y) <= grove::kFloorEdgeLo) {
 					ASSERT_EQ(texel(rgba.data(), i, j)[3], 0) << i << ", " << j;
 					++glade;
 				}
@@ -137,7 +140,7 @@ namespace world {
 		}
 		const MockWorldSampler sampler(12345);
 		auto				   generated = [&](ChunkCoordinate coord) {
-			  auto chunk = std::make_unique<Chunk>(coord, sampler.sampleChunk(coord), sampler.getWorldSeed(), cover);
+			  auto chunk = std::make_unique<Chunk>(coord, sampler.sampleChunk(coord), sampler.getWorldSeed(), test::earthSheet(), cover);
 			  chunk->generate();
 			  return chunk;
 		};

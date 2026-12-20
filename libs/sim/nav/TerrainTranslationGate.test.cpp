@@ -1,5 +1,5 @@
 // The translation gate for terrain (docs/technical/world-coordinates.md section 10, section 13 steps 12 and 16): a pond
-// generated in a chunk near the landing, 3,000 km and 10,000 km out on the landing-laid sheet, and either side of the small
+// generated in a chunk near the landing, 3,000 km and 10,000 km out on the Earth-sized main sheet, and either side of the small
 // wrapping sheet's seam, read through the readers that take a chunk's stored rings: the terrain's pace, the chunk's
 // point queries (what the shore fact and the wading pace read), nav's water gathering, and placement's water veto.
 // Each must answer as the stored rings do at the point's exact millimetres in the chunk, which the gate works out
@@ -124,11 +124,11 @@ namespace nav {
 
 	TEST(TerrainTranslationGateTest, EveryReaderAnswersAsTheStoredRingsWhereverThePondLies) {
 		{
-			const world::WorldGrid::Scope grid{world::WorldGrid::landingLaid()};
-			// Near the landing, 3,000 km east and 1,000 km south, and just over 10,000 km east.
-			for (const world::ChunkCoordinate chunk : {world::ChunkCoordinate{world::Sheet::Main, 3, 2}, world::ChunkCoordinate{world::Sheet::Main, -1, 1},
+			const world::WorldGrid::Scope grid{world::test::earthSheet()};
+			// Near the sheet's zero, just west of its seam, 3,000 km east and 1,000 km south, and just over 10,000 km east.
+			for (const world::ChunkCoordinate chunk : {world::ChunkCoordinate{world::Sheet::Main, 3, 2}, world::ChunkCoordinate{world::Sheet::Main, 55'295, 1},
 													   world::ChunkCoordinate{world::Sheet::Main, 6003, -1998}, world::ChunkCoordinate{world::Sheet::Main, 19532, 0}}) {
-				const std::string label = "landing-laid (" + std::to_string(chunk.column()) + ", " + std::to_string(chunk.row()) + ")";
+				const std::string label = "Earth-sized main sheet (" + std::to_string(chunk.column()) + ", " + std::to_string(chunk.row()) + ")";
 				Tally			  tally;
 				expectReadersAgree(chunk, label, tally);
 				EXPECT_GT(tally.water, 5000U) << label << ": the pond is there";

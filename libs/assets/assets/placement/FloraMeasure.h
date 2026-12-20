@@ -130,7 +130,8 @@ namespace assets {
 	// one, else of its per-harvest amount; 0 when it does not yield Wood.
 	[[nodiscard]] double woodPerTree(const AssetDefinition& def);
 
-	// Measures `entities` over `rect`. `loadedAreas` are the disjoint squares placement
+	// Measures `entities` over `rect`, whose metres, and `loadedAreas`', are east and north of `origin`.
+	// `loadedAreas` are the disjoint squares placement
 	// holds data for (loaded chunks); only their overlap with the rect is measured.
 	// Entities that are not tall occluders are skipped. A tall occluder is counted when
 	// its position is inside the rect and a loaded area, in `defs` when its def is a
@@ -140,6 +141,7 @@ namespace assets {
 	// violation: it allocates nothing and returns a default-constructed (empty)
 	// measurement, never a truncated one.
 	[[nodiscard]] FloraMeasurement measureFlora(
+		world::WorldPoint									   origin,
 		const FloraRect&									   rect,
 		const std::vector<FloraRect>&						   loadedAreas,
 		const std::vector<PlacementExecutor::PlacedHit>&	   entities,
@@ -147,10 +149,12 @@ namespace assets {
 		const CrownLookup&									   crowns
 	);
 
-	// The trees among `entities` whose age class is named `ageClass`, nearest to `near` first,
+	// The trees among `entities` whose age class is named `ageClass`, nearest to `near` (metres east and north of
+	// `origin`, as the sightings' positions are) first,
 	// at most `limit`. With `defName` set, only trees of that def. A tree is what measureFlora
 	// counts as one.
 	[[nodiscard]] std::vector<FloraTreeSighting> nearestTreesOfAge(
+		world::WorldPoint									   origin,
 		glm::vec2											   near,
 		const std::string&									   ageClass,
 		const std::string&									   defName,

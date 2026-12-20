@@ -22,10 +22,13 @@
 #include <world/chunk/GeneratedWorldSampler.h>
 #include <world/chunk/TerrainPolygons.h>
 #include <world/coordinates/Frame.h>
+#include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
+#include <world/planet/PlanetLocator.h>
 #include <worldgen/io/PlanetIO.h>
 #include <worldgen/sampling/LandingSite.h>
 
+#include <glm/vec2.hpp>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -42,7 +45,7 @@
 namespace {
 
 	struct PinnedChunk {
-		world::ChunkCoordinate coord;
+		glm::ivec2	coord; // chunks east and north of the landing's chunk
 		const char*			   holds;
 		std::size_t			   entities;
 		std::uint64_t		   hash;
@@ -50,23 +53,16 @@ namespace {
 		std::uint64_t		   terrainHash; // its terrain rings, nav rings, and thalwegs
 	};
 
-	// The water and terrain hashes were recorded on main before rivers, ponds, and the terrain noise went
-	// through WorldGrid. Chunks with no water in their square share the empty-rings terrain hash. The
-	// placement counts and hashes were re-recorded when placement took its keyed draws (world coordinates
-	// step 17): every candidate's numbers are its own, relationships scale the spawn chance and reach
-	// across chunk borders in the neighbour's own biome, and the spawn order walks the defs by name.
-	// (0, 0)'s terrain re-recorded when the builder moved into the chunk's frame: its river's centerline
-	// is summed span by span from each span's first node, and a millimetre tie rounds up. The placement
-	// hashes were re-recorded again when placed entities came to hold their offset in their chunk floored
-	// to the micrometre (section 5): the counts held, and the float positions hashed moved in their last
-	// bits. Loading the view config first, so the parts defs load too, moves no hash.
+	// Every hash re-recorded at the flip (world coordinates step 17), when Quick Start moved onto the planet's main
+	// sheet: the chunks are counted from the landing's own chunk there, and every position is hashed from that
+	// chunk's corner. The pinned chunks were chosen again from the survey for what they hold.
 	const std::vector<PinnedChunk> kPinned = {
-		{{world::Sheet::Main, 0, 0}, "the landing, by its river", 27632, 0xf74ffaf5c49962f2ULL, 0xc051b1f59dc1fcd6ULL, 0x46d7b4a653dfa6c6ULL},
-		{{world::Sheet::Main, 2, 2}, "a wide reach of the river", 44844, 0x74324db34c0e3b1cULL, 0xbf50d315b9c6c7fdULL, 0x06d1af4856ef9a2bULL},
-		{{world::Sheet::Main, 3, 1}, "a river meeting a pond in forest", 73720, 0xfb3cce74253ee2dbULL, 0xc3254ecdad4662bcULL, 0x81d23fd7003c2305ULL},
-		{{world::Sheet::Main, 5, 0}, "ponds in grassland", 148396, 0x327f5592fd46cbe5ULL, 0x073cb928be2cee15ULL, 0x81d23fd7003c2305ULL},
-		{{world::Sheet::Main, -2, -2}, "dense forest, dry", 24321, 0x59013f7fb8b5c5f3ULL, 0x88201fb960ff6465ULL, 0x81d23fd7003c2305ULL},
-		{{world::Sheet::Main, 4, 1}, "a pond's rim", 152489, 0x0ec4c7098248a58aULL, 0x8734dd1cfba9f8daULL, 0x70ef0cce5a767f5eULL},
+		{{0, 0}, "the landing, by its river", 25555, 0xc956369eccf9ccf8ULL, 0xdc702e1fda6e1c35ULL, 0xf4c7b7348f415864ULL},
+		{{1, -1}, "a wide reach of the river", 30021, 0x2522d91596d06b00ULL, 0xc3cf79e447cf7576ULL, 0x1161c4cb5645ce1cULL},
+		{{3, 0}, "a river meeting ponds in forest", 26306, 0x96ad8669d04fe4d8ULL, 0x2fcff034527ad9bdULL, 0x81d23fd7003c2305ULL},
+		{{-6, -4}, "ponds in grassland", 70765, 0xec8382ad61d2ba22ULL, 0x2f5a5b7cdc2b550eULL, 0xf2a02396b78db3e9ULL},
+		{{-3, -3}, "dense forest, dry", 27605, 0x12cda1f315b840b9ULL, 0x88201fb960ff6465ULL, 0x81d23fd7003c2305ULL},
+		{{4, 0}, "a pond's rim", 25530, 0xb448644eb2ed78f7ULL, 0xaf3012064f55605aULL, 0x81d23fd7003c2305ULL},
 	};
 
 	struct Hasher {
@@ -95,10 +91,12 @@ namespace {
 	};
 
 	// The entities of `chunk`'s index.
-	std::uint64_t hashOf(world::ChunkCoordinate chunk, std::vector<assets::PlacedEntity> entities) {
+	std::uint64_t hashOf(world::WorldPoint landingCorner, world::ChunkCoordinate chunk, std::vector<assets::PlacedEntity> entities) {
 		const auto bitsOf = [](float number) { return std::bit_cast<std::uint32_t>(number); };
-		// The hashes were recorded over the float position from the landing and the depth key; both are rebuilt from the point.
-		const auto positionOf = [chunk](const assets::PlacedEntity& entity) { return world::offset(world::WorldPoint{}, entity.point(chunk)); };
+		// Hashed over the float position from the landing chunk's corner and the depth key, both rebuilt from the point.
+		const auto positionOf = [&](const assets::PlacedEntity& entity) {
+			return world::offset(landingCorner, entity.point(world::WorldGrid::active(), chunk));
+		};
 		std::sort(entities.begin(), entities.end(), [&](const assets::PlacedEntity& a, const assets::PlacedEntity& b) {
 			if (a.defName != b.defName) {
 				return a.defName < b.defName;
@@ -153,7 +151,7 @@ namespace {
 		return hasher.value;
 	}
 
-	// Points the chunk holds in its own frame, hashed in landing millimetres.
+	// Points the chunk holds in its own frame, hashed in millimetres from the landing chunk's corner.
 	void addPoints(Hasher& hasher, const std::vector<geometry::Vec2i64>& points, geometry::Vec2i64 corner) {
 		hasher.add(static_cast<std::uint64_t>(points.size()));
 		for (const geometry::Vec2i64& point : points) {
@@ -176,10 +174,11 @@ namespace {
 		}
 	}
 
-	std::uint64_t terrainHashOf(const world::Chunk& chunk) {
+	std::uint64_t terrainHashOf(world::WorldPoint landingCorner, const world::Chunk& chunk) {
 		const world::ChunkTerrainPolygons& polygons = chunk.terrainPolygons();
-		// The chunk's corner in millimetres from the landing, the place the pinned hashes were recorded from.
-		const geometry::Vec2i64			   corner = world::Frame::at(world::WorldPoint{}).millimeters(world::WorldPoint(chunk.coordinate(), glm::dvec2(0.0)));
+		// The chunk's corner in millimetres from the landing chunk's corner.
+		const geometry::Vec2i64 corner =
+			world::Frame::at(landingCorner).millimeters(world::WorldPoint(world::WorldGrid::active(), chunk.coordinate(), glm::dvec2(0.0)));
 		Hasher							   hasher;
 		addRings(hasher, polygons.rings, corner);
 		addRings(hasher, polygons.navRings, corner);
@@ -222,20 +221,22 @@ namespace {
 			}
 			planet = worldgen::loadPlanet(planetPath);
 			if (planet) {
+				grid = std::make_unique<world::WorldGrid::Scope>(world::WorldGrid::planet(planet->derived.planetRadiusMeters).value());
 				const std::vector<worldgen::LandingSite> sites = worldgen::findSuggestedLandingSites(
 					planet,
 					assets::biomeProvisionsFromDefinitions(registry),
-					worldgen::SheetMapping::landingLaid(planet->derived.planetRadiusMeters, 0.0, 0.0),
+					world::WorldGrid::active().sheetMapping(planet->derived.planetRadiusMeters),
 					worldgen::quickStartSiteQuery()
 				);
 				if (!sites.empty()) {
-					landing = sites.front().origin;
+					landingChunk = world::pointAt(world::WorldGrid::active(), planet->derived.planetRadiusMeters, sites.front().origin).chunk();
 					found = true;
 				}
 			}
 		}
 		static void TearDownTestSuite() {
 			assets::AssetRegistry::Get().clear();
+			grid.reset();
 			planet.reset();
 		}
 
@@ -248,8 +249,13 @@ namespace {
 			ASSERT_TRUE(found) << "the planet has no Quick Start landing site";
 		}
 
+		// The chunk the given number of chunks east and north of the landing's.
+		[[nodiscard]] static world::ChunkCoordinate fromLanding(glm::ivec2 steps) {
+			return world::WorldGrid::active().neighbor(landingChunk, steps.x, steps.y).value();
+		}
+
 		[[nodiscard]] std::unique_ptr<world::ChunkManager> chunkManager() const {
-			auto sampler = std::make_unique<world::GeneratedWorldSampler>(planet, landing.latDeg, landing.lonDeg);
+			auto sampler = std::make_unique<world::GeneratedWorldSampler>(planet, world::WorldGrid::active());
 			auto chunks =
 				std::make_unique<world::ChunkManager>(std::move(sampler), assets::canopyCoverFromDefinitions(assets::AssetRegistry::Get()));
 			chunks->setLoadRadius(0);
@@ -257,7 +263,8 @@ namespace {
 		}
 
 		inline static std::shared_ptr<const worldgen::GeneratedWorld> planet;
-		inline static worldgen::LatLon								  landing{};
+		inline static std::unique_ptr<world::WorldGrid::Scope>			  grid;
+		inline static world::ChunkCoordinate							  landingChunk;
 		inline static bool											  found = false;
 		inline static std::vector<std::string>						  loadErrors;
 	};
@@ -270,23 +277,25 @@ TEST_F(QuickStartChunks, PlaceWhatTheyPlacedBefore) {
 	executor.initialize();
 	std::unordered_set<world::ChunkCoordinate> processed;
 	assets::AsyncChunkProcessor				   processor(executor, processed);
-	const world::GeneratedWorldSampler		   sampler(planet, landing.latDeg, landing.lonDeg);
+	const world::GeneratedWorldSampler		   sampler(planet, world::WorldGrid::active());
+	const world::WorldPoint					   landingCorner(world::WorldGrid::active(), landingChunk, glm::dvec2(0.0));
 
 	for (const PinnedChunk& pinned : kPinned) {
-		chunks->update(world::WorldPoint(pinned.coord, glm::dvec2(world::kChunkWorldSize / 2.0F)));
+		const world::ChunkCoordinate coord = fromLanding(pinned.coord);
+		chunks->update(world::WorldPoint(world::WorldGrid::active(), coord, glm::dvec2(world::kChunkSize / 2.0)));
 		chunks->finishPendingGeneration();
-		const world::Chunk* chunk = chunks->getChunk(pinned.coord);
+		const world::Chunk* chunk = chunks->getChunk(coord);
 		ASSERT_NE(chunk, nullptr);
 		processor.launchTask(chunk);
 		processor.waitAll();
-		const assets::SpatialIndex* index = executor.getChunkIndex(pinned.coord);
+		const assets::SpatialIndex* index = executor.getChunkIndex(coord);
 		ASSERT_NE(index, nullptr);
 		const std::vector<assets::PlacedEntity> entities = index->allEntities();
-		const std::uint64_t						hash = hashOf(pinned.coord, entities);
-		const std::uint64_t						waterHash = waterHashOf(sampler.sampleChunk(pinned.coord));
-		const std::uint64_t						terrainHash = terrainHashOf(*chunk);
+		const std::uint64_t						hash = hashOf(landingCorner, coord, entities);
+		const std::uint64_t						waterHash = waterHashOf(sampler.sampleChunk(coord));
+		const std::uint64_t						terrainHash = terrainHashOf(landingCorner, *chunk);
 		std::printf(
-			"pinned chunk (%d, %d), %s: %zu entities, hash 0x%016llx, water 0x%016llx, terrain 0x%016llx\n", pinned.coord.column(), pinned.coord.row(),
+			"pinned chunk (%d, %d), %s: %zu entities, hash 0x%016llx, water 0x%016llx, terrain 0x%016llx\n", pinned.coord.x, pinned.coord.y,
 			pinned.holds, entities.size(), static_cast<unsigned long long>(hash), static_cast<unsigned long long>(waterHash),
 			static_cast<unsigned long long>(terrainHash)
 		);
@@ -299,10 +308,10 @@ TEST_F(QuickStartChunks, PlaceWhatTheyPlacedBefore) {
 
 // Not a test: lists the chunks near the landing with what each holds, to choose the pinned ones.
 TEST_F(QuickStartChunks, DISABLED_Survey) {
-	const world::GeneratedWorldSampler sampler(planet, landing.latDeg, landing.lonDeg);
+	const world::GeneratedWorldSampler sampler(planet, world::WorldGrid::active());
 	for (int32_t y = -6; y <= 6; ++y) {
 		for (int32_t x = -6; x <= 6; ++x) {
-			const world::ChunkSampleResult sample = sampler.sampleChunk({world::Sheet::Main, x, y});
+			const world::ChunkSampleResult sample = sampler.sampleChunk(fromLanding({x, y}));
 			int water = 0;
 			for (const float elevation : sample.cornerElevations) {
 				water += elevation <= 0.0F ? 1 : 0;

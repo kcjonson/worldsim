@@ -39,7 +39,6 @@
 
 #include <debug/Tunables.h>
 
-#include <ecs/components/Task.h>
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/InventoryMass.h>
@@ -64,6 +63,7 @@
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/StructureHealth.h>
 #include <ecs/components/Traits.h>
+#include <ecs/components/Task.h>
 #include <ecs/components/Task.h>
 #include <ecs/EntityPosition.h>
 #include <world/coordinates/Frame.h>
@@ -1211,7 +1211,7 @@ namespace world_sim {
 			}
 			gather(*at.point + glm::dvec2(-kMarkReachMeters), glm::vec2(2.0F * kMarkReachMeters));
 			const auto reach = [&](const assets::PlacementExecutor::PlacedHit& hit) {
-				return glm::length(world::offset(*at.point, hit.entity->point(hit.chunk)));
+				return glm::length(world::offset(*at.point, hit.point));
 			};
 			const auto nearest = std::ranges::min_element(things, {}, reach);
 			if (nearest == things.end() || reach(*nearest) > kMarkReachMeters) {
@@ -1223,7 +1223,7 @@ namespace world_sim {
 		std::size_t	 count = 0;
 		for (const assets::PlacementExecutor::PlacedHit& hit : things) {
 			const uint32_t			defNameId = assetRegistry.getDefNameId(hit.entity->defName);
-			const world::WorldPoint thingAt = hit.entity->point(hit.chunk);
+			const world::WorldPoint thingAt = hit.point;
 			if (clearing) {
 				count += registry.unmark(ecs::placeKey(thingAt, defNameId)) ? 1U : 0U;
 			} else {
@@ -1461,10 +1461,11 @@ namespace world_sim {
 				if (index == nullptr) {
 					continue;
 				}
-				const glm::vec2 corner(devMetersFromLanding(world::WorldPoint(coord, glm::dvec2(0.0))));
+				const world::WorldGrid& grid = m_ctx.placementIndex->placedGrid();
+				const glm::vec2			corner(devMetersFromLanding(world::WorldPoint(grid, coord, glm::dvec2(0.0))));
 				loadedAreas.push_back({corner.x, corner.y, corner.x + world::kChunkWorldSize, corner.y + world::kChunkWorldSize});
-				for (const assets::PlacedEntity* entity : index->queryBox(assets::metersInChunk(world::WorldGrid::active(), coord, low), glm::vec2(size))) {
-					entities.push_back({coord, entity});
+				for (const assets::PlacedEntity* entity : index->queryBox(assets::metersInChunk(grid, coord, low), glm::vec2(size))) {
+					entities.push_back({coord, entity, entity->point(grid, coord)});
 				}
 			}
 		};
@@ -1508,7 +1509,7 @@ namespace world_sim {
 			gather({nearX - kNearSearchMeters, nearY - kNearSearchMeters, nearX + kNearSearchMeters, nearY + kNearSearchMeters});
 			describeDefs();
 			const std::vector<assets::FloraTreeSighting> trees =
-				assets::nearestTreesOfAge({nearX, nearY}, age, defName, assets::kFloraNearestMax, entities, traits);
+				assets::nearestTreesOfAge(devLandingPoint(), {nearX, nearY}, age, defName, assets::kFloraNearestMax, entities, traits);
 
 			std::ostringstream json;
 			json << std::fixed << std::setprecision(2) << "{\"age\":\"" << jsonEscape(age) << "\",\"near\":[" << nearX << "," << nearY
@@ -1555,7 +1556,7 @@ namespace world_sim {
 		gather({rect.minX - kCrownReachMeters, rect.minY - kCrownReachMeters, rect.maxX + kCrownReachMeters, rect.maxY + kCrownReachMeters});
 		describeDefs();
 		const assets::FloraMeasurement m =
-			assets::measureFlora(rect, loadedAreas, entities, traits, [&registry](const assets::PlacedEntity& tree) {
+			assets::measureFlora(devLandingPoint(), rect, loadedAreas, entities, traits, [&registry](const assets::PlacedEntity& tree) {
 				const assets::AssetSilhouette* sil = registry.getSilhouette(tree.templateId);
 				return sil != nullptr && sil->valid ? &sil->rings : nullptr;
 			});

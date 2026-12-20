@@ -1,5 +1,5 @@
 // The translation gate for player visibility (docs/technical/world-coordinates.md section 10, section 13 step 14):
-// one scenario on flat synthetic ground, shifted by whole chunks near and far (to 10,000 km) on the landing-laid sheet and astride
+// one scenario on flat synthetic ground, shifted by whole chunks near and far (to 10,000 km) on the Earth-sized main sheet and astride
 // the small wrapping sheet's seam and its half-width line, gives bit-identical sight, seen record, and remembered places measured from its
 // shifted origin. A colonist lands, walks past a built wall's free end and two placed bodies nav hands vision (one
 // opaque, one soft), and sees a still mover and a placed thing to remember; then what he saw is committed. The
@@ -436,7 +436,7 @@ namespace ecs {
 	TEST_F(VisionTranslationGateTest, WholeChunkShiftsGiveTheSameSightAndRecord) {
 		Trace base;
 		{
-			SCOPED_TRACE("landing-laid sheet, by the landing");
+			SCOPED_TRACE("Earth-sized main sheet, by the sheet's zero");
 			base = runScenario({world::Sheet::Main, 3, 2});
 		}
 
@@ -460,9 +460,9 @@ namespace ecs {
 			EXPECT_EQ(shifted.record, base.record);
 			EXPECT_EQ(shifted.remembered, base.remembered);
 		};
-		expectSame("landing-laid sheet, a few chunks over", {world::Sheet::Main, 8, -2});
-		expectSame("landing-laid sheet, 3,000 km east and 1,000 km south", {world::Sheet::Main, 6003, -1998});
-		expectSame("landing-laid sheet, just over 10,000 km east", {world::Sheet::Main, 19532, 0});
+		expectSame("Earth-sized main sheet, a few chunks over", {world::Sheet::Main, 8, -2});
+		expectSame("Earth-sized main sheet, 3,000 km east and 1,000 km south", {world::Sheet::Main, 6003, -1998});
+		expectSame("Earth-sized main sheet, just over 10,000 km east", {world::Sheet::Main, 19532, 0});
 
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
 		expectSame("small wrapping sheet", {world::Sheet::Main, 5, 3});

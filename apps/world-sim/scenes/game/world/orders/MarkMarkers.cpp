@@ -70,7 +70,7 @@ namespace world_sim {
 		Top					   top{.placementRevision = placement.indexRevision()};
 		for (const assets::PlacementExecutor::PlacedHit& hit : placement.placedNear(mark.position, kResolveMeters)) {
 			const assets::PlacedEntity& thing = *hit.entity;
-			const world::WorldPoint		thingAt = thing.point(hit.chunk);
+			const world::WorldPoint		thingAt = hit.point;
 			if (thing.defName != defName || ecs::placeKey(thingAt, mark.defNameId) != mark.target) {
 				continue;
 			}

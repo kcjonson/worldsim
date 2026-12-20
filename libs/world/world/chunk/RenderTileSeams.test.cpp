@@ -11,6 +11,7 @@
 #include "world/chunk/RiverTestWorld.h"
 #include "world/chunk/SurfaceField.h"
 #include "world/coordinates/WorldGrid.h"
+#include "world/coordinates/WorldPointTestSupport.h"
 
 #include <core/IntegerDivision.h>
 
@@ -37,7 +38,7 @@ namespace {
 			ChunkMap			   out;
 			for (int32_t y = 0; y <= 1; ++y) {
 				for (int32_t x = 0; x <= 1; ++x) {
-					auto chunk = std::make_unique<Chunk>(ChunkCoordinate{Sheet::Main, x, y}, sampler.sampleChunk({Sheet::Main, x, y}), sampler.getWorldSeed());
+					auto chunk = std::make_unique<Chunk>(ChunkCoordinate{Sheet::Main, x, y}, sampler.sampleChunk({Sheet::Main, x, y}), sampler.getWorldSeed(), world::WorldGrid::active());
 					chunk->generate();
 					out[{x, y}] = std::move(chunk);
 				}
@@ -52,9 +53,23 @@ namespace {
 		return it == chunks.end() ? nullptr : it->second.get();
 	}
 
+	/// The chunk column and row a map's key (0, 0) stands for: a map's keys are steps from a chunk that need not be
+	/// the sheet's zero, and its block never crosses the seam.
+	std::pair<int64_t, int64_t> keyOrigin(const ChunkMap& chunks) {
+		const auto& [key, chunk] = *chunks.begin();
+		return {chunk->coordinate().column() - key.first, chunk->coordinate().row() - key.second};
+	}
+
+	/// The tile of the south-west corner of the chunk at `key`.
+	std::pair<int64_t, int64_t> cornerTile(const ChunkMap& chunks, std::pair<int32_t, int32_t> key) {
+		const auto [column, row] = keyOrigin(chunks);
+		return {(column + key.first) * kChunkSize, (row + key.second) * kChunkSize};
+	}
+
 	/// The chunk whose own square holds world tile (tx, ty), if generated.
 	const Chunk* ownerOf(const ChunkMap& chunks, int64_t tx, int64_t ty) {
-		return chunkAt(chunks, geometry::floorDiv(tx, kChunkSize), geometry::floorDiv(ty, kChunkSize));
+		const auto [column, row] = keyOrigin(chunks);
+		return chunkAt(chunks, geometry::floorDiv(tx, kChunkSize) - column, geometry::floorDiv(ty, kChunkSize) - row);
 	}
 
 	// Every render tile a chunk holds outside its own square (its render apron) equals
@@ -73,8 +88,7 @@ namespace {
 				}
 			}
 			const RenderTileView view	 = chunk->renderTiles();
-			const int64_t		 originX = static_cast<int64_t>(coord.first) * kChunkSize;
-			const int64_t		 originY = static_cast<int64_t>(coord.second) * kChunkSize;
+			const auto [originX, originY] = cornerTile(chunks, coord);
 			for (int64_t ty = originY - kRenderApronTiles; ty < originY + kChunkSize + kRenderApronTiles; ++ty) {
 				for (int64_t tx = originX - kRenderApronTiles; tx < originX + kChunkSize + kRenderApronTiles; ++tx) {
 					const Chunk* owner = ownerOf(chunks, tx, ty);
@@ -129,7 +143,7 @@ namespace {
 	// world field.
 	FieldTally expectFieldAgreesAcrossBorders(const ChunkMap& chunks, uint64_t worldSeed) {
 		const SurfaceFieldParams params = defaultSurfaceFieldParams(worldSeed);
-		const LandWarpLattices	 lattices = landWarpLattices(WorldGrid::landingLaid(), params);
+		const LandWarpLattices	 lattices = landWarpLattices(test::earthSheet(), params);
 		constexpr int64_t		 kBand	= 8;
 
 		FieldTally tally;
@@ -150,8 +164,7 @@ namespace {
 		};
 
 		for (const auto& [coord, chunk] : chunks) {
-			const int64_t x0 = static_cast<int64_t>(coord.first) * kChunkSize;
-			const int64_t y0 = static_cast<int64_t>(coord.second) * kChunkSize;
+			const auto [x0, y0] = cornerTile(chunks, coord);
 			// The east border x = x0 + 512 and the south border y = y0 + 512, each
 			// sampled along its length at a depth sweeping [-2, 2) m.
 			if (chunkAt(chunks, coord.first + 1, coord.second) != nullptr) {

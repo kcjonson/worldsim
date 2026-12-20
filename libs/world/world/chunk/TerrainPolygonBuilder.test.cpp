@@ -185,7 +185,8 @@ namespace {
 		using ElevationAt = std::function<float(int32_t lx, int32_t ly)>;
 
 		CornerBiomeSampler(uint64_t seed, BiomeAt biomeAt, ElevationAt elevationAt)
-			: m_seed(seed),
+			: IWorldSampler(WorldGrid::active()),
+			  m_seed(seed),
 			  m_biomeAt(std::move(biomeAt)),
 			  m_elevationAt(std::move(elevationAt)) {}
 
@@ -242,7 +243,7 @@ namespace {
 	}
 
 	std::unique_ptr<Chunk> generateChunk(const IWorldSampler& sampler, ChunkCoordinate coord) {
-		auto chunk = std::make_unique<Chunk>(coord, sampler.sampleChunk(coord), sampler.getWorldSeed());
+		auto chunk = std::make_unique<Chunk>(coord, sampler.sampleChunk(coord), sampler.getWorldSeed(), world::WorldGrid::active());
 		chunk->generate();
 		return chunk;
 	}

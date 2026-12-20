@@ -17,6 +17,7 @@
 
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
+#include <world/coordinates/WorldGrid.h>
 
 #include <algorithm>
 #include <filesystem>
@@ -186,6 +187,9 @@ namespace assets {
 	TEST(WorldDepthSort, GatherMatchesOneStableSortAcrossChunksAndEdits) {
 		PlacementExecutor executor(AssetRegistry::Get());
 		std::unordered_set<world::ChunkCoordinate> processed;
+		// The chunks west of the sheet's zero are across its seam, in the sheet's last column.
+		const world::ChunkCoordinate west = world::WorldGrid::active().neighbor({world::Sheet::Main, 0, 0}, -1, 0).value();
+		const world::ChunkCoordinate southwest = world::WorldGrid::active().neighbor({world::Sheet::Main, 0, 0}, -1, -1).value();
 		// Every static and actor gets a template id of its own, which the stream's uprights carry, so an item names
 		// what it was gathered from. Actors' ids start at kFirstActorId.
 		constexpr uint32_t kFirstActorId = 1000;
@@ -217,9 +221,9 @@ namespace assets {
 		// Both sides of the origin, so the view spans four chunks; anchorY 3 and 5 tie across chunks. The
 		// static at (5, 8) has its anchorY far below the view's rows, which the cull must still reach.
 		addChunk({world::Sheet::Main, 0, 0}, {{{4.0F, 3.0F}, 3.0F}, {{9.0F, 1.0F}, 5.0F}, {{1.0F, 8.0F}, 8.0F}, {{2.0F, 2.0F}, 1.0F}, {{5.0F, 8.0F}, 45.0F}});
-		addChunk({world::Sheet::Main, -1, 0}, {{{-4.0F, 3.0F}, 3.0F}, {{-2.0F, 6.0F}, 6.0F}, {{-400.0F, 3.0F}, 2.0F}});
+		addChunk(west, {{{-4.0F, 3.0F}, 3.0F}, {{-2.0F, 6.0F}, 6.0F}, {{-400.0F, 3.0F}, 2.0F}});
 		addChunk({world::Sheet::Main, 0, -1}, {{{3.0F, -5.0F}, -4.0F}, {{6.0F, -1.0F}, 5.0F}});
-		addChunk({world::Sheet::Main, -1, -1}, {{{-3.0F, -3.0F}, 3.0F}});
+		addChunk(southwest, {{{-3.0F, -3.0F}, 3.0F}});
 
 		std::vector<EntitySprite> actors(2);
 		actors[0].position = {0.5F, 2.5F};
@@ -238,7 +242,7 @@ namespace assets {
 		};
 		// A static's position from the landing and depth key, as the stream's items carry them.
 		const auto landingPositionOf = [](world::ChunkCoordinate chunk, const PlacedEntity& entity) {
-			return world::offset(world::WorldPoint{}, entity.point(chunk));
+			return world::offset(world::WorldPoint{}, entity.point(world::WorldGrid::active(), chunk));
 		};
 		const auto landingAnchorOf = [&](world::ChunkCoordinate chunk, const PlacedEntity& entity) {
 			return landingPositionOf(chunk, entity).y + entity.anchorRise;
@@ -344,7 +348,7 @@ namespace assets {
 		gatherFrame();
 		EXPECT_EQ(out.size(), 12U); // the far static at x -400 is culled
 		EXPECT_EQ(entitiesOf(out), expected());
-		for (const world::ChunkCoordinate coord : {world::ChunkCoordinate{world::Sheet::Main, 0, -1}, world::ChunkCoordinate{world::Sheet::Main, -1, 0}, world::ChunkCoordinate{world::Sheet::Main, -1, -1}}) {
+		for (const world::ChunkCoordinate coord : {world::ChunkCoordinate{world::Sheet::Main, 0, -1}, west, southwest}) {
 			EXPECT_TRUE(staticChunks.contains(coord)) << "no static checked in chunk " << coord.column() << "," << coord.row();
 		}
 
@@ -368,11 +372,11 @@ namespace assets {
 		EXPECT_EQ(entitiesOf(out), expected());
 
 		// A chunk that unloads leaves the stream, and comes back with the index it reloads with.
-		processed.erase({world::Sheet::Main, -1, 0});
+		processed.erase(west);
 		gatherFrame();
 		EXPECT_EQ(out.size(), 9U);
 		EXPECT_EQ(entitiesOf(out), expected());
-		addChunk({world::Sheet::Main, -1, 0}, {{{-4.0F, 3.0F}, 7.0F}});
+		addChunk(west, {{{-4.0F, 3.0F}, 7.0F}});
 		gatherFrame();
 		EXPECT_EQ(out.size(), 10U);
 		EXPECT_EQ(entitiesOf(out), expected());
@@ -382,8 +386,8 @@ namespace assets {
 		gatherFrame();
 		EXPECT_EQ(entitiesOf(out), expected());
 		camera.setCenter(world::WorldPoint{} + glm::vec2(-390.0F, 0.0F));
-		processed.erase({world::Sheet::Main, -1, 0});
-		addChunk({world::Sheet::Main, -1, 0}, {{{-4.0F, 3.0F}, 7.0F}, {{-400.0F, 3.0F}, 2.0F}});
+		processed.erase(west);
+		addChunk(west, {{{-4.0F, 3.0F}, 7.0F}, {{-400.0F, 3.0F}, 2.0F}});
 		gatherFrame();
 		EXPECT_EQ(out.size(), 1U);
 		EXPECT_EQ(entitiesOf(out), expected());

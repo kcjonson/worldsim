@@ -134,7 +134,7 @@ namespace {
 	// `frameMeters` is the click in `frame`, where the entity is placed too.
 	bool placedUnderClick(const assets::PlacementExecutor::PlacedHit& hit, const world::Frame& frame, glm::vec2 frameMeters, float fallbackRadius) {
 		const assets::PlacedEntity& pe = *hit.entity;
-		return underClick(pe.templateId, assets::InstanceTransform(frame.meters(pe.point(hit.chunk)), pe.rotation, pe.scale), frameMeters, fallbackRadius);
+		return underClick(pe.templateId, assets::InstanceTransform(frame.meters(hit.point), pe.rotation, pe.scale), frameMeters, fallbackRadius);
 	}
 
 	bool spriteUnderClick(const assets::EntitySprite& sprite, glm::vec2 worldPos, float fallbackRadius) {
@@ -628,7 +628,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 			if (def == nullptr || !def->capabilities.hasAny()) {
 				continue;
 			}
-			if (visibility != nullptr && !visibility->isSeen(placedEntity->point(hit.chunk))) {
+			if (visibility != nullptr && !visibility->isSeen(hit.point)) {
 				continue;
 			}
 			if (!placedUnderClick(hit, clickFrame, worldPos, kSelectionRadius)) {
@@ -641,13 +641,13 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		// WorldDepthSort's stability): the candidate-key vector stays identical across
 		// same-spot clicks, so click-cycling advances instead of resetting.
 		const auto anchorYOf = [&clickFrame](const assets::PlacementExecutor::PlacedHit& hit) {
-			return clickFrame.meters(hit.entity->point(hit.chunk)).y + hit.entity->anchorRise;
+			return clickFrame.meters(hit.point).y + hit.entity->anchorRise;
 		};
 		std::stable_sort(hits.begin(), hits.end(), [&anchorYOf](const auto& a, const auto& b) {
 			return anchorYOf(a) > anchorYOf(b); // largest anchorY = frontmost
 		});
 		for (const assets::PlacementExecutor::PlacedHit& hit : hits) {
-			candidates.emplace_back(WorldEntitySelection{hit.entity->defName, hit.entity->point(hit.chunk)});
+			candidates.emplace_back(WorldEntitySelection{hit.entity->defName, hit.point});
 		}
 	}
 

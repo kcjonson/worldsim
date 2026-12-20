@@ -2,9 +2,9 @@
 
 #include "world/coordinates/WorldGrid.h"
 #include "world/coordinates/WorldPoint.h"
+#include "world/coordinates/WorldPointTestSupport.h"
 
 #include <worldgen/sampling/SheetMapping.h>
-#include <worldgen/sampling/SphericalProjection.h>
 
 #include <gtest/gtest.h>
 
@@ -15,27 +15,27 @@ namespace world {
 
 		constexpr double kEarthRadiusMeters = 6.371e6;
 
-		// The landing origin is the 2D world's origin, +x is east and +y north, as the chunks sample the planet.
-		TEST(PlanetLocatorTest, TheOriginIsTheLandingSiteAndYIsNorth) {
-			const WorldGrid::Scope grid{WorldGrid::landingLaid()};
-			const PlanetLocator	   locator(worldgen::SheetMapping::landingLaid(kEarthRadiusMeters, 40.0, -73.0));
+		// The main sheet's zero is latitude 0, longitude 0, +x is east and +y north, as the chunks sample the planet.
+		TEST(PlanetLocatorTest, TheSheetsZeroIsTheEquatorAtTheSeamAndYIsNorth) {
+			const WorldGrid::Scope grid{test::earthSheet()};
+			const PlanetLocator	   locator(WorldGrid::active().sheetMapping(kEarthRadiusMeters));
 			const worldgen::LatLon origin = locator.latLonAt(WorldPoint{});
-			EXPECT_DOUBLE_EQ(origin.latDeg, 40.0);
-			EXPECT_DOUBLE_EQ(origin.lonDeg, -73.0);
+			EXPECT_DOUBLE_EQ(origin.latDeg, 0.0);
+			EXPECT_DOUBLE_EQ(origin.lonDeg, 0.0);
 
 			const worldgen::LatLon northEast = locator.latLonAt(WorldPoint{} + glm::dvec2(1000.0, 1000.0));
-			EXPECT_GT(northEast.latDeg, 40.0);
-			EXPECT_GT(northEast.lonDeg, -73.0);
+			EXPECT_GT(northEast.latDeg, 0.0);
+			EXPECT_GT(northEast.lonDeg, 0.0);
 		}
 
 		// Read from the point's nanometres, not a float: 10,000 km out a float is a metre coarse, and this place sits
 		// 0.3 m and 0.7 m past whole metres.
 		TEST(PlanetLocatorTest, FarOutThePlaceIsExact) {
-			const WorldGrid::Scope				grid{WorldGrid::landingLaid()};
-			const PlanetLocator					locator(worldgen::SheetMapping::landingLaid(kEarthRadiusMeters, 40.0, -73.0));
-			const worldgen::SphericalProjection projection(kEarthRadiusMeters, 40.0, -73.0);
-			const glm::dvec2					far(1.0e7 + 0.3, -3.0e6 - 0.7);
-			const worldgen::LatLon				expected = projection.worldToLatLon(far.x, far.y);
+			const WorldGrid::Scope		 grid{test::earthSheet()};
+			const worldgen::SheetMapping mapping = WorldGrid::active().sheetMapping(kEarthRadiusMeters);
+			const PlanetLocator			 locator(mapping);
+			const glm::dvec2			 far(1.0e7 + 0.3, -3.0e6 - 0.7);
+			const worldgen::LatLon		 expected = mapping.toLatLon(far.x, far.y);
 			const worldgen::LatLon				place = locator.latLonAt(WorldPoint{} + far);
 			EXPECT_NEAR(place.latDeg, expected.latDeg, 1e-9);
 			EXPECT_NEAR(place.lonDeg, expected.lonDeg, 1e-9);
@@ -46,7 +46,7 @@ namespace world {
 			const std::optional<WorldGrid> planet = WorldGrid::planet(kEarthRadiusMeters);
 			ASSERT_TRUE(planet.has_value());
 			const WorldGrid::Scope		 grid{*planet};
-			const worldgen::SheetMapping mapping = planet->sheetMapping(kEarthRadiusMeters, 0.0, 0.0);
+			const worldgen::SheetMapping mapping = planet->sheetMapping(kEarthRadiusMeters);
 			const PlanetLocator			 locator(mapping);
 			for (const worldgen::LatLon picked : {worldgen::LatLon{.latDeg = 40.0, .lonDeg = 107.0},
 												  worldgen::LatLon{.latDeg = -52.5, .lonDeg = -73.0},

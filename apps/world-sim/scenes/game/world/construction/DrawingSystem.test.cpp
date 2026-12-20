@@ -984,6 +984,8 @@ namespace {
 
 	class RillSampler : public world::IWorldSampler {
 	  public:
+	  	RillSampler() : world::IWorldSampler(world::WorldGrid::active()) {}
+
 		[[nodiscard]] world::ChunkSampleResult sampleChunk(world::ChunkCoordinate) const override {
 			world::ChunkSampleResult result =
 				world::makeUniformChunkSampleResult(world::BiomeWeights::single(world::Biome::TemperateGrassland), 1.0F);

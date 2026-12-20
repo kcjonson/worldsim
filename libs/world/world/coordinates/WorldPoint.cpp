@@ -40,6 +40,16 @@ namespace world {
 			  }
 		  )) {}
 
+	WorldPoint::WorldPoint(const WorldGrid& grid, ChunkCoordinate chunk, glm::dvec2 metersInChunk)
+		: WorldPoint(onSheet(
+			  grid,
+			  chunk.sheet(),
+			  {
+				  .x = chunk.column() * kPerChunk + fromMeters(metersInChunk.x),
+				  .y = chunk.row() * kPerChunk + fromMeters(metersInChunk.y),
+			  }
+		  )) {}
+
 	WorldPoint WorldPoint::fromMillimeters(Sheet sheet, geometry::Vec2i64 sheetMillimeters) {
 		constexpr std::int64_t kMillimeterLimit = kEncodingLimit / kPerMillimeter;
 		assert(std::abs(sheetMillimeters.x) < kMillimeterLimit && std::abs(sheetMillimeters.y) < kMillimeterLimit);
@@ -49,7 +59,11 @@ namespace world {
 	}
 
 	WorldPoint WorldPoint::onSheet(Sheet sheet, Nanometers place) {
-		const SheetExtent extent = WorldGrid::active().extent(sheet);
+		return onSheet(WorldGrid::active(), sheet, place);
+	}
+
+	WorldPoint WorldPoint::onSheet(const WorldGrid& grid, Sheet sheet, Nanometers place) {
+		const SheetExtent extent = grid.extent(sheet);
 		WorldPoint		  point;
 		point.xNanometers = extent.wraps ? floorModulo(place.x, extent.highX) : std::clamp(place.x, extent.lowX, extent.highX - 1);
 		point.yNanometers = packSheetIntoY(sheet, std::clamp(place.y, extent.lowY, extent.highY - 1));

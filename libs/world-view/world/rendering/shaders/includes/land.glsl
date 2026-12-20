@@ -43,7 +43,7 @@ uniform vec3		   u_groundTintLush[10];
 uniform vec3		   u_groundFloorTint[10];
 uniform uint		   u_groundSeed;
 uniform ivec2		   u_groundCellOrigin;	   // the chunk's first hex cell id (see THE LOOK)
-uniform int			   u_groundHexAround;	   // hex columns round a wrapping sheet, 0 where it doesn't wrap
+uniform int			   u_groundHexAround;	   // hex columns round the sheet
 uniform bool		   u_groundHex;			   // px/m at or over terrain/ground/hexMinPxPerMeter
 uniform float		   u_groundBlendContrast;  // exponent on the barycentric weights
 uniform float		   u_groundBlendGainK;	   // log(1 - r) / log(0.5) for the zoom's gain r; 1 is none
@@ -65,7 +65,7 @@ uniform float u_landWarpFineGain;
 uniform uvec2 u_landWarpSeeds;		   // fine, low
 uniform ivec4 u_landWarpCell;		   // fine (xy), low (zw): the cell the chunk's corner is in
 uniform vec4  u_landWarpRemainder;	   // meters from that cell's corner to the chunk's
-uniform ivec2 u_landWarpAround;		   // fine, low: cells round a wrapping sheet, 0 where it doesn't wrap
+uniform ivec2 u_landWarpAround;		   // fine, low: cells round the sheet
 uniform float u_landThinFloor;
 uniform float u_landThinCeil;
 // Fine warp octaves drawn at this zoom (landWarpFineOctaves, D16 step 7): the finer
@@ -475,14 +475,12 @@ HexCells groundHexCells(vec2 local) {
 	return c;
 }
 
-/// Hex vertex `v`'s world id, its column taken round a wrapping sheet: an id's unskewed
+/// Hex vertex `v`'s world id, its column taken round the sheet: an id's unskewed
 /// column, 2 id.x + id.y, is kept in 0 up to two per hex column around.
 ivec2 groundHexId(vec2 v) {
 	ivec2 id = ivec2(roundToInt(v.x), roundToInt(v.y)) + u_groundCellOrigin;
-	if (u_groundHexAround > 0) {
-		int unskewed = 2 * id.x + id.y;
-		id.x += unskewed >= 2 * u_groundHexAround ? -u_groundHexAround : (unskewed < 0 ? u_groundHexAround : 0);
-	}
+	int unskewed = 2 * id.x + id.y;
+	id.x += unskewed >= 2 * u_groundHexAround ? -u_groundHexAround : (unskewed < 0 ? u_groundHexAround : 0);
 	return id;
 }
 

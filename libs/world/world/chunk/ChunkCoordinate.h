@@ -4,13 +4,15 @@
 
 #include "world/coordinates/Sheet.h"
 
+#include <worldgen/sampling/ChunkSize.h>
+
 #include <cstdint>
 #include <functional>
 
 namespace world {
 
 /// Constants for chunk system
-inline constexpr int32_t kChunkSize = 512;	// Tiles per chunk dimension
+inline constexpr int32_t kChunkSize = worldgen::kChunkMeters;	// Tiles per chunk dimension, one a metre
 inline constexpr float kTileSize = 1.0F;	// Meters per tile
 inline constexpr float kChunkWorldSize = static_cast<float>(kChunkSize) * kTileSize; // Meters per chunk dimension
 

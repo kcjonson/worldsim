@@ -722,8 +722,8 @@ namespace world {
 		const BiomeWaterFn&			  biomeWater,
 		std::span<const RiverSegment> riverSegments,
 		std::span<const Pond>		  ponds,
-		int32_t						  apronTiles,
-		const WorldGrid&			  sheet
+		const WorldGrid&			  sheet,
+		int32_t						  apronTiles
 	) {
 		using namespace terrain_detail;
 		ChunkTerrainPolygons out;

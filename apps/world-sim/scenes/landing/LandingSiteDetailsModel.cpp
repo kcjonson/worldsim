@@ -16,6 +16,7 @@ const cedar::Color kFresh{0.45F, 0.78F, 1.0F, 1.0F};  // drinkable blue
 const cedar::Color kSalt{0.55F, 0.75F, 0.7F, 1.0F};   // teal saltwater
 const cedar::Color kDry{0.85F, 0.7F, 0.4F, 1.0F};     // sandy rain-fed
 const cedar::Color kNeutral{0.82F, 0.82F, 0.85F, 1.0F};
+const cedar::Color kRefused{0.95F, 0.4F, 0.35F, 1.0F}; // the harsh rating's red
 
 bool hasField(const worldgen::GeneratedWorld& world, worldgen::WorldField f) {
 	return (world.validFields & static_cast<uint32_t>(f)) != 0;
@@ -93,6 +94,12 @@ LandingSiteDetails buildLandingSiteDetails(
 		std::abs(pickLatDeg), pickLatDeg >= 0.0 ? "N" : "S",
 		std::abs(pickLonDeg), pickLonDeg >= 0.0 ? "E" : "W");
 	out.coords = landingCoordinates(pickLatDeg, pickLonDeg);
+
+	if (site.refused) {
+		out.verdict = "Too close to the pole to land";
+		out.verdictColor = kRefused;
+		return out;
+	}
 
 	if (!world.grid || site.tile == worldgen::kInvalidTile) {
 		out.verdict = "No world data";

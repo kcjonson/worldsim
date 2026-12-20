@@ -4834,6 +4834,8 @@ namespace ecs::test {
 
 		class TwoRiverSampler : public world::IWorldSampler {
 		  public:
+		  	TwoRiverSampler() : world::IWorldSampler(world::WorldGrid::active()) {}
+
 			[[nodiscard]] world::ChunkSampleResult sampleChunk(world::ChunkCoordinate) const override {
 				world::ChunkSampleResult r = world::makeUniformChunkSampleResult(
 					world::BiomeWeights::single(world::Biome::TemperateGrassland), 1.0F);
@@ -8275,6 +8277,8 @@ namespace ecs::test {
 
 		template <int kFordX> class FordSampler : public world::IWorldSampler {
 		  public:
+		  	FordSampler() : world::IWorldSampler(world::WorldGrid::active()) {}
+
 			[[nodiscard]] world::ChunkSampleResult sampleChunk(world::ChunkCoordinate) const override {
 				world::ChunkSampleResult r = world::makeUniformChunkSampleResult(world::BiomeWeights::single(world::Biome::TemperateGrassland), 1.0F);
 				r.riverSegments.push_back({.x0 = -2048.0, .y0 = kFordRiverY, .x1 = static_cast<double>(kFordX), .y1 = kFordRiverY,
@@ -9026,6 +9030,8 @@ namespace ecs::test {
 		// a straight line and 1.2 km round.
 		class NarrowRiverSampler : public world::IWorldSampler {
 		  public:
+		  	NarrowRiverSampler() : world::IWorldSampler(world::WorldGrid::active()) {}
+
 			[[nodiscard]] world::ChunkSampleResult sampleChunk(world::ChunkCoordinate) const override {
 				world::ChunkSampleResult r = world::makeUniformChunkSampleResult(world::BiomeWeights::single(world::Biome::TemperateGrassland), 1.0F);
 				r.riverSegments.push_back({.x0 = -2048.0, .y0 = 4.0, .x1 = 600.0, .y1 = 4.0, .halfWidth0 = 1.0F, .halfWidth1 = 1.0F, .s0 = 0.0, .s1 = 2648.0});
@@ -11767,6 +11773,8 @@ namespace ecs::test {
 		// else of interest in chunk (0, 0).
 		class RiverEndSampler : public world::IWorldSampler {
 		  public:
+		  	RiverEndSampler() : world::IWorldSampler(world::WorldGrid::active()) {}
+
 			[[nodiscard]] world::ChunkSampleResult sampleChunk(world::ChunkCoordinate) const override {
 				world::ChunkSampleResult r = world::makeUniformChunkSampleResult(world::BiomeWeights::single(world::Biome::TemperateGrassland), 1.0F);
 				r.riverSegments.push_back({.x0 = -2048.0, .y0 = 262.0, .x1 = 600.0, .y1 = 262.0, .halfWidth0 = kRiverHalfWidth,

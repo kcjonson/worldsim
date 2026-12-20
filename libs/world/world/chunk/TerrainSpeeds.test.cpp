@@ -1,4 +1,5 @@
 #include "world/chunk/TerrainSpeeds.h"
+#include "world/coordinates/WorldPointTestSupport.h"
 
 #include "world/chunk/ChunkManager.h"
 #include "world/chunk/SyntheticWorldSampler.h"
@@ -31,7 +32,7 @@ namespace world {
 	// The waterline decides wading, never the tile: the pond's bank tiles and its rings disagree in places,
 	// and each side of a ring walks as the ring says.
 	TEST(TerrainSpeedsTest, TheWaterlineDecidesWadingAndTheDrawnSurfaceTheRest) {
-		const WorldGrid::Scope				grid{WorldGrid::landingLaid()};
+		const WorldGrid::Scope				grid{test::earthSheet()};
 		const worldgen::PondNetwork2D::Pond pond{.cx = 200.0, .cy = 200.0, .radius = 15.0F, .phaseA = 0.0F, .phaseB = 0.0F, .depth = 120};
 		ChunkManager						chunks(std::make_unique<SyntheticWorldSampler>(7U, SyntheticMap{.pond = pond}));
 		chunks.setLoadRadius(0);
@@ -77,7 +78,7 @@ namespace world {
 
 	// Nowhere a chunk is ready, the ground is no slower than a floor of modifier 1.
 	TEST(TerrainSpeedsTest, WithNoReadyChunkThePaceIsOne) {
-		const WorldGrid::Scope grid{WorldGrid::landingLaid()};
+		const WorldGrid::Scope grid{test::earthSheet()};
 		ChunkManager		chunks(std::make_unique<SyntheticWorldSampler>(7U, SyntheticMap{}));
 		const TerrainSpeeds terrain(chunks, distinctModifiers(), kWading);
 		EXPECT_EQ(terrain.speedModifierAt(WorldPoint{} + glm::vec2(10.0F, 10.0F)), 1.0F);

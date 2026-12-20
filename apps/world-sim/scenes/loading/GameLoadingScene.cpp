@@ -36,6 +36,7 @@
 #include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/GeneratedWorldSampler.h>
+#include <world/planet/PlanetLocator.h>
 #include <world/rendering/ChunkRenderer.h>
 #include <world/rendering/EntityRenderer.h>
 #include <world/rendering/GroundTileBank.h>
@@ -91,7 +92,6 @@ namespace {
 
 			// Create the world state that will be transferred to GameScene
 			worldState = std::make_unique<world_sim::GameWorldState>();
-			worldState->grid = std::make_unique<world::WorldGrid::Scope>(world::WorldGrid::landingLaid());
 			statusMessage = "Initializing...";
 		}
 
@@ -379,10 +379,19 @@ namespace {
 			// The drawing settings' defaults are the construction config's, loaded just now.
 			world_sim::UserSettings::Get().load(owner->settings());
 
-			// Create world sampler and chunk manager from the generated planet;
-			// the landing origin maps to the 2D world origin
+			// The world is laid on the planet's main sheet; its grid is installed before any worker starts.
+			const double					radius = startConfig->world->derived.planetRadiusMeters;
+			const std::optional<world::WorldGrid> grid = world::WorldGrid::planet(radius);
+			if (!grid) {
+				fail({"The planet's radius is outside what a world can be laid on."});
+				return;
+			}
+			worldState->grid = std::make_unique<world::WorldGrid::Scope>(*grid);
+
+			// Create world sampler and chunk manager from the generated planet
 			const worldgen::LatLon origin = startConfig->landing.origin;
-			auto sampler = std::make_unique<world::GeneratedWorldSampler>(startConfig->world, origin.latDeg, origin.lonDeg);
+			auto sampler = std::make_unique<world::GeneratedWorldSampler>(startConfig->world, *grid);
+			worldState->landingPoint = world::pointAt(*grid, radius, origin);
 			worldState->planet = startConfig->world;
 			worldState->landing = startConfig->landing;
 			// Until the landing screen has its orbital position slider, a landing comes down a fifth of a year before the
@@ -400,7 +409,7 @@ namespace {
 				std::make_unique<world::ChunkManager>(std::move(sampler), assets::canopyCoverFromDefinitions(assets::AssetRegistry::Get()));
 
 			// Only load 3×3 grid (center + 8 adjacent) - chunks are large!
-			worldState->chunkManager->setLoadRadius(1);
+			worldState->chunkManager->setLoadRadius(world::ChunkManager::kLandingLoadRadius);
 			worldState->chunkManager->setUnloadRadius(2);
 
 			// The drop the landing resolution chose, beside its water when it found one.
@@ -417,7 +426,7 @@ namespace {
 			// Create camera centered on the spawn point
 			worldState->camera = std::make_unique<world::WorldCamera>();
 			worldState->camera->setPanSpeed(200.0F);
-			worldState->camera->setCenter(world_sim::landingDropPoint(spawn));
+			worldState->camera->setCenter(world_sim::landingDropPoint(worldState->landingPoint, spawn));
 
 			// Create renderers
 			worldState->renderer = std::make_unique<worldview::ChunkRenderer>(world_sim::groundTiles());

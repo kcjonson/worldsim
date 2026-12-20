@@ -38,9 +38,8 @@ struct ChunkPlace {
     double          northMeters = 0.0;
 };
 
-// Metres east and north of the sheet's zero, where the samplers read the planet: the landing on
-// the landing-laid sheet, longitude 0 on the equator on the main sheet. A double holds them to a
-// few nanometres anywhere on a planet.
+// Metres east and north of the sheet's zero, longitude 0 on the equator, where the samplers read
+// the planet. A double holds them to a few nanometres anywhere on a planet.
 [[nodiscard]] inline glm::dvec2 sheetMeters(const ChunkPlace& place) {
     const auto size = static_cast<double>(kChunkSize);
     return {static_cast<double>(place.chunk.column()) * size + place.eastMeters, static_cast<double>(place.chunk.row()) * size + place.northMeters};
@@ -106,24 +105,21 @@ struct ChunkSampleResult {
     }
 
     // The frame riverSegments and pondBlobs are in: meters from this chunk's
-    // south-west corner on hydrologyGrid. A world sampler on a sheet that wraps
-    // gathers them in the asking chunk's frame, where two chunks that gather one
-    // river hold it to the bit (worldgen/sampling/GatherFrame.h). On the
-    // landing-laid sheet, and in a result built by hand, it is chunk (0, 0)'s:
-    // the sheet's own meters.
+    // south-west corner. A world sampler gathers them in the asking chunk's frame,
+    // where two chunks that gather one river hold it to the bit
+    // (worldgen/sampling/GatherFrame.h). In a result built by hand it is chunk
+    // (0, 0)'s.
     ChunkCoordinate hydrologyChunk{Sheet::Main, 0, 0};
-    WorldGrid       hydrologyGrid = WorldGrid::landingLaid();
 
     // A place in meters from hydrologyChunk's corner, its chunk counted the short
-    // way round on a sheet that wraps: whole chunks, then the meters inside.
-    [[nodiscard]] glm::dvec2 hydrologyMeters(const ChunkPlace& place) const {
-        const int64_t columnsAround = hydrologyGrid.columnsAround();
+    // way round `grid`, the sheet the result was sampled on: whole chunks, then
+    // the meters inside.
+    [[nodiscard]] glm::dvec2 hydrologyMeters(const WorldGrid& grid, const ChunkPlace& place) const {
+        const int64_t columnsAround = grid.columnsAround();
         int64_t       columnSteps = static_cast<int64_t>(place.chunk.column()) - hydrologyChunk.column();
-        if (columnsAround != 0) {
-            columnSteps = ((columnSteps % columnsAround) + columnsAround) % columnsAround;
-            if (2 * columnSteps > columnsAround) {
-                columnSteps -= columnsAround;
-            }
+        columnSteps = ((columnSteps % columnsAround) + columnsAround) % columnsAround;
+        if (2 * columnSteps > columnsAround) {
+            columnSteps -= columnsAround;
         }
         const int64_t rowSteps = static_cast<int64_t>(place.chunk.row()) - hydrologyChunk.row();
         return {
@@ -141,8 +137,8 @@ struct ChunkSampleResult {
     std::vector<worldgen::RiverNetwork2D::Segment> riverSegments;
 
     // The segments moved by whole chunks into `chunk`'s frame.
-    [[nodiscard]] std::vector<worldgen::RiverNetwork2D::Segment> riverSegmentsIn(ChunkCoordinate chunk) const {
-        const glm::dvec2 shift = hydrologyMeters({chunk});
+    [[nodiscard]] std::vector<worldgen::RiverNetwork2D::Segment> riverSegmentsIn(const WorldGrid& grid, ChunkCoordinate chunk) const {
+        const glm::dvec2 shift = hydrologyMeters(grid, {chunk});
         std::vector<worldgen::RiverNetwork2D::Segment> out = riverSegments;
         for (worldgen::RiverNetwork2D::Segment& segment : out) {
             segment.x0 -= shift.x;
@@ -202,8 +198,8 @@ struct ChunkSampleResult {
     std::vector<worldgen::PondNetwork2D::Pond> pondBlobs;
 
     // The ponds moved by whole chunks into `chunk`'s frame.
-    [[nodiscard]] std::vector<worldgen::PondNetwork2D::Pond> pondBlobsIn(ChunkCoordinate chunk) const {
-        const glm::dvec2 shift = hydrologyMeters({chunk});
+    [[nodiscard]] std::vector<worldgen::PondNetwork2D::Pond> pondBlobsIn(const WorldGrid& grid, ChunkCoordinate chunk) const {
+        const glm::dvec2 shift = hydrologyMeters(grid, {chunk});
         std::vector<worldgen::PondNetwork2D::Pond> out = pondBlobs;
         for (worldgen::PondNetwork2D::Pond& pond : out) {
             pond.cx -= shift.x;
@@ -230,13 +226,12 @@ struct ChunkSampleResult {
     // read via riverHalfWidthAt/pondDepthAt. riverHalfWidthAt scans every segment
     // per tile, and the gather runs hundreds of meters past what the raster reads.
     // Ponds are few and kept whole.
-    [[nodiscard]] ChunkSampleResult rasterHydrology(ChunkCoordinate coord) const {
+    [[nodiscard]] ChunkSampleResult rasterHydrology(const WorldGrid& grid, ChunkCoordinate coord) const {
         ChunkSampleResult out;
         out.hydrologyChunk = hydrologyChunk;
-        out.hydrologyGrid = hydrologyGrid;
         out.pondBlobs = pondBlobs;
         const double     reach = static_cast<double>(kApronTiles) + 1.0;
-        const glm::dvec2 corner = hydrologyMeters({coord});
+        const glm::dvec2 corner = hydrologyMeters(grid, {coord});
         const double     minX  = corner.x - reach;
         const double     minY  = corner.y - reach;
         const double maxX  = minX + static_cast<double>(kChunkSize) + 2.0 * reach;

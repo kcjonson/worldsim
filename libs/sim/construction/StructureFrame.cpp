@@ -94,14 +94,11 @@ namespace construction {
 			return places;
 		}
 
-		// `to`'s place less `from`'s, the short way round on a sheet that wraps.
+		// `to`'s place less `from`'s, the short way round.
 		geometry::Vec2i64 shiftBetween(const geometry::Vec2i64& from, const geometry::Vec2i64& to) {
-			geometry::Vec2i64		shift = to - from;
-			const world::WorldGrid& grid = world::WorldGrid::active();
-			if (grid.wraps()) {
-				const std::int64_t width = grid.widthNanometers() / world::nanometers::kPerMillimeter;
-				shift.x = world::nanometers::floorModulo(shift.x + width / 2, width) - width / 2;
-			}
+			geometry::Vec2i64  shift = to - from;
+			const std::int64_t width = world::WorldGrid::active().widthNanometers() / world::nanometers::kPerMillimeter;
+			shift.x = world::nanometers::floorModulo(shift.x + width / 2, width) - width / 2;
 			return shift;
 		}
 

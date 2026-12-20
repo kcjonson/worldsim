@@ -106,20 +106,20 @@ namespace nav {
 	// blocking collision shape, transformed from its def's pivot frame into world mm by
 	// the entity's position (tiles), rotation, and scale, as its mesh is drawn. Rect -> a
 	// padded oriented quad; Polygon -> its points transformed. Returns nullopt when the entity has no blocking collision
-	// (most placed entities) or the resulting ring is degenerate. `chunk` is the chunk whose index holds the entity, which
-	// its position is read with.
+	// (most placed entities) or the resulting ring is degenerate. `at` is where the entity stands (its point, read with
+	// the chunk whose index holds it on the grid that chunk was placed on).
 	[[nodiscard]] std::optional<geometry::nav::NavInputPolygon>
-	placedObstacleRing(world::ChunkCoordinate chunk, const assets::PlacedEntity& entity, const assets::AssetRegistry& registry);
+	placedObstacleRing(world::WorldPoint at, const assets::PlacedEntity& entity, const assets::AssetRegistry& registry);
 
 	// The outline placedObstacleRing puts in the mesh, written into `out` (cleared first, its storage
 	// reused): false when there is none. What a clear-ground test reads, so the two never differ.
 	[[nodiscard]] bool placedObstacleOutline(
-		world::ChunkCoordinate chunk, const assets::PlacedEntity& entity, const assets::AssetRegistry& registry, geometry::Ring& out
+		world::WorldPoint at, const assets::PlacedEntity& entity, const assets::AssetRegistry& registry, geometry::Ring& out
 	);
 
 	// The same from the collider already looked up for the entity's age class.
 	[[nodiscard]] bool placedObstacleOutline(
-		world::ChunkCoordinate chunk, const assets::PlacedEntity& entity, const assets::CollisionShape& collision, geometry::Ring& out
+		world::WorldPoint at, const assets::PlacedEntity& entity, const assets::CollisionShape& collision, geometry::Ring& out
 	);
 
 	// The colliders an entity of `def` at `ageClass` blocks with, one ring each: a parts def's derived rings

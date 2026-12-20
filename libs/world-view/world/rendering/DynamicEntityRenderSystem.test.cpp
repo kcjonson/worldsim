@@ -524,6 +524,6 @@ TEST_F(DynamicEntityTranslationTest, TheSameThingsHandCedarTheSameDrawsAtAnyWhol
 	ASSERT_FALSE(near.empty());
 	EXPECT_EQ(drawnAt(4, -3), near);
 	EXPECT_EQ(drawnAt(19532, 0), near);
-	EXPECT_EQ(drawnAt(0, 19532), near);
+	EXPECT_EQ(drawnAt(0, 11000), near);
 	EXPECT_EQ(drawnAt(-15000, -11000), near);
 }

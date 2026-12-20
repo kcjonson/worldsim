@@ -132,20 +132,16 @@ std::vector<TileId> neighboursNearestFirst(const SphereGrid& grid, TileId tile, 
     return out;
 }
 
-// Whether a place lies in the last kJoinLineMarginRows rows before a join line, or past it. A sheet that does
-// not wrap has no join line.
+// Whether a place lies in the last kJoinLineMarginRows rows before a join line, or past it.
 bool nearJoinLine(const SheetMapping& sheet, LatLon place) {
-    if (!sheet.wraps()) return false;
     const double rowsEachWay = static_cast<double>(sheet.rowsEachWay());
-    const double row = std::floor(sheet.toSheet(place).y / SheetMapping::kChunkMeters);
+    const double row = std::floor(sheet.toSheet(place).y / kChunkMeters);
     return row >= rowsEachWay - kJoinLineMarginRows || row < -rowsEachWay + kJoinLineMarginRows;
 }
 
 // The spawn search at an anchor, on the sheet the crew lands on.
 SpawnSite spawnAt(const std::shared_ptr<const GeneratedWorld>& world, const SheetMapping& sheet, LatLon anchor) {
-    if (sheet.wraps()) return findWatersideSpawn(world, sheet, sheet.toSheet(anchor));
-    return findWatersideSpawn(world, SheetMapping::landingLaid(world->derived.planetRadiusMeters, anchor.latDeg, anchor.lonDeg),
-                              WorldPos2d{0.0, 0.0});
+    return findWatersideSpawn(world, sheet, sheet.toSheet(anchor));
 }
 
 // The landing at an anchor, when it lies clear of the join lines and its spawn search finds fresh water and a

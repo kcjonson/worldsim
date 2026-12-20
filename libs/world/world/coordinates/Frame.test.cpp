@@ -12,9 +12,9 @@ using namespace world;
 
 namespace {
 
-	constexpr double	   kChunkMeters = 512.0;
+	constexpr double	   kChunkMeters = kChunkSize;
 	constexpr double	   kSmallWidthMeters = test::kSmallSheetColumns * kChunkMeters;
-	constexpr std::int64_t kChunkMillimeters = 512'000;
+	constexpr std::int64_t kChunkMillimeters = std::int64_t{worldgen::kChunkMeters} * 1000;
 
 	class SmallSheetFrameTest : public ::testing::Test {
 	  protected:

@@ -29,6 +29,8 @@ namespace world {
 	  public:
 		WorldPoint();
 		WorldPoint(ChunkCoordinate chunk, glm::dvec2 metersInChunk);
+		// The same place reduced on `grid`, for a reader that names the grid it was given rather than the active one.
+		WorldPoint(const WorldGrid& grid, ChunkCoordinate chunk, glm::dvec2 metersInChunk);
 		static WorldPoint fromMillimeters(Sheet sheet, geometry::Vec2i64 sheetMillimeters);
 
 		Sheet			  sheet() const;
@@ -52,8 +54,9 @@ namespace world {
 			std::int64_t y = 0;
 		};
 
-		// x and y in nanometres on the sheet, not yet reduced or kept inside it.
+		// x and y in nanometres on the sheet, not yet reduced or kept inside it, on the active grid or `grid`.
 		static WorldPoint onSheet(Sheet sheet, Nanometers place);
+		static WorldPoint onSheet(const WorldGrid& grid, Sheet sheet, Nanometers place);
 		// to less from, the x difference brought the short way round on a sheet that wraps.
 		static Nanometers difference(WorldPoint from, WorldPoint to);
 		Nanometers		  nanometers() const;

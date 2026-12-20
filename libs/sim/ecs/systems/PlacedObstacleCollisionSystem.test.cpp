@@ -28,6 +28,7 @@
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/SyntheticWorldSampler.h>
+#include <world/coordinates/Frame.h>
 
 #include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
@@ -70,10 +71,16 @@ namespace {
 	// How far past the boundary a push lands: far enough that its mm rounding is outside.
 	constexpr float kLandingMeters = 1.5e-3F;
 
+	// The frame millimetres of a point `meters` from the landing, in the landing chunk's frame, which the resolve reads
+	// its outline in: west of the landing is across the sheet's seam.
+	geometry::Vec2i64 frameMm(glm::vec2 meters) {
+		return world::Frame::at(kLanding).millimeters(kLanding + meters);
+	}
+
 	geometry::Ring ringMm(std::initializer_list<glm::vec2> points) {
 		geometry::Ring ring;
 		for (const glm::vec2 point : points) {
-			ring.push_back(nav::sheetMillimeters(kLanding + point));
+			ring.push_back(frameMm(point));
 		}
 		return ring;
 	}
@@ -88,7 +95,7 @@ namespace {
 	double distanceToRingMm(glm::vec2 point, const geometry::Ring& ring) {
 		double nearest = std::numeric_limits<double>::max();
 		for (std::size_t i = 0; i < ring.size(); ++i) {
-			nearest = std::min(nearest, geometry::distanceToSegment(nav::sheetMillimeters(kLanding + point), ring[i], ring[(i + 1) % ring.size()]));
+			nearest = std::min(nearest, geometry::distanceToSegment(frameMm(point), ring[i], ring[(i + 1) % ring.size()]));
 		}
 		return nearest;
 	}
@@ -174,7 +181,7 @@ TEST(PlacedObstacleResolveTest, ConvexPolygonPushesAlongTheEdgeNormal) {
 TEST(PlacedObstacleResolveTest, ConcaveNotchPushesIntoTheNotchAndOntoTheCorner) {
 	geometry::Ring notched;
 	for (const glm::vec2 point : kNotchedPoints) {
-		notched.push_back(nav::sheetMillimeters(kLanding + point));
+		notched.push_back(frameMm(point));
 	}
 
 	const std::optional<glm::vec2> beside = resolveCenterAgainstOutline({0.6F, 0.05F}, notched);
@@ -218,7 +225,7 @@ namespace {
 		const assets::InstanceTransform transform(at, rotation, scale);
 		geometry::Ring					ring;
 		for (const glm::vec2 point : local) {
-			ring.push_back(nav::sheetMillimeters(kLanding + transform.toWorld(point)));
+			ring.push_back(frameMm(transform.toWorld(point)));
 		}
 		geometry::ensureCounterClockwise(ring);
 		return ring;
@@ -267,7 +274,7 @@ namespace {
 	int checkLandings(const geometry::Ring& ring, const std::vector<Start>& starts, double nearMm) {
 		int pushed = 0;
 		for (const auto& [start, depth] : starts) {
-			if (geometry::pointInPolygon(nav::sheetMillimeters(kLanding + start), ring) != geometry::PointInPolygon::Inside) {
+			if (geometry::pointInPolygon(frameMm(start), ring) != geometry::PointInPolygon::Inside) {
 				EXPECT_FALSE(resolveCenterAgainstOutline(start, ring).has_value()) << start.x << "," << start.y;
 				continue;
 			}
@@ -277,7 +284,7 @@ namespace {
 				continue;
 			}
 			++pushed;
-			EXPECT_EQ(geometry::pointInPolygon(nav::sheetMillimeters(kLanding + *landing), ring), geometry::PointInPolygon::Outside) << start.x << "," << start.y;
+			EXPECT_EQ(geometry::pointInPolygon(frameMm(*landing), ring), geometry::PointInPolygon::Outside) << start.x << "," << start.y;
 			EXPECT_FALSE(resolveCenterAgainstOutline(*landing, ring).has_value()) << start.x << "," << start.y;
 			EXPECT_LE(distanceToRingMm(*landing, ring), nearMm) << start.x << "," << start.y;
 			EXPECT_LE(static_cast<double>(glm::length(*landing - start)) * 1000.0, nearMm + static_cast<double>(depth) * 1000.0)
@@ -321,9 +328,8 @@ TEST(PlacedObstacleResolveTest, CentreJustOutsideWithRoundingInsideMovesOut) {
 	EXPECT_GT(pushed, 10) << "some starts outside should round inside";
 }
 
-// Far from the origin a stored float position is coarser than the mm: 4 mm apart 50 km out, half a
-// metre at (-34, 5999994), a place the game has reached. Gameplay positions are float metres from the
-// landing site with no rebasing, so the landing steps by that spacing and still rounds outside.
+// Far from a frame's anchor a float position is coarser than the mm: 4 mm apart 50 km out, 62.5 mm at
+// (-34, 535000), at the edge of a frame's reach. The landing steps by that spacing and still rounds outside.
 TEST(PlacedObstacleResolveTest, PushLandsOutsideFarFromTheOrigin) {
 	const std::vector<glm::vec2> square{{-2.0F, -2.0F}, {2.0F, -2.0F}, {2.0F, 2.0F}, {-2.0F, 2.0F}};
 
@@ -331,7 +337,7 @@ TEST(PlacedObstacleResolveTest, PushLandsOutsideFarFromTheOrigin) {
 	EXPECT_GT(checkLandings(fiftyKilometres, startsBeside(fiftyKilometres, {0.004F, 0.01F, 0.05F}), 10.0), 20);
 
 	// Built in mm directly: a float transform there would put every corner on the half-metre lattice.
-	const geometry::Vec2i64 far{-34000, 5999994000};
+	const geometry::Vec2i64 far{-34000, 535000000};
 	const double			cosine = std::cos(0.4);
 	const double			sine   = std::sin(0.4);
 	geometry::Ring			farRing;
@@ -340,7 +346,7 @@ TEST(PlacedObstacleResolveTest, PushLandsOutsideFarFromTheOrigin) {
 		const double y = static_cast<double>(corner.y) * 1000.0;
 		farRing.push_back({far.x + std::llround(x * cosine - y * sine), far.y + std::llround(x * sine + y * cosine)});
 	}
-	EXPECT_GT(checkLandings(farRing, startsBeside(farRing, {0.5F, 1.0F}), 1500.0), 5);
+	EXPECT_GT(checkLandings(farRing, startsBeside(farRing, {0.1F, 0.5F, 1.0F}), 200.0), 5);
 }
 
 // When the straight walk can't get out (here it is sent inward, so every step stays inside), the grid
@@ -349,7 +355,7 @@ TEST(PlacedObstacleResolveTest, LandingFallsBackToTheGrid) {
 	const geometry::Ring		   square  = boxMm({0.0F, 0.0F}, {1.0F, 1.0F});
 	const std::optional<glm::vec2> landing = landOutside({1000.0, 0.0}, {-1.0, 0.0}, square);
 	ASSERT_TRUE(landing.has_value());
-	EXPECT_EQ(geometry::pointInPolygon(nav::sheetMillimeters(kLanding + *landing), square), geometry::PointInPolygon::Outside);
+	EXPECT_EQ(geometry::pointInPolygon(frameMm(*landing), square), geometry::PointInPolygon::Outside);
 	EXPECT_FLOAT_EQ(landing->x, 1.001F);
 	EXPECT_FLOAT_EQ(landing->y, 0.0F);
 }
@@ -684,7 +690,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, TurnedScaledConcavePolygonPushesOut) {
 	PlacementExecutor				executor(AssetRegistry::Get());
 	const PlacedEntity				placed = placeNotched(executor);
 	const world::WorldPoint			at	   = kLanding + kNotchedAt;
-	const assets::InstanceTransform transform(world::offset(kLanding, placed.point(at.chunk())), placed.rotation, placed.scale);
+	const assets::InstanceTransform transform(world::offset(kLanding, placed.point(world::WorldGrid::active(), at.chunk())), placed.rotation, placed.scale);
 
 	const glm::vec2 start = transform.toWorld({0.6F, 0.05F});
 	World			world;
@@ -705,9 +711,9 @@ TEST_F(PlacedObstacleCollisionSystemTest, CollisionOutlineIsTheNavRing) {
 	PlacementExecutor				executor(AssetRegistry::Get());
 	const PlacedEntity				placed = placeNotched(executor);
 	const world::WorldPoint			at	   = kLanding + kNotchedAt;
-	const assets::InstanceTransform transform(world::offset(kLanding, placed.point(at.chunk())), placed.rotation, placed.scale);
+	const assets::InstanceTransform transform(world::offset(kLanding, placed.point(world::WorldGrid::active(), at.chunk())), placed.rotation, placed.scale);
 
-	const std::optional<geometry::nav::NavInputPolygon> navRing = nav::placedObstacleRing(at.chunk(), placed, AssetRegistry::Get());
+	const std::optional<geometry::nav::NavInputPolygon> navRing = nav::placedObstacleRing(placed.point(world::WorldGrid::active(), at.chunk()), placed, AssetRegistry::Get());
 	ASSERT_TRUE(navRing.has_value());
 	ASSERT_EQ(navRing->ring.size(), kNotchedPoints.size());
 	for (const glm::vec2 point : kNotchedPoints) {

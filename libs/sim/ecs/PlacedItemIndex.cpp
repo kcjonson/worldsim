@@ -189,7 +189,7 @@ namespace ecs {
 		if (rereadInstalled) {
 			for (const auto& [entity, item] : obstacles.placedParts()) {
 				if (!outlinesOf(item.placed.defName, registry).empty()) {
-					moved = place({entity, false}, item.placed.defName, item.placed.point(item.chunk), item.placed.rotation, registry) || moved;
+					moved = place({entity, false}, item.placed.defName, item.point, item.placed.rotation, registry) || moved;
 				}
 			}
 		}

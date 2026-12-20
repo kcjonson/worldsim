@@ -83,7 +83,7 @@ class TerrainPolygonBuilder {
 	/// ExtendedTiles over its own tiles plus an ApronField; tests can pass
 	/// hand-built tiles and segment lists, and build a reference with a wider
 	/// apron to measure edge effects. The shore, bank, slope, and pond-rim noise
-	/// reads through `sheet`'s lattices where it wraps. The set comes out in the
+	/// reads through `sheet`'s lattices. The set comes out in the
 	/// chunk's frame, as the chunk holds it (TerrainPolygons.h).
 	[[nodiscard]] static ChunkTerrainPolygons build(
 		ChunkCoordinate coord,
@@ -92,8 +92,8 @@ class TerrainPolygonBuilder {
 		const BiomeWaterFn& biomeWater,
 		std::span<const RiverSegment> riverSegments,
 		std::span<const Pond> ponds,
-		int32_t apronTiles = kApronTiles,
-		const WorldGrid& sheet = WorldGrid::landingLaid()
+		const WorldGrid& sheet,
+		int32_t apronTiles = kApronTiles
 	);
 
 	// ============ Recipe parameters (spec section 4) ============

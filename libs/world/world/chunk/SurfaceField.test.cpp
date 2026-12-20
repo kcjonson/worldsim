@@ -6,6 +6,7 @@
 
 #include "world/coordinates/Nanometers.h"
 #include "world/coordinates/WorldGrid.h"
+#include "world/coordinates/WorldPointTestSupport.h"
 
 #include <random/HashNoise.h>
 
@@ -63,9 +64,9 @@ namespace {
 		return params;
 	}
 
-	// The warp lattices of the landing-laid sheet, which the tests here are on but one.
+	// The warp lattices of the Earth-sized main sheet, which the tests here are on but one.
 	LandWarpLattices onLanding(const SurfaceFieldParams& params) {
-		return landWarpLattices(WorldGrid::landingLaid(), params);
+		return landWarpLattices(test::earthSheet(), params);
 	}
 
 	Surface paintedAt(const HandField& field, double x, double y, const SurfaceFieldParams& params) {

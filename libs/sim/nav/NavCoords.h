@@ -34,9 +34,8 @@ namespace nav {
 	}
 
 	// A world point in the mesh's millimetres: the one way a point reaches the mesh
-	// (nav-mesh-variable-resolution.md 4.13). The point's sheet millimetres reduced by the sheet's period, which
-	// on the landing-laid sheet are the point's own. The mesh and sight read any copy, each lifting what it
-	// compares to the copy nearest its own reference.
+	// (nav-mesh-variable-resolution.md 4.13). The point's sheet millimetres reduced by the sheet's period. The mesh and
+	// sight read any copy, each lifting what it compares to the copy nearest its own reference.
 	inline geometry::Vec2i64 sheetMillimeters(world::WorldPoint point) {
 		return geometry::reduce(point.millimeters(), sheetPeriodMillimeters(point.sheet()));
 	}

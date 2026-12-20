@@ -94,8 +94,8 @@ struct SurfaceFieldParams {
 	std::array<float, kSurfaceCount> warpFineM{};
 	std::array<float, kSurfaceCount> warpLowM{};
 	/// Nominal cell sizes of the warp's lattices in whole meters (landWavelength).
-	/// Where the sheet wraps, a size that doesn't divide its width takes the nearest
-	/// that closes round it east to west (WorldGrid::lattice).
+	/// A size that doesn't divide the sheet's width takes the nearest that closes round
+	/// it east to west (WorldGrid::lattice).
 	int32_t warpFineWavelengthM = 4;
 	int32_t warpLowWavelengthM	= 26;
 	/// Amplitude kept per octave of the fine term: above 0.5 its 1 m and 0.5 m

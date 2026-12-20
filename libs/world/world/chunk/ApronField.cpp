@@ -26,12 +26,7 @@ namespace world {
 
 	ChunkCoordinate ChunkNeighborhood::neighbor(int32_t dx, int32_t dy) const {
 		assert(dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1);
-		const SheetExtent bounds = grid.extent(center.sheet());
-		std::int64_t	  column = static_cast<std::int64_t>(center.column()) + dx;
-		if (bounds.wraps) {
-			column = nanometers::floorModulo(column, grid.columnsAround());
-		}
-		return {center.sheet(), static_cast<int32_t>(column), center.row() + dy};
+		return grid.marginNeighbor(center, dx, dy);
 	}
 
 	const ChunkBiomes& ChunkNeighborhood::biomes(int32_t dx, int32_t dy) {
@@ -116,6 +111,7 @@ namespace world {
 				.patchNoise = &neighborhood.patchNoise(dx, dy),
 				.elevationMeters = neighborhood.tileElevation(dx, dy, nx, ny),
 				.hydrology = &hydrology,
+				.grid = &neighborhood.sheet(),
 				.worldSeed = neighborhood.worldSeed(),
 			});
 		};

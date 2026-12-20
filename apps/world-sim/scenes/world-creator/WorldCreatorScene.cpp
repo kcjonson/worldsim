@@ -212,7 +212,8 @@ namespace {
 			}
 
 			enable(generateButton.get(), panel.seedIsValid() && assetLibraryLoaded());
-			enable(acceptButton.get(), selectedLanding.has_value()); // off while a pick resolves
+			// Off while a pick resolves, and for a pick too close to the pole to land
+			enable(acceptButton.get(), selectedLanding.has_value() && !selectedLanding->refused);
 
 			const bool ready = model.getState() == world_sim::WorldCreatorState::Reviewing && globe.isReady();
 			show(stageHint.get(), ready);
@@ -1173,15 +1174,17 @@ namespace {
 
 			std::string selection = "null";
 			if (pickMade) {
-				std::string landing = R"("landingLatDeg":null,"landingLonDeg":null,"biome":null,"feature":null,"recommended":null)";
+				std::string landing =
+					R"("landingLatDeg":null,"landingLonDeg":null,"biome":null,"feature":null,"recommended":null,"refused":null)";
 				if (selectedLanding) {
 					landing = std::format(
-						R"("landingLatDeg":{},"landingLonDeg":{},"biome":{},"feature":"{}","recommended":{})",
+						R"("landingLatDeg":{},"landingLonDeg":{},"biome":{},"feature":"{}","recommended":{},"refused":{})",
 						selectedLanding->origin.latDeg,
 						selectedLanding->origin.lonDeg,
 						world ? biomeJson(*world, selectedLanding->tile) : "null",
 						featureName(selectedLanding->feature),
-						selectedLanding->recommended()
+						selectedLanding->recommended(),
+						selectedLanding->refused
 					);
 				}
 				selection = std::format(

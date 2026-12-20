@@ -60,9 +60,6 @@ class RiverNetwork2D {
     // Requires Elevation, Flags, FlowAccum, and Downhill valid in world.validFields.
     RiverNetwork2D(std::shared_ptr<const GeneratedWorld> world, SheetMapping sheetMapping);
 
-    // The landing-laid sheet, until the main sheet replaces it.
-    RiverNetwork2D(std::shared_ptr<const GeneratedWorld> world,
-                   double landingLatDeg, double landingLonDeg);
 
     // Append every channel sub-segment whose footprint may intersect the
     // axis-aligned box [minX,maxX] x [minY,maxY], meters from `frame`, with its

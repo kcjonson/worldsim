@@ -3,6 +3,7 @@
 #include "world/coordinates/WorldGrid.h"
 
 #include <cedar/utils/Log.h>
+#include <worldgen/sampling/LandingSite.h>
 
 #include <algorithm>
 #include <chrono>
@@ -11,6 +12,22 @@
 #include <utility>
 
 namespace world {
+
+	// No landing anchor lies in the last worldgen::kJoinLineMarginRows rows before a join line
+	// (docs/technical/world-coordinates.md 2.4), so nothing a landing loads reaches past it. The drop is at most
+	// kSpawnSearchRadiusMeters from the anchor; from it the camera loads kLandingLoadRadius chunks round the drop's and
+	// each colonist holds kMinAnchorKeepRangeMeters round itself (above a default sight's), so both must stay inside
+	// the margin from an anchor at its row's north edge.
+	static_assert(
+		worldgen::kSpawnSearchRadiusMeters + static_cast<double>(ChunkManager::kLandingLoadRadius * kChunkSize) <=
+			worldgen::kJoinLineMarginRows * kChunkSize,
+		"the camera's load round the drop stays clear of the join line"
+	);
+	static_assert(
+		worldgen::kSpawnSearchRadiusMeters + static_cast<double>(ChunkManager::kMinAnchorKeepRangeMeters) <=
+			worldgen::kJoinLineMarginRows * kChunkSize,
+		"a colonist's hold round the drop stays clear of the join line"
+	);
 
 	namespace {
 
@@ -170,7 +187,7 @@ namespace world {
 		// Sample world data for this chunk (cheap; stays on the main thread)
 		ChunkSampleResult sampleResult = sampler->sampleChunk(coord);
 
-		auto chunk = std::make_unique<Chunk>(coord, std::move(sampleResult), sampler->getWorldSeed(), canopyCover, sampler->grid());
+		auto chunk = std::make_unique<Chunk>(coord, std::move(sampleResult), sampler->getWorldSeed(), sampler->grid(), canopyCover);
 
 		// Generate the 262k tiles on a worker thread: this takes tens of ms per
 		// chunk and used to hitch the frame when scrolling crossed a chunk row.

@@ -1,7 +1,7 @@
 // The translation gate for the placed-entity index and the cell and chunk walks over it (docs/technical/world-coordinates.md
 // section 10, section 13 step 5): placed entities filed round a chunk corner, queried by point, give bit-identical answers
 // in the same order, measured from the scenario's origin, and hold the same offsets in their chunks, when the scenario is
-// shifted by whole chunks near and thousands of kilometres out (to 10,000 km) on the landing-laid sheet, and on a small
+// shifted by whole chunks near and thousands of kilometres out (to 10,000 km) on the Earth-sized main sheet, and on a small
 // and a planet-sized wrapping sheet at the seam meridian, half the planet round, and 10,000 km out. An offset is in its
 // chunk or it is refused (section 5).
 
@@ -50,13 +50,10 @@ namespace assets {
 			return {std::llround(meters.x / 512.0), std::llround(meters.y / 512.0)};
 		}
 
-		// Steps from the origin's cell to a cell, the short way round on a sheet that wraps.
+		// Steps from the origin's cell to a cell, the short way round.
 		std::tuple<std::int64_t, std::int64_t> cellSteps(world::WorldCell originCell, world::WorldCell cell, std::int64_t cellsAround) {
-			std::int64_t columns = cell.column - originCell.column;
-			if (cellsAround > 0) {
-				columns = ((columns % cellsAround) + cellsAround + cellsAround / 2) % cellsAround - cellsAround / 2;
-			}
-			return {columns, cell.row - originCell.row};
+			const std::int64_t columns = cell.column - originCell.column;
+			return {((columns % cellsAround) + cellsAround + cellsAround / 2) % cellsAround - cellsAround / 2, cell.row - originCell.row};
 		}
 
 		// What each query answered, in its order: a chunk's or cell's steps, an entity's def and its offset from the origin's
@@ -73,7 +70,7 @@ namespace assets {
 		void record(Trace& trace, world::WorldPoint origin, const std::vector<PlacementExecutor::PlacedHit>& hits) {
 			for (const PlacementExecutor::PlacedHit& hit : hits) {
 				const auto [column, row] = chunkSteps(origin, hit.chunk);
-				const glm::dvec2 at = world::offsetExact(origin, hit.entity->point(hit.chunk));
+				const glm::dvec2 at = world::offsetExact(origin, hit.point);
 				trace.hits.emplace_back(column, row, hit.entity->defName, std::bit_cast<std::uint64_t>(at.x), std::bit_cast<std::uint64_t>(at.y));
 				trace.held.push_back(hit.entity->offset);
 			}
@@ -112,7 +109,7 @@ namespace assets {
 			for (const world::ChunkCoordinate& chunk : grid.chunksCovering(at(-20.0, -520.0), glm::dvec2(540.0, 1040.0))) {
 				trace.chunks.push_back(chunkSteps(origin, chunk));
 			}
-			const std::int64_t	   cellsAround = grid.wraps() ? grid.widthNanometers() / kPlacedCellSize.nanometers() : 0;
+			const std::int64_t	   cellsAround = grid.widthNanometers() / kPlacedCellSize.nanometers();
 			const world::WorldCell originCell = grid.cell(origin, kPlacedCellSize);
 			for (const world::WorldCell& cell : grid.cellsCovering(at(-9.0, -9.0), glm::dvec2(17.5, 18.0), kPlacedCellSize)) {
 				trace.cells.push_back(cellSteps(originCell, cell, cellsAround));
@@ -134,7 +131,7 @@ namespace assets {
 			EXPECT_EQ(nearCorner.size(), 1U);
 			if (!nearCorner.empty()) {
 				const PlacementExecutor::PlacedHit hit = nearCorner.front();
-				EXPECT_TRUE(executor.removeEntity(hit.chunk, hit.entity->point(hit.chunk), hit.entity->defName));
+				EXPECT_TRUE(executor.removeEntity(hit.chunk, hit.point, hit.entity->defName));
 			}
 			record(trace, origin, executor.placedNear(at(0.0, 0.0), 13.0F));
 			return trace;
@@ -143,16 +140,16 @@ namespace assets {
 	} // namespace
 
 	TEST(PlacedTranslationGate, IndexAnswersAreTheSameShiftedByWholeChunks) {
-		const world::WorldGrid landingLaid = world::WorldGrid::landingLaid();
-		const Trace			   reference = runScenario(landingLaid, {world::Sheet::Main, 0, 0});
+		const world::WorldGrid earth = world::test::earthSheet();
+		const Trace			   reference = runScenario(earth, {world::Sheet::Main, 0, 0});
 		ASSERT_FALSE(reference.hits.empty());
 
-		EXPECT_EQ(runScenario(landingLaid, {world::Sheet::Main, 3, -2}), reference) << "a few chunks over";
-		EXPECT_EQ(runScenario(landingLaid, {world::Sheet::Main, -1, 7}), reference) << "across the landing's axes";
+		EXPECT_EQ(runScenario(earth, {world::Sheet::Main, 3, -2}), reference) << "a few chunks over";
+		EXPECT_EQ(runScenario(earth, {world::Sheet::Main, -1, 7}), reference) << "across the sheet's zero";
 		// 6,000 chunks is 3,072 km: the scenario's floats are still exact there, its cells and chunks far from zero.
-		EXPECT_EQ(runScenario(landingLaid, {world::Sheet::Main, 6000, -5800}), reference) << "thousands of kilometres out";
-		EXPECT_EQ(runScenario(landingLaid, {world::Sheet::Main, -6000, 5800}), reference) << "thousands of kilometres the other way";
-		EXPECT_EQ(runScenario(landingLaid, {world::Sheet::Main, 19532, 0}), reference) << "just over 10,000 km east";
+		EXPECT_EQ(runScenario(earth, {world::Sheet::Main, 6000, -5800}), reference) << "thousands of kilometres out";
+		EXPECT_EQ(runScenario(earth, {world::Sheet::Main, -6000, 5800}), reference) << "thousands of kilometres the other way";
+		EXPECT_EQ(runScenario(earth, {world::Sheet::Main, 19532, 0}), reference) << "just over 10,000 km east";
 
 		const world::WorldGrid smallSheet = world::test::smallWrappingSheet();
 		EXPECT_EQ(runScenario(smallSheet, {world::Sheet::Main, 0, 0}), reference) << "astride the seam meridian";
@@ -194,7 +191,7 @@ namespace assets {
 			EXPECT_LT(offset.xMicrometers(), ChunkOffset::kChunkMicrometers);
 			EXPECT_LT(offset.yMicrometers(), ChunkOffset::kChunkMicrometers);
 			const PlacedEntity entity{.defName = "Test_GateTree", .offset = offset};
-			const glm::dvec2   below = world::offsetExact(entity.point(point.chunk()), point);
+			const glm::dvec2   below = world::offsetExact(entity.point(world::WorldGrid::active(), point.chunk()), point);
 			EXPECT_GE(below.x, 0.0);
 			EXPECT_GE(below.y, 0.0);
 			EXPECT_LT(below.x, 0.000001);

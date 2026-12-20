@@ -19,6 +19,7 @@
 #include "world/chunk/RiverTestWorld.h"
 #include "world/coordinates/WorldGrid.h"
 #include "world/coordinates/WorldPoint.h"
+#include "world/coordinates/WorldPointTestSupport.h"
 
 #include <benchmark/benchmark.h>
 
@@ -84,12 +85,12 @@ namespace {
 	}
 
 	void BM_ChunkManagerUpdate_Clustered(benchmark::State& state) {
-		const world::WorldGrid::Scope grid{world::WorldGrid::landingLaid()};
+		const world::WorldGrid::Scope grid{world::test::earthSheet()};
 		runSteadyUpdate(state, clusteredAnchors(state.range(0)));
 	}
 
 	void BM_ChunkManagerUpdate_Scattered(benchmark::State& state) {
-		const world::WorldGrid::Scope grid{world::WorldGrid::landingLaid()};
+		const world::WorldGrid::Scope grid{world::test::earthSheet()};
 		runSteadyUpdate(state, scatteredAnchors(state.range(0)));
 	}
 
@@ -118,7 +119,7 @@ namespace {
 	void runChunkMemory(benchmark::State& state, world::ChunkCoordinate coord, const world::ChunkSampleResult& sample, uint64_t seed) {
 		std::unique_ptr<world::Chunk> chunk;
 		for (auto _ : state) {
-			chunk = std::make_unique<world::Chunk>(coord, sample, seed);
+			chunk = std::make_unique<world::Chunk>(coord, sample, seed, world::WorldGrid::active());
 			chunk->generate();
 			benchmark::DoNotOptimize(chunk.get());
 		}
@@ -142,9 +143,9 @@ namespace {
 	}
 
 	void BM_ChunkMemory_RiverSource(benchmark::State& state) {
-		const world::ChunkCoordinate				coord{world::Sheet::Main, 0, 0};
 		const world::river_test::CarvedRiverWorld	riverWorld = world::river_test::makeCarvedRiverWorld();
-		const world::GeneratedWorldSampler			sampler(riverWorld.world, riverWorld.landingLat, riverWorld.landingLon);
+		const world::GeneratedWorldSampler			sampler(riverWorld.world, world::WorldGrid::active());
+		const world::ChunkCoordinate				coord = riverWorld.chunk(0, 0);
 		runChunkMemory(state, coord, sampler.sampleChunk(coord), sampler.getWorldSeed());
 	}
 

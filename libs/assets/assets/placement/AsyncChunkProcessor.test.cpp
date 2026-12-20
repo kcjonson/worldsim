@@ -106,7 +106,7 @@ namespace {
 		ctx.isWater = [](glm::dvec2 /*metersInChunk*/) {
 			return false;
 		};
-		ctx.landSurface = [](glm::vec2 /*pos*/) {
+		ctx.landSurface = [](glm::dvec2 /*metersInChunk*/) {
 			return world::Surface::Grass;
 		};
 		return layoutOf(executor.computeChunkEntities(ctx).entities);

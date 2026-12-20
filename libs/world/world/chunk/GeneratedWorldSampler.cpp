@@ -6,12 +6,10 @@
 
 namespace world {
 
-	GeneratedWorldSampler::GeneratedWorldSampler(std::shared_ptr<const worldgen::GeneratedWorld> world,
-	                                             double landingLatDeg, double landingLonDeg, WorldGrid sheet)
+	GeneratedWorldSampler::GeneratedWorldSampler(std::shared_ptr<const worldgen::GeneratedWorld> world, WorldGrid sheet)
 		: IWorldSampler(sheet),
-		  sampler(world, sheet.sheetMapping(world->derived.planetRadiusMeters, landingLatDeg, landingLonDeg)) {
-		const worldgen::SheetMapping mapping =
-			sheet.sheetMapping(world->derived.planetRadiusMeters, landingLatDeg, landingLonDeg);
+		  sampler(world, sheet.sheetMapping(world->derived.planetRadiusMeters)) {
+		const worldgen::SheetMapping mapping = sheet.sheetMapping(world->derived.planetRadiusMeters);
 		// Build the river network only when the world carries drainage data, so
 		// older saves (pre-hydrology) degrade to no rivers rather than asserting.
 		// Must match RiverNetwork2D's constructor contract (it reads elevation and
@@ -51,17 +49,15 @@ namespace world {
 		                         [this](const ChunkPlace& p) { return sampleElevation(p); });
 
 		// Gather any river channels and ponds touching this chunk, padded by
-		// kRiverGatherMarginM beyond the chunk square (see its comment). On a sheet
-		// that wraps they are gathered in the chunk's own frame; the landing-laid
-		// sheet gathers them in its own meters, chunk (0, 0)'s frame, as it always has.
+		// kRiverGatherMarginM beyond the chunk square (see its comment), in the
+		// chunk's own frame.
 		if (riverNetwork || pondNetwork) {
-			result.hydrologyGrid = grid();
-			result.hydrologyChunk = grid().wraps() ? coord : ChunkCoordinate{Sheet::Main, 0, 0};
+			result.hydrologyChunk = coord;
 			const worldgen::GatherFrame frame{
 				static_cast<int64_t>(result.hydrologyChunk.column()) * kChunkSize,
 				static_cast<int64_t>(result.hydrologyChunk.row()) * kChunkSize
 			};
-			const glm::dvec2 origin = result.hydrologyMeters({coord});
+			const glm::dvec2 origin = result.hydrologyMeters(grid(), {coord});
 			const double minX = origin.x - kRiverGatherMarginM;
 			const double minY = origin.y - kRiverGatherMarginM;
 			const double maxX = origin.x +

@@ -291,9 +291,11 @@ namespace ecs {
 				}
 				// Copied out first: a removal moves the entities the query points at.
 				standing.clear();
-				for (const auto* placed : chunkIndex->queryBox(assets::metersInChunk(world::WorldGrid::active(), coord, box.low), box.size)) {
-					if (site.overlappedBy(assetRegistry, coord, *placed)) {
-						standing.push_back({placed->defName, placed->point(coord)});
+				const world::WorldGrid& grid = m_placementExecutor->placedGrid();
+				for (const auto* placed : chunkIndex->queryBox(assets::metersInChunk(grid, coord, box.low), box.size)) {
+					const world::WorldPoint at = placed->point(grid, coord);
+					if (site.overlappedBy(assetRegistry, at, *placed)) {
+						standing.push_back({placed->defName, at});
 					}
 				}
 				for (const Standing& gone : standing) {
@@ -513,7 +515,7 @@ namespace ecs {
 			if (!assetRegistry.hasCapability(defNameId, assets::CapabilityType::Harvestable)) {
 				continue;
 			}
-			m_spawnedHarvestables.push_back({defNameId, location.point.chunk(), spawnedPlacement(*world, entity, location.point, appearance)});
+			m_spawnedHarvestables.push_back({defNameId, location.point, spawnedPlacement(*world, entity, location.point, appearance)});
 		}
 	}
 
@@ -521,16 +523,16 @@ namespace ecs {
 		auto&	 assetRegistry = assets::AssetRegistry::Get();
 		SiteScan scan;
 		// Inside the ring, or with a body reaching over its edge from outside.
-		const auto check = [&](uint32_t defNameId, world::ChunkCoordinate chunk, const assets::PlacedEntity& placed) {
+		const auto check = [&](uint32_t defNameId, world::WorldPoint at, const assets::PlacedEntity& placed) {
 			if (!assetRegistry.hasCapability(defNameId, assets::CapabilityType::Harvestable) ||
-				!bounds.overlappedBy(assetRegistry, chunk, placed)) {
+				!bounds.overlappedBy(assetRegistry, at, placed)) {
 				return;
 			}
-			scan.things.push_back({.defNameId = defNameId, .position = placed.point(chunk)});
+			scan.things.push_back({.defNameId = defNameId, .position = at});
 		};
 
 		for (const SpawnedHarvestable& spawned : m_spawnedHarvestables) {
-			check(spawned.defNameId, spawned.chunk, spawned.placed);
+			check(spawned.defNameId, spawned.point, spawned.placed);
 		}
 
 		if (m_placementExecutor == nullptr || m_processedChunks == nullptr) {
@@ -547,8 +549,9 @@ namespace ecs {
 				scan.unplacedChunk = true;
 				continue;
 			}
-			for (const auto* placed : chunkIndex->queryBox(assets::metersInChunk(world::WorldGrid::active(), coord, box.low), box.size)) {
-				check(assetRegistry.getDefNameId(placed->defName), coord, *placed);
+			const world::WorldGrid& grid = m_placementExecutor->placedGrid();
+			for (const auto* placed : chunkIndex->queryBox(assets::metersInChunk(grid, coord, box.low), box.size)) {
+				check(assetRegistry.getDefNameId(placed->defName), placed->point(grid, coord), *placed);
 			}
 		}
 		return scan;

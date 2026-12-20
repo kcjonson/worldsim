@@ -54,7 +54,7 @@ namespace assets {
 	/// from which a neighbour's tiles are picked as that neighbour picks them.
 	struct ChunkDataSnapshot {
 		world::ChunkCoordinate							   coord;
-		world::WorldGrid								   grid = world::WorldGrid::landingLaid();
+		world::WorldGrid								   grid = world::WorldGrid::active();
 		uint64_t										   worldSeed = 0;
 		std::vector<world::Biome>						   biomes;
 		NeighborhoodCorners								   neighborhood;
@@ -118,8 +118,13 @@ namespace assets {
 				using world::nanometers::toMillimeters;
 				return water.isInsideWater({toMillimeters(fromMeters(metersInChunk.x)), toMillimeters(fromMeters(metersInChunk.y))});
 			};
-			placementContext.landSurface = [this](glm::vec2 pos) {
-				return world::evaluateSurfaceField(land, world::tilePointOf(pos.x, pos.y), data.landParams, landLattices).surface;
+			// The render tiles are numbered by whole tiles on the sheet: the spot finds its tile in the chunk, and the
+			// chunk's corner tile is added in integers
+			placementContext.landSurface = [this](glm::dvec2 metersInChunk) {
+				world::TilePoint at = world::tilePointOf(metersInChunk.x, metersInChunk.y);
+				at.x += static_cast<int64_t>(data.coord.column()) * world::kChunkSize;
+				at.y += static_cast<int64_t>(data.coord.row()) * world::kChunkSize;
+				return world::evaluateSurfaceField(land, at, data.landParams, landLattices).surface;
 			};
 		}
 

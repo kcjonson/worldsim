@@ -50,9 +50,6 @@ namespace world {
 	}
 
 	std::int64_t wrappedColumn(std::int64_t column, std::int64_t cellsAround) {
-		if (cellsAround == 0) {
-			return column;
-		}
 		const std::int64_t reduced = column % cellsAround;
 		return reduced < 0 ? reduced + cellsAround : reduced;
 	}

@@ -87,13 +87,6 @@ namespace world_sim {
 			return points;
 		}
 
-		// Generation's numbering of a point until step 17 (docs/technical/world-coordinates.md section 13): float metres
-		// east and north of the landing-laid sheet's zero, read only for a tree's traits on that sheet.
-		glm::vec2 generationMeters(world::WorldPoint point) {
-			const glm::dvec2 inChunk = point.metersInChunk();
-			return glm::vec2(world::sheetMeters({.chunk = point.chunk(), .eastMeters = inChunk.x, .northMeters = inChunk.y}));
-		}
-
 		// The key of a spawned harvestable's resource pool: its def, the world seed, and its place exactly, the sheet and
 		// the integer nanometres std::hash<world::WorldPoint> reads. Spawns at one place roll one pool, and spawns at two
 		// places, the same spot in two chunks included, roll their own.
@@ -802,8 +795,7 @@ namespace world_sim {
 		const auto* assetDef = assetRegistry.getDefinition(defName);
 		ecs::Appearance appearance{defName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}};
 		if (assetDef != nullptr) {
-			appearance.traits =
-				assets::placedTreeTraits(*assetDef, world::WorldGrid::active(), point.chunk(), point.metersInChunk(), generationMeters(point), worldSeed);
+			appearance.traits = assets::computeTreeTraits(*assetDef, world::WorldGrid::active(), point.chunk(), point.metersInChunk(), worldSeed);
 		}
 		ecsWorld->addComponent<ecs::Appearance>(entity, std::move(appearance));
 

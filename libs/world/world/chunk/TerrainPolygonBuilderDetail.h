@@ -71,29 +71,19 @@ namespace world::terrain_detail {
 	// fBm at a place, clamped to [-1, 1] (gradient noise can overshoot slightly,
 	// and kMaxWarpMm must be a true bound). The place is formed in integers from
 	// the chunk and the frame millimetres, so every chunk feeds the noise
-	// bit-identical inputs for it. On a sheet that wraps the fBm reads through a
-	// lattice that closes every octave round it, its cell found in integer
-	// nanometres (LatticeNoise.h). The landing-laid sheet reads it at float
-	// positions from the sheet's zero, as it always has; fractalNoise2 reads each
-	// octave at its own offset, so unlike fractalNoise3 its octaves' lattice zeros
-	// don't line up.
+	// bit-identical inputs for it. The fBm reads through a lattice that closes
+	// every octave round the sheet, its cell found in integer nanometres
+	// (LatticeNoise.h).
 	inline float worldNoise(const NoiseFrame& frame, Vec2i64 frameMm, double wavelengthM, uint32_t seed, int octaves) {
 		static_assert(Builder::kNoiseLacunarity == 2.0F, "the sheet's lattices close octaves at lacunarity 2");
 		constexpr int64_t kChunkMm = static_cast<int64_t>(kChunkSize) * Builder::kTileMm;
 		const int64_t	  cornerX = static_cast<int64_t>(frame.chunk.column()) * kChunkMm;
 		const int64_t	  cornerY = static_cast<int64_t>(frame.chunk.row()) * kChunkMm;
-		float			  n = 0.0F;
-		if (frame.sheet.wraps()) {
-			constexpr int64_t kNanometersPerMm = 1'000'000;
-			n = latticeFractalNoise(
-				frame.sheet.lattice(wavelengthM, int32_t{1} << (octaves - 1)), (cornerX + frameMm.x) * kNanometersPerMm,
-				(cornerY + frameMm.y) * kNanometersPerMm, seed, octaves, Builder::kNoiseGain
-			);
-		} else {
-			const auto x = static_cast<float>(static_cast<double>(cornerX + frameMm.x) / kMmPerMeter / wavelengthM);
-			const auto y = static_cast<float>(static_cast<double>(cornerY + frameMm.y) / kMmPerMeter / wavelengthM);
-			n = foundation::fractalNoise2(x, y, seed, octaves, Builder::kNoiseLacunarity, Builder::kNoiseGain);
-		}
+		constexpr int64_t kNanometersPerMm = 1'000'000;
+		const float		  n = latticeFractalNoise(
+			  frame.sheet.lattice(wavelengthM, int32_t{1} << (octaves - 1)), (cornerX + frameMm.x) * kNanometersPerMm,
+			  (cornerY + frameMm.y) * kNanometersPerMm, seed, octaves, Builder::kNoiseGain
+		  );
 		return std::clamp(n, -1.0F, 1.0F);
 	}
 

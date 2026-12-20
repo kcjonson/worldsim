@@ -12,7 +12,7 @@ namespace worldgen {
 // kMaxGridSubdivision is the hard ceiling enforced by both PlanetIO (file
 // loads) and PlanetParams::validate() — the single source of truth for the cap.
 inline constexpr uint32_t kMinGridSubdivision = 1;
-inline constexpr uint32_t kMaxGridSubdivision = 2048;
+inline constexpr uint32_t kMaxGridSubdivision = 4096;
 
 // Default n for a freshly generated planet, calibrated from a full-pipeline
 // gen-time sweep on the reference dev machine (RelWithDebInfo, seed 424242):

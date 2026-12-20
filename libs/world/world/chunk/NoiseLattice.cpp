@@ -27,9 +27,7 @@ namespace world {
 	std::vector<NoiseOctaveGrid::Axis> NoiseOctaveGrid::fillAxis(const Args& args, bool east, int64_t& firstCell) {
 		using namespace nanometers;
 		const Lattice&	  lattice = args.lattice;
-		// The phase moves every sample before it is split into a cell and the meters into it. On the
-		// landing-laid sheet a sample is whole meters, so that is the cell and remainder the whole
-		// meters gave with the phase added after.
+		// The phase moves every sample before it is split into a cell and the meters into it.
 		const int64_t	  origin = static_cast<int64_t>(east ? args.chunk.column() : args.chunk.row()) * kPerChunk +
 								   (east ? args.offsetX : args.offsetY) * kPerMeter + fromMeters(static_cast<double>(args.phaseM));
 		const auto		  axisAt = [&](int64_t place) { return east ? lattice.column(place) : lattice.row(place); };
@@ -39,7 +37,7 @@ namespace world {
 		for (int32_t t = 0; t < args.side; ++t) {
 			const LatticeAxis at = axisAt(origin + static_cast<int64_t>(t) * args.stepM * kPerMeter);
 			// A grid is far narrower than the sheet, so a cell past the wrap is just past the last.
-			const int64_t	  cell = east && lattice.cellsAround() != 0 ? floorModulo(at.cell - firstCell, lattice.cellsAround())
+			const int64_t	  cell = east ? floorModulo(at.cell - firstCell, lattice.cellsAround())
 																	  : at.cell - firstCell;
 			const float		  f = static_cast<float>(at.remainderMeters) * inverse;
 			axis[static_cast<size_t>(t)] = {

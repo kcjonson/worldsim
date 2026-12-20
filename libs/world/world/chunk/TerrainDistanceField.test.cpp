@@ -870,7 +870,7 @@ TEST(TerrainDistanceFieldTest, BuilderRingsBakeIdenticallyAcrossABorder) {
 TEST(TerrainDistanceFieldTest, AllLandChunkStoresNothing) {
 	auto chunk = std::make_unique<Chunk>(
 		ChunkCoordinate{Sheet::Main, 3, -2}, makeUniformChunkSampleResult(BiomeWeights::single(Biome::TemperateGrassland), 10.0F), kWorldSeed
-	);
+	, world::WorldGrid::active());
 	chunk->generate();
 	const Field& f = chunk->terrainDistanceField();
 	EXPECT_EQ(f.version, chunk->terrainPolygons().version);
@@ -895,7 +895,7 @@ TEST(TerrainDistanceFieldTest, IdenticalAcrossThreadCounts) {
 		ChunkSampleResult sample = makeUniformChunkSampleResult(BiomeWeights::single(Biome::TemperateGrassland), 10.0F);
 		sample.riverSegments	 = rivers;
 		sample.pondBlobs		 = ponds;
-		auto chunk				 = std::make_unique<Chunk>(c, std::move(sample), kWorldSeed);
+		auto chunk				 = std::make_unique<Chunk>(c, std::move(sample), kWorldSeed, world::WorldGrid::active());
 		chunk->generate();
 		return chunk;
 	};

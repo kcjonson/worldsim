@@ -14,10 +14,11 @@
 namespace planetview {
 
 namespace {
-// Base-tier resolution cap = the product subdivision max (kMaxGridSubdivision
-// = 2048). At this cap mip 0 carries one texel per tile for every generatable world,
-// which is exactly what the shader's analytic per-pixel hex render reads (one
-// exact tile color per cell); finer than one-texel-per-tile is never needed.
+// Base-tier resolution cap. Up to n=2048 mip 0 carries one texel per tile, which is
+// exactly what the shader's analytic per-pixel hex render reads (one exact tile
+// color per cell); finer than one-texel-per-tile is never needed. Above it (up to
+// kMaxGridSubdivision, 4096) the texel->vertex map downsamples, which keeps the
+// base tier at 2048^2 a rhombus rather than four times that.
 constexpr uint32_t kBaseMax = 2048;
 
 // Fill texel rows [jb, je) of rhombus `r`'s base texture into `dst` (texSize^2*4).

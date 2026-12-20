@@ -1,4 +1,5 @@
 #include "world/chunk/SyntheticWorldSampler.h"
+#include "world/coordinates/WorldPointTestSupport.h"
 
 #include "world/chunk/Chunk.h"
 #include "world/chunk/ChunkManager.h"
@@ -19,7 +20,7 @@ namespace world {
 		std::unique_ptr<ChunkManager> loadOriginChunk(SyntheticMap map) {
 			auto chunks = std::make_unique<ChunkManager>(std::make_unique<SyntheticWorldSampler>(kSeed, std::move(map)));
 			chunks->setLoadRadius(0);
-			const WorldGrid::Scope grid{WorldGrid::landingLaid()};
+			const WorldGrid::Scope grid{test::earthSheet()};
 			chunks->update(WorldPoint{});
 			chunks->finishPendingGeneration();
 			return chunks;

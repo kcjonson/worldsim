@@ -4495,9 +4495,10 @@ namespace {
 		EXPECT_TRUE(overPoint(drawn, kSide + 300.0, kInset, liftOf(2)).cap) << "what stands of the wall being taken down";
 	}
 
-	// The joins 40 000 km from the origin: walls end to end across a seam there are one wall, close and far out.
+	// The joins 5 000 km east and north of the origin, near the main sheet's last row: walls end to end across a seam
+	// there are one wall, close and far out.
 	TEST_F(WallSeamViewTest, SeamJoinsAreDrawnFarFromTheOrigin) {
-		originMm = 40'000'000'000;
+		originMm = 5'000'000'000;
 		degrees = 28.7;
 		walled(0.0, 0.0, {3, 0, 2});
 		walled(kSide, 0.0, {0, 1, 2});

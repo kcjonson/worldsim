@@ -66,9 +66,9 @@ namespace {
 		}
 	}
 
-	class LandingLaidCameraTest : public ::testing::Test {
+	class EarthSheetCameraTest : public ::testing::Test {
 	  protected:
-		WorldGrid::Scope	   grid{WorldGrid::landingLaid()};
+		WorldGrid::Scope	   grid{test::earthSheet()};
 		const test::TestPoints at{test::origin()};
 	};
 
@@ -79,7 +79,7 @@ namespace {
 
 } // namespace
 
-TEST_F(LandingLaidCameraTest, TheScreenCentreIsTheCameraCentre) {
+TEST_F(EarthSheetCameraTest, TheScreenCentreIsTheCameraCentre) {
 	WorldCamera camera;
 	camera.setCenter(at(120.25, -40.5));
 	EXPECT_EQ(camera.screenToWorld(640.0F, 360.0F, kViewportWidth, kViewportHeight, kPixelsPerMeter), at(120.25, -40.5));
@@ -88,7 +88,7 @@ TEST_F(LandingLaidCameraTest, TheScreenCentreIsTheCameraCentre) {
 	EXPECT_FLOAT_EQ(screen.y, 360.0F);
 }
 
-TEST_F(LandingLaidCameraTest, ScreenToWorldAndBackRoundTrip) {
+TEST_F(EarthSheetCameraTest, ScreenToWorldAndBackRoundTrip) {
 	WorldCamera camera;
 	camera.setCenter(at(10.0, 20.0));
 	camera.setZoom(2.0F);
@@ -101,7 +101,7 @@ TEST_F(LandingLaidCameraTest, ScreenToWorldAndBackRoundTrip) {
 	EXPECT_NEAR(back.y, 100.0F, 1e-3F);
 }
 
-TEST_F(LandingLaidCameraTest, TheVisibleAreaRunsFromTheTopLeftPixel) {
+TEST_F(EarthSheetCameraTest, TheVisibleAreaRunsFromTheTopLeftPixel) {
 	WorldCamera camera;
 	camera.setCenter(at(300.0, -75.5));
 	camera.setZoom(2.0F);
@@ -114,7 +114,7 @@ TEST_F(LandingLaidCameraTest, TheVisibleAreaRunsFromTheTopLeftPixel) {
 }
 
 // Rule 1: the same pan, zoom, and pointer sequence gives the same offsets wherever it runs.
-TEST_F(LandingLaidCameraTest, PanZoomAndPointerAreTheSameThousandsOfKilometresAway) {
+TEST_F(EarthSheetCameraTest, PanZoomAndPointerAreTheSameThousandsOfKilometresAway) {
 	const Session home = runSession(at(37.125, -12.75));
 	const Session far = runSession(at(37.125 + 4'000'000.0, -12.75 - 2'500'000.0));
 	expectSameOffsets(home, far);

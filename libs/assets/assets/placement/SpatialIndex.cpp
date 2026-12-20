@@ -72,19 +72,17 @@ namespace assets {
 							nanometers::fromMeters(inPointChunk.x);
 		const std::int64_t north = static_cast<std::int64_t>(pointChunk.row() - chunk.row()) * nanometers::kPerChunk +
 								   nanometers::fromMeters(inPointChunk.y);
-		if (grid.wraps()) {
-			// The short way round, the rule world::offsetExact keeps
-			const std::int64_t width = static_cast<std::int64_t>(grid.columnsAround()) * nanometers::kPerChunk;
-			east = nanometers::floorModulo(east, width);
-			if (east > width / 2) {
-				east -= width;
-			}
+		// The short way round, the rule world::offsetExact keeps
+		const std::int64_t width = grid.widthNanometers();
+		east = nanometers::floorModulo(east, width);
+		if (east > width / 2) {
+			east -= width;
 		}
 		return {nanometers::toMeters(east), nanometers::toMeters(north)};
 	}
 
-	world::WorldPoint PlacedEntity::point(world::ChunkCoordinate chunk) const {
-		return world::WorldPoint(chunk, offset.meters());
+	world::WorldPoint PlacedEntity::point(const world::WorldGrid& grid, world::ChunkCoordinate chunk) const {
+		return world::WorldPoint(grid, chunk, offset.meters());
 	}
 
 	SpatialIndex::SpatialIndex(world::CellSize cellSize)

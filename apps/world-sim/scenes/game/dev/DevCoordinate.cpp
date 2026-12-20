@@ -6,6 +6,7 @@
 #include <ecs/components/Location.h>
 #include <world/coordinates/WorldGrid.h>
 
+#include <cassert>
 #include <cctype>
 #include <cerrno>
 #include <cmath>
@@ -278,8 +279,23 @@ namespace world_sim {
 		return answer;
 	}
 
+	namespace {
+		const DevLanding* activeLanding = nullptr;
+	} // namespace
+
+	DevLanding::DevLanding(world::WorldPoint landing)
+		: landing(landing),
+		  previous(activeLanding) {
+		activeLanding = this;
+	}
+
+	DevLanding::~DevLanding() {
+		assert(activeLanding == this && "dev landings end in the reverse order they began");
+		activeLanding = previous;
+	}
+
 	world::WorldPoint devLandingPoint() {
-		return world::WorldPoint{};
+		return activeLanding != nullptr ? activeLanding->landing : world::WorldPoint{};
 	}
 
 	world::WorldPoint devPointFromLanding(glm::dvec2 eastNorthMeters) {

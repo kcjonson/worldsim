@@ -25,7 +25,7 @@ class ChunkManagerTest : public ::testing::Test {
 	}
 
 	static constexpr uint64_t kTestSeed = 12345;
-	WorldGrid::Scope		  grid{WorldGrid::landingLaid()};
+	WorldGrid::Scope		  grid{test::earthSheet()};
 	const test::TestPoints	  at{test::origin()};
 	// Each loaded chunk generates its 262k tiles on a worker and the manager's
 	// destructor waits for them, so a test loads only as many chunks as it checks.
@@ -220,8 +220,9 @@ TEST_F(ChunkManagerTest, CenterChunkUpdatesWithCamera) {
 	manager->update(at(600.0F, 0.0F));
 	EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(Sheet::Main, 1, 0));
 
+	// West of the sheet's zero is across its seam, in its last columns.
 	manager->update(at(-600.0F, -600.0F));
-	EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(Sheet::Main, -2, -2));
+	EXPECT_EQ(manager->centerChunk(), WorldGrid::active().neighbor(ChunkCoordinate(Sheet::Main, 0, 0), -2, -2));
 }
 
 // ============================================================================
@@ -458,8 +459,8 @@ TEST_F(ChunkManagerTest, LoadAtNegativeCoordinates) {
 	manager->setLoadRadius(0);
 	manager->update(at(-256.0F, -256.0F));
 
-	// Chunk (-1, -1) should be loaded
-	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, -1, -1)), nullptr);
+	// The chunk south-west of the sheet's zero, across its seam
+	EXPECT_NE(manager->getChunk(WorldGrid::active().neighbor(ChunkCoordinate(Sheet::Main, 0, 0), -1, -1).value()), nullptr);
 }
 
 TEST_F(ChunkManagerTest, MultipleUpdatesIdempotent) {
@@ -505,7 +506,7 @@ TEST_F(ChunkManagerTest, CameraLoadsOnlyWhatItsFilterAllows) {
 	const std::vector<ChunkAnchor> mover{{at(-256.0F, 256.0F), 46.0F}};
 	manager->update(at(256.0F, 256.0F), mover);
 	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, 0, 0)), nullptr);
-	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, -1, 0)), nullptr) << "the mover's own";
+	EXPECT_NE(manager->getChunk(at(-256.0F, 256.0F).chunk()), nullptr) << "the mover's own";
 	EXPECT_EQ(manager->getChunk(ChunkCoordinate(Sheet::Main, 1, 0)), nullptr);
 	EXPECT_EQ(manager->loadedChunkCount(), 2U);
 

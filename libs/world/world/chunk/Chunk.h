@@ -113,7 +113,7 @@ class Chunk {
 	/// from a neighbor chunk's own corners (ApronField), not this chunk's.
 	/// `hydrology` supplies riverHalfWidthAt/pondDepthAt; it is always the
 	/// generating chunk's own sample data (gathered over the extended AABB, D4),
-	/// read at the tile's place in its frame (ChunkSampleResult::hydrologyMeters),
+	/// read at the tile's place in its frame (ChunkSampleResult::hydrologyMeters) on `grid`,
 	/// since river/pond geometry is a function of the place and doesn't care which
 	/// chunk's sampler gathered it.
 	struct TileComputeArgs {
@@ -124,6 +124,7 @@ class Chunk {
 		const generation::PatchNoise* patchNoise = nullptr; ///< the owning chunk's (ChunkNeighborhood)
 		float elevationMeters = 0.0F;
 		const ChunkSampleResult* hydrology = nullptr;
+		const WorldGrid* grid = nullptr; ///< the sheet `hydrology` was sampled on, set with it
 		uint64_t worldSeed = 0;
 	};
 
@@ -143,16 +144,10 @@ class Chunk {
 	/// a seed: the world tile, whichever chunk asks.
 	[[nodiscard]] static uint32_t tileHash(ChunkCoordinate chunk, uint16_t localX, uint16_t localY, uint64_t seed);
 
-	/// Create a chunk with sampled biome data. `canopyCover` sets the forest floor in the ground macro
-	/// texture (none by default). `grid` is the sheet it is laid on, the sampler's
-	/// (IWorldSampler::grid), whose lattices its noise reads.
-	Chunk(
-		ChunkCoordinate	   coord,
-		ChunkSampleResult  biomeData,
-		uint64_t		   worldSeed,
-		grove::CanopyCover canopyCover = {},
-		WorldGrid		   grid = WorldGrid::landingLaid()
-	);
+	/// Create a chunk with sampled biome data. `grid` is the sheet it is laid on, the sampler's
+	/// (IWorldSampler::grid), whose lattices its noise reads. `canopyCover` sets the forest floor in
+	/// the ground macro texture (none by default).
+	Chunk(ChunkCoordinate coord, ChunkSampleResult biomeData, uint64_t worldSeed, WorldGrid grid, grove::CanopyCover canopyCover = {});
 
 	/// Pre-compute all tiles in this chunk. Call once after construction.
 	/// Thread-safe: sets atomic flag when complete.

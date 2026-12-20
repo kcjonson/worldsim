@@ -20,16 +20,15 @@ namespace world_sim {
 
 // The prebuilt Quick Start planet, resolved next to the executable via
 // cedar::findResource. Generated at build time by the `quickstart-planet`
-// CMake target (n=2048, seed 424242) and shipped in the package — players never
+// CMake target (n=4096, seed 424242) and shipped in the package; players never
 // generate it. The main menu disables Quick Start when this file is absent;
 // GameLoadingScene loads it (no in-game generation fallback).
 inline constexpr const char* kQuickstartPlanetResource =
 	"assets/planets/quickstart.wsplanet";
 
-// The drop the landing resolution chose, as a point: the spawn site is an offset from the landing origin, which is
-// the landing-laid sheet's zero until step 17 (world-coordinates.md section 13).
-[[nodiscard]] inline world::WorldPoint landingDropPoint(const worldgen::SpawnSite& spawn) {
-	return world::WorldPoint{} + glm::dvec2(spawn.xMeters, spawn.yMeters);
+// The drop the landing resolution chose, as a point: the spawn site is an offset from the landing point.
+[[nodiscard]] inline world::WorldPoint landingDropPoint(world::WorldPoint landing, const worldgen::SpawnSite& spawn) {
+	return landing + glm::dvec2(spawn.xMeters, spawn.yMeters);
 }
 
 struct GameStartConfig {
