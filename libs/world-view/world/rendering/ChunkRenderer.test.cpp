@@ -1,6 +1,7 @@
 // The tile pass's translation gate (world-coordinates.md sections 7 and 13): the same view at whole-chunk shifts, near
 // the landing and thousands of kilometres out, hands each chunk of the camera's square (what ChunkManager::viewChunks
-// gives the renderer) the same draw: its origin, the camera, and its scissor box, or none.
+// gives the renderer) the same draw: its origin, the camera, and its scissor box, or none. And a chunk in view is drawn
+// only once its view has arrived.
 
 #include "world/rendering/ChunkRenderer.h"
 
@@ -8,6 +9,8 @@
 #include <assets/placement/RenderFrame.h>
 #include <world/camera/WorldCamera.h>
 #include <world/chunk/ChunkCoordinate.h>
+#include <world/chunk/ChunkManager.h>
+#include <world/chunk/MockWorldSampler.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
 #include <world/coordinates/WorldPointTestSupport.h>
@@ -15,8 +18,13 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <chrono>
 #include <cstdint>
+#include <functional>
+#include <future>
+#include <memory>
 #include <optional>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -133,4 +141,43 @@ TEST(ChunkRendererTest, AViewAstrideTheSeamDrawsTheChunksEitherSide) {
 	const std::vector<world::ChunkCoordinate> expected{{world::Sheet::Main, last, 0}, {world::Sheet::Main, 0, 0}};
 	EXPECT_EQ(drawn, expected);
 	EXPECT_EQ(frame.origin(expected.front()), glm::vec2(-world::kChunkWorldSize, 0.0F));
+}
+
+// A chunk in view whose ground is ready and whose view hasn't arrived is left out of the tile pass, not drawn without
+// its macro or water, and drawn once the view lands.
+TEST(ChunkRendererTest, AChunkInViewWaitsForItsViewBeforeItDraws) {
+	const world::WorldGrid::Scope grid{world::test::earthSheet()};
+	world::ChunkManager			  manager(std::make_unique<world::MockWorldSampler>(12345), world::grove::CanopyCover{}, 1);
+	manager.setLoadRadius(0);
+	const world::WorldPoint camera = world::WorldPoint{} + glm::dvec2(256.0, 256.0);
+	const world::ChunkCoordinate home = camera.chunk();
+	manager.update(camera);
+	// The one worker runs the ground's job, then this gate, and then the view's job, queued when the ground lands.
+	std::promise<void>		 open;
+	const std::shared_future<void> opened = open.get_future().share();
+	world::ChunkJob<int>	 gate = manager.jobs().submit<int>(world::ChunkJobPriority::View, [opened]() {
+		opened.wait();
+		return 0;
+	});
+	const auto until = [&manager, camera](const std::function<bool()>& done) {
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+		while (!done() && std::chrono::steady_clock::now() < deadline) {
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			manager.update(camera);
+		}
+	};
+	until([&manager, home]() { return manager.groundReady(home); });
+	ASSERT_TRUE(manager.groundReady(home));
+
+	const worldview::ChunksToDraw waiting = worldview::chunksToDraw(manager);
+	EXPECT_TRUE(waiting.ready.empty()) << "drawn before its view arrived";
+	EXPECT_EQ(waiting.awaitingView, 1U);
+
+	open.set_value();
+	until([&manager, home]() { return manager.getChunk(home)->view() != nullptr; });
+	const worldview::ChunksToDraw drawn = worldview::chunksToDraw(manager);
+	ASSERT_EQ(drawn.ready.size(), 1U);
+	EXPECT_EQ(drawn.ready.front(), manager.getChunk(home));
+	EXPECT_EQ(drawn.awaitingView, 0U);
+	gate.wait();
 }

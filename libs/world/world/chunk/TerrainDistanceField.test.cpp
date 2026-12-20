@@ -872,7 +872,7 @@ TEST(TerrainDistanceFieldTest, AllLandChunkStoresNothing) {
 		ChunkCoordinate{Sheet::Main, 3, -2}, makeUniformChunkSampleResult(BiomeWeights::single(Biome::TemperateGrassland), 10.0F), kWorldSeed
 	, world::WorldGrid::active());
 	chunk->generate();
-	const Field& f = chunk->terrainDistanceField();
+	const Field f = chunk->buildView().distanceField;
 	EXPECT_EQ(f.version, chunk->terrainPolygons().version);
 	EXPECT_EQ(f.version, 1U);
 	EXPECT_EQ(f.nearTileCount(), 0U);
@@ -897,6 +897,7 @@ TEST(TerrainDistanceFieldTest, IdenticalAcrossThreadCounts) {
 		sample.pondBlobs		 = ponds;
 		auto chunk				 = std::make_unique<Chunk>(c, std::move(sample), kWorldSeed, world::WorldGrid::active());
 		chunk->generate();
+		chunk->setView(std::make_shared<const ChunkView>(chunk->buildView()));
 		return chunk;
 	};
 
@@ -916,8 +917,8 @@ TEST(TerrainDistanceFieldTest, IdenticalAcrossThreadCounts) {
 
 	int withWater = 0;
 	for (size_t i = 0; i < coords.size(); ++i) {
-		const Field& a = serial[i]->terrainDistanceField();
-		EXPECT_TRUE(sameField(a, concurrent[i]->terrainDistanceField())) << "chunk " << i;
+		const Field& a = serial[i]->view()->distanceField;
+		EXPECT_TRUE(sameField(a, concurrent[i]->view()->distanceField)) << "chunk " << i;
 		EXPECT_EQ(a.version, serial[i]->terrainPolygons().version);
 		withWater += a.nearTileCount() > 0 && !a.channelFrame.empty() ? 1 : 0;
 	}

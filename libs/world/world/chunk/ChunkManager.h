@@ -37,6 +37,9 @@ namespace world {
 /// generated (groundReady), and it is placed once its placed entities are handed over (placed). Both end when it
 /// unloads. Every change is reported to each reader's change list (subscribe), so nothing walks the loaded chunks to
 /// find what changed.
+///
+/// A chunk the View hold has gets its view (Chunk::view: the ground macro and the distance field, which only drawing
+/// reads) built on a chunk job once its ground is ready, and loses it when the View hold gives it back.
 class ChunkManager {
   public:
 	/// The camera's load radius while a landing loads, in chunks round the drop's.
@@ -58,8 +61,9 @@ class ChunkManager {
 
 	~ChunkManager() = default;
 
-	/// Hand out the chunks whose generation finished and move the camera's View hold. Runs every frame and costs the
-	/// camera's square, not the chunks held: the View hold gives back its trail only when the camera's chunk changes.
+	/// Hand out the chunks whose generation finished, move the camera's View hold, and hand out the views built. Runs
+	/// every frame and costs the camera's square, not the chunks held: the View hold gives back its trail only when the
+	/// camera's chunk changes.
 	void update(WorldPoint cameraCenter);
 
 	/// Take a hold of `kind` on each chunk, loading a chunk whose first hold this is. A chunk's record exists from its
@@ -85,9 +89,12 @@ class ChunkManager {
 	/// everything that asks what the camera loads or draws.
 	[[nodiscard]] const std::vector<ChunkCoordinate>& viewChunks() const { return inView; }
 
-	/// Block until every chunk still generating is generated.
+	/// Block until every chunk still generating is generated, and every view the View hold's chunks wait for is built.
 	/// For tests and loading flows; gameplay uses incremental polling in update().
 	void finishPendingGeneration();
+
+	/// How many views have been built and handed to their chunks since the manager was made.
+	[[nodiscard]] uint64_t viewsBuilt() const { return builtViewCount; }
 
 	/// A generated chunk by coordinate (nullptr if it is not loaded or still generating)
 	[[nodiscard]] const Chunk* getChunk(ChunkCoordinate coord) const;
@@ -117,9 +124,10 @@ class ChunkManager {
 	/// It samples and generates on the main thread, against section 9: its first caller in play must route it through ChunkJobs.
 	void rebuildGround(ChunkCoordinate coord);
 
-	/// A new reader's change list. It starts with the chunks as they stand, GroundReady for each generated chunk and
-	/// then Placed for each placed one, both in chunk order, and from then on gets every change as it happens. The
-	/// reader owns the list; the manager stops adding to it once the reader lets it go.
+	/// A new reader's change list. It starts with the chunks as they stand, GroundReady for each generated chunk, then
+	/// Placed for each placed one, then ViewEntered for each the View hold has, each in chunk order, and from then on
+	/// gets every change as it happens. The reader owns the list; the manager stops adding to it once the reader lets it
+	/// go.
 	[[nodiscard]] std::shared_ptr<ChunkChanges> subscribe();
 
 	/// The generated chunks, sorted by (sheet, row, column) so every caller sees one
@@ -208,6 +216,16 @@ class ChunkManager {
 	/// Chunks loaded and not yet generated; each moves to `chunks` when its job is done.
 	std::unordered_map<ChunkCoordinate, Generation> generating;
 
+	/// A chunk's view being built from the chunk the job reads, which must still be the one loaded when it is done.
+	struct ViewBuild {
+		ChunkJob<std::shared_ptr<const ChunkView>> job;
+		std::shared_ptr<Chunk>					   chunk;
+	};
+
+	/// The views being built, one for each chunk the View hold has whose ground is ready and whose view isn't yet.
+	std::unordered_map<ChunkCoordinate, ViewBuild> viewBuilds;
+	uint64_t									   builtViewCount = 0;
+
 	/// The generated chunks whose placed entities are handed over.
 	std::unordered_set<ChunkCoordinate> placedChunkSet;
 
@@ -233,6 +251,16 @@ class ChunkManager {
 	/// Move the View hold with the camera: lay its square and give back its trail when the camera's chunk changed, take
 	/// the square's chunks that can show, and list what is in view.
 	void moveViewHold(ChunkCoordinate center);
+
+	/// Queue a generated chunk's view, replacing one queued for it already; a chunk still generating is left for its
+	/// GroundReady.
+	void buildView(ChunkCoordinate coordinate);
+
+	/// Cancel a chunk's view build and drop the view it has.
+	void dropView(ChunkCoordinate coordinate);
+
+	/// Hand each built view to its chunk.
+	void pollViewBuilds();
 
 	void holdChunks(HoldKind kind, std::span<const ChunkCoordinate> coordinates);
 	void releaseChunks(HoldKind kind, std::span<const ChunkCoordinate> coordinates);

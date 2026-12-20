@@ -18,12 +18,13 @@
 #include "world/generation/GroveField.h"
 
 #include <array>
-#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace world {
 
@@ -97,6 +98,15 @@ struct TileData {
 
 class ExtendedTiles;
 class TerrainPolygonQuery;
+
+/// What only the drawing of a chunk reads: the ground's macro texture and the terrain distance field. Built from the
+/// chunk's ground (Chunk::buildView) on a chunk job when the chunk comes into the camera's view, and dropped when it
+/// leaves the camera's trail (docs/technical/world-coordinates.md section 9).
+struct ChunkView {
+	std::vector<uint8_t> groundMacro;		///< kGroundMacroBytes of RGBA8 (GroundMacro.h)
+	TerrainDistanceField distanceField;		///< baked from the chunk's terrainPolygons() (D10), at their version
+	uint32_t			 groundVersion = 0; ///< the chunk's groundVersion() it was built from
+};
 
 namespace generation {
 	class PatchNoise;
@@ -188,13 +198,22 @@ class Chunk {
 	/// chunk's tile-data texture by ChunkRenderer.
 	[[nodiscard]] const TileRenderData* renderData() const { return m_renderData.data(); }
 
-	/// The ground's macro texture (GroundMacro.h), kGroundMacroBytes of RGBA8, uploaded
-	/// beside the render tiles under renderDataVersion().
-	[[nodiscard]] const uint8_t* groundMacro() const { return m_groundMacro.data(); }
+	/// The ground's version, bumped by generate(): a GPU cache of the render tiles compares it to see a stale upload.
+	[[nodiscard]] uint32_t groundVersion() const { return groundVersionNumber; }
 
-	/// Version counter for render data and the macro texture, bumped by generate(). GPU
-	/// caches compare it to detect stale uploads.
-	[[nodiscard]] uint32_t renderDataVersion() const { return m_renderDataVersion.load(std::memory_order_acquire); }
+	/// Build the chunk's view from its ground: the macro texture and the distance field. On a chunk job, after generate().
+	[[nodiscard]] ChunkView buildView() const;
+
+	/// The chunk's view, or nullptr while it has none: the chunk manager keeps one while the chunk is in view.
+	[[nodiscard]] const ChunkView* view() const { return viewData.get(); }
+
+	/// The ground version the chunk's view was built from, 0 while it has none. A GPU cache of the view compares it.
+	[[nodiscard]] uint32_t viewVersion() const { return viewData != nullptr ? viewData->groundVersion : 0; }
+
+	/// Give the chunk its view, or take it away. The chunk manager's, on the main thread; a job reading the chunk's
+	/// ground never reads its view.
+	void setView(std::shared_ptr<const ChunkView> built) { viewData = std::move(built); }
+	void dropView() { viewData.reset(); }
 
 	/// Get the chunk's terrain polygon rings (D2): waterline, channel, and pond,
 	/// built by TerrainPolygonBuilder in generate(), in the chunk's own frame
@@ -208,10 +227,6 @@ class Chunk {
 
 	/// The same rings, held for a reader that may outlive the chunk (a placement task).
 	[[nodiscard]] std::shared_ptr<const ChunkTerrainPolygons> sharedTerrainPolygons() const { return m_terrainPolygons; }
-
-	/// The distance-field textures baked from terrainPolygons() (D10), carrying
-	/// the same version.
-	[[nodiscard]] const TerrainDistanceField& terrainDistanceField() const { return m_terrainDistanceField; }
 
 	/// What the chunk's own data costs, by part.
 	[[nodiscard]] ChunkMemory memoryBytes() const;
@@ -229,22 +244,15 @@ class Chunk {
 	/// Render tiles over the chunk square plus its render apron (518 x 518 x 2 bytes)
 	std::array<TileRenderData, static_cast<size_t>(kRenderTilesSide) * kRenderTilesSide> m_renderData;
 
-	/// The ground's macro texture (257 x 257 x 4 bytes)
-	std::array<uint8_t, kGroundMacroBytes> m_groundMacro{};
+	uint32_t groundVersionNumber = 0;
 
-	/// Bumped whenever m_renderData changes (generation)
-	std::atomic<uint32_t> m_renderDataVersion{0};
+	std::shared_ptr<const ChunkView> viewData;
 
-	/// Terrain polygon rings (waterline/channel/pond, D2) and their distance
-	/// field (D10). Installed together by generate() via setTerrainPolygons().
+	/// Terrain polygon rings (waterline/channel/pond, D2), installed by generate() via setTerrainPolygons().
 	std::shared_ptr<const ChunkTerrainPolygons> m_terrainPolygons = std::make_shared<const ChunkTerrainPolygons>();
-	TerrainDistanceField						m_terrainDistanceField;
 
-	/// Install a freshly built polygon set (TerrainPolygonBuilder::build, in the
-	/// chunk's frame), bump its version (monotonic per chunk, like
-	/// m_renderDataVersion), and bake its distance field at that version. Called
-	/// from generate(), so the version a reader of a generated chunk sees matches
-	/// the rings and textures it reads.
+	/// Install a freshly built polygon set (TerrainPolygonBuilder::build, in the chunk's frame) and bump its version,
+	/// monotonic per chunk like the ground version, so a distance field baked from it later carries that version.
 	void setTerrainPolygons(ChunkTerrainPolygons built);
 
 	/// Fill the render tiles from the chunk's post-processed tiles plus the apron,

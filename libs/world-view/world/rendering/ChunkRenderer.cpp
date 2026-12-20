@@ -229,6 +229,22 @@ namespace worldview {
 		return ChunkDraw{.origin = origin, .cameraPosition = frame.cameraPosition(), .scissor = scissor, .shown = *shown};
 	}
 
+	ChunksToDraw chunksToDraw(const world::ChunkManager& chunkManager) {
+		ChunksToDraw draw;
+		for (const world::ChunkCoordinate coord : chunkManager.viewChunks()) {
+			const world::Chunk* chunk = chunkManager.getChunk(coord);
+			if (chunk == nullptr) {
+				continue;
+			}
+			if (chunk->view() == nullptr) {
+				++draw.awaitingView;
+				continue;
+			}
+			draw.ready.push_back(chunk);
+		}
+		return draw;
+	}
+
 	ChunkRenderer::ChunkRenderer(const GroundTileBank& tiles)
 		: groundTiles(&tiles) {}
 
@@ -429,32 +445,38 @@ namespace worldview {
 		return bytes;
 	}
 
-	ChunkRenderer::ChunkTextures& ChunkRenderer::ensureTextures(const world::Chunk& chunk) {
+	ChunkRenderer::ChunkTextures& ChunkRenderer::ensureTextures(const world::Chunk& chunk, const world::ChunkView& view) {
 		ChunkTextures& entry = textureCache[chunk.coordinate()];
 		entry.lastAccessFrame = frameCounter;
 
-		const uint32_t tileVersion = chunk.renderDataVersion();
 		// Render tile rows are 2 * 518 = 1036 bytes and macro rows 4 * 257 = 1028, so the
 		// default 4-byte unpack alignment holds for both.
+		const uint32_t groundVersion = chunk.groundVersion();
 		if (!entry.tileData.isValid()) {
 			glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + kUnitTileData));
 			entry.tileData =
 				makeTexture(world::kRenderTilesSide, world::kRenderTilesSide, GL_RG8UI, GL_RG_INTEGER, GL_UNSIGNED_BYTE, chunk.renderData(), GL_NEAREST);
-			glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + kUnitGroundMacro));
-			entry.groundMacro =
-				makeTexture(world::kGroundMacroSide, world::kGroundMacroSide, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, chunk.groundMacro(), GL_LINEAR);
-			entry.tileVersion = tileVersion;
-		} else if (entry.tileVersion != tileVersion && takeStaleBudget(kChunkTileBytes)) {
+			entry.groundVersion = groundVersion;
+		} else if (entry.groundVersion != groundVersion && takeStaleBudget(kTileDataBytes)) {
 			glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + kUnitTileData));
 			entry.tileData.bind();
 			glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, world::kRenderTilesSide, world::kRenderTilesSide, GL_RG_INTEGER, GL_UNSIGNED_BYTE, chunk.renderData());
-			glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + kUnitGroundMacro));
-			entry.groundMacro.bind();
-			glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, world::kGroundMacroSide, world::kGroundMacroSide, GL_RGBA, GL_UNSIGNED_BYTE, chunk.groundMacro());
-			entry.tileVersion = tileVersion;
+			entry.groundVersion = groundVersion;
 		}
 
-		const world::TerrainDistanceField& field = chunk.terrainDistanceField();
+		if (!entry.groundMacro.isValid()) {
+			glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + kUnitGroundMacro));
+			entry.groundMacro =
+				makeTexture(world::kGroundMacroSide, world::kGroundMacroSide, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, view.groundMacro.data(), GL_LINEAR);
+			entry.viewVersion = view.groundVersion;
+		} else if (entry.viewVersion != view.groundVersion && takeStaleBudget(world::kGroundMacroBytes)) {
+			glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + kUnitGroundMacro));
+			entry.groundMacro.bind();
+			glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, world::kGroundMacroSide, world::kGroundMacroSide, GL_RGBA, GL_UNSIGNED_BYTE, view.groundMacro.data());
+			entry.viewVersion = view.groundVersion;
+		}
+
+		const world::TerrainDistanceField& field = view.distanceField;
 		if (!entry.waterUploaded || entry.waterVersion != field.version) {
 			const size_t bytes = field.nearBytes() + field.farBytes() + field.shoreProfileBytes() + field.channelFrameBytes();
 			if (!entry.waterUploaded || takeStaleBudget(bytes)) {
@@ -663,12 +685,9 @@ namespace worldview {
 		frameCounter++;
 
 		// The chunks in view, each cut to the frame by chunkDraw below.
-		std::vector<const world::Chunk*> visibleChunks;
-		for (const world::ChunkCoordinate coord : chunkManager.viewChunks()) {
-			if (const world::Chunk* chunk = chunkManager.getChunk(coord); chunk != nullptr) {
-				visibleChunks.push_back(chunk);
-			}
-		}
+		const ChunksToDraw					   drawable = chunksToDraw(chunkManager);
+		const std::vector<const world::Chunk*>& visibleChunks = drawable.ready;
+		lastAwaitingView = drawable.awaitingView;
 		if (visibleChunks.empty()) {
 			return;
 		}
@@ -737,7 +756,7 @@ namespace worldview {
 			const assets::VisibleBounds& shown = draw->shown;
 			glScissor(draw->scissor.x, framebufferHeight - draw->scissor.w, draw->scissor.z - draw->scissor.x, draw->scissor.w - draw->scissor.y);
 
-			const ChunkTextures& entry = ensureTextures(*chunk);
+			const ChunkTextures& entry = ensureTextures(*chunk, *chunk->view());
 			bindUnit(kUnitTileData, entry.tileData.handle());
 			bindUnit(kUnitGroundMacro, entry.groundMacro.handle());
 			bindWater(entry);

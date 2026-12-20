@@ -48,6 +48,7 @@ namespace world {
 	void ChunkManager::update(WorldPoint cameraCenter) {
 		pollGeneratedChunks();
 		moveViewHold(cameraCenter.chunk());
+		pollViewBuilds();
 	}
 
 	void ChunkManager::moveViewHold(ChunkCoordinate center) {
@@ -66,6 +67,10 @@ namespace world {
 				trailing.push_back(coordinate);
 				return true;
 			});
+			reportInOrder(trailing, ChunkChangeKind::ViewLeft);
+			for (const ChunkCoordinate& coordinate : trailing) {
+				dropView(coordinate);
+			}
 			releaseChunks(HoldKind::View, trailing);
 			viewWaiting.clear();
 			std::copy_if(viewSquare.begin(), viewSquare.end(), std::back_inserter(viewWaiting), [this](const ChunkCoordinate& coordinate) {
@@ -84,6 +89,10 @@ namespace world {
 		});
 		if (!arriving.empty()) {
 			holdChunks(HoldKind::View, arriving);
+			reportInOrder(arriving, ChunkChangeKind::ViewEntered);
+			for (const ChunkCoordinate& coordinate : arriving) {
+				buildView(coordinate);
+			}
 			viewHeld.insert(viewHeld.end(), arriving.begin(), arriving.end());
 			viewChanged = true;
 		}
@@ -180,6 +189,9 @@ namespace world {
 		found->second = std::move(rebuilt);
 		placedChunkSet.erase(coord);
 		report(coord, ChunkChangeKind::GroundRebuilt);
+		if (heldBy(coord, HoldKind::View)) {
+			buildView(coord);
+		}
 	}
 
 	std::shared_ptr<ChunkChanges> ChunkManager::subscribe() {
@@ -190,13 +202,18 @@ namespace world {
 			generated.push_back(coord);
 		}
 		std::vector<ChunkCoordinate> handedOver(placedChunkSet.begin(), placedChunkSet.end());
+		std::vector<ChunkCoordinate> viewed(viewHeld);
 		std::sort(generated.begin(), generated.end(), coordLess);
 		std::sort(handedOver.begin(), handedOver.end(), coordLess);
+		std::sort(viewed.begin(), viewed.end(), coordLess);
 		for (const ChunkCoordinate& coord : generated) {
 			reader->changes.push_back({coord, ChunkChangeKind::GroundReady});
 		}
 		for (const ChunkCoordinate& coord : handedOver) {
 			reader->changes.push_back({coord, ChunkChangeKind::Placed});
+		}
+		for (const ChunkCoordinate& coord : viewed) {
+			reader->changes.push_back({coord, ChunkChangeKind::ViewEntered});
 		}
 		std::erase_if(readers, [](const std::weak_ptr<ChunkChanges>& earlier) { return earlier.expired(); });
 		readers.push_back(reader);
@@ -293,6 +310,60 @@ namespace world {
 			);
 		}
 		reportInOrder(ready, ChunkChangeKind::GroundReady);
+		for (const ChunkCoordinate& coord : ready) {
+			if (heldBy(coord, HoldKind::View)) {
+				buildView(coord);
+			}
+		}
+	}
+
+	void ChunkManager::buildView(ChunkCoordinate coordinate) {
+		const auto found = chunks.find(coordinate);
+		if (found == chunks.end()) {
+			return;
+		}
+		if (const auto queued = viewBuilds.find(coordinate); queued != viewBuilds.end()) {
+			jobQueue->cancel(queued->second.job);
+			viewBuilds.erase(queued);
+		}
+		const std::shared_ptr<const Chunk> source = found->second;
+		viewBuilds.emplace(
+			coordinate,
+			ViewBuild{
+				jobQueue->submit<std::shared_ptr<const ChunkView>>(
+					ChunkJobPriority::View, [source]() { return std::make_shared<const ChunkView>(source->buildView()); }
+				),
+				found->second
+			}
+		);
+	}
+
+	void ChunkManager::dropView(ChunkCoordinate coordinate) {
+		if (const auto queued = viewBuilds.find(coordinate); queued != viewBuilds.end()) {
+			jobQueue->cancel(queued->second.job);
+			viewBuilds.erase(queued);
+		}
+		if (const auto found = chunks.find(coordinate); found != chunks.end()) {
+			found->second->dropView();
+		}
+	}
+
+	void ChunkManager::pollViewBuilds() {
+		for (auto it = viewBuilds.begin(); it != viewBuilds.end();) {
+			if (!it->second.job.done()) {
+				++it;
+				continue;
+			}
+			const ChunkCoordinate coord = it->first;
+			ViewBuild			  build = std::move(it->second);
+			it = viewBuilds.erase(it);
+			try {
+				build.chunk->setView(build.job.take());
+				++builtViewCount;
+			} catch (const std::exception& failure) {
+				LOG_ERROR(Engine, "Chunk (%d, %d) failed to build its view: %s", coord.column(), coord.row(), failure.what());
+			}
+		}
 	}
 
 	void ChunkManager::finishPendingGeneration() {
@@ -300,6 +371,10 @@ namespace world {
 			generation.job.wait();
 		}
 		pollGeneratedChunks();
+		for (auto& [coord, build] : viewBuilds) {
+			build.job.wait();
+		}
+		pollViewBuilds();
 	}
 
 } // namespace world

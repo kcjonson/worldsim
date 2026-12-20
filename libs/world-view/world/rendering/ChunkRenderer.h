@@ -49,6 +49,14 @@ struct ChunkDraw {
 	const assets::RenderFrame& frame, world::ChunkCoordinate chunk, const assets::DrawBound& drawBound, int framebufferWidth, int framebufferHeight
 );
 
+/// The chunks of viewChunks() the tile pass draws: those whose ground and view are both ready, in view order. A chunk in
+/// view whose view hasn't arrived is left out, not drawn without its macro or water, and drawn the frame it arrives.
+struct ChunksToDraw {
+	std::vector<const world::Chunk*> ready;
+	uint32_t						 awaitingView = 0; ///< generated chunks in view left out for want of their view
+};
+[[nodiscard]] ChunksToDraw chunksToDraw(const world::ChunkManager& chunkManager);
+
 /// Renders chunks as colored ground tiles via tile-data textures, with water on top.
 class ChunkRenderer {
   public:
@@ -75,6 +83,9 @@ class ChunkRenderer {
 	/// Get number of chunks rendered in last frame (for profiling)
 	[[nodiscard]] uint32_t lastChunkCount() const { return lastChunks; }
 
+	/// Chunks in view the last frame left out because their view hadn't arrived (pop-in, for profiling)
+	[[nodiscard]] uint32_t lastAwaitingViewCount() const { return lastAwaitingView; }
+
 	/// GPU bytes held by the cache: render tiles with the macro textures, and distance-field textures.
 	[[nodiscard]] size_t cachedTileBytes() const;
 	[[nodiscard]] size_t cachedWaterBytes() const;
@@ -89,13 +100,14 @@ class ChunkRenderer {
 	[[nodiscard]] ChunkTextureBytes chunkTextureBytes(world::ChunkCoordinate chunk) const;
 
   private:
-	/// A chunk's GPU textures: the tile data (keyed by renderDataVersion) and the
-	/// distance field (keyed by terrainPolygons().version). A chunk with no water
-	/// in reach holds no distance-field textures and draws the no-water path.
+	/// A chunk's GPU textures: the tile data (keyed by the chunk's groundVersion), the macro (keyed by its viewVersion),
+	/// and the distance field (keyed by the field's version, its rings'). A chunk with no water in reach holds no
+	/// distance-field textures and draws the no-water path.
 	struct ChunkTextures {
 		cedar::GLTexture tileData;
-		cedar::GLTexture groundMacro; ///< 257x257 RGBA8, same version as tileData
-		uint32_t tileVersion = 0;
+		uint32_t groundVersion = 0;
+		cedar::GLTexture groundMacro; ///< 257x257 RGBA8
+		uint32_t viewVersion = 0;
 
 		cedar::GLTexture sdfTileMap; ///< 32x32 R16UI atlas cell per 16 m tile; invalid when no near tiles
 		cedar::GLTexture sdfNear;	///< near tiles in an atlas, nearColumns cells per row
@@ -127,8 +139,8 @@ class ChunkRenderer {
 	/// Lazily create shader, unit quad, and default textures (requires GL context)
 	bool initGL();
 
-	/// Get (uploading/refreshing if needed) the textures for a chunk
-	ChunkTextures& ensureTextures(const world::Chunk& chunk);
+	/// Get (uploading/refreshing if needed) the textures for a chunk and its view
+	ChunkTextures& ensureTextures(const world::Chunk& chunk, const world::ChunkView& view);
 
 	/// True when a stale re-upload of `bytes` fits this frame; counts it if so.
 	bool takeStaleBudget(size_t bytes);
@@ -166,6 +178,7 @@ class ChunkRenderer {
 	bool loggedUnreadyGround = false;
 	uint32_t lastTiles = 0;
 	uint32_t lastChunks = 0;
+	uint32_t lastAwaitingView = 0;
 	uint64_t frameCounter = 0;
 	size_t staleBytesThisFrame = 0;
 	std::chrono::steady_clock::time_point startTime = std::chrono::steady_clock::now();
