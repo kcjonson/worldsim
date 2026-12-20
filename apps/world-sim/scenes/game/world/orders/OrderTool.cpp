@@ -145,7 +145,7 @@ namespace world_sim {
 		const ecs::MoverKey				 target{creature};
 		const ecs::Mark*				 mark = from.marks.find(target);
 		std::optional<world::WorldPoint> point;
-		if (from.sight.sees(location->point)) {
+		if (from.sight.seesCreature(from.world, creature)) {
 			point = location->point;
 		} else if (mark != nullptr && mark->owner() == ecs::MarkOwner::Player && from.sightings != nullptr) {
 			point = from.sightings->lastSeen(creature);
@@ -214,7 +214,7 @@ namespace world_sim {
 		std::span<const ThingUnder> placed
 	) {
 		std::vector<OrderThing> under;
-		for (const std::span<const ecs::EntityID> creatures : {animals, heldBadges}) {
+		for (const std::span<const ecs::EntityID> creatures : {heldBadges, animals}) {
 			for (const ecs::EntityID creature : creatures) {
 				if (std::optional<OrderThing> thing = orderCreature(from, creature)) {
 					under.push_back(*thing);

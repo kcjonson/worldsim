@@ -102,7 +102,8 @@ namespace world_sim {
 		const ecs::MarkRegistry&	 marks;
 		/// A thing is found only where the player has seen, a creature only while it stands in sight.
 		PlayerSight sight;
-		/// Where the player last saw each hunted creature: one out of sight is found by its held badge. Null: none is.
+		/// Where the player last saw each hunted creature: one out of sight is found by its held badge. Null for the dev
+		/// `mark` verb, whose sight sees everything, so no badge is ever held for it.
 		const HuntSightings* sightings = nullptr;
 	};
 
@@ -134,9 +135,10 @@ namespace world_sim {
 	/// What a drag over `box` finds: its placed things, then its creatures.
 	[[nodiscard]] std::vector<OrderThing> orderThingsIn(const OrderWorld& from, const OrderBox& box);
 
-	/// What a click finds, frontmost first: the creatures in sight under it (`animals`, as SelectionSystem::animalsUnder
-	/// finds them), then those whose held badge is under it (`heldBadges`, HuntSightings::heldBadgesUnder), ahead of the
-	/// placed things they stand among (`placed`, SelectionSystem::thingsUnder's), as selection picks a creature first.
+	/// What a click finds, frontmost first: the hunted creatures whose held badge is under it (`heldBadges`,
+	/// HuntSightings::heldBadgesUnder), drawn over everything, then the creatures in sight under it (`animals`, as
+	/// SelectionSystem::animalsUnder finds them), ahead of the placed things they stand among (`placed`,
+	/// SelectionSystem::thingsUnder's). A plain click picks in the same order (GameScene).
 	[[nodiscard]] std::vector<OrderThing> orderThingsUnder(
 		const OrderWorld& from, std::span<const ecs::EntityID> animals, std::span<const ecs::EntityID> heldBadges,
 		std::span<const ThingUnder> placed

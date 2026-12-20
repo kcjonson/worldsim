@@ -24,8 +24,6 @@
 namespace world_sim {
 
 	namespace {
-		// The figures' boxes, as the game keeps them between frames.
-		worldview::TemplateBoundsCache boxes;
 
 		ecs::EntityID colonistAt(ecs::World& world, const char* name, glm::vec2 at) {
 			const ecs::EntityID colonist = world.createEntity();
@@ -42,6 +40,7 @@ namespace world_sim {
 	// with no episode, and not one who has left the colony.
 	TEST(EpisodeMarkersTest, AMarkerStandsOverEachMemberHoldingAnEpisode) {
 		ecs::World			world;
+		worldview::TemplateBoundsCache boxes;
 		const ecs::EntityID sulking = colonistAt(world, "Bob", {3.0F, 4.0F});
 		colonistAt(world, "Mara", {6.0F, 1.0F});
 		const ecs::EntityID gone = colonistAt(world, "Rin", {9.0F, 2.0F});
@@ -64,11 +63,12 @@ namespace world_sim {
 	// long ago in game time (fast forward) still flashes its whole real time. An episode with no burst begun never flashes.
 	TEST(EpisodeMarkersTest, TheMarkerFlashesAsABurstBegins) {
 		ecs::World			world;
+		worldview::TemplateBoundsCache boxes;
 		const ecs::EntityID venting = colonistAt(world, "Bob", {0.0F, 0.0F});
 		world.addComponent<ecs::LowMoodEpisode>(venting, ecs::LowMoodEpisode{.bursts = 6});
 		EpisodeMarkers markers;
 		const auto	   flashing = [&](double realSeconds) {
-			  const std::vector<EpisodeMarker> drawn = markers.frame(world, realSeconds);
+			  const std::vector<EpisodeMarker> drawn = markers.frame(world, realSeconds, boxes);
 			  return drawn.size() == 1 && drawn.front().flashing;
 		};
 		EXPECT_FALSE(flashing(100.0)) << "no burst begun";

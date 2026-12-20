@@ -17,6 +17,7 @@
 
 #include <glm/vec2.hpp>
 
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <vector>
@@ -41,9 +42,10 @@ namespace world_sim {
 
 	class HuntSightings {
 	  public:
-		/// Carries the top of every creature the player's marks are on a frame on (followSighting); a top goes with its
-		/// mark.
-		void update(const ecs::World& world, const ecs::MarkRegistry& marks, const PlayerSight& sight);
+		/// Carries the top of every creature a mark is on a frame on (followSighting), sprite boxes read through `boxes`;
+		/// a top goes with its mark. The marks are walked only when their version moves; a frame walks the hunted
+		/// creatures alone.
+		void update(const ecs::World& world, const ecs::MarkRegistry& marks, const PlayerSight& sight, worldview::TemplateBoundsCache& boxes);
 
 		/// Where the player last saw `creature`'s top; none while no mark is on it, or before he first saw it.
 		[[nodiscard]] std::optional<world::WorldPoint> lastSeen(ecs::EntityID creature) const;
@@ -55,7 +57,7 @@ namespace world_sim {
 
 	  private:
 		std::map<ecs::EntityID, std::optional<world::WorldPoint>> tops;
-		worldview::TemplateBoundsCache							  boxes;
+		std::optional<uint64_t>									  marksVersion;
 	};
 
 } // namespace world_sim

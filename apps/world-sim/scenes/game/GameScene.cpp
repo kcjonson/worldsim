@@ -1036,12 +1036,19 @@ namespace {
 				} else {
 					m_selectionSystem->clearSelection();
 				}
-			} else if (const std::vector<ecs::EntityID> held = heldBadgesUnder(glm::vec2(event.position.x, event.position.y), logicalW, logicalH);
-					   event.mouseButton == sitka::MouseButton::Left && !held.empty()) {
-				// A hunted creature's held badge, drawn over everything it stands among, is picked before them.
-				m_selectionSystem->setSelection(world_sim::AnimalSelection{held.front()});
 			} else {
-				m_selectionSystem->handleClick(event.position.x, event.position.y, logicalW, logicalH);
+				// A hunted creature's held badge, drawn over everything it stands among, is picked before them, as an order
+				// tool's click finds it first (orderThingsUnder). It is no stack a repeated click cycles through: setSelection
+				// forgets the cycle, and the next click off the badge starts afresh.
+				std::vector<ecs::EntityID> held;
+				if (event.mouseButton == sitka::MouseButton::Left) {
+					held = heldBadgesUnder(glm::vec2(event.position.x, event.position.y), logicalW, logicalH);
+				}
+				if (!held.empty()) {
+					m_selectionSystem->setSelection(world_sim::AnimalSelection{held.front()});
+				} else {
+					m_selectionSystem->handleClick(event.position.x, event.position.y, logicalW, logicalH);
+				}
 			}
 			return false;
 		}
@@ -1384,7 +1391,7 @@ namespace {
 
 			// The player's marks, a hunted creature's over where he last saw it.
 			const world_sim::PlayerSight sight = world_sim::PlayerSight::of(*ecsWorld);
-			huntSightings.update(*ecsWorld, ecsWorld->getSystem<ecs::MarkSystem>().registry(), sight);
+			huntSightings.update(*ecsWorld, ecsWorld->getSystem<ecs::MarkSystem>().registry(), sight, spriteBoxes);
 			markMarkers.render({
 				.marks = ecsWorld->getSystem<ecs::MarkSystem>().registry(),
 				.entries = entries,
@@ -1393,6 +1400,7 @@ namespace {
 				.world = *ecsWorld,
 				.sightings = huntSightings,
 				.sight = sight,
+				.boxes = spriteBoxes,
 				.camera = *m_camera,
 				.viewportW = w,
 				.viewportH = h,
@@ -1408,7 +1416,7 @@ namespace {
 			episodeMarkers.render(
 				*ecsWorld, *m_camera, w, h, kPixelsPerMeter, ui().getScale(),
 				{.fill = ui().getTheme().get(world_sim::tokens::color::statusWarn), .rim = ui().getTheme().get(world_sim::tokens::color::bgVoid)},
-				std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count()
+				std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(), spriteBoxes
 			);
 
 			// Render selection indicator in world-space (after entities, before UI)
@@ -2779,6 +2787,8 @@ namespace {
 		// The mark badges, which keep each marked thing's top, and where the player last saw each hunted creature.
 		world_sim::MarkMarkers	  markMarkers;
 		world_sim::HuntSightings huntSightings;
+		// The sprite boxes the episode markers, the hunt badges, and a drag's creature badge read a figure's top from.
+		worldview::TemplateBoundsCache spriteBoxes;
 		// The pointer while it is over the world, for the hovered mark badge.
 		std::optional<glm::vec2> markPointer;
 		// The order tool on, if any, and the plan and drawing of its drag this frame.

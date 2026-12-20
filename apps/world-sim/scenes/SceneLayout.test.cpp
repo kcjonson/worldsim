@@ -468,7 +468,7 @@ namespace world_sim::testing {
 				});
 			}
 
-			// The debug readout over the HUD at every window size and interface size: it overlaps no panel or toast.
+			// The debug readout over the HUD at every window size and interface size: it overlaps none of the HUD's panels and bars.
 			[[nodiscard]] std::string debugReadoutCrowding() {
 				return everywhere([this](const WindowSize& window) {
 					(void)app::lintAt(*app, *platform, window.width, window.height);

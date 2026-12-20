@@ -28,6 +28,7 @@
 #include <ecs/components/WorkQueue.h>
 #include <ecs/WorkingStation.h>
 #include <ecs/SpawnedThings.h>
+#include <ecs/MoverSight.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <offset/WallOffset.h>
 #include <predicates/Predicates.h>
@@ -480,14 +481,14 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 	const geometry::Vec2i64 clickMm = clickFrame.millimeters(point);
 	std::vector<Selection> candidates;
 
-	// Player visibility (player-visibility.md 3.7): a mover that is not a colonist can be picked only
-	// while it is in sight, and everything else only where its position is seen. Colonists always.
+	// Player visibility (player-visibility.md 3.7): a mover by the mover rule (ecs/MoverSight.h), and everything else
+	// only where its position is seen. Colonists always.
 	const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(*ecsWorld);
 	const auto						   selectableAt = [this, visibility](ecs::EntityID entity, world::WorldPoint position) {
-		  if (visibility == nullptr || ecs::isColonyMember(*ecsWorld, entity)) {
-			  return true;
+		  if (ecs::isMover(*ecsWorld, entity)) {
+			  return ecs::moverShows(*ecsWorld, entity, position, visibility);
 		  }
-		  return ecsWorld->getComponent<ecs::AgentRadius>(entity) != nullptr ? visibility->isVisible(position) : visibility->isSeen(position);
+		  return visibility == nullptr || ecs::isColonyMember(*ecsWorld, entity) || visibility->isSeen(position);
 	};
 
 	// Priority 1: Check ECS colonists first (dynamic, moving entities). Pre-cull to kSelectionRadius of where

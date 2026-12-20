@@ -45,13 +45,13 @@ namespace world_sim {
 		};
 
 		/// The markers at `realSeconds`, any steady clock's seconds: each burst flashes from the first frame that sees it
-		/// begun for kBurstFlashRealSeconds.
-		[[nodiscard]] std::vector<EpisodeMarker> frame(ecs::World& world, double realSeconds);
+		/// begun for kBurstFlashRealSeconds. Figures' boxes are read through `boxes`.
+		[[nodiscard]] std::vector<EpisodeMarker> frame(ecs::World& world, double realSeconds, worldview::TemplateBoundsCache& boxes);
 
 		/// Draws the markers within the view. `uiScale` is logical px per ui px.
 		void render(
 			ecs::World& world, const world::WorldCamera& camera, int viewportW, int viewportH, float pixelsPerMeter, float uiScale, const Look& look,
-			double realSeconds
+			double realSeconds, worldview::TemplateBoundsCache& boxes
 		);
 
 	  private:
@@ -61,8 +61,7 @@ namespace world_sim {
 			double		  burstBeganAt = 0.0;
 			double		  seenAt = 0.0;
 		};
-		std::vector<SeenBurst>			seenBursts;
-		worldview::TemplateBoundsCache boxes;
+		std::vector<SeenBurst> seenBursts;
 	};
 
 } // namespace world_sim

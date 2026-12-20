@@ -27,13 +27,20 @@ namespace world_sim {
 		return worldview::spriteTop(world, creature, *appearance, world.getComponent<ecs::Location>(creature)->point, boxes);
 	}
 
-	void HuntSightings::update(const ecs::World& world, const ecs::MarkRegistry& marks, const PlayerSight& sight) {
-		std::erase_if(tops, [&](const auto& entry) { return !marks.marked(ecs::MoverKey{entry.first}); });
-		for (const auto& [target, mark] : marks.all()) {
-			if (const ecs::MoverKey* creature = mark.creature()) {
-				std::optional<world::WorldPoint>& top = tops[creature->entity];
-				top = followSighting(top, world, creature->entity, sight, boxes);
+	void HuntSightings::update(
+		const ecs::World& world, const ecs::MarkRegistry& marks, const PlayerSight& sight, worldview::TemplateBoundsCache& boxes
+	) {
+		if (marksVersion != marks.version()) {
+			marksVersion = marks.version();
+			std::erase_if(tops, [&](const auto& entry) { return !marks.marked(ecs::MoverKey{entry.first}); });
+			for (const auto& [target, mark] : marks.all()) {
+				if (const ecs::MoverKey* creature = mark.creature()) {
+					tops.try_emplace(creature->entity);
+				}
 			}
+		}
+		for (auto& [creature, top] : tops) {
+			top = followSighting(top, world, creature, sight, boxes);
 		}
 	}
 
@@ -44,8 +51,8 @@ namespace world_sim {
 
 	std::vector<ecs::EntityID>
 	HuntSightings::heldBadgesUnder(glm::vec2 at, const BadgeScreen& screen, const ecs::World& world, const PlayerSight& sight) const {
-		const float								   radius = (kBadgeRadiusUiPx + kBadgeRimUiPx) * screen.uiScale;
-		const float								   lift = (kBadgeRadiusUiPx + kBadgeGapUiPx) * screen.uiScale;
+		const float								   radius = badgeRadiusPx(screen.uiScale);
+		const float								   lift = badgeLiftPx(screen.uiScale);
 		std::vector<std::pair<float, ecs::EntityID>> hits;
 		for (const auto& [creature, top] : tops) {
 			if (!top.has_value() || !world.isAlive(creature) || sight.seesCreature(world, creature)) {

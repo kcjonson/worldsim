@@ -85,6 +85,9 @@ namespace world_sim {
 			const ecs::World&	 world;
 			const HuntSightings& sightings;
 			const PlayerSight&	 sight;
+			/// The sprite boxes a drag's lone creature badge is read from, over the creature where it is now. Its top is
+			/// never kept: a preview is no mark, so it never stands in for the held top of one.
+			worldview::TemplateBoundsCache& boxes;
 			const world::WorldCamera&		 camera;
 			int								 viewportW = 0;
 			int								 viewportH = 0;
@@ -186,9 +189,7 @@ namespace world_sim {
 
 		std::map<ecs::PlaceKey, Top>		 tops;
 		std::map<ecs::EntityID, std::string> creatureBadgeIds;
-		/// The sprite boxes a drag's lone creature badge is read from, over the creature where it is now. Its top is
-		/// never kept: a preview is no mark, so it never stands in for the held top of one.
-		worldview::TemplateBoundsCache previewBoxes;
+
 		/// This frame's badges, their clusters, and the merged ones' ids, kept to reuse their storage.
 		std::vector<Badge>		 badges;
 		BadgeClusters			 clusters;

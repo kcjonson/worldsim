@@ -41,7 +41,7 @@ namespace world_sim {
 		return markers;
 	}
 
-	std::vector<EpisodeMarker> EpisodeMarkers::frame(ecs::World& world, double realSeconds) {
+	std::vector<EpisodeMarker> EpisodeMarkers::frame(ecs::World& world, double realSeconds, worldview::TemplateBoundsCache& boxes) {
 		std::vector<EpisodeMarker> markers = episodeMarkers(world, boxes);
 		std::vector<SeenBurst>	   seen;
 		for (EpisodeMarker& marker : markers) {
@@ -61,9 +61,9 @@ namespace world_sim {
 
 	void EpisodeMarkers::render(
 		ecs::World& world, const world::WorldCamera& camera, int viewportW, int viewportH, float pixelsPerMeter, float uiScale, const Look& look,
-		double realSeconds
+		double realSeconds, worldview::TemplateBoundsCache& boxes
 	) {
-		for (const EpisodeMarker& marker : frame(world, realSeconds)) {
+		for (const EpisodeMarker& marker : frame(world, realSeconds, boxes)) {
 			const float radius = kRadiusUiPx * (marker.flashing ? kFlashGrowth : 1.0F) * uiScale;
 			cedar::Vec2 screen = camera.worldToScreen(marker.headTop, viewportW, viewportH, pixelsPerMeter);
 			screen.y -= radius + kGapUiPx * uiScale;

@@ -21,7 +21,9 @@ namespace worldview {
 	}
 
 	/// Template bounds kept by template id, for what reads a sprite's box every frame (a marker over a creature). Ids start
-	/// over when the registry clears, so the whole cache goes when its generation moves.
+	/// over when the registry clears, so the whole cache goes when its generation moves. AssetRegistry::followViewConfig
+	/// rebuilds a parts item's mesh under the same id without moving the generation; this cache is for creature and
+	/// colonist sprites, which are no parts items, so it never holds one of those.
 	class TemplateBoundsCache {
 	  public:
 		[[nodiscard]] cedar::Rect bounds(const assets::AssetRegistry& registry, uint32_t templateId) {

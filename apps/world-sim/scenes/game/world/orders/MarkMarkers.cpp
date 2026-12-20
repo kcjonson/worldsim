@@ -204,10 +204,10 @@ namespace world_sim {
 			}
 		}
 		BadgeStyle style{
-			.radius = kBadgeRadiusUiPx * args.uiScale,
+			.radius = badgeRadiusPx(args.uiScale),
 			.iconSize = kBadgeIconUiPx * args.uiScale,
 			.rimWidth = kBadgeRimUiPx * args.uiScale,
-			.lift = (kBadgeRadiusUiPx + kBadgeGapUiPx) * args.uiScale,
+			.lift = badgeLiftPx(args.uiScale),
 			.dark = args.theme.get(tokens::color::bgVoid),
 			.waitingPlate = args.theme.get(tokens::color::bgPanelRaised),
 		};
@@ -545,7 +545,7 @@ namespace world_sim {
 					// out. A merged badge stands where the plan found its creatures, re-binned at each new plan only, since
 					// binning every frame would undo what keeps a drag frame free of work per thing.
 					centre = args.camera.worldToScreen(
-						followSighting(thing.point, args.world, creature->entity, args.sight, previewBoxes).value_or(thing.point),
+						followSighting(thing.point, args.world, creature->entity, args.sight, args.boxes).value_or(thing.point),
 						args.viewportW, args.viewportH, args.pixelsPerMeter
 					);
 				} else if (cluster.count == 1) {
