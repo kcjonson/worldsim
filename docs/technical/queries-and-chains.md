@@ -794,13 +794,14 @@ whether it needs free hands, whether it may be interrupted, and when it pays.
 | `<spawn def>` | creates a thing where the creature stood when the action started (a bio pile), or with `into="hands"` in its hands; with its hands full it goes where a crafted output does, the belt, then the pack, then stored or dropped. A spawn on the ground takes only a definition that is none of carryable, harvestable, craftable, and storage, since it builds no components for them |
 | `<install>` | puts the packaged item the creature carries down at its placement target and unpackages it |
 | `<damage amount>` | lowers the target's condition by the amount; a target with no condition is a load error for the step's query |
+| `<kill>` | ends the target creature (a `huntable` one) and leaves its yield where it fell, as a loose pile storage hauls, and completes its mark. With `workFrom="durability"` the action lasts the creature's durability over the skill's rate. It starts only beside the creature; `holds="target"` keeps the creature still while it runs. A target already gone takes nothing |
 
 Giving a thought is not an action effect: a chain gives one with a `<think>` step, and a thought type
 reacts to an action with its own `actionStarts` and `actionFinishes` sources, which name action entry
 ids ([Thoughts](../design/game-systems/colonists/thoughts.md)). Effects apply in the order written.
 Effect rows carry no `when`: an action whose effects differ is two actions.
 
-The rows that can take nothing (`<consume>`, `<take>`, `<put>`, `<craft>`, `<install>`) are written
+The rows that can take nothing (`<consume>`, `<take>`, `<put>`, `<craft>`, `<install>`, `<kill>`) are written
 before every `<restore>` and `<spawn>`, and an action that writes one after is a load error. A row
 that takes nothing stops the rows after it, so an action that takes nothing pays nothing and does not
 finish.
@@ -828,6 +829,8 @@ finish.
   gives nothing. `pays="along"` applies them as it goes, so an interrupted action keeps what it earned.
 - `asleep="true"` marks the creature asleep while the action runs: its suspended record counts for no
   one else ([What survives an interruption](#what-survives-an-interruption)).
+- `holds="target"` holds the creature the action is done to still while it runs: it drops what it was doing and
+  starts nothing until the action is over (`hunt` holds its quarry). On a target that is no creature it does nothing.
 - `motion` names the motion clip the creature plays while the action runs (`motion="work"`, `motion="sleep"`);
   left out, it plays none and stands. An item the action is run on may give its own with a `<usePose>`
   ([asset definitions](../public/data/asset-definitions.md)), which the drawing takes over the action's

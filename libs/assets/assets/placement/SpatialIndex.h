@@ -124,6 +124,10 @@ namespace assets {
 		/// Remove the entity find() gives; true if there was one.
 		bool remove(glm::dvec2 metersInChunk, const std::string& defName);
 
+		/// Draw the entity find() gives with template `templateId` (a marked or unmarked one of its def); true if there
+		/// was one. The version moves when the template does: what is kept against the index draws it.
+		bool setTemplateId(glm::dvec2 metersInChunk, const std::string& defName, uint32_t templateId);
+
 		/// True if remove() with the same arguments would find an entity to remove
 		[[nodiscard]] bool contains(glm::dvec2 metersInChunk, const std::string& defName) const;
 

@@ -7,6 +7,7 @@
   <AssetDef>
     <defName>Flora_BerryBush</defName>
     <label>Berry Bush</label>
+    <noun one="bush" other="bushes"/>
     <assetType>simple</assetType>
     <svgPath>berry_bush.svg</svgPath>
     <worldHeight>0.8</worldHeight>

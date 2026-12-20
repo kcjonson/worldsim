@@ -162,6 +162,10 @@ namespace assets {
 		std::vector<PlacedEntity> entities;
 		SpatialIndex			  spatialIndex{};
 		size_t					  entitiesPlaced = 0;
+		uint64_t				  drawnMarksVersion = 0; ///< The executor's drawn marks it was drawn with
+		/// The entities it drew marked, by offset in the chunk and def: with the marks as they are now, what storing it
+		/// must redraw when they changed while it rolled.
+		std::vector<std::pair<ChunkOffset, std::string>> markedEntities;
 	};
 
 	/// Placement Executor - Main entity placement engine.
@@ -207,8 +211,8 @@ namespace assets {
 		/// frame with (metersInChunk) and reads a placed entity's point with. Only while a chunk is stored.
 		[[nodiscard]] const world::WorldGrid& placedGrid() const;
 
-		/// Moves whenever a chunk's index is stored, dropped, or has an entity taken out, so what is kept against the
-		/// placed entities knows when to look again.
+		/// Moves whenever a chunk's index is stored, dropped, has an entity taken out, or has one drawn with or without a
+		/// mark, so what is kept against the placed entities knows when to look again.
 		[[nodiscard]] uint64_t indexRevision() const { return m_indexRevision; }
 
 		/// A placed entity a point query found, and the chunk whose index holds it.
@@ -290,20 +294,30 @@ namespace assets {
 
 		using SubRegionCounts = std::array<uint32_t, kSubChunkCount>;
 
-		/// How many short statics removeEntity has taken out of each sub-region of a chunk since its
-		/// index was stored, by sub-region index (subChunkIndexOf) and by what draws them: `baked`
-		/// for the short flora in the chunk's baked mesh, `groundcover` for the instanced tufts.
-		/// Each of those renderers builds a chunk once and keeps the counts it built at; where a
-		/// count has moved since, what it holds for that sub-region still shows something removed.
-		/// Tall occluders are drawn live from the index and counted nowhere: felling a tree
-		/// rebuilds nothing.
-		struct StaticRemovals {
+		/// How many times a short static in each sub-region of a chunk has changed since its index was stored, by
+		/// sub-region index (subChunkIndexOf) and by what draws them: `baked` for the short flora in the chunk's baked
+		/// mesh, which moves when removeEntity takes one out or setMark changes the template one draws, and `groundcover`
+		/// for the instanced tufts, which moves when one is taken out. Each of those renderers builds a chunk once and
+		/// keeps the counts it built at; where a count has moved since, what it holds for that sub-region is stale.
+		/// Tall occluders are drawn live from the index and counted nowhere: felling or marking a tree rebuilds nothing.
+		struct StaticEdits {
 			SubRegionCounts baked{};
 			SubRegionCounts groundcover{};
 		};
 
-		/// The chunk's counts; null while no short static has been removed from it.
-		[[nodiscard]] const StaticRemovals* staticRemovals(world::ChunkCoordinate coord) const;
+		/// The chunk's counts; null while no short static in it has changed.
+		[[nodiscard]] const StaticEdits* staticEdits(world::ChunkCoordinate coord) const;
+
+		/// Draw the thing of `defName` at `point` with its def's template for a mark of `kind` (a mark kind's id, as
+		/// assets/config/orders/marks.xml names it), or its unmarked one for an empty kind. A def that doesn't draw that
+		/// kind itself (AssetDefinition::drawsMark) draws unmarked. Kept for the session, as a removal is: a chunk placed
+		/// again draws its marked things marked. A tall thing swaps its template in the index, which the depth gather
+		/// reads live; a short one also moves its sub-region's `baked` count, so many marked in one frame are one rebake
+		/// of each sub-region they touch.
+		void setMark(world::WorldPoint point, const std::string& defName, std::string_view kind);
+
+		/// The kind of mark the thing of `defName` at `point` is drawn with; empty when it is drawn unmarked.
+		[[nodiscard]] std::string drawnMark(world::WorldPoint point, const std::string& defName) const;
 
 		/// Get spawn order (for debugging/testing)
 		[[nodiscard]] const std::vector<std::string>& getSpawnOrder() const { return m_spawnOrder; }
@@ -330,7 +344,7 @@ namespace assets {
 
 		std::vector<RemovedEntity> m_removals;
 
-		std::unordered_map<world::ChunkCoordinate, StaticRemovals> m_staticRemovals;
+		std::unordered_map<world::ChunkCoordinate, StaticEdits> m_staticEdits;
 
 		/// One entity's identity for its cooldown and resource pool: its point's 0.1 m cell, the cell colonist
 		/// Memory's place key cuts, named by the point's chunk and the cell's place in it, and its interned def id.
@@ -386,11 +400,50 @@ namespace assets {
 		std::unordered_map<world::ChunkCoordinate, RemovedEntityKeys> removedEntities;
 		mutable std::mutex											  removedEntitiesMutex;
 
+		/// A marked entity by where the chunk's roll stood it in the chunk, exactly, and its def. A chunk rolls the same
+		/// every time, so the entity comes back at the same offset to the micrometre. Keyed by place rather than by
+		/// candidate, since a mark can be set while its chunk isn't stored, when only the point is known.
+		struct MarkedEntityKey {
+			ChunkOffset offset;
+			uint32_t	defNameId = 0;
+
+			bool operator==(const MarkedEntityKey& other) const = default;
+		};
+
+		struct MarkedEntityKeyHash {
+			std::size_t operator()(const MarkedEntityKey& key) const {
+				return static_cast<std::size_t>(
+					draws::combine(draws::combine(key.offset.xMicrometers(), key.offset.yMicrometers()), key.defNameId)
+				);
+			}
+		};
+
+		using DrawnMarks = std::unordered_map<MarkedEntityKey, std::string, MarkedEntityKeyHash>;
+
+		/// The kind each marked thing of a chunk is drawn with (setMark), kept for the session. Placement workers read it
+		/// while the main thread changes it, so every access holds the mutex, as does drawnMarksVersion, which moves with
+		/// every change.
+		std::unordered_map<world::ChunkCoordinate, DrawnMarks> drawnMarks;
+		uint64_t											   drawnMarksVersion = 0;
+		mutable std::mutex									   drawnMarksMutex;
+
 		[[nodiscard]] EntityStateKey makeEntityStateKey(world::WorldPoint point, const std::string& defName) const;
 		[[nodiscard]] static EntityStateKey makeEntityStateKey(world::WorldPoint point, uint32_t defNameId);
 
 		/// Take the chunk's removed entities out of a freshly rolled result, entity list and index both
 		void dropRemovedEntities(AsyncChunkPlacementResult& result) const;
+
+		/// Draw the chunk's marked things in a freshly rolled result with their marked templates, entity list and index
+		/// both, and note the drawn marks' version it was drawn at.
+		void drawMarkedEntities(AsyncChunkPlacementResult& result) const;
+
+		/// Draw the entity of `defName` at `offset` in the stored index of `chunk` with its def's template for `kind`;
+		/// a short static whose template changes moves its sub-region's baked count.
+		void drawWithMark(world::ChunkCoordinate chunk, ChunkOffset offset, const std::string& defName, std::string_view kind);
+
+		/// The key `setMark` and `drawnMark` file the thing of `defName` at `point` under: the stored entity's own offset
+		/// when its chunk is stored and holds it within a millimetre, else the point's own offset.
+		[[nodiscard]] MarkedEntityKey markedEntityKey(world::WorldPoint point, const std::string& defName) const;
 
 		/// Build dependency graph from asset definitions
 		void buildDependencyGraph();

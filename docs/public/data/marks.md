@@ -2,7 +2,7 @@
 
 ## Summary
 
-A mark is the player asking for a thing to be worked: a tree chopped, a bush harvested, a rock mined. Each kind of mark is declared once, and every harvestable names the kind that takes it with its `order` attribute ([Asset definitions](asset-definitions.md#harvestable)). The work that carries out a mark of each kind is an ordinary work entry with `goal="marked"`.
+A mark is the player asking for a thing to be worked: a tree chopped, a bush harvested, a rock mined, an animal hunted. Each kind of mark is declared once, and every harvestable names the kind that takes it with its `order` attribute ([Asset definitions](asset-definitions.md#harvestable)); a creature with the `huntable` capability ([Asset definitions](asset-definitions.md#huntable)) takes the kind that is `on="huntable"`. The work that carries out a mark of each kind is an ordinary work entry with `goal="marked"`.
 
 ## Where the files live
 
@@ -19,14 +19,14 @@ A mark is the player asking for a thing to be worked: a tree chopped, a bush har
 | label | string | - | - | - | yes | The player's name for the order (Chop). |
 | icon | string | - | - | an icon in the UI icon set | yes | The badge and button icon. |
 | colour | string | - | - | a theme colour token name (mark-chop) | yes | The badge's plate colour. |
-| on | string | - | - | harvestable | yes | The capability a thing needs for this kind to take it. |
-| row | string | - | - | - | yes | The work-priorities row the kind's work falls under (fell_trees, foraging, mine). |
+| on | string | - | - | a capability: harvestable, huntable | yes | The capability a thing needs for this kind to take it. A kind on `huntable` marks a creature, and its mark follows the creature as it moves. |
+| row | string | - | - | - | yes | The work-priorities row the kind's work falls under (fell_trees, foraging, mine, hunting). |
 
 `<mark>` takes no child element.
 
 ### work goal="marked"
 
-A work entry in `assets/config/work/` whose `goal` is `marked` names the kind it does with `mark="<id>"`, and is offered once for each mark of that kind. Its `label` and `card` are what a colonist doing it is shown as doing, and its chain names the action that does the work; `stopsWhenWithdrawn="true"` stops a cut under way when the player takes the mark off. Its source query reads the marked thing with `<from goal="marked"/>`. A work entry with any other goal leaves `mark` out.
+A work entry in `assets/config/work/` whose `goal` is `marked` names the kind it does with `mark="<id>"`, and is offered once for each mark of that kind. Its `label` and `card` are what a colonist doing it is shown as doing, and its chain names the action that does the work; `stopsWhenWithdrawn="true"` stops a cut under way when the player takes the mark off. Its source query reads the marked thing with `<from goal="marked"/>`: the thing when the colonist remembers it, or a marked creature he has seen, where it stands now. A work entry with any other goal leaves `mark` out.
 
 ## Example
 

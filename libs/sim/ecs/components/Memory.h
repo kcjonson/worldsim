@@ -136,7 +136,7 @@ namespace ecs {
 		static constexpr size_t kMaxDynamicEntities = 512;
 
 		/// Number of capability types, one per assets::kCapabilityNames entry
-		static constexpr size_t kCapabilityTypeCount = 11;
+		static constexpr size_t kCapabilityTypeCount = 12;
 		static_assert(kCapabilityTypeCount == assets::kCapabilityNames.size(), "a capability index for every capability");
 		static_assert(kCapabilityTypeCount <= 16, "a capability mask holds every capability in 16 bits");
 		static constexpr uint16_t kStorageBit = 1U << static_cast<unsigned>(assets::CapabilityType::Storage);
@@ -368,6 +368,9 @@ namespace ecs {
 				}
 			}
 		}
+
+		/// Forget a mover: it is dead, or he looked where he last saw it and it was gone.
+		void forgetDynamicEntity(EntityID entityId) { knownDynamicEntities.erase(entityId); }
 
 		/// Forget a world entity (e.g., when it's destroyed or proven stale)
 		void forgetWorldEntity(world::WorldPoint position, uint32_t defNameId) { removeEntity(placeKey(position, defNameId)); }

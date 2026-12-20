@@ -109,6 +109,7 @@ namespace ecs {
 		bool works = false;
 		bool crafts = false;
 		bool installs = false;
+		bool kills = false;
 		bool bySleepQuality = false;
 		bool onTarget = false;
 		bool consumes = false;
@@ -118,6 +119,7 @@ namespace ecs {
 			works = works || std::holds_alternative<WorkRow>(row);
 			crafts = crafts || std::holds_alternative<CraftRow>(row);
 			installs = installs || std::holds_alternative<InstallRow>(row);
+			kills = kills || std::holds_alternative<KillRow>(row);
 			consumes = consumes || std::holds_alternative<ConsumeRow>(row);
 			if (const auto* restore = std::get_if<RestoreRow>(&row)) {
 				bySleepQuality = bySleepQuality || restore->bySleepQuality;
@@ -169,6 +171,14 @@ namespace ecs {
 			}
 		} else if (installs) {
 			built = buildInstall(actor, target, started);
+		} else if (kills) {
+			const DoStart kill = buildKill(actor, target, started);
+			if (kill != DoStart::Started) {
+				return kill;
+			}
+		}
+		if (values.holdsTarget && target.kind() == ChainTarget::Kind::Mover) {
+			started.heldTarget = target.entity();
 		}
 		if (!built) {
 			return DoStart::Refused;
@@ -358,7 +368,8 @@ namespace ecs {
 			// what he can't carry of it drops just outside the region's footprint.
 			collection.dropAt = actor.position;
 			const GoalTask* goal = GoalTaskRegistry::Get().getGoal(progress.goal.goalId);
-			if (goal != nullptr && goal->marked.has_value() && goal->marked->key == *target.thing() && goal->marked->region.has_value()) {
+			if (goal != nullptr && goal->marked.has_value() && goal->marked->key == MarkTarget{*target.thing()} &&
+				goal->marked->region.has_value()) {
 				collection.clears = true;
 				collection.dropAt = goal->marked->region->nearestOutside(known->position, kClearDropMargin);
 			}

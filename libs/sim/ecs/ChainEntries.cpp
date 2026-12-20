@@ -88,7 +88,7 @@ namespace ecs {
 			return fits;
 		}
 
-		enum class TargetData : uint8_t { None, Take, Put, Work, Craft, Install };
+		enum class TargetData : uint8_t { None, Take, Put, Work, Craft, Install, Kill };
 
 		[[nodiscard]] uint8_t dataBit(TargetData data) {
 			return static_cast<uint8_t>(1U << static_cast<unsigned>(data));
@@ -108,6 +108,8 @@ namespace ecs {
 					needed |= dataBit(TargetData::Craft);
 				} else if (std::holds_alternative<InstallRow>(row)) {
 					needed |= dataBit(TargetData::Install);
+				} else if (std::holds_alternative<KillRow>(row)) {
+					needed |= dataBit(TargetData::Kill);
 				} else if (const auto* restore = std::get_if<RestoreRow>(&row); restore != nullptr && restore->onTarget) {
 					needed |= dataBit(TargetData::None);
 				}
@@ -202,7 +204,8 @@ namespace ecs {
 					(needed & ~dataBit(TargetData::None)) != takeAndInstall) {
 					errors.push_back(
 						where + " performs \"" + entry.id +
-						"\", whose rows act on two kinds of target (a take, a put, a work, a craft, an install); one step has one target"
+						"\", whose rows act on two kinds of target (a take, a put, a work, a craft, an install, a kill); one step has one "
+						"target"
 					);
 				}
 				if ((needed & dataBit(TargetData::Take)) != 0 && (inbound || inFlight)) {

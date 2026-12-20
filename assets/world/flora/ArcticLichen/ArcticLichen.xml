@@ -5,6 +5,7 @@
   <AssetDef>
     <defName>Flora_ArcticLichen</defName>
     <label>Arctic Lichen</label>
+    <noun one="lichen" other="lichens"/>
     <assetType>simple</assetType>
     <svgPath>arctic_lichen.svg</svgPath>
     <worldHeight>0.1</worldHeight>

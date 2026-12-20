@@ -17,6 +17,7 @@
 #include "scenes/game/dev/ViewConfigCommand.h"
 #include "scenes/game/ui/GameUI.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
+#include "scenes/game/world/orders/OrderTool.h"
 #include "scenes/game/world/placement/PlacementSystem.h"
 #include "scenes/game/world/selection/SelectionSystem.h"
 #include "scenes/game/world/selection/SelectionTypes.h"
@@ -1179,22 +1180,38 @@ namespace world_sim {
 			return {.okFields = ",\"count\":" + std::to_string(count)};
 		}
 
-		// The things in reach that a mark of the kind takes: each a harvestable whose order names the kind.
-		const auto& assetRegistry = assets::AssetRegistry::Get();
-		const auto	takes = [&](const assets::PlacedEntity& thing) {
-			 const assets::AssetDefinition* definition = assetRegistry.getDefinition(thing.defName);
-			 if (definition == nullptr || !definition->capabilities.harvestable.has_value()) {
-				 return false;
-			 }
-			 return !kind.valid() || definition->capabilities.harvestable->orderKind == m_ctx.entries->marks[kind.index].id;
+		// The things in reach that a mark of the kind takes: placed things as the order tools find them, and a wild animal
+		// with the capability a huntable kind is on (the order tools find no animals yet).
+		struct Markable {
+			ecs::MarkTarget	  target;
+			uint32_t		  defNameId = 0;
+			world::WorldPoint point;
 		};
-		std::vector<assets::PlacementExecutor::PlacedHit> things;
-		const auto								 gather = [&](world::WorldPoint low, glm::vec2 size) {
-			  for (const assets::PlacementExecutor::PlacedHit& hit : m_ctx.placementIndex->placedIn(low, size)) {
-				  if (takes(*hit.entity)) {
-					  things.push_back(hit);
-				  }
-			  }
+		const auto&			  assetRegistry = assets::AssetRegistry::Get();
+		std::vector<Markable> things;
+		const auto			  gather = [&](world::WorldPoint low, glm::dvec2 size) {
+			   for (const world_sim::OrderThing& thing :
+					world_sim::orderThingsInBox(*m_ctx.placementIndex, marks->spawnedHarvestables(), *m_ctx.entries, assetRegistry, registry, low, size)) {
+				   if (!kind.valid() || thing.kind == kind) {
+					   things.push_back(
+						   {.target = ecs::placeKey(thing.point, thing.defNameId), .defNameId = thing.defNameId, .point = thing.point}
+					   );
+				   }
+			   }
+			   for (auto [entity, animal, location, appearance] : m_ctx.world->view<ecs::WildAnimal, ecs::Location, ecs::Appearance>()) {
+				   const assets::AssetDefinition* definition = assetRegistry.getDefinition(appearance.defName);
+				   const bool					  takes =
+					   definition != nullptr && (kind.valid() ? definition->capabilities.has(m_ctx.entries->marks[kind.index].on)
+																	  : definition->capabilities.huntable.has_value());
+				   const glm::dvec2 from = world::offsetExact(low, location.point);
+				   if (takes && from.x >= 0.0 && from.y >= 0.0 && from.x <= size.x && from.y <= size.y) {
+					   things.push_back(
+						   {.target = ecs::MoverKey{entity},
+									.defNameId = assetRegistry.getDefNameId(appearance.defName),
+									.point = location.point}
+					   );
+				   }
+			   }
 		};
 		if (hasParam(cmd, "box")) {
 			const DevPoints corners = pointsParam(cmd, "box");
@@ -1203,31 +1220,31 @@ namespace world_sim {
 			}
 			const glm::dvec2		span = world::offsetExact(corners.points[0], corners.points[1]);
 			const world::WorldPoint low = corners.points[0] + glm::min(span, glm::dvec2(0.0));
-			gather(low, glm::vec2(glm::abs(span)));
+			gather(low, glm::abs(span));
 		} else {
 			const DevPoint at = pointParam(cmd, "at");
 			if (!at.point) {
 				return refuse("mark: " + at.error);
 			}
-			gather(*at.point + glm::dvec2(-kMarkReachMeters), glm::vec2(2.0F * kMarkReachMeters));
-			const auto reach = [&](const assets::PlacementExecutor::PlacedHit& hit) {
-				return glm::length(world::offset(*at.point, hit.point));
-			};
-			const auto nearest = std::ranges::min_element(things, {}, reach);
-			if (nearest == things.end() || reach(*nearest) > kMarkReachMeters) {
+			gather(*at.point + glm::dvec2(-kMarkReachMeters), glm::dvec2(2.0 * kMarkReachMeters));
+			const auto nearest = std::ranges::min_element(things, {}, [&](const Markable& thing) {
+				return glm::length(world::offset(*at.point, thing.point));
+			});
+			if (nearest == things.end() || glm::length(world::offset(*at.point, nearest->point)) > kMarkReachMeters) {
 				return refuse("mark: nothing a mark of \"" + kindName + "\" takes within 2 m");
 			}
 			things = {*nearest};
 		}
 		const double now = simulationSeconds(*m_ctx.world);
 		std::size_t	 count = 0;
-		for (const assets::PlacementExecutor::PlacedHit& hit : things) {
-			const uint32_t			defNameId = assetRegistry.getDefNameId(hit.entity->defName);
-			const world::WorldPoint thingAt = hit.point;
+		for (const Markable& thing : things) {
 			if (clearing) {
-				count += registry.unmark(ecs::placeKey(thingAt, defNameId)) ? 1U : 0U;
+				count += registry.unmark(thing.target) ? 1U : 0U;
+			} else if (const auto* creature = std::get_if<ecs::MoverKey>(&thing.target)) {
+				registry.markCreature(kind, creature->entity, thing.defNameId, thing.point, now);
+				++count;
 			} else {
-				registry.mark(kind, defNameId, thingAt, now);
+				registry.mark(kind, thing.defNameId, thing.point, now);
 				++count;
 			}
 		}
@@ -2468,13 +2485,23 @@ namespace world_sim {
 		out << "{\"marks\":[";
 		const auto* marks = m_ctx.world->tryGetSystem<ecs::MarkSystem>();
 		bool		first = true;
-		for (const auto& [target, mark] : marks != nullptr ? marks->registry().all() : std::map<ecs::PlaceKey, ecs::Mark>{}) {
+		for (const auto& [target, mark] : marks != nullptr ? marks->registry().all() : std::map<ecs::MarkTarget, ecs::Mark>{}) {
 			const std::string kind =
 				m_ctx.entries != nullptr && mark.kind.valid() ? m_ctx.entries->marks[mark.kind.index].id : std::string();
-			const glm::dvec2 meters = devMetersFromLanding(mark.position);
+			// A creature's mark is where the creature stands now, and names it.
+			world::WorldPoint at = mark.position;
+			std::string		  creature;
+			if (const ecs::MoverKey* marked = mark.creature()) {
+				if (const auto* location =
+						m_ctx.world->isAlive(marked->entity) ? m_ctx.world->getComponent<ecs::Location>(marked->entity) : nullptr) {
+					at = location->point;
+				}
+				creature = ",\"entity\":" + std::to_string(static_cast<unsigned long long>(marked->entity));
+			}
+			const glm::dvec2 meters = devMetersFromLanding(at);
 			out << (first ? "" : ",") << "{\"kind\":\"" << jsonEscape(kind) << "\",\"def\":\""
-				<< jsonEscape(assets::AssetRegistry::Get().getDefName(mark.defNameId)) << "\",\"x\":" << meters.x << ",\"y\":" << meters.y
-				<< ",\"at\":" << devPointJson(mark.position) << ",\"placedAt\":" << mark.placedAt << ",\"state\":\""
+				<< jsonEscape(assets::AssetRegistry::Get().getDefName(mark.defNameId)) << "\"" << creature << ",\"x\":" << meters.x
+				<< ",\"y\":" << meters.y << ",\"at\":" << devPointJson(at) << ",\"placedAt\":" << mark.placedAt << ",\"state\":\""
 				<< ecs::markWaitName(mark.wait) << "\",\"goal\":" << mark.goalId << ",\"player\":" << (mark.byPlayer ? "true" : "false")
 				<< ",\"regions\":[";
 			for (std::size_t index = 0; index < mark.regions.size(); ++index) {

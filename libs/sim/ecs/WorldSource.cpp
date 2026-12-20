@@ -1,5 +1,6 @@
 #include "WorldSource.h"
 
+#include "SpawnedThings.h"
 #include "World.h"
 #include "components/Appearance.h"
 #include "components/Location.h"
@@ -50,19 +51,17 @@ namespace ecs {
 		EntityID spawned = kInvalidEntity;
 		if (!placed) {
 			constexpr float kSpawnedMatchEps = 0.25F;
-			for (auto [entity, location, appearance] : world.view<Location, Appearance>()) {
-				// A loose pile is found only through LoosePileIndex: one missing from it is gone, and
-				// taking a neighbouring pile here would remove it whole for one pickup's pay.
-				if (world.getComponent<ResourceStack>(entity) != nullptr) {
-					continue;
-				}
-				const glm::vec2 d = world::offset(at, location.point);
+			// A loose pile is no spawned thing: it is found only through LoosePileIndex, and one missing from it is gone, so
+			// taking a neighbouring pile here would remove it whole for one pickup's pay.
+			forEachSpawnedThing(world, [&](EntityID entity, world::WorldPoint point, const Appearance& appearance) {
+				const glm::vec2 d = world::offset(at, point);
 				if (appearance.defName == defName && d.x * d.x + d.y * d.y <= kSpawnedMatchEps * kSpawnedMatchEps &&
 					std::ranges::find(pendingRemoval, entity) == pendingRemoval.end()) {
 					spawned = entity;
-					break;
+					return false;
 				}
-			}
+				return true;
+			});
 		}
 		if (!placed && spawned == kInvalidEntity) {
 			return State::Gone;

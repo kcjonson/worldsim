@@ -55,6 +55,15 @@ namespace {
 		std::string expected;
 	};
 
+	/// Every capability's name, as an `on` error lists them.
+	std::string capabilityNames() {
+		std::string names;
+		for (const char* name : kCapabilityNames) {
+			names += (names.empty() ? "" : ", ") + std::string(name);
+		}
+		return names;
+	}
+
 	/// A config root and a creatures root under a fresh temp folder, the shared folders present and the facts tuned.
 	class EntryLoaderTest : public ::testing::Test {
 	  protected:
@@ -1037,9 +1046,7 @@ TEST_F(ActionLoaderTest, GroupAndFolderMistakesNameTheFileAndTheEntry) {
 		{R"(<action id="lift" seconds="1" interruptable="false" motion=""><take/></action>)",
 		 "<action id=\"lift\"> motion must be letters, digits, and underscores, got \"\""},
 		{R"(<action id="lift" on="tree" seconds="1" interruptable="false"><take/></action>)",
-		 "<action id=\"lift\"> on must be a capability (edible, drinkable, sleepable, toilet, waste, carryable, harvestable, craftable, "
-		 "storage, "
-		 "washable, sittable), loose_item, or packaged, got \"tree\""},
+		 "<action id=\"lift\"> on must be a capability (" + capabilityNames() + "), loose_item, or packaged, got \"tree\""},
 	};
 	for (const Case& entry : cases) {
 		SCOPED_TRACE(entry.written);
@@ -1388,9 +1395,7 @@ TEST_F(OrderLoaderTest, TheSpecsOrdersLoadAndReachIntoABehaviorsFolderByFullId) 
 TEST_F(OrderLoaderTest, OrderMistakesNameTheOrder) {
 	const std::vector<Case> cases = {
 		{R"(<order id="harvest" label="Harvest" on="tree" chain="harvest_target"/>)",
-		 "<order id=\"harvest\"> on must be a capability (edible, drinkable, sleepable, toilet, waste, carryable, harvestable, craftable, "
-		 "storage, "
-		 "washable, sittable) or ground, got \"tree\""},
+		 "<order id=\"harvest\"> on must be a capability (" + capabilityNames() + ") or ground, got \"tree\""},
 		{R"(<order id="harvest" label="Harvest" on="harvestable" chain="harvest_targt"/>)",
 		 "<order id=\"harvest\"> chain \"harvest_targt\" names no chain"},
 		{R"(<order id="harvest" on="harvestable" chain="harvest_target"/>)", "<order id=\"harvest\"> label is missing"},

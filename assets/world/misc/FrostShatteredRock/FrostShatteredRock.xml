@@ -5,6 +5,7 @@
   <AssetDef>
     <defName>FrostShatteredRock</defName>
     <label>Frost-Shattered Rock</label>
+    <noun one="rock" other="rocks"/>
     <assetType>simple</assetType>
     <svgPath>frost_shattered_rock.svg</svgPath>
     <worldHeight>0.3</worldHeight>

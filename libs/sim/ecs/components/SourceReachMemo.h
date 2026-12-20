@@ -3,6 +3,9 @@
 // Per-colonist AI state: the targets a route found no known way to, and how far a need's rounds are widened.
 
 #include "../PlaceKey.h"
+#include "../TargetIdentity.h"
+
+#include <world/coordinates/WorldPoint.h>
 
 #include <glm/vec2.hpp>
 
@@ -38,6 +41,9 @@ namespace ecs {
 		/// The youngest a verdict is forgotten at when the connectivity epoch moves: about 5 s at 60 ticks
 		/// a second. A count of AI updates, so when one is forgotten never depends on the machine.
 		static constexpr std::uint64_t kVerdictMinTicks = 300;
+
+		/// A creature this far from where its verdict was found has walked out of the place there was no way to.
+		static constexpr double kCreatureMovedMeters = 5.0;
 
 		/// Brings the verdicts up to `now` at AI update `tick`: every one goes when the belief moved; when
 		/// the epoch moved, those recorded before it moved go once they are kVerdictMinTicks old, however
@@ -79,16 +85,27 @@ namespace ecs {
 
 		/// No known way to `target`, found under his current belief: held from AI update `tick`, under the
 		/// key `now`, whatever epoch the route that found it was searched under.
-		void recordVerdict(PlaceKey target, const Key& now, std::uint64_t tick) {
-			keep(now, tick);
-			if (verdicts.size() >= kMaxVerdicts) {
-				verdicts.clear();
-			}
-			const auto at = std::lower_bound(verdicts.begin(), verdicts.end(), target, [](const Verdict& v, PlaceKey t) { return v.target < t; });
-			if (at != verdicts.end() && at->target == target) {
-				at->tick = tick;
-			} else {
-				verdicts.insert(at, Verdict{target, tick});
+		void recordVerdict(PlaceKey target, const Key& now, std::uint64_t tick) { record(target, now, tick, {}); }
+
+		/// No known way to `creature`, standing at `at`: held under its own key (creatureVerdictKey) until it walks
+		/// kCreatureMovedMeters from there (forgetMovedCreatures), as well as as recordVerdict's are.
+		void recordCreatureVerdict(EntityID creature, world::WorldPoint at, const Key& now, std::uint64_t tick) {
+			record(creatureVerdictKey(creature), now, tick, at);
+		}
+
+		/// Forget each creature verdict whose creature `whereNow(entity)` (an optional point, none when it no longer exists)
+		/// puts kCreatureMovedMeters or more from where the verdict was found.
+		template <typename WhereNow>
+		void forgetMovedCreatures(WhereNow&& whereNow) {
+			const std::size_t forgotten = std::erase_if(verdicts, [&](const Verdict& verdict) {
+				const EntityID creature = creatureOfVerdictKey(verdict.target);
+				if (creature == kInvalidEntity) {
+					return false;
+				}
+				const std::optional<world::WorldPoint> now = whereNow(creature);
+				return !now.has_value() || world::distanceMeters(*now, verdict.at) >= kCreatureMovedMeters;
+			});
+			if (forgotten > 0) {
 				++verdictGeneration;
 			}
 		}
@@ -127,9 +144,26 @@ namespace ecs {
 		}
 
 	  private:
+		void record(PlaceKey target, const Key& now, std::uint64_t tick, world::WorldPoint at) {
+			keep(now, tick);
+			if (verdicts.size() >= kMaxVerdicts) {
+				verdicts.clear();
+			}
+			const auto found =
+				std::lower_bound(verdicts.begin(), verdicts.end(), target, [](const Verdict& v, PlaceKey t) { return v.target < t; });
+			if (found != verdicts.end() && found->target == target) {
+				found->tick = tick;
+				found->at = at;
+			} else {
+				verdicts.insert(found, Verdict{.target = target, .tick = tick, .at = at});
+				++verdictGeneration;
+			}
+		}
+
 		struct Verdict {
-			PlaceKey	  target;
-			std::uint64_t tick	 = 0; // the AI update it was recorded in
+			PlaceKey		  target;
+			std::uint64_t	  tick = 0; // the AI update it was recorded in
+			world::WorldPoint at;		// where a creature stood when its verdict was found; unused for a place
 		};
 		std::optional<Key>	 key;
 		std::vector<Verdict> verdicts; // sorted by target

@@ -14,6 +14,7 @@ add_library(sim
     ecs/systems/ActionSystem.cpp
     ecs/systems/action/NeedActions.cpp
     ecs/systems/action/HarvestActions.cpp
+    ecs/systems/action/HuntActions.cpp
     ecs/systems/action/CraftActions.cpp
     ecs/systems/action/HaulActions.cpp
     ecs/systems/action/BuildActions.cpp
@@ -55,6 +56,7 @@ add_library(sim
     ecs/ThoughtTypes.cpp
     ecs/WildAnimals.cpp
     ecs/WorkServices.cpp
+    ecs/SpawnedThings.cpp
     ecs/WorldSource.cpp
     ecs/components/DecisionTrace.cpp
     ecs/components/Mood.cpp

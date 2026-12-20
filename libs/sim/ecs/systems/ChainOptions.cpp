@@ -514,7 +514,7 @@ namespace ecs {
 			.builderSpots = goal.builderSpots,
 			.outline = foundation != nullptr ? &foundation->ring : nullptr,
 			.wallStands = goal.wallStands,
-			.marked = goal.marked.has_value() ? std::optional<PlaceKey>(goal.marked->key) : std::nullopt,
+			.marked = goal.marked.has_value() ? std::optional<MarkTarget>(goal.marked->key) : std::nullopt,
 			.markedClears = goal.marked.has_value() && goal.marked->region.has_value(),
 			.nowhereToStand = GoalTaskRegistry::Get().nowhereToStand(goal.id),
 		};
@@ -1865,9 +1865,7 @@ namespace ecs {
 	}
 
 	std::optional<world::WorldPoint> AIDecisionSystem::chainRouteEnd(const ChainDecision& decision, const ChainTarget& target) {
-		const PlaceKey* place = placeKeyOf(target.identity);
-		const PlaceKey	verdict = place != nullptr ? *place : placeKey(target.position, 0);
-		if (decision.haveMesh && decision.sourceReach.hasVerdict(verdict)) {
+		if (decision.haveMesh && decision.sourceReach.hasVerdict(verdictKeyOf(target.identity, target.position))) {
 			return std::nullopt;
 		}
 		const world::WorldPoint here = decision.position;
@@ -2236,7 +2234,10 @@ namespace ecs {
 		option.targetReachable = true;
 		option.targetDefNameId = first.defNameId;
 		const PlaceKey* firstPlace = placeKeyOf(first.identity);
-		option.sourceKey = firstPlace != nullptr ? std::optional(*firstPlace) : std::nullopt;
+		const auto*		firstCreature = std::get_if<MoverKey>(&first.identity);
+		option.sourceKey = firstPlace != nullptr	  ? std::optional(*firstPlace)
+						   : firstCreature != nullptr ? std::optional(creatureVerdictKey(firstCreature->entity))
+													  : std::nullopt;
 		option.targetIsPlace = first.kind() == ChainTarget::Kind::Place;
 		option.distanceToTarget = metersApart(decision.position, offer.workedAt.value_or(structurePlace.value_or(first.position)));
 		// Work whose source query ranks its sources by the whole trip, to the source and on to the goal's destination, and
