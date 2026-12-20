@@ -99,6 +99,19 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 
 ---
 
+## A forest of marks
+
+A colonist picks the marked tree nearest him however many trees are marked.
+
+Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the dev server is on 127.0.0.1:8081.
+
+1. Mark every tree within 150 m of the landing (`/api/dev/mark?kind=chop&box=-150,-150;150,150`): `/api/state?what=marks` lists about 4000 chop marks.
+2. Give the colonist an axe (`/api/dev/give?material=AxePrimitive&n=1&where=colonist`).
+3. Watch him: he walks to the marked tree nearest him and chops it.
+4. Once it falls, watch him again: he goes on to the marked tree nearest him then.
+
+---
+
 ## Mining
 
 A rock marked to be mined is broken up by a colonist who has seen it, and the stone it gives is hauled to storage. The

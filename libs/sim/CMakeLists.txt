@@ -37,6 +37,7 @@ add_library(sim
     ecs/systems/NavigationSystem.cpp
     ecs/systems/PlayerVisibilitySystem.cpp
     ecs/spatial/AgentSpatialHash.cpp
+    ecs/spatial/PointIndex.cpp
     ecs/ActionEntries.cpp
     ecs/ChainEntries.cpp
     ecs/ClaimIndex.cpp
