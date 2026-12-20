@@ -4,7 +4,8 @@
 // in doubles from the sheet's zero on the landing-laid sheet at any distance, agrees across a
 // chunk border, and closes round a small wrapping sheet at its seam meridian. The hex cells'
 // and groundcover cells' columns wrap the same way. The land warp's origins are held to the
-// C++ field by SurfaceFieldGolden.test.cpp.
+// C++ field by SurfaceFieldGolden.test.cpp; here they start each chunk on the grid's lattices, a 26 m
+// cell that doesn't divide a wrapping sheet included.
 
 #include "world/rendering/TileNoiseLattices.h"
 
@@ -19,6 +20,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <optional>
 #include <string>
 #include <vector>
@@ -210,16 +214,84 @@ TEST(TileNoiseLatticesTest, HexCellsWrapTheirColumns) {
 	}
 }
 
-TEST(TileNoiseLatticesTest, LandWarpOriginsAreWholeMeterCells) {
+TEST(TileNoiseLatticesTest, LandWarpOriginsStartEachChunkOnTheGridsLattices) {
 	const LandWarpOrigin landing = landWarpOrigin(WorldGrid::landingLaid(), {world::Sheet::Main, -137, 5}, 4, 26);
 	EXPECT_EQ(landing.cell, glm::ivec4(-137 * 128, 5 * 128, -2698, 98)); // floor(-70144 / 26), floor(2560 / 26)
-	EXPECT_EQ(landing.remainder, glm::ivec4(0, 0, -70144 + 2698 * 26, 2560 - 98 * 26));
+	EXPECT_EQ(landing.remainder, glm::vec4(0.0F, 0.0F, static_cast<float>(-70144 + 2698 * 26), static_cast<float>(2560 - 98 * 26)));
 	EXPECT_EQ(landing.cellsAround, glm::ivec2(0, 0));
+	const LandWarpCells landingCells = landWarpCells(WorldGrid::landingLaid(), 4, 26);
+	EXPECT_EQ(landingCells.meters, glm::vec4(4.0F, 4.0F, 26.0F, 26.0F));
+	EXPECT_EQ(landingCells.excess, glm::vec4(0.0F));
+	EXPECT_EQ(landingCells.inverse, glm::vec4(1.0F / 4.0F, 1.0F / 4.0F, 1.0F / 26.0F, 1.0F / 26.0F));
 
 	const WorldGrid		 grid = WorldGrid::wrappingSheet(256, 8);
 	const LandWarpOrigin wrapped = landWarpOrigin(grid, {world::Sheet::Main, 256 + 3, 1}, 4, 32);
 	EXPECT_EQ(wrapped.cell, glm::ivec4(3 * 128, 128, 3 * 16, 16));
 	EXPECT_EQ(wrapped.cellsAround, glm::ivec2(256 * 128, 256 * 16));
+
+	// 26 m doesn't divide the 131,072 m sheet: 5,041 cells close round it, each a hair over 26 m east to west and
+	// 26 m north to south. Every chunk's corner is its cell's corner plus the remainder, and the column past the last
+	// is the first.
+	const LandWarpCells cells = landWarpCells(grid, 4, 26);
+	EXPECT_EQ(cells.meters, glm::vec4(4.0F, 4.0F, static_cast<float>(131072.0 / 5041.0), 26.0F));
+	EXPECT_EQ(cells.inverse.z, 1.0F / static_cast<float>(131072.0 / 5041.0));
+	EXPECT_EQ(cells.whole, glm::ivec4(4, 4, 26, 26));
+	EXPECT_EQ(cells.excess, glm::vec4(0.0F, 0.0F, static_cast<float>(131072.0 / 5041.0 - 26.0), 0.0F));
+	for (const std::int32_t column : {0, 1, 100, 254, 255}) {
+		const LandWarpOrigin origin = landWarpOrigin(grid, {world::Sheet::Main, column, -3}, 4, 26);
+		EXPECT_EQ(origin.cellsAround, glm::ivec2(256 * 128, 5041));
+		EXPECT_EQ(origin.cell.x, column * 128);
+		EXPECT_GE(origin.remainder.z, 0.0F);
+		EXPECT_LT(origin.remainder.z, cells.meters.z);
+		EXPECT_NEAR(origin.cell.z * (131072.0 / 5041.0) + origin.remainder.z, column * 512.0, 1e-3) << column;
+		EXPECT_EQ(origin.cell.w, -60); // floor(-1536 / 26)
+		EXPECT_EQ(origin.remainder.w, static_cast<float>(-1536 + 60 * 26));
+		EXPECT_EQ(landWarpOrigin(grid, {world::Sheet::Main, column + 256, -3}, 4, 26).cell, origin.cell);
+	}
+}
+
+// hash_noise.glsl's splitNoisePoint east to west, mirrored in floats, against the cell and remainder worked in
+// integers from the sheet, at every whole meter a chunk's tiles read, for 256 chunks spread round each of three
+// sheets: 256 chunks round, whose count of 26 m cells rounds down (a cell a hair over 26 m); 768 round, whose count
+// rounds up (a hair under, its excess over whole meters negative); and Earth's 55,296, which rounds up too. The
+// noise's input is off by about a micrometer at most, the same at each tile of a chunk, so the warp has no step at
+// tile lines or chunk borders that a float of it would show.
+TEST(TileNoiseLatticesTest, LandWarpStepsHoldTheLatticeToAMicrometer) {
+	float worst = 0.0F;
+	struct TestSheet {
+		std::int32_t columns;
+		bool		 cellOverWholeMeters;
+	};
+	for (const TestSheet sheet : {TestSheet{256, true}, TestSheet{768, false}, TestSheet{55296, false}}) {
+		const std::int32_t columns = sheet.columns;
+		const WorldGrid		 grid = WorldGrid::wrappingSheet(columns, 8);
+		const world::Lattice lattice = grid.lattice(26.0);
+		const LandWarpCells	 cells = landWarpCells(grid, 4, 26);
+		ASSERT_EQ(cells.excess.z > 0.0F, sheet.cellOverWholeMeters) << columns << " columns: excess " << cells.excess.z;
+		ASSERT_NE(cells.excess.z, 0.0F);
+		const double		 cellMeters = lattice.cellMetersEast();
+		const std::int64_t	 around = lattice.cellsAround();
+		for (std::int32_t column = 0; column < columns; column += columns / 256) {
+			const LandWarpOrigin origin = landWarpOrigin(grid, {world::Sheet::Main, column, 0}, 4, 26);
+			for (std::int32_t whole = -4; whole <= 516; ++whole) {
+				const float		   k = std::floor((origin.remainder.z + static_cast<float>(whole)) * cells.inverse.z);
+				const auto		   cell = static_cast<std::int32_t>(k);
+				float			   base = origin.remainder.z + static_cast<float>(whole - cell * cells.whole.z) - k * cells.excess.z;
+				const float		   step = (base >= cells.meters.z ? 1.0F : 0.0F) - (base < 0.0F ? 1.0F : 0.0F);
+				base -= step * cells.meters.z;
+				const std::int64_t q = origin.cell.z + cell + static_cast<std::int32_t>(step);
+
+				const world::LatticeAxis exact = lattice.column((static_cast<std::int64_t>(column) * 512 + whole) * 1'000'000'000);
+				std::int64_t			 apart = (q - exact.cell) % around;
+				apart = apart > around / 2 ? apart - around : (apart < -around / 2 ? apart + around : apart);
+				ASSERT_LE(std::abs(apart), 1) << columns << " columns, chunk " << column << ", " << whole << " m";
+				const double error = static_cast<double>(apart) * cellMeters + static_cast<double>(base) - exact.remainderMeters;
+				worst = std::max(worst, static_cast<float>(std::abs(error)));
+			}
+		}
+	}
+	std::printf("[land warp] worst noise input error %.3g m\n", static_cast<double>(worst));
+	EXPECT_LT(worst, 4e-6F);
 }
 
 TEST(TileNoiseLatticesTest, GroundcoverCellsWrapTheirColumns) {

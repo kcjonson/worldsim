@@ -113,7 +113,8 @@ class Chunk {
 	/// from a neighbor chunk's own corners (ApronField), not this chunk's.
 	/// `hydrology` supplies riverHalfWidthAt/pondDepthAt; it is always the
 	/// generating chunk's own sample data (gathered over the extended AABB, D4),
-	/// since river/pond geometry is world-position-based and doesn't care which
+	/// read at the tile's place in its frame (ChunkSampleResult::hydrologyMeters),
+	/// since river/pond geometry is a function of the place and doesn't care which
 	/// chunk's sampler gathered it.
 	struct TileComputeArgs {
 		ChunkCoordinate coord;   ///< Tile's owning chunk (tileHash + world position)
@@ -252,10 +253,9 @@ class Chunk {
 	std::shared_ptr<const ChunkTerrainPolygons> m_terrainPolygons = std::make_shared<const ChunkTerrainPolygons>();
 	TerrainDistanceField						m_terrainDistanceField;
 
-	/// Install a freshly built polygon set (TerrainPolygonBuilder::build, in
-	/// landing millimetres), bump its version (monotonic per chunk, like
-	/// m_renderDataVersion), bake its distance field at that version, and keep
-	/// the set in the chunk's frame (TerrainPolygonBuilder::inChunkFrame). Called
+	/// Install a freshly built polygon set (TerrainPolygonBuilder::build, in the
+	/// chunk's frame), bump its version (monotonic per chunk, like
+	/// m_renderDataVersion), and bake its distance field at that version. Called
 	/// from generate(), before m_generationComplete's release store, so any
 	/// reader gated on isReady() sees the version that matches the rings and
 	/// textures it reads.

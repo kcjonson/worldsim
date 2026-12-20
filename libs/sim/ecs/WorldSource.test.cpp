@@ -47,8 +47,8 @@ namespace ecs::test {
 				registry.registerTestDefinition(std::move(bush));
 
 				assets::AsyncChunkPlacementResult chunk;
-				chunk.coord = world::heldChunkOf(kLanding + glm::vec2(bushAt.x, bushAt.y));
-				chunk.spatialIndex.insert({kBush, kLanding + bushAt});
+				chunk.coord = (kLanding + glm::vec2(bushAt.x, bushAt.y)).chunk();
+				chunk.spatialIndex.insert({.defName = kBush, .offset = assets::ChunkOffset::of(kLanding + bushAt)});
 				executor.storeChunkResult(std::move(chunk));
 
 				time = &world.registerSystem<TimeSystem>(testPlanetClock());
@@ -105,11 +105,11 @@ namespace ecs::test {
 	// Unloading and reloading the bush's chunk changes neither state.
 	TEST_F(WorldSourceTest, ChunkReloadKeepsRegrowthState) {
 		const auto reload = [&] {
-			const auto coord = world::heldChunkOf(kLanding + glm::vec2(bushAt.x, bushAt.y));
+			const auto coord = (kLanding + glm::vec2(bushAt.x, bushAt.y)).chunk();
 			executor.unloadChunk(coord);
 			assets::AsyncChunkPlacementResult chunk;
 			chunk.coord = coord;
-			chunk.spatialIndex.insert({kBush, kLanding + bushAt});
+			chunk.spatialIndex.insert({.defName = kBush, .offset = assets::ChunkOffset::of(kLanding + bushAt)});
 			executor.storeChunkResult(std::move(chunk));
 		};
 
@@ -155,8 +155,8 @@ namespace ecs::test {
 		const glm::vec2			  at{10.0F, 10.0F};
 		assets::PlacementExecutor executor{registry};
 		assets::AsyncChunkPlacementResult chunk;
-		chunk.coord = world::heldChunkOf(kLanding + glm::vec2(at.x, at.y));
-		chunk.spatialIndex.insert({kBush, kLanding + at});
+		chunk.coord = (kLanding + glm::vec2(at.x, at.y)).chunk();
+		chunk.spatialIndex.insert({.defName = kBush, .offset = assets::ChunkOffset::of(kLanding + at)});
 		executor.storeChunkResult(std::move(chunk));
 		World				  world;
 		std::vector<EntityID> pendingRemoval;

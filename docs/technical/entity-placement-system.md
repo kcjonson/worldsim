@@ -235,22 +235,30 @@ Any asset can then reference this group in relationships:
 ## Execution Flow
 
 1. **Load Time**: Build dependency graph from relationships
-   - Topological sort determines spawn order
+   - Topological sort determines spawn order, walking defs and their dependencies by name so the order is the same whatever order assets load in and with every standard library
    - Detect circular dependencies (error)
 
 2. **Per-Chunk Spawn**:
    ```
-   for each group in dependency_order:
-       for each entity_type in group:
-           for each tile where biome matches:
-               chance = base_spawn_chance
-               chance *= dependency_multipliers(nearby_entities)
-               chance *= affinity_multipliers(nearby_entities)
-               chance *= avoidance_multipliers(nearby_entities)
-               if random() < chance:
+   for each entity_type in dependency_order:
+       for each sampled tile (one jittered tile per samplePitch block):
+           candidate = (chunk seed, entity_type, sample number)
+           if the biome matches and the spot is placeable:
+               chance = base_spawn_chance (scaled by the grove field for spaced flora)
+               chance *= requirement (0 when unmet)
+               chance *= affinity_multipliers(nearby placed entities and border candidates)
+               chance *= avoidance_multipliers(nearby placed entities and border candidates)
+               if draw(candidate, Chance) < chance:
                    spawn(entity_type, position)
                    spatial_index.insert(instance)
    ```
+
+   Every number a candidate draws (its jitter, chance, spot in the tile, clump size and radius, a clump member's
+   offset, turn, scale, tint, and a harvestable's first resource pool) is a hash of the chunk's 64-bit seed, the
+   def's name, the candidate's number, and which draw it is, mapped to its range by explicit integer arithmetic.
+   A vetoed candidate moves no other candidate's numbers, and the numbers are the same with every compiler and
+   standard library. A clump's relationships are read at its centre, so its own members never thin it; each
+   member still needs any requirement met where it stands.
 
 3. **Spatial Index**: Grid-based (4 tiles per cell) for O(1) neighbor queries
 
@@ -307,7 +315,7 @@ struct PlacementRelationship {
     EntityRef target;           // What we relate to
     float distance = 5.0f;      // Radius for neighbor check
     float strength = 1.0f;      // Multiplier (for affinity)
-    float penalty = 0.5f;       // Multiplier (for avoids)
+    float penalty = 0.5f;       // Multiplier (for avoids), clamped to 0..1: an avoidance only lowers the chance
     bool required = false;      // For requires: must exist to spawn?
 };
 ```
@@ -401,6 +409,6 @@ assets/definitions/
 
 2. **Self-declared groups**: Assets declare what groups they belong to. The system builds a group index at load time from all asset definitions.
 
-3. **Relationships read one chunk**: a chunk's relationships read only its own index, never a neighbour's, so what a chunk holds does not depend on which chunks were placed before it ([World coordinates](./world-coordinates.md) section 8, step 5). A relationship across a chunk border is tested against the neighbour's candidates in the border strip, which the chunk works out for itself, once placement keys its draws per candidate (step 17); until then it sees nothing across the border.
+3. **Relationships read one chunk**: a chunk's relationships read only its own index, never a neighbour's, so what a chunk holds does not depend on which chunks were placed before it ([World coordinates](./world-coordinates.md) section 8). A relationship across a chunk border is tested against the neighbour's candidates in the border strip, which the chunk works out for itself from the same keyed draws: every candidate of a def a relationship names, in the neighbour's square and within that relationship's distance of the chunk, whose chance roll passes in the neighbour's own biome at that spot (picked as the neighbour picks it from the corner samples this chunk's sample holds for its 3x3 neighbourhood) at the spawn chance times the most the def's relationships can lift it. The strip holds every candidate the neighbour places and errs only toward including: candidates the neighbour vetoes (water, spacing, crown spacing, surface proximity, its own relationships, a lift that didn't come) still count, since vetoing them would need the neighbour's ground and its whole placement. Such a candidate can thin this chunk's through an avoidance, satisfy a requirement, or grant an affinity's lift.
 
 4. **Conflicting affinities**: Multiplicative - all applicable modifiers multiply together. Simple, predictable, no priority system needed initially.

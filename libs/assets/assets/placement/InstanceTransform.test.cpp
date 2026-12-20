@@ -79,7 +79,7 @@ TEST(InstanceTransform, ZeroScaleToLocalDoesNotDivideByZero) {
 
 // The baked statics place every vertex of a real template exactly where InstanceTransform does,
 // turned and scaled, measured from the corner of the static's chunk, so the bake, the colliders,
-// and the hit-test can't drift apart, and the same static bakes the same in any chunk.
+// and the hit-test can't drift apart.
 TEST(InstanceTransform, BakedStaticsEmitIt) {
 	const TempSimpleDef	   defs;
 	assets::AssetRegistry& registry = assets::AssetRegistry::Get();
@@ -95,22 +95,19 @@ TEST(InstanceTransform, BakedStaticsEmitIt) {
 
 	const glm::vec2			inChunk{10.0F, 12.0F};
 	const InstanceTransform transform(inChunk, entity.rotation, entity.scale);
-	for (const glm::ivec2 shift : {glm::ivec2{0, 0}, glm::ivec2{3, -2}, glm::ivec2{-40, 25}}) {
-		const world::ChunkCoordinate coord{world::Sheet::Main, shift.x, shift.y};
-		entity.point = world::WorldPoint(coord, glm::dvec2(inChunk));
-		const assets::BakedChunkCPUData baked = assets::bakeChunkEntities({&entity}, coord, [&](const assets::PlacedEntity&) { return mesh; });
-		const assets::BakedMeshCPU*		bucket = nullptr;
-		for (const auto& sub : baked.subChunks) {
-			if (!sub.floraMesh.vertices.empty()) {
-				bucket = &sub.floraMesh;
-			}
+	entity.offset = *assets::ChunkOffset::fromMeters(glm::dvec2(inChunk));
+	const assets::BakedChunkCPUData baked = assets::bakeChunkEntities({&entity}, [&](const assets::PlacedEntity&) { return mesh; });
+	const assets::BakedMeshCPU*		bucket = nullptr;
+	for (const auto& sub : baked.subChunks) {
+		if (!sub.floraMesh.vertices.empty()) {
+			bucket = &sub.floraMesh;
 		}
-		ASSERT_NE(bucket, nullptr);
-		ASSERT_EQ(bucket->vertices.size(), mesh->vertices.size());
-		for (size_t i = 0; i < mesh->vertices.size(); ++i) {
-			const glm::vec2 want = transform.toWorld({mesh->vertices[i].x, mesh->vertices[i].y});
-			EXPECT_EQ(bucket->vertices[i].position.x, want.x) << "vertex " << i << " in chunk " << shift.x << "," << shift.y;
-			EXPECT_EQ(bucket->vertices[i].position.y, want.y) << "vertex " << i << " in chunk " << shift.x << "," << shift.y;
-		}
+	}
+	ASSERT_NE(bucket, nullptr);
+	ASSERT_EQ(bucket->vertices.size(), mesh->vertices.size());
+	for (size_t i = 0; i < mesh->vertices.size(); ++i) {
+		const glm::vec2 want = transform.toWorld({mesh->vertices[i].x, mesh->vertices[i].y});
+		EXPECT_EQ(bucket->vertices[i].position.x, want.x) << "vertex " << i;
+		EXPECT_EQ(bucket->vertices[i].position.y, want.y) << "vertex " << i;
 	}
 }

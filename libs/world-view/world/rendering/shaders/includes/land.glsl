@@ -57,12 +57,14 @@ uniform sampler2D u_groundMacro;
 // The field (SurfaceFieldParams): per surface id where indexed.
 uniform float u_landWarpFine[10];
 uniform float u_landWarpLow[10];
-uniform ivec2 u_landWarpWavelength;	   // fine, low; whole meters
-uniform vec2  u_landWarpInvWavelength; // 1 / wavelength, as the CPU computes it
+uniform vec4  u_landWarpCellMeters;	   // fine (xy), low (zw): a lattice cell's meters east and north
+uniform ivec4 u_landWarpCellWhole;	   // the same, rounded to whole meters
+uniform vec4  u_landWarpCellExcess;	   // and what the cell has over those
+uniform vec4  u_landWarpInverse;	   // their inverses, as the CPU computes them (landWarpInverse)
 uniform float u_landWarpFineGain;
 uniform uvec2 u_landWarpSeeds;		   // fine, low
 uniform ivec4 u_landWarpCell;		   // fine (xy), low (zw): the cell the chunk's corner is in
-uniform ivec4 u_landWarpRemainder;	   // whole meters from that cell's corner to the chunk's
+uniform vec4  u_landWarpRemainder;	   // meters from that cell's corner to the chunk's
 uniform ivec2 u_landWarpAround;		   // fine, low: cells round a wrapping sheet, 0 where it doesn't wrap
 uniform float u_landThinFloor;
 uniform float u_landThinCeil;
@@ -272,9 +274,9 @@ LandEval evaluateLand(ivec2 tile, vec2 frac, int fineOctaves) {
 	noisePoint(tile, frac, whole, offset);
 	// Each term's noise pair is the offset's x and y.
 	SplitNoisePoint lowPoint =
-		splitNoisePoint(u_landWarpCell.zw, u_landWarpRemainder.zw, u_landWarpAround.y, whole, offset, u_landWarpWavelength.y);
+		splitNoisePoint(u_landWarpCell.zw, u_landWarpRemainder.zw, u_landWarpAround.y, whole, offset, u_landWarpCellMeters.zw, u_landWarpCellWhole.zw, u_landWarpCellExcess.zw, u_landWarpInverse.zw);
 	vec2 lowNoise = clamp(
-		fractalNoise2SplitPair(lowPoint, u_landWarpInvWavelength.y, u_landWarpSeeds.y, kWarpLowOctaves, kWarpLowGain, kWarpLowOctaves),
+		fractalNoise2SplitPair(lowPoint, u_landWarpSeeds.y, kWarpLowOctaves, kWarpLowGain, kWarpLowOctaves),
 		-1.0,
 		1.0
 	);
@@ -291,7 +293,7 @@ LandEval evaluateLand(ivec2 tile, vec2 frac, int fineOctaves) {
 	// fractalNoise2SplitPair's fine sum an octave at a time; `total` is its weight over
 	// every octave.
 	SplitNoisePoint finePoint =
-		splitNoisePoint(u_landWarpCell.xy, u_landWarpRemainder.xy, u_landWarpAround.x, whole, offset, u_landWarpWavelength.x);
+		splitNoisePoint(u_landWarpCell.xy, u_landWarpRemainder.xy, u_landWarpAround.x, whole, offset, u_landWarpCellMeters.xy, u_landWarpCellWhole.xy, u_landWarpCellExcess.xy, u_landWarpInverse.xy);
 	float			total	  = 0.0;
 	float			amp		  = 1.0;
 	for (int i = 0; i < kWarpFineOctaves; ++i) {
@@ -303,7 +305,7 @@ LandEval evaluateLand(ivec2 tile, vec2 frac, int fineOctaves) {
 	amp			= 1.0;
 	for (int i = 0; i < kWarpFineOctaves; ++i) {
 		if (i < fineOctaves) {
-			value += splitNoiseOctave(finePoint, u_landWarpInvWavelength.x, u_landWarpSeeds.x, i) * amp;
+			value += splitNoiseOctave(finePoint, u_landWarpSeeds.x, i) * amp;
 		}
 		norm += amp;
 		amp *= u_landWarpFineGain;

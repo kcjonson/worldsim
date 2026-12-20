@@ -56,10 +56,7 @@ namespace {
 		};
 		// Channel-free, so only the extended tiles are ever asked.
 		const TerrainPolygonBuilder::BiomeWaterFn waterFn = [&fn](int64_t tx, int64_t ty) {
-			return world::isBiomeWater(fn(
-				static_cast<int32_t>(tx - static_cast<int64_t>(kCoord.column()) * world::kChunkSize + world::kApronTiles),
-				static_cast<int32_t>(ty - static_cast<int64_t>(kCoord.row()) * world::kChunkSize + world::kApronTiles)
-			));
+			return world::isBiomeWater(fn(static_cast<int32_t>(tx + world::kApronTiles), static_cast<int32_t>(ty + world::kApronTiles)));
 		};
 		return TerrainPolygonBuilder::build(kCoord, kSeed, fn, waterFn, {}, {});
 	}
@@ -68,10 +65,10 @@ namespace {
 		return foundation::valueNoise3(static_cast<float>(ex) / 40.0F, static_cast<float>(ey) / 40.0F, 0.0F, 7U) > 0.5F;
 	}
 
-	void runBake(benchmark::State& state, const ChunkTerrainPolygons& polys, ChunkCoordinate coord) {
+	void runBake(benchmark::State& state, const ChunkTerrainPolygons& polys) {
 		TerrainDistanceField field;
 		for (auto _ : state) {
-			field = TerrainDistanceField::bake(polys, coord);
+			field = TerrainDistanceField::bake(polys);
 			benchmark::DoNotOptimize(field);
 		}
 		size_t ringVerts = 0;
@@ -90,18 +87,17 @@ namespace {
 	}
 
 	void BM_TerrainDistanceField_AllLand(benchmark::State& state) {
-		runBake(state, ChunkTerrainPolygons{}, kCoord);
+		runBake(state, ChunkTerrainPolygons{});
 	}
 
 	void BM_TerrainDistanceField_LakeShore(benchmark::State& state) {
 		auto chunk = std::make_unique<world::Chunk>(world::shore_test::kLakeShoreChunk, world::shore_test::lakeShoreSample(), kSeed);
 		chunk->generate();
-		// The chunk holds its rings in its own frame, which is chunk (0, 0)'s landing millimetres: the same bake.
-		runBake(state, chunk->terrainPolygons(), {world::Sheet::Main, 0, 0});
+		runBake(state, chunk->terrainPolygons());
 	}
 
 	void BM_TerrainDistanceField_Archipelago(benchmark::State& state) {
-		runBake(state, buildFromTiles(archipelago), kCoord);
+		runBake(state, buildFromTiles(archipelago));
 	}
 
 	void BM_TerrainDistanceField_RiverSource(benchmark::State& state) {
@@ -110,15 +106,14 @@ namespace {
 		const world::GeneratedWorldSampler			sampler(world.world, world.landingLat, world.landingLon);
 		auto chunk = std::make_unique<world::Chunk>(coord, sampler.sampleChunk(coord), sampler.getWorldSeed());
 		chunk->generate();
-		// Chunk (0, 0)'s frame is the landing's, so its stored rings are the ones the bake read.
-		runBake(state, chunk->terrainPolygons(), coord);
+		runBake(state, chunk->terrainPolygons());
 	}
 
 	void BM_TerrainDistanceField_WideRiver(benchmark::State& state) {
 		constexpr double kHalfWidthM = 55.0;
-		constexpr double kCenterY	 = -2.0 * 512.0 + 250.0;
-		const double	 x0			 = 3.0 * 512.0 - 8.0;
-		const double	 x1			 = 4.0 * 512.0 + 8.0;
+		constexpr double kCenterY	 = 250.0;
+		const double	 x0			 = -8.0;
+		const double	 x1			 = 512.0 + 8.0;
 		auto			 mm			 = [](double m) { return std::llround(m * 1000.0); };
 
 		ChunkTerrainPolygons		   polys;
@@ -144,7 +139,7 @@ namespace {
 			thalweg.arcLengthM.push_back(x - x0);
 		}
 		polys.thalwegs.push_back(std::move(thalweg));
-		runBake(state, polys, kCoord);
+		runBake(state, polys);
 	}
 
 } // namespace

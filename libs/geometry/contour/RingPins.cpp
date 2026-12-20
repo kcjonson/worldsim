@@ -90,10 +90,12 @@ namespace geometry {
 			return std::sqrt(dx * dx + dy * dy);
 		}
 
+		// The rounded step is added to `a` in integers, a tie rounding up, so the point is the same
+		// in every frame `a` and `b` are read in.
 		Vec2i64 lerpRounded(Vec2i64 a, Vec2i64 b, double t) {
 			return {
-				std::llround(static_cast<double>(a.x) + static_cast<double>(b.x - a.x) * t),
-				std::llround(static_cast<double>(a.y) + static_cast<double>(b.y - a.y) * t)
+				a.x + static_cast<std::int64_t>(std::floor(static_cast<double>(b.x - a.x) * t + 0.5)),
+				a.y + static_cast<std::int64_t>(std::floor(static_cast<double>(b.y - a.y) * t + 0.5))
 			};
 		}
 

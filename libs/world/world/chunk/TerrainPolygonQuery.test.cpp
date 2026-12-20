@@ -164,7 +164,7 @@ TEST(TerrainPolygonQueryTest, AChunkHoldsItsWaterTheSameWhereverItLies) {
 	const std::vector<Vec2i64>	samples = samplePoints(1000);
 
 	auto expectSameAt = [&](ChunkCoordinate chunk, const std::string& label) {
-		const ChunkTerrainPolygons stored = Builder::inChunkFrame(inLandingFrame(built, chunk), chunk);
+		const ChunkTerrainPolygons stored = inChunkFrame(inLandingFrame(built, chunk), chunk);
 		ASSERT_TRUE(sameRings(stored.rings, built.rings)) << label;
 		ASSERT_TRUE(sameRings(stored.navRings, built.navRings)) << label;
 		ASSERT_TRUE(sameThalwegs(stored.thalwegs, built.thalwegs)) << label;

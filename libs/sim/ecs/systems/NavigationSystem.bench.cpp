@@ -328,7 +328,7 @@ namespace {
 				r.coord								 = t.coord;
 				assets::PlacedEntity e;
 				e.defName			= kObstacleDef;
-				e.point			   = kLanding + t.position;
+				e.offset			= assets::ChunkOffset::of(kLanding + t.position);
 				e.traits.ageClass	= t.ageClass;
 				r.spatialIndex.insert(e);
 			}
@@ -1628,22 +1628,14 @@ namespace {
 						}
 						const assets::ChunkDataSnapshot	 data = assets::captureChunkData(chunk);
 						const world::TerrainPolygonQuery water(*data.terrainPolygons);
-						const world::RenderTileView		 land = world::chunkRenderTiles(data.coord, data.renderTiles);
-						assets::ChunkPlacementContext	 ctx;
-						ctx.coord		= data.coord;
-						ctx.worldSeed	= data.worldSeed;
-						ctx.getBiome	= [&data](uint16_t x, uint16_t y) { return data.biomes[y * world::kChunkSize + x]; };
-						ctx.isWater		= [&water, coord = data.coord](world::WorldPoint point) { return world::isInsideWater(water, coord, point); };
-						ctx.landSurface = [&land, &data](glm::vec2 pos) {
-							return world::evaluateSurfaceField(land, world::tilePointOf(pos.x, pos.y), data.landParams).surface;
-						};
-						assets::AsyncChunkPlacementResult result = placement.computeChunkEntities(ctx);
+						const assets::SnapshotPlacement	 placed(data);
+						assets::AsyncChunkPlacementResult result = placement.computeChunkEntities(placed.context());
 
 						Counted			c;
 						c.ring	   = r;
 						c.entities = static_cast<int>(result.entities.size());
 						for (const assets::PlacedEntity& e : result.entities) {
-							c.obstacles += nav::placedObstacleRing(e, registry).has_value() ? 1 : 0;
+							c.obstacles += nav::placedObstacleRing(result.coord, e, registry).has_value() ? 1 : 0;
 						}
 						int waterSamples = 0;
 						for (int j = 0; j < 256; ++j) {

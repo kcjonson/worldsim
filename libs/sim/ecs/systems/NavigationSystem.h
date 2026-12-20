@@ -425,10 +425,10 @@ class NavigationSystem : public ISystem {
 	// `point` itself. No search; reads only the walls near it.
 	[[nodiscard]] bool discFitsAt(world::WorldPoint point, float agentRadiusMeters) const;
 
-	// True when `entity` is a detail ring in the nav mesh queries see. Collision
+	// True when `entity`, held in `chunk`'s index, is a detail ring in the nav mesh queries see. Collision
 	// pushes out of a placed obstacle only then, so the forward snap has had its turn first and the
 	// push and the mesh never disagree about it. Read between update() and endTick().
-	[[nodiscard]] bool placedObstacleInNavMesh(const assets::PlacedEntity& entity) const;
+	[[nodiscard]] bool placedObstacleInNavMesh(world::ChunkCoordinate chunk, const assets::PlacedEntity& entity) const;
 	// The same for an ECS entity with a collider, as the collider entity index holds it now.
 	[[nodiscard]] bool placedObstacleInNavMesh(EntityID entity) const;
 	// The ECS entities with a collider, as of this tick's update: the obstacles that are not the

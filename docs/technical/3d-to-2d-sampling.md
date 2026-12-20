@@ -52,9 +52,8 @@ constexpr float kChunkWorldSize = kChunkSize * kTileSize;  // 512m
 // A chunk's south-west corner, exact.
 WorldPoint corner = WorldPoint(chunk, glm::dvec2(0.0));
 
-// The chunk a point is in. Until world coordinates step 17 the chunk manager holds chunks as
-// world::heldChunkOf numbers them (unwrapped); point.chunk() wraps the column on a sheet that wraps.
-ChunkCoordinate held = world::heldChunkOf(point);
+// The chunk a point is in, the one the chunk manager holds it in: the column wrapped on a sheet that wraps.
+ChunkCoordinate chunk = point.chunk();
 ```
 
 #### World ↔ Spherical

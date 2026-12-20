@@ -31,10 +31,12 @@ namespace geometry {
 	// Resamples the closed ring to ~spacingMm vertex spacing. Pinned vertices are
 	// kept exactly; each run between consecutive pinned vertices is resampled
 	// independently to n = max(1, round(runLength / spacingMm)) equal arc-length
-	// steps, new vertices rounded to the nearest mm. With no pins the whole ring is
-	// one run starting at vertex 0 (a single pin likewise anchors one run), and n
-	// is at least 3 so the ring stays a polygon. Consecutive duplicates from
-	// rounding are collapsed. The mask is updated in place.
+	// steps, each new vertex its edge's start plus the step rounded to the nearest
+	// mm (halves up), so a ring moved by whole mm resamples to the same ring moved
+	// by them. With no pins the whole ring is one run starting at vertex 0 (a
+	// single pin likewise anchors one run), and n is at least 3 so the ring stays
+	// a polygon. Consecutive duplicates from rounding are collapsed. The mask is
+	// updated in place.
 	void resampleRing(Ring& ring, std::int64_t spacingMm, std::vector<std::uint8_t>& pinned);
 
 } // namespace geometry

@@ -105,11 +105,11 @@ namespace {
 		void placeTrees(const std::vector<glm::vec2>& positions) {
 			std::unordered_map<world::ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 			for (const glm::vec2 at : positions) {
-				assets::AsyncChunkPlacementResult& result = byChunk[world::heldChunkOf(ecs::test::pointFromLanding(at))];
-				result.coord = world::heldChunkOf(ecs::test::pointFromLanding(at));
+				assets::AsyncChunkPlacementResult& result = byChunk[ecs::test::pointFromLanding(at).chunk()];
+				result.coord = ecs::test::pointFromLanding(at).chunk();
 				assets::PlacedEntity tree;
 				tree.defName = kTree;
-				tree.point = ecs::test::pointFromLanding(at);
+				tree.offset = assets::ChunkOffset::of(ecs::test::pointFromLanding(at));
 				result.spatialIndex.insert(tree);
 			}
 			for (auto& [coord, result] : byChunk) {

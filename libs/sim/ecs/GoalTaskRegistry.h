@@ -93,10 +93,11 @@ namespace ecs {
 		/// the nearest edge's point is given and the drop's own search for ground takes it from there.
 		[[nodiscard]] world::WorldPoint nearestOutside(const world::WorldPoint& position, float margin) const;
 
-		/// The placed thing `placed` is on the footprint: its position is inside, or one of its colliders, as
-		/// the nav mesh cuts it (nav::placedObstacleOutline, pad included), meets the ring
+		/// The placed thing `placed`, read with `chunk`, is on the footprint: its position is inside, or one of its
+		/// colliders, as the nav mesh cuts it (nav::placedObstacleOutline, pad included), meets the ring
 		/// (construction::ringsMeet). A thing with no collider is on it only when its position is.
-		[[nodiscard]] bool overlappedBy(const assets::AssetRegistry& registry, const assets::PlacedEntity& placed) const;
+		[[nodiscard]] bool
+		overlappedBy(const assets::AssetRegistry& registry, world::ChunkCoordinate chunk, const assets::PlacedEntity& placed) const;
 
 		/// A thing of `defNameId` at `position` blocks the site: a harvestable inside the ring, or one of the
 		/// reachers. The clear goal is served by exactly the blockers a colonist knows, and the build gate

@@ -225,8 +225,9 @@ namespace ecs {
 		/// remembers it like placed flora, so it blocks a site and serves its clear goal the same way.
 		/// `placed` is it as the nav mesh reads it (position, turn, scale, age class).
 		struct SpawnedHarvestable {
-			uint32_t			 defNameId = 0;
-			assets::PlacedEntity placed;
+			uint32_t			   defNameId = 0;
+			world::ChunkCoordinate chunk; // the chunk `placed` is read with: its point's
+			assets::PlacedEntity   placed;
 		};
 
 		/// Collect every spawned harvestable into m_spawnedHarvestables, once per pass that has a

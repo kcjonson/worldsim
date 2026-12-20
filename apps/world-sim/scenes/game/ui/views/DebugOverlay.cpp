@@ -5,7 +5,6 @@
 
 #include <sitka/Context.h>
 #include <world/Biome.h>
-#include <world/coordinates/WorldGrid.h>
 
 #include <format>
 
@@ -35,7 +34,7 @@ namespace world_sim {
 			return;
 		}
 		chunks.get()->setText(std::format("Chunks: {}", chunkManager.loadedChunkCount()));
-		const auto		chunk = world::heldChunkOf(camera.center());
+		const auto		chunk = camera.center().chunk();
 		// A dev readout: the camera's metres from the landing, as the dev API's coordinates give them.
 		const glm::dvec2 position = devMetersFromLanding(camera.center());
 		cameraLine.get()->setText(

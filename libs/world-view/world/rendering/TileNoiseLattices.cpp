@@ -1,6 +1,9 @@
 #include "world/rendering/TileNoiseLattices.h"
 
+#include "world/chunk/SurfaceField.h"
 #include "world/coordinates/Nanometers.h"
+
+#include <glm/common.hpp>
 
 #include <cassert>
 #include <cmath>
@@ -12,19 +15,6 @@ namespace worldview {
 		using world::nanometers::floorDivide;
 		using world::nanometers::floorModulo;
 		using world::nanometers::fromMeters;
-		using world::nanometers::kPerMeter;
-
-		struct WholeMeterAxis {
-			std::int32_t cell;
-			std::int32_t remainder;
-		};
-
-		WholeMeterAxis wholeMeters(const world::LatticeAxis& axis) {
-			const auto remainder = static_cast<std::int32_t>(std::lround(axis.remainderMeters));
-			assert(static_cast<double>(remainder) == axis.remainderMeters && "a warp cell is whole meters");
-			// A shader's int holds the cell's low 32 bits, which is all its hash reads.
-			return {static_cast<std::int32_t>(axis.cell), remainder};
-		}
 
 		std::int32_t cellsAround(const world::Lattice& lattice) {
 			return static_cast<std::int32_t>(lattice.cellsAround());
@@ -67,19 +57,31 @@ namespace worldview {
 	LandWarpOrigin landWarpOrigin(
 		const world::WorldGrid& grid, world::ChunkCoordinate chunk, std::int32_t fineWavelengthM, std::int32_t lowWavelengthM
 	) {
+		const world::Lattice	  fineLattice = grid.lattice(fineWavelengthM);
+		const world::Lattice	  lowLattice = grid.lattice(lowWavelengthM);
+		const world::LatticePlace fine = fineLattice.chunkOrigin(chunk);
+		const world::LatticePlace low = lowLattice.chunkOrigin(chunk);
+		// A shader's int holds a cell's low 32 bits, which is all its hash reads.
+		auto cell = [](const world::LatticeAxis& axis) { return static_cast<std::int32_t>(axis.cell); };
+		auto remainder = [](const world::LatticeAxis& axis) { return static_cast<float>(axis.remainderMeters); };
+		return {
+			.cell = {cell(fine.column), cell(fine.row), cell(low.column), cell(low.row)},
+			.remainder = {remainder(fine.column), remainder(fine.row), remainder(low.column), remainder(low.row)},
+			.cellsAround = {cellsAround(fineLattice), cellsAround(lowLattice)},
+		};
+	}
+
+	LandWarpCells landWarpCells(const world::WorldGrid& grid, std::int32_t fineWavelengthM, std::int32_t lowWavelengthM) {
 		const world::Lattice fine = grid.lattice(fineWavelengthM);
 		const world::Lattice low = grid.lattice(lowWavelengthM);
-		assert(fine.cellMetersEast() == fineWavelengthM && low.cellMetersEast() == lowWavelengthM && "a warp wavelength divides the sheet");
-		const world::LatticePlace fineCorner = fine.chunkOrigin(chunk);
-		const world::LatticePlace lowCorner = low.chunkOrigin(chunk);
-		const WholeMeterAxis	  fineX = wholeMeters(fineCorner.column);
-		const WholeMeterAxis	  fineY = wholeMeters(fineCorner.row);
-		const WholeMeterAxis	  lowX = wholeMeters(lowCorner.column);
-		const WholeMeterAxis	  lowY = wholeMeters(lowCorner.row);
+		const glm::dvec4	 meters{fine.cellMetersEast(), fine.cellMetersNorth(), low.cellMetersEast(), low.cellMetersNorth()};
+		const glm::dvec4	 whole = glm::round(meters);
 		return {
-			.cell = {fineX.cell, fineY.cell, lowX.cell, lowY.cell},
-			.remainder = {fineX.remainder, fineY.remainder, lowX.remainder, lowY.remainder},
-			.cellsAround = {cellsAround(fine), cellsAround(low)},
+			.meters = glm::vec4(meters),
+			.whole = glm::ivec4(whole),
+			.excess = glm::vec4(meters - whole),
+			.inverse =
+				{world::landWarpInverse(meters.x), world::landWarpInverse(meters.y), world::landWarpInverse(meters.z), world::landWarpInverse(meters.w)},
 		};
 	}
 
