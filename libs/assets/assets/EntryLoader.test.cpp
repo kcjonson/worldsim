@@ -1321,6 +1321,17 @@ TEST_F(WorkLoaderTest, WorkMistakesNameTheEntryAndTheAttribute) {
 	}
 }
 
+// A marked goal's work is ranked by score alone, so it may not be a leg of a gathering, which ranks ahead of the score.
+TEST_F(WorkLoaderTest, MarkedWorkIsNoLegOfAGathering) {
+	write("config/orders/marks.xml", R"(<orders><mark id="chop" label="Chop" icon="axe" colour="mark-chop" on="harvestable" row="fell_trees"/></orders>)");
+	write(
+		"config/work/w.xml",
+		R"(<colonyWork><category id="farming" label="Farming" order="3"/><chain id="c"><go to="destination"/></chain>)"
+		R"(<work id="w" goal="marked" mark="chop" gathers="true" category="farming" rung="committed_work"><chain id="c"/></work></colonyWork>)"
+	);
+	EXPECT_EQ(onlyError(), "[work] w.xml: <work id=\"w\"> gathers must be left out; a marked goal's work is no leg of a gathering, got \"true\"");
+}
+
 TEST_F(WorkLoaderTest, ACategoryHoldsItsLabelOrderAndCanDisableAndTheWorkNamingIt) {
 	write("config/actions/shared.xml", kSharedActions);
 	write("config/work/hauling.xml", R"(<colonyWork>

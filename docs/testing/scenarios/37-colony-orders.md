@@ -73,7 +73,19 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 8. Click a berry bush: its button reads "Harvest". Spawn a rock beside the colonist
    (`/api/dev/spawn?def=MossyBoulder&at=<colonist x + 4>,<colonist y>`) and click it: its button reads "Mine".
 9. Keep a marked tree selected and give the colonist an axe (`/api/dev/give?material=AxePrimitive&n=1&where=colonist`): its badge turns to the tan plate, and once the tree falls the panel shows no Chop button.
-10. Mark the forest round him (`/api/dev/mark?kind=chop&box=-150,-150;150,150`, about 4000 marks): he goes on chopping the marked tree nearest him, and `/api/metrics` reads the `AIDecision` system under about 1 ms a frame while he does, near what it reads with no marks.
+
+---
+
+## A forest of marks
+
+A colonist picks the marked tree nearest him however many trees are marked.
+
+Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the dev server is on 127.0.0.1:8081.
+
+1. Mark every tree within 150 m of the landing (`/api/dev/mark?kind=chop&box=-150,-150;150,150`): `/api/state?what=marks` lists about 4000 chop marks.
+2. Give the colonist an axe (`/api/dev/give?material=AxePrimitive&n=1&where=colonist`).
+3. Watch him: he walks to the marked tree nearest him and chops it.
+4. Once it falls, watch him again: he goes on to the marked tree nearest him then.
 
 ---
 

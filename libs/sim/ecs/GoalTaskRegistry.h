@@ -244,27 +244,27 @@ namespace ecs {
 			}
 		}
 
-		/// Call fn(const GoalTask&, float meters) for every Marked goal of mark kind `kind` on a placed thing, nearest first
-		/// from `from` (the lower id first between equals), until fn returns false. `meters` is the distance to the middle
-		/// of the thing's place key cell (placeKeyCentre), within kPlaceKeyCentreReachMeters of the thing's own.
-		template <typename Fn>
-		void forEachMarkedPlaceNearestFirst(assets::EntryHandle<assets::MarkEntry> kind, world::WorldPoint from, Fn&& fn) const {
+		/// Call visit(const GoalTask&, float meters) for every Marked goal of mark kind `kind` on a placed thing, nearest
+		/// first from `from` (the lower id first between equals), until visit returns false. `meters` is the distance to the
+		/// middle of the thing's place key cell (placeKeyCentre), within kPlaceKeyCentreReachMeters of the thing's own.
+		template <typename Visit>
+		void forEachMarkedPlaceNearestFirst(assets::EntryHandle<assets::MarkEntry> kind, world::WorldPoint from, Visit&& visit) const {
 			const auto places = markedPlaces.find(kind.index);
 			if (places == markedPlaces.end()) {
 				return;
 			}
 			places->second.nearestFirst(from, [&](uint64_t goalId, float meters) {
 				const auto found = goals.find(goalId);
-				return found == goals.end() || fn(found->second, meters);
+				return found == goals.end() || visit(found->second, meters);
 			});
 		}
 
-		/// Call fn(const GoalTask&) for every Marked goal on a creature, in id order.
-		template <typename Fn>
-		void forEachMarkedCreature(Fn&& fn) const {
+		/// Call visit(const GoalTask&) for every Marked goal of mark kind `kind` on a creature, in id order.
+		template <typename Visit>
+		void forEachMarkedCreature(assets::EntryHandle<assets::MarkEntry> kind, Visit&& visit) const {
 			for (const uint64_t goalId : markedCreatures) {
-				if (const auto found = goals.find(goalId); found != goals.end()) {
-					fn(found->second);
+				if (const auto found = goals.find(goalId); found != goals.end() && found->second.marked->kind == kind) {
+					visit(found->second);
 				}
 			}
 		}

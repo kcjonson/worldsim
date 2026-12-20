@@ -34,6 +34,14 @@ namespace ecs {
 
 	/// Half a place key cell's diagonal, rounded up: how far the thing a key names stands from placeKeyCentre at most.
 	inline constexpr float kPlaceKeyCentreReachMeters = 0.08F;
+	static_assert(
+		[] {
+			constexpr double kCellMeters = static_cast<double>(kPlaceKeyCellSize.nanometers()) * 1e-9;
+			constexpr double kReach = static_cast<double>(kPlaceKeyCentreReachMeters);
+			return 4.0 * kReach * kReach >= 2.0 * kCellMeters * kCellMeters;
+		}(),
+		"the reach is at least half the cell's diagonal"
+	);
 
 	/// The middle of the key's cell.
 	[[nodiscard]] inline world::WorldPoint placeKeyCentre(const PlaceKey& key) {

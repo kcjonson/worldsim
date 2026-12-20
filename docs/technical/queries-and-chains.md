@@ -1457,7 +1457,7 @@ The loader refuses, besides the rules above:
   it as having no row that applies. A need at or above seek is listed as satisfied and asks no query.
 - A work entry is offered for each available goal of its type, in goal id order; a `root` entry for each
   available goal with no parent. Work on marks of a kind is offered for the marks nearest the creature, as far out as
-  one could still be the pick (colony-orders.md, Offering and ranking). Work whose chain names an inbound claim (it brings goods to its goal) is offered for a
+  one could still be the pick ([colony-orders.md, Offering and ranking](colony-orders.md#offering-and-ranking)). Work whose chain names an inbound claim (it brings goods to its goal) is offered for a
   root goal waiting on its materials too: what it brings is what the goal waits for. A child goal waiting is worked for
   by nothing, and nothing is offered for a goal whose root has nowhere to stand. Its items are the goal's accepted items, else the item its goal yields; an
   item its root has no available need for offers nothing. Its planned amount starts at the root's available

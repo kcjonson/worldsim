@@ -12,6 +12,7 @@
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/Colonist.h>
+#include <ecs/components/DecisionTrace.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Needs.h>
@@ -141,6 +142,28 @@ namespace world_sim::adapters {
 		const ColonistActivity working = getColonistActivity(world, worker);
 		EXPECT_EQ(working.label, "Deconstructing");
 		EXPECT_FLOAT_EQ(working.progress, 0.75F);
+	}
+
+	// A mark's goal is no row of the panel or the Known work tab, offered or not: a decision offers only the marks that could
+	// be its pick, so which marks it offered says nothing about the rest. A mark shows on the map and in the marks view.
+	TEST_F(GlobalTaskAdapterTest, AMarksGoalIsListedNeitherOnThePanelNorTheKnownWorkTab) {
+		ecs::GoalTask goal;
+		goal.type = ecs::GoalType::Marked;
+		goal.owner = ecs::GoalOwner::MarkRegistry;
+		const uint64_t mark = ecs::GoalTaskRegistry::Get().createGoal(std::move(goal));
+		const ecs::EntityID colonist = world.createEntity();
+		world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{.name = "Mara"});
+		world.addComponent<ecs::Task>(colonist, ecs::Task{});
+		ecs::EvaluatedOption offered;
+		offered.chain = ecs::testing::shippedEntries().findChain("cut_marked");
+		offered.chainGoalId = mark;
+		offered.status = ecs::OptionStatus::Available;
+		ecs::DecisionTrace trace;
+		trace.options = {offered};
+		world.addComponent<ecs::DecisionTrace>(colonist, std::move(trace));
+
+		EXPECT_TRUE(panel().empty());
+		EXPECT_TRUE(getKnownTasks(world, claims, colonist, world::WorldPoint{}).empty());
 	}
 
 	namespace {

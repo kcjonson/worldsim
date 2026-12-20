@@ -1424,7 +1424,7 @@ namespace ecs {
 			if (!roots && !resolved.goalType.has_value()) {
 				continue;
 			}
-			if (!roots && *resolved.goalType == GoalType::Marked && work.mark.has_value() && !resolved.gatheringLeg.has_value()) {
+			if (!roots && *resolved.goalType == GoalType::Marked && !offersEveryMark) {
 				offerMarkedWork(decision, workIndex, trace);
 				continue;
 			}
@@ -1484,29 +1484,14 @@ namespace ecs {
 	}
 
 	void AIDecisionSystem::offerMarkedWork(const ChainDecision& decision, std::size_t workIndex, DecisionTrace& trace) {
-		// A mark's option is as far as the trip to its thing, so the marks are read nearest first, and once none farther
-		// could outrank the best option found, the rest are not offered: none of them could be selected. Each mark the walk
-		// reaches is passed over unoffered when the most it could score loses to that best. The most a mark scores is its
-		// score's terms (populatePriorityBonuses) at its nearest: the distance factor, the skill, the age, and the mark
-		// bonus; a stocking bias and the in-progress margin are no mark's but the running one's, which is offered first with
-		// the creatures' (who walk, so they are not read by place). The few marks within reach of the best are all he reads
-		// of thousands. With equal scores the lower goal id ranks first (higherPriority's tiebreak, the goal id above the
-		// offer index), and a tie is offered, so the pick is the one offering them all would make.
-		const assets::WorkEntry&	  work = library->work[workIndex];
-		const WorkChains&			  resolved = workChains[workIndex];
-		const GoalTaskRegistry&		  goals = GoalTaskRegistry::Get();
-		const assets::PriorityConfig& tuning = assets::PriorityConfig::Get();
+		// The marks are read nearest first and the walk stops once no mark farther could outrank the best option found
+		// (markScoreCeiling), so of thousands he offers the few that could be his pick. A tie is offered, the pick among equal
+		// scores being the lower goal id (higherPriority). The running mark and the creatures, who walk, are offered first.
+		const assets::WorkEntry& work = library->work[workIndex];
+		const WorkChains&		 resolved = workChains[workIndex];
+		const GoalTaskRegistry&	 goals = GoalTaskRegistry::Get();
 		const float skill = resolved.skill != nullptr ? static_cast<float>(SkillBonus::of(world->getComponent<Skills>(decision.entity), *resolved.skill).bonus)
 													  : 0.0F;
-		const auto ageOf = [&](float createdAt) {
-			return work.ages ? static_cast<float>(tuning.calculateTaskAgeBonus(m_elapsedTime - createdAt)) : 0.0F;
-		};
-		const auto markBonusOf = [&](const GoalTask& goal) {
-			return goal.marked.has_value() && !goal.marked->region.has_value() ? static_cast<float>(tuning.getMarkBonus()) : 0.0F;
-		};
-		// No goal is made before the clock starts (createdAt is never below 0), so none is older than it.
-		const float mostAge = ageOf(0.0F);
-		const float mostMarkBonus = std::max(0.0F, static_cast<float>(tuning.getMarkBonus()));
 		// A mark's tier is its work's rung, or committed_work under a build or craft root: the higher of the two bounds it.
 		const uint8_t highestTier = std::min(work.rung, m_rungs.committedWork);
 
@@ -1519,16 +1504,17 @@ namespace ecs {
 		const auto			offer = [&](const GoalTask& goal) {
 			   const std::size_t first = trace.options.size();
 			   offerWorkFor(decision, workIndex, goal, trace);
-			   // Only a row selection takes without another test can stand for the best (checkRow).
-			   for (std::size_t at = first; at < trace.options.size(); ++at) {
-				   EvaluatedOption ranked = trace.options[at];
-				   if (ranked.status != OptionStatus::Available || !ranked.targetReachable) {
+			   // Only a row selection takes without another test can stand for the best (checkRow). Ranking it here ranks it
+			   // as the decision will.
+			   for (std::size_t index = first; index < trace.options.size(); ++index) {
+				   EvaluatedOption& option = trace.options[index];
+				   if (option.status != OptionStatus::Available || !option.targetReachable) {
 					   continue;
 				   }
-				   rankChainOption(ranked, decision.currentTask);
-				   if (!best.has_value() || ranked.tier < best->tier ||
-					   (ranked.tier == best->tier && (ranked.score > best->score || (ranked.score == best->score && goal.id < best->goalId)))) {
-					   best = Best{.tier = ranked.tier, .score = ranked.score, .goalId = goal.id};
+				   rankChainOption(option, decision.currentTask);
+				   if (!best.has_value() || option.tier < best->tier ||
+					   (option.tier == best->tier && (option.score > best->score || (option.score == best->score && goal.id < best->goalId)))) {
+					   best = Best{.tier = option.tier, .score = option.score, .goalId = goal.id};
 				   }
 			   }
 		};
@@ -1536,8 +1522,25 @@ namespace ecs {
 		const auto outranked = [&](float most, uint64_t goalId) {
 			return best.has_value() && (best->tier < highestTier || (best->tier == highestTier && (most < best->score || (most == best->score && goalId != 0 && best->goalId < goalId))));
 		};
+		// Whether he could take a mark on a placed thing at all: the query reads only a thing he remembers as harvestable
+		// (QueryEvaluator's considerMarked), and a cut only one he holds the tool for (askChainQuery's gate).
+		cuttableDefinitions.clear();
+		const auto cuttable = [&](uint32_t definition) {
+			if (const auto known = std::ranges::find(cuttableDefinitions, definition, &std::pair<uint32_t, bool>::first); known != cuttableDefinitions.end()) {
+				return known->second;
+			}
+			const assets::AssetDefinition* source = m_registry.getDefinitionById(definition);
+			const bool verdict = source == nullptr || !source->capabilities.harvestable.has_value() || holdsToolToCut(decision.inventory, m_registry, source);
+			cuttableDefinitions.emplace_back(definition, verdict);
+			return verdict;
+		};
+		const uint32_t harvestable = 1U << static_cast<uint32_t>(assets::CapabilityType::Harvestable);
+		const auto	   canTake = [&](const GoalTask& goal) {
+			const KnownWorldEntity* known = decision.memory.getWorldEntity(std::get<PlaceKey>(goal.marked->key));
+			return known != nullptr && (known->capabilityMask & harvestable) != 0 && (!resolved.cutsSource || cuttable(known->defNameId));
+		};
 
-		uint64_t running = 0;
+		uint64_t			 running = 0;
 		const ChainProgress& progress = decision.currentTask.chain;
 		if (progress.active() && progress.entryKind == ChainEntryKind::Work && progress.work.valid() && progress.work.index == workIndex) {
 			if (const GoalTask* goal = goals.getGoal(progress.goal.goalId); goal != nullptr && goal->type == GoalType::Marked) {
@@ -1545,17 +1548,16 @@ namespace ecs {
 				offer(*goal);
 			}
 		}
-		goals.forEachMarkedCreature([&](const GoalTask& goal) {
+		goals.forEachMarkedCreature(work.mark->handle, [&](const GoalTask& goal) {
 			if (goal.id != running) {
 				offer(goal);
 			}
 		});
 		goals.forEachMarkedPlaceNearestFirst(work.mark->handle, decision.position, [&](const GoalTask& goal, float meters) {
-			const float factor = tuning.calculateDistanceFactor(std::max(0.0F, meters - kPlaceKeyCentreReachMeters));
-			if (outranked(factor + skill + mostAge + mostMarkBonus, 0)) {
+			if (outranked(markScoreCeiling(workIndex, skill, meters, nullptr), 0)) {
 				return false;
 			}
-			if (goal.id != running && !outranked(factor + skill + ageOf(goal.createdAt) + markBonusOf(goal), goal.id)) {
+			if (goal.id != running && !outranked(markScoreCeiling(workIndex, skill, meters, &goal), goal.id) && canTake(goal)) {
 				offer(goal);
 			}
 			return true;

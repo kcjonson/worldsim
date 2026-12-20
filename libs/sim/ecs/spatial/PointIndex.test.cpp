@@ -1,9 +1,14 @@
 #include "PointIndex.h"
 
+#include "../EntityPosition.h"
+
 #include <world/coordinates/WorldPointTestSupport.h>
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <random>
+#include <utility>
 #include <vector>
 
 using namespace ecs;
@@ -69,4 +74,42 @@ TEST_F(PointIndexTest, StopsWhenTheVisitSaysSo) {
 		return visited.size() < 3;
 	});
 	EXPECT_EQ(visited, (std::vector<uint64_t>{1, 2, 3}));
+}
+
+// A few hundred points, some either side of the sheet's wrap, walk in the order a sorted list of every one gives, from
+// points in the thick of them and beside the wrap.
+TEST_F(PointIndexTest, WalksADenseSetInTheOrderASortedListGives) {
+	std::mt19937 draws(1492);
+	// `middle` give or take up to `spreadCentimeters`, to the centimetre.
+	const auto around = [&](double middle, int spreadCentimeters) {
+		return middle + static_cast<double>(static_cast<int>(draws() % static_cast<uint32_t>(2 * spreadCentimeters)) - spreadCentimeters) / 100.0;
+	};
+	const double wrap = -7.0 * 512.0; // the sheet's west edge
+	std::vector<std::pair<uint64_t, world::WorldPoint>> points;
+	for (uint64_t id = 1; id <= 300; ++id) {
+		points.emplace_back(id, at(around(0.0, 20'000), around(0.0, 20'000)));
+	}
+	for (uint64_t id = 301; id <= 360; ++id) {
+		points.emplace_back(id, at(0.0, 0.0) + glm::dvec2(around(wrap, 4'000), around(0.0, 4'000)));
+	}
+	points.emplace_back(361, at(3.0, 4.0));
+	points.emplace_back(362, at(-3.0, 4.0)); // as far from the origin as 361
+	for (const auto& [id, point] : points) {
+		index.insert(id, point);
+	}
+
+	for (const world::WorldPoint from :
+		 {at(0.0, 0.0), at(37.3, -12.1), at(0.0, 0.0) + glm::dvec2(wrap + 3.0, 2.0), at(0.0, 0.0) + glm::dvec2(wrap - 3.0, -1.0), at(150.0, 150.0)}) {
+		std::vector<std::pair<float, uint64_t>> sorted;
+		for (const auto& [id, point] : points) {
+			sorted.emplace_back(metersApart(from, point), id);
+		}
+		std::ranges::sort(sorted);
+		const auto visited = walk(from);
+		ASSERT_EQ(visited.size(), sorted.size());
+		for (std::size_t i = 0; i < sorted.size(); ++i) {
+			ASSERT_EQ(visited[i].first, sorted[i].second) << "at " << i;
+			ASSERT_EQ(visited[i].second, sorted[i].first) << "at " << i;
+		}
+	}
 }

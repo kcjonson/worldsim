@@ -216,7 +216,8 @@ namespace ecs {
 				}
 			}
 
-			// Compose the within-tier score from the breakdown fields (kept for the UI display).
+			// Compose the within-tier score from the breakdown fields (kept for the UI display). A term added here is added to
+			// markScoreCeiling.
 			option.score = option.computeScore();
 		}
 
@@ -236,6 +237,22 @@ namespace ecs {
 		};
 
 	} // namespace
+
+	// Beside populatePriorityBonuses, whose terms it bounds: a term added there is added here.
+	float AIDecisionSystem::markScoreCeiling(std::size_t workIndex, float skill, float meters, const GoalTask* goal) const {
+		const assets::PriorityConfig& tuning = assets::PriorityConfig::Get();
+		const assets::WorkEntry&	  work = library->work[workIndex];
+		// The thing stands within kPlaceKeyCentreReachMeters of its key cell's centre, which `meters` is measured to.
+		const float distance = tuning.calculateDistanceFactor(std::max(0.0F, meters - kPlaceKeyCentreReachMeters));
+		// No goal is made before the clock starts, so none is older than it.
+		const float createdAt = goal != nullptr ? goal->createdAt : 0.0F;
+		const float age = work.ages ? static_cast<float>(tuning.calculateTaskAgeBonus(m_elapsedTime - createdAt)) : 0.0F;
+		const float bonus = static_cast<float>(tuning.getMarkBonus());
+		const float mark = goal == nullptr ? std::max(0.0F, bonus) : (goal->marked.has_value() && !goal->marked->region.has_value() ? bonus : 0.0F);
+		// No mark's option stocks a storage container, and the in-progress margin is the running mark's, offered before any
+		// is read.
+		return distance + skill + age + mark;
+	}
 
 	SkillBonus SkillBonus::of(const Skills* skills, const std::string& skillName) {
 		// The bonus is the level times this, up to the most (priority-config.md).
