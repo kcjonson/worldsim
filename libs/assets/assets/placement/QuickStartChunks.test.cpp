@@ -276,7 +276,7 @@ TEST_F(QuickStartChunks, PlaceWhatTheyPlacedBefore) {
 	assets::PlacementExecutor				   executor(assets::AssetRegistry::Get());
 	executor.initialize();
 	std::unordered_set<world::ChunkCoordinate> processed;
-	assets::AsyncChunkProcessor				   processor(executor, processed);
+	assets::AsyncChunkProcessor				   processor(chunks->jobs(), executor, processed);
 	const world::GeneratedWorldSampler		   sampler(planet, world::WorldGrid::active());
 	const world::WorldPoint					   landingCorner(world::WorldGrid::active(), landingChunk, glm::dvec2(0.0));
 
@@ -286,7 +286,8 @@ TEST_F(QuickStartChunks, PlaceWhatTheyPlacedBefore) {
 		chunks->finishPendingGeneration();
 		const world::Chunk* chunk = chunks->getChunk(coord);
 		ASSERT_NE(chunk, nullptr);
-		processor.launchTask(chunk);
+		processor.update(*chunks);
+		ASSERT_TRUE(processor.isProcessing(coord));
 		processor.waitAll();
 		const assets::SpatialIndex* index = executor.getChunkIndex(coord);
 		ASSERT_NE(index, nullptr);

@@ -5859,9 +5859,9 @@ TEST_F(NavigationSystemTest, RouteRestAndWaitingGoalHoldNoChunk) {
 	chunks.setLoadRadius(0);
 	chunks.setUnloadRadius(0);
 	chunks.update(fromLanding(-100000.0F, -100000.0F), anchors);
-	EXPECT_NE(chunks.getChunk({world::Sheet::Main, 0, 0}), nullptr);
-	EXPECT_EQ(chunks.getChunk({world::Sheet::Main, 5, 0}), nullptr) << "the route's rest held a chunk";
-	EXPECT_EQ(chunks.getChunk({world::Sheet::Main, 9, 0}), nullptr) << "the waiting goal held a chunk";
+	EXPECT_TRUE(chunks.isLoaded({world::Sheet::Main, 0, 0}));
+	EXPECT_FALSE(chunks.isLoaded({world::Sheet::Main, 5, 0})) << "the route's rest held a chunk";
+	EXPECT_FALSE(chunks.isLoaded({world::Sheet::Main, 9, 0})) << "the waiting goal held a chunk";
 	chunks.finishPendingGeneration();
 }
 

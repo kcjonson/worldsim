@@ -8,7 +8,15 @@
 
 #include <glm/vec2.hpp>
 
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+#include <future>
 #include <initializer_list>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <utility>
 #include <vector>
 
 using namespace world;
@@ -103,9 +111,12 @@ TEST_F(ChunkManagerTest, GetChunkReturnsNullForUnloaded) {
 TEST_F(ChunkManagerTest, LoadedChunksHaveCorrectCoordinate) {
 	manager->setLoadRadius(0);
 	manager->update(at(256.0F, 256.0F));
+	EXPECT_EQ(manager->getChunk(ChunkCoordinate(Sheet::Main, 0, 0)), nullptr) << "handed out only once generated";
+	manager->finishPendingGeneration();
 
 	const Chunk* chunk = manager->getChunk(ChunkCoordinate(Sheet::Main, 0, 0));
 	ASSERT_NE(chunk, nullptr);
+	EXPECT_TRUE(chunk->isReady());
 	EXPECT_EQ(chunk->coordinate().column(), 0);
 	EXPECT_EQ(chunk->coordinate().row(), 0);
 }
@@ -121,16 +132,15 @@ TEST_F(ChunkManagerTest, MovingCameraUnloadsDistantChunks) {
 	manager->update(at(0.0F, 0.0F));
 
 	// Chunk at origin should be loaded
-	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, 0, 0)), nullptr);
+	EXPECT_TRUE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 0, 0)));
 
-	// Chunks mid-generation are never unloaded; drain the workers first
 	manager->finishPendingGeneration();
 
 	// Move camera far away (beyond unload radius)
 	manager->update(at(5000.0F, 5000.0F));
 
 	// Chunk at origin should now be unloaded (distance > unload radius)
-	EXPECT_EQ(manager->getChunk(ChunkCoordinate(Sheet::Main, 0, 0)), nullptr);
+	EXPECT_FALSE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 0, 0)));
 }
 
 TEST_F(ChunkManagerTest, ChunksWithinUnloadRadiusRemain) {
@@ -138,14 +148,13 @@ TEST_F(ChunkManagerTest, ChunksWithinUnloadRadiusRemain) {
 	manager->setUnloadRadius(3);
 	manager->update(at(256.0F, 256.0F));
 
-	// Chunks mid-generation are never unloaded; drain the workers first
 	manager->finishPendingGeneration();
 
 	// Move camera slightly (chunk 0,0 to chunk 1,1)
 	manager->update(at(768.0F, 768.0F));
 
 	// Chunk (0, 0) is 1.41 chunks away (chebyshev = 1), should still be loaded
-	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, 0, 0)), nullptr);
+	EXPECT_TRUE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 0, 0)));
 }
 
 // On a sheet that wraps, the chunks either side of the half-width line are columns 127 and 128 and neighbours: crossing
@@ -156,17 +165,17 @@ TEST_F(ChunkManagerTest, UnloadDistanceCountsAcrossTheHalfWidthLine) {
 	manager->setLoadRadius(0);
 	manager->setUnloadRadius(1);
 	manager->update(at(halfWidth - 100.0, 10.0));
-	ASSERT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, 127, 0)), nullptr);
+	ASSERT_TRUE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 127, 0)));
 	manager->finishPendingGeneration();
 
 	manager->update(at(halfWidth + 100.0, 10.0));
 	EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(Sheet::Main, 128, 0));
-	ASSERT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, 128, 0)), nullptr);
-	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, 127, 0)), nullptr) << "one chunk away across the line";
+	ASSERT_TRUE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 128, 0)));
+	EXPECT_TRUE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 127, 0))) << "one chunk away across the line";
 	manager->finishPendingGeneration();
 
 	manager->update(at(halfWidth + 1200.0, 10.0));
-	EXPECT_EQ(manager->getChunk(ChunkCoordinate(Sheet::Main, 127, 0)), nullptr) << "three chunks away";
+	EXPECT_FALSE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 127, 0))) << "three chunks away";
 }
 
 // Astride the seam meridian the camera's ring, an anchor's chunks, and the visible chunks all take the column the
@@ -180,8 +189,8 @@ TEST_F(ChunkManagerTest, ChunksAstrideTheSeamTakeTheWrappedColumn) {
 	manager->update(at(-100.0, 256.0), mover);
 	manager->finishPendingGeneration();
 	EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(Sheet::Main, lastColumn, 0));
-	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, lastColumn, 0)), nullptr) << "the camera's chunk";
-	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, 0, 0)), nullptr) << "the mover's own chunk";
+	EXPECT_TRUE(manager->isLoaded(ChunkCoordinate(Sheet::Main, lastColumn, 0))) << "the camera's chunk";
+	EXPECT_TRUE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 0, 0))) << "the mover's own chunk";
 	EXPECT_EQ(manager->loadedChunkCount(), 2U) << "the mover's reach west of the seam is the camera's chunk";
 
 	const std::vector<const Chunk*> visible = manager->getVisibleChunks(at(-10.0, 100.0), glm::dvec2(20.0, 10.0));
@@ -232,6 +241,7 @@ TEST_F(ChunkManagerTest, CenterChunkUpdatesWithCamera) {
 TEST_F(ChunkManagerTest, GetLoadedChunksReturnsAllChunks) {
 	manager->setLoadRadius(1);
 	manager->update(at(256.0F, 256.0F));
+	manager->finishPendingGeneration();
 
 	auto chunks = manager->getLoadedChunks();
 
@@ -241,6 +251,7 @@ TEST_F(ChunkManagerTest, GetLoadedChunksReturnsAllChunks) {
 TEST_F(ChunkManagerTest, GetLoadedChunksConstVersion) {
 	manager->setLoadRadius(1);
 	manager->update(at(256.0F, 256.0F));
+	manager->finishPendingGeneration();
 
 	const ChunkManager& constManager = *manager;
 	auto chunks = constManager.getLoadedChunks();
@@ -255,6 +266,7 @@ TEST_F(ChunkManagerTest, GetLoadedChunksConstVersion) {
 TEST_F(ChunkManagerTest, GetVisibleChunksBasic) {
 	manager->setLoadRadius(0);
 	manager->update(at(256.0F, 256.0F));
+	manager->finishPendingGeneration();
 
 	// Query a rectangle that covers chunk (0, 0)
 	auto visibleChunks = manager->getVisibleChunks(at(0.0, 0.0), glm::dvec2(512.0, 512.0));
@@ -266,6 +278,7 @@ TEST_F(ChunkManagerTest, GetVisibleChunksBasic) {
 TEST_F(ChunkManagerTest, GetVisibleChunksReturnsOnlyLoadedChunks) {
 	manager->setLoadRadius(1);
 	manager->update(at(256.0F, 256.0F));
+	manager->finishPendingGeneration();
 
 	// Query a very large area
 	auto visibleChunks = manager->getVisibleChunks(at(-10000.0, -10000.0), glm::dvec2(20000.0, 20000.0));
@@ -313,7 +326,7 @@ class ChunkManagerAnchorTest : public ChunkManagerTest {
 	}
 
 	[[nodiscard]] bool loaded(int32_t x, int32_t y) const {
-		return manager->getChunk(ChunkCoordinate(Sheet::Main, x, y)) != nullptr;
+		return manager->isLoaded(ChunkCoordinate(Sheet::Main, x, y));
 	}
 
 	[[nodiscard]] size_t anchorChunkCount() const { return manager->loadedChunkCount() - 1; }
@@ -333,9 +346,9 @@ TEST_F(ChunkManagerTest, AnchoredChunkSurvivesCameraLeaving) {
 
 	// Pan far away: the camera's ring unloads, the colony's chunk stays
 	manager->update(at(5000.0F, 5000.0F), colony);
-	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, 0, 0)), nullptr);
-	EXPECT_EQ(manager->getChunk(ChunkCoordinate(Sheet::Main, 1, 0)), nullptr);
-	EXPECT_EQ(manager->getChunk(ChunkCoordinate(Sheet::Main, -1, -1)), nullptr);
+	EXPECT_TRUE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 0, 0)));
+	EXPECT_FALSE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 1, 0)));
+	EXPECT_FALSE(manager->isLoaded(ChunkCoordinate(Sheet::Main, -1, -1)));
 	EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(Sheet::Main, 9, 9));
 }
 
@@ -433,22 +446,145 @@ TEST_F(ChunkManagerAnchorTest, ManyAnchorsInOneChunkCostOneChunk) {
 	EXPECT_EQ(anchorChunkCount(), 1U);
 }
 
-TEST_F(ChunkManagerAnchorTest, GeneratingChunksAreNotUnloaded) {
-	update({at(256.0F, 256.0F)});
-	const Chunk* chunk = manager->getChunk(ChunkCoordinate(Sheet::Main, 0, 0));
-	ASSERT_NE(chunk, nullptr);
-	if (chunk->isReady()) {
-		GTEST_SKIP() << "generation finished before the anchor could be dropped";
-	}
+// ============================================================================
+// Chunk jobs
+// ============================================================================
 
-	// Nothing holds the chunk any more, but its worker still references it
-	update({});
-	EXPECT_TRUE(loaded(0, 0));
+namespace {
 
-	// Once the worker is done the next update releases it
+	/// What a RecordingSampler saw, shared with the test that reads it.
+	struct SamplerRecord {
+		std::mutex					 mutex;
+		std::vector<ChunkCoordinate> sampled;
+		std::vector<std::thread::id> threads;
+		int							 running = 0;
+		int							 mostAtOnce = 0;
+		std::chrono::milliseconds	 hold{0};
+		/// While set, the first sample waits on it, holding its worker, and says so through reachedGate.
+		std::shared_future<void> gate;
+		std::promise<void>		 reachedGate;
+	};
+
+	/// The mock world, recording which chunks are sampled, on which threads, and how many at once.
+	class RecordingSampler final : public IWorldSampler {
+	  public:
+		RecordingSampler(uint64_t seed, std::shared_ptr<SamplerRecord> shared)
+			: IWorldSampler(WorldGrid::active()),
+			  inner(seed),
+			  record(std::move(shared)) {}
+
+		[[nodiscard]] ChunkSampleResult sampleChunk(ChunkCoordinate coord) const override {
+			std::shared_future<void> gate;
+			{
+				const std::lock_guard lock(record->mutex);
+				record->sampled.push_back(coord);
+				record->threads.push_back(std::this_thread::get_id());
+				record->mostAtOnce = std::max(record->mostAtOnce, ++record->running);
+				gate = std::exchange(record->gate, {});
+			}
+			if (gate.valid()) {
+				record->reachedGate.set_value();
+				gate.wait();
+			}
+			std::this_thread::sleep_for(record->hold);
+			ChunkSampleResult result = inner.sampleChunk(coord);
+			const std::lock_guard lock(record->mutex);
+			--record->running;
+			return result;
+		}
+
+		[[nodiscard]] uint64_t getWorldSeed() const override { return inner.getWorldSeed(); }
+
+	  private:
+		MockWorldSampler			   inner;
+		std::shared_ptr<SamplerRecord> record;
+	};
+
+} // namespace
+
+// Sampling and generation run on the manager's workers, never on the thread that asked, and never more at once than
+// there are workers.
+TEST_F(ChunkManagerTest, ChunkWorkRunsOnBoundedWorkersOffTheCallingThread) {
+	constexpr size_t kWorkers = 3;
+	auto			 record = std::make_shared<SamplerRecord>();
+	record->hold = std::chrono::milliseconds(30);
+	manager = std::make_unique<ChunkManager>(std::make_unique<RecordingSampler>(kTestSeed, record), grove::CanopyCover{}, kWorkers);
+	manager->setLoadRadius(1);
+	manager->update(at(256.0F, 256.0F));
 	manager->finishPendingGeneration();
-	update({});
-	EXPECT_FALSE(loaded(0, 0));
+
+	ASSERT_EQ(record->sampled.size(), 9U);
+	EXPECT_EQ(manager->getLoadedChunks().size(), 9U);
+	for (const std::thread::id thread : record->threads) {
+		EXPECT_NE(thread, std::this_thread::get_id()) << "a chunk was sampled on the thread that asked for it";
+	}
+	EXPECT_LE(record->mostAtOnce, static_cast<int>(kWorkers));
+	EXPECT_GE(record->mostAtOnce, 2) << "the workers ran side by side";
+}
+
+// A chunk unloaded before its job starts is never sampled or generated, and one unloaded while its job runs is never
+// handed out: the job finishes into a chunk nobody keeps.
+TEST_F(ChunkManagerTest, UnloadedChunksJobsNeverRunOrPublish) {
+	auto			   record = std::make_shared<SamplerRecord>();
+	std::promise<void> release;
+	record->gate = release.get_future().share();
+	manager = std::make_unique<ChunkManager>(std::make_unique<RecordingSampler>(kTestSeed, record), grove::CanopyCover{}, 1);
+	manager->setLoadRadius(1);
+	manager->setUnloadRadius(1);
+	bool cameraLoads = true;
+	manager->setCameraLoads([&cameraLoads](ChunkCoordinate) { return cameraLoads; });
+	manager->update(at(256.0F, 256.0F));
+	ASSERT_EQ(manager->loadedChunkCount(), 9U);
+	record->reachedGate.get_future().wait();
+
+	// The first job holds the one worker; the camera leaves and loads nothing where it goes
+	cameraLoads = false;
+	manager->update(at(5000.0F, 256.0F));
+	EXPECT_EQ(manager->loadedChunkCount(), 0U);
+	EXPECT_EQ(manager->jobs().queuedCount(), 0U) << "the eight queued jobs were cancelled";
+
+	// A job queued now runs after anything left in the queue
+	release.set_value();
+	auto sentinel = manager->jobs().submit<int>(ChunkJobPriority::Hold, [] { return 0; });
+	sentinel.wait();
+	manager->update(at(5000.0F, 256.0F));
+
+	const std::lock_guard lock(record->mutex);
+	EXPECT_EQ(record->sampled.size(), 1U) << "only the job already running when its chunk unloaded was sampled";
+	EXPECT_EQ(manager->getLoadedChunks().size(), 0U);
+	EXPECT_EQ(manager->getChunk(record->sampled.front()), nullptr) << "the running job's chunk was dropped, not handed out";
+}
+
+// A chunk made by a job is the chunk made on the calling thread from the same sample: tiles, render tiles, ground
+// macro, and terrain rings, to the bit.
+TEST_F(ChunkManagerTest, JobMadeChunkMatchesOneMadeInPlace) {
+	grove::CanopyCover cover;
+	cover.byBiome.fill(0.5F);
+	manager = std::make_unique<ChunkManager>(std::make_unique<MockWorldSampler>(kTestSeed), cover);
+	manager->setLoadRadius(0);
+	const ChunkCoordinate coord(Sheet::Main, 3, -2);
+	manager->update(WorldPoint(WorldGrid::active(), coord, glm::dvec2(256.0)));
+	manager->finishPendingGeneration();
+	const Chunk* fromJob = manager->getChunk(coord);
+	ASSERT_NE(fromJob, nullptr);
+
+	const MockWorldSampler sampler(kTestSeed);
+	auto inPlace = std::make_unique<Chunk>(coord, sampler.sampleChunk(coord), sampler.getWorldSeed(), WorldGrid::active(), cover);
+	inPlace->generate();
+
+	EXPECT_EQ(std::memcmp(fromJob->renderData(), inPlace->renderData(), sizeof(TileRenderData) * kRenderTilesSide * kRenderTilesSide), 0);
+	EXPECT_EQ(std::memcmp(fromJob->groundMacro(), inPlace->groundMacro(), kGroundMacroBytes), 0);
+	bool tilesMatch = true;
+	for (uint16_t y = 0; y < kChunkSize && tilesMatch; ++y) {
+		for (uint16_t x = 0; x < kChunkSize && tilesMatch; ++x) {
+			tilesMatch = std::memcmp(&fromJob->getTile(x, y), &inPlace->getTile(x, y), sizeof(TileData)) == 0;
+		}
+	}
+	EXPECT_TRUE(tilesMatch);
+	ASSERT_EQ(fromJob->terrainPolygons().rings.size(), inPlace->terrainPolygons().rings.size());
+	for (size_t i = 0; i < fromJob->terrainPolygons().rings.size(); ++i) {
+		EXPECT_EQ(fromJob->terrainPolygons().rings[i].ring, inPlace->terrainPolygons().rings[i].ring);
+	}
 }
 
 // ============================================================================
@@ -460,7 +596,7 @@ TEST_F(ChunkManagerTest, LoadAtNegativeCoordinates) {
 	manager->update(at(-256.0F, -256.0F));
 
 	// The chunk south-west of the sheet's zero, across its seam
-	EXPECT_NE(manager->getChunk(WorldGrid::active().neighbor(ChunkCoordinate(Sheet::Main, 0, 0), -1, -1).value()), nullptr);
+	EXPECT_TRUE(manager->isLoaded(WorldGrid::active().neighbor(ChunkCoordinate(Sheet::Main, 0, 0), -1, -1).value()));
 }
 
 TEST_F(ChunkManagerTest, MultipleUpdatesIdempotent) {
@@ -486,8 +622,6 @@ TEST_F(ChunkManagerTest, RapidCameraMovement) {
 		manager->update(at(x, 0.0F));
 	}
 
-	// Drain generation workers (in-flight chunks are exempt from unloading),
-	// then move once more so the unload pass runs without that exemption
 	manager->finishPendingGeneration();
 	manager->update(at(6000.0F, 0.0F));
 
@@ -505,17 +639,17 @@ TEST_F(ChunkManagerTest, CameraLoadsOnlyWhatItsFilterAllows) {
 
 	const std::vector<ChunkAnchor> mover{{at(-256.0F, 256.0F), 46.0F}};
 	manager->update(at(256.0F, 256.0F), mover);
-	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, 0, 0)), nullptr);
-	EXPECT_NE(manager->getChunk(at(-256.0F, 256.0F).chunk()), nullptr) << "the mover's own";
-	EXPECT_EQ(manager->getChunk(ChunkCoordinate(Sheet::Main, 1, 0)), nullptr);
+	EXPECT_TRUE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 0, 0)));
+	EXPECT_TRUE(manager->isLoaded(at(-256.0F, 256.0F).chunk())) << "the mover's own";
+	EXPECT_FALSE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 1, 0)));
 	EXPECT_EQ(manager->loadedChunkCount(), 2U);
 
 	eastAllowed = true;
 	manager->update(at(256.0F, 256.0F), mover);
-	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, 1, 0)), nullptr);
+	EXPECT_TRUE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 1, 0)));
 	EXPECT_EQ(manager->loadedChunkCount(), 3U);
 
 	eastAllowed = false;
 	manager->update(at(256.0F, 256.0F), mover);
-	EXPECT_NE(manager->getChunk(ChunkCoordinate(Sheet::Main, 1, 0)), nullptr) << "loaded, so kept while the camera holds it";
+	EXPECT_TRUE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 1, 0))) << "loaded, so kept while the camera holds it";
 }
