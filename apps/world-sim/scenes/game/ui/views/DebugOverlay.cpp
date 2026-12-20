@@ -10,17 +10,12 @@
 
 namespace world_sim {
 
-	namespace {
-		constexpr float kPadding = 10.0F;
-	} // namespace
-
 	void DebugOverlay::onMount() {
 		const sitka::Theme& theme = getContext()->getTheme();
 		sitka::Layout		 column = getLayout();
 		column.display = sitka::Display::Flex;
 		column.flexDirection = sitka::FlexDirection::Column;
 		column.gap = theme.get(tokens::spacing::space05);
-		column.padding = kPadding;
 		column.alignItems = sitka::AlignItems::Start;
 		setLayout(column);
 		const sitka::Style line = world_sim::text(theme, {.size = tokens::fontSize::fsMd, .color = tokens::color::textBright});

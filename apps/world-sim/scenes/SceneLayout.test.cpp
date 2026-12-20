@@ -452,28 +452,76 @@ namespace world_sim::testing {
 					} else {
 						found.emplace_back("no strip");
 					}
-					for (const char* id :
-						 {"construction_config_strip",
-						  "gameplay_bar",
-						  "entity_panel",
-						  "task_list",
-						  "zoom_panel",
-						  "colonist_list",
-						  "right_stack",
-						  "top_bar"}) {
-						const sitka::Component* other = shown(id);
-						if (other == nullptr) {
-							continue;
-						}
-						const cedar::Rect near = other->screenBounds();
-						const float			   across = std::min(box.x + box.width, near.x + near.width) - std::max(box.x, near.x);
-						const float			   down = std::min(box.y + box.height, near.y + near.height) - std::max(box.y, near.y);
-						if (across > kOverlapTolerance && down > kOverlapTolerance) {
-							found.push_back(std::format("{} overlaps {} by {:g}x{:g}", guide->getId(), id, across, down));
+					overlaps(
+						*guide,
+						{"construction_config_strip",
+						 "gameplay_bar",
+						 "entity_panel",
+						 "task_list",
+						 "zoom_panel",
+						 "colonist_list",
+						 "right_stack",
+						 "top_bar"},
+						found
+					);
+					return found;
+				});
+			}
+
+			// The debug readout over the HUD at every window size and interface size: it overlaps no panel or toast.
+			[[nodiscard]] std::string debugReadoutCrowding() {
+				return everywhere([this](const WindowSize& window) {
+					(void)app::lintAt(*app, *platform, window.width, window.height);
+					std::vector<std::string> found;
+					const sitka::Component*	 readout = shown("debug_overlay");
+					if (readout == nullptr) {
+						found.emplace_back("no debug readout");
+						return found;
+					}
+					overlaps(
+						*readout,
+						{"top_bar",
+						 "colonist_list",
+						 "right_stack",
+						 "entity_panel",
+						 "task_list",
+						 "zoom_panel",
+						 "key_guide",
+						 "construction_config_strip",
+						 "gameplay_bar",
+						 "build_menu"},
+						found
+					);
+					if (const sitka::Component* toasts = shown("toast_stack"); toasts != nullptr) {
+						for (const sitka::Component* toast : childrenOf(*toasts)) {
+							if (toast != nullptr && toast->isShown()) {
+								overlapsBox(*readout, "a toast", toast->screenBounds(), found);
+							}
 						}
 					}
 					return found;
 				});
+			}
+
+			// A line in `found` for each shown component of `ids` that `component` overlaps.
+			void overlaps(const sitka::Component& component, std::initializer_list<std::string_view> ids, std::vector<std::string>& found)
+				const {
+				for (const std::string_view id : ids) {
+					if (const sitka::Component* other = shown(id); other != nullptr) {
+						overlapsBox(component, id, other->screenBounds(), found);
+					}
+				}
+			}
+
+			static void overlapsBox(
+				const sitka::Component& component, std::string_view name, const cedar::Rect& near, std::vector<std::string>& found
+			) {
+				const cedar::Rect box = component.screenBounds();
+				const float		  across = std::min(box.x + box.width, near.x + near.width) - std::max(box.x, near.x);
+				const float		  down = std::min(box.y + box.height, near.y + near.height) - std::max(box.y, near.y);
+				if (across > kOverlapTolerance && down > kOverlapTolerance) {
+					found.push_back(std::format("{} overlaps {} by {:g}x{:g}", component.getId(), name, across, down));
+				}
 			}
 		};
 
@@ -589,6 +637,8 @@ namespace world_sim::testing {
 		ASSERT_NE(shown("gameplay_bar"), nullptr);
 		EXPECT_EQ(lintEverywhere(), "");
 		EXPECT_EQ(unexpectedScrollbars({}), "");
+		// The colonist is selected, so its panel is up.
+		EXPECT_EQ(debugReadoutCrowding(), "");
 	}
 
 	// A dropdown added to the bar has to come through here, so one cannot arrive without something behind it.
@@ -779,6 +829,7 @@ namespace world_sim::testing {
 		EXPECT_EQ(lintEverywhere(), "");
 		// The colony's task list is a fixed-height box whose rows scroll.
 		EXPECT_EQ(unexpectedScrollbars({{.id = "tasks_scroll"}}), "");
+		EXPECT_EQ(debugReadoutCrowding(), "");
 		// Still open after every window size and interface size, so none drops out of the later ones unnoticed.
 		EXPECT_TRUE(scene.hud().isBuildMenuVisible());
 		EXPECT_NE(shown("task_list"), nullptr);
