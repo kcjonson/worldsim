@@ -55,7 +55,12 @@ namespace world_sim {
 			.onSpeedChange = args.onSpeedChange,
 			.onMenuClick = args.onMenuClick,
 		});
-		debugOverlay = root.addChild<DebugOverlay>({.id = "debug_overlay", .layout = absolute({.bottom = 20.0F, .left = 0.0F})});
+		// Beside the roster, which grows only downward: no panel is anchored there, so a selection's panel or an open
+		// popup never lands on the readout.
+		debugOverlay = root.addChild<DebugOverlay>({
+			.id = "debug_overlay",
+			.layout = absolute({.top = TopBar::kHeight + kEdge, .left = kEdge + ColonistListView::kWidth + kEdge}),
+		});
 		zoomControlPanel = root.addChild<ZoomControlPanel>({
 			.id = "zoom_panel",
 			.layout = absolute({.right = kEdge, .bottom = kEdge}),

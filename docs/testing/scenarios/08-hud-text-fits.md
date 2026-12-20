@@ -19,3 +19,4 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 6. Build > Wall: the material and thickness cards hold their names.
 7. `/api/ui/lint`: no `text-overflow` or `child-outside-parent`.
 8. Open the TASKS list and Bob's dossier: the wheel over the world beside them zooms; the wheel over either panel scrolls it and the zoom doesn't change.
+9. With Bob still selected, look at the top left: Chunks, Position and Biome sit right of the roster, clear of the panel, and Position changes as the camera pans.
