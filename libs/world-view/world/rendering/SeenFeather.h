@@ -59,16 +59,19 @@ namespace worldview {
 
 	// The shape grown outward by `featherMm`, as polygons whose union it is to within a fan's chord: a
 	// convex shape as one polygon, any other as its outline, a rectangle off each side, and a fan round
-	// each convex corner.
-	void appendGrownByFeather(const std::vector<geometry::Vec2i64>& shape, double featherMm, std::vector<std::vector<glm::dvec2>>& out);
+	// each convex corner. Measured from `anchor`, which is taken off the shape's corners before any of it is worked in
+	// doubles.
+	void appendGrownByFeather(
+		const std::vector<geometry::Vec2i64>& shape, double featherMm, const geometry::Vec2i64& anchor, std::vector<std::vector<glm::dvec2>>& out
+	);
 
 	// The most record feather cells built in one frame; the rest keep drawing as they were, or wait.
 	constexpr std::size_t kSeenFeatherCellBuildsPerFrame = 16;
 
 	class SeenFeather {
 	  public:
-		// One cell's uploaded feather: its pieces, and their meshes in world meters less `anchor`, the
-		// cell's corner, each vertex's value its alpha.
+		// One cell's uploaded feather: its pieces in millimetres and their meshes in world meters, both less `anchor`,
+		// the cell's corner, each vertex's value its alpha.
 		struct Cell {
 			std::vector<cedar::InstancedMeshHandle> meshes;
 			std::vector<ValueTriangle>				   pieces;
@@ -80,8 +83,8 @@ namespace worldview {
 			bool									   stale = false; // the record changed near it since it was built
 			std::uint64_t							   frame = 0;
 		};
-		// One cluster of pending shapes whose feathers can touch: its cut's pieces, their meshes about
-		// `anchor`, and the shapes grown by the feather, where the cells give way to it.
+		// One cluster of pending shapes whose feathers can touch: its cut's pieces, their meshes, and the shapes grown
+		// by the feather, where the cells give way to it, all less `anchor`.
 		struct Cluster {
 			geometry::Vec2i64							low{0, 0};
 			geometry::Vec2i64							high{0, 0};

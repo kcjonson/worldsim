@@ -302,7 +302,9 @@ namespace {
 				for (const worldview::DrawnShadows::Ring& ring : colonist.shadows->rings()) {
 					soft.insert(soft.end(), ring.pieces.begin(), ring.pieces.end());
 				}
-				darkness = std::max({darkness, greatestAt(soft, millimetres), greatestAt(colonist.shadows->bandPieces(), millimetres)});
+				const Vec2i64	 origin = colonist.shadows->origin();
+				const glm::dvec2 fromOrigin = millimetres - glm::dvec2{static_cast<double>(origin.x), static_cast<double>(origin.y)};
+				darkness = std::max({darkness, greatestAt(soft, fromOrigin), greatestAt(colonist.shadows->bandPieces(), fromOrigin)});
 			}
 			least = std::min(least, darkness);
 		}
@@ -730,7 +732,12 @@ TEST_F(VisibilityCoverTest, TheBrightShapeIsSeenAndTheSeenEdgeFadesInside) {
 	frame();
 	std::vector<worldview::ValueTriangle> cells;
 	for (const worldview::SeenFeather::Cell* cell : cover->seenFeather().cellsInView()) {
-		cells.insert(cells.end(), cell->pieces.begin(), cell->pieces.end());
+		for (worldview::ValueTriangle piece : cell->pieces) {
+			for (glm::dvec2& point : piece.points) {
+				point += glm::dvec2{static_cast<double>(cell->anchor.x), static_cast<double>(cell->anchor.y)};
+			}
+			cells.push_back(piece);
+		}
 	}
 	ASSERT_FALSE(cells.empty());
 	// The landing is the sight polygon of 150 m, its sides 14.7 m long: on a side's middle, along its normal.

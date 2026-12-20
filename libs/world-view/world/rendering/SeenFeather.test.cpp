@@ -46,6 +46,16 @@ namespace {
 		return greatest;
 	}
 
+	// `pieces`, drawn about `anchor`, put back where sight has them.
+	void appendAbout(std::vector<ValueTriangle>& out, const std::vector<ValueTriangle>& pieces, const Vec2i64& anchor) {
+		for (ValueTriangle piece : pieces) {
+			for (glm::dvec2& point : piece.points) {
+				point += glm::dvec2{static_cast<double>(anchor.x), static_cast<double>(anchor.y)};
+			}
+			out.push_back(piece);
+		}
+	}
+
 	std::vector<Vec2i64> square(double x, double y, double half) {
 		const auto mm = [](double metres) {
 			return std::llround(metres * 1000.0);
@@ -70,7 +80,7 @@ namespace {
 		std::vector<ValueTriangle> cellPieces() const {
 			std::vector<ValueTriangle> pieces;
 			for (const worldview::SeenFeather::Cell* cell : feather->cellsInView()) {
-				pieces.insert(pieces.end(), cell->pieces.begin(), cell->pieces.end());
+				appendAbout(pieces, cell->pieces, cell->anchor);
 			}
 			return pieces;
 		}
@@ -108,7 +118,7 @@ TEST_F(SeenFeatherTest, ThePendingCutDrawsTheUnionsBoundaryAlone) {
 	EXPECT_EQ(feather->counts().clustersCut, 1U);
 	std::vector<ValueTriangle> pending;
 	for (const worldview::SeenFeather::Cluster* cluster : feather->clustersInView()) {
-		pending.insert(pending.end(), cluster->pieces.begin(), cluster->pieces.end());
+		appendAbout(pending, cluster->pieces, cluster->anchor);
 	}
 	EXPECT_EQ(valueOrZero(pending, {10000.0, 0.0}), 0.0) << "no seam on the record's edge inside the pending square";
 	EXPECT_EQ(valueOrZero(pending, {7500.0, 0.0}), 0.0) << "no seam on the pending side inside the record";

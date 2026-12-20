@@ -48,16 +48,18 @@ namespace worldview {
 			return firstLow.x <= secondHigh.x && secondLow.x <= firstHigh.x && firstLow.y <= secondHigh.y && secondLow.y <= firstHigh.y;
 		}
 
-		// A cell built in another copy, moved to the one it is drawn in: its meshes are about its anchor, so only where
-		// it is named changes.
+		// A cell built in another copy, moved to the one it is drawn in: its pieces and meshes are about its anchor, so
+		// only where it is named changes.
 		void moveCell(SeenFeather::Cell& cell, std::int64_t shiftMm) {
 			cell.anchor.x += shiftMm;
 			cell.low.x += shiftMm;
 			cell.high.x += shiftMm;
-			for (ValueTriangle& piece : cell.pieces) {
-				for (glm::dvec2& point : piece.points) {
-					point.x += static_cast<double>(shiftMm);
-				}
+		}
+
+		// Edges less `anchor`, so the pieces made from them are worked about it, in small numbers, wherever it is.
+		void moveEdgesBy(std::vector<DirectedEdge>& edges, const Vec2i64& anchor) {
+			for (DirectedEdge& edge : edges) {
+				edge = {edge.first - anchor, edge.second - anchor};
 			}
 		}
 
@@ -70,12 +72,13 @@ namespace worldview {
 			}
 		}
 
+		// Its doubled area taken about its first corner, exactly.
 		bool counterClockwise(const std::vector<Vec2i64>& ring) {
-			double doubled = 0.0;
-			for (std::size_t k = 0; k < ring.size(); ++k) {
-				doubled += geometry::cross(ring[k], ring[(k + 1) % ring.size()]).toDouble();
+			geometry::Int128 doubled{0};
+			for (std::size_t k = 1; k + 1 < ring.size(); ++k) {
+				doubled = doubled + geometry::cross(ring[k] - ring.front(), ring[k + 1] - ring.front());
 			}
-			return doubled >= 0.0;
+			return doubled.sign() >= 0;
 		}
 
 		bool convexRing(const std::vector<Vec2i64>& ring) {
@@ -108,8 +111,8 @@ namespace worldview {
 		}
 
 		double alongOf(const Vec2i64& point, const Segment& segment) {
-			const glm::dvec2 along = toDouble(segment.end) - toDouble(segment.start);
-			return glm::dot(toDouble(point) - toDouble(segment.start), along) / glm::dot(along, along);
+			const glm::dvec2 along = toDouble(segment.end - segment.start);
+			return glm::dot(toDouble(point - segment.start), along) / glm::dot(along, along);
 		}
 
 		void split(Segment& segment, const Vec2i64& point) {
@@ -126,12 +129,12 @@ namespace worldview {
 			const int otherStart = geometry::cross(second.end - second.start, first.start - second.start).sign();
 			const int otherEnd = geometry::cross(second.end - second.start, first.end - second.start).sign();
 			if (startSide * endSide < 0 && otherStart * otherEnd < 0) {
-				const glm::dvec2 along = toDouble(first.end) - toDouble(first.start);
-				const glm::dvec2 otherAlong = toDouble(second.end) - toDouble(second.start);
-				const glm::dvec2 offset = toDouble(second.start) - toDouble(first.start);
+				const glm::dvec2 along = toDouble(first.end - first.start);
+				const glm::dvec2 otherAlong = toDouble(second.end - second.start);
+				const glm::dvec2 offset = toDouble(second.start - first.start);
 				const double	 share =
 					(offset.x * otherAlong.y - offset.y * otherAlong.x) / (along.x * otherAlong.y - along.y * otherAlong.x);
-				const Vec2i64 crossing = rounded(toDouble(first.start) + share * along);
+				const Vec2i64 crossing = first.start + rounded(share * along);
 				split(first, crossing);
 				split(second, crossing);
 				return;
@@ -150,10 +153,9 @@ namespace worldview {
 
 		// The point just off the middle of the piece on its right, its outer side.
 		Vec2i64 outerProbe(const Vec2i64& start, const Vec2i64& end) {
-			const glm::dvec2 from = toDouble(start);
-			const glm::dvec2 along = toDouble(end) - from;
+			const glm::dvec2 along = toDouble(end - start);
 			const double	 length = glm::length(along);
-			return rounded(from + along / 2.0 + glm::dvec2{along.y, -along.x} / length * kProbeMm);
+			return start + rounded(along / 2.0 + glm::dvec2{along.y, -along.x} / length * kProbeMm);
 		}
 
 		// The box round what changed between a shape's last cut and now, the corners either has that the
@@ -374,13 +376,18 @@ namespace worldview {
 		}
 	}
 
-	void appendGrownByFeather(const std::vector<Vec2i64>& shape, double featherMm, std::vector<std::vector<glm::dvec2>>& out) {
+	void appendGrownByFeather(
+		const std::vector<Vec2i64>& shape, double featherMm, const Vec2i64& anchor, std::vector<std::vector<glm::dvec2>>& out
+	) {
 		if (shape.size() < 3) {
 			return;
 		}
 		std::vector<Vec2i64> ring = shape;
 		if (!counterClockwise(ring)) {
 			std::ranges::reverse(ring);
+		}
+		for (Vec2i64& point : ring) {
+			point = point - anchor;
 		}
 		const std::size_t count = ring.size();
 		const auto		  outward = [&](std::size_t side) {
@@ -436,11 +443,11 @@ namespace worldview {
 		edges.clear();
 		seen.appendEdges(cell.low, cell.high, edges);
 		cell.edges = edges.size();
+		moveEdgesBy(edges, cell.anchor);
 		cell.pieces.clear();
 		appendFeather(edges, static_cast<double>(feather), cell.pieces);
 		cell.meshes.clear();
-		const glm::dvec2 anchor{static_cast<double>(cell.anchor.x), static_cast<double>(cell.anchor.y)};
-		for (const cedar::TessellatedMesh& mesh : valueMeshes(cell.pieces, anchor)) {
+		for (const cedar::TessellatedMesh& mesh : valueMeshes(cell.pieces, {0.0, 0.0})) {
 			cell.meshes.push_back(cedar::Primitives::uploadInstancedMesh(mesh, 1));
 		}
 		cell.built = true;
@@ -708,7 +715,7 @@ namespace worldview {
 					cluster.cutShifts.push_back(pendingShifts[index]);
 				}
 				for (std::size_t shape = 0; shape < shapes.size(); ++shape) {
-					appendGrownByFeather(*shapes[shape], static_cast<double>(feather), cluster.grown);
+					appendGrownByFeather(*shapes[shape], static_cast<double>(feather), low, cluster.grown);
 					cluster.cut[shape] = *shapes[shape];
 				}
 				cluster.built = true;
@@ -716,10 +723,11 @@ namespace worldview {
 				cluster.high = high;
 				cluster.anchor = low;
 				cluster.pieces.clear();
-				appendFeather(cluster.boundary, static_cast<double>(feather), cluster.pieces);
+				edges.assign(cluster.boundary.begin(), cluster.boundary.end());
+				moveEdgesBy(edges, low);
+				appendFeather(edges, static_cast<double>(feather), cluster.pieces);
 				cluster.meshes.clear();
-				const glm::dvec2 anchor{static_cast<double>(low.x), static_cast<double>(low.y)};
-				for (const cedar::TessellatedMesh& mesh : valueMeshes(cluster.pieces, anchor)) {
+				for (const cedar::TessellatedMesh& mesh : valueMeshes(cluster.pieces, {0.0, 0.0})) {
 					cluster.meshes.push_back(cedar::Primitives::uploadInstancedMesh(mesh, 1));
 				}
 				++frameCounts.clustersCut;

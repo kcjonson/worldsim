@@ -61,50 +61,58 @@ namespace worldview {
 		}
 
 		// Sight's millimetres to screen pixels: the camera's visible rect scaled to the viewport, no turn. The rect's low
-		// corner is the whole millimetre `originMm` and `originFractionMm` past it; a point is read as the copy of it
-		// nearest that corner on a sheet that wraps.
+		// corner is the whole millimetre `originMm` and `originFractionMm` past it. A point is `offsetMm` from the whole
+		// millimetre `anchorMm`, read as the copy of the anchor nearest that corner on a sheet that wraps; the anchor is
+		// taken off the origin in integers, so only small numbers meet the doubles.
 		struct ScreenMap {
 			geometry::Vec2i64 originMm{0, 0};
 			glm::dvec2		  originFractionMm{0.0};
 			double			  pixelsPerMm = 1.0;
 			std::int64_t	  periodMm	  = 0;
 
-			[[nodiscard]] cedar::Vec2 operator()(glm::dvec2 millimetres) const {
-				const auto		 shift = static_cast<double>(geometry::liftShift(std::llround(millimetres.x), originMm.x, periodMm));
-				const glm::dvec2 fromOrigin{
-					millimetres.x + shift - static_cast<double>(originMm.x), millimetres.y - static_cast<double>(originMm.y)
-				};
-				const glm::dvec2 pixel = (fromOrigin - originFractionMm) * pixelsPerMm;
+			[[nodiscard]] cedar::Vec2 operator()(const geometry::Vec2i64& anchorMm, glm::dvec2 offsetMm) const {
+				const std::int64_t shift = geometry::liftShift(anchorMm.x, originMm.x, periodMm);
+				const glm::dvec2   fromOrigin = toDouble({anchorMm.x + shift - originMm.x, anchorMm.y - originMm.y}) + offsetMm;
+				const glm::dvec2   pixel	  = (fromOrigin - originFractionMm) * pixelsPerMm;
 				return {static_cast<float>(pixel.x), static_cast<float>(pixel.y)};
 			}
 		};
 
 		// The points appended to `screen`, which the caller reserved for every point of the frame, so the
 		// spans the mask elements hold stay put until the draws read them.
-		template <typename Point> std::span<const cedar::Vec2> addOnScreen(std::vector<cedar::Vec2>& screen, std::span<const Point> points, const ScreenMap& map) {
+		std::span<const cedar::Vec2> addOnScreen(std::vector<cedar::Vec2>& screen, std::span<const geometry::Vec2i64> points, const ScreenMap& map) {
 			const std::size_t first = screen.size();
-			for (const Point& point : points) {
-				if constexpr (std::is_same_v<Point, geometry::Vec2i64>) {
-					screen.push_back(map(toDouble(point)));
-				} else {
-					screen.push_back(map(point));
-				}
+			for (const geometry::Vec2i64& point : points) {
+				screen.push_back(map(point, {0.0, 0.0}));
 			}
 			return {screen.data() + first, points.size()};
 		}
 
-		// A shape's rim sides as edges with its inside on the left, into `out`.
-		void appendRimEdges(std::span<const geometry::Vec2i64> outline, const std::vector<bool>& rim, std::vector<DirectedEdge>& out) {
-			const std::size_t count	  = outline.size();
-			double			  doubled = 0.0;
-			for (std::size_t corner = 0; corner < count; ++corner) {
-				doubled += geometry::cross(outline[corner], outline[(corner + 1) % count]).toDouble();
+		// Points `anchorMm` less.
+		std::span<const cedar::Vec2> addOnScreen(
+			std::vector<cedar::Vec2>& screen, const geometry::Vec2i64& anchorMm, std::span<const glm::dvec2> points, const ScreenMap& map
+		) {
+			const std::size_t first = screen.size();
+			for (const glm::dvec2& point : points) {
+				screen.push_back(map(anchorMm, point));
 			}
+			return {screen.data() + first, points.size()};
+		}
+
+		// A shape's rim sides as edges with its inside on the left, into `out`. Its doubled area is taken about its first
+		// corner, exactly.
+		void appendRimEdges(std::span<const geometry::Vec2i64> outline, const std::vector<bool>& rim, std::vector<DirectedEdge>& out) {
+			const std::size_t count = outline.size();
+			geometry::Int128  doubled{0};
+			for (std::size_t corner = 1; corner + 1 < count; ++corner) {
+				doubled = doubled + geometry::cross(outline[corner] - outline.front(), outline[corner + 1] - outline.front());
+			}
+			const bool counterClockwise = doubled.sign() >= 0;
 			for (std::size_t side = 0; side < count; ++side) {
 				if (rim[side]) {
 					const geometry::Vec2i64& from = outline[side];
 					const geometry::Vec2i64& to	  = outline[(side + 1) % count];
-					out.emplace_back(doubled >= 0.0 ? from : to, doubled >= 0.0 ? to : from);
+					out.emplace_back(counterClockwise ? from : to, counterClockwise ? to : from);
 				}
 			}
 		}
@@ -527,7 +535,7 @@ namespace worldview {
 		std::vector<std::array<Primitives::MaskLayer, 1>> insideBrightShapes;
 		insideBrightShapes.reserve(frameColonists.size());
 		for (const ColonistCover& cover : frameColonists) {
-			const std::span<const cedar::Vec2> bright = addOnScreen<geometry::Vec2i64>(screenPoints, *cover.bright, map);
+			const std::span<const cedar::Vec2> bright = addOnScreen(screenPoints, *cover.bright, map);
 			insideBrightShapes.push_back({{{.image = Primitives::MaskImage::polygon(bright)}}});
 			Primitives::MaskElement group{.blend = Primitives::MixBlendMode::Darken};
 			group.children.push_back({.points = bright, .paint = Primitives::MaskPaint::solid(0.0F)});
@@ -556,16 +564,19 @@ namespace worldview {
 		// The unseen fill (7.5): the record's cells and the pending pieces, combined by lighten, over the
 		// view less the record and the pending shapes. The cells give way to the pending pieces inside the
 		// pending shapes grown by the feather: each cell is masked to outside those its pieces can reach,
-		// and a cell that reaches none draws whole.
+		// and a cell that reaches none draws whole. A grown shape's box is less its cluster's anchor.
 		struct GrownOnScreen {
 			std::span<const cedar::Vec2> points;
+			geometry::Vec2i64				  anchor{0, 0};
 			glm::dvec2						  low{0.0};
 			glm::dvec2						  high{0.0};
 		};
 		std::vector<GrownOnScreen> grownShapes;
 		for (const SeenFeather::Cluster* cluster : feather.clustersInView()) {
 			for (const std::vector<glm::dvec2>& grown : cluster->grown) {
-				GrownOnScreen shape{.points = addOnScreen<glm::dvec2>(screenPoints, grown, map), .low = grown.front(), .high = grown.front()};
+				GrownOnScreen shape{
+					.points = addOnScreen(screenPoints, cluster->anchor, grown, map), .anchor = cluster->anchor, .low = grown.front(), .high = grown.front()
+				};
 				for (const glm::dvec2 point : grown) {
 					shape.low  = glm::min(shape.low, point);
 					shape.high = glm::max(shape.high, point);
@@ -578,10 +589,10 @@ namespace worldview {
 		outsidePendingFeather.reserve(feather.cellsInView().size());
 		std::vector<Primitives::MaskElement> unseenFeather;
 		for (const SeenFeather::Cell* cell : feather.cellsInView()) {
-			const glm::dvec2					cellLow	 = toDouble(cell->low) - glm::dvec2{reachMm};
-			const glm::dvec2					cellHigh = toDouble(cell->high) + glm::dvec2{reachMm};
-			std::vector<Primitives::MaskLayer>& mask	 = outsidePendingFeather.emplace_back();
+			std::vector<Primitives::MaskLayer>& mask = outsidePendingFeather.emplace_back();
 			for (const GrownOnScreen& grown : grownShapes) {
+				const glm::dvec2 cellLow  = toDouble(cell->low - grown.anchor) - glm::dvec2{reachMm};
+				const glm::dvec2 cellHigh = toDouble(cell->high - grown.anchor) + glm::dvec2{reachMm};
 				if (grown.low.x <= cellHigh.x && cellLow.x <= grown.high.x && grown.low.y <= cellHigh.y && cellLow.y <= grown.high.y) {
 					if (mask.empty()) {
 						mask.push_back({.image = Primitives::MaskImage::rect(view), .composite = Primitives::MaskComposite::Subtract});
@@ -612,7 +623,7 @@ namespace worldview {
 			unseenMask.push_back({.image = Primitives::MaskImage::mesh(mesh, recordCamera)});
 		}
 		for (const std::vector<geometry::Vec2i64>* shape : feather.pendingInView()) {
-			unseenMask.push_back({.image = Primitives::MaskImage::polygon(addOnScreen<geometry::Vec2i64>(screenPoints, *shape, map))});
+			unseenMask.push_back({.image = Primitives::MaskImage::polygon(addOnScreen(screenPoints, *shape, map))});
 		}
 		frameLayers.pendingShapes = feather.pendingInView().size();
 
