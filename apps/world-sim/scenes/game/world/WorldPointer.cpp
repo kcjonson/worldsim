@@ -51,15 +51,22 @@ namespace world_sim {
 		return pointerInWindow && target != PointerTarget::OutsideWindow && (windowFocused || backgroundLaunch);
 	}
 
-	PointerAction drawingPointerAction(
-		PointerInput			input,
-		sitka::MouseButton button,
-		PointerTarget			target,
-		bool					withTool,
-		std::optional<ToolKind> activeTool,
-		bool					pressPending
+	std::optional<ToolPointer> toolPointer(std::optional<ToolKind> drawingTool) {
+		if (!drawingTool) {
+			return std::nullopt;
+		}
+		return *drawingTool == ToolKind::FoundationRectangle ? ToolPointer::Gesture : ToolPointer::Clicks;
+	}
+
+	PointerAction toolPointerAction(
+		PointerInput			   input,
+		sitka::MouseButton		   button,
+		PointerTarget			   target,
+		bool					   withTool,
+		std::optional<ToolPointer> tool,
+		bool					   pressPending
 	) {
-		const bool rectangleTool = activeTool == ToolKind::FoundationRectangle;
+		const bool rectangleTool = tool == ToolPointer::Gesture;
 		const bool onWorld = withTool && target == PointerTarget::World;
 		switch (input) {
 			case PointerInput::Press:
@@ -67,7 +74,7 @@ namespace world_sim {
 			case PointerInput::LeftButtonUpThisFrame:
 				return pressPending ? PointerAction::CancelPress : PointerAction::Ignore;
 			case PointerInput::Release:
-				if (!activeTool) {
+				if (!tool) {
 					return PointerAction::PassOn;
 				}
 				if (button == sitka::MouseButton::Right) {

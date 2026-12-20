@@ -967,6 +967,9 @@ namespace assets {
 			if (def.label.empty()) {
 				def.label = def.defName;
 			}
+			if (const pugi::xml_node noun = defNode.child("noun")) {
+				def.noun = {.one = noun.attribute("one").value(), .other = noun.attribute("other").value()};
+			}
 
 			// Asset type and render/placement category
 			def.assetType = parseAssetType(defNode.child_value("assetType"));

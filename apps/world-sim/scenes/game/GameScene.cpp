@@ -20,6 +20,7 @@
 #include "scenes/game/world/mood/EpisodeMarkers.h"
 #include "scenes/game/world/orders/MarkMarkers.h"
 #include "scenes/game/world/orders/MarkOrder.h"
+#include "scenes/game/world/orders/OrderTool.h"
 #include "scenes/game/world/placement/BlockedMarkers.h"
 #include "scenes/game/world/rooms/RoomOverlay.h"
 #include "scenes/game/world/selection/SelectionSystem.h"
@@ -253,13 +254,16 @@ namespace {
 						if (m_drawingSystem) {
 							m_drawingSystem->deactivate();
 						}
+						orderTool.leave();
 						m_placementSystem->selectBuildItem(defName);
 					},
+				.onOrderSelected = [this](const std::string& kind) { pickOrderTool(kind); },
 				.onProductionSelected =
 					[this](const std::string& defName) {
 						if (m_drawingSystem) {
 							m_drawingSystem->deactivate();
 						}
+						orderTool.leave();
 						m_placementSystem->selectBuildItem(defName);
 					},
 				.onQueueRecipe =
@@ -319,10 +323,11 @@ namespace {
 						if (!m_drawingSystem) {
 							return;
 						}
-						// One tool owns world input: drop any active placement first.
+						// One tool owns world input: drop any active placement or order tool first.
 						if (m_placementSystem) {
 							m_placementSystem->cancel();
 						}
+						orderTool.leave();
 						if (structure == "foundation") {
 							m_drawingSystem->pickFoundationTool(world_sim::UserSettings::Get().drawing.foundationTool);
 						} else if (structure == "wall") {
@@ -837,6 +842,7 @@ namespace {
 			});
 
 			gameUI->showCatalogue(assets::RecipeRegistry::Get(), assets::ConstructionRegistry::Get(), m_drawingSystem->activeMaterial());
+			gameUI->showOrders(entries.marks);
 		}
 
 		// The pointer, in the window's logical px, on the world, on the ui, or outside the window.
@@ -895,7 +901,10 @@ namespace {
 					if (dismissTopOverlay()) {
 						return true;
 					}
-					if (m_drawingSystem->isActive()) {
+					if (orderTool.active()) {
+						// Like the drawing tool's: the first Esc drops a drag under way, the next leaves the tool.
+						orderTool.escape();
+					} else if (m_drawingSystem->isActive()) {
 						wallDoubleClick.forget();
 						m_drawingSystem->cancel();
 					} else if (m_placementSystem->isActive()) {
@@ -929,23 +938,44 @@ namespace {
 				m_placementSystem->handlePress(event.position.x, event.position.y, logicalW, logicalH)) {
 				return true;
 			}
-			switch (world_sim::drawingPointerAction(
+			const bool ordering = orderTool.active();
+			switch (world_sim::toolPointerAction(
 				event.type == Type::PointerDown ? world_sim::PointerInput::Press : world_sim::PointerInput::Release,
 				event.mouseButton,
 				target,
 				world_sim::pointerWithTool(target, windowPresence.pointerInWindow, windowPresence.windowFocused, backgroundLaunch),
-				m_drawingSystem->activeTool(),
-				m_drawingSystem->hasPendingPress()
+				activeToolPointer(),
+				ordering ? orderTool.pressPending() : m_drawingSystem->hasPendingPress()
 			)) {
 				case world_sim::PointerAction::DeliverPress:
+					if (ordering) {
+						orderTool.press(
+							event.position, m_camera->screenToWorld(event.position.x, event.position.y, logicalW, logicalH, kPixelsPerMeter)
+						);
+						return true;
+					}
 					return m_drawingSystem->handlePress(event.position.x, event.position.y, logicalW, logicalH, freeform);
 				case world_sim::PointerAction::DeliverClick:
+					if (ordering) {
+						// This release is a fresh press's; a cancelled one's flag must not outlive it.
+						(void)orderTool.takeReleaseOfCancelledPress();
+						releaseOrder(event.position, (event.mods & sitka::ModControl) != 0, logicalW, logicalH);
+						return true;
+					}
 					deliverClick(event, logicalW, logicalH);
 					return true;
 				case world_sim::PointerAction::CancelPress:
+					if (ordering) {
+						orderTool.cancelPress();
+						return true;
+					}
 					m_drawingSystem->cancelPress();
 					return true;
 				case world_sim::PointerAction::RightClick:
+					if (ordering) {
+						orderTool.leave();
+						return true;
+					}
 					// Foundation: cancel the shape. Wall: end (commit) the chain and leave the tool.
 					wallDoubleClick.forget();
 					m_drawingSystem->rightClick();
@@ -957,8 +987,8 @@ namespace {
 			}
 
 			const bool leftRelease = event.type == Type::PointerUp && event.mouseButton == sitka::MouseButton::Left;
-			// The release of a drag placement was cancelled under selects nothing.
-			if (leftRelease && m_placementSystem->takeReleaseOfCancelledPress()) {
+			// The release of a drag placement or an order tool was cancelled under selects nothing.
+			if (leftRelease && (m_placementSystem->takeReleaseOfCancelledPress() || orderTool.takeReleaseOfCancelledPress())) {
 				return true;
 			}
 			if (m_placementSystem->isActive()) {
@@ -1025,17 +1055,31 @@ namespace {
 			const world_sim::PointerTarget pointer = pointerTargetOf(frame.input.pointer);
 			const bool withTool =
 				world_sim::pointerWithTool(pointer, windowPresence.pointerInWindow, windowPresence.windowFocused, backgroundLaunch);
+			// One tool owns world input. Each pick of a drawing tool or placement leaves the order tool itself; this
+			// catches the rest (the dev API's placement).
+			if (orderTool.active() && (m_drawingSystem->isActive() || m_placementSystem->isActive())) {
+				orderTool.leave();
+			}
+			const bool ordering = orderTool.active();
 			if (!frame.input.mouse[static_cast<std::size_t>(sitka::MouseButton::Left)].down &&
-				world_sim::drawingPointerAction(
+				world_sim::toolPointerAction(
 					world_sim::PointerInput::LeftButtonUpThisFrame,
 					sitka::MouseButton::Left,
 					pointer,
 					withTool,
-					m_drawingSystem->activeTool(),
-					m_drawingSystem->hasPendingPress()
+					activeToolPointer(),
+					ordering ? orderTool.pressPending() : m_drawingSystem->hasPendingPress()
 				) == world_sim::PointerAction::CancelPress) {
-				m_drawingSystem->cancelPress();
+				if (ordering) {
+					orderTool.cancelPress();
+				} else {
+					m_drawingSystem->cancelPress();
+				}
 			}
+			if (!frame.input.mouse[static_cast<std::size_t>(sitka::MouseButton::Left)].down) {
+				orderTool.leftButtonUp();
+			}
+			updateOrderPreview(frame.input.pointer, (frame.input.mods & sitka::ModControl) != 0);
 			// Likewise a placement press whose release the interface took or the lost focus swallowed.
 			if (!frame.input.mouse[static_cast<std::size_t>(sitka::MouseButton::Left)].down) {
 				m_placementSystem->leftButtonUp();
@@ -1056,7 +1100,7 @@ namespace {
 			// no tool has it.
 			markPointer.reset();
 			if (windowPresence.pointerInWindow && pointer == world_sim::PointerTarget::World) {
-				if (!m_drawingSystem->isActive() && !m_placementSystem->isActive()) {
+				if (!m_drawingSystem->isActive() && !m_placementSystem->isActive() && !orderTool.active()) {
 					markPointer = frame.input.pointer;
 				}
 				int logicalW = 0;
@@ -1344,6 +1388,7 @@ namespace {
 				.theme = ui().getTheme(),
 				.icons = ui().icons(),
 				.pointer = markPointer,
+				.preview = orderPreview.has_value() ? &*orderPreview : nullptr,
 			});
 
 			// Colonists in a mood episode.
@@ -1494,6 +1539,7 @@ namespace {
 					if (m_drawingSystem->isActive()) {
 						return false;
 					}
+					orderTool.leave();
 					m_placementSystem->toggleBuildMenu();
 					return true;
 				case sitka::Key::R: // the rooms overlay, through the method the GameplayBar's Rooms button uses
@@ -2104,6 +2150,7 @@ namespace {
 			}
 
 			// Begin relocation via PlacementSystem
+			orderTool.leave();
 			m_placementSystem->beginRelocation(furnitureSel->entityId, furnitureSel->defName);
 		}
 
@@ -2129,6 +2176,7 @@ namespace {
 			ecsWorld->addComponent<ecs::Packaged>(furnitureSel->entityId, ecs::Packaged{std::nullopt, false});
 
 			// Reuse the exact relocation pipeline a packaged item's [Place] button uses.
+			orderTool.leave();
 			m_placementSystem->beginRelocation(furnitureSel->entityId, furnitureSel->defName);
 			LOG_INFO(
 				Game,
@@ -2389,6 +2437,7 @@ namespace {
 				return;
 			}
 			m_placementSystem->cancel();
+			orderTool.leave();
 			m_drawingSystem->activateModifyTool(foundationSel->id);
 		}
 
@@ -2396,6 +2445,7 @@ namespace {
 		/// button. The single entry point for the R hotkey and the button, so the two
 		/// can never drift out of sync.
 		void setRoomOverlayActive(bool active) {
+			orderTool.leave();
 			m_roomOverlay->setActive(active);
 			if (gameUI) {
 				gameUI->setRoomsOverlayActive(active);
@@ -2563,6 +2613,117 @@ namespace {
 			return {.entries = entries, .registry = assets::AssetRegistry::Get(), .placement = *m_placementExecutor, .thing = thing};
 		}
 
+		/// The Orders menu's pick: the tool of the mark kind `kind`, or Cancel's for "". It takes world input from the
+		/// drawing tool and placement.
+		void pickOrderTool(const std::string& kind) {
+			const assets::EntryHandle<assets::MarkEntry> handle = entries.findMark(kind);
+			if (!kind.empty() && !handle.valid()) {
+				return;
+			}
+			if (m_drawingSystem) {
+				wallDoubleClick.forget();
+				m_drawingSystem->deactivate();
+			}
+			m_placementSystem->cancel();
+			orderTool.pick({.kind = handle});
+		}
+
+		/// How the tool on takes the pointer: the order tool's gesture, else the drawing tool's way.
+		[[nodiscard]] std::optional<world_sim::ToolPointer> activeToolPointer() const {
+			if (orderTool.active()) {
+				return world_sim::ToolPointer::Gesture;
+			}
+			return world_sim::toolPointer(m_drawingSystem->activeTool());
+		}
+
+		/// The things an order tool may touch whose anchors lie in the world box from `corner` to `opposite`, where the
+		/// player has seen.
+		[[nodiscard]] std::vector<world_sim::OrderThing> orderThingsBetween(world::WorldPoint corner, world::WorldPoint opposite) const {
+			const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(*ecsWorld);
+			return world_sim::orderThingsBetween(
+				*m_placementExecutor,
+				entries,
+				assets::AssetRegistry::Get(),
+				ecsWorld->getSystem<ecs::MarkSystem>().registry(),
+				corner,
+				opposite,
+				[visibility](world::WorldPoint point) { return visibility == nullptr || visibility->isSeen(point); }
+			);
+		}
+
+		/// The order tool's drag under way, drawn: what its release would do, worked out again only when what it is
+		/// worked out from changes (OrderPreviewKey); the rectangle follows the camera every frame.
+		void updateOrderPreview(glm::vec2 pointer, bool ctrl) {
+			const std::optional<world_sim::OrderToolPick> tool = orderTool.current();
+			if (!tool.has_value()) {
+				orderPreview.reset();
+				orderPreviewKey.reset();
+				return;
+			}
+			if (!orderPreview.has_value() || orderPreview->tool != *tool) {
+				orderPreview = world_sim::OrderPreview{.tool = *tool};
+			}
+			// The click distance is the drag threshold too, as the Rectangle drawing tool's: a press that moves less is the
+			// same click a double-click would count, so the two never disagree on what a click is.
+			const std::optional<world::WorldPoint> anchor =
+				orderTool.dragAnchor(pointer, assets::ConstructionRegistry::Get().snapping().doubleClickDistancePx);
+			if (!anchor.has_value()) {
+				orderPreview->plan = nullptr;
+				orderPreview->rectangle.reset();
+				orderPreviewKey.reset();
+				return;
+			}
+			int logicalW = 0;
+			int logicalH = 0;
+			cedar::Primitives::getLogicalViewport(logicalW, logicalH);
+			const world::WorldPoint pointerWorld = m_camera->screenToWorld(pointer.x, pointer.y, logicalW, logicalH, kPixelsPerMeter);
+			const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(*ecsWorld);
+			const cedar::Vec2		pressScreen = m_camera->worldToScreen(*anchor, logicalW, logicalH, kPixelsPerMeter);
+			orderPreview->rectangle = std::pair(glm::vec2(pressScreen.x, pressScreen.y), pointer);
+			orderPreview->pointer = pointer;
+			const world_sim::OrderPreviewKey key{
+				.tool = *tool,
+				.press = *anchor,
+				.pointer = pointerWorld,
+				.ctrl = ctrl,
+				.marksVersion = ecsWorld->getSystem<ecs::MarkSystem>().registry().version(),
+				.placementRevision = m_placementExecutor->indexRevision(),
+				.seenEpoch = visibility != nullptr ? visibility->epoch() : 0,
+			};
+			if (orderPreviewKey != key) {
+				orderPreviewKey = key;
+				++orderPreview->planRevision;
+				orderPlan = world_sim::planDrag(*tool, ctrl, orderThingsBetween(*anchor, pointerWorld));
+				orderPreview->label = world_sim::orderCountLabel(*tool, orderPlan, entries);
+			}
+			orderPreview->plan = &orderPlan;
+		}
+
+		/// The order tool's release at `at`: a drag changes what the rectangle holds on the world, a click the thing
+		/// under it.
+		void releaseOrder(glm::vec2 at, bool ctrl, int logicalWidth, int logicalHeight) {
+			const std::optional<world_sim::OrderRelease> released =
+				orderTool.release(at, assets::ConstructionRegistry::Get().snapping().doubleClickDistancePx);
+			if (!released) {
+				return; // its press landed on the interface
+			}
+			const world::WorldPoint point = m_camera->screenToWorld(at.x, at.y, logicalWidth, logicalHeight, kPixelsPerMeter);
+			ecs::MarkRegistry&		marks = ecsWorld->getSystem<ecs::MarkSystem>().registry();
+			world_sim::OrderPlan	plan;
+			if (released->end == world_sim::GestureEnd::Drag) {
+				plan = world_sim::planDrag(*orderTool.current(), ctrl, orderThingsBetween(released->press, point));
+			} else {
+				std::vector<world_sim::OrderThing> under;
+				for (const assets::PlacedEntity* placed : m_selectionSystem->placedUnder(point)) {
+					if (std::optional<world_sim::OrderThing> thing = world_sim::orderThing(*placed, entries, assets::AssetRegistry::Get(), marks)) {
+						under.push_back(*thing);
+					}
+				}
+				plan = world_sim::planClick(*orderTool.current(), ctrl, under);
+			}
+			world_sim::applyOrder(marks, plan, ecsWorld->getSystem<ecs::TimeSystem>().simulationSeconds());
+		}
+
 		std::unique_ptr<world::ChunkManager>		 m_chunkManager;
 		std::unique_ptr<world::TerrainSpeeds>		 m_terrainSpeeds; // reads m_chunkManager, so declared after it
 		std::unique_ptr<world::WorldCamera>			 m_camera;
@@ -2575,6 +2736,11 @@ namespace {
 		world_sim::MarkMarkers markMarkers;
 		// The pointer while it is over the world, for the hovered mark badge.
 		std::optional<glm::vec2> markPointer;
+		// The order tool on, if any, and the plan and drawing of its drag this frame.
+		world_sim::OrderTool					 orderTool;
+		world_sim::OrderPlan					 orderPlan;
+		std::optional<world_sim::OrderPreview>	 orderPreview;
+		std::optional<world_sim::OrderPreviewKey> orderPreviewKey;
 
 		// Direct player control of a colonist. m_controlledColonist is the entity currently driven
 		// by the player (0 = none); it is always the selected colonist (control is released when the

@@ -5,6 +5,7 @@
   <AssetDef>
     <defName>Flora_WillowScrub</defName>
     <label>Willow Scrub</label>
+    <noun one="bush" other="bushes"/>
     <assetType>simple</assetType>
     <svgPath>willow_scrub.svg</svgPath>
     <worldHeight>0.9</worldHeight>

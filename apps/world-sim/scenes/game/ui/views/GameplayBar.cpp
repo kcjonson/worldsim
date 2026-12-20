@@ -35,7 +35,8 @@ namespace world_sim {
 	} // namespace
 
 	GameplayBar::GameplayBar(const Args& args)
-		: onProductionSelected(args.onProductionSelected),
+		: onOrderSelected(args.onOrderSelected),
+		  onProductionSelected(args.onProductionSelected),
 		  onStructureSelected(args.onStructureSelected),
 		  onRoomsToggle(args.onRoomsToggle),
 		  onWallViewStep(args.onWallViewStep),
@@ -70,6 +71,7 @@ namespace world_sim {
 			dropdowns.push_back(made);
 			return made;
 		};
+		orders = dropdown("orders_dropdown", "Orders", {});
 		dropdown(
 			"build_dropdown",
 			"Build",
@@ -134,6 +136,20 @@ namespace world_sim {
 				shown->closeMenu();
 			}
 		}
+	}
+
+	void GameplayBar::setOrderItems(const std::vector<std::pair<std::string, std::string>>& kinds) {
+		sitka::DropdownButton* shown = orders.get();
+		if (shown == nullptr) {
+			return;
+		}
+		std::vector<sitka::MenuItem> menu;
+		menu.reserve(kinds.size() + 1);
+		for (const auto& [id, label] : kinds) {
+			menu.push_back(item(label, onOrderSelected, id));
+		}
+		menu.push_back(item("Cancel", onOrderSelected, ""));
+		shown->setItems(std::move(menu));
 	}
 
 	void GameplayBar::setProductionItems(const std::vector<std::pair<std::string, std::string>>& items) {

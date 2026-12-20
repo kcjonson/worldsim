@@ -5,6 +5,7 @@
   <AssetDef>
     <defName>Flora_DwarfConifer</defName>
     <label>Dwarf Conifer</label>
+    <noun one="bush" other="bushes"/>
     <assetType>simple</assetType>
     <svgPath>dwarf_conifer.svg</svgPath>
     <worldHeight>0.8</worldHeight>

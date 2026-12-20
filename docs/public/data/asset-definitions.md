@@ -27,6 +27,17 @@ Unique internal name. An AssetDef with an empty or missing defName is skipped.
 |---|---|---|---|---|---|---|
 | (text) | string | - | defName | - | no | Display name. |
 
+### noun
+
+What the player calls one of the thing and several, lowercase, where a count reads them: the order tools' `Chop 5 trees`. Things of different defs that share a noun count together.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| one | string | - | - | - | for a harvestable | The noun for one (`tree`). |
+| other | string | - | - | - | for a harvestable | The noun for any other count (`trees`). |
+
+The game's config load fails a harvestable without both.
+
 ### assetType
 
 How the shape is made.
