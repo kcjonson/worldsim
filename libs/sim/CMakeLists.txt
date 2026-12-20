@@ -183,17 +183,18 @@ if(BUILD_TESTING)
         #   local, ctest -j4:                        shards 251, 232, 415, 367 s
         #   that Windows run's tests, dealt as gtest
         #   deals them:                              shards 248, 182, 470, 296 s
-        # Shard 2 is the slow one (it draws WallRoomDrawing's 165 s far-places sweep). The
-        # shards share the runner's 4 cores with each other and the other exes, so 1500 s is
-        # 3.2x the slowest, 2.5x with a quarter more for that.
-        # If shard times grow, remeasure and keep TIMEOUT at least 2.5x the slowest shard.
+        # Shard 2 is the slow one (it draws WallRoomDrawing's 165 s far-places sweep).
+        # Sharded, over twelve Windows runs (2026-12-19): shard 2 took 371-854 s, median 558.
+        # A 2x-slow runner puts it at 1116 s, and 2800 s is 2.5x that.
+        # If shard times grow, remeasure and keep TIMEOUT at least 2.5x the slowest shard on a
+        # 2x-slow runner.
         set(SIM_TESTS_SHARDS 4)
         math(EXPR simTestsLastShard "${SIM_TESTS_SHARDS} - 1")
         foreach(shard RANGE ${simTestsLastShard})
             worldsim_add_test(sim-tests-${shard} sim-tests)
             worldsim_test_data(sim-tests-${shard} assets/config)
             set_tests_properties(sim-tests-${shard} PROPERTIES
-                TIMEOUT 1500
+                TIMEOUT 2800
                 ENVIRONMENT "GTEST_TOTAL_SHARDS=${SIM_TESTS_SHARDS};GTEST_SHARD_INDEX=${shard}")
         endforeach()
     endif()
