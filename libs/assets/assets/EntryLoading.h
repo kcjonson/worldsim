@@ -123,9 +123,12 @@ namespace assets::entry_loading {
 		std::string					 name;
 		std::string					 primarySource;
 		bool						 mood = false;
+		std::optional<float>		 walkSpeed;
+		std::optional<float>		 sightRadius;
 		std::vector<CreatureInclude> includes;
 		std::vector<CreatureNeedRow> needs;
 		std::vector<CreatureCostRow> costs;
+		std::vector<HerdRow>		 herds;
 		/// The creature's own behavior files, by full id, in file name order.
 		std::vector<std::string> ownBehaviors;
 	};
@@ -293,6 +296,8 @@ namespace assets::entry_loading {
 				std::string expected;
 				if (maximum == std::numeric_limits<float>::max()) {
 					expected = aboveMinimum ? "a number above " + numberText(minimum) : "a number, " + numberText(minimum) + " or more";
+				} else if (aboveMinimum) {
+					expected = "a number above " + numberText(minimum) + ", up to " + numberText(maximum);
 				} else {
 					expected = "a number from " + numberText(minimum) + " to " + numberText(maximum);
 				}
@@ -343,6 +348,7 @@ namespace assets::entry_loading {
 		std::optional<OrderEntry>	   order(pugi::xml_node node);
 		std::optional<MarkEntry>	   mark(pugi::xml_node node);
 		std::optional<CreatureNeedRow> creatureNeed(pugi::xml_node node, const std::string& label);
+		std::optional<HerdRow>		   herd(pugi::xml_node node, const std::string& label);
 
 		Loader&					 loader;
 		std::string				 source;

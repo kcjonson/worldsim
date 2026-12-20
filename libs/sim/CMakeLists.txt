@@ -42,6 +42,7 @@ add_library(sim
     ecs/ColliderEntityIndex.cpp
     ecs/ColonistRules.cpp
     ecs/ColonyMembership.cpp
+    ecs/CreaturePose.cpp
     ecs/EntityPosition.cpp
     ecs/FoodServices.cpp
     ecs/GoalTaskRegistry.cpp
@@ -52,6 +53,7 @@ add_library(sim
     ecs/StoreOrDrop.cpp
     ecs/ThoughtPruning.cpp
     ecs/ThoughtTypes.cpp
+    ecs/WildAnimals.cpp
     ecs/WorkServices.cpp
     ecs/WorldSource.cpp
     ecs/components/DecisionTrace.cpp

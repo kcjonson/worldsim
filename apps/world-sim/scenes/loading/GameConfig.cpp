@@ -118,6 +118,8 @@ namespace world_sim {
 				// Every colonist's needs are built from the human's.
 				std::vector<std::string> needErrors = load.needLevels.load(load.entries, kHuman);
 				load.errors.insert(load.errors.end(), needErrors.begin(), needErrors.end());
+				std::vector<std::string> wildErrors = load.wildAnimals.load(load.entries);
+				load.errors.insert(load.errors.end(), wildErrors.begin(), wildErrors.end());
 			}
 		}
 		const bool entriesLoaded = workConfigLoaded && load.errors.empty();
@@ -192,6 +194,7 @@ namespace world_sim {
 			load.chains = ecs::ChainEntries{};
 			load.rowConditions = conditions::RowConditions{};
 			load.needLevels = ecs::NeedLevels{};
+			load.wildAnimals = ecs::WildAnimals{};
 			return load;
 		}
 		// A warning is worth reading only about a config that loaded; a failed load's errors say what to fix first.

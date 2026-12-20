@@ -578,7 +578,8 @@ private:
 	/// @param movementTargetActive Whether the entity's MovementTarget is active (walking to a point); a wander
 	///        (walksToADrawnPlace) re-evaluates every tick only when true, so one awaiting its route keeps the
 	///        periodic throttle
-	[[nodiscard]] bool shouldReEvaluate(const struct Task& task, const struct NeedsComponent& needs, bool movementTargetActive);
+	/// @param wild Whether the entity is a wild animal: it decides at kWildReEvalInterval, its wander included
+	[[nodiscard]] bool shouldReEvaluate(const struct Task& task, const struct NeedsComponent& needs, bool movementTargetActive, bool wild);
 
 	/// The task is an idle row's chain at its first `go`, walking to a place its query drew (firstGoDrawsAPlace): a
 	/// wander.
@@ -1270,6 +1271,9 @@ private:
 
 	/// How often to re-evaluate tasks (seconds)
 	static constexpr float kReEvalInterval = 0.5F;
+
+	/// How often a wild animal re-evaluates (seconds): it has no work to be pulled onto, so it can wait.
+	static constexpr float kWildReEvalInterval = 4.0F;
 
 	/// The frame deltaTime this system was updated with, summed: unscaled by game speed and still
 	/// running while paused, like the re-decide timer (Task::timeSinceEvaluation). Stamps

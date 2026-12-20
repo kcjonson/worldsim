@@ -751,6 +751,10 @@ namespace queries {
 				}
 				return stock;
 			}
+			if (factIndex == fact::kComfort) {
+				const assets::AssetDefinition* def = evaluator.registry.getDefinitionById(definition);
+				return def != nullptr ? def->capabilities.sitComfort() : 0.0F;
+			}
 			return 0.0F;
 		}
 

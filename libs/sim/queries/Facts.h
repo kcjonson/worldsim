@@ -87,7 +87,7 @@ namespace queries {
 		{.name = "freshness", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = false, .describes = describes::kItems},
 		{.name = "maker_opinion", .scope = FactScope::Item, .low = -1.0F, .high = 1.0F, .answered = false, .describes = describes::kItems},
 		{.name = "fits_meal_time", .scope = FactScope::Definition, .low = 0.0F, .high = 1.0F, .answered = false, .describes = describes::kItems},
-		{.name = "comfort", .scope = FactScope::Definition, .low = 0.0F, .high = 1.0F, .answered = false, .describes = describes::kThing},
+		{.name = "comfort", .scope = FactScope::Definition, .low = 0.0F, .high = 1.0F, .answered = true, .describes = describes::kThing},
 		{.name = "opinion", .scope = FactScope::Item, .low = -1.0F, .high = 1.0F, .answered = false, .describes = describes::kMover},
 		{.name = "mood_source", .scope = FactScope::Item, .low = -1.0F, .high = 1.0F, .answered = true, .describes = describes::kMover},
 		{.name = "human_mood", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = true, .describes = describes::kMover},
@@ -138,6 +138,7 @@ namespace queries {
 		inline constexpr uint16_t kSleepQuality = factIndex("sleep_quality");
 		inline constexpr uint16_t kBelowDestination = factIndex("below_destination");
 		inline constexpr uint16_t kQuality = factIndex("quality");
+		inline constexpr uint16_t kComfort = factIndex("comfort");
 		inline constexpr uint16_t kMoodSource = factIndex("mood_source");
 		inline constexpr uint16_t kHumanMood = factIndex("human_mood");
 		inline constexpr uint16_t kColonyStock = factIndex("colony_stock");

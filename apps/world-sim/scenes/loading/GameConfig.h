@@ -9,6 +9,7 @@
 #include <ecs/ChainEntries.h>
 #include <ecs/ColonistRules.h>
 #include <ecs/NeedLevels.h>
+#include <ecs/WildAnimals.h>
 
 #include <filesystem>
 #include <string>
@@ -25,6 +26,8 @@ namespace world_sim {
 		ecs::ChainEntries		 chains;
 		/// The human's need levels, drains, and mood costs, which every colonist's needs are built from.
 		ecs::NeedLevels			 needLevels;
+		/// The wild creatures (every creature but the human) with their need lists.
+		ecs::WildAnimals		 wildAnimals;
 		/// The `when` of every `<satisfiedBy>`, `<idle>`, and query row of `entries`, compiled against the rules'
 		/// vocabulary.
 		conditions::RowConditions rowConditions;

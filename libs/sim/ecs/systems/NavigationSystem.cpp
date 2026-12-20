@@ -9,6 +9,7 @@
 #include "../components/Movement.h"
 #include "../components/NavPath.h"
 #include "../components/Transform.h"
+#include "../components/WildAnimal.h"
 #include "TimeSystem.h"
 
 #include "nav/NavCoords.h"
@@ -973,6 +974,11 @@ namespace ecs {
 		}
 		for (auto [entity, location, agent] : world->view<Location, AgentRadius>()) {
 			(void)agent;
+			// A wild animal holds no ground: each newly loaded chunk places herds, so animals holding theirs would load the
+			// world chunk by chunk. It is meshed only where another mover's anchor holds the ground.
+			if (world->hasComponent<WildAnimal>(entity)) {
+				continue;
+			}
 			const float circumradius = static_cast<float>(gnav::limitCircumradius(radiusMm(meshingRange(entity)))) /
 									   static_cast<float>(geometry::kMillimetersPerMeter);
 			out.push_back({location.point,
@@ -983,6 +989,18 @@ namespace ecs {
 	// Read as offsets from the served limit's centre.
 	world::WorldPoint NavigationSystem::stepWithinSight(EntityID mover, world::WorldPoint from, world::WorldPoint to) const {
 		const auto disc = moverDiscs.find(mover);
+		if (disc == moverDiscs.end() && world != nullptr && world->hasComponent<WildAnimal>(mover)) {
+			// A wild animal has no disc of its own: it steps only inside another mover's served limit.
+			const bool held = std::ranges::any_of(moverDiscs, [to](const auto& entry) {
+				if (!entry.second.served.has_value()) {
+					return false;
+				}
+				const glm::vec2 out = world::offset(entry.second.served->centre, to);
+				const float reach = static_cast<float>(entry.second.served->rangeMm) / static_cast<float>(geometry::kMillimetersPerMeter);
+				return glm::dot(out, out) <= reach * reach;
+			});
+			return held ? to : from;
+		}
 		if (disc == moverDiscs.end() || !disc->second.served.has_value()) {
 			return from;
 		}
@@ -1067,6 +1085,10 @@ namespace ecs {
 		};
 		for (auto [entity, location, agent] : world->view<Location, AgentRadius>()) {
 			(void)agent;
+			// A wild animal brings no ground of its own in: it walks only where the others' limits hold (stepWithinSight).
+			if (world->hasComponent<WildAnimal>(entity)) {
+				continue;
+			}
 			const geometry::Vec2i64 hereMm = nav::sheetMillimeters(location.point);
 			const float				range  = meshingRange(entity);
 			auto [it, fresh]			   = moverDiscs.try_emplace(entity);

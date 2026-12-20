@@ -13,6 +13,7 @@
 #include <construction/StructureFrame.h>
 #include <core/Vec2i64.h>
 #include <ecs/InventoryMass.h>
+#include <ecs/components/Appearance.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/LowMood.h>
@@ -117,6 +118,11 @@ namespace world_sim {
 						return std::nullopt;
 					}
 					return adaptGroundThing(registry, sel);
+				} else if constexpr (std::is_same_v<T, AnimalSelection>) {
+					if (!world.isAlive(sel.entityId)) {
+						return std::nullopt;
+					}
+					return adaptAnimal(world, registry, sel);
 				} else if constexpr (std::is_same_v<T, RoomSelection>) {
 					// Rooms need the RoomDetectionSystem records (not available on this
 					// path); EntityInfoModel::refresh resolves the record and calls
@@ -357,6 +363,16 @@ namespace world_sim {
 	PanelContent adaptGroundThing(const assets::AssetRegistry& registry, const GroundThingSelection& selection) {
 		PanelContent content;
 		content.title = registry.labelOf(selection.defName);
+		return content;
+	}
+
+	PanelContent adaptAnimal(const ecs::World& world, const assets::AssetRegistry& registry, const AnimalSelection& selection) {
+		PanelContent content;
+		const auto*	 appearance = world.getComponent<ecs::Appearance>(selection.entityId);
+		content.title = appearance != nullptr ? registry.labelOf(appearance->defName) : "Animal";
+		content.slots.push_back(TextSlot{"Status", "Wild"});
+		const auto* task = world.getComponent<ecs::Task>(selection.entityId);
+		content.slots.push_back(TextSlot{"Activity", task != nullptr && !task->reason.empty() ? task->reason : "Standing"});
 		return content;
 	}
 

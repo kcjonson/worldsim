@@ -24,7 +24,7 @@
     <weigh fact="distance" by="-1"/>
   </query>
 
-  <action id="sleep" label="Sleep" seconds="28800" hands="any" interruptable="true" pays="along" asleep="true">
+  <action id="sleep" label="Sleep" seconds="28800" hands="any" interruptable="true" pays="along" asleep="true" motion="sleep">
     <restore need="energy" amount="100" scaleBy="sleep_quality"/>
   </action>
 </behavior>

@@ -32,6 +32,7 @@ struct CachedSelection {
 	enum class Type {
 		None,
 		Colonist,
+		Animal,
 		WorldEntity,
 		CraftingStation,
 		Furniture,
@@ -50,6 +51,7 @@ struct CachedSelection {
 	ecs::EntityID	  furnitureId{0};	 // For Furniture selection
 	ecs::EntityID	  pileId{0};		 // For ResourcePile selection
 	ecs::EntityID	  groundThingId{0}; // For GroundThing selection
+	ecs::EntityID	  animalId{0};		 // For Animal selection
 	std::string		  worldEntityDef;	 // For WorldEntity selection
 	std::string		  stationDefName;	 // For CraftingStation selection
 	std::string		  furnitureDefName;	 // For Furniture selection

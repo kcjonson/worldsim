@@ -35,5 +35,6 @@
     <clearance>
       <rect minX="-1.0" minY="-0.5" maxX="1.0" maxY="0.5"/>
     </clearance>
+    <usePose motion="sleep" x="0" y="0" turns="true"/>
   </AssetDef>
 </AssetDefinitions>

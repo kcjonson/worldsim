@@ -237,7 +237,7 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
     <prefer fact="sleep_quality" below="1"/>
     <weigh fact="distance" by="-1"/>
   </query>
-  <action id="sleep" seconds="8" hands="any" interruptable="true" asleep="true">
+  <action id="sleep" seconds="8" hands="any" interruptable="true" asleep="true" motion="sleep">
     <restore need="energy" amount="60" scaleBy="sleep_quality"/>
   </action>
 </behavior>)");
@@ -374,6 +374,8 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
 	EXPECT_EQ(enjoy.pays, Pays::Along);
 	ASSERT_TRUE(library.findAction("human/sleep").valid());
 	EXPECT_TRUE(library.actions[library.findAction("human/sleep").index].asleep);
+	EXPECT_EQ(library.actions[library.findAction("human/sleep").index].motion, "sleep");
+	EXPECT_EQ(enjoy.motion, "") << "left out, it names no clip";
 	ASSERT_TRUE(library.findAction("harvest").valid());
 	EXPECT_EQ(library.actions[library.findAction("harvest").index].duration, ActionDuration::FromDurability);
 	ASSERT_TRUE(library.findQuery("human/place_to_relieve").valid());
@@ -1038,10 +1040,12 @@ TEST_F(ActionLoaderTest, GroupAndFolderMistakesNameTheFileAndTheEntry) {
 		{R"(<actionGroup id="take"/>)", "<actionGroup id=\"take\"> names no member action"},
 		{pickup + R"(<actionGroup id="pickup">pickup</actionGroup>)",
 		 "<actionGroup id=\"pickup\"> action \"pickup\" is defined twice, first in [actions] shared.xml"},
+		{R"(<action id="lift" seconds="1" interruptable="false" motion=""><take/></action>)",
+		 "<action id=\"lift\"> motion must be letters, digits, and underscores, got \"\""},
 		{R"(<action id="lift" on="tree" seconds="1" interruptable="false"><take/></action>)",
 		 "<action id=\"lift\"> on must be a capability (edible, drinkable, sleepable, toilet, waste, carryable, harvestable, craftable, "
 		 "storage, "
-		 "washable), loose_item, or packaged, got \"tree\""},
+		 "washable, sittable), loose_item, or packaged, got \"tree\""},
 	};
 	for (const Case& entry : cases) {
 		SCOPED_TRACE(entry.written);
@@ -1387,7 +1391,7 @@ TEST_F(OrderLoaderTest, OrderMistakesNameTheOrder) {
 		{R"(<order id="harvest" label="Harvest" on="tree" chain="harvest_target"/>)",
 		 "<order id=\"harvest\"> on must be a capability (edible, drinkable, sleepable, toilet, waste, carryable, harvestable, craftable, "
 		 "storage, "
-		 "washable) or ground, got \"tree\""},
+		 "washable, sittable) or ground, got \"tree\""},
 		{R"(<order id="harvest" label="Harvest" on="harvestable" chain="harvest_targt"/>)",
 		 "<order id=\"harvest\"> chain \"harvest_targt\" names no chain"},
 		{R"(<order id="harvest" on="harvestable" chain="harvest_target"/>)", "<order id=\"harvest\"> label is missing"},
@@ -1545,6 +1549,7 @@ TEST_F(CreatureLoaderTest, TheSpecsCowIncludesItsBehaviorsAndOverridesOneValue) 
   <behavior id="common/drinking_at_water"/>
   <behavior id="Cow/being_milked"/>
   <need id="hunger"><drains perGameMinute="0.05"/></need>
+  <herd biome="TemperateGrassland" chance="0.25" fewest="2" most="5"/>
 </creature>)");
 	const EntryLoad		 loaded = clean({"Cow"});
 	const EntryLibrary&	 library = loaded.library;
@@ -1564,6 +1569,11 @@ TEST_F(CreatureLoaderTest, TheSpecsCowIncludesItsBehaviorsAndOverridesOneValue) 
 	EXPECT_EQ(hunger.satisfiedBy.front().chain->handle, library.findChain("herbivore/graze"));
 	EXPECT_EQ(library.needIds[creature->needs[2].id.index], "milking");
 	EXPECT_FALSE(hunger.moodCost.has_value());
+	ASSERT_EQ(creature->herds.size(), 1U);
+	EXPECT_EQ(creature->herds[0].biome, world::Biome::TemperateGrassland);
+	EXPECT_FLOAT_EQ(creature->herds[0].chance, 0.25F);
+	EXPECT_EQ(creature->herds[0].fewest, 2U);
+	EXPECT_EQ(creature->herds[0].most, 5U);
 }
 
 TEST_F(CreatureLoaderTest, OwnBehaviorsJoinTheOrderAfterTheIncludesAndCreatureFilesAddRows) {
@@ -1614,6 +1624,20 @@ TEST_F(CreatureLoaderTest, EachCreatureMistakeIsOneError) {
 		{R"(<creature mood="false"><behavior id="herbivore/eatin"/></creature>)",
 		 "[creatures] Cow/Cow.xml: <creature> row 1 <behavior> id \"herbivore/eatin\" names no behavior"},
 		{R"(<creature/>)", "[creatures] Cow/Cow.xml: <creature> mood is missing"},
+		{R"(<creature mood="false"><herd biome="Meadow" chance="0.2" fewest="1" most="2"/></creature>)",
+		 "[creatures] Cow/Cow.xml: <creature> row 1 <herd> biome must be a biome's name (TemperateDeciduousForest), got \"Meadow\""},
+		{R"(<creature mood="false"><herd biome="TemperateGrassland" chance="0.2" fewest="1.5" most="2"/></creature>)",
+		 "[creatures] Cow/Cow.xml: <creature> row 1 <herd> fewest must be a whole number from 1 to 12, got \"1.5\""},
+		{R"(<creature mood="false"><herd biome="TemperateGrassland" chance="0.2" fewest="1" most="13"/></creature>)",
+		 "[creatures] Cow/Cow.xml: <creature> row 1 <herd> most must be a number from 1 to 12, got \"13\""},
+		{R"(<creature mood="false"><herd biome="TemperateGrassland" chance="0" fewest="1" most="2"/></creature>)",
+		 "[creatures] Cow/Cow.xml: <creature> row 1 <herd> chance must be a number above 0, up to 1, got \"0\""},
+		{R"(<creature mood="false"><herd biome="TemperateGrassland" fewest="1" most="2"/></creature>)",
+		 "[creatures] Cow/Cow.xml: <creature> row 1 <herd> chance is missing"},
+		{R"(<creature mood="false" walkSpeed="0"/>)",
+		 "[creatures] Cow/Cow.xml: <creature> walkSpeed must be a number above 0, up to 20, got \"0\""},
+		{R"(<creature mood="false"><herd biome="TemperateGrassland" chance="0.2" fewest="4" most="2"/></creature>)",
+		 "[creatures] Cow/Cow.xml: <creature> row 1 <herd> has most 2 below fewest 4"},
 		{R"(<creature mood="false" script="cow.lua"/>)",
 		 "[creatures] Cow/Cow.xml: <creature> script must be left out; it is reserved for a Lua hook that runs nothing yet, got \"cow.lua\""},
 		{"<creature mood=\"false\">" + twoGrazers + "</creature>",

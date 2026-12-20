@@ -57,6 +57,8 @@ namespace asset_manager {
 		explicit AssetThumbnail(const Args& args);
 
 		void setAsset(std::string defName, uint32_t seed = 42U);
+		// The motion clip an animated preview plays, by name; one the asset lacks plays its walk.
+		void setClip(std::string name);
 
 		// Drop all cached meshes (call after an asset reload so thumbnails rebuild).
 		static void clearCache();
@@ -72,7 +74,7 @@ namespace asset_manager {
 		[[nodiscard]] float pixelScale() const;
 		// Fetches the mesh when what it was built for changed; true when it did.
 		bool ensureMesh();
-		// The clip this preview poses each frame (walk, else the first), so it can't be drawn once; null for
+		// The clip this preview poses each frame (the picked one, else walk, else the first), so it can't be drawn once; null for
 		// still art, a tree row, or a clip that drives nothing.
 		[[nodiscard]] const assets::MotionClip* motionClip() const;
 		// Draws the picture again when the mesh changed and the art is still.
@@ -85,6 +87,7 @@ namespace asset_manager {
 		[[nodiscard]] cedar::Vec2 meshToLocal(const glm::vec2& point) const;
 
 		std::string							 defName;
+		std::string							 clipName = "walk";
 		uint32_t							 seed;
 		bool								 animated;
 		bool								 collider;
