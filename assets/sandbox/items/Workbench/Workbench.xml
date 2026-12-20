@@ -15,7 +15,7 @@
     <capabilities>
       <craftable/>
     </capabilities>
-    <detailLevels>8, 24, 60</detailLevels>
+    <detailLevels>8, 24, 48, 60</detailLevels>
 
     <parts>
       <part name="carcass">

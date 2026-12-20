@@ -2012,7 +2012,7 @@ namespace assets {
 			isMature ? routesTall(built.mesh.has_value() ? meshHeight(*built.mesh) : 0.0F, groundcover) : isTallDef(def.defName);
 		const float levelMargin = def.detailLevels.empty() ? 1.0F : kLevelReachMargin;
 		// A parts item's reach covers every turn, not just the template's turn 0 (rotatable-placed-items 6.9).
-		const float reach = def.parts != nullptr  ? itemReachMeters(*def.parts, GameViewConfig::Get().config())
+		const float reach = def.parts != nullptr  ? itemReachMeters(def, GameViewConfig::Get().config())
 							: built.mesh.has_value() ? meshReach(*built.mesh) * def.placement.scale.max * levelMargin
 													 : 0.0F;
 
@@ -2261,7 +2261,7 @@ namespace assets {
 				LOG_ERROR(Engine, "%s", built.error.c_str());
 			}
 			if (parts.def->role != AssetRole::Groundcover) {
-				reach = std::max(reach, itemReachMeters(*parts.def->parts, config));
+				reach = std::max(reach, itemReachMeters(*parts.def, config));
 			}
 			std::lock_guard<std::mutex> lock(templateCacheMutex);
 			std::unique_ptr<const cedar::TessellatedMesh>& mesh = m_templates[parts.id - 1]->mesh;

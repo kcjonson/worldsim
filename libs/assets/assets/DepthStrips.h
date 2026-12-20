@@ -95,9 +95,11 @@ namespace assets {
 
 	/// Cuts a collider that convex occupants stand on (a placed item's parts): an interval holds a strip when an
 	/// occupant has a piece in it, and the strip records those pieces and the box that holds them raised by their lifts.
-	/// Each collider ring is a solid of its own, wound either way.
+	/// Each collider ring is a solid of its own, wound either way. `outlineReachMeters` is how far an occupant's
+	/// outline reaches past its ring (ViewConfig::outlineReachMeters).
 	[[nodiscard]] StripCut cutDepthStrips(
-		std::span<const std::vector<glm::vec2>> colliderRings, std::span<const StripOccupant> occupants, const ViewConfig& config
+		std::span<const std::vector<glm::vec2>> colliderRings, std::span<const StripOccupant> occupants, float outlineReachMeters,
+		const ViewConfig& config
 	);
 
 } // namespace assets

@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -40,17 +41,14 @@ namespace assets {
 		/// that cap and a held face each side is drawn as a line (walls-with-height 7.5).
 		float faceMinimumPixels = 0.0F;
 		float capMinimumPixels = 0.0F;
-		/// Screen pixels: the narrowest a line wall, a wall stroke, or a highlight draws.
-		float strokeMinimumPixels = 0.0F;
 		/// Screen pixels: an opening's notch draws where it is at least this deep at the wall's base
 		/// (walls-with-height 7.5).
 		float notchMinimumPixels = 0.0F;
 		/// A line wall's colour: its material's, this fraction of the way to the outline colour.
 		float lineOutlineMix = 0.0F;
-		/// At a level under strokeThinBelowPixelsPerMeter a standing wall's stroke is at most strokeWallFraction of the
-		/// wall's width, and is not held at strokeMinimumPixels.
+		/// At a level that holds no lines (ViewConfig::holdsLines) a standing wall's stroke is at most this fraction of
+		/// the wall's width.
 		float strokeWallFraction = 0.0F;
-		float strokeThinBelowPixelsPerMeter = 0.0F;
 		/// Screen densities, pixels a metre, ascending: a wall view is built at each the camera reaches, with the pixel
 		/// rules above held at that density (walls-with-height 7.5).
 		std::vector<float> detailLevels;
@@ -99,6 +97,12 @@ namespace assets {
 		float			  outlineWidthMeters = 0.0F;
 		cedar::Color outlineTopColor; ///< its alpha is topOpacity
 		float			  outlineTopWidthMeters = 0.0F;
+		/// Screen pixels: the narrowest a line draws at a detail level's density, whatever draws it (a part's, a wall's
+		/// or a figure's outline, a line wall, a highlight, a floor's joint).
+		float outlineMinimumPixels = 0.0F;
+		/// Pixels a metre: a detail level of this density or more holds its outlines at outlineMinimumPixels. Under it
+		/// a wall's strokes are capped (walls.strokeWallFraction) and a part's and a figure's are as wide as written.
+		float outlineHeldFromPixelsPerMeter = 0.0F;
 
 		/// Item drawings (sections 5 and 6).
 		float aspectToleranceRelative = 0.0F;
@@ -115,8 +119,22 @@ namespace assets {
 		FloorLook	   floors;
 		NightLook	   night;
 
-		/// Half the wider of the two outline strokes: how far a part's drawing reaches past its footprint.
+		/// Half the wider of the two outline strokes as written.
 		[[nodiscard]] float outlineHalfWidthMeters() const;
+
+		/// The one rule for the least width of a line (section 6.5), at a detail level of `pixelsPerMeter`. The
+		/// narrowest a line draws there, in metres:
+		[[nodiscard]] float lineMinimumMeters(float pixelsPerMeter) const;
+		/// a line `widthMeters` wide held no narrower than that:
+		[[nodiscard]] float heldWidthMeters(float widthMeters, float pixelsPerMeter) const;
+		/// whether the level holds its outlines:
+		[[nodiscard]] bool holdsLines(float pixelsPerMeter) const;
+		/// and the width a part's or a figure's line draws: held at a level that holds, as written at one that does not.
+		[[nodiscard]] float lineWidthMeters(float widthMeters, float pixelsPerMeter) const;
+
+		/// How far a part's drawing reaches past its footprint at the widest of a def's `detailLevels`: half the wider
+		/// outline stroke as its levels draw it.
+		[[nodiscard]] float outlineReachMeters(std::span<const float> detailLevels) const;
 	};
 
 	/// What reading a view config file gave: the config, or why there is none.

@@ -268,7 +268,7 @@ namespace worldview {
 		if (!(look.boardWidthMeters * pixelsPerMeter >= config.floors.boardMinimumPixels)) {
 			return 0.0F;
 		}
-		return std::max(look.jointWidthMeters, config.walls.strokeMinimumPixels / pixelsPerMeter);
+		return config.heldWidthMeters(look.jointWidthMeters, pixelsPerMeter);
 	}
 
 	std::int64_t floorFaceReachMm(std::int64_t liftMicrometers, const assets::ViewConfig& config) {
@@ -332,9 +332,9 @@ namespace worldview {
 		assert(build.pixelsPerMeter > 0.0F && "a floor view is built at a level's density, and every level is over zero");
 		assert(build.patterns.size() == group.members.size() && build.colors.size() == group.members.size());
 		const float feather = 1.0F / build.pixelsPerMeter;
-		const float strokeMinimum = config.walls.strokeMinimumPixels / build.pixelsPerMeter;
+		const float strokeMinimum = config.lineMinimumMeters(build.pixelsPerMeter);
 		// Section 17.7: under this level the floor gives up its dark edge, as a wall does (7.5).
-		const bool thin = build.pixelsPerMeter < config.walls.strokeThinBelowPixelsPerMeter;
+		const bool thin = !config.holdsLines(build.pixelsPerMeter);
 
 		// Whole foundations in ascending x, so a group past one chunk is cut between them.
 		std::vector<std::size_t>  order(group.members.size());

@@ -228,9 +228,9 @@ namespace {
 			for (const Ring& ring : {badY, badX}) {
 				expectNoCut(cutDepthStrips(std::vector<Ring>{box(2.0F, 0.0F, 3.0F, 1.0F), ring}, stripConfig()));
 				const std::vector<StripOccupant> standing{{.ring = box(0.2F, 0.2F, 0.8F, 0.8F), .liftMeters = 0.5F, .id = 0}};
-				expectNoCut(cutDepthStrips(std::vector<Ring>{ring}, standing, stripConfig()));
+				expectNoCut(cutDepthStrips(std::vector<Ring>{ring}, standing, stripConfig().outlineHalfWidthMeters(), stripConfig()));
 				const std::vector<StripOccupant> broken{{.ring = ring, .liftMeters = 0.5F, .id = 0}};
-				expectNoCut(cutDepthStrips(std::vector<Ring>{box(0.0F, 0.0F, 1.0F, 1.0F)}, broken, stripConfig()));
+				expectNoCut(cutDepthStrips(std::vector<Ring>{box(0.0F, 0.0F, 1.0F, 1.0F)}, broken, stripConfig().outlineHalfWidthMeters(), stripConfig()));
 			}
 		}
 	}

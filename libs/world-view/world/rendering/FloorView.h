@@ -36,7 +36,7 @@ namespace worldview {
 	/// pixels (taken to the micrometre), rounded to the millimetre with a half going up; 0 when the level draws none.
 	[[nodiscard]] std::int64_t floorFaceLiftMm(std::int64_t liftMicrometers, const assets::ViewConfig& config, float pixelsPerMeter);
 
-	/// How wide a level draws a floor's joints: the look's width, held at `walls strokeMinimumPixels`; 0 when the
+	/// How wide a level draws a floor's joints: the look's width, held at `partOutline minimumPixels`; 0 when the
 	/// level draws none, its rows nearer than `floors boardMinimumPixels`.
 	[[nodiscard]] float floorJointMeters(const assets::FloorboardsLook& look, const assets::ViewConfig& config, float pixelsPerMeter);
 

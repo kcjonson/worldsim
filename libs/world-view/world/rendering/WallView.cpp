@@ -430,11 +430,11 @@ namespace worldview {
 			}
 		};
 
-		/// A line wall's width in millimetres: its wall's, and strokeMinimumPixels at the least, in whole millimetres at
+		/// A line wall's width in millimetres: its wall's, and the line minimum at the least, in whole millimetres at
 		/// the level's density as the other held widths are.
 		double lineWidthMm(const WallBuild& build, std::size_t segment) {
 			const double least =
-				std::ceil(static_cast<double>(build.config.walls.strokeMinimumPixels) * 1000.0 / static_cast<double>(build.pixelsPerMeter));
+				std::ceil(static_cast<double>(build.config.outlineMinimumPixels) * 1000.0 / static_cast<double>(build.pixelsPerMeter));
 			return std::max(2.0 * static_cast<double>(build.shape.geometrySegments[segment].halfThicknessMm), least);
 		}
 
@@ -718,9 +718,9 @@ namespace worldview {
 		/// kBlueprintLineSplitCosine is.
 		constexpr float kOutlineSpikeCosine = -0.894427F;
 
-		/// The width of a blueprint's line in metres at the build's level: held at strokeMinimumPixels (section 7.8).
+		/// The width of a blueprint's line in metres at the build's level: held at the line minimum (section 7.8).
 		float blueprintLineWidthMeters(const WallBuild& build) {
-			return std::max(build.blueprintLineWidthPixels, build.config.walls.strokeMinimumPixels) / build.pixelsPerMeter;
+			return std::max(build.blueprintLineWidthPixels, build.config.outlineMinimumPixels) / build.pixelsPerMeter;
 		}
 
 		/// The blueprint's line along `points` on the screen (section 7.8), closed back to its first point or not.
@@ -1993,8 +1993,8 @@ namespace worldview {
 						}
 					}
 				}
-				strokeMinimumMeters = static_cast<double>(build.config.walls.strokeMinimumPixels) / density;
-				if (density < static_cast<double>(build.config.walls.strokeThinBelowPixelsPerMeter)) {
+				strokeMinimumMeters = static_cast<double>(build.config.outlineMinimumPixels) / density;
+				if (!build.config.holdsLines(build.pixelsPerMeter)) {
 					std::int64_t thinnestMm = std::numeric_limits<std::int64_t>::max();
 					for (const std::size_t member : standing) {
 						thinnestMm = std::min(thinnestMm, 2 * shape.geometrySegments[member].halfThicknessMm);
@@ -2800,7 +2800,7 @@ namespace worldview {
 						// A cap narrower than the least band has no line on it to draw: the band would be the whole cap
 						// (section 7.5). Tested on whole millimetres against the pixel key, as the line's limit is.
 						if (width <= 0.0 ||
-							width * static_cast<double>(build.pixelsPerMeter) < static_cast<double>(walls.strokeMinimumPixels) * 1000.0) {
+							width * static_cast<double>(build.pixelsPerMeter) < static_cast<double>(build.config.outlineMinimumPixels) * 1000.0) {
 							continue;
 						}
 						const auto bandLine = [&](std::size_t of, double offset) {
@@ -3089,10 +3089,10 @@ namespace worldview {
 				}
 			}
 
-			/// Section 7.5: a stroke's width as drawn, held at strokeMinimumPixels and, at a level under
-			/// strokeThinBelowPixelsPerMeter, at most strokeWallFraction of the thinnest standing wall of the region.
+			/// Section 7.5: a stroke's width as drawn, held at the line minimum and, at a level that holds no lines, at
+			/// most strokeWallFraction of the thinnest standing wall of the region.
 			[[nodiscard]] float strokeWidth(float widthMeters) const {
-				return std::min(std::max(widthMeters, static_cast<float>(strokeMinimumMeters)), static_cast<float>(strokeMaximumMeters));
+				return std::min(build.config.heldWidthMeters(widthMeters, build.pixelsPerMeter), static_cast<float>(strokeMaximumMeters));
 			}
 
 			const WallBuild&					build;
@@ -3730,7 +3730,7 @@ namespace worldview {
 
 	float wallStrokeReachMeters(const assets::ViewConfig& config, float pixelsPerMeter) {
 		const float width =
-			std::max({config.outlineWidthMeters, config.outlineTopWidthMeters, config.walls.strokeMinimumPixels / pixelsPerMeter});
+			std::max({config.outlineWidthMeters, config.outlineTopWidthMeters, config.lineMinimumMeters(pixelsPerMeter)});
 		return assets::kFeatherMitreLimit * (width + 1.0F / pixelsPerMeter) * 0.5F;
 	}
 

@@ -22,8 +22,6 @@ namespace assets {
 
 		using Ring = std::vector<glm::vec2>;
 
-		// A rim or line never draws thinner than this many pixels at the level's density.
-		constexpr float kLeastLinePixels = 0.75F;
 		// A decal sits this far off its layer, is seen where its normal has more than this along the view ray, and may
 		// run this far past its stretch's ends.
 		constexpr float kDecalLift = 0.002F;
@@ -256,7 +254,7 @@ namespace assets {
 
 		  private:
 			[[nodiscard]] bool	draws(float lod) const { return drawnAt(lod, pixelsPerMeter); }
-			[[nodiscard]] float lineWidth(float width) const { return std::max(width, kLeastLinePixels / pixelsPerMeter); }
+			[[nodiscard]] float lineWidth(float width) const { return view.lineWidthMeters(width, pixelsPerMeter); }
 			[[nodiscard]] glm::vec2 project(glm::vec3 point) const { return projectToView(point, view); }
 
 			void stroke(std::span<const glm::vec2> points, cedar::Color color, float width, bool closed) {
@@ -287,7 +285,7 @@ namespace assets {
 			std::vector<Part>	  parts;
 			std::vector<Seam>	  seams;
 			/// How far a rim reaches past its shape: as far as the outline round a placed part or a wall does, and no less
-			/// than the least line width.
+			/// than the view's least line width where the level holds it.
 			float				  rimWidth = 0.0F;
 		};
 

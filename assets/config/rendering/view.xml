@@ -19,8 +19,11 @@
     <anchor bearingDegrees="180" tone="0.56"/>
     <anchor bearingDegrees="270" tone="0.88"/>
   </faceTone>
-  <!-- Part outlines, metres. -->
-  <partOutline color="#33241A" widthMeters="0.03" topColor="#33241A" topWidthMeters="0.025" topOpacity="0.8"/>
+  <!-- Part outlines, metres: round a placed part, a wall, and a colonist. minimumPixels is the
+       narrowest any line draws, in screen pixels at its detail level's density; a level of
+       heldFromPixelsPerMeter or more holds its outlines there, and a level under it does not. -->
+  <partOutline color="#33241A" widthMeters="0.03" topColor="#33241A" topWidthMeters="0.025" topOpacity="0.8"
+               minimumPixels="1" heldFromPixelsPerMeter="24"/>
   <!-- Item drawings (section 6). -->
   <drawings aspectTolerance="0.01" curveToleranceMeters="0.002" overflowMeters="0.01" faceDetailMinWidthMeters="0.04"/>
   <!-- Depth strips (section 6.7). -->
@@ -34,15 +37,15 @@
        pixels; detailLevels are the screen densities, in px a metre, a wall is drawn for. A wall
        narrower than two faces and a cap at their least widths is a line in its material's colour,
        lineOutlineMix of the way to the outline colour. At a level under
-       strokeThinBelowPixelsPerMeter a standing wall's strokes are at most strokeWallFraction of
-       its width. A door's or window's notch draws at the levels where it is at least
+       partOutline's heldFromPixelsPerMeter a standing wall's strokes are at most
+       strokeWallFraction of its width. A door's or window's notch draws at the levels where it is at least
        notchMinimumPixels deep at the wall's base. -->
-  <walls shortLift="0.08" taperFraction="0.2" heightStepMeters="0.05" faceMinimumPixels="1" capMinimumPixels="1" strokeMinimumPixels="1"
-         notchMinimumPixels="1" lineOutlineMix="0.60" strokeWallFraction="0.11" strokeThinBelowPixelsPerMeter="24"
+  <walls shortLift="0.08" taperFraction="0.2" heightStepMeters="0.05" faceMinimumPixels="1" capMinimumPixels="1"
+         notchMinimumPixels="1" lineOutlineMix="0.60" strokeWallFraction="0.11"
          detailLevels="2, 4, 8, 16, 24, 48, 96, 160"/>
   <!-- Built floors (walls-with-height.md, section 17). A floor's joints draw at a detail level
        where its rows are at least this many screen pixels apart; farther out it is its flat
-       colour. At least twice the walls' strokeMinimumPixels, at most 32. Every other pixel
+       colour. At least twice partOutline's minimumPixels, at most 32. Every other pixel
        rule is the walls'. -->
   <floors boardMinimumPixels="4"/>
   <!-- Fractions of the cap's width: the line's width, and how far its centre is in from the lit

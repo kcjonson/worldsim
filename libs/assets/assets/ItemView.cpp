@@ -369,8 +369,8 @@ namespace assets {
 				projected.push_back(projectToView({point, part.bottomMeters}, config));
 				projected.push_back(point + lift);
 			}
-			appendClosedStroke(convexHull(std::move(projected)), config.outlineColor, config.outlineWidthMeters, out);
-			appendClosedStroke(top, config.outlineTopColor, config.outlineTopWidthMeters, out);
+			appendClosedStroke(convexHull(std::move(projected)), config.outlineColor, config.lineWidthMeters(config.outlineWidthMeters, pixelsPerMeter), out);
+			appendClosedStroke(top, config.outlineTopColor, config.lineWidthMeters(config.outlineTopWidthMeters, pixelsPerMeter), out);
 			return out;
 		}
 
@@ -693,15 +693,19 @@ namespace assets {
 		return turns;
 	}
 
-	float itemReachMeters(const PartsAsset& parts, const ViewConfig& config) {
-		float reach = 0.0F;
+	float itemReachMeters(const AssetDefinition& def, const ViewConfig& config) {
+		if (def.parts == nullptr) {
+			return 0.0F;
+		}
+		const PartsAsset& parts = *def.parts;
+		float			  reach = 0.0F;
 		for (size_t i = 0; i < parts.placements.size(); ++i) {
 			const float lift = parts.parts[parts.placements[i].part].topMeters * config.heightRatio;
 			for (const glm::vec2& point : parts.placedFootprints[i]) {
 				reach = std::max(reach, std::hypot(point.x, point.y) + lift);
 			}
 		}
-		return reach + config.outlineHalfWidthMeters();
+		return reach + config.outlineReachMeters(def.detailLevels);
 	}
 
 	StripLayout stripLayout(const AssetDefinition& def, uint32_t turnQuanta, const ViewConfig& config) {
@@ -711,7 +715,7 @@ namespace assets {
 		}
 		const PartsAsset& parts = *def.parts;
 		const float		  turnRadians = turnRadiansFromQuanta(turnQuanta);
-		const float		  pad = config.outlineHalfWidthMeters();
+		const float		  pad = config.outlineReachMeters(def.detailLevels);
 
 		std::vector<std::vector<glm::vec2>> footprints(parts.placements.size());
 		for (size_t i = 0; i < parts.placements.size(); ++i) {
@@ -759,7 +763,7 @@ namespace assets {
 				occupants.push_back({.ring = footprints[i], .liftMeters = part.topMeters * config.heightRatio, .id = i});
 			}
 		}
-		for (DepthStrip& cut : cutDepthStrips(colliderRings, occupants, config).strips) {
+		for (DepthStrip& cut : cutDepthStrips(colliderRings, occupants, pad, config).strips) {
 			ItemStrip& strip = layout.strips.emplace_back();
 			strip.anchorLocalY = cut.anchorLocalY;
 			strip.backLocalY = cut.backLocalY;
@@ -797,7 +801,7 @@ namespace assets {
 		const std::vector<uint32_t>	   order = partsDrawOrder(parts, turnRadians);
 		const std::vector<VisibleFace> faces = visibleFaces(parts, turnRadians, config);
 
-		view.reachMeters = itemReachMeters(parts, config);
+		view.reachMeters = itemReachMeters(def, config);
 		// The build stops as soon as it passes the limit, so a def past it pays for no full build or mesh. The assembled
 		// view holds at least every placement mesh's vertices (each triangle lands in a strip, cut ones split), so their
 		// running sum is a bound from below. It is not quite one in two cases, each a few vertices at most: an outline
@@ -876,7 +880,7 @@ namespace assets {
 		const float		   turnRadians = turnRadiansFromQuanta(turnQuanta);
 		// A millimetre more for rounding the footprints to millimetres and another for the one union's simplification,
 		// either of which may cut that far inside, so the outline's stroke stays within the silhouette.
-		const std::int64_t pad = geometry::quantize(cedar::Vec2{config.outlineHalfWidthMeters(), 0.0F}).x + 1 + geometry::kBooleanSimplifyEpsMm;
+		const std::int64_t pad = geometry::quantize(cedar::Vec2{config.outlineReachMeters(def.detailLevels), 0.0F}).x + 1 + geometry::kBooleanSimplifyEpsMm;
 		std::vector<geometry::Ring> shapes;
 		for (uint32_t placement = 0; placement < parts.placements.size(); ++placement) {
 			const std::vector<glm::vec2> footprint = turnedFootprint(parts, placement, turnRadians);

@@ -123,6 +123,42 @@ TEST_F(FigureMeshTest, ANodeAppearsAtTheLevelItsLodNames) {
 	}
 }
 
+// Section 5.7: a rim reaches past its part by the view config's one line rule: a pixel at the 24 and 48 levels, where
+// half the part outline is less, and that half at the 96 level, where it is more. A view that holds lines only from 48
+// leaves the 24 level's rim as written.
+TEST_F(FigureMeshTest, ARimReachesAPixelWhereTheViewHoldsALine) {
+	// How far the rim's leftmost vertex lies past the leftmost vertex of anything else: the reach of the rim round
+	// the arm, or a little more where the hull's corner is mitred there.
+	const auto reach = [](const FigureMesh& built, const ViewConfig& view) {
+		float rim = 1.0e9F;
+		float fill = 1.0e9F;
+		for (size_t vertex = 0; vertex < built.mesh.vertices.size(); ++vertex) {
+			const cedar::Color& color = built.mesh.colors[vertex];
+			const bool			rimmed = color.r == view.outlineColor.r && color.g == view.outlineColor.g && color.b == view.outlineColor.b;
+			(rimmed ? rim : fill) = std::min(rimmed ? rim : fill, built.mesh.vertices[vertex].x);
+		}
+		return fill - rim;
+	};
+	const auto within = [](float value, float least) { return value >= least - 1.0e-4F && value <= least * 1.2F; };
+	EXPECT_TRUE(within(reach(build("stand", 0.0F, 0.0F, 24.0F), human->view), 1.0F / 24.0F)) << reach(build("stand", 0.0F, 0.0F, 24.0F), human->view);
+	EXPECT_TRUE(within(reach(build("stand", 0.0F, 0.0F, 48.0F), human->view), 1.0F / 48.0F)) << reach(build("stand", 0.0F, 0.0F, 48.0F), human->view);
+	EXPECT_TRUE(within(reach(build("stand", 0.0F, 0.0F, 96.0F), human->view), human->view.outlineHalfWidthMeters()))
+		<< reach(build("stand", 0.0F, 0.0F, 96.0F), human->view);
+
+	ViewConfig heldCloser = human->view;
+	heldCloser.outlineHeldFromPixelsPerMeter = 48.0F;
+	const FigureMesh written = buildFigureMesh({
+		.figure = *human->figure,
+		.body = human->body,
+		.outfit = human->settler,
+		.clip = *human->figure->clip("stand"),
+		.pins = {.handSurface = 0.9F},
+		.level = detailLevelFor(human->figure->detailLevels, 24.0F),
+		.view = heldCloser,
+	});
+	EXPECT_TRUE(within(reach(written, heldCloser), heldCloser.outlineHalfWidthMeters())) << reach(written, heldCloser);
+}
+
 TEST_F(FigureMeshTest, OutlineHullsAreTheReferenceLevelsWhateverIsDrawn) {
 	const FigureMesh coarse = build("walk", 0.25F, 30.0F, 4.0F, true);
 	const FigureMesh reference = build("walk", 0.25F, 30.0F, 24.0F, true);

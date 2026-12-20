@@ -215,7 +215,7 @@ namespace {
 				nearestDistance = distance;
 				nearest = strip;
 			}
-			if (distance <= config.outlineHalfWidthMeters()) {
+			if (distance <= config.outlineReachMeters(def->detailLevels)) {
 				const float anchor = assets::computeAnchorY(position.y, layout->layout.strips[strip].anchorLocalY, 1.0F);
 				front = front.has_value() ? std::max(*front, anchor) : anchor;
 			}

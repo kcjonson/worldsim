@@ -68,7 +68,7 @@ A colonist changes route as it moves: the instanced route at rest, the batched r
 | Colonist at rest | SVG, one mesh part per shape | One, every zoom | Instanced | Yes, once the mesh has bands |
 | Colonist in motion | Same mesh, parts posed on the CPU each frame | None kept | Batched | No |
 | Dropped items, piles, crates | SVG | One, every zoom | Instanced | Yes |
-| Placed items | Parts items | One view per template, turn, and detail level (8, 24, 60 where the def lists them) | Instanced | Only when `ItemView` builds bands itself |
+| Placed items | Parts items | One view per template, turn, and detail level (8, 24, 48, 60 where the def lists them) | Instanced | Only when `ItemView` builds bands itself |
 | Placement ghost, item overlays, previews, thumbnails | The mesh of what they show | None kept | Batched | No |
 | Walls, floors, openings | Their own | Per detail level | Instanced, and batched for a ghost or a blueprint opening | Soft already, by baked alpha |
 | Oak, maple | Lua | One per template per level: 2, 4, 8, 24, 40, 80 px a metre (`OakTree.xml:48`, `MapleTree.xml:42`) | Instanced | Yes |

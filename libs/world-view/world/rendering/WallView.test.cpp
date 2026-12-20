@@ -439,7 +439,7 @@ namespace {
 		EXPECT_NEAR(reach.minY, -0.2F, 0.0005F);
 		EXPECT_NEAR(reach.maxY, 3.8F, 0.0005F);
 
-		// A line is strokeMinimumPixels wide at the least. At 4 px a metre the wall is 0.6 px and its line a pixel,
+		// A line is partOutline minimumPixels wide at the least. At 4 px a metre the wall is 0.6 px and its line a pixel,
 		// 0.25 m: the two ramps meet on the centreline, the one place it is whole.
 		const worldview::WallView farOut = eastWest(4.0F);
 		ASSERT_TRUE(farOut.error.empty()) << farOut.error;
@@ -1048,7 +1048,7 @@ namespace {
 		EXPECT_FALSE(reachOf(tee, line, -0.08F, -0.07F).empty());
 	}
 
-	// Section 7.5: at a level under strokeThinBelowPixelsPerMeter a standing wall's strokes are at most strokeWallFraction
+	// Section 7.5: at a level under partOutline heldFromPixelsPerMeter a standing wall's strokes are at most strokeWallFraction
 	// of the wall's width, the hold at a pixel given up, and a stroke narrower than its feather is as much fainter. A
 	// Standard wall at 16 px a metre: its silhouette, 0.03 m held at a pixel (0.0625 m) where the limit does not apply,
 	// is 0.11 of 0.2 m, 0.022 m. Round the south face's base edge, 0.1 m south of the centreline, it reaches half that
@@ -1080,11 +1080,11 @@ namespace {
 		EXPECT_NEAR(peakOf(thinned, strokeColor), 0.022F / kFeather, 0.001F);
 		EXPECT_NEAR(peakOf(thinned, topColor), topColor.a * 0.022F / kFeather, 0.001F);
 
-		config.walls.strokeThinBelowPixelsPerMeter = 16.0F;
+		config.outlineHeldFromPixelsPerMeter = 16.0F;
 		const worldview::WallView held = view();
 		EXPECT_NEAR(reachOf(held, strokeColor).maxY, 0.1F + kFeather, 0.0005F);
 		EXPECT_NEAR(peakOf(held, strokeColor), 1.0F, 0.001F);
-		config.walls.strokeThinBelowPixelsPerMeter = 24.0F;
+		config.outlineHeldFromPixelsPerMeter = 24.0F;
 
 		// Past x 3.5 is the Heavy wall alone, its base edge 0.15 m south.
 		world = construction::ConstructionWorld();
@@ -3771,7 +3771,7 @@ namespace {
 								const double thicknessMeters = static_cast<double>(segment.halfThicknessMm) * 0.002;
 								const glm::dvec2 run{static_cast<double>(segment.b.x - segment.a.x), static_cast<double>(segment.b.y - segment.a.y)};
 								outlineMeters += 2.0 * (glm::length(run) * 0.001 + thicknessMeters);
-								widestLine = std::max({widestLine, thicknessMeters, static_cast<double>(config.walls.strokeMinimumPixels / density) + 0.001});
+								widestLine = std::max({widestLine, thicknessMeters, static_cast<double>(config.outlineMinimumPixels / density) + 0.001});
 							}
 							for (const int steps : kSteps) {
 								for (const SegmentId segment : laid.leading) {

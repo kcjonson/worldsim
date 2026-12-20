@@ -53,7 +53,7 @@ There is one figure. Never write a simpler copy of it for far zooms: write one f
 | A garment piece | `lod` on `<piece>` | Not worn: nothing stands off it. |
 | A garment decal | `lod` on `<line>`, `<patch>`, `<ring>` | Not drawn. |
 
-The dark rim round every shape is not written on the figure: it is the outline every placed item and wall has, `<partOutline>` in `assets/config/rendering/view.xml`. Its colour is that element's `color`, and it reaches half its `widthMeters` past the shape, as far as an item's outline reaches past the item. A line never draws thinner than 0.75 of a pixel, so a rim on a very small figure covers most of it. The Human has no rims below 24 pixels a metre for that reason.
+The dark rim round every shape is not written on the figure: it is the outline every placed item and wall has, `<partOutline>` in `assets/config/rendering/view.xml`. Its colour is that element's `color`, and it reaches half its `widthMeters` past the shape, as far as an item's outline reaches past the item. From 24 pixels a metre up (`heldFromPixelsPerMeter` on that element) no line of a figure draws thinner than one screen pixel (`minimumPixels`), the same least width an item's and a wall's outline have. A rim that wide on a very small figure would cover most of it, so the Human has no rims below 24 pixels a metre.
 
 ### The def
 

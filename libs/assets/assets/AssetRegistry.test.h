@@ -159,13 +159,13 @@ namespace assets {
     <anchor bearingDegrees="180" tone="0.56"/>
     <anchor bearingDegrees="270" tone="0.88"/>
   </faceTone>
-  <partOutline color="#33241A" widthMeters="0.03" topColor="#33241A" topWidthMeters="0.025" topOpacity="0.8"/>
+  <partOutline color="#33241A" widthMeters="0.03" topColor="#33241A" topWidthMeters="0.025" topOpacity="0.8" minimumPixels="1" heldFromPixelsPerMeter="24"/>
   <drawings aspectTolerance="0.01" curveToleranceMeters="0.002" overflowMeters="0.01" faceDetailMinWidthMeters="0.04"/>
   <depthStripWidthMeters>0.25</depthStripWidthMeters>
   <depthStripRiseMeters>0.1</depthStripRiseMeters>
   <depthStripMergeMeters>0.02</depthStripMergeMeters>
-  <walls shortLift="0.08" taperFraction="0.2" heightStepMeters="0.05" faceMinimumPixels="1" capMinimumPixels="1" strokeMinimumPixels="1"
-         notchMinimumPixels="1" lineOutlineMix="0.60" strokeWallFraction="0.11" strokeThinBelowPixelsPerMeter="24"
+  <walls shortLift="0.08" taperFraction="0.2" heightStepMeters="0.05" faceMinimumPixels="1" capMinimumPixels="1"
+         notchMinimumPixels="1" lineOutlineMix="0.60" strokeWallFraction="0.11"
          detailLevels="2, 4, 8, 16, 24, 48, 96, 160"/>
   <wallHighlight widthFraction="0.25" insetFraction="0.3" lighten="0.18"/>
   <floors boardMinimumPixels="4"/>

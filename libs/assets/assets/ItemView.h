@@ -87,7 +87,7 @@ namespace assets {
 
 	/// Where each strip of a layout draws, as vector polygons (section 15), by strip: each of its pieces is the piece's
 	/// placement footprint between the piece's x values, lifted as the view lifts it (its sides from the part's bottom to
-	/// its top, and its top), as one convex polygon, which holds the piece's triangles but for the outline's half width.
+	/// its top, and its top), as one convex polygon, which holds the piece's triangles but for the outline's reach.
 	/// What the selection outline's cuts and a click on overlapping items are both told apart by.
 	[[nodiscard]] std::vector<std::vector<std::vector<glm::vec2>>> stripRegions(
 		const PartsAsset& parts, const StripLayout& layout, float turnRadians, const ViewConfig& config
@@ -185,11 +185,12 @@ namespace assets {
 
 	/// A parts def's selection silhouette at a turn (section 15), from its footprints alone, no drawing read and
 	/// nothing tessellated: each placement's footprint lifted from its bottom to its top, as one convex polygon, grown
-	/// by the outline's half width, and all of them unioned. That holds everything the view draws.
+	/// by the outline's reach, and all of them unioned. That holds everything the view draws.
 	[[nodiscard]] ItemSilhouette buildItemSilhouette(const AssetDefinition& def, uint32_t turnQuanta, const ViewConfig& config);
 
 	/// The farthest any drawn point of a parts item reaches from its pivot at any turn: the largest |p| +
-	/// top * heightRatio over every placed footprint vertex p, plus the outline's half width.
-	[[nodiscard]] float itemReachMeters(const PartsAsset& parts, const ViewConfig& config);
+	/// top * heightRatio over every placed footprint vertex p, plus the outline's reach at the widest of its levels.
+	/// 0 for a def that isn't parts.
+	[[nodiscard]] float itemReachMeters(const AssetDefinition& def, const ViewConfig& config);
 
 } // namespace assets

@@ -278,7 +278,7 @@ Age stages of a tree. Replaces variantCount; a def with both drops the block. Ea
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
-| (text) | number list | pixels per metre | - | 1 to 8 numbers above 0, strictly ascending | no | Comma-separated screen densities a mesh is cut for. Read only for a procedural, parts, or figure asset; on a simple asset the element is dropped. A figure must have one, and it must list 24 ([Figures](figures.md#detaillevels)). |
+| (text) | number list | pixels per metre | - | 1 to 8 numbers above 0, strictly ascending | no | Comma-separated screen densities a mesh is cut for. Read only for a procedural, parts, or figure asset; on a simple asset the element is dropped. A figure must have one, and it must list 24 ([Figures](figures.md#detaillevels)). A parts asset's dark outline is at least one screen pixel wide at each listed density of 24 or more, so list 24 and 48 for its outline to match a wall's at every zoom; with no list it has one view and its outline thins as the camera pulls back. |
 
 ### Ground elements
 
