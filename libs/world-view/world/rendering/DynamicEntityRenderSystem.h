@@ -41,7 +41,7 @@ private:
     // Per-frame backing store for animated entities' per-part transforms. A deque so push_back
     // keeps earlier entries' addresses stable (EntitySprite::partTransforms points in here).
     // Cleared at the top of each update.
-    std::deque<std::vector<assets::PartTransform>> m_partXformStore;
+    std::deque<std::vector<assets::PartTransform>> partTransformStore;
 };
 
 }  // namespace worldview

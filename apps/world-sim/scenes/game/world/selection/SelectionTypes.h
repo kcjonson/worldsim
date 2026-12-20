@@ -5,6 +5,7 @@
 // Uses std::variant to represent different selection states:
 // - NoSelection: Nothing selected (panel hidden)
 // - ColonistSelection: An ECS colonist entity
+// - AnimalSelection: A wild animal (ECS entity with WildAnimal)
 // - WorldEntitySelection: A placed world entity (bush, tree, etc.)
 // - CraftingStationSelection / FurnitureSelection: ECS stations and storage furniture
 // - ResourcePileSelection: A loose ground pile (ECS entity with a ResourceStack)
@@ -28,6 +29,11 @@ struct NoSelection {};
 
 /// A colonist (ECS entity) is selected
 struct ColonistSelection {
+	ecs::EntityID entityId;
+};
+
+/// A wild animal (ECS entity with WildAnimal) is selected
+struct AnimalSelection {
 	ecs::EntityID entityId;
 };
 
@@ -115,6 +121,7 @@ struct RoomSelection {
 using Selection = std::variant<
 	NoSelection,
 	ColonistSelection,
+	AnimalSelection,
 	WorldEntitySelection,
 	CraftingStationSelection,
 	FurnitureSelection,

@@ -7,6 +7,7 @@
 // This decouples the panel from specific data sources.
 
 #include "scenes/game/ui/components/InfoSlot.h"
+#include "scenes/game/world/orders/MarkOrder.h"
 #include "scenes/game/world/selection/SelectionTypes.h"
 
 #include <assets/AssetRegistry.h>
@@ -23,35 +24,24 @@ namespace world_sim {
 /// Callback to query remaining resource count for a world entity
 using ResourceQueryCallback = std::function<std::optional<uint32_t>(const std::string& defName, world::WorldPoint point)>;
 
-/// Convert a Selection variant into panel content.
-/// Returns std::nullopt for NoSelection (panel should hide).
-/// Colonists, foundations, and rooms answer std::nullopt here: EntityInfoModel::refresh adapts them directly.
-/// @param constructionWorld Topology store for WallSegment/Opening/FloorRemoval selection (nullable).
-/// @param onDemolishWallSegment Callback for a wall segment's Demolish segment (or Cancel) button (nullable).
-/// @param onDemolishOpening Callback for an opening's Demolish (or Cancel) button (nullable).
-[[nodiscard]] std::optional<PanelContent> adaptSelection(
-	const Selection&							   selection,
-	const ecs::World&							   world,
-	const assets::AssetRegistry&		   registry,
-	const ResourceQueryCallback&				   queryResources = {},
-	const construction::ConstructionWorld* constructionWorld = nullptr,
-	const std::function<void()>&				   onDemolishWallSegment = {},
-	const std::function<void()>&				   onDemolishOpening = {}
-);
-
 /// Convert colonist data into tabbed panel content (ColonistPanelData):
 /// header (name/mood/current task), needs bars, gear (hands/belt/backpack/carry),
 /// and the controlled flag for the Draft/Release button.
 /// @note Non-const world: task progress goes through adapters::getColonistActivity.
 [[nodiscard]] PanelContent adaptColonistStatus(ecs::World& world, ecs::EntityID entityId);
 
+/// What a world entity's panel shows besides the entity: what is left on it, and its order button.
+struct WorldEntityPanelArgs {
+	/// What is left on it (null: not shown).
+	ResourceQueryCallback queryResources;
+	/// Its order button (Chop, or Cancel chop while the player's mark is on it); none for no button.
+	std::optional<MarkButton> markButton;
+	/// The button's press.
+	std::function<void()> onMarkButton;
+};
+
 /// Convert world entity data into panel content
-/// @param queryResources Optional callback to query remaining resource count
-[[nodiscard]] PanelContent adaptWorldEntity(
-	const assets::AssetRegistry& registry,
-	const WorldEntitySelection& selection,
-	const ResourceQueryCallback& queryResources = {}
-);
+[[nodiscard]] PanelContent adaptWorldEntity(const assets::AssetRegistry& registry, const WorldEntitySelection& selection, const WorldEntityPanelArgs& args);
 
 /// Convert furniture entity data into panel content
 /// Shows [Place] button for packaged furniture, [Move] button for placed furniture
@@ -78,6 +68,9 @@ using ResourceQueryCallback = std::function<std::optional<uint32_t>(const std::s
 
 /// Convert a loose ground thing (a bio pile) into panel content: its label.
 [[nodiscard]] PanelContent adaptGroundThing(const assets::AssetRegistry& registry, const GroundThingSelection& selection);
+
+/// Convert a wild animal into panel content: its creature's label, that it is wild, and what it is doing.
+[[nodiscard]] PanelContent adaptAnimal(const ecs::World& world, const assets::AssetRegistry& registry, const AnimalSelection& selection);
 
 /// Foundation panel action callbacks, each nullable.
 struct FoundationActions {

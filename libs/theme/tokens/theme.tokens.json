@@ -749,6 +749,54 @@
           "hex": "#45c7c0"
         }
       },
+      "mark-chop": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.6588,
+            0.4627,
+            0.2902
+          ],
+          "hex": "#a8764a"
+        }
+      },
+      "mark-harvest": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.8157,
+            0.4392,
+            0.7059
+          ],
+          "hex": "#d070b4"
+        }
+      },
+      "mark-mine": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.5608,
+            0.6902,
+            0.8784
+          ],
+          "hex": "#8fb0e0"
+        }
+      },
+      "mark-hunt": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.7059,
+            0.549,
+            0.9412
+          ],
+          "hex": "#b48cf0"
+        }
+      },
       "scrim": {
         "$type": "color",
         "$value": {

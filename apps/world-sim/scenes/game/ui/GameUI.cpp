@@ -136,6 +136,7 @@ namespace world_sim {
 			.onDemolishWallSegment = args.onDemolishWallSegment,
 			.onDemolishOpening = args.onDemolishOpening,
 			.onCancelRemoval = args.onCancelRemoval,
+			.markOrders = args.markOrders,
 		});
 
 		// The right: the minimap, the resources and the global task list, restacking as they grow.

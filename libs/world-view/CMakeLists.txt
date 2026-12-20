@@ -131,11 +131,26 @@ if(BUILD_TESTING)
         else()
             target_compile_options(world-view-tests PRIVATE -O0 -g)
         endif()
-        worldsim_add_test(world-view-tests world-view-tests)
-        # TIMEOUT is the only hang guard. On the Linux CI job the GL tests run on Mesa
-        # llvmpipe: 69 s there with half of them up (2026-11-10). Keep it at least 2.5x
-        # the measured wall time.
-        set_tests_properties(world-view-tests PROPERTIES TIMEOUT 300)
+        # gtest shards, as sim-tests runs, so `ctest -j4` runs them side by side; gtest deals
+        # the tests out round-robin by index.
+        #
+        # TIMEOUT is per shard, and it is the only hang guard. On the Linux CI job the GL
+        # tests run on Mesa llvmpipe.
+        # Calibration (2026-12-19, Debug, Windows CI, ctest -j4): unsharded, 138-295 s over
+        # sixteen runs (median 187), and a 300 s timeout on a runner about 2x slow. Those
+        # runs' tests, dealt as gtest deals them, give median shards 57 and 140 s (slowest
+        # seen 214); shard 1 draws VisibilityCoverTest's 64 s fifty-walker test. A 2x-slow
+        # runner puts the slowest at 280 s, and 720 s is 2.6x that.
+        # If shard times grow, remeasure and keep TIMEOUT at least 2.5x the slowest shard on a
+        # 2x-slow runner.
+        set(WORLD_VIEW_TESTS_SHARDS 2)
+        math(EXPR worldViewTestsLastShard "${WORLD_VIEW_TESTS_SHARDS} - 1")
+        foreach(shard RANGE ${worldViewTestsLastShard})
+            worldsim_add_test(world-view-tests-${shard} world-view-tests)
+            set_tests_properties(world-view-tests-${shard} PROPERTIES
+                TIMEOUT 720
+                ENVIRONMENT "GTEST_TOTAL_SHARDS=${WORLD_VIEW_TESTS_SHARDS};GTEST_SHARD_INDEX=${shard}")
+        endforeach()
     endif()
 
     file(GLOB_RECURSE WORLD_VIEW_BENCHMARK_SOURCES CONFIGURE_DEPENDS

@@ -267,9 +267,10 @@ namespace ecs {
 		// Assign ID
 		goal.id = nextGoalId++;
 
-		// Check for duplicate destination - only for top-level goals (no parent)
-		// Child goals (Harvest/Haul) can share a destination with their parent Craft goal
-		if (!goal.parentGoalId.has_value()) {
+		// Check for duplicate destination - only for top-level goals (no parent) with a destination entity
+		// Child goals (Harvest/Haul) can share a destination with their parent Craft goal, and goals on a place, not an
+		// entity (a mark's), are told apart by their own data
+		if (indexedByDestination(goal)) {
 			auto existing = destinationToGoal.find(goal.destinationEntity);
 			if (existing != destinationToGoal.end()) {
 				// Goal already exists for this destination - update in place but keep
@@ -518,9 +519,9 @@ namespace ecs {
 	}
 
 	void GoalTaskRegistry::addToIndices(const GoalTask& goal) {
-		// Destination index - only for top-level goals
+		// Destination index - only for top-level goals on an entity
 		// Child goals share their parent's destination
-		if (!goal.parentGoalId.has_value()) {
+		if (indexedByDestination(goal)) {
 			destinationToGoal[goal.destinationEntity] = goal.id;
 		}
 
@@ -537,8 +538,8 @@ namespace ecs {
 	}
 
 	void GoalTaskRegistry::removeFromIndices(const GoalTask& goal) {
-		// Destination index - only for top-level goals
-		if (!goal.parentGoalId.has_value()) {
+		// Destination index - only for top-level goals on an entity
+		if (indexedByDestination(goal)) {
 			destinationToGoal.erase(goal.destinationEntity);
 		}
 

@@ -330,7 +330,7 @@ namespace ecs {
 		collection.sourceDefName = def->defName;
 		if (def->capabilities.harvestable.has_value()) {
 			const auto& harvestable = *def->capabilities.harvestable;
-			if (!ecs::inventoryHoldsToolType(actor.inventory, registry, harvestable.requiredToolType)) {
+			if (!ecs::holdsToolToCut(actor.inventory, registry, def)) {
 				LOG_DEBUG(Engine, "[Chain] Cannot cut %s without a %s", def->defName.c_str(), harvestable.requiredToolType.c_str());
 				return DoStart::Refused;
 			}

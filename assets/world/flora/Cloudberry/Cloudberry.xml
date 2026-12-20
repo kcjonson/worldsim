@@ -20,7 +20,7 @@
     </animation>
 
     <capabilities>
-      <harvestable yield="Berry" amountMin="2" amountMax="5" durability="300"
+      <harvestable order="harvest" yield="Berry" amountMin="2" amountMax="5" durability="300"
                    destructive="false" regrowthTime="3600.0"/>
     </capabilities>
 

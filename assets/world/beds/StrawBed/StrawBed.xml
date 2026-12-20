@@ -64,5 +64,7 @@
     <clearance>
       <rect minX="-1.0" minY="0.45" maxX="1.0" maxY="1.15"/>
     </clearance>
+    <!-- He lies on the middle of the mattress, head at the headboard. -->
+    <usePose motion="sleep" x="-0.26" y="0" turns="true"/>
   </AssetDef>
 </AssetDefinitions>

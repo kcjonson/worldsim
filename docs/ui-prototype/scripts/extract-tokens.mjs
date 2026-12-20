@@ -71,7 +71,7 @@ function category(name) {
 	if (/(density|opacity)/.test(name)) return "texture";
 	if (/^(panel-|corner-)/.test(name)) return "structural";
 	if (/^shadow-/.test(name)) return "shadow";
-	if (/^(bg-|line-|accent|data|text|status-|scrim)/.test(name)) return "color";
+	if (/^(bg-|line-|accent|data|text|status-|mark-|scrim)/.test(name)) return "color";
 	return "other";
 }
 

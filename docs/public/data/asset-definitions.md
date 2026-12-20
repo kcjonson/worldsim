@@ -65,7 +65,7 @@ Source SVG for a simple asset. Repeatable; each element adds one file.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
-| (text) | path | - | - | - | no | Animation clips file (root element `<Motion>`). |
+| (text) | path | - | - | - | no | Animation clips file (root element `<Motion>`): the walk, work, and sleep clips of a creature drawn from named SVG parts. Format: `docs/technical/vector-graphics/creature-motion.md`. |
 
 ### worldHeight
 
@@ -145,6 +145,7 @@ What colonists can do with the asset. Each capability is a child element; one as
 | craftable | element | - | - | - | no | Marker, no attributes. |
 | storage | element | - | - | - | no | Child elements below. |
 | washable | element | - | - | - | no | Marker, no attributes. |
+| sittable | element | - | - | - | no | Attribute: comfort (number from 0 to 100, default 50), read as a quality is. |
 
 The quality attribute is a number from 0 to 100, 50 when left out; the player sees it as a tier (Terrible, Poor, Normal, Good, Excellent; thresholds in [entity-capabilities.md](../../design/game-systems/world/entity-capabilities.md#quality)). Anything else is an error and the capability is dropped.
 
@@ -164,6 +165,7 @@ A storage container. Its rules start as every item in the categories it lists, a
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
+| order | string | - | - | an id in `config/orders/marks.xml`: chop, harvest, mine | yes | The kind of mark the player puts on it, and so the work row its cut falls under. The game's config load fails one that leaves it out or names no mark kind taking harvestables. See [Marks](marks.md). |
 | yield | string | - | - | - | yes | defName of the item produced. Without it the capability is skipped. |
 | amountMin | integer | - | 1 | - | no | - |
 | amountMax | integer | - | 3 | - | no | - |
@@ -298,6 +300,7 @@ Read only when assetType is parts. A parts def builds a placed item (a station, 
 | placements | element | - | - | - | yes | `<place>` children, at least one. |
 | useAreas | element | - | - | - | no | Where a colonist stands to use the item. |
 | clearance | element | - | - | - | no | Ground kept free around the item. |
+| usePose | element | - | - | - | no | How a creature using the item is drawn. |
 | partsScript | path | - | - | - | no | Lua script, inside the item's folder, that adds to the parts. |
 
 #### part
@@ -323,6 +326,17 @@ Read only when assetType is parts. A parts def builds a placed item (a station, 
 #### useAreas and clearance
 
 Both hold shape children: `<around distanceMeters>`, `<circle x y radius>`, `<rect minX minY maxX maxY>`, and `<drawing file minX minY maxX maxY>`. `<useAreas>` shapes form one unnamed area, and `<area name="">` children (name required) add named areas. `<clearance>` also takes a `marginMeters` attribute (number, default 0) that widens it around the collider.
+
+#### usePose
+
+A creature running an action on the item is drawn at a point of the item, playing a motion clip, in place of where it stands and what its action plays. Only a parts def has one.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| motion | string | - | - | a motion clip's name | yes | Clip the creature plays (`sleep`). |
+| x | number | metres | 0 | - | no | Where it is drawn, in the item's frame, turning with the item as its use areas do. |
+| y | number | metres | 0 | - | no | As x. |
+| turns | bool | - | false | true, false | no | `true` (a bed): the creature is turned with the item and drawn facing down. `false`: it stays upright and faces the item's front, its +y side, to the nearest of the four directions. |
 
 ## Examples
 
@@ -387,7 +401,7 @@ The loader logs these. A message is quoted as in the code, with `%s` for text, `
 | `AssetDef '%s' <acceptedCategories> has an unknown element <%s>` | acceptedCategories has a child other than category; element names are case sensitive. Logged as an error and listed in the validation report. |
 | `AssetDef '%s' <acceptedCategories> lists no <category>; a <storage> without the element holds every category` | acceptedCategories is there with no category in it. Logged as an error and listed in the validation report. |
 | `AssetDef '%s' <storage> accepts an unknown category '%s' (RawMaterial, Food, Tool, Furniture)` | A storage `<category>` is not one of the four values, which the message ends with. Logged as an error and listed in the validation report. |
-| `AssetDef '%s' <%s> quality must be a number from 0 to 100, got "%s"; the capability is dropped` | An edible, drinkable, or sleepable quality is not a number, or is outside 0 to 100. Logged as an error and listed in the validation report; that capability is not loaded. |
+| `AssetDef '%s' <%s> quality must be a number from 0 to 100, got "%s"; the capability is dropped` | An edible, drinkable, or sleepable quality, or a sittable comfort, is not a number, or is outside 0 to 100. Logged as an error and listed in the validation report; that capability is not loaded. |
 | `AssetDef '%s' <collision><rect> is degenerate (max <= min); ignoring` | The rect has no area. |
 | `AssetDef '%s' <collision><polygon> has fewer than 3 points (%zu); ignoring` | The polygon has under 3 points. |
 | `AssetDef '%s' has <collision> with no valid <rect> or <polygon>; ignoring` | Neither child is present. |

@@ -69,10 +69,13 @@
 #include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldGrid.h>
 #include <ecs/components/Transform.h>
+#include <ecs/components/WildAnimal.h>
 #include <ecs/components/WorkQueue.h>
+#include <ecs/WildAnimals.h>
 #include <ecs/WorkingStation.h>
 #include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/ConstructionSystem.h>
+#include <ecs/systems/MarkSystem.h>
 #include <ecs/systems/MovementSystem.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
@@ -109,6 +112,7 @@
 #include <format>
 #include <iomanip>
 #include <limits>
+#include <map>
 #include <numbers>
 #include <string>
 #include <string_view>
@@ -214,6 +218,7 @@ namespace world_sim {
 		verb("leave-colony", &DevCommandHandler::devLeaveColony);
 		verb("episode", &DevCommandHandler::devEpisode);
 		verb("order", &DevCommandHandler::devOrder);
+		verb("mark", &DevCommandHandler::devMark);
 		verb("complete", &DevCommandHandler::devComplete);
 		verb("work", &DevCommandHandler::devWork);
 		verb("foundation", &DevCommandHandler::devFoundation, kFoundationLeastPoints);
@@ -241,6 +246,7 @@ namespace world_sim {
 			}));
 		};
 		view("colonists", &DevCommandHandler::serializeColonists);
+		view("animals", &DevCommandHandler::serializeAnimals);
 		view("construction", &DevCommandHandler::serializeConstruction);
 		registrations.push_back(server.stateProvider("drawing", [this] {
 			return drawingStateJson(
@@ -260,6 +266,7 @@ namespace world_sim {
 		view("stations", &DevCommandHandler::serializeStations);
 		view("storage", &DevCommandHandler::serializeStorage);
 		view("time", &DevCommandHandler::serializeTime);
+		view("marks", &DevCommandHandler::serializeMarks);
 		view("landing", &DevCommandHandler::serializeLanding);
 		view("summary", &DevCommandHandler::serializeSummary);
 		view("thoughttypes", &DevCommandHandler::serializeThoughtTypes);
@@ -506,6 +513,9 @@ namespace world_sim {
 		if (assets::AssetRegistry::Get().getDefinition(def) == nullptr) {
 			return reject("spawn: unknown asset '" + def + "'");
 		}
+		if (m_ctx.wildAnimals != nullptr && m_ctx.wildAnimals->isWild(def)) {
+			return devSpawnAnimals(cmd, def);
+		}
 		// Degrees clockwise, the front down the screen at 0, rounded to the turn quantum (rotatable-placed-items 3). Only a
 		// parts item draws turned, so only a parts def takes one: another's collider would turn and its picture wouldn't.
 		uint32_t turn = 0;
@@ -567,6 +577,45 @@ namespace world_sim {
 			body += (i > 0 ? "," : "") + std::to_string(static_cast<unsigned long long>(spawned[i]));
 		}
 		return app::DevResponse{.body = body + "],\"point\":" + devPointJson(*centre.point) + "}"};
+	}
+
+	app::DevResponse DevCommandHandler::devSpawnAnimals(const app::DevRequest& cmd, const std::string& creature) {
+		const auto reject = [this](const std::string& message) {
+			return app::DevResponse{.status = 400, .body = "{\"error\":\"" + jsonEscape(refuse(message).message) + "\"}"};
+		};
+		const DevPoint centre = pointParam(cmd, "at");
+		if (!centre.point) {
+			return reject("spawn: " + centre.error);
+		}
+		const world::WorldPoint at = *centre.point;
+		if (const std::string refusal = spawnGroundRefusal(*m_ctx.placement, m_ctx.navigation, creature, at, 0); !refusal.empty()) {
+			return reject(refusal);
+		}
+		const long	count = std::clamp(std::strtol(param(cmd, "n", "1").c_str(), nullptr, 10), 1L, kMostAnimalsSpawned);
+		const float scatter = std::strtof(param(cmd, "scatter", "1").c_str(), nullptr);
+		if (!std::isfinite(scatter)) {
+			return reject("spawn: scatter='" + param(cmd, "scatter") + "' is not a number of metres");
+		}
+		std::vector<ecs::EntityID> spawned;
+		for (long i = 0; i < count; ++i) {
+			const std::optional<world::WorldPoint> placed = m_ctx.navigation->nearestPathablePoint(at + glm::dvec2(spreadOffset(i, count, scatter)));
+			if (!placed.has_value() || !spawnGroundRefusal(*m_ctx.placement, m_ctx.navigation, creature, *placed, 0).empty()) {
+				continue;
+			}
+			spawned.push_back(m_ctx.wildAnimals->spawn(*m_ctx.world, creature, *placed));
+		}
+		const glm::vec2 atMeters(devMetersFromLanding(at));
+		if (spawned.empty()) {
+			return reject("spawn: none of the " + std::to_string(count) + " spots near (" + std::to_string(atMeters.x) + ", " +
+						  std::to_string(atMeters.y) + ") takes a " + creature);
+		}
+		LOG_INFO(Game, "[DevAPI] spawn: %zu/%ld x '%s' (animal) near (%.1f, %.1f)", spawned.size(), count, creature.c_str(), atMeters.x, atMeters.y);
+		m_ctx.ui->pushNotification("Dev", "Spawned " + std::to_string(spawned.size()) + " " + creature, sitka::ToastSeverity::Info);
+		std::string body = "{\"status\":\"ok\",\"verb\":\"spawn\",\"entities\":[";
+		for (std::size_t i = 0; i < spawned.size(); ++i) {
+			body += (i > 0 ? "," : "") + std::to_string(static_cast<unsigned long long>(spawned[i]));
+		}
+		return app::DevResponse{.body = body + "],\"point\":" + devPointJson(at) + "}"};
 	}
 
 	DevRefusal DevCommandHandler::devColonist(const app::DevRequest& cmd) {
@@ -1108,6 +1157,84 @@ namespace world_sim {
 		const glm::vec2 atMeters(devMetersFromLanding(at));
 		LOG_INFO(Game, "[DevAPI] order: #%llu %s at (%.1f, %.1f)", static_cast<unsigned long long>(id), name.c_str(), atMeters.x, atMeters.y);
 		return {};
+	}
+
+	DevRefusal DevCommandHandler::devMark(const app::DevRequest& cmd) {
+		// How far from at= the nearest thing is looked for.
+		constexpr float kMarkReachMeters = 2.0F;
+		auto*			marks = m_ctx.world->tryGetSystem<ecs::MarkSystem>();
+		if (marks == nullptr || m_ctx.entries == nullptr || m_ctx.placementIndex == nullptr) {
+			return refuse("mark: no mark system");
+		}
+		const bool									 clearing = param(cmd, "clear") == "1";
+		const std::string							 kindName = param(cmd, "kind");
+		const assets::EntryHandle<assets::MarkEntry> kind = m_ctx.entries->findMark(kindName);
+		if (!kind.valid() && !(clearing && kindName.empty())) {
+			return refuse("mark: no mark kind named \"" + kindName + "\"");
+		}
+		ecs::MarkRegistry& registry = marks->registry();
+		if (clearing && !hasParam(cmd, "at") && !hasParam(cmd, "box")) {
+			const std::size_t count = registry.size();
+			registry.clear();
+			return {.okFields = ",\"count\":" + std::to_string(count)};
+		}
+
+		// The things in reach that a mark of the kind takes: each a harvestable whose order names the kind.
+		const auto& assetRegistry = assets::AssetRegistry::Get();
+		const auto	takes = [&](const assets::PlacedEntity& thing) {
+			 const assets::AssetDefinition* definition = assetRegistry.getDefinition(thing.defName);
+			 if (definition == nullptr || !definition->capabilities.harvestable.has_value()) {
+				 return false;
+			 }
+			 return !kind.valid() || definition->capabilities.harvestable->orderKind == m_ctx.entries->marks[kind.index].id;
+		};
+		std::vector<const assets::PlacedEntity*> things;
+		const auto								 gather = [&](world::WorldPoint low, glm::vec2 size) {
+			  for (const world::ChunkCoordinate& coord : world::WorldGrid::active().chunksCovering(low, glm::dvec2(size))) {
+				  if (const assets::SpatialIndex* index = m_ctx.placementIndex->getChunkIndex(coord)) {
+					  for (const assets::PlacedEntity* thing : index->queryBox(low, size)) {
+						  if (takes(*thing)) {
+							  things.push_back(thing);
+						  }
+					  }
+				  }
+			  }
+		};
+		if (hasParam(cmd, "box")) {
+			const DevPoints corners = pointsParam(cmd, "box");
+			if (!corners.error.empty() || corners.points.size() != 2) {
+				return refuse("mark: box takes two corners, x0,y0;x1,y1" + (corners.error.empty() ? "" : ": " + corners.error));
+			}
+			const glm::dvec2		span = world::offsetExact(corners.points[0], corners.points[1]);
+			const world::WorldPoint low = corners.points[0] + glm::min(span, glm::dvec2(0.0));
+			gather(low, glm::vec2(glm::abs(span)));
+		} else {
+			const DevPoint at = pointParam(cmd, "at");
+			if (!at.point) {
+				return refuse("mark: " + at.error);
+			}
+			gather(*at.point + glm::dvec2(-kMarkReachMeters), glm::vec2(2.0F * kMarkReachMeters));
+			const auto nearest = std::ranges::min_element(things, {}, [&](const assets::PlacedEntity* thing) {
+				return glm::length(world::offset(*at.point, thing->point));
+			});
+			if (nearest == things.end() || glm::length(world::offset(*at.point, (*nearest)->point)) > kMarkReachMeters) {
+				return refuse("mark: nothing a mark of \"" + kindName + "\" takes within 2 m");
+			}
+			things = {*nearest};
+		}
+		const double now = simulationSeconds(*m_ctx.world);
+		std::size_t	 count = 0;
+		for (const assets::PlacedEntity* thing : things) {
+			const uint32_t defNameId = assetRegistry.getDefNameId(thing->defName);
+			if (clearing) {
+				count += registry.unmark(ecs::placeKey(thing->point, defNameId)) ? 1U : 0U;
+			} else {
+				registry.mark(kind, defNameId, thing->point, now);
+				++count;
+			}
+		}
+		LOG_INFO(Game, "[DevAPI] mark: %s %zu thing(s) %s", clearing ? "cleared" : "marked", count, kindName.c_str());
+		return {.okFields = ",\"count\":" + std::to_string(count)};
 	}
 
 	void DevCommandHandler::devComplete(const app::DevRequest& cmd) {
@@ -2334,6 +2461,38 @@ namespace world_sim {
 					<< ",\"max\":" << rule.maxAmount << "}";
 			}
 			out << "]}";
+		}
+		out << "]}";
+	}
+
+	void DevCommandHandler::serializeMarks(std::ostringstream& out) {
+		out << "{\"marks\":[";
+		const auto* marks = m_ctx.world->tryGetSystem<ecs::MarkSystem>();
+		bool		first = true;
+		for (const auto& [target, mark] : marks != nullptr ? marks->registry().all() : std::map<ecs::PlaceKey, ecs::Mark>{}) {
+			const std::string kind =
+				m_ctx.entries != nullptr && mark.kind.valid() ? m_ctx.entries->marks[mark.kind.index].id : std::string();
+			const glm::dvec2 meters = devMetersFromLanding(mark.position);
+			out << (first ? "" : ",") << "{\"kind\":\"" << jsonEscape(kind) << "\",\"def\":\""
+				<< jsonEscape(assets::AssetRegistry::Get().getDefName(mark.defNameId)) << "\",\"x\":" << meters.x << ",\"y\":" << meters.y
+				<< ",\"at\":" << devPointJson(mark.position) << ",\"placedAt\":" << mark.placedAt << ",\"state\":\""
+				<< ecs::markWaitName(mark.wait) << "\",\"goal\":" << mark.goalId << "}";
+			first = false;
+		}
+		out << "]}";
+	}
+
+	void DevCommandHandler::serializeAnimals(std::ostringstream& out) {
+		out << "{\"animals\":[";
+		bool first = true;
+		for (auto [entity, animal, location, appearance, task] :
+			 m_ctx.world->view<ecs::WildAnimal, ecs::Location, ecs::Appearance, ecs::Task>()) {
+			const glm::vec2 standing(devMetersFromLanding(location.point));
+			const auto*		movement = m_ctx.world->getComponent<ecs::MovementTarget>(entity);
+			out << (first ? "" : ",") << "{\"id\":" << static_cast<unsigned long long>(entity) << ",\"def\":\"" << jsonEscape(appearance.defName)
+				<< "\",\"x\":" << standing.x << ",\"y\":" << standing.y << pointField(entity) << ",\"task\":\"" << jsonEscape(task.reason)
+				<< "\",\"walking\":" << (movement != nullptr && movement->active ? "true" : "false") << "}";
+			first = false;
 		}
 		out << "]}";
 	}

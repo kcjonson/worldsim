@@ -36,6 +36,8 @@ The uses below are examples, not the whole list; any new thing drawn on the grou
 | Dumping zone | Rectangle, Freeform, Paint | Zones, stockpiles, fields, paths, and foundations | Yes | Refuses | This spec |
 | Path | Rectangle, Freeform, Paint | Paths, zones, stockpiles, fields, and foundations | Yes | Refuses | This spec |
 
+The [colony order](./colony-orders.md) tools borrow Rectangle's gesture to pick things on the map, but they draw no shape and aren't a use: nothing is placed, so none of this table applies.
+
 Paint is for areas whose edges follow the ground (fields, dumping zones, and paths, for example), never for foundations, whose edges are walls.
 
 Drawing makes new shapes only. No area is drawn on top of another area, of any kind: a field over a field, a field over a foundation, a dumping zone over a stockpile, and a foundation over a foundation are all invalid shapes, which read red with their reason ("Overlaps Field 2") and place nothing. An area that only shares an edge with another is a new area beside it. Whether two areas may touch at a single corner is the use's: fields, zones, and paths may touch each other and a foundation at a corner, and a foundation's clearance rule refuses a corner touch with another foundation. No area has holes, and a shape that would enclose ground it doesn't cover (a Paint movement that closes a ring, say) is invalid ("Would enclose a hole"). A wall is not an area: it stands inside its host foundation and meets other walls only at junctions, by the wall's own rules ([Building & Construction](./building-construction.md#walls)). An existing area changes only through [Modify](#modifying-a-shape); nothing drags an existing shape's points.

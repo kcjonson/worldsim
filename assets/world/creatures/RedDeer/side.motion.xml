@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Walk motion for the red deer's side views. Each <drive> is one animated channel of one part, about node 0 (its
+     pivot in the SVG): value = amp * fn(2*pi*(freq*phase + phase offset)), the walk phase advancing with its speed.
+     A four-beat walk: hind far, fore far, hind near, fore near, a quarter cycle apart. The body bobs twice a cycle
+     and the head nods with it. Rotation amp is degrees, posY SVG units. -->
+<Motion>
+  <clip name="walk" stride="1.2">
+    <drive part="leg_back_far"   node="0" channel="rotation" fn="sine" amp="16" freq="1" phase="0.0"/>
+    <drive part="leg_front_far"  node="0" channel="rotation" fn="sine" amp="14" freq="1" phase="0.25"/>
+    <drive part="leg_back_near"  node="0" channel="rotation" fn="sine" amp="16" freq="1" phase="0.5"/>
+    <drive part="leg_front_near" node="0" channel="rotation" fn="sine" amp="14" freq="1" phase="0.75"/>
+    <drive part="body"           node="0" channel="posY"     fn="sine" amp="0.8" freq="2" phase="0.0"/>
+    <drive part="tail"           node="0" channel="posY"     fn="sine" amp="0.8" freq="2" phase="0.0"/>
+    <drive part="head"           node="0" channel="rotation" fn="sine" amp="3"  freq="2" phase="0.1"/>
+  </clip>
+</Motion>

@@ -120,6 +120,10 @@ namespace ecs {
 		// a tier (tier is compared first).
 		int16_t storagePriorityBias = 0;
 
+		// Work on a player's mark only (ChainOffer::marked): the mark bonus, about one priority step, so a marked job wins
+		// over other work of its rung at a similar distance and loses to work right beside him. 0 for everything else.
+		int16_t markBonus = 0;
+
 		// Stable tiebreak key for deterministic option ordering. When two options have the same
 		// (tier, score) (e.g. two equidistant, equal-skill build sites), the sort must not fall back
 		// to container iteration order: the goal registry is backed by unordered containers, so that
@@ -156,7 +160,7 @@ namespace ecs {
 		/// distanceFactor dominates; skill and age refine; hysteresis sticks the in-progress option.
 		[[nodiscard]] float computeScore() const {
 			return distanceFactor + static_cast<float>(skillBonus) + static_cast<float>(taskAgeBonus) + static_cast<float>(hysteresisBonus) +
-				   static_cast<float>(storagePriorityBias);
+				   static_cast<float>(storagePriorityBias) + static_cast<float>(markBonus);
 		}
 
 		/// Lexicographic (tier, score) ordering: returns true if `a` is HIGHER priority than `b`.

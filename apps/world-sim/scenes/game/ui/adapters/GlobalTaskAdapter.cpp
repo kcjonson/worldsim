@@ -28,6 +28,7 @@ namespace world_sim::adapters {
 			switch (type) {
 				case ecs::GoalType::Harvest:
 				case ecs::GoalType::Clear:
+				case ecs::GoalType::Marked:
 					return 1;
 				case ecs::GoalType::Craft:
 					return 2;
@@ -48,6 +49,7 @@ namespace world_sim::adapters {
 			switch (type) {
 				case ecs::GoalType::Harvest:
 				case ecs::GoalType::Clear:
+				case ecs::GoalType::Marked:
 					return "Cut";
 				case ecs::GoalType::Haul:
 					return "Haul";

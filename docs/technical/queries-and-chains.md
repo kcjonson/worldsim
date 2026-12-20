@@ -557,7 +557,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
   <chain id="eat_a_meal">
     <have capability="edible" fetch="fetch_food"/>
     <go query="place_to_eat"/>
-    <do action="eat"/>
+    <do action="eat" claims="use"/>
   </chain>
   <chain id="fetch_food">
     <go query="food_to_eat"/>
@@ -616,7 +616,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <from capability="washable"/>
     <weigh fact="distance" by="-1"/>
   </query>
-  <action id="wash" label="Wash" seconds="1080" hands="free" interruptable="false">
+  <action id="wash" label="Wash" motion="work" seconds="1080" hands="free" interruptable="false">
     <restore need="hygiene" amount="100"/>
   </action>
 </behavior>
@@ -638,7 +638,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <weigh fact="sleep_quality" by="100"/>
     <weigh fact="distance" by="-1"/>
   </query>
-  <action id="sleep" label="Sleep" seconds="28800" hands="any" interruptable="true" pays="along" asleep="true">
+  <action id="sleep" label="Sleep" seconds="28800" hands="any" interruptable="true" pays="along" asleep="true" motion="sleep">
     <restore need="energy" amount="100" scaleBy="sleep_quality"/>
   </action>
 </behavior>
@@ -828,6 +828,10 @@ finish.
   gives nothing. `pays="along"` applies them as it goes, so an interrupted action keeps what it earned.
 - `asleep="true"` marks the creature asleep while the action runs: its suspended record counts for no
   one else ([What survives an interruption](#what-survives-an-interruption)).
+- `motion` names the motion clip the creature plays while the action runs (`motion="work"`, `motion="sleep"`);
+  left out, it plays none and stands. An item the action is run on may give its own with a `<usePose>`
+  ([asset definitions](../public/data/asset-definitions.md)), which the drawing takes over the action's
+  (`ecs::creaturePose`).
 - `on` names the target an action works on (a capability, `storage`, `loose_item`, or `packaged`),
   for action groups.
 
@@ -1003,7 +1007,7 @@ Number of one target, else the load refuses it. [Low-mood behaviors](#low-mood-b
 | `freshness` | item | 0 to 1 | 1 fresh, 0 spoiled |
 | `maker_opinion` | item | -1 to 1 | the creature's opinion of who made it, 0 when nobody did or the maker is unknown |
 | `fits_meal_time` | definition | 0 or 1 | the definition's `meal` tag names the meal of the hour, by the meal hours in the condition vocabulary |
-| `comfort` | definition | 0 to 1 | how comfortable a place to sit, sleep, or eat is, the `comfort` of the definition's furniture capability |
+| `comfort` | definition | 0 to 1 | how comfortable a thing is to sit on, the `comfort` of the definition's sittable capability over 100; 0 for a thing that is not sittable, and for a place |
 | `opinion` | item | -1 to 1 | for a human candidate, the creature's opinion of them |
 | `mood_source` | item | -1 to 1 | for a human candidate, how much of how the creature feels right now is about them, and which way: the held mood effects whose thought has that human as its subject, as a share of all it holds, below 0 when they have lowered its mood and above 0 when they have lifted it |
 | `human_mood` | item | 0 to 1 | for a human candidate, their mood over its 100 points; 0 in a row for any other candidate or a human with no mood |
@@ -1624,6 +1628,9 @@ The gathering and the pull, with their texts:
 </colonyWork>
 ```
 - `ages="false"` keeps the option from rising within its rung with its goal's age; left out, it rises.
+- `stopsWhenWithdrawn="true"` ends the work at once when its root goal goes, an uninterruptable action under way
+  included (a marked cut whose mark the player took off). Left out, an uninterruptable action finishes, as a build or a
+  teardown does.
 - `skill` names the skill the option scores with, as the sim names it; left out, the skill of the first action its chain
   performs.
 - `<category>` declares a category, its label, its default order, and `canDisable`. A colony member's
@@ -2816,7 +2823,7 @@ walks to a place to eat first:
 <chain id="eat_a_meal">
   <have capability="edible" fetch="fetch_food"/>
   <go query="place_to_eat"/>
-  <do action="eat"/>
+  <do action="eat" claims="use"/>
 </chain>
 <query id="place_to_eat">
   <from kind="dining_table"/>
@@ -2828,9 +2835,10 @@ walks to a place to eat first:
 ```
 
 Hunger's `<satisfiedBy>` rows are the one `eat_a_meal`. The kinds `dining_table` and `chair` are
-`<Kind>` declarations in `conditions/kinds.xml` that no furniture carries yet; with none known the query's only
-candidate is where the colonist stands, and it eats there. `comfort` is unanswered and reads 0 until a provider
-gives it.
+`<Kind>` declarations in `conditions/kinds.xml`: a chair is a thing with the sittable capability, which no furniture
+has yet (the Wooden Chair is plain furniture), and nothing is a dining table. With neither known the query's only candidate is where the colonist stands, and it eats there.
+`comfort` is a chair's sittable comfort over 100. The eat holds a use claim on the chair, as a sleep does on its
+bed, so two colonists never share one; a place has nothing to claim.
 
 Carried food is eaten first: the `have` is met by any edible unit in the pack, so a colonist carrying food walks to
 no food at all, and he eats what he carries until hunger reaches 95 or it runs out. With none, `fetch_food` takes a

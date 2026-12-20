@@ -44,7 +44,7 @@ namespace ecs::test {
 		static void expectIndexesAgreeWithGoalSet() {
 			auto&						 registry = GoalTaskRegistry::Get();
 			std::vector<const GoalTask*> all;
-			for (size_t type = 0; type <= static_cast<size_t>(GoalType::PlacePackaged); ++type) {
+			for (size_t type = 0; type <= static_cast<size_t>(GoalType::Marked); ++type) {
 				const auto ofType = registry.getGoalsOfType(static_cast<GoalType>(type));
 				all.insert(all.end(), ofType.begin(), ofType.end());
 			}
@@ -59,7 +59,7 @@ namespace ecs::test {
 				byType[goal->type].insert(goal->id);
 				if (goal->parentGoalId.has_value()) {
 					byParent[*goal->parentGoalId].insert(goal->id);
-				} else {
+				} else if (goal->destinationEntity != kInvalidEntity) {
 					const GoalTask* found = registry.getGoalByDestination(goal->destinationEntity);
 					ASSERT_NE(found, nullptr);
 					EXPECT_EQ(found->id, goal->id);
@@ -165,6 +165,22 @@ namespace ecs::test {
 		EXPECT_EQ(registry.getGoal(first)->type, GoalType::Craft);
 		EXPECT_EQ(registry.goalCount(GoalOwner::StorageGoalSystem), 0U);
 		EXPECT_EQ(registry.goalCount(GoalOwner::CraftingGoalSystem), 1U);
+		expectIndexesAgreeWithGoalSet();
+	}
+
+	// Pinned: top-level goals on no entity are not deduplicated by destination; each is its own and none is indexed. Every
+	// goal system makes its top-level goals on an entity, so the marks' goals are the only ones this reaches.
+	TEST_F(GoalTaskRegistryTest, TopLevelGoalsOnNoEntityAreEachTheirOwn) {
+		auto& registry = GoalTaskRegistry::Get();
+
+		const uint64_t first = make(GoalType::Marked, GoalOwner::MarkRegistry, kInvalidEntity);
+		const uint64_t second = make(GoalType::Marked, GoalOwner::MarkRegistry, kInvalidEntity);
+
+		EXPECT_NE(second, first);
+		EXPECT_EQ(registry.goalCount(), 2U);
+		EXPECT_EQ(registry.getGoalByDestination(kInvalidEntity), nullptr);
+		registry.removeGoal(first);
+		EXPECT_NE(registry.getGoal(second), nullptr);
 		expectIndexesAgreeWithGoalSet();
 	}
 

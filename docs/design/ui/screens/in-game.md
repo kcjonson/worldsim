@@ -231,7 +231,7 @@ Centered, bottom, 12px from the bottom edge, `--z-panel`. A horizontal pill (`--
 Four command category buttons, each with an icon + label + chevron-up caret. Clicking a category button toggles its popup menu (clicking again or clicking another category collapses it). Only one menu is open at a time.
 
 **Categories:**
-- Orders (bolt): Mine, Chop Wood, Harvest, Haul, Cancel
+- Orders (bolt): Chop, Harvest, Mine, Hunt, Haul, Cancel ([Colony orders](../../game-systems/world/colony-orders.md); Haul has its own spec)
 - Zones (layers): Stockpile, Field, Dumping, Fields list
 - Build (hammer): Foundation, Wall, Door, Floor
 - Production (box): Campfire, Crafting Area, Shelf

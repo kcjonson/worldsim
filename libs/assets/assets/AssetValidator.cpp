@@ -501,6 +501,7 @@ namespace assets {
 					}
 				}
 
+
 				// Documented-but-ignored fields (the parser never reads these).
 				if (assetDef.child("variation")) {
 					report.add(Severity::Warning, defName, "variation", "<variation> is documented but unimplemented; it has no effect", fileCtx);

@@ -9,6 +9,7 @@
 #include <ecs/ChainEntries.h>
 #include <ecs/ColonistRules.h>
 #include <ecs/NeedLevels.h>
+#include <ecs/WildAnimals.h>
 
 #include <filesystem>
 #include <string>
@@ -25,6 +26,8 @@ namespace world_sim {
 		ecs::ChainEntries		 chains;
 		/// The human's need levels, drains, and mood costs, which every colonist's needs are built from.
 		ecs::NeedLevels			 needLevels;
+		/// The wild creatures (every creature but the human) with their need lists.
+		ecs::WildAnimals		 wildAnimals;
 		/// The `when` of every `<satisfiedBy>`, `<idle>`, and query row of `entries`, compiled against the rules'
 		/// vocabulary.
 		conditions::RowConditions rowConditions;
@@ -38,6 +41,10 @@ namespace world_sim {
 	/// levels resolved from it, and the colonist rules from `configRoot` and the human's files, with the thought
 	/// sources' actions resolved and the entries' row conditions compiled against the vocabulary once both have
 	/// loaded. An empty error list means everything is loaded and valid.
+	/// One error for each mark kind whose badge icon is not in the icon set, and one for each whose colour is not a
+	/// theme colour; the badge draws both, so the load checks them once here.
+	[[nodiscard]] std::vector<std::string> markKindErrors(const assets::EntryLibrary& entries);
+
 	[[nodiscard]] GameConfigLoad loadGameConfig(const std::filesystem::path& configRoot, const std::filesystem::path& creaturesRoot);
 
 } // namespace world_sim
