@@ -1,13 +1,16 @@
 #include "MarkMarkers.h"
 
+#include <assets/AssetMarks.h>
 #include <assets/AssetRegistry.h>
 #include <assets/placement/InstanceTransform.h>
 #include <assets/placement/PlacementExecutor.h>
+#include <predicates/Predicates.h>
 #include <ecs/InventoryMass.h>
 #include <theme/Theme.h>
 #include <theme/Tokens.h>
 
 #include <cedar/primitives/Primitives.h>
+#include <glm/geometric.hpp>
 #include <sitka/icons/IconService.h>
 #include <sitka/theme/Theme.h>
 
@@ -61,15 +64,21 @@ namespace world_sim {
 		return {};
 	}
 
-	std::optional<glm::vec2>
-	MarkMarkers::topOffset(const ecs::Mark& mark, const ecs::PlaceKey& place, const assets::PlacementExecutor& placement) {
+	bool markBadgeShows(
+		const assets::AssetDefinition* def, std::string_view kind, float drawnHeight, const world::WorldCamera& camera, float pixelsPerMeter
+	) {
+		return def == nullptr || !assets::ownMarkReads(*def, kind, camera.worldDistanceToScreen(drawnHeight, pixelsPerMeter));
+	}
+
+	const MarkMarkers::Top*
+	MarkMarkers::placedTop(const ecs::Mark& mark, const ecs::PlaceKey& place, const assets::PlacementExecutor& placement) {
 		const auto cached = tops.find(place);
 		if (cached != tops.end() && cached->second.placementRevision == placement.indexRevision()) {
-			return cached->second.offset;
+			return cached->second.offset.has_value() ? &cached->second : nullptr;
 		}
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		const std::string&	   defName = registry.getDefName(mark.defNameId);
-		Top					   top{.placementRevision = placement.indexRevision()};
+		Top					   top{.placementRevision = placement.indexRevision(), .badgeId = badgeId(place)};
 		for (const assets::PlacementExecutor::PlacedHit& hit : placement.placedNear(mark.position, kResolveMeters)) {
 			const assets::PlacedEntity& thing = *hit.entity;
 			if (thing.defName != defName || ecs::placeKey(thing.point, mark.defNameId) != place) {
@@ -83,27 +92,33 @@ namespace world_sim {
 									 cached->second.rotation == thing.rotation;
 			if (sameDrawing) {
 				top.highest = cached->second.highest;
+				top.lowest = cached->second.lowest;
 			} else if (const assets::AssetSilhouette* silhouette = registry.getSilhouette(thing.templateId);
 					   silhouette != nullptr && silhouette->valid) {
-				// The silhouette's highest point as drawn, from the thing's point: its rings turned and scaled as the renderers place it.
+				// The silhouette's highest and lowest points as drawn, from the thing's point: its rings turned and
+				// scaled as the renderers place it.
 				const assets::InstanceTransform drawn({0.0F, 0.0F}, thing.rotation, thing.scale);
 				float							highest = std::numeric_limits<float>::max();
+				float							lowest = std::numeric_limits<float>::lowest();
 				for (const geometry::Ring& ring : silhouette->rings) {
 					for (const geometry::Vec2i64& millimetres : ring) {
 						const cedar::Vec2 local = geometry::dequantize(millimetres);
-						highest = std::min(highest, drawn.toWorld({local.x, local.y}).y);
+						const float		  y = drawn.toWorld({local.x, local.y}).y;
+						highest = std::min(highest, y);
+						lowest = std::max(lowest, y);
 					}
 				}
 				if (highest != std::numeric_limits<float>::max()) {
 					top.highest = highest;
+					top.lowest = lowest;
 				}
 			}
 			// The offset is taken from the mark's place, which the thing's point rounds into.
 			top.offset = glm::vec2(0.0F, top.highest) + glm::vec2(world::offset(mark.position, thing.point));
 			break;
 		}
-		tops.insert_or_assign(place, top);
-		return top.offset;
+		const auto stored = tops.insert_or_assign(place, top).first;
+		return stored->second.offset.has_value() ? &stored->second : nullptr;
 	}
 
 	void MarkMarkers::render(const RenderArgs& args) {
@@ -131,8 +146,16 @@ namespace world_sim {
 		const float			   lift = radius + kGapUiPx * args.uiScale;
 		const float			   width = static_cast<float>(args.viewportW);
 		const float			   height = static_cast<float>(args.viewportH);
+		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		const ecs::Mark*	   hovered = nullptr;
 		cedar::Vec2			   hoveredAt{};
+		// Of the marks under the pointer, the one whose anchor (badge, or the thing's point when its own mark stands in)
+		// is nearest it, so overlapping canopies read the tree the pointer is closest to.
+		float								 hoveredDistance = std::numeric_limits<float>::max();
+		std::optional<world::WorldPoint>	 pointerWorld;
+		if (args.pointer.has_value()) {
+			pointerWorld = args.camera.screenToWorld(args.pointer->x, args.pointer->y, args.viewportW, args.viewportH, args.pixelsPerMeter);
+		}
 		for (const auto& [target, mark] : args.marks.all()) {
 			if (!mark.kind.valid() || mark.kind.index >= args.entries.marks.size()) {
 				continue;
@@ -143,19 +166,43 @@ namespace world_sim {
 				continue;
 			}
 			// A kept top is a map lookup; a mark's thing is looked for only once each time the placed chunks change.
-			const std::optional<glm::vec2> top = topOffset(mark, *place, args.placement);
-			if (!top.has_value()) {
+			const Top* top = placedTop(mark, *place, args.placement);
+			if (top == nullptr) {
 				continue;
 			}
-			cedar::Vec2 screen = args.camera.worldToScreen(mark.position + *top, args.viewportW, args.viewportH, args.pixelsPerMeter);
+			cedar::Vec2 screen = args.camera.worldToScreen(mark.position + *top->offset, args.viewportW, args.viewportH, args.pixelsPerMeter);
 			screen.y -= lift;
+			const assets::MarkEntry&	   kind = args.entries.marks[mark.kind.index];
+			const bool					   waiting = mark.wait != ecs::MarkWait::None;
+			const assets::AssetDefinition* def = registry.getDefinition(registry.getDefName(mark.defNameId));
+			if (!markBadgeShows(def, kind.id, top->lowest - top->highest, args.camera, args.pixelsPerMeter)) {
+				// The thing's own mark stands in for the badge; the pointer over the thing (its silhouette's hit
+				// region, as a click selects it) reads why it waits.
+				if (waiting && pointerWorld.has_value()) {
+					const glm::vec2					thingOffset = *top->offset - glm::vec2(0.0F, top->highest);
+					const glm::vec2					fromThing = world::offset(mark.position, *pointerWorld) - thingOffset;
+					const assets::InstanceTransform drawn({0.0F, 0.0F}, top->rotation, top->scale);
+					const glm::vec2					local = drawn.toLocal(fromThing);
+					const geometry::Vec2i64			localMm = geometry::quantize(cedar::Vec2{local.x, local.y});
+					const assets::AssetSilhouette*	silhouette = registry.getSilhouette(top->templateId);
+					const bool						over =
+						silhouette != nullptr && silhouette->valid &&
+						std::ranges::any_of(silhouette->hitRegion, [&](const geometry::Ring& ring) {
+							return geometry::pointInPolygon(localMm, ring) == geometry::PointInPolygon::Inside;
+						});
+					const float distance = glm::length(fromThing) * args.camera.worldDistanceToScreen(1.0F, args.pixelsPerMeter);
+					if (over && distance < hoveredDistance) {
+						hovered = &mark;
+						hoveredAt = screen;
+						hoveredDistance = distance;
+					}
+				}
+				continue;
+			}
 			if (screen.x < -radius || screen.y < -radius || screen.x > width + radius || screen.y > height + radius) {
 				continue;
 			}
-			const assets::MarkEntry& kind = args.entries.marks[mark.kind.index];
-			const cedar::Color		 colour = args.theme.get(kindColours[mark.kind.index]);
-			const bool				 waiting = mark.wait != ecs::MarkWait::None;
-			const std::string		 id = badgeId(*place);
+			const cedar::Color colour = args.theme.get(kindColours[mark.kind.index]);
 			// Ready: the kind's colour fills the plate under a dark icon. Waiting: a dark plate, the kind's colour in
 			// the rim and the icon, so the kind still reads and the two never look alike.
 			cedar::Primitives::drawCircle(cedar::Primitives::CircleArgs{
@@ -166,7 +213,7 @@ namespace world_sim {
 						.fill = waiting ? waitingPlate : colour,
 						.border = cedar::BorderStyle{.color = waiting ? colour : dark, .width = rimWidth}
 					},
-				.id = id.c_str(),
+				.id = top->badgeId.c_str(),
 				.key = kBadgeKey,
 			});
 			const std::optional<cedar::FontRenderer::GlyphQuad> icon =
@@ -176,9 +223,11 @@ namespace world_sim {
 			}
 			if (waiting && args.pointer.has_value()) {
 				const glm::vec2 offset = *args.pointer - glm::vec2(screen.x, screen.y);
-				if (offset.x * offset.x + offset.y * offset.y <= radius * radius) {
+				const float distance = glm::length(offset);
+				if (distance <= radius && distance < hoveredDistance) {
 					hovered = &mark;
 					hoveredAt = screen;
+					hoveredDistance = distance;
 				}
 			}
 		}
@@ -187,8 +236,7 @@ namespace world_sim {
 		if (hovered == nullptr) {
 			return;
 		}
-		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-		const std::string			 reason =
+		const std::string reason =
 			markWaitReason(hovered->wait, ecs::toolToCut(registry.getDefinition(registry.getDefName(hovered->defNameId))));
 		if (reason.empty()) {
 			return;

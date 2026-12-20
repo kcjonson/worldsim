@@ -81,8 +81,8 @@ void GroundcoverRenderer::buildGroundcoverChunk(
 		return;
 	}
 	// Built from the index as it stands, so level with every removal so far
-	const auto* removals = executor.staticRemovals(coord);
-	cache.removals = removals != nullptr ? removals->groundcover : assets::PlacementExecutor::SubRegionCounts{};
+	const auto* edits = executor.staticEdits(coord);
+	cache.edits = edits != nullptr ? edits->groundcover : assets::PlacementExecutor::SubRegionCounts{};
 
 	auto&					registry = assets::AssetRegistry::Get();
 	auto					entities = index->queryBox(chunkCorner, glm::vec2{world::kChunkWorldSize, world::kChunkWorldSize});
@@ -114,8 +114,8 @@ void GroundcoverRenderer::buildGroundcoverChunk(
 void GroundcoverRenderer::dropRemovedGroundcover(
 	const assets::PlacementExecutor& executor, const world::ChunkCoordinate& coord, GroundcoverChunkCache& cache
 ) {
-	const auto* removals = executor.staticRemovals(coord);
-	if (removals == nullptr || removals->groundcover == cache.removals) {
+	const auto* edits = executor.staticEdits(coord);
+	if (edits == nullptr || edits->groundcover == cache.edits) {
 		return;
 	}
 	const auto* index = executor.getChunkIndex(coord);
@@ -125,7 +125,7 @@ void GroundcoverRenderer::dropRemovedGroundcover(
 	const world::WorldPoint					 chunkCorner(coord, glm::dvec2(0.0));
 	std::array<bool, assets::kSubChunkCount> edited{};
 	for (size_t subIndex = 0; subIndex < edited.size(); ++subIndex) {
-		edited[subIndex] = removals->groundcover[subIndex] != cache.removals[subIndex];
+		edited[subIndex] = edits->groundcover[subIndex] != cache.edits[subIndex];
 	}
 	for (auto& [defName, buckets] : cache.byDef) {
 		for (auto& instances : buckets) {
@@ -135,7 +135,7 @@ void GroundcoverRenderer::dropRemovedGroundcover(
 			});
 		}
 	}
-	cache.removals = removals->groundcover;
+	cache.edits = edits->groundcover;
 }
 
 void GroundcoverRenderer::render(const assets::RenderContext& ctx, RenderStats& stats) {

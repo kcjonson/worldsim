@@ -59,6 +59,8 @@ namespace asset_manager {
 		void setAsset(std::string defName, uint32_t seed = 42U);
 		// The motion clip an animated preview plays, by name; one the asset lacks plays its walk.
 		void setClip(std::string name);
+		// The kind of mark the asset is drawn with (AssetMarks.h); empty draws it unmarked.
+		void setMark(std::string kind);
 
 		// Drop all cached meshes (call after an asset reload so thumbnails rebuild).
 		static void clearCache();
@@ -88,6 +90,7 @@ namespace asset_manager {
 
 		std::string							 defName;
 		std::string							 clipName = "walk";
+		std::string							 markKind;
 		uint32_t							 seed;
 		bool								 animated;
 		bool								 collider;

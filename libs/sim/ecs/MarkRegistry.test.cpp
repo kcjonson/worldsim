@@ -80,6 +80,36 @@ namespace ecs::test {
 		ASSERT_EQ(GoalTaskRegistry::Get().getChildGoals(root).size(), 1U);
 	}
 
+	// What is drawn follows a thing being marked at all, whoever owns the mark: a region's mark is drawn, the player
+	// joining or leaving it changes nothing drawn, and the last owner leaving undraws it.
+	TEST_F(MarkRegistryTest, AThingIsDrawnMarkedWhileAnyoneMarksIt) {
+		const glm::vec2 at{2.0F, 2.0F};
+		const uint64_t	root = buildRoot();
+		const auto		drawnKinds = [&] {
+			 std::vector<assets::EntryHandle<assets::MarkEntry>> kinds;
+			 for (const MarkRegistry::Change& change : registry.takeChanges()) {
+				 EXPECT_EQ(change.defNameId, kBush);
+				 kinds.push_back(change.kind);
+			 }
+			 return kinds;
+		};
+
+		registry.keepRegion(region(kLowSite, root), bushesAt({at}), 0.0);
+		EXPECT_EQ(drawnKinds(), std::vector{kHarvest}) << "a region's mark is drawn";
+
+		registry.mark(kHarvest, kBush, kLanding + at, 1.0);
+		EXPECT_TRUE(registry.unmark(placeKey(kLanding + at, kBush)));
+		EXPECT_TRUE(drawnKinds().empty()) << "the player joining and leaving the region's mark draws nothing new";
+
+		registry.dropRegion(kLowSite);
+		EXPECT_EQ(drawnKinds(), std::vector<assets::EntryHandle<assets::MarkEntry>>{{}}) << "no owner left: drawn unmarked";
+
+		registry.mark(kChop, kBush, kLanding + at, 2.0);
+		registry.keepRegion(region(kLowSite, root), bushesAt({at}), 3.0);
+		registry.dropRegion(kLowSite);
+		EXPECT_EQ(drawnKinds(), std::vector{kChop}) << "the player's mark is drawn, and the region passing through moves nothing";
+	}
+
 	// The region going leaves the player's mark standing, his own again, its goal the same one with no parent.
 	TEST_F(MarkRegistryTest, ThePlayersMarkSurvivesTheRegionLeaving) {
 		const glm::vec2 kept{2.0F, 2.0F};
