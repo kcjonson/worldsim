@@ -109,6 +109,7 @@ namespace ecs {
 		bool works = false;
 		bool crafts = false;
 		bool installs = false;
+		bool kills = false;
 		bool bySleepQuality = false;
 		bool onTarget = false;
 		bool consumes = false;
@@ -118,6 +119,7 @@ namespace ecs {
 			works = works || std::holds_alternative<WorkRow>(row);
 			crafts = crafts || std::holds_alternative<CraftRow>(row);
 			installs = installs || std::holds_alternative<InstallRow>(row);
+			kills = kills || std::holds_alternative<KillRow>(row);
 			consumes = consumes || std::holds_alternative<ConsumeRow>(row);
 			if (const auto* restore = std::get_if<RestoreRow>(&row)) {
 				bySleepQuality = bySleepQuality || restore->bySleepQuality;
@@ -169,6 +171,11 @@ namespace ecs {
 			}
 		} else if (installs) {
 			built = buildInstall(actor, target, started);
+		} else if (kills) {
+			const DoStart kill = buildKill(target, started);
+			if (kill != DoStart::Started) {
+				return kill;
+			}
 		}
 		if (!built) {
 			return DoStart::Refused;

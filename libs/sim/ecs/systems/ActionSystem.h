@@ -504,6 +504,8 @@ private:
 	/// station holds nothing to make.
 	DoStart buildCraft(const ChainTarget& target, Action& started);
 	bool	buildInstall(const ChainActor& actor, const ChainTarget& target, Action& started);
+	/// `<kill>`: Started on a huntable creature still about, timed from its huntable's durability, else Ended.
+	DoStart buildKill(const ChainTarget& target, Action& started);
 
 	/// Units of `item` the creature carries toward the chain's root: all it holds of anything but food and tools, of
 	/// those only what its claims carry; all it holds when the chain has no root.
@@ -695,6 +697,13 @@ private:
 	/// when the package is gone or already placed.
 	bool applyInstall(const struct Action& action, struct Inventory& inventory);
 
+	/// `<kill>`: the hunted creature dies, its huntable's yield is dropped where it stands, and its mark is done. False when
+	/// the creature is gone.
+	bool applyKill(const struct Action& action);
+
+	/// Destroy the creatures killed this update, once no view of this update iterates them.
+	void removeKilled();
+
 	/// A craft the `<craft>` service may start: the craft at the station (the recipe's repeated input lines summed) and
 	/// the job's work amount.
 	struct CraftReady {
@@ -788,6 +797,8 @@ private:
 
 	std::vector<ActionObserver> m_actionObservers;
 	std::vector<ActionEvent>	m_reportedActions;
+	/// The creatures a `<kill>` killed this update, destroyed as it ends.
+	std::vector<EntityID> m_killed;
 
 	/// Callback for item crafted notifications
 	ItemCraftedCallback m_onItemCrafted = nullptr;

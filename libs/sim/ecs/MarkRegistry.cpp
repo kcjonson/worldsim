@@ -38,7 +38,26 @@ namespace ecs {
 
 	const Mark&
 	MarkRegistry::mark(assets::EntryHandle<assets::MarkEntry> kind, uint32_t defNameId, world::WorldPoint position, double now) {
-		const PlaceKey target = placeKey(position, defNameId);
+		return place(kind, placeKey(position, defNameId), defNameId, position, now);
+	}
+
+	const Mark& MarkRegistry::markCreature(
+		assets::EntryHandle<assets::MarkEntry> kind,
+		EntityID							   creature,
+		uint32_t							   defNameId,
+		world::WorldPoint					   position,
+		double								   now
+	) {
+		return place(kind, MoverKey{creature}, defNameId, position, now);
+	}
+
+	const Mark& MarkRegistry::place(
+		assets::EntryHandle<assets::MarkEntry> kind,
+		const MarkTarget&					   target,
+		uint32_t							   defNameId,
+		world::WorldPoint					   position,
+		double								   now
+	) {
 		if (const auto found = marks.find(target); found != marks.end()) {
 			if (found->second.kind == kind) {
 				return found->second;
@@ -58,7 +77,7 @@ namespace ecs {
 				   Mark{.target = target, .position = position, .defNameId = defNameId, .kind = kind, .placedAt = now, .goalId = goalId};
 	}
 
-	void MarkRegistry::erase(std::map<PlaceKey, Mark>::iterator found, bool withGoal) {
+	void MarkRegistry::erase(std::map<MarkTarget, Mark>::iterator found, bool withGoal) {
 		if (withGoal) {
 			GoalTaskRegistry::Get().removeGoal(found->second.goalId);
 		}
@@ -69,7 +88,7 @@ namespace ecs {
 		++changes;
 	}
 
-	bool MarkRegistry::unmark(const PlaceKey& target) {
+	bool MarkRegistry::unmark(const MarkTarget& target) {
 		const auto found = marks.find(target);
 		if (found == marks.end()) {
 			return false;
@@ -78,12 +97,12 @@ namespace ecs {
 		return true;
 	}
 
-	const Mark* MarkRegistry::find(const PlaceKey& target) const {
+	const Mark* MarkRegistry::find(const MarkTarget& target) const {
 		const auto found = marks.find(target);
 		return found != marks.end() ? &found->second : nullptr;
 	}
 
-	void MarkRegistry::setWait(const PlaceKey& target, MarkWait wait) {
+	void MarkRegistry::setWait(const MarkTarget& target, MarkWait wait) {
 		const auto found = marks.find(target);
 		if (found == marks.end()) {
 			return;
@@ -102,7 +121,7 @@ namespace ecs {
 		}
 	}
 
-	void MarkRegistry::forget(const PlaceKey& target) {
+	void MarkRegistry::forget(const MarkTarget& target) {
 		if (const auto found = marks.find(target); found != marks.end()) {
 			erase(found, false);
 		}

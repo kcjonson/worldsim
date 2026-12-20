@@ -63,6 +63,8 @@ namespace ecs {
 			}
 		}
 
+		removeKilled();
+
 		for (const ActionEvent& event : m_reportedActions) {
 			for (const ActionObserver& observer : m_actionObservers) {
 				observer(event);
@@ -221,6 +223,8 @@ namespace ecs {
 				took = applySpawn(*spawn, action.startPosition, actor.inventory);
 			} else if (std::holds_alternative<InstallRow>(row)) {
 				took = applyInstall(action, actor.inventory);
+			} else if (std::holds_alternative<KillRow>(row)) {
+				took = applyKill(action);
 			}
 			if (!took) {
 				return false;

@@ -92,8 +92,8 @@ namespace queries {
 		std::span<const construction::WallStand> wallStands;
 		/// The footprint a site clear's goal removes what stands on (ecs::FootprintBounds::blockedBy); none for any other goal.
 		const ecs::FootprintBounds* footprint = nullptr;
-		/// The thing a Marked goal works (`<from goal="marked"/>`); none for any other goal.
-		std::optional<ecs::PlaceKey> marked;
+		/// The thing or creature a Marked goal works (`<from goal="marked"/>`); none for any other goal.
+		std::optional<ecs::MarkTarget> marked;
 		/// The goal, or its root, is ecs::GoalStatus::NowhereToStand: its destination is no candidate.
 		bool nowhereToStand = false;
 	};

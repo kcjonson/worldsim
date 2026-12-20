@@ -114,6 +114,17 @@ namespace world_sim {
 							);
 						}
 					}
+					// A hunt leaves its yield where the creature fell, as an item storage hauls.
+					if (def->capabilities.huntable.has_value()) {
+						const assets::AssetDefinition* yield = definitions.getDefinition(def->capabilities.huntable->yieldDefName);
+						if (yield == nullptr || !yield->itemProperties.has_value()) {
+							load.errors.push_back(
+								std::format(
+									"[assets] {}: its huntable yield \"{}\" is no item", name, def->capabilities.huntable->yieldDefName
+								)
+							);
+						}
+					}
 				}
 				// Every colonist's needs are built from the human's.
 				std::vector<std::string> needErrors = load.needLevels.load(load.entries, kHuman);

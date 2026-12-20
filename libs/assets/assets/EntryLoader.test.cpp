@@ -1045,7 +1045,7 @@ TEST_F(ActionLoaderTest, GroupAndFolderMistakesNameTheFileAndTheEntry) {
 		{R"(<action id="lift" on="tree" seconds="1" interruptable="false"><take/></action>)",
 		 "<action id=\"lift\"> on must be a capability (edible, drinkable, sleepable, toilet, waste, carryable, harvestable, craftable, "
 		 "storage, "
-		 "washable, sittable), loose_item, or packaged, got \"tree\""},
+		 "washable, sittable, huntable), loose_item, or packaged, got \"tree\""},
 	};
 	for (const Case& entry : cases) {
 		SCOPED_TRACE(entry.written);
@@ -1391,7 +1391,7 @@ TEST_F(OrderLoaderTest, OrderMistakesNameTheOrder) {
 		{R"(<order id="harvest" label="Harvest" on="tree" chain="harvest_target"/>)",
 		 "<order id=\"harvest\"> on must be a capability (edible, drinkable, sleepable, toilet, waste, carryable, harvestable, craftable, "
 		 "storage, "
-		 "washable, sittable) or ground, got \"tree\""},
+		 "washable, sittable, huntable) or ground, got \"tree\""},
 		{R"(<order id="harvest" label="Harvest" on="harvestable" chain="harvest_targt"/>)",
 		 "<order id=\"harvest\"> chain \"harvest_targt\" names no chain"},
 		{R"(<order id="harvest" on="harvestable" chain="harvest_target"/>)", "<order id=\"harvest\"> label is missing"},

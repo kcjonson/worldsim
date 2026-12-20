@@ -215,9 +215,16 @@ namespace ecs {
 		std::optional<float> targetRotation;
 	};
 
-	/// The target of the action's one target-acting row (`take`, `put`, `work`, `craft`, or `install`), by its kind. A
-	/// row names no target; the chain's `do` supplies it when the action starts.
-	using ActionRowTarget = std::variant<std::monostate, TakeSource, WorkedBlueprint, CraftAtStation, PutReceiver, PackagedThing>;
+	/// The creature a `<kill>` kills, and what its huntable leaves where it falls.
+	struct HuntedCreature {
+		EntityID	creature = kInvalidEntity;
+		std::string yieldDefName;
+	};
+
+	/// The target of the action's one target-acting row (`take`, `put`, `work`, `craft`, `install`, or `kill`), by its
+	/// kind. A row names no target; the chain's `do` supplies it when the action starts.
+	using ActionRowTarget =
+		std::variant<std::monostate, TakeSource, WorkedBlueprint, CraftAtStation, PutReceiver, PackagedThing, HuntedCreature>;
 
 	// ============================================================================
 	// Action Component
@@ -316,6 +323,9 @@ namespace ecs {
 		/// The packaged thing (call hasPackagedThing() first)
 		[[nodiscard]] const PackagedThing& packagedThing() const { return std::get<PackagedThing>(rowTarget); }
 		[[nodiscard]] PackagedThing&	   packagedThing() { return std::get<PackagedThing>(rowTarget); }
+
+		/// The creature a kill kills; none for any other action.
+		[[nodiscard]] const HuntedCreature* huntedCreature() const { return std::get_if<HuntedCreature>(&rowTarget); }
 
 		// --- Mutation methods ---
 

@@ -794,13 +794,14 @@ whether it needs free hands, whether it may be interrupted, and when it pays.
 | `<spawn def>` | creates a thing where the creature stood when the action started (a bio pile), or with `into="hands"` in its hands; with its hands full it goes where a crafted output does, the belt, then the pack, then stored or dropped. A spawn on the ground takes only a definition that is none of carryable, harvestable, craftable, and storage, since it builds no components for them |
 | `<install>` | puts the packaged item the creature carries down at its placement target and unpackages it |
 | `<damage amount>` | lowers the target's condition by the amount; a target with no condition is a load error for the step's query |
+| `<kill>` | ends the target creature (a `huntable` one) and leaves its yield where it fell, as a loose pile storage hauls, and completes its mark. With `workFrom="durability"` the action lasts the creature's durability over the skill's rate. While a kill runs on it the creature starts nothing. A target already gone takes nothing |
 
 Giving a thought is not an action effect: a chain gives one with a `<think>` step, and a thought type
 reacts to an action with its own `actionStarts` and `actionFinishes` sources, which name action entry
 ids ([Thoughts](../design/game-systems/colonists/thoughts.md)). Effects apply in the order written.
 Effect rows carry no `when`: an action whose effects differ is two actions.
 
-The rows that can take nothing (`<consume>`, `<take>`, `<put>`, `<craft>`, `<install>`) are written
+The rows that can take nothing (`<consume>`, `<take>`, `<put>`, `<craft>`, `<install>`, `<kill>`) are written
 before every `<restore>` and `<spawn>`, and an action that writes one after is a load error. A row
 that takes nothing stops the rows after it, so an action that takes nothing pays nothing and does not
 finish.

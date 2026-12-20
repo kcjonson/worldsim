@@ -68,6 +68,9 @@ namespace ecs {
 		std::strong_ordering operator<=>(const PointPlace&) const = default;
 	};
 
+	/// What a mark is on (MarkRegistry): a placed thing by its place key, or a creature (a hunted animal) by its entity.
+	using MarkTarget = std::variant<PlaceKey, MoverKey>;
+
 	/// None for an unresolved target; a remembered thing by its place key; then the kinds above.
 	using TargetIdentity =
 		std::variant<std::monostate, PlaceKey, StorageContainerKey, MoverKey, EntityKey, SpotIndex, GoalStand, DrawIndex, PointPlace>;

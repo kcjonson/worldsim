@@ -106,6 +106,9 @@ namespace assets::entry_loading {
 		if (element == "craft") {
 			return CraftEffect{};
 		}
+		if (element == "kill") {
+			return KillEffect{};
+		}
 		return InstallEffect{};
 	}
 
@@ -123,8 +126,8 @@ namespace assets::entry_loading {
 			if (effectNode.type() != pugi::node_element) {
 				continue;
 			}
-			static constexpr std::array<std::string_view, 9> kEffects = {
-				"restore", "consume", "take", "put", "work", "craft", "spawn", "install", "damage"
+			static constexpr std::array<std::string_view, 10> kEffects = {
+				"restore", "consume", "take", "put", "work", "craft", "spawn", "install", "damage", "kill"
 			};
 			if (!indexIn(kEffects, effectNode.name())) {
 				failAt(label + ": unknown element <" + std::string(effectNode.name()) + ">");

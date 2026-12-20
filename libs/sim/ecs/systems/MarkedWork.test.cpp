@@ -1,7 +1,8 @@
 // The player's marks, end to end (colony-orders.md): MarkRegistry keeps a mark and its Marked goal, the shipped marked
 // work cuts the thing, the cut completes the mark, its yield goes where it is wanted or is set down, a removed thing
-// drops it, a mark waits for what it lacks, and a mark taken off stops the work. Movement is skipped: a colonist arrives
-// the moment he takes a task.
+// drops it, a mark waits for what it lacks, and a mark taken off stops the work. A hunt mark is on a wild animal: the
+// hunt kills it and leaves its carcass, the animal stands still while it is killed, and the mark goes with the animal.
+// Movement is skipped: a creature arrives the moment it takes a task.
 
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
@@ -14,6 +15,7 @@
 #include "../GoalTaskRegistry.h"
 #include "../MarkRegistry.h"
 #include "../ShippedConfig.test.h"
+#include "../WildAnimals.h"
 #include "../World.h"
 #include "../WorldSource.h"
 #include "../components/Action.h"
@@ -55,6 +57,7 @@ namespace ecs::test {
 		constexpr const char* kTree = "Flora_MarkTestTree";
 		constexpr const char* kAxeTree = "Flora_MarkTestAxeTree";
 		constexpr const char* kBush = "Flora_MarkTestBush";
+		constexpr const char* kDeer = "RedDeer";
 		constexpr uint32_t	  kTestRngSeed = 42;
 
 		class MarkedWorkTest : public ::testing::Test {
@@ -116,6 +119,22 @@ namespace ecs::test {
 				bush.capabilities.harvestable = berries;
 				registry.registerTestDefinition(std::move(bush));
 
+				assets::AssetDefinition carcass;
+				carcass.defName = "Carcass";
+				carcass.label = "Carcass";
+				carcass.category = assets::ItemCategory::Food;
+				carcass.itemProperties = assets::ItemProperties{};
+				carcass.itemProperties->massKg = 30.0F;
+				registry.registerTestDefinition(std::move(carcass));
+
+				// A hunt of 100 work units: about 600 frames for an untrained hunter, past two of a wild animal's decisions.
+				assets::AssetDefinition deer;
+				deer.defName = kDeer;
+				deer.label = "Red Deer";
+				deer.capabilities.huntable = assets::HuntableCapability{.yieldDefName = "Carcass", .durability = 100.0F};
+				registry.registerTestDefinition(std::move(deer));
+				ASSERT_TRUE(animals.load(ecs::testing::shippedEntries()).empty());
+
 				world = std::make_unique<World>();
 				world->registerSystem<AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), kTestRngSeed);
 				world->registerSystem<TimeSystem>(testPlanetClock());
@@ -128,7 +147,9 @@ namespace ecs::test {
 						return takeWorldSource(executor, *world, pendingRemoval, defName, at, take, seconds);
 					}
 				);
-				action.setDropResourceCallback([](const std::string&, world::WorldPoint, uint32_t, world::WorldPoint) {});
+				action.setDropResourceCallback([this](
+												   const std::string& defName, world::WorldPoint at, uint32_t quantity, world::WorldPoint
+											   ) { drops.push_back({.defName = defName, .at = at, .quantity = quantity}); });
 				world->getSystem<AIDecisionSystem>().setDropResourceCallback(
 					[this](const std::string& defName, world::WorldPoint, uint32_t quantity, world::WorldPoint) {
 						if (defName == "Wood") {
@@ -209,6 +230,45 @@ namespace ecs::test {
 
 			[[nodiscard]] GoalStatus goalStatusOf(const Mark& mark) const { return GoalTaskRegistry::Get().getGoal(mark.goalId)->status; }
 
+			/// A red deer standing at `at`, which `seenBy` (when given) has seen there.
+			EntityID spawnDeer(glm::vec2 at, EntityID seenBy = kInvalidEntity) {
+				const EntityID deer = animals.spawn(*world, kDeer, kLanding + at);
+				if (seenBy != kInvalidEntity) {
+					world->getComponent<Memory>(seenBy)->rememberDynamicEntity(
+						deer, assets::AssetRegistry::Get().getDefNameId(kDeer), kLanding + at, simulationSeconds(*world)
+					);
+				}
+				return deer;
+			}
+
+			const Mark& markDeer(EntityID deer) {
+				return marks->registry().markCreature(
+					ecs::testing::shippedEntries().findMark("hunt"),
+					deer,
+					assets::AssetRegistry::Get().getDefNameId(kDeer),
+					world->getComponent<Location>(deer)->point,
+					0.0
+				);
+			}
+
+			bool hunting(EntityID colonist) const {
+				return ecs::testing::isRunning(ecs::testing::shippedEntries(), *world->getComponent<Task>(colonist), "hunt_marked");
+			}
+
+			/// The hunter's kill is under way: what holds the animal still.
+			bool killing(EntityID colonist) const {
+				const Action* action = world->getComponent<Action>(colonist);
+				return hunting(colonist) && action->isActive() && action->huntedCreature() != nullptr;
+			}
+
+			[[nodiscard]] uint32_t carcassesDropped() const {
+				uint32_t count = 0;
+				for (const Drop& drop : drops) {
+					count += drop.defName == "Carcass" ? drop.quantity : 0U;
+				}
+				return count;
+			}
+
 			/// A storage container at (-4, 0) asking for wood, with its stocking goals, as the storage goal system makes them.
 			EntityID wantWood() {
 				const uint32_t woodId = assets::AssetRegistry::Get().getDefNameId("Wood");
@@ -287,7 +347,14 @@ namespace ecs::test {
 			std::vector<EntityID>					   pendingRemoval;
 			std::vector<world::WorldPoint>			   cuts;
 			uint32_t								   woodSetDown = 0;
-			ecs::testing::WiredChains				   chains;
+			struct Drop {
+				std::string		  defName;
+				world::WorldPoint at;
+				uint32_t		  quantity = 0;
+			};
+			std::vector<Drop>		  drops;
+			WildAnimals				  animals;
+			ecs::testing::WiredChains chains;
 		};
 
 	} // namespace
@@ -303,7 +370,7 @@ namespace ecs::test {
 		EXPECT_EQ(goal->type, GoalType::Marked);
 		EXPECT_EQ(goal->owner, GoalOwner::MarkRegistry);
 		ASSERT_TRUE(goal->marked.has_value());
-		EXPECT_EQ(goal->marked->key, keyOf(tree));
+		EXPECT_EQ(goal->marked->key, MarkTarget{keyOf(tree)});
 		EXPECT_EQ(placed.owner, MarkOwner::Player);
 		EXPECT_TRUE(marks->registry().marked(keyOf(tree)));
 
@@ -518,6 +585,86 @@ namespace ecs::test {
 		marks->registry().unmark(keyOf(tree));
 		EXPECT_TRUE(runUntil([&] { return !chopping(colonist); }, 10)) << "kept cutting a tree no longer marked";
 		EXPECT_TRUE(treeStands(tree));
+	}
+
+	// A marked deer a colonist has seen is hunted: the kill takes the deer out of the world and leaves one carcass where it
+	// fell, and completes the mark.
+	TEST_F(MarkedWorkTest, AMarkedDeerIsHuntedAndLeavesACarcass) {
+		const EntityID colonist = createColonist({0.0F, 0.0F}, {});
+		const EntityID deer = spawnDeer({6.0F, 0.0F}, colonist);
+		const Mark&	   mark = markDeer(deer);
+		ASSERT_NE(mark.creature(), nullptr);
+		const GoalTask* goal = GoalTaskRegistry::Get().getGoal(mark.goalId);
+		ASSERT_NE(goal, nullptr);
+		EXPECT_EQ(goal->marked->key, MarkTarget{MoverKey{deer}});
+
+		world::WorldPoint fell;
+		ASSERT_TRUE(runUntil([&] {
+			if (const auto* standing = world->isAlive(deer) ? world->getComponent<Location>(deer) : nullptr) {
+				fell = standing->point;
+			}
+			return !world->isAlive(deer);
+		})) << "the deer was never killed";
+		EXPECT_EQ(carcassesDropped(), 1U);
+		ASSERT_FALSE(drops.empty());
+		EXPECT_LT(glm::length(world::offset(drops.back().at, fell)), 0.01F) << "the carcass is left where the deer fell";
+		EXPECT_FALSE(marks->registry().marked(MoverKey{deer}));
+		EXPECT_TRUE(GoalTaskRegistry::Get().getGoalsOfType(GoalType::Marked).empty());
+		EXPECT_TRUE(runUntil([&] { return !hunting(colonist); }, 10));
+	}
+
+	// While the hunter's kill runs the deer stands still: it drops what it was doing and takes up nothing new, across
+	// more than one of its decisions.
+	TEST_F(MarkedWorkTest, AHuntedDeerHoldsStillWhileItIsKilled) {
+		const EntityID colonist = createColonist({0.0F, 0.0F}, {});
+		const EntityID deer = spawnDeer({6.0F, 0.0F}, colonist);
+		markDeer(deer);
+		ASSERT_TRUE(runUntil([&] { return killing(colonist); })) << "precondition: the kill starts";
+		world->update(0.016F);
+		const world::WorldPoint standing = world->getComponent<Location>(deer)->point;
+		int						heldFrames = 0;
+		for (; heldFrames < 3000 && killing(colonist); ++heldFrames) {
+			world->update(0.016F);
+			if (!world->isAlive(deer)) {
+				break;
+			}
+			ASSERT_FALSE(world->getComponent<Task>(deer)->isActive()) << "the deer took up a task while it was killed";
+			ASSERT_FALSE(world->getComponent<MovementTarget>(deer)->active);
+			ASSERT_EQ(world->getComponent<Location>(deer)->point, standing);
+		}
+		EXPECT_GT(heldFrames, 300) << "the kill was over before the deer decided again";
+		EXPECT_FALSE(world->isAlive(deer));
+	}
+
+	// Taking a hunt mark off stops the hunt under way, the deer lives, and once the kill is off it goes on grazing.
+	TEST_F(MarkedWorkTest, TakingAHuntMarkOffStopsTheHuntAndTheDeerGoesOn) {
+		const EntityID colonist = createColonist({0.0F, 0.0F}, {});
+		const EntityID deer = spawnDeer({6.0F, 0.0F}, colonist);
+		markDeer(deer);
+		ASSERT_TRUE(runUntil([&] { return killing(colonist); })) << "precondition: the kill starts";
+		marks->registry().unmark(MoverKey{deer});
+		EXPECT_TRUE(runUntil([&] { return !hunting(colonist); }, 10)) << "kept hunting a deer no longer marked";
+		EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive());
+		EXPECT_TRUE(runUntil([&] { return world->getComponent<Task>(deer)->isActive(); }, 600))
+			<< "the deer stood held after the hunt stopped";
+		EXPECT_TRUE(world->isAlive(deer));
+		EXPECT_EQ(carcassesDropped(), 0U);
+	}
+
+	// A hunt mark waits unseen until a colonist has seen the deer, and goes with the deer when it is gone some other way.
+	TEST_F(MarkedWorkTest, AHuntMarkWaitsUnseenAndGoesWithItsDeer) {
+		createColonist({0.0F, 0.0F}, {});
+		const EntityID deer = spawnDeer({6.0F, 0.0F});
+		const uint64_t goal = markDeer(deer).goalId;
+		world->update(0.016F);
+		ASSERT_TRUE(marks->registry().marked(MoverKey{deer}));
+		EXPECT_EQ(marks->registry().find(MoverKey{deer})->wait, MarkWait::Unseen);
+		EXPECT_EQ(GoalTaskRegistry::Get().getGoal(goal)->status, GoalStatus::NoSource);
+
+		world->destroyEntity(deer);
+		world->update(0.016F);
+		EXPECT_FALSE(marks->registry().marked(MoverKey{deer}));
+		EXPECT_EQ(GoalTaskRegistry::Get().getGoal(goal), nullptr);
 	}
 
 } // namespace ecs::test

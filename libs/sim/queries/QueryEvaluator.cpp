@@ -702,7 +702,12 @@ namespace queries {
 				stamp = combined(stamp, std::hash<world::WorldPoint>{}(goal.destinationPosition));
 				stamp = combined(stamp, (uint64_t{goal.item} << 8) | goal.destinationPriority);
 				if (goal.marked.has_value()) {
-					stamp = combined(stamp, std::hash<ecs::PlaceKey>{}(*goal.marked));
+					const auto* creature = std::get_if<ecs::MoverKey>(&*goal.marked);
+					stamp = combined(
+						stamp,
+						creature != nullptr ? std::hash<ecs::EntityID>{}(creature->entity)
+											: std::hash<ecs::PlaceKey>{}(std::get<ecs::PlaceKey>(*goal.marked))
+					);
 				}
 				const auto point = [](const world::WorldPoint& at) { return std::hash<world::WorldPoint>{}(at); };
 				for (const world::WorldPoint& spot : goal.builderSpots) {
@@ -1338,7 +1343,7 @@ namespace queries {
 				}
 				if (source.source == assets::CandidateSource::GoalMarked && !source.fallback && keptThing != nullptr &&
 					request.goal != nullptr && request.goal->marked.has_value()) {
-					if (*request.goal->marked == keepKey) {
+					if (*request.goal->marked == ecs::MarkTarget{keepKey}) {
 						considerMarked(source, false);
 					}
 					keptConsidered = KeptTarget{.kind = CandidateKind::Thing, .identity = keepKey};
@@ -1936,9 +1941,23 @@ namespace queries {
 			return itemBound + (marked ? markedBound : 0.0F);
 		}
 
-		/// The thing a Marked goal works, when the creature remembers it, as a candidate of the goal's marked row `source`.
+		/// The thing a Marked goal works, when the creature remembers it, as a candidate of the goal's marked row `source`; a
+		/// creature it has seen, where it stands now.
 		void considerMarked(const SourcePlan& source, bool fallbackPhase) {
-			const ecs::PlaceKey			 key = *request.goal->marked;
+			if (const auto* creature = std::get_if<ecs::MoverKey>(&*request.goal->marked)) {
+				const auto			 known = memory.knownDynamicEntities.find(creature->entity);
+				const ecs::Location* live = world.world != nullptr && known != memory.knownDynamicEntities.end()
+												? world.world->getComponent<ecs::Location>(creature->entity)
+												: nullptr;
+				if (live == nullptr) {
+					return;
+				}
+				QueryCandidate candidate = directCandidate(*creature, source, fallbackPhase, live->point);
+				candidate.defNameId = known->second.defNameId;
+				considerDefined(candidate, fallbackPhase);
+				return;
+			}
+			const ecs::PlaceKey			 key = std::get<ecs::PlaceKey>(*request.goal->marked);
 			const ecs::KnownWorldEntity* known = memory.getWorldEntity(key);
 			if (known == nullptr || (known->capabilityMask & capabilityBit(assets::CapabilityType::Harvestable)) == 0) {
 				return;

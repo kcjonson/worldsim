@@ -7,7 +7,7 @@
 // A row's need is any need the library loaded (the loader refuses a name no behavior or creature brings), and a creature
 // without it is not restored. resolveAction holds the engine's rules, the ones every action is checked against: scaleBy only
 // sleep_quality, no `<damage>`, a `<consume>` of edible units, one unit when a restore credits its nutrition, the rows
-// that can take nothing (consume, take, put, craft, install) written before every restore and spawn, none of them in a
+// that can take nothing (consume, take, put, craft, install, kill) written before every restore and spawn, none of them in a
 // fixed-duration action paying along, one bound for an open-ended action, an open-ended restore that moves its need,
 // a ground `<spawn>` only of a definition with no capability that needs components, and a craft timed by the job
 // (`workFrom="job"`) with one `<craft>` and no other effect, no `asleep`, and no `on`.
@@ -76,8 +76,11 @@ namespace ecs {
 
 	struct InstallRow {};
 
+	/// A `<kill>` row: the target creature dies, and its huntable's yield is left where it fell.
+	struct KillRow {};
+
 	/// One effect row as the engine applies it. `<damage>` has no row: the sim has no condition for it to lower.
-	using EffectRow = std::variant<RestoreRow, ConsumeRow, TakeRow, PutRow, WorkRow, CraftRow, SpawnRow, InstallRow>;
+	using EffectRow = std::variant<RestoreRow, ConsumeRow, TakeRow, PutRow, WorkRow, CraftRow, SpawnRow, InstallRow, KillRow>;
 
 	/// What an open-ended action runs until: its `<work>` reaching its bound, or the `<restore>` or `<consume>` with
 	/// an upTo bringing its need there.

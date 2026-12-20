@@ -11,6 +11,7 @@
 
 #include "EntityID.h"
 #include "PlaceKey.h"
+#include "TargetIdentity.h"
 
 #include <assets/AssetDefinition.h>
 #include <assets/Entries.h>
@@ -64,9 +65,10 @@ namespace ecs {
 		MarkRegistry,			// One Marked goal per mark
 	};
 
-	/// The thing a Marked goal works: its place key, as Memory and the placement index name it, and its mark's kind.
+	/// The thing a Marked goal works: its place key, as Memory and the placement index name it, or the creature, and its
+	/// mark's kind.
 	struct MarkedThing {
-		PlaceKey							   key;
+		MarkTarget							   key;
 		assets::EntryHandle<assets::MarkEntry> kind;
 	};
 

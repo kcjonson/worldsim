@@ -22,11 +22,23 @@
     <source query="marked_thing"/>
     <chain id="cut_marked"/>
   </work>
+  <work id="hunt_marked" goal="marked" mark="hunt" category="food" rung="committed_work" stopsWhenWithdrawn="true"
+        label="Hunting {source}" card="Hunting">
+    <source query="marked_thing"/>
+    <chain id="hunt_marked"/>
+  </work>
 
   <!-- The cut holds the thing's use, so two colonists never work one mark. -->
   <chain id="cut_marked">
     <go to="source"/>
     <do action="harvest" claims="use"/>
+  </chain>
+
+  <!-- The hunter follows the animal as it moves, and once beside it the kill holds it still. The kill holds its use, so
+       two colonists never hunt one animal; the carcass is left where it fell, for storage to haul. -->
+  <chain id="hunt_marked">
+    <go to="source"/>
+    <do action="hunt" claims="use"/>
   </chain>
 
   <query id="marked_thing">

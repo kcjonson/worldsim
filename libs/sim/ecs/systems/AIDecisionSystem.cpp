@@ -422,6 +422,13 @@ namespace ecs {
 
 		const double now = world->getSystem<TimeSystem>().simulationSeconds();
 
+		m_hunted.clear();
+		for (auto [entity, action] : world->view<Action>()) {
+			if (const HuntedCreature* hunted = action.huntedCreature()) {
+				m_hunted.push_back(hunted->creature);
+			}
+		}
+
 		// Process all entities with the required components
 		for (auto [entity, location, needs, memory, task, movementTarget, inventory] :
 			 world->view<Location, NeedsComponent, Memory, Task, MovementTarget, Inventory>()) {
@@ -506,6 +513,11 @@ namespace ecs {
 						task.clear();
 					}
 				}
+			}
+
+			if (!m_hunted.empty() && std::ranges::find(m_hunted, entity) != m_hunted.end()) {
+				holdForHunt(entity, task, movementTarget);
+				continue;
 			}
 
 			// Get optional Action component (may be nullptr if entity doesn't have one)
@@ -922,6 +934,23 @@ namespace ecs {
 			task.abandonSuspended();
 		}
 		m_claims.append(entity, task);
+	}
+
+	void AIDecisionSystem::holdForHunt(EntityID entity, Task& task, MovementTarget& movementTarget) {
+		if (task.isActive()) {
+			if (auto* navPath = world->getComponent<NavPath>(entity)) {
+				navPath->valid = false;
+			}
+			m_claims.retire(task.instanceId);
+			dropRoute(task);
+			if (auto* stale = world->getComponent<Action>(entity)) {
+				stale->clear();
+			}
+			task.clear();
+		}
+		movementTarget.active = false;
+		task.decideAtInterval = true;
+		task.timeSinceEvaluation = 0.0F;
 	}
 
 	bool AIDecisionSystem::shouldReEvaluate(const Task& task, const NeedsComponent& needs, bool movementTargetActive, bool wild) {

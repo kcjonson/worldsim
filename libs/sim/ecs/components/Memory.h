@@ -140,7 +140,7 @@ namespace ecs {
 		static constexpr size_t kMaxDynamicEntities = 512;
 
 		/// Number of capability types, one per assets::kCapabilityNames entry
-		static constexpr size_t kCapabilityTypeCount = 11;
+		static constexpr size_t kCapabilityTypeCount = 12;
 		static_assert(kCapabilityTypeCount == assets::kCapabilityNames.size(), "a capability index for every capability");
 		static_assert(kCapabilityTypeCount <= 16, "a capability mask holds every capability in 16 bits");
 		static constexpr uint16_t kStorageBit = 1U << static_cast<unsigned>(assets::CapabilityType::Storage);

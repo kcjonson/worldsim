@@ -14,15 +14,19 @@
 #include <assets/placement/PlacementExecutor.h>
 #include <world/coordinates/WorldGrid.h>
 
+#include <algorithm>
 #include <utility>
 
 namespace ecs {
 
-	void MarkSystem::harvested(const PlaceKey& target) {
+	void MarkSystem::completed(const MarkTarget& target) {
 		marks.unmark(target);
 	}
 
 	bool MarkSystem::targetGone(const Mark& mark) const {
+		if (const MoverKey* creature = mark.creature()) {
+			return !world->isAlive(creature->entity);
+		}
 		if (placementExecutor == nullptr) {
 			return false;
 		}
@@ -44,17 +48,25 @@ namespace ecs {
 	}
 
 	// Each wait is the decision's own gate, asked of the colony as a whole: the tool gate (holdsToolToCut's toolToCut),
-	// regrowth (worldSourceRegrowingUntil), and the reach verdict (SourceReachMemo::hasVerdict).
+	// regrowth (worldSourceRegrowingUntil), and the reach verdict (SourceReachMemo::hasVerdict). A creature waits only to
+	// be seen: no tool hunts it yet, it regrows nothing, and the way to it moves with it.
 	MarkWait MarkSystem::waitOf(const Mark& mark, Colony& colony, double now) const {
+		if (const MoverKey* creature = mark.creature()) {
+			const bool seen = std::ranges::any_of(colony.members, [creature](const Colony::Member& member) {
+				return member.memory->knowsDynamicEntity(creature->entity);
+			});
+			return seen ? MarkWait::None : MarkWait::Unseen;
+		}
+		const PlaceKey&				 target = std::get<PlaceKey>(mark.target);
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		bool						 known = false;
 		bool						 wayKnown = false;
 		for (const Colony::Member& member : colony.members) {
-			if (member.memory->getWorldEntity(mark.target) == nullptr) {
+			if (member.memory->getWorldEntity(target) == nullptr) {
 				continue;
 			}
 			known = true;
-			wayKnown = wayKnown || member.reach == nullptr || !member.reach->hasVerdict(mark.target);
+			wayKnown = wayKnown || member.reach == nullptr || !member.reach->hasVerdict(target);
 		}
 		if (!known) {
 			return MarkWait::Unseen;
@@ -82,10 +94,10 @@ namespace ecs {
 	}
 
 	void MarkSystem::readWaits(bool unreadOnly) {
-		Colony									   colony;
-		bool									   gathered = false;
-		const double							   now = simulationSeconds(*world);
-		std::vector<std::pair<PlaceKey, MarkWait>> waits;
+		Colony										 colony;
+		bool										 gathered = false;
+		const double								 now = simulationSeconds(*world);
+		std::vector<std::pair<MarkTarget, MarkWait>> waits;
 		for (const auto& [target, mark] : marks.all()) {
 			if (unreadOnly && mark.waitRead) {
 				continue;
@@ -108,8 +120,8 @@ namespace ecs {
 		// A mark goes with its thing, and with its goal when the goal registry was cleared under it (a new game): goal ids
 		// start over then, so the goal under its id must be its own.
 		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
-		std::vector<PlaceKey>	gone;
-		std::vector<PlaceKey>	orphaned;
+		std::vector<MarkTarget> gone;
+		std::vector<MarkTarget> orphaned;
 		for (const auto& [target, mark] : marks.all()) {
 			const GoalTask* goal = goals.getGoal(mark.goalId);
 			if (goal == nullptr || !goal->marked.has_value() || goal->marked->key != target) {
@@ -118,10 +130,10 @@ namespace ecs {
 				gone.push_back(target);
 			}
 		}
-		for (const PlaceKey& target : orphaned) {
+		for (const MarkTarget& target : orphaned) {
 			marks.forget(target);
 		}
-		for (const PlaceKey& target : gone) {
+		for (const MarkTarget& target : gone) {
 			marks.unmark(target);
 		}
 		const uint64_t version = marks.version();

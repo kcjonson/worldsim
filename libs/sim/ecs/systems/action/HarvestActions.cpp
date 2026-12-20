@@ -334,7 +334,7 @@ namespace ecs {
 		// def, a pile or a loose stone), and the player marks no such thing.
 		if (took && !poolLeft && source.sourceDefName != source.itemDefName && world != nullptr) {
 			if (auto* marks = world->tryGetSystem<MarkSystem>()) {
-				marks->harvested(placeKey(sourceAt, harvestRegistry.getDefNameId(source.sourceDefName)));
+				marks->completed(placeKey(sourceAt, harvestRegistry.getDefNameId(source.sourceDefName)));
 			}
 		}
 		return took;

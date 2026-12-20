@@ -515,7 +515,7 @@ namespace ecs {
 			.outline = foundation != nullptr ? &foundation->ring : nullptr,
 			.wallStands = goal.wallStands,
 			.footprint = goal.clearFootprint.has_value() ? &*goal.clearFootprint : nullptr,
-			.marked = goal.marked.has_value() ? std::optional<PlaceKey>(goal.marked->key) : std::nullopt,
+			.marked = goal.marked.has_value() ? std::optional<MarkTarget>(goal.marked->key) : std::nullopt,
 			.nowhereToStand = GoalTaskRegistry::Get().nowhereToStand(goal.id),
 		};
 		const auto* config = alive ? world.getComponent<StorageConfiguration>(goal.destinationEntity) : nullptr;
