@@ -50,7 +50,7 @@ namespace {
 ChunkPlacementContext createTestContext(world::ChunkCoordinate coord,
 										uint64_t seed,
 										world::Biome defaultBiome = world::Biome::TemperateGrassland) {
-	ChunkPlacementContext ctx;
+	ChunkPlacementContext ctx{.grid = world::WorldGrid::active()};
 	ctx.coord = coord;
 	ctx.worldSeed = seed;
 	ctx.getBiome = [defaultBiome](uint16_t /*localX*/, uint16_t /*localY*/) {
@@ -225,7 +225,7 @@ TEST(PlacementExecutorTests, BiomeFunctionIsCalled) {
 	executor.initialize();
 
 	int callCount = 0;
-	ChunkPlacementContext ctx;
+	ChunkPlacementContext ctx{.grid = world::WorldGrid::active()};
 	ctx.coord = {world::Sheet::Main, 0, 0};
 	ctx.worldSeed = 12345;
 	ctx.getBiome = [&callCount](uint16_t /*localX*/, uint16_t /*localY*/) {
@@ -359,14 +359,14 @@ TEST(PlacementExecutorTests, RegrowthOutlivesAChunkUnload) {
 	executor.initialize();
 
 	const world::WorldPoint bush = at(10.0F, 20.0F);
-	AsyncChunkPlacementResult chunk;
+	AsyncChunkPlacementResult chunk{.grid = world::WorldGrid::active()};
 	chunk.coord = bush.chunk();
 	chunk.spatialIndex.insert(placedAt("BerryBush", bush));
 	executor.storeChunkResult(std::move(chunk));
 	executor.startRegrowth(bush, defId(registry, "BerryBush"), 0.0, 60.0);
 
 	executor.unloadChunk(bush.chunk());
-	AsyncChunkPlacementResult reloaded;
+	AsyncChunkPlacementResult reloaded{.grid = world::WorldGrid::active()};
 	reloaded.coord = bush.chunk();
 	reloaded.spatialIndex.insert(placedAt("BerryBush", bush));
 	executor.storeChunkResult(std::move(reloaded));
@@ -390,7 +390,7 @@ TEST(PlacementExecutorTests, TheIndexRevisionMovesWithEveryIndexChange) {
 		 return changed;
 	};
 
-	AsyncChunkPlacementResult chunk;
+	AsyncChunkPlacementResult chunk{.grid = world::WorldGrid::active()};
 	chunk.coord = bush.chunk();
 	chunk.spatialIndex.insert(placedAt("BerryBush", bush));
 	executor.storeChunkResult(std::move(chunk));
@@ -581,7 +581,7 @@ TEST(PlacementExecutorTests, RiparianFloraSpawnsNearWater) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
 
-	ChunkPlacementContext ctx;
+	ChunkPlacementContext ctx{.grid = world::WorldGrid::active()};
 	ctx.coord = {world::Sheet::Main, 0, 0};
 	ctx.worldSeed = 999;
 	ctx.getBiome = [](uint16_t, uint16_t) { return world::Biome::BorealForest; };
@@ -611,7 +611,7 @@ TEST(PlacementExecutorTests, NearSurfaceReadsThePaintedLand) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
 
-	ChunkPlacementContext ctx;
+	ChunkPlacementContext ctx{.grid = world::WorldGrid::active()};
 	ctx.coord = {world::Sheet::Main, 0, 0};
 	ctx.worldSeed = 4242;
 	ctx.getBiome = [](uint16_t, uint16_t) { return world::Biome::BorealForest; };
@@ -667,7 +667,7 @@ TEST(PlacementExecutorTests, EntityStateIsPerEntityNotPerTile) {
 	EXPECT_EQ(executor.getResourceCount(neighbour, "BerryBush"), 5U) << "the other bush keeps its own pool";
 
 	// Removing an entity takes its regrowth and pool with it, so neither outlives the plant.
-	AsyncChunkPlacementResult chunk;
+	AsyncChunkPlacementResult chunk{.grid = world::WorldGrid::active()};
 	chunk.coord = neighbour.chunk();
 	chunk.spatialIndex.insert(placedAt("BerryBush", neighbour));
 	executor.storeChunkResult(std::move(chunk));
@@ -701,7 +701,7 @@ TEST(PlacementExecutorTests, RemovingABakedStaticCallsForItsSubRegionToBeBakedAg
 	registry.registerTestDefinition(std::move(grass));
 	PlacedEntity oak = placedAt("Oak", tree);
 	oak.isTallOccluder = true;
-	AsyncChunkPlacementResult chunk;
+	AsyncChunkPlacementResult chunk{.grid = world::WorldGrid::active()};
 	chunk.coord = coord;
 	chunk.spatialIndex.insert(placedAt("BerryBush", bush));
 	chunk.spatialIndex.insert(placedAt("BerryBush", neighbour));
@@ -808,7 +808,7 @@ namespace {
 	}
 
 	ChunkPlacementContext goldenContext(world::ChunkCoordinate coord) {
-		ChunkPlacementContext ctx;
+		ChunkPlacementContext ctx{.grid = world::WorldGrid::active()};
 		ctx.coord = coord;
 		ctx.worldSeed = 424242;
 		ctx.getBiome = [](uint16_t localX, uint16_t /*localY*/) {
@@ -1229,10 +1229,9 @@ TEST(PlacementExecutorTests, FarOnAWrappingSheetTraitsComeFromTheTreesOwnPoints)
 	PlacementExecutor executor(registry);
 	executor.initialize();
 
-	ChunkPlacementContext ctx;
+	ChunkPlacementContext ctx{.grid = sheet};
 	ctx.coord = {world::Sheet::Main, 40000, 40000};
 	ctx.worldSeed = 424242;
-	ctx.grid = sheet;
 	ctx.getBiome = [](uint16_t localX, uint16_t localY) {
 		return localX < 128 && localY < 128 ? world::Biome::TemperateDeciduousForest : world::Biome::TemperateGrassland;
 	};

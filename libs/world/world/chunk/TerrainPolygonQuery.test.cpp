@@ -275,7 +275,7 @@ TEST(TerrainPolygonQueryTest, ShorePointsStandOnLandBesideTheShore) {
 	int creek	 = 0;
 	int atOffset = 0;
 	for (const Vec2i64& p : polys.shorePoints) {
-		EXPECT_TRUE(p.x >= 0 && p.x < kChunkMm && p.y >= 0 && p.y < kChunkMm) << p.x << ", " << p.y;
+		EXPECT_TRUE(p.x >= 0 && p.x < kChunkMillimeters && p.y >= 0 && p.y < kChunkMillimeters) << p.x << ", " << p.y;
 		EXPECT_FALSE(query.isInsideWater(p)) << p.x << ", " << p.y;
 		const double d = query.distanceToWaterMm(p);
 		EXPECT_LE(d, static_cast<double>(Builder::kShoreOffsetMm) + 1.0) << p.x << ", " << p.y;

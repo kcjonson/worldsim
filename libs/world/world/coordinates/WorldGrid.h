@@ -25,7 +25,6 @@ namespace world {
 	class CellSize {
 	  public:
 		static constexpr std::optional<CellSize> fromMillimeters(std::int64_t millimeters) {
-			constexpr std::int64_t kChunkMillimeters = std::int64_t{kChunkSize} * 1'000;
 			if (millimeters <= 0 || kChunkMillimeters % millimeters != 0) {
 				return std::nullopt;
 			}
@@ -49,12 +48,9 @@ namespace world {
 		bool operator==(const WorldCell&) const = default;
 	};
 
-	// Where places on one sheet may be, in nanometres: x from lowX up to highX
-	// (exclusive), y from lowY up to highY (exclusive). On a sheet that wraps x is
-	// kept in 0 up to the width.
+	// Where places on one sheet may be, in nanometres: x wraps, kept in 0 up to highX (exclusive), and y from lowY up
+	// to highY (exclusive).
 	struct SheetExtent {
-		bool		 wraps = false;
-		std::int64_t lowX = 0;
 		std::int64_t highX = 0;
 		std::int64_t lowY = 0;
 		std::int64_t highY = 0;

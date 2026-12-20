@@ -47,7 +47,7 @@ struct SphericalCoordinate {
 ```cpp
 constexpr int kChunkSize = 512;        // Tiles per chunk
 constexpr float kTileSize = 1.0f;      // Meters per tile
-constexpr float kChunkWorldSize = kChunkSize * kTileSize;  // 512m
+constexpr std::int64_t kChunkMillimeters = std::int64_t{kChunkSize} * 1000;  // 512 m
 
 // A chunk's south-west corner, exact.
 WorldPoint corner = WorldPoint(chunk, glm::dvec2(0.0));
@@ -58,73 +58,7 @@ ChunkCoordinate chunk = point.chunk();
 
 #### World ↔ Spherical
 
-> **Replaced by [World Coordinates](./world-coordinates.md).** That document defines the world's shape, its wrap, and its poles; what follows in this section is kept for its history only.
-
-This is the **critical transformation** that bridges 2D gameplay and 3D world model.
-
-```cpp
-class SphericalProjection {
-public:
-    SphericalProjection(float planetRadius, WorldPosition origin)
-        : m_planetRadius(planetRadius)
-        , m_originLatLon(origin)
-    {}
-
-    // Convert 2D world position to spherical lat/lon
-    SphericalCoordinate WorldToSpherical(WorldPosition world) const {
-        // Offset from origin
-        float dx = world.x - m_originLatLon.x;
-        float dy = world.y - m_originLatLon.y;
-
-        // Convert meters to angular distance on sphere
-        float latDelta = dy / m_planetRadius * kRadToDeg;
-        float lonDelta = dx / (m_planetRadius * cos(m_originLat)) * kRadToDeg;
-
-        SphericalCoordinate result{
-            m_originLat + latDelta,
-            m_originLon + lonDelta
-        };
-
-        // Normalize longitude to [-180, +180]
-        while (result.longitude > 180.0f) result.longitude -= 360.0f;
-        while (result.longitude < -180.0f) result.longitude += 360.0f;
-
-        // Clamp latitude to [-90, +90]
-        result.latitude = Clamp(result.latitude, -90.0f, 90.0f);
-
-        return result;
-    }
-
-    // Convert spherical lat/lon back to 2D world position
-    WorldPosition SphericalToWorld(SphericalCoordinate spherical) const {
-        float latDelta = spherical.latitude - m_originLat;
-        float lonDelta = spherical.longitude - m_originLon;
-
-        // Handle longitude wrapping
-        if (lonDelta > 180.0f) lonDelta -= 360.0f;
-        if (lonDelta < -180.0f) lonDelta += 360.0f;
-
-        float dx = lonDelta * kDegToRad * m_planetRadius * cos(m_originLat * kDegToRad);
-        float dy = latDelta * kDegToRad * m_planetRadius;
-
-        return {
-            m_originLatLon.x + dx,
-            m_originLatLon.y + dy
-        };
-    }
-
-private:
-    float m_planetRadius;     // Meters (e.g., 6,371,000 for Earth)
-    float m_originLat;        // Landing site latitude
-    float m_originLon;        // Landing site longitude
-    WorldPosition m_originLatLon;
-
-    static constexpr float kDegToRad = M_PI / 180.0f;
-    static constexpr float kRadToDeg = 180.0f / M_PI;
-};
-```
-
-**Cost**: ~10-20 floating-point operations per transformation
+The sheet mapping (`worldgen::SheetMapping`, built by `WorldGrid::sheetMapping`) takes a place on the planet-fixed main sheet to its latitude and longitude and back. [World Coordinates](./world-coordinates.md) defines the sheet, its wrap, and its poles. The rest of this document names it `mapping` where a sampler reads the planet.
 
 ## Spherical World Queries
 
@@ -201,13 +135,13 @@ struct ChunkSampleResult {
 
 ChunkSampleResult SampleChunkFromSphere(ChunkCoordinate chunkCoord,
                                         const SphericalWorld& world,
-                                        const SphericalProjection& projection) {
+                                        const worldgen::SheetMapping& mapping) {
     ChunkSampleResult result;
 
     // 1. Get chunk bounds in spherical coordinates
     WorldPosition chunkWorldPos = ChunkToWorld(chunkCoord);
-    SphericalCoordinate center = projection.WorldToSpherical(
-        chunkWorldPos + Vec2{kChunkWorldSize * 0.5f, kChunkWorldSize * 0.5f}
+    SphericalCoordinate center = mapping.WorldToSpherical(
+        chunkWorldPos + Vec2{kChunkSize * 0.5f, kChunkSize * 0.5f}
     );
 
     // 2. Query primary spherical tile
@@ -219,7 +153,7 @@ ChunkSampleResult SampleChunkFromSphere(ChunkCoordinate chunkCoord,
     float distToBoundary = world.CalculateDistanceToNearestBoundary(center);
 
     // 4. Chunk diagonal radius (half diagonal of square)
-    constexpr float kChunkRadius = sqrt(2.0f) * kChunkWorldSize * 0.5f;  // ~362m
+    constexpr float kChunkRadius = sqrt(2.0f) * kChunkSize * 0.5f;  // ~362m
 
     // 5. Classify as pure or boundary
     constexpr float kPureThreshold = 500.0f;  // 500m safety margin
@@ -242,10 +176,10 @@ ChunkSampleResult SampleChunkFromSphere(ChunkCoordinate chunkCoord,
     result.isPure = false;
 
     SphericalCoordinate corners[4] = {
-        projection.WorldToSpherical(chunkWorldPos),  // NW
-        projection.WorldToSpherical(chunkWorldPos + Vec2{kChunkWorldSize, 0}),  // NE
-        projection.WorldToSpherical(chunkWorldPos + Vec2{0, kChunkWorldSize}),  // SW
-        projection.WorldToSpherical(chunkWorldPos + Vec2{kChunkWorldSize, kChunkWorldSize})  // SE
+        mapping.WorldToSpherical(chunkWorldPos),  // NW
+        mapping.WorldToSpherical(chunkWorldPos + Vec2{kChunkSize, 0}),  // NE
+        mapping.WorldToSpherical(chunkWorldPos + Vec2{0, kChunkSize}),  // SW
+        mapping.WorldToSpherical(chunkWorldPos + Vec2{kChunkSize, kChunkSize})  // SE
     };
 
     for (int i = 0; i < 4; i++) {
@@ -540,16 +474,16 @@ struct BatchedChunkSample {
 vector<ChunkSampleResult> SampleChunkBatch(
     const vector<ChunkCoordinate>& chunks,
     const SphericalWorld& world,
-    const SphericalProjection& projection) {
+    const worldgen::SheetMapping& mapping) {
 
     // 1. Transform all coordinates (cheap)
     vector<BatchedChunkSample> samples;
     for (const auto& chunk : chunks) {
         BatchedChunkSample sample;
         sample.coord = chunk;
-        sample.center = ChunkCenterToSpherical(chunk, projection);
+        sample.center = ChunkCenterToSpherical(chunk, mapping);
         for (int i = 0; i < 4; i++) {
-            sample.corners[i] = ChunkCornerToSpherical(chunk, i, projection);
+            sample.corners[i] = ChunkCornerToSpherical(chunk, i, mapping);
         }
         samples.push_back(sample);
     }
@@ -580,7 +514,7 @@ public:
             return *cached;
         }
 
-        ChunkSampleResult result = SampleChunkFromSphere(coord, m_world, m_projection);
+        ChunkSampleResult result = SampleChunkFromSphere(coord, m_world, m_mapping);
         m_cache.Insert(coord, result);
         return result;
     }
@@ -588,7 +522,7 @@ public:
 private:
     LRUCache<ChunkCoordinate, ChunkSampleResult> m_cache;
     const SphericalWorld& m_world;
-    const SphericalProjection& m_projection;
+    const worldgen::SheetMapping& m_mapping;
 
     static constexpr size_t kCacheSize = 256;  // Cache 256 chunk samples
 };
@@ -601,7 +535,7 @@ private:
 ```cpp
 void LoadChunksParallel(const vector<ChunkCoordinate>& coords) {
     ParallelFor(coords.begin(), coords.end(), [&](ChunkCoordinate coord) {
-        ChunkSampleResult sample = SampleChunkFromSphere(coord, world, projection);
+        ChunkSampleResult sample = SampleChunkFromSphere(coord, world, mapping);
 
         // Build chunk from sample (CPU-bound, can parallelize)
         unique_ptr<Chunk> chunk = BuildChunkFromSample(coord, sample);
@@ -797,8 +731,8 @@ TEST(Sampling, BiomeInterpolation) {
 
 TEST(Sampling, CoordinateRoundTrip) {
     WorldPosition world{25600.0f, -15360.0f};
-    SphericalCoordinate spherical = projection.WorldToSpherical(world);
-    WorldPosition roundTrip = projection.SphericalToWorld(spherical);
+    SphericalCoordinate spherical = mapping.WorldToSpherical(world);
+    WorldPosition roundTrip = mapping.SphericalToWorld(spherical);
 
     EXPECT_NEAR(roundTrip.x, world.x, 0.1f);  // Within 10cm
     EXPECT_NEAR(roundTrip.y, world.y, 0.1f);
@@ -814,7 +748,7 @@ void ProfileChunkSampling() {
     // Sample 100 chunks
     for (int i = 0; i < 100; i++) {
         ChunkCoordinate coord{i % 10, i / 10};
-        ChunkSampleResult result = SampleChunkFromSphere(coord, world, projection);
+        ChunkSampleResult result = SampleChunkFromSphere(coord, world, mapping);
     }
 
     float avgTime = timer.ElapsedMs() / 100.0f;

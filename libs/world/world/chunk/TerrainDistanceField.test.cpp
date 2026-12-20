@@ -312,7 +312,7 @@ namespace {
 	// measured from the border, on the west chunk's east edge.
 	SeamDiff compareSeam(const Field& west, const Field& east) {
 		SeamDiff	  diff;
-		const int64_t border = Field::kChunkMm;
+		const int64_t border = kChunkMillimeters;
 		auto		  offset = [border](double centerM) { return centerM - static_cast<double>(border) / 1000.0; };
 
 		for (int32_t k = 0; k < 2; ++k) {
@@ -807,7 +807,7 @@ TEST(TerrainDistanceFieldTest, HandBuiltRingsBakeIdenticallyAcrossABorder) {
 
 	const Field west = Field::bake(polygonsOf({westOnly, lake, island, channel, mouth, pondRing}, {westThalweg, wide}));
 	const Field east = Field::bake(
-		shiftedPolygons(polygonsOf({pondRing, mouth, channel, island, lake, eastOnly}, {wide, eastThalweg}), {-Field::kChunkMm, 0})
+		shiftedPolygons(polygonsOf({pondRing, mouth, channel, island, lake, eastOnly}, {wide, eastThalweg}), {-kChunkMillimeters, 0})
 	);
 
 	const SeamDiff diff = compareSeam(west, east);

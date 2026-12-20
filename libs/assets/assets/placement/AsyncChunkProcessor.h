@@ -54,7 +54,7 @@ namespace assets {
 	/// from which a neighbour's tiles are picked as that neighbour picks them.
 	struct ChunkDataSnapshot {
 		world::ChunkCoordinate							   coord;
-		world::WorldGrid								   grid = world::WorldGrid::active();
+		world::WorldGrid								   grid;
 		uint64_t										   worldSeed = 0;
 		std::vector<world::Biome>						   biomes;
 		NeighborhoodCorners								   neighborhood;
@@ -65,9 +65,8 @@ namespace assets {
 
 	/// Capture chunk data for thread-safe async processing (game thread).
 	inline ChunkDataSnapshot captureChunkData(const world::Chunk* chunk) {
-		ChunkDataSnapshot snapshot;
+		ChunkDataSnapshot snapshot{.grid = chunk->worldGrid()};
 		snapshot.coord = chunk->coordinate();
-		snapshot.grid = chunk->worldGrid();
 		snapshot.worldSeed = chunk->worldSeed();
 
 		const size_t tileCount = world::kChunkSize * world::kChunkSize;
@@ -101,10 +100,8 @@ namespace assets {
 			: data(captured),
 			  water(*captured.terrainPolygons),
 			  land(world::chunkRenderTiles(captured.coord, captured.renderTiles)),
-			  landLattices(world::landWarpLattices(captured.grid, captured.landParams)) {
-			placementContext.coord = data.coord;
-			placementContext.grid = data.grid;
-			placementContext.worldSeed = data.worldSeed;
+			  landLattices(world::landWarpLattices(captured.grid, captured.landParams)),
+			  placementContext{.coord = captured.coord, .worldSeed = captured.worldSeed, .grid = captured.grid} {
 			placementContext.getBiome = [this](uint16_t x, uint16_t y) {
 				return data.biomes[y * world::kChunkSize + x];
 			};
@@ -142,7 +139,7 @@ namespace assets {
 		const world::ChunkBiomes& neighborBiomes(int32_t columnSteps, int32_t rowSteps) {
 			std::optional<world::ChunkBiomes>& biomes = neighbors[NeighborhoodCorners::indexOf(columnSteps, rowSteps)];
 			if (!biomes) {
-				const world::ChunkCoordinate chunk(data.coord.sheet(), data.coord.column() + columnSteps, data.coord.row() + rowSteps);
+				const world::ChunkCoordinate chunk = data.grid.marginNeighbor(data.coord, columnSteps, rowSteps);
 				biomes.emplace(data.grid, chunk, data.neighborhood.corners[NeighborhoodCorners::indexOf(columnSteps, rowSteps)], data.worldSeed);
 			}
 			return *biomes;
@@ -203,8 +200,7 @@ namespace assets {
 
 			auto future = std::async(std::launch::async, [executor, chunkData = std::move(chunkData)]() {
 				const SnapshotPlacement placement(chunkData);
-				ChunkTaskResult			result;
-				result.placement = executor->computeChunkEntities(placement.context());
+				ChunkTaskResult			result{.placement = executor->computeChunkEntities(placement.context())};
 
 				// Bake the entity meshes here on the worker: the entity list is
 				// task-local and AssetRegistry::getTemplate is thread-safe, so the

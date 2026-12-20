@@ -165,9 +165,7 @@ namespace ecs {
 					const world::ChunkCoordinate coord = placed.chunk();
 					auto found = std::ranges::find_if(results, [&](const assets::AsyncChunkPlacementResult& result) { return result.coord == coord; });
 					if (found == results.end()) {
-						results.emplace_back();
-						results.back().coord = coord;
-						results.back().grid	 = world::WorldGrid::active();
+						results.push_back(assets::AsyncChunkPlacementResult{.coord = coord, .grid = world::WorldGrid::active()});
 						found = std::prev(results.end());
 					}
 					found->spatialIndex.insert({.defName = defName, .offset = assets::ChunkOffset::of(placed)});

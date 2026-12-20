@@ -29,7 +29,7 @@ namespace assets {
 
 		[[nodiscard]] std::optional<uint32_t> micrometersOf(double meters) {
 			const int64_t micrometers = world::nanometers::floorDivide(world::nanometers::fromMeters(meters), kNanometersPerMicrometer);
-			if (micrometers < 0 || micrometers >= ChunkOffset::kChunkMicrometers) {
+			if (micrometers < 0 || micrometers >= world::kChunkMicrometers) {
 				return std::nullopt;
 			}
 			return static_cast<uint32_t>(micrometers);
@@ -87,7 +87,7 @@ namespace assets {
 
 	SpatialIndex::SpatialIndex(world::CellSize cellSize)
 		: m_cellMicrometers(static_cast<uint32_t>(cellSize.nanometers() / kNanometersPerMicrometer)),
-		  m_cellsPerSide(static_cast<int32_t>(ChunkOffset::kChunkMicrometers / m_cellMicrometers)) {}
+		  m_cellsPerSide(static_cast<int32_t>(world::kChunkMicrometers / m_cellMicrometers)) {}
 
 	uint64_t SpatialIndex::nextVersion() {
 		static std::atomic<uint64_t> counter{0};

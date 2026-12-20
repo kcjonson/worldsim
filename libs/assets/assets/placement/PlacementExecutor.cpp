@@ -805,10 +805,9 @@ namespace assets {
 
 	AsyncChunkPlacementResult
 	PlacementExecutor::computeChunkEntities(const ChunkPlacementContext& context) const {
-		AsyncChunkPlacementResult result;
+		AsyncChunkPlacementResult result{.grid = context.grid};
 		result.coord = context.coord;
 		result.worldSeed = context.worldSeed;
-		result.grid = context.grid;
 
 		if (!m_initialized) {
 			LOG_WARNING(Engine, "PlacementExecutor::computeChunkEntities called before initialize()");
@@ -918,7 +917,7 @@ namespace assets {
 
 	PlacementExecutor::EntityStateKey PlacementExecutor::makeEntityStateKey(world::WorldPoint point, uint32_t defNameId) {
 		constexpr uint32_t kCellMicrometers = 100'000;
-		constexpr uint32_t kCellsPerSide = ChunkOffset::kChunkMicrometers / kCellMicrometers;
+		constexpr auto	   kCellsPerSide = static_cast<uint32_t>(world::kChunkMicrometers / kCellMicrometers);
 		const ChunkOffset  offset = ChunkOffset::of(point);
 		return EntityStateKey{
 			.chunk = point.chunk(),

@@ -255,8 +255,8 @@ TEST(TerrainPolygonChannelsTest, ChannelsSeamAcrossABorder) {
 	expectBorderVerticesMatch(a, b, true);
 	// Three channels cross the border, each at two bank vertices; B and C cross
 	// as fordable pieces in both chunks.
-	const std::vector<std::pair<Vec2i64, bool>> westBorder = borderVerticesWithFlags(west, kChunkMm);
-	EXPECT_EQ(westBorder, borderVerticesWithFlags(east, kChunkMm));
+	const std::vector<std::pair<Vec2i64, bool>> westBorder = borderVerticesWithFlags(west, kChunkMillimeters);
+	EXPECT_EQ(westBorder, borderVerticesWithFlags(east, kChunkMillimeters));
 	EXPECT_EQ(std::count_if(westBorder.begin(), westBorder.end(), [](const auto& v) { return !v.second; }), 4);
 
 	const geometry::nav::NavMesh mesh = buildSeamMesh({a, b});
@@ -348,7 +348,7 @@ TEST(TerrainPolygonChannelsTest, PondStraddlingABorderSeams) {
 	// cross it, and nothing else flagged.
 	ASSERT_EQ(west.rings.size(), 1U);
 	ASSERT_EQ(east.rings.size(), 1U);
-	for (const auto& [polys, lineMm] : {std::pair{&west, kChunkMm + kApronMm}, std::pair{&east, kChunkMm - kApronMm}}) {
+	for (const auto& [polys, lineMm] : {std::pair{&west, kChunkMillimeters + kApronMm}, std::pair{&east, kChunkMillimeters - kApronMm}}) {
 		const TerrainRing& ring		 = polys->rings[0];
 		size_t			   synthetic = 0;
 		for (size_t i = 0; i < ring.ring.size(); ++i) {
@@ -364,7 +364,7 @@ TEST(TerrainPolygonChannelsTest, PondStraddlingABorderSeams) {
 	const SeamSide a = seamSide(westCoord, west);
 	const SeamSide b = seamSide(eastCoord, east);
 	expectBorderVerticesMatch(a, b, true);
-	EXPECT_EQ(navVerticesOnLine(west, true, kChunkMm).size(), 2U);
+	EXPECT_EQ(navVerticesOnLine(west, true, kChunkMillimeters).size(), 2U);
 	const geometry::nav::NavMesh mesh = buildSeamMesh({a, b});
 	expectSeamClassificationAgrees(mesh, a, b, true);
 }
@@ -442,7 +442,7 @@ TEST(TerrainPolygonChannelsTest, RoundCapsAtTrueEndsAndNoCapAtACut) {
 	ASSERT_EQ(channels.size(), 2U);
 
 	const Vec2i64 extMin{-kApronMm, -kApronMm};
-	const Vec2i64 extMax{kChunkMm + kApronMm, kChunkMm + kApronMm};
+	const Vec2i64 extMax{kChunkMillimeters + kApronMm, kChunkMillimeters + kApronMm};
 	for (const TerrainRing* ring : channels) {
 		const bool crossing = maxX(ring->ring) > 400000;
 		size_t	   flagged	= 0;

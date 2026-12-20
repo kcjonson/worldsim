@@ -123,8 +123,8 @@ namespace assets {
 		world::ChunkCoordinate coord;
 		uint64_t			   worldSeed = 0;
 		/// The sheet the chunk is laid on: the grove and tree-age noise read through its lattices and
-		/// a tree's traits come from its wrapped decimetre cell. Set by the caller; the test's active grid by default.
-		world::WorldGrid grid = world::WorldGrid::active();
+		/// a tree's traits come from its wrapped decimetre cell.
+		world::WorldGrid grid;
 
 		/// Get biome at local tile coordinates
 		/// @param localX Tile X within chunk (0 to kChunkSize-1)
@@ -158,9 +158,9 @@ namespace assets {
 	struct AsyncChunkPlacementResult {
 		world::ChunkCoordinate	  coord;
 		uint64_t				  worldSeed = 0;	///< World seed for deterministic resource count init
-		world::WorldGrid		  grid = world::WorldGrid::active(); ///< The sheet the chunk's seed reduces its column on
+		world::WorldGrid		  grid; ///< The sheet the chunk's seed reduces its column on
 		std::vector<PlacedEntity> entities;
-		SpatialIndex			  spatialIndex;
+		SpatialIndex			  spatialIndex{};
 		size_t					  entitiesPlaced = 0;
 	};
 

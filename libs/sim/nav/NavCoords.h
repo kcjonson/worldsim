@@ -27,10 +27,9 @@ namespace nav {
 		};
 	}
 
-	// The period the mesh of a sheet takes: its width in millimetres on a sheet that wraps, else 0.
+	// The period the mesh of a sheet takes: its width in millimetres.
 	inline std::int64_t sheetPeriodMillimeters(world::Sheet sheet) {
-		const world::SheetExtent extent = world::WorldGrid::active().extent(sheet);
-		return extent.wraps ? extent.highX / world::nanometers::kPerMillimeter : 0;
+		return world::WorldGrid::active().extent(sheet).highX / world::nanometers::kPerMillimeter;
 	}
 
 	// A world point in the mesh's millimetres: the one way a point reaches the mesh

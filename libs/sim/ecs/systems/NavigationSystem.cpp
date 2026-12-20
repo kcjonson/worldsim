@@ -68,7 +68,6 @@ namespace ecs {
 		using Clock = std::chrono::steady_clock;
 
 		constexpr std::size_t  kUnlimited = std::numeric_limits<std::size_t>::max();
-		constexpr std::int64_t kChunkMm	  = static_cast<std::int64_t>(world::kChunkSize) * geometry::kMillimetersPerMeter;
 
 		double msSince(Clock::time_point start) {
 			return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
@@ -1058,8 +1057,8 @@ namespace ecs {
 		template <typename Visit> bool everyChunkIn(const nav::SheetBox& box, const Visit& visit) {
 			const world::WorldGrid&		 grid = world::WorldGrid::active();
 			const world::ChunkCoordinate first = nav::sheetPoint(world::Sheet::Main, box.low).chunk();
-			const std::int64_t			 lastColumn = geometry::floorDiv(box.low.x - geometry::floorDiv(box.low.x, kChunkMm) * kChunkMm + box.size.x, kChunkMm);
-			const std::int64_t			 lastRow = geometry::floorDiv(box.low.y - geometry::floorDiv(box.low.y, kChunkMm) * kChunkMm + box.size.y, kChunkMm);
+			const std::int64_t			 lastColumn = geometry::floorDiv(box.low.x - geometry::floorDiv(box.low.x, world::kChunkMillimeters) * world::kChunkMillimeters + box.size.x, world::kChunkMillimeters);
+			const std::int64_t			 lastRow = geometry::floorDiv(box.low.y - geometry::floorDiv(box.low.y, world::kChunkMillimeters) * world::kChunkMillimeters + box.size.y, world::kChunkMillimeters);
 			for (std::int64_t row = 0; row <= lastRow; ++row) {
 				for (std::int64_t column = 0; column <= lastColumn; ++column) {
 					const std::optional<world::ChunkCoordinate> chunk =
@@ -1615,7 +1614,7 @@ namespace ecs {
 		nav::SheetBox chunkBox(world::ChunkCoordinate coord, std::int64_t periodMm) {
 			const geometry::Vec2i64 lo = nav::sheetMillimeters(world::WorldPoint(coord, glm::dvec2(0.0)));
 			// Just inside the far sides, so the box meets this chunk and not its neighbours.
-			return nav::SheetBox::between(lo, {lo.x + kChunkMm - 1, lo.y + kChunkMm - 1}, periodMm);
+			return nav::SheetBox::between(lo, {lo.x + world::kChunkMillimeters - 1, lo.y + world::kChunkMillimeters - 1}, periodMm);
 		}
 
 	} // namespace

@@ -92,7 +92,7 @@ namespace {
 
 	// The reference: placement computed straight from the executor with `seed`, no processor involved.
 	std::vector<Placement> placeDirectly(const PlacementExecutor& executor, const world::Chunk& chunk, uint64_t seed) {
-		ChunkPlacementContext ctx;
+		ChunkPlacementContext ctx{.grid = world::WorldGrid::active()};
 		ctx.coord = chunk.coordinate();
 		ctx.worldSeed = seed;
 		ctx.getBiome = [&chunk](uint16_t x, uint16_t y) {

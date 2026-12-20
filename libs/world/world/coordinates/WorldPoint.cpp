@@ -65,7 +65,7 @@ namespace world {
 	WorldPoint WorldPoint::onSheet(const WorldGrid& grid, Sheet sheet, Nanometers place) {
 		const SheetExtent extent = grid.extent(sheet);
 		WorldPoint		  point;
-		point.xNanometers = extent.wraps ? floorModulo(place.x, extent.highX) : std::clamp(place.x, extent.lowX, extent.highX - 1);
+		point.xNanometers = floorModulo(place.x, extent.highX);
 		point.yNanometers = packSheetIntoY(sheet, std::clamp(place.y, extent.lowY, extent.highY - 1));
 		return point;
 	}
@@ -76,13 +76,11 @@ namespace world {
 		const Nanometers  end = to.nanometers();
 		Nanometers		  gap{.x = end.x - start.x, .y = end.y - start.y};
 		const SheetExtent extent = WorldGrid::active().extent(from.sheet());
-		if (extent.wraps) {
-			const std::int64_t width = extent.highX;
-			if (gap.x > width / 2) {
-				gap.x -= width;
-			} else if (gap.x <= -width / 2) {
-				gap.x += width;
-			}
+		const std::int64_t width = extent.highX;
+		if (gap.x > width / 2) {
+			gap.x -= width;
+		} else if (gap.x <= -width / 2) {
+			gap.x += width;
 		}
 		return gap;
 	}
@@ -119,7 +117,7 @@ namespace world {
 		// x is reduced in nanometres, and one within half a millimetre below the width rounds up onto it: reduced
 		// again, it is the seam's column 0.
 		const std::int64_t x = toMillimeters(place.x);
-		return {extent.wraps ? floorModulo(x, extent.highX / kPerMillimeter) : x, toMillimeters(place.y)};
+		return {floorModulo(x, extent.highX / kPerMillimeter), toMillimeters(place.y)};
 	}
 
 	bool WorldPoint::onMillimeterLattice() const {

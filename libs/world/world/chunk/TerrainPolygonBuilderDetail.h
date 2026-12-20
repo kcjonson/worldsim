@@ -76,9 +76,8 @@ namespace world::terrain_detail {
 	// (LatticeNoise.h).
 	inline float worldNoise(const NoiseFrame& frame, Vec2i64 frameMm, double wavelengthM, uint32_t seed, int octaves) {
 		static_assert(Builder::kNoiseLacunarity == 2.0F, "the sheet's lattices close octaves at lacunarity 2");
-		constexpr int64_t kChunkMm = static_cast<int64_t>(kChunkSize) * Builder::kTileMm;
-		const int64_t	  cornerX = static_cast<int64_t>(frame.chunk.column()) * kChunkMm;
-		const int64_t	  cornerY = static_cast<int64_t>(frame.chunk.row()) * kChunkMm;
+		const int64_t	  cornerX = static_cast<int64_t>(frame.chunk.column()) * kChunkMillimeters;
+		const int64_t	  cornerY = static_cast<int64_t>(frame.chunk.row()) * kChunkMillimeters;
 		constexpr int64_t kNanometersPerMm = 1'000'000;
 		const float		  n = latticeFractalNoise(
 			  frame.sheet.lattice(wavelengthM, int32_t{1} << (octaves - 1)), (cornerX + frameMm.x) * kNanometersPerMm,

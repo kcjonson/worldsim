@@ -552,9 +552,10 @@ TEST(MemoryQueries, SourceReachMemoStaysBounded) {
 	}
 }
 
-// A thing 200,000 km east and south of the sheet's zero, round the Earth-sized main sheet several times, is kept
-// like any other, and one a cell beside it stays apart from it.
-TEST(MemoryComponent, KeepsAThingFarFromTheLanding) {
+// A thing asked for 200,000 km east and south of the sheet's zero lands on the Earth-sized main sheet's last row
+// south, its column wrapped round the sheet several times: it is kept like any other, and one a cell beside it stays
+// apart from it.
+TEST(MemoryComponent, KeepsAThingOnTheSheetsLastRowAfterWrapping) {
 	const world::WorldPoint far = world::WorldPoint{} + glm::dvec2{2.0e8, -2.0e8};
 	const world::WorldPoint beside = far + glm::dvec2{0.1, 0.0};
 	ecs::Memory				memory;

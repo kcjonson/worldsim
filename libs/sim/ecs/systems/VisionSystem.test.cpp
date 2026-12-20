@@ -190,8 +190,7 @@ namespace {
 		std::unordered_map<ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 		for (const glm::vec2 at : positions) {
 			const ChunkCoordinate coord = (kLanding + glm::vec2(at.x, at.y)).chunk();
-			assets::AsyncChunkPlacementResult& result = byChunk[coord];
-			result.coord = coord;
+			assets::AsyncChunkPlacementResult& result = byChunk.try_emplace(coord, assets::AsyncChunkPlacementResult{.coord = coord, .grid = world::WorldGrid::active()}).first->second;
 			PlacedEntity placed;
 			placed.defName = kTargetDefName;
 			placed.offset = assets::ChunkOffset::of(kLanding + at);
@@ -1206,7 +1205,7 @@ TEST_F(VisionSystemTest, ShoreNeverReconciled) {
 	// be forgotten; the shore entry must survive via the shore exemption, not
 	// merely because no index exists.
 	{
-		assets::AsyncChunkPlacementResult emptyChunk;
+		assets::AsyncChunkPlacementResult emptyChunk{.grid = world::WorldGrid::active()};
 		emptyChunk.coord = ChunkCoordinate{world::Sheet::Main, 0, 0};
 		executor.storeChunkResult(std::move(emptyChunk));
 		processed.insert(ChunkCoordinate{world::Sheet::Main, 0, 0});

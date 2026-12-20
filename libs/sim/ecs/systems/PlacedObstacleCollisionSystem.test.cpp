@@ -450,7 +450,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, AgentInsideRectIsPushedOut) {
 	pe.defName	= "Test_PlacedRectTree";
 	pe.offset = assets::ChunkOffset::of(kLanding + treeAt);
 	index.insert(pe);
-	assets::AsyncChunkPlacementResult result;
+	assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
 	result.coord		= coord;
 	result.spatialIndex = std::move(index);
 	executor.storeChunkResult(std::move(result));
@@ -503,7 +503,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, RectFollowsAgeClass) {
 		pe.offset		= assets::ChunkOffset::of(kLanding + treeAt);
 		pe.traits.ageClass = ageClass;
 		index.insert(pe);
-		assets::AsyncChunkPlacementResult result;
+		assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
 		result.coord		= coord;
 		result.spatialIndex = std::move(index);
 		executor.storeChunkResult(std::move(result));
@@ -538,7 +538,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, DeterministicCorrection) {
 		pe.defName	= "Test_PlacedRectTreeDet";
 		pe.offset = assets::ChunkOffset::of(kLanding + treeAt);
 		index.insert(pe);
-		assets::AsyncChunkPlacementResult result;
+		assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
 		result.coord		= coord;
 		result.spatialIndex = std::move(index);
 		executor.storeChunkResult(std::move(result));
@@ -588,7 +588,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, NonUnitScaleRegressionJustOutside) {
 		pe.offset = assets::ChunkOffset::of(kLanding + treeAt);
 		pe.scale	= 0.8F;
 		index.insert(pe);
-		assets::AsyncChunkPlacementResult result;
+		assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
 		result.coord		= coord;
 		result.spatialIndex = std::move(index);
 		executor.storeChunkResult(std::move(result));
@@ -635,7 +635,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, AgentInQueryBoxButOutsideObbNotMoved) 
 		pe.defName	= "Test_ScaleRect_InBox";
 		pe.offset = assets::ChunkOffset::of(kLanding + treeAt);
 		index.insert(pe);
-		assets::AsyncChunkPlacementResult result;
+		assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
 		result.coord		= coord;
 		result.spatialIndex = std::move(index);
 		executor.storeChunkResult(std::move(result));
@@ -675,7 +675,7 @@ namespace {
 		pe.scale	= kNotchedScale;
 		SpatialIndex index;
 		index.insert(pe);
-		assets::AsyncChunkPlacementResult result;
+		assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
 		result.coord		= (kLanding + glm::vec2(kNotchedAt.x, kNotchedAt.y)).chunk();
 		result.spatialIndex = std::move(index);
 		executor.storeChunkResult(std::move(result));
@@ -752,7 +752,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, PushedOutOfAMeshedObstacleWhereverItIs
 			pe.offset = assets::ChunkOffset::of(kLanding + at);
 			index.insert(pe);
 		}
-		assets::AsyncChunkPlacementResult result;
+		assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
 		result.coord		= coord;
 		result.spatialIndex = std::move(index);
 		executor.storeChunkResult(std::move(result));
@@ -795,7 +795,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, TreeNotYetInNavMeshIsNotPushed) {
 	pe.defName	= "Test_PlacedRectTreeLate";
 	pe.offset = assets::ChunkOffset::of(kLanding + treeAt);
 	index.insert(pe);
-	assets::AsyncChunkPlacementResult result;
+	assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
 	result.coord		= (kLanding + glm::vec2(treeAt.x, treeAt.y)).chunk();
 	result.spatialIndex = std::move(index);
 	executor.storeChunkResult(std::move(result));
@@ -823,7 +823,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, MirroredTreeIsCollidedWith) {
 		pe.offset = assets::ChunkOffset::of(kLanding + treeAt);
 		pe.scale	= -1.0F;
 		index.insert(pe);
-		assets::AsyncChunkPlacementResult result;
+		assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
 		result.coord		= coord;
 		result.spatialIndex = std::move(index);
 		executor.storeChunkResult(std::move(result));
@@ -855,7 +855,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, ColliderFarFromItsPositionIsFound) {
 		ASSERT_NE(pe.templateId, 0U);
 		pe.offset = assets::ChunkOffset::of(kLanding + rockAt);
 		index.insert(pe);
-		assets::AsyncChunkPlacementResult result;
+		assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
 		result.coord		= coord;
 		result.spatialIndex = std::move(index);
 		executor.storeChunkResult(std::move(result));

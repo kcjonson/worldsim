@@ -82,13 +82,12 @@ class TerrainDistanceField {
 
 	// ============ Lattices (10.1, 10.4) ============
 
-	static constexpr int64_t kChunkMm = static_cast<int64_t>(kChunkSize) * 1000;
 
 	/// The near level's texel (10.4). At 0.5 m a channel under a meter wide is two
 	/// texels across and beads along its length at the default zoom.
 	static constexpr int64_t kSdfNearTexelMm = 250;
 	static constexpr int64_t kNearTileMm = 16000;
-	static constexpr int32_t kTilesPerSide = static_cast<int32_t>(kChunkMm / kNearTileMm);
+	static constexpr int32_t kTilesPerSide = static_cast<int32_t>(kChunkMillimeters / kNearTileMm);
 	static constexpr int32_t kNearTileTexels = static_cast<int32_t>(kNearTileMm / kSdfNearTexelMm);
 	/// A stored near tile: its texels plus a one-texel gutter per side.
 	static constexpr int32_t kNearTileStride = kNearTileTexels + 2;
@@ -96,12 +95,12 @@ class TerrainDistanceField {
 	static constexpr uint16_t kNoNearTile = 0xFFFF;
 
 	static constexpr int64_t kFarTexelMm = 2000;
-	static constexpr int32_t kFarTexels = static_cast<int32_t>(kChunkMm / kFarTexelMm);
+	static constexpr int32_t kFarTexels = static_cast<int32_t>(kChunkMillimeters / kFarTexelMm);
 	static constexpr int32_t kFarStride = kFarTexels + 2;
 
 	/// shoreProfile and channelFrame.
 	static constexpr int64_t kDetailTexelMm = 1000;
-	static constexpr int32_t kDetailTexels = static_cast<int32_t>(kChunkMm / kDetailTexelMm);
+	static constexpr int32_t kDetailTexels = static_cast<int32_t>(kChunkMillimeters / kDetailTexelMm);
 	static constexpr int32_t kDetailStride = kDetailTexels + 2;
 
 	// ============ Values ============

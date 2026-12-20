@@ -90,9 +90,8 @@ namespace assets {
 				entity.defName = placed.defName;
 				entity.offset = ChunkOffset::of(point);
 				const world::ChunkCoordinate held = point.chunk();
-				AsyncChunkPlacementResult&	 result = byChunk[{held.column(), held.row()}];
-				result.coord = held;
-				result.grid = grid;
+				AsyncChunkPlacementResult&	 result =
+					byChunk.try_emplace({held.column(), held.row()}, AsyncChunkPlacementResult{.coord = held, .grid = grid}).first->second;
 				result.spatialIndex.insert(entity);
 				result.entities.push_back(entity);
 			}
@@ -170,7 +169,7 @@ namespace assets {
 	TEST(PlacedTranslationGate, AnOffsetOutsideItsChunkIsRefused) {
 		EXPECT_TRUE(ChunkOffset::fromMeters({0.0, 0.0}).has_value());
 		EXPECT_TRUE(ChunkOffset::fromMeters({511.999999, 511.999999}).has_value());
-		EXPECT_EQ(ChunkOffset::fromMeters({511.999999, 0.0})->xMicrometers(), ChunkOffset::kChunkMicrometers - 1);
+		EXPECT_EQ(ChunkOffset::fromMeters({511.999999, 0.0})->xMicrometers(), world::kChunkMicrometers - 1);
 		EXPECT_EQ(ChunkOffset::fromMeters({1.0000019, 0.0})->xMicrometers(), 1'000'001U) << "floored to the micrometre";
 		for (const glm::dvec2 outside : {
 				 glm::dvec2(-0.000001, 3.0), glm::dvec2(3.0, -0.000001), glm::dvec2(512.0, 3.0), glm::dvec2(3.0, 512.0),
@@ -188,8 +187,8 @@ namespace assets {
 										glm::dvec2(-511.9999999, 1023.9999999), glm::dvec2(0.0000005, -0.0000005)}) {
 			const world::WorldPoint point = at(metres.x, metres.y);
 			const ChunkOffset		offset = ChunkOffset::of(point);
-			EXPECT_LT(offset.xMicrometers(), ChunkOffset::kChunkMicrometers);
-			EXPECT_LT(offset.yMicrometers(), ChunkOffset::kChunkMicrometers);
+			EXPECT_LT(offset.xMicrometers(), world::kChunkMicrometers);
+			EXPECT_LT(offset.yMicrometers(), world::kChunkMicrometers);
 			const PlacedEntity entity{.defName = "Test_GateTree", .offset = offset};
 			const glm::dvec2   below = world::offsetExact(entity.point(world::WorldGrid::active(), point.chunk()), point);
 			EXPECT_GE(below.x, 0.0);

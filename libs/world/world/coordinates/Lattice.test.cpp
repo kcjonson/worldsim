@@ -1,5 +1,6 @@
 #include "world/coordinates/Lattice.h"
 
+#include "world/coordinates/Nanometers.h"
 #include "world/coordinates/WorldGrid.h"
 #include "world/coordinates/WorldPointTestSupport.h"
 
@@ -11,11 +12,10 @@
 #include <cstdint>
 
 using namespace world;
+using world::nanometers::kPerChunk;
+using world::nanometers::kPerMeter;
 
 namespace {
-
-	constexpr std::int64_t kPerMeter = 1'000'000'000;
-	constexpr std::int64_t kPerChunk = 512 * kPerMeter;
 
 	std::int64_t meters(double value) {
 		return static_cast<std::int64_t>(std::llround(value * static_cast<double>(kPerMeter)));

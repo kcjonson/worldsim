@@ -14,7 +14,6 @@ namespace {
 
 	constexpr double	   kChunkMeters = kChunkSize;
 	constexpr double	   kSmallWidthMeters = test::kSmallSheetColumns * kChunkMeters;
-	constexpr std::int64_t kChunkMillimeters = std::int64_t{worldgen::kChunkMeters} * 1000;
 
 	class SmallSheetFrameTest : public ::testing::Test {
 	  protected:

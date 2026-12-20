@@ -12,7 +12,6 @@
 #include <construction/RoomDetection.h>
 #include <world/chunk/ChunkSampleResult.h>
 #include <world/coordinates/Frame.h>
-#include <world/coordinates/WorldGrid.h>
 #include <core/Vec2i64.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Inventory.h>
@@ -794,8 +793,9 @@ namespace world_sim {
 		auto&		assetRegistry = assets::AssetRegistry::Get();
 		const auto* assetDef = assetRegistry.getDefinition(defName);
 		ecs::Appearance appearance{defName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}};
-		if (assetDef != nullptr) {
-			appearance.traits = assets::computeTreeTraits(*assetDef, world::WorldGrid::active(), point.chunk(), point.metersInChunk(), worldSeed);
+		// Traits come from the sheet the world was placed on, as a placed tree's do.
+		if (assetDef != nullptr && placementExecutor != nullptr) {
+			appearance.traits = assets::computeTreeTraits(*assetDef, placementExecutor->placedGrid(), point.chunk(), point.metersInChunk(), worldSeed);
 		}
 		ecsWorld->addComponent<ecs::Appearance>(entity, std::move(appearance));
 

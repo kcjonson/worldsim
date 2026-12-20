@@ -56,7 +56,7 @@ namespace {
 					entity.isTallOccluder = (i % 2) == 0;
 					index.insert(entity);
 				}
-				assets::AsyncChunkPlacementResult result;
+				assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
 				result.coord = {world::Sheet::Main, cx - (kChunksPerSide / 2), cy - (kChunksPerSide / 2)};
 				result.spatialIndex = std::move(index);
 				scene.executor.storeChunkResult(std::move(result));

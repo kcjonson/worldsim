@@ -43,8 +43,8 @@ namespace {
 	// World mm of the center of extended tile (ex, ey) of chunk `coord`.
 	Vec2i64 extendedTileCenterMm(ChunkCoordinate coord, int32_t ex, int32_t ey) {
 		return {
-			static_cast<int64_t>(coord.column()) * kChunkMm - kApronMm + ex * TerrainPolygonBuilder::kTileMm + 500,
-			static_cast<int64_t>(coord.row()) * kChunkMm - kApronMm + ey * TerrainPolygonBuilder::kTileMm + 500
+			static_cast<int64_t>(coord.column()) * kChunkMillimeters - kApronMm + ex * TerrainPolygonBuilder::kTileMm + 500,
+			static_cast<int64_t>(coord.row()) * kChunkMillimeters - kApronMm + ey * TerrainPolygonBuilder::kTileMm + 500
 		};
 	}
 
@@ -476,7 +476,7 @@ TEST(TerrainPolygonBuilderTest, BoundaryTouchingLakeClosesSyntheticallyOutsideTh
 	ASSERT_EQ(polys.rings.size(), 1U);
 
 	const Vec2i64 extMin{-kApronMm, -kApronMm};
-	const Vec2i64 extMax{kChunkMm + kApronMm, kChunkMm + kApronMm};
+	const Vec2i64 extMax{kChunkMillimeters + kApronMm, kChunkMillimeters + kApronMm};
 	auto		  nearExtendedBoundary = [&](const Vec2i64& v) {
 		 return v.x - extMin.x <= TerrainPolygonBuilder::kFineCellMm || extMax.x - v.x <= TerrainPolygonBuilder::kFineCellMm ||
 				v.y - extMin.y <= TerrainPolygonBuilder::kFineCellMm || extMax.y - v.y <= TerrainPolygonBuilder::kFineCellMm;
@@ -493,8 +493,8 @@ TEST(TerrainPolygonBuilderTest, BoundaryTouchingLakeClosesSyntheticallyOutsideTh
 		const Vec2i64& b = lake.ring[(i + 1) % lake.ring.size()];
 		EXPECT_TRUE(nearExtendedBoundary(a) && nearExtendedBoundary(b));
 		// Nothing synthetic inside the chunk square.
-		EXPECT_FALSE(a.x > 0 && a.x < kChunkMm && a.y > 0 && a.y < kChunkMm);
-		EXPECT_FALSE(b.x > 0 && b.x < kChunkMm && b.y > 0 && b.y < kChunkMm);
+		EXPECT_FALSE(a.x > 0 && a.x < kChunkMillimeters && a.y > 0 && a.y < kChunkMillimeters);
+		EXPECT_FALSE(b.x > 0 && b.x < kChunkMillimeters && b.y > 0 && b.y < kChunkMillimeters);
 	}
 	EXPECT_GT(synthetic, 0);
 	// The real shore is not flagged.
@@ -520,11 +520,11 @@ TEST(TerrainPolygonBuilderTest, BoundaryTouchingLakeClosesSyntheticallyOutsideTh
 	// run along x = 0 from corner to corner.
 	ASSERT_EQ(polys.navRings.size(), 1U);
 	for (const Vec2i64& v : polys.navRings[0].ring) {
-		EXPECT_TRUE(v.x >= 0 && v.x <= kChunkMm && v.y >= 0 && v.y <= kChunkMm) << v.x << ", " << v.y;
+		EXPECT_TRUE(v.x >= 0 && v.x <= kChunkMillimeters && v.y >= 0 && v.y <= kChunkMillimeters) << v.x << ", " << v.y;
 	}
 	const std::vector<Vec2i64> west = navVerticesOnLine(polys, true, 0);
 	EXPECT_NE(std::find(west.begin(), west.end(), Vec2i64{0, 0}), west.end());
-	EXPECT_NE(std::find(west.begin(), west.end(), Vec2i64{0, kChunkMm}), west.end());
+	EXPECT_NE(std::find(west.begin(), west.end(), Vec2i64{0, kChunkMillimeters}), west.end());
 }
 
 // ============================================================================
@@ -561,7 +561,7 @@ TEST(TerrainPolygonBuilderTest, ShoreProfilesReadTheLandSide) {
 		const ShoreProfile& p = lake.profiles[i];
 		const Vec2i64&		v = lake.ring[i];
 		// Skip the closure and the corners where the real shore meets it.
-		const bool nearBoundary = v.y < -kApronMm + 3000 || v.y > kChunkMm + kApronMm - 3000;
+		const bool nearBoundary = v.y < -kApronMm + 3000 || v.y > kChunkMillimeters + kApronMm - 3000;
 		if ((p.flags & ShoreProfile::kFlagSynthetic) != 0 || nearBoundary) {
 			continue;
 		}
@@ -667,10 +667,10 @@ TEST(TerrainPolygonBuilderTest, FourChunksMeetingAtACornerAgreeOnEveryBorder) {
 	expectBorderVerticesMatch(c10, c11, false);
 
 	// All four share the corner point, which lies in the lake.
-	const Vec2i64 corner{kChunkMm, kChunkMm};
+	const Vec2i64 corner{kChunkMillimeters, kChunkMillimeters};
 	for (const Chunk* c : {&c00, &c10, &c01, &c11}) {
 		expectAllSimple(c->terrainPolygons(), "corner");
-		const std::vector<Vec2i64> onLine = navVerticesOnLine(landingPolygons(*c), true, kChunkMm);
+		const std::vector<Vec2i64> onLine = navVerticesOnLine(landingPolygons(*c), true, kChunkMillimeters);
 		EXPECT_NE(std::find(onLine.begin(), onLine.end(), corner), onLine.end());
 	}
 
@@ -739,11 +739,11 @@ TEST(TerrainPolygonBuilderTest, RandomizedCornerBiomesStaySimpleAndSeamed) {
 		const auto east = generateChunk(sampler, {Sheet::Main, 1, 0});
 		expectAllSimple(west->terrainPolygons(), "sweep west " + std::to_string(seed));
 		expectAllSimple(east->terrainPolygons(), "sweep east " + std::to_string(seed));
-		const std::vector<Vec2i64> westBorder = navVerticesOnLine(landingPolygons(*west), true, kChunkMm);
-		EXPECT_EQ(westBorder, navVerticesOnLine(landingPolygons(*east), true, kChunkMm)) << "seed " << seed;
+		const std::vector<Vec2i64> westBorder = navVerticesOnLine(landingPolygons(*west), true, kChunkMillimeters);
+		EXPECT_EQ(westBorder, navVerticesOnLine(landingPolygons(*east), true, kChunkMillimeters)) << "seed " << seed;
 		// A shore crossing the border pins vertices strictly between its corners.
 		const bool crossed = std::any_of(westBorder.begin(), westBorder.end(), [](const Vec2i64& v) {
-			return v.y > 0 && v.y < kChunkMm;
+			return v.y > 0 && v.y < kChunkMillimeters;
 		});
 		if (crossed) {
 			++shoresOnBorder;

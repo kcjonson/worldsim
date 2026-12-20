@@ -162,7 +162,7 @@ namespace ecs::test {
 					tree.offset = assets::ChunkOffset::of(kLanding + position);
 					index.insert(tree);
 				}
-				assets::AsyncChunkPlacementResult result;
+				assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
 				result.coord = coord;
 				result.spatialIndex = std::move(index);
 				executor.storeChunkResult(std::move(result));

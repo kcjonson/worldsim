@@ -41,7 +41,7 @@ namespace vision {
 		return {nearest.x + (past.x > 0.0 ? 1 : 0), nearest.y + (past.y > 0.0 ? 1 : 0)};
 	}
 
-	// The period sight's millimetres wrap at: the main sheet's width on a sheet that wraps, else 0.
+	// The period sight's millimetres wrap at: the main sheet's width.
 	[[nodiscard]] inline std::int64_t periodMillimeters() { return nav::sheetPeriodMillimeters(world::Sheet::Main); }
 
 	// The mean of `count` corners summing to `sum`, rounded down: moving every corner by the same whole millimetres moves

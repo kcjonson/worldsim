@@ -27,7 +27,6 @@ namespace world {
 		// The cosine of 45 degrees, written out so that no library call decides the
 		// world's layout (section 2.1).
 		constexpr double kLifeSizeCosine = 0.70710678118654752;
-		constexpr double kChunkMeters = worldgen::kChunkMeters;
 		constexpr int	 kColumnMultiple = 256;
 		constexpr double kSmallestRadiusShare = 0.1;
 		constexpr double kLargestRadiusShare = 10.0;
@@ -79,9 +78,9 @@ namespace world {
 			return std::nullopt;
 		}
 		const double	   pi = std::numbers::pi;
-		const double	   columnGroups = std::round(2.0 * pi * radiusMeters * kLifeSizeCosine / (kChunkMeters * kColumnMultiple));
+		const double	   columnGroups = std::round(2.0 * pi * radiusMeters * kLifeSizeCosine / (static_cast<double>(kChunkSize) * kColumnMultiple));
 		const std::int32_t columnsAround = kColumnMultiple * static_cast<std::int32_t>(columnGroups);
-		const double	   widthMeters = static_cast<double>(columnsAround) * kChunkMeters;
+		const double	   widthMeters = static_cast<double>(columnsAround) * kChunkSize;
 		return WorldGrid(columnsAround, worldgen::SheetMapping::mainSheet(radiusMeters, widthMeters).rowsEachWay());
 	}
 
@@ -121,13 +120,11 @@ namespace world {
 
 	SheetExtent WorldGrid::extent(Sheet sheet) const {
 		if (sheet != Sheet::Main) {
-			// The caps have no chunks until they are built; a place on one is bounded by the encoding alone.
-			return {
-				.wraps = false, .lowX = -kEncodingLimit + 1, .highX = kEncodingLimit, .lowY = -kEncodingLimit + 1, .highY = kEncodingLimit
-			};
+			// The caps have no chunks until they are built (step 19); a place on one is bounded by the encoding alone.
+			return {.highX = kEncodingLimit, .lowY = -kEncodingLimit + 1, .highY = kEncodingLimit};
 		}
 		const std::int64_t rowLimit = static_cast<std::int64_t>(rows) * kPerChunk;
-		return {.wraps = true, .lowX = 0, .highX = widthNanometers(), .lowY = -rowLimit, .highY = rowLimit};
+		return {.highX = widthNanometers(), .lowY = -rowLimit, .highY = rowLimit};
 	}
 
 	bool WorldGrid::contains(ChunkCoordinate chunk) const {
@@ -227,7 +224,6 @@ namespace world {
 			highest = {std::max(highest.x, vertex.x), std::max(highest.y, vertex.y)};
 		}
 
-		constexpr std::int64_t		 kChunkMillimeters = kPerChunk / kPerMillimeter;
 		const ChunkCoordinate		 anchor = ring.front().chunk();
 		std::vector<ChunkCoordinate> result;
 		for (std::int64_t row = floorDivide(lowest.y, kChunkMillimeters); row <= floorDivide(highest.y, kChunkMillimeters); ++row) {
@@ -269,17 +265,11 @@ namespace world {
 
 	std::optional<WorldCell> WorldGrid::steppedCell(WorldCell from, CellStep step, std::int64_t cellNanometers) const {
 		const SheetExtent  bounds = extent(from.sheet);
-		const std::int64_t lowestColumn = floorDivide(bounds.lowX, cellNanometers);
 		const std::int64_t endColumn = floorDivide(bounds.highX - 1, cellNanometers) + 1;
 		const std::int64_t lowestRow = floorDivide(bounds.lowY, cellNanometers);
 		const std::int64_t endRow = floorDivide(bounds.highY - 1, cellNanometers) + 1;
-		std::int64_t	   column = from.column + step.columnSteps;
+		const std::int64_t column = floorModulo(from.column + step.columnSteps, endColumn);
 		const std::int64_t row = from.row + step.rowSteps;
-		if (bounds.wraps) {
-			column = floorModulo(column, endColumn);
-		} else if (column < lowestColumn || column >= endColumn) {
-			return std::nullopt;
-		}
 		if (row < lowestRow || row >= endRow) {
 			return std::nullopt;
 		}
@@ -332,7 +322,7 @@ namespace world {
 	}
 
 	worldgen::SheetMapping WorldGrid::sheetMapping(double planetRadiusMeters) const {
-		return worldgen::SheetMapping::mainSheet(planetRadiusMeters, static_cast<double>(columns) * kChunkMeters);
+		return worldgen::SheetMapping::mainSheet(planetRadiusMeters, static_cast<double>(columns) * kChunkSize);
 	}
 
 	bool WorldGrid::leaves(WorldPoint point, glm::vec2 offsetMeters) const {
@@ -343,14 +333,9 @@ namespace world {
 		if (!std::isfinite(offsetMeters.x) || !std::isfinite(offsetMeters.y)) {
 			return false;
 		}
-		const WorldPoint::Nanometers place = point.nanometers();
-		const std::int64_t			 x = place.x + fromMeters(offsetMeters.x);
-		const std::int64_t			 y = place.y + fromMeters(offsetMeters.y);
+		const std::int64_t y = point.nanometers().y + fromMeters(offsetMeters.y);
 		const SheetExtent			 bounds = extent(point.sheet());
-		if (y < bounds.lowY || y >= bounds.highY) {
-			return true;
-		}
-		return !bounds.wraps && (x < bounds.lowX || x >= bounds.highX);
+		return y < bounds.lowY || y >= bounds.highY;
 	}
 
 

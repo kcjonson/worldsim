@@ -212,7 +212,7 @@ namespace assets {
 			shortFlora.offset = ChunkOffset::of(world::WorldPoint{} + statics.front().first);
 			shortFlora.templateId = nextStaticId++;
 			index.insert(shortFlora);
-			AsyncChunkPlacementResult result;
+			AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
 			result.coord = coord;
 			result.spatialIndex = std::move(index);
 			executor.storeChunkResult(std::move(result));
@@ -409,7 +409,7 @@ namespace assets {
 			entity.isTallOccluder = true;
 			index.insert(entity);
 		}
-		AsyncChunkPlacementResult result;
+		AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
 		result.coord = {world::Sheet::Main, 0, 0};
 		result.spatialIndex = std::move(index);
 		executor.storeChunkResult(std::move(result));
@@ -465,7 +465,7 @@ namespace assets {
 			entity.isTallOccluder = true;
 			index.insert(entity);
 		}
-		AsyncChunkPlacementResult result;
+		AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
 		result.coord = {world::Sheet::Main, 0, 0};
 		result.spatialIndex = std::move(index);
 		executor.storeChunkResult(std::move(result));

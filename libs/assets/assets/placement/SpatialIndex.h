@@ -44,7 +44,6 @@ namespace assets {
 	/// in [0, 512 m). Eight bytes; the chunk is the key of the index that holds it.
 	class ChunkOffset {
 	  public:
-		static constexpr uint32_t kChunkMicrometers = static_cast<uint32_t>(world::kChunkSize) * 1'000'000U;
 
 		/// The spot `metersInChunk` east and north of the corner, taken to the nanometre as a world point takes it and
 		/// floored to the micrometre. None when the spot is outside the chunk on either axis.

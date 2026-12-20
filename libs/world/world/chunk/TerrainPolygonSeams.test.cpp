@@ -89,8 +89,8 @@ namespace {
 	}
 
 	Box chunkBox(ChunkCoordinate c) {
-		const Vec2i64 min{static_cast<int64_t>(c.column()) * kChunkMm, static_cast<int64_t>(c.row()) * kChunkMm};
-		return {min, {min.x + kChunkMm, min.y + kChunkMm}};
+		const Vec2i64 min{static_cast<int64_t>(c.column()) * kChunkMillimeters, static_cast<int64_t>(c.row()) * kChunkMillimeters};
+		return {min, {min.x + kChunkMillimeters, min.y + kChunkMillimeters}};
 	}
 
 	Box intersect(const Box& a, const Box& b) {

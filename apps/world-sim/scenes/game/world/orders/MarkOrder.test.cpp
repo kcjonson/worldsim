@@ -36,7 +36,7 @@ namespace world_sim {
 				placed.offset = assets::ChunkOffset::of(treeAt);
 				assets::SpatialIndex index;
 				index.insert(placed);
-				assets::AsyncChunkPlacementResult result;
+				assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
 				result.coord = treeAt.chunk();
 				result.spatialIndex = std::move(index);
 				executor.storeChunkResult(std::move(result));

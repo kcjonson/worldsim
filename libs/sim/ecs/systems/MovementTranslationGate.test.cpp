@@ -99,9 +99,8 @@ namespace ecs {
 				tree.defName = kTreeDefName;
 				tree.offset = assets::ChunkOffset::of(point(kTree));
 				index.insert(tree);
-				assets::AsyncChunkPlacementResult result;
+				assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
 				result.coord = point(kTree).chunk();
-				result.grid	 = world::WorldGrid::active();
 				result.spatialIndex = std::move(index);
 				executor.storeChunkResult(std::move(result));
 			}

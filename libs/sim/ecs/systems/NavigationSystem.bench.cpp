@@ -324,8 +324,7 @@ namespace {
 			auto placement = std::make_unique<assets::PlacementExecutor>(assets::AssetRegistry::Get());
 			std::unordered_map<world::ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 			for (const Obstacle& t : obstacles) {
-				assets::AsyncChunkPlacementResult& r = byChunk[t.coord];
-				r.coord								 = t.coord;
+				assets::AsyncChunkPlacementResult& r = byChunk.try_emplace(t.coord, assets::AsyncChunkPlacementResult{.coord = t.coord, .grid = world::WorldGrid::active()}).first->second;
 				assets::PlacedEntity e;
 				e.defName			= kObstacleDef;
 				e.offset			= assets::ChunkOffset::of(kLanding + t.position);
