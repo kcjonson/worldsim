@@ -227,9 +227,7 @@ namespace assets::entry_loading {
 		childrenOnly(node, {}, label);
 		MarkEntry entry{.id = shortId, .file = source, .label = required(node, "label", label)};
 		entry.icon = required(node, "icon", label);
-		if (!node.attribute("colour").empty()) {
-			entry.colour = required(node, "colour", label);
-		}
+		entry.colour = required(node, "colour", label);
 		const std::string on = required(node, "on", label);
 		if (const std::optional<CapabilityType> named = capabilityFromName(on)) {
 			entry.on = *named;

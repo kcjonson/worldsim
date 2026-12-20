@@ -25,6 +25,19 @@ namespace theme {
 		return kFontFamilyNames;
 	}
 
+	std::optional<sitka::ColorToken> colorNamed(std::string_view name) {
+		constexpr std::string_view kPrefix = "theme.color.";
+		const sitka::TokenTable&   table = tokenTable();
+		for (std::size_t index = 0; index < table.tokens.size(); ++index) {
+			const sitka::TokenEntry& entry = table.tokens[index];
+			if (entry.type == sitka::dtcg::TokenType::Color && entry.path.size() == kPrefix.size() + name.size() &&
+				entry.path.starts_with(kPrefix) && entry.path.ends_with(name)) {
+				return sitka::ColorToken{.table = &table, .index = static_cast<std::uint32_t>(index)};
+			}
+		}
+		return std::nullopt;
+	}
+
 	void apply(sitka::Context& context) {
 		sitka::ThemeLoad load = sitka::Theme::load({.tokens = &tokenTable(), .fontFamilies = fontFamilyNames()});
 		for (const sitka::dtcg::Diagnostic& diagnostic : load.diagnostics) {

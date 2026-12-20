@@ -563,4 +563,24 @@ namespace world_sim {
 		EXPECT_FALSE(cancelled);
 	}
 
+
+	// A world thing's panel carries its order button only when the game offers one, and the button is its press.
+	TEST(SelectionAdapterWorldEntity, TheOrderButtonIsASlotOnlyWhenOffered) {
+		const WorldEntitySelection thing{.defName = "No_Such_Thing", .point = {}};
+		const auto				   buttons = [](const PanelContent& content) {
+			  return std::ranges::count_if(content.slots, [](const InfoSlot& slot) { return std::holds_alternative<ActionButtonSlot>(slot); });
+		};
+		EXPECT_EQ(buttons(adaptWorldEntity(assets::AssetRegistry::Get(), thing, {})), 0);
+
+		bool					 pressed = false;
+		const PanelContent content = adaptWorldEntity(
+			assets::AssetRegistry::Get(), thing, {.markButton = MarkButton{.label = "Chop"}, .onMarkButton = [&pressed]() { pressed = true; }}
+		);
+		ASSERT_EQ(buttons(content), 1);
+		const auto& button = std::get<ActionButtonSlot>(content.slots.back());
+		EXPECT_EQ(button.label, "Chop");
+		button.onClick();
+		EXPECT_TRUE(pressed);
+	}
+
 } // namespace world_sim

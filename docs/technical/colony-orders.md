@@ -1,6 +1,6 @@
 # Colony orders, technical
 
-Status: In progress (2026-12-19). The sim side (order kinds, the mark store, marked work, ranking, cancel, region marks for a foundation's ground, the dev API) is built; player input, drawing, and hunting are not. Player-facing spec: [Colony orders](../design/game-systems/world/colony-orders.md).
+Status: In progress (2026-12-19). The sim side (order kinds, the mark store, marked work, ranking, cancel, region marks for a foundation's ground, the dev API) is built, and so are the selection panel's single order and the generic badge; the order tools, the asset's own mark, and hunting are not. Player-facing spec: [Colony orders](../design/game-systems/world/colony-orders.md).
 
 How marks are stored, offered as work, ranked, drawn, and authored. Paths are as of main at 0f93db778.
 
@@ -19,9 +19,9 @@ How marks are stored, offered as work, ranked, drawn, and authored. Paths are as
 
 ```xml
 <orders>
-  <mark id="chop" label="Chop" icon="axe" colour="mark.chop" on="harvestable" row="fell_trees"/>
-  <mark id="harvest" label="Harvest" icon="hand" colour="mark.harvest" on="harvestable" row="foraging"/>
-  <mark id="mine" label="Mine" icon="pick" colour="mark.mine" on="harvestable" row="mine"/>
+  <mark id="chop" label="Chop" icon="axe" colour="mark-chop" on="harvestable" row="fell_trees"/>
+  <mark id="harvest" label="Harvest" icon="hand" colour="mark-harvest" on="harvestable" row="foraging"/>
+  <mark id="mine" label="Mine" icon="pick" colour="mark-mine" on="harvestable" row="mine"/>
 </orders>
 ```
 
@@ -38,7 +38,7 @@ The `harvestable` capability gains a required `order` attribute (`chop`, `harves
 - Marking a thing again with its own kind changes nothing (the goal, and a cut under way, stay); another kind replaces the mark and its goal.
 - The registry keeps how many things of each def are marked (`markedOf`), for the query horizon below.
 - Each mark is a goal in `GoalTaskRegistry` (`GoalType::Marked`, owner `GoalOwner::MarkRegistry`, `GoalTask::marked` holding the key and the kind), made and removed with the mark. Goals on a place rather than an entity are not indexed by destination entity, so many marks never collapse into one goal.
-- A mark carries `MarkOwner` (only `Player` so far) for the region marks below.
+- A mark's `owner()` is `Region` while any region holds it, else `Player` (Region marks, below). The selection panel offers a cancel and a press takes a mark off only for a `Player` mark; a mark a region holds, the player's too, has neither.
 - Waits (`ecs::MarkWait`, read for every mark every 30 updates, and for a new mark the update it is placed): each is the decision's own gate asked of the colony, the tool gate through `toolToCut` (InventoryMass.h, which the decision's cut and the harvest also ask), regrowth through `worldSourceRegrowingUntil`, and the reach verdict through `SourceReachMemo::hasVerdict`; a reading gathers the colony's memories, packs, and verdicts once, and asks each tool type once. `unseen` (no colonist remembers the thing) sets the goal `NoSource`; `needs_tool` (no colonist holds the tool the cut needs) and `not_ripe` (regrowing) set it `Blocked`; `unreachable` (every colonist who knows it holds a no-route verdict on it) is reported on the mark and leaves the goal `Available`, since each colonist finds his own way.
 
 ## Offering and ranking
@@ -85,13 +85,13 @@ Removing a mark ends its goal; a colonist whose task's root goal ends drops it t
 
 ## Player input
 
-- **Selection panel**: `adaptWorldEntity` gains the order button for the def's kind, toggling to `Cancel <kind>`. A new `AnimalSelection` variant makes wild animals selectable (hit-tested by their silhouette, like colonists).
+- **Selection panel**: `adaptWorldEntity` gains the order button for the def's kind, toggling to `Cancel <kind>`. Built: `world/orders/MarkOrder` decides the button from the kind and the mark on the thing (none for a region's mark, and none once the thing no longer stands, found again with the selection's own `resolveWorldEntity`), and what a press does (`markPress`, `toggleMarkOn`); "Cancel" names the kind of the mark on the thing. The game scene answers `MarkOrderCallbacks` for the panel. A new `AnimalSelection` variant makes wild animals selectable (hit-tested by their silhouette, like colonists).
 - **Order tools**: an `OrderTool` in `apps/world-sim/scenes/game/world/orders/` owns the active kind (or Cancel). It routes through `WorldPointer`'s press/click/release split like the Rectangle drawing tool, but with no snapping. Ctrl at release picks unmark. The query is the placement index's `queryRect` plus the ECS animals, filtered by the kind's `on`, by the player's visibility, and by anchor-inside-rect. The preview draws prospective markers and a count label through the same marker renderer. The Orders dropdown in `GameplayBar` replaces its placeholders.
 - **Dev API**: `/api/dev/mark?kind=chop&at=x,y` (the nearest thing of the kind within 2 m) or `&box=x0,y0;x1,y1` (every one in the box, two dev coordinates), `&clear=1` to unmark the same way (`kind` optional), or every mark with neither `at` nor `box`. `/api/state?what=marks` lists each mark's kind, def, position, placedAt, state (`ready`, `unseen`, `needs_tool`, `not_ripe`, `unreachable`), and goal.
 
 ## Drawing marks
 
-**Generic badge**: `world/orders/MarkMarkers`, the `BlockedMarkers` pattern: screen-constant Primitives badges drawn after the entities, positioned above the thing's top (the silhouette's highest point), following an animal's interpolated position. Icon and colour come from the kind. Dimmed for a waiting mark. Hover text comes from the goal's blocked reason.
+**Generic badge**: `world/orders/MarkMarkers`, the `BlockedMarkers` pattern: screen-constant Primitives badges drawn after the entities, positioned above the thing's top (the silhouette's highest point), following an animal's interpolated position. A plate in the kind's colour with the icon on it at full strength, so the kind reads at play zoom; a waiting mark draws a dark plate with the kind's colour in its rim and icon. Hover text comes from the mark's wait (`markWaitReason`: "Needs: Axe", the tool type as the data names it, "Not ripe", "Can't reach", "Not seen"), drawn beside the badge on a plate while the pointer is over it, and worked out only for the badge under the pointer. Built for placed things: the top is the silhouette's highest point as the thing is drawn, kept per mark with the template and scale it was read from, and read again when the placed chunks change. A kind's `colour` names a theme colour token (`mark-chop`, from `--mark-chop` in the prototype's tokens.css), and the game's config load refuses a kind whose icon or colour the theme lacks.
 
 **Asset's own mark**:
 

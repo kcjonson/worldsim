@@ -18,7 +18,7 @@ A mark is the player asking for a thing to be worked: a tree chopped, a bush har
 | id | string | - | - | - | yes | The kind's id, which a harvestable's `order` and a work entry's `mark` name. |
 | label | string | - | - | - | yes | The player's name for the order (Chop). |
 | icon | string | - | - | an icon in the UI icon set | yes | The badge and button icon. |
-| colour | string | - | empty | a theme colour name | no | The badge colour. |
+| colour | string | - | - | a theme colour token name (mark-chop) | yes | The badge's plate colour. |
 | on | string | - | - | harvestable | yes | The capability a thing needs for this kind to take it. |
 | row | string | - | - | - | yes | The work-priorities row the kind's work falls under (fell_trees, foraging, mine). |
 
@@ -32,7 +32,7 @@ A work entry in `assets/config/work/` whose `goal` is `marked` names the kind it
 
 ```xml
 <orders>
-  <mark id="chop" label="Chop" icon="axe" colour="mark.chop" on="harvestable" row="fell_trees"/>
+  <mark id="chop" label="Chop" icon="axe" colour="mark-chop" on="harvestable" row="fell_trees"/>
 </orders>
 ```
 

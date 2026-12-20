@@ -18,6 +18,8 @@
 #include "scenes/game/world/MoveOrderGoal.h"
 #include "scenes/game/world/placement/PlacementSystem.h"
 #include "scenes/game/world/mood/EpisodeMarkers.h"
+#include "scenes/game/world/orders/MarkMarkers.h"
+#include "scenes/game/world/orders/MarkOrder.h"
 #include "scenes/game/world/placement/BlockedMarkers.h"
 #include "scenes/game/world/rooms/RoomOverlay.h"
 #include "scenes/game/world/selection/SelectionSystem.h"
@@ -299,6 +301,19 @@ namespace {
 				.queryResources = [this](const std::string& defName, world::WorldPoint point) -> std::optional<uint32_t> {
 					return m_placementExecutor->getResourceCount(point, defName);
 				},
+				.markOrders =
+					{.buttonFor =
+						 [this](const world_sim::WorldEntitySelection& thing) {
+							 return world_sim::markButtonFor(markOrderOf(thing), ecsWorld->getSystem<ecs::MarkSystem>().registry());
+						 },
+					 .toggle =
+						 [this](const world_sim::WorldEntitySelection& thing) {
+							 world_sim::toggleMarkOn(
+								 markOrderOf(thing),
+								 ecsWorld->getSystem<ecs::MarkSystem>().registry(),
+								 ecsWorld->getSystem<ecs::TimeSystem>().simulationSeconds()
+							 );
+						 }},
 				.onStructureSelected =
 					[this](const std::string& structure) {
 						if (!m_drawingSystem) {
@@ -1037,7 +1052,10 @@ namespace {
 			// The drawing tool's and placement's previews follow the pointer every frame, so they track the world
 			// moving under a still cursor, but not while the pointer is over the ui. Placement settles again only when
 			// the pointer, Alt, the press, or a world revision moved, and every few frames for items placed nearby.
+			// A mark badge's reason reads while the pointer is over it, so only while the pointer is over the world.
+			markPointer.reset();
 			if (windowPresence.pointerInWindow && pointer == world_sim::PointerTarget::World) {
+				markPointer = frame.input.pointer;
 				int logicalW = 0;
 				int logicalH = 0;
 				cedar::Primitives::getLogicalViewport(logicalW, logicalH);
@@ -1307,6 +1325,21 @@ namespace {
 				 .rim = ui().getTheme().get(world_sim::tokens::color::bgVoid),
 				 .mark = ui().getTheme().get(world_sim::tokens::color::textBright)}
 			);
+
+			// The player's marks.
+			markMarkers.render({
+				.marks = ecsWorld->getSystem<ecs::MarkSystem>().registry(),
+				.entries = entries,
+				.placement = *m_placementExecutor,
+				.camera = *m_camera,
+				.viewportW = w,
+				.viewportH = h,
+				.pixelsPerMeter = kPixelsPerMeter,
+				.uiScale = ui().getScale(),
+				.theme = ui().getTheme(),
+				.icons = ui().icons(),
+				.pointer = markPointer,
+			});
 
 			// Colonists in a mood episode.
 			episodeMarkers.render(
@@ -2520,6 +2553,11 @@ namespace {
 			m_selectionSystem->clearSelection();
 		}
 
+		/// What the selection panel's order button for `thing` is read against (MarkOrder.h).
+		[[nodiscard]] world_sim::MarkOrderArgs markOrderOf(const world_sim::WorldEntitySelection& thing) const {
+			return {.entries = entries, .registry = assets::AssetRegistry::Get(), .placement = *m_placementExecutor, .thing = thing};
+		}
+
 		std::unique_ptr<world::ChunkManager>		 m_chunkManager;
 		std::unique_ptr<world::TerrainSpeeds>		 m_terrainSpeeds; // reads m_chunkManager, so declared after it
 		std::unique_ptr<world::WorldCamera>			 m_camera;
@@ -2528,6 +2566,10 @@ namespace {
 		std::vector<ecs::PlayerVisibilitySystem::SeenBox> seenBoxes;
 		// The mood episode markers, which keep when each burst was first drawn so its flash lasts in real time.
 		world_sim::EpisodeMarkers episodeMarkers;
+		// The mark badges, which keep each marked thing's top.
+		world_sim::MarkMarkers markMarkers;
+		// The pointer while it is over the world, for the hovered mark badge.
+		std::optional<glm::vec2> markPointer;
 
 		// Direct player control of a colonist. m_controlledColonist is the entity currently driven
 		// by the player (0 = none); it is always the selected colonist (control is released when the
