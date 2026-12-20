@@ -14,7 +14,9 @@
 namespace world_sim {
 
 	namespace {
-		constexpr float kDiameterMeters = 7.0F; // an 8 m cell
+		// Badges 2.5 m across that draw alone 7 m apart, in 8 m cells.
+		constexpr float kDiameterMeters = 2.5F;
+		constexpr float kSpacingMeters = 7.0F;
 
 		struct Placed {
 			world::WorldPoint place;
@@ -33,7 +35,7 @@ namespace world_sim {
 		}
 
 		std::vector<BadgeClusters::Cluster> clustered(BadgeClusters& clusters, const std::vector<Placed>& badges) {
-			clusters.begin(*world::CellSize::fromMillimeters(8000), kDiameterMeters);
+			clusters.begin(*world::CellSize::fromMillimeters(8000), kSpacingMeters, kDiameterMeters);
 			for (uint32_t index = 0; index < badges.size(); ++index) {
 				clusters.add(badges[index].place, badges[index].group, index);
 			}
@@ -50,28 +52,33 @@ namespace world_sim {
 		}
 	} // namespace
 
-	TEST(BadgeClusters, TheCellIsTheNextPowerOfTwoMetresPastABadge) {
-		EXPECT_EQ(badgeCellSize(28.0F, 2.0F).nanometers(), 16'000'000'000) << "14 m badges: 16 m cells";
-		EXPECT_EQ(badgeCellSize(28.0F, 2.1F).nanometers(), 16'000'000'000) << "a small zoom change keeps the grid";
-		EXPECT_EQ(badgeCellSize(28.0F, 30.0F).nanometers(), 1'000'000'000) << "up close: 1 m cells";
-		EXPECT_EQ(badgeCellSize(28.0F, 0.01F).nanometers(), 512'000'000'000) << "never past a chunk";
+	TEST(BadgeClusters, TheCellIsTheNextPowerOfTwoMetresPastTheSpacing) {
+		EXPECT_EQ(badgeCellSize(48.0F, 2.0F).nanometers(), 32'000'000'000) << "24 m spacing: 32 m cells";
+		EXPECT_EQ(badgeCellSize(48.0F, 2.1F).nanometers(), 32'000'000'000) << "a small zoom change keeps the grid";
+		EXPECT_EQ(badgeCellSize(48.0F, 60.0F).nanometers(), 1'000'000'000) << "up close: 1 m cells";
+		EXPECT_EQ(badgeCellSize(48.0F, 0.01F).nanometers(), 512'000'000'000) << "never past a chunk";
 	}
 
-	TEST(BadgeClusters, ClearBadgesStayAloneAndOverlappingOnesOfAGroupMergeInsideTheirCell) {
+	TEST(BadgeClusters, SpacedBadgesStayAloneAndCloserOnesOfAGroupMergeInsideTheirCell) {
 		world::WorldGrid::Scope			grid{world::test::smallWrappingSheet()};
 		const world::test::TestPoints	at{world::test::origin()};
 		BadgeClusters					clusters;
 
-		// One cell: two badges clear of each other, and a third of another group on top of the first.
+		// One cell: two badges the spacing apart, and a third of another group on top of the first.
 		const std::vector<Placed> clear = {{at(0.5, 0.5), 0}, {at(7.9, 0.5), 0}, {at(1.0, 0.5), 1}};
 		const auto				  alone = clustered(clusters, clear);
-		ASSERT_EQ(alone.size(), 3U) << "near zoom: every badge draws alone, and groups never merge";
+		ASSERT_EQ(alone.size(), 3U) << "spaced badges draw alone, and groups never merge";
 		for (const BadgeClusters::Cluster& cluster : alone) {
 			EXPECT_EQ(cluster.count, 1U);
 			EXPECT_EQ(cluster.centre, clear[clusters.members(cluster).front()].place) << "a lone badge sits where it is";
 		}
 
-		// Three overlapping in a corner of one cell: one badge counting three, held a radius in from the cell's edges.
+		// Two badges clear of each other but closer than the spacing thin to one badge counting two.
+		const std::vector<Placed> near = {{at(0.5, 4.0), 0}, {at(4.0, 4.0), 0}};
+		ASSERT_EQ(clustered(clusters, near).size(), 1U);
+		EXPECT_EQ(clusters.clusters()[0].count, 2U);
+
+		// Three in a corner of one cell: one badge counting three, held a radius in from the cell's edges.
 		const std::vector<Placed> crowd = {{at(0.5, 0.5), 0}, {at(1.5, 0.5), 0}, {at(0.5, 1.5), 0}};
 		const auto				  merged = clustered(clusters, crowd);
 		ASSERT_EQ(merged.size(), 1U);
@@ -95,7 +102,7 @@ namespace world_sim {
 			total += before[index].count;
 			for (std::size_t other = index + 1; other < before.size(); ++other) {
 				if (before[index].group == before[other].group && before[index].count > 1 && before[other].count > 1) {
-					EXPECT_GE(world::distanceMeters(before[index].centre, before[other].centre), kDiameterMeters - 0.001)
+					EXPECT_GE(world::distanceMeters(before[index].centre, before[other].centre), kDiameterMeters - 0.001F)
 						<< "merged badges never overlap";
 				}
 			}

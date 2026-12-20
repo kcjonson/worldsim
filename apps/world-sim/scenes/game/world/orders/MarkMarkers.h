@@ -6,9 +6,9 @@
 // thing whose asset draws the mark itself (the oak's sign) has no badge while that drawing reads at the zoom, and the
 // pointer over the thing reads why instead. While an order tool drags, it draws what the release will do, each pending
 // change with a dashed rim: a badge it will place as the kind's plate at preview strength, a badge it will take off as a
-// hollow dark plate, and the rectangle and the count beside the pointer. Badges of one kind and one look that would
-// overlap merge, cell by cell of a grid on the ground, into one showing how many it holds (BadgeClusters.h). It reads
-// MarkRegistry and the tool's plan and decides nothing; it draws with the blocked markers, in the same batched pass.
+// hollow dark plate, and the rectangle and the count beside the pointer. Badges of one kind and one look standing
+// closer than the badge spacing merge, cell by cell of a grid on the ground, into one counting them (BadgeClusters.h).
+// It reads MarkRegistry and the tool's plan and decides nothing; it draws with the blocked markers, in one batched pass.
 
 #include "BadgeClusters.h"
 #include "OrderTool.h"
@@ -135,6 +135,7 @@ namespace world_sim {
 			cedar::Color	dark;
 			cedar::Color	waitingPlate;
 			world::CellSize cellSize = *world::CellSize::fromMillimeters(1000);
+			float			spacingMeters = 0.0F;
 			float			diameterMeters = 0.0F;
 		};
 

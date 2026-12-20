@@ -31,11 +31,6 @@ namespace world_sim {
 		constexpr int32_t kBadgeKey = 98;
 		constexpr int32_t kIconKey = 99;
 		constexpr int32_t kReasonKey = 102;
-		constexpr float	  kRadiusUiPx = 14.0F;
-		constexpr float	  kIconUiPx = 20.0F;
-		constexpr float	  kRimUiPx = 2.0F;
-		// Between the thing's top and the badge's lower edge, so it never covers the thing's art.
-		constexpr float kGapUiPx = 4.0F;
 		constexpr float kReasonTextScale = 0.75F;
 		constexpr float kReasonPaddingUiPx = 4.0F;
 		constexpr float kFontBaseSize = 16.0F;
@@ -45,7 +40,7 @@ namespace world_sim {
 		// While an order tool is on, how much of their colour the other kinds' marks keep.
 		constexpr float kOtherKindAlpha = 0.5F;
 		// A pending change: the dash round its rim, and how much of the kind's colour a badge to be placed fills with.
-		constexpr float kDashUiPx = 4.0F;
+		constexpr float kDashUiPx = 2.0F;
 		constexpr float kPreviewPlateAlpha = 0.45F;
 		// The drag's rectangle, under the badges: its outline and how much of the tool's colour fills it.
 		constexpr int32_t kRectangleKey = 97;
@@ -55,9 +50,11 @@ namespace world_sim {
 		constexpr float	  kCountTextScale = 0.9F;
 		constexpr float	  kCountPaddingUiPx = 6.0F;
 		constexpr int32_t kCountKey = 104;
-		// A merged badge's count, in the icon's place: its text size, shrunk to fit inside the rim when it holds many.
-		constexpr float kClusterCountTextScale = 0.8F;
-		constexpr float kClusterCountPaddingUiPx = 2.0F;
+		// A merged badge's count, in the icon's place: its text size, shrunk to fit inside the rim, and the most it spells
+		// out before reading "99+".
+		constexpr float	   kClusterCountTextScale = 0.65F;
+		constexpr float	   kClusterCountPaddingUiPx = 0.5F;
+		constexpr uint32_t kClusterCountMost = 99;
 
 
 		[[nodiscard]] glm::vec4 vec4Of(cedar::Color color) { return {color.r, color.g, color.b, color.a}; }
@@ -194,15 +191,16 @@ namespace world_sim {
 			}
 		}
 		BadgeStyle style{
-			.radius = kRadiusUiPx * args.uiScale,
-			.iconSize = kIconUiPx * args.uiScale,
-			.rimWidth = kRimUiPx * args.uiScale,
-			.lift = (kRadiusUiPx + kGapUiPx) * args.uiScale,
+			.radius = kBadgeRadiusUiPx * args.uiScale,
+			.iconSize = kBadgeIconUiPx * args.uiScale,
+			.rimWidth = kBadgeRimUiPx * args.uiScale,
+			.lift = (kBadgeRadiusUiPx + kBadgeGapUiPx) * args.uiScale,
 			.dark = args.theme.get(tokens::color::bgVoid),
 			.waitingPlate = args.theme.get(tokens::color::bgPanelRaised),
 		};
 		const float screenPixelsPerMeter = args.camera.worldDistanceToScreen(1.0F, args.pixelsPerMeter);
-		style.cellSize = badgeCellSize(2.0F * style.radius, screenPixelsPerMeter);
+		style.cellSize = badgeCellSize(kBadgeSpacingUiPx * args.uiScale, screenPixelsPerMeter);
+		style.spacingMeters = kBadgeSpacingUiPx * args.uiScale / screenPixelsPerMeter;
 		style.diameterMeters = 2.0F * style.radius / screenPixelsPerMeter;
 
 		if (dragging) {
@@ -299,7 +297,7 @@ namespace world_sim {
 		}
 
 		// Binned on the ground, off the screen too, then culled: a pan or a mark elsewhere never changes a cluster.
-		clusters.begin(style.cellSize, style.diameterMeters);
+		clusters.begin(style.cellSize, style.spacingMeters, style.diameterMeters);
 		for (uint32_t index = 0; index < badges.size(); ++index) {
 			clusters.add(badges[index].place, badges[index].kindIndex * kLooks + static_cast<uint32_t>(badges[index].look), index);
 		}
@@ -434,7 +432,7 @@ namespace world_sim {
 		}
 		// The count in the icon's place and colour (full strength on a hollow plate, where a faint number would not read),
 		// shrunk to fit inside the rim.
-		const std::string text = std::to_string(count);
+		const std::string text = count > kClusterCountMost ? std::to_string(kClusterCountMost) + "+" : std::to_string(count);
 		float			  scale = kClusterCountTextScale * args.uiScale;
 		if (const cedar::FontRenderer* fonts = cedar::Primitives::getFontRenderer()) {
 			const float room = 2.0F * (style.radius - style.rimWidth - kClusterCountPaddingUiPx * args.uiScale);
@@ -498,7 +496,7 @@ namespace world_sim {
 			const std::pair<uint64_t, int64_t> binning{preview.planRevision, style.cellSize.nanometers()};
 			if (previewBinned != binning) {
 				previewBinned = binning;
-				previewClusters.begin(style.cellSize, style.diameterMeters);
+				previewClusters.begin(style.cellSize, style.spacingMeters, style.diameterMeters);
 				for (uint32_t index = 0; index < preview.plan->things.size(); ++index) {
 					const OrderThing& thing = preview.plan->things[index];
 					if (thing.kind.index < args.entries.marks.size()) {

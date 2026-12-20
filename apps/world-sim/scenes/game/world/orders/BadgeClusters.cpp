@@ -12,23 +12,24 @@ namespace world_sim {
 
 	namespace {
 		constexpr int64_t kChunkMeters = 512;
-		// Past this many in a cell fewer than two badges wide, some two of them overlap: nine is the most points a
-		// square two diameters on a side holds a diameter apart.
+		// Past this many in a cell under two spacings wide, some two of them stand closer than the spacing: nine is the
+		// most points a square two spacings on a side holds a spacing apart.
 		constexpr std::size_t kMostClearInCell = 9;
 	} // namespace
 
-	world::CellSize badgeCellSize(float diameterPixels, float screenPixelsPerMeter) {
-		const float diameterMeters = diameterPixels / screenPixelsPerMeter;
+	world::CellSize badgeCellSize(float spacingPixels, float screenPixelsPerMeter) {
+		const float spacingMeters = spacingPixels / screenPixelsPerMeter;
 		int64_t		meters = 1;
-		while (static_cast<float>(meters) < diameterMeters && meters < kChunkMeters) {
+		while (static_cast<float>(meters) < spacingMeters && meters < kChunkMeters) {
 			meters *= 2;
 		}
 		return *world::CellSize::fromMillimeters(meters * 1000);
 	}
 
-	void BadgeClusters::begin(world::CellSize newCellSize, float diameterMeters) {
-		assert(diameterMeters > 0.0F);
+	void BadgeClusters::begin(world::CellSize newCellSize, float spacingMeters, float diameterMeters) {
+		assert(diameterMeters > 0.0F && spacingMeters >= diameterMeters);
 		cellSize = newCellSize;
+		spacing = spacingMeters;
 		diameter = diameterMeters;
 		entries.clear();
 	}
@@ -57,7 +58,7 @@ namespace world_sim {
 		bool clear = cell.size() <= kMostClearInCell;
 		for (std::size_t index = 0; clear && index < cell.size(); ++index) {
 			for (std::size_t other = index + 1; clear && other < cell.size(); ++other) {
-				clear = glm::length(world::offset(cell[index].place, cell[other].place)) >= diameter;
+				clear = glm::length(world::offset(cell[index].place, cell[other].place)) >= spacing;
 			}
 		}
 		if (clear) {
