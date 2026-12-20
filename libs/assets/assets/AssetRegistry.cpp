@@ -757,6 +757,68 @@ namespace assets {
 		return std::nullopt;
 	}
 
+	void AssetRegistry::checkMarks(AssetDefinition& def) {
+		// Only a placed simple or procedural thing swaps its template for a mark. A ground tile, groundcover, an animated
+		// asset, and a parts item draw their art some other way, so a mark group there would be drawn always.
+		const char* drawsNoMarks = def.role == AssetRole::Ground		? "a ground tile"
+								   : def.role == AssetRole::Groundcover ? "groundcover"
+								   : !def.motionPath.empty()			? "an animated asset"
+								   : def.parts != nullptr				? "a parts item"
+																		: nullptr;
+		if (drawsNoMarks != nullptr && !def.marks.empty()) {
+			m_validationReport.add(
+				Severity::Error, def.defName, "generator", std::string("<marks> on ") + drawsNoMarks + ", which draws no marks: remove it", ""
+			);
+			def.marks.clear();
+		}
+		for (const std::string& svgPath : def.svgPaths) {
+			const std::string resolved = def.resolvePath(svgPath).string();
+			SvgMarks		  marks = svgMarks(resolved);
+			if (drawsNoMarks != nullptr) {
+				for (const std::string& kind : marks.kinds) {
+					m_validationReport.add(
+						Severity::Warning,
+						def.defName,
+						"svgPath",
+						std::string("a mark-") + kind + " group on " + drawsNoMarks + ", which draws no marks, so it is drawn always: remove it",
+						resolved
+					);
+				}
+				continue;
+			}
+			if (def.assetType != AssetType::Simple) {
+				continue;
+			}
+			for (std::string& kind : marks.kinds) {
+				if (!def.drawsMark(kind)) {
+					def.marks.push_back(std::move(kind));
+				}
+			}
+			for (const std::string& stray : marks.strayIds) {
+				m_validationReport.add(
+					Severity::Warning,
+					def.defName,
+					"svgPath",
+					"an element inside a mark group has an id of its own, so it is drawn unmarked too: drop the id",
+					stray
+				);
+			}
+		}
+		if (m_markKinds.has_value()) {
+			for (const std::string& kind : def.marks) {
+				if (std::ranges::find(*m_markKinds, kind) == m_markKinds->end()) {
+					m_validationReport.add(
+						Severity::Warning,
+						def.defName,
+						"marks",
+						"it draws a mark \"" + kind + "\" that names no kind in assets/config/orders/marks.xml, so it is never drawn",
+						""
+					);
+				}
+			}
+		}
+	}
+
 	void AssetRegistry::setSharedScriptsPath(const std::filesystem::path& path) {
 		m_sharedScriptsPath = path;
 		LOG_DEBUG(Engine, "Set shared scripts path: %s", path.string().c_str());
@@ -1467,23 +1529,13 @@ namespace assets {
 				continue;
 			}
 			AssetDefinition& def = it->second;
+			checkMarks(def);
 			if (def.assetType != AssetType::Simple || def.svgPaths.empty() || def.role == AssetRole::Ground) {
 				continue;
 			}
 			std::string resolvedSvgPath = def.resolvePath(def.svgPaths.front()).string();
 			if (auto shape = loadCollisionFromSvgMetadata(resolvedSvgPath, def.worldHeight)) {
 				def.setCollisionAllClasses(*shape);
-			}
-			SvgMarks marks = svgMarks(resolvedSvgPath);
-			def.marks = std::move(marks.kinds);
-			for (const std::string& stray : marks.strayIds) {
-				m_validationReport.add(
-					Severity::Warning,
-					def.defName,
-					"svgPath",
-					"an element inside a mark group has an id of its own, so it is drawn unmarked too: drop the id",
-					stray
-				);
 			}
 		}
 
@@ -1773,7 +1825,7 @@ namespace assets {
 
 	size_t AssetRegistry::TemplateKeyHash::operator()(const TemplateKey& key) const {
 		const size_t traits = (static_cast<size_t>(key.traits.ageClass) << 16U) | key.traits.variant;
-		return std::hash<std::string>{}(key.defName) ^ (traits * 0x9E3779B97F4A7C15ULL) ^ (std::hash<std::string>{}(key.mark) << 1U);
+		return (std::hash<std::string>{}(key.defName) ^ (traits * 0x9E3779B97F4A7C15ULL)) * 31U + std::hash<std::string>{}(key.mark);
 	}
 
 	std::optional<TreeTraits> AssetRegistry::templateTraits(const AssetDefinition& def, TreeTraits traits) {
@@ -2218,6 +2270,7 @@ namespace assets {
 			AssetDefinition* def = nullptr;
 			TreeTraits		 traits;
 			bool			 mature = false;
+			std::string		 mark; // a kind the def draws itself, so a first mark builds nothing on the game thread
 			BuiltTemplate	 built;
 		};
 		// A name parsed twice (two files defining one def) is prewarmed once.
@@ -2239,7 +2292,10 @@ namespace assets {
 			for (size_t a = 0; a < def.ageClasses.size(); ++a) {
 				for (uint16_t v = 0; v < def.ageClasses[a].variants; ++v) {
 					const TreeTraits traits{.ageClass = static_cast<uint8_t>(a), .variant = v};
-					jobs.push_back({.def = &def, .traits = traits, .mature = traits == mature});
+					jobs.push_back({.def = &def, .traits = traits, .mature = traits == mature, .mark = {}, .built = {}});
+					for (const std::string& kind : def.marks) {
+						jobs.push_back({.def = &def, .traits = traits, .mature = false, .mark = kind, .built = {}});
+					}
 				}
 			}
 		}
@@ -2256,24 +2312,27 @@ namespace assets {
 			if (a.mature != b.mature) {
 				return a.mature;
 			}
-			return a.traits.ageClass != b.traits.ageClass ? a.traits.ageClass < b.traits.ageClass : a.traits.variant < b.traits.variant;
+			if (a.traits != b.traits) {
+				return a.traits.ageClass != b.traits.ageClass ? a.traits.ageClass < b.traits.ageClass : a.traits.variant < b.traits.variant;
+			}
+			return a.mark < b.mark;
 		});
 
 		const auto			 start = std::chrono::steady_clock::now();
 		foundation::TaskPool pool;
 		pool.parallelFor(0, jobs.size(), 1, [&](size_t first, size_t last) {
 			for (size_t i = first; i < last; ++i) {
-				jobs[i].built = buildTemplate(*jobs[i].def, jobs[i].traits, referenceDetailLevel(jobs[i].def->detailLevels), {});
+				jobs[i].built = buildTemplate(*jobs[i].def, jobs[i].traits, referenceDetailLevel(jobs[i].def->detailLevels), jobs[i].mark);
 			}
 		});
 		for (Job& job : jobs) {
 			if (!job.built.error.empty()) {
 				m_validationReport.add(Severity::Error, job.def->defName, "ageClasses", job.built.error, "");
 			}
-			if (job.traits.variant == 0 && job.built.collision.has_value() && !job.def->collisionFor(job.traits.ageClass).blocks()) {
+			if (job.mark.empty() && job.traits.variant == 0 && job.built.collision.has_value() && !job.def->collisionFor(job.traits.ageClass).blocks()) {
 				job.def->setCollision(job.traits.ageClass, *job.built.collision);
 			}
-			insertTemplate(*job.def, job.traits, {}, std::move(job.built));
+			insertTemplate(*job.def, job.traits, job.mark, std::move(job.built));
 		}
 		admitCollisionShapes(names);
 		LOG_INFO(

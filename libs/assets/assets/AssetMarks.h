@@ -9,6 +9,7 @@
 // draws with <marks> in its <generator>.
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -38,8 +39,13 @@ namespace assets {
 	inline constexpr float kOwnMarkMinScreenHeight = 24.0F;
 
 	/// Whether the thing's own drawing of a mark of `kind` stands in for the generic badge while the thing is
-	/// `screenHeight` logical px tall on screen. The marked template is drawn at every size, so nothing pops; only the
-	/// badge comes and goes.
+	/// `screenHeight` tall on screen: its template's world height in meters times the camera's zoom, in logical px. The
+	/// marked template is drawn at every size, so nothing pops; only the badge comes and goes. The badge (MarkMarkers)
+	/// calls it, and draws only when it is false.
 	[[nodiscard]] bool ownMarkReads(const AssetDefinition& def, std::string_view kind, float screenHeight);
+
+	/// The mark kinds' ids the <mark> entries of the config's orders/ files declare (assets/config/orders/marks.xml), for
+	/// checking what the art draws; none when `configRoot` has no orders/ folder.
+	[[nodiscard]] std::optional<std::vector<std::string>> readMarkKindIds(const std::filesystem::path& configRoot);
 
 } // namespace assets

@@ -120,6 +120,9 @@ namespace assets {
 		SpatialIndex			  spatialIndex;
 		size_t					  entitiesPlaced = 0;
 		uint64_t				  drawnMarksVersion = 0; ///< The executor's drawn marks it was drawn with
+		/// The entities it drew marked, by point and def: with the marks as they are now, what storing it must redraw
+		/// when they changed while it rolled.
+		std::vector<std::pair<world::WorldPoint, std::string>> markedEntities;
 	};
 
 	/// Placement Executor - Main entity placement engine.

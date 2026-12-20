@@ -278,7 +278,7 @@ A group whose id is `mark-<kind>` (`mark-chop`) is the def's own mark of that ki
 |---------|----------|-------------|
 | `generator/script` | Yes | Path to script (relative to asset folder) |
 | `generator/params` | No | Key-value parameters passed to script |
-| `generator/marks` | No | The kinds of mark the script draws itself (`chop`, comma or space separated). The script reads the `mark` global ([lua-scripting-api.md](./lua-scripting-api.md#globals-and-the-seed)). The game's config load warns on a kind marks.xml lacks |
+| `generator/marks` | No | The kinds of mark the script draws itself (`chop`, comma or space separated). The script reads the `mark` global ([lua-scripting-api.md](./lua-scripting-api.md#globals-and-the-seed)). The asset load warns on a kind marks.xml lacks, and refuses it on a ground tile or groundcover, which draw no marks |
 | `variantCount` | No | Number of variants to pre-generate |
 | `ageClasses` | No | A tree's age classes, in place of `variantCount` (below) |
 | `detailLevels` | No | The screen densities a mesh is cut for, one mesh a level (below) |

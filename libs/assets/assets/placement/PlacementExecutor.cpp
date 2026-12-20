@@ -701,6 +701,7 @@ namespace assets {
 			}
 			entity.templateId = registry.templateId(entity.defName, entity.traits, marked->second);
 			result.spatialIndex.setTemplateId(entity.point, entity.defName, entity.templateId);
+			result.markedEntities.emplace_back(entity.point, entity.defName);
 		}
 	}
 
@@ -802,7 +803,8 @@ namespace assets {
 		m_chunkIndices[filed] = std::move(result.spatialIndex);
 		m_staticEdits.erase(filed);
 
-		// A mark set or taken off while the chunk was rolled on a worker: draw the index level with the marks as they are now.
+		// A mark set or taken off while the chunk was rolled on a worker: draw what it drew marked, and what is marked now,
+		// with the marks as they are now.
 		std::optional<DrawnMarks> marks;
 		{
 			const std::lock_guard lock(drawnMarksMutex);
@@ -812,9 +814,13 @@ namespace assets {
 			}
 		}
 		if (marks.has_value()) {
-			for (const PlacedEntity& entity : m_chunkIndices[filed].allEntities()) {
-				const auto marked = marks->find({entity.point, m_registry.getDefNameId(entity.defName)});
-				drawWithMark(filed, entity.point, entity.defName, marked != marks->end() ? std::string_view(marked->second) : std::string_view{});
+			for (const auto& [point, defName] : result.markedEntities) {
+				if (!marks->contains(RolledEntityKey{point, m_registry.getDefNameId(defName)})) {
+					drawWithMark(filed, point, defName, {});
+				}
+			}
+			for (const auto& [key, kind] : *marks) {
+				drawWithMark(filed, key.point, m_registry.getDefName(key.defNameId), kind);
 			}
 		}
 	}
@@ -864,8 +870,8 @@ namespace assets {
 		const world::WorldPoint stored = found->point;
 		if (!found->isTallOccluder) {
 			const AssetDefinition* def = m_registry.getDefinition(defName);
-			StaticEdits&		   removals = m_staticEdits[filed];
-			SubRegionCounts&	   counts = def != nullptr && def->role == AssetRole::Groundcover ? removals.groundcover : removals.baked;
+			StaticEdits&		   edits = m_staticEdits[filed];
+			SubRegionCounts&	   counts = def != nullptr && def->role == AssetRole::Groundcover ? edits.groundcover : edits.baked;
 			++counts[static_cast<size_t>(subChunkIndexOf(filed, stored))];
 		}
 		it->second.remove(stored, defName);
@@ -876,7 +882,7 @@ namespace assets {
 		}
 		{
 			const std::lock_guard lock(drawnMarksMutex);
-			if (const auto chunkMarks = drawnMarks.find(filed); chunkMarks != drawnMarks.end() && chunkMarks->second.erase({stored, m_registry.getDefNameId(defName)}) > 0) {
+			if (const auto chunkMarks = drawnMarks.find(filed); chunkMarks != drawnMarks.end() && chunkMarks->second.erase(RolledEntityKey{stored, m_registry.getDefNameId(defName)}) > 0) {
 				if (chunkMarks->second.empty()) {
 					drawnMarks.erase(chunkMarks);
 				}

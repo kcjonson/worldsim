@@ -398,6 +398,10 @@ namespace assets {
 		/// @param path Path to the shared scripts folder (should be absolute for reliable resolution)
 		void setSharedScriptsPath(const std::filesystem::path& path);
 
+		/// The mark kinds' ids marks.xml declares (readMarkKindIds), which a load checks the marks the art draws against;
+		/// none leaves them unchecked.
+		void setMarkKinds(std::optional<std::vector<std::string>> kinds) { m_markKinds = std::move(kinds); }
+
 		// --- String Interning API (for memory-efficient entity storage) ---
 
 		/// Get the numeric ID for a defName (for memory-efficient storage)
@@ -534,6 +538,10 @@ namespace assets {
 		/// Both load entry points end here, so a def is complete however it was loaded.
 		void prewarmTreeVariants(const std::vector<std::string>& defNames);
 
+		/// Reads the kinds of mark a just-loaded def draws (its SVG's mark groups, with its generator's <marks>), and reports
+		/// marks on a def that draws none, stray ids in a mark group, and kinds marks.xml lacks.
+		void checkMarks(AssetDefinition& def);
+
 		/// Admits the named defs' collision shapes as they stand: a polygon the nav mesh can't take (a
 		/// crossing, a point spacing or edge gap under 3 mm rounded at the def's smallest scale, no area) is an
 		/// error in the validation report naming the def and is dropped, a clockwise one is turned
@@ -618,6 +626,7 @@ namespace assets {
 
 		// Path to shared scripts folder (for @shared/ prefix resolution)
 		std::filesystem::path m_sharedScriptsPath;
+		std::optional<std::vector<std::string>> m_markKinds;
 
 		// Validation report from the most recent loadDefinitionsFromFolder
 		ValidationReport m_validationReport;

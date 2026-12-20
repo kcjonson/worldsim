@@ -45,6 +45,7 @@ Everything lives in one global table, `lib`, with one sub-table per file:
 | `color.lua` | `lib.color` | `parseHex`, `hex`, `toLinear`, `toSrgb`, `luminance`, `shade`, `mixLinear`, `mixSrgb`, `toHsv`, `fromHsv`, `tone` |
 | `shape.lua` | `lib.shape` | `polygon`, `stripSides`, `stripPart`, `strip` (a tapered strip along a polyline), `upFan` (a grass tuft), `up`, `lobed` (a lobed blob), `emit` (adds a polygon to the asset) |
 | `foot.lua` | `lib.foot` | `contactShadow` (where a plant meets the ground) |
+| `marks.lua` | `lib.marks` | `chopSign` (the chop mark, a plank nailed up with a red slash; draws nothing random) |
 | `bark.lua` | `lib.bark` | `texturedTrunk` |
 
 A script that calls a helper often can alias it once at the top (`local clamp = lib.num.clamp`). Moving a helper into the prelude must not change what a generator draws, so keep its arithmetic and its random draw order as they were.

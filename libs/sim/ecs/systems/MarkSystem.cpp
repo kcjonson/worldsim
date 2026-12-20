@@ -20,10 +20,11 @@
 namespace ecs {
 
 	void MarkSystem::drawMarks() {
-		const std::vector<MarkRegistry::Change> changes = marks.takeChanges();
+		// Unwired, the changes wait, so what was marked before the placement index arrived is drawn once it has.
 		if (placementExecutor == nullptr || entries == nullptr) {
 			return;
 		}
+		const std::vector<MarkRegistry::Change> changes = marks.takeChanges();
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		for (const MarkRegistry::Change& change : changes) {
 			const std::string_view kind = change.kind.valid() ? std::string_view(entries->marks[change.kind.index].id) : std::string_view{};

@@ -114,12 +114,6 @@ namespace world_sim {
 							);
 						}
 					}
-					// A mark the art draws (a mark-<kind> group, a generator's <marks>) that names no kind is never drawn.
-					for (const std::string& drawn : def->marks) {
-						if (!load.entries.findMark(drawn).valid()) {
-							entryWarnings.push_back(std::format("[assets] {}: it draws a mark \"{}\" that names no mark kind", name, drawn));
-						}
-					}
 				}
 				// Every colonist's needs are built from the human's.
 				std::vector<std::string> needErrors = load.needLevels.load(load.entries, kHuman);

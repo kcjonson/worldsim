@@ -678,15 +678,15 @@ TEST(PlacementExecutorTests, RemovingABakedStaticCallsForItsSubRegionToBeBakedAg
 	EXPECT_EQ(executor.staticEdits(coord), nullptr) << "a felled tree was never in the bake";
 
 	ASSERT_TRUE(executor.removeEntity(coord, bush, "BerryBush"));
-	const PlacementExecutor::StaticEdits* removals = executor.staticEdits(coord);
-	ASSERT_NE(removals, nullptr);
+	const PlacementExecutor::StaticEdits* edits = executor.staticEdits(coord);
+	ASSERT_NE(edits, nullptr);
 	for (int region = 0; region < kSubChunkCount; ++region) {
-		EXPECT_EQ(removals->baked[static_cast<size_t>(region)], region == bushRegion ? 1U : 0U) << "sub-region " << region;
+		EXPECT_EQ(edits->baked[static_cast<size_t>(region)], region == bushRegion ? 1U : 0U) << "sub-region " << region;
 	}
 
 	ASSERT_TRUE(executor.removeEntity(coord, tuft, "TestGrass"));
-	EXPECT_EQ(removals->groundcover[static_cast<size_t>(bushRegion)], 1U);
-	EXPECT_EQ(removals->baked[static_cast<size_t>(bushRegion)], 1U) << "a tuft is not in the bake";
+	EXPECT_EQ(edits->groundcover[static_cast<size_t>(bushRegion)], 1U);
+	EXPECT_EQ(edits->baked[static_cast<size_t>(bushRegion)], 1U) << "a tuft is not in the bake";
 
 	const BakedSubChunkCPUData rebaked = bakeSubChunkEntities(*executor.getChunkIndex(coord), coord, bushRegion, lookup);
 	EXPECT_EQ(rebaked.floraMesh.entityCount, 1U) << "only the neighbour is left to draw";

@@ -6,6 +6,8 @@
 #include "assets/AssetRegistry.h"
 #include "assets/placement/PlacementExecutor.h"
 
+#include <world/chunk/Chunk.h>
+
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
 
@@ -13,6 +15,8 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <utility>
+#include <vector>
 
 using namespace assets;
 namespace fs = std::filesystem;
@@ -134,6 +138,44 @@ TEST(AssetMarksTest, StrayIdInsideAMarkGroupIsReported) {
 	EXPECT_EQ(marks.strayIds, std::vector<std::string>{"board"});
 	EXPECT_EQ(markKindOfId("mark-chop"), "chop");
 	EXPECT_EQ(markKindOfId("trunk"), "");
+}
+
+// The load checks the marks: a kind marks.xml lacks is warned of, by name, and <marks> on groundcover, which draws no
+// marks, is refused.
+TEST(AssetMarksTest, TheLoadChecksTheMarksAgainstMarksXml) {
+	auto&					 registry = AssetRegistry::Get();
+	test_support::TempFolder temporary{"asset-marks-checked"};
+	writeMarkedTree(temporary.path());
+	const fs::path grass = temporary.path() / "SignGrass";
+	fs::create_directories(grass);
+	std::ofstream(grass / "gen.lua") << "local p = Path() p:addVertex(0, 0) p:addVertex(1, 0) p:addVertex(0, -1) asset:addPath(p)\n";
+	std::ofstream(grass / "SignGrass.xml") << "<?xml version=\"1.0\"?><AssetDefinitions><AssetDef>"
+											  "<defName>SignGrass</defName><assetType>procedural</assetType><role>groundcover</role>"
+											  "<generator><scriptPath>gen.lua</scriptPath><marks>chop</marks></generator>"
+											  "</AssetDef></AssetDefinitions>";
+	registry.clearDefinitions();
+	registry.setMarkKinds(std::vector<std::string>{"harvest", "mine"});
+	registry.loadDefinitionsFromFolder(temporary.path().string(), AssetChecks::Game);
+	registry.setMarkKinds(std::nullopt);
+
+	const auto issueOf = [&](const std::string& defName) -> const ValidationIssue* {
+		for (const ValidationIssue& issue : registry.getValidationReport().issues) {
+			if (issue.defName == defName && issue.message.find("mark") != std::string::npos) {
+				return &issue;
+			}
+		}
+		return nullptr;
+	};
+	const ValidationIssue* unknown = issueOf("SignTree");
+	ASSERT_NE(unknown, nullptr);
+	EXPECT_EQ(unknown->severity, Severity::Warning);
+	EXPECT_NE(unknown->message.find("marks.xml"), std::string::npos) << unknown->message;
+	const ValidationIssue* groundcover = issueOf("SignGrass");
+	ASSERT_NE(groundcover, nullptr);
+	EXPECT_EQ(groundcover->severity, Severity::Error);
+	ASSERT_NE(registry.getDefinition("SignGrass"), nullptr);
+	EXPECT_TRUE(registry.getDefinition("SignGrass")->marks.empty()) << "groundcover draws no marks";
+	registry.clearDefinitions();
 }
 
 // The badge comes back below 24 logical px on screen, and for a kind the thing doesn't draw.
@@ -264,4 +306,116 @@ TEST_F(MarkedPlantsFixture, ChunkPlacedAgainDrawsItsMarks) {
 
 	ASSERT_TRUE(executor.removeEntity(coord, bush, "MarkedBush"));
 	EXPECT_EQ(executor.drawnMark(bush, "MarkedBush"), "") << "a removed thing's mark goes with it";
+}
+
+// Unmarking draws the thing unmarked again and moves its sub-region's count, so the bake drops the mark too.
+TEST_F(MarkedPlantsFixture, UnmarkingDrawsItUnmarkedAndBakesItsRegionAgain) {
+	PlacementExecutor executor(registry);
+	executor.initialize();
+	const world::ChunkCoordinate coord{world::Sheet::Main, 2, 2};
+	const world::WorldPoint		 bush = world::WorldPoint(coord, glm::dvec2(0.0)) + glm::vec2{30.0F, 40.0F};
+	AsyncChunkPlacementResult	 chunk;
+	chunk.coord = coord;
+	chunk.spatialIndex.insert(placed("MarkedBush", bush, false));
+	executor.storeChunkResult(std::move(chunk));
+	const size_t region = static_cast<size_t>(subChunkIndexOf(coord, bush));
+
+	executor.setMark(bush, "MarkedBush", "harvest");
+	const uint32_t marked = executor.staticEdits(coord)->baked[region];
+	executor.setMark(bush, "MarkedBush", "");
+	EXPECT_EQ(executor.getChunkIndex(coord)->find(bush, "MarkedBush")->templateId, registry.templateId("MarkedBush", {}));
+	EXPECT_EQ(executor.staticEdits(coord)->baked[region], marked + 1) << "its region is baked again, without the mark";
+	EXPECT_EQ(executor.drawnMark(bush, "MarkedBush"), "");
+}
+
+namespace {
+
+	// A rolled plant, every one tall, drawing a chop mark from its SVG: what the placement roll puts down, so a chunk can
+	// be placed, unloaded, and placed again.
+	struct RolledMarksFixture : MarkedPlantsFixture {
+		const world::ChunkCoordinate coord{world::Sheet::Main, 1, -3};
+		ChunkPlacementContext		 context;
+
+		void SetUp() override {
+			MarkedPlantsFixture::SetUp();
+			AssetDefinition grove = *registry.getDefinition("MarkedTree");
+			grove.defName = "RolledTree";
+			BiomePlacement biome;
+			biome.biomeName = world::biomeToString(world::Biome::TemperateGrassland);
+			biome.spawnChance = 0.02F;
+			grove.placement.biomes = {biome};
+			registry.registerTestDefinition(std::move(grove));
+			context.coord = coord;
+			context.worldSeed = 2468;
+			context.getBiome = [](uint16_t, uint16_t) { return world::Biome::TemperateGrassland; };
+			context.isWater = [](world::WorldPoint) { return false; };
+			context.landSurface = [](glm::vec2) { return world::Surface::Grass; };
+		}
+
+		[[nodiscard]] static bool anyMarked(const SpatialIndex& index, uint32_t markedTemplate) {
+			return std::ranges::any_of(index.allEntities(), [&](const PlacedEntity& entity) { return entity.templateId == markedTemplate; });
+		}
+	};
+
+} // namespace
+
+// A felled marked tree takes its mark with it: nothing is drawn marked, and placing its chunk again brings back neither the
+// tree nor its mark.
+TEST_F(RolledMarksFixture, AFelledMarkedTreeLeavesNoGhost) {
+	PlacementExecutor executor(registry);
+	executor.initialize();
+	ASSERT_GT(executor.processChunk(context).entities.size(), 1U);
+	const PlacedEntity tree = executor.getChunkIndex(coord)->allEntities().front();
+	const uint32_t	   marked = registry.templateId("RolledTree", tree.traits, "chop");
+	executor.setMark(tree.point, "RolledTree", "chop");
+	ASSERT_TRUE(anyMarked(*executor.getChunkIndex(coord), marked));
+
+	ASSERT_TRUE(executor.removeEntity(coord, tree.point, "RolledTree"));
+	EXPECT_FALSE(anyMarked(*executor.getChunkIndex(coord), marked));
+	EXPECT_EQ(executor.drawnMark(tree.point, "RolledTree"), "");
+
+	executor.unloadChunk(coord);
+	executor.processChunk(context);
+	EXPECT_FALSE(executor.getChunkIndex(coord)->contains(tree.point, "RolledTree")) << "felled stays felled";
+	EXPECT_FALSE(anyMarked(*executor.getChunkIndex(coord), marked)) << "and no other tree took its mark";
+}
+
+// An unloaded chunk placed again draws its marked things marked, on the worker, as it rolls.
+TEST_F(RolledMarksFixture, AChunkPlacedAgainAfterUnloadingDrawsItsMarks) {
+	PlacementExecutor executor(registry);
+	executor.initialize();
+	ASSERT_GT(executor.processChunk(context).entities.size(), 1U);
+	const PlacedEntity tree = executor.getChunkIndex(coord)->allEntities().front();
+	executor.setMark(tree.point, "RolledTree", "chop");
+	executor.unloadChunk(coord);
+
+	AsyncChunkPlacementResult rolled = executor.computeChunkEntities(context);
+	const auto				  found = std::ranges::find_if(rolled.entities, [&](const PlacedEntity& entity) { return entity.point == tree.point; });
+	ASSERT_NE(found, rolled.entities.end());
+	EXPECT_EQ(found->templateId, registry.templateId("RolledTree", tree.traits, "chop")) << "drawn marked as it rolls";
+	executor.storeChunkResult(std::move(rolled));
+	EXPECT_EQ(executor.getChunkIndex(coord)->find(tree.point, "RolledTree")->templateId, registry.templateId("RolledTree", tree.traits, "chop"));
+	EXPECT_EQ(executor.drawnMark(tree.point, "RolledTree"), "chop");
+}
+
+// A mark set, or taken off, while the chunk rolls on a worker is drawn when the roll is stored.
+TEST_F(RolledMarksFixture, AMarkChangedWhileTheChunkRollsIsDrawnWhenItIsStored) {
+	PlacementExecutor executor(registry);
+	executor.initialize();
+	AsyncChunkPlacementResult first = executor.computeChunkEntities(context);
+	ASSERT_GT(first.entities.size(), 1U);
+	const PlacedEntity tree = first.entities.front();
+	const uint32_t	   marked = registry.templateId("RolledTree", tree.traits, "chop");
+	const uint32_t	   unmarked = registry.templateId("RolledTree", tree.traits);
+
+	executor.setMark(tree.point, "RolledTree", "chop"); // while it rolled
+	executor.storeChunkResult(std::move(first));
+	EXPECT_EQ(executor.getChunkIndex(coord)->find(tree.point, "RolledTree")->templateId, marked);
+
+	executor.unloadChunk(coord);
+	AsyncChunkPlacementResult second = executor.computeChunkEntities(context); // rolls it marked
+	executor.setMark(tree.point, "RolledTree", "");							   // taken off while it rolled
+	executor.storeChunkResult(std::move(second));
+	EXPECT_EQ(executor.getChunkIndex(coord)->find(tree.point, "RolledTree")->templateId, unmarked);
+	EXPECT_FALSE(anyMarked(*executor.getChunkIndex(coord), marked));
 }
