@@ -18,6 +18,7 @@
 #include <fstream>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -329,6 +330,32 @@ TEST_F(MarkedPlantsFixture, UnmarkingDrawsItUnmarkedAndBakesItsRegionAgain) {
 	EXPECT_EQ(executor.getChunkIndex(coord)->find(bush, "MarkedBush")->templateId, registry.templateId("MarkedBush", {}));
 	EXPECT_EQ(executor.staticEdits(coord)->baked[region], marked + 1) << "its region is baked again, without the mark";
 	EXPECT_EQ(executor.drawnMark(bush, "MarkedBush"), "");
+}
+
+TEST_F(MarkedPlantsFixture, MarkingAndUnmarkingMoveTheIndexRevision) {
+	PlacementExecutor executor(registry);
+	executor.initialize();
+	const world::ChunkCoordinate coord{world::Sheet::Main, -2, 1};
+	const world::WorldPoint		 corner(coord, glm::dvec2(0.0));
+	const world::WorldPoint		 tree = corner + glm::vec2{12.0F, 12.0F};
+	const world::WorldPoint		 bush = corner + glm::vec2{40.0F, 40.0F};
+	AsyncChunkPlacementResult	 chunk;
+	chunk.coord = coord;
+	chunk.spatialIndex.insert(placed("MarkedTree", tree, true));
+	chunk.spatialIndex.insert(placed("MarkedBush", bush, false));
+	executor.storeChunkResult(std::move(chunk));
+
+	// The badge keeps each marked thing's top against the revision, so a swapped template must move it.
+	for (const auto& [point, defName, kind] : {std::tuple{tree, "MarkedTree", "chop"}, std::tuple{bush, "MarkedBush", "harvest"}}) {
+		uint64_t revision = executor.indexRevision();
+		executor.setMark(point, defName, kind);
+		EXPECT_NE(executor.indexRevision(), revision) << defName << ": marking moves it";
+		revision = executor.indexRevision();
+		executor.setMark(point, defName, kind);
+		EXPECT_EQ(executor.indexRevision(), revision) << defName << ": the same mark again changes nothing";
+		executor.setMark(point, defName, "");
+		EXPECT_NE(executor.indexRevision(), revision) << defName << ": unmarking moves it";
+	}
 }
 
 namespace {

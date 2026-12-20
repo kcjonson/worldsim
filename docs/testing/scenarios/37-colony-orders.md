@@ -62,8 +62,8 @@ on screen the sign stands in for the badge; smaller than that, the badge is draw
 1. `/api/dev/mark?kind=chop&box=<colonist x - 40>,<colonist y - 40>;<colonist x + 40>,<colonist y + 40>`: ok with a count.
 2. `/api/state?what=marks`: Flora_TreeOak entries among them; note one's `x`,`y`.
 3. `/api/control?action=camera&x=<that x>&y=<that y>&zoom=8`: every marked oak in view has a tilted wooden plank with a red slash on its trunk and no round badge above it; marked trees of other kinds have their badge; trees outside the box have none.
-4. With the colonist holding no axe, point at a marked oak's trunk: "Needs: Axe" shows above the tree, where the badge would be.
+4. With the colonist holding no axe, point at a marked oak's trunk: "Needs: Axe" shows beside where the badge would be, above the tree. With a build or drawing tool picked, the same point shows no reason.
 5. `/api/control?action=camera&x=<that x>&y=<that y>&zoom=0.25`: each marked oak has its round axe badge above it again, and its sign is still drawn.
-6. Back to `zoom=8`: the oaks' badges go again. `/api/ui/lint` reads count 0 at both zooms.
+6. Back to `zoom=8`: the oaks' badges go again. `/api/ui/lint` reads count 0 at both zooms (it covers the HUD; the badges and the hover reason are drawn outside the ui tree, so check them by eye).
 7. `/api/dev/mark?clear=1`: the signs are gone from every tree.
 8. Asset manager, select Flora_TreeOak, pick Chop above the preview: each variant wears the sign; Unmarked: none do.

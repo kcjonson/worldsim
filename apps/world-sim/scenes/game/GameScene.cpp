@@ -1052,10 +1052,13 @@ namespace {
 			// The drawing tool's and placement's previews follow the pointer every frame, so they track the world
 			// moving under a still cursor, but not while the pointer is over the ui. Placement settles again only when
 			// the pointer, Alt, the press, or a world revision moved, and every few frames for items placed nearby.
-			// A mark badge's reason reads while the pointer is over it, so only while the pointer is over the world.
+			// A mark badge's reason reads while the pointer is over it, so only while the pointer is over the world and
+			// no tool has it.
 			markPointer.reset();
 			if (windowPresence.pointerInWindow && pointer == world_sim::PointerTarget::World) {
-				markPointer = frame.input.pointer;
+				if (!m_drawingSystem->isActive() && !m_placementSystem->isActive()) {
+					markPointer = frame.input.pointer;
+				}
 				int logicalW = 0;
 				int logicalH = 0;
 				cedar::Primitives::getLogicalViewport(logicalW, logicalH);
