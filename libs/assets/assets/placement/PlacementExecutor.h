@@ -401,8 +401,9 @@ namespace assets {
 		mutable std::mutex											  removedEntitiesMutex;
 
 		/// A marked entity by where the chunk's roll stood it in the chunk, exactly, and its def. A chunk rolls the same
-		/// every time, so the entity comes back at the same offset to the micrometre. Keyed by place rather than by
-		/// candidate, since a mark can be set while its chunk isn't stored, when only the point is known.
+		/// every time, so the entity comes back at the same offset to the micrometre, and is drawn marked only at exactly
+		/// that offset (SpatialIndex::at). Keyed by place rather than by candidate, since a mark can be set while its chunk
+		/// isn't stored, when only the point is known.
 		struct MarkedEntityKey {
 			ChunkOffset offset;
 			uint32_t	defNameId = 0;
