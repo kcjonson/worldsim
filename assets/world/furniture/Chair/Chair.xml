@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Wooden Chair - a plain chair, pegged together from split timber, 0.42 m
+<!-- Wooden Chair - a plain chair for one colonist, pegged together from split timber, 0.42 m
      square on the ground. Its seat is three boards 0.36 m deep and 4 cm thick, its top 0.26 m
      above the ground, on two front legs hewn 6 cm square. The back legs are two posts that stand
      behind the seat from the ground to 0.4 m and carry a rail of two boards on to 0.62 m, open
      beneath it. The back is built behind the seat and not on it because a part on the seat and a
      leg under it can't be ordered at every turn. It is far lower than a colonist's eye, so he sees
-     over it. Its back is its -y edge and a strip along its front is its use area, wider than the
-     chair so he has room to stand; the strip is its clearance, so nothing is set down there, and
-     its back and sides have none, so it backs onto a wall and stands beside another chair. Crafted, it comes out packaged and is set up where the player places
+     over it. Its back is its -y edge and he sits down from a strip along its front (its use area),
+     wider than the chair so he has room to stand; the strip is its clearance, so nothing is set
+     down where he would step, and its back and sides have none, so it backs onto a wall and stands
+     beside another chair. Crafted, it comes out packaged and is set up where the player places
      it. -->
 <AssetDefinitions>
   <AssetDef>
@@ -17,6 +18,10 @@
     <category>Furniture</category>
     <handsRequired>2</handsRequired>
     <detailLevels>8, 24, 60</detailLevels>
+
+    <capabilities>
+      <sittable comfort="60"/>
+    </capabilities>
 
     <parts>
       <part name="leg">
@@ -62,5 +67,8 @@
     <clearance>
       <rect minX="-0.35" minY="0.21" maxX="0.35" maxY="0.91"/>
     </clearance>
+
+    <!-- He sits on the middle of the seat, facing its front, drawn at the seat's height. -->
+    <usePose motion="sit" x="0" y="0.03" lift="0.24"/>
   </AssetDef>
 </AssetDefinitions>

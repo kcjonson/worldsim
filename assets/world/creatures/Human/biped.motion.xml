@@ -93,4 +93,40 @@
     <drive part="*"     channel="posX"     offset="70"/>
     <drive part="*"     channel="posY"     offset="-100"/>
   </clip>
+
+  <!-- Seated, seen from the front or back: the thighs come toward the camera, so the legs shorten
+       and the body comes down onto the seat with the feet left where they stood. -->
+  <clip name="sit" period="5">
+    <drive part="leg_left"  channel="scaleY"   offset="-0.24"/>
+    <drive part="leg_right" channel="scaleY"   offset="-0.24"/>
+    <drive part="arm_left"  channel="rotation" offset="5"/>
+    <drive part="arm_right" channel="rotation" offset="-5"/>
+    <drive part="torso"     channel="scaleY"   fn="sine" amp="0.012"/>
+    <drive part="head"      channel="posY"     fn="sine" amp="-1.6"/>
+    <drive part="eyes"      channel="posY"     fn="sine" amp="-1.6"/>
+    <drive part="*"         channel="posY"     offset="28.8"/>
+  </clip>
+  <!-- Seated, seen from the side: the legs reach forward from the seat. -->
+  <clip name="sit_right" period="5">
+    <drive part="leg_left"  channel="scaleY"   offset="-0.12"/>
+    <drive part="leg_right" channel="scaleY"   offset="-0.12"/>
+    <drive part="leg_left"  channel="rotation" offset="-48"/>
+    <drive part="leg_right" channel="rotation" offset="-56"/>
+    <drive part="arm_right" channel="rotation" offset="14"/>
+    <drive part="torso"     channel="scaleY"   fn="sine" amp="0.012"/>
+    <drive part="head"      channel="posY"     fn="sine" amp="-1.6"/>
+    <drive part="eyes"      channel="posY"     fn="sine" amp="-1.6"/>
+    <drive part="*"         channel="posY"     offset="28.8"/>
+  </clip>
+  <clip name="sit_left" period="5">
+    <drive part="leg_left"  channel="scaleY"   offset="-0.12"/>
+    <drive part="leg_right" channel="scaleY"   offset="-0.12"/>
+    <drive part="leg_left"  channel="rotation" offset="56"/>
+    <drive part="leg_right" channel="rotation" offset="48"/>
+    <drive part="arm_left"  channel="rotation" offset="-14"/>
+    <drive part="torso"     channel="scaleY"   fn="sine" amp="0.012"/>
+    <drive part="head"      channel="posY"     fn="sine" amp="-1.6"/>
+    <drive part="eyes"      channel="posY"     fn="sine" amp="-1.6"/>
+    <drive part="*"         channel="posY"     offset="28.8"/>
+  </clip>
 </Motion>

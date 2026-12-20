@@ -30,13 +30,13 @@ namespace worldview {
 		/// What its pose's clip does to the whole body (laid down to sleep); identity with no such clip.
 		assets::PartTransform body;
 
-		/// A point of the template drawn with the sprite at `position`.
+		/// A point of the template drawn with the sprite at `position`, raised by the pose's lift.
 		[[nodiscard]] glm::vec2 toWorld(glm::vec2 position, float scale, glm::vec2 local) const {
-			return assets::InstanceTransform(position, pose.rotation, scale).toWorld(body.apply(local));
+			return assets::InstanceTransform(position - glm::vec2{0.0F, pose.lift}, pose.rotation, scale).toWorld(body.apply(local));
 		}
 		/// The point of the template drawn at `drawn`, with the sprite at `position`.
 		[[nodiscard]] glm::vec2 toLocal(glm::vec2 position, float scale, glm::vec2 drawn) const {
-			return glm::inverse(body.linear) * (assets::InstanceTransform(position, pose.rotation, scale).toLocal(drawn) - body.translate);
+			return glm::inverse(body.linear) * (assets::InstanceTransform(position - glm::vec2{0.0F, pose.lift}, pose.rotation, scale).toLocal(drawn) - body.translate);
 		}
 	};
 

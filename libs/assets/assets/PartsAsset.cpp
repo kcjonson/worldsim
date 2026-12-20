@@ -1259,7 +1259,7 @@ namespace assets {
 			} else if (turns != "true" && turns != "false") {
 				reader.error("<usePose>", "<usePose> turns=\"" + std::string(turns) + "\" is not true or false");
 			} else {
-				authored.usePose = UsePose{.motion = motion, .point = point, .turns = turns == "true"};
+				authored.usePose = UsePose{.motion = motion, .point = point, .lift = reader.number(usePose, "lift", "<usePose>", 0.0F), .turns = turns == "true"};
 			}
 		}
 

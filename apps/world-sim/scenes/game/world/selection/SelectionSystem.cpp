@@ -426,7 +426,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 			const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 			pick.anchorY = worldview::dynamicDrawKey(
 				registry, dynamicRenderDefName(ecsWorld, entity, appearance.defName), registry.templateRecord(templateId), appearance.traits.ageClass, position.y,
-				appearance.scale
+				appearance.scale, false
 			);
 		}
 		return pick;
@@ -1076,7 +1076,7 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 				}
 			}
 			anchorY = worldview::dynamicDrawKey(
-				assetRegistry, posed.defName, assetRegistry.templateRecord(templateId), appearance->traits.ageClass, drawnAt.y, appearance->scale
+				assetRegistry, posed.defName, assetRegistry.templateRecord(templateId), appearance->traits.ageClass, drawnAt.y, appearance->scale, posed.pose.sortsAtPoint()
 			);
 			outline.behindOwner = posed.motion != nullptr && !posed.motion->clips.empty();
 		}

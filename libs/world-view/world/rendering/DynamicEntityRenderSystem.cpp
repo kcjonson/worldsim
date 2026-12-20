@@ -52,7 +52,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
             !ecs::isColonyMember(*world, entity) && !visibility->isVisible(location.point)) {
             continue;
         }
-        // What it is doing may put it somewhere, turn it, or face it (a bed).
+        // What it is doing may seat it somewhere, turn it, or face it (a chair, a bed).
         const ecs::CreaturePose pose = ecs::creaturePose(*world, entity);
         const glm::vec2 position = world::offset(originPoint, pose.point.value_or(location.point));
 
@@ -134,7 +134,8 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         placed.rotation = pose.rotation;  // a bed's turn; otherwise FacingDirection picks the sprite
         placed.scale = appearance.scale;
         placed.colorTint = appearance.colorTint;
-        placed.anchorY = worldview::dynamicDrawKey(assetRegistry, defName, templateRecord, placed.traits.ageClass, placed.position.y, placed.scale);
+        placed.anchorY = worldview::dynamicDrawKey(assetRegistry, defName, templateRecord, placed.traits.ageClass, placed.position.y, placed.scale, pose.sortsAtPoint());
+        placed.position.y -= pose.lift;  // on a seat: drawn higher, sorted where it sits
 
         // Motion: the walk clip while it moves, else the clip of what it is doing, else the rest pose on the
         // fast instanced path. The clip's cycle runs at the player's speed, by metres walked or by seconds.
