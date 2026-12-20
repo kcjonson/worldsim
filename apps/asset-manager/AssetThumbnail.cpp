@@ -1,5 +1,7 @@
 #include "AssetThumbnail.h"
 
+#include "PartsPreview.h"
+
 #include <cedar/CoordinateSystem/CoordinateSystem.h>
 #include <assets/AssetRegistry.h>
 #include <assets/AssetRenderer.h>
@@ -251,6 +253,9 @@ namespace asset_manager {
 			const float bottom = std::max(cycle->bounds.y + cycle->bounds.height, box.y + box.height);
 			cycle->bounds = {left, top, right - left, bottom - top};
 		}
+		const float roomX = cycle->bounds.width * (kFitMargin - 1.0F) * 0.5F;
+		const float roomY = cycle->bounds.height * (kFitMargin - 1.0F) * 0.5F;
+		cycle->bounds = {cycle->bounds.x - roomX, cycle->bounds.y - roomY, cycle->bounds.width * kFitMargin, cycle->bounds.height * kFitMargin};
 		return cycle.get();
 	}
 

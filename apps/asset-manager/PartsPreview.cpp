@@ -15,8 +15,6 @@
 namespace asset_manager {
 
 	namespace {
-		// Room round the farthest thing drawn, so nothing touches the box's edge.
-		constexpr float kFitMargin = 1.06F;
 		// A preview at least this wide gives a refused view's note in full; a sheet cell gives a short one, smaller.
 		constexpr float kFullNoteWidth = 240.0F;
 		constexpr float kCellNoteScale = 0.75F;

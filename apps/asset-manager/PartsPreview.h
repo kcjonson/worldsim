@@ -22,6 +22,9 @@
 
 namespace asset_manager {
 
+	/// Room round the farthest thing a preview draws, so nothing touches its box's edge.
+	inline constexpr float kFitMargin = 1.06F;
+
 	/// The overlays the detail pane's toggles switch.
 	struct PartsOverlays {
 		bool useAreas = true;
