@@ -54,7 +54,8 @@ namespace ecs {
 			.instanceId = task.instanceId,
 			.claimSeq = task.claimSeq,
 			.rootGoalId = rootGoalId,
-			.goalId = task.chain.goal.goalId,
+			// Only work on this root may follow its goal; claims handed for another root have no goal of their own here.
+			.goalId = task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.rootGoalId == rootGoalId ? task.chain.goal.goalId : 0U,
 			.itemDefNameId = itemDefNameId,
 		};
 		for (const Claim& claim : task.claims) {

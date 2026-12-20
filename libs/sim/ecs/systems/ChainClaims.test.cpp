@@ -6452,4 +6452,53 @@ namespace ecs::test {
 		marks.clear();
 	}
 
+	// Following roots touches only work whose goal moved: a goal under a standing root, one whose parent is gone, and an
+	// InFlight claim toward another root are all left as they were.
+	TEST_F(ChainClaimsTest, FollowingRootsLeavesWhatDidNotMove) {
+		GoalTaskRegistry& goals = GoalTaskRegistry::Get();
+		const auto		  goal = [&goals](GoalType type, std::optional<uint64_t> parent) {
+			   GoalTask made;
+			made.type = type;
+			made.owner = GoalOwner::ConstructionGoalSystem;
+			made.parentGoalId = parent;
+			return goals.createGoal(std::move(made));
+		};
+		const auto workOn = [&](uint64_t goalId, uint64_t root) {
+			Task task;
+			task.instanceId = 5;
+			task.chain.depth = 1;
+			task.chain.entryKind = ChainEntryKind::Work;
+			task.chain.goal.goalId = goalId;
+			task.chain.goal.rootGoalId = root;
+			task.chain.goal.item = woodId;
+			EXPECT_TRUE(task.claims.push(Claim::inbound(9, woodId, 2)));
+			EXPECT_TRUE(task.claims.push(Claim::inFlight(root, woodId, 2)));
+			return task;
+		};
+		const uint64_t build = goal(GoalType::Build, std::nullopt);
+
+		Task stable = workOn(goal(GoalType::Harvest, build), build);
+		followMovedRoots(stable);
+		EXPECT_EQ(stable.chain.goal.rootGoalId, build);
+		EXPECT_EQ(claimedCargo(stable, build, woodId), 2U) << "a goal under a standing root keeps its claims";
+
+		constexpr uint64_t kGoneRoot = 999;
+		Task orphaned = workOn(goal(GoalType::Harvest, kGoneRoot), kGoneRoot);
+		followMovedRoots(orphaned);
+		EXPECT_EQ(orphaned.chain.goal.rootGoalId, kGoneRoot) << "a broken parent chain reads as the root gone, not moved";
+		EXPECT_EQ(claimedCargo(orphaned, kGoneRoot, woodId), 2U);
+
+		const uint64_t moved = goal(GoalType::Marked, std::nullopt);
+		const uint64_t other = goal(GoalType::Build, std::nullopt);
+		Task carrying = workOn(moved, moved);
+		ASSERT_TRUE(carrying.claims.push(Claim::inFlight(other, stoneId, 3)));
+		goals.reparentGoal(moved, build);
+		followMovedRoots(carrying);
+		EXPECT_EQ(carrying.chain.goal.rootGoalId, build);
+		const bool otherKept = std::ranges::any_of(carrying.claims, [&](const Claim& claim) {
+			return claim.kind() == ClaimKind::InFlight && claim.target().goalId() == other && claim.itemDefNameId() == stoneId;
+		});
+		EXPECT_TRUE(otherKept) << "an InFlight toward another root stays where it was";
+	}
+
 } // namespace ecs::test
