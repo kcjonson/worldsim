@@ -756,40 +756,67 @@ namespace assets {
 		return nullptr;
 	}
 
-	PlacementExecutor::ChunkMemory PlacementExecutor::chunkMemory(world::ChunkCoordinate coord) const {
-		ChunkMemory memory;
-		if (const SpatialIndex* index = getChunkIndex(coord)) {
+	PlacementExecutor::PlacedChunkMemory PlacementExecutor::placedChunkMemory(world::ChunkCoordinate chunk) const {
+		PlacedChunkMemory memory;
+		if (const SpatialIndex* index = getChunkIndex(chunk)) {
 			memory.index = index->memoryBytes();
+			memory.index.cells += world::hashNodeBytes<decltype(m_chunkIndices)>();
 		}
-		if (m_staticEdits.contains(coord)) {
+		if (m_staticEdits.contains(chunk)) {
 			memory.records += world::hashNodeBytes<decltype(m_staticEdits)>();
 		}
 		{
 			const std::lock_guard lock(removedEntitiesMutex);
-			if (const auto it = removedEntities.find(coord); it != removedEntities.end()) {
-				memory.records += world::hashNodeBytes<decltype(removedEntities)>() + world::hashTableBytes(it->second);
+			if (const auto removed = removedEntities.find(chunk); removed != removedEntities.end()) {
+				memory.records += world::hashNodeBytes<decltype(removedEntities)>() + world::hashTableBytes(removed->second);
 			}
 		}
 		{
 			const std::lock_guard lock(drawnMarksMutex);
-			if (const auto it = drawnMarks.find(coord); it != drawnMarks.end()) {
-				memory.records += world::hashNodeBytes<decltype(drawnMarks)>() + world::hashTableBytes(it->second);
-				for (const auto& [key, kind] : it->second) {
+			if (const auto marks = drawnMarks.find(chunk); marks != drawnMarks.end()) {
+				memory.records += world::hashNodeBytes<decltype(drawnMarks)>() + world::hashTableBytes(marks->second);
+				for (const auto& [key, kind] : marks->second) {
 					memory.records += world::stringHeapBytes(kind);
 				}
 			}
 		}
 		for (const auto& [key, readyAt] : m_regrowthReadyAt) {
-			if (key.chunk == coord) {
+			if (key.chunk == chunk) {
 				memory.records += world::hashNodeBytes<decltype(m_regrowthReadyAt)>();
 			}
 		}
 		for (const auto& [key, count] : m_resourceCounts) {
-			if (key.chunk == coord) {
+			if (key.chunk == chunk) {
 				memory.records += world::hashNodeBytes<decltype(m_resourceCounts)>();
 			}
 		}
 		return memory;
+	}
+
+	std::vector<world::ChunkCoordinate> PlacementExecutor::recordedChunks() const {
+		std::unordered_set<world::ChunkCoordinate> chunks;
+		for (const auto& [chunk, edits] : m_staticEdits) {
+			chunks.insert(chunk);
+		}
+		{
+			const std::lock_guard lock(removedEntitiesMutex);
+			for (const auto& [chunk, keys] : removedEntities) {
+				chunks.insert(chunk);
+			}
+		}
+		{
+			const std::lock_guard lock(drawnMarksMutex);
+			for (const auto& [chunk, marks] : drawnMarks) {
+				chunks.insert(chunk);
+			}
+		}
+		for (const auto& [key, readyAt] : m_regrowthReadyAt) {
+			chunks.insert(key.chunk);
+		}
+		for (const auto& [key, count] : m_resourceCounts) {
+			chunks.insert(key.chunk);
+		}
+		return {chunks.begin(), chunks.end()};
 	}
 
 	const world::WorldGrid& PlacementExecutor::placedGrid() const {

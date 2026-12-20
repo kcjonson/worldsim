@@ -375,6 +375,53 @@ TEST(PlacementExecutorTests, RegrowthOutlivesAChunkUnload) {
 	EXPECT_FALSE(executor.regrowthReadyAt(bush, defId(registry, "BerryBush"), 60.0).has_value());
 }
 
+// A chunk's records are what play changed in it: each removal adds its key to the chunk's table of removed entities, a
+// regrowth its entry. They outlive the unloading, and the chunk stays among the recorded ones.
+TEST(PlacementExecutorTests, ChunkRecordsGrowWithRemovalsAndRegrowth) {
+	auto& registry = AssetRegistry::Get();
+	registry.clear();
+	PlacementExecutor executor(registry);
+	executor.initialize();
+
+	const world::WorldPoint		 bush = at(10.0F, 20.0F);
+	const world::WorldPoint		 felled = at(30.0F, 40.0F);
+	const world::WorldPoint		 alsoFelled = at(50.0F, 60.0F);
+	const world::ChunkCoordinate chunk = bush.chunk();
+	AsyncChunkPlacementResult	 result{.grid = world::WorldGrid::active()};
+	result.coord = chunk;
+	// Each its own candidate, as placement numbers them: a removal is keyed on its candidate.
+	uint32_t candidate = 0;
+	for (const world::WorldPoint point : {bush, felled, alsoFelled}) {
+		PlacedEntity entity = placedAt("BerryBush", point);
+		entity.candidate = ++candidate;
+		result.spatialIndex.insert(entity);
+	}
+	executor.storeChunkResult(std::move(result));
+
+	const PlacementExecutor::PlacedChunkMemory stored = executor.placedChunkMemory(chunk);
+	EXPECT_EQ(stored.records, 0U);
+	EXPECT_GE(stored.index.entities, 3 * sizeof(PlacedEntity));
+
+	ASSERT_TRUE(executor.removeEntity(chunk, felled, "BerryBush"));
+	const size_t firstRemoved = executor.placedChunkMemory(chunk).records;
+	EXPECT_GT(firstRemoved, 0U);
+	// The second removal adds only its key's node to the chunk's table: the value and two links.
+	ASSERT_TRUE(executor.removeEntity(chunk, alsoFelled, "BerryBush"));
+	const size_t removed = executor.placedChunkMemory(chunk).records;
+	EXPECT_GE(removed, firstRemoved + 2 * sizeof(void*) + sizeof(uint64_t));
+
+	executor.startRegrowth(bush, defId(registry, "BerryBush"), 0.0, 60.0);
+	const size_t regrowing = executor.placedChunkMemory(chunk).records;
+	EXPECT_GT(regrowing, removed);
+
+	executor.unloadChunk(chunk);
+	const PlacementExecutor::PlacedChunkMemory unloaded = executor.placedChunkMemory(chunk);
+	EXPECT_EQ(unloaded.index.total(), 0U);
+	EXPECT_GT(unloaded.records, 0U);
+	const std::vector<world::ChunkCoordinate> recorded = executor.recordedChunks();
+	EXPECT_NE(std::find(recorded.begin(), recorded.end(), chunk), recorded.end());
+}
+
 // What is kept against the placed entities (a mark badge's top) looks again whenever an index changes: a chunk
 // stored, an entity taken out, a chunk unloaded, everything cleared.
 TEST(PlacementExecutorTests, TheIndexRevisionMovesWithEveryIndexChange) {

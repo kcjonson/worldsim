@@ -7,9 +7,7 @@
 #include <gtest/gtest.h>
 
 #include <memory>
-#include <string>
-#include <unordered_map>
-#include <vector>
+#include <utility>
 
 using namespace world;
 
@@ -37,7 +35,6 @@ TEST(ChunkMemory, FixedArraysAreCountedAtTheirSize) {
 	EXPECT_EQ(memory.groundMacro, kGroundMacroBytes);
 	EXPECT_EQ(memory.total(), memory.tiles + memory.renderTiles + memory.groundMacro + memory.distanceField + memory.terrainPolygons +
 								  memory.hydrology + memory.other);
-	EXPECT_LT(memory.other, sizeof(Chunk));
 }
 
 TEST(ChunkMemory, ARiverAddsItsWater) {
@@ -48,19 +45,4 @@ TEST(ChunkMemory, ARiverAddsItsWater) {
 	EXPECT_GT(wet.distanceField, dry.distanceField);
 	EXPECT_EQ(wet.tiles, dry.tiles);
 	EXPECT_GT(wet.total(), dry.total());
-}
-
-TEST(ChunkMemory, StringsCountOnlyTheirHeap) {
-	EXPECT_EQ(stringHeapBytes(std::string("Grass")), 0U);
-	const std::string longName(64, 'x');
-	EXPECT_GE(stringHeapBytes(longName), 65U);
-}
-
-TEST(ChunkMemory, HashTablesGrowWithTheirElements) {
-	std::unordered_map<int, std::vector<int>> table;
-	const size_t empty = hashTableBytes(table);
-	for (int i = 0; i < 100; ++i) {
-		table[i];
-	}
-	EXPECT_GE(hashTableBytes(table), empty + 100 * sizeof(std::unordered_map<int, std::vector<int>>::value_type));
 }

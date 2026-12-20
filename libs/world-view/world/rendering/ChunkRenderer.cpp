@@ -504,15 +504,15 @@ namespace worldview {
 		glUniform1i(loc.sdfNearColumns, entry.nearColumns);
 	}
 
-	ChunkRenderer::ChunkTextureBytes ChunkRenderer::chunkTextureBytes(world::ChunkCoordinate coord) const {
-		const auto it = textureCache.find(coord);
-		if (it == textureCache.end()) {
+	ChunkRenderer::ChunkTextureBytes ChunkRenderer::chunkTextureBytes(world::ChunkCoordinate chunk) const {
+		const auto cached = textureCache.find(chunk);
+		if (cached == textureCache.end()) {
 			return {};
 		}
 		return {
-			.tiles = it->second.tileData.isValid() ? kChunkTileBytes : 0,
-			.water = it->second.waterBytes,
-			.drawnLastFrame = it->second.lastAccessFrame == frameCounter
+			.tiles = cached->second.tileData.isValid() ? kChunkTileBytes : 0,
+			.water = cached->second.waterBytes,
+			.drawnLastFrame = cached->second.lastAccessFrame == frameCounter
 		};
 	}
 

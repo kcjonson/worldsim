@@ -689,9 +689,9 @@ namespace {
 				.nightShade = &nightShade,
 				.entries = &entries,
 				.wildAnimals = &wildAnimals,
-				.chunkDrawing = [this](world::ChunkCoordinate coord) {
-					const worldview::ChunkRenderer::ChunkTextureBytes textures = m_renderer->chunkTextureBytes(coord);
-					const worldview::EntityRenderer::ChunkBytes		  entities = m_entityRenderer->chunkBytes(coord);
+				.chunkDrawing = [this](world::ChunkCoordinate chunk) {
+					const worldview::ChunkRenderer::ChunkTextureBytes textures = m_renderer->chunkTextureBytes(chunk);
+					const worldview::EntityRenderer::ChunkBytes		  entities = m_entityRenderer->chunkBytes(chunk);
 					return world_sim::ChunkDrawMemory{
 						.textureGpu = textures.tiles + textures.water,
 						.bakedGpu = entities.bakedGpu,

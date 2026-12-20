@@ -280,7 +280,7 @@ namespace assets {
 
 	SpatialIndex::Memory SpatialIndex::memoryBytes() const {
 		Memory memory;
-		memory.cells = sizeof(SpatialIndex) + world::hashTableBytes(m_cells);
+		memory.cells = world::hashTableBytes(m_cells);
 		for (const auto& [cell, entities] : m_cells) {
 			memory.entities += world::vectorBytes(entities);
 			for (const PlacedEntity& entity : entities) {

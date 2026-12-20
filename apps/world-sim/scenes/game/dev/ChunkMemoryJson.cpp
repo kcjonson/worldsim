@@ -23,8 +23,8 @@
 
 namespace world_sim {
 
-	std::vector<ChunkMemoryRow> chunkMemoryRows(const ChunkMemorySources& sources) {
-		std::vector<ChunkMemoryRow> rows;
+	ChunkMemoryReport chunkMemoryReport(const ChunkMemorySources& sources) {
+		ChunkMemoryReport report;
 		for (const world::Chunk* chunk : sources.chunks->getLoadedChunks()) {
 			ChunkMemoryRow row;
 			row.chunk = chunk->coordinate();
@@ -38,14 +38,21 @@ namespace world_sim {
 					row.placed = true;
 					row.placedEntities = index->size();
 				}
-				row.placement = sources.placement->chunkMemory(row.chunk);
+				row.placement = sources.placement->placedChunkMemory(row.chunk);
 			}
 			if (sources.drawing) {
 				row.drawing = sources.drawing(row.chunk);
 			}
-			rows.push_back(std::move(row));
+			report.rows.push_back(std::move(row));
 		}
-		return rows;
+		if (sources.placement != nullptr) {
+			for (const world::ChunkCoordinate chunk : sources.placement->recordedChunks()) {
+				if (sources.chunks->getChunk(chunk) == nullptr) {
+					report.unloadedRecords += sources.placement->placedChunkMemory(chunk).records;
+				}
+			}
+		}
+		return report;
 	}
 
 	namespace {
@@ -60,8 +67,9 @@ namespace world_sim {
 
 	} // namespace
 
-	std::string chunkMemoryJson(const std::vector<ChunkMemoryRow>& rows, const ProcessMemory& process) {
-		std::ostringstream out;
+	std::string chunkMemoryJson(const ChunkMemoryReport& report, const ProcessMemory& process) {
+		const std::vector<ChunkMemoryRow>& rows = report.rows;
+		std::ostringstream				   out;
 		size_t			   ready = 0;
 		size_t			   placed = 0;
 		size_t			   drawn = 0;
@@ -98,7 +106,7 @@ namespace world_sim {
 		}
 		out << "],\"totals\":{\"chunks\":" << rows.size() << ",\"ready\":" << ready << ",\"placed\":" << placed << ",\"drawn\":" << drawn
 			<< ",\"ground\":" << ground << ",\"placement\":" << placement << ",\"defNames\":" << defNames << ",\"drawingCpu\":" << drawingCpu
-			<< ",\"cpu\":" << cpu << ",\"gpu\":" << gpu << "},\"processPrivateBytes\":";
+			<< ",\"cpu\":" << cpu << ",\"gpu\":" << gpu << ",\"unloadedRecords\":" << report.unloadedRecords << "},\"processPrivateBytes\":";
 		writeOptional(out, process.privateBytes);
 		out << ",\"processHeapBytes\":";
 		writeOptional(out, process.heapBytes);

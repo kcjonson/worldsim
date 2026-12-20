@@ -123,13 +123,13 @@ namespace worldview {
 		groundcover.forgetChunk(coord);
 	}
 
-	EntityRenderer::ChunkBytes EntityRenderer::chunkBytes(world::ChunkCoordinate coord) const {
-		const BakedChunkRenderer::ChunkBytes bakedBytes = baked.chunkBytes(coord);
+	EntityRenderer::ChunkBytes EntityRenderer::chunkBytes(world::ChunkCoordinate chunk) const {
+		const BakedChunkRenderer::ChunkBytes bakedBytes = baked.chunkBytes(chunk);
 		return {
 			.bakedGpu = bakedBytes.gpu,
 			.bakedPending = bakedBytes.pendingCpu,
-			.groundcover = groundcover.chunkBytes(coord),
-			.depthStatics = uprightGather.chunkBytes(coord)
+			.groundcover = groundcover.chunkBytes(chunk),
+			.depthStatics = uprightGather.chunkBytes(chunk)
 		};
 	}
 

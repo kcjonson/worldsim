@@ -8,7 +8,7 @@
 // its systems exist and registers its routes and providers (registerWith), which the server
 // answers on the game thread, before the frame's update and after its render respectively.
 
-#include "scenes/game/dev/ChunkMemoryJson.h"
+#include "scenes/game/dev/ChunkDrawMemory.h"
 #include "scenes/game/dev/DevCoordinate.h"
 
 #include <DevServer/DevServer.h>

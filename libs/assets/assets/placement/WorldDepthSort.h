@@ -132,7 +132,7 @@ namespace assets {
 		[[nodiscard]] uint32_t stripUprightCount() const { return stripUprights; }
 
 		/// Bytes the chunk's kept statics hold (world/chunk/ChunkMemory.h's rules); 0 while none are kept.
-		[[nodiscard]] size_t chunkBytes(world::ChunkCoordinate coord) const;
+		[[nodiscard]] size_t chunkBytes(world::ChunkCoordinate chunk) const;
 
 	  private:
 		// A chunk's statics as of an index version, stable-sorted by anchorY from the index's

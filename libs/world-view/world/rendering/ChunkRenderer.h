@@ -90,7 +90,7 @@ class ChunkRenderer {
 		size_t water = 0;
 		bool   drawnLastFrame = false;
 	};
-	[[nodiscard]] ChunkTextureBytes chunkTextureBytes(world::ChunkCoordinate coord) const;
+	[[nodiscard]] ChunkTextureBytes chunkTextureBytes(world::ChunkCoordinate chunk) const;
 
   private:
 	/// A chunk's GPU textures: the tile data (keyed by renderDataVersion) and the

@@ -80,7 +80,7 @@ class EntityRenderer {
 		size_t groundcover = 0;
 		size_t depthStatics = 0;
 	};
-	[[nodiscard]] ChunkBytes chunkBytes(world::ChunkCoordinate coord) const;
+	[[nodiscard]] ChunkBytes chunkBytes(world::ChunkCoordinate chunk) const;
 
 	/// The renderer of the upright stream, whose item view cache the placement ghost draws from.
 	[[nodiscard]] InstancedEntityRenderer& itemViews() { return instancedDynamic; }

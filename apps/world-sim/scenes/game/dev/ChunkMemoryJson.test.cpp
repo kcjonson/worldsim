@@ -35,15 +35,15 @@ namespace {
 
 TEST_F(ChunkMemoryJsonTest, ListsEveryLoadedChunk) {
 	ASSERT_EQ(manager->loadedChunkCount(), 9U);
-	const std::vector<world_sim::ChunkMemoryRow> rows = world_sim::chunkMemoryRows({.chunks = manager.get()});
-	const std::string							 json = world_sim::chunkMemoryJson(rows, {.privateBytes = 1'000'000, .heapBytes = 600'000});
+	const world_sim::ChunkMemoryReport report = world_sim::chunkMemoryReport({.chunks = manager.get()});
+	const std::string				   json = world_sim::chunkMemoryJson(report, {.privateBytes = 1'000'000, .heapBytes = 600'000});
 	ASSERT_TRUE(nlohmann::json::accept(json)) << json;
 	const auto parsed = nlohmann::json::parse(json);
 
 	std::set<std::string> loaded;
 	for (const world::Chunk* chunk : manager->getLoadedChunks()) {
-		const world::ChunkCoordinate coord = chunk->coordinate();
-		loaded.insert("chunk:main," + std::to_string(coord.column()) + "," + std::to_string(coord.row()));
+		const world::ChunkCoordinate coordinate = chunk->coordinate();
+		loaded.insert("chunk:main," + std::to_string(coordinate.column()) + "," + std::to_string(coordinate.row()));
 	}
 	std::set<std::string> listed;
 	for (const auto& chunk : parsed.at("chunks")) {
@@ -57,24 +57,25 @@ TEST_F(ChunkMemoryJsonTest, ListsEveryLoadedChunk) {
 	EXPECT_EQ(listed, loaded);
 	EXPECT_EQ(parsed.at("totals").at("chunks").get<size_t>(), 9U);
 	EXPECT_EQ(parsed.at("totals").at("ready").get<size_t>(), 9U);
+	EXPECT_EQ(parsed.at("totals").at("unloadedRecords").get<size_t>(), 0U);
 	EXPECT_EQ(parsed.at("processPrivateBytes").get<uint64_t>(), 1'000'000U);
 	EXPECT_EQ(parsed.at("processHeapBytes").get<uint64_t>(), 600'000U);
 }
 
 TEST_F(ChunkMemoryJsonTest, AddsWhatDrawingHoldsAndTotalsIt) {
 	const world::ChunkCoordinate drawnChunk{world::Sheet::Main, 0, 0};
-	const auto					 rows = world_sim::chunkMemoryRows({
+	const auto					 report = world_sim::chunkMemoryReport({
 						  .chunks = manager.get(),
 						  .drawing =
-						  [drawnChunk](world::ChunkCoordinate coord) {
+						  [drawnChunk](world::ChunkCoordinate chunk) {
 							  world_sim::ChunkDrawMemory memory;
-							  if (coord == drawnChunk) {
+							  if (chunk == drawnChunk) {
 								  memory = {.textureGpu = 1000, .bakedGpu = 200, .bakedPending = 30, .groundcover = 4000, .depthStatics = 50, .drawn = true};
 							  }
 							  return memory;
 						  },
 	  });
-	const auto parsed = nlohmann::json::parse(world_sim::chunkMemoryJson(rows, {}));
+	const auto parsed = nlohmann::json::parse(world_sim::chunkMemoryJson(report, {}));
 	size_t	   ground = 0;
 	for (const auto& chunk : parsed.at("chunks")) {
 		ground += chunk.at("ground").at("total").get<size_t>();
@@ -97,7 +98,7 @@ TEST_F(ChunkMemoryJsonTest, AddsWhatDrawingHoldsAndTotalsIt) {
 }
 
 #ifdef _WIN32
-TEST(ChunkMemoryJson, ReadsThisProcesssMemory) {
+TEST(ChunkMemoryJson, ReadsTheProcessMemory) {
 	const world_sim::ProcessMemory memory = world_sim::processMemory();
 	ASSERT_TRUE(memory.privateBytes.has_value());
 	ASSERT_TRUE(memory.heapBytes.has_value());

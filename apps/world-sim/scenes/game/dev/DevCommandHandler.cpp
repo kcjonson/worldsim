@@ -273,7 +273,7 @@ namespace world_sim {
 		view("summary", &DevCommandHandler::serializeSummary);
 		registrations.push_back(server.stateProvider("chunks", [this] {
 			return chunkMemoryJson(
-				chunkMemoryRows({.chunks = m_ctx.chunks, .placement = m_ctx.placementIndex, .drawing = m_ctx.chunkDrawing}), processMemory()
+				chunkMemoryReport({.chunks = m_ctx.chunks, .placement = m_ctx.placementIndex, .drawing = m_ctx.chunkDrawing}), processMemory()
 			);
 		}));
 		view("thoughttypes", &DevCommandHandler::serializeThoughtTypes);

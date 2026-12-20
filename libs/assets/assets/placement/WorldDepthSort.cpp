@@ -84,9 +84,9 @@ namespace assets {
 		};
 	}
 
-	size_t WorldDepthGather::chunkBytes(world::ChunkCoordinate coord) const {
-		const auto it = chunks.find(coord);
-		return it == chunks.end() ? 0 : world::hashNodeBytes<decltype(chunks)>() + world::vectorBytes(it->second.statics);
+	size_t WorldDepthGather::chunkBytes(world::ChunkCoordinate chunk) const {
+		const auto kept = chunks.find(chunk);
+		return kept == chunks.end() ? 0 : world::hashNodeBytes<decltype(chunks)>() + world::vectorBytes(kept->second.statics);
 	}
 
 	const WorldDepthGather::ChunkStatics& WorldDepthGather::staticsOf(world::ChunkCoordinate coord, const SpatialIndex& index) {

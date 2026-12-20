@@ -17,13 +17,13 @@ namespace worldview {
 
 // --- Groundcover (grass) GPU-instanced path ---
 
-size_t GroundcoverRenderer::chunkBytes(const world::ChunkCoordinate& coord) const {
-	const auto it = m_groundcoverChunkCache.find(coord);
-	if (it == m_groundcoverChunkCache.end()) {
+size_t GroundcoverRenderer::chunkBytes(const world::ChunkCoordinate& chunk) const {
+	const auto cached = m_groundcoverChunkCache.find(chunk);
+	if (cached == m_groundcoverChunkCache.end()) {
 		return 0;
 	}
-	size_t bytes = world::hashTableBytes(it->second.byDef);
-	for (const auto& [defName, variants] : it->second.byDef) {
+	size_t bytes = world::hashNodeBytes<decltype(m_groundcoverChunkCache)>() + world::hashTableBytes(cached->second.byDef);
+	for (const auto& [defName, variants] : cached->second.byDef) {
 		bytes += world::stringHeapBytes(defName) + world::vectorBytes(variants);
 		for (const std::vector<cedar::InstanceData>& instances : variants) {
 			bytes += world::vectorBytes(instances);

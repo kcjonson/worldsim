@@ -66,7 +66,7 @@ class BakedChunkRenderer {
 		size_t gpu = 0;
 		size_t pendingCpu = 0;
 	};
-	[[nodiscard]] ChunkBytes chunkBytes(const world::ChunkCoordinate& coord) const;
+	[[nodiscard]] ChunkBytes chunkBytes(const world::ChunkCoordinate& chunk) const;
 
 	/// LRU cache eviction. Keep recently-used chunks cached even when not visible,
 	/// to avoid re-uploading when panning back and forth. Only evict oldest when
@@ -91,9 +91,9 @@ class BakedChunkRenderer {
 		cedar::GLBuffer vertexVBO;    // Pre-transformed vertices (world-space)
 		cedar::GLBuffer indexIBO;     // Combined indices
 		uint32_t indexCount = 0;         // Total indices in IBO
-		size_t bytes = 0;                // Vertex and index bytes the buffers hold
 		uint32_t entityCount = 0;        // For debugging/metrics
 		float maxEntityHeight = 0.0F;    // Drives the far-zoom short-flora cutoff
+		size_t bytes = 0;                // Vertex and index bytes the buffers hold
 	};
 
 	/// GPU resources for a single sub-region's baked short flora.

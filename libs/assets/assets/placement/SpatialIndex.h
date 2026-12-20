@@ -147,7 +147,7 @@ namespace assets {
 
 		/// What the index holds, in bytes (world/chunk/ChunkMemory.h's rules).
 		struct Memory {
-			size_t cells = 0;	 ///< the index itself and its table of cells
+			size_t cells = 0;	 ///< its table of cells; the index itself is counted by whatever holds it
 			size_t entities = 0; ///< the entities filed in the cells
 			size_t defNames = 0; ///< each entity's def name, where it outgrew the string's own buffer
 
