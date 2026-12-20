@@ -44,9 +44,7 @@ namespace world {
 		  m_canopyCover(canopyCover),
 		  grid(sheetGrid),
 		  m_tiles{},
-		  m_generationComplete(false) {
-		touch();
-	}
+		  m_generationComplete(false) {}
 
 	void Chunk::generate() {
 		using Clock			= std::chrono::steady_clock;
