@@ -1,7 +1,7 @@
 # Scenario 36: Colonist poses
 
-**Status:** draft  
-**Last verified:** 2026-12-20, steps 1 to 11, 13 to 29, 31 to 33, and 35 to 38 on RelWithDebInfo by dev verbs and injected input, the look read from screenshots; steps 12 and 30 not judged (screenshots come over a second apart), step 34 reworded after it (at zoom 6 the face's fine detail is about a pixel) and step 28's bed end added, both read the same day
+**Status:** ready  
+**Last verified:** 2026-12-20, steps 1 to 11, 13 to 29, 31 to 33, and 35 to 38 on RelWithDebInfo by dev verbs and injected input, the look read from screenshots, after Quick Start moved to the planet's main sheet and outlines took a one pixel least width; steps 12 and 30 not judged (frames a tenth of a second apart are too few to follow one foot or catch a flicker)
 
 A colonist is one skeleton figure, drawn doing what he is doing at any turn: he stands, walks any heading,
 works at a bush and at a bench, and sleeps on the ground and in a bed. Spec:
@@ -19,7 +19,7 @@ is in `/api/state?what=colonists`, with his `x` and `y` (BX, BY). To look at him
 A spawn is `/api/dev/spawn?def=<def>&at=<x>,<y>&n=1&scatter=0&turn=<degrees>`: `turn` is degrees clockwise,
 with the item's front down the screen at 0. Pick spots on open ground clear of trees:
 `/api/dev/flora?rect=<x0>,<y0>,<x1>,<y1>` reads `"trees":0` and `"canopyCover":0` over such ground, and Quick Start
-has a clearing from (-40, -52) to (-26, -44). A spawn that refuses its spot answers 400: move it a metre.
+has a clearing from (-27, -72) to (-16, -63), 35 m north of the landing. A spawn that refuses its spot answers 400: move it a metre.
 
 The camera call centres on him once and does not follow, so repeat it before each screenshot of a walk. Tree
 canopies cover a colonist under them: look at the screen first and use ground with no canopy over it.
@@ -85,7 +85,7 @@ Steps 1 to 4 are the asset manager (`asset-manager --background`, port 8070).
 
 32. With Bob standing and facing you, jump the camera to him at zoom 0.5, then 1 (`...camera&anchor=entity:<id>&zoom=<z>`): he is a few pixels of flat colour, still a person in a shirt and trousers with hair, with no dark rim swallowing him.
 33. Zoom 3 (the default): rims on every part, two tones on the torso and head, eyes as dark dots, the bun, a belt.
-34. Zoom 6: eyes as dark dots and a mouth, limbs shaded in two tones, and `/api/state?what=uprights` reads about 7,900 figure triangles for one colonist against about 1,500 at zoom 3. The eye whites, brows, button line, and belt buckle are drawn but about a pixel each, so they do not read yet.
+34. Zoom 6: eyes as dark dots and a mouth, limbs shaded in two tones, and `/api/state?what=uprights` reads about 8,200 figure triangles for one colonist against about 1,500 at zoom 3. The eye whites, brows, button line, and belt buckle are drawn but about a pixel each, so they do not read yet.
 35. Zoom 15: a full face (eye whites, brows, nose, mouth), the shirt's button line, the belt buckle, cheeks, a glint in each eye, strand lines in the hair. No gaps between parts and no faceted outlines.
 36. Step through 0.5, 1, 3, 6, and 15 again while he walks: at every one he reads as a walking person, and nothing pops in or out except the details above.
 37. `/api/state?what=uprights`: `figures.drawn` is the number of colonists in view and `figures.orderLoops` is 0.

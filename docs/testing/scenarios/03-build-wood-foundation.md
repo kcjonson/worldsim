@@ -23,16 +23,16 @@ curl.exe "http://127.0.0.1:<PORT>/api/dev/give?material=AxePrimitive&n=1&where=c
 
 ## Setup
 
-The crew lands west of the river, so put Bob on the east bank (`<BOB_ID>` is `colonists[0].id`):
+The crew lands north of the river. Put Bob on open ground beside the site (`<BOB_ID>` is `colonists[0].id`):
 
 ```
-curl.exe "http://127.0.0.1:<PORT>/api/dev/teleport?colonist=<BOB_ID>&to=12,8"
+curl.exe "http://127.0.0.1:<PORT>/api/dev/teleport?colonist=<BOB_ID>&to=-12,-36"
 ```
 
-Choose a ~3x3 area on the east bank with at least one or two trees and a berry bush
-(`Flora_BerryBush`) standing on it: at the Quick Start landing (21, 6) to (24, 9) holds three trees (an oak
-and two maples), and
-`spawn?def=Flora_BerryBush&at=22.3,7.6` adds the bush. A tree or bush placed with `/api/dev/spawn` blocks the footprint and is cleared the same way
+Choose a ~3x3 area near him with at least one or two trees and a berry bush
+(`Flora_BerryBush`) standing on it: at the Quick Start landing (-16.8, -40.9) to (-13.8, -37.9) holds three maples
+(`/api/dev/flora?rect=-16.8,-40.9,-13.8,-37.9` reads `"trees":3`), and
+`spawn?def=Flora_BerryBush&at=-15.3,-38.4` adds the bush. A tree or bush placed with `/api/dev/spawn` blocks the footprint and is cleared the same way
 as world-generated ones. Note the corner coordinates as `FX0,FY0` and `FX1,FY1`.
 
 Blueprint the foundation (built=0 queues the colonist to build it):
@@ -126,7 +126,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=construction"
 
 8. Blueprint an L-shaped foundation beside the first (six points: an 8 m square with its north-east
    quarter cut away, `pts=X,Y;X+8,Y;X+8,Y+4;X+4,Y+4;X+4,Y+8;X,Y+8`), placed so a tree stands in the
-   notch (`X+6,Y+6`) and grass grows there (at the Quick Start landing X=26, Y=1.5 puts an oak at (33.62, 7.56) and a maple sapling at (30.14, 8.15) in the notch). Bob does not clear the notch's tree (no "Clearing ...
+   notch (`X+6,Y+6`) and grass grows there (at the Quick Start landing X=-19.3, Y=-33.2 puts a maple at about (-13.1, -27.2) in the notch, and three trees on the floor). Bob does not clear the notch's tree (no "Clearing ...
    from build site" for it), the site leaves `Clearing` with it standing (he may still cut it later
    for Wood, as any tree), and once built the notch's grass is still drawn while the floor is bare. A packaged storage container (one not yet placed) lying on its floor before the blueprint was drawn sits
    just outside the floor once building starts; one lying in the notch has not moved.
