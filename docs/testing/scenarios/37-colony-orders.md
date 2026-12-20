@@ -2,7 +2,7 @@
 
 **Status:** ready  
 **Last verified:** 2026-12-19, wild animals steps 1-6 and 8-12 pass; step 7 not run (WOR-1474); hunting steps 1-11 pass;
-2026-12-20, mining steps 1-13 pass (Debug); badges at far zoom steps 1-3, 5 and 7 pass with lint 0 (RelWithDebInfo, 16 px badges); 4, 6 and 8-14 passed on an earlier build of the branch;
+2026-12-20, mining steps 1-13 pass (Debug); badges at far zoom steps 1-3, 5 and 7 pass with lint 0 (RelWithDebInfo, 16 px badges); 4, 6 and 8-14 passed on an earlier build of the branch; order tools steps 8, 9 and 11 (injected Ctrl) pass (RelWithDebInfo, salal v0.45.1);
 2026-12-20, hunting steps 1-12 and 14-15 pass with the Hunt tool and panel (RelWithDebInfo); step 13 not run (numbered as before the split)
 
 Colony orders (epic WOR-1469). Spec: [colony-orders.md](../../design/game-systems/world/colony-orders.md),
@@ -147,7 +147,8 @@ The Orders menu in the bottom bar holds a tool for each mark kind (Chop, Harvest
 Cancel. A tool marks what a dragged rectangle holds, or the thing clicked; Ctrl unmarks; Esc or a right-click leaves it.
 
 Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the dev server is on 127.0.0.1:8081.
-Drive the drags with `/api/input` (`ev=down,x,y&ev=move,x,y`, then a screenshot, then `ev=up,x,y`).
+Drive the drags with `/api/input` (`ev=down,x,y&ev=move,x,y`, then a screenshot, then `ev=up,x,y`). Hold Ctrl with
+`ev=keydown,ctrl` before the press and let it go with `ev=keyup,ctrl` after the release; it stays held between requests.
 
 1. Open Orders in the bottom bar: Chop, Harvest, Mine, Hunt, and Cancel, with no Haul.
 2. Pick Chop.
@@ -156,15 +157,18 @@ Drive the drags with `/api/input` (`ev=down,x,y&ev=move,x,y`, then a screenshot,
 5. Look beside the pointer: a label counts them, "Chop 4 trees" (or however many).
 6. Release: the dashed badges become solid, and `/api/state?what=marks` lists that many chop marks.
 7. Drag again over the same trees with nothing new: no label shows.
-8. Hold Ctrl and drag over half of them: their badges turn hollow with a dashed tan rim, and the label reads "Unmark 2 trees".
-9. Release: those badges go, and `what=marks` lists the rest.
+8. Hold Ctrl and drag over half of them (`ev=keydown,ctrl&ev=down,x,y&ev=move,x,y`): their badges turn hollow with a
+   dashed tan rim, and the label reads "Unmark 2 trees".
+9. Release (`ev=up,x,y&ev=keyup,ctrl`): those badges go, and `what=marks` lists the rest.
 10. Click an unmarked tree: it gets a badge. Click it again: the badge goes.
-11. Press beside a tree and drag, then press Esc with the button still down: the rectangle and count go, but the tool stays on. Release: nothing is selected and no mark changes.
-12. Press Esc again: the tool is off, and a click on a tree selects it.
-13. Pick Cancel and drag over the marked trees and any marked rock: the label reads "Cancel 2 trees" and the release
+11. Hold Ctrl and click an unmarked tree (`ev=keydown,ctrl&ev=click,x,y&ev=keyup,ctrl`): it gets no badge, and
+    `what=marks` is unchanged. Ctrl-click a marked tree the same way: its badge goes.
+12. Press beside a tree and drag, then press Esc with the button still down: the rectangle and count go, but the tool stays on. Release: nothing is selected and no mark changes.
+13. Press Esc again: the tool is off, and a click on a tree selects it.
+14. Pick Cancel and drag over the marked trees and any marked rock: the label reads "Cancel 2 trees" and the release
     takes their marks off.
-14. Right-click: the tool is off.
-15. Pick Chop, press R: the rooms overlay comes on and the tool is off (a click on a tree selects it). Press R
+15. Right-click: the tool is off.
+16. Pick Chop, press R: the rooms overlay comes on and the tool is off (a click on a tree selects it). Press R
     again. Pick Chop, press B: the build menu opens and the tool is off.
 
 ---
