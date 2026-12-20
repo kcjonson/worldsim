@@ -351,10 +351,13 @@ inline geometry::nav::NavMesh buildSeamMesh(const std::vector<SeamSide>& sides) 
 // Everywhere: the mesh has a triangle (no gap) and classifies the point the way
 // the owning chunk's unclipped rings do. Away from the border vertices (where
 // a crossing shoreline legitimately flips within a mm): both sides agree, so
-// there is no walkable sliver or blocked strip along the border.
-inline void expectSeamClassificationAgrees(const geometry::nav::NavMesh& mesh, const SeamSide& a, const SeamSide& b, bool vertical) {
+// there is no walkable sliver or blocked strip along the border. A shore that
+// meets the border at a slant s (across over along) flips within 1 mm / s of its
+// vertex there: the clearance is that far, 20 mm for slants steeper than 1 in 20.
+inline void expectSeamClassificationAgrees(
+	const geometry::nav::NavMesh& mesh, const SeamSide& a, const SeamSide& b, bool vertical, int64_t crossingClearanceMm = 20
+) {
 	constexpr int64_t kStepMm = 50;
-	constexpr int64_t kCrossingClearance = 20;
 	const int64_t line = vertical ? a.max.x : a.max.y;
 	const int64_t from = vertical ? a.min.y : a.min.x;
 	const int64_t to = vertical ? a.max.y : a.max.x;
@@ -386,8 +389,8 @@ inline void expectSeamClassificationAgrees(const geometry::nav::NavMesh& mesh, c
 			}
 		}
 
-		const bool nearCrossing = std::any_of(crossings.begin(), crossings.end(), [s](int64_t c) {
-			return std::abs(c - s) <= kCrossingClearance;
+		const bool nearCrossing = std::any_of(crossings.begin(), crossings.end(), [s, crossingClearanceMm](int64_t c) {
+			return std::abs(c - s) <= crossingClearanceMm;
 		});
 		if (!nearCrossing) {
 			++checked;
