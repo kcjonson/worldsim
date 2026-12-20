@@ -24,7 +24,7 @@ Terms: a **pick** is the lat/lon the player clicked or the marker they chose. Th
 11. Suggested sites are markers on the globe in the Reviewing state, nothing else: no list, no panel entries. A marker shows its kind at a glance. Clicking one selects it exactly as a click there would. A marker is drawn and can be clicked only on screen: on the near side of the globe and inside the stage.
 12. Markers show only when the Settings switch "Show suggested landing sites" is on. It is off by default, and a `--no-settings` launch has it off.
 13. Sites are computed after generation or load and never stored. The planet file format does not change.
-14. Quick Start's landing is fixed for the shipped planet (seed 424242, n=2048): the first suggested site with the Temperate Deciduous Forest preference, a river site. Its origin and drop are recorded in section 8. The regression scenarios run on Quick Start, and several depend on where the crew starts.
+14. Quick Start's landing is fixed for the shipped planet (seed 424242, n=4096): the first suggested site with the Temperate Deciduous Forest preference, a river site. Its origin and drop are recorded in section 8. The regression scenarios run on Quick Start, and several depend on where the crew starts.
 15. `revealLanding` is centred on the raw drop, the spawn point before the landing clearing is made.
 16. Neither the scan nor a resolution runs on the main thread. A resolution runs a spawn search for each anchor it tries, so the world creator hands both to a worker and stays interactive.
 
@@ -234,15 +234,15 @@ class LandingSiteSurvey {
 
 ## 8. Quick Start's landing
 
-On the shipped planet (seed 424242, n=2048), Quick Start lands on the first suggested site with the Temperate Deciduous Forest preference: a river tile in Temperate Deciduous Forest, its resolution anchored on the tile's own centre. The `landing` view must read:
+On the shipped planet (seed 424242, n=4096), Quick Start lands on the first suggested site with the Temperate Deciduous Forest preference: a river tile in Temperate Deciduous Forest, its resolution anchored on the tile's own centre. The `landing` view must read:
 
 | Field | Value |
 |---|---|
-| `landingLatDeg` | 28.779435747643603 |
-| `landingLonDeg` | 24.484202694402029 |
+| `landingLatDeg` | 28.689136850419374 |
+| `landingLonDeg` | 24.4300961691096 |
 | `feature` | `river` |
-| `spawnXMeters`, `spawnYMeters` | -14, -32 |
-| `featureDistanceMeters` | 27.077220916748047 |
+| `spawnXMeters`, `spawnYMeters` | -23, -29 |
+| `featureDistanceMeters` | 28.209087371826172 |
 | `biome` | `TemperateDeciduousForest` |
 | `waterClass` | `River` |
 | `riverInTile` | true |
