@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Marked work: the job a mark (config/orders/marks.xml) asks for, one entry a kind, offered once per mark of its kind on
+  committed work, with the mark bonus in its score. The chain cuts the marked thing and ends there: what he carries off
+  goes on as any carried goods do, to a goal that wants it through carry_in (gathering.xml), and an armful nothing
+  wants is set down before he idles; what he cannot carry drops beside the thing. See
+  /docs/technical/colony-orders.md (Offering and ranking).
+-->
+<colonyWork>
+  <work id="chop_marked" goal="marked" mark="chop" category="gathering" rung="committed_work" stopsWhenWithdrawn="true"
+        label="Chopping {source}" card="Chopping">
+    <source query="marked_thing"/>
+    <chain id="cut_marked"/>
+  </work>
+  <work id="harvest_marked" goal="marked" mark="harvest" category="food" rung="committed_work" stopsWhenWithdrawn="true"
+        label="Harvesting {source}" regrowing="Harvesting {source} (waiting to ripen)" card="Harvesting">
+    <source query="marked_thing"/>
+    <chain id="cut_marked"/>
+  </work>
+  <work id="mine_marked" goal="marked" mark="mine" category="gathering" rung="committed_work" stopsWhenWithdrawn="true"
+        label="Mining {source}" card="Mining">
+    <source query="marked_thing"/>
+    <chain id="cut_marked"/>
+  </work>
+
+  <!-- The cut holds the thing's use, so two colonists never work one mark. -->
+  <chain id="cut_marked">
+    <go to="source"/>
+    <do action="harvest" claims="use"/>
+  </chain>
+
+  <query id="marked_thing">
+    <from goal="marked"/>
+    <weigh fact="distance" by="-1"/>
+  </query>
+</colonyWork>

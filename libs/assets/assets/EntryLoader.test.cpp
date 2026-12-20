@@ -2,6 +2,7 @@
 // form the spec gives, the id rules, and each load error once with its exact text.
 
 #include "assets/EntryLoader.h"
+#include "assets/AssetRegistry.h"
 
 #include "assets/PriorityConfig.h"
 #include "assets/ShippedEntries.test.h"
@@ -1282,7 +1283,10 @@ TEST_F(WorkLoaderTest, WorkMistakesNameTheEntryAndTheAttribute) {
 		{R"(<work id="w" goal="haul" need="hunger" category="farming" rung="opportunistic_work"><chain id="c"/></work>)",
 		 "<work id=\"w\"> need must be left out; it names the need of a care goal, got \"hunger\""},
 		{R"(<work id="w" goal="mine" need="hunger" category="farming" rung="committed_work"><chain id="c"/></work>)",
-		 "<work id=\"w\"> goal must be one of haul, harvest, clear, craft, build, deconstruct, place_packaged, care, root, got \"mine\""},
+		 "<work id=\"w\"> goal must be one of haul, harvest, clear, craft, build, deconstruct, place_packaged, marked, care, root, got "
+		 "\"mine\""},
+		{R"(<work id="w" goal="haul" mark="chop" category="farming" rung="committed_work"><chain id="c"/></work>)",
+		 "<work id=\"w\"> mark must be left out; it names the kind of mark a marked goal's work works, got \"chop\""},
 		{R"(<work id="w" goal="haul" category="farming" rung="survival"><chain id="c"/></work>)",
 		 "<work id=\"w\"> rung must be a rung other than survival, which is reserved, got \"survival\""},
 		{R"(<work id="w" goal="haul" category="farming" rung="work"><chain id="c"/></work>)",
@@ -1887,6 +1891,58 @@ TEST_F(ShippedEntriesTest, TheShippedConfigAndCreaturesLoadClean) {
 	);
 }
 
+// The kinds of mark (orders/marks.xml) and the marked work that does each (work/orders.xml), and every shipped
+// harvestable names a kind that takes harvestables: trees are chopped, rocks mined, and every other plant harvested.
+TEST_F(ShippedEntriesTest, EveryShippedHarvestableNamesAMarkKindThatTakesIt) {
+	const std::filesystem::path config = test_support::repoRoot() / "assets" / "config";
+	ASSERT_TRUE(PriorityConfig::Get().loadFromFile(config / "arbitration", "priority-tuning.xml"));
+	const EntryLoad loaded = loadEntries(assets::testing::shippedEntrySources(PriorityConfig::Get().rungs()).sources);
+	ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
+	const EntryLibrary& library = loaded.library;
+	for (const std::string_view kind : {"chop", "harvest", "mine"}) {
+		const EntryHandle<MarkEntry> mark = library.findMark(kind);
+		ASSERT_TRUE(mark.valid()) << kind;
+		EXPECT_EQ(library.marks[mark.index].on, CapabilityType::Harvestable) << kind;
+		const auto work = std::ranges::find_if(library.work, [&](const WorkEntry& entry) {
+			return entry.goal == WorkGoal::Marked && entry.mark.has_value() && entry.mark->handle == mark;
+		});
+		ASSERT_NE(work, library.work.end()) << "marked work does " << kind;
+		EXPECT_EQ(PriorityConfig::Get().rungs()[work->rung], "committed_work") << kind;
+	}
+
+	AssetRegistry& registry = AssetRegistry::Get();
+	registry.clear();
+	// The registry is shared by every test: an ASSERT below must not leave the world's definitions in it.
+	class ClearedAfter {
+	  public:
+		explicit ClearedAfter(AssetRegistry& cleared) : registry(cleared) {}
+		ClearedAfter(const ClearedAfter&) = delete;
+		ClearedAfter& operator=(const ClearedAfter&) = delete;
+		~ClearedAfter() { registry.clear(); }
+
+	  private:
+		AssetRegistry& registry;
+	};
+	const ClearedAfter clearedAfter(registry);
+	registry.setSharedScriptsPath(test_support::repoRoot() / "assets" / "shared" / "scripts");
+	ASSERT_GT(registry.loadDefinitionsFromFolder((test_support::repoRoot() / "assets" / "world").string(), AssetChecks::Game), 0U);
+	std::map<std::string, std::string> kindOf;
+	for (const std::string& name : registry.getDefinitionNames()) {
+		const AssetDefinition* definition = registry.getDefinition(name);
+		if (definition == nullptr || !definition->capabilities.harvestable.has_value()) {
+			continue;
+		}
+		const std::string&			 order = definition->capabilities.harvestable->orderKind;
+		const EntryHandle<MarkEntry> mark = library.findMark(order);
+		EXPECT_TRUE(mark.valid() && library.marks[mark.index].on == CapabilityType::Harvestable) << name << " names \"" << order << "\"";
+		kindOf[name] = order;
+	}
+	EXPECT_GE(kindOf.size(), 29U);
+	EXPECT_EQ(kindOf["Flora_TreeOak"], "chop");
+	EXPECT_EQ(kindOf["Granite"], "mine");
+	EXPECT_EQ(kindOf["Flora_BerryBush"], "harvest");
+}
+
 TEST_F(ShippedEntriesTest, TheShippedWorkCategoriesKeepTheirLabelsOrderAndWhichCanBeTurnedOff) {
 	const std::filesystem::path config = test_support::repoRoot() / "assets" / "config";
 	ASSERT_TRUE(PriorityConfig::Get().loadFromFile(config / "arbitration", "priority-tuning.xml"));
@@ -1906,6 +1962,8 @@ TEST_F(ShippedEntriesTest, TheShippedWorkCategoriesKeepTheirLabelsOrderAndWhichC
 		{"construction", "Construction", 5},
 		{"hauling", "Hauling", 6},
 		{"cleaning", "Cleaning", 7},
+		{"gathering", "Gathering", 8},
+		{"food", "Food", 9},
 	};
 	ASSERT_EQ(loaded.library.categories.size(), shipped.size());
 	for (const Shipped& expected : shipped) {
@@ -1922,5 +1980,5 @@ TEST_F(ShippedEntriesTest, TheShippedWorkCategoriesKeepTheirLabelsOrderAndWhichC
 	std::ranges::sort(byOrder, {}, &CategoryEntry::order);
 	EXPECT_EQ(byOrder.front().id, "emergency");
 	EXPECT_EQ(byOrder[5].id, "hauling");
-	EXPECT_EQ(byOrder.back().id, "cleaning");
+	EXPECT_EQ(byOrder.back().id, "food");
 }

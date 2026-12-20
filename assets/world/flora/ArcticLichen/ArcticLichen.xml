@@ -16,7 +16,7 @@
     <!-- No animation - lichen is flat and doesn't sway -->
 
     <capabilities>
-      <harvestable yield="PlantFiber" amountMin="1" amountMax="3" durability="20" destructive="true"/>
+      <harvestable order="harvest" yield="PlantFiber" amountMin="1" amountMax="3" durability="20" destructive="true"/>
     </capabilities>
 
     <placement>

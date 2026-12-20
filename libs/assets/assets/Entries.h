@@ -59,7 +59,7 @@ namespace assets {
 		std::string_view tuning;
 	};
 
-	inline constexpr std::array<FactDeclaration, 32> kFacts = {{
+	inline constexpr std::array<FactDeclaration, 33> kFacts = {{
 		{.name = "distance", .takesArgument = false, .tuning = {}},
 		{.name = "held", .takesArgument = false, .tuning = {}},
 		{.name = "on_shore", .takesArgument = false, .tuning = "within"},
@@ -92,6 +92,7 @@ namespace assets {
 		{.name = "went_to", .takesArgument = false, .tuning = {}},
 		{.name = "latest_target", .takesArgument = false, .tuning = {}},
 		{.name = "gave_up_on", .takesArgument = false, .tuning = {}},
+		{.name = "marked", .takesArgument = false, .tuning = {}},
 	}};
 
 	/// The providers the sim implements that set a need's level each tick (`<setBy provider>`).
@@ -126,7 +127,8 @@ namespace assets {
 		PlaceAround,
 		GoalDestination,
 		GoalSpots,
-		GoalBlockers
+		GoalBlockers,
+		GoalMarked
 	};
 
 	struct FromRow {
@@ -519,7 +521,7 @@ namespace assets {
 		bool		canDisable = true;
 	};
 
-	enum class WorkGoal : uint8_t { Haul, Harvest, Clear, Craft, Build, Deconstruct, PlacePackaged, Care, Root };
+	enum class WorkGoal : uint8_t { Haul, Harvest, Clear, Craft, Build, Deconstruct, PlacePackaged, Marked, Care, Root };
 
 	/// The kind of root goal a work option serves, which a `<text root>` row names: a build site, a crafting station, or
 	/// a storage container.
@@ -535,6 +537,19 @@ namespace assets {
 		WorkRoot	root = WorkRoot::Build;
 		std::string label;
 		std::string noRoom;
+	};
+
+	/// A kind of mark the player puts on a thing (assets/config/orders/marks.xml): the capability it takes, how its badge
+	/// looks, and the row of the work-priorities table its work falls under. A harvestable names its kind (`order`); the
+	/// work entry that does it (`mark`) holds its text and its chain.
+	struct MarkEntry {
+		std::string	   id;
+		std::string	   file;
+		std::string	   label;
+		std::string	   icon;
+		std::string	   colour;
+		CapabilityType on = CapabilityType::Harvestable;
+		std::string	   row;
 	};
 
 	struct WorkEntry {
@@ -578,8 +593,13 @@ namespace assets {
 		std::string deliveringCard;
 		/// Its option rises within its rung with its goal's age (`ages`, true when left out).
 		bool ages = true;
+		/// Its uninterruptable action stops once its root goal is gone (`stopsWhenWithdrawn`, false when left out): the
+		/// player took the job back. Left out, work under way finishes as any uninterruptable action does.
+		bool stopsWhenWithdrawn = false;
 		/// The skill its option scores with, as the sim names it; left out, the skill of the first action its chain performs.
 		std::string skill;
+		/// The kind of mark a `marked` entry works; set exactly when its goal is `marked`.
+		std::optional<EntryReference<MarkEntry>> mark;
 	};
 
 	struct OrderTarget {
@@ -661,6 +681,7 @@ namespace assets {
 		std::vector<CategoryEntry> categories;
 		std::vector<WorkEntry>	   work;
 		std::vector<OrderEntry>	   orders;
+		std::vector<MarkEntry>	   marks;
 		std::vector<CreatureEntry> creatures;
 		/// Each fact's tuning value by its index in kFacts; NaN for a fact that reads none.
 		std::array<float, kFacts.size()> factTuning{};
@@ -672,6 +693,7 @@ namespace assets {
 		[[nodiscard]] EntryHandle<CategoryEntry> findCategory(std::string_view id) const { return find<CategoryEntry>(categoryIds, id); }
 		[[nodiscard]] EntryHandle<WorkEntry>	 findWork(std::string_view id) const { return find<WorkEntry>(workIds, id); }
 		[[nodiscard]] EntryHandle<OrderEntry>	 findOrder(std::string_view id) const { return find<OrderEntry>(orderIds, id); }
+		[[nodiscard]] EntryHandle<MarkEntry>	 findMark(std::string_view id) const { return find<MarkEntry>(markIds, id); }
 		[[nodiscard]] const CreatureEntry*		 findCreature(std::string_view name) const;
 		/// The interned need id, or none when no behavior or creature has a need of that name.
 		[[nodiscard]] std::optional<NeedId> findNeed(std::string_view id) const;
@@ -689,6 +711,7 @@ namespace assets {
 		IdIndex categoryIds;
 		IdIndex workIds;
 		IdIndex orderIds;
+		IdIndex markIds;
 		IdIndex needIndex;
 
 		template <typename Entry>

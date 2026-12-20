@@ -59,12 +59,12 @@ namespace assets::entry_loading {
 	std::string_view targetName(const ActionTarget& target);
 	bool			 sameTarget(const ActionTarget& left, const ActionTarget& right);
 
-	inline constexpr std::array<std::string_view, 3> kStepTargetNames = {"target", "source", "destination"};
-	inline constexpr std::array<std::string_view, 5> kStepAmountNames = {"for_goal", "meal", "carried", "full", "pack"};
-	inline constexpr std::array<std::string_view, 1> kDropToNames = {"ground"};
-	inline constexpr std::array<std::string_view, 3> kRecipientNames = {"self", "target", "witnesses"};
-	inline constexpr std::array<std::string_view, 9> kWorkGoalNames =
-		{"haul", "harvest", "clear", "craft", "build", "deconstruct", "place_packaged", "care", "root"};
+	inline constexpr std::array<std::string_view, 3>  kStepTargetNames = {"target", "source", "destination"};
+	inline constexpr std::array<std::string_view, 5>  kStepAmountNames = {"for_goal", "meal", "carried", "full", "pack"};
+	inline constexpr std::array<std::string_view, 1>  kDropToNames = {"ground"};
+	inline constexpr std::array<std::string_view, 3>  kRecipientNames = {"self", "target", "witnesses"};
+	inline constexpr std::array<std::string_view, 10> kWorkGoalNames =
+		{"haul", "harvest", "clear", "craft", "build", "deconstruct", "place_packaged", "marked", "care", "root"};
 	inline constexpr std::array<std::string_view, kWorkRootKinds> kWorkRootNames = {"build", "craft", "storage"};
 	inline constexpr std::array<std::string_view, 4> kReliefNames = {"none", "small", "medium", "large"};
 	inline constexpr std::string_view				 kReservedRung = "survival";
@@ -143,6 +143,7 @@ namespace assets::entry_loading {
 		std::vector<CategoryEntry>				categories;
 		std::vector<WorkEntry>					work;
 		std::vector<OrderEntry>					orders;
+		std::vector<MarkEntry>					marks;
 		std::vector<std::pair<uint16_t, float>> factValues;
 	};
 
@@ -345,6 +346,7 @@ namespace assets::entry_loading {
 		std::optional<CategoryEntry>   category(pugi::xml_node node);
 		std::optional<WorkEntry>	   workEntry(pugi::xml_node node);
 		std::optional<OrderEntry>	   order(pugi::xml_node node);
+		std::optional<MarkEntry>	   mark(pugi::xml_node node);
 		std::optional<CreatureNeedRow> creatureNeed(pugi::xml_node node, const std::string& label);
 		std::optional<HerdRow>		   herd(pugi::xml_node node, const std::string& label);
 

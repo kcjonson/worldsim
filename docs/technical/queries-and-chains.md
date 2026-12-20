@@ -1628,6 +1628,9 @@ The gathering and the pull, with their texts:
 </colonyWork>
 ```
 - `ages="false"` keeps the option from rising within its rung with its goal's age; left out, it rises.
+- `stopsWhenWithdrawn="true"` ends the work at once when its root goal goes, an uninterruptable action under way
+  included (a marked cut whose mark the player took off). Left out, an uninterruptable action finishes, as a build or a
+  teardown does.
 - `skill` names the skill the option scores with, as the sim names it; left out, the skill of the first action its chain
   performs.
 - `<category>` declares a category, its label, its default order, and `canDisable`. A colony member's

@@ -1238,6 +1238,7 @@ namespace assets {
 						harvestable.totalResourceMin = harvestableNode.attribute("totalResourceMin").as_uint(0);
 						harvestable.totalResourceMax = harvestableNode.attribute("totalResourceMax").as_uint(0);
 						harvestable.requiredToolType = harvestableNode.attribute("requiresTool").as_string("");
+						harvestable.orderKind = harvestableNode.attribute("order").as_string("");
 
 						// Validate totalResourceMax >= totalResourceMin
 						if (harvestable.totalResourceMax < harvestable.totalResourceMin) {

@@ -165,6 +165,7 @@ A storage container. Its rules start as every item in the categories it lists, a
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
+| order | string | - | - | an id in `config/orders/marks.xml`: chop, harvest, mine | yes | The kind of mark the player puts on it, and so the work row its cut falls under. The game's config load fails one that leaves it out or names no mark kind taking harvestables. See [Marks](marks.md). |
 | yield | string | - | - | - | yes | defName of the item produced. Without it the capability is skipped. |
 | amountMin | integer | - | 1 | - | no | - |
 | amountMax | integer | - | 3 | - | no | - |

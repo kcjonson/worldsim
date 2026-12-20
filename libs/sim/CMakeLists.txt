@@ -25,6 +25,7 @@ add_library(sim
     ecs/systems/CraftingGoalSystem.cpp
     ecs/systems/BuildGoalSystem.cpp
     ecs/systems/ConstructionSystem.cpp
+    ecs/systems/MarkSystem.cpp
     ecs/systems/RoomDetectionSystem.cpp
     ecs/systems/CollisionSystem.cpp
     ecs/systems/WallCollisionSystem.cpp
@@ -45,6 +46,7 @@ add_library(sim
     ecs/EntityPosition.cpp
     ecs/FoodServices.cpp
     ecs/GoalTaskRegistry.cpp
+    ecs/MarkRegistry.cpp
     ecs/NeedLevels.cpp
     ecs/PlacedItemIndex.cpp
     ecs/StorageChanges.cpp

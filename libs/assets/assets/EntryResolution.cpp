@@ -130,6 +130,7 @@ namespace assets::entry_loading {
 		registerEach(library.categories, library.categoryIds, "category", "category");
 		registerEach(library.work, library.workIds, "work", "work entry");
 		registerEach(library.orders, library.orderIds, "order", "order");
+		registerEach(library.marks, library.markIds, "mark", "mark");
 	}
 
 	// --- References ------------------------------------------------------------------------------------------
@@ -275,6 +276,9 @@ namespace assets::entry_loading {
 				resolveReference(*work.source, library.queryIds, "", label + " <source>", "query", "query");
 			}
 			resolveReference(work.chain, library.chainIds, "", label + " <chain>", "id", "chain");
+			if (work.mark) {
+				resolveReference(*work.mark, library.markIds, "", label, "mark", "mark");
+			}
 		}
 		for (OrderEntry& order : library.orders) {
 			resolveReference(order.chain, library.chainIds, "", order.file + ": " + entryLabel("order", order.id), "chain", "chain");

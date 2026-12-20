@@ -48,6 +48,7 @@ namespace world {
 
 namespace ecs {
 	class LoosePileIndex;
+	class MarkRegistry;
 	class NavigationSystem;
 	class PlacedItemIndex;
 	class World;
@@ -91,6 +92,8 @@ namespace queries {
 		std::span<const construction::WallStand> wallStands;
 		/// The footprint a site clear's goal removes what stands on (ecs::FootprintBounds::blockedBy); none for any other goal.
 		const ecs::FootprintBounds* footprint = nullptr;
+		/// The thing a Marked goal works (`<from goal="marked"/>`); none for any other goal.
+		std::optional<ecs::PlaceKey> marked;
 		/// The goal, or its root, is ecs::GoalStatus::NowhereToStand: its destination is no candidate.
 		bool nowhereToStand = false;
 	};
@@ -257,6 +260,8 @@ namespace queries {
 		/// The stand points of the goals' spots and sides, kept for every creature asking in one update; a request asking a
 		/// goal's spots on a mesh must have them (the game stops with a logged error otherwise).
 		BuilderStands* builderStands = nullptr;
+		/// The colony's marks, which `marked` reads; none reads every thing unmarked.
+		const ecs::MarkRegistry* marks = nullptr;
 	};
 
 	enum class CandidateKind : uint8_t { Thing, StorageContainer, Mover, Place, Destination, Spot };

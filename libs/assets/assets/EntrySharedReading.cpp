@@ -44,6 +44,8 @@ namespace assets::entry_loading {
 			 "deliveringCard",
 			 "ages",
 			 "skill",
+			 "mark",
+			 "stopsWhenWithdrawn",
 			 "script"},
 			label
 		);
@@ -85,6 +87,7 @@ namespace assets::entry_loading {
 		}
 		optional(node, "skill", entry.skill, label);
 		entry.ages = boolean(node, "ages", label).value_or(true);
+		entry.stopsWhenWithdrawn = boolean(node, "stopsWhenWithdrawn", label).value_or(false);
 		const std::optional<std::size_t> goal = choice(node, "goal", label, kWorkGoalNames, true);
 		if (goal) {
 			entry.goal = static_cast<WorkGoal>(*goal);
@@ -94,6 +97,12 @@ namespace assets::entry_loading {
 			entry.need = needName(node, "need", label);
 		} else if (goal && !node.attribute("need").empty()) {
 			refuse(label, node, "need", "left out; it names the need of a care goal");
+		}
+		// A marked entry works one kind of mark, and only a marked entry names one.
+		if (goal && entry.goal == WorkGoal::Marked) {
+			entry.mark = reference<MarkEntry>(node, "mark", label);
+		} else if (goal && !node.attribute("mark").empty()) {
+			refuse(label, node, "mark", "left out; it names the kind of mark a marked goal's work works");
 		}
 		entry.category = reference<CategoryEntry>(node, "category", label);
 		const std::string rung = required(node, "rung", label);
@@ -208,13 +217,40 @@ namespace assets::entry_loading {
 		return entry;
 	}
 
+	std::optional<MarkEntry> FileReader::mark(pugi::xml_node node) {
+		const std::string shortId = declaredId(node, "mark");
+		const std::string label = entryLabel("mark", shortId);
+		attributesOnly(node, {"id", "label", "icon", "colour", "on", "row"}, label);
+		childrenOnly(node, {}, label);
+		MarkEntry entry{.id = shortId, .file = source, .label = required(node, "label", label)};
+		entry.icon = required(node, "icon", label);
+		if (!node.attribute("colour").empty()) {
+			entry.colour = required(node, "colour", label);
+		}
+		const std::string on = required(node, "on", label);
+		if (const std::optional<CapabilityType> named = capabilityFromName(on)) {
+			entry.on = *named;
+		} else if (!on.empty()) {
+			refuse(label, node, "on", "a capability (" + capabilityNames() + ")");
+		}
+		entry.row = required(node, "row", label);
+		if (shortId.empty()) {
+			return std::nullopt;
+		}
+		return entry;
+	}
+
 	void FileReader::readOrders(pugi::xml_node root) {
 		attributesOnly(root, {}, "<orders>");
-		childrenOnly(root, {"order", "chain"}, "<orders>");
+		childrenOnly(root, {"order", "mark", "chain"}, "<orders>");
 		for (const pugi::xml_node child : root.children()) {
 			if (std::string_view(child.name()) == "order") {
 				if (std::optional<OrderEntry> parsed = order(child)) {
 					entries.orders.push_back(std::move(*parsed));
+				}
+			} else if (std::string_view(child.name()) == "mark") {
+				if (std::optional<MarkEntry> parsed = mark(child)) {
+					entries.marks.push_back(std::move(*parsed));
 				}
 			} else if (std::string_view(child.name()) == "chain") {
 				if (std::optional<ChainEntry> parsed = chain(child)) {

@@ -4,6 +4,7 @@
 // runner).
 
 #include "../ActionSystem.h"
+#include "../MarkSystem.h"
 
 #include "../../ColonyMembership.h"
 #include "../../FoodServices.h"
@@ -1253,6 +1254,9 @@ namespace ecs {
 		query.recentSightingGameMinutes = chainWiring.recentSightingGameMinutes;
 		query.generator = &m_rng;
 		query.builderStands = &builderStands;
+		if (const auto* marks = world->tryGetSystem<MarkSystem>()) {
+			query.marks = &marks->registry();
+		}
 		return query;
 	}
 

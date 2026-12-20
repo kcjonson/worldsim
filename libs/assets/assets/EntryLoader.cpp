@@ -56,6 +56,7 @@ namespace assets {
 			move(entries.categories, library.categories);
 			move(entries.work, library.work);
 			move(entries.orders, library.orders);
+			move(entries.marks, library.marks);
 		}
 
 		void Loader::readSharedFolder(std::string_view folderName, const char* rootName, FileKind kind) {

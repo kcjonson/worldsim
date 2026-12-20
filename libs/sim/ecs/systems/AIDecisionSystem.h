@@ -248,6 +248,8 @@ struct ChainOffer {
 	bool containerGated = false;
 	/// It stocks a storage container: ranked within its rung by the storage container's priority for the item.
 	bool stocks = false;
+	/// It works a player's mark: its score gains the mark bonus.
+	bool marked = false;
 };
 
 /// A need's chain, a player's order, or an episode keeps the colonist's suspended work record, so he goes back to that
