@@ -70,7 +70,11 @@ struct WorldEntityPanelArgs {
 [[nodiscard]] PanelContent adaptGroundThing(const assets::AssetRegistry& registry, const GroundThingSelection& selection);
 
 /// Convert a wild animal into panel content: its creature's label, that it is wild, and what it is doing.
-[[nodiscard]] PanelContent adaptAnimal(const ecs::World& world, const assets::AssetRegistry& registry, const AnimalSelection& selection);
+/// A wild animal's panel, with its order button (Hunt, or Cancel hunt while the player's mark is on it) when it has one.
+[[nodiscard]] PanelContent adaptAnimal(
+	const ecs::World& world, const assets::AssetRegistry& registry, const AnimalSelection& selection, const std::optional<MarkButton>& markButton,
+	const std::function<void()>& onMarkButton
+);
 
 /// Foundation panel action callbacks, each nullable.
 struct FoundationActions {

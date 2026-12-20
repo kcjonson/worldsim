@@ -6,8 +6,11 @@
 #include <assets/placement/PlacementExecutor.h>
 #include <predicates/Predicates.h>
 #include <ecs/InventoryMass.h>
+#include <ecs/components/Appearance.h>
+#include <ecs/components/Location.h>
 #include <theme/Theme.h>
 #include <theme/Tokens.h>
+#include <world/rendering/PosedSprite.h>
 
 #include <cedar/primitives/Primitives.h>
 #include <glm/geometric.hpp>
@@ -177,15 +180,30 @@ namespace world_sim {
 		return stored->second.offset.has_value() ? &stored->second : nullptr;
 	}
 
+	const MarkMarkers::CreatureBadge& MarkMarkers::creatureBadge(ecs::EntityID creature, world::WorldPoint marked, const RenderArgs& args) {
+		auto [found, added] = creatureBadges.try_emplace(creature, CreatureBadge{.top = marked});
+		if (added) {
+			found->second.badgeId = "mark-badge-creature-" + std::to_string(creature);
+		}
+		const auto* location = args.world.isAlive(creature) ? args.world.getComponent<ecs::Location>(creature) : nullptr;
+		const auto* appearance = location != nullptr ? args.world.getComponent<ecs::Appearance>(creature) : nullptr;
+		if (appearance != nullptr && (!args.inSight || args.inSight(location->point))) {
+			found->second.top = worldview::spriteTop(args.world, creature, *appearance, location->point);
+		}
+		return found->second;
+	}
+
 	void MarkMarkers::render(const RenderArgs& args) {
 		const bool dragging = args.preview != nullptr && args.preview->plan != nullptr;
 		if (args.marks.empty() && !dragging) {
 			tops.clear();
+			creatureBadges.clear();
 			return;
 		}
 		if (topsVersion != args.marks.version()) {
 			topsVersion = args.marks.version();
 			std::erase_if(tops, [&](const auto& entry) { return !args.marks.marked(entry.first); });
+			std::erase_if(creatureBadges, [&](const auto& entry) { return !args.marks.marked(ecs::MoverKey{entry.first}); });
 		}
 		if (kindColours.size() != args.entries.marks.size()) {
 			kindColours.clear();
@@ -218,7 +236,7 @@ namespace world_sim {
 			losing.clear();
 			if (args.preview->plan->change == OrderChange::Unmark) {
 				for (const OrderThing& thing : args.preview->plan->things) {
-					losing.push_back(ecs::placeKey(thing.point, thing.defNameId));
+					losing.push_back(thing.target);
 				}
 				std::ranges::sort(losing);
 			}
@@ -239,27 +257,32 @@ namespace world_sim {
 			if (!mark.kind.valid() || mark.kind.index >= args.entries.marks.size()) {
 				continue;
 			}
-			// A creature's mark has no badge yet (WOR-1485).
-			const auto* place = std::get_if<ecs::PlaceKey>(&target);
-			if (place == nullptr) {
+			const bool	 waiting = mark.wait != ecs::MarkWait::None;
+			cedar::Color colour = args.theme.get(kindColours[mark.kind.index]);
+			if (args.preview != nullptr && !args.preview->tool.cancels() && args.preview->tool.kind != mark.kind) {
+				colour.a *= kOtherKindAlpha;
+			}
+			const Look look = std::ranges::binary_search(losing, target) ? Look::Losing : waiting ? Look::Waiting : Look::Worked;
+			// A creature draws no mark of its own, so its badge always shows, over it as it moves.
+			if (const ecs::MoverKey* creature = mark.creature()) {
+				const CreatureBadge& badge = creatureBadge(creature->entity, mark.position, args);
+				badges.push_back(
+					{.place = badge.top, .mark = &mark, .id = badge.badgeId.c_str(), .kindIndex = mark.kind.index, .look = look, .colour = colour}
+				);
 				continue;
 			}
+			const ecs::PlaceKey& place = std::get<ecs::PlaceKey>(target);
 			// A kept top is a map lookup; a mark's thing is looked for only once each time the placed chunks change.
-			const Top* top = thingTop(*place, mark.position, mark.defNameId, args);
+			const Top* top = thingTop(place, mark.position, mark.defNameId, args);
 			if (top == nullptr) {
 				continue;
 			}
 			const assets::MarkEntry& kind = args.entries.marks[mark.kind.index];
-			const bool				 waiting = mark.wait != ecs::MarkWait::None;
-			cedar::Color			 colour = args.theme.get(kindColours[mark.kind.index]);
-			if (args.preview != nullptr && !args.preview->tool.cancels() && args.preview->tool.kind != mark.kind) {
-				colour.a *= kOtherKindAlpha;
-			}
-			const world::WorldPoint badgePlace = mark.position + *top->offset;
-			if (std::ranges::binary_search(losing, *place)) {
+			const world::WorldPoint	 badgePlace = mark.position + *top->offset;
+			if (look == Look::Losing) {
 				// A pending change is not a placed mark, so it shows even where the thing's own mark stands in for the badge.
 				badges.push_back(
-					{.place = badgePlace, .mark = &mark, .top = top, .kindIndex = mark.kind.index, .look = Look::Losing, .colour = colour}
+					{.place = badgePlace, .mark = &mark, .id = top->badgeId.c_str(), .kindIndex = mark.kind.index, .look = look, .colour = colour}
 				);
 				continue;
 			}
@@ -290,12 +313,7 @@ namespace world_sim {
 				continue;
 			}
 			badges.push_back(
-				{.place = badgePlace,
-				 .mark = &mark,
-				 .top = top,
-				 .kindIndex = mark.kind.index,
-				 .look = waiting ? Look::Waiting : Look::Worked,
-				 .colour = colour}
+				{.place = badgePlace, .mark = &mark, .id = top->badgeId.c_str(), .kindIndex = mark.kind.index, .look = look, .colour = colour}
 			);
 		}
 
@@ -318,7 +336,7 @@ namespace world_sim {
 			const Badge& badge = badges[clusters.members(cluster).front()];
 			cedar::Vec2	 centre = args.camera.worldToScreen(cluster.centre, args.viewportW, args.viewportH, args.pixelsPerMeter);
 			centre.y -= style.lift;
-			const char* id = cluster.count == 1 ? badge.top->badgeId.c_str() : clusterId(clusterIds, index, "mark-badge-cluster", cluster);
+			const char* id = cluster.count == 1 ? badge.id : clusterId(clusterIds, index, "mark-badge-cluster", cluster);
 			drawBadge(args, style, badge.look, badge.colour, badge.kindIndex, centre, cluster.count, id);
 			if (badge.look == Look::Waiting && args.pointer.has_value()) {
 				const float distance = glm::length(*args.pointer - glm::vec2(centre.x, centre.y));
@@ -521,9 +539,14 @@ namespace world_sim {
 				const OrderThing& thing = preview.plan->things[previewClusters.members(cluster).front()];
 				cedar::Vec2		  centre;
 				const char*		  id = "order-preview-badge";
-				if (cluster.count == 1) {
+				if (const auto* creature = std::get_if<ecs::MoverKey>(&thing.target); creature != nullptr && cluster.count == 1) {
+					// Over the creature where it is now: it may have walked on since the plan was worked out.
+					centre = args.camera.worldToScreen(
+						creatureBadge(creature->entity, thing.point, args).top, args.viewportW, args.viewportH, args.pixelsPerMeter
+					);
+				} else if (cluster.count == 1) {
 					// A preview is not a placed mark: its badge shows even up close, where the thing's own mark would stand in.
-					const Top* top = thingTop(ecs::placeKey(thing.point, thing.defNameId), thing.point, thing.defNameId, args);
+					const Top* top = thingTop(std::get<ecs::PlaceKey>(thing.target), thing.point, thing.defNameId, args);
 					if (top == nullptr) {
 						continue;
 					}

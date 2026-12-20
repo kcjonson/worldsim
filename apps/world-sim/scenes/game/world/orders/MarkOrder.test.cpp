@@ -1,6 +1,7 @@
 // The single order from the selection panel (colony-orders.md, Single order: the selection panel): one button, Chop on an
 // unmarked tree and Cancel chop on one the player marked, never both, none on a thing a region marked, and none once the
-// thing no longer stands. A harvestable spawned at runtime has the button as a placed one does.
+// thing no longer stands. A harvestable spawned at runtime has the button as a placed one does, and a huntable creature has
+// Hunt and Cancel hunt.
 
 #include "MarkOrder.h"
 
@@ -148,6 +149,44 @@ namespace world_sim {
 
 		world.destroyEntity(spawned);
 		EXPECT_FALSE(markButtonFor(args(), marks).has_value());
+	}
+
+	// A huntable creature is marked only while the player sees it, as the Hunt tool finds it; the player's mark on it comes
+	// off whether he sees it or not, and once it is gone there is no button.
+	TEST_F(MarkOrderTest, AHuntableCreatureHasHuntWhileInSightAndCancelHuntWhileMarked) {
+		constexpr const char* kDeer = "Mark_Order_Test_Deer";
+		assets::AssetDefinition deerDef;
+		deerDef.defName = kDeer;
+		deerDef.noun = {.one = "deer", .other = "deer"};
+		deerDef.capabilities.huntable = assets::HuntableCapability{.yieldDefName = "Carcass"};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(deerDef));
+		const world::WorldPoint deerAt = ecs::test::pointFromLanding({6.0F, 1.0F});
+		const ecs::EntityID		deer = world.createEntity();
+		ecs::setPosition(world, deer, deerAt);
+		world.addComponent<ecs::Appearance>(deer, ecs::Appearance{.defName = kDeer});
+		const CreatureOrderArgs seen{.entries = entries(), .registry = assets::AssetRegistry::Get(), .world = world, .creature = deer};
+		CreatureOrderArgs		unseen = seen;
+		unseen.inSight = false;
+
+		EXPECT_EQ(markKindOf(entries(), assets::AssetRegistry::Get(), kDeer), entries().findMark("hunt"));
+		EXPECT_EQ(markButtonFor(seen, marks)->label, "Hunt");
+		EXPECT_FALSE(markButtonFor(unseen, marks).has_value());
+		toggleMarkOn(unseen, marks, 1.0);
+		EXPECT_TRUE(marks.empty());
+
+		toggleMarkOn(seen, marks, 2.0);
+		const ecs::Mark* hunted = marks.find(ecs::MoverKey{deer});
+		ASSERT_NE(hunted, nullptr);
+		EXPECT_EQ(hunted->position, deerAt);
+		const std::optional<MarkButton> cancel = markButtonFor(unseen, marks);
+		ASSERT_TRUE(cancel.has_value());
+		EXPECT_EQ(cancel->label, "Cancel hunt");
+		EXPECT_TRUE(cancel->cancels);
+		toggleMarkOn(unseen, marks, 3.0);
+		EXPECT_TRUE(marks.empty());
+
+		world.destroyEntity(deer);
+		EXPECT_FALSE(markButtonFor(seen, marks).has_value());
 	}
 
 } // namespace world_sim

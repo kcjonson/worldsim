@@ -1,7 +1,8 @@
 #pragma once
 
 // The generic mark badge (colony-orders.md, How a mark looks): over each marked thing, a round plate in its kind's
-// colour with its kind's icon on it, a constant size on the screen at any zoom, standing clear above the thing's top.
+// colour with its kind's icon on it, a constant size on the screen at any zoom, standing clear above the thing's top. A
+// hunted creature's badge follows it while it is in sight, and stays where the player last saw it while it is not.
 // A mark that waits keeps its icon and kind-coloured rim on a dark plate, and the pointer over its badge reads why. A
 // thing whose asset draws the mark itself (the oak's sign) has no badge while that drawing reads at the zoom, and the
 // pointer over the thing reads why instead. While an order tool drags, it draws what the release will do, each pending
@@ -14,9 +15,11 @@
 #include "OrderTool.h"
 
 #include <assets/Entries.h>
+#include <ecs/EntityID.h>
 #include <ecs/MarkRegistry.h>
 #include <ecs/PlaceKey.h>
 #include <ecs/SpawnedThings.h>
+#include <ecs/World.h>
 #include <world/camera/WorldCamera.h>
 
 #include <cedar/graphics/Color.h>
@@ -24,6 +27,7 @@
 #include <sitka/theme/Theme.h>
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -73,6 +77,11 @@ namespace world_sim {
 			const assets::PlacementExecutor& placement;
 			/// The spawned harvestables (ecs/SpawnedThings.h); a mark on one has its badge too.
 			const ecs::SpawnedHarvestables&	 spawned;
+			/// The creatures a hunt mark is on.
+			const ecs::World& world;
+			/// Whether a colonist sees a point now: a creature's badge follows it only while it stands there. Every point
+			/// when empty.
+			std::function<bool(world::WorldPoint point)> inSight;
 			const world::WorldCamera&		 camera;
 			int								 viewportW = 0;
 			int								 viewportH = 0;
@@ -139,11 +148,23 @@ namespace world_sim {
 			float			diameterMeters = 0.0F;
 		};
 
-		/// A placed mark's badge as gathered this frame, before merging: the thing's top it stands over.
+		/// Where a hunted creature's badge stands over: its sprite's top as last seen. Kept while its mark is.
+		struct CreatureBadge {
+			world::WorldPoint top;
+			/// The badge's primitive id, made once rather than every frame.
+			std::string badgeId;
+		};
+
+		/// The badge of `creature`, standing over its top where it is while it is in sight, else where the player last saw
+		/// it (`marked`, where it stood when marked, before it was ever drawn).
+		const CreatureBadge& creatureBadge(ecs::EntityID creature, world::WorldPoint marked, const RenderArgs& args);
+
+		/// A mark's badge as gathered this frame, before merging: the place it stands over (the thing's top).
 		struct Badge {
 			world::WorldPoint place;
 			const ecs::Mark*  mark = nullptr;
-			const Top*		  top = nullptr;
+			/// Its primitive id when it draws alone.
+			const char* id = nullptr;
 			uint32_t		  kindIndex = 0;
 			Look			  look = Look::Worked;
 			cedar::Color	  colour;
@@ -169,7 +190,8 @@ namespace world_sim {
 		/// What the pointer over a waiting cluster reads: its marks' reason when they share one, else how many wait.
 		[[nodiscard]] std::string clusterReason(const BadgeClusters::Cluster& cluster) const;
 
-		std::map<ecs::PlaceKey, Top> tops;
+		std::map<ecs::PlaceKey, Top>			   tops;
+		std::map<ecs::EntityID, CreatureBadge> creatureBadges;
 		/// This frame's badges, their clusters, and the merged ones' ids, kept to reuse their storage.
 		std::vector<Badge>		 badges;
 		BadgeClusters			 clusters;
@@ -179,8 +201,8 @@ namespace world_sim {
 		BadgeClusters							 previewClusters;
 		std::optional<std::pair<uint64_t, int64_t>> previewBinned;
 		std::vector<std::string>				 previewClusterIds;
-		/// The places whose badges the drag's release would take off, sorted; kept to reuse its storage.
-		std::vector<ecs::PlaceKey> losing;
+		/// The things whose badges the drag's release would take off, sorted; kept to reuse its storage.
+		std::vector<ecs::MarkTarget> losing;
 		/// The preview plan's revision `losing` was gathered from.
 		std::optional<uint64_t> losingPlan;
 		uint64_t					 topsVersion = 0;

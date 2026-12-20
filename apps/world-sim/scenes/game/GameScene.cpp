@@ -320,6 +320,18 @@ namespace {
 								 ecsWorld->getSystem<ecs::MarkSystem>().registry(),
 								 ecsWorld->getSystem<ecs::TimeSystem>().simulationSeconds()
 							 );
+						 },
+					 .creatureButtonFor =
+						 [this](ecs::EntityID creature) {
+							 return world_sim::markButtonFor(creatureOrderOf(creature), ecsWorld->getSystem<ecs::MarkSystem>().registry());
+						 },
+					 .toggleCreature =
+						 [this](ecs::EntityID creature) {
+							 world_sim::toggleMarkOn(
+								 creatureOrderOf(creature),
+								 ecsWorld->getSystem<ecs::MarkSystem>().registry(),
+								 ecsWorld->getSystem<ecs::TimeSystem>().simulationSeconds()
+							 );
 						 }},
 				.onStructureSelected =
 					[this](const std::string& structure) {
@@ -1384,6 +1396,8 @@ namespace {
 				.entries = entries,
 				.placement = *m_placementExecutor,
 				.spawned = spawnedHarvestables(),
+				.world = *ecsWorld,
+				.inSight = inSight(),
 				.camera = *m_camera,
 				.viewportW = w,
 				.viewportH = h,
@@ -2623,6 +2637,28 @@ namespace {
 			};
 		}
 
+		/// What the selection panel's order button for the creature `creature` is read against (MarkOrder.h).
+		[[nodiscard]] world_sim::CreatureOrderArgs creatureOrderOf(ecs::EntityID creature) const {
+			const auto*								location = ecsWorld->getComponent<ecs::Location>(creature);
+			const std::function<bool(world::WorldPoint)> sees = inSight();
+			return {
+				.entries = entries,
+				.registry = assets::AssetRegistry::Get(),
+				.world = *ecsWorld,
+				.creature = creature,
+				.inSight = location != nullptr && (!sees || sees(location->point)),
+			};
+		}
+
+		/// Whether a colonist sees a point now, as player visibility answers it; empty while it is off (every point is).
+		[[nodiscard]] std::function<bool(world::WorldPoint)> inSight() const {
+			const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(*ecsWorld);
+			if (visibility == nullptr) {
+				return {};
+			}
+			return [visibility](world::WorldPoint point) { return visibility->isVisible(point); };
+		}
+
 		/// The spawned harvestables the marks are read against (MarkSystem::spawnedHarvestables), brought up to date.
 		[[nodiscard]] const ecs::SpawnedHarvestables& spawnedHarvestables() const {
 			return ecsWorld->getSystem<ecs::MarkSystem>().spawnedHarvestables();
@@ -2651,20 +2687,22 @@ namespace {
 			return world_sim::toolPointer(m_drawingSystem->activeTool());
 		}
 
-		/// The things an order tool may touch whose anchors lie in the world box from `corner` to `opposite`, where the
-		/// player has seen.
-		[[nodiscard]] std::vector<world_sim::OrderThing> orderThingsBetween(world::WorldPoint corner, world::WorldPoint opposite) const {
+		/// What the order tools find things in: what the player has seen, and the creatures he sees now.
+		[[nodiscard]] world_sim::OrderWorld orderWorld() const {
 			const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(*ecsWorld);
-			return world_sim::orderThingsBetween(
-				*m_placementExecutor,
-				spawnedHarvestables(),
-				entries,
-				assets::AssetRegistry::Get(),
-				ecsWorld->getSystem<ecs::MarkSystem>().registry(),
-				corner,
-				opposite,
-				[visibility](world::WorldPoint point) { return visibility == nullptr || visibility->isSeen(point); }
-			);
+			return {
+				.placement = *m_placementExecutor,
+				.spawned = spawnedHarvestables(),
+				.world = *ecsWorld,
+				.entries = entries,
+				.registry = assets::AssetRegistry::Get(),
+				.marks = ecsWorld->getSystem<ecs::MarkSystem>().registry(),
+				.seen = visibility != nullptr ? std::function<bool(world::WorldPoint)>([visibility](world::WorldPoint point) {
+					return visibility->isSeen(point);
+				})
+											  : std::function<bool(world::WorldPoint)>(),
+				.inSight = inSight(),
+			};
 		}
 
 		/// The order tool's drag under way, drawn: what its release would do, worked out again only when what it is
@@ -2687,6 +2725,7 @@ namespace {
 				orderPreview->plan = nullptr;
 				orderPreview->rectangle.reset();
 				orderPreviewKey.reset();
+				orderPreviewCreatures.clear();
 				return;
 			}
 			int logicalW = 0;
@@ -2707,10 +2746,27 @@ namespace {
 				.spawnedVersion = spawnedHarvestables().version(),
 				.seenEpoch = visibility != nullptr ? visibility->epoch() : 0,
 			};
-			if (orderPreviewKey != key) {
+			const world_sim::OrderWorld from = orderWorld();
+			const world_sim::OrderBox	box = world_sim::OrderBox::between(*anchor, pointerWorld);
+			const bool					moved = orderPreviewKey != key;
+			if (moved) {
 				orderPreviewKey = key;
+				orderPreviewPlaced = world_sim::placedOrderThings(from, box);
+			}
+			// Creatures walk about on their own, so the box is looked through for them every frame, and the plan worked out
+			// again when the ones in it, or their marks, change.
+			std::vector<world_sim::OrderThing> creatures = world_sim::creatureOrderThings(from, box);
+			const auto sameCreatures = [&] {
+				return std::ranges::equal(creatures, orderPreviewCreatures, [](const world_sim::OrderThing& one, const world_sim::OrderThing& other) {
+					return one.target == other.target && one.mark == other.mark;
+				});
+			};
+			if (moved || !sameCreatures()) {
+				orderPreviewCreatures = std::move(creatures);
+				std::vector<world_sim::OrderThing> inside = orderPreviewPlaced;
+				inside.insert(inside.end(), orderPreviewCreatures.begin(), orderPreviewCreatures.end());
 				++orderPreview->planRevision;
-				orderPlan = world_sim::planDrag(*tool, ctrl, orderThingsBetween(*anchor, pointerWorld));
+				orderPlan = world_sim::planDrag(*tool, ctrl, inside);
 				orderPreview->label = world_sim::orderCountLabel(*tool, orderPlan, entries);
 			}
 			orderPreview->plan = &orderPlan;
@@ -2724,22 +2780,29 @@ namespace {
 			if (!released) {
 				return; // its press landed on the interface
 			}
-			const world::WorldPoint point = m_camera->screenToWorld(at.x, at.y, logicalWidth, logicalHeight, kPixelsPerMeter);
-			ecs::MarkRegistry&		marks = ecsWorld->getSystem<ecs::MarkSystem>().registry();
-			world_sim::OrderPlan	plan;
+			const world::WorldPoint		point = m_camera->screenToWorld(at.x, at.y, logicalWidth, logicalHeight, kPixelsPerMeter);
+			const world_sim::OrderWorld from = orderWorld();
+			world_sim::OrderPlan		plan;
 			if (released->end == world_sim::GestureEnd::Drag) {
-				plan = world_sim::planDrag(*orderTool.current(), ctrl, orderThingsBetween(released->press, point));
+				plan = world_sim::planDrag(*orderTool.current(), ctrl, world_sim::orderThingsIn(from, world_sim::OrderBox::between(released->press, point)));
 			} else {
+				// A creature in sight stands in front of the things it walks among, as selection picks it first.
 				std::vector<world_sim::OrderThing> under;
+				for (const ecs::EntityID creature : m_selectionSystem->animalsUnder(point)) {
+					if (std::optional<world_sim::OrderThing> thing = world_sim::orderCreature(from, creature)) {
+						under.push_back(*thing);
+					}
+				}
 				for (const world_sim::ThingUnder& clicked : m_selectionSystem->thingsUnder(point, spawnedHarvestables())) {
-					if (std::optional<world_sim::OrderThing> thing =
-							world_sim::orderThing(clicked.point, clicked.placed, entries, assets::AssetRegistry::Get(), marks)) {
+					if (std::optional<world_sim::OrderThing> thing = world_sim::orderThing(from, clicked.point, clicked.placed)) {
 						under.push_back(*thing);
 					}
 				}
 				plan = world_sim::planClick(*orderTool.current(), ctrl, under);
 			}
-			world_sim::applyOrder(marks, plan, ecsWorld->getSystem<ecs::TimeSystem>().simulationSeconds());
+			world_sim::applyOrder(
+				ecsWorld->getSystem<ecs::MarkSystem>().registry(), plan, ecsWorld->getSystem<ecs::TimeSystem>().simulationSeconds()
+			);
 		}
 
 		std::unique_ptr<world::ChunkManager>		 m_chunkManager;
@@ -2759,6 +2822,9 @@ namespace {
 		world_sim::OrderPlan					 orderPlan;
 		std::optional<world_sim::OrderPreview>	 orderPreview;
 		std::optional<world_sim::OrderPreviewKey> orderPreviewKey;
+		// The drag's placed things, found again only when its key changes, and its creatures as last found.
+		std::vector<world_sim::OrderThing> orderPreviewPlaced;
+		std::vector<world_sim::OrderThing> orderPreviewCreatures;
 
 		// Direct player control of a colonist. m_controlledColonist is the entity currently driven
 		// by the player (0 = none); it is always the selected colonist (control is released when the

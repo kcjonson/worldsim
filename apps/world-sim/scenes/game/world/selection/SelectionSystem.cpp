@@ -38,6 +38,8 @@
 #include <world/rendering/PosedSprite.h>
 #include <world/rendering/TemplateBounds.h>
 
+#include <glm/geometric.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -413,6 +415,29 @@ std::vector<ThingUnder> SelectionSystem::placedUnder(world::WorldPoint point) co
 	return hits;
 }
 
+std::vector<ecs::EntityID> SelectionSystem::animalsUnder(world::WorldPoint point) const {
+	const world::Frame				   clickFrame = world::Frame::at(point);
+	const glm::vec2					   worldPos = clickFrame.meters(point);
+	const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(*ecsWorld);
+	std::vector<std::pair<float, ecs::EntityID>> hits;
+	for (auto [entity, location, animal, appearance] : ecsWorld->view<ecs::Location, ecs::WildAnimal, ecs::Appearance>()) {
+		const glm::vec2 standing = clickFrame.meters(location.point);
+		const float		distance = glm::length(standing - worldPos);
+		if (distance >= kSelectionRadius || (visibility != nullptr && !visibility->isVisible(location.point)) ||
+			!dynamicUnderClick(ecsWorld, entity, appearance, standing, worldPos)) {
+			continue;
+		}
+		hits.emplace_back(distance, entity);
+	}
+	std::ranges::sort(hits);
+	std::vector<ecs::EntityID> animals;
+	animals.reserve(hits.size());
+	for (const auto& [distance, entity] : hits) {
+		animals.push_back(entity);
+	}
+	return animals;
+}
+
 std::vector<ThingUnder> SelectionSystem::thingsUnder(world::WorldPoint point, const ecs::SpawnedHarvestables& spawned) const {
 	std::vector<ThingUnder> hits = placedUnder(point);
 	const world::Frame				   clickFrame = world::Frame::at(point);
@@ -494,20 +519,8 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 	}
 
 	// Priority 1.1: Wild animals, picked like colonists, and only while one is in sight.
-	float		  closestAnimalDist = kSelectionRadius;
-	ecs::EntityID closestAnimal = 0;
-	for (auto [entity, location, animal, appearance] : ecsWorld->view<ecs::Location, ecs::WildAnimal, ecs::Appearance>()) {
-		const glm::vec2 standing = clickFrame.meters(location.point);
-		const glm::vec2 offset = standing - worldPos;
-		const float		dist = std::sqrt(offset.x * offset.x + offset.y * offset.y);
-		if (dist >= closestAnimalDist || !selectableAt(entity, location.point) || !dynamicUnderClick(ecsWorld, entity, appearance, standing, worldPos)) {
-			continue;
-		}
-		closestAnimalDist = dist;
-		closestAnimal = entity;
-	}
-	if (closestAnimal != 0) {
-		candidates.emplace_back(AnimalSelection{closestAnimal});
+	if (const std::vector<ecs::EntityID> animals = animalsUnder(point); !animals.empty()) {
+		candidates.emplace_back(AnimalSelection{animals.front()});
 	}
 
 	// A candidate's SelectionPick, at the depth it draws at under the click, as the renderer sorts it: a packaged

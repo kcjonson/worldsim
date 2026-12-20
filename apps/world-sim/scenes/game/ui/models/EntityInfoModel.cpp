@@ -349,7 +349,17 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 			contentData = adaptGroundThing(assetRegistry, groundSel);
 		}
 	} else if (isAnimal) {
-		contentData = adaptAnimal(world, assetRegistry, std::get<AnimalSelection>(selection));
+		// A huntable creature's order button, as a world thing's (MarkOrder.h).
+		const ecs::EntityID		  creature = std::get<AnimalSelection>(selection).entityId;
+		std::optional<MarkButton> markButton;
+		if (callbacks.markOrders.creatureButtonFor) {
+			markButton = callbacks.markOrders.creatureButtonFor(creature);
+		}
+		std::function<void()> onMarkButton;
+		if (callbacks.markOrders.toggleCreature) {
+			onMarkButton = [toggle = callbacks.markOrders.toggleCreature, creature]() { toggle(creature); };
+		}
+		contentData = adaptAnimal(world, assetRegistry, std::get<AnimalSelection>(selection), markButton, onMarkButton);
 	} else if (isWallSegment && constructionWorld != nullptr) {
 		const auto& wallSel = std::get<WallSegmentSelection>(selection);
 		const auto* segment = constructionWorld->getSegment(wallSel.id);

@@ -5,8 +5,13 @@
 #include <assets/AssetRegistry.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <ecs/SpawnedThings.h>
+#include <ecs/World.h>
+#include <ecs/components/Appearance.h>
+#include <ecs/components/Location.h>
+#include <ecs/components/WildAnimal.h>
 
 #include <algorithm>
+#include <variant>
 
 namespace world_sim {
 
@@ -52,14 +57,21 @@ namespace world_sim {
 		return {.change = OrderChange::Mark, .things = {*frontmost}};
 	}
 
-	void applyOrder(ecs::MarkRegistry& marks, const OrderPlan& plan, double now) {
+	std::size_t applyOrder(ecs::MarkRegistry& marks, const OrderPlan& plan, double now) {
+		std::size_t changed = 0;
 		for (const OrderThing& thing : plan.things) {
-			if (plan.change == OrderChange::Mark) {
-				marks.mark(thing.kind, thing.defNameId, thing.point, now);
-			} else {
-				marks.unmark(ecs::placeKey(thing.point, thing.defNameId));
+			if (plan.change == OrderChange::Unmark) {
+				changed += marks.unmark(thing.target) ? 1U : 0U;
+				continue;
 			}
+			if (const auto* creature = std::get_if<ecs::MoverKey>(&thing.target)) {
+				marks.markCreature(thing.kind, creature->entity, thing.defNameId, thing.point, now);
+			} else {
+				marks.mark(thing.kind, thing.defNameId, thing.point, now);
+			}
+			++changed;
 		}
+		return changed;
 	}
 
 	std::string orderCountLabel(OrderToolPick tool, const OrderPlan& plan, const assets::EntryLibrary& entries) {
@@ -92,69 +104,92 @@ namespace world_sim {
 		return label;
 	}
 
-	std::optional<OrderThing> orderThing(
-		world::WorldPoint			point,
-		const assets::PlacedEntity& placed,
-		const assets::EntryLibrary& entries,
-		const assets::AssetRegistry& registry,
-		const ecs::MarkRegistry&	marks
-	) {
-		const assets::EntryHandle<assets::MarkEntry> kind = markKindOf(entries, registry, placed.defName);
+	OrderBox OrderBox::between(world::WorldPoint corner, world::WorldPoint opposite) {
+		const glm::dvec2 span = world::offsetExact(corner, opposite);
+		return {.low = corner + glm::min(span, glm::dvec2(0.0)), .size = glm::abs(span)};
+	}
+
+	std::optional<OrderThing> orderThing(const OrderWorld& from, world::WorldPoint point, const assets::PlacedEntity& placed) {
+		const assets::EntryHandle<assets::MarkEntry> kind = markKindOf(from.entries, from.registry, placed.defName);
 		if (!kind.valid()) {
 			return std::nullopt;
 		}
-		const uint32_t defNameId = registry.getDefNameId(placed.defName);
+		const uint32_t		defNameId = from.registry.getDefNameId(placed.defName);
+		const ecs::PlaceKey target = ecs::placeKey(point, defNameId);
 		return OrderThing{
+			.target = target,
 			.defNameId = defNameId,
 			.point = point,
 			.kind = kind,
-			.noun = &registry.getDefinition(placed.defName)->noun,
-			.mark = marks.find(ecs::placeKey(point, defNameId)),
+			.noun = &from.registry.getDefinition(placed.defName)->noun,
+			.mark = from.marks.find(target),
 		};
 	}
 
-	std::vector<OrderThing> orderThingsInBox(
-		const assets::PlacementExecutor&					placement,
-		const ecs::SpawnedHarvestables&						spawned,
-		const assets::EntryLibrary&							entries,
-		const assets::AssetRegistry&						registry,
-		const ecs::MarkRegistry&							marks,
-		world::WorldPoint									low,
-		glm::dvec2											size,
-		const std::function<bool(world::WorldPoint point)>& seen
-	) {
+	std::optional<OrderThing> orderCreature(const OrderWorld& from, ecs::EntityID creature) {
+		if (!from.world.isAlive(creature) || !from.world.hasComponent<ecs::WildAnimal>(creature)) {
+			return std::nullopt;
+		}
+		const auto* location = from.world.getComponent<ecs::Location>(creature);
+		const auto* appearance = from.world.getComponent<ecs::Appearance>(creature);
+		if (location == nullptr || appearance == nullptr || (from.inSight && !from.inSight(location->point))) {
+			return std::nullopt;
+		}
+		const assets::EntryHandle<assets::MarkEntry> kind = markKindOf(from.entries, from.registry, appearance->defName);
+		if (!kind.valid()) {
+			return std::nullopt;
+		}
+		const ecs::MoverKey target{creature};
+		return OrderThing{
+			.target = target,
+			.defNameId = from.registry.getDefNameId(appearance->defName),
+			.point = location->point,
+			.kind = kind,
+			.noun = &from.registry.getDefinition(appearance->defName)->noun,
+			.mark = from.marks.find(target),
+		};
+	}
+
+	std::vector<OrderThing> placedOrderThings(const OrderWorld& from, const OrderBox& box) {
 		std::vector<OrderThing> things;
 		const auto				take = [&](world::WorldPoint point, const assets::PlacedEntity& placed) {
-			   if (seen && !seen(point)) {
+			   if (from.seen && !from.seen(point)) {
 				   return;
 			   }
-			   if (std::optional<OrderThing> thing = orderThing(point, placed, entries, registry, marks)) {
+			   if (std::optional<OrderThing> thing = orderThing(from, point, placed)) {
 				   things.push_back(*thing);
 			   }
 		};
-		for (const assets::PlacementExecutor::PlacedHit& hit : placement.placedIn(low, glm::vec2(size))) {
+		for (const assets::PlacementExecutor::PlacedHit& hit : from.placement.placedIn(box.low, glm::vec2(box.size))) {
 			take(hit.point, *hit.entity);
 		}
 		std::vector<const ecs::SpawnedHarvestables::Entry*> inBox;
-		spawned.inBox(low, size, inBox);
+		from.spawned.inBox(box.low, box.size, inBox);
 		for (const ecs::SpawnedHarvestables::Entry* each : inBox) {
 			take(each->point, each->placed);
 		}
 		return things;
 	}
 
-	std::vector<OrderThing> orderThingsBetween(
-		const assets::PlacementExecutor&					placement,
-		const ecs::SpawnedHarvestables&						spawned,
-		const assets::EntryLibrary&							entries,
-		const assets::AssetRegistry&						registry,
-		const ecs::MarkRegistry&							marks,
-		world::WorldPoint									corner,
-		world::WorldPoint									opposite,
-		const std::function<bool(world::WorldPoint point)>& seen
-	) {
-		const glm::dvec2 span = world::offsetExact(corner, opposite);
-		return orderThingsInBox(placement, spawned, entries, registry, marks, corner + glm::min(span, glm::dvec2(0.0)), glm::abs(span), seen);
+	std::vector<OrderThing> creatureOrderThings(const OrderWorld& from, const OrderBox& box) {
+		std::vector<OrderThing> things;
+		for (auto [entity, animal, location] : from.world.view<ecs::WildAnimal, ecs::Location>()) {
+			const glm::dvec2 fromLow = world::offsetExact(box.low, location.point);
+			if (fromLow.x < 0.0 || fromLow.y < 0.0 || fromLow.x > box.size.x || fromLow.y > box.size.y) {
+				continue;
+			}
+			if (std::optional<OrderThing> thing = orderCreature(from, entity)) {
+				things.push_back(*thing);
+			}
+		}
+		return things;
+	}
+
+	std::vector<OrderThing> orderThingsIn(const OrderWorld& from, const OrderBox& box) {
+		std::vector<OrderThing> things = placedOrderThings(from, box);
+		std::vector<OrderThing> creatures = creatureOrderThings(from, box);
+		things.insert(things.end(), creatures.begin(), creatures.end());
+		return things;
 	}
 
 	void OrderTool::pick(OrderToolPick tool) {

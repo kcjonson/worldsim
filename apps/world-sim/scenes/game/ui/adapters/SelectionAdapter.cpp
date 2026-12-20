@@ -290,13 +290,19 @@ namespace world_sim {
 		return content;
 	}
 
-	PanelContent adaptAnimal(const ecs::World& world, const assets::AssetRegistry& registry, const AnimalSelection& selection) {
+	PanelContent adaptAnimal(
+		const ecs::World& world, const assets::AssetRegistry& registry, const AnimalSelection& selection, const std::optional<MarkButton>& markButton,
+		const std::function<void()>& onMarkButton
+	) {
 		PanelContent content;
 		const auto*	 appearance = world.getComponent<ecs::Appearance>(selection.entityId);
 		content.title = appearance != nullptr ? registry.labelOf(appearance->defName) : "Animal";
 		content.slots.push_back(TextSlot{"Status", "Wild"});
 		const auto* task = world.getComponent<ecs::Task>(selection.entityId);
 		content.slots.push_back(TextSlot{"Activity", task != nullptr && !task->reason.empty() ? task->reason : "Standing"});
+		if (markButton.has_value()) {
+			content.slots.push_back(ActionButtonSlot{.label = markButton->label, .onClick = onMarkButton});
+		}
 		return content;
 	}
 
