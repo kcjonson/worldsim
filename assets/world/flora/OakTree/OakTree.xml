@@ -12,6 +12,8 @@
     <generator>
       <!-- Shared script using @shared/ prefix -->
       <scriptPath>@shared/deciduous.lua</scriptPath>
+      <!-- Marked to be felled, it wears a "cut" sign nailed to its trunk (deciduous.lua, the mark global). -->
+      <marks>chop</marks>
       <!-- Growth numbers, palette and sizes (tree-variety.md R5, R6, R9). An oak's stem dissolves
            into a few heavy boughs at a wide angle; old oaks go stag-headed. -->
       <params>

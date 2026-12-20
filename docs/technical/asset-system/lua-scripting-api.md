@@ -45,6 +45,7 @@ Everything lives in one global table, `lib`, with one sub-table per file:
 | `color.lua` | `lib.color` | `parseHex`, `hex`, `toLinear`, `toSrgb`, `luminance`, `shade`, `mixLinear`, `mixSrgb`, `toHsv`, `fromHsv`, `tone` |
 | `shape.lua` | `lib.shape` | `polygon`, `stripSides`, `stripPart`, `strip` (a tapered strip along a polyline), `upFan` (a grass tuft), `up`, `lobed` (a lobed blob), `emit` (adds a polygon to the asset) |
 | `foot.lua` | `lib.foot` | `contactShadow` (where a plant meets the ground) |
+| `marks.lua` | `lib.marks` | `chopSign` (the chop mark, a plank nailed up with a red slash; draws nothing random) |
 | `bark.lua` | `lib.bark` | `texturedTrunk` |
 
 A script that calls a helper often can alias it once at the top (`local clamp = lib.num.clamp`). Moving a helper into the prelude must not change what a generator draws, so keep its arithmetic and its random draw order as they were.
@@ -61,6 +62,7 @@ The engine sets these globals before the prelude runs:
 | `variantIndex` | Which variant of its age class is being drawn, from 0. Set for every template the game draws (`AssetRegistry::templateId`). Generators drawn by seed alone (ground tiles, groundcover, `asset-cli render --seed`) see 0. |
 | `ageClass` | The age class name (`"sapling"`, `"mature"`, `"veteran"`) for a def with `<ageClasses>`, and nil for any other def. |
 | `period` | A ground def's `<period>` in metres; nil for other roles. |
+| `mark` | The kind of mark the thing is drawn with (`"chop"`), or nil unmarked. Only a kind the def lists in `<generator><marks>` is ever set ([colony-orders.md](../colony-orders.md#drawing-marks)); the marked template is its own mesh, so a script draws the mark as it likes and should leave its RNG draws as they are, so the marked tree is the same tree. |
 | `detailPxPerMeter` | The screen density, pixels a metre, of the `<detailLevels>` level being built ([asset-definitions.md](./asset-definitions.md#detail-levels)); nil for a def without levels. A seed-only build (`asset-cli render --seed`, the asset-manager previews) gets the reference level's. |
 
 A template's seed comes from `AssetRegistry::generationSeed`: 0 for a def with a single variant, otherwise the hash ground tiles use (`assets::variantSeed`, `VariantSeed.h`) of the def name and age class name (`Flora_TreeOak:mature`), at the variant index. A def without age classes hashes its name alone. The seed is a pure function of (def, age class, variant), so a variant draws the same mesh every load.

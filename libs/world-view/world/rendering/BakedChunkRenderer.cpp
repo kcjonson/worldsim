@@ -27,11 +27,11 @@ namespace worldview {
 		auto cpuData = assets::bakeChunkEntities(entities, coord, templateLookup());
 		uploadBakedChunk(coord, std::move(cpuData), frameCounter);
 
-		// Baked from the index as it stands, so level with every removal so far
-		if (const auto* removals = executor.staticRemovals(coord)) {
+		// Baked from the index as it stands, so level with every edit so far
+		if (const auto* edits = executor.staticEdits(coord)) {
 			auto& subChunks = m_bakedChunkCache[coord].subChunks;
 			for (int subIndex = 0; subIndex < assets::kSubChunkCount; ++subIndex) {
-				subChunks[subIndex].removals = removals->baked[subIndex];
+				subChunks[subIndex].edits = edits->baked[subIndex];
 			}
 		}
 	}
@@ -46,8 +46,8 @@ namespace worldview {
 	}
 
 	void BakedChunkRenderer::rebakeEditedSubChunks(const assets::PlacementExecutor& executor, const world::ChunkCoordinate& coord) {
-		const auto* removals = executor.staticRemovals(coord);
-		if (removals == nullptr) {
+		const auto* edits = executor.staticEdits(coord);
+		if (edits == nullptr) {
 			return;
 		}
 		const auto	cacheIt = m_bakedChunkCache.find(coord);
@@ -63,14 +63,14 @@ namespace worldview {
 		auto& cache = cacheIt->second;
 		for (int subIndex = 0; subIndex < assets::kSubChunkCount; ++subIndex) {
 			auto& subChunk = cache.subChunks[subIndex];
-			if (subChunk.removals == removals->baked[subIndex]) {
+			if (subChunk.edits == edits->baked[subIndex]) {
 				continue;
 			}
 			auto cpu = assets::bakeSubChunkEntities(*index, coord, subIndex, templateLookup());
 			cache.totalEntityCount = cache.totalEntityCount - subChunk.floraMesh.entityCount + cpu.floraMesh.entityCount;
 			subChunk.floraMesh = {}; // a sub-region left empty keeps no buffers
 			uploadSubChunk(cache, cpu, subIndex);
-			subChunk.removals = removals->baked[subIndex];
+			subChunk.edits = edits->baked[subIndex];
 		}
 	}
 

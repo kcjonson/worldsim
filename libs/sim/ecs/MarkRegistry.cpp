@@ -90,6 +90,7 @@ namespace ecs {
 			erase(found, true);
 		}
 		++byDefinition[defNameId];
+		drawChanges.push_back({.position = position, .defNameId = defNameId, .kind = kind});
 		Mark& placed = marks[target] =
 			Mark{.target = target, .position = position, .defNameId = defNameId, .kind = kind, .placedAt = now, .byPlayer = true};
 		placeGoal(placed);
@@ -108,6 +109,7 @@ namespace ecs {
 		if (const auto count = byDefinition.find(found->second.defNameId); count != byDefinition.end() && --count->second == 0) {
 			byDefinition.erase(count);
 		}
+		drawChanges.push_back({.position = found->second.position, .defNameId = found->second.defNameId, .kind = {}});
 		marks.erase(found);
 		++changes;
 	}
@@ -183,6 +185,7 @@ namespace ecs {
 			auto found = marks.find(target);
 			if (found == marks.end()) {
 				++byDefinition[thing.defNameId];
+				drawChanges.push_back({.position = thing.position, .defNameId = thing.defNameId, .kind = thing.kind});
 				found = marks
 							.emplace(
 								target,

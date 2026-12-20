@@ -35,9 +35,10 @@ class BakedChunkRenderer {
 	/// chunks arrive pre-baked via uploadBakedChunk.
 	void buildBakedChunkMesh(const assets::PlacementExecutor& executor, const world::ChunkCoordinate& coord, uint64_t frameCounter);
 
-	/// Bake again each sub-region of a cached chunk that has lost a short static since its mesh
-	/// was made (PlacementExecutor::staticRemovals), so a cleared or harvested-out bush stops
-	/// being drawn. One hash lookup for a chunk nothing was removed from.
+	/// Bake again each sub-region of a cached chunk where a short static was removed or marked
+	/// since its mesh was made (PlacementExecutor::staticEdits), so a cleared bush stops being
+	/// drawn and a marked one draws its mark. However many changed since the last frame, each
+	/// sub-region bakes once. One hash lookup for a chunk nothing changed in.
 	void rebakeEditedSubChunks(const assets::PlacementExecutor& executor, const world::ChunkCoordinate& coord);
 
 	/// Upload a CPU-baked chunk mesh (from a worker thread bake) to the GPU.
@@ -92,7 +93,7 @@ class BakedChunkRenderer {
 		BakedMeshGPU floraMesh;          // Baked short flora for this sub-region
 		float minX = 0, minY = 0;        // World-space bounds for culling
 		float maxX = 0, maxY = 0;
-		uint32_t removals = 0;           // The sub-region's removal count this mesh was made at
+		uint32_t edits = 0;              // The sub-region's edit count this mesh was made at
 	};
 
 	/// GPU resources for a chunk, subdivided into sub-regions.

@@ -185,6 +185,13 @@ namespace asset_manager {
 		clipName = std::move(name);
 	}
 
+	void AssetThumbnail::setMark(std::string kind) {
+		if (kind != markKind) {
+			markKind = std::move(kind);
+			dirty = true;
+		}
+	}
+
 	void AssetThumbnail::setAsset(std::string name, uint32_t assetSeed) {
 		if (name != defName || assetSeed != seed) {
 			defName = std::move(name);
@@ -230,10 +237,10 @@ namespace asset_manager {
 			};
 		}
 		const std::string key = defName + "@" + std::to_string(static_cast<int>(size.x)) + "x" + std::to_string(static_cast<int>(size.y)) +
-								"#" + std::to_string(seed) + "*" + std::to_string(repeat) + (ground ? "/" + std::to_string(scale) : "");
+								"#" + std::to_string(seed) + "*" + std::to_string(repeat) + (ground ? "/" + std::to_string(scale) : "") + "!" + markKind;
 		auto it = cache.entries.find(key);
 		if (it == cache.entries.end()) {
-			assets::PreparedAsset prepared = assets::prepareAsset(defName, targetRect, seed, scale);
+			assets::PreparedAsset prepared = assets::prepareAsset(defName, targetRect, seed, scale, markKind);
 			auto				  built = std::make_shared<ThumbnailMesh>();
 			built->meshes = std::move(prepared.meshes);
 			built->sourceBounds = prepared.sourceBounds;

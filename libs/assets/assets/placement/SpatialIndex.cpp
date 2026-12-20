@@ -77,6 +77,19 @@ namespace assets {
 		return true;
 	}
 
+	bool SpatialIndex::setTemplateId(world::WorldPoint point, const std::string& defName, uint32_t templateId) {
+		const PlacedEntity* found = find(point, defName);
+		if (found == nullptr) {
+			return false;
+		}
+		if (found->templateId != templateId) {
+			auto& entities = m_cells.find(cellOf(point))->second;
+			entities[static_cast<size_t>(found - entities.data())].templateId = templateId;
+			m_version.value = nextVersion();
+		}
+		return true;
+	}
+
 	bool SpatialIndex::contains(world::WorldPoint point, const std::string& defName) const {
 		return find(point, defName) != nullptr;
 	}
