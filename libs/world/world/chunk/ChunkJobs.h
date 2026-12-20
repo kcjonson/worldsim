@@ -9,6 +9,7 @@
 // has waited that long longer than the view jobs queued after it.
 
 #include <atomic>
+#include <cassert>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
@@ -124,6 +125,7 @@ namespace world {
 
 		/// The job's result, once done(): rethrows what the work threw.
 		[[nodiscard]] Result take() {
+			assert(done() && "take() on a job that has not run to its end");
 			if (state->failure) {
 				std::rethrow_exception(state->failure);
 			}
@@ -146,12 +148,13 @@ namespace world {
 		/// How far ahead of a hold job queued at the same moment a view job starts.
 		static constexpr std::chrono::milliseconds kViewHeadStart{1000};
 
-		/// Two cores left for the main thread and the driver; never fewer than one worker.
+		/// Two hardware threads left for the main thread and the driver; never fewer than one worker.
+		[[nodiscard]] static size_t workerCountFor(unsigned hardwareThreads) { return hardwareThreads > 3 ? hardwareThreads - 2 : 1; }
 		[[nodiscard]] static size_t defaultWorkerCount();
 
-		/// `now` is the clock waits are measured by; unset, the steady clock.
+		/// `clock` is what waits are measured by; unset, the steady clock.
 		explicit ChunkJobs(
-			size_t workerCount = defaultWorkerCount(), Clock::duration viewHeadStart = kViewHeadStart, std::function<Clock::time_point()> now = {}
+			size_t workerCount = defaultWorkerCount(), Clock::duration headStart = kViewHeadStart, std::function<Clock::time_point()> clock = {}
 		);
 
 		ChunkJobs(const ChunkJobs&) = delete;

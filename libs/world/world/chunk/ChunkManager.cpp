@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <exception>
 #include <optional>
 #include <utility>
 
@@ -147,16 +148,6 @@ namespace world {
 		return it != chunks.end() ? it->second : nullptr;
 	}
 
-	std::vector<Chunk*> ChunkManager::getLoadedChunks() {
-		std::vector<Chunk*> result;
-		result.reserve(chunks.size());
-		for (const auto& [coord, chunk] : chunks) {
-			result.push_back(chunk.get());
-		}
-		std::sort(result.begin(), result.end(), [](const Chunk* a, const Chunk* b) { return coordLess(a->coordinate(), b->coordinate()); });
-		return result;
-	}
-
 	std::vector<const Chunk*> ChunkManager::getLoadedChunks() const {
 		std::vector<const Chunk*> result;
 		result.reserve(chunks.size());
@@ -209,15 +200,22 @@ namespace world {
 				++it;
 				continue;
 			}
+			const ChunkCoordinate coord = it->first;
+			Generation			  generation = std::move(it->second);
+			it = generating.erase(it);
+			try {
+				chunks.emplace(coord, generation.job.take());
+			} catch (const std::exception& failure) {
+				LOG_ERROR(Engine, "Chunk (%d, %d) failed to generate: %s", coord.column(), coord.row(), failure.what());
+				continue;
+			}
 			LOG_DEBUG(
 				Engine,
 				"Loaded chunk (%d, %d) %.1f ms after its request",
-				it->first.column(),
-				it->first.row(),
-				std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - it->second.requested).count()
+				coord.column(),
+				coord.row(),
+				std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - generation.requested).count()
 			);
-			chunks.emplace(it->first, it->second.job.take());
-			it = generating.erase(it);
 		}
 	}
 

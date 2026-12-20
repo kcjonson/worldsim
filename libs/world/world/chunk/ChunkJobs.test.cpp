@@ -54,9 +54,12 @@ TEST(ChunkJobs, NeverRunsMoreThanItsWorkersAtOnce) {
 	EXPECT_GE(mostAtOnce.load(), 2) << "the workers ran side by side";
 }
 
-TEST(ChunkJobs, DefaultLeavesTwoCoresAndKeepsOneWorker) {
-	const unsigned cores = std::thread::hardware_concurrency();
-	EXPECT_EQ(ChunkJobs::defaultWorkerCount(), cores > 3 ? cores - 2 : 1U);
+TEST(ChunkJobs, WorkersLeaveTwoHardwareThreadsAndNeverDropBelowOne) {
+	EXPECT_EQ(ChunkJobs::workerCountFor(0), 1U);
+	EXPECT_EQ(ChunkJobs::workerCountFor(1), 1U);
+	EXPECT_EQ(ChunkJobs::workerCountFor(3), 1U);
+	EXPECT_EQ(ChunkJobs::workerCountFor(4), 2U);
+	EXPECT_EQ(ChunkJobs::workerCountFor(32), 30U);
 	EXPECT_EQ(ChunkJobs(0).workerCount(), 1U);
 }
 
@@ -186,8 +189,9 @@ TEST(ChunkJobs, DestroyingTheQueueCancelsQueuedJobs) {
 		held = holdWorker(jobs, release.get_future().share(), started);
 		started.get_future().wait();
 		queued = jobs.submit<int>(ChunkJobPriority::View, [] { return 1; });
-		releaser = std::thread([&release] {
-			std::this_thread::sleep_for(std::chrono::milliseconds(20));
+		// Released only once the destructor has cancelled the queued job, so the worker can never take it first
+		releaser = std::thread([&release, &queued] {
+			queued.wait();
 			release.set_value();
 		});
 	}

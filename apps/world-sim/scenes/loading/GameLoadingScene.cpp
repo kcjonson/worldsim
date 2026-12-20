@@ -452,7 +452,7 @@ namespace {
 			worldState->chunkManager->update(worldState->camera->center(), {});
 
 			// The chunks whose generation has finished
-			chunksLoaded = static_cast<int>(worldState->chunkManager->getLoadedChunks().size());
+			chunksLoaded = static_cast<int>(worldState->chunkManager->generatedChunkCount());
 
 			// Chunk loading covers 30-65% of the bar (planet was 0-30%)
 			progress = 0.3F + 0.35F * (static_cast<float>(chunksLoaded) / static_cast<float>(kTargetChunks));
@@ -477,11 +477,7 @@ namespace {
 		void placeEntities() {
 			// Chunks that finished generating after phase 2 still need placement
 			worldState->chunkManager->update(worldState->camera->center(), {});
-			asyncProcessor->update(*worldState->chunkManager);
-
-			// Poll for completed futures (non-blocking)
-			size_t completed = asyncProcessor->pollCompleted();
-			chunksProcessed += static_cast<int>(completed);
+			chunksProcessed += static_cast<int>(asyncProcessor->update(*worldState->chunkManager));
 
 			// Upload worker-baked entity meshes so gameplay starts pre-baked
 			for (auto& [coord, bake] : asyncProcessor->takeReadyBakes()) {

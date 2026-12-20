@@ -91,7 +91,6 @@ class ChunkManager {
 
 	/// The generated chunks, sorted by (sheet, row, column) so every caller sees one
 	/// order whatever the map's hash does
-	[[nodiscard]] std::vector<Chunk*> getLoadedChunks();
 	[[nodiscard]] std::vector<const Chunk*> getLoadedChunks() const;
 
 	/// The generated chunks a box touches, edges included: its low corner and its size in metres, row by row
@@ -99,6 +98,9 @@ class ChunkManager {
 
 	/// The number of loaded chunks, generated or still generating
 	[[nodiscard]] size_t loadedChunkCount() const { return chunks.size() + generating.size(); }
+
+	/// The number of loaded chunks whose generation has finished
+	[[nodiscard]] size_t generatedChunkCount() const { return chunks.size(); }
 
 	/// The seed the world sampler generates from
 	[[nodiscard]] uint64_t worldSeed() const { return sampler->getWorldSeed(); }
@@ -158,7 +160,7 @@ class ChunkManager {
 	/// Queue a single chunk's sampling and generation
 	void loadChunk(ChunkCoordinate coord, ChunkJobPriority priority);
 
-	/// Hand out the chunks whose generation finished
+	/// Hand out the chunks whose generation finished; a job that threw is logged and its chunk dropped
 	void pollGeneratedChunks();
 
 	/// Reduce the anchors to anchorLoadChunks and anchorKeepChunks

@@ -148,11 +148,11 @@ class Chunk {
 	/// the ground macro texture (none by default).
 	Chunk(ChunkCoordinate coord, ChunkSampleResult biomeData, uint64_t worldSeed, WorldGrid grid, grove::CanopyCover canopyCover = {});
 
-	/// Pre-compute all tiles in this chunk. Call once after construction.
-	/// Thread-safe: sets atomic flag when complete.
+	/// Pre-compute all tiles in this chunk. Call once after construction, on the thread that made it (the chunk
+	/// manager's generation job); the chunk is shared with other threads only once this returns.
 	void generate();
 
-	/// Check if tiles have been generated (thread-safe)
+	/// Whether generate() has run. Every chunk ChunkManager hands out has.
 	[[nodiscard]] bool isReady() const { return m_generationComplete.load(std::memory_order_acquire); }
 
 	/// Get the chunk's grid coordinate
@@ -162,7 +162,7 @@ class Chunk {
 	[[nodiscard]] const WorldGrid& worldGrid() const { return grid; }
 
 	/// Get tile data at local coordinates (0-511, 0-511)
-	/// Returns pre-computed tile from flat array (requires isReady() == true)
+	/// Returns pre-computed tile from flat array (requires generate() to have run)
 	[[nodiscard]] const TileData& getTile(uint16_t localX, uint16_t localY) const;
 
 	[[nodiscard]] uint64_t worldSeed() const { return m_worldSeed; }
@@ -241,9 +241,8 @@ class Chunk {
 	/// Install a freshly built polygon set (TerrainPolygonBuilder::build, in the
 	/// chunk's frame), bump its version (monotonic per chunk, like
 	/// m_renderDataVersion), and bake its distance field at that version. Called
-	/// from generate(), before m_generationComplete's release store, so any
-	/// reader gated on isReady() sees the version that matches the rings and
-	/// textures it reads.
+	/// from generate(), so the version a reader of a generated chunk sees matches
+	/// the rings and textures it reads.
 	void setTerrainPolygons(ChunkTerrainPolygons built);
 
 	/// Fill the render tiles from the chunk's post-processed tiles plus the apron,

@@ -361,3 +361,36 @@ TEST_F(AsyncChunkProcessorTests, UpdateCancelsThePlacementOfAnUnloadedChunk) {
 	EXPECT_EQ(executor->getChunkIndex(home), nullptr);
 	EXPECT_TRUE(processedChunks.empty());
 }
+
+// A placement that finished for a chunk the manager unloaded since is dropped, not published: update cancels before it
+// publishes.
+TEST_F(AsyncChunkProcessorTests, FinishedPlacementOfAnUnloadedChunkIsNeverPublished) {
+	auto chunks = std::make_unique<world::ChunkManager>(
+		std::make_unique<world::SyntheticWorldSampler>(kQuickstartSeed, world::SyntheticMap{}), world::grove::CanopyCover{}, 1
+	);
+	chunks->setLoadRadius(0);
+	chunks->setUnloadRadius(0);
+	chunks->update(world::WorldPoint{} + glm::vec2(10.0F, 10.0F));
+	chunks->finishPendingGeneration();
+	const world::ChunkCoordinate home{world::Sheet::Main, 0, 0};
+	ASSERT_NE(chunks->getChunk(home), nullptr);
+
+	AsyncChunkProcessor processor(chunks->jobs(), *executor, processedChunks);
+	processor.update(*chunks);
+	ASSERT_TRUE(processor.isProcessing(home));
+
+	// One worker runs view jobs in the order they were queued, so the placement is done once this later one is
+	auto after = chunks->jobs().submit<int>(world::ChunkJobPriority::View, [] { return 0; });
+	after.wait();
+
+	chunks->update(world::WorldPoint{} + glm::vec2(5000.0F, 10.0F));
+	ASSERT_FALSE(chunks->isLoaded(home));
+	processor.update(*chunks);
+	EXPECT_FALSE(processor.isProcessing(home));
+	const auto bakes = processor.takeReadyBakes();
+	EXPECT_TRUE(std::none_of(bakes.begin(), bakes.end(), [&home](const auto& bake) { return bake.first == home; }));
+
+	processor.waitAll();
+	EXPECT_EQ(executor->getChunkIndex(home), nullptr);
+	EXPECT_FALSE(processedChunks.contains(home));
+}

@@ -5,8 +5,7 @@
 namespace world {
 
 	size_t ChunkJobs::defaultWorkerCount() {
-		const unsigned cores = std::thread::hardware_concurrency();
-		return cores > 3 ? cores - 2 : 1;
+		return workerCountFor(std::thread::hardware_concurrency());
 	}
 
 	ChunkJobs::ChunkJobs(size_t workerCount, Clock::duration headStart, std::function<Clock::time_point()> clock)

@@ -2033,8 +2033,7 @@ namespace {
 		/// Hands over the chunks placed since the last frame and queues placement jobs for newly generated ones,
 		/// cancelling those of chunks that unloaded.
 		void processNewChunks() {
-			// First, poll and integrate any completed async tasks
-			m_asyncProcessor->pollCompleted();
+			m_asyncProcessor->update(*m_chunkManager);
 			placeHerds();
 
 			// Queue worker-baked entity meshes for budgeted GPU upload (the bake
@@ -2042,8 +2041,6 @@ namespace {
 			for (auto& [coord, bake] : m_asyncProcessor->takeReadyBakes()) {
 				m_entityRenderer->queueBakedChunk(coord, std::move(bake));
 			}
-
-			m_asyncProcessor->update(*m_chunkManager);
 		}
 
 		/// The loaded ground as herd placement asks about it: a point of a chunk not loaded is no biome and no footing.
