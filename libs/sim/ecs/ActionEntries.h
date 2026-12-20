@@ -53,10 +53,9 @@ namespace ecs {
 		assets::NeedId		   need;
 	};
 
-	/// A `<take>` row; `clears` removes the source whatever it is.
-	struct TakeRow {
-		bool clears = false;
-	};
+	/// A `<take>` row.
+	struct TakeRow {};
+
 
 	struct PutRow {};
 

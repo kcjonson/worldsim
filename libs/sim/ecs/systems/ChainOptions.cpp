@@ -92,8 +92,6 @@ namespace ecs {
 					return GoalType::Haul;
 				case assets::WorkGoal::Harvest:
 					return GoalType::Harvest;
-				case assets::WorkGoal::Clear:
-					return GoalType::Clear;
 				case assets::WorkGoal::Craft:
 					return GoalType::Craft;
 				case assets::WorkGoal::Build:
@@ -111,8 +109,10 @@ namespace ecs {
 			return std::nullopt;
 		}
 
-		constexpr std::array<GoalType, 8> kGoalTypes = {
-			GoalType::Haul,	 GoalType::Harvest,		GoalType::Clear,		 GoalType::Craft,
+		constexpr std::array<GoalType, 7> kGoalTypes = {
+			GoalType::Haul,
+			GoalType::Harvest,
+			GoalType::Craft,
 			GoalType::Build, GoalType::Deconstruct, GoalType::PlacePackaged, GoalType::Marked
 		};
 
@@ -319,7 +319,7 @@ namespace ecs {
 		}
 
 		/// A goal's destination as a chain target: the entity work happens at or goods go to, at the goal's position (a
-		/// clear's is a point inside its footprint, not where its blueprint stands); a place when the goal names no entity.
+		/// region's mark's is a point inside its footprint); a place when the goal names no entity.
 		[[nodiscard]] ChainTarget destinationOf(const GoalTask& goal) {
 			ChainTarget target;
 			target.identity =
@@ -514,8 +514,8 @@ namespace ecs {
 			.builderSpots = goal.builderSpots,
 			.outline = foundation != nullptr ? &foundation->ring : nullptr,
 			.wallStands = goal.wallStands,
-			.footprint = goal.clearFootprint.has_value() ? &*goal.clearFootprint : nullptr,
 			.marked = goal.marked.has_value() ? std::optional<PlaceKey>(goal.marked->key) : std::nullopt,
+			.markedClears = goal.marked.has_value() && goal.marked->region.has_value(),
 			.nowhereToStand = GoalTaskRegistry::Get().nowhereToStand(goal.id),
 		};
 		const auto* config = alive ? world.getComponent<StorageConfiguration>(goal.destinationEntity) : nullptr;
@@ -753,10 +753,8 @@ namespace ecs {
 												: actingEntry != nullptr ? &actingEntry->skill
 																			 : nullptr;
 			const assets::QueryEntry* source = work.source.has_value() ? &entries.queries[work.source->handle.index] : nullptr;
-			const bool readsBlockers = source != nullptr && std::ranges::any_of(source->from, [](const assets::FromRow& row) {
-										   return row.source == assets::CandidateSource::GoalBlockers;
-									   });
-			const bool weighsTrip = source != nullptr && std::ranges::any_of(source->rows, [](const assets::FactRow& row) {
+			const bool						weighsTrip =
+				source != nullptr && std::ranges::any_of(source->rows, [](const assets::FactRow& row) {
 										return row.kind == assets::FactRowKind::Weigh && row.fact.fact == queries::fact::kDestinationDistance;
 									});
 			const bool takes = acting.has_value() && acting->on == assets::StepTarget::Source && performs<assets::TakeEffect>(entries, acting->action);
@@ -791,10 +789,15 @@ namespace ecs {
 				texts.regrowing = given(work.regrowing, texts.label);
 				return texts;
 			};
-			std::array<WorkChains::Texts, assets::kWorkRootKinds + 1> texts;
+			std::array<WorkChains::Texts, assets::kWorkRootKinds + 1>						   texts;
+			std::array<assets::EntryHandle<assets::CategoryEntry>, assets::kWorkRootKinds + 1> categories;
+			categories.fill(work.category.handle);
 			for (std::size_t kind = 0; kind < assets::kWorkRootKinds; ++kind) {
 				const auto row = std::ranges::find(work.rootTexts, static_cast<assets::WorkRoot>(kind), &assets::WorkRootText::root);
 				texts[kind] = textsFor(row != work.rootTexts.end() ? &*row : nullptr);
+				if (row != work.rootTexts.end() && row->category.has_value()) {
+					categories[kind] = row->category->handle;
+				}
 			}
 			texts[assets::kWorkRootKinds] = textsFor(nullptr);
 			workChains.push_back({
@@ -810,12 +813,12 @@ namespace ecs {
 				.skill = skill != nullptr && !skill->empty() ? skill : nullptr,
 				.cutsSource = cuts,
 				.fetches = takes && !cuts,
-				.clearsBlockers = readsBlockers,
 				.ranksByTrip = weighsTrip,
 				.bringsGoods = bringsGoodsIn(entries, work.chain.handle),
 				.gatheringLeg = leg,
 				.withdraws = withdraws,
 				.texts = texts,
+				.categories = categories,
 				.carrying = given(work.carrying, label),
 				.awaiting = given(work.awaiting, label),
 				.unexplored = given(work.unexplored, label),
@@ -1354,18 +1357,6 @@ namespace ecs {
 			   ActionSystem::builderSpotLeft(*world, m_constructionWorld, task);
 	}
 
-	bool AIDecisionSystem::blockerGone(const Task& task) const {
-		const assets::EntryHandle<assets::WorkEntry> work = task.chain.work;
-		if (!task.chain.active() || task.chain.entryKind != ChainEntryKind::Work || !work.valid() || work.index >= workChains.size() ||
-			!workChains[work.index].clearsBlockers) {
-			return false;
-		}
-		const GoalTask*	   goal = GoalTaskRegistry::Get().getGoal(task.chain.goal.goalId);
-		const ChainTarget& source = task.chain.source;
-		return goal == nullptr || !goal->clearFootprint.has_value() ||
-			   !goal->clearFootprint->blockedBy(m_registry, source.defNameId, source.position);
-	}
-
 	bool AIDecisionSystem::runsGathering(const Task& task) const {
 		const assets::EntryHandle<assets::WorkEntry> work = task.chain.work;
 		return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && work.valid() &&
@@ -1571,7 +1562,8 @@ namespace ecs {
 		ChainOffer offer{.chain = work.chain.handle, .kind = ChainEntryKind::Work, .work = {static_cast<uint32_t>(workIndex)}, .carriesIn = work.sourceCarried};
 		offer.goal = {.goalId = goal.id, .rootGoalId = root.id, .item = item, .quantity = item != 0 ? netOfOwnCargo(rootLeft, cargo) : 1U};
 		offer.ages = work.ages;
-		offer.marked = goal.type == GoalType::Marked;
+		// A region's mark ranks as the region's own work: no mark bonus.
+		offer.marked = goal.type == GoalType::Marked && !goal.parentGoalId.has_value();
 		offer.gatheringLeg = resolved.gatheringLeg;
 		const bool cuts = resolved.gatheringLeg == GatheringLeg::Cut;
 		const bool picksUp = resolved.gatheringLeg == GatheringLeg::Pile;
@@ -1669,7 +1661,9 @@ namespace ecs {
 		option.chainItem = item;
 		option.namesSource = work.source.has_value();
 		// Its text by its status, from the entry's texts for the kind of root the goal serves.
-		const WorkChains::Texts& texts = resolved.texts[workRootKindOf(root)];
+		const std::size_t		 rootKind = workRootKindOf(root);
+		const WorkChains::Texts& texts = resolved.texts[rootKind];
+		option.category = resolved.categories[rootKind];
 		readAs(option, carriesThing ? resolved.carrying : texts.label);
 		// Work whose root is a craft or a build, and work on a packaged thing he carries, is committed.
 		option.tier = root.type == GoalType::Craft || root.type == GoalType::Build || carriesThing ? m_rungs.committedWork : work.rung;
@@ -1954,12 +1948,11 @@ namespace ecs {
 			request.gate = queries::DefinitionGate::of(cuttable);
 			// The tree he cuts or walks to holds unless another beats it by more than the in-progress margin, read as the
 			// metres of distance factor it is worth.
-			if (!workChains[offer.work.index].clearsBlockers) {
-				const assets::PriorityConfig& tuning = assets::PriorityConfig::Get();
-				const auto&					  distance = tuning.getDistanceFactorConfig();
-				request.keepMarginMeters =
-					distance.maxFactor > 0.0F ? static_cast<float>(tuning.getInProgressBonus()) * distance.maxDistance / distance.maxFactor : 0.0F;
-			}
+			const assets::PriorityConfig& tuning = assets::PriorityConfig::Get();
+			const auto&					  distance = tuning.getDistanceFactorConfig();
+			request.keepMarginMeters = distance.maxFactor > 0.0F
+										   ? static_cast<float>(tuning.getInProgressBonus()) * distance.maxDistance / distance.maxFactor
+										   : 0.0F;
 		}
 		queries::QueryWorld queryWorld{
 			.navigation = m_navSystem,
@@ -2029,8 +2022,8 @@ namespace ecs {
 			const uint8_t	  kinds = workChains[offer.work.index].claimsOnSource;
 			const WorkChains& resolved = workChains[offer.work.index];
 			// A pickup's or a withdraw's source is picked afresh at each decision; a cut's source he heads for holds by the
-			// in-progress margin (askChainQuery); a blocker or a builder spot is kept while it serves.
-			const bool				   picksAfresh = resolved.fetches && !resolved.cutsSource && !resolved.clearsBlockers;
+			// in-progress margin (askChainQuery); a builder spot is kept while it serves.
+			const bool				   picksAfresh = resolved.fetches && !resolved.cutsSource;
 			const queries::QueryResult picked = askChainQuery(
 				decision, offer, option, work->source->handle, kinds, 0, picksAfresh ? std::nullopt : keptKey(running.source), keptSpot, std::nullopt
 			);

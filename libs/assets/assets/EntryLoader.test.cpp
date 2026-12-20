@@ -132,7 +132,6 @@ namespace {
 	/// The spec's shared actions, with the take group.
 	constexpr const char* kSharedActions = R"(<actions>
   <action id="harvest" on="harvestable" workFrom="durability" skill="harvesting" hands="free" interruptable="false"><take/></action>
-  <action id="clear" on="harvestable" workFrom="durability" skill="harvesting" hands="free" interruptable="false"><take clears="true"/></action>
   <action id="pickup" on="loose_item" seconds="0.5" hands="free" interruptable="false"><take/></action>
   <action id="withdraw" on="storage" seconds="0.5" hands="free" interruptable="false"><take/></action>
   <action id="deposit" seconds="1" interruptable="false"><put/></action>
@@ -966,17 +965,12 @@ TEST_F(ActionLoaderTest, TheSharedActionsLoadAndTheGroupResolvesItsMembers) {
 	write("config/actions/shared.xml", kSharedActions);
 	const EntryLoad		loaded = clean();
 	const EntryLibrary& library = loaded.library;
-	EXPECT_EQ(library.actions.size(), 10U);
+	EXPECT_EQ(library.actions.size(), 9U);
 	ASSERT_TRUE(library.findAction("take").valid());
 	const ActionEntry& take = library.actions[library.findAction("take").index];
 	ASSERT_TRUE(take.group);
 	ASSERT_EQ(take.members.size(), 3U);
 	EXPECT_EQ(take.members[2].handle, library.findAction("withdraw"));
-	ASSERT_TRUE(library.findAction("clear").valid());
-	const ActionEntry& clear = library.actions[library.findAction("clear").index];
-	ASSERT_FALSE(clear.effects.empty());
-	ASSERT_TRUE(std::holds_alternative<TakeEffect>(clear.effects.front()));
-	EXPECT_TRUE(std::get<TakeEffect>(clear.effects.front()).clears);
 	ASSERT_TRUE(library.findAction("deconstruct").valid());
 	const ActionEntry& deconstruct = library.actions[library.findAction("deconstruct").index];
 	ASSERT_FALSE(deconstruct.effects.empty());
@@ -1102,12 +1096,13 @@ TEST_F(WorkLoaderTest, AWorkEntryGivesItsOptionsTextAndItsCardOrLeavesThemOut) {
 TEST_F(WorkLoaderTest, AWorkEntrysTextsAreReadByStatusAndByTheKindOfRootAndAKindGivenTwiceIsRefused) {
 	write("config/work/cutting.xml", R"xml(<colonyWork>
   <category id="hauling" label="Hauling" order="6"/>
+  <category id="construction" label="Construction" order="5"/>
   <work id="cut" goal="harvest" category="hauling" rung="opportunistic_work" label="Cutting {source} for {item}"
         noRoom="Cutting for {item} (no room to carry it)" noRoomForCut="Cutting for {item} (too little room left for another cut)"
         noContainerRoomForCut="Cutting for {item} (too little room in the storage container for another cut)"
         regrowing="Cutting {source} for {item} (regrowing)" card="Harvesting" delivering="Delivering {item}" deliveringCard="Hauling">
     <text root="storage" label="Hauling {item} to storage" noRoom="Hauling to storage ({item}: no room to carry it)"/>
-    <text root="build" label="Fetching {item} for a build site"/>
+    <text root="build" label="Fetching {item} for a build site" category="construction"/>
     <source query="spot"/>
     <chain id="walk"/>
   </work>
@@ -1130,6 +1125,11 @@ TEST_F(WorkLoaderTest, AWorkEntrysTextsAreReadByStatusAndByTheKindOfRootAndAKind
 	EXPECT_EQ(cut.rootTexts[0].noRoom, "Hauling to storage ({item}: no room to carry it)");
 	EXPECT_EQ(cut.rootTexts[1].root, WorkRoot::Build);
 	EXPECT_TRUE(cut.rootTexts[1].noRoom.empty()) << "a text the row leaves out reads as the entry's";
+	EXPECT_FALSE(cut.rootTexts[0].category.has_value()) << "a row naming no category falls under the entry's";
+	ASSERT_TRUE(cut.rootTexts[1].category.has_value());
+	EXPECT_EQ(cut.rootTexts[1].category->handle, library.findCategory("construction"))
+		<< "work for a build falls under the build's category";
+
 
 	const auto written = [&](const char* rows) {
 		write(
@@ -1283,7 +1283,7 @@ TEST_F(WorkLoaderTest, WorkMistakesNameTheEntryAndTheAttribute) {
 		{R"(<work id="w" goal="haul" need="hunger" category="farming" rung="opportunistic_work"><chain id="c"/></work>)",
 		 "<work id=\"w\"> need must be left out; it names the need of a care goal, got \"hunger\""},
 		{R"(<work id="w" goal="mine" need="hunger" category="farming" rung="committed_work"><chain id="c"/></work>)",
-		 "<work id=\"w\"> goal must be one of haul, harvest, clear, craft, build, deconstruct, place_packaged, marked, care, root, got "
+		 "<work id=\"w\"> goal must be one of haul, harvest, craft, build, deconstruct, place_packaged, marked, care, root, got "
 		 "\"mine\""},
 		{R"(<work id="w" goal="haul" mark="chop" category="farming" rung="committed_work"><chain id="c"/></work>)",
 		 "<work id=\"w\"> mark must be left out; it names the kind of mark a marked goal's work works, got \"chop\""},

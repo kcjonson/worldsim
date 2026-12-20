@@ -11,6 +11,7 @@
 #include "../components/SourceReachMemo.h"
 
 #include <assets/AssetRegistry.h>
+#include <assets/Entries.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <world/coordinates/WorldGrid.h>
 
@@ -19,7 +20,15 @@
 namespace ecs {
 
 	void MarkSystem::harvested(const PlaceKey& target) {
-		marks.unmark(target);
+		marks.settle(target);
+	}
+
+	assets::EntryHandle<assets::MarkEntry> MarkSystem::regionKindOf(uint32_t defNameId) const {
+		const assets::AssetDefinition* definition = assets::AssetRegistry::Get().getDefinitionById(defNameId);
+		if (entries == nullptr || definition == nullptr || !definition->capabilities.harvestable.has_value()) {
+			return {};
+		}
+		return entries->findMark(definition->capabilities.harvestable->orderKind);
 	}
 
 	bool MarkSystem::targetGone(const Mark& mark) const {
@@ -74,7 +83,8 @@ namespace ecs {
 				return MarkWait::NeedsTool;
 			}
 		}
-		if (placementExecutor != nullptr && placementExecutor->regrowthEntryCount() > 0 &&
+		// A region's cut removes the thing whether it is ripe or not.
+		if (mark.owner() == MarkOwner::Player && placementExecutor != nullptr && placementExecutor->regrowthEntryCount() > 0 &&
 			worldSourceRegrowingUntil(*placementExecutor, mark.defNameId, mark.position, now).has_value()) {
 			return MarkWait::NotRipe;
 		}
@@ -105,8 +115,9 @@ namespace ecs {
 		if (marks.empty()) {
 			return;
 		}
-		// A mark goes with its thing, and with its goal when the goal registry was cleared under it (a new game): goal ids
-		// start over then, so the goal under its id must be its own.
+		// A player's mark goes with its thing (a region's own scan keeps its marks to what stands on its ground, things
+		// spawned outside the placement index included), and any mark with its goal when the goal registry was cleared under
+		// it (a new game): goal ids start over then, so the goal under its id must be its own.
 		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
 		std::vector<PlaceKey>	gone;
 		std::vector<PlaceKey>	orphaned;
@@ -114,7 +125,7 @@ namespace ecs {
 			const GoalTask* goal = goals.getGoal(mark.goalId);
 			if (goal == nullptr || !goal->marked.has_value() || goal->marked->key != target) {
 				orphaned.push_back(target);
-			} else if (targetGone(mark)) {
+			} else if (mark.owner() == MarkOwner::Player && targetGone(mark)) {
 				gone.push_back(target);
 			}
 		}
@@ -122,7 +133,7 @@ namespace ecs {
 			marks.forget(target);
 		}
 		for (const PlaceKey& target : gone) {
-			marks.unmark(target);
+			marks.settle(target);
 		}
 		const uint64_t version = marks.version();
 		if (++frames >= kWaitInterval) {

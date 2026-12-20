@@ -225,24 +225,6 @@ namespace ecs {
 		return false;
 	}
 
-	bool FootprintBounds::blockedBy(const assets::AssetRegistry& registry, uint32_t defNameId, const world::WorldPoint& position) const {
-		if (!registry.hasCapability(defNameId, assets::CapabilityType::Harvestable)) {
-			return false;
-		}
-		if (contains(position)) {
-			return true;
-		}
-		// The gate's reachers are the very positions a colonist remembers, so the match is exact up to rounding.
-		constexpr double kSamePlaceMeters = 0.001;
-		return std::any_of(reachers.begin(), reachers.end(), [&](const Reacher& reacher) {
-			if (reacher.defNameId != defNameId) {
-				return false;
-			}
-			const glm::dvec2 apart = world::offsetExact(reacher.position, position);
-			return std::abs(apart.x) <= kSamePlaceMeters && std::abs(apart.y) <= kSamePlaceMeters;
-		});
-	}
-
 	GoalTaskRegistry& GoalTaskRegistry::Get() {
 		static GoalTaskRegistry instance;
 		return instance;
@@ -261,9 +243,6 @@ namespace ecs {
 	}
 
 	uint64_t GoalTaskRegistry::createGoal(GoalTask goal) {
-		// Readers of a Clear goal take its footprint without checking for one.
-		assert((goal.type == GoalType::Clear) == goal.clearFootprint.has_value() && "a Clear goal has a footprint, and only a Clear goal does");
-
 		// Assign ID
 		goal.id = nextGoalId++;
 

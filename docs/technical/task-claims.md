@@ -503,11 +503,12 @@ Use(patient), Slot(medical bed). Pickup drops the Use; the bed slot stays until 
 
 ### Build-site clear
 
-The site clear (`clear_site`) names Use(source) on its cut, taken at selection and ending with the chain: it removes what
-stands in the footprint and brings nothing toward a need, so it has no in-flight, takes no cargo over, and is never a
-leg of a gathering. Its source query (`<from goal="blockers"/>`) passes over a blocker another holds, so two colonists
-never cut one, and several clear one site, each his own. What the clearer can't carry drops just outside
-the footprint (`FootprintBounds::nearestOutside`), and the game's drop planner never lays a pile on the
+A foundation clears its site through marks ([Colony orders](./colony-orders.md#region-marks-clearing-through-marks)):
+the site marks each thing on its footprint, and the marked cut (`cut_marked`) names Use(source), taken at selection and
+ending with the chain. It removes the thing and brings nothing toward a need, so it has no in-flight, takes no cargo
+over, and is never a leg of a gathering. Each mark is its own goal, so two colonists never cut one thing, and several
+clear one site, each his own. What the clearer can't carry drops just outside the footprint
+(`FootprintBounds::nearestOutside`), and the game's drop planner never lays a pile on the
 footprint of a foundation not yet built. A loose pile already on a footprint does not hold the site in
 Clearing (only harvestables do); as the foundation enters construction, `ConstructionSystem` drops it
 again just outside, so nothing is built over.
@@ -529,14 +530,13 @@ is work for a colonist and none of it holds the site back. A foundation the dev 
 and bushes included.
 
 The footprint here is the foundation's ring (`FootprintBounds`), as it is for the clear gate, the
-clear goal, the pile move, and the drop planner. A point is on the footprint when it is inside the ring
+site's marks, the pile move, and the drop planner. A point is on the footprint when it is inside the ring
 or on its edge, with the ring's bounding box as the broad phase. The clear gate and baring the ground
 ask more of a placed thing (`FootprintBounds::overlappedBy`): it is on the footprint when its position
 is, or when one of its colliders, as the nav mesh cuts it with its 50 mm pad, meets the ring, so a
 tree whose centre stands just outside with its trunk over the edge is cleared, and one whose trunk
-stops short of the edge is left, even if its canopy hangs over. A colonist remembers a thing only by
-its kind and position, so the gate lists the harvestables it found reaching over from outside on the
-clear goal (`FootprintBounds::reachers`), and the goal is served by those and by what stands inside. For a
+stops short of the edge is left, even if its canopy hangs over. The site marks exactly what the gate
+finds, inside or reaching over, so the work offered is the work the gate waits on. For a
 foundation that is not a rectangle (an L, a diagonal strip), the ground inside its bounding box and
 outside the floor is neither cleared nor bared. "Just outside" is past the ring's nearest edge, which
 for an L can be the inner edge that opens onto the notch.
@@ -1143,10 +1143,9 @@ so a headless run repeats exactly. Tests assert that exactly one colonist wins, 
 The work entries emit one option per (goal, item, entry), their source queries visiting only the remembered
 entries of the defs that give the goal's item (Memory's per-def lists). The sources are a cut toward an
 item (`cut_for_goal`), the loose piles of an item (`haul_pile` to storage or a craft station, `haul_pile_to_site` to a
-build site), and the lower-priority storage containers a storage goal pulls an item from (`pull_from_container`). The
-site clear's one option per clear goal is its work entry's (`clear_site`): its source query ranks the footprint's
-blockers by the same whole trip, passes over those whose claims take them, and offers no row for a goal none of whose
-blockers the colonist knows or holds the tool to cut. A work entry's source query ranks its candidates
+build site), and the lower-priority storage containers a storage goal pulls an item from (`pull_from_container`). A site's
+marks are one option each, ranked by the whole trip to the thing and on to the site, and a mark whose thing the colonist
+does not know or holds no tool to cut offers no row. A work entry's source query ranks its candidates
 (`QueryResult::ranked`), passes over those others' claims take, shows a remembered thing or storage container another
 holds ahead of its pick as a Reserved row of its own, and the option shows its pick.
 

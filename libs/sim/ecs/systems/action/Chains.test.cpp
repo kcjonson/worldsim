@@ -138,8 +138,7 @@ namespace ecs::test {
   <chain id="take_drop_take_deliver"><go to="target"/><do action="take" claims="use source_quantity"/><drop/><do action="sip"/><go to="source"/><do action="take" claims="use source_quantity"/><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>
   <chain id="tool_then_deliver"><go to="target"/><do action="take" claims="use source_quantity"/><go to="source"/><do action="pickup" claims="source_quantity"/><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>
   <chain id="take_then_run_deliver"><go to="source"/><do action="pickup" claims="source_quantity"/><run chain="deliver_carried"/></chain>
-  <action id="clear_cut" label="Clear" on="harvestable" workFrom="durability" skill="Harvesting" hands="free" interruptable="false"><take clears="true"/></action>
-  <chain id="clear_site"><go to="source"/><do action="clear_cut" claims="use"/></chain>
+  <chain id="cut_marked"><go to="source"/><do action="harvest" claims="use"/></chain>
   <query id="beds"><from capability="sleepable"/><weigh fact="distance" by="-1"/></query>
   <action id="doze" label="Doze" seconds="1800" interruptable="true"><restore need="energy" amount="10"/></action>
   <chain id="nap"><go query="beds"/><do action="doze" claims="use"/></chain>
@@ -3527,24 +3526,24 @@ namespace ecs::test {
 		EXPECT_TRUE(indexedClaims(instance).empty()) << "gone from the index in the update the chain ended, before any rebuild";
 	}
 
-	TEST_F(ChainsTest, AClearsSurplusDropsOutsideItsFootprint) {
+	// A region's mark clears its thing: the cut removes it, and what can't be carried drops off the region's footprint.
+	TEST_F(ChainsTest, ARegionMarksCutDropsItsSurplusOutsideTheFootprint) {
 		const EntityID colonist = createColonist();
 		inventory(colonist).carryCapacityKg = 0.0F; // it carries none of the yield
 		GoalTask site;
 		site.type = GoalType::Build;
 		site.owner = GoalOwner::ConstructionGoalSystem;
 		site.destinationEntity = kInvalidEntity;
-		const uint64_t umbrella = GoalTaskRegistry::Get().createGoal(site);
-		GoalTask	   clear;
-		clear.type = GoalType::Clear;
-		clear.owner = GoalOwner::ConstructionGoalSystem;
-		clear.parentGoalId = umbrella;
-		clear.destinationEntity = kInvalidEntity;
-		clear.clearFootprint = rectangleFootprint({-2.0F, -2.0F}, {2.0F, 2.0F});
-		const uint64_t	  clearGoal = GoalTaskRegistry::Get().createGoal(clear);
+		const uint64_t	  umbrella = GoalTaskRegistry::Get().createGoal(site);
 		const ChainTarget bush = remember(colonist, {0.5F, 0.0F}, "StickBush", assets::CapabilityType::Harvestable);
-		ASSERT_TRUE(startChainAt(colonist, "clear_site", 0, {}, {.source = bush, .goal = {.goalId = clearGoal, .rootGoalId = umbrella}}));
-		ASSERT_TRUE(runUntil([&] { return !running(colonist, "clear_site"); }));
+		GoalTask		  mark;
+		mark.type = GoalType::Marked;
+		mark.owner = GoalOwner::MarkRegistry;
+		mark.parentGoalId = umbrella;
+		mark.marked = MarkedThing{.key = *bush.thing(), .region = rectangleFootprint({-2.0F, -2.0F}, {2.0F, 2.0F})};
+		const uint64_t markGoal = GoalTaskRegistry::Get().createGoal(mark);
+		ASSERT_TRUE(startChainAt(colonist, "cut_marked", 0, {}, {.source = bush, .goal = {.goalId = markGoal, .rootGoalId = umbrella}}));
+		ASSERT_TRUE(runUntil([&] { return !running(colonist, "cut_marked"); }));
 		ASSERT_EQ(droppedAt.size(), 1U);
 		EXPECT_FALSE(rectangleFootprint({-2.0F, -2.0F}, {2.0F, 2.0F}).contains(kLanding + droppedAt[0])) << "dropped off the site";
 	}
@@ -4194,23 +4193,6 @@ namespace ecs::test {
 		EXPECT_EQ(claimed(task(colonist), ClaimKind::InFlight), 2U);
 	}
 
-	// A site clear brings nothing toward a need: an entry whose take clears its source may not be a gathering's leg.
-	TEST_F(ChainsTest, TheLoadRefusesGathersOnAnEntryWhoseTakeClearsItsSource) {
-		entries->write("work/test_clearing.xml", R"(<colonyWork>
-  <category id="clearing" label="Clearing" order="5"/>
-  <work id="clear_and_gather" goal="clear" category="clearing" rung="committed_work" gathers="true"><source query="blockers_here"/><chain id="test/clear_site"/></work>
-  <work id="cut_and_gather" goal="harvest" category="clearing" rung="committed_work" gathers="true"><source query="yields_here"/><chain id="test/cut_and_deliver"/></work>
-  <query id="blockers_here"><from goal="blockers"/><weigh fact="distance" by="-1"/></query>
-  <query id="yields_here"><from yields="goal"/><weigh fact="distance" by="-1"/></query>
-</colonyWork>)");
-		const assets::EntryLoad loaded = entries->load();
-		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
-		const ActionEntriesLoad actions = resolveActionEntries(loaded.library);
-		const ChainEntriesLoad	chains = resolveChainEntries(loaded.library, actions.actions, &thoughts->types);
-		const std::string		all = ::testing::PrintToString(chains.errors);
-		EXPECT_NE(all.find("<work id=\\\"clear_and_gather\\\"> has gathers=\\\"true\\\" but its take clears its source"), std::string::npos) << all;
-		EXPECT_EQ(all.find("cut_and_gather"), std::string::npos) << "a cut may gather: " << all;
-	}
 
 	// A craft's waiting texts belong to a craft, and a craft to a craft goal.
 	TEST_F(ChainsTest, TheLoadRefusesACraftsTextsOnOtherWorkAndACraftForAnotherGoal) {

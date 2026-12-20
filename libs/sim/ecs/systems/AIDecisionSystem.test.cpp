@@ -330,9 +330,21 @@ namespace ecs::test {
 			return world->getSystem<AIDecisionSystem>().m_colonyOrigin;
 		}
 
-		/// The memory keys of what `colonist` knows standing on clear goal `goalId`'s footprint: the shipped site clear's
-		/// source query (`blocker`) asked for every candidate it keeps.
-		std::vector<PlaceKey> blockerKeys(EntityID colonist, uint64_t goalId) { return sourceKeys(colonist, goalId, "blocker", 0); }
+		/// A region's mark of kind `kind` on the thing `defNameId` at `at`, shaped as MarkRegistry places one: the region's
+		/// footprint, its goal standing at `destination` under no root.
+		uint64_t
+		regionMark(uint32_t defNameId, glm::vec2 at, const char* kind, const FootprintBounds& footprint, world::WorldPoint destination) {
+			GoalTask mark;
+			mark.type = GoalType::Marked;
+			mark.owner = GoalOwner::MarkRegistry;
+			mark.destinationPosition = destination;
+			mark.marked = MarkedThing{
+				.key = placeKey(kLanding + at, defNameId), .kind = ecs::testing::shippedEntries().findMark(kind), .region = footprint
+			};
+			mark.status = GoalStatus::Available;
+			return GoalTaskRegistry::Get().createGoal(std::move(mark));
+		}
+
 
 		/// The memory keys, in rank order, of every candidate the shipped source query `query` keeps for `colonist` serving
 		/// goal `goalId` with `item` (0 for a goal that names none), asked from where he stands.
@@ -4266,70 +4278,9 @@ namespace ecs::test {
 		EXPECT_EQ(findOption(*getTrace(colonist), [](const EvaluatedOption& o) { return onChain(o, "carry_in"); }), nullptr);
 	}
 
-	// A construction Clear goal is served by any harvestable inside its footprint, whatever it
-	// yields, and by nothing outside it. A bush nearer the colonist but outside is not offered; a bush
-	// and a tree inside are, though they yield different items.
-	TEST_F(AIDecisionSystemTest, ClearHarvestOffersOnlyHarvestablesInsideItsFootprint) {
-		auto& registry = assets::AssetRegistry::Get();
-
-		assets::AssetDefinition bushDef;
-		bushDef.defName = "Flora_TestBush";
-		bushDef.label = "Test Bush";
-		assets::HarvestableCapability cap;
-		cap.yieldDefName = "Berry";
-		cap.destructive = false;
-		cap.regrowthTime = 60.0F;
-		bushDef.capabilities.harvestable = cap;
-		registry.registerTestDefinition(std::move(bushDef));
-		const uint32_t bushId = registry.getDefNameId("Flora_TestBush");
-		assets::AssetDefinition treeDef;
-		treeDef.defName = "Flora_TestTree";
-		treeDef.label = "Test Tree";
-		treeDef.capabilities.harvestable = assets::HarvestableCapability{};
-		treeDef.capabilities.harvestable->yieldDefName = "Wood";
-		registry.registerTestDefinition(std::move(treeDef));
-		const uint32_t treeId = registry.getDefNameId("Flora_TestTree");
-
-		auto colonist = createHuman({0.0F, 0.0F});
-		setNeedValue(colonist, "hunger", 100.0F);
-		setNeedValue(colonist, "thirst", 100.0F);
-		setNeedValue(colonist, "energy", 100.0F);
-		setNeedValue(colonist, "bladder", 100.0F);
-
-		const glm::vec2 outside{1.0F, 0.0F};
-		const glm::vec2 inside{20.0F, 0.0F};
-		const glm::vec2 treeInside{22.0F, 0.0F};
-		addKnownEntity(colonist, outside, bushId, assets::CapabilityType::Harvestable);
-		addKnownEntity(colonist, inside, bushId, assets::CapabilityType::Harvestable);
-		addKnownEntity(colonist, treeInside, treeId, assets::CapabilityType::Harvestable);
-
-		GoalTask clear;
-		clear.type = GoalType::Clear;
-		clear.owner = GoalOwner::ConstructionGoalSystem;
-		clear.destinationPosition = fromLanding(20.0F, 0.0F);
-		clear.clearFootprint = rectangleFootprint({16.0F, -4.0F}, {24.0F, 4.0F});
-		clear.status = GoalStatus::Available;
-		const uint64_t clearGoal = GoalTaskRegistry::Get().createGoal(std::move(clear));
-
-		world->update(0.016F);
-
-		auto* task = getTask(colonist);
-		ASSERT_NE(task, nullptr);
-		ASSERT_TRUE(running(colonist, "clear_site"));
-		EXPECT_EQ(std::get<PlaceKey>(task->chain.source.identity), placeKey(kLanding + inside, bushId))
-			<< "only a blocker inside the footprint serves a clear";
-		const auto& options = getTrace(colonist)->options;
-		EXPECT_EQ(std::count_if(options.begin(), options.end(), [&](const EvaluatedOption& o) { return o.chainGoalId == clearGoal; }), 1)
-			<< "one option stands for the clear";
-		std::vector<PlaceKey> offered = blockerKeys(colonist, clearGoal);
-		std::sort(offered.begin(), offered.end());
-		std::vector<PlaceKey> expected{placeKey(kLanding + inside, bushId), placeKey(kLanding + treeInside, treeId)};
-		std::sort(expected.begin(), expected.end());
-		EXPECT_EQ(offered, expected) << "both blockers inside, and nothing else";
-	}
-
-	// A clear removes its blocker whatever it would give, so a bush regrowing from an earlier cut is cleared all the same.
-	TEST_F(AIDecisionSystemTest, ARegrowingBlockerIsClearedAllTheSame) {
+	// A region's mark removes its thing whatever it would give, so a bush regrowing from an earlier cut is cleared all the
+	// same.
+	TEST_F(AIDecisionSystemTest, ARegrowingThingARegionMarkedIsClearedAllTheSame) {
 		auto&					registry = assets::AssetRegistry::Get();
 		assets::AssetDefinition bushDef;
 		bushDef.defName = "Flora_TestBush";
@@ -4350,19 +4301,14 @@ namespace ecs::test {
 		satisfyAllNeeds(*getNeeds(colonist));
 		const glm::vec2 inside{20.0F, 0.0F};
 		addKnownEntity(colonist, inside, bushId, assets::CapabilityType::Harvestable);
-		GoalTask clear;
-		clear.type = GoalType::Clear;
-		clear.owner = GoalOwner::ConstructionGoalSystem;
-		clear.destinationPosition = kLanding + inside;
-		clear.clearFootprint = rectangleFootprint({16.0F, -4.0F}, {24.0F, 4.0F});
-		clear.status = GoalStatus::Available;
-		GoalTaskRegistry::Get().createGoal(std::move(clear));
+		regionMark(bushId, inside, "harvest", rectangleFootprint({16.0F, -4.0F}, {24.0F, 4.0F}), kLanding + inside);
+
 
 		world->update(0.016F);
 
-		ASSERT_TRUE(running(colonist, "clear_site")) << "a regrowing bush was passed over";
+		ASSERT_TRUE(running(colonist, "cut_marked")) << "a regrowing bush was passed over";
 		EXPECT_EQ(std::get<PlaceKey>(getTask(colonist)->chain.source.identity), placeKey(kLanding + inside, bushId));
-		for (int tick = 0; tick < 40 && running(colonist, "clear_site"); ++tick) {
+		for (int tick = 0; tick < 40 && running(colonist, "cut_marked"); ++tick) {
 			world->update(0.1F);
 		}
 		EXPECT_EQ(world->getComponent<Inventory>(colonist)->getQuantity("Berry"), 2U) << "the clear's cut landed";
@@ -11005,13 +10951,11 @@ namespace ecs::test {
 		ASSERT_GE(inFootprint.size(), 4U);
 
 		GoalTaskRegistry::Get().clear();
-		GoalTask clear;
-		clear.type				  = GoalType::Clear;
-		clear.owner				  = GoalOwner::ConstructionGoalSystem;
-		clear.destinationPosition = kLanding + centre;
-		clear.clearFootprint	  = rectangleFootprint(centre - glm::vec2{4.5F, 4.5F}, centre + glm::vec2{4.5F, 4.5F});
-		clear.status			  = GoalStatus::Available;
-		GoalTaskRegistry::Get().createGoal(std::move(clear));
+		const FootprintBounds footprint = rectangleFootprint(centre - glm::vec2{4.5F, 4.5F}, centre + glm::vec2{4.5F, 4.5F});
+		for (const glm::vec2 p : inFootprint) {
+			regionMark(oakId, p, "chop", footprint, kLanding + centre);
+		}
+
 
 		const EntityID colonist = createColonist(centre + glm::vec2{-16.5F, 0.0F});
 		world->addComponent<Action>(colonist, Action{});
@@ -11042,10 +10986,10 @@ namespace ecs::test {
 			ASSERT_FALSE(nav->inSimArea(kLanding + here) && !nav->isOnMesh(kLanding + here)) << "the stranded recovery would fire at (" << here.x << ", " << here.y
 																	   << "), tick " << i;
 			const Task& task = *getTask(colonist);
-			if (running(colonist, "clear_site") && task.instanceId != 0) {
+			if (running(colonist, "cut_marked") && task.instanceId != 0) {
 				harvestTasks.insert(task.instanceId);
 			}
-			const bool harvesting = performing(colonist, "clear");
+			const bool harvesting = performing(colonist, "harvest");
 			harvestsStarted += harvesting && !wasHarvesting ? 1 : 0;
 			wasHarvesting = harvesting;
 		}

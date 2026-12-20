@@ -1,6 +1,9 @@
 #include "ConstructionSystem.h"
 
 #include "GoalSystemHelpers.h"
+#include "MarkSystem.h"
+#include "TimeSystem.h"
+
 
 #include "../ColliderEntityIndex.h"
 #include "../GoalTaskRegistry.h"
@@ -74,9 +77,13 @@ namespace ecs {
 			return decision;
 		}
 
+		// Something stands on the footprint: it is marked for clearing and the materials wait. A site already waiting for its
+		// materials keeps waiting rather than going back to Clearing.
 		if (!footprintClear) {
-			decision.nextPhase = StructureBlueprint::BuildPhase::Clearing;
-			decision.emitClearGoals = true;
+			decision.nextPhase = blueprint.phase == StructureBlueprint::BuildPhase::AwaitingMaterials
+									 ? StructureBlueprint::BuildPhase::AwaitingMaterials
+									 : StructureBlueprint::BuildPhase::Clearing;
+			decision.materialsHeld = true;
 			return decision;
 		}
 
@@ -108,7 +115,7 @@ namespace ecs {
 
 		// Track which blueprint entities currently own goals so we can clean up goals for
 		// blueprints that vanished or completed (BuildGoalSystem's cleanup shape). A blueprint
-		// can own several goals (a Clear, a Harvest per material, a Build), so
+		// can own several goals (a Harvest per material, a Build), so
 		// this is the set of destination entities, not goal ids.
 		std::unordered_set<EntityID> entitiesWithGoals;
 		for (const auto* goal : registry.getGoalsByOwner(GoalOwner::ConstructionGoalSystem)) {
@@ -168,21 +175,19 @@ namespace ecs {
 			}
 
 			// Walls and openings have no clear phase: they sit on a cleared, built host, so
-			// the footprint is clear by construction. A foundation queries its footprint while clearing,
-			// and once more as its materials complete, on the way into UnderConstruction: flora placed
-			// after the site left Clearing (a chunk processed late) sends it back to Clearing then.
-			// Between the two it is not rescanned (editing the footprint puts it back to Clearing).
+			// the footprint is clear by construction. A foundation keeps its footprint clear until its
+			// building starts: while it is Clearing or AwaitingMaterials it is scanned every pass, and
+			// what turns up on it (flora placed late, a plant spawned there) is marked at once.
 			const bool materialsDone = blueprint.materialsComplete();
 			const bool isFoundation = !isWall && !isOpening;
-			const bool checkFootprint =
-				isFoundation && (blueprint.phase == StructureBlueprint::BuildPhase::Clearing ||
-								 (blueprint.phase == StructureBlueprint::BuildPhase::AwaitingMaterials && materialsDone));
-			if (checkFootprint && !gatheredSpawned) {
+			const bool keepsClear = isFoundation && (blueprint.phase == StructureBlueprint::BuildPhase::Clearing ||
+													 blueprint.phase == StructureBlueprint::BuildPhase::AwaitingMaterials);
+			if (keepsClear && !gatheredSpawned) {
 				gatherSpawnedHarvestables();
 				gatheredSpawned = true;
 			}
 			std::optional<FootprintBounds> scanned;
-			if (checkFootprint && m_constructionWorld != nullptr) {
+			if (keepsClear && m_constructionWorld != nullptr) {
 				scanned = footprintBounds(graphId);
 			}
 			const bool footprintClear = !scanned.has_value() || isFootprintClear(*scanned);
@@ -193,9 +198,11 @@ namespace ecs {
 			// Build tick, so we never downgrade out of Complete here.
 			if (blueprint.phase != StructureBlueprint::BuildPhase::Complete) {
 				// A foundation is built on bare ground: what is left on its footprint goes as building starts.
+				// Keep-clear ends there, and the site's marks go with it.
 				if (isFoundation && m_constructionWorld != nullptr && blueprint.phase != StructureBlueprint::BuildPhase::UnderConstruction &&
 					decision.nextPhase == StructureBlueprint::BuildPhase::UnderConstruction) {
 					m_sitesEnteringConstruction.push_back(footprintBounds(graphId));
+					dropSiteMarks(entity);
 				}
 				blueprint.phase = decision.nextPhase;
 			}
@@ -209,17 +216,18 @@ namespace ecs {
 			const GoalStatus umbrellaStatus = decision.emitBuildGoal ? GoalStatus::Available : GoalStatus::Blocked;
 			const uint64_t	 umbrellaId = ensureUmbrellaGoal(entity, structure, blueprint, umbrellaStatus);
 
-			if (decision.emitClearGoals && scanned.has_value()) {
-				emitClearGoals(entity, *scanned, umbrellaId);
+			// The site's marks follow what the scan found, each a child of the umbrella.
+			if (scanned.has_value() && decision.nextPhase != StructureBlueprint::BuildPhase::UnderConstruction) {
+				markSite(entity, *scanned, umbrellaId);
+			}
+			if (decision.materialsHeld) {
+				holdMaterialGoals(umbrellaId);
 			} else if (decision.emitMaterialGoals) {
-				// Footprint is clear: the clear-Harvest child is obsolete, drop it; keep the
-				// per-material Harvest children for what the manifest still lacks.
-				retireChildGoals(entity, umbrellaId, /*keepMaterialChildren=*/true);
 				emitMaterialGoals(entity, blueprint, umbrellaId);
 			} else if (decision.emitBuildGoal) {
-				// Materials staged: no child goals remain relevant; the umbrella is now Available
+				// Materials staged: no material goals remain relevant; the umbrella is now Available
 				// and ActionSystem advances workDone directly.
-				retireChildGoals(entity, umbrellaId, /*keepMaterialChildren=*/false);
+				retireMaterialGoals(entity, umbrellaId);
 			}
 
 			entitiesWithGoals.erase(entity);
@@ -386,7 +394,29 @@ namespace ecs {
 		}
 	}
 
+	void ConstructionSystem::dropSiteMarks(EntityID blueprintEntity) {
+		if (auto* marks = world->tryGetSystem<MarkSystem>()) {
+			marks->registry().dropRegion(blueprintEntity);
+		}
+	}
+
+	void ConstructionSystem::markSite(EntityID blueprintEntity, const FootprintBounds& footprint, uint64_t umbrellaGoalId) {
+		auto* marks = world->tryGetSystem<MarkSystem>();
+		if (marks == nullptr) {
+			return;
+		}
+		std::vector<RegionThing> things;
+		things.reserve(m_onSite.size());
+		for (const OnSite& thing : m_onSite) {
+			things.push_back({.kind = marks->regionKindOf(thing.defNameId), .defNameId = thing.defNameId, .position = thing.position});
+		}
+		marks->registry().keepRegion(
+			MarkRegion{.owner = blueprintEntity, .rootGoalId = umbrellaGoalId, .footprint = footprint}, things, simulationSeconds(*world)
+		);
+	}
+
 	void ConstructionSystem::resetBlueprintGoals(EntityID blueprintEntity) {
+		dropSiteMarks(blueprintEntity);
 		auto&		registry = GoalTaskRegistry::Get();
 		const auto* goal = registry.getGoalByDestination(blueprintEntity);
 		while (goal != nullptr) {
@@ -412,21 +442,27 @@ namespace ecs {
 			goal.destinationPosition = site;
 			goal.builderSpots = spots;
 		});
-		const FootprintBounds footprint = footprintBounds(structure->graphId);
 		std::vector<uint64_t> children;
 		for (const auto* child : registry.getChildGoals(umbrellaId)) {
-			children.push_back(child->id);
+			// The site's marks are the mark registry's, and follow the rescan below.
+			if (child->type != GoalType::Marked) {
+				children.push_back(child->id);
+			}
 		}
 		for (const uint64_t child : children) {
-			registry.updateGoal(child, [&site, &footprint](GoalTask& goal) {
-				if (goal.type == GoalType::Clear) {
-					goal.clearFootprint = footprint;
-					goal.destinationPosition = footprint.interiorPoint();
-				} else {
-					goal.destinationPosition = site;
-				}
-			});
+			registry.updateGoal(child, [&site](GoalTask& goal) { goal.destinationPosition = site; });
 		}
+		// The new outline is scanned at once: marks outside it go, and what the added ground holds is marked.
+		const auto* blueprint = world->getComponent<StructureBlueprint>(blueprintEntity);
+		if (blueprint == nullptr || (blueprint->phase != StructureBlueprint::BuildPhase::Clearing &&
+									 blueprint->phase != StructureBlueprint::BuildPhase::AwaitingMaterials)) {
+			dropSiteMarks(blueprintEntity);
+			return;
+		}
+		gatherSpawnedHarvestables();
+		const FootprintBounds footprint = footprintBounds(structure->graphId);
+		(void)isFootprintClear(footprint);
+		markSite(blueprintEntity, footprint, umbrellaId);
 	}
 
 	std::vector<FootprintBounds> constructionSiteFootprints(const construction::ConstructionWorld& world) {
@@ -459,20 +495,18 @@ namespace ecs {
 		}
 	}
 
-	bool ConstructionSystem::isFootprintClear(FootprintBounds& bounds) const {
+	bool ConstructionSystem::isFootprintClear(const FootprintBounds& bounds) {
 		auto& assetRegistry = assets::AssetRegistry::Get();
 		bool  clear = true;
-		bounds.reachers.clear();
-		// Inside the ring blocks; outside it, a body reaching over the edge blocks and is listed for the clear goal.
+		m_onSite.clear();
+		// Inside the ring, or with a body reaching over its edge from outside.
 		const auto check = [&](uint32_t defNameId, const assets::PlacedEntity& placed) {
 			if (!assetRegistry.hasCapability(defNameId, assets::CapabilityType::Harvestable) ||
 				!bounds.overlappedBy(assetRegistry, placed)) {
 				return;
 			}
 			clear = false;
-			if (!bounds.contains(placed.point)) {
-				bounds.reachers.push_back({defNameId, placed.point});
-			}
+			m_onSite.push_back({.defNameId = defNameId, .position = placed.point});
 		};
 
 		for (const SpawnedHarvestable& spawned : m_spawnedHarvestables) {
@@ -533,36 +567,6 @@ namespace ecs {
 		return segment->state == construction::FoundationState::Built;
 	}
 
-	void ConstructionSystem::emitClearGoals(EntityID blueprintEntity, const FootprintBounds& bounds, uint64_t umbrellaGoalId) {
-		auto& registry = GoalTaskRegistry::Get();
-
-		// One Clear CHILD per blueprint, served by any harvestable a colonist knows on the footprint
-		// (blockedBy); each such harvest removes its blocker. The goal keeps one identity until the
-		// footprint is empty (update() then retires it via retireChildGoals), so several colonists
-		// clearing different blockers never see it vanish under them; only its list of what reaches
-		// over the edge follows the gate's latest scan. The yield stays with the colonist; once
-		// materials are due, it carries in any of it the site needs.
-		// The child hangs under the umbrella (parentGoalId set) so it is owned/cleaned alongside the
-		// blueprint without fighting the umbrella for the single-top-level-per-destination slot.
-		for (const auto* child : registry.getChildGoals(umbrellaGoalId)) {
-			if (child->type == GoalType::Clear) {
-				registry.updateGoal(child->id, [&bounds](GoalTask& goal) { goal.clearFootprint = bounds; });
-				return;
-			}
-		}
-
-		GoalTask clearGoal;
-		clearGoal.type = GoalType::Clear;
-		clearGoal.owner = GoalOwner::ConstructionGoalSystem;
-		clearGoal.destinationEntity = blueprintEntity;
-		clearGoal.destinationPosition = bounds.interiorPoint();
-		clearGoal.clearFootprint = bounds;
-		clearGoal.parentGoalId = umbrellaGoalId; // child of the umbrella: skips the destination guard
-		clearGoal.status = GoalStatus::Available;
-		registry.createGoal(std::move(clearGoal));
-		LOG_DEBUG(Engine, "[Construction] Emitted Clear goal for blueprint %u", static_cast<uint32_t>(blueprintEntity));
-	}
-
 	void ConstructionSystem::emitMaterialGoals(EntityID blueprintEntity, const StructureBlueprint& blueprint, uint64_t umbrellaGoalId) {
 		auto& registry = GoalTaskRegistry::Get();
 		auto& assetRegistry = assets::AssetRegistry::Get();
@@ -585,17 +589,25 @@ namespace ecs {
 
 		std::vector<uint32_t> harvested;
 		std::vector<uint64_t> retired;
+		std::vector<uint64_t> reopened;
 		for (const auto* child : registry.getChildGoals(umbrellaGoalId)) {
-			if (child->type == GoalType::Clear) {
+			if (child->type != GoalType::Harvest) {
 				continue;
 			}
 			const bool wanted = std::find(due.begin(), due.end(), child->yieldDefNameId) != due.end() &&
 								std::find(harvested.begin(), harvested.end(), child->yieldDefNameId) == harvested.end();
 			if (wanted) {
 				harvested.push_back(child->yieldDefNameId);
+				if (child->status != GoalStatus::Available) {
+					reopened.push_back(child->id);
+				}
 			} else {
 				retired.push_back(child->id);
 			}
+		for (uint64_t id : reopened) {
+			registry.updateGoal(id, [](GoalTask& goal) { goal.status = GoalStatus::Available; });
+		}
+
 		}
 		for (uint64_t id : retired) {
 			registry.removeGoal(id);
@@ -977,6 +989,7 @@ namespace ecs {
 		// so the slot is free for the Deconstruct goal.
 		const auto* existing = registry.getGoalByDestination(blueprintEntity);
 		if (existing != nullptr && existing->type != GoalType::Deconstruct) {
+			dropSiteMarks(blueprintEntity);
 			registry.removeGoalWithChildren(existing->id);
 			existing = nullptr;
 		}
@@ -1092,22 +1105,30 @@ namespace ecs {
 		return credited;
 	}
 
-	void ConstructionSystem::retireChildGoals(EntityID blueprintEntity, uint64_t umbrellaGoalId, bool keepMaterialChildren) {
+	void ConstructionSystem::retireMaterialGoals(EntityID blueprintEntity, uint64_t umbrellaGoalId) {
 		auto& registry = GoalTaskRegistry::Get();
 
 		std::vector<uint64_t> toRemove;
 		for (const auto* child : registry.getChildGoals(umbrellaGoalId)) {
-			if (child->destinationEntity != blueprintEntity) {
-				continue;
+			if (child->destinationEntity == blueprintEntity && child->type == GoalType::Harvest) {
+				toRemove.push_back(child->id);
 			}
-			// When keeping material children, retire only the clear goal.
-			if (keepMaterialChildren && child->type != GoalType::Clear) {
-				continue;
-			}
-			toRemove.push_back(child->id);
 		}
 		for (uint64_t id : toRemove) {
 			registry.removeGoalWithChildren(id);
+		}
+	}
+
+	void ConstructionSystem::holdMaterialGoals(uint64_t umbrellaGoalId) {
+		auto&				  registry = GoalTaskRegistry::Get();
+		std::vector<uint64_t> held;
+		for (const auto* child : registry.getChildGoals(umbrellaGoalId)) {
+			if (child->type == GoalType::Harvest && child->status != GoalStatus::Blocked) {
+				held.push_back(child->id);
+			}
+		}
+		for (uint64_t id : held) {
+			registry.updateGoal(id, [](GoalTask& goal) { goal.status = GoalStatus::Blocked; });
 		}
 	}
 

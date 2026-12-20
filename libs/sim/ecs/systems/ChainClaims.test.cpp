@@ -711,20 +711,23 @@ namespace ecs::test {
 		const glm::vec2 sitePos{4.0F, 4.0F};
 		const glm::vec2 bushPos{4.5F, 4.5F};
 		const Site		site = constructionSite(sitePos, "Wood", 4);
-		GoalTask		clear;
-		clear.type = GoalType::Clear;
-		clear.owner = GoalOwner::ConstructionGoalSystem;
-		clear.destinationEntity = site.blueprint;
-		clear.destinationPosition = kLanding + sitePos;
-		clear.clearFootprint = rectangleFootprint({3.0F, 3.0F}, {6.0F, 6.0F});
-		clear.parentGoalId = site.umbrella;
-		GoalTaskRegistry::Get().createGoal(std::move(clear));
+		GoalTask		mark;
+		mark.type = GoalType::Marked;
+		mark.owner = GoalOwner::MarkRegistry;
+		mark.destinationPosition = kLanding + sitePos;
+		mark.marked = MarkedThing{
+			.key = placeKey(kLanding + bushPos, assets::AssetRegistry::Get().getDefNameId("StickBush")),
+			.kind = ecs::testing::shippedEntries().findMark("harvest"),
+			.region = rectangleFootprint({3.0F, 3.0F}, {6.0F, 6.0F}),
+		};
+		mark.parentGoalId = site.umbrella;
+		GoalTaskRegistry::Get().createGoal(std::move(mark));
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		remember(colonist, bushPos, "StickBush", assets::CapabilityType::Harvestable);
 
 		decide(colonist);
 		const Task& task = *getTask(colonist);
-		ASSERT_TRUE(running(colonist, "clear_site"));
+		ASSERT_TRUE(running(colonist, "cut_marked"));
 		ASSERT_EQ(task.claims.size(), 1);
 		EXPECT_EQ(task.claims[0].kind(), ClaimKind::Use);
 	}
@@ -3609,7 +3612,6 @@ namespace ecs::test {
 		const Site	   site = fibreSite({0.0F, 30.0F}, 3);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		rememberReeds(colonist, {{1.0F, 0.0F}});
-		// A skilled cutter, so a clear at his feet outscores the long walk to the site.
 		world->addComponent<Skills>(colonist, Skills{}).setLevel("Farming", 10.0F);
 		ASSERT_TRUE(run([&] { return carryingIn(colonist) && carriedFibre(colonist) == 3U; }));
 		const uint64_t gathering = getTask(colonist)->instanceId;
@@ -3634,21 +3636,24 @@ namespace ecs::test {
 		thistle.capabilities.harvestable->destructive = true;
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(thistle));
 		const glm::vec2 weed = world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point) + glm::vec2{0.4F, 0.4F};
-		GoalTask		clear;
-		clear.type = GoalType::Clear;
-		clear.owner = GoalOwner::ConstructionGoalSystem;
-		clear.destinationEntity = site.blueprint;
-		clear.destinationPosition = fromLanding(0.0F, 30.0F);
-		clear.clearFootprint = rectangleFootprint(weed - 0.2F, weed + 0.2F);
-		clear.parentGoalId = site.umbrella;
-		const uint64_t clearGoal = GoalTaskRegistry::Get().createGoal(std::move(clear));
+		GoalTask		mark;
+		mark.type = GoalType::Marked;
+		mark.owner = GoalOwner::MarkRegistry;
+		mark.destinationPosition = kLanding + weed; // inside its footprint, as MarkRegistry places a region mark's goal
+		mark.marked = MarkedThing{
+			.key = placeKey(kLanding + weed, assets::AssetRegistry::Get().getDefNameId("Thistle")),
+			.kind = ecs::testing::shippedEntries().findMark("harvest"),
+			.region = rectangleFootprint(weed - 0.2F, weed + 0.2F),
+		};
+		mark.parentGoalId = site.umbrella;
+		const uint64_t clearGoal = GoalTaskRegistry::Get().createGoal(std::move(mark));
 		remember(colonist, weed, "Thistle", assets::CapabilityType::Harvestable);
 
 		bool cleared = false;
 		bool clearTookTheGoods = false;
 		ASSERT_TRUE(run([&] {
 			const Task& task = *getTask(colonist);
-			if (!cleared && running(colonist, "clear_site") && task.chain.goal.goalId == clearGoal) {
+			if (!cleared && running(colonist, "cut_marked") && task.chain.goal.goalId == clearGoal) {
 				cleared = true;
 				clearTookTheGoods = task.instanceId == gathering || claimOf(task, ClaimKind::Inbound).has_value();
 			}

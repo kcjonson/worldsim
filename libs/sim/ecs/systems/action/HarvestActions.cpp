@@ -57,19 +57,19 @@ namespace ecs {
 
 	} // namespace
 
-	bool
-	ActionSystem::applyTake(const TakeRow& row, const Action& action, world::WorldPoint colonistPosition, Inventory& inventory, Memory& memory) {
+	bool ActionSystem::applyTake(const Action& action, world::WorldPoint colonistPosition, Inventory& inventory, Memory& memory) {
 		if (action.hasPackagedThing()) {
 			return liftPackaged(action, inventory);
 		}
 		if (!action.hasTakeSource()) {
 			return refuseWithoutTarget(action, "take");
 		}
-		return takeFromSource(row.clears, action, colonistPosition, inventory, memory);
+		return takeFromSource(action, colonistPosition, inventory, memory);
 	}
 
-	bool ActionSystem::takeFromSource(bool clears, const Action& action, world::WorldPoint colonistPosition, Inventory& inventory, Memory& memory) {
-		const auto& source = action.takeSource();
+	bool ActionSystem::takeFromSource(const Action& action, world::WorldPoint colonistPosition, Inventory& inventory, Memory& memory) {
+		const auto&				source = action.takeSource();
+		const bool				clears = source.clears;
 		const world::WorldPoint sourceAt = source.sourcePosition;
 
 		auto& harvestRegistry = assets::AssetRegistry::Get();
@@ -112,7 +112,7 @@ namespace ecs {
 		};
 
 		// Yield the colonist couldn't carry off drops as one loose, haulable pile: beside the source, or
-		// for a footprint clear just outside the footprint.
+		// for a region's clear just outside its footprint.
 		const auto dropUncarried = [&](uint32_t quantity) {
 			if (quantity == 0 || !m_onDropResource) {
 				return;
@@ -279,7 +279,7 @@ namespace ecs {
 			// always falls -- even if the colonist's hands were already full (added == 0), the
 			// whole yield still drops and the source is removed, so no wood is lost and no stump
 			// lingers. Everything else (one-hand) stacks into the pack and only touches the
-			// source when something fits, except a footprint clear, which removes it regardless
+			// source when something fits, except a region's clear, which removes it regardless
 			// and drops what doesn't fit, like a fell.
 			const bool isTwoHand = ecs::itemIsTwoHand(harvestRegistry, source.itemDefName);
 
