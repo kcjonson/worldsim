@@ -1,5 +1,6 @@
 #include "MarkMarkers.h"
 
+#include <assets/AssetMarks.h>
 #include <assets/AssetRegistry.h>
 #include <assets/placement/InstanceTransform.h>
 #include <assets/placement/PlacementExecutor.h>
@@ -8,6 +9,7 @@
 #include <theme/Tokens.h>
 
 #include <cedar/primitives/Primitives.h>
+#include <glm/common.hpp>
 #include <sitka/icons/IconService.h>
 #include <sitka/theme/Theme.h>
 
@@ -60,14 +62,20 @@ namespace world_sim {
 		return {};
 	}
 
-	std::optional<glm::vec2> MarkMarkers::topOffset(const ecs::Mark& mark, const assets::PlacementExecutor& placement) {
+	bool markBadgeShows(
+		const assets::AssetDefinition* def, std::string_view kind, float drawnHeight, const world::WorldCamera& camera, float pixelsPerMeter
+	) {
+		return def == nullptr || !assets::ownMarkReads(*def, kind, camera.worldDistanceToScreen(drawnHeight, pixelsPerMeter));
+	}
+
+	const MarkMarkers::Top* MarkMarkers::placedTop(const ecs::Mark& mark, const assets::PlacementExecutor& placement) {
 		const auto cached = tops.find(mark.target);
 		if (cached != tops.end() && cached->second.placementRevision == placement.indexRevision()) {
-			return cached->second.offset;
+			return cached->second.offset.has_value() ? &cached->second : nullptr;
 		}
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		const std::string&	   defName = registry.getDefName(mark.defNameId);
-		Top					   top{.placementRevision = placement.indexRevision()};
+		Top					   top{.def = registry.getDefinition(defName), .placementRevision = placement.indexRevision()};
 		for (const assets::PlacementExecutor::PlacedHit& hit : placement.placedNear(mark.position, kResolveMeters)) {
 			const assets::PlacedEntity& thing = *hit.entity;
 			if (thing.defName != defName || ecs::placeKey(thing.point, mark.defNameId) != mark.target) {
@@ -81,27 +89,36 @@ namespace world_sim {
 									 cached->second.rotation == thing.rotation;
 			if (sameDrawing) {
 				top.highest = cached->second.highest;
+				top.lowest = cached->second.lowest;
+				top.left = cached->second.left;
+				top.right = cached->second.right;
 			} else if (const assets::AssetSilhouette* silhouette = registry.getSilhouette(thing.templateId);
 					   silhouette != nullptr && silhouette->valid) {
-				// The silhouette's highest point as drawn, from the thing's point: its rings turned and scaled as the renderers place it.
+				// The silhouette's bounds as drawn, from the thing's point: its rings turned and scaled as the renderers place it.
 				const assets::InstanceTransform drawn({0.0F, 0.0F}, thing.rotation, thing.scale);
-				float							highest = std::numeric_limits<float>::max();
+				glm::vec2						least(std::numeric_limits<float>::max());
+				glm::vec2						most(std::numeric_limits<float>::lowest());
 				for (const geometry::Ring& ring : silhouette->rings) {
 					for (const geometry::Vec2i64& millimetres : ring) {
 						const cedar::Vec2 local = geometry::dequantize(millimetres);
-						highest = std::min(highest, drawn.toWorld({local.x, local.y}).y);
+						const cedar::Vec2 point = drawn.toWorld({local.x, local.y});
+						least = glm::min(least, glm::vec2(point.x, point.y));
+						most = glm::max(most, glm::vec2(point.x, point.y));
 					}
 				}
-				if (highest != std::numeric_limits<float>::max()) {
-					top.highest = highest;
+				if (least.y != std::numeric_limits<float>::max()) {
+					top.highest = least.y;
+					top.lowest = most.y;
+					top.left = least.x;
+					top.right = most.x;
 				}
 			}
 			// The offset is taken from the mark's place, which the thing's point rounds into.
 			top.offset = glm::vec2(0.0F, top.highest) + glm::vec2(world::offset(mark.position, thing.point));
 			break;
 		}
-		tops.insert_or_assign(mark.target, top);
-		return top.offset;
+		const auto stored = tops.insert_or_assign(mark.target, top).first;
+		return stored->second.offset.has_value() ? &stored->second : nullptr;
 	}
 
 	void MarkMarkers::render(const RenderArgs& args) {
@@ -136,18 +153,37 @@ namespace world_sim {
 				continue;
 			}
 			// A kept top is a map lookup; a mark's thing is looked for only once each time the placed chunks change.
-			const std::optional<glm::vec2> top = topOffset(mark, args.placement);
-			if (!top.has_value()) {
+			const Top* top = placedTop(mark, args.placement);
+			if (top == nullptr) {
 				continue;
 			}
-			cedar::Vec2 screen = args.camera.worldToScreen(mark.position + *top, args.viewportW, args.viewportH, args.pixelsPerMeter);
+			cedar::Vec2 screen = args.camera.worldToScreen(mark.position + *top->offset, args.viewportW, args.viewportH, args.pixelsPerMeter);
 			screen.y -= lift;
+			const assets::MarkEntry& kind = args.entries.marks[mark.kind.index];
+			const bool				 waiting = mark.wait != ecs::MarkWait::None;
+			if (!markBadgeShows(top->def, kind.id, top->lowest - top->highest, args.camera, args.pixelsPerMeter)) {
+				// The thing's own mark stands in for the badge; the pointer over the thing reads why it waits.
+				if (waiting && args.pointer.has_value()) {
+					const glm::vec2	  base = *top->offset - glm::vec2(0.0F, top->highest);
+					const cedar::Vec2 corner = args.camera.worldToScreen(
+						mark.position + base + glm::vec2(top->left, top->highest), args.viewportW, args.viewportH, args.pixelsPerMeter
+					);
+					const cedar::Vec2 opposite = args.camera.worldToScreen(
+						mark.position + base + glm::vec2(top->right, top->lowest), args.viewportW, args.viewportH, args.pixelsPerMeter
+					);
+					const glm::vec2 at = *args.pointer;
+					if (at.x >= std::min(corner.x, opposite.x) && at.x <= std::max(corner.x, opposite.x) &&
+						at.y >= std::min(corner.y, opposite.y) && at.y <= std::max(corner.y, opposite.y)) {
+						hovered = &mark;
+						hoveredAt = screen;
+					}
+				}
+				continue;
+			}
 			if (screen.x < -radius || screen.y < -radius || screen.x > width + radius || screen.y > height + radius) {
 				continue;
 			}
-			const assets::MarkEntry& kind = args.entries.marks[mark.kind.index];
-			const cedar::Color		 colour = args.theme.get(kindColours[mark.kind.index]);
-			const bool				 waiting = mark.wait != ecs::MarkWait::None;
+			const cedar::Color colour = args.theme.get(kindColours[mark.kind.index]);
 			const std::string		 id = badgeId(target);
 			// Ready: the kind's colour fills the plate under a dark icon. Waiting: a dark plate, the kind's colour in
 			// the rim and the icon, so the kind still reads and the two never look alike.

@@ -39,9 +39,9 @@ namespace assets {
 	inline constexpr float kOwnMarkMinScreenHeight = 24.0F;
 
 	/// Whether the thing's own drawing of a mark of `kind` stands in for the generic badge while the thing is
-	/// `screenHeight` tall on screen: its template's world height in meters times the camera's zoom, in logical px. The
-	/// marked template is drawn at every size, so nothing pops; only the badge comes and goes. The badge (MarkMarkers)
-	/// calls it, and draws only when it is false.
+	/// `screenHeight` tall on screen: its drawn height in logical px at the camera's zoom
+	/// (WorldCamera::worldDistanceToScreen). The marked template is drawn at every size, so nothing pops; only the badge
+	/// comes and goes. The badge (MarkMarkers, through markBadgeShows) calls it, and draws only when it is false.
 	[[nodiscard]] bool ownMarkReads(const AssetDefinition& def, std::string_view kind, float screenHeight);
 
 	/// The mark kinds' ids the <mark> entries of the config's orders/ files declare (assets/config/orders/marks.xml), for
