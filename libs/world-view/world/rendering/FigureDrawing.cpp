@@ -12,6 +12,7 @@
 #include <ecs/components/Movement.h>
 #include <ecs/components/Transform.h>
 #include <cedar/utils/Log.h>
+#include <core/Vec2i64.h>
 
 #include <glm/geometric.hpp>
 
@@ -39,6 +40,9 @@ namespace worldview {
 		constexpr uint32_t kMostTurnSteps = 128;
 		// Trimming lets go of this share of the bound, so a full cache is not trimmed every frame.
 		constexpr size_t kTrimDivisor = 4;
+		// Shapes kept before those nothing asked for since the frame before are let go: a selected walker's cycle at the
+		// default zoom is 16 of them a heading.
+		constexpr size_t kShapesKept = 256;
 
 		uint16_t steps(float perDensity, float pixelsPerMeter, uint32_t least, uint32_t most) {
 			const auto wanted = static_cast<uint32_t>(std::ceil(std::max(perDensity * pixelsPerMeter, 1.0F)));
@@ -57,6 +61,29 @@ namespace worldview {
 
 		bool holdsOnePose(const assets::ClipDef& clip) {
 			return std::ranges::all_of(clip.drives, [](const assets::ClipDrive& drive) { return drive.amp == 0.0F; });
+		}
+
+		/// What a key's mesh is built from, at the key's own steps.
+		assets::FigureMeshArgs meshArgs(const FigureKey& key, const assets::FigureLook& look) {
+			const float density = key.figure->detailLevels[key.level];
+			return {
+				.figure = *key.figure,
+				.body = look.body,
+				.outfit = look.outfit,
+				.clip = *key.clip,
+				.phase = static_cast<float>(key.phaseStep) / static_cast<float>(figurePhaseSteps(density)),
+				.turnRadians = static_cast<float>(key.turnStep) * kFullTurn / static_cast<float>(figureTurnSteps(density)),
+				.pins =
+					{
+						.restTop = static_cast<float>(key.restTopMillimeters) / 1000.0F,
+						.handSurface = key.handSurfaceMillimeters == FigureKey::kNoHandSurface
+										   ? std::nullopt
+										   : std::optional<float>(static_cast<float>(key.handSurfaceMillimeters) / 1000.0F),
+						.handForward = static_cast<float>(key.handForwardMillimeters) / 1000.0F,
+					},
+				.level = key.level,
+				.view = assets::GameViewConfig::Get().config(),
+			};
 		}
 
 		size_t bytesOf(const assets::FigureMesh& mesh) {
@@ -99,6 +126,7 @@ namespace worldview {
 			looks.clear();
 			cache.clear();
 			held.clear();
+			shapes.clear();
 			refused.clear();
 			cacheBytes = 0;
 		}
@@ -109,23 +137,11 @@ namespace worldview {
 			return &found->second;
 		}
 		const assets::FigureDef& figure = *def.figure;
-		Look					 look{.figure = def.figure, .body = assets::resolveBody(figure, figure.body.base)};
-		// Until a colonist has an outfit of his own he wears his def's first.
-		if (!figure.outfits.empty()) {
-			const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-			for (const assets::OutfitWearDef& wear : figure.outfits.front().wears) {
-				const assets::AssetDefinition* garment = registry.getDefinition(wear.garment);
-				if (garment == nullptr || garment->garment == nullptr) {
-					continue; // reported when the defs loaded (checkFigureReferences)
-				}
-				look.garments.push_back(garment->garment);
-				look.outfit.push_back(assets::wornGarment(*garment->garment, wear));
-			}
-		}
+		Look					 look{.drawn = *assets::figureLook(def, assets::AssetRegistry::Get())};
 		if (!figure.skeleton.limbs.empty()) {
-			look.legLength = look.body.boneLengths[assets::SkeletonDef::limbBone(0, 0)] + look.body.boneLengths[assets::SkeletonDef::limbBone(0, 1)];
+			look.legLength = look.drawn.body.boneLengths[assets::SkeletonDef::limbBone(0, 0)] + look.drawn.body.boneLengths[assets::SkeletonDef::limbBone(0, 1)];
 		}
-		look.lyingLength = look.body.boneLengths[assets::SkeletonDef::kSpineBone] + look.body.boneLengths[assets::SkeletonDef::kNeckBone];
+		look.lyingLength = look.drawn.body.boneLengths[assets::SkeletonDef::kSpineBone] + look.drawn.body.boneLengths[assets::SkeletonDef::kNeckBone];
 		return &looks.emplace(def.figure.get(), std::move(look)).first->second;
 	}
 
@@ -134,26 +150,8 @@ namespace worldview {
 			found->second.usedFrame = frameIndex;
 			return found->second.mesh;
 		}
-		const float	 density = key.figure->detailLevels[key.level];
-		const auto	 began = std::chrono::steady_clock::now();
-		auto		 built = std::make_shared<assets::FigureMesh>(assets::buildFigureMesh({
-			.figure = *key.figure,
-			.body = look.body,
-			.outfit = look.outfit,
-			.clip = *key.clip,
-			.phase = static_cast<float>(key.phaseStep) / static_cast<float>(figurePhaseSteps(density)),
-			.turnRadians = static_cast<float>(key.turnStep) * kFullTurn / static_cast<float>(figureTurnSteps(density)),
-			.pins =
-				{
-					.restTop = static_cast<float>(key.restTopMillimeters) / 1000.0F,
-					.handSurface = key.handSurfaceMillimeters == FigureKey::kNoHandSurface
-									   ? std::nullopt
-									   : std::optional<float>(static_cast<float>(key.handSurfaceMillimeters) / 1000.0F),
-					.handForward = static_cast<float>(key.handForwardMillimeters) / 1000.0F,
-				},
-			.level = key.level,
-			.view = assets::GameViewConfig::Get().config(),
-		}));
+		const auto began = std::chrono::steady_clock::now();
+		auto	   built = std::make_shared<assets::FigureMesh>(assets::buildFigureMesh(meshArgs(key, look.drawn)));
 		frameCounters.buildMicroseconds +=
 			static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count());
 		++frameCounters.meshesRebuilt;
@@ -180,7 +178,7 @@ namespace worldview {
 		if (look == nullptr || location == nullptr) {
 			return std::nullopt;
 		}
-		const assets::FigureDef& figure = *look->figure;
+		const assets::FigureDef& figure = *look->drawn.figure;
 
 		// The clip: the walk while it moves, else the clip of what it is doing, else standing (section 5.1).
 		float speed = 0.0F;
@@ -251,7 +249,80 @@ namespace worldview {
 		}
 		placed.anchorY = restingDrawKey(pose, frame.origin).value_or(assets::figureAnchorY(placed.position.y, clip->lying, mine.mesh->frontGroundY));
 		placed.figureMesh = &mine.mesh->mesh;
+		mine.position = placed.position;
+		mine.anchorY = placed.anchorY;
 		return placed;
+	}
+
+	std::optional<FigureDrawing::Placed> FigureDrawing::placed(ecs::EntityID entity) const {
+		const auto found = held.find(entity);
+		if (found == held.end() || found->second.mesh == nullptr) {
+			return std::nullopt;
+		}
+		const Held& mine = found->second;
+		return Placed{.origin = frame.origin + mine.position, .position = mine.position, .anchorY = mine.anchorY, .crown = mine.mesh->crown};
+	}
+
+	FigureDrawing::Shape* FigureDrawing::shapeOf(ecs::EntityID entity) {
+		const auto mine = held.find(entity);
+		if (mine == held.end() || mine->second.mesh == nullptr) {
+			return nullptr;
+		}
+		const FigureKey& key = mine->second.key;
+		auto			 found = shapes.find(key);
+		if (found == shapes.end()) {
+			const auto look = looks.find(key.figure);
+			if (look == looks.end()) {
+				return nullptr;
+			}
+			// The hulls are the reference level's whatever is drawn, so that level is built and nothing else.
+			assets::FigureMeshArgs args = meshArgs(key, look->second.drawn);
+			args.level = assets::referenceDetailLevel(key.figure->detailLevels);
+			args.outlineHulls = true;
+			found = shapes.emplace(key, Shape{.hulls = assets::buildFigureMesh(args).outlineHulls}).first;
+		}
+		found->second.usedFrame = frameIndex;
+		return &found->second;
+	}
+
+	bool FigureDrawing::covers(ecs::EntityID entity, world::WorldPoint point) {
+		const Shape* shape = shapeOf(entity);
+		if (shape == nullptr) {
+			return false;
+		}
+		const glm::vec2 local = world::offset(frame.origin, point) - held.find(entity)->second.position;
+		return std::ranges::any_of(shape->hulls, [local](const std::vector<glm::vec2>& hull) {
+			bool left = false;
+			bool right = false;
+			for (size_t index = 0; index < hull.size(); ++index) {
+				const glm::vec2 edge = hull[(index + 1) % hull.size()] - hull[index];
+				const glm::vec2 toPoint = local - hull[index];
+				const float		side = edge.x * toPoint.y - edge.y * toPoint.x;
+				left = left || side > 0.0F;
+				right = right || side < 0.0F;
+			}
+			return hull.size() >= 3 && !(left && right);
+		});
+	}
+
+	const assets::AssetSilhouette* FigureDrawing::outlineOf(ecs::EntityID entity) {
+		Shape* shape = shapeOf(entity);
+		if (shape == nullptr) {
+			return nullptr;
+		}
+		if (!shape->outline.has_value()) {
+			std::vector<geometry::Ring> rings;
+			rings.reserve(shape->hulls.size());
+			for (const std::vector<glm::vec2>& hull : shape->hulls) {
+				geometry::Ring& ring = rings.emplace_back();
+				ring.reserve(hull.size());
+				for (const glm::vec2 point : hull) {
+					ring.push_back(geometry::quantize({point.x, point.y}));
+				}
+			}
+			shape->outline = assets::silhouetteOfShapes(std::move(rings));
+		}
+		return &*shape->outline;
 	}
 
 	void FigureDrawing::endFrame() {
@@ -274,6 +345,9 @@ namespace worldview {
 				cacheBytes -= found->second.bytes;
 				cache.erase(found);
 			}
+		}
+		if (shapes.size() > kShapesKept) {
+			std::erase_if(shapes, [this](const auto& entry) { return entry.second.usedFrame + 1 < frameIndex; });
 		}
 		frameCounters.cachedMeshes = static_cast<uint32_t>(cache.size());
 		frameCounters.cachedBytes = cacheBytes;

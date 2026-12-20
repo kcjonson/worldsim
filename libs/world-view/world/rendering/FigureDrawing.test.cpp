@@ -22,8 +22,13 @@
 #include <test-support/RepoRoot.h>
 #include <test-support/TempFolder.h>
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
 #include <numbers>
 
 namespace {
@@ -117,6 +122,71 @@ TEST_F(FigureDrawingTest, AHeldPoseBuildsOnceAndIsKeyedAtItsOrigin) {
 	EXPECT_EQ(second.figureMesh, first.figureMesh);
 	EXPECT_EQ(render.figureCounters().orderLoops, 0U);
 	EXPECT_EQ(render.figureCounters().cachedMeshes, 1U);
+}
+
+// What reads a figure as drawn asks for it by entity (sections 5.11 and 5.12): where he is, the crown of his head,
+// whether a point of the world is on him, and the one ring round him. An entity no frame drew has none of it.
+TEST_F(FigureDrawingTest, ADrawnFigureIsFoundClickedAndOutlinedOnItsShape) {
+	const assets::EntitySprite standing = frame();
+	worldview::FigureDrawing&  figures = render.figureDrawing();
+	const std::optional<worldview::FigureDrawing::Placed> placed = figures.placed(colonist);
+	ASSERT_TRUE(placed.has_value());
+	EXPECT_EQ(placed->anchorY, standing.anchorY);
+	EXPECT_EQ(placed->position, standing.position);
+	EXPECT_LT(placed->crown.y, -0.6F) << "1.72 m is 0.6 m up the screen";
+
+	EXPECT_TRUE(figures.covers(colonist, kLanding + glm::vec2{0.0F, -0.62F})) << "his head, high above his feet";
+	EXPECT_TRUE(figures.covers(colonist, kLanding + glm::vec2{0.0F, -0.3F})) << "his chest";
+	EXPECT_FALSE(figures.covers(colonist, kLanding + glm::vec2{0.3F, 0.0F})) << "the ground beside his legs";
+	EXPECT_FALSE(figures.covers(colonist, kLanding + glm::vec2{0.0F, -1.0F})) << "the air over his head";
+
+	const assets::AssetSilhouette* outline = figures.outlineOf(colonist);
+	ASSERT_TRUE(outline != nullptr && outline->valid);
+	ASSERT_EQ(outline->rings.size(), 1U) << "one body, one ring";
+	std::int64_t top = 0;
+	for (const geometry::Vec2i64& point : outline->rings.front()) {
+		top = std::min(top, point.y);
+	}
+	EXPECT_NEAR(static_cast<float>(top) / 1000.0F, placed->crown.y, 0.03F) << "the ring's top is his crown, with the rim round it";
+	EXPECT_EQ(figures.outlineOf(colonist), outline) << "kept while his key stays";
+
+	const ecs::EntityID undrawn = world.createEntity();
+	EXPECT_FALSE(figures.placed(undrawn).has_value());
+	EXPECT_FALSE(figures.covers(undrawn, kLanding));
+	EXPECT_EQ(figures.outlineOf(undrawn), nullptr);
+}
+
+// A <wear>'s colour override is the colour he is drawn in: the def's outfit reaches the mesh, not the garment's own.
+TEST_F(FigureDrawingTest, AnOutfitsColourOverrideIsDrawn) {
+	const auto drawnIn = [](const assets::EntitySprite& sprite, const char* hex) {
+		const cedar::Color color = *assets::parseRgbHexColor(hex);
+		return std::ranges::any_of(sprite.figureMesh->colors, [&](const cedar::Color& vertex) {
+			return std::abs(vertex.r - color.r) < 1.0e-4F && std::abs(vertex.g - color.g) < 1.0e-4F && std::abs(vertex.b - color.b) < 1.0e-4F;
+		});
+	};
+	EXPECT_TRUE(drawnIn(frame(), "#C8623F")) << "the Shirt's own main colour";
+
+	const std::filesystem::path file = temporary.path() / "Human" / "Human.xml";
+	std::string					text;
+	{
+		std::ifstream in(file, std::ios::binary);
+		text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+	}
+	const std::string plain = "<wear garment=\"Shirt\"/>";
+	const size_t	  at = text.find(plain);
+	ASSERT_NE(at, std::string::npos);
+	text.replace(at, plain.size(), "<wear garment=\"Shirt\"><color name=\"main\" value=\"#3F6A8C\"/></wear>");
+	{
+		std::ofstream out(file, std::ios::binary | std::ios::trunc);
+		out << text;
+	}
+	assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+	registry.clear();
+	registry.loadDefinitionsFromFolder(temporary.path().string(), assets::AssetChecks::Authoring);
+	ASSERT_NE(registry.getDefinition("Human"), nullptr);
+	const assets::EntitySprite& worn = frame();
+	EXPECT_TRUE(drawnIn(worn, "#3F6A8C"));
+	EXPECT_FALSE(drawnIn(worn, "#C8623F"));
 }
 
 // Two colonists at one key draw one mesh.

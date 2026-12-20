@@ -29,6 +29,8 @@ namespace assets {
 		bool trunk = false;
 		/// A part of an arm: its group goes in front of the trunk or behind it as one.
 		bool arm = false;
+		/// Parts this one is drawn after whatever the spheres say: the head after the neck, whose top is inside it.
+		std::vector<size_t> after;
 	};
 
 	struct PartOrder {

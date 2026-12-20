@@ -3,9 +3,12 @@
 
 #include "assets/figure/FigureMesh.h"
 
+#include "assets/ConvexFill.h"
 #include "assets/DetailLevels.h"
 #include "assets/PartsAsset.h"
+#include "assets/ViewProjection.h"
 #include "assets/figure/Figure.test.h"
+#include "assets/figure/FigurePose.h"
 
 #include <gtest/gtest.h>
 
@@ -166,4 +169,57 @@ TEST_F(FigureMeshTest, TheBareBodyDrawsNoGarment) {
 	EXPECT_TRUE(bare.error.empty());
 	EXPECT_FALSE(hasColor(bare, "#C8623F"));
 	EXPECT_TRUE(hasColor(bare, "#E3AB7C"));
+}
+
+// The neck's top is inside the head, so the head is drawn over it however he lies: with his head up the screen (a bed
+// at turn 90) the neck's skin was painted across his chin. At a point of the neck under his chin, his mouth is painted
+// after the last skin laid there.
+TEST_F(FigureMeshTest, ASleepersNeckIsNeverOverHisFace) {
+	const cedar::Color mouth = human->figure->face.mouthColor;
+	const cedar::Color skin = human->body.parameters.skin;
+	const cedar::Color shadedSkin = shaded(skin, human->figure->shade);
+	const auto		   same = [](const cedar::Color& first, const cedar::Color& second) {
+		return std::abs(first.r - second.r) < 1.0e-4F && std::abs(first.g - second.g) < 1.0e-4F && std::abs(first.b - second.b) < 1.0e-4F;
+	};
+	const ClipDef& sleep = *human->figure->clip("sleep");
+	for (int turn = 0; turn < 24; ++turn) {
+		const float		 turnRadians = static_cast<float>(turn) * 15.0F * std::numbers::pi_v<float> / 180.0F;
+		const FigurePose pose = poseFigure(*human->figure, human->body, sleep, evaluateClip(*human->figure, sleep, 0.0F, human->body.girth), {}, turnRadians);
+		const glm::vec2	 underChin = projectToView(glm::mix(pose.joints[kHeadJoint], pose.joints[kSpineTopJoint], 0.6F), human->view);
+		const FigureMesh sleeper = buildFigureMesh({
+			.figure = *human->figure,
+			.body = human->body,
+			.outfit = human->settler,
+			.clip = sleep,
+			.turnRadians = turnRadians,
+			.level = detailLevelFor(human->figure->detailLevels, 96.0F),
+			.view = human->view,
+		});
+		const cedar::TessellatedMesh& mesh = sleeper.mesh;
+		size_t						  lastSkin = 0;
+		size_t						  firstMouth = mesh.indices.size();
+		for (size_t triangle = 0; triangle * 3 + 2 < mesh.indices.size(); ++triangle) {
+			const uint16_t*	   corners = &mesh.indices[triangle * 3];
+			const cedar::Color color = mesh.colors[corners[0]];
+			if (same(color, mouth)) {
+				firstMouth = std::min(firstMouth, triangle);
+			}
+			if (!same(color, skin) && !same(color, shadedSkin)) {
+				continue;
+			}
+			const auto side = [&](size_t from, size_t to) {
+				const glm::vec2 start{mesh.vertices[corners[from]].x, mesh.vertices[corners[from]].y};
+				const glm::vec2 end{mesh.vertices[corners[to]].x, mesh.vertices[corners[to]].y};
+				return (end.x - start.x) * (underChin.y - start.y) - (end.y - start.y) * (underChin.x - start.x);
+			};
+			const float first = side(0, 1);
+			const float second = side(1, 2);
+			const float third = side(2, 0);
+			if ((first >= 0.0F && second >= 0.0F && third >= 0.0F) || (first <= 0.0F && second <= 0.0F && third <= 0.0F)) {
+				lastSkin = triangle;
+			}
+		}
+		ASSERT_LT(firstMouth, mesh.indices.size()) << "a mouth at turn " << turn * 15;
+		EXPECT_LT(lastSkin, firstMouth) << "the neck over the face at turn " << turn * 15;
+	}
 }

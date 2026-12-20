@@ -5,6 +5,7 @@
 
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
+#include <assets/figure/FigureDef.h>
 #include <assets/ConstructionRegistry.h>
 #include <assets/ItemView.h>
 #include <assets/PartsAsset.h>
@@ -167,7 +168,7 @@ namespace asset_manager {
 		content.addChild<sitka::Text>({.layout = kKeepHeight, .style = sitka::styles::text::title, .text = defName});
 		content.addChild<sitka::Badge>({
 			.layout = kHug,
-			.label = parts ? "PARTS" : procedural ? "PROCEDURAL" : "SIMPLE",
+			.label = parts ? "PARTS" : procedural ? "PROCEDURAL" : def->figure != nullptr ? "FIGURE" : def->garment != nullptr ? "GARMENT" : "SIMPLE",
 			.tone = parts ? sitka::Tone::Default : procedural ? sitka::Tone::Accent : sitka::Tone::Info,
 		});
 
@@ -235,8 +236,16 @@ namespace asset_manager {
 		if (!procedural && !ground) {
 			// A def with a motion picks which clip plays. A clip written again for one side ("work_left" beside
 			// "work") is the same pick: the preview plays the one for the side the def is drawn from.
-			std::vector<std::string> clips;
-			if (const assets::MotionDef* motion = assets::AssetRegistry::Get().getMotion(defName)) {
+			// A skeleton figure's clips are its own, one name each: there are no sides.
+			const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(defName);
+			const bool					   figure = def != nullptr && def->figure != nullptr;
+			std::string&				   clipPick = figure ? figureClipPick : this->clipPick;
+			std::vector<std::string>	   clips;
+			if (figure) {
+				for (const assets::ClipDef& clip : def->figure->clips) {
+					clips.push_back(clip.name);
+				}
+			} else if (const assets::MotionDef* motion = assets::AssetRegistry::Get().getMotion(defName)) {
 				for (const assets::MotionClip& clip : motion->clips) {
 					const std::size_t side = clip.name.rfind('_');
 					if (side == std::string::npos || motion->findClip(std::string_view(clip.name).substr(0, side)) == nullptr) {
@@ -253,7 +262,8 @@ namespace asset_manager {
 					.selected = picked == clips.end() ? 0 : static_cast<int>(picked - clips.begin()),
 					.controlSize = sitka::ControlSize::Sm,
 					.onChange =
-						[this, clips](int index) {
+						[this, clips, figure](int index) {
+							std::string& clipPick = figure ? figureClipPick : this->clipPick;
 							clipPick = clips[static_cast<std::size_t>(index)];
 							if (AssetThumbnail* thumb = variants[0].get()) {
 								thumb->setClip(clipPick);

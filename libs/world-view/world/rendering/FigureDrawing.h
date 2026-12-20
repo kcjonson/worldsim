@@ -2,12 +2,14 @@
 
 // The skeleton figures of one frame (docs/technical/rendering/skeleton-figures.md, sections 5.1, 5.9, and 5.14): what
 // each is doing is read from the sim into a figure key, and its mesh is built only when no figure has stood at that
-// key lately. A figure holds its mesh for as long as its key stays; figures at the same key share one.
+// key lately. A figure holds its mesh for as long as its key stays; figures at the same key share one. What reads a
+// figure as drawn (a click, the selection outline, a marker over its head) asks here, sections 5.11 and 5.12.
 
 #include <assets/AssetDefinition.h>
 #include <assets/figure/FigureBody.h>
 #include <assets/figure/FigureDef.h>
-#include <assets/figure/FigureLoft.h>
+#include <assets/MeshSilhouette.h>
+#include <assets/figure/FigureLook.h>
 #include <assets/figure/FigureMesh.h>
 #include <assets/figure/FigurePose.h>
 #include <assets/placement/EntitySprite.h>
@@ -86,18 +88,32 @@ namespace worldview {
 
 		[[nodiscard]] const Counters& counters() const { return frameCounters; }
 
+		/// A figure where the last frame drew it.
+		struct Placed {
+			world::WorldPoint origin;	  ///< its mesh's origin on the ground
+			glm::vec2		  position{0.0F}; ///< the same in metres from the frame's origin, as its record has it
+			float			  anchorY = 0.0F; ///< its record's depth key
+			glm::vec2		  crown{0.0F};	  ///< the top of its head and hair, in view metres from its origin
+		};
+		/// None for an entity the last frame drew no figure for.
+		[[nodiscard]] std::optional<Placed> placed(ecs::EntityID entity) const;
+
+		/// The shape of `entity` as the last frame drew it (FigureMesh::outlineHulls), in view metres from its origin:
+		/// whether a point of the world is on it (inside one of the convex polygons), and their union in millimetres,
+		/// which the selection outline is. False and null for an entity the last frame drew no figure for. A shape costs a build of its own, so it is built
+		/// when first asked for at a key and kept while it is asked for.
+		[[nodiscard]] bool							 covers(ecs::EntityID entity, world::WorldPoint point);
+		[[nodiscard]] const assets::AssetSilhouette* outlineOf(ecs::EntityID entity);
+
 		/// The most the held meshes may take before the least lately drawn are let go.
 		static constexpr size_t kCacheBytes = size_t{128} * 1024 * 1024;
 
 	  private:
 		/// A figure def's body and outfit, resolved once.
 		struct Look {
-			std::shared_ptr<const assets::FigureDef>				figure;
-			assets::FigureBody										body;
-			std::vector<std::shared_ptr<const assets::GarmentDef>> garments;
-			std::vector<assets::FigureWorn>							outfit;
-			float													legLength = 0.0F;
-			float													lyingLength = 0.0F; ///< head's centre to the hips, lying
+			assets::FigureLook drawn;
+			float			   legLength = 0.0F;
+			float			   lyingLength = 0.0F; ///< head's centre to the hips, lying
 		};
 		struct Cached {
 			std::shared_ptr<const assets::FigureMesh> mesh;
@@ -108,10 +124,18 @@ namespace worldview {
 			FigureKey								  key;
 			std::shared_ptr<const assets::FigureMesh> mesh;
 			uint64_t								  frame = 0;
+			glm::vec2								  position{0.0F};
+			float									  anchorY = 0.0F;
+		};
+		struct Shape {
+			std::vector<std::vector<glm::vec2>>	   hulls;
+			std::optional<assets::AssetSilhouette> outline; ///< the hulls' union, once asked for
+			uint64_t							   usedFrame = 0;
 		};
 
 		[[nodiscard]] const Look*								lookOf(const assets::AssetDefinition& def);
 		[[nodiscard]] std::shared_ptr<const assets::FigureMesh> meshAt(const FigureKey& key, const Look& look);
+		[[nodiscard]] Shape*									shapeOf(ecs::EntityID entity);
 
 		Frame														 frame;
 		uint64_t													 frameIndex = 0;
@@ -121,6 +145,7 @@ namespace worldview {
 		std::unordered_map<FigureKey, Cached, FigureKeyHash>		 cache;
 		size_t														 cacheBytes = 0;
 		std::unordered_map<ecs::EntityID, Held>						 held;
+		std::unordered_map<FigureKey, Shape, FigureKeyHash>			 shapes;
 		std::vector<const assets::FigureDef*>						 refused; ///< defs whose mesh failed, each logged once
 	};
 

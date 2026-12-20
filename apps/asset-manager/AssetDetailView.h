@@ -81,6 +81,7 @@ namespace asset_manager {
 		bool										   ground = false;
 		bool										   bakeMode = false; // kept across selections
 		std::string									   clipPick = "walk"; // the motion clip the preview plays, kept across selections
+		std::string									   figureClipPick = "stand"; // the same for a skeleton figure, which opens standing
 		uint32_t									   variantBase = 1U;
 		sitka::Ref<sitka::Component>						   content;
 		std::array<sitka::Ref<AssetThumbnail>, kVariants> variants;

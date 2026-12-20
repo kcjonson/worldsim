@@ -5,6 +5,9 @@
 #include "EpisodeMarkers.h"
 
 #include "scenes/game/ui/adapters/ColonistAdapter.h"
+#include "scenes/game/world/HumanFigureFixture.test.h"
+
+#include <world/rendering/DynamicEntityRenderSystem.h>
 
 #include <ecs/EntityPosition.h>
 #include <ecs/ColonyMembership.h>
@@ -16,6 +19,8 @@
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/Transform.h>
+#include <ecs/systems/TimeSystem.h>
+#include <ecs/TestPlanetClock.test.h>
 
 #include <gtest/gtest.h>
 
@@ -55,6 +60,37 @@ namespace world_sim {
 
 		world.removeComponent<ecs::LowMoodEpisode>(sulking);
 		EXPECT_TRUE(episodeMarkers(world).empty()) << "the marker goes as the episode ends";
+	}
+
+	// Over a skeleton figure the marker stands on the crown of his head as his pose draws it (skeleton-figures.md,
+	// section 5.12): high above his feet while he stands, and by his head on the ground once he lies asleep.
+	TEST(EpisodeMarkersTest, TheMarkerStandsOnAFiguresCrown) {
+		const testing::HumanFigureAssets human;
+		ASSERT_TRUE(human.loaded);
+		ecs::World world;
+		world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
+		world.registerSystem<worldview::DynamicEntityRenderSystem>();
+		const ecs::EntityID sulking = colonistAt(world, "Bob", {3.0F, 4.0F});
+		testing::drawAsHuman(world, sulking);
+		world.addComponent<ecs::LowMoodEpisode>(sulking, ecs::LowMoodEpisode{});
+		world.update(0.016F);
+
+		const glm::vec2 standing = ecs::test::metersFromLanding(episodeMarkers(world).front().headTop);
+		EXPECT_NEAR(standing.x, 3.0F, 0.1F);
+		EXPECT_LT(standing.y, 4.0F - 0.6F) << "his 1.72 m is 0.6 m up the screen";
+		EXPECT_GT(standing.y, 4.0F - 0.9F);
+
+		// Asleep where he stood, heading +x: he lies with his head behind his hips.
+		const ecs::ActionValues sleeping{.asleep = true, .motion = "sleep"};
+		world.getComponent<ecs::Rotation>(sulking)->radians = 0.0F;
+		world.addComponent<ecs::Action>(sulking, ecs::Action{});
+		world.addComponent<ecs::Task>(sulking, ecs::Task{});
+		world.getComponent<ecs::Action>(sulking)->values = &sleeping;
+		world.getComponent<ecs::Task>(sulking)->state = ecs::TaskState::Arrived;
+		world.update(0.016F);
+		const glm::vec2 lying = ecs::test::metersFromLanding(episodeMarkers(world).front().headTop);
+		EXPECT_LT(lying.x, 3.0F - 0.5F) << "over his head, not his hips";
+		EXPECT_GT(lying.y, 4.0F - 0.35F) << "his head is on the ground";
 	}
 
 	// The marker flashes as each burst of an episode in bursts begins, for a fixed real time from the frame that first

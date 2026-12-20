@@ -100,7 +100,11 @@ namespace assets {
 				const OrderPart& one = parts[first];
 				const OrderPart& other = parts[second];
 				int				 side = 0;
-				if (one.trunk && other.arm && armSide.contains(other.group)) {
+				if (std::ranges::find(one.after, second) != one.after.end()) {
+					side = 1;
+				} else if (std::ranges::find(other.after, first) != other.after.end()) {
+					side = -1;
+				} else if (one.trunk && other.arm && armSide.contains(other.group)) {
 					side = -armSide[other.group];
 				} else if (other.trunk && one.arm && armSide.contains(one.group)) {
 					side = armSide[one.group];

@@ -12,6 +12,8 @@
 #include "assets/TreeDefSchema.h"
 #include "assets/VariantSeed.h"
 #include "assets/figure/FigureLoader.h"
+#include "assets/figure/FigureLook.h"
+#include "assets/figure/FigureMesh.h"
 #include "assets/lua/LuaGenerator.h"
 #include "assets/placement/FloraRouting.h"
 
@@ -2934,6 +2936,29 @@ namespace assets {
 		if (def == nullptr) {
 			LOG_ERROR(Engine, "buildMeshes: definition not found: %s", defName.c_str());
 			return false;
+		}
+
+		// A figure has a mesh a pose and no template: it stands facing the viewer in its first outfit, and a garment is
+		// shown on the figure it fits.
+		if (def->assetType == AssetType::Figure || def->assetType == AssetType::Garment) {
+			const std::optional<FigureLook> look = figureLook(*def, *this);
+			const ClipDef*					stand = look.has_value() ? look->figure->clip("stand") : nullptr;
+			if (stand == nullptr) {
+				return false;
+			}
+			FigureMesh standing = buildFigureMesh({
+				.figure = *look->figure,
+				.body = look->body,
+				.outfit = look->outfit,
+				.clip = *stand,
+				.level = detailLevelFor(look->figure->detailLevels, pixelsPerMeter),
+				.view = GameViewConfig::Get().config(),
+			});
+			if (!standing.error.empty() || standing.mesh.vertices.empty()) {
+				return false;
+			}
+			outMeshes.push_back(std::move(standing.mesh));
+			return true;
 		}
 
 		// A simple asset other than a ground tile, or a parts item, is one drawing; reuse the cached, normalized template.

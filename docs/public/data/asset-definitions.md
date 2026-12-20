@@ -2,7 +2,7 @@
 
 ## Summary
 
-An asset definition (AssetDef) describes one thing that exists in the world: a plant, a rock, an item a colonist carries, a ground surface, a placed station. It names the asset, says how its shape is made (an SVG file, a Lua generator, or upright parts), and adds optional rendering, capability, collision, and placement settings.
+An asset definition (AssetDef) describes one thing that exists in the world: a plant, a rock, an item a colonist carries, a ground surface, a placed station. It names the asset, says how its shape is made (an SVG file, a Lua generator, upright parts, or a skeleton), and adds optional rendering, capability, collision, and placement settings.
 
 ## Where the files live
 
@@ -33,7 +33,15 @@ How the shape is made.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
-| (text) | enum | - | procedural | simple, procedural, parts | no | simple uses SVG files, procedural runs a Lua generator, parts builds a placed item from upright parts. Any other text, or no element, reads as procedural. |
+| (text) | enum | - | procedural | simple, procedural, parts, figure, garment | no | One of the types below. Any other text, or no element, reads as procedural. |
+
+| Type | Shape | Reference |
+|---|---|---|
+| simple | SVG files. | `svgPath`, below |
+| procedural | A Lua generator. | `generator`, below |
+| parts | A placed item built from upright parts. | [Parts elements](#parts-elements) |
+| figure | A creature drawn from a skeleton: joints in metres, posed by clips, wrapped in lofted body parts, and dressed in garments. The colonist is one. | [Figures](figures.md) |
+| garment | One thing a figure wears, as pieces on its bones. | [Garments](garments.md) |
 
 ### role
 
@@ -65,7 +73,7 @@ Source SVG for a simple asset. Repeatable; each element adds one file.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
-| (text) | path | - | - | - | no | Animation clips file (root element `<Motion>`): the walk, work, and sleep clips of a creature drawn from named SVG parts. Format: `docs/technical/vector-graphics/creature-motion.md`. |
+| (text) | path | - | - | - | no | Animation clips file (root element `<Motion>`): the walk, work, and sleep clips of a creature drawn from named SVG parts. Format: `docs/technical/vector-graphics/creature-motion.md`. A figure does not use one; its clips are in its own clips file ([Figures](figures.md#clips-file)). |
 
 ### worldHeight
 
@@ -247,7 +255,7 @@ Age stages of a tree. Replaces variantCount; a def with both drops the block. Ea
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
-| (text) | number list | pixels per metre | - | 1 to 8 numbers above 0, strictly ascending | no | Comma-separated screen densities a mesh is cut for. Read only for a procedural or parts asset; on a simple asset the element is dropped. |
+| (text) | number list | pixels per metre | - | 1 to 8 numbers above 0, strictly ascending | no | Comma-separated screen densities a mesh is cut for. Read only for a procedural, parts, or figure asset; on a simple asset the element is dropped. A figure must have one, and it must list 24 ([Figures](figures.md#detaillevels)). |
 
 ### Ground elements
 
@@ -289,6 +297,10 @@ Width plus the absolute offset is at most 1.5 m.
 | lush | number list | - | 1,1,1 | r,g,b, each 0 to 2 | no | Tint where the field is high. |
 | amplitude | number | - | 0 | 0 to 1 | no | Strength of the tint; 0 turns it off. |
 | wavelengths | number list | metres | 96,24 | two numbers above 0 | no | Coarse and fine noise wavelengths. |
+
+### Figure and garment elements
+
+A figure def has `<figure>`, `<detailLevels>`, and `<outfit>` elements, and names five data files in its folder; a garment def has a `<garment>`. A `<figure>` or `<garment>` on a def of another type is a load error. Full reference: [Figures](figures.md) and [Garments](garments.md).
 
 ### Parts elements
 
@@ -333,12 +345,25 @@ A creature running an action on the item plays a clip, in place of the one its a
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
-| motion | string | - | - | a clip's name | yes | Clip the creature plays (`sleep`). |
+| motion | string | - | - | a clip's name | yes | Clip the creature plays (`sleep`, `workAtSurface`): a clip of a figure's [clips file](figures.md#clips-file), or of a cutout creature's motion file. |
 | x | number | metres | - | - | no | Where it is drawn, in the item's frame, turning with the item as its use areas do: where the head lies for a lying clip, else where it stands. With neither x nor y, it stays where it walked to; with one, the other is 0. |
 | y | number | metres | - | - | no | As x. |
 | facing | number | degrees | - | - | no | Added to the item's turn to give the creature's. 0 faces the way the item's front (+y) faces; 180 looks at the item from its front. A lying creature's head points away from where it faces. Left out, it turns toward the item. |
 | on | string | - | - | a part's name | no | The part whose top the creature rests on (a bed's mattress). Left out, the ground. The part is placed exactly once. |
-| hands | string | - | - | a part's name | no | The part whose top its hands rest on (a worktop), for a clip that pins the hands. The part is placed exactly once. |
+| hands | string | - | - | a part's name | no | The part whose top its hands rest on (a worktop), for a clip with `hands="pinned"`. Each hand goes 0.03 m above the top, 0.15 m either side of the creature's middle, and 0.46 m ahead of it or 0.05 m short of the part's far edge, whichever is nearer. The part is placed exactly once. |
+
+`facing`, `on`, and `hands` are read for a [figure](figures.md); a cutout creature takes the clip and the point only. The three use poses the game ships:
+
+```xml
+<!-- Straw Bed: lying on the mattress, head 0.18 m in from the head end, which is the bed's -x end. -->
+<usePose motion="sleep" x="-0.72" y="0" facing="-90" on="mattress"/>
+
+<!-- Sleeping Spot: the same on the ground. -->
+<usePose motion="sleep" x="-0.6" y="0" facing="-90"/>
+
+<!-- Workbench: standing where he walked to at its front, facing it, hands on the worktop. -->
+<usePose motion="workAtSurface" facing="180" hands="worktop"/>
+```
 
 ## Examples
 

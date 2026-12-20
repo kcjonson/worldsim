@@ -1,0 +1,569 @@
+# Figures
+
+## Summary
+
+A figure is a creature drawn from a skeleton: joints in metres, posed by joint angles, wrapped in body parts that are lofted along its bones, and dressed in [garments](garments.md). It has no drawing per facing. One figure stands, walks, works, and lies down at any turn, and the same data is drawn at every zoom. The colonist (`Human`) is a figure.
+
+A figure is an [asset definition](asset-definitions.md) with `<assetType>figure</assetType>`, and five data files beside it: a skeleton, a body, clips, a face, and hair.
+
+Lengths are metres, angles are degrees, and colours are `#RRGGBB`. The only numbers in pixels are the level-of-detail ones, which are screen densities in pixels a metre.
+
+A figure is loaded whole or not at all. An element or attribute this page does not list is a load error, and a figure with any problem is left out and listed in the validation report.
+
+## Where the files live
+
+- The def: `assets/world/creatures/<DefName>/<DefName>.xml`, for example `assets/world/creatures/Human/Human.xml`.
+- The five data files are in the same folder, named by the def's `<figure>` element. A path that leaves the def's folder is refused.
+
+| File (as the Human names them) | Root element | Holds |
+|---|---|---|
+| `skeleton.xml` | `<Skeleton>` | The joints and bones. |
+| `body.xml` | `<Body>` | Proportions, the base body, and each bone's part as cross-sections. |
+| `clips.xml` | `<Clips>` | Poses and cycles. |
+| `face.xml` | `<Face>` | Face colours, the detail each feature needs, and expressions. |
+| `hair.xml` | `<Hair>` | Hair edges and styles. |
+
+## Elements
+
+### Frames
+
+- A figure's own frame: `+x` is its left, `+y` its front, `+z` up. The origin is the point on the ground under its root joint.
+- Bearing, on the head and round a bone: degrees from the front toward the figure's left. Elevation, on the head: degrees above the head's equator.
+- A point at height `z` is drawn up the screen by `z * 0.35` (`heightRatio` in `assets/config/rendering/view.xml`), the same rule placed items are drawn by.
+
+### Level of detail
+
+There is one figure. Never write a simpler copy of it for far zooms: write one figure, and tag the things that should drop out when it is small.
+
+- `<detailLevels>` on the def lists the screen densities, in pixels a metre, the figure is built for. The game picks the level for the camera's zoom.
+- A tag is a number of pixels a metre, 0 or more. A node is drawn at a level whose density is at or above its tag. A node with no tag is 0 and is drawn at every level.
+- A tag inside a tagged node takes the larger of the two: a garment decal's is the larger of its own and its piece's.
+- The attribute is `lod` where an element stands for one drawn thing. Where one element stands for several, the attribute names which: `rimLod` (the dark rim), `toneLod` (the lit second tone), `seamLod` (hiding the rim between two parts at a joint).
+- How finely the surviving shapes are cut is the def's `<tessellation>`, one number a level.
+
+| Node | Attribute | At a level below the tag |
+|---|---|---|
+| A section key of a part | `lod` on `<key>` | The part is lofted without that key. |
+| A part's rim | `rimLod` on `<part>` | The part has no rim. |
+| A part's lit tone | `toneLod` on `<part>` | The part is one flat colour. |
+| The head's rim and tone | `rimLod`, `toneLod` on `<head>` in the body file | The same, for the head, the ears, and the hair masses. |
+| A joint's seam | `seamLod` on the `<bone>` that starts at the joint | The rim between the two parts stays as drawn. |
+| A face feature | `lod` on `<feature>` | Not drawn. |
+| A hair style's cover, shadow, edge line, shine, marks, each mass | `lod` on each element | Not drawn. |
+| A garment piece | `lod` on `<piece>` | Not worn: nothing stands off it. |
+| A garment decal | `lod` on `<line>`, `<patch>`, `<ring>` | Not drawn. |
+
+A line never draws thinner than 0.75 of a pixel, so a rim on a very small figure covers most of it. The Human has no rims below 24 pixels a metre for that reason.
+
+### The def
+
+Children of `<AssetDef>`, beside `defName` and `label`.
+
+#### figure
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| skeleton | path | - | - | a file in the def's folder | yes | The skeleton file. |
+| body | path | - | - | a file in the def's folder | yes | The body file. |
+| clips | path | - | - | a file in the def's folder | yes | The clips file. |
+| face | path | - | - | a file in the def's folder | yes | The face file. |
+| hair | path | - | - | a file in the def's folder | yes | The hair file. |
+| rimColor | colour | - | - | `#RRGGBB` | yes | The dark rim round every shape. |
+| rimWidth | number | metres | - | 0 or more | yes | The rim's width. |
+| shade | number | - | - | above 0, at most 1 | yes | A part's shaded tone is its colour times this; the lit tone is the full colour. |
+
+`<figure>` has one child, `<tessellation>`. A `<figure>` on a def of another type is a load error, and so is a figure def without one.
+
+#### tessellation
+
+Six lists, each one whole number for each detail level, in the levels' order, separated by spaces or commas. A list of another length is a load error.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| ringPoints | integer list | - | - | each 4 to 32 | yes | Points round a part's cross-section. |
+| roundEndRings | integer list | - | - | each 0 to 4 | yes | Rings in a part's rounded end; 0 is a flat end. |
+| midStations | integer list | - | - | each 0 to 4 | yes | Sections added between neighbouring keys. |
+| lumpPoints | integer list | - | - | each 6 to 48 | yes | Points round the head's outline and round an ear, a nose, or a hair mass. |
+| coverColumns | integer list | - | - | each 4 to 90 | yes | The hair cover's columns round the head. |
+| coverRows | integer list | - | - | each 1 to 6 | yes | The hair cover's rows up the head. |
+
+#### detailLevels
+
+Required on a figure def. One to eight densities above 0, strictly ascending, comma separated, and the list must hold 24: the selection outline is cut at that density.
+
+#### outfit
+
+A starting set of garments. Repeatable. Until colonists get outfits of their own, every figure wears its def's first outfit.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| name | string | - | - | unique in the def | yes | The outfit's name. |
+
+Children: `<wear>`, innermost first. See [Garments](garments.md#outfits) for `<wear>` and what the order means.
+
+### Skeleton file
+
+A skeleton is one root, one spine, one head, and any number of limbs. Every bone and joint name is unique.
+
+```xml
+<Skeleton>
+  <root name="hips" footClearance="0.05"/>
+  <spine name="torso" from="hips" to="neck" length="spine" below="0.10"/>
+  <head name="head" from="neck" bone="neck" length="neck" partTo="0.62"
+        radiusAcross="0.125" radiusFront="0.14" radiusUp="0.135"/>
+  <limb name="leg" joint="hip" sides="left right" mount="hips" across="hipOffset" up="-0.02"
+        bend="back" lowerOutShare="0.4">
+    <bone name="thigh" length="thigh" to="knee" seam="thighTop*1.7+0.03" seamLod="24"/>
+    <bone name="shin" length="shin" to="ankle" seam="knee+0.03" seamLod="24"/>
+    <bone name="foot" length="foot" to="toe" end="foot" along="0.02" seam="0.07" seamLod="24"/>
+  </limb>
+</Skeleton>
+```
+
+A `length` or `across` is the name of a body length. The game works these out from the body, for a figure with two legs: `headScale`, `thigh`, `shin`, `neck`, `spine`, `upperArm`, `forearm`, `hand`, `foot`, `shoulderOffset`, `hipHalf`, `hipOffset`.
+
+#### root
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| name | string | - | - | - | yes | The root joint (the hips). |
+| footClearance | number | metres | - | - | yes | How far the lowest ankle or toe stands above the ground when a clip does not set `rootHeight`. |
+
+#### spine
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| name | string | - | - | - | yes | The spine's bone (the torso). |
+| from | string | - | - | the root joint | yes | Where it starts. |
+| to | string | - | - | - | yes | Its top joint (the neck base). |
+| length | string | - | - | a body length | yes | Its length. |
+| below | number | metres | 0 | - | no | How far the spine's part runs below the root joint. |
+
+#### head
+
+The head is one ellipsoid on a neck bone.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| name | string | - | - | - | yes | The head's joint, at its centre. |
+| from | string | - | - | the spine's top joint | yes | Where the neck starts. |
+| bone | string | - | - | - | yes | The neck's bone. |
+| length | string | - | - | a body length | yes | The neck's length, to the head's centre. |
+| partTo | number | - | 1 | above 0, at most 1 | no | Where along the neck bone its part stops; the head covers the rest. |
+| radiusAcross | number | metres | - | above 0 | yes | Head radius side to side, before the body's head scale. |
+| radiusFront | number | metres | - | above 0 | yes | Head radius front to back. |
+| radiusUp | number | metres | - | above 0 | yes | Head radius up. |
+
+#### limb
+
+A limb is a mount point and exactly three `<bone>` children. It is made on both sides.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| name | string | - | - | - | yes | The limb's name, which a clip's channels use (`leg.swing`). |
+| joint | string | - | - | - | yes | The joint the limb starts at (hip, shoulder). |
+| sides | string | - | - | `left right` | yes | Both sides; no other value is read. |
+| mount | string | - | - | the root joint or the spine's top joint | yes | Where the limb hangs from. A limb on the spine's top joint is an arm. |
+| across | string | - | - | a body length | yes | How far out to each side the limb's joint is. |
+| up | number | metres | 0 | - | no | The joint's height from its mount along the spine; negative is below. |
+| bend | enum | - | - | back, forward | yes | Which way the middle joint folds: `back` is a knee, `forward` an elbow. |
+| lowerOutShare | number | - | 0 | - | no | The share of the limb's `out` angle its second bone takes when a clip sets no `lowerOut`. |
+
+#### bone
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| name | string | - | - | - | yes | The bone, which a part and a garment piece name. |
+| length | string | - | - | a body length | yes | Its length. |
+| to | string | - | - | - | yes | The joint at its far end. |
+| end | enum | - | - | foot, straight | third bone only | How the limb's last bone lies: `foot` turns it forward from the second bone, `straight` carries on along it. The first two bones have none. |
+| along | number | metres | 0 | - | no | On the third bone: moves its end joint this far along the second bone's direction. |
+| seam | value | metres | - | a value, as in the body file | yes | The radius round the joint this bone starts at inside which a neighbour of the same colour hides the rim between them. |
+| seamLod | number | pixels per metre | 0 | 0 or more | no | The density the seam is first hidden at. |
+
+A joint is named for its side when a clip or the game needs one: `kneeLeft`, `handRight`.
+
+### Body file
+
+```xml
+<Body>
+  <proportions referenceHeight="1.7" thighLength="0.79" shinLength="0.88" armLength="0.868"
+               limbThickness="1.084" trunkDepth="1.06" shoulderWidth="1.048" hipWidth="1.036"
+               headSize="1.25" reach="0.8"/>
+  <base height="1.72" legs="0.515" shoulders="0.205" hips="0.168" girth="0.3" muscle="0.45" chest="0.3" head="1.0"
+        skin="#E3AB7C" hairStyle="Bun" hairColor="#6B3D22" beard="none"/>
+  <head rimLod="24" toneLod="24"/>
+  <radius name="thighTop" value="0.078" girth="0.032" muscle="0.008" scale="limb"/>
+  <radius name="knee"     value="0.053" girth="0.012" muscle="0.004" scale="limb"/>
+  <part bone="thigh" exponent="2" roundStart="true" roundEnd="true" rimLod="24" toneLod="48">
+    <key at="0"   width="thighTop" depth="thighTop*1.06"/>
+    <key at="0.5" width="mix(thighTop,knee,0.45)" depth="mix(thighTop,knee,0.4)" lod="48"/>
+    <key at="1"   width="knee" depth="knee*1.05"/>
+  </part>
+</Body>
+```
+
+#### proportions
+
+How every body of this figure is styled. All ten are required.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| referenceHeight | number | metres | - | above 0 | yes | The height the fixed lengths are written for; a body's lengths scale by its height over this. |
+| thighLength | number | multiplier | - | - | yes | On the true thigh length. |
+| shinLength | number | multiplier | - | - | yes | On the true shin length. |
+| armLength | number | multiplier | - | - | yes | On the upper arm and forearm. |
+| limbThickness | number | multiplier | - | - | yes | What `scale="limb"` multiplies by. |
+| trunkDepth | number | multiplier | - | - | yes | What `scale="trunk"` multiplies by. |
+| shoulderWidth | number | multiplier | - | - | yes | On the shoulders' half-width. |
+| hipWidth | number | multiplier | - | - | yes | On the hips' half-width. |
+| headSize | number | multiplier | - | - | yes | On the head. The Human's is 1.25. |
+| reach | number | - | - | - | yes | How far along the ground a limb joint is drawn from its parent, as a share of the true distance. The Human's is 0.8; heights are not changed. |
+
+The standing height holds whatever the multipliers: the spine takes up what the legs give.
+
+#### base
+
+The body of a figure nothing has rolled one for. Today that is every figure. All twelve are required.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| height | number | metres | - | above 0 | yes | Standing height. |
+| legs | number | share | - | between 0 and 1 | yes | Share of the height below the hips. |
+| shoulders | number | metres | - | - | yes | Half-width at the shoulders. |
+| hips | number | metres | - | - | yes | Half-width at the hips. |
+| girth | number | - | - | 0 to 1 | yes | Lean to heavy. |
+| muscle | number | - | - | 0 to 1 | yes | Slight to brawny. |
+| chest | number | - | - | 0 to 1 | yes | Chest fullness. |
+| head | number | multiplier | - | above 0 | yes | Head size. |
+| skin | colour | - | - | `#RRGGBB` | yes | Skin colour. |
+| hairStyle | string | - | - | a style in the hair file | yes | Hair style. |
+| hairColor | colour | - | - | `#RRGGBB` | yes | Hair colour. |
+| beard | enum | - | - | none, stubble, full | yes | Read and kept; no beard is drawn yet. |
+
+#### head
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| rimLod | number | pixels per metre | 0 | 0 or more | no | The density the head, the ears, and the hair masses first have a rim at. |
+| toneLod | number | pixels per metre | 0 | 0 or more | no | The density they are first shaded at. |
+
+#### width, radius, depth
+
+A named value that parts, later named values, and the skeleton's seams refer to. The three element names read the same way; pick the one that says what the value is. A name is letters and digits with a letter first, and it may be used only below where it is written.
+
+Each has exactly one of `value`, `from`, and `between`.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| name | string | - | - | unique | yes | The name. |
+| value | number | metres | - | - | one of three | A constant. |
+| from | string | - | - | a body length or an earlier name | one of three | Another value, times `times`. |
+| times | number | multiplier | 1 | - | no | With `from`. |
+| between | string | - | - | two names | one of three | From the smaller of the two times `low` to the larger times `high`, by how far along `by` is. |
+| low | number | multiplier | - | - | with between | See `between`. |
+| high | number | multiplier | - | - | with between | See `between`. |
+| by | enum | - | - | girth, muscle, chest | with between | The body number that picks the point between. |
+| girth | number | metres | 0 | - | no | Added times the body's girth. Not with `between`. |
+| muscle | number | metres | 0 | - | no | Added times the body's muscle. |
+| chest | number | metres | 0 | - | no | Added times the body's chest. |
+| scale | enum | - | none | limb, trunk | no | Multiplies the sum by the proportions' `limbThickness` or `trunkDepth`. |
+
+A body with a lying clip must name a value `backDepth`: a lying figure rests on its back at that height.
+
+#### part
+
+One for every bone, no more and no fewer. A part is a loft: cross-sections along the bone, each a rounded shape with a half-width across the figure and a half-depth front to back.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| bone | string | - | - | a bone of the skeleton | yes | The bone the part is on. |
+| exponent | number | - | 2 | at least 1 | no | The cross-section's shape: 2 is an ellipse, larger is squarer. |
+| roundStart | bool | - | false | true, false | no | Rounds the part's start. |
+| roundEnd | bool | - | false | true, false | no | Rounds the part's end. |
+| rimLod | number | pixels per metre | 0 | 0 or more | no | The density the part first has a rim at. |
+| toneLod | number | pixels per metre | 0 | 0 or more | no | The density the part is first shaded in two tones at. |
+
+Children: two or more `<key>`, in ascending order from 0 to 1.
+
+#### key
+
+One cross-section.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| at | number | fraction | - | 0 to 1 | `at` or `spine` | Where along the part: 0 its start, 1 its end. |
+| spine | number | share | - | - | `at` or `spine` | On the spine's part only: the key sits at this share of the spine, measured from the root joint, whatever the body's height. |
+| width | value | metres | - | - | with depth | Half-width across the figure. |
+| depth | value | metres | - | - | with width | Half-depth front to back. |
+| radius | value | metres | - | - | instead of width and depth | Both at once, for a round section. |
+| forward | value | metres | 0 | - | no | Moves the section's centre toward the part's front. |
+| scale | enum | - | none | limb, trunk | no | Scales both width and depth. |
+| lod | number | pixels per metre | 0 | 0 or more | no | The density the key is first used at. A part's first and last keys take none, so every level lofts the whole bone. |
+
+Each of `width`, `depth`, `radius`, and `forward` also takes the suffixes `Girth`, `Muscle`, `Chest` (a number of metres added times that body number) and `Scale` (`limb` or `trunk`, for that one value): `depthGirth="0.03"`, `depthScale="trunk"`.
+
+A value is one of:
+
+| Form | Example |
+|---|---|
+| a number | `0.075` |
+| a name | `knee` |
+| name times a factor | `hipHalf*0.62` |
+| name plus or minus a constant | `knee+0.004`, `shoulderOffset-0.012` |
+| name times a factor, plus or minus a constant | `thighTop*1.7+0.03` |
+| a mix of two names | `mix(thighTop,knee,0.45)`: 0.45 of the way from the first to the second |
+
+A name is a body length or a value named earlier in the file. A named value already carries its own scale.
+
+### Clips file
+
+A clip is a named pose or cycle. Each `<drive>` sets one channel of the skeleton, and drives on one channel add. There are no versions of a clip per facing.
+
+```xml
+<Clips>
+  <clip name="stand" period="4">
+    <drive channel="lean" offset="2"/>
+    <drive channel="arm.out" offset="9" perGirth="9"/>
+  </clip>
+  <clip name="walk" stride="1.454">
+    <drive channel="leg.swing" side="alternate" offset="2" fn="triangle" amp="25"/>
+    <drive channel="leg.bend"  side="alternate" offset="5" fn="halfsine" power="1.2" amp="62" phase="0.25"/>
+  </clip>
+  <clip name="sleep" period="4.5" lying="true" expression="asleep">
+    <drive channel="rootPitch" offset="90"/>
+  </clip>
+</Clips>
+```
+
+The file must have a clip named `stand`, the pose of a figure doing nothing. The game asks for `walk` while a figure moves, and otherwise for the clip its action (`<action motion="work">`) or the item it is using ([usePose](asset-definitions.md#usepose)) names.
+
+#### clip
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| name | string | - | - | unique | yes | What the game, an action, or a use pose asks for. |
+| period | number | seconds | - | above 0 | `period` or `stride` | Seconds a cycle. A clip whose drives have only offsets is a held pose, and any period does. |
+| stride | number | leg lengths | - | above 0 | `period` or `stride` | Ground covered a cycle, in leg lengths (the first two bones of a limb on the root joint), so a short person steps faster. The clip runs on distance walked. |
+| lying | bool | - | false | true, false | no | The figure lies down: it rests on its back, is placed by its head, and its limbs are drawn at their true reach. |
+| hands | enum | - | - | pinned | no | The arms are solved so the hands rest on the surface the use pose's `hands` part gives. |
+| expression | string | - | - | an expression in the face file | no | A face the clip forces. |
+
+#### drive
+
+A drive's value is `offset + amp * fn(freq * phase + phase offset) + perGirth * girth`, where the clip's phase runs 0 to 1 over a cycle.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| channel | string | - | - | a channel, below | yes | What it sets. |
+| side | enum | - | both | left, right, both, alternate | no | On a limb's channel only. `alternate` is the left as written and the right half a cycle later. |
+| offset | number | the channel's | 0 | - | no | The held value. |
+| fn | enum | - | - | sine, triangle, halfsine | no | The wave. `halfsine` is a sine's positive half and then 0: a foot that lifts and plants. |
+| amp | number | the channel's | 0 | - | no | The swing about the offset. Needs `fn`. |
+| freq | number | - | 1 | - | no | Waves a clip cycle. Needs `fn`. |
+| phase | number | cycles | 0 | - | no | Where in its cycle the wave starts. Needs `fn`. |
+| power | number | - | 1 | above 0 | no | A `halfsine` only: raises the wave to this power, which sharpens it. |
+| perGirth | number | the channel's | 0 | - | no | Added times the body's girth (a heavier person holds the arms further out). |
+
+#### Channels
+
+| Channel | Unit | Meaning |
+|---|---|---|
+| `lean` | degrees | The spine tips forward about the hips. |
+| `rootHeight` | metres | Hips above the ground. Not set: the lowest foot stands `footClearance` above the ground. |
+| `rootForward` | metres | Hips moved along the figure's front. |
+| `rootPitch` | degrees | The whole figure pitched back about the hips; 90 lies it on its back. |
+| `headPitch`, `headRoll`, `headYaw` | degrees | Nod down, tilt toward the left shoulder, turn left. |
+| `shoulderDrop`, `shoulderForward` | metres | Both shoulders lowered, or brought forward. |
+| `<limb>.swing` | degrees | The limb's first bone forward from straight down. |
+| `<limb>.bend` | degrees | The bend at its middle joint. |
+| `<limb>.out` | degrees | The first bone out to the side. |
+| `<limb>.lowerOut` | degrees | The second bone's own out angle. Not set: `out` times the limb's `lowerOutShare`. |
+| `<limb>.inward` | - | The second bone's direction pulled toward the body's middle by this much. |
+
+`<limb>` is a limb's name in the skeleton: `leg.swing`, `arm.bend`.
+
+### Face file
+
+The feature shapes are fixed in the game. The file sets colours, how the face is cheated toward the viewer, the detail each feature needs, and the expressions.
+
+```xml
+<Face featureScale="1.3" lift="28" tip="6" fringe="52"
+      whiteColor="#F6EEDD" irisColor="#2B1A12" blushColor="#D9765A" mouthColor="#6A2C22">
+  <feature name="iris" lod="24"/>
+  <feature name="mouth" lod="48"/>
+  <expression name="content" eye="open"   brow="26 25.5 18" mouth="smile" blush="0.45"/>
+  <expression name="asleep"  eye="closed" brow="25 24 17"   mouth="small" blush="0.4"/>
+</Face>
+```
+
+#### Face
+
+All eight are required.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| featureScale | number | multiplier | - | above 0 | yes | Enlarges the eyes and brows about their centres. |
+| lift | number | degrees | - | - | yes | How far features near the front of the face slide up the head while the figure faces the viewer. The view looks down on a head, so without this a face is mostly hidden. It eases to nothing as the figure turns away or lies down. |
+| tip | number | degrees | - | - | yes | How far the head tips back while the figure faces the viewer, easing off the same way. |
+| fringe | number | degrees | - | - | yes | The elevation a hair edge across the forehead is raised to while he faces the viewer, to clear the brows. |
+| whiteColor | colour | - | - | `#RRGGBB` | yes | Eye whites and glints. |
+| irisColor | colour | - | - | `#RRGGBB` | yes | Irises. |
+| blushColor | colour | - | - | `#RRGGBB` | yes | Cheeks. |
+| mouthColor | colour | - | - | `#RRGGBB` | yes | Mouth. |
+
+#### feature
+
+A feature with no row is drawn at every level.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| name | enum | - | - | blush, eyeWhite, iris, glint, lash, brow, mouth, nose, ears | yes | The feature. `lash` is the lash and closed-eye lines. |
+| lod | number | pixels per metre | 0 | 0 or more | no | The density it is first drawn at. |
+
+#### expression
+
+The file must have one named `content`, the face of a figure nothing gives another.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| name | string | - | - | unique | yes | What a clip's `expression` names. |
+| eye | enum | - | - | open, closed | yes | The eye shape. |
+| brow | number list | degrees | - | three numbers | yes | The brow's elevation at its inner end, middle, and outer end. |
+| mouth | enum | - | - | smile, small | yes | The mouth shape. |
+| blush | number | opacity | 0 | 0 to 1 | no | How strongly the cheeks show. |
+
+### Hair file
+
+Hair is paint on the skull above a lower edge, plus lumps hung on the head.
+
+```xml
+<Hair>
+  <edge name="back">
+    <at bearing="0" low="54"/>
+    <at bearing="85" low="11"/>
+    <at bearing="180" low="-26"/>
+  </edge>
+  <style name="Bun" label="Hair in a bun" ears="true">
+    <cover edge="back"/>
+    <shadow lod="48"/>
+    <edgeLine lod="48"/>
+    <shine lod="48"/>
+    <marks kind="radial" lod="96"/>
+    <mass bearing="180" elevation="62" reach="1.1" radii="0.058 0.058 0.058" lod="24"/>
+  </style>
+</Hair>
+```
+
+#### edge
+
+A cover's lower edge: its elevation by bearing round the head. The two sides of the head match, so rows run from the front (0) to the back (180). An edge is written before the style that uses it.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| name | string | - | - | unique | yes | What a `<cover>` names. |
+
+Children: two or more `<at bearing low>` rows in ascending bearing, the first at 0 and the last at 180. `bearing` and `low` are degrees, both required; `low` is the edge's elevation there, and the edge eases between rows.
+
+#### style
+
+The file has at least one.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| name | string | - | - | unique | yes | What a body's `hairStyle` names. |
+| label | string | - | name | - | no | Display name. |
+| ears | bool | - | false | true, false | no | `true` shows the ears; `false` means the hair covers them. |
+
+Each thing a style is drawn from is its own child element with its own `lod`. One that is not written is not drawn.
+
+| Element | Attributes | Draws |
+|---|---|---|
+| `<cover>` | edge (required, an edge name), lod | The hair colour painted on the skull above the edge. |
+| `<shadow>` | lod | The cover's shadow on the forehead. Needs a cover. |
+| `<edgeLine>` | lod | A darker line along the cover's edge. Needs a cover. |
+| `<shine>` | lod | A highlight on the cover. Needs a cover. |
+| `<marks>` | kind (`radial`), lod | Strand lines running from the edge toward the crown. Needs a cover. |
+| `<mass>` | bearing, elevation (degrees, required), reach (default 1), radii (three numbers, required), lod | An ellipsoid of hair (a bun). Repeatable. Its centre is in the direction given from the head's centre, at `reach` times the head's surface; `radii` are across, front, and up in metres, before the body's head scale. |
+
+## Examples
+
+The Human's def, without its `<creature>` block:
+
+```xml
+<AssetDefinitions>
+  <AssetDef>
+    <defName>Human</defName>
+    <assetType>figure</assetType>
+    <figure skeleton="skeleton.xml" body="body.xml" clips="clips.xml" face="face.xml" hair="hair.xml"
+            rimColor="#1E1712" rimWidth="0.011" shade="0.76">
+      <tessellation ringPoints="6 6 8 12 16" roundEndRings="0 0 1 2 2" midStations="0 0 0 1 1"
+                    lumpPoints="8 10 16 24 30" coverColumns="8 12 24 40 60" coverRows="1 1 2 3 3"/>
+    </figure>
+    <detailLevels>4, 8, 24, 48, 96</detailLevels>
+    <outfit name="Settler">
+      <wear garment="Shirt"/>
+      <wear garment="Trousers"/>
+      <wear garment="Shoes"/>
+    </outfit>
+  </AssetDef>
+</AssetDefinitions>
+```
+
+What its tags let in at each level:
+
+| Level (pixels per metre) | Drawn |
+|---|---|
+| 4 and 8 | Flat parts in their outermost colour, the hair cover, the shirt, trousers, and shoes. No rims. |
+| 24 | Every rim; two tones on the torso, neck, and head; seams; eyes as iris dots; ears; the bun; the belt; the open collar. |
+| 48 | Each limb part's middle key and its lit tone; eye whites, lash lines, brows, mouth, nose; the hair's forehead shadow, edge line, and shine; the shirt's button line; the belt buckle. |
+| 96 | Blush, eye glints, the hair's strand marks. |
+
+## Validation errors
+
+These go into the validation report, which the asset manager shows, as errors against the def. The figure is not loaded.
+
+| Message | Cause |
+|---|---|
+| `a figure def (<assetType>figure</assetType>) has a <figure>` | A figure def with no `<figure>`. |
+| `<figure> is for a figure def (<assetType>figure</assetType>)` | `<figure>` on a def of another type. |
+| `<figure> names its %s file` | One of the five file attributes is missing. |
+| `the %s file is outside the def's folder (%s)` | A file path leaves the folder. |
+| `%s has an unknown attribute '%s'`, `%s has an unknown element <%s>` | An attribute or element this page does not list. |
+| `%s needs a '%s'` | A required attribute is missing. |
+| `%s: '%s' is not a number (%s)`, `%s: '%s' is not #RRGGBB (%s)`, `%s: '%s' is true or false (%s)` | A value of the wrong kind. |
+| `%s: '%s' is a number of pixels a metre, 0 or more` | A negative level-of-detail tag. |
+| `a def with a <figure> has a <detailLevels>, which must list ...` | `<detailLevels>` is missing or breaks its rule. |
+| `<detailLevels> lists the reference density, 24, which the selection outline is cut at (%s)` | The list has no 24. |
+| `<figure> has a <tessellation>` | No `<tessellation>`. |
+| `<tessellation>: '%s' is one whole number a detail level (%zu), each %d to %d (%s)` | A list of the wrong length, or a number out of range. |
+| `<Skeleton> has exactly one <%s>` | No, or more than one, root, spine, or head. |
+| `%s: '%s' names '%s', which is no body length` | A `length` or `across` that is not one of the twelve. |
+| `%s has three bones` | A limb with more or fewer. |
+| `%s: a limb's third bone has 'end' foot or straight, and its first two none` | `end` missing or misplaced. |
+| `the bone '%s' is named twice` (also joint, limb) | A repeated name. |
+| `<part bone="%s">: the skeleton has no such bone`, `... is written twice`, `the bone '%s' has no <part>` | Parts and bones do not match one to one. |
+| `<part bone="%s"> has at least two keys` | Under two keys. |
+| `<part bone="%s">: its first and last keys have no 'lod', so every level lofts the whole bone` | A tag on an end key. |
+| `<part bone="%s">: its keys run from 0 to 1 in ascending order` | Keys out of order or out of range. |
+| `<part bone="%s">: a key has 'radius', or 'width' and 'depth'` | A key with both, neither, or one of the pair. |
+| `<part bone="%s">: only the spine's part places a key by 'spine'` | `spine` on another part's key. |
+| `%s names '%s', which is no body length and no value named before it` | A value uses a name not yet written. |
+| `%s has one of 'value', 'from', and 'between'` | A named value with none or several. |
+| `a clip is lying, so the body names a value 'backDepth'` | A lying clip and no `backDepth`. |
+| `<base>: '%s' is no hair style` | The base body's style is not in the hair file. |
+| `%s has a 'period' (seconds a cycle) or a 'stride' (leg lengths a cycle)` | A clip with both or neither. |
+| `%s: '%s' is no channel of the skeleton` | An unknown channel, or a limb the skeleton lacks. |
+| `%s: only a limb's channel has a 'side' (%s)` | `side` on a body channel. |
+| `%s: 'amp', 'freq', 'phase', and 'power' shape a wave, so the drive needs an 'fn' (%s)` | A wave attribute with no `fn`. |
+| `%s: 'power' is a halfsine's (%s)` | `power` on another wave. |
+| `<Clips> has a clip named stand, the pose of a figure doing nothing` | No `stand`. |
+| `<clip name="%s">: '%s' is no expression of the face` | A clip's expression is not in the face file. |
+| `<Face> has an expression named content, the face of a figure nothing gives another` | No `content`. |
+| `%s is no feature of a face (blush, eyeWhite, iris, glint, lash, brow, mouth, nose, ears)` | An unknown feature name. |
+| `%s has rows of ascending bearing, the first at 0 and the last at 180` | A hair edge's rows break the rule. |
+| `%s: '%s' is no <edge> written before it` | A cover names an edge that is missing or written after the style. |
+| `%s: <%s> is drawn on a <cover>` | A shadow, edge line, shine, or marks on a style with no cover. |
+| `<outfit name="%s">: '%s' is no garment def` | A `<wear>` names something that is not a garment. |
+| `<outfit name="%s">: %s fits %s, not this figure` | The garment fits another figure. |
+| `<outfit name="%s">: %s has no colour named '%s'` | A colour override names a colour the garment lacks. |

@@ -5,6 +5,7 @@
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/LowMood.h>
+#include <world/rendering/DynamicEntityRenderSystem.h>
 #include <world/rendering/PosedSprite.h>
 #include <world/rendering/TemplateBounds.h>
 
@@ -30,15 +31,21 @@ namespace world_sim {
 	std::vector<EpisodeMarker> episodeMarkers(ecs::World& world) {
 		std::vector<EpisodeMarker> markers;
 		assets::AssetRegistry&	   registry = assets::AssetRegistry::Get();
+		auto* const				   render = world.tryGetSystem<worldview::DynamicEntityRenderSystem>();
+		worldview::FigureDrawing*  figures = render != nullptr ? &render->figureDrawing() : nullptr;
 		for (auto [entity, episode, location] : world.view<ecs::LowMoodEpisode, ecs::Location>()) {
 			if (!ecs::isColonyMember(world, entity)) {
 				continue;
 			}
-			// The figure is drawn about its definition's pivot, where its pose puts it (his position, or a mattress he
-			// lies on), so its top is the highest corner of the sprite's box as drawn, over the box's middle.
+			// A cutout creature is drawn about its definition's pivot, where its pose puts it, so its top is the highest
+			// corner of the sprite's box as drawn, over the box's middle.
 			world::WorldPoint drawnAt = location.point;
 			glm::vec2		  top{0.0F, 0.0F};
-			if (const auto* appearance = world.getComponent<ecs::Appearance>(entity)) {
+			// A skeleton figure the last frame drew: the crown of his head at his pose, standing or lying.
+			if (const std::optional<worldview::FigureDrawing::Placed> placed = figures != nullptr ? figures->placed(entity) : std::nullopt) {
+				drawnAt = placed->origin;
+				top = placed->crown;
+			} else if (const auto* appearance = world.getComponent<ecs::Appearance>(entity)) {
 				const worldview::PosedSprite posed = worldview::posedSprite(world, entity, appearance->defName);
 				const cedar::Rect bounds = worldview::templateBounds(registry.templateRecord(registry.templateId(posed.defName, appearance->traits)).mesh);
 				const glm::vec2	  origin{0.0F, 0.0F};

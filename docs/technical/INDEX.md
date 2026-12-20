@@ -109,7 +109,7 @@ Applications:
 |----------|-------------|
 | [Architecture](./vector-graphics/architecture.md) | Four-tier rendering system |
 | [Asset Pipeline](./vector-graphics/asset-pipeline.md) | SVG asset workflow |
-| [Creature Motion](./vector-graphics/creature-motion.md) | Clips that pose a creature's parts: walk, work, sleep |
+| [Creature Motion](./vector-graphics/creature-motion.md) | Cutout clips that move a hand-drawn creature's SVG parts. The red deer only; colonists are [skeleton figures](./rendering/skeleton-figures.md) |
 | [Tessellation Options](./vector-graphics/tessellation-options.md) | Library comparison |
 | [SVG Parsing Options](./vector-graphics/svg-parsing-options.md) | Parser comparison |
 | [Rendering Backend Options](./vector-graphics/rendering-backend-options.md) | Renderer comparison |

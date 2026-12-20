@@ -727,6 +727,7 @@ namespace assets {
 					torso.proxies.push_back({onSpine(0.0F, side * hip, 0.0F), 0.12F});
 				}
 			}
+			const size_t neckIndex = parts.size();
 			addPart(SkeletonDef::kNeckBone, neck, glm::mix(neck, pose.joints[kHeadJoint], skeleton.neckPartTo), true);
 			for (const size_t side : {kLeftSide, kRightSide}) {
 				for (size_t limb = 0; limb < skeleton.limbs.size(); ++limb) {
@@ -757,7 +758,9 @@ namespace assets {
 			}
 
 			const size_t headIndex = order.size();
-			order.push_back({.proxies = {{pose.joints[kHeadJoint], 0.13F * body.headScale}}});
+			// The neck's top is inside the head, so the head is over it at any pose: judged by their spheres, a sleeper with
+			// his head up the screen had his neck drawn over his chin.
+			order.push_back({.proxies = {{pose.joints[kHeadJoint], 0.13F * body.headScale}}, .after = {neckIndex}});
 			const PartOrder sorted = orderParts(order, view);
 			loops = sorted.loops;
 			for (const size_t index : sorted.order) {

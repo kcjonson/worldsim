@@ -1,7 +1,7 @@
 # Skeleton figures: technical design
 
 Created: 2026-12-19
-Status: Stage 1 in progress. Packages A to D are built: the game draws colonists as skeleton figures and the old colonist art is deleted. Package E (the selection outline and hit test, the marker's crown, the asset manager's figure preview) is not: a figure is selected by a click near his ground point, has no outline, and wears his marker at his feet.
+Status: Stage 1 is built, packages A to E: the game draws colonists as skeleton figures, the old colonist art is deleted, a colonist is clicked and outlined on his drawn shape, his marker stands on his crown, and the asset manager previews a figure, its clips, and a garment.
 
 How a colonist is defined, posed, dressed, and drawn once the hand-drawn facing views are gone. A colonist is a skeleton of joints in metres, posed by joint angles, wrapped in lofted body parts and garments, and drawn through the same view rule as furniture ([Rotatable placed items](./rotatable-placed-items.md), section 2): the ground plan is undistorted and free to turn, and a point at height `z` is drawn at `screenY = y - z * heightRatio`, with `heightRatio` 0.35 from `assets/config/rendering/view.xml`.
 
@@ -170,10 +170,10 @@ Channels a clip can set, all defaulting to 0:
 | `shoulderDrop`, `shoulderForward` | metres | Both shoulders lowered, or brought forward |
 | `leg.swing`, `leg.bend`, `leg.out` | degrees | Thigh forward from straight down; knee bend; thigh out to the side |
 | `arm.swing`, `arm.bend`, `arm.out` | degrees | Upper arm forward from straight down; elbow bend; upper arm out to the side |
-| `arm.lowerOut` | degrees | The forearm's own out angle. Unset: `arm.out * lowerOutShare` |
-| `arm.inward` | none | The forearm's direction pulled toward the body's middle by this much before normalising |
+| `arm.lowerOut`, `leg.lowerOut` | degrees | The lower bone's own out angle. Unset: the limb's `out * lowerOutShare` |
+| `arm.inward`, `leg.inward` | none | The lower bone's direction pulled toward the body's middle by this much before normalising |
 
-A limb channel is written with its side (`leg.swing` with `side="left"`). That is 5 body channels, 3 head, 2 shoulder, 3 per leg, and 5 per arm; a typical pose sets about twelve.
+A limb channel is written with its side (`leg.swing` with `side="left"`). Every limb takes the same five (`swing`, `bend`, `out`, `lowerOut`, `inward`); the shipped clips set the last two on arms only. That is 5 body channels, 3 head, 2 shoulder, and 5 per limb; a typical pose sets about twelve.
 
 ### 4.3 Body parameters
 
@@ -250,9 +250,9 @@ A part is a loft: a few cross-sections along a bone, each a superellipse with a 
   <width name="waist" between="hipHalf chestHalf" low="0.8" high="1.1" by="girth"/>
 
   <!-- The head's rim, and its and its lumps' shading, by level of detail (5.13). -->
-  <head rimLod="8" toneLod="24"/>
+  <head rimLod="24" toneLod="24"/>
 
-  <part bone="torso" exponent="2.35" roundStart="true" rimLod="8" toneLod="24">
+  <part bone="torso" exponent="2.35" roundStart="true" rimLod="24" toneLod="24">
     <!-- at: 0 is the part's bottom (0.10 m below the hips), 1 the neck base.
          spine="s" places a key at share s of the spine instead: at = (0.10 + s * spine) / (0.10 + spine). -->
     <key at="0"       width="hipHalf*0.62"          depth="0.075" depthGirth="0.03"  depthScale="trunk"/>
@@ -266,7 +266,7 @@ A part is a loft: a few cross-sections along a bone, each a superellipse with a 
     <key at="1"       width="0.075" widthMuscle="0.01" depth="0.062" depthMuscle="0.01"/>
   </part>
 
-  <part bone="neck" exponent="2">
+  <part bone="neck" exponent="2" rimLod="24" toneLod="24">
     <key at="0" radius="0.05" radiusMuscle="0.008" radiusGirth="0.01" scale="limb"/>
     <key at="1" radius="0.05" radiusMuscle="0.008" radiusGirth="0.01" scale="limb"/>
   </part>
@@ -279,34 +279,34 @@ A part is a loft: a few cross-sections along a bone, each a superellipse with a 
   <radius name="elbow"    value="0.041" muscle="0.006" girth="0.006" scale="limb"/>
   <radius name="wrist"    value="0.031" girth="0.003" scale="limb"/>
 
-  <part bone="thigh" exponent="2" roundStart="true" roundEnd="true" rimLod="24" toneLod="24">
+  <part bone="thigh" exponent="2" roundStart="true" roundEnd="true" rimLod="24" toneLod="48">
     <key at="0"   width="thighTop" depth="thighTop*1.06"/>
-    <key at="0.5" width="mix(thighTop,knee,0.45)" depth="mix(thighTop,knee,0.4)" lod="24"/>
+    <key at="0.5" width="mix(thighTop,knee,0.45)" depth="mix(thighTop,knee,0.4)" lod="48"/>
     <key at="1"   width="knee" depth="knee*1.05"/>
   </part>
-  <part bone="shin" exponent="2" roundStart="true" roundEnd="true">
+  <part bone="shin" exponent="2" roundStart="true" roundEnd="true" rimLod="24" toneLod="48">
     <key at="0"   width="knee" depth="knee*1.05"/>
-    <key at="0.3" width="knee+0.004" widthMuscle="0.008" depth="knee+0.008" depthMuscle="0.01" forward="-0.012"/>
+    <key at="0.3" width="knee+0.004" widthMuscle="0.008" depth="knee+0.008" depthMuscle="0.01" forward="-0.012" lod="48"/>
     <key at="1"   width="ankle" depth="ankle*1.08"/>
   </part>
-  <part bone="foot" exponent="2" roundStart="true" roundEnd="true">
+  <part bone="foot" exponent="2" roundStart="true" roundEnd="true" rimLod="24" toneLod="48">
     <key at="0"   width="0.044" depth="0.046" scale="limb"/>
-    <key at="0.6" width="0.047" depth="0.036" scale="limb"/>
+    <key at="0.6" width="0.047" depth="0.036" scale="limb" lod="48"/>
     <key at="1"   width="0.040" depth="0.030" scale="limb"/>
   </part>
-  <part bone="upperArm" exponent="2" roundStart="true" roundEnd="true">
+  <part bone="upperArm" exponent="2" roundStart="true" roundEnd="true" rimLod="24" toneLod="48">
     <key at="0"    width="armTop" depth="armTop*1.05"/>
-    <key at="0.45" width="mix(armTop,elbow,0.35)" widthMuscle="0.006" depth="mix(armTop,elbow,0.35)" depthMuscle="0.008"/>
+    <key at="0.45" width="mix(armTop,elbow,0.35)" widthMuscle="0.006" depth="mix(armTop,elbow,0.35)" depthMuscle="0.008" lod="48"/>
     <key at="1"    width="elbow" depth="elbow"/>
   </part>
-  <part bone="forearm" exponent="2" roundStart="true" roundEnd="true">
+  <part bone="forearm" exponent="2" roundStart="true" roundEnd="true" rimLod="24" toneLod="48">
     <key at="0"    width="elbow" depth="elbow"/>
-    <key at="0.28" width="elbow+0.003" widthMuscle="0.006" depth="elbow+0.004" depthMuscle="0.006"/>
+    <key at="0.28" width="elbow+0.003" widthMuscle="0.006" depth="elbow+0.004" depthMuscle="0.006" lod="48"/>
     <key at="1"    width="wrist" depth="wrist*1.1"/>
   </part>
-  <part bone="hand" exponent="2" roundStart="true" roundEnd="true">
+  <part bone="hand" exponent="2" roundStart="true" roundEnd="true" rimLod="24" toneLod="48">
     <key at="0"   width="0.024" depth="0.030" scale="limb"/>
-    <key at="0.5" width="0.026" depth="0.042" scale="limb"/>
+    <key at="0.5" width="0.026" depth="0.042" scale="limb" lod="48"/>
     <key at="1"   width="0.020" depth="0.032" scale="limb"/>
   </part>
 
@@ -318,7 +318,7 @@ A part is a loft: a few cross-sections along a bone, each a superellipse with a 
 
 A width or depth value is a number, a name, or one of `name*factor`, `name+constant`, `name-constant`, `name*factor+constant`, `mix(a,b,t)`. A name is a body length (4.3) or a value named earlier in the file. `scale="limb"` multiplies by `limbThickness`, `scale="trunk"` by `trunkDepth`; a named radius already carries its scale. `between="a b" low high by` is `lerp(min(a,b) * low, max(a,b) * high, by)`. Limbs are 3 keys, the torso 6: three to six a bone.
 
-Level of detail (5.13) is written on the nodes, as the thigh above shows for all the limb parts: a key's `lod` (a part's first and last keys carry none, so every level lofts the whole bone; the shipped human's inner keys are 24, bar the torso's hip and shoulder keys, which every level keeps), a part's `rimLod` for its dark rim and `toneLod` for its lit tone, and the same two for the head on `<head>`.
+Level of detail (5.13) is written on the nodes: a key's `lod` (a part's first and last keys carry none, so every level lofts the whole bone), a part's `rimLod` for its dark rim and `toneLod` for its lit tone, and the same two for the head on `<head>`. The shipped human, as above: every rim is 24; the torso, neck, and head are lit from 24 and the limb parts from 48; the torso's waist and chest keys are 24 and its hip and shoulder keys are kept at every level; a limb part's middle key is 48.
 
 The base human's resolved sections, for a test to hold (half-width, half-depth, forward shift, in metres):
 
@@ -952,6 +952,7 @@ Parts are drawn back to front in an order found per build. Each part has **proxi
 
 **Explicit rules.**
 
+- The head is after the neck, always: the neck's part ends inside the head, so no pose puts it over the face. Judged by their spheres, a sleeper with his head up the screen had his neck drawn across his chin. An order part names what it follows (`OrderPart::after`), which is how the rules below are to be written too.
 - A hair fall, when the figure's back is toward the viewer (`front . viewRay < 0`): after the torso, neck, and hang. Otherwise the trunk, neck, and both arms' parts are after it.
 - A carried item, with the arm parts taken out of the whole-arm rule:
   - Facing the viewer: the item after both forearms and the torso; each hand after the item, the torso, and its forearm; each forearm after the torso and its upper arm.
@@ -980,15 +981,17 @@ The game draws no shadow under any entity, and a figure adds none in this design
 
 ### 5.11 Hit-testing and the selection outline
 
-The mesh build also returns the figure's **outline hulls** when asked (`FigureMeshArgs::outlineHulls`): the rim-grown convex polygons of every segment and lump, in view metres, at the reference level (24 px/m) whatever level is drawn. Asking at another level costs a second build at the reference level, so the drawing asks only for a figure that is hovered, selected, or under a click.
+The mesh build also returns the figure's **outline hulls** when asked (`FigureMeshArgs::outlineHulls`): the rim-grown convex polygons of every segment and lump, in view metres, at the reference level (24 px/m) whatever level is drawn.
 
-- **Hit test.** A click hits the figure when it is inside any outline hull. This replaces `posedUnderClick` (`SelectionSystem.cpp:101`) for a figure, and it follows the limbs, where today's test uses the rest silhouette.
-- **Outline.** The union of the outline hulls (`geometry::silhouetteOfTriangles` over their fans), built for the selected figure only and rebuilt when its key changes. It is injected at the figure's key as today, in pieces per slice for a seated figure. `behindOwner` stays true.
-- **`SelectionSystem.cpp:387-414` and `:1079-1103`** keep their shape; the per-template silhouette path stays for everything that is not a figure.
+`FigureDrawing` is asked by entity, about the figure as its last frame drew it: `placed` (its origin, its record's depth key, its crown), `covers` (is a point of the world on it), and `outlineOf` (the ring round it). A **shape** is the hulls of one figure key, built at the reference level alone (one build, never the drawn level's as well) when something first asks at that key, and kept beside the mesh table: 256 of them, past which those nothing asked for since the frame before are let go. Nothing asks for a figure that is not under a click or selected, so a frame of fifty walkers builds no shape. The game has no hover.
+
+- **Hit test.** A click hits the figure when it is inside any outline hull (`FigureDrawing::covers`), so his head high above his feet and a raised arm are him and the ground beside his legs is not. The colonist loop pre-culls by distance to his origin, and of several the nearest wins, as before. A figure no frame has drawn has no shape and is not clicked.
+- **Outline.** The union of the hulls (`assets::silhouetteOfShapes`, the one-pass union a parts item's outline uses), made when the selected figure's key is first asked for and kept with the shape, so a selected walker's cycle is unioned once a step. It is one piece at the figure's own depth key with `behindOwner` true: the figure covers the inner half of the line. Pieces a slice come with the seated figure (stage 4).
+- The per-template silhouette path stays for everything that is not a figure. `SelectionSystem` tells a figure by its template's def, as the mover stream does.
 
 ### 5.12 Markers above the head
 
-`EpisodeMarkers.cpp:42-55` takes the marker's foot from the figure: the top of the head ellipsoid's outline (and of any hair mass above it), in view metres, returned by the build as `crown`. It follows the head when he sits or lies.
+`episodeMarkers` takes the marker's foot from the figure as drawn (`FigureDrawing::placed`): the top of the head ellipsoid's outline (and of any hair mass above it), in view metres, returned by the build as `crown`. It follows the head when he sits or lies. The crown is the highest point of the head on the screen, so over a sleeper it is the far edge of his head, not its middle.
 
 ### 5.13 Level of detail
 
@@ -1054,7 +1057,8 @@ These are above this section's first estimates at the fine levels (3,500 at 48, 
 | figure def | parsed skeleton, body rules, clips, hair, face | Reload |
 | body | lengths, resolved sections, proxy radii | the body changes (never, today) |
 | body and outfit | layers per bone, stand-off stacking, visible stretches, resolved colours | the outfit changes |
-| figure key (5.1) | the mesh in view metres, the outline hulls, the crown, the slices | the key changes |
+| figure key (5.1) | the mesh in view metres, the crown, the slices | the key changes |
+| figure key, when a click or the selection asks | the outline hulls and their union (5.11) | the key changes |
 
 Meshes are kept by figure key in one table shared by every figure (`FigureDrawing`), so two colonists of one body at one pose, turn step, and level draw one mesh, and a walker's cycle is built once and then read: the per-body cache of walk meshes this section first held back is what the table is, since a 0.5 ms build a walker a frame did not fit the budget. It is filled as keys are first drawn. A colonist standing, working at a held pose, sitting, or sleeping costs a copy of his mesh to the screen each frame and nothing else.
 
@@ -1138,7 +1142,7 @@ A colonist stands, walks, works, and sleeps on the ground or in a bed at any tur
 - **B. Pose and geometry.** Create `ViewProjection.h`, `figure/FigureBody.cpp/.h` (4.3, 4.4), `figure/FigurePose.cpp/.h` (5.2, 5.3), `figure/FigureLoft.cpp/.h` (5.4, 5.5), `figure/FigureHead.cpp/.h` (5.6), `figure/FigureOrder.cpp/.h` (5.8), `figure/FigureMesh.cpp/.h` (5.7, 5.13; returns mesh, outline hulls, crown), each with a test file, and `figure/FigureMesh.bench.cpp`. Lift `appendConvexFill` and `shaded` out of `ItemView.cpp` into a shared header. Tests hold: the base human's lengths and sections (the tables in 4.3 and 4.4); a joint's height unchanged by the reach rule and its ground distance times 0.8; a lying figure true; no order loop over the walk at 24 turns; `strength` 1 facing and 0 away and lying; a mesh under 65,535 vertices at every level; a node tagged for a level absent below it and present at it; a tessellation list of the wrong length a load error; the walk's planted foot still. Built. The signature D builds on is `buildFigureMesh(const FigureMeshArgs&)` in `figure/FigureMesh.h`.
 - **C. Sim.** Change `CreaturePose.h/.cpp` (4.12) and `CreaturePose.test.cpp` (extend: the bed gives a turn and a `RestsOn` with the mattress top; a work target with no `usePose` gives a turn toward it), `AnimationState.h` (the eased turn), `PartsAsset.cpp/.test.cpp` (`facing`, `on`, `hands`; `turns` removed), `StrawBed.xml`, `SleepingSpot.xml`, `Workbench.xml`.
 - **D. Drawing.** Create `world-view/.../FigureDrawing.cpp/.h` (key, cache, records, counters) with a test. Change `DynamicEntityRenderSystem.cpp/.test.cpp` (a figure def goes to `FigureDrawing`; the walk-phase tests at `:372-387` move to it), `EntitySprite.h`, `WorldDepthSort.cpp/.test.cpp` (`:85`, the colonist's key is his origin), `InstancedEntityRenderer.cpp` (emit a figure mesh), `TemplateBounds.h`. Flip `Human.xml` to `<assetType>figure</assetType>` and delete its `svgPath`, `motion`, and `worldHeight`, the four facing defs, the five SVGs, `biped.motion.xml`, and `HumanDirectionalAssets.test.cpp`; then make a `<figure>` on a def of another type a load error. Depends on B's `FigureMesh.h` signature.
-- **E. Readers.** Change `SelectionSystem.cpp/.test.cpp` (`:487, 501`), `EpisodeMarkers.cpp/.test.cpp`, `apps/asset-manager/AssetThumbnail.cpp` and `AssetDetailView.cpp` (a figure def draws its mesh at turn 30 and plays the picked clip; the clip picker lists the figure's clips). Depends on D.
+- **E. Readers.** Built. `FigureDrawing` answers for a figure as drawn (5.11), and `SelectionSystem.cpp/.test.cpp` and `EpisodeMarkers.cpp/.test.cpp` ask it. `figure/FigureLook.h` is the one look a figure has until stage 2 (the def's base body in its first outfit), shared by the game and the asset manager. `AssetRegistry::buildMeshes` gives a figure def its mesh standing, facing the viewer (turn 0, where this section first had 30), and a garment def the figure it fits wearing it alone, so thumbnails and the still preview draw them as any asset. In the detail pane `AssetThumbnail` plays a figure's picked clip from its own meshes, 32 steps a cycle built as the sweep reaches them, in a box measured over the cycle; `AssetDetailView` lists the figure's clips and opens on `stand`. A clip paced by stride is swept at 0.8 cycles a second, as a cutout's is, not at the walker's 1.97.
 
 **Docs.** Narrow `creature-motion.md` to animals. Update `docs/public/data/asset-definitions.md` (`usePose`, the `figure` and `garment` types) and add `docs/public/data/figures.md` and `garments.md`. A dev log entry.
 
@@ -1202,7 +1206,6 @@ These are open work, each to be fixed or accepted in the stage named.
 | The shin's drawn length varies up to 16% through the walk (the reach rule shortens a swinging shin: 0.308 to 0.368 m on the base human) | 1 |
 | A planted foot drifts 3 to 5 cm a step | 1 |
 | The walk was watched in stage 1 as strips of stills only (no leg pops seen); foot drift and shin length were not measured in the game | 2 |
-| Lying head away from the viewer (a bed at turn 90), the neck is drawn over the chin: part order (5.8) between neck and head when the figure lies | 3 |
 | A sleeper lies on top of the blanket: a bed's `on` part lifts him to the mattress top and he is drawn over the whole bed | 3 |
 | Walking away from the viewer, an ankle shows skin between the trouser hem and the shoe | 2 |
 | A pose change (stand to walk, walk to work) is instant | not planned; a short blend of channel values is the fix if it reads badly |

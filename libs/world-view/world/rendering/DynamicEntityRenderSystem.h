@@ -39,6 +39,8 @@ public:
 
     /// What the last update's skeleton figures cost (/api/state?what=uprights).
     [[nodiscard]] const FigureDrawing::Counters& figureCounters() const { return figures.counters(); }
+    /// The last update's skeleton figures as drawn, for a click, the selection outline, and a marker over a head.
+    [[nodiscard]] FigureDrawing& figureDrawing() { return figures; }
     [[nodiscard]] world::ChunkCoordinate renderDataOrigin() const { return origin; }
 
 private:

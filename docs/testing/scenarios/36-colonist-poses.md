@@ -1,11 +1,11 @@
 # Scenario 36: Colonist poses
 
-**Status:** ready  
-**Last verified:** 2026-12-19 (steps 1 to 8; step 4's arm was hidden under a tree's canopy)
+**Status:** draft  
+**Last verified:** never (rewritten 2026-12-19 for the skeleton colonist)
 
-A colonist is drawn doing what he is doing: he walks with a stride, swings an arm while he works,
-and lies down with his eyes closed to sleep. Spec:
-[creature-motion.md](../../technical/vector-graphics/creature-motion.md).
+A colonist is one skeleton figure, drawn doing what he is doing at any turn: he stands, walks any heading,
+works at a bush and at a bench, and sleeps on the ground and in a bed. Spec:
+[skeleton-figures.md](../../technical/rendering/skeleton-figures.md) (WOR-1487, Skeleton colonists).
 
 ---
 
@@ -13,20 +13,74 @@ and lies down with his eyes closed to sleep. Spec:
 
 Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings` (RelWithDebInfo), dev
 server on 127.0.0.1:8081, or the port given with `--http-port`; `<PORT>` below is that port. Bob's id
-is in `/api/state?what=colonists`. Zoom in on him for each look:
-`/api/control?action=camera&anchor=entity:<id>&zoom=14`, then `/api/ui/screenshot`.
+is in `/api/state?what=colonists`, with his `x` and `y` (BX, BY). To look at him:
+`/api/control?action=camera&anchor=entity:<id>&zoom=6`, then `/api/ui/screenshot`.
 
-Steps 1 and 2 are the asset manager (`asset-manager --background`, port 8070).
+A spawn is `/api/dev/spawn?def=<def>&at=<x>,<y>&n=1&scatter=0&turn=<degrees>`: `turn` is degrees clockwise,
+with the item's front down the screen at 0. Pick spots on open ground clear of trees. A spawn that refuses
+its spot answers 400: move it a metre.
+
+Steps 1 to 4 are the asset manager (`asset-manager --background`, port 8070).
 
 ---
 
 ## Steps
 
-1. Asset manager: search `Human`, pick `Human_down`. The preview has a row of clips: walk, work, sleep. The colonist's outline is thin and smooth, and his face has brows, eyes with a glint, a nose, a mouth, and ears.
-2. Pick each clip, on `Human_down`, `Human_left` and `Human_up`. Walk lifts the feet (down, up) or strides (left); work swings one arm; sleep lies him on his side of the screen with his eyes shut. No part comes away from the body.
-3. Game: Bob walks to a berry bush at the start. While `movement.active` is true he strides, in the facing he walks.
-4. When `action` is `harvest` and `nav.taskState` is `Arrived`, one arm swings at the bush. Two screenshots a quarter second apart differ at the arm.
-5. `/api/dev/need?colonist=<id>&need=energy&value=3`. Within a few seconds `action` is `human/sleep`. He lies on the ground, face up, eyes closed.
-6. `/api/dev/select?colonist=<id>`. The yellow outline lies with him, around the body as drawn, not standing upright over it.
-7. Set energy to 100, run `/api/dev/time?speed=3` until he wakes, then `speed=1`. He stands again.
-8. `/api/dev/spawn?def=StrawBed&at=<x>,<y>` on open ground, teleport him beside its front edge, set energy to 3. He lies on the mattress with his head on the pillow, eyes closed. A click on his body in the bed selects him (his roster card lights and his head is outlined); a click on the ground in front of the bed, where he stood, does not. With the bed spawned at `turn=90` he lies along it, turned with it.
+### Asset manager
+
+1. Search `Human`: one row, `Human`, drawn as a dressed person. There is no `Human_down`, `Human_up`, `Human_left`, or `Human_right`.
+2. Click it: a `FIGURE` badge, a row of his clips (Stand, Walk, Work, WorkAtSurface, Sleep) with Stand lit, and the preview shows him standing, facing you, in a shirt, trousers, and shoes. The summary counts no error for him.
+3. Click Walk: he walks on the spot, facing you, legs and arms swinging, and stays inside the preview. Click Sleep: he lies on his back.
+4. Search `Shirt`: one row under Garments, its thumbnail a person. Click it: a `GARMENT` badge, and the preview shows the figure wearing the shirt and nothing else.
+
+### Standing and walking
+
+5. Game, camera on Bob at zoom 6 while he stands: a person with a head larger than life, hair in a bun, shirt, trousers, shoes, a dark rim round every part. No part is missing or apart from the body.
+6. Click his head, 0.6 m up the screen from his ground point (the camera's `visible` box in `/api/state?what=camera` gives the window point): he is selected, and a yellow line runs round his whole shape, head and arms included, with no gap and no box.
+7. Click the ground 0.4 m to the right of his feet: nothing is selected and the line is gone.
+8. Select Bob (`/api/dev/select?colonist=<id>`) and click Draft in his panel: the button reads Release. He follows orders only while he stays selected; clicking the ground or anything else lets him go.
+9. Right-click the ground 10 m below him on the screen: he walks toward you, legs alternating, arms swinging against the legs, face showing. The yellow line follows his legs and arms as they swing.
+10. Right-click 10 m above him: he turns round smoothly, with no jump from one view to another, and walks away showing the back of his head and the bun.
+11. Right-click to his left, his right, and each of the four diagonals in turn: he strides the way he goes each time, and every change of heading is a smooth turn.
+12. Watch one planted foot through a few steps at zoom 10: it stays put on the ground while the body passes over it.
+13. Let him stop: he stands, arms a little out from his sides, still facing the way he walked.
+
+### Working
+
+14. Click Release, and spawn a bush 3 m from him (`def=Flora_BerryBush`).
+15. Set his Hunger to 40 (`/api/dev/need?colonist=<id>&need=Hunger&value=40`): he walks to a bush.
+16. When `action` is `harvest`: he has turned to face the bush, leans in a little, and his right arm swings at it. Two screenshots a quarter second apart differ at the arm.
+17. Click his raised arm where it is clear of his body: he is selected, and the yellow line goes round the arm.
+18. Spawn a Workbench 4 m from him at `turn=0`, drop 4 Wood and 12 Plant Fiber beside it (`/api/dev/give?material=Wood&n=4&where=loose&at=<x>,<y>`, then `material=PlantFiber&n=12`), and queue a bed (`/api/dev/craft?recipe=StrawBed&n=1&at=<bench x>,<bench y>`).
+19. When `action` is `craft`: he stands at the bench's front, squarely facing it with his back to you, both hands resting on the worktop, not through it and not hanging at his sides.
+20. Repeat steps 18 and 19 at a second Workbench, spawned 10 m off at `turn=135` with its own Wood and Plant Fiber: he faces that bench square on at its angle too, hands on the top.
+
+### Sleeping
+
+21. On open ground, set his Energy to 3 (`need=Energy&value=3`): within a few seconds `action` is `human/sleep` and he lies on his back where he stood, eyes closed, one knee raised.
+22. Set Energy to 100, run `/api/dev/time?speed=3` until he wakes, then `speed=1`: he stands again.
+23. Spawn a `StrawBed` at `turn=0`, teleport him beside its front (`/api/dev/teleport?colonist=<id>&to=<x>,<y>`), and set Energy to 3: he lies along the mattress, raised onto it, head at the pillow end, feet at the blanket end, eyes closed.
+24. Click his chest: he is selected, and the yellow line runs round him as he lies, not round a standing shape and not round the bed.
+25. Wake him as in step 22 and repeat step 23 with three more beds, each 10 m from the last, at `turn=90`, `turn=135`, and `turn=250`: each time he lies along the bed he was put beside, turned with it, head at the pillow end. At `turn=90` his head is up the screen, and his chin and mouth show over his neck.
+
+### Marker
+
+26. With him awake, `/api/dev/episode?colonist=<id>&behavior=human/dawdle`: a round marker stands just above the top of his head, clear of his hair, not at his feet. It stays above his head while he stands.
+
+### In front and behind
+
+27. Teleport a waking Bob to 1 m in front of the centre of the Workbench at `turn=0` (below it on the screen): he is drawn over the bench.
+28. Teleport him to 1 m behind its centre (above it on the screen): the bench covers his legs, and his head and shoulders show over it.
+29. Do the same either side of a tree trunk: in front he covers the trunk; behind, the trunk covers him.
+30. Draft him and walk him past the trunk close on each side: he does not flicker between in front and behind as his legs swing.
+31. Spawn a second colonist (`/api/dev/colonist?at=<x>,<y>&name=Al`) 1 m behind the centre of a Straw Bed Bob sleeps in: Bob is drawn over the bed, and the bed over Al's legs.
+
+### Zoom
+
+32. With Bob standing and facing you, jump the camera to him at zoom 0.5, then 1 (`...camera&anchor=entity:<id>&zoom=<z>`): he is a few pixels of flat colour, still a person in a shirt and trousers with hair, with no dark rim swallowing him.
+33. Zoom 3 (the default): rims on every part, two tones on the torso and head, eyes as dark dots, the bun, a belt.
+34. Zoom 6: a full face (eye whites, brows, nose, mouth), the shirt's button line, the belt buckle, limbs shaded in two tones.
+35. Zoom 15: cheeks, a glint in each eye, strand lines in the hair. No gaps between parts and no faceted outlines.
+36. Step through 0.5, 1, 3, 6, and 15 again while he walks: at every one he reads as a walking person, and nothing pops in or out except the details above.
+37. `/api/state?what=uprights`: `figures.drawn` is the number of colonists and `figures.orderLoops` is 0.
+38. Exit both apps (`/api/control?action=exit` on each port).

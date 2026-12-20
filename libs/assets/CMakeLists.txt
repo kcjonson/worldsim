@@ -24,6 +24,7 @@ add_library(assets
     assets/figure/FigureHead.cpp
     assets/figure/FigureLoader.cpp
     assets/figure/FigureLoft.cpp
+    assets/figure/FigureLook.cpp
     assets/figure/FigureMesh.cpp
     assets/figure/FigureOrder.cpp
     assets/figure/FigurePose.cpp
