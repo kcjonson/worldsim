@@ -154,8 +154,8 @@ namespace world_sim {
 					first = false;
 					out += "{\"body\":" + std::to_string(edge.bodyId) + ",\"diameterMm\":" + std::to_string(edge.diameterMm) +
 						   ",\"buildCorner\":" + std::to_string(edge.buildCorner) + ",\"followedCorner\":" + std::to_string(edge.followedCorner) +
-						   ",\"litTurn\":" + std::to_string(edge.band.litTurn) + ",\"apex\":{\"x\":" + number(edge.band.apex.x / 1000.0) +
-						   ",\"y\":" + number(edge.band.apex.y / 1000.0) + "},\"ease\":" + number(edge.ease) +
+						   ",\"litTurn\":" + std::to_string(edge.band.litTurn) + ",\"apex\":{\"x\":" + number((edge.band.apex.x + static_cast<double>(colonist.shadows->origin().x)) / 1000.0) +
+						   ",\"y\":" + number((edge.band.apex.y + static_cast<double>(colonist.shadows->origin().y)) / 1000.0) + "},\"ease\":" + number(edge.ease) +
 						   ",\"cornerDistanceMm\":" + number(edge.band.cornerDistance) + ",\"wideningMm\":" + number(edge.band.widening) +
 						   ",\"litDegrees\":" + number(edge.band.litAngle * kDegrees) + ",\"shadowDegrees\":" + number(edge.band.shadowAngle * kDegrees) +
 						   ",\"finDegrees\":" + number(edge.band.finAngle * kDegrees) + "}";

@@ -1,7 +1,7 @@
 #pragma once
 
-// One colonist's drawn shadows (sight-softening.md 3.3, 7.3), in world millimetres, over the bodies of
-// his last build: a triangle and two fins per soft body, and a band and a fin per shadow edge. The
+// One colonist's drawn shadows (sight-softening.md 3.3, 7.3), in millimetres from his last build's eye, over the bodies
+// of that build: a triangle and two fins per soft body, and a band and a fin per shadow edge. The
 // band's apex eases along a body face over shadowCornerEaseMm of his walk when the corner it is
 // followed to changes (3.1, the corner switch).
 //
@@ -14,6 +14,10 @@
 // crossing between them is in one or both and never in neither. The cover builds the due rings under
 // a budget a frame, the most turned first, waiting counted as turn. The bands are few and are rebuilt on every frame he walks
 // or a new build arrives. Drawn only, never read by the sim.
+//
+// The bodies, his bright shape, and where he stands are taken in sight's millimetres, in the build's copy, and moved by
+// the build eye in integers before anything is worked in doubles, so the maths runs on numbers a few tens of metres
+// across wherever he is on the planet. Every piece, apex, and band comes out measured from that eye.
 
 #include "CoverPieces.h"
 
@@ -124,6 +128,8 @@ namespace worldview {
 		// its diameter.
 		[[nodiscard]] static double distanceOf(const vision::SightBody& body, glm::dvec2 eyeMm);
 
+		// The last build's eye, in sight's millimetres: every piece, apex, and band is measured from it.
+		[[nodiscard]] const geometry::Vec2i64&			  origin() const { return lastEyeCentre; }
 		[[nodiscard]] const std::array<Ring, kSoftRings>& rings() const { return softRings; }
 		[[nodiscard]] const std::vector<ValueTriangle>&	  bandPieces() const { return bandTriangles; }
 		[[nodiscard]] const std::vector<EdgeDrawn>&		  edges() const { return edgesDrawn; }
@@ -147,14 +153,16 @@ namespace worldview {
 		};
 
 		static std::uint64_t keyOf(const vision::SightBody& body);
-		static std::uint64_t outlineOf(const vision::SightBody& body);
+		// A hash of `body`'s corners put back where sight has them, reduced, so the same body read in another copy or
+		// from another eye is the same outline.
+		[[nodiscard]] std::uint64_t outlineOf(const vision::SightBody& body) const;
 		// The ring bands a body at `distanceMm` lies in, one bit a ring.
 		static std::uint32_t ringsAt(double distanceMm);
 		// The nearest distance a ring's cadence and turn read.
 		static double nearestOf(std::size_t ring);
-		// Everything held moved east by `shiftMm`, the whole periods between the last build's eye's copy and this one's, so
-		// what was drawn about the old copy carries on in the new one.
-		void moveEast(double shiftMm);
+		// Everything held moved by `offsetMm`, from the last build's eye to this one's, so what was drawn about the old eye
+		// carries on about the new one, in whichever copy it is.
+		void moveBy(geometry::Vec2i64 offsetMm);
 		// The build's shadow edges take up the running eases of the last build's (3.1).
 		void takeUpEases(const ecs::VisionSystem::SightBodies& bodies);
 		// Moves each apex on and rebuilds the bands; false when nothing they draw has changed.
@@ -173,7 +181,10 @@ namespace worldview {
 		double							   frameWalkedMm = 0.0;
 
 		std::uint64_t									 lastBuild = 0;
-		geometry::Vec2i64								 lastEyeCentre{0, 0}; // the last build's eye, whose copy the rest is in
+		geometry::Vec2i64								 lastEyeCentre{0, 0}; // the last build's eye, which all held is measured from
+		const std::vector<vision::SightBody>*			 localFrom = nullptr;  // the bodies localBodies was taken from
+		std::vector<vision::SightBody>					 localBodies;		   // the build's bodies less its eye
+		std::vector<geometry::Vec2i64>					 localBright;		   // the frame's bright shape less the build's eye
 		bool											 built = false;
 		glm::dvec2										 stillAt{0.0};
 		double											 stillSeconds = 0.0;

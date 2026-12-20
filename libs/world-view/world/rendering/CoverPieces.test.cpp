@@ -139,6 +139,11 @@ namespace {
 			return due.size();
 		}
 
+		// The first shadow edge's apex, put back where sight has it.
+		[[nodiscard]] glm::dvec2 apex() const {
+			return shadows.edges()[0].band.apex + glm::dvec2{static_cast<double>(shadows.origin().x), static_cast<double>(shadows.origin().y)};
+		}
+
 		[[nodiscard]] std::vector<ValueTriangle> softPieces() const {
 			std::vector<ValueTriangle> pieces;
 			for (const worldview::DrawnShadows::Ring& ring : shadows.rings()) {
@@ -475,15 +480,15 @@ TEST(CoverPieces, TheFollowedCornerSwitchesAcrossAFacesLineAndTheApexEases) {
 	Drawn						drawn;
 	drawn.step(sight, 1, {-3000.0, 800.0}, 0.0, tunables);
 	ASSERT_EQ(drawn.shadows.edges().size(), 1U);
-	EXPECT_EQ(drawn.shadows.edges()[0].band.apex, glm::dvec2(0.0, 1000.0));
+	EXPECT_EQ(drawn.apex(), glm::dvec2(0.0, 1000.0));
 	drawn.step(sight, 1, {-3000.0, 1200.0}, 400.0, tunables);
 	EXPECT_EQ(drawn.shadows.edges()[0].followedCorner, 2U);
-	EXPECT_EQ(drawn.shadows.edges()[0].band.apex, glm::dvec2(0.0, 1000.0)) << "the switch moves nothing on its frame";
+	EXPECT_EQ(drawn.apex(), glm::dvec2(0.0, 1000.0)) << "the switch moves nothing on its frame";
 	drawn.step(sight, 1, {-3000.0, 1200.0}, 750.0, tunables);
-	EXPECT_NEAR(drawn.shadows.edges()[0].band.apex.x, 500.0, 1e-6) << "half the ease, half the face";
-	EXPECT_NEAR(drawn.shadows.edges()[0].band.apex.y, 1000.0, 1e-6);
+	EXPECT_NEAR(drawn.apex().x, 500.0, 1e-6) << "half the ease, half the face";
+	EXPECT_NEAR(drawn.apex().y, 1000.0, 1e-6);
 	drawn.step(sight, 1, {-3000.0, 1200.0}, 1500.0, tunables);
-	EXPECT_EQ(drawn.shadows.edges()[0].band.apex, glm::dvec2(1000.0, 1000.0));
+	EXPECT_EQ(drawn.apex(), glm::dvec2(1000.0, 1000.0));
 
 	// A new build whose edge is tagged at the corner the ease reached picks it up where it is.
 	const std::vector<vision::ShadowEdge> rebuilt = {{.body = 0, .corner = 2, .litTurn = 1}};
@@ -491,7 +496,7 @@ TEST(CoverPieces, TheFollowedCornerSwitchesAcrossAFacesLineAndTheApexEases) {
 		 .bodies = &bodies, .shadowEdges = &rebuilt, .leadMm = 670, .reachMm = 30800, .eyeCentre = {-3000, 1200}
 	 };
 	drawn.step(next, 2, {-3000.0, 1200.0}, 0.0, tunables);
-	EXPECT_EQ(drawn.shadows.edges()[0].band.apex, glm::dvec2(1000.0, 1000.0));
+	EXPECT_EQ(drawn.apex(), glm::dvec2(1000.0, 1000.0));
 	EXPECT_EQ(drawn.shadows.edges()[0].ease, 1.0);
 }
 
@@ -544,12 +549,12 @@ TEST(CoverPieces, ACornerSwitchOnAManySidedRingNeverSnaps) {
 		if (lastApex.has_value()) {
 			// An ease restarted mid-face runs to a corner at most two faces off.
 			EXPECT_LE(
-				glm::length(edge.band.apex - *lastApex), 2.0 * face * kStepMm / static_cast<double>(tunables.shadowCornerEaseMm) + 1e-6
+				glm::length(drawn.apex() - *lastApex), 2.0 * face * kStepMm / static_cast<double>(tunables.shadowCornerEaseMm) + 1e-6
 			) << "frame "
 			  << frame;
 			switches += edge.followedCorner != lastFollowed ? 1 : 0;
 		}
-		lastApex = edge.band.apex;
+		lastApex = drawn.apex();
 		lastFollowed = edge.followedCorner;
 	}
 	EXPECT_GE(switches, 3) << "the walk crosses several faces' lines";
@@ -780,7 +785,7 @@ TEST(CoverPieces, AWallBuiltOrRemovedWhileHeStandsTakesUpNothingOfTheOld) {
 	ASSERT_EQ(drawn.shadows.edges().size(), 2U);
 	EXPECT_EQ(drawn.shadows.edges()[0].ease, 1.0) << "no ease taken up from the other building";
 	const Vec2i64 followed = second.edges[drawn.shadows.edges()[0].followedCorner].a;
-	EXPECT_EQ(drawn.shadows.edges()[0].band.apex, glm::dvec2(followed.x, followed.y)) << "at the new building's own corner";
+	EXPECT_EQ(drawn.apex(), glm::dvec2(followed.x, followed.y)) << "at the new building's own corner";
 	ASSERT_NE(drawn.body(1), nullptr);
 	EXPECT_GT(drawn.body(1)->shadow.distance, oldStubDistance + 3000.0) << "the stub is the new one, 9 m off";
 
@@ -891,7 +896,7 @@ TEST(CoverPieces, ARenumberingKeepsAnotherBuildingsEase) {
 	drawn.step(sight({-3000, 800}), 1, {-3000.0, 1200.0}, 400.0, tunables);
 	drawn.step(sight({-3000, 800}), 1, {-3000.0, 1200.0}, 750.0, tunables);
 	ASSERT_EQ(drawn.shadows.edges().size(), 1U);
-	const glm::dvec2 apex = drawn.shadows.edges()[0].band.apex;
+	const glm::dvec2 apex = drawn.apex();
 	ASSERT_NEAR(drawn.shadows.edges()[0].ease, 0.5, 1e-9);
 
 	block.id = 0;
@@ -901,7 +906,7 @@ TEST(CoverPieces, ARenumberingKeepsAnotherBuildingsEase) {
 	drawn.step(sight({-3000, 1200}), 2, {-3000.0, 1200.0}, 0.0, tunables);
 	ASSERT_EQ(drawn.shadows.edges().size(), 1U);
 	EXPECT_NEAR(drawn.shadows.edges()[0].ease, 0.5, 1e-9) << "the ease taken up, not started again";
-	EXPECT_EQ(drawn.shadows.edges()[0].band.apex, apex);
+	EXPECT_EQ(drawn.apex(), apex);
 }
 
 // Walking west past a room's north-west corner, the silhouette's west end switches from that corner to
@@ -961,7 +966,7 @@ TEST(CoverPieces, ACornerSwitchAlongARoomsFaceNeverSnaps) {
 		};
 		drawn.step(sight, revision, eye, frame == 0 ? 0.0 : kStepMm, tunables);
 		ASSERT_EQ(drawn.shadows.edges().size(), 1U) << "frame " << frame;
-		const glm::dvec2 apex = drawn.shadows.edges()[0].band.apex;
+		const glm::dvec2 apex = drawn.apex();
 		if (lastApex.has_value()) {
 			EXPECT_LE(glm::length(apex - *lastApex), maxStep) << "frame " << frame;
 		}
@@ -1026,7 +1031,7 @@ namespace {
 			const glm::dvec2 eye = secondEye;
 			drawn.step(sight(eye), 2, eye, 33.0, tunables);
 			ASSERT_EQ(drawn.shadows.edges().size(), 1U);
-			const glm::dvec2 apex = drawn.shadows.edges()[0].band.apex;
+			const glm::dvec2 apex = drawn.apex();
 			EXPECT_TRUE(inOrOnRing(corners, apex)) << "frame " << frame << ", apex " << apex.x << "," << apex.y;
 		}
 	}
@@ -1064,13 +1069,13 @@ TEST(CoverPieces, AnEaseRoundAThinWallsEndNeverSnaps) {
 	const double	 maxStep = std::hypot(4000.0, 150.0) * kStepMm / static_cast<double>(tunables.shadowCornerEaseMm) + 1e-6;
 	Drawn			 drawn;
 	drawn.step(sight(firstEye), 1, firstEye, 0.0, tunables);
-	glm::dvec2 last = drawn.shadows.edges()[0].band.apex;
+	glm::dvec2 last = drawn.apex();
 	ASSERT_EQ(last, glm::dvec2(0.0, -75.0));
 	edges = {{.body = 0, .corner = 2, .litTurn = 1}};
 	for (int frame = 1; frame <= 60; ++frame) {
 		drawn.step(sight(secondEye), 2, secondEye, kStepMm, tunables);
 		ASSERT_EQ(drawn.shadows.edges().size(), 1U);
-		const glm::dvec2 apex = drawn.shadows.edges()[0].band.apex;
+		const glm::dvec2 apex = drawn.apex();
 		EXPECT_LE(glm::length(apex - last), maxStep) << "frame " << frame;
 		last = apex;
 	}

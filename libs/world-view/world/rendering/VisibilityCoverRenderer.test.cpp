@@ -379,25 +379,15 @@ TEST_F(VisibilityCoverTest, AStepUploadsTheNearRingAlone) {
 
 namespace {
 
-	// Where a value drawn in his build's copy lies from where he stands there, to the hundredth of a millimetre.
+	// Where a value drawn from his build's eye lies from where he stands, to the hundredth of a millimetre.
 	void pushFrom(std::vector<std::int64_t>& out, glm::dvec2 point, glm::dvec2 anchor) {
 		out.push_back(std::llround((point.x - anchor.x) * 100.0));
 		out.push_back(std::llround((point.y - anchor.y) * 100.0));
 	}
 
-	// A sliver under a square millimetre is left out: whether a clip keeps one turns on the last bits of the doubles, which
-	// differ between copies far apart in magnitude.
 	void pushPieces(std::vector<std::int64_t>& out, const std::vector<worldview::ValueTriangle>& pieces, glm::dvec2 anchor) {
-		const auto sliver = [](const worldview::ValueTriangle& piece) {
-			const glm::dvec2 first = piece.points[1] - piece.points[0];
-			const glm::dvec2 second = piece.points[2] - piece.points[0];
-			return std::abs((first.x * second.y) - (first.y * second.x)) < 2.0;
-		};
-		out.push_back(static_cast<std::int64_t>(std::ranges::count_if(pieces, [&](const worldview::ValueTriangle& piece) { return !sliver(piece); })));
+		out.push_back(static_cast<std::int64_t>(pieces.size()));
 		for (const worldview::ValueTriangle& piece : pieces) {
-			if (sliver(piece)) {
-				continue;
-			}
 			for (std::size_t corner = 0; corner < piece.points.size(); ++corner) {
 				pushFrom(out, piece.points[corner], anchor);
 				out.push_back(std::llround(static_cast<double>(piece.values[corner]) * 1.0e6));
@@ -406,10 +396,10 @@ namespace {
 	}
 
 	// What a colonist's drawn shadows hold, frame by frame, measured from where he stands in his build's copy, as he
-	// walks across the meridian at the west edge of column `column` on the small wrapping sheet past a wall and four
-	// trunks: east in steps that rebuild his sight, across the line in steps too short to, on east, and back west over it.
-	std::vector<std::int64_t> shadowsAcrossTheLine(std::int32_t column) {
-		const world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
+	// walks across the meridian at the west edge of column `column` on `sheet` past a wall and four trunks: east in
+	// steps that rebuild his sight, across the line in steps too short to, on east, and back west over it.
+	std::vector<std::int64_t> shadowsAcrossTheLine(const world::WorldGrid& sheet, std::int32_t column) {
+		const world::WorldGrid::Scope grid{sheet};
 		const world::test::TestPoints at{world::test::origin({world::Sheet::Main, column, 0})};
 		construction::ConstructionWorld walls;
 		const construction::SegmentCommitResult wall =
@@ -459,8 +449,9 @@ namespace {
 				 return;
 			 }
 			 const Vec2i64	  standing = vision::nearestCopy(vision::millimetersOf(at(x, 0.0)), bodies->eyeCentre);
-			 const glm::dvec2 anchor{static_cast<double>(standing.x), static_cast<double>(standing.y)};
 			 const worldview::DrawnShadows& shadows = *drawn->shadows;
+			 const Vec2i64					fromOrigin = standing - shadows.origin();
+			 const glm::dvec2				anchor{static_cast<double>(fromOrigin.x), static_cast<double>(fromOrigin.y)};
 			 held.push_back(static_cast<std::int64_t>(shadows.softBodyCount()));
 			 for (const worldview::DrawnShadows::Ring& soft : shadows.rings()) {
 				 pushPieces(held, soft.pieces, anchor);
@@ -505,17 +496,28 @@ namespace {
 
 } // namespace
 
-// His shadows are worked in his build's copy, where his bodies are. Over the seam meridian, shuffling with his build
-// still short of it and walking with builds on both sides of it, his soft pieces, bands, and running eases, measured
-// from where he stands, are those of the same walk at the half-width line, where sheet millimetres do not jump.
+// His shadows are worked in his build's copy, where his bodies are, measured from his build's eye. Over the seam
+// meridian, shuffling with his build still short of it and walking with builds on both sides of it, every soft piece,
+// band, and running ease, measured from where he stands, is that of the same walk at the half-width line, where sheet
+// millimetres do not jump; and so on a sheet the size of the planet, where the half-width line is some 1.4e10 mm out.
 TEST_F(VisibilityCoverSeamTest, ShadowsCarryOnAcrossTheSeam) {
-	const std::vector<std::int64_t> half = shadowsAcrossTheLine(world::test::kSmallSheetColumns / 2);
+	const world::WorldGrid			small = world::test::smallWrappingSheet();
+	const std::vector<std::int64_t> half = shadowsAcrossTheLine(small, world::test::kSmallSheetColumns / 2);
 	ASSERT_FALSE(half.empty());
 	EXPECT_EQ(std::ranges::count(half, -1), 0) << "a frame drew no shadows";
-	const std::vector<std::int64_t> seam = shadowsAcrossTheLine(0);
-	ASSERT_EQ(seam.size(), half.size());
-	const auto differ = std::ranges::mismatch(seam, half);
-	EXPECT_EQ(differ.in1, seam.end()) << "first difference at " << (differ.in1 - seam.begin());
+
+	constexpr std::int32_t kPlanetColumns = 55296;
+	const world::WorldGrid planet		  = world::WorldGrid::wrappingSheet(kPlanetColumns, 20480);
+	for (const auto& [sheet, column, where] : {
+			 std::tuple{&small, std::int32_t{0}, "the small sheet's seam"},
+			 std::tuple{&planet, std::int32_t{0}, "the planet's seam"},
+			 std::tuple{&planet, kPlanetColumns / 2, "half the planet round"},
+		 }) {
+		const std::vector<std::int64_t> walk = shadowsAcrossTheLine(*sheet, column);
+		ASSERT_EQ(walk.size(), half.size()) << where;
+		const auto differ = std::ranges::mismatch(walk, half);
+		EXPECT_EQ(differ.in1, walk.end()) << where << ": first difference at " << (differ.in1 - walk.begin());
+	}
 }
 
 namespace {
@@ -671,11 +673,14 @@ TEST_F(VisibilityCoverTest, FiftyWalkingKeepToTheBudgetAndEveryOneIsBuilt) {
 		const VisibilityCoverRenderer::Counts& counts = cover->counts();
 		ASSERT_EQ(counts.colonists, 51U);
 		if (step > kStopFrame && stoppedBuiltFrame < 0) {
-			const glm::dvec2 standing{static_cast<double>(nav::sheetMillimeters(world.getComponent<ecs::Location>(stopper)->point).x),
-									  static_cast<double>(nav::sheetMillimeters(world.getComponent<ecs::Location>(stopper)->point).y)};
+			const Vec2i64 standingMm = nav::sheetMillimeters(world.getComponent<ecs::Location>(stopper)->point);
 			for (const VisibilityCoverRenderer::ColonistCover& colonist : cover->colonists()) {
-				if (colonist.colonist == stopper &&
-					std::ranges::all_of(colonist.shadows->rings(), [&](const worldview::DrawnShadows::Ring& ring) { return ring.builtFrom == standing; })) {
+				if (colonist.colonist != stopper) {
+					continue;
+				}
+				const Vec2i64	 fromOrigin = standingMm - colonist.shadows->origin();
+				const glm::dvec2 standing{static_cast<double>(fromOrigin.x), static_cast<double>(fromOrigin.y)};
+				if (std::ranges::all_of(colonist.shadows->rings(), [&](const worldview::DrawnShadows::Ring& ring) { return ring.builtFrom == standing; })) {
 					stoppedBuiltFrame = step;
 				}
 			}

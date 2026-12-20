@@ -293,7 +293,8 @@ namespace worldview {
 			const std::optional<ecs::VisionSystem::SightShape>	sight  = vision->sightShape(entity);
 			const std::optional<ecs::VisionSystem::SightBodies> bodies = vision->sightBodies(entity);
 			if (sight.has_value() && bodies.has_value() && bodies->bodies != nullptr && bodies->shadowEdges != nullptr) {
-				// His bodies are in his build's copy, so his shadows are worked there and drawn about where he stands.
+				// His bodies are in his build's copy, so his shadows are worked there, measured from the build's eye, and
+				// drawn about where he stands.
 				const std::int64_t toBuild = geometry::liftShift(standing.x, bodies->eyeCentre.x, vision::periodMillimeters());
 				colonistInView.standingAtBuild = {standing.x + toBuild, standing.y};
 				const glm::dvec2 eyeMm			= toDouble(colonistInView.standingAtBuild);
@@ -303,7 +304,7 @@ namespace worldview {
 				});
 				double brightReachMm = 0.0;
 				for (const geometry::Vec2i64& point : state.brightAtBuild) {
-					brightReachMm = std::max(brightReachMm, glm::length(toDouble(point) - eyeMm));
+					brightReachMm = std::max(brightReachMm, glm::length(toDouble(point - colonistInView.standingAtBuild)));
 				}
 				state.shadows.update(
 					*bodies, sight->buildRevision, eyeMm, walkedMm, static_cast<double>(frameSeconds), state.brightAtBuild, brightReachMm, pixelsPerMm, tunables, frameNumber
@@ -373,7 +374,7 @@ namespace worldview {
 					retire(state.softMeshes[ring]);
 				} else if ((state.shadows.counts().softChangedRings & (1U << ring)) != 0U) {
 					state.softAnchors[ring] = colonist.standing;
-					uploadPieces(state.shadows.rings()[ring].pieces, toDouble(colonist.standingAtBuild), state.softMeshes[ring]);
+					uploadPieces(state.shadows.rings()[ring].pieces, toDouble(colonist.standingAtBuild - state.shadows.origin()), state.softMeshes[ring]);
 				}
 			}
 			// His feather and his bands, about where he stands, go up together: both change on the frames he
@@ -381,7 +382,7 @@ namespace worldview {
 			if (colonist.featherChanged || bands) {
 				pieceScratch.assign(state.featherPieces.begin(), state.featherPieces.end());
 				if (colonist.hasBodies) {
-					const glm::dvec2 standing = toDouble(colonist.standingAtBuild);
+					const glm::dvec2 standing = toDouble(colonist.standingAtBuild - state.shadows.origin());
 					for (ValueTriangle piece : state.shadows.bandPieces()) {
 						for (glm::dvec2& point : piece.points) {
 							point -= standing;
