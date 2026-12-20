@@ -56,6 +56,9 @@ namespace world_sim {
 	};
 	DevCoordinateParse parseDevCoordinate(std::string_view text);
 
+	/// The chunk anchor that names `chunk`: chunk:<sheet>,<column>,<row>.
+	std::string devChunkText(world::ChunkCoordinate chunk);
+
 	/// The text that parses back to the coordinate: the offset (omitted when zero on a named anchor) and the anchor
 	/// (omitted when it is the landing).
 	std::string devCoordinateText(const DevCoordinate& coordinate);

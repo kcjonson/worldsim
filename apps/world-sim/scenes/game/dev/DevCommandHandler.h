@@ -8,6 +8,7 @@
 // its systems exist and registers its routes and providers (registerWith), which the server
 // answers on the game thread, before the frame's update and after its render respectively.
 
+#include "scenes/game/dev/ChunkDrawMemory.h"
 #include "scenes/game/dev/DevCoordinate.h"
 
 #include <DevServer/DevServer.h>
@@ -84,6 +85,7 @@ namespace world_sim {
 		const worldview::NightShade*			  nightShade = nullptr; // the night over the view, for the time view's light
 		const assets::EntryLibrary*				  entries = nullptr; // the behavior library, naming a running chain
 		const ecs::WildAnimals*					  wildAnimals = nullptr; // the wild creatures, which spawn= spawns as animals
+		std::function<ChunkDrawMemory(world::ChunkCoordinate)> chunkDrawing; // what drawing holds for a chunk, for the chunks view
 
 		// Planet used for the current session; populated from GameStartConfig. Used by
 		// serializeLanding (/api/state?what=landing) for biome + water readback. May be
@@ -118,7 +120,7 @@ namespace world_sim {
 		/// teleport, give, foundation, walls, test-base and opening answer a 400 with {"error":...} when they create
 		/// or move nothing, ground they refuse included, and place does for a def it doesn't know; verbs with an outcome to report
 		/// (foundation-modify) answer with it, and flora answers with its measurement. The views are camera, colonists, construction,
-		/// drawing, placement, stations, storage, time, landing, tunables and summary.
+		/// drawing, placement, stations, storage, time, landing, tunables, summary and chunks.
 		std::vector<app::DevServer::Registration> registerWith(app::DevServer& server);
 
 	  private:

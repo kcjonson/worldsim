@@ -301,6 +301,18 @@ namespace world {
 		return TerrainPolygonQuery(*m_terrainPolygons).distanceToWaterMm(Frame(m_coord).millimeters(point), searchMm);
 	}
 
+	ChunkMemory Chunk::memoryBytes() const {
+		ChunkMemory memory;
+		memory.tiles = sizeof(m_tiles);
+		memory.renderTiles = sizeof(m_renderData);
+		memory.groundMacro = sizeof(m_groundMacro);
+		memory.distanceField = m_terrainDistanceField.heapBytes();
+		memory.terrainPolygons = sizeof(ChunkTerrainPolygons) + m_terrainPolygons->heapBytes();
+		memory.hydrology = sizeof(m_biomeData) + vectorBytes(m_biomeData.riverSegments) + vectorBytes(m_biomeData.pondBlobs);
+		memory.other = sizeof(Chunk) - memory.tiles - memory.renderTiles - memory.groundMacro - sizeof(m_biomeData);
+		return memory;
+	}
+
 	uint32_t Chunk::tileHash(ChunkCoordinate chunk, uint16_t localX, uint16_t localY, uint64_t seed) {
 		// Combine all coordinates into a deterministic hash
 		uint64_t h = seed;

@@ -6,6 +6,7 @@
 
 #include "world/Biome.h"
 #include "world/chunk/ChunkCoordinate.h"
+#include "world/chunk/ChunkMemory.h"
 #include "world/chunk/ChunkSampleResult.h"
 #include "world/chunk/GroundMacro.h"
 #include "world/chunk/RenderTiles.h"
@@ -210,6 +211,9 @@ class Chunk {
 	/// The distance-field textures baked from terrainPolygons() (D10), carrying
 	/// the same version.
 	[[nodiscard]] const TerrainDistanceField& terrainDistanceField() const { return m_terrainDistanceField; }
+
+	/// What the chunk's own data costs, by part. Read once generation is done (isReady), or it races the worker.
+	[[nodiscard]] ChunkMemory memoryBytes() const;
 
   private:
 	ChunkCoordinate m_coord;

@@ -9,6 +9,7 @@
 #include <cedar/utils/Log.h>
 #include <world/chunk/Chunk.h> // Surface, surfaceToString
 #include <world/chunk/ChunkCoordinate.h>
+#include <world/chunk/ChunkMemory.h>
 #include <world/chunk/ChunkSampleResult.h>
 #include <world/coordinates/Nanometers.h>
 #include <world/coordinates/WorldGrid.h>
@@ -753,6 +754,69 @@ namespace assets {
 			return &it->second;
 		}
 		return nullptr;
+	}
+
+	PlacementExecutor::PlacedChunkMemory PlacementExecutor::placedChunkMemory(world::ChunkCoordinate chunk) const {
+		PlacedChunkMemory memory;
+		if (const SpatialIndex* index = getChunkIndex(chunk)) {
+			memory.index = index->memoryBytes();
+			memory.index.cells += world::hashNodeBytes<decltype(m_chunkIndices)>();
+		}
+		if (m_staticEdits.contains(chunk)) {
+			memory.records += world::hashNodeBytes<decltype(m_staticEdits)>();
+		}
+		{
+			const std::lock_guard lock(removedEntitiesMutex);
+			if (const auto removed = removedEntities.find(chunk); removed != removedEntities.end()) {
+				memory.records += world::hashNodeBytes<decltype(removedEntities)>() + world::hashTableBytes(removed->second);
+			}
+		}
+		{
+			const std::lock_guard lock(drawnMarksMutex);
+			if (const auto marks = drawnMarks.find(chunk); marks != drawnMarks.end()) {
+				memory.records += world::hashNodeBytes<decltype(drawnMarks)>() + world::hashTableBytes(marks->second);
+				for (const auto& [key, kind] : marks->second) {
+					memory.records += world::stringHeapBytes(kind);
+				}
+			}
+		}
+		for (const auto& [key, readyAt] : m_regrowthReadyAt) {
+			if (key.chunk == chunk) {
+				memory.records += world::hashNodeBytes<decltype(m_regrowthReadyAt)>();
+			}
+		}
+		for (const auto& [key, count] : m_resourceCounts) {
+			if (key.chunk == chunk) {
+				memory.records += world::hashNodeBytes<decltype(m_resourceCounts)>();
+			}
+		}
+		return memory;
+	}
+
+	std::vector<world::ChunkCoordinate> PlacementExecutor::recordedChunks() const {
+		std::unordered_set<world::ChunkCoordinate> chunks;
+		for (const auto& [chunk, edits] : m_staticEdits) {
+			chunks.insert(chunk);
+		}
+		{
+			const std::lock_guard lock(removedEntitiesMutex);
+			for (const auto& [chunk, keys] : removedEntities) {
+				chunks.insert(chunk);
+			}
+		}
+		{
+			const std::lock_guard lock(drawnMarksMutex);
+			for (const auto& [chunk, marks] : drawnMarks) {
+				chunks.insert(chunk);
+			}
+		}
+		for (const auto& [key, readyAt] : m_regrowthReadyAt) {
+			chunks.insert(key.chunk);
+		}
+		for (const auto& [key, count] : m_resourceCounts) {
+			chunks.insert(key.chunk);
+		}
+		return {chunks.begin(), chunks.end()};
 	}
 
 	const world::WorldGrid& PlacementExecutor::placedGrid() const {
