@@ -19,9 +19,10 @@ namespace ecs {
 
 	namespace {
 		// What the collider's outline is built from (nav::placedObstacleOutline).
-		bool sameObstacle(const assets::PlacedEntity& left, const assets::PlacedEntity& right) {
-			return left.defName == right.defName && left.point == right.point && left.rotation == right.rotation &&
-				   left.scale == right.scale && left.traits.ageClass == right.traits.ageClass;
+		bool sameObstacle(const ColliderEntityIndex::Entry& left, const ColliderEntityIndex::Entry& right) {
+			return left.placed.defName == right.placed.defName && left.placed.point(left.chunk) == right.placed.point(right.chunk) &&
+				   left.placed.rotation == right.placed.rotation && left.placed.scale == right.placed.scale &&
+				   left.placed.traits.ageClass == right.placed.traits.ageClass;
 		}
 
 		bool collidesAtAnyAge(const assets::AssetDefinition* def) {
@@ -43,7 +44,7 @@ namespace ecs {
 	assets::PlacedEntity spawnedPlacement(const World& world, EntityID entity, world::WorldPoint point, const Appearance& appearance) {
 		assets::PlacedEntity placed;
 		placed.defName = appearance.defName;
-		placed.point = point;
+		placed.offset = assets::ChunkOffset::of(point);
 		placed.scale = appearance.scale;
 		placed.traits = appearance.traits;
 		if (const Rotation* rotation = world.getComponent<Rotation>(entity); rotation != nullptr) {
@@ -76,9 +77,9 @@ namespace ecs {
 			}
 			const DefSeen& seen = defOf(entity, appearance.defName, registry);
 			if (seen.parts) {
-				Entry item{.entity = entity};
+				Entry item{.entity = entity, .chunk = location.point.chunk()};
 				item.placed.defName = appearance.defName;
-				item.placed.point = location.point;
+				item.placed.offset = assets::ChunkOffset::of(location.point);
 				if (const Rotation* rotation = world.getComponent<Rotation>(entity); rotation != nullptr) {
 					item.placed.rotation = rotation->radians;
 				}
@@ -91,7 +92,9 @@ namespace ecs {
 			if (def == nullptr || nav::placedObstacleColliders(*def, appearance.traits.ageClass).empty()) {
 				continue;
 			}
-			current.emplace(entity, Entry{.entity = entity, .placed = spawnedPlacement(world, entity, location.point, appearance)});
+			current.emplace(
+				entity, Entry{.entity = entity, .chunk = location.point.chunk(), .placed = spawnedPlacement(world, entity, location.point, appearance)}
+			);
 		}
 
 		Changes changes;
@@ -105,7 +108,7 @@ namespace ecs {
 				changes.added.push_back(now->second);
 				++now;
 			} else {
-				if (!sameObstacle(before->second.placed, now->second.placed)) {
+				if (!sameObstacle(before->second, now->second)) {
 					changes.removed.push_back(std::move(before->second));
 					changes.added.push_back(now->second);
 				}
@@ -120,7 +123,7 @@ namespace ecs {
 		const bool partsChanged =
 			currentParts.size() != partsItems.size() ||
 			!std::equal(currentParts.begin(), currentParts.end(), partsItems.begin(), [](const auto& now, const auto& before) {
-				return now.first == before.first && sameObstacle(now.second.placed, before.second.placed);
+				return now.first == before.first && sameObstacle(now.second, before.second);
 			});
 		if (partsChanged) {
 			partsItems = std::move(currentParts);
@@ -137,7 +140,7 @@ namespace ecs {
 
 	void ColliderEntityIndex::queryBox(world::WorldPoint low, glm::vec2 size, std::vector<const Entry*>& out) const {
 		for (const auto& held : entries) {
-			const glm::vec2 at = world::offset(low, held.second.placed.point);
+			const glm::vec2 at = world::offset(low, held.second.placed.point(held.second.chunk));
 			if (at.x >= 0.0F && at.x <= size.x && at.y >= 0.0F && at.y <= size.y) {
 				out.push_back(&held.second);
 			}

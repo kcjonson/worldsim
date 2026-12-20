@@ -25,6 +25,8 @@
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/ChunkSampleResult.h>
 #include <world/chunk/IWorldSampler.h>
+#include <world/coordinates/WorldGrid.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <algorithm>
 #include <array>
@@ -228,6 +230,74 @@ TEST(NavInputBuilder, Water_EmitsBlockingRingsWithProvenanceAndHoleCapability) {
 	EXPECT_FALSE(water[2].holeCapable) << "a Channel ring is solid";
 }
 
+// On the small wrapping sheet a chunk's water is in the sheet's millimetres, taken the short way round from the sheet's
+// zero at the chunk's corner and one piece from there. The chunk at the half-width line has its corner there whichever number it is held by, and a lake in the
+// last column that reaches past the seam meridian stays whole; in a mesh with the sheet's period it blocks either side.
+TEST(NavInputBuilder, Water_ChunksAtTheHalfWidthLineAndTheSeamOnASheetThatWraps) {
+	const world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
+	const std::int64_t			  period = sheetPeriodMillimeters(world::Sheet::Main);
+	constexpr std::int32_t		  kColumns = world::test::kSmallSheetColumns;
+	ChunkTerrainPolygons		  lake;
+	// Reaching 88 m past the chunk's east side, as a ring of its apron does.
+	lake.navRings.push_back(terrainRing(box(400, 100, 600, 200), TerrainRingKind::Waterline));
+
+	std::vector<NavInputPolygon> half;
+	appendChunkWater({world::Sheet::Main, kColumns / 2, 3}, lake, half);
+	std::vector<NavInputPolygon> heldHalf;
+	appendChunkWater({world::Sheet::Main, -kColumns / 2, 3}, lake, heldHalf);
+	ASSERT_EQ(half.size(), 1U);
+	ASSERT_EQ(heldHalf.size(), 1U);
+	EXPECT_EQ(half[0].ring, heldHalf[0].ring) << "the same chunk by either number";
+	EXPECT_EQ(geometry::reduce(half[0].ring.front(), period), meters(512.0 * kColumns / 2 + 400.0, 3 * 512.0 + 100.0));
+
+	std::vector<NavInputPolygon> last;
+	appendChunkWater({world::Sheet::Main, kColumns - 1, 0}, lake, last);
+	std::vector<NavInputPolygon> heldLast;
+	appendChunkWater({world::Sheet::Main, -1, 0}, lake, heldLast);
+	ASSERT_EQ(last.size(), 1U);
+	EXPECT_EQ(last[0].ring, heldLast[0].ring);
+	EXPECT_EQ(last[0].ring.front().x, -112000) << "west of the sheet's zero";
+	const auto [lowest, highest] = std::minmax_element(last[0].ring.begin(), last[0].ring.end(), [](const Vec2i64& a, const Vec2i64& b) { return a.x < b.x; });
+	EXPECT_EQ(highest->x - lowest->x, 200000) << "one piece across the seam";
+
+	geometry::nav::PatchableMesh mesh(geometry::nav::PatchableMeshArgs{.periodMm = period});
+	geometry::nav::PatchEdits	 edits;
+	edits.adds.push_back({box(-200, -100, 300, 400), false, kProvenanceBorder});
+	edits.adds.push_back(last[0]);
+	mesh.applyPatch(edits);
+	EXPECT_EQ(mesh.validate(), "");
+	for (const Vec2i64 water : {Vec2i64{period - 50000, 150000}, Vec2i64{30000, 150000}}) {
+		const std::int32_t triangle = mesh.locate(water);
+		ASSERT_GE(triangle, 0) << water.x;
+		EXPECT_FALSE(geometry::nav::terrainTraversable(mesh.triangles()[static_cast<std::size_t>(triangle)])) << "water at " << water.x;
+	}
+	const std::int32_t dry = mesh.locate({period - 150000, 150000});
+	ASSERT_GE(dry, 0);
+	EXPECT_TRUE(geometry::nav::terrainTraversable(mesh.triangles()[static_cast<std::size_t>(dry)]));
+}
+
+// On the small wrapping sheet the sheet's millimetres jump by the period at the half-width line: a placed obstacle
+// astride it keeps its outline one piece, each corner the copy nearest the entity.
+TEST(NavInputBuilder, PlacedObstacleAstrideTheHalfWidthLineIsOnePiece) {
+	const world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
+	const world::test::TestPoints at{world::test::origin({world::Sheet::Main, world::test::kSmallSheetColumns / 2, 0})};
+	assets::CollisionShape		  collision{.type = CollisionShapeType::Rect, .halfExtentsMeters = {1.0F, 1.0F}};
+	for (const double east : {-0.4, 0.4}) {
+		PlacedEntity			entity;
+		const world::WorldPoint point = at(east, 5.0);
+		entity.offset				  = assets::ChunkOffset::of(point);
+		geometry::Ring outline;
+		ASSERT_TRUE(placedObstacleOutline(point.chunk(), entity, collision, outline));
+		ASSERT_EQ(outline.size(), 4U);
+		const auto [lowest, highest] = std::minmax_element(outline.begin(), outline.end(), [](const Vec2i64& a, const Vec2i64& b) { return a.x < b.x; });
+		EXPECT_LT(highest->x - lowest->x, 3000) << "one piece, the entity " << east << " m from the line";
+		const Vec2i64 middle = sheetMillimeters(point);
+		for (const Vec2i64& corner : outline) {
+			EXPECT_LT(std::abs(corner.x - middle.x), 1500) << "near the entity";
+		}
+	}
+}
+
 TEST(NavInputBuilder, Water_LakeWithIsland_IslandWalkableLakeBlocked) {
 	FakeTerrain			  terrain;
 	ChunkTerrainPolygons& c = terrain.at({world::Sheet::Main, 0, 0});
@@ -383,11 +453,11 @@ class NavPlacedObstacleTest : public ::testing::Test {
 };
 
 namespace {
-	// Every blocking ring the index's entities give, in its stable order.
+	// Every blocking ring the index's entities give, in its stable order: the index of the chunk at the sheet's zero.
 	std::vector<NavInputPolygon> placedObstaclesOf(const SpatialIndex& index, const AssetRegistry& registry) {
 		std::vector<NavInputPolygon> out;
 		for (const PlacedEntity& e : index.allEntities()) {
-			if (std::optional<NavInputPolygon> ring = placedObstacleRing(e, registry)) {
+			if (std::optional<NavInputPolygon> ring = placedObstacleRing(world::WorldPoint{}.chunk(), e, registry)) {
 				out.push_back(std::move(*ring));
 			}
 		}
@@ -405,7 +475,7 @@ TEST_F(NavPlacedObstacleTest, RectEntity_EmitsPaddedQuad) {
 	SpatialIndex index;
 	PlacedEntity e;
 	e.defName = "Test_NavObstacle";
-	e.point = world::WorldPoint{} + glm::vec2{10.0F, 20.0F};
+	e.offset = *assets::ChunkOffset::fromMeters({10.0, 20.0});
 	e.scale = 1.0F;
 	index.insert(e);
 
@@ -447,7 +517,7 @@ TEST_F(NavPlacedObstacleTest, RectEntity_RotationProducesOrientedQuad) {
 	SpatialIndex index;
 	PlacedEntity e;
 	e.defName  = "Test_NavRotObstacle";
-	e.point = world::WorldPoint{} + glm::vec2{10.0F, 20.0F};
+	e.offset   = *assets::ChunkOffset::fromMeters({10.0, 20.0});
 	e.scale	   = 1.0F;
 	e.rotation = 3.14159265358979323846F / 4.0F; // 45 degrees
 	index.insert(e);
@@ -504,7 +574,7 @@ TEST_F(NavPlacedObstacleTest, NoCollision_EmitsNothing) {
 	SpatialIndex index;
 	PlacedEntity e;
 	e.defName = "Test_NavNoCollision";
-	e.point = world::WorldPoint{} + glm::vec2{5.0F, 5.0F};
+	e.offset = *assets::ChunkOffset::fromMeters({5.0, 5.0});
 	index.insert(e);
 
 	EXPECT_TRUE(placedObstaclesOf(index, reg).empty());

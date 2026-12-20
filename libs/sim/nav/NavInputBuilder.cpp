@@ -100,9 +100,10 @@ namespace nav {
 		});
 	}
 
-	std::optional<gnav::NavInputPolygon> placedObstacleRing(const assets::PlacedEntity& entity, const assets::AssetRegistry& registry) {
+	std::optional<gnav::NavInputPolygon>
+	placedObstacleRing(world::ChunkCoordinate chunk, const assets::PlacedEntity& entity, const assets::AssetRegistry& registry) {
 		geometry::Ring ring;
-		if (!placedObstacleOutline(entity, registry, ring)) {
+		if (!placedObstacleOutline(chunk, entity, registry, ring)) {
 			return std::nullopt;
 		}
 		return gnav::NavInputPolygon{std::move(ring), true, kProvenancePlaced};
@@ -133,16 +134,20 @@ namespace nav {
 		return collision.reachMeters() + padCornerReachMeters();
 	}
 
-	bool placedObstacleOutline(const assets::PlacedEntity& entity, const assets::AssetRegistry& registry, geometry::Ring& ring) {
+	bool placedObstacleOutline(
+		world::ChunkCoordinate chunk, const assets::PlacedEntity& entity, const assets::AssetRegistry& registry, geometry::Ring& ring
+	) {
 		const assets::AssetDefinition* def = registry.getDefinition(entity.defName);
 		if (def == nullptr) {
 			ring.clear();
 			return false;
 		}
-		return placedObstacleOutline(entity, def->collisionFor(entity.traits.ageClass), ring);
+		return placedObstacleOutline(chunk, entity, def->collisionFor(entity.traits.ageClass), ring);
 	}
 
-	bool placedObstacleOutline(const assets::PlacedEntity& entity, const assets::CollisionShape& collision, geometry::Ring& ring) {
+	bool placedObstacleOutline(
+		world::ChunkCoordinate chunk, const assets::PlacedEntity& entity, const assets::CollisionShape& collision, geometry::Ring& ring
+	) {
 		ring.clear();
 		if (!collision.blocks()) {
 			return false;
@@ -150,10 +155,15 @@ namespace nav {
 
 		// Every shape goes to the world through the one instance transform: a rect as its four
 		// corners, padded in its local frame before scale, a polygon as its points. Each corner is
-		// its offset from the entity's point, rounded to the millimetre once from the exact point.
+		// its offset from the entity's point, rounded to the millimetre once from the exact point, and taken as the copy
+		// nearest the entity's own millimetres: those jump by the period at the half-width line, which an
+		// outline astride it would otherwise be torn across.
 		const assets::InstanceTransform transform({0.0F, 0.0F}, entity.rotation, entity.scale);
+		const world::WorldPoint			at = entity.point(chunk);
+		const geometry::Vec2i64			middle = sheetMillimeters(at);
+		const std::int64_t				period = sheetPeriodMillimeters(at.sheet());
 		const auto						cornerAt = [&](glm::vec2 local) {
-			 return sheetMillimeters(entity.point + glm::dvec2(transform.toWorld(local)));
+			 return geometry::lift(sheetMillimeters(at + glm::dvec2(transform.toWorld(local))), middle, period);
 		};
 		if (collision.type == assets::CollisionShapeType::Rect) {
 			const float		pad	  = static_cast<float>(kPlacedObstaclePadMm) / static_cast<float>(kTileMm);

@@ -66,7 +66,7 @@ namespace ecs {
 				TimeSystem& time = world.registerSystem<TimeSystem>(TimeSystem::Args{
 					.orbit = orbit,
 					.clockStart = worldgen::startClock(*orbit, worldgen::landingOrbitFraction(*orbit, site), site),
-					.locator = world::PlanetLocator(kTestPlanetRadiusMeters, site),
+					.locator = world::PlanetLocator(worldgen::SheetMapping::landingLaid(kTestPlanetRadiusMeters, site.latDeg, site.lonDeg)),
 				});
 				for (int step = 0; step < 4; ++step) {
 					EXPECT_NEAR(time.localHoursAt(fromLanding(0.0F, 0.0F)) * kHour, time.clockReading().secondsSinceMidnight, 1e-3)

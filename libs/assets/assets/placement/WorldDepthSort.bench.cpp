@@ -51,7 +51,7 @@ namespace {
 				for (int i = 0; i < perChunk; ++i) {
 					PlacedEntity entity;
 					entity.defName = "Tree";
-					entity.point = world::WorldPoint{} + glm::vec2{x0 + (unit(rng) * kChunkWidth), y0 + (unit(rng) * kChunkHeight)};
+					entity.offset = assets::ChunkOffset::of(world::WorldPoint{} + glm::vec2{x0 + (unit(rng) * kChunkWidth), y0 + (unit(rng) * kChunkHeight)});
 					entity.anchorRise = foot(rng);
 					entity.isTallOccluder = (i % 2) == 0;
 					index.insert(entity);

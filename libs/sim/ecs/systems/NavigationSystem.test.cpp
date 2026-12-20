@@ -55,6 +55,8 @@
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/SyntheticWorldSampler.h>
 #include <world/chunk/ChunkSampleResult.h>
+#include <world/coordinates/WorldGrid.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 #include <world/BiomeWeights.h>
 #include <worldgen/sampling/RiverNetwork2D.h>
 #include <worldgen/sampling/PondNetwork2D.h>
@@ -294,12 +296,15 @@ namespace {
 					const std::vector<glm::vec2>& positions) {
 		std::unordered_map<ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 		for (const glm::vec2 p : positions) {
-			const ChunkCoordinate coord = world::heldChunkOf(kLanding + glm::vec2(p.x, p.y));
-			auto&				  r		= byChunk[coord];
-			r.coord						= coord;
+			// Filed in the chunk the point is in, to the nanometre: a ring's obstacle a micrometre west of a chunk
+			// border is the western chunk's.
+			const world::WorldPoint point = kLanding + p;
+			const ChunkCoordinate	coord = point.chunk();
+			auto&					r	  = byChunk[coord];
+			r.coord						  = coord;
 			PlacedEntity e;
 			e.defName  = defName;
-			e.point = kLanding + p;
+			e.offset   = assets::ChunkOffset::of(point);
 			r.spatialIndex.insert(e);
 		}
 		for (auto& [coord, result] : byChunk) {
@@ -1105,12 +1110,12 @@ namespace {
 					const std::vector<std::pair<std::string, glm::vec2>>& entities) {
 		std::unordered_map<ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 		for (const auto& [defName, at] : entities) {
-			const ChunkCoordinate coord = world::heldChunkOf(kLanding + glm::vec2(at.x, at.y));
+			const ChunkCoordinate coord = (kLanding + at).chunk();
 			auto&				  result = byChunk[coord];
 			result.coord				 = coord;
 			PlacedEntity entity;
 			entity.defName	= defName;
-			entity.point = kLanding + at;
+			entity.offset	= assets::ChunkOffset::of(kLanding + at);
 			result.spatialIndex.insert(entity);
 		}
 		for (auto& [coord, result] : byChunk) {
@@ -2331,7 +2336,8 @@ TEST_F(NavigationSystemTest, FelledBacklogDoesntHoldBackAdds) {
 	// The new limit's obstacles go in ahead of its ground, hanging over unmeshed ground.
 	auto gathered = [&](const std::vector<glm::vec2>& obstacles) {
 		return static_cast<std::size_t>(std::count_if(obstacles.begin(), obstacles.end(), [&](glm::vec2 t) {
-			return sys.placedObstacleInNavMesh(PlacedEntity{.defName = "Test_NavLostObstacle", .point = kLanding + t});
+			const world::WorldPoint at = kLanding + t;
+			return sys.placedObstacleInNavMesh(at.chunk(), PlacedEntity{.defName = "Test_NavLostObstacle", .offset = assets::ChunkOffset::of(at)});
 		}));
 	};
 	step(world, sys);
@@ -3180,8 +3186,8 @@ TEST_F(NavigationSystemTest, LandingClearingLeavesTheCrewOnClearGround) {
 		for (const world::WorldPoint at : round) {
 			const ChunkCoordinate coord = world::heldChunkOf(at);
 			std::vector<std::pair<std::string, world::WorldPoint>> victims;
-			for (const PlacedEntity* e : executor.getChunkIndex(coord)->queryRadius(at, kClearRadius)) {
-				victims.emplace_back(e->defName, e->point);
+			for (const PlacedEntity* e : executor.getChunkIndex(coord)->queryRadius(assets::metersInChunk(world::WorldGrid::active(), coord, at), kClearRadius)) {
+				victims.emplace_back(e->defName, e->point(coord));
 			}
 			for (const auto& [defName, point] : victims) {
 				executor.removeEntity(coord, point, defName);
@@ -3749,6 +3755,67 @@ TEST_F(NavigationSystemTest, RecoverySnapClearsWallCollisionBand) {
 	EXPECT_TRUE(meshClear(sys, *clearSnap));
 	EXPECT_GE(std::abs(clearSnap->y), kClearance) << "band-aware snap landed inside the wall collision band";
 	EXPECT_LT(std::abs(nearWall.y), kClearance) << "test setup: the input point should start inside the band";
+}
+
+// On the small wrapping sheet the mesh takes the sheet's period. A built wall astride the seam meridian, and one
+// astride the half-width line, read the same from either side: the disc and snap queries see its band (the band
+// prefilter reads its ends as the copies nearest the asked point), and a footprint astride the line is one piece.
+TEST_F(NavigationSystemTest, BuiltWallAstrideTheSeamOnASheetThatWraps) {
+	const world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
+	const std::int64_t			  period = nav::sheetPeriodMillimeters(world::Sheet::Main);
+	ASSERT_GT(period, 0);
+	for (const std::int32_t column : {0, world::test::kSmallSheetColumns / 2}) {
+		SCOPED_TRACE(column == 0 ? "astride the seam meridian" : "astride the half-width line");
+		const world::test::TestPoints at{world::test::origin({world::Sheet::Main, column, 0})};
+		// The mover just west of the line, so the chunks nav walks and the chunk manager loads are numbered alike.
+		const world::WorldPoint		  standing = at(-5.0, 0.0);
+		const world::ChunkCoordinate  held = world::heldChunkOf(standing);
+
+		world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(kWorldSeed, world::SyntheticMap{}));
+		chunks.setLoadRadius(1);
+		chunks.setUnloadRadius(2);
+		chunks.update(standing);
+		chunks.finishPendingGeneration();
+		PlacementExecutor					executor(AssetRegistry::Get());
+		std::unordered_set<ChunkCoordinate> processed;
+		placeNothingElsewhere(executor, &processed, {world::Sheet::Main, held.column() - 2, held.row() - 2}, {world::Sheet::Main, held.column() + 2, held.row() + 2});
+
+		ConstructionWorld			cw;
+		const SegmentCommitResult	wall = cw.commitSegment(at(-2.0, 0.0), at(2.0, 0.0), "Wood", "Standard", kInvalidFoundation, cw.version());
+		ASSERT_TRUE(wall.ok());
+		for (const SegmentId id : wall.createdSegments) {
+			cw.setSegmentState(id, FoundationState::Built);
+		}
+
+		World world;
+		world.registerSystem<TimeSystem>(testPlanetClock());
+		NavigationSystem& sys = world.registerSystem<NavigationSystem>();
+		ASSERT_EQ(sys.navMesh().period(), period);
+		sys.setChunkManager(&chunks);
+		sys.setPlacementData(&executor, &processed);
+		sys.setConstructionWorld(&cw);
+		const EntityID mover = world.createEntity();
+		ecs::setPosition(world, mover, standing);
+		world.addComponent<AgentRadius>(mover, AgentRadius{});
+		Memory memory;
+		memory.sightRadius = 30.0F;
+		world.addComponent<Memory>(mover, std::move(memory));
+		settle(sys);
+		ASSERT_TRUE(sys.hasMesh()) << "navmesh never built";
+
+		constexpr float kClearance = 0.10F + kAgentRadius;
+		for (const double x : {-1.0, 1.0}) {
+			EXPECT_TRUE(sys.isValidPosition(at(x, -3.0))) << x;
+			EXPECT_FALSE(sys.discFitsAt(at(x, 0.15), kAgentRadius)) << "inside the band at " << x;
+			EXPECT_TRUE(sys.discFitsAt(at(x, 1.5), kAgentRadius)) << "clear of the band at " << x;
+			const std::optional<world::WorldPoint> snapped = sys.nearestPathablePoint(at(x, 0.15), kAgentRadius);
+			ASSERT_TRUE(snapped.has_value()) << x;
+			EXPECT_GE(std::abs(world::offset(at(0.0, 0.0), *snapped).y), kClearance) << "the snap clears the band at " << x;
+			EXPECT_LT(std::abs(world::offset(at(x, 0.15), *snapped).x), 0.05F) << "straight out from the band at " << x;
+		}
+		const std::vector<world::WorldPoint> footprint{at(-1.0, -6.0), at(1.0, -6.0), at(1.0, -4.0), at(-1.0, -4.0)};
+		EXPECT_TRUE(sys.isAreaBuildableNow(footprint)) << "a footprint astride the line";
+	}
 }
 
 // A target inside a built wall (a door not yet built in a sealed room's wall, a thick wall's centreline)
@@ -4476,7 +4543,8 @@ TEST_F(NavigationSystemTest, FelledWhileItsLimitWaitsNeverEnters) {
 	EXPECT_TRUE(sys.inSimArea(kLanding + past[waiting])) << "the waiting limit went in";
 	EXPECT_EQ(sys.navQueryStats().navPatches, 1U) << "its limit, and no removal";
 	EXPECT_TRUE(meshClear(sys, obstacles[waiting])) << "the felled obstacle entered";
-	EXPECT_FALSE(sys.placedObstacleInNavMesh(PlacedEntity{.defName = "Test_NavWaitFellObstacle", .point = kLanding + obstacles[waiting]}));
+	const world::WorldPoint felled = kLanding + obstacles[waiting];
+	EXPECT_FALSE(sys.placedObstacleInNavMesh(felled.chunk(), PlacedEntity{.defName = "Test_NavWaitFellObstacle", .offset = assets::ChunkOffset::of(felled)}));
 	EXPECT_TRUE(obstacleMeshed(sys, obstacles[1 - waiting])) << "the other stays";
 	EXPECT_FALSE(sys.isBuilding());
 }
@@ -5452,7 +5520,7 @@ TEST_F(NavigationSystemTest, MirroredColliderIsMeshedOnItsMirroredSide) {
 	placed.coord = world::heldChunkOf(fromLanding(20.0F, 20.0F));
 	PlacedEntity mirrored;
 	mirrored.defName  = "Test_NavMirroredObstacle";
-	mirrored.point = fromLanding(20.0F, 20.0F);
+	mirrored.offset	  = assets::ChunkOffset::of(fromLanding(20.0F, 20.0F));
 	mirrored.scale	  = -1.0F;
 	placed.spatialIndex.insert(mirrored);
 	executor.storeChunkResult(std::move(placed));
@@ -5656,12 +5724,12 @@ namespace {
 						const std::vector<std::pair<glm::vec2, std::uint8_t>>& obstacles) {
 		std::unordered_map<ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 		for (const auto& [p, ageClass] : obstacles) {
-			const ChunkCoordinate coord = world::heldChunkOf(kLanding + glm::vec2(p.x, p.y));
+			const ChunkCoordinate coord = (kLanding + p).chunk();
 			auto&				  r		= byChunk[coord];
 			r.coord						= coord;
 			PlacedEntity e;
 			e.defName		  = defName;
-			e.point			  = kLanding + p;
+			e.offset		  = assets::ChunkOffset::of(kLanding + p);
 			e.traits.ageClass = ageClass;
 			r.spatialIndex.insert(e);
 		}
@@ -6458,8 +6526,8 @@ TEST_F(NavigationSystemTest, GoalOnAPlacedObstaclesEdgeIsRoutedToOneInsideIsNot)
 
 	PlacedEntity obstacle;
 	obstacle.defName = "Test_NavEdgeObstacle";
-	obstacle.point = kLanding + centre;
-	const std::optional<geometry::nav::NavInputPolygon> ring = nav::placedObstacleRing(obstacle, AssetRegistry::Get());
+	obstacle.offset	 = assets::ChunkOffset::of(kLanding + centre);
+	const std::optional<geometry::nav::NavInputPolygon> ring = nav::placedObstacleRing((kLanding + centre).chunk(), obstacle, AssetRegistry::Get());
 	ASSERT_TRUE(ring.has_value());
 	const glm::vec2 start{190.0F, 20.0F};
 	int				locatedInside = 0;

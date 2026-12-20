@@ -132,29 +132,47 @@ std::vector<TileId> neighboursNearestFirst(const SphereGrid& grid, TileId tile, 
     return out;
 }
 
-// The landing at an anchor, when its spawn search finds fresh water and a clear drop.
+// Whether a place lies in the last kJoinLineMarginRows rows before a join line, or past it. A sheet that does
+// not wrap has no join line.
+bool nearJoinLine(const SheetMapping& sheet, LatLon place) {
+    if (!sheet.wraps()) return false;
+    const double rowsEachWay = static_cast<double>(sheet.rowsEachWay());
+    const double row = std::floor(sheet.toSheet(place).y / SheetMapping::kChunkMeters);
+    return row >= rowsEachWay - kJoinLineMarginRows || row < -rowsEachWay + kJoinLineMarginRows;
+}
+
+// The spawn search at an anchor, on the sheet the crew lands on.
+SpawnSite spawnAt(const std::shared_ptr<const GeneratedWorld>& world, const SheetMapping& sheet, LatLon anchor) {
+    if (sheet.wraps()) return findWatersideSpawn(world, sheet, sheet.toSheet(anchor));
+    return findWatersideSpawn(world, SheetMapping::landingLaid(world->derived.planetRadiusMeters, anchor.latDeg, anchor.lonDeg),
+                              WorldPos2d{0.0, 0.0});
+}
+
+// The landing at an anchor, when it lies clear of the join lines and its spawn search finds fresh water and a
+// clear drop.
 std::optional<LandingSite> landAt(const std::shared_ptr<const GeneratedWorld>& world, const BiomeProvisionTable& provisions,
-                                  LatLon anchor) {
-    const SpawnSite spawn = findWatersideSpawn(world, anchor.latDeg, anchor.lonDeg);
+                                  const SheetMapping& sheet, LatLon anchor) {
+    if (nearJoinLine(sheet, anchor)) return std::nullopt;
+    const SpawnSite spawn = spawnAt(world, sheet, anchor);
     if (!spawn.clear || (spawn.water != SpawnWater::River && spawn.water != SpawnWater::Lake)) return std::nullopt;
     const bool river = spawn.water == SpawnWater::River;
     const TileId tile = world->grid->fromLatLon(anchor.latDeg, anchor.lonDeg);
     return LandingSite{anchor, tile, river ? FreshWaterFeature::River : FreshWaterFeature::Lake, spawn,
-                       assessLandingTile(*world, provisions, tile, river ? WaterClass::River : WaterClass::Lake)};
+                       assessLandingTile(*world, provisions, tile, river ? WaterClass::River : WaterClass::Lake), false};
 }
 
 // The anchors inside a land tile: its centre when it is a river tile, then a lake anchor toward each lake
 // neighbour, nearest to the pick first. Every landing found here lies on `tile`.
-std::optional<LandingSite> landOnTile(const std::shared_ptr<const GeneratedWorld>& world,
-                                      const BiomeProvisionTable& provisions, TileId tile, const Vec3d& pickDirection) {
+std::optional<LandingSite> landOnTile(const std::shared_ptr<const GeneratedWorld>& world, const BiomeProvisionTable& provisions,
+                                      const SheetMapping& sheet, TileId tile, const Vec3d& pickDirection) {
     const GeneratedWorld& planet = *world;
     const SphereGrid& grid = *planet.grid;
     if ((planet.data.flags[tile] & kFlagRiver) != 0) {
-        if (auto site = landAt(world, provisions, centreOf(grid, tile))) return site;
+        if (auto site = landAt(world, provisions, sheet, centreOf(grid, tile))) return site;
     }
     const auto isLake = [&](TileId neighbour) { return isLakeTile(planet, neighbour); };
     for (const TileId lake : neighboursNearestFirst(grid, tile, pickDirection, isLake)) {
-        if (auto site = landAt(world, provisions, lakeAnchor(planet, tile, lake))) return site;
+        if (auto site = landAt(world, provisions, sheet, lakeAnchor(planet, tile, lake))) return site;
     }
     return std::nullopt;
 }
@@ -309,27 +327,31 @@ TileAssessment assessLandingTile(const GeneratedWorld& world, const BiomeProvisi
 }
 
 LandingSite resolveLandingSite(const std::shared_ptr<const GeneratedWorld>& world,
-                               const BiomeProvisionTable& provisions, LatLon pick) {
+                               const BiomeProvisionTable& provisions, const SheetMapping& sheet, LatLon pick) {
     const GeneratedWorld& planet = *world;
     const SphereGrid& grid = *planet.grid;
     const TileId picked = grid.fromLatLon(pick.latDeg, pick.lonDeg);
     const bool spawnFields = (planet.validFields & kSpawnSearchFields) == kSpawnSearchFields;
+    const WaterClass water = hasOceanNeighbor(planet, picked) ? WaterClass::Coastal : WaterClass::RainFed;
+
+    if (nearJoinLine(sheet, pick)) {
+        return LandingSite{pick, picked, FreshWaterFeature::None, SpawnSite{}, assessLandingTile(planet, provisions, picked, water), true};
+    }
 
     if (spawnFields && !isWaterTile(planet, picked)) {
         const Vec3d pickDirection = SphereGrid::unitVectorFromLatLon(pick.latDeg, pick.lonDeg);
-        if (auto site = landOnTile(world, provisions, picked, pickDirection)) return *site;
+        if (auto site = landOnTile(world, provisions, sheet, picked, pickDirection)) return *site;
         const auto isLandRiver = [&](TileId neighbour) {
             return (planet.data.flags[neighbour] & kFlagRiver) != 0 && !isWaterTile(planet, neighbour);
         };
         for (const TileId river : neighboursNearestFirst(grid, picked, pickDirection, isLandRiver)) {
-            if (auto site = landAt(world, provisions, centreOf(grid, river))) return *site;
+            if (auto site = landAt(world, provisions, sheet, centreOf(grid, river))) return *site;
         }
     }
 
     // Without the fields the spawn search reads, the drop is the pick, with no water in reach.
-    const SpawnSite spawn = spawnFields ? findWatersideSpawn(world, pick.latDeg, pick.lonDeg) : SpawnSite{};
-    const WaterClass water = hasOceanNeighbor(planet, picked) ? WaterClass::Coastal : WaterClass::RainFed;
-    return LandingSite{pick, picked, FreshWaterFeature::None, spawn, assessLandingTile(planet, provisions, picked, water)};
+    const SpawnSite spawn = spawnFields ? spawnAt(world, sheet, pick) : SpawnSite{};
+    return LandingSite{pick, picked, FreshWaterFeature::None, spawn, assessLandingTile(planet, provisions, picked, water), false};
 }
 
 SuggestedSiteQuery quickStartSiteQuery() {
@@ -341,6 +363,7 @@ SuggestedSiteQuery quickStartSiteQuery() {
 
 std::vector<LandingSite> findSuggestedLandingSites(const std::shared_ptr<const GeneratedWorld>& world,
                                                    const BiomeProvisionTable& provisions,
+                                                   const SheetMapping& sheet,
                                                    const SuggestedSiteQuery& query) {
     const GeneratedWorld& planet = *world;
     if (!planet.grid || (planet.validFields & kSpawnSearchFields) != kSpawnSearchFields || query.maximumSites == 0) {
@@ -423,7 +446,7 @@ std::vector<LandingSite> findSuggestedLandingSites(const std::shared_ptr<const G
                 // landings lie on another tile and are never this candidate's site.
                 const LatLon                     pick = centreOf(grid, candidate.tile);
                 const std::optional<LandingSite> landing = landOnTile(
-                    world, provisions, candidate.tile, SphereGrid::unitVectorFromLatLon(pick.latDeg, pick.lonDeg));
+                    world, provisions, sheet, candidate.tile, SphereGrid::unitVectorFromLatLon(pick.latDeg, pick.lonDeg));
                 const bool passes = landing && landing->recommended() && landing->tile == candidate.tile;
                 if (landing) resolved[index] = *landing;
                 verification[index] = passes ? Verification::Passed : Verification::Failed;

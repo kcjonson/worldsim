@@ -1033,9 +1033,16 @@ world points for places and sheet millimetres for what it hands the mesh:
 - `nav::sheetMillimeters(WorldPoint)` is the one conversion. Until step 17 the game's mesh has period zero and lies in sheet millimetres counted from the landing, as the chunk manager's and placement's chunk numbers still do, so the conversion takes a point's sheet millimetres the short way round from the sheet's origin: on the landing-laid sheet a point's own, and on the small wrapping sheet the sim tests lay, unwrapped from the origin, which is why chunk walks name the chunks numbered from those millimetres. Step 17 makes it the reduced sheet millimetres and gives the mesh the sheet's period. Since world coordinates step 16 there is no float conversion into the mesh; `nav::offsetMeters` reads a span between mesh points in metres.
 - Ordered containers (`ChunkLess`, obstacle keys) order chunk coordinates as they are named; a limit's placed obstacles still go in key order, which decides ring ids and never an answer.
 
-**What is measured.** The route search and the patch job, before and after the change, in
-`geometry-benchmarks` (`PatchableMesh.bench.cpp`, `NavMesh.bench.cpp`) with period zero, and the same
-searches on the test sheet with a period. Step 17 measures them again with the real period.
+**What is measured.** The route search and the patch job in `geometry-benchmarks`
+(`PatchableMesh.bench.cpp`). Entry 120 compared the search rows at period zero before and after the
+change; no row ran with a period until step 17. The seam rows (world coordinates step 17) run the same work with
+the Earth's period, 55,296 chunks of 512 m, beside it on a plane: `BM_RequestShapeSeam` is the game's
+request shape (64 starts 20 to 100 m from 4 goals) on two chunks of the real rings whose shared side is
+the seam meridian, and `BM_PatchSeam` puts the lone obstacles within 16 m of that side in and out and
+walks a footprint across it. Each row fails if a request misses a goal it was chosen for reaching or a
+patch is refused or changes nothing, and the Earth's rows fail unless every route and every triangle
+of the ground are the plane's to the bit. `buildNavMesh` stays planar, so `NavMesh.bench.cpp` has no
+period.
 
 ## 5. What gets deleted
 

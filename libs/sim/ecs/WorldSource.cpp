@@ -9,7 +9,6 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/placement/PlacementExecutor.h>
-#include <world/coordinates/WorldGrid.h>
 
 #include <algorithm>
 
@@ -44,9 +43,9 @@ namespace ecs {
 	) {
 		using State = ActionSystem::SourceState;
 		using Take = ActionSystem::SourceTake;
-		const auto	coord = world::heldChunkOf(at);
+		const auto	coord = at.chunk();
 		const auto* index = placement.getChunkIndex(coord);
-		const bool	placed = index != nullptr && index->contains(at, defName);
+		const bool	placed = index != nullptr && index->contains(assets::metersInChunk(world::WorldGrid::active(), coord, at), defName);
 
 		EntityID spawned = kInvalidEntity;
 		if (!placed) {

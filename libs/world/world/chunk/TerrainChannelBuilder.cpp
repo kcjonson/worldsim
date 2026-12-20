@@ -11,6 +11,7 @@
 #include <contour/ClipRing.h>
 #include <contour/RingPins.h>
 #include <contour/Stroke.h>
+#include <core/ShiftGrid.h>
 #include <core/Vec2d.h>
 #include <core/Vec2i64.h>
 #include <math/DeterministicMath.h>
@@ -105,7 +106,7 @@ namespace world::terrain_detail {
 		}
 
 		// Clip a pond or channel ring's simple outlines to the extended region, then
-		// the shared tail: pinned on the world lattice, on the extended boundary
+		// the shared tail: pinned on the pin lattice, on the extended boundary
 		// lines, and at every vertex on a cut edge. The extended boundary is pinned
 		// so resampling cannot chamfer the corner where a bank meets its closure,
 		// leaving an unflagged sliver of closure inside the region.
@@ -132,9 +133,9 @@ namespace world::terrain_detail {
 		}
 
 		TerrainRing vectorTerrainRing(Ring ring, TerrainRingKind kind, WaterKind water, std::span<const Vec2i64> cutEdges,
-									  const ExtendedGrid& grid, const Region& region, uint64_t worldSeed, const WorldGrid& sheet) {
+									  const ExtendedGrid& grid, const Region& region, uint64_t worldSeed, const NoiseFrame& noise) {
 			TerrainRing terrain;
-			terrain.profiles = shoreProfiles(ring, water, grid, SideRule::VectorWater, worldSeed, sheet);
+			terrain.profiles = shoreProfiles(ring, water, grid, SideRule::VectorWater, worldSeed, noise);
 			for (size_t i = 0; i < ring.size(); ++i) {
 				if (isOnExtendedSide(ring[i], ring[(i + 1) % ring.size()], region)) {
 					terrain.profiles[i].flags |= ShoreProfile::kFlagSynthetic;
@@ -155,7 +156,7 @@ namespace world::terrain_detail {
 
 	// Each vertex's radius is perturbed by world-space noise read at the
 	// unperturbed rim point. A radial perturbation of a star-shaped rim stays simple.
-	Ring pondRim(const Builder::Pond& pond, uint64_t worldSeed, const WorldGrid& sheet) {
+	Ring pondRim(const Builder::Pond& pond, uint64_t worldSeed, const NoiseFrame& noise) {
 		const uint32_t	 seed		   = purposeSeed(worldSeed, kSaltPondRim);
 		constexpr double kTwoPi		   = 2.0 * std::numbers::pi;
 		const double	 circumference = kTwoPi * static_cast<double>(pond.radius);
@@ -167,11 +168,14 @@ namespace world::terrain_detail {
 			const double radius = worldgen::PondNetwork2D::rimRadiusAt(pond, theta);
 			const double c		= foundation::det_math::cos(theta);
 			const double s		= foundation::det_math::sin(theta);
-			const Vec2d	 rim{pond.cx + radius * c, pond.cy + radius * s};
-			const double noise = noiseAmpM * static_cast<double>(worldNoise(
-												 sheet, toMm(rim), Builder::kBankNoiseWavelengthM, seed, Builder::kBankNoiseOctaves
+			// Offsets from the centre are snapped to the shift grid before they are added, so a centre on
+			// the grid gives the same vertex in every chunk's frame.
+			const Vec2d	 center{pond.cx, pond.cy};
+			const Vec2d	 rim		  = center + geometry::onShiftGrid(Vec2d{radius * c, radius * s});
+			const double perturbation = noiseAmpM * static_cast<double>(worldNoise(
+												 noise, toMm(rim), Builder::kBankNoiseWavelengthM, seed, Builder::kBankNoiseOctaves
 											 ));
-			ring[k] = toMm({pond.cx + (radius + noise) * c, pond.cy + (radius + noise) * s});
+			ring[k] = toMm(center + geometry::onShiftGrid(Vec2d{(radius + perturbation) * c, (radius + perturbation) * s}));
 		}
 		return ring;
 	}
@@ -273,6 +277,42 @@ namespace world::terrain_detail {
 			return chains;
 		}
 
+		// D7 step 1 for one chain: sampleCatmullRom's samples, each span worked out relative to its
+		// first node, the same sums in every chunk's frame, then moved onto the node on the shift grid.
+		// The nodes are on the shift grid (toMeters), so a sample is too, and two frames hold it a
+		// whole number of metres apart to the bit.
+		std::vector<geometry::CenterlineSample> sampleChain(const std::vector<Vec2d>& points, const std::vector<double>& halfWidths) {
+			const size_t last  = points.size() - 1;
+			size_t		 total = 1; // the final point
+			for (size_t i = 0; i < last; ++i) {
+				total += geometry::catmullRomSpanSteps(points[i], points[i + 1], Builder::kCenterlineSpacingM);
+			}
+			// Sized up front and written by index, as sampleCatmullRom does.
+			std::vector<geometry::CenterlineSample> out(total);
+			size_t									k = 0;
+			for (size_t i = 0; i < last; ++i) {
+				const Vec2d next = points[i + 1] - points[i];
+				const size_t n	 = geometry::catmullRomSpanSteps(points[i], points[i + 1], Builder::kCenterlineSpacingM);
+				const std::span<geometry::CenterlineSample> span = std::span(out).subspan(k, n);
+				geometry::sampleCatmullRomSpan(
+					{.p0			 = i > 0 ? points[i - 1] - points[i] : -next,
+					 .p1			 = {},
+					 .p2			 = next,
+					 .p3			 = i + 1 < last ? points[i + 2] - points[i] : next * 2.0,
+					 .halfWidthFromM = halfWidths[i],
+					 .halfWidthToM	 = halfWidths[i + 1],
+					 .segment		 = i},
+					span
+				);
+				for (geometry::CenterlineSample& sample : span) {
+					sample.position = points[i] + geometry::onShiftGrid(sample.position);
+				}
+				k += n;
+			}
+			out[k] = {points[last], halfWidths[last], last - 1, 1.0};
+			return out;
+		}
+
 		// Drops nodes that sit closer than kMinChainSpanM to their predecessor (the
 		// original one, so the choice is per node pair, not a running state). At the
 		// chain's end the node before the last goes instead, keeping the end point.
@@ -310,16 +350,16 @@ namespace world::terrain_detail {
 
 		enum class Ground : uint8_t { Land, Water };
 
-		// The receiving bodies for the mouth test, as functions of world position
-		// alone so every chunk classifies a centerline sample alike however far
-		// from it the sample lies: the waterline field (D5, D6) and the unclipped
+		// The receiving bodies for the mouth test, as functions of the place alone
+		// so every chunk classifies a centerline sample alike however far from it
+		// the sample lies: the waterline field (D5, D6) and the unclipped
 		// pond rims (D8). Both sit within a few cm of the rings built from them.
 		class ReceivingWater {
 		  public:
-			ReceivingWater(const WaterlineField& waterline, std::span<const Builder::Pond> ponds, uint64_t worldSeed, const WorldGrid& sheet)
+			ReceivingWater(const WaterlineField& waterline, std::span<const Builder::Pond> ponds, uint64_t worldSeed, const NoiseFrame& noise)
 				: m_waterline(waterline) {
 				for (const Builder::Pond& pond : ponds) {
-					Rim rim{pondRim(pond, worldSeed, sheet), {}, {}};
+					Rim rim{pondRim(pond, worldSeed, noise), {}, {}};
 					rim.lo = rim.hi = rim.ring.front();
 					for (const Vec2i64& v : rim.ring) {
 						rim.lo = {std::min(rim.lo.x, v.x), std::min(rim.lo.y, v.y)};
@@ -350,7 +390,7 @@ namespace world::terrain_detail {
 		};
 
 		struct ReachPoint {
-			Vec2d  position;			  // world meters
+			Vec2d  position;			  // meters in the chunk's frame
 			double rawHalfWidthM = 0.0;	  // the segment half-width, which fordability reads
 			double flare		 = 1.0;	  // mouth widening, a factor on the half-width
 			double asymmetry	 = 1.0;	  // share of the bend asymmetry kept, faded out over a flare
@@ -420,8 +460,8 @@ namespace world::terrain_detail {
 		// from Water onto Land (a lake outlet), it starts 1 w inside the water. Water
 		// with no Land transition in view is dropped: it lies inside the receiving
 		// body. Every decision is a function of the ground within
-		// kChannelDecisionReachM of a sample, and the ground is a function of world
-		// position, so every chunk that keeps that much river around a sample
+		// kChannelDecisionReachM of a sample, and the ground is a function of the
+		// place, so every chunk that keeps that much river around a sample
 		// decides alike for it.
 		void splitRun(const std::vector<geometry::CenterlineSample>& samples, const std::vector<float>& ratios,
 					  const std::vector<double>& arcs, const std::vector<Ground>& ground, size_t first, size_t last,
@@ -529,7 +569,9 @@ namespace world::terrain_detail {
 					const auto	 steps = std::max<size_t>(1, static_cast<size_t>(std::ceil(*extensionM / Builder::kCenterlineSpacingM)));
 					for (size_t q = 1; q <= steps; ++q) {
 						const double along = *extensionM * static_cast<double>(q) / static_cast<double>(steps);
-						reach.points.push_back({pos(end) + dir * along, hw(end), Builder::kMouthFlare, 0.0, 1.0F, arcs[end] + along});
+						reach.points.push_back(
+							{pos(end) + geometry::onShiftGrid(dir * along), hw(end), Builder::kMouthFlare, 0.0, 1.0F, arcs[end] + along}
+						);
 					}
 				}
 				if (reach.points.size() >= 2) {
@@ -606,7 +648,7 @@ namespace world::terrain_detail {
 			uint32_t leftLow;
 			uint32_t rightFine;
 			uint32_t rightLow;
-			WorldGrid sheet;
+			NoiseFrame noise;
 		};
 
 		// One centerline point with everything the stroke and the thalweg need.
@@ -630,7 +672,7 @@ namespace world::terrain_detail {
 		}
 
 		// D7 steps 3-4 at one point: bankfull half-width, bend asymmetry, bank noise
-		// at the point's world position, then the inner bank clamped under the local
+		// at the point's place, then the inner bank clamped under the local
 		// radius of curvature.
 		void bankOffsets(RibbonPoint& p, double flare, double asymmetryShare, const ChannelSeeds& seeds) {
 			const double hw	   = p.rawHalfWidthM * flare;
@@ -650,10 +692,10 @@ namespace world::terrain_detail {
 			const double  damp	 = std::max(Builder::kNoiseDampFloor, 1.0 - turn / Builder::kNoiseDampTurnRad);
 			auto		  noise	 = [&mm, hw, &seeds](uint32_t fineSeed, uint32_t lowSeed) {
 				 const double fine = static_cast<double>(worldNoise(
-					 seeds.sheet, mm, Builder::kChannelBankNoiseWavelengthM, fineSeed, Builder::kChannelBankNoiseOctaves
+					 seeds.noise, mm, Builder::kChannelBankNoiseWavelengthM, fineSeed, Builder::kChannelBankNoiseOctaves
 				 ));
 				 const double low = static_cast<double>(worldNoise(
-					 seeds.sheet, mm, Builder::kChannelLowNoiseWavelengthM, lowSeed, Builder::kChannelLowNoiseOctaves
+					 seeds.noise, mm, Builder::kChannelLowNoiseWavelengthM, lowSeed, Builder::kChannelLowNoiseOctaves
 				 ));
 				 return (Builder::kChannelBankNoiseFrac * fine + Builder::kChannelLowNoiseFrac * low) * hw;
 			};
@@ -728,7 +770,7 @@ namespace world::terrain_detail {
 					continue;
 				}
 				RibbonPoint p;
-				p.position = pts[k].position + (pts[k + 1].position - pts[k].position) * u;
+				p.position = pts[k].position + geometry::onShiftGrid((pts[k + 1].position - pts[k].position) * u);
 				if (p.position == pts[k].position || p.position == pts[k + 1].position) {
 					(p.position == pts[k].position ? out.back().cut : cutNext) = true;
 					continue;
@@ -862,7 +904,7 @@ namespace world::terrain_detail {
 			for (size_t i = 0; i < pts.size(); ++i) {
 				const RibbonPoint& p	   = pts[i];
 				const double	   towards = p.kappa > 0.0 ? -p.asymmetryM : (p.kappa < 0.0 ? p.asymmetryM : 0.0);
-				const Vec2i64	   mm	   = toMm(p.position + geometry::strokeNormal(centerline, i) * towards);
+				const Vec2i64	   mm	   = toMm(p.position + geometry::onShiftGrid(geometry::strokeNormal(centerline, i) * towards));
 				const double	   reachM =
 					Builder::kBakeMarginM + Builder::kChannelReachHalfWidths * p.rawHalfWidthM + Builder::kChannelReachSlackM;
 				if (static_cast<double>(region.outsideChunkMm(toMm(p.position))) / kMmPerMeter > reachM) {
@@ -979,25 +1021,25 @@ namespace world::terrain_detail {
 	} // namespace
 
 	void buildPonds(std::vector<TerrainRing>& rings, std::span<const Builder::Pond> ponds, const ExtendedGrid& grid,
-					const Region& region, uint64_t worldSeed, const WorldGrid& sheet, ChunkCoordinate coord) {
+					const Region& region, uint64_t worldSeed, const NoiseFrame& noise, ChunkCoordinate coord) {
 		for (const Builder::Pond& pond : ponds) {
-			for (Ring& ring : finishVectorRing(pondRim(pond, worldSeed, sheet), {}, region, coord, "pond ring")) {
-				rings.push_back(vectorTerrainRing(std::move(ring), TerrainRingKind::Pond, WaterKind::Pond, {}, grid, region, worldSeed, sheet));
+			for (Ring& ring : finishVectorRing(pondRim(pond, worldSeed, noise), {}, region, coord, "pond ring")) {
+				rings.push_back(vectorTerrainRing(std::move(ring), TerrainRingKind::Pond, WaterKind::Pond, {}, grid, region, worldSeed, noise));
 			}
 		}
 	}
 
 	void buildChannels(ChunkTerrainPolygons& out, std::span<const Builder::RiverSegment> segments,
 					   std::span<const Builder::Pond> ponds, const WaterlineField& waterline, const ExtendedGrid& grid,
-					   const Region& region, uint64_t worldSeed, const WorldGrid& sheet, ChunkCoordinate coord) {
+					   const Region& region, uint64_t worldSeed, const NoiseFrame& noise, ChunkCoordinate coord) {
 		if (segments.empty()) {
 			return;
 		}
 		const ChannelSeeds seeds{
 			purposeSeed(worldSeed, kSaltLeftBankFine), purposeSeed(worldSeed, kSaltLeftBankLow),
-			purposeSeed(worldSeed, kSaltRightBankFine), purposeSeed(worldSeed, kSaltRightBankLow), sheet
+			purposeSeed(worldSeed, kSaltRightBankFine), purposeSeed(worldSeed, kSaltRightBankLow), noise
 		};
-		const ReceivingWater	 water(waterline, ponds, worldSeed, sheet);
+		const ReceivingWater	 water(waterline, ponds, worldSeed, noise);
 		std::vector<TerrainRing> channels;
 
 		for (Chain& chain : joinChains(segments)) {
@@ -1010,8 +1052,7 @@ namespace world::terrain_detail {
 				points[i]	  = toMeters(chain[i].mm);
 				halfWidths[i] = chain[i].halfWidthM;
 			}
-			const std::vector<geometry::CenterlineSample> samples =
-				geometry::sampleCatmullRom(points, halfWidths, Builder::kCenterlineSpacingM);
+			const std::vector<geometry::CenterlineSample> samples = sampleChain(points, halfWidths);
 			// Arc coordinate linear within each span, from the segment leaving its
 			// first node to the one arriving at its last.
 			std::vector<double> arcs(samples.size());
@@ -1027,7 +1068,7 @@ namespace world::terrain_detail {
 				for (ChannelPiece& piece : strokeReach(reach, ribbon)) {
 					for (Ring& ring : finishVectorRing(piece.ring, piece.cuts, region, coord, "channel ring")) {
 						TerrainRing terrain = vectorTerrainRing(
-							std::move(ring), TerrainRingKind::Channel, WaterKind::River, piece.cuts, grid, region, worldSeed, sheet
+							std::move(ring), TerrainRingKind::Channel, WaterKind::River, piece.cuts, grid, region, worldSeed, noise
 						);
 						terrain.blocksMovement = piece.blocksMovement;
 						terrain.meanHalfWidthM = piece.meanHalfWidthM;

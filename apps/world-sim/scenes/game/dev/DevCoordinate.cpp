@@ -291,7 +291,7 @@ namespace world_sim {
 	}
 
 	std::string devPointJson(world::WorldPoint point) {
-		const world::ChunkCoordinate chunk = world::heldChunkOf(point);
+		const world::ChunkCoordinate chunk = point.chunk();
 		const glm::dvec2			 inChunk = point.metersInChunk();
 		const glm::dvec2			 fromLanding = devMetersFromLanding(point);
 		return std::string("{\"sheet\":\"") + sheetName(point.sheet()) + "\",\"chunk\":[" + std::to_string(chunk.column()) + "," +

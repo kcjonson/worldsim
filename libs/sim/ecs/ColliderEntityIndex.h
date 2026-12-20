@@ -36,17 +36,18 @@ namespace ecs {
 	class World;
 	struct Appearance;
 
-	/// The ECS entity `entity` at `point` drawn as `appearance`, as the placement executor would hold it: def,
-	/// point, rotation, scale, and age class. The one projection of a spawned body, for the nav mesh and for
-	/// whatever must agree with it about where that body is.
+	/// The ECS entity `entity` at `point` drawn as `appearance`, as the placement executor would hold it in the index of
+	/// point.chunk(): def, place in that chunk to the micrometre, rotation, scale, and age class. The one projection of a
+	/// spawned body, for the nav mesh and for whatever must agree with it about where that body is.
 	[[nodiscard]] assets::PlacedEntity
 	spawnedPlacement(const World& world, EntityID entity, world::WorldPoint point, const Appearance& appearance);
 
 	class ColliderEntityIndex {
 	  public:
 		struct Entry {
-			EntityID			 entity = kInvalidEntity;
-			assets::PlacedEntity placed;
+			EntityID			   entity = kInvalidEntity;
+			world::ChunkCoordinate chunk; // the chunk `placed` is read with: its point's
+			assets::PlacedEntity   placed;
 		};
 
 		// What a refresh changed, each list in entity order. An entity that left, lost its collider, or

@@ -1,6 +1,7 @@
 #include "PatchableMesh.h"
 
 #include "../arrangement/Arrangement.h"
+#include "../core/IterationCap.h"
 #include "../predicates/Predicates.h"
 #include "../triangulation/ConstrainedDelaunay.h"
 
@@ -2770,10 +2771,20 @@ namespace geometry::nav {
 		return list;
 	}
 
+	// Debug cap on a patch's passes, about fifty times the most any case needed on 2026-12-19: 21 in
+	// the geometry and sim tests and benchmarks, 2 in the aligned band rows, 1 in a Quick Start
+	// chunk patch.
+	inline constexpr std::int32_t kDebugMaxPatchPasses = 1'000;
+
 	PatchReport PatchableMesh::Patch::run() {
 		walkNewOutlines();
 		closeS();
 		while (!deriveOnce()) {
+#ifndef NDEBUG
+			if (out.passes >= kDebugMaxPatchPasses) {
+				throw IterationCapExceeded("PatchableMesh: re-deriving a patch's hole", out.passes, kDebugMaxPatchPasses);
+			}
+#endif
 		}
 		if (coverConflict) {
 			++out.coverConflicts;

@@ -33,6 +33,7 @@
 
 #include <vision/SeenArea.h>
 #include <vision/SightPoints.h>
+#include <visibility/SightPolygon.h>
 
 #include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkCoordinate.h>
@@ -49,8 +50,10 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <memory>
+#include <numbers>
 #include <string>
 #include <tuple>
 #include <unordered_set>
@@ -58,9 +61,6 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
-#include <ecs/LandingPoints.test.h>
-
-using ecs::test::kLanding;
 
 namespace ecs {
 	namespace {
@@ -118,7 +118,6 @@ namespace ecs {
 			const world::WorldPoint		  origin = at(0.0, 0.0);
 			const Vec2i64				  originMm = vision::millimetersOf(origin);
 			const auto					  relative = [&](const Vec2i64& mm) { return vision::nearestCopy(mm, originMm) - originMm; };
-			const world::ChunkCoordinate  originChunkHeld = world::heldChunkOf(origin);
 
 			assets::AssetRegistry&				registry = assets::AssetRegistry::Get();
 			assets::PlacementExecutor			executor(registry);
@@ -127,16 +126,17 @@ namespace ecs {
 				std::vector<assets::AsyncChunkPlacementResult> results;
 				for (const auto& [defName, where] : {std::pair{kTallBodyDefName, kTallBody}, std::pair{kTrunkDefName, kTrunk}, std::pair{kTargetDefName, kTarget}}) {
 					const world::WorldPoint		 placed = point(where);
-					const world::ChunkCoordinate coord = world::heldChunkOf(placed);
+					const world::ChunkCoordinate coord = placed.chunk();
 					auto found = std::ranges::find_if(results, [&](const assets::AsyncChunkPlacementResult& result) { return result.coord == coord; });
 					if (found == results.end()) {
 						results.emplace_back();
 						results.back().coord = coord;
+						results.back().grid	 = world::WorldGrid::active();
 						found = std::prev(results.end());
 					}
 					assets::PlacedEntity entity;
 					entity.defName = defName;
-					entity.point = placed;
+					entity.offset = assets::ChunkOffset::of(placed);
 					found->spatialIndex.insert(entity);
 				}
 				for (assets::AsyncChunkPlacementResult& result : results) {
@@ -144,7 +144,7 @@ namespace ecs {
 					executor.storeChunkResult(std::move(result));
 				}
 			}
-			placeNothingElsewhere(executor, &processed, {world::Sheet::Main, originChunkHeld.column() - 2, originChunkHeld.row() - 2}, {world::Sheet::Main, originChunkHeld.column() + 2, originChunkHeld.row() + 2});
+			placeNothingElsewhere(executor, &processed, {world::Sheet::Main, originChunk.column() - 2, originChunk.row() - 2}, {world::Sheet::Main, originChunk.column() + 2, originChunk.row() + 2});
 			world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(7, world::SyntheticMap{}));
 			chunks.setLoadRadius(1);
 			chunks.setUnloadRadius(2);
@@ -301,17 +301,25 @@ namespace ecs {
 
 		// A pond grown round the chunk's corner plus (40, 40) m: generation's shore noise follows the planet, so each
 		// place has its own, and what sight remembers of it is held to the chunk's stored shore points, which are in
-		// the chunk's frame, put on the sheet by integers.
+		// the chunk's frame, put on the sheet by integers. The synthetic sampler lays the pond in the chunk's
+		// numbering, its column times the chunk's width: the corner's sheet millimetres as the point stores them.
 		void expectShoreAsStored(world::ChunkCoordinate chunk) {
 			const world::Frame	   frame(chunk);
 			const world::WorldPoint corner = frame.point(Vec2i64{0, 0});
-			const glm::dvec2		cornerFromLanding = world::offsetExact(kLanding, corner);
-			const worldgen::PondNetwork2D::Pond pond{.cx = cornerFromLanding.x + 40.0, .cy = cornerFromLanding.y + 40.0, .radius = 12.0F, .phaseA = 0.0F, .phaseB = 0.0F, .depth = 120};
+			const Vec2i64			cornerMm = corner.millimeters();
+			const worldgen::PondNetwork2D::Pond pond{
+				.cx = static_cast<double>(cornerMm.x) / 1000.0 + 40.0,
+				.cy = static_cast<double>(cornerMm.y) / 1000.0 + 40.0,
+				.radius = 12.0F,
+				.phaseA = 0.0F,
+				.phaseB = 0.0F,
+				.depth = 120
+			};
 			world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(11U, world::SyntheticMap{.pond = pond}));
 			chunks.setLoadRadius(0);
 			chunks.update(corner + glm::dvec2(40.0, 40.0));
 			chunks.finishPendingGeneration();
-			const world::Chunk* generated = chunks.getChunk(vision::chunkOf(corner));
+			const world::Chunk* generated = chunks.getChunk(corner.chunk());
 			ASSERT_TRUE(generated != nullptr && generated->isReady());
 			const std::vector<Vec2i64>& shore = generated->terrainPolygons().shorePoints;
 			ASSERT_GT(shore.size(), 50U) << "the pond's shore";
@@ -332,7 +340,12 @@ namespace ecs {
 			ASSERT_NE(shoreId, 0U);
 			const Memory&						  memory = *world.getComponent<Memory>(observer);
 			const std::int64_t					  sightMm = std::llround(static_cast<double>(memory.sightRadius) * 1000.0);
-			// Sight's radius test is a float one: a point within a millimetre of the rim may go either way.
+			// Sight is bounded by the sides of a polygon whose corners lie on its radius (geometry::kSightSides), and its
+			// radius test is a float one: a point between the sides' nearest reach, less a millimetre, and a millimetre
+			// past the radius may go either way.
+			const auto sidesReachMm = static_cast<std::int64_t>(
+				std::floor(static_cast<double>(sightMm) * std::cos(std::numbers::pi / static_cast<double>(geometry::kSightSides)))
+			) - 1;
 			std::vector<std::pair<std::int64_t, std::int64_t>> expected;
 			std::vector<std::pair<std::int64_t, std::int64_t>> onTheRim;
 			const Vec2i64									   eyeInChunk{40000, 20000};
@@ -340,7 +353,7 @@ namespace ecs {
 				const Vec2i64			apart = stored - eyeInChunk;
 				const std::int64_t		squared = (apart.x * apart.x) + (apart.y * apart.y);
 				const world::WorldPoint place = frame.point(stored);
-				if (squared <= (sightMm - 1) * (sightMm - 1)) {
+				if (squared <= sidesReachMm * sidesReachMm) {
 					expected.emplace_back(place.millimeters().x, place.millimeters().y);
 				} else if (squared <= (sightMm + 1) * (sightMm + 1)) {
 					onTheRim.emplace_back(place.millimeters().x, place.millimeters().y);

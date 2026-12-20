@@ -98,15 +98,16 @@ TEST(ChunkRendererTest, TheSameViewDrawsTheSameChunksAtAnyWholeChunkShift) {
 	EXPECT_LT(sliver(world::ChunkCoordinate(world::Sheet::Main, 0, 1))->shown.maxY - sliver(world::ChunkCoordinate(world::Sheet::Main, 0, 1))->shown.minY, 1.0F);
 }
 
-TEST(ChunkRendererTest, AViewAstrideTheSeamPicksHeldChunks) {
-	// The chunk manager holds the ground west of the seam as column -1 until world coordinates step 17; the view
-	// looks it up there, and draws it a chunk west of the camera's.
+TEST(ChunkRendererTest, AViewAstrideTheSeamPicksTheChunksEitherSide) {
+	// The view's columns run west to east from the last column round to the first, and the last draws a chunk west of
+	// the camera's.
 	const world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
 	world::WorldCamera			  view;
 	view.setCenter(world::WorldPoint{} + glm::dvec2(10.0, 200.0));
 	view.setZoom(1.0F);
 	const assets::RenderFrame frame(view, kViewportWidth, kViewportHeight, kPixelsPerMeter);
-	const std::vector<world::ChunkCoordinate> expected{{world::Sheet::Main, -1, 0}, {world::Sheet::Main, 0, 0}};
+	const std::int32_t		  last = world::WorldGrid::active().columnsAround() - 1;
+	const std::vector<world::ChunkCoordinate> expected{{world::Sheet::Main, last, 0}, {world::Sheet::Main, 0, 0}};
 	EXPECT_EQ(worldview::chunksInView(frame), expected);
 	EXPECT_EQ(frame.origin(expected.front()), glm::vec2(-world::kChunkWorldSize, 0.0F));
 }
