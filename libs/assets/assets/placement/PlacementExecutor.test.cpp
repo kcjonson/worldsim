@@ -366,6 +366,40 @@ TEST(PlacementExecutorTests, RegrowthOutlivesAChunkUnload) {
 	EXPECT_FALSE(executor.regrowthReadyAt(bush, defId(registry, "BerryBush"), 60.0).has_value());
 }
 
+// What is kept against the placed entities (a mark badge's top) looks again whenever an index changes: a chunk
+// stored, an entity taken out, a chunk unloaded, everything cleared.
+TEST(PlacementExecutorTests, TheIndexRevisionMovesWithEveryIndexChange) {
+	auto& registry = AssetRegistry::Get();
+	registry.clear();
+	PlacementExecutor executor(registry);
+
+	const world::WorldPoint bush = at(10.0F, 20.0F);
+	uint64_t				revision = executor.indexRevision();
+	const auto				moved = [&]() {
+		 const bool changed = executor.indexRevision() != revision;
+		 revision = executor.indexRevision();
+		 return changed;
+	};
+
+	AsyncChunkPlacementResult chunk;
+	chunk.coord = bush.chunk();
+	chunk.spatialIndex.insert({"BerryBush", bush});
+	executor.storeChunkResult(std::move(chunk));
+	EXPECT_TRUE(moved()) << "a chunk stored";
+
+	EXPECT_TRUE(executor.removeEntity(bush.chunk(), bush, "BerryBush"));
+	EXPECT_TRUE(moved()) << "an entity removed";
+	EXPECT_FALSE(executor.removeEntity(bush.chunk(), bush, "BerryBush"));
+	EXPECT_FALSE(moved()) << "a remove that found nothing";
+
+	executor.unloadChunk(bush.chunk());
+	EXPECT_TRUE(moved()) << "a chunk unloaded";
+
+	executor.clear();
+	EXPECT_TRUE(moved()) << "everything cleared";
+	EXPECT_EQ(executor.getChunkIndex(bush.chunk()), nullptr);
+}
+
 // Lapsed entries nobody looks up again are swept as the map grows, so it can't grow without bound.
 TEST(PlacementExecutorTests, LapsedRegrowthIsSweptAsTheMapGrows) {
 	auto& registry = AssetRegistry::Get();

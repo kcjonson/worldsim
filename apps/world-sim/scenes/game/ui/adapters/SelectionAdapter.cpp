@@ -49,91 +49,6 @@ namespace world_sim {
 
 	} // namespace
 
-	std::optional<PanelContent> adaptSelection(
-		const Selection&							   selection,
-		const ecs::World&							   world,
-		const assets::AssetRegistry&		   registry,
-		const ResourceQueryCallback&				   queryResources,
-		const construction::ConstructionWorld* constructionWorld,
-		const std::function<void()>&				   onDemolishWallSegment,
-		const std::function<void()>&				   onDemolishOpening
-	) {
-		return std::visit(
-			[&world, &registry, &queryResources, constructionWorld, &onDemolishWallSegment, &onDemolishOpening](auto&& sel)
-				-> std::optional<PanelContent> {
-				using T = std::decay_t<decltype(sel)>;
-				if constexpr (std::is_same_v<T, NoSelection>) {
-					return std::nullopt;
-				} else if constexpr (std::is_same_v<T, ColonistSelection>) {
-					// Colonists need a non-const world (activity progress);
-					// EntityInfoModel::refresh calls adaptColonistStatus directly.
-					// This arm just keeps the visit exhaustive.
-					return std::nullopt;
-				} else if constexpr (std::is_same_v<T, WorldEntitySelection>) {
-					return adaptWorldEntity(registry, sel, queryResources);
-				} else if constexpr (std::is_same_v<T, FoundationSelection>) {
-					// A foundation's panel counts the rooms on it from the RoomDetectionSystem records (not available
-					// on this path); EntityInfoModel::refresh calls adaptFoundation directly. This arm just keeps the
-					// visit exhaustive.
-					return std::nullopt;
-				} else if constexpr (std::is_same_v<T, WallSegmentSelection>) {
-					if (constructionWorld == nullptr || constructionWorld->getSegment(sel.id) == nullptr) {
-						return std::nullopt;
-					}
-					return adaptWallSegment(world, *constructionWorld, sel, onDemolishWallSegment);
-				} else if constexpr (std::is_same_v<T, OpeningSelection>) {
-					if (constructionWorld == nullptr || constructionWorld->getOpening(sel.id) == nullptr) {
-						return std::nullopt;
-					}
-					return adaptOpening(world, *constructionWorld, sel, onDemolishOpening);
-				} else if constexpr (std::is_same_v<T, FloorRemovalSelection>) {
-					if (constructionWorld == nullptr || constructionWorld->getRemoval(sel.id) == nullptr) {
-						return std::nullopt;
-					}
-					return adaptFloorRemoval(world, *constructionWorld, sel);
-				} else if constexpr (std::is_same_v<T, CraftingStationSelection>) {
-					// Validate entity still exists
-					if (!world.isAlive(sel.entityId)) {
-						return std::nullopt;
-					}
-					// For now, show basic station info - will be expanded with CraftingAdapter
-					PanelContent content;
-					content.title = registry.labelOf(sel.defName);
-					content.slots.push_back(TextSlot{"Type", "Crafting Station"});
-					content.slots.push_back(TextSlot{"Status", "Ready"});
-					return content;
-				} else if constexpr (std::is_same_v<T, FurnitureSelection>) {
-					// Validate entity still exists
-					if (!world.isAlive(sel.entityId)) {
-						return std::nullopt;
-					}
-					return adaptFurniture(registry, sel);
-				} else if constexpr (std::is_same_v<T, ResourcePileSelection>) {
-					if (world.getComponent<ecs::ResourceStack>(sel.entityId) == nullptr) {
-						return std::nullopt;
-					}
-					return adaptResourcePile(world, registry, sel);
-				} else if constexpr (std::is_same_v<T, GroundThingSelection>) {
-					if (!world.isAlive(sel.entityId)) {
-						return std::nullopt;
-					}
-					return adaptGroundThing(registry, sel);
-				} else if constexpr (std::is_same_v<T, AnimalSelection>) {
-					if (!world.isAlive(sel.entityId)) {
-						return std::nullopt;
-					}
-					return adaptAnimal(world, registry, sel);
-				} else if constexpr (std::is_same_v<T, RoomSelection>) {
-					// Rooms need the RoomDetectionSystem records (not available on this
-					// path); EntityInfoModel::refresh resolves the record and calls
-					// adaptRoom directly. This arm just keeps the visit exhaustive.
-					return std::nullopt;
-				}
-			},
-			selection
-		);
-	}
-
 	PanelContent adaptColonistStatus(ecs::World& world, ecs::EntityID entityId) {
 		PanelContent content;
 
@@ -228,49 +143,58 @@ namespace world_sim {
 		return content;
 	}
 
-	PanelContent adaptWorldEntity(
-		const assets::AssetRegistry& registry,
-		const WorldEntitySelection&			 selection,
-		const ResourceQueryCallback&		 queryResources
-	) {
+	namespace {
+		/// The panel lines of a world entity of `def`: its subtitle and what its capabilities say.
+		void describeWorldEntity(
+			const assets::AssetRegistry&   registry,
+			const WorldEntitySelection&	   selection,
+			const assets::AssetDefinition& def,
+			const ResourceQueryCallback&   queryResources,
+			PanelContent&				   content
+		) {
+			const auto& capabilities = def.capabilities;
+			if (capabilities.harvestable.has_value()) {
+				const auto& harvestable = capabilities.harvestable.value();
+				std::optional<uint32_t> resourceCount;
+				if (queryResources) {
+					resourceCount = queryResources(selection.defName, selection.point);
+				}
+				if (resourceCount.has_value()) {
+					// "X remaining (ItemName)" avoids naive pluralization issues
+					content.subtitle =
+						std::to_string(resourceCount.value()) + " remaining (" + registry.labelOf(harvestable.yieldDefName) + ")";
+					if (harvestable.totalResourceMax > 0) {
+						content.slots.push_back(
+							ProgressBarSlot{
+								.label = "Resources",
+								.value = (static_cast<float>(resourceCount.value()) /
+										  static_cast<float>(harvestable.totalResourceMax)) *
+										 100.0F,
+							}
+						);
+					}
+				} else {
+					content.subtitle = "Harvestable";
+				}
+			} else if (capabilities.edible.has_value()) {
+				content.subtitle = "Edible";
+			} else if (capabilities.drinkable.has_value()) {
+				content.subtitle = "Available";
+			}
+		}
+	} // namespace
+
+	PanelContent adaptWorldEntity(const assets::AssetRegistry& registry, const WorldEntitySelection& selection, const WorldEntityPanelArgs& args) {
 		PanelContent content;
 		content.title = registry.labelOf(selection.defName);
 
 		const auto* def = registry.getDefinition(selection.defName);
-		if (def == nullptr) {
-			return content;
+		if (def != nullptr) {
+			describeWorldEntity(registry, selection, *def, args.queryResources, content);
 		}
-		const auto& capabilities = def->capabilities;
-
-		if (capabilities.harvestable.has_value()) {
-			const auto& harvestable = capabilities.harvestable.value();
-			std::optional<uint32_t> resourceCount;
-			if (queryResources) {
-				resourceCount = queryResources(selection.defName, selection.point);
-			}
-			if (resourceCount.has_value()) {
-				// "X remaining (ItemName)" avoids naive pluralization issues
-				content.subtitle =
-					std::to_string(resourceCount.value()) + " remaining (" + registry.labelOf(harvestable.yieldDefName) + ")";
-				if (harvestable.totalResourceMax > 0) {
-					content.slots.push_back(
-						ProgressBarSlot{
-							.label = "Resources",
-							.value = (static_cast<float>(resourceCount.value()) /
-									  static_cast<float>(harvestable.totalResourceMax)) *
-									 100.0F,
-						}
-					);
-				}
-			} else {
-				content.subtitle = "Harvestable";
-			}
-		} else if (capabilities.edible.has_value()) {
-			content.subtitle = "Edible";
-		} else if (capabilities.drinkable.has_value()) {
-			content.subtitle = "Available";
+		if (args.markButton.has_value()) {
+			content.slots.push_back(ActionButtonSlot{.label = args.markButton->label, .onClick = args.onMarkButton});
 		}
-
 		return content;
 	}
 
@@ -601,9 +525,8 @@ namespace world_sim {
 
 		// A foundation that still hosts walls (its own or its pending extension's) can't
 		// be removed on its own (the walls would be orphaned), so the cascade takes the
-		// button's place rather than a greyed-out Demolish foundation beside it. The
-		// adaptSelection fallback path passes no onDemolishBuilding, so a dead button
-		// there gives way to Demolish foundation. A blueprint with no build work in it is
+		// button's place rather than a greyed-out Demolish foundation beside it; with no
+		// onDemolishBuilding, Demolish foundation takes it. A blueprint with no build work in it is
 		// cancelled by either order, so its button reads Cancel.
 		const bool hasWalls = constructionWorld.foundationHasWalls(selection.id) || constructionWorld.foundationHasWalls(pendingExtension);
 		const bool cancels = foundation != nullptr && orderDownCancels(world, foundation->entity);

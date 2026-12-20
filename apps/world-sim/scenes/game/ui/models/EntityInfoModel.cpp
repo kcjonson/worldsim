@@ -353,12 +353,18 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 		contentData = adaptFloorRemoval(world, *constructionWorld, std::get<FloorRemovalSelection>(selection), callbacks.onCancelRemoval);
 	} else if (isRoom && roomRecord != nullptr && constructionWorld != nullptr) {
 		contentData = adaptRoom(world, *constructionWorld, *roomRecord);
-	} else {
-		// World entity - use standard adapter with resource query callback
-		auto worldContent = adaptSelection(selection, world, assetRegistry, callbacks.queryResources);
-		if (worldContent.has_value()) {
-			contentData = std::move(worldContent.value());
+	} else if (const auto* worldSel = std::get_if<WorldEntitySelection>(&selection)) {
+		std::optional<MarkButton> markButton;
+		if (callbacks.markOrders.buttonFor) {
+			markButton = callbacks.markOrders.buttonFor(*worldSel);
 		}
+		std::function<void()> onMarkButton;
+		if (callbacks.markOrders.toggle) {
+			onMarkButton = [toggle = callbacks.markOrders.toggle, thing = *worldSel]() { toggle(thing); };
+		}
+		contentData = adaptWorldEntity(
+			assetRegistry, *worldSel, {.queryResources = callbacks.queryResources, .markButton = markButton, .onMarkButton = onMarkButton}
+		);
 	}
 
 	// A change in slot composition (not just values) needs a full relayout.

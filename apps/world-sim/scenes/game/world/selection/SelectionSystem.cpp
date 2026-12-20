@@ -1,5 +1,6 @@
 #include "SelectionSystem.h"
 #include "SelectionPick.h"
+#include "WorldEntityResolve.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
@@ -972,7 +973,7 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 	// entity resolves to nullptr -> invalid outline (draws nothing).
 	if (const auto* worldSel = std::get_if<WorldEntitySelection>(&selection)) {
 		world::ChunkCoordinate		indexedIn;
-		const assets::PlacedEntity* pe = resolveWorldEntity(*worldSel, &indexedIn);
+		const assets::PlacedEntity* pe = placementExecutor != nullptr ? resolveWorldEntity(*placementExecutor, *worldSel, &indexedIn) : nullptr;
 		if (pe == nullptr) {
 			return outline;
 		}
@@ -1123,25 +1124,6 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 		outline.widthPx = kOutlineWidthPx;
 	}
 	return outline;
-}
-
-const assets::PlacedEntity* SelectionSystem::resolveWorldEntity(const WorldEntitySelection& sel, world::ChunkCoordinate* indexedIn) const {
-	if (placementExecutor == nullptr) {
-		return nullptr;
-	}
-	// The stored point is an exact copy of the placed entity's; a millimeter of slop is kept for a
-	// neighbour placed again. Match on defName too so a same-spot stack of different assets never cross-resolves.
-	constexpr float kMatchTolMeters = 0.001F;
-	for (const assets::PlacementExecutor::PlacedHit& hit : placementExecutor->placedNear(sel.point, kMatchTolMeters)) {
-		if (hit.entity->defName != sel.defName) {
-			continue;
-		}
-		if (indexedIn != nullptr) {
-			*indexedIn = hit.chunk;
-		}
-		return hit.entity;
-	}
-	return nullptr;
 }
 
 } // namespace world_sim
