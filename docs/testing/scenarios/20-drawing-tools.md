@@ -301,7 +301,7 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 259. Click the Rooms toggle: two room tints, one on each foundation.
 260. In a fresh game, turn reveal on and make a built foundation turned 28.7 degrees, `/api/dev/foundation?pts=-20,-40;-16.491,-38.079;-18.412,-34.57;-21.921,-36.491&material=Wood&built=1`.
 261. Make its neighbour across the edge from (-16.491, -38.079) to (-18.412, -34.57), `/api/dev/foundation?pts=-16.491,-38.079;-12.983,-36.158;-14.904,-32.649;-18.412,-34.57&material=Wood&built=1`.
-262. Pick Wall (Standard) at zoom 12 and click (-16.491, -38.079): `status.pointCount` is 1.
+262. Pick Wall (Standard) at zoom 12 centred on (-17, -36), press `?` (`char,63`) so the key guide, which covers (-14.904, -32.649) there, collapses to its chip, and click (-16.491, -38.079): `status.pointCount` is 1.
 263. Click (-20, -40): `status.pointCount` is 2.
 264. Click (-21.921, -36.491): `status.pointCount` is 3.
 265. Click (-18.412, -34.57): `status.pointCount` is 4.

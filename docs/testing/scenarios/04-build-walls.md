@@ -151,7 +151,7 @@ The drawing steps below read `/api/state?what=drawing`. Their points are world p
 18. Pick Wall in the Build menu and click (35, 4) and (38, 4) inside the second foundation, leaving the pointer on the second: the two points and the band between them show, nothing red, and no "wall too short" (`status.hint` "Right-click / Enter to finish", `verdict.proposed` false).
 19. Move the pointer off at an angle that is not square: an arc and the angle between the two walls show at the middle point.
 20. Read the second foundation's id from `?what=construction` (the one with a corner at (33, 2), SECOND_ID) and make a built wall on it: `walls?pts=34,6;40,6&material=Wood&thickness=Standard&host=<SECOND_ID>&built=1&close=0` (inside the 8 m x 6 m foundation from (33, 2) to (41, 8)): `?what=construction` lists the wall `Built`.
-21. Pick Door in the Build menu, click the wall at (37, 6), and leave the pointer there: the door shows in the wall with no red ghost and no "openings overlap" (`verdict.valid` true, `reason` empty, `proposed` true: the pointer is offering this click; `status.hint` "Click a wall to place").
+21. Pick Door in the Build menu, click the wall at (37, 6), and leave the pointer there: the door shows in the wall with no red ghost and no "openings overlap" (`verdict.valid` true, `reason` empty, `proposed` false: the pointer is still on the door the click placed, so a second click there would place nothing; `status.hint` "Click a wall to place").
 
 ---
 
