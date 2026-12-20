@@ -75,6 +75,7 @@ namespace assets {
 		float				 strength = 0.0F; ///< FigurePose's
 		float				 away = 0.0F;
 		std::array<glm::vec3, 3> headAxes{}; ///< FigurePose's, for the hair's shine, which stays where the light is
+		cedar::Color		 outlineColor; ///< the view's part outline colour: the lashes, lid lines, and a helmet's edge
 		float				 pixelsPerMeter = 0.0F; ///< the detail level's density: what its lod tags are read against
 		int					 coverColumns = 60;
 		int					 coverRows = 3;

@@ -53,7 +53,7 @@ There is one figure. Never write a simpler copy of it for far zooms: write one f
 | A garment piece | `lod` on `<piece>` | Not worn: nothing stands off it. |
 | A garment decal | `lod` on `<line>`, `<patch>`, `<ring>` | Not drawn. |
 
-A line never draws thinner than 0.75 of a pixel, so a rim on a very small figure covers most of it. The Human has no rims below 24 pixels a metre for that reason.
+The dark rim round every shape is not written on the figure: it is the outline every placed item and wall has, `<partOutline>` in `assets/config/rendering/view.xml`. Its colour is that element's `color`, and it reaches half its `widthMeters` past the shape, as far as an item's outline reaches past the item. A line never draws thinner than 0.75 of a pixel, so a rim on a very small figure covers most of it. The Human has no rims below 24 pixels a metre for that reason.
 
 ### The def
 
@@ -68,8 +68,6 @@ Children of `<AssetDef>`, beside `defName` and `label`.
 | clips | path | - | - | a file in the def's folder | yes | The clips file. |
 | face | path | - | - | a file in the def's folder | yes | The face file. |
 | hair | path | - | - | a file in the def's folder | yes | The hair file. |
-| rimColor | colour | - | - | `#RRGGBB` | yes | The dark rim round every shape. |
-| rimWidth | number | metres | - | 0 or more | yes | The rim's width. |
 | shade | number | - | - | above 0, at most 1 | yes | A part's shaded tone is its colour times this; the lit tone is the full colour. |
 
 `<figure>` has one child, `<tessellation>`. A `<figure>` on a def of another type is a load error, and so is a figure def without one.
@@ -495,8 +493,7 @@ The Human's def, without its `<creature>` block:
   <AssetDef>
     <defName>Human</defName>
     <assetType>figure</assetType>
-    <figure skeleton="skeleton.xml" body="body.xml" clips="clips.xml" face="face.xml" hair="hair.xml"
-            rimColor="#1E1712" rimWidth="0.011" shade="0.76">
+    <figure skeleton="skeleton.xml" body="body.xml" clips="clips.xml" face="face.xml" hair="hair.xml" shade="0.76">
       <tessellation ringPoints="6 6 8 12 16" roundEndRings="0 0 1 2 2" midStations="0 0 0 1 1"
                     lumpPoints="8 10 16 24 30" coverColumns="8 12 24 40 60" coverRows="1 1 2 3 3"/>
     </figure>

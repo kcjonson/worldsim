@@ -6,8 +6,7 @@
     <assetType>figure</assetType>
     <!-- The skeleton figure (docs/technical/rendering/skeleton-figures.md): its data files beside this one, the
          screen densities its mesh is cut for, and how finely at each (one number a density). -->
-    <figure skeleton="skeleton.xml" body="body.xml" clips="clips.xml" face="face.xml" hair="hair.xml"
-            rimColor="#1E1712" rimWidth="0.011" shade="0.76">
+    <figure skeleton="skeleton.xml" body="body.xml" clips="clips.xml" face="face.xml" hair="hair.xml" shade="0.76">
       <tessellation ringPoints="6 6 8 12 16" roundEndRings="0 0 1 2 2" midStations="0 0 0 1 1"
                     lumpPoints="8 10 16 24 30" coverColumns="8 12 24 40 60" coverRows="1 1 2 3 3"/>
     </figure>

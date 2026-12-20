@@ -1035,12 +1035,10 @@ namespace assets {
 		Problems			 problems{.report = report, .defName = defName, .field = "figure", .file = {}};
 		auto				 figure = std::make_shared<FigureDef>();
 
-		checkAttributes(figureNode, {"skeleton", "body", "clips", "face", "hair", "rimColor", "rimWidth", "shade"}, problems);
-		figure->rimColor = color(figureNode, "rimColor", problems);
-		figure->rimWidth = number(figureNode, "rimWidth", std::nullopt, problems);
+		checkAttributes(figureNode, {"skeleton", "body", "clips", "face", "hair", "shade"}, problems);
 		figure->shade = number(figureNode, "shade", std::nullopt, problems);
-		if (figure->rimWidth < 0.0F || figure->shade <= 0.0F || figure->shade > 1.0F) {
-			problems.add("<figure>: 'rimWidth' is 0 or more, and 'shade' above 0 and at most 1");
+		if (figure->shade <= 0.0F || figure->shade > 1.0F) {
+			problems.add("<figure>: 'shade' is above 0 and at most 1");
 		}
 		checkChildren(figureNode, {"tessellation"}, problems);
 		readLevels(defNode, *figure, problems);

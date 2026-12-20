@@ -437,8 +437,6 @@ namespace assets {
 		std::vector<ClipDef>   clips;
 		FaceDef				   face;
 		HairDef				   hair;
-		cedar::Color		   rimColor;
-		float				   rimWidth = 0.0F;
 		float				   shade = 1.0F; ///< a lofted part's shaded tone, of its colour
 		std::vector<OutfitDef> outfits;
 

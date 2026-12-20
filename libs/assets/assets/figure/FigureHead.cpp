@@ -89,7 +89,7 @@ namespace assets {
 		const float			  features = face.featureScale;
 		const cedar::Color	  skin = person.skin;
 		const cedar::Color	  hair = person.hairColor;
-		const cedar::Color	  rim = args.figure.rimColor;
+		const cedar::Color	  rim = args.outlineColor;
 		const bool			  dark = luminance(skin) < 115.0F;
 		const auto			  draws = [&](float lod) { return drawnAt(lod, args.pixelsPerMeter); };
 

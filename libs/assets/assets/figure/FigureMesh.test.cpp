@@ -44,8 +44,9 @@ namespace {
 			});
 		}
 
-		[[nodiscard]] static bool hasColor(const FigureMesh& built, const char* hex) {
-			const cedar::Color color = *parseRgbHexColor(hex);
+		[[nodiscard]] static bool hasColor(const FigureMesh& built, const char* hex) { return hasColor(built, *parseRgbHexColor(hex)); }
+
+		[[nodiscard]] static bool hasColor(const FigureMesh& built, cedar::Color color) {
 			return std::ranges::any_of(built.mesh.colors, [&](const cedar::Color& vertex) {
 				return std::abs(vertex.r - color.r) < 1.0e-4F && std::abs(vertex.g - color.g) < 1.0e-4F && std::abs(vertex.b - color.b) < 1.0e-4F;
 			});
@@ -109,8 +110,9 @@ TEST_F(FigureMeshTest, ANodeAppearsAtTheLevelItsLodNames) {
 	// screen would be most of the figure.
 	EXPECT_FALSE(hasColor(build("stand", 0.0F, 180.0F, 8.0F), "#2B2119"));
 	EXPECT_TRUE(hasColor(build("stand", 0.0F, 180.0F, 24.0F), "#2B2119"));
-	EXPECT_FALSE(hasColor(build("stand", 0.0F, 0.0F, 8.0F), "#1E1712"));
-	EXPECT_TRUE(hasColor(build("stand", 0.0F, 0.0F, 24.0F), "#1E1712"));
+	// The rim is the view's part outline, the colour round a placed part and a wall.
+	EXPECT_FALSE(hasColor(build("stand", 0.0F, 0.0F, 8.0F), human->view.outlineColor));
+	EXPECT_TRUE(hasColor(build("stand", 0.0F, 0.0F, 24.0F), human->view.outlineColor));
 	// Every level wears the whole outfit and has its hair.
 	for (const float density : human->figure->detailLevels) {
 		const FigureMesh built = build("stand", 0.0F, 0.0F, density);

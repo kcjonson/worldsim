@@ -286,6 +286,8 @@ namespace assets {
 			std::vector<std::vector<SectionKey>> keys; ///< by bone, the keys this level keeps
 			std::vector<Part>	  parts;
 			std::vector<Seam>	  seams;
+			/// How far a rim reaches past its shape: as far as the outline round a placed part or a wall does, and no less
+			/// than the least line width.
 			float				  rimWidth = 0.0F;
 		};
 
@@ -390,7 +392,7 @@ namespace assets {
 					if (static_cast<float>(seenCount) >= static_cast<float>(points.size()) * kPatchSeenShare) {
 						appendStarFill(points, color, work);
 						if (decal.rim) {
-							stroke(points, args.figure.rimColor, kPatchRimWidth, true);
+							stroke(points, view.outlineColor, kPatchRimWidth, true);
 						}
 					}
 					continue;
@@ -414,7 +416,7 @@ namespace assets {
 			const float		   shade = args.figure.shade;
 			const bool		   twoTone = draws(part.def->toneLod);
 			const bool		   rimmed = draws(part.def->rimLod);
-			const cedar::Color rimColor = args.figure.rimColor;
+			const cedar::Color rimColor = view.outlineColor;
 
 			for (Chunk& chunk : part.chunks) {
 				const cedar::Color color = chunk.layer->color;
@@ -526,9 +528,9 @@ namespace assets {
 				appendConvexFill(lit, color, work);
 			}
 			if (rimmed && draws(args.figure.body.headRimLod)) {
-				cedar::Color rimColor = args.figure.rimColor;
+				cedar::Color rimColor = view.outlineColor;
 				rimColor.a = opacity;
-				stroke(outline, rimColor, kLumpRimWidths * args.figure.rimWidth, true);
+				stroke(outline, rimColor, kLumpRimWidths * view.outlineHalfWidthMeters(), true);
 			}
 		}
 
@@ -545,6 +547,7 @@ namespace assets {
 				.strength = pose.strength,
 				.away = pose.away,
 				.headAxes = pose.headAxes,
+				.outlineColor = view.outlineColor,
 				.pixelsPerMeter = pixelsPerMeter,
 				.coverColumns = figure.tessellation.coverColumns[level],
 				.coverRows = figure.tessellation.coverRows[level],
@@ -637,7 +640,7 @@ namespace assets {
 				}
 			}
 			if (draws(figure.body.headRimLod)) {
-				stroke(outline, figure.rimColor, kLumpRimWidths * figure.rimWidth, true);
+				stroke(outline, view.outlineColor, kLumpRimWidths * view.outlineHalfWidthMeters(), true);
 			}
 			for (const PlacedLump& placed : lumps) {
 				if (placed.show > 0.0F) {
@@ -655,7 +658,7 @@ namespace assets {
 				.roundEndRings = figure.tessellation.roundEndRings[level],
 				.midStations = figure.tessellation.midStations[level],
 			};
-			rimWidth = lineWidth(figure.rimWidth);
+			rimWidth = lineWidth(view.outlineHalfWidthMeters());
 
 			const float			 phase = args.phase - std::floor(args.phase);
 			const FigureChannels channels = evaluateClip(figure, args.clip, phase, body.girth);
