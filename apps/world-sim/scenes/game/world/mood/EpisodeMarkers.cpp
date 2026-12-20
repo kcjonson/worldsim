@@ -1,17 +1,14 @@
 #include "EpisodeMarkers.h"
 
-#include <assets/AssetRegistry.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/LowMood.h>
 #include <world/rendering/PosedSprite.h>
-#include <world/rendering/TemplateBounds.h>
 
 #include <cedar/primitives/Primitives.h>
 
 #include <algorithm>
-#include <limits>
 #include <string>
 #include <utility>
 
@@ -27,35 +24,25 @@ namespace world_sim {
 		constexpr float kGapUiPx = 6.0F;
 	} // namespace
 
-	std::vector<EpisodeMarker> episodeMarkers(ecs::World& world) {
+	std::vector<EpisodeMarker> episodeMarkers(ecs::World& world, worldview::TemplateBoundsCache& boxes) {
 		std::vector<EpisodeMarker> markers;
-		assets::AssetRegistry&	   registry = assets::AssetRegistry::Get();
 		for (auto [entity, episode, location] : world.view<ecs::LowMoodEpisode, ecs::Location>()) {
 			if (!ecs::isColonyMember(world, entity)) {
 				continue;
 			}
-			// The figure is drawn about its definition's pivot, where its pose puts it (his position, or a mattress he
-			// lies on), so its top is the highest corner of the sprite's box as drawn, over the box's middle.
-			world::WorldPoint drawnAt = location.point;
-			glm::vec2		  top{0.0F, 0.0F};
-			if (const auto* appearance = world.getComponent<ecs::Appearance>(entity)) {
-				const worldview::PosedSprite posed = worldview::posedSprite(world, entity, appearance->defName);
-				const cedar::Rect bounds = worldview::templateBounds(registry.templateRecord(registry.templateId(posed.defName, appearance->traits)).mesh);
-				const glm::vec2	  origin{0.0F, 0.0F};
-				drawnAt = posed.pose.point.value_or(location.point);
-				top = posed.toWorld(origin, appearance->scale, {bounds.x + bounds.width * 0.5F, bounds.y + bounds.height * 0.5F});
-				top.y = std::numeric_limits<float>::max();
-				for (const glm::vec2 corner : {glm::vec2{bounds.x, bounds.y}, glm::vec2{bounds.x + bounds.width, bounds.y}, glm::vec2{bounds.x, bounds.y + bounds.height}, glm::vec2{bounds.x + bounds.width, bounds.y + bounds.height}}) {
-					top.y = std::min(top.y, posed.toWorld(origin, appearance->scale, corner).y);
-				}
-			}
-			markers.push_back({.colonist = entity, .headTop = drawnAt + top, .burstBeganAt = episode.burstBeganAt});
+			// The figure is drawn where its pose puts it (his position, or a mattress he lies on).
+			const auto* appearance = world.getComponent<ecs::Appearance>(entity);
+			markers.push_back(
+				{.colonist = entity,
+				 .headTop = appearance != nullptr ? worldview::spriteTop(world, entity, *appearance, location.point, boxes) : location.point,
+				 .burstBeganAt = episode.burstBeganAt}
+			);
 		}
 		return markers;
 	}
 
-	std::vector<EpisodeMarker> EpisodeMarkers::frame(ecs::World& world, double realSeconds) {
-		std::vector<EpisodeMarker> markers = episodeMarkers(world);
+	std::vector<EpisodeMarker> EpisodeMarkers::frame(ecs::World& world, double realSeconds, worldview::TemplateBoundsCache& boxes) {
+		std::vector<EpisodeMarker> markers = episodeMarkers(world, boxes);
 		std::vector<SeenBurst>	   seen;
 		for (EpisodeMarker& marker : markers) {
 			if (!marker.burstBeganAt.has_value()) {
@@ -74,9 +61,9 @@ namespace world_sim {
 
 	void EpisodeMarkers::render(
 		ecs::World& world, const world::WorldCamera& camera, int viewportW, int viewportH, float pixelsPerMeter, float uiScale, const Look& look,
-		double realSeconds
+		double realSeconds, worldview::TemplateBoundsCache& boxes
 	) {
-		for (const EpisodeMarker& marker : frame(world, realSeconds)) {
+		for (const EpisodeMarker& marker : frame(world, realSeconds, boxes)) {
 			const float radius = kRadiusUiPx * (marker.flashing ? kFlashGrowth : 1.0F) * uiScale;
 			cedar::Vec2 screen = camera.worldToScreen(marker.headTop, viewportW, viewportH, pixelsPerMeter);
 			screen.y -= radius + kGapUiPx * uiScale;

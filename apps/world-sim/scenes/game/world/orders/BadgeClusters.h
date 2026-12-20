@@ -27,6 +27,11 @@ namespace world_sim {
 	inline constexpr float kBadgeGapUiPx = 2.0F;
 	inline constexpr float kBadgeSpacingUiPx = 48.0F;
 
+	/// A badge's plate radius, and how far its centre stands above the thing's top, in logical px at `uiScale` (logical
+	/// px per ui px). The badges draw with these and a click on one is hit-tested with them.
+	[[nodiscard]] constexpr float badgeRadiusPx(float uiScale) { return kBadgeRadiusUiPx * uiScale; }
+	[[nodiscard]] constexpr float badgeLiftPx(float uiScale) { return (kBadgeRadiusUiPx + kBadgeGapUiPx) * uiScale; }
+
 	/// The cell side for badges needing `spacingPixels` between them where the ground is `screenPixelsPerMeter` on the
 	/// screen: the next power of two metres at least that spacing there, from 1 m up to a chunk's 512 m.
 	[[nodiscard]] world::CellSize badgeCellSize(float spacingPixels, float screenPixelsPerMeter);

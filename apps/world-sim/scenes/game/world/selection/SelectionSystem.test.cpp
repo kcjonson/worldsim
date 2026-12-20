@@ -21,6 +21,7 @@
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/Transform.h>
+#include <ecs/components/WildAnimal.h>
 #include <ecs/components/WorkQueue.h>
 #include <ecs/systems/TimeSystem.h>
 
@@ -520,6 +521,27 @@ TEST_F(SelectionAnimatedOutlineTest, AWalkersOutlineIsKeyedByTheRendererAndSitsB
 	ASSERT_EQ(outline.pieces.size(), 1U);
 	EXPECT_EQ(outline.pieces.front().anchorY, drawn.front().anchorY) << "bit for bit, so an equal-key ring can sit behind him";
 	EXPECT_TRUE(outline.behindOwner);
+}
+
+// A wild animal selected while out of sight (by its held hunt badge) draws no outline, which would show where it has
+// gone; back in sight it has one again.
+TEST_F(SelectionAnimatedOutlineTest, AWildAnimalOutOfSightHasNoOutline) {
+	seen.addColonist({0.0F, 0.0F}, 10.0F);
+	const ecs::EntityID deer = seen.world.createEntity();
+	ecs::setPosition(seen.world, deer, ecs::test::pointFromLanding({4.0F, 0.0F}));
+	seen.world.addComponent<ecs::Rotation>(deer, ecs::Rotation{0.0F});
+	seen.world.addComponent<ecs::Appearance>(deer, ecs::Appearance{"Test_Still", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+	seen.world.addComponent<ecs::AgentRadius>(deer, ecs::AgentRadius{});
+	seen.world.addComponent<ecs::WildAnimal>(deer, ecs::WildAnimal{});
+	seen.look();
+	seen.world.update(0.016F);
+	selection->setSelection(world_sim::AnimalSelection{deer});
+	EXPECT_TRUE(selection->buildEntityOutline().valid) << "in sight";
+
+	ecs::setPosition(seen.world, deer, ecs::test::pointFromLanding({40.0F, 0.0F}));
+	seen.world.update(0.016F);
+	ASSERT_FALSE(seen.visibility.isVisible(ecs::test::pointFromLanding({40.0F, 0.0F})));
+	EXPECT_FALSE(selection->buildEntityOutline().valid) << "out of sight";
 }
 
 TEST_F(SelectionAnimatedOutlineTest, AnEntityWithNoMotionHasItsOutlineOverIt) {
