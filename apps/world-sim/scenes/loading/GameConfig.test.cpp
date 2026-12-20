@@ -256,11 +256,13 @@ TEST_F(GameConfigNamesTest, ASleepableThingNoBetterThanTheGroundFailsTheLoad) {
 	);
 }
 
-// A harvestable names the kind of mark that takes it (colony-orders.md): one naming none, or a kind marks.xml lacks,
-// fails the load.
-TEST_F(GameConfigNamesTest, AHarvestableNamingNoMarkKindFailsTheLoad) {
+// A harvestable names the kind of mark that takes it (colony-orders.md) and the noun the order tools count it by: one
+// naming no kind, or a kind marks.xml lacks, or with no noun, fails the load.
+TEST_F(GameConfigNamesTest, AHarvestableNamingNoMarkKindOrNoNounFailsTheLoad) {
+	const assets::Noun		rocks{.one = "rock", .other = "rocks"};
 	assets::AssetDefinition rock;
 	rock.defName = "Test_Rock";
+	rock.noun = rocks;
 	rock.capabilities.harvestable = assets::HarvestableCapability{.orderKind = "mine"};
 	assets::AssetRegistry::Get().registerTestDefinition(std::move(rock));
 	const world_sim::GameConfigLoad named = loadAll();
@@ -268,17 +270,24 @@ TEST_F(GameConfigNamesTest, AHarvestableNamingNoMarkKindFailsTheLoad) {
 
 	assets::AssetDefinition unnamed;
 	unnamed.defName = "Test_Bush";
+	unnamed.noun = rocks;
 	unnamed.capabilities.harvestable = assets::HarvestableCapability{};
 	assets::AssetRegistry::Get().registerTestDefinition(std::move(unnamed));
 	assets::AssetDefinition unknown;
 	unknown.defName = "Test_Stump";
+	unknown.noun = rocks;
 	unknown.capabilities.harvestable = assets::HarvestableCapability{.orderKind = "dig"};
 	assets::AssetRegistry::Get().registerTestDefinition(std::move(unknown));
+	assets::AssetDefinition uncounted;
+	uncounted.defName = "Test_Boulder";
+	uncounted.capabilities.harvestable = assets::HarvestableCapability{.orderKind = "mine"};
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(uncounted));
 	std::vector<std::string> errors = loadAll().errors;
 	std::ranges::sort(errors);
 	EXPECT_EQ(
 		errors,
 		(std::vector<std::string>{
+			"[assets] Test_Boulder: a harvestable needs a <noun one other>",
 			"[assets] Test_Bush: its harvestable order \"\" names no mark kind that takes harvestables",
 			"[assets] Test_Stump: its harvestable order \"dig\" names no mark kind that takes harvestables",
 		})

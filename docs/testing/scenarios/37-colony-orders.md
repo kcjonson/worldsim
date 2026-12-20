@@ -62,8 +62,36 @@ on screen the sign stands in for the badge; smaller than that, the badge is draw
 1. `/api/dev/mark?kind=chop&box=<colonist x - 40>,<colonist y - 40>;<colonist x + 40>,<colonist y + 40>`: ok with a count.
 2. `/api/state?what=marks`: Flora_TreeOak entries among them; note one's `x`,`y`.
 3. `/api/control?action=camera&x=<that x>&y=<that y>&zoom=8`: every marked oak in view has a tilted wooden plank with a red slash on its trunk and no round badge above it; marked trees of other kinds have their badge; trees outside the box have none.
-4. With the colonist holding no axe, point at a marked oak's trunk: "Needs: Axe" shows beside where the badge would be, above the tree. With a build or drawing tool picked, the same point shows no reason.
+4. With the colonist holding no axe, point at a marked oak's trunk: "Needs: Axe" shows beside where the badge would be, above the tree. With a build, drawing, or order tool picked, the same point shows no reason.
 5. `/api/control?action=camera&x=<that x>&y=<that y>&zoom=0.25`: each marked oak has its round axe badge above it again, and its sign is still drawn.
 6. Back to `zoom=8`: the oaks' badges go again. `/api/ui/lint` reads count 0 at both zooms (it covers the HUD; the badges and the hover reason are drawn outside the ui tree, so check them by eye).
 7. `/api/dev/mark?clear=1`: the signs are gone from every tree.
 8. Asset manager, select Flora_TreeOak, pick Chop above the preview: each variant wears the sign; Unmarked: none do.
+
+---
+
+## Order tools
+
+The Orders menu in the bottom bar holds a tool for each mark kind (Chop, Harvest, Mine, and Hunt once it exists) and
+Cancel. A tool marks what a dragged rectangle holds, or the thing clicked; Ctrl unmarks; Esc or a right-click leaves it.
+
+Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the dev server is on 127.0.0.1:8081.
+Drive the drags with `/api/input` (`ev=down,x,y&ev=move,x,y`, then a screenshot, then `ev=up,x,y`).
+
+1. Open Orders in the bottom bar: Chop, Harvest, Mine, and Cancel, with no Haul.
+2. Pick Chop.
+3. Press beside a few trees and drag across them, holding the button: a thin rectangle follows the pointer.
+4. Look at the trees in it: each shows a pale tan badge with a dashed rim and a dark axe, plainly not yet placed, an Oak too however close the camera is (a preview is not a placed mark, so its sign does not stand in); bushes and rocks in it show none.
+5. Look beside the pointer: a label counts them, "Chop 4 trees" (or however many).
+6. Release: the dashed badges become solid, and `/api/state?what=marks` lists that many chop marks.
+7. Drag again over the same trees with nothing new: no label shows.
+8. Hold Ctrl and drag over half of them: their badges turn hollow with a dashed tan rim, and the label reads "Unmark 2 trees".
+9. Release: those badges go, and `what=marks` lists the rest.
+10. Click an unmarked tree: it gets a badge. Click it again: the badge goes.
+11. Press beside a tree and drag, then press Esc with the button still down: the rectangle and count go, but the tool stays on. Release: nothing is selected and no mark changes.
+12. Press Esc again: the tool is off, and a click on a tree selects it.
+13. Pick Cancel and drag over the marked trees and any marked rock: the label reads "Cancel 2 trees" and the release
+    takes their marks off.
+14. Right-click: the tool is off.
+15. Pick Chop, press R: the rooms overlay comes on and the tool is off (a click on a tree selects it). Press R
+    again. Pick Chop, press B: the build menu opens and the tool is off.

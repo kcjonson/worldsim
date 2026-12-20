@@ -8,6 +8,7 @@
   <AssetDef>
     <defName>Flora_Sagebrush</defName>
     <label>Sagebrush</label>
+    <noun one="bush" other="bushes"/>
     <assetType>simple</assetType>
     <svgPath>sagebrush.svg</svgPath>
     <worldHeight>0.5</worldHeight>

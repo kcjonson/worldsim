@@ -5,6 +5,7 @@
   <AssetDef>
     <defName>Flora_DwarfBirch</defName>
     <label>Dwarf Birch</label>
+    <noun one="bush" other="bushes"/>
     <assetType>simple</assetType>
     <svgPath>dwarf_birch.svg</svgPath>
     <worldHeight>0.4</worldHeight>
