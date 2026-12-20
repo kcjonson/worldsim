@@ -5,21 +5,19 @@
 // frame they measure in is decided here once.
 //
 // They are the sheet millimetres nav's mesh holds (nav::sheetMillimeters), the form the placed occluders already come
-// in. On the landing-laid sheet those are millimetres from the landing, so nothing sight decides changes there. The seen
-// record is one mesh in them, never cut by chunk (world-coordinates.md decision 32), and takes the sheet's period at
-// step 17 with nav's mesh; reads already lift by it (nearestCopy).
+// in, reduced by the sheet's period. The seen record is one mesh in them, never cut by chunk (world-coordinates.md decision 32), and takes the sheet's period with nav's mesh.
+// Every read that compares a point with a stored shape (an occluder, a body, a cell) takes the copy of one nearest the
+// other (nearestCopy, geometry::liftShift), and what sight builds round an eye is in the eye's copy.
 
 #include "nav/NavCoords.h"
 
-#include <world/chunk/ChunkCoordinate.h>
-#include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <core/IntegerDivision.h>
 #include <core/Period.h>
 #include <core/Vec2i64.h>
+#include <visibility/Visibility.h>
 
-#include <cmath>
 #include <cstdint>
 
 namespace vision {
@@ -43,7 +41,7 @@ namespace vision {
 		return {nearest.x + (past.x > 0.0 ? 1 : 0), nearest.y + (past.y > 0.0 ? 1 : 0)};
 	}
 
-	// The period sight's millimetres wrap at: the main sheet's width on a sheet that wraps, else 0.
+	// The period sight's millimetres wrap at: the main sheet's width.
 	[[nodiscard]] inline std::int64_t periodMillimeters() { return nav::sheetPeriodMillimeters(world::Sheet::Main); }
 
 	// The mean of `count` corners summing to `sum`, rounded down: moving every corner by the same whole millimetres moves
@@ -53,31 +51,15 @@ namespace vision {
 		return {geometry::floorDiv(sum.x, count), geometry::floorDiv(sum.y, count)};
 	}
 
-	inline constexpr std::int64_t kChunkMillimeters = static_cast<std::int64_t>(world::kChunkSize) * 1000;
-
-	// The chunk `point` lies in as the chunk manager and placement's processed set number it (world::heldChunkOf):
-	// west of a wrapping sheet's seam meridian the column counts down from -1 rather than wrapping, until step 17.
-	[[nodiscard]] inline world::ChunkCoordinate chunkOf(world::WorldPoint point) { return world::heldChunkOf(point); }
-
-	// Calls visit(ChunkCoordinate) for each chunk the box of `radiusMeters` round `center` meets, numbered as chunkOf
-	// does, row by row from the south and west to east in each.
-	template <typename Visit> void forEachChunkNear(world::WorldPoint center, float radiusMeters, Visit&& visit) {
-		const geometry::Vec2i64 middle = millimetersOf(center);
-		const auto				reach = static_cast<std::int64_t>(std::ceil(static_cast<double>(radiusMeters) * 1000.0));
-		const std::int64_t		west = geometry::floorDiv(middle.x - reach, kChunkMillimeters);
-		const std::int64_t		east = geometry::floorDiv(middle.x + reach, kChunkMillimeters);
-		const std::int64_t		south = geometry::floorDiv(middle.y - reach, kChunkMillimeters);
-		const std::int64_t		north = geometry::floorDiv(middle.y + reach, kChunkMillimeters);
-		for (std::int64_t row = south; row <= north; ++row) {
-			for (std::int64_t column = west; column <= east; ++column) {
-				visit(world::ChunkCoordinate{world::Sheet::Main, static_cast<std::int32_t>(column), static_cast<std::int32_t>(row)});
-			}
-		}
-	}
-
 	// `millimeters` as read from `reference`: the copy of it nearest the reference on a sheet that wraps.
 	[[nodiscard]] inline geometry::Vec2i64 nearestCopy(const geometry::Vec2i64& millimeters, const geometry::Vec2i64& reference) {
 		return geometry::lift(millimeters, reference, periodMillimeters());
+	}
+
+	// The segment moved east by `shiftMm`, the whole periods geometry::liftShift gives to take a stored shape to the
+	// copy nearest a reader.
+	[[nodiscard]] inline geometry::OccluderSegment shiftedEast(const geometry::OccluderSegment& segment, std::int64_t shiftMm) {
+		return {{segment.a.x + shiftMm, segment.a.y}, {segment.b.x + shiftMm, segment.b.y}};
 	}
 
 } // namespace vision

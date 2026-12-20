@@ -11,11 +11,6 @@ constexpr float kBlendDistanceMeters = 500.0f;
 
 } // namespace
 
-PlanetSampler::PlanetSampler(std::shared_ptr<const GeneratedWorld> generatedWorld,
-                             double landingLatDeg, double landingLonDeg)
-    : PlanetSampler(generatedWorld,
-                    SheetMapping::landingLaid(generatedWorld->derived.planetRadiusMeters, landingLatDeg, landingLonDeg)) {}
-
 PlanetSampler::PlanetSampler(std::shared_ptr<const GeneratedWorld> generatedWorld, SheetMapping sheetMapping)
     : world(std::move(generatedWorld)),
       mapping(sheetMapping) {

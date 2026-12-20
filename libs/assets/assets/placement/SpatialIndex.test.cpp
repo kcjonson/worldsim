@@ -6,9 +6,14 @@
 using namespace assets;
 
 namespace {
-	// A point the given metres from the landing.
-	world::WorldPoint at(float x, float y) {
-		return world::WorldPoint{} + glm::vec2{x, y};
+	// The index is in its chunk's frame, [0, 512 m) on each axis: the tests measure from the chunk's middle, so they
+	// reach both ways.
+	glm::dvec2 at(float x, float y) {
+		return glm::dvec2(256.0) + glm::dvec2(x, y);
+	}
+
+	PlacedEntity placed(const std::string& defName, float x, float y) {
+		return {.defName = defName, .offset = *ChunkOffset::fromMeters(at(x, y))};
 	}
 } // namespace
 
@@ -24,24 +29,24 @@ TEST(SpatialIndexTests, EmptyIndex) {
 
 TEST(SpatialIndexTests, InsertSingleEntity) {
 	SpatialIndex index;
-	index.insert({"Tree", at(10.0F, 20.0F)});
+	index.insert(placed("Tree", 10.0F, 20.0F));
 
 	EXPECT_EQ(index.size(), 1);
 }
 
 TEST(SpatialIndexTests, InsertMultipleEntities) {
 	SpatialIndex index;
-	index.insert({"Tree", at(10.0F, 20.0F)});
-	index.insert({"Flower", at(15.0F, 25.0F)});
-	index.insert({"Grass", at(100.0F, 200.0F)});
+	index.insert(placed("Tree", 10.0F, 20.0F));
+	index.insert(placed("Flower", 15.0F, 25.0F));
+	index.insert(placed("Grass", 100.0F, 200.0F));
 
 	EXPECT_EQ(index.size(), 3);
 }
 
 TEST(SpatialIndexTests, ClearIndex) {
 	SpatialIndex index;
-	index.insert({"Tree", at(10.0F, 20.0F)});
-	index.insert({"Flower", at(15.0F, 25.0F)});
+	index.insert(placed("Tree", 10.0F, 20.0F));
+	index.insert(placed("Flower", 15.0F, 25.0F));
 
 	EXPECT_EQ(index.size(), 2);
 
@@ -63,7 +68,7 @@ TEST(SpatialIndexTests, QueryRadiusEmpty) {
 
 TEST(SpatialIndexTests, QueryRadiusFindsNearby) {
 	SpatialIndex index;
-	index.insert({"Tree", at(10.0F, 10.0F)});
+	index.insert(placed("Tree", 10.0F, 10.0F));
 
 	auto results = index.queryRadius(at(10.0F, 10.0F), 1.0F);
 	EXPECT_EQ(results.size(), 1);
@@ -72,7 +77,7 @@ TEST(SpatialIndexTests, QueryRadiusFindsNearby) {
 
 TEST(SpatialIndexTests, QueryRadiusExcludesFarAway) {
 	SpatialIndex index;
-	index.insert({"Tree", at(100.0F, 100.0F)});
+	index.insert(placed("Tree", 100.0F, 100.0F));
 
 	auto results = index.queryRadius(at(0.0F, 0.0F), 10.0F);
 	EXPECT_TRUE(results.empty());
@@ -80,7 +85,7 @@ TEST(SpatialIndexTests, QueryRadiusExcludesFarAway) {
 
 TEST(SpatialIndexTests, QueryRadiusBoundaryInclusive) {
 	SpatialIndex index;
-	index.insert({"Tree", at(10.0F, 0.0F)}); // Exactly at radius distance
+	index.insert(placed("Tree", 10.0F, 0.0F)); // Exactly at radius distance
 
 	auto results = index.queryRadius(at(0.0F, 0.0F), 10.0F);
 	EXPECT_EQ(results.size(), 1);
@@ -88,10 +93,10 @@ TEST(SpatialIndexTests, QueryRadiusBoundaryInclusive) {
 
 TEST(SpatialIndexTests, QueryRadiusMultipleResults) {
 	SpatialIndex index;
-	index.insert({"Tree1", at(5.0F, 0.0F)});
-	index.insert({"Tree2", at(-5.0F, 0.0F)});
-	index.insert({"Tree3", at(0.0F, 5.0F)});
-	index.insert({"TreeFar", at(100.0F, 100.0F)});
+	index.insert(placed("Tree1", 5.0F, 0.0F));
+	index.insert(placed("Tree2", -5.0F, 0.0F));
+	index.insert(placed("Tree3", 0.0F, 5.0F));
+	index.insert(placed("TreeFar", 100.0F, 100.0F));
 
 	auto results = index.queryRadius(at(0.0F, 0.0F), 10.0F);
 	EXPECT_EQ(results.size(), 3);
@@ -103,21 +108,21 @@ TEST(SpatialIndexTests, QueryRadiusMultipleResults) {
 
 TEST(SpatialIndexTests, HasNearbyReturnsTrueWhenPresent) {
 	SpatialIndex index;
-	index.insert({"Tree", at(5.0F, 0.0F)});
+	index.insert(placed("Tree", 5.0F, 0.0F));
 
 	EXPECT_TRUE(index.hasNearby(at(0.0F, 0.0F), 10.0F, "Tree"));
 }
 
 TEST(SpatialIndexTests, HasNearbyReturnsFalseWhenAbsent) {
 	SpatialIndex index;
-	index.insert({"Tree", at(100.0F, 100.0F)});
+	index.insert(placed("Tree", 100.0F, 100.0F));
 
 	EXPECT_FALSE(index.hasNearby(at(0.0F, 0.0F), 10.0F, "Tree"));
 }
 
 TEST(SpatialIndexTests, HasNearbyReturnsFalseForWrongType) {
 	SpatialIndex index;
-	index.insert({"Tree", at(5.0F, 0.0F)});
+	index.insert(placed("Tree", 5.0F, 0.0F));
 
 	EXPECT_FALSE(index.hasNearby(at(0.0F, 0.0F), 10.0F, "Flower"));
 }
@@ -134,7 +139,7 @@ TEST(SpatialIndexTests, HasNearbyReturnsFalseOnEmpty) {
 
 TEST(SpatialIndexTests, HasNearbyGroupReturnsTrueWhenMemberPresent) {
 	SpatialIndex index;
-	index.insert({"Oak", at(5.0F, 0.0F)});
+	index.insert(placed("Oak", 5.0F, 0.0F));
 
 	std::unordered_set<std::string> trees = {"Oak", "Pine"};
 	EXPECT_TRUE(index.hasNearbyGroup(at(0.0F, 0.0F), 10.0F, trees));
@@ -142,7 +147,7 @@ TEST(SpatialIndexTests, HasNearbyGroupReturnsTrueWhenMemberPresent) {
 
 TEST(SpatialIndexTests, HasNearbyGroupReturnsFalseWhenNoMember) {
 	SpatialIndex index;
-	index.insert({"Flower", at(5.0F, 0.0F)});
+	index.insert(placed("Flower", 5.0F, 0.0F));
 
 	std::unordered_set<std::string> trees = {"Oak", "Pine"};
 	EXPECT_FALSE(index.hasNearbyGroup(at(0.0F, 0.0F), 10.0F, trees));
@@ -154,8 +159,8 @@ TEST(SpatialIndexTests, HasNearbyGroupReturnsFalseWhenNoMember) {
 
 TEST(SpatialIndexTests, CustomCellSize) {
 	SpatialIndex index(*world::CellSize::fromMillimeters(8'000));
-	index.insert({"Tree", at(5.0F, 5.0F)});
-	index.insert({"Flower", at(15.0F, 5.0F)});
+	index.insert(placed("Tree", 5.0F, 5.0F));
+	index.insert(placed("Flower", 15.0F, 5.0F));
 
 	// Should find tree within radius of first cell
 	auto results = index.queryRadius(at(0.0F, 0.0F), 10.0F);
@@ -168,7 +173,7 @@ TEST(SpatialIndexTests, CustomCellSize) {
 
 TEST(SpatialIndexTests, NegativeCoordinates) {
 	SpatialIndex index;
-	index.insert({"Tree", at(-10.0F, -10.0F)});
+	index.insert(placed("Tree", -10.0F, -10.0F));
 
 	auto results = index.queryRadius(at(-10.0F, -10.0F), 5.0F);
 	EXPECT_EQ(results.size(), 1);
@@ -176,10 +181,10 @@ TEST(SpatialIndexTests, NegativeCoordinates) {
 
 TEST(SpatialIndexTests, CrossOriginQuery) {
 	SpatialIndex index;
-	index.insert({"Tree1", at(-5.0F, 0.0F)});
-	index.insert({"Tree2", at(5.0F, 0.0F)});
-	index.insert({"Tree3", at(0.0F, -5.0F)});
-	index.insert({"Tree4", at(0.0F, 5.0F)});
+	index.insert(placed("Tree1", -5.0F, 0.0F));
+	index.insert(placed("Tree2", 5.0F, 0.0F));
+	index.insert(placed("Tree3", 0.0F, -5.0F));
+	index.insert(placed("Tree4", 0.0F, 5.0F));
 
 	auto results = index.queryRadius(at(0.0F, 0.0F), 10.0F);
 	EXPECT_EQ(results.size(), 4);
@@ -195,7 +200,7 @@ TEST(SpatialIndexTests, ManyEntitiesPerformance) {
 	// Insert a grid of entities
 	for (int x = 0; x < 100; x++) {
 		for (int y = 0; y < 100; y++) {
-			index.insert({"Grass", at(static_cast<float>(x), static_cast<float>(y))});
+			index.insert(placed("Grass", static_cast<float>(x), static_cast<float>(y)));
 		}
 	}
 
@@ -214,7 +219,7 @@ TEST(SpatialIndexTests, ManyEntitiesPerformance) {
 
 TEST(SpatialIndexTests, ZeroRadius) {
 	SpatialIndex index;
-	index.insert({"Tree", at(0.0F, 0.0F)});
+	index.insert(placed("Tree", 0.0F, 0.0F));
 
 	// Zero radius should still find entity at exact position
 	auto results = index.queryRadius(at(0.0F, 0.0F), 0.0F);
@@ -223,19 +228,19 @@ TEST(SpatialIndexTests, ZeroRadius) {
 
 TEST(SpatialIndexTests, VeryLargeRadius) {
 	SpatialIndex index;
-	index.insert({"Tree1", at(0.0F, 0.0F)});
-	index.insert({"Tree2", at(1000.0F, 1000.0F)});
-	index.insert({"Tree3", at(-1000.0F, -1000.0F)});
+	index.insert(placed("Tree1", 0.0F, 0.0F));
+	index.insert(placed("Tree2", 250.0F, 250.0F));
+	index.insert(placed("Tree3", -250.0F, -250.0F));
 
-	auto results = index.queryRadius(at(0.0F, 0.0F), 2000.0F);
+	auto results = index.queryRadius(at(0.0F, 0.0F), 400.0F);
 	EXPECT_EQ(results.size(), 3);
 }
 
 TEST(SpatialIndexTests, EntitiesAtSamePosition) {
 	SpatialIndex index;
-	index.insert({"Tree1", at(10.0F, 10.0F)});
-	index.insert({"Tree2", at(10.0F, 10.0F)});
-	index.insert({"Flower", at(10.0F, 10.0F)});
+	index.insert(placed("Tree1", 10.0F, 10.0F));
+	index.insert(placed("Tree2", 10.0F, 10.0F));
+	index.insert(placed("Flower", 10.0F, 10.0F));
 
 	auto results = index.queryRadius(at(10.0F, 10.0F), 1.0F);
 	EXPECT_EQ(results.size(), 3);
@@ -247,7 +252,7 @@ TEST(SpatialIndexTests, EntitiesAtSamePosition) {
 
 TEST(SpatialIndexTests, RemoveExistingEntity) {
 	SpatialIndex index;
-	index.insert({"Tree", at(10.0F, 20.0F)});
+	index.insert(placed("Tree", 10.0F, 20.0F));
 
 	EXPECT_EQ(index.size(), 1);
 	EXPECT_TRUE(index.contains(at(10.0F, 20.0F), "Tree"));
@@ -260,7 +265,7 @@ TEST(SpatialIndexTests, RemoveExistingEntity) {
 
 TEST(SpatialIndexTests, RemoveNonExistentEntity) {
 	SpatialIndex index;
-	index.insert({"Tree", at(10.0F, 20.0F)});
+	index.insert(placed("Tree", 10.0F, 20.0F));
 
 	bool removed = index.remove(at(100.0F, 200.0F), "Tree");
 	EXPECT_FALSE(removed);
@@ -269,7 +274,7 @@ TEST(SpatialIndexTests, RemoveNonExistentEntity) {
 
 TEST(SpatialIndexTests, RemoveWrongDefName) {
 	SpatialIndex index;
-	index.insert({"Tree", at(10.0F, 20.0F)});
+	index.insert(placed("Tree", 10.0F, 20.0F));
 
 	EXPECT_FALSE(index.contains(at(10.0F, 20.0F), "Flower"));
 	bool removed = index.remove(at(10.0F, 20.0F), "Flower");
@@ -281,9 +286,9 @@ TEST(SpatialIndexTests, RemoveWrongDefName) {
 // queried point: what contains() reports is exactly what remove() takes out.
 TEST(SpatialIndexTests, ContainsAgreesWithRemoveAcrossACellEdge) {
 	SpatialIndex index;
-	index.insert({"Tree", at(3.9996F, 0.0F)}); // cell 0; the query point below is in cell 1
+	index.insert(placed("Tree", 3.9996F, 0.0F)); // one cell; the query point below is in the next
 
-	const world::WorldPoint query = at(4.0F, 0.0F);
+	const glm::dvec2 query = at(4.0F, 0.0F);
 	EXPECT_TRUE(index.hasNearby(query, 0.001F, "Tree")) << "precondition: a radius query sees it";
 	const bool contained = index.contains(query, "Tree");
 	EXPECT_EQ(index.remove(query, "Tree"), contained);
@@ -298,9 +303,9 @@ TEST(SpatialIndexTests, RemoveFromEmpty) {
 
 TEST(SpatialIndexTests, RemoveOneOfMultiple) {
 	SpatialIndex index;
-	index.insert({"Tree", at(10.0F, 20.0F)});
-	index.insert({"Tree", at(10.0F, 20.0F)}); // Same position
-	index.insert({"Flower", at(15.0F, 25.0F)});
+	index.insert(placed("Tree", 10.0F, 20.0F));
+	index.insert(placed("Tree", 10.0F, 20.0F)); // Same position
+	index.insert(placed("Flower", 15.0F, 25.0F));
 
 	EXPECT_EQ(index.size(), 3);
 
@@ -312,8 +317,8 @@ TEST(SpatialIndexTests, RemoveOneOfMultiple) {
 
 TEST(SpatialIndexTests, RemoveVerifyQueryUpdated) {
 	SpatialIndex index;
-	index.insert({"Tree", at(10.0F, 10.0F)});
-	index.insert({"Flower", at(10.0F, 10.0F)});
+	index.insert(placed("Tree", 10.0F, 10.0F));
+	index.insert(placed("Flower", 10.0F, 10.0F));
 
 	auto results1 = index.queryRadius(at(10.0F, 10.0F), 1.0F);
 	EXPECT_EQ(results1.size(), 2);
@@ -325,12 +330,12 @@ TEST(SpatialIndexTests, RemoveVerifyQueryUpdated) {
 	EXPECT_EQ(results2[0]->defName, "Flower");
 }
 
-// A box finds exactly what is inside it, its edges included, on both sides of the landing.
+// A box finds exactly what is inside it, its edges included, on both sides of the chunk's middle.
 TEST(SpatialIndexTests, QueryBoxFindsWhatIsInside) {
 	SpatialIndex index;
-	index.insert({"Tree", at(-30.0F, 5.0F)});
-	index.insert({"Tree", at(40.0F, -12.0F)});
-	index.insert({"Rock", at(100.0F, 100.0F)});
+	index.insert(placed("Tree", -30.0F, 5.0F));
+	index.insert(placed("Tree", 40.0F, -12.0F));
+	index.insert(placed("Rock", 100.0F, 100.0F));
 
 	EXPECT_EQ(index.queryBox(at(-200.0F, -200.0F), {400.0F, 400.0F}).size(), 3U);
 	EXPECT_EQ(index.queryBox(at(-50.0F, -50.0F), {100.0F, 100.0F}).size(), 2U);
@@ -342,7 +347,7 @@ TEST(SpatialIndexTests, QueryBoxFindsWhatIsInside) {
 TEST(SpatialIndexTests, VersionChangesWithEveryEditAndCopy) {
 	SpatialIndex index;
 	const uint64_t empty = index.version();
-	index.insert({"Tree", at(1.0F, 1.0F)});
+	index.insert(placed("Tree", 1.0F, 1.0F));
 	const uint64_t inserted = index.version();
 	EXPECT_NE(inserted, empty);
 	index.remove(at(1.0F, 1.0F), "Tree");

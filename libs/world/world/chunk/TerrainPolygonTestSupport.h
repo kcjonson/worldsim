@@ -35,7 +35,6 @@ namespace world::terrain_test {
 using geometry::Ring;
 using geometry::Vec2i64;
 
-inline constexpr int64_t kChunkMm = static_cast<int64_t>(kChunkSize) * TerrainPolygonBuilder::kTileMm;
 inline constexpr int64_t kApronMm = static_cast<int64_t>(kApronTiles) * TerrainPolygonBuilder::kTileMm;
 
 inline TileData tileOf(Biome biome) {
@@ -90,14 +89,15 @@ struct HandTiles {
 		return [this](int32_t ex, int32_t ey) -> const TileData& { return at(ex, ey); };
 	}
 
+	// The builder asks by tile in the chunk's frame.
 	[[nodiscard]] TerrainPolygonBuilder::BiomeWaterFn waterFn() const {
 		return [this](int64_t tx, int64_t ty) {
-			const int64_t ex = tx - originX();
-			const int64_t ey = ty - originY();
+			const int64_t ex = tx + apronTiles;
+			const int64_t ey = ty + apronTiles;
 			if (ex >= 0 && ey >= 0 && ex < size && ey < size) {
 				return isBiomeWater(at(static_cast<int32_t>(ex), static_cast<int32_t>(ey)));
 			}
-			return isBiomeWater(beyond(tx, ty));
+			return isBiomeWater(beyond(originX() + ex, originY() + ey));
 		};
 	}
 };
@@ -137,13 +137,59 @@ inline std::vector<geometry::Vec2d> uBend(double cx, double cy, double radius, d
 	return out;
 }
 
+// The meters of chunk `coord`'s south-west corner from the sheet's zero, the frame a test lays its world out in.
+inline geometry::Vec2d landingCornerMeters(ChunkCoordinate coord) {
+	return {static_cast<double>(coord.column()) * kChunkSize, static_cast<double>(coord.row()) * kChunkSize};
+}
+
+// Segments and ponds laid out in landing meters, moved into chunk `coord`'s frame for the builder.
+inline std::vector<TerrainPolygonBuilder::RiverSegment> segmentsInChunkFrame(
+	std::span<const TerrainPolygonBuilder::RiverSegment> segments, ChunkCoordinate coord
+) {
+	const geometry::Vec2d							 corner = landingCornerMeters(coord);
+	std::vector<TerrainPolygonBuilder::RiverSegment> out(segments.begin(), segments.end());
+	for (TerrainPolygonBuilder::RiverSegment& segment : out) {
+		segment.x0 -= corner.x;
+		segment.y0 -= corner.y;
+		segment.x1 -= corner.x;
+		segment.y1 -= corner.y;
+	}
+	return out;
+}
+
+inline std::vector<TerrainPolygonBuilder::Pond> pondsInChunkFrame(std::span<const TerrainPolygonBuilder::Pond> ponds, ChunkCoordinate coord) {
+	const geometry::Vec2d					 corner = landingCornerMeters(coord);
+	std::vector<TerrainPolygonBuilder::Pond> out(ponds.begin(), ponds.end());
+	for (TerrainPolygonBuilder::Pond& pond : out) {
+		pond.cx -= corner.x;
+		pond.cy -= corner.y;
+	}
+	return out;
+}
+
+// The builder's set for the chunk, in its frame, from segments and ponds laid out in landing meters.
+inline ChunkTerrainPolygons buildHandInChunkFrame(
+	const HandTiles&									  tiles,
+	uint64_t											  worldSeed,
+	std::span<const TerrainPolygonBuilder::RiverSegment> segments = {},
+	std::span<const TerrainPolygonBuilder::Pond>		  ponds	   = {}
+) {
+	return TerrainPolygonBuilder::build(
+		tiles.coord, worldSeed, tiles.fn(), tiles.waterFn(), segmentsInChunkFrame(segments, tiles.coord),
+		pondsInChunkFrame(ponds, tiles.coord), WorldGrid::active(), tiles.apronTiles
+	);
+}
+
+inline ChunkTerrainPolygons inLandingFrame(ChunkTerrainPolygons polys, ChunkCoordinate coord);
+
+// The same set in landing millimetres, where a test reads it beside its neighbour's.
 inline ChunkTerrainPolygons buildHand(
 	const HandTiles&									  tiles,
 	uint64_t											  worldSeed,
 	std::span<const TerrainPolygonBuilder::RiverSegment> segments = {},
 	std::span<const TerrainPolygonBuilder::Pond>		  ponds	   = {}
 ) {
-	return TerrainPolygonBuilder::build(tiles.coord, worldSeed, tiles.fn(), tiles.waterFn(), segments, ponds, tiles.apronTiles);
+	return inLandingFrame(buildHandInChunkFrame(tiles, worldSeed, segments, ponds), tiles.coord);
 }
 
 inline int64_t absArea2(const Ring& ring) {
@@ -226,11 +272,8 @@ inline bool navWater(const std::vector<TerrainRing>& rings, Vec2i64 p, bool& onB
 	return solid || (parity % 2) == 1;
 }
 
-// A chunk's stored set (its own frame) back in the millimetres TerrainPolygonBuilder::build
-// hands out: the inverse of TerrainPolygonBuilder::inChunkFrame, so a test reads a chunk's set beside
-// a built one or its neighbour's in one frame. It also lays a built set at another chunk.
-inline ChunkTerrainPolygons inLandingFrame(ChunkTerrainPolygons polys, ChunkCoordinate coord) {
-	const Vec2i64 corner = TerrainPolygonBuilder::buildCornerMillimeters(coord);
+// A set moved by whole millimetres, the edge index and bar tiles with it.
+inline ChunkTerrainPolygons shiftedPolygons(ChunkTerrainPolygons polys, Vec2i64 corner) {
 	for (std::vector<TerrainRing>* rings : {&polys.rings, &polys.navRings}) {
 		for (TerrainRing& terrain : *rings) {
 			for (Vec2i64& vertex : terrain.ring) {
@@ -249,6 +292,17 @@ inline ChunkTerrainPolygons inLandingFrame(ChunkTerrainPolygons polys, ChunkCoor
 	return polys;
 }
 
+// A chunk's set (its own frame) in landing millimetres, so a test reads it beside its neighbour's in one
+// frame. It also lays a set at another chunk.
+inline ChunkTerrainPolygons inLandingFrame(ChunkTerrainPolygons polys, ChunkCoordinate coord) {
+	return shiftedPolygons(std::move(polys), {static_cast<int64_t>(coord.column()) * kChunkMillimeters, static_cast<int64_t>(coord.row()) * kChunkMillimeters});
+}
+
+// A set in landing millimetres moved into chunk `coord`'s frame.
+inline ChunkTerrainPolygons inChunkFrame(ChunkTerrainPolygons polys, ChunkCoordinate coord) {
+	return shiftedPolygons(std::move(polys), {-static_cast<int64_t>(coord.column()) * kChunkMillimeters, -static_cast<int64_t>(coord.row()) * kChunkMillimeters});
+}
+
 // A generated chunk's set in landing millimetres.
 inline ChunkTerrainPolygons landingPolygons(const Chunk& chunk) {
 	return inLandingFrame(chunk.terrainPolygons(), chunk.coordinate());
@@ -261,8 +315,8 @@ struct SeamSide {
 };
 
 inline SeamSide seamSide(ChunkCoordinate c, const ChunkTerrainPolygons& polys) {
-	const Vec2i64 min{static_cast<int64_t>(c.column()) * kChunkMm, static_cast<int64_t>(c.row()) * kChunkMm};
-	return {std::make_shared<const ChunkTerrainPolygons>(polys), min, {min.x + kChunkMm, min.y + kChunkMm}};
+	const Vec2i64 min{static_cast<int64_t>(c.column()) * kChunkMillimeters, static_cast<int64_t>(c.row()) * kChunkMillimeters};
+	return {std::make_shared<const ChunkTerrainPolygons>(polys), min, {min.x + kChunkMillimeters, min.y + kChunkMillimeters}};
 }
 
 inline SeamSide seamChunk(const Chunk& chunk) {
@@ -297,10 +351,13 @@ inline geometry::nav::NavMesh buildSeamMesh(const std::vector<SeamSide>& sides) 
 // Everywhere: the mesh has a triangle (no gap) and classifies the point the way
 // the owning chunk's unclipped rings do. Away from the border vertices (where
 // a crossing shoreline legitimately flips within a mm): both sides agree, so
-// there is no walkable sliver or blocked strip along the border.
-inline void expectSeamClassificationAgrees(const geometry::nav::NavMesh& mesh, const SeamSide& a, const SeamSide& b, bool vertical) {
+// there is no walkable sliver or blocked strip along the border. A shore that
+// meets the border at a slant s (across over along) flips within 1 mm / s of its
+// vertex there: the clearance is that far, 20 mm for slants steeper than 1 in 20.
+inline void expectSeamClassificationAgrees(
+	const geometry::nav::NavMesh& mesh, const SeamSide& a, const SeamSide& b, bool vertical, int64_t crossingClearanceMm = 20
+) {
 	constexpr int64_t kStepMm = 50;
-	constexpr int64_t kCrossingClearance = 20;
 	const int64_t line = vertical ? a.max.x : a.max.y;
 	const int64_t from = vertical ? a.min.y : a.min.x;
 	const int64_t to = vertical ? a.max.y : a.max.x;
@@ -332,8 +389,8 @@ inline void expectSeamClassificationAgrees(const geometry::nav::NavMesh& mesh, c
 			}
 		}
 
-		const bool nearCrossing = std::any_of(crossings.begin(), crossings.end(), [s](int64_t c) {
-			return std::abs(c - s) <= kCrossingClearance;
+		const bool nearCrossing = std::any_of(crossings.begin(), crossings.end(), [s, crossingClearanceMm](int64_t c) {
+			return std::abs(c - s) <= crossingClearanceMm;
 		});
 		if (!nearCrossing) {
 			++checked;

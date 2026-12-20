@@ -41,6 +41,9 @@ class ChunkManager {
 	static constexpr float kMinAnchorLoadRangeMeters = 128.0F;
 	static constexpr float kMinAnchorKeepRangeMeters = 256.0F;
 
+	/// The camera's load radius while a landing loads, in chunks round the drop's.
+	static constexpr int32_t kLandingLoadRadius = 1;
+
 	/// The metres an anchor of range R loads (the larger of the floor and R) and keeps
 	/// (the larger of the floor and 2R), so keep is never below load.
 	[[nodiscard]] static float anchorLoadRange(float rangeMeters) { return std::max(kMinAnchorLoadRangeMeters, rangeMeters); }
@@ -146,7 +149,7 @@ class ChunkManager {
 	[[nodiscard]] bool isGenerating(ChunkCoordinate coord) const;
 
 	/// Reduce the anchors to anchorLoadChunks and anchorKeepChunks
-	void gatherAnchorChunks(std::span<const ChunkAnchor> anchors);
+	void gatherAnchorChunks(const WorldGrid& grid, std::span<const ChunkAnchor> anchors);
 
 	/// Unload chunks neither the camera nor an anchor holds
 	void unloadUnheldChunks();

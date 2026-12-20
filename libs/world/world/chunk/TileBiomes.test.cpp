@@ -3,6 +3,7 @@
 // not the old 16 m sector grid.
 
 #include "world/chunk/TileBiomes.h"
+#include "world/coordinates/WorldPointTestSupport.h"
 
 #include "world/chunk/ApronField.h"
 #include "world/chunk/ChunkSampleResult.h"
@@ -90,7 +91,7 @@ namespace world {
 		for (const ChunkCoordinate center :
 			 {ChunkCoordinate{Sheet::Main, 0, 0}, ChunkCoordinate{Sheet::Main, 1, 0}, ChunkCoordinate{Sheet::Main, 0, -1}, ChunkCoordinate{Sheet::Main, -1, 1}}) {
 			const ChunkSampleResult sample = sampleOf(center, threeBiomeWorld);
-			ChunkNeighborhood		neighborhood(center, sample, kSeed);
+			ChunkNeighborhood		neighborhood(center, sample, kSeed, test::earthSheet());
 			for (int32_t dy = -1; dy <= 1; ++dy) {
 				for (int32_t dx = -1; dx <= 1; ++dx) {
 					if (dx == 0 && dy == 0) {
@@ -98,7 +99,7 @@ namespace world {
 					}
 					const ChunkCoordinate	owner{Sheet::Main, center.column() + dx, center.row() + dy};
 					const ChunkSampleResult ownSample = sampleOf(owner, threeBiomeWorld);
-					const ChunkBiomes		own(WorldGrid::landingLaid(), owner, ownSample.cornerBiomes, kSeed);
+					const ChunkBiomes		own(test::earthSheet(), owner, ownSample.cornerBiomes, kSeed);
 					// The owner's tiles within the apron's reach of the center chunk.
 					const int32_t x0 = dx < 0 ? kChunkSize - kApronTiles : 0;
 					const int32_t x1 = dx > 0 ? kApronTiles : kChunkSize;
@@ -139,7 +140,7 @@ namespace world {
 			weights.set(Biome::SemiDesert, static_cast<float>(255 - grassland) / 255.0F);
 			return weights;
 		};
-		const ChunkBiomes biomes(WorldGrid::landingLaid(), ChunkCoordinate{Sheet::Main, 0, 0}, {corner(204), corner(255), corner(255), corner(41)}, kSeed);
+		const ChunkBiomes biomes(test::earthSheet(), ChunkCoordinate{Sheet::Main, 0, 0}, {corner(204), corner(255), corner(255), corner(41)}, kSeed);
 
 		const TileBiome tie = biomes.at(73, 214);
 		EXPECT_EQ(tie.primary, Biome::TemperateGrassland);
@@ -166,7 +167,7 @@ namespace world {
 		int32_t			longestRun = 0;
 		std::set<Biome> seen;
 		for (const ChunkCoordinate coord : {ChunkCoordinate{Sheet::Main, 0, 0}, ChunkCoordinate{Sheet::Main, -1, 1}, ChunkCoordinate{Sheet::Main, 1, -1}}) {
-			const ChunkBiomes  biomes(WorldGrid::landingLaid(), coord, sampleOf(coord, [&edge](glm::dvec2 p) { return edge.at(p); }).cornerBiomes, kSeed);
+			const ChunkBiomes  biomes(test::earthSheet(), coord, sampleOf(coord, [&edge](glm::dvec2 p) { return edge.at(p); }).cornerBiomes, kSeed);
 			std::vector<Biome> tiles(static_cast<size_t>(kChunkSize) * kChunkSize);
 			for (uint16_t y = 0; y < kChunkSize; ++y) {
 				for (uint16_t x = 0; x < kChunkSize; ++x) {

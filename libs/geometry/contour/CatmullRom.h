@@ -36,4 +36,25 @@ namespace geometry {
 	std::vector<CenterlineSample>
 	sampleCatmullRom(std::span<const Vec2d> points, std::span<const double> halfWidthsM, double maxSpacingM);
 
+	// One span of that curve, for a caller that works each span in a frame of
+	// its own: p1 to p2, with p0 and p3 the points either side (or the reflected
+	// phantoms at an end), and the half-widths at p1 and p2.
+	struct CatmullRomSpan {
+		Vec2d		p0;
+		Vec2d		p1;
+		Vec2d		p2;
+		Vec2d		p3;
+		double		halfWidthFromM = 0.0;
+		double		halfWidthToM   = 0.0;
+		std::size_t segment		   = 0; // CenterlineSample::segment of its samples
+	};
+
+	// The number of samples sampleCatmullRom takes on the span from `from` to `to`.
+	std::size_t catmullRomSpanSteps(const Vec2d& from, const Vec2d& to, double maxSpacingM);
+
+	// The span's samples as sampleCatmullRom takes them, t from 0 (p1, bit for
+	// bit) up to but not including 1: out.size() of them, out.size() being
+	// catmullRomSpanSteps(p1, p2, maxSpacingM).
+	void sampleCatmullRomSpan(const CatmullRomSpan& span, std::span<CenterlineSample> out);
+
 } // namespace geometry

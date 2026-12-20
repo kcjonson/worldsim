@@ -26,6 +26,8 @@
 #include <visibility/SightClip.h>
 #include <visibility/SightPolygon.h>
 #include <visibility/Visibility.h>
+#include <world/coordinates/Nanometers.h>
+#include <world/coordinates/WorldGrid.h>
 #include <world/generation/GroveField.h>
 
 #include <benchmark/benchmark.h>
@@ -201,12 +203,12 @@ namespace {
 		std::uniform_real_distribution<double> unit(0.0, 1.0);
 		std::vector<Vec2i64>				   rocks;
 		const std::int64_t					   blockMm = 4000;
+		const world::grove::SheetGroveField	   grove(world::WorldGrid::active(), kWorldSeed);
 		for (std::int64_t y = -halfExtentMm; y < halfExtentMm; y += blockMm) {
 			for (std::int64_t x = -halfExtentMm; x < halfExtentMm; x += blockMm) {
-				const float worldX = static_cast<float>(x) / 1000.0F;
-				const float worldY = static_cast<float>(y) / 1000.0F;
-				const float chance =
-					0.004F * world::grove::spawnScale(world::grove::groveValue(worldX, worldY, kWorldSeed), worldX, worldY, kWorldSeed);
+				const std::int64_t xNanometers = x * world::nanometers::kPerMillimeter;
+				const std::int64_t yNanometers = y * world::nanometers::kPerMillimeter;
+				const float chance = 0.004F * grove.spawnScale(grove.groveValue(xNanometers, yNanometers), xNanometers, yNanometers);
 				if (unit(random) >= chance) {
 					continue;
 				}
@@ -292,12 +294,11 @@ namespace {
 			return stand;
 		}
 		std::uniform_real_distribution<double> unit(0.0, 1.0);
-		auto								   keepShare = [](const Vec2i64& at) {
-			  const float worldX = static_cast<float>(at.x) / 1000.0F;
-			  const float worldY = static_cast<float>(at.y) / 1000.0F;
-			  return static_cast<double>(
-				  world::grove::spawnScale(world::grove::groveValue(worldX, worldY, kWorldSeed), worldX, worldY, kWorldSeed)
-			  );
+		const world::grove::SheetGroveField	   grove(world::WorldGrid::active(), kWorldSeed);
+		auto								   keepShare = [&grove](const Vec2i64& at) {
+			  const std::int64_t xNanometers = at.x * world::nanometers::kPerMillimeter;
+			  const std::int64_t yNanometers = at.y * world::nanometers::kPerMillimeter;
+			  return static_cast<double>(grove.spawnScale(grove.groveValue(xNanometers, yNanometers), xNanometers, yNanometers));
 		};
 		// The grove field's mean share over the drop's square sets how many candidates to try.
 		double share = 0.0;

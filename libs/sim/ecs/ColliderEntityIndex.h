@@ -36,9 +36,9 @@ namespace ecs {
 	class World;
 	struct Appearance;
 
-	/// The ECS entity `entity` at `point` drawn as `appearance`, as the placement executor would hold it: def,
-	/// point, rotation, scale, and age class. The one projection of a spawned body, for the nav mesh and for
-	/// whatever must agree with it about where that body is.
+	/// The ECS entity `entity` at `point` drawn as `appearance`, as the placement executor would hold it in the index of
+	/// point.chunk(): def, place in that chunk to the micrometre, rotation, scale, and age class. The one projection of a
+	/// spawned body, for the nav mesh and for whatever must agree with it about where that body is.
 	[[nodiscard]] assets::PlacedEntity
 	spawnedPlacement(const World& world, EntityID entity, world::WorldPoint point, const Appearance& appearance);
 
@@ -46,6 +46,7 @@ namespace ecs {
 	  public:
 		struct Entry {
 			EntityID			 entity = kInvalidEntity;
+			world::WorldPoint	 point; // where it stands: `placed` is held as point.chunk()'s index would hold it
 			assets::PlacedEntity placed;
 		};
 

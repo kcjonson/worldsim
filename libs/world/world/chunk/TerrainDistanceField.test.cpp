@@ -145,7 +145,7 @@ namespace {
 	// ---- Lattice access ----
 
 	double centerM(const Field& f, int64_t texelMm, int32_t i, bool x) {
-		return static_cast<double>((x ? f.originMm.x : f.originMm.y) + static_cast<int64_t>(i) * texelMm + texelMm / 2) / 1000.0;
+		return static_cast<double>(static_cast<int64_t>(i) * texelMm + texelMm / 2) / 1000.0;
 	}
 
 	double nearCenterM(const Field& f, int32_t i, bool x) {
@@ -240,8 +240,8 @@ namespace {
 		}
 		for (int32_t ty = 0; ty < Field::kTilesPerSide; ++ty) {
 			for (int32_t tx = 0; tx < Field::kTilesPerSide; ++tx) {
-				const double bx0  = static_cast<double>(f.originMm.x + tx * Field::kNearTileMm) / 1000.0;
-				const double by0  = static_cast<double>(f.originMm.y + ty * Field::kNearTileMm) / 1000.0;
+				const double bx0  = static_cast<double>(tx * Field::kNearTileMm) / 1000.0;
+				const double by0  = static_cast<double>(ty * Field::kNearTileMm) / 1000.0;
 				const double bx1  = bx0 + 16.0;
 				const double by1  = by0 + 16.0;
 				const double dist = std::min(
@@ -308,10 +308,11 @@ namespace {
 
 	// Every texel both chunks store at the same world position: the west chunk's
 	// last column and gutter against the east chunk's gutter and first column,
-	// on each lattice (near only where both have a tile storing it).
+	// on each lattice (near only where both have a tile storing it). Offsets are
+	// measured from the border, on the west chunk's east edge.
 	SeamDiff compareSeam(const Field& west, const Field& east) {
 		SeamDiff	  diff;
-		const int64_t border = east.originMm.x;
+		const int64_t border = kChunkMillimeters;
 		auto		  offset = [border](double centerM) { return centerM - static_cast<double>(border) / 1000.0; };
 
 		for (int32_t k = 0; k < 2; ++k) {
@@ -357,7 +358,7 @@ namespace {
 	}
 
 	bool sameField(const Field& a, const Field& b) {
-		return a.originMm == b.originMm && a.version == b.version && a.tileMap == b.tileMap && a.nearTexels == b.nearTexels &&
+		return a.version == b.version && a.tileMap == b.tileMap && a.nearTexels == b.nearTexels &&
 			   a.farTexels == b.farTexels && a.shoreProfile == b.shoreProfile && a.channelFrame == b.channelFrame;
 	}
 
@@ -380,10 +381,9 @@ TEST(TerrainDistanceFieldTest, LayoutAndLandDefault) {
 
 TEST(TerrainDistanceFieldTest, SquareLakeIsTheExactSignedDistance) {
 	const Field f = Field::bake(
-		polygonsOf({makeRing(densify(rectRing(100.0, 200.0, 160.0, 260.0), 1.0), TerrainRingKind::Waterline, WaterKind::Lake)}), {Sheet::Main, 0, 0}
+		polygonsOf({makeRing(densify(rectRing(100.0, 200.0, 160.0, 260.0), 1.0), TerrainRingKind::Waterline, WaterKind::Lake)})
 	);
 	EXPECT_EQ(f.version, 7U);
-	EXPECT_EQ(f.originMm, (Vec2i64{0, 0}));
 	expectRectLake(f, 100.0, 200.0, 160.0, 260.0, static_cast<uint8_t>(WaterKind::Lake));
 	EXPECT_GT(f.nearTileCount(), 0U);
 	EXPECT_TRUE(f.channelFrame.empty());
@@ -401,7 +401,7 @@ TEST(TerrainDistanceFieldTest, StraightChannelThalwegRatioFrameAndProfile) {
 	const ThalwegPath thalweg = thalwegThrough(
 		{{x0, yc}, {x1, yc}}, 0.5, [](double) { return 2.0F; }, [](double) { return 1.2F; }, [](double) { return 0.05F; }, arc0
 	);
-	const Field f = Field::bake(polygonsOf({channel}, {thalweg}), {Sheet::Main, 0, 0});
+	const Field f = Field::bake(polygonsOf({channel}, {thalweg}));
 
 	for (int32_t j = -1; j <= Field::kFarTexels; ++j) {
 		for (int32_t i = -1; i <= Field::kFarTexels; ++i) {
@@ -476,7 +476,7 @@ TEST(TerrainDistanceFieldTest, ThalwegCarriesTheWorldgenArcCoordinate) {
 		EXPECT_NEAR(path.arcLengthM[i], static_cast<double>(path.points[i].x) / 1000.0 + 5000.0, 1.0e-3) << i;
 	}
 
-	const Field f = Field::bake(polys, coord);
+	const Field f = Field::bake(polys);
 	for (int32_t i = -1; i <= Field::kDetailTexels; ++i) {
 		const HalfTexel t = f.channelFrameTexel(i, 255); // y = 255.5, on the thalweg
 		const double	s = std::fmod(detailCenterM(f, i, true) + 5000.0, Field::kArcWrapM);
@@ -502,7 +502,7 @@ TEST(TerrainDistanceFieldTest, IslandInALakeReadsLandAndSignMatchesPointInPolygo
 		makeRing(rectRing(140.0, 140.0, 160.0, 160.0, false), TerrainRingKind::Waterline, WaterKind::Lake),
 		makeRing(pond, TerrainRingKind::Pond, WaterKind::Pond),
 	};
-	const Field f = Field::bake(polygonsOf(rings), {Sheet::Main, 0, 0});
+	const Field f = Field::bake(polygonsOf(rings));
 
 	const HalfTexel island = f.farTexel(74, 74); // (149, 149): island center, 9 m from its shore
 	EXPECT_EQ(decode(island.r), 8.0F);
@@ -560,8 +560,7 @@ TEST(TerrainDistanceFieldTest, MouthShorelineIsTheUnionBoundary) {
 		polygonsOf(
 			{makeRing(rectRing(200.0, 200.0, 300.0, 300.0), TerrainRingKind::Waterline, WaterKind::Lake),
 			 makeRing(rectRing(100.0, 248.0, 230.0, 252.0), TerrainRingKind::Channel, WaterKind::River)}
-		),
-		{Sheet::Main, 0, 0}
+		)
 	);
 	const HalfTexel beside = f.farTexel(107, 127); // (215, 255): 3 m from the submerged bank, 15 m from the real shore
 	EXPECT_EQ(decode(beside.r), -8.0F);
@@ -619,7 +618,7 @@ TEST(TerrainDistanceFieldTest, SyntheticAndCutEdgesCloseRingsButAreNotShore) {
 	TerrainRing channel = makeRing(rectRing(100.0, 300.0, 200.0, 304.0), TerrainRingKind::Channel, WaterKind::River);
 	channel.profiles[1].flags |= ShoreProfile::kFlagFordableCut; // (200, 300) -> (200, 304)
 	channel.profiles[2].flags |= ShoreProfile::kFlagFordableCut;
-	const Field f = Field::bake(polygonsOf({lake, channel}), {Sheet::Main, 0, 0});
+	const Field f = Field::bake(polygonsOf({lake, channel}));
 
 	const HalfTexel inside = f.farTexel(248, 75); // (497, 151): 3 m from the synthetic edge, 49 m from real shore
 	EXPECT_EQ(decode(inside.r), -8.0F);
@@ -663,7 +662,7 @@ TEST(TerrainDistanceFieldTest, PrunedSearchesMatchBruteForce) {
 		thalwegThrough({{120.0, 330.0}, {380.0, 150.0}}, 0.5, [](double s) { return static_cast<float>(0.4 + 0.3 * std::sin(s / 9.0)); }),
 		thalwegThrough({{60.0, 60.0}, {480.0, 90.0}}, 0.5, [](double) { return 22.0F; }),
 	};
-	const Field f = Field::bake(polygonsOf(rings, thalwegs), {Sheet::Main, 0, 0});
+	const Field f = Field::bake(polygonsOf(rings, thalwegs));
 
 	int checked = 0;
 	for (int32_t j = -1; j <= Field::kFarTexels; j += 3) {
@@ -705,13 +704,12 @@ TEST(TerrainDistanceFieldTest, PrunedSearchesMatchBruteForce) {
 // ============================================================================
 
 TEST(TerrainDistanceFieldTest, GuttersHoldTheNeighboringSamples) {
-	// Chunk (-1, 2) is x in [-512, 0] m, y in [1024, 1536] m; the lake crosses its
-	// west border, so gutters past the square hold real water too.
-	const double x0 = -515.3;
-	const double y0 = 1100.6;
-	const double x1 = -440.1;
-	const double y1 = 1153.2;
-	const Field	 f	= Field::bake(polygonsOf({makeRing(rectRing(x0, y0, x1, y1), TerrainRingKind::Waterline, WaterKind::Lake)}), {Sheet::Main, -1, 2});
+	// The lake crosses the chunk's west border, so gutters past the square hold real water too.
+	const double x0 = -3.3;
+	const double y0 = 76.6;
+	const double x1 = 71.9;
+	const double y1 = 129.2;
+	const Field	 f	= Field::bake(polygonsOf({makeRing(rectRing(x0, y0, x1, y1), TerrainRingKind::Waterline, WaterKind::Lake)}));
 	ASSERT_GT(f.nearTileCount(), 8U);
 	int fromNeighbor = 0;
 	int analytic	 = 0;
@@ -752,8 +750,8 @@ TEST(TerrainDistanceFieldTest, GuttersHoldTheNeighboringSamples) {
 	EXPECT_GT(fromNeighbor, 0);
 	EXPECT_GT(analytic, 0);
 	// The far level's west gutter column, outside the square, holds the lake too.
-	const HalfTexel farGutter = f.farTexel(-1, 38); // (-513, 1101)
-	expectHalfNear(farGutter.r, clampSdf(rectSignedDistance(-513.0, 1101.0, x0, y0, x1, y1)), "far gutter");
+	const HalfTexel farGutter = f.farTexel(-1, 38); // (-1, 77)
+	expectHalfNear(farGutter.r, clampSdf(rectSignedDistance(-1.0, 77.0, x0, y0, x1, y1)), "far gutter");
 	EXPECT_LT(decode(farGutter.r), 0.0F);
 }
 
@@ -807,8 +805,10 @@ TEST(TerrainDistanceFieldTest, HandBuiltRingsBakeIdenticallyAcrossABorder) {
 		{{380.0, 300.0}, {640.0, 360.0}}, 0.5, [](double s) { return static_cast<float>(14.0 + 4.0 * std::sin(s / 40.0)); }, ratio, curv, 31.0
 	);
 
-	const Field west = Field::bake(polygonsOf({westOnly, lake, island, channel, mouth, pondRing}, {westThalweg, wide}), {Sheet::Main, 0, 0});
-	const Field east = Field::bake(polygonsOf({pondRing, mouth, channel, island, lake, eastOnly}, {wide, eastThalweg}), {Sheet::Main, 1, 0});
+	const Field west = Field::bake(polygonsOf({westOnly, lake, island, channel, mouth, pondRing}, {westThalweg, wide}));
+	const Field east = Field::bake(
+		shiftedPolygons(polygonsOf({pondRing, mouth, channel, island, lake, eastOnly}, {wide, eastThalweg}), {-kChunkMillimeters, 0})
+	);
 
 	const SeamDiff diff = compareSeam(west, east);
 	std::cout << "[ hand seam ] " << describe(diff) << "\n";
@@ -845,7 +845,7 @@ TEST(TerrainDistanceFieldTest, BuilderRingsBakeIdenticallyAcrossABorder) {
 				gathered.push_back(s);
 			}
 		}
-		ChunkTerrainPolygons polys = buildHand(HandTiles(c, biome), kWorldSeed, gathered);
+		ChunkTerrainPolygons polys = buildHandInChunkFrame(HandTiles(c, biome), kWorldSeed, gathered);
 		polys.version			   = 1;
 		return polys;
 	};
@@ -853,8 +853,8 @@ TEST(TerrainDistanceFieldTest, BuilderRingsBakeIdenticallyAcrossABorder) {
 	const ChunkTerrainPolygons eastPolys = build({Sheet::Main, 1, 0});
 	ASSERT_FALSE(westPolys.thalwegs.empty());
 	ASSERT_FALSE(eastPolys.thalwegs.empty());
-	const Field west = Field::bake(westPolys, {Sheet::Main, 0, 0});
-	const Field east = Field::bake(eastPolys, {Sheet::Main, 1, 0});
+	const Field west = Field::bake(westPolys);
+	const Field east = Field::bake(eastPolys);
 
 	const SeamDiff diff = compareSeam(west, east);
 	std::cout << "[ builder seam ] " << describe(diff) << "\n";
@@ -870,12 +870,11 @@ TEST(TerrainDistanceFieldTest, BuilderRingsBakeIdenticallyAcrossABorder) {
 TEST(TerrainDistanceFieldTest, AllLandChunkStoresNothing) {
 	auto chunk = std::make_unique<Chunk>(
 		ChunkCoordinate{Sheet::Main, 3, -2}, makeUniformChunkSampleResult(BiomeWeights::single(Biome::TemperateGrassland), 10.0F), kWorldSeed
-	);
+	, world::WorldGrid::active());
 	chunk->generate();
 	const Field& f = chunk->terrainDistanceField();
 	EXPECT_EQ(f.version, chunk->terrainPolygons().version);
 	EXPECT_EQ(f.version, 1U);
-	EXPECT_EQ(f.originMm, (Vec2i64{3 * 512000, -2 * 512000}));
 	EXPECT_EQ(f.nearTileCount(), 0U);
 	EXPECT_TRUE(f.farTexels.empty());
 	EXPECT_TRUE(f.shoreProfile.empty());
@@ -896,7 +895,7 @@ TEST(TerrainDistanceFieldTest, IdenticalAcrossThreadCounts) {
 		ChunkSampleResult sample = makeUniformChunkSampleResult(BiomeWeights::single(Biome::TemperateGrassland), 10.0F);
 		sample.riverSegments	 = rivers;
 		sample.pondBlobs		 = ponds;
-		auto chunk				 = std::make_unique<Chunk>(c, std::move(sample), kWorldSeed);
+		auto chunk				 = std::make_unique<Chunk>(c, std::move(sample), kWorldSeed, world::WorldGrid::active());
 		chunk->generate();
 		return chunk;
 	};

@@ -21,7 +21,7 @@
 
 using ecs::test::fromLanding;
 using ecs::test::kLanding;
-using ecs::test::metersFromLanding;
+using ecs::test::metersFromSheetZero;
 
 using namespace ecs;
 
@@ -124,16 +124,16 @@ TEST_F(CreaturePoseTest, AChairSeatsHimFacingItsFront) {
 	const CreaturePose seated = pose();
 	EXPECT_EQ(seated.motion, "sit");
 	ASSERT_TRUE(seated.point.has_value());
-	EXPECT_NEAR(metersFromLanding(*seated.point).x, 5.0F, 1e-4F);
-	EXPECT_NEAR(metersFromLanding(*seated.point).y, 5.25F, 1e-4F);
+	EXPECT_NEAR(metersFromSheetZero(*seated.point).x, 5.0F, 1e-4F);
+	EXPECT_NEAR(metersFromSheetZero(*seated.point).y, 5.25F, 1e-4F);
 	EXPECT_EQ(seated.facing, CardinalDirection::Down);
 	EXPECT_FLOAT_EQ(seated.rotation, 0.0F);
 
 	walkedTo(kChair, {8.0F, 5.0F}, kQuarterTurn);
 	const CreaturePose turned = pose();
 	ASSERT_TRUE(turned.point.has_value());
-	EXPECT_NEAR(metersFromLanding(*turned.point).x, 7.75F, 1e-4F) << "a quarter turn puts its front on the -x side";
-	EXPECT_NEAR(metersFromLanding(*turned.point).y, 5.0F, 1e-4F);
+	EXPECT_NEAR(metersFromSheetZero(*turned.point).x, 7.75F, 1e-4F) << "a quarter turn puts its front on the -x side";
+	EXPECT_NEAR(metersFromSheetZero(*turned.point).y, 5.0F, 1e-4F);
 	EXPECT_EQ(turned.facing, CardinalDirection::Left);
 	EXPECT_FLOAT_EQ(turned.rotation, 0.0F) << "he stays upright";
 }
@@ -155,8 +155,8 @@ TEST_F(CreaturePoseTest, ABedTurnsHimWithIt) {
 	const CreaturePose lying = pose();
 	EXPECT_EQ(lying.motion, "sleep") << "the item's motion, over the action's";
 	ASSERT_TRUE(lying.point.has_value());
-	EXPECT_NEAR(metersFromLanding(*lying.point).x, 5.0F, 1e-4F);
-	EXPECT_NEAR(metersFromLanding(*lying.point).y, 5.5F, 1e-4F);
+	EXPECT_NEAR(metersFromSheetZero(*lying.point).x, 5.0F, 1e-4F);
+	EXPECT_NEAR(metersFromSheetZero(*lying.point).y, 5.5F, 1e-4F);
 	EXPECT_EQ(lying.facing, CardinalDirection::Down);
 	EXPECT_FLOAT_EQ(lying.rotation, kQuarterTurn);
 }

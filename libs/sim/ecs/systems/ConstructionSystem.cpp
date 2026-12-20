@@ -51,14 +51,13 @@ namespace ecs {
 			return {lowest + glm::vec2{-reach, -reach}, world::offset(lowest, site.frame.point(site.highest)) + glm::vec2{2.0F * reach, 2.0F * reach}};
 		}
 
-		// The held chunks under a site's box widened by `reach` on every side, edges included, row by row: the numbering
-		// placement processes chunks under until step 17.
+		// The chunks under a site's box widened by `reach` on every side, edges included, row by row.
 		std::vector<world::ChunkCoordinate> chunksUnder(const FootprintBounds& site, float reach) {
 			const glm::dvec2 widening(static_cast<double>(reach));
 			const glm::dvec2 size = glm::dvec2(site.highest.x - site.lowest.x, site.highest.y - site.lowest.y) /
 										static_cast<double>(geometry::kMillimetersPerMeter) +
 									2.0 * widening;
-			return world::heldChunksCovering(site.frame.point(site.lowest) + (-widening), size);
+			return world::WorldGrid::active().chunksCovering(site.frame.point(site.lowest) + (-widening), size);
 		}
 	} // namespace
 
@@ -289,9 +288,11 @@ namespace ecs {
 				}
 				// Copied out first: a removal moves the entities the query points at.
 				standing.clear();
-				for (const auto* placed : chunkIndex->queryBox(box.low, box.size)) {
-					if (site.overlappedBy(assetRegistry, *placed)) {
-						standing.push_back({placed->defName, placed->point});
+				const world::WorldGrid& grid = m_placementExecutor->placedGrid();
+				for (const auto* placed : chunkIndex->queryBox(assets::metersInChunk(grid, coord, box.low), box.size)) {
+					const world::WorldPoint at = placed->point(grid, coord);
+					if (site.overlappedBy(assetRegistry, at, *placed)) {
+						standing.push_back({placed->defName, at});
 					}
 				}
 				for (const Standing& gone : standing) {
@@ -491,16 +492,16 @@ namespace ecs {
 		auto&	 assetRegistry = assets::AssetRegistry::Get();
 		SiteScan scan;
 		// Inside the ring, or with a body reaching over its edge from outside.
-		const auto check = [&](uint32_t defNameId, const assets::PlacedEntity& placed) {
+		const auto check = [&](uint32_t defNameId, world::WorldPoint at, const assets::PlacedEntity& placed) {
 			if (!assetRegistry.hasCapability(defNameId, assets::CapabilityType::Harvestable) ||
-				!bounds.overlappedBy(assetRegistry, placed)) {
+				!bounds.overlappedBy(assetRegistry, at, placed)) {
 				return;
 			}
-			scan.things.push_back({.defNameId = defNameId, .position = placed.point});
+			scan.things.push_back({.defNameId = defNameId, .position = at});
 		};
 
 		for (const SpawnedHarvestables::Entry& spawned : m_spawned.all()) {
-			check(spawned.defNameId, spawned.placed);
+			check(spawned.defNameId, spawned.point, spawned.placed);
 		}
 
 		if (m_placementExecutor == nullptr || m_processedChunks == nullptr) {
@@ -517,8 +518,9 @@ namespace ecs {
 				scan.unplacedChunk = true;
 				continue;
 			}
-			for (const auto* placed : chunkIndex->queryBox(box.low, box.size)) {
-				check(assetRegistry.getDefNameId(placed->defName), *placed);
+			const world::WorldGrid& grid = m_placementExecutor->placedGrid();
+			for (const auto* placed : chunkIndex->queryBox(assets::metersInChunk(grid, coord, box.low), box.size)) {
+				check(assetRegistry.getDefNameId(placed->defName), placed->point(grid, coord), *placed);
 			}
 		}
 		return scan;

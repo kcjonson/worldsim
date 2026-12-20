@@ -1,8 +1,22 @@
 #include "scenes/shared/LandingSiteSurvey.h"
 
+#include <world/coordinates/WorldGrid.h>
+#include <worldgen/sampling/SheetMapping.h>
+
 #include <utility>
 
 namespace world_sim {
+
+	namespace {
+
+		// The sheet the crew lands on: the planet's main sheet. The world creator keeps a radius in the range a main
+		// sheet takes (WorldCreatorModel), as the shipped planet's is.
+		worldgen::SheetMapping landingSheet(const worldgen::GeneratedWorld& world) {
+			const double radius = world.derived.planetRadiusMeters;
+			return world::WorldGrid::planet(radius).value().sheetMapping(radius);
+		}
+
+	} // namespace
 
 	LandingSiteSurvey::~LandingSiteSurvey() {
 		cancel();
@@ -78,7 +92,7 @@ namespace world_sim {
 	) {
 		query.stopToken = stop;
 		query.checkpoint = [&] { resolveWaitingPick(world, provisions); };
-		std::vector<worldgen::LandingSite> found = worldgen::findSuggestedLandingSites(world, provisions, query);
+		std::vector<worldgen::LandingSite> found = worldgen::findSuggestedLandingSites(world, provisions, landingSheet(*world), query);
 		{
 			const std::scoped_lock lock(mutex);
 			if (!stop.stop_requested()) {
@@ -111,7 +125,7 @@ namespace world_sim {
 			waitingPick.reset();
 			pickInProgress = true;
 		}
-		worldgen::LandingSite landing = worldgen::resolveLandingSite(world, provisions, pick);
+		worldgen::LandingSite landing = worldgen::resolveLandingSite(world, provisions, landingSheet(*world), pick);
 		const std::scoped_lock lock(mutex);
 		pickInProgress = false;
 		if (!waitingPick) {

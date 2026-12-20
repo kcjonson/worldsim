@@ -3,7 +3,6 @@
 #include "world/chunk/ChunkManager.h"
 #include "world/chunk/RenderTiles.h"
 #include "world/coordinates/Frame.h"
-#include "world/coordinates/WorldGrid.h"
 
 namespace world {
 
@@ -15,14 +14,14 @@ namespace world {
 		at.x += static_cast<int64_t>(chunk.coordinate().column()) * kChunkSize;
 		at.y += static_cast<int64_t>(chunk.coordinate().row()) * kChunkSize;
 		const SurfaceFieldParams params = SurfaceFieldTunables::get().params(chunk.worldSeed());
-		return evaluateSurfaceField(chunk.renderTiles(), at, params).surface;
+		return evaluateSurfaceField(chunk.renderTiles(), at, params, landWarpLattices(chunk.worldGrid(), params)).surface;
 	}
 
 	TerrainSpeeds::TerrainSpeeds(const ChunkManager& chunks, SurfaceSpeedModifiers landModifiers, float wadingModifier)
 		: chunks(chunks), landModifiers(landModifiers), wadingModifier(wadingModifier) {}
 
 	float TerrainSpeeds::speedModifierAt(WorldPoint point) const {
-		const Chunk* chunk = chunks.getChunk(heldChunkOf(point));
+		const Chunk* chunk = chunks.getChunk(point.chunk());
 		if (chunk == nullptr || !chunk->isReady()) {
 			return 1.0F;
 		}

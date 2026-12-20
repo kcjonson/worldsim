@@ -24,8 +24,9 @@ namespace world {
 			int64_t y = 0;
 		};
 
-		// Around zero, both sides of it, a chunk 70 km out, its mirror, and thousands of km out.
-		constexpr std::array<Origin, 6> kOrigins = {{{0, 0}, {-37, -1000}, {-512, 488}, {69632, 1024}, {-70144, -1536}, {-3000000, 2000000}}};
+		// Around zero, north and south of it, a chunk 70 km out, and thousands of km out, east of the sheet's zero:
+		// west of it is the sheet's last columns, where the field closes round (tested below).
+		constexpr std::array<Origin, 6> kOrigins = {{{0, 0}, {37, -1000}, {512, 488}, {69632, 1024}, {70144, -1536}, {3000000, 2000000}}};
 
 		uint32_t bits(float v) {
 			return std::bit_cast<uint32_t>(v);
@@ -60,7 +61,7 @@ namespace world {
 			for (const int32_t wavelength : {8, 16, 64}) {
 				for (const int32_t step : {1, 2}) {
 					const NoiseOctaveGrid::Args args =
-						argsAt(origin, WorldGrid::landingLaid().lattice(wavelength), 48, step, 0.5F, 0xC0FFEEU + static_cast<uint32_t>(wavelength));
+						argsAt(origin, test::earthSheet().lattice(wavelength), 48, step, 0.5F, 0xC0FFEEU + static_cast<uint32_t>(wavelength));
 					const NoiseOctaveGrid grid(args);
 					for (int32_t j = 0; j < args.side; ++j) {
 						for (int32_t i = 0; i < args.side; ++i) {
@@ -85,9 +86,10 @@ namespace world {
 	// and gradientNoise2, which takes it off a float position, part by the float position's rounding:
 	// near the origin, where that is a few ulps of a few hundred cells, they agree to 1e-4.
 	TEST(NoiseLatticeTest, MatchesGradientNoise2AtAnyWavelength) {
-		for (const Origin origin : {Origin{0, 0}, Origin{-37, -1000}, Origin{-512, 488}}) {
-			for (const int32_t wavelength : {5, 12, 22, 200}) {
-				const NoiseOctaveGrid::Args args = argsAt(origin, WorldGrid::landingLaid().lattice(wavelength), 64, 1, 0.375F, 77U);
+		// Wavelengths that divide the Earth-sized sheet's 28,311,552 m, so the cells keep their size.
+		for (const Origin origin : {Origin{0, 0}, Origin{37, -1000}, Origin{512, 488}}) {
+			for (const int32_t wavelength : {6, 12, 36, 216}) {
+				const NoiseOctaveGrid::Args args = argsAt(origin, test::earthSheet().lattice(wavelength), 64, 1, 0.375F, 77U);
 				const NoiseOctaveGrid grid(args);
 				for (int32_t j = 0; j < args.side; ++j) {
 					for (int32_t i = 0; i < args.side; ++i) {
@@ -107,7 +109,7 @@ namespace world {
 		for (const Origin origin : kOrigins) {
 			for (const int32_t wavelength : {5, 12, 22, 200}) {
 				for (const int32_t step : {1, 2, 8}) {
-					const Lattice				lattice = WorldGrid::landingLaid().lattice(wavelength);
+					const Lattice				lattice = test::earthSheet().lattice(wavelength);
 					const NoiseOctaveGrid::Args a = argsAt(origin, lattice, 40, step, 0.5F, 9U);
 					// Shifted by (13, 21) samples, so the two overlap by 27 x 19.
 					const NoiseOctaveGrid::Args b = argsAt(

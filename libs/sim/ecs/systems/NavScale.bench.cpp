@@ -107,13 +107,12 @@ namespace {
 			return nullptr;
 		}
 		static const Region region = [landing] {
-			const worldgen::LatLon site = landing->landing.origin;
-			Region				   out;
-			out.start = ecs::test::pointFromLanding(landing->drop);
-			world::ChunkManager chunks(std::make_unique<world::GeneratedWorldSampler>(landing->planet, site.latDeg, site.lonDeg));
+			Region out;
+			out.start = landing->drop;
+			world::ChunkManager chunks(std::make_unique<world::GeneratedWorldSampler>(landing->planet, world::WorldGrid::active()));
 			chunks.setLoadRadius(0);
 			chunks.setUnloadRadius(0);
-			for (const world::ChunkCoordinate coord : spiral(world::heldChunkOf(out.start), 32)) {
+			for (const world::ChunkCoordinate coord : spiral(out.start.chunk(), 32)) {
 				chunks.update(world::WorldPoint(coord, glm::dvec2(256.0)));
 				chunks.finishPendingGeneration();
 				const world::Chunk* chunk = chunks.getChunk(coord);
@@ -290,7 +289,7 @@ namespace {
 			out->mesh.applyPatch({.adds = c.rings});
 		}
 		if (g == Ground::Obstacles) {
-			out->mesh.applyPatch({.adds = obstaclesOver(world::heldChunkOf(out->centre))});
+			out->mesh.applyPatch({.adds = obstaclesOver(out->centre.chunk())});
 		}
 		out->mesh.refreshWidths();
 		if (g == Ground::Real) {

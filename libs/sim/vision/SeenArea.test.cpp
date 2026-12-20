@@ -1,6 +1,8 @@
 #include "SeenArea.h"
 #include "SightFeed.h"
+#include "SightPoints.h"
 
+#include <core/Period.h>
 #include <nav/NavMesh.h>
 #include <nav/PatchableMesh.h>
 #include <predicates/Predicates.h>
@@ -8,6 +10,8 @@
 #include <visibility/SightPolygon.h>
 #include <visibility/SightSkirt.h>
 #include <visibility/Visibility.h>
+#include <world/coordinates/WorldGrid.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <algorithm>
 #include <cmath>
@@ -62,12 +66,17 @@ namespace {
 		return out;
 	}
 
+	// Each read from its first corner, as SeenArea reads its record.
 	std::vector<SeenArea::Triangle> trianglesOf(const geometry::nav::PatchableMesh& mesh) {
 		std::vector<SeenArea::Triangle> out;
 		for (std::int32_t t = 0; t < static_cast<std::int32_t>(mesh.triangles().size()); ++t) {
 			if (mesh.triangleLive(t)) {
 				const geometry::nav::NavTriangle& triangle = mesh.triangles()[static_cast<std::size_t>(t)];
-				out.push_back({{mesh.vertices()[triangle.v[0]], mesh.vertices()[triangle.v[1]], mesh.vertices()[triangle.v[2]]}});
+				const Vec2i64&					  first	   = mesh.vertices()[triangle.v[0]];
+				out.push_back(
+					{{first, geometry::lift(mesh.vertices()[triangle.v[1]], first, mesh.period()),
+					  geometry::lift(mesh.vertices()[triangle.v[2]], first, mesh.period())}}
+				);
 			}
 		}
 		return out;
@@ -307,8 +316,12 @@ TEST(SeenArea, DoorwayPolygonsEqualAFreshBuildUpToTheSkirt) {
 	}
 	EXPECT_GT(deepSamples, 1000);
 	for (const SeenArea::Triangle& triangle : trianglesOf(seen)) {
-		const Vec2i64 middle{(triangle.corners[0].x + triangle.corners[1].x + triangle.corners[2].x) / 3,
-							 (triangle.corners[0].y + triangle.corners[1].y + triangle.corners[2].y) / 3};
+		// In the walks' copy, about the sheet's zero.
+		const Vec2i64 middle = vision::nearestCopy(
+			{(triangle.corners[0].x + triangle.corners[1].x + triangle.corners[2].x) / 3,
+			 (triangle.corners[0].y + triangle.corners[1].y + triangle.corners[2].y) / 3},
+			{0, 0}
+		);
 		double nearest = 1e300;
 		for (const std::vector<Vec2i64>& polygon : polygons) {
 			nearest = geometry::pointInPolygon(middle, polygon) != geometry::PointInPolygon::Outside ? 0.0 : std::min(nearest, distanceToOutline(middle, polygon));
@@ -322,7 +335,8 @@ TEST(SeenArea, DoorwayPolygonsEqualAFreshBuildUpToTheSkirt) {
 	EXPECT_EQ(seen.ringsRegistered(), ringsBefore) << "the same walk again";
 	EXPECT_EQ(seen.sweepsBuilt(), sweepsBefore) << "covered polygons sweep nothing";
 
-	geometry::nav::PatchableMesh fresh;
+	// On the sheet's period, as the record is: the walks cross the sheet's zero.
+	geometry::nav::PatchableMesh fresh(geometry::nav::PatchableMeshArgs{.periodMm = vision::periodMillimeters()});
 	geometry::nav::PatchEdits	 edits;
 	for (std::size_t i = 0; i < seen.ringsRegistered(); ++i) {
 		edits.adds.push_back(geometry::nav::NavInputPolygon{.ring = seen.registeredRing(i)});
@@ -804,5 +818,89 @@ TEST(SeenArea, ChangedBoxesAreTheRegisteredRingsAndStayBounded) {
 		EXPECT_TRUE(std::ranges::any_of(boxes, [&centre](const SeenArea::Box& box) {
 			return box.low.x <= centre.x - 1000 && box.high.x >= centre.x + 1000 && box.low.y <= -1000 && box.high.y >= 1000;
 		})) << "ring " << ring;
+	}
+}
+
+// On the small wrapping sheet the record takes the sheet's period. A landing astride the seam meridian, and one astride
+// the half-width line, with a pending shape east of it: every read answers the same whichever copy it is asked in, the
+// record's triangles come out whole, and the seen boxes are given in the query's copy.
+TEST(SeenArea, ReadsTheSameInEveryCopyOnASheetThatWraps) {
+	const world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
+	const std::int64_t			  period = vision::periodMillimeters();
+	ASSERT_EQ(period, std::int64_t{world::test::kSmallSheetColumns} * 512000);
+
+	for (const std::int64_t line : {std::int64_t{0}, period / 2}) {
+		SCOPED_TRACE(line == 0 ? "astride the seam meridian" : "astride the half-width line");
+		SeenArea seen;
+		// In metres east of the line, reduced into the first period.
+		const auto at = [line, period](double x, double y) { return geometry::reduce(Vec2i64{line, 0} + metres(x, y), period); };
+		const Vec2i64 drop = at(0.0, 3.0);
+		seen.commitNow(geometry::sightPolygon(drop, kSightMm), drop);
+		const Vec2i64 east = at(40.0, 3.0);
+		seen.queue(geometry::sightPolygon(geometry::lift(east, drop, period), kSightMm), geometry::lift(east, drop, period));
+
+		const double circle = std::numbers::pi * 30.0 * 30.0;
+		EXPECT_LT(seen.committedSquareMeters(), circle) << "every triangle whole";
+		EXPECT_GT(seen.committedSquareMeters(), circle * 0.99);
+
+		for (const Vec2i64 asked : {at(-10.0, 3.0), at(10.0, 3.0), at(45.0, 3.0)}) {
+			for (const std::int64_t copy : {-period, std::int64_t{0}, period}) {
+				EXPECT_TRUE(seen.isSeen(asked + Vec2i64{copy, 0})) << asked.x << " in the copy " << copy;
+			}
+		}
+		EXPECT_FALSE(seen.isSeen(at(-35.0, 3.0)));
+		EXPECT_TRUE(seen.inRecord(at(-10.0, 3.0)) && seen.inRecord(at(10.0, 3.0)));
+
+		// A square astride the line, given west of it and east of it.
+		const std::vector<Vec2i64> westward{at(-5.0, -2.0), at(-5.0, -2.0) + metres(10.0, 0.0), at(-5.0, -2.0) + metres(10.0, 10.0), at(-5.0, -2.0) + metres(0.0, 10.0)};
+		std::vector<Vec2i64> eastward;
+		for (const Vec2i64& corner : westward) {
+			eastward.push_back(corner + Vec2i64{period, 0});
+		}
+		EXPECT_TRUE(seen.covers(westward));
+		EXPECT_TRUE(seen.covers(eastward));
+		// Half in the record, half in the pending shape: from 5 m east, inside the record's circle alone, to 35 m east,
+		// inside the pending shape's alone. Asked a period either side too, so the pending shape is moved to it.
+		std::vector<Vec2i64> across;
+		for (const Vec2i64& corner : {metres(5.0, 1.0), metres(35.0, 1.0), metres(35.0, 5.0), metres(5.0, 5.0)}) {
+			across.push_back(geometry::lift(geometry::reduce(Vec2i64{line, 0} + corner, period), drop, period));
+		}
+		for (const std::int64_t copy : {-period, std::int64_t{0}, period}) {
+			std::vector<Vec2i64> copied;
+			for (const Vec2i64& corner : across) {
+				copied.push_back(corner + Vec2i64{copy, 0});
+			}
+			EXPECT_TRUE(seen.covers(copied)) << "across the rim, the copy " << copy;
+		}
+
+		// From west of the line to past the pending shape: the far end of the last seen stretch, in the start's copy.
+		const Vec2i64				 from = at(-20.0, 3.0);
+		const std::optional<Vec2i64> last = seen.lastSeenToward(from, at(80.0, 3.0));
+		ASSERT_TRUE(last.has_value());
+		EXPECT_LE(std::abs(geometry::relative(*last, from, period).x - 90000), 2) << "ends 90 m on from the start";
+		EXPECT_EQ(geometry::lift(*last, from, period), *last) << "in the start's copy";
+
+		const auto boxesHold = [&seen](const Vec2i64& low, const Vec2i64& high, const Vec2i64& point) {
+			std::vector<SeenArea::Box> boxes;
+			seen.appendSeenBoxes(low, high, boxes);
+			return std::ranges::any_of(boxes, [&point](const SeenArea::Box& box) {
+				return point.x >= box.low.x && point.x <= box.high.x && point.y >= box.low.y && point.y <= box.high.y;
+			});
+		};
+		for (const std::int64_t copy : {-period, std::int64_t{0}, period}) {
+			const Vec2i64 low = geometry::lift(at(-60.0, -60.0), drop, period) + Vec2i64{copy, 0};
+			const Vec2i64 high = low + metres(160.0, 120.0);
+			EXPECT_TRUE(boxesHold(low, high, low + metres(50.0, 63.0))) << "west of the line, the copy " << copy;
+			EXPECT_TRUE(boxesHold(low, high, low + metres(70.0, 63.0))) << "east of the line, the copy " << copy;
+			EXPECT_TRUE(boxesHold(low, high, low + metres(105.0, 63.0))) << "the pending shape, the copy " << copy;
+		}
+
+		drain(seen);
+		for (const std::int64_t copy : {-period, std::int64_t{0}, period}) {
+			EXPECT_TRUE(seen.isSeen(at(45.0, 3.0) + Vec2i64{copy, 0})) << "committed, the copy " << copy;
+			const Vec2i64 low = geometry::lift(at(-60.0, -60.0), drop, period) + Vec2i64{copy, 0};
+			EXPECT_TRUE(boxesHold(low, low + metres(160.0, 120.0), low + metres(105.0, 63.0))) << "committed, the copy " << copy;
+		}
+		EXPECT_TRUE(seen.covers(eastward));
 	}
 }

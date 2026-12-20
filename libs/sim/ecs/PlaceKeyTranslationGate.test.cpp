@@ -1,7 +1,7 @@
 // The translation gate for the place key (docs/technical/world-coordinates.md section 10, section 13 step 15): things
 // a few centimetres apart, either side of the scenario origin's axes and on its cell edges, share a key exactly when
 // they share a 0.1 m cell and a definition, and a colonist's memory of them answers the same, with the scenario at
-// the landing, a few chunks over, 3,000 km and 10,000 km out on the landing-laid sheet, and astride the small wrapping
+// the landing, a few chunks over, 3,000 km and 10,000 km out on the Earth-sized main sheet, and astride the small wrapping
 // sheet's seam.
 
 #include "PlaceKey.h"
@@ -113,10 +113,10 @@ namespace ecs {
 		EXPECT_TRUE(base.knownAfterForgetting[1]) << "a thing 10 cm east of a forgotten one is still known";
 		EXPECT_FALSE(base.knownAfterForgetting[15]) << "forgetting one forgets the other in its cell";
 
-		expectSame("landing-laid sheet, south-west of the landing", {world::Sheet::Main, -1, -1}, base);
-		expectSame("landing-laid sheet, a few chunks over", {world::Sheet::Main, 8, -2}, base);
-		expectSame("landing-laid sheet, 3,000 km east and 1,000 km south", {world::Sheet::Main, 6003, -1998}, base);
-		expectSame("landing-laid sheet, just over 10,000 km east", {world::Sheet::Main, 19532, 0}, base);
+		expectSame("Earth-sized main sheet, south-west of the sheet's zero", {world::Sheet::Main, -1, -1}, base);
+		expectSame("Earth-sized main sheet, a few chunks over", {world::Sheet::Main, 8, -2}, base);
+		expectSame("Earth-sized main sheet, 3,000 km east and 1,000 km south", {world::Sheet::Main, 6003, -1998}, base);
+		expectSame("Earth-sized main sheet, just over 10,000 km east", {world::Sheet::Main, 19532, 0}, base);
 
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
 		expectSame("small wrapping sheet", {world::Sheet::Main, 5, 3}, base);
@@ -133,9 +133,8 @@ namespace ecs {
 		EXPECT_NE(placeKey(westOfTheSeam, 1), placeKey(world::test::TestPoints{world::test::origin({world::Sheet::Main, 0, -2})}(0.05, 0.25), 1));
 	}
 
-	// The key is the cell and the definition themselves: one column and row on two sheets are two places, and so are two
-	// cells 2^32 columns (429,497 km) apart, which a key packed into 64 bits made one.
-	TEST(PlaceKeyTranslationGate, KeysTellSheetsAndFarColumnsApart) {
+	// The key is the cell and the definition themselves: one column and row on two sheets are two places.
+	TEST(PlaceKeyTranslationGate, KeysTellSheetsApart) {
 		const geometry::Vec2i64 spot{1'250, -730};
 		const PlaceKey			onMain = placeKey(world::WorldPoint::fromMillimeters(world::Sheet::Main, spot), 1);
 		const PlaceKey			onNorth = placeKey(world::WorldPoint::fromMillimeters(world::Sheet::North, spot), 1);
@@ -145,13 +144,6 @@ namespace ecs {
 		EXPECT_NE(onMain, onNorth);
 		EXPECT_NE(onMain, onSouth);
 		EXPECT_NE(onNorth, onSouth);
-
-		constexpr std::int64_t kColumnsApart = std::int64_t{1} << 32;
-		const PlaceKey far = placeKey(world::WorldPoint::fromMillimeters(world::Sheet::Main, {spot.x + kColumnsApart * 100, spot.y}), 1);
-		EXPECT_EQ(far.column, onMain.column + kColumnsApart);
-		EXPECT_EQ(far.row, onMain.row);
-		EXPECT_NE(far, onMain);
-		EXPECT_NE(std::hash<PlaceKey>{}(far), std::hash<PlaceKey>{}(onMain));
 	}
 
 } // namespace ecs

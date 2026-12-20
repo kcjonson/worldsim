@@ -4,15 +4,19 @@
 
 #include "world/coordinates/Sheet.h"
 
+#include <worldgen/sampling/ChunkSize.h>
+
 #include <cstdint>
 #include <functional>
 
 namespace world {
 
 /// Constants for chunk system
-inline constexpr int32_t kChunkSize = 512;	// Tiles per chunk dimension
+inline constexpr int32_t kChunkSize = worldgen::kChunkMeters;	// Tiles per chunk dimension, one a metre
 inline constexpr float kTileSize = 1.0F;	// Meters per tile
 inline constexpr float kChunkWorldSize = static_cast<float>(kChunkSize) * kTileSize; // Meters per chunk dimension
+inline constexpr std::int64_t kChunkMillimeters = std::int64_t{kChunkSize} * 1'000;	 // Millimetres per chunk dimension
+inline constexpr std::int64_t kChunkMicrometers = kChunkMillimeters * 1'000;			 // Micrometres per chunk dimension
 
 /// Apron width in tiles on every side of a chunk's own 512x512 square. The
 /// terrain-polygon builder works over the chunk plus this apron so two adjacent

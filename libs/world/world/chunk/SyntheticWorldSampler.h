@@ -17,12 +17,14 @@ namespace world {
 
 	struct SyntheticMap {
 		Biome biome = Biome::TemperateGrassland;
-		/// No pond: no water anywhere.
+		/// No pond: no water anywhere. Its centre is in metres from the sheet's zero; a chunk gathers it in its
+		/// own frame, the short way round the sheet.
 		std::optional<worldgen::PondNetwork2D::Pond> pond;
 	};
 
 	class SyntheticWorldSampler : public IWorldSampler {
 	  public:
+		/// Laid on the test's active grid.
 		SyntheticWorldSampler(uint64_t worldSeed, SyntheticMap syntheticMap);
 
 		[[nodiscard]] ChunkSampleResult sampleChunk(ChunkCoordinate coord) const override;

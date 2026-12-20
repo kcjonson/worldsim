@@ -34,8 +34,8 @@ namespace world_sim {
 	/// Holds initialized world state for transfer between loading and game scenes.
 	/// Uses static SetPending()/Take() pattern for scene-to-scene handoff.
 	struct GameWorldState {
-		/// The world's grid (world-coordinates.md 13: the landing-laid sheet until the planet's main sheet), installed
-		/// when the load begins, before any worker starts. First, so it outlives everything else here; GameScene takes it.
+		/// The world's grid, the planet's main sheet, installed once the planet is known, before any worker starts.
+		/// First, so it outlives everything else here; GameScene takes it.
 		std::unique_ptr<world::WorldGrid::Scope> grid;
 
 		std::unique_ptr<world::ChunkManager>	   chunkManager;
@@ -51,9 +51,11 @@ namespace world_sim {
 		/// GameScene can pass it to DevCommandHandler for /api/state?what=landing.
 		std::shared_ptr<const worldgen::GeneratedWorld> planet;
 
-		/// Where the crew lands: the 2D world origin, its tile, and the raw drop beside its water. GameScene
+		/// Where the crew lands: the landing point, its tile, and the raw drop beside its water. GameScene
 		/// snaps the drop to a cleared, on-mesh walkable tile center before spawning.
 		worldgen::LandingSite landing;
+		/// The landing's origin on the grid: what the drop and the dev coordinates are measured from.
+		world::WorldPoint landingPoint;
 
 		/// Where planet time 0 is in the orbit and the clock then, set at the landing (startClock). Kept for the session
 		/// like the colony; it belongs in the session save when there is one.

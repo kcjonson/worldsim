@@ -1,5 +1,6 @@
 #include "world/coordinates/WorldPoint.h"
 
+#include "world/coordinates/Nanometers.h"
 #include "world/coordinates/WorldGrid.h"
 #include "world/coordinates/WorldPointTestSupport.h"
 
@@ -14,7 +15,7 @@ using namespace world;
 
 namespace {
 
-	constexpr double kChunkMeters = 512.0;
+	constexpr double kChunkMeters = kChunkSize;
 	constexpr double kSmallWidthMeters = test::kSmallSheetColumns * kChunkMeters;
 
 	class SmallSheetPointTest : public ::testing::Test {
@@ -23,9 +24,9 @@ namespace {
 		const test::TestPoints at{test::origin()};
 	};
 
-	class LandingLaidPointTest : public ::testing::Test {
+	class EarthSheetPointTest : public ::testing::Test {
 	  protected:
-		WorldGrid::Scope	   grid{WorldGrid::landingLaid()};
+		WorldGrid::Scope	   grid{test::earthSheet()};
 		const test::TestPoints at{test::origin()};
 	};
 
@@ -119,30 +120,45 @@ TEST(WorldPointPlanetTest, LerpIsExactAtTheEndsFarApart) {
 	EXPECT_EQ(lerp(start, end, 0.0), start);
 }
 
-TEST_F(LandingLaidPointTest, ChunkIsFlooredForNegativeCoordinates) {
-	EXPECT_EQ(at(-0.5, -512.0).chunk(), ChunkCoordinate(Sheet::Main, -1, -1));
-	EXPECT_EQ(at(-512.0, -512.000000001).chunk(), ChunkCoordinate(Sheet::Main, -1, -2));
-	EXPECT_EQ(at(-1e-9, 0.0).chunk(), ChunkCoordinate(Sheet::Main, -1, 0));
+// West of the sheet's zero is its last columns.
+TEST_F(EarthSheetPointTest, ChunkIsFlooredForNegativeCoordinates) {
+	const std::int32_t lastColumn = WorldGrid::active().columnsAround() - 1;
+	EXPECT_EQ(at(-0.5, -512.0).chunk(), ChunkCoordinate(Sheet::Main, lastColumn, -1));
+	EXPECT_EQ(at(-512.0, -512.000000001).chunk(), ChunkCoordinate(Sheet::Main, lastColumn, -2));
+	EXPECT_EQ(at(-1e-9, 0.0).chunk(), ChunkCoordinate(Sheet::Main, lastColumn, 0));
 	EXPECT_DOUBLE_EQ(at(-1e-9, 0.0).metersInChunk().x, 511.999999999);
 	EXPECT_EQ(at(-512.0, -1024.0).metersInChunk(), glm::dvec2(0.0, 0.0));
 }
 
-TEST_F(LandingLaidPointTest, MillimeterRoundingTiesUp) {
+TEST_F(EarthSheetPointTest, MillimeterRoundingTiesUp) {
+	const std::int64_t widthMm = WorldGrid::active().widthNanometers() / nanometers::kPerMillimeter;
 	EXPECT_EQ(at(0.0005, 0.0015).millimeters(), geometry::Vec2i64(1, 2));
-	EXPECT_EQ(at(-0.0005, -0.0015).millimeters(), geometry::Vec2i64(0, -1));
+	EXPECT_EQ(at(0.0015, -0.0015).millimeters(), geometry::Vec2i64(2, -1));
 	EXPECT_EQ(at(0.000499999, -0.000500001).millimeters(), geometry::Vec2i64(0, -1));
-	EXPECT_EQ(at(-2.0004, 2.0006).millimeters(), geometry::Vec2i64(-2000, 2001));
+	EXPECT_EQ(at(2.0006, -2.0004).millimeters(), geometry::Vec2i64(2001, -2000));
+	EXPECT_EQ(at(-2.0004, 2.0006).millimeters(), geometry::Vec2i64(widthMm - 2000, 2001)) << "west of the seam";
 }
 
-TEST_F(LandingLaidPointTest, FromMillimetersIsOnTheLattice) {
-	const WorldPoint place = WorldPoint::fromMillimeters(Sheet::Main, {-12'345, 67'890});
+// A place within half a millimetre below the sheet's width rounds onto the seam, which is column 0, not the width.
+TEST_F(EarthSheetPointTest, MillimetersAtTheSeamAreReduced) {
+	const std::int64_t widthMm = WorldGrid::active().widthNanometers() / nanometers::kPerMillimeter;
+	EXPECT_EQ(at(-0.0000004, 3.0).millimeters(), geometry::Vec2i64(0, 3000)) << "0.4 um west of the seam";
+	EXPECT_EQ(at(0.0000004, 3.0).millimeters(), geometry::Vec2i64(0, 3000)) << "0.4 um east of the seam";
+	EXPECT_EQ(at(-0.0004, 3.0).millimeters(), geometry::Vec2i64(0, 3000)) << "0.4 mm west of the seam";
+	EXPECT_EQ(at(-0.0005, 3.0).millimeters(), geometry::Vec2i64(0, 3000)) << "a tie at the seam rounds up onto it";
+	EXPECT_EQ(at(-0.0006, 3.0).millimeters(), geometry::Vec2i64(widthMm - 1, 3000));
+}
+
+TEST_F(EarthSheetPointTest, FromMillimetersIsOnTheLattice) {
+	const std::int64_t widthMm = WorldGrid::active().widthNanometers() / nanometers::kPerMillimeter;
+	const WorldPoint   place = WorldPoint::fromMillimeters(Sheet::Main, {-12'345, 67'890});
 	EXPECT_TRUE(place.onMillimeterLattice());
-	EXPECT_EQ(place.millimeters(), geometry::Vec2i64(-12'345, 67'890));
+	EXPECT_EQ(place.millimeters(), geometry::Vec2i64(widthMm - 12'345, 67'890)) << "reduced onto the sheet";
 	EXPECT_EQ(place, at(-12.345, 67.89));
 	EXPECT_FALSE((place + glm::dvec2(1e-9, 0.0)).onMillimeterLattice());
 }
 
-TEST_F(LandingLaidPointTest, SheetRidesInTheTopBitsOfY) {
+TEST_F(EarthSheetPointTest, SheetRidesInTheTopBitsOfY) {
 	const WorldPoint onCap = WorldPoint::fromMillimeters(Sheet::North, {5, -7});
 	const WorldPoint onMain = WorldPoint::fromMillimeters(Sheet::Main, {5, -7});
 	EXPECT_EQ(onCap.sheet(), Sheet::North);
@@ -157,13 +173,13 @@ TEST_F(LandingLaidPointTest, SheetRidesInTheTopBitsOfY) {
 	EXPECT_EQ(WorldPoint::fromMillimeters(Sheet::South, {0, -1}).millimeters(), geometry::Vec2i64(0, -1));
 }
 
-TEST_F(LandingLaidPointTest, AddingRoundsToTheNearestNanometer) {
+TEST_F(EarthSheetPointTest, AddingRoundsToTheNearestNanometer) {
 	EXPECT_EQ(offsetExact(at(0.0, 0.0), at(0.0, 0.0) + glm::dvec2(0.4e-9, -0.4e-9)), glm::dvec2(0.0, 0.0));
 	EXPECT_EQ(offsetExact(at(0.0, 0.0), at(0.0, 0.0) + glm::dvec2(0.6e-9, -0.6e-9)), glm::dvec2(1e-9, -1e-9));
 }
 
 #ifdef NDEBUG
-TEST_F(LandingLaidPointTest, NonFiniteOffsetLeavesThePointUnchanged) {
+TEST_F(EarthSheetPointTest, NonFiniteOffsetLeavesThePointUnchanged) {
 	const WorldPoint place = at(3.0, 4.0);
 	EXPECT_EQ(place + glm::vec2(std::numeric_limits<float>::quiet_NaN(), 0.0F), place);
 	EXPECT_EQ(place + glm::dvec2(0.0, std::numeric_limits<double>::infinity()), place);

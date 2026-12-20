@@ -13,6 +13,7 @@
 
 #include <worldgen/grid/SphereGrid.h>
 
+#include <glm/geometric.hpp>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -20,6 +21,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <utility>
 #include <vector>
 
 using namespace world;
@@ -45,7 +47,7 @@ uint32_t countWater(const Chunk& chunk) {
 // it off the stack.
 std::unique_ptr<Chunk> generateChunk(ChunkCoordinate coord, ChunkSampleResult result,
                                      uint64_t seed) {
-    auto chunk = std::make_unique<Chunk>(coord, std::move(result), seed);
+    auto chunk = std::make_unique<Chunk>(coord, std::move(result), seed, WorldGrid::active());
     chunk->generate();
     return chunk;
 }
@@ -122,31 +124,23 @@ TEST(GeneratedWorldSamplerRivers, RiverWaterCarriesDepthFromWidth) {
     EXPECT_GT(maxDepth, 120) << "a wide carved river should render well below the deepest, not at the shallow floor";
 }
 
-// The river source lands at local world (0,0) (GeneratedWorldSampler uses the
-// landing lat/lon as the origin), the shared corner of chunks (0,0), (-1,0),
-// (0,-1), and (-1,-1). Chunk (-1,-1)'s own 512x512 square is x,y in [-512, 0),
-// which excludes (0,0); only its 8 m apron reaches across the corner to it. This
-// is the apron-AABB-expansion this task adds to sampleChunk (terrain-polygons-
-// architecture.md D4): before it, chunk (-1,-1) would gather no segments here.
+// The river source sits a few metres from the carved world's chunk corner, in one of the four chunks there. The
+// chunk across the corner from it doesn't hold the source in its own 512 x 512 square; only its 8 m apron reaches
+// across the corner to it. This is the apron-AABB-expansion sampleChunk takes (terrain-polygons-architecture.md
+// D4): without it, that chunk would gather no segments here.
 TEST(GeneratedWorldSamplerRivers, ApronReachesRiverJustAcrossChunkCorner) {
-    using namespace worldgen;
-    auto world = makeSemiDesertWorld();
+    const CarvedRiverWorld carved = makeCarvedRiverWorld();
+    const GeneratedWorldSampler sampler(carved.world, WorldGrid::active());
+    const glm::dvec2 fromCorner = offsetExact(WorldPoint(WorldGrid::active(), carved.corner, glm::dvec2(0.0)), carved.source);
+    ASSERT_LT(glm::length(fromCorner), 8.0) << "the source sits at the corner";
+    const int32_t east = fromCorner.x >= 0.0 ? 0 : -1;
+    const int32_t north = fromCorner.y >= 0.0 ? 0 : -1;
 
-    const TileId source = world->grid->fromLatLon(0.0, 0.0);
-    const TileId mouth = world->grid->fromLatLon(0.0, 40.0);
-    carveRiver(*world, source, mouth);
-
-    double lat = 0.0;
-    double lon = 0.0;
-    world->grid->latLonOf(source, lat, lon);
-
-    GeneratedWorldSampler sampler(world, lat, lon);
-
-    ChunkSampleResult originResult = sampler.sampleChunk(ChunkCoordinate(Sheet::Main, 0, 0));
-    ChunkSampleResult farCornerResult = sampler.sampleChunk(ChunkCoordinate(Sheet::Main, -1, -1));
+    ChunkSampleResult originResult = sampler.sampleChunk(carved.chunk(east, north));
+    ChunkSampleResult farCornerResult = sampler.sampleChunk(carved.chunk(-1 - east, -1 - north));
 
     EXPECT_FALSE(originResult.riverSegments.empty())
-        << "the chunk touching the river source directly must gather it";
+        << "the chunk holding the river source must gather it";
     EXPECT_FALSE(farCornerResult.riverSegments.empty())
         << "the diagonal neighbor's 8 m apron must reach the river just across its corner";
 }
@@ -156,12 +150,7 @@ TEST(GeneratedWorldSamplerRivers, NoDrainageMeansNoWater) {
     auto world = makeSemiDesertWorld();
     // No river flags, downhill stays 0xFF everywhere (allocate default): a dry world.
 
-    const TileId source = world->grid->fromLatLon(0.0, 0.0);
-    double lat = 0.0;
-    double lon = 0.0;
-    world->grid->latLonOf(source, lat, lon);
-
-    GeneratedWorldSampler sampler(world, lat, lon);
+    GeneratedWorldSampler sampler(world, WorldGrid::active());
     ChunkSampleResult result = sampler.sampleChunk(ChunkCoordinate(Sheet::Main, 0, 0));
     EXPECT_TRUE(result.riverSegments.empty());
 
@@ -183,24 +172,22 @@ TEST(GeneratedWorldSamplerRivers, TileWaterMatchesTrueWidthRule) {
     // matters.
     const RealRiverWorld& real = realRiverWorld();
 
-    // A few chunks along the trunk and around its headwater feeders (chunk (0,0)
-    // sits on the source, where the headwater springs fan out and taper).
-    const std::array<ChunkCoordinate, 5> coords = {
-        ChunkCoordinate(Sheet::Main, 0, 0), ChunkCoordinate(Sheet::Main, 1, 0), ChunkCoordinate(Sheet::Main, 0, 1),
-        ChunkCoordinate(Sheet::Main, -1, 0), ChunkCoordinate(Sheet::Main, 0, -1)};
+    // A few chunks along the trunk and around its headwater feeders, as steps from the carved world's corner (chunk
+    // (0,0) sits at the source, where the headwater springs fan out and taper).
+    const CarvedRiverWorld carved = makeCarvedRiverWorld();
+    const std::array<std::pair<int32_t, int32_t>, 5> steps = {{{0, 0}, {1, 0}, {0, 1}, {-1, 0}, {0, -1}}};
 
     bool sawSubFloorSegment = false;
     bool sawWaterTile = false;
     bool sawTileOnlyTheFloorCovered = false;
-    for (size_t ci = 0; ci < coords.size(); ++ci) {
-        const ChunkCoordinate coord = coords[ci];
+    for (size_t ci = 0; ci < steps.size(); ++ci) {
+        const ChunkCoordinate coord = carved.chunk(steps[ci].first, steps[ci].second);
         // The shared river world holds every chunk here but (0, 1); that one is generated
         // from the same carved world the same way.
         std::unique_ptr<Chunk> generated;
-        const auto shared = real.chunks.find({coord.column(), coord.row()});
+        const auto shared = real.chunks.find(steps[ci]);
         if (shared == real.chunks.end()) {
-            const CarvedRiverWorld carved = makeCarvedRiverWorld();
-            const GeneratedWorldSampler sampler(carved.world, carved.landingLat, carved.landingLon);
+            const GeneratedWorldSampler sampler(carved.world, WorldGrid::active());
             generated = generateChunk(coord, sampler.sampleChunk(coord), sampler.getWorldSeed());
         }
         const Chunk* chunk = generated ? generated.get() : shared->second.get();
@@ -209,7 +196,8 @@ TEST(GeneratedWorldSamplerRivers, TileWaterMatchesTrueWidthRule) {
             if (s.halfWidth0 < 0.8f || s.halfWidth1 < 0.8f) sawSubFloorSegment = true;
         }
 
-        const glm::dvec2 origin(static_cast<double>(coord.column()) * kChunkSize, static_cast<double>(coord.row()) * kChunkSize);
+        // The segments are in the chunk's own frame.
+        const glm::dvec2 origin(0.0);
 
         // Around each sub-floor segment's midpoint in this chunk, look for a tile
         // the old floor would have made water that is land at true width.

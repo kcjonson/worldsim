@@ -35,12 +35,14 @@ class ChunkNeighborhood {
 	/// `sample` must carry the neighborhood corner lattice
 	/// (fillNeighborhoodCorners) and outlive this.
 	ChunkNeighborhood(
-		ChunkCoordinate coord, const ChunkSampleResult& sample, uint64_t worldSeed, const WorldGrid& grid = WorldGrid::landingLaid()
+		ChunkCoordinate coord, const ChunkSampleResult& sample, uint64_t worldSeed, const WorldGrid& grid
 	);
 
 	[[nodiscard]] ChunkCoordinate coord() const { return center; }
-	/// The chunk at offset (dx, dy), each in [-1, 1], in held numbering (heldChunkOf): no wrap until step 17.
+	/// The chunk at offset (dx, dy), each in [-1, 1]: WorldGrid::marginNeighbor, since a chunk in a sheet's last row
+	/// still builds its margin past the edge.
 	[[nodiscard]] ChunkCoordinate neighbor(int32_t dx, int32_t dy) const;
+	[[nodiscard]] const WorldGrid& sheet() const { return grid; }
 	[[nodiscard]] uint64_t worldSeed() const { return seed; }
 
 	/// The biomes of the chunk at offset (dx, dy), each in [-1, 1].

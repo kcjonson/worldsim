@@ -3,10 +3,13 @@
 
 #include "worldgen/sampling/LandingSite.h"
 
+#include "worldgen/data/PhysicalConstants.h"
 #include "worldgen/pipeline/PlanetGenerator.test.h"
+#include "worldgen/sampling/MainSheet.test.h"
 #include "worldgen/sampling/PlanetSampler.h"
 #include "worldgen/sampling/RiverNetwork2D.h"
 #include "worldgen/sampling/RiverWorld.test.h"
+#include "worldgen/sampling/SheetMapping.h"
 
 #include <gtest/gtest.h>
 
@@ -15,6 +18,7 @@
 #include <cmath>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <stop_token>
 #include <vector>
 
@@ -29,6 +33,12 @@ using test_support::GrasslandBlock;
 using test_support::grasslandWorld;
 
 std::shared_ptr<GeneratedWorld> makeWorld() { return grasslandWorld(GrasslandBlock{}); }
+
+constexpr double kMainSheetWidth = 55296.0 * 512.0; // Earth radius, docs/technical/world-coordinates.md 2.1
+constexpr int    kMainSheetRowsEachWay = 11590;     // its rows each way of the equator, the same section
+
+// The main sheet of an Earth-sized planet, the one every fixture world here is.
+SheetMapping earthSheet() { return test_support::mainSheetOf(kEarthRadiusMeters); }
 
 BiomeProvisionTable grasslandProvisions() {
     BiomeProvisionTable provisions{};
@@ -51,6 +61,7 @@ void expectSameLanding(const LandingSite& actual, const LandingSite& expected) {
     EXPECT_EQ(actual.spawn.yMeters, expected.spawn.yMeters);
     EXPECT_EQ(actual.spawn.water, expected.spawn.water);
     EXPECT_EQ(actual.assessment.water, expected.assessment.water);
+    EXPECT_EQ(actual.refused, expected.refused);
 }
 
 // A river carved from (lat, -10) eastward, and the resolution of a pick off its source tile's centre.
@@ -126,6 +137,14 @@ struct NarrowLandFixture {
     TileId                          narrow{kInvalidTile};
     TileId                          riverNeighbour{kInvalidTile};
 };
+
+// The fixture's main sheet, life size at the narrow tile: the planet is sized so its tiles are 140 m apart, too
+// small for the sheet's 256-chunk column groups, so the width is the circumference at the narrow tile's latitude.
+SheetMapping lifeSizeAtNarrow(const NarrowLandFixture& fixture) {
+    const double radius = fixture.world->derived.planetRadiusMeters;
+    const double latitude = centreOf(*fixture.world, fixture.narrow).latDeg * std::numbers::pi / 180.0;
+    return SheetMapping::mainSheet(radius, std::round(2.0 * std::numbers::pi * radius * std::cos(latitude)));
+}
 
 NarrowLandFixture narrowLand() {
     constexpr double kTileSpacingMeters = 140.0;
@@ -258,7 +277,7 @@ TEST(LandingSiteResolution, PickOnRiverTileResolvesToItsCentre) {
     const LatLon pick{centre.latDeg + 0.3, centre.lonDeg - 0.2};
     ASSERT_EQ(fixture.world->grid->fromLatLon(pick.latDeg, pick.lonDeg), fixture.source);
 
-    const LandingSite site = resolveLandingSite(fixture.world, grasslandProvisions(), pick);
+    const LandingSite site = resolveLandingSite(fixture.world, grasslandProvisions(), earthSheet(), pick);
     EXPECT_EQ(site.origin.latDeg, centre.latDeg);
     EXPECT_EQ(site.origin.lonDeg, centre.lonDeg);
     EXPECT_EQ(site.tile, fixture.source);
@@ -267,7 +286,7 @@ TEST(LandingSiteResolution, PickOnRiverTileResolvesToItsCentre) {
     EXPECT_NEAR(site.spawn.waterDistanceMeters, kLandingWaterDistanceMeters, kLandingWaterDistanceToleranceMeters);
     EXPECT_TRUE(site.recommended());
 
-    expectSameLanding(resolveLandingSite(fixture.world, grasslandProvisions(), site.origin), site);
+    expectSameLanding(resolveLandingSite(fixture.world, grasslandProvisions(), earthSheet(), site.origin), site);
 }
 
 TEST(LandingSiteResolution, PickOneTileFromRiverResolvesToTheRiverTile) {
@@ -283,25 +302,25 @@ TEST(LandingSiteResolution, PickOneTileFromRiverResolvesToTheRiverTile) {
     }
     ASSERT_NE(dry, kInvalidTile);
 
-    const LandingSite site = resolveLandingSite(fixture.world, grasslandProvisions(), centreOf(world, dry));
+    const LandingSite site = resolveLandingSite(fixture.world, grasslandProvisions(), earthSheet(), centreOf(world, dry));
     ASSERT_EQ(site.feature, FreshWaterFeature::River);
     EXPECT_NE(world.data.flags[site.tile] & kFlagRiver, 0) << "the landing tile is the river tile";
     const LatLon riverCentre = centreOf(world, site.tile);
     EXPECT_EQ(site.origin.latDeg, riverCentre.latDeg);
     EXPECT_EQ(site.origin.lonDeg, riverCentre.lonDeg);
 
-    expectSameLanding(resolveLandingSite(fixture.world, grasslandProvisions(), site.origin), site);
+    expectSameLanding(resolveLandingSite(fixture.world, grasslandProvisions(), earthSheet(), site.origin), site);
 }
 
 TEST(LandingSiteResolution, RiverTilePastFortyFiveDegreesIsRecommendedButNeverSuggested) {
     const RiverFixture fixture = riverAtLatitude(52.0);
     const LandingSite site =
-        resolveLandingSite(fixture.world, grasslandProvisions(), centreOf(*fixture.world, fixture.source));
+        resolveLandingSite(fixture.world, grasslandProvisions(), earthSheet(), centreOf(*fixture.world, fixture.source));
     EXPECT_GT(std::abs(site.origin.latDeg), 45.0);
     EXPECT_TRUE(site.recommended());
-    expectSameLanding(resolveLandingSite(fixture.world, grasslandProvisions(), site.origin), site);
+    expectSameLanding(resolveLandingSite(fixture.world, grasslandProvisions(), earthSheet(), site.origin), site);
 
-    EXPECT_TRUE(findSuggestedLandingSites(fixture.world, grasslandProvisions(), {}).empty())
+    EXPECT_TRUE(findSuggestedLandingSites(fixture.world, grasslandProvisions(), earthSheet(), {}).empty())
         << "the river past the latitude cut is the only fresh water";
 }
 
@@ -309,7 +328,7 @@ TEST(LandingSiteResolution, DryPickStaysAtThePick) {
     auto world = makeWorld();
     const LatLon pick{1.3, 2.1};
 
-    const LandingSite site = resolveLandingSite(world, grasslandProvisions(), pick);
+    const LandingSite site = resolveLandingSite(world, grasslandProvisions(), earthSheet(), pick);
     EXPECT_EQ(site.origin.latDeg, pick.latDeg);
     EXPECT_EQ(site.origin.lonDeg, pick.lonDeg);
     EXPECT_EQ(site.tile, world->grid->fromLatLon(pick.latDeg, pick.lonDeg));
@@ -317,7 +336,7 @@ TEST(LandingSiteResolution, DryPickStaysAtThePick) {
     EXPECT_EQ(site.assessment.water, WaterClass::RainFed);
     EXPECT_FALSE(site.recommended());
 
-    expectSameLanding(resolveLandingSite(world, grasslandProvisions(), site.origin), site);
+    expectSameLanding(resolveLandingSite(world, grasslandProvisions(), earthSheet(), site.origin), site);
 
     // A neighbour below sea level with no flag is water, and salt: the same pick is then coastal.
     std::array<TileId, 6> neighbours{};
@@ -325,7 +344,7 @@ TEST(LandingSiteResolution, DryPickStaysAtThePick) {
     world->data.elevation[neighbours[0]] = -100.0f;
     ASSERT_EQ(world->data.flags[neighbours[0]], 0);
     EXPECT_TRUE(isWaterTile(*world, neighbours[0]));
-    EXPECT_EQ(resolveLandingSite(world, grasslandProvisions(), pick).assessment.water, WaterClass::Coastal);
+    EXPECT_EQ(resolveLandingSite(world, grasslandProvisions(), earthSheet(), pick).assessment.water, WaterClass::Coastal);
 }
 
 // The search on a narrow strip finds fresh water but no dry point 30 m from it; that drop is not a
@@ -334,11 +353,13 @@ TEST(LandingSiteResolution, NarrowLandIsNotALandingAndTheNextAnchorIsTried) {
     const NarrowLandFixture fixture = narrowLand();
     const LatLon            narrowCentre = centreOf(*fixture.world, fixture.narrow);
 
-    const SpawnSite narrowDrop = findWatersideSpawn(fixture.world, narrowCentre.latDeg, narrowCentre.lonDeg);
+    const SheetMapping sheet = lifeSizeAtNarrow(fixture);
+    ASSERT_NEAR(sheet.localScale(sheet.toSheet(narrowCentre).y), 1.0, 1e-3);
+    const SpawnSite    narrowDrop = findWatersideSpawn(fixture.world, sheet, sheet.toSheet(narrowCentre));
     ASSERT_TRUE(narrowDrop.water == SpawnWater::River || narrowDrop.water == SpawnWater::Lake);
     ASSERT_FALSE(narrowDrop.clear) << "the narrow tile's best point is " << narrowDrop.waterDistanceMeters << " m from water";
 
-    const LandingSite site = resolveLandingSite(fixture.world, grasslandProvisions(), narrowCentre);
+    const LandingSite site = resolveLandingSite(fixture.world, grasslandProvisions(), sheet, narrowCentre);
     EXPECT_EQ(site.tile, fixture.riverNeighbour);
     const LatLon neighbourCentre = centreOf(*fixture.world, fixture.riverNeighbour);
     EXPECT_EQ(site.origin.latDeg, neighbourCentre.latDeg);
@@ -347,7 +368,7 @@ TEST(LandingSiteResolution, NarrowLandIsNotALandingAndTheNextAnchorIsTried) {
     EXPECT_TRUE(site.spawn.clear);
     EXPECT_NEAR(site.spawn.waterDistanceMeters, kLandingWaterDistanceMeters, kLandingWaterDistanceToleranceMeters);
 
-    expectSameLanding(resolveLandingSite(fixture.world, grasslandProvisions(), site.origin), site);
+    expectSameLanding(resolveLandingSite(fixture.world, grasslandProvisions(), sheet, site.origin), site);
 }
 
 TEST(LandingSiteResolution, PickBesideLakeResolvesToItsShore) {
@@ -357,7 +378,7 @@ TEST(LandingSiteResolution, PickBesideLakeResolvesToItsShore) {
     world->grid->neighbors(land, neighbours);
     addLake(*world, neighbours[0]);
 
-    const LandingSite site = resolveLandingSite(world, grasslandProvisions(), centreOf(*world, land));
+    const LandingSite site = resolveLandingSite(world, grasslandProvisions(), earthSheet(), centreOf(*world, land));
     ASSERT_EQ(site.feature, FreshWaterFeature::Lake);
     EXPECT_EQ(site.tile, land);
     EXPECT_EQ(site.spawn.water, SpawnWater::Lake);
@@ -365,14 +386,15 @@ TEST(LandingSiteResolution, PickBesideLakeResolvesToItsShore) {
 
     // The shore read independently, rings 0.5 m apart round the drop: the first water is the lake, a
     // sample step either side of the reported distance.
-    const PlanetSampler sampler(world, site.origin.latDeg, site.origin.lonDeg);
+    const WorldPos2d    origin = earthSheet().toSheet(site.origin);
+    const PlanetSampler sampler(world, earthSheet());
     double              nearestLake = -1.0;
     for (double radius = 0.0; nearestLake < 0.0 && radius <= 40.0; radius += 0.5) {
         const int points = std::max(1, static_cast<int>(std::ceil(2.0 * std::numbers::pi * radius / 0.5)));
         for (int i = 0; i < points && nearestLake < 0.0; ++i) {
             const double angle = 2.0 * std::numbers::pi * i / points;
-            const auto   sample = sampler.sampleAt(site.spawn.xMeters + radius * std::cos(angle),
-                                                   site.spawn.yMeters + radius * std::sin(angle));
+            const auto   sample = sampler.sampleAt(origin.x + site.spawn.xMeters + radius * std::cos(angle),
+                                                   origin.y + site.spawn.yMeters + radius * std::sin(angle));
             if (!sample.water) continue;
             EXPECT_EQ(sample.weights[0].biome, Biome::Lake);
             nearestLake = radius;
@@ -382,12 +404,76 @@ TEST(LandingSiteResolution, PickBesideLakeResolvesToItsShore) {
     EXPECT_EQ(site.assessment.water, WaterClass::Lake);
     EXPECT_TRUE(site.recommended());
 
-    expectSameLanding(resolveLandingSite(world, grasslandProvisions(), site.origin), site);
+    expectSameLanding(resolveLandingSite(world, grasslandProvisions(), earthSheet(), site.origin), site);
+}
+
+// The last kJoinLineMarginRows rows before either join line, and everything past it, refuse a pick; the row
+// before them takes one. Land runs past the line, so no pick is refused for being water.
+TEST(LandingSiteJoinLine, APickInTheMarginOrPastTheLineIsRefused) {
+    auto               world = grasslandWorld(GrasslandBlock{.landLatDeg = 70.0});
+    const SheetMapping sheet = SheetMapping::mainSheet(world->derived.planetRadiusMeters, kMainSheetWidth);
+    ASSERT_EQ(static_cast<int>(std::floor(sheet.toSheet({60.0, 0.0}).y / 512.0)), kMainSheetRowsEachWay);
+    const double firstRefusedMeters = (kMainSheetRowsEachWay - kJoinLineMarginRows) * 512.0;
+    for (const double north : {1.0, -1.0}) {
+        const LatLon inside = sheet.toLatLon(1000.0, north * (firstRefusedMeters - 1.0));
+        const LatLon margin = sheet.toLatLon(1000.0, north * (firstRefusedMeters + 1.0));
+        ASSERT_FALSE(isWaterTile(*world, world->grid->fromLatLon(margin.latDeg, margin.lonDeg)));
+
+        EXPECT_FALSE(resolveLandingSite(world, grasslandProvisions(), sheet, inside).refused) << north;
+
+        const LandingSite refused = resolveLandingSite(world, grasslandProvisions(), sheet, margin);
+        EXPECT_TRUE(refused.refused) << north;
+        EXPECT_EQ(refused.origin.latDeg, margin.latDeg);
+        EXPECT_EQ(refused.origin.lonDeg, margin.lonDeg);
+        EXPECT_EQ(refused.feature, FreshWaterFeature::None);
+        EXPECT_EQ(refused.spawn.water, SpawnWater::None);
+        EXPECT_FALSE(refused.recommended());
+
+        EXPECT_TRUE(resolveLandingSite(world, grasslandProvisions(), sheet, LatLon{north * 75.0, 3.0}).refused)
+            << "past the line, " << north;
+    }
+}
+
+// A pick clear of the margin whose lake anchor lies in it lands at the pick: the anchor is passed over. On the
+// Earth-sized sheet the same pick lands on the lake.
+TEST(LandingSiteJoinLine, ALakeAnchorInTheMarginIsPassedOver) {
+    auto         world = makeWorld();
+    const TileId land = world->grid->fromLatLon(50.0, 0.0);
+    std::array<TileId, 6> neighbours{};
+    const uint32_t        count = world->grid->neighbors(land, neighbours);
+    TileId                lake = neighbours[0];
+    for (uint32_t i = 1; i < count; ++i) {
+        if (centreOf(*world, neighbours[i]).latDeg > centreOf(*world, lake).latDeg) lake = neighbours[i];
+    }
+    addLake(*world, lake);
+    const LatLon pick = centreOf(*world, land);
+    const double radius = world->derived.planetRadiusMeters;
+
+    const LandingSite onEarthSheet =
+        resolveLandingSite(world, grasslandProvisions(), SheetMapping::mainSheet(radius, kMainSheetWidth), pick);
+    ASSERT_EQ(onEarthSheet.feature, FreshWaterFeature::Lake);
+    ASSERT_GT(onEarthSheet.origin.latDeg, pick.latDeg) << "the lake anchor lies north of the pick";
+
+    // A sheet narrow enough that its margin rows run from the join line to between the pick and the anchor.
+    std::optional<SheetMapping> narrow;
+    for (int chunks = 1; chunks < 4096 && !narrow; ++chunks) {
+        const SheetMapping candidate = SheetMapping::mainSheet(radius, chunks * 512.0);
+        const double       rowsEachWay = std::floor(candidate.toSheet({60.0, 0.0}).y / 512.0);
+        const double       firstRefusedLatDeg = candidate.toLatLon(0.0, (rowsEachWay - kJoinLineMarginRows) * 512.0).latDeg;
+        if (firstRefusedLatDeg > pick.latDeg + 0.1 && firstRefusedLatDeg < onEarthSheet.origin.latDeg - 0.1) narrow.emplace(candidate);
+    }
+    ASSERT_TRUE(narrow.has_value());
+
+    const LandingSite site = resolveLandingSite(world, grasslandProvisions(), *narrow, pick);
+    EXPECT_FALSE(site.refused);
+    EXPECT_EQ(site.feature, FreshWaterFeature::None);
+    EXPECT_EQ(site.origin.latDeg, pick.latDeg);
+    EXPECT_EQ(site.origin.lonDeg, pick.lonDeg);
 }
 
 TEST(LandingSiteFinder, SitesMeetTheBarStandApartAndVaryByKindAndBiome) {
     const auto world = twoBiomeWorld();
-    const std::vector<LandingSite> sites = findSuggestedLandingSites(world, twoBiomeProvisions(), {});
+    const std::vector<LandingSite> sites = findSuggestedLandingSites(world, twoBiomeProvisions(), earthSheet(), {});
     ASSERT_FALSE(sites.empty());
     EXPECT_LE(sites.size(), kSuggestedSiteCount);
 
@@ -428,7 +514,7 @@ TEST(LandingSiteFinder, SitesMeetTheBarStandApartAndVaryByKindAndBiome) {
                                                                              kAmpleWoodSourcesPerSquareKilometer};
     SuggestedSiteQuery first;
     first.maximumSites = 1;
-    const std::vector<LandingSite> ranked = findSuggestedLandingSites(swapped, ampleForest, first);
+    const std::vector<LandingSite> ranked = findSuggestedLandingSites(swapped, ampleForest, earthSheet(), first);
     ASSERT_EQ(ranked.size(), 1u);
     EXPECT_EQ(ranked[0].feature, FreshWaterFeature::River);
     EXPECT_EQ(static_cast<Biome>(swapped->data.biome[ranked[0].tile]), Biome::TemperateDeciduousForest);
@@ -439,7 +525,7 @@ TEST(LandingSiteFinder, SitesMeetTheBarStandApartAndVaryByKindAndBiome) {
     // southern forest river still comes first.
     const SuggestedSiteQuery quickStart = quickStartSiteQuery();
     EXPECT_EQ(quickStart.preferredBiome, Biome::TemperateDeciduousForest);
-    const std::vector<LandingSite> preferred = findSuggestedLandingSites(swapped, twoBiomeProvisions(), quickStart);
+    const std::vector<LandingSite> preferred = findSuggestedLandingSites(swapped, twoBiomeProvisions(), earthSheet(), quickStart);
     ASSERT_EQ(preferred.size(), 1u);
     EXPECT_EQ(preferred[0].feature, FreshWaterFeature::River);
     EXPECT_EQ(static_cast<Biome>(swapped->data.biome[preferred[0].tile]), Biome::TemperateDeciduousForest);
@@ -450,18 +536,18 @@ TEST(LandingSiteFinder, SitesMeetTheBarStandApartAndVaryByKindAndBiome) {
 // Rivers outrank lakes, so without the cap every site would be a river; with lake sites to be had, the rivers
 // stop at kMaximumSitesOfOneKind and the rest are lakes.
 TEST(LandingSiteFinder, OneKindStopsAtItsCapWhileTheOtherHasSites) {
-    const std::vector<LandingSite> riversOnly = findSuggestedLandingSites(riversWestLakesEast(false), grasslandProvisions(), {});
+    const std::vector<LandingSite> riversOnly = findSuggestedLandingSites(riversWestLakesEast(false), grasslandProvisions(), earthSheet(), {});
     ASSERT_GT(countOf(riversOnly, FreshWaterFeature::River), kMaximumSitesOfOneKind) << "more river sites than the cap exist";
 
-    const std::vector<LandingSite> sites = findSuggestedLandingSites(riversWestLakesEast(true), grasslandProvisions(), {});
+    const std::vector<LandingSite> sites = findSuggestedLandingSites(riversWestLakesEast(true), grasslandProvisions(), earthSheet(), {});
     EXPECT_EQ(countOf(sites, FreshWaterFeature::River), kMaximumSitesOfOneKind);
     EXPECT_EQ(countOf(sites, FreshWaterFeature::Lake), kSuggestedSiteCount - kMaximumSitesOfOneKind);
 }
 
 TEST(LandingSiteFinder, SameWorldGivesTheSameSites) {
     const auto world = twoBiomeWorld();
-    const std::vector<LandingSite> first = findSuggestedLandingSites(world, twoBiomeProvisions(), {});
-    const std::vector<LandingSite> second = findSuggestedLandingSites(world, twoBiomeProvisions(), {});
+    const std::vector<LandingSite> first = findSuggestedLandingSites(world, twoBiomeProvisions(), earthSheet(), {});
+    const std::vector<LandingSite> second = findSuggestedLandingSites(world, twoBiomeProvisions(), earthSheet(), {});
     ASSERT_EQ(first.size(), second.size());
     for (std::size_t i = 0; i < first.size(); ++i) expectSameLanding(first[i], second[i]);
 }
@@ -475,7 +561,7 @@ TEST(LandingSiteFinder, DesertAndOceanWorldsGiveNoSites) {
     }
     BiomeProvisionTable desertProvisions = twoBiomeProvisions();
     desertProvisions[static_cast<std::size_t>(Biome::HotDesert)] = {300.0f, 0.0f};
-    EXPECT_TRUE(findSuggestedLandingSites(desert, desertProvisions, {}).empty());
+    EXPECT_TRUE(findSuggestedLandingSites(desert, desertProvisions, earthSheet(), {}).empty());
 
     auto ocean = makeWorld();
     for (TileId tile = 0; tile < ocean->grid->tileCount(); ++tile) {
@@ -483,7 +569,7 @@ TEST(LandingSiteFinder, DesertAndOceanWorldsGiveNoSites) {
         ocean->data.biome[tile] = static_cast<uint8_t>(Biome::Ocean);
         ocean->data.flags[tile] = kFlagOcean;
     }
-    EXPECT_TRUE(findSuggestedLandingSites(ocean, twoBiomeProvisions(), {}).empty());
+    EXPECT_TRUE(findSuggestedLandingSites(ocean, twoBiomeProvisions(), earthSheet(), {}).empty());
 }
 
 TEST(LandingSiteFinder, StopDuringTheTileScanReturnsNothing) {
@@ -496,7 +582,7 @@ TEST(LandingSiteFinder, StopDuringTheTileScanReturnsNothing) {
         ++checkpoints;
         stop.request_stop();
     };
-    EXPECT_TRUE(findSuggestedLandingSites(world, twoBiomeProvisions(), query).empty());
+    EXPECT_TRUE(findSuggestedLandingSites(world, twoBiomeProvisions(), earthSheet(), query).empty());
     EXPECT_EQ(checkpoints, 1);
 }
 
@@ -504,7 +590,7 @@ TEST(LandingSiteFinder, StopDuringTheTileScanReturnsNothing) {
 // selection. Stopped before the second resolution, the finder returns the first site.
 TEST(LandingSiteFinder, StopDuringSelectionReturnsTheSitesTakenSoFar) {
     const auto                     world = twoBiomeWorld();
-    const std::vector<LandingSite> everySite = findSuggestedLandingSites(world, twoBiomeProvisions(), {});
+    const std::vector<LandingSite> everySite = findSuggestedLandingSites(world, twoBiomeProvisions(), earthSheet(), {});
     ASSERT_GE(everySite.size(), 2u);
 
     constexpr int    kCheckpointBeforeSecondResolution = 3;
@@ -515,7 +601,7 @@ TEST(LandingSiteFinder, StopDuringSelectionReturnsTheSitesTakenSoFar) {
     query.checkpoint = [&] {
         if (++checkpoints == kCheckpointBeforeSecondResolution) stop.request_stop();
     };
-    const std::vector<LandingSite> taken = findSuggestedLandingSites(world, twoBiomeProvisions(), query);
+    const std::vector<LandingSite> taken = findSuggestedLandingSites(world, twoBiomeProvisions(), earthSheet(), query);
     ASSERT_EQ(taken.size(), 1u);
     expectSameLanding(taken[0], everySite[0]);
 }
@@ -538,20 +624,21 @@ TEST(LandingSiteFinderHeavy, GeneratedPlanetSitesStandClearOfTheirWater) {
         provisions[static_cast<std::size_t>(biome)] = {300.0f, 300.0f};
     }
 
-    const std::vector<LandingSite> sites = findSuggestedLandingSites(world, provisions, {});
+    const std::vector<LandingSite> sites = findSuggestedLandingSites(world, provisions, earthSheet(), {});
     ASSERT_FALSE(sites.empty());
     constexpr double kReachMeters = kLandingWaterDistanceMeters + kLandingWaterDistanceToleranceMeters + 3.0;
     for (std::size_t i = 0; i < sites.size(); ++i) {
         const LandingSite& site = sites[i];
-        const double       dropX = site.spawn.xMeters;
-        const double       dropY = site.spawn.yMeters;
+        const WorldPos2d   origin = earthSheet().toSheet(site.origin);
+        const double       dropX = origin.x + site.spawn.xMeters;
+        const double       dropY = origin.y + site.spawn.yMeters;
         EXPECT_TRUE(site.spawn.clear) << "site " << i;
         EXPECT_GE(site.spawn.waterDistanceMeters, kLandingWaterDistanceMeters - kLandingWaterDistanceToleranceMeters) << "site " << i;
         EXPECT_LE(site.spawn.waterDistanceMeters, kLandingWaterDistanceMeters + kLandingWaterDistanceToleranceMeters) << "site " << i;
 
         double nearest = -1.0;
         if (site.feature == FreshWaterFeature::River) {
-            const RiverNetwork2D rivers(world, site.origin.latDeg, site.origin.lonDeg);
+            const RiverNetwork2D rivers(world, earthSheet());
             for (double radius = 0.0; nearest < 0.0 && radius <= kReachMeters; radius += 0.5) {
                 const int points = std::max(1, static_cast<int>(std::ceil(2.0 * std::numbers::pi * radius / 0.5)));
                 for (int j = 0; j < points && nearest < 0.0; ++j) {
@@ -562,7 +649,7 @@ TEST(LandingSiteFinderHeavy, GeneratedPlanetSitesStandClearOfTheirWater) {
             EXPECT_NEAR(nearest, site.spawn.waterDistanceMeters, 1.0) << "site " << i;
         } else {
             ASSERT_EQ(site.feature, FreshWaterFeature::Lake) << "site " << i;
-            const PlanetSampler sampler(world, site.origin.latDeg, site.origin.lonDeg);
+            const PlanetSampler sampler(world, earthSheet());
             for (double radius = 0.0; nearest < 0.0 && radius <= kReachMeters; radius += 0.5) {
                 const int points = std::max(1, static_cast<int>(std::ceil(2.0 * std::numbers::pi * radius / 0.5)));
                 for (int j = 0; j < points && nearest < 0.0; ++j) {

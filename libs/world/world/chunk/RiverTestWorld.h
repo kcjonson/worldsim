@@ -8,6 +8,9 @@
 #include "world/chunk/Chunk.h"
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/chunk/GeneratedWorldSampler.h"
+#include "world/coordinates/WorldGrid.h"
+#include "world/coordinates/WorldPoint.h"
+#include "world/planet/PlanetLocator.h"
 
 #include <worldgen/data/GeneratedWorld.h>
 #include <worldgen/data/PlanetParams.h>
@@ -15,6 +18,7 @@
 #include <worldgen/grid/SphereGrid.h>
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -82,21 +86,50 @@ inline worldgen::TileId carveRiver(worldgen::GeneratedWorld& world, worldgen::Ti
 	return source;
 }
 
-// The world above with its river carved from (0, 0) toward (0, 40) lat/lon,
-// plus the landing lat/lon that puts the river source at world (0, 0).
+// The world above with its river carved 40 degrees east from the tile whose centre lies nearest a chunk corner on
+// the active grid's main sheet, of those within 50 degrees of the equator and clear of the seam: the source sits at
+// the shared corner of four chunks, a few metres off it at most.
 struct CarvedRiverWorld {
 	std::shared_ptr<worldgen::GeneratedWorld> world;
-	double landingLat = 0.0;
-	double landingLon = 0.0;
+	WorldPoint								  source; // the source tile's centre
+	ChunkCoordinate							  corner; // the chunk north-east of the corner the source sits at
+
+	// The chunk the given number of chunks east and north of `corner`.
+	[[nodiscard]] ChunkCoordinate chunk(std::int32_t east, std::int32_t north) const {
+		return WorldGrid::active().neighbor(corner, east, north).value();
+	}
 };
 
 inline CarvedRiverWorld makeCarvedRiverWorld() {
 	CarvedRiverWorld out;
 	out.world = makeSemiDesertWorld();
-	const worldgen::TileId source = out.world->grid->fromLatLon(0.0, 0.0);
-	const worldgen::TileId mouth = out.world->grid->fromLatLon(0.0, 40.0);
-	carveRiver(*out.world, source, mouth);
-	out.world->grid->latLonOf(source, out.landingLat, out.landingLon);
+	const worldgen::SphereGrid& grid = *out.world->grid;
+	const double				radius = out.world->derived.planetRadiusMeters;
+	const WorldGrid&			sheet = WorldGrid::active();
+	const double				width = static_cast<double>(sheet.columnsAround()) * kChunkSize;
+	worldgen::TileId			source = worldgen::kInvalidTile;
+	double						nearest = kChunkSize;
+	for (worldgen::TileId tile = 0; tile < grid.tileCount(); ++tile) {
+		worldgen::LatLon place;
+		grid.latLonOf(tile, place.latDeg, place.lonDeg);
+		const worldgen::WorldPos2d at = sheet.sheetMapping(radius).toSheet(place);
+		if (std::abs(place.latDeg) > 50.0 || at.x < width * 10.0 / 360.0 || at.x > width * 300.0 / 360.0) {
+			continue;
+		}
+		const double offCorner =
+			std::hypot(at.x - std::round(at.x / kChunkSize) * kChunkSize, at.y - std::round(at.y / kChunkSize) * kChunkSize);
+		if (offCorner < nearest) {
+			nearest = offCorner;
+			source = tile;
+		}
+	}
+	worldgen::LatLon sourcePlace;
+	grid.latLonOf(source, sourcePlace.latDeg, sourcePlace.lonDeg);
+	carveRiver(*out.world, source, grid.fromLatLon(sourcePlace.latDeg, sourcePlace.lonDeg + 40.0));
+	out.source = pointAt(sheet, radius, sourcePlace);
+	const glm::dvec2 inChunk = out.source.metersInChunk();
+	const ChunkCoordinate held = out.source.chunk();
+	out.corner = sheet.neighbor(held, inChunk.x >= kChunkSize / 2.0 ? 1 : 0, inChunk.y >= kChunkSize / 2.0 ? 1 : 0).value();
 	return out;
 }
 
@@ -105,18 +138,18 @@ struct RealRiverWorld {
 	std::map<std::pair<int32_t, int32_t>, std::unique_ptr<Chunk>> chunks;
 };
 
-// Chunks (-1..1, -1..0) of the carved-river world, the source and ~1 km of
-// trunk, through Chunk::generate. Built once per test process for the tests
-// that read them.
+// Chunks (-1..1, -1..0) from the carved-river world's corner, keyed by those steps: the source and ~1 km of
+// trunk, through Chunk::generate. Built once per test process for the tests that read them.
 inline const RealRiverWorld& realRiverWorld() {
 	static const RealRiverWorld built = [] {
 		const CarvedRiverWorld world = makeCarvedRiverWorld();
-		const GeneratedWorldSampler sampler(world.world, world.landingLat, world.landingLon);
+		const GeneratedWorldSampler sampler(world.world, WorldGrid::active());
 		RealRiverWorld out;
 		out.worldSeed = sampler.getWorldSeed();
 		for (int32_t y = -1; y <= 0; ++y) {
 			for (int32_t x = -1; x <= 1; ++x) {
-				auto chunk = std::make_unique<Chunk>(ChunkCoordinate{Sheet::Main, x, y}, sampler.sampleChunk({Sheet::Main, x, y}), sampler.getWorldSeed());
+				const ChunkCoordinate coord = world.chunk(x, y);
+				auto chunk = std::make_unique<Chunk>(coord, sampler.sampleChunk(coord), sampler.getWorldSeed(), WorldGrid::active());
 				chunk->generate();
 				out.chunks[{x, y}] = std::move(chunk);
 			}

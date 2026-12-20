@@ -122,15 +122,18 @@ namespace world_sim {
 		const std::string&	   defName = registry.getDefName(defNameId);
 		Top top{.placementRevision = placementRevision, .spawnedVersion = spawnedVersion, .badgeId = badgeId(target)};
 		std::optional<assets::PlacedEntity> found;
+		world::WorldPoint					foundAt;
 		for (const assets::PlacementExecutor::PlacedHit& hit : args.placement.placedNear(position, kResolveMeters)) {
-			if (hit.entity->defName == defName && ecs::placeKey(hit.entity->point, defNameId) == target) {
+			if (hit.entity->defName == defName && ecs::placeKey(hit.point, defNameId) == target) {
 				found = *hit.entity;
+				foundAt = hit.point;
 				break;
 			}
 		}
 		if (!found.has_value()) {
 			if (const ecs::SpawnedHarvestables::Entry* spawned = args.spawned.find(target)) {
 				found = spawned->placed;
+				foundAt = spawned->point;
 				found->templateId = registry.templateId(defName, found->traits);
 				top.spawned = true;
 			}
@@ -167,7 +170,7 @@ namespace world_sim {
 				}
 			}
 			// The offset is taken from the mark's place, which the thing's point rounds into.
-			top.offset = glm::vec2(0.0F, top.highest) + glm::vec2(world::offset(position, thing.point));
+			top.offset = glm::vec2(0.0F, top.highest) + glm::vec2(world::offset(position, foundAt));
 		}
 		const auto stored = tops.insert_or_assign(target, top).first;
 		return stored->second.offset.has_value() ? &stored->second : nullptr;
