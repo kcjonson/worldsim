@@ -725,10 +725,10 @@ namespace {
 		}
 	}
 
-	// The joins 40 000 km from the origin are the joins beside it, moved: every corner of the outline and of the
-	// closures' ground stands where it did.
+	// The joins 5 000 km east and north of the origin, near the main sheet's last row, are the joins beside it, moved:
+	// every corner of the outline and of the closures' ground stands where it did.
 	TEST_F(WallSeamShapeTest, SeamJoinsHoldFarFromTheOrigin) {
-		static constexpr std::int64_t kFar = 40'000'000'000;
+		static constexpr std::int64_t kFar = 5'000'000'000;
 		for (const double turned : {0.0, 28.7, 47.5}) {
 			for (const auto& [leftClosed, rightClosed] : {std::pair{false, false}, std::pair{true, false}, std::pair{true, true}}) {
 				SCOPED_TRACE(turned);

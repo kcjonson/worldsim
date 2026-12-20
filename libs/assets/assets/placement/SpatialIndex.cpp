@@ -29,7 +29,7 @@ namespace assets {
 
 		[[nodiscard]] std::optional<uint32_t> micrometersOf(double meters) {
 			const int64_t micrometers = world::nanometers::floorDivide(world::nanometers::fromMeters(meters), kNanometersPerMicrometer);
-			if (micrometers < 0 || micrometers >= ChunkOffset::kChunkMicrometers) {
+			if (micrometers < 0 || micrometers >= world::kChunkMicrometers) {
 				return std::nullopt;
 			}
 			return static_cast<uint32_t>(micrometers);
@@ -72,24 +72,22 @@ namespace assets {
 							nanometers::fromMeters(inPointChunk.x);
 		const std::int64_t north = static_cast<std::int64_t>(pointChunk.row() - chunk.row()) * nanometers::kPerChunk +
 								   nanometers::fromMeters(inPointChunk.y);
-		if (grid.wraps()) {
-			// The short way round, the rule world::offsetExact keeps
-			const std::int64_t width = static_cast<std::int64_t>(grid.columnsAround()) * nanometers::kPerChunk;
-			east = nanometers::floorModulo(east, width);
-			if (east > width / 2) {
-				east -= width;
-			}
+		// The short way round, the rule world::offsetExact keeps
+		const std::int64_t width = grid.widthNanometers();
+		east = nanometers::floorModulo(east, width);
+		if (east > width / 2) {
+			east -= width;
 		}
 		return {nanometers::toMeters(east), nanometers::toMeters(north)};
 	}
 
-	world::WorldPoint PlacedEntity::point(world::ChunkCoordinate chunk) const {
-		return world::WorldPoint(chunk, offset.meters());
+	world::WorldPoint PlacedEntity::point(const world::WorldGrid& grid, world::ChunkCoordinate chunk) const {
+		return world::WorldPoint(grid, chunk, offset.meters());
 	}
 
 	SpatialIndex::SpatialIndex(world::CellSize cellSize)
 		: m_cellMicrometers(static_cast<uint32_t>(cellSize.nanometers() / kNanometersPerMicrometer)),
-		  m_cellsPerSide(static_cast<int32_t>(ChunkOffset::kChunkMicrometers / m_cellMicrometers)) {}
+		  m_cellsPerSide(static_cast<int32_t>(world::kChunkMicrometers / m_cellMicrometers)) {}
 
 	uint64_t SpatialIndex::nextVersion() {
 		static std::atomic<uint64_t> counter{0};

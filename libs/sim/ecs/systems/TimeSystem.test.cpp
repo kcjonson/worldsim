@@ -66,7 +66,7 @@ namespace ecs {
 				TimeSystem& time = world.registerSystem<TimeSystem>(TimeSystem::Args{
 					.orbit = orbit,
 					.clockStart = worldgen::startClock(*orbit, worldgen::landingOrbitFraction(*orbit, site), site),
-					.locator = world::PlanetLocator(worldgen::SheetMapping::landingLaid(kTestPlanetRadiusMeters, site.latDeg, site.lonDeg)),
+					.locator = testPlanetLocator(),
 				});
 				for (int step = 0; step < 4; ++step) {
 					EXPECT_NEAR(time.localHoursAt(fromLanding(0.0F, 0.0F)) * kHour, time.clockReading().secondsSinceMidnight, 1e-3)
@@ -156,9 +156,11 @@ namespace ecs {
 			TimeSystem& time = world.registerSystem<TimeSystem>(testPlanetClock());
 			const double atLanding = time.localHoursAt(fromLanding(0.0F, 0.0F));
 			const double eastward = time.localHoursAt(fromLanding(100000.0F, 0.0F));
-			// 100 km on the equator of a 6371 km planet is 0.9 degrees of longitude, 3.6 minutes.
-			EXPECT_NEAR(eastward - atLanding, 100000.0 / kTestPlanetRadiusMeters / (2.0 * std::numbers::pi) * 24.0, 1e-4);
-			EXPECT_NEAR(time.latLonAt(fromLanding(100000.0F, 0.0F)).lonDeg, 0.8993, 1e-3);
+			// 100 km of sheet on the equator of a 6371 km planet, whose sheet is life size at 45 degrees, is 141 km of
+			// ground: 1.27 degrees of longitude, 5.1 minutes.
+			const double groundMeters = 100000.0 / world::WorldGrid::active().sheetMapping(kTestPlanetRadiusMeters).localScale(0.0);
+			EXPECT_NEAR(eastward - atLanding, groundMeters / kTestPlanetRadiusMeters / (2.0 * std::numbers::pi) * 24.0, 1e-4);
+			EXPECT_NEAR(time.latLonAt(fromLanding(100000.0F, 0.0F)).lonDeg, groundMeters / kTestPlanetRadiusMeters * 180.0 / std::numbers::pi, 1e-3);
 		}
 
 	} // namespace

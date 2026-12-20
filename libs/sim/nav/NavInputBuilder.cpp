@@ -101,9 +101,9 @@ namespace nav {
 	}
 
 	std::optional<gnav::NavInputPolygon>
-	placedObstacleRing(world::ChunkCoordinate chunk, const assets::PlacedEntity& entity, const assets::AssetRegistry& registry) {
+	placedObstacleRing(world::WorldPoint at, const assets::PlacedEntity& entity, const assets::AssetRegistry& registry) {
 		geometry::Ring ring;
-		if (!placedObstacleOutline(chunk, entity, registry, ring)) {
+		if (!placedObstacleOutline(at, entity, registry, ring)) {
 			return std::nullopt;
 		}
 		return gnav::NavInputPolygon{std::move(ring), true, kProvenancePlaced};
@@ -135,18 +135,18 @@ namespace nav {
 	}
 
 	bool placedObstacleOutline(
-		world::ChunkCoordinate chunk, const assets::PlacedEntity& entity, const assets::AssetRegistry& registry, geometry::Ring& ring
+		world::WorldPoint at, const assets::PlacedEntity& entity, const assets::AssetRegistry& registry, geometry::Ring& ring
 	) {
 		const assets::AssetDefinition* def = registry.getDefinition(entity.defName);
 		if (def == nullptr) {
 			ring.clear();
 			return false;
 		}
-		return placedObstacleOutline(chunk, entity, def->collisionFor(entity.traits.ageClass), ring);
+		return placedObstacleOutline(at, entity, def->collisionFor(entity.traits.ageClass), ring);
 	}
 
 	bool placedObstacleOutline(
-		world::ChunkCoordinate chunk, const assets::PlacedEntity& entity, const assets::CollisionShape& collision, geometry::Ring& ring
+		world::WorldPoint at, const assets::PlacedEntity& entity, const assets::CollisionShape& collision, geometry::Ring& ring
 	) {
 		ring.clear();
 		if (!collision.blocks()) {
@@ -159,7 +159,6 @@ namespace nav {
 		// nearest the entity's own millimetres: those jump by the period at the half-width line, which an
 		// outline astride it would otherwise be torn across.
 		const assets::InstanceTransform transform({0.0F, 0.0F}, entity.rotation, entity.scale);
-		const world::WorldPoint			at = entity.point(chunk);
 		const geometry::Vec2i64			middle = sheetMillimeters(at);
 		const std::int64_t				period = sheetPeriodMillimeters(at.sheet());
 		const auto						cornerAt = [&](glm::vec2 local) {

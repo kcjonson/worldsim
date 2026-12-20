@@ -36,11 +36,6 @@ namespace ecs {
 				   });
 		}
 
-		static_assert(
-			vision::kSeenBoxCellMm == static_cast<std::int64_t>(world::kChunkWorldSize) * geometry::kMillimetersPerMeter,
-			"a seen-box cell is a chunk"
-		);
-
 		// A query box in sight's millimetres rounded outward, so it holds every millimetre of the box from `low`, `size`
 		// metres east and north.
 		struct MillimeterBox {

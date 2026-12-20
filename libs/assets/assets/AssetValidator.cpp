@@ -78,8 +78,6 @@ namespace assets {
 			return std::abs(v - std::round(v)) < 1e-6;
 		}
 
-		// The chunk edge in meters; a ground tile's period must divide it so tiles line up across chunks.
-		constexpr double kChunkMeters = 512.0;
 		constexpr int	 kMinGroundPixelsPerMeter = 16;
 		constexpr int	 kMaxGroundPixelsPerMeter = 512;
 
@@ -164,7 +162,7 @@ namespace assets {
 
 			const pugi::xml_node periodNode = assetDef.child("period");
 			const double		 period = periodNode ? periodNode.text().as_double(0.0) : static_cast<double>(defaults.periodMeters);
-			const bool			 periodValid = period > 0.0 && isWholeNumber(kChunkMeters / period);
+			const bool			 periodValid = period > 0.0 && isWholeNumber(static_cast<double>(world::kChunkSize) / period);
 			if (!periodValid) {
 				report.add(Severity::Error, defName, "period", "period must divide 512 (meters) exactly so tiles line up across chunks", periodNode.text().as_string());
 			} else if (pixelsValid) {

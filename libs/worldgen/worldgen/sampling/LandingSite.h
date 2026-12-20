@@ -55,14 +55,9 @@ inline constexpr std::size_t kCandidatesPerSlot = 2;
 inline constexpr double kMaximumSuggestedLatitudeDegrees = 45.0;
 
 // No landing anchor lies in the last rows of 512 m before a join line (docs/technical/world-coordinates.md 2.4),
-// so nothing the landing loads reaches past it. The drop is at most kSpawnSearchRadiusMeters north or south of
-// the anchor (the search's samples 236 m), and the camera starts on it holding its own chunk's ring
-// (GameLoadingScene's load radius of one chunk), so the drop's row must not be the last: 200 m plus one row, two
-// rows in all. The colonists' own hold, 256 m round each (ChunkManager::kMinAnchorKeepRangeMeters, above a
-// default sight's), lies inside that.
+// so nothing the landing loads reaches past it: the drop, at most kSpawnSearchRadiusMeters from the anchor, the
+// camera's load round it, and the colonists' holds. world::ChunkManager checks those against this margin.
 inline constexpr int kJoinLineMarginRows = 2;
-static_assert(kSpawnSearchRadiusMeters + SheetMapping::kChunkMeters <= kJoinLineMarginRows * SheetMapping::kChunkMeters,
-              "the drop's row stays clear of the last row");
 
 // A tile's water situation. River and Lake are fresh, Coastal is salt, RainFed has no surface water.
 enum class WaterClass : uint8_t {
@@ -109,7 +104,7 @@ struct TileAssessment {
 enum class FreshWaterFeature : uint8_t { None, River, Lake };
 
 struct LandingSite {
-    LatLon            origin;             // the 2D world origin
+    LatLon            origin;             // the landing point, which the drop is measured from
     TileId            tile{kInvalidTile}; // tile containing origin: what the pane describes
     FreshWaterFeature feature{FreshWaterFeature::None};
     SpawnSite         spawn;              // the drop, sheet metres from origin
@@ -121,9 +116,8 @@ struct LandingSite {
     [[nodiscard]] bool recommended() const { return feature != FreshWaterFeature::None && assessment.meetsBar(); }
 };
 
-// Every pick, a marker or a free click, becomes a landing here, on `sheet`, the sheet the crew lands on. A
-// landing-laid sheet is laid from the landing itself, so it is laid again from each anchor, and where the one
-// passed was laid from does not matter. The picked tile and its neighbours are the area a pick names; the
+// Every pick, a marker or a free click, becomes a landing here, on `sheet`, the sheet the crew lands on. The
+// picked tile and its neighbours are the area a pick names; the
 // origin moves to the first anchor in it whose spawn search finds a river or a lake and a clear drop, dry
 // land kLandingWaterDistanceMeters from the nearest water of any kind (the picked land river tile's centre,
 // then a lake anchor toward each lake neighbour, then each land river neighbour's centre), else stays at the

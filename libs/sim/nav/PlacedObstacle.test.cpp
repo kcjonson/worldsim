@@ -106,9 +106,9 @@ TEST(PlacedObstacle, ColliderCornerLandsOnTheDrawnCorner) {
 		// The ring's padded outer corner is the drawn corner moved out by the pad on both of the
 		// pivot frame's axes, then put in the world.
 		geometry::Ring outline;
-		ASSERT_TRUE(nav::placedObstacleOutline(point.chunk(), entity, registry, outline));
+		ASSERT_TRUE(nav::placedObstacleOutline(entity.point(world::WorldGrid::active(), point.chunk()), entity, registry, outline));
 		const float		pad	   = static_cast<float>(nav::kPlacedObstaclePadMm) / 1000.0F;
-		const glm::vec2 padded = assets::InstanceTransform(world::offset(world::WorldPoint{}, entity.point(point.chunk())), entity.rotation, entity.scale).toWorld(meshOuterCorner(*mesh) + glm::vec2{pad, pad});
+		const glm::vec2 padded = assets::InstanceTransform(world::offset(world::WorldPoint{}, entity.point(world::WorldGrid::active(), point.chunk())), entity.rotation, entity.scale).toWorld(meshOuterCorner(*mesh) + glm::vec2{pad, pad});
 		float			nearest = std::numeric_limits<float>::max();
 		for (const geometry::Vec2i64& corner : outline) {
 			nearest = std::min(nearest, glm::length(world::offset(world::WorldPoint{}, nav::sheetPoint(world::WorldPoint{}.sheet(), corner)) - padded));
@@ -126,10 +126,10 @@ namespace {
 	// its point.
 	float outlineReach(const assets::PlacedEntity& entity) {
 		geometry::Ring outline;
-		EXPECT_TRUE(nav::placedObstacleOutline(kChunk, entity, assets::AssetRegistry::Get(), outline));
+		EXPECT_TRUE(nav::placedObstacleOutline(entity.point(world::WorldGrid::active(), kChunk), entity, assets::AssetRegistry::Get(), outline));
 		float reach = 0.0F;
 		for (const geometry::Vec2i64& corner : outline) {
-			reach = std::max(reach, glm::length(world::offset(entity.point(kChunk), nav::sheetPoint(world::WorldPoint{}.sheet(), corner))));
+			reach = std::max(reach, glm::length(world::offset(entity.point(world::WorldGrid::active(), kChunk), nav::sheetPoint(world::WorldPoint{}.sheet(), corner))));
 		}
 		return reach;
 	}

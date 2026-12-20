@@ -1,12 +1,15 @@
 #pragma once
 
-// Construction tests write their shapes in millimetres from the landing, world::WorldPoint{}, the zero of the
-// landing-laid sheet the sim tests run on: readable literals, as the sheet's millimetres (WorldPoint::fromMillimeters),
-// exact at any distance. They hand construction the world points they name.
+// Construction tests write their shapes in millimetres from world::WorldPoint{}, the zero of the Earth-sized main
+// sheet the tests run on: readable literals, as the sheet's millimetres (WorldPoint::fromMillimeters), exact at any
+// distance, a literal west of the zero across the sheet's seam. They hand construction the world points they name.
 
 #include <world/coordinates/Frame.h>
+#include <world/coordinates/Nanometers.h>
+#include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
 
+#include <core/Period.h>
 #include <core/Vec2i64.h>
 #include <polygon/Polygon.h>
 
@@ -49,16 +52,18 @@ namespace construction::test {
 		return ring;
 	}
 
-	// The point's millimetres from the landing, nearest, ties up.
+	// The point's millimetres from the sheet's zero, nearest, ties up, east or west of it the short way round.
 	[[nodiscard]] inline geometry::Vec2i64 millimeters(const world::WorldPoint& point) {
-		return point.millimeters();
+		const std::int64_t		period = world::WorldGrid::active().extent(point.sheet()).highX / world::nanometers::kPerMillimeter;
+		const geometry::Vec2i64	 sheet = point.millimeters();
+		return {geometry::wrapDelta(sheet.x, period), sheet.y};
 	}
 
 	[[nodiscard]] inline geometry::Ring millimeters(const world::PointRing& ring) {
 		geometry::Ring out;
 		out.reserve(ring.size());
 		for (const world::WorldPoint& point : ring) {
-			out.push_back(point.millimeters());
+			out.push_back(millimeters(point));
 		}
 		return out;
 	}

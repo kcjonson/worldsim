@@ -170,8 +170,8 @@ namespace {
 		std::unordered_map<world::ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 		for (const Placed& thing : placed) {
 			const world::ChunkCoordinate	   coord = (kLanding + glm::vec2(thing.position.x, thing.position.y)).chunk();
-			assets::AsyncChunkPlacementResult& result = byChunk[coord];
-			result.coord = coord;
+			assets::AsyncChunkPlacementResult& result =
+				byChunk.try_emplace(coord, assets::AsyncChunkPlacementResult{.coord = coord, .grid = world::WorldGrid::active()}).first->second;
 			assets::PlacedEntity entity;
 			entity.defName = thing.defName;
 			entity.offset = assets::ChunkOffset::of(kLanding + thing.position);

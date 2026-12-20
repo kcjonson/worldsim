@@ -1,5 +1,6 @@
 #include "scenes/shared/LandingSiteSurvey.h"
 
+#include <world/coordinates/WorldGrid.h>
 #include <worldgen/sampling/SheetMapping.h>
 
 #include <utility>
@@ -8,9 +9,11 @@ namespace world_sim {
 
 	namespace {
 
-		// The sheet the crew lands on: the landing-laid one, which each landing lays again from its own anchor.
+		// The sheet the crew lands on: the planet's main sheet. The world creator keeps a radius in the range a main
+		// sheet takes (WorldCreatorModel), as the shipped planet's is.
 		worldgen::SheetMapping landingSheet(const worldgen::GeneratedWorld& world) {
-			return worldgen::SheetMapping::landingLaid(world.derived.planetRadiusMeters, 0.0, 0.0);
+			const double radius = world.derived.planetRadiusMeters;
+			return world::WorldGrid::planet(radius).value().sheetMapping(radius);
 		}
 
 	} // namespace

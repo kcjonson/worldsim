@@ -3,6 +3,7 @@
 // The benches' one way to the Quick Start landing: the shipped planet (WORLDSIM_PLANET names the
 // .wsplanet, else the project's planets/quickstart.wsplanet) with the world asset definitions loaded once.
 
+#include <world/coordinates/WorldPoint.h>
 #include <worldgen/data/GeneratedWorld.h>
 #include <worldgen/sampling/LandingSite.h>
 
@@ -16,7 +17,7 @@ namespace bench {
 	struct QuickStartLanding {
 		std::shared_ptr<const worldgen::GeneratedWorld> planet;
 		worldgen::LandingSite							landing;
-		glm::vec2										drop{0.0F, 0.0F}; // the landing's spawn, meters from its origin
+		world::WorldPoint								drop; // the landing's spawn on the active grid, the planet's main sheet
 	};
 
 	// Quick Start's landing, found once. Null when there is none, the bench then skipped (no planet file) or

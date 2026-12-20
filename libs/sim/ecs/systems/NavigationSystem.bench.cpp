@@ -154,7 +154,7 @@ namespace {
 	// Grassland cut by one meandering river along y ~ 600 m, 8 m wide.
 	class RiverSampler : public world::IWorldSampler {
 	  public:
-		RiverSampler() {
+		RiverSampler() : world::IWorldSampler(world::WorldGrid::active()) {
 			double s = 0.0;
 			for (double x = -600.0; x < 2200.0; x += 20.0) {
 				const double y0	 = riverY(x);
@@ -313,7 +313,7 @@ namespace {
 					if (std::abs(p.y - riverY(p.x)) >= 6.0F) {
 						const float	  pick	   = static_cast<float>(hashU32(h) & 0xFFFFU) / 65535.0F;
 						const uint8_t ageClass = !layout.ageClasses ? 0 : pick < 0.15F ? 0 : pick < 0.75F ? 1 : 2;
-						obstacles.push_back({world::heldChunkOf(kLanding + glm::vec2(p.x, p.y)), p, ageClass});
+						obstacles.push_back({(kLanding + glm::vec2(p.x, p.y)).chunk(), p, ageClass});
 					}
 				}
 			}
@@ -324,8 +324,7 @@ namespace {
 			auto placement = std::make_unique<assets::PlacementExecutor>(assets::AssetRegistry::Get());
 			std::unordered_map<world::ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 			for (const Obstacle& t : obstacles) {
-				assets::AsyncChunkPlacementResult& r = byChunk[t.coord];
-				r.coord								 = t.coord;
+				assets::AsyncChunkPlacementResult& r = byChunk.try_emplace(t.coord, assets::AsyncChunkPlacementResult{.coord = t.coord, .grid = world::WorldGrid::active()}).first->second;
 				assets::PlacedEntity e;
 				e.defName			= kObstacleDef;
 				e.offset			= assets::ChunkOffset::of(kLanding + t.position);
@@ -415,9 +414,9 @@ namespace {
 		}
 
 		// A mover meshes the disc of its sight distance plus the buffer around it.
-		void addMover(glm::vec2 at, float sightMeters = ecs::kDefaultSightRadius) {
+		void addMover(world::WorldPoint at, float sightMeters = ecs::kDefaultSightRadius) {
 			const ecs::EntityID e = world.createEntity();
-			ecs::setPosition(world, e, kLanding + at);
+			ecs::setPosition(world, e, at);
 			world.addComponent<ecs::Colonist>(e, ecs::Colonist{"Bench"});
 			world.addComponent<ecs::Task>(e, ecs::Task{});
 			world.addComponent<ecs::AgentRadius>(e, ecs::AgentRadius{kAgentRadius, 1.0F});
@@ -504,7 +503,7 @@ namespace {
 	void colony(Rig& rig, glm::vec2 at = kColony) {
 		const glm::vec2 offsets[] = {{0.0F, 0.0F}, {6.0F, 3.0F}, {-5.0F, 4.0F}, {3.0F, -6.0F}, {-8.0F, -3.0F}};
 		for (const glm::vec2 o : offsets) {
-			rig.addMover(at + o);
+			rig.addMover(kLanding + (at + o));
 		}
 	}
 
@@ -590,7 +589,7 @@ namespace {
 			Rig		  rig(state.range(2));
 			const int side = static_cast<int>(std::ceil(std::sqrt(static_cast<double>(count))));
 			for (int i = 0; i < count; ++i) {
-				rig.addMover({60.0F + static_cast<float>(i % side) * 100.0F, 60.0F + static_cast<float>(i / side) * 100.0F});
+				rig.addMover(kLanding + glm::vec2{60.0F + static_cast<float>(i % side) * 100.0F, 60.0F + static_cast<float>(i / side) * 100.0F});
 			}
 			rig.settle();
 			rig.nav.resetNavQueryStats();
@@ -776,7 +775,7 @@ namespace {
 		const glm::vec2 centres[] = {{380.0F, 380.0F}, {650.0F, 380.0F}, {380.0F, 700.0F}, {650.0F, 700.0F}};
 		for (const glm::vec2 c : centres) {
 			for (int k = 0; k < 5; ++k) {
-				rig.addMover(c + glm::vec2{static_cast<float>(k) * 4.0F - 8.0F, static_cast<float>(k % 2) * 5.0F});
+				rig.addMover(kLanding + (c + glm::vec2{static_cast<float>(k) * 4.0F - 8.0F, static_cast<float>(k % 2) * 5.0F}));
 			}
 		}
 	}
@@ -1050,8 +1049,8 @@ namespace {
 			Rig				rig(state.range(0));
 			const glm::vec2 a{300.0F, 470.0F};
 			const glm::vec2 b{460.0F, 470.0F};
-			rig.addMover(a);
-			rig.addMover(b);
+			rig.addMover(kLanding + a);
+			rig.addMover(kLanding + b);
 			rig.settle();
 			int		   pathTicks		 = 0;
 			const auto answer			 = rig.route(a + glm::vec2{1.0F, 0.0F}, b + glm::vec2{1.0F, 0.0F}, {}, pathTicks);
@@ -1073,7 +1072,7 @@ namespace {
 		for (auto _ : state) {
 			Rig rig(state.range(1), &chunks);
 			rig.placeNothing(chunks);
-			rig.addMover({768.0F, 768.0F}, sightCovering(radius));
+			rig.addMover(kLanding + glm::vec2{768.0F, 768.0F}, sightCovering(radius));
 			rig.settle();
 			begin();
 			rig.wall(kColony + glm::vec2{12.0F, 8.0F}, kColony + glm::vec2{20.0F, 8.0F}, false);
@@ -1091,13 +1090,11 @@ namespace {
 		if (landing == nullptr) {
 			return;
 		}
-		const glm::vec2		at = landing->drop;
-		world::ChunkManager chunks(
-			std::make_unique<world::GeneratedWorldSampler>(landing->planet, landing->landing.origin.latDeg, landing->landing.origin.lonDeg)
-		);
+		const world::WorldPoint at = landing->drop;
+		world::ChunkManager		chunks(std::make_unique<world::GeneratedWorldSampler>(landing->planet, world::WorldGrid::active()));
 		chunks.setLoadRadius(2);
 		chunks.setUnloadRadius(4);
-		chunks.update(kLanding + glm::vec2(at.x, at.y));
+		chunks.update(at);
 		chunks.finishPendingGeneration();
 		std::size_t waterRings = 0;
 		std::size_t waterVerts = 0;
@@ -1598,14 +1595,12 @@ namespace {
 		for (auto _ : state) {
 			assets::PlacementExecutor placement(registry);
 			placement.initialize();
-			world::ChunkManager chunks(
-				std::make_unique<world::GeneratedWorldSampler>(landing->planet, landing->landing.origin.latDeg, landing->landing.origin.lonDeg)
-			);
+			world::ChunkManager chunks(std::make_unique<world::GeneratedWorldSampler>(landing->planet, world::WorldGrid::active()));
 			chunks.setLoadRadius(2);
 			chunks.setUnloadRadius(4);
-			chunks.update(kLanding + glm::vec2(landing->drop.x, landing->drop.y));
+			chunks.update(landing->drop);
 			chunks.finishPendingGeneration();
-			const world::ChunkCoordinate home = world::heldChunkOf(kLanding + glm::vec2(landing->drop.x, landing->drop.y));
+			const world::ChunkCoordinate home = landing->drop.chunk();
 
 			struct Counted {
 				int	   ring		  = 0; // Chebyshev distance from the landing chunk
@@ -1620,7 +1615,7 @@ namespace {
 						if (std::max(std::abs(dx), std::abs(dy)) != r) {
 							continue;
 						}
-						const world::ChunkCoordinate coord{world::Sheet::Main, home.column() + dx, home.row() + dy};
+						const world::ChunkCoordinate coord = world::WorldGrid::active().neighbor(home, dx, dy).value();
 						const world::Chunk*			 chunk = chunks.getChunk(coord);
 						if (chunk == nullptr || !chunk->isReady()) {
 							state.SkipWithError("chunk not ready");
@@ -1635,7 +1630,7 @@ namespace {
 						c.ring	   = r;
 						c.entities = static_cast<int>(result.entities.size());
 						for (const assets::PlacedEntity& e : result.entities) {
-							c.obstacles += nav::placedObstacleRing(result.coord, e, registry).has_value() ? 1 : 0;
+							c.obstacles += nav::placedObstacleRing(e.point(world::WorldGrid::active(), result.coord), e, registry).has_value() ? 1 : 0;
 						}
 						int waterSamples = 0;
 						for (int j = 0; j < 256; ++j) {

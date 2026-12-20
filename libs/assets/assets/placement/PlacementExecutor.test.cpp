@@ -8,6 +8,7 @@
 
 #include <world/chunk/Chunk.h>
 #include <world/coordinates/WorldGrid.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -32,7 +33,7 @@ namespace {
 
 	// An entity of `chunk`'s index, in metres from the landing.
 	glm::vec2 metersOf(world::ChunkCoordinate chunk, const PlacedEntity& entity) {
-		return world::offset(world::WorldPoint{}, entity.point(chunk));
+		return world::offset(world::WorldPoint{}, entity.point(world::WorldGrid::active(), chunk));
 	}
 
 	// An entity of `defName` standing at `point`, as the index of the point's chunk holds it.
@@ -49,7 +50,7 @@ namespace {
 ChunkPlacementContext createTestContext(world::ChunkCoordinate coord,
 										uint64_t seed,
 										world::Biome defaultBiome = world::Biome::TemperateGrassland) {
-	ChunkPlacementContext ctx;
+	ChunkPlacementContext ctx{.grid = world::WorldGrid::active()};
 	ctx.coord = coord;
 	ctx.worldSeed = seed;
 	ctx.getBiome = [defaultBiome](uint16_t /*localX*/, uint16_t /*localY*/) {
@@ -57,7 +58,7 @@ ChunkPlacementContext createTestContext(world::ChunkCoordinate coord,
 	};
 	ctx.neighborBiome = [defaultBiome](int32_t, int32_t, uint16_t, uint16_t) { return defaultBiome; };
 	ctx.isWater = [](glm::dvec2 /*metersInChunk*/) { return false; };
-	ctx.landSurface = [](glm::vec2 /*pos*/) { return world::Surface::Grass; };
+	ctx.landSurface = [](glm::dvec2 /*metersInChunk*/) { return world::Surface::Grass; };
 	return ctx;
 }
 
@@ -224,7 +225,7 @@ TEST(PlacementExecutorTests, BiomeFunctionIsCalled) {
 	executor.initialize();
 
 	int callCount = 0;
-	ChunkPlacementContext ctx;
+	ChunkPlacementContext ctx{.grid = world::WorldGrid::active()};
 	ctx.coord = {world::Sheet::Main, 0, 0};
 	ctx.worldSeed = 12345;
 	ctx.getBiome = [&callCount](uint16_t /*localX*/, uint16_t /*localY*/) {
@@ -358,14 +359,14 @@ TEST(PlacementExecutorTests, RegrowthOutlivesAChunkUnload) {
 	executor.initialize();
 
 	const world::WorldPoint bush = at(10.0F, 20.0F);
-	AsyncChunkPlacementResult chunk;
+	AsyncChunkPlacementResult chunk{.grid = world::WorldGrid::active()};
 	chunk.coord = bush.chunk();
 	chunk.spatialIndex.insert(placedAt("BerryBush", bush));
 	executor.storeChunkResult(std::move(chunk));
 	executor.startRegrowth(bush, defId(registry, "BerryBush"), 0.0, 60.0);
 
 	executor.unloadChunk(bush.chunk());
-	AsyncChunkPlacementResult reloaded;
+	AsyncChunkPlacementResult reloaded{.grid = world::WorldGrid::active()};
 	reloaded.coord = bush.chunk();
 	reloaded.spatialIndex.insert(placedAt("BerryBush", bush));
 	executor.storeChunkResult(std::move(reloaded));
@@ -389,7 +390,7 @@ TEST(PlacementExecutorTests, TheIndexRevisionMovesWithEveryIndexChange) {
 		 return changed;
 	};
 
-	AsyncChunkPlacementResult chunk;
+	AsyncChunkPlacementResult chunk{.grid = world::WorldGrid::active()};
 	chunk.coord = bush.chunk();
 	chunk.spatialIndex.insert(placedAt("BerryBush", bush));
 	executor.storeChunkResult(std::move(chunk));
@@ -555,7 +556,7 @@ TEST(PlacementExecutorTests, RemovalTakesOneEntityUntilClear) {
 
 	const PlacedEntity removed = executor.getChunkIndex(coord)->allEntities().front();
 	ASSERT_EQ(executor.getChunkIndex(coord)->queryRadius(removed.offset.meters(), 0.1F).size(), 3U) << "its clump stands within 0.1 m of it";
-	ASSERT_TRUE(executor.removeEntity(coord, removed.point(coord), removed.defName));
+	ASSERT_TRUE(executor.removeEntity(coord, removed.point(world::WorldGrid::active(), coord), removed.defName));
 	executor.unloadChunk(coord);
 
 	EXPECT_EQ(executor.processChunk(ctx).entities.size(), placed - 1);
@@ -580,14 +581,14 @@ TEST(PlacementExecutorTests, RiparianFloraSpawnsNearWater) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
 
-	ChunkPlacementContext ctx;
+	ChunkPlacementContext ctx{.grid = world::WorldGrid::active()};
 	ctx.coord = {world::Sheet::Main, 0, 0};
 	ctx.worldSeed = 999;
 	ctx.getBiome = [](uint16_t, uint16_t) { return world::Biome::BorealForest; };
 	ctx.neighborBiome = [](int32_t, int32_t, uint16_t, uint16_t) { return world::Biome::BorealForest; };
 	// A vertical water stripe over x in [250, 253) of the chunk; land (Grass) elsewhere.
 	ctx.isWater = [](glm::dvec2 metersInChunk) { return metersInChunk.x >= 250.0 && metersInChunk.x < 253.0; };
-	ctx.landSurface = [](glm::vec2 /*pos*/) { return world::Surface::Grass; };
+	ctx.landSurface = [](glm::dvec2 /*metersInChunk*/) { return world::Surface::Grass; };
 
 	auto result = executor.processChunk(ctx);
 	ASSERT_GT(result.entities.size(), 0u) << "near-water flora should appear at the waterline";
@@ -610,15 +611,15 @@ TEST(PlacementExecutorTests, NearSurfaceReadsThePaintedLand) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
 
-	ChunkPlacementContext ctx;
+	ChunkPlacementContext ctx{.grid = world::WorldGrid::active()};
 	ctx.coord = {world::Sheet::Main, 0, 0};
 	ctx.worldSeed = 4242;
 	ctx.getBiome = [](uint16_t, uint16_t) { return world::Biome::BorealForest; };
 	ctx.neighborBiome = [](int32_t, int32_t, uint16_t, uint16_t) { return world::Biome::BorealForest; };
 	ctx.isWater = [](glm::dvec2 /*metersInChunk*/) { return false; };
 	// Mud painted over y in [100, 102.5), off the tile grid; grass elsewhere.
-	ctx.landSurface = [](glm::vec2 pos) {
-		return pos.y >= 100.0F && pos.y < 102.5F ? world::Surface::Mud : world::Surface::Grass;
+	ctx.landSurface = [](glm::dvec2 metersInChunk) {
+		return metersInChunk.y >= 100.0 && metersInChunk.y < 102.5 ? world::Surface::Mud : world::Surface::Grass;
 	};
 
 	auto result = executor.processChunk(ctx);
@@ -666,7 +667,7 @@ TEST(PlacementExecutorTests, EntityStateIsPerEntityNotPerTile) {
 	EXPECT_EQ(executor.getResourceCount(neighbour, "BerryBush"), 5U) << "the other bush keeps its own pool";
 
 	// Removing an entity takes its regrowth and pool with it, so neither outlives the plant.
-	AsyncChunkPlacementResult chunk;
+	AsyncChunkPlacementResult chunk{.grid = world::WorldGrid::active()};
 	chunk.coord = neighbour.chunk();
 	chunk.spatialIndex.insert(placedAt("BerryBush", neighbour));
 	executor.storeChunkResult(std::move(chunk));
@@ -700,7 +701,7 @@ TEST(PlacementExecutorTests, RemovingABakedStaticCallsForItsSubRegionToBeBakedAg
 	registry.registerTestDefinition(std::move(grass));
 	PlacedEntity oak = placedAt("Oak", tree);
 	oak.isTallOccluder = true;
-	AsyncChunkPlacementResult chunk;
+	AsyncChunkPlacementResult chunk{.grid = world::WorldGrid::active()};
 	chunk.coord = coord;
 	chunk.spatialIndex.insert(placedAt("BerryBush", bush));
 	chunk.spatialIndex.insert(placedAt("BerryBush", neighbour));
@@ -807,7 +808,7 @@ namespace {
 	}
 
 	ChunkPlacementContext goldenContext(world::ChunkCoordinate coord) {
-		ChunkPlacementContext ctx;
+		ChunkPlacementContext ctx{.grid = world::WorldGrid::active()};
 		ctx.coord = coord;
 		ctx.worldSeed = 424242;
 		ctx.getBiome = [](uint16_t localX, uint16_t /*localY*/) {
@@ -817,7 +818,7 @@ namespace {
 			return localX < 300 ? world::Biome::TemperateDeciduousForest : world::Biome::TemperateGrassland;
 		};
 		ctx.isWater = [](glm::dvec2 metersInChunk) { return metersInChunk.y >= 200.0 && metersInChunk.y < 206.0; };
-		ctx.landSurface = [](glm::vec2 /*pos*/) { return world::Surface::Grass; };
+		ctx.landSurface = [](glm::dvec2 /*metersInChunk*/) { return world::Surface::Grass; };
 		return ctx;
 	}
 
@@ -834,8 +835,10 @@ namespace {
 // through, changes the hashes: recaptured from this test's output when placement took its
 // keyed draws (world coordinates step 17), and again when placed entities came to hold their
 // offset in their chunk floored to the micrometre, which moves the last bits of float
-// positions (the counts held). The draws are explicit hashes and maps, so the
-// golden holds with every standard library.
+// positions (the counts held), and again when the game moved onto the planet's main sheet,
+// whose grove field and trait cells differ from the landing's (the counts moved). The
+// third chunk is west of the sheet's seam, in its last columns. The draws are explicit
+// hashes and maps, so the golden holds with every standard library.
 TEST(PlacementExecutorTests, PlacementMatchesGolden) {
 	auto& registry = AssetRegistry::Get();
 	registerGoldenDefs(registry);
@@ -843,16 +846,16 @@ TEST(PlacementExecutorTests, PlacementMatchesGolden) {
 	executor.initialize();
 
 	const GoldenChunk golden[] = {
-		{{world::Sheet::Main, 0, 0}, 5752, 17554019367608654666ULL},
-		{{world::Sheet::Main, 3, -2}, 4885, 5070168085653166613ULL},
-		{{world::Sheet::Main, -5, 7}, 5432, 2847613757087638274ULL},
+		{{world::Sheet::Main, 0, 0}, 5749, 15722541568607189700ULL},
+		{{world::Sheet::Main, 3, -2}, 4883, 1671554140448718412ULL},
+		{{world::Sheet::Main, 55'291, 7}, 5287, 7912371994819041926ULL},
 	};
 	for (const GoldenChunk& chunk : golden) {
 		const auto result = executor.processChunk(goldenContext(chunk.coord));
 		EXPECT_EQ(result.entities.size(), chunk.count) << "chunk " << chunk.coord.column() << "," << chunk.coord.row();
 		EXPECT_EQ(placementHash(chunk.coord, result.entities), chunk.hash) << "chunk " << chunk.coord.column() << "," << chunk.coord.row();
 		for (const PlacedEntity& e : result.entities) {
-			EXPECT_EQ(e.traits, computeTreeTraits(*registry.getDefinition(e.defName), metersOf(chunk.coord, e), 424242));
+			EXPECT_EQ(e.traits, computeTreeTraits(*registry.getDefinition(e.defName), world::WorldGrid::active(), chunk.coord, e.offset.meters(), 424242));
 		}
 	}
 }
@@ -1000,7 +1003,7 @@ TEST(PlacementExecutorTests, RelationshipsReachAcrossChunkBorders) {
 		const std::vector<PlacedEntity> otherEntities = executor.computeChunkEntities(createTestContext(other, 5)).entities;
 		for (const PlacedEntity& a : westEntities) {
 			for (const PlacedEntity& b : otherEntities) {
-				const double gap = world::distanceMeters(a.point(west), b.point(other));
+				const double gap = world::distanceMeters(a.point(world::WorldGrid::active(), west), b.point(world::WorldGrid::active(), other));
 				if (gap < 2.0 * kApart) {
 					++pairsTested;
 				}
@@ -1054,7 +1057,7 @@ namespace {
 			EXPECT_EQ(blade.defName, "Border_Grass");
 			for (const PlacedEntity& frond : fronds) {
 				EXPECT_EQ(frond.defName, "Border_Fern");
-				const double gap = world::distanceMeters(blade.point(bladeChunk), frond.point(frondChunk));
+				const double gap = world::distanceMeters(blade.point(world::WorldGrid::active(), bladeChunk), frond.point(world::WorldGrid::active(), frondChunk));
 				pairsTested += gap < 2.0 * kApart ? 1 : 0;
 				tooClose += gap < kApart ? 1 : 0;
 			}
@@ -1118,7 +1121,7 @@ TEST(PlacementExecutorTests, PlacementIsTheSameAcrossTheSeam) {
 		farWithWrapActive = executor.computeChunkEntities(contextFor(eastChunk)).entities;
 	}
 	{
-		const world::WorldGrid::Scope unwrapped(world::WorldGrid::landingLaid());
+		const world::WorldGrid::Scope other(world::test::earthSheet());
 		EXPECT_EQ(draws::chunkSeed(sheet, beforeWest, 5), draws::chunkSeed(sheet, eastChunk, 5));
 		const std::vector<PlacedEntity> far = executor.computeChunkEntities(contextFor(eastChunk)).entities;
 		const std::vector<PlacedEntity> near = executor.computeChunkEntities(contextFor(beforeWest)).entities;
@@ -1126,7 +1129,7 @@ TEST(PlacementExecutorTests, PlacementIsTheSameAcrossTheSeam) {
 		ASSERT_TRUE(std::ranges::any_of(far, [](const PlacedEntity& entity) { return entity.defName == "Seam_Loner"; }));
 		ASSERT_TRUE(std::ranges::any_of(far, [](const PlacedEntity& entity) { return entity.defName == "Seam_Plain"; }));
 		expectSame(near, far, "column -1 against column W-1");
-		expectSame(far, farWithWrapActive, "a grid that doesn't wrap active against the wrapping sheet active");
+		expectSame(far, farWithWrapActive, "another grid active against the wrapping sheet active");
 	}
 
 	const world::WorldGrid::Scope	wrapped(sheet);
@@ -1138,7 +1141,7 @@ TEST(PlacementExecutorTests, PlacementIsTheSameAcrossTheSeam) {
 			if (a.defName != "Seam_Loner" || b.defName != "Seam_Loner") {
 				continue;
 			}
-			const double gap = world::distanceMeters(a.point(eastChunk), b.point(westChunk));
+			const double gap = world::distanceMeters(a.point(sheet, eastChunk), b.point(sheet, westChunk));
 			pairsTested += gap < 2.0 * kApart ? 1 : 0;
 			EXPECT_GE(gap, kApart) << "across the seam";
 		}
@@ -1226,10 +1229,9 @@ TEST(PlacementExecutorTests, FarOnAWrappingSheetTraitsComeFromTheTreesOwnPoints)
 	PlacementExecutor executor(registry);
 	executor.initialize();
 
-	ChunkPlacementContext ctx;
+	ChunkPlacementContext ctx{.grid = sheet};
 	ctx.coord = {world::Sheet::Main, 40000, 40000};
 	ctx.worldSeed = 424242;
-	ctx.grid = sheet;
 	ctx.getBiome = [](uint16_t localX, uint16_t localY) {
 		return localX < 128 && localY < 128 ? world::Biome::TemperateDeciduousForest : world::Biome::TemperateGrassland;
 	};
@@ -1237,7 +1239,7 @@ TEST(PlacementExecutorTests, FarOnAWrappingSheetTraitsComeFromTheTreesOwnPoints)
 		return localX < 128 && localY < 128 ? world::Biome::TemperateDeciduousForest : world::Biome::TemperateGrassland;
 	};
 	ctx.isWater = [](glm::dvec2 /*metersInChunk*/) { return false; };
-	ctx.landSurface = [](glm::vec2 /*pos*/) { return world::Surface::Grass; };
+	ctx.landSurface = [](glm::dvec2 /*metersInChunk*/) { return world::Surface::Grass; };
 	const auto result = executor.processChunk(ctx);
 
 	struct Block {

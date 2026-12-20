@@ -1,6 +1,7 @@
 #pragma once
 
 #include <core/Vec2i64.h>
+#include <worldgen/sampling/ChunkSize.h>
 
 #include <cmath>
 #include <cstdint>
@@ -13,7 +14,7 @@ namespace world::nanometers {
 
 	inline constexpr std::int64_t kPerMeter = 1'000'000'000;
 	inline constexpr std::int64_t kPerMillimeter = 1'000'000;
-	inline constexpr std::int64_t kPerChunk = 512 * kPerMeter;
+	inline constexpr std::int64_t kPerChunk = worldgen::kChunkMeters * kPerMeter;
 
 	// The y field carries the sheet in its two top bits, leaving 62 bits of signed
 	// distance. Places stay strictly inside that range.

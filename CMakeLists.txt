@@ -167,7 +167,7 @@ endif()
 
 # Quickstart planet — the prebuilt planet that ships with the game. Players never
 # generate it; the main menu disables Quick Start when it is absent. This is an
-# EXPLICIT target (deliberately NOT part of ALL): generating the n=2048 planet
+# EXPLICIT target (deliberately NOT part of ALL): generating the n=4096 planet
 # takes minutes, so it is not imposed on routine builds. Run it once (CI and
 # packaging do too) with an optimized config:
 #   cmake --build build --config RelWithDebInfo --target quickstart-planet
@@ -179,24 +179,27 @@ set(QUICKSTART_PLANET_SRC ${CMAKE_SOURCE_DIR}/planets/quickstart.wsplanet)
 # Generate the source planet. Regenerates if the file is absent OR if worldgen-cli
 # changed (it's a DEPENDS prerequisite) — which is what we want: the shipped planet
 # stays in sync with the generator. A worldgen-output change shifts the worldHash,
-# and a stale planet would mismatch. Each regen is the several-minute n=2048 bake,
+# and a stale planet would mismatch. Each regen is the n=4096 bake, about ten minutes
+# and 14 GB of memory at its peak, a 5.2 GiB file;
 # but this is an explicit target, so only an intentional build pays it.
 add_custom_command(
     OUTPUT ${QUICKSTART_PLANET_SRC}
     COMMAND $<TARGET_FILE:worldgen-cli>
-        --n 2048 --seed 424242 --save-planet ${QUICKSTART_PLANET_SRC}
+        --n 4096 --seed 424242 --save-planet ${QUICKSTART_PLANET_SRC}
     DEPENDS worldgen-cli
-    COMMENT "Generating quickstart planet (n=2048, seed 424242) — several minutes"
+    COMMENT "Generating quickstart planet (n=4096, seed 424242), about ten minutes"
     VERBATIM
 )
 
 # Stage it next to the world-sim exe. The genex path is per-config, so it lands
-# beside whichever config the target is built in. copy_if_different skips when
-# unchanged, so re-running the target is cheap.
+# beside whichever config the target is built in. The staged file is a hard link
+# to the source, not a copy: at 5 GiB a copy per config costs minutes and the disk
+# it fills. The build tree is on the source's volume, which a hard link needs.
 add_custom_target(quickstart-planet
     DEPENDS ${QUICKSTART_PLANET_SRC}
     COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:world-sim>/assets/planets
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+    COMMAND ${CMAKE_COMMAND} -E rm -f $<TARGET_FILE_DIR:world-sim>/assets/planets/quickstart.wsplanet
+    COMMAND ${CMAKE_COMMAND} -E create_hardlink
         ${QUICKSTART_PLANET_SRC}
         $<TARGET_FILE_DIR:world-sim>/assets/planets/quickstart.wsplanet
     COMMENT "Staging quickstart planet next to world-sim"

@@ -2,8 +2,7 @@
 
 // A square lattice of noise or hash cells on a sheet, from WorldGrid::lattice
 // (docs/technical/world-coordinates.md section 8). On the planet's main sheet a lattice has a
-// whole number of cells around, so it closes on itself at the wrap; on the landing-laid sheet
-// it is the nominal cell size from the landing, the arithmetic generation has always used.
+// whole number of cells around, so it closes on itself at the wrap.
 //
 // A place on a lattice is an integer cell and how far into it, worked in 64-bit integers from
 // the sheet's nanometres, so it is the same arithmetic at every distance from zero. Nothing is
@@ -16,7 +15,7 @@
 namespace world {
 
 	struct LatticeAxis {
-		std::int64_t cell = 0;			  // on a wrapping sheet a column is in 0 up to cellsAround()
+		std::int64_t cell = 0;			  // a column is in 0 up to cellsAround()
 		double		 remainderMeters = 0; // how far into the cell, 0 up to the cell's size on this axis
 
 		bool operator==(const LatticeAxis&) const = default;
@@ -31,16 +30,16 @@ namespace world {
 
 	class Lattice {
 	  public:
-		// Cells around the main sheet, or 0 on a sheet that does not wrap.
+		// Cells around the main sheet.
 		std::int64_t cellsAround() const { return around; }
 		double		 cellMetersEast() const;
 		double		 cellMetersNorth() const;
 
-		// A column brought into 0 up to cellsAround() on a wrapping sheet; unchanged otherwise.
+		// A column brought into 0 up to cellsAround().
 		std::int64_t wrapColumn(std::int64_t column) const;
 
-		// x and y in nanometres from the sheet's zero. On a wrapping sheet x is taken round the
-		// sheet first, so x and x plus the width are the same place.
+		// x and y in nanometres from the sheet's zero. x is taken round the sheet first, so x and
+		// x plus the width are the same place.
 		LatticeAxis column(std::int64_t xNanometers) const;
 		LatticeAxis row(std::int64_t yNanometers) const;
 
@@ -57,8 +56,8 @@ namespace world {
 
 		Lattice(std::int64_t nominalNanometers, std::int64_t widthNanometers, std::int64_t cellsAround);
 
-		std::int64_t nominal; // the cell size north to south, and east to west where nothing wraps
-		std::int64_t width;	  // the sheet's width when it wraps, else 0
+		std::int64_t nominal; // the cell size north to south
+		std::int64_t width;	  // the sheet's width
 		std::int64_t around;
 		bool		 dividesWidth; // whether cells of the nominal size close round the sheet as they are
 	};

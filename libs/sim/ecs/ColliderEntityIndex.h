@@ -45,9 +45,9 @@ namespace ecs {
 	class ColliderEntityIndex {
 	  public:
 		struct Entry {
-			EntityID			   entity = kInvalidEntity;
-			world::ChunkCoordinate chunk; // the chunk `placed` is read with: its point's
-			assets::PlacedEntity   placed;
+			EntityID			 entity = kInvalidEntity;
+			world::WorldPoint	 point; // where it stands: `placed` is held as point.chunk()'s index would hold it
+			assets::PlacedEntity placed;
 		};
 
 		// What a refresh changed, each list in entity order. An entity that left, lost its collider, or

@@ -25,7 +25,6 @@ namespace world {
 	class CellSize {
 	  public:
 		static constexpr std::optional<CellSize> fromMillimeters(std::int64_t millimeters) {
-			constexpr std::int64_t kChunkMillimeters = 512'000;
 			if (millimeters <= 0 || kChunkMillimeters % millimeters != 0) {
 				return std::nullopt;
 			}
@@ -49,12 +48,9 @@ namespace world {
 		bool operator==(const WorldCell&) const = default;
 	};
 
-	// Where places on one sheet may be, in nanometres: x from lowX up to highX
-	// (exclusive), y from lowY up to highY (exclusive). On a sheet that wraps x is
-	// kept in 0 up to the width.
+	// Where places on one sheet may be, in nanometres: x wraps, kept in 0 up to highX (exclusive), and y from lowY up
+	// to highY (exclusive).
 	struct SheetExtent {
-		bool		 wraps = false;
-		std::int64_t lowX = 0;
 		std::int64_t highX = 0;
 		std::int64_t lowY = 0;
 		std::int64_t highY = 0;
@@ -64,10 +60,6 @@ namespace world {
 	  public:
 		// The planet's main sheet. Refuses a radius outside 0.1 to 10 Earth radii.
 		static std::optional<WorldGrid> planet(double radiusMeters);
-
-		// One sheet laid from the landing: chunk (0,0) at the landing, no wrap, and
-		// rows and columns as far as a point's encoding holds.
-		static WorldGrid landingLaid();
 
 		// A main sheet of a given size, for tests that need a small wrapping sheet.
 		static WorldGrid wrappingSheet(std::int32_t columnsAround, std::int32_t rowsEachWay);
@@ -81,7 +73,6 @@ namespace world {
 		static const WorldGrid& active();
 		static bool				hasActive();
 
-		bool		 wraps() const { return columns != 0; }
 		std::int32_t columnsAround() const { return columns; }
 		std::int32_t rowsEachWay() const { return rows; }
 		std::int64_t widthNanometers() const;
@@ -92,6 +83,10 @@ namespace world {
 		// Each answer wraps the column on a sheet that wraps; a chunk or cell past a
 		// sheet's edge is absent.
 		std::optional<ChunkCoordinate> neighbor(ChunkCoordinate chunk, std::int32_t columnSteps, std::int32_t rowSteps) const;
+		// The chunk a step from `chunk` names when building ground: the column wrapped as neighbor wraps it, the row
+		// unbounded, since a chunk in a sheet's last row still builds its margin past the edge, where neighbor names
+		// none (docs/technical/world-coordinates.md 8). Never a chunk to load.
+		ChunkCoordinate marginNeighbor(ChunkCoordinate chunk, std::int32_t columnSteps, std::int32_t rowSteps) const;
 		// The chunks a circle reaches, into `out` (cleared first), which a caller keeps to reuse.
 		void						   chunksNear(WorldPoint point, float radiusMeters, std::vector<ChunkCoordinate>& out) const;
 		std::vector<ChunkCoordinate>   chunksCovering(const PointRing& ring) const;
@@ -124,16 +119,14 @@ namespace world {
 			return true;
 		}
 
-		// The lattice of cells of a nominal size (section 8). Where the sheet wraps, a size that
-		// divides the width into a multiple of closingMultiple cells is kept; any other takes the
-		// nearest whole multiple of closingMultiple cells around (a lattice read at several
-		// frequencies passes the multiple that closes them all). North to south, and on a sheet
-		// that does not wrap, the nominal size stands.
+		// The lattice of cells of a nominal size (section 8). A size that divides the width into a
+		// multiple of closingMultiple cells is kept; any other takes the nearest whole multiple of
+		// closingMultiple cells around (a lattice read at several frequencies passes the multiple
+		// that closes them all). North to south the nominal size stands.
 		Lattice lattice(double nominalCellMeters, std::int32_t closingMultiple = 1) const;
 
-		// Where the sheet's metres are on the planet: the landing projection on the landing-laid sheet,
-		// the main sheet's cylinder on one that wraps (which ignores the landing).
-		worldgen::SheetMapping sheetMapping(double planetRadiusMeters, double landingLatDeg, double landingLonDeg) const;
+		// Where the sheet's metres are on a planet of that radius: the main sheet's cylinder.
+		worldgen::SheetMapping sheetMapping(double planetRadiusMeters) const;
 
 		// Whether adding the offset would carry the point past its sheet's edge.
 		bool leaves(WorldPoint point, glm::vec2 offsetMeters) const;
@@ -176,17 +169,6 @@ namespace world {
 		const WorldGrid		   installed;
 		const WorldGrid* const previous;
 	};
-
-	// The chunk the chunk manager and placement hold a point in: the chunk of its sheet millimetres taken the short way
-	// round from the sheet's zero, with no wrap, which is how nav's mesh and sight number chunks too until the main
-	// sheet takes its period. Step 17 makes it `point.chunk()` (docs/technical/world-coordinates.md 13).
-	[[nodiscard]] ChunkCoordinate heldChunkOf(WorldPoint point);
-
-	// The held chunks a box touches, edges included: a low corner and a size in metres east and north, numbered from
-	// heldChunkOf(low) without a wrap, row by row, each row's columns west to east. A box that crosses the half-width
-	// line eastward names columns past W/2-1, the same way the chunk manager's spans do, though heldChunkOf of a point
-	// there counts from -W/2. Empty for a negative size. Step 17 makes it WorldGrid::chunksCovering.
-	[[nodiscard]] std::vector<ChunkCoordinate> heldChunksCovering(WorldPoint low, glm::dvec2 sizeMeters);
 
 } // namespace world
 

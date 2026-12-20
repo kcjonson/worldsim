@@ -33,11 +33,6 @@ namespace assets {
 			return x >= r.minX && x < r.maxX && y >= r.minY && y < r.maxY;
 		}
 
-		// The rects are in metres from the landing, the dev views' measure.
-		glm::dvec2 metersFromLanding(world::WorldPoint point) {
-			return world::offsetExact(world::WorldPoint{}, point);
-		}
-
 		double overlapArea(const FloraRect& a, const FloraRect& b) {
 			const double w = std::min(a.maxX, b.maxX) - std::max(a.minX, b.minX);
 			const double h = std::min(a.maxY, b.maxY) - std::max(a.minY, b.minY);
@@ -167,6 +162,7 @@ namespace assets {
 	}
 
 	FloraMeasurement measureFlora(
+		world::WorldPoint									   origin,
 		const FloraRect&									   rect,
 		const std::vector<FloraRect>&						   loadedAreas,
 		const std::vector<PlacementExecutor::PlacedHit>&	   entities,
@@ -198,7 +194,7 @@ namespace assets {
 			const FloraDefTraits* const def = traitIt != traits.end() ? &traitIt->second : nullptr;
 			const bool					isTree = def != nullptr && def->isTree;
 
-			const glm::dvec2 at = metersFromLanding(entity->point(hit.chunk));
+			const glm::dvec2 at = world::offsetExact(origin, hit.point);
 			const double	 x = at.x;
 			const double	 y = at.y;
 			const bool	 counted = contains(rect, x, y) &&
@@ -260,6 +256,7 @@ namespace assets {
 	}
 
 	std::vector<FloraTreeSighting> nearestTreesOfAge(
+		world::WorldPoint									   origin,
 		glm::vec2											   near,
 		const std::string&									   ageClass,
 		const std::string&									   defName,
@@ -281,7 +278,7 @@ namespace assets {
 			if (entity->traits.ageClass >= names.size() || names[entity->traits.ageClass] != ageClass) {
 				continue;
 			}
-			const glm::dvec2 at = metersFromLanding(entity->point(hit.chunk));
+			const glm::dvec2 at = world::offsetExact(origin, hit.point);
 			const double	 dx = at.x - near.x;
 			const double	 dy = at.y - near.y;
 			found.push_back({entity->defName, glm::vec2(at), ageClass, entity->traits.variant, std::sqrt(dx * dx + dy * dy)});

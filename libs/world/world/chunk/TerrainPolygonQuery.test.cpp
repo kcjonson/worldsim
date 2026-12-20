@@ -155,7 +155,7 @@ TEST(TerrainPolygonQueryTest, MatchesBruteForceEverywhere) {
 }
 
 // A chunk holds its rings in its own frame (world-coordinates.md section 5). The same water laid at
-// any chunk, thousands of kilometres out on the landing-laid sheet or astride the small wrapping
+// any chunk, thousands of kilometres out on the Earth-sized main sheet or astride the small wrapping
 // sheet's seam, is stored as the same numbers, and a world point standing the same way in it gets
 // the same answers as the integers at chunk (0, 0), whose frame is the landing's.
 TEST(TerrainPolygonQueryTest, AChunkHoldsItsWaterTheSameWhereverItLies) {
@@ -189,9 +189,9 @@ TEST(TerrainPolygonQueryTest, AChunkHoldsItsWaterTheSameWhereverItLies) {
 	};
 
 	{
-		const WorldGrid::Scope grid{WorldGrid::landingLaid()};
+		const WorldGrid::Scope grid{test::earthSheet()};
 		for (const ChunkCoordinate chunk : {ChunkCoordinate{Sheet::Main, 0, 0}, ChunkCoordinate{Sheet::Main, 1, -1}, ChunkCoordinate{Sheet::Main, 5000, -3000}, ChunkCoordinate{Sheet::Main, -4000, 2500}}) {
-			expectSameAt(chunk, "landing-laid (" + std::to_string(chunk.column()) + ", " + std::to_string(chunk.row()) + ")");
+			expectSameAt(chunk, "Earth-sized main sheet (" + std::to_string(chunk.column()) + ", " + std::to_string(chunk.row()) + ")");
 		}
 	}
 	{
@@ -275,7 +275,7 @@ TEST(TerrainPolygonQueryTest, ShorePointsStandOnLandBesideTheShore) {
 	int creek	 = 0;
 	int atOffset = 0;
 	for (const Vec2i64& p : polys.shorePoints) {
-		EXPECT_TRUE(p.x >= 0 && p.x < kChunkMm && p.y >= 0 && p.y < kChunkMm) << p.x << ", " << p.y;
+		EXPECT_TRUE(p.x >= 0 && p.x < kChunkMillimeters && p.y >= 0 && p.y < kChunkMillimeters) << p.x << ", " << p.y;
 		EXPECT_FALSE(query.isInsideWater(p)) << p.x << ", " << p.y;
 		const double d = query.distanceToWaterMm(p);
 		EXPECT_LE(d, static_cast<double>(Builder::kShoreOffsetMm) + 1.0) << p.x << ", " << p.y;

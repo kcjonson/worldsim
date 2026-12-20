@@ -3,6 +3,8 @@
 #include <assets/AssetRegistry.h>
 #include <assets/placement/BiomeProvisions.h>
 #include <test-support/RepoRoot.h>
+#include <world/coordinates/WorldGrid.h>
+#include <world/planet/PlanetLocator.h>
 #include <worldgen/io/PlanetIO.h>
 
 #include <cstdlib>
@@ -34,6 +36,10 @@ namespace bench {
 			if (!found.planet) {
 				return {.error = "the planet at " + planetPath.string() + " failed to load"};
 			}
+			const std::optional<world::WorldGrid> sheet = world::WorldGrid::planet(found.planet->derived.planetRadiusMeters);
+			if (!sheet || sheet->columnsAround() != world::WorldGrid::active().columnsAround()) {
+				return {.error = "the planet is not the size of the benches' grid"};
+			}
 			assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 			registry.setSharedScriptsPath(test_support::repoRoot() / "assets" / "shared" / "scripts");
 			const std::filesystem::path worldAssets = test_support::repoRoot() / "assets" / "world";
@@ -43,14 +49,15 @@ namespace bench {
 			const std::vector<worldgen::LandingSite> sites = worldgen::findSuggestedLandingSites(
 				found.planet,
 				assets::biomeProvisionsFromDefinitions(registry),
-				worldgen::SheetMapping::landingLaid(found.planet->derived.planetRadiusMeters, 0.0, 0.0),
+				world::WorldGrid::active().sheetMapping(found.planet->derived.planetRadiusMeters),
 				worldgen::quickStartSiteQuery()
 			);
 			if (sites.empty()) {
 				return {.error = "the planet has no Quick Start landing site"};
 			}
 			found.landing = sites.front();
-			found.drop = {static_cast<float>(found.landing.spawn.xMeters), static_cast<float>(found.landing.spawn.yMeters)};
+			found.drop = world::pointAt(world::WorldGrid::active(), found.planet->derived.planetRadiusMeters, found.landing.origin) +
+						 glm::dvec2(found.landing.spawn.xMeters, found.landing.spawn.yMeters);
 			return {.landing = std::move(found)};
 		}
 

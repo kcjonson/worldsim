@@ -56,7 +56,7 @@ namespace ecs {
 		if (index == nullptr) {
 			return false;
 		}
-		return !index->contains(assets::metersInChunk(world::WorldGrid::active(), coord, mark.position), assets::AssetRegistry::Get().getDefName(mark.defNameId));
+		return !index->contains(assets::metersInChunk(placementExecutor->placedGrid(), coord, mark.position), assets::AssetRegistry::Get().getDefName(mark.defNameId));
 	}
 
 	void MarkSystem::gatherColony(Colony& colony) const {

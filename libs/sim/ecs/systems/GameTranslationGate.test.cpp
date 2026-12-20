@@ -1,6 +1,6 @@
 // The translation gate for the whole game (docs/technical/world-coordinates.md section 10, section 13 step 16): one
 // scenario on flat synthetic ground, with no generated placement, run by the landing, again just over 10,000 km
-// east on the landing-laid sheet, and astride the small wrapping sheet's seam meridian and its half-width line, gives
+// east on the Earth-sized main sheet, and astride the small wrapping sheet's seam meridian and its half-width line, gives
 // bit-identical observables measured from its own origin. Two colonists run
 // the shipped behaviors through every sim system at once. One stands by a station that wants berries, sees a berry
 // tree he does not know of past a boulder, remembers it, claims the harvest the station wants, walks round the
@@ -165,9 +165,7 @@ namespace ecs {
 					const world::ChunkCoordinate coord = placed.chunk();
 					auto found = std::ranges::find_if(results, [&](const assets::AsyncChunkPlacementResult& result) { return result.coord == coord; });
 					if (found == results.end()) {
-						results.emplace_back();
-						results.back().coord = coord;
-						results.back().grid	 = world::WorldGrid::active();
+						results.push_back(assets::AsyncChunkPlacementResult{.coord = coord, .grid = world::WorldGrid::active()});
 						found = std::prev(results.end());
 					}
 					found->spatialIndex.insert({.defName = defName, .offset = assets::ChunkOffset::of(placed)});
@@ -422,7 +420,7 @@ namespace ecs {
 	TEST_F(GameTranslationGateTest, TenThousandKilometresOutPlaysTheSameAsTheLanding) {
 		Trace base;
 		{
-			SCOPED_TRACE("landing-laid sheet, by the landing");
+			SCOPED_TRACE("Earth-sized main sheet, by the sheet's zero");
 			base = runScenario({world::Sheet::Main, 0, 0});
 		}
 
@@ -445,7 +443,7 @@ namespace ecs {
 			EXPECT_EQ(shifted.remembered, base.remembered);
 			EXPECT_EQ(shifted.record, base.record);
 		};
-		expectSame("landing-laid sheet, just over 10,000 km east", {world::Sheet::Main, 19532, 0});
+		expectSame("Earth-sized main sheet, just over 10,000 km east", {world::Sheet::Main, 19532, 0});
 
 		// The scenario lies across its origin chunk's west edge, here astride the seam meridian and the half-width line.
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};

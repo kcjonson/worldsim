@@ -3162,7 +3162,7 @@ namespace ecs::test {
 		const glm::vec2 pileAt{0.0F, 1.0F};
 
 		assets::PlacementExecutor		  executor(registry);
-		assets::AsyncChunkPlacementResult chunk;
+		assets::AsyncChunkPlacementResult chunk{.grid = world::WorldGrid::active()};
 		chunk.coord = (kLanding + glm::vec2(bushAt.x, bushAt.y)).chunk();
 		chunk.spatialIndex.insert({.defName = "Flora_BerryBush", .offset = assets::ChunkOffset::of(kLanding + bushAt)});
 		executor.storeChunkResult(std::move(chunk));
@@ -3402,7 +3402,7 @@ namespace ecs::test {
 
 		const glm::vec2		  bushAt{0.0F, 0.0F};
 		assets::PlacementExecutor executor(registry);
-		assets::AsyncChunkPlacementResult chunk;
+		assets::AsyncChunkPlacementResult chunk{.grid = world::WorldGrid::active()};
 		chunk.coord = (kLanding + glm::vec2(bushAt.x, bushAt.y)).chunk();
 		chunk.spatialIndex.insert({.defName = "Flora_BerryBush", .offset = assets::ChunkOffset::of(kLanding + bushAt)});
 		executor.storeChunkResult(std::move(chunk));
@@ -4659,7 +4659,7 @@ namespace ecs::test {
 		ai.enterControl(colonist);
 
 		const glm::vec2 goal{5.0F, 7.0F};
-		const std::optional<glm::vec2> routed = test::metersFromLanding(ai.issuePlayerMoveOrder(colonist, kLanding + goal));
+		const std::optional<glm::vec2> routed = test::metersFromSheetZero(ai.issuePlayerMoveOrder(colonist, kLanding + goal));
 		ASSERT_TRUE(routed.has_value());
 		EXPECT_FLOAT_EQ(routed->x, goal.x);
 		EXPECT_FLOAT_EQ(routed->y, goal.y);
@@ -4834,6 +4834,8 @@ namespace ecs::test {
 
 		class TwoRiverSampler : public world::IWorldSampler {
 		  public:
+		  	TwoRiverSampler() : world::IWorldSampler(world::WorldGrid::active()) {}
+
 			[[nodiscard]] world::ChunkSampleResult sampleChunk(world::ChunkCoordinate) const override {
 				world::ChunkSampleResult r = world::makeUniformChunkSampleResult(
 					world::BiomeWeights::single(world::Biome::TemperateGrassland), 1.0F);
@@ -8275,6 +8277,8 @@ namespace ecs::test {
 
 		template <int kFordX> class FordSampler : public world::IWorldSampler {
 		  public:
+		  	FordSampler() : world::IWorldSampler(world::WorldGrid::active()) {}
+
 			[[nodiscard]] world::ChunkSampleResult sampleChunk(world::ChunkCoordinate) const override {
 				world::ChunkSampleResult r = world::makeUniformChunkSampleResult(world::BiomeWeights::single(world::Biome::TemperateGrassland), 1.0F);
 				r.riverSegments.push_back({.x0 = -2048.0, .y0 = kFordRiverY, .x1 = static_cast<double>(kFordX), .y1 = kFordRiverY,
@@ -8962,7 +8966,7 @@ namespace ecs::test {
 		boulder.label = boulder.defName;
 		boulder.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.5F, 0.5F}});
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(boulder));
-		assets::AsyncChunkPlacementResult placedBoulder;
+		assets::AsyncChunkPlacementResult placedBoulder{.grid = world::WorldGrid::active()};
 		placedBoulder.coord = fromLanding(4.0F, 1.3F).chunk();
 		placedBoulder.spatialIndex.insert({.defName = "Test_WallBoulder", .offset = assets::ChunkOffset::of(fromLanding(4.0F, 1.3F))});
 		obstacleChunks.insert(placedBoulder.coord);
@@ -9026,6 +9030,8 @@ namespace ecs::test {
 		// a straight line and 1.2 km round.
 		class NarrowRiverSampler : public world::IWorldSampler {
 		  public:
+		  	NarrowRiverSampler() : world::IWorldSampler(world::WorldGrid::active()) {}
+
 			[[nodiscard]] world::ChunkSampleResult sampleChunk(world::ChunkCoordinate) const override {
 				world::ChunkSampleResult r = world::makeUniformChunkSampleResult(world::BiomeWeights::single(world::Biome::TemperateGrassland), 1.0F);
 				r.riverSegments.push_back({.x0 = -2048.0, .y0 = 4.0, .x1 = 600.0, .y1 = 4.0, .halfWidth0 = 1.0F, .halfWidth1 = 1.0F, .s0 = 0.0, .s1 = 2648.0});
@@ -9240,7 +9246,7 @@ namespace ecs::test {
 
 		// Every tree in one chunk's placement.
 		void placeTrees(const std::vector<std::pair<std::string, glm::vec2>>& at) {
-			assets::AsyncChunkPlacementResult placed;
+			assets::AsyncChunkPlacementResult placed{.grid = world::WorldGrid::active()};
 			placed.coord = (kLanding + glm::vec2(at.front().second.x, at.front().second.y)).chunk();
 			for (const auto& [defName, p] : at) {
 				EXPECT_EQ((kLanding + glm::vec2(p.x, p.y)).chunk(), placed.coord);
@@ -10744,7 +10750,7 @@ namespace ecs::test {
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1); // no gather-food option in the way
 		nav->finishPendingBuilds();
 		ASSERT_FALSE(nav->isValidPosition(kLanding + kPlace)) << "test setup: the structure's place is inside the boulder";
-		const std::optional<glm::vec2> stand = test::metersFromLanding(nav->nearestPathablePoint(kLanding + kPlace));
+		const std::optional<glm::vec2> stand = test::metersFromSheetZero(nav->nearestPathablePoint(kLanding + kPlace));
 		ASSERT_TRUE(stand.has_value());
 
 		for (int i = 0; i < 60 && !running(colonist, "deconstruct"); ++i) {
@@ -10932,7 +10938,7 @@ namespace ecs::test {
 			}
 		}
 		{
-			assets::AsyncChunkPlacementResult result;
+			assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
 			result.coord = (kLanding + glm::vec2(centre.x, centre.y)).chunk();
 			for (std::size_t k = 0; k < placed.size(); ++k) {
 				assets::PlacedEntity e;
@@ -11670,7 +11676,7 @@ namespace ecs::test {
 		const PlacedItemIndex::Entry* entry = world->getSystem<PlacedItemSystem>().items().find(item);
 		ASSERT_NE(entry, nullptr);
 		ASSERT_EQ(entry->standing.pieces.size(), 2U) << "room in both areas";
-		const std::optional<glm::vec2> stand = test::metersFromLanding(standPointIn(*nav, entry->frame, entry->standing, kLanding + from, nav->componentAt(kLanding + from)));
+		const std::optional<glm::vec2> stand = test::metersFromSheetZero(standPointIn(*nav, entry->frame, entry->standing, kLanding + from, nav->componentAt(kLanding + from)));
 		ASSERT_TRUE(stand.has_value());
 		EXPECT_GT(stand->x, 7.0F) << "sent across the water to the nearer area";
 	}
@@ -11767,6 +11773,8 @@ namespace ecs::test {
 		// else of interest in chunk (0, 0).
 		class RiverEndSampler : public world::IWorldSampler {
 		  public:
+		  	RiverEndSampler() : world::IWorldSampler(world::WorldGrid::active()) {}
+
 			[[nodiscard]] world::ChunkSampleResult sampleChunk(world::ChunkCoordinate) const override {
 				world::ChunkSampleResult r = world::makeUniformChunkSampleResult(world::BiomeWeights::single(world::Biome::TemperateGrassland), 1.0F);
 				r.riverSegments.push_back({.x0 = -2048.0, .y0 = 262.0, .x1 = 600.0, .y1 = 262.0, .halfWidth0 = kRiverHalfWidth,
@@ -12528,7 +12536,7 @@ namespace ecs::test {
 			tree.defName					 = "Test_FarTree";
 			tree.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.4F, 0.4F}});
 			assets::AssetRegistry::Get().registerTestDefinition(tree);
-			assets::AsyncChunkPlacementResult placed;
+			assets::AsyncChunkPlacementResult placed{.grid = world::WorldGrid::active()};
 			placed.coord = (kLanding + glm::vec2(kFarTree.x, kFarTree.y)).chunk();
 			assets::PlacedEntity entity;
 			entity.defName	= "Test_FarTree";

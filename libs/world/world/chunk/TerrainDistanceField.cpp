@@ -412,7 +412,7 @@ namespace world {
 			// The area the texel queries fall in: the chunk square plus the gutter,
 			// less one cell so a point on the far edge still has one.
 			static Vec2i64 areaOrigin() { return {-kQueryPadMm, -kQueryPadMm}; }
-			static int32_t areaCells() { return static_cast<int32_t>((Field::kChunkMm + 2 * kQueryPadMm) / kCellMm) + 1; }
+			static int32_t areaCells() { return static_cast<int32_t>((kChunkMillimeters + 2 * kQueryPadMm) / kCellMm) + 1; }
 
 			void buildBands(int64_t minY, int64_t maxY) {
 				bandOrigin				 = minY;
@@ -496,7 +496,7 @@ namespace world {
 			void buildShoreline(const std::vector<const TerrainRing*>& rings) {
 				const int64_t reach = kSdfNearMm + kCellMm;
 				const Vec2i64 areaLo{-kQueryPadMm - reach, -kQueryPadMm - reach};
-				const auto	  cells = static_cast<int32_t>((Field::kChunkMm + 2 * (kQueryPadMm + reach)) / kCellMm) + 1;
+				const auto	  cells = static_cast<int32_t>((kChunkMillimeters + 2 * (kQueryPadMm + reach)) / kCellMm) + 1;
 				BucketGrid	  edgeGrid(areaLo, cells, cells);
 				for (uint32_t k = 0; k < edges.size(); ++k) {
 					const RingEdge& e = edges[k];
@@ -505,7 +505,7 @@ namespace world {
 				edgeGrid.finish();
 
 				const DPoint queryLo{static_cast<double>(-kQueryPadMm), static_cast<double>(-kQueryPadMm)};
-				const DPoint queryHi{static_cast<double>(Field::kChunkMm + kQueryPadMm), static_cast<double>(Field::kChunkMm + kQueryPadMm)};
+				const DPoint queryHi{static_cast<double>(kChunkMillimeters + kQueryPadMm), static_cast<double>(kChunkMillimeters + kQueryPadMm)};
 				std::vector<uint8_t>  inside(info.size());
 				std::vector<uint32_t> candidates;
 				std::vector<double>	  splits;
@@ -689,8 +689,8 @@ namespace world {
 				: paths(paths),
 				  grid(
 					  {-kQueryPadMm, -kQueryPadMm},
-					  static_cast<int32_t>((Field::kChunkMm + 2 * kQueryPadMm) / kCellMm) + 1,
-					  static_cast<int32_t>((Field::kChunkMm + 2 * kQueryPadMm) / kCellMm) + 1
+					  static_cast<int32_t>((kChunkMillimeters + 2 * kQueryPadMm) / kCellMm) + 1,
+					  static_cast<int32_t>((kChunkMillimeters + 2 * kQueryPadMm) / kCellMm) + 1
 				  ) {
 				for (uint32_t p = 0; p < paths.size(); ++p) {
 					const ThalwegPath& path = paths[p];

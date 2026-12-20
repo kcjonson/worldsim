@@ -2,6 +2,7 @@
 #include "SightFeed.h"
 #include "SightPoints.h"
 
+#include <core/Period.h>
 #include <nav/NavMesh.h>
 #include <nav/PatchableMesh.h>
 #include <predicates/Predicates.h>
@@ -65,12 +66,17 @@ namespace {
 		return out;
 	}
 
+	// Each read from its first corner, as SeenArea reads its record.
 	std::vector<SeenArea::Triangle> trianglesOf(const geometry::nav::PatchableMesh& mesh) {
 		std::vector<SeenArea::Triangle> out;
 		for (std::int32_t t = 0; t < static_cast<std::int32_t>(mesh.triangles().size()); ++t) {
 			if (mesh.triangleLive(t)) {
 				const geometry::nav::NavTriangle& triangle = mesh.triangles()[static_cast<std::size_t>(t)];
-				out.push_back({{mesh.vertices()[triangle.v[0]], mesh.vertices()[triangle.v[1]], mesh.vertices()[triangle.v[2]]}});
+				const Vec2i64&					  first	   = mesh.vertices()[triangle.v[0]];
+				out.push_back(
+					{{first, geometry::lift(mesh.vertices()[triangle.v[1]], first, mesh.period()),
+					  geometry::lift(mesh.vertices()[triangle.v[2]], first, mesh.period())}}
+				);
 			}
 		}
 		return out;
@@ -310,8 +316,12 @@ TEST(SeenArea, DoorwayPolygonsEqualAFreshBuildUpToTheSkirt) {
 	}
 	EXPECT_GT(deepSamples, 1000);
 	for (const SeenArea::Triangle& triangle : trianglesOf(seen)) {
-		const Vec2i64 middle{(triangle.corners[0].x + triangle.corners[1].x + triangle.corners[2].x) / 3,
-							 (triangle.corners[0].y + triangle.corners[1].y + triangle.corners[2].y) / 3};
+		// In the walks' copy, about the sheet's zero.
+		const Vec2i64 middle = vision::nearestCopy(
+			{(triangle.corners[0].x + triangle.corners[1].x + triangle.corners[2].x) / 3,
+			 (triangle.corners[0].y + triangle.corners[1].y + triangle.corners[2].y) / 3},
+			{0, 0}
+		);
 		double nearest = 1e300;
 		for (const std::vector<Vec2i64>& polygon : polygons) {
 			nearest = geometry::pointInPolygon(middle, polygon) != geometry::PointInPolygon::Outside ? 0.0 : std::min(nearest, distanceToOutline(middle, polygon));
@@ -325,7 +335,8 @@ TEST(SeenArea, DoorwayPolygonsEqualAFreshBuildUpToTheSkirt) {
 	EXPECT_EQ(seen.ringsRegistered(), ringsBefore) << "the same walk again";
 	EXPECT_EQ(seen.sweepsBuilt(), sweepsBefore) << "covered polygons sweep nothing";
 
-	geometry::nav::PatchableMesh fresh;
+	// On the sheet's period, as the record is: the walks cross the sheet's zero.
+	geometry::nav::PatchableMesh fresh(geometry::nav::PatchableMeshArgs{.periodMm = vision::periodMillimeters()});
 	geometry::nav::PatchEdits	 edits;
 	for (std::size_t i = 0; i < seen.ringsRegistered(); ++i) {
 		edits.adds.push_back(geometry::nav::NavInputPolygon{.ring = seen.registeredRing(i)});

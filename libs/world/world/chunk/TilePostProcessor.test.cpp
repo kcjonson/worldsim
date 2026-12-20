@@ -3,6 +3,7 @@
 // it, and never on a point bar, which is Sand whatever it was.
 
 #include "world/chunk/TilePostProcessor.h"
+#include "world/coordinates/WorldPointTestSupport.h"
 
 #include "world/chunk/Chunk.h"
 #include "world/chunk/TerrainPolygonQuery.h"
@@ -28,7 +29,7 @@ namespace {
 	}
 
 	Surface finalOf(const TerrainPolygonQuery& terrain, Surface raw, int64_t tx, int64_t ty) {
-		return TilePostProcessor::finalSurface({.raw = raw, .tileX = tx, .tileY = ty, .terrain = &terrain, .worldSeed = kSeed, .grid = WorldGrid::landingLaid()});
+		return TilePostProcessor::finalSurface({.raw = raw, .tileX = tx, .tileY = ty, .terrain = &terrain, .worldSeed = kSeed, .grid = test::earthSheet()});
 	}
 
 	Surface rawOf(const HandTiles& tiles, int64_t tx, int64_t ty) {

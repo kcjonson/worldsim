@@ -35,34 +35,20 @@ namespace world::grove {
 	/// Smoothstep of v over [a, b], clamped to [0,1].
 	[[nodiscard]] float smooth01(float a, float b, float v);
 
-	/// Domain-warped two-octave value noise in [0,1], with features about `featureMeters` across.
-	[[nodiscard]] float warpedNoise(float worldX, float worldY, float featureMeters, uint64_t seed);
-
-	/// The lattices warpedNoise reads close round a wrapping sheet at a tenth of a cell: it reads
-	/// them at 0.6 and 2.1 cells to the cell.
+	/// The lattices warpedNoise reads close round the sheet at a tenth of a cell: it reads them at
+	/// 0.6 and 2.1 cells to the cell.
 	inline constexpr std::int32_t kClosingMultiple = 10;
 
-	/// warpedNoise on a sheet that wraps, read through `lattice` (WorldGrid::lattice(featureMeters,
-	/// kClosingMultiple)) at a point in the sheet's nanometres: the same sums in each cell, with
-	/// the cell found in integers and wrapped round the sheet.
+	/// Domain-warped two-octave value noise in [0,1], read through `lattice`
+	/// (WorldGrid::lattice(featureMeters, kClosingMultiple)), whose cells are the features, at a point
+	/// in the sheet's nanometres: the cell found in integers and wrapped round the sheet.
 	[[nodiscard]] float warpedNoise(const Lattice& lattice, std::int64_t xNanometers, std::int64_t yNanometers, uint64_t seed);
-
-	/// The raw grove field at a world position: warpedNoise at kFeatureMeters.
-	[[nodiscard]] float groveValue(float worldX, float worldY, uint64_t seed);
 
 	/// 0 in normal forest, rising to 1 in a thicket core.
 	[[nodiscard]] float thicketWeight(float grove);
 
 	/// 0 in a full glade, rising to 1 at normal forest density.
 	[[nodiscard]] float gladeWeight(float grove);
-
-	/// 0 in a small gap inside a stand, rising to 1 where there is none: warpedNoise at
-	/// kGapFeatureMeters through the gap band.
-	[[nodiscard]] float gapWeight(float worldX, float worldY, uint64_t seed);
-
-	/// The share of its base spawn chance spaced flora keeps at a world position whose grove field
-	/// is `grove` (groveValue there): kGladeSpawnMin in a full glade or small gap, 1 in a stand.
-	[[nodiscard]] float spawnScale(float grove, float worldX, float worldY, uint64_t seed);
 
 	// The forest floor follows the canopy: its edge sits partway up the glade band, where the
 	// trees have thinned to about a third of a stand's, and crosses it over a few meters; inside,
@@ -81,19 +67,21 @@ namespace world::grove {
 		[[nodiscard]] float at(Biome biome) const { return byBiome[static_cast<size_t>(biome)]; }
 	};
 
-	/// The forest floor's weight at a world position, 0 (open ground) to 1 (a stand's full
-	/// floor), for a biome whose canopy cover is `cover`: exactly 0 where cover is 0 or the grove
-	/// field opens a glade.
-	[[nodiscard]] float canopyWeight(float worldX, float worldY, uint64_t seed, float cover);
-
-	/// The grove field's reads on a sheet that wraps, at a point in the sheet's nanometres.
+	/// The grove field's reads on a sheet, at a point in the sheet's nanometres.
 	class SheetGroveField {
 	  public:
 		SheetGroveField(const WorldGrid& sheet, uint64_t seed);
 
+		/// The raw grove field: warpedNoise at kFeatureMeters.
 		[[nodiscard]] float groveValue(std::int64_t xNanometers, std::int64_t yNanometers) const;
+		/// 0 in a small gap inside a stand, rising to 1 where there is none: warpedNoise at
+		/// kGapFeatureMeters through the gap band.
 		[[nodiscard]] float gapWeight(std::int64_t xNanometers, std::int64_t yNanometers) const;
+		/// The share of its base spawn chance spaced flora keeps at a point whose grove field is
+		/// `grove` (groveValue there): kGladeSpawnMin in a full glade or small gap, 1 in a stand.
 		[[nodiscard]] float spawnScale(float grove, std::int64_t xNanometers, std::int64_t yNanometers) const;
+		/// The forest floor's weight, 0 (open ground) to 1 (a stand's full floor), for a biome whose
+		/// canopy cover is `cover`: exactly 0 where cover is 0 or the grove field opens a glade.
 		[[nodiscard]] float canopyWeight(std::int64_t xNanometers, std::int64_t yNanometers, float cover) const;
 
 	  private:

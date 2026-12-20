@@ -5,8 +5,7 @@
 // frame they measure in is decided here once.
 //
 // They are the sheet millimetres nav's mesh holds (nav::sheetMillimeters), the form the placed occluders already come
-// in, reduced by the sheet's period. On the landing-laid sheet those are millimetres from the landing. The seen record is
-// one mesh in them, never cut by chunk (world-coordinates.md decision 32), and takes the sheet's period with nav's mesh.
+// in, reduced by the sheet's period. The seen record is one mesh in them, never cut by chunk (world-coordinates.md decision 32), and takes the sheet's period with nav's mesh.
 // Every read that compares a point with a stored shape (an occluder, a body, a cell) takes the copy of one nearest the
 // other (nearestCopy, geometry::liftShift), and what sight builds round an eye is in the eye's copy.
 
@@ -42,7 +41,7 @@ namespace vision {
 		return {nearest.x + (past.x > 0.0 ? 1 : 0), nearest.y + (past.y > 0.0 ? 1 : 0)};
 	}
 
-	// The period sight's millimetres wrap at: the main sheet's width on a sheet that wraps, else 0.
+	// The period sight's millimetres wrap at: the main sheet's width.
 	[[nodiscard]] inline std::int64_t periodMillimeters() { return nav::sheetPeriodMillimeters(world::Sheet::Main); }
 
 	// The mean of `count` corners summing to `sum`, rounded down: moving every corner by the same whole millimetres moves

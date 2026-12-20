@@ -12,7 +12,6 @@
 #include <construction/RoomDetection.h>
 #include <world/chunk/ChunkSampleResult.h>
 #include <world/coordinates/Frame.h>
-#include <world/coordinates/WorldGrid.h>
 #include <core/Vec2i64.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Inventory.h>
@@ -85,13 +84,6 @@ namespace world_sim {
 				points.push_back(frame.point(vertex));
 			}
 			return points;
-		}
-
-		// Generation's numbering of a point until step 17 (docs/technical/world-coordinates.md section 13): float metres
-		// east and north of the landing-laid sheet's zero, read only for a tree's traits on that sheet.
-		glm::vec2 generationMeters(world::WorldPoint point) {
-			const glm::dvec2 inChunk = point.metersInChunk();
-			return glm::vec2(world::sheetMeters({.chunk = point.chunk(), .eastMeters = inChunk.x, .northMeters = inChunk.y}));
 		}
 
 		// The key of a spawned harvestable's resource pool: its def, the world seed, and its place exactly, the sheet and
@@ -801,9 +793,9 @@ namespace world_sim {
 		auto&		assetRegistry = assets::AssetRegistry::Get();
 		const auto* assetDef = assetRegistry.getDefinition(defName);
 		ecs::Appearance appearance{defName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}};
-		if (assetDef != nullptr) {
-			appearance.traits =
-				assets::placedTreeTraits(*assetDef, world::WorldGrid::active(), point.chunk(), point.metersInChunk(), generationMeters(point), worldSeed);
+		// Traits come from the sheet the world was placed on, as a placed tree's do.
+		if (assetDef != nullptr && placementExecutor != nullptr) {
+			appearance.traits = assets::computeTreeTraits(*assetDef, placementExecutor->placedGrid(), point.chunk(), point.metersInChunk(), worldSeed);
 		}
 		ecsWorld->addComponent<ecs::Appearance>(entity, std::move(appearance));
 

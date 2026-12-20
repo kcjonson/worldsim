@@ -1,6 +1,6 @@
 // The translation gate for movement, physics, and collision (docs/technical/world-coordinates.md section 10,
 // section 13 step 3): one scenario on flat synthetic ground, shifted by whole chunks near and far (to 10,000 km) on
-// the landing-laid sheet and across the small wrapping sheet's seam, gives bit-identical positions measured from its
+// the Earth-sized main sheet and across the small wrapping sheet's seam, gives bit-identical positions measured from its
 // shifted origin. Two movers walk past each other, one rounds the free end of a built wall, one skirts a placed
 // obstacle. Their routes are laid out here as points, and a NavigationSystem in a world of its own answers a route
 // past the tree and which placed obstacles are in its mesh.
@@ -99,9 +99,8 @@ namespace ecs {
 				tree.defName = kTreeDefName;
 				tree.offset = assets::ChunkOffset::of(point(kTree));
 				index.insert(tree);
-				assets::AsyncChunkPlacementResult result;
+				assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
 				result.coord = point(kTree).chunk();
-				result.grid	 = world::WorldGrid::active();
 				result.spatialIndex = std::move(index);
 				executor.storeChunkResult(std::move(result));
 			}
@@ -225,8 +224,8 @@ namespace ecs {
 	TEST_F(MovementTranslationGateTest, WholeChunkShiftsGiveTheSamePositions) {
 		Trace base;
 		{
-			// The landing-laid sheet the sim tests run on.
-			SCOPED_TRACE("landing-laid sheet, by the landing");
+			// The Earth-sized main sheet the sim tests run on.
+			SCOPED_TRACE("Earth-sized main sheet, by the sheet's zero");
 			base = runScenario({world::Sheet::Main, 3, 2});
 		}
 
@@ -258,9 +257,9 @@ namespace ecs {
 			EXPECT_EQ(shifted.bits, base.bits);
 			EXPECT_EQ(shifted.route, base.route);
 		};
-		expectSame("landing-laid sheet, a few chunks over", {world::Sheet::Main, 8, -2});
-		expectSame("landing-laid sheet, 3,000 km east and 1,000 km south", {world::Sheet::Main, 6003, -1998});
-		expectSame("landing-laid sheet, just over 10,000 km east", {world::Sheet::Main, 19532, 0});
+		expectSame("Earth-sized main sheet, a few chunks over", {world::Sheet::Main, 8, -2});
+		expectSame("Earth-sized main sheet, 3,000 km east and 1,000 km south", {world::Sheet::Main, 6003, -1998});
+		expectSame("Earth-sized main sheet, just over 10,000 km east", {world::Sheet::Main, 19532, 0});
 
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
 		expectSame("small wrapping sheet", {world::Sheet::Main, 5, 3});

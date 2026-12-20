@@ -58,7 +58,7 @@ namespace {
 		const TerrainPolygonBuilder::BiomeWaterFn waterFn = [&fn](int64_t tx, int64_t ty) {
 			return world::isBiomeWater(fn(static_cast<int32_t>(tx + world::kApronTiles), static_cast<int32_t>(ty + world::kApronTiles)));
 		};
-		return TerrainPolygonBuilder::build(kCoord, kSeed, fn, waterFn, {}, {});
+		return TerrainPolygonBuilder::build(kCoord, kSeed, fn, waterFn, {}, {}, world::WorldGrid::active());
 	}
 
 	bool archipelago(int32_t ex, int32_t ey) {
@@ -91,7 +91,7 @@ namespace {
 	}
 
 	void BM_TerrainDistanceField_LakeShore(benchmark::State& state) {
-		auto chunk = std::make_unique<world::Chunk>(world::shore_test::kLakeShoreChunk, world::shore_test::lakeShoreSample(), kSeed);
+		auto chunk = std::make_unique<world::Chunk>(world::shore_test::kLakeShoreChunk, world::shore_test::lakeShoreSample(), kSeed, world::WorldGrid::active());
 		chunk->generate();
 		runBake(state, chunk->terrainPolygons());
 	}
@@ -101,10 +101,10 @@ namespace {
 	}
 
 	void BM_TerrainDistanceField_RiverSource(benchmark::State& state) {
-		const ChunkCoordinate								coord{world::Sheet::Main, 0, 0};
 		const world::river_test::CarvedRiverWorld world = world::river_test::makeCarvedRiverWorld();
-		const world::GeneratedWorldSampler			sampler(world.world, world.landingLat, world.landingLon);
-		auto chunk = std::make_unique<world::Chunk>(coord, sampler.sampleChunk(coord), sampler.getWorldSeed());
+		const world::GeneratedWorldSampler			sampler(world.world, world::WorldGrid::active());
+		const ChunkCoordinate						coord = world.chunk(0, 0);
+		auto chunk = std::make_unique<world::Chunk>(coord, sampler.sampleChunk(coord), sampler.getWorldSeed(), world::WorldGrid::active());
 		chunk->generate();
 		runBake(state, chunk->terrainPolygons());
 	}

@@ -35,7 +35,6 @@ namespace world::terrain_test {
 using geometry::Ring;
 using geometry::Vec2i64;
 
-inline constexpr int64_t kChunkMm = static_cast<int64_t>(kChunkSize) * TerrainPolygonBuilder::kTileMm;
 inline constexpr int64_t kApronMm = static_cast<int64_t>(kApronTiles) * TerrainPolygonBuilder::kTileMm;
 
 inline TileData tileOf(Biome biome) {
@@ -138,7 +137,7 @@ inline std::vector<geometry::Vec2d> uBend(double cx, double cy, double radius, d
 	return out;
 }
 
-// The meters of chunk `coord`'s south-west corner on the landing-laid sheet, the frame a test lays its world out in.
+// The meters of chunk `coord`'s south-west corner from the sheet's zero, the frame a test lays its world out in.
 inline geometry::Vec2d landingCornerMeters(ChunkCoordinate coord) {
 	return {static_cast<double>(coord.column()) * kChunkSize, static_cast<double>(coord.row()) * kChunkSize};
 }
@@ -177,7 +176,7 @@ inline ChunkTerrainPolygons buildHandInChunkFrame(
 ) {
 	return TerrainPolygonBuilder::build(
 		tiles.coord, worldSeed, tiles.fn(), tiles.waterFn(), segmentsInChunkFrame(segments, tiles.coord),
-		pondsInChunkFrame(ponds, tiles.coord), tiles.apronTiles
+		pondsInChunkFrame(ponds, tiles.coord), WorldGrid::active(), tiles.apronTiles
 	);
 }
 
@@ -296,12 +295,12 @@ inline ChunkTerrainPolygons shiftedPolygons(ChunkTerrainPolygons polys, Vec2i64 
 // A chunk's set (its own frame) in landing millimetres, so a test reads it beside its neighbour's in one
 // frame. It also lays a set at another chunk.
 inline ChunkTerrainPolygons inLandingFrame(ChunkTerrainPolygons polys, ChunkCoordinate coord) {
-	return shiftedPolygons(std::move(polys), {static_cast<int64_t>(coord.column()) * kChunkMm, static_cast<int64_t>(coord.row()) * kChunkMm});
+	return shiftedPolygons(std::move(polys), {static_cast<int64_t>(coord.column()) * kChunkMillimeters, static_cast<int64_t>(coord.row()) * kChunkMillimeters});
 }
 
 // A set in landing millimetres moved into chunk `coord`'s frame.
 inline ChunkTerrainPolygons inChunkFrame(ChunkTerrainPolygons polys, ChunkCoordinate coord) {
-	return shiftedPolygons(std::move(polys), {-static_cast<int64_t>(coord.column()) * kChunkMm, -static_cast<int64_t>(coord.row()) * kChunkMm});
+	return shiftedPolygons(std::move(polys), {-static_cast<int64_t>(coord.column()) * kChunkMillimeters, -static_cast<int64_t>(coord.row()) * kChunkMillimeters});
 }
 
 // A generated chunk's set in landing millimetres.
@@ -316,8 +315,8 @@ struct SeamSide {
 };
 
 inline SeamSide seamSide(ChunkCoordinate c, const ChunkTerrainPolygons& polys) {
-	const Vec2i64 min{static_cast<int64_t>(c.column()) * kChunkMm, static_cast<int64_t>(c.row()) * kChunkMm};
-	return {std::make_shared<const ChunkTerrainPolygons>(polys), min, {min.x + kChunkMm, min.y + kChunkMm}};
+	const Vec2i64 min{static_cast<int64_t>(c.column()) * kChunkMillimeters, static_cast<int64_t>(c.row()) * kChunkMillimeters};
+	return {std::make_shared<const ChunkTerrainPolygons>(polys), min, {min.x + kChunkMillimeters, min.y + kChunkMillimeters}};
 }
 
 inline SeamSide seamChunk(const Chunk& chunk) {

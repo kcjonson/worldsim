@@ -122,9 +122,9 @@ namespace assets {
 	struct ChunkPlacementContext {
 		world::ChunkCoordinate coord;
 		uint64_t			   worldSeed = 0;
-		/// The sheet the chunk is laid on: where it wraps, the grove and tree-age noise read through
-		/// its lattices and a tree's traits come from its wrapped decimetre cell.
-		world::WorldGrid grid = world::WorldGrid::landingLaid();
+		/// The sheet the chunk is laid on: the grove and tree-age noise read through its lattices and
+		/// a tree's traits come from its wrapped decimetre cell.
+		world::WorldGrid grid;
 
 		/// Get biome at local tile coordinates
 		/// @param localX Tile X within chunk (0 to kChunkSize-1)
@@ -141,10 +141,10 @@ namespace assets {
 		/// (terrain-polygons-architecture.md D1), which are in the chunk's frame.
 		std::function<bool(glm::dvec2 metersInChunk)> isWater;
 
-		/// The land surface painted at a world position (meters) in the chunk square:
+		/// The land surface painted at a spot in the chunk square, in metres from its south-west corner:
 		/// the ground shader's field (SurfaceField, D16), so what grows on a spot is
 		/// what is drawn there. Never Water; isWater answers that.
-		std::function<world::Surface(glm::vec2 worldPos)> landSurface;
+		std::function<world::Surface(glm::dvec2 metersInChunk)> landSurface;
 	};
 
 	/// Result of placing entities in a chunk
@@ -158,9 +158,9 @@ namespace assets {
 	struct AsyncChunkPlacementResult {
 		world::ChunkCoordinate	  coord;
 		uint64_t				  worldSeed = 0;	///< World seed for deterministic resource count init
-		world::WorldGrid		  grid = world::WorldGrid::landingLaid(); ///< The sheet the chunk's seed reduces its column on
+		world::WorldGrid		  grid; ///< The sheet the chunk's seed reduces its column on
 		std::vector<PlacedEntity> entities;
-		SpatialIndex			  spatialIndex;
+		SpatialIndex			  spatialIndex{};
 		size_t					  entitiesPlaced = 0;
 	};
 
@@ -203,6 +203,10 @@ namespace assets {
 		/// Returns nullptr if chunk hasn't been processed.
 		[[nodiscard]] const SpatialIndex* getChunkIndex(world::ChunkCoordinate coord) const;
 
+		/// The sheet the stored chunks were placed on, which a reader of getChunkIndex() takes a point into a chunk's
+		/// frame with (metersInChunk) and reads a placed entity's point with. Only while a chunk is stored.
+		[[nodiscard]] const world::WorldGrid& placedGrid() const;
+
 		/// Moves whenever a chunk's index is stored, dropped, or has an entity taken out, so what is kept against the
 		/// placed entities knows when to look again.
 		[[nodiscard]] uint64_t indexRevision() const { return m_indexRevision; }
@@ -211,6 +215,7 @@ namespace assets {
 		struct PlacedHit {
 			world::ChunkCoordinate chunk;
 			const PlacedEntity*	   entity = nullptr;
+			world::WorldPoint	   point; // where it stands: entity->point on the grid the chunk was placed on
 		};
 
 		/// The placed entities within `radius` metres of `center`, edge included, from every placed chunk the

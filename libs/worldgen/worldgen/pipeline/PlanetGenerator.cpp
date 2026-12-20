@@ -62,8 +62,8 @@ bool worldHasLandIce(const GeneratedWorld& w) {
 // layout, so an approximation that tracks the documented value is fine.
 inline constexpr uint64_t kBytesPerTile = 33;
 
-// Hard ceiling on estimated WorldData array bytes. n=2048 (the subdivision cap)
-// is ~1.4 GB; this rejects anything beyond a generous headroom before we even
+// Hard ceiling on estimated WorldData array bytes. n=4096 (the subdivision cap)
+// is ~5.5 GB; this rejects anything beyond a generous headroom before we even
 // try to allocate, so an absurd request fails loud instead of thrashing swap.
 inline constexpr uint64_t kMaxPlanetDataBytes = 8ull * 1024 * 1024 * 1024;
 

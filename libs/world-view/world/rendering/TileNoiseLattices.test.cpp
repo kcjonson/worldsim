@@ -1,12 +1,13 @@
 // The tile pass's noise lattices (TileNoiseLattices.h, world-coordinates.md sections 7 and 8).
 // Water's fractal noise is stepped from each chunk's octave origins: a C++ mirror of
 // water.glsl's waterFbm, held to the GLSL by a hidden-window render, matches the field worked
-// in doubles from the sheet's zero on the landing-laid sheet at any distance, agrees across a
+// in doubles from the sheet's zero on the Earth-sized main sheet at any distance, agrees across a
 // chunk border, and closes round a small wrapping sheet at its seam meridian. The hex cells'
 // and groundcover cells' columns wrap the same way. The land warp's origins are held to the
 // C++ field by SurfaceFieldGolden.test.cpp; here they start each chunk on the grid's lattices, a 26 m
 // cell that doesn't divide a wrapping sheet included.
 
+#include "world/coordinates/WorldPointTestSupport.h"
 #include "world/rendering/TileNoiseLattices.h"
 
 #include "world/rendering/GlTest.test.h"
@@ -104,9 +105,11 @@ namespace {
 	}
 
 	/// The field as the old shader defined it, from the sheet's zero, in doubles: the
-	/// value a float world coordinate only approximated, and less so with distance.
-	float fieldInDoubles(const WorldGrid& grid, const WaterNoiseLook& look, WaterNoise noise, ChunkCoordinate chunk, glm::dvec2 local, uint32_t seed) {
+	/// value a float world coordinate only approximated, and less so with distance. Each
+	/// octave's cells close round the sheet at the step `origins` gives it.
+	float fieldInDoubles(const WorldGrid& grid, const WaterNoiseLook& look, const WaterNoiseOrigins& origins, WaterNoise noise, ChunkCoordinate chunk, glm::dvec2 local, uint32_t seed) {
 		const auto			 index = static_cast<size_t>(noise);
+		const int			 first = kWaterNoiseFirstOctave[index];
 		const world::Lattice lattice = grid.lattice(look.wavelengthM[index], kWaterNoiseClosing);
 		glm::dvec2			 p{
 			  (static_cast<double>(chunk.column()) * 512.0 + local.x) / lattice.cellMetersEast() + look.driftCellsPerSecond[index].x * kSeconds,
@@ -117,13 +120,14 @@ namespace {
 		double norm = 0.0;
 		for (int i = 0; i < kWaterNoiseOctaves[index]; ++i) {
 			const glm::dvec2 whole = glm::floor(p);
+			const glm::ivec4 cell = origins.cell[static_cast<size_t>(first + i)];
 			sum += amp * valueNoise(
 							 static_cast<int64_t>(whole.x),
 							 static_cast<int64_t>(whole.y),
 							 static_cast<float>(p.x - whole.x),
 							 static_cast<float>(p.y - whole.y),
 							 seed + static_cast<uint32_t>(i) * 101U,
-							 {0, 0}
+							 {cell.z, cell.w}
 						 );
 			norm += amp;
 			p = glm::dvec2(0.8 * p.x - 0.6 * p.y, 0.6 * p.x + 0.8 * p.y) * 2.0;
@@ -137,17 +141,17 @@ namespace {
 } // namespace
 
 TEST(TileNoiseLatticesTest, WaterMatchesTheFieldInDoublesAtAnyDistance) {
-	const WorldGrid		 grid = WorldGrid::landingLaid();
+	const WorldGrid		 grid = world::test::earthSheet();
 	const WaterNoiseLook look = defaultLook();
-	// The landing's chunk, a negative one, and one 10,000 km out, where a float world
-	// coordinate holds no fraction of a cell.
-	for (const ChunkCoordinate chunk : {ChunkCoordinate{world::Sheet::Main, 0, 0}, ChunkCoordinate{world::Sheet::Main, -137, -3}, ChunkCoordinate{world::Sheet::Main, 19531, 15000}}) {
+	// The sheet's zero, one west of the seam and south, and one 10,000 km east and 5,600 km
+	// north, where a float world coordinate holds no fraction of a cell.
+	for (const ChunkCoordinate chunk : {ChunkCoordinate{world::Sheet::Main, 0, 0}, ChunkCoordinate{world::Sheet::Main, 55'159, -3}, ChunkCoordinate{world::Sheet::Main, 19531, 11000}}) {
 		const WaterNoiseOrigins origins = waterNoiseOrigins(grid, chunk, look, kSeconds);
 		for (const WaterNoise noise : kNoises) {
 			for (float y = 0.0F; y < 512.0F; y += 37.3F) {
 				for (float x = 0.0F; x < 512.0F; x += 41.7F) {
 					const float stepped = mirrorFbm(origins, noise, {x, y}, 11U);
-					const float exact = fieldInDoubles(grid, look, noise, chunk, {x, y}, 11U);
+					const float exact = fieldInDoubles(grid, look, origins, noise, chunk, {x, y}, 11U);
 					ASSERT_NEAR(stepped, exact, kTolerance) << "noise " << static_cast<int>(noise) << " chunk " << chunk.column() << "," << chunk.row() << " at " << x << "," << y;
 				}
 			}
@@ -156,7 +160,7 @@ TEST(TileNoiseLatticesTest, WaterMatchesTheFieldInDoublesAtAnyDistance) {
 }
 
 TEST(TileNoiseLatticesTest, WaterAgreesAcrossAChunkBorder) {
-	const WorldGrid			grid = WorldGrid::landingLaid();
+	const WorldGrid			grid = world::test::earthSheet();
 	const WaterNoiseLook	look = defaultLook();
 	const ChunkCoordinate	west{world::Sheet::Main, 4812, -77};
 	const ChunkCoordinate	east{world::Sheet::Main, 4813, -77};
@@ -194,16 +198,10 @@ TEST(TileNoiseLatticesTest, HexCellsWrapTheirColumns) {
 	// land.glsl's groundHexId.
 	auto hexId = [](const GroundHexOrigin& origin, glm::ivec2 v) {
 		glm::ivec2 id = v + origin.cell;
-		if (origin.columnsAround > 0) {
-			const int unskewed = 2 * id.x + id.y;
-			id.x += unskewed >= 2 * origin.columnsAround ? -origin.columnsAround : (unskewed < 0 ? origin.columnsAround : 0);
-		}
+		const int  unskewed = 2 * id.x + id.y;
+		id.x += unskewed >= 2 * origin.columnsAround ? -origin.columnsAround : (unskewed < 0 ? origin.columnsAround : 0);
 		return id;
 	};
-	const GroundHexOrigin landing = groundHexOrigin(WorldGrid::landingLaid(), {world::Sheet::Main, -5, 3});
-	EXPECT_EQ(landing.cell, glm::ivec2(kGroundHexColumns * -5 - kGroundHexRows / 2 * 3, kGroundHexRows * 3));
-	EXPECT_EQ(landing.columnsAround, 0);
-
 	const WorldGrid		  grid = WorldGrid::wrappingSheet(256, 8);
 	const GroundHexOrigin last = groundHexOrigin(grid, {world::Sheet::Main, 255, 2});
 	const GroundHexOrigin first = groundHexOrigin(grid, {world::Sheet::Main, 0, 2});
@@ -215,15 +213,6 @@ TEST(TileNoiseLatticesTest, HexCellsWrapTheirColumns) {
 }
 
 TEST(TileNoiseLatticesTest, LandWarpOriginsStartEachChunkOnTheGridsLattices) {
-	const LandWarpOrigin landing = landWarpOrigin(WorldGrid::landingLaid(), {world::Sheet::Main, -137, 5}, 4, 26);
-	EXPECT_EQ(landing.cell, glm::ivec4(-137 * 128, 5 * 128, -2698, 98)); // floor(-70144 / 26), floor(2560 / 26)
-	EXPECT_EQ(landing.remainder, glm::vec4(0.0F, 0.0F, static_cast<float>(-70144 + 2698 * 26), static_cast<float>(2560 - 98 * 26)));
-	EXPECT_EQ(landing.cellsAround, glm::ivec2(0, 0));
-	const LandWarpCells landingCells = landWarpCells(WorldGrid::landingLaid(), 4, 26);
-	EXPECT_EQ(landingCells.meters, glm::vec4(4.0F, 4.0F, 26.0F, 26.0F));
-	EXPECT_EQ(landingCells.excess, glm::vec4(0.0F));
-	EXPECT_EQ(landingCells.inverse, glm::vec4(1.0F / 4.0F, 1.0F / 4.0F, 1.0F / 26.0F, 1.0F / 26.0F));
-
 	const WorldGrid		 grid = WorldGrid::wrappingSheet(256, 8);
 	const LandWarpOrigin wrapped = landWarpOrigin(grid, {world::Sheet::Main, 256 + 3, 1}, 4, 32);
 	EXPECT_EQ(wrapped.cell, glm::ivec4(3 * 128, 128, 3 * 16, 16));
@@ -295,7 +284,7 @@ TEST(TileNoiseLatticesTest, LandWarpStepsHoldTheLatticeToAMicrometer) {
 }
 
 TEST(TileNoiseLatticesTest, GroundcoverCellsWrapTheirColumns) {
-	const GroundcoverCell landing = groundcoverVariantCell(WorldGrid::landingLaid(), {world::Sheet::Main, 3, -2}, {12.3F, 400.1F});
+	const GroundcoverCell landing = groundcoverVariantCell(world::test::earthSheet(), {world::Sheet::Main, 3, -2}, {12.3F, 400.1F});
 	EXPECT_EQ(landing.column, static_cast<int64_t>(std::floor((3.0 * 512.0 + 12.3) * 4.0)));
 	EXPECT_EQ(landing.row, static_cast<int64_t>(std::floor((-2.0 * 512.0 + 400.1) * 4.0)));
 
@@ -428,7 +417,7 @@ TEST(TileNoiseLatticesTest, GlslWaterNoiseMatchesTheMirror) {
 		ChunkCoordinate chunk;
 	};
 	const std::array cases = {
-		Case{WorldGrid::landingLaid(), {world::Sheet::Main, 19531, -15000}},
+		Case{world::test::earthSheet(), {world::Sheet::Main, 19531, -11000}},
 		Case{WorldGrid::wrappingSheet(256, 8), {world::Sheet::Main, 255, 3}},
 	};
 	std::vector<float> pixels(static_cast<size_t>(kPixels) * kPixels * 4);

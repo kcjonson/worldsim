@@ -3,8 +3,6 @@
 // Noise read through a lattice that closes round a wrapping sheet (docs/technical/world-coordinates.md
 // section 8): the cell is found in integers from the sheet point and only the place inside it is a
 // float, so the arithmetic is the same at every distance from the sheet's zero, and the columns wrap.
-// These are the planet sheet's forms of noise the landing-laid sheet reads at float positions; they
-// run in tests on small sheets until the game moves to the planet's sheet (section 13, step 17).
 
 #include "world/coordinates/Lattice.h"
 

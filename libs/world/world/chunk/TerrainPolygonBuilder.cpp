@@ -453,10 +453,9 @@ namespace world::terrain_detail {
 	} // namespace
 
 	Region regionOf(int32_t apronTiles) {
-		constexpr int64_t kChunkMm = static_cast<int64_t>(kChunkSize) * Builder::kTileMm;
 		const int64_t	  apronMm  = static_cast<int64_t>(apronTiles) * Builder::kTileMm;
 		const Vec2i64	  chunkMin{0, 0};
-		const Vec2i64	  chunkMax{kChunkMm, kChunkMm};
+		const Vec2i64	  chunkMax{kChunkMillimeters, kChunkMillimeters};
 		return {
 			chunkMin,
 			chunkMax,
@@ -722,8 +721,8 @@ namespace world {
 		const BiomeWaterFn&			  biomeWater,
 		std::span<const RiverSegment> riverSegments,
 		std::span<const Pond>		  ponds,
-		int32_t						  apronTiles,
-		const WorldGrid&			  sheet
+		const WorldGrid&			  sheet,
+		int32_t						  apronTiles
 	) {
 		using namespace terrain_detail;
 		ChunkTerrainPolygons out;

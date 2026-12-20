@@ -1928,19 +1928,18 @@ class WallRoomDrawing : public ::testing::Test {
 		geometry::Vec2i64 frameShift;
 	};
 	static std::vector<FarPlace> farPlaces() {
-		constexpr std::int64_t kChunkMm = 512'000;
 		std::vector<FarPlace>  places;
 		for (const std::int64_t kilometres : {5, 50, 5'000}) {
 			const std::int64_t exact = kilometres * 1'000'000;
-			const std::int64_t chunks = (exact + kChunkMm / 2) / kChunkMm * kChunkMm;
+			const std::int64_t chunks = (exact + world::kChunkMillimeters / 2) / world::kChunkMillimeters * world::kChunkMillimeters;
 			places.push_back({{chunks, -chunks}, std::to_string(kilometres) + " km in whole chunks", {}});
 			places.push_back({{exact, exact / 2}, std::to_string(kilometres) + " km", {}});
 		}
 		for (const auto& [shift, name] : std::vector<std::pair<geometry::Vec2i64, std::string>>{
 				 {{}, "the landing"}, {{5'000'000'000, 2'500'000'000}, "5000 km"}
 			 }) {
-			places.push_back({shift, name + ", the frame a chunk east", {kChunkMm, 0}});
-			places.push_back({shift, name + ", the frame a chunk south-west", {-kChunkMm, -kChunkMm}});
+			places.push_back({shift, name + ", the frame a chunk east", {world::kChunkMillimeters, 0}});
+			places.push_back({shift, name + ", the frame a chunk south-west", {-world::kChunkMillimeters, -world::kChunkMillimeters}});
 		}
 		return places;
 	}
@@ -2316,14 +2315,13 @@ TEST_F(WallRoomDrawing, ConstructedPointsAreTheSameMillimetreInEveryFrame) {
 	EXPECT_GE(tally.crossings, 20);
 	EXPECT_GE(tally.ringCrossings, 20);
 	EXPECT_GE(tally.rectangleFeet, 20);
-	constexpr std::int64_t kChunkMm = 512'000;
 	const geometry::Vec2i64 far{5'000'000'000, 2'500'000'000};
 	for (const auto& [shift, frameShift, place] : std::vector<std::tuple<geometry::Vec2i64, geometry::Vec2i64, std::string>>{
-			 {{}, {kChunkMm, 0}, "the landing, the frame a chunk east"},
-			 {{}, {-kChunkMm, -kChunkMm}, "the landing, the frame a chunk south-west"},
+			 {{}, {world::kChunkMillimeters, 0}, "the landing, the frame a chunk east"},
+			 {{}, {-world::kChunkMillimeters, -world::kChunkMillimeters}, "the landing, the frame a chunk south-west"},
 			 {far, {}, "5000 km"},
-			 {far, {kChunkMm, 0}, "5000 km, the frame a chunk east"},
-			 {far, {-kChunkMm, -kChunkMm}, "5000 km, the frame a chunk south-west"},
+			 {far, {world::kChunkMillimeters, 0}, "5000 km, the frame a chunk east"},
+			 {far, {-world::kChunkMillimeters, -world::kChunkMillimeters}, "5000 km, the frame a chunk south-west"},
 		 }) {
 		Tally					   ignored;
 		const std::vector<Outcome> there = sweep(shift, frameShift, ignored);

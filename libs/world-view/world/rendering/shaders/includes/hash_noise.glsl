@@ -81,12 +81,12 @@ vec2 noiseCornerPair(ivec2 cell, vec2 d, uint seed) {
 }
 
 /// A lattice column taken round a sheet `period` columns wide, from within one period
-/// either side of it; a period of 0 is a sheet that doesn't wrap.
+/// either side of it.
 int noiseWrapColumn(int column, int period) {
-	return period > 0 ? column + (column >= period ? -period : (column < 0 ? period : 0)) : column;
+	return column + (column >= period ? -period : (column < 0 ? period : 0));
 }
 
-/// gradientNoise2PairCell on a lattice whose columns close after `period` (0: never).
+/// gradientNoise2PairCell on a lattice whose columns close after `period`.
 vec2 gradientNoise2PairCell(ivec2 cell, vec2 f, uint seed, int period) {
 	int	  west = noiseWrapColumn(cell.x, period);
 	int	  east = noiseWrapColumn(cell.x + 1, period);
@@ -113,8 +113,7 @@ struct SplitNoisePoint {
 /// A point `whole` meters plus `frac` from a chunk's corner, on a lattice of cells
 /// `cellMeters` (east, north) with inverses `inverse`, where the corner sits `remainder`
 /// meters into cell `cellOrigin` (worked out on the CPU, TileNoiseLattices.h), `around`
-/// cells round the sheet (0: it doesn't wrap). A cell east to west on a wrapping sheet
-/// need not be whole meters, so it comes as whole meters `cellWhole` and a small
+/// cells round the sheet. A cell east to west need not be whole meters, so it comes as whole meters `cellWhole` and a small
 /// `cellExcess`: the point's meters into its cell take the whole meters in integers,
 /// and only the remainder and k times the excess round, a micrometer or so, the same
 /// at every tile of the chunk. Where the cell is whole meters it is exact, the CPU's

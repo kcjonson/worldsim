@@ -46,25 +46,17 @@ namespace worldgen {
 		return 2.0 * sum + static_cast<double>(exponent) * kLn2;
 	}
 
-	SheetMapping::SheetMapping(std::optional<SphericalProjection> landingProjection, double planetRadiusMeters, double widthMeters)
-		: landing(landingProjection),
-		  width(widthMeters),
-		  sheetScale(widthMeters > 0.0 ? widthMeters / (2.0 * kPi * planetRadiusMeters) : 0.0),
+	SheetMapping::SheetMapping(double planetRadiusMeters, double widthMeters)
+		: width(widthMeters),
+		  sheetScale(widthMeters / (2.0 * kPi * planetRadiusMeters)),
 		  scaledRadius(planetRadiusMeters * sheetScale) {}
-
-	SheetMapping SheetMapping::landingLaid(double planetRadiusMeters, double landingLatDeg, double landingLonDeg) {
-		return SheetMapping(SphericalProjection(planetRadiusMeters, landingLatDeg, landingLonDeg), planetRadiusMeters, 0.0);
-	}
 
 	SheetMapping SheetMapping::mainSheet(double planetRadiusMeters, double widthMeters) {
 		assert(planetRadiusMeters > 0.0 && widthMeters > 0.0 && widthMeters == std::floor(widthMeters));
-		return SheetMapping(std::nullopt, planetRadiusMeters, widthMeters);
+		return SheetMapping(planetRadiusMeters, widthMeters);
 	}
 
 	LatLon SheetMapping::toLatLon(double xMeters, double yMeters) const {
-		if (landing) {
-			return landing->worldToLatLon(xMeters, yMeters);
-		}
 		// asin(tanh(u)) is atan(sinh(u)), which atan2 holds closer than asin does near the poles.
 		const double rise = foundation::det_math::exp(yMeters / scaledRadius);
 		const double latDeg = foundation::det_math::atan2(0.5 * (rise - 1.0 / rise), 1.0) * kRadToDeg;
@@ -72,9 +64,6 @@ namespace worldgen {
 	}
 
 	WorldPos2d SheetMapping::toSheet(LatLon latLon) const {
-		if (landing) {
-			return landing->latLonToWorld(latLon);
-		}
 		double x = normalizeLonDeg(latLon.lonDeg) * width / 360.0;
 		if (x < 0.0) {
 			x += width;
@@ -87,9 +76,6 @@ namespace worldgen {
 	}
 
 	Vec3d SheetMapping::toUnitVector(double xMeters, double yMeters) const {
-		if (landing) {
-			return landing->worldToUnitVector(xMeters, yMeters);
-		}
 		using foundation::det_math::cos;
 		using foundation::det_math::sin;
 		const LatLon latLon = toLatLon(xMeters, yMeters);
@@ -100,23 +86,16 @@ namespace worldgen {
 	}
 
 	double SheetMapping::localScale(double yMeters) const {
-		if (landing) {
-			return 1.0;
-		}
 		// s / cos(latitude), and on this cylinder 1 / cos(latitude) is cosh(y / (R s)).
 		const double rise = foundation::det_math::exp(yMeters / scaledRadius);
 		return sheetScale * 0.5 * (rise + 1.0 / rise);
 	}
 
 	std::int32_t SheetMapping::rowsEachWay() const {
-		assert(wraps());
 		return static_cast<std::int32_t>(std::floor(scaledRadius * kJoinLineStretch / kChunkMeters));
 	}
 
 	double SheetMapping::wrapEast(double dxMeters) const {
-		if (!wraps()) {
-			return dxMeters;
-		}
 		return dxMeters - width * std::floor(dxMeters / width + 0.5);
 	}
 

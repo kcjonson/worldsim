@@ -2,11 +2,11 @@
 
 #include "worldgen/sampling/SpawnSite.h"
 
+#include "worldgen/sampling/MainSheet.test.h"
 #include "worldgen/sampling/PlanetSampler.h"
 #include "worldgen/sampling/RiverNetwork2D.h"
 #include "worldgen/sampling/RiverWorld.test.h"
 #include "worldgen/sampling/SheetMapping.h"
-#include "worldgen/sampling/SphericalProjection.h"
 
 #include <gtest/gtest.h>
 
@@ -43,13 +43,17 @@ struct Landing {
     double                          lonDeg{};
 };
 
-// The sheet laid from the landing, whose zero is the origin.
-SheetMapping laidAt(const Landing& landing) {
-    return SheetMapping::landingLaid(landing.world->derived.planetRadiusMeters, landing.latDeg, landing.lonDeg);
+SheetMapping sheetOf(const Landing& landing) {
+    return test_support::mainSheetOf(*landing.world);
+}
+
+// The landing's point on the main sheet. The tests read places as metres from it, as the search hands the drop back.
+WorldPos2d originOf(const Landing& landing) {
+    return sheetOf(landing).toSheet({landing.latDeg, landing.lonDeg});
 }
 
 SpawnSite spawnAt(const Landing& landing, double searchRadiusMeters = kSearchRadiusMeters) {
-    return findWatersideSpawn(landing.world, laidAt(landing), WorldPos2d{0.0, 0.0}, searchRadiusMeters);
+    return findWatersideSpawn(landing.world, sheetOf(landing), originOf(landing), searchRadiusMeters);
 }
 
 // A river whose source tile's centre is the landing origin: the trunk and the source's two springs meet
@@ -104,11 +108,21 @@ struct Coast {
         return world->grid->fromUnitVector(offset(boundaryAt(alongMeters) - 1.0, alongMeters));
     }
 
-    // A landing origin inlandMeters back from the edge where it lies alongMeters along.
-    [[nodiscard]] Landing at(double inlandMeters, double alongMeters) const {
+    // Ground metres for sheet metres at the edge: the main sheet is life size at 45 degrees, so on the equator a
+    // sheet metre is more of the ground.
+    [[nodiscard]] double groundMeters(double sheetMeters) const {
+        double latDeg = 0.0;
+        double lonDeg = 0.0;
+        SphereGrid::latLonFromUnitVector(edge, latDeg, lonDeg);
+        const SheetMapping sheet = test_support::mainSheetOf(*world);
+        return sheetMeters / sheet.localScale(sheet.toSheet({latDeg, lonDeg}).y);
+    }
+
+    // A landing origin inlandSheetMeters back from the edge, in sheet metres, where it lies alongMeters along.
+    [[nodiscard]] Landing at(double inlandSheetMeters, double alongMeters) const {
         Landing landing{world};
-        SphereGrid::latLonFromUnitVector(offset(boundaryAt(alongMeters) + inlandMeters, alongMeters), landing.latDeg,
-                                         landing.lonDeg);
+        SphereGrid::latLonFromUnitVector(offset(boundaryAt(alongMeters) + groundMeters(inlandSheetMeters), alongMeters),
+                                         landing.latDeg, landing.lonDeg);
         return landing;
     }
 
@@ -233,7 +247,8 @@ NearestWater nearestWater(const std::shared_ptr<GeneratedWorld>& world, const Sh
 }
 
 NearestWater nearestWater(const Landing& landing, double x, double y, double limitMeters) {
-    return nearestWater(landing.world, laidAt(landing), x, y, limitMeters);
+    const WorldPos2d origin = originOf(landing);
+    return nearestWater(landing.world, sheetOf(landing), origin.x + x, origin.y + y, limitMeters);
 }
 
 } // namespace
@@ -247,31 +262,38 @@ TEST(SpawnSite, DropIsThirtyMetersFromTheNearestChannelAndNearestTheOrigin) {
     EXPECT_TRUE(site.clear);
     EXPECT_NEAR(site.waterDistanceMeters, kLandingWaterDistanceMeters, kLandingWaterDistanceToleranceMeters);
 
-    const PlanetSampler sampler(landing.world, landing.latDeg, landing.lonDeg);
-    EXPECT_FALSE(sampler.sampleAt(site.xMeters, site.yMeters).water) << "the drop is on land";
+    const WorldPos2d    origin = originOf(landing);
+    const PlanetSampler sampler(landing.world, sheetOf(landing));
+    EXPECT_FALSE(sampler.sampleAt(origin.x + site.xMeters, origin.y + site.yMeters).water) << "the drop is on land";
     const NearestWater nearest = nearestWater(landing, site.xMeters, site.yMeters, 40.0);
     EXPECT_TRUE(nearest.river);
     EXPECT_NEAR(nearest.radius, site.waterDistanceMeters, 1.0) << "the reported distance is to the nearest channel";
 
     // No point of the same grid nearer the origin is dry and in the band from the channels, measured here from
-    // the segments the network gathers; this world has no lake or ocean in reach.
-    const RiverNetwork2D rivers(landing.world, landing.latDeg, landing.lonDeg);
+    // the segments the network gathers in a frame at the origin's whole metres; this world has no lake or ocean
+    // in reach.
+    const RiverNetwork2D rivers(landing.world, sheetOf(landing));
+    const GatherFrame    frame{std::llround(origin.x), std::llround(origin.y)};
+    const double         inFrameX = origin.x - static_cast<double>(frame.eastMeters);
+    const double         inFrameY = origin.y - static_cast<double>(frame.northMeters);
     std::vector<RiverNetwork2D::Segment> channels;
     const double extent = kSearchRadiusMeters + kLandingWaterDistanceMeters + kLandingWaterDistanceToleranceMeters;
-    rivers.gatherSegments(-extent, -extent, extent, extent, channels);
+    rivers.gatherSegments(-extent, -extent, extent, extent, channels, frame);
     const double dropRadius = std::hypot(site.xMeters, site.yMeters);
     for (double y = -kSearchRadiusMeters; y <= kSearchRadiusMeters; y += kStepMeters) {
         for (double x = -kSearchRadiusMeters; x <= kSearchRadiusMeters; x += kStepMeters) {
-            if (std::hypot(x, y) >= dropRadius || sampler.sampleAt(x, y).water) continue;
+            if (std::hypot(x, y) >= dropRadius || sampler.sampleAt(origin.x + x, origin.y + y).water) continue;
+            const double pointX = inFrameX + x;
+            const double pointY = inFrameY + y;
             double channelEdge = 1e9;
             for (const RiverNetwork2D::Segment& segment : channels) {
                 const double spanX = segment.x1 - segment.x0;
                 const double spanY = segment.y1 - segment.y0;
                 const double lengthSquared = spanX * spanX + spanY * spanY;
                 const double share =
-                    lengthSquared > 0.0 ? std::clamp(((x - segment.x0) * spanX + (y - segment.y0) * spanY) / lengthSquared, 0.0, 1.0) : 0.0;
+                    lengthSquared > 0.0 ? std::clamp(((pointX - segment.x0) * spanX + (pointY - segment.y0) * spanY) / lengthSquared, 0.0, 1.0) : 0.0;
                 const double halfWidth = segment.halfWidth0 + (segment.halfWidth1 - segment.halfWidth0) * share;
-                channelEdge = std::min(channelEdge, std::hypot(x - (segment.x0 + spanX * share), y - (segment.y0 + spanY * share)) - halfWidth);
+                channelEdge = std::min(channelEdge, std::hypot(pointX - (segment.x0 + spanX * share), pointY - (segment.y0 + spanY * share)) - halfWidth);
             }
             const bool inBand = channelEdge >= kLandingWaterDistanceMeters - kLandingWaterDistanceToleranceMeters &&
                                 channelEdge <= kLandingWaterDistanceMeters + kLandingWaterDistanceToleranceMeters;
@@ -310,12 +332,14 @@ TEST(SpawnSite, OceanShoreGivesAnOceanDropThirtyMetersBack) {
 // is a clear drop beside that shore. Checked independently: dry, its nearest water that shore 30 m off, and
 // nearer the origin than the drop the search took.
 void expectClearShorePointNearerThan(const Coast& coast, const Landing& landing, const SpawnSite& drop, double alongMeters) {
-    const SphericalProjection projection(landing.world->derived.planetRadiusMeters, landing.latDeg, landing.lonDeg);
-    const Landing             point = coast.at(kLandingWaterDistanceMeters, alongMeters);
-    const WorldPos2d          position = projection.latLonToWorld({point.latDeg, point.lonDeg});
+    const SheetMapping sheet = sheetOf(landing);
+    const WorldPos2d   origin = originOf(landing);
+    const Landing      point = coast.at(kLandingWaterDistanceMeters, alongMeters);
+    const WorldPos2d   pointOnSheet = sheet.toSheet({point.latDeg, point.lonDeg});
+    const WorldPos2d   position{sheet.wrapEast(pointOnSheet.x - origin.x), pointOnSheet.y - origin.y};
 
-    const PlanetSampler sampler(landing.world, landing.latDeg, landing.lonDeg);
-    EXPECT_FALSE(sampler.sampleAt(position.x, position.y).water);
+    const PlanetSampler sampler(landing.world, sheet);
+    EXPECT_FALSE(sampler.sampleAt(origin.x + position.x, origin.y + position.y).water);
     const NearestWater nearest = nearestWater(landing, position.x, position.y, 40.0);
     EXPECT_FALSE(nearest.river);
     EXPECT_NEAR(nearest.radius, kLandingWaterDistanceMeters, kLandingWaterDistanceToleranceMeters);
@@ -363,8 +387,9 @@ TEST(SpawnSite, LakeComesBeforeANearerOcean) {
 
     EXPECT_EQ(site.water, SpawnWater::Lake);
     EXPECT_TRUE(site.clear);
-    const PlanetSampler sampler(landing.world, landing.latDeg, landing.lonDeg);
-    EXPECT_FALSE(sampler.sampleAt(site.xMeters, site.yMeters).water);
+    const WorldPos2d    origin = originOf(landing);
+    const PlanetSampler sampler(landing.world, sheetOf(landing));
+    EXPECT_FALSE(sampler.sampleAt(origin.x + site.xMeters, origin.y + site.yMeters).water);
     EXPECT_NEAR(site.waterDistanceMeters, kLandingWaterDistanceMeters, kLandingWaterDistanceToleranceMeters);
 }
 
@@ -382,31 +407,11 @@ TEST(SpawnSite, DryWorldFallsBackToOrigin) {
     EXPECT_DOUBLE_EQ(site.yMeters, 0.0);
 }
 
-// On the main sheet the search runs in sheet metres round the origin's sheet point and hands back an offset from
-// it: the drop is dry and 30 m from the channels there too, read independently on that sheet.
-TEST(SpawnSite, OnTheMainSheetTheDropIsThirtyMetersFromTheChannelInSheetMetres) {
-    const Landing      landing = riverSource();
-    const SheetMapping sheet = SheetMapping::mainSheet(landing.world->derived.planetRadiusMeters, kMainSheetWidth);
-    const WorldPos2d   origin = sheet.toSheet({landing.latDeg, landing.lonDeg});
-    const SpawnSite    site = findWatersideSpawn(landing.world, sheet, origin);
-    EXPECT_EQ(site.water, SpawnWater::River);
-    EXPECT_TRUE(site.clear);
-    EXPECT_NEAR(site.waterDistanceMeters, kLandingWaterDistanceMeters, kLandingWaterDistanceToleranceMeters);
-
-    const double        dropX = origin.x + site.xMeters;
-    const double        dropY = origin.y + site.yMeters;
-    const PlanetSampler sampler(landing.world, sheet);
-    EXPECT_FALSE(sampler.sampleAt(dropX, dropY).water) << "the drop is on land";
-    const NearestWater nearest = nearestWater(landing.world, sheet, dropX, dropY, 40.0);
-    EXPECT_TRUE(nearest.river);
-    EXPECT_NEAR(nearest.radius, site.waterDistanceMeters, 1.0);
-}
-
 // A place numbered a sheet's width east or west is the same place across the seam, and its search finds the
 // same drop.
 TEST(SpawnSite, APlaceNumberedAWidthOverFindsTheSameDrop) {
     const Landing      landing = riverSource();
-    const SheetMapping sheet = SheetMapping::mainSheet(landing.world->derived.planetRadiusMeters, kMainSheetWidth);
+    const SheetMapping sheet = sheetOf(landing);
     const WorldPos2d   origin = sheet.toSheet({landing.latDeg, landing.lonDeg});
     const SpawnSite    site = findWatersideSpawn(landing.world, sheet, origin);
     ASSERT_EQ(site.water, SpawnWater::River);

@@ -312,7 +312,7 @@ namespace {
 	// measured from the border, on the west chunk's east edge.
 	SeamDiff compareSeam(const Field& west, const Field& east) {
 		SeamDiff	  diff;
-		const int64_t border = Field::kChunkMm;
+		const int64_t border = kChunkMillimeters;
 		auto		  offset = [border](double centerM) { return centerM - static_cast<double>(border) / 1000.0; };
 
 		for (int32_t k = 0; k < 2; ++k) {
@@ -807,7 +807,7 @@ TEST(TerrainDistanceFieldTest, HandBuiltRingsBakeIdenticallyAcrossABorder) {
 
 	const Field west = Field::bake(polygonsOf({westOnly, lake, island, channel, mouth, pondRing}, {westThalweg, wide}));
 	const Field east = Field::bake(
-		shiftedPolygons(polygonsOf({pondRing, mouth, channel, island, lake, eastOnly}, {wide, eastThalweg}), {-Field::kChunkMm, 0})
+		shiftedPolygons(polygonsOf({pondRing, mouth, channel, island, lake, eastOnly}, {wide, eastThalweg}), {-kChunkMillimeters, 0})
 	);
 
 	const SeamDiff diff = compareSeam(west, east);
@@ -870,7 +870,7 @@ TEST(TerrainDistanceFieldTest, BuilderRingsBakeIdenticallyAcrossABorder) {
 TEST(TerrainDistanceFieldTest, AllLandChunkStoresNothing) {
 	auto chunk = std::make_unique<Chunk>(
 		ChunkCoordinate{Sheet::Main, 3, -2}, makeUniformChunkSampleResult(BiomeWeights::single(Biome::TemperateGrassland), 10.0F), kWorldSeed
-	);
+	, world::WorldGrid::active());
 	chunk->generate();
 	const Field& f = chunk->terrainDistanceField();
 	EXPECT_EQ(f.version, chunk->terrainPolygons().version);
@@ -895,7 +895,7 @@ TEST(TerrainDistanceFieldTest, IdenticalAcrossThreadCounts) {
 		ChunkSampleResult sample = makeUniformChunkSampleResult(BiomeWeights::single(Biome::TemperateGrassland), 10.0F);
 		sample.riverSegments	 = rivers;
 		sample.pondBlobs		 = ponds;
-		auto chunk				 = std::make_unique<Chunk>(c, std::move(sample), kWorldSeed);
+		auto chunk				 = std::make_unique<Chunk>(c, std::move(sample), kWorldSeed, world::WorldGrid::active());
 		chunk->generate();
 		return chunk;
 	};

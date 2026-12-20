@@ -1,10 +1,8 @@
-// SheetMapping: the landing-laid form is the landing projection to the bit, and the main sheet is
-// section 2.1's cylinder (docs/technical/world-coordinates.md), checked at Earth radius.
+// SheetMapping: the main sheet is section 2.1's cylinder (docs/technical/world-coordinates.md), checked at Earth radius.
 
 #include "worldgen/sampling/SheetMapping.h"
 
 #include "worldgen/data/PhysicalConstants.h"
-#include "worldgen/sampling/SphericalProjection.h"
 
 #include <gtest/gtest.h>
 
@@ -25,30 +23,6 @@ namespace worldgen {
 
 	} // namespace
 
-	TEST(SheetMapping, LandingLaidIsTheLandingProjection) {
-		const SphericalProjection projection(kEarthRadiusMeters, 28.8, 24.5);
-		const SheetMapping		  mapping = SheetMapping::landingLaid(kEarthRadiusMeters, 28.8, 24.5);
-		EXPECT_FALSE(mapping.wraps());
-		for (const double x : {-1.5e6, -512.25, 0.0, 731.5, 2.0e7}) {
-			for (const double y : {-3.0e5, 0.0, 1024.75, 4.0e6}) {
-				const LatLon expected = projection.worldToLatLon(x, y);
-				const LatLon actual = mapping.toLatLon(x, y);
-				EXPECT_EQ(bitsOf(actual.latDeg), bitsOf(expected.latDeg));
-				EXPECT_EQ(bitsOf(actual.lonDeg), bitsOf(expected.lonDeg));
-				const Vec3d expectedUnit = projection.worldToUnitVector(x, y);
-				const Vec3d actualUnit = mapping.toUnitVector(x, y);
-				EXPECT_EQ(bitsOf(actualUnit.x), bitsOf(expectedUnit.x));
-				EXPECT_EQ(bitsOf(actualUnit.z), bitsOf(expectedUnit.z));
-				const WorldPos2d expectedBack = projection.latLonToWorld(expected);
-				const WorldPos2d actualBack = mapping.toSheet(expected);
-				EXPECT_EQ(bitsOf(actualBack.x), bitsOf(expectedBack.x));
-				EXPECT_EQ(bitsOf(actualBack.y), bitsOf(expectedBack.y));
-				EXPECT_EQ(mapping.localScale(y), 1.0);
-				EXPECT_EQ(mapping.wrapEast(x), x);
-			}
-		}
-	}
-
 	TEST(SheetMapping, NaturalLogMatchesKnownValues) {
 		EXPECT_EQ(naturalLog(1.0), 0.0);
 		EXPECT_NEAR(naturalLog(2.0), 0.69314718055994530942, 1e-16);
@@ -59,7 +33,6 @@ namespace worldgen {
 
 	TEST(SheetMapping, MainSheetWrapsAndRoundTrips) {
 		const SheetMapping mapping = SheetMapping::mainSheet(kEarthRadiusMeters, kEarthWidth);
-		EXPECT_TRUE(mapping.wraps());
 		EXPECT_EQ(mapping.toLatLon(0.0, 0.0).latDeg, 0.0);
 		EXPECT_EQ(mapping.toLatLon(0.0, 0.0).lonDeg, 0.0);
 		EXPECT_NEAR(mapping.toLatLon(kEarthWidth / 4.0, 0.0).lonDeg, 90.0, 1e-12);

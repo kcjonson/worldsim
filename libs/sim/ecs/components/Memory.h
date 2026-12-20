@@ -63,13 +63,12 @@ namespace ecs {
 		return world::WorldPoint::fromMillimeters(cell.sheet, {cell.column * kCellMillimeters, cell.row * kCellMillimeters});
 	}
 
-	/// How many memory cells a sheet that wraps has around; 0 when it does not wrap.
+	/// How many memory cells the sheet has around.
 	[[nodiscard]] inline std::int64_t memoryCellsAround() {
-		const world::WorldGrid& grid = world::WorldGrid::active();
-		return grid.wraps() ? grid.widthNanometers() / kMemoryCellSize.nanometers() : 0;
+		return world::WorldGrid::active().widthNanometers() / kMemoryCellSize.nanometers();
 	}
 
-	/// Steps from one memory cell to another on one sheet, the short way round a sheet that wraps.
+	/// Steps from one memory cell to another on one sheet, the short way round.
 	struct MemoryCellSteps {
 		std::int64_t columns = 0;
 		std::int64_t rows = 0;
@@ -78,22 +77,19 @@ namespace ecs {
 	[[nodiscard]] inline MemoryCellSteps memoryCellSteps(world::WorldCell from, world::WorldCell to) {
 		std::int64_t		 columns = to.column - from.column;
 		const std::int64_t around = memoryCellsAround();
-		if (around > 0) {
-			columns = ((columns % around) + around) % around;
-			if (columns >= around - around / 2) {
-				columns -= around;
-			}
+		columns = ((columns % around) + around) % around;
+		if (columns >= around - around / 2) {
+			columns -= around;
 		}
 		return {.columns = columns, .rows = to.row - from.row};
 	}
 
-	/// The memory cell `steps` from `cell`, round the wrap on a sheet that has one.
+	/// The memory cell `steps` from `cell`, round the wrap.
 	[[nodiscard]] inline world::WorldCell memoryCellStepped(world::WorldCell cell, MemoryCellSteps steps) {
 		cell.column += steps.columns;
 		cell.row += steps.rows;
-		if (const std::int64_t around = memoryCellsAround(); around > 0) {
-			cell.column = ((cell.column % around) + around) % around;
-		}
+		const std::int64_t around = memoryCellsAround();
+		cell.column = ((cell.column % around) + around) % around;
 		return cell;
 	}
 

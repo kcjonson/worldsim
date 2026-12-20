@@ -86,11 +86,11 @@ namespace ecs {
 		/// the nearest edge's point is given and the drop's own search for ground takes it from there.
 		[[nodiscard]] world::WorldPoint nearestOutside(const world::WorldPoint& position, float margin) const;
 
-		/// The placed thing `placed`, read with `chunk`, is on the footprint: its position is inside, or one of its
+		/// The placed thing `placed`, standing at `at`, is on the footprint: its position is inside, or one of its
 		/// colliders, as the nav mesh cuts it (nav::placedObstacleOutline, pad included), meets the ring
 		/// (construction::ringsMeet). A thing with no collider is on it only when its position is.
 		[[nodiscard]] bool
-		overlappedBy(const assets::AssetRegistry& registry, world::ChunkCoordinate chunk, const assets::PlacedEntity& placed) const;
+		overlappedBy(const assets::AssetRegistry& registry, world::WorldPoint at, const assets::PlacedEntity& placed) const;
 	};
 
 	/// The thing a Marked goal works: its place key, as Memory and the placement index name it, and its mark's kind.
