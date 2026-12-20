@@ -5,6 +5,7 @@
 #include "assets/placement/RenderContext.h"
 
 #include <cedar/vector/Types.h>
+#include <world/chunk/ChunkMemory.h>
 
 #include <glm/common.hpp>
 
@@ -81,6 +82,11 @@ namespace assets {
 			.colorTint = entity.colorTint,
 			.templateId = entity.templateId,
 		};
+	}
+
+	size_t WorldDepthGather::chunkBytes(world::ChunkCoordinate coord) const {
+		const auto it = chunks.find(coord);
+		return it == chunks.end() ? 0 : world::hashNodeBytes<decltype(chunks)>() + world::vectorBytes(it->second.statics);
 	}
 
 	const WorldDepthGather::ChunkStatics& WorldDepthGather::staticsOf(world::ChunkCoordinate coord, const SpatialIndex& index) {

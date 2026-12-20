@@ -72,6 +72,16 @@ class EntityRenderer {
 	/// The detail levels last frame's upright stream drew, and the level requests still pending
 	[[nodiscard]] const InstancedEntityRenderer::LevelStats& lastUprightLevels() const { return instancedDynamic.levelStats(); }
 
+	/// What drawing a placed chunk's entities holds for it, in bytes: its baked mesh on the GPU, and on the CPU while it
+	/// waits for its upload; its groundcover instance lists; and the depth gather's sorted statics.
+	struct ChunkBytes {
+		size_t bakedGpu = 0;
+		size_t bakedPending = 0;
+		size_t groundcover = 0;
+		size_t depthStatics = 0;
+	};
+	[[nodiscard]] ChunkBytes chunkBytes(world::ChunkCoordinate coord) const;
+
 	/// The renderer of the upright stream, whose item view cache the placement ghost draws from.
 	[[nodiscard]] InstancedEntityRenderer& itemViews() { return instancedDynamic; }
 

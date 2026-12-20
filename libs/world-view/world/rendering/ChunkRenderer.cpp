@@ -504,6 +504,18 @@ namespace worldview {
 		glUniform1i(loc.sdfNearColumns, entry.nearColumns);
 	}
 
+	ChunkRenderer::ChunkTextureBytes ChunkRenderer::chunkTextureBytes(world::ChunkCoordinate coord) const {
+		const auto it = textureCache.find(coord);
+		if (it == textureCache.end()) {
+			return {};
+		}
+		return {
+			.tiles = it->second.tileData.isValid() ? kChunkTileBytes : 0,
+			.water = it->second.waterBytes,
+			.drawnLastFrame = it->second.lastAccessFrame == frameCounter
+		};
+	}
+
 	size_t ChunkRenderer::cachedTileBytes() const {
 		size_t total = 0;
 		for (const auto& [coord, entry] : textureCache) {

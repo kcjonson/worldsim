@@ -61,6 +61,13 @@ class BakedChunkRenderer {
 	/// Render static entities using baked per-chunk meshes (glDrawElements, no instancing).
 	void renderBakedChunks(const assets::RenderContext& ctx, RenderStats& stats);
 
+	/// Bytes the chunk's baked mesh holds: on the GPU, and on the CPU while it waits for its upload.
+	struct ChunkBytes {
+		size_t gpu = 0;
+		size_t pendingCpu = 0;
+	};
+	[[nodiscard]] ChunkBytes chunkBytes(const world::ChunkCoordinate& coord) const;
+
 	/// LRU cache eviction. Keep recently-used chunks cached even when not visible,
 	/// to avoid re-uploading when panning back and forth. Only evict oldest when
 	/// cache exceeds threshold.
@@ -84,6 +91,7 @@ class BakedChunkRenderer {
 		cedar::GLBuffer vertexVBO;    // Pre-transformed vertices (world-space)
 		cedar::GLBuffer indexIBO;     // Combined indices
 		uint32_t indexCount = 0;         // Total indices in IBO
+		size_t bytes = 0;                // Vertex and index bytes the buffers hold
 		uint32_t entityCount = 0;        // For debugging/metrics
 		float maxEntityHeight = 0.0F;    // Drives the far-zoom short-flora cutoff
 	};

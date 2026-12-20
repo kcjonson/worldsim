@@ -42,6 +42,7 @@
 // level, zero for the others) is stored empty: an all-land chunk costs nothing.
 
 #include "world/chunk/ChunkCoordinate.h"
+#include "world/chunk/ChunkMemory.h"
 #include "world/chunk/TerrainPolygons.h"
 
 #include <core/Vec2i64.h>
@@ -174,6 +175,11 @@ class TerrainDistanceField {
 	[[nodiscard]] size_t farBytes() const { return farTexels.size() * sizeof(HalfTexel); }
 	[[nodiscard]] size_t shoreProfileBytes() const { return shoreProfile.size() * sizeof(ByteTexel); }
 	[[nodiscard]] size_t channelFrameBytes() const { return channelFrame.size() * sizeof(HalfTexel); }
+
+	/// Bytes the textures hold on the heap, by ChunkMemory.h's rules.
+	[[nodiscard]] size_t heapBytes() const {
+		return vectorBytes(tileMap) + vectorBytes(nearTexels) + vectorBytes(farTexels) + vectorBytes(shoreProfile) + vectorBytes(channelFrame);
+	}
 
   private:
 	static size_t gutteredIndex(int32_t i, int32_t j, int32_t stride) {

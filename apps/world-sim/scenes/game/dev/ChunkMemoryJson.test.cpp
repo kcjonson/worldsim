@@ -1,0 +1,107 @@
+#include "scenes/game/dev/ChunkMemoryJson.h"
+
+#include <world/chunk/ChunkManager.h>
+#include <world/chunk/MockWorldSampler.h>
+#include <world/coordinates/WorldGrid.h>
+#include <world/coordinates/WorldPointTestSupport.h>
+
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
+
+#include <memory>
+#include <set>
+#include <string>
+
+namespace {
+
+	constexpr uint64_t kSeed = 12345;
+
+	// The nine chunks round the sheet's zero, generated.
+	class ChunkMemoryJsonTest : public ::testing::Test {
+	  protected:
+		void SetUp() override {
+			manager = std::make_unique<world::ChunkManager>(std::make_unique<world::MockWorldSampler>(kSeed));
+			manager->setLoadRadius(1);
+			manager->update(at(256.0, 256.0));
+			manager->finishPendingGeneration();
+		}
+
+		world::WorldGrid::Scope				 grid{world::test::earthSheet()};
+		const world::test::TestPoints		 at{world::test::origin()};
+		std::unique_ptr<world::ChunkManager> manager;
+	};
+
+} // namespace
+
+TEST_F(ChunkMemoryJsonTest, ListsEveryLoadedChunk) {
+	ASSERT_EQ(manager->loadedChunkCount(), 9U);
+	const std::vector<world_sim::ChunkMemoryRow> rows = world_sim::chunkMemoryRows({.chunks = manager.get()});
+	const std::string							 json = world_sim::chunkMemoryJson(rows, {.privateBytes = 1'000'000, .heapBytes = 600'000});
+	ASSERT_TRUE(nlohmann::json::accept(json)) << json;
+	const auto parsed = nlohmann::json::parse(json);
+
+	std::set<std::string> loaded;
+	for (const world::Chunk* chunk : manager->getLoadedChunks()) {
+		const world::ChunkCoordinate coord = chunk->coordinate();
+		loaded.insert("chunk:main," + std::to_string(coord.column()) + "," + std::to_string(coord.row()));
+	}
+	std::set<std::string> listed;
+	for (const auto& chunk : parsed.at("chunks")) {
+		listed.insert(chunk.at("chunk").get<std::string>());
+		EXPECT_TRUE(chunk.at("ready").get<bool>());
+		EXPECT_FALSE(chunk.at("placed").get<bool>());
+		EXPECT_EQ(chunk.at("ground").at("tiles").get<size_t>(), size_t{262'144} * sizeof(world::TileData));
+		EXPECT_EQ(chunk.at("cpu").get<size_t>(), chunk.at("ground").at("total").get<size_t>());
+	}
+	EXPECT_EQ(parsed.at("chunks").size(), 9U);
+	EXPECT_EQ(listed, loaded);
+	EXPECT_EQ(parsed.at("totals").at("chunks").get<size_t>(), 9U);
+	EXPECT_EQ(parsed.at("totals").at("ready").get<size_t>(), 9U);
+	EXPECT_EQ(parsed.at("processPrivateBytes").get<uint64_t>(), 1'000'000U);
+	EXPECT_EQ(parsed.at("processHeapBytes").get<uint64_t>(), 600'000U);
+}
+
+TEST_F(ChunkMemoryJsonTest, AddsWhatDrawingHoldsAndTotalsIt) {
+	const world::ChunkCoordinate drawnChunk{world::Sheet::Main, 0, 0};
+	const auto					 rows = world_sim::chunkMemoryRows({
+						  .chunks = manager.get(),
+						  .drawing =
+						  [drawnChunk](world::ChunkCoordinate coord) {
+							  world_sim::ChunkDrawMemory memory;
+							  if (coord == drawnChunk) {
+								  memory = {.textureGpu = 1000, .bakedGpu = 200, .bakedPending = 30, .groundcover = 4000, .depthStatics = 50, .drawn = true};
+							  }
+							  return memory;
+						  },
+	  });
+	const auto parsed = nlohmann::json::parse(world_sim::chunkMemoryJson(rows, {}));
+	size_t	   ground = 0;
+	for (const auto& chunk : parsed.at("chunks")) {
+		ground += chunk.at("ground").at("total").get<size_t>();
+		if (chunk.at("chunk").get<std::string>() == "chunk:main,0,0") {
+			EXPECT_TRUE(chunk.at("drawn").get<bool>());
+			EXPECT_EQ(chunk.at("gpu").get<size_t>(), 1200U);
+			EXPECT_EQ(chunk.at("cpu").get<size_t>(), chunk.at("ground").at("total").get<size_t>() + 4080U);
+		} else {
+			EXPECT_FALSE(chunk.at("drawn").get<bool>());
+		}
+	}
+	const auto& totals = parsed.at("totals");
+	EXPECT_EQ(totals.at("drawn").get<size_t>(), 1U);
+	EXPECT_EQ(totals.at("ground").get<size_t>(), ground);
+	EXPECT_EQ(totals.at("gpu").get<size_t>(), 1200U);
+	EXPECT_EQ(totals.at("drawingCpu").get<size_t>(), 4080U);
+	EXPECT_EQ(totals.at("cpu").get<size_t>(), ground + 4080U);
+	EXPECT_TRUE(parsed.at("processPrivateBytes").is_null());
+	EXPECT_TRUE(parsed.at("processHeapBytes").is_null());
+}
+
+#ifdef _WIN32
+TEST(ChunkMemoryJson, ReadsThisProcesssMemory) {
+	const world_sim::ProcessMemory memory = world_sim::processMemory();
+	ASSERT_TRUE(memory.privateBytes.has_value());
+	ASSERT_TRUE(memory.heapBytes.has_value());
+	EXPECT_GT(*memory.heapBytes, 0U);
+	EXPECT_GT(*memory.privateBytes, *memory.heapBytes);
+}
+#endif

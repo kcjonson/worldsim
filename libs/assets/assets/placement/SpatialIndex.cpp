@@ -278,4 +278,16 @@ namespace assets {
 		return result;
 	}
 
+	SpatialIndex::Memory SpatialIndex::memoryBytes() const {
+		Memory memory;
+		memory.cells = sizeof(SpatialIndex) + world::hashTableBytes(m_cells);
+		for (const auto& [cell, entities] : m_cells) {
+			memory.entities += world::vectorBytes(entities);
+			for (const PlacedEntity& entity : entities) {
+				memory.defNames += world::stringHeapBytes(entity.defName);
+			}
+		}
+		return memory;
+	}
+
 } // namespace assets

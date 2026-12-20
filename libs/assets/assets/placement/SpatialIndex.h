@@ -25,6 +25,7 @@
 #include "assets/TreeTraits.h"
 
 #include <world/chunk/ChunkCoordinate.h>
+#include <world/chunk/ChunkMemory.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
 
@@ -143,6 +144,16 @@ namespace assets {
 		/// Changes with every insert, remove and clear, and is never shared with another index,
 		/// so a caller holding pointers into this one can tell they may have moved.
 		[[nodiscard]] uint64_t version() const { return m_version.value; }
+
+		/// What the index holds, in bytes (world/chunk/ChunkMemory.h's rules).
+		struct Memory {
+			size_t cells = 0;	 ///< the index itself and its table of cells
+			size_t entities = 0; ///< the entities filed in the cells
+			size_t defNames = 0; ///< each entity's def name, where it outgrew the string's own buffer
+
+			[[nodiscard]] size_t total() const { return cells + entities + defNames; }
+		};
+		[[nodiscard]] Memory memoryBytes() const;
 
 		/// Every entity in the index, cell by cell. Valid until the index changes.
 		[[nodiscard]] std::vector<const PlacedEntity*> all() const;

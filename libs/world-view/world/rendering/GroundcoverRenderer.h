@@ -31,6 +31,9 @@ class GroundcoverRenderer {
 	/// per-chunk InstanceData cache does not grow unbounded over a long pan/play session.
 	void evictLRU(const std::unordered_set<world::ChunkCoordinate>& processedChunks);
 
+	/// Bytes the chunk's instance buckets hold on the CPU (world/chunk/ChunkMemory.h's rules); 0 while none are built.
+	[[nodiscard]] size_t chunkBytes(const world::ChunkCoordinate& coord) const;
+
 	/// Drop a chunk's buckets: its statics were placed again (a reload), so what was built from
 	/// the index it had before no longer describes it. They are built again when it is next drawn.
 	void forgetChunk(const world::ChunkCoordinate& coord) { m_groundcoverChunkCache.erase(coord); }
