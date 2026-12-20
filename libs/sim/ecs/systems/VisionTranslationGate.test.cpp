@@ -131,11 +131,12 @@ namespace ecs {
 					if (found == results.end()) {
 						results.emplace_back();
 						results.back().coord = coord;
+						results.back().grid	 = world::WorldGrid::active();
 						found = std::prev(results.end());
 					}
 					assets::PlacedEntity entity;
 					entity.defName = defName;
-					entity.point = placed;
+					entity.offset = assets::ChunkOffset::of(placed);
 					found->spatialIndex.insert(entity);
 				}
 				for (assets::AsyncChunkPlacementResult& result : results) {

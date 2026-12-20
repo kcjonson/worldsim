@@ -14,6 +14,9 @@ namespace assets {
 		// A 2 m x 2 m crown centred on the trunk, in the template-local millimetre frame.
 		const std::vector<geometry::Ring> kSquareCrown{{{-1000, -1000}, {1000, -1000}, {1000, 1000}, {-1000, 1000}}};
 
+		// Every tree stands in the chunk at the sheet's zero, which the rects are measured from.
+		constexpr world::ChunkCoordinate kChunk{world::Sheet::Main, 0, 0};
+
 		const std::vector<geometry::Ring>* squareCrowns(const PlacedEntity& /*tree*/) {
 			return &kSquareCrown;
 		}
@@ -21,7 +24,7 @@ namespace assets {
 		PlacedEntity tree(const std::string& defName, float x, float y, bool tall = true, uint8_t ageClass = 0) {
 			PlacedEntity e;
 			e.defName = defName;
-			e.point = world::WorldPoint{} + glm::vec2{x, y};
+			e.offset = *ChunkOffset::fromMeters({x, y});
 			e.isTallOccluder = tall;
 			e.traits.ageClass = ageClass;
 			return e;
@@ -44,9 +47,9 @@ namespace assets {
 			tree("Oak", 12.0F, 5.0F, false),
 			tree("Rock", 10.0F, 5.0F)
 		};
-		std::vector<const PlacedEntity*> entities;
+		std::vector<PlacementExecutor::PlacedHit> entities;
 		for (const auto& e : world) {
-			entities.push_back(&e);
+			entities.push_back({kChunk, &e});
 		}
 		const FloraRect rect{0.0F, 0.0F, 20.0F, 10.0F};
 
@@ -91,9 +94,9 @@ namespace assets {
 			tree("Maple", 16.0F, 5.0F, true, 0),
 			tree("Pine", 3.0F, 3.0F),
 		};
-		std::vector<const PlacedEntity*> entities;
+		std::vector<PlacementExecutor::PlacedHit> entities;
 		for (const auto& e : world) {
-			entities.push_back(&e);
+			entities.push_back({kChunk, &e});
 		}
 		const FloraRect rect{0.0F, 0.0F, 20.0F, 10.0F};
 

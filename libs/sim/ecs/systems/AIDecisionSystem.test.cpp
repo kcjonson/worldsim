@@ -3153,7 +3153,7 @@ namespace ecs::test {
 		assets::PlacementExecutor		  executor(registry);
 		assets::AsyncChunkPlacementResult chunk;
 		chunk.coord = (kLanding + glm::vec2(bushAt.x, bushAt.y)).chunk();
-		chunk.spatialIndex.insert({"Flora_BerryBush", kLanding + bushAt});
+		chunk.spatialIndex.insert({.defName = "Flora_BerryBush", .offset = assets::ChunkOffset::of(kLanding + bushAt)});
 		executor.storeChunkResult(std::move(chunk));
 		const std::unordered_set<world::ChunkCoordinate> processed{(kLanding + glm::vec2(bushAt.x, bushAt.y)).chunk()};
 		auto&											 vision = world->registerSystem<VisionSystem>();
@@ -3393,7 +3393,7 @@ namespace ecs::test {
 		assets::PlacementExecutor executor(registry);
 		assets::AsyncChunkPlacementResult chunk;
 		chunk.coord = (kLanding + glm::vec2(bushAt.x, bushAt.y)).chunk();
-		chunk.spatialIndex.insert({"Flora_BerryBush", kLanding + bushAt});
+		chunk.spatialIndex.insert({.defName = "Flora_BerryBush", .offset = assets::ChunkOffset::of(kLanding + bushAt)});
 		executor.storeChunkResult(std::move(chunk));
 
 		auto& time = world->getSystem<TimeSystem>();
@@ -9020,7 +9020,7 @@ namespace ecs::test {
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(boulder));
 		assets::AsyncChunkPlacementResult placedBoulder;
 		placedBoulder.coord = fromLanding(4.0F, 1.3F).chunk();
-		placedBoulder.spatialIndex.insert({"Test_WallBoulder", fromLanding(4.0F, 1.3F)});
+		placedBoulder.spatialIndex.insert({.defName = "Test_WallBoulder", .offset = assets::ChunkOffset::of(fromLanding(4.0F, 1.3F))});
 		obstacleChunks.insert(placedBoulder.coord);
 		obstacles.storeChunkResult(std::move(placedBoulder));
 		placeNothingElsewhere(obstacles, &obstacleChunks);
@@ -9300,7 +9300,7 @@ namespace ecs::test {
 			placed.coord = (kLanding + glm::vec2(at.front().second.x, at.front().second.y)).chunk();
 			for (const auto& [defName, p] : at) {
 				EXPECT_EQ((kLanding + glm::vec2(p.x, p.y)).chunk(), placed.coord);
-				placed.spatialIndex.insert({defName, kLanding + p});
+				placed.spatialIndex.insert({.defName = defName, .offset = assets::ChunkOffset::of(kLanding + p)});
 			}
 			processed.insert(placed.coord);
 			trees.storeChunkResult(std::move(placed));
@@ -10993,7 +10993,7 @@ namespace ecs::test {
 			for (std::size_t k = 0; k < placed.size(); ++k) {
 				assets::PlacedEntity e;
 				e.defName		  = placed[k].first;
-				e.point			  = kLanding + placed[k].second;
+				e.offset		  = assets::ChunkOffset::of(kLanding + placed[k].second);
 				e.traits.ageClass = static_cast<std::uint8_t>(k % 7 == 0 ? 0 : k % 4 == 0 ? 2 : 1);
 				result.spatialIndex.insert(e);
 			}
@@ -11028,7 +11028,8 @@ namespace ecs::test {
 		const auto		   left			   = [&] {
 			  int standing = 0;
 			  for (const glm::vec2 p : inFootprint) {
-				  standing += trees.getChunkIndex((kLanding + glm::vec2(p.x, p.y)).chunk())->queryBox(kLanding + (p - glm::vec2{0.01F}), glm::vec2{0.02F}).empty() ? 0 : 1;
+				  const world::ChunkCoordinate chunk = (kLanding + glm::vec2(p.x, p.y)).chunk();
+				  standing += trees.getChunkIndex(chunk)->queryBox(assets::metersInChunk(world::WorldGrid::active(), chunk, kLanding + (p - glm::vec2{0.01F})), glm::vec2{0.02F}).empty() ? 0 : 1;
 			  }
 			  return standing;
 		};
@@ -12590,7 +12591,7 @@ namespace ecs::test {
 			placed.coord = (kLanding + glm::vec2(kFarTree.x, kFarTree.y)).chunk();
 			assets::PlacedEntity entity;
 			entity.defName	= "Test_FarTree";
-			entity.point	= kLanding + kFarTree;
+			entity.offset	= assets::ChunkOffset::of(kLanding + kFarTree);
 			placed.spatialIndex.insert(entity);
 			farProcessed.insert(placed.coord);
 			farFlora.storeChunkResult(std::move(placed));

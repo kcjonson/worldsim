@@ -36,9 +36,10 @@ namespace assets {
 
 	[[nodiscard]] TraitCell traitCell(glm::vec2 worldPosition);
 
-	/// The trait cell on a sheet that wraps: the point's 0.1 m cell, floored, its column wrapped
-	/// round the sheet (docs/technical/world-coordinates.md section 8).
-	[[nodiscard]] TraitCell traitCell(const world::WorldGrid& sheet, world::WorldPoint point);
+	/// The trait cell on a sheet that wraps: the 0.1 m cell, floored, of the spot `metersInChunk` from `chunk`'s
+	/// south-west corner, its column wrapped round `sheet` and no other grid (docs/technical/world-coordinates.md
+	/// section 8).
+	[[nodiscard]] TraitCell traitCell(const world::WorldGrid& sheet, world::ChunkCoordinate chunk, glm::dvec2 metersInChunk);
 
 	/// Feature size of the age field: old stands and young regrowth form patches about this wide.
 	inline constexpr float kAgeFeatureMeters = 30.0F;
@@ -50,14 +51,21 @@ namespace assets {
 
 	/// The traits on a sheet that wraps: from the wrapped trait cell, with the age and grove fields
 	/// read through the sheet's lattices at the cell's corner.
-	[[nodiscard]] TreeTraits
-	computeTreeTraits(const AssetDefinition& def, const world::WorldGrid& sheet, world::WorldPoint point, uint64_t worldSeed);
+	[[nodiscard]] TreeTraits computeTreeTraits(
+		const AssetDefinition& def, const world::WorldGrid& sheet, world::ChunkCoordinate chunk, glm::dvec2 metersInChunk, uint64_t worldSeed
+	);
 
-	/// The traits generation gives an instance at `point` on `sheet`: from the point on a sheet that wraps, and on the
-	/// landing-laid sheet from `generationMeters`, the float metres from the landing placement rolls in, until the game
-	/// moves to the planet's sheet (docs/technical/world-coordinates.md section 13, step 17).
+	/// The traits generation gives an instance `metersInChunk` from `chunk`'s corner on `sheet`: from that spot on a
+	/// sheet that wraps, and on the landing-laid sheet from `generationMeters`, the float metres from the landing
+	/// placement rolls in, until the game moves to the planet's sheet (docs/technical/world-coordinates.md section 13,
+	/// step 17).
 	[[nodiscard]] TreeTraits placedTreeTraits(
-		const AssetDefinition& def, const world::WorldGrid& sheet, world::WorldPoint point, glm::vec2 generationMeters, uint64_t worldSeed
+		const AssetDefinition& def,
+		const world::WorldGrid& sheet,
+		world::ChunkCoordinate	chunk,
+		glm::dvec2				metersInChunk,
+		glm::vec2				generationMeters,
+		uint64_t				worldSeed
 	);
 
 } // namespace assets

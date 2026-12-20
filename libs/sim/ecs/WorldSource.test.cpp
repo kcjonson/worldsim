@@ -48,7 +48,7 @@ namespace ecs::test {
 
 				assets::AsyncChunkPlacementResult chunk;
 				chunk.coord = (kLanding + glm::vec2(bushAt.x, bushAt.y)).chunk();
-				chunk.spatialIndex.insert({kBush, kLanding + bushAt});
+				chunk.spatialIndex.insert({.defName = kBush, .offset = assets::ChunkOffset::of(kLanding + bushAt)});
 				executor.storeChunkResult(std::move(chunk));
 
 				time = &world.registerSystem<TimeSystem>(testPlanetClock());
@@ -109,7 +109,7 @@ namespace ecs::test {
 			executor.unloadChunk(coord);
 			assets::AsyncChunkPlacementResult chunk;
 			chunk.coord = coord;
-			chunk.spatialIndex.insert({kBush, kLanding + bushAt});
+			chunk.spatialIndex.insert({.defName = kBush, .offset = assets::ChunkOffset::of(kLanding + bushAt)});
 			executor.storeChunkResult(std::move(chunk));
 		};
 
@@ -156,7 +156,7 @@ namespace ecs::test {
 		assets::PlacementExecutor executor{registry};
 		assets::AsyncChunkPlacementResult chunk;
 		chunk.coord = (kLanding + glm::vec2(at.x, at.y)).chunk();
-		chunk.spatialIndex.insert({kBush, kLanding + at});
+		chunk.spatialIndex.insert({.defName = kBush, .offset = assets::ChunkOffset::of(kLanding + at)});
 		executor.storeChunkResult(std::move(chunk));
 		World				  world;
 		std::vector<EntityID> pendingRemoval;

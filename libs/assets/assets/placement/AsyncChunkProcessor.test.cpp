@@ -65,7 +65,7 @@ namespace {
 		return def;
 	}
 
-	// x, y, defName, rotation, scale, brightness: the fields placement rolls, in a
+	// x, y in the chunk, defName, rotation, scale, brightness: the fields placement rolls, in a
 	// sortable form so two layouts compare regardless of the index's iteration order.
 	using Placement = std::tuple<float, float, std::string, float, float, float>;
 
@@ -73,8 +73,8 @@ namespace {
 		std::vector<Placement> layout;
 		layout.reserve(entities.size());
 		for (const PlacedEntity& entity : entities) {
-			const glm::vec2 position = world::offset(world::WorldPoint{}, entity.point);
-			layout.emplace_back(position.x, position.y,entity.defName, entity.rotation, entity.scale, entity.colorTint.r);
+			const glm::vec2 position(entity.offset.meters());
+			layout.emplace_back(position.x, position.y, entity.defName, entity.rotation, entity.scale, entity.colorTint.r);
 		}
 		std::sort(layout.begin(), layout.end());
 		return layout;
@@ -103,7 +103,7 @@ namespace {
 			return neighborhood.biomes(columnSteps, rowSteps).at(x, y).primary;
 		};
 		// The sampled world is all land, so the polygon water test the processor uses is false everywhere too.
-		ctx.isWater = [](world::WorldPoint /*point*/) {
+		ctx.isWater = [](glm::dvec2 /*metersInChunk*/) {
 			return false;
 		};
 		ctx.landSurface = [](glm::vec2 /*pos*/) {
