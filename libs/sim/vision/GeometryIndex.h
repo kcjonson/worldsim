@@ -74,12 +74,14 @@ namespace ecs {
 			// Its bounding box.
 			geometry::Vec2i64 low;
 			geometry::Vec2i64 high;
+			// Its body's centre, which every read lifts to, so a body's edges move to a copy together.
+			geometry::Vec2i64 centre;
 
-			// Whether any of it lies within radiusMm of `point`, read as its copy nearest the box on a sheet of
-			// period `periodMm`: off the box by more than that on either axis it does not, else
+			// Whether any of it lies within radiusMm of `point`, read as its copy nearest the body's centre on a
+			// sheet of period `periodMm`: off the box by more than that on either axis it does not, else
 			// geometry::withinDistanceOfSegment decides.
 			[[nodiscard]] bool within(geometry::Vec2i64 point, std::int64_t radiusMm, std::int64_t periodMm) const {
-				point = geometry::lift(point, low, periodMm);
+				point = geometry::lift(point, centre, periodMm);
 				if (point.x + radiusMm < low.x || point.x - radiusMm > high.x || point.y + radiusMm < low.y ||
 					point.y - radiusMm > high.y) {
 					return false;
@@ -108,12 +110,15 @@ namespace ecs {
 			// The box round both face spans.
 			geometry::Vec2i64 low;
 			geometry::Vec2i64 high;
+			// Its wall's body's centre, which every read lifts to, as the body's edges are; the box's low corner
+			// when the wall makes no body.
+			geometry::Vec2i64 centre;
 
-			// Whether either face span comes within radiusMm of `point`, read as its copy nearest the box on a
+			// Whether either face span comes within radiusMm of `point`, read as its copy nearest `centre` on a
 			// sheet of period `periodMm`: off the box by more than that on either axis neither does, else
 			// geometry::withinDistanceOfSegment decides.
 			[[nodiscard]] bool within(geometry::Vec2i64 point, std::int64_t radiusMm, std::int64_t periodMm) const {
-				point = geometry::lift(point, low, periodMm);
+				point = geometry::lift(point, centre, periodMm);
 				if (point.x + radiusMm < low.x || point.x - radiusMm > high.x || point.y + radiusMm < low.y ||
 					point.y - radiusMm > high.y) {
 					return false;

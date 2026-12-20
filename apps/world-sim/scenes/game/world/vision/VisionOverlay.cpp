@@ -85,8 +85,9 @@ namespace world_sim {
 				continue;
 			}
 			const std::string		idBase	 = "vis_" + std::to_string(static_cast<unsigned long long>(entity));
-			const geometry::Vec2i64 standing = vision::millimetersOf(location.point);
-			const geometry::Vec2i64 build	 = vision::nearestCopy(vision::millimetersOf(shape->center), standing);
+			// Worked in the build's copy, which the polygon and the bodies are in; each vertex goes to the screen on its own.
+			const geometry::Vec2i64 build	 = vision::millimetersOf(shape->center);
+			const geometry::Vec2i64 standing = vision::nearestCopy(vision::millimetersOf(location.point), build);
 			const std::int64_t		radiusMm = std::llround(static_cast<double>(shape->radius) * 1000.0);
 			if (radiusMm <= 0) {
 				continue;

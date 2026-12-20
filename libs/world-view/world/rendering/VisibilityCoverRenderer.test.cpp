@@ -23,6 +23,7 @@
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/VisionSystem.h>
 #include <nav/NavCoords.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <predicates/Predicates.h>
 #include <visibility/SightPolygon.h>
@@ -371,6 +372,84 @@ TEST_F(VisibilityCoverTest, AStepUploadsTheNearRingAlone) {
 	EXPECT_EQ(cover->counts().softRingsBuilt, 1U);
 	EXPECT_EQ(cover->colonists()[0].shadows->counts().softChangedRings, 1U) << "the nearest ring";
 	EXPECT_LE(cover->counts().meshUploads, 2U) << "that ring, and at most his feather and bands";
+}
+
+namespace {
+
+	// What a colonist's drawn shadows hold, frame by frame, as he shuffles across the meridian at the west edge of column
+	// `column` on the small wrapping sheet in steps too short to rebuild his sight, between trunks either side of it.
+	std::vector<std::size_t> shadowsAcrossTheLine(std::int32_t column) {
+		const world::WorldGrid::Scope	grid{world::test::smallWrappingSheet()};
+		const world::test::TestPoints	at{world::test::origin({world::Sheet::Main, column, 0})};
+		ecs::World						world;
+		world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
+		ecs::VisionSystem&				vision	   = world.registerSystem<ecs::VisionSystem>();
+		ecs::NavigationSystem&			navigation = world.registerSystem<ecs::NavigationSystem>();
+		ecs::PlayerVisibilitySystem&	visibility = world.registerSystem<ecs::PlayerVisibilitySystem>();
+		world::WorldCamera				camera;
+		VisibilityCoverRenderer			cover;
+		vision.setUpdateInterval(1);
+		visibility.revealLanding(at(0.0, 0.0), 150.0F);
+		camera.setCenter(at(0.0, 0.0));
+		geometry::nav::RingId ring = 1;
+		for (const glm::dvec2 centre : {glm::dvec2{0.8, 1.0}, glm::dvec2{-0.8, 1.0}, glm::dvec2{2.0, -1.5}, glm::dvec2{-2.0, -1.5}}) {
+			const Vec2i64	   middle = nav::sheetMillimeters(at(centre.x, centre.y));
+			constexpr std::int64_t kHalf = 200;
+			navigation.placedOccluders().add(
+				ring++, {middle + Vec2i64{-kHalf, -kHalf}, middle + Vec2i64{kHalf, -kHalf}, middle + Vec2i64{kHalf, kHalf}, middle + Vec2i64{-kHalf, kHalf}},
+				"Test_Trunk", -1000000000
+			);
+		}
+		const ecs::EntityID colonist = world.createEntity();
+		ecs::setPosition(world, colonist, at(-0.15, 0.0));
+		world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Test"});
+		ecs::joinColony(world, colonist);
+		world.addComponent<ecs::Memory>(colonist, ecs::Memory{});
+		world.getComponent<ecs::Memory>(colonist)->owner = colonist;
+		const auto frame = [&]() {
+			world.update(0.016F);
+			cedar::Primitives::beginFrame();
+			cover.render(world, camera, kViewportWidth, kViewportHeight, kPixelsPerMeter, 1.0F / 60.0F);
+			cedar::Primitives::endFrame();
+		};
+		for (int settle = 0; settle < 20; ++settle) {
+			frame();
+		}
+		std::vector<std::size_t> held;
+		for (int step = 0; step <= 10; ++step) {
+			ecs::setPosition(world, colonist, at(-0.15 + (0.03 * step), 0.0));
+			frame();
+			const VisibilityCoverRenderer::ColonistCover* drawn = cover.colonists().empty() ? nullptr : &cover.colonists().front();
+			held.push_back(drawn != nullptr && drawn->shadows != nullptr ? 1U : 0U);
+			if (drawn == nullptr || drawn->shadows == nullptr) {
+				continue;
+			}
+			held.push_back(drawn->shadows->softBodyCount());
+			for (const worldview::DrawnShadows::Ring& soft : drawn->shadows->rings()) {
+				held.push_back(soft.pieces.size());
+			}
+		}
+		return held;
+	}
+
+	class VisibilityCoverSeamTest : public ::testing::Test {
+	  protected:
+		void SetUp() override {
+			cedar::Primitives::init(std::make_unique<cedar::backend::NullBackend>(), base_shader::source());
+			cedar::Primitives::setViewport(kViewportWidth, kViewportHeight);
+		}
+		void TearDown() override { cedar::Primitives::shutdown(); }
+	};
+
+} // namespace
+
+// His shadows are worked in his build's copy, where his bodies are: shuffling over the seam meridian with his build still
+// short of it, he keeps the shadows he has at the half-width line, where sheet millimetres do not jump.
+TEST_F(VisibilityCoverSeamTest, ShadowsHoldAcrossTheSeamWhileTheBuildLags) {
+	const std::vector<std::size_t> half = shadowsAcrossTheLine(world::test::kSmallSheetColumns / 2);
+	ASSERT_FALSE(half.empty());
+	EXPECT_GT(std::ranges::count_if(half, [](std::size_t value) { return value > 1U; }), 10) << "the trunks never cast a shadow";
+	EXPECT_EQ(shadowsAcrossTheLine(0), half);
 }
 
 namespace {

@@ -87,6 +87,9 @@ namespace ecs {
 		constexpr glm::vec2 kWalkFrom{-14.0F, 3.0F};
 		constexpr glm::vec2 kWalkTo{14.0F, 4.5F};
 		constexpr int		kWalkSteps = 140;
+		constexpr glm::dvec2 kShuffleFrom{-0.15, 3.0};
+		constexpr double	 kShuffleStepMeters = 0.03;
+		constexpr int		 kShuffleSteps = 10;
 
 		// Everything vision and the record hold, each as bits measured from the scenario's origin.
 		struct Trace {
@@ -97,6 +100,8 @@ namespace ecs {
 			std::size_t				   opaqueBodiesMost = 0;
 			std::size_t				   softBodiesMost = 0;
 			std::size_t				   wallBodiesMost = 0;
+			std::size_t				   shadowEdges = 0;
+			std::size_t				   drawnFrames = 0;
 			std::size_t				   triangles = 0;
 			std::size_t				   worldEntities = 0;
 			std::size_t				   sightings = 0;
@@ -199,10 +204,12 @@ namespace ecs {
 				trace.sight.push_back(static_cast<std::int64_t>(shape->path));
 				pushBits(trace.sight, world::offsetExact(origin, shape->center));
 				trace.sight.push_back(std::bit_cast<std::int32_t>(shape->radius));
+				// What a build holds is traced raw, less its eye with no lift, so a shape or body in another copy shows.
+				const Vec2i64 eye = vision::millimetersOf(shape->center);
 				if (shape->polygon != nullptr) {
 					++trace.polygonFrames;
 					for (const Vec2i64& vertex : *shape->polygon) {
-						push(trace.sight, relative(vertex));
+						push(trace.sight, vertex - eye);
 					}
 				}
 				if (shape->ranges != nullptr) {
@@ -213,12 +220,13 @@ namespace ecs {
 					std::size_t soft = 0;
 					std::size_t walls = 0;
 					push(trace.sight, relative(bodies->eyeCentre));
+					push(trace.sight, bodies->eyeCentre - eye);
 					for (const vision::SightBody& body : *bodies->bodies) {
 						trace.sight.push_back(static_cast<std::int64_t>(body.source));
 						trace.sight.push_back(static_cast<std::int64_t>(body.kind));
 						for (const geometry::OccluderSegment& edge : body.edges) {
-							push(trace.sight, relative(edge.a));
-							push(trace.sight, relative(edge.b));
+							push(trace.sight, edge.a - eye);
+							push(trace.sight, edge.b - eye);
 						}
 						walls += body.source == vision::SightBody::Source::Wall ? 1 : 0;
 						opaque += body.source == vision::SightBody::Source::Placed && body.kind == vision::BodyKind::Opaque ? 1 : 0;
@@ -227,12 +235,35 @@ namespace ecs {
 					trace.opaqueBodiesMost = std::max(trace.opaqueBodiesMost, opaque);
 					trace.softBodiesMost = std::max(trace.softBodiesMost, soft);
 					trace.wallBodiesMost = std::max(trace.wallBodiesMost, walls);
+					if (bodies->shadowEdges != nullptr) {
+						trace.shadowEdges += bodies->shadowEdges->size();
+						for (const vision::ShadowEdge& edge : *bodies->shadowEdges) {
+							trace.sight.insert(trace.sight.end(), {edge.body, edge.corner, edge.litTurn});
+						}
+					}
+				}
+				// The ground drawn bright, less where he stands, with no lift.
+				if (const PlayerVisibilitySystem::DrawnShape* drawn = visibility.drawnVisible(colonist); drawn != nullptr) {
+					++trace.drawnFrames;
+					const Vec2i64 standing = vision::millimetersOf(world.getComponent<Location>(colonist)->point);
+					for (const Vec2i64& vertex : drawn->outline) {
+						push(trace.sight, vertex - standing);
+					}
+					trace.sight.insert(trace.sight.end(), drawn->rim.begin(), drawn->rim.end());
 				}
 			};
 
 			for (int step = 0; step <= kWalkSteps; ++step) {
 				const float fraction = static_cast<float>(step) / static_cast<float>(kWalkSteps);
 				setPosition(world, colonist, at(kWalkFrom.x + ((kWalkTo.x - kWalkFrom.x) * fraction), kWalkFrom.y + ((kWalkTo.y - kWalkFrom.y) * fraction)));
+				nav.finishPendingBuilds();
+				world.update(0.016F);
+				traceSight();
+			}
+			// Then he shuffles across the origin's meridian in steps too short to rebuild his sight, so he stands past the
+			// line while his build is still short of it.
+			for (int step = 0; step <= kShuffleSteps; ++step) {
+				setPosition(world, colonist, at(kShuffleFrom.x + (kShuffleStepMeters * step), kShuffleFrom.y));
 				nav.finishPendingBuilds();
 				world.update(0.016F);
 				traceSight();
@@ -415,6 +446,8 @@ namespace ecs {
 		EXPECT_GE(base.wallBodiesMost, 1U) << "construction's wall never reached sight";
 		EXPECT_GE(base.opaqueBodiesMost, 1U) << "nav never handed sight the opaque body";
 		EXPECT_GE(base.softBodiesMost, 1U) << "nav never handed sight the trunk";
+		EXPECT_GT(base.shadowEdges, 0U) << "no shadow edge was ever tagged";
+		EXPECT_GT(base.drawnFrames, 20U) << "nothing was drawn bright";
 		EXPECT_GT(base.triangles, 50U) << "nothing committed to the record";
 		EXPECT_EQ(base.worldEntities, 3U) << "the tall body, the trunk, and the target";
 		EXPECT_EQ(base.sightings, 1U) << "the still mover";

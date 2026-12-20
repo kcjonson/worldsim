@@ -814,6 +814,47 @@ namespace ecs {
 			return a.openingId == b.openingId && a.a == b.a && a.b == b.b && a.clearWidthMm == b.clearWidthMm;
 		}
 
+		// A door edit retags the triangles on its edge (a, b) where that is a mesh edge, and makes no
+		// PatchReport of its own: this is one for them. The edge's midpoint locates to the lower id of
+		// the two, which has the edge; its neighbour across it is the other.
+		gnav::PatchReport doorEdgeReport(const gnav::PatchableMesh& mesh, const std::vector<gnav::DoorPortal>& portals) {
+			gnav::PatchReport  report;
+			bool			   boxed  = false;
+			const std::int64_t period = mesh.period();
+			// The box is read from its first corner, each triangle from its own first corner.
+			const auto take = [&](std::int32_t t) {
+				report.changes.push_back({.id = t, .why = gnav::kTriangleBorder});
+				const std::array<geometry::Vec2i64, 3> corners = triangleCorners(mesh, t, boxed ? report.lo : mesh.vertices()[mesh.triangles()[static_cast<std::size_t>(t)].v[0]]);
+				for (const geometry::Vec2i64& p : corners) {
+					report.lo = boxed ? geometry::Vec2i64{std::min(report.lo.x, p.x), std::min(report.lo.y, p.y)} : p;
+					report.hi = boxed ? geometry::Vec2i64{std::max(report.hi.x, p.x), std::max(report.hi.y, p.y)} : p;
+					boxed	  = true;
+				}
+			};
+			for (const gnav::DoorPortal& portal : portals) {
+				const geometry::Vec2i64 other = geometry::lift(portal.b, portal.a, period);
+				const std::int32_t		t = mesh.locate({(portal.a.x + other.x) / 2, (portal.a.y + other.y) / 2});
+				if (t < 0) {
+					continue;
+				}
+				const gnav::NavTriangle& tri = mesh.triangles()[static_cast<std::size_t>(t)];
+				for (std::size_t e = 0; e < 3; ++e) {
+					const geometry::Vec2i64 p = geometry::lift(mesh.vertices()[tri.v[e]], portal.a, period);
+					const geometry::Vec2i64 q = geometry::lift(mesh.vertices()[tri.v[(e + 1) % 3]], portal.a, period);
+					if ((p == portal.a && q == other) || (p == other && q == portal.a)) {
+						take(t);
+						if (tri.neighbor[e] >= 0) {
+							take(tri.neighbor[e]);
+						}
+						break;
+					}
+				}
+			}
+			std::sort(report.changes.begin(), report.changes.end(), [](const gnav::ChangedTriangle& x, const gnav::ChangedTriangle& y) { return x.id < y.id; });
+			report.changes.erase(std::unique(report.changes.begin(), report.changes.end()), report.changes.end());
+			return report;
+		}
+
 	} // namespace
 
 	// A thread that runs one job at a time, handed over by start() and waited for by wait().
@@ -877,6 +918,9 @@ namespace ecs {
 		}
 		for (const gnav::DoorPortal& portal : job.doorAdds) {
 			job.doorsAdded.push_back(mesh.addDoor(portal));
+		}
+		if (!job.doorEdges.empty()) {
+			job.reports.push_back(doorEdgeReport(mesh, job.doorEdges));
 		}
 		const Clock::time_point widthsStart = Clock::now();
 		job.reports.push_back(mesh.refreshWidths());
@@ -1511,6 +1555,7 @@ namespace ecs {
 				continue;
 			}
 			gatheredJob.doorRemoves.push_back(door.door);
+			gatheredJob.doorEdges.push_back(door.portal);
 			gatheredJob.blockingBoxes.push_back(portalBox(door.portal, detailMesh.period()));
 		}
 		const std::size_t firstDoor = nextDoors.size();
@@ -1519,6 +1564,7 @@ namespace ecs {
 				continue;
 			}
 			gatheredJob.doorAdds.push_back(portals[i]);
+			gatheredJob.doorEdges.push_back(portals[i]);
 			nextDoors.push_back({portals[i], -1});
 		}
 		doors = std::move(nextDoors);

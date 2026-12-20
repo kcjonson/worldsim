@@ -251,7 +251,6 @@ namespace worldview {
 			}
 			ColonistState&			state	 = states[entity];
 			const geometry::Vec2i64 standing = vision::millimetersOf(location.point);
-			const glm::dvec2		eyeMm	 = toDouble(standing);
 			const double			walkedMm = state.placed ? glm::length(toDouble(standing - vision::nearestCopy(state.lastStanding, standing))) : 0.0;
 			state.placed					 = true;
 			state.lastStanding				 = standing;
@@ -294,11 +293,21 @@ namespace worldview {
 			const std::optional<ecs::VisionSystem::SightShape>	sight  = vision->sightShape(entity);
 			const std::optional<ecs::VisionSystem::SightBodies> bodies = vision->sightBodies(entity);
 			if (sight.has_value() && bodies.has_value() && bodies->bodies != nullptr && bodies->shadowEdges != nullptr) {
+				// His bodies are in his build's copy, so his shadows are worked there and drawn about where he stands.
+				const std::int64_t toBuild = geometry::liftShift(standing.x, bodies->eyeCentre.x, vision::periodMillimeters());
+				colonistInView.standingAtBuild = {standing.x + toBuild, standing.y};
+				const glm::dvec2 eyeMm			= toDouble(colonistInView.standingAtBuild);
+				state.brightAtBuild.resize(state.bright.size());
+				std::ranges::transform(state.bright, state.brightAtBuild.begin(), [toBuild](const geometry::Vec2i64& point) {
+					return geometry::Vec2i64{point.x + toBuild, point.y};
+				});
 				double brightReachMm = 0.0;
-				for (const geometry::Vec2i64& point : state.bright) {
+				for (const geometry::Vec2i64& point : state.brightAtBuild) {
 					brightReachMm = std::max(brightReachMm, glm::length(toDouble(point) - eyeMm));
 				}
-				state.shadows.update(*bodies, sight->buildRevision, eyeMm, walkedMm, static_cast<double>(frameSeconds), state.bright, brightReachMm, pixelsPerMm, tunables, frameNumber);
+				state.shadows.update(
+					*bodies, sight->buildRevision, eyeMm, walkedMm, static_cast<double>(frameSeconds), state.brightAtBuild, brightReachMm, pixelsPerMm, tunables, frameNumber
+				);
 				colonistInView.hasBodies = true;
 				cover.shadows			 = &state.shadows;
 			}
@@ -364,7 +373,7 @@ namespace worldview {
 					retire(state.softMeshes[ring]);
 				} else if ((state.shadows.counts().softChangedRings & (1U << ring)) != 0U) {
 					state.softAnchors[ring] = colonist.standing;
-					uploadPieces(state.shadows.rings()[ring].pieces, toDouble(colonist.standing), state.softMeshes[ring]);
+					uploadPieces(state.shadows.rings()[ring].pieces, toDouble(colonist.standingAtBuild), state.softMeshes[ring]);
 				}
 			}
 			// His feather and his bands, about where he stands, go up together: both change on the frames he
@@ -372,7 +381,7 @@ namespace worldview {
 			if (colonist.featherChanged || bands) {
 				pieceScratch.assign(state.featherPieces.begin(), state.featherPieces.end());
 				if (colonist.hasBodies) {
-					const glm::dvec2 standing = toDouble(colonist.standing);
+					const glm::dvec2 standing = toDouble(colonist.standingAtBuild);
 					for (ValueTriangle piece : state.shadows.bandPieces()) {
 						for (glm::dvec2& point : piece.points) {
 							point -= standing;

@@ -599,6 +599,8 @@ class NavigationSystem : public ISystem {
 		std::vector<std::function<void(const geometry::nav::PatchReport&, double)>> onPatched;
 		std::vector<geometry::nav::DoorPortal>								 doorAdds;
 		std::vector<DoorId>													 doorRemoves;
+		// The portals of doorAdds and doorRemoves, whose edges' triangles a door edit retags.
+		std::vector<geometry::nav::DoorPortal>								 doorEdges;
 		std::function<void(const std::vector<DoorId>&)>						 onDoorsAdded;
 		// The patches among `patches` that bring ground or water in, change walls, or add a placed
 		// obstacle over meshed ground, and the boxes where the job closes ground (a wall, new water, a

@@ -334,11 +334,13 @@ namespace ecs {
 			wallIds.push_back(segment.id);
 		}
 
-		// The loop group of each occluder, for markCrossings.
-		std::vector<std::size_t> loop;
-		std::size_t				 loops = 0;
+		// The loop group of each occluder, for markCrossings, and the body each wall is in.
+		std::vector<std::size_t>									  loop;
+		std::size_t												  loops = 0;
+		std::unordered_map<construction::SegmentId, std::size_t> bodyOfWall;
 		for (const std::vector<std::size_t>& graph : geometry::connectedWallGraphs(walls)) {
 			const std::size_t		 body = wallBodies.size();
+			const std::size_t		 firstOccluder = m_occluders.size();
 			std::vector<std::size_t> edgeLoops;
 			WallBody&		  outline = wallBodies.emplace_back();
 			const auto		  add	  = [&](construction::SegmentId source, geometry::Vec2i64 from, geometry::Vec2i64 to) {
@@ -380,6 +382,16 @@ namespace ecs {
 				continue;
 			}
 			measure(outline, edgeLoops, opaqueLeastDiameterMm);
+			for (std::size_t index = firstOccluder; index < m_occluders.size(); ++index) {
+				m_occluders[index].centre = outline.centre;
+			}
+			for (const std::size_t index : graph) {
+				bodyOfWall.emplace(wallIds[index], body);
+			}
+		}
+		for (OpeningRecord& opening : m_openings) {
+			const auto found = bodyOfWall.find(opening.segment);
+			opening.centre	 = found != bodyOfWall.end() ? wallBodies[found->second].centre : opening.low;
 		}
 		markCrossings(m_occluders, loop, wallBodies, vision::periodMillimeters());
 		// Each wall's edges together, so the structure pass is done with a wall at its first seen edge.
@@ -397,7 +409,7 @@ namespace ecs {
 			// Exact integer range test: keep an occluder if any part of it lies within
 			// the sight radius of the observer.
 			if (rec.within(center, radiusMm, period)) {
-				out.push_back(vision::shiftedEast(rec.seg, geometry::liftShift(rec.low.x, center.x, period)));
+				out.push_back(vision::shiftedEast(rec.seg, geometry::liftShift(rec.centre.x, center.x, period)));
 			}
 		}
 	}
@@ -423,7 +435,7 @@ namespace ecs {
 				continue;
 			}
 			const bool		   kept	 = occluder >= first && (occluder == first || inRange(*occluder));
-			const std::int64_t shift = geometry::liftShift(wallBodies[occluder->body].centre.x, eye.x, period);
+			const std::int64_t shift = geometry::liftShift(occluder->centre.x, eye.x, period);
 			if (kept) {
 				out.push_back(vision::shiftedEast(occluder->seg, shift));
 			}

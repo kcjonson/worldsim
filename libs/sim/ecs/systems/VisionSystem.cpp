@@ -603,7 +603,7 @@ namespace ecs {
 				!occluder.within(centerMm, radiusMm, period)) {
 				continue;
 			}
-			const geometry::OccluderSegment edge = vision::shiftedEast(occluder.seg, geometry::liftShift(occluder.low.x, centerMm.x, period));
+			const geometry::OccluderSegment edge = vision::shiftedEast(occluder.seg, geometry::liftShift(occluder.centre.x, centerMm.x, period));
 			const bool						seen = backFacesHidden && GeometryIndex::facesAway(edge, centerMm) ? pointSeen(edge.a) || pointSeen(edge.b)
 																								  : structureSeen(edge.a, edge.b);
 			if (seen) {
@@ -616,7 +616,7 @@ namespace ecs {
 			if (!op.within(centerMm, radiusMm, period)) {
 				continue;
 			}
-			const std::int64_t				shift = geometry::liftShift(op.low.x, centerMm.x, period);
+			const std::int64_t				shift = geometry::liftShift(op.centre.x, centerMm.x, period);
 			const geometry::OccluderSegment left  = vision::shiftedEast({op.leftFace.start, op.leftFace.end}, shift);
 			const geometry::OccluderSegment right = vision::shiftedEast({op.rightFace.start, op.rightFace.end}, shift);
 			if (structureSeen(left.a, left.b) || structureSeen(right.a, right.b)) {
