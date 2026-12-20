@@ -56,6 +56,7 @@
 #include <assets/placement/SpatialIndex.h>
 #include <construction/ConstructionWorld.h>
 
+#include <nav/NavCoords.h>
 #include <vision/SeenArea.h>
 #include <vision/SightPoints.h>
 
@@ -482,6 +483,10 @@ namespace ecs {
 					const world::WorldPoint justWest = ended.at(-west, north);
 					SCOPED_TRACE(::testing::Message() << west * 1000.0 << " mm west of the seam, " << north << " m north");
 					EXPECT_EQ(justWest.chunk().column(), world::WorldGrid::active().columnsAround() - 1) << "the place is west of the seam";
+					// Nav and sight are handed the seam's own millimetre. Every read below lifts what it compares to
+					// its own reference (section 6), so they would answer alike for the copy a period east too.
+					EXPECT_EQ(nav::sheetMillimeters(justWest), nav::sheetMillimeters(atSeam));
+					EXPECT_EQ(vision::millimetersOf(justWest), vision::millimetersOf(atSeam));
 					EXPECT_EQ(ended.nav.inSimArea(justWest), ended.nav.inSimArea(atSeam));
 					EXPECT_EQ(ended.nav.isOnMesh(justWest), ended.nav.isOnMesh(atSeam));
 					EXPECT_EQ(ended.nav.isValidPosition(justWest), ended.nav.isValidPosition(atSeam));
