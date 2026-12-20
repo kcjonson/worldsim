@@ -30,6 +30,10 @@ namespace assets {
 	struct PlacedEntity;
 } // namespace assets
 
+namespace ecs {
+	class SpawnedHarvestables;
+}
+
 namespace world_sim {
 
 	/// A thing an order tool may touch: the thing of `defNameId` at `point`, which a mark of `kind` takes, counted as
@@ -83,10 +87,11 @@ namespace world_sim {
 		const assets::PlacedEntity& placed, const assets::EntryLibrary& entries, const assets::AssetRegistry& registry, const ecs::MarkRegistry& marks
 	);
 
-	/// Every placed thing a mark kind takes whose anchor lies in the box from `low`, `size` metres east and north, edges
-	/// included, and which `seen` accepts (every one when it is empty).
+	/// Every thing a mark kind takes whose anchor lies in the box from `low`, `size` metres east and north, edges included,
+	/// and which `seen` accepts (every one when it is empty): placed in the index, or one of the `spawned` harvestables.
 	[[nodiscard]] std::vector<OrderThing> orderThingsInBox(
 		const assets::PlacementExecutor&					placement,
+		const ecs::SpawnedHarvestables&						spawned,
 		const assets::EntryLibrary&							entries,
 		const assets::AssetRegistry&						registry,
 		const ecs::MarkRegistry&							marks,
@@ -98,6 +103,7 @@ namespace world_sim {
 	/// The things in the world box with corners `corner` and `opposite`, as orderThingsInBox finds them.
 	[[nodiscard]] std::vector<OrderThing> orderThingsBetween(
 		const assets::PlacementExecutor&					placement,
+		const ecs::SpawnedHarvestables&						spawned,
 		const assets::EntryLibrary&							entries,
 		const assets::AssetRegistry&						registry,
 		const ecs::MarkRegistry&							marks,
@@ -122,6 +128,8 @@ namespace world_sim {
 		bool			  ctrl = false;
 		uint64_t		  marksVersion = 0;
 		uint64_t		  placementRevision = 0;
+		/// The spawned harvestables (SpawnedHarvestables::version), so one spawned or removed mid-drag joins or leaves the plan.
+		uint64_t spawnedVersion = 0;
 		/// The player's seen record, so ground explored mid-drag joins the plan.
 		uint64_t seenEpoch = 0;
 

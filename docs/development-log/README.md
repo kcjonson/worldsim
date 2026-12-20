@@ -65,6 +65,8 @@ Development log entries are **immutable history**. Don't update old entries — 
 #### December 2026
 
 - [2026-12-19 - Skeleton colonists, stage 1: a colonist drawn from a skeleton, and the old art removed](./entries/2026-12-19-skeleton-colonists.md)
+- [2026-12-19 - Colony orders, the build: marks, badges, order tools, region clears, and hunting](./entries/2026-12-19-colony-orders-build.md)
+- [2026-12-19 - Colony orders spec](./entries/2026-12-19-colony-orders-spec.md)
 - [2026-12-13 - Behavior data migration: everything a colonist does on purpose is data](./entries/2026-12-13-behavior-data-migration.md)
 - [2026-12-13 - Planet orbit and seasons: the sim and data model (WOR-50)](./entries/2026-12-13-planet-orbit-and-seasons.md)
 - [2026-12-13 - Walls with height: the build](./entries/2026-12-13-walls-with-height-build.md)
@@ -167,9 +169,10 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 ## Quick Stats
 
-- **Total Entries:** 135 (entry files; the Major Milestones list below highlights notable ones)
+- **Total Entries:** 136 (entry files; the Major Milestones list below highlights notable ones)
 - **Latest Entry:** 2026-12-19
 - **Major Milestones:**
+  - Colony orders: mark things to chop, harvest, mine, and hunt, with badges, asset-drawn marks, order tools, and region clears (2026-12-19)
   - Behavior data migration: everything a colonist does on purpose is chains, queries, and action entries in XML (2026-12-13)
   - Cryosphere: physical sea ice, snow, and glaciers (PDD + perfect-plastic) with a two-pass ice-climate feedback (2026-06-20)
   - Navigation P4: belief-filtered navigation, colonists path against what they've personally seen, not the live truth (2026-06-19)

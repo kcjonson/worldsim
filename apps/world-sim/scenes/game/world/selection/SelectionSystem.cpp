@@ -25,6 +25,7 @@
 #include <ecs/components/WildAnimal.h>
 #include <ecs/components/WorkQueue.h>
 #include <ecs/WorkingStation.h>
+#include <ecs/SpawnedThings.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <offset/WallOffset.h>
 #include <predicates/Predicates.h>
@@ -378,6 +379,13 @@ SelectionSystem::SelectionSystem(const Args& args)
 	, constructionWorld(args.constructionWorld)
 	, callbacks(args.callbacks) {}
 
+namespace {
+	/// Whether `a` is drawn in front of `b`: the larger anchorY.
+	bool frontOf(const world::Frame& frame, const assets::PlacedEntity& a, const assets::PlacedEntity& b) {
+		return frame.meters(a.point).y + a.anchorRise > frame.meters(b.point).y + b.anchorRise;
+	}
+} // namespace
+
 std::vector<const assets::PlacedEntity*> SelectionSystem::placedUnder(world::WorldPoint point) const {
 	// Broad-phase every placed entity out to the farthest any template reaches from its origin (a large canopy can sit
 	// far from its trunk anchor, or straddle a chunk edge), never under the centroid fallback radius; the precise
@@ -410,7 +418,44 @@ std::vector<const assets::PlacedEntity*> SelectionSystem::placedUnder(world::Wor
 	// stable_sort so entities with equal anchorY keep a deterministic order (matches WorldDepthSort's stability): the
 	// candidate-key vector stays identical across same-spot clicks, so click-cycling advances instead of resetting.
 	std::stable_sort(hits.begin(), hits.end(), [&clickFrame](const assets::PlacedEntity* a, const assets::PlacedEntity* b) {
-		return clickFrame.meters(a->point).y + a->anchorRise > clickFrame.meters(b->point).y + b->anchorRise; // largest anchorY = frontmost
+		return frontOf(clickFrame, *a, *b);
+	});
+	return hits;
+}
+
+std::vector<assets::PlacedEntity> SelectionSystem::thingsUnder(world::WorldPoint point, const ecs::SpawnedHarvestables& spawned) const {
+	std::vector<assets::PlacedEntity> hits;
+	for (const assets::PlacedEntity* placed : placedUnder(point)) {
+		hits.push_back(*placed);
+	}
+	const world::Frame				   clickFrame = world::Frame::at(point);
+	const glm::vec2					   worldPos = clickFrame.meters(point);
+	const ecs::PlayerVisibilitySystem* visibility = ecsWorld != nullptr ? ecs::PlayerVisibilitySystem::gate(*ecsWorld) : nullptr;
+	auto&		 assetRegistry = assets::AssetRegistry::Get();
+	const double reach = std::max(assetRegistry.maxReachMeters(), kSelectionRadius);
+	std::vector<const ecs::SpawnedHarvestables::Entry*> near;
+	spawned.inBox(point + glm::dvec2(-reach), glm::dvec2(2.0 * reach), near);
+	for (const ecs::SpawnedHarvestables::Entry* entry : near) {
+		if (visibility != nullptr && !visibility->isSeen(entry->placed.point)) {
+			continue;
+		}
+		// Its template and depth as the placement executor stamps a placed thing's, so the two sort as one.
+		assets::PlacedEntity thing = entry->placed;
+		thing.templateId = assetRegistry.templateId(thing.defName, thing.traits);
+		thing.anchorRise = assets::computeAnchorY(
+			0.0F,
+			assets::anchorLocalY(
+				assetRegistry.getDefinition(thing.defName), thing.traits.ageClass, assets::meshYExtent(assetRegistry.getTemplate(thing.templateId)),
+				thing.rotation
+			),
+			thing.scale
+		);
+		if (placedUnderClick(thing, clickFrame, worldPos, kSelectionRadius)) {
+			hits.push_back(std::move(thing));
+		}
+	}
+	std::ranges::stable_sort(hits, [&clickFrame](const assets::PlacedEntity& a, const assets::PlacedEntity& b) {
+		return frontOf(clickFrame, a, b);
 	});
 	return hits;
 }

@@ -56,6 +56,7 @@ add_library(sim
     ecs/ThoughtTypes.cpp
     ecs/WildAnimals.cpp
     ecs/WorkServices.cpp
+    ecs/SpawnedThings.cpp
     ecs/WorldSource.cpp
     ecs/components/DecisionTrace.cpp
     ecs/components/Mood.cpp

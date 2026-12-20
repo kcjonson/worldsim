@@ -14,6 +14,7 @@
 #include <assets/placement/SpatialIndex.h>
 #include <construction/ConstructionWorld.h>
 #include <ecs/ColonyMembership.h>
+#include <ecs/SpawnedThings.h>
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/AnimationState.h>
@@ -205,6 +206,29 @@ TEST_F(SelectionVisibilityTest, ThingWithCapabilityAndNoStackIsSelectableWhereSe
 	EXPECT_EQ(std::get<world_sim::GroundThingSelection>(selection->current()).entityId, seenMarker);
 	clickAt(kUnseenPoint);
 	EXPECT_TRUE(selected<world_sim::NoSelection>());
+}
+
+// An order tool's click lists the placed and the spawned things under it as one, frontmost first: a placed tree between
+// two spawned ones sorts between them, whichever kind each is.
+TEST_F(SelectionVisibilityTest, AnOrderClickListsPlacedAndSpawnedThingsFrontmostTogether) {
+	const glm::vec2 placedAt = kSeenPoint;
+	const glm::vec2 northAt = kSeenPoint + glm::vec2(0.0F, 0.5F);
+	const glm::vec2 southAt = kSeenPoint - glm::vec2(0.0F, 0.5F);
+	placeTrees({placedAt});
+	for (const glm::vec2 at : {northAt, southAt}) {
+		const ecs::EntityID tree = seen.world.createEntity();
+		ecs::setPosition(seen.world, tree, ecs::test::pointFromLanding(at));
+		seen.world.addComponent<ecs::Appearance>(tree, ecs::Appearance{kTree, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+	}
+	ecs::SpawnedHarvestables spawned;
+	spawned.refresh(seen.world, assets::AssetRegistry::Get());
+
+	const std::vector<assets::PlacedEntity> under = selection->thingsUnder(ecs::test::pointFromLanding(kSeenPoint), spawned);
+	ASSERT_EQ(under.size(), 3U);
+	EXPECT_EQ(under[1].point, ecs::test::pointFromLanding(placedAt)) << "the placed tree sorts between the spawned ones";
+	const world::WorldPoint first = under[0].point;
+	EXPECT_TRUE(first == ecs::test::pointFromLanding(northAt) || first == ecs::test::pointFromLanding(southAt));
+	EXPECT_NE(under[0].point, under[2].point);
 }
 
 TEST_F(SelectionVisibilityTest, ThingWithoutCapabilitiesOrRotationIsNotSelectable) {

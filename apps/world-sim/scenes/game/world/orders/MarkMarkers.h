@@ -14,6 +14,7 @@
 #include <assets/Entries.h>
 #include <ecs/MarkRegistry.h>
 #include <ecs/PlaceKey.h>
+#include <ecs/SpawnedThings.h>
 #include <world/camera/WorldCamera.h>
 
 #include <cedar/graphics/Color.h>
@@ -68,6 +69,8 @@ namespace world_sim {
 			const ecs::MarkRegistry&		 marks;
 			const assets::EntryLibrary&		 entries;
 			const assets::PlacementExecutor& placement;
+			/// The spawned harvestables (ecs/SpawnedThings.h); a mark on one has its badge too.
+			const ecs::SpawnedHarvestables&	 spawned;
 			const world::WorldCamera&		 camera;
 			int								 viewportW = 0;
 			int								 viewportH = 0;
@@ -91,7 +94,8 @@ namespace world_sim {
 
 	  private:
 		/// A marked thing's top as last read: the template, scale, and turn it was read from, and where it is from the
-		/// mark's place (none while the thing is not placed). Read again once the placed chunks change.
+		/// mark's place (none while the thing is not placed). Read again once the placed chunks or the spawned harvestables
+		/// change.
 		struct Top {
 			uint32_t templateId = 0;
 			float	 scale = 0.0F;
@@ -101,15 +105,18 @@ namespace world_sim {
 			float					 lowest = 0.0F;
 			std::optional<glm::vec2> offset;
 			uint64_t				 placementRevision = 0;
+			uint64_t				 spawnedVersion = 0;
+			/// A spawned harvestable: the placement executor draws marks only on what it placed, so its own mark is never
+			/// drawn and its badge always shows.
+			bool spawned = false;
 			/// The badge's primitive id, made once rather than every frame.
 			std::string badgeId;
 		};
 
-		/// The top of the thing of `defNameId` at `position` (its place `target`), marked or in a drag's preview: the
-		/// highest point of its silhouette as drawn. Null while it is not placed.
-		[[nodiscard]] const Top* placedTop(
-			const ecs::PlaceKey& target, world::WorldPoint position, uint32_t defNameId, const assets::PlacementExecutor& placement
-		);
+		/// The top of the thing of `defNameId` at `position` (its place `target`), placed or spawned, marked or in a drag's
+		/// preview: the highest point of its silhouette as drawn. Null while it is not placed.
+		[[nodiscard]] const Top*
+		thingTop(const ecs::PlaceKey& target, world::WorldPoint position, uint32_t defNameId, const RenderArgs& args);
 
 		/// The drag's rectangle, its preview badges, and its count.
 		void renderDrag(const RenderArgs& args);

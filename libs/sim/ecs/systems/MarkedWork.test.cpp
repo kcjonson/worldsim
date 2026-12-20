@@ -19,6 +19,7 @@
 #include "../World.h"
 #include "../WorldSource.h"
 #include "../components/Action.h"
+#include "../components/Appearance.h"
 #include "../components/DecisionTrace.h"
 #include "../components/Inventory.h"
 #include "../components/Location.h"
@@ -444,6 +445,54 @@ namespace ecs::test {
 		world->update(0.016F);
 		EXPECT_FALSE(marks->registry().marked(keyOf(tree)));
 		EXPECT_TRUE(GoalTaskRegistry::Get().getGoalsOfType(GoalType::Marked).empty());
+	}
+
+	// A rock spawned at runtime (a dev spawn, a future sapling) is an ECS entity, not in its chunk's placement index. Its
+	// mark stays while it stands in a placed chunk, it is mined, the cut completes the mark, and the stone is carried in;
+	// another spawned rock taken away some other way takes its mark with it.
+	TEST_F(MarkedWorkTest, ASpawnedRockIsMinedThroughItsMarkWhichGoesWithIt) {
+		constexpr const char* kRock = "Misc_MarkTestRock";
+		assets::AssetDefinition rock;
+		rock.defName = kRock;
+		rock.label = "Mark Test Rock";
+		assets::HarvestableCapability stone;
+		stone.orderKind = "mine";
+		stone.yieldDefName = "Wood";
+		stone.amountMin = 2;
+		stone.amountMax = 2;
+		stone.durability = 10.0F;
+		stone.destructive = true;
+		rock.capabilities.harvestable = stone;
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(rock));
+
+		const glm::vec2 mined{6.0F, 0.0F};
+		const glm::vec2 removed{8.0F, 0.0F};
+		plantTrees({{12.0F, 0.0F}});
+		ASSERT_EQ(world::heldChunkOf(kLanding + mined), world::heldChunkOf(kLanding + glm::vec2(12.0F, 0.0F)));
+		const auto spawnRock = [&](glm::vec2 at) {
+			const EntityID entity = world->createEntity();
+			ecs::setPosition(*world, entity, kLanding + at);
+			world->addComponent<Appearance>(entity, Appearance{.defName = kRock});
+			return entity;
+		};
+		const EntityID minedRock = spawnRock(mined);
+		const EntityID removedRock = spawnRock(removed);
+		const EntityID colonist = createColonist({0.0F, 0.0F}, {mined, removed}, kRock);
+		const EntityID container = wantWood();
+
+		markTree(removed, "mine", kRock);
+		world->update(0.016F);
+		ASSERT_TRUE(marks->registry().marked(keyOf(removed, kRock))) << "a spawned rock's mark was dropped as gone";
+		world->destroyEntity(removedRock);
+		world->update(0.016F);
+		EXPECT_FALSE(marks->registry().marked(keyOf(removed, kRock)));
+
+		markTree(mined, "mine", kRock);
+		ASSERT_TRUE(runUntil([&] { return !world->isAlive(minedRock); })) << "the marked rock was never mined";
+		EXPECT_TRUE(runUntil([&] { return !marks->registry().marked(keyOf(mined, kRock)); }, 10));
+		EXPECT_TRUE(runUntil([&] { return world->getComponent<Inventory>(container)->getQuantity("Wood") > 0; }, 600))
+			<< "the mined stone was not carried in";
+		EXPECT_EQ(woodHeld(colonist), 0U);
 	}
 
 	// A cut for a goal that wants wood takes the marked tree over a nearer unmarked one: no option of his decision is

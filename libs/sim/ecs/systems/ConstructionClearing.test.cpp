@@ -19,6 +19,7 @@
 #include "../World.h"
 #include "../WorldSource.h"
 #include "../components/Action.h"
+#include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
 #include "../components/DecisionTrace.h"
 #include "../components/Inventory.h"
@@ -27,6 +28,7 @@
 #include "../components/Movement.h"
 #include "../components/Needs.h"
 #include "../components/Packaged.h"
+#include "../components/ResourceStack.h"
 #include "../components/SourceReachMemo.h"
 #include "../components/StorageConfiguration.h"
 #include "../components/Structure.h"
@@ -568,6 +570,30 @@ namespace ecs::test {
 		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }))
 			<< "his clear takes the spawned bush and the site moves on";
 		EXPECT_FALSE(world->isAlive(bush));
+	}
+
+	// A crate, a pile, and a mover of a harvestable kind are no spawned harvestables (ecs::isSpawnedThing): nothing cuts
+	// them, so they neither hold the site nor are marked. Crates and piles are moved off as building starts; a mover walks.
+	TEST_F(FootprintClearingTest, ACrateAPileAndAMoverOfAHarvestableKindDoNotHoldTheSite) {
+		placeBareChunk({4.0F, 4.0F});
+		const auto bushAt = [&](glm::vec2 at) {
+			const EntityID thing = world->createEntity();
+			ecs::setPosition(*world, thing, kLanding + at);
+			world->addComponent<Appearance>(thing, Appearance{kBush});
+			return thing;
+		};
+		const glm::vec2 crateAt{2.0F, 6.0F};
+		const glm::vec2 pileAt{3.0F, 3.0F};
+		const glm::vec2 moverAt{5.0F, 5.0F};
+		world->addComponent<Packaged>(bushAt(crateAt), Packaged{});
+		world->addComponent<ResourceStack>(bushAt(pileAt), ResourceStack{2});
+		world->addComponent<AgentRadius>(bushAt(moverAt), AgentRadius{});
+
+		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }, 300));
+		EXPECT_EQ(siteMarkGoals(), 0U);
+		EXPECT_EQ(siteMark(crateAt, kBush), nullptr);
+		EXPECT_EQ(siteMark(pileAt, kBush), nullptr);
+		EXPECT_EQ(siteMark(moverAt, kBush), nullptr);
 	}
 
 	// A material Harvest (not a clear) carries its own Wood to the site: no Haul goal exists at any
