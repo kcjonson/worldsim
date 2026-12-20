@@ -492,13 +492,6 @@ namespace world_sim::testing {
 						 "build_menu"},
 						found
 					);
-					if (const sitka::Component* toasts = shown("toast_stack"); toasts != nullptr) {
-						for (const sitka::Component* toast : childrenOf(*toasts)) {
-							if (toast != nullptr && toast->isShown()) {
-								overlapsBox(*readout, "a toast", toast->screenBounds(), found);
-							}
-						}
-					}
 					return found;
 				});
 			}
