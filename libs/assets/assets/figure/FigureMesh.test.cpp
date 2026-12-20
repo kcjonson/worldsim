@@ -1,0 +1,168 @@
+// A figure's mesh: its part order over the walk, its size at every detail level, what each level's lod tags keep,
+// and the outline and crown the game reads from it.
+
+#include "assets/figure/FigureMesh.h"
+
+#include "assets/DetailLevels.h"
+#include "assets/PartsAsset.h"
+#include "assets/figure/Figure.test.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+
+using namespace assets;
+
+namespace {
+
+	class FigureMeshTest : public ::testing::Test {
+	  protected:
+		static void SetUpTestSuite() { human = new HumanFigure(loadHumanFigure()); }
+		static void TearDownTestSuite() {
+			delete human;
+			human = nullptr;
+		}
+		void SetUp() override { ASSERT_NE(human->figure, nullptr); }
+
+		[[nodiscard]] static FigureMesh build(const char* clip, float phase, float turnDegrees, float density, bool outlineHulls = false) {
+			return buildFigureMesh({
+				.figure = *human->figure,
+				.body = human->body,
+				.outfit = human->settler,
+				.clip = *human->figure->clip(clip),
+				.phase = phase,
+				.turnRadians = turnDegrees * std::numbers::pi_v<float> / 180.0F,
+				.pins = {.handSurface = 0.9F},
+				.level = detailLevelFor(human->figure->detailLevels, density),
+				.outlineHulls = outlineHulls,
+				.view = human->view,
+			});
+		}
+
+		[[nodiscard]] static bool hasColor(const FigureMesh& built, const char* hex) {
+			const cedar::Color color = *parseRgbHexColor(hex);
+			return std::ranges::any_of(built.mesh.colors, [&](const cedar::Color& vertex) {
+				return std::abs(vertex.r - color.r) < 1.0e-4F && std::abs(vertex.g - color.g) < 1.0e-4F && std::abs(vertex.b - color.b) < 1.0e-4F;
+			});
+		}
+
+		static HumanFigure* human;
+	};
+
+	HumanFigure* FigureMeshTest::human = nullptr;
+
+} // namespace
+
+TEST_F(FigureMeshTest, NoOrderLoopOverTheWalkAtAnyTurn) {
+	int loops = 0;
+	for (int turn = 0; turn < 24; ++turn) {
+		for (int frame = 0; frame < 64; ++frame) {
+			// The order does not depend on the level, so the cheapest one is built.
+			loops += build("walk", static_cast<float>(frame) / 64.0F, static_cast<float>(turn) * 15.0F, 4.0F).orderLoops;
+		}
+	}
+	EXPECT_EQ(loops, 0);
+	for (const char* clip : {"stand", "work", "workAtSurface"}) {
+		for (int turn = 0; turn < 24; ++turn) {
+			EXPECT_EQ(build(clip, 0.3F, static_cast<float>(turn) * 15.0F, 4.0F).orderLoops, 0) << clip << " at " << turn * 15;
+		}
+	}
+}
+
+TEST_F(FigureMeshTest, EveryLevelFitsOneMeshAndGrowsWithItsDensity) {
+	size_t previous = 0;
+	for (const float density : human->figure->detailLevels) {
+		for (const char* clip : {"stand", "walk", "workAtSurface", "sleep"}) {
+			for (const float turn : {0.0F, 65.0F, 180.0F, 290.0F}) {
+				const FigureMesh built = build(clip, 0.25F, turn, density);
+				EXPECT_TRUE(built.error.empty()) << built.error;
+				EXPECT_GT(built.mesh.vertices.size(), 0U);
+				EXPECT_LT(built.mesh.vertices.size(), 65535U);
+				EXPECT_EQ(built.mesh.colors.size(), built.mesh.vertices.size());
+				EXPECT_EQ(built.mesh.indices.size() % 3, 0U);
+			}
+		}
+		const size_t triangles = build("walk", 0.25F, 0.0F, density).mesh.indices.size() / 3;
+		EXPECT_GT(triangles, previous) << density;
+		previous = triangles;
+	}
+	EXPECT_FALSE(buildFigureMesh({
+		.figure = *human->figure, .body = human->body, .outfit = {}, .clip = *human->figure->clip("stand"), .level = 7, .view = human->view
+	}).error.empty());
+}
+
+// A node is drawn from the level its lod names: absent at the level below, present at it.
+TEST_F(FigureMeshTest, ANodeAppearsAtTheLevelItsLodNames) {
+	// The iris (lod 24), the shirt's button line in its trim colour (48), and the belt's buckle (48).
+	EXPECT_FALSE(hasColor(build("stand", 0.0F, 0.0F, 8.0F), "#2B1A12"));
+	EXPECT_TRUE(hasColor(build("stand", 0.0F, 0.0F, 24.0F), "#2B1A12"));
+	EXPECT_FALSE(hasColor(build("stand", 0.0F, 0.0F, 24.0F), "#7D3A24"));
+	EXPECT_TRUE(hasColor(build("stand", 0.0F, 0.0F, 48.0F), "#7D3A24"));
+	EXPECT_FALSE(hasColor(build("stand", 0.0F, 0.0F, 24.0F), "#C9A44A"));
+	EXPECT_TRUE(hasColor(build("stand", 0.0F, 0.0F, 48.0F), "#C9A44A"));
+	// The belt is a piece with a lod of its own (24), and the rim is the torso's and head's alone at 8 and nobody's at 4.
+	EXPECT_FALSE(hasColor(build("stand", 0.0F, 180.0F, 8.0F), "#2B2119"));
+	EXPECT_TRUE(hasColor(build("stand", 0.0F, 180.0F, 24.0F), "#2B2119"));
+	EXPECT_FALSE(hasColor(build("stand", 0.0F, 0.0F, 4.0F), "#1E1712"));
+	EXPECT_TRUE(hasColor(build("stand", 0.0F, 0.0F, 8.0F), "#1E1712"));
+	// Every level wears the whole outfit and has its hair.
+	for (const float density : human->figure->detailLevels) {
+		const FigureMesh built = build("stand", 0.0F, 0.0F, density);
+		EXPECT_TRUE(hasColor(built, "#C8623F")) << density;
+		EXPECT_TRUE(hasColor(built, "#465068")) << density;
+		EXPECT_TRUE(hasColor(built, "#5B4130")) << density;
+		EXPECT_TRUE(hasColor(built, "#6B3D22")) << density;
+	}
+}
+
+TEST_F(FigureMeshTest, OutlineHullsAreTheReferenceLevelsWhateverIsDrawn) {
+	const FigureMesh coarse = build("walk", 0.25F, 30.0F, 4.0F, true);
+	const FigureMesh reference = build("walk", 0.25F, 30.0F, 24.0F, true);
+	const FigureMesh fine = build("walk", 0.25F, 30.0F, 96.0F, true);
+	ASSERT_FALSE(reference.outlineHulls.empty());
+	EXPECT_EQ(coarse.outlineHulls, reference.outlineHulls);
+	EXPECT_EQ(fine.outlineHulls, reference.outlineHulls);
+	EXPECT_TRUE(build("walk", 0.25F, 30.0F, 24.0F).outlineHulls.empty());
+
+	// The hulls cover the mesh: no vertex lies far outside their box.
+	glm::vec2 low{1.0e9F};
+	glm::vec2 high{-1.0e9F};
+	for (const std::vector<glm::vec2>& hull : reference.outlineHulls) {
+		for (const glm::vec2 point : hull) {
+			low = glm::min(low, point);
+			high = glm::max(high, point);
+		}
+	}
+	for (const glm::vec2 vertex : fine.mesh.vertices) {
+		EXPECT_GT(vertex.x, low.x - 0.02F);
+		EXPECT_LT(vertex.x, high.x + 0.02F);
+		EXPECT_GT(vertex.y, low.y - 0.02F);
+		EXPECT_LT(vertex.y, high.y + 0.02F);
+	}
+}
+
+TEST_F(FigureMeshTest, CrownIsTheTopOfTheHeadOnTheScreen) {
+	const FigureMesh standing = build("stand", 0.0F, 0.0F, 96.0F);
+	float			 top = 1.0e9F;
+	for (const glm::vec2 vertex : standing.mesh.vertices) {
+		top = std::min(top, vertex.y);
+	}
+	// Above it there is only the rim. The base human's 1.72 m is 0.6 m up the screen, and the back of the head and
+	// the bun on it reach further.
+	EXPECT_NEAR(standing.crown.y, top, 0.02F);
+	EXPECT_LT(standing.crown.y, -1.72F * human->view.heightRatio);
+	EXPECT_GT(standing.crown.y, -1.72F * human->view.heightRatio - 0.25F);
+	// Lying, the head is at the origin, so the crown is near it.
+	EXPECT_LT(std::abs(build("sleep", 0.0F, 65.0F, 96.0F).crown.y), 0.35F);
+}
+
+TEST_F(FigureMeshTest, TheBareBodyDrawsNoGarment) {
+	const FigureMesh bare = buildFigureMesh({
+		.figure = *human->figure, .body = human->body, .outfit = {}, .clip = *human->figure->clip("stand"), .level = 4, .view = human->view
+	});
+	EXPECT_TRUE(bare.error.empty());
+	EXPECT_FALSE(hasColor(bare, "#C8623F"));
+	EXPECT_TRUE(hasColor(bare, "#E3AB7C"));
+}

@@ -11,6 +11,7 @@
 #include "assets/SvgPathNodes.h"
 #include "assets/TreeDefSchema.h"
 #include "assets/VariantSeed.h"
+#include "assets/figure/FigureLoader.h"
 #include "assets/lua/LuaGenerator.h"
 #include "assets/placement/FloraRouting.h"
 
@@ -1405,6 +1406,17 @@ namespace assets {
 				}
 			}
 
+			if (def.assetType == AssetType::Garment) {
+				def.garment = loadGarment(defNode, def.defName, m_validationReport);
+			} else if (defNode.child("garment")) {
+				m_validationReport.add(Severity::Error, def.defName, "garment", "<garment> is for a garment def (<assetType>garment</assetType>)");
+			}
+			if (defNode.child("figure")) {
+				def.figure = loadFigure(defNode, baseFolder, def.defName, m_validationReport);
+			} else if (def.assetType == AssetType::Figure) {
+				m_validationReport.add(Severity::Error, def.defName, "figure", "a figure def (<assetType>figure</assetType>) has a <figure>");
+			}
+
 			// Store base folder for relative path resolution
 			def.baseFolder = baseFolder;
 
@@ -1571,6 +1583,8 @@ namespace assets {
 
 		// Build string interning index for memory-efficient storage
 		buildDefNameIndex();
+
+		checkFigureReferences(definitions, m_validationReport);
 
 		// Validate on load so the game (at launch) and the Asset Manager share one
 		// report, after what loading itself found (a collision polygon the nav mesh can't take).
@@ -1807,6 +1821,11 @@ namespace assets {
 				return out;
 			}
 			out.mesh = std::move(view.mesh);
+			return out;
+		}
+		// A figure's mesh is one a pose (figure/FigureMesh.h), and a garment is drawn on a figure.
+		if (def.assetType == AssetType::Figure || def.assetType == AssetType::Garment) {
+			out.error = def.defName + " is a " + (def.assetType == AssetType::Figure ? "figure" : "garment") + ", which has no template";
 			return out;
 		}
 		if (def.assetType == AssetType::Simple) {

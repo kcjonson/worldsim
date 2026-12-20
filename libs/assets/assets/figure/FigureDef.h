@@ -1,0 +1,463 @@
+#pragma once
+
+// A skeleton figure's data as its files give it (docs/technical/rendering/skeleton-figures.md, section 4): the
+// skeleton, the body rules, the clips, the face, the hair, and a garment. Lengths are metres and angles degrees, as
+// written; nothing here depends on a body or a pose.
+
+#include <cedar/graphics/Color.h>
+
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace assets {
+
+	// ─── Level of detail (section 5.13) ──────────────────────────────────────────────────────────────────
+
+	// A node's `lod` is SVG's data-lod and Lua's path:setLod (docs/technical/ground-textures.md, "LOD"): a screen
+	// density in pixels a metre, 0 or more. The node is drawn at a detail level whose density is at least it; a node
+	// under a tagged node takes the larger of the two; one with none is 0 and always drawn.
+
+	[[nodiscard]] constexpr bool drawnAt(float lod, float pixelsPerMeter) {
+		return lod <= pixelsPerMeter;
+	}
+
+	// ─── Body values (section 4.4) ───────────────────────────────────────────────────────────────────────
+
+	/// A length as a section or the skeleton writes it: a number, a name, `name*factor`, `name+constant`,
+	/// `name-constant`, `name*factor+constant`, or `mix(first,second,share)`.
+	struct BodyTerm {
+		std::string name;			 ///< empty: `constant` alone
+		float		constant = 0.0F; ///< the number, when no name is written
+		float		factor = 1.0F;
+		float		offset = 0.0F;
+		std::string mixWith; ///< set: `name` mixed toward this one by `mixShare`
+		float		mixShare = 0.0F;
+	};
+
+	enum class BodyScale : uint8_t { None, Limb, Trunk };
+
+	/// A term plus so much a unit of girth, muscle, and chest, times a named scale.
+	struct BodyNumber {
+		BodyTerm  term;
+		float	  girth = 0.0F;
+		float	  muscle = 0.0F;
+		float	  chest = 0.0F;
+		BodyScale scale = BodyScale::None;
+	};
+
+	enum class BodyTrait : uint8_t { Girth, Muscle, Chest };
+
+	/// A named width, radius, or depth other values refer to: a sum, or a mix between two earlier names by a trait.
+	struct NamedBodyValue {
+		std::string name;
+		BodyNumber	sum;
+		/// Set for `between="first second"`: lerp(min * low, max * high, the trait).
+		std::optional<std::array<std::string, 2>> between;
+		float									  low = 1.0F;
+		float									  high = 1.0F;
+		BodyTrait								  by = BodyTrait::Girth;
+	};
+
+	/// One cross-section of a part: where along the bone, its half-width across the figure, its half-depth front to
+	/// back, and how far its centre is shifted toward the front.
+	struct SectionKeyDef {
+		float at = 0.0F;
+		/// Set: placed at this share of the spine in place of `at` (a spine part, which starts below the root).
+		std::optional<float> spineShare;
+		BodyNumber			 width;
+		BodyNumber			 depth;
+		BodyNumber			 forward;
+		/// A part's first and last keys carry none, so every level lofts the whole bone.
+		float lod = 0.0F;
+	};
+
+	struct BodyPartDef {
+		std::string				   bone;
+		float					   exponent = 2.0F;
+		bool					   roundStart = false;
+		bool					   roundEnd = false;
+		float					   rimLod = 0.0F; ///< its dark rim
+		float					   toneLod = 0.0F; ///< its lit tone over the shaded one
+		std::vector<SectionKeyDef> keys;
+	};
+
+	/// How every body is restyled at once (section 4.3).
+	struct BodyProportions {
+		float referenceHeight = 1.7F;
+		float thighLength = 1.0F;
+		float shinLength = 1.0F;
+		float armLength = 1.0F;
+		float limbThickness = 1.0F;
+		float trunkDepth = 1.0F;
+		float shoulderWidth = 1.0F;
+		float hipWidth = 1.0F;
+		float headSize = 1.0F;
+		float reach = 1.0F;
+	};
+
+	enum class Beard : uint8_t { None, Stubble, Full };
+
+	/// The numbers that describe one person (section 4.3).
+	struct BodyParameters {
+		float		 height = 0.0F;
+		float		 legs = 0.0F;
+		float		 shoulders = 0.0F;
+		float		 hips = 0.0F;
+		float		 girth = 0.0F;
+		float		 muscle = 0.0F;
+		float		 chest = 0.0F;
+		float		 head = 1.0F;
+		cedar::Color skin;
+		std::string	 hairStyle;
+		cedar::Color hairColor;
+		Beard		 beard = Beard::None;
+	};
+
+	struct BodyDef {
+		BodyProportions				proportions;
+		BodyParameters				base; ///< the body a figure has when nothing rolled one
+		std::vector<NamedBodyValue> named; ///< in the order written; a value reads only names before it
+		std::vector<BodyPartDef>	parts;
+		float						headRimLod = 0.0F;
+		float						headToneLod = 0.0F; ///< the head's and its lumps' shadow crescent
+	};
+
+	// ─── Skeleton (section 4.2) ──────────────────────────────────────────────────────────────────────────
+
+	enum class LimbBend : uint8_t { Back, Forward };
+	enum class BoneEnd : uint8_t { Bend, Foot, Straight };
+
+	struct SkeletonBoneDef {
+		std::string name;
+		std::string length; ///< a body length's name
+		std::string toJoint;
+		BoneEnd		end = BoneEnd::Bend;
+		float		along = 0.0F; ///< a foot's end is this much further along the bone before it
+		/// The radius round the joint this bone starts at, inside which a same-coloured neighbour hides the rim
+		/// between them (section 5.7).
+		BodyTerm seam;
+		float	 seamLod = 0.0F;
+	};
+
+	/// A mount point on the spine and three bones, on both sides.
+	struct SkeletonLimbDef {
+		std::string					   name;
+		std::string					   joint; ///< the mount point's joint
+		std::string					   mount; ///< the root joint or the spine's top
+		std::string					   across; ///< a body length's name: how far to the side the mount point is
+		float						   up = 0.0F;
+		LimbBend					   bend = LimbBend::Back;
+		float						   lowerOutShare = 0.0F;
+		std::array<SkeletonBoneDef, 3> bones;
+	};
+
+	struct SkeletonDef {
+		std::string rootJoint;
+		float		footClearance = 0.0F;
+
+		std::string spineBone;
+		std::string spineTopJoint;
+		std::string spineLength;
+		float		spineBelow = 0.0F; ///< how far the spine's part runs below the root joint
+
+		std::string headJoint;
+		std::string neckBone;
+		std::string neckLength;
+		float		neckPartTo = 1.0F; ///< where along the neck bone its part stops
+		glm::vec3	headRadii{0.0F}; ///< across, front to back, up, before the body's head scale
+
+		std::vector<SkeletonLimbDef> limbs;
+
+		/// Bones are numbered spine, neck, then each limb's three in order; a limb's two sides share a bone.
+		static constexpr size_t kSpineBone = 0;
+		static constexpr size_t kNeckBone = 1;
+		[[nodiscard]] size_t	boneCount() const { return 2 + limbs.size() * 3; }
+		[[nodiscard]] static constexpr size_t limbBone(size_t limb, size_t bone) { return 2 + limb * 3 + bone; }
+		[[nodiscard]] std::optional<size_t>	  boneIndex(std::string_view name) const {
+			  if (name == spineBone) {
+				  return kSpineBone;
+			  }
+			  if (name == neckBone) {
+				  return kNeckBone;
+			  }
+			  for (size_t limb = 0; limb < limbs.size(); ++limb) {
+				  for (size_t bone = 0; bone < 3; ++bone) {
+					  if (limbs[limb].bones[bone].name == name) {
+						  return limbBone(limb, bone);
+					  }
+				  }
+			  }
+			  return std::nullopt;
+		}
+		[[nodiscard]] std::optional<size_t> limbIndex(std::string_view name) const {
+			for (size_t limb = 0; limb < limbs.size(); ++limb) {
+				if (limbs[limb].name == name) {
+					return limb;
+				}
+			}
+			return std::nullopt;
+		}
+	};
+
+	// ─── Clips (section 4.9) ─────────────────────────────────────────────────────────────────────────────
+
+	enum class FigureChannel : uint8_t {
+		Lean,
+		RootHeight,
+		RootForward,
+		RootPitch,
+		HeadPitch,
+		HeadRoll,
+		HeadYaw,
+		ShoulderDrop,
+		ShoulderForward,
+		LimbSwing,
+		LimbBend,
+		LimbOut,
+		LimbLowerOut,
+		LimbInward
+	};
+
+	[[nodiscard]] constexpr bool isLimbChannel(FigureChannel channel) {
+		return channel >= FigureChannel::LimbSwing;
+	}
+
+	enum class ClipWave : uint8_t { None, Sine, Triangle, HalfSine };
+	enum class DriveSide : uint8_t { Both, Left, Right, Alternate };
+
+	/// value = offset + amp * wave(freq * phase + phase offset) + perGirth * girth; drives on one channel add.
+	struct ClipDrive {
+		FigureChannel channel = FigureChannel::Lean;
+		uint8_t		  limb = 0; ///< for a limb channel
+		DriveSide	  side = DriveSide::Both;
+		float		  offset = 0.0F;
+		ClipWave	  wave = ClipWave::None;
+		float		  amp = 0.0F;
+		float		  freq = 1.0F;
+		float		  phase = 0.0F;
+		float		  power = 1.0F; ///< a halfsine is raised to it
+		float		  perGirth = 0.0F;
+	};
+
+	enum class ClipHands : uint8_t { Free, Pinned };
+
+	struct ClipDef {
+		std::string name;
+		float		period = 0.0F; ///< seconds a cycle; 0 for a clip paced by distance
+		float		stride = 0.0F; ///< leg lengths (the first limb's two long bones) a cycle; 0 for a clip paced by time
+		bool		lying = false;
+		ClipHands	hands = ClipHands::Free;
+		std::string expression; ///< the face the clip forces; empty for none
+		std::vector<ClipDrive> drives;
+	};
+
+	// ─── Face (section 4.6) ──────────────────────────────────────────────────────────────────────────────
+
+	enum class EyeShape : uint8_t { Open, Closed };
+	enum class MouthShape : uint8_t { Smile, Small };
+
+	struct ExpressionDef {
+		std::string			 name;
+		EyeShape			 eye = EyeShape::Open;
+		std::array<float, 3> brow{}; ///< inner, middle, outer elevation
+		MouthShape			 mouth = MouthShape::Smile;
+		float				 blush = 0.0F;
+	};
+
+	/// What a face is painted from, each with a `lod` of its own (<feature name lod>).
+	enum class FaceFeature : uint8_t { Blush, EyeWhite, Iris, Glint, Lash, Brow, Mouth, Nose, Ears };
+	inline constexpr size_t kFaceFeatureCount = 9;
+	inline constexpr std::array<std::string_view, kFaceFeatureCount> kFaceFeatureNames = {"blush", "eyeWhite", "iris", "glint", "lash",
+																			   "brow",	 "mouth",	 "nose", "ears"};
+
+	struct FaceDef {
+		float					   featureScale = 1.0F;
+		float					   lift = 0.0F;
+		float					   tip = 0.0F;
+		float					   fringe = 0.0F;
+		cedar::Color			   whiteColor;
+		cedar::Color			   irisColor;
+		cedar::Color			   blushColor;
+		cedar::Color			   mouthColor;
+		std::array<float, kFaceFeatureCount> featureLod{};
+		std::vector<ExpressionDef> expressions;
+
+		[[nodiscard]] bool draws(FaceFeature feature, float pixelsPerMeter) const {
+			return drawnAt(featureLod[static_cast<size_t>(feature)], pixelsPerMeter);
+		}
+
+		[[nodiscard]] const ExpressionDef* expression(std::string_view name) const {
+			for (const ExpressionDef& candidate : expressions) {
+				if (candidate.name == name) {
+					return &candidate;
+				}
+			}
+			return nullptr;
+		}
+	};
+
+	// ─── Hair (section 4.5) ──────────────────────────────────────────────────────────────────────────────
+
+	/// A cover's lower edge: its elevation by bearing folded to 0 to 180, rows ascending in bearing.
+	struct HairEdgeDef {
+		std::string			   name;
+		std::vector<glm::vec2> rows; ///< bearing, low
+	};
+
+	struct HairMassDef {
+		float	  bearing = 0.0F;
+		float	  elevation = 0.0F;
+		float	  reach = 1.0F;
+		glm::vec3 radii{0.0F}; ///< across, front, up, before the body's head scale
+		float	  lod = 0.0F;
+	};
+
+	enum class HairMarks : uint8_t { None, Radial };
+
+	struct HairStyleDef {
+		std::string				 name;
+		std::string				 label;
+		std::optional<size_t>	 edge; ///< <cover edge>, into the hair's edges; none paints no cover
+		float					 coverLod = 0.0F;
+		bool					 shadow = false; ///< <shadow>: the cover's shadow on the forehead
+		float					 shadowLod = 0.0F;
+		bool					 edgeLine = false; ///< <edgeLine>: the dark line along the cover's edge
+		float					 edgeLineLod = 0.0F;
+		bool					 ears = false;
+		HairMarks				 marks = HairMarks::None;
+		float					 marksLod = 0.0F;
+		bool					 shine = false;
+		float					 shineLod = 0.0F;
+		std::vector<HairMassDef> masses;
+	};
+
+	struct HairDef {
+		std::vector<HairEdgeDef>  edges;
+		std::vector<HairStyleDef> styles;
+
+		[[nodiscard]] const HairStyleDef* style(std::string_view name) const {
+			for (const HairStyleDef& candidate : styles) {
+				if (candidate.name == name) {
+					return &candidate;
+				}
+			}
+			return nullptr;
+		}
+	};
+
+	// ─── Garments and outfits (sections 4.7 and 4.8) ─────────────────────────────────────────────────────
+
+	enum class DecalKind : uint8_t { Line, Patch, Ring };
+	enum class DecalColorSource : uint8_t { Garment, Skin, Fixed };
+
+	/// A mark on a piece, placed by (fraction along the bone, bearing round it in degrees: 0 the front, positive
+	/// toward the figure's left).
+	struct GarmentDecalDef {
+		DecalKind			   kind = DecalKind::Line;
+		DecalColorSource	   colorSource = DecalColorSource::Garment;
+		size_t				   garmentColor = 0; ///< into the garment's colours
+		cedar::Color		   fixedColor;
+		float				   width = 0.0F;
+		bool				   rim = false;
+		float				   ringAt = 0.0F;
+		std::vector<glm::vec2> points; ///< fraction, bearing
+		float				   lod = 0.0F; ///< the larger of its own and its piece's
+	};
+
+	/// A layer on one bone's part between two fractions, standing off the body.
+	struct GarmentPieceDef {
+		std::string					 bone;
+		float						 from = 0.0F;
+		float						 to = 1.0F;
+		float						 standOffStart = 0.0F;
+		float						 standOffEnd = 0.0F;
+		size_t						 color = 0; ///< into the garment's colours
+		int							 over = 0;
+		float						 lod = 0.0F;
+		std::vector<GarmentDecalDef> decals;
+	};
+
+	struct GarmentColorDef {
+		std::string	 name;
+		cedar::Color value;
+	};
+
+	struct GarmentDef {
+		std::string					 fits; ///< the figure def it is cut for
+		std::vector<GarmentColorDef> colors; ///< `main` first
+		std::vector<GarmentPieceDef> pieces;
+
+		[[nodiscard]] std::optional<size_t> colorIndex(std::string_view name) const {
+			for (size_t index = 0; index < colors.size(); ++index) {
+				if (colors[index].name == name) {
+					return index;
+				}
+			}
+			return std::nullopt;
+		}
+	};
+
+	struct OutfitWearDef {
+		std::string					 garment; ///< a garment def's name
+		std::vector<GarmentColorDef> colors; ///< the colours this wear overrides
+	};
+
+	/// Garments innermost first.
+	struct OutfitDef {
+		std::string				   name;
+		std::vector<OutfitWearDef> wears;
+	};
+
+	// ─── The figure ──────────────────────────────────────────────────────────────────────────────────────
+
+	/// How finely each detail level is cut, one entry a level of the def's <detailLevels> (<tessellation>).
+	struct FigureTessellation {
+		std::vector<int> ringPoints;	///< points round a part's cross-section
+		std::vector<int> roundEndRings; ///< rings closing a rounded end; 0 leaves it cut square
+		std::vector<int> midStations;	///< stations added between two neighbouring section keys
+		std::vector<int> lumpPoints;	///< points round the head's and a lump's outline
+		std::vector<int> coverColumns;	///< columns round the head a hair cover is cut into
+		std::vector<int> coverRows;		///< rows from the cover's edge to the crown
+	};
+
+	struct FigureDef {
+		/// The def's <detailLevels>: the screen densities (px/m, ascending) a figure's mesh is cut for.
+		std::vector<float> detailLevels;
+		FigureTessellation tessellation;
+		SkeletonDef			   skeleton;
+		BodyDef				   body;
+		std::vector<ClipDef>   clips;
+		FaceDef				   face;
+		HairDef				   hair;
+		cedar::Color		   rimColor;
+		float				   rimWidth = 0.0F;
+		float				   shade = 1.0F; ///< a lofted part's shaded tone, of its colour
+		std::vector<OutfitDef> outfits;
+
+		[[nodiscard]] const ClipDef* clip(std::string_view name) const {
+			for (const ClipDef& candidate : clips) {
+				if (candidate.name == name) {
+					return &candidate;
+				}
+			}
+			return nullptr;
+		}
+		[[nodiscard]] const OutfitDef* outfit(std::string_view name) const {
+			for (const OutfitDef& candidate : outfits) {
+				if (candidate.name == name) {
+					return &candidate;
+				}
+			}
+			return nullptr;
+		}
+	};
+
+} // namespace assets

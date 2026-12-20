@@ -1,0 +1,1195 @@
+# Skeleton figures: technical design
+
+Created: 2026-12-19
+Status: Stage 1 in progress. Packages A and B (the data, its loader, and the pose and mesh code in `libs/assets/assets/figure/`) are built and tested; the game still draws the old colonist until package D.
+
+How a colonist is defined, posed, dressed, and drawn once the hand-drawn facing views are gone. A colonist is a skeleton of joints in metres, posed by joint angles, wrapped in lofted body parts and garments, and drawn through the same view rule as furniture ([Rotatable placed items](./rotatable-placed-items.md), section 2): the ground plan is undistorted and free to turn, and a point at height `z` is drawn at `screenY = y - z * heightRatio`, with `heightRatio` 0.35 from `assets/config/rendering/view.xml`.
+
+The look was approved on 2026-12-19 from a study outside the repo. Nothing of that study is checked in, so every number, rule, and data shape the engine needs is written here. Where the engine has to restate a rule in its own terms (the study drew SVG with clip paths and masks, which the game's meshes do not have), the restatement is marked "engine form" and is checked by eye in the stage that builds it.
+
+## 1. Goals, non-goals, what is deleted
+
+### Goals
+
+- One figure that stands, walks, works, sits, lies, and carries at any turn, on any furniture, with no art per facing.
+- A body generator: eleven parameters and a beard make a person, and everything else is derived.
+- Garments as data that fit any body by construction, worn as an ordered outfit.
+- All of it as XML a modder can write without Lua.
+- Mood shown mainly by posture, identity from behind by hair silhouette.
+- A cost that is measured, bounded by detail level, and paid only when a figure's pose or turn changes.
+
+### Non-goals
+
+- No 3D renderer, depth buffer, or skinned mesh. Parts are convex fills in painter order.
+- No physics, cloth simulation, or inverse kinematics beyond a two-bone reach to a pin.
+- No character creator UI, no worn-equipment gameplay (slots, crafting, warmth). The data model leaves room for them; [equipment.md](../../design/game-systems/colonists/equipment.md) owns that design.
+- No save format. The game has none yet (`PauseMenuDialog.cpp:85`). Section 4.13 says what a save will need to hold.
+- Animals stay on the cutout clip system until their own stage (section 6).
+
+### Deleted
+
+In stage 1, in the same PR that adds the figure:
+
+- `assets/world/creatures/Human/human.svg`, `human_up.svg`, `human_down.svg`, `human_left.svg`, `human_right.svg`, `biped.motion.xml`.
+- The `Human_up`, `Human_down`, `Human_left`, `Human_right` defs in `Human.xml` (lines 50 to 80), and the `simple` def's `<svgPath>`, `<motion>`, and `<worldHeight>` on `Human`.
+- `libs/assets/assets/HumanDirectionalAssets.test.cpp` (it asserts the four facing templates exist).
+- The human branch of the facing-suffix logic: `renderDefName` in `SelectionSystem.cpp:77-82` and the suffix at `DynamicEntityRenderSystem.cpp:95-99` stop applying to a figure.
+
+In the animal stage, when nothing uses them any more: `MotionDef.h`, `MotionEval.*`, `AssetRegistry::getMotion` and `m_motionCache`, `EntitySprite::partTransforms`, `InstancedEntityRenderer::emitAnimated`'s part deform, `PosedSprite.h`, `ecs::FacingDirection`, `directionSuffix`, and [creature-motion.md](../vector-graphics/creature-motion.md).
+
+## 2. What it rests on
+
+| Area | Today |
+|---|---|
+| The colonist's art | Five `simple` defs in `assets/world/creatures/Human/Human.xml`, one SVG each (`viewBox 0 0 240 400`, `worldHeight` 1.0), parts as SVG groups `leg_left, leg_right, arm_left, arm_right, torso, head, eyes`. A facing is a separate def found by name suffix |
+| Clips | `biped.motion.xml`: `walk`, `work`, `sleep`, each with `_left` and `_right` versions. `MotionDef.h:24-108`, parsed by `parseMotionXml` (`AssetRegistry.cpp:595-632`), resolved against the SVG in `AssetRegistry::getMotion` (`:2653-2782`), evaluated by `evaluateClip` (`MotionEval.h:18`) into one 2x3 transform per SVG part |
+| Which clip | `<action motion="work">` in `assets/config/actions/*.xml` and `<usePose motion="sleep" x y turns>` on a parts item (`AssetDefinition.h:349-356`). `ecs::creaturePose` (`libs/sim/ecs/CreaturePose.cpp:25-63`) reads the action, the task, and the target item each frame and stores nothing |
+| What the sim gives | `ecs::Rotation.radians`, a continuous heading from velocity (`MovementSystem.cpp:187-191`); `ecs::FacingDirection`, the same quantised to four (`:193-214`); `ecs::Velocity`; `ecs::Action` and `ecs::Task`; `ecs::Mood` (value 0 to 100, band); `ecs::LowMoodEpisode`; `ecs::Inventory::leftHand/rightHand` and `carryingPackagedEntity`; `ecs::AnimationState {clip, phase}` |
+| Per-frame draw | `DynamicEntityRenderSystem::update` (`DynamicEntityRenderSystem.cpp:30-182`) makes one `assets::EntitySprite` per entity (`EntitySprite.h:21-50`) with `anchorY` from `worldview::dynamicDrawKey` (`TemplateBounds.h:25-32`, the rest template's feet). A moving or acting colonist gets `partTransforms`; `InstancedEntityRenderer::emitAnimated` (`InstancedEntityRenderer.cpp:565-602`) copies the template's vertices, deforms each part's range, and sends them through `cedar::Primitives::drawTriangles` (`flushAnim`, `:813-833`). A colonist at rest goes instanced |
+| Depth | One Y-sorted stream keyed by `anchorY` alone (`WorldDepthSort.cpp:220-244`), painter order, no depth buffer. A parts item enters as depth strips (`pushItemStrips`, `DynamicEntityRenderSystem.cpp:184`), one `EntitySprite` per strip. A colonist is one record, so he is wholly before or wholly after any strip |
+| Parts items | Upright prisms only (`PartDefinition`, `PartsAsset.h:117`). Views are built per (template, turn, level) by `buildItemMesh` (`ItemView.cpp:813`) and kept on the GPU. Face tone is `assets::faceTone` (`FaceTone.h:13`) |
+| Selection | A per-template rest silhouette (`AssetRegistry::getSilhouette`, `MeshSilhouette.h:19-44`), moved by the clip's whole-body transform only (`posedSprite`, `PosedSprite.h:43`). Hit test `SelectionSystem.cpp:387-414`, outline `:1079-1103` |
+| Low-mood marker | `EpisodeMarkers.cpp:30-55` puts the marker above the top of the rest mesh's bounding box |
+| Portraits | None draw the art. `theme::Avatar` is a disc with initials; `GearTabView.cpp:304` draws a fixed silhouette of its own |
+| Asset manager | `AssetThumbnail` draws a `simple` def's meshes and plays a clip (`AssetThumbnail.cpp:253-296`); `AssetDetailView.cpp:236-266` lists the clips. Each facing is its own row |
+| Creation | `GameScene::spawnColonist` (`GameScene.cpp:1882-1945`) adds `Appearance{"Human", 1.0, white}` and rolls attributes and traits from `std::mt19937 colonistRng(entity)` (`:1904`). No appearance data exists anywhere |
+| Shadows | None under any entity. `DrawnShadows.*` is sight softening, not this |
+| Carried items | Not drawn at all. A carried packaged entity is skipped (`DynamicEntityRenderSystem.cpp:64-76`) and nothing reads the hands for drawing |
+| The first animal | `assets/world/creatures/RedDeer/`: five `simple` defs, four SVG facings, its own `side.motion.xml` and `end.motion.xml`, the same render path |
+| Screen size | Zoom gives 2 to 160 pixels a metre, 24 at the default (`WorldCamera.h:19-23`, `kPixelsPerMeter` 8 in `GameScene.cpp:159`) |
+
+What can be reused as it stands: `assets::GameViewConfig::Get().config()` for `heightRatio`, `assets::faceTone`, `assets::convexHull` (`PartsAsset.h:274`), `appendClosedStroke` and `appendOpenStroke` (`StrokeBands.h:21, 97`), `cutDepthStrips`, `AssetRegistry::stripLayout`, `detailLevelFor` (`DetailLevels.h:62`), `geometry::silhouetteOfTriangles`, the triangle batch, and the validation report.
+
+What cannot: `buildItemMesh` and everything under it (`visibleFaces`, `partsDrawOrder`, `placementMesh`) is tied to upright prisms and to a cache keyed by (template, turn, level), with one mesh shared by every instance. A figure has tilted lofts, a mesh of its own per colonist, and a pose that changes. `appendConvexFill` and `shaded` are file-local in `ItemView.cpp`; stage 1 lifts them into a shared header. There is no shared helper that projects a 3D point; every site writes `y - z * heightRatio` inline. Stage 1 adds one.
+
+## 3. Frames, units, and the view rule
+
+- **Units.** Lengths in metres, angles in degrees in data and radians in code, colours as hex. No pixels anywhere but detail levels.
+- **Figure frame.** `+x` is the figure's left, `+y` its front, `+z` up. The origin is the point on the ground under the root joint (the hips).
+- **Turn.** Degrees clockwise on screen. At turn 0 the figure faces the viewer, the world's `+y`. A local point `(x, y, z)` is in the world at `(x cos t - y sin t, x sin t + y cos t, z)`. This is the convention a placed item's turn already has, so a figure using an item at the item's turn faces the item's front. From the sim's heading, `turn = Rotation.radians - 90 degrees`.
+- **View rule.** `view(p) = (p.x, p.y - heightRatio * p.z)`. Added in stage 1 as `assets::projectToView(glm::vec3, const ViewConfig&)` in a new `libs/assets/assets/ViewProjection.h`, and the inline sites in `ItemView.cpp` move to it.
+- **View ray.** Depth along the ray is `depth(p) = p.z + heightRatio * p.y`; larger is nearer the viewer. The ray direction used for "is this surface seen" tests is `(0, heightRatio, 1)`.
+- **View metres.** A figure's mesh is built in metres after the view rule, relative to its origin. The renderer adds the origin's position and maps to the screen. The turn is baked into the mesh.
+
+## 4. The data model
+
+### 4.1 Kinds and files
+
+Two new asset types join `simple`, `procedural`, and `parts` (`AssetType`, `AssetDefinition.h:330`):
+
+- **`figure`**: a creature drawn from a skeleton. The def names its data files, which live in the creature's folder.
+- **`garment`**: one wearable thing. Each garment is its own def in `assets/world/garments/<DefName>/<DefName>.xml`, so it has a defName, a label, a row in the asset manager, and room to become an item later.
+
+Both load through the asset registry (`loadDefinitionsFromFolder`), so load problems go into the validation report the asset manager shows, Reload re-reads them, and `stage_assets` copies them beside the exe with no new rule.
+
+The human's folder after stage 1:
+
+```
+assets/world/creatures/Human/
+  Human.xml        the def: assetType figure, the creature block as today
+  skeleton.xml     root <Skeleton>
+  body.xml         root <Body>: parameters, proportions, sections, palettes
+  clips.xml        root <Clips>: poses and cycles
+  face.xml         root <Face>: features and expressions (stage 1: content and asleep)
+  hair.xml         root <Hair>: styles (stage 1: one style)
+  attributes.xml, memory.xml, mood.xml, traits.xml   unchanged
+```
+
+`creatureConfigFiles` (`CreatureConfigFiles.h`) refuses any root it does not know. It already skips files the primary def names in `<motion>`; it gains the same skip for files named in `<figure>`.
+
+```xml
+<AssetDef>
+  <defName>Human</defName>
+  <assetType>figure</assetType>
+  <figure skeleton="skeleton.xml" body="body.xml" clips="clips.xml" face="face.xml" hair="hair.xml"
+          rimColor="#1E1712" rimWidth="0.011" shade="0.76">
+    <tessellation ringPoints="6 6 8 12 16" roundEndRings="0 0 1 2 2" midStations="0 0 0 1 1"
+                  lumpPoints="8 10 16 24 30" coverColumns="8 12 24 40 60" coverRows="1 1 2 3 3"/>
+  </figure>
+  <detailLevels>4, 8, 24, 48, 96</detailLevels>
+  <outfit name="Settler">
+    <wear garment="Shirt"/>
+    <wear garment="Trousers"/>
+    <wear garment="Shoes"/>
+  </outfit>
+  <creature mood="true" walkSpeed="2" sightRadius="30"> ... </creature>
+</AssetDef>
+```
+
+`<detailLevels>` and `<tessellation>` are the figure's level of detail (5.13). A figure has no template, so the registry's own per-template levels stay empty for it and the figure keeps the list (`FigureDef::detailLevels`).
+
+Validation: each named file exists and has its root; every name one file uses from another resolves (a clip's channel is a channel the skeleton has, a section's bone is a bone, a clip's expression is one of the face, an outfit's garment is a garment def that fits this figure, a garment's piece names a bone of the figure it fits); every bone has a part; `<detailLevels>` is there and lists 24; each `<tessellation>` list has one whole number a level; every `lod` is 0 or more. An element or attribute the loader does not know is an error, which is how a later stage's elements (`<hang>`, `<fall>`, `seated`) are refused until that stage reads them. A figure or garment with any problem is not loaded at all.
+
+Until package D switches the drawing over, the Human def keeps `<assetType>simple</assetType>` and its sprite fields and carries the `<figure>` block beside them: the loader reads a `<figure>` on any def, and a `figure`-typed def without one is an error. Package D flips the type and deletes the sprite fields, the four facing defs, the five SVGs, `biped.motion.xml`, and `HumanDirectionalAssets.test.cpp`.
+
+### 4.2 Skeleton
+
+A skeleton is a spine, a head, and limbs. The evaluator knows these three joint groups and nothing else; a quadruped is a spine with four limbs (section 6).
+
+```xml
+<Skeleton>
+  <!-- The root joint. Its height over the ground is the lowest foot point plus footClearance unless a clip sets it. -->
+  <root name="hips" footClearance="0.05"/>
+
+  <!-- From hips up to the neck base, length from the body. lean tips it forward. -->
+  <spine name="torso" from="hips" to="neck" length="spine" below="0.10"/>
+
+  <!-- Neck base to the head's centre. The head is one ellipsoid. -->
+  <head name="head" from="neck" bone="neck" length="neck" partTo="0.62"
+        radiusAcross="0.125" radiusFront="0.14" radiusUp="0.135"/>
+
+  <!-- A limb is a mount point on the spine and three bones. -->
+  <limb name="leg" joint="hip" sides="left right" mount="hips" across="hipOffset" up="-0.02"
+        bend="back" lowerOutShare="0.4">
+    <bone name="thigh" length="thigh" to="knee" seam="thighTop*1.7+0.03" seamLod="24"/>
+    <bone name="shin" length="shin" to="ankle" seam="knee+0.03" seamLod="24"/>
+    <bone name="foot" length="foot" to="toe" end="foot" along="0.02" seam="0.07" seamLod="24"/>
+  </limb>
+  <limb name="arm" joint="shoulder" sides="left right" mount="neck" across="shoulderOffset" up="-0.055"
+        bend="forward" lowerOutShare="0.3">
+    <bone name="upperArm" length="upperArm" to="elbow" seam="armTop*2.1+0.03" seamLod="24"/>
+    <bone name="forearm" length="forearm" to="wrist" seam="elbow+0.04" seamLod="24"/>
+    <bone name="hand" length="hand" to="hand" end="straight" seam="0.05" seamLod="24"/>
+  </limb>
+</Skeleton>
+```
+
+`length`, `across` name lengths the body derives (4.3). `below` is how far the torso part runs below the hips joint. `partTo` is where along the neck bone the neck part stops (the head covers the rest). The head's `bone` names the neck's bone and a limb's `joint` its mount point, since neither can be made from another name. A limb is three bones on both sides (`sides` is `left right`), bent `back` (a knee: the lower bone's angle is `swing - bend`) or `forward` (an elbow: `swing + bend`), and a limb mounted on the spine's top joint is an arm to the pins and the part order. A bone's `seam` is the radius round the joint it starts at inside which a neighbour of the same colour hides the rim between them (5.7), written as a section value is (4.4); `seamLod` is its level of detail (5.13).
+
+Joints this makes: `hips`, `neck`, `head`, and per side `hip`, `knee`, `ankle`, `toe`, `shoulder`, `elbow`, `wrist`, `hand` (`kneeLeft`, `handRight`, and so on). Bones: `torso`, `neck`, and per side `thigh`, `shin`, `foot`, `upperArm`, `forearm`, `hand`.
+
+Channels a clip can set, all defaulting to 0:
+
+| Channel | Unit | Meaning |
+|---|---|---|
+| `lean` | degrees | The spine tips forward about the hips |
+| `rootHeight` | metres | Hips above the ground. Unset: the lowest ankle or toe sits `footClearance` above the ground |
+| `rootForward` | metres | Hips moved along the figure's front from its origin |
+| `rootPitch` | degrees | The whole figure pitched back about the hips; 90 lies it on its back with the head away from where it faced |
+| `headPitch`, `headRoll`, `headYaw` | degrees | Nod down, tilt toward the left shoulder, turn left |
+| `shoulderDrop`, `shoulderForward` | metres | Both shoulders lowered, or brought forward |
+| `leg.swing`, `leg.bend`, `leg.out` | degrees | Thigh forward from straight down; knee bend; thigh out to the side |
+| `arm.swing`, `arm.bend`, `arm.out` | degrees | Upper arm forward from straight down; elbow bend; upper arm out to the side |
+| `arm.lowerOut` | degrees | The forearm's own out angle. Unset: `arm.out * lowerOutShare` |
+| `arm.inward` | none | The forearm's direction pulled toward the body's middle by this much before normalising |
+
+A limb channel is written with its side (`leg.swing` with `side="left"`). That is 5 body channels, 3 head, 2 shoulder, 3 per leg, and 5 per arm; a typical pose sets about twelve.
+
+### 4.3 Body parameters
+
+Eleven numbers and a beard describe a person. The ranges are what the generator draws from.
+
+| Parameter | Range | Draw | Meaning |
+|---|---|---|---|
+| `height` | 1.52 to 1.92 m | even | Standing height |
+| `legs` | 0.492 to 0.542 | even | Share of height below the hips |
+| `shoulders` | 0.172 to 0.234 m, plus 0.012 x `muscle` | even | Half-width at the shoulders |
+| `hips` | 0.142 to 0.192 m, plus 0.022 x `girth` | even | Half-width at the hips |
+| `girth` | 0 to 1 | `u^1.25` | Lean to heavy |
+| `muscle` | 0 to 1 | even | Slight to brawny |
+| `chest` | 0 to 1 | `u^1.6` | Chest fullness |
+| `head` | 0.92 to 1.12 | even | Head size factor |
+| `skin` | one of the skin palette | even | |
+| `hairStyle` | a hair style name | even | |
+| `hairColor` | one of the hair palette | even | |
+| `beard` | `none`, `stubble`, `full` | 45% bearded where the style allows, half each | |
+
+`u` is an even draw from 0 to 1. The base human, used wherever a figure has no rolled body (stage 1, the asset manager's default):
+
+`height 1.72, legs 0.515, shoulders 0.205, hips 0.168, girth 0.3, muscle 0.45, chest 0.3, head 1.0, skin #E3AB7C, hairStyle Bun, hairColor #6B3D22, beard none`.
+
+Palettes: skin `#F0C8A4 #E3AB7C #C98F62 #A8703F #7C4F2D #5A3A22`; hair `#2A1F1A #4A2E1C #6B3D22 #96602C #C9A253 #A13D1F #9A9A94 #D9D6CC`.
+
+#### Proportions
+
+The body is a medium stylised one: shorter limbs, a longer and wider trunk, thicker limbs, a larger head, with the standing height kept. The constants are data so a mod can restyle every person at once.
+
+```xml
+<Body>
+  <proportions referenceHeight="1.7"
+               thighLength="0.79" shinLength="0.88" armLength="0.868"
+               limbThickness="1.084" trunkDepth="1.06"
+               shoulderWidth="1.048" hipWidth="1.036"
+               headSize="1.25" reach="0.8"/>
+  <!-- The base human: the body of a figure nothing rolled one for. -->
+  <base height="1.72" legs="0.515" shoulders="0.205" hips="0.168" girth="0.3" muscle="0.45" chest="0.3" head="1.0"
+        skin="#E3AB7C" hairStyle="Bun" hairColor="#6B3D22" beard="none"/>
+  ...
+</Body>
+```
+
+The length rule is fixed in code for a figure with two legs. With `k = height / referenceHeight`:
+
+| Length | Value | Base human |
+|---|---|---|
+| `headScale` | `head * (0.9 + 0.1 k) * headSize` | 1.2515 |
+| true leg segment | `(height * legs - 0.05) / 2` | 0.4179 |
+| `thigh` | segment x `thighLength` | 0.3301 |
+| `shin` | segment x `shinLength` | 0.3678 |
+| `neck` | `0.035 + 0.135 * headScale` | 0.2039 |
+| `spine` | `height - (thigh + shin + 0.05) - 0.02 - neck - 0.135 * headScale` | 0.5792 |
+| `upperArm` | `0.27 k * armLength` | 0.2371 |
+| `forearm` | `0.23 k * armLength` | 0.2020 |
+| `hand` | `0.10 k` | 0.1012 |
+| `foot` | `0.12 k` | 0.1214 |
+| `shoulderOffset` | `shoulders * shoulderWidth` | 0.2148 |
+| `hipHalf` | `hips * hipWidth` | 0.1740 |
+| `hipOffset` | `0.56 * hipHalf` | 0.0975 |
+
+The head ellipsoid's radii are the skeleton's three head radii times `headScale`: 0.156 across, 0.175 front to back, 0.169 up for the base human. No heights change with the stylising: the spine takes up what the legs give.
+
+### 4.4 Sections
+
+A part is a loft: a few cross-sections along a bone, each a superellipse with a half-width across the figure, a half-depth front to back, and an optional shift of its centre. A section's numbers are sums of a constant and per-parameter terms, then times a named scale.
+
+```xml
+<Body>
+  ...
+  <!-- Named half-widths other sections refer to. g, m, c are girth, muscle, chest. -->
+  <width name="chestHalf" from="shoulderOffset" times="0.84" girth="0.015"/>
+  <width name="waist" between="hipHalf chestHalf" low="0.8" high="1.1" by="girth"/>
+
+  <!-- The head's rim, and its and its lumps' shading, by level of detail (5.13). -->
+  <head rimLod="8" toneLod="24"/>
+
+  <part bone="torso" exponent="2.35" roundStart="true" rimLod="8" toneLod="24">
+    <!-- at: 0 is the part's bottom (0.10 m below the hips), 1 the neck base.
+         spine="s" places a key at share s of the spine instead: at = (0.10 + s * spine) / (0.10 + spine). -->
+    <key at="0"       width="hipHalf*0.62"          depth="0.075" depthGirth="0.03"  depthScale="trunk"/>
+    <key spine="0"    width="hipHalf" widthGirth="0.02" depth="0.103" depthGirth="0.045" depthScale="trunk"
+                      forward="-0.008" forwardGirth="-0.012"/>
+    <key spine="0.38" width="waist"                 depth="0.086" depthGirth="0.095" depthScale="trunk"
+                      forward="0.012" forwardGirth="0.065" lod="24"/>
+    <key spine="0.68" width="chestHalf"             depth="0.102" depthMuscle="0.028" depthGirth="0.03" depthChest="0.012" depthScale="trunk"
+                      forward="0.008" forwardChest="0.05" forwardGirth="0.015" lod="24"/>
+    <key spine="0.9"  width="shoulderOffset-0.012"  depth="0.082" depthMuscle="0.02" depthGirth="0.015" depthScale="trunk"/>
+    <key at="1"       width="0.075" widthMuscle="0.01" depth="0.062" depthMuscle="0.01"/>
+  </part>
+
+  <part bone="neck" exponent="2">
+    <key at="0" radius="0.05" radiusMuscle="0.008" radiusGirth="0.01" scale="limb"/>
+    <key at="1" radius="0.05" radiusMuscle="0.008" radiusGirth="0.01" scale="limb"/>
+  </part>
+
+  <!-- Named radii the limb sections share. -->
+  <radius name="thighTop" value="0.078" girth="0.032" muscle="0.008" scale="limb"/>
+  <radius name="knee"     value="0.053" girth="0.012" muscle="0.004" scale="limb"/>
+  <radius name="ankle"    value="0.039" girth="0.005" scale="limb"/>
+  <radius name="armTop"   value="0.049" muscle="0.015" girth="0.013" scale="limb"/>
+  <radius name="elbow"    value="0.041" muscle="0.006" girth="0.006" scale="limb"/>
+  <radius name="wrist"    value="0.031" girth="0.003" scale="limb"/>
+
+  <part bone="thigh" exponent="2" roundStart="true" roundEnd="true" rimLod="24" toneLod="24">
+    <key at="0"   width="thighTop" depth="thighTop*1.06"/>
+    <key at="0.5" width="mix(thighTop,knee,0.45)" depth="mix(thighTop,knee,0.4)" lod="24"/>
+    <key at="1"   width="knee" depth="knee*1.05"/>
+  </part>
+  <part bone="shin" exponent="2" roundStart="true" roundEnd="true">
+    <key at="0"   width="knee" depth="knee*1.05"/>
+    <key at="0.3" width="knee+0.004" widthMuscle="0.008" depth="knee+0.008" depthMuscle="0.01" forward="-0.012"/>
+    <key at="1"   width="ankle" depth="ankle*1.08"/>
+  </part>
+  <part bone="foot" exponent="2" roundStart="true" roundEnd="true">
+    <key at="0"   width="0.044" depth="0.046" scale="limb"/>
+    <key at="0.6" width="0.047" depth="0.036" scale="limb"/>
+    <key at="1"   width="0.040" depth="0.030" scale="limb"/>
+  </part>
+  <part bone="upperArm" exponent="2" roundStart="true" roundEnd="true">
+    <key at="0"    width="armTop" depth="armTop*1.05"/>
+    <key at="0.45" width="mix(armTop,elbow,0.35)" widthMuscle="0.006" depth="mix(armTop,elbow,0.35)" depthMuscle="0.008"/>
+    <key at="1"    width="elbow" depth="elbow"/>
+  </part>
+  <part bone="forearm" exponent="2" roundStart="true" roundEnd="true">
+    <key at="0"    width="elbow" depth="elbow"/>
+    <key at="0.28" width="elbow+0.003" widthMuscle="0.006" depth="elbow+0.004" depthMuscle="0.006"/>
+    <key at="1"    width="wrist" depth="wrist*1.1"/>
+  </part>
+  <part bone="hand" exponent="2" roundStart="true" roundEnd="true">
+    <key at="0"   width="0.024" depth="0.030" scale="limb"/>
+    <key at="0.5" width="0.026" depth="0.042" scale="limb"/>
+    <key at="1"   width="0.020" depth="0.032" scale="limb"/>
+  </part>
+
+  <!-- Depths other rules read. -->
+  <depth name="hipDepth"  value="0.103" girth="0.045" scale="trunk"/>
+  <depth name="backDepth" value="0.110" girth="0.030" muscle="0.02" scale="trunk"/>
+</Body>
+```
+
+A width or depth value is a number, a name, or one of `name*factor`, `name+constant`, `name-constant`, `name*factor+constant`, `mix(a,b,t)`. A name is a body length (4.3) or a value named earlier in the file. `scale="limb"` multiplies by `limbThickness`, `scale="trunk"` by `trunkDepth`; a named radius already carries its scale. `between="a b" low high by` is `lerp(min(a,b) * low, max(a,b) * high, by)`. Limbs are 3 keys, the torso 6: three to six a bone.
+
+Level of detail (5.13) is written on the nodes, as the thigh above shows for all the limb parts: a key's `lod` (a part's first and last keys carry none, so every level lofts the whole bone; the shipped human's inner keys are 24, bar the torso's hip and shoulder keys, which every level keeps), a part's `rimLod` for its dark rim and `toneLod` for its lit tone, and the same two for the head on `<head>`.
+
+The base human's resolved sections, for a test to hold (half-width, half-depth, forward shift, in metres):
+
+| Part | Keys |
+|---|---|
+| torso | at 0: 0.1079, 0.0890, 0. At 0.1472: 0.1800, 0.1235, -0.0116. At 0.4713: 0.1585, 0.1214, 0.0315. At 0.7271: 0.1850, 0.1348, 0.0275. At 0.9147: 0.2028, 0.1012, 0. At 1: 0.0795, 0.0665, 0 |
+| thigh | 0.0989, 0.1048; 0.0829, 0.0846; 0.0633, 0.0665 |
+| shin | 0.0633, 0.0665; 0.0709, 0.0758, -0.012; 0.0439, 0.0474 |
+| foot | 0.0477, 0.0499; 0.0509, 0.0390; 0.0434, 0.0325 |
+| upperArm | 0.0647, 0.0679; 0.0620, 0.0629; 0.0493, 0.0493 |
+| forearm | 0.0493, 0.0493; 0.0550, 0.0560; 0.0346, 0.0380 |
+| hand | 0.0260, 0.0325; 0.0282, 0.0455; 0.0217, 0.0347 |
+| neck | radius 0.0614 |
+
+`backDepth` 0.1357, `hipDepth` 0.1235.
+
+### 4.5 Hair
+
+Hair is paint on the skull above a lower edge that depends on the bearing round the head, plus lumps hung on the head, plus (long hair) a sheet down the back. Bearing is degrees round the head from its front toward its left; elevation is degrees above the head's equator. An edge table gives the lower edge's elevation by bearing folded to 0 to 180 (the two sides match), eased between rows with a smoothstep.
+
+```xml
+<Hair>
+  <edge name="crop">   <at bearing="0" low="44"/> <at bearing="30" low="44"/> <at bearing="60" low="34"/> <at bearing="85" low="16"/> <at bearing="100" low="6"/>  <at bearing="125" low="-12"/> <at bearing="180" low="-16"/> </edge>
+  <edge name="back">   <at bearing="0" low="54"/> <at bearing="30" low="50"/> <at bearing="60" low="33"/> <at bearing="85" low="11"/> <at bearing="100" low="-2"/> <at bearing="125" low="-22"/> <at bearing="180" low="-26"/> </edge>
+  <edge name="bob">    <at bearing="0" low="30"/> <at bearing="28" low="30"/> <at bearing="45" low="8"/>  <at bearing="60" low="-30"/> <at bearing="100" low="-46"/> <at bearing="180" low="-50"/> </edge>
+  <edge name="long">   <at bearing="0" low="62"/> <at bearing="9" low="52"/>  <at bearing="26" low="30"/> <at bearing="55" low="14"/> <at bearing="75" low="-20"/> <at bearing="100" low="-40"/> <at bearing="180" low="-50"/> </edge>
+  <edge name="helmet"> <at bearing="0" low="36"/> <at bearing="30" low="34"/> <at bearing="48" low="10"/> <at bearing="60" low="-30"/> <at bearing="100" low="-40"/> <at bearing="180" low="-44"/> </edge>
+
+  <style name="Bald" ears="true"/>
+  <style name="Crop" label="Cropped hair" ears="true"> <cover edge="crop" skinTint="0.72"/> </style>
+  <style name="Short" label="Short parted hair" ears="true">
+    <cover edge="back" partDrop="9"/> <shadow lod="48"/> <edgeLine lod="48"/> <shine lod="48"/> <marks kind="side" lod="96"/>
+  </style>
+  <style name="Bun" label="Hair in a bun" ears="true">
+    <cover edge="back"/> <shadow lod="48"/> <edgeLine lod="48"/> <shine lod="48"/> <marks kind="radial" lod="96"/>
+    <mass bearing="180" elevation="62" reach="1.1" radii="0.058 0.058 0.058" lod="24"/>
+  </style>
+  <style name="Bob" label="A bob">
+    <cover edge="bob"/> <shadow lod="48"/> <edgeLine lod="48"/> <shine lod="48"/> <marks kind="whorl" lod="96"/>
+    <mass bearing="180" elevation="-30" reach="0.5" radii="0.14 0.112 0.1" lod="24"/>
+  </style>
+  <style name="Long" label="Long hair">
+    <cover edge="long"/> <shadow lod="48"/> <edgeLine lod="48"/> <shine lod="48"/> <marks kind="centre" lod="96"/>
+    <mass bearing="180" elevation="-30" reach="0.45" radii="0.146 0.112 0.1" lod="24"/>
+    <fall length="0.36" lod="24">
+      <key at="0" width="0.118" depth="0.07"/> <key at="0.5" width="0.125" depth="0.05"/> <key at="1" width="0.1" depth="0.032"/>
+    </fall>
+  </style>
+  <style name="Crest" label="A crest of hair" ears="true">
+    <mass bearing="0"   elevation="62" reach="1.0"  radii="0.022 0.05 0.04"/>
+    <mass bearing="0"   elevation="90" reach="1.03" radii="0.024 0.06 0.045"/>
+    <mass bearing="180" elevation="58" reach="1.02" radii="0.022 0.055 0.045"/>
+    <mass bearing="180" elevation="24" reach="1.0"  radii="0.02 0.04 0.05"/>
+  </style>
+</Hair>
+```
+
+- Each thing a style is drawn from is its own element, so each carries its own `lod` (5.13): `<cover>` (the paint above an edge), `<shadow>` (the cover's shadow on the forehead), `<edgeLine>`, `<shine>`, `<marks kind>`, each `<mass>`, and the `<fall>`. One that is not written is not drawn.
+- A style with no `<cover>` paints no cover (bald, crest), and so has no shadow, edge line, marks, or shine.
+- Stage 1 ships and reads the `back` edge and the Bun: a cover's `skinTint` and `partDrop`, a `<fall>`, and marks other than `radial` are read from stage 5.
+- `skinTint` mixes the hair colour toward the skin: `mix(skin, hairColor, 0.72)`.
+- `partDrop` lowers the edge on one side: `low(b) - 9 * sin(clamp(b, -90, 90)) * (1 - smoothstep(60, 100, |b|))`, with `b` signed.
+- A `mass` is an ellipsoid centred on the head's surface direction times `reach`, radii (across, front, up) times `headScale`, on the head's axes.
+- A `fall` is a loft from the back of the skull (`head - 0.07 * headScale` along the head's front; under a helmet `-0.10 * headScale` front and `-0.085 * headScale` up) to a point on the back: `neck + up * (neckLength - length - 0.1 * (headScale - 1)) - front * (0.72 * backDepth + stand-off under it + 0.03)`. Its key widths times `headScale`, round at the end.
+- `ears="false"` hides the ears (the hair covers them). A helmet hides them too.
+- A beard cannot go with `Bun` or `Bob` in the generator.
+
+### 4.6 Face
+
+Features are drawn on the head's surface at (bearing, elevation). `featureScale` 1.3 enlarges the eyes and brows about their centres; the numbers below are before it, with `f` for the scale so each rule stays visible.
+
+```xml
+<Face featureScale="1.3" lift="28" tip="6" fringe="52" whiteColor="#F6EEDD" irisColor="#2B1A12" blushColor="#D9765A" mouthColor="#6A2C22">
+  <!-- The level of detail each feature is first drawn at (5.13); one with no row is drawn at every level. -->
+  <feature name="iris" lod="24"/>     <feature name="ears" lod="24"/>
+  <feature name="eyeWhite" lod="48"/> <feature name="lash" lod="48"/> <feature name="brow" lod="48"/>
+  <feature name="mouth" lod="48"/>    <feature name="nose" lod="48"/>
+  <feature name="blush" lod="96"/>    <feature name="glint" lod="96"/>
+  <expression name="content" eye="open"   brow="26 25.5 18" mouth="smile"   blush="0.45"/>
+  <expression name="joyful"  eye="happy"  brow="31 32 23"   mouth="open"    blush="0.75"/>
+  <expression name="tired"   eye="lidded" brow="25 21 11"   mouth="flat"    blush="0.15"/>
+  <expression name="upset"   eye="angry"  brow="10 17 22"   mouth="frown"   blush="0.3"/>
+  <expression name="hurt"    eye="shut"   brow="35 25 12"   mouth="grimace" blush="0.5"/>
+  <expression name="asleep"  eye="closed" brow="25 24 17"   mouth="small"   blush="0.4"/>
+</Face>
+```
+
+The features are `blush`, `eyeWhite`, `iris`, `glint`, `lash` (the lash, lid, and closed-eye lines), `brow`, `mouth`, `nose`, and `ears`. Stage 1 ships `content` and `asleep` and reads the eyes `open` and `closed` and the mouths `smile` and `small`; the other shapes are read from stage 6, and a face file must have `content`.
+
+The feature shapes are fixed in code for the first version (a face editor is not a goal), with these numbers:
+
+- **Eye centre**, per side `s` (+1 left, -1 right): bearing `s * (22 + 5 (f - 1))`, elevation `2 + 2 (f - 1)`.
+- **Open, lidded, angry eye**: a white ellipse, radii `8f` by `9f` degrees, 18 points; an iris at (`-0.6 s`, `-0.8f`) from the centre, radii `6.2f` by `7.6f`, 16 points; a white glint at (`-2.4f`, `+3f`), radii `1.8f` by `2.3f`, 8 points.
+  - Open and angry: an upper lash, the upper half of an ellipse `8.2f` by `9.2f` in 15 degree steps, rim colour, 0.008 `f` m wide.
+  - Lidded: a lid over the upper half (the upper arc of `8.6f` by `9.6f` from 8 to 172 degrees, closed along elevation `-0.5f`), skin x 0.9; a lid line through (`-8.6f`, `-0.5f`), (0, `-1.4f`), (`8.6f`, `-0.5f`), rim colour, 0.009 `f` m; a crease under the eye through (-6, `-12f`), (0, `-13.5f`), (6, `-12f`), skin x 0.8, 0.007 m.
+- **Happy eye**: a line through (-8, -3), (-5, 3), (0, 6), (5, 3), (8, -3) times `f`, rim colour, 0.013 `f` m.
+- **Shut eye** (pain): a chevron through (`8s`, 6), (`-5s`, 0), (`8s`, -6) times `f`, 0.012 `f` m.
+- **Closed eye** (asleep): a line through (-8, 1), (-5, -3), (0, -4.5), (5, -3), (8, 1) times `f`, 0.011 `f` m.
+- **Brow**: nine steps from bearing `s * (9 + 2 (f - 1))` to `s * (37 + 7 (f - 1))`; elevation a quadratic through the expression's three values (inner, middle, outer), `(1-u)^2 in + 2u(1-u)(2 mid - (in + out) / 2) + u^2 out`, plus `9 (f - 1)`; thickness from `3.8f` (angry: `5f`) at the inner end to `1.8f` at the outer. Colour: hair x 0.68, darkened by half again when within 45 of the skin's luminance (`0.3 R + 0.59 G + 0.11 B`, 0 to 255).
+- **Mouth** points are (bearing x `(1 + 0.4 (f - 1))`, elevation + 5). Lines are 0.011 m wide in the mouth colour (`#33120F` on dark skin, luminance under 115; `#C98A78` under a full dark beard).
+  - smile: (-11, -24), (-6, -28), (0, -29.5), (6, -28), (11, -24).
+  - frown: (-10, -31), (-5, -27), (0, -26), (5, -27), (10, -31).
+  - flat: (-6, -28), (1, -28.6), (7, -27.6).
+  - small: an ellipse at (0, -23), radii 3.6 by 2.8, 10 points, filled.
+  - open: a fill `#7A2F2A` through (-14, -21.5), (0, -23), (14, -21.5), (11, -31), (5, -37), (0, -38.5), (-5, -37), (-11, -31), rimmed 0.006 m; teeth, white, through (-10.5, -23), (0, -24.2), (10.5, -23), (9, -27), (-9, -27).
+  - grimace: a white fill through (-11, -24), (0, -22.8), (11, -24), (12, -30), (0, -32), (-12, -30), rimmed 0.007 m; a line through (-11.5, -27), (0, -27.6), (11.5, -27), 0.005 m.
+- **Blush**: per side an ellipse at (`40s`, -15), radii 9.5 by 6.5, 14 points, `mix(skin, blushColor, 0.9)` (0.55 on dark skin), at the expression's opacity.
+- **Nose**: a lump at (0, -7), radii (0.013, 0.019, 0.025) x head scale, skin x 0.93, no rim, one flat tone.
+- **Ears**: lumps at bearing 90 and -90, elevation -4, reach 0.97, radii (0.016, 0.026, 0.036) x head scale, skin, one flat tone.
+- **Beard**: an outline of 23 points, `(60 cos t (1 + 0.2 sin t), -12 + 52 r sin t)` for `t` from 180 to 360 degrees (`r` 1.1 full, 1.0 stubble), closed along `(b, -12 - 4 (1 - (b/60)^2))` for `b` from 60 down to -60 in steps of 12. Full: hair colour, and a lump below the chin at (0, -46), radii (0.05, 0.035, 0.04) x head scale, reach 0.97, drawn only behind the head. Stubble: `mix(skin, hairColor, 0.4)`.
+
+### 4.7 Garments
+
+A garment is pieces. A piece names a bone and covers it from one fraction along it to another, standing off the body by a distance in metres. Because a piece is defined on the bone and offsets the body's own sections, it fits any body.
+
+```xml
+<AssetDef>
+  <defName>LongCoat</defName>
+  <label>Long Coat</label>
+  <assetType>garment</assetType>
+  <garment fits="Human">
+    <color name="main" value="#6A4F3A"/>
+    <color name="trim" value="#2B2119"/>
+    <color name="lining" value="#3C2C20"/>
+
+    <piece bone="torso" from="0" to="1" standOff="0.028">
+      <line color="lining" width="0.012" points="1,8 0.85,6 0.7,5 0.55,5 0.4,5 0.2,5 0.05,5"/>
+      <patch color="lining" points="0.99,-30 0.8,4 0.99,34 1,12 1,-10"/>
+    </piece>
+    <hang from="hips" hem="1.3" standOff="0.03" flare="1.12">
+      <line color="lining" width="0.012" points="0.1,5 0.4,4 0.7,4 1,4"/>
+    </hang>
+    <piece bone="upperArm" from="0" to="1" standOff="0.022"/>
+    <piece bone="forearm" from="0" to="0.93" standOff="0.022 0.032"/>
+    <piece bone="neck" from="0" to="0.55" standOff="0.022"/>
+    <piece bone="torso" from="0.4" to="0.47" standOff="0.034" color="trim" over="1"/>
+  </garment>
+</AssetDef>
+```
+
+Piece kinds:
+
+| Element | Meaning |
+|---|---|
+| `<piece bone from to standOff>` | A layer on that bone's part between two fractions. `standOff` is one number, or two for start and end. A piece on a limb bone applies to both sides. `color` names one of the garment's colours (default `main`). `over` (-1, 0, 1) orders pieces of one garment that overlap along a bone |
+| `<hang from="hips" hem standOff flare>` | A hanging piece (a coat's skirt, a dress). `hem` is in thigh lengths from the hip; past 1 it runs on down the shin. `flare` widens the hem |
+| `<cap bone radii shift>` | An ellipsoid at the bone's start joint (a pauldron): radii (across, front, up), shifted (out to the side, front, up) |
+| `<pack bone from to halfWidth halfDepth>` | A box-like loft on the back of the torso |
+| `<shell bone from to standOff>` | Carries decals only, drawn on top of whatever the part shows (pack straps over a shirt) |
+| `<cover edge="helmet">` | Replaces the hair cover on the head with this garment's colour, along the named hair edge |
+
+Decals inside a piece, placed by (fraction along the bone, bearing round it in degrees, 0 the front, positive toward the figure's left):
+
+| Element | Meaning |
+|---|---|
+| `<line color width points>` | A stroke through the points, cut where the surface turns away |
+| `<patch color points rim>` | A filled shape, drawn when at least 60% of its points are seen. `rim="true"` outlines it 0.008 m wide |
+| `<ring color width at>` | A stroke round the bone at one fraction |
+
+A decal colour is one of the garment's colour names, `skin` (the wearer's skin: an open collar), or a hex.
+
+A piece and a decal each take a `lod` (5.13). A decal's is the larger of its own and its piece's, as an SVG element's `data-lod` is the larger of its own and its group's. A piece a level does not draw is not on the bone at that level at all: nothing stands off it. The shipped garments tag the belt 24, the collar patch 24, and the button line and buckle 48:
+
+```xml
+<piece bone="torso" from="0.39" to="0.45" standOff="0.015" color="trim" over="1" lod="24">
+  <patch color="#C9A44A" points="0.4,-7 0.4,7 0.44,7 0.44,-7" lod="48"/>
+</piece>
+```
+
+Stage 1 reads `<piece>` with `<line>`, `<patch>`, and `<ring>`; `<hang>`, `<cap>`, `<pack>`, `<shell>`, and `<cover>` are read from stage 3.
+
+The first six garments and their numbers:
+
+```xml
+<!-- Underclothes: main #D9D2BD -->
+<piece bone="torso" from="0" to="0.34" standOff="0.006"/>
+<piece bone="thigh" from="0" to="0.3" standOff="0.006"/>
+<piece bone="torso" from="0.64" to="0.88" standOff="0.006"/>
+
+<!-- Trousers: main #465068, trim #2B2119 -->
+<piece bone="torso" from="0" to="0.44" standOff="0.01"/>
+<piece bone="thigh" from="0" to="1" standOff="0.012"/>
+<piece bone="shin" from="0" to="0.93" standOff="0.012 0.022"/>
+<piece bone="torso" from="0.39" to="0.45" standOff="0.015" color="trim" over="1">
+  <patch color="#C9A44A" points="0.4,-7 0.4,7 0.44,7 0.44,-7"/>
+</piece>
+
+<!-- Shirt: main #C8623F, trim #7D3A24 -->
+<piece bone="torso" from="0.36" to="1" standOff="0.012">
+  <patch color="skin" rim="true" points="0.985,-32 0.86,0 0.985,32 1,14 1,-14"/>
+  <line color="trim" width="0.01" points="0.86,0 0.74,0 0.62,0 0.5,0 0.38,0"/>
+</piece>
+<piece bone="upperArm" from="0" to="1" standOff="0.011"/>
+<piece bone="forearm" from="0" to="0.45" standOff="0.011 0.016"/>
+
+<!-- Padded Jacket: main #5F8291, trim #3D5661 -->
+<piece bone="torso" from="0.2" to="1" standOff="0.042">
+  <ring color="trim" width="0.009" at="0.34"/> <ring color="trim" width="0.009" at="0.48"/>
+  <ring color="trim" width="0.009" at="0.62"/> <ring color="trim" width="0.009" at="0.76"/>
+  <line color="trim" width="0.014" points="1,0 0.8,0 0.6,0 0.4,0 0.21,0"/>
+</piece>
+<piece bone="upperArm" from="0" to="1" standOff="0.036">
+  <ring color="trim" width="0.009" at="0.35"/> <ring color="trim" width="0.009" at="0.7"/>
+</piece>
+<piece bone="forearm" from="0" to="0.9" standOff="0.034 0.03">
+  <ring color="trim" width="0.009" at="0.3"/> <ring color="trim" width="0.009" at="0.62"/>
+</piece>
+<piece bone="neck" from="0" to="0.7" standOff="0.03"/>
+<piece bone="torso" from="0.2" to="0.26" standOff="0.046" color="trim" over="1"/>
+
+<!-- Breastplate: main #9AA4AC, trim #6A737B, strap #4A3424 -->
+<piece bone="torso" from="0.46" to="0.97" standOff="0.03">
+  <line color="trim" width="0.012" points="0.95,0 0.8,0 0.65,0 0.5,0"/>
+  <ring color="trim" width="0.012" at="0.93"/>
+</piece>
+<piece bone="torso" from="0.36" to="0.48" standOff="0.05 0.034" color="trim" over="-1"/>
+<cap bone="upperArm" radii="0.082 0.082 0.06" shift="0.012 0 0.022"/>
+<piece bone="forearm" from="0.18" to="0.9" standOff="0.014"/>
+<piece bone="shin" from="0.1" to="0.6" standOff="0.015"/>
+
+<!-- Helmet: main #9AA4AC, trim #6A737B -->
+<cover edge="helmet"/>
+
+<!-- Shoes: main #5B4130 -->
+<piece bone="foot" from="0" to="1" standOff="0.008"/>
+
+<!-- Boots: main #4E3524, trim #2E1F15 -->
+<piece bone="foot" from="0" to="1" standOff="0.013"/>
+<piece bone="shin" from="0.48" to="1" standOff="0.03 0.02"/>
+<piece bone="shin" from="0.48" to="0.56" standOff="0.034" color="trim" over="1"/>
+
+<!-- Backpack: main #8A7A4A, trim #5D5231, strap #3F3620 -->
+<pack bone="torso" from="0.44" to="0.98" halfWidth="0.15" halfDepth="0.085"/>
+<shell bone="torso" from="0.46" to="0.99" standOff="0.004">
+  <line color="strap" width="0.026" points="0.99,38 0.9,40 0.78,44 0.64,50 0.5,60"/>
+  <line color="strap" width="0.026" points="0.99,-38 0.9,-40 0.78,-44 0.64,-50 0.5,-60"/>
+</shell>
+```
+
+A helmet also scales the head ellipsoid by 1.07, draws its edge as a rim line 0.024 m with a trim line 0.013 m on it, a ridge from brow over the crown to the nape (bearing 180, elevation -30) in main x 1.25 at 0.024 m, and a nasal bar from the edge at bearing 0 down 32 degrees, rim 0.036 m under trim 0.024 m. A pack's far end cap is trim x 1.25, with a trim ring at 0.62 of its length (0.014 m) and a trim line down its back from 0.62 to 0.2 (0.02 m).
+
+### 4.8 Outfits
+
+An outfit is an ordered list of garments, innermost first. Order is the layering: a later garment stands outside an earlier one wherever they overlap on a bone. A `<wear>` may override colours.
+
+```xml
+<outfit name="Guard">
+  <wear garment="Shirt"><color name="main" value="#7B6A55"/><color name="trim" value="#57493A"/></wear>
+  <wear garment="Trousers"><color name="main" value="#4A443C"/></wear>
+  <wear garment="Boots"/>
+  <wear garment="Breastplate"/>
+  <wear garment="Helmet"/>
+</outfit>
+```
+
+The six outfits of the approved look: Underclothes (Underclothes); Settler (Shirt, Trousers, Shoes); Coat (Shirt, Trousers, Boots, LongCoat); Jacket (Shirt, Trousers, Boots, PaddedJacket); Guard (above); Traveller (Trousers `#6F6048`, Shirt `#B9B08F` trim `#857D62`, Boots, Backpack).
+
+Shirt colours a generated colonist draws from: `#C8623F #5F8291 #B9A04A #7D5A8A #4F7A55 #B9B08F #8C3F3F #3F6A8C`, with trim the main x 0.62. Trouser colours: `#465068 #6F6048 #4A443C #59523F`.
+
+Outfits listed on the figure def are starting sets. What a colonist wears is per-colonist data (4.13).
+
+### 4.9 Poses and clips
+
+A clip is a named set of drives; each drive sets one channel. A clip whose drives have only an `offset` is a held pose. This keeps the names and pacing rules of today's clips, so `<action motion="work">` and `<usePose motion="sleep">` need no change: the name now finds a clip in the figure's `clips.xml`. There are no per-facing versions; `walk_left` and its like are gone.
+
+```
+value = offset + amp * wave(freq * t + phase)       t in cycles
+sine(u) = sin(2 pi u)      triangle(u) as today      halfsine(u) = max(0, sin(2 pi u)) ^ power
+```
+
+Drives on one channel add. `side` is `left`, `right`, `both` (the default), or `alternate`: the left as written and the right half a cycle later. `perGirth` adds that many degrees times the body's girth (heavier people hold their arms further out).
+
+```xml
+<Clips>
+  <!-- Nothing playing. -->
+  <clip name="stand" period="4">
+    <drive channel="lean" offset="2"/>
+    <drive channel="leg.out" offset="4"/>
+    <drive channel="arm.swing" offset="4"/>
+    <drive channel="arm.bend" offset="10"/>
+    <drive channel="arm.out" offset="9" perGirth="9"/>
+  </clip>
+
+  <!-- stride is in leg lengths (thigh + shin) a cycle, so a short person steps faster. -->
+  <clip name="walk" stride="1.454">
+    <drive channel="lean" offset="4"/>
+    <drive channel="leg.swing" side="alternate" offset="2" fn="triangle" amp="25"/>
+    <drive channel="leg.bend"  side="alternate" offset="5" fn="halfsine" power="1.2" amp="62" phase="0.25"/>
+    <drive channel="leg.out" offset="3"/>
+    <drive channel="arm.swing" side="alternate" fn="sine" amp="-24"/>
+    <drive channel="arm.bend"  side="alternate" offset="18" fn="halfsine" amp="14" phase="0.5"/>
+    <drive channel="arm.out" offset="8" perGirth="9"/>
+  </clip>
+
+  <!-- Working at something with no surface to rest the hands on: a tree, a bush, a wall being built. -->
+  <clip name="work" period="0.85">
+    <drive channel="lean" offset="5"/>
+    <drive channel="headPitch" offset="10"/>
+    <drive channel="leg.swing" side="left" offset="6"/>   <drive channel="leg.bend" side="left" offset="4"/>
+    <drive channel="leg.swing" side="right" offset="-6"/> <drive channel="leg.bend" side="right" offset="6"/>
+    <drive channel="leg.out" offset="6"/>
+    <drive channel="arm.swing" side="right" offset="40" fn="sine" amp="22"/>
+    <drive channel="arm.bend"  side="right" offset="62" fn="sine" amp="18" phase="0.25"/>
+    <drive channel="arm.swing" side="left" offset="12"/>  <drive channel="arm.bend" side="left" offset="30"/>
+    <drive channel="arm.out" offset="8" perGirth="9"/>
+  </clip>
+
+  <!-- Hands on a surface (a workbench top). The arms are solved to the pin (5.3); the clip gives the rest. -->
+  <clip name="workAtSurface" period="0.85" hands="pinned">
+    <drive channel="lean" offset="5"/>
+    <drive channel="headPitch" offset="10"/>
+    <drive channel="leg.swing" side="left" offset="6"/>   <drive channel="leg.bend" side="left" offset="4"/>
+    <drive channel="leg.swing" side="right" offset="-6"/> <drive channel="leg.bend" side="right" offset="6"/>
+    <drive channel="leg.out" offset="6"/>
+  </clip>
+
+  <!-- Lying on the back. The figure is placed by its head (5.3). The breath is the only motion. -->
+  <clip name="sleep" period="4.5" lying="true" expression="asleep">
+    <drive channel="rootPitch" offset="90"/>
+    <drive channel="headPitch" offset="14"/>
+    <drive channel="leg.out" side="left" offset="9"/>
+    <drive channel="leg.swing" side="right" offset="40"/> <drive channel="leg.bend" side="right" offset="80"/> <drive channel="leg.out" side="right" offset="6"/>
+    <drive channel="arm.swing" offset="2"/> <drive channel="arm.bend" offset="8"/> <drive channel="arm.out" offset="16" perGirth="6"/>
+  </clip>
+
+  <!-- Seated. The root height and the shin angle come from the seat (5.3). -->
+  <clip name="sit" period="5" seated="true">
+    <drive channel="lean" offset="-6"/>
+    <drive channel="headPitch" offset="4"/>
+    <drive channel="rootForward" offset="-0.03"/>
+    <drive channel="leg.swing" offset="84"/> <drive channel="leg.out" offset="20"/>
+    <drive channel="arm.swing" offset="18"/> <drive channel="arm.bend" offset="52"/> <drive channel="arm.out" offset="6" perGirth="8"/>
+  </clip>
+
+  <!-- Both hands under something held against the chest. -->
+  <clip name="carry" stride="0.84" hands="holding">
+    <drive channel="lean" offset="-3"/>
+    <drive channel="leg.swing" side="alternate" fn="sine" amp="12"/>
+    <drive channel="leg.swing" side="alternate" fn="halfsine" power="1.4" amp="16" phase="0.3375"/>
+    <drive channel="leg.bend"  side="alternate" offset="6" fn="halfsine" power="1.4" amp="66" phase="0.3375"/>
+    <drive channel="leg.out" offset="5"/>
+    <drive channel="arm.swing" offset="24"/> <drive channel="arm.bend" offset="66"/> <drive channel="arm.out" offset="10"/> <drive channel="arm.inward" offset="0.3"/>
+  </clip>
+</Clips>
+```
+
+Clip attributes: `stride` or `period` as today (`stride` now in leg lengths: the first two bones of a limb on the root); `lying`, `seated`, `hands` tell the runtime which pins and reach exceptions apply (5.3); `expression` names a face the clip forces. A drive's `side` goes on a limb's channel only, `power` on a `halfsine` only, and a clip file must have `stand`. Stage 1 reads `lying` and `hands="pinned"`; `seated` and `hands="holding"` are read from stages 4 and 7. The breath in `sleep` is not written yet: the clip is a held pose.
+
+Where the numbers come from: `stand`, `sleep`, `sit`, and the leg and trunk rows of `workAtSurface` and `carry` are the approved poses. The `carry` rows above are the approved walk's (`max(0, cos(p + 0.55)) ^ 1.4` with the phase turned into cycles), 0.6 m a cycle, to be brought to the new walk in stage 7.
+
+The walk is this design's, answering open question 1 with bigger steps: the thigh swings 25 degrees each way as a triangle wave, so a planted foot moves back at one speed, and the knee folds only while its foot is in the air. Measured on the base human over 64 frames (`FigurePose.test.cpp`): the planted toe moves back 1.015 m a cycle, which is the clip's stride (1.454 leg lengths of 0.698 m), so at 2 m/s the legs cycle 1.97 times a second; over the frames a foot is the lower one the toe strays 5 mm from that line; the drawn shin runs from 0.303 to 0.368 m (true 0.368 m) under the reach rule. The test holds the written stride within 2% of the measured one, so a change to the walk's angles has to bring its stride along. It has not been judged in motion in the game. The arm swing in `work`, the breath in `sleep`, and a walking `carry` (the approved carry stood still, legs at swing 3 and -3, bend 3) were not in the approved look and are tuned by eye in the stage that adds them.
+
+How today's names map:
+
+| Used by | Name | Becomes |
+|---|---|---|
+| harvest, clear, craft, build, deconstruct, wash (`assets/config/actions/carrying.xml:4,9`, `making.xml:4,7,10`, `behaviors/human/washing.xml:19`) | `work` | `work`, or `workAtSurface` when the target item gives a hand surface (4.12) |
+| `sleeping.xml:27`, `oversleep.xml:40,43`, `SleepingSpot.xml:38`, `StrawBed.xml:68` | `sleep` | `sleep` |
+| moving faster than 0.05 m/s | `walk` | `walk`, or `carry` when both hands hold one thing |
+| nothing | (rest pose, instanced) | `stand` |
+| the Wooden Chair (stage 4) | `sit` | `sit` |
+
+### 4.10 Moods as postures
+
+A posture is a clip that sets only some channels and is laid over whatever clip plays. It replaces the trunk, head, and shoulder channels always, and the arm and leg channels only while the base clip is `stand`.
+
+```xml
+<posture name="content" expression="content">
+  <drive channel="headRoll" offset="7"/>
+  <drive channel="arm.bend" side="left" offset="12"/>
+  <drive channel="arm.swing" side="right" offset="6"/> <drive channel="arm.bend" side="right" offset="16"/>
+</posture>
+<posture name="tired" expression="tired">
+  <drive channel="lean" offset="6"/> <drive channel="headPitch" offset="9"/> <drive channel="headRoll" offset="17"/>
+  <drive channel="shoulderDrop" offset="0.04"/> <drive channel="shoulderForward" offset="0.05"/>
+  <drive channel="leg.swing" offset="5"/> <drive channel="leg.bend" offset="10"/> <drive channel="leg.out" offset="2"/>
+  <drive channel="arm.swing" offset="2"/> <drive channel="arm.bend" offset="3"/> <drive channel="arm.out" offset="2" perGirth="9"/>
+</posture>
+<posture name="upset" expression="upset">
+  <drive channel="lean" offset="4"/> <drive channel="headPitch" offset="9"/> <drive channel="shoulderDrop" offset="-0.025"/>
+  <drive channel="leg.out" offset="10"/>
+  <drive channel="arm.swing" offset="-15"/> <drive channel="arm.bend" offset="70"/> <drive channel="arm.out" offset="40"/>
+  <drive channel="arm.lowerOut" offset="0"/> <drive channel="arm.inward" offset="1.2"/>
+</posture>
+<posture name="hurt" expression="hurt">
+  <drive channel="lean" offset="10"/> <drive channel="headPitch" offset="6"/> <drive channel="headRoll" offset="-15"/>
+  <drive channel="shoulderDrop" offset="0.01"/> <drive channel="shoulderForward" offset="0.04"/>
+  <drive channel="leg.swing" side="left" offset="14"/> <drive channel="leg.bend" side="left" offset="26"/> <drive channel="leg.out" side="left" offset="2"/>
+  <drive channel="leg.swing" side="right" offset="6"/> <drive channel="leg.bend" side="right" offset="12"/> <drive channel="leg.out" side="right" offset="7"/>
+  <drive channel="arm.swing" side="left" offset="26"/> <drive channel="arm.bend" side="left" offset="82"/> <drive channel="arm.out" side="left" offset="3"/> <drive channel="arm.inward" side="left" offset="1.25"/>
+  <drive channel="arm.swing" side="right" offset="20"/> <drive channel="arm.bend" side="right" offset="88"/> <drive channel="arm.out" side="right" offset="4"/> <drive channel="arm.inward" side="right" offset="1.4"/>
+  <drive channel="arm.lowerOut" offset="0"/>
+</posture>
+<posture name="joyful" expression="joyful">
+  <drive channel="lean" offset="-5"/> <drive channel="headPitch" offset="-8"/> <drive channel="headRoll" offset="-6"/>
+  <drive channel="leg.out" offset="9"/>
+  <drive channel="arm.swing" offset="168"/> <drive channel="arm.out" offset="62"/> <drive channel="arm.lowerOut" offset="70"/>
+</posture>
+```
+
+Which posture a colonist holds is a table on the creature, read against what the sim already has (`ecs::Mood::band`, `ecs::LowMoodEpisode`, the action's `asleep`):
+
+```xml
+<postures>
+  <when asleep="true" posture="none"/>          <!-- the sleep clip carries its own face -->
+  <when episode="true" posture="upset"/>
+  <when band="Collapsing" posture="hurt"/>
+  <when band="Very low" posture="tired"/>
+  <when band="Low" posture="tired"/>
+  <when band="Content" posture="content"/>
+</postures>
+```
+
+The first row that matches wins. `joyful` is defined and unused until something in the sim says a colonist is joyful (open question 6). The approved look showed moods standing only; a posture over a walk is new and is judged in stage 6.
+
+### 4.11 Carried items
+
+Today nothing a colonist carries is drawn. With the `carry` clip, one thing held in both hands is drawn against the chest:
+
+- Its centre is ahead of the hips by the chest's forward shift and half-depth at torso fraction 0.62, plus the stand-off of what is worn there, plus 0.85 of the item's half-depth.
+- Its height is the mean of the four elbow and wrist heights, plus the elbow radius, plus 0.02, plus the item's half-height.
+- It is drawn from the item's own asset. A parts item is built by `buildItemMesh` at the figure's turn and placed as one part of the figure; a `simple` or `procedural` item draws its template at that point. The approved look carried a log (a loft 0.8 m long, radius 0.1 m, bark `#6E4A2C`, end caps `#D2A868`), which stands in until logs have an asset of their own.
+- A carried item enters the figure's part order with proxies along its length and the explicit rules in 5.8.
+
+One-hand items (a tool, a berry) are not drawn in this design.
+
+### 4.12 Furniture pins
+
+`<usePose>` on a parts item stays the element that says how a creature uses the item. It changes from a sprite placement to pins, and reads heights from the item's own parts so no number is written twice.
+
+```xml
+<!-- Straw Bed: he lies on the mattress with his head 0.18 m in from its head end. -->
+<usePose motion="sleep" x="-0.72" y="0" facing="-90" on="mattress"/>
+
+<!-- Sleeping Spot: on the ground. -->
+<usePose motion="sleep" x="-0.6" y="0" facing="-90"/>
+
+<!-- Wooden Chair: he sits on the seat, facing the chair's front. -->
+<usePose motion="sit" x="0" y="0.03" on="seat"/>
+
+<!-- Workbench: his hands rest on the worktop. -->
+<usePose motion="workAtSurface" hands="worktop"/>
+```
+
+| Attribute | Meaning |
+|---|---|
+| `motion` | The clip, as today |
+| `x`, `y` | A point in the item's frame. For a `lying` clip it is where the head's centre lies; for a `seated` clip where the hips are; otherwise where the figure stands. Left out, the figure stays where it walked to |
+| `facing` | Degrees added to the item's turn to get the figure's turn. 0 faces the item's front. A lying figure's head points away from where it faces, so a bed whose head end is `-x` has `facing="-90"`. Replaces `turns` |
+| `on` | A part of this item. The figure rests on that part's top: a seated root sits at `top + thighTop + 0.03`, a lying root at `top + backDepth + 0.012`. Left out, the ground |
+| `hands` | A part of this item. Each hand's target is on that part's top, 0.03 m above it, 0.15 m either side of the figure's middle, and as far ahead as 0.46 m or the part's far edge less 0.05 m, whichever is nearer |
+
+Validation: `on` and `hands` name a part the item places exactly once; a `seated` or `lying` clip has `x` and `y`.
+
+`ecs::CreaturePose` changes to carry this (stage 1):
+
+```cpp
+struct CreaturePose {
+    std::string_view motion;
+    std::optional<world::WorldPoint> point;       // the pin point on the ground
+    std::optional<float> turnRadians;             // drawn at this turn, not its heading
+    struct RestsOn { uint32_t defNameId; world::WorldPoint position; float turnRadians; float topMeters; };
+    std::optional<RestsOn> restsOn;               // the item, and the top of the part it rests on
+    std::optional<float> handSurfaceMeters;       // the top of the part the hands rest on
+    std::optional<glm::vec2> handReach;           // how far ahead the hands may go
+};
+```
+
+`facing` (a `CardinalDirection`) and `rotation` are removed. A creature working at a target with no `usePose` gets `turnRadians` toward the target, so he faces what he works on (today he keeps the facing he walked in with).
+
+### 4.13 Per-colonist data
+
+A new `ecs::Body` component in `libs/sim/ecs/components/Body.h`, beside `Attributes` and `Traits`:
+
+```cpp
+struct Body {
+    float height, legs, shoulders, hips, girth, muscle, chest, head;   // 4.3
+    uint8_t skin;            // index into the figure's skin palette
+    uint8_t hairColor;       // index into its hair palette
+    uint32_t hairStyle;      // interned style name
+    Beard beard;
+};
+struct Worn {
+    struct Garment { uint32_t defNameId; std::array<glm::vec4, 4> colors; uint8_t colorCount; };
+    std::vector<Garment> garments;   // innermost first
+};
+```
+
+- **Rolled** in `GameScene::spawnColonist` from the existing `colonistRng`, after the attribute and trait rolls so those do not change, with `ecs/RandomDraw.h` (`drawUnit`, `drawIndex`), since `std` distributions differ between standard libraries. Same seed, same person, on every platform.
+- **Ranges** come from the figure's `body.xml`, as attribute ranges come from `attributes.xml`.
+- **The seed** today is the entity id (`GameScene.cpp:1904`), so the third colonist spawned is always the same person. That is fine until party select shows people (open question 5); then the body is rolled when the party member is made and carried in `PartyMember` beside the name.
+- **A save** will hold `Body` and `Worn` as plain values. Nothing derived (lengths, sections, meshes) is saved.
+- `ecs::Appearance` keeps `defName "Human"`, scale, tint. `scale` stays 1 for a figure; height is the body's.
+
+## 5. The runtime
+
+### 5.1 From the sim to a figure key
+
+Each frame, per figure, `DynamicEntityRenderSystem` gathers:
+
+- **Clip and phase.** As today (`DynamicEntityRenderSystem.cpp:141-160`): `walk` above 0.05 m/s (`carry` when both hands hold one thing), else the pose's `motion`, else `stand`. Phase advances by time over `period`, or by distance over `stride * (thigh + shin)`.
+- **Turn.** `pose.turnRadians` when the pose gives one; else from `ecs::Rotation`, eased toward it at no more than 540 degrees a second so a change of path does not snap. The eased turn is kept in `ecs::AnimationState` beside the phase.
+- **Posture and expression** from 4.10.
+- **Pins** from `CreaturePose`.
+- **Body and outfit** from `ecs::Body` and `ecs::Worn`.
+- **Detail level** from the camera's density.
+
+These make the figure key: (body, outfit, clip, phase step, turn step, posture, pins, level). Phase is stepped to 1/64 of a cycle and turn to 1/256 of a turn (1.4 degrees). The mesh is rebuilt only when the key changes (5.14).
+
+### 5.2 Pose evaluation
+
+Honest joints, in the figure frame before turning, from the channel values. With `U = (0, sin lean, cos lean)` (the spine's up), `F = (0, cos lean, -sin lean)` (its front), `X = (1, 0, 0)`:
+
+- `swing(a, out, side) = normalise(-U cos a + F sin a + X * side * sin out)`, `side` +1 left, -1 right.
+- `hips = 0`. `neck = U * spine`.
+- **Leg**: `hip = X * side * hipOffset + U * -0.02`. `knee = hip + swing(leg.swing, leg.out) * thigh`. `ankle = knee + swing(leg.swing - leg.bend, 0.4 * leg.out) * shin`. With `a = leg.swing - leg.bend`, `toe = ankle + (U sin a + F cos a) * foot + shinDirection * 0.02`.
+- **Arm**: `shoulder = neck + U * (-0.055 - shoulderDrop) + X * side * shoulderOffset + F * shoulderForward`. `elbow = shoulder + swing(arm.swing, arm.out) * upperArm`. The forearm's direction is `swing(arm.swing + arm.bend, arm.lowerOut or 0.3 * arm.out)`, then plus `X * -side * arm.inward`, normalised. `wrist = elbow + fore * forearm`, `hand = wrist + fore * hand`.
+- **Head**: front and side turned by `headYaw` about `U`; then pitched by `headPitch - tip * strength` (5.6); then rolled by `headRoll`. `head = neck + headUp * neckLength`.
+- **Root**: every joint is pitched by `rootPitch` about `X` (`(x, y cos p - z sin p, y sin p + z cos p)`), turned by the figure's turn, and moved to `(rootForward turned, rootHeight)`. With `rootHeight` unset it is `footClearance` minus the lowest pitched ankle or toe height, so the lower foot stands on the ground.
+
+### 5.3 Pins and the reach rule
+
+**Pins** set true positions before the reach rule:
+
+- **Seated** (`seated="true"` and a `restsOn`): `rootHeight = top + thighTop + 0.03`. The knee's height is `kneeZ = rootHeight - 0.02 - thigh * cos(leg.swing)`. The shin swings back under the seat by `back = acos(clamp((kneeZ - 0.14) / shin, -1, 1))`, so `leg.bend = leg.swing + back`.
+- **Lying** (`lying="true"`): `rootHeight = top + backDepth + 0.012` (top 0 on the ground). The figure is placed so the head's centre lies over the pose's point: the hips are `spine + neckLength` from it, on the side the figure faces.
+- **Hands on a surface** (`hands="pinned"` and a hand surface): each arm is a two-bone reach in the spine's plane from the shoulder to the hand target `(side * 0.15, forward, surface + 0.03 - rootHeight)`, with bone lengths `upperArm` and `forearm + 0.6 * hand`, the reach clamped to 0.999 of their sum. With `d` the target from the shoulder, `forward = d . F`, `down = -d . U`, `reach = min(hypot(forward, down), 0.999 (l1 + l2))`, `toward = atan2(forward, down)`, `alpha = acos((l1^2 + reach^2 - l2^2) / (2 l1 reach))`, `beta = acos((l2^2 + reach^2 - l1^2) / (2 l2 reach))`: `arm.swing = toward - alpha`, `arm.bend = alpha + beta`, `arm.out = -5`.
+- **Hands holding** (`hands="holding"`): no solve; the clip's arm angles stand, and the item is placed on the arms (4.11).
+
+**The reach rule** makes the figure read at this steep view angle. Each free joint keeps its height and sits `reach` (0.8) as far from its parent along the ground as its true position:
+
+```
+drawn[child] = drawn[parent] + ((true[child] - true[parent]).xy * share, (true[child] - true[parent]).z)
+```
+
+walked from the hips outward. `share` is 0.8, with these exceptions, which stay true (share 1):
+
+| Joint | When |
+|---|---|
+| hip from hips, shoulder from neck, toe from ankle | always |
+| knee from hip | a seated figure (or the knee ends up inside the seat board) |
+| elbow, wrist, hand | hands pinned or holding; the wrist and hand are then put back at their true positions outright |
+| every joint | a lying figure |
+
+The root never moves, so a seated figure stays on its seat. No heights change. Bones drawn shorter than their true length is the point of the rule; the mesh is lofted between the drawn joints.
+
+### 5.4 Lofting
+
+A part runs from joint `a` to joint `b` (drawn positions). Its axes: `d` along the bone; `u` across, the figure's left made square to `d` (or the figure's front, if the bone lies within about 12 degrees of left); `w = u x d` for limbs and `d x u` for the torso and neck, so `w` is the part's front.
+
+- **Stations.** Every key and the midpoint between neighbouring keys. A visible stretch from `from` to `to` (5.5) uses `from`, `to`, and the stations more than 0.02 inside them.
+- **A section** at `t` is the keys interpolated by a Catmull-Rom spline (end tangents one-sided) in `width`, `depth`, and the two shifts, plus the layer's stand-off, floored at 0.004 m.
+- **A ring** is 16 points round the section: `centre + u * width * se(sin th) + w * depth * se(cos th)`, with `se(v) = sign(v) |v|^(2 / exponent)`. The exponent is 2 for limbs (an ellipse), 2.35 for the torso (a little squarer), 3.6 for a pack.
+- **Round ends.** A part with a round start or end adds two rings beyond it, at 36 and 68 degrees of a hemisphere: shrunk by `cos` and pushed out along `d` by `sin` times the mean of the end section's width and depth.
+- **Segments.** Each pair of neighbouring rings, projected, gives one convex polygon: the hull of their 32 points. The part's outline is the union of its segments' hulls, drawn in order along the view ray (reversed when `d . (0, heightRatio, 1) < 0`), so nearer segments cover farther ones.
+- **A surface point** for decals at (`t`, bearing): on the section at `t`, lifted 0.002 m; seen when its normal `u sin(b) / width + w cos(b) / depth`, normalised, has more than 0.03 along the view ray.
+
+### 5.5 Garment layers
+
+Per bone, each piece becomes a layer on that bone's part.
+
+- **Stand-off stacking.** A layer's stand-off is raised so it clears whatever earlier layers overlap it along the bone: `bump = max(0, under + 0.005 - min(standOff))`, with `under` the largest stand-off already on the overlap. This is what makes any outfit order work on any body.
+- **Layer rank.** `10 * (index in the outfit + 1) + over`.
+- **Visible stretches.** Along one bone only the outermost layer shows. Cut the bone at every layer's `from` and `to`; in each stretch the highest rank wins; merge neighbouring stretches of one layer. Each stretch is lofted on its own (5.4). The bare body is the layer of rank 0 in the skin colour.
+- **A hang** is its own part from 0.02 m above the hips to the midpoint of the two legs at the hem. Three keys: the torso's hip section plus the stand-off (forward shift halved); a ring at the middle that holds both legs at that level; a ring at the hem that holds both legs there, times `flare` (the middle ring by `lerp(1, flare, 0.6)`). The middle ring is at the knees when the hem passes them, else half-way to the hem. "Holds both legs" means half the legs' spread along each axis plus the leg's radius there plus the stand-off, centred on the legs' midpoint. Its stand-off is at least 0.004 m over whatever the torso wears at the hips. It covers the thighs (and the shins when the hem is past 1): they leave the part order and are drawn just before it.
+- **A cap** is an ellipsoid drawn after its bone's part. **A pack** is a part of its own on the torso's bone: three keys of its half-width and half-depth, centred behind the back at the torso's forward shift less its half-depth, less what is worn under it, less the pack's half-depth, plus 0.012 m, so it sits against whatever he wears. **A shell** draws only its decals, after the part.
+
+### 5.6 The head and face as functions of turn
+
+The steep view shows crowns and hides faces. Two cheats bring the face back while the figure faces the viewer, and both ease to nothing as it turns away or lies down.
+
+- `facing` is the world `y` of the head's front after the turn (1 toward the viewer, -1 away). `upright` is the body up's world `z`, clamped 0 to 1.
+- `strength = smoothstep(-0.3, 0.5, facing) * upright`. `away = (1 - smoothstep(-0.7, 0.1, facing)) * upright`.
+- **Tip**: the head pitches back by `6 * strength` degrees.
+- **Lift**: a face point at (bearing `b`, elevation `e`) is painted at its direction turned up about the head's side axis by `28 * strength * (1 - smoothstep(40, 105, |b|))` degrees. Features near the front slide up the head; the sides and back do not move.
+- **Fringe**: any edge that crosses the forehead (a hair style's, or a helmet's) is raised clear of the brows while he faces the viewer and lowered from behind. With `front = 1 - smoothstep(35, 80, |b|)`: `low' = lerp(lerp(low, max(low, 52), strength * front), min(low, 26), away * front)`. A bald edge (90) is left alone.
+- **Head size** is the body's (`headSize` 1.25), and the eyes and brows are 1.3 times (`featureScale`).
+
+Drawing a head:
+
+1. Lumps (ears, nose, beard lump, hair masses) whose direction faces away from the viewer, behind the head.
+2. The head ellipsoid's outline, filled in the skin colour. An ellipsoid's outline under this projection is an ellipse: 30 points round the great ellipse normal to the seen normal, `normalise(viewRay . axis_i / radius_i)`.
+3. Paint, in order: blush, beard, eyes, brows, mouth, the forehead shadow, the hair or helmet cover, its edge line, hair marks, shine. A filled shape's points that face away are slid to the seen edge, so paint never leaves the outline; a shape wholly facing away is dropped; a line is cut into its seen runs.
+4. A shade crescent: the outline less the outline shifted up and left by 0.17 of its smaller dimension (0.75 and 0.6 of that in `x` and `y`), `#1A0F08` at 0.2.
+5. The rim.
+6. Lumps facing the viewer, in front, fading in over a 0.2 change of the direction's dot with the seen normal (ears from 0.3), so nothing pops as the head turns.
+
+The cover is columns every 6 degrees of bearing from the lower edge to the crown in three rows at the top level (the figure's `coverColumns` and `coverRows`, 5.13), each a quad on the surface. The forehead shadow is a line 4 degrees below the edge from bearing -84 to 90, skin x 0.8, 0.02 m wide. The edge line is hair x 0.6, 0.007 m. Marks are lines in hair x 0.6, 0.006 m: `side` from the edge at bearing 30 to (140, 62) and from -45 and -10 toward (-120, 50); `radial` from the edge every 30 degrees toward (180, 70), from 0.12 to 0.62 of the way; `centre` from the edge at 0 over the crown and on to (180, 5), with two from -60 and 60; `whorl` a spiral of 0.05 to 0.25 about (180, 66) with three strands from -28, 4, and 30. Shine is an ellipse of half-angles 0.2 by 0.08 about the direction of a light at `(-0.3, -0.22, 0.93)`, hair x 1.28 at 0.75.
+
+### 5.7 Tone and rims
+
+- **Rim.** Every shape has a dark rim `rimWidth` (0.011 m) outside it, colour `#1E1712`. Engine form: each segment hull is drawn first as the hull grown outward by the rim width in the rim colour, then its fills over it. A grown corner is mitred, and one that turns more than 60 degrees is rounded with three points, so a toe or a fingertip does not grow a spike.
+- **Two tones.** A lofted segment is filled in its colour times `shade` (0.76), then a lit copy in the full colour over it. The lit copy of a ring is the ring shrunk to 0.8 about its screen bounding box's centre and shifted up and left by 0.17 and 0.16 of the box's half-width and half-height; a lit segment is the hull of two neighbouring lit rings.
+- **Lumps and caps** (ellipsoids): the outline in the shade tone, then the same outline shifted up and left by 0.14 of its smaller dimension (0.8 of that in `y`) in the full colour, kept inside the outline. Engine form: the shifted outline clipped to the outline; both are convex, so it is one convex clip.
+- **Seams.** Where two parts of one colour meet at a joint, the rim between them is hidden: after this part's rim is drawn, the neighbour's fills near the joint are drawn again over it, then this part's own fills. At knees, elbows, wrists, and ankles the neighbour's segments within 1.6 x radius of the joint are redrawn (radii: knee `knee + 0.03`, ankle 0.07, elbow `elbow + 0.04`, wrist 0.05). At shoulders and hips the redraw is held inside a disc round the joint (`2.1 * armTop + 0.03`, `1.7 * thighTop + 0.03`) and inside this part's own outline, so it can only replace this part's rim. Engine form: the neighbour's convex segments clipped to a 16-sided disc and to each of this part's segment hulls that touches the disc. A seam is skipped when the neighbour is not yet drawn, when the colours differ at the joint, or when something that covers the neighbour is already down.
+- **End caps** (a pack's top, a log's ends): the end ring as a polygon in the cap colour, rimmed 0.007 m, drawn when that end faces the viewer (`axis . viewRay * sign > 0.02`).
+- **Face tone by bearing** (`assets::faceTone`) is for flat upright faces and is not used on a figure's round parts. It is used for the flat sides of anything box-like a figure carries (5.8, 4.11).
+- **Minimum widths.** A line (a decal, a hair or face line, a lump's rim) never draws thinner than 0.75 of a pixel at the level's density. Which parts have a rim at a level is their `rimLod` (5.13).
+- **Engine forms, as built.** A fill is a fan of triangles from the polygon's first point (`appendConvexFill`, shared with item views in `ConvexFill.h`), or from its centre for the few shapes that are not convex. A lump's and the head's rim is a stroke centred on the outline, 1.5 of `rimWidth` wide, not a grown copy underneath, so a lump fading in does not darken the head under it. The head's shade crescent is the outline less its shifted copy, cut into convex pieces. Face and hair lines are placed on the head's surface and are not clipped to its outline; a line that runs past the edge of the head as it turns shows over the rim by up to its own width.
+
+### 5.8 Part order
+
+Parts are drawn back to front in an order found per build. Each part has **proxies**: a few spheres that stand for it.
+
+| Part | Proxies |
+|---|---|
+| a limb part | three: at each end and the middle, radii the mean of the first key's width and depth, the mean of the last key's, and their average |
+| torso | six: three at 0.66 of the spine, across at -0.5, 0, 0.5 of the shoulder offset, radius `0.12 + 0.03 g`; one at 0.3 of the spine, forward `0.03 g`, radius `0.13 + 0.05 g`; two at the hips, across at -0.4 and 0.4 of the hip half-width, radius 0.12 |
+| head | one at its centre, radius 0.13 x head scale |
+| hang | three along it, radii 0.8 of its first and last key widths and their average |
+| pack | six: both edges at its start, middle, and end, radius its half-depth |
+| a carried item | five along its length, radius its half-depth |
+
+**Is `a` nearer than `b`?** In order:
+
+1. If one names the other in an explicit rule (below), that decides.
+2. Each part's screen box is the box of its proxies, each grown to `1.1 r + 0.02`. If the boxes do not overlap, the pair is unordered.
+3. Find the pair of proxies, one from each, that come closest on screen, measured as `distance / (ra + rb)`. Over 1.2, unordered.
+4. The one of that pair further along the view ray is nearer, when their depths differ by more than 0.015 m.
+5. Otherwise the parts' keys decide: the mean of the proxies' `z` plus `heightRatio` times the mean of their `y`, when they differ by more than 0.01. Otherwise unordered.
+
+**Whole arm against the trunk.** The trunk is the torso, a hang, and the two thighs. Each arm (upper arm, forearm, hand) takes one side of the trunk as a whole: the test above is run once between the torso and all three arm parts' proxies together, and its answer orders every part of that arm against every trunk part. Judged part by part, a hand in front of the hip and a forearm behind the ribs chase each other round the torso.
+
+**Covered parts.** Thighs (and shins) under a hang leave the sort and are drawn in the hang's slot, just before it.
+
+**Explicit rules.**
+
+- A hair fall, when the figure's back is toward the viewer (`front . viewRay < 0`): after the torso, neck, and hang. Otherwise the trunk, neck, and both arms' parts are after it.
+- A carried item, with the arm parts taken out of the whole-arm rule:
+  - Facing the viewer: the item after both forearms and the torso; each hand after the item, the torso, and its forearm; each forearm after the torso and its upper arm.
+  - Facing away: the item after both forearms; each hand after the item and its forearm; each upper arm after its forearm, the item, and both hands; the torso after the item, both forearms, and both hands.
+
+**The sort.** Build the "must come after" graph from every pair. Then repeatedly take a part with nothing left that it must follow; among those, prefer one in the same limb as the part just drawn, then the lowest key. If none is free the graph has a loop: take the lowest-keyed part anyway and count it. Loops are reported in the figure stats (5.15).
+
+Measured on the approved look over six dressed people at 24 turns: no loop in 2,304 walk frames, none standing, working, or in any mood posture, and 7 in the 432 sit, lie, and carry cases (a long coat seated at four turns, a long coat carrying at one, a raised knee lying at two). Between neighbouring walk frames the only order changes were a whole arm passing the torso.
+
+### 5.9 Depth against the world
+
+The Y-sorted stream stays as it is: one float key, painter order.
+
+- **A free figure** (standing, walking, working) is one record keyed at its origin's ground `y`, the point under the hips. The old key was the rest sprite's feet; the origin does not move with the walk cycle, so a walker's order against a nearby trunk does not flicker.
+- **A lying figure** on the ground is keyed at the largest ground `y` of its joints.
+- **A figure resting on an item** (a bed) is keyed just after the item's front-most depth strip, at any turn: of two solids one above the other, the higher is nearer the viewer. This is the rule from the `kj/pose-height` branch (`restingDrawKey`), kept.
+- **A figure seated in an item** cannot be one record: at most turns part of the chair is behind him and part in front. He is cut into **slices**. The item's strips are already in key order. Each strip is given proxies from the item's parts that fall in it (a grid of spheres 0.2 m apart over each part's footprint and height, radius `clamp(0.6 * spacing, 0.02, 0.14)`). Walking the figure's ordered parts, a part's slice is the last strip it tests nearer than (5.8, steps 2 to 5), and never earlier than the slice of the part before it, so the figure's own order holds. Each slice is one record keyed just after its strip. A seated figure's shins and feet take the same side of the chair's legs as they take of its seat.
+- **Two figures** order by their keys, whole. Limbs of two people standing chest to chest can cross wrongly; that is accepted.
+- **Walls and trees** are in the same stream and need nothing new.
+
+`EntitySprite` gains `const cedar::TessellatedMesh* figureMesh` and an index range, and loses `partTransforms` in the animal stage. `InstancedEntityRenderer::emitSorted` sends a figure record through the same triangle batch `emitAnimated` uses today: flush the open instanced runs, append the mesh's vertices mapped to the screen, flush before the next instanced draw.
+
+### 5.10 Shadows
+
+The game draws no shadow under any entity, and a figure adds none in this design. The approved look had a soft dark ellipse under each figure and a soft offset shadow under furniture; both were part of the study's page, not of the figure. Open question 8.
+
+### 5.11 Hit-testing and the selection outline
+
+The mesh build also returns the figure's **outline hulls** when asked (`FigureMeshArgs::outlineHulls`): the rim-grown convex polygons of every segment and lump, in view metres, at the reference level (24 px/m) whatever level is drawn. Asking at another level costs a second build at the reference level, so the drawing asks only for a figure that is hovered, selected, or under a click.
+
+- **Hit test.** A click hits the figure when it is inside any outline hull. This replaces `posedUnderClick` (`SelectionSystem.cpp:101`) for a figure, and it follows the limbs, where today's test uses the rest silhouette.
+- **Outline.** The union of the outline hulls (`geometry::silhouetteOfTriangles` over their fans), built for the selected figure only and rebuilt when its key changes. It is injected at the figure's key as today, in pieces per slice for a seated figure. `behindOwner` stays true.
+- **`SelectionSystem.cpp:387-414` and `:1079-1103`** keep their shape; the per-template silhouette path stays for everything that is not a figure.
+
+### 5.12 Markers above the head
+
+`EpisodeMarkers.cpp:42-55` takes the marker's foot from the figure: the top of the head ellipsoid's outline (and of any hair mass above it), in view metres, returned by the build as `crown`. It follows the head when he sits or lies.
+
+### 5.13 Level of detail
+
+A 1.72 m figure is 0.84 m tall on screen (its height times `heightRatio`, plus the depth of its feet and head). That is 2 px at the far zoom, 20 px at the default (24 px/m), 81 px at 96 px/m, and 134 px at the near limit. The approved look was judged at 40 to 200 px; the play size it called normal, 80 px, is zoom 12 here, not the default.
+
+There is one figure, and no simpler copy of it for far zooms. It is thinned the way every other asset is: the def's `<detailLevels>` names the densities it is built at, `detailLevelFor` picks the level for the camera's density as for items, and each authored node carries a level-of-detail tag saying how close the camera has to be before the node is drawn. Which things drop at which density is data in the figure's and garments' files. The code holds no table of levels.
+
+**The tag** is `data-lod`'s, with its meaning unchanged ([Rotatable placed items](./rotatable-placed-items.md), section 6.8; `LodSvg.cpp`, Lua `path:setLod`): a number of pixels a metre, 0 or more, and the node is drawn at a level whose density is at or above it (`drawnAt` in `FigureDef.h`, the same `lod <= density` test `TessellatedPaths::meshesAt` makes). A node with no tag is 0, drawn at every level. A tag inside a tagged node takes the larger of the two, as an SVG element does from its groups: a decal's is the larger of its own and its piece's. In the XML the attribute is `lod`, since these are the def's own elements and not SVG; where one element stands for more than one drawn thing the attribute names which.
+
+| Node | Attribute | A level below the tag |
+|---|---|---|
+| A section key (4.4) | `lod` on `<key>` | lofts without that key. A part's first and last keys take no tag |
+| A part's rim, and its lit tone | `rimLod`, `toneLod` on `<part>` | draws the part with no rim; draws it flat in its full colour |
+| The head's rim, and its and its lumps' shading | `rimLod`, `toneLod` on `<head>` in the body file | the same, for the head, the ears, and the hair masses |
+| A joint's seam (5.7) | `seamLod` on the `<bone>` that starts at the joint | leaves the rim between the two parts as drawn |
+| A face feature (4.6) | `lod` on `<feature name>` | does not draw it |
+| A hair style's cover, shadow, edge line, shine, marks, each mass, the fall (4.5) | `lod` on each element | does not draw it |
+| A garment piece (4.7) | `lod` on `<piece>` | does not wear it: nothing stands off it |
+| A decal | `lod` on `<line>`, `<patch>`, `<ring>` | does not draw it |
+
+**Tessellation** is the one thing a tag cannot say, and it comes from the def too. `<tessellation>` inside `<figure>` holds six lists, each one whole number a detail level, in the levels' order:
+
+| List | What it sets | Range |
+|---|---|---|
+| `ringPoints` | points round a section ring (5.5) | 4 to 32 |
+| `roundEndRings` | rings in a round end; 0 is a flat end | 0 to 4 |
+| `midStations` | stations added between neighbouring keys | 0 to 4 |
+| `lumpPoints` | points round the head's outline and a lump's | 6 to 48 |
+| `coverColumns`, `coverRows` | the hair cover's quads round the head and up it (5.6) | 4 to 90, 1 to 6 |
+
+A list whose length is not the number of detail levels is a load error, as is a figure with no `<detailLevels>` or one that does not list 24, the density the outline hulls are cut at (5.11).
+
+**The shipped human** has levels 4, 8, 24, 48, 96 with these values. This table reads the data back; it is not in the code.
+
+| Level (px/m) | Figure height | Ring points | Stations | Round ends | Lump points | Cover | What its tags let in |
+|---|---|---|---|---|---|---|---|
+| 4 | under 7 px | 6 | end keys (the torso keeps its hips and shoulders) | flat | 8 | 8 x 1 | flat parts in their outermost colour, the hair cover, shirt, trousers, shoes; no rim |
+| 8 | 7 to 20 px | 6 | the same | flat | 10 | 12 x 1 | the torso's and head's rims |
+| 24 | 20 to 40 px | 8 | every key | 1 ring | 16 | 24 x 2 | every rim, two tones, seams, eyes as iris dots, ears, the bun, the belt, the open collar |
+| 48 | 40 to 81 px | 12 | keys and one between | 2 | 24 | 40 x 3 | eye whites, lash lines, brows, mouth, nose, the hair's forehead shadow, edge line and shine, the button line, the buckle |
+| 96 | over 81 px | 16 | the same | 2 | 30 | 60 x 3 | blush, eye glints, the hair's marks |
+
+The top level is the approved look. The lower rows are this design's and are judged on a labelled sheet in stage 1, at each level's own zoom. Two things differ from the first draft of this section: the hair cover is drawn at every level in coarse columns (a head "in the cover colour when seen from behind" would have been a second way to draw hair), and the torso keeps its hip and shoulder keys at the lowest levels, without which it is a straight tube from crotch to neck.
+
+**Measured** on the base human in the Settler outfit, walking (`FigureMesh.bench.cpp`, RelWithDebInfo; the counts are the frame mid-stride facing the viewer, the time is the mean over the cycle and 24 turns; the machine read `idle` before and `mostly-idle` after, and run to run the times moved by a third, so they are good as ratios between levels and not as a baseline):
+
+| Level (px/m) | Triangles | Vertices | One build |
+|---|---|---|---|
+| 4 | 142 | 202 | 0.11 ms |
+| 8 | 230 | 346 | 0.11 ms |
+| 24 | 2,483 | 3,490 | 0.8 ms |
+| 48 | 7,768 | 9,907 | 2.8 ms |
+| 96 | 10,428 | 12,801 | 3.5 ms |
+
+These are above this section's first estimates (1,200 at 24, 3,500 at 48, 7,000 at 96). Every hull is drawn three times (rim, shade, lit) as the estimate assumed, but there are more hulls than the approved look's 377: a station between keys doubles a part's segments at 48 and up, and each seam redraws its neighbour's segments clipped to a disc and to each of this part's hulls. The largest mesh the tests build is under 14,000 vertices, well inside the 65,535 one mesh can index. Against 5.15's budget, fifty figures at the default zoom are about 120,000 triangles where it supposed 60,000, and a walker's rebuild at 24 px/m costs 0.8 ms, so fifty walkers rebuilt in one frame would not fit 1 ms; package D's counters and the capture in 5.15 say what that costs on screen, and the seam redraw and the station between keys are the places to cut first.
+
+### 5.14 Caching
+
+| Kept per | What | Rebuilt when |
+|---|---|---|
+| figure def | parsed skeleton, body rules, clips, hair, face | Reload |
+| body | lengths, resolved sections, proxy radii | the body changes (never, today) |
+| body and outfit | layers per bone, stand-off stacking, visible stretches, resolved colours | the outfit changes |
+| figure key (5.1) | the mesh in view metres, the outline hulls, the crown, the slices | the key changes |
+
+A colonist standing, working at a held pose, sitting, or sleeping keeps one mesh for as long as he holds it; each frame costs a copy to the screen. A walker changes phase step most frames at walking speed, so he rebuilds most frames. That is the cost to measure. If it is too high the next step is a per-body cache of walk meshes by (phase step, turn step, level), filled as they are first needed; it is not built until a measurement asks for it.
+
+Meshes are kept on the CPU and go through the triangle batch every frame, moving or not. This is one route where today a colonist switches between two (instanced at rest, batched in motion).
+
+### 5.15 Budget and how it is measured
+
+What the route costs is not known. The triangle batch draws each triangle as an instanced quad (`InstancedEntityRenderer.cpp:818-820`), and [rotatable placed items](./rotatable-placed-items.md) section 9.3 turned the batch down for 200 items at 400,000 to 600,000 vertices a frame. No doc holds a measured per-colonist cost today.
+
+Expected counts: three colonists at the start, the `town` perf view's fifteen (a quarter of its sixty buildings; `test-base` takes `colonists=<n>`), herds of two to six deer. The budget this design sets: **fifty figures on screen at the default zoom inside 1 ms of CPU and with no change the `compare` verdict calls a regression.** At the default zoom that is about 120,000 triangles a frame as measured in 5.13 (2,480 a figure; this section first supposed 1,200); at the near limit three or four figures fit on screen at 10,400 each.
+
+The plan, under the repo's perf rules ([testing README](../../testing/README.md), the perf section):
+
+1. Stage 1 adds figure counters to `/api/state?what=uprights`: figures drawn, figure meshes rebuilt this frame, figure triangles, microseconds in figure builds, and part-order loops.
+2. A unit bench beside `AssetLoad.bench.cpp` times one build of the base human in the Settler outfit at each level, walking. This number does not need an idle machine to be useful as a ratio between levels.
+3. One capture pair, `main` against the branch, on the `town` view at zooms 3 and 8 with `--no-scroll`, only when `node scripts/machine-load.mjs` reads `idle` or `mostly-idle` before and after. The verdict comes from `node scripts/perf.mjs compare`.
+4. The PR's `Perf:` line says what was measured under which verdict. Worse under load is written as "worse under load, unconfirmed" and left to the nightly batch.
+
+## 6. Animals
+
+The red deer does not move to a skeleton in the first stages. It keeps its four SVG facings and its two motion files, drawn through the cutout path, until its own stage.
+
+Why this is not a second way to do one thing: `figure` and `simple` are two asset types, as `parts` and `simple` are, and the renderer picks by the def's type, never by a flag or a fallback. No asset is drawn both ways. The human's cutout art and clips are deleted outright in stage 1; the cutout code stays only because a shipped asset of another type still uses it, and it is deleted in the stage that moves the last one.
+
+What the skeleton needs for a quadruped, none of it new machinery: a spine that lies along the ground (a `rootPitch` of its own, or a `<spine axis="forward">`), four limbs mounted at its two ends, a head on a neck bone that pitches up, sections for a barrel and legs, a `walk` clip with four phase offsets where `alternate` gives two, and no face cheats (`lift` and `tip` 0). The length rule in 4.3 is the two-legged one; a quadruped's `<Body>` states its bone lengths directly as shares of shoulder height. This is the reason the skeleton is spine, head, and limbs in data and not a human in code.
+
+## 7. The two open branches
+
+Neither merges. Each has things the figure keeps, reworked, and things it replaces.
+
+**Draft PR 750, `kj/pose-height`** (lays a sleeper on the mattress top):
+
+| Its change | Under this design |
+|---|---|
+| `UsePose::height`, `<usePose height="0.36">` on the Straw Bed | Replaced by `on="mattress"`: the height is the part's top, read from the item (4.12) |
+| `CreaturePose::height`, `CreaturePose::RestsOn` | `RestsOn` kept, with the part's top in it |
+| `worldview::restingDrawKey` (key just after the item's front-most strip) | Kept as the rule for a figure resting on an item (5.9); it moves out of `PosedSprite.h` |
+| `worldview::poseRise`, `PosedSprite::pivotAt` (the sprite drawn higher by the view rule) | Replaced: the figure's root height is in the skeleton |
+| Its edits to `CreaturePose.test.cpp` and `PartsAsset.test.cpp` | The intent carries over to the new attributes |
+| Its edits to scenario 36, the dev log entry, `creature-motion.md` | Superseded by stage 1's |
+
+**Draft PR 749, `kj/colonist-sitting`** (seats a colonist on the Wooden Chair to eat; board item WOR-1482, colonist sitting):
+
+| Its change | Under this design |
+|---|---|
+| `sit`, `sit_left`, `sit_right` clips in `biped.motion.xml` | Replaced by the skeleton `sit` clip |
+| `<sittable comfort="60">` on the Wooden Chair, and its `<usePose>` | Kept, as `<usePose motion="sit" x="0" y="0.03" on="seat"/>` |
+| `UsePose::lift`, `CreaturePose::lift` | Replaced by `on` |
+| `CreaturePose::sortsAtPoint`, the `atPosition` argument of `dynamicDrawKey` | Replaced by slices (5.9). The branch could only say "behind the chair's near side" for one facing; slices order him among the chair's strips at any turn |
+| Its edits to `entity-capabilities.md`, `queries-and-chains.md`, `asset-definitions.md` | Kept, taken into stage 4 |
+
+Stage 1 takes `RestsOn` and `restingDrawKey` from 750 by hand. Stage 4 takes the chair's capability, its `usePose`, and the doc edits from 749 and closes WOR-1482. Both PRs are closed when their stage merges.
+
+## 8. Delivery
+
+Each stage is one PR that leaves the game working and looking no worse. Stages 2 to 8 each depend only on stage 1 unless noted, and may be built in any order.
+
+New code lives in `libs/assets/assets/figure/` (data, pose, geometry; no renderer types beyond `cedar::TessellatedMesh`, which `assets` already links for item views) and in `libs/world-view/world/rendering/` (the per-entity cache and the stream records). `sim` gets components and `creaturePose` only.
+
+### Stage 1: a skeleton colonist, replacing the old art
+
+A colonist stands, walks, works, and sleeps on the ground or in a bed at any turn, with the base body, the Bun hair, the content face, and the Settler outfit. Every colonist looks the same, as they do today.
+
+**Work packages**, which touch no file in common and can be built by separate agents:
+
+- **A. Data.** Create `figure/FigureDef.h` (the structs), `figure/FigureLoader.cpp/.h` (parse `<figure>`, `<Skeleton>`, `<Body>`, `<Clips>`, `<Face>`, `<Hair>`, and the `garment` type; validation into the registry's report), `figure/FigureLoader.test.cpp`, and `figure/Figure.test.h` (the shipped human, loaded for the figure tests and the bench). Create `Human/skeleton.xml`, `body.xml`, `clips.xml` (stand, walk, work, workAtSurface, sleep), `face.xml`, `hair.xml` (Bun), and `assets/world/garments/Shirt`, `Trousers`, `Shoes`. Change `AssetDefinition.h` (the two types, the figure fields), `AssetRegistry.cpp` (dispatch to the loader), `CreatureConfigFiles.cpp/.test.cpp` (skip files named in `<figure>`), `AssetValidator.cpp` (the two type names), `TreeDefSchema.cpp` (a figure's detail levels are its own). Built. The Human def stays `simple` with its sprite fields and carries `<figure>` beside them (4.1), so the game draws the old colonist until D.
+- **B. Pose and geometry.** Create `ViewProjection.h`, `figure/FigureBody.cpp/.h` (4.3, 4.4), `figure/FigurePose.cpp/.h` (5.2, 5.3), `figure/FigureLoft.cpp/.h` (5.4, 5.5), `figure/FigureHead.cpp/.h` (5.6), `figure/FigureOrder.cpp/.h` (5.8), `figure/FigureMesh.cpp/.h` (5.7, 5.13; returns mesh, outline hulls, crown), each with a test file, and `figure/FigureMesh.bench.cpp`. Lift `appendConvexFill` and `shaded` out of `ItemView.cpp` into a shared header. Tests hold: the base human's lengths and sections (the tables in 4.3 and 4.4); a joint's height unchanged by the reach rule and its ground distance times 0.8; a lying figure true; no order loop over the walk at 24 turns; `strength` 1 facing and 0 away and lying; a mesh under 65,535 vertices at every level; a node tagged for a level absent below it and present at it; a tessellation list of the wrong length a load error; the walk's planted foot still. Built. The signature D builds on is `buildFigureMesh(const FigureMeshArgs&)` in `figure/FigureMesh.h`.
+- **C. Sim.** Change `CreaturePose.h/.cpp` (4.12) and `CreaturePose.test.cpp` (extend: the bed gives a turn and a `RestsOn` with the mattress top; a work target with no `usePose` gives a turn toward it), `AnimationState.h` (the eased turn), `PartsAsset.cpp/.test.cpp` (`facing`, `on`, `hands`; `turns` removed), `StrawBed.xml`, `SleepingSpot.xml`, `Workbench.xml`.
+- **D. Drawing.** Create `world-view/.../FigureDrawing.cpp/.h` (key, cache, records, counters) with a test. Change `DynamicEntityRenderSystem.cpp/.test.cpp` (a figure def goes to `FigureDrawing`; the walk-phase tests at `:372-387` move to it), `EntitySprite.h`, `WorldDepthSort.cpp/.test.cpp` (`:85`, the colonist's key is his origin), `InstancedEntityRenderer.cpp` (emit a figure mesh), `TemplateBounds.h`. Flip `Human.xml` to `<assetType>figure</assetType>` and delete its `svgPath`, `motion`, and `worldHeight`, the four facing defs, the five SVGs, `biped.motion.xml`, and `HumanDirectionalAssets.test.cpp`; then make a `<figure>` on a def of another type a load error. Depends on B's `FigureMesh.h` signature.
+- **E. Readers.** Change `SelectionSystem.cpp/.test.cpp` (`:487, 501`), `EpisodeMarkers.cpp/.test.cpp`, `apps/asset-manager/AssetThumbnail.cpp` and `AssetDetailView.cpp` (a figure def draws its mesh at turn 30 and plays the picked clip; the clip picker lists the figure's clips). Depends on D.
+
+**Docs.** Narrow `creature-motion.md` to animals. Update `docs/public/data/asset-definitions.md` (`usePose`, the `figure` and `garment` types) and add `docs/public/data/figures.md` and `garments.md`. A dev log entry.
+
+**Scenario 36** is rewritten: the asset manager shows `Human` with clips stand, walk, work, sleep and no facing rows; in the game he strides the way he walks at eight headings, with no snap between them; he faces the bush he harvests and one arm swings; he lies on the ground and on the Straw Bed with his head at the head end at turns 0, 90, 135, and 250; the outline follows his limbs; a click on a raised arm selects him; the marker sits above his head standing and lying. Scenarios 22, 25 (steps 16 and 17), and 32 are run unchanged.
+
+**Looks to judge**, on one labelled sheet: the figure at each detail level at that level's zoom, beside today's colonist at the same zoom; the walk in motion at 2 m/s (open question 1).
+
+### Stage 2: the body generator
+
+Every colonist gets a rolled body and skin. Create `ecs/components/Body.h`, `figure/BodyRoll.cpp/.h/.test.cpp` (same seed, same body; every draw inside its range). Change `body.xml` (ranges, palettes), `GameScene.cpp` (`spawnColonist`), `FigureDrawing.cpp` (read `Body`), `DevCommandHandler.cpp` (`/api/dev/colonist` takes body parameters; the colonists view reports them). Hair stays Bun for everyone until stage 5.
+
+New scenario `38-colonist-bodies.md`: spawn six colonists; they differ in height, build, and skin; the tallest and shortest stand beside a wall of known height and read right; each one walks, works, and sleeps; a relaunch gives the same six.
+
+### Stage 3: garments and outfits
+
+Create the remaining garment defs (Underclothes, Boots, LongCoat, PaddedJacket, Breastplate, Helmet, Backpack), `figure/FigureGarments.cpp/.h/.test.cpp` (hang, cap, pack, shell, cover, decals; any order of the garments on the lean, heavy, and brawny extremes leaves no layer inside another), `ecs/components/Worn.h`. Change `FigureLoft.cpp` (layers beyond one per bone), `Human.xml` (the six outfits), `GameScene.cpp` (a rolled starting outfit and colours), `GearTabView.cpp` (lists what is worn; its fixed silhouette is deleted when the stage 8 preview replaces it). Touches `FigureLoft` and `FigureHead` (the helmet cover), so it does not run beside stage 5.
+
+Scenario 38 gains: `/api/dev/wear?colonist=<id>&outfit=<name>` puts each outfit on a lean and a heavy colonist; nothing shows through; the coat's skirt holds both legs through a walk; the backpack reads from behind.
+
+### Stage 4: sitting on chairs
+
+Absorbs WOR-1482 (colonist sitting). Create `figure/FigureSlices.cpp/.h/.test.cpp` (5.9; a seated figure at 24 turns gives slices in non-decreasing strip order, and facing away has his trunk before the back rail's strip). Change `clips.xml` (`sit`), `FigurePose.cpp` (the seated pin), `FigureDrawing.cpp` (several records a figure), `SelectionSystem.cpp` (an outline piece per slice), `Chair.xml` (the capability and `usePose` from PR 749), and the docs 749 edited. Open question 2 (the seat's height) is settled first.
+
+New scenario `39-colonists-sit.md`: he eats seated at chair turns 0, 35, 150, and 250; he is behind the back rail when it is toward the viewer and in front of it otherwise; his feet are on the ground; he stands and walks off.
+
+### Stage 5: hair styles, beards, and the helmet's edge
+
+Change `hair.xml` (all styles), `FigureHead.cpp/.test.cpp` (masses, the fall, marks, shine, beards, `partDrop`), `BodyRoll.cpp` (hair style, colour, beard), `FigureOrder.cpp` (the hair fall's rule). The Bob and Crest styles and beards at three-quarter turns are known defects (section 9); the stage either fixes them or leaves those styles out of the generator's draw (open question 7).
+
+Scenario 38 gains: twelve colonists from behind are told apart by hair; each style at turns 0, 60, 90, 135, 180; a helmet hides the hair it covers.
+
+### Stage 6: moods as posture
+
+Change `clips.xml` (postures), `Human.xml` (the `<postures>` table), `face.xml` (all expressions), `FigurePose.cpp/.test.cpp` (laying a posture over a clip), `FigureHead.cpp` (expression shapes), `FigureDrawing.cpp` (posture in the key). Scenario 32 gains: at the default zoom a colonist in an episode reads as upset from his stance alone, before the marker is looked for; zoomed in, his face matches.
+
+### Stage 7: carrying
+
+Change `clips.xml` (`carry`), `FigurePose.cpp` (hands holding), `FigureOrder.cpp/.test.cpp` (the carried-item rules), `FigureMesh.cpp` (a carried item as a part), `DynamicEntityRenderSystem.cpp` (the skip at `:64-76` becomes "drawn by its carrier"). Scenario 01 (craft an axe and a box) gains a step: the crate he hauls is seen against his chest from the front and hidden behind him from the back.
+
+### Stage 8: the asset manager's figure preview
+
+Create `apps/asset-manager/FigurePreview.cpp/.h` (a turn slider, the clip and posture pickers, body sliders, an outfit picker, a skeleton overlay showing true against drawn joints, and the figure stats). Change `AssetDetailView.cpp`. Scenario 06 gains the figure steps. Needs stages 2 and 3 for its body and outfit controls.
+
+### Stage 9: animals
+
+Move the red deer to a skeleton (section 6), then delete the cutout system (section 1). Its own design pass comes first: a deer's sections and gait were not part of the approved look.
+
+## 9. Known defects carried from the approved look
+
+These are open work, each to be fixed or accepted in the stage named.
+
+| Defect | Stage |
+|---|---|
+| The Bob and Crest hair styles do not read well | 5 |
+| Beards at three-quarter turns | 5 |
+| A backpack passes through a chair's back, and lies under a sleeper | 4, 3 |
+| Ball pauldrons look like balls | 3 |
+| A short person's seated feet are off the ground | 4 |
+| The enlarged head makes a figure stand taller than its stated height | accepted, or 2 |
+| 7 of 432 sit, lie, and carry cases have a part-order loop | 4, 7 |
+| The shin's drawn length varies up to 16% through the walk (the reach rule shortens a swinging shin: 0.308 to 0.368 m on the base human) | 1 |
+| A planted foot drifts 3 to 5 cm a step | 1 |
+| The walk was never watched in motion | 1 |
+| A pose change (stand to walk, walk to work) is instant | not planned; a short blend of channel values is the fix if it reads badly |
+
+## 10. Open questions
+
+1. **Colonists walk at 2 metres a second, and the approved walk takes small steps** (about 0.6 m for two steps on the base person). At that speed the legs would cycle more than three times a second. Should the steps get bigger, or the colonists slower? Recommended: bigger steps (roughly double the leg swing, about two cycles a second), looked at in motion before stage 1 merges; walking speed stays.
+2. **The Wooden Chair's seat is 0.26 m off the ground**, about shin height on these people, so a sitter's knees are up and his feet tuck under. The approved look sat on a 0.45 m seat, where short people's feet hung in the air. Recommended: raise the chair's seat to about 0.34 m, the height where the base person's feet rest flat.
+3. **At the normal zoom a colonist is about 20 pixels tall**, a quarter of the size the look was approved at. Faces cannot show at that size; they appear as the player zooms in. Is that acceptable, with mood read from stance at the normal zoom? Recommended: yes, and no change to the zoom range.
+4. **The deer stays hand-drawn** for now, so two ways of animating creatures exist until its own stage. Recommended: accept, and do the deer after sitting and outfits, since animals were not part of the approved look.
+5. **Should the crew-picking screen and the colonist panels show the person** (today they show a disc with initials)? If yes, a person's body is decided when the crew is picked, not when they land. Recommended: yes, as a head-and-shoulders picture, after hair styles are in.
+6. **Which moods get which stance?** Recommended: content when mood is fine, tired when low or very low, hurt when collapsing, upset during a low-mood episode. The joyful stance (arms up) waits until the game has a moment of joy to show it at.
+7. **Two hair styles (the bob and the crest) and beards seen at an angle did not look right.** Hold them back until fixed, or ship them? Recommended: hold them back; five styles carry identity well enough.
+8. **Should colonists cast a soft shadow on the ground?** Nothing in the game does today, furniture included. Recommended: not for colonists alone; decide it for furniture and colonists together, later.
+9. **Which carried things show?** Recommended: anything hauled in both arms is drawn against the chest; small things held in one hand are not drawn yet.

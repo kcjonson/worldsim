@@ -1,0 +1,151 @@
+#include "assets/figure/FigureOrder.h"
+
+#include "assets/ViewProjection.h"
+
+#include <glm/geometric.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <map>
+
+namespace assets {
+
+	namespace {
+
+		// Two parts whose closest spheres are further apart than this many radii are not ordered.
+		constexpr float kFarthestGap = 1.2F;
+		// The least difference along the view ray, and then of the parts' keys, that orders a pair.
+		constexpr float kLeastDepth = 0.015F;
+		constexpr float kLeastKey = 0.01F;
+
+		struct Extent {
+			glm::vec2 low{std::numeric_limits<float>::max()};
+			glm::vec2 high{std::numeric_limits<float>::lowest()};
+			float	  key = 0.0F;
+		};
+
+		Extent extentOf(std::span<const OrderProxy> proxies, const ViewConfig& view) {
+			Extent extent;
+			float  key = 0.0F;
+			for (const OrderProxy& proxy : proxies) {
+				const glm::vec2 screen = projectToView(proxy.point, view);
+				const float		reach = proxy.radius * 1.1F + 0.02F;
+				extent.low = glm::min(extent.low, screen - reach);
+				extent.high = glm::max(extent.high, screen + reach);
+				key += viewDepth(proxy.point, view);
+			}
+			extent.key = proxies.empty() ? 0.0F : key / static_cast<float>(proxies.size());
+			return extent;
+		}
+
+		/// 1 when `first` is nearer the viewer than `second`, -1 when further, 0 when the pair is not ordered.
+		int nearer(std::span<const OrderProxy> first, std::span<const OrderProxy> second, const Extent& firstExtent, const Extent& secondExtent, const ViewConfig& view) {
+			if (firstExtent.high.x < secondExtent.low.x || secondExtent.high.x < firstExtent.low.x || firstExtent.high.y < secondExtent.low.y ||
+				secondExtent.high.y < firstExtent.low.y) {
+				return 0;
+			}
+			float			  best = std::numeric_limits<float>::max();
+			const OrderProxy* firstClosest = nullptr;
+			const OrderProxy* secondClosest = nullptr;
+			for (const OrderProxy& one : first) {
+				for (const OrderProxy& other : second) {
+					const float gap = glm::distance(projectToView(one.point, view), projectToView(other.point, view)) / (one.radius + other.radius);
+					if (gap < best) {
+						best = gap;
+						firstClosest = &one;
+						secondClosest = &other;
+					}
+				}
+			}
+			if (firstClosest == nullptr || best > kFarthestGap) {
+				return 0;
+			}
+			const float depth = viewDepth(firstClosest->point, view) - viewDepth(secondClosest->point, view);
+			if (std::abs(depth) > kLeastDepth) {
+				return depth > 0.0F ? 1 : -1;
+			}
+			const float key = firstExtent.key - secondExtent.key;
+			return std::abs(key) > kLeastKey ? (key > 0.0F ? 1 : -1) : 0;
+		}
+
+	} // namespace
+
+	PartOrder orderParts(std::span<const OrderPart> parts, const ViewConfig& view) {
+		const size_t		count = parts.size();
+		std::vector<Extent> extents;
+		for (const OrderPart& part : parts) {
+			extents.push_back(extentOf(part.proxies, view));
+		}
+
+		// Each arm against the torso, judged once with all the arm's spheres together.
+		std::map<int, int> armSide;
+		const auto		   torso = std::ranges::find(parts, true, &OrderPart::torso);
+		if (torso != parts.end()) {
+			std::map<int, std::vector<OrderProxy>> arms;
+			for (const OrderPart& part : parts) {
+				if (part.arm && part.group >= 0) {
+					arms[part.group].insert(arms[part.group].end(), part.proxies.begin(), part.proxies.end());
+				}
+			}
+			for (const auto& [group, proxies] : arms) {
+				armSide[group] = nearer(proxies, torso->proxies, extentOf(proxies, view), extents[static_cast<size_t>(torso - parts.begin())], view);
+			}
+		}
+
+		// after[i][j]: part i is drawn after part j.
+		std::vector<std::vector<bool>> after(count, std::vector<bool>(count, false));
+		for (size_t first = 0; first < count; ++first) {
+			for (size_t second = first + 1; second < count; ++second) {
+				const OrderPart& one = parts[first];
+				const OrderPart& other = parts[second];
+				int				 side = 0;
+				if (one.trunk && other.arm && armSide.contains(other.group)) {
+					side = -armSide[other.group];
+				} else if (other.trunk && one.arm && armSide.contains(one.group)) {
+					side = armSide[one.group];
+				} else {
+					side = nearer(one.proxies, other.proxies, extents[first], extents[second], view);
+				}
+				if (side > 0) {
+					after[first][second] = true;
+				} else if (side < 0) {
+					after[second][first] = true;
+				}
+			}
+		}
+
+		PartOrder		  result;
+		std::vector<bool> left(count, true);
+		int				  lastGroup = -1;
+		for (size_t drawn = 0; drawn < count; ++drawn) {
+			size_t pick = count;
+			bool   pickReady = false;
+			bool   pickSame = false;
+			for (size_t part = 0; part < count; ++part) {
+				if (!left[part]) {
+					continue;
+				}
+				bool ready = true;
+				for (size_t other = 0; other < count && ready; ++other) {
+					ready = !(after[part][other] && left[other]);
+				}
+				const bool same = ready && lastGroup >= 0 && parts[part].group == lastGroup;
+				if (pick == count || (ready && !pickReady) || (ready == pickReady && same && !pickSame) ||
+					(ready == pickReady && same == pickSame && extents[part].key < extents[pick].key)) {
+					pick = part;
+					pickReady = ready;
+					pickSame = same;
+				}
+			}
+			if (!pickReady) {
+				++result.loops;
+			}
+			left[pick] = false;
+			result.order.push_back(pick);
+			lastGroup = parts[pick].group;
+		}
+		return result;
+	}
+
+} // namespace assets

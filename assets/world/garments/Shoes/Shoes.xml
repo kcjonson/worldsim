@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Shoes - low leather shoes. -->
+<AssetDefinitions>
+  <AssetDef>
+    <defName>Shoes</defName>
+    <label>Shoes</label>
+    <assetType>garment</assetType>
+    <garment fits="Human">
+      <color name="main" value="#5B4130"/>
+      <piece bone="foot" from="0" to="1" standOff="0.008"/>
+    </garment>
+  </AssetDef>
+</AssetDefinitions>

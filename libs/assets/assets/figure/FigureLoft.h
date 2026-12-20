@@ -1,0 +1,115 @@
+#pragma once
+
+// Lofted parts and the garment layers on them (docs/technical/rendering/skeleton-figures.md, sections 5.4 and 5.5):
+// a part is a few cross-sections along a bone, a garment piece a layer standing off it, and along one bone only the
+// outermost layer shows.
+
+#include "assets/figure/FigureBody.h"
+#include "assets/figure/FigureDef.h"
+
+#include <cedar/graphics/Color.h>
+
+#include <glm/vec3.hpp>
+
+#include <cstddef>
+#include <span>
+#include <vector>
+
+namespace assets {
+
+	/// A bone's part in the world: its ends, its axes, and its sections.
+	struct LoftSpec {
+		glm::vec3					start{0.0F};
+		glm::vec3					along{0.0F};  ///< unit, start toward end
+		glm::vec3					across{0.0F}; ///< unit, the figure's left made square to `along`
+		glm::vec3					front{0.0F};  ///< unit, the part's front
+		float						length = 0.0F;
+		std::span<const SectionKey> keys;
+		float						exponent = 2.0F;
+		bool						roundStart = false;
+		bool						roundEnd = false;
+	};
+
+	/// The part from `start` to `end` with the figure's left `left`, or `alternate` where the bone lies along it. A
+	/// trunk part's front is `along x across`; a limb's is `across x along`.
+	[[nodiscard]] LoftSpec makeLoftSpec(glm::vec3 start, glm::vec3 end, glm::vec3 left, glm::vec3 alternate, bool trunk);
+
+	struct LoftSection {
+		float width = 0.0F;
+		float depth = 0.0F;
+		float forward = 0.0F;
+	};
+
+	/// The keys at `at`, by a Catmull-Rom spline with one-sided end tangents. `keys` has at least two.
+	[[nodiscard]] LoftSection sectionAt(std::span<const SectionKey> keys, float at);
+
+	/// How finely one detail level cuts a part (FigureTessellation).
+	struct LoftDetail {
+		int ringPoints = 16;
+		int roundEndRings = 2;
+		int midStations = 1;
+	};
+
+	/// A layer's stand-off along its stretch: `start` at `from` to `end` at `to`.
+	struct StandOff {
+		float from = 0.0F;
+		float to = 1.0F;
+		float start = 0.0F;
+		float end = 0.0F;
+
+		[[nodiscard]] float at(float fraction) const;
+	};
+
+	struct LoftGeometry {
+		std::vector<std::vector<glm::vec3>> rings; ///< in order along the bone, the rings of a rounded end included
+		std::vector<glm::vec3>				centres;
+	};
+
+	/// The rings of `spec` between two fractions of its bone, its sections grown by `standOff`.
+	[[nodiscard]] LoftGeometry loftGeometry(const LoftSpec& spec, float from, float to, const StandOff& standOff, const LoftDetail& detail);
+
+	struct SurfacePoint {
+		glm::vec3 point{0.0F};
+		glm::vec3 normal{0.0F};
+	};
+
+	/// The point on the part's surface at a fraction along it and a bearing round it (degrees, 0 its front, positive
+	/// toward the figure's left), lifted off it by `lift`.
+	[[nodiscard]] SurfacePoint surfaceAt(const LoftSpec& spec, const StandOff& standOff, float fraction, float bearingDegrees, float lift);
+
+	/// A garment as one figure wears it: its def and its colours with the wear's overrides applied.
+	struct FigureWorn {
+		const GarmentDef*		  garment = nullptr;
+		std::vector<cedar::Color> colors;
+	};
+
+	/// `garment` as `wear` wears it.
+	[[nodiscard]] FigureWorn wornGarment(const GarmentDef& garment, const OutfitWearDef& wear);
+
+	/// One layer on a bone's part: the bare body (no piece), or a garment's piece.
+	struct PartLayer {
+		StandOff			   standOff;
+		cedar::Color		   color;
+		int					   rank = 0;
+		const FigureWorn*	   worn = nullptr;
+		const GarmentPieceDef* piece = nullptr;
+	};
+
+	/// A stretch of a bone and the layer that shows on it.
+	struct PartStretch {
+		size_t layer = 0;
+		float  from = 0.0F;
+		float  to = 1.0F;
+	};
+
+	struct DressedBone {
+		std::vector<PartLayer>	 layers; ///< the bare body first
+		std::vector<PartStretch> stretches; ///< in order along the bone
+	};
+
+	/// Every bone's layers and visible stretches under `outfit` (innermost garment first), with the pieces a level of
+	/// `pixelsPerMeter` draws.
+	[[nodiscard]] std::vector<DressedBone>
+	dressFigure(const FigureDef& figure, std::span<const FigureWorn> outfit, cedar::Color skin, float pixelsPerMeter);
+
+} // namespace assets

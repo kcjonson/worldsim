@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The human's hair (skeleton-figures.md, section 4.5). An edge is a cover's lower edge: its elevation by
+     bearing round the head, the two sides alike. Each part of a style has a lod, the screen density in pixels a
+     metre it is first drawn at. -->
+<Hair>
+  <edge name="back">
+    <at bearing="0" low="54"/>
+    <at bearing="30" low="50"/>
+    <at bearing="60" low="33"/>
+    <at bearing="85" low="11"/>
+    <at bearing="100" low="-2"/>
+    <at bearing="125" low="-22"/>
+    <at bearing="180" low="-26"/>
+  </edge>
+
+  <style name="Bun" label="Hair in a bun" ears="true">
+    <cover edge="back"/>
+    <shadow lod="48"/>
+    <edgeLine lod="48"/>
+    <shine lod="48"/>
+    <marks kind="radial" lod="96"/>
+    <mass bearing="180" elevation="62" reach="1.1" radii="0.058 0.058 0.058" lod="24"/>
+  </style>
+</Hair>

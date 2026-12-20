@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Shirt - a loose shirt, open at the collar and buttoned down the front, its sleeves ending below the
+     elbow. A piece covers a bone between two fractions along it, standing off the body by metres; a lod is the
+     screen density, in pixels a metre, a piece or a mark on it is first drawn at. -->
+<AssetDefinitions>
+  <AssetDef>
+    <defName>Shirt</defName>
+    <label>Shirt</label>
+    <assetType>garment</assetType>
+    <garment fits="Human">
+      <color name="main" value="#C8623F"/>
+      <color name="trim" value="#7D3A24"/>
+      <piece bone="torso" from="0.36" to="1" standOff="0.012">
+        <patch color="skin" rim="true" points="0.985,-32 0.86,0 0.985,32 1,14 1,-14" lod="24"/>
+        <line color="trim" width="0.01" points="0.86,0 0.74,0 0.62,0 0.5,0 0.38,0" lod="48"/>
+      </piece>
+      <piece bone="upperArm" from="0" to="1" standOff="0.011"/>
+      <piece bone="forearm" from="0" to="0.45" standOff="0.011 0.016"/>
+    </garment>
+  </AssetDef>
+</AssetDefinitions>

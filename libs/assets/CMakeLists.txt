@@ -20,6 +20,13 @@ add_library(assets
     assets/MeshSilhouette.cpp
     assets/SilhouettePrewarm.cpp
     assets/ViewConfig.cpp
+    assets/figure/FigureBody.cpp
+    assets/figure/FigureHead.cpp
+    assets/figure/FigureLoader.cpp
+    assets/figure/FigureLoft.cpp
+    assets/figure/FigureMesh.cpp
+    assets/figure/FigureOrder.cpp
+    assets/figure/FigurePose.cpp
     assets/GroundTint.cpp
     assets/GroundTransition.cpp
     assets/TessellatedPaths.cpp

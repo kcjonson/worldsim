@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The human's skeleton (docs/technical/rendering/skeleton-figures.md, section 4.2): a spine, a head, and two
+     limbs a side. Lengths are names the body derives (body.xml). A bone's seam is the radius round the joint it
+     starts at inside which a neighbour of the same colour hides the rim between them. -->
+<Skeleton>
+  <root name="hips" footClearance="0.05"/>
+  <spine name="torso" from="hips" to="neck" length="spine" below="0.10"/>
+  <head name="head" from="neck" bone="neck" length="neck" partTo="0.62"
+        radiusAcross="0.125" radiusFront="0.14" radiusUp="0.135"/>
+
+  <limb name="leg" joint="hip" sides="left right" mount="hips" across="hipOffset" up="-0.02"
+        bend="back" lowerOutShare="0.4">
+    <bone name="thigh" length="thigh" to="knee" seam="thighTop*1.7+0.03" seamLod="24"/>
+    <bone name="shin" length="shin" to="ankle" seam="knee+0.03" seamLod="24"/>
+    <bone name="foot" length="foot" to="toe" end="foot" along="0.02" seam="0.07" seamLod="24"/>
+  </limb>
+  <limb name="arm" joint="shoulder" sides="left right" mount="neck" across="shoulderOffset" up="-0.055"
+        bend="forward" lowerOutShare="0.3">
+    <bone name="upperArm" length="upperArm" to="elbow" seam="armTop*2.1+0.03" seamLod="24"/>
+    <bone name="forearm" length="forearm" to="wrist" seam="elbow+0.04" seamLod="24"/>
+    <bone name="hand" length="hand" to="hand" end="straight" seam="0.05" seamLod="24"/>
+  </limb>
+</Skeleton>

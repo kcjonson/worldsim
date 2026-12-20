@@ -1,0 +1,65 @@
+#pragma once
+
+// A skeleton figure's mesh at one pose (docs/technical/rendering/skeleton-figures.md, section 5): the clip posed, the
+// parts lofted and dressed, ordered back to front, and drawn as triangles with their rims, tones, seams, and marks.
+//
+// There is one figure, cut for each of its def's <detailLevels>: a node of its data is drawn at a level when its
+// `lod` is at or below the level's density (FigureDef.h), and how finely a level is cut is the def's <tessellation>.
+
+#include "assets/ViewConfig.h"
+#include "assets/figure/FigureBody.h"
+#include "assets/figure/FigureDef.h"
+#include "assets/figure/FigureLoft.h"
+#include "assets/figure/FigurePose.h"
+
+#include <cedar/vector/Types.h>
+
+#include <glm/vec2.hpp>
+
+#include <cstdint>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace assets {
+
+	struct FigureMeshArgs {
+		const FigureDef&  figure;
+		const FigureBody& body; ///< resolveBody's, for this figure
+		/// What is worn, innermost first (wornGarment); empty for the bare body.
+		std::span<const FigureWorn> outfit;
+		const ClipDef&				clip;
+		float						phase = 0.0F; ///< cycles of the clip; only its fraction counts
+		/// Clockwise seen from above, 0 facing the viewer (down the screen).
+		float	   turnRadians = 0.0F;
+		FigurePins pins;
+		/// The face; null for the clip's own, or `content` when the clip forces none.
+		const ExpressionDef* expression = nullptr;
+		/// An index into the figure's detailLevels (detailLevelFor).
+		uint8_t level = 0;
+		/// Also return the outline hulls, which costs a second build when `level` is not the reference level.
+		bool			  outlineHulls = false;
+		const ViewConfig& view;
+	};
+
+	struct FigureMesh {
+		/// Triangles with a colour a vertex, in view metres (x right, y down the screen) from the figure's origin on
+		/// the ground: the point under its root joint, or under its head's centre for a lying clip. In painting order.
+		cedar::TessellatedMesh mesh;
+		/// The convex polygons whose union is the figure's outline, rims included, in the mesh's frame, cut at the
+		/// reference level (referenceDetailLevel) whatever level the mesh is. Empty unless asked for.
+		std::vector<std::vector<glm::vec2>> outlineHulls;
+		/// The top of the head and its hair on the screen, in the mesh's frame: where a marker above the head stands.
+		glm::vec2 crown{0.0F};
+		/// Parts the order had to draw before something they follow (FigureOrder.h); 0 for a clean order.
+		int orderLoops = 0;
+		/// Why there is no mesh: the level is not one of the figure's, or the mesh has more vertices than 16-bit
+		/// indices reach. Empty for a mesh.
+		std::string error;
+	};
+
+	/// A figure seated in an item will be cut into slices of this mesh, one an index range (section 5.9); they will
+	/// be returned beside `mesh`.
+	[[nodiscard]] FigureMesh buildFigureMesh(const FigureMeshArgs& args);
+
+} // namespace assets

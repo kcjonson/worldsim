@@ -1,10 +1,12 @@
 #include "assets/ItemView.h"
 
+#include "assets/ConvexFill.h"
 #include "assets/DepthStrips.h"
 #include "assets/DetailLevels.h"
 #include "assets/FaceTone.h"
 #include "assets/PointTurn.h"
 #include "assets/StrokeBands.h"
+#include "assets/ViewProjection.h"
 
 #include <boolean/RingBoolean.h>
 #include <core/Vec2i64.h>
@@ -26,33 +28,10 @@ namespace assets {
 
 		constexpr float kInfinity = std::numeric_limits<float>::infinity();
 
-		cedar::Color shaded(cedar::Color color, float shade) {
-			return {std::min(color.r * shade, 1.0F), std::min(color.g * shade, 1.0F), std::min(color.b * shade, 1.0F), color.a};
-		}
-
-		/// Triangles with 32-bit indices while a view is put together; it becomes a 16-bit mesh at the end.
-		struct WorkMesh {
-			std::vector<glm::vec2>		   positions;
-			std::vector<cedar::Color> colors;
-			std::vector<uint32_t>		   indices;
+		/// A view's triangles while it is put together.
+		struct WorkMesh : TriangleWork {
 			/// A shape of a drawing that came back from tessellation without its fill or stroke, as the refusal names it.
 			std::optional<std::string> lostShape;
-
-			uint32_t add(glm::vec2 position, cedar::Color color) {
-				positions.push_back(position);
-				colors.push_back(color);
-				return static_cast<uint32_t>(positions.size() - 1);
-			}
-
-			void append(const cedar::TessellatedMesh& mesh) {
-				const auto base = static_cast<uint32_t>(positions.size());
-				for (size_t i = 0; i < mesh.vertices.size(); ++i) {
-					add(mesh.vertices[i], mesh.hasColors() ? mesh.colors[i] : cedar::Color::white());
-				}
-				for (const uint16_t index : mesh.indices) {
-					indices.push_back(base + index);
-				}
-			}
 		};
 
 		/// The points `inward` of a line through `point` (distance >= 0) are kept.
@@ -243,19 +222,6 @@ namespace assets {
 			out.append(mesh);
 		}
 
-		void appendConvexFill(const std::vector<glm::vec2>& ring, cedar::Color color, WorkMesh& out) {
-			if (ring.size() < 3) {
-				return;
-			}
-			const uint32_t first = out.add(ring[0], color);
-			uint32_t	   previous = out.add(ring[1], color);
-			for (size_t i = 2; i < ring.size(); ++i) {
-				const uint32_t current = out.add(ring[i], color);
-				out.indices.insert(out.indices.end(), {first, previous, current});
-				previous = current;
-			}
-		}
-
 		/// Whether a shape's fill has area to draw: a subpath of three or more points enclosing some. A fill along a line
 		/// (an open polyline filled by default) draws nothing, and that is no loss.
 		bool fillHasArea(const cedar::LoadedSVGShape& shape) {
@@ -338,7 +304,6 @@ namespace assets {
 			WorkMesh			  out;
 			const PartPlacement&  placement = parts.placements[placementIndex];
 			const PartDefinition& part = parts.parts[placement.part];
-			const float			  ratio = config.heightRatio;
 			const float			  height = part.topMeters - part.bottomMeters;
 
 			for (const VisibleFace& face : faces) {
@@ -373,7 +338,7 @@ namespace assets {
 			// The top: drawn over the footprint's bounding box, turned with the placement and the item, lifted, and clipped
 			// to the lifted footprint, as a side's art is clipped to its face.
 			const std::vector<glm::vec2> footprint = turnedFootprint(parts, placementIndex, turnRadians);
-			const glm::vec2				 lift{0.0F, -part.topMeters * ratio};
+			const glm::vec2				 lift = projectToView({0.0F, 0.0F, part.topMeters}, config);
 			std::vector<glm::vec2>		 top;
 			for (const glm::vec2& point : footprint) {
 				top.push_back(point + lift);
@@ -401,7 +366,7 @@ namespace assets {
 			}
 			std::vector<glm::vec2> projected;
 			for (const glm::vec2& point : footprint) {
-				projected.push_back(point + glm::vec2{0.0F, -part.bottomMeters * ratio});
+				projected.push_back(projectToView({point, part.bottomMeters}, config));
 				projected.push_back(point + lift);
 			}
 			appendClosedStroke(convexHull(std::move(projected)), config.outlineColor, config.outlineWidthMeters, out);
@@ -618,8 +583,8 @@ namespace assets {
 			std::vector<glm::vec2> lifted;
 			lifted.reserve(ring.size() * 2);
 			for (const glm::vec2& point : ring) {
-				lifted.emplace_back(point.x, point.y - part.bottomMeters * config.heightRatio);
-				lifted.emplace_back(point.x, point.y - part.topMeters * config.heightRatio);
+				lifted.push_back(projectToView({point, part.bottomMeters}, config));
+				lifted.push_back(projectToView({point, part.topMeters}, config));
 			}
 			return convexHull(std::move(lifted));
 		}
@@ -672,7 +637,7 @@ namespace assets {
 				const glm::vec2 left = end;
 				const glm::vec2 right = start;
 				const glm::vec2 unit = (right - left) / length;
-				const glm::vec2 leftTop{left.x, left.y - part.topMeters * config.heightRatio};
+				const glm::vec2 leftTop = projectToView({left, part.topMeters}, config);
 				VisibleFace		face;
 				face.placement = placementIndex;
 				face.face = index;
@@ -920,8 +885,8 @@ namespace assets {
 			const PartDefinition&  part = parts.parts[parts.placements[placement].part];
 			std::vector<geometry::Vec2i64> lifted;
 			for (const glm::vec2& point : footprint) {
-				lifted.push_back(geometry::quantize(cedar::Vec2{point.x, point.y - part.bottomMeters * config.heightRatio}));
-				lifted.push_back(geometry::quantize(cedar::Vec2{point.x, point.y - part.topMeters * config.heightRatio}));
+				lifted.push_back(geometry::quantize(projectToView({point, part.bottomMeters}, config)));
+				lifted.push_back(geometry::quantize(projectToView({point, part.topMeters}, config)));
 			}
 			shapes.push_back(geometry::dilateConvex(geometry::convexHull(std::move(lifted)), pad));
 		}

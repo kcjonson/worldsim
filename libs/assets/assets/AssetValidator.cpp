@@ -46,7 +46,8 @@ namespace assets {
 	namespace {
 
 		bool isKnownAssetType(const std::string& s) {
-			return s == "simple" || s == "Simple" || s == "procedural" || s == "Procedural" || s == "parts" || s == "Parts";
+			return s == "simple" || s == "Simple" || s == "procedural" || s == "Procedural" || s == "parts" || s == "Parts" || s == "figure" ||
+				   s == "garment";
 		}
 
 		// Every file a parts def's drawings name (its parts' tops and sides, and its area drawings), so they

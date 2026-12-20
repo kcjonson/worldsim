@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Trousers - plain trousers to the ankle, held by a belt with a brass buckle. -->
+<AssetDefinitions>
+  <AssetDef>
+    <defName>Trousers</defName>
+    <label>Trousers</label>
+    <assetType>garment</assetType>
+    <garment fits="Human">
+      <color name="main" value="#465068"/>
+      <color name="trim" value="#2B2119"/>
+      <piece bone="torso" from="0" to="0.44" standOff="0.01"/>
+      <piece bone="thigh" from="0" to="1" standOff="0.012"/>
+      <piece bone="shin" from="0" to="0.93" standOff="0.012 0.022"/>
+      <piece bone="torso" from="0.39" to="0.45" standOff="0.015" color="trim" over="1" lod="24">
+        <patch color="#C9A44A" points="0.4,-7 0.4,7 0.44,7 0.44,-7" lod="48"/>
+      </piece>
+    </garment>
+  </AssetDef>
+</AssetDefinitions>

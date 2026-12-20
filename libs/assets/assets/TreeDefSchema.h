@@ -45,6 +45,7 @@ namespace assets {
 	/// The def's <detailLevels> (DetailLevels.h), a comma-separated list of the screen densities in pixels
 	/// a meter its generator cuts a mesh for (a parts def's, its views are built for): positive, strictly
 	/// ascending, at most kMaxDetailLevels, on a procedural or parts def. Empty when it has none or the list is refused (with an issue), so the def has one mesh.
+	/// Empty too for a def with a <figure>, whose levels are the figure's own (FigureLoader).
 	std::vector<float> readDetailLevels(const pugi::xml_node& defNode, std::vector<TreeDefIssue>& issues);
 
 } // namespace assets
