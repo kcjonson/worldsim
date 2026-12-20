@@ -134,12 +134,12 @@ is built on bare ground. Systems: `ConstructionSystem::bareSites`,
 
 ### Removed entities come back when their chunk reloads
 
-- [ ] At the Quick Start landing, read `flora?rect=-5,-5,15,15`: `trees` is 10 (the landing cleared
-  three more). Send every colonist and the camera away (`teleport?colonist=<id>&to=3000,4` for each,
+- [ ] At the Quick Start landing, read `flora?rect=-33,-39,-13,-19`: `trees` is 16 (the landing cleared
+  what stood within 4.5 m of the drop at (-23, -29); the log's "Landing: cleared" line counts it). Send every colonist and the camera away (`teleport?colonist=<id>&to=3000,4` for each,
   `control?action=camera&x=3000&y=4`) until the same flora read gives `measuredAreaM2` 0: the chunk
-  has unloaded. Bring the camera back (`camera&x=5&y=4`), then the colonists:
-  - `trees` reads 10 again, not 13, with the same count per def.
-  - `ground?pts=5.6,8.4;4.0,8.3;8.2,2.6` (the three cleared trunks) reads `valid` true at each.
+  has unloaded. Bring the camera back (`camera&x=-23&y=-29`), then the colonists:
+  - `trees` reads 16 again, no more, with the same count per def.
+  - `ground?pts=-23,-29;-26.5,-29;-19.5,-29;-23,-32.5;-23,-25.5` (the cleared circle) reads `valid` true at each.
 - [ ] The same trip after the bared foundation above is built: back at
   `control?action=camera&x=22&y=2&zoom=8` the foundation is still bare, no bush and no grass tuft
   drawn on it.

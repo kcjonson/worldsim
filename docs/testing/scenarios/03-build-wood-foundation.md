@@ -271,7 +271,7 @@ value at the time of freeze. Cross-check against the harvest-reachability regres
 
 ## Notes
 
-The crew lands about 28 m west of the river, which blocks movement, and the footprints are on the east bank, hence the teleport in Setup. Steps 12 to 61 only draw, so they need no crew.
+The crew lands north of the river, which blocks movement, and the footprints are on the same bank a few metres from the landing; the teleport in Setup puts Bob beside the site. Steps 12 to 61 only draw, so they need no crew.
 
 Wood floors take 540 work a m2, 50 game minutes a m2 for Bob (Construction 1, 10.8 work a game
 minute), and a fell is 3 game hours. At speed 3 (a game minute is 0.1 real s) the 3x3 site's three

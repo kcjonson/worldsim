@@ -207,6 +207,20 @@ namespace assets {
 		/// Returns nullptr if chunk hasn't been processed.
 		[[nodiscard]] const SpatialIndex* getChunkIndex(world::ChunkCoordinate coord) const;
 
+		/// What placement keeps for one chunk, in bytes (world/chunk/ChunkMemory.h's rules): its index while it is stored,
+		/// and its records, which outlive its unloading: what was removed from it, what is drawn marked, its edit counts,
+		/// and its entities' regrowth times and resource pools.
+		struct PlacedChunkMemory {
+			SpatialIndex::Memory index;
+			size_t				 records = 0;
+
+			[[nodiscard]] size_t total() const { return index.total() + records; }
+		};
+		[[nodiscard]] PlacedChunkMemory placedChunkMemory(world::ChunkCoordinate chunk) const;
+
+		/// Every chunk placement keeps a record for, loaded or not, in no particular order.
+		[[nodiscard]] std::vector<world::ChunkCoordinate> recordedChunks() const;
+
 		/// The sheet the stored chunks were placed on, which a reader of getChunkIndex() takes a point into a chunk's
 		/// frame with (metersInChunk) and reads a placed entity's point with. Only while a chunk is stored.
 		[[nodiscard]] const world::WorldGrid& placedGrid() const;

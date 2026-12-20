@@ -1,11 +1,11 @@
 // Perf tooling: the capture a session runs on its own change, and the steps of the nightly batch.
 // docs/testing/README.md ("Performance") is the rule; docs/testing/nightly-perf-batch.md the batch.
 //
-//   capture   --port 8081 (--view river|river-cover|coast|desert|town | --x 0 --y 20) [--zooms 3,1.5] [--no-scroll]
+//   capture   --port 8081 (--view river|river-cover|coast|desert|town | --x 40 --y -40) [--zooms 3,1.5] [--no-scroll]
 //             [--no-gpu-hold] [--no-reveal] [--out file]      against a world-sim you started with --no-settings,
 //             in the game scene, with player visibility revealed unless --no-reveal (which times the cover);
 //             river-cover is the river with the cover drawn, at zooms 3, 1.5 and 0.75, no scroll;
-//             town is a scripted base of 60 walled buildings, built about 50 m north-north-west of the landing by
+//             town is a scripted base of 60 walled buildings, built about 90 m north-west of the landing by
 //             /api/dev/test-base, with colonists, at zooms 0.25, 1, 3 and 8, no scroll; measure and
 //             compare --night run it only when --views names it
 //   compare   --base a.json[,b.json] --tip c.json[,d.json] [--md file]
@@ -44,11 +44,11 @@ import { baseUnjudged, benchToMarkdown, compareBenchRuns, compareRuns, coverUnju
 // history. Idle zooms only: the scroll scenarios walk off into black ground and mostly time chunk
 // generation, which the river cell already does, and the cover's fills cost the same at any zoom.
 const kViews = {
-	river: { at: [0, 20] },
-	'river-cover': { at: [0, 20], reveal: false, zooms: [3, 1.5, 0.75], scroll: false },
-	coast: { at: [70030, 0] },
-	desert: { at: [540, 131480] },
-	town: { at: [-60, -60], zooms: [0.25, 1, 3, 8], scroll: false, testBase: { buildings: 60 }, optIn: true },
+	river: { at: [40, -40] },
+	'river-cover': { at: [40, -40], reveal: false, zooms: [3, 1.5, 0.75], scroll: false },
+	coast: { at: [12240, -126] },
+	desert: { at: [-14848, 104687] },
+	town: { at: [-60, -70], zooms: [0.25, 1, 3, 8], scroll: false, testBase: { buildings: 60 }, optIn: true },
 };
 const kNightlyViews = Object.keys(kViews).filter((view) => !kViews[view].optIn);
 const viewCapture = (view) => {
