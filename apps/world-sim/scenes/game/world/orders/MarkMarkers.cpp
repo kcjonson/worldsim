@@ -36,9 +36,6 @@ namespace world_sim {
 		constexpr float kFontBaseSize = 16.0F;
 		// The match a mark's place keeps with the placed thing's: its key is a 0.1 m cell, the thing's point exact.
 		constexpr float kResolveMeters = 0.1F;
-		// Taller than any placed thing, so a mark whose thing stands off the view's edge is passed over before its
-		// top is looked for.
-		constexpr float kTallestThingMeters = 40.0F;
 
 		[[nodiscard]] glm::vec4 vec4Of(cedar::Color color) { return {color.r, color.g, color.b, color.a}; }
 
@@ -119,7 +116,7 @@ namespace world_sim {
 		if (kindColours.size() != args.entries.marks.size()) {
 			kindColours.clear();
 			for (const assets::MarkEntry& kind : args.entries.marks) {
-				kindColours.push_back(::theme::colorNamed(kind.colour).value_or(tokens::color::textBright));
+				kindColours.push_back(*::theme::colorNamed(kind.colour));
 			}
 		}
 		const cedar::Color dark = args.theme.get(tokens::color::bgVoid);
@@ -130,7 +127,6 @@ namespace world_sim {
 		const float			   iconSize = kIconUiPx * args.uiScale;
 		const float			   rimWidth = kRimUiPx * args.uiScale;
 		const float			   lift = radius + kGapUiPx * args.uiScale;
-		const float			   tallest = kTallestThingMeters * args.pixelsPerMeter;
 		const float			   width = static_cast<float>(args.viewportW);
 		const float			   height = static_cast<float>(args.viewportH);
 		const ecs::Mark*	   hovered = nullptr;
@@ -139,10 +135,7 @@ namespace world_sim {
 			if (!mark.kind.valid() || mark.kind.index >= args.entries.marks.size()) {
 				continue;
 			}
-			const cedar::Vec2 base = args.camera.worldToScreen(mark.position, args.viewportW, args.viewportH, args.pixelsPerMeter);
-			if (base.x < -tallest || base.x > width + tallest || base.y < -radius || base.y > height + tallest + lift + radius) {
-				continue;
-			}
+			// A kept top is a map lookup; a mark's thing is looked for only once each time the placed chunks change.
 			const std::optional<glm::vec2> top = topOffset(mark, args.placement);
 			if (!top.has_value()) {
 				continue;
