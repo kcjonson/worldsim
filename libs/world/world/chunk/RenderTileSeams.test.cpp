@@ -10,6 +10,7 @@
 #include "world/chunk/MockWorldSampler.h"
 #include "world/chunk/RiverTestWorld.h"
 #include "world/chunk/SurfaceField.h"
+#include "world/coordinates/WorldGrid.h"
 
 #include <core/IntegerDivision.h>
 
@@ -128,14 +129,15 @@ namespace {
 	// world field.
 	FieldTally expectFieldAgreesAcrossBorders(const ChunkMap& chunks, uint64_t worldSeed) {
 		const SurfaceFieldParams params = defaultSurfaceFieldParams(worldSeed);
+		const LandWarpLattices	 lattices = landWarpLattices(WorldGrid::landingLaid(), params);
 		constexpr int64_t		 kBand	= 8;
 
 		FieldTally tally;
 		auto	   check = [&](const RenderTileView& world, double x, double y) {
 			  const TilePoint			p		= tilePointOf(x, y);
 			  const Chunk*				owner	= ownerOf(chunks, p.x, p.y);
-			  const SurfaceFieldSample fromOwn = evaluateSurfaceField(owner->renderTiles(), p, params);
-			  const SurfaceFieldSample fromAll = evaluateSurfaceField(world, p, params);
+			  const SurfaceFieldSample fromOwn = evaluateSurfaceField(owner->renderTiles(), p, params, lattices);
+			  const SurfaceFieldSample fromAll = evaluateSurfaceField(world, p, params, lattices);
 			  EXPECT_EQ(fromOwn.surface, fromAll.surface) << "(" << x << ", " << y << ")";
 			  EXPECT_EQ(fromOwn.field, fromAll.field) << "(" << x << ", " << y << ")";
 			  EXPECT_EQ(fromOwn.warpXM, fromAll.warpXM) << "(" << x << ", " << y << ")";

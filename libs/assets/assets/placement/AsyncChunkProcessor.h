@@ -100,7 +100,8 @@ namespace assets {
 		explicit SnapshotPlacement(const ChunkDataSnapshot& captured)
 			: data(captured),
 			  water(*captured.terrainPolygons),
-			  land(world::chunkRenderTiles(captured.coord, captured.renderTiles)) {
+			  land(world::chunkRenderTiles(captured.coord, captured.renderTiles)),
+			  landLattices(world::landWarpLattices(captured.grid, captured.landParams)) {
 			placementContext.coord = data.coord;
 			placementContext.grid = data.grid;
 			placementContext.worldSeed = data.worldSeed;
@@ -118,7 +119,7 @@ namespace assets {
 				return water.isInsideWater({toMillimeters(fromMeters(metersInChunk.x)), toMillimeters(fromMeters(metersInChunk.y))});
 			};
 			placementContext.landSurface = [this](glm::vec2 pos) {
-				return world::evaluateSurfaceField(land, world::tilePointOf(pos.x, pos.y), data.landParams).surface;
+				return world::evaluateSurfaceField(land, world::tilePointOf(pos.x, pos.y), data.landParams, landLattices).surface;
 			};
 		}
 
@@ -145,6 +146,7 @@ namespace assets {
 		const ChunkDataSnapshot&						 data;
 		const world::TerrainPolygonQuery				 water;
 		const world::RenderTileView						 land;
+		const world::LandWarpLattices					 landLattices;
 		std::array<std::optional<world::ChunkBiomes>, 9> neighbors;
 		ChunkPlacementContext							 placementContext;
 	};

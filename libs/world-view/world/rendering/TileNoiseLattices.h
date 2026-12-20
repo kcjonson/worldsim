@@ -18,17 +18,30 @@
 
 namespace worldview {
 
-	/// land.glsl's warp noise, fine then low. Its cells are whole meters (SurfaceField's
-	/// split noise divides whole tiles by them), so on a wrapping sheet a warp wavelength
-	/// must divide the sheet's width.
+	/// land.glsl's warp lattices, fine then low (WorldGrid::lattice of each nominal size). On a
+	/// sheet that wraps, a cell east to west is the nearest size that closes round it, which need
+	/// not be whole meters, so the remainder is a float on a number under a cell.
 	struct LandWarpOrigin {
-		glm::ivec4 cell{0};		   ///< fine (x, y) and low (z, w): the cell the chunk's corner is in
-		glm::ivec4 remainder{0};   ///< whole meters from that cell's corner to the chunk's
-		glm::ivec2 cellsAround{0}; ///< fine, low: cells round a wrapping sheet, 0 where it doesn't wrap
+		glm::ivec4 cell{0};			///< fine (x, y) and low (z, w): the cell the chunk's corner is in
+		glm::vec4  remainder{0.0F}; ///< meters from that cell's corner to the chunk's
+		glm::ivec2 cellsAround{0};	///< fine, low: cells round a wrapping sheet, 0 where it doesn't wrap
 	};
 
 	[[nodiscard]] LandWarpOrigin
 	landWarpOrigin(const world::WorldGrid& grid, world::ChunkCoordinate chunk, std::int32_t fineWavelengthM, std::int32_t lowWavelengthM);
+
+	/// The warp lattices' cells, the same for every chunk of a sheet: fine (x, y) then low (z, w),
+	/// east then north: each cell's meters, those rounded to whole meters and the excess over
+	/// them (the shader takes the whole meters in integers), and world::landWarpInverse's
+	/// inverses, the floats the CPU scales by.
+	struct LandWarpCells {
+		glm::vec4  meters{0.0F};
+		glm::ivec4 whole{0};
+		glm::vec4  excess{0.0F};
+		glm::vec4  inverse{0.0F};
+	};
+
+	[[nodiscard]] LandWarpCells landWarpCells(const world::WorldGrid& grid, std::int32_t fineWavelengthM, std::int32_t lowWavelengthM);
 
 	/// land.glsl's hex lattice of ground tile variants: 128 columns and 148 rows a chunk, each
 	/// row skewed half a column, so a chunk's first cell id is (128 cx - 74 cy, 148 cy).

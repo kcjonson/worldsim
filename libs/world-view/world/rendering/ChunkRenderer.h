@@ -35,7 +35,7 @@
 
 namespace worldview {
 
-/// The held chunks (world::heldChunksCovering) the frame's view meets, edges included, row by row, so the same view picks
+/// The chunks (WorldGrid::chunksCovering) the frame's view meets, edges included, row by row, so the same view picks
 /// the same chunks relative to the camera at any distance.
 [[nodiscard]] std::vector<world::ChunkCoordinate> chunksInView(const assets::RenderFrame& frame);
 
@@ -144,9 +144,9 @@ class ChunkRenderer {
 	/// SurfaceFieldParams, so the shader gets the exact values an evaluation on the
 	/// CPU uses, seeded from the world, and the fine warp octaves worth drawing at
 	/// this pixel size.
-	/// Returns the warp's fine and low wavelengths, whole meters, which each chunk's
-	/// lattice origins are worked out on.
-	glm::ivec2 applyLandUniforms(uint64_t worldSeed, float metersPerPixel) const;
+	/// Returns the warp's fine and low wavelengths, whole meters, the nominal sizes of
+	/// the grid's lattices each chunk's origins are worked out on.
+	glm::ivec2 applyLandUniforms(const world::WorldGrid& grid, uint64_t worldSeed, float metersPerPixel) const;
 
 	/// The water noises' cells and drifts from their tunables.
 	[[nodiscard]] WaterNoiseLook waterNoiseLook() const;
@@ -214,8 +214,10 @@ class ChunkRenderer {
 		int metersPerPixel = -1;
 		int landWarpFine = -1;
 		int landWarpLow = -1;
-		int landWarpWavelength = -1;
-		int landWarpInvWavelength = -1;
+		int landWarpCellMeters = -1;
+		int landWarpCellWhole = -1;
+		int landWarpCellExcess = -1;
+		int landWarpInverse = -1;
 		int landWarpFineGain = -1;
 		int landWarpSeeds = -1;
 		int landThinFloor = -1;
