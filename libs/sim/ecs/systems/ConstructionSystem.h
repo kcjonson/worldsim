@@ -406,7 +406,6 @@ namespace ecs {
 		std::uint64_t wallSidesVersion = 0;
 		std::uint64_t wallSidesHash = 0;
 
-		// The spawned harvestables, gathered again only when an entity with an Appearance was added or any was destroyed.
 		/// The spawned harvestables a site's scan reads, kept until they could have changed.
 		SpawnedHarvestables m_spawned;
 		bool m_warnedNoMarks = false;

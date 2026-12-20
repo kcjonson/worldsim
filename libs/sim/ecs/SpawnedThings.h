@@ -42,8 +42,8 @@ namespace ecs {
 		const World& world, const std::function<bool(EntityID entity, world::WorldPoint point, const Appearance& appearance)>& visit
 	);
 
-	/// The spawned harvestables, read again from the world only when an entity gained or lost a component the rule or the
-	/// placement reads (a destroyed entity included). A write through getComponent is not seen; spawned things don't move.
+	/// The spawned harvestables, read again from the world only when its membership could have changed (refresh says which
+	/// components it watches). A write through getComponent is not seen; spawned things don't move.
 	class SpawnedHarvestables {
 	  public:
 		struct Entry {
@@ -74,7 +74,7 @@ namespace ecs {
 	  private:
 		std::vector<Entry>			 entries;
 		std::unordered_map<PlaceKey, std::size_t> places;
-		std::array<uint64_t, 6>		 revisions{};
+		std::array<uint64_t, 3>		 revisions{};
 		uint64_t					 scans = 0;
 	};
 

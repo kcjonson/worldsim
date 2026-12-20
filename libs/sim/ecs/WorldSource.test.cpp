@@ -4,8 +4,11 @@
 
 #include "WorldSource.h"
 
+#include "EntityPosition.h"
 #include "LoosePileIndex.h"
 #include "World.h"
+#include "components/Appearance.h"
+#include "components/Packaged.h"
 #include "components/ResourceStack.h"
 #include "systems/TimeSystem.h"
 
@@ -119,6 +122,28 @@ namespace ecs::test {
 		reload();
 		EXPECT_FALSE(ready()) << "a regrowing bush is still regrowing";
 		EXPECT_EQ(cut(), ActionSystem::SourceState::OnCooldown);
+	}
+
+	// A crate is no spawned thing: a take at a crated bush finds nothing to cut and leaves the crate whole.
+	TEST_F(WorldSourceTest, ACrateIsNeverCut) {
+		const glm::vec2 crateAt{20.0F, 20.0F};
+		const EntityID	crate = world.createEntity();
+		setPosition(world, crate, kLanding + crateAt);
+		world.addComponent<Appearance>(crate, Appearance{kBush});
+		world.addComponent<Packaged>(crate, Packaged{});
+
+		EXPECT_EQ(
+			takeWorldSource(executor, world, pendingRemoval, kBush, kLanding + crateAt, ActionSystem::SourceTake::Remove, 0.0F),
+			ActionSystem::SourceState::Gone
+		);
+		EXPECT_TRUE(world.isAlive(crate));
+		EXPECT_TRUE(pendingRemoval.empty());
+
+		world.removeComponent<Packaged>(crate);
+		EXPECT_EQ(
+			takeWorldSource(executor, world, pendingRemoval, kBush, kLanding + crateAt, ActionSystem::SourceTake::Remove, 0.0F),
+			ActionSystem::SourceState::Ready
+		) << "unpacked, it stands as a bush and is cut";
 	}
 
 #ifdef DEVELOPMENT_BUILD

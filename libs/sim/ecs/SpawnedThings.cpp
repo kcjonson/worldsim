@@ -7,7 +7,6 @@
 #include "components/Location.h"
 #include "components/Packaged.h"
 #include "components/ResourceStack.h"
-#include "components/Transform.h"
 
 #include <assets/AssetRegistry.h>
 
@@ -37,13 +36,14 @@ namespace ecs {
 	}
 
 	void SpawnedHarvestables::refresh(const World& world, const assets::AssetRegistry& registry) {
-		const std::array<uint64_t, 6> now{
+		// Only what can change who is in the list: an Appearance or Location coming or going (a destroy included), and a
+		// crate packed or unpacked in place. A pile's stack, a mover's radius, and a turn are given in the call that makes
+		// the entity, with its Appearance, and never taken off it while it lives, so they need no watch of their own; a
+		// pile dropped or hauled away is already seen through its Appearance.
+		const std::array<uint64_t, 3> now{
 			world.revisionOf<Appearance>(),
 			world.revisionOf<Location>(),
-			world.revisionOf<ResourceStack>(),
-			world.revisionOf<AgentRadius>(),
 			world.revisionOf<Packaged>(),
-			world.revisionOf<Rotation>(),
 		};
 		if (scans > 0 && now == revisions) {
 			return;

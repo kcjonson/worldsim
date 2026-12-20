@@ -9,6 +9,7 @@
 #include "components/Appearance.h"
 #include "components/Packaged.h"
 #include "components/ResourceStack.h"
+#include "components/Transform.h"
 
 #include <assets/AssetRegistry.h>
 
@@ -114,6 +115,29 @@ namespace ecs::test {
 		EXPECT_TRUE(refreshed().holds(placeOf(kBush, {3.0F, 3.0F})));
 		world.addComponent<Packaged>(packed, Packaged{});
 		EXPECT_FALSE(refreshed().holds(placeOf(kBush, {3.0F, 3.0F}))) << "crated, it is no longer one";
+	}
+
+	// With things standing, a refresh reads nothing unless membership could change: a pile's stack or a turn changing reads
+	// nothing, and a Location given to a drawn thing reads the list again.
+	TEST_F(SpawnedThingsTest, OnlyAChangeOfMembershipReadsTheListAgain) {
+		spawn(kBush, {1.0F, 1.0F});
+		const EntityID pile = spawn(kPebble, {2.0F, 2.0F});
+		world.addComponent<ResourceStack>(pile, ResourceStack{3});
+		const EntityID turned = spawn(kBush, {3.0F, 3.0F});
+		const uint64_t read = refreshed().version();
+		EXPECT_EQ(refreshed().version(), read) << "nothing changed";
+
+		world.addComponent<ResourceStack>(pile, ResourceStack{1});
+		world.addComponent<Rotation>(turned, Rotation{1.0F});
+		EXPECT_EQ(refreshed().version(), read) << "a stack or a turn changes no one's place in the list";
+
+		const EntityID unplaced = world.createEntity();
+		world.addComponent<Appearance>(unplaced, Appearance{kBush});
+		const uint64_t beforeLocation = refreshed().version();
+		EXPECT_EQ(refreshed().all().size(), 2U) << "with no Location it is not on the ground";
+		setPosition(world, unplaced, kLanding + glm::vec2(4.0F, 4.0F));
+		EXPECT_NE(refreshed().version(), beforeLocation);
+		EXPECT_TRUE(spawned.holds(placeOf(kBush, {4.0F, 4.0F})));
 	}
 
 } // namespace ecs::test
