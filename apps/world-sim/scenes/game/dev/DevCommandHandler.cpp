@@ -17,6 +17,7 @@
 #include "scenes/game/dev/ViewConfigCommand.h"
 #include "scenes/game/ui/GameUI.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
+#include "scenes/game/world/orders/OrderTool.h"
 #include "scenes/game/world/placement/PlacementSystem.h"
 #include "scenes/game/world/selection/SelectionSystem.h"
 #include "scenes/game/world/selection/SelectionTypes.h"
@@ -1179,24 +1180,12 @@ namespace world_sim {
 			return {.okFields = ",\"count\":" + std::to_string(count)};
 		}
 
-		// The things in reach that a mark of the kind takes: each a harvestable whose order names the kind.
-		const auto& assetRegistry = assets::AssetRegistry::Get();
-		const auto	takes = [&](const assets::PlacedEntity& thing) {
-			 const assets::AssetDefinition* definition = assetRegistry.getDefinition(thing.defName);
-			 if (definition == nullptr || !definition->capabilities.harvestable.has_value()) {
-				 return false;
-			 }
-			 return !kind.valid() || definition->capabilities.harvestable->orderKind == m_ctx.entries->marks[kind.index].id;
-		};
-		std::vector<const assets::PlacedEntity*> things;
-		const auto								 gather = [&](world::WorldPoint low, glm::vec2 size) {
-			  for (const world::ChunkCoordinate& coord : world::WorldGrid::active().chunksCovering(low, glm::dvec2(size))) {
-				  if (const assets::SpatialIndex* index = m_ctx.placementIndex->getChunkIndex(coord)) {
-					  for (const assets::PlacedEntity* thing : index->queryBox(low, size)) {
-						  if (takes(*thing)) {
-							  things.push_back(thing);
-						  }
-					  }
+		// The things in reach that a mark of the kind takes, as the order tools find them.
+		std::vector<world_sim::OrderThing> things;
+		const auto						   gather = [&](world::WorldPoint low, glm::dvec2 size) {
+			  for (const world_sim::OrderThing& thing : world_sim::orderThingsInBox(*m_ctx.placementIndex, *m_ctx.entries, registry, low, size)) {
+				  if (!kind.valid() || thing.kind == kind) {
+					  things.push_back(thing);
 				  }
 			  }
 		};
@@ -1207,29 +1196,28 @@ namespace world_sim {
 			}
 			const glm::dvec2		span = world::offsetExact(corners.points[0], corners.points[1]);
 			const world::WorldPoint low = corners.points[0] + glm::min(span, glm::dvec2(0.0));
-			gather(low, glm::vec2(glm::abs(span)));
+			gather(low, glm::abs(span));
 		} else {
 			const DevPoint at = pointParam(cmd, "at");
 			if (!at.point) {
 				return refuse("mark: " + at.error);
 			}
-			gather(*at.point + glm::dvec2(-kMarkReachMeters), glm::vec2(2.0F * kMarkReachMeters));
-			const auto nearest = std::ranges::min_element(things, {}, [&](const assets::PlacedEntity* thing) {
-				return glm::length(world::offset(*at.point, thing->point));
+			gather(*at.point + glm::dvec2(-kMarkReachMeters), glm::dvec2(2.0 * kMarkReachMeters));
+			const auto nearest = std::ranges::min_element(things, {}, [&](const world_sim::OrderThing& thing) {
+				return glm::length(world::offset(*at.point, thing.point));
 			});
-			if (nearest == things.end() || glm::length(world::offset(*at.point, (*nearest)->point)) > kMarkReachMeters) {
+			if (nearest == things.end() || glm::length(world::offset(*at.point, nearest->point)) > kMarkReachMeters) {
 				return refuse("mark: nothing a mark of \"" + kindName + "\" takes within 2 m");
 			}
 			things = {*nearest};
 		}
 		const double now = simulationSeconds(*m_ctx.world);
 		std::size_t	 count = 0;
-		for (const assets::PlacedEntity* thing : things) {
-			const uint32_t defNameId = assetRegistry.getDefNameId(thing->defName);
+		for (const world_sim::OrderThing& thing : things) {
 			if (clearing) {
-				count += registry.unmark(ecs::placeKey(thing->point, defNameId)) ? 1U : 0U;
+				count += registry.unmark(ecs::placeKey(thing.point, thing.defNameId)) ? 1U : 0U;
 			} else {
-				registry.mark(kind, defNameId, thing->point, now);
+				registry.mark(kind, thing.defNameId, thing.point, now);
 				++count;
 			}
 		}

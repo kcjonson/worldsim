@@ -110,6 +110,10 @@ class SelectionSystem {
 	[[nodiscard]] const Selection& current() const { return selection; }
 	[[nodiscard]] bool hasSelection() const { return world_sim::hasSelection(selection); }
 
+	/// The placed things a click at `point` lands on, by their silhouettes, frontmost first: those with a
+	/// capability, where the player has seen. Selection picks from them, and so does an order tool's click.
+	[[nodiscard]] std::vector<const assets::PlacedEntity*> placedUnder(world::WorldPoint point) const;
+
   private:
 	/// Stable identity for a candidate: (variant type index, entity/structure id).
 	/// Used to detect "the same stack is under the cursor" between clicks so repeated

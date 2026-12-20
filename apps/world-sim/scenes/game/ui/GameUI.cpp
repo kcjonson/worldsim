@@ -83,6 +83,7 @@ namespace world_sim {
 		});
 		gameplayBar = dock.addChild<GameplayBar>({
 			.id = "gameplay_bar",
+			.onOrderSelected = args.onOrderSelected,
 			.onProductionSelected = args.onProductionSelected,
 			.onStructureSelected = args.onStructureSelected,
 			.onRoomsToggle = args.onRoomsToggle,
@@ -332,6 +333,15 @@ namespace world_sim {
 
 	bool GameUI::isBuildMenuVisible() const {
 		return buildMenu.get()->isVisible();
+	}
+
+	void GameUI::showOrders(const std::vector<assets::MarkEntry>& kinds) {
+		std::vector<std::pair<std::string, std::string>> items;
+		items.reserve(kinds.size());
+		for (const assets::MarkEntry& kind : kinds) {
+			items.emplace_back(kind.id, kind.label);
+		}
+		gameplayBar.get()->setOrderItems(items);
 	}
 
 	void GameUI::showCatalogue(

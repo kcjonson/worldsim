@@ -573,10 +573,20 @@ namespace assets {
 		float		workScale = 1.0F;
 	};
 
+	/// What the player calls one of a thing, and several, where a count reads them ("Chop 5 trees"): `<noun one other>`.
+	struct Noun {
+		std::string one;
+		std::string other;
+
+		[[nodiscard]] bool empty() const { return one.empty() || other.empty(); }
+		[[nodiscard]] const std::string& of(std::size_t count) const { return count == 1 ? one : other; }
+	};
+
 	/// Complete asset definition parsed from XML
 	struct AssetDefinition {
 		std::string			  defName; // Unique identifier (e.g., "Groundcover_Grass")
 		std::string			  label;   // Human-readable name
+		Noun				  noun;
 		AssetType			  assetType = AssetType::Procedural;
 		std::string			  generatorName;	  // Generator to use (e.g., "GrassBlade") - C++ generators
 		std::string			  scriptPath;		  // For Lua generators: path to Lua script (relative to assets/)

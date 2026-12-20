@@ -320,7 +320,7 @@ namespace world_sim {
 	}
 
 	std::optional<cedar::Vec2> DrawingSystem::followPointer(world::WorldPoint pointer) {
-		const bool gesture = !points_.empty() || rectanglePress_.has_value();
+		const bool gesture = !points_.empty() || rectangleGesture_.pending();
 		if (!gesture) {
 			const world::Frame at = world::Frame::at(pointer);
 			if (!(at == frame_)) {
@@ -401,7 +401,7 @@ namespace world_sim {
 
 	void DrawingSystem::followFoundationToolSetting() {
 		const std::optional<assets::FoundationTool> active = activeFoundationTool();
-		if (!active || !points_.empty() || rectanglePress_) {
+		if (!active || !points_.empty() || rectangleGesture_.pending()) {
 			return;
 		}
 		pickFoundationTool(UserSettings::Get().drawing.foundationTool);
@@ -614,14 +614,14 @@ namespace world_sim {
 			return handleOpeningClick(pointerWorld_);
 		}
 		if (activeTool_ == ToolKind::FoundationRectangle) {
-			if (!rectanglePress_) {
+			const bool pressPlacedCorner = rectanglePressPlacedCorner_;
+			rectanglePressPlacedCorner_ = false;
+			const std::optional<GestureRelease> released =
+				rectangleGesture_.release({screenX, screenY}, ConstructionRegistry::Get().snapping().doubleClickDistancePx);
+			if (!released) {
 				return true; // its press landed on the interface: the release does nothing
 			}
-			const cedar::Vec2 press = *rectanglePress_;
-			const bool			   pressPlacedCorner = rectanglePressPlacedCorner_;
-			rectanglePress_.reset();
-			const float dragPx = std::hypot(screenX - press.x, screenY - press.y);
-			if (pressPlacedCorner && dragPx <= ConstructionRegistry::Get().snapping().doubleClickDistancePx) {
+			if (pressPlacedCorner && released->end == GestureEnd::Click) {
 				return true; // a click, not a drag: the first corner waits for the second click
 			}
 			if (!rectangleCorners_.empty()) {
@@ -788,13 +788,13 @@ namespace world_sim {
 			return false;
 		}
 		handleMouseMove(screenX, screenY, viewportW, viewportH, freeform);
-		rectanglePress_ = cedar::Vec2{screenX, screenY};
+		rectangleGesture_.press({screenX, screenY});
 		rectanglePressPlacedCorner_ = false;
 		if (!points_.empty()) {
 			return true; // a corner is waiting: this press's release places the opposite one
 		}
 		if (cursorOffBuildableGround) {
-			rectanglePress_.reset();
+			rectangleGesture_.cancel();
 			if (callbacks_.onToast) {
 				callbacks_.onToast("Can't build here", "foundation: " + cursorGroundReason());
 			}
@@ -807,7 +807,7 @@ namespace world_sim {
 	}
 
 	void DrawingSystem::cancelPress() {
-		rectanglePress_.reset();
+		rectangleGesture_.cancel();
 		rectanglePressPlacedCorner_ = false;
 	}
 

@@ -152,6 +152,7 @@ namespace world_sim::testing {
 				};
 				if (wireBarCallbacks) {
 					args.onStructureSelected = [](const std::string& /*structure*/) {};
+					args.onOrderSelected = [](const std::string& /*kind*/) {};
 					args.onProductionSelected = [](const std::string& /*defName*/) {};
 					args.onRoomsToggle = [] {};
 					// GameScene's stepWallLook and setWallLook: the scene holds the view, steps it with the step the game
@@ -165,6 +166,7 @@ namespace world_sim::testing {
 				drawingSystem =
 					std::make_unique<DrawingSystem>(DrawingSystem::Args{.world = &world, .camera = &camera, .navigation = nullptr});
 				gameUI->showCatalogue(assets::RecipeRegistry::Get(), assets::ConstructionRegistry::Get(), drawingSystem->activeMaterial());
+				gameUI->showOrders({{.id = "chop", .label = "Chop"}, {.id = "harvest", .label = "Harvest"}, {.id = "mine", .label = "Mine"}});
 				gameUI->setMinimapContext(ecs::test::fromLanding(0.0, 0.0), 45.0, 10.0, 8.0F);
 
 				world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
@@ -585,7 +587,7 @@ namespace world_sim::testing {
 	}
 
 	// A dropdown added to the bar has to come through here, so one cannot arrive without something behind it.
-	TEST_F(SceneLayout, TheGameplayBarOffersOnlyBuildProductionZonesRoomsAndTheWallView) {
+	TEST_F(SceneLayout, TheGameplayBarOffersOnlyOrdersBuildProductionZonesRoomsAndTheWallView) {
 		openHud();
 		const sitka::Component* bar = shown("gameplay_bar");
 		ASSERT_NE(bar, nullptr);
@@ -597,7 +599,7 @@ namespace world_sim::testing {
 		}
 		EXPECT_EQ(
 			ids,
-			(std::vector<std::string>{"build_dropdown", "production_dropdown", "zones_dropdown", "rooms_toggle", "wall_view"})
+			(std::vector<std::string>{"orders_dropdown", "build_dropdown", "production_dropdown", "zones_dropdown", "rooms_toggle", "wall_view"})
 		);
 		// The wall view's cell: a button for each view's label, which only size it, and the button itself.
 		const sitka::Component* cell = shown("wall_view");
@@ -720,6 +722,8 @@ namespace world_sim::testing {
 		};
 
 		openHud();
+		EXPECT_EQ(itemsOf("orders_dropdown").size(), 4U) << "each mark kind, then Cancel";
+		EXPECT_TRUE(noneEnabled(itemsOf("orders_dropdown")));
 		EXPECT_EQ(itemsOf("build_dropdown").size(), 4U);
 		EXPECT_TRUE(noneEnabled(itemsOf("build_dropdown")));
 		EXPECT_FALSE(itemsOf("production_dropdown").empty());
@@ -729,6 +733,7 @@ namespace world_sim::testing {
 		EXPECT_FALSE(shown("wall_view_toggle")->isEnabledInTree());
 
 		openHud({}, true);
+		EXPECT_TRUE(allEnabled(itemsOf("orders_dropdown")));
 		EXPECT_TRUE(allEnabled(itemsOf("build_dropdown")));
 		EXPECT_FALSE(itemsOf("production_dropdown").empty());
 		EXPECT_TRUE(allEnabled(itemsOf("production_dropdown")));
@@ -1325,12 +1330,12 @@ namespace world_sim::testing {
 				pointerTarget(point, static_cast<int>(window.x), static_cast<int>(window.y), scale, [&context](glm::vec2 uiPoint) {
 					return context.hitTest(uiPoint).valid();
 				});
-			return drawingPointerAction(
+			return toolPointerAction(
 				PointerInput::Release,
 				sitka::MouseButton::Left,
 				target,
 				true,
-				scene.drawing().activeTool(),
+				toolPointer(scene.drawing().activeTool()),
 				scene.drawing().hasPendingPress()
 			);
 		};

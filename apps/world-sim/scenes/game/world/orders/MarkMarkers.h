@@ -2,8 +2,12 @@
 
 // The generic mark badge (colony-orders.md, How a mark looks): over each marked thing, a round badge with its kind's
 // icon in its kind's colour, a constant size on the screen at any zoom, standing clear above the thing's top. A mark
-// that waits draws dimmed, and the pointer over its badge reads why. It reads MarkRegistry and decides nothing; it
-// draws with the blocked markers, in the same batched pass.
+// that waits draws dimmed, and the pointer over its badge reads why. While an order tool drags, it draws what the release
+// will do: a dashed badge over each thing it will mark, each badge it will take off dashed and faint, the rectangle, and
+// the count beside the pointer. It reads MarkRegistry and the tool's plan and decides nothing; it draws with the blocked
+// markers, in the same batched pass.
+
+#include "OrderTool.h"
 
 #include <assets/Entries.h>
 #include <ecs/MarkRegistry.h>
@@ -37,6 +41,16 @@ namespace world_sim {
 	/// How a mark that `wait`s draws. `toolType` is the tool the thing's cut needs (Axe), for a mark waiting on one.
 	[[nodiscard]] MarkBadgeState markBadgeState(ecs::MarkWait wait, std::string_view toolType);
 
+	/// An order tool on, and the drag it has under way.
+	struct OrderPreview {
+		OrderToolPick tool;
+		/// What the release would do, and the rectangle (press and pointer, logical px), while a drag is under way.
+		const OrderPlan*								plan = nullptr;
+		std::optional<std::pair<glm::vec2, glm::vec2>> rectangle;
+		/// orderCountLabel's, drawn beside the pointer.
+		std::string label;
+	};
+
 	class MarkMarkers {
 	  public:
 		struct RenderArgs {
@@ -53,14 +67,26 @@ namespace world_sim {
 			sitka::IconService&	   icons;
 			/// The pointer in logical px while it is over the world, for the hovered badge's reason.
 			std::optional<glm::vec2> pointer;
+			/// The order tool on, if any: marks of other kinds draw fainter, and its drag draws.
+			const OrderPreview* preview = nullptr;
 		};
 
 		/// Draws a badge over every marked thing within the view.
 		void render(const RenderArgs& args);
 
 	  private:
-		/// Where a marked thing's top is, from its place: the highest point of its silhouette as drawn.
-		[[nodiscard]] std::optional<glm::vec2> topOffset(const ecs::Mark& mark, const assets::PlacementExecutor& placement);
+		/// Where the thing of `defNameId` at `position` (its place `target`) has its top, from its place: the highest
+		/// point of its silhouette as drawn.
+		[[nodiscard]] std::optional<glm::vec2> topOffset(
+			const ecs::PlaceKey& target, world::WorldPoint position, uint32_t defNameId, const assets::PlacementExecutor& placement
+		);
+
+		/// Where the badge over the thing of `defNameId` at `position` is drawn on the screen; none off the screen.
+		[[nodiscard]] std::optional<cedar::Vec2>
+		badgeCentre(const RenderArgs& args, const ecs::PlaceKey& target, world::WorldPoint position, uint32_t defNameId, float radius);
+
+		/// The drag's rectangle, its dashed badges, and its count.
+		void renderDrag(const RenderArgs& args, const std::vector<cedar::Color>& colours);
 
 		std::map<ecs::PlaceKey, glm::vec2> tops;
 		uint64_t						   topsVersion = 0;

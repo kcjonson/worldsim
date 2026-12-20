@@ -6,6 +6,7 @@
   <AssetDef>
     <defName>MossyBoulder</defName>
     <label>Mossy Boulder</label>
+    <noun one="boulder" other="boulders"/>
     <assetType>simple</assetType>
     <svgPath>mossy_boulder.svg</svgPath>
     <worldHeight>0.4</worldHeight>

@@ -115,6 +115,10 @@ namespace world_sim {
 								)
 							);
 						}
+						// The order tools count what they mark by it.
+						if (def->noun.empty()) {
+							load.errors.push_back(std::format("[assets] {}: a harvestable needs a <noun one other>", name));
+						}
 					}
 				}
 				// A mark's badge draws its icon from the icon set, in a theme colour.

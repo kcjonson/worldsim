@@ -8,6 +8,7 @@
   <AssetDef>
     <defName>Flora_TreePine</defName>
     <label>Pine Tree</label>
+    <noun one="tree" other="trees"/>
     <assetType>procedural</assetType>
 
     <generator>

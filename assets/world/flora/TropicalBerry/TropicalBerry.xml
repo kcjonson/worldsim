@@ -5,6 +5,7 @@
   <AssetDef>
     <defName>Flora_TropicalBerry</defName>
     <label>Tropical Berry</label>
+    <noun one="bush" other="bushes"/>
     <assetType>simple</assetType>
     <svgPath>tropical_berry.svg</svgPath>
     <worldHeight>0.8</worldHeight>

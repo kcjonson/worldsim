@@ -17,9 +17,9 @@
 
 namespace ecs {
 
-	/// Who placed a mark. The player is the only owner so far; a region (a blueprint, later a field) owns the marks it
-	/// clears its ground with.
-	enum class MarkOwner : uint8_t { Player };
+	/// Who placed a mark: the player, or a region (a blueprint, later a field) that clears its ground with it. Nothing places
+	/// a region's mark until area clearing moves onto marks; the order tools already leave one alone.
+	enum class MarkOwner : uint8_t { Player, Region };
 
 	/// Why a mark is not being worked, for its badge's hover; None while some colonist can take it.
 	enum class MarkWait : uint8_t {

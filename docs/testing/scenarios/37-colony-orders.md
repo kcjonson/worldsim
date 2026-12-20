@@ -48,3 +48,28 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 6. Press Cancel chop: the button reads "Chop" again and the badge goes.
 7. Read `what=marks`: no marks.
 8. Click a berry bush: its button reads "Harvest"; a rock's reads "Mine".
+
+---
+
+## Order tools
+
+The Orders menu in the bottom bar holds a tool for each mark kind (Chop, Harvest, Mine, and Hunt once it exists) and
+Cancel. A tool marks what a dragged rectangle holds, or the thing clicked; Ctrl unmarks; Esc or a right-click leaves it.
+
+Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the dev server is on 127.0.0.1:8081.
+Drive the drags with `/api/input` (`ev=down,x,y&ev=move,x,y`, then a screenshot, then `ev=up,x,y`).
+
+1. Open Orders in the bottom bar: Chop, Harvest, Mine, and Cancel, with no Haul.
+2. Pick Chop.
+3. Press beside a few trees and drag across them, holding the button: a thin rectangle follows the pointer.
+4. Look at the trees in it: each shows a dashed axe badge; bushes and rocks in it show none.
+5. Look beside the pointer: a label counts them, "Chop 4 trees" (or however many).
+6. Release: the dashed badges become solid, and `/api/state?what=marks` lists that many chop marks.
+7. Drag again over the same trees with nothing new: no label shows.
+8. Hold Ctrl and drag over half of them: their badges turn dashed and faint, and the label reads "Unmark 2 trees".
+9. Release: those badges go, and `what=marks` lists the rest.
+10. Click an unmarked tree: it gets a badge. Click it again: the badge goes.
+11. Press Esc: the tool is off, and a click on a tree selects it.
+12. Pick Cancel and drag over the marked trees and any marked rock: the label reads "Cancel 2 trees" and the release
+    takes their marks off.
+13. Right-click: the tool is off.

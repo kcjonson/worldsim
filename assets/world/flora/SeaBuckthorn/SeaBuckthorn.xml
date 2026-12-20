@@ -6,6 +6,7 @@
   <AssetDef>
     <defName>Flora_SeaBuckthorn</defName>
     <label>Sea Buckthorn</label>
+    <noun one="bush" other="bushes"/>
     <assetType>simple</assetType>
     <svgPath>sea_buckthorn.svg</svgPath>
     <worldHeight>0.7</worldHeight>

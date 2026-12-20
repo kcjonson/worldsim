@@ -5,6 +5,7 @@
   <AssetDef>
     <defName>Basalt</defName>
     <label>Basalt</label>
+    <noun one="rock" other="rocks"/>
     <assetType>simple</assetType>
     <svgPath>basalt.svg</svgPath>
     <worldHeight>0.45</worldHeight>
