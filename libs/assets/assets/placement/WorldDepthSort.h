@@ -118,7 +118,7 @@ namespace assets {
 	// Each chunk's statics are kept as Uprights sorted between frames, rebuilt when its index
 	// changes, so a frame culls the stretch of each list the view's rows can reach and merges
 	// them instead of querying and sorting every static in view. The result is the same sequence
-	// a stable sort of the chunks' queries, in (y, x) chunk order, then the wall stretches, then
+	// a stable sort of the chunks' queries, in the view's order, then the wall stretches, then
 	// the dynamic entities, would give. Its items point into the gather and the stretches, valid
 	// until the next gather.
 	class WorldDepthGather {
@@ -131,8 +131,14 @@ namespace assets {
 		/// distinct strips the frame draws, whatever the registry and the wall views keep.
 		[[nodiscard]] uint32_t stripUprightCount() const { return stripUprights; }
 
+		/// The chunks the last gather walked: the view's.
+		[[nodiscard]] uint32_t chunksWalked() const { return walked; }
+
 		/// Bytes the chunk's kept statics hold (world/chunk/ChunkMemory.h's rules); 0 while none are kept.
 		[[nodiscard]] size_t chunkBytes(world::ChunkCoordinate chunk) const;
+
+		/// Drop the chunk's kept statics: it left the view's trail. A chunk in the trail keeps them between frames.
+		void forgetChunk(world::ChunkCoordinate chunk) { chunks.erase(chunk); }
 
 	  private:
 		// A chunk's statics as of an index version, stable-sorted by anchorY from the index's
@@ -142,17 +148,15 @@ namespace assets {
 			const SpatialIndex* index = nullptr;
 			uint64_t			version = 0;
 			float				anchorReach = 0.0F;
-			uint64_t			usedFrame = 0;
 			glm::vec2			min{0.0F, 0.0F};
 			glm::vec2			max{0.0F, 0.0F};
 			std::vector<Upright> statics;
 		};
 		std::unordered_map<world::ChunkCoordinate, ChunkStatics> chunks;
-		std::vector<world::ChunkCoordinate>						 orderedChunks;
 		std::vector<size_t>										 segmentEnds; // per chunk, where its items end in out
 		std::vector<Upright>									 dynamics;	  // this frame's visible dynamic entities
 		uint32_t												 stripUprights = 0;
-		uint64_t												 frame = 0;
+		uint32_t												 walked = 0;
 
 		/// The chunk's sorted statics, rebuilt when its index is new or has changed.
 		const ChunkStatics& staticsOf(world::ChunkCoordinate coord, const SpatialIndex& index);

@@ -3,16 +3,13 @@
 // AsyncChunkProcessor - Places a generated chunk's entities as a chunk job (world::ChunkJobs)
 // Shared between GameLoadingScene (bulk initial loading) and GameScene (runtime streaming)
 //
-// Each job computes entity placement AND bakes the entities into world-space vertex
-// arrays (the expensive part of static entity rendering). The render thread only
-// uploads the finished arrays to the GPU, so chunks scrolling into view never stall
-// the frame on a synchronous bake.
+// A job only places: baking a chunk's meshes for drawing is a job of its own, queued when the chunk
+// enters the camera's view (worldview::ViewBakes), so a chunk nothing draws is never baked.
 
 #include "PlacementExecutor.h"
 
 #include <assets/AssetRegistry.h>
 
-#include <assets/placement/BakedEntityMesh.h>
 #include <core/Vec2i64.h>
 #include <cedar/utils/Log.h>
 #include <world/chunk/Chunk.h>
@@ -123,12 +120,6 @@ namespace assets {
 		ChunkPlacementContext							 placementContext;
 	};
 
-	/// Result of one placement job: placement plus the CPU-side entity mesh bake.
-	struct ChunkTaskResult {
-		AsyncChunkPlacementResult placement;
-		assets::BakedChunkCPUData  bakedMesh;
-	};
-
 	/// Queues placement jobs for generated chunks and hands their results to the executor on the game thread, marking
 	/// each chunk placed with the chunk manager as it does.
 	class AsyncChunkProcessor {
@@ -170,26 +161,9 @@ namespace assets {
 			PlacementExecutor* placement = &executor;
 			pending.emplace_back(
 				coord,
-				jobs.submit<ChunkTaskResult>(priority, [placement, input = placementInput(std::move(chunk))]() {
+				jobs.submit<AsyncChunkPlacementResult>(priority, [placement, input = placementInput(std::move(chunk))]() {
 					const PlacementReader reader(input);
-					ChunkTaskResult		  result{.placement = placement->computeChunkEntities(reader.context())};
-
-					// Bake the entity meshes here on the worker: the entity list is
-					// task-local and AssetRegistry::getTemplate is thread-safe, so the
-					// render thread only has to upload the finished arrays.
-					std::vector<const PlacedEntity*> entityPtrs;
-					entityPtrs.reserve(result.placement.entities.size());
-					for (const auto& entity : result.placement.entities) {
-						entityPtrs.push_back(&entity);
-					}
-					result.bakedMesh = assets::bakeChunkEntities(entityPtrs, [](const PlacedEntity& entity) -> const cedar::TessellatedMesh* {
-						if (assets::isGroundcoverDef(entity.defName)) {
-							return nullptr; // groundcover renders via the instanced path, not baking
-						}
-						return AssetRegistry::Get().getTemplate(entity.templateId);
-					});
-
-					return result;
+					return placement->computeChunkEntities(reader.context());
 				})
 			);
 		}
@@ -244,7 +218,7 @@ namespace assets {
 		/// Publish the placements that finished, without following the chunk manager's changes (non-blocking)
 		/// @return Number of placements published this call
 		size_t pollCompleted() {
-			std::erase_if(abandoned, [](const world::ChunkJob<ChunkTaskResult>& job) { return job.done(); });
+			std::erase_if(abandoned, [](const world::ChunkJob<AsyncChunkPlacementResult>& job) { return job.done(); });
 			size_t completed = 0;
 			for (auto it = pending.begin(); it != pending.end();) {
 				if (!it->second.done()) {
@@ -252,7 +226,7 @@ namespace assets {
 					continue;
 				}
 				const world::ChunkCoordinate	  coord = it->first;
-				world::ChunkJob<ChunkTaskResult> job = std::move(it->second);
+				world::ChunkJob<AsyncChunkPlacementResult> job = std::move(it->second);
 				it = pending.erase(it);
 				completed += publishFinished(coord, job) ? 1 : 0;
 			}
@@ -268,12 +242,6 @@ namespace assets {
 			}
 		}
 
-		/// Take baked entity meshes ready for GPU upload (call on render thread,
-		/// hand each to EntityRenderer::uploadBakedChunk)
-		[[nodiscard]] std::vector<std::pair<world::ChunkCoordinate, assets::BakedChunkCPUData>> takeReadyBakes() {
-			return std::exchange(readyBakes, {});
-		}
-
 		/// Get number of jobs currently pending
 		[[nodiscard]] size_t pendingCount() const { return pending.size(); }
 
@@ -285,7 +253,7 @@ namespace assets {
 
 	  private:
 		/// Publish a finished job taken off the pending list; a job that threw is logged and dropped.
-		bool publishFinished(world::ChunkCoordinate coord, world::ChunkJob<ChunkTaskResult>& job) {
+		bool publishFinished(world::ChunkCoordinate coord, world::ChunkJob<AsyncChunkPlacementResult>& job) {
 			try {
 				publish(coord, job.take());
 				return true;
@@ -295,9 +263,8 @@ namespace assets {
 			}
 		}
 
-		void publish(world::ChunkCoordinate coord, ChunkTaskResult result) {
-			executor.storeChunkResult(std::move(result.placement));
-			readyBakes.emplace_back(coord, std::move(result.bakedMesh));
+		void publish(world::ChunkCoordinate coord, AsyncChunkPlacementResult result) {
+			executor.storeChunkResult(std::move(result));
 			chunks.markPlaced(coord);
 			chunksInProgress.erase(coord);
 		}
@@ -308,11 +275,10 @@ namespace assets {
 		std::shared_ptr<world::ChunkChanges> changes;
 
 		// In launch order, so results are handed over in the same order whatever the map's hash does
-		std::vector<std::pair<world::ChunkCoordinate, world::ChunkJob<ChunkTaskResult>>> pending;
+		std::vector<std::pair<world::ChunkCoordinate, world::ChunkJob<AsyncChunkPlacementResult>>> pending;
 		std::unordered_set<world::ChunkCoordinate>										 chunksInProgress;
 		// Cancelled after they started: waited for before the executor they read can go, never published
-		std::vector<world::ChunkJob<ChunkTaskResult>>							  abandoned;
-		std::vector<std::pair<world::ChunkCoordinate, assets::BakedChunkCPUData>> readyBakes;
+		std::vector<world::ChunkJob<AsyncChunkPlacementResult>> abandoned;
 	};
 
 } // namespace assets

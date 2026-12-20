@@ -5,6 +5,7 @@
 #include "world/chunk/ChunkMemory.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <cedar/primitives/Primitives.h>
@@ -14,37 +15,6 @@ namespace worldview {
 	// --- Baked Static Mesh Implementation with Sub-Chunk Culling ---
 	// CPU bake (vertex transform) lives in BakedEntityMesh.cpp so it can run on
 	// worker threads; this file owns only the GL upload and rendering.
-
-	void BakedChunkRenderer::buildBakedChunkMesh(
-		const assets::PlacementExecutor& executor, const world::ChunkCoordinate& coord, uint64_t frameCounter
-	) {
-		const auto* index = executor.getChunkIndex(coord);
-		if (index == nullptr) {
-			return;
-		}
-
-		auto entities = index->queryBox(glm::dvec2(0.0), glm::vec2{world::kChunkWorldSize, world::kChunkWorldSize});
-
-		auto cpuData = assets::bakeChunkEntities(entities, templateLookup());
-		uploadBakedChunk(coord, std::move(cpuData), frameCounter);
-
-		// Baked from the index as it stands, so level with every edit so far
-		if (const auto* edits = executor.staticEdits(coord)) {
-			auto& subChunks = m_bakedChunkCache[coord].subChunks;
-			for (int subIndex = 0; subIndex < assets::kSubChunkCount; ++subIndex) {
-				subChunks[subIndex].edits = edits->baked[subIndex];
-			}
-		}
-	}
-
-	assets::TemplateLookup BakedChunkRenderer::templateLookup() {
-		return [this](const assets::PlacedEntity& entity) -> const cedar::TessellatedMesh* {
-			if (assets::isGroundcoverDef(entity.defName)) {
-				return nullptr; // groundcover renders via the instanced path, not baking
-			}
-			return m_templateCache.get(entity.templateId);
-		};
-	}
 
 	void BakedChunkRenderer::rebakeEditedSubChunks(const assets::PlacementExecutor& executor, const world::ChunkCoordinate& coord) {
 		const auto* edits = executor.staticEdits(coord);
@@ -67,7 +37,7 @@ namespace worldview {
 			if (subChunk.edits == edits->baked[subIndex]) {
 				continue;
 			}
-			auto cpu = assets::bakeSubChunkEntities(*index, subIndex, templateLookup());
+			auto cpu = assets::bakeSubChunkEntities(*index, subIndex, templates);
 			cache.totalEntityCount = cache.totalEntityCount - subChunk.floraMesh.entityCount + cpu.floraMesh.entityCount;
 			subChunk.floraMesh = {}; // a sub-region left empty keeps no buffers
 			uploadSubChunk(cache, cpu, subIndex);
@@ -143,40 +113,33 @@ namespace worldview {
 		return bytesUploaded;
 	}
 
-	void BakedChunkRenderer::uploadBakedChunk(const world::ChunkCoordinate& coord, assets::BakedChunkCPUData&& cpuData, uint64_t frameCounter) {
-		BakedChunkData bakedData;
-		bakedData.lastAccessFrame = frameCounter;
-		bakedData.totalEntityCount = cpuData.totalEntityCount;
-
-		for (int subIndex = 0; subIndex < assets::kSubChunkCount; ++subIndex) {
-			uploadSubChunk(bakedData, cpuData.subChunks[subIndex], subIndex);
-		}
-
-		m_bakedChunkCache[coord] = std::move(bakedData);
-	}
-
-	void BakedChunkRenderer::queueBakedChunk(const world::ChunkCoordinate& coord, assets::BakedChunkCPUData&& cpuData, uint64_t frameCounter) {
+	void BakedChunkRenderer::queueBakedChunk(ViewBake&& bake) {
+		forgetChunk(bake.coordinate);
 		// Create the cache entry up front (bounds valid, buffers filled over the
-		// next few frames); renderBakedChunks skips sub-chunks with indexCount 0
+		// next few frames); renderBakedChunks skips sub-chunks with indexCount 0.
+		// Level with the index's edits when the bake was queued: an edit since bakes its sub-region again.
 		BakedChunkData bakedData;
-		bakedData.lastAccessFrame = frameCounter;
-		bakedData.totalEntityCount = cpuData.totalEntityCount;
-		m_bakedChunkCache[coord] = std::move(bakedData);
+		bakedData.totalEntityCount = bake.mesh.totalEntityCount;
+		for (int subIndex = 0; subIndex < assets::kSubChunkCount; ++subIndex) {
+			bakedData.subChunks[subIndex].edits = bake.edits[subIndex];
+		}
+		m_bakedChunkCache[bake.coordinate] = std::move(bakedData);
 
-		m_pendingUploads.push_back(PendingUpload{coord, std::move(cpuData), 0});
+		m_pendingUploads.push_back(PendingUpload{bake.coordinate, std::move(bake.mesh), 0});
 	}
 
-	void BakedChunkRenderer::processPendingUploads() {
-		const size_t budgetBytes = kUploadBudgetBytesPerFrame;
+	void BakedChunkRenderer::forgetChunk(const world::ChunkCoordinate& coord) {
+		// RAII wrappers release the GPU resources
+		m_bakedChunkCache.erase(coord);
+		std::erase_if(m_pendingUploads, [&coord](const PendingUpload& pending) { return pending.coord == coord; });
+	}
+
+	void BakedChunkRenderer::processPendingUploads(size_t budgetBytes) {
 		size_t bytesUploaded = 0;
 		while (bytesUploaded < budgetBytes && !m_pendingUploads.empty()) {
 			auto& pending = m_pendingUploads.front();
 			auto  cacheIt = m_bakedChunkCache.find(pending.coord);
-			if (cacheIt == m_bakedChunkCache.end()) {
-				// Cache entry evicted before upload finished; drop the bake
-				m_pendingUploads.erase(m_pendingUploads.begin());
-				continue;
-			}
+			assert(cacheIt != m_bakedChunkCache.end() && "forgetChunk drops a chunk's pending upload with its entry");
 
 			while (bytesUploaded < budgetBytes && pending.nextSubChunk < assets::kSubChunkCount) {
 				// Defer a sub-chunk that would blow the remaining budget, unless
@@ -199,11 +162,6 @@ namespace worldview {
 		}
 	}
 
-	void BakedChunkRenderer::releaseBakedChunkCache(const world::ChunkCoordinate& coord) {
-		// RAII wrappers automatically release GPU resources when destroyed
-		m_bakedChunkCache.erase(coord);
-	}
-
 	void BakedChunkRenderer::renderBakedChunks(const assets::RenderContext& ctx, RenderStats& stats) {
 		// Flush any pending batched geometry before drawing baked entities
 		cedar::Primitives::flush();
@@ -221,14 +179,14 @@ namespace worldview {
 		float currentAlpha = 1.0F;
 
 		// Draw visible sub-chunks from each cached chunk
-		for (const auto& coord : ctx.placedChunks) {
+		for (const world::ChunkCoordinate& coord : ctx.viewChunks) {
+			++stats.chunksWalked;
 			auto cacheIt = m_bakedChunkCache.find(coord);
 			if (cacheIt == m_bakedChunkCache.end()) {
-				continue; // Not cached yet - will be built next frame
+				continue; // its bake has not arrived
 			}
 
-			auto& cache = cacheIt->second;
-			cache.lastAccessFrame = ctx.frameCounter; // Update LRU timestamp
+			const auto& cache = cacheIt->second;
 
 			// A chunk's meshes are measured from its corner: culled there, and drawn with the camera shifted to there.
 			const glm::vec2				meshOrigin = ctx.frame.origin(coord);
@@ -283,31 +241,6 @@ namespace worldview {
 				// Alpha back to 1 for the dynamic instanced path (same shader branch), VAO
 				// unbound, blending off: the state every batch draw leaves behind
 				cedar::Primitives::endBakedPass();
-			}
-		}
-	}
-
-	void BakedChunkRenderer::evictLRU(const std::unordered_set<world::ChunkCoordinate>& placedChunks) {
-		// Keep recently-used chunks cached even when not visible, to avoid re-uploading
-		// when panning back and forth. Only evict oldest when cache exceeds threshold.
-		if (m_bakedChunkCache.size() > kMaxCachedChunks) {
-			// Collect all chunks with their last access frame
-			std::vector<std::pair<world::ChunkCoordinate, uint64_t>> chunksByAge;
-			chunksByAge.reserve(m_bakedChunkCache.size());
-			for (const auto& [coord, cache] : m_bakedChunkCache) {
-				// Don't evict currently visible chunks
-				if (placedChunks.find(coord) == placedChunks.end()) {
-					chunksByAge.emplace_back(coord, cache.lastAccessFrame);
-				}
-			}
-
-			// Sort by age (oldest first = lowest frame number)
-			std::sort(chunksByAge.begin(), chunksByAge.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
-
-			// Evict oldest chunks to get back under limit
-			size_t toEvictCount = std::min(chunksByAge.size(), kEvictionBatchSize);
-			for (size_t i = 0; i < toEvictCount; ++i) {
-				releaseBakedChunkCache(chunksByAge[i].first);
 			}
 		}
 	}

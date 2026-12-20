@@ -32,24 +32,6 @@ size_t GroundcoverRenderer::chunkBytes(const world::ChunkCoordinate& chunk) cons
 	return bytes;
 }
 
-void GroundcoverRenderer::evictLRU(const std::unordered_set<world::ChunkCoordinate>& placedChunks) {
-	if (m_groundcoverChunkCache.size() <= kMaxCachedChunks) {
-		return;
-	}
-	std::vector<std::pair<world::ChunkCoordinate, uint64_t>> byAge;
-	byAge.reserve(m_groundcoverChunkCache.size());
-	for (const auto& [coord, cache] : m_groundcoverChunkCache) {
-		if (placedChunks.find(coord) == placedChunks.end()) { // never evict visible chunks
-			byAge.emplace_back(coord, cache.lastAccessFrame);
-		}
-	}
-	std::sort(byAge.begin(), byAge.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
-	const size_t toEvict = std::min(byAge.size(), kEvictionBatchSize);
-	for (size_t i = 0; i < toEvict; ++i) {
-		m_groundcoverChunkCache.erase(byAge[i].first);
-	}
-}
-
 namespace {
 	// Tunable groundcover constants.
 	constexpr float	   kGroundcoverHeightM = 0.5F;	  // blade height used for the zoom LOD
@@ -170,9 +152,12 @@ void GroundcoverRenderer::render(const assets::RenderContext& ctx, RenderStats& 
 	setGroundcoverUniforms({.enabled = 1, .openness = 1.0F, .reach = kGroundcoverReachM, .cursorRadius = 0.0F});
 	cedar::Primitives::setBakedAlpha(lodAlpha);
 
-	for (const auto& coord : ctx.placedChunks) {
+	for (const world::ChunkCoordinate& coord : ctx.viewChunks) {
+		++stats.chunksWalked;
+		if (ctx.executor.getChunkIndex(coord) == nullptr) {
+			continue; // not placed yet
+		}
 		auto& cache = m_groundcoverChunkCache[coord];
-		cache.lastAccessFrame = ctx.frameCounter;
 		if (!cache.built) {
 			buildGroundcoverChunk(ctx.executor, coord, cache);
 		} else {

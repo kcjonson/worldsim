@@ -28,6 +28,9 @@ namespace worldview {
 		// Runs opened only because something drawn after its mesh's open run overlapped the
 		// entity on screen; the rest of the upright draws are a mesh's first run since a flush.
 		uint32_t uprightOverlapSplits = 0;
+
+		// Chunks the frame's walks visited, each walk counted: it follows the view, whatever the chunks held.
+		uint32_t chunksWalked = 0;
 	};
 
 } // namespace worldview

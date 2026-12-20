@@ -91,7 +91,6 @@ namespace assets {
 
 	const WorldDepthGather::ChunkStatics& WorldDepthGather::staticsOf(world::ChunkCoordinate coord, const SpatialIndex& index) {
 		ChunkStatics& chunk = chunks[coord];
-		chunk.usedFrame = frame;
 		if (chunk.index == &index && chunk.version == index.version()) {
 			return chunk;
 		}
@@ -124,7 +123,6 @@ namespace assets {
 
 	void WorldDepthGather::gather(const RenderContext& ctx, std::span<const WallStretch> wallStretches, std::vector<DepthSortItem>& out) {
 		out.clear();
-		++frame;
 		// Padded by the farthest any template draws from its origin: statics and dynamic entities
 		// are culled by origin against this rect.
 		const float			reachMargin = entityCullMarginMeters(AssetRegistry::Get().maxReachMeters());
@@ -132,15 +130,12 @@ namespace assets {
 
 		// Visible statics: each chunk's sorted list, culled by origin, so each chunk's stretch
 		// of out is already in order. Only tall occluders join the sorted stream (short flora is
-		// baked, groundcover renders instanced). Chunks go in (y, x)
-		// order: placedChunks is an unordered_set whose order can shift on rehash, and a
-		// fixed order keeps ties between chunks drawn the same way frame to frame.
-		orderedChunks.assign(ctx.placedChunks.begin(), ctx.placedChunks.end());
-		std::sort(orderedChunks.begin(), orderedChunks.end(), [](const world::ChunkCoordinate& a, const world::ChunkCoordinate& b) {
-			return a.row() != b.row() ? a.row() < b.row() : a.column() < b.column();
-		});
+		// baked, groundcover renders instanced). Chunks go in the view's order, row by row, so ties
+		// between chunks draw the same way frame to frame.
 		segmentEnds.clear();
-		for (const auto& coord : orderedChunks) {
+		walked = 0;
+		for (const world::ChunkCoordinate& coord : ctx.viewChunks) {
+			++walked;
 			const auto* index = ctx.executor.getChunkIndex(coord);
 			if (index == nullptr) {
 				continue;
@@ -181,7 +176,6 @@ namespace assets {
 			}
 			segmentEnds.push_back(out.size());
 		}
-		std::erase_if(chunks, [this](const auto& entry) { return entry.second.usedFrame != frame; });
 
 		// Merges the sorted stretches from the `from`th on, pairwise until one is left. inplace_merge keeps
 		// the earlier stretch first among equal keys, which is what one stable sort would do.

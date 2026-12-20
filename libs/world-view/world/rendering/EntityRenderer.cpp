@@ -3,29 +3,51 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/ViewConfig.h>
 
+#include <limits>
+#include <utility>
+
 namespace worldview {
 
-	EntityRenderer::EntityRenderer() = default;
+	EntityRenderer::EntityRenderer(world::ChunkManager& chunks, const assets::PlacementExecutor& executor, assets::TemplateLookup templates)
+		: chunks(chunks),
+		  executor(executor),
+		  bakes(chunks, executor, templates),
+		  baked(std::move(templates)) {}
 
 	EntityRenderer::~EntityRenderer() = default;
 
+	void EntityRenderer::followView() {
+		ViewDrawingChanges changes = bakes.update();
+		for (const world::ChunkCoordinate& coord : changes.dropped) {
+			baked.forgetChunk(coord);
+			groundcover.forgetChunk(coord);
+			uprightGather.forgetChunk(coord);
+		}
+		for (ViewBake& bake : changes.baked) {
+			baked.queueBakedChunk(std::move(bake));
+		}
+	}
+
+	bool EntityRenderer::bakeView() {
+		followView();
+		baked.processPendingUploads(std::numeric_limits<size_t>::max());
+		return bakes.viewBaked() && baked.uploadsDone();
+	}
+
 	void EntityRenderer::render(
-		const assets::PlacementExecutor&				  executor,
-		const std::unordered_set<world::ChunkCoordinate>& placedChunks,
-		const std::vector<assets::EntitySprite>&		  dynamicEntities,
-		world::ChunkCoordinate							  dynamicOrigin,
-		const assets::DrawBound&						  drawBound,
-		const assets::RenderFrame&						  frame
+		const std::vector<assets::EntitySprite>& dynamicEntities,
+		world::ChunkCoordinate					 dynamicOrigin,
+		const assets::DrawBound&				 drawBound,
+		const assets::RenderFrame&				 frame
 	) {
-		// Increment frame counter for LRU tracking, then freeze the per-frame
-		// inputs into one context shared by every render path.
-		frameCounter++;
-		const assets::RenderContext ctx{
+		followView();
+		// The per-frame inputs, frozen into one context shared by every render path.
+		const std::vector<world::ChunkCoordinate>& viewChunks = chunks.viewChunks();
+		const assets::RenderContext				 ctx{
 			.executor = executor,
-			.placedChunks = placedChunks,
+			.viewChunks = viewChunks,
 			.dynamicEntities = &dynamicEntities,
 			.frame = frame,
-			.frameCounter = frameCounter,
 			.drawBound = drawBound,
 			.dynamicOrigin = frame.origin(dynamicOrigin),
 		};
@@ -33,17 +55,12 @@ namespace worldview {
 		// Canonical per-frame metrics: reset once, then each sub-renderer adds to it.
 		RenderStats stats;
 
-		// Integrate baked meshes: budgeted upload of worker-baked chunks (capped
-		// bytes per frame), then a synchronous re-bake only for placed chunks
-		// whose baked mesh was LRU-evicted and later revisited (new chunks arrive
-		// via the queue), and of the sub-regions a baked static was removed from.
+		// Integrate baked meshes: budgeted upload of worker-baked chunks (capped bytes per frame), then a re-bake of the
+		// sub-regions in view a baked static was removed from or marked in.
 		baked.processPendingUploads();
-		for (const auto& coord : placedChunks) {
-			if (baked.needsBake(coord)) {
-				baked.buildBakedChunkMesh(executor, coord, frameCounter);
-			} else {
-				baked.rebakeEditedSubChunks(executor, coord);
-			}
+		for (const world::ChunkCoordinate& coord : viewChunks) {
+			++stats.chunksWalked;
+			baked.rebakeEditedSubChunks(executor, coord);
 		}
 
 		// Background: baked SHORT flora only (tall occluders are gathered live
@@ -68,14 +85,11 @@ namespace worldview {
 			floors.uploadBuilt(uploads);
 		}
 		uprightGather.gather(ctx, wallStrips, m_sortedUprights);
+		stats.chunksWalked += uprightGather.chunksWalked();
 		instancedDynamic.emitSorted(m_sortedUprights, uprightGather.stripUprightCount(), ctx, stats, uploads, walls);
 		walls.endFrame();
 		uploads = UploadBudget{};
 		floorsUploadFirst = !floorsUploadFirst;
-
-		// LRU cache eviction.
-		baked.evictLRU(placedChunks);
-		groundcover.evictLRU(placedChunks);
 
 		m_lastEntityCount = stats.entities;
 		m_lastDrawCallCount = stats.drawCalls;
@@ -84,6 +98,7 @@ namespace worldview {
 		m_lastUprightTriangleCount = stats.uprightTriangles;
 		m_lastUprightOverlapSplits = stats.uprightOverlapSplits;
 		m_lastItemDrawCallCount = stats.itemDrawCalls;
+		lastWalked = stats.chunksWalked;
 	}
 
 	void EntityRenderer::syncWalls(const construction::ConstructionWorld& world, const ecs::World& entities, WallLook look) {
@@ -116,13 +131,6 @@ namespace worldview {
 		});
 	}
 
-	// A worker bake arrives with each placement of a chunk, the first and every reload: the baked
-	// mesh is replaced by it, and the groundcover built from the index before it is dropped.
-	void EntityRenderer::uploadBakedChunk(const world::ChunkCoordinate& coord, assets::BakedChunkCPUData&& cpuData) {
-		baked.uploadBakedChunk(coord, std::move(cpuData), frameCounter);
-		groundcover.forgetChunk(coord);
-	}
-
 	EntityRenderer::ChunkBytes EntityRenderer::chunkBytes(world::ChunkCoordinate chunk) const {
 		const BakedChunkRenderer::ChunkBytes bakedBytes = baked.chunkBytes(chunk);
 		return {
@@ -131,11 +139,6 @@ namespace worldview {
 			.groundcover = groundcover.chunkBytes(chunk),
 			.depthStatics = uprightGather.chunkBytes(chunk)
 		};
-	}
-
-	void EntityRenderer::queueBakedChunk(const world::ChunkCoordinate& coord, assets::BakedChunkCPUData&& cpuData) {
-		baked.queueBakedChunk(coord, std::move(cpuData), frameCounter);
-		groundcover.forgetChunk(coord);
 	}
 
 } // namespace worldview

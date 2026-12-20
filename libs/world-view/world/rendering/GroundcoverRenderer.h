@@ -17,7 +17,6 @@
 #include <cstdint>
 #include <string>
 #include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 namespace worldview {
@@ -27,27 +26,18 @@ class GroundcoverRenderer {
   public:
 	void render(const assets::RenderContext& ctx, RenderStats& stats);
 
-	/// Evict cached chunk instance buckets not recently visible (mirrors the baked LRU) so the
-	/// per-chunk InstanceData cache does not grow unbounded over a long pan/play session.
-	void evictLRU(const std::unordered_set<world::ChunkCoordinate>& placedChunks);
-
 	/// Bytes the chunk's instance buckets hold on the CPU (world/chunk/ChunkMemory.h's rules); 0 while none are built.
 	[[nodiscard]] size_t chunkBytes(const world::ChunkCoordinate& chunk) const;
 
-	/// Drop a chunk's buckets: its statics were placed again (a reload), so what was built from
-	/// the index it had before no longer describes it. They are built again when it is next drawn.
+	/// Drop a chunk's buckets: it left the view's trail, or it was placed again, so what was built from the index it
+	/// had before no longer describes it. They are built again when it is next in view.
 	void forgetChunk(const world::ChunkCoordinate& coord) { m_groundcoverChunkCache.erase(coord); }
 
   private:
-	// LRU bound: keep recently-visible chunks' instance buckets; evict oldest beyond the cap.
-	static constexpr size_t kMaxCachedChunks = 64;
-	static constexpr size_t kEvictionBatchSize = 8;
-
 	/// Per-chunk groundcover instances: defName -> per-variant instance buckets. Built lazily
-	/// from the placement spatial index the first time a chunk is drawn.
+	/// from the placement spatial index the first time a chunk is in view, kept while it is in the view's trail.
 	struct GroundcoverChunkCache {
 		std::unordered_map<std::string, std::vector<std::vector<cedar::InstanceData>>> byDef;
-		uint64_t lastAccessFrame = 0;
 		bool	 built = false;
 		/// The chunk's groundcover edit counts (PlacementExecutor::staticEdits) these buckets match
 		assets::PlacementExecutor::SubRegionCounts edits{};
