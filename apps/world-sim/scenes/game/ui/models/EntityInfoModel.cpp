@@ -2,6 +2,7 @@
 
 #include "scenes/game/ui/adapters/CraftingAdapter.h"
 #include "scenes/game/ui/adapters/SelectionAdapter.h"
+#include "scenes/game/world/PlayerSight.h"
 
 #include <ecs/SpawnedThings.h>
 #include <ecs/components/ResourceStack.h>
@@ -303,16 +304,20 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 	// never render (and stale ones linger).
 	const size_t prevSlotCount = contentData.slots.size();
 
-	// A world thing's panel: what is left on it, and its order button.
-	const auto worldThingContent = [&](const WorldEntitySelection& thing) {
-		std::optional<MarkButton> markButton;
+	// A selection's order button and its press (MarkOrder.h): a world thing's, or a wild animal's.
+	std::optional<MarkButton> markButton;
+	std::function<void()>	  onMarkButton;
+	const auto orderOf = [&](const Selection& thing) {
 		if (callbacks.markOrders.buttonFor) {
 			markButton = callbacks.markOrders.buttonFor(thing);
 		}
-		std::function<void()> onMarkButton;
 		if (callbacks.markOrders.toggle) {
 			onMarkButton = [toggle = callbacks.markOrders.toggle, thing]() { toggle(thing); };
 		}
+	};
+	// A world thing's panel: what is left on it, and its order button.
+	const auto worldThingContent = [&](const WorldEntitySelection& thing) {
+		orderOf(thing);
 		return adaptWorldEntity(
 			assetRegistry, thing, {.queryResources = callbacks.queryResources, .markButton = markButton, .onMarkButton = onMarkButton}
 		);
@@ -349,7 +354,11 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 			contentData = adaptGroundThing(assetRegistry, groundSel);
 		}
 	} else if (isAnimal) {
-		contentData = adaptAnimal(world, assetRegistry, std::get<AnimalSelection>(selection));
+		const auto& animal = std::get<AnimalSelection>(selection);
+		orderOf(selection);
+		contentData = adaptAnimal(
+			world, assetRegistry, animal, PlayerSight::of(world).seesCreature(world, animal.entityId), markButton, onMarkButton
+		);
 	} else if (isWallSegment && constructionWorld != nullptr) {
 		const auto& wallSel = std::get<WallSegmentSelection>(selection);
 		const auto* segment = constructionWorld->getSegment(wallSel.id);

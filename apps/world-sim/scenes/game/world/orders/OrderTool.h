@@ -1,23 +1,26 @@
 #pragma once
 
-// The order tools (colony-orders.md, Bulk order: the order tools): Chop, Harvest, Mine, and the rest of marks.xml's
-// kinds, and Cancel, picked from the Orders menu. A tool takes the Rectangle gesture with no snapping: a drag marks
-// every thing whose anchor is in the rectangle and which its kind takes, a click marks the thing under the pointer or
-// takes the player's mark off it, and Ctrl unmarks. Cancel takes the player's marks of any kind off. No tool touches a
-// region's mark. The tool stays on after a release; Esc drops a drag under way and then leaves the tool, and a
-// right-click leaves it at once.
+// The order tools (colony-orders.md, Bulk order: the order tools): Chop, Harvest, Mine, Hunt, and the rest of
+// marks.xml's kinds, and Cancel, picked from the Orders menu. A tool takes the Rectangle gesture with no snapping: a
+// drag marks every thing whose anchor is in the rectangle and which its kind takes (Hunt: every creature in sight
+// standing in it), a click marks the thing or creature under the pointer or takes the player's mark off it, and Ctrl
+// unmarks. Cancel takes the player's marks of any kind off. A hunted creature out of sight is found by its held badge
+// (HuntSightings.h). No tool touches a region's mark. The tool stays on after a release; Esc drops a drag under way and
+// then leaves the tool, and a right-click leaves it at once.
 
+#include "scenes/game/world/PlayerSight.h"
 #include "scenes/game/world/RectangleGesture.h"
 
 #include <assets/AssetDefinition.h>
 #include <assets/Entries.h>
+#include <ecs/EntityID.h>
 #include <ecs/MarkRegistry.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <glm/vec2.hpp>
 
+#include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -32,13 +35,15 @@ namespace assets {
 
 namespace ecs {
 	class SpawnedHarvestables;
-}
+	class World;
+} // namespace ecs
 
 namespace world_sim {
 
-	/// A thing an order tool may touch: the thing of `defNameId` at `point`, which a mark of `kind` takes, counted as
-	/// `noun`, and the mark on it now (null when unmarked).
+	/// A thing an order tool may touch: `target`, a placed thing or a creature, of `defNameId` standing at `point`, which
+	/// a mark of `kind` takes, counted as `noun`, and the mark on it now (null when unmarked).
 	struct OrderThing {
+		ecs::MarkTarget						   target;
 		uint32_t							   defNameId = 0;
 		world::WorldPoint					   point;
 		assets::EntryHandle<assets::MarkEntry> kind;
@@ -74,47 +79,69 @@ namespace world_sim {
 	/// Cancel takes the player's mark off the frontmost that carries one.
 	[[nodiscard]] OrderPlan planClick(OrderToolPick tool, bool ctrl, std::span<const OrderThing> under);
 
-	/// Makes the plan's change through the mark registry, the way the selection panel's button does (MarkOrder.h).
-	void applyOrder(ecs::MarkRegistry& marks, const OrderPlan& plan, double now);
+	/// Makes the plan's change through the mark registry, the way the selection panel's button does (MarkOrder.h): how
+	/// many things it changed.
+	std::size_t applyOrder(ecs::MarkRegistry& marks, const OrderPlan& plan, double now);
 
 	/// The label beside the pointer while dragging: the change and the count of each noun, the most first and a tie in
 	/// the order the nouns were met ("Chop 5 trees", "Unmark 1 tree", "Cancel 3 trees, 2 rocks"); empty when the plan
 	/// changes nothing.
 	[[nodiscard]] std::string orderCountLabel(OrderToolPick tool, const OrderPlan& plan, const assets::EntryLibrary& entries);
 
+	class HuntSightings;
+	struct ThingUnder;
+
+	/// What the order tools find things in, and what of it the player may order.
+	struct OrderWorld {
+		const assets::PlacementExecutor& placement;
+		const ecs::SpawnedHarvestables&	 spawned;
+		/// Its wild animals, which a huntable kind takes. Not const: World::view, which looks through them, is not.
+		ecs::World&					 world;
+		const assets::EntryLibrary&	 entries;
+		const assets::AssetRegistry& registry;
+		const ecs::MarkRegistry&	 marks;
+		/// A thing is found only where the player has seen, a creature only while it stands in sight.
+		PlayerSight sight;
+		/// Where the player last saw each hunted creature: one out of sight is found by its held badge. Null for the dev
+		/// `mark` verb, whose sight sees everything, so no badge is ever held for it.
+		const HuntSightings* sightings = nullptr;
+	};
+
+	/// A box on the world: its south-west corner, and how far it reaches east and north in metres, edges included.
+	struct OrderBox {
+		world::WorldPoint low;
+		glm::dvec2		  size{0.0};
+
+		/// The box with corners `corner` and `opposite`, whichever corner comes first.
+		[[nodiscard]] static OrderBox between(world::WorldPoint corner, world::WorldPoint opposite);
+	};
+
 	/// The thing `placed`, standing at `point`, is to the order tools, its kind by markKindOf (MarkOrder.h): none when no
 	/// mark kind takes it.
-	[[nodiscard]] std::optional<OrderThing> orderThing(
-		world::WorldPoint			point,
-		const assets::PlacedEntity& placed,
-		const assets::EntryLibrary& entries,
-		const assets::AssetRegistry& registry,
-		const ecs::MarkRegistry&	marks
-	);
+	[[nodiscard]] std::optional<OrderThing> orderThing(const OrderWorld& from, world::WorldPoint point, const assets::PlacedEntity& placed);
 
-	/// Every thing a mark kind takes whose anchor lies in the box from `low`, `size` metres east and north, edges included,
-	/// and which `seen` accepts (every one when it is empty): placed in the index, or one of the `spawned` harvestables.
-	[[nodiscard]] std::vector<OrderThing> orderThingsInBox(
-		const assets::PlacementExecutor&					placement,
-		const ecs::SpawnedHarvestables&						spawned,
-		const assets::EntryLibrary&							entries,
-		const assets::AssetRegistry&						registry,
-		const ecs::MarkRegistry&							marks,
-		world::WorldPoint									low,
-		glm::dvec2											size,
-		const std::function<bool(world::WorldPoint point)>& seen = {}
-	);
+	/// The wild animal `creature` is to the order tools, at its feet while it is in sight, and while it is out of sight and
+	/// the player's mark is on it, at its held badge's top. None once it is gone, while it is out of sight otherwise, or
+	/// when no mark kind takes it.
+	[[nodiscard]] std::optional<OrderThing> orderCreature(const OrderWorld& from, ecs::EntityID creature);
 
-	/// The things in the world box with corners `corner` and `opposite`, as orderThingsInBox finds them.
-	[[nodiscard]] std::vector<OrderThing> orderThingsBetween(
-		const assets::PlacementExecutor&					placement,
-		const ecs::SpawnedHarvestables&						spawned,
-		const assets::EntryLibrary&							entries,
-		const assets::AssetRegistry&						registry,
-		const ecs::MarkRegistry&							marks,
-		world::WorldPoint									corner,
-		world::WorldPoint									opposite,
-		const std::function<bool(world::WorldPoint point)>& seen = {}
+	/// Every placed thing a mark kind takes whose anchor lies in `box` where the player has seen: placed in the index, or
+	/// one of the spawned harvestables.
+	[[nodiscard]] std::vector<OrderThing> placedOrderThings(const OrderWorld& from, const OrderBox& box);
+
+	/// Every wild animal a mark kind takes whose point (orderCreature's: its feet, or its held badge's top) is in `box`.
+	[[nodiscard]] std::vector<OrderThing> creatureOrderThings(const OrderWorld& from, const OrderBox& box);
+
+	/// What a drag over `box` finds: its placed things, then its creatures.
+	[[nodiscard]] std::vector<OrderThing> orderThingsIn(const OrderWorld& from, const OrderBox& box);
+
+	/// What a click finds, frontmost first: the hunted creatures whose held badge is under it (`heldBadges`,
+	/// HuntSightings::heldBadgesUnder), drawn over everything, then the creatures in sight under it (`animals`, as
+	/// SelectionSystem::animalsUnder finds them), ahead of the placed things they stand among (`placed`,
+	/// SelectionSystem::thingsUnder's). A plain click picks in the same order (GameScene).
+	[[nodiscard]] std::vector<OrderThing> orderThingsUnder(
+		const OrderWorld& from, std::span<const ecs::EntityID> animals, std::span<const ecs::EntityID> heldBadges,
+		std::span<const ThingUnder> placed
 	);
 
 	/// A press's release: a click or the end of a drag, and where on the world the press was.
@@ -135,7 +162,8 @@ namespace world_sim {
 		uint64_t		  placementRevision = 0;
 		/// The spawned harvestables (SpawnedHarvestables::version), so one spawned or removed mid-drag joins or leaves the plan.
 		uint64_t spawnedVersion = 0;
-		/// The player's seen record, so ground explored mid-drag joins the plan.
+		/// The player's seen record, so ground explored mid-drag joins the plan. Creatures move on their own, so they are
+		/// looked for every frame instead (creatureOrderThings).
 		uint64_t seenEpoch = 0;
 
 		friend bool operator==(const OrderPreviewKey&, const OrderPreviewKey&) = default;

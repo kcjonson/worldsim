@@ -128,10 +128,10 @@ namespace world_sim {
 								)
 							);
 						}
-						// The order tools count what they mark by it.
-						if (def->noun.empty()) {
-							load.errors.push_back(std::format("[assets] {}: a harvestable needs a <noun one other>", name));
-						}
+					}
+					// The order tools count what they mark by it.
+					if ((def->capabilities.harvestable.has_value() || def->capabilities.huntable.has_value()) && def->noun.empty()) {
+						load.errors.push_back(std::format("[assets] {}: a harvestable or huntable needs a <noun one other>", name));
 					}
 					// A hunt leaves its yield where the creature fell, as an item storage hauls.
 					if (def->capabilities.huntable.has_value()) {

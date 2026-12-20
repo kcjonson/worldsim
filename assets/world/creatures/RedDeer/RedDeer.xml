@@ -6,6 +6,7 @@
   <AssetDef>
     <defName>RedDeer</defName>
     <label>Red Deer</label>
+    <noun one="deer" other="deer"/>
     <assetType>simple</assetType>
     <svgPath>side-right.svg</svgPath>
     <motion>side.motion.xml</motion>

@@ -1,12 +1,14 @@
 // The order tools (colony-orders.md, Bulk order: the order tools): a drag marks what its kind takes, Ctrl unmarks,
-// Cancel takes the player's marks of any kind off, no tool touches a region's mark, the count reads the plan, and Esc or
-// a right-click leaves the tool.
+// Cancel takes the player's marks of any kind off, no tool touches a region's mark, the count reads the plan, Hunt finds
+// the wild animals in sight and a hunted one out of sight by its held badge, and Esc or a right-click leaves the tool.
 
 #include "OrderTool.h"
 
+#include "HuntSightings.h"
 #include "MarkOrder.h"
 
 #include "scenes/game/world/WorldPointer.h"
+#include "scenes/game/world/selection/SelectionSystem.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/placement/PlacementExecutor.h>
@@ -15,8 +17,10 @@
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/SpawnedThings.h>
 #include <ecs/World.h>
+#include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/ResourceStack.h>
+#include <ecs/components/WildAnimal.h>
 #include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
 #include <world/coordinates/WorldGrid.h>
@@ -55,7 +59,8 @@ namespace world_sim {
 		[[nodiscard]] OrderThing thing(
 			uint32_t defNameId, float east, assets::EntryHandle<assets::MarkEntry> kind, const assets::Noun& noun, const ecs::Mark* mark = nullptr
 		) {
-			return {.defNameId = defNameId, .point = ecs::test::pointFromLanding({east, 0.0F}), .kind = kind, .noun = &noun, .mark = mark};
+			const world::WorldPoint point = ecs::test::pointFromLanding({east, 0.0F});
+			return {.target = ecs::placeKey(point, defNameId), .defNameId = defNameId, .point = point, .kind = kind, .noun = &noun, .mark = mark};
 		}
 
 		[[nodiscard]] std::vector<uint32_t> defsOf(const OrderPlan& plan) {
@@ -286,8 +291,45 @@ namespace world_sim {
 				indexes[point.chunk()].insert(placed);
 			}
 
-			[[nodiscard]] std::vector<OrderThing> inBox(const std::function<bool(world::WorldPoint point)>& seen = {}) const {
-				return orderThingsInBox(executor, spawned(), entries(), assets::AssetRegistry::Get(), marks, low, glm::dvec2(4.0, 4.0), seen);
+			[[nodiscard]] OrderWorld from(
+				std::function<bool(world::WorldPoint point)> seen = {}, std::function<bool(world::WorldPoint point)> visible = {}
+			) {
+				return {
+					.placement = executor,
+					.spawned = spawned(),
+					.world = world,
+					.entries = entries(),
+					.registry = assets::AssetRegistry::Get(),
+					.marks = marks,
+					.sight = {.seen = std::move(seen), .visible = std::move(visible)},
+					.sightings = &sightings,
+				};
+			}
+
+			static constexpr const char* kDeer = "Order_Tool_Test_Deer";
+
+			// A wild deer of a huntable kind at `point`; with `wild` false, a huntable mover that is no wild animal.
+			ecs::EntityID creature(world::WorldPoint point, bool wild = true) {
+				if (assets::AssetRegistry::Get().getDefinition(kDeer) == nullptr) {
+					assets::AssetDefinition deerDef;
+					deerDef.defName = kDeer;
+					deerDef.label = kDeer;
+					deerDef.noun = {.one = "deer", .other = "deer"};
+					deerDef.capabilities.huntable = assets::HuntableCapability{.yieldDefName = "Carcass"};
+					assets::AssetRegistry::Get().registerTestDefinition(std::move(deerDef));
+				}
+				const ecs::EntityID entity = world.createEntity();
+				ecs::setPosition(world, entity, point);
+				world.addComponent<ecs::Appearance>(entity, ecs::Appearance{.defName = kDeer});
+				world.addComponent<ecs::AgentRadius>(entity, ecs::AgentRadius{});
+				if (wild) {
+					world.addComponent<ecs::WildAnimal>(entity, ecs::WildAnimal{});
+				}
+				return entity;
+			}
+
+			[[nodiscard]] std::vector<OrderThing> inBox(std::function<bool(world::WorldPoint point)> seen = {}) {
+				return orderThingsIn(from(std::move(seen)), {.low = low, .size = glm::dvec2(4.0, 4.0)});
 			}
 
 			[[nodiscard]] static const assets::EntryLibrary& entries() { return ecs::testing::shippedEntries(); }
@@ -308,6 +350,8 @@ namespace world_sim {
 			ecs::World											   world;
 			mutable ecs::SpawnedHarvestables					   spawnedHarvestables;
 			ecs::MarkRegistry									   marks;
+			HuntSightings										   sightings;
+			worldview::TemplateBoundsCache boxes;
 		};
 	} // namespace
 
@@ -325,7 +369,7 @@ namespace world_sim {
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		for (const OrderThing& each : things) {
 			const std::string& defName = registry.getDefName(each.defNameId);
-			EXPECT_EQ(each.kind, markKindOf(entries(), registry, defName)) << defName;
+			EXPECT_EQ(each.kind, markKindOf(entries(), registry, defName, MarkTargetType::Placed)) << defName;
 			ASSERT_NE(each.noun, nullptr);
 			EXPECT_EQ(each.noun->one, defName == kOak ? "tree" : "bush");
 			EXPECT_EQ(each.mark, nullptr);
@@ -346,7 +390,7 @@ namespace world_sim {
 	TEST_F(OrderToolWorldTest, TheBoxBetweenTwoCornersIsTheSameWhicheverCornerComesFirst) {
 		const world::WorldPoint high = ecs::test::pointFromLanding({4.0F, 4.0F});
 		const auto				count = [&](world::WorldPoint corner, world::WorldPoint opposite) {
-			 return orderThingsBetween(executor, spawned(), entries(), assets::AssetRegistry::Get(), marks, corner, opposite).size();
+			 return orderThingsIn(from(), OrderBox::between(corner, opposite)).size();
 		};
 		const world::WorldPoint northWest = ecs::test::pointFromLanding({0.0F, 4.0F});
 		const world::WorldPoint southEast = ecs::test::pointFromLanding({4.0F, 0.0F});
@@ -383,10 +427,120 @@ namespace world_sim {
 		assets::PlacedEntity stone;
 		stone.defName = kStone;
 		stone.offset = assets::ChunkOffset::of(stoneAt);
-		EXPECT_FALSE(orderThing(stoneAt, stone, entries(), assets::AssetRegistry::Get(), marks).has_value());
+		EXPECT_FALSE(orderThing(from(), stoneAt, stone).has_value());
 		assets::PlacedEntity unknown;
 		unknown.defName = "No_Such_Thing";
-		EXPECT_FALSE(orderThing(stoneAt, unknown, entries(), assets::AssetRegistry::Get(), marks).has_value());
+		EXPECT_FALSE(orderThing(from(), stoneAt, unknown).has_value());
+	}
+
+	// Hunt takes a wild animal of a huntable kind standing in the box while a colonist sees it, counted by its noun, and
+	// marks it by its entity; one out of sight, one outside the box, and a huntable mover that is no wild animal are not
+	// found. orderCreature finds the same deer, and its plan unmarks it.
+	TEST_F(OrderToolWorldTest, TheBoxTakesAWildAnimalInSightAndHuntMarksItByItsEntity) {
+		const world::WorldPoint deerAt = ecs::test::pointFromLanding({2.0F, 2.0F});
+		const world::WorldPoint hiddenAt = ecs::test::pointFromLanding({3.0F, 1.0F});
+		const ecs::EntityID		deer = creature(deerAt, true);
+		creature(hiddenAt, true);
+		creature(ecs::test::pointFromLanding({5.0F, 5.0F}), true);
+		creature(ecs::test::pointFromLanding({1.0F, 3.0F}), false);
+
+		const auto	   sees = [&](world::WorldPoint point) { return point != hiddenAt; };
+		const OrderBox box{.low = low, .size = glm::dvec2(4.0, 4.0)};
+		const std::vector<OrderThing> creatures = creatureOrderThings(from({}, sees), box);
+		ASSERT_EQ(creatures.size(), 1U);
+		EXPECT_EQ(creatures[0].target, ecs::MarkTarget(ecs::MoverKey{deer}));
+		EXPECT_EQ(creatures[0].kind, entries().findMark("hunt"));
+		EXPECT_EQ(creatures[0].point, deerAt);
+		EXPECT_EQ(creatureOrderThings(from(), box).size(), 2U) << "with player visibility off, the hidden deer is found too";
+		EXPECT_EQ(placedOrderThings(from({}, sees), box).size(), 3U) << "the placed things alone";
+
+		const OrderToolPick hunt{.kind = entries().findMark("hunt")};
+		const OrderPlan		marking = planDrag(hunt, false, orderThingsIn(from({}, sees), box));
+		ASSERT_EQ(marking.things.size(), 1U) << "the oaks and the bush take no hunt";
+		EXPECT_EQ(orderCountLabel(hunt, marking, entries()), "Hunt 1 deer");
+		applyOrder(marks, marking, 4.0);
+		const ecs::Mark* mark = marks.find(ecs::MoverKey{deer});
+		ASSERT_NE(mark, nullptr);
+		EXPECT_EQ(mark->kind, hunt.kind);
+		EXPECT_EQ(mark->position, deerAt);
+
+		const std::optional<OrderThing> found = orderCreature(from({}, sees), deer);
+		ASSERT_TRUE(found.has_value());
+		EXPECT_EQ(found->mark, mark) << "the mark on it comes with it";
+		const OrderPlan unmarking = planClick(hunt, false, std::span(&*found, 1));
+		EXPECT_EQ(unmarking.change, OrderChange::Unmark);
+		EXPECT_EQ(orderCountLabel(hunt, unmarking, entries()), "Unmark 1 deer");
+		EXPECT_EQ(applyOrder(marks, unmarking, 5.0), 1U);
+		EXPECT_TRUE(marks.empty());
+
+		world.destroyEntity(deer);
+		EXPECT_FALSE(orderCreature(from(), deer).has_value()) << "a dead deer is no order thing";
+	}
+
+	// A click on a deer standing among the oaks finds the deer first and the things it stands among after it, so Hunt and
+	// Chop each take theirs from one click; a hunted deer under its held badge, drawn over everything, comes first of all.
+	TEST_F(OrderToolWorldTest, AClickPutsTheAnimalsUnderItAheadOfTheThingsTheyStandAmong) {
+		const ecs::EntityID deer = creature(oakAt);
+		const ecs::EntityID away = creature(edgeOakAt);
+		assets::PlacedEntity oak;
+		oak.defName = kOak;
+		oak.offset = assets::ChunkOffset::of(oakAt);
+		const std::vector<ThingUnder> placed{{.point = oakAt, .placed = oak}};
+		const std::vector<ecs::EntityID> animals{deer};
+
+		const std::vector<OrderThing> under = orderThingsUnder(from(), animals, {}, placed);
+		ASSERT_EQ(under.size(), 2U);
+		EXPECT_EQ(under[0].target, ecs::MarkTarget(ecs::MoverKey{deer}));
+		EXPECT_EQ(under[1].kind, entries().findMark("chop"));
+		const OrderToolPick hunt{.kind = entries().findMark("hunt")};
+		ASSERT_EQ(planClick(hunt, false, under).things.size(), 1U);
+		EXPECT_EQ(planClick(hunt, false, under).things[0].target, ecs::MarkTarget(ecs::MoverKey{deer}));
+		EXPECT_EQ(planClick({.kind = entries().findMark("chop")}, false, under).things.size(), 1U);
+
+		// The deer that walked out of sight under the player's mark is found by its held badge, ahead of the oak.
+		marks.markCreature(hunt.kind, away, assets::AssetRegistry::Get().getDefNameId(kDeer), edgeOakAt, 1.0);
+		sightings.update(world, marks, {}, boxes);
+		const auto				   hidden = [&](world::WorldPoint point) { return point != edgeOakAt; };
+		const std::vector<ecs::EntityID> held{away};
+		const std::vector<OrderThing>	 heldUnder = orderThingsUnder(from({}, hidden), {}, held, placed);
+		ASSERT_EQ(heldUnder.size(), 2U);
+		EXPECT_EQ(heldUnder[0].target, ecs::MarkTarget(ecs::MoverKey{away}));
+		EXPECT_EQ(planClick({}, false, heldUnder).change, OrderChange::Unmark) << "Cancel over the held badge takes the mark off";
+
+		const std::vector<OrderThing> both = orderThingsUnder(from({}, hidden), animals, held, placed);
+		ASSERT_EQ(both.size(), 3U);
+		EXPECT_EQ(both[0].target, ecs::MarkTarget(ecs::MoverKey{away})) << "the held badge ahead of the deer in sight";
+		EXPECT_EQ(both[1].target, ecs::MarkTarget(ecs::MoverKey{deer}));
+	}
+
+	// A hunted deer out of sight is found where the player last saw it, by its held badge's top, and not where it has
+	// walked to since; an unmarked deer out of sight, or a marked one never seen, is not found at all.
+	TEST_F(OrderToolWorldTest, AHuntedDeerOutOfSightIsFoundByItsHeldBadgeOnly) {
+		const world::WorldPoint seenAt = ecs::test::pointFromLanding({2.0F, 2.0F});
+		const ecs::EntityID		hunted = creature(seenAt);
+		const ecs::EntityID		unmarked = creature(ecs::test::pointFromLanding({3.0F, 3.0F}));
+		const OrderBox			box{.low = low, .size = glm::dvec2(4.0, 4.0)};
+		const auto				blind = [](world::WorldPoint) { return false; };
+		const assets::EntryHandle<assets::MarkEntry> hunt = entries().findMark("hunt");
+		marks.markCreature(hunt, hunted, assets::AssetRegistry::Get().getDefNameId(kDeer), seenAt, 1.0);
+
+		sightings.update(world, marks, {.visible = blind}, boxes);
+		EXPECT_FALSE(sightings.lastSeen(hunted).has_value()) << "marked but never seen: no top";
+		EXPECT_TRUE(creatureOrderThings(from({}, blind), box).empty()) << "no held badge to find it by";
+
+		sightings.update(world, marks, {}, boxes);
+		const std::optional<world::WorldPoint> top = sightings.lastSeen(hunted);
+		ASSERT_TRUE(top.has_value());
+		ecs::setPosition(world, hunted, ecs::test::pointFromLanding({40.0F, 40.0F}));
+		sightings.update(world, marks, {.visible = blind}, boxes);
+		EXPECT_EQ(sightings.lastSeen(hunted), top) << "out of sight, the top holds";
+
+		const std::vector<OrderThing> found = creatureOrderThings(from({}, blind), box);
+		ASSERT_EQ(found.size(), 1U) << "the unmarked deer out of sight is not found";
+		EXPECT_EQ(found[0].target, ecs::MarkTarget(ecs::MoverKey{hunted}));
+		EXPECT_EQ(found[0].point, *top) << "at its held badge, not where it walked to";
+		EXPECT_FALSE(orderCreature(from({}, blind), unmarked).has_value());
+		EXPECT_EQ(planDrag({.kind = hunt}, true, found).things.size(), 1U) << "a Ctrl-Hunt drag over the held badge unmarks it";
 	}
 
 } // namespace world_sim
