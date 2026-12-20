@@ -1,6 +1,6 @@
 // The translation gate for the whole game (docs/technical/world-coordinates.md section 10, section 13 step 16): one
 // scenario on flat synthetic ground, with no generated placement, run by the landing, again just over 10,000 km
-// east on the landing-laid sheet, and astride the small wrapping sheet's seam meridian, gives
+// east on the landing-laid sheet, and astride the small wrapping sheet's seam meridian and its half-width line, gives
 // bit-identical observables measured from its own origin. Two colonists run
 // the shipped behaviors through every sim system at once. One stands by a station that wants berries, sees a berry
 // tree he does not know of past a boulder, remembers it, claims the harvest the station wants, walks round the
@@ -447,9 +447,10 @@ namespace ecs {
 		};
 		expectSame("landing-laid sheet, just over 10,000 km east", {world::Sheet::Main, 19532, 0});
 
-		// The scenario lies across its origin chunk's west edge, here astride the seam meridian.
+		// The scenario lies across its origin chunk's west edge, here astride the seam meridian and the half-width line.
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
 		expectSame("small wrapping sheet, astride the seam meridian", {world::Sheet::Main, 0, 1});
+		expectSame("small wrapping sheet, astride the half-width line", {world::Sheet::Main, world::test::kSmallSheetColumns / 2, 1});
 	}
 
 } // namespace ecs

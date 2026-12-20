@@ -22,7 +22,11 @@
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/VisionSystem.h>
+#include <assets/ConstructionRegistry.h>
+#include <construction/ConstructionWorld.h>
 #include <nav/NavCoords.h>
+#include <test-support/RepoRoot.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <predicates/Predicates.h>
 #include <visibility/SightPolygon.h>
@@ -298,7 +302,9 @@ namespace {
 				for (const worldview::DrawnShadows::Ring& ring : colonist.shadows->rings()) {
 					soft.insert(soft.end(), ring.pieces.begin(), ring.pieces.end());
 				}
-				darkness = std::max({darkness, greatestAt(soft, millimetres), greatestAt(colonist.shadows->bandPieces(), millimetres)});
+				const Vec2i64	 origin = colonist.shadows->origin();
+				const glm::dvec2 fromOrigin = millimetres - glm::dvec2{static_cast<double>(origin.x), static_cast<double>(origin.y)};
+				darkness = std::max({darkness, greatestAt(soft, fromOrigin), greatestAt(colonist.shadows->bandPieces(), fromOrigin)});
 			}
 			least = std::min(least, darkness);
 		}
@@ -371,6 +377,149 @@ TEST_F(VisibilityCoverTest, AStepUploadsTheNearRingAlone) {
 	EXPECT_EQ(cover->counts().softRingsBuilt, 1U);
 	EXPECT_EQ(cover->colonists()[0].shadows->counts().softChangedRings, 1U) << "the nearest ring";
 	EXPECT_LE(cover->counts().meshUploads, 2U) << "that ring, and at most his feather and bands";
+}
+
+namespace {
+
+	// Where a value drawn from his build's eye lies from where he stands, to the hundredth of a millimetre.
+	void pushFrom(std::vector<std::int64_t>& out, glm::dvec2 point, glm::dvec2 anchor) {
+		out.push_back(std::llround((point.x - anchor.x) * 100.0));
+		out.push_back(std::llround((point.y - anchor.y) * 100.0));
+	}
+
+	void pushPieces(std::vector<std::int64_t>& out, const std::vector<worldview::ValueTriangle>& pieces, glm::dvec2 anchor) {
+		out.push_back(static_cast<std::int64_t>(pieces.size()));
+		for (const worldview::ValueTriangle& piece : pieces) {
+			for (std::size_t corner = 0; corner < piece.points.size(); ++corner) {
+				pushFrom(out, piece.points[corner], anchor);
+				out.push_back(std::llround(static_cast<double>(piece.values[corner]) * 1.0e6));
+			}
+		}
+	}
+
+	// What a colonist's drawn shadows hold, frame by frame, measured from where he stands in his build's copy, as he
+	// walks across the meridian at the west edge of column `column` on `sheet` past a wall and four trunks: east in
+	// steps that rebuild his sight, across the line in steps too short to, on east, and back west over it.
+	std::vector<std::int64_t> shadowsAcrossTheLine(const world::WorldGrid& sheet, std::int32_t column) {
+		const world::WorldGrid::Scope grid{sheet};
+		const world::test::TestPoints at{world::test::origin({world::Sheet::Main, column, 0})};
+		construction::ConstructionWorld walls;
+		const construction::SegmentCommitResult wall =
+			walls.commitSegment(at(-1.5, 1.5), at(-0.6, 1.5), "Wood", "Standard", construction::kInvalidFoundation, walls.version());
+		EXPECT_TRUE(wall.ok());
+		for (const construction::SegmentId id : wall.createdSegments) {
+			walls.setSegmentState(id, construction::FoundationState::Built);
+		}
+		ecs::World					 world;
+		world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
+		ecs::VisionSystem&			 vision		= world.registerSystem<ecs::VisionSystem>();
+		ecs::NavigationSystem&		 navigation = world.registerSystem<ecs::NavigationSystem>();
+		ecs::PlayerVisibilitySystem& visibility = world.registerSystem<ecs::PlayerVisibilitySystem>();
+		world::WorldCamera			 camera;
+		VisibilityCoverRenderer		 cover;
+		vision.setUpdateInterval(1);
+		vision.setConstructionWorld(&walls);
+		visibility.revealLanding(at(0.0, 0.0), 150.0F);
+		camera.setCenter(at(0.0, 0.0));
+		geometry::nav::RingId ring = 1;
+		for (const glm::dvec2 centre : {glm::dvec2{0.8, 1.0}, glm::dvec2{-0.8, -1.0}, glm::dvec2{2.0, -1.5}, glm::dvec2{-2.0, -1.5}}) {
+			const Vec2i64		   middle = nav::sheetMillimeters(at(centre.x, centre.y));
+			constexpr std::int64_t kHalf  = 200;
+			navigation.placedOccluders().add(
+				ring++, {middle + Vec2i64{-kHalf, -kHalf}, middle + Vec2i64{kHalf, -kHalf}, middle + Vec2i64{kHalf, kHalf}, middle + Vec2i64{-kHalf, kHalf}},
+				"Test_Trunk", -1000000000
+			);
+		}
+		const ecs::EntityID colonist = world.createEntity();
+		ecs::setPosition(world, colonist, at(-1.2, 0.0));
+		world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Test"});
+		ecs::joinColony(world, colonist);
+		world.addComponent<ecs::Memory>(colonist, ecs::Memory{});
+		world.getComponent<ecs::Memory>(colonist)->owner = colonist;
+
+		std::vector<std::int64_t> held;
+		const auto				  frame = [&](double x) {
+			 ecs::setPosition(world, colonist, at(x, 0.0));
+			 world.update(0.016F);
+			 cedar::Primitives::beginFrame();
+			 cover.render(world, camera, kViewportWidth, kViewportHeight, kPixelsPerMeter, 1.0F / 60.0F);
+			 cedar::Primitives::endFrame();
+			 const VisibilityCoverRenderer::ColonistCover*		 drawn	= cover.colonists().empty() ? nullptr : &cover.colonists().front();
+			 const std::optional<ecs::VisionSystem::SightBodies> bodies = vision.sightBodies(colonist);
+			 if (drawn == nullptr || drawn->shadows == nullptr || !bodies.has_value()) {
+				 held.push_back(-1);
+				 return;
+			 }
+			 const Vec2i64	  standing = vision::nearestCopy(vision::millimetersOf(at(x, 0.0)), bodies->eyeCentre);
+			 const worldview::DrawnShadows& shadows = *drawn->shadows;
+			 const Vec2i64					fromOrigin = standing - shadows.origin();
+			 const glm::dvec2				anchor{static_cast<double>(fromOrigin.x), static_cast<double>(fromOrigin.y)};
+			 held.push_back(static_cast<std::int64_t>(shadows.softBodyCount()));
+			 for (const worldview::DrawnShadows::Ring& soft : shadows.rings()) {
+				 pushPieces(held, soft.pieces, anchor);
+			 }
+			 pushPieces(held, shadows.bandPieces(), anchor);
+			 for (const worldview::DrawnShadows::EdgeDrawn& edge : shadows.edges()) {
+				 held.push_back(std::llround(edge.ease * 1.0e6));
+				 pushFrom(held, edge.band.apex, anchor);
+			 }
+		};
+		for (int settle = 0; settle < 20; ++settle) {
+			frame(-1.2);
+		}
+		for (double x = -1.2; x < -0.15; x += 0.25) {
+			frame(x);
+		}
+		for (int step = 0; step <= 10; ++step) {
+			frame(-0.15 + (0.03 * step));
+		}
+		for (double x = 0.15; x <= 1.5; x += 0.25) {
+			frame(x);
+		}
+		for (double x = 1.5; x >= -1.2; x -= 0.25) {
+			frame(x);
+		}
+		return held;
+	}
+
+	class VisibilityCoverSeamTest : public ::testing::Test {
+	  protected:
+		void SetUp() override {
+			assets::ConstructionRegistry::Get().clear();
+			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+			cedar::Primitives::init(std::make_unique<cedar::backend::NullBackend>(), base_shader::source());
+			cedar::Primitives::setViewport(kViewportWidth, kViewportHeight);
+		}
+		void TearDown() override {
+			cedar::Primitives::shutdown();
+			assets::ConstructionRegistry::Get().clear();
+		}
+	};
+
+} // namespace
+
+// His shadows are worked in his build's copy, where his bodies are, measured from his build's eye. Over the seam
+// meridian, shuffling with his build still short of it and walking with builds on both sides of it, every soft piece,
+// band, and running ease, measured from where he stands, is that of the same walk at the half-width line, where sheet
+// millimetres do not jump; and so on a sheet the size of the planet, where the half-width line is some 1.4e10 mm out.
+TEST_F(VisibilityCoverSeamTest, ShadowsCarryOnAcrossTheSeam) {
+	const world::WorldGrid			small = world::test::smallWrappingSheet();
+	const std::vector<std::int64_t> half = shadowsAcrossTheLine(small, world::test::kSmallSheetColumns / 2);
+	ASSERT_FALSE(half.empty());
+	EXPECT_EQ(std::ranges::count(half, -1), 0) << "a frame drew no shadows";
+
+	constexpr std::int32_t kPlanetColumns = 55296;
+	const world::WorldGrid planet		  = world::WorldGrid::wrappingSheet(kPlanetColumns, 20480);
+	for (const auto& [sheet, column, where] : {
+			 std::tuple{&small, std::int32_t{0}, "the small sheet's seam"},
+			 std::tuple{&planet, std::int32_t{0}, "the planet's seam"},
+			 std::tuple{&planet, kPlanetColumns / 2, "half the planet round"},
+		 }) {
+		const std::vector<std::int64_t> walk = shadowsAcrossTheLine(*sheet, column);
+		ASSERT_EQ(walk.size(), half.size()) << where;
+		const auto differ = std::ranges::mismatch(walk, half);
+		EXPECT_EQ(differ.in1, walk.end()) << where << ": first difference at " << (differ.in1 - walk.begin());
+	}
 }
 
 namespace {
@@ -526,11 +675,14 @@ TEST_F(VisibilityCoverTest, FiftyWalkingKeepToTheBudgetAndEveryOneIsBuilt) {
 		const VisibilityCoverRenderer::Counts& counts = cover->counts();
 		ASSERT_EQ(counts.colonists, 51U);
 		if (step > kStopFrame && stoppedBuiltFrame < 0) {
-			const glm::dvec2 standing{static_cast<double>(nav::sheetMillimeters(world.getComponent<ecs::Location>(stopper)->point).x),
-									  static_cast<double>(nav::sheetMillimeters(world.getComponent<ecs::Location>(stopper)->point).y)};
+			const Vec2i64 standingMm = nav::sheetMillimeters(world.getComponent<ecs::Location>(stopper)->point);
 			for (const VisibilityCoverRenderer::ColonistCover& colonist : cover->colonists()) {
-				if (colonist.colonist == stopper &&
-					std::ranges::all_of(colonist.shadows->rings(), [&](const worldview::DrawnShadows::Ring& ring) { return ring.builtFrom == standing; })) {
+				if (colonist.colonist != stopper) {
+					continue;
+				}
+				const Vec2i64	 fromOrigin = standingMm - colonist.shadows->origin();
+				const glm::dvec2 standing{static_cast<double>(fromOrigin.x), static_cast<double>(fromOrigin.y)};
+				if (std::ranges::all_of(colonist.shadows->rings(), [&](const worldview::DrawnShadows::Ring& ring) { return ring.builtFrom == standing; })) {
 					stoppedBuiltFrame = step;
 				}
 			}
@@ -580,7 +732,12 @@ TEST_F(VisibilityCoverTest, TheBrightShapeIsSeenAndTheSeenEdgeFadesInside) {
 	frame();
 	std::vector<worldview::ValueTriangle> cells;
 	for (const worldview::SeenFeather::Cell* cell : cover->seenFeather().cellsInView()) {
-		cells.insert(cells.end(), cell->pieces.begin(), cell->pieces.end());
+		for (worldview::ValueTriangle piece : cell->pieces) {
+			for (glm::dvec2& point : piece.points) {
+				point += glm::dvec2{static_cast<double>(cell->anchor.x), static_cast<double>(cell->anchor.y)};
+			}
+			cells.push_back(piece);
+		}
 	}
 	ASSERT_FALSE(cells.empty());
 	// The landing is the sight polygon of 150 m, its sides 14.7 m long: on a side's middle, along its normal.

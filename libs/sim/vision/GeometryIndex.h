@@ -34,12 +34,17 @@
 //
 // The rebuild resolves bands for every built wall, as nav's wall extraction does,
 // and runs inline, version-gated against ConstructionWorld::version().
+//
+// The millimetres are sight's (vision::millimetersOf), reduced by the sheet's period. Each body is one piece, its
+// structure's frame corner reduced and its walls read from it, and every query reads the asked point as its copy
+// nearest each body (world-coordinates.md 13.1); what bodies() and occluders() hand out is as stored.
 
 #include "SightBody.h"
 #include "SightTunables.h"
 
 #include <construction/ConstructionWorld.h> // SegmentId/OpeningId typedefs used in records
 
+#include <core/Period.h>
 #include <core/Vec2i64.h>
 #include <predicates/Predicates.h>
 #include <visibility/Visibility.h>
@@ -69,10 +74,14 @@ namespace ecs {
 			// Its bounding box.
 			geometry::Vec2i64 low;
 			geometry::Vec2i64 high;
+			// Its body's centre, which every read lifts to, so a body's edges move to a copy together.
+			geometry::Vec2i64 centre;
 
-			// Whether any of it lies within radiusMm of `point`: off the box by more than that
-			// on either axis it does not, else geometry::withinDistanceOfSegment decides.
-			[[nodiscard]] bool within(geometry::Vec2i64 point, std::int64_t radiusMm) const {
+			// Whether any of it lies within radiusMm of `point`, read as its copy nearest the body's centre on a
+			// sheet of period `periodMm`: off the box by more than that on either axis it does not, else
+			// geometry::withinDistanceOfSegment decides.
+			[[nodiscard]] bool within(geometry::Vec2i64 point, std::int64_t radiusMm, std::int64_t periodMm) const {
+				point = geometry::lift(point, centre, periodMm);
 				if (point.x + radiusMm < low.x || point.x - radiusMm > high.x || point.y + radiusMm < low.y ||
 					point.y - radiusMm > high.y) {
 					return false;
@@ -101,10 +110,15 @@ namespace ecs {
 			// The box round both face spans.
 			geometry::Vec2i64 low;
 			geometry::Vec2i64 high;
+			// Its wall's body's centre, which every read lifts to, as the body's edges are; the box's low corner
+			// when the wall makes no body.
+			geometry::Vec2i64 centre;
 
-			// Whether either face span comes within radiusMm of `point`: off the box by more than
-			// that on either axis neither does, else geometry::withinDistanceOfSegment decides.
-			[[nodiscard]] bool within(geometry::Vec2i64 point, std::int64_t radiusMm) const {
+			// Whether either face span comes within radiusMm of `point`, read as its copy nearest `centre` on a
+			// sheet of period `periodMm`: off the box by more than that on either axis neither does, else
+			// geometry::withinDistanceOfSegment decides.
+			[[nodiscard]] bool within(geometry::Vec2i64 point, std::int64_t radiusMm, std::int64_t periodMm) const {
+				point = geometry::lift(point, centre, periodMm);
 				if (point.x + radiusMm < low.x || point.x - radiusMm > high.x || point.y + radiusMm < low.y ||
 					point.y - radiusMm > high.y) {
 					return false;
@@ -127,8 +141,9 @@ namespace ecs {
 			std::int64_t						   diameterMm = 0;
 			vision::BodyKind					   kind		  = vision::BodyKind::Opaque;
 
-			// Whether any of its outline lies within radiusMm of `point`.
-			[[nodiscard]] bool within(geometry::Vec2i64 point, std::int64_t radiusMm) const;
+			// Whether any of its outline lies within radiusMm of `point`, read as its copy nearest the centre on a
+			// sheet of period `periodMm`.
+			[[nodiscard]] bool within(geometry::Vec2i64 point, std::int64_t radiusMm, std::int64_t periodMm) const;
 		};
 
 		// Wire the topology source. Passing nullptr leaves the index inert (no
@@ -144,7 +159,7 @@ namespace ecs {
 		void setOpaqueLeastDiameterMm(std::int64_t leastMm);
 
 		// Append every cached occluder that lies within radiusMm of center, soft bodies' included,
-		// to `out` (clearing it first). Exact integer range test
+		// to `out` (clearing it first), each in center's copy. Exact integer range test
 		// (geometry::withinDistanceOfSegment on the whole occluder). Linear scan
 		// over the cache: at the modest wall counts a colony reaches this is fine; a
 		// flat spatial grid is the obvious future optimization if it ever isn't.
@@ -152,7 +167,7 @@ namespace ecs {
 							 std::vector<geometry::OccluderSegment>& out) const;
 
 		// The opaque bodies' occluders within radiusMm of `eye`, less the back faces for an eye at
-		// `eye` when backFacesHiddenFrom it,
+		// `eye` when backFacesHiddenFrom it, each in the eye's copy,
 		// for a visibility polygon from that eye alone: the polygon is the same, but for where
 		// a ray aimed at a back face's hidden end hits a slanted face, a vertex that rounds off
 		// the face by under a millimetre. Each ring's vertices are snapped that way, so a vertex

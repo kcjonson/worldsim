@@ -148,14 +148,19 @@ namespace world_sim {
 			}
 			out += "],\"edges\":[";
 			if (colonist.shadows != nullptr) {
+				// An apex is measured from the build's eye: the eye and the apex's whole millimetres are added in integers.
+				const auto metresFrom = [&number](std::int64_t originMm, double offsetMm) {
+					const std::int64_t whole = std::llround(offsetMm);
+					return number(static_cast<double>(originMm + whole) / 1000.0 + (offsetMm - static_cast<double>(whole)) / 1000.0);
+				};
 				bool first = true;
 				for (const worldview::DrawnShadows::EdgeDrawn& edge : colonist.shadows->edges()) {
 					out += first ? "" : ",";
 					first = false;
 					out += "{\"body\":" + std::to_string(edge.bodyId) + ",\"diameterMm\":" + std::to_string(edge.diameterMm) +
 						   ",\"buildCorner\":" + std::to_string(edge.buildCorner) + ",\"followedCorner\":" + std::to_string(edge.followedCorner) +
-						   ",\"litTurn\":" + std::to_string(edge.band.litTurn) + ",\"apex\":{\"x\":" + number(edge.band.apex.x / 1000.0) +
-						   ",\"y\":" + number(edge.band.apex.y / 1000.0) + "},\"ease\":" + number(edge.ease) +
+						   ",\"litTurn\":" + std::to_string(edge.band.litTurn) + ",\"apex\":{\"x\":" + metresFrom(colonist.shadows->origin().x, edge.band.apex.x) +
+						   ",\"y\":" + metresFrom(colonist.shadows->origin().y, edge.band.apex.y) + "},\"ease\":" + number(edge.ease) +
 						   ",\"cornerDistanceMm\":" + number(edge.band.cornerDistance) + ",\"wideningMm\":" + number(edge.band.widening) +
 						   ",\"litDegrees\":" + number(edge.band.litAngle * kDegrees) + ",\"shadowDegrees\":" + number(edge.band.shadowAngle * kDegrees) +
 						   ",\"finDegrees\":" + number(edge.band.finAngle * kDegrees) + "}";

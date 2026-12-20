@@ -319,6 +319,8 @@ class VisionSystem : public ISystem {
 		bool	  seen = false;
 	};
 	std::vector<StaleCandidate> m_staleScratch;
+	// The chunks within a look's sight, reused across looks.
+	std::vector<world::ChunkCoordinate> chunksInSightScratch;
 
 	// The game time movers seen this pass are stamped with, read from the clock at the first such sighting.
 	std::optional<double> m_sightingTime;

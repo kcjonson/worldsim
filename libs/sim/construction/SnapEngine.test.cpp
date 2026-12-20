@@ -2259,9 +2259,6 @@ TEST_F(WallRoomDrawing, FlushWallJoinsEveryPartitionDrawnOutToItsLine) {
 	EXPECT_EQ(sweep.refused, 0) << "of " << sweep.tried;
 }
 
-// Both sweeps with the room far from the landing, and with the tool's frame in a neighbouring chunk: nothing is
-// refused, every try comes out as it does at the landing, and its points, measured from the room, are the
-// landing's to the millimetre (farPlaces).
 // Points the tools build from stored geometry, the pointer at the same world point in every frame, over a grid around
 // the 28.7 degree room and past it: a wall end on an inset edge, a guide crossing, a wall from inside the room ended on
 // the crossing of the inset ring, and a rectangle corner on the room's edge. With the tool's frame a chunk east or
@@ -2343,9 +2340,10 @@ TEST_F(WallRoomDrawing, ConstructedPointsAreTheSameMillimetreInEveryFrame) {
 	}
 }
 
-TEST_F(WallRoomDrawing, PartitionsAndFlushWallsJoinAsAtTheLandingFarFromIt) {
-	const Sweep partitionsHere = partitionSweep({0, 0});
-	const Sweep flushHere = flushWallSweep({0, 0});
+// Both sweeps with the room far from the landing, and with the tool's frame in a neighbouring chunk (farPlaces): nothing
+// is refused, and every try comes out as at the first place, its points, measured from the room, to the millimetre. The
+// sweeps at the landing in its own frame are their own tests', above, and the room's flush corners are the landing's.
+TEST_F(WallRoomDrawing, PartitionsAndFlushWallsJoinAlikeInEveryFarPlaceAndFrame) {
 	// Every room's flush corners, measured from the room, at every thickness: the walls' ends, which the
 	// sweeps' points are built from.
 	const auto flushCorners = [this](const geometry::Vec2i64& shift) {
@@ -2365,17 +2363,26 @@ TEST_F(WallRoomDrawing, PartitionsAndFlushWallsJoinAsAtTheLandingFarFromIt) {
 		return corners;
 	};
 	const std::vector<geometry::Vec2i64> cornersHere = flushCorners({});
-	for (const auto& [shift, place, frameShift] : farPlaces()) {
+	const std::vector<FarPlace>			 places = farPlaces();
+	ASSERT_EQ(places.size(), 10U);
+	const FarPlace&						 first = places.front();
+	EXPECT_EQ(flushCorners(first.shift), cornersHere) << first.name;
+	const Sweep partitionsFirst = partitionSweep(first.shift, first.frameShift);
+	EXPECT_EQ(partitionsFirst.refused, 0) << first.name << ", of " << partitionsFirst.tried;
+	const Sweep flushFirst = flushWallSweep(first.shift, first.frameShift);
+	EXPECT_EQ(flushFirst.refused, 0) << first.name << ", of " << flushFirst.tried;
+	for (std::size_t index = 1; index < places.size(); ++index) {
+		const auto& [shift, place, frameShift] = places[index];
 		EXPECT_EQ(flushCorners(shift), cornersHere) << place;
 		const Sweep partitions = partitionSweep(shift, frameShift);
 		EXPECT_EQ(partitions.refused, 0) << place << ", of " << partitions.tried;
-		EXPECT_EQ(partitions.tried, partitionsHere.tried) << place;
-		EXPECT_EQ(partitions.leaningTooNearASide, partitionsHere.leaningTooNearASide) << place;
-		expectSameOutcomes(partitions, partitionsHere, place);
+		EXPECT_EQ(partitions.tried, partitionsFirst.tried) << place;
+		EXPECT_EQ(partitions.leaningTooNearASide, partitionsFirst.leaningTooNearASide) << place;
+		expectSameOutcomes(partitions, partitionsFirst, place);
 
 		const Sweep flush = flushWallSweep(shift, frameShift);
 		EXPECT_EQ(flush.refused, 0) << place << ", of " << flush.tried;
-		expectSameOutcomes(flush, flushHere, place);
+		expectSameOutcomes(flush, flushFirst, place);
 	}
 }
 
