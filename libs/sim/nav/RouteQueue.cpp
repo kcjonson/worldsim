@@ -67,6 +67,11 @@ namespace nav {
 		return outstanding.count(ticket) != 0;
 	}
 
+	const geometry::nav::SearchArgs* RouteQueue::requestedSearch(RouteTicket ticket) const {
+		const auto found = std::find_if(inbox.begin(), inbox.end(), [ticket](const Route& route) { return route.ticket == ticket; });
+		return found == inbox.end() ? nullptr : &found->search.args();
+	}
+
 	bool RouteQueue::hits(Route& route, const PatchReport& report) const {
 		// A changed triangle the search read lies in its touched box, or borders one that
 		// does, so a touched box clear of the report's box holds none of the changes.
