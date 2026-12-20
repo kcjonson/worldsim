@@ -92,7 +92,8 @@ namespace world {
 		// Each answer wraps the column on a sheet that wraps; a chunk or cell past a
 		// sheet's edge is absent.
 		std::optional<ChunkCoordinate> neighbor(ChunkCoordinate chunk, std::int32_t columnSteps, std::int32_t rowSteps) const;
-		std::vector<ChunkCoordinate>   chunksNear(WorldPoint point, float radiusMeters) const;
+		// The chunks a circle reaches, into `out` (cleared first), which a caller keeps to reuse.
+		void						   chunksNear(WorldPoint point, float radiusMeters, std::vector<ChunkCoordinate>& out) const;
 		std::vector<ChunkCoordinate>   chunksCovering(const PointRing& ring) const;
 		WorldCell					   cell(WorldPoint point, CellSize cellSize) const;
 		// The larger of the column and row steps between two chunks, the columns counted the short way round on a
@@ -146,7 +147,9 @@ namespace world {
 			std::int64_t rowSteps;
 		};
 
-		std::vector<CellStep> cellStepsNear(WorldPoint point, float radiusMeters, std::int64_t cellNanometers) const;
+		// Calls `visit` with each step from the point's cell to a cell the circle reaches, rows south to north, each
+		// row's columns west to east.
+		template <typename Visit> void eachCellStepNear(WorldPoint point, float radiusMeters, std::int64_t cellNanometers, Visit&& visit) const;
 		// How many cells past the low corner's a box reaches, each way; -1 for a box of negative size.
 		struct CellSpan {
 			std::int64_t lastColumnStep = -1;

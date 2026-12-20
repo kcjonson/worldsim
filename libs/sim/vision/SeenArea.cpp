@@ -311,10 +311,13 @@ namespace vision {
 		PendingShape& piece = from.front();
 		holdCommitted(piece.low, piece.high);
 		if (changedBoxes.size() == kSeenChangedBoxesMost) {
+			// Each box read in the first's copy, so the one round them all does not span the period where they lie
+			// either side of the seam.
 			Box whole = changedBoxes.front();
 			for (const Box& box : changedBoxes) {
-				whole.low  = {std::min(whole.low.x, box.low.x), std::min(whole.low.y, box.low.y)};
-				whole.high = {std::max(whole.high.x, box.high.x), std::max(whole.high.y, box.high.y)};
+				const std::int64_t shift = geometry::liftShift(box.low.x, changedBoxes.front().low.x, mesh->period());
+				whole.low				 = {std::min(whole.low.x, box.low.x + shift), std::min(whole.low.y, box.low.y)};
+				whole.high				 = {std::max(whole.high.x, box.high.x + shift), std::max(whole.high.y, box.high.y)};
 			}
 			changedBoxes.assign(1, whole);
 		}

@@ -12,8 +12,8 @@
 
 #include "assets/AssetRegistry.h"
 
-#include <nav/NavCoords.h>
 #include <cedar/utils/Log.h>
+#include <vision/SightPoints.h>
 #include <visibility/Visibility.h>
 
 #include <algorithm>
@@ -55,8 +55,9 @@ namespace ecs {
 				uint32_t   room = 0;
 			};
 			// Reach is a straight arm's length, so a built wall between the colonist and the storage container
-			// rules the storage container out. Doors and windows are gaps in the occluders, as they are for sight.
-			const geometry::Vec2i64				   fromMm = nav::sheetMillimeters(position);
+			// rules the storage container out. Doors and windows are gaps in the occluders, as they are for sight. The walls
+			// come in the copy of sight's millimetres nearest where he stands, and each container is read there too.
+			const geometry::Vec2i64				   fromMm = vision::millimetersOf(position);
 			const auto							   reachMm = static_cast<std::int64_t>(std::ceil(kStoreWithinReachMeters * 1000.0F)) + 1;
 			std::vector<geometry::OccluderSegment> walls;
 			if (const auto* vision = world.tryGetSystem<VisionSystem>()) {
@@ -74,7 +75,7 @@ namespace ecs {
 				if (distSq > kStoreWithinReachMeters * kStoreWithinReachMeters) {
 					continue;
 				}
-				if (!walls.empty() && !geometry::hasLineOfSight(fromMm, nav::sheetMillimeters(location.point), reachMm, walls)) {
+				if (!walls.empty() && !geometry::hasLineOfSight(fromMm, vision::nearestCopy(vision::millimetersOf(location.point), fromMm), reachMm, walls)) {
 					continue;
 				}
 				const uint32_t room = storageRoomFor(config, inventory, defName, def->category);

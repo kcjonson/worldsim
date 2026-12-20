@@ -5,6 +5,10 @@
 // kSeenFeatherCellMm, one set of uploaded meshes a cell, rebuilt where the record changed; near the
 // pending shapes the record's edge and theirs are cut against each other on the CPU, exactly and in
 // integers, a piece kept where the ground just off its outer side is seen by nothing else.
+//
+// The millimetres are sight's, which wrap with the sheet. A cell is keyed by its column in the first period, and
+// is moved to the view's copy when it is drawn; the pending shapes and the changed boxes are read in the view's
+// copy, so everything one frame cuts and draws is in one copy.
 
 #include "CoverPieces.h"
 
@@ -55,16 +59,19 @@ namespace worldview {
 
 	// The shape grown outward by `featherMm`, as polygons whose union it is to within a fan's chord: a
 	// convex shape as one polygon, any other as its outline, a rectangle off each side, and a fan round
-	// each convex corner.
-	void appendGrownByFeather(const std::vector<geometry::Vec2i64>& shape, double featherMm, std::vector<std::vector<glm::dvec2>>& out);
+	// each convex corner. Measured from `anchor`, which is taken off the shape's corners before any of it is worked in
+	// doubles.
+	void appendGrownByFeather(
+		const std::vector<geometry::Vec2i64>& shape, double featherMm, const geometry::Vec2i64& anchor, std::vector<std::vector<glm::dvec2>>& out
+	);
 
 	// The most record feather cells built in one frame; the rest keep drawing as they were, or wait.
 	constexpr std::size_t kSeenFeatherCellBuildsPerFrame = 16;
 
 	class SeenFeather {
 	  public:
-		// One cell's uploaded feather: its pieces, and their meshes in world meters less `anchor`, the
-		// cell's corner, each vertex's value its alpha.
+		// One cell's uploaded feather: its pieces in millimetres and their meshes in world meters, both less `anchor`,
+		// the cell's corner, each vertex's value its alpha.
 		struct Cell {
 			std::vector<cedar::InstancedMeshHandle> meshes;
 			std::vector<ValueTriangle>				   pieces;
@@ -76,8 +83,8 @@ namespace worldview {
 			bool									   stale = false; // the record changed near it since it was built
 			std::uint64_t							   frame = 0;
 		};
-		// One cluster of pending shapes whose feathers can touch: its cut's pieces, their meshes about
-		// `anchor`, and the shapes grown by the feather, where the cells give way to it.
+		// One cluster of pending shapes whose feathers can touch: its cut's pieces, their meshes, and the shapes grown
+		// by the feather, where the cells give way to it, all less `anchor`.
 		struct Cluster {
 			geometry::Vec2i64							low{0, 0};
 			geometry::Vec2i64							high{0, 0};
@@ -89,6 +96,7 @@ namespace worldview {
 			std::vector<DirectedEdge>					boundary; // the cut's pieces of the union's boundary
 			bool										built = false;
 			std::uint64_t								frame = 0;
+			std::vector<std::int64_t>					cutShifts; // how far each shape was moved to the view's copy for its cut
 		};
 		struct Counts {
 			std::size_t	  cellsDrawn = 0;
@@ -128,8 +136,11 @@ namespace worldview {
 
 	  private:
 		void buildCell(const vision::SeenArea& seen, std::int64_t cellX, std::int64_t cellY, Cell& cell);
+		// The cell at column `cellX` and row `cellY` of the view's copy.
+		[[nodiscard]] std::pair<std::int64_t, std::int64_t> cellKey(std::int64_t cellX, std::int64_t cellY) const;
 
 		std::int64_t										  feather = 0;
+		std::int64_t										  periodMm = 0; // sight's, read each frame
 		std::uint64_t										  frameNumber = 0;
 		std::map<std::pair<std::int64_t, std::int64_t>, Cell> cells;
 		std::unordered_map<std::uint64_t, Cluster>			  clusters;
@@ -141,6 +152,9 @@ namespace worldview {
 		std::vector<vision::SeenArea::Box>				   seenBoxes;
 		std::vector<std::pair<std::int64_t, std::int64_t>> dueCells;
 		std::vector<const std::vector<geometry::Vec2i64>*> pendingAll;
+		std::vector<const std::vector<geometry::Vec2i64>*> pendingNearAsGiven; // pendingNear's shapes as the record holds them
+		std::vector<std::int64_t>						   pendingShifts;	   // and how far each was moved to the view's copy
+		std::vector<std::vector<geometry::Vec2i64>>		   movedShapes;		   // the shapes moved there
 		std::vector<geometry::Vec2i64>					   lows;
 		std::vector<geometry::Vec2i64>					   highs;
 		std::vector<std::size_t>						   parents;

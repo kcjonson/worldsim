@@ -145,7 +145,8 @@ TEST(WorldGridLandingLaidTest, ChebyshevDistanceDoesNotWrap) {
 
 TEST_F(SmallSheetTest, ChunksNearReachAcrossTheSeam) {
 	const WorldPoint				   nearSeam = at(-1.0, 1.0);
-	const std::vector<ChunkCoordinate> chunks = WorldGrid::active().chunksNear(nearSeam, 10.0F);
+	std::vector<ChunkCoordinate> chunks;
+	WorldGrid::active().chunksNear(nearSeam, 10.0F, chunks);
 	EXPECT_EQ(chunks.size(), 4U);
 	EXPECT_TRUE(containsChunk(chunks, 255, 0));
 	EXPECT_TRUE(containsChunk(chunks, 0, 0));
@@ -155,15 +156,18 @@ TEST_F(SmallSheetTest, ChunksNearReachAcrossTheSeam) {
 
 TEST_F(SmallSheetTest, ChunksNearTakeOnlyChunksTheDiscTouches) {
 	const WorldPoint				   middle = at(256.0, 256.0);
-	const std::vector<ChunkCoordinate> chunks = WorldGrid::active().chunksNear(middle, 300.0F);
+	std::vector<ChunkCoordinate> chunks{{Sheet::Main, 9, 9}};
+	WorldGrid::active().chunksNear(middle, 300.0F, chunks);
 	EXPECT_EQ(chunks.size(), 5U);
 	EXPECT_TRUE(containsChunk(chunks, 0, 0));
 	EXPECT_FALSE(containsChunk(chunks, 1, 1));
+	EXPECT_FALSE(containsChunk(chunks, 9, 9)) << "the buffer is cleared first";
 }
 
 TEST_F(SmallSheetTest, ChunksNearReportNothingPastTheLastRow) {
 	const WorldPoint				   nearEdge = at(256.0, test::kSmallSheetRows * kChunkMeters - 1.0);
-	const std::vector<ChunkCoordinate> chunks = WorldGrid::active().chunksNear(nearEdge, 10.0F);
+	std::vector<ChunkCoordinate> chunks;
+	WorldGrid::active().chunksNear(nearEdge, 10.0F, chunks);
 	EXPECT_EQ(chunks.size(), 1U);
 	EXPECT_TRUE(containsChunk(chunks, 0, test::kSmallSheetRows - 1));
 }

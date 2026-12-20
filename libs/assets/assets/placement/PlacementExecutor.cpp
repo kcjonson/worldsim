@@ -798,7 +798,9 @@ namespace assets {
 		if (!m_grid) {
 			return hits;
 		}
-		for (const world::ChunkCoordinate& chunk : m_grid->chunksNear(center, radius)) {
+		std::vector<world::ChunkCoordinate> chunks;
+		m_grid->chunksNear(center, radius, chunks);
+		for (const world::ChunkCoordinate& chunk : chunks) {
 			if (const SpatialIndex* index = getChunkIndex(chunk)) {
 				for (const PlacedEntity* entity : index->queryRadius(metersInChunk(*m_grid, chunk, center), radius)) {
 					hits.push_back({chunk, entity});

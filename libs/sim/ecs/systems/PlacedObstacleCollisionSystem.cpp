@@ -16,6 +16,7 @@
 #include <nav/NavInputBuilder.h>
 #include <nav/PlacedObstacle.h>
 
+#include <core/Period.h>
 #include <core/Vec2d.h>
 #include <predicates/Predicates.h>
 
@@ -256,6 +257,7 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 			const glm::vec2			start = frame.meters(location.point);
 			glm::vec2				center = start;
 			const geometry::Vec2i64 anchorMm = nav::sheetMillimeters(world::WorldPoint(location.point.chunk(), glm::dvec2(0.0)));
+			const std::int64_t		periodMm = nav::sheetPeriodMillimeters(location.point.sheet());
 
 			// --- Gather the nearby obstacles: every placed one whose position is within the padded collision reach ---
 			obstacles.clear();
@@ -319,7 +321,7 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 					continue;
 				}
 				for (geometry::Vec2i64& vertex : outline) {
-					vertex = {vertex.x - anchorMm.x, vertex.y - anchorMm.y};
+					vertex = geometry::relative(vertex, anchorMm, periodMm);
 				}
 				if (const std::optional<glm::vec2> corrected = resolveCenterAgainstOutline(center, outline)) {
 					center = *corrected;

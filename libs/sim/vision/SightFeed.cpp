@@ -1,5 +1,8 @@
 #include "SightFeed.h"
 
+#include "SightPoints.h"
+
+#include <core/Period.h>
 #include <predicates/Predicates.h>
 #include <visibility/ForestShape.h>
 #include <visibility/SightClip.h>
@@ -124,7 +127,8 @@ namespace vision {
 		}
 	}
 
-	bool SightFeed::follow(SeenArea& seen, SeenArea::LegId id, const Vec2i64& at, const SightBuild& build, std::int64_t toleranceMm, std::int64_t rimEaseMm) {
+	bool SightFeed::follow(SeenArea& seen, SeenArea::LegId id, const Vec2i64& given, const SightBuild& build, std::int64_t toleranceMm, std::int64_t rimEaseMm) {
+		const Vec2i64 at	   = placed ? nearestCopy(given, lastPosition) : given;
 		const auto walkedMm = placed ? static_cast<std::int64_t>(std::ceil(lengthOf(at - lastPosition))) : 0;
 		placed				= true;
 		lastPosition		= at;
@@ -287,16 +291,22 @@ namespace vision {
 	// Vision's shape cut to its rim, the forest shape of his sight round its build, goes into the record,
 	// with his walk from the build before it for the sweep when an opaque wall is in reach: past a placed
 	// body's shadow alone the seen edge steps with vision's builds (sight-softening.md 6.6).
+	// The build is moved to his positions' copy (follow) after it is cut, in its own.
 	void SightFeed::registerPolygon(SeenArea& seen, const SightBuild& build) {
 		const SightRanges&	 rim	 = *build.ranges;
 		std::vector<Vec2i64> inSight = geometry::starClippedToConvex(*build.polygon, build.eye, rimOf(build.eye, rim));
-		sweepWanted					 = build.opaqueWallInReach;
-		if (geometry::simpleAround(inSight, build.eye)) {
-			seen.queueSightPolygon(std::move(inSight), build.eye, build.sightMm, rim, sweepWanted ? std::move(walk) : std::vector<Vec2i64>{}, walkStartRanges);
+		const std::int64_t	 shift	 = geometry::liftShift(build.eye.x, lastPosition.x, periodMillimeters());
+		const Vec2i64		 eye{build.eye.x + shift, build.eye.y};
+		for (Vec2i64& vertex : inSight) {
+			vertex.x += shift;
 		}
-		walk.assign(1, build.eye);
+		sweepWanted = build.opaqueWallInReach;
+		if (geometry::simpleAround(inSight, eye)) {
+			seen.queueSightPolygon(std::move(inSight), eye, build.sightMm, rim, sweepWanted ? std::move(walk) : std::vector<Vec2i64>{}, walkStartRanges);
+		}
+		walk.assign(1, eye);
 		walkStartRanges = rim;
-		beginLeg(stretch, build.eye, rim);
+		beginLeg(stretch, eye, rim);
 		sightMm		= build.sightMm;
 		wallSight	= true;
 		polygonSeen = build.polygonRevision;
