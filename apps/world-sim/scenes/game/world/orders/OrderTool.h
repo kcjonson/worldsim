@@ -122,6 +122,8 @@ namespace world_sim {
 		bool			  ctrl = false;
 		uint64_t		  marksVersion = 0;
 		uint64_t		  placementRevision = 0;
+		/// The player's seen record, so ground explored mid-drag joins the plan.
+		uint64_t seenEpoch = 0;
 
 		friend bool operator==(const OrderPreviewKey&, const OrderPreviewKey&) = default;
 	};

@@ -187,13 +187,19 @@ namespace world_sim {
 		if (dragging) {
 			renderDrag(args);
 		}
-		// The badges the drag's release would take off.
-		losing.clear();
-		if (dragging && args.preview->plan->change == OrderChange::Unmark) {
-			for (const OrderThing& thing : args.preview->plan->things) {
-				losing.push_back(ecs::placeKey(thing.point, thing.defNameId));
+		// The badges the drag's release would take off, gathered again only when its plan is worked out again.
+		if (!dragging) {
+			losing.clear();
+			losingPlan.reset();
+		} else if (losingPlan != args.preview->planRevision) {
+			losingPlan = args.preview->planRevision;
+			losing.clear();
+			if (args.preview->plan->change == OrderChange::Unmark) {
+				for (const OrderThing& thing : args.preview->plan->things) {
+					losing.push_back(ecs::placeKey(thing.point, thing.defNameId));
+				}
+				std::ranges::sort(losing);
 			}
-			std::ranges::sort(losing);
 		}
 
 		const float		 radius = kRadiusUiPx * args.uiScale;

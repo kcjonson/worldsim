@@ -328,6 +328,19 @@ namespace world_sim {
 		EXPECT_EQ(planDrag({.kind = entries().findMark("chop")}, false, again).things.size(), 1U) << "the edge oak alone is left to mark";
 	}
 
+	TEST_F(OrderToolWorldTest, TheBoxBetweenTwoCornersIsTheSameWhicheverCornerComesFirst) {
+		const world::WorldPoint high = ecs::test::pointFromLanding({4.0F, 4.0F});
+		const auto				count = [&](world::WorldPoint corner, world::WorldPoint opposite) {
+			 return orderThingsBetween(executor, entries(), assets::AssetRegistry::Get(), marks, corner, opposite).size();
+		};
+		const world::WorldPoint northWest = ecs::test::pointFromLanding({0.0F, 4.0F});
+		const world::WorldPoint southEast = ecs::test::pointFromLanding({4.0F, 0.0F});
+		EXPECT_EQ(count(low, high), 3U);
+		EXPECT_EQ(count(high, low), 3U) << "dragged from the north-east corner back to the south-west";
+		EXPECT_EQ(count(northWest, southEast), 3U);
+		EXPECT_EQ(count(southEast, northWest), 3U);
+	}
+
 	TEST_F(OrderToolWorldTest, AThingNoKindTakesIsNoOrderThing) {
 		assets::PlacedEntity stone;
 		stone.defName = kStone;

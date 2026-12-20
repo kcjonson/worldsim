@@ -957,6 +957,8 @@ namespace {
 					return m_drawingSystem->handlePress(event.position.x, event.position.y, logicalW, logicalH, freeform);
 				case world_sim::PointerAction::DeliverClick:
 					if (ordering) {
+						// This release is a fresh press's; a cancelled one's flag must not outlive it.
+						(void)orderTool.takeReleaseOfCancelledPress();
 						releaseOrder(event.position, (event.mods & sitka::ModControl) != 0, logicalW, logicalH);
 						return true;
 					}
@@ -2655,6 +2657,8 @@ namespace {
 			if (!orderPreview.has_value() || orderPreview->tool != *tool) {
 				orderPreview = world_sim::OrderPreview{.tool = *tool};
 			}
+			// The click distance is the drag threshold too, as the Rectangle drawing tool's: a press that moves less is the
+			// same click a double-click would count, so the two never disagree on what a click is.
 			const std::optional<world::WorldPoint> anchor =
 				orderTool.dragAnchor(pointer, assets::ConstructionRegistry::Get().snapping().doubleClickDistancePx);
 			if (!anchor.has_value()) {
@@ -2667,6 +2671,7 @@ namespace {
 			int logicalH = 0;
 			cedar::Primitives::getLogicalViewport(logicalW, logicalH);
 			const world::WorldPoint pointerWorld = m_camera->screenToWorld(pointer.x, pointer.y, logicalW, logicalH, kPixelsPerMeter);
+			const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(*ecsWorld);
 			const cedar::Vec2		pressScreen = m_camera->worldToScreen(*anchor, logicalW, logicalH, kPixelsPerMeter);
 			orderPreview->rectangle = std::pair(glm::vec2(pressScreen.x, pressScreen.y), pointer);
 			const world_sim::OrderPreviewKey key{
@@ -2676,9 +2681,11 @@ namespace {
 				.ctrl = ctrl,
 				.marksVersion = ecsWorld->getSystem<ecs::MarkSystem>().registry().version(),
 				.placementRevision = m_placementExecutor->indexRevision(),
+				.seenEpoch = visibility != nullptr ? visibility->epoch() : 0,
 			};
 			if (orderPreviewKey != key) {
 				orderPreviewKey = key;
+				++orderPreview->planRevision;
 				orderPlan = world_sim::planDrag(*tool, ctrl, orderThingsBetween(*anchor, pointerWorld));
 				orderPreview->label = world_sim::orderCountLabel(*tool, orderPlan, entries);
 			}

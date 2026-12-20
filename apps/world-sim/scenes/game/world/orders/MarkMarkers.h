@@ -43,6 +43,8 @@ namespace world_sim {
 		std::optional<std::pair<glm::vec2, glm::vec2>> rectangle;
 		/// orderCountLabel's, drawn beside the pointer.
 		std::string label;
+		/// Moves each time the plan is worked out again.
+		uint64_t planRevision = 0;
 	};
 
 	/// What the pointer over the badge of a mark that `wait`s reads; empty while the mark is being worked or can be.
@@ -104,6 +106,8 @@ namespace world_sim {
 		std::map<ecs::PlaceKey, Top> tops;
 		/// The places whose badges the drag's release would take off, sorted; kept to reuse its storage.
 		std::vector<ecs::PlaceKey> losing;
+		/// The preview plan's revision `losing` was gathered from.
+		std::optional<uint64_t> losingPlan;
 		uint64_t					 topsVersion = 0;
 		/// Each kind's colour, by its index in the entries; the config load checked every name.
 		std::vector<sitka::ColorToken> kindColours;
