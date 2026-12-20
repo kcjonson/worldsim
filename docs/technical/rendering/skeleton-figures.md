@@ -1208,7 +1208,7 @@ These are open work, each to be fixed or accepted in the stage named.
 | The shin's drawn length varies up to 16% through the walk (the reach rule shortens a swinging shin: 0.308 to 0.368 m on the base human) | 1 |
 | A planted foot drifts 3 to 5 cm a step | 1 |
 | The walk was watched in stage 1 as strips of stills only (no leg pops seen); foot drift and shin length were not measured in the game | 2 |
-| A sleeper lies on top of the blanket: a bed's `on` part lifts him to the mattress top and he is drawn over the whole bed | 3 |
+| A sleeper lies on top of the blanket: a bed's `on` part lifts him to the mattress top and he is drawn over the whole bed. Ordering alone cannot fix it. The Straw Bed's blanket is paint on the mattress's top drawing, folded over the last 0.63 m at the foot, so drawn over him it would hide his shins and feet and leave him bare from the knees up. A blanket over a sleeper needs art for it spread (to the chest, with the rise of the body under it), a part or drawing the bed shows only while someone lies in it, and a record for it keyed after the figure, where a bed's strips are all keyed before him | a look decision first, then 3 |
 | A pose change (stand to walk, walk to work) is instant | not planned; a short blend of channel values is the fix if it reads badly |
 
 ## 10. Open questions
