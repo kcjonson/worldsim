@@ -130,9 +130,9 @@ target_include_directories(world-sim-game
 
 target_compile_features(world-sim-game PUBLIC cxx_std_20)
 
+# /bigobj: GameScene.cpp outgrows the default section count in a Debug build.
 if(MSVC)
-    # /bigobj: GameScene.cpp outgrows the default section count.
-    target_compile_options(world-sim-game PRIVATE /bigobj)
+    set_source_files_properties(scenes/game/GameScene.cpp PROPERTIES COMPILE_OPTIONS /bigobj)
 endif()
 
 target_link_libraries(world-sim-game
