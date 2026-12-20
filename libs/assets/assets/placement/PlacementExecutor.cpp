@@ -614,6 +614,7 @@ namespace assets {
 		const world::ChunkCoordinate filed = filedChunk(coord);
 		m_chunkIndices.erase(filed);
 		m_staticEdits.erase(filed);
+		++m_indexRevision;
 	}
 
 	const PlacementExecutor::StaticEdits* PlacementExecutor::staticEdits(world::ChunkCoordinate coord) const {
@@ -722,6 +723,7 @@ namespace assets {
 			++m_staticEdits[filed].baked[static_cast<size_t>(subChunkIndexOf(filed, entity->point))];
 		}
 		indexIt->second.setTemplateId(point, defName, templateId);
+		++m_indexRevision;
 	}
 
 	void PlacementExecutor::setMark(world::WorldPoint point, const std::string& defName, std::string_view kind) {
@@ -802,6 +804,7 @@ namespace assets {
 		const world::ChunkCoordinate filed = filedChunk(result.coord);
 		m_chunkIndices[filed] = std::move(result.spatialIndex);
 		m_staticEdits.erase(filed);
+		++m_indexRevision;
 
 		// A mark set or taken off while the chunk was rolled on a worker: draw what it drew marked, and what is marked now,
 		// with the marks as they are now.
@@ -830,6 +833,7 @@ namespace assets {
 		m_spawnOrder.clear();
 		m_chunkIndices.clear();
 		m_staticEdits.clear();
+		++m_indexRevision;
 		m_regrowthReadyAt.clear();
 		m_regrowthSweepSize = kMinRegrowthSweepSize;
 		m_resourceCounts.clear();
@@ -875,6 +879,7 @@ namespace assets {
 			++counts[static_cast<size_t>(subChunkIndexOf(filed, stored))];
 		}
 		it->second.remove(stored, defName);
+		++m_indexRevision;
 		forgetEntityState(stored, defName);
 		{
 			const std::lock_guard lock(removedEntitiesMutex);

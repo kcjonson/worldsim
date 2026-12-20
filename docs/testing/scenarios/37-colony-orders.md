@@ -30,12 +30,40 @@ Poll `/api/state?what=animals` until it answers 200. Read the colonist's `x`,`y`
 11. `/api/dev/spawn?def=RedDeer&at=0,-400`: a 400 refusing the spot (no meshed ground there).
 12. Read `what=colonists`: the colonist goes on with his own needs and work, and no deer is listed.
 
+---
+
+## Single order from the selection panel
+
+A selected tree, bush, or rock shows one order button, its kind's name while unmarked and "Cancel <kind>" while the
+player's mark is on it. A marked thing shows a round badge above its top with its kind's icon (axe, hand, pick): a plate
+in the kind's colour while the mark can be worked, a dark plate with a coloured rim while it waits; the pointer over a
+waiting badge reads why. A thing whose own art draws the mark (an Oak's sign) has no badge while it is at least 24 px
+tall on screen; the next section checks that, so for these steps pick a tree that isn't an Oak, or zoom fully out.
+
+Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the dev server is on 127.0.0.1:8081.
+
+1. Click a tree near the colonist: the info panel names it and shows one button, "Chop".
+2. Press Chop: the button reads "Cancel chop", and a round badge with an axe sits above the tree's top, readable as an axe at this zoom.
+3. Read `/api/state?what=marks`: one mark, kind "chop", on that tree.
+4. Zoom out and back in: the badge keeps its size on the screen and stays above the tree.
+5. If the colonist holds no axe, point at the badge: its plate is dark with a tan rim and axe, and it reads "Needs: Axe".
+6. Press Cancel chop: the button reads "Chop" again and the badge goes.
+7. Read `what=marks`: no marks.
+8. Click a berry bush: its button reads "Harvest"; a rock's reads "Mine".
+9. Keep a marked tree selected and give the colonist an axe (`/api/dev/give?material=AxePrimitive&n=1&where=colonist`): its badge turns to the tan plate, and once the tree falls the panel shows no Chop button.
+
+---
+
 ## The asset-drawn mark
 
-An Oak marked to be chopped wears a small "cut" sign on its trunk. Same launch as above.
+An Oak marked to be chopped wears a small "cut" sign on its trunk, at every zoom. While the tree is at least 24 px tall
+on screen the sign stands in for the badge; smaller than that, the badge is drawn over it too. Same launch as above.
 
 1. `/api/dev/mark?kind=chop&box=<colonist x - 40>,<colonist y - 40>;<colonist x + 40>,<colonist y + 40>`: ok with a count.
 2. `/api/state?what=marks`: Flora_TreeOak entries among them; note one's `x`,`y`.
-3. `/api/control?action=camera&x=<that x>&y=<that y>&zoom=8`: every marked oak in view has a tilted wooden plank with a red slash on its trunk; trees outside the box have none.
-4. `/api/dev/mark?clear=1`: the signs are gone from every tree.
-5. Asset manager, select Flora_TreeOak, pick Chop above the preview: each variant wears the sign; Unmarked: none do.
+3. `/api/control?action=camera&x=<that x>&y=<that y>&zoom=8`: every marked oak in view has a tilted wooden plank with a red slash on its trunk and no round badge above it; marked trees of other kinds have their badge; trees outside the box have none.
+4. With the colonist holding no axe, point at a marked oak's trunk: "Needs: Axe" shows above the tree, where the badge would be.
+5. `/api/control?action=camera&x=<that x>&y=<that y>&zoom=0.25`: each marked oak has its round axe badge above it again, and its sign is still drawn.
+6. Back to `zoom=8`: the oaks' badges go again. `/api/ui/lint` reads count 0 at both zooms.
+7. `/api/dev/mark?clear=1`: the signs are gone from every tree.
+8. Asset manager, select Flora_TreeOak, pick Chop above the preview: each variant wears the sign; Unmarked: none do.

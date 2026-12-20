@@ -1,6 +1,6 @@
 # Colony orders, technical
 
-Status: In progress (2026-12-19). The sim side (order kinds, the mark store, marked work, ranking, cancel, the dev API) and the asset-drawn marks are built; player input, the generic badge, region marks, and hunting are not. Player-facing spec: [Colony orders](../design/game-systems/world/colony-orders.md).
+Status: In progress (2026-12-19). The sim side (order kinds, the mark store, marked work, ranking, cancel, the dev API) is built, and so are the selection panel's single order, the generic badge, and the asset-drawn marks; the order tools, region marks, and hunting are not. Player-facing spec: [Colony orders](../design/game-systems/world/colony-orders.md).
 
 How marks are stored, offered as work, ranked, drawn, and authored. Paths are as of main at 0f93db778.
 
@@ -19,9 +19,9 @@ How marks are stored, offered as work, ranked, drawn, and authored. Paths are as
 
 ```xml
 <orders>
-  <mark id="chop" label="Chop" icon="axe" colour="mark.chop" on="harvestable" row="fell_trees"/>
-  <mark id="harvest" label="Harvest" icon="hand" colour="mark.harvest" on="harvestable" row="foraging"/>
-  <mark id="mine" label="Mine" icon="pick" colour="mark.mine" on="harvestable" row="mine"/>
+  <mark id="chop" label="Chop" icon="axe" colour="mark-chop" on="harvestable" row="fell_trees"/>
+  <mark id="harvest" label="Harvest" icon="hand" colour="mark-harvest" on="harvestable" row="foraging"/>
+  <mark id="mine" label="Mine" icon="pick" colour="mark-mine" on="harvestable" row="mine"/>
 </orders>
 ```
 
@@ -86,13 +86,13 @@ Removing a mark ends its goal; a colonist whose task's root goal ends drops it t
 
 ## Player input
 
-- **Selection panel**: `adaptWorldEntity` gains the order button for the def's kind, toggling to `Cancel <kind>`. A new `AnimalSelection` variant makes wild animals selectable (hit-tested by their silhouette, like colonists).
+- **Selection panel**: `adaptWorldEntity` gains the order button for the def's kind, toggling to `Cancel <kind>`. Built: `world/orders/MarkOrder` decides the button from the kind and the mark on the thing (none for a region's mark, and none once the thing no longer stands, found again with the selection's own `resolveWorldEntity`), and what a press does (`markPress`, `toggleMarkOn`); "Cancel" names the kind of the mark on the thing. The game scene answers `MarkOrderCallbacks` for the panel. A new `AnimalSelection` variant makes wild animals selectable (hit-tested by their silhouette, like colonists).
 - **Order tools**: an `OrderTool` in `apps/world-sim/scenes/game/world/orders/` owns the active kind (or Cancel). It routes through `WorldPointer`'s press/click/release split like the Rectangle drawing tool, but with no snapping. Ctrl at release picks unmark. The query is the placement index's `queryRect` plus the ECS animals, filtered by the kind's `on`, by the player's visibility, and by anchor-inside-rect. The preview draws prospective markers and a count label through the same marker renderer. The Orders dropdown in `GameplayBar` replaces its placeholders.
 - **Dev API**: `/api/dev/mark?kind=chop&at=x,y` (the nearest thing of the kind within 2 m) or `&box=x0,y0;x1,y1` (every one in the box, two dev coordinates), `&clear=1` to unmark the same way (`kind` optional), or every mark with neither `at` nor `box`. `/api/state?what=marks` lists each mark's kind, def, position, placedAt, state (`ready`, `unseen`, `needs_tool`, `not_ripe`, `unreachable`), and goal.
 
 ## Drawing marks
 
-**Generic badge**: `world/orders/MarkMarkers`, the `BlockedMarkers` pattern: screen-constant Primitives badges drawn after the entities, positioned above the thing's top (the silhouette's highest point), following an animal's interpolated position. Icon and colour come from the kind. Dimmed for a waiting mark. Hover text comes from the goal's blocked reason.
+**Generic badge**: `world/orders/MarkMarkers`, the `BlockedMarkers` pattern: screen-constant Primitives badges drawn after the entities, positioned above the thing's top (the silhouette's highest point), following an animal's interpolated position. A plate in the kind's colour with the icon on it at full strength, so the kind reads at play zoom; a waiting mark draws a dark plate with the kind's colour in its rim and icon. Hover text comes from the mark's wait (`markWaitReason`: "Needs: Axe", the tool type as the data names it, "Not ripe", "Can't reach", "Not seen"), drawn beside the badge on a plate while the pointer is over it, and worked out only for the badge under the pointer. Built for placed things: the top is the silhouette's highest point as the thing is drawn, kept per mark with the template and scale it was read from, and read again when the placed chunks change. A kind's `colour` names a theme colour token (`mark-chop`, from `--mark-chop` in the prototype's tokens.css), and the game's config load refuses a kind whose icon or colour the theme lacks.
 
 **Asset's own mark**:
 
@@ -108,7 +108,7 @@ Built (WOR-1473):
 - `AssetDefinition::marks` lists the kinds a def draws, from `<generator><marks>` or the SVG's `mark-<kind>` groups (`assets/AssetMarks.h`, `svgMarks`). `AssetRegistry::templateId(def, traits, mark)` keys on the mark only when the def draws it, so every other def keeps one template however it is marked. `buildTemplate` drops another kind's SVG shapes by their group id (NanoSVG gives a shape with no id its group's), and `GenerationContext::mark` reaches Lua as the `mark` global.
 - `ecs::MarkRegistry` queues a change per mark placed, replaced, or dropped; `MarkSystem::drawMarks` (called by the game each frame before the entities draw, so a paused game shows a mark at once, and again at the top of its update) hands them to `PlacementExecutor::setMark`. The executor keeps the drawn marks per chunk, so a chunk placed again draws them (`drawMarkedEntities`), and a stale async result is reconciled when it is stored.
 - A tall thing swaps its `templateId` in the index (`SpatialIndex::setTemplateId`, which bumps the index version the depth gather caches on). A baked one counts an edit on its sub-chunk in `staticEdits()` (renamed from `staticRemovals()`, since removals and marks both count), and `BakedChunkRenderer` rebakes a sub-chunk whose count moved, once a frame however many changed.
-- **Badge query**: `assets::ownMarkReads(def, kind, screenHeight)` (`assets/AssetMarks.h`) answers whether the asset's own mark stands in for the badge: the def draws that kind and the thing is at least `kOwnMarkMinScreenHeight` (24) logical px tall on screen (its template's world height in meters times the camera's zoom). The badge (`MarkMarkers`, WOR-1471) will call it and skip itself when it is true; nothing calls it until then.
+- **Badge query**: `assets::ownMarkReads(def, kind, screenHeight)` (`assets/AssetMarks.h`) answers whether the asset's own mark stands in for the badge: the def draws that kind and the thing is at least `kOwnMarkMinScreenHeight` (24) logical px tall on screen (its template's world height in meters times the camera's zoom). `MarkMarkers` asks it through `markBadgeShows`, with the thing's height from the bounds of its silhouette as drawn (kept with its top), and skips the badge while it is true. A waiting mark whose badge is skipped still reads why: the pointer anywhere over the thing's drawn bounds shows the reason where the badge would be.
 - The registry's load checks the marks (`AssetRegistry::checkMarks`), so the game and the asset manager report the same: a kind marks.xml lacks (the kinds read by `readMarkKindIds`), an element inside a mark group with an id of its own, `<marks>` on a ground tile, groundcover, an animated asset, or a parts item (an error), and a mark group in their art (a warning, since it is drawn always).
 - The background prewarm the game starts at its first frame (`prewarmSilhouettes`) builds each mark-drawing def's marked variants, and their silhouettes, after every unmarked one, so a first mark builds no Lua on the game thread and the load is no longer.
 - Oak (`Flora_TreeOak`, `@shared/deciduous.lua`) draws a chop mark (`lib.marks.chopSign`), a tilted plank nailed to the trunk with a red slash, centred on the bare trunk between the root flare and the crown's lower edge as the 3/4 view shows it. The Oak is a Lua tree, so its mark is Lua; an SVG def's mark is a `mark-chop` group. The sign is drawn last and takes nothing from the RNG, so the marked oak is the same tree.
