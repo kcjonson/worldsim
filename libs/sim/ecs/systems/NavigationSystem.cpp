@@ -44,6 +44,7 @@
 #include <condition_variable>
 #include <cstdlib>
 #include <deque>
+#include <exception>
 #include <functional>
 #include <limits>
 #include <map>
@@ -889,7 +890,13 @@ namespace ecs {
 					work = std::move(job);
 					job	 = nullptr;
 				}
-				work();
+				// An exception here ends the program, so its reason goes to the log first.
+				try {
+					work();
+				} catch (const std::exception& error) {
+					LOG_ERROR(Engine, "[Nav] worker job threw: %s", error.what());
+					throw;
+				}
 				{
 					const std::lock_guard lock(mutex);
 					busy = false;
