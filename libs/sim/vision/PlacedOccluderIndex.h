@@ -8,9 +8,12 @@
 // serial that never repeats; the index and every cache keyed on it go by serial, never by ring id.
 //
 // The ground is bucketed by kOccluderBucketMm squares, each ring listed in every bucket its box meets,
-// so a query reads the buckets its box meets and no others.
+// so a query reads the buckets its box meets and no others. The rings are in sight's millimetres, reduced by
+// the sheet's period: a body's rings are kept as one piece, read from its first ring's first vertex, the bucket
+// columns are taken modulo the period, and a query reads the asked point as its copy nearest each ring.
 
 #include "SightBody.h"
+#include "SightPoints.h"
 #include "SightTunables.h"
 
 #include <core/Int128.h>
@@ -54,8 +57,9 @@ namespace vision {
 		std::int64_t arrivedMs = 0;
 		std::string	 defName;
 
-		// Whether any of its outline lies within radiusMm of `point`.
-		[[nodiscard]] bool within(geometry::Vec2i64 point, std::int64_t radiusMm) const;
+		// Whether any of its outline lies within radiusMm of `point`, read as its copy nearest the centre on a sheet of
+		// period `periodMm`.
+		[[nodiscard]] bool within(geometry::Vec2i64 point, std::int64_t radiusMm, std::int64_t periodMm) const;
 	};
 
 	class PlacedOccluderIndex {
@@ -81,7 +85,7 @@ namespace vision {
 		[[nodiscard]] std::int64_t opaqueLeastDiameterMm() const { return opaqueLeastMm; }
 
 		// Every entry with some of its outline within radiusMm of `point` into `out` (cleared first),
-		// in serial order. Reads the buckets the query's box meets.
+		// in serial order, each as stored. Reads the buckets the query's box meets.
 		void within(geometry::Vec2i64 point, std::int64_t radiusMm, std::vector<const PlacedOccluder*>& out) const;
 
 		[[nodiscard]] std::size_t			size() const { return bySerial.size(); }
@@ -90,10 +94,12 @@ namespace vision {
 	  private:
 		using BucketKey = std::uint64_t;
 		[[nodiscard]] static BucketKey bucketKey(std::int64_t column, std::int64_t row);
-		template <typename Visit> static void eachBucket(geometry::Vec2i64 low, geometry::Vec2i64 high, Visit&& visit);
+		template <typename Visit> void eachBucket(geometry::Vec2i64 low, geometry::Vec2i64 high, Visit&& visit) const;
 		// Lists `entry`, its outline counter-clockwise and its body's kind inputs set, deriving the rest.
 		void insert(PlacedOccluder entry);
 
+		// The sheet's period when the index was made, which every entry's millimetres are reduced by.
+		std::int64_t											 periodMm	   = periodMillimeters();
 		std::int64_t											 opaqueLeastMm = SightTunables{}.placedOpaqueLeastDiameterMm;
 		std::uint64_t											 nextSerial	   = 1;
 		std::unordered_map<std::uint64_t, PlacedOccluder>		 bySerial;

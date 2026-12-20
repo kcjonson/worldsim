@@ -7,6 +7,7 @@
 #include "world/Biome.h"
 #include "world/BiomeWeights.h"
 #include "world/chunk/ChunkCoordinate.h"
+#include "world/coordinates/WorldGrid.h"
 
 #include <worldgen/sampling/PondNetwork2D.h>
 #include <worldgen/sampling/RiverNetwork2D.h>
@@ -15,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -36,9 +38,8 @@ struct ChunkPlace {
     double          northMeters = 0.0;
 };
 
-// Metres east and north of the sheet's zero, where the samplers, rivers, and ponds are laid out: the
-// landing on the landing-laid sheet, longitude 0 on the equator on the main sheet. A double holds them
-// to a few nanometres anywhere on a planet.
+// Metres east and north of the sheet's zero, longitude 0 on the equator, where the samplers read
+// the planet. A double holds them to a few nanometres anywhere on a planet.
 [[nodiscard]] inline glm::dvec2 sheetMeters(const ChunkPlace& place) {
     const auto size = static_cast<double>(kChunkSize);
     return {static_cast<double>(place.chunk.column()) * size + place.eastMeters, static_cast<double>(place.chunk.row()) * size + place.northMeters};
@@ -103,30 +104,69 @@ struct ChunkSampleResult {
         };
     }
 
-    // River channel segments (2D world meters) whose footprint touches this
-    // chunk grown by kRiverGatherMarginM, synthesized from the coarse 3D drainage
-    // graph by RiverNetwork2D. Empty for the vast majority of chunks. The
-    // terrain-polygon builder reads them all; the tile raster reads the few near
-    // the chunk (rasterHydrology) through riverHalfWidthAt().
+    // The frame riverSegments and pondBlobs are in: meters from this chunk's
+    // south-west corner. A world sampler gathers them in the asking chunk's frame,
+    // where two chunks that gather one river hold it to the bit
+    // (worldgen/sampling/GatherFrame.h). In a result built by hand it is chunk
+    // (0, 0)'s.
+    ChunkCoordinate hydrologyChunk{Sheet::Main, 0, 0};
+
+    // A place in meters from hydrologyChunk's corner, its chunk counted the short
+    // way round `grid`, the sheet the result was sampled on: whole chunks, then
+    // the meters inside.
+    [[nodiscard]] glm::dvec2 hydrologyMeters(const WorldGrid& grid, const ChunkPlace& place) const {
+        const int64_t columnsAround = grid.columnsAround();
+        int64_t       columnSteps = static_cast<int64_t>(place.chunk.column()) - hydrologyChunk.column();
+        columnSteps = ((columnSteps % columnsAround) + columnsAround) % columnsAround;
+        if (2 * columnSteps > columnsAround) {
+            columnSteps -= columnsAround;
+        }
+        const int64_t rowSteps = static_cast<int64_t>(place.chunk.row()) - hydrologyChunk.row();
+        return {
+            static_cast<double>(columnSteps * kChunkSize) + place.eastMeters,
+            static_cast<double>(rowSteps * kChunkSize) + place.northMeters
+        };
+    }
+
+    // River channel segments whose footprint touches this chunk grown by
+    // kRiverGatherMarginM, synthesized from the coarse 3D drainage graph by
+    // RiverNetwork2D, in hydrologyChunk's frame. Empty for the vast majority of
+    // chunks. The terrain-polygon builder reads them all, moved into its chunk's
+    // frame (riverSegmentsIn); the tile raster reads the few near the chunk
+    // (rasterHydrology) through riverHalfWidthAt().
     std::vector<worldgen::RiverNetwork2D::Segment> riverSegments;
 
-    // Channel half-width (meters) covering (worldXMeters, worldYMeters), or 0 if
-    // the point is outside every gathered channel, at the channel's true width:
-    // the tile raster is data (prefilter, tile-granular queries, D1), not what
-    // draws the river, so a sub-tile stream may cover few or no tile centers.
-    // The widest covering channel wins (so confluences read as the larger river).
-    // Linear scan with a cheap AABB reject before the distance/sqrt, so the many
-    // short feeder segments stay affordable per tile.
-    [[nodiscard]] float riverHalfWidthAt(double worldXMeters, double worldYMeters) const {
+    // The segments moved by whole chunks into `chunk`'s frame.
+    [[nodiscard]] std::vector<worldgen::RiverNetwork2D::Segment> riverSegmentsIn(const WorldGrid& grid, ChunkCoordinate chunk) const {
+        const glm::dvec2 shift = hydrologyMeters(grid, {chunk});
+        std::vector<worldgen::RiverNetwork2D::Segment> out = riverSegments;
+        for (worldgen::RiverNetwork2D::Segment& segment : out) {
+            segment.x0 -= shift.x;
+            segment.y0 -= shift.y;
+            segment.x1 -= shift.x;
+            segment.y1 -= shift.y;
+        }
+        return out;
+    }
+
+    // Channel half-width (meters) covering (xMeters, yMeters), in
+    // hydrologyChunk's frame (hydrologyMeters), or 0 if the point is outside
+    // every gathered channel, at the channel's true width: the tile raster is
+    // data (prefilter, tile-granular queries, D1), not what draws the river, so
+    // a sub-tile stream may cover few or no tile centers. The widest covering
+    // channel wins (so confluences read as the larger river). Linear scan with a
+    // cheap AABB reject before the distance/sqrt, so the many short feeder
+    // segments stay affordable per tile.
+    [[nodiscard]] float riverHalfWidthAt(double xMeters, double yMeters) const {
         float best = 0.0f;
         for (const auto& s : riverSegments) {
             const float hw0 = s.halfWidth0;
             const float hw1 = s.halfWidth1;
             const float hwMax = std::max(hw0, hw1);
-            if (worldXMeters < std::min(s.x0, s.x1) - hwMax ||
-                worldXMeters > std::max(s.x0, s.x1) + hwMax ||
-                worldYMeters < std::min(s.y0, s.y1) - hwMax ||
-                worldYMeters > std::max(s.y0, s.y1) + hwMax) {
+            if (xMeters < std::min(s.x0, s.x1) - hwMax ||
+                xMeters > std::max(s.x0, s.x1) + hwMax ||
+                yMeters < std::min(s.y0, s.y1) - hwMax ||
+                yMeters > std::max(s.y0, s.y1) + hwMax) {
                 continue;
             }
             const double dx = s.x1 - s.x0;
@@ -134,13 +174,13 @@ struct ChunkSampleResult {
             const double len2 = dx * dx + dy * dy;
             double t = 0.0;
             if (len2 > 0.0) {
-                t = ((worldXMeters - s.x0) * dx + (worldYMeters - s.y0) * dy) / len2;
+                t = ((xMeters - s.x0) * dx + (yMeters - s.y0) * dy) / len2;
                 t = t < 0.0 ? 0.0 : (t > 1.0 ? 1.0 : t);
             }
             const double cx = s.x0 + dx * t;
             const double cy = s.y0 + dy * t;
-            const double ex = worldXMeters - cx;
-            const double ey = worldYMeters - cy;
+            const double ex = xMeters - cx;
+            const double ey = yMeters - cy;
             const float halfWidth =
                 static_cast<float>(static_cast<double>(hw0) +
                                    (static_cast<double>(hw1) - static_cast<double>(hw0)) * t);
@@ -153,16 +193,29 @@ struct ChunkSampleResult {
     }
 
     // Sparse standing-water ponds whose footprint touches this chunk, from
-    // PondNetwork2D. Empty for most chunks. Consumed per tile by pondDepthAt().
+    // PondNetwork2D, in hydrologyChunk's frame. Empty for most chunks. Consumed
+    // per tile by pondDepthAt().
     std::vector<worldgen::PondNetwork2D::Pond> pondBlobs;
 
-    // Cosmetic water-depth byte at (worldXMeters, worldYMeters) if inside a pond,
-    // else 0 (deepest covering pond wins). Each Pond::sampleDepth AABB-rejects
-    // before any trig, so the handful of ponds stays affordable per tile.
-    [[nodiscard]] uint8_t pondDepthAt(double worldXMeters, double worldYMeters) const {
+    // The ponds moved by whole chunks into `chunk`'s frame.
+    [[nodiscard]] std::vector<worldgen::PondNetwork2D::Pond> pondBlobsIn(const WorldGrid& grid, ChunkCoordinate chunk) const {
+        const glm::dvec2 shift = hydrologyMeters(grid, {chunk});
+        std::vector<worldgen::PondNetwork2D::Pond> out = pondBlobs;
+        for (worldgen::PondNetwork2D::Pond& pond : out) {
+            pond.cx -= shift.x;
+            pond.cy -= shift.y;
+        }
+        return out;
+    }
+
+    // Cosmetic water-depth byte at (xMeters, yMeters), in hydrologyChunk's
+    // frame, if inside a pond, else 0 (deepest covering pond wins). Each
+    // Pond::sampleDepth AABB-rejects before any trig, so the handful of ponds
+    // stays affordable per tile.
+    [[nodiscard]] uint8_t pondDepthAt(double xMeters, double yMeters) const {
         uint8_t best = 0;
         for (const auto& p : pondBlobs) {
-            best = std::max(best, worldgen::PondNetwork2D::sampleDepth(p, worldXMeters, worldYMeters));
+            best = std::max(best, worldgen::PondNetwork2D::sampleDepth(p, xMeters, yMeters));
         }
         return best;
     }
@@ -173,12 +226,14 @@ struct ChunkSampleResult {
     // read via riverHalfWidthAt/pondDepthAt. riverHalfWidthAt scans every segment
     // per tile, and the gather runs hundreds of meters past what the raster reads.
     // Ponds are few and kept whole.
-    [[nodiscard]] ChunkSampleResult rasterHydrology(ChunkCoordinate coord) const {
+    [[nodiscard]] ChunkSampleResult rasterHydrology(const WorldGrid& grid, ChunkCoordinate coord) const {
         ChunkSampleResult out;
+        out.hydrologyChunk = hydrologyChunk;
         out.pondBlobs = pondBlobs;
-        const double reach = static_cast<double>(kApronTiles) + 1.0;
-        const double minX  = static_cast<double>(coord.column()) * static_cast<double>(kChunkSize) - reach;
-        const double minY  = static_cast<double>(coord.row()) * static_cast<double>(kChunkSize) - reach;
+        const double     reach = static_cast<double>(kApronTiles) + 1.0;
+        const glm::dvec2 corner = hydrologyMeters(grid, {coord});
+        const double     minX  = corner.x - reach;
+        const double     minY  = corner.y - reach;
         const double maxX  = minX + static_cast<double>(kChunkSize) + 2.0 * reach;
         const double maxY  = minY + static_cast<double>(kChunkSize) + 2.0 * reach;
         for (const auto& s : riverSegments) {

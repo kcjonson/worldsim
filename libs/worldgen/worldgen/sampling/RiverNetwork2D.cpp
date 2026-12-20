@@ -164,11 +164,6 @@ float RiverNetwork2D::channelWidthMeters(float flowAccum) {
     return std::clamp(w, kMinWidth, kMaxWidth);
 }
 
-RiverNetwork2D::RiverNetwork2D(std::shared_ptr<const GeneratedWorld> generatedWorld,
-                               double landingLatDeg, double landingLonDeg)
-    : RiverNetwork2D(generatedWorld,
-                     SheetMapping::landingLaid(generatedWorld->derived.planetRadiusMeters, landingLatDeg, landingLonDeg)) {}
-
 RiverNetwork2D::RiverNetwork2D(std::shared_ptr<const GeneratedWorld> generatedWorld, SheetMapping sheetMapping)
     : world(std::move(generatedWorld)),
       mapping(sheetMapping),
@@ -229,7 +224,7 @@ void RiverNetwork2D::collectRiverTiles(double minX, double minY, double maxX, do
     // into it; include the worst-case lateral excursion in the reach.
     // The tile step is a globe length added to sheet lengths, so it alone takes the local scale.
     double tileReach = grid.tileWidthMeters(seed, world->derived.planetRadiusMeters) * kReachTileFactor;
-    if (mapping.wraps()) tileReach *= mapping.localScale(cy);
+    tileReach *= mapping.localScale(cy);
     const double reach = tileReach + kMeanderAmpCap + kFeederLenMax + static_cast<double>(kMaxWidth);
     const double exMinX = minX - reach;
     const double exMinY = minY - reach;
@@ -246,7 +241,7 @@ void RiverNetwork2D::collectRiverTiles(double minX, double minY, double maxX, do
         stack.pop_back();
 
         WorldPos2d p = projectTile(t);
-        if (mapping.wraps()) p.x = cx + mapping.wrapEast(p.x - cx);
+        p.x = cx + mapping.wrapEast(p.x - cx);
         const bool inside = p.x >= exMinX && p.x <= exMaxX && p.y >= exMinY && p.y <= exMaxY;
         if (!inside) continue;  // visited (so never re-queued) but do not expand past the box
 
@@ -264,39 +259,30 @@ void RiverNetwork2D::collectRiverTiles(double minX, double minY, double maxX, do
 }
 
 void RiverNetwork2D::emitSegment(TileId tile, double minX, double minY, double maxX, double maxY,
-                                 std::vector<Segment>& out) const {
+                                 GatherFrame frame, std::vector<Segment>& out) const {
     const TileId down = downstreamTile(tile);
     if (down == kInvalidTile) return;  // endorheic sink; basin fill (lake biome) covers it
 
     WorldPos2d pa = projectTile(tile);
     WorldPos2d pb = projectTile(down);
-    // On a sheet that wraps the segment is worked out relative to the whole metre at its upstream
-    // tile, the box is taken into that frame, and the points are shifted back out by whole metres.
-    // The landing-laid sheet works in its own frame, as it always has.
-    double shiftX = 0.0;
-    double shiftY = 0.0;
-    if (mapping.wraps()) {
-        const double anchorX = std::floor(pa.x);
-        const double anchorY = std::floor(pa.y);
-        const double boxCenterX = 0.5 * (minX + maxX);
-        const double width = mapping.widthMeters();
-        shiftX = anchorX + width * std::floor((boxCenterX - anchorX) / width + 0.5);
-        shiftY = anchorY;
-        pb = {(pa.x - anchorX) + mapping.wrapEast(pb.x - pa.x), pb.y - anchorY};
-        pa = {pa.x - anchorX, pa.y - anchorY};
-        minX -= shiftX;
-        maxX -= shiftX;
-        minY -= shiftY;
-        maxY -= shiftY;
-    }
-    const bool shifted = mapping.wraps();
+    // The segment is worked out in a frame of its own, the whole metre at its upstream tile, the same whichever
+    // frame gathers it, and moved into the gather's by (shiftX, shiftY), whole metres to the copy nearest the box.
+    const double anchorX = std::floor(pa.x);
+    const double anchorY = std::floor(pa.y);
+    const double shiftX = wholeMetersToCopyNear(anchorX, static_cast<double>(frame.eastMeters), mapping.widthMeters(), 0.5 * (minX + maxX));
+    const double shiftY = anchorY - static_cast<double>(frame.northMeters);
+    pb = {(pa.x - anchorX) + mapping.wrapEast(pb.x - pa.x), pb.y - anchorY};
+    pa = {pa.x - anchorX, pa.y - anchorY};
+    minX -= shiftX;
+    maxX -= shiftX;
+    minY -= shiftY;
+    maxY -= shiftY;
     auto emit = [&](Segment segment) {
-        if (shifted) {
-            segment.x0 += shiftX;
-            segment.x1 += shiftX;
-            segment.y0 += shiftY;
-            segment.y1 += shiftY;
-        }
+        auto moved = [](double meters, double shift) { return geometry::onShiftGrid(meters) + shift; };
+        segment.x0 = moved(segment.x0, shiftX);
+        segment.x1 = moved(segment.x1, shiftX);
+        segment.y0 = moved(segment.y0, shiftY);
+        segment.y1 = moved(segment.y1, shiftY);
         out.push_back(segment);
     };
     const double dx = pb.x - pa.x;
@@ -538,10 +524,12 @@ void RiverNetwork2D::emitSegment(TileId tile, double minX, double minY, double m
 }
 
 void RiverNetwork2D::gatherSegments(double minX, double minY, double maxX, double maxY,
-                                    std::vector<Segment>& out) const {
+                                    std::vector<Segment>& out, GatherFrame frame) const {
+    const auto east = static_cast<double>(frame.eastMeters);
+    const auto north = static_cast<double>(frame.northMeters);
     std::vector<TileId> tiles;
-    collectRiverTiles(minX, minY, maxX, maxY, tiles);
-    for (TileId t : tiles) emitSegment(t, minX, minY, maxX, maxY, out);
+    collectRiverTiles(minX + east, minY + north, maxX + east, maxY + north, tiles);
+    for (TileId t : tiles) emitSegment(t, minX, minY, maxX, maxY, frame, out);
 }
 
 RiverNetwork2D::PointSample RiverNetwork2D::sampleAt(double xMeters, double yMeters) const {

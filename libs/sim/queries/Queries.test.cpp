@@ -673,14 +673,15 @@ namespace queries::test {
 	TEST_F(QueriesTest, PickBestTakesTheHighestScoreThenTheNearestThenTheLowestKey) {
 		load(R"(<query id="water"><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>
 			<query id="food"><from pile="edible"/><weigh fact="distance" by="-1"/><weigh fact="quality" by="4"/></query>)");
-		for (const glm::vec2 position : {glm::vec2{3.0F, 0.0F}, glm::vec2{0.0F, 3.0F}, glm::vec2{-3.0F, 0.0F}, glm::vec2{0.0F, 4.0F}}) {
+		// Three places whose decimetre cells' centres are 3.05 m out (the west one across the sheet's seam), so they tie.
+		for (const glm::vec2 position : {glm::vec2{3.0F, 0.0F}, glm::vec2{0.0F, 3.0F}, glm::vec2{-3.1F, 0.0F}, glm::vec2{0.0F, 4.0F}}) {
 			remember(position, kWater, assets::CapabilityType::Drinkable);
 		}
 		QueryRequest asked = request("water");
 		asked.alternates = 3;
 		const QueryResult result = run(asked);
 		ASSERT_EQ(result.ranked.size(), 4U);
-		std::vector<ecs::PlaceKey> tied = {keyOf({3.0F, 0.0F}, kWater), keyOf({0.0F, 3.0F}, kWater), keyOf({-3.0F, 0.0F}, kWater)};
+		std::vector<ecs::PlaceKey> tied = {keyOf({3.0F, 0.0F}, kWater), keyOf({0.0F, 3.0F}, kWater), keyOf({-3.1F, 0.0F}, kWater)};
 		std::ranges::sort(tied);
 		for (std::size_t index = 0; index < tied.size(); ++index) {
 			EXPECT_EQ(std::get<ecs::PlaceKey>(result.ranked[index].identity), tied[index]);

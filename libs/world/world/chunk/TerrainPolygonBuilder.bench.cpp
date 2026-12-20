@@ -91,45 +91,48 @@ namespace {
 			return tiles[static_cast<size_t>(ey) * static_cast<size_t>(kExtendedSize) + static_cast<size_t>(ex)];
 		};
 		// Channel-free, so only the extended tiles are ever asked.
-		const TerrainPolygonBuilder::BiomeWaterFn waterFn = [&fn, coord](int64_t tx, int64_t ty) {
-			return world::isBiomeWater(fn(
-				static_cast<int32_t>(tx - static_cast<int64_t>(coord.column()) * world::kChunkSize + world::kApronTiles),
-				static_cast<int32_t>(ty - static_cast<int64_t>(coord.row()) * world::kChunkSize + world::kApronTiles)
-			));
+		const TerrainPolygonBuilder::BiomeWaterFn waterFn = [&fn](int64_t tx, int64_t ty) {
+			return world::isBiomeWater(fn(static_cast<int32_t>(tx + world::kApronTiles), static_cast<int32_t>(ty + world::kApronTiles)));
 		};
 		ChunkTerrainPolygons polys;
 		for (auto _ : state) {
-			polys = TerrainPolygonBuilder::build(coord, kSeed, fn, waterFn, {}, {});
+			polys = TerrainPolygonBuilder::build(coord, kSeed, fn, waterFn, {}, {}, world::WorldGrid::active());
 			benchmark::DoNotOptimize(polys);
 		}
 		reportCounts(state, polys);
 	}
 
 	void runGeneratedBuild(benchmark::State& state, ChunkCoordinate coord, world::ChunkSampleResult sampled, uint64_t worldSeed) {
-		auto chunk = std::make_unique<Chunk>(coord, std::move(sampled), worldSeed);
+		auto chunk = std::make_unique<Chunk>(coord, std::move(sampled), worldSeed, world::WorldGrid::active());
 		chunk->generate();
-		world::ChunkNeighborhood   neighborhood(coord, chunk->biomeData(), worldSeed);
-		const world::ApronField	   apron = world::ApronField::build(neighborhood, chunk->biomeData().rasterHydrology(coord));
+		world::ChunkNeighborhood   neighborhood(coord, chunk->biomeData(), worldSeed, world::WorldGrid::active());
+		const world::ApronField	   apron = world::ApronField::build(neighborhood, chunk->biomeData().rasterHydrology(world::WorldGrid::active(), coord));
 		const world::ExtendedTiles extended(*chunk, apron);
 		const TerrainPolygonBuilder::ExtendedTileFn fn = [&extended](int32_t ex, int32_t ey) -> const TileData& {
 			return extended.at(ex, ey);
 		};
 		const world::ChunkSampleResult& sample = chunk->biomeData();
-		const TerrainPolygonBuilder::BiomeWaterFn waterFn = [&neighborhood](int64_t tx, int64_t ty) {
-			return neighborhood.isBiomeWaterAt(tx, ty);
+		const int64_t cornerX = static_cast<int64_t>(coord.column()) * world::kChunkSize;
+		const int64_t cornerY = static_cast<int64_t>(coord.row()) * world::kChunkSize;
+		const TerrainPolygonBuilder::BiomeWaterFn waterFn = [&neighborhood, cornerX, cornerY](int64_t tx, int64_t ty) {
+			return neighborhood.isBiomeWaterAt(cornerX + tx, cornerY + ty);
 		};
+		const auto rivers = sample.riverSegmentsIn(world::WorldGrid::active(), coord);
+		const auto ponds = sample.pondBlobsIn(world::WorldGrid::active(), coord);
 		ChunkTerrainPolygons polys;
 		for (auto _ : state) {
-			polys = TerrainPolygonBuilder::build(coord, worldSeed, fn, waterFn, sample.riverSegments, sample.pondBlobs);
+			polys = TerrainPolygonBuilder::build(coord, worldSeed, fn, waterFn, rivers, ponds, world::WorldGrid::active());
 			benchmark::DoNotOptimize(polys);
 		}
 		reportCounts(state, polys);
 		state.counters["segments"] = static_cast<double>(sample.riverSegments.size());
 	}
 
-	void runRiverBuild(benchmark::State& state, ChunkCoordinate coord) {
+	// The chunk the given steps from the carved river's corner.
+	void runRiverBuild(benchmark::State& state, std::int32_t east, std::int32_t north) {
 		const world::river_test::CarvedRiverWorld world = world::river_test::makeCarvedRiverWorld();
-		const world::GeneratedWorldSampler			sampler(world.world, world.landingLat, world.landingLon);
+		const world::GeneratedWorldSampler			sampler(world.world, world::WorldGrid::active());
+		const ChunkCoordinate						coord = world.chunk(east, north);
 		runGeneratedBuild(state, coord, sampler.sampleChunk(coord), sampler.getWorldSeed());
 	}
 
@@ -146,18 +149,18 @@ namespace {
 	}
 
 	void BM_TerrainPolygonBuilder_RiverSource(benchmark::State& state) {
-		runRiverBuild(state, ChunkCoordinate{world::Sheet::Main, 0, 0});
+		runRiverBuild(state, 0, 0);
 	}
 
 	void BM_TerrainPolygonBuilder_RiverTrunk(benchmark::State& state) {
-		runRiverBuild(state, ChunkCoordinate{world::Sheet::Main, 0, -1});
+		runRiverBuild(state, 0, -1);
 	}
 
 	void runGenerate(benchmark::State& state, Biome biome) {
 		for (auto _ : state) {
 			auto chunk = std::make_unique<Chunk>(
 				ChunkCoordinate{world::Sheet::Main, 3, -2}, world::makeUniformChunkSampleResult(BiomeWeights::single(biome), 1.0F), kSeed
-			);
+			, world::WorldGrid::active());
 			chunk->generate();
 			benchmark::DoNotOptimize(chunk->terrainPolygons());
 		}
@@ -175,11 +178,11 @@ namespace {
 	// the gather margin costs the tile raster, which scans every gathered segment.
 	void BM_ChunkSampleAndGenerate_RiverTrunk(benchmark::State& state) {
 		const world::river_test::CarvedRiverWorld world = world::river_test::makeCarvedRiverWorld();
-		const world::GeneratedWorldSampler			sampler(world.world, world.landingLat, world.landingLon);
-		size_t												segments = 0;
+		const world::GeneratedWorldSampler			sampler(world.world, world::WorldGrid::active());
+		const ChunkCoordinate						trunk = world.chunk(0, -1);
+		size_t										segments = 0;
 		for (auto _ : state) {
-			const ChunkCoordinate kTrunk{world::Sheet::Main, 0, -1};
-			auto				  chunk = std::make_unique<Chunk>(kTrunk, sampler.sampleChunk(kTrunk), sampler.getWorldSeed());
+			auto chunk = std::make_unique<Chunk>(trunk, sampler.sampleChunk(trunk), sampler.getWorldSeed(), world::WorldGrid::active());
 			chunk->generate();
 			segments = chunk->biomeData().riverSegments.size();
 			benchmark::DoNotOptimize(chunk->terrainPolygons());
@@ -191,9 +194,10 @@ namespace {
 	// gather margin grows directly.
 	void BM_ChunkSample_RiverTrunk(benchmark::State& state) {
 		const world::river_test::CarvedRiverWorld world = world::river_test::makeCarvedRiverWorld();
-		const world::GeneratedWorldSampler			sampler(world.world, world.landingLat, world.landingLon);
+		const world::GeneratedWorldSampler			sampler(world.world, world::WorldGrid::active());
+		const ChunkCoordinate						trunk = world.chunk(0, -1);
 		for (auto _ : state) {
-			benchmark::DoNotOptimize(sampler.sampleChunk(ChunkCoordinate{world::Sheet::Main, 0, -1}));
+			benchmark::DoNotOptimize(sampler.sampleChunk(trunk));
 		}
 	}
 

@@ -5,7 +5,6 @@
 #include <assets/AssetRegistry.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <ecs/SpawnedThings.h>
-#include <world/coordinates/WorldGrid.h>
 
 #include <algorithm>
 
@@ -94,7 +93,11 @@ namespace world_sim {
 	}
 
 	std::optional<OrderThing> orderThing(
-		const assets::PlacedEntity& placed, const assets::EntryLibrary& entries, const assets::AssetRegistry& registry, const ecs::MarkRegistry& marks
+		world::WorldPoint			point,
+		const assets::PlacedEntity& placed,
+		const assets::EntryLibrary& entries,
+		const assets::AssetRegistry& registry,
+		const ecs::MarkRegistry&	marks
 	) {
 		const assets::EntryHandle<assets::MarkEntry> kind = markKindOf(entries, registry, placed.defName);
 		if (!kind.valid()) {
@@ -103,10 +106,10 @@ namespace world_sim {
 		const uint32_t defNameId = registry.getDefNameId(placed.defName);
 		return OrderThing{
 			.defNameId = defNameId,
-			.point = placed.point,
+			.point = point,
 			.kind = kind,
 			.noun = &registry.getDefinition(placed.defName)->noun,
-			.mark = marks.find(ecs::placeKey(placed.point, defNameId)),
+			.mark = marks.find(ecs::placeKey(point, defNameId)),
 		};
 	}
 
@@ -121,27 +124,21 @@ namespace world_sim {
 		const std::function<bool(world::WorldPoint point)>& seen
 	) {
 		std::vector<OrderThing> things;
-		const auto				take = [&](const assets::PlacedEntity& placed) {
-			   if (seen && !seen(placed.point)) {
+		const auto				take = [&](world::WorldPoint point, const assets::PlacedEntity& placed) {
+			   if (seen && !seen(point)) {
 				   return;
 			   }
-			   if (std::optional<OrderThing> thing = orderThing(placed, entries, registry, marks)) {
+			   if (std::optional<OrderThing> thing = orderThing(point, placed, entries, registry, marks)) {
 				   things.push_back(*thing);
 			   }
 		};
-		for (const world::ChunkCoordinate& coord : world::WorldGrid::active().chunksCovering(low, size)) {
-			const assets::SpatialIndex* index = placement.getChunkIndex(coord);
-			if (index == nullptr) {
-				continue;
-			}
-			for (const assets::PlacedEntity* placed : index->queryBox(low, glm::vec2(size))) {
-				take(*placed);
-			}
+		for (const assets::PlacementExecutor::PlacedHit& hit : placement.placedIn(low, glm::vec2(size))) {
+			take(hit.point, *hit.entity);
 		}
 		std::vector<const ecs::SpawnedHarvestables::Entry*> inBox;
 		spawned.inBox(low, size, inBox);
 		for (const ecs::SpawnedHarvestables::Entry* each : inBox) {
-			take(each->placed);
+			take(each->point, each->placed);
 		}
 		return things;
 	}

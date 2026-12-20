@@ -33,6 +33,8 @@ namespace world_sim::testing {
 
 	class CreekSampler : public world::IWorldSampler {
 	  public:
+	  	CreekSampler() : world::IWorldSampler(world::WorldGrid::active()) {}
+
 		[[nodiscard]] world::ChunkSampleResult sampleChunk(world::ChunkCoordinate) const override {
 			world::ChunkSampleResult r = world::makeUniformChunkSampleResult(world::BiomeWeights::single(world::Biome::TemperateGrassland), 1.0F);
 			r.riverSegments.push_back({.x0 = -4096.0,

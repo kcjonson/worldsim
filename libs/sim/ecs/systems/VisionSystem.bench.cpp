@@ -169,12 +169,12 @@ namespace {
 
 		std::unordered_map<world::ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 		for (const Placed& thing : placed) {
-			const world::ChunkCoordinate	   coord = world::heldChunkOf(kLanding + glm::vec2(thing.position.x, thing.position.y));
-			assets::AsyncChunkPlacementResult& result = byChunk[coord];
-			result.coord = coord;
+			const world::ChunkCoordinate	   coord = (kLanding + glm::vec2(thing.position.x, thing.position.y)).chunk();
+			assets::AsyncChunkPlacementResult& result =
+				byChunk.try_emplace(coord, assets::AsyncChunkPlacementResult{.coord = coord, .grid = world::WorldGrid::active()}).first->second;
 			assets::PlacedEntity entity;
 			entity.defName = thing.defName;
-			entity.point = kLanding + thing.position;
+			entity.offset = assets::ChunkOffset::of(kLanding + thing.position);
 			result.spatialIndex.insert(entity);
 		}
 		for (auto& [coord, result] : byChunk) {
@@ -252,7 +252,7 @@ namespace {
 				while (nextHarvest < harvests.size() && harvests[nextHarvest].position.x <= walked + kHarvestAheadM) {
 					const Placed& taken = harvests[nextHarvest++];
 					takenUnknown = takenUnknown || !knownToLead(taken);
-					executor.removeEntity(world::heldChunkOf(kLanding + glm::vec2(taken.position.x, taken.position.y)), kLanding + taken.position, taken.defName);
+					executor.removeEntity((kLanding + glm::vec2(taken.position.x, taken.position.y)).chunk(), kLanding + taken.position, taken.defName);
 					takenThisPass.push_back(taken);
 				}
 				const Clock::time_point start = Clock::now();

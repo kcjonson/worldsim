@@ -72,8 +72,8 @@ namespace assets {
 		};
 	}
 
-	Upright staticUprightOf(const PlacedEntity& entity, world::ChunkCoordinate chunk) {
-		const glm::vec2 position = world::offset(world::WorldPoint(chunk, glm::dvec2(0.0)), entity.point);
+	Upright staticUprightOf(const PlacedEntity& entity) {
+		const glm::vec2 position(entity.offset.meters());
 		return {
 			.anchorY = position.y + entity.anchorRise,
 			.position = position,
@@ -95,7 +95,7 @@ namespace assets {
 		chunk.statics.clear();
 		for (const PlacedEntity* entity : index.all()) {
 			if (entity->isTallOccluder) {
-				chunk.statics.push_back(staticUprightOf(*entity, coord));
+				chunk.statics.push_back(staticUprightOf(*entity));
 			}
 		}
 		std::stable_sort(chunk.statics.begin(), chunk.statics.end(), [](const Upright& a, const Upright& b) {

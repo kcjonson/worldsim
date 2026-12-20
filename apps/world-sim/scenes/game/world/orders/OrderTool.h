@@ -82,9 +82,14 @@ namespace world_sim {
 	/// changes nothing.
 	[[nodiscard]] std::string orderCountLabel(OrderToolPick tool, const OrderPlan& plan, const assets::EntryLibrary& entries);
 
-	/// The thing `placed` is to the order tools, its kind by markKindOf (MarkOrder.h): none when no mark kind takes it.
+	/// The thing `placed`, standing at `point`, is to the order tools, its kind by markKindOf (MarkOrder.h): none when no
+	/// mark kind takes it.
 	[[nodiscard]] std::optional<OrderThing> orderThing(
-		const assets::PlacedEntity& placed, const assets::EntryLibrary& entries, const assets::AssetRegistry& registry, const ecs::MarkRegistry& marks
+		world::WorldPoint			point,
+		const assets::PlacedEntity& placed,
+		const assets::EntryLibrary& entries,
+		const assets::AssetRegistry& registry,
+		const ecs::MarkRegistry&	marks
 	);
 
 	/// Every thing a mark kind takes whose anchor lies in the box from `low`, `size` metres east and north, edges included,

@@ -40,7 +40,6 @@
 
 #include <debug/Tunables.h>
 
-#include <ecs/components/Task.h>
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/InventoryMass.h>
@@ -65,6 +64,7 @@
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/StructureHealth.h>
 #include <ecs/components/Traits.h>
+#include <ecs/components/Task.h>
 #include <ecs/components/Task.h>
 #include <ecs/EntityPosition.h>
 #include <world/coordinates/Frame.h>
@@ -1427,7 +1427,7 @@ namespace world_sim {
 				<< flag(m_ctx.navigation->isPointBuildableOnceCleared(worldPoint)) << ",\"buildableNow\":"
 				<< flag(m_ctx.navigation->isAreaBuildableNow(std::vector<world::WorldPoint>{worldPoint}));
 			first = false;
-			const world::Chunk*		chunk = m_ctx.chunks->getChunk(world::heldChunkOf(worldPoint));
+			const world::Chunk*		chunk = m_ctx.chunks->getChunk(worldPoint.chunk());
 			if (chunk == nullptr || !chunk->isReady()) {
 				out << ",\"chunk\":false}";
 				continue;
@@ -1468,8 +1468,8 @@ namespace world_sim {
 		constexpr float kNearSearchMeters = 200.0F;
 
 		// The placed statics over a rect, with the chunk squares placement holds data for.
-		std::vector<assets::FloraRect>			 loadedAreas;
-		std::vector<const assets::PlacedEntity*> entities;
+		std::vector<assets::FloraRect>					  loadedAreas;
+		std::vector<assets::PlacementExecutor::PlacedHit> entities;
 		const auto gather = [&](const assets::FloraRect& area) {
 			const world::WorldPoint low = devPointFromLanding(glm::dvec2(area.minX, area.minY));
 			const glm::dvec2		size = world::offsetExact(low, devPointFromLanding(glm::dvec2(area.maxX, area.maxY)));
@@ -1478,29 +1478,32 @@ namespace world_sim {
 				if (index == nullptr) {
 					continue;
 				}
-				const glm::vec2 corner(devMetersFromLanding(world::WorldPoint(coord, glm::dvec2(0.0))));
+				const world::WorldGrid& grid = m_ctx.placementIndex->placedGrid();
+				const glm::vec2			corner(devMetersFromLanding(world::WorldPoint(grid, coord, glm::dvec2(0.0))));
 				loadedAreas.push_back({corner.x, corner.y, corner.x + world::kChunkWorldSize, corner.y + world::kChunkWorldSize});
-				const auto nearby = index->queryBox(low, glm::vec2(size));
-				entities.insert(entities.end(), nearby.begin(), nearby.end());
+				for (const assets::PlacedEntity* entity : index->queryBox(assets::metersInChunk(grid, coord, low), glm::vec2(size))) {
+					entities.push_back({coord, entity, entity->point(grid, coord)});
+				}
 			}
 		};
 
 		auto&											 registry = assets::AssetRegistry::Get();
 		std::unordered_map<std::string, assets::FloraDefTraits> traits;
 		const auto describeDefs = [&] {
-			for (const assets::PlacedEntity* e : entities) {
-				if (!e->isTallOccluder || traits.contains(e->defName)) {
+			for (const assets::PlacementExecutor::PlacedHit& hit : entities) {
+				const assets::PlacedEntity* placed = hit.entity;
+				if (!placed->isTallOccluder || traits.contains(placed->defName)) {
 					continue;
 				}
-				assets::FloraDefTraits t;
-				if (const auto* def = registry.getDefinition(e->defName); def != nullptr && assets::isTreeDef(*def)) {
-					t.isTree = true;
-					t.woodPerTree = assets::woodPerTree(*def);
+				assets::FloraDefTraits defTraits;
+				if (const auto* def = registry.getDefinition(placed->defName); def != nullptr && assets::isTreeDef(*def)) {
+					defTraits.isTree = true;
+					defTraits.woodPerTree = assets::woodPerTree(*def);
 					for (const assets::AgeClass& age : def->ageClasses) {
-						t.ageClassNames.push_back(age.name);
+						defTraits.ageClassNames.push_back(age.name);
 					}
 				}
-				traits.emplace(e->defName, t);
+				traits.emplace(placed->defName, defTraits);
 			}
 		};
 
@@ -1523,7 +1526,7 @@ namespace world_sim {
 			gather({nearX - kNearSearchMeters, nearY - kNearSearchMeters, nearX + kNearSearchMeters, nearY + kNearSearchMeters});
 			describeDefs();
 			const std::vector<assets::FloraTreeSighting> trees =
-				assets::nearestTreesOfAge({nearX, nearY}, age, defName, assets::kFloraNearestMax, entities, traits);
+				assets::nearestTreesOfAge(devLandingPoint(), {nearX, nearY}, age, defName, assets::kFloraNearestMax, entities, traits);
 
 			std::ostringstream json;
 			json << std::fixed << std::setprecision(2) << "{\"age\":\"" << jsonEscape(age) << "\",\"near\":[" << nearX << "," << nearY
@@ -1570,7 +1573,7 @@ namespace world_sim {
 		gather({rect.minX - kCrownReachMeters, rect.minY - kCrownReachMeters, rect.maxX + kCrownReachMeters, rect.maxY + kCrownReachMeters});
 		describeDefs();
 		const assets::FloraMeasurement m =
-			assets::measureFlora(rect, loadedAreas, entities, traits, [&registry](const assets::PlacedEntity& tree) {
+			assets::measureFlora(devLandingPoint(), rect, loadedAreas, entities, traits, [&registry](const assets::PlacedEntity& tree) {
 				const assets::AssetSilhouette* sil = registry.getSilhouette(tree.templateId);
 				return sil != nullptr && sil->valid ? &sil->rings : nullptr;
 			});

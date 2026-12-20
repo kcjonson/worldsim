@@ -4,6 +4,10 @@
 #include "assets/AssetRegistry.h"
 #include "assets/AssetRegistry.test.h"
 #include "assets/VariantSeed.h"
+#include "world/chunk/ChunkCoordinate.h"
+#include "world/coordinates/Nanometers.h"
+#include "world/coordinates/WorldGrid.h"
+#include "world/coordinates/WorldPointTestSupport.h"
 #include "world/generation/GroveField.h"
 
 #include <cedar/vector/Types.h>
@@ -23,6 +27,7 @@ namespace assets {
 	namespace {
 
 		constexpr uint64_t kSeed = 424242;
+		constexpr int64_t  kTraitCellNanometers = world::nanometers::kPerMeter / 10; // a trait cell, 0.1 m
 
 		AssetDefinition agedTree() {
 			AssetDefinition def;
@@ -35,26 +40,39 @@ namespace assets {
 			return def;
 		}
 
-		// Positions spread over 20 km, far wider than the age field's patches.
-		std::vector<glm::vec2> spreadPositions(size_t count) {
-			std::mt19937						  rng(99);
-			std::uniform_real_distribution<float> coord(-10000.0F, 10000.0F);
-			std::vector<glm::vec2>				  out(count);
-			for (glm::vec2& p : out) {
-				p = {coord(rng), coord(rng)};
+		// A tree's place: its chunk and its metres in it.
+		struct Spot {
+			world::ChunkCoordinate chunk;
+			glm::dvec2			   inChunk;
+		};
+
+		// Spots spread over 20 km round the sheet's zero, far wider than the age field's patches.
+		std::vector<Spot> spreadSpots(size_t count) {
+			std::mt19937						   rng(99);
+			std::uniform_real_distribution<double> coord(-10000.0, 10000.0);
+			std::vector<Spot>					   out(count);
+			for (Spot& spot : out) {
+				constexpr double kChunkMeters = world::kChunkSize;
+				const glm::dvec2 meters{coord(rng), coord(rng)};
+				const glm::dvec2 chunk = glm::floor(meters / kChunkMeters);
+				spot = {{world::Sheet::Main, static_cast<int32_t>(chunk.x), static_cast<int32_t>(chunk.y)}, meters - chunk * kChunkMeters};
 			}
 			return out;
+		}
+
+		TreeTraits traitsAt(const AssetDefinition& def, const Spot& spot) {
+			return computeTreeTraits(def, world::WorldGrid::active(), spot.chunk, spot.inChunk, kSeed);
 		}
 
 	} // namespace
 
 	TEST(TreeTraits, DeterministicAndSharedWithinADecimeterCell) {
 		const AssetDefinition def = agedTree();
-		for (const glm::vec2 p : spreadPositions(200)) {
-			EXPECT_EQ(computeTreeTraits(def, p, kSeed), computeTreeTraits(def, p, kSeed));
+		for (const Spot& spot : spreadSpots(200)) {
+			EXPECT_EQ(traitsAt(def, spot), traitsAt(def, spot));
 		}
 		// Both in cell (123, 400) of the 0.1 m grid colonist memory uses.
-		EXPECT_EQ(computeTreeTraits(def, {12.31F, 40.07F}, kSeed), computeTreeTraits(def, {12.39F, 40.01F}, kSeed));
+		EXPECT_EQ(traitsAt(def, {{}, {12.31, 40.07}}), traitsAt(def, {{}, {12.39, 40.01}}));
 	}
 
 	// Over 10,000 trees the age mix is the def's weights within 0.03 each, and every
@@ -63,12 +81,12 @@ namespace assets {
 	TEST(TreeTraits, AgeMixHitsTheWeightsAndVariantsSpread) {
 		constexpr double kWeightTolerance = 0.03;
 		const AssetDefinition def = agedTree();
-		const std::vector<glm::vec2> positions = spreadPositions(10000);
+		const std::vector<Spot> positions = spreadSpots(10000);
 
 		std::array<int, 3>				ages{};
 		std::array<std::vector<int>, 3> variants{std::vector<int>(4), std::vector<int>(8), std::vector<int>(4)};
-		for (const glm::vec2 p : positions) {
-			const TreeTraits t = computeTreeTraits(def, p, kSeed);
+		for (const Spot& spot : positions) {
+			const TreeTraits t = traitsAt(def, spot);
 			ASSERT_LT(t.ageClass, 3);
 			ASSERT_LT(t.variant, def.ageClasses[t.ageClass].variants);
 			++ages[t.ageClass];
@@ -84,10 +102,12 @@ namespace assets {
 
 		int thicketTrees = 0;
 		int thicketSaplings = 0;
-		for (const glm::vec2 p : spreadPositions(200000)) {
-			if (world::grove::thicketWeight(world::grove::groveValue(p.x, p.y, kSeed)) > 0.5F) {
+		const world::grove::SheetGroveField grove(world::WorldGrid::active(), kSeed);
+		for (const Spot& spot : spreadSpots(200000)) {
+			const TraitCell cell = traitCell(world::WorldGrid::active(), spot.chunk, spot.inChunk);
+			if (world::grove::thicketWeight(grove.groveValue(cell.x * kTraitCellNanometers, cell.y * kTraitCellNanometers)) > 0.5F) {
 				++thicketTrees;
-				thicketSaplings += computeTreeTraits(def, p, kSeed).ageClass == 0 ? 1 : 0;
+				thicketSaplings += traitsAt(def, spot).ageClass == 0 ? 1 : 0;
 			}
 		}
 		ASSERT_GT(thicketTrees, 500);
@@ -101,11 +121,15 @@ namespace assets {
 		const world::WorldGrid::Scope scope(sheet);
 		const AssetDefinition		 def = agedTree();
 
-		const world::WorldPoint westOfSeam(world::ChunkCoordinate{world::Sheet::Main, -1, 0}, {511.95, 3.0});
-		const world::WorldPoint eastOfSeam(world::ChunkCoordinate{world::Sheet::Main, 0, 0}, {0.05, 3.0});
-		EXPECT_EQ(traitCell(sheet, westOfSeam), (TraitCell{.x = 256 * 5120 - 1, .y = 30}));
-		EXPECT_EQ(traitCell(sheet, eastOfSeam), (TraitCell{.x = 0, .y = 30}));
-		EXPECT_EQ(traitCell(sheet, world::WorldPoint(world::ChunkCoordinate{world::Sheet::Main, 255, 0}, {511.95, 3.0})), traitCell(sheet, westOfSeam));
+		const world::ChunkCoordinate westOfSeam{world::Sheet::Main, -1, 0};
+		EXPECT_EQ(traitCell(sheet, westOfSeam, {511.95, 3.0}), (TraitCell{.x = 256 * 5120 - 1, .y = 30}));
+		EXPECT_EQ(traitCell(sheet, {world::Sheet::Main, 0, 0}, {0.05, 3.0}), (TraitCell{.x = 0, .y = 30}));
+		EXPECT_EQ(traitCell(sheet, {world::Sheet::Main, 255, 0}, {511.95, 3.0}), traitCell(sheet, westOfSeam, {511.95, 3.0}));
+		{
+			// The sheet named is the one read: another grid, active, changes nothing
+			const world::WorldGrid::Scope other(world::test::earthSheet());
+			EXPECT_EQ(traitCell(sheet, westOfSeam, {511.95, 3.0}), (TraitCell{.x = 256 * 5120 - 1, .y = 30}));
+		}
 
 		std::mt19937						   rng(7);
 		std::uniform_int_distribution<int32_t> column(0, 255);
@@ -114,8 +138,9 @@ namespace assets {
 		std::array<int, 3>					   ages{};
 		constexpr int						   kTrees = 10000;
 		for (int i = 0; i < kTrees; ++i) {
-			const world::WorldPoint point(world::ChunkCoordinate{world::Sheet::Main, column(rng), row(rng)}, {inside(rng), inside(rng)});
-			const TreeTraits		traits = computeTreeTraits(def, sheet, point, kSeed);
+			const world::ChunkCoordinate chunk{world::Sheet::Main, column(rng), row(rng)};
+			const glm::dvec2			 inChunk{inside(rng), inside(rng)};
+			const TreeTraits			 traits = computeTreeTraits(def, sheet, chunk, inChunk, kSeed);
 			ASSERT_LT(traits.ageClass, 3);
 			ASSERT_LT(traits.variant, def.ageClasses[traits.ageClass].variants);
 			++ages[traits.ageClass];
@@ -130,8 +155,8 @@ namespace assets {
 		def.defName = "Flora_TestPlain";
 		def.variantCount = 6;
 		std::array<int, 6> seen{};
-		for (const glm::vec2 p : spreadPositions(600)) {
-			const TreeTraits t = computeTreeTraits(def, p, kSeed);
+		for (const Spot& spot : spreadSpots(600)) {
+			const TreeTraits t = traitsAt(def, spot);
 			EXPECT_EQ(t.ageClass, 0);
 			ASSERT_LT(t.variant, 6);
 			++seen[t.variant];
@@ -140,7 +165,7 @@ namespace assets {
 			EXPECT_GT(n, 0);
 		}
 		def.variantCount = 1;
-		EXPECT_EQ(computeTreeTraits(def, {3.0F, 4.0F}, kSeed), TreeTraits{});
+		EXPECT_EQ(traitsAt(def, {{}, {3.0, 4.0}}), TreeTraits{});
 	}
 
 	// The loader reads <ageClasses> and the placement scale range, and refuses a block that

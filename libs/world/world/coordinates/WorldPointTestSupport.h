@@ -12,6 +12,8 @@
 #include "world/coordinates/WorldGrid.h"
 #include "world/coordinates/WorldPoint.h"
 
+#include <worldgen/data/PhysicalConstants.h>
+
 #include <glm/vec2.hpp>
 
 namespace world::test {
@@ -23,6 +25,11 @@ namespace world::test {
 	// of that width would have.
 	inline WorldGrid smallWrappingSheet() {
 		return WorldGrid::wrappingSheet(kSmallSheetColumns, kSmallSheetRows);
+	}
+
+	// The main sheet of an Earth-sized planet, the game's grid for a world of that radius.
+	inline WorldGrid earthSheet() {
+		return WorldGrid::planet(worldgen::kEarthRadiusMeters).value();
 	}
 
 	// The south-west corner of a chunk, on the main sheet by default.

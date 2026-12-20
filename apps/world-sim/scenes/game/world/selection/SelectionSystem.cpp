@@ -132,8 +132,9 @@ namespace {
 	}
 
 	// `frameMeters` is the click in `frame`, where the entity is placed too.
-	bool placedUnderClick(const assets::PlacedEntity& pe, const world::Frame& frame, glm::vec2 frameMeters, float fallbackRadius) {
-		return underClick(pe.templateId, assets::InstanceTransform(frame.meters(pe.point), pe.rotation, pe.scale), frameMeters, fallbackRadius);
+	bool placedUnderClick(const ThingUnder& thing, const world::Frame& frame, glm::vec2 frameMeters, float fallbackRadius) {
+		const assets::PlacedEntity& pe = thing.placed;
+		return underClick(pe.templateId, assets::InstanceTransform(frame.meters(thing.point), pe.rotation, pe.scale), frameMeters, fallbackRadius);
 	}
 
 	bool spriteUnderClick(const assets::EntitySprite& sprite, glm::vec2 worldPos, float fallbackRadius) {
@@ -381,16 +382,16 @@ SelectionSystem::SelectionSystem(const Args& args)
 
 namespace {
 	/// Whether `a` is drawn in front of `b`: the larger anchorY.
-	bool frontOf(const world::Frame& frame, const assets::PlacedEntity& a, const assets::PlacedEntity& b) {
-		return frame.meters(a.point).y + a.anchorRise > frame.meters(b.point).y + b.anchorRise;
+	bool frontOf(const world::Frame& frame, const ThingUnder& a, const ThingUnder& b) {
+		return frame.meters(a.point).y + a.placed.anchorRise > frame.meters(b.point).y + b.placed.anchorRise;
 	}
 } // namespace
 
-std::vector<const assets::PlacedEntity*> SelectionSystem::placedUnder(world::WorldPoint point) const {
+std::vector<ThingUnder> SelectionSystem::placedUnder(world::WorldPoint point) const {
 	// Broad-phase every placed entity out to the farthest any template reaches from its origin (a large canopy can sit
 	// far from its trunk anchor, or straddle a chunk edge), never under the centroid fallback radius; the precise
 	// silhouette test then filters the false positives.
-	std::vector<const assets::PlacedEntity*> hits;
+	std::vector<ThingUnder> hits;
 	if (placementExecutor == nullptr) {
 		return hits;
 	}
@@ -406,28 +407,24 @@ std::vector<const assets::PlacedEntity*> SelectionSystem::placedUnder(world::Wor
 		if (def == nullptr || !def->capabilities.hasAny()) {
 			continue;
 		}
-		if (visibility != nullptr && !visibility->isSeen(placedEntity->point)) {
+		if (visibility != nullptr && !visibility->isSeen(hit.point)) {
 			continue;
 		}
-		if (!placedUnderClick(*placedEntity, clickFrame, worldPos, kSelectionRadius)) {
+		ThingUnder thing{hit.point, *placedEntity};
+		if (!placedUnderClick(thing, clickFrame, worldPos, kSelectionRadius)) {
 			continue;
 		}
-		hits.push_back(placedEntity);
+		hits.push_back(std::move(thing));
 	}
 
 	// stable_sort so entities with equal anchorY keep a deterministic order (matches WorldDepthSort's stability): the
 	// candidate-key vector stays identical across same-spot clicks, so click-cycling advances instead of resetting.
-	std::stable_sort(hits.begin(), hits.end(), [&clickFrame](const assets::PlacedEntity* a, const assets::PlacedEntity* b) {
-		return frontOf(clickFrame, *a, *b);
-	});
+	std::ranges::stable_sort(hits, [&clickFrame](const ThingUnder& a, const ThingUnder& b) { return frontOf(clickFrame, a, b); });
 	return hits;
 }
 
-std::vector<assets::PlacedEntity> SelectionSystem::thingsUnder(world::WorldPoint point, const ecs::SpawnedHarvestables& spawned) const {
-	std::vector<assets::PlacedEntity> hits;
-	for (const assets::PlacedEntity* placed : placedUnder(point)) {
-		hits.push_back(*placed);
-	}
+std::vector<ThingUnder> SelectionSystem::thingsUnder(world::WorldPoint point, const ecs::SpawnedHarvestables& spawned) const {
+	std::vector<ThingUnder> hits = placedUnder(point);
 	const world::Frame				   clickFrame = world::Frame::at(point);
 	const glm::vec2					   worldPos = clickFrame.meters(point);
 	const ecs::PlayerVisibilitySystem* visibility = ecsWorld != nullptr ? ecs::PlayerVisibilitySystem::gate(*ecsWorld) : nullptr;
@@ -436,7 +433,7 @@ std::vector<assets::PlacedEntity> SelectionSystem::thingsUnder(world::WorldPoint
 	std::vector<const ecs::SpawnedHarvestables::Entry*> near;
 	spawned.inBox(point + glm::dvec2(-reach), glm::dvec2(2.0 * reach), near);
 	for (const ecs::SpawnedHarvestables::Entry* entry : near) {
-		if (visibility != nullptr && !visibility->isSeen(entry->placed.point)) {
+		if (visibility != nullptr && !visibility->isSeen(entry->point)) {
 			continue;
 		}
 		// Its template and depth as the placement executor stamps a placed thing's, so the two sort as one.
@@ -450,13 +447,12 @@ std::vector<assets::PlacedEntity> SelectionSystem::thingsUnder(world::WorldPoint
 			),
 			thing.scale
 		);
-		if (placedUnderClick(thing, clickFrame, worldPos, kSelectionRadius)) {
-			hits.push_back(std::move(thing));
+		ThingUnder under{entry->point, std::move(thing)};
+		if (placedUnderClick(under, clickFrame, worldPos, kSelectionRadius)) {
+			hits.push_back(std::move(under));
 		}
 	}
-	std::ranges::stable_sort(hits, [&clickFrame](const assets::PlacedEntity& a, const assets::PlacedEntity& b) {
-		return frontOf(clickFrame, a, b);
-	});
+	std::ranges::stable_sort(hits, [&clickFrame](const ThingUnder& a, const ThingUnder& b) { return frontOf(clickFrame, a, b); });
 	return hits;
 }
 
@@ -717,8 +713,8 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 
 	// Priority 2: Check world entities (static placed assets). Every one under the click is pushed as its own
 	// candidate, frontmost first, so a same-spot click cycles front to back through the stack.
-	for (const assets::PlacedEntity* placedEntity : placedUnder(point)) {
-		candidates.emplace_back(WorldEntitySelection{placedEntity->defName, placedEntity->point});
+	for (const ThingUnder& thing : placedUnder(point)) {
+		candidates.emplace_back(WorldEntitySelection{thing.placed.defName, thing.point});
 	}
 
 	// Priority 2.3: Openings (doors/windows). An opening sits IN the wall it cuts,
@@ -1052,7 +1048,7 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 			return outline;
 		}
 		// Measured from the corner of the chunk whose index holds it, as the depth gather keeps it, so the keys match.
-		const assets::Upright drawn = assets::staticUprightOf(*pe, indexedIn);
+		const assets::Upright drawn = assets::staticUprightOf(*pe);
 		outline.origin = indexedIn;
 		anchorY = drawn.anchorY;
 		const auto* sil = assetRegistry.getSilhouette(pe->templateId);

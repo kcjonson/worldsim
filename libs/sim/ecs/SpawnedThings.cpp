@@ -58,7 +58,9 @@ namespace ecs {
 				return true;
 			}
 			places.emplace(placeKey(point, defNameId), entries.size());
-			entries.push_back({.entity = entity, .defNameId = defNameId, .placed = spawnedPlacement(world, entity, point, appearance)});
+			entries.push_back(
+				{.entity = entity, .defNameId = defNameId, .point = point, .placed = spawnedPlacement(world, entity, point, appearance)}
+			);
 			return true;
 		});
 	}
@@ -70,7 +72,7 @@ namespace ecs {
 
 	void SpawnedHarvestables::inBox(world::WorldPoint low, glm::dvec2 size, std::vector<const Entry*>& out) const {
 		for (const Entry& entry : entries) {
-			const glm::dvec2 from = world::offsetExact(low, entry.placed.point);
+			const glm::dvec2 from = world::offsetExact(low, entry.point);
 			if (from.x >= 0.0 && from.y >= 0.0 && from.x <= size.x && from.y <= size.y) {
 				out.push_back(&entry);
 			}

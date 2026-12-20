@@ -552,9 +552,10 @@ TEST(MemoryQueries, SourceReachMemoStaysBounded) {
 	}
 }
 
-// A thing 200,000 km from the landing on the landing-laid sheet is kept like any other, and one a cell
-// beside it stays apart from it.
-TEST(MemoryComponent, KeepsAThingFarFromTheLanding) {
+// A thing asked for 200,000 km east and south of the sheet's zero lands on the Earth-sized main sheet's last row
+// south, its column wrapped round the sheet several times: it is kept like any other, and one a cell beside it stays
+// apart from it.
+TEST(MemoryComponent, KeepsAThingOnTheSheetsLastRowAfterWrapping) {
 	const world::WorldPoint far = world::WorldPoint{} + glm::dvec2{2.0e8, -2.0e8};
 	const world::WorldPoint beside = far + glm::dvec2{0.1, 0.0};
 	ecs::Memory				memory;
@@ -563,13 +564,4 @@ TEST(MemoryComponent, KeepsAThingFarFromTheLanding) {
 	EXPECT_FALSE(memory.knowsWorldEntity(beside, kDefId));
 	EXPECT_TRUE(memory.rememberWorldEntity(beside, kDefId, kMask));
 	EXPECT_EQ(memory.worldEntityCount(), 2U);
-
-	// 2^32 cells of 0.1 m east (429,496.7296 km), mid-cell: a key that kept 32 bits of the column read it as `far`.
-	const world::WorldPoint wrapped = far + glm::dvec2{429'496'729.65, 0.0};
-	const world::WorldGrid& grid = world::WorldGrid::active();
-	ASSERT_EQ(grid.cell(wrapped, ecs::kPlaceKeyCellSize).column - grid.cell(far, ecs::kPlaceKeyCellSize).column, std::int64_t{1} << 32);
-	EXPECT_FALSE(memory.knowsWorldEntity(wrapped, kDefId));
-	EXPECT_TRUE(memory.rememberWorldEntity(wrapped, kDefId, kMask));
-	EXPECT_EQ(memory.worldEntityCount(), 3U);
-	EXPECT_TRUE(memory.knowsWorldEntity(far, kDefId));
 }

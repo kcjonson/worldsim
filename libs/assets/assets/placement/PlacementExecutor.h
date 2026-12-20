@@ -18,15 +18,22 @@
 //
 // 3. ONE CHUNK AT A TIME: a chunk's relationships read only its own index, never a
 //    neighbour's, so what a chunk holds does not depend on which chunks were placed
-//    before it (docs/technical/world-coordinates.md 8).
+//    before it. Across a border they read the neighbour's candidates in the border
+//    strip, which the chunk works out itself from the same keyed draws
+//    (docs/technical/world-coordinates.md 8).
 //
-// 4. ENTITY REMOVAL: Supports removing entities when harvested/destroyed.
+// 4. KEYED DRAWS: every number a candidate draws is a hash of the chunk's seed, its
+//    def's name, its own number, and which draw it is (assets::draws), so a vetoed
+//    candidate moves no other candidate's draws, and the draws are the same with every
+//    compiler and standard library. The draw scheme is part of the world.
+//
+// 5. ENTITY REMOVAL: Supports removing entities when harvested/destroyed.
 //    Called by ActionSystem when collection actions complete. A removal is
-//    kept for the session: a chunk that unloads and is placed again comes
-//    back without what was removed from it, and with its resource pools as
-//    harvesting left them.
+//    kept for the session, by the entity's candidate number in its chunk: a
+//    chunk that unloads and is placed again comes back without what was
+//    removed from it, and with its resource pools as harvesting left them.
 //
-// 5. REGROWTH: A non-destructive harvest (a berry bush) stamps the time the
+// 6. REGROWTH: A non-destructive harvest (a berry bush) stamps the time the
 //    entity is ready again. Times are the caller's simulation clock; assets
 //    keeps none of its own. An entry lapses on the first lookup past its time.
 //
@@ -65,7 +72,6 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <random>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -81,13 +87,44 @@ namespace assets {
 
 	class AssetRegistry;
 
+	/// The numbers placement draws: explicit 64-bit hashes and explicit maps from their bits to a range, so the same key
+	/// gives the same number with every compiler and standard library (no std:: engine or distribution decides the
+	/// world).
+	namespace draws {
+
+		/// SplitMix64's finalizer.
+		[[nodiscard]] uint64_t mix(uint64_t value);
+
+		/// An order-sensitive hash of `hash` and `value`.
+		[[nodiscard]] uint64_t combine(uint64_t hash, uint64_t value);
+
+		/// A def's place in the keys: a hash of its name's bytes, so it is the same whatever order defs load in.
+		[[nodiscard]] uint64_t nameKey(std::string_view name);
+
+		/// All 64 bits of a hash of the chunk's sheet, its column reduced on `grid` where it wraps, its row, and the world seed.
+		[[nodiscard]] uint64_t chunkSeed(const world::WorldGrid& grid, world::ChunkCoordinate chunk, uint64_t worldSeed);
+
+		/// The key of one candidate: its chunk's seed, its def, and its number in the chunk.
+		[[nodiscard]] uint64_t candidateKey(uint64_t chunkSeed, uint64_t defKey, uint32_t candidate);
+
+		/// The top 24 bits as a float in [0, 1), every value exact.
+		[[nodiscard]] float unit(uint64_t bits);
+
+		/// A float from `low` up to `high`.
+		[[nodiscard]] float between(uint64_t bits, float low, float high);
+
+		/// A whole number from `low` to `high`, both included (`low` when `high` is below it).
+		[[nodiscard]] uint32_t wholeBetween(uint64_t bits, uint32_t low, uint32_t high);
+
+	} // namespace draws
+
 	/// Chunk data needed for entity placement
 	struct ChunkPlacementContext {
 		world::ChunkCoordinate coord;
 		uint64_t			   worldSeed = 0;
-		/// The sheet the chunk is laid on: where it wraps, the grove and tree-age noise read through
-		/// its lattices and a tree's traits come from its wrapped decimetre cell.
-		world::WorldGrid grid = world::WorldGrid::landingLaid();
+		/// The sheet the chunk is laid on: the grove and tree-age noise read through its lattices and
+		/// a tree's traits come from its wrapped decimetre cell.
+		world::WorldGrid grid;
 
 		/// Get biome at local tile coordinates
 		/// @param localX Tile X within chunk (0 to kChunkSize-1)
@@ -95,14 +132,19 @@ namespace assets {
 		/// @return Primary biome at this tile
 		std::function<world::Biome(uint16_t localX, uint16_t localY)> getBiome;
 
-		/// Whether a point is in water, from the chunk's terrain polygons
-		/// (terrain-polygons-architecture.md D1).
-		std::function<bool(world::WorldPoint point)> isWater;
+		/// The biome at local tile (localX, localY) of the neighbour (columnSteps, rowSteps) chunks away, each step
+		/// in [-1, 1], as that neighbour picks it for itself: relationships read the neighbour's candidates near
+		/// the border, and those must be the ones the neighbour places.
+		std::function<world::Biome(int32_t columnSteps, int32_t rowSteps, uint16_t localX, uint16_t localY)> neighborBiome;
 
-		/// The land surface painted at a world position (meters) in the chunk square:
+		/// Whether a spot, in metres from the chunk's south-west corner, is in water, from the chunk's terrain polygons
+		/// (terrain-polygons-architecture.md D1), which are in the chunk's frame.
+		std::function<bool(glm::dvec2 metersInChunk)> isWater;
+
+		/// The land surface painted at a spot in the chunk square, in metres from its south-west corner:
 		/// the ground shader's field (SurfaceField, D16), so what grows on a spot is
 		/// what is drawn there. Never Water; isWater answers that.
-		std::function<world::Surface(glm::vec2 worldPos)> landSurface;
+		std::function<world::Surface(glm::dvec2 metersInChunk)> landSurface;
 	};
 
 	/// Result of placing entities in a chunk
@@ -116,13 +158,14 @@ namespace assets {
 	struct AsyncChunkPlacementResult {
 		world::ChunkCoordinate	  coord;
 		uint64_t				  worldSeed = 0;	///< World seed for deterministic resource count init
+		world::WorldGrid		  grid; ///< The sheet the chunk's seed reduces its column on
 		std::vector<PlacedEntity> entities;
-		SpatialIndex			  spatialIndex;
+		SpatialIndex			  spatialIndex{};
 		size_t					  entitiesPlaced = 0;
 		uint64_t				  drawnMarksVersion = 0; ///< The executor's drawn marks it was drawn with
-		/// The entities it drew marked, by point and def: with the marks as they are now, what storing it must redraw
-		/// when they changed while it rolled.
-		std::vector<std::pair<world::WorldPoint, std::string>> markedEntities;
+		/// The entities it drew marked, by offset in the chunk and def: with the marks as they are now, what storing it
+		/// must redraw when they changed while it rolled.
+		std::vector<std::pair<ChunkOffset, std::string>> markedEntities;
 	};
 
 	/// Placement Executor - Main entity placement engine.
@@ -154,7 +197,8 @@ namespace assets {
 
 		/// Store a pre-computed chunk result (main thread only).
 		/// Call this after computeChunkEntities() completes on a background thread. An entity's
-		/// resource pool is rolled once in a session: one that has a pool already keeps it.
+		/// resource pool is rolled once in a session, from its own candidate's key: one that has a
+		/// pool already keeps it.
 		/// @param result The async result from computeChunkEntities()
 		/// @note NOT thread-safe - call only from main thread
 		void storeChunkResult(AsyncChunkPlacementResult&& result);
@@ -162,6 +206,10 @@ namespace assets {
 		/// Get the spatial index for a previously processed chunk.
 		/// Returns nullptr if chunk hasn't been processed.
 		[[nodiscard]] const SpatialIndex* getChunkIndex(world::ChunkCoordinate coord) const;
+
+		/// The sheet the stored chunks were placed on, which a reader of getChunkIndex() takes a point into a chunk's
+		/// frame with (metersInChunk) and reads a placed entity's point with. Only while a chunk is stored.
+		[[nodiscard]] const world::WorldGrid& placedGrid() const;
 
 		/// Moves whenever a chunk's index is stored, dropped, has an entity taken out, or has one drawn with or without a
 		/// mark, so what is kept against the placed entities knows when to look again.
@@ -171,15 +219,17 @@ namespace assets {
 		struct PlacedHit {
 			world::ChunkCoordinate chunk;
 			const PlacedEntity*	   entity = nullptr;
+			world::WorldPoint	   point; // where it stands: entity->point on the grid the chunk was placed on
 		};
 
 		/// The placed entities within `radius` metres of `center`, edge included, from every placed chunk the
-		/// circle reaches: chunk by chunk from WorldGrid::chunksNear, each chunk's in its index's order. Valid
-		/// until an index changes.
+		/// circle reaches: chunk by chunk from WorldGrid::chunksNear on the grid the chunks were placed on, each
+		/// chunk's in its index's order. Valid until an index changes.
 		[[nodiscard]] std::vector<PlacedHit> placedNear(world::WorldPoint center, float radius) const;
 
 		/// The placed entities in the box with low corner `low` and `size` metres east and north, edges included,
-		/// chunk by chunk from WorldGrid::chunksCovering, each chunk's in its index's order.
+		/// chunk by chunk from WorldGrid::chunksCovering on the grid the chunks were placed on, each chunk's in its
+		/// index's order.
 		[[nodiscard]] std::vector<PlacedHit> placedIn(world::WorldPoint low, glm::vec2 size) const;
 
 		/// Drop the chunk's index (call when chunk is unloaded). What was removed from the chunk,
@@ -288,25 +338,30 @@ namespace assets {
 		std::unordered_map<world::ChunkCoordinate, SpatialIndex> m_chunkIndices;
 		uint64_t												 m_indexRevision = 0;
 
+		// The sheet the stored chunks were placed on (AsyncChunkPlacementResult::grid), whose chunks point queries
+		// walk; none before a chunk is stored.
+		std::optional<world::WorldGrid> m_grid;
+
 		std::vector<RemovedEntity> m_removals;
 
 		std::unordered_map<world::ChunkCoordinate, StaticEdits> m_staticEdits;
 
-		static constexpr world::CellSize kEntityStateCellSize = *world::CellSize::fromMillimeters(100);
-
 		/// One entity's identity for its cooldown and resource pool: its point's 0.1 m cell, the cell colonist
-		/// Memory's place key cuts, and its interned def id. Two bushes of one def in the same tile are two
-		/// entities and never share a regrowth timer or a pool.
+		/// Memory's place key cuts, named by the point's chunk and the cell's place in it, and its interned def id.
+		/// Two bushes of one def in the same tile are two entities and never share a regrowth timer or a pool.
 		struct EntityStateKey {
-			world::WorldCell cell;
-			uint32_t		 defNameId = 0;
+			world::ChunkCoordinate chunk;
+			uint32_t			   cellInChunk = 0;
+			uint32_t			   defNameId = 0;
 
 			bool operator==(const EntityStateKey& other) const = default;
 		};
 
 		struct EntityStateKeyHash {
 			std::size_t operator()(const EntityStateKey& key) const {
-				return std::hash<world::WorldCell>{}(key.cell) * 31 + std::hash<uint32_t>{}(key.defNameId);
+				return static_cast<std::size_t>(
+					draws::combine(draws::combine(std::hash<world::ChunkCoordinate>{}(key.chunk), key.cellInChunk), key.defNameId)
+				);
 			}
 		};
 
@@ -321,24 +376,23 @@ namespace assets {
 		/// zero, which tells it from one never rolled, so placing its chunk again does not refill it.
 		std::unordered_map<EntityStateKey, uint32_t, EntityStateKeyHash> m_resourceCounts;
 
-		/// A removed or marked entity by what the chunk's roll gave it: its point, exactly, and its def. A
-		/// chunk rolls the same every time, so the entity comes back at the same point to the nanometre,
-		/// and a neighbour of the same def a few centimetres away is never taken for it. That holds
-		/// because no roll reads another chunk.
-		struct RolledEntityKey {
-			world::WorldPoint point;
-			uint32_t		  defNameId = 0;
+		/// A removed entity by its candidate number in its chunk and its def. A candidate's draws are its own, so the
+		/// entity comes back as the same candidate whatever else in the chunk was removed, and a neighbour of the same
+		/// def a few centimetres away is never taken for it.
+		struct RemovedEntityKey {
+			uint32_t candidate = 0;
+			uint32_t defNameId = 0;
 
-			bool operator==(const RolledEntityKey& other) const = default;
+			bool operator==(const RemovedEntityKey& other) const = default;
 		};
 
-		struct RolledEntityKeyHash {
-			std::size_t operator()(const RolledEntityKey& key) const {
-				return std::hash<world::WorldPoint>{}(key.point) * 31 + std::hash<uint32_t>{}(key.defNameId);
+		struct RemovedEntityKeyHash {
+			std::size_t operator()(const RemovedEntityKey& key) const {
+				return static_cast<std::size_t>(draws::combine(key.candidate, key.defNameId));
 			}
 		};
 
-		using RemovedEntityKeys = std::unordered_set<RolledEntityKey, RolledEntityKeyHash>;
+		using RemovedEntityKeys = std::unordered_set<RemovedEntityKey, RemovedEntityKeyHash>;
 
 		/// The entities removeEntity has taken out of each chunk this session, one key for each.
 		/// Unloading the chunk keeps them; only clear() drops them. Placement workers read it
@@ -346,7 +400,26 @@ namespace assets {
 		std::unordered_map<world::ChunkCoordinate, RemovedEntityKeys> removedEntities;
 		mutable std::mutex											  removedEntitiesMutex;
 
-		using DrawnMarks = std::unordered_map<RolledEntityKey, std::string, RolledEntityKeyHash>;
+		/// A marked entity by where the chunk's roll stood it in the chunk, exactly, and its def. A chunk rolls the same
+		/// every time, so the entity comes back at the same offset to the micrometre, and is drawn marked only at exactly
+		/// that offset (SpatialIndex::at). Keyed by place rather than by candidate, since a mark can be set while its chunk
+		/// isn't stored, when only the point is known.
+		struct MarkedEntityKey {
+			ChunkOffset offset;
+			uint32_t	defNameId = 0;
+
+			bool operator==(const MarkedEntityKey& other) const = default;
+		};
+
+		struct MarkedEntityKeyHash {
+			std::size_t operator()(const MarkedEntityKey& key) const {
+				return static_cast<std::size_t>(
+					draws::combine(draws::combine(key.offset.xMicrometers(), key.offset.yMicrometers()), key.defNameId)
+				);
+			}
+		};
+
+		using DrawnMarks = std::unordered_map<MarkedEntityKey, std::string, MarkedEntityKeyHash>;
 
 		/// The kind each marked thing of a chunk is drawn with (setMark), kept for the session. Placement workers read it
 		/// while the main thread changes it, so every access holds the mutex, as does drawnMarksVersion, which moves with
@@ -365,9 +438,13 @@ namespace assets {
 		/// both, and note the drawn marks' version it was drawn at.
 		void drawMarkedEntities(AsyncChunkPlacementResult& result) const;
 
-		/// Draw the entity of `defName` at `point` in the stored index of chunk `filed` with its def's template for `kind`;
+		/// Draw the entity of `defName` at `offset` in the stored index of `chunk` with its def's template for `kind`;
 		/// a short static whose template changes moves its sub-region's baked count.
-		void drawWithMark(world::ChunkCoordinate filed, world::WorldPoint point, const std::string& defName, std::string_view kind);
+		void drawWithMark(world::ChunkCoordinate chunk, ChunkOffset offset, const std::string& defName, std::string_view kind);
+
+		/// The key `setMark` and `drawnMark` file the thing of `defName` at `point` under: the stored entity's own offset
+		/// when its chunk is stored and holds it within a millimetre, else the point's own offset.
+		[[nodiscard]] MarkedEntityKey markedEntityKey(world::WorldPoint point, const std::string& defName) const;
 
 		/// Build dependency graph from asset definitions
 		void buildDependencyGraph();
@@ -380,37 +457,44 @@ namespace assets {
 			float								largest = 0.0F;
 		};
 
-		/// Place all entities of a given type in a chunk
+		/// One of a def's relationships with its target resolved to the defs it names.
+		struct ResolvedRelationship {
+			RelationshipKind				kind = RelationshipKind::Affinity;
+			std::unordered_set<std::string> targets;
+			float							distance = 0.0F;
+			float							factor = 1.0F; // strength for an affinity, penalty for an avoidance
+		};
+
+		[[nodiscard]] std::vector<ResolvedRelationship> resolveRelationships(const AssetDefinition& def) const;
+
+		// The largest a def's relationships can scale its spawn chance: the product of its affinities above 1.
+		[[nodiscard]] static float mostBoost(const std::vector<ResolvedRelationship>& relationships);
+
+		/// One neighbour's candidates near the chunk, each stored in the neighbour's own frame, and where the neighbour's
+		/// corner is in the chunk's frame: a spot `shift` less than one in the chunk is the same spot in the neighbour's.
+		struct BorderStrip {
+			glm::dvec2	 shift{0.0};
+			SpatialIndex candidates;
+		};
+
+		/// The neighbours' candidates near the chunk, for every def a relationship names, each within the farthest
+		/// distance a relationship naming it reaches: worked out from the neighbours' keyed draws in each neighbour's
+		/// own biome, in its own square, rolled at the def's spawn chance times its mostBoost, and before any other
+		/// veto (water, spacing, relationships). Every candidate a neighbour places is among them. The neighbours are
+		/// the context grid's, and the strips are read in frames, so no other grid enters a relationship.
+		[[nodiscard]] std::vector<BorderStrip> borderCandidates(const ChunkPlacementContext& context) const;
+
+		/// Place all entities of a given type in a chunk. Relationships are tested against `chunkIndex`, what the
+		/// chunk has placed so far, and `border`, the neighbours' candidates.
 		void placeEntityType(
-			const std::string&			  defName,
-			const ChunkPlacementContext&  context,
-			SpatialIndex&				  chunkIndex,
-			std::mt19937&				  rng,
-			CrownRadii&					  crowns,
-			std::vector<PlacedEntity>&	  outEntities
+			const std::string&				defName,
+			const ChunkPlacementContext&	context,
+			uint64_t						chunkSeed,
+			SpatialIndex&					chunkIndex,
+			const std::vector<BorderStrip>& border,
+			CrownRadii&						crowns,
+			std::vector<PlacedEntity>&		outEntities
 		) const;
-
-		/// Calculate spawn probability modifier from relationships
-		/// @param def Asset definition with relationships
-		/// @param point The place being tested
-		/// @param chunkIndex Current chunk's spatial index
-		/// @return Probability multiplier (1.0 = no change, 0 = don't spawn)
-		float calculateRelationshipModifier(
-			const AssetDefinition&		  def,
-			world::WorldPoint			  point,
-			const SpatialIndex&			  chunkIndex
-		) const;
-
-		/// Check if a "requires" relationship is satisfied
-		bool isRequirementSatisfied(
-			const PlacementRelationship&  rel,
-			const std::string&			  defName,
-			world::WorldPoint			  point,
-			const SpatialIndex&			  chunkIndex
-		) const;
-
-		/// Get group members as a set for efficient lookup
-		[[nodiscard]] std::unordered_set<std::string> getGroupMembersSet(const std::string& groupName) const;
 	};
 
 } // namespace assets

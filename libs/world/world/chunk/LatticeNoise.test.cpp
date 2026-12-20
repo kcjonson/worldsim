@@ -1,10 +1,11 @@
-// The planet sheet's noise forms on small wrapping sheets: they close round the seam, and read
-// the same field as the landing-laid forms where the lattice keeps its nominal size.
+// The planet sheet's noise forms: they read gradient noise's field where the cell keeps its size, and close round
+// the seam.
 
 #include "world/chunk/LatticeNoise.h"
 #include "world/chunk/TerrainPolygonBuilderDetail.h"
 #include "world/coordinates/Nanometers.h"
 #include "world/coordinates/WorldGrid.h"
+#include "world/coordinates/WorldPointTestSupport.h"
 #include "world/generation/GroveField.h"
 
 #include <random/HashNoise.h>
@@ -27,10 +28,14 @@ namespace world {
 		}
 	} // namespace
 
-	TEST(LatticeNoise, PairCellWithNothingAroundIsGradientNoise) {
-		for (int32_t column = -3; column < 3; ++column) {
-			const foundation::NoisePair expected = foundation::gradientNoise2PairCell(column, 7, 0.3F, 0.8F, kSeed);
-			const foundation::NoisePair got = wrappedPairCell(column, 7, 0.3F, 0.8F, kSeed, 0);
+	// A cell west of the seam is gradient noise's cell at its wrapped column; the last column's east corner is the
+	// first column's, which gradient noise's cell doesn't know, so it is left out here.
+	TEST(LatticeNoise, PairCellIsGradientNoiseAtItsWrappedColumn) {
+		constexpr std::int64_t kCellsAround = 5042;
+		for (const int32_t column : {-3, -2, 0, 1, 2}) {
+			const auto					wrapped = static_cast<int32_t>(column < 0 ? column + kCellsAround : column);
+			const foundation::NoisePair expected = foundation::gradientNoise2PairCell(wrapped, 7, 0.3F, 0.8F, kSeed);
+			const foundation::NoisePair got = wrappedPairCell(column, 7, 0.3F, 0.8F, kSeed, kCellsAround);
 			EXPECT_EQ(got.first, expected.first);
 			EXPECT_EQ(got.second, expected.second);
 		}
@@ -70,12 +75,18 @@ namespace world {
 		}
 	}
 
-	TEST(LatticeNoise, ShoreNoiseIsTheLandingFormOnTheLandingSheet) {
-		const WorldGrid	   landing = WorldGrid::landingLaid();
-		const WorldGrid	   sheet = smallSheet();
-		const std::int64_t widthMm = sheet.widthNanometers() / nanometers::kPerMillimeter;
+	// The shore noise on the Earth-sized main sheet, whose width 6 m cells divide, reads the float field east of the
+	// sheet's zero.
+	TEST(LatticeNoise, ShoreNoiseReadsTheFloatFieldWhereTheCellKeepsItsSize) {
+		using terrain_detail::NoiseFrame;
+		const NoiseFrame	  zero{test::earthSheet(), {Sheet::Main, 0, 0}};
+		const NoiseFrame	  zeroEast{test::earthSheet(), {Sheet::Main, 1, 0}};
+		const WorldGrid	  sheet = smallSheet();
+		const NoiseFrame	  home{sheet, {Sheet::Main, 0, 0}};
+		const NoiseFrame	  lapped{sheet, {Sheet::Main, static_cast<int32_t>(sheet.columnsAround()), 0}};
+		const std::int64_t chunkMm = static_cast<std::int64_t>(kChunkSize) * TerrainPolygonBuilder::kTileMm;
 		for (int i = 0; i < 20; ++i) {
-			const geometry::Vec2i64 at{i * 7919 - 50000, i * 104729 % 300000};
+			const geometry::Vec2i64 at{i * 7919 + 1000, i * 104729 % 300000 - 150000};
 			const float				expected = foundation::fractalNoise2(
 				static_cast<float>(static_cast<double>(at.x) / 1000.0 / 6.0),
 				static_cast<float>(static_cast<double>(at.y) / 1000.0 / 6.0),
@@ -84,15 +95,17 @@ namespace world {
 				2.0F,
 				TerrainPolygonBuilder::kNoiseGain
 			);
-			EXPECT_EQ(terrain_detail::worldNoise(landing, at, 6.0, kSeed, 4), std::clamp(expected, -1.0F, 1.0F));
+			EXPECT_NEAR(terrain_detail::worldNoise(zero, at, 6.0, kSeed, 4), std::clamp(expected, -1.0F, 1.0F), 1e-4F);
+			// A chunk's frame reads the same place as chunk (0, 0)'s a chunk further on, and once round the sheet.
 			EXPECT_EQ(
-				terrain_detail::worldNoise(sheet, at, 6.0, kSeed, 4),
-				terrain_detail::worldNoise(sheet, {at.x + widthMm, at.y}, 6.0, kSeed, 4)
+				terrain_detail::worldNoise(zeroEast, at, 6.0, kSeed, 4),
+				terrain_detail::worldNoise(zero, {at.x + chunkMm, at.y}, 6.0, kSeed, 4)
 			);
+			EXPECT_EQ(terrain_detail::worldNoise(home, at, 6.0, kSeed, 4), terrain_detail::worldNoise(lapped, at, 6.0, kSeed, 4));
 		}
 	}
 
-	TEST(LatticeNoise, GroveNoiseReadsTheLandingFieldAndClosesRoundTheSheet) {
+	TEST(LatticeNoise, GroveNoiseClosesRoundTheSheet) {
 		const WorldGrid	   sheet = smallSheet();
 		const Lattice	   lattice = sheet.lattice(51.2, grove::kClosingMultiple);
 		const std::int64_t width = sheet.widthNanometers();
@@ -100,9 +113,6 @@ namespace world {
 		for (int i = 0; i < 40; ++i) {
 			const std::int64_t x = (13 + 37 * i) * kMeter / 4;
 			const std::int64_t y = (-200 + 29 * i) * kMeter / 4;
-			const float		   landing =
-				grove::warpedNoise(static_cast<float>(x / (kMeter / 4)) / 4.0F, static_cast<float>(y / (kMeter / 4)) / 4.0F, 51.2F, kSeed);
-			EXPECT_NEAR(grove::warpedNoise(lattice, x, y, kSeed), landing, 1e-4F) << i;
 			EXPECT_EQ(grove::warpedNoise(lattice, x, y, kSeed), grove::warpedNoise(lattice, x + width, y, kSeed));
 			const float east = grove::warpedNoise(lattice, kMeter / 1000, y, kSeed);
 			const float west = grove::warpedNoise(lattice, width - kMeter / 1000, y, kSeed);

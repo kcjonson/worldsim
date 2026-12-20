@@ -198,7 +198,7 @@ namespace worldview {
 	std::vector<world::ChunkCoordinate> chunksInView(const assets::RenderFrame& frame) {
 		const assets::VisibleBounds view = frame.visible(0.0F);
 		const world::WorldPoint		 low(frame.anchor(), glm::dvec2(view.minX, view.minY));
-		return world::heldChunksCovering(low, glm::dvec2(view.maxX - view.minX, view.maxY - view.minY));
+		return world::WorldGrid::active().chunksCovering(low, glm::dvec2(view.maxX - view.minX, view.maxY - view.minY));
 	}
 
 	std::optional<ChunkDraw> chunkDraw(
@@ -287,8 +287,10 @@ namespace worldview {
 		loc.metersPerPixel = glGetUniformLocation(program, "u_metersPerPixel");
 		loc.landWarpFine = glGetUniformLocation(program, "u_landWarpFine");
 		loc.landWarpLow = glGetUniformLocation(program, "u_landWarpLow");
-		loc.landWarpWavelength = glGetUniformLocation(program, "u_landWarpWavelength");
-		loc.landWarpInvWavelength = glGetUniformLocation(program, "u_landWarpInvWavelength");
+		loc.landWarpCellMeters = glGetUniformLocation(program, "u_landWarpCellMeters");
+		loc.landWarpCellWhole = glGetUniformLocation(program, "u_landWarpCellWhole");
+		loc.landWarpCellExcess = glGetUniformLocation(program, "u_landWarpCellExcess");
+		loc.landWarpInverse = glGetUniformLocation(program, "u_landWarpInverse");
 		loc.landWarpFineGain = glGetUniformLocation(program, "u_landWarpFineGain");
 		loc.landWarpSeeds = glGetUniformLocation(program, "u_landWarpSeeds");
 		loc.landThinFloor = glGetUniformLocation(program, "u_landThinFloor");
@@ -551,16 +553,16 @@ namespace worldview {
 		}
 	}
 
-	glm::ivec2 ChunkRenderer::applyLandUniforms(uint64_t worldSeed, float metersPerPixel) const {
-		// The reciprocals are fractalNoise2SplitPair's own 1.0F / wavelength, so the
-		// shader scales by the same floats the CPU evaluation does.
-		auto inverse = [](int32_t wavelength) { return 1.0F / static_cast<float>(wavelength); };
-
+	glm::ivec2 ChunkRenderer::applyLandUniforms(const world::WorldGrid& grid, uint64_t worldSeed, float metersPerPixel) const {
 		const world::SurfaceFieldParams field = world::SurfaceFieldTunables::get().params(worldSeed);
 		glUniform1fv(loc.landWarpFine, static_cast<GLsizei>(world::kSurfaceCount), field.warpFineM.data());
 		glUniform1fv(loc.landWarpLow, static_cast<GLsizei>(world::kSurfaceCount), field.warpLowM.data());
-		glUniform2i(loc.landWarpWavelength, field.warpFineWavelengthM, field.warpLowWavelengthM);
-		glUniform2f(loc.landWarpInvWavelength, inverse(field.warpFineWavelengthM), inverse(field.warpLowWavelengthM));
+		// The grid's lattice cells and the inverses the CPU evaluation scales by.
+		const LandWarpCells cells = landWarpCells(grid, field.warpFineWavelengthM, field.warpLowWavelengthM);
+		glUniform4fv(loc.landWarpCellMeters, 1, glm::value_ptr(cells.meters));
+		glUniform4iv(loc.landWarpCellWhole, 1, glm::value_ptr(cells.whole));
+		glUniform4fv(loc.landWarpCellExcess, 1, glm::value_ptr(cells.excess));
+		glUniform4fv(loc.landWarpInverse, 1, glm::value_ptr(cells.inverse));
 		glUniform1f(loc.landWarpFineGain, field.warpFineGain);
 		glUniform2ui(loc.landWarpSeeds, field.seeds.fine, field.seeds.low);
 		glUniform1f(loc.landThinFloor, field.thinFloor);
@@ -696,9 +698,9 @@ namespace worldview {
 		const double seconds = std::fmod(std::chrono::duration<double>(std::chrono::steady_clock::now() - startTime).count(), kTimeWrapSeconds);
 		glUniform1f(loc.time, static_cast<float>(seconds));
 		applyTunables();
-		const glm::ivec2	   warpWavelengthM = applyLandUniforms(visibleChunks.front()->worldSeed(), metersPerPixel);
-		const WaterNoiseLook   waterLook = waterNoiseLook();
 		const world::WorldGrid& grid = world::WorldGrid::active();
+		const glm::ivec2		warpWavelengthM = applyLandUniforms(grid, visibleChunks.front()->worldSeed(), metersPerPixel);
+		const WaterNoiseLook   waterLook = waterNoiseLook();
 		// Mip levels and the hex cutoff go by the framebuffer's pixels, which a HiDPI
 		// display has more of than the logical viewport the camera works in.
 		int framebufferWidth = 0;
@@ -743,7 +745,7 @@ namespace worldview {
 			glUniform1f(loc.chunkWorldSize, world::kChunkWorldSize);
 			const LandWarpOrigin warp = landWarpOrigin(grid, coord, warpWavelengthM.x, warpWavelengthM.y);
 			glUniform4iv(loc.landWarpCell, 1, glm::value_ptr(warp.cell));
-			glUniform4iv(loc.landWarpRemainder, 1, glm::value_ptr(warp.remainder));
+			glUniform4fv(loc.landWarpRemainder, 1, glm::value_ptr(warp.remainder));
 			glUniform2iv(loc.landWarpAround, 1, glm::value_ptr(warp.cellsAround));
 			const GroundHexOrigin hex = groundHexOrigin(grid, coord);
 			glUniform2iv(loc.groundCellOrigin, 1, glm::value_ptr(hex.cell));

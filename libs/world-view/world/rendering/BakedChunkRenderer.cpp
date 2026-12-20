@@ -22,9 +22,9 @@ namespace worldview {
 			return;
 		}
 
-		auto entities = index->queryBox(world::WorldPoint(coord, glm::dvec2(0.0)), glm::vec2{world::kChunkWorldSize, world::kChunkWorldSize});
+		auto entities = index->queryBox(glm::dvec2(0.0), glm::vec2{world::kChunkWorldSize, world::kChunkWorldSize});
 
-		auto cpuData = assets::bakeChunkEntities(entities, coord, templateLookup());
+		auto cpuData = assets::bakeChunkEntities(entities, templateLookup());
 		uploadBakedChunk(coord, std::move(cpuData), frameCounter);
 
 		// Baked from the index as it stands, so level with every edit so far
@@ -66,7 +66,7 @@ namespace worldview {
 			if (subChunk.edits == edits->baked[subIndex]) {
 				continue;
 			}
-			auto cpu = assets::bakeSubChunkEntities(*index, coord, subIndex, templateLookup());
+			auto cpu = assets::bakeSubChunkEntities(*index, subIndex, templateLookup());
 			cache.totalEntityCount = cache.totalEntityCount - subChunk.floraMesh.entityCount + cpu.floraMesh.entityCount;
 			subChunk.floraMesh = {}; // a sub-region left empty keeps no buffers
 			uploadSubChunk(cache, cpu, subIndex);

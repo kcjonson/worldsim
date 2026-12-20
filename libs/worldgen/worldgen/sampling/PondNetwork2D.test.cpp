@@ -11,10 +11,12 @@
 #include "worldgen/data/PlanetParams.h"
 #include "worldgen/data/WorldData.h"
 #include "worldgen/grid/SphereGrid.h"
+#include "worldgen/sampling/MainSheet.test.h"
 
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -72,8 +74,8 @@ size_t countPonds(const PondNetwork2D& net, double half) {
 
 TEST(PondNetwork2D, GatherIsDeterministic) {
     auto world = makeWorld(Biome::TemperateWetland, 1500, /*withOcean=*/false);
-    PondNetwork2D a(world, 0.0, 0.0);
-    PondNetwork2D b(world, 0.0, 0.0);
+    PondNetwork2D a(world, test_support::mainSheetOf(*world));
+    PondNetwork2D b(world, test_support::mainSheetOf(*world));
     std::vector<PondNetwork2D::Pond> pa;
     std::vector<PondNetwork2D::Pond> pb;
     a.gatherPonds(-3000.0, -3000.0, 3000.0, 3000.0, pa);
@@ -90,7 +92,7 @@ TEST(PondNetwork2D, GatherIsDeterministic) {
 
 TEST(PondNetwork2D, WetlandProducesPonds) {
     auto world = makeWorld(Biome::TemperateWetland, 1500, /*withOcean=*/false);
-    PondNetwork2D net(world, 0.0, 0.0);
+    PondNetwork2D net(world, test_support::mainSheetOf(*world));
     EXPECT_GT(countPonds(net, 3000.0), 0u) << "a wet biome should grow natural ponds";
 }
 
@@ -100,15 +102,15 @@ TEST(PondNetwork2D, WetlandProducesPonds) {
 TEST(PondNetwork2D, WetterBiomeHasMorePonds) {
     auto wet = makeWorld(Biome::TemperateWetland, 1500, false);
     auto rain = makeWorld(Biome::TropicalRainforest, 1500, false);
-    PondNetwork2D wetNet(wet, 0.0, 0.0);
-    PondNetwork2D rainNet(rain, 0.0, 0.0);
+    PondNetwork2D wetNet(wet, test_support::mainSheetOf(*wet));
+    PondNetwork2D rainNet(rain, test_support::mainSheetOf(*rain));
     EXPECT_GT(countPonds(wetNet, 4000.0), countPonds(rainNet, 4000.0));
 }
 
 TEST(PondNetwork2D, DesertFarFromWaterGetsOasis) {
     // All-land desert, no water anywhere -> every dry cell is "far" -> oases appear.
     auto world = makeWorld(Biome::HotDesert, 80, /*withOcean=*/false);
-    PondNetwork2D net(world, 0.0, 0.0);
+    PondNetwork2D net(world, test_support::mainSheetOf(*world));
     EXPECT_GT(countPonds(net, 5000.0), 0u) << "a waterless desert expanse should sprout oases";
 }
 
@@ -118,8 +120,8 @@ TEST(PondNetwork2D, DesertNearWaterHasFarFewerPonds) {
     // whereas the same desert with no water nearby sprouts oases.
     auto nearW = makeWorld(Biome::HotDesert, 80, /*withOcean=*/true, /*smallPlanet=*/true, 6.0);
     auto farW = makeWorld(Biome::HotDesert, 80, /*withOcean=*/false, /*smallPlanet=*/true);
-    PondNetwork2D nearNet(nearW, 0.0, 0.0);
-    PondNetwork2D farNet(farW, 0.0, 0.0);
+    PondNetwork2D nearNet(nearW, test_support::mainSheetOf(*nearW));
+    PondNetwork2D farNet(farW, test_support::mainSheetOf(*farW));
     const size_t nearCount = countPonds(nearNet, 1500.0);
     const size_t farCount = countPonds(farNet, 1500.0);
     EXPECT_LT(nearCount, farCount) << "ponds near water should be far fewer than in a dry interior";
@@ -130,7 +132,7 @@ TEST(PondNetwork2D, CountIsBoundedPerChunk) {
     // Over a single 512 m chunk, even the wettest biome stays in the low single
     // digits -- nothing like the old noise flood.
     auto world = makeWorld(Biome::TemperateWetland, 1800, false);
-    PondNetwork2D net(world, 0.0, 0.0);
+    PondNetwork2D net(world, test_support::mainSheetOf(*world));
     std::vector<PondNetwork2D::Pond> ponds;
     net.gatherPonds(0.0, 0.0, 512.0, 512.0, ponds);
     EXPECT_LE(ponds.size(), 6u) << "ponds per chunk must be sparse, not a flood";
@@ -140,7 +142,7 @@ TEST(PondNetwork2D, SeamStraddlingPondIsConsistent) {
     // Ponds fully inside the overlap of two offset boxes must match bit-for-bit, so
     // adjacent chunks render the same pond with no seam.
     auto world = makeWorld(Biome::TemperateWetland, 1500, false);
-    PondNetwork2D net(world, 0.0, 0.0);
+    PondNetwork2D net(world, test_support::mainSheetOf(*world));
     std::vector<PondNetwork2D::Pond> a;
     std::vector<PondNetwork2D::Pond> b;
     net.gatherPonds(-4000.0, -4000.0, 0.0, 0.0, a);
@@ -168,7 +170,7 @@ TEST(PondNetwork2D, SeamStraddlingPondIsConsistent) {
 // call sampleDepth makes at the same angle, on every ray around a pond.
 TEST(PondNetwork2D, RimRadiusAtAgreesWithSampleDepth) {
     auto world = makeWorld(Biome::TemperateWetland, 1600, false);
-    PondNetwork2D net(world, 0.0, 0.0);
+    PondNetwork2D net(world, test_support::mainSheetOf(*world));
     std::vector<PondNetwork2D::Pond> ponds;
     net.gatherPonds(-3000.0, -3000.0, 3000.0, 3000.0, ponds);
     ASSERT_FALSE(ponds.empty());
@@ -191,7 +193,7 @@ TEST(PondNetwork2D, RimRadiusAtAgreesWithSampleDepth) {
 
 TEST(PondNetwork2D, DepthInsidePondAndDryElsewhere) {
     auto world = makeWorld(Biome::TemperateWetland, 1600, false);
-    PondNetwork2D net(world, 0.0, 0.0);
+    PondNetwork2D net(world, test_support::mainSheetOf(*world));
     std::vector<PondNetwork2D::Pond> ponds;
     net.gatherPonds(-3000.0, -3000.0, 3000.0, 3000.0, ponds);
     ASSERT_FALSE(ponds.empty());
@@ -202,8 +204,8 @@ TEST(PondNetwork2D, DepthInsidePondAndDryElsewhere) {
 
 } // namespace worldgen
 
-// On the main sheet the pond lattice closes round the planet: a box either side of the seam finds the
-// same ponds, one lap apart.
+// On the main sheet the pond lattice closes round the planet: a chunk either side of the seam finds
+// the same ponds, to the bit, a whole number of metres apart in their frames.
 namespace worldgen {
 
 TEST(PondNetwork2DMainSheet, FindsTheSamePondsEitherSideOfTheSeam) {
@@ -211,17 +213,20 @@ TEST(PondNetwork2DMainSheet, FindsTheSamePondsEitherSideOfTheSeam) {
     auto world = makeWorld(Biome::TemperateWetland, 1500, /*withOcean=*/false);
     const PondNetwork2D net(world, SheetMapping::mainSheet(world->derived.planetRadiusMeters, kWidth));
 
-    std::vector<PondNetwork2D::Pond> west;
+    // Frames at the first chunk east of the seam and at the last chunk west of it, two rows up.
+    const GatherFrame eastChunk{0, 0};
+    const GatherFrame westChunk{static_cast<int64_t>(kWidth) - 512, 1024};
     std::vector<PondNetwork2D::Pond> east;
-    net.gatherPonds(-6000.0, 0.0, 6000.0, 12000.0, west);
-    net.gatherPonds(kWidth - 6000.0, 0.0, kWidth + 6000.0, 12000.0, east);
-    ASSERT_FALSE(west.empty());
+    std::vector<PondNetwork2D::Pond> west;
+    net.gatherPonds(-6000.0, 0.0, 6000.0, 12000.0, east, eastChunk);
+    net.gatherPonds(-6000.0 + 512.0, -1024.0, 6000.0 + 512.0, 12000.0 - 1024.0, west, westChunk);
+    ASSERT_FALSE(east.empty());
     ASSERT_EQ(west.size(), east.size());
     for (size_t i = 0; i < west.size(); ++i) {
-        EXPECT_NEAR(east[i].cx - kWidth, west[i].cx, 1e-6);
-        EXPECT_EQ(east[i].cy, west[i].cy);
-        EXPECT_EQ(east[i].radius, west[i].radius);
-        EXPECT_EQ(east[i].phaseA, west[i].phaseA);
+        EXPECT_EQ(west[i].cx, east[i].cx + 512.0);
+        EXPECT_EQ(west[i].cy, east[i].cy - 1024.0);
+        EXPECT_EQ(west[i].radius, east[i].radius);
+        EXPECT_EQ(west[i].phaseA, east[i].phaseA);
     }
 }
 

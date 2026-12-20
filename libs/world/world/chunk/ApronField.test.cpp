@@ -18,6 +18,7 @@
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <optional>
 #include <unordered_map>
 
 using namespace world;
@@ -27,7 +28,7 @@ namespace {
 // Generate a chunk the same way ChunkManager would: sample, construct, generate().
 std::unique_ptr<Chunk> generateChunk(const MockWorldSampler& sampler, ChunkCoordinate coord) {
 	ChunkSampleResult sample = sampler.sampleChunk(coord);
-	auto chunk = std::make_unique<Chunk>(coord, std::move(sample), sampler.getWorldSeed());
+	auto chunk = std::make_unique<Chunk>(coord, std::move(sample), sampler.getWorldSeed(), world::WorldGrid::active());
 	chunk->generate();
 	return chunk;
 }
@@ -83,8 +84,8 @@ TEST(ApronFieldTest, MatchesRealNeighborsAcrossEastSouthSoutheastBorders) {
 		neighbors[c] = generateChunk(sampler, c);
 	}
 
-	ChunkNeighborhood neighborhood(origin, chunk00->biomeData(), sampler.getWorldSeed());
-	ApronField apron = ApronField::build(neighborhood, chunk00->biomeData().rasterHydrology(origin));
+	ChunkNeighborhood neighborhood(origin, chunk00->biomeData(), sampler.getWorldSeed(), world::WorldGrid::active());
+	ApronField apron = ApronField::build(neighborhood, chunk00->biomeData().rasterHydrology(world::WorldGrid::active(), origin));
 
 	int checked = 0;
 	for (int32_t ey = 0; ey < kExtendedSize; ++ey) {
@@ -124,8 +125,8 @@ TEST(ApronFieldTest, NegativeCoordinateNeighborMatches) {
 	std::unique_ptr<Chunk> chunkNeg = generateChunk(sampler, origin);
 	std::unique_ptr<Chunk> chunkSE = generateChunk(sampler, southeast);
 
-	ChunkNeighborhood neighborhood(origin, chunkNeg->biomeData(), sampler.getWorldSeed());
-	ApronField apron = ApronField::build(neighborhood, chunkNeg->biomeData().rasterHydrology(origin));
+	ChunkNeighborhood neighborhood(origin, chunkNeg->biomeData(), sampler.getWorldSeed(), world::WorldGrid::active());
+	ApronField apron = ApronField::build(neighborhood, chunkNeg->biomeData().rasterHydrology(world::WorldGrid::active(), origin));
 
 	int checked = 0;
 	for (int32_t ey = kApronTiles + kChunkSize; ey < kExtendedSize; ++ey) {
@@ -140,26 +141,28 @@ TEST(ApronFieldTest, NegativeCoordinateNeighborMatches) {
 	EXPECT_EQ(checked, kApronTiles * kApronTiles);
 }
 
-// On a sheet that wraps, chunk (0,0)'s west apron is held chunk (-1,0), the chunk the chunk manager generates there
-// until world coordinates step 17, not the wrapped column the grid would name.
-TEST(ApronFieldTest, WestOfTheSeamMatchesTheHeldChunk) {
+// On a sheet that wraps, chunk (0,0)'s west apron is the last column's chunk, the one the chunk manager generates
+// west of the seam. The mock sampler lays its ground by unwrapped column, so the last column is given the ground it
+// lays one column west of zero, which is what a sampler on the sheet gives it; everything the chunk's own number
+// decides is the wrapped column's.
+TEST(ApronFieldTest, WestOfTheSeamMatchesTheWrappedChunk) {
 	const WorldGrid		  sheet = test::smallWrappingSheet();
 	const WorldGrid::Scope grid{sheet};
 	MockWorldSampler	  sampler(4242);
 	const ChunkCoordinate origin{Sheet::Main, 0, 0};
-	const ChunkCoordinate west{Sheet::Main, -1, 0};
+	const ChunkCoordinate west{Sheet::Main, test::kSmallSheetColumns - 1, 0};
 
-	const auto generateOnSheet = [&](ChunkCoordinate coord) {
-		auto chunk = std::make_unique<Chunk>(coord, sampler.sampleChunk(coord), sampler.getWorldSeed(), grove::CanopyCover{}, sheet);
+	const auto generateOnSheet = [&](ChunkCoordinate coord, ChunkCoordinate ground) {
+		auto chunk = std::make_unique<Chunk>(coord, sampler.sampleChunk(ground), sampler.getWorldSeed(), sheet);
 		chunk->generate();
 		return chunk;
 	};
-	const std::unique_ptr<Chunk> chunk00 = generateOnSheet(origin);
-	const std::unique_ptr<Chunk> chunkWest = generateOnSheet(west);
+	const std::unique_ptr<Chunk> chunk00 = generateOnSheet(origin, origin);
+	const std::unique_ptr<Chunk> chunkWest = generateOnSheet(west, {Sheet::Main, -1, 0});
 
 	ChunkNeighborhood neighborhood(origin, chunk00->biomeData(), sampler.getWorldSeed(), sheet);
 	EXPECT_EQ(neighborhood.neighbor(-1, 0), west);
-	ApronField apron = ApronField::build(neighborhood, chunk00->biomeData().rasterHydrology(origin));
+	ApronField apron = ApronField::build(neighborhood, chunk00->biomeData().rasterHydrology(world::WorldGrid::active(), origin));
 
 	int checked = 0;
 	for (int32_t ey = kApronTiles; ey < kApronTiles + kChunkSize; ++ey) {
@@ -174,6 +177,35 @@ TEST(ApronFieldTest, WestOfTheSeamMatchesTheHeldChunk) {
 	EXPECT_EQ(checked, kApronTiles * kChunkSize);
 }
 
+// The apron's neighbours wrap the column as the grid does, at the seam and across the half-width line, and keep the
+// row past the sheet's last one, where the grid names no chunk but the last row's margin is still built.
+TEST(ApronFieldTest, NeighborsWrapTheColumnAndRunPastTheLastRow) {
+	const WorldGrid		 sheet = test::smallWrappingSheet();
+	const int32_t		 lastColumn = test::kSmallSheetColumns - 1;
+	const int32_t		 lastRow = test::kSmallSheetRows - 1;
+	MockWorldSampler	 sampler(4242);
+	const ChunkSampleResult sample = sampler.sampleChunk({Sheet::Main, 0, 0});
+
+	const ChunkNeighborhood atTheSeam({Sheet::Main, 0, lastRow}, sample, sampler.getWorldSeed(), sheet);
+	EXPECT_EQ(atTheSeam.neighbor(-1, 0), ChunkCoordinate(Sheet::Main, lastColumn, lastRow));
+	EXPECT_EQ(atTheSeam.neighbor(-1, 1), ChunkCoordinate(Sheet::Main, lastColumn, lastRow + 1));
+	EXPECT_FALSE(sheet.neighbor({Sheet::Main, 0, lastRow}, -1, 1).has_value()) << "the grid names no chunk past the last row";
+
+	const ChunkNeighborhood westOfTheSeam({Sheet::Main, lastColumn, -test::kSmallSheetRows}, sample, sampler.getWorldSeed(), sheet);
+	EXPECT_EQ(westOfTheSeam.neighbor(1, 0), ChunkCoordinate(Sheet::Main, 0, -test::kSmallSheetRows));
+	EXPECT_EQ(westOfTheSeam.neighbor(1, -1), ChunkCoordinate(Sheet::Main, 0, -test::kSmallSheetRows - 1));
+
+	const ChunkNeighborhood halfWidth({Sheet::Main, test::kSmallSheetColumns / 2 - 1, 3}, sample, sampler.getWorldSeed(), sheet);
+	EXPECT_EQ(halfWidth.neighbor(1, 1), ChunkCoordinate(Sheet::Main, test::kSmallSheetColumns / 2, 4));
+	for (int32_t dy = -1; dy <= 1; ++dy) {
+		for (int32_t dx = -1; dx <= 1; ++dx) {
+			if (const std::optional<ChunkCoordinate> grid = sheet.neighbor(halfWidth.coord(), dx, dy)) {
+				EXPECT_EQ(halfWidth.neighbor(dx, dy), *grid) << "inside the sheet the apron's neighbour is the grid's";
+			}
+		}
+	}
+}
+
 // ExtendedTiles reads the chunk's own interior from Chunk::getTile and falls back
 // to the apron everywhere else, with no seam at the interior/apron boundary.
 TEST(ApronFieldTest, ExtendedTilesCoversInteriorAndApronWithNoGap) {
@@ -181,8 +213,8 @@ TEST(ApronFieldTest, ExtendedTilesCoversInteriorAndApronWithNoGap) {
 	const ChunkCoordinate origin{Sheet::Main, 3, -2};
 
 	std::unique_ptr<Chunk> chunk = generateChunk(sampler, origin);
-	ChunkNeighborhood neighborhood(origin, chunk->biomeData(), sampler.getWorldSeed());
-	ApronField apron = ApronField::build(neighborhood, chunk->biomeData().rasterHydrology(origin));
+	ChunkNeighborhood neighborhood(origin, chunk->biomeData(), sampler.getWorldSeed(), world::WorldGrid::active());
+	ApronField apron = ApronField::build(neighborhood, chunk->biomeData().rasterHydrology(world::WorldGrid::active(), origin));
 	ExtendedTiles extended(*chunk, apron);
 
 	// Interior: must read the chunk's own (post-processed) tile.

@@ -6,12 +6,14 @@
 // rings and thalwegs. CPU side only: every texel is already in its GPU format
 // (RGB16F as IEEE half bits, RGBA8), so the upload is a straight copy.
 //
-// The bake region is the chunk square. Every lattice is world-aligned: texel k
-// of a lattice with spacing s covers [k*s, (k+1)*s) in world mm with its center
-// at +s/2, so two chunks that both store a world position produce the same texel
-// there, bit for bit, given the same rings and thalwegs within reach of it (D4,
-// D14). Each texture also stores a one-texel gutter ring past the square holding
-// the true neighboring samples, so bilinear filtering never needs another chunk.
+// The bake region is the chunk square, in the chunk's frame (millimetres from
+// its south-west corner). Every lattice divides a chunk: texel k of a lattice
+// with spacing s covers [k*s, (k+1)*s) with its center at +s/2, so the lattices
+// line up across chunk borders, and two chunks that both store a place produce
+// the same texel there, bit for bit, given the same rings and thalwegs within
+// reach of it (D4, D14). Each texture also stores a one-texel gutter ring past
+// the square holding the true neighboring samples, so bilinear filtering never
+// needs another chunk.
 //
 //  - terrainSdf, two levels (10.4), RGB16F. Near: kSdfNearTexelMm texels in
 //    sparse 16 m tiles, allocated only where a tile lies within kSdfNearM plus
@@ -72,21 +74,20 @@ struct ByteTexel {
 
 class TerrainDistanceField {
   public:
-	/// Bake the three textures from a chunk's unclipped rings and thalwegs, as
-	/// TerrainPolygonBuilder::build hands them out (landing millimetres), before
-	/// the chunk moves them into its frame. The result carries polygons.version,
-	/// so a GPU cache keyed on terrainPolygons().version stays in step with it.
-	[[nodiscard]] static TerrainDistanceField bake(const ChunkTerrainPolygons& polygons, ChunkCoordinate coord);
+	/// Bake the three textures from a chunk's unclipped rings and thalwegs, in its
+	/// frame, as TerrainPolygonBuilder::build hands them out. The result carries
+	/// polygons.version, so a GPU cache keyed on terrainPolygons().version stays
+	/// in step with it.
+	[[nodiscard]] static TerrainDistanceField bake(const ChunkTerrainPolygons& polygons);
 
 	// ============ Lattices (10.1, 10.4) ============
 
-	static constexpr int64_t kChunkMm = static_cast<int64_t>(kChunkSize) * 1000;
 
 	/// The near level's texel (10.4). At 0.5 m a channel under a meter wide is two
 	/// texels across and beads along its length at the default zoom.
 	static constexpr int64_t kSdfNearTexelMm = 250;
 	static constexpr int64_t kNearTileMm = 16000;
-	static constexpr int32_t kTilesPerSide = static_cast<int32_t>(kChunkMm / kNearTileMm);
+	static constexpr int32_t kTilesPerSide = static_cast<int32_t>(kChunkMillimeters / kNearTileMm);
 	static constexpr int32_t kNearTileTexels = static_cast<int32_t>(kNearTileMm / kSdfNearTexelMm);
 	/// A stored near tile: its texels plus a one-texel gutter per side.
 	static constexpr int32_t kNearTileStride = kNearTileTexels + 2;
@@ -94,12 +95,12 @@ class TerrainDistanceField {
 	static constexpr uint16_t kNoNearTile = 0xFFFF;
 
 	static constexpr int64_t kFarTexelMm = 2000;
-	static constexpr int32_t kFarTexels = static_cast<int32_t>(kChunkMm / kFarTexelMm);
+	static constexpr int32_t kFarTexels = static_cast<int32_t>(kChunkMillimeters / kFarTexelMm);
 	static constexpr int32_t kFarStride = kFarTexels + 2;
 
 	/// shoreProfile and channelFrame.
 	static constexpr int64_t kDetailTexelMm = 1000;
-	static constexpr int32_t kDetailTexels = static_cast<int32_t>(kChunkMm / kDetailTexelMm);
+	static constexpr int32_t kDetailTexels = static_cast<int32_t>(kChunkMillimeters / kDetailTexelMm);
 	static constexpr int32_t kDetailStride = kDetailTexels + 2;
 
 	// ============ Values ============
@@ -122,8 +123,6 @@ class TerrainDistanceField {
 
 	// ============ Data ============
 
-	/// World mm of the chunk square's min corner.
-	geometry::Vec2i64 originMm{};
 	/// ChunkTerrainPolygons::version of the rings this was baked from.
 	uint32_t version = 0;
 	/// kTilesPerSide^2, row-major (y outer): index into the near tiles, or kNoNearTile.

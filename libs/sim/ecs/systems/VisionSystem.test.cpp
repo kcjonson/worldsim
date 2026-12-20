@@ -189,12 +189,11 @@ namespace {
 		const std::vector<glm::vec2>&		 positions) {
 		std::unordered_map<ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 		for (const glm::vec2 at : positions) {
-			const ChunkCoordinate coord = world::heldChunkOf(kLanding + glm::vec2(at.x, at.y));
-			assets::AsyncChunkPlacementResult& result = byChunk[coord];
-			result.coord = coord;
+			const ChunkCoordinate coord = (kLanding + glm::vec2(at.x, at.y)).chunk();
+			assets::AsyncChunkPlacementResult& result = byChunk.try_emplace(coord, assets::AsyncChunkPlacementResult{.coord = coord, .grid = world::WorldGrid::active()}).first->second;
 			PlacedEntity placed;
 			placed.defName = kTargetDefName;
-			placed.point = kLanding + at;
+			placed.offset = assets::ChunkOffset::of(kLanding + at);
 			result.spatialIndex.insert(placed);
 		}
 		for (auto& [coord, result] : byChunk) {
@@ -350,7 +349,8 @@ TEST_F(VisionSystemTest, IndoorSightEndsAtTheSightPolygon) {
 		tick(vision);
 		EXPECT_EQ(vision.polygonBuildCount(), 1u);
 		const glm::vec2 targetPos = observerPos + heading * distance;
-		EXPECT_NE(geometry::pointInPolygon(nav::sheetMillimeters(kLanding + targetPos), *vision.sightShape(observer)->polygon), geometry::PointInPolygon::Outside)
+		const geometry::Ring& polygon = *vision.sightShape(observer)->polygon;
+		EXPECT_NE(geometry::pointInPolygon(vision::nearestCopy(nav::sheetMillimeters(kLanding + targetPos), polygon.front()), polygon), geometry::PointInPolygon::Outside)
 			<< "the polygon reaches past sight";
 		ecs::setPosition(world, observer, kLanding + standAfter);
 		spawnTarget(world, targetPos);
@@ -1005,13 +1005,16 @@ TEST_F(VisionSystemTest, StructurePassSkippingBackFacesSeesTheSameWalls) {
 				const geometry::Ring sight =
 					geometry::starClippedToConvex(*shape->polygon, centre, geometry::sightPolygon(centre, radiusMm));
 				for (const GeometryIndex::OccluderRecord& occluder : sys.geometry().occluders()) {
-					if (!geometry::withinDistanceOfSegment(centre, occluder.seg.a, occluder.seg.b, radiusMm)) {
+					// The wall in the eye's copy: an eye west of the sheet's zero reads it across the seam.
+					const geometry::OccluderSegment wall =
+						vision::shiftedEast(occluder.seg, vision::nearestCopy(occluder.seg.a, centre).x - occluder.seg.a.x);
+					if (!geometry::withinDistanceOfSegment(centre, wall.a, wall.b, radiusMm)) {
 						continue;
 					}
-					bool seen = geometry::pointInPolygon(occluder.seg.a, sight) != geometry::PointInPolygon::Outside ||
-								geometry::pointInPolygon(occluder.seg.b, sight) != geometry::PointInPolygon::Outside;
+					bool seen = geometry::pointInPolygon(wall.a, sight) != geometry::PointInPolygon::Outside ||
+								geometry::pointInPolygon(wall.b, sight) != geometry::PointInPolygon::Outside;
 					for (std::size_t edge = 0; edge < sight.size() && !seen; ++edge) {
-						seen = geometry::intersectSegments(occluder.seg.a, occluder.seg.b, sight[edge], sight[(edge + 1) % sight.size()])
+						seen = geometry::intersectSegments(wall.a, wall.b, sight[edge], sight[(edge + 1) % sight.size()])
 								   .relation != geometry::SegmentRelation::Disjoint;
 					}
 					if (seen) {
@@ -1085,7 +1088,7 @@ TEST_F(VisionSystemTest, RemovedEntityInViewIsForgotten) {
 	ASSERT_TRUE(remembers(world, observer, targetPos)) << "precondition: observer discovers the placed entity";
 
 	// Destructive removal: gone from the index.
-	const ChunkCoordinate coord = world::heldChunkOf(kLanding + glm::vec2(targetPos.x, targetPos.y));
+	const ChunkCoordinate coord = (kLanding + glm::vec2(targetPos.x, targetPos.y)).chunk();
 	ASSERT_TRUE(executor.removeEntity(coord, kLanding + targetPos, kTargetDefName));
 
 	tick(sys);
@@ -1154,7 +1157,7 @@ TEST_F(VisionSystemTest, RemovedButOccludedEntityIsKept) {
 	ASSERT_TRUE(remembers(world, observer, targetPos));
 
 	// Remove it from the world. The observer still can't SEE the spot (wall).
-	const ChunkCoordinate coord = world::heldChunkOf(kLanding + glm::vec2(targetPos.x, targetPos.y));
+	const ChunkCoordinate coord = (kLanding + glm::vec2(targetPos.x, targetPos.y)).chunk();
 	ASSERT_TRUE(executor.removeEntity(coord, kLanding + targetPos, kTargetDefName));
 
 	tick(sys);
@@ -1184,7 +1187,7 @@ TEST_F(VisionSystemTest, RemovedButOutOfRadiusEntityIsKept) {
 		reg.getCapabilityMask(reg.getDefNameId(kTargetDefName)));
 	ASSERT_TRUE(remembers(world, observer, targetPos));
 
-	const ChunkCoordinate coord = world::heldChunkOf(kLanding + glm::vec2(targetPos.x, targetPos.y));
+	const ChunkCoordinate coord = (kLanding + glm::vec2(targetPos.x, targetPos.y)).chunk();
 	ASSERT_TRUE(executor.removeEntity(coord, kLanding + targetPos, kTargetDefName));
 
 	tick(sys);
@@ -1202,7 +1205,7 @@ TEST_F(VisionSystemTest, ShoreNeverReconciled) {
 	// be forgotten; the shore entry must survive via the shore exemption, not
 	// merely because no index exists.
 	{
-		assets::AsyncChunkPlacementResult emptyChunk;
+		assets::AsyncChunkPlacementResult emptyChunk{.grid = world::WorldGrid::active()};
 		emptyChunk.coord = ChunkCoordinate{world::Sheet::Main, 0, 0};
 		executor.storeChunkResult(std::move(emptyChunk));
 		processed.insert(ChunkCoordinate{world::Sheet::Main, 0, 0});
@@ -1372,7 +1375,7 @@ TEST_F(VisionSystemTest, LandingCrewKnowsTheLandingArea) {
 	spawnTarget(world, nearEcs);
 	spawnTarget(world, farEcs);
 
-	ASSERT_TRUE(executor.removeEntity(world::heldChunkOf(kLanding + glm::vec2(cleared.x, cleared.y)), kLanding + cleared, kTargetDefName));
+	ASSERT_TRUE(executor.removeEntity((kLanding + glm::vec2(cleared.x, cleared.y)).chunk(), kLanding + cleared, kTargetDefName));
 	const EntityID member = spawnObserver(world, drop + glm::vec2{0.5F, 0.0F});
 	sys.rememberArea(member, kLanding + drop, NavigationSystem::kLandingSightMeters);
 

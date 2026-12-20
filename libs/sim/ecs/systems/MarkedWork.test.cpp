@@ -42,7 +42,6 @@
 #include <assets/placement/PlacementExecutor.h>
 #include <assets/placement/SpatialIndex.h>
 #include <world/chunk/ChunkCoordinate.h>
-#include <world/coordinates/WorldGrid.h>
 
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
@@ -191,15 +190,15 @@ namespace ecs::test {
 
 			/// Plant things of `def` in the placement index, as world generation would; every one in the chunk of the first.
 			void plantTrees(const std::vector<glm::vec2>& at, const char* def = kTree) {
-				const world::ChunkCoordinate coord = world::heldChunkOf(kLanding + at.front());
+				const world::ChunkCoordinate coord = (kLanding + at.front()).chunk();
 				assets::SpatialIndex		 index;
 				for (const glm::vec2& position : at) {
 					assets::PlacedEntity tree;
 					tree.defName = def;
-					tree.point = kLanding + position;
+					tree.offset = assets::ChunkOffset::of(kLanding + position);
 					index.insert(tree);
 				}
-				assets::AsyncChunkPlacementResult result;
+				assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
 				result.coord = coord;
 				result.spatialIndex = std::move(index);
 				executor.storeChunkResult(std::move(result));
@@ -324,8 +323,8 @@ namespace ecs::test {
 			[[nodiscard]] uint32_t woodHeld(EntityID entity) const { return world->getComponent<Inventory>(entity)->getQuantity("Wood"); }
 
 			bool treeStands(glm::vec2 at) const {
-				const auto* index = executor.getChunkIndex(world::heldChunkOf(kLanding + at));
-				return index != nullptr && index->hasNearby(kLanding + at, 0.1F, kTree);
+				const auto* index = executor.getChunkIndex((kLanding + at).chunk());
+				return index != nullptr && index->hasNearby((kLanding + at).metersInChunk(), 0.1F, kTree);
 			}
 
 			bool chopping(EntityID colonist) const {
@@ -441,7 +440,7 @@ namespace ecs::test {
 		world->update(0.016F);
 		ASSERT_TRUE(marks->registry().marked(keyOf(tree)));
 
-		executor.removeEntity(world::heldChunkOf(kLanding + tree), kLanding + tree, kTree);
+		executor.removeEntity((kLanding + tree).chunk(), kLanding + tree, kTree);
 		world->update(0.016F);
 		EXPECT_FALSE(marks->registry().marked(keyOf(tree)));
 		EXPECT_TRUE(GoalTaskRegistry::Get().getGoalsOfType(GoalType::Marked).empty());
@@ -468,7 +467,7 @@ namespace ecs::test {
 		const glm::vec2 mined{6.0F, 0.0F};
 		const glm::vec2 removed{8.0F, 0.0F};
 		plantTrees({{12.0F, 0.0F}});
-		ASSERT_EQ(world::heldChunkOf(kLanding + mined), world::heldChunkOf(kLanding + glm::vec2(12.0F, 0.0F)));
+		ASSERT_EQ((kLanding + mined).chunk(), (kLanding + glm::vec2(12.0F, 0.0F)).chunk());
 		const auto spawnRock = [&](glm::vec2 at) {
 			const EntityID entity = world->createEntity();
 			ecs::setPosition(*world, entity, kLanding + at);
@@ -615,7 +614,7 @@ namespace ecs::test {
 		plantTrees({tree});
 		const uint64_t goal = markTree(tree).goalId;
 		world->update(0.016F);
-		executor.unloadChunk(world::heldChunkOf(kLanding + tree));
+		executor.unloadChunk((kLanding + tree).chunk());
 		for (int frame = 0; frame < 40; ++frame) {
 			world->update(0.016F);
 		}
@@ -889,12 +888,13 @@ namespace ecs::test {
 	// A mark on a thing whose art draws it: MarkSystem::drawMarks takes the registry's change to the placement index, which
 	// draws the thing with its marked template, and taking the mark off draws it unmarked again.
 	TEST_F(MarkedWorkTest, AMarkIsDrawnWithTheThingsOwnArt) {
+		const auto signInChunk = [&] { return assets::metersInChunk(executor.placedGrid(), (kLanding + glm::vec2{4.0F, 0.0F}).chunk(), kLanding + glm::vec2{4.0F, 0.0F}); };
 		const test_support::TempFolder temporary("marked-work-sign");
 		registerSignTree(temporary.path());
 		plantTrees({{4.0F, 0.0F}}, kSignTree);
-		const assets::SpatialIndex* index = executor.getChunkIndex(world::heldChunkOf(kLanding + glm::vec2{4.0F, 0.0F}));
+		const assets::SpatialIndex* index = executor.getChunkIndex((kLanding + glm::vec2{4.0F, 0.0F}).chunk());
 		ASSERT_NE(index, nullptr);
-		const auto	   drawn = [&] { return index->find(kLanding + glm::vec2{4.0F, 0.0F}, kSignTree)->templateId; };
+		const auto	   drawn = [&] { return index->find(signInChunk(), kSignTree)->templateId; };
 		auto&		   registry = assets::AssetRegistry::Get();
 		const uint32_t unmarked = registry.templateId(kSignTree, {});
 		const uint32_t marked = registry.templateId(kSignTree, {}, "chop");
@@ -912,21 +912,22 @@ namespace ecs::test {
 
 	// Unwired (no placement index yet), drawMarks leaves the changes queued, and draws them once it is wired.
 	TEST_F(MarkedWorkTest, AMarkMadeBeforeThePlacementIsWiredIsDrawnOnceItIs) {
+		const auto signInChunk = [&] { return assets::metersInChunk(executor.placedGrid(), (kLanding + glm::vec2{4.0F, 0.0F}).chunk(), kLanding + glm::vec2{4.0F, 0.0F}); };
 		const test_support::TempFolder temporary("marked-work-unwired");
 		registerSignTree(temporary.path());
 		plantTrees({{4.0F, 0.0F}}, kSignTree);
-		const assets::SpatialIndex* index = executor.getChunkIndex(world::heldChunkOf(kLanding + glm::vec2{4.0F, 0.0F}));
+		const assets::SpatialIndex* index = executor.getChunkIndex((kLanding + glm::vec2{4.0F, 0.0F}).chunk());
 		ASSERT_NE(index, nullptr);
 		const uint32_t marked = assets::AssetRegistry::Get().templateId(kSignTree, {}, "chop");
 
 		marks->setPlacementData(nullptr);
 		markTree({4.0F, 0.0F}, "chop", kSignTree);
 		marks->drawMarks();
-		EXPECT_NE(index->find(kLanding + glm::vec2{4.0F, 0.0F}, kSignTree)->templateId, marked);
+		EXPECT_NE(index->find(signInChunk(), kSignTree)->templateId, marked);
 
 		marks->setPlacementData(&executor);
 		marks->drawMarks();
-		EXPECT_EQ(index->find(kLanding + glm::vec2{4.0F, 0.0F}, kSignTree)->templateId, marked) << "the change waited";
+		EXPECT_EQ(index->find(signInChunk(), kSignTree)->templateId, marked) << "the change waited";
 	}
 
 } // namespace ecs::test

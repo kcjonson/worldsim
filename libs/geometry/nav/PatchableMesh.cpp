@@ -1,6 +1,7 @@
 #include "PatchableMesh.h"
 
 #include "../arrangement/Arrangement.h"
+#include "../core/IterationCap.h"
 #include "../predicates/Predicates.h"
 #include "../triangulation/ConstrainedDelaunay.h"
 
@@ -303,300 +304,6 @@ namespace geometry::nav {
 		freeIds.push_back(id);
 	}
 
-	// --- BoxGrid -----------------------------------------------------------------
-
-	namespace {
-
-		std::uint64_t mixKey(std::uint64_t k) {
-			k ^= k >> 33;
-			k *= 0xFF51AFD7ED558CCDULL;
-			k ^= k >> 33;
-			k *= 0xC4CEB9FE1A85EC53ULL;
-			return k ^ (k >> 33);
-		}
-
-	} // namespace
-
-	int PatchableMesh::BoxGrid::levelFor(const Vec2i64& lo, const Vec2i64& hi) {
-		const std::int64_t side	 = std::max(hi.x - lo.x, hi.y - lo.y);
-		int				   level = 0;
-		while (level < kLevels - 1 && (kBaseCell << level) < side) {
-			++level;
-		}
-		return level;
-	}
-
-	std::uint64_t PatchableMesh::BoxGrid::CellHash::operator()(const CellKey& key) const {
-		return mixKey(static_cast<std::uint64_t>(key.x) ^ mixKey(static_cast<std::uint64_t>(key.y) ^ (static_cast<std::uint64_t>(key.level) << 58)));
-	}
-
-	std::int32_t PatchableMesh::BoxGrid::find(const CellKey& key) const {
-		const std::int32_t* cell = table.find(key);
-		return cell != nullptr ? *cell : -1;
-	}
-
-	std::int32_t PatchableMesh::BoxGrid::findOrAdd(const CellKey& key) {
-		if (const std::int32_t* found = table.find(key)) {
-			return *found;
-		}
-		const int	 level = key.level;
-		std::int32_t cell  = 0;
-		if (!freeCells.empty()) {
-			cell = freeCells.back();
-			freeCells.pop_back();
-		} else {
-			cell = static_cast<std::int32_t>(cells.size());
-			cells.emplace_back();
-		}
-		Cell& c		= cells[static_cast<std::size_t>(cell)];
-		c.key		= key;
-		c.levelSlot = static_cast<std::int32_t>(levelCells[static_cast<std::size_t>(level)].size());
-		levelCells[static_cast<std::size_t>(level)].push_back(cell);
-		levelMask |= std::uint64_t{1} << level;
-		table.insert(key, cell);
-		return cell;
-	}
-
-	void PatchableMesh::BoxGrid::dropCell(std::int32_t cell, int level) {
-		table.erase(cells[static_cast<std::size_t>(cell)].key);
-		PagedVector<std::int32_t>& onLevel = levelCells[static_cast<std::size_t>(level)];
-		const std::int32_t		   slot	   = cells[static_cast<std::size_t>(cell)].levelSlot;
-		onLevel[static_cast<std::size_t>(slot)]					  = onLevel.back();
-		cells[static_cast<std::size_t>(onLevel.back())].levelSlot = slot;
-		onLevel.pop_back();
-		if (onLevel.empty()) {
-			levelMask &= ~(std::uint64_t{1} << level);
-		}
-		cells[static_cast<std::size_t>(cell)].levelSlot = -1;
-		freeCells.push_back(cell);
-	}
-
-	void PatchableMesh::BoxGrid::held(Vec2i64& lo, Vec2i64& hi) const {
-		if (period != 0) {
-			const std::int64_t shift = reduceX(lo.x, period) - lo.x;
-			lo.x += shift;
-			hi.x += shift;
-		}
-	}
-
-	void PatchableMesh::BoxGrid::insert(std::int32_t id, const Vec2i64& boxLow, const Vec2i64& boxHigh) {
-		Vec2i64 lo = boxLow;
-		Vec2i64 hi = boxHigh;
-		held(lo, hi);
-		const int		   level = levelFor(lo, hi);
-		const std::int64_t side	 = kBaseCell << level;
-		for (std::int64_t cy = floorDiv(lo.y, side); cy <= floorDiv(hi.y, side); ++cy) {
-			for (std::int64_t cx = floorDiv(lo.x, side); cx <= floorDiv(hi.x, side); ++cx) {
-				const std::int32_t cell = findOrAdd({cx, cy, level});
-				cells[static_cast<std::size_t>(cell)].entries.push_back({id, lo, hi});
-			}
-		}
-	}
-
-	void PatchableMesh::BoxGrid::erase(std::int32_t id, const Vec2i64& boxLow, const Vec2i64& boxHigh) {
-		Vec2i64 lo = boxLow;
-		Vec2i64 hi = boxHigh;
-		held(lo, hi);
-		const int		   level = levelFor(lo, hi);
-		const std::int64_t side	 = kBaseCell << level;
-		for (std::int64_t cy = floorDiv(lo.y, side); cy <= floorDiv(hi.y, side); ++cy) {
-			for (std::int64_t cx = floorDiv(lo.x, side); cx <= floorDiv(hi.x, side); ++cx) {
-				const std::int32_t cell = find({cx, cy, level});
-				assert(cell >= 0 && "BoxGrid: erasing from a cell that does not exist");
-				std::vector<Entry>& entries = cells[static_cast<std::size_t>(cell)].entries;
-				auto				pos		= std::find_if(entries.begin(), entries.end(), [&](const Entry& e) { return e.id == id; });
-				assert(pos != entries.end() && "BoxGrid: erasing an id the cell does not hold");
-				*pos = entries.back();
-				entries.pop_back();
-				if (entries.empty()) {
-					dropCell(cell, level);
-				}
-			}
-		}
-	}
-
-	namespace {
-
-		template <typename Entries, typename Visit>
-		void visitOverlapping(const Entries& entries, const Vec2i64& lo, const Vec2i64& hi, std::int64_t scale, Visit& visit) {
-			for (const auto& e : entries) {
-				if (e.lo.x * scale <= hi.x && lo.x <= e.hi.x * scale && e.lo.y * scale <= hi.y && lo.y <= e.hi.y * scale) {
-					visit(e.id);
-				}
-			}
-		}
-
-	} // namespace
-
-	// Held boxes have their low x in [0, period) and are under a quarter of the period wide,
-	// and a query box under half of it: the query moved into the first period, and the copies
-	// a period either side, meet every held box its true place meets, each once.
-	template <typename Visit>
-	void PatchableMesh::BoxGrid::forEachInBox(const Vec2i64& lo, const Vec2i64& hi, std::int64_t scale, Visit visit) const {
-		if (period == 0) {
-			forEachInBoxPlane(lo, hi, scale, visit);
-			return;
-		}
-		const std::int64_t span = period * scale;
-		const std::int64_t shift = floorDiv(lo.x, span) * span;
-		for (const std::int64_t copy : {-span, std::int64_t{0}, span}) {
-			forEachInBoxPlane({lo.x - shift + copy, lo.y}, {hi.x - shift + copy, hi.y}, scale, visit);
-		}
-	}
-
-	template <typename Visit>
-	void PatchableMesh::BoxGrid::forEachInBoxPlane(const Vec2i64& lo, const Vec2i64& hi, std::int64_t scale, Visit& visit) const {
-		for (int level = 0; level < kLevels; ++level) {
-			if ((levelMask >> level & 1) == 0) {
-				continue;
-			}
-			const PagedVector<std::int32_t>& onLevel = levelCells[static_cast<std::size_t>(level)];
-			const std::int64_t				 side	 = (kBaseCell << level) * scale;
-			const std::int64_t				 x0		 = floorDiv(lo.x, side);
-			const std::int64_t				 x1		 = floorDiv(hi.x, side);
-			const std::int64_t				 y0		 = floorDiv(lo.y, side);
-			const std::int64_t				 y1		 = floorDiv(hi.y, side);
-			const double					 span	 = static_cast<double>(x1 - x0 + 1) * static_cast<double>(y1 - y0 + 1);
-			if (span > static_cast<double>(onLevel.size())) {
-				for (std::int32_t cell : onLevel) {
-					const Cell& c = cells[static_cast<std::size_t>(cell)];
-					if (c.key.x >= x0 && c.key.x <= x1 && c.key.y >= y0 && c.key.y <= y1) {
-						visitOverlapping(c.entries, lo, hi, scale, visit);
-					}
-				}
-				continue;
-			}
-			for (std::int64_t cy = y0; cy <= y1; ++cy) {
-				for (std::int64_t cx = x0; cx <= x1; ++cx) {
-					const std::int32_t cell = find({cx, cy, level});
-					if (cell >= 0) {
-						visitOverlapping(cells[static_cast<std::size_t>(cell)].entries, lo, hi, scale, visit);
-					}
-				}
-			}
-		}
-	}
-
-	// With a period the ids are gathered from forEachInBox and visited ascending.
-	template <typename Visit>
-	void PatchableMesh::BoxGrid::forEachInBoxOnce(const Vec2i64& lo, const Vec2i64& hi, Visit visit) const {
-		if (period == 0) {
-			forEachInBoxOncePlane(lo, hi, visit);
-			return;
-		}
-		std::vector<std::int32_t> ids;
-		forEachInBox(lo, hi, 1, [&](std::int32_t id) { ids.push_back(id); });
-		std::sort(ids.begin(), ids.end());
-		ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
-		for (const std::int32_t id : ids) {
-			visit(id);
-		}
-	}
-
-	// An id's box spans at most two cells a side on its level. Walking cells row by row, its
-	// first visit is in the cell holding its box's low corner, or on the query's first row or
-	// column; walking a level's list of cells, in whichever of its cells the query meets comes
-	// first there.
-	template <typename Visit>
-	void PatchableMesh::BoxGrid::forEachInBoxOncePlane(const Vec2i64& lo, const Vec2i64& hi, Visit& visit) const {
-		auto overlaps = [&](const Entry& entry) {
-			return entry.lo.x <= hi.x && lo.x <= entry.hi.x && entry.lo.y <= hi.y && lo.y <= entry.hi.y;
-		};
-		for (int level = 0; level < kLevels; ++level) {
-			if ((levelMask >> level & 1) == 0) {
-				continue;
-			}
-			const PagedVector<std::int32_t>& onLevel = levelCells[static_cast<std::size_t>(level)];
-			const std::int64_t				 side	 = kBaseCell << level;
-			const std::int64_t				 x0		 = floorDiv(lo.x, side);
-			const std::int64_t				 x1		 = floorDiv(hi.x, side);
-			const std::int64_t				 y0		 = floorDiv(lo.y, side);
-			const std::int64_t				 y1		 = floorDiv(hi.y, side);
-			const double					 span	 = static_cast<double>(x1 - x0 + 1) * static_cast<double>(y1 - y0 + 1);
-			if (span > static_cast<double>(onLevel.size())) {
-				for (std::int32_t cell : onLevel) {
-					const Cell& listed = cells[static_cast<std::size_t>(cell)];
-					if (listed.key.x < x0 || listed.key.x > x1 || listed.key.y < y0 || listed.key.y > y1) {
-						continue;
-					}
-					for (const Entry& entry : listed.entries) {
-						if (!overlaps(entry)) {
-							continue;
-						}
-						bool first = true;
-						for (std::int64_t cellY = std::max(floorDiv(entry.lo.y, side), y0); cellY <= std::min(floorDiv(entry.hi.y, side), y1) && first; ++cellY) {
-							for (std::int64_t cellX = std::max(floorDiv(entry.lo.x, side), x0); cellX <= std::min(floorDiv(entry.hi.x, side), x1) && first; ++cellX) {
-								if (cellX != listed.key.x || cellY != listed.key.y) {
-									first = cells[static_cast<std::size_t>(find({cellX, cellY, level}))].levelSlot > listed.levelSlot;
-								}
-							}
-						}
-						if (first) {
-							visit(entry.id);
-						}
-					}
-				}
-				continue;
-			}
-			for (std::int64_t cellY = y0; cellY <= y1; ++cellY) {
-				for (std::int64_t cellX = x0; cellX <= x1; ++cellX) {
-					const std::int32_t cell = find({cellX, cellY, level});
-					if (cell < 0) {
-						continue;
-					}
-					for (const Entry& entry : cells[static_cast<std::size_t>(cell)].entries) {
-						if (overlaps(entry) && (cellX == x0 || entry.lo.x >= cellX * side) && (cellY == y0 || entry.lo.y >= cellY * side)) {
-							visit(entry.id);
-						}
-					}
-				}
-			}
-		}
-	}
-
-	// With a period the point is moved into the first period and tried there and a period on,
-	// where a held box that runs past the period's end holds it.
-	template <typename Visit>
-	void PatchableMesh::BoxGrid::forEachAtPoint(const Vec2i64& p, std::int64_t scale, Visit visit) const {
-		const std::int64_t span = period * scale;
-		const Vec2i64	   first = period == 0 ? p : Vec2i64{reduceX(p.x, span), p.y};
-		for (int level = 0; level < kLevels; ++level) {
-			if ((levelMask >> level & 1) == 0) {
-				continue;
-			}
-			if (forEachAtPointPlane(first, scale, level, visit) ||
-				(period != 0 && forEachAtPointPlane({first.x + span, first.y}, scale, level, visit))) {
-				return;
-			}
-		}
-	}
-
-	template <typename Visit>
-	bool PatchableMesh::BoxGrid::forEachAtPointPlane(const Vec2i64& p, std::int64_t scale, int level, Visit& visit) const {
-		const std::int64_t side = (kBaseCell << level) * scale;
-		const std::int32_t cell = find({floorDiv(p.x, side), floorDiv(p.y, side), level});
-		if (cell < 0) {
-			return false;
-		}
-		for (const Entry& e : cells[static_cast<std::size_t>(cell)].entries) {
-			if (e.lo.x * scale <= p.x && p.x <= e.hi.x * scale && e.lo.y * scale <= p.y && p.y <= e.hi.y * scale && visit(e.id)) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	template <typename Visit>
-	void PatchableMesh::BoxGrid::forEachEntry(Visit visit) const {
-		for (const PagedVector<std::int32_t>& onLevel : levelCells) {
-			for (std::int32_t cell : onLevel) {
-				for (const Entry& e : cells[static_cast<std::size_t>(cell)].entries) {
-					visit(e.id);
-				}
-			}
-		}
-	}
-
 	// --- PatchableMesh helpers -------------------------------------------------------
 
 	std::size_t PatchableMesh::VertexHash::operator()(const Vec2i64& p) const {
@@ -638,18 +345,29 @@ namespace geometry::nav {
 		if (periodMm == 0 || stored.polygon.ring.empty()) {
 			return stored;
 		}
-		const std::int64_t shift = liftShift(stored.polygon.ring.front().x, lifts.reference.x, periodMm);
-		if (shift == 0) {
+		// Within half a period of the reference the ring reads as stored (liftShift is zero);
+		// only a ring farther off is looked up or copied.
+		const std::int64_t offset = stored.polygon.ring.front().x - lifts.reference.x;
+		if (offset < periodMm / 2 && offset >= -(periodMm / 2)) {
 			return stored;
 		}
-		for (const auto& [id, copy] : lifts.copies) {
-			if (id == ring) {
-				return copy;
-			}
+		const auto at = std::lower_bound(lifts.index.begin(), lifts.index.end(), ring, [](const std::pair<RingId, std::uint32_t>& entry, RingId id) {
+			return entry.first < id;
+		});
+		if (at != lifts.index.end() && at->first == ring) {
+			return lifts.copies[at->second].second;
 		}
-		lifts.copies.emplace_back(ring, stored);
-		shiftRing(lifts.copies.back().second, shift);
-		return lifts.copies.back().second;
+		const std::uint32_t slot = static_cast<std::uint32_t>(lifts.index.size());
+		if (slot == lifts.copies.size()) {
+			lifts.copies.emplace_back(ring, stored);
+		} else {
+			lifts.copies[slot].first  = ring;
+			lifts.copies[slot].second = stored;
+		}
+		lifts.index.insert(at, {ring, slot});
+		RegisteredRing& copy = lifts.copies[slot].second;
+		shiftRing(copy, liftShift(stored.polygon.ring.front().x, lifts.reference.x, periodMm));
+		return copy;
 	}
 
 	std::int64_t PatchableMesh::extentLimitMm() const {
@@ -3053,10 +2771,20 @@ namespace geometry::nav {
 		return list;
 	}
 
+	// Debug cap on a patch's passes, about fifty times the most any case needed on 2026-12-19: 21 in
+	// the geometry and sim tests and benchmarks, 2 in the aligned band rows, 1 in a Quick Start
+	// chunk patch.
+	inline constexpr std::int32_t kDebugMaxPatchPasses = 1'000;
+
 	PatchReport PatchableMesh::Patch::run() {
 		walkNewOutlines();
 		closeS();
 		while (!deriveOnce()) {
+#ifndef NDEBUG
+			if (out.passes >= kDebugMaxPatchPasses) {
+				throw IterationCapExceeded("PatchableMesh: re-deriving a patch's hole", out.passes, kDebugMaxPatchPasses);
+			}
+#endif
 		}
 		if (coverConflict) {
 			++out.coverConflicts;
@@ -3680,8 +3408,13 @@ namespace geometry::nav {
 		auto			   cellKey	 = [](std::int64_t cx, std::int64_t cy) { return (static_cast<std::uint64_t>(cx) << 32) ^ (static_cast<std::uint64_t>(cy) & 0xFFFFFFFFULL); };
 		std::vector<std::pair<std::uint64_t, std::int32_t>>& buckets = seedBuckets;
 		buckets.clear();
+		// The seeds' x extent: a copy of a box clear of it by the margin meets no seed.
+		std::int64_t seedLow  = std::numeric_limits<std::int64_t>::max();
+		std::int64_t seedHigh = std::numeric_limits<std::int64_t>::min();
 		for (std::int32_t i = 0; i < static_cast<std::int32_t>(seeds.size()); ++i) {
 			const WidthSeed& s = seeds[static_cast<std::size_t>(i)];
+			seedLow			   = std::min(seedLow, std::min(s.a.x, s.b.x));
+			seedHigh		   = std::max(seedHigh, std::max(s.a.x, s.b.x));
 			for (std::int64_t cy = floorDiv(std::min(s.a.y, s.b.y), cell); cy <= floorDiv(std::max(s.a.y, s.b.y), cell); ++cy) {
 				for (std::int64_t cx = floorDiv(std::min(s.a.x, s.b.x), cell); cx <= floorDiv(std::max(s.a.x, s.b.x), cell); ++cx) {
 					buckets.push_back({cellKey(cx, cy), i});
@@ -3725,6 +3458,9 @@ namespace geometry::nav {
 				const Vec2i64 by{copies[copy], 0};
 				const Vec2i64 lo = boxLow + by;
 				const Vec2i64 hi = boxHigh + by;
+				if (hi.x + margin < seedLow || lo.x - margin > seedHigh) {
+					continue;
+				}
 				auto		  boxNear = [&](const WidthSeed& s) {
 					 return std::min(s.a.x, s.b.x) - margin <= hi.x && lo.x <= std::max(s.a.x, s.b.x) + margin &&
 							std::min(s.a.y, s.b.y) - margin <= hi.y && lo.y <= std::max(s.a.y, s.b.y) + margin;

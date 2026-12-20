@@ -1,6 +1,6 @@
 // The translation gate for player visibility (docs/technical/world-coordinates.md section 10, section 13 step 14):
-// one scenario on flat synthetic ground, shifted by whole chunks near and far (to 10,000 km) on the landing-laid sheet and astride
-// the small wrapping sheet's seam, gives bit-identical sight, seen record, and remembered places measured from its
+// one scenario on flat synthetic ground, shifted by whole chunks near and far (to 10,000 km) on the Earth-sized main sheet and astride
+// the small wrapping sheet's seam and its half-width line, gives bit-identical sight, seen record, and remembered places measured from its
 // shifted origin. A colonist lands, walks past a built wall's free end and two placed bodies nav hands vision (one
 // opaque, one soft), and sees a still mover and a placed thing to remember; then what he saw is committed. The
 // cover renderer's inputs (the record's triangles, seen boxes, changed boxes, and edges) are traced with the rest.
@@ -33,6 +33,7 @@
 
 #include <vision/SeenArea.h>
 #include <vision/SightPoints.h>
+#include <visibility/SightPolygon.h>
 
 #include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkCoordinate.h>
@@ -49,8 +50,10 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <memory>
+#include <numbers>
 #include <string>
 #include <tuple>
 #include <unordered_set>
@@ -58,9 +61,6 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
-#include <ecs/LandingPoints.test.h>
-
-using ecs::test::kLanding;
 
 namespace ecs {
 	namespace {
@@ -87,6 +87,9 @@ namespace ecs {
 		constexpr glm::vec2 kWalkFrom{-14.0F, 3.0F};
 		constexpr glm::vec2 kWalkTo{14.0F, 4.5F};
 		constexpr int		kWalkSteps = 140;
+		constexpr glm::dvec2 kShuffleFrom{-0.15, 3.0};
+		constexpr double	 kShuffleStepMeters = 0.03;
+		constexpr int		 kShuffleSteps = 10;
 
 		// Everything vision and the record hold, each as bits measured from the scenario's origin.
 		struct Trace {
@@ -97,6 +100,8 @@ namespace ecs {
 			std::size_t				   opaqueBodiesMost = 0;
 			std::size_t				   softBodiesMost = 0;
 			std::size_t				   wallBodiesMost = 0;
+			std::size_t				   shadowEdges = 0;
+			std::size_t				   drawnFrames = 0;
 			std::size_t				   triangles = 0;
 			std::size_t				   worldEntities = 0;
 			std::size_t				   sightings = 0;
@@ -118,7 +123,6 @@ namespace ecs {
 			const world::WorldPoint		  origin = at(0.0, 0.0);
 			const Vec2i64				  originMm = vision::millimetersOf(origin);
 			const auto					  relative = [&](const Vec2i64& mm) { return vision::nearestCopy(mm, originMm) - originMm; };
-			const world::ChunkCoordinate  originChunkHeld = world::heldChunkOf(origin);
 
 			assets::AssetRegistry&				registry = assets::AssetRegistry::Get();
 			assets::PlacementExecutor			executor(registry);
@@ -127,16 +131,15 @@ namespace ecs {
 				std::vector<assets::AsyncChunkPlacementResult> results;
 				for (const auto& [defName, where] : {std::pair{kTallBodyDefName, kTallBody}, std::pair{kTrunkDefName, kTrunk}, std::pair{kTargetDefName, kTarget}}) {
 					const world::WorldPoint		 placed = point(where);
-					const world::ChunkCoordinate coord = world::heldChunkOf(placed);
+					const world::ChunkCoordinate coord = placed.chunk();
 					auto found = std::ranges::find_if(results, [&](const assets::AsyncChunkPlacementResult& result) { return result.coord == coord; });
 					if (found == results.end()) {
-						results.emplace_back();
-						results.back().coord = coord;
+						results.push_back(assets::AsyncChunkPlacementResult{.coord = coord, .grid = world::WorldGrid::active()});
 						found = std::prev(results.end());
 					}
 					assets::PlacedEntity entity;
 					entity.defName = defName;
-					entity.point = placed;
+					entity.offset = assets::ChunkOffset::of(placed);
 					found->spatialIndex.insert(entity);
 				}
 				for (assets::AsyncChunkPlacementResult& result : results) {
@@ -144,7 +147,7 @@ namespace ecs {
 					executor.storeChunkResult(std::move(result));
 				}
 			}
-			placeNothingElsewhere(executor, &processed, {world::Sheet::Main, originChunkHeld.column() - 2, originChunkHeld.row() - 2}, {world::Sheet::Main, originChunkHeld.column() + 2, originChunkHeld.row() + 2});
+			placeNothingElsewhere(executor, &processed, {world::Sheet::Main, originChunk.column() - 2, originChunk.row() - 2}, {world::Sheet::Main, originChunk.column() + 2, originChunk.row() + 2});
 			world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(7, world::SyntheticMap{}));
 			chunks.setLoadRadius(1);
 			chunks.setUnloadRadius(2);
@@ -200,10 +203,12 @@ namespace ecs {
 				trace.sight.push_back(static_cast<std::int64_t>(shape->path));
 				pushBits(trace.sight, world::offsetExact(origin, shape->center));
 				trace.sight.push_back(std::bit_cast<std::int32_t>(shape->radius));
+				// What a build holds is traced raw, less its eye with no lift, so a shape or body in another copy shows.
+				const Vec2i64 eye = vision::millimetersOf(shape->center);
 				if (shape->polygon != nullptr) {
 					++trace.polygonFrames;
 					for (const Vec2i64& vertex : *shape->polygon) {
-						push(trace.sight, relative(vertex));
+						push(trace.sight, vertex - eye);
 					}
 				}
 				if (shape->ranges != nullptr) {
@@ -214,12 +219,13 @@ namespace ecs {
 					std::size_t soft = 0;
 					std::size_t walls = 0;
 					push(trace.sight, relative(bodies->eyeCentre));
+					push(trace.sight, bodies->eyeCentre - eye);
 					for (const vision::SightBody& body : *bodies->bodies) {
 						trace.sight.push_back(static_cast<std::int64_t>(body.source));
 						trace.sight.push_back(static_cast<std::int64_t>(body.kind));
 						for (const geometry::OccluderSegment& edge : body.edges) {
-							push(trace.sight, relative(edge.a));
-							push(trace.sight, relative(edge.b));
+							push(trace.sight, edge.a - eye);
+							push(trace.sight, edge.b - eye);
 						}
 						walls += body.source == vision::SightBody::Source::Wall ? 1 : 0;
 						opaque += body.source == vision::SightBody::Source::Placed && body.kind == vision::BodyKind::Opaque ? 1 : 0;
@@ -228,12 +234,35 @@ namespace ecs {
 					trace.opaqueBodiesMost = std::max(trace.opaqueBodiesMost, opaque);
 					trace.softBodiesMost = std::max(trace.softBodiesMost, soft);
 					trace.wallBodiesMost = std::max(trace.wallBodiesMost, walls);
+					if (bodies->shadowEdges != nullptr) {
+						trace.shadowEdges += bodies->shadowEdges->size();
+						for (const vision::ShadowEdge& edge : *bodies->shadowEdges) {
+							trace.sight.insert(trace.sight.end(), {edge.body, edge.corner, edge.litTurn});
+						}
+					}
+				}
+				// The ground drawn bright, less where he stands, with no lift.
+				if (const PlayerVisibilitySystem::DrawnShape* drawn = visibility.drawnVisible(colonist); drawn != nullptr) {
+					++trace.drawnFrames;
+					const Vec2i64 standing = vision::millimetersOf(world.getComponent<Location>(colonist)->point);
+					for (const Vec2i64& vertex : drawn->outline) {
+						push(trace.sight, vertex - standing);
+					}
+					trace.sight.insert(trace.sight.end(), drawn->rim.begin(), drawn->rim.end());
 				}
 			};
 
 			for (int step = 0; step <= kWalkSteps; ++step) {
 				const float fraction = static_cast<float>(step) / static_cast<float>(kWalkSteps);
 				setPosition(world, colonist, at(kWalkFrom.x + ((kWalkTo.x - kWalkFrom.x) * fraction), kWalkFrom.y + ((kWalkTo.y - kWalkFrom.y) * fraction)));
+				nav.finishPendingBuilds();
+				world.update(0.016F);
+				traceSight();
+			}
+			// Then he shuffles across the origin's meridian in steps too short to rebuild his sight, so he stands past the
+			// line while his build is still short of it.
+			for (int step = 0; step <= kShuffleSteps; ++step) {
+				setPosition(world, colonist, at(kShuffleFrom.x + (kShuffleStepMeters * step), kShuffleFrom.y));
 				nav.finishPendingBuilds();
 				world.update(0.016F);
 				traceSight();
@@ -301,17 +330,25 @@ namespace ecs {
 
 		// A pond grown round the chunk's corner plus (40, 40) m: generation's shore noise follows the planet, so each
 		// place has its own, and what sight remembers of it is held to the chunk's stored shore points, which are in
-		// the chunk's frame, put on the sheet by integers.
+		// the chunk's frame, put on the sheet by integers. The synthetic sampler lays the pond in the chunk's
+		// numbering, its column times the chunk's width: the corner's sheet millimetres as the point stores them.
 		void expectShoreAsStored(world::ChunkCoordinate chunk) {
 			const world::Frame	   frame(chunk);
 			const world::WorldPoint corner = frame.point(Vec2i64{0, 0});
-			const glm::dvec2		cornerFromLanding = world::offsetExact(kLanding, corner);
-			const worldgen::PondNetwork2D::Pond pond{.cx = cornerFromLanding.x + 40.0, .cy = cornerFromLanding.y + 40.0, .radius = 12.0F, .phaseA = 0.0F, .phaseB = 0.0F, .depth = 120};
+			const Vec2i64			cornerMm = corner.millimeters();
+			const worldgen::PondNetwork2D::Pond pond{
+				.cx = static_cast<double>(cornerMm.x) / 1000.0 + 40.0,
+				.cy = static_cast<double>(cornerMm.y) / 1000.0 + 40.0,
+				.radius = 12.0F,
+				.phaseA = 0.0F,
+				.phaseB = 0.0F,
+				.depth = 120
+			};
 			world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(11U, world::SyntheticMap{.pond = pond}));
 			chunks.setLoadRadius(0);
 			chunks.update(corner + glm::dvec2(40.0, 40.0));
 			chunks.finishPendingGeneration();
-			const world::Chunk* generated = chunks.getChunk(vision::chunkOf(corner));
+			const world::Chunk* generated = chunks.getChunk(corner.chunk());
 			ASSERT_TRUE(generated != nullptr && generated->isReady());
 			const std::vector<Vec2i64>& shore = generated->terrainPolygons().shorePoints;
 			ASSERT_GT(shore.size(), 50U) << "the pond's shore";
@@ -332,7 +369,12 @@ namespace ecs {
 			ASSERT_NE(shoreId, 0U);
 			const Memory&						  memory = *world.getComponent<Memory>(observer);
 			const std::int64_t					  sightMm = std::llround(static_cast<double>(memory.sightRadius) * 1000.0);
-			// Sight's radius test is a float one: a point within a millimetre of the rim may go either way.
+			// Sight is bounded by the sides of a polygon whose corners lie on its radius (geometry::kSightSides), and its
+			// radius test is a float one: a point between the sides' nearest reach, less a millimetre, and a millimetre
+			// past the radius may go either way.
+			const auto sidesReachMm = static_cast<std::int64_t>(
+				std::floor(static_cast<double>(sightMm) * std::cos(std::numbers::pi / static_cast<double>(geometry::kSightSides)))
+			) - 1;
 			std::vector<std::pair<std::int64_t, std::int64_t>> expected;
 			std::vector<std::pair<std::int64_t, std::int64_t>> onTheRim;
 			const Vec2i64									   eyeInChunk{40000, 20000};
@@ -340,7 +382,7 @@ namespace ecs {
 				const Vec2i64			apart = stored - eyeInChunk;
 				const std::int64_t		squared = (apart.x * apart.x) + (apart.y * apart.y);
 				const world::WorldPoint place = frame.point(stored);
-				if (squared <= (sightMm - 1) * (sightMm - 1)) {
+				if (squared <= sidesReachMm * sidesReachMm) {
 					expected.emplace_back(place.millimeters().x, place.millimeters().y);
 				} else if (squared <= (sightMm + 1) * (sightMm + 1)) {
 					onTheRim.emplace_back(place.millimeters().x, place.millimeters().y);
@@ -392,7 +434,7 @@ namespace ecs {
 	TEST_F(VisionTranslationGateTest, WholeChunkShiftsGiveTheSameSightAndRecord) {
 		Trace base;
 		{
-			SCOPED_TRACE("landing-laid sheet, by the landing");
+			SCOPED_TRACE("Earth-sized main sheet, by the sheet's zero");
 			base = runScenario({world::Sheet::Main, 3, 2});
 		}
 
@@ -403,6 +445,8 @@ namespace ecs {
 		EXPECT_GE(base.wallBodiesMost, 1U) << "construction's wall never reached sight";
 		EXPECT_GE(base.opaqueBodiesMost, 1U) << "nav never handed sight the opaque body";
 		EXPECT_GE(base.softBodiesMost, 1U) << "nav never handed sight the trunk";
+		EXPECT_GT(base.shadowEdges, 0U) << "no shadow edge was ever tagged";
+		EXPECT_GT(base.drawnFrames, 20U) << "nothing was drawn bright";
 		EXPECT_GT(base.triangles, 50U) << "nothing committed to the record";
 		EXPECT_EQ(base.worldEntities, 3U) << "the tall body, the trunk, and the target";
 		EXPECT_EQ(base.sightings, 1U) << "the still mover";
@@ -414,13 +458,14 @@ namespace ecs {
 			EXPECT_EQ(shifted.record, base.record);
 			EXPECT_EQ(shifted.remembered, base.remembered);
 		};
-		expectSame("landing-laid sheet, a few chunks over", {world::Sheet::Main, 8, -2});
-		expectSame("landing-laid sheet, 3,000 km east and 1,000 km south", {world::Sheet::Main, 6003, -1998});
-		expectSame("landing-laid sheet, just over 10,000 km east", {world::Sheet::Main, 19532, 0});
+		expectSame("Earth-sized main sheet, a few chunks over", {world::Sheet::Main, 8, -2});
+		expectSame("Earth-sized main sheet, 3,000 km east and 1,000 km south", {world::Sheet::Main, 6003, -1998});
+		expectSame("Earth-sized main sheet, just over 10,000 km east", {world::Sheet::Main, 19532, 0});
 
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
 		expectSame("small wrapping sheet", {world::Sheet::Main, 5, 3});
 		expectSame("small wrapping sheet, astride the seam meridian", {world::Sheet::Main, 0, -2});
+		expectSame("small wrapping sheet, astride the half-width line", {world::Sheet::Main, world::test::kSmallSheetColumns / 2, -2});
 		expectSame("small wrapping sheet, the origin in the last column", {world::Sheet::Main, world::test::kSmallSheetColumns - 1, -2});
 	}
 
@@ -438,8 +483,12 @@ namespace ecs {
 			expectShoreAsStored({world::Sheet::Main, 19532, 0});
 		}
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
-		SCOPED_TRACE("small wrapping sheet, the last column");
-		expectShoreAsStored({world::Sheet::Main, world::test::kSmallSheetColumns - 1, -2});
+		{
+			SCOPED_TRACE("small wrapping sheet, the last column");
+			expectShoreAsStored({world::Sheet::Main, world::test::kSmallSheetColumns - 1, -2});
+		}
+		SCOPED_TRACE("small wrapping sheet, the column east of the half-width line");
+		expectShoreAsStored({world::Sheet::Main, world::test::kSmallSheetColumns / 2, -2});
 	}
 
 } // namespace ecs

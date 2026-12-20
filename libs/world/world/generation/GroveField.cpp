@@ -19,24 +19,7 @@ namespace world::grove {
 			return static_cast<float>(static_cast<double>(h >> 11) * (1.0 / 9007199254740992.0));
 		}
 
-		// Smooth bilinear value noise in [0,1] at lattice coords (x,y).
-		float valueNoise(float x, float y, uint64_t seed) {
-			const auto	x0 = static_cast<int64_t>(std::floor(x));
-			const auto	y0 = static_cast<int64_t>(std::floor(y));
-			const float fx = x - static_cast<float>(x0);
-			const float fy = y - static_cast<float>(y0);
-			const float sx = fx * fx * (3.0F - 2.0F * fx);
-			const float sy = fy * fy * (3.0F - 2.0F * fy);
-			const float n00 = hash01(x0, y0, seed);
-			const float n10 = hash01(x0 + 1, y0, seed);
-			const float n01 = hash01(x0, y0 + 1, seed);
-			const float n11 = hash01(x0 + 1, y0 + 1, seed);
-			const float nx0 = n00 + (n10 - n00) * sx;
-			const float nx1 = n01 + (n11 - n01) * sx;
-			return nx0 + (nx1 - nx0) * sy;
-		}
-
-		// valueNoise in a cell of a lattice with cellsAround columns round the sheet.
+		// Smooth bilinear value noise in [0,1] in a cell of a lattice with cellsAround columns round the sheet.
 		float valueNoise(LatticeCoordinate x, LatticeCoordinate y, uint64_t seed, int64_t cellsAround) {
 			const int64_t x0 = wrappedColumn(x.cell, cellsAround);
 			const int64_t x1 = wrappedColumn(x.cell + 1, cellsAround);
@@ -72,21 +55,9 @@ namespace world::grove {
 		return t * t * (3.0F - 2.0F * t);
 	}
 
-	float warpedNoise(float worldX, float worldY, float featureMeters, uint64_t seed) {
-		float x = worldX / featureMeters;
-		float y = worldY / featureMeters;
-		// Warp the sample point so outlines are organic, not aligned to the lattice
-		// (which reads as square patches).
-		const float wx = valueNoise(x * 0.6F + 3.1F, y * 0.6F + 1.7F, seed ^ 0x51U) - 0.5F;
-		const float wy = valueNoise(x * 0.6F + 5.2F, y * 0.6F + 9.3F, seed ^ 0x52U) - 0.5F;
-		x += wx * 1.1F;
-		y += wy * 1.1F;
-		// Two octaves so shapes aren't a single grid frequency.
-		return 0.65F * valueNoise(x, y, seed) + 0.35F * valueNoise(x * 2.1F + 11.0F, y * 2.1F + 7.0F, seed ^ 0xA3U);
-	}
-
 	float warpedNoise(const Lattice& lattice, int64_t xNanometers, int64_t yNanometers, uint64_t seed) {
-		// The float form's x * 0.6 + 3.1 and x * 2.1 + 11.0, with the cell kept whole.
+		// x * 0.6 + 3.1 and x * 2.1 + 11.0 in cells, with the cell kept whole, so the sample point is warped and
+		// outlines are organic, not aligned to the lattice; two octaves so shapes aren't a single grid frequency.
 		constexpr int64_t kTenths = kClosingMultiple;
 		const int64_t	  around = lattice.cellsAround();
 		LatticeCoordinate x = latticeEast(lattice, xNanometers);
@@ -103,36 +74,12 @@ namespace world::grove {
 					   );
 	}
 
-	float groveValue(float worldX, float worldY, uint64_t seed) {
-		return warpedNoise(worldX, worldY, kFeatureMeters, seed);
-	}
-
 	float thicketWeight(float grove) {
 		return smooth01(kThicketBandLo, kThicketBandHi, grove);
 	}
 
 	float gladeWeight(float grove) {
 		return smooth01(kGladeBandLo, kGladeBandHi, grove);
-	}
-
-	float gapWeight(float worldX, float worldY, uint64_t seed) {
-		return smooth01(kGapBandLo, kGapBandHi, warpedNoise(worldX, worldY, kGapFeatureMeters, seed ^ kGapSalt));
-	}
-
-	float spawnScale(float grove, float worldX, float worldY, uint64_t seed) {
-		const float open = gladeWeight(grove) * gapWeight(worldX, worldY, seed);
-		return kGladeSpawnMin + (1.0F - kGladeSpawnMin) * open;
-	}
-
-	float canopyWeight(float worldX, float worldY, uint64_t seed, float cover) {
-		if (cover <= 0.0F) {
-			return 0.0F;
-		}
-		const float grove = groveValue(worldX, worldY, seed);
-		if (smooth01(kFloorEdgeLo, kFloorEdgeHi, grove) <= 0.0F) {
-			return 0.0F;
-		}
-		return canopyFrom(grove, gapWeight(worldX, worldY, seed), cover);
 	}
 
 	SheetGroveField::SheetGroveField(const WorldGrid& sheet, uint64_t seed)

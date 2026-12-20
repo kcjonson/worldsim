@@ -33,11 +33,6 @@ namespace assets {
 			return x >= r.minX && x < r.maxX && y >= r.minY && y < r.maxY;
 		}
 
-		// The rects are in metres from the landing, the dev views' measure.
-		glm::dvec2 metersFromLanding(world::WorldPoint point) {
-			return world::offsetExact(world::WorldPoint{}, point);
-		}
-
 		double overlapArea(const FloraRect& a, const FloraRect& b) {
 			const double w = std::min(a.maxX, b.maxX) - std::max(a.minX, b.minX);
 			const double h = std::min(a.maxY, b.maxY) - std::max(a.minY, b.minY);
@@ -167,9 +162,10 @@ namespace assets {
 	}
 
 	FloraMeasurement measureFlora(
+		world::WorldPoint									   origin,
 		const FloraRect&									   rect,
 		const std::vector<FloraRect>&						   loadedAreas,
-		const std::vector<const PlacedEntity*>&				   entities,
+		const std::vector<PlacementExecutor::PlacedHit>&	   entities,
 		const std::unordered_map<std::string, FloraDefTraits>& traits,
 		const CrownLookup&									   crowns
 	) {
@@ -189,7 +185,8 @@ namespace assets {
 		std::map<std::string, FloraDefMeasure> treesByDef;
 		std::map<std::string, FloraDefMeasure> othersByDef;
 		std::vector<WorldPoint>				   worldRing;
-		for (const PlacedEntity* entity : entities) {
+		for (const PlacementExecutor::PlacedHit& hit : entities) {
+			const PlacedEntity* entity = hit.entity;
 			if (!entity->isTallOccluder) {
 				continue;
 			}
@@ -197,7 +194,7 @@ namespace assets {
 			const FloraDefTraits* const def = traitIt != traits.end() ? &traitIt->second : nullptr;
 			const bool					isTree = def != nullptr && def->isTree;
 
-			const glm::dvec2 at = metersFromLanding(entity->point);
+			const glm::dvec2 at = world::offsetExact(origin, hit.point);
 			const double	 x = at.x;
 			const double	 y = at.y;
 			const bool	 counted = contains(rect, x, y) &&
@@ -259,15 +256,17 @@ namespace assets {
 	}
 
 	std::vector<FloraTreeSighting> nearestTreesOfAge(
+		world::WorldPoint									   origin,
 		glm::vec2											   near,
 		const std::string&									   ageClass,
 		const std::string&									   defName,
 		size_t											   limit,
-		const std::vector<const PlacedEntity*>&				   entities,
+		const std::vector<PlacementExecutor::PlacedHit>&	   entities,
 		const std::unordered_map<std::string, FloraDefTraits>& traits
 	) {
 		std::vector<FloraTreeSighting> found;
-		for (const PlacedEntity* entity : entities) {
+		for (const PlacementExecutor::PlacedHit& hit : entities) {
+			const PlacedEntity* entity = hit.entity;
 			if (!entity->isTallOccluder || (!defName.empty() && entity->defName != defName)) {
 				continue;
 			}
@@ -279,7 +278,7 @@ namespace assets {
 			if (entity->traits.ageClass >= names.size() || names[entity->traits.ageClass] != ageClass) {
 				continue;
 			}
-			const glm::dvec2 at = metersFromLanding(entity->point);
+			const glm::dvec2 at = world::offsetExact(origin, hit.point);
 			const double	 dx = at.x - near.x;
 			const double	 dy = at.y - near.y;
 			found.push_back({entity->defName, glm::vec2(at), ageClass, entity->traits.variant, std::sqrt(dx * dx + dy * dy)});

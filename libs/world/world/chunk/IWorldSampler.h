@@ -33,12 +33,10 @@ class IWorldSampler {
 	/// @return World seed value
 	[[nodiscard]] virtual uint64_t getWorldSeed() const = 0;
 
-	/// The sheet the chunks are laid on: generation asks it for its lattices. The landing-laid
-	/// sheet until the game moves to the planet's (docs/technical/world-coordinates.md section 13).
+	/// The sheet the chunks are laid on: generation asks it for its lattices.
 	[[nodiscard]] const WorldGrid& grid() const { return sheetGrid; }
 
 	// Non-copyable, non-movable interface
-	IWorldSampler() = default;
 	IWorldSampler(const IWorldSampler&) = delete;
 	IWorldSampler& operator=(const IWorldSampler&) = delete;
 	IWorldSampler(IWorldSampler&&) = delete;
@@ -49,7 +47,7 @@ class IWorldSampler {
 		: sheetGrid(sheet) {}
 
   private:
-	WorldGrid sheetGrid = WorldGrid::landingLaid();
+	WorldGrid sheetGrid;
 };
 
 }  // namespace world

@@ -5962,7 +5962,7 @@ namespace ecs::test {
 
 	// The translation gate for decisions, queries, claims, and actions (docs/technical/world-coordinates.md section 10,
 	// section 13 step 4): two colonists who remember the same berry bushes decide, claim, walk to, and take from them, one
-	// to eat and one gathering, and the run shifted by whole chunks near and far on the landing-laid sheet and across the
+	// to eat and one gathering, and the run shifted by whole chunks near and far on the Earth-sized main sheet and across the
 	// small wrapping sheet's seam gives bit-identical traces measured from its shifted origin. The bushes lie west of the
 	// origin's chunk edge too, across the seam meridian in column 0, and two are as near as each other to the eater, so
 	// the tie-break is in the trace.
@@ -6040,7 +6040,7 @@ namespace ecs::test {
 
 		Trace base;
 		{
-			SCOPED_TRACE("landing-laid sheet, by the landing");
+			SCOPED_TRACE("Earth-sized main sheet, by the sheet's zero");
 			base = runScenario({world::Sheet::Main, 3, 2});
 		}
 		// The scenario did what it is here for: the eater went to the nearer of the tied bushes and ate, the gatherer
@@ -6059,8 +6059,8 @@ namespace ecs::test {
 			EXPECT_EQ(shifted.gathererTargets, base.gathererTargets);
 			EXPECT_EQ(shifted.bits, base.bits);
 		};
-		expectSame("landing-laid sheet, a few chunks over", {world::Sheet::Main, 8, -2});
-		expectSame("landing-laid sheet, 3,000 km east and 1,000 km south", {world::Sheet::Main, 6003, -1998});
+		expectSame("Earth-sized main sheet, a few chunks over", {world::Sheet::Main, 8, -2});
+		expectSame("Earth-sized main sheet, 3,000 km east and 1,000 km south", {world::Sheet::Main, 6003, -1998});
 
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
 		expectSame("small wrapping sheet", {world::Sheet::Main, 5, 3});

@@ -1212,7 +1212,7 @@ namespace {
 		ASSERT_FALSE(near.empty());
 		EXPECT_EQ(streamedAt(3, -2), near);
 		EXPECT_EQ(streamedAt(19532, 0), near);
-		EXPECT_EQ(streamedAt(0, -19532), near);
+		EXPECT_EQ(streamedAt(0, -11000), near);
 		EXPECT_EQ(streamedAt(-15000, 11000), near);
 	}
 

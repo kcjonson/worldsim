@@ -5,10 +5,13 @@
 
 #include "systems/TimeSystem.h"
 
+#include <world/coordinates/WorldGrid.h>
+#include <world/planet/PlanetLocator.h>
 #include <worldgen/data/GeneratedWorld.h>
 #include <worldgen/data/PlanetParams.h>
 #include <worldgen/orbit/PlanetClock.h>
 #include <worldgen/orbit/PlanetOrbit.h>
+#include <worldgen/sampling/SheetMapping.h>
 
 #include <memory>
 #include <utility>
@@ -16,6 +19,11 @@
 namespace ecs {
 
 	inline constexpr double kTestPlanetRadiusMeters = 6.371e6;
+
+	/// Where a point is on the test planet: the active grid's main sheet, whose zero is latitude 0, longitude 0.
+	[[nodiscard]] inline world::PlanetLocator testPlanetLocator() {
+		return world::PlanetLocator(world::WorldGrid::active().sheetMapping(kTestPlanetRadiusMeters));
+	}
 
 	/// A planet's orbit with its spin set so the solar day is `solarDaySeconds`, noon at longitude 90 east at planet
 	/// time 0 (06:00 at longitude 0) and the year starting at an equinox. Built once per day length asked for.
@@ -38,7 +46,7 @@ namespace ecs {
 		return {
 			.orbit = std::move(orbit),
 			.clockStart = {.planetTimeOrigin = {}, .clockSecondsAtStart = clockSecondsAtStart, .timeZoneLongitudeDegrees = 0.0},
-			.locator = world::PlanetLocator(kTestPlanetRadiusMeters, {.latDeg = 0.0, .lonDeg = 0.0}),
+			.locator = testPlanetLocator(),
 		};
 	}
 

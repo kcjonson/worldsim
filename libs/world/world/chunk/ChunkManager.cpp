@@ -3,34 +3,41 @@
 #include "world/coordinates/WorldGrid.h"
 
 #include <cedar/utils/Log.h>
+#include <worldgen/sampling/LandingSite.h>
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <optional>
 #include <utility>
 
 namespace world {
 
+	// No landing anchor lies in the last worldgen::kJoinLineMarginRows rows before a join line
+	// (docs/technical/world-coordinates.md 2.4), so nothing a landing loads reaches past it. The drop is at most
+	// kSpawnSearchRadiusMeters from the anchor; from it the camera loads kLandingLoadRadius chunks round the drop's and
+	// each colonist holds kMinAnchorKeepRangeMeters round itself (above a default sight's), so both must stay inside
+	// the margin from an anchor at its row's north edge.
+	static_assert(
+		worldgen::kSpawnSearchRadiusMeters + static_cast<double>(ChunkManager::kLandingLoadRadius * kChunkSize) <=
+			worldgen::kJoinLineMarginRows * kChunkSize,
+		"the camera's load round the drop stays clear of the join line"
+	);
+	static_assert(
+		worldgen::kSpawnSearchRadiusMeters + static_cast<double>(ChunkManager::kMinAnchorKeepRangeMeters) <=
+			worldgen::kJoinLineMarginRows * kChunkSize,
+		"a colonist's hold round the drop stays clear of the join line"
+	);
+
 	namespace {
 
-		// Chunks are held as heldChunkOf numbers them: a point's held chunk, and its metres from that chunk's corner.
-		struct HeldPlace {
-			ChunkCoordinate chunk;
-			glm::dvec2		meters{0.0};
-		};
-
-		HeldPlace heldPlaceOf(WorldPoint point) {
-			const ChunkCoordinate chunk = heldChunkOf(point);
-			return {chunk, offsetExact(WorldPoint(chunk, glm::dvec2(0.0)), point)};
-		}
-
-		/// A block of chunks on one sheet, inclusive; empty when a first is past its last.
+		/// A block of chunks around a centre chunk, in steps from it, inclusive; empty when a first step is past its last.
 		struct ChunkSpan {
-			Sheet	sheet = Sheet::Main;
-			int32_t firstColumn = 0;
-			int32_t firstRow = 0;
-			int32_t lastColumn = -1;
-			int32_t lastRow = -1;
+			ChunkCoordinate center;
+			int32_t			firstColumnStep = 0;
+			int32_t			firstRowStep = 0;
+			int32_t			lastColumnStep = -1;
+			int32_t			lastRowStep = -1;
 
 			bool operator==(const ChunkSpan&) const = default;
 		};
@@ -39,24 +46,21 @@ namespace world {
 		/// `point`. Open, so an anchor exactly `range` from a border doesn't reach across it
 		/// and a keep range of half a chunk holds at most two chunks per axis.
 		ChunkSpan chunksWithin(WorldPoint point, float range) {
-			const HeldPlace place = heldPlaceOf(point);
-			const auto		reach = static_cast<double>(range);
-			const auto		chunkMeters = static_cast<double>(kChunkWorldSize);
-			auto			first = [&](double at) { return static_cast<int32_t>(std::floor((at - reach) / chunkMeters)); };
-			auto			last = [&](double at) { return static_cast<int32_t>(std::ceil((at + reach) / chunkMeters)) - 1; };
-			return {
-				place.chunk.sheet(),
-				place.chunk.column() + first(place.meters.x),
-				place.chunk.row() + first(place.meters.y),
-				place.chunk.column() + last(place.meters.x),
-				place.chunk.row() + last(place.meters.y),
-			};
+			const glm::dvec2 inChunk = point.metersInChunk();
+			const auto		 reach = static_cast<double>(range);
+			const auto		 chunkMeters = static_cast<double>(kChunkWorldSize);
+			auto			 first = [&](double at) { return static_cast<int32_t>(std::floor((at - reach) / chunkMeters)); };
+			auto			 last = [&](double at) { return static_cast<int32_t>(std::ceil((at + reach) / chunkMeters)) - 1; };
+			return {point.chunk(), first(inChunk.x), first(inChunk.y), last(inChunk.x), last(inChunk.y)};
 		}
 
-		void appendSpan(const ChunkSpan& span, std::vector<ChunkCoordinate>& out) {
-			for (int32_t row = span.firstRow; row <= span.lastRow; ++row) {
-				for (int32_t column = span.firstColumn; column <= span.lastColumn; ++column) {
-					out.emplace_back(span.sheet, column, row);
+		/// The span's chunks through the grid, which wraps the column and leaves out a chunk past the sheet's edge.
+		void appendSpan(const WorldGrid& grid, const ChunkSpan& span, std::vector<ChunkCoordinate>& out) {
+			for (int32_t row = span.firstRowStep; row <= span.lastRowStep; ++row) {
+				for (int32_t column = span.firstColumnStep; column <= span.lastColumnStep; ++column) {
+					if (const std::optional<ChunkCoordinate> chunk = grid.neighbor(span.center, column, row)) {
+						out.push_back(*chunk);
+					}
 				}
 			}
 		}
@@ -83,23 +87,17 @@ namespace world {
 		// Integrate any chunks whose generation worker finished
 		pollGeneratedChunks();
 
-		cameraChunk = heldChunkOf(cameraCenter);
+		const WorldGrid& grid = WorldGrid::active();
+		cameraChunk = cameraCenter.chunk();
 		std::vector<ChunkCoordinate> cameraChunks;
-		appendSpan(
-			{cameraChunk.sheet(),
-			 cameraChunk.column() - cameraLoadRadius,
-			 cameraChunk.row() - cameraLoadRadius,
-			 cameraChunk.column() + cameraLoadRadius,
-			 cameraChunk.row() + cameraLoadRadius},
-			cameraChunks
-		);
+		appendSpan(grid, {cameraChunk, -cameraLoadRadius, -cameraLoadRadius, cameraLoadRadius, cameraLoadRadius}, cameraChunks);
 		for (const ChunkCoordinate& coord : cameraChunks) {
 			if (chunks.find(coord) == chunks.end() && (!cameraLoads || cameraLoads(coord))) {
 				loadChunk(coord);
 			}
 		}
 
-		gatherAnchorChunks(anchors);
+		gatherAnchorChunks(grid, anchors);
 		for (const ChunkCoordinate& coord : anchorLoadChunks) {
 			if (chunks.find(coord) == chunks.end()) {
 				loadChunk(coord);
@@ -112,7 +110,7 @@ namespace world {
 		unloadUnheldChunks();
 	}
 
-	void ChunkManager::gatherAnchorChunks(std::span<const ChunkAnchor> anchors) {
+	void ChunkManager::gatherAnchorChunks(const WorldGrid& grid, std::span<const ChunkAnchor> anchors) {
 		anchorLoadChunks.clear();
 		anchorKeepChunks.clear();
 
@@ -124,12 +122,12 @@ namespace world {
 		for (const ChunkAnchor& anchor : anchors) {
 			const ChunkSpan load = chunksWithin(anchor.position, anchorLoadRange(anchor.rangeMeters));
 			if (load != lastLoad) {
-				appendSpan(load, anchorLoadChunks);
+				appendSpan(grid, load, anchorLoadChunks);
 				lastLoad = load;
 			}
 			const ChunkSpan keep = chunksWithin(anchor.position, anchorKeepRange(anchor.rangeMeters));
 			if (keep != lastKeep) {
-				appendSpan(keep, anchorKeepChunks);
+				appendSpan(grid, keep, anchorKeepChunks);
 				lastKeep = keep;
 			}
 		}
@@ -177,7 +175,7 @@ namespace world {
 
 	std::vector<const Chunk*> ChunkManager::getVisibleChunks(WorldPoint low, glm::dvec2 sizeMeters) const {
 		std::vector<const Chunk*> result;
-		for (const ChunkCoordinate& coord : heldChunksCovering(low, sizeMeters)) {
+		for (const ChunkCoordinate& coord : WorldGrid::active().chunksCovering(low, sizeMeters)) {
 			if (const Chunk* chunk = getChunk(coord); chunk != nullptr) {
 				result.push_back(chunk);
 			}
@@ -189,7 +187,7 @@ namespace world {
 		// Sample world data for this chunk (cheap; stays on the main thread)
 		ChunkSampleResult sampleResult = sampler->sampleChunk(coord);
 
-		auto chunk = std::make_unique<Chunk>(coord, std::move(sampleResult), sampler->getWorldSeed(), canopyCover, sampler->grid());
+		auto chunk = std::make_unique<Chunk>(coord, std::move(sampleResult), sampler->getWorldSeed(), sampler->grid(), canopyCover);
 
 		// Generate the 262k tiles on a worker thread: this takes tens of ms per
 		// chunk and used to hitch the frame when scrolling crossed a chunk row.

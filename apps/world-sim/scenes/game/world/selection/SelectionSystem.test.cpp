@@ -107,11 +107,11 @@ namespace {
 		void placeTrees(const std::vector<glm::vec2>& positions) {
 			std::unordered_map<world::ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 			for (const glm::vec2 at : positions) {
-				assets::AsyncChunkPlacementResult& result = byChunk[world::heldChunkOf(ecs::test::pointFromLanding(at))];
-				result.coord = world::heldChunkOf(ecs::test::pointFromLanding(at));
+				const world::ChunkCoordinate	   coord  = ecs::test::pointFromLanding(at).chunk();
+				assets::AsyncChunkPlacementResult& result = byChunk.try_emplace(coord, assets::AsyncChunkPlacementResult{.coord = coord, .grid = world::WorldGrid::active()}).first->second;
 				assets::PlacedEntity tree;
 				tree.defName = kTree;
-				tree.point = ecs::test::pointFromLanding(at);
+				tree.offset = assets::ChunkOffset::of(ecs::test::pointFromLanding(at));
 				result.spatialIndex.insert(tree);
 			}
 			for (auto& [coord, result] : byChunk) {
@@ -223,7 +223,7 @@ TEST_F(SelectionVisibilityTest, AnOrderClickListsPlacedAndSpawnedThingsFrontmost
 	ecs::SpawnedHarvestables spawned;
 	spawned.refresh(seen.world, assets::AssetRegistry::Get());
 
-	const std::vector<assets::PlacedEntity> under = selection->thingsUnder(ecs::test::pointFromLanding(kSeenPoint), spawned);
+	const std::vector<world_sim::ThingUnder> under = selection->thingsUnder(ecs::test::pointFromLanding(kSeenPoint), spawned);
 	ASSERT_EQ(under.size(), 3U);
 	EXPECT_EQ(under[1].point, ecs::test::pointFromLanding(placedAt)) << "the placed tree sorts between the spawned ones";
 	const world::WorldPoint first = under[0].point;

@@ -1,18 +1,17 @@
 #include "PlacedOccluderIndex.h"
 
-#include "SightPoints.h"
-
+#include <core/IntegerDivision.h>
+#include <core/Period.h>
 #include <predicates/Predicates.h>
 
 #include <algorithm>
+#include <cassert>
 
 namespace vision {
 
 	namespace {
-		// The bucket column or row holding `coordinate`, rounding toward minus infinity.
-		std::int64_t bucketOf(std::int64_t coordinate) {
-			return coordinate >= 0 ? coordinate / kOccluderBucketMm : -((-coordinate + kOccluderBucketMm - 1) / kOccluderBucketMm);
-		}
+		// The bucket column or row holding `coordinate`.
+		std::int64_t bucketOf(std::int64_t coordinate) { return geometry::floorDiv(coordinate, kOccluderBucketMm); }
 
 		// Twice the ring's signed area: positive counter-clockwise.
 		geometry::Int128 doubledArea(const geometry::Ring& ring) {
@@ -48,7 +47,8 @@ namespace vision {
 		}
 	} // namespace
 
-	bool PlacedOccluder::within(geometry::Vec2i64 point, std::int64_t radiusMm) const {
+	bool PlacedOccluder::within(geometry::Vec2i64 point, std::int64_t radiusMm, std::int64_t periodMm) const {
+		point = geometry::lift(point, centre, periodMm);
 		if (point.x + radiusMm < low.x || point.x - radiusMm > high.x || point.y + radiusMm < low.y || point.y - radiusMm > high.y) {
 			return false;
 		}
@@ -64,10 +64,17 @@ namespace vision {
 		return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(column)) << 32) | static_cast<std::uint32_t>(row);
 	}
 
-	template <typename Visit> void PlacedOccluderIndex::eachBucket(geometry::Vec2i64 low, geometry::Vec2i64 high, Visit&& visit) {
-		for (std::int64_t column = bucketOf(low.x); column <= bucketOf(high.x); ++column) {
+	// The columns are the period's: a box past the seam reads the columns after it, and one as wide as the period
+	// reads each column once.
+	template <typename Visit> void PlacedOccluderIndex::eachBucket(geometry::Vec2i64 low, geometry::Vec2i64 high, Visit&& visit) const {
+		assert(periodMm % kOccluderBucketMm == 0);
+		const std::int64_t columnsAround = periodMm / kOccluderBucketMm;
+		const std::int64_t firstColumn	 = bucketOf(low.x);
+		const std::int64_t lastColumn	 = columnsAround == 0 ? bucketOf(high.x) : std::min(bucketOf(high.x), firstColumn + columnsAround - 1);
+		for (std::int64_t column = firstColumn; column <= lastColumn; ++column) {
+			const std::int64_t keyed = columnsAround == 0 ? column : column - geometry::floorDiv(column, columnsAround) * columnsAround;
 			for (std::int64_t row = bucketOf(low.y); row <= bucketOf(high.y); ++row) {
-				visit(bucketKey(column, row));
+				visit(bucketKey(keyed, row));
 			}
 		}
 	}
@@ -87,6 +94,11 @@ namespace vision {
 				continue;
 			}
 			geometry::Ring& outline = outlines.emplace_back(counterClockwise(*body.outline));
+			// Each ring is one piece from its first vertex; the body is one piece read from its first ring's.
+			const std::int64_t shift = geometry::liftShift(outline.front().x, outlines.front().front().x, periodMm);
+			for (geometry::Vec2i64& vertex : outline) {
+				vertex.x += shift;
+			}
 			ids.push_back(body.ring);
 			vertices.insert(vertices.end(), outline.begin(), outline.end());
 			bodyConcave = bodyConcave || concave(outline);
@@ -173,7 +185,7 @@ namespace vision {
 		serials.erase(duplicates, end);
 		for (const std::uint64_t serial : serials) {
 			const PlacedOccluder& entry = bySerial.at(serial);
-			if (entry.within(point, radiusMm)) {
+			if (entry.within(point, radiusMm, periodMm)) {
 				out.push_back(&entry);
 			}
 		}

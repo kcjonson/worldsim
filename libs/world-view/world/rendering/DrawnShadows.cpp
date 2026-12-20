@@ -1,5 +1,9 @@
 #include "DrawnShadows.h"
 
+#include <vision/SightPoints.h>
+
+#include <core/Period.h>
+
 #include <glm/geometric.hpp>
 
 #include <algorithm>
@@ -67,6 +71,35 @@ namespace worldview {
 
 	} // namespace
 
+	void DrawnShadows::moveBy(geometry::Vec2i64 offsetMm) {
+		const glm::dvec2 offset = toDouble(offsetMm);
+		const auto		 move = [offset](glm::dvec2& point) { point += offset; };
+		for (CornerEase& ease : eases) {
+			ease.buildCorner = ease.buildCorner + offsetMm;
+			move(ease.apex);
+			move(ease.from);
+			move(ease.target);
+		}
+		move(stillAt);
+		move(bandEye);
+		for (Ring& ring : softRings) {
+			move(ring.builtFrom);
+			for (ValueTriangle& piece : ring.pieces) {
+				for (glm::dvec2& point : piece.points) {
+					move(point);
+				}
+			}
+		}
+		for (ValueTriangle& piece : bandTriangles) {
+			for (glm::dvec2& point : piece.points) {
+				move(point);
+			}
+		}
+		for (EdgeDrawn& edge : edgesDrawn) {
+			move(edge.band.apex);
+		}
+	}
+
 	void DrawnShadows::takeUpEases(const ecs::VisionSystem::SightBodies& bodies) {
 		const std::vector<CornerEase>& running = eases;
 		std::vector<CornerEase>		   next;
@@ -112,15 +145,16 @@ namespace worldview {
 		return (body.source == vision::SightBody::Source::Wall ? std::uint64_t{1} << 63U : 0U) | body.id;
 	}
 
-	std::uint64_t DrawnShadows::outlineOf(const vision::SightBody& body) {
+	std::uint64_t DrawnShadows::outlineOf(const vision::SightBody& body) const {
 		std::uint64_t hash = 1469598103934665603ULL;
 		const auto	  mix = [&hash](std::uint64_t value) {
 			   hash ^= value;
 			   hash *= 1099511628211ULL;
 		};
+		const std::int64_t period = vision::periodMillimeters();
 		for (const geometry::OccluderSegment& edge : body.edges) {
-			mix(static_cast<std::uint64_t>(edge.a.x));
-			mix(static_cast<std::uint64_t>(edge.a.y));
+			mix(static_cast<std::uint64_t>(geometry::reduceX(edge.a.x + lastEyeCentre.x, period)));
+			mix(static_cast<std::uint64_t>(edge.a.y + lastEyeCentre.y));
 		}
 		return hash;
 	}
@@ -267,7 +301,7 @@ namespace worldview {
 	void DrawnShadows::update(
 		const ecs::VisionSystem::SightBodies& bodies,
 		std::uint64_t						  buildRevision,
-		glm::dvec2							  eyeMm,
+		const geometry::Vec2i64&			  eyeMm,
 		double								  walkedMm,
 		double								  seconds,
 		std::span<const geometry::Vec2i64>	  bright,
@@ -277,9 +311,40 @@ namespace worldview {
 		std::uint64_t						  frame
 	) {
 		frameCounts = Counts{};
+		// All held is measured from the last build's eye: a new eye, in this copy or another, moves it to measure from
+		// that one. The offset is the step between the two eyes, so it is small wherever on the planet they are.
+		const geometry::Vec2i64 eyeCentre = bodies.eyeCentre;
+		const bool				newEye = eyeCentre != lastEyeCentre;
+		if (built && newEye) {
+			const std::int64_t shift = geometry::liftShift(lastEyeCentre.x, eyeCentre.x, vision::periodMillimeters());
+			moveBy({lastEyeCentre.x + shift - eyeCentre.x, lastEyeCentre.y - eyeCentre.y});
+		}
+		lastEyeCentre = eyeCentre;
+		// Everything is taken less the eye in integers before any of it is worked in doubles.
+		const bool newBuild = !built || buildRevision != lastBuild;
+		if (newBuild || newEye || localFrom != bodies.bodies) {
+			localFrom = bodies.bodies;
+			localBodies = *bodies.bodies;
+			for (vision::SightBody& body : localBodies) {
+				for (geometry::OccluderSegment& edge : body.edges) {
+					edge = {edge.a - eyeCentre, edge.b - eyeCentre};
+				}
+				for (vision::Face& face : body.faces) {
+					face.from = face.from - eyeCentre;
+					face.to = face.to - eyeCentre;
+				}
+				body.centre = body.centre - eyeCentre;
+			}
+		}
+		localBright.clear();
+		for (const geometry::Vec2i64& point : bright) {
+			localBright.push_back(point - eyeCentre);
+		}
 		frameBodies = bodies;
-		frameEye = eyeMm;
-		frameBright = bright;
+		frameBodies.bodies = &localBodies;
+		frameBodies.eyeCentre = {0, 0};
+		frameEye = toDouble(eyeMm - eyeCentre);
+		frameBright = localBright;
 		framePixelsPerMm = pixelsPerMm;
 		frameTunables = tunables;
 		frameWalkedMm = walkedMm;
@@ -289,8 +354,8 @@ namespace worldview {
 		}
 		// He has stopped once he has stayed within kStillMm of where the window began for kStillSeconds,
 		// once each stop; moving past it starts the window again.
-		if (glm::length(eyeMm - stillAt) > kStillMm) {
-			stillAt = eyeMm;
+		if (glm::length(frameEye - stillAt) > kStillMm) {
+			stillAt = frameEye;
 			stillSeconds = 0.0;
 			stopBuilt = false;
 		} else {
@@ -298,15 +363,14 @@ namespace worldview {
 		}
 		const bool stopped = !stopBuilt && stillSeconds >= kStillSeconds;
 		stopBuilt = stopBuilt || stopped;
-		const bool	  newBuild = !built || buildRevision != lastBuild;
 		std::uint32_t due = 0;
 		if (newBuild) {
-			takeUpEases(bodies);
+			takeUpEases(frameBodies);
 			lastBuild = buildRevision;
-			due |= ringsChangedBy(bodies);
+			due |= ringsChangedBy(frameBodies);
 		}
 		built = true;
-		frameCounts.bandsRebuilt = buildBands(bodies, frameReachLimit, newBuild);
+		frameCounts.bandsRebuilt = buildBands(frameBodies, frameReachLimit, newBuild);
 
 		const bool retuned = !(tunables == softTunables);
 		if (retuned || pixelsPerMm != lookedPixelsPerMm) {
@@ -316,9 +380,9 @@ namespace worldview {
 			// holding a body it takes in or leaves out fall due.
 			const double nearer = std::min(frameReachLimit, lookedReachLimit);
 			const double farther = std::max(frameReachLimit, lookedReachLimit);
-			for (const vision::SightBody& body : *bodies.bodies) {
+			for (const vision::SightBody& body : localBodies) {
 				if (body.kind == vision::BodyKind::Soft) {
-					const double distance = distanceOf(body, eyeMm);
+					const double distance = distanceOf(body, frameEye);
 					if (distance > nearer && distance <= farther) {
 						due |= ringsAt(distance);
 					}
@@ -332,8 +396,8 @@ namespace worldview {
 		for (std::size_t index = 0; index < kSoftRings; ++index) {
 			Ring&		 ring = softRings[index];
 			const double cadence = fraction * nearestOf(index);
-			const bool	 isDue = (due & (1U << index)) != 0U || !ring.built || (stopped && ring.builtFrom != eyeMm) ||
-							   (walkedMm > 0.0 && glm::length(eyeMm - ring.builtFrom) > cadence);
+			const bool	 isDue = (due & (1U << index)) != 0U || !ring.built || (stopped && ring.builtFrom != frameEye) ||
+							   (walkedMm > 0.0 && glm::length(frameEye - ring.builtFrom) > cadence);
 			if (isDue && ring.dueSince == 0) {
 				ring.dueSince = frame;
 			}
