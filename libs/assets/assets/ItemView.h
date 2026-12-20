@@ -57,6 +57,9 @@ namespace assets {
 		/// The largest plan y of its interval's southern edge within its bands (the largest of a merged run);
 		/// the lowest float for the flat strip.
 		float anchorLocalY = 0.0F;
+		/// The largest plan y of its interval's northern edge within its bands (DepthStrip::backLocalY); unused for the
+		/// flat strip.
+		float backLocalY = 0.0F;
 		/// Its screen box relative to the pivot, which holds its triangles at every level.
 		float minX = 0.0F;
 		float maxX = 0.0F;

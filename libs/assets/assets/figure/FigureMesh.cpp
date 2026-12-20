@@ -794,6 +794,10 @@ namespace assets {
 		}
 		result.crown = builder.crown;
 		result.frontGroundY = builder.frontGroundY;
+		for (const auto& vertex : result.mesh.vertices) {
+			result.minX = std::min(result.minX, vertex.x);
+			result.maxX = std::max(result.maxX, vertex.x);
+		}
 		result.orderLoops = builder.loops;
 		if (args.outlineHulls) {
 			const uint8_t reference = referenceDetailLevel(args.figure.detailLevels);

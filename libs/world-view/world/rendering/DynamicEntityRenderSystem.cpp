@@ -30,6 +30,8 @@ namespace worldview {
 void DynamicEntityRenderSystem::update(float deltaTime) {
     renderData.clear();
     partTransformStore.clear();
+    groundSpans.clear();
+    figureRecords.clear();
 
     auto& assetRegistry = assets::AssetRegistry::Get();
     // Last frame's records are gone, so the layouts no item asked for then can go too; every installed item asks for
@@ -110,6 +112,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         // A skeleton figure: its mesh at its pose, one record.
         if (templateRecord.def != nullptr && templateRecord.def->figure != nullptr) {
             if (std::optional<assets::EntitySprite> figure = figures.record(*world, entity, *templateRecord.def, pose)) {
+                figureRecords.push_back({entity, renderData.size()});
                 renderData.push_back(std::move(*figure));
             }
             continue;
@@ -133,7 +136,16 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
                 worldview::pileItem(assetRegistry.getDefinition(appearance.defName)), stack->quantity
             );
             for (std::size_t i = 0; i < pile.count; ++i) {
-                renderData.push_back(pile.sprites[i]);
+                const assets::EntitySprite& sprite = pile.sprites[i];
+                // A pile lies flat and its sprite is drawn about the middle of its ground: the lower half is what a
+                // colonist walking through it stands in.
+                groundSpans.push_back({
+                    .minX = sprite.position.x + bounds.x * sprite.scale,
+                    .maxX = sprite.position.x + (bounds.x + bounds.width) * sprite.scale,
+                    .backY = sprite.position.y + (bounds.y + 0.5F * bounds.height) * sprite.scale,
+                    .frontKey = sprite.anchorY,
+                });
+                renderData.push_back(sprite);
             }
             continue;
         }
@@ -186,6 +198,10 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
 
         renderData.push_back(std::move(placed));
     }
+    // Every item and pile is in, so a figure standing beside one can be keyed after it (skeleton-figures 5.9).
+    for (const FigureRecord& figure : figureRecords) {
+        figures.orderBeside(figure.entity, renderData[figure.record], groundSpans);
+    }
     figures.endFrame();
 }
 
@@ -207,7 +223,16 @@ void DynamicEntityRenderSystem::pushItemStrips(uint32_t templateId, const ecs::A
         placed.templateId = templateId;
         placed.position = position;
         placed.colorTint = appearance.colorTint;
-        placed.anchorY = assets::computeAnchorY(position.y, layout->layout.strips[strip].anchorLocalY, 1.0F);
+        const assets::ItemStrip& cut = layout->layout.strips[strip];
+        placed.anchorY = assets::computeAnchorY(position.y, cut.anchorLocalY, 1.0F);
+        if (!cut.flat) {
+            groundSpans.push_back({
+                .minX = position.x + cut.minX,
+                .maxX = position.x + cut.maxX,
+                .backY = position.y + cut.backLocalY,
+                .frontKey = placed.anchorY,
+            });
+        }
         placed.itemLayout = layout;
         placed.strip = strip;
         placed.layoutGeneration = generation;

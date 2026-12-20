@@ -247,11 +247,23 @@ namespace worldview {
 			const float turn = static_cast<float>(key.turnStep) * kFullTurn / static_cast<float>(figureTurnSteps(density));
 			placed.position -= glm::vec2{-std::sin(turn), std::cos(turn)} * look->lyingLength;
 		}
-		placed.anchorY = restingDrawKey(pose, frame.origin).value_or(assets::figureAnchorY(placed.position.y, clip->lying, mine.mesh->frontGroundY));
+		const std::optional<float> restingKey = restingDrawKey(pose, frame.origin);
+		placed.anchorY = restingKey.value_or(assets::figureAnchorY(placed.position.y, clip->lying, mine.mesh->frontGroundY));
 		placed.figureMesh = &mine.mesh->mesh;
 		mine.position = placed.position;
 		mine.anchorY = placed.anchorY;
+		mine.standing = !clip->lying && !restingKey.has_value();
 		return placed;
+	}
+
+	void FigureDrawing::orderBeside(ecs::EntityID entity, assets::EntitySprite& record, std::span<const assets::GroundSpan> spans) {
+		const auto found = held.find(entity);
+		if (found == held.end() || !found->second.standing) {
+			return;
+		}
+		Held& mine = found->second;
+		mine.anchorY = assets::figureKeyBeside(mine.position.y, mine.position.x + mine.mesh->minX, mine.position.x + mine.mesh->maxX, spans);
+		record.anchorY = mine.anchorY;
 	}
 
 	std::optional<FigureDrawing::Placed> FigureDrawing::placed(ecs::EntityID entity) const {

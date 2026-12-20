@@ -97,6 +97,9 @@ namespace {
 			const StripCut cut = cutDepthStrips(loops, stripConfig());
 			ASSERT_EQ(cut.strips.size(), 4U);
 			EXPECT_EQ(anchorsOf(cut), (std::vector<float>{0.2F, 3.0F, 3.0F, 3.0F}));
+			EXPECT_FLOAT_EQ(cut.strips[0].backLocalY, 0.0F) << "the north wall's northern edge";
+			EXPECT_FLOAT_EQ(cut.strips[1].backLocalY, 0.0F) << "the west wall runs the room's depth";
+			EXPECT_FLOAT_EQ(cut.strips[2].backLocalY, 2.8F) << "the south wall's";
 			EXPECT_TRUE(std::isinf(cut.strips[1].bandMinX)) << "the west wall first of the three";
 			EXPECT_FLOAT_EQ(cut.strips[2].bandMinX, 0.2F);
 			EXPECT_FLOAT_EQ(cut.strips[2].bandMaxX, 3.8F);

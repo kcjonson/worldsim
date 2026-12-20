@@ -63,6 +63,9 @@ namespace assets {
 	struct DepthStrip {
 		/// The largest plan y of its interval's southern edge within its bands (the largest of a merged run).
 		float anchorLocalY = 0.0F;
+		/// The largest plan y of its interval's northern edge within its bands: what stands south of it and north of the
+		/// anchor, in the strip's x range, stands beside the solid and not behind or in front of it.
+		float backLocalY = 0.0F;
 		/// Its box relative to the pivot: with occupants, the screen box that holds their triangles in it at every
 		/// level; without, the plan box of its intervals with the first and last band widened by the outline's half
 		/// width.

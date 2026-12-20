@@ -88,6 +88,22 @@ namespace assets {
 		EXPECT_FLOAT_EQ(figureAnchorY(20.0F, true, 0.9F), 20.9F);
 	}
 
+	// Standing beside a low solid, between its back and front edges, with a hand in its columns, he is keyed just
+	// after it: he cannot be in it, so the hand is over it. Behind it, in front of it, or clear of its columns, his
+	// origin orders him as ever.
+	TEST(WorldDepthSort, AFigureBesideALowSolidIsKeyedAfterIt) {
+		const std::vector<GroundSpan> bed{{.minX = -1.0F, .maxX = 1.0F, .backY = 9.55F, .frontKey = 10.45F}};
+		const float					  after = std::nextafter(10.45F, 11.0F);
+		EXPECT_EQ(figureKeyBeside(10.1F, 0.95F, 1.6F, bed), after) << "past its end, a hand over it";
+		EXPECT_EQ(figureKeyBeside(10.45F, 0.95F, 1.6F, bed), after) << "on its front edge's line";
+		EXPECT_EQ(figureKeyBeside(10.1F, 1.05F, 1.7F, bed), 10.1F) << "clear of its columns";
+		EXPECT_EQ(figureKeyBeside(9.5F, 0.95F, 1.6F, bed), 9.5F) << "behind it";
+		EXPECT_EQ(figureKeyBeside(10.6F, 0.95F, 1.6F, bed), 10.6F) << "in front of it";
+
+		const std::vector<GroundSpan> two{bed[0], {.minX = 1.2F, .maxX = 2.0F, .backY = 9.8F, .frontKey = 10.9F}};
+		EXPECT_EQ(figureKeyBeside(10.1F, 0.95F, 1.6F, two), std::nextafter(10.9F, 11.0F)) << "between two, after the nearer";
+	}
+
 	// A def with a footprint anchors at the footprint's lower edge for the instance's age class (a
 	// tree's trunk foot), not at the lowest thing it draws (contact shadow, grass); without one, at the
 	// mesh's bottom.

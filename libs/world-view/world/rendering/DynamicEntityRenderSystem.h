@@ -52,6 +52,14 @@ private:
     float                             screenPixelsPerMeter = assets::kReferencePixelsPerMeter;
     FigureDrawing                     figures;
 
+    /// A figure's record in renderData, to key once every item is in.
+    struct FigureRecord {
+        ecs::EntityID entity = 0;
+        std::size_t   record = 0;
+    };
+    std::vector<FigureRecord>       figureRecords;
+    std::vector<assets::GroundSpan> groundSpans; // this frame's item strips and pile sprites
+
     // Per-frame backing store for animated entities' per-part transforms. A deque so push_back
     // keeps earlier entries' addresses stable (EntitySprite::partTransforms points in here).
     // Cleared at the top of each update.

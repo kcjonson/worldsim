@@ -46,6 +46,7 @@ namespace assets {
 			StripInterval						  lastInterval;
 			float								  leastAnchor = 0.0F;
 			float								  greatestAnchor = 0.0F;
+			float								  greatestBack = -kInfinity;
 			float								  minY = kInfinity;
 			float								  maxY = -kInfinity;
 			std::map<size_t, std::vector<size_t>> bandsByOccupant;
@@ -375,6 +376,8 @@ namespace assets {
 						intervalRun[index] = runs.size() - 1;
 						currentRuns.push_back(runs.size() - 1);
 					}
+					Run& mine = runs[intervalRun[index]];
+					mine.greatestBack = std::max({mine.greatestBack, interval.north.yAt(bands[band].minX), interval.north.yAt(bands[band].maxX)});
 				}
 				if (cells != nullptr) {
 					for (const Cell& cell : (*cells)[band]) {
@@ -409,6 +412,7 @@ namespace assets {
 			for (const Run& run : runs) {
 				DepthStrip strip;
 				strip.anchorLocalY = run.greatestAnchor;
+				strip.backLocalY = run.greatestBack;
 				strip.minX = bands[run.firstBand].minX - (run.firstBand == 0 ? pad : 0.0F);
 				strip.maxX = bands[run.lastBand].maxX + (run.lastBand + 1 == bands.size() ? pad : 0.0F);
 				strip.minY = run.minY;

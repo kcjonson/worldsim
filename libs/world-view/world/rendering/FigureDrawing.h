@@ -13,6 +13,7 @@
 #include <assets/figure/FigureMesh.h>
 #include <assets/figure/FigurePose.h>
 #include <assets/placement/EntitySprite.h>
+#include <assets/placement/WorldDepthSort.h>
 #include <ecs/CreaturePose.h>
 #include <ecs/EntityID.h>
 #include <world/coordinates/WorldPoint.h>
@@ -21,6 +22,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -83,6 +85,11 @@ namespace worldview {
 		[[nodiscard]] std::optional<assets::EntitySprite>
 		record(ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, const ecs::CreaturePose& pose);
 
+		/// Keys `entity`'s record of this frame, and what `placed` answers for it, after the low solids it stands beside
+		/// (assets::figureKeyBeside), their spans in the record's metres. A figure lying down or resting on an item
+		/// keeps the key it has.
+		void orderBeside(ecs::EntityID entity, assets::EntitySprite& record, std::span<const assets::GroundSpan> spans);
+
 		/// Ends a frame: figures not drawn in it let go of their meshes, and the meshes held shrink to the bound.
 		void endFrame();
 
@@ -126,6 +133,7 @@ namespace worldview {
 			uint64_t								  frame = 0;
 			glm::vec2								  position{0.0F};
 			float									  anchorY = 0.0F;
+			bool									  standing = false; ///< keyed at its origin: not lying, resting on nothing
 		};
 		struct Shape {
 			std::vector<std::vector<glm::vec2>>	   hulls;

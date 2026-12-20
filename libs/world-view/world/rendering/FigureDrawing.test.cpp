@@ -43,6 +43,7 @@ namespace {
 			const std::filesystem::path repo = test_support::repoRoot() / "assets";
 			std::filesystem::copy(repo / "world" / "creatures" / "Human", temporary.path() / "Human");
 			std::filesystem::copy(repo / "world" / "garments", temporary.path() / "garments", std::filesystem::copy_options::recursive);
+			std::filesystem::copy(repo / "world" / "beds" / "StrawBed", temporary.path() / "StrawBed");
 			ASSERT_TRUE(assets::GameViewConfig::Get().loadFromFile(repo / "config", assets::kViewConfigFile));
 			assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 			registry.clear();
@@ -277,4 +278,36 @@ TEST_F(FigureDrawingTest, ASleeperOnTheGroundLiesWhereHeStoodAndIsKeyedAtHisNear
 	EXPECT_NEAR(lying.position.x, standing.position.x - (body.value("spine") + body.value("neck")), 1e-4F) << "his head behind his hips";
 	EXPECT_NEAR(lying.position.y, standing.position.y, 1e-4F);
 	EXPECT_GT(lying.anchorY, lying.position.y) << "some joint lies nearer the viewer than his head";
+}
+
+// Beside a bed, between its back and front edges with an arm over its end, he is drawn after it and is found at
+// that key; behind it, in front of it, and a step clear of it he keeps his own (section 5.9).
+TEST_F(FigureDrawingTest, AStandingFigureBesideAnItemIsKeyedAfterIt) {
+	const ecs::EntityID bed = world.createEntity();
+	ecs::setPosition(world, bed, kLanding + glm::vec2{10.0F, 0.0F});
+	world.addComponent<ecs::Rotation>(bed, ecs::Rotation{0.0F});
+	world.addComponent<ecs::Appearance>(bed, ecs::Appearance{"StrawBed", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+	const ecs::EntityID beside = add({11.3F, 0.1F});
+	const ecs::EntityID behind = add({11.3F, -0.8F});
+	const ecs::EntityID inFront = add({11.3F, 0.8F});
+	const ecs::EntityID clear = add({12.2F, 0.1F});
+	world.update(kFrameSeconds);
+
+	float bedFront = 0.0F;
+	for (const assets::EntitySprite& sprite : render.getRenderData()) {
+		if (sprite.itemLayout != nullptr) {
+			bedFront = std::max(bedFront, sprite.anchorY);
+		}
+	}
+	EXPECT_NEAR(bedFront, 0.45F, 1e-4F);
+	worldview::FigureDrawing& figures = render.figureDrawing();
+	EXPECT_EQ(figures.placed(beside)->anchorY, std::nextafter(bedFront, 1.0F));
+	EXPECT_EQ(figures.placed(behind)->anchorY, figures.placed(behind)->position.y);
+	EXPECT_EQ(figures.placed(inFront)->anchorY, figures.placed(inFront)->position.y);
+	EXPECT_EQ(figures.placed(clear)->anchorY, figures.placed(clear)->position.y);
+	size_t afterBed = 0;
+	for (const assets::EntitySprite& sprite : render.getRenderData()) {
+		afterBed += sprite.figureMesh != nullptr && sprite.anchorY == std::nextafter(bedFront, 1.0F) ? 1 : 0;
+	}
+	EXPECT_EQ(afterBed, 1U) << "his record carries the key";
 }

@@ -54,6 +54,9 @@ namespace assets {
 		/// The largest ground y of the drawn joints, from the origin: the point of a lying figure nearest the viewer,
 		/// which its depth key is (section 5.9).
 		float frontGroundY = 0.0F;
+		/// How far the mesh reaches left and right of the origin: the columns of the screen the figure is drawn in.
+		float minX = 0.0F;
+		float maxX = 0.0F;
 		/// Parts the order had to draw before something they follow (FigureOrder.h); 0 for a clean order.
 		int orderLoops = 0;
 		/// Why there is no mesh: the level is not one of the figure's, or the mesh has more vertices than 16-bit

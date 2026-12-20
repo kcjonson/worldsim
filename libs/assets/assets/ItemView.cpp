@@ -762,6 +762,7 @@ namespace assets {
 		for (DepthStrip& cut : cutDepthStrips(colliderRings, occupants, config).strips) {
 			ItemStrip& strip = layout.strips.emplace_back();
 			strip.anchorLocalY = cut.anchorLocalY;
+			strip.backLocalY = cut.backLocalY;
 			strip.minX = cut.minX;
 			strip.maxX = cut.maxX;
 			strip.minY = cut.minY;
