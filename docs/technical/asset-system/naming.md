@@ -16,6 +16,8 @@ The display name is what the player reads: in the build menu, the info panel, th
 
 A def writes its display name as `<label>`; a def with no `<label>` shows its `defName`. A recipe writes its own `<label>`, the display name of what it makes.
 
+A `<label>` names the one def in Title Case (Red Maple); a `<noun one other>` is the lowercase common word a count uses for it and every def like it (`3 trees`), so it is shared, never the label lowered.
+
 ## defName
 
 A def's `defName` is its key in its registry: unique among every definition in that registry, whatever folder it is in, and every reference to it (a recipe's `thing=` and `<station>`, a dev verb's `def=`, code) uses it as written. A second def with a name already loaded replaces the first, so give every def a name of its own.

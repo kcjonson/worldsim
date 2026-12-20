@@ -305,3 +305,23 @@ TEST_F(GameConfigNamesTest, AThoughtSourceNamingNoActionEntryFailsTheLoad) {
 	const world_sim::GameConfigLoad stray = loadAll();
 	EXPECT_EQ(stray.errors, std::vector<std::string>{"[thoughts] stray.xml: thought 'stray' source 1: no action is called 'human/eats'"});
 }
+
+// A mark kind's badge draws its icon from the icon set in a theme colour: a name either lacks is one error, and no
+// colour at all is one too.
+TEST(MarkKindErrorsTest, AKindsIconAndColourMustBeTheThemes) {
+	assets::EntryLibrary entries;
+	entries.marks.push_back({.id = "chop", .label = "Chop", .icon = "axe", .colour = "mark-chop"});
+	EXPECT_TRUE(world_sim::markKindErrors(entries).empty()) << ::testing::PrintToString(world_sim::markKindErrors(entries));
+
+	entries.marks.push_back({.id = "dig", .label = "Dig", .icon = "shovel", .colour = "mark-mine"});
+	entries.marks.push_back({.id = "fish", .label = "Fish", .icon = "hand", .colour = "mark-fish"});
+	entries.marks.push_back({.id = "pick", .label = "Pick", .icon = "hand", .colour = ""});
+	EXPECT_EQ(
+		world_sim::markKindErrors(entries),
+		(std::vector<std::string>{
+			"[orders] mark dig: no icon named \"shovel\" in the icon set",
+			"[orders] mark fish: no theme colour named \"mark-fish\"",
+			"[orders] mark pick: no theme colour named \"\"",
+		})
+	);
+}

@@ -126,13 +126,6 @@ class SelectionSystem {
 	/// every click; never caches entity pointers across clicks.
 	[[nodiscard]] std::vector<Selection> gatherCandidates(world::WorldPoint point);
 
-	/// Re-resolve the live PlacedEntity a WorldEntitySelection refers to (it carries no
-	/// id): scan the selection's chunk + its 8 neighbors for a matching defName at
-	/// (approximately) the stored position. Returns nullptr when the entity is gone
-	/// (felled / chunk unloaded).
-	/// `indexedIn`, when given, is set to the chunk whose index holds it.
-	[[nodiscard]] const assets::PlacedEntity* resolveWorldEntity(const WorldEntitySelection& sel, world::ChunkCoordinate* indexedIn = nullptr) const;
-
 	ecs::World*								 ecsWorld = nullptr;
 	world::WorldCamera*				 camera = nullptr;
 	assets::PlacementExecutor*		 placementExecutor = nullptr;

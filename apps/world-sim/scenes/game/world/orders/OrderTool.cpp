@@ -1,11 +1,12 @@
 #include "OrderTool.h"
 
+#include "MarkOrder.h"
+
 #include <assets/AssetRegistry.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <world/coordinates/WorldGrid.h>
 
 #include <algorithm>
-#include <utility>
 
 namespace world_sim {
 
@@ -34,6 +35,8 @@ namespace world_sim {
 	}
 
 	OrderPlan planClick(OrderToolPick tool, bool ctrl, std::span<const OrderThing> under) {
+		// The click is on the frontmost thing the tool takes, even when a region's mark is on it: the player pointed at
+		// that thing, so a click there changes nothing rather than reaching past it to one behind.
 		const auto frontmost = std::ranges::find_if(under, [&](const OrderThing& thing) {
 			return tool.cancels() ? playerMarked(thing) : thing.kind == tool.kind;
 		});
@@ -89,14 +92,10 @@ namespace world_sim {
 		return label;
 	}
 
-	std::optional<OrderThing>
-	orderThing(const assets::PlacedEntity& placed, const assets::EntryLibrary& entries, const ecs::MarkRegistry& marks) {
-		const assets::AssetRegistry&   registry = assets::AssetRegistry::Get();
-		const assets::AssetDefinition* definition = registry.getDefinition(placed.defName);
-		if (definition == nullptr || !definition->capabilities.harvestable.has_value()) {
-			return std::nullopt;
-		}
-		const assets::EntryHandle<assets::MarkEntry> kind = entries.findMark(definition->capabilities.harvestable->orderKind);
+	std::optional<OrderThing> orderThing(
+		const assets::PlacedEntity& placed, const assets::EntryLibrary& entries, const assets::AssetRegistry& registry, const ecs::MarkRegistry& marks
+	) {
+		const assets::EntryHandle<assets::MarkEntry> kind = markKindOf(entries, registry, placed.defName);
 		if (!kind.valid()) {
 			return std::nullopt;
 		}
@@ -105,7 +104,7 @@ namespace world_sim {
 			.defNameId = defNameId,
 			.point = placed.point,
 			.kind = kind,
-			.noun = &definition->noun,
+			.noun = &registry.getDefinition(placed.defName)->noun,
 			.mark = marks.find(ecs::placeKey(placed.point, defNameId)),
 		};
 	}
@@ -113,6 +112,7 @@ namespace world_sim {
 	std::vector<OrderThing> orderThingsInBox(
 		const assets::PlacementExecutor&					placement,
 		const assets::EntryLibrary&							entries,
+		const assets::AssetRegistry&						registry,
 		const ecs::MarkRegistry&							marks,
 		world::WorldPoint									low,
 		glm::dvec2											size,
@@ -128,7 +128,7 @@ namespace world_sim {
 				if (seen && !seen(placed->point)) {
 					continue;
 				}
-				if (std::optional<OrderThing> thing = orderThing(*placed, entries, marks)) {
+				if (std::optional<OrderThing> thing = orderThing(*placed, entries, registry, marks)) {
 					things.push_back(*thing);
 				}
 			}
@@ -136,21 +136,68 @@ namespace world_sim {
 		return things;
 	}
 
+	std::vector<OrderThing> orderThingsBetween(
+		const assets::PlacementExecutor&					placement,
+		const assets::EntryLibrary&							entries,
+		const assets::AssetRegistry&						registry,
+		const ecs::MarkRegistry&							marks,
+		world::WorldPoint									corner,
+		world::WorldPoint									opposite,
+		const std::function<bool(world::WorldPoint point)>& seen
+	) {
+		const glm::dvec2 span = world::offsetExact(corner, opposite);
+		return orderThingsInBox(placement, entries, registry, marks, corner + glm::min(span, glm::dvec2(0.0)), glm::abs(span), seen);
+	}
+
 	void OrderTool::pick(OrderToolPick tool) {
 		picked = tool;
-		gesture.cancel();
+		dropPress();
 	}
 
 	void OrderTool::leave() {
+		cancelledPress = cancelledPress || gesture.pending();
 		picked.reset();
-		gesture.cancel();
+		dropPress();
 	}
 
-	std::optional<std::pair<glm::vec2, glm::vec2>> OrderTool::dragRectangle(glm::vec2 pointer, float clickDistancePx) const {
-		if (!active() || !gesture.dragging(pointer, clickDistancePx)) {
+	void OrderTool::escape() {
+		if (gesture.pending()) {
+			cancelledPress = true;
+			dropPress();
+			return;
+		}
+		leave();
+	}
+
+	void OrderTool::press(glm::vec2 screen, world::WorldPoint world) {
+		gesture.press(screen);
+		pressWorld = world;
+	}
+
+	void OrderTool::cancelPress() {
+		dropPress();
+	}
+
+	std::optional<world::WorldPoint> OrderTool::dragAnchor(glm::vec2 pointer, float clickDistancePx) const {
+		if (!active() || !pressWorld.has_value() || !gesture.dragging(pointer, clickDistancePx)) {
 			return std::nullopt;
 		}
-		return std::pair{*gesture.pressPoint(), pointer};
+		return pressWorld;
+	}
+
+	std::optional<OrderRelease> OrderTool::release(glm::vec2 at, float clickDistancePx) {
+		const std::optional<world::WorldPoint> pressedAt = pressWorld;
+		const std::optional<GestureRelease>	   released = gesture.release(at, clickDistancePx);
+		pressWorld.reset();
+		if (!released.has_value() || !pressedAt.has_value()) {
+			return std::nullopt;
+		}
+		return OrderRelease{.end = released->end, .press = *pressedAt};
+	}
+
+	void OrderTool::dropPress() {
+		gesture.cancel();
+		pressWorld.reset();
 	}
 
 } // namespace world_sim

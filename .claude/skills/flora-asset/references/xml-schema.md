@@ -16,6 +16,7 @@ assets/world/flora/<Name>/<name>.svg      <- for simple assets, referenced by <s
 
 - `defName` — unique id, convention `Flora_<Thing>` (e.g. `Flora_TreeOak`).
 - `label` — human name.
+- `noun` (required on a harvestable) — `<noun one="tree" other="trees"/>`, lowercase: what the player calls one of it and several, where a count reads them (the order tools' `Chop 5 trees`). A label names one def (Birch Tree), a count names a group, so every tree shares `tree`, every bush `bush`; things sharing a noun count together. The config load refuses a harvestable without one.
 - `assetType` — `procedural` (Lua) or `simple` (SVG).
 - `generator` (procedural) — `<scriptPath>` + `<params>` (each child is a named float/int/string read by `getFloat`/`getInt`/`getString`).
 - `svgPath` (simple) — SVG filename.
@@ -37,6 +38,7 @@ Biome names must match the worldgen biome ids (e.g. `TemperateDeciduousForest`, 
   <AssetDef>
     <defName>Flora_TreeBirch</defName>
     <label>Birch Tree</label>
+    <noun one="tree" other="trees"/>
     <assetType>procedural</assetType>
 
     <generator>

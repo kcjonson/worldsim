@@ -99,6 +99,7 @@ assets/world/flora/OakTree/
 <AssetDef>
   <defName>OakTree</defName>
   <label>Oak Tree</label>
+  <noun one="tree" other="trees"/>
   <description>A large deciduous tree with spreading branches</description>
 
   <assetType>procedural</assetType>
@@ -260,6 +261,7 @@ To inherit from an asset in a different folder, use `@defName`:
 |---------|----------|-------------|
 | `defName` | Yes | Unique identifier (e.g., `MapleTree`) |
 | `label` | Yes | Human-readable name |
+| `noun` | For a harvestable | `<noun one="tree" other="trees"/>`: what the player calls one and several where a count reads them (`Chop 5 trees`); defs sharing a noun count together. The config load refuses a harvestable without one |
 | `description` | No | Tooltip/documentation text |
 | `assetType` | Yes | `simple`, `procedural`, or `parts` (a player-placed item, see [Rotatable placed items](../rendering/rotatable-placed-items.md#4-asset-schema)) |
 

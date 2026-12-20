@@ -1183,7 +1183,7 @@ namespace world_sim {
 		// The things in reach that a mark of the kind takes, as the order tools find them.
 		std::vector<world_sim::OrderThing> things;
 		const auto						   gather = [&](world::WorldPoint low, glm::dvec2 size) {
-			  for (const world_sim::OrderThing& thing : world_sim::orderThingsInBox(*m_ctx.placementIndex, *m_ctx.entries, registry, low, size)) {
+			  for (const world_sim::OrderThing& thing : world_sim::orderThingsInBox(*m_ctx.placementIndex, *m_ctx.entries, assets::AssetRegistry::Get(), registry, low, size)) {
 				  if (!kind.valid() || thing.kind == kind) {
 					  things.push_back(thing);
 				  }

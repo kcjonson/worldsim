@@ -29,6 +29,19 @@ namespace world_sim {
 		constexpr const char* kHuman = "Human";
 	} // namespace
 
+	std::vector<std::string> markKindErrors(const assets::EntryLibrary& entries) {
+		std::vector<std::string> errors;
+		for (const assets::MarkEntry& kind : entries.marks) {
+			if (std::ranges::none_of(::theme::iconAtlas().names, [&](const sitka::IconName& icon) { return icon.name == kind.icon; })) {
+				errors.push_back(std::format("[orders] mark {}: no icon named \"{}\" in the icon set", kind.id, kind.icon));
+			}
+			if (!::theme::colorNamed(kind.colour).has_value()) {
+				errors.push_back(std::format("[orders] mark {}: no theme colour named \"{}\"", kind.id, kind.colour));
+			}
+		}
+		return errors;
+	}
+
 	GameConfigLoad loadGameConfig(const std::filesystem::path& configRoot, const std::filesystem::path& creaturesRoot) {
 		GameConfigLoad load;
 
@@ -121,15 +134,8 @@ namespace world_sim {
 						}
 					}
 				}
-				// A mark's badge draws its icon from the icon set, in a theme colour.
-				for (const assets::MarkEntry& kind : load.entries.marks) {
-					if (std::ranges::none_of(::theme::iconAtlas().names, [&](const sitka::IconName& icon) { return icon.name == kind.icon; })) {
-						load.errors.push_back(std::format("[orders] mark {}: no icon named \"{}\" in the icon set", kind.id, kind.icon));
-					}
-					if (!kind.colour.empty() && !::theme::colorNamed(kind.colour).has_value()) {
-						load.errors.push_back(std::format("[orders] mark {}: no theme colour named \"{}\"", kind.id, kind.colour));
-					}
-				}
+				std::vector<std::string> markErrors = markKindErrors(load.entries);
+				load.errors.insert(load.errors.end(), markErrors.begin(), markErrors.end());
 				// Every colonist's needs are built from the human's.
 				std::vector<std::string> needErrors = load.needLevels.load(load.entries, kHuman);
 				load.errors.insert(load.errors.end(), needErrors.begin(), needErrors.end());

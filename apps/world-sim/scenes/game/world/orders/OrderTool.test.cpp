@@ -4,12 +4,21 @@
 
 #include "OrderTool.h"
 
+#include "MarkOrder.h"
+
 #include "scenes/game/world/WorldPointer.h"
 
+#include <assets/AssetRegistry.h>
+#include <assets/placement/PlacementExecutor.h>
+#include <assets/placement/SpatialIndex.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/LandingPoints.test.h>
+#include <ecs/ShippedConfig.test.h>
+#include <world/coordinates/WorldGrid.h>
 
 #include <gtest/gtest.h>
+
+#include <unordered_map>
 
 namespace world_sim {
 
@@ -151,30 +160,53 @@ namespace world_sim {
 			.things = {thing(kRockDef, 1.0F, kMine, kRocks), trees[0], thing(kRockDef, 2.0F, kMine, kRocks), trees[1], trees[2]},
 		};
 		EXPECT_EQ(orderCountLabel(kCancelTool, mixed, entries), "Cancel 3 trees, 2 rocks");
+
+		const OrderPlan tied{.change = OrderChange::Unmark, .things = {thing(kRockDef, 1.0F, kMine, kRocks), thing(kBushDef, 2.0F, kHarvest, kBushes)}};
+		EXPECT_EQ(orderCountLabel(kCancelTool, tied, entries), "Cancel 1 rock, 1 bush") << "a tie keeps the order the nouns were met";
+
+		const assets::Noun none;
+		const OrderPlan	   unnamed{
+			   .change = OrderChange::Mark, .things = {thing(kOakDef, 1.0F, kChop, none), thing(kPineDef, 2.0F, kChop, none), trees[0]}
+		   };
+		EXPECT_EQ(orderCountLabel(kChopTool, unnamed, entries), "Chop 2 things, 1 tree") << "a thing with no noun counts as a thing";
 	}
 
-	TEST_F(OrderToolTest, TheToolTakesTheGestureAndEscOrARightClickLeavesIt) {
-		const float clickDistance = 4.0F;
-		OrderTool	tool;
+	TEST_F(OrderToolTest, TheToolTakesTheGestureOnTheWorldAndEscOrARightClickLeavesIt) {
+		const float				clickDistance = 4.0F;
+		const world::WorldPoint pressedAt = ecs::test::pointFromLanding({10.0F, 20.0F});
+		OrderTool				tool;
 		EXPECT_FALSE(tool.active());
 		tool.pick(kChopTool);
 		ASSERT_TRUE(tool.active());
 		EXPECT_EQ(tool.current(), kChopTool);
 
-		tool.press({100.0F, 100.0F});
-		EXPECT_FALSE(tool.dragRectangle({103.0F, 100.0F}, clickDistance).has_value()) << "within the click distance";
-		const auto rectangle = tool.dragRectangle({140.0F, 160.0F}, clickDistance);
-		ASSERT_TRUE(rectangle.has_value());
-		EXPECT_EQ(rectangle->first, glm::vec2(100.0F, 100.0F));
-		const std::optional<GestureRelease> drag = tool.release({140.0F, 160.0F}, clickDistance);
+		tool.press({100.0F, 100.0F}, pressedAt);
+		EXPECT_FALSE(tool.dragAnchor({103.0F, 100.0F}, clickDistance).has_value()) << "within the click distance";
+		EXPECT_EQ(tool.dragAnchor({140.0F, 160.0F}, clickDistance), pressedAt) << "the drag holds where on the world it was pressed";
+		const std::optional<OrderRelease> drag = tool.release({140.0F, 160.0F}, clickDistance);
 		ASSERT_TRUE(drag.has_value());
 		EXPECT_EQ(drag->end, GestureEnd::Drag);
+		EXPECT_EQ(drag->press, pressedAt);
 		EXPECT_TRUE(tool.active()) << "the tool stays on after a drag";
+		EXPECT_FALSE(tool.takeReleaseOfCancelledPress());
 
-		tool.press({100.0F, 100.0F});
+		tool.press({100.0F, 100.0F}, pressedAt);
 		EXPECT_EQ(tool.release({102.0F, 101.0F}, clickDistance)->end, GestureEnd::Click);
 
-		// A right release is a right-click while the tool is on, which leaves it; so does Esc. Either drops the press.
+		// Esc mid-drag drops the drag alone, and its release selects nothing; the next Esc leaves the tool.
+		tool.press({100.0F, 100.0F}, pressedAt);
+		tool.escape();
+		EXPECT_TRUE(tool.active());
+		EXPECT_FALSE(tool.pressPending());
+		EXPECT_FALSE(tool.dragAnchor({140.0F, 160.0F}, clickDistance).has_value());
+		EXPECT_TRUE(tool.takeReleaseOfCancelledPress());
+		EXPECT_FALSE(tool.takeReleaseOfCancelledPress()) << "once";
+		tool.escape();
+		EXPECT_FALSE(tool.active());
+		EXPECT_FALSE(tool.takeReleaseOfCancelledPress()) << "no press was held";
+
+		// A right release is a right-click while the tool is on, which leaves it, and the left press held then
+		// selects nothing on its release.
 		EXPECT_EQ(
 			toolPointerAction(PointerInput::Release, sitka::MouseButton::Right, PointerTarget::World, true, ToolPointer::Gesture, true),
 			PointerAction::RightClick
@@ -183,11 +215,127 @@ namespace world_sim {
 			toolPointerAction(PointerInput::Press, sitka::MouseButton::Left, PointerTarget::World, true, ToolPointer::Gesture, false),
 			PointerAction::DeliverPress
 		);
-		tool.press({100.0F, 100.0F});
+		tool.pick(kChopTool);
+		tool.press({100.0F, 100.0F}, pressedAt);
 		tool.leave();
 		EXPECT_FALSE(tool.active());
 		EXPECT_FALSE(tool.pressPending());
-		EXPECT_FALSE(tool.dragRectangle({140.0F, 160.0F}, clickDistance).has_value());
+		EXPECT_TRUE(tool.takeReleaseOfCancelledPress());
+
+		// A cancelled press whose release lands elsewhere (on the interface) is forgotten once the button is up.
+		tool.pick(kChopTool);
+		tool.press({100.0F, 100.0F}, pressedAt);
+		tool.escape();
+		tool.leftButtonUp();
+		EXPECT_FALSE(tool.takeReleaseOfCancelledPress());
+	}
+
+	namespace {
+		constexpr const char* kOak = "Order_Tool_Test_Oak";
+		constexpr const char* kBerry = "Order_Tool_Test_Berry";
+		constexpr const char* kStone = "Order_Tool_Test_Stone";
+
+		// Registered defs and a real placement index: a tree a chop takes, a bush a harvest takes, and a stone that
+		// is no harvestable at all.
+		class OrderToolWorldTest : public ::testing::Test {
+		  protected:
+			void SetUp() override {
+				define(kOak, "chop", {.one = "tree", .other = "trees"});
+				define(kBerry, "harvest", {.one = "bush", .other = "bushes"});
+				assets::AssetDefinition stone;
+				stone.defName = kStone;
+				stone.label = "Order Tool Test Stone";
+				assets::AssetRegistry::Get().registerTestDefinition(std::move(stone));
+
+				place(kOak, oakAt);
+				place(kOak, edgeOakAt);
+				place(kOak, outsideOakAt);
+				place(kBerry, berryAt);
+				place(kStone, stoneAt);
+				for (auto& [coord, index] : indexes) {
+					assets::AsyncChunkPlacementResult result;
+					result.coord = coord;
+					result.spatialIndex = std::move(index);
+					executor.storeChunkResult(std::move(result));
+				}
+			}
+
+			void TearDown() override { assets::AssetRegistry::Get().clearDefinitions(); }
+
+			static void define(const char* defName, const char* orderKind, assets::Noun noun) {
+				assets::AssetDefinition def;
+				def.defName = defName;
+				def.label = defName;
+				def.noun = std::move(noun);
+				def.capabilities.harvestable = assets::HarvestableCapability{.orderKind = orderKind};
+				assets::AssetRegistry::Get().registerTestDefinition(std::move(def));
+			}
+
+			void place(const char* defName, world::WorldPoint point) {
+				assets::PlacedEntity placed;
+				placed.defName = defName;
+				placed.point = point;
+				indexes[world::heldChunkOf(point)].insert(placed);
+			}
+
+			[[nodiscard]] std::vector<OrderThing> inBox(const std::function<bool(world::WorldPoint point)>& seen = {}) const {
+				return orderThingsInBox(executor, entries(), assets::AssetRegistry::Get(), marks, low, glm::dvec2(4.0, 4.0), seen);
+			}
+
+			[[nodiscard]] static const assets::EntryLibrary& entries() { return ecs::testing::shippedEntries(); }
+
+			const world::WorldPoint low = ecs::test::pointFromLanding({0.0F, 0.0F});
+			const world::WorldPoint oakAt = ecs::test::pointFromLanding({1.0F, 1.0F});
+			const world::WorldPoint edgeOakAt = ecs::test::pointFromLanding({4.0F, 4.0F});
+			const world::WorldPoint outsideOakAt = ecs::test::pointFromLanding({4.5F, 1.0F});
+			const world::WorldPoint berryAt = ecs::test::pointFromLanding({2.0F, 3.0F});
+			const world::WorldPoint stoneAt = ecs::test::pointFromLanding({3.0F, 2.0F});
+			std::unordered_map<world::ChunkCoordinate, assets::SpatialIndex> indexes;
+			assets::PlacementExecutor							   executor{assets::AssetRegistry::Get()};
+			ecs::MarkRegistry									   marks;
+		};
+	} // namespace
+
+	TEST_F(OrderToolWorldTest, TheBoxTakesWhatAKindTakesEdgesIncludedWhereThePlayerHasSeen) {
+		const std::vector<OrderThing> things = inBox();
+		std::vector<world::WorldPoint> points;
+		for (const OrderThing& each : things) {
+			points.push_back(each.point);
+		}
+		EXPECT_EQ(things.size(), 3U) << "the two oaks and the bush; the stone takes no mark and the far oak is outside";
+		EXPECT_NE(std::ranges::find(points, edgeOakAt), points.end()) << "an anchor on the box's edge is in it";
+		EXPECT_EQ(std::ranges::find(points, stoneAt), points.end());
+		EXPECT_EQ(std::ranges::find(points, outsideOakAt), points.end());
+
+		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		for (const OrderThing& each : things) {
+			const std::string& defName = registry.getDefName(each.defNameId);
+			EXPECT_EQ(each.kind, markKindOf(entries(), registry, defName)) << defName;
+			ASSERT_NE(each.noun, nullptr);
+			EXPECT_EQ(each.noun->one, defName == kOak ? "tree" : "bush");
+			EXPECT_EQ(each.mark, nullptr);
+		}
+
+		const std::vector<OrderThing> seen = inBox([this](world::WorldPoint point) { return point != berryAt; });
+		EXPECT_EQ(seen.size(), 2U) << "the bush the player has not seen is left out";
+
+		marks.mark(entries().findMark("chop"), registry.getDefNameId(kOak), oakAt, 0.0);
+		const std::vector<OrderThing> again = inBox();
+		const auto					  oak = std::ranges::find_if(again, [&](const OrderThing& each) { return each.point == oakAt; });
+		ASSERT_NE(oak, again.end());
+		ASSERT_NE(oak->mark, nullptr) << "the mark on a thing comes with it";
+		EXPECT_EQ(oak->mark->kind, entries().findMark("chop"));
+		EXPECT_EQ(planDrag({.kind = entries().findMark("chop")}, false, again).things.size(), 1U) << "the edge oak alone is left to mark";
+	}
+
+	TEST_F(OrderToolWorldTest, AThingNoKindTakesIsNoOrderThing) {
+		assets::PlacedEntity stone;
+		stone.defName = kStone;
+		stone.point = stoneAt;
+		EXPECT_FALSE(orderThing(stone, entries(), assets::AssetRegistry::Get(), marks).has_value());
+		assets::PlacedEntity unknown;
+		unknown.defName = "No_Such_Thing";
+		EXPECT_FALSE(orderThing(unknown, entries(), assets::AssetRegistry::Get(), marks).has_value());
 	}
 
 } // namespace world_sim

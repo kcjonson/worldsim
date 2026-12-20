@@ -574,6 +574,7 @@ namespace assets {
 	};
 
 	/// What the player calls one of a thing, and several, where a count reads them ("Chop 5 trees"): `<noun one other>`.
+	/// Defs that share a noun count together (an oak and a maple are 2 trees), so it is the common word, not the label.
 	struct Noun {
 		std::string one;
 		std::string other;

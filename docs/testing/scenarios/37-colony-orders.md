@@ -35,19 +35,21 @@ Poll `/api/state?what=animals` until it answers 200. Read the colonist's `x`,`y`
 ## Single order from the selection panel
 
 A selected tree, bush, or rock shows one order button, its kind's name while unmarked and "Cancel <kind>" while the
-player's mark is on it. A marked thing shows a round badge above its top with its kind's icon (axe, hand, pick), dimmed
-while the mark waits; the pointer over a dimmed badge reads why.
+player's mark is on it. A marked thing shows a round badge above its top with its kind's icon (axe, hand, pick): a plate
+in the kind's colour while the mark can be worked, a dark plate with a coloured rim while it waits; the pointer over a
+waiting badge reads why.
 
 Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the dev server is on 127.0.0.1:8081.
 
 1. Click a tree near the colonist: the info panel names it and shows one button, "Chop".
-2. Press Chop: the button reads "Cancel chop", and a round badge with an axe sits above the tree's top.
+2. Press Chop: the button reads "Cancel chop", and a round badge with an axe sits above the tree's top, readable as an axe at this zoom.
 3. Read `/api/state?what=marks`: one mark, kind "chop", on that tree.
 4. Zoom out and back in: the badge keeps its size on the screen and stays above the tree.
-5. If the colonist holds no axe, point at the badge: it is dimmed and reads "Needs an axe".
+5. If the colonist holds no axe, point at the badge: its plate is dark with a tan rim and axe, and it reads "Needs: Axe".
 6. Press Cancel chop: the button reads "Chop" again and the badge goes.
 7. Read `what=marks`: no marks.
 8. Click a berry bush: its button reads "Harvest"; a rock's reads "Mine".
+9. Keep a marked tree selected and give the colonist an axe (`/api/dev/give?material=AxePrimitive&n=1&where=colonist`): its badge turns to the tan plate, and once the tree falls the panel shows no Chop button.
 
 ---
 
@@ -62,14 +64,17 @@ Drive the drags with `/api/input` (`ev=down,x,y&ev=move,x,y`, then a screenshot,
 1. Open Orders in the bottom bar: Chop, Harvest, Mine, and Cancel, with no Haul.
 2. Pick Chop.
 3. Press beside a few trees and drag across them, holding the button: a thin rectangle follows the pointer.
-4. Look at the trees in it: each shows a dashed axe badge; bushes and rocks in it show none.
+4. Look at the trees in it: each shows a pale tan badge with a dashed rim and a dark axe, plainly not yet placed; bushes and rocks in it show none.
 5. Look beside the pointer: a label counts them, "Chop 4 trees" (or however many).
 6. Release: the dashed badges become solid, and `/api/state?what=marks` lists that many chop marks.
 7. Drag again over the same trees with nothing new: no label shows.
-8. Hold Ctrl and drag over half of them: their badges turn dashed and faint, and the label reads "Unmark 2 trees".
+8. Hold Ctrl and drag over half of them: their badges turn hollow with a dashed tan rim, and the label reads "Unmark 2 trees".
 9. Release: those badges go, and `what=marks` lists the rest.
 10. Click an unmarked tree: it gets a badge. Click it again: the badge goes.
-11. Press Esc: the tool is off, and a click on a tree selects it.
-12. Pick Cancel and drag over the marked trees and any marked rock: the label reads "Cancel 2 trees" and the release
+11. Press beside a tree and drag, then press Esc with the button still down: the rectangle and count go, but the tool stays on. Release: nothing is selected and no mark changes.
+12. Press Esc again: the tool is off, and a click on a tree selects it.
+13. Pick Cancel and drag over the marked trees and any marked rock: the label reads "Cancel 2 trees" and the release
     takes their marks off.
-13. Right-click: the tool is off.
+14. Right-click: the tool is off.
+15. Pick Chop, press R: the rooms overlay comes on and the tool is off (a click on a tree selects it). Press R
+    again. Pick Chop, press B: the build menu opens and the tool is off.

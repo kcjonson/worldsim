@@ -72,6 +72,7 @@ add_library(world-sim-game STATIC
     scenes/game/world/placement/PlacementMode.cpp
     scenes/game/world/placement/PlacementSystem.cpp
     scenes/game/world/selection/SelectionSystem.cpp
+    scenes/game/world/selection/WorldEntityResolve.cpp
     scenes/game/world/construction/CommittedGeometryCache.cpp
     scenes/game/world/construction/DrawingFeedback.cpp
     scenes/game/world/construction/DrawingStatusHint.cpp

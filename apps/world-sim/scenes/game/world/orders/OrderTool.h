@@ -4,7 +4,8 @@
 // kinds, and Cancel, picked from the Orders menu. A tool takes the Rectangle gesture with no snapping: a drag marks
 // every thing whose anchor is in the rectangle and which its kind takes, a click marks the thing under the pointer or
 // takes the player's mark off it, and Ctrl unmarks. Cancel takes the player's marks of any kind off. No tool touches a
-// region's mark. The tool stays on after a release, until Esc or a right-click leaves it.
+// region's mark. The tool stays on after a release; Esc drops a drag under way and then leaves the tool, and a
+// right-click leaves it at once.
 
 #include "scenes/game/world/RectangleGesture.h"
 
@@ -20,9 +21,11 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace assets {
+	class AssetRegistry;
 	class PlacementExecutor;
 	struct PlacedEntity;
 } // namespace assets
@@ -70,49 +73,98 @@ namespace world_sim {
 	/// Makes the plan's change through the mark registry, the way the selection panel's button does (MarkOrder.h).
 	void applyOrder(ecs::MarkRegistry& marks, const OrderPlan& plan, double now);
 
-	/// The label beside the pointer while dragging: the change and the count of each noun, the most first ("Chop 5
-	/// trees", "Unmark 1 tree", "Cancel 3 trees, 2 rocks"); empty when the plan changes nothing.
+	/// The label beside the pointer while dragging: the change and the count of each noun, the most first and a tie in
+	/// the order the nouns were met ("Chop 5 trees", "Unmark 1 tree", "Cancel 3 trees, 2 rocks"); empty when the plan
+	/// changes nothing.
 	[[nodiscard]] std::string orderCountLabel(OrderToolPick tool, const OrderPlan& plan, const assets::EntryLibrary& entries);
 
-	/// The thing `placed` is to the order tools, from its definition: none when no mark kind takes it.
-	[[nodiscard]] std::optional<OrderThing>
-	orderThing(const assets::PlacedEntity& placed, const assets::EntryLibrary& entries, const ecs::MarkRegistry& marks);
+	/// The thing `placed` is to the order tools, its kind by markKindOf (MarkOrder.h): none when no mark kind takes it.
+	[[nodiscard]] std::optional<OrderThing> orderThing(
+		const assets::PlacedEntity& placed, const assets::EntryLibrary& entries, const assets::AssetRegistry& registry, const ecs::MarkRegistry& marks
+	);
 
 	/// Every placed thing a mark kind takes whose anchor lies in the box from `low`, `size` metres east and north, edges
 	/// included, and which `seen` accepts (every one when it is empty).
 	[[nodiscard]] std::vector<OrderThing> orderThingsInBox(
-		const assets::PlacementExecutor&						 placement,
-		const assets::EntryLibrary&								 entries,
-		const ecs::MarkRegistry&								 marks,
-		world::WorldPoint										 low,
-		glm::dvec2												 size,
+		const assets::PlacementExecutor&					placement,
+		const assets::EntryLibrary&							entries,
+		const assets::AssetRegistry&						registry,
+		const ecs::MarkRegistry&							marks,
+		world::WorldPoint									low,
+		glm::dvec2											size,
 		const std::function<bool(world::WorldPoint point)>& seen = {}
 	);
 
-	/// The tool on, and its gesture.
+	/// The things in the world box with corners `corner` and `opposite`, as orderThingsInBox finds them.
+	[[nodiscard]] std::vector<OrderThing> orderThingsBetween(
+		const assets::PlacementExecutor&					placement,
+		const assets::EntryLibrary&							entries,
+		const assets::AssetRegistry&						registry,
+		const ecs::MarkRegistry&							marks,
+		world::WorldPoint									corner,
+		world::WorldPoint									opposite,
+		const std::function<bool(world::WorldPoint point)>& seen = {}
+	);
+
+	/// A press's release: a click or the end of a drag, and where on the world the press was.
+	struct OrderRelease {
+		GestureEnd		  end = GestureEnd::Click;
+		world::WorldPoint press;
+	};
+
+	/// What a drag's preview is worked out from. The same key makes the same plan, so the preview is only worked out
+	/// again when the rectangle (its press and the pointer, on the world, so the camera too), Ctrl, the tool, the marks,
+	/// or the placed things change.
+	struct OrderPreviewKey {
+		OrderToolPick	  tool;
+		world::WorldPoint press;
+		world::WorldPoint pointer;
+		bool			  ctrl = false;
+		uint64_t		  marksVersion = 0;
+		uint64_t		  placementRevision = 0;
+
+		friend bool operator==(const OrderPreviewKey&, const OrderPreviewKey&) = default;
+	};
+
+	/// The tool on, and its gesture. The press is held on the world as well as on the screen: the click distance is
+	/// measured on the screen, and what the drag takes from the world point, so panning or zooming mid-drag moves the
+	/// rectangle with the ground under it.
 	class OrderTool {
 	  public:
 		/// Turns `tool` on; a press under way is dropped.
 		void pick(OrderToolPick tool);
-		/// Turns the tool off (Esc, a right-click, another tool taking world input).
+		/// Turns the tool off (a right-click, a second Esc, another tool taking world input). A press held then is
+		/// cancelled, so its release selects nothing.
 		void leave();
+		/// Esc: drops a drag under way and keeps the tool on, or with no press held leaves the tool.
+		void escape();
 
 		[[nodiscard]] bool						   active() const { return picked.has_value(); }
 		[[nodiscard]] std::optional<OrderToolPick> current() const { return picked; }
 
-		void			   press(glm::vec2 at) { gesture.press(at); }
-		void			   cancelPress() { gesture.cancel(); }
+		void press(glm::vec2 screen, world::WorldPoint world);
+		/// The press's release will never reach the world (it landed on the interface, or the window lost the focus).
+		void			   cancelPress();
 		[[nodiscard]] bool pressPending() const { return gesture.pending(); }
 
-		/// The rectangle a drag under way spans, press to `pointer`, once the pointer is past the click distance.
-		[[nodiscard]] std::optional<std::pair<glm::vec2, glm::vec2>> dragRectangle(glm::vec2 pointer, float clickDistancePx) const;
+		/// Where on the world a drag under way was pressed, once the pointer at `pointer` is past the click distance.
+		[[nodiscard]] std::optional<world::WorldPoint> dragAnchor(glm::vec2 pointer, float clickDistancePx) const;
 
 		/// The press's release at `at`; none when no press waits.
-		[[nodiscard]] std::optional<GestureRelease> release(glm::vec2 at, float clickDistancePx) { return gesture.release(at, clickDistancePx); }
+		[[nodiscard]] std::optional<OrderRelease> release(glm::vec2 at, float clickDistancePx);
+
+		/// Whether this left release belongs to a press Esc or a right-click cancelled: true once, so it selects nothing.
+		[[nodiscard]] bool takeReleaseOfCancelledPress() { return std::exchange(cancelledPress, false); }
+		/// The left button is up this frame: a cancelled press's release that went elsewhere is forgotten.
+		void leftButtonUp() { cancelledPress = false; }
 
 	  private:
-		std::optional<OrderToolPick> picked;
-		RectangleGesture			 gesture;
+		void dropPress();
+
+		std::optional<OrderToolPick>	 picked;
+		RectangleGesture				 gesture;
+		std::optional<world::WorldPoint> pressWorld;
+		bool							 cancelledPress = false;
 	};
 
 } // namespace world_sim
