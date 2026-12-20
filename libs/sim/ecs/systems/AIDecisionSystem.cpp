@@ -128,12 +128,10 @@ namespace ecs {
 		/// The verdict key of what a task is heading for.
 		[[nodiscard]] PlaceKey verdictKeyOf(const Task& task) {
 			if (task.chain.active()) {
-				// As a query reads its candidates' verdicts: a thing's memory key, a storage container's world key, else the point.
+				// As a query reads its candidates' verdicts: a thing's memory key, a storage container's world key, a creature's
+				// own key, else the point.
 				const ChainTarget& target = task.chain.stepTarget;
-				const PlaceKey*	   place = placeKeyOf(target.identity);
-				return verdictKey(
-					place != nullptr ? std::optional(*place) : std::nullopt, target.resolved() ? target.position : task.workTarget()
-				);
+				return ecs::verdictKeyOf(target.identity, target.resolved() ? target.position : task.workTarget());
 			}
 			return verdictKey(std::nullopt, task.workTarget());
 		}
@@ -422,13 +420,6 @@ namespace ecs {
 
 		const double now = world->getSystem<TimeSystem>().simulationSeconds();
 
-		m_hunted.clear();
-		for (auto [entity, action] : world->view<Action>()) {
-			if (const HuntedCreature* hunted = action.huntedCreature()) {
-				m_hunted.push_back(hunted->creature);
-			}
-		}
-
 		// Process all entities with the required components
 		for (auto [entity, location, needs, memory, task, movementTarget, inventory] :
 			 world->view<Location, NeedsComponent, Memory, Task, MovementTarget, Inventory>()) {
@@ -480,18 +471,7 @@ namespace ecs {
 					} else if (world->hasComponent<WildAnimal>(entity)) {
 						// An animal has no home to go back to: it drops what it was doing, stands, and decides again where it
 						// stands at its interval, not every tick while the ground round it stays unwalkable.
-						if (auto* np = world->getComponent<NavPath>(entity)) {
-							np->valid = false;
-						}
-						movementTarget.active = false;
-						m_claims.retire(task.instanceId);
-						dropRoute(task);
-						if (auto* stale = world->getComponent<Action>(entity)) {
-							stale->clear();
-						}
-						task.clear();
-						task.decideAtInterval = true;
-						task.timeSinceEvaluation = 0.0F;
+						standStill(entity, task, movementTarget);
 					} else if (m_colonyOrigin.has_value()) {
 						// Last-resort guarantee: the mesh has NO walkable face anywhere in range
 						// (nearestPathablePoint found nothing -- a degenerate or all-blocked local
@@ -515,8 +495,9 @@ namespace ecs {
 				}
 			}
 
-			if (!m_hunted.empty() && std::ranges::find(m_hunted, entity) != m_hunted.end()) {
-				holdForHunt(entity, task, movementTarget);
+			// A creature another's action holds (a hunter's kill) stands, starting nothing, until that action is over.
+			if (actionSystem != nullptr && actionSystem->isHeld(entity)) {
+				standStill(entity, task, movementTarget);
 				continue;
 			}
 
@@ -936,19 +917,17 @@ namespace ecs {
 		m_claims.append(entity, task);
 	}
 
-	void AIDecisionSystem::holdForHunt(EntityID entity, Task& task, MovementTarget& movementTarget) {
-		if (task.isActive()) {
-			if (auto* navPath = world->getComponent<NavPath>(entity)) {
-				navPath->valid = false;
-			}
-			m_claims.retire(task.instanceId);
-			dropRoute(task);
-			if (auto* stale = world->getComponent<Action>(entity)) {
-				stale->clear();
-			}
-			task.clear();
+	void AIDecisionSystem::standStill(EntityID entity, Task& task, MovementTarget& movementTarget) {
+		if (auto* navPath = world->getComponent<NavPath>(entity)) {
+			navPath->valid = false;
 		}
 		movementTarget.active = false;
+		m_claims.retire(task.instanceId);
+		dropRoute(task);
+		if (auto* stale = world->getComponent<Action>(entity)) {
+			stale->clear();
+		}
+		task.clear();
 		task.decideAtInterval = true;
 		task.timeSinceEvaluation = 0.0F;
 	}

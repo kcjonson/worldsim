@@ -34,11 +34,14 @@
     <do action="harvest" claims="use"/>
   </chain>
 
-  <!-- The hunter follows the animal as it moves, and once beside it the kill holds it still. The kill holds its use, so
-       two colonists never hunt one animal; the carcass is left where it fell, for storage to haul. -->
+  <!-- The hunter follows the animal while he can see it, and once beside it the kill holds it still. The kill holds its
+       use, so two colonists never hunt one animal; the carcass is left where it fell, for storage to haul. An animal
+       gone mid-kill ends it with nothing left. -->
   <chain id="hunt_marked">
     <go to="source"/>
-    <do action="hunt" claims="use"/>
+    <do action="hunt" claims="use">
+      <ends on="target_gone"/>
+    </do>
   </chain>
 
   <query id="marked_thing">

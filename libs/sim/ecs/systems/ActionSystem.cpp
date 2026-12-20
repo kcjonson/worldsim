@@ -28,6 +28,7 @@ namespace ecs {
 		const float scaledDt = deltaTime * world->getSystem<TimeSystem>().gameTimeScale();
 		forgetGoneWalls();
 		builderStands.clear();
+		held.clear();
 
 		// Process all colonists with the required components.
 		//
@@ -53,6 +54,9 @@ namespace ecs {
 					 .memory = memory,
 					 .inventory = inventory}
 				);
+				if (action.isActive() && action.heldTarget != kInvalidEntity) {
+					held.push_back({.holder = entity, .target = action.heldTarget});
+				}
 				continue;
 			}
 
@@ -71,6 +75,16 @@ namespace ecs {
 			}
 		}
 		m_reportedActions.clear();
+	}
+
+	bool ActionSystem::isHeld(EntityID creature) const {
+		return std::ranges::any_of(held, [&](const HeldTarget& hold) {
+			if (hold.target != creature) {
+				return false;
+			}
+			const Action* action = world->isAlive(hold.holder) ? world->getComponent<Action>(hold.holder) : nullptr;
+			return action != nullptr && action->isActive() && action->heldTarget == creature;
+		});
 	}
 
 	void ActionSystem::actionStarted(EntityID entity, Task& task, Action& action, const Memory& memory) {

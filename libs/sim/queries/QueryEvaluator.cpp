@@ -42,6 +42,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdlib>
+#include <functional>
 #include <limits>
 #include <numbers>
 #include <string_view>
@@ -1001,10 +1002,10 @@ namespace queries {
 			return ecs::routeEndAt(*world.navigation, usedItem, request.position, hisLabel, request.agentRadius, target);
 		}
 
-		/// A thing's or a storage container's verdict is under its place key, anything else's under its point's.
+		/// A thing's or a storage container's verdict is under its place key, a creature's under its own, anything else's under
+		/// its point's.
 		[[nodiscard]] bool hasVerdict(const ecs::TargetIdentity& identity, world::WorldPoint target) const {
-			const ecs::PlaceKey* place = ecs::placeKeyOf(identity);
-			return haveMesh && request.reach != nullptr && request.reach->hasVerdict(place != nullptr ? *place : ecs::placeKey(target, 0));
+			return haveMesh && request.reach != nullptr && request.reach->hasVerdict(ecs::verdictKeyOf(identity, target));
 		}
 
 		[[nodiscard]] bool takes(const ecs::ClaimHolder& holder, bool food) const {
@@ -1942,17 +1943,17 @@ namespace queries {
 		}
 
 		/// The thing a Marked goal works, when the creature remembers it, as a candidate of the goal's marked row `source`; a
-		/// creature it has seen, where it stands now.
+		/// creature it saw lately (the recent-sighting window), where it saw it last. The walk to it follows it from there
+		/// while it is in sight (ActionSystem::sightedAt).
 		void considerMarked(const SourcePlan& source, bool fallbackPhase) {
 			if (const auto* creature = std::get_if<ecs::MoverKey>(&*request.goal->marked)) {
-				const auto			 known = memory.knownDynamicEntities.find(creature->entity);
-				const ecs::Location* live = world.world != nullptr && known != memory.knownDynamicEntities.end()
-												? world.world->getComponent<ecs::Location>(creature->entity)
-												: nullptr;
-				if (live == nullptr) {
+				const auto	 known = memory.knownDynamicEntities.find(creature->entity);
+				const double since = world.now - (world.recentSightingGameMinutes * ecs::kSimulationSecondsPerGameMinute);
+				if (known == memory.knownDynamicEntities.end() || known->second.lastSeenAt < since ||
+					(world.world != nullptr && !world.world->isAlive(creature->entity))) {
 					return;
 				}
-				QueryCandidate candidate = directCandidate(*creature, source, fallbackPhase, live->point);
+				QueryCandidate candidate = directCandidate(*creature, source, fallbackPhase, known->second.lastKnownPosition);
 				candidate.defNameId = known->second.defNameId;
 				considerDefined(candidate, fallbackPhase);
 				return;

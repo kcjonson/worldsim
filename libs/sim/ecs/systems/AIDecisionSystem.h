@@ -684,9 +684,9 @@ private:
 	/// Cancel the task's route still out, if any.
 	void dropRoute(struct Task& task);
 
-	/// A creature a hunter is killing stands still for it: what it was doing is dropped, its route with it, and it
-	/// decides again only once the kill is over (colony-orders.md, Animals and hunting).
-	void holdForHunt(EntityID entity, struct Task& task, struct MovementTarget& movementTarget);
+	/// The creature drops what it was doing, its route with it, and stands, deciding again only at its interval: an animal
+	/// stranded off the mesh, or one an action holds (Action::heldTarget).
+	void standStill(EntityID entity, struct Task& task, struct MovementTarget& movementTarget);
 
 	/// Set the task's nav state. Entering or leaving the failed state (CantFindWayTo) re-files the task
 	/// in this update's index: failed, it holds only the goods it carries; routed again, all its claims.
@@ -1260,9 +1260,6 @@ private:
 	/// ActionSystem's piles by world key, for a remembered pile's live count; read once per update,
 	/// null in a world without an ActionSystem (a pile's count is then unknown)
 	const LoosePileIndex* m_loosePiles = nullptr;
-
-	/// The creatures a hunter's kill is on this update, read before anyone decides.
-	std::vector<EntityID> m_hunted;
 
 	/// Every task's claims: rebuilt when the first colonist decides in an update, then appended to by
 	/// each acceptance in it.

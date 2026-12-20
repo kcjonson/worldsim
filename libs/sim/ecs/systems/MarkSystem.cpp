@@ -48,14 +48,21 @@ namespace ecs {
 	}
 
 	// Each wait is the decision's own gate, asked of the colony as a whole: the tool gate (holdsToolToCut's toolToCut),
-	// regrowth (worldSourceRegrowingUntil), and the reach verdict (SourceReachMemo::hasVerdict). A creature waits only to
-	// be seen: no tool hunts it yet, it regrows nothing, and the way to it moves with it.
+	// regrowth (worldSourceRegrowingUntil), and the reach verdict (SourceReachMemo::hasVerdict). A creature waits to be
+	// seen and for a way to it, its verdict under its own key (creatureVerdictKey); no tool hunts it yet, and it regrows
+	// nothing.
 	MarkWait MarkSystem::waitOf(const Mark& mark, Colony& colony, double now) const {
 		if (const MoverKey* creature = mark.creature()) {
-			const bool seen = std::ranges::any_of(colony.members, [creature](const Colony::Member& member) {
-				return member.memory->knowsDynamicEntity(creature->entity);
-			});
-			return seen ? MarkWait::None : MarkWait::Unseen;
+			const PlaceKey verdict = creatureVerdictKey(creature->entity);
+			bool		   seen = false;
+			bool		   wayKnown = false;
+			for (const Colony::Member& member : colony.members) {
+				if (member.memory->knowsDynamicEntity(creature->entity)) {
+					seen = true;
+					wayKnown = wayKnown || member.reach == nullptr || !member.reach->hasVerdict(verdict);
+				}
+			}
+			return !seen ? MarkWait::Unseen : wayKnown ? MarkWait::None : MarkWait::Unreachable;
 		}
 		const PlaceKey&				 target = std::get<PlaceKey>(mark.target);
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();

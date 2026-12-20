@@ -288,6 +288,8 @@ namespace assets {
 		Pays									 pays = Pays::End;
 		float									 curve = 1.0F;
 		bool									 asleep = false;
+		/// The creature the action is done to stands still while it runs (`holds="target"`): a kill holds its quarry.
+		bool holdsTarget = false;
 		/// The motion clip the creature plays while the action runs (`motion`); empty for none.
 		std::string								 motion;
 		std::optional<ActionTarget>				 on;

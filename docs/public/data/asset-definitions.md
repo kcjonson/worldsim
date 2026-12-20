@@ -186,6 +186,8 @@ A creature the player can mark to hunt (the `hunt` kind in [Marks](marks.md)). T
 | yield | string | - | - | an item's defName | yes | What the hunt leaves, one of it. Without it the capability is skipped; the game's config load fails one naming no item. |
 | durability | number | work units | 40 | - | no | The hunt's work, done at the hunter's Hunting skill rate as a harvest's cut is at Harvesting. |
 
+A work unit is what an untrained worker does in a sixth of a game minute: 10 units a game minute at skill 0, 26 at skill 20 (8% more a level). A durability of 200 is 20 game minutes for an untrained hunter. The `durability` of a harvestable is in the same units.
+
 ### collision
 
 Physical footprint for navigation: a `<rect>` or a `<polygon>`. The rect wins when both are present. A parts def has no `<collision>`; its collider comes from its parts.

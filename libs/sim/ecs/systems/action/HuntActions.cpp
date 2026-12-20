@@ -9,6 +9,7 @@
 #include "../../components/Action.h"
 #include "../../components/Appearance.h"
 #include "../../components/Location.h"
+#include "../../components/Memory.h"
 
 #include <assets/AssetRegistry.h>
 
@@ -18,65 +19,80 @@
 
 namespace ecs {
 
-	ActionSystem::DoStart ActionSystem::buildKill(const ChainTarget& target, Action& started) {
+	ActionSystem::DoStart ActionSystem::buildKill(const ChainActor& actor, const ChainTarget& target, Action& started) {
 		const EntityID creature = target.kind() == ChainTarget::Kind::Mover ? target.entity() : kInvalidEntity;
-		const bool	   alive =
-			creature != kInvalidEntity && world->isAlive(creature) && std::ranges::find(m_killed, creature) == m_killed.end();
-		const auto*					   appearance = alive ? world->getComponent<Appearance>(creature) : nullptr;
+		const auto*	   appearance =
+			   creature != kInvalidEntity && world->isAlive(creature) ? world->getComponent<Appearance>(creature) : nullptr;
 		const assets::AssetDefinition* def =
 			appearance != nullptr ? assets::AssetRegistry::Get().getDefinition(appearance->defName) : nullptr;
 		if (def == nullptr || !def->capabilities.huntable.has_value()) {
 			LOG_DEBUG(Engine, "[Chain] Its kill's target is no huntable creature still about");
 			return DoStart::Ended;
 		}
-		if (const auto* location = world->getComponent<Location>(creature)) {
-			started.targetPosition = location->point;
+		// A walk that ended where the creature was last seen, with it gone from there, finds nothing to kill.
+		if (!besideCreature(actor, target, true)) {
+			LOG_DEBUG(
+				Engine,
+				"[Chain] Entity %llu: the creature it hunts is not where it was last seen",
+				static_cast<unsigned long long>(actor.entity)
+			);
+			return DoStart::Refused;
 		}
+		started.targetPosition = world->getComponent<Location>(creature)->point;
 		if (started.values->duration == assets::ActionDuration::FromDurability) {
 			started.duration = def->capabilities.huntable->durability;
 		}
-		started.rowTarget = HuntedCreature{.creature = creature, .yieldDefName = def->capabilities.huntable->yieldDefName};
+		started.rowTarget = KilledCreature{.creature = creature, .yieldDefName = def->capabilities.huntable->yieldDefName};
 		return DoStart::Started;
 	}
 
 	bool ActionSystem::applyKill(const Action& action) {
-		const HuntedCreature* hunted = action.huntedCreature();
-		if (hunted == nullptr) {
+		const KilledCreature* killing = action.killedCreature();
+		if (killing == nullptr) {
 			return refuseWithoutTarget(action, "kill");
 		}
-		const auto* location = world->isAlive(hunted->creature) && std::ranges::find(m_killed, hunted->creature) == m_killed.end()
-								   ? world->getComponent<Location>(hunted->creature)
-								   : nullptr;
+		// One killed earlier this update is destroyed only as it ends, so it is still alive here; another kill on it is none.
+		const bool	gone = !world->isAlive(killing->creature) || std::ranges::find(killed, killing->creature) != killed.end();
+		const auto* location = gone ? nullptr : world->getComponent<Location>(killing->creature);
 		if (location == nullptr) {
 			LOG_DEBUG(Engine, "[Action] %s: the creature it hunted is gone, so it kills nothing", action.values->id.c_str());
 			return false;
 		}
 		const world::WorldPoint fell = location->point;
 		if (m_onDropResource) {
-			m_onDropResource(hunted->yieldDefName, fell, 1, fell);
+			m_onDropResource(killing->yieldDefName, fell, 1, fell);
+		} else {
+			LOG_WARNING(Engine, "[Action] No drop callback: the %s a kill leaves is lost", killing->yieldDefName.c_str());
 		}
-		// The creature runs this update's chain too, so it goes once the update is over (update()).
-		m_killed.push_back(hunted->creature);
+		killed.push_back(killing->creature);
 		if (auto* marks = world->tryGetSystem<MarkSystem>()) {
-			marks->completed(MoverKey{hunted->creature});
+			marks->completed(MoverKey{killing->creature});
 		}
 		LOG_INFO(
 			Engine,
 			"[Action] Killed %llu, leaving a %s at %s",
-			static_cast<unsigned long long>(hunted->creature),
-			hunted->yieldDefName.c_str(),
+			static_cast<unsigned long long>(killing->creature),
+			killing->yieldDefName.c_str(),
 			pointText(fell).c_str()
 		);
 		return true;
 	}
 
 	void ActionSystem::removeKilled() {
-		for (const EntityID creature : m_killed) {
-			if (world->isAlive(creature)) {
-				world->destroyEntity(creature);
+		if (killed.empty()) {
+			return;
+		}
+		// The update's view walks the component pools by index, and destroying an entity moves another into its slot, so
+		// a creature killed mid-walk goes only once the walk is over.
+		for (const EntityID creature : killed) {
+			world->destroyEntity(creature);
+		}
+		for (auto [entity, memory] : world->view<Memory>()) {
+			for (const EntityID creature : killed) {
+				memory.knownDynamicEntities.erase(creature);
 			}
 		}
-		m_killed.clear();
+		killed.clear();
 	}
 
 } // namespace ecs

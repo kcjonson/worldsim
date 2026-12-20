@@ -24,7 +24,7 @@
 
     <!-- Item properties (when in inventory). Carries are abstract: one carcass is one trip for a colonist. -->
     <item>
-      <stackSize>5</stackSize>
+      <stackSize>1</stackSize>
       <mass>30</mass>
     </item>
 

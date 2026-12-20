@@ -116,7 +116,22 @@ namespace assets::entry_loading {
 		const std::string shortId = declaredId(node, "action");
 		const std::string label = entryLabel("action", shortId);
 		attributesOnly(
-			node, {"id", "label", "seconds", "workFrom", "skill", "hands", "interruptable", "pays", "curve", "asleep", "motion", "on", "script"}, label
+			node,
+			{"id",
+			 "label",
+			 "seconds",
+			 "workFrom",
+			 "skill",
+			 "hands",
+			 "interruptable",
+			 "pays",
+			 "curve",
+			 "asleep",
+			 "holds",
+			 "motion",
+			 "on",
+			 "script"},
+			label
 		);
 		reserveScript(node, label);
 		ActionEntry entry{.id = fullId(shortId), .file = source, .label = node.attribute("label").value()};
@@ -228,6 +243,8 @@ namespace assets::entry_loading {
 			}
 		}
 		entry.asleep = boolean(node, "asleep", label).value_or(false);
+		static constexpr std::array<std::string_view, 1> kHolds = {"target"};
+		entry.holdsTarget = choice(node, "holds", label, kHolds, false).has_value();
 		entry.motion = node.attribute("motion").value();
 		if (!node.attribute("motion").empty() && !isIdPart(entry.motion)) {
 			refuse(label, node, "motion", std::string(kIdPartRule));

@@ -144,6 +144,16 @@ public:
 	[[nodiscard]] int priority() const override { return 350; }
 	[[nodiscard]] const char* name() const override { return "Action"; }
 
+	/// A creature an action holds still, and the creature doing the action.
+	struct HeldTarget {
+		EntityID holder = kInvalidEntity;
+		EntityID target = kInvalidEntity;
+	};
+
+	/// Whether `creature` is held still by an action still running (`holds="target"`): among those this system last
+	/// ran, one whose holder still runs it.
+	[[nodiscard]] bool isHeld(EntityID creature) const;
+
 	/// Set callback for item crafted notifications
 	/// Called with the recipe's label when a colonist finishes crafting something, and whether it
 	/// came out crated (furniture, which waits for the player to place it)
@@ -464,6 +474,13 @@ private:
 	/// reaches the other's own spot.
 	[[nodiscard]] bool besideCreature(const ChainActor& actor, const ChainTarget& target, bool follows) const;
 
+	/// Where the walker places the creature he walks to: a colony member, or one he has seen within kInSightSeconds (or
+	/// holds no sighting of), where it stands; else where he last saw it. None once it no longer exists.
+	[[nodiscard]] std::optional<world::WorldPoint> sightedAt(const ChainActor& actor, EntityID creature) const;
+
+	/// A sighting this recent is the creature in sight: vision passes come several times a game minute at every speed.
+	static constexpr double kInSightSeconds = 60.0;
+
 	/// The `do` step after the current `go`, which acts on what it walks to; null when the next step is anything else.
 	[[nodiscard]] const assets::DoStep* doStepAfterGo(const struct Task& task) const;
 
@@ -504,8 +521,9 @@ private:
 	/// station holds nothing to make.
 	DoStart buildCraft(const ChainTarget& target, Action& started);
 	bool	buildInstall(const ChainActor& actor, const ChainTarget& target, Action& started);
-	/// `<kill>`: Started on a huntable creature still about, timed from its huntable's durability, else Ended.
-	DoStart buildKill(const ChainTarget& target, Action& started);
+	/// `<kill>`: Started on a huntable creature still about and beside the creature, timed from its huntable's durability;
+	/// Ended on one gone or no huntable, Refused while it is out of reach.
+	DoStart buildKill(const ChainActor& actor, const ChainTarget& target, Action& started);
 
 	/// Units of `item` the creature carries toward the chain's root: all it holds of anything but food and tools, of
 	/// those only what its claims carry; all it holds when the chain has no root.
@@ -701,7 +719,8 @@ private:
 	/// the creature is gone.
 	bool applyKill(const struct Action& action);
 
-	/// Destroy the creatures killed this update, once no view of this update iterates them.
+	/// Destroy the creatures killed this update, once no view of this update iterates them, and forget them in every
+	/// memory.
 	void removeKilled();
 
 	/// A craft the `<craft>` service may start: the craft at the station (the recipe's repeated input lines summed) and
@@ -798,7 +817,9 @@ private:
 	std::vector<ActionObserver> m_actionObservers;
 	std::vector<ActionEvent>	m_reportedActions;
 	/// The creatures a `<kill>` killed this update, destroyed as it ends.
-	std::vector<EntityID> m_killed;
+	std::vector<EntityID> killed;
+	/// Each creature an action holds still (`holds="target"`), with the creature doing it, as this system last ran them.
+	std::vector<HeldTarget> held;
 
 	/// Callback for item crafted notifications
 	ItemCraftedCallback m_onItemCrafted = nullptr;

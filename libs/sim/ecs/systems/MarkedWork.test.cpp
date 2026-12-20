@@ -25,6 +25,7 @@
 #include "../components/Memory.h"
 #include "../components/Movement.h"
 #include "../components/Needs.h"
+#include "../components/Skills.h"
 #include "../components/SourceReachMemo.h"
 #include "../components/StorageConfiguration.h"
 #include "../components/Task.h"
@@ -34,6 +35,7 @@
 #include <ecs/TestPlanetClock.test.h>
 
 #include <assets/AssetRegistry.h>
+#include <assets/MemoryConfig.h>
 #include <assets/PriorityConfig.h>
 #include <assets/RecipeRegistry.h>
 #include <assets/placement/PlacementExecutor.h>
@@ -43,9 +45,12 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <unordered_set>
+#include <variant>
 #include <vector>
 
 using ecs::test::fromLanding;
@@ -134,6 +139,8 @@ namespace ecs::test {
 				deer.capabilities.huntable = assets::HuntableCapability{.yieldDefName = "Carcass", .durability = 100.0F};
 				registry.registerTestDefinition(std::move(deer));
 				ASSERT_TRUE(animals.load(ecs::testing::shippedEntries()).empty());
+				// A hunt is taken on a deer seen within the shipped recent-sighting window.
+				ASSERT_TRUE(assets::MemoryConfig::Get().loadFromFile(ecs::testing::repoHuman(), "memory.xml"));
 
 				world = std::make_unique<World>();
 				world->registerSystem<AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), kTestRngSeed);
@@ -172,6 +179,7 @@ namespace ecs::test {
 				world.reset();
 				GoalTaskRegistry::Get().clear();
 				assets::AssetRegistry::Get().clearDefinitions();
+				assets::MemoryConfig::Get().clear();
 			}
 
 			/// Plant things of `def` in the placement index, as world generation would; every one in the chunk of the first.
@@ -258,7 +266,7 @@ namespace ecs::test {
 			/// The hunter's kill is under way: what holds the animal still.
 			bool killing(EntityID colonist) const {
 				const Action* action = world->getComponent<Action>(colonist);
-				return hunting(colonist) && action->isActive() && action->huntedCreature() != nullptr;
+				return hunting(colonist) && action->isActive() && action->killedCreature() != nullptr;
 			}
 
 			[[nodiscard]] uint32_t carcassesDropped() const {
@@ -656,15 +664,107 @@ namespace ecs::test {
 		createColonist({0.0F, 0.0F}, {});
 		const EntityID deer = spawnDeer({6.0F, 0.0F});
 		const uint64_t goal = markDeer(deer).goalId;
+		markTree({20.0F, 0.0F});
 		world->update(0.016F);
 		ASSERT_TRUE(marks->registry().marked(MoverKey{deer}));
 		EXPECT_EQ(marks->registry().find(MoverKey{deer})->wait, MarkWait::Unseen);
 		EXPECT_EQ(GoalTaskRegistry::Get().getGoal(goal)->status, GoalStatus::NoSource);
+		// One store, places first, then creatures (MarkTarget's order).
+		ASSERT_EQ(marks->registry().all().size(), 2U);
+		EXPECT_TRUE(std::holds_alternative<PlaceKey>(marks->registry().all().begin()->first));
+		EXPECT_TRUE(std::holds_alternative<MoverKey>(std::prev(marks->registry().all().end())->first));
 
 		world->destroyEntity(deer);
 		world->update(0.016F);
 		EXPECT_FALSE(marks->registry().marked(MoverKey{deer}));
 		EXPECT_EQ(GoalTaskRegistry::Get().getGoal(goal), nullptr);
+	}
+
+	// A deer that dies some other way while the hunter kills it ends the kill: he stops, and nothing is left.
+	TEST_F(MarkedWorkTest, ADeerGoneMidKillEndsItWithNothingLeft) {
+		const EntityID colonist = createColonist({0.0F, 0.0F}, {});
+		const EntityID deer = spawnDeer({6.0F, 0.0F}, colonist);
+		markDeer(deer);
+		ASSERT_TRUE(runUntil([&] { return killing(colonist); })) << "precondition: the kill starts";
+		world->destroyEntity(deer);
+		EXPECT_TRUE(runUntil([&] { return !hunting(colonist); }, 10)) << "kept killing a deer that is gone";
+		EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive());
+		EXPECT_EQ(carcassesDropped(), 0U);
+		EXPECT_FALSE(marks->registry().marked(MoverKey{deer}));
+	}
+
+	// Two colonists who both see a marked deer: one hunts it (the kill holds its use), and it leaves one carcass.
+	TEST_F(MarkedWorkTest, TwoHuntersKillOneDeerOnce) {
+		const EntityID first = createColonist({0.0F, 0.0F}, {});
+		const EntityID second = createColonist({0.0F, 2.0F}, {});
+		const EntityID deer = spawnDeer({6.0F, 0.0F}, first);
+		world->getComponent<Memory>(second)->rememberDynamicEntity(
+			deer, assets::AssetRegistry::Get().getDefNameId(kDeer), world->getComponent<Location>(deer)->point, simulationSeconds(*world)
+		);
+		markDeer(deer);
+		ASSERT_TRUE(runUntil([&] { return !world->isAlive(deer); })) << "the deer was never killed";
+		EXPECT_FALSE(killing(first) && killing(second));
+		runUntil([] { return false; }, 120);
+		EXPECT_EQ(carcassesDropped(), 1U);
+	}
+
+	// The hunt's length is the deer's durability at the hunter's Hunting rate, as a cut's is at Harvesting.
+	TEST_F(MarkedWorkTest, AHuntIsShorterForASkilledHunter) {
+		const EntityID colonist = createColonist({0.0F, 0.0F}, {});
+		Skills		   skills;
+		skills.setLevel("Hunting", 10.0F);
+		world->addComponent<Skills>(colonist, skills);
+		const EntityID deer = spawnDeer({6.0F, 0.0F}, colonist);
+		markDeer(deer);
+		ASSERT_TRUE(runUntil([&] { return killing(colonist); })) << "precondition: the kill starts";
+		const float duration = world->getComponent<Action>(colonist)->duration;
+		EXPECT_FLOAT_EQ(duration, 100.0F / harvestWorkRate(10.0F));
+		EXPECT_LT(duration, 100.0F / harvestWorkRate(0.0F));
+	}
+
+	// The hunter goes to where he last saw the deer, not where it is now: with it gone from there and out of his sight he
+	// finds nothing, kills nothing, and never walks to where it went.
+	TEST_F(MarkedWorkTest, AHunterGoesWhereHeLastSawTheDeerAndGivesUpWhenItIsGone) {
+		const EntityID			colonist = createColonist({0.0F, 0.0F}, {});
+		const EntityID			deer = spawnDeer({6.0F, 0.0F}, colonist);
+		const world::WorldPoint wentTo = kLanding + glm::vec2(40.0F, 0.0F);
+		ecs::setPosition(*world, deer, wentTo);
+		// Past the in-sight window (ActionSystem::kInSightSeconds) with no sighting since.
+		runUntil([] { return false; }, 90, deer);
+		markDeer(deer);
+		bool  tookTheHunt = false;
+		float nearest = 1.0e9F;
+		runUntil(
+			[&] {
+				tookTheHunt = tookTheHunt || hunting(colonist);
+				nearest = std::min(nearest, glm::length(world::offset(world->getComponent<Location>(colonist)->point, wentTo)));
+				return false;
+			},
+			600,
+			deer
+		);
+		EXPECT_TRUE(tookTheHunt) << "he never set out for where he saw it";
+		EXPECT_GT(nearest, 20.0F) << "he walked to where the deer went, which he never saw";
+		EXPECT_TRUE(world->isAlive(deer));
+		EXPECT_EQ(carcassesDropped(), 0U);
+	}
+
+	// No known way to a deer is a verdict under the deer's own key, so it holds wherever the deer walks, and the mark
+	// reads unreachable as a place's does.
+	TEST_F(MarkedWorkTest, AHuntMarkWithNoKnownWayReadsUnreachableWhereverTheDeerGoes) {
+		const EntityID colonist = createColonist({0.0F, 0.0F}, {});
+		const EntityID deer = spawnDeer({6.0F, 0.0F}, colonist);
+		EXPECT_EQ(
+			verdictKeyOf(MoverKey{deer}, kLanding + glm::vec2(6.0F, 0.0F)), verdictKeyOf(MoverKey{deer}, kLanding + glm::vec2(30.0F, 9.0F))
+		);
+		world->getComponent<SourceReachMemo>(colonist)->recordVerdict(
+			creatureVerdictKey(deer), {.beliefVersion = world->getComponent<Memory>(colonist)->beliefVersion}, 0
+		);
+		markDeer(deer);
+		ASSERT_TRUE(runUntil([&] { return marks->registry().find(MoverKey{deer})->wait == MarkWait::Unreachable; }, 40, colonist));
+		ecs::setPosition(*world, deer, kLanding + glm::vec2(30.0F, 9.0F));
+		runUntil([] { return false; }, 40, colonist);
+		EXPECT_EQ(marks->registry().find(MoverKey{deer})->wait, MarkWait::Unreachable);
 	}
 
 } // namespace ecs::test

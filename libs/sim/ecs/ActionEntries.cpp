@@ -168,6 +168,7 @@ namespace ecs {
 			values.pays = entry.pays;
 			values.curve = entry.curve;
 			values.asleep = entry.asleep;
+			values.holdsTarget = entry.holdsTarget;
 			values.motion = entry.motion;
 			if (entry.duration == ActionDuration::FromDurability) {
 				values.skill = entry.skill;

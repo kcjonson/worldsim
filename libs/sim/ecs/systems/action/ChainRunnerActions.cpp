@@ -172,10 +172,13 @@ namespace ecs {
 		} else if (installs) {
 			built = buildInstall(actor, target, started);
 		} else if (kills) {
-			const DoStart kill = buildKill(target, started);
+			const DoStart kill = buildKill(actor, target, started);
 			if (kill != DoStart::Started) {
 				return kill;
 			}
+		}
+		if (values.holdsTarget && target.kind() == ChainTarget::Kind::Mover) {
+			started.heldTarget = target.entity();
 		}
 		if (!built) {
 			return DoStart::Refused;
