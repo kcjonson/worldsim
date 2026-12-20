@@ -336,13 +336,13 @@ Event notifications appear as toast-style popups rising from the bottom-right co
 
 ## 7. Inspect Panel (Bottom-Left)
 
-The generic inspection area. Shows brief details for whatever the player has selected. Appears **above** the debug info text currently shown in the bottom-left.
+The generic inspection area. Shows brief details for whatever the player has selected.
 
 ### 7.1 Panel Behavior
 
 - **Hidden** when nothing selected
 - **Appears** when player selects any entity (colonist, production entity, item, world entity)
-- **Positioned** bottom-left, above the debug/game info text
+- **Positioned** bottom-left
 - **Dismissible** via Escape key or clicking empty space
 - **Brief** — detailed information lives in modal dialogs, not here
 
@@ -620,9 +620,9 @@ Every gameplay bar action should have a hotkey:
 
 ---
 
-## 10. Debug/Game Info (Bottom-Left, Below Inspect)
+## 10. Debug/Game Info (Top-Left, Beside the Roster)
 
-Existing debug information display. Stays in its current position.
+Dev-build debug information, at the top left just right of the colonist roster, clear of every HUD panel.
 
 ```
 ┌────────────────────┐
@@ -633,7 +633,7 @@ Existing debug information display. Stays in its current position.
 └────────────────────┘
 ```
 
-This appears below the Inspect Panel when one is open, or alone in the bottom-left when nothing is selected.
+It stays in place whatever is selected; the Inspect Panel at the bottom left never covers it.
 
 ---
 
