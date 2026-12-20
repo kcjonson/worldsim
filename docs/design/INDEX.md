@@ -23,6 +23,7 @@ This directory contains game design documents describing **what** we're building
 
 - **[Game Overview](./game-overview.md)** — Core concept, world mechanics
 - **[Visual Style](./visual-style.md)** — Art direction, aesthetics
+- **[Game Naming](./game-naming.md)** — Shipping-title search: direction, test list, availability
 - **[Sound Design](./sound-design.md)** — Audio direction (stub, collecting thoughts)
 - **[UI Design](./ui/INDEX.md)** — Interface design system, screen specs, mocks
 
