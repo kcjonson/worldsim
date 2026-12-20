@@ -58,7 +58,7 @@ private:
         std::size_t   record = 0;
     };
     std::vector<FigureRecord>       figureRecords;
-    std::vector<assets::GroundSpan> groundSpans; // this frame's item strips and pile sprites
+    std::vector<assets::GroundSpan> groundSpans; // this frame's item strips, pile sprites, and still sprites with no footprint
 
     // Per-frame backing store for animated entities' per-part transforms. A deque so push_back
     // keeps earlier entries' addresses stable (EntitySprite::partTransforms points in here).

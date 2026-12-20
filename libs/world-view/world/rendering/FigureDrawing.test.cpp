@@ -44,6 +44,7 @@ namespace {
 			std::filesystem::copy(repo / "world" / "creatures" / "Human", temporary.path() / "Human");
 			std::filesystem::copy(repo / "world" / "garments", temporary.path() / "garments", std::filesystem::copy_options::recursive);
 			std::filesystem::copy(repo / "world" / "beds" / "StrawBed", temporary.path() / "StrawBed");
+			std::filesystem::copy(repo / "world" / "flora" / "BerryBush", temporary.path() / "BerryBush");
 			ASSERT_TRUE(assets::GameViewConfig::Get().loadFromFile(repo / "config", assets::kViewConfigFile));
 			assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 			registry.clear();
@@ -310,4 +311,30 @@ TEST_F(FigureDrawingTest, AStandingFigureBesideAnItemIsKeyedAfterIt) {
 		afterBed += sprite.figureMesh != nullptr && sprite.anchorY == std::nextafter(bedFront, 1.0F) ? 1 : 0;
 	}
 	EXPECT_EQ(afterBed, 1U) << "his record carries the key";
+}
+
+// A bush has no footprint and is keyed at its sprite's lower edge, so a colonist picking from its side would be drawn
+// under it wherever he stood. Nearer the viewer than its middle, reaching into it, he is drawn after it; behind its
+// middle it covers him.
+TEST_F(FigureDrawingTest, AStandingFigureBesideABushIsKeyedAfterItFromItsMiddleForward) {
+	const ecs::EntityID bush = world.createEntity();
+	ecs::setPosition(world, bush, kLanding + glm::vec2{10.0F, 0.0F});
+	world.addComponent<ecs::Rotation>(bush, ecs::Rotation{0.0F});
+	world.addComponent<ecs::Appearance>(bush, ecs::Appearance{"Flora_BerryBush", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+	const ecs::EntityID nearer = add({9.62F, 0.1F});
+	const ecs::EntityID further = add({9.62F, -0.1F});
+	const ecs::EntityID clear = add({8.9F, 0.1F});
+	world.update(kFrameSeconds);
+
+	float bushKey = 0.0F;
+	for (const assets::EntitySprite& sprite : render.getRenderData()) {
+		if (sprite.figureMesh == nullptr) {
+			bushKey = sprite.anchorY;
+		}
+	}
+	EXPECT_GT(bushKey, 0.2F) << "the lower edge of a sprite drawn about its middle";
+	worldview::FigureDrawing& figures = render.figureDrawing();
+	EXPECT_EQ(figures.placed(nearer)->anchorY, std::nextafter(bushKey, 1.0F));
+	EXPECT_EQ(figures.placed(further)->anchorY, figures.placed(further)->position.y);
+	EXPECT_EQ(figures.placed(clear)->anchorY, figures.placed(clear)->position.y);
 }

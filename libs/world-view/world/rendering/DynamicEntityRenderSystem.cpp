@@ -154,6 +154,17 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         placed.scale = appearance.scale;
         placed.colorTint = appearance.colorTint;
         placed.anchorY = worldview::dynamicDrawKey(assetRegistry, defName, templateRecord, placed.traits.ageClass, placed.position.y, placed.scale);
+        // A thing with no footprint that does not move (a bush) stands in ground a colonist can stand in too, as a
+        // pile does: its sprite is keyed at its lower edge, and its lower half is the ground a figure beside it is in.
+        if (templateRecord.def != nullptr && templateRecord.def->collisionFor(placed.traits.ageClass).type == assets::CollisionShapeType::None &&
+            world->getComponent<ecs::AgentRadius>(entity) == nullptr) {
+            groundSpans.push_back({
+                .minX = placed.position.x + bounds.x * placed.scale,
+                .maxX = placed.position.x + (bounds.x + bounds.width) * placed.scale,
+                .backY = placed.position.y + (bounds.y + 0.5F * bounds.height) * placed.scale,
+                .frontKey = placed.anchorY,
+            });
+        }
 
         // Motion: the walk clip while it moves, else the clip of what it is doing, else the rest pose on the
         // fast instanced path. The clip's cycle runs at the player's speed, by metres walked or by seconds.
