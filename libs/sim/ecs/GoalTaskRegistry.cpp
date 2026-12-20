@@ -235,6 +235,8 @@ namespace ecs {
 		typeToGoals.clear();
 		ownerToGoals.clear();
 		parentToChildren.clear();
+		markedPlaces.clear();
+		markedCreatures.clear();
 		nextGoalId = 1;
 		nextClaimSeq = 1;
 		++removalCount;
@@ -530,6 +532,14 @@ namespace ecs {
 		if (goal.parentGoalId.has_value()) {
 			parentToChildren[goal.parentGoalId.value()].insert(goal.id);
 		}
+
+		if (goal.marked.has_value()) {
+			if (const auto* place = std::get_if<PlaceKey>(&goal.marked->key)) {
+				markedPlaces.try_emplace(goal.marked->kind.index, kMarkedPlaceCellSize).first->second.insert(goal.id, placeKeyCentre(*place));
+			} else {
+				markedCreatures.insert(goal.id);
+			}
+		}
 	}
 
 	void GoalTaskRegistry::removeFromIndices(const GoalTask& goal) {
@@ -564,6 +574,16 @@ namespace ecs {
 				if (parentIt->second.empty()) {
 					parentToChildren.erase(parentIt);
 				}
+			}
+		}
+
+		if (goal.marked.has_value()) {
+			if (const auto* place = std::get_if<PlaceKey>(&goal.marked->key)) {
+				if (const auto places = markedPlaces.find(goal.marked->kind.index); places != markedPlaces.end()) {
+					places->second.erase(goal.id, placeKeyCentre(*place));
+				}
+			} else {
+				markedCreatures.erase(goal.id);
 			}
 		}
 	}

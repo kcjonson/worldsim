@@ -1414,7 +1414,7 @@ namespace ecs {
 		// Each work entry once per goal of its type and, for goals that take items, per item the goal still wants, in goal
 		// id order: an available goal, and a root waiting on its materials for work that brings goods to it or crafts (the
 		// craft's row reads its station). A child goal waiting is not worked for, and nothing is worked for a goal whose
-		// root has nowhere to stand.
+		// root has nowhere to stand. Work on marks reads the marks nearest him first (offerMarkedWork).
 		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
 		const std::size_t		firstOffer = chainOffers.size();
 		for (std::size_t workIndex = 0; workIndex < library->work.size(); ++workIndex) {
@@ -1424,17 +1424,17 @@ namespace ecs {
 			if (!roots && !resolved.goalType.has_value()) {
 				continue;
 			}
-			const auto offered = [&resolved](const GoalTask& goal) {
-				return goal.status == GoalStatus::Available ||
-					   ((resolved.bringsGoods || resolved.crafts) && goal.status == GoalStatus::Blocked && !goal.parentGoalId.has_value());
-			};
+			if (!roots && *resolved.goalType == GoalType::Marked && work.mark.has_value() && !resolved.gatheringLeg.has_value()) {
+				offerMarkedWork(decision, workIndex, trace);
+				continue;
+			}
 			goalOrder.clear();
 			for (const GoalType type : kGoalTypes) {
-				if (roots || type == *resolved.goalType) {
+				// A mark's goal is no root that work for any root serves (workRootKindOf).
+				if (roots ? type != GoalType::Marked : type == *resolved.goalType) {
 					goals.forEachGoalOfType(type, [&](const GoalTask& goal) {
 						// Work for any root serves a build site, a crafting station, or a storage container.
-						const bool servedRoot = !roots || (!goal.parentGoalId.has_value() && workRootKindOf(goal) != assets::kWorkRootKinds);
-						if (offered(goal) && servedRoot) {
+						if (!roots || (!goal.parentGoalId.has_value() && workRootKindOf(goal) != assets::kWorkRootKinds)) {
 							goalOrder.push_back(goal.id);
 						}
 					});
@@ -1442,32 +1442,124 @@ namespace ecs {
 			}
 			std::sort(goalOrder.begin(), goalOrder.end());
 			for (const uint64_t goalId : goalOrder) {
-				const GoalTask* goal = goals.getGoal(goalId);
-				const GoalTask* root = goals.getGoal(goals.rootOf(goalId));
-				if (goal == nullptr || root == nullptr || root->status == GoalStatus::NowhereToStand) {
-					continue;
-				}
-				// Marked work works the marks of its own kind.
-				if (work.mark.has_value() && (!goal->marked.has_value() || goal->marked->kind != work.mark->handle)) {
-					continue;
-				}
-				const bool stocking = goal->owner == GoalOwner::StorageGoalSystem;
-				if (!work.sourceCarried && !stocking && goal->acceptedDefNameIds.empty()) {
-					// A pile pickup or a withdraw for a goal naming no item has nothing to fetch.
-					const bool fetchesItems = resolved.withdraws || resolved.gatheringLeg == GatheringLeg::Pile;
-					if (fetchesItems && goal->yieldDefNameId == 0) {
-						continue;
-					}
-					offerWork(decision, workIndex, *goal, *root, goal->yieldDefNameId, trace);
-					continue;
-				}
-				collectWorkItems(decision, resolved, work.sourceCarried, *goal);
-				for (const uint32_t item : workItems) {
-					offerWork(decision, workIndex, *goal, *root, item, trace);
+				if (const GoalTask* goal = goals.getGoal(goalId)) {
+					offerWorkFor(decision, workIndex, *goal, trace);
 				}
 			}
 		}
 		rankGatheringLegs(decision.currentTask, firstOffer, trace);
+	}
+
+	void AIDecisionSystem::offerWorkFor(const ChainDecision& decision, std::size_t workIndex, const GoalTask& goal, DecisionTrace& trace) {
+		const assets::WorkEntry& work = library->work[workIndex];
+		const WorkChains&		 resolved = workChains[workIndex];
+		const bool				 offered = goal.status == GoalStatus::Available ||
+								 ((resolved.bringsGoods || resolved.crafts) && goal.status == GoalStatus::Blocked && !goal.parentGoalId.has_value());
+		if (!offered) {
+			return;
+		}
+		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
+		const GoalTask*			root = goals.getGoal(goals.rootOf(goal.id));
+		if (root == nullptr || root->status == GoalStatus::NowhereToStand) {
+			return;
+		}
+		// Marked work works the marks of its own kind.
+		if (work.mark.has_value() && (!goal.marked.has_value() || goal.marked->kind != work.mark->handle)) {
+			return;
+		}
+		const bool stocking = goal.owner == GoalOwner::StorageGoalSystem;
+		if (!work.sourceCarried && !stocking && goal.acceptedDefNameIds.empty()) {
+			// A pile pickup or a withdraw for a goal naming no item has nothing to fetch.
+			const bool fetchesItems = resolved.withdraws || resolved.gatheringLeg == GatheringLeg::Pile;
+			if (fetchesItems && goal.yieldDefNameId == 0) {
+				return;
+			}
+			offerWork(decision, workIndex, goal, *root, goal.yieldDefNameId, trace);
+			return;
+		}
+		collectWorkItems(decision, resolved, work.sourceCarried, goal);
+		for (const uint32_t item : workItems) {
+			offerWork(decision, workIndex, goal, *root, item, trace);
+		}
+	}
+
+	void AIDecisionSystem::offerMarkedWork(const ChainDecision& decision, std::size_t workIndex, DecisionTrace& trace) {
+		// A mark's option is as far as the trip to its thing, so the marks are read nearest first, and once none farther
+		// could outrank the best option found, the rest are not offered: none of them could be selected. Each mark the walk
+		// reaches is passed over unoffered when the most it could score loses to that best. The most a mark scores is its
+		// score's terms (populatePriorityBonuses) at its nearest: the distance factor, the skill, the age, and the mark
+		// bonus; a stocking bias and the in-progress margin are no mark's but the running one's, which is offered first with
+		// the creatures' (who walk, so they are not read by place). The few marks within reach of the best are all he reads
+		// of thousands. With equal scores the lower goal id ranks first (higherPriority's tiebreak, the goal id above the
+		// offer index), and a tie is offered, so the pick is the one offering them all would make.
+		const assets::WorkEntry&	  work = library->work[workIndex];
+		const WorkChains&			  resolved = workChains[workIndex];
+		const GoalTaskRegistry&		  goals = GoalTaskRegistry::Get();
+		const assets::PriorityConfig& tuning = assets::PriorityConfig::Get();
+		const float skill = resolved.skill != nullptr ? static_cast<float>(SkillBonus::of(world->getComponent<Skills>(decision.entity), *resolved.skill).bonus)
+													  : 0.0F;
+		const auto ageOf = [&](float createdAt) {
+			return work.ages ? static_cast<float>(tuning.calculateTaskAgeBonus(m_elapsedTime - createdAt)) : 0.0F;
+		};
+		const auto markBonusOf = [&](const GoalTask& goal) {
+			return goal.marked.has_value() && !goal.marked->region.has_value() ? static_cast<float>(tuning.getMarkBonus()) : 0.0F;
+		};
+		// No goal is made before the clock starts (createdAt is never below 0), so none is older than it.
+		const float mostAge = ageOf(0.0F);
+		const float mostMarkBonus = std::max(0.0F, static_cast<float>(tuning.getMarkBonus()));
+		// A mark's tier is its work's rung, or committed_work under a build or craft root: the higher of the two bounds it.
+		const uint8_t highestTier = std::min(work.rung, m_rungs.committedWork);
+
+		struct Best {
+			uint8_t	 tier = 0;
+			float	 score = 0.0F;
+			uint64_t goalId = 0;
+		};
+		std::optional<Best> best;
+		const auto			offer = [&](const GoalTask& goal) {
+			   const std::size_t first = trace.options.size();
+			   offerWorkFor(decision, workIndex, goal, trace);
+			   // Only a row selection takes without another test can stand for the best (checkRow).
+			   for (std::size_t at = first; at < trace.options.size(); ++at) {
+				   EvaluatedOption ranked = trace.options[at];
+				   if (ranked.status != OptionStatus::Available || !ranked.targetReachable) {
+					   continue;
+				   }
+				   rankChainOption(ranked, decision.currentTask);
+				   if (!best.has_value() || ranked.tier < best->tier ||
+					   (ranked.tier == best->tier && (ranked.score > best->score || (ranked.score == best->score && goal.id < best->goalId)))) {
+					   best = Best{.tier = ranked.tier, .score = ranked.score, .goalId = goal.id};
+				   }
+			   }
+		};
+		// Whether a mark that scores at most `most` loses to the best; `goalId` breaks an equal score, 0 for none.
+		const auto outranked = [&](float most, uint64_t goalId) {
+			return best.has_value() && (best->tier < highestTier || (best->tier == highestTier && (most < best->score || (most == best->score && goalId != 0 && best->goalId < goalId))));
+		};
+
+		uint64_t running = 0;
+		const ChainProgress& progress = decision.currentTask.chain;
+		if (progress.active() && progress.entryKind == ChainEntryKind::Work && progress.work.valid() && progress.work.index == workIndex) {
+			if (const GoalTask* goal = goals.getGoal(progress.goal.goalId); goal != nullptr && goal->type == GoalType::Marked) {
+				running = goal->id;
+				offer(*goal);
+			}
+		}
+		goals.forEachMarkedCreature([&](const GoalTask& goal) {
+			if (goal.id != running) {
+				offer(goal);
+			}
+		});
+		goals.forEachMarkedPlaceNearestFirst(work.mark->handle, decision.position, [&](const GoalTask& goal, float meters) {
+			const float factor = tuning.calculateDistanceFactor(std::max(0.0F, meters - kPlaceKeyCentreReachMeters));
+			if (outranked(factor + skill + mostAge + mostMarkBonus, 0)) {
+				return false;
+			}
+			if (goal.id != running && !outranked(factor + skill + ageOf(goal.createdAt) + markBonusOf(goal), goal.id)) {
+				offer(goal);
+			}
+			return true;
+		});
 	}
 
 	void AIDecisionSystem::collectWorkItems(const ChainDecision& decision, const WorkChains& resolved, bool carriesIn, const GoalTask& goal) {

@@ -32,6 +32,17 @@ namespace ecs {
 		return {.column = cell.column, .row = cell.row, .defNameId = defNameId, .sheet = cell.sheet};
 	}
 
+	/// Half a place key cell's diagonal, rounded up: how far the thing a key names stands from placeKeyCentre at most.
+	inline constexpr float kPlaceKeyCentreReachMeters = 0.08F;
+
+	/// The middle of the key's cell.
+	[[nodiscard]] inline world::WorldPoint placeKeyCentre(const PlaceKey& key) {
+		constexpr std::int64_t kCellMillimeters = kPlaceKeyCellSize.nanometers() / 1'000'000;
+		return world::WorldPoint::fromMillimeters(
+			key.sheet, {key.column * kCellMillimeters + kCellMillimeters / 2, key.row * kCellMillimeters + kCellMillimeters / 2}
+		);
+	}
+
 } // namespace ecs
 
 template <>

@@ -12,6 +12,7 @@
 #include "EntityID.h"
 #include "PlaceKey.h"
 #include "TargetIdentity.h"
+#include "spatial/PointIndex.h"
 
 #include <assets/AssetDefinition.h>
 #include <assets/Entries.h>
@@ -23,6 +24,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <set>
 #include <span>
 #include <unordered_map>
 #include <unordered_set>
@@ -189,7 +191,7 @@ namespace ecs {
 		/// CONTRACT: the updater may only mutate accepted-type and status fields
 		/// (acceptedDefNameIds, acceptedCategories, status, ...).
 		/// It must NOT change indexed identity fields (type, owner, destinationEntity,
-		/// parentGoalId); only the type index is reconciled here. To change
+		/// parentGoalId, marked); only the type index is reconciled here. To change
 		/// identity, remove and recreate the goal.
 		///
 		/// @param goalId The goal to update
@@ -238,6 +240,31 @@ namespace ecs {
 			for (uint64_t goalId : it->second) {
 				if (const auto goalIt = goals.find(goalId); goalIt != goals.end()) {
 					fn(goalIt->second);
+				}
+			}
+		}
+
+		/// Call fn(const GoalTask&, float meters) for every Marked goal of mark kind `kind` on a placed thing, nearest first
+		/// from `from` (the lower id first between equals), until fn returns false. `meters` is the distance to the middle
+		/// of the thing's place key cell (placeKeyCentre), within kPlaceKeyCentreReachMeters of the thing's own.
+		template <typename Fn>
+		void forEachMarkedPlaceNearestFirst(assets::EntryHandle<assets::MarkEntry> kind, world::WorldPoint from, Fn&& fn) const {
+			const auto places = markedPlaces.find(kind.index);
+			if (places == markedPlaces.end()) {
+				return;
+			}
+			places->second.nearestFirst(from, [&](uint64_t goalId, float meters) {
+				const auto found = goals.find(goalId);
+				return found == goals.end() || fn(found->second, meters);
+			});
+		}
+
+		/// Call fn(const GoalTask&) for every Marked goal on a creature, in id order.
+		template <typename Fn>
+		void forEachMarkedCreature(Fn&& fn) const {
+			for (const uint64_t goalId : markedCreatures) {
+				if (const auto found = goals.find(goalId); found != goals.end()) {
+					fn(found->second);
 				}
 			}
 		}
@@ -301,6 +328,12 @@ namespace ecs {
 
 		// Index: parentGoalId → set of child goalIds
 		std::unordered_map<uint64_t, std::unordered_set<uint64_t>> parentToChildren;
+
+		// Index: Marked goals by the thing each is on, the placed things' by their mark kind's index and place so a
+		// decision reads the few near a colonist of thousands, and the creatures' (which walk) by id.
+		static constexpr world::CellSize		 kMarkedPlaceCellSize = *world::CellSize::fromMillimeters(16'000);
+		std::unordered_map<uint32_t, PointIndex> markedPlaces;
+		std::set<uint64_t>						 markedCreatures;
 
 		// Next goal ID
 		uint64_t nextGoalId = 1;

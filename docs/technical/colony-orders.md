@@ -66,6 +66,8 @@ Ranking:
 - Claims: `use` on the target, as `cut_and_carry_in` does. A hunted animal's claim also stops its wander (below).
 - Waiting states (no capable colonist, not ripe, unreachable) are reported the way blocked goals already are, and the marker reads them.
 
+A decision reads only the marks that could be its pick, so thousands of marks cost it what a few do (WOR-1492; before, every mark's goal was offered and its query asked, about 33 ms a decision over 4000 chop marks). `GoalTaskRegistry` keeps the Marked goals on placed things in a `PointIndex` per mark kind (16 m cells of `WorldGrid::cell`, each goal at its place key cell's middle), and the creatures' by id. `AIDecisionSystem::offerMarkedWork` offers the running mark and the creatures' first, then walks the kind's marks nearest first: a mark whose most possible score (the distance factor at its nearest, the skill, its age, and its mark bonus) loses to the best option found is not offered, and the walk ends once the most any farther mark could score loses. A tie is offered, and the lower goal id wins it, as it would among them all, so the pick is the same; the decision's trace lists only the marks offered. Past the distance factor's reach (60 m) every mark scores the same, so a colonist with no mark nearer than that still walks them all, offering each of a lower goal id than his best; the walk itself is cheap. Work on marks with no `mark=` kind, or a gathering leg, is offered for every goal in id order as other work is.
+
 ## Region marks: clearing through marks
 
 A foundation clears its footprint by marking what stands on it. The region is the blueprint entity, and its marks are ordinary `MarkRegistry` marks with an owner.

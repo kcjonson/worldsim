@@ -537,6 +537,45 @@ namespace ecs::test {
 		EXPECT_EQ(assets::PriorityConfig::Get().getMarkBonus(), 60);
 	}
 
+	// A decision reads the marks nearest him first and stops once none farther could outrank the best it has, so a forest
+	// of marks costs it what a few do; the pick is the one offering every mark would make, an equal score going to the
+	// lower goal id even past the distance factor's reach, where a farther mark ties a nearer one.
+	TEST_F(MarkedWorkTest, ADecisionOffersOnlyTheMarksThatCouldBeItsPick) {
+		std::vector<glm::vec2> forest;
+		for (int column = 0; column < 20; ++column) {
+			for (int row = 0; row < 20; ++row) {
+				forest.push_back({10.0F + 4.0F * static_cast<float>(column), 10.0F + 4.0F * static_cast<float>(row)});
+			}
+		}
+		// Past the distance factor's reach (60 m) of a colonist at (5, 300), the farthest marked first.
+		const std::vector<glm::vec2> far{{95.0F, 300.0F}, {85.0F, 300.0F}, {75.0F, 300.0F}};
+		std::vector<glm::vec2> planted = forest;
+		planted.insert(planted.end(), far.begin(), far.end());
+		plantTrees(planted);
+		const EntityID inForest = createColonist({47.0F, 47.5F}, forest);
+		const EntityID farOff = createColonist({5.0F, 300.0F}, far);
+		for (const glm::vec2& tree : planted) {
+			markTree(tree);
+		}
+		const auto selectedGoal = [&](EntityID colonist) {
+			const EvaluatedOption* selected = world->getComponent<DecisionTrace>(colonist)->getSelected();
+			return selected != nullptr ? selected->chainGoalId : 0U;
+		};
+		const auto markOptions = [&](EntityID colonist) {
+			int count = 0;
+			for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(colonist)->options) {
+				const GoalTask* goal = GoalTaskRegistry::Get().getGoal(option.chainGoalId);
+				count += goal != nullptr && goal->type == GoalType::Marked;
+			}
+			return count;
+		};
+		ASSERT_TRUE(runUntil([&] { return chopping(inForest) && chopping(farOff); }, 10, inForest));
+
+		EXPECT_EQ(selectedGoal(inForest), markOn({46.0F, 46.0F}).goalId) << "the nearest of 400";
+		EXPECT_LE(markOptions(inForest), 4) << "the forest's marks beyond his pick were offered";
+		EXPECT_EQ(selectedGoal(farOff), markOn(far.front()).goalId) << "the tied mark of the lowest goal id";
+	}
+
 	// A marked cut's yield goes on as any carried goods do: with nothing wanting it, the armful is set down where he
 	// stands as he idles; with a storage container asking for it, he carries it in.
 	TEST_F(MarkedWorkTest, AMarkedCutsYieldIsSetDownUnwantedAndCarriedInWanted) {

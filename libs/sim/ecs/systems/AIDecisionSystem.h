@@ -983,6 +983,15 @@ private:
 	/// episode he no longer holds (ended by its own `<ends>`): no hold keeps it.
 	[[nodiscard]] bool runsAnOrderOrEpisodeNotHeld(EntityID colonist, const Task& task) const;
 
+	/// Offer work entry `workIndex` for `goal`, once for each item it is offered for (collectWorkItems), while the goal is
+	/// offered: available, or a root waiting on its materials for work that brings goods to it or crafts, its root
+	/// somewhere to stand, and a mark of the kind the work names.
+	void offerWorkFor(const ChainDecision& decision, std::size_t workIndex, const GoalTask& goal, struct DecisionTrace& trace);
+
+	/// Offer work entry `workIndex`, whose goals are marks, for the marks nearest the colonist, as far out as a mark could
+	/// still be the one selected (GoalTaskRegistry::forEachMarkedPlaceNearestFirst).
+	void offerMarkedWork(const ChainDecision& decision, std::size_t workIndex, struct DecisionTrace& trace);
+
 	/// Offer work entry `workIndex` for `goal` (whose root is `root`) and `item`; nothing when the root wants none of it.
 	void offerWork(
 		const ChainDecision& decision, std::size_t workIndex, const GoalTask& goal, const GoalTask& root, uint32_t item, struct DecisionTrace& trace
