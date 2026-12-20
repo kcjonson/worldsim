@@ -1616,14 +1616,14 @@ namespace {
 							continue;
 						}
 						const world::ChunkCoordinate coord = world::WorldGrid::active().neighbor(home, dx, dy).value();
-						const world::Chunk*			 chunk = chunks.getChunk(coord);
-						if (chunk == nullptr || !chunk->isReady()) {
+						std::shared_ptr<const world::Chunk> chunk = chunks.sharedChunk(coord);
+						if (chunk == nullptr) {
 							state.SkipWithError("chunk not ready");
 							return;
 						}
-						const assets::ChunkDataSnapshot	 data = assets::captureChunkData(chunk);
-						const world::TerrainPolygonQuery water(*data.terrainPolygons);
-						const assets::SnapshotPlacement	 placed(data);
+						const world::TerrainPolygonQuery water(chunk->terrainPolygons());
+						const assets::PlacementInput	 input = assets::placementInput(std::move(chunk));
+						const assets::PlacementReader	 placed(input);
 						assets::AsyncChunkPlacementResult result = placement.computeChunkEntities(placed.context());
 
 						Counted			c;

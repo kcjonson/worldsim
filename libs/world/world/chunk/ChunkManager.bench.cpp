@@ -8,6 +8,9 @@
 //    nearly every anchor covers a different set of chunks and the reduction sorts
 //    the most coordinates it can for that count.
 //
+// QueueOnMainThread times what the main thread spends per chunk it loads: the update that asks for a 5x5 camera
+// square, with the work queued and none of it waited for. The queue is cancelled and drained outside the timing.
+//
 // ChunkMemory reports what one loaded chunk holds on the CPU (fixed arrays plus its
 // terrain rings and distance field) for an all-land, a lake-shore, and a river chunk.
 
@@ -94,6 +97,23 @@ namespace {
 		runSteadyUpdate(state, scatteredAnchors(state.range(0)));
 	}
 
+	void BM_ChunkManagerQueueOnMainThread(benchmark::State& state) {
+		const world::WorldGrid::Scope grid{world::test::earthSheet()};
+		size_t					  queued = 0;
+		for (auto _ : state) {
+			state.PauseTiming();
+			auto manager = std::make_unique<ChunkManager>(std::make_unique<world::MockWorldSampler>(kSeed));
+			manager->setLoadRadius(2);
+			state.ResumeTiming();
+			manager->update(world::WorldPoint{} + kColony);
+			state.PauseTiming();
+			queued += manager->loadedChunkCount();
+			manager.reset();
+			state.ResumeTiming();
+		}
+		state.counters["secondsPerChunk"] = benchmark::Counter(static_cast<double>(queued), benchmark::Counter::kIsRate | benchmark::Counter::kInvert);
+	}
+
 	size_t ringBytes(const std::vector<world::TerrainRing>& rings) {
 		size_t bytes = rings.capacity() * sizeof(world::TerrainRing);
 		for (const world::TerrainRing& r : rings) {
@@ -153,6 +173,7 @@ namespace {
 
 BENCHMARK(BM_ChunkManagerUpdate_Clustered)->Arg(0)->Arg(10)->Arg(100)->Arg(1000)->Unit(benchmark::kMicrosecond);
 BENCHMARK(BM_ChunkManagerUpdate_Scattered)->Arg(0)->Arg(10)->Arg(100)->Arg(1000)->Unit(benchmark::kMicrosecond);
+BENCHMARK(BM_ChunkManagerQueueOnMainThread)->Iterations(20)->Unit(benchmark::kMicrosecond);
 BENCHMARK(BM_ChunkMemory_AllLand)->Iterations(3)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_ChunkMemory_LakeShore)->Iterations(3)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_ChunkMemory_RiverSource)->Iterations(3)->Unit(benchmark::kMillisecond);

@@ -18,7 +18,6 @@
 
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -177,14 +176,6 @@ class Chunk {
 		return m_tiles[256 * kChunkSize + 256].primaryBiome;
 	}
 
-	/// Update last accessed time (for LRU eviction)
-	/// Note: touch() is const because m_lastAccessed is mutable - LRU timestamp
-	/// is not considered part of the logical state of the chunk.
-	void touch() const { m_lastAccessed = std::chrono::steady_clock::now(); }
-
-	/// Get last accessed time
-	[[nodiscard]] auto lastAccessed() const { return m_lastAccessed; }
-
 	/// The render tiles the land pass paints from (RenderTiles.h, SurfaceField.h): the
 	/// chunk square plus kRenderApronTiles on every side, by world tile. The apron holds
 	/// the neighbors' own tiles, so a point of the square reads the same field from this
@@ -226,7 +217,6 @@ class Chunk {
 	uint64_t m_worldSeed;
 	grove::CanopyCover m_canopyCover;
 	WorldGrid grid;
-	mutable std::chrono::steady_clock::time_point m_lastAccessed;
 
 	/// Flat array of pre-computed tiles (512×512 = 262,144 tiles × 8 bytes = 2.0 MB)
 	std::array<TileData, kChunkSize * kChunkSize> m_tiles;

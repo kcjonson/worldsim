@@ -1,6 +1,7 @@
 add_library(world
     world/TileGrid.cpp
     world/chunk/Chunk.cpp
+    world/chunk/ChunkJobs.cpp
     world/chunk/ChunkManager.cpp
     world/chunk/GroundMacro.cpp
     world/chunk/NoiseLattice.cpp

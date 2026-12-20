@@ -451,13 +451,8 @@ namespace {
 			// yet; the camera sits on the spawn, so the colony's chunk loads here.
 			worldState->chunkManager->update(worldState->camera->center(), {});
 
-			// Count chunks whose tile generation has completed
-			chunksLoaded = 0;
-			for (const auto* chunk : worldState->chunkManager->getLoadedChunks()) {
-				if (chunk->isReady()) {
-					chunksLoaded++;
-				}
-			}
+			// The chunks whose generation has finished
+			chunksLoaded = static_cast<int>(worldState->chunkManager->getLoadedChunks().size());
 
 			// Chunk loading covers 30-65% of the bar (planet was 0-30%)
 			progress = 0.3F + 0.35F * (static_cast<float>(chunksLoaded) / static_cast<float>(kTargetChunks));
@@ -466,14 +461,12 @@ namespace {
 				LOG_INFO(Game, "GameLoadingScene - %d chunks loaded", chunksLoaded);
 
 				// Create async processor for entity placement
-				asyncProcessor = std::make_unique<assets::AsyncChunkProcessor>(*worldState->placementExecutor, worldState->processedChunks);
+				asyncProcessor = std::make_unique<assets::AsyncChunkProcessor>(
+					worldState->chunkManager->jobs(), *worldState->placementExecutor, worldState->processedChunks
+				);
+				asyncProcessor->update(*worldState->chunkManager);
 
-				// Launch all async tasks at once
-				for (auto* chunk : worldState->chunkManager->getLoadedChunks()) {
-					asyncProcessor->launchTask(chunk);
-				}
-
-				LOG_INFO(Game, "GameLoadingScene - Launched %zu async placement tasks", asyncProcessor->pendingCount());
+				LOG_INFO(Game, "GameLoadingScene - Queued %zu placement jobs", asyncProcessor->pendingCount());
 
 				phase = LoadingPhase::PlacingEntities;
 				updateStatusText("Placing entities...");
@@ -484,9 +477,7 @@ namespace {
 		void placeEntities() {
 			// Chunks that finished generating after phase 2 still need placement
 			worldState->chunkManager->update(worldState->camera->center(), {});
-			for (auto* chunk : worldState->chunkManager->getLoadedChunks()) {
-				asyncProcessor->launchTask(chunk);
-			}
+			asyncProcessor->update(*worldState->chunkManager);
 
 			// Poll for completed futures (non-blocking)
 			size_t completed = asyncProcessor->pollCompleted();
@@ -517,7 +508,8 @@ namespace {
 		void transitionToGame() {
 			LOG_INFO(Game, "GameLoadingScene - Complete! %d chunks loaded, %d processed", chunksLoaded, chunksProcessed);
 
-			// Transfer state to pending holder
+			// The processor runs on the chunk manager's queue, which the game takes with the state
+			asyncProcessor.reset();
 			world_sim::GameWorldState::SetPending(std::move(worldState));
 
 			// Switch to game scene

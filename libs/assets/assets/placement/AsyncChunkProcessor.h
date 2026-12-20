@@ -1,12 +1,12 @@
 #pragma once
 
-// AsyncChunkProcessor - Manages async entity placement tasks
+// AsyncChunkProcessor - Places a generated chunk's entities as a chunk job (world::ChunkJobs)
 // Shared between GameLoadingScene (bulk initial loading) and GameScene (runtime streaming)
 //
-// Each worker task computes entity placement AND bakes the entities into
-// world-space vertex arrays (the expensive part of static entity rendering).
-// The render thread only uploads the finished arrays to the GPU, so chunks
-// scrolling into view never stall the frame on a synchronous bake.
+// Each job computes entity placement AND bakes the entities into world-space vertex
+// arrays (the expensive part of static entity rendering). The render thread only
+// uploads the finished arrays to the GPU, so chunks scrolling into view never stall
+// the frame on a synchronous bake.
 
 #include "PlacementExecutor.h"
 
@@ -17,6 +17,8 @@
 #include <cedar/utils/Log.h>
 #include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkCoordinate.h>
+#include <world/chunk/ChunkJobs.h>
+#include <world/chunk/ChunkManager.h>
 #include <world/chunk/RenderTiles.h>
 #include <world/chunk/SurfaceField.h>
 #include <world/chunk/TerrainPolygonQuery.h>
@@ -24,8 +26,6 @@
 #include <world/coordinates/Nanometers.h>
 
 #include <array>
-#include <chrono>
-#include <future>
 #include <memory>
 #include <optional>
 #include <unordered_set>
@@ -34,76 +34,33 @@
 
 namespace assets {
 
-	/// The corner biomes of a chunk and its eight neighbours, as each would sample its own, from the chunk's sample.
-	struct NeighborhoodCorners {
-		/// Index (rowSteps + 1) * 3 + columnSteps + 1, steps each in [-1, 1]; NW, NE, SW, SE.
-		std::array<std::array<world::BiomeWeights, 4>, 9> corners{};
-
-		[[nodiscard]] static size_t indexOf(int32_t columnSteps, int32_t rowSteps) {
-			return static_cast<size_t>((rowSteps + 1) * 3 + columnSteps + 1);
-		}
+	/// What a placement job reads: the generated chunk itself, shared so it outlives an unload, and the land field's
+	/// parameters as the game thread's tunables held them when the job was queued (SurfaceFieldTunables is the game
+	/// thread's alone).
+	struct PlacementInput {
+		std::shared_ptr<const world::Chunk> chunk;
+		world::SurfaceFieldParams			landParams;
 	};
 
-	/// Snapshot of chunk data for thread-safe async processing, so async tasks
-	/// don't access the Chunk (it may unload first): the seed of the world the
-	/// chunk belongs to, which placement is rolled from; biomes by tile; the render
-	/// tiles and parameters the land field reads (SurfaceField, D16), the
-	/// parameters as the game thread's tunables hold them; the terrain polygons
-	/// that say where water is (D1), shared rather than copied; the sheet the
-	/// chunk is laid on; and the corner biomes of the chunk's 3x3 neighbourhood,
-	/// from which a neighbour's tiles are picked as that neighbour picks them.
-	struct ChunkDataSnapshot {
-		world::ChunkCoordinate							   coord;
-		world::WorldGrid								   grid;
-		uint64_t										   worldSeed = 0;
-		std::vector<world::Biome>						   biomes;
-		NeighborhoodCorners								   neighborhood;
-		std::vector<world::TileRenderData>				   renderTiles;
-		world::SurfaceFieldParams						   landParams;
-		std::shared_ptr<const world::ChunkTerrainPolygons> terrainPolygons;
-	};
-
-	/// Capture chunk data for thread-safe async processing (game thread).
-	inline ChunkDataSnapshot captureChunkData(const world::Chunk* chunk) {
-		ChunkDataSnapshot snapshot{.grid = chunk->worldGrid()};
-		snapshot.coord = chunk->coordinate();
-		snapshot.worldSeed = chunk->worldSeed();
-
-		const size_t tileCount = world::kChunkSize * world::kChunkSize;
-		snapshot.biomes.reserve(tileCount);
-
-		for (uint16_t y = 0; y < world::kChunkSize; ++y) {
-			for (uint16_t x = 0; x < world::kChunkSize; ++x) {
-				snapshot.biomes.push_back(chunk->getTile(x, y).primaryBiome);
-			}
-		}
-
-		const world::TileRenderData* renderTiles = chunk->renderData();
-		snapshot.renderTiles.assign(renderTiles, renderTiles + static_cast<size_t>(world::kRenderTilesSide) * world::kRenderTilesSide);
-		snapshot.landParams = world::SurfaceFieldTunables::get().params(snapshot.worldSeed);
-		snapshot.terrainPolygons = chunk->sharedTerrainPolygons();
-		for (int32_t rowSteps = -1; rowSteps <= 1; ++rowSteps) {
-			for (int32_t columnSteps = -1; columnSteps <= 1; ++columnSteps) {
-				snapshot.neighborhood.corners[NeighborhoodCorners::indexOf(columnSteps, rowSteps)] =
-					columnSteps == 0 && rowSteps == 0 ? chunk->biomeData().cornerBiomes
-													  : chunk->biomeData().neighborCornerBiomes(columnSteps, rowSteps);
-			}
-		}
-		return snapshot;
+	/// The input for placing a generated chunk (game thread: it reads the tunables).
+	inline PlacementInput placementInput(std::shared_ptr<const world::Chunk> chunk) {
+		const world::SurfaceFieldParams landParams = world::SurfaceFieldTunables::get().params(chunk->worldSeed());
+		return {.chunk = std::move(chunk), .landParams = landParams};
 	}
 
-	/// What placement reads of a captured chunk: its biomes and its neighbours', where water is, and the
-	/// painted land. Built where it is used (a worker, a benchmark) and kept for as long as its context is.
-	class SnapshotPlacement {
+	/// What placement reads of a generated chunk: its biomes and its neighbours', where water is, and the painted land.
+	/// Built where it is used (a worker, a benchmark) and kept for as long as its context is.
+	class PlacementReader {
 	  public:
-		explicit SnapshotPlacement(const ChunkDataSnapshot& captured)
-			: data(captured),
-			  water(*captured.terrainPolygons),
-			  land(world::chunkRenderTiles(captured.coord, captured.renderTiles)),
-			  landLattices(world::landWarpLattices(captured.grid, captured.landParams)),
-			  placementContext{.coord = captured.coord, .worldSeed = captured.worldSeed, .grid = captured.grid} {
+		explicit PlacementReader(const PlacementInput& input)
+			: chunk(*input.chunk),
+			  landParams(input.landParams),
+			  water(chunk.terrainPolygons()),
+			  land(chunk.renderTiles()),
+			  landLattices(world::landWarpLattices(chunk.worldGrid(), landParams)),
+			  placementContext{.coord = chunk.coordinate(), .worldSeed = chunk.worldSeed(), .grid = chunk.worldGrid()} {
 			placementContext.getBiome = [this](uint16_t x, uint16_t y) {
-				return data.biomes[y * world::kChunkSize + x];
+				return chunk.getTile(x, y).primaryBiome;
 			};
 			placementContext.neighborBiome = [this](int32_t columnSteps, int32_t rowSteps, uint16_t x, uint16_t y) {
 				return neighborBiomes(columnSteps, rowSteps).at(x, y).primary;
@@ -119,33 +76,45 @@ namespace assets {
 			// chunk's corner tile is added in integers
 			placementContext.landSurface = [this](glm::dvec2 metersInChunk) {
 				world::TilePoint at = world::tilePointOf(metersInChunk.x, metersInChunk.y);
-				at.x += static_cast<int64_t>(data.coord.column()) * world::kChunkSize;
-				at.y += static_cast<int64_t>(data.coord.row()) * world::kChunkSize;
-				return world::evaluateSurfaceField(land, at, data.landParams, landLattices).surface;
+				at.x += static_cast<int64_t>(chunk.coordinate().column()) * world::kChunkSize;
+				at.y += static_cast<int64_t>(chunk.coordinate().row()) * world::kChunkSize;
+				return world::evaluateSurfaceField(land, at, landParams, landLattices).surface;
 			};
 		}
 
-		SnapshotPlacement(const SnapshotPlacement&) = delete;
-		SnapshotPlacement& operator=(const SnapshotPlacement&) = delete;
-		SnapshotPlacement(SnapshotPlacement&&) = delete;
-		SnapshotPlacement& operator=(SnapshotPlacement&&) = delete;
-		~SnapshotPlacement() = default;
+		PlacementReader(const PlacementReader&) = delete;
+		PlacementReader& operator=(const PlacementReader&) = delete;
+		PlacementReader(PlacementReader&&) = delete;
+		PlacementReader& operator=(PlacementReader&&) = delete;
+		~PlacementReader() = default;
 
 		[[nodiscard]] const ChunkPlacementContext& context() const { return placementContext; }
 
 	  private:
-		// A neighbour's tile biomes, picked as the neighbour picks its own (world::ChunkNeighborhood's numbering), built
-		// on first use
+		// Steps each in [-1, 1], numbered row by row from the south-west
+		[[nodiscard]] static size_t neighborIndex(int32_t columnSteps, int32_t rowSteps) {
+			return static_cast<size_t>((rowSteps + 1) * 3 + columnSteps + 1);
+		}
+
+		// A neighbour's tile biomes, picked as the neighbour picks its own (world::ChunkNeighborhood's numbering), from
+		// the corner biomes the chunk's sample holds for it, built on first use
 		const world::ChunkBiomes& neighborBiomes(int32_t columnSteps, int32_t rowSteps) {
-			std::optional<world::ChunkBiomes>& biomes = neighbors[NeighborhoodCorners::indexOf(columnSteps, rowSteps)];
+			std::optional<world::ChunkBiomes>& biomes = neighbors[neighborIndex(columnSteps, rowSteps)];
 			if (!biomes) {
-				const world::ChunkCoordinate chunk = data.grid.marginNeighbor(data.coord, columnSteps, rowSteps);
-				biomes.emplace(data.grid, chunk, data.neighborhood.corners[NeighborhoodCorners::indexOf(columnSteps, rowSteps)], data.worldSeed);
+				const world::ChunkSampleResult& sample = chunk.biomeData();
+				const world::ChunkCoordinate	neighbor = chunk.worldGrid().marginNeighbor(chunk.coordinate(), columnSteps, rowSteps);
+				biomes.emplace(
+					chunk.worldGrid(),
+					neighbor,
+					columnSteps == 0 && rowSteps == 0 ? sample.cornerBiomes : sample.neighborCornerBiomes(columnSteps, rowSteps),
+					chunk.worldSeed()
+				);
 			}
 			return *biomes;
 		}
 
-		const ChunkDataSnapshot&						 data;
+		const world::Chunk&								 chunk;
+		const world::SurfaceFieldParams					 landParams;
 		const world::TerrainPolygonQuery				 water;
 		const world::RenderTileView						 land;
 		const world::LandWarpLattices					 landLattices;
@@ -153,133 +122,132 @@ namespace assets {
 		ChunkPlacementContext							 placementContext;
 	};
 
-	/// Result of one worker task: placement plus the CPU-side entity mesh bake.
+	/// Result of one placement job: placement plus the CPU-side entity mesh bake.
 	struct ChunkTaskResult {
 		AsyncChunkPlacementResult placement;
 		assets::BakedChunkCPUData  bakedMesh;
 	};
 
-	/// Manages async entity placement tasks for chunk processing.
-	/// Handles launching, polling, and integrating async computation results.
+	/// Queues placement jobs for generated chunks and hands their results to the executor on the game thread.
 	class AsyncChunkProcessor {
 	  public:
-		/// Create processor with references to placement system. Placement is rolled
-		/// from each chunk's own world seed (Chunk::worldSeed), so a chunk is laid out
-		/// the same whichever scene, and whichever load, places it.
+		/// Placement is rolled from each chunk's own world seed (Chunk::worldSeed), so a chunk is laid out the same
+		/// whichever scene, and whichever load, places it.
+		/// @param jobs The queue the jobs run on (the chunk manager's)
 		/// @param executor PlacementExecutor for entity computation
 		/// @param processedChunks Set to track which chunks have been processed
-		AsyncChunkProcessor(PlacementExecutor& executor, std::unordered_set<world::ChunkCoordinate>& processedChunks)
-			: m_executor(executor),
+		AsyncChunkProcessor(world::ChunkJobs& jobs, PlacementExecutor& executor, std::unordered_set<world::ChunkCoordinate>& processedChunks)
+			: m_jobs(jobs),
+			  m_executor(executor),
 			  m_processedChunks(processedChunks) {}
 
-		/// Launch an async task for a single chunk
-		/// @param chunk The chunk to process
-		void launchTask(const world::Chunk* chunk) {
-			// Tile generation may still be running on a worker; try again next frame
-			if (!chunk->isReady()) {
+		AsyncChunkProcessor(const AsyncChunkProcessor&) = delete;
+		AsyncChunkProcessor& operator=(const AsyncChunkProcessor&) = delete;
+		AsyncChunkProcessor(AsyncChunkProcessor&&) = delete;
+		AsyncChunkProcessor& operator=(AsyncChunkProcessor&&) = delete;
+
+		/// Cancels the queued jobs and waits for the running ones, which read the executor; publishes none of them.
+		~AsyncChunkProcessor() {
+			for (auto& [coord, job] : m_pending) {
+				if (!m_jobs.cancel(job)) {
+					job.wait();
+				}
+			}
+			for (auto& job : m_abandoned) {
+				job.wait();
+			}
+		}
+
+		/// Queue placement of a generated chunk not yet placed or being placed.
+		void launchTask(std::shared_ptr<const world::Chunk> chunk, world::ChunkJobPriority priority) {
+			const world::ChunkCoordinate coord = chunk->coordinate();
+			if (m_executor.getChunkIndex(coord) != nullptr || m_chunksInProgress.contains(coord)) {
 				return;
 			}
-
-			auto coord = chunk->coordinate();
-
-			// Skip if already processed or in progress
-			if (m_executor.getChunkIndex(coord) != nullptr) {
-				return;
-			}
-			if (m_chunksInProgress.find(coord) != m_chunksInProgress.end()) {
-				return;
-			}
-
 			m_chunksInProgress.insert(coord);
 
-			// Capture chunk data for thread safety
-			auto chunkData = captureChunkData(chunk);
+			PlacementExecutor* executor = &m_executor;
+			m_pending.emplace_back(
+				coord,
+				m_jobs.submit<ChunkTaskResult>(priority, [executor, input = placementInput(std::move(chunk))]() {
+					const PlacementReader reader(input);
+					ChunkTaskResult		  result{.placement = executor->computeChunkEntities(reader.context())};
 
-			// Capture by value for the async lambda
-			auto* executor = &m_executor;
-
-			auto future = std::async(std::launch::async, [executor, chunkData = std::move(chunkData)]() {
-				const SnapshotPlacement placement(chunkData);
-				ChunkTaskResult			result{.placement = executor->computeChunkEntities(placement.context())};
-
-				// Bake the entity meshes here on the worker: the entity list is
-				// task-local and AssetRegistry::getTemplate is thread-safe, so the
-				// render thread only has to upload the finished arrays.
-				std::vector<const PlacedEntity*> entityPtrs;
-				entityPtrs.reserve(result.placement.entities.size());
-				for (const auto& entity : result.placement.entities) {
-					entityPtrs.push_back(&entity);
-				}
-				result.bakedMesh = assets::bakeChunkEntities(
-					entityPtrs,
-					[](const PlacedEntity& entity) -> const cedar::TessellatedMesh* {
+					// Bake the entity meshes here on the worker: the entity list is
+					// task-local and AssetRegistry::getTemplate is thread-safe, so the
+					// render thread only has to upload the finished arrays.
+					std::vector<const PlacedEntity*> entityPtrs;
+					entityPtrs.reserve(result.placement.entities.size());
+					for (const auto& entity : result.placement.entities) {
+						entityPtrs.push_back(&entity);
+					}
+					result.bakedMesh = assets::bakeChunkEntities(entityPtrs, [](const PlacedEntity& entity) -> const cedar::TessellatedMesh* {
 						if (assets::isGroundcoverDef(entity.defName)) {
 							return nullptr; // groundcover renders via the instanced path, not baking
 						}
 						return AssetRegistry::Get().getTemplate(entity.templateId);
-					}
-				);
+					});
 
-				return result;
-			});
-
-			m_pendingFutures.emplace_back(coord, std::move(future));
+					return result;
+				})
+			);
 		}
 
-		/// Launch async tasks for multiple chunks
-		/// @param chunks List of chunks to process
-		void launchTasks(const std::vector<const world::Chunk*>& chunks) {
-			for (const auto* chunk : chunks) {
-				launchTask(chunk);
+		/// Follows the chunk manager: cancels the placement of every chunk it no longer has, and queues every generated
+		/// chunk not yet placed, at the priority the manager gives it.
+		void update(const world::ChunkManager& chunks) {
+			for (size_t i = m_pending.size(); i-- > 0;) {
+				if (!chunks.isLoaded(m_pending[i].first)) {
+					cancel(m_pending[i].first);
+				}
+			}
+			for (const world::Chunk* chunk : chunks.getLoadedChunks()) {
+				const world::ChunkCoordinate coord = chunk->coordinate();
+				if (!m_chunksInProgress.contains(coord) && m_executor.getChunkIndex(coord) == nullptr) {
+					launchTask(chunks.sharedChunk(coord), chunks.priorityOf(coord));
+				}
 			}
 		}
 
-		/// Poll for completed async tasks and integrate results (non-blocking)
-		/// @return Number of tasks completed this call
-		size_t pollCompleted() {
-			size_t completed = 0;
-
-			for (auto it = m_pendingFutures.begin(); it != m_pendingFutures.end();) {
-				auto& [coord, future] = *it;
-
-				// Skip invalid futures (should not happen, but defensive)
-				if (!future.valid()) {
-					m_chunksInProgress.erase(coord);
-					it = m_pendingFutures.erase(it);
+		/// Drop a chunk's placement: a queued job never runs, a running one finishes unpublished.
+		void cancel(world::ChunkCoordinate coord) {
+			for (auto it = m_pending.begin(); it != m_pending.end(); ++it) {
+				if (it->first != coord) {
 					continue;
 				}
+				if (!m_jobs.cancel(it->second)) {
+					m_abandoned.push_back(std::move(it->second));
+				}
+				m_pending.erase(it);
+				m_chunksInProgress.erase(coord);
+				return;
+			}
+		}
 
-				// Non-blocking check if future is ready
-				if (future.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready) {
-					// Get result and store on main thread
-					auto result = future.get();
-					m_executor.storeChunkResult(std::move(result.placement));
-					m_readyBakes.emplace_back(coord, std::move(result.bakedMesh));
-					m_processedChunks.insert(coord);
-					m_chunksInProgress.erase(coord);
-					completed++;
-
-					it = m_pendingFutures.erase(it);
+		/// Poll for completed jobs and integrate results (non-blocking)
+		/// @return Number of jobs completed this call
+		size_t pollCompleted() {
+			std::erase_if(m_abandoned, [](const world::ChunkJob<ChunkTaskResult>& job) { return job.done(); });
+			size_t completed = 0;
+			for (auto it = m_pending.begin(); it != m_pending.end();) {
+				if (it->second.done()) {
+					publish(it->first, it->second.take());
+					it = m_pending.erase(it);
+					++completed;
 				} else {
 					++it;
 				}
 			}
-
 			return completed;
 		}
 
-		/// Wait for all pending tasks to complete (blocking)
+		/// Wait for every pending job and integrate its result (blocking)
 		void waitAll() {
-			for (auto& [coord, future] : m_pendingFutures) {
-				if (future.valid()) {
-					auto result = future.get();
-					m_executor.storeChunkResult(std::move(result.placement));
-					m_readyBakes.emplace_back(coord, std::move(result.bakedMesh));
-					m_processedChunks.insert(coord);
-					m_chunksInProgress.erase(coord);
-				}
+			for (auto& [coord, job] : m_pending) {
+				job.wait();
+				publish(coord, job.take());
 			}
-			m_pendingFutures.clear();
+			m_pending.clear();
 		}
 
 		/// Take baked entity meshes ready for GPU upload (call on render thread,
@@ -288,31 +256,33 @@ namespace assets {
 			return std::exchange(m_readyBakes, {});
 		}
 
-		/// Clear all pending tasks (waits for completion to avoid dangling references)
-		void clear() {
-			waitAll();
-			m_chunksInProgress.clear();
-		}
+		/// Get number of jobs currently pending
+		[[nodiscard]] size_t pendingCount() const { return m_pending.size(); }
 
-		/// Get number of tasks currently pending
-		[[nodiscard]] size_t pendingCount() const { return m_pendingFutures.size(); }
-
-		/// Check if there are any pending tasks
-		[[nodiscard]] bool hasPending() const { return !m_pendingFutures.empty(); }
+		/// Check if there are any pending jobs
+		[[nodiscard]] bool hasPending() const { return !m_pending.empty(); }
 
 		/// Check if a chunk is currently being processed
-		[[nodiscard]] bool isProcessing(world::ChunkCoordinate coord) const {
-			return m_chunksInProgress.find(coord) != m_chunksInProgress.end();
-		}
+		[[nodiscard]] bool isProcessing(world::ChunkCoordinate coord) const { return m_chunksInProgress.contains(coord); }
 
 	  private:
+		void publish(world::ChunkCoordinate coord, ChunkTaskResult result) {
+			m_executor.storeChunkResult(std::move(result.placement));
+			m_readyBakes.emplace_back(coord, std::move(result.bakedMesh));
+			m_processedChunks.insert(coord);
+			m_chunksInProgress.erase(coord);
+		}
+
+		world::ChunkJobs&							m_jobs;
 		PlacementExecutor&							m_executor;
 		std::unordered_set<world::ChunkCoordinate>& m_processedChunks;
 
-		// Async state
-		std::unordered_set<world::ChunkCoordinate>									 m_chunksInProgress;
-		std::vector<std::pair<world::ChunkCoordinate, std::future<ChunkTaskResult>>> m_pendingFutures;
-		std::vector<std::pair<world::ChunkCoordinate, assets::BakedChunkCPUData>>	 m_readyBakes;
+		// In launch order, so results are handed over in the same order whatever the map's hash does
+		std::vector<std::pair<world::ChunkCoordinate, world::ChunkJob<ChunkTaskResult>>> m_pending;
+		std::unordered_set<world::ChunkCoordinate>										 m_chunksInProgress;
+		// Cancelled after they started: waited for before the executor they read can go, never published
+		std::vector<world::ChunkJob<ChunkTaskResult>>							  m_abandoned;
+		std::vector<std::pair<world::ChunkCoordinate, assets::BakedChunkCPUData>> m_readyBakes;
 	};
 
 } // namespace assets

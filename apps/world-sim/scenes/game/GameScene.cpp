@@ -212,7 +212,7 @@ namespace {
 			});
 
 			// Create async processor for runtime chunk streaming
-			m_asyncProcessor = std::make_unique<assets::AsyncChunkProcessor>(*m_placementExecutor, m_processedChunks);
+			m_asyncProcessor = std::make_unique<assets::AsyncChunkProcessor>(m_chunkManager->jobs(), *m_placementExecutor, m_processedChunks);
 
 			// Create unified game UI (contains overlay and info panel)
 			// Note: Callbacks for placement/selection are set up after systems are created below
@@ -1476,17 +1476,14 @@ namespace {
 			m_pendingCamera.reset();
 			gpuHold.reset();
 
-			// Wait for all pending async tasks to complete before destroying executor
-			if (m_asyncProcessor) {
-				m_asyncProcessor->clear();
-			}
+			// Cancels the queued placement jobs and waits for the running ones before the executor they read goes
+			m_asyncProcessor.reset();
 
 			// Clean up subsystems (order matters - systems may reference ECS/Camera)
 			m_placementSystem.reset();
 			m_selectionSystem.reset();
 			m_drawingSystem.reset();
 
-			m_asyncProcessor.reset();
 			gameUI.reset();
 			ecsWorld.reset();
 			queryEvaluator.reset();
@@ -2033,8 +2030,8 @@ namespace {
 			return entity;
 		}
 
-		/// Launch async tasks for newly loaded chunks.
-		/// Non-blocking: spawns background threads for entity placement computation.
+		/// Hands over the chunks placed since the last frame and queues placement jobs for newly generated ones,
+		/// cancelling those of chunks that unloaded.
 		void processNewChunks() {
 			// First, poll and integrate any completed async tasks
 			m_asyncProcessor->pollCompleted();
@@ -2046,10 +2043,7 @@ namespace {
 				m_entityRenderer->queueBakedChunk(coord, std::move(bake));
 			}
 
-			// Then launch new async tasks for unprocessed chunks
-			for (auto* chunk : m_chunkManager->getLoadedChunks()) {
-				m_asyncProcessor->launchTask(chunk);
-			}
+			m_asyncProcessor->update(*m_chunkManager);
 		}
 
 		/// The loaded ground as herd placement asks about it: a point of a chunk not loaded is no biome and no footing.

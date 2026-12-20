@@ -79,12 +79,12 @@ namespace world {
 
 	} // namespace
 
-	ChunkManager::ChunkManager(std::unique_ptr<IWorldSampler> worldSampler, grove::CanopyCover canopyCover)
+	ChunkManager::ChunkManager(std::unique_ptr<IWorldSampler> worldSampler, grove::CanopyCover canopyCover, size_t workerCount)
 		: sampler(std::move(worldSampler)),
-		  canopyCover(canopyCover) {}
+		  canopyCover(canopyCover),
+		  jobQueue(std::make_unique<ChunkJobs>(workerCount)) {}
 
 	void ChunkManager::update(WorldPoint cameraCenter, std::span<const ChunkAnchor> anchors) {
-		// Integrate any chunks whose generation worker finished
 		pollGeneratedChunks();
 
 		const WorldGrid& grid = WorldGrid::active();
@@ -92,21 +92,18 @@ namespace world {
 		std::vector<ChunkCoordinate> cameraChunks;
 		appendSpan(grid, {cameraChunk, -cameraLoadRadius, -cameraLoadRadius, cameraLoadRadius, cameraLoadRadius}, cameraChunks);
 		for (const ChunkCoordinate& coord : cameraChunks) {
-			if (chunks.find(coord) == chunks.end() && (!cameraLoads || cameraLoads(coord))) {
-				loadChunk(coord);
+			if (!isLoaded(coord) && (!cameraLoads || cameraLoads(coord))) {
+				loadChunk(coord, ChunkJobPriority::View);
 			}
 		}
 
 		gatherAnchorChunks(grid, anchors);
 		for (const ChunkCoordinate& coord : anchorLoadChunks) {
-			if (chunks.find(coord) == chunks.end()) {
-				loadChunk(coord);
+			if (!isLoaded(coord)) {
+				loadChunk(coord, ChunkJobPriority::Hold);
 			}
 		}
 
-		// Runs every update, not only when something moved: chunks are exempt while
-		// their generation worker is in flight, so a sweep gated on movement could
-		// strand finished chunks behind a camera and anchors that stopped.
 		unloadUnheldChunks();
 	}
 
@@ -137,20 +134,17 @@ namespace world {
 
 	Chunk* ChunkManager::getChunk(ChunkCoordinate coord) {
 		auto it = chunks.find(coord);
-		if (it != chunks.end()) {
-			it->second->touch();
-			return it->second.get();
-		}
-		return nullptr;
+		return it != chunks.end() ? it->second.get() : nullptr;
 	}
 
 	const Chunk* ChunkManager::getChunk(ChunkCoordinate coord) const {
 		auto it = chunks.find(coord);
-		if (it != chunks.end()) {
-			it->second->touch();
-			return it->second.get();
-		}
-		return nullptr;
+		return it != chunks.end() ? it->second.get() : nullptr;
+	}
+
+	std::shared_ptr<const Chunk> ChunkManager::sharedChunk(ChunkCoordinate coord) const {
+		auto it = chunks.find(coord);
+		return it != chunks.end() ? it->second : nullptr;
 	}
 
 	std::vector<Chunk*> ChunkManager::getLoadedChunks() {
@@ -183,81 +177,80 @@ namespace world {
 		return result;
 	}
 
-	void ChunkManager::loadChunk(ChunkCoordinate coord) {
-		// Sample world data for this chunk (cheap; stays on the main thread)
-		ChunkSampleResult sampleResult = sampler->sampleChunk(coord);
+	ChunkJobPriority ChunkManager::priorityOf(ChunkCoordinate coord) const {
+		return WorldGrid::active().chebyshevDistance(coord, cameraChunk) <= cameraLoadRadius ? ChunkJobPriority::View : ChunkJobPriority::Hold;
+	}
 
-		auto chunk = std::make_unique<Chunk>(coord, std::move(sampleResult), sampler->getWorldSeed(), sampler->grid(), canopyCover);
-
-		// Generate the 262k tiles on a worker thread: this takes tens of ms per
-		// chunk and used to hitch the frame when scrolling crossed a chunk row.
-		// Consumers gate on chunk->isReady(); pollGeneratedChunks() retires the
-		// task once the worker finishes.
-		Chunk* rawChunk = chunk.get();
-		chunks[coord] = std::move(chunk);
-		generating.push_back(
-			{coord, std::async(std::launch::async, [rawChunk]() { rawChunk->generate(); }), std::chrono::steady_clock::now()}
+	void ChunkManager::loadChunk(ChunkCoordinate coord, ChunkJobPriority priority) {
+		// Sampling, the chunk's 2.5 MB of arrays, and its 262k tiles are all made on a worker: tens of ms a chunk
+		// that used to hitch the frame when scrolling crossed a chunk row.
+		const IWorldSampler*	 source = sampler.get();
+		const grove::CanopyCover cover = canopyCover;
+		generating.emplace(
+			coord,
+			Generation{
+				jobQueue->submit<std::shared_ptr<Chunk>>(
+					priority,
+					[source, coord, cover]() {
+						auto chunk = std::make_shared<Chunk>(coord, source->sampleChunk(coord), source->getWorldSeed(), source->grid(), cover);
+						chunk->generate();
+						return chunk;
+					}
+				),
+				std::chrono::steady_clock::now()
+			}
 		);
-
 		LOG_DEBUG(Engine, "Loading chunk (%d, %d)", coord.column(), coord.row());
 	}
 
 	void ChunkManager::pollGeneratedChunks() {
 		for (auto it = generating.begin(); it != generating.end();) {
-			if (it->task.valid() && it->task.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready) {
-				it->task.get();
-				LOG_DEBUG(
-					Engine,
-					"Loaded chunk (%d, %d) %.1f ms after its request",
-					it->coord.column(),
-					it->coord.row(),
-					std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - it->requested).count()
-				);
-				it = generating.erase(it);
-			} else {
+			if (!it->second.job.done()) {
 				++it;
+				continue;
 			}
+			LOG_DEBUG(
+				Engine,
+				"Loaded chunk (%d, %d) %.1f ms after its request",
+				it->first.column(),
+				it->first.row(),
+				std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - it->second.requested).count()
+			);
+			chunks.emplace(it->first, it->second.job.take());
+			it = generating.erase(it);
 		}
 	}
 
 	void ChunkManager::finishPendingGeneration() {
-		for (Generation& generation : generating) {
-			if (generation.task.valid()) {
-				generation.task.get();
-			}
+		for (auto& [coord, generation] : generating) {
+			generation.job.wait();
 		}
-		generating.clear();
+		pollGeneratedChunks();
 	}
 
-	bool ChunkManager::isGenerating(ChunkCoordinate coord) const {
-		for (const Generation& generation : generating) {
-			if (generation.coord == coord) {
-				return true;
-			}
-		}
-		return false;
+	bool ChunkManager::held(const WorldGrid& grid, ChunkCoordinate coord) const {
+		return grid.chebyshevDistance(coord, cameraChunk) <= cameraUnloadRadius ||
+			   std::binary_search(anchorKeepChunks.begin(), anchorKeepChunks.end(), coord, coordLess);
 	}
 
 	void ChunkManager::unloadUnheldChunks() {
-		const WorldGrid&			 grid = WorldGrid::active();
-		std::vector<ChunkCoordinate> toUnload;
-		for (const auto& [coord, chunk] : chunks) {
-			if (grid.chebyshevDistance(coord, cameraChunk) <= cameraUnloadRadius) {
+		const WorldGrid& grid = WorldGrid::active();
+		for (auto it = chunks.begin(); it != chunks.end();) {
+			if (held(grid, it->first)) {
+				++it;
 				continue;
 			}
-			if (std::binary_search(anchorKeepChunks.begin(), anchorKeepChunks.end(), coord, coordLess)) {
-				continue;
-			}
-			// Never unload a chunk whose generation worker still references it
-			if (isGenerating(coord)) {
-				continue;
-			}
-			toUnload.push_back(coord);
+			LOG_DEBUG(Engine, "Unloaded chunk (%d, %d)", it->first.column(), it->first.row());
+			it = chunks.erase(it);
 		}
-
-		for (const auto& coord : toUnload) {
-			LOG_DEBUG(Engine, "Unloaded chunk (%d, %d)", coord.column(), coord.row());
-			chunks.erase(coord);
+		// A job not started never runs; one running finishes into a chunk nobody keeps.
+		for (auto it = generating.begin(); it != generating.end();) {
+			if (held(grid, it->first)) {
+				++it;
+				continue;
+			}
+			jobQueue->cancel(it->second.job);
+			it = generating.erase(it);
 		}
 	}
 

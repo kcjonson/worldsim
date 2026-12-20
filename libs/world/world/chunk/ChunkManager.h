@@ -6,6 +6,7 @@
 
 #include "world/chunk/Chunk.h"
 #include "world/chunk/ChunkCoordinate.h"
+#include "world/chunk/ChunkJobs.h"
 #include "world/chunk/IWorldSampler.h"
 #include "world/coordinates/WorldPoint.h"
 
@@ -15,7 +16,6 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
-#include <future>
 #include <memory>
 #include <span>
 #include <unordered_map>
@@ -33,7 +33,8 @@ struct ChunkAnchor {
 /// The camera loads chunks within loadRadius() chunks of its own and keeps them
 /// within unloadRadius(). Each anchor loads every chunk within anchorLoadRange()
 /// of its range and keeps every chunk within anchorKeepRange(). A chunk unloads
-/// only when nothing holds it and its generation is not in flight.
+/// when nothing holds it: a chunk still generating is cancelled if its job has not
+/// started, and dropped if it has, the job finishing into a chunk nobody keeps.
 class ChunkManager {
   public:
 	/// Floors of an anchor's load and keep ranges: chunks hold the placement data read
@@ -50,51 +51,66 @@ class ChunkManager {
 	[[nodiscard]] static float anchorKeepRange(float rangeMeters) { return std::max(kMinAnchorKeepRangeMeters, 2.0F * rangeMeters); }
 
 	/// Create a chunk manager with the given world sampler; its chunks lay the forest floor by
-	/// `canopyCover` (none by default).
-	explicit ChunkManager(std::unique_ptr<IWorldSampler> worldSampler, grove::CanopyCover canopyCover = {});
+	/// `canopyCover` (none by default). Chunk work runs on `workerCount` workers.
+	explicit ChunkManager(
+		std::unique_ptr<IWorldSampler> worldSampler, grove::CanopyCover canopyCover = {}, size_t workerCount = ChunkJobs::defaultWorkerCount()
+	);
 
 	// Non-copyable
 	ChunkManager(const ChunkManager&) = delete;
 	ChunkManager& operator=(const ChunkManager&) = delete;
 
-	// Movable
+	// Movable by construction only: assigning over a manager would free its sampler while its workers run
 	ChunkManager(ChunkManager&&) = default;
-	ChunkManager& operator=(ChunkManager&&) = default;
+	ChunkManager& operator=(ChunkManager&&) = delete;
 
 	~ChunkManager() = default;
 
 	/// Load what the camera and the anchors reach, unload what none of them holds.
-	/// Tile generation runs on worker threads; chunks become isReady() over the
-	/// next few updates. Runs every frame; the anchors are reduced to the chunks
-	/// they cover before any map lookup, so many anchors in one chunk cost one.
+	/// Sampling and generation run as chunk jobs; a chunk is handed out by getChunk
+	/// from the first update after its job finishes. Runs every frame; the anchors
+	/// are reduced to the chunks they cover before any map lookup, so many anchors in
+	/// one chunk cost one.
 	/// @param cameraCenter The camera's centre
 	/// @param anchors The simulation anchors (movers), each with its own range
 	void update(WorldPoint cameraCenter, std::span<const ChunkAnchor> anchors = {});
 
-	/// Block until all in-flight generation completes.
+	/// Block until every chunk still generating is generated.
 	/// For tests and loading flows; gameplay uses incremental polling in update().
 	void finishPendingGeneration();
 
-	/// Get a chunk by coordinate (returns nullptr if not loaded)
+	/// A generated chunk by coordinate (nullptr if it is not loaded or still generating)
 	[[nodiscard]] Chunk* getChunk(ChunkCoordinate coord);
 	[[nodiscard]] const Chunk* getChunk(ChunkCoordinate coord) const;
 
-	/// Get all currently loaded chunks, sorted by (sheet, row, column) so every caller
-	/// sees one order whatever the map's hash does
+	/// The same chunk, shared with a job that reads it after it may have unloaded.
+	[[nodiscard]] std::shared_ptr<const Chunk> sharedChunk(ChunkCoordinate coord) const;
+
+	/// Whether the chunk is loaded, generated or still generating.
+	[[nodiscard]] bool isLoaded(ChunkCoordinate coord) const { return chunks.contains(coord) || generating.contains(coord); }
+
+	/// The generated chunks, sorted by (sheet, row, column) so every caller sees one
+	/// order whatever the map's hash does
 	[[nodiscard]] std::vector<Chunk*> getLoadedChunks();
 	[[nodiscard]] std::vector<const Chunk*> getLoadedChunks() const;
 
-	/// The loaded chunks a box touches, edges included: its low corner and its size in metres, row by row
+	/// The generated chunks a box touches, edges included: its low corner and its size in metres, row by row
 	[[nodiscard]] std::vector<const Chunk*> getVisibleChunks(WorldPoint low, glm::dvec2 sizeMeters) const;
 
-	/// Get number of loaded chunks
-	[[nodiscard]] size_t loadedChunkCount() const { return chunks.size(); }
+	/// The number of loaded chunks, generated or still generating
+	[[nodiscard]] size_t loadedChunkCount() const { return chunks.size() + generating.size(); }
 
 	/// The seed the world sampler generates from
 	[[nodiscard]] uint64_t worldSeed() const { return sampler->getWorldSeed(); }
 
 	/// The camera's chunk as of the last update
 	[[nodiscard]] ChunkCoordinate centerChunk() const { return cameraChunk; }
+
+	/// The queue every chunk job runs on: generation here, placement beside it.
+	[[nodiscard]] ChunkJobs& jobs() { return *jobQueue; }
+
+	/// A chunk's job priority: View inside the camera's load square, Hold outside it.
+	[[nodiscard]] ChunkJobPriority priorityOf(ChunkCoordinate coord) const;
 
 	/// Camera radii, in chunks (Chebyshev). Anchor ranges are in world metres,
 	/// measured per axis from the anchor to the chunk's square.
@@ -111,7 +127,7 @@ class ChunkManager {
   private:
 	std::unique_ptr<IWorldSampler>								sampler;
 	grove::CanopyCover											canopyCover;
-	std::unordered_map<ChunkCoordinate, std::unique_ptr<Chunk>> chunks;
+	std::unordered_map<ChunkCoordinate, std::shared_ptr<Chunk>> chunks;
 	ChunkCoordinate												cameraChunk;
 
 	// Default 2 chunks in each direction = 5x5 grid
@@ -127,31 +143,31 @@ class ChunkManager {
 	std::vector<ChunkCoordinate> anchorLoadChunks;
 	std::vector<ChunkCoordinate> anchorKeepChunks;
 
-	/// An in-flight tile generation task.
+	/// A chunk being sampled and generated: the job makes the chunk.
 	struct Generation {
-		ChunkCoordinate						  coord;
-		std::future<void>					  task;
+		ChunkJob<std::shared_ptr<Chunk>>	  job;
 		std::chrono::steady_clock::time_point requested;
 	};
 
-	/// In-flight tile generation tasks. Chunks are inserted into chunks
-	/// immediately but stay !isReady() until their worker finishes; consumers
-	/// gate on isReady(). Chunks in this list must not be unloaded.
-	std::vector<Generation> generating;
+	/// Chunks loaded and not yet generated; each moves to `chunks` when its job is done.
+	std::unordered_map<ChunkCoordinate, Generation> generating;
 
-	/// Load a single chunk (tile generation runs on a worker thread)
-	void loadChunk(ChunkCoordinate coord);
+	/// Last, so it is destroyed first: its workers are joined before the sampler they read goes.
+	std::unique_ptr<ChunkJobs> jobQueue;
 
-	/// Retire finished generation tasks
+	/// Queue a single chunk's sampling and generation
+	void loadChunk(ChunkCoordinate coord, ChunkJobPriority priority);
+
+	/// Hand out the chunks whose generation finished
 	void pollGeneratedChunks();
-
-	/// Whether a chunk's generation task is still in flight
-	[[nodiscard]] bool isGenerating(ChunkCoordinate coord) const;
 
 	/// Reduce the anchors to anchorLoadChunks and anchorKeepChunks
 	void gatherAnchorChunks(const WorldGrid& grid, std::span<const ChunkAnchor> anchors);
 
-	/// Unload chunks neither the camera nor an anchor holds
+	/// Whether the camera or an anchor still holds the chunk
+	[[nodiscard]] bool held(const WorldGrid& grid, ChunkCoordinate coord) const;
+
+	/// Unload chunks neither the camera nor an anchor holds, cancelling or dropping their generation
 	void unloadUnheldChunks();
 };
 
