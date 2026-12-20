@@ -7,6 +7,7 @@
 // This decouples the panel from specific data sources.
 
 #include "scenes/game/ui/components/InfoSlot.h"
+#include "scenes/game/world/orders/MarkOrder.h"
 #include "scenes/game/world/selection/SelectionTypes.h"
 
 #include <assets/AssetRegistry.h>
@@ -25,7 +26,7 @@ using ResourceQueryCallback = std::function<std::optional<uint32_t>(const std::s
 
 /// Convert a Selection variant into panel content.
 /// Returns std::nullopt for NoSelection (panel should hide).
-/// Colonists, foundations, and rooms answer std::nullopt here: EntityInfoModel::refresh adapts them directly.
+/// Colonists, world entities, foundations, and rooms answer std::nullopt here: EntityInfoModel::refresh adapts them directly.
 /// @param constructionWorld Topology store for WallSegment/Opening/FloorRemoval selection (nullable).
 /// @param onDemolishWallSegment Callback for a wall segment's Demolish segment (or Cancel) button (nullable).
 /// @param onDemolishOpening Callback for an opening's Demolish (or Cancel) button (nullable).
@@ -33,7 +34,6 @@ using ResourceQueryCallback = std::function<std::optional<uint32_t>(const std::s
 	const Selection&							   selection,
 	const ecs::World&							   world,
 	const assets::AssetRegistry&		   registry,
-	const ResourceQueryCallback&				   queryResources = {},
 	const construction::ConstructionWorld* constructionWorld = nullptr,
 	const std::function<void()>&				   onDemolishWallSegment = {},
 	const std::function<void()>&				   onDemolishOpening = {}
@@ -47,10 +47,14 @@ using ResourceQueryCallback = std::function<std::optional<uint32_t>(const std::s
 
 /// Convert world entity data into panel content
 /// @param queryResources Optional callback to query remaining resource count
+/// @param markButton Its order button (Chop, or Cancel chop while the player's mark is on it); none for no button.
+/// @param onMarkButton The button's press.
 [[nodiscard]] PanelContent adaptWorldEntity(
 	const assets::AssetRegistry& registry,
 	const WorldEntitySelection& selection,
-	const ResourceQueryCallback& queryResources = {}
+	const ResourceQueryCallback& queryResources = {},
+	const std::optional<MarkButton>& markButton = std::nullopt,
+	const std::function<void()>& onMarkButton = {}
 );
 
 /// Convert furniture entity data into panel content

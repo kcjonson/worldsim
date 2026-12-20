@@ -2,7 +2,7 @@
 	"$comment": "GENERATED from docs/ui-prototype/src/design-system/primitives/Icon/Icon.tsx by scripts/extract-icons.mjs. The Salvage line glyphs (see count). viewBox 24x24; stroked with currentColor (round caps/joins, stroke-width 1.6) unless filled. svg is the inner markup for each glyph.",
 	"viewBox": "0 0 24 24",
 	"strokeWidth": 1.6,
-	"count": 51,
+	"count": 55,
 	"glyphs": {
 		"play": {
 			"filled": true,
@@ -111,6 +111,22 @@
 		"hammer": {
 			"filled": false,
 			"svg": "<path d=\"M14 6 18 10M16.5 4.5 19.5 7.5L17 10L14 7Z\" /> <path d=\"M15.5 8.5 7 17L9 19L17.5 10.5\" />"
+		},
+		"axe": {
+			"filled": false,
+			"svg": "<path d=\"M4.5 19.5 17 7\" /> <path d=\"M15.5 12.5 9 8C9 5.5 11 3 14 2L19.5 8.5Z\" />"
+		},
+		"hand": {
+			"filled": false,
+			"svg": "<path d=\"M9 21C7.6 19.6 6.6 18.2 5.6 16.6L3.7 13.5C3.2 12.7 3.5 11.7 4.3 11.4C5 11.1 5.7 11.4 6.1 12L7.25 13.8V6.5C7.25 5.8 7.8 5.25 8.5 5.25C9.2 5.25 9.75 5.8 9.75 6.5V11V5C9.75 4.3 10.3 3.75 11 3.75C11.7 3.75 12.25 4.3 12.25 5V11V5.75C12.25 5.05 12.8 4.5 13.5 4.5C14.2 4.5 14.75 5.05 14.75 5.75V11.5V8C14.75 7.3 15.3 6.75 16 6.75C16.7 6.75 17.25 7.3 17.25 8V15C17.25 18.5 15.5 21 12.5 21Z\" />"
+		},
+		"pick": {
+			"filled": false,
+			"svg": "<path d=\"M4 20 15.6 8.4\" /> <path d=\"M7 4.5C12.66 -1.16 25.16 11.34 19.5 17C22.8 13.7 10.3 1.2 7 4.5Z\" />"
+		},
+		"bow": {
+			"filled": false,
+			"svg": "<path d=\"M19 5C12 1 1 12 5 19M19 5 5 19\" /> <path d=\"M5 5 16 16M5 9V5H9M16 13.5V16H18.5\" />"
 		},
 		"box": {
 			"filled": false,

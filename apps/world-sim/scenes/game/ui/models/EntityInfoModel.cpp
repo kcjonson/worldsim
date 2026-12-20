@@ -353,9 +353,20 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 		contentData = adaptFloorRemoval(world, *constructionWorld, std::get<FloorRemovalSelection>(selection), callbacks.onCancelRemoval);
 	} else if (isRoom && roomRecord != nullptr && constructionWorld != nullptr) {
 		contentData = adaptRoom(world, *constructionWorld, *roomRecord);
+	} else if (const auto* worldSel = std::get_if<WorldEntitySelection>(&selection)) {
+		std::optional<MarkButton> markButton;
+		if (callbacks.markOrders.buttonFor) {
+			markButton = callbacks.markOrders.buttonFor(worldSel->defName, worldSel->point);
+		}
+		std::function<void()> onMarkButton;
+		if (callbacks.markOrders.toggle) {
+			onMarkButton = [toggle = callbacks.markOrders.toggle, defName = worldSel->defName, point = worldSel->point]() {
+				toggle(defName, point);
+			};
+		}
+		contentData = adaptWorldEntity(assetRegistry, *worldSel, callbacks.queryResources, markButton, onMarkButton);
 	} else {
-		// World entity - use standard adapter with resource query callback
-		auto worldContent = adaptSelection(selection, world, assetRegistry, callbacks.queryResources);
+		auto worldContent = adaptSelection(selection, world, assetRegistry);
 		if (worldContent.has_value()) {
 			contentData = std::move(worldContent.value());
 		}

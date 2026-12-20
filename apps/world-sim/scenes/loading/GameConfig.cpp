@@ -13,6 +13,8 @@
 #include <ecs/ThoughtTypes.h>
 #include <ecs/components/Attributes.h>
 #include <queries/Facts.h>
+#include <theme/Icons.h>
+#include <theme/Theme.h>
 #include <cedar/utils/Log.h>
 
 #include <algorithm>
@@ -113,6 +115,15 @@ namespace world_sim {
 								)
 							);
 						}
+					}
+				}
+				// A mark's badge draws its icon from the icon set, in a theme colour.
+				for (const assets::MarkEntry& kind : load.entries.marks) {
+					if (std::ranges::none_of(::theme::iconAtlas().names, [&](const sitka::IconName& icon) { return icon.name == kind.icon; })) {
+						load.errors.push_back(std::format("[orders] mark {}: no icon named \"{}\" in the icon set", kind.id, kind.icon));
+					}
+					if (!kind.colour.empty() && !::theme::colorNamed(kind.colour).has_value()) {
+						load.errors.push_back(std::format("[orders] mark {}: no theme colour named \"{}\"", kind.id, kind.colour));
 					}
 				}
 				// Every colonist's needs are built from the human's.

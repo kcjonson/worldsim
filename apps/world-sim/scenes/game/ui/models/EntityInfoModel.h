@@ -13,6 +13,7 @@
 // - Values: just update progress bars (same entity, values changed)
 
 #include "scenes/game/ui/components/InfoSlot.h"
+#include "scenes/game/world/orders/MarkOrder.h"
 #include "scenes/game/world/selection/SelectionTypes.h"
 
 #include <assets/AssetRegistry.h>
@@ -106,6 +107,7 @@ class EntityInfoModel {
 		std::function<void()> onDemolishWallSegment; // Demolish the selected wall segment
 		std::function<void()>	   onDemolishOpening;	  // Demolish the selected opening
 		std::function<void()>	   onCancelRemoval;	  // Cancel the selected floor removal
+		MarkOrderCallbacks		   markOrders;		  // A world thing's order button and its press
 	};
 
 	/// Refresh model with current selection state

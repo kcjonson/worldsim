@@ -53,13 +53,12 @@ namespace world_sim {
 		const Selection&							   selection,
 		const ecs::World&							   world,
 		const assets::AssetRegistry&		   registry,
-		const ResourceQueryCallback&				   queryResources,
 		const construction::ConstructionWorld* constructionWorld,
 		const std::function<void()>&				   onDemolishWallSegment,
 		const std::function<void()>&				   onDemolishOpening
 	) {
 		return std::visit(
-			[&world, &registry, &queryResources, constructionWorld, &onDemolishWallSegment, &onDemolishOpening](auto&& sel)
+			[&world, &registry, constructionWorld, &onDemolishWallSegment, &onDemolishOpening](auto&& sel)
 				-> std::optional<PanelContent> {
 				using T = std::decay_t<decltype(sel)>;
 				if constexpr (std::is_same_v<T, NoSelection>) {
@@ -70,7 +69,9 @@ namespace world_sim {
 					// This arm just keeps the visit exhaustive.
 					return std::nullopt;
 				} else if constexpr (std::is_same_v<T, WorldEntitySelection>) {
-					return adaptWorldEntity(registry, sel, queryResources);
+					// A world entity's order button asks the game for its mark; EntityInfoModel::refresh calls
+					// adaptWorldEntity directly. This arm just keeps the visit exhaustive.
+					return std::nullopt;
 				} else if constexpr (std::is_same_v<T, FoundationSelection>) {
 					// A foundation's panel counts the rooms on it from the RoomDetectionSystem records (not available
 					// on this path); EntityInfoModel::refresh calls adaptFoundation directly. This arm just keeps the
@@ -231,7 +232,9 @@ namespace world_sim {
 	PanelContent adaptWorldEntity(
 		const assets::AssetRegistry& registry,
 		const WorldEntitySelection&			 selection,
-		const ResourceQueryCallback&		 queryResources
+		const ResourceQueryCallback&		 queryResources,
+		const std::optional<MarkButton>&	 markButton,
+		const std::function<void()>&		 onMarkButton
 	) {
 		PanelContent content;
 		content.title = registry.labelOf(selection.defName);
@@ -269,6 +272,10 @@ namespace world_sim {
 			content.subtitle = "Edible";
 		} else if (capabilities.drinkable.has_value()) {
 			content.subtitle = "Available";
+		}
+
+		if (markButton.has_value()) {
+			content.slots.push_back(ActionButtonSlot{.label = markButton->label, .onClick = onMarkButton});
 		}
 
 		return content;
