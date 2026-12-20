@@ -468,7 +468,7 @@ namespace world_sim::testing {
 				});
 			}
 
-			// The debug readout over the HUD at every window size and interface size: it overlaps no panel or toast.
+			// The debug readout over the HUD at every window size and interface size: it overlaps none of the HUD's panels and bars.
 			[[nodiscard]] std::string debugReadoutCrowding() {
 				return everywhere([this](const WindowSize& window) {
 					(void)app::lintAt(*app, *platform, window.width, window.height);
@@ -770,7 +770,7 @@ namespace world_sim::testing {
 		};
 
 		openHud();
-		EXPECT_EQ(itemsOf("orders_dropdown").size(), 4U) << "each mark kind on placed things, then Cancel; no Hunt";
+		EXPECT_EQ(itemsOf("orders_dropdown").size(), 5U) << "each mark kind, Hunt included, then Cancel";
 		EXPECT_TRUE(noneEnabled(itemsOf("orders_dropdown")));
 		EXPECT_EQ(itemsOf("build_dropdown").size(), 4U);
 		EXPECT_TRUE(noneEnabled(itemsOf("build_dropdown")));

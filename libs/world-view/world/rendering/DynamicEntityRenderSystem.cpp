@@ -2,8 +2,7 @@
 
 #include <ecs/World.h>
 #include <ecs/CreaturePose.h>
-#include <ecs/components/AgentRadius.h>
-#include <ecs/ColonyMembership.h>
+#include <ecs/MoverSight.h>
 #include <ecs/components/AnimationState.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/FacingDirection.h>
@@ -49,10 +48,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
     // Collect all entities with position and appearance
     for (auto [entity, location, rot, appearance] :
          world->view<ecs::Location, ecs::Rotation, ecs::Appearance>()) {
-        // A thing that moves by itself shows only while a colonist can see it (player-visibility.md 3.6);
-        // colonists always draw.
-        if (visibility != nullptr && world->getComponent<ecs::AgentRadius>(entity) != nullptr &&
-            !ecs::isColonyMember(*world, entity) && !visibility->isVisible(location.point)) {
+        if (!ecs::moverShows(*world, entity, location.point, visibility)) {
             continue;
         }
         // What it is doing may put it somewhere and turn it (a bed).

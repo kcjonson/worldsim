@@ -2,6 +2,8 @@
 #include "SelectionPick.h"
 #include "WorldEntityResolve.h"
 
+#include "scenes/game/world/PlayerSight.h"
+
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
 #include <assets/placement/InstanceTransform.h>
@@ -26,6 +28,7 @@
 #include <ecs/components/WorkQueue.h>
 #include <ecs/WorkingStation.h>
 #include <ecs/SpawnedThings.h>
+#include <ecs/MoverSight.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <offset/WallOffset.h>
 #include <predicates/Predicates.h>
@@ -37,6 +40,8 @@
 #include <world/rendering/PileLayout.h>	   // shared loose-pile placement (no drift)
 #include <world/rendering/PosedSprite.h>
 #include <world/rendering/TemplateBounds.h>
+
+#include <glm/geometric.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -423,6 +428,29 @@ std::vector<ThingUnder> SelectionSystem::placedUnder(world::WorldPoint point) co
 	return hits;
 }
 
+std::vector<ecs::EntityID> SelectionSystem::animalsUnder(world::WorldPoint point) const {
+	const world::Frame clickFrame = world::Frame::at(point);
+	const glm::vec2	   worldPos = clickFrame.meters(point);
+	const PlayerSight  sight = PlayerSight::of(*ecsWorld);
+	std::vector<std::pair<float, ecs::EntityID>> hits;
+	for (auto [entity, location, animal, appearance] : ecsWorld->view<ecs::Location, ecs::WildAnimal, ecs::Appearance>()) {
+		const glm::vec2 standing = clickFrame.meters(location.point);
+		const float		distance = glm::length(standing - worldPos);
+		if (distance >= kSelectionRadius || !sight.seesCreature(*ecsWorld, entity) ||
+			!dynamicUnderClick(ecsWorld, entity, appearance, standing, worldPos)) {
+			continue;
+		}
+		hits.emplace_back(distance, entity);
+	}
+	std::ranges::sort(hits);
+	std::vector<ecs::EntityID> animals;
+	animals.reserve(hits.size());
+	for (const auto& [distance, entity] : hits) {
+		animals.push_back(entity);
+	}
+	return animals;
+}
+
 std::vector<ThingUnder> SelectionSystem::thingsUnder(world::WorldPoint point, const ecs::SpawnedHarvestables& spawned) const {
 	std::vector<ThingUnder> hits = placedUnder(point);
 	const world::Frame				   clickFrame = world::Frame::at(point);
@@ -463,14 +491,14 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 	const geometry::Vec2i64 clickMm = clickFrame.millimeters(point);
 	std::vector<Selection> candidates;
 
-	// Player visibility (player-visibility.md 3.7): a mover that is not a colonist can be picked only
-	// while it is in sight, and everything else only where its position is seen. Colonists always.
+	// Player visibility (player-visibility.md 3.7): a mover by the mover rule (ecs/MoverSight.h), and everything else
+	// only where its position is seen. Colonists always.
 	const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(*ecsWorld);
 	const auto						   selectableAt = [this, visibility](ecs::EntityID entity, world::WorldPoint position) {
-		  if (visibility == nullptr || ecs::isColonyMember(*ecsWorld, entity)) {
-			  return true;
+		  if (ecs::isMover(*ecsWorld, entity)) {
+			  return ecs::moverShows(*ecsWorld, entity, position, visibility);
 		  }
-		  return ecsWorld->getComponent<ecs::AgentRadius>(entity) != nullptr ? visibility->isVisible(position) : visibility->isSeen(position);
+		  return visibility == nullptr || ecs::isColonyMember(*ecsWorld, entity) || visibility->isSeen(position);
 	};
 
 	// Priority 1: Check ECS colonists first (dynamic, moving entities). Pre-cull to kSelectionRadius of where
@@ -519,20 +547,8 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 	}
 
 	// Priority 1.1: Wild animals, picked like colonists, and only while one is in sight.
-	float		  closestAnimalDist = kSelectionRadius;
-	ecs::EntityID closestAnimal = 0;
-	for (auto [entity, location, animal, appearance] : ecsWorld->view<ecs::Location, ecs::WildAnimal, ecs::Appearance>()) {
-		const glm::vec2 standing = clickFrame.meters(location.point);
-		const glm::vec2 offset = standing - worldPos;
-		const float		dist = std::sqrt(offset.x * offset.x + offset.y * offset.y);
-		if (dist >= closestAnimalDist || !selectableAt(entity, location.point) || !dynamicUnderClick(ecsWorld, entity, appearance, standing, worldPos)) {
-			continue;
-		}
-		closestAnimalDist = dist;
-		closestAnimal = entity;
-	}
-	if (closestAnimal != 0) {
-		candidates.emplace_back(AnimalSelection{closestAnimal});
+	if (const std::vector<ecs::EntityID> animals = animalsUnder(point); !animals.empty()) {
+		candidates.emplace_back(AnimalSelection{animals.front()});
 	}
 
 	// A candidate's SelectionPick, at the depth it draws at under the click, as the renderer sorts it: a packaged
@@ -1093,6 +1109,10 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 		}
 		if (entityId == 0) {
 			return outline; // construction / room / no selection: not entity-backed
+		}
+		// An animal selected by its held hunt badge is out of sight: an outline would show where it has gone.
+		if (std::holds_alternative<AnimalSelection>(selection) && !PlayerSight::of(*ecsWorld).seesCreature(*ecsWorld, entityId)) {
+			return outline;
 		}
 
 		outline.origin = renderOrigin;
