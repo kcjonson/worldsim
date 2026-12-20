@@ -2,7 +2,8 @@
 
 **Status:** ready  
 **Last verified:** 2026-12-19, wild animals steps 1-6 and 8-12 pass; step 7 not run (WOR-1474); hunting steps 1-11 pass;
-2026-12-20, mining steps 1-13 pass (Debug); badges at far zoom steps 1-3, 5 and 7 pass with lint 0 (RelWithDebInfo, 16 px badges); 4, 6 and 8-14 passed on an earlier build of the branch; order tools steps 8, 9 and 11 (injected Ctrl) pass (RelWithDebInfo, salal v0.45.1)
+2026-12-20, mining steps 1-13 pass (Debug); badges at far zoom steps 1-3, 5 and 7 pass with lint 0 (RelWithDebInfo, 16 px badges); 4, 6 and 8-14 passed on an earlier build of the branch; order tools steps 8, 9 and 11 (injected Ctrl) pass (RelWithDebInfo, salal v0.45.1);
+2026-12-20, hunting steps 1-12 and 14-15 pass with the Hunt tool and panel (RelWithDebInfo); step 13 not run (numbered as before the split)
 
 Colony orders (epic WOR-1469). Spec: [colony-orders.md](../../design/game-systems/world/colony-orders.md),
 technical: [colony-orders.md](../../technical/colony-orders.md). Each section is its own pass; later work adds its
@@ -26,7 +27,7 @@ Poll `/api/state?what=animals` until it answers 200. Read the colonist's `x`,`y`
 6. Read them again a little later: some have `walking` true and their places have moved a few metres.
 7. Watch one walk: its legs step.
 8. Pause the clock and click one of the three: it gets the selection outline.
-9. Read the info panel: "Red Deer", "Status: Wild", "Activity: Grazing", and no buttons.
+9. Read the info panel: "Red Deer", "Status: Wild", "Activity: Grazing", and one button, "Hunt".
 10. Click empty ground: the selection clears.
 11. `/api/dev/spawn?def=RedDeer&at=0,-400`: a 400 refusing the spot (no meshed ground there).
 12. Read `what=colonists`: the colonist goes on with his own needs and work, and no deer is listed.
@@ -35,21 +36,43 @@ Poll `/api/state?what=animals` until it answers 200. Read the colonist's `x`,`y`
 
 ## Hunting
 
-A deer marked to hunt is followed and killed by a colonist who has seen it, and leaves a carcass that storage hauls.
+Deer in sight are marked to hunt with the Hunt tool or the panel; a marked deer is followed and killed by a colonist who
+has seen it, and leaves a carcass that storage hauls. The badge follows the deer while it is in sight and stays where it
+was last seen while it is not.
 
-Launch as for Wild animals. Read the colonist's `x`,`y` from `/api/state?what=colonists`.
+Launch as for Wild animals. Read the colonist's `x`,`y` from `/api/state?what=colonists`. Drive the drag with
+`/api/input` as in Order tools.
 
-1. `/api/dev/spawn?def=RedDeer&at=<colonist x + 6>,<colonist y>`: ok with one entity id.
-2. `/api/dev/time?speed=3`, then wait a few seconds for the colonist to see it.
-3. Read the deer's `x`,`y` from `what=animals` and at once `/api/dev/mark?kind=hunt&at=<its x>,<its y>`: ok, one marked.
-4. `/api/state?what=marks`: one `hunt` mark, `def` "RedDeer", its `entity` the deer's id, state `ready`.
-5. Read `what=colonists` until one's task reads "Hunting Red Deer": he walks to the deer, following it while he can see it.
-6. While his action reads "Hunt", read `what=animals` twice: the deer's place doesn't change and it isn't walking.
-7. Wait for the hunt to end (about 20 game minutes): the deer is gone from `what=animals` and `what=marks` is empty.
-8. Look where it stood: a carcass lies on the ground there.
-9. Place a storage container (`/api/dev/spawn?def=StorageBox&at=<colonist x>,<colonist y + 3>`): a colonist carries the carcass to it.
-10. Spawn and mark another deer, and while he hunts it `/api/dev/mark?kind=hunt&at=<its x>,<its y>&clear=1`: he stops, and the deer grazes on.
-11. Spawn a deer 60 m from every colonist and mark it: `what=marks` reads it `unseen`, and no one sets out to hunt it.
+1. `/api/dev/spawn?def=RedDeer&at=<colonist x + 6>,<colonist y>&n=3`: ok with three entity ids.
+2. `/api/dev/time?speed=3` and wait a few seconds: the colonist's sight reaches the deer.
+3. Pause (`speed=0`): the deer stop.
+4. Centre the camera between the deer (`/api/control?action=camera&x=<their middle x>&y=<their middle y>&zoom=2`): all three are on screen.
+5. Open Orders in the bottom bar and pick Hunt: the Hunt tool is on.
+6. Press on one side of the three deer and drag past the far side, holding the button: each deer shows a dashed badge in the hunt colour with a bow.
+7. Read the label beside the pointer: "Hunt 3 deer".
+8. Release: the badges turn solid over the deer.
+9. Read `/api/state?what=marks`: three `hunt` marks, `def` "RedDeer", each with its deer's `entity`.
+10. Press Esc: the tool is off.
+11. Resume (`speed=3`) and take two screenshots a few seconds apart: each badge stays over its deer as the deer walks.
+12. Read `what=colonists` until one's task reads "Hunting Red Deer": he walks to a deer, following it while he can see it.
+13. While his action reads "Hunt", read `what=animals` twice: that deer's place doesn't change and it isn't walking.
+14. Wait for the hunt to end (about 20 game minutes): that deer is gone from `what=animals`, and its mark and badge are gone.
+15. Look where it stood: a carcass lies on the ground there.
+16. Place a storage container (`/api/dev/spawn?def=StorageBox&at=<colonist x>,<colonist y + 3>`): a colonist carries the carcass to it.
+17. Pause and click a marked deer: its panel has one button, "Cancel hunt".
+18. Press Cancel hunt: the button reads "Hunt" and the deer's badge goes.
+19. Press Hunt: the badge is back.
+20. While he hunts a deer, press "Cancel hunt" in its panel: he stops, and the deer grazes on.
+21. Pause and mark a deer in sight with the Hunt tool: its badge stands over it.
+22. Move it out of every colonist's sight (`/api/dev/teleport?colonist=<its entity>&to=<colonist x + 60>,<colonist y>`): its badge stays where it was last seen, and nothing is drawn where it went.
+23. Resume (`speed=3`) and take two screenshots a few seconds apart while `what=animals` shows it walking: the held badge doesn't move.
+24. Pause and click the held badge with no tool on: the deer's panel opens, its Activity reads "Out of sight", it has one button, "Cancel hunt", and no selection outline is drawn anywhere.
+25. Pick Cancel from Orders and click the held badge: the badge goes, and `what=marks` no longer lists that deer.
+26. Spawn a deer 60 m from every colonist: no colonist sees it.
+27. Mark it with `/api/dev/mark?kind=hunt&at=<its x>,<its y>` (out of sight, no tool or panel can): `what=marks` reads it `unseen`.
+28. Look where it was marked: no badge is drawn there, since no colonist has seen it.
+29. Wait a minute at `speed=3`: no one sets out to hunt it.
+30. `/api/ui/lint`: count 0.
 
 ---
 
@@ -133,14 +156,14 @@ on screen the sign stands in for the badge; smaller than that, the badge is draw
 
 ## Order tools
 
-The Orders menu in the bottom bar holds a tool for each mark kind (Chop, Harvest, Mine, and Hunt once the tools find animals, WOR-1485) and
+The Orders menu in the bottom bar holds a tool for each mark kind (Chop, Harvest, Mine, Hunt) and
 Cancel. A tool marks what a dragged rectangle holds, or the thing clicked; Ctrl unmarks; Esc or a right-click leaves it.
 
 Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the dev server is on 127.0.0.1:8081.
 Drive the drags with `/api/input` (`ev=down,x,y&ev=move,x,y`, then a screenshot, then `ev=up,x,y`). Hold Ctrl with
 `ev=keydown,ctrl` before the press and let it go with `ev=keyup,ctrl` after the release; it stays held between requests.
 
-1. Open Orders in the bottom bar: Chop, Harvest, Mine, and Cancel, with no Haul.
+1. Open Orders in the bottom bar: Chop, Harvest, Mine, Hunt, and Cancel, with no Haul.
 2. Pick Chop.
 3. Press beside a few trees and drag across them, holding the button: a thin rectangle follows the pointer.
 4. Look at the trees in it: each shows a pale tan badge with a dashed rim and a dark axe, plainly not yet placed, an Oak too however close the camera is (a preview is not a placed mark, so its sign does not stand in); bushes and rocks in it show none.

@@ -583,4 +583,30 @@ namespace world_sim {
 		EXPECT_TRUE(pressed);
 	}
 
+	// A wild animal out of sight (selected by its held hunt badge) reads "Out of sight" for its activity, never what it is
+	// doing where it has gone; in sight it reads its task.
+	TEST(SelectionAdapterAnimal, OutOfSightItsActivityTellsNothing) {
+		ecs::World			world;
+		const ecs::EntityID deer = world.createEntity();
+		world.addComponent<ecs::Task>(deer, ecs::Task{});
+		world.getComponent<ecs::Task>(deer)->reason = "Grazing";
+		const auto activity = [](const PanelContent& content) {
+			std::vector<std::string> values;
+			for (const InfoSlot& slot : content.slots) {
+				if (const auto* text = std::get_if<TextSlot>(&slot)) {
+					values.push_back(text->label + ": " + text->value);
+				}
+			}
+			return values;
+		};
+		const std::vector<std::string> seen = activity(adaptAnimal(world, assets::AssetRegistry::Get(), AnimalSelection{deer}, true, {}, {}));
+		EXPECT_NE(std::ranges::find(seen, "Activity: Grazing"), seen.end());
+
+		const std::vector<std::string> unseen =
+			activity(adaptAnimal(world, assets::AssetRegistry::Get(), AnimalSelection{deer}, false, {}, {}));
+		EXPECT_NE(std::ranges::find(unseen, "Activity: Out of sight"), unseen.end());
+		EXPECT_TRUE(std::ranges::none_of(unseen, [](const std::string& line) { return line.find("Grazing") != std::string::npos; }))
+			<< "the task's reason is hidden";
+	}
+
 } // namespace world_sim

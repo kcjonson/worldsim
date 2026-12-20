@@ -287,22 +287,24 @@ TEST_F(GameConfigNamesTest, AHarvestableNamingNoMarkKindOrNoNounFailsTheLoad) {
 	EXPECT_EQ(
 		errors,
 		(std::vector<std::string>{
-			"[assets] Test_Boulder: a harvestable needs a <noun one other>",
+			"[assets] Test_Boulder: a harvestable or huntable needs a <noun one other>",
 			"[assets] Test_Bush: its harvestable order \"\" names no mark kind that takes harvestables",
 			"[assets] Test_Stump: its harvestable order \"dig\" names no mark kind that takes harvestables",
 		})
 	);
 }
 
-// A hunt leaves its yield as an item (colony-orders.md, Animals and hunting): a huntable whose yield is no item fails the
-// load.
-TEST_F(GameConfigNamesTest, AHuntableWhoseYieldIsNoItemFailsTheLoad) {
+// A hunt leaves its yield as an item (colony-orders.md, Animals and hunting), and the Hunt tool counts what it marks by
+// its noun: a huntable whose yield is no item, or with no noun, fails the load.
+TEST_F(GameConfigNamesTest, AHuntableWhoseYieldIsNoItemOrWithNoNounFailsTheLoad) {
+	const assets::Noun deerNoun{.one = "deer", .other = "deer"};
 	assets::AssetDefinition carcass;
 	carcass.defName = "Test_Carcass";
 	carcass.itemProperties = assets::ItemProperties{};
 	assets::AssetRegistry::Get().registerTestDefinition(std::move(carcass));
 	assets::AssetDefinition deer;
 	deer.defName = "Test_Deer";
+	deer.noun = deerNoun;
 	deer.capabilities.huntable = assets::HuntableCapability{.yieldDefName = "Test_Carcass"};
 	assets::AssetRegistry::Get().registerTestDefinition(std::move(deer));
 	const world_sim::GameConfigLoad named = loadAll();
@@ -310,9 +312,22 @@ TEST_F(GameConfigNamesTest, AHuntableWhoseYieldIsNoItemFailsTheLoad) {
 
 	assets::AssetDefinition stag;
 	stag.defName = "Test_Stag";
+	stag.noun = deerNoun;
 	stag.capabilities.huntable = assets::HuntableCapability{.yieldDefName = "Test_Antler"};
 	assets::AssetRegistry::Get().registerTestDefinition(std::move(stag));
-	EXPECT_EQ(loadAll().errors, std::vector<std::string>{"[assets] Test_Stag: its huntable yield \"Test_Antler\" is no item"});
+	assets::AssetDefinition fawn;
+	fawn.defName = "Test_Fawn";
+	fawn.capabilities.huntable = assets::HuntableCapability{.yieldDefName = "Test_Carcass"};
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(fawn));
+	std::vector<std::string> errors = loadAll().errors;
+	std::ranges::sort(errors);
+	EXPECT_EQ(
+		errors,
+		(std::vector<std::string>{
+			"[assets] Test_Fawn: a harvestable or huntable needs a <noun one other>",
+			"[assets] Test_Stag: its huntable yield \"Test_Antler\" is no item",
+		})
+	);
 }
 
 TEST_F(GameConfigNamesTest, AThoughtSourceNamingNoActionEntryFailsTheLoad) {

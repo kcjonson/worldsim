@@ -261,7 +261,7 @@ To inherit from an asset in a different folder, use `@defName`:
 |---------|----------|-------------|
 | `defName` | Yes | Unique identifier (e.g., `MapleTree`) |
 | `label` | Yes | Human-readable name |
-| `noun` | For a harvestable | `<noun one="tree" other="trees"/>`: what the player calls one and several where a count reads them (`Chop 5 trees`); defs sharing a noun count together. The config load refuses a harvestable without one |
+| `noun` | For a harvestable or a huntable | `<noun one="tree" other="trees"/>`: what the player calls one and several where a count reads them (`Chop 5 trees`, `Hunt 3 deer`); defs sharing a noun count together. The config load refuses a harvestable or a huntable without one |
 | `description` | No | Tooltip/documentation text |
 | `assetType` | Yes | `simple`, `procedural`, or `parts` (a player-placed item, see [Rotatable placed items](../rendering/rotatable-placed-items.md#4-asset-schema)) |
 

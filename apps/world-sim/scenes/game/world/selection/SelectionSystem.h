@@ -124,6 +124,10 @@ class SelectionSystem {
 	/// capability, where the player has seen. Selection picks from them, and so does an order tool's click.
 	[[nodiscard]] std::vector<ThingUnder> placedUnder(world::WorldPoint point) const;
 
+	/// The wild animals a click at `point` lands on, by their silhouettes, while each is in sight, nearest first. Selection
+	/// picks the first, and an order tool's click looks through them before the things under them.
+	[[nodiscard]] std::vector<ecs::EntityID> animalsUnder(world::WorldPoint point) const;
+
 	/// What an order tool's click at `point` lands on: the placed things (placedUnder) and the `spawned` harvestables
 	/// (ecs/SpawnedThings.h) under it by their silhouettes, where the player has seen, frontmost first as one list.
 	[[nodiscard]] std::vector<ThingUnder> thingsUnder(world::WorldPoint point, const ecs::SpawnedHarvestables& spawned) const;
