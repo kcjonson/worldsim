@@ -158,6 +158,10 @@ namespace assets {
 		/// Returns nullptr if chunk hasn't been processed.
 		[[nodiscard]] const SpatialIndex* getChunkIndex(world::ChunkCoordinate coord) const;
 
+		/// Moves whenever a chunk's index is stored, dropped, or has an entity taken out, so what is kept against the
+		/// placed entities knows when to look again.
+		[[nodiscard]] uint64_t indexRevision() const { return m_indexRevision; }
+
 		/// A placed entity a point query found, and the chunk whose index holds it.
 		struct PlacedHit {
 			world::ChunkCoordinate chunk;
@@ -267,6 +271,7 @@ namespace assets {
 
 		// Per-chunk spatial indices
 		std::unordered_map<world::ChunkCoordinate, SpatialIndex> m_chunkIndices;
+		uint64_t												 m_indexRevision = 0;
 
 		std::vector<RemovedEntity> m_removals;
 

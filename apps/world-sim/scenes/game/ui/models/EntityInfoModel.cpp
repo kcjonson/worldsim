@@ -356,20 +356,15 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 	} else if (const auto* worldSel = std::get_if<WorldEntitySelection>(&selection)) {
 		std::optional<MarkButton> markButton;
 		if (callbacks.markOrders.buttonFor) {
-			markButton = callbacks.markOrders.buttonFor(worldSel->defName, worldSel->point);
+			markButton = callbacks.markOrders.buttonFor(*worldSel);
 		}
 		std::function<void()> onMarkButton;
 		if (callbacks.markOrders.toggle) {
-			onMarkButton = [toggle = callbacks.markOrders.toggle, defName = worldSel->defName, point = worldSel->point]() {
-				toggle(defName, point);
-			};
+			onMarkButton = [toggle = callbacks.markOrders.toggle, thing = *worldSel]() { toggle(thing); };
 		}
-		contentData = adaptWorldEntity(assetRegistry, *worldSel, callbacks.queryResources, markButton, onMarkButton);
-	} else {
-		auto worldContent = adaptSelection(selection, world, assetRegistry);
-		if (worldContent.has_value()) {
-			contentData = std::move(worldContent.value());
-		}
+		contentData = adaptWorldEntity(
+			assetRegistry, *worldSel, {.queryResources = callbacks.queryResources, .markButton = markButton, .onMarkButton = onMarkButton}
+		);
 	}
 
 	// A change in slot composition (not just values) needs a full relayout.

@@ -302,8 +302,18 @@ namespace {
 					return m_placementExecutor->getResourceCount(point, defName);
 				},
 				.markOrders =
-					{.buttonFor = [this](const std::string& defName, world::WorldPoint point) { return markButtonFor(defName, point); },
-					 .toggle = [this](const std::string& defName, world::WorldPoint point) { toggleMarkOn(defName, point); }},
+					{.buttonFor =
+						 [this](const world_sim::WorldEntitySelection& thing) {
+							 return world_sim::markButtonFor(markOrderOf(thing), ecsWorld->getSystem<ecs::MarkSystem>().registry());
+						 },
+					 .toggle =
+						 [this](const world_sim::WorldEntitySelection& thing) {
+							 world_sim::toggleMarkOn(
+								 markOrderOf(thing),
+								 ecsWorld->getSystem<ecs::MarkSystem>().registry(),
+								 ecsWorld->getSystem<ecs::TimeSystem>().simulationSeconds()
+							 );
+						 }},
 				.onStructureSelected =
 					[this](const std::string& structure) {
 						if (!m_drawingSystem) {
@@ -2541,39 +2551,9 @@ namespace {
 			m_selectionSystem->clearSelection();
 		}
 
-		/// The selection panel's order button for the world thing of `defName` at `point` (MarkOrder.h).
-		std::optional<world_sim::MarkButton> markButtonFor(const std::string& defName, world::WorldPoint point) {
-			const assets::AssetRegistry&	registry = assets::AssetRegistry::Get();
-			const assets::AssetDefinition* def = registry.getDefinition(defName);
-			if (def == nullptr || !def->capabilities.harvestable.has_value()) {
-				return std::nullopt;
-			}
-			const assets::EntryHandle<assets::MarkEntry> kind = entries.findMark(def->capabilities.harvestable->orderKind);
-			if (!kind.valid()) {
-				return std::nullopt;
-			}
-			const ecs::MarkRegistry& marks = ecsWorld->getSystem<ecs::MarkSystem>().registry();
-			return world_sim::markButton(&entries.marks[kind.index], marks.find(ecs::placeKey(point, registry.getDefNameId(defName))));
-		}
-
-		/// The order button pressed: the thing is marked, or the player's mark taken off it.
-		void toggleMarkOn(const std::string& defName, world::WorldPoint point) {
-			const assets::AssetRegistry&	registry = assets::AssetRegistry::Get();
-			const assets::AssetDefinition* def = registry.getDefinition(defName);
-			if (def == nullptr || !def->capabilities.harvestable.has_value()) {
-				return;
-			}
-			const assets::EntryHandle<assets::MarkEntry> kind = entries.findMark(def->capabilities.harvestable->orderKind);
-			if (!kind.valid()) {
-				return;
-			}
-			world_sim::toggleMark(
-				ecsWorld->getSystem<ecs::MarkSystem>().registry(),
-				{.kind = kind,
-				 .defNameId = registry.getDefNameId(defName),
-				 .point = point,
-				 .now = ecsWorld->getSystem<ecs::TimeSystem>().simulationSeconds()}
-			);
+		/// What the selection panel's order button for `thing` is read against (MarkOrder.h).
+		[[nodiscard]] world_sim::MarkOrderArgs markOrderOf(const world_sim::WorldEntitySelection& thing) const {
+			return {.entries = entries, .registry = assets::AssetRegistry::Get(), .placement = *m_placementExecutor, .thing = thing};
 		}
 
 		std::unique_ptr<world::ChunkManager>		 m_chunkManager;

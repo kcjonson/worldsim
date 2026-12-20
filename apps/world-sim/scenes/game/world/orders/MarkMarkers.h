@@ -1,9 +1,9 @@
 #pragma once
 
-// The generic mark badge (colony-orders.md, How a mark looks): over each marked thing, a round badge with its kind's
-// icon in its kind's colour, a constant size on the screen at any zoom, standing clear above the thing's top. A mark
-// that waits draws dimmed, and the pointer over its badge reads why. It reads MarkRegistry and decides nothing; it
-// draws with the blocked markers, in the same batched pass.
+// The generic mark badge (colony-orders.md, How a mark looks): over each marked thing, a round plate in its kind's
+// colour with its kind's icon on it, a constant size on the screen at any zoom, standing clear above the thing's top.
+// A mark that waits keeps its icon and kind-coloured rim on a dark plate, and the pointer over its badge reads why. It
+// reads MarkRegistry and decides nothing; it draws with the blocked markers, in the same batched pass.
 
 #include <assets/Entries.h>
 #include <ecs/MarkRegistry.h>
@@ -12,6 +12,9 @@
 
 #include <cedar/graphics/Color.h>
 #include <glm/vec2.hpp>
+#include <sitka/theme/Theme.h>
+
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <string>
@@ -23,19 +26,13 @@ namespace assets {
 
 namespace sitka {
 	class IconService;
-	class Theme;
 } // namespace sitka
 
 namespace world_sim {
 
-	struct MarkBadgeState {
-		bool		dimmed = false;
-		/// What the pointer over the badge reads; empty while the mark is being worked or can be.
-		std::string reason;
-	};
-
-	/// How a mark that `wait`s draws. `toolType` is the tool the thing's cut needs (Axe), for a mark waiting on one.
-	[[nodiscard]] MarkBadgeState markBadgeState(ecs::MarkWait wait, std::string_view toolType);
+	/// What the pointer over the badge of a mark that `wait`s reads; empty while the mark is being worked or can be.
+	/// `toolType` is the tool the thing's cut needs (Axe), for a mark waiting on one, as the data names it.
+	[[nodiscard]] std::string markWaitReason(ecs::MarkWait wait, std::string_view toolType);
 
 	class MarkMarkers {
 	  public:
@@ -59,11 +56,25 @@ namespace world_sim {
 		void render(const RenderArgs& args);
 
 	  private:
+		/// A marked thing's top as last read: the template, scale, and turn it was read from, and where it is from the
+		/// mark's place (none while the thing is not placed). Read again once the placed chunks change.
+		struct Top {
+			uint32_t				 templateId = 0;
+			float					 scale = 0.0F;
+			float					 rotation = 0.0F;
+			/// The silhouette's highest point as drawn, from the thing's point.
+			float					 highest = 0.0F;
+			std::optional<glm::vec2> offset;
+			uint64_t				 placementRevision = 0;
+		};
+
 		/// Where a marked thing's top is, from its place: the highest point of its silhouette as drawn.
 		[[nodiscard]] std::optional<glm::vec2> topOffset(const ecs::Mark& mark, const assets::PlacementExecutor& placement);
 
-		std::map<ecs::PlaceKey, glm::vec2> tops;
-		uint64_t						   topsVersion = 0;
+		std::map<ecs::PlaceKey, Top> tops;
+		uint64_t					 topsVersion = 0;
+		/// Each kind's colour, by its index in the entries; the config load checked every name.
+		std::vector<sitka::ColorToken> kindColours;
 	};
 
 } // namespace world_sim

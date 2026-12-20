@@ -26,82 +26,85 @@ namespace world_sim {
 		constexpr int32_t kBadgeKey = 98;
 		constexpr int32_t kIconKey = 99;
 		constexpr int32_t kReasonKey = 102;
-		constexpr float	  kRadiusUiPx = 11.0F;
-		constexpr float	  kIconUiPx = 15.0F;
+		constexpr float	  kRadiusUiPx = 14.0F;
+		constexpr float	  kIconUiPx = 20.0F;
+		constexpr float	  kRimUiPx = 2.0F;
 		// Between the thing's top and the badge's lower edge, so it never covers the thing's art.
 		constexpr float kGapUiPx = 4.0F;
-		// How much of its colour a waiting mark keeps; its plate stays solid so it still reads over the ground.
-		constexpr float kDimmedAlpha = 0.45F;
 		constexpr float kReasonTextScale = 0.75F;
 		constexpr float kReasonPaddingUiPx = 4.0F;
 		constexpr float kFontBaseSize = 16.0F;
 		// The match a mark's place keeps with the placed thing's: its key is a 0.1 m cell, the thing's point exact.
 		constexpr float kResolveMeters = 0.1F;
+		// Taller than any placed thing, so a mark whose thing stands off the view's edge is passed over before its
+		// top is looked for.
+		constexpr float kTallestThingMeters = 40.0F;
 
-		[[nodiscard]] cedar::Color faded(cedar::Color color, bool dimmed) {
-			if (dimmed) {
-				color.a *= kDimmedAlpha;
-			}
-			return color;
+		[[nodiscard]] glm::vec4 vec4Of(cedar::Color color) { return {color.r, color.g, color.b, color.a}; }
+
+		[[nodiscard]] std::string badgeId(const ecs::PlaceKey& key) {
+			return "mark-badge-" + std::to_string(key.column) + "-" + std::to_string(key.row) + "-" + std::to_string(key.defNameId);
 		}
 	} // namespace
 
-	MarkBadgeState markBadgeState(ecs::MarkWait wait, std::string_view toolType) {
+	std::string markWaitReason(ecs::MarkWait wait, std::string_view toolType) {
 		switch (wait) {
 			case ecs::MarkWait::None:
 				return {};
 			case ecs::MarkWait::Unseen:
-				return {.dimmed = true, .reason = "Not seen"};
-			case ecs::MarkWait::NeedsTool: {
-				if (toolType.empty()) {
-					return {.dimmed = true, .reason = "Needs a tool"};
-				}
-				std::string tool(toolType);
-				std::ranges::transform(tool, tool.begin(), [](unsigned char letter) { return static_cast<char>(std::tolower(letter)); });
-				const bool vowel = std::string_view("aeiou").find(tool.front()) != std::string_view::npos;
-				return {.dimmed = true, .reason = (vowel ? "Needs an " : "Needs a ") + tool};
-			}
+				return "Not seen";
+			case ecs::MarkWait::NeedsTool:
+				return toolType.empty() ? "Needs a tool" : "Needs: " + std::string(toolType);
 			case ecs::MarkWait::NotRipe:
-				return {.dimmed = true, .reason = "Not ripe"};
+				return "Not ripe";
 			case ecs::MarkWait::Unreachable:
-				return {.dimmed = true, .reason = "Can't reach"};
+				return "Can't reach";
 		}
 		return {};
 	}
 
 	std::optional<glm::vec2> MarkMarkers::topOffset(const ecs::Mark& mark, const assets::PlacementExecutor& placement) {
-		if (const auto found = tops.find(mark.target); found != tops.end()) {
-			return found->second;
+		const auto cached = tops.find(mark.target);
+		if (cached != tops.end() && cached->second.placementRevision == placement.indexRevision()) {
+			return cached->second.offset;
 		}
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		const std::string&	   defName = registry.getDefName(mark.defNameId);
+		Top					   top{.placementRevision = placement.indexRevision()};
 		for (const assets::PlacementExecutor::PlacedHit& hit : placement.placedNear(mark.position, kResolveMeters)) {
 			const assets::PlacedEntity& thing = *hit.entity;
 			if (thing.defName != defName || ecs::placeKey(thing.point, mark.defNameId) != mark.target) {
 				continue;
 			}
-			// The silhouette's highest point as drawn, from the thing's point: its rings turned and scaled as the renderers place it.
-			glm::vec2								top{0.0F, 0.0F};
-			const assets::AssetSilhouette*			silhouette = registry.getSilhouette(thing.templateId);
-			const assets::InstanceTransform			drawn({0.0F, 0.0F}, thing.rotation, thing.scale);
-			float									highest = std::numeric_limits<float>::max();
-			if (silhouette != nullptr && silhouette->valid) {
+			top.templateId = thing.templateId;
+			top.scale = thing.scale;
+			top.rotation = thing.rotation;
+			const bool sameDrawing = cached != tops.end() && cached->second.offset.has_value() &&
+									 cached->second.templateId == thing.templateId && cached->second.scale == thing.scale &&
+									 cached->second.rotation == thing.rotation;
+			if (sameDrawing) {
+				top.highest = cached->second.highest;
+			} else if (const assets::AssetSilhouette* silhouette = registry.getSilhouette(thing.templateId);
+					   silhouette != nullptr && silhouette->valid) {
+				// The silhouette's highest point as drawn, from the thing's point: its rings turned and scaled as the renderers place it.
+				const assets::InstanceTransform drawn({0.0F, 0.0F}, thing.rotation, thing.scale);
+				float							highest = std::numeric_limits<float>::max();
 				for (const geometry::Ring& ring : silhouette->rings) {
 					for (const geometry::Vec2i64& millimetres : ring) {
 						const cedar::Vec2 local = geometry::dequantize(millimetres);
 						highest = std::min(highest, drawn.toWorld({local.x, local.y}).y);
 					}
 				}
-			}
-			if (highest != std::numeric_limits<float>::max()) {
-				top.y = highest;
+				if (highest != std::numeric_limits<float>::max()) {
+					top.highest = highest;
+				}
 			}
 			// The offset is taken from the mark's place, which the thing's point rounds into.
-			top += glm::vec2(world::offset(mark.position, thing.point));
-			tops.emplace(mark.target, top);
-			return top;
+			top.offset = glm::vec2(0.0F, top.highest) + glm::vec2(world::offset(mark.position, thing.point));
+			break;
 		}
-		return std::nullopt;
+		tops.insert_or_assign(mark.target, top);
+		return top.offset;
 	}
 
 	void MarkMarkers::render(const RenderArgs& args) {
@@ -113,25 +116,31 @@ namespace world_sim {
 			topsVersion = args.marks.version();
 			std::erase_if(tops, [&](const auto& entry) { return !args.marks.marked(entry.first); });
 		}
-
-		std::vector<cedar::Color> colours;
-		colours.reserve(args.entries.marks.size());
-		for (const assets::MarkEntry& kind : args.entries.marks) {
-			const std::optional<sitka::ColorToken> token = ::theme::colorNamed(kind.colour);
-			colours.push_back(args.theme.get(token.has_value() ? *token : tokens::color::textBright));
+		if (kindColours.size() != args.entries.marks.size()) {
+			kindColours.clear();
+			for (const assets::MarkEntry& kind : args.entries.marks) {
+				kindColours.push_back(::theme::colorNamed(kind.colour).value_or(tokens::color::textBright));
+			}
 		}
-		const cedar::Color rim = args.theme.get(tokens::color::bgVoid);
-		const cedar::Color plate = args.theme.get(tokens::color::bgPanelRaised);
+		const cedar::Color dark = args.theme.get(tokens::color::bgVoid);
+		const cedar::Color waitingPlate = args.theme.get(tokens::color::bgPanelRaised);
 		const cedar::Color reasonText = args.theme.get(tokens::color::textBright);
 
-		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-		const float					 radius = kRadiusUiPx * args.uiScale;
-		const float					 iconSize = kIconUiPx * args.uiScale;
-		std::string					 hoveredReason;
-		cedar::Vec2					 hoveredAt{};
-		std::size_t					 index = 0;
+		const float			   radius = kRadiusUiPx * args.uiScale;
+		const float			   iconSize = kIconUiPx * args.uiScale;
+		const float			   rimWidth = kRimUiPx * args.uiScale;
+		const float			   lift = radius + kGapUiPx * args.uiScale;
+		const float			   tallest = kTallestThingMeters * args.pixelsPerMeter;
+		const float			   width = static_cast<float>(args.viewportW);
+		const float			   height = static_cast<float>(args.viewportH);
+		const ecs::Mark*	   hovered = nullptr;
+		cedar::Vec2			   hoveredAt{};
 		for (const auto& [target, mark] : args.marks.all()) {
 			if (!mark.kind.valid() || mark.kind.index >= args.entries.marks.size()) {
+				continue;
+			}
+			const cedar::Vec2 base = args.camera.worldToScreen(mark.position, args.viewportW, args.viewportH, args.pixelsPerMeter);
+			if (base.x < -tallest || base.x > width + tallest || base.y < -radius || base.y > height + tallest + lift + radius) {
 				continue;
 			}
 			const std::optional<glm::vec2> top = topOffset(mark, args.placement);
@@ -139,55 +148,65 @@ namespace world_sim {
 				continue;
 			}
 			cedar::Vec2 screen = args.camera.worldToScreen(mark.position + *top, args.viewportW, args.viewportH, args.pixelsPerMeter);
-			screen.y -= radius + kGapUiPx * args.uiScale;
-			if (screen.x < -radius || screen.y < -radius || screen.x > static_cast<float>(args.viewportW) + radius ||
-				screen.y > static_cast<float>(args.viewportH) + radius) {
+			screen.y -= lift;
+			if (screen.x < -radius || screen.y < -radius || screen.x > width + radius || screen.y > height + radius) {
 				continue;
 			}
 			const assets::MarkEntry& kind = args.entries.marks[mark.kind.index];
-			const MarkBadgeState	 state = markBadgeState(mark.wait, ecs::toolToCut(registry.getDefinition(registry.getDefName(mark.defNameId))));
-			const cedar::Color		 colour = faded(colours[mark.kind.index], state.dimmed);
-			const std::string		 id = "mark-badge-" + std::to_string(index++);
+			const cedar::Color		 colour = args.theme.get(kindColours[mark.kind.index]);
+			const bool				 waiting = mark.wait != ecs::MarkWait::None;
+			const std::string		 id = badgeId(target);
+			// Ready: the kind's colour fills the plate under a dark icon. Waiting: a dark plate, the kind's colour in
+			// the rim and the icon, so the kind still reads and the two never look alike.
 			cedar::Primitives::drawCircle(cedar::Primitives::CircleArgs{
 				.center = screen,
 				.radius = radius,
-				.style = cedar::CircleStyle{.fill = rim, .border = cedar::BorderStyle{.color = colour, .width = 1.5F * args.uiScale}},
+				.style =
+					cedar::CircleStyle{
+						.fill = waiting ? waitingPlate : colour,
+						.border = cedar::BorderStyle{.color = waiting ? colour : dark, .width = rimWidth}
+					},
 				.id = id.c_str(),
 				.key = kBadgeKey,
 			});
-			const std::optional<cedar::FontRenderer::GlyphQuad> icon = args.icons.quad(
-				kind.icon, {screen.x - iconSize * 0.5F, screen.y - iconSize * 0.5F}, iconSize, {colour.r, colour.g, colour.b, colour.a}
-			);
+			const std::optional<cedar::FontRenderer::GlyphQuad> icon =
+				args.icons.quad(kind.icon, {screen.x - iconSize * 0.5F, screen.y - iconSize * 0.5F}, iconSize, vec4Of(waiting ? colour : dark));
 			if (icon.has_value()) {
 				cedar::Primitives::drawGlyphs(&*icon, 1, kIconKey);
 			}
-			if (args.pointer.has_value() && !state.reason.empty()) {
+			if (waiting && args.pointer.has_value()) {
 				const glm::vec2 offset = *args.pointer - glm::vec2(screen.x, screen.y);
 				if (offset.x * offset.x + offset.y * offset.y <= radius * radius) {
-					hoveredReason = state.reason;
+					hovered = &mark;
 					hoveredAt = screen;
 				}
 			}
 		}
 
 		// The hovered badge's reason, beside it on the plate the placement refusal has.
-		if (hoveredReason.empty()) {
+		if (hovered == nullptr) {
+			return;
+		}
+		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		const std::string			 reason =
+			markWaitReason(hovered->wait, ecs::toolToCut(registry.getDefinition(registry.getDefName(hovered->defNameId))));
+		if (reason.empty()) {
 			return;
 		}
 		const float		  scale = kReasonTextScale * args.uiScale;
 		const float		  pad = kReasonPaddingUiPx * args.uiScale;
 		const cedar::Vec2 at{hoveredAt.x + radius + 2.0F * pad, hoveredAt.y - scale * kFontBaseSize * 0.5F};
 		if (const cedar::FontRenderer* fonts = cedar::Primitives::getFontRenderer()) {
-			const glm::vec2 size = fonts->MeasureText(hoveredReason, scale);
+			const glm::vec2 size = fonts->MeasureText(reason, scale);
 			cedar::Primitives::drawRect({
 				.bounds = {at.x - pad, at.y - pad, size.x + 2.0F * pad, std::max(size.y, scale * kFontBaseSize) + 2.0F * pad},
-				.style = {.fill = plate, .border = cedar::BorderStyle{.color = rim, .width = 1.0F * args.uiScale}},
+				.style = {.fill = waitingPlate, .border = cedar::BorderStyle{.color = dark, .width = 1.0F * args.uiScale}},
 				.id = "mark-badge-reason",
 				.key = kReasonKey,
 			});
 		}
 		cedar::Primitives::drawText({
-			.text = hoveredReason,
+			.text = reason,
 			.position = at,
 			.scale = scale,
 			.color = reasonText,

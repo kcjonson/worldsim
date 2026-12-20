@@ -614,6 +614,7 @@ namespace assets {
 		const world::ChunkCoordinate filed = filedChunk(coord);
 		m_chunkIndices.erase(filed);
 		m_staticRemovals.erase(filed);
+		++m_indexRevision;
 	}
 
 	const PlacementExecutor::StaticRemovals* PlacementExecutor::staticRemovals(world::ChunkCoordinate coord) const {
@@ -706,12 +707,14 @@ namespace assets {
 		const world::ChunkCoordinate filed = filedChunk(result.coord);
 		m_chunkIndices[filed] = std::move(result.spatialIndex);
 		m_staticRemovals.erase(filed);
+		++m_indexRevision;
 	}
 
 	void PlacementExecutor::clear() {
 		m_dependencyGraph.clear();
 		m_spawnOrder.clear();
 		m_chunkIndices.clear();
+		++m_indexRevision;
 		m_staticRemovals.clear();
 		m_regrowthReadyAt.clear();
 		m_regrowthSweepSize = kMinRegrowthSweepSize;
@@ -753,6 +756,7 @@ namespace assets {
 			++counts[static_cast<size_t>(subChunkIndexOf(filed, stored))];
 		}
 		it->second.remove(stored, defName);
+		++m_indexRevision;
 		forgetEntityState(stored, defName);
 		{
 			const std::lock_guard lock(removedEntitiesMutex);
