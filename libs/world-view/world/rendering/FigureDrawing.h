@@ -78,7 +78,8 @@ namespace worldview {
 			float			  pixelsPerMeter = 0.0F;
 		};
 
-		/// Starts a frame: the counters reset, and everything is dropped when the asset registry was cleared.
+		/// Starts a frame: the counters reset, everything is dropped when the asset registry was cleared, and every mesh
+		/// and shape when another view config started running (GameViewConfig::revision).
 		void beginFrame(const Frame& frame);
 
 		/// The stream record of `entity`, a creature whose def is the figure def `def`, doing what `pose` says: its
@@ -157,6 +158,7 @@ namespace worldview {
 		Frame														 frame;
 		uint64_t													 frameIndex = 0;
 		uint64_t													 registryGeneration = 0;
+		uint64_t													 viewRevision = 0;
 		Counters													 frameCounters;
 		uint64_t													 longestWait = 0;	  ///< frames the longest waiter of the last frame has waited by this one
 		uint64_t													 nextLongestWait = 0; ///< the same, gathered for the next

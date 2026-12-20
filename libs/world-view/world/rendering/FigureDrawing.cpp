@@ -122,14 +122,20 @@ namespace worldview {
 		frameCounters = {};
 		longestWait = nextLongestWait;
 		nextLongestWait = 0;
-		// A cleared registry frees its figure defs, and a new def may stand where an old one did.
-		if (const uint64_t generation = assets::AssetRegistry::Get().generation(); generation != registryGeneration) {
-			registryGeneration = generation;
+		// A cleared registry frees its figure defs, and a new def may stand where an old one did. A mesh is built under
+		// the view config (the height ratio, the outline), so a change of it leaves every mesh and shape stale.
+		const uint64_t generation = assets::AssetRegistry::Get().generation();
+		const uint64_t revision = assets::GameViewConfig::Get().revision();
+		if (generation != registryGeneration) {
 			looks.clear();
+			refused.clear();
+		}
+		if (generation != registryGeneration || revision != viewRevision) {
+			registryGeneration = generation;
+			viewRevision = revision;
 			cache.clear();
 			held.clear();
 			shapes.clear();
-			refused.clear();
 			cacheBytes = 0;
 		}
 	}

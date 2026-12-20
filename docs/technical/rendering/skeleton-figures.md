@@ -1059,12 +1059,12 @@ These are above this section's first estimates at the fine levels (3,500 at 48, 
 | figure def | parsed skeleton, body rules, clips, hair, face | Reload |
 | body | lengths, resolved sections, proxy radii | the body changes (never, today) |
 | body and outfit | layers per bone, stand-off stacking, visible stretches, resolved colours | the outfit changes |
-| figure key (5.1) | the mesh in view metres, the crown, the slices | the key changes |
+| figure key (5.1) | the mesh in view metres, the crown, the slices | the key changes, or the view config |
 | figure key, when a click or the selection asks | the outline hulls and their union (5.11) | the key changes |
 
 Meshes are kept by figure key in one table shared by every figure (`FigureDrawing`), so two colonists of one body at one pose, turn step, and level draw one mesh, and a walker's cycle is built once and then read: the per-body cache of walk meshes this section first held back is what the table is, since a 0.5 ms build a walker a frame did not fit the budget. It is filled as keys are first drawn, one mesh a frame past a figure's first (5.15). A colonist standing, working at a held pose, sitting, or sleeping costs a copy of his mesh to the screen each frame and nothing else.
 
-The table is bounded by size, not by count: past 128 MiB (`FigureDrawing::kCacheBytes`) the meshes least lately drawn are let go until it is three quarters full. A mesh at 24 px/m is about 60 KiB and a level's whole walk there is 512 meshes (5.1's steps), so the default zoom's walk fits several times over; a mesh at 96 px/m is about 370 KiB. Everything is dropped when the registry reloads. Body and outfit are not in the key while there is one body and one outfit a figure def; they join it with 4.8's variety.
+The table is bounded by size, not by count: past 128 MiB (`FigureDrawing::kCacheBytes`) the meshes least lately drawn are let go until it is three quarters full. A mesh at 24 px/m is about 60 KiB and a level's whole walk there is 512 meshes (5.1's steps), so the default zoom's walk fits several times over; a mesh at 96 px/m is about 370 KiB. Everything is dropped when the registry reloads, and every mesh and shape when another view config starts running (a reload of `view.xml` moves `GameViewConfig::revision`): a mesh is built under the height ratio and the outline, so one kept across the change would draw the old view beside items that follow the new one. Garments are part of the figure's mesh, so they follow with it. Body and outfit are not in the key while there is one body and one outfit a figure def; they join it with 4.8's variety.
 
 Figures off screen are not culled before their meshes are found: `figures.drawn` counts every figure in the stream. A figure far from the camera costs a table read and a copy.
 

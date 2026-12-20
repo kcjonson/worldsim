@@ -191,6 +191,26 @@ TEST_F(FigureDrawingTest, AnOutfitsColourOverrideIsDrawn) {
 	EXPECT_FALSE(drawnIn(worn, "#C8623F"));
 }
 
+// A mesh is built under the view config, so when another starts running (a reload of view.xml) the held meshes and
+// shapes go and the figure is built again under it.
+TEST_F(FigureDrawingTest, AViewConfigChangeRebuildsTheMeshesAndShapes) {
+	(void)frame();
+	worldview::FigureDrawing& figures = render.figureDrawing();
+	const float				  crown = figures.placed(colonist)->crown.y;
+	EXPECT_TRUE(figures.covers(colonist, kLanding + glm::vec2{0.0F, -0.62F}));
+	(void)frame();
+	ASSERT_EQ(render.figureCounters().meshesRebuilt, 0U);
+
+	assets::ViewConfig steeper = assets::GameViewConfig::Get().config();
+	steeper.heightRatio = 0.7F;
+	assets::GameViewConfig::Get().run(steeper);
+	(void)frame();
+	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U);
+	EXPECT_EQ(render.figureCounters().cachedMeshes, 1U) << "the mesh of the last config is let go";
+	EXPECT_LT(figures.placed(colonist)->crown.y, crown - 0.5F) << "twice the rise a metre, his head far higher on the screen";
+	EXPECT_TRUE(figures.covers(colonist, kLanding + glm::vec2{0.0F, -1.2F})) << "his head, where the new config draws it";
+}
+
 // Two colonists at one key draw one mesh.
 TEST_F(FigureDrawingTest, FiguresAtOneKeyShareAMesh) {
 	add({3.0F, 0.0F});
