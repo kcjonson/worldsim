@@ -40,8 +40,9 @@ namespace ecs {
 	[[nodiscard]] const char* markWaitName(MarkWait wait);
 
 	struct Mark {
-		MarkTarget target;
-		/// Where the thing stands; for a creature, where it stood when marked (its Location is where it is now).
+		/// The thing it is on, and where that stands; for a creature, where it stood when marked (its Location is where it is
+		/// now).
+		MarkTarget							   target;
 		world::WorldPoint					   position;
 		uint32_t							   defNameId = 0;
 		assets::EntryHandle<assets::MarkEntry> kind;
@@ -127,8 +128,8 @@ namespace ecs {
 
 		/// Every mark: the placed things' in place key order, then the creatures'.
 		[[nodiscard]] const std::map<MarkTarget, Mark>& all() const { return marks; }
-		[[nodiscard]] bool							  empty() const { return marks.empty(); }
-		[[nodiscard]] std::size_t					  size() const { return marks.size(); }
+		[[nodiscard]] bool								empty() const { return marks.empty(); }
+		[[nodiscard]] std::size_t						size() const { return marks.size(); }
 		/// How many things of `defNameId` are marked, so a query weighing marks reaches farther only for a definition with one.
 		[[nodiscard]] uint32_t markedOf(uint32_t defNameId) const {
 			const auto found = byDefinition.find(defNameId);

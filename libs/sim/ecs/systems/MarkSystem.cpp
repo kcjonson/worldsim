@@ -16,7 +16,6 @@
 #include <cedar/utils/Log.h>
 #include <world/coordinates/WorldGrid.h>
 
-#include <algorithm>
 #include <utility>
 
 namespace ecs {
