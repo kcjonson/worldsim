@@ -2,6 +2,8 @@
 #include "SelectionPick.h"
 #include "WorldEntityResolve.h"
 
+#include "scenes/game/world/PlayerSight.h"
+
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
 #include <assets/placement/InstanceTransform.h>
@@ -416,14 +418,14 @@ std::vector<ThingUnder> SelectionSystem::placedUnder(world::WorldPoint point) co
 }
 
 std::vector<ecs::EntityID> SelectionSystem::animalsUnder(world::WorldPoint point) const {
-	const world::Frame				   clickFrame = world::Frame::at(point);
-	const glm::vec2					   worldPos = clickFrame.meters(point);
-	const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(*ecsWorld);
+	const world::Frame clickFrame = world::Frame::at(point);
+	const glm::vec2	   worldPos = clickFrame.meters(point);
+	const PlayerSight  sight = PlayerSight::of(*ecsWorld);
 	std::vector<std::pair<float, ecs::EntityID>> hits;
 	for (auto [entity, location, animal, appearance] : ecsWorld->view<ecs::Location, ecs::WildAnimal, ecs::Appearance>()) {
 		const glm::vec2 standing = clickFrame.meters(location.point);
 		const float		distance = glm::length(standing - worldPos);
-		if (distance >= kSelectionRadius || (visibility != nullptr && !visibility->isVisible(location.point)) ||
+		if (distance >= kSelectionRadius || !sight.seesCreature(*ecsWorld, entity) ||
 			!dynamicUnderClick(ecsWorld, entity, appearance, standing, worldPos)) {
 			continue;
 		}
@@ -1081,6 +1083,10 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 		}
 		if (entityId == 0) {
 			return outline; // construction / room / no selection: not entity-backed
+		}
+		// An animal selected by its held hunt badge is out of sight: an outline would show where it has gone.
+		if (std::holds_alternative<AnimalSelection>(selection) && !PlayerSight::of(*ecsWorld).seesCreature(*ecsWorld, entityId)) {
+			return outline;
 		}
 
 		outline.origin = renderOrigin;

@@ -3,13 +3,16 @@
 // thing no longer stands. A harvestable spawned at runtime has the button as a placed one does, and a huntable creature has
 // Hunt and Cancel hunt.
 
+#include "HuntSightings.h"
 #include "MarkOrder.h"
 
+#include <assets/placement/PlacementExecutor.h>
 #include <assets/placement/SpatialIndex.h>
 #include <ecs/EntityPosition.h>
 #include <ecs/SpawnedThings.h>
 #include <ecs/World.h>
 #include <ecs/components/Appearance.h>
+#include <ecs/components/WildAnimal.h>
 #include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
 
@@ -49,8 +52,25 @@ namespace world_sim {
 
 			void TearDown() override { assets::AssetRegistry::Get().clearDefinitions(); }
 
-			[[nodiscard]] MarkOrderArgs args() const {
-				return {.entries = entries(), .registry = assets::AssetRegistry::Get(), .placement = executor, .spawned = spawned(), .thing = thing};
+			[[nodiscard]] OrderWorld from(PlayerSight sight = {}) {
+				return {
+					.placement = executor,
+					.spawned = spawned(),
+					.world = world,
+					.entries = entries(),
+					.registry = assets::AssetRegistry::Get(),
+					.marks = marks,
+					.sight = std::move(sight),
+					.sightings = &sightings,
+				};
+			}
+
+			[[nodiscard]] std::optional<MarkButton> buttonFor(const Selection& selection, PlayerSight sight = {}) {
+				return markButtonFor(from(std::move(sight)), selection);
+			}
+
+			void press(const Selection& selection, double now, PlayerSight sight = {}) {
+				toggleMarkOn(from(std::move(sight)), marks, selection, now);
 			}
 
 			[[nodiscard]] const ecs::SpawnedHarvestables& spawned() const {
@@ -61,11 +81,12 @@ namespace world_sim {
 			void fell() { ASSERT_TRUE(executor.removeEntity(treeAt.chunk(), treeAt, kTree)); }
 
 			const world::WorldPoint	  treeAt = ecs::test::pointFromLanding({3.0F, 4.0F});
-			const WorldEntitySelection thing{.defName = kTree, .point = treeAt};
+			const Selection thing = WorldEntitySelection{.defName = kTree, .point = treeAt};
 			assets::PlacementExecutor executor{assets::AssetRegistry::Get()};
 			ecs::World						 world;
 			mutable ecs::SpawnedHarvestables spawnedHarvestables;
 			ecs::MarkRegistry				 marks;
+			HuntSightings					 sightings;
 		};
 	} // namespace
 
@@ -102,33 +123,33 @@ namespace world_sim {
 	}
 
 	TEST_F(MarkOrderTest, PressingMarksThenTakesThePlayersMarkOff) {
-		EXPECT_EQ(markKindOf(entries(), assets::AssetRegistry::Get(), kTree).index, entries().findMark("chop").index);
-		EXPECT_FALSE(markKindOf(entries(), assets::AssetRegistry::Get(), "No_Such_Thing").valid());
-		EXPECT_EQ(markButtonFor(args(), marks)->label, "Chop");
+		EXPECT_EQ(markKindOf(entries(), assets::AssetRegistry::Get(), kTree, MarkTargetType::Placed).index, entries().findMark("chop").index);
+		EXPECT_FALSE(markKindOf(entries(), assets::AssetRegistry::Get(), "No_Such_Thing", MarkTargetType::Placed).valid());
+		EXPECT_EQ(buttonFor(thing)->label, "Chop");
 
-		toggleMarkOn(args(), marks, 12.0);
+		press(thing, 12.0);
 		const ecs::Mark* placed = marks.find(ecs::placeKey(treeAt, assets::AssetRegistry::Get().getDefNameId(kTree)));
 		ASSERT_NE(placed, nullptr);
 		EXPECT_EQ(placed->owner(), ecs::MarkOwner::Player);
 		EXPECT_DOUBLE_EQ(placed->placedAt, 12.0);
-		EXPECT_EQ(markButtonFor(args(), marks)->label, "Cancel chop");
+		EXPECT_EQ(buttonFor(thing)->label, "Cancel chop");
 
-		toggleMarkOn(args(), marks, 13.0);
+		press(thing, 13.0);
 		EXPECT_TRUE(marks.empty());
-		EXPECT_EQ(markButtonFor(args(), marks)->label, "Chop");
+		EXPECT_EQ(buttonFor(thing)->label, "Chop");
 	}
 
 	TEST_F(MarkOrderTest, AFelledThingHasNoButtonAndAPressDoesNothing) {
 		fell();
-		EXPECT_FALSE(markButtonFor(args(), marks).has_value());
-		toggleMarkOn(args(), marks, 12.0);
+		EXPECT_FALSE(buttonFor(thing).has_value());
+		press(thing, 12.0);
 		EXPECT_TRUE(marks.empty());
 
 		// A mark left on a thing felled under it stays for the sim to clear; the panel offers no cancel for it.
 		const uint32_t treeDef = assets::AssetRegistry::Get().getDefNameId(kTree);
 		marks.mark(entries().findMark("chop"), treeDef, treeAt, 0.0);
-		EXPECT_FALSE(markButtonFor(args(), marks).has_value());
-		toggleMarkOn(args(), marks, 12.0);
+		EXPECT_FALSE(buttonFor(thing).has_value());
+		press(thing, 12.0);
 		EXPECT_EQ(marks.size(), 1U);
 		marks.unmark(ecs::placeKey(treeAt, treeDef));
 	}
@@ -140,19 +161,19 @@ namespace world_sim {
 		const ecs::EntityID spawned = world.createEntity();
 		ecs::setPosition(world, spawned, treeAt);
 		world.addComponent<ecs::Appearance>(spawned, ecs::Appearance{.defName = kTree});
-		ASSERT_TRUE(markButtonFor(args(), marks).has_value()) << "a spawned tree has no order button";
-		EXPECT_EQ(markButtonFor(args(), marks)->label, "Chop");
-		toggleMarkOn(args(), marks, 12.0);
-		EXPECT_EQ(markButtonFor(args(), marks)->label, "Cancel chop");
-		toggleMarkOn(args(), marks, 13.0);
+		ASSERT_TRUE(buttonFor(thing).has_value()) << "a spawned tree has no order button";
+		EXPECT_EQ(buttonFor(thing)->label, "Chop");
+		press(thing, 12.0);
+		EXPECT_EQ(buttonFor(thing)->label, "Cancel chop");
+		press(thing, 13.0);
 		EXPECT_TRUE(marks.empty());
 
 		world.destroyEntity(spawned);
-		EXPECT_FALSE(markButtonFor(args(), marks).has_value());
+		EXPECT_FALSE(buttonFor(thing).has_value());
 	}
 
-	// A huntable creature is marked only while the player sees it, as the Hunt tool finds it; the player's mark on it comes
-	// off whether he sees it or not, and once it is gone there is no button.
+	// A huntable creature is marked only while the player sees it, as the Hunt tool finds it. Out of sight, his mark on it
+	// comes off by its held badge once he has seen it; never seen, it has no button. Once it is gone there is none.
 	TEST_F(MarkOrderTest, AHuntableCreatureHasHuntWhileInSightAndCancelHuntWhileMarked) {
 		constexpr const char* kDeer = "Mark_Order_Test_Deer";
 		assets::AssetDefinition deerDef;
@@ -164,29 +185,35 @@ namespace world_sim {
 		const ecs::EntityID		deer = world.createEntity();
 		ecs::setPosition(world, deer, deerAt);
 		world.addComponent<ecs::Appearance>(deer, ecs::Appearance{.defName = kDeer});
-		const CreatureOrderArgs seen{.entries = entries(), .registry = assets::AssetRegistry::Get(), .world = world, .creature = deer};
-		CreatureOrderArgs		unseen = seen;
-		unseen.inSight = false;
+		world.addComponent<ecs::WildAnimal>(deer, ecs::WildAnimal{});
+		const Selection	  selected = AnimalSelection{deer};
+		const PlayerSight unseen{.visible = [](world::WorldPoint) { return false; }};
 
-		EXPECT_EQ(markKindOf(entries(), assets::AssetRegistry::Get(), kDeer), entries().findMark("hunt"));
-		EXPECT_EQ(markButtonFor(seen, marks)->label, "Hunt");
-		EXPECT_FALSE(markButtonFor(unseen, marks).has_value());
-		toggleMarkOn(unseen, marks, 1.0);
+		EXPECT_EQ(markKindOf(entries(), assets::AssetRegistry::Get(), kDeer, MarkTargetType::Creature), entries().findMark("hunt"));
+		EXPECT_FALSE(markKindOf(entries(), assets::AssetRegistry::Get(), kDeer, MarkTargetType::Placed).valid()) << "no placed thing is hunted";
+		const std::optional<MarkButton> hunt = buttonFor(selected);
+		ASSERT_TRUE(hunt.has_value());
+		EXPECT_EQ(hunt->label, "Hunt");
+		EXPECT_FALSE(buttonFor(selected, unseen).has_value());
+		press(selected, 1.0, unseen);
 		EXPECT_TRUE(marks.empty());
 
-		toggleMarkOn(seen, marks, 2.0);
+		press(selected, 2.0);
 		const ecs::Mark* hunted = marks.find(ecs::MoverKey{deer});
 		ASSERT_NE(hunted, nullptr);
 		EXPECT_EQ(hunted->position, deerAt);
-		const std::optional<MarkButton> cancel = markButtonFor(unseen, marks);
+		EXPECT_FALSE(buttonFor(selected, unseen).has_value()) << "never seen since its mark, it has no held badge to cancel by";
+
+		sightings.update(world, marks, {});
+		const std::optional<MarkButton> cancel = buttonFor(selected, unseen);
 		ASSERT_TRUE(cancel.has_value());
 		EXPECT_EQ(cancel->label, "Cancel hunt");
 		EXPECT_TRUE(cancel->cancels);
-		toggleMarkOn(unseen, marks, 3.0);
+		press(selected, 3.0, unseen);
 		EXPECT_TRUE(marks.empty());
 
 		world.destroyEntity(deer);
-		EXPECT_FALSE(markButtonFor(seen, marks).has_value());
+		EXPECT_FALSE(buttonFor(selected).has_value());
 	}
 
 } // namespace world_sim

@@ -1,6 +1,9 @@
 #include "OrderTool.h"
 
+#include "HuntSightings.h"
 #include "MarkOrder.h"
+
+#include "scenes/game/world/selection/SelectionSystem.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/placement/PlacementExecutor.h>
@@ -110,7 +113,7 @@ namespace world_sim {
 	}
 
 	std::optional<OrderThing> orderThing(const OrderWorld& from, world::WorldPoint point, const assets::PlacedEntity& placed) {
-		const assets::EntryHandle<assets::MarkEntry> kind = markKindOf(from.entries, from.registry, placed.defName);
+		const assets::EntryHandle<assets::MarkEntry> kind = markKindOf(from.entries, from.registry, placed.defName, MarkTargetType::Placed);
 		if (!kind.valid()) {
 			return std::nullopt;
 		}
@@ -132,28 +135,38 @@ namespace world_sim {
 		}
 		const auto* location = from.world.getComponent<ecs::Location>(creature);
 		const auto* appearance = from.world.getComponent<ecs::Appearance>(creature);
-		if (location == nullptr || appearance == nullptr || (from.inSight && !from.inSight(location->point))) {
+		if (location == nullptr || appearance == nullptr) {
 			return std::nullopt;
 		}
-		const assets::EntryHandle<assets::MarkEntry> kind = markKindOf(from.entries, from.registry, appearance->defName);
+		const assets::EntryHandle<assets::MarkEntry> kind = markKindOf(from.entries, from.registry, appearance->defName, MarkTargetType::Creature);
 		if (!kind.valid()) {
 			return std::nullopt;
 		}
-		const ecs::MoverKey target{creature};
+		const ecs::MoverKey				 target{creature};
+		const ecs::Mark*				 mark = from.marks.find(target);
+		std::optional<world::WorldPoint> point;
+		if (from.sight.sees(location->point)) {
+			point = location->point;
+		} else if (mark != nullptr && mark->owner() == ecs::MarkOwner::Player && from.sightings != nullptr) {
+			point = from.sightings->lastSeen(creature);
+		}
+		if (!point.has_value()) {
+			return std::nullopt;
+		}
 		return OrderThing{
 			.target = target,
 			.defNameId = from.registry.getDefNameId(appearance->defName),
-			.point = location->point,
+			.point = *point,
 			.kind = kind,
 			.noun = &from.registry.getDefinition(appearance->defName)->noun,
-			.mark = from.marks.find(target),
+			.mark = mark,
 		};
 	}
 
 	std::vector<OrderThing> placedOrderThings(const OrderWorld& from, const OrderBox& box) {
 		std::vector<OrderThing> things;
 		const auto				take = [&](world::WorldPoint point, const assets::PlacedEntity& placed) {
-			   if (from.seen && !from.seen(point)) {
+			   if (!from.sight.hasSeen(point)) {
 				   return;
 			   }
 			   if (std::optional<OrderThing> thing = orderThing(from, point, placed)) {
@@ -173,12 +186,16 @@ namespace world_sim {
 
 	std::vector<OrderThing> creatureOrderThings(const OrderWorld& from, const OrderBox& box) {
 		std::vector<OrderThing> things;
+		const auto inBox = [&](world::WorldPoint point) {
+			const glm::dvec2 fromLow = world::offsetExact(box.low, point);
+			return fromLow.x >= 0.0 && fromLow.y >= 0.0 && fromLow.x <= box.size.x && fromLow.y <= box.size.y;
+		};
 		for (auto [entity, animal, location] : from.world.view<ecs::WildAnimal, ecs::Location>()) {
-			const glm::dvec2 fromLow = world::offsetExact(box.low, location.point);
-			if (fromLow.x < 0.0 || fromLow.y < 0.0 || fromLow.x > box.size.x || fromLow.y > box.size.y) {
+			// A creature is looked at only when its feet, or the badge the player last saw it under, may be in the box.
+			if (!inBox(location.point) && (from.sightings == nullptr || !from.sightings->lastSeen(entity).has_value())) {
 				continue;
 			}
-			if (std::optional<OrderThing> thing = orderCreature(from, entity)) {
+			if (std::optional<OrderThing> thing = orderCreature(from, entity); thing.has_value() && inBox(thing->point)) {
 				things.push_back(*thing);
 			}
 		}
@@ -190,6 +207,26 @@ namespace world_sim {
 		std::vector<OrderThing> creatures = creatureOrderThings(from, box);
 		things.insert(things.end(), creatures.begin(), creatures.end());
 		return things;
+	}
+
+	std::vector<OrderThing> orderThingsUnder(
+		const OrderWorld& from, std::span<const ecs::EntityID> animals, std::span<const ecs::EntityID> heldBadges,
+		std::span<const ThingUnder> placed
+	) {
+		std::vector<OrderThing> under;
+		for (const std::span<const ecs::EntityID> creatures : {animals, heldBadges}) {
+			for (const ecs::EntityID creature : creatures) {
+				if (std::optional<OrderThing> thing = orderCreature(from, creature)) {
+					under.push_back(*thing);
+				}
+			}
+		}
+		for (const ThingUnder& clicked : placed) {
+			if (std::optional<OrderThing> thing = orderThing(from, clicked.point, clicked.placed)) {
+				under.push_back(*thing);
+			}
+		}
+		return under;
 	}
 
 	void OrderTool::pick(OrderToolPick tool) {

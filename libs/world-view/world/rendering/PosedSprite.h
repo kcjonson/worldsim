@@ -13,8 +13,7 @@
 #include <ecs/components/Appearance.h>
 #include <ecs/components/FacingDirection.h>
 #include <world/coordinates/WorldPoint.h>
-
-#include "TemplateBounds.h"
+#include <world/rendering/TemplateBounds.h>
 
 #include <glm/mat2x2.hpp>
 #include <glm/matrix.hpp>
@@ -63,12 +62,14 @@ namespace worldview {
 	}
 
 	/// Where the top of a creature's sprite is drawn, standing at `standing` or where its pose puts it: the highest corner of
-	/// its template's box as drawn, over the box's middle. A marker over a colonist's head and a hunt mark's badge stand on it.
-	[[nodiscard]] inline world::WorldPoint
-	spriteTop(const ecs::World& world, ecs::EntityID entity, const ecs::Appearance& appearance, world::WorldPoint standing) {
+	/// its template's box as drawn, over the box's middle, the box read through `boxes`. A marker over a colonist's head and
+	/// a hunt mark's badge stand on it.
+	[[nodiscard]] inline world::WorldPoint spriteTop(
+		const ecs::World& world, ecs::EntityID entity, const ecs::Appearance& appearance, world::WorldPoint standing, TemplateBoundsCache& boxes
+	) {
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		const PosedSprite	   posed = posedSprite(world, entity, appearance.defName);
-		const cedar::Rect bounds = templateBounds(registry.templateRecord(registry.templateId(posed.defName, appearance.traits)).mesh);
+		const cedar::Rect	   bounds = boxes.bounds(registry, registry.templateId(posed.defName, appearance.traits));
 		const glm::vec2	  origin{0.0F, 0.0F};
 		glm::vec2		  top = posed.toWorld(origin, appearance.scale, {bounds.x + bounds.width * 0.5F, bounds.y + bounds.height * 0.5F});
 		top.y = std::numeric_limits<float>::max();

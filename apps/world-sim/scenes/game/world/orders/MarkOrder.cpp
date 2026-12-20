@@ -2,23 +2,24 @@
 
 #include "scenes/game/world/selection/WorldEntityResolve.h"
 
-#include <ecs/components/Appearance.h>
-#include <ecs/components/Location.h>
+#include <ecs/SpawnedThings.h>
 
 #include <cctype>
+#include <variant>
 
 namespace world_sim {
 
-	assets::EntryHandle<assets::MarkEntry>
-	markKindOf(const assets::EntryLibrary& entries, const assets::AssetRegistry& registry, std::string_view defName) {
+	assets::EntryHandle<assets::MarkEntry> markKindOf(
+		const assets::EntryLibrary& entries, const assets::AssetRegistry& registry, std::string_view defName, MarkTargetType type
+	) {
 		const assets::AssetDefinition* def = registry.getDefinition(std::string(defName));
 		if (def == nullptr) {
 			return {};
 		}
-		if (def->capabilities.harvestable.has_value()) {
-			return entries.findMark(def->capabilities.harvestable->orderKind);
+		if (type == MarkTargetType::Placed) {
+			return def->capabilities.harvestable.has_value() ? entries.findMark(def->capabilities.harvestable->orderKind)
+															 : assets::EntryHandle<assets::MarkEntry>{};
 		}
-		// Anything else is taken by the kind on a capability it has: a huntable creature by Hunt.
 		for (uint32_t index = 0; index < entries.marks.size(); ++index) {
 			const assets::CapabilityType on = entries.marks[index].on;
 			if (on != assets::CapabilityType::Harvestable && def->capabilities.has(on)) {
@@ -53,84 +54,43 @@ namespace world_sim {
 		return mark->owner() == ecs::MarkOwner::Player ? MarkPress::Unmark : MarkPress::Leave;
 	}
 
-	namespace {
-		/// The kind that takes the thing, while it still stands; invalid otherwise.
-		assets::EntryHandle<assets::MarkEntry> standingKind(const MarkOrderArgs& args) {
-			const assets::EntryHandle<assets::MarkEntry> kind = markKindOf(args.entries, args.registry, args.thing.defName);
-			if (!kind.valid()) {
-				return {};
-			}
-			const bool stands =
-				resolveWorldEntity(args.placement, args.thing) != nullptr ||
-				args.spawned.holds(ecs::placeKey(args.thing.point, args.registry.getDefNameId(args.thing.defName)));
-			return stands ? kind : assets::EntryHandle<assets::MarkEntry>{};
+	std::optional<OrderThing> selectedOrderThing(const OrderWorld& from, const Selection& selection) {
+		if (const auto* animal = std::get_if<AnimalSelection>(&selection)) {
+			return orderCreature(from, animal->entityId);
 		}
-	} // namespace
-
-	std::optional<MarkButton> markButtonFor(const MarkOrderArgs& args, const ecs::MarkRegistry& marks) {
-		const assets::EntryHandle<assets::MarkEntry> kind = standingKind(args);
-		if (!kind.valid()) {
+		const auto* thing = std::get_if<WorldEntitySelection>(&selection);
+		if (thing == nullptr) {
 			return std::nullopt;
 		}
-		return markButton(args.entries, kind, marks.find(ecs::placeKey(args.thing.point, args.registry.getDefNameId(args.thing.defName))));
+		if (const assets::PlacedEntity* placed = resolveWorldEntity(from.placement, *thing)) {
+			return orderThing(from, thing->point, *placed);
+		}
+		if (const ecs::SpawnedHarvestables::Entry* spawned =
+				from.spawned.find(ecs::placeKey(thing->point, from.registry.getDefNameId(thing->defName)))) {
+			return orderThing(from, spawned->point, spawned->placed);
+		}
+		return std::nullopt;
 	}
 
-	void toggleMarkOn(const MarkOrderArgs& args, ecs::MarkRegistry& marks, double now) {
-		const assets::EntryHandle<assets::MarkEntry> kind = standingKind(args);
-		if (!kind.valid()) {
+	std::optional<MarkButton> markButtonFor(const OrderWorld& from, const Selection& selection) {
+		const std::optional<OrderThing> thing = selectedOrderThing(from, selection);
+		if (!thing.has_value()) {
+			return std::nullopt;
+		}
+		return markButton(from.entries, thing->kind, thing->mark);
+	}
+
+	void toggleMarkOn(const OrderWorld& from, ecs::MarkRegistry& marks, const Selection& selection, double now) {
+		const std::optional<OrderThing> thing = selectedOrderThing(from, selection);
+		if (!thing.has_value()) {
 			return;
 		}
-		const uint32_t		defNameId = args.registry.getDefNameId(args.thing.defName);
-		const ecs::PlaceKey target = ecs::placeKey(args.thing.point, defNameId);
-		switch (markPress(marks.find(target))) {
+		switch (markPress(thing->mark)) {
 			case MarkPress::Mark:
-				marks.mark(kind, defNameId, args.thing.point, now);
+				applyOrder(marks, {.change = OrderChange::Mark, .things = {*thing}}, now);
 				return;
 			case MarkPress::Unmark:
-				marks.unmark(target);
-				return;
-			case MarkPress::Leave:
-				return;
-		}
-	}
-
-	namespace {
-		/// The creature's def, while it lives; none once it is gone.
-		const ecs::Appearance* livingCreature(const CreatureOrderArgs& args) {
-			return args.world.isAlive(args.creature) ? args.world.getComponent<ecs::Appearance>(args.creature) : nullptr;
-		}
-	} // namespace
-
-	std::optional<MarkButton> markButtonFor(const CreatureOrderArgs& args, const ecs::MarkRegistry& marks) {
-		const ecs::Appearance* appearance = livingCreature(args);
-		if (appearance == nullptr) {
-			return std::nullopt;
-		}
-		const ecs::Mark* mark = marks.find(ecs::MoverKey{args.creature});
-		if (mark == nullptr && !args.inSight) {
-			return std::nullopt;
-		}
-		return markButton(args.entries, markKindOf(args.entries, args.registry, appearance->defName), mark);
-	}
-
-	void toggleMarkOn(const CreatureOrderArgs& args, ecs::MarkRegistry& marks, double now) {
-		const ecs::Appearance* appearance = livingCreature(args);
-		if (appearance == nullptr) {
-			return;
-		}
-		const assets::EntryHandle<assets::MarkEntry> kind = markKindOf(args.entries, args.registry, appearance->defName);
-		const ecs::MoverKey							 target{args.creature};
-		if (!kind.valid()) {
-			return;
-		}
-		switch (markPress(marks.find(target))) {
-			case MarkPress::Mark:
-				if (const auto* location = args.world.getComponent<ecs::Location>(args.creature); location != nullptr && args.inSight) {
-					marks.markCreature(kind, args.creature, args.registry.getDefNameId(appearance->defName), location->point, now);
-				}
-				return;
-			case MarkPress::Unmark:
-				marks.unmark(target);
+				applyOrder(marks, {.change = OrderChange::Unmark, .things = {*thing}}, now);
 				return;
 			case MarkPress::Leave:
 				return;

@@ -12,6 +12,7 @@
 #include <cedar/graphics/Color.h>
 #include <world/camera/WorldCamera.h>
 #include <world/coordinates/WorldPoint.h>
+#include <world/rendering/TemplateBounds.h>
 
 #include <optional>
 #include <vector>
@@ -32,8 +33,9 @@ namespace world_sim {
 	/// on screen at every game speed, and over while the game is paused.
 	inline constexpr double kBurstFlashRealSeconds = 0.4;
 
-	/// A marker for every colony member holding a mood episode, from its pick to its end, none flashing.
-	[[nodiscard]] std::vector<EpisodeMarker> episodeMarkers(ecs::World& world);
+	/// A marker for every colony member holding a mood episode, from its pick to its end, none flashing. Figures' boxes are
+	/// read through `boxes`.
+	[[nodiscard]] std::vector<EpisodeMarker> episodeMarkers(ecs::World& world, worldview::TemplateBoundsCache& boxes);
 
 	class EpisodeMarkers {
 	  public:
@@ -59,7 +61,8 @@ namespace world_sim {
 			double		  burstBeganAt = 0.0;
 			double		  seenAt = 0.0;
 		};
-		std::vector<SeenBurst> seenBursts;
+		std::vector<SeenBurst>			seenBursts;
+		worldview::TemplateBoundsCache boxes;
 	};
 
 } // namespace world_sim

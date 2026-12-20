@@ -24,7 +24,7 @@ namespace world_sim {
 		constexpr float kGapUiPx = 6.0F;
 	} // namespace
 
-	std::vector<EpisodeMarker> episodeMarkers(ecs::World& world) {
+	std::vector<EpisodeMarker> episodeMarkers(ecs::World& world, worldview::TemplateBoundsCache& boxes) {
 		std::vector<EpisodeMarker> markers;
 		for (auto [entity, episode, location] : world.view<ecs::LowMoodEpisode, ecs::Location>()) {
 			if (!ecs::isColonyMember(world, entity)) {
@@ -34,7 +34,7 @@ namespace world_sim {
 			const auto* appearance = world.getComponent<ecs::Appearance>(entity);
 			markers.push_back(
 				{.colonist = entity,
-				 .headTop = appearance != nullptr ? worldview::spriteTop(world, entity, *appearance, location.point) : location.point,
+				 .headTop = appearance != nullptr ? worldview::spriteTop(world, entity, *appearance, location.point, boxes) : location.point,
 				 .burstBeganAt = episode.burstBeganAt}
 			);
 		}
@@ -42,7 +42,7 @@ namespace world_sim {
 	}
 
 	std::vector<EpisodeMarker> EpisodeMarkers::frame(ecs::World& world, double realSeconds) {
-		std::vector<EpisodeMarker> markers = episodeMarkers(world);
+		std::vector<EpisodeMarker> markers = episodeMarkers(world, boxes);
 		std::vector<SeenBurst>	   seen;
 		for (EpisodeMarker& marker : markers) {
 			if (!marker.burstBeganAt.has_value()) {

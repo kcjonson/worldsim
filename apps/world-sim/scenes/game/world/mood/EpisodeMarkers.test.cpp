@@ -24,6 +24,8 @@
 namespace world_sim {
 
 	namespace {
+		// The figures' boxes, as the game keeps them between frames.
+		worldview::TemplateBoundsCache boxes;
 
 		ecs::EntityID colonistAt(ecs::World& world, const char* name, glm::vec2 at) {
 			const ecs::EntityID colonist = world.createEntity();
@@ -47,14 +49,14 @@ namespace world_sim {
 		world.addComponent<ecs::LowMoodEpisode>(gone, ecs::LowMoodEpisode{});
 		ecs::leaveColony(world, gone);
 
-		const std::vector<EpisodeMarker> markers = episodeMarkers(world);
+		const std::vector<EpisodeMarker> markers = episodeMarkers(world, boxes);
 		ASSERT_EQ(markers.size(), 1U);
 		EXPECT_EQ(markers.front().colonist, sulking);
 		EXPECT_FLOAT_EQ(ecs::test::metersFromSheetZero(markers.front().headTop).x, 3.0F);
 		EXPECT_LE(ecs::test::metersFromSheetZero(markers.front().headTop).y, 4.0F) << "at or above where he stands";
 
 		world.removeComponent<ecs::LowMoodEpisode>(sulking);
-		EXPECT_TRUE(episodeMarkers(world).empty()) << "the marker goes as the episode ends";
+		EXPECT_TRUE(episodeMarkers(world, boxes).empty()) << "the marker goes as the episode ends";
 	}
 
 	// The marker flashes as each burst of an episode in bursts begins, for a fixed real time from the frame that first
@@ -78,7 +80,7 @@ namespace world_sim {
 		world.getComponent<ecs::LowMoodEpisode>(venting)->burstBeganAt = 30.25;
 		EXPECT_TRUE(flashing(200.0)) << "again at the next burst";
 		EXPECT_TRUE(flashing(200.0 + (kBurstFlashRealSeconds * 0.9))) << "its whole real time at any speed";
-		EXPECT_EQ(episodeMarkers(world).front().flashing, false) << "the plain list flashes nothing";
+		EXPECT_EQ(episodeMarkers(world, boxes).front().flashing, false) << "the plain list flashes nothing";
 	}
 
 	// The roster card reads the episode as its badge: on while he holds one, off once it ends.

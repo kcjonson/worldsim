@@ -6,11 +6,8 @@
 #include <assets/placement/PlacementExecutor.h>
 #include <predicates/Predicates.h>
 #include <ecs/InventoryMass.h>
-#include <ecs/components/Appearance.h>
-#include <ecs/components/Location.h>
 #include <theme/Theme.h>
 #include <theme/Tokens.h>
-#include <world/rendering/PosedSprite.h>
 
 #include <cedar/primitives/Primitives.h>
 #include <glm/geometric.hpp>
@@ -180,15 +177,10 @@ namespace world_sim {
 		return stored->second.offset.has_value() ? &stored->second : nullptr;
 	}
 
-	const MarkMarkers::CreatureBadge& MarkMarkers::creatureBadge(ecs::EntityID creature, world::WorldPoint marked, const RenderArgs& args) {
-		auto [found, added] = creatureBadges.try_emplace(creature, CreatureBadge{.top = marked});
+	const std::string& MarkMarkers::creatureBadgeId(ecs::EntityID creature) {
+		auto [found, added] = creatureBadgeIds.try_emplace(creature);
 		if (added) {
-			found->second.badgeId = "mark-badge-creature-" + std::to_string(creature);
-		}
-		const auto* location = args.world.isAlive(creature) ? args.world.getComponent<ecs::Location>(creature) : nullptr;
-		const auto* appearance = location != nullptr ? args.world.getComponent<ecs::Appearance>(creature) : nullptr;
-		if (appearance != nullptr && (!args.inSight || args.inSight(location->point))) {
-			found->second.top = worldview::spriteTop(args.world, creature, *appearance, location->point);
+			found->second = "mark-badge-creature-" + std::to_string(creature);
 		}
 		return found->second;
 	}
@@ -197,13 +189,13 @@ namespace world_sim {
 		const bool dragging = args.preview != nullptr && args.preview->plan != nullptr;
 		if (args.marks.empty() && !dragging) {
 			tops.clear();
-			creatureBadges.clear();
+			creatureBadgeIds.clear();
 			return;
 		}
 		if (topsVersion != args.marks.version()) {
 			topsVersion = args.marks.version();
 			std::erase_if(tops, [&](const auto& entry) { return !args.marks.marked(entry.first); });
-			std::erase_if(creatureBadges, [&](const auto& entry) { return !args.marks.marked(ecs::MoverKey{entry.first}); });
+			std::erase_if(creatureBadgeIds, [&](const auto& entry) { return !args.marks.marked(ecs::MoverKey{entry.first}); });
 		}
 		if (kindColours.size() != args.entries.marks.size()) {
 			kindColours.clear();
@@ -263,11 +255,20 @@ namespace world_sim {
 				colour.a *= kOtherKindAlpha;
 			}
 			const Look look = std::ranges::binary_search(losing, target) ? Look::Losing : waiting ? Look::Waiting : Look::Worked;
-			// A creature draws no mark of its own, so its badge always shows, over it as it moves.
+			// A creature draws no mark of its own, so its badge shows wherever the player has seen it: over it as it moves
+			// in sight, held where he last saw it out of sight, and not at all before he first sees it.
 			if (const ecs::MoverKey* creature = mark.creature()) {
-				const CreatureBadge& badge = creatureBadge(creature->entity, mark.position, args);
+				const std::optional<world::WorldPoint> top = args.sightings.lastSeen(creature->entity);
+				if (!top.has_value()) {
+					continue;
+				}
 				badges.push_back(
-					{.place = badge.top, .mark = &mark, .id = badge.badgeId.c_str(), .kindIndex = mark.kind.index, .look = look, .colour = colour}
+					{.place = *top,
+					 .mark = &mark,
+					 .id = creatureBadgeId(creature->entity).c_str(),
+					 .kindIndex = mark.kind.index,
+					 .look = look,
+					 .colour = colour}
 				);
 				continue;
 			}
@@ -540,9 +541,12 @@ namespace world_sim {
 				cedar::Vec2		  centre;
 				const char*		  id = "order-preview-badge";
 				if (const auto* creature = std::get_if<ecs::MoverKey>(&thing.target); creature != nullptr && cluster.count == 1) {
-					// Over the creature where it is now: it may have walked on since the plan was worked out.
+					// Over the creature where it is now while it is in sight: it may have walked on since the plan was worked
+					// out. A merged badge stands where the plan found its creatures, re-binned at each new plan only, since
+					// binning every frame would undo what keeps a drag frame free of work per thing.
 					centre = args.camera.worldToScreen(
-						creatureBadge(creature->entity, thing.point, args).top, args.viewportW, args.viewportH, args.pixelsPerMeter
+						followSighting(thing.point, args.world, creature->entity, args.sight, previewBoxes).value_or(thing.point),
+						args.viewportW, args.viewportH, args.pixelsPerMeter
 					);
 				} else if (cluster.count == 1) {
 					// A preview is not a placed mark: its badge shows even up close, where the thing's own mark would stand in.

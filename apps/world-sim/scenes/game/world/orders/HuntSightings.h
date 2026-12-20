@@ -1,0 +1,61 @@
+#pragma once
+
+// Where the player last saw each hunted creature (colony-orders.md, How a mark looks): its sprite's top, which its hunt
+// badge stands over. The top follows the creature while it is in sight and holds while it is not, so the badge tells
+// nothing of where the creature has gone; a mark on a creature never seen has no top, and no badge, until a colonist
+// first sees it. A held badge is the player's own handle on his mark, so the order tools and selection find the
+// creature by it (OrderTool.h, orderCreature). Kept by the game scene, beside what draws the badges, not in the sim.
+
+#include "scenes/game/world/PlayerSight.h"
+
+#include <ecs/EntityID.h>
+#include <ecs/MarkRegistry.h>
+#include <ecs/World.h>
+#include <world/camera/WorldCamera.h>
+#include <world/coordinates/WorldPoint.h>
+#include <world/rendering/TemplateBounds.h>
+
+#include <glm/vec2.hpp>
+
+#include <map>
+#include <optional>
+#include <vector>
+
+namespace world_sim {
+
+	/// A hunted creature's badge top carried a frame on from `last`: its sprite's top while it lives, is drawn (has an
+	/// Appearance), and stands in sight, and `last` otherwise. Sprite boxes are read through `boxes`.
+	[[nodiscard]] std::optional<world::WorldPoint> followSighting(
+		std::optional<world::WorldPoint> last, const ecs::World& world, ecs::EntityID creature, const PlayerSight& sight,
+		worldview::TemplateBoundsCache& boxes
+	);
+
+	/// Where a badge draws on the screen: the camera and view it is drawn through, and logical px per ui px.
+	struct BadgeScreen {
+		const world::WorldCamera& camera;
+		int						  viewportW = 0;
+		int						  viewportH = 0;
+		float					  pixelsPerMeter = 0.0F;
+		float					  uiScale = 1.0F;
+	};
+
+	class HuntSightings {
+	  public:
+		/// Carries the top of every creature the player's marks are on a frame on (followSighting); a top goes with its
+		/// mark.
+		void update(const ecs::World& world, const ecs::MarkRegistry& marks, const PlayerSight& sight);
+
+		/// Where the player last saw `creature`'s top; none while no mark is on it, or before he first saw it.
+		[[nodiscard]] std::optional<world::WorldPoint> lastSeen(ecs::EntityID creature) const;
+
+		/// The marked creatures out of sight whose held badge is under `at` (logical px), nearest first. A held badge
+		/// merged into a cluster is found by its own place, not the cluster's (a drag over the cluster finds them all).
+		[[nodiscard]] std::vector<ecs::EntityID>
+		heldBadgesUnder(glm::vec2 at, const BadgeScreen& screen, const ecs::World& world, const PlayerSight& sight) const;
+
+	  private:
+		std::map<ecs::EntityID, std::optional<world::WorldPoint>> tops;
+		worldview::TemplateBoundsCache							  boxes;
+	};
+
+} // namespace world_sim

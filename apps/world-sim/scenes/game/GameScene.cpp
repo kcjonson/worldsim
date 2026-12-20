@@ -18,6 +18,8 @@
 #include "scenes/game/world/MoveOrderGoal.h"
 #include "scenes/game/world/placement/PlacementSystem.h"
 #include "scenes/game/world/mood/EpisodeMarkers.h"
+#include "scenes/game/world/PlayerSight.h"
+#include "scenes/game/world/orders/HuntSightings.h"
 #include "scenes/game/world/orders/MarkMarkers.h"
 #include "scenes/game/world/orders/MarkOrder.h"
 #include "scenes/game/world/orders/OrderTool.h"
@@ -309,27 +311,13 @@ namespace {
 					return m_placementExecutor->getResourceCount(point, defName);
 				},
 				.markOrders =
-					{.buttonFor =
-						 [this](const world_sim::WorldEntitySelection& thing) {
-							 return world_sim::markButtonFor(markOrderOf(thing), ecsWorld->getSystem<ecs::MarkSystem>().registry());
-						 },
+					{.buttonFor = [this](const world_sim::Selection& thing) { return world_sim::markButtonFor(orderWorld(), thing); },
 					 .toggle =
-						 [this](const world_sim::WorldEntitySelection& thing) {
+						 [this](const world_sim::Selection& thing) {
 							 world_sim::toggleMarkOn(
-								 markOrderOf(thing),
+								 orderWorld(),
 								 ecsWorld->getSystem<ecs::MarkSystem>().registry(),
-								 ecsWorld->getSystem<ecs::TimeSystem>().simulationSeconds()
-							 );
-						 },
-					 .creatureButtonFor =
-						 [this](ecs::EntityID creature) {
-							 return world_sim::markButtonFor(creatureOrderOf(creature), ecsWorld->getSystem<ecs::MarkSystem>().registry());
-						 },
-					 .toggleCreature =
-						 [this](ecs::EntityID creature) {
-							 world_sim::toggleMarkOn(
-								 creatureOrderOf(creature),
-								 ecsWorld->getSystem<ecs::MarkSystem>().registry(),
+								 thing,
 								 ecsWorld->getSystem<ecs::TimeSystem>().simulationSeconds()
 							 );
 						 }},
@@ -1048,6 +1036,10 @@ namespace {
 				} else {
 					m_selectionSystem->clearSelection();
 				}
+			} else if (const std::vector<ecs::EntityID> held = heldBadgesUnder(glm::vec2(event.position.x, event.position.y), logicalW, logicalH);
+					   event.mouseButton == sitka::MouseButton::Left && !held.empty()) {
+				// A hunted creature's held badge, drawn over everything it stands among, is picked before them.
+				m_selectionSystem->setSelection(world_sim::AnimalSelection{held.front()});
 			} else {
 				m_selectionSystem->handleClick(event.position.x, event.position.y, logicalW, logicalH);
 			}
@@ -1390,14 +1382,17 @@ namespace {
 				 .mark = ui().getTheme().get(world_sim::tokens::color::textBright)}
 			);
 
-			// The player's marks.
+			// The player's marks, a hunted creature's over where he last saw it.
+			const world_sim::PlayerSight sight = world_sim::PlayerSight::of(*ecsWorld);
+			huntSightings.update(*ecsWorld, ecsWorld->getSystem<ecs::MarkSystem>().registry(), sight);
 			markMarkers.render({
 				.marks = ecsWorld->getSystem<ecs::MarkSystem>().registry(),
 				.entries = entries,
 				.placement = *m_placementExecutor,
 				.spawned = spawnedHarvestables(),
 				.world = *ecsWorld,
-				.inSight = inSight(),
+				.sightings = huntSightings,
+				.sight = sight,
 				.camera = *m_camera,
 				.viewportW = w,
 				.viewportH = h,
@@ -2626,39 +2621,6 @@ namespace {
 			m_selectionSystem->clearSelection();
 		}
 
-		/// What the selection panel's order button for `thing` is read against (MarkOrder.h).
-		[[nodiscard]] world_sim::MarkOrderArgs markOrderOf(const world_sim::WorldEntitySelection& thing) const {
-			return {
-				.entries = entries,
-				.registry = assets::AssetRegistry::Get(),
-				.placement = *m_placementExecutor,
-				.spawned = spawnedHarvestables(),
-				.thing = thing,
-			};
-		}
-
-		/// What the selection panel's order button for the creature `creature` is read against (MarkOrder.h).
-		[[nodiscard]] world_sim::CreatureOrderArgs creatureOrderOf(ecs::EntityID creature) const {
-			const auto*								location = ecsWorld->getComponent<ecs::Location>(creature);
-			const std::function<bool(world::WorldPoint)> sees = inSight();
-			return {
-				.entries = entries,
-				.registry = assets::AssetRegistry::Get(),
-				.world = *ecsWorld,
-				.creature = creature,
-				.inSight = location != nullptr && (!sees || sees(location->point)),
-			};
-		}
-
-		/// Whether a colonist sees a point now, as player visibility answers it; empty while it is off (every point is).
-		[[nodiscard]] std::function<bool(world::WorldPoint)> inSight() const {
-			const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(*ecsWorld);
-			if (visibility == nullptr) {
-				return {};
-			}
-			return [visibility](world::WorldPoint point) { return visibility->isVisible(point); };
-		}
-
 		/// The spawned harvestables the marks are read against (MarkSystem::spawnedHarvestables), brought up to date.
 		[[nodiscard]] const ecs::SpawnedHarvestables& spawnedHarvestables() const {
 			return ecsWorld->getSystem<ecs::MarkSystem>().spawnedHarvestables();
@@ -2687,9 +2649,9 @@ namespace {
 			return world_sim::toolPointer(m_drawingSystem->activeTool());
 		}
 
-		/// What the order tools find things in: what the player has seen, and the creatures he sees now.
+		/// What the order tools and the selection panel's order button find things in: what the player has seen, the
+		/// creatures he sees now, and the hunted ones by their held badges.
 		[[nodiscard]] world_sim::OrderWorld orderWorld() const {
-			const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(*ecsWorld);
 			return {
 				.placement = *m_placementExecutor,
 				.spawned = spawnedHarvestables(),
@@ -2697,12 +2659,18 @@ namespace {
 				.entries = entries,
 				.registry = assets::AssetRegistry::Get(),
 				.marks = ecsWorld->getSystem<ecs::MarkSystem>().registry(),
-				.seen = visibility != nullptr ? std::function<bool(world::WorldPoint)>([visibility](world::WorldPoint point) {
-					return visibility->isSeen(point);
-				})
-											  : std::function<bool(world::WorldPoint)>(),
-				.inSight = inSight(),
+				.sight = world_sim::PlayerSight::of(*ecsWorld),
+				.sightings = &huntSightings,
 			};
+		}
+
+		/// The hunted creatures out of sight whose held badge is under `at` (logical px), nearest first.
+		[[nodiscard]] std::vector<ecs::EntityID> heldBadgesUnder(glm::vec2 at, int logicalWidth, int logicalHeight) {
+			return huntSightings.heldBadgesUnder(
+				at,
+				{.camera = *m_camera, .viewportW = logicalWidth, .viewportH = logicalHeight, .pixelsPerMeter = kPixelsPerMeter, .uiScale = ui().getScale()},
+				*ecsWorld, world_sim::PlayerSight::of(*ecsWorld)
+			);
 		}
 
 		/// The order tool's drag under way, drawn: what its release would do, worked out again only when what it is
@@ -2725,6 +2693,7 @@ namespace {
 				orderPreview->plan = nullptr;
 				orderPreview->rectangle.reset();
 				orderPreviewKey.reset();
+				orderPreviewPlaced.clear();
 				orderPreviewCreatures.clear();
 				return;
 			}
@@ -2786,19 +2755,13 @@ namespace {
 			if (released->end == world_sim::GestureEnd::Drag) {
 				plan = world_sim::planDrag(*orderTool.current(), ctrl, world_sim::orderThingsIn(from, world_sim::OrderBox::between(released->press, point)));
 			} else {
-				// A creature in sight stands in front of the things it walks among, as selection picks it first.
-				std::vector<world_sim::OrderThing> under;
-				for (const ecs::EntityID creature : m_selectionSystem->animalsUnder(point)) {
-					if (std::optional<world_sim::OrderThing> thing = world_sim::orderCreature(from, creature)) {
-						under.push_back(*thing);
-					}
-				}
-				for (const world_sim::ThingUnder& clicked : m_selectionSystem->thingsUnder(point, spawnedHarvestables())) {
-					if (std::optional<world_sim::OrderThing> thing = world_sim::orderThing(from, clicked.point, clicked.placed)) {
-						under.push_back(*thing);
-					}
-				}
-				plan = world_sim::planClick(*orderTool.current(), ctrl, under);
+				plan = world_sim::planClick(
+					*orderTool.current(), ctrl,
+					world_sim::orderThingsUnder(
+						from, m_selectionSystem->animalsUnder(point), heldBadgesUnder(at, logicalWidth, logicalHeight),
+						m_selectionSystem->thingsUnder(point, spawnedHarvestables())
+					)
+				);
 			}
 			world_sim::applyOrder(
 				ecsWorld->getSystem<ecs::MarkSystem>().registry(), plan, ecsWorld->getSystem<ecs::TimeSystem>().simulationSeconds()
@@ -2813,8 +2776,9 @@ namespace {
 		std::vector<ecs::PlayerVisibilitySystem::SeenBox> seenBoxes;
 		// The mood episode markers, which keep when each burst was first drawn so its flash lasts in real time.
 		world_sim::EpisodeMarkers episodeMarkers;
-		// The mark badges, which keep each marked thing's top.
-		world_sim::MarkMarkers markMarkers;
+		// The mark badges, which keep each marked thing's top, and where the player last saw each hunted creature.
+		world_sim::MarkMarkers	  markMarkers;
+		world_sim::HuntSightings huntSightings;
 		// The pointer while it is over the world, for the hovered mark badge.
 		std::optional<glm::vec2> markPointer;
 		// The order tool on, if any, and the plan and drawing of its drag this frame.
