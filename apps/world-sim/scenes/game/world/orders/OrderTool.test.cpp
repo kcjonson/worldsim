@@ -11,7 +11,12 @@
 #include <assets/AssetRegistry.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <assets/placement/SpatialIndex.h>
+#include <ecs/EntityPosition.h>
 #include <ecs/GoalTaskRegistry.h>
+#include <ecs/SpawnedThings.h>
+#include <ecs/World.h>
+#include <ecs/components/Appearance.h>
+#include <ecs/components/ResourceStack.h>
 #include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
 #include <world/coordinates/WorldGrid.h>
@@ -282,10 +287,15 @@ namespace world_sim {
 			}
 
 			[[nodiscard]] std::vector<OrderThing> inBox(const std::function<bool(world::WorldPoint point)>& seen = {}) const {
-				return orderThingsInBox(executor, entries(), assets::AssetRegistry::Get(), marks, low, glm::dvec2(4.0, 4.0), seen);
+				return orderThingsInBox(executor, spawned(), entries(), assets::AssetRegistry::Get(), marks, low, glm::dvec2(4.0, 4.0), seen);
 			}
 
 			[[nodiscard]] static const assets::EntryLibrary& entries() { return ecs::testing::shippedEntries(); }
+
+			[[nodiscard]] const ecs::SpawnedHarvestables& spawned() const {
+				spawnedHarvestables.refresh(world, assets::AssetRegistry::Get());
+				return spawnedHarvestables;
+			}
 
 			const world::WorldPoint low = ecs::test::pointFromLanding({0.0F, 0.0F});
 			const world::WorldPoint oakAt = ecs::test::pointFromLanding({1.0F, 1.0F});
@@ -295,6 +305,8 @@ namespace world_sim {
 			const world::WorldPoint stoneAt = ecs::test::pointFromLanding({3.0F, 2.0F});
 			std::unordered_map<world::ChunkCoordinate, assets::SpatialIndex> indexes;
 			assets::PlacementExecutor							   executor{assets::AssetRegistry::Get()};
+			ecs::World											   world;
+			mutable ecs::SpawnedHarvestables					   spawnedHarvestables;
 			ecs::MarkRegistry									   marks;
 		};
 	} // namespace
@@ -334,7 +346,7 @@ namespace world_sim {
 	TEST_F(OrderToolWorldTest, TheBoxBetweenTwoCornersIsTheSameWhicheverCornerComesFirst) {
 		const world::WorldPoint high = ecs::test::pointFromLanding({4.0F, 4.0F});
 		const auto				count = [&](world::WorldPoint corner, world::WorldPoint opposite) {
-			 return orderThingsBetween(executor, entries(), assets::AssetRegistry::Get(), marks, corner, opposite).size();
+			 return orderThingsBetween(executor, spawned(), entries(), assets::AssetRegistry::Get(), marks, corner, opposite).size();
 		};
 		const world::WorldPoint northWest = ecs::test::pointFromLanding({0.0F, 4.0F});
 		const world::WorldPoint southEast = ecs::test::pointFromLanding({4.0F, 0.0F});
@@ -342,6 +354,29 @@ namespace world_sim {
 		EXPECT_EQ(count(high, low), 3U) << "dragged from the north-east corner back to the south-west";
 		EXPECT_EQ(count(northWest, southEast), 3U);
 		EXPECT_EQ(count(southEast, northWest), 3U);
+	}
+
+	// A harvestable spawned at runtime is in the box as a placed one is; a loose pile of the same def and a spawned thing
+	// no kind takes are not.
+	TEST_F(OrderToolWorldTest, TheBoxTakesASpawnedHarvestableAndNoPile) {
+		const auto spawn = [&](const char* defName, world::WorldPoint point) {
+			const ecs::EntityID entity = world.createEntity();
+			ecs::setPosition(world, entity, point);
+			world.addComponent<ecs::Appearance>(entity, ecs::Appearance{.defName = defName});
+			return entity;
+		};
+		const world::WorldPoint spawnedAt = ecs::test::pointFromLanding({2.0F, 1.0F});
+		spawn(kOak, spawnedAt);
+		spawn(kStone, ecs::test::pointFromLanding({2.5F, 1.0F}));
+		world.addComponent<ecs::ResourceStack>(spawn(kOak, ecs::test::pointFromLanding({3.0F, 3.0F})), ecs::ResourceStack{1});
+		spawn(kOak, ecs::test::pointFromLanding({4.5F, 2.0F}));
+
+		const std::vector<OrderThing> things = inBox();
+		EXPECT_EQ(things.size(), 4U) << "the three placed things a kind takes and the spawned oak inside the box";
+		const auto spawned = std::ranges::find_if(things, [&](const OrderThing& each) { return each.point == spawnedAt; });
+		ASSERT_NE(spawned, things.end());
+		EXPECT_EQ(spawned->kind, entries().findMark("chop"));
+		EXPECT_EQ(inBox([&](world::WorldPoint point) { return point != spawnedAt; }).size(), 3U) << "unseen, it is left out";
 	}
 
 	TEST_F(OrderToolWorldTest, AThingNoKindTakesIsNoOrderThing) {

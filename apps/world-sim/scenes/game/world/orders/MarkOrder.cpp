@@ -44,10 +44,13 @@ namespace world_sim {
 		/// The kind that takes the thing, while it still stands; invalid otherwise.
 		assets::EntryHandle<assets::MarkEntry> standingKind(const MarkOrderArgs& args) {
 			const assets::EntryHandle<assets::MarkEntry> kind = markKindOf(args.entries, args.registry, args.thing.defName);
-			if (!kind.valid() || resolveWorldEntity(args.placement, args.thing) == nullptr) {
+			if (!kind.valid()) {
 				return {};
 			}
-			return kind;
+			const bool stands =
+				resolveWorldEntity(args.placement, args.thing) != nullptr ||
+				args.spawned.holds(ecs::placeKey(args.thing.point, args.registry.getDefNameId(args.thing.defName)));
+			return stands ? kind : assets::EntryHandle<assets::MarkEntry>{};
 		}
 	} // namespace
 

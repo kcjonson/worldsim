@@ -1,10 +1,14 @@
 // The single order from the selection panel (colony-orders.md, Single order: the selection panel): one button, Chop on an
 // unmarked tree and Cancel chop on one the player marked, never both, none on a thing a region marked, and none once the
-// thing no longer stands.
+// thing no longer stands. A harvestable spawned at runtime has the button as a placed one does.
 
 #include "MarkOrder.h"
 
 #include <assets/placement/SpatialIndex.h>
+#include <ecs/EntityPosition.h>
+#include <ecs/SpawnedThings.h>
+#include <ecs/World.h>
+#include <ecs/components/Appearance.h>
 #include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
 #include <world/coordinates/WorldGrid.h>
@@ -46,7 +50,12 @@ namespace world_sim {
 			void TearDown() override { assets::AssetRegistry::Get().clearDefinitions(); }
 
 			[[nodiscard]] MarkOrderArgs args() const {
-				return {.entries = entries(), .registry = assets::AssetRegistry::Get(), .placement = executor, .thing = thing};
+				return {.entries = entries(), .registry = assets::AssetRegistry::Get(), .placement = executor, .spawned = spawned(), .thing = thing};
+			}
+
+			[[nodiscard]] const ecs::SpawnedHarvestables& spawned() const {
+				spawnedHarvestables.refresh(world, assets::AssetRegistry::Get());
+				return spawnedHarvestables;
 			}
 
 			void fell() { ASSERT_TRUE(executor.removeEntity(world::heldChunkOf(treeAt), treeAt, kTree)); }
@@ -54,7 +63,9 @@ namespace world_sim {
 			const world::WorldPoint	  treeAt = ecs::test::pointFromLanding({3.0F, 4.0F});
 			const WorldEntitySelection thing{.defName = kTree, .point = treeAt};
 			assets::PlacementExecutor executor{assets::AssetRegistry::Get()};
-			ecs::MarkRegistry		  marks;
+			ecs::World						 world;
+			mutable ecs::SpawnedHarvestables spawnedHarvestables;
+			ecs::MarkRegistry				 marks;
 		};
 	} // namespace
 
@@ -120,6 +131,24 @@ namespace world_sim {
 		toggleMarkOn(args(), marks, 12.0);
 		EXPECT_EQ(marks.size(), 1U);
 		marks.unmark(ecs::placeKey(treeAt, treeDef));
+	}
+
+	// A harvestable spawned at runtime (a dev spawn, a sapling) is an ECS entity the placement index never holds; it is
+	// selected as a ground thing and its panel shows the same order. Once it is gone, there is none.
+	TEST_F(MarkOrderTest, ASpawnedHarvestableHasItsOrderUntilItIsGone) {
+		fell();
+		const ecs::EntityID spawned = world.createEntity();
+		ecs::setPosition(world, spawned, treeAt);
+		world.addComponent<ecs::Appearance>(spawned, ecs::Appearance{.defName = kTree});
+		ASSERT_TRUE(markButtonFor(args(), marks).has_value()) << "a spawned tree has no order button";
+		EXPECT_EQ(markButtonFor(args(), marks)->label, "Chop");
+		toggleMarkOn(args(), marks, 12.0);
+		EXPECT_EQ(markButtonFor(args(), marks)->label, "Cancel chop");
+		toggleMarkOn(args(), marks, 13.0);
+		EXPECT_TRUE(marks.empty());
+
+		world.destroyEntity(spawned);
+		EXPECT_FALSE(markButtonFor(args(), marks).has_value());
 	}
 
 } // namespace world_sim
