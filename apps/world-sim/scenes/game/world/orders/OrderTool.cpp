@@ -12,7 +12,7 @@ namespace world_sim {
 
 	namespace {
 		[[nodiscard]] bool playerMarked(const OrderThing& thing) {
-			return thing.mark != nullptr && thing.mark->owner == ecs::MarkOwner::Player;
+			return thing.mark != nullptr && thing.mark->owner() == ecs::MarkOwner::Player;
 		}
 
 		// What a thing without a noun counts as; the config load refuses a harvestable without one.

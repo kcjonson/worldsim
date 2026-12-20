@@ -235,7 +235,7 @@ Comparison: `(t1, s1) > (t2, s2)` iff `t1 < t2`, or `t1 == t2 && s1 > s2`.
 | A need's chain (needValue below its seek level) | 100-150 | `ordinary_need` | |
 | Craft (queued work order, the `craft` work entry) | 40 | `committed_work` | |
 | Build / Deconstruct (queued work order, the `build` and `deconstruct` work entries) | 41 | `committed_work` | |
-| Site clear (the `clear_site` work entry) | none | `committed_work` | |
+| Site clear (a foundation's marks, the marked work entries) | none | `committed_work` | its row is the build's, by the root goal |
 | Haul (its root goal a craft or a build) | 37 (floored at 20) | `committed_work` | the root's type classifies it, whatever rung its work entry names |
 | Harvest (its root goal a craft or a build) | 36 (floored at 20) | `committed_work` | the root's type classifies it, whatever rung its work entry names |
 | Haul (storage stocking) | 36 (floored at 15) | `opportunistic_work` | |

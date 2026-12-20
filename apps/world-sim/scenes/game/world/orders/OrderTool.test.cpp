@@ -32,6 +32,7 @@ namespace world_sim {
 		constexpr uint32_t								 kPineDef = 8;
 		constexpr uint32_t								 kBushDef = 9;
 		constexpr uint32_t								 kRockDef = 10;
+		constexpr ecs::EntityID							 kSite = 5;
 		const assets::Noun								 kTrees{.one = "tree", .other = "trees"};
 		const assets::Noun								 kBushes{.one = "bush", .other = "bushes"};
 		const assets::Noun								 kRocks{.one = "rock", .other = "rocks"};
@@ -64,9 +65,10 @@ namespace world_sim {
 		  protected:
 			void TearDown() override { ecs::GoalTaskRegistry::Get().clear(); }
 
-			const ecs::Mark playerChop{.kind = kChop, .owner = ecs::MarkOwner::Player};
-			const ecs::Mark playerMine{.kind = kMine, .owner = ecs::MarkOwner::Player};
-			const ecs::Mark regionChop{.kind = kChop, .owner = ecs::MarkOwner::Region};
+			const ecs::Mark playerChop{.kind = kChop, .byPlayer = true};
+			const ecs::Mark playerMine{.kind = kMine, .byPlayer = true};
+			// A region holds it, and the player marked it too: still the region's, which no tool touches.
+			const ecs::Mark regionChop{.kind = kChop, .byPlayer = true, .regions = {kSite}};
 		};
 	} // namespace
 
@@ -88,7 +90,8 @@ namespace world_sim {
 		const ecs::Mark* oak = marks.find(ecs::placeKey(inside[0].point, kOakDef));
 		ASSERT_NE(oak, nullptr);
 		EXPECT_EQ(oak->kind, kChop);
-		EXPECT_EQ(oak->owner, ecs::MarkOwner::Player);
+		EXPECT_EQ(oak->owner(), ecs::MarkOwner::Player);
+		EXPECT_TRUE(oak->byPlayer);
 		EXPECT_DOUBLE_EQ(oak->placedAt, 3.0);
 	}
 

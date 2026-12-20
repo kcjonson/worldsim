@@ -1174,9 +1174,9 @@ namespace world_sim {
 			return refuse("mark: no mark kind named \"" + kindName + "\"");
 		}
 		ecs::MarkRegistry& registry = marks->registry();
+		// The player's marks only: a region's are taken off by reshaping or removing the region.
 		if (clearing && !hasParam(cmd, "at") && !hasParam(cmd, "box")) {
-			const std::size_t count = registry.size();
-			registry.clear();
+			const std::size_t count = registry.unmarkAll();
 			return {.okFields = ",\"count\":" + std::to_string(count)};
 		}
 
@@ -2462,7 +2462,12 @@ namespace world_sim {
 			out << (first ? "" : ",") << "{\"kind\":\"" << jsonEscape(kind) << "\",\"def\":\""
 				<< jsonEscape(assets::AssetRegistry::Get().getDefName(mark.defNameId)) << "\",\"x\":" << meters.x << ",\"y\":" << meters.y
 				<< ",\"at\":" << devPointJson(mark.position) << ",\"placedAt\":" << mark.placedAt << ",\"state\":\""
-				<< ecs::markWaitName(mark.wait) << "\",\"goal\":" << mark.goalId << "}";
+				<< ecs::markWaitName(mark.wait) << "\",\"goal\":" << mark.goalId << ",\"player\":" << (mark.byPlayer ? "true" : "false")
+				<< ",\"regions\":[";
+			for (std::size_t index = 0; index < mark.regions.size(); ++index) {
+				out << (index > 0 ? "," : "") << static_cast<unsigned long long>(mark.regions[index]);
+			}
+			out << "]}";
 			first = false;
 		}
 		out << "]}";

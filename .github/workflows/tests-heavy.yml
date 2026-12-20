@@ -71,8 +71,8 @@ jobs:
     - name: sccache stats
       run: sccache --show-stats
 
-    # 4 gtest shards registered in libs/worldgen/CMakeLists.txt; -j4 runs them
-    # concurrently on the 4-core runner.
+    # 12 gtest shards registered in libs/worldgen/CMakeLists.txt; -j4 runs them
+    # four at a time on the 4-core runner.
     - name: Run heavy worldgen tests
       run: |
         cd build

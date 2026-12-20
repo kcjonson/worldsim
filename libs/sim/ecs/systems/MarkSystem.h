@@ -1,8 +1,9 @@
 #pragma once
 
-// MarkSystem - keeps the colony's marks (MarkRegistry) true to the world: a mark goes with the thing it is on, and each
-// mark's wait (no one knows it, no one has the tool, it regrows, no way to it) is read again as the colony changes. A
-// harvest that lands on a marked thing completes its mark (ActionSystem calls harvested()).
+// MarkSystem - keeps the colony's marks (MarkRegistry) true to the world: a player's mark goes with the thing it is on (a
+// region's goes when the region's own scan no longer finds it), and each mark's wait (no one knows it, no one has the
+// tool, it regrows, no way to it) is read again as the colony changes. A harvest that lands on a marked thing completes
+// its mark, whoever owns it (ActionSystem calls harvested()).
 // See /docs/technical/colony-orders.md (The mark store, Offering and ranking).
 
 #include "../ISystem.h"
@@ -15,7 +16,8 @@
 
 namespace assets {
 	class PlacementExecutor;
-}
+	struct EntryLibrary;
+} // namespace assets
 
 namespace ecs {
 
@@ -34,11 +36,19 @@ namespace ecs {
 		/// The placement index the marked things stand in. With none, no mark is dropped as gone and none waits to ripen.
 		void setPlacementData(assets::PlacementExecutor* placement) { placementExecutor = placement; }
 
+		/// The entries a region's marks take their kinds from. With none, a region marks nothing.
+		void setEntries(const assets::EntryLibrary* library) { entries = library; }
+
+		/// The kind of mark a region clears a thing of `defNameId` with: the one its harvestable's `order` names. Invalid for
+		/// a thing nothing harvests, or with no entries (warned of once).
+		[[nodiscard]] assets::EntryHandle<assets::MarkEntry> regionKindOf(uint32_t defNameId);
+
 		[[nodiscard]] MarkRegistry&		  registry() { return marks; }
 		[[nodiscard]] const MarkRegistry& registry() const { return marks; }
 
-		/// A harvest landed on the thing at `target`: the work its mark asked for is done.
-		void harvested(const PlaceKey& target);
+		/// A harvest landed on the thing at `target`, `removed` when the thing left the world: the work its mark asked
+		/// for is done. A region's mark on a thing left standing (regrowing) stays; the region clears it.
+		void harvested(const PlaceKey& target, bool removed);
 
 	  private:
 		/// What one reading of the waits asks of the colony, gathered once for every mark it reads.
@@ -60,9 +70,11 @@ namespace ecs {
 		/// Read the waits of every mark, or with `unreadOnly` of the marks placed since the last reading.
 		void readWaits(bool unreadOnly);
 
-		MarkRegistry			   marks;
-		assets::PlacementExecutor* placementExecutor = nullptr;
-		uint32_t				   frames = 0;
+		MarkRegistry				marks;
+		assets::PlacementExecutor*	placementExecutor = nullptr;
+		const assets::EntryLibrary* entries = nullptr;
+		bool						warnedNoEntries = false;
+		uint32_t					frames = 0;
 		/// The registry's version when the waits were last read: a mark placed since has its wait read at once.
 		uint64_t waitsReadAt = 0;
 

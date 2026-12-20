@@ -138,8 +138,12 @@ namespace ecs {
 		/// If destroySource is false and this > 0, entity enters cooldown (regrowth)
 		float regrowthTime = 0.0F;
 
-		/// Where the yield the colonist can't carry drops: beside the source when unset; a footprint
-		/// clear drops it just outside the footprint, off the ground the site will stand on.
+		/// The cut is for a region's mark (MarkedThing::region): the source is removed whatever it gives, ripe or
+		/// regrowing, and its whole pool is drawn.
+		bool clears = false;
+
+		/// Where the yield the colonist can't carry drops: beside the source when unset; a region's clear
+		/// drops it just outside the region's footprint, off the ground the site will stand on.
 		std::optional<world::WorldPoint> dropAt;
 
 		/// A take from a storage container: the SOURCE storage container entity to take items FROM. When non-zero the
