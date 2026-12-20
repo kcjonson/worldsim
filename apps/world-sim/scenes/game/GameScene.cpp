@@ -38,6 +38,7 @@
 #include <cstdio>
 #include <cedar/graphics/Rect.h>
 #include <limits>
+#include <tuple>
 #include <cedar/metrics/GPUTimer.h>
 #include <cedar/metrics/MetricsCollector.h>
 #include <cedar/metrics/PerformanceMetrics.h>
@@ -78,6 +79,7 @@
 #include <ecs/components/Location.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/SystemSeeds.h>
+#include <ecs/WildAnimals.h>
 #include <ecs/World.h>
 #include <ecs/WorldSource.h>
 #include <ecs/components/Action.h>
@@ -193,6 +195,7 @@ namespace {
 			chainEntries = std::move(loadedState->chainEntries);
 			rowConditions = std::move(loadedState->rowConditions);
 			needLevels = loadedState->needLevels;
+			wildAnimals = loadedState->wildAnimals;
 			LOG_INFO(Game, "Loaded world: %zu chunks, %zu processed", m_chunkManager->loadedChunkCount(), m_processedChunks.size());
 			m_visibilityCover = std::make_unique<worldview::VisibilityCoverRenderer>();
 			// The camera loads only chunks that can show; the rest would be drawn under the cover's opaque fill.
@@ -661,6 +664,7 @@ namespace {
 				.cover = m_visibilityCover.get(),
 				.nightShade = &nightShade,
 				.entries = &entries,
+				.wildAnimals = &wildAnimals,
 				.planet = m_planet,
 				.landing = &landingSite,
 				.spawnColonist = [this](world::WorldPoint pos, const std::string& name) { return spawnColonist(pos, name); },
@@ -1403,6 +1407,8 @@ namespace {
 			actionEntries = {};
 			chainEntries = {};
 			needLevels = {};
+			wildAnimals = {};
+			herdChunks.clear();
 			entries = {};
 			m_placementExecutor.reset();
 			m_terrainSpeeds.reset();
@@ -1872,11 +1878,16 @@ namespace {
 		/// Spawn a new colonist entity at the given position.
 		ecs::EntityID spawnColonist(world::WorldPoint newPosition, const std::string& newName) {
 			auto entity = ecsWorld->createEntity();
+			const assets::CreatureEntry* human = entries.findCreature(ecs::kHumanDefinition);
 
 			ecs::setPosition(*ecsWorld, entity, newPosition);
 			ecsWorld->addComponent<ecs::Rotation>(entity, ecs::Rotation{0.0F});
 			ecsWorld->addComponent<ecs::Velocity>(entity, ecs::Velocity{{0.0F, 0.0F}});
-			ecsWorld->addComponent<ecs::MovementTarget>(entity, ecs::MovementTarget{.speed = 2.0F, .active = false});
+			ecs::MovementTarget movement{.active = false};
+			if (human != nullptr && human->walkSpeed) {
+				movement.speed = *human->walkSpeed;
+			}
+			ecsWorld->addComponent<ecs::MovementTarget>(entity, movement);
 			ecsWorld->addComponent<ecs::FacingDirection>(entity, ecs::FacingDirection{}); // Default: Down
 			ecsWorld->addComponent<ecs::AnimationState>(entity, ecs::AnimationState{});	  // Walk-cycle phase
 			ecsWorld->addComponent<ecs::Appearance>(entity, ecs::Appearance{std::string(ecs::kHumanDefinition), 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
@@ -1897,7 +1908,10 @@ namespace {
 			inventory.carryCapacityKg = ecs::Attributes::carryCapacityKg(attributes.strength);
 			ecsWorld->addComponent<ecs::Inventory>(entity, std::move(inventory));
 			ecsWorld->addComponent<ecs::Knowledge>(entity, ecs::Knowledge{});
-			ecsWorld->addComponent<ecs::Memory>(entity, ecs::Memory{.owner = entity});
+			ecs::Memory& memory = ecsWorld->addComponent<ecs::Memory>(entity, ecs::Memory{.owner = entity});
+			if (human != nullptr && human->sightRadius) {
+				memory.sightRadius = *human->sightRadius;
+			}
 			ecsWorld->addComponent<ecs::Task>(entity, ecs::Task{});
 			ecsWorld->addComponent<ecs::DecisionTrace>(entity, ecs::DecisionTrace{});
 			ecsWorld->addComponent<ecs::SourceReachMemo>(entity, ecs::SourceReachMemo{});
@@ -1931,6 +1945,7 @@ namespace {
 		void processNewChunks() {
 			// First, poll and integrate any completed async tasks
 			m_asyncProcessor->pollCompleted();
+			placeHerds();
 
 			// Queue worker-baked entity meshes for budgeted GPU upload (the bake
 			// itself ran on the placement worker)
@@ -1941,6 +1956,71 @@ namespace {
 			// Then launch new async tasks for unprocessed chunks
 			for (auto* chunk : m_chunkManager->getLoadedChunks()) {
 				m_asyncProcessor->launchTask(chunk);
+			}
+		}
+
+		/// The loaded ground as herd placement asks about it: a point of a chunk not loaded is no biome and no footing.
+		ecs::HerdGround herdGround() const {
+			const auto readyChunk = [this](world::WorldPoint point) -> const world::Chunk* {
+				const world::Chunk* chunk = m_chunkManager->getChunk(point.chunk());
+				return chunk != nullptr && chunk->isReady() ? chunk : nullptr;
+			};
+			return ecs::HerdGround{
+				.biomeAt =
+					[readyChunk](world::WorldPoint point) {
+						const world::Chunk* chunk = readyChunk(point);
+						if (chunk == nullptr) {
+							return world::Biome::Count;
+						}
+						const glm::dvec2 inChunk = point.metersInChunk();
+						const auto		 tile = [](double meters) {
+							  return static_cast<uint16_t>(std::clamp(std::floor(meters), 0.0, static_cast<double>(world::kChunkSize - 1)));
+						};
+						return chunk->getTile(tile(inChunk.x), tile(inChunk.y)).primaryBiome;
+					},
+				.standable =
+					[readyChunk](world::WorldPoint point) {
+						const world::Chunk* chunk = readyChunk(point);
+						return chunk != nullptr && !chunk->isInsideWater(point);
+					},
+			};
+		}
+
+		/// Puts down the herds of every chunk placed since the last call, once a session: a chunk that unloads and loads
+		/// again places none, and an animal lives on whatever its chunk does after. In chunk order, so a seed gives the
+		/// same animals the same ids.
+		void placeHerds() {
+			std::vector<world::ChunkCoordinate> fresh;
+			for (const world::ChunkCoordinate& coord : m_processedChunks) {
+				if (!herdChunks.contains(coord)) {
+					fresh.push_back(coord);
+				}
+			}
+			std::sort(fresh.begin(), fresh.end(), [](world::ChunkCoordinate left, world::ChunkCoordinate right) {
+				return std::tuple(left.sheet(), left.column(), left.row()) < std::tuple(right.sheet(), right.column(), right.row());
+			});
+			const auto& navigation = ecsWorld->getSystem<ecs::NavigationSystem>();
+			for (const world::ChunkCoordinate& coord : fresh) {
+				const world::Chunk* chunk = m_chunkManager->getChunk(coord);
+				if (chunk == nullptr || !chunk->isReady()) {
+					continue;
+				}
+				herdChunks.insert(coord);
+				const std::vector<ecs::HerdAnimal> animals = ecs::herdsInChunk(entries, coord, chunk->worldSeed(), herdGround());
+				for (const ecs::HerdAnimal& animal : animals) {
+					// On meshed ground the animal stands on the nearest walkable point (not inside a trunk); off it, only
+					// the water check holds until its ground is meshed.
+					std::optional<world::WorldPoint> footing = animal.point;
+					if (navigation.inSimArea(animal.point)) {
+						footing = navigation.nearestPathablePoint(animal.point);
+					}
+					if (footing) {
+						wildAnimals.spawn(*ecsWorld, animal.creature, *footing);
+					}
+				}
+				if (!animals.empty()) {
+					LOG_DEBUG(Game, "Herds: %zu animal(s) in chunk (%d, %d)", animals.size(), coord.column(), coord.row());
+				}
 			}
 		}
 
@@ -2477,6 +2557,10 @@ namespace {
 		conditions::RowConditions							rowConditions;
 		// The human's need levels, drains, and mood costs, which each spawned colonist's needs are built from.
 		ecs::NeedLevels										needLevels;
+		// The wild creatures, which placeHerds and the dev spawn verb spawn.
+		ecs::WildAnimals									wildAnimals;
+		// The chunks whose herds were placed this session (placeHerds).
+		std::unordered_set<world::ChunkCoordinate>			herdChunks;
 		std::unique_ptr<queries::QueryEvaluator>			queryEvaluator;
 		std::unique_ptr<worldview::ChunkRenderer>		   m_renderer;
 		std::unique_ptr<worldview::EntityRenderer>		   m_entityRenderer;

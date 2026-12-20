@@ -31,6 +31,7 @@
 #include "../components/SourceReachMemo.h"
 #include "../components/Task.h"
 #include "../components/Transform.h"
+#include "../components/WildAnimal.h"
 
 #include <ecs/EntityPosition.h>
 #include <ecs/RouteMeters.test.h>
@@ -2488,6 +2489,52 @@ TEST_F(NavigationSystemTest, CameraMoveWithNoMoverNearbyMeshesNothing) {
 	EXPECT_EQ(sys.navQueryStats().navPatches, 0u) << "panning patched nothing";
 	EXPECT_EQ(sys.navMesh().triangles().size(), slots);
 	EXPECT_EQ(sys.generation(), generation);
+}
+
+// A wild animal holds no ground and meshes none: it adds no anchor and no limit, and steps only where a colonist's
+// served limit holds the ground.
+TEST_F(NavigationSystemTest, AWildAnimalHoldsNoGroundAndStepsOnlyOnAnothersMesh) {
+	registerObstacle("Test_NavWildObstacle", 0.4F);
+	auto chunks = std::make_unique<world::ChunkManager>(landSampler());
+	chunks->setLoadRadius(0);
+	chunks->setUnloadRadius(0);
+	PlacementExecutor					executor(AssetRegistry::Get());
+	std::unordered_set<ChunkCoordinate> processed;
+	const glm::vec2						far{1300.0F, 300.0F}; // chunk (2, 0)
+	// Each chunk placed (an obstacle in each), so only who holds the ground decides what is meshed.
+	placeObstacles(executor, processed, "Test_NavWildObstacle", {{20.0F, 20.0F}, far + glm::vec2(20.0F, 20.0F)});
+	ConstructionWorld					cw;
+	World								world;
+	world.registerSystem<TimeSystem>(testPlanetClock());
+	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
+	sys.setChunkManager(chunks.get());
+	sys.setPlacementData(&executor, &processed);
+	sys.setConstructionWorld(&cw);
+	addColonist(world, {10.0F, 10.0F}, "Home");
+	const EntityID animal = world.createEntity();
+	ecs::setPosition(world, animal, kLanding + far);
+	world.addComponent<AgentRadius>(animal, AgentRadius{});
+	world.addComponent<WildAnimal>(animal, WildAnimal{});
+	std::vector<world::ChunkAnchor> anchors;
+	const auto						frame = [&](glm::vec2 camera) {
+		 anchors.clear();
+		 sys.appendAnchors(anchors);
+		 chunks->update(kLanding + camera, anchors);
+		 chunks->finishPendingGeneration();
+		 step(world, sys);
+	};
+	frame({10.0F, 10.0F});
+	settle(sys);
+	frame(far);
+	frame(far);
+	settle(sys);
+	EXPECT_EQ(anchors.size(), 1U) << "the colonist's anchor alone";
+	ASSERT_NE(chunks->getChunk({world::Sheet::Main, 2, 0}), nullptr) << "the animal's chunk is loaded";
+	EXPECT_FALSE(sys.inSimArea(kLanding + far)) << "and nothing meshed it";
+	EXPECT_EQ(sys.stepWithinSight(animal, kLanding + far, kLanding + far + glm::vec2(1.0F, 0.0F)), kLanding + far);
+	ASSERT_TRUE(sys.inSimArea(kLanding + glm::vec2(12.0F, 10.0F)));
+	EXPECT_EQ(sys.stepWithinSight(animal, kLanding + glm::vec2(11.0F, 10.0F), kLanding + glm::vec2(12.0F, 10.0F)), kLanding + glm::vec2(12.0F, 10.0F))
+		<< "on the colonist's ground it steps";
 }
 
 namespace {

@@ -33,6 +33,7 @@
 #include "../components/Task.h"
 #include "../components/Location.h"
 #include "../components/Transform.h"
+#include "../components/WildAnimal.h"
 #include "ActionSystem.h"
 #include "ChainClaims.h"
 #include "NavigationSystem.h"
@@ -466,6 +467,21 @@ namespace ecs {
 							stale->clear();
 						}
 						task.clear();
+					} else if (world->hasComponent<WildAnimal>(entity)) {
+						// An animal has no home to go back to: it drops what it was doing, stands, and decides again where it
+						// stands at its interval, not every tick while the ground round it stays unwalkable.
+						if (auto* np = world->getComponent<NavPath>(entity)) {
+							np->valid = false;
+						}
+						movementTarget.active = false;
+						m_claims.retire(task.instanceId);
+						dropRoute(task);
+						if (auto* stale = world->getComponent<Action>(entity)) {
+							stale->clear();
+						}
+						task.clear();
+						task.decideAtInterval = true;
+						task.timeSinceEvaluation = 0.0F;
 					} else if (m_colonyOrigin.has_value()) {
 						// Last-resort guarantee: the mesh has NO walkable face anywhere in range
 						// (nearestPathablePoint found nothing -- a degenerate or all-blocked local
@@ -565,7 +581,7 @@ namespace ecs {
 			}
 
 			// Check if we should re-evaluate (uses current timer value)
-			if (!shouldReEvaluate(task, needs, movementTarget.active)) {
+			if (!shouldReEvaluate(task, needs, movementTarget.active, world->hasComponent<WildAnimal>(entity))) {
 				// Only increment timer when NOT re-evaluating (timer tracks time since last eval)
 				task.timeSinceEvaluation += deltaTime;
 				continue;
@@ -900,11 +916,12 @@ namespace ecs {
 		m_claims.append(entity, task);
 	}
 
-	bool AIDecisionSystem::shouldReEvaluate(const Task& task, const NeedsComponent& needs, bool movementTargetActive) {
+	bool AIDecisionSystem::shouldReEvaluate(const Task& task, const NeedsComponent& needs, bool movementTargetActive, bool wild) {
+		const float interval = wild ? kWildReEvalInterval : kReEvalInterval;
 		// Always re-evaluate if no active task, at the interval when a start refused or he holds with no option; a need
 		// newly critical still decides at once (below).
 		if (!task.isActive()) {
-			if (!task.decideAtInterval || task.timeSinceEvaluation >= kReEvalInterval) {
+			if (!task.decideAtInterval || task.timeSinceEvaluation >= interval) {
 				return true;
 			}
 		} else {
@@ -924,7 +941,7 @@ namespace ecs {
 			}
 
 			// Re-evaluate periodically
-			if (task.timeSinceEvaluation >= kReEvalInterval) {
+			if (task.timeSinceEvaluation >= interval) {
 				return true;
 			}
 
@@ -958,7 +975,7 @@ namespace ecs {
 		// stays on the same leg), so discovery is preserved; this trades a per-tick decision-trace rebuild for that
 		// responsiveness. Every other task keeps its periodic throttle above, and so does a wander whose movement is
 		// off (awaiting its route), instead of rebuilding the trace every frame while standing still.
-		if (task.state == TaskState::Moving && walksToADrawnPlace(task)) {
+		if (!wild && task.state == TaskState::Moving && walksToADrawnPlace(task)) {
 			return movementTargetActive;
 		}
 

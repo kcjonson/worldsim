@@ -51,6 +51,8 @@ bool CachedSelection::matches(const Selection& selection) const {
 				return type == Type::None;
 			} else if constexpr (std::is_same_v<T, ColonistSelection>) {
 				return type == Type::Colonist && colonistId == sel.entityId;
+			} else if constexpr (std::is_same_v<T, AnimalSelection>) {
+				return type == Type::Animal && animalId == sel.entityId;
 			} else if constexpr (std::is_same_v<T, WorldEntitySelection>) {
 				return type == Type::WorldEntity && worldEntityDef == sel.defName && worldEntityPoint == sel.point;
 			} else if constexpr (std::is_same_v<T, CraftingStationSelection>) {
@@ -88,6 +90,7 @@ void CachedSelection::update(const Selection& selection) {
 			furnitureId = ecs::EntityID{0};
 			pileId = ecs::EntityID{0};
 			groundThingId = ecs::EntityID{0};
+			animalId = ecs::EntityID{0};
 			worldEntityDef.clear();
 			stationDefName.clear();
 			furnitureDefName.clear();
@@ -104,6 +107,9 @@ void CachedSelection::update(const Selection& selection) {
 			} else if constexpr (std::is_same_v<T, ColonistSelection>) {
 				type = Type::Colonist;
 				colonistId = sel.entityId;
+			} else if constexpr (std::is_same_v<T, AnimalSelection>) {
+				type = Type::Animal;
+				animalId = sel.entityId;
 			} else if constexpr (std::is_same_v<T, WorldEntitySelection>) {
 				type = Type::WorldEntity;
 				worldEntityDef = sel.defName;
@@ -163,6 +169,7 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 	bool		  isFurniture = std::holds_alternative<FurnitureSelection>(selection);
 	bool		  isPile = std::holds_alternative<ResourcePileSelection>(selection);
 	bool		  isGroundThing = std::holds_alternative<GroundThingSelection>(selection);
+	bool		  isAnimal = std::holds_alternative<AnimalSelection>(selection);
 	bool		  isWallSegment = std::holds_alternative<WallSegmentSelection>(selection);
 	bool		  isOpening = std::holds_alternative<OpeningSelection>(selection);
 	bool		  isFoundation = std::holds_alternative<FoundationSelection>(selection);
@@ -206,6 +213,9 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 	}
 	if (isGroundThing && !world.isAlive(std::get<GroundThingSelection>(selection).entityId)) {
 		isGroundThing = false;
+	}
+	if (isAnimal && !world.isAlive(std::get<AnimalSelection>(selection).entityId)) {
+		isAnimal = false;
 	}
 	if (isWallSegment) {
 		const auto& wallSel = std::get<WallSegmentSelection>(selection);
@@ -253,6 +263,7 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 						  (std::holds_alternative<FurnitureSelection>(selection) && !isFurniture) ||
 						  (std::holds_alternative<ResourcePileSelection>(selection) && !isPile) ||
 						  (std::holds_alternative<GroundThingSelection>(selection) && !isGroundThing) ||
+						  (std::holds_alternative<AnimalSelection>(selection) && !isAnimal) ||
 						  (std::holds_alternative<WallSegmentSelection>(selection) && !isWallSegment) ||
 						  (std::holds_alternative<OpeningSelection>(selection) && !isOpening) ||
 						  (std::holds_alternative<FoundationSelection>(selection) && !isFoundation) ||
@@ -314,6 +325,8 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 		contentData = adaptResourcePile(world, assetRegistry, std::get<ResourcePileSelection>(selection));
 	} else if (isGroundThing) {
 		contentData = adaptGroundThing(assetRegistry, std::get<GroundThingSelection>(selection));
+	} else if (isAnimal) {
+		contentData = adaptAnimal(world, assetRegistry, std::get<AnimalSelection>(selection));
 	} else if (isWallSegment && constructionWorld != nullptr) {
 		const auto& wallSel = std::get<WallSegmentSelection>(selection);
 		const auto* segment = constructionWorld->getSegment(wallSel.id);

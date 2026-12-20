@@ -21,6 +21,7 @@
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/Transform.h>
+#include <ecs/components/WildAnimal.h>
 #include <ecs/components/WorkQueue.h>
 #include <ecs/WorkingStation.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
@@ -259,6 +260,8 @@ namespace {
 				using T = std::decay_t<decltype(s)>;
 				if constexpr (std::is_same_v<T, ColonistSelection>) {
 					return {type, static_cast<std::uint64_t>(s.entityId)};
+				} else if constexpr (std::is_same_v<T, AnimalSelection>) {
+					return {type, static_cast<std::uint64_t>(s.entityId)};
 				} else if constexpr (std::is_same_v<T, CraftingStationSelection>) {
 					return {type, static_cast<std::uint64_t>(s.entityId)};
 				} else if constexpr (std::is_same_v<T, FurnitureSelection>) {
@@ -409,6 +412,23 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 
 	if (closestColonist != 0) {
 		candidates.emplace_back(ColonistSelection{closestColonist});
+	}
+
+	// Priority 1.1: Wild animals, picked like colonists, and only while one is in sight.
+	float		  closestAnimalDist = kSelectionRadius;
+	ecs::EntityID closestAnimal = 0;
+	for (auto [entity, location, animal, appearance] : ecsWorld->view<ecs::Location, ecs::WildAnimal, ecs::Appearance>()) {
+		const glm::vec2 standing = clickFrame.meters(location.point);
+		const glm::vec2 offset = standing - worldPos;
+		const float		dist = std::sqrt(offset.x * offset.x + offset.y * offset.y);
+		if (dist >= closestAnimalDist || !selectableAt(entity, location.point) || !dynamicUnderClick(ecsWorld, entity, appearance, standing, worldPos)) {
+			continue;
+		}
+		closestAnimalDist = dist;
+		closestAnimal = entity;
+	}
+	if (closestAnimal != 0) {
+		candidates.emplace_back(AnimalSelection{closestAnimal});
 	}
 
 	// A candidate's SelectionPick, at the depth it draws at under the click, as the renderer sorts it: a packaged
@@ -987,10 +1007,12 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 		}
 		anchorY = pile.sprites[pile.count - 1].anchorY; // the front-most sprite's key
 	} else {
-		// Colonists, crafting stations, and placed furniture all resolve from the ECS.
+		// Colonists, animals, crafting stations, and placed furniture all resolve from the ECS.
 		ecs::EntityID entityId = 0;
 		if (const auto* colonistSel = std::get_if<ColonistSelection>(&selection)) {
 			entityId = colonistSel->entityId;
+		} else if (const auto* animalSel = std::get_if<AnimalSelection>(&selection)) {
+			entityId = animalSel->entityId;
 		} else if (const auto* stationSel = std::get_if<CraftingStationSelection>(&selection)) {
 			entityId = stationSel->entityId;
 		} else if (const auto* furnitureSel = std::get_if<FurnitureSelection>(&selection)) {

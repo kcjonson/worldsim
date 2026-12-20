@@ -1,6 +1,7 @@
 #include "MoodSystem.h"
 
 #include "../ColonyMembership.h"
+#include "../NeedLevels.h"
 #include "../World.h"
 #include "../components/Thoughts.h"
 #include "TimeSystem.h"
@@ -17,6 +18,9 @@ namespace ecs {
 		double		 memberMood = 0.0;
 		std::size_t	 members = 0;
 		for (auto [colonist, needs] : world->view<NeedsComponent>()) {
+			if (!needs.list()->mood) {
+				continue;
+			}
 			Mood* mood = world->getComponent<Mood>(colonist);
 			if (mood == nullptr) {
 				mood = &startMood(colonist);

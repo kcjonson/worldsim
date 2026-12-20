@@ -308,6 +308,7 @@ spec, and the `/perf-nightly` skill runs it.
 | 34 | Crafts put down for needs | [scenarios/34-crafts-put-down-for-needs.md](./scenarios/34-crafts-put-down-for-needs.md) |
 | 35 | Day and night | [scenarios/35-day-and-night.md](./scenarios/35-day-and-night.md) |
 | 36 | Colonist poses | [scenarios/36-colonist-poses.md](./scenarios/36-colonist-poses.md) |
+| 37 | Colony orders | [scenarios/37-colony-orders.md](./scenarios/37-colony-orders.md) |
 
 **Scenarios that look away from the colonists turn reveal on** (`/api/dev/reveal?on=1`), since ground no colonist has seen is black (player visibility); a launch starts with it off. Scenario 14 is the one that tests the cover itself.
 
