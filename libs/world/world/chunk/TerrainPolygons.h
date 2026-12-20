@@ -11,6 +11,7 @@
 // and hands the set out in it, and the chunk holds it so.
 
 #include "world/chunk/ChunkCoordinate.h"
+#include "world/chunk/ChunkMemory.h"
 
 #include <core/Vec2i64.h>
 #include <polygon/Polygon.h>
@@ -174,6 +175,25 @@ struct ChunkTerrainPolygons {
 	std::vector<geometry::Vec2i64> shorePoints;
 	ExtendedTileBits barTiles;
 	uint32_t version = 0; ///< bumped with the rings, read like Chunk::renderDataVersion
+
+	/// Bytes the set holds on the heap, by ChunkMemory.h's rules, not counting the set itself.
+	[[nodiscard]] size_t heapBytes() const {
+		const auto ringBytes = [](const std::vector<TerrainRing>& list) {
+			size_t bytes = vectorBytes(list);
+			for (const TerrainRing& ring : list) {
+				bytes += vectorBytes(ring.ring) + vectorBytes(ring.profiles);
+			}
+			return bytes;
+		};
+		size_t bytes = ringBytes(rings) + ringBytes(navRings) + vectorBytes(thalwegs);
+		for (const ThalwegPath& path : thalwegs) {
+			bytes += vectorBytes(path.points) + vectorBytes(path.halfWidthM) + vectorBytes(path.widthRatio) + vectorBytes(path.curvature) +
+					 vectorBytes(path.arcLengthM);
+		}
+		bytes += vectorBytes(edgeIndex.cellStart) + vectorBytes(edgeIndex.edges) + vectorBytes(edgeIndex.cellWater) +
+				 vectorBytes(edgeIndex.shoreNearby);
+		return bytes + vectorBytes(shorePoints) + vectorBytes(barTiles.words);
+	}
 };
 
 } // namespace world
