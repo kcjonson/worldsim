@@ -105,6 +105,7 @@ add_library(world-sim-game STATIC
     scenes/loading/GameLoadingScene.cpp
     scenes/game/dev/CameraCommand.cpp
     scenes/game/dev/CameraStateJson.cpp
+    scenes/game/dev/ChunkMemoryJson.cpp
     scenes/game/dev/ConstructionStateJson.cpp
     scenes/game/dev/DevCommandHandler.cpp
     scenes/game/dev/DevJson.cpp
@@ -184,6 +185,7 @@ if(BUILD_TESTING)
         UserSettings.test.cpp
         scenes/game/dev/CameraCommand.test.cpp
         scenes/game/dev/CameraStateJson.test.cpp
+        scenes/game/dev/ChunkMemoryJson.test.cpp
         scenes/game/dev/ConstructionStateJson.test.cpp
         scenes/game/dev/DevJson.test.cpp
         scenes/game/dev/DrawingStateJson.test.cpp
