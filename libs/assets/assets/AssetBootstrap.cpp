@@ -1,4 +1,5 @@
 #include "assets/AssetBootstrap.h"
+#include "assets/AssetMarks.h"
 #include "assets/AssetRegistry.h"
 #include "assets/RecipeRegistry.h"
 #include "assets/ViewConfig.h"
@@ -15,6 +16,7 @@ namespace assets {
 		definitions.clear();
 		RecipeRegistry::Get().clear();
 		definitions.setSharedScriptsPath(sources.sharedScripts);
+		definitions.setMarkKinds(sources.config.empty() ? std::nullopt : readMarkKindIds(sources.config));
 
 		// Parts defs are read with it, so it loads first; its problems go into the definitions' report, and a file that
 		// can't be read leaves the running config in place.

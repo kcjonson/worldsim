@@ -16,6 +16,8 @@ The display name is what the player reads: in the build menu, the info panel, th
 
 A def writes its display name as `<label>`; a def with no `<label>` shows its `defName`. A recipe writes its own `<label>`, the display name of what it makes.
 
+A `<label>` names the one def in Title Case (Red Maple); a `<noun one other>` is the lowercase common word a count uses for it and every def like it (`3 trees`), so it is shared, never the label lowered.
+
 ## defName
 
 A def's `defName` is its key in its registry: unique among every definition in that registry, whatever folder it is in, and every reference to it (a recipe's `thing=` and `<station>`, a dev verb's `def=`, code) uses it as written. A second def with a name already loaded replaces the first, so give every def a name of its own.
@@ -36,6 +38,8 @@ A def's `defName` is its key in its registry: unique among every definition in t
 ## Files and folders
 
 An asset's folder and its XML take the `defName`: `assets/world/storage/StorageBox/StorageBox.xml`; a recipe's file takes its `defName` too (`assets/recipes/furniture/StorageBox.xml`). Folder names above an asset's own folder are lowercase (`flora`, `storage`, `stations`). Files inside an asset's folder are lowercase words joined by hyphens, named for what they draw or do, never for the item again: a parts item's drawings are named for the part and the face or top they cover (`body-front.svg`, `lid-top.svg`, `frame-top.svg`), and a drawing used by several faces takes the name they share (`body-end.svg` for the left and right ends). An area drawing is named for its area (`front-use.svg`, `clear.svg`), a script for its job (`parts.lua`).
+
+An SVG's own mark is a group with the id `mark-<kind>`, the kind as marks.xml names it (`mark-chop`).
 
 ## Test assets
 

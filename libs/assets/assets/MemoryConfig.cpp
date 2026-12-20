@@ -27,6 +27,7 @@ namespace assets {
 
 		ConfigReader reader(source);
 		recentSightingMinutes = reader.attributeNumber(root.child("RecentSighting"), "RecentSighting", "gameMinutes");
+		inSightMinutes = reader.attributeNumber(root.child("InSight"), "InSight", "gameMinutes");
 
 		std::vector<std::string> problems = reader.takeProblems();
 		if (!problems.empty()) {
@@ -43,6 +44,7 @@ namespace assets {
 	void MemoryConfig::clear() {
 		isLoaded = false;
 		recentSightingMinutes = 0.0F;
+		inSightMinutes = 0.0F;
 		problemList.clear();
 	}
 

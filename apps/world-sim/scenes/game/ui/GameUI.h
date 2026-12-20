@@ -32,6 +32,7 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
+#include <assets/Entries.h>
 #include <assets/RecipeRegistry.h>
 #include <assets/TraitRegistry.h>
 #include <ecs/World.h>
@@ -64,6 +65,7 @@ namespace world_sim {
 			std::function<void(ecs::EntityID)>		onColonistFollowed;		 ///< Called on double-click to follow
 			std::function<void(ecs::EntityID)>		onColonistControlToggle; ///< Called when the colonist Control/Release button is clicked
 			std::function<void(const std::string&)> onBuildItemSelected;	 ///< Called when item selected from build menu
+			std::function<void(const std::string&)> onOrderSelected;		 ///< Called when an order tool is picked: a mark kind's id, "" for Cancel
 			std::function<void(const std::string&)> onProductionSelected;	 ///< Called when production item selected (e.g., CraftingArea)
 			QueueRecipeCallback						onQueueRecipe;			 ///< Called when recipe queued at station
 			std::function<void(const std::string&)> onCancelJob;			 ///< Called when job canceled from queue
@@ -138,6 +140,9 @@ namespace world_sim {
 		[[nodiscard]] bool isBuildMenuVisible() const;
 		// What the bottom dock offers: the stations the player places directly, the construction materials, the
 		// wall thicknesses of `wallMaterial`, and the door and window thicknesses.
+		/// The Orders menu: each kind the order tools can pick things for, then Cancel.
+		void showOrders(const std::vector<assets::MarkEntry>& kinds);
+
 		void showCatalogue(
 			const assets::RecipeRegistry&		recipes,
 			const assets::ConstructionRegistry& construction,

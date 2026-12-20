@@ -169,6 +169,19 @@ namespace assets {
 		return true;
 	}
 
+	bool SpatialIndex::setTemplateId(glm::dvec2 metersInChunk, const std::string& defName, uint32_t templateId) {
+		const PlacedEntity* found = find(metersInChunk, defName);
+		if (found == nullptr) {
+			return false;
+		}
+		if (found->templateId != templateId) {
+			auto& entities = m_cells.find(*cellOf(found->offset.meters()))->second;
+			entities[static_cast<size_t>(found - entities.data())].templateId = templateId;
+			m_version.value = nextVersion();
+		}
+		return true;
+	}
+
 	bool SpatialIndex::contains(glm::dvec2 metersInChunk, const std::string& defName) const {
 		return find(metersInChunk, defName) != nullptr;
 	}

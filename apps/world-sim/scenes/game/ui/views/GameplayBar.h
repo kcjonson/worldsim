@@ -1,6 +1,6 @@
 #pragma once
 
-// GameplayBar - the action bar along the bottom of the screen: the Build, Production and
+// GameplayBar - the action bar along the bottom of the screen: the Orders, Build, Production and
 // Zones dropdowns, each opening its menu upward, then the Rooms overlay toggle and the
 // wall view button, which steps through the wall views and names the one shown. A
 // panel-surface row hugging its buttons, kHeight tall.
@@ -27,6 +27,7 @@ namespace world_sim {
 
 		struct Args {
 			UI_COMMON_ARGS
+			std::function<void(const std::string&)> onOrderSelected; // an order tool: a mark kind's id, or "" for Cancel
 			std::function<void(const std::string&)> onProductionSelected;
 			std::function<void(const std::string&)> onStructureSelected; // a structure tool, such as "foundation"
 			std::function<void()>					onRoomsToggle;		 // the rooms overlay, as the R hotkey flips it
@@ -36,6 +37,8 @@ namespace world_sim {
 		explicit GameplayBar(const Args& args);
 
 		void closeAllDropdowns();
+		// The Orders menu: {id, label} for each mark kind, then Cancel.
+		void setOrderItems(const std::vector<std::pair<std::string, std::string>>& kinds);
 		// The Production menu: {defName, label} for each placeable production station.
 		void setProductionItems(const std::vector<std::pair<std::string, std::string>>& items);
 		// The Rooms toggle's fill follows the overlay, which GameUI pushes so the button and the hotkey agree.
@@ -52,6 +55,7 @@ namespace world_sim {
 	  private:
 		void tintRooms();
 
+		std::function<void(const std::string&)>	 onOrderSelected;
 		std::function<void(const std::string&)>	 onProductionSelected;
 		std::function<void(const std::string&)>	 onStructureSelected;
 		std::function<void()>					 onRoomsToggle;
@@ -59,6 +63,7 @@ namespace world_sim {
 		bool									 roomsActive = false;
 		worldview::WallLook						 wallLook; // a game starts with short walls
 		std::vector<sitka::Ref<sitka::DropdownButton>> dropdowns;
+		sitka::Ref<sitka::DropdownButton>				 orders;
 		sitka::Ref<sitka::DropdownButton>				 production;
 		sitka::Ref<sitka::Button>						 rooms;
 		sitka::Ref<sitka::Button>						 wallView;

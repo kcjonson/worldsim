@@ -41,24 +41,36 @@ namespace assets {
 
 	/// Capability type - what kind of interaction an entity supports
 	enum class CapabilityType {
-		Edible,		// Entity can be eaten to restore hunger
-		Drinkable,	// Entity can be drunk from to restore thirst
-		Sleepable,	// Entity can be slept on to restore energy
-		Toilet,		// Entity can be used to relieve bladder
-		Waste,		// Entity is waste (bio pile) - used for clustering toilet locations
-		Carryable,	// Entity can be picked up directly (ground items like stones)
+		Edible,		 // Entity can be eaten to restore hunger
+		Drinkable,	 // Entity can be drunk from to restore thirst
+		Sleepable,	 // Entity can be slept on to restore energy
+		Toilet,		 // Entity can be used to relieve bladder
+		Waste,		 // Entity is waste (bio pile) - used for clustering toilet locations
+		Carryable,	 // Entity can be picked up directly (ground items like stones)
 		Harvestable, // Entity can be harvested for items (bushes, plants)
-		Craftable,	// Entity is a crafting station where items can be made
-		Storage,	// Entity is a storage container that holds items
-		Washable,	// Entity can be washed at to restore hygiene
-		Sittable	// Entity can be sat on (a chair, a stool)
+		Craftable,	 // Entity is a crafting station where items can be made
+		Storage,	 // Entity is a storage container that holds items
+		Washable,	 // Entity can be washed at to restore hygiene
+		Sittable,	 // Entity can be sat on (a chair, a stool)
+		Huntable	 // A creature that can be hunted for what it leaves (a deer)
 	};
 
 	/// Each capability's element name under an asset definition's <capabilities>, by CapabilityType.
-	inline constexpr std::array<const char*, 11> kCapabilityNames = {
-		"edible", "drinkable", "sleepable", "toilet", "waste", "carryable", "harvestable", "craftable", "storage", "washable", "sittable"
+	inline constexpr std::array<const char*, 12> kCapabilityNames = {
+		"edible",
+		"drinkable",
+		"sleepable",
+		"toilet",
+		"waste",
+		"carryable",
+		"harvestable",
+		"craftable",
+		"storage",
+		"washable",
+		"sittable",
+		"huntable"
 	};
-	static_assert(kCapabilityNames.size() == static_cast<std::size_t>(CapabilityType::Sittable) + 1, "a name for every CapabilityType");
+	static_assert(kCapabilityNames.size() == static_cast<std::size_t>(CapabilityType::Huntable) + 1, "a name for every CapabilityType");
 
 	[[nodiscard]] constexpr const char* capabilityName(CapabilityType type) {
 		return kCapabilityNames[static_cast<std::size_t>(type)];
@@ -220,6 +232,12 @@ namespace assets {
 		float comfort = kQualityDefault; // 0 to 100 (Quality.h)
 	};
 
+	/// Huntable capability - a creature a hunt kills, leaving what it yields where it fell
+	struct HuntableCapability {
+		std::string yieldDefName;		// Item definition the hunt leaves (e.g. "Carcass"); required
+		float		durability = 40.0F; // Work units to hunt through, at the Hunting skill's rate, as a harvestable's cut is
+	};
+
 	// ─────────────────────────────────────────────────────────────────────────
 	// Item Properties (for entities that can exist in inventory)
 	// Unified model: entities can be "in world" or "in inventory"
@@ -256,6 +274,7 @@ namespace assets {
 		std::optional<StorageCapability>	 storage;
 		std::optional<WashableCapability>	 washable;
 		std::optional<SittableCapability>	 sittable;
+		std::optional<HuntableCapability>	 huntable;
 
 		/// Whether the entity is a storage container that holds items of `category`: the test every storage rule
 		/// passes before it is offered or set.
@@ -272,8 +291,8 @@ namespace assets {
 		/// Check if entity has any capabilities
 		[[nodiscard]] bool hasAny() const {
 			return edible.has_value() || drinkable.has_value() || sleepable.has_value() || toilet.has_value() || waste.has_value() ||
-				   carryable.has_value() || harvestable.has_value() || craftable.has_value() || storage.has_value() || washable.has_value() ||
-				   sittable.has_value();
+				   carryable.has_value() || harvestable.has_value() || craftable.has_value() || storage.has_value() ||
+				   washable.has_value() || sittable.has_value() || huntable.has_value();
 		}
 
 		/// Check if entity has a specific capability type
@@ -301,6 +320,8 @@ namespace assets {
 					return washable.has_value();
 				case CapabilityType::Sittable:
 					return sittable.has_value();
+				case CapabilityType::Huntable:
+					return huntable.has_value();
 			}
 			return false;
 		}
@@ -573,10 +594,21 @@ namespace assets {
 		float		workScale = 1.0F;
 	};
 
+	/// What the player calls one of a thing, and several, where a count reads them ("Chop 5 trees"): `<noun one other>`.
+	/// Defs that share a noun count together (an oak and a maple are 2 trees), so it is the common word, not the label.
+	struct Noun {
+		std::string one;
+		std::string other;
+
+		[[nodiscard]] bool empty() const { return one.empty() || other.empty(); }
+		[[nodiscard]] const std::string& of(std::size_t count) const { return count == 1 ? one : other; }
+	};
+
 	/// Complete asset definition parsed from XML
 	struct AssetDefinition {
 		std::string			  defName; // Unique identifier (e.g., "Groundcover_Grass")
 		std::string			  label;   // Human-readable name
+		Noun				  noun;
 		AssetType			  assetType = AssetType::Procedural;
 		std::string			  generatorName;	  // Generator to use (e.g., "GrassBlade") - C++ generators
 		std::string			  scriptPath;		  // For Lua generators: path to Lua script (relative to assets/)
@@ -602,6 +634,9 @@ namespace assets {
 		// for, one mesh a level (DetailLevels.h). Empty: one mesh, cut for no density.
 		std::vector<float>				  detailLevels;
 		GroundParams					  ground;			// Only meaningful when role == Ground
+		// The kinds of mark (chop, harvest, mine) its own art draws (AssetMarks.h): a simple def's, the mark-<kind>
+		// groups in its SVG; a procedural def's, its generator's <marks>. A template is built for each, marked.
+		std::vector<std::string>		  marks;
 
 		// Physical footprint for navmesh/collision, one per age class (one entry when the def has no
 		// <ageClasses>); empty = doesn't block. Read it through collisionFor, write it through setCollision.
@@ -654,6 +689,9 @@ namespace assets {
 
 		/// Check if this definition uses a Lua script generator
 		[[nodiscard]] bool isLuaGenerator() const { return !scriptPath.empty(); }
+
+		/// Whether its own art draws a mark of `kind`.
+		[[nodiscard]] bool drawsMark(std::string_view kind) const { return !kind.empty() && std::ranges::find(marks, kind) != marks.end(); }
 
 		/// Resolve a relative path to absolute using this asset's base folder
 		[[nodiscard]] std::filesystem::path resolvePath(const std::string& relativePath) const {

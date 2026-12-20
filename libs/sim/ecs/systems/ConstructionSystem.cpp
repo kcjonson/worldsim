@@ -4,7 +4,6 @@
 #include "MarkSystem.h"
 #include "TimeSystem.h"
 
-#include "../ColliderEntityIndex.h"
 #include "../GoalTaskRegistry.h"
 #include "../PointText.h"
 #include "../StorageChanges.h"
@@ -121,7 +120,6 @@ namespace ecs {
 		}
 
 		m_activeBlueprintCount = 0;
-		bool gatheredSpawned = false;
 
 		for (auto [entity, structure, blueprint] : world->view<Structure, StructureBlueprint>()) {
 			// Foundations, walls, openings, and floor removals all flow through; rooms are not blueprints.
@@ -180,9 +178,8 @@ namespace ecs {
 			const bool isFoundation = !isWall && !isOpening;
 			const bool keepsClear = isFoundation && (blueprint.phase == StructureBlueprint::BuildPhase::Clearing ||
 													 blueprint.phase == StructureBlueprint::BuildPhase::AwaitingMaterials);
-			if (keepsClear && !gatheredSpawned) {
-				gatherSpawnedHarvestables();
-				gatheredSpawned = true;
+			if (keepsClear) {
+				m_spawned.refresh(*world, assets::AssetRegistry::Get());
 			}
 			std::optional<FootprintBounds> scanned;
 			SiteScan					   scan;
@@ -468,7 +465,7 @@ namespace ecs {
 			dropSiteMarks(blueprintEntity);
 			return;
 		}
-		gatherSpawnedHarvestables();
+		m_spawned.refresh(*world, assets::AssetRegistry::Get());
 		const FootprintBounds footprint = footprintBounds(structure->graphId);
 		markSite(blueprintEntity, footprint, umbrellaId, scanSite(footprint).things);
 	}
@@ -491,34 +488,6 @@ namespace ecs {
 		return FootprintBounds{foundation != nullptr ? foundation->ring : world::PointRing{}};
 	}
 
-	void ConstructionSystem::gatherSpawnedHarvestables() {
-		// A spawned plant neither moves nor changes kind, so the list stands until an entity with an Appearance is added or
-		// any entity is destroyed.
-		// The observer lives in the World that owns this system, which has no way to remove a system and destroys its
-		// systems before its observers, so it never outlives the system it calls. A system put in another World watches
-		// that one.
-		if (m_watchedWorld != world) {
-			world->addDestroyObserver([this](EntityID) { m_spawnedStale = true; });
-			m_watchedWorld = world;
-			m_spawnedStale = true;
-		}
-		const std::size_t appearances = world->count<Appearance>();
-		if (!m_spawnedStale && appearances == m_appearanceCount) {
-			return;
-		}
-		m_spawnedStale = false;
-		m_appearanceCount = appearances;
-		m_spawnedHarvestables.clear();
-		const auto& assetRegistry = assets::AssetRegistry::Get();
-		for (auto [entity, location, appearance] : world->view<Location, Appearance>()) {
-			const uint32_t defNameId = assetRegistry.getDefNameId(appearance.defName);
-			if (!assetRegistry.hasCapability(defNameId, assets::CapabilityType::Harvestable)) {
-				continue;
-			}
-			m_spawnedHarvestables.push_back({defNameId, location.point, spawnedPlacement(*world, entity, location.point, appearance)});
-		}
-	}
-
 	ConstructionSystem::SiteScan ConstructionSystem::scanSite(const FootprintBounds& bounds) const {
 		auto&	 assetRegistry = assets::AssetRegistry::Get();
 		SiteScan scan;
@@ -531,7 +500,7 @@ namespace ecs {
 			scan.things.push_back({.defNameId = defNameId, .position = at});
 		};
 
-		for (const SpawnedHarvestable& spawned : m_spawnedHarvestables) {
+		for (const SpawnedHarvestables::Entry& spawned : m_spawned.all()) {
 			check(spawned.defNameId, spawned.point, spawned.placed);
 		}
 

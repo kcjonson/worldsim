@@ -6,6 +6,7 @@
   <AssetDef>
     <defName>Sandstone</defName>
     <label>Sandstone</label>
+    <noun one="rock" other="rocks"/>
     <assetType>simple</assetType>
     <svgPath>sandstone.svg</svgPath>
     <worldHeight>0.4</worldHeight>

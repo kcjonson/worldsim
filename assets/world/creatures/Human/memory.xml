@@ -6,4 +6,7 @@
   <!-- A mover seen within this many game minutes counts as near: company, when it is a person.
        An older sighting is only where it was. -->
   <RecentSighting gameMinutes="30"/>
+  <!-- A mover seen within this many game minutes is in sight now: one he walks after is followed where it stands. An
+       older sighting is followed only to where it was seen. Vision looks several times a game minute at every speed. -->
+  <InSight gameMinutes="1"/>
 </Memory>

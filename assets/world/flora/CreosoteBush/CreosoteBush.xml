@@ -7,6 +7,7 @@
   <AssetDef>
     <defName>Flora_CreosoteBush</defName>
     <label>Creosote Bush</label>
+    <noun one="bush" other="bushes"/>
     <assetType>simple</assetType>
     <svgPath>creosote_bush.svg</svgPath>
     <worldHeight>0.7</worldHeight>

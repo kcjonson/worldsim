@@ -11,6 +11,7 @@
 
 #include "EntityID.h"
 #include "PlaceKey.h"
+#include "TargetIdentity.h"
 
 #include <assets/AssetDefinition.h>
 #include <assets/Entries.h>
@@ -95,7 +96,7 @@ namespace ecs {
 
 	/// The thing a Marked goal works: its place key, as Memory and the placement index name it, and its mark's kind.
 	struct MarkedThing {
-		PlaceKey							   key;
+		MarkTarget							   key;
 		assets::EntryHandle<assets::MarkEntry> kind;
 		/// Set while a region owns the mark (MarkRegistry): the ground it clears. The cut removes the thing whatever it
 		/// gives, ripe or regrowing, and what can't be carried off drops just outside this footprint.

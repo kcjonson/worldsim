@@ -5,6 +5,7 @@
   <AssetDef>
     <defName>Flora_CottonGrass</defName>
     <label>Cotton Grass</label>
+    <noun one="grass" other="grasses"/>
     <assetType>simple</assetType>
     <svgPath>cotton_grass.svg</svgPath>
     <worldHeight>0.4</worldHeight>

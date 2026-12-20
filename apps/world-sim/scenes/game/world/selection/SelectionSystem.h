@@ -16,6 +16,7 @@
 
 #include "SelectionTypes.h"
 
+#include <assets/placement/SpatialIndex.h>
 #include <ecs/World.h>
 #include <cedar/math/Types.h>
 #include <polygon/Polygon.h> // geometry::Ring
@@ -29,14 +30,23 @@
 
 namespace assets {
 class PlacementExecutor;
-struct PlacedEntity;
 }
 
 namespace construction {
 class ConstructionWorld;
 }
 
+namespace ecs {
+class SpawnedHarvestables;
+}
+
 namespace world_sim {
+
+/// A thing a click lands on: where it stands, and it as placement holds it.
+struct ThingUnder {
+	world::WorldPoint	 point;
+	assets::PlacedEntity placed;
+};
 
 /// Selection priority constants (lower = higher priority)
 namespace SelectionPriority {
@@ -109,6 +119,14 @@ class SelectionSystem {
 
 	[[nodiscard]] const Selection& current() const { return selection; }
 	[[nodiscard]] bool hasSelection() const { return world_sim::hasSelection(selection); }
+
+	/// The placed things a click at `point` lands on, by their silhouettes, frontmost first: those with a
+	/// capability, where the player has seen. Selection picks from them, and so does an order tool's click.
+	[[nodiscard]] std::vector<ThingUnder> placedUnder(world::WorldPoint point) const;
+
+	/// What an order tool's click at `point` lands on: the placed things (placedUnder) and the `spawned` harvestables
+	/// (ecs/SpawnedThings.h) under it by their silhouettes, where the player has seen, frontmost first as one list.
+	[[nodiscard]] std::vector<ThingUnder> thingsUnder(world::WorldPoint point, const ecs::SpawnedHarvestables& spawned) const;
 
   private:
 	/// Stable identity for a candidate: (variant type index, entity/structure id).

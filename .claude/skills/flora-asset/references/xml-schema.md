@@ -16,9 +16,10 @@ assets/world/flora/<Name>/<name>.svg      <- for simple assets, referenced by <s
 
 - `defName` — unique id, convention `Flora_<Thing>` (e.g. `Flora_TreeOak`).
 - `label` — human name.
+- `noun` (required on a harvestable) — `<noun one="tree" other="trees"/>`, lowercase: what the player calls one of it and several, where a count reads them (the order tools' `Chop 5 trees`). A label names one def (Birch Tree), a count names a group, so every tree shares `tree`, every bush `bush`; things sharing a noun count together. The config load refuses a harvestable without one.
 - `assetType` — `procedural` (Lua) or `simple` (SVG).
-- `generator` (procedural) — `<scriptPath>` + `<params>` (each child is a named float/int/string read by `getFloat`/`getInt`/`getString`).
-- `svgPath` (simple) — SVG filename.
+- `generator` (procedural) — `<scriptPath>` + `<params>` (each child is a named float/int/string read by `getFloat`/`getInt`/`getString`). Optional `<marks>chop</marks>`: the kinds of colony-order mark the script draws itself (it reads the `mark` global); each must be a kind in `assets/config/orders/marks.xml`. Not on groundcover or ground tiles, which draw no marks (a load error).
+- `svgPath` (simple) — SVG filename. A `<g id="mark-chop">` group is the asset's own chop mark: left out of the normal drawing and drawn only while the thing is marked. Keep the group visible in the file and give the elements inside it no ids of their own (validation warns). Not in ground tiles, groundcover, or animated assets, which would draw it always.
 - `worldHeight` (simple) — meters; SVG is scaled so its bounding-box height maps to this. Procedural geometry is already in meters, so procedural defs omit it. A simple asset's pivot, the point an entity's position stands for, is the centre of the drawing's path bbox, taken over every path in the SVG (a `#shadow` group counts too, so a shadow reaching past the art shifts the pivot); a procedural asset's is the generator's (0,0), a tree's trunk foot. An XML `<collision>` is in metres about that pivot.
 - `rendering` — `<complexity>` `simple` | `complex`. Nothing else in it is read.
 - `variantCount` — top-level only; number of pre-generated mesh variants. Inside `<rendering>` it is ignored (validator warning).
@@ -37,6 +38,7 @@ Biome names must match the worldgen biome ids (e.g. `TemperateDeciduousForest`, 
   <AssetDef>
     <defName>Flora_TreeBirch</defName>
     <label>Birch Tree</label>
+    <noun one="tree" other="trees"/>
     <assetType>procedural</assetType>
 
     <generator>

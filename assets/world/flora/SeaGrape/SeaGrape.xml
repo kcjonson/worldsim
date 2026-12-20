@@ -5,6 +5,7 @@
   <AssetDef>
     <defName>Flora_SeaGrape</defName>
     <label>Sea Grape</label>
+    <noun one="bush" other="bushes"/>
     <assetType>simple</assetType>
     <svgPath>sea_grape.svg</svgPath>
     <worldHeight>0.8</worldHeight>

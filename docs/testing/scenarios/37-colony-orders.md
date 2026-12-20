@@ -1,7 +1,8 @@
 # Scenario 37: Colony orders
 
 **Status:** ready  
-**Last verified:** 2026-12-19, wild animals steps 1-6 and 8-12 pass; step 7 not run (WOR-1474)
+**Last verified:** 2026-12-19, wild animals steps 1-6 and 8-12 pass; step 7 not run (WOR-1474); hunting steps 1-11 pass;
+2026-12-20, mining steps 1-13 pass (Debug)
 
 Colony orders (epic WOR-1469). Spec: [colony-orders.md](../../design/game-systems/world/colony-orders.md),
 technical: [colony-orders.md](../../technical/colony-orders.md). Each section is its own pass; later work adds its
@@ -32,12 +33,33 @@ Poll `/api/state?what=animals` until it answers 200. Read the colonist's `x`,`y`
 
 ---
 
+## Hunting
+
+A deer marked to hunt is followed and killed by a colonist who has seen it, and leaves a carcass that storage hauls.
+
+Launch as for Wild animals. Read the colonist's `x`,`y` from `/api/state?what=colonists`.
+
+1. `/api/dev/spawn?def=RedDeer&at=<colonist x + 6>,<colonist y>`: ok with one entity id.
+2. `/api/dev/time?speed=3`, then wait a few seconds for the colonist to see it.
+3. Read the deer's `x`,`y` from `what=animals` and at once `/api/dev/mark?kind=hunt&at=<its x>,<its y>`: ok, one marked.
+4. `/api/state?what=marks`: one `hunt` mark, `def` "RedDeer", its `entity` the deer's id, state `ready`.
+5. Read `what=colonists` until one's task reads "Hunting Red Deer": he walks to the deer, following it while he can see it.
+6. While his action reads "Hunt", read `what=animals` twice: the deer's place doesn't change and it isn't walking.
+7. Wait for the hunt to end (about 20 game minutes): the deer is gone from `what=animals` and `what=marks` is empty.
+8. Look where it stood: a carcass lies on the ground there.
+9. Place a storage container (`/api/dev/spawn?def=StorageBox&at=<colonist x>,<colonist y + 3>`): a colonist carries the carcass to it.
+10. Spawn and mark another deer, and while he hunts it `/api/dev/mark?kind=hunt&at=<its x>,<its y>&clear=1`: he stops, and the deer grazes on.
+11. Spawn a deer 60 m from every colonist and mark it: `what=marks` reads it `unseen`, and no one sets out to hunt it.
+
+---
+
 ## Single order from the selection panel
 
 A selected tree, bush, or rock shows one order button, its kind's name while unmarked and "Cancel <kind>" while the
 player's mark is on it. A marked thing shows a round badge above its top with its kind's icon (axe, hand, pick): a plate
 in the kind's colour while the mark can be worked, a dark plate with a coloured rim while it waits; the pointer over a
-waiting badge reads why.
+waiting badge reads why. A thing whose own art draws the mark (an Oak's sign) has no badge while it is at least 24 px
+tall on screen; the next section checks that, so for these steps pick a tree that isn't an Oak, or zoom fully out.
 
 Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the dev server is on 127.0.0.1:8081.
 
@@ -48,5 +70,76 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 5. If the colonist holds no axe, point at the badge: its plate is dark with a tan rim and axe, and it reads "Needs: Axe".
 6. Press Cancel chop: the button reads "Chop" again and the badge goes.
 7. Read `what=marks`: no marks.
-8. Click a berry bush: its button reads "Harvest"; a rock's reads "Mine".
+8. Click a berry bush: its button reads "Harvest". Spawn a rock beside the colonist
+   (`/api/dev/spawn?def=MossyBoulder&at=<colonist x + 4>,<colonist y>`) and click it: its button reads "Mine".
 9. Keep a marked tree selected and give the colonist an axe (`/api/dev/give?material=AxePrimitive&n=1&where=colonist`): its badge turns to the tan plate, and once the tree falls the panel shows no Chop button.
+
+---
+
+## Mining
+
+A rock marked to be mined is broken up by a colonist who has seen it, and the stone it gives is hauled to storage. The
+Quick Start landing (temperate deciduous forest) places no rock a mark takes, so the rocks here are spawned; a spawned
+harvestable takes marks, from the panel and the order tools, as a placed one does. Mining needs no tool.
+
+Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the dev server is on 127.0.0.1:8081.
+Read the colonist's `x`,`y` from `/api/state?what=colonists`.
+
+1. `/api/dev/spawn?def=MossyBoulder&at=<colonist x + 4>,<colonist y>`: ok with one entity id.
+2. Pause the clock (`/api/dev/time?speed=0`) and click the boulder: the info panel reads "Mossy Boulder" with one button, "Mine".
+3. Press Mine: the button reads "Cancel mine", and a round badge with a pick sits above the boulder.
+4. `/api/state?what=marks`: one `mine` mark, `def` "MossyBoulder", state `ready` once the colonist has seen it.
+5. `/api/ui/lint`: count 0.
+6. Place a storage container (`/api/dev/spawn?def=StorageBox&at=<colonist x>,<colonist y + 3>`) and resume (`/api/dev/time?speed=3`).
+7. Read `what=colonists` until one's task reads "Mining Mossy Boulder": he walks to it and works it.
+8. Once he is done: the boulder is gone, its badge with it, and `what=marks` is empty.
+9. The stone goes to the container: a colonist carries Small Stone to it (`/api/state?what=storage`, or look).
+10. Spawn three boulders a few metres off (`/api/dev/spawn?def=MossyBoulder&at=<colonist x + 8>,<colonist y>&n=3&scatter=2`).
+11. Open Orders in the bottom bar, pick Mine, and drag over them: each shows a dashed pick badge and the label reads
+    "Mine 3 boulders". Release: `what=marks` lists three `mine` marks.
+12. Click one of them with Mine still picked: its badge goes and `what=marks` lists two.
+13. `/api/dev/mark?kind=mine&box=<colonist x + 4>,<colonist y - 4>;<colonist x + 12>,<colonist y + 4>&clear=1`: count 2.
+
+---
+
+## The asset-drawn mark
+
+An Oak marked to be chopped wears a small "cut" sign on its trunk, at every zoom. While the tree is at least 24 px tall
+on screen the sign stands in for the badge; smaller than that, the badge is drawn over it too. Same launch as above.
+
+1. `/api/dev/mark?kind=chop&box=<colonist x - 40>,<colonist y - 40>;<colonist x + 40>,<colonist y + 40>`: ok with a count.
+2. `/api/state?what=marks`: Flora_TreeOak entries among them; note one's `x`,`y`.
+3. `/api/control?action=camera&x=<that x>&y=<that y>&zoom=8`: every marked oak in view has a tilted wooden plank with a red slash on its trunk and no round badge above it; marked trees of other kinds have their badge; trees outside the box have none.
+4. With the colonist holding no axe, point at a marked oak's trunk: "Needs: Axe" shows beside where the badge would be, above the tree. With a build, drawing, or order tool picked, the same point shows no reason.
+5. `/api/control?action=camera&x=<that x>&y=<that y>&zoom=0.25`: each marked oak has its round axe badge above it again, and its sign is still drawn.
+6. Back to `zoom=8`: the oaks' badges go again. `/api/ui/lint` reads count 0 at both zooms (it covers the HUD; the badges and the hover reason are drawn outside the ui tree, so check them by eye).
+7. `/api/dev/mark?clear=1`: the signs are gone from every tree.
+8. Asset manager, select Flora_TreeOak, pick Chop above the preview: each variant wears the sign; Unmarked: none do.
+
+---
+
+## Order tools
+
+The Orders menu in the bottom bar holds a tool for each mark kind (Chop, Harvest, Mine, and Hunt once the tools find animals, WOR-1485) and
+Cancel. A tool marks what a dragged rectangle holds, or the thing clicked; Ctrl unmarks; Esc or a right-click leaves it.
+
+Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the dev server is on 127.0.0.1:8081.
+Drive the drags with `/api/input` (`ev=down,x,y&ev=move,x,y`, then a screenshot, then `ev=up,x,y`).
+
+1. Open Orders in the bottom bar: Chop, Harvest, Mine, and Cancel, with no Haul.
+2. Pick Chop.
+3. Press beside a few trees and drag across them, holding the button: a thin rectangle follows the pointer.
+4. Look at the trees in it: each shows a pale tan badge with a dashed rim and a dark axe, plainly not yet placed, an Oak too however close the camera is (a preview is not a placed mark, so its sign does not stand in); bushes and rocks in it show none.
+5. Look beside the pointer: a label counts them, "Chop 4 trees" (or however many).
+6. Release: the dashed badges become solid, and `/api/state?what=marks` lists that many chop marks.
+7. Drag again over the same trees with nothing new: no label shows.
+8. Hold Ctrl and drag over half of them: their badges turn hollow with a dashed tan rim, and the label reads "Unmark 2 trees".
+9. Release: those badges go, and `what=marks` lists the rest.
+10. Click an unmarked tree: it gets a badge. Click it again: the badge goes.
+11. Press beside a tree and drag, then press Esc with the button still down: the rectangle and count go, but the tool stays on. Release: nothing is selected and no mark changes.
+12. Press Esc again: the tool is off, and a click on a tree selects it.
+13. Pick Cancel and drag over the marked trees and any marked rock: the label reads "Cancel 2 trees" and the release
+    takes their marks off.
+14. Right-click: the tool is off.
+15. Pick Chop, press R: the rooms overlay comes on and the tool is off (a click on a tree selects it). Press R
+    again. Pick Chop, press B: the build menu opens and the tool is off.

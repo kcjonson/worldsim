@@ -99,6 +99,7 @@ assets/world/flora/OakTree/
 <AssetDef>
   <defName>OakTree</defName>
   <label>Oak Tree</label>
+  <noun one="tree" other="trees"/>
   <description>A large deciduous tree with spreading branches</description>
 
   <assetType>procedural</assetType>
@@ -260,6 +261,7 @@ To inherit from an asset in a different folder, use `@defName`:
 |---------|----------|-------------|
 | `defName` | Yes | Unique identifier (e.g., `MapleTree`) |
 | `label` | Yes | Human-readable name |
+| `noun` | For a harvestable | `<noun one="tree" other="trees"/>`: what the player calls one and several where a count reads them (`Chop 5 trees`); defs sharing a noun count together. The config load refuses a harvestable without one |
 | `description` | No | Tooltip/documentation text |
 | `assetType` | Yes | `simple`, `procedural`, or `parts` (a player-placed item, see [Rotatable placed items](../rendering/rotatable-placed-items.md#4-asset-schema)) |
 
@@ -270,12 +272,15 @@ To inherit from an asset in a different folder, use `@defName`:
 | `svgPath` | Yes | Path to SVG file (relative to asset folder) |
 | `worldHeight` | No | Normalize SVG to this height in meters |
 
+A group whose id is `mark-<kind>` (`mark-chop`) is the def's own mark of that kind: left out of the unmarked mesh and drawn in the marked one ([colony-orders.md](../colony-orders.md#drawing-marks)). The registry reads the kinds from the SVG, so a simple def declares nothing. The group must stay visible in the file; an element inside it with an id of its own is drawn unmarked too, and validation warns.
+
 ### Procedural Asset Elements
 
 | Element | Required | Description |
 |---------|----------|-------------|
 | `generator/script` | Yes | Path to script (relative to asset folder) |
 | `generator/params` | No | Key-value parameters passed to script |
+| `generator/marks` | No | The kinds of mark the script draws itself (`chop`, comma or space separated). The script reads the `mark` global ([lua-scripting-api.md](./lua-scripting-api.md#globals-and-the-seed)). The asset load warns on a kind marks.xml lacks, and refuses it on a ground tile or groundcover, which draw no marks |
 | `variantCount` | No | Number of variants to pre-generate |
 | `ageClasses` | No | A tree's age classes, in place of `variantCount` (below) |
 | `detailLevels` | No | The screen densities a mesh is cut for, one mesh a level (below) |

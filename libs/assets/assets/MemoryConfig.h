@@ -30,9 +30,14 @@ namespace assets {
 		/// sightings are where someone was.
 		[[nodiscard]] float recentSightingGameMinutes() const { return recentSightingMinutes; }
 
+		/// How long ago a mover may have been seen and still be in sight now, in game minutes: one walked after is
+		/// followed where it stands, an older sighting only to where it was.
+		[[nodiscard]] float inSightGameMinutes() const { return inSightMinutes; }
+
 	  private:
 		bool					 isLoaded = false;
 		float					 recentSightingMinutes = 0.0F;
+		float					 inSightMinutes = 0.0F;
 		std::vector<std::string> problemList;
 	};
 

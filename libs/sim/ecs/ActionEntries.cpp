@@ -12,7 +12,7 @@ namespace ecs {
 	namespace {
 
 		/// The effect besides `<restore>` and `<spawn>` a row performs, which can take nothing (all but `<work>`).
-		enum class Performs : uint8_t { Nothing, Consume, Take, Put, Craft, Install, Work };
+		enum class Performs : uint8_t { Nothing, Consume, Take, Put, Craft, Install, Kill, Work };
 
 		using assets::ActionDuration;
 		using assets::CapabilityType;
@@ -31,8 +31,8 @@ namespace ecs {
 		static_assert(kSleepQualityFact < assets::kFacts.size(), "the sim provides the sleep_quality fact");
 
 		/// Each effect row's element, in `assets::EffectRow`'s order.
-		constexpr std::array<const char*, 9> kEffectElements =
-			{"restore", "consume", "take", "put", "work", "craft", "spawn", "install", "damage"};
+		constexpr std::array<const char*, 10> kEffectElements =
+			{"restore", "consume", "take", "put", "work", "craft", "spawn", "install", "damage", "kill"};
 		static_assert(kEffectElements.size() == std::variant_size_v<assets::EffectRow>, "an element for every effect");
 
 		/// The capabilities whose things need components a `<spawn>` on the ground does not build.
@@ -59,6 +59,9 @@ namespace ecs {
 			}
 			if (std::holds_alternative<assets::InstallEffect>(row)) {
 				return Performs::Install;
+			}
+			if (std::holds_alternative<assets::KillEffect>(row)) {
+				return Performs::Kill;
 			}
 			if (std::holds_alternative<assets::WorkEffect>(row)) {
 				return Performs::Work;
@@ -134,6 +137,9 @@ namespace ecs {
 			if (std::holds_alternative<assets::InstallEffect>(row)) {
 				return InstallRow{};
 			}
+			if (std::holds_alternative<assets::KillEffect>(row)) {
+				return KillRow{};
+			}
 			return std::nullopt;
 		}
 
@@ -162,6 +168,7 @@ namespace ecs {
 			values.pays = entry.pays;
 			values.curve = entry.curve;
 			values.asleep = entry.asleep;
+			values.holdsTarget = entry.holdsTarget;
 			values.motion = entry.motion;
 			if (entry.duration == ActionDuration::FromDurability) {
 				values.skill = entry.skill;
