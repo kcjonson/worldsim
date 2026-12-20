@@ -6,8 +6,9 @@
 // thing whose asset draws the mark itself (the oak's sign) has no badge while that drawing reads at the zoom, and the
 // pointer over the thing reads why instead. While an order tool drags, it draws what the release will do, each pending
 // change with a dashed rim: a badge it will place as the kind's plate at preview strength, a badge it will take off as a
-// hollow dark plate, and the rectangle and the count beside the pointer. It reads MarkRegistry and the tool's plan and
-// decides nothing; it draws with the blocked markers, in the same batched pass.
+// hollow dark plate, and the rectangle and the count beside the pointer. Badges of one kind and one look that would
+// overlap on the screen merge into one at their centroid, showing how many it holds (BadgeClusters). It reads
+// MarkRegistry and the tool's plan and decides nothing; it draws with the blocked markers, in the same batched pass.
 
 #include "OrderTool.h"
 
@@ -24,6 +25,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -63,6 +65,49 @@ namespace world_sim {
 		const assets::AssetDefinition* def, std::string_view kind, float drawnHeight, const world::WorldCamera& camera, float pixelsPerMeter
 	);
 
+	/// A badge before merging: its centre on the screen (logical px), and its group, the kind and look it merges within.
+	struct BadgePoint {
+		glm::vec2 centre{0.0F};
+		uint32_t  group = 0;
+	};
+
+	/// Badges merged as map markers cluster: each badge in turn, in the order given, takes in the rest of its group whose
+	/// discs, `diameter` across, would overlap its own, and the merged badge sits at its members' centroid; the merged
+	/// badges are merged the same way again until none overlap. The result hangs on the badges' order and the distances
+	/// between them alone, never on where the screen's origin falls, so a pan moves the clusters without changing them.
+	/// Kept between frames to reuse its storage.
+	class BadgeClusters {
+	  public:
+		struct Cluster {
+			glm::vec2 centre{0.0F};
+			uint32_t  group = 0;
+			uint32_t  count = 0;
+			/// The first badge in it; the badge itself while it holds only one.
+			uint32_t first = 0;
+		};
+
+		void build(std::span<const BadgePoint> points, float diameter);
+
+		[[nodiscard]] std::span<const Cluster> clusters() const { return current; }
+		/// The index in clusters() of the cluster the badge at `point` went into.
+		[[nodiscard]] uint32_t clusterOf(std::size_t point) const { return pointCluster[point]; }
+
+	  private:
+		struct Cell {
+			int64_t	 column = 0;
+			int64_t	 row = 0;
+			uint32_t group = 0;
+			uint32_t cluster = 0;
+		};
+
+		std::vector<Cluster>  current;
+		std::vector<Cluster>  next;
+		std::vector<uint32_t> pointCluster;
+		/// Each current cluster's place in `next` while a pass merges them.
+		std::vector<uint32_t> mergedInto;
+		std::vector<Cell>	  cells;
+	};
+
 	class MarkMarkers {
 	  public:
 		struct RenderArgs {
@@ -85,7 +130,7 @@ namespace world_sim {
 			const OrderPreview* preview = nullptr;
 		};
 
-		/// The most badges a drag previews; the count still reads every thing.
+		/// The most badges a drag previews, a merged one counted once; the count beside the pointer still reads every thing.
 		static constexpr std::size_t kPreviewBadgeCap = 256;
 
 		/// Draws a badge over every marked thing within the view. `pointer` is left unset while a tool has the pointer
@@ -121,7 +166,35 @@ namespace world_sim {
 		/// The drag's rectangle, its preview badges, and its count.
 		void renderDrag(const RenderArgs& args);
 
+		/// How a badge draws: the kind's plate (worked), the dark plate (waiting), hollow (the drag takes it off), or the
+		/// kind's plate at preview strength (the drag places it). A badge merges only with others of its kind and look.
+		enum class Look : uint8_t { Worked, Waiting, Losing, Placing };
+		static constexpr uint32_t kLooks = 4;
+
+		/// A badge as gathered this frame, before merging. `mark` is null for one the drag places.
+		struct Badge {
+			cedar::Vec2		 centre{};
+			const ecs::Mark* mark = nullptr;
+			const Top*		 top = nullptr;
+			uint32_t		 kindIndex = 0;
+			Look			 look = Look::Worked;
+			cedar::Color	 colour;
+		};
+
+		/// Merges this frame's `badges` and draws each cluster within the view, at most `cap` of them. Answers the index
+		/// of the waiting cluster under the pointer whose centre is nearest it, if nearer than `hoveredDistance`, which it
+		/// then lowers.
+		std::optional<uint32_t> drawBadges(const RenderArgs& args, std::size_t cap, float& hoveredDistance);
+
+		/// What the pointer over the waiting cluster at `cluster` reads: its marks' reason when they share one, else how
+		/// many wait.
+		[[nodiscard]] std::string clusterReason(uint32_t cluster) const;
+
 		std::map<ecs::PlaceKey, Top> tops;
+		/// This frame's badges and their centres, kept to reuse their storage.
+		std::vector<Badge>		badges;
+		std::vector<BadgePoint> badgePoints;
+		BadgeClusters			clusters;
 		/// The places whose badges the drag's release would take off, sorted; kept to reuse its storage.
 		std::vector<ecs::PlaceKey> losing;
 		/// The preview plan's revision `losing` was gathered from.
