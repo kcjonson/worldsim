@@ -1,5 +1,9 @@
 #include "DrawnShadows.h"
 
+#include <vision/SightPoints.h>
+
+#include <core/Period.h>
+
 #include <glm/geometric.hpp>
 
 #include <algorithm>
@@ -67,6 +71,34 @@ namespace worldview {
 
 	} // namespace
 
+	void DrawnShadows::moveEast(double shiftMm) {
+		const auto move = [shiftMm](glm::dvec2& point) { point.x += shiftMm; };
+		for (CornerEase& ease : eases) {
+			ease.buildCorner.x += static_cast<std::int64_t>(shiftMm);
+			move(ease.apex);
+			move(ease.from);
+			move(ease.target);
+		}
+		move(stillAt);
+		move(bandEye);
+		for (Ring& ring : softRings) {
+			move(ring.builtFrom);
+			for (ValueTriangle& piece : ring.pieces) {
+				for (glm::dvec2& point : piece.points) {
+					move(point);
+				}
+			}
+		}
+		for (ValueTriangle& piece : bandTriangles) {
+			for (glm::dvec2& point : piece.points) {
+				move(point);
+			}
+		}
+		for (EdgeDrawn& edge : edgesDrawn) {
+			move(edge.band.apex);
+		}
+	}
+
 	void DrawnShadows::takeUpEases(const ecs::VisionSystem::SightBodies& bodies) {
 		const std::vector<CornerEase>& running = eases;
 		std::vector<CornerEase>		   next;
@@ -118,8 +150,10 @@ namespace worldview {
 			   hash ^= value;
 			   hash *= 1099511628211ULL;
 		};
+		// Reduced, so the same body read in another copy is the same outline.
+		const std::int64_t period = vision::periodMillimeters();
 		for (const geometry::OccluderSegment& edge : body.edges) {
-			mix(static_cast<std::uint64_t>(edge.a.x));
+			mix(static_cast<std::uint64_t>(geometry::reduceX(edge.a.x, period)));
 			mix(static_cast<std::uint64_t>(edge.a.y));
 		}
 		return hash;
@@ -277,6 +311,14 @@ namespace worldview {
 		std::uint64_t						  frame
 	) {
 		frameCounts = Counts{};
+		// A build whose eye is in another copy than the last one's moves all that is held there first.
+		if (built) {
+			const std::int64_t shift = geometry::liftShift(lastEyeCentre.x, bodies.eyeCentre.x, vision::periodMillimeters());
+			if (shift != 0) {
+				moveEast(static_cast<double>(shift));
+			}
+		}
+		lastEyeCentre = bodies.eyeCentre;
 		frameBodies = bodies;
 		frameEye = eyeMm;
 		frameBright = bright;

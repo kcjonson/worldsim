@@ -152,6 +152,9 @@ namespace worldview {
 		static std::uint32_t ringsAt(double distanceMm);
 		// The nearest distance a ring's cadence and turn read.
 		static double nearestOf(std::size_t ring);
+		// Everything held moved east by `shiftMm`, the whole periods between the last build's eye's copy and this one's, so
+		// what was drawn about the old copy carries on in the new one.
+		void moveEast(double shiftMm);
 		// The build's shadow edges take up the running eases of the last build's (3.1).
 		void takeUpEases(const ecs::VisionSystem::SightBodies& bodies);
 		// Moves each apex on and rebuilds the bands; false when nothing they draw has changed.
@@ -170,6 +173,7 @@ namespace worldview {
 		double							   frameWalkedMm = 0.0;
 
 		std::uint64_t									 lastBuild = 0;
+		geometry::Vec2i64								 lastEyeCentre{0, 0}; // the last build's eye, whose copy the rest is in
 		bool											 built = false;
 		glm::dvec2										 stillAt{0.0};
 		double											 stillSeconds = 0.0;

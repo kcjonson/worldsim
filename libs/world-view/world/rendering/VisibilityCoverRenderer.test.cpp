@@ -22,7 +22,10 @@
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/VisionSystem.h>
+#include <assets/ConstructionRegistry.h>
+#include <construction/ConstructionWorld.h>
 #include <nav/NavCoords.h>
+#include <test-support/RepoRoot.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
 #include <predicates/Predicates.h>
@@ -376,58 +379,112 @@ TEST_F(VisibilityCoverTest, AStepUploadsTheNearRingAlone) {
 
 namespace {
 
-	// What a colonist's drawn shadows hold, frame by frame, as he shuffles across the meridian at the west edge of column
-	// `column` on the small wrapping sheet in steps too short to rebuild his sight, between trunks either side of it.
-	std::vector<std::size_t> shadowsAcrossTheLine(std::int32_t column) {
-		const world::WorldGrid::Scope	grid{world::test::smallWrappingSheet()};
-		const world::test::TestPoints	at{world::test::origin({world::Sheet::Main, column, 0})};
-		ecs::World						world;
+	// Where a value drawn in his build's copy lies from where he stands there, to the hundredth of a millimetre.
+	void pushFrom(std::vector<std::int64_t>& out, glm::dvec2 point, glm::dvec2 anchor) {
+		out.push_back(std::llround((point.x - anchor.x) * 100.0));
+		out.push_back(std::llround((point.y - anchor.y) * 100.0));
+	}
+
+	// A sliver under a square millimetre is left out: whether a clip keeps one turns on the last bits of the doubles, which
+	// differ between copies far apart in magnitude.
+	void pushPieces(std::vector<std::int64_t>& out, const std::vector<worldview::ValueTriangle>& pieces, glm::dvec2 anchor) {
+		const auto sliver = [](const worldview::ValueTriangle& piece) {
+			const glm::dvec2 first = piece.points[1] - piece.points[0];
+			const glm::dvec2 second = piece.points[2] - piece.points[0];
+			return std::abs((first.x * second.y) - (first.y * second.x)) < 2.0;
+		};
+		out.push_back(static_cast<std::int64_t>(std::ranges::count_if(pieces, [&](const worldview::ValueTriangle& piece) { return !sliver(piece); })));
+		for (const worldview::ValueTriangle& piece : pieces) {
+			if (sliver(piece)) {
+				continue;
+			}
+			for (std::size_t corner = 0; corner < piece.points.size(); ++corner) {
+				pushFrom(out, piece.points[corner], anchor);
+				out.push_back(std::llround(static_cast<double>(piece.values[corner]) * 1.0e6));
+			}
+		}
+	}
+
+	// What a colonist's drawn shadows hold, frame by frame, measured from where he stands in his build's copy, as he
+	// walks across the meridian at the west edge of column `column` on the small wrapping sheet past a wall and four
+	// trunks: east in steps that rebuild his sight, across the line in steps too short to, on east, and back west over it.
+	std::vector<std::int64_t> shadowsAcrossTheLine(std::int32_t column) {
+		const world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
+		const world::test::TestPoints at{world::test::origin({world::Sheet::Main, column, 0})};
+		construction::ConstructionWorld walls;
+		const construction::SegmentCommitResult wall =
+			walls.commitSegment(at(-1.5, 1.5), at(-0.6, 1.5), "Wood", "Standard", construction::kInvalidFoundation, walls.version());
+		EXPECT_TRUE(wall.ok());
+		for (const construction::SegmentId id : wall.createdSegments) {
+			walls.setSegmentState(id, construction::FoundationState::Built);
+		}
+		ecs::World					 world;
 		world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
-		ecs::VisionSystem&				vision	   = world.registerSystem<ecs::VisionSystem>();
-		ecs::NavigationSystem&			navigation = world.registerSystem<ecs::NavigationSystem>();
-		ecs::PlayerVisibilitySystem&	visibility = world.registerSystem<ecs::PlayerVisibilitySystem>();
-		world::WorldCamera				camera;
-		VisibilityCoverRenderer			cover;
+		ecs::VisionSystem&			 vision		= world.registerSystem<ecs::VisionSystem>();
+		ecs::NavigationSystem&		 navigation = world.registerSystem<ecs::NavigationSystem>();
+		ecs::PlayerVisibilitySystem& visibility = world.registerSystem<ecs::PlayerVisibilitySystem>();
+		world::WorldCamera			 camera;
+		VisibilityCoverRenderer		 cover;
 		vision.setUpdateInterval(1);
+		vision.setConstructionWorld(&walls);
 		visibility.revealLanding(at(0.0, 0.0), 150.0F);
 		camera.setCenter(at(0.0, 0.0));
 		geometry::nav::RingId ring = 1;
-		for (const glm::dvec2 centre : {glm::dvec2{0.8, 1.0}, glm::dvec2{-0.8, 1.0}, glm::dvec2{2.0, -1.5}, glm::dvec2{-2.0, -1.5}}) {
-			const Vec2i64	   middle = nav::sheetMillimeters(at(centre.x, centre.y));
-			constexpr std::int64_t kHalf = 200;
+		for (const glm::dvec2 centre : {glm::dvec2{0.8, 1.0}, glm::dvec2{-0.8, -1.0}, glm::dvec2{2.0, -1.5}, glm::dvec2{-2.0, -1.5}}) {
+			const Vec2i64		   middle = nav::sheetMillimeters(at(centre.x, centre.y));
+			constexpr std::int64_t kHalf  = 200;
 			navigation.placedOccluders().add(
 				ring++, {middle + Vec2i64{-kHalf, -kHalf}, middle + Vec2i64{kHalf, -kHalf}, middle + Vec2i64{kHalf, kHalf}, middle + Vec2i64{-kHalf, kHalf}},
 				"Test_Trunk", -1000000000
 			);
 		}
 		const ecs::EntityID colonist = world.createEntity();
-		ecs::setPosition(world, colonist, at(-0.15, 0.0));
+		ecs::setPosition(world, colonist, at(-1.2, 0.0));
 		world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Test"});
 		ecs::joinColony(world, colonist);
 		world.addComponent<ecs::Memory>(colonist, ecs::Memory{});
 		world.getComponent<ecs::Memory>(colonist)->owner = colonist;
-		const auto frame = [&]() {
-			world.update(0.016F);
-			cedar::Primitives::beginFrame();
-			cover.render(world, camera, kViewportWidth, kViewportHeight, kPixelsPerMeter, 1.0F / 60.0F);
-			cedar::Primitives::endFrame();
+
+		std::vector<std::int64_t> held;
+		const auto				  frame = [&](double x) {
+			 ecs::setPosition(world, colonist, at(x, 0.0));
+			 world.update(0.016F);
+			 cedar::Primitives::beginFrame();
+			 cover.render(world, camera, kViewportWidth, kViewportHeight, kPixelsPerMeter, 1.0F / 60.0F);
+			 cedar::Primitives::endFrame();
+			 const VisibilityCoverRenderer::ColonistCover*		 drawn	= cover.colonists().empty() ? nullptr : &cover.colonists().front();
+			 const std::optional<ecs::VisionSystem::SightBodies> bodies = vision.sightBodies(colonist);
+			 if (drawn == nullptr || drawn->shadows == nullptr || !bodies.has_value()) {
+				 held.push_back(-1);
+				 return;
+			 }
+			 const Vec2i64	  standing = vision::nearestCopy(vision::millimetersOf(at(x, 0.0)), bodies->eyeCentre);
+			 const glm::dvec2 anchor{static_cast<double>(standing.x), static_cast<double>(standing.y)};
+			 const worldview::DrawnShadows& shadows = *drawn->shadows;
+			 held.push_back(static_cast<std::int64_t>(shadows.softBodyCount()));
+			 for (const worldview::DrawnShadows::Ring& soft : shadows.rings()) {
+				 pushPieces(held, soft.pieces, anchor);
+			 }
+			 pushPieces(held, shadows.bandPieces(), anchor);
+			 for (const worldview::DrawnShadows::EdgeDrawn& edge : shadows.edges()) {
+				 held.push_back(std::llround(edge.ease * 1.0e6));
+				 pushFrom(held, edge.band.apex, anchor);
+			 }
 		};
 		for (int settle = 0; settle < 20; ++settle) {
-			frame();
+			frame(-1.2);
 		}
-		std::vector<std::size_t> held;
+		for (double x = -1.2; x < -0.15; x += 0.25) {
+			frame(x);
+		}
 		for (int step = 0; step <= 10; ++step) {
-			ecs::setPosition(world, colonist, at(-0.15 + (0.03 * step), 0.0));
-			frame();
-			const VisibilityCoverRenderer::ColonistCover* drawn = cover.colonists().empty() ? nullptr : &cover.colonists().front();
-			held.push_back(drawn != nullptr && drawn->shadows != nullptr ? 1U : 0U);
-			if (drawn == nullptr || drawn->shadows == nullptr) {
-				continue;
-			}
-			held.push_back(drawn->shadows->softBodyCount());
-			for (const worldview::DrawnShadows::Ring& soft : drawn->shadows->rings()) {
-				held.push_back(soft.pieces.size());
-			}
+			frame(-0.15 + (0.03 * step));
+		}
+		for (double x = 0.15; x <= 1.5; x += 0.25) {
+			frame(x);
+		}
+		for (double x = 1.5; x >= -1.2; x -= 0.25) {
+			frame(x);
 		}
 		return held;
 	}
@@ -435,21 +492,30 @@ namespace {
 	class VisibilityCoverSeamTest : public ::testing::Test {
 	  protected:
 		void SetUp() override {
+			assets::ConstructionRegistry::Get().clear();
+			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
 			cedar::Primitives::init(std::make_unique<cedar::backend::NullBackend>(), base_shader::source());
 			cedar::Primitives::setViewport(kViewportWidth, kViewportHeight);
 		}
-		void TearDown() override { cedar::Primitives::shutdown(); }
+		void TearDown() override {
+			cedar::Primitives::shutdown();
+			assets::ConstructionRegistry::Get().clear();
+		}
 	};
 
 } // namespace
 
-// His shadows are worked in his build's copy, where his bodies are: shuffling over the seam meridian with his build still
-// short of it, he keeps the shadows he has at the half-width line, where sheet millimetres do not jump.
-TEST_F(VisibilityCoverSeamTest, ShadowsHoldAcrossTheSeamWhileTheBuildLags) {
-	const std::vector<std::size_t> half = shadowsAcrossTheLine(world::test::kSmallSheetColumns / 2);
+// His shadows are worked in his build's copy, where his bodies are. Over the seam meridian, shuffling with his build
+// still short of it and walking with builds on both sides of it, his soft pieces, bands, and running eases, measured
+// from where he stands, are those of the same walk at the half-width line, where sheet millimetres do not jump.
+TEST_F(VisibilityCoverSeamTest, ShadowsCarryOnAcrossTheSeam) {
+	const std::vector<std::int64_t> half = shadowsAcrossTheLine(world::test::kSmallSheetColumns / 2);
 	ASSERT_FALSE(half.empty());
-	EXPECT_GT(std::ranges::count_if(half, [](std::size_t value) { return value > 1U; }), 10) << "the trunks never cast a shadow";
-	EXPECT_EQ(shadowsAcrossTheLine(0), half);
+	EXPECT_EQ(std::ranges::count(half, -1), 0) << "a frame drew no shadows";
+	const std::vector<std::int64_t> seam = shadowsAcrossTheLine(0);
+	ASSERT_EQ(seam.size(), half.size());
+	const auto differ = std::ranges::mismatch(seam, half);
+	EXPECT_EQ(differ.in1, seam.end()) << "first difference at " << (differ.in1 - seam.begin());
 }
 
 namespace {
