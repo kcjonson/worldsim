@@ -997,6 +997,9 @@ drawSpecks(false)
 if mark == "chop" then
 	-- the trunk's x at screen height y (negative is up), along its axis as drawn
 	local function trunkAt(y)
+		if #trunkX == 0 then
+			return 0 -- no trunk drawn: the foot
+		end
 		for i = 2, #trunkY do
 			if trunkY[i] <= y then
 				local t = (y - trunkY[i - 1]) / min(-1e-6, trunkY[i] - trunkY[i - 1])

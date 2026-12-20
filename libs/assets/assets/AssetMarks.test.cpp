@@ -9,11 +9,14 @@
 #include <world/chunk/Chunk.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 #include <test-support/TempFolder.h>
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -398,24 +401,106 @@ TEST_F(RolledMarksFixture, AChunkPlacedAgainAfterUnloadingDrawsItsMarks) {
 	EXPECT_EQ(executor.drawnMark(tree.point, "RolledTree"), "chop");
 }
 
-// A mark set, or taken off, while the chunk rolls on a worker is drawn when the roll is stored.
-TEST_F(RolledMarksFixture, AMarkChangedWhileTheChunkRollsIsDrawnWhenItIsStored) {
+// A mark set while the chunk rolls on a worker is drawn when the roll is stored.
+TEST_F(RolledMarksFixture, AMarkSetWhileTheChunkRollsIsDrawnWhenItIsStored) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
-	AsyncChunkPlacementResult first = executor.computeChunkEntities(context);
-	ASSERT_GT(first.entities.size(), 1U);
-	const PlacedEntity tree = first.entities.front();
+	AsyncChunkPlacementResult rolled = executor.computeChunkEntities(context);
+	ASSERT_GT(rolled.entities.size(), 1U);
+	const PlacedEntity tree = rolled.entities.front();
+
+	executor.setMark(tree.point, "RolledTree", "chop");
+	executor.storeChunkResult(std::move(rolled));
+	EXPECT_EQ(executor.getChunkIndex(coord)->find(tree.point, "RolledTree")->templateId, registry.templateId("RolledTree", tree.traits, "chop"));
+}
+
+// A mark taken off while the chunk rolls marked is drawn unmarked when the roll is stored.
+TEST_F(RolledMarksFixture, AMarkTakenOffWhileTheChunkRollsIsUndrawnWhenItIsStored) {
+	PlacementExecutor executor(registry);
+	executor.initialize();
+	ASSERT_GT(executor.processChunk(context).entities.size(), 1U);
+	const PlacedEntity tree = executor.getChunkIndex(coord)->allEntities().front();
 	const uint32_t	   marked = registry.templateId("RolledTree", tree.traits, "chop");
-	const uint32_t	   unmarked = registry.templateId("RolledTree", tree.traits);
-
-	executor.setMark(tree.point, "RolledTree", "chop"); // while it rolled
-	executor.storeChunkResult(std::move(first));
-	EXPECT_EQ(executor.getChunkIndex(coord)->find(tree.point, "RolledTree")->templateId, marked);
-
+	executor.setMark(tree.point, "RolledTree", "chop");
 	executor.unloadChunk(coord);
-	AsyncChunkPlacementResult second = executor.computeChunkEntities(context); // rolls it marked
-	executor.setMark(tree.point, "RolledTree", "");							   // taken off while it rolled
-	executor.storeChunkResult(std::move(second));
-	EXPECT_EQ(executor.getChunkIndex(coord)->find(tree.point, "RolledTree")->templateId, unmarked);
+
+	AsyncChunkPlacementResult rolled = executor.computeChunkEntities(context);
+	ASSERT_EQ(rolled.markedEntities.size(), 1U) << "it rolls marked";
+	executor.setMark(tree.point, "RolledTree", "");
+	executor.storeChunkResult(std::move(rolled));
+	EXPECT_EQ(executor.getChunkIndex(coord)->find(tree.point, "RolledTree")->templateId, registry.templateId("RolledTree", tree.traits));
 	EXPECT_FALSE(anyMarked(*executor.getChunkIndex(coord), marked));
+}
+
+// The mark kinds come from the shipped config: a moved folder or a parse that reads nothing fails here.
+TEST(AssetMarksTest, MarkKindsAreReadFromTheShippedConfig) {
+	const std::optional<std::vector<std::string>> kinds = readMarkKindIds(test_support::repoRoot() / "assets" / "config");
+	ASSERT_TRUE(kinds.has_value()) << "assets/config/orders not found";
+	for (const char* kind : {"chop", "harvest", "mine"}) {
+		EXPECT_NE(std::ranges::find(*kinds, kind), kinds->end()) << kind;
+	}
+	EXPECT_FALSE(readMarkKindIds(test_support::repoRoot() / "no-such-config").has_value());
+}
+
+// The Oak, built from its Lua with the chop mark, draws its sign on its trunk, every age class and variant: above the
+// ground, and centred across the bark drawn at its height. Unmarked it draws none.
+TEST(AssetMarksTest, TheOaksSignIsNailedToItsTrunk) {
+	auto&			registry = AssetRegistry::Get();
+	const fs::path& repo = test_support::repoRoot();
+	registry.clearDefinitions();
+	registry.setSharedScriptsPath(repo / "assets" / "shared" / "scripts");
+	registry.loadDefinitions((repo / "assets" / "world" / "flora" / "OakTree" / "OakTree.xml").string(), AssetChecks::Game);
+	const AssetDefinition* oak = registry.getDefinition("Flora_TreeOak");
+	ASSERT_NE(oak, nullptr);
+	ASSERT_TRUE(oak->drawsMark("chop"));
+
+	const auto near = [](const cedar::Color& color, float r, float g, float b) {
+		return std::abs(color.r - r) < 0.01F && std::abs(color.g - g) < 0.01F && std::abs(color.b - b) < 0.01F;
+	};
+	const auto plank = [&](const cedar::Color& color) { return near(color, 180.0F / 255, 140.0F / 255, 92.0F / 255); };
+	// The colour of the last triangle drawn over a point; none when none covers it.
+	const auto colourAt = [](const cedar::TessellatedMesh& mesh, glm::vec2 point) -> std::optional<cedar::Color> {
+		std::optional<cedar::Color> found;
+		for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3) {
+			const auto corner = [&](size_t k) { return glm::vec2{mesh.vertices[mesh.indices[t + k]].x, mesh.vertices[mesh.indices[t + k]].y}; };
+			const auto side = [](glm::vec2 a, glm::vec2 b, glm::vec2 p) { return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x); };
+			const float s0 = side(corner(0), corner(1), point);
+			const float s1 = side(corner(1), corner(2), point);
+			const float s2 = side(corner(2), corner(0), point);
+			if ((s0 >= 0 && s1 >= 0 && s2 >= 0) || (s0 <= 0 && s1 <= 0 && s2 <= 0)) {
+				found = mesh.colors[mesh.indices[t]];
+			}
+		}
+		return found;
+	};
+	for (uint8_t ageClass = 0; ageClass < oak->ageClasses.size(); ++ageClass) {
+		for (uint16_t variant = 0; variant < oak->ageClasses[ageClass].variants; ++variant) {
+			const TreeTraits traits{.ageClass = ageClass, .variant = variant};
+			SCOPED_TRACE(::testing::Message() << "age class " << int(ageClass) << ", variant " << variant);
+			const cedar::TessellatedMesh* unmarked = registry.getTemplate(registry.templateId("Flora_TreeOak", traits));
+			const cedar::TessellatedMesh* marked = registry.getTemplate(registry.templateId("Flora_TreeOak", traits, "chop"));
+			ASSERT_NE(unmarked, nullptr);
+			ASSERT_NE(marked, nullptr) << "the marked build ran";
+			ASSERT_TRUE(marked->hasColors());
+			EXPECT_TRUE(std::ranges::none_of(unmarked->colors, plank));
+
+			glm::vec2 low{1e9F}, high{-1e9F};
+			for (size_t i = 0; i < marked->vertices.size(); ++i) {
+				if (plank(marked->colors[i])) {
+					low = glm::min(low, glm::vec2{marked->vertices[i].x, marked->vertices[i].y});
+					high = glm::max(high, glm::vec2{marked->vertices[i].x, marked->vertices[i].y});
+				}
+			}
+			ASSERT_LT(low.x, high.x) << "it drew a sign";
+			const glm::vec2 centre = (low + high) * 0.5F;
+			EXPECT_LT(high.y, 0.0F) << "clear of the ground";
+			// Unmarked, the sign's centre is bark: the colour drawn just above the trunk's foot (each tree tones its bark).
+			const std::optional<cedar::Color> bark = colourAt(*unmarked, {0.0F, -0.02F});
+			const std::optional<cedar::Color> behind = colourAt(*unmarked, centre);
+			ASSERT_TRUE(bark.has_value());
+			ASSERT_TRUE(behind.has_value()) << "something is drawn behind the sign";
+			EXPECT_TRUE(near(*behind, bark->r, bark->g, bark->b)) << "on the trunk, not the crown or the ground";
+		}
+	}
+	registry.clearDefinitions();
 }

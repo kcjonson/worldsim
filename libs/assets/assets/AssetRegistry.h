@@ -217,7 +217,8 @@ namespace assets {
 		/// Starts building, in the background, the selection silhouettes still missing: those of the templates in
 		/// `firstTemplateIds` (the placed world's) first, then those of every selectable procedural def that isn't
 		/// groundcover, its mature class first and then the older classes before the younger (every tree age class and
-		/// variant, every variant of a palm, pine or procedural bush). Returns at once: a tree's silhouette costs 47 to
+		/// variant, every variant of a palm, pine or procedural bush), and last the marked templates of the defs that draw
+		/// their own marks (AssetMarks.h), with their silhouettes. Returns at once: a tree's silhouette costs 47 to
 		/// 157 ms (seconds in Debug), too long for the click that would first ask for it. Each one is filed in the cache
 		/// as it lands; getSilhouette never waits on the work, and builds one not yet landed itself. One thread
 		/// (SilhouettePrewarm says why). With nothing missing it starts no thread; with a builder for this registry

@@ -42,6 +42,7 @@
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
 
+#include <filesystem>
 #include <fstream>
 #include <memory>
 #include <optional>
@@ -523,32 +524,37 @@ namespace ecs::test {
 		EXPECT_TRUE(treeStands(tree));
 	}
 
-	// A mark on a thing whose art draws it: MarkSystem::drawMarks takes the registry's change to the placement index, which
-	// draws the thing with its marked template, and taking the mark off draws it unmarked again.
-	TEST_F(MarkedWorkTest, AMarkIsDrawnWithTheThingsOwnArt) {
-		constexpr const char*		   kSignTree = "Flora_MarkTestSignTree";
-		const test_support::TempFolder temporary("marked-work-sign");
-		std::ofstream(temporary.path() / "sign.svg") << "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\">"
-														"<rect width=\"10\" height=\"10\" fill=\"#3a6b2a\"/>"
-														"<g id=\"mark-chop\"><rect x=\"3\" y=\"3\" width=\"4\" height=\"2\"/></g></svg>";
+	// A tree drawing its own chop mark (an SVG mark-chop group), planted at (4, 0).
+	constexpr const char* kSignTree = "Flora_MarkTestSignTree";
+
+	void registerSignTree(const std::filesystem::path& folder) {
+		std::ofstream(folder / "sign.svg") << "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\">"
+											  "<rect width=\"10\" height=\"10\" fill=\"#3a6b2a\"/>"
+											  "<g id=\"mark-chop\"><rect x=\"3\" y=\"3\" width=\"4\" height=\"2\"/></g></svg>";
 		assets::AssetDefinition signTree;
 		signTree.defName = kSignTree;
 		signTree.label = "Mark Test Sign Tree";
 		signTree.assetType = assets::AssetType::Simple;
-		signTree.svgPaths = {(temporary.path() / "sign.svg").string()};
+		signTree.svgPaths = {(folder / "sign.svg").string()};
 		signTree.worldHeight = 1.0F;
 		signTree.marks = {"chop"};
 		assets::HarvestableCapability cap;
 		cap.orderKind = "chop";
 		cap.yieldDefName = "Wood";
 		signTree.capabilities.harvestable = cap;
-		auto& registry = assets::AssetRegistry::Get();
-		registry.registerTestDefinition(std::move(signTree));
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(signTree));
+	}
 
+	// A mark on a thing whose art draws it: MarkSystem::drawMarks takes the registry's change to the placement index, which
+	// draws the thing with its marked template, and taking the mark off draws it unmarked again.
+	TEST_F(MarkedWorkTest, AMarkIsDrawnWithTheThingsOwnArt) {
+		const test_support::TempFolder temporary("marked-work-sign");
+		registerSignTree(temporary.path());
 		plantTrees({{4.0F, 0.0F}}, kSignTree);
 		const assets::SpatialIndex* index = executor.getChunkIndex(world::heldChunkOf(kLanding + glm::vec2{4.0F, 0.0F}));
 		ASSERT_NE(index, nullptr);
-		const auto drawn = [&] { return index->find(kLanding + glm::vec2{4.0F, 0.0F}, kSignTree)->templateId; };
+		const auto	   drawn = [&] { return index->find(kLanding + glm::vec2{4.0F, 0.0F}, kSignTree)->templateId; };
+		auto&		   registry = assets::AssetRegistry::Get();
 		const uint32_t unmarked = registry.templateId(kSignTree, {});
 		const uint32_t marked = registry.templateId(kSignTree, {}, "chop");
 		ASSERT_NE(unmarked, marked);
@@ -561,6 +567,25 @@ namespace ecs::test {
 		ASSERT_TRUE(marks->registry().unmark(keyOf({4.0F, 0.0F}, kSignTree)));
 		marks->drawMarks();
 		EXPECT_EQ(drawn(), unmarked);
+	}
+
+	// Unwired (no placement index yet), drawMarks leaves the changes queued, and draws them once it is wired.
+	TEST_F(MarkedWorkTest, AMarkMadeBeforeThePlacementIsWiredIsDrawnOnceItIs) {
+		const test_support::TempFolder temporary("marked-work-unwired");
+		registerSignTree(temporary.path());
+		plantTrees({{4.0F, 0.0F}}, kSignTree);
+		const assets::SpatialIndex* index = executor.getChunkIndex(world::heldChunkOf(kLanding + glm::vec2{4.0F, 0.0F}));
+		ASSERT_NE(index, nullptr);
+		const uint32_t marked = assets::AssetRegistry::Get().templateId(kSignTree, {}, "chop");
+
+		marks->setPlacementData(nullptr, nullptr);
+		markTree({4.0F, 0.0F}, "chop", kSignTree);
+		marks->drawMarks();
+		EXPECT_NE(index->find(kLanding + glm::vec2{4.0F, 0.0F}, kSignTree)->templateId, marked);
+
+		marks->setPlacementData(&executor, &ecs::testing::shippedEntries());
+		marks->drawMarks();
+		EXPECT_EQ(index->find(kLanding + glm::vec2{4.0F, 0.0F}, kSignTree)->templateId, marked) << "the change waited";
 	}
 
 } // namespace ecs::test

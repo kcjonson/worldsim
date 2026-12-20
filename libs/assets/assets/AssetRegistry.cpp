@@ -2270,7 +2270,6 @@ namespace assets {
 			AssetDefinition* def = nullptr;
 			TreeTraits		 traits;
 			bool			 mature = false;
-			std::string		 mark; // a kind the def draws itself, so a first mark builds nothing on the game thread
 			BuiltTemplate	 built;
 		};
 		// A name parsed twice (two files defining one def) is prewarmed once.
@@ -2292,10 +2291,7 @@ namespace assets {
 			for (size_t a = 0; a < def.ageClasses.size(); ++a) {
 				for (uint16_t v = 0; v < def.ageClasses[a].variants; ++v) {
 					const TreeTraits traits{.ageClass = static_cast<uint8_t>(a), .variant = v};
-					jobs.push_back({.def = &def, .traits = traits, .mature = traits == mature, .mark = {}, .built = {}});
-					for (const std::string& kind : def.marks) {
-						jobs.push_back({.def = &def, .traits = traits, .mature = false, .mark = kind, .built = {}});
-					}
+					jobs.push_back({.def = &def, .traits = traits, .mature = traits == mature});
 				}
 			}
 		}
@@ -2312,27 +2308,24 @@ namespace assets {
 			if (a.mature != b.mature) {
 				return a.mature;
 			}
-			if (a.traits != b.traits) {
-				return a.traits.ageClass != b.traits.ageClass ? a.traits.ageClass < b.traits.ageClass : a.traits.variant < b.traits.variant;
-			}
-			return a.mark < b.mark;
+			return a.traits.ageClass != b.traits.ageClass ? a.traits.ageClass < b.traits.ageClass : a.traits.variant < b.traits.variant;
 		});
 
 		const auto			 start = std::chrono::steady_clock::now();
 		foundation::TaskPool pool;
 		pool.parallelFor(0, jobs.size(), 1, [&](size_t first, size_t last) {
 			for (size_t i = first; i < last; ++i) {
-				jobs[i].built = buildTemplate(*jobs[i].def, jobs[i].traits, referenceDetailLevel(jobs[i].def->detailLevels), jobs[i].mark);
+				jobs[i].built = buildTemplate(*jobs[i].def, jobs[i].traits, referenceDetailLevel(jobs[i].def->detailLevels), {});
 			}
 		});
 		for (Job& job : jobs) {
 			if (!job.built.error.empty()) {
 				m_validationReport.add(Severity::Error, job.def->defName, "ageClasses", job.built.error, "");
 			}
-			if (job.mark.empty() && job.traits.variant == 0 && job.built.collision.has_value() && !job.def->collisionFor(job.traits.ageClass).blocks()) {
+			if (job.traits.variant == 0 && job.built.collision.has_value() && !job.def->collisionFor(job.traits.ageClass).blocks()) {
 				job.def->setCollision(job.traits.ageClass, *job.built.collision);
 			}
-			insertTemplate(*job.def, job.traits, job.mark, std::move(job.built));
+			insertTemplate(*job.def, job.traits, {}, std::move(job.built));
 		}
 		admitCollisionShapes(names);
 		LOG_INFO(
@@ -2351,22 +2344,24 @@ namespace assets {
 			std::string defName;
 			TreeTraits	traits;
 			int			rank = 0; // the order among the defs' templates: the mature class, then the oldest first
+			std::string mark;	  // a marked template (AssetMarks.h), built after every unmarked one
 		};
 		std::vector<Job> jobs;
 		for (const uint32_t id : firstTemplateIds) {
 			if (id != 0 && !hasSilhouette(id)) {
-				jobs.push_back({.templateId = id, .defName = {}, .traits = {}, .rank = 0});
+				jobs.push_back({.templateId = id, .defName = {}, .traits = {}, .rank = 0, .mark = {}});
 			}
 		}
-		const auto built = [this](const std::string& name, TreeTraits traits) {
+		const auto built = [this](const std::string& name, TreeTraits traits, const std::string& mark) {
 			uint32_t id = 0;
 			{
 				std::lock_guard<std::mutex> lock(templateCacheMutex);
-				const auto					found = m_templateIds.find(TemplateKey{name, traits, {}});
+				const auto					found = m_templateIds.find(TemplateKey{name, traits, mark});
 				id = found != m_templateIds.end() ? found->second : 0;
 			}
 			return id != 0 && hasSilhouette(id);
 		};
+		constexpr int	 kMarkedRank = 1000;
 		std::vector<Job> rest;
 		for (const auto& [name, def] : definitions) {
 			if (def.assetType != AssetType::Procedural || def.role == AssetRole::Groundcover || !def.capabilities.hasAny()) {
@@ -2375,8 +2370,8 @@ namespace assets {
 			if (def.ageClasses.empty()) {
 				for (uint16_t variant = 0; variant < std::max<uint32_t>(def.variantCount, 1U); ++variant) {
 					const TreeTraits traits{.ageClass = 0, .variant = variant};
-					if (!built(name, traits)) {
-						rest.push_back({.templateId = 0, .defName = name, .traits = traits, .rank = 0});
+					if (!built(name, traits, {})) {
+						rest.push_back({.templateId = 0, .defName = name, .traits = traits, .rank = 0, .mark = {}});
 					}
 				}
 				continue;
@@ -2386,8 +2381,15 @@ namespace assets {
 				const int rank = ageClass == mature ? 0 : 1 + static_cast<int>(def.ageClasses.size() - ageClass);
 				for (uint16_t variant = 0; variant < def.ageClasses[ageClass].variants; ++variant) {
 					const TreeTraits traits{.ageClass = static_cast<uint8_t>(ageClass), .variant = variant};
-					if (!built(name, traits)) {
-						rest.push_back({.templateId = 0, .defName = name, .traits = traits, .rank = rank});
+					if (!built(name, traits, {})) {
+						rest.push_back({.templateId = 0, .defName = name, .traits = traits, .rank = rank, .mark = {}});
+					}
+					// The marked templates a def draws, so a first mark builds no Lua on the game thread. Ranked after
+					// every unmarked one: off the load, and behind the silhouettes a click is likelier to want.
+					for (const std::string& kind : def.marks) {
+						if (!built(name, traits, kind)) {
+							rest.push_back({.templateId = 0, .defName = name, .traits = traits, .rank = kMarkedRank + rank, .mark = kind});
+						}
 					}
 				}
 			}
@@ -2401,7 +2403,10 @@ namespace assets {
 			if (left.defName != right.defName) {
 				return left.defName < right.defName;
 			}
-			return left.traits.ageClass != right.traits.ageClass ? left.traits.ageClass < right.traits.ageClass : left.traits.variant < right.traits.variant;
+			if (left.traits != right.traits) {
+				return left.traits.ageClass != right.traits.ageClass ? left.traits.ageClass < right.traits.ageClass : left.traits.variant < right.traits.variant;
+			}
+			return left.mark < right.mark;
 		});
 		jobs.insert(jobs.end(), std::make_move_iterator(rest.begin()), std::make_move_iterator(rest.end()));
 		if (jobs.empty()) {
@@ -2432,7 +2437,7 @@ namespace assets {
 		auto prewarm = std::make_unique<SilhouettePrewarm>(
 			jobs.size(),
 			[this, jobs, ids, hold](size_t job, const std::stop_token& stop) -> std::optional<AssetSilhouette> {
-				const uint32_t id = jobs[job].templateId != 0 ? jobs[job].templateId : templateId(jobs[job].defName, jobs[job].traits);
+				const uint32_t id = jobs[job].templateId != 0 ? jobs[job].templateId : templateId(jobs[job].defName, jobs[job].traits, jobs[job].mark);
 				(*ids)[job] = id;
 				if (hold) {
 					hold(stop); // tests hold a build here, its template built and its silhouette not yet
