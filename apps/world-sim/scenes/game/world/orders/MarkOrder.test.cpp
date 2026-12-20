@@ -7,7 +7,6 @@
 #include <assets/placement/SpatialIndex.h>
 #include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
-#include <world/coordinates/WorldGrid.h>
 
 #include <gtest/gtest.h>
 
@@ -34,11 +33,11 @@ namespace world_sim {
 
 				assets::PlacedEntity placed;
 				placed.defName = kTree;
-				placed.point = treeAt;
+				placed.offset = assets::ChunkOffset::of(treeAt);
 				assets::SpatialIndex index;
 				index.insert(placed);
 				assets::AsyncChunkPlacementResult result;
-				result.coord = world::heldChunkOf(treeAt);
+				result.coord = treeAt.chunk();
 				result.spatialIndex = std::move(index);
 				executor.storeChunkResult(std::move(result));
 			}
@@ -49,7 +48,7 @@ namespace world_sim {
 				return {.entries = entries(), .registry = assets::AssetRegistry::Get(), .placement = executor, .thing = thing};
 			}
 
-			void fell() { ASSERT_TRUE(executor.removeEntity(world::heldChunkOf(treeAt), treeAt, kTree)); }
+			void fell() { ASSERT_TRUE(executor.removeEntity(treeAt.chunk(), treeAt, kTree)); }
 
 			const world::WorldPoint	  treeAt = ecs::test::pointFromLanding({3.0F, 4.0F});
 			const WorldEntitySelection thing{.defName = kTree, .point = treeAt};

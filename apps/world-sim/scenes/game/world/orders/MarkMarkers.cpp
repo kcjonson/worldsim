@@ -70,7 +70,8 @@ namespace world_sim {
 		Top					   top{.placementRevision = placement.indexRevision()};
 		for (const assets::PlacementExecutor::PlacedHit& hit : placement.placedNear(mark.position, kResolveMeters)) {
 			const assets::PlacedEntity& thing = *hit.entity;
-			if (thing.defName != defName || ecs::placeKey(thing.point, mark.defNameId) != mark.target) {
+			const world::WorldPoint		thingAt = thing.point(hit.chunk);
+			if (thing.defName != defName || ecs::placeKey(thingAt, mark.defNameId) != mark.target) {
 				continue;
 			}
 			top.templateId = thing.templateId;
@@ -97,7 +98,7 @@ namespace world_sim {
 				}
 			}
 			// The offset is taken from the mark's place, which the thing's point rounds into.
-			top.offset = glm::vec2(0.0F, top.highest) + glm::vec2(world::offset(mark.position, thing.point));
+			top.offset = glm::vec2(0.0F, top.highest) + glm::vec2(world::offset(mark.position, thingAt));
 			break;
 		}
 		tops.insert_or_assign(mark.target, top);

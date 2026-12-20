@@ -37,7 +37,6 @@
 #include <assets/placement/PlacementExecutor.h>
 #include <assets/placement/SpatialIndex.h>
 #include <world/chunk/ChunkCoordinate.h>
-#include <world/coordinates/WorldGrid.h>
 
 #include <gtest/gtest.h>
 
@@ -155,12 +154,12 @@ namespace ecs::test {
 
 			/// Plant things of `def` in the placement index, as world generation would; every one in the chunk of the first.
 			void plantTrees(const std::vector<glm::vec2>& at, const char* def = kTree) {
-				const world::ChunkCoordinate coord = world::heldChunkOf(kLanding + at.front());
+				const world::ChunkCoordinate coord = (kLanding + at.front()).chunk();
 				assets::SpatialIndex		 index;
 				for (const glm::vec2& position : at) {
 					assets::PlacedEntity tree;
 					tree.defName = def;
-					tree.point = kLanding + position;
+					tree.offset = assets::ChunkOffset::of(kLanding + position);
 					index.insert(tree);
 				}
 				assets::AsyncChunkPlacementResult result;
@@ -249,8 +248,8 @@ namespace ecs::test {
 			[[nodiscard]] uint32_t woodHeld(EntityID entity) const { return world->getComponent<Inventory>(entity)->getQuantity("Wood"); }
 
 			bool treeStands(glm::vec2 at) const {
-				const auto* index = executor.getChunkIndex(world::heldChunkOf(kLanding + at));
-				return index != nullptr && index->hasNearby(kLanding + at, 0.1F, kTree);
+				const auto* index = executor.getChunkIndex((kLanding + at).chunk());
+				return index != nullptr && index->hasNearby((kLanding + at).metersInChunk(), 0.1F, kTree);
 			}
 
 			bool chopping(EntityID colonist) const {
@@ -359,7 +358,7 @@ namespace ecs::test {
 		world->update(0.016F);
 		ASSERT_TRUE(marks->registry().marked(keyOf(tree)));
 
-		executor.removeEntity(world::heldChunkOf(kLanding + tree), kLanding + tree, kTree);
+		executor.removeEntity((kLanding + tree).chunk(), kLanding + tree, kTree);
 		world->update(0.016F);
 		EXPECT_FALSE(marks->registry().marked(keyOf(tree)));
 		EXPECT_TRUE(GoalTaskRegistry::Get().getGoalsOfType(GoalType::Marked).empty());
@@ -485,7 +484,7 @@ namespace ecs::test {
 		plantTrees({tree});
 		const uint64_t goal = markTree(tree).goalId;
 		world->update(0.016F);
-		executor.unloadChunk(world::heldChunkOf(kLanding + tree));
+		executor.unloadChunk((kLanding + tree).chunk());
 		for (int frame = 0; frame < 40; ++frame) {
 			world->update(0.016F);
 		}

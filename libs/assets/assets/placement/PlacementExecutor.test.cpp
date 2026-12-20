@@ -391,7 +391,7 @@ TEST(PlacementExecutorTests, TheIndexRevisionMovesWithEveryIndexChange) {
 
 	AsyncChunkPlacementResult chunk;
 	chunk.coord = bush.chunk();
-	chunk.spatialIndex.insert({"BerryBush", bush});
+	chunk.spatialIndex.insert(placedAt("BerryBush", bush));
 	executor.storeChunkResult(std::move(chunk));
 	EXPECT_TRUE(moved()) << "a chunk stored";
 

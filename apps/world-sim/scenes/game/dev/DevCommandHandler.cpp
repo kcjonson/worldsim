@@ -1188,15 +1188,11 @@ namespace world_sim {
 			 }
 			 return !kind.valid() || definition->capabilities.harvestable->orderKind == m_ctx.entries->marks[kind.index].id;
 		};
-		std::vector<const assets::PlacedEntity*> things;
+		std::vector<assets::PlacementExecutor::PlacedHit> things;
 		const auto								 gather = [&](world::WorldPoint low, glm::vec2 size) {
-			  for (const world::ChunkCoordinate& coord : world::WorldGrid::active().chunksCovering(low, glm::dvec2(size))) {
-				  if (const assets::SpatialIndex* index = m_ctx.placementIndex->getChunkIndex(coord)) {
-					  for (const assets::PlacedEntity* thing : index->queryBox(low, size)) {
-						  if (takes(*thing)) {
-							  things.push_back(thing);
-						  }
-					  }
+			  for (const assets::PlacementExecutor::PlacedHit& hit : m_ctx.placementIndex->placedIn(low, size)) {
+				  if (takes(*hit.entity)) {
+					  things.push_back(hit);
 				  }
 			  }
 		};
@@ -1214,22 +1210,24 @@ namespace world_sim {
 				return refuse("mark: " + at.error);
 			}
 			gather(*at.point + glm::dvec2(-kMarkReachMeters), glm::vec2(2.0F * kMarkReachMeters));
-			const auto nearest = std::ranges::min_element(things, {}, [&](const assets::PlacedEntity* thing) {
-				return glm::length(world::offset(*at.point, thing->point));
-			});
-			if (nearest == things.end() || glm::length(world::offset(*at.point, (*nearest)->point)) > kMarkReachMeters) {
+			const auto reach = [&](const assets::PlacementExecutor::PlacedHit& hit) {
+				return glm::length(world::offset(*at.point, hit.entity->point(hit.chunk)));
+			};
+			const auto nearest = std::ranges::min_element(things, {}, reach);
+			if (nearest == things.end() || reach(*nearest) > kMarkReachMeters) {
 				return refuse("mark: nothing a mark of \"" + kindName + "\" takes within 2 m");
 			}
 			things = {*nearest};
 		}
 		const double now = simulationSeconds(*m_ctx.world);
 		std::size_t	 count = 0;
-		for (const assets::PlacedEntity* thing : things) {
-			const uint32_t defNameId = assetRegistry.getDefNameId(thing->defName);
+		for (const assets::PlacementExecutor::PlacedHit& hit : things) {
+			const uint32_t			defNameId = assetRegistry.getDefNameId(hit.entity->defName);
+			const world::WorldPoint thingAt = hit.entity->point(hit.chunk);
 			if (clearing) {
-				count += registry.unmark(ecs::placeKey(thing->point, defNameId)) ? 1U : 0U;
+				count += registry.unmark(ecs::placeKey(thingAt, defNameId)) ? 1U : 0U;
 			} else {
-				registry.mark(kind, defNameId, thing->point, now);
+				registry.mark(kind, defNameId, thingAt, now);
 				++count;
 			}
 		}

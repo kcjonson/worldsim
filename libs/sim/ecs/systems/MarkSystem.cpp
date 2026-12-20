@@ -26,11 +26,12 @@ namespace ecs {
 		if (placementExecutor == nullptr) {
 			return false;
 		}
-		const assets::SpatialIndex* index = placementExecutor->getChunkIndex(world::heldChunkOf(mark.position));
+		const world::ChunkCoordinate coord = mark.position.chunk();
+		const assets::SpatialIndex*  index = placementExecutor->getChunkIndex(coord);
 		if (index == nullptr) {
 			return false;
 		}
-		return !index->contains(mark.position, assets::AssetRegistry::Get().getDefName(mark.defNameId));
+		return !index->contains(assets::metersInChunk(world::WorldGrid::active(), coord, mark.position), assets::AssetRegistry::Get().getDefName(mark.defNameId));
 	}
 
 	void MarkSystem::gatherColony(Colony& colony) const {
