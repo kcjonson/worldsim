@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 
 using namespace world;
 
@@ -90,6 +91,24 @@ TEST_F(SmallSheetTest, NeighborWrapsTheColumnAndStopsAtTheLastRow) {
 	EXPECT_EQ(sheet.neighbor({Sheet::Main, 10, test::kSmallSheetRows - 2}, 0, 1), ChunkCoordinate(Sheet::Main, 10, test::kSmallSheetRows - 1));
 	EXPECT_FALSE(sheet.neighbor({Sheet::Main, 10, test::kSmallSheetRows - 1}, 0, 1).has_value());
 	EXPECT_FALSE(sheet.neighbor({Sheet::Main, 10, -test::kSmallSheetRows}, 0, -1).has_value());
+
+	// Every step from a chunk of the last row or the first, across the seam too, names a row of the sheet or nothing.
+	for (const std::int32_t row : {test::kSmallSheetRows - 1, -test::kSmallSheetRows}) {
+		for (const std::int32_t column : {0, 10, test::kSmallSheetColumns - 1}) {
+			for (std::int32_t rowSteps = -3; rowSteps <= 3; ++rowSteps) {
+				for (std::int32_t columnSteps = -3; columnSteps <= 3; ++columnSteps) {
+					const std::optional<ChunkCoordinate> stepped = sheet.neighbor({Sheet::Main, column, row}, columnSteps, rowSteps);
+					const std::int32_t					 toRow = row + rowSteps;
+					const bool onTheSheet = toRow >= -test::kSmallSheetRows && toRow < test::kSmallSheetRows;
+					EXPECT_EQ(stepped.has_value(), onTheSheet) << "from row " << row << " column " << column << " by " << columnSteps << ", " << rowSteps;
+					if (stepped.has_value()) {
+						EXPECT_EQ(stepped->row(), toRow);
+						EXPECT_TRUE(sheet.contains(*stepped));
+					}
+				}
+			}
+		}
+	}
 }
 
 TEST_F(SmallSheetTest, MarginNeighborWrapsTheColumnAndRunsPastTheLastRow) {
