@@ -29,7 +29,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/dev/give?material=AxePrimitive&n=1&where=c
 
 ## Setup
 
-The crew lands west of the river, so put Bob on the east bank (`<BOB_ID>` is `colonists[0].id`):
+The crew lands north of the river, so put Bob on its south bank, east of the creek (`<BOB_ID>` is `colonists[0].id`):
 
 ```
 curl.exe "http://127.0.0.1:<PORT>/api/dev/teleport?colonist=<BOB_ID>&to=18,5"
@@ -102,10 +102,10 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=construction"
 # -> all walls[N].state == "Built" and walls[N].progress == 1.0
 ```
 
-5. At the Quick Start creek, `walls?pts=10,5;13,5&host=0&close=0&built=0` and `spawn?def=StorageBox&at=12,5` both answer 400 and create nothing.
-6. Centre the camera on (14, 5) with `control?action=camera&x=14&y=5&zoom=3` and convert points to clicks as in [the camera view](../README.md#the-camera-view). With the wall tool held over the creek at (12, 5), the status reads "not on buildable ground" and a click adds no point (`status.valid` false, `status.message` and `verdict.reason` "not on buildable ground", `status.pointCount` 0 after the click). Press Esc: `tool` is `none`.
-7. On the east bank, `walls?pts=19,4;19,7&host=0&close=0&built=0` and `spawn?def=StorageBox&at=20,7`, a metre east of the wall's end, both answer 200. The chain adds a fifth wall. (A storage container's body may not meet a wall's band, so `spawn?def=StorageBox&at=19,7` answers 400 "A wall is in the way".)
-8. `ground?pts=12,5` reads `valid` false and `buildableNow` false: the creek is a channel that blocks movement.
+5. At the Quick Start creek, `walls?pts=10,20;17,20&host=0&close=0&built=0` and `spawn?def=StorageBox&at=13.5,20` both answer 400 and create nothing.
+6. Centre the camera on (16, 20) with `control?action=camera&x=16&y=20&zoom=3` and convert points to clicks as in [the camera view](../README.md#the-camera-view). With the wall tool held over the creek at (13.5, 20), the status reads "not on buildable ground" and a click adds no point (`status.valid` false, `status.message` and `verdict.reason` "not on buildable ground", `status.pointCount` 0 after the click). Press Esc: `tool` is `none`.
+7. On the south bank, `walls?pts=19,4;19,7&host=0&close=0&built=0` and `spawn?def=StorageBox&at=20,7`, a metre east of the wall's end, both answer 200. The chain adds a fifth wall. (A storage container's body may not meet a wall's band, so `spawn?def=StorageBox&at=19,7` answers 400 "A wall is in the way".)
+8. `ground?pts=13.5,20` reads `valid` false and `buildableNow` false: the creek is a channel that blocks movement.
 
 ---
 
@@ -203,7 +203,7 @@ In a new Quick Start game. Time is held at speed 0 from step 42 until the wall i
 
 ## Notes
 
-The crew lands west of the river, which blocks movement, and every point here is on the east bank, hence the teleport in Setup (repeat it after each new game).
+The crew lands north of the river, which blocks movement, and every point here is on its south bank, hence the teleport in Setup (repeat it after each new game).
 
 `walls` defaults to `built=1` (instant); always pass `built=0` explicitly when you want a
 blueprint that the colonist builds. Omitting it silently skips the scenario.

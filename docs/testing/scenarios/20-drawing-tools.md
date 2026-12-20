@@ -30,7 +30,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=camera"
 
 Every helper starts on; the steps up to 44 assume them off. Open the top bar's Menu, then Settings, pick Basic (`settings` reads every helper false), then Back and Resume.
 
-Every point below is a world point (x, y in meters) on the dry ground east of the creek. Convert it to the pixel `/api/input` takes with the formulas in [the camera view](../README.md#the-camera-view), and read `?what=drawing` after each step. Compare readbacks as numbers (the view prints three decimals: 36 reads 36.000). A tool's click lands on its snap, so a point with a fraction in it reads back to the nearest millimeter, or rounded where a step says so.
+Every point below is a world point (x, y in meters) on dry ground: up to step 120 south of the river and east of the creek, and from step 121 on north of the river by the crew (steps 285 to 288 south of its western reach). Convert it to the pixel `/api/input` takes with the formulas in [the camera view](../README.md#the-camera-view), and read `?what=drawing` after each step. Compare readbacks as numbers (the view prints three decimals: 36 reads 36.000). A tool's click lands on its snap, so a point with a fraction in it reads back to the nearest millimeter, or rounded where a step says so.
 
 ---
 
@@ -151,9 +151,9 @@ Every point below is a world point (x, y in meters) on the dry ground east of th
 109. Move to (42, 58), on the north edge: `status.hint` reads "Cancels 1 wall blueprint" and `/api/ui/lint` reads `"count":0`.
 110. Click: CUT_ID reads `"area":42` and `"required":{"Wood":84}`, and `?what=construction` lists no walls and no openings.
 111. Set Interface size back to 100% and press Esc until `tool` is `none`.
-112. Make a foundation blueprint (`/api/dev/foundation?pts=40,62;46,62;46,68;40,68&material=Wood`), note its id, PANEL_ID, and a wall blueprint on it (step 94's `walls` verb with `host=PANEL_ID&pts=44,63;45.5,63`).
-113. Click the wall at (44.75, 63): its panel shows.
-114. Cut its ground away (`/api/dev/foundation-modify?id=PANEL_ID&pts=43,62;43,64.5;46,64.5&subtract=1`): the wall is gone from `?what=construction` and its panel closes.
+112. Make a foundation blueprint (`/api/dev/foundation?pts=55,62;61,62;61,68;55,68&material=Wood`), note its id, PANEL_ID, and a wall blueprint on it (step 94's `walls` verb with `host=PANEL_ID&pts=59,63;60.5,63`).
+113. Click the wall at (59.75, 63): its panel shows.
+114. Cut its ground away (`/api/dev/foundation-modify?id=PANEL_ID&pts=58,62;58,64.5;61,64.5&subtract=1`): the wall is gone from `?what=construction` and its panel closes.
 115. Click BUILT_ID at (43, 43), pick Modify and the Subtract card, and move to (43, 40): `verdict.valid` is true. Press Esc until `tool` is `none`.
 116. Make a 4 m by 4 m foundation blueprint on open ground near the colonist (`/api/dev/ground` reads `buildable` true at its corners), note its id, WORK_ID, and supply it (step 98's `give`): it reads `"workTotal":8640`.
 117. Run time (`/api/dev/time?speed=3`) until WORK_ID reads `UnderConstruction` and its `workDone` is between 20% and 80% of `workTotal`, then stop it (`speed=0`). Note `workDone`.
@@ -176,140 +176,140 @@ Every point below is a world point (x, y in meters) on the dry ground east of th
 134. Press Esc until `tool` is `none`, then click (-32.218, -20.29) on the south-east wall: its panel shows, with a Length. Pick Wall, click (-32.818, -19.251) and (-32.218, -20.29), and press Enter: the partition commits and splits that wall, the panel closes and nothing is selected, and `/api/ui/lint` reads `"count":0`.
 135. In a fresh game, do step 121, pick Wall at zoom 12, click (-32.847, -20.652) and (-35.045, -16.845), each a point typed near an inset line that lands on it at (-32.846, -20.652) and (-35.044, -16.845), and press Enter. Then wall ROOM as in step 129: a toast reads "Wall placed" with "6 segments (Wood)", and `?what=construction` lists seven walls on ROOM.
 136. In a fresh game, open the Menu, then Settings, pick Basic, then Back and Resume. Make a foundation turned 68 degrees, `/api/dev/foundation?pts=-26,-14;-23.752,-8.437;-27.461,-6.938;-29.709,-12.502&material=Wood`, note its id, ROOM68_ID, and wall it: `/api/dev/walls?pts=-26.056,-13.867;-23.885,-8.493;-27.405,-7.071;-29.576,-12.445&material=Wood&thickness=Standard&host=<ROOM68_ID>&built=0&close=1`. Pick Wall at zoom 3, click its corner (-26.056, -13.867), where `snap.kind` is "WallEndpoint", and move to (-26.404, -11.392), 2.5 m out at 30 degrees to the long wall: `verdict.valid` is true. Move to (-26.187, -11.371), at 25 degrees: the reason is "corner too tight". Press Esc until `tool` is `none`, then do the same at zoom 12 and at zoom 20.
-137. In a fresh game, turn reveal on and make a built foundation, `/api/dev/foundation?pts=20,30;26,30;26,34;20,34&material=Wood&built=1`, and note its id, WEST_ID.
-138. Make a second sharing WEST's east edge, `/api/dev/foundation?pts=26,30;31,30;31,34;26,34&material=Wood&built=1`, and note its id, EAST_ID.
-139. Pick Wall (Standard) at zoom 12 and click (25.9, 30.1), 0.1 m (about 10 px at zoom 12) inside WEST at the shared corner: `status.pointCount` is 1, `wall.hostFoundation` is WEST_ID, and the point sits at (25.898, 30.102).
-140. Move to (31, 30), EAST's far corner: `wall.hostFoundation` reads EAST_ID and the first point has hopped across the shared edge to (26.102, 30.102).
-141. Click (31, 30): `status.pointCount` is 2 and `wall.hostFoundation` stays EAST_ID.
-142. Click (31, 34): `status.pointCount` is 3.
-143. Click (26, 34): `status.pointCount` is 4.
-144. Click (25.9, 30.1): a toast reads "Wall placed" with "4 segments (Wood)".
+137. In a fresh game, turn reveal on and make a built foundation, `/api/dev/foundation?pts=-40,-40;-34,-40;-34,-36;-40,-36&material=Wood&built=1`, and note its id, WEST_ID.
+138. Make a second sharing WEST's east edge, `/api/dev/foundation?pts=-34,-40;-29,-40;-29,-36;-34,-36&material=Wood&built=1`, and note its id, EAST_ID.
+139. Pick Wall (Standard) at zoom 12 and click (-34.1, -39.9), 0.1 m (about 10 px at zoom 12) inside WEST at the shared corner: `status.pointCount` is 1, `wall.hostFoundation` is WEST_ID, and the point sits at (-34.102, -39.898).
+140. Move to (-29, -40), EAST's far corner: `wall.hostFoundation` reads EAST_ID and the first point has hopped across the shared edge to (-33.898, -39.898).
+141. Click (-29, -40): `status.pointCount` is 2 and `wall.hostFoundation` stays EAST_ID.
+142. Click (-29, -36): `status.pointCount` is 3.
+143. Click (-34, -36): `status.pointCount` is 4.
+144. Click (-34.1, -39.9): a toast reads "Wall placed" with "4 segments (Wood)".
 145. Look at EAST: four wall blueprints stand inside its outline, the west one just east of the shared edge, and none on WEST.
-146. Click (20, 30), WEST's far corner: `status.pointCount` is 1 and `wall.hostFoundation` is WEST_ID.
-147. Click (20, 34): `status.pointCount` is 2.
-148. Move to (26, 34), the corner WEST shares with EAST: the point sits at (25.898, 33.898), on WEST's side, and `verdict.valid` is true, its end closing against EAST's walls across the seam.
-149. Click (26, 34): `status.pointCount` is 3.
-150. Click (26, 30): `status.pointCount` is 4.
-151. Click (20, 30): a toast reads "Wall placed" with "4 segments (Wood)".
+146. Click (-40, -40), WEST's far corner: `status.pointCount` is 1 and `wall.hostFoundation` is WEST_ID.
+147. Click (-40, -36): `status.pointCount` is 2.
+148. Move to (-34, -36), the corner WEST shares with EAST: the point sits at (-34.102, -36.102), on WEST's side, and `verdict.valid` is true, its end closing against EAST's walls across the seam.
+149. Click (-34, -36): `status.pointCount` is 3.
+150. Click (-34, -40): `status.pointCount` is 4.
+151. Click (-40, -40): a toast reads "Wall placed" with "4 segments (Wood)".
 152. Look at the shared edge: the four new wall blueprints stand inside WEST's outline, its east wall just west of the edge, back to back with EAST's west wall with a hairline between them.
 153. In a fresh game, turn reveal on and make WEST as in step 137.
-154. Make a built foundation touching WEST at one corner only, `/api/dev/foundation?pts=14,26;20,26;20,30;14,30&material=Wood&built=1`, and note its id, SOUTHWEST_ID.
-155. Pick Wall (Standard) at zoom 12 and click (20.1, 30.1), 0.1 m inside WEST at the shared corner: `status.pointCount` is 1.
-156. Click (14, 30): `wall.hostFoundation` is SOUTHWEST_ID and the first point has hopped to (19.898, 29.898).
-157. Click (14, 26): `status.pointCount` is 3.
-158. Click (20, 26): `status.pointCount` is 4.
-159. Click (20.1, 30.1): a toast reads "Wall placed" with "4 segments (Wood)".
+154. Make a built foundation touching WEST at one corner only, `/api/dev/foundation?pts=-46,-44;-40,-44;-40,-40;-46,-40&material=Wood&built=1`, and note its id, SOUTHWEST_ID.
+155. Pick Wall (Standard) at zoom 12 and click (-39.9, -39.9), 0.1 m inside WEST at the shared corner: `status.pointCount` is 1.
+156. Click (-46, -40): `wall.hostFoundation` is SOUTHWEST_ID and the first point has hopped to (-40.102, -40.102).
+157. Click (-46, -44): `status.pointCount` is 3.
+158. Click (-40, -44): `status.pointCount` is 4.
+159. Click (-39.9, -39.9): a toast reads "Wall placed" with "4 segments (Wood)".
 160. Look at SOUTHWEST: four wall blueprints stand inside its outline, and none on WEST.
-161. Click (20.1, 30.1) again: `wall.hostFoundation` is WEST_ID and the point sits at (20.102, 30.102), WEST's inset corner at the shared point.
-162. Click (26, 30): `status.pointCount` is 2.
-163. Click (26, 34): `status.pointCount` is 3.
-164. Click (20, 34): `status.pointCount` is 4.
-165. Click (20.1, 30.1): a toast reads "Wall placed" with "4 segments (Wood)", and no click was refused.
+161. Click (-39.9, -39.9) again: `wall.hostFoundation` is WEST_ID and the point sits at (-39.898, -39.898), WEST's inset corner at the shared point.
+162. Click (-34, -40): `status.pointCount` is 2.
+163. Click (-34, -36): `status.pointCount` is 3.
+164. Click (-40, -36): `status.pointCount` is 4.
+165. Click (-39.9, -39.9): a toast reads "Wall placed" with "4 segments (Wood)", and no click was refused.
 166. Press Esc until `tool` is `none`.
 167. Supply every site: `/api/dev/give?material=Wood&n=5000&where=site`.
 168. Run time, `/api/dev/time?speed=3`, until all eight walls read `Built`.
 169. Click the Rooms toggle (`rooms_toggle`): two room tints, one on each foundation, each with its room name, and nothing tinted where their corners meet.
-170. In a fresh game, turn reveal on and make a built 4 m square, `/api/dev/foundation?pts=20,30;24,30;24,34;20,34&material=Wood&built=1`, and note its id, SW_ID.
-171. Make SE beside it, `/api/dev/foundation?pts=24,30;28,30;28,34;24,34&material=Wood&built=1`, and note its id, SE_ID.
-172. Make NW above SW, `/api/dev/foundation?pts=20,34;24,34;24,38;20,38&material=Wood&built=1`, and note its id, NW_ID.
-173. Make NE, touching SW at (24, 34) only, `/api/dev/foundation?pts=24,34;28,34;28,38;24,38&material=Wood&built=1`, and note its id, NE_ID.
-174. Pick Wall (Standard) at zoom 12 and click (24.1, 34.1), 0.1 m inside NE at the middle corner: `wall.hostFoundation` is NE_ID.
-175. Click (28, 34): `status.pointCount` is 2.
-176. Click (28, 38): `status.pointCount` is 3.
-177. Click (24, 38): `status.pointCount` is 4.
-178. Click (24.1, 34.1): a toast reads "Wall placed" with "4 segments (Wood)".
-179. Pick Wall (Standard) and click (23.9, 33.9), 0.1 m inside SW at the middle corner: `wall.hostFoundation` is SW_ID.
-180. Click (20, 34): `status.pointCount` is 2.
-181. Click (20, 30): `status.pointCount` is 3.
-182. Click (24, 30): `status.pointCount` is 4.
-183. Click (23.9, 33.9): a toast reads "Wall placed" with "4 segments (Wood)", and no click was refused.
-184. Pick Wall (Standard) and click (24.1, 33.9), 0.1 m inside SE at the middle corner: `wall.hostFoundation` is SE_ID.
-185. Click (24, 30): `status.pointCount` is 2.
-186. Click (28, 30): `status.pointCount` is 3.
-187. Click (28, 34): `status.pointCount` is 4.
-188. Click (24.1, 33.9): a toast reads "Wall placed" with "4 segments (Wood)", and no click was refused.
-189. Pick Wall (Standard) and click (23.9, 34.1), 0.1 m inside NW at the middle corner: `wall.hostFoundation` is NW_ID.
-190. Click (24, 38): `status.pointCount` is 2.
-191. Click (20, 38): `status.pointCount` is 3.
-192. Click (20, 34): `status.pointCount` is 4.
-193. Click (23.9, 34.1): a toast reads "Wall placed" with "4 segments (Wood)", and no click was refused.
+170. In a fresh game, turn reveal on and make a built 4 m square, `/api/dev/foundation?pts=-40,-40;-36,-40;-36,-36;-40,-36&material=Wood&built=1`, and note its id, SW_ID.
+171. Make SE beside it, `/api/dev/foundation?pts=-36,-40;-32,-40;-32,-36;-36,-36&material=Wood&built=1`, and note its id, SE_ID.
+172. Make NW above SW, `/api/dev/foundation?pts=-40,-36;-36,-36;-36,-32;-40,-32&material=Wood&built=1`, and note its id, NW_ID.
+173. Make NE, touching SW at (-36, -36) only, `/api/dev/foundation?pts=-36,-36;-32,-36;-32,-32;-36,-32&material=Wood&built=1`, and note its id, NE_ID.
+174. Pick Wall (Standard) at zoom 12 and click (-35.9, -35.9), 0.1 m inside NE at the middle corner: `wall.hostFoundation` is NE_ID.
+175. Click (-32, -36): `status.pointCount` is 2.
+176. Click (-32, -32): `status.pointCount` is 3.
+177. Click (-36, -32): `status.pointCount` is 4.
+178. Click (-35.9, -35.9): a toast reads "Wall placed" with "4 segments (Wood)".
+179. Pick Wall (Standard) and click (-36.1, -36.1), 0.1 m inside SW at the middle corner: `wall.hostFoundation` is SW_ID.
+180. Click (-40, -36): `status.pointCount` is 2.
+181. Click (-40, -40): `status.pointCount` is 3.
+182. Click (-36, -40): `status.pointCount` is 4.
+183. Click (-36.1, -36.1): a toast reads "Wall placed" with "4 segments (Wood)", and no click was refused.
+184. Pick Wall (Standard) and click (-35.9, -36.1), 0.1 m inside SE at the middle corner: `wall.hostFoundation` is SE_ID.
+185. Click (-36, -40): `status.pointCount` is 2.
+186. Click (-32, -40): `status.pointCount` is 3.
+187. Click (-32, -36): `status.pointCount` is 4.
+188. Click (-35.9, -36.1): a toast reads "Wall placed" with "4 segments (Wood)", and no click was refused.
+189. Pick Wall (Standard) and click (-36.1, -35.9), 0.1 m inside NW at the middle corner: `wall.hostFoundation` is NW_ID.
+190. Click (-36, -32): `status.pointCount` is 2.
+191. Click (-40, -32): `status.pointCount` is 3.
+192. Click (-40, -36): `status.pointCount` is 4.
+193. Click (-36.1, -35.9): a toast reads "Wall placed" with "4 segments (Wood)", and no click was refused.
 194. Press Esc until `tool` is `none`.
 195. Supply every site: `/api/dev/give?material=Wood&n=5000&where=site`.
 196. Run time, `/api/dev/time?speed=3`, until all sixteen walls read `Built`.
 197. Click the Rooms toggle: four room tints, one on each square, each with its room name, and nothing tinted where the four corners meet.
 198. In a fresh game, turn reveal on and make WEST and EAST as in steps 137 and 138.
-199. Pick Wall (Standard) at zoom 12 and click (26, 30): `status.pointCount` is 1.
-200. Click (20, 30): `status.pointCount` is 2.
-201. Click (20, 34): `status.pointCount` is 3.
-202. Click (26, 34): `status.pointCount` is 4.
+199. Pick Wall (Standard) at zoom 12 and click (-34, -40): `status.pointCount` is 1.
+200. Click (-40, -40): `status.pointCount` is 2.
+201. Click (-40, -36): `status.pointCount` is 3.
+202. Click (-34, -36): `status.pointCount` is 4.
 203. Press Enter: a toast reads "Wall placed" with "3 segments (Wood)", hosted on WEST_ID.
-204. Click (26, 30): `status.pointCount` is 1.
-205. Click (31, 30): `wall.hostFoundation` is EAST_ID and the first point sits at (26.102, 30.102).
-206. Click (31, 34): `status.pointCount` is 3.
-207. Move to (26, 34): the point sits at (26.102, 33.898), 0.204 m from the end of WEST's north wall, and `verdict.valid` is true.
-208. Click (26, 34): `status.pointCount` is 4.
+204. Click (-34, -40): `status.pointCount` is 1.
+205. Click (-29, -40): `wall.hostFoundation` is EAST_ID and the first point sits at (-33.898, -39.898).
+206. Click (-29, -36): `status.pointCount` is 3.
+207. Move to (-34, -36): the point sits at (-33.898, -36.102), 0.204 m from the end of WEST's north wall, and `verdict.valid` is true.
+208. Click (-34, -36): `status.pointCount` is 4.
 209. Press Enter: a toast reads "Wall placed" with "3 segments (Wood)", and no click was refused.
 210. Press Esc until `tool` is `none`.
 211. Supply every site: `/api/dev/give?material=Wood&n=5000&where=site`.
 212. Run time, `/api/dev/time?speed=3`, until all six walls read `Built`.
 213. Click the Rooms toggle: one room tint covers both foundations, with one room name on it.
 214. In a fresh game, turn reveal on and make WEST and EAST as in steps 137 and 138.
-215. Pick Wall (Light) at zoom 12 and click (26, 30): `status.pointCount` is 1.
-216. Click (20, 30): `status.pointCount` is 2.
-217. Click (20, 34): `status.pointCount` is 3.
-218. Click (26, 34): `status.pointCount` is 4.
-219. Click (26, 30): a toast reads "Wall placed" with "4 segments (Wood)", hosted on WEST_ID.
-220. Pick Wall (Heavy) and click (26, 30): `status.pointCount` is 1.
-221. Click (31, 30): `status.pointCount` is 2.
-222. Click (31, 34): `status.pointCount` is 3.
-223. Click (26, 34): `status.pointCount` is 4.
+215. Pick Wall (Light) at zoom 12 and click (-34, -40): `status.pointCount` is 1.
+216. Click (-40, -40): `status.pointCount` is 2.
+217. Click (-40, -36): `status.pointCount` is 3.
+218. Click (-34, -36): `status.pointCount` is 4.
+219. Click (-34, -40): a toast reads "Wall placed" with "4 segments (Wood)", hosted on WEST_ID.
+220. Pick Wall (Heavy) and click (-34, -40): `status.pointCount` is 1.
+221. Click (-29, -40): `status.pointCount` is 2.
+222. Click (-29, -36): `status.pointCount` is 3.
+223. Click (-34, -36): `status.pointCount` is 4.
 224. Press Enter: a toast reads "Wall placed" with "3 segments (Wood)", and no click was refused.
-225. Pick Build, then Door, and move to (25.923, 33.0) on WEST's east wall, beside where EAST's north wall ends: `verdict.valid` is false with the reason "opens onto a wall".
-226. Move to (25.923, 32.0), mid-wall: `verdict.valid` is true.
-227. Click (25.923, 32.0): the door blueprint is placed.
+225. Pick Build, then Door, and move to (-34.077, -37) on WEST's east wall, beside where EAST's north wall ends: `verdict.valid` is false with the reason "opens onto a wall".
+226. Move to (-34.077, -38), mid-wall: `verdict.valid` is true.
+227. Click (-34.077, -38): the door blueprint is placed.
 228. Press Esc until `tool` is `none`.
 229. Supply every site: `/api/dev/give?material=Wood&n=5000&where=site`.
 230. Run time, `/api/dev/time?speed=3`, until every wall and the door read `Built`.
 231. Click the Rooms toggle: two room tints, one on each foundation, each with its room name.
 232. In a fresh game, turn reveal on and make WEST and EAST as in steps 137 and 138.
-233. Pick Wall (Standard) at zoom 12 and click (26, 30): `status.pointCount` is 1.
-234. Click (20, 30): `status.pointCount` is 2.
-235. Click (20, 34): `status.pointCount` is 3.
-236. Click (26, 34): `status.pointCount` is 4.
-237. Click (26, 30): a toast reads "Wall placed" with "4 segments (Wood)", hosted on WEST_ID.
-238. Pick Build, then Window, and click (25.898, 32.0) on WEST's east wall: the window blueprint is placed.
-239. Pick Wall (Standard) and click (26, 34): `status.pointCount` is 1.
-240. Click (31, 34): `wall.hostFoundation` is EAST_ID.
-241. Click (31, 30): `status.pointCount` is 3.
-242. Click (26, 30): `status.pointCount` is 4.
-243. Move to (26, 34): `verdict.valid` is false with the reason "wall: an opening is in the way", EAST's west wall running back to back with the window's wall.
+233. Pick Wall (Standard) at zoom 12 and click (-34, -40): `status.pointCount` is 1.
+234. Click (-40, -40): `status.pointCount` is 2.
+235. Click (-40, -36): `status.pointCount` is 3.
+236. Click (-34, -36): `status.pointCount` is 4.
+237. Click (-34, -40): a toast reads "Wall placed" with "4 segments (Wood)", hosted on WEST_ID.
+238. Pick Build, then Window, and click (-34.102, -38) on WEST's east wall: the window blueprint is placed.
+239. Pick Wall (Standard) and click (-34, -36): `status.pointCount` is 1.
+240. Click (-29, -36): `wall.hostFoundation` is EAST_ID.
+241. Click (-29, -40): `status.pointCount` is 3.
+242. Click (-34, -40): `status.pointCount` is 4.
+243. Move to (-34, -36): `verdict.valid` is false with the reason "wall: an opening is in the way", EAST's west wall running back to back with the window's wall.
 244. Press Esc: a toast reads "Wall placed" with "3 segments (Wood)", on EAST_ID.
 245. In a fresh game, turn reveal on and make WEST and EAST as in steps 137 and 138.
 246. Wall WEST as in steps 233 to 237: a toast reads "Wall placed" with "4 segments (Wood)".
-247. Click (26, 30): `status.pointCount` is 1.
-248. Click (31, 30): `status.pointCount` is 2.
-249. Click (31, 34): `status.pointCount` is 3.
-250. Click (26, 34): `status.pointCount` is 4.
-251. Click (26, 30): a toast reads "Wall placed" with "4 segments (Wood)", hosted on EAST_ID, and no click was refused.
-252. Pick Build, then Door, and move to (25.898, 32.0): `verdict.valid` is false with the reason "opens onto a wall".
-253. Move to (26.102, 32.0): `verdict.valid` is false with the reason "opens onto a wall".
-254. Pick Window and move to (25.898, 32.0): `verdict.valid` is false with the reason "opens onto a wall".
-255. Move to (26.102, 32.0): `verdict.valid` is false with the reason "opens onto a wall".
+247. Click (-34, -40): `status.pointCount` is 1.
+248. Click (-29, -40): `status.pointCount` is 2.
+249. Click (-29, -36): `status.pointCount` is 3.
+250. Click (-34, -36): `status.pointCount` is 4.
+251. Click (-34, -40): a toast reads "Wall placed" with "4 segments (Wood)", hosted on EAST_ID, and no click was refused.
+252. Pick Build, then Door, and move to (-34.102, -38): `verdict.valid` is false with the reason "opens onto a wall".
+253. Move to (-33.898, -38): `verdict.valid` is false with the reason "opens onto a wall".
+254. Pick Window and move to (-34.102, -38): `verdict.valid` is false with the reason "opens onto a wall".
+255. Move to (-33.898, -38): `verdict.valid` is false with the reason "opens onto a wall".
 256. Press Esc until `tool` is `none`.
 257. Supply every site: `/api/dev/give?material=Wood&n=5000&where=site`.
 258. Run time, `/api/dev/time?speed=3`, until all eight walls read `Built`.
 259. Click the Rooms toggle: two room tints, one on each foundation.
-260. In a fresh game, turn reveal on and make a built foundation turned 28.7 degrees, `/api/dev/foundation?pts=40,30;43.509,31.921;41.588,35.43;38.079,33.509&material=Wood&built=1`.
-261. Make its neighbour across the edge from (43.509, 31.921) to (41.588, 35.43), `/api/dev/foundation?pts=43.509,31.921;47.017,33.842;45.096,37.351;41.588,35.43&material=Wood&built=1`.
-262. Pick Wall (Standard) at zoom 12 and click (43.509, 31.921): `status.pointCount` is 1.
-263. Click (40, 30): `status.pointCount` is 2.
-264. Click (38.079, 33.509): `status.pointCount` is 3.
-265. Click (41.588, 35.43): `status.pointCount` is 4.
+260. In a fresh game, turn reveal on and make a built foundation turned 28.7 degrees, `/api/dev/foundation?pts=-20,-40;-16.491,-38.079;-18.412,-34.57;-21.921,-36.491&material=Wood&built=1`.
+261. Make its neighbour across the edge from (-16.491, -38.079) to (-18.412, -34.57), `/api/dev/foundation?pts=-16.491,-38.079;-12.983,-36.158;-14.904,-32.649;-18.412,-34.57&material=Wood&built=1`.
+262. Pick Wall (Standard) at zoom 12 and click (-16.491, -38.079): `status.pointCount` is 1.
+263. Click (-20, -40): `status.pointCount` is 2.
+264. Click (-21.921, -36.491): `status.pointCount` is 3.
+265. Click (-18.412, -34.57): `status.pointCount` is 4.
 266. Press Enter: a toast reads "Wall placed" with "3 segments (Wood)".
-267. Click (43.509, 31.921): `status.pointCount` is 1.
-268. Click (47.017, 33.842): `status.pointCount` is 2.
-269. Click (45.096, 37.351): `status.pointCount` is 3.
-270. Click (41.588, 35.43): `status.pointCount` is 4.
+267. Click (-16.491, -38.079): `status.pointCount` is 1.
+268. Click (-12.983, -36.158): `status.pointCount` is 2.
+269. Click (-14.904, -32.649): `status.pointCount` is 3.
+270. Click (-18.412, -34.57): `status.pointCount` is 4.
 271. Press Enter: a toast reads "Wall placed" with "3 segments (Wood)", and no click was refused.
 272. Press Esc until `tool` is `none`.
 273. Supply every site: `/api/dev/give?material=Wood&n=5000&where=site`.

@@ -15,9 +15,9 @@ The test item is `TestPartsBox`: a box 1.2 m wide (local x), 0.6 m deep and 0.8 
 
 Read Bob's `id`, `x` and `y` from `/api/state?what=colonists` (BID, BX, BY) and pick a row of open ground near him; call its west end RX,RY.
 
-Obstacles and refusals (steps 34 on), at the Quick Start landing on open ground clear of trees: kill every box; spawn a `TestPartsBox` at `80,13` turned 30 and a `TestClearanceBench` (a bench 1.6 m by 0.5 m keeping a strip 0.6 m deep clear along its front, +y at turn 0) at `80,17` turned 0; `package?def=TestPartsBox&at=74,17&target=87,17.5` (a crate waiting to be installed at 87,17.5); `walls?pts=88.5,11;88.5,15&host=0&built=1`; `foundation?pts=76,16;90,16;90,19;76,19&material=Wood&built=1`. Select Bob, click Draft in his panel, and `teleport?colonist=<BID>&to=77,13`. To order him to a point, jump the camera there at zoom 6 and right-click the window's centre. After step 35, `time?speed=0`, so no colonist installs the crate.
+Obstacles and refusals (steps 34 on), at the Quick Start landing on open ground clear of trees: kill every box; spawn a `TestPartsBox` at `68,62` turned 30 and a `TestClearanceBench` (a bench 1.6 m by 0.5 m keeping a strip 0.6 m deep clear along its front, +y at turn 0) at `68,66` turned 0; `package?def=TestPartsBox&at=62,66&target=75,66.5` (a crate waiting to be installed at 75,66.5); `walls?pts=76.5,60;76.5,64&host=0&built=1`; `foundation?pts=64,65;78,65;78,68;64,68&material=Wood&built=1`. Select Bob, click Draft in his panel, and `teleport?colonist=<BID>&to=65,62`. To order him to a point, jump the camera there at zoom 6 and right-click the window's centre. After step 35, `time?speed=0`, so no colonist installs the crate.
 
-Placed items (steps 87 on), on open ground clear of trees near Bob, PX,PY the centre of the Crafting Area (-13,-31 at the Quick Start landing, a clearing beside the drop), with the box and the shelf 2.5 m and 5 m east of it; `time?speed=1` and Bob working on his own (not drafted).
+Placed items (steps 87 on), on open ground clear of trees near Bob, PX,PY the centre of the Crafting Area (-21,-31 at the Quick Start landing, a clearing beside the drop), with the box and the shelf 2.5 m and 5 m east of it; `time?speed=1` and Bob working on his own (not drafted).
 
 Pending install (steps 107 to 113): TX,TY is a spot on open ground 3 m or more from the other items with no tree canopy over it, so the installed box is seen whole; try `<PX+2.5>,<PY-4>` and check it in a screenshot, moving it a few metres if a canopy covers it.
 
@@ -85,13 +85,13 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 32. Press on the ground, drag onto the HUD and release there, then move over the ground: the ghost follows the pointer and doesn't turn.
 33. Press on the ground and right-click while holding it, then release the left button: placement ends and nothing is selected.
 34. Order Bob to `83,13`, past the box on a straight line through it: he walks round it, never through it.
-35. Order him back to `77,13`: he walks round it again.
+35. Order him back to `65,62`: he walks round it again.
 36. Start placing a `TestPartsBox`: its ghost follows the pointer.
 37. Press E until `what=placement` reads `turnDegrees` 0: the ghost's red front faces down.
 38. Move the pointer onto the box at `80.3,13`: the ghost reads red with "Overlaps an item" beside it (`what=placement` `valid` false, `reason` "Overlaps an item").
 39. Move it onto the crate's target at `87.3,17.5`: red with "Overlaps an item".
-40. Move it across the built wall at `88.5,13`: red with "A wall is in the way".
-41. Move it in front of the bench at `80,17.6`: red with "Too close".
+40. Move it across the built wall at `76.5,62`: red with "A wall is in the way".
+41. Move it in front of the bench at `68,66.6`: red with "Too close".
 42. Move it to `80,18.6`, past the bench's clearance: no label, `valid` true.
 43. Move it to `80,18.4`: it slides to `80,18.15`, flush against the clearance's edge, and stays valid.
 44. Move it to `81.25,17`: it slides to `81.4,17`, flush beside the bench's body, and stays valid.
@@ -105,8 +105,8 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 52. Move the pointer to `83,17.6`, through the bench's clearance and clear of its body: red with the same reason.
 53. Click there: no point is added (`status.pointCount` 1).
 54. Press Esc until the wall tool closes (`tool` `none`).
-55. `spawn?def=TestPartsBox&at=80.2,13&n=1&scatter=0`, into the box: a 400 naming "Overlaps an item".
-56. `spawn?def=TestPartsBox&at=80,17.6&n=1&scatter=0`, into the bench's clearance: a 400 naming "Too close".
+55. `spawn?def=TestPartsBox&at=68.2,62&n=1&scatter=0`, into the box: a 400 naming "Overlaps an item".
+56. `spawn?def=TestPartsBox&at=68,66.6&n=1&scatter=0`, into the bench's clearance: a 400 naming "Too close".
 57. Start placing `TestPartsAreas` (`curl.exe "http://127.0.0.1:<PORT>/api/dev/place?def=TestPartsAreas"`) and hold the pointer over open ground: under the see-through box lie its blue `front`, `side` and `back` use areas, each named on a dark plate, its clearance hatched with a dashed edge, and its collider in cyan.
 58. Press E: the box and its overlays turn together.
 59. Move the pointer onto a tree trunk: the box and every overlay turn red, with the reason beside it.
