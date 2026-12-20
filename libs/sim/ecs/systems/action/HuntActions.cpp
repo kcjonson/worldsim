@@ -29,8 +29,13 @@ namespace ecs {
 			LOG_DEBUG(Engine, "[Chain] Its kill's target is no huntable creature still about");
 			return DoStart::Ended;
 		}
-		// A walk that ended where the creature was last seen, with it gone from there, finds nothing to kill.
+		// A walk that ended where the creature was last seen, with it gone from there, finds nothing to kill. Out of sight,
+		// he has looked where he saw it and it is not there: that sighting is forgotten, so he takes the hunt up again only
+		// once he sees it.
 		if (!besideCreature(actor, target, true)) {
+			if (!inSight(actor.memory, creature)) {
+				actor.memory.forgetDynamicEntity(creature);
+			}
 			LOG_DEBUG(
 				Engine,
 				"[Chain] Entity %llu: the creature it hunts is not where it was last seen",
@@ -89,7 +94,7 @@ namespace ecs {
 		}
 		for (auto [entity, memory] : world->view<Memory>()) {
 			for (const EntityID creature : killed) {
-				memory.knownDynamicEntities.erase(creature);
+				memory.forgetDynamicEntity(creature);
 			}
 		}
 		killed.clear();

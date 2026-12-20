@@ -373,6 +373,9 @@ namespace ecs {
 			}
 		}
 
+		/// Forget a mover: it is dead, or he looked where he last saw it and it was gone.
+		void forgetDynamicEntity(EntityID entityId) { knownDynamicEntities.erase(entityId); }
+
 		/// Forget a world entity (e.g., when it's destroyed or proven stale)
 		void forgetWorldEntity(world::WorldPoint position, uint32_t defNameId) { removeEntity(placeKey(position, defNameId)); }
 

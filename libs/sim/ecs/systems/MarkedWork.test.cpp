@@ -749,22 +749,54 @@ namespace ecs::test {
 		EXPECT_EQ(carcassesDropped(), 0U);
 	}
 
-	// No known way to a deer is a verdict under the deer's own key, so it holds wherever the deer walks, and the mark
-	// reads unreachable as a place's does.
-	TEST_F(MarkedWorkTest, AHuntMarkWithNoKnownWayReadsUnreachableWhereverTheDeerGoes) {
+	// No known way to a deer is a verdict under the deer's own key, so it holds as the deer shifts about, and the mark
+	// reads unreachable as a place's does; once the deer walks out of the place there was no way to, it is forgotten.
+	TEST_F(MarkedWorkTest, AHuntMarkWithNoKnownWayReadsUnreachableUntilTheDeerWalksAway) {
 		const EntityID colonist = createColonist({0.0F, 0.0F}, {});
 		const EntityID deer = spawnDeer({6.0F, 0.0F}, colonist);
 		EXPECT_EQ(
 			verdictKeyOf(MoverKey{deer}, kLanding + glm::vec2(6.0F, 0.0F)), verdictKeyOf(MoverKey{deer}, kLanding + glm::vec2(30.0F, 9.0F))
 		);
-		world->getComponent<SourceReachMemo>(colonist)->recordVerdict(
-			creatureVerdictKey(deer), {.beliefVersion = world->getComponent<Memory>(colonist)->beliefVersion}, 0
+		world->getComponent<SourceReachMemo>(colonist)->recordCreatureVerdict(
+			deer, kLanding + glm::vec2(6.0F, 0.0F), {.beliefVersion = world->getComponent<Memory>(colonist)->beliefVersion}, 0
 		);
 		markDeer(deer);
 		ASSERT_TRUE(runUntil([&] { return marks->registry().find(MoverKey{deer})->wait == MarkWait::Unreachable; }, 40, colonist));
-		ecs::setPosition(*world, deer, kLanding + glm::vec2(30.0F, 9.0F));
+		ecs::setPosition(*world, deer, kLanding + glm::vec2(8.0F, 1.0F));
 		runUntil([] { return false; }, 40, colonist);
-		EXPECT_EQ(marks->registry().find(MoverKey{deer})->wait, MarkWait::Unreachable);
+		EXPECT_EQ(marks->registry().find(MoverKey{deer})->wait, MarkWait::Unreachable) << "a step or two keeps the verdict";
+		ecs::setPosition(*world, deer, kLanding + glm::vec2(30.0F, 9.0F));
+		EXPECT_TRUE(runUntil([&] { return marks->registry().find(MoverKey{deer})->wait == MarkWait::None; }, 120, colonist))
+			<< "the deer walked out of the place there was no way to, and its verdict stayed";
+	}
+
+	// Having walked to where he last saw the deer and found it gone, he forgets that sighting: he doesn't take the hunt up
+	// again at the same stale spot, and takes it up once he sees the deer again.
+	TEST_F(MarkedWorkTest, AHunterWhoFindsTheDeerGoneTakesItUpAgainOnlyOnceHeSeesIt) {
+		const EntityID			colonist = createColonist({0.0F, 0.0F}, {});
+		const EntityID			deer = spawnDeer({6.0F, 0.0F}, colonist);
+		const world::WorldPoint wentTo = kLanding + glm::vec2(40.0F, 0.0F);
+		ecs::setPosition(*world, deer, wentTo);
+		runUntil([] { return false; }, 90, deer);
+		markDeer(deer);
+		ASSERT_TRUE(runUntil([&] { return hunting(colonist); }, 600, deer)) << "precondition: he sets out for where he saw it";
+		ASSERT_TRUE(runUntil([&] { return !world->getComponent<Memory>(colonist)->knowsDynamicEntity(deer); }, 600, deer))
+			<< "he found it gone and kept the sighting";
+		int takenAgain = 0;
+		runUntil(
+			[&] {
+				takenAgain += hunting(colonist) ? 1 : 0;
+				return false;
+			},
+			300,
+			deer
+		);
+		EXPECT_EQ(takenAgain, 0) << "he took the hunt up again with nothing new seen";
+
+		world->getComponent<Memory>(colonist)->rememberDynamicEntity(
+			deer, assets::AssetRegistry::Get().getDefNameId(kDeer), wentTo, simulationSeconds(*world)
+		);
+		EXPECT_TRUE(runUntil([&] { return hunting(colonist); }, 600, deer)) << "seen again, the hunt was not taken up";
 	}
 
 } // namespace ecs::test

@@ -42,6 +42,7 @@
 #include "../VisionSystem.h"
 
 #include <assets/AssetRegistry.h>
+#include <assets/MemoryConfig.h>
 #include <assets/PriorityConfig.h>
 #include <queries/Facts.h>
 
@@ -487,11 +488,16 @@ namespace ecs {
 		}
 		// A fellow colonist is where he stands, as a `<from kind>` row finds him: the colony keeps track of its own.
 		const auto sighting = actor.memory.knownDynamicEntities.find(creature);
-		if (isColonyMember(*world, creature) || sighting == actor.memory.knownDynamicEntities.end() ||
-			sighting->second.lastSeenAt >= clockSeconds() - kInSightSeconds) {
+		if (isColonyMember(*world, creature) || sighting == actor.memory.knownDynamicEntities.end() || inSight(actor.memory, creature)) {
 			return live->point;
 		}
 		return sighting->second.lastKnownPosition;
+	}
+
+	bool ActionSystem::inSight(const Memory& memory, EntityID creature) const {
+		const auto	 sighting = memory.knownDynamicEntities.find(creature);
+		const double window = assets::MemoryConfig::Get().inSightGameMinutes() * kSimulationSecondsPerGameMinute;
+		return sighting != memory.knownDynamicEntities.end() && sighting->second.lastSeenAt >= clockSeconds() - window;
 	}
 
 	bool ActionSystem::claimForGo(const ChainActor& actor, const ChainTarget& target) {

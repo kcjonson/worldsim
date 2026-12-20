@@ -91,6 +91,11 @@ namespace ecs {
 		return {.column = static_cast<std::int64_t>(creature), .row = std::numeric_limits<std::int64_t>::min()};
 	}
 
+	/// The creature a creatureVerdictKey names; kInvalidEntity for any other key.
+	[[nodiscard]] inline EntityID creatureOfVerdictKey(const PlaceKey& key) {
+		return key.row == std::numeric_limits<std::int64_t>::min() ? static_cast<EntityID>(key.column) : kInvalidEntity;
+	}
+
 	/// The key a route's verdict on a target is held under (SourceReachMemo): a thing's or a storage container's place key,
 	/// a creature's own key, else the key of the point `at`.
 	[[nodiscard]] inline PlaceKey verdictKeyOf(const TargetIdentity& identity, world::WorldPoint at) {

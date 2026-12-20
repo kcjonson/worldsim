@@ -474,12 +474,12 @@ private:
 	/// reaches the other's own spot.
 	[[nodiscard]] bool besideCreature(const ChainActor& actor, const ChainTarget& target, bool follows) const;
 
-	/// Where the walker places the creature he walks to: a colony member, or one he has seen within kInSightSeconds (or
-	/// holds no sighting of), where it stands; else where he last saw it. None once it no longer exists.
+	/// Where the walker places the creature he walks to: a colony member, or one in his sight (or he holds no sighting
+	/// of), where it stands; else where he last saw it. None once it no longer exists.
 	[[nodiscard]] std::optional<world::WorldPoint> sightedAt(const ChainActor& actor, EntityID creature) const;
 
-	/// A sighting this recent is the creature in sight: vision passes come several times a game minute at every speed.
-	static constexpr double kInSightSeconds = 60.0;
+	/// He saw `creature` within the memory config's in-sight window (assets::MemoryConfig::inSightGameMinutes).
+	[[nodiscard]] bool inSight(const Memory& memory, EntityID creature) const;
 
 	/// The `do` step after the current `go`, which acts on what it walks to; null when the next step is anything else.
 	[[nodiscard]] const assets::DoStep* doStepAfterGo(const struct Task& task) const;
