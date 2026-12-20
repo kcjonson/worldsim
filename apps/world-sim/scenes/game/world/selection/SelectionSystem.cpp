@@ -1100,6 +1100,9 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 			anchorY = worldview::dynamicDrawKey(
 				assetRegistry, posed.defName, assetRegistry.templateRecord(templateId), appearance->traits.ageClass, drawnAt.y, appearance->scale
 			);
+			if (const std::optional<float> resting = worldview::restingDrawKey(posed.pose, world::WorldPoint(renderOrigin, glm::dvec2(0.0)))) {
+				anchorY = *resting;
+			}
 			outline.behindOwner = posed.motion != nullptr && !posed.motion->clips.empty();
 		}
 	}

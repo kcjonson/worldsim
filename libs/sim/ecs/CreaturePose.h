@@ -8,6 +8,7 @@
 
 #include <world/coordinates/WorldPoint.h>
 
+#include <cstdint>
 #include <optional>
 #include <string_view>
 
@@ -23,6 +24,15 @@ namespace ecs {
 		std::optional<world::WorldPoint> point;
 		/// Drawn facing this and not its FacingDirection: an item's front, or down for a sleeper.
 		std::optional<CardinalDirection> facing;
+		/// Metres above the ground it rests at (a mattress top); the view draws height up the screen.
+		float height = 0.0F;
+		/// The installed item it rests on, for its depth: what lies on an item is nearer the viewer than the item.
+		struct RestsOn {
+			uint32_t		  defNameId = 0;
+			world::WorldPoint position;
+			float			  turnRadians = 0.0F;
+		};
+		std::optional<RestsOn> restsOn;
 		/// Radians the sprite is turned by (a bed's turn), as ecs::Rotation turns.
 		float rotation = 0.0F;
 	};

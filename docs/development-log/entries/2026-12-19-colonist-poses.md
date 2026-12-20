@@ -33,6 +33,14 @@ A colonist is now drawn doing what he is doing. Motion clips gained held poses, 
 
 This work first had a sit clip, a use pose on the chair with a `lift` to the seat's height, and a sort rule that put a sitter behind a chair turned away. A seated colonist has four views and a chair stands at any turn, so on a chair turned between those views the two did not match. Sitting moved to its own branch (`kj/colonist-sitting`); the capability, the kind, the fact, and the eat's use claim stay here, unused.
 
+### Poses in the view's projection (follow-up, same day)
+
+Furniture is drawn planometric oblique: the ground plan flat, a metre of height 0.35 m up the screen (`heightRatio`). The first pass placed a sleeper on the ground plan and tuned him by eye, so he lay low on the mattress, and in a bed turned 90 degrees he sorted behind the bed and could not be seen.
+
+- A use pose has a `height` in metres (the Straw Bed's mattress top, 0.36). The renderer raises the creature by `height * heightRatio`, as it does a part; the hit-test, outline, and marker follow through `worldview::posedSprite`.
+- A creature resting on an item sorts just in front of that item's front-most depth strip (`worldview::restingDrawKey`), whatever its turn: of two solids one above the other, the higher is nearer.
+- Still outside the projection: the colonist himself is a straight-on front view about 1 m tall on screen, with no top of the head or shoulders. A lying or seated figure inherits that.
+
 ### Asset manager
 
 The detail pane has a clip picker and plays the variant for the facing shown.

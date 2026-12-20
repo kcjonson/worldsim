@@ -335,6 +335,7 @@ A creature running an action on the item is drawn at a point of the item, playin
 | motion | string | - | - | a motion clip's name | yes | Clip the creature plays (`sleep`). |
 | x | number | metres | 0 | - | no | Where it is drawn, in the item's frame, turning with the item as its use areas do. |
 | y | number | metres | 0 | - | no | As x. |
+| height | number | metres | 0 | 0 or more | no | How high above the ground the creature rests (a mattress top). Drawn up the screen by the view's `heightRatio`, as a part's height is; its depth is in front of the item. |
 | turns | bool | - | false | true, false | no | `true` (a bed): the creature is turned with the item and drawn facing down. `false`: it stays upright and faces the item's front, its +y side, to the nearest of the four directions. |
 
 ## Examples

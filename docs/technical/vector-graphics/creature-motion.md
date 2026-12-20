@@ -66,7 +66,7 @@ A part's drives apply in the order written, each onto what the earlier ones left
 Each frame, for a creature with an `AnimationState`:
 
 1. Moving: `walk`.
-2. Otherwise the clip of what it is doing, from `ecs::creaturePose`: the furniture it is using names one with `<usePose motion="sleep">` (and puts the creature on the mattress), else the running action names one with `<action motion="work">`. An action that is `asleep` draws the down facing, so a sleeper lies face up whichever way he walked in.
+2. Otherwise the clip of what it is doing, from `ecs::creaturePose`: the furniture it is using names one with `<usePose motion="sleep">` (and puts the creature on the mattress: at the pose's point on the ground plan, raised up the screen by its `height` times the view's `heightRatio` as a furniture part is, and sorted just in front of the item's front-most depth strip at any turn, since what lies on an item is nearer the viewer than the item), else the running action names one with `<action motion="work">`. An action that is `asleep` draws the down facing, so a sleeper lies face up whichever way he walked in.
 3. Otherwise none: the rest pose, on the instanced path.
 
 The clip is looked up as `name + facing suffix`, then `name`. A new clip starts at phase 0. The clock runs at the game's speed and stops with it, so a paused sleeper holds still mid-breath.

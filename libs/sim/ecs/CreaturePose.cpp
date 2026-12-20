@@ -52,6 +52,8 @@ namespace ecs {
 		const float			   cosine = std::cos(item->turnRadians);
 		const float			   sine = std::sin(item->turnRadians);
 		pose.motion = use.motion;
+		pose.height = use.height;
+		pose.restsOn = CreaturePose::RestsOn{.defNameId = target.defNameId, .position = item->position, .turnRadians = item->turnRadians};
 		pose.point = item->position + glm::vec2{use.point.x * cosine - use.point.y * sine, use.point.x * sine + use.point.y * cosine};
 		if (use.turns) {
 			pose.facing = CardinalDirection::Down;

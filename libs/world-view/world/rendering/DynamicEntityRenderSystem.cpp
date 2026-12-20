@@ -19,6 +19,7 @@
 #include "assets/MotionEval.h"
 #include "assets/placement/WorldDepthSort.h"		// computeAnchorY (canonical ground-contact rule)
 #include "world/rendering/PackagedLayout.h"			// shared crate+item placement (no drift)
+#include "world/rendering/PosedSprite.h"
 #include "world/rendering/PileLayout.h"				// shared loose-pile placement (no drift)
 #include "world/rendering/TemplateBounds.h"
 
@@ -135,6 +136,10 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         placed.scale = appearance.scale;
         placed.colorTint = appearance.colorTint;
         placed.anchorY = worldview::dynamicDrawKey(assetRegistry, defName, templateRecord, placed.traits.ageClass, placed.position.y, placed.scale);
+        if (const std::optional<float> resting = worldview::restingDrawKey(pose, originPoint)) {
+            placed.anchorY = *resting;
+        }
+        placed.position.y -= worldview::poseRise(pose);  // on a mattress: drawn at its top, sorted where it lies on the ground
 
         // Motion: the walk clip while it moves, else the clip of what it is doing, else the rest pose on the
         // fast instanced path. The clip's cycle runs at the player's speed, by metres walked or by seconds.

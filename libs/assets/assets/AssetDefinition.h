@@ -348,6 +348,8 @@ namespace assets {
 	struct UsePose {
 		std::string motion;
 		glm::vec2	point{0.0F};
+		/// Metres above the ground the creature rests at (a mattress top), drawn by the view's heightRatio.
+		float height = 0.0F;
 		/// The creature turns with the item and faces down (a bed); otherwise it stays upright and faces the item's
 		/// front, its +y (a chair).
 		bool turns = false;

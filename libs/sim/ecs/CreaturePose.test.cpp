@@ -48,7 +48,7 @@ namespace {
 	  protected:
 		void SetUp() override {
 			registerItem(kChair, assets::UsePose{.motion = "sit", .point = {0.0F, 0.25F}});
-			registerItem(kBed, assets::UsePose{.motion = "sleep", .point = {0.5F, 0.0F}, .turns = true});
+			registerItem(kBed, assets::UsePose{.motion = "sleep", .point = {0.5F, 0.0F}, .height = 0.36F, .turns = true});
 			registerItem(kBench, std::nullopt);
 			items = &world.registerSystem<PlacedItemSystem>();
 			creature = world.createEntity();
@@ -148,7 +148,7 @@ TEST(FacingOfFrontTest, ReadsTheNearestOfTheFourDirections) {
 	EXPECT_EQ(facingOfFront(-40.0F * degree), CardinalDirection::Down);
 }
 
-// A bed lays him at its point, turned as it is, drawn facing down.
+// A bed lays him at its point and its height, turned as it is, drawn facing down.
 TEST_F(CreaturePoseTest, ABedTurnsHimWithIt) {
 	walkedTo(kBed, {5.0F, 5.0F}, kQuarterTurn);
 	doing(working, TaskState::Arrived);
@@ -159,4 +159,8 @@ TEST_F(CreaturePoseTest, ABedTurnsHimWithIt) {
 	EXPECT_NEAR(metersFromLanding(*lying.point).y, 5.5F, 1e-4F);
 	EXPECT_EQ(lying.facing, CardinalDirection::Down);
 	EXPECT_FLOAT_EQ(lying.rotation, kQuarterTurn);
+	EXPECT_FLOAT_EQ(lying.height, 0.36F);
+	ASSERT_TRUE(lying.restsOn.has_value());
+	EXPECT_NEAR(metersFromLanding(lying.restsOn->position).y, 5.0F, 1e-4F);
+	EXPECT_FLOAT_EQ(lying.restsOn->turnRadians, kQuarterTurn);
 }
