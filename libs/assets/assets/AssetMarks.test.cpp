@@ -298,7 +298,7 @@ TEST_F(MarkedPlantsFixture, ChunkPlacedAgainDrawsItsMarks) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
 
-	const world::ChunkCoordinate coord{world::Sheet::Main, -4, 5};
+	const world::ChunkCoordinate coord{world::Sheet::Main, 4, 5};
 	const world::WorldPoint		 bush = world::WorldPoint(coord, glm::dvec2(0.0)) + glm::vec2{20.0F, 30.0F};
 	executor.setMark(bush, "MarkedBush", "harvest");
 	EXPECT_EQ(executor.drawnMark(bush, "MarkedBush"), "harvest") << "kept while the chunk isn't placed";
@@ -339,7 +339,7 @@ TEST_F(MarkedPlantsFixture, UnmarkingDrawsItUnmarkedAndBakesItsRegionAgain) {
 TEST_F(MarkedPlantsFixture, MarkingAndUnmarkingMoveTheIndexRevision) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
-	const world::ChunkCoordinate coord{world::Sheet::Main, -2, 1};
+	const world::ChunkCoordinate coord{world::Sheet::Main, 5, 1};
 	const world::WorldPoint		 corner(coord, glm::dvec2(0.0));
 	const world::WorldPoint		 tree = corner + glm::vec2{12.0F, 12.0F};
 	const world::WorldPoint		 bush = corner + glm::vec2{40.0F, 40.0F};
