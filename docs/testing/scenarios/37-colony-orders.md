@@ -2,7 +2,7 @@
 
 **Status:** ready  
 **Last verified:** 2026-12-19, wild animals steps 1-6 and 8-12 pass; step 7 not run (WOR-1474); hunting steps 1-11 pass;
-2026-12-20, mining steps 1-13 pass (Debug); badges at far zoom steps 1-3 and 5-8 pass, step 4 covered by the BadgeClusters unit test (RelWithDebInfo)
+2026-12-20, mining steps 1-13 pass (Debug); badges at far zoom steps 1-7 and 11-13 pass and 14 reads lint 0 (RelWithDebInfo); 8-10 passed on an earlier build of the branch
 
 Colony orders (epic WOR-1469). Spec: [colony-orders.md](../../design/game-systems/world/colony-orders.md),
 technical: [colony-orders.md](../../technical/colony-orders.md). Each section is its own pass; later work adds its
@@ -150,12 +150,19 @@ Drive the drags with `/api/input` (`ev=down,x,y&ev=move,x,y`, then a screenshot,
 
 Over a dense marked forest, badges of one order and one look that would overlap merge into one showing a count. Same
 launch as above; pause the clock (`/api/dev/time?speed=0`). Read the colonist's `x`,`y` from `/api/state?what=colonists`.
+Drive the drag with `/api/input` as in Order tools.
 
 1. `/api/dev/mark?kind=chop&box=<colonist x - 60>,<colonist y - 60>;<colonist x + 60>,<colonist y + 60>`: ok with a count in the hundreds.
-2. `/api/control?action=camera&x=<colonist x>&y=<colonist y>&zoom=0.25`: a dozen or so round badges with a number in place of the axe, none overlapping another; the numbers add up to the count.
+2. `/api/control?action=camera&x=<colonist x>&y=<colonist y>&zoom=0.25`: a couple of dozen round badges with a number in place of the axe, laid out in a loose grid, none overlapping another; the numbers add up to the count.
 3. With the colonist holding no axe, point at one: "Needs: Axe" beside it.
-4. Pan a little (`x=<colonist x + 10>`): the same badges with the same numbers, moved with the ground.
-5. `zoom=1`: many more, smaller counts, and lone trees show their axe badge.
-6. `zoom=3`: almost every badge is a single axe as before (an Oak shows its sign instead); only trees standing nearly on top of each other show a 2.
-7. Give the colonist an axe (`/api/dev/give?material=AxePrimitive&n=1&where=colonist`), resume a few seconds, pause: back at `zoom=0.25`, the badges are tan plates with dark numbers.
-8. `/api/dev/mark?clear=1`, pick Chop and drag across most of the forest at `zoom=0.25`: the preview reads as dashed badges with numbers, not a smear, and the label beside the pointer counts every tree. Release, then `/api/ui/lint`: count 0.
+4. Pan by 20 m (`x=<colonist x + 20>`): the same badges with the same numbers, moved with the ground.
+5. Back to `x=<colonist x>`. Note the badge nearest the colonist and its number, then take the nearest mark off (`/api/state?what=marks`, then `/api/dev/mark?kind=chop&at=<its x>,<its y>&clear=1`): one badge's number drops by one and every other badge is unchanged.
+6. `zoom=1`: many more, smaller counts, and lone trees show their axe badge.
+7. `zoom=3`: almost every badge is a single axe as before (an Oak shows its sign instead); only trees standing nearly on top of each other show a small count.
+8. Give the colonist an axe: `/api/dev/give?material=AxePrimitive&n=1&where=colonist`.
+9. Resume a few seconds (`/api/dev/time?speed=1`), then pause: `what=marks` reads them `ready`.
+10. Back at `zoom=0.25`: the badges are tan plates with dark numbers.
+11. `/api/dev/mark?clear=1`: every badge goes.
+12. Open Orders in the bottom bar and pick Chop.
+13. Press on one side of the forest and drag across most of it, holding the button (`ev=down,x,y&ev=move,x,y&ev=move,x,y`): dashed badges with numbers, not a smear, and the label beside the pointer counts every tree.
+14. Release (`ev=up,x,y`): the dashed badges become solid counted badges, and `/api/ui/lint` reads count 0.

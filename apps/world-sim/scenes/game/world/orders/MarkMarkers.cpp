@@ -16,11 +16,9 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cmath>
 #include <cstddef>
 #include <limits>
 #include <string>
-#include <tuple>
 #include <variant>
 #include <vector>
 
@@ -60,7 +58,6 @@ namespace world_sim {
 		// A merged badge's count, in the icon's place: its text size, shrunk to fit inside the rim when it holds many.
 		constexpr float kClusterCountTextScale = 0.8F;
 		constexpr float kClusterCountPaddingUiPx = 2.0F;
-		constexpr uint32_t kUnmerged = std::numeric_limits<uint32_t>::max();
 
 
 		[[nodiscard]] glm::vec4 vec4Of(cedar::Color color) { return {color.r, color.g, color.b, color.a}; }
@@ -109,73 +106,6 @@ namespace world_sim {
 				return "Can't reach";
 		}
 		return {};
-	}
-
-	void BadgeClusters::build(std::span<const BadgePoint> points, float diameter) {
-		current.clear();
-		pointCluster.clear();
-		for (uint32_t index = 0; index < points.size(); ++index) {
-			current.push_back({.centre = points[index].centre, .group = points[index].group, .count = 1, .first = index});
-			pointCluster.push_back(index);
-		}
-		if (!(diameter > 0.0F)) {
-			return;
-		}
-		const float limit = diameter * diameter;
-		// Cells a diameter wide only find the neighbours: everything within the diameter of a badge is in its cell or the
-		// eight round it, wherever the cells' edges fall.
-		const auto cellOf = [diameter](glm::vec2 centre) {
-			return std::pair{static_cast<int64_t>(std::floor(centre.x / diameter)), static_cast<int64_t>(std::floor(centre.y / diameter))};
-		};
-		const auto before = [](const Cell& left, const Cell& right) {
-			return std::tie(left.group, left.column, left.row) < std::tie(right.group, right.column, right.row);
-		};
-		while (true) {
-			cells.clear();
-			for (uint32_t index = 0; index < current.size(); ++index) {
-				const auto [column, row] = cellOf(current[index].centre);
-				cells.push_back({.column = column, .row = row, .group = current[index].group, .cluster = index});
-			}
-			std::ranges::sort(cells, before);
-			mergedInto.assign(current.size(), kUnmerged);
-			next.clear();
-			for (uint32_t index = 0; index < current.size(); ++index) {
-				if (mergedInto[index] != kUnmerged) {
-					continue;
-				}
-				const Cluster& seed = current[index];
-				const auto	   target = static_cast<uint32_t>(next.size());
-				mergedInto[index] = target;
-				glm::vec2 sum = seed.centre * static_cast<float>(seed.count);
-				uint32_t  count = seed.count;
-				const auto [column, row] = cellOf(seed.centre);
-				for (int64_t columnStep = -1; columnStep <= 1; ++columnStep) {
-					for (int64_t rowStep = -1; rowStep <= 1; ++rowStep) {
-						const Cell probe{.column = column + columnStep, .row = row + rowStep, .group = seed.group};
-						const auto [low, high] = std::equal_range(cells.begin(), cells.end(), probe, before);
-						for (auto cell = low; cell != high; ++cell) {
-							const Cluster& other = current[cell->cluster];
-							const glm::vec2 apart = other.centre - seed.centre;
-							if (mergedInto[cell->cluster] != kUnmerged || glm::dot(apart, apart) >= limit) {
-								continue;
-							}
-							mergedInto[cell->cluster] = target;
-							sum += other.centre * static_cast<float>(other.count);
-							count += other.count;
-						}
-					}
-				}
-				next.push_back({.centre = sum / static_cast<float>(count), .group = seed.group, .count = count, .first = seed.first});
-			}
-			for (uint32_t& cluster : pointCluster) {
-				cluster = mergedInto[cluster];
-			}
-			const bool merged = next.size() != current.size();
-			std::swap(current, next);
-			if (!merged) {
-				return;
-			}
-		}
 	}
 
 	bool markBadgeShows(
@@ -263,13 +193,20 @@ namespace world_sim {
 				kindColours.push_back(*::theme::colorNamed(kind.colour));
 			}
 		}
-		const cedar::Color dark = args.theme.get(tokens::color::bgVoid);
-		const cedar::Color waitingPlate = args.theme.get(tokens::color::bgPanelRaised);
-		const cedar::Color reasonText = args.theme.get(tokens::color::textBright);
+		BadgeStyle style{
+			.radius = kRadiusUiPx * args.uiScale,
+			.iconSize = kIconUiPx * args.uiScale,
+			.rimWidth = kRimUiPx * args.uiScale,
+			.lift = (kRadiusUiPx + kGapUiPx) * args.uiScale,
+			.dark = args.theme.get(tokens::color::bgVoid),
+			.waitingPlate = args.theme.get(tokens::color::bgPanelRaised),
+		};
+		const float screenPixelsPerMeter = args.camera.worldDistanceToScreen(1.0F, args.pixelsPerMeter);
+		style.cellSize = badgeCellSize(2.0F * style.radius, screenPixelsPerMeter);
+		style.diameterMeters = 2.0F * style.radius / screenPixelsPerMeter;
 
-		// The drag draws first, with the badge storage, which the marks then take over.
 		if (dragging) {
-			renderDrag(args);
+			renderDrag(args, style);
 		}
 		// The badges the drag's release would take off, gathered again only when its plan is worked out again.
 		if (!dragging) {
@@ -286,15 +223,13 @@ namespace world_sim {
 			}
 		}
 
-		const float			   radius = kRadiusUiPx * args.uiScale;
-		const float			   lift = radius + kGapUiPx * args.uiScale;
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		const ecs::Mark*	   hovered = nullptr;
 		cedar::Vec2			   hoveredAt{};
 		// Of the marks under the pointer, the one whose anchor (badge, or the thing's point when its own mark stands in)
 		// is nearest it, so overlapping canopies read the tree the pointer is closest to.
-		float								 hoveredDistance = std::numeric_limits<float>::max();
-		std::optional<world::WorldPoint>	 pointerWorld;
+		float							 hoveredDistance = std::numeric_limits<float>::max();
+		std::optional<world::WorldPoint> pointerWorld;
 		if (args.pointer.has_value()) {
 			pointerWorld = args.camera.screenToWorld(args.pointer->x, args.pointer->y, args.viewportW, args.viewportH, args.pixelsPerMeter);
 		}
@@ -313,22 +248,21 @@ namespace world_sim {
 			if (top == nullptr) {
 				continue;
 			}
-			cedar::Vec2 screen = args.camera.worldToScreen(mark.position + *top->offset, args.viewportW, args.viewportH, args.pixelsPerMeter);
-			screen.y -= lift;
-			const assets::MarkEntry&	   kind = args.entries.marks[mark.kind.index];
-			const bool					   waiting = mark.wait != ecs::MarkWait::None;
-			const assets::AssetDefinition* def = registry.getDefinition(registry.getDefName(mark.defNameId));
-			cedar::Color				   colour = args.theme.get(kindColours[mark.kind.index]);
+			const assets::MarkEntry& kind = args.entries.marks[mark.kind.index];
+			const bool				 waiting = mark.wait != ecs::MarkWait::None;
+			cedar::Color			 colour = args.theme.get(kindColours[mark.kind.index]);
 			if (args.preview != nullptr && !args.preview->tool.cancels() && args.preview->tool.kind != mark.kind) {
 				colour.a *= kOtherKindAlpha;
 			}
-			const Badge badge{.centre = screen, .mark = &mark, .top = top, .kindIndex = mark.kind.index, .colour = colour};
+			const world::WorldPoint badgePlace = mark.position + *top->offset;
 			if (std::ranges::binary_search(losing, *place)) {
 				// A pending change is not a placed mark, so it shows even where the thing's own mark stands in for the badge.
-				badges.push_back(badge);
-				badges.back().look = Look::Losing;
+				badges.push_back(
+					{.place = badgePlace, .mark = &mark, .top = top, .kindIndex = mark.kind.index, .look = Look::Losing, .colour = colour}
+				);
 				continue;
 			}
+			const assets::AssetDefinition* def = registry.getDefinition(registry.getDefName(mark.defNameId));
 			if (!top->spawned && !markBadgeShows(def, kind.id, top->lowest - top->highest, args.camera, args.pixelsPerMeter)) {
 				// The thing's own mark stands in for the badge; the pointer over the thing (its silhouette's hit
 				// region, as a click selects it) reads why it waits.
@@ -344,23 +278,59 @@ namespace world_sim {
 						std::ranges::any_of(silhouette->hitRegion, [&](const geometry::Ring& ring) {
 							return geometry::pointInPolygon(localMm, ring) == geometry::PointInPolygon::Inside;
 						});
-					const float distance = glm::length(fromThing) * args.camera.worldDistanceToScreen(1.0F, args.pixelsPerMeter);
+					const float distance = glm::length(fromThing) * screenPixelsPerMeter;
 					if (over && distance < hoveredDistance) {
 						hovered = &mark;
-						hoveredAt = screen;
+						hoveredAt = args.camera.worldToScreen(badgePlace, args.viewportW, args.viewportH, args.pixelsPerMeter);
+						hoveredAt.y -= style.lift;
 						hoveredDistance = distance;
 					}
 				}
 				continue;
 			}
-			badges.push_back(badge);
-			badges.back().look = waiting ? Look::Waiting : Look::Worked;
+			badges.push_back(
+				{.place = badgePlace,
+				 .mark = &mark,
+				 .top = top,
+				 .kindIndex = mark.kind.index,
+				 .look = waiting ? Look::Waiting : Look::Worked,
+				 .colour = colour}
+			);
 		}
-		// Badges are gathered off the screen too and merged before the view culls them, so a pan never changes a cluster.
+
+		// Binned on the ground, off the screen too, then culled: a pan or a mark elsewhere never changes a cluster.
+		clusters.begin(style.cellSize, style.diameterMeters);
+		for (uint32_t index = 0; index < badges.size(); ++index) {
+			clusters.add(badges[index].place, badges[index].kindIndex * kLooks + static_cast<uint32_t>(badges[index].look), index);
+		}
+		clusters.build();
+		const std::span<const BadgeClusters::Cluster> all = clusters.clusters();
+		if (clusterIds.size() < all.size()) {
+			clusterIds.resize(all.size());
+		}
+		const BadgeClusters::Cluster* hoveredCluster = nullptr;
+		for (std::size_t index = 0; index < all.size(); ++index) {
+			const BadgeClusters::Cluster& cluster = all[index];
+			if (!inView(args, style, cluster)) {
+				continue;
+			}
+			const Badge& badge = badges[clusters.members(cluster).front()];
+			cedar::Vec2	 centre = args.camera.worldToScreen(cluster.centre, args.viewportW, args.viewportH, args.pixelsPerMeter);
+			centre.y -= style.lift;
+			const char* id = cluster.count == 1 ? badge.top->badgeId.c_str() : clusterId(clusterIds, index, "mark-badge-cluster", cluster);
+			drawBadge(args, style, badge.look, badge.colour, badge.kindIndex, centre, cluster.count, id);
+			if (badge.look == Look::Waiting && args.pointer.has_value()) {
+				const float distance = glm::length(*args.pointer - glm::vec2(centre.x, centre.y));
+				if (distance <= style.radius && distance < hoveredDistance) {
+					hoveredCluster = &cluster;
+					hoveredAt = centre;
+					hoveredDistance = distance;
+				}
+			}
+		}
 		std::string reason;
-		if (const std::optional<uint32_t> cluster = drawBadges(args, std::numeric_limits<std::size_t>::max(), hoveredDistance)) {
-			hoveredAt = {clusters.clusters()[*cluster].centre.x, clusters.clusters()[*cluster].centre.y};
-			reason = clusterReason(*cluster);
+		if (hoveredCluster != nullptr) {
+			reason = clusterReason(*hoveredCluster);
 		} else if (hovered != nullptr) {
 			reason = markWaitReason(hovered->wait, ecs::toolToCut(registry.getDefinition(registry.getDefName(hovered->defNameId))));
 		}
@@ -371,12 +341,12 @@ namespace world_sim {
 		}
 		const float		  scale = kReasonTextScale * args.uiScale;
 		const float		  pad = kReasonPaddingUiPx * args.uiScale;
-		const cedar::Vec2 at{hoveredAt.x + radius + 2.0F * pad, hoveredAt.y - scale * kFontBaseSize * 0.5F};
+		const cedar::Vec2 at{hoveredAt.x + style.radius + 2.0F * pad, hoveredAt.y - scale * kFontBaseSize * 0.5F};
 		if (const cedar::FontRenderer* fonts = cedar::Primitives::getFontRenderer()) {
 			const glm::vec2 size = fonts->MeasureText(reason, scale);
 			cedar::Primitives::drawRect({
 				.bounds = {at.x - pad, at.y - pad, size.x + 2.0F * pad, std::max(size.y, scale * kFontBaseSize) + 2.0F * pad},
-				.style = {.fill = waitingPlate, .border = cedar::BorderStyle{.color = dark, .width = 1.0F * args.uiScale}},
+				.style = {.fill = style.waitingPlate, .border = cedar::BorderStyle{.color = style.dark, .width = 1.0F * args.uiScale}},
 				.id = "mark-badge-reason",
 				.key = kReasonKey,
 			});
@@ -385,141 +355,127 @@ namespace world_sim {
 			.text = reason,
 			.position = at,
 			.scale = scale,
-			.color = reasonText,
+			.color = args.theme.get(tokens::color::textBright),
 			.id = "mark-badge-reason",
 			.key = kReasonKey + 1,
 		});
 	}
 
-	std::optional<uint32_t> MarkMarkers::drawBadges(const RenderArgs& args, std::size_t cap, float& hoveredDistance) {
-		const float		   radius = kRadiusUiPx * args.uiScale;
-		const float		   iconSize = kIconUiPx * args.uiScale;
-		const float		   rimWidth = kRimUiPx * args.uiScale;
-		const float		   width = static_cast<float>(args.viewportW);
-		const float		   height = static_cast<float>(args.viewportH);
-		const cedar::Color dark = args.theme.get(tokens::color::bgVoid);
-		const cedar::Color waitingPlate = args.theme.get(tokens::color::bgPanelRaised);
-
-		badgePoints.clear();
-		for (const Badge& badge : badges) {
-			badgePoints.push_back({.centre = {badge.centre.x, badge.centre.y}, .group = badge.kindIndex * kLooks + static_cast<uint32_t>(badge.look)});
-		}
-		clusters.build(badgePoints, 2.0F * radius);
-
-		std::optional<uint32_t>				   hovered;
-		std::size_t							   drawn = 0;
-		const std::span<const BadgeClusters::Cluster> all = clusters.clusters();
-		for (uint32_t index = 0; index < all.size() && drawn < cap; ++index) {
-			const BadgeClusters::Cluster& cluster = all[index];
-			const cedar::Vec2			  centre{cluster.centre.x, cluster.centre.y};
-			if (centre.x < -radius || centre.y < -radius || centre.x > width + radius || centre.y > height + radius) {
-				continue;
-			}
-			++drawn;
-			const Badge&  badge = badges[cluster.first];
-			const bool	  merged = cluster.count > 1;
-			const char*	  id = merged ? "mark-badge-cluster" : badge.top->badgeId.c_str();
-			cedar::Color  content = dark;
-			switch (badge.look) {
-				// Worked: the kind's colour fills the plate under a dark icon. Waiting: a dark plate, the kind's colour
-				// in the rim and the icon, so the kind still reads and the two never look alike.
-				case Look::Worked:
-				case Look::Waiting: {
-					const bool waiting = badge.look == Look::Waiting;
-					cedar::Primitives::drawCircle(cedar::Primitives::CircleArgs{
-						.center = centre,
-						.radius = radius,
-						.style =
-							cedar::CircleStyle{
-								.fill = waiting ? waitingPlate : badge.colour,
-								.border = cedar::BorderStyle{.color = waiting ? badge.colour : dark, .width = rimWidth}
-							},
-						.id = id,
-						.key = kBadgeKey,
-					});
-					content = waiting ? badge.colour : dark;
-					break;
-				}
-				// To be taken off: hollow, the dark plate faint under a dashed rim in the kind's colour.
-				case Look::Losing:
-					drawPendingBadge(
-						centre, radius, withAlpha(waitingPlate, kPreviewPlateAlpha), badge.colour, rimWidth, args.uiScale, merged ? id : "mark-badge-losing"
-					);
-					content = merged ? badge.colour : withAlpha(badge.colour, kPreviewPlateAlpha);
-					break;
-				// To be placed: the kind's plate at preview strength under a dashed rim, the icon dark as on a placed badge.
-				case Look::Placing:
-					drawPendingBadge(
-						centre, radius, withAlpha(badge.colour, kPreviewPlateAlpha), badge.colour, rimWidth, args.uiScale, merged ? id : "order-preview-badge"
-					);
-					break;
-			}
-			if (merged) {
-				// The count in the icon's place and colour (full strength on a hollow plate, where a faint number would not
-				// read), shrunk to fit inside the rim.
-				const std::string count = std::to_string(cluster.count);
-				float			  scale = kClusterCountTextScale * args.uiScale;
-				if (const cedar::FontRenderer* fonts = cedar::Primitives::getFontRenderer()) {
-					const float room = 2.0F * (radius - rimWidth - kClusterCountPaddingUiPx * args.uiScale);
-					const float textWidth = fonts->MeasureText(count, scale).x;
-					if (textWidth > room) {
-						scale *= room / textWidth;
-					}
-				}
-				cedar::Primitives::drawText({
-					.text = count,
-					.position = {centre.x - radius, centre.y - radius},
-					.scale = scale,
-					.color = content,
-					.hAlign = cedar::HorizontalAlign::Center,
-					.vAlign = cedar::VerticalAlign::Middle,
-					.boxWidth = 2.0F * radius,
-					.boxHeight = 2.0F * radius,
-					.id = id,
-					.key = kIconKey,
-				});
-			} else {
-				const std::optional<cedar::FontRenderer::GlyphQuad> icon = args.icons.quad(
-					args.entries.marks[badge.kindIndex].icon, {centre.x - iconSize * 0.5F, centre.y - iconSize * 0.5F}, iconSize, vec4Of(content)
-				);
-				if (icon.has_value()) {
-					cedar::Primitives::drawGlyphs(&*icon, 1, kIconKey);
-				}
-			}
-			if (badge.look == Look::Waiting && args.pointer.has_value()) {
-				const float distance = glm::length(*args.pointer - cluster.centre);
-				if (distance <= radius && distance < hoveredDistance) {
-					hovered = index;
-					hoveredDistance = distance;
-				}
-			}
-		}
-		return hovered;
+	bool MarkMarkers::inView(const RenderArgs& args, const BadgeStyle& style, const BadgeClusters::Cluster& cluster) {
+		const cedar::Vec2 lowCorner = args.camera.worldToScreen(cluster.centre + cluster.low, args.viewportW, args.viewportH, args.pixelsPerMeter);
+		const cedar::Vec2 highCorner =
+			args.camera.worldToScreen(cluster.centre + cluster.high, args.viewportW, args.viewportH, args.pixelsPerMeter);
+		const cedar::Vec2 centre = args.camera.worldToScreen(cluster.centre, args.viewportW, args.viewportH, args.pixelsPerMeter);
+		const float		  left = std::min({lowCorner.x, highCorner.x, centre.x}) - style.radius;
+		const float		  right = std::max({lowCorner.x, highCorner.x, centre.x}) + style.radius;
+		const float		  top = std::min({lowCorner.y, highCorner.y, centre.y}) - style.lift - style.radius;
+		const float		  bottom = std::max({lowCorner.y, highCorner.y, centre.y}) - style.lift + style.radius;
+		return right >= 0.0F && bottom >= 0.0F && left <= static_cast<float>(args.viewportW) && top <= static_cast<float>(args.viewportH);
 	}
 
-	std::string MarkMarkers::clusterReason(uint32_t cluster) const {
+	const char*
+	MarkMarkers::clusterId(std::vector<std::string>& ids, std::size_t slot, std::string_view prefix, const BadgeClusters::Cluster& cluster) {
+		std::string& id = ids[slot];
+		id.assign(prefix);
+		id += '-';
+		id += std::to_string(cluster.cell.column);
+		id += '-';
+		id += std::to_string(cluster.cell.row);
+		id += '-';
+		id += std::to_string(cluster.group);
+		return id.c_str();
+	}
+
+	void MarkMarkers::drawBadge(
+		const RenderArgs& args, const BadgeStyle& style, Look look, cedar::Color colour, uint32_t kindIndex, cedar::Vec2 centre, uint32_t count,
+		const char* id
+	) const {
+		const bool	 merged = count > 1;
+		cedar::Color content = style.dark;
+		switch (look) {
+			// Worked: the kind's colour fills the plate under a dark icon. Waiting: a dark plate, the kind's colour in the
+			// rim and the icon, so the kind still reads and the two never look alike.
+			case Look::Worked:
+			case Look::Waiting: {
+				const bool waiting = look == Look::Waiting;
+				cedar::Primitives::drawCircle(cedar::Primitives::CircleArgs{
+					.center = centre,
+					.radius = style.radius,
+					.style =
+						cedar::CircleStyle{
+							.fill = waiting ? style.waitingPlate : colour,
+							.border = cedar::BorderStyle{.color = waiting ? colour : style.dark, .width = style.rimWidth}
+						},
+					.id = id,
+					.key = kBadgeKey,
+				});
+				content = waiting ? colour : style.dark;
+				break;
+			}
+			// To be taken off: hollow, the dark plate faint under a dashed rim in the kind's colour.
+			case Look::Losing:
+				drawPendingBadge(centre, style.radius, withAlpha(style.waitingPlate, kPreviewPlateAlpha), colour, style.rimWidth, args.uiScale, id);
+				content = merged ? colour : withAlpha(colour, kPreviewPlateAlpha);
+				break;
+			// To be placed: the kind's plate at preview strength under a dashed rim, the icon dark as on a placed badge.
+			case Look::Placing:
+				drawPendingBadge(centre, style.radius, withAlpha(colour, kPreviewPlateAlpha), colour, style.rimWidth, args.uiScale, id);
+				break;
+		}
+		if (!merged) {
+			const std::optional<cedar::FontRenderer::GlyphQuad> icon = args.icons.quad(
+				args.entries.marks[kindIndex].icon, {centre.x - style.iconSize * 0.5F, centre.y - style.iconSize * 0.5F}, style.iconSize,
+				vec4Of(content)
+			);
+			if (icon.has_value()) {
+				cedar::Primitives::drawGlyphs(&*icon, 1, kIconKey);
+			}
+			return;
+		}
+		// The count in the icon's place and colour (full strength on a hollow plate, where a faint number would not read),
+		// shrunk to fit inside the rim.
+		const std::string text = std::to_string(count);
+		float			  scale = kClusterCountTextScale * args.uiScale;
+		if (const cedar::FontRenderer* fonts = cedar::Primitives::getFontRenderer()) {
+			const float room = 2.0F * (style.radius - style.rimWidth - kClusterCountPaddingUiPx * args.uiScale);
+			const float textWidth = fonts->MeasureText(text, scale).x;
+			if (textWidth > room) {
+				scale *= room / textWidth;
+			}
+		}
+		cedar::Primitives::drawText({
+			.text = text,
+			.position = {centre.x - style.radius, centre.y - style.radius},
+			.scale = scale,
+			.color = content,
+			.hAlign = cedar::HorizontalAlign::Center,
+			.vAlign = cedar::VerticalAlign::Middle,
+			.boxWidth = 2.0F * style.radius,
+			.boxHeight = 2.0F * style.radius,
+			.id = id,
+			.key = kIconKey,
+		});
+	}
+
+	std::string MarkMarkers::clusterReason(const BadgeClusters::Cluster& cluster) const {
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		std::string			   shared;
 		bool				   mixed = false;
-		uint32_t			   count = 0;
-		for (std::size_t index = 0; index < badges.size(); ++index) {
-			if (clusters.clusterOf(index) != cluster) {
-				continue;
-			}
-			const ecs::Mark&  mark = *badges[index].mark;
+		for (const uint32_t member : clusters.members(cluster)) {
+			const ecs::Mark&  mark = *badges[member].mark;
 			const std::string reason = markWaitReason(mark.wait, ecs::toolToCut(registry.getDefinition(registry.getDefName(mark.defNameId))));
-			if (count == 0) {
+			if (shared.empty()) {
 				shared = reason;
 			} else if (reason != shared) {
 				mixed = true;
+				break;
 			}
-			++count;
 		}
 		// A shared reason reads as it does on a single badge; mixed ones, how many wait.
-		return mixed ? std::to_string(count) + " waiting" : shared;
+		return mixed ? std::to_string(cluster.count) + " waiting" : shared;
 	}
 
-	void MarkMarkers::renderDrag(const RenderArgs& args) {
+	void MarkMarkers::renderDrag(const RenderArgs& args, const BadgeStyle& style) {
 		const OrderPreview& preview = *args.preview;
 		const cedar::Color	tint = preview.tool.cancels() || preview.tool.kind.index >= kindColours.size()
 										   ? args.theme.get(tokens::color::textBright)
@@ -536,31 +492,51 @@ namespace world_sim {
 			});
 		}
 
-		// To be placed: the kind's plate at preview strength under a dashed rim, the icon dark as on a placed badge.
+		// To be placed. The things are binned by where they stand, needing no tops, once each time the plan or the cell
+		// size changes; a frame then reads only the clusters, and a top only for each badge drawn alone.
 		if (preview.plan->change == OrderChange::Mark) {
-			const float lift = (kRadiusUiPx + kGapUiPx) * args.uiScale;
-			badges.clear();
-			for (const OrderThing& thing : preview.plan->things) {
-				if (thing.kind.index >= args.entries.marks.size()) {
-					continue;
+			const std::pair<uint64_t, int64_t> binning{preview.planRevision, style.cellSize.nanometers()};
+			if (previewBinned != binning) {
+				previewBinned = binning;
+				previewClusters.begin(style.cellSize, style.diameterMeters);
+				for (uint32_t index = 0; index < preview.plan->things.size(); ++index) {
+					const OrderThing& thing = preview.plan->things[index];
+					if (thing.kind.index < args.entries.marks.size()) {
+						previewClusters.add(thing.point, thing.kind.index, index);
+					}
 				}
-				// A preview is not a placed mark: its badge shows even up close, where the thing's own mark would stand in.
-				const Top* top = thingTop(ecs::placeKey(thing.point, thing.defNameId), thing.point, thing.defNameId, args);
-				if (top == nullptr) {
-					continue;
-				}
-				cedar::Vec2 centre = args.camera.worldToScreen(thing.point + *top->offset, args.viewportW, args.viewportH, args.pixelsPerMeter);
-				centre.y -= lift;
-				badges.push_back({
-					.centre = centre,
-					.top = top,
-					.kindIndex = thing.kind.index,
-					.look = Look::Placing,
-					.colour = args.theme.get(kindColours[thing.kind.index]),
-				});
+				previewClusters.build();
 			}
-			float noHover = 0.0F;
-			drawBadges(args, kPreviewBadgeCap, noHover);
+			const std::span<const BadgeClusters::Cluster> all = previewClusters.clusters();
+			if (previewClusterIds.size() < all.size()) {
+				previewClusterIds.resize(all.size());
+			}
+			std::size_t drawn = 0;
+			for (std::size_t index = 0; index < all.size() && drawn < kPreviewBadgeCap; ++index) {
+				const BadgeClusters::Cluster& cluster = all[index];
+				if (!inView(args, style, cluster)) {
+					continue;
+				}
+				const OrderThing& thing = preview.plan->things[previewClusters.members(cluster).front()];
+				cedar::Vec2		  centre;
+				const char*		  id = "order-preview-badge";
+				if (cluster.count == 1) {
+					// A preview is not a placed mark: its badge shows even up close, where the thing's own mark would stand in.
+					const Top* top = thingTop(ecs::placeKey(thing.point, thing.defNameId), thing.point, thing.defNameId, args);
+					if (top == nullptr) {
+						continue;
+					}
+					centre = args.camera.worldToScreen(thing.point + *top->offset, args.viewportW, args.viewportH, args.pixelsPerMeter);
+				} else {
+					centre = args.camera.worldToScreen(cluster.centre, args.viewportW, args.viewportH, args.pixelsPerMeter);
+					id = clusterId(previewClusterIds, index, "order-preview-cluster", cluster);
+				}
+				centre.y -= style.lift;
+				++drawn;
+				drawBadge(args, style, Look::Placing, args.theme.get(kindColours[thing.kind.index]), thing.kind.index, centre, cluster.count, id);
+			}
+		} else {
+			previewBinned.reset();
 		}
 
 		// The count, on a solid panel plate with the tool's colour round it.
@@ -590,6 +566,5 @@ namespace world_sim {
 			.key = kCountKey + 1,
 		});
 	}
-
 
 } // namespace world_sim

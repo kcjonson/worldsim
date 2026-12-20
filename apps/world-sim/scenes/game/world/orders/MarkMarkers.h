@@ -7,9 +7,10 @@
 // pointer over the thing reads why instead. While an order tool drags, it draws what the release will do, each pending
 // change with a dashed rim: a badge it will place as the kind's plate at preview strength, a badge it will take off as a
 // hollow dark plate, and the rectangle and the count beside the pointer. Badges of one kind and one look that would
-// overlap on the screen merge into one at their centroid, showing how many it holds (BadgeClusters). It reads
+// overlap merge, cell by cell of a grid on the ground, into one showing how many it holds (BadgeClusters.h). It reads
 // MarkRegistry and the tool's plan and decides nothing; it draws with the blocked markers, in the same batched pass.
 
+#include "BadgeClusters.h"
 #include "OrderTool.h"
 
 #include <assets/Entries.h>
@@ -25,7 +26,6 @@
 #include <cstdint>
 #include <map>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -64,49 +64,6 @@ namespace world_sim {
 	[[nodiscard]] bool markBadgeShows(
 		const assets::AssetDefinition* def, std::string_view kind, float drawnHeight, const world::WorldCamera& camera, float pixelsPerMeter
 	);
-
-	/// A badge before merging: its centre on the screen (logical px), and its group, the kind and look it merges within.
-	struct BadgePoint {
-		glm::vec2 centre{0.0F};
-		uint32_t  group = 0;
-	};
-
-	/// Badges merged as map markers cluster: each badge in turn, in the order given, takes in the rest of its group whose
-	/// discs, `diameter` across, would overlap its own, and the merged badge sits at its members' centroid; the merged
-	/// badges are merged the same way again until none overlap. The result hangs on the badges' order and the distances
-	/// between them alone, never on where the screen's origin falls, so a pan moves the clusters without changing them.
-	/// Kept between frames to reuse its storage.
-	class BadgeClusters {
-	  public:
-		struct Cluster {
-			glm::vec2 centre{0.0F};
-			uint32_t  group = 0;
-			uint32_t  count = 0;
-			/// The first badge in it; the badge itself while it holds only one.
-			uint32_t first = 0;
-		};
-
-		void build(std::span<const BadgePoint> points, float diameter);
-
-		[[nodiscard]] std::span<const Cluster> clusters() const { return current; }
-		/// The index in clusters() of the cluster the badge at `point` went into.
-		[[nodiscard]] uint32_t clusterOf(std::size_t point) const { return pointCluster[point]; }
-
-	  private:
-		struct Cell {
-			int64_t	 column = 0;
-			int64_t	 row = 0;
-			uint32_t group = 0;
-			uint32_t cluster = 0;
-		};
-
-		std::vector<Cluster>  current;
-		std::vector<Cluster>  next;
-		std::vector<uint32_t> pointCluster;
-		/// Each current cluster's place in `next` while a pass merges them.
-		std::vector<uint32_t> mergedInto;
-		std::vector<Cell>	  cells;
-	};
 
 	class MarkMarkers {
 	  public:
@@ -163,38 +120,64 @@ namespace world_sim {
 		[[nodiscard]] const Top*
 		thingTop(const ecs::PlaceKey& target, world::WorldPoint position, uint32_t defNameId, const RenderArgs& args);
 
-		/// The drag's rectangle, its preview badges, and its count.
-		void renderDrag(const RenderArgs& args);
-
 		/// How a badge draws: the kind's plate (worked), the dark plate (waiting), hollow (the drag takes it off), or the
 		/// kind's plate at preview strength (the drag places it). A badge merges only with others of its kind and look.
 		enum class Look : uint8_t { Worked, Waiting, Losing, Placing };
-		static constexpr uint32_t kLooks = 4;
+		static constexpr uint32_t kLooks = static_cast<uint32_t>(Look::Placing) + 1;
 
-		/// A badge as gathered this frame, before merging. `mark` is null for one the drag places.
-		struct Badge {
-			cedar::Vec2		 centre{};
-			const ecs::Mark* mark = nullptr;
-			const Top*		 top = nullptr;
-			uint32_t		 kindIndex = 0;
-			Look			 look = Look::Worked;
-			cedar::Color	 colour;
+		/// The sizes, colours, and cell every badge draws with this frame.
+		struct BadgeStyle {
+			float			radius = 0.0F;
+			float			iconSize = 0.0F;
+			float			rimWidth = 0.0F;
+			/// From the place a badge stands over up to its centre.
+			float			lift = 0.0F;
+			cedar::Color	dark;
+			cedar::Color	waitingPlate;
+			world::CellSize cellSize = *world::CellSize::fromMillimeters(1000);
+			float			diameterMeters = 0.0F;
 		};
 
-		/// Merges this frame's `badges` and draws each cluster within the view, at most `cap` of them. Answers the index
-		/// of the waiting cluster under the pointer whose centre is nearest it, if nearer than `hoveredDistance`, which it
-		/// then lowers.
-		std::optional<uint32_t> drawBadges(const RenderArgs& args, std::size_t cap, float& hoveredDistance);
+		/// A placed mark's badge as gathered this frame, before merging: the thing's top it stands over.
+		struct Badge {
+			world::WorldPoint place;
+			const ecs::Mark*  mark = nullptr;
+			const Top*		  top = nullptr;
+			uint32_t		  kindIndex = 0;
+			Look			  look = Look::Worked;
+			cedar::Color	  colour;
+		};
 
-		/// What the pointer over the waiting cluster at `cluster` reads: its marks' reason when they share one, else how
-		/// many wait.
-		[[nodiscard]] std::string clusterReason(uint32_t cluster) const;
+		/// The drag's rectangle, its preview badges, and its count.
+		void renderDrag(const RenderArgs& args, const BadgeStyle& style);
+
+		/// One badge centred at `centre` on the screen: its look's plate, and its kind's icon, or `count` when it holds more
+		/// than one.
+		void drawBadge(
+			const RenderArgs& args, const BadgeStyle& style, Look look, cedar::Color colour, uint32_t kindIndex, cedar::Vec2 centre,
+			uint32_t count, const char* id
+		) const;
+
+		/// Whether a cluster's badge, or any of its members' places, reaches into the view.
+		[[nodiscard]] static bool inView(const RenderArgs& args, const BadgeStyle& style, const BadgeClusters::Cluster& cluster);
+
+		/// A merged badge's primitive id, from its cell and group, kept in `ids[slot]` for the frame.
+		[[nodiscard]] static const char*
+		clusterId(std::vector<std::string>& ids, std::size_t slot, std::string_view prefix, const BadgeClusters::Cluster& cluster);
+
+		/// What the pointer over a waiting cluster reads: its marks' reason when they share one, else how many wait.
+		[[nodiscard]] std::string clusterReason(const BadgeClusters::Cluster& cluster) const;
 
 		std::map<ecs::PlaceKey, Top> tops;
-		/// This frame's badges and their centres, kept to reuse their storage.
-		std::vector<Badge>		badges;
-		std::vector<BadgePoint> badgePoints;
-		BadgeClusters			clusters;
+		/// This frame's badges, their clusters, and the merged ones' ids, kept to reuse their storage.
+		std::vector<Badge>		 badges;
+		BadgeClusters			 clusters;
+		std::vector<std::string> clusterIds;
+		/// The drag's things to be marked, binned again only when the plan or the cell size changes, so a drag frame does
+		/// no work per thing; and the plan revision and cell size they were binned for.
+		BadgeClusters							 previewClusters;
+		std::optional<std::pair<uint64_t, int64_t>> previewBinned;
+		std::vector<std::string>				 previewClusterIds;
 		/// The places whose badges the drag's release would take off, sorted; kept to reuse its storage.
 		std::vector<ecs::PlaceKey> losing;
 		/// The preview plan's revision `losing` was gathered from.
