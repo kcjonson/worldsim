@@ -943,7 +943,7 @@ namespace ecs {
 	}
 
 	NavigationSystem::ObstacleKey NavigationSystem::colliderEntityKey(const ColliderEntityIndex::Entry& entry, std::uint32_t ring) {
-		const world::WorldPoint at = entry.placed.point;
+		const world::WorldPoint at = entry.placed.point(entry.chunk);
 		return {at.chunk(), at, entry.placed.defName, entry.entity, ring};
 	}
 
@@ -1701,7 +1701,7 @@ namespace ecs {
 			}
 			const std::span<const assets::CollisionShape> colliders = nav::placedObstacleColliders(*def, entry.placed.traits.ageClass);
 			for (std::uint32_t index = 0; index < colliders.size(); ++index) {
-				if (!nav::placedObstacleOutline(entry.placed, colliders[index], outline)) {
+				if (!nav::placedObstacleOutline(entry.chunk, entry.placed, colliders[index], outline)) {
 					continue;
 				}
 				gnav::NavInputPolygon ring{outline, true, nav::kProvenancePlaced};
@@ -1888,13 +1888,13 @@ namespace ecs {
 		const glm::vec2				 size	  = nav::offsetMeters(limit.query.size);
 		const geometry::Vec2i64		 centreMm = nav::sheetMillimeters(limit.centre);
 		everyChunkIn(limit.query, [&](world::ChunkCoordinate coord) {
-			for (const assets::PlacedEntity* e : placement->getChunkIndex(coord)->queryBox(low, size)) {
-				const world::WorldPoint at = e->point;
+			for (const assets::PlacedEntity* e : placement->getChunkIndex(coord)->queryBox(assets::metersInChunk(world::WorldGrid::active(), coord, low), size)) {
+				const world::WorldPoint at = e->point(coord);
 				ObstacleKey				key{at.chunk(), at, e->defName};
 				if (obstacleInMesh.contains(key)) {
 					continue;
 				}
-				std::optional<gnav::NavInputPolygon> ring = nav::placedObstacleRing(*e, registry);
+				std::optional<gnav::NavInputPolygon> ring = nav::placedObstacleRing(coord, *e, registry);
 				if (!ring.has_value()) {
 					continue;
 				}
@@ -2097,8 +2097,8 @@ namespace ecs {
 		}
 	}
 
-	bool NavigationSystem::placedObstacleInNavMesh(const assets::PlacedEntity& entity) const {
-		const world::WorldPoint at = entity.point;
+	bool NavigationSystem::placedObstacleInNavMesh(world::ChunkCoordinate chunk, const assets::PlacedEntity& entity) const {
+		const world::WorldPoint at = entity.point(chunk);
 		const auto				it = obstacleInMesh.find(ObstacleKey{at.chunk(), at, entity.defName});
 		return it != obstacleInMesh.end() && it->second >= 0;
 	}

@@ -194,7 +194,7 @@ namespace {
 			result.coord = coord;
 			PlacedEntity placed;
 			placed.defName = kTargetDefName;
-			placed.point = kLanding + at;
+			placed.offset = assets::ChunkOffset::of(kLanding + at);
 			result.spatialIndex.insert(placed);
 		}
 		for (auto& [coord, result] : byChunk) {

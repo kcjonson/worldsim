@@ -17,6 +17,8 @@
 #include <glm/vec2.hpp>
 
 #include <algorithm>
+#include <array>
+#include <cassert>
 #include <cmath>
 #include <map>
 #include <optional>
@@ -40,9 +42,13 @@ namespace assets {
 		}
 
 		// The chunk a chunk's records are filed under: the grid's, the column wrapped on a sheet that wraps, so the
-		// held chunks (placement's, the chunk manager's) and the grid's sweeps name the same entry.
-		world::ChunkCoordinate filedChunk(world::ChunkCoordinate coord) {
-			return world::WorldPoint(coord, glm::dvec2(0.0)).chunk();
+		// held chunks (placement's, the chunk manager's) and the grid's sweeps name the same entry. With no grid yet,
+		// nothing is filed and the chunk is its own.
+		world::ChunkCoordinate filedChunk(const std::optional<world::WorldGrid>& grid, world::ChunkCoordinate coord) {
+			if (!grid || !grid->wraps()) {
+				return coord;
+			}
+			return {coord.sheet(), static_cast<int32_t>(world::nanometers::floorModulo(coord.column(), grid->columnsAround())), coord.row()};
 		}
 
 		// Which of a candidate's numbers a draw is. Appending a draw keeps every other; renumbering them changes the world.
@@ -355,8 +361,8 @@ namespace assets {
 		return boost;
 	}
 
-	SpatialIndex PlacementExecutor::borderCandidates(const ChunkPlacementContext& context) const {
-		SpatialIndex border;
+	std::vector<PlacementExecutor::BorderStrip> PlacementExecutor::borderCandidates(const ChunkPlacementContext& context) const {
+		std::vector<BorderStrip> border;
 
 		// The farthest a relationship reaches each def it names from, by name so the candidates are filed in one order
 		std::map<std::string, float> reachByDef;
@@ -381,6 +387,9 @@ namespace assets {
 			sheetGrove.emplace(context.grid, context.worldSeed);
 		}
 		const auto size = static_cast<double>(world::kChunkSize);
+
+		// One strip a neighbour, in the order the neighbours are walked
+		std::array<std::optional<BorderStrip>, 9> strips;
 
 		for (const auto& [defName, reach] : reachByDef) {
 			const AssetDefinition* def = m_registry.getDefinition(defName);
@@ -412,14 +421,19 @@ namespace assets {
 					const uint64_t	 neighborSeed = draws::chunkSeed(context.grid, *neighbor, context.worldSeed);
 					const glm::vec2	 neighborOrigin(world::sheetMeters({*neighbor}));
 					const glm::dvec2 shift(static_cast<double>(columnSteps) * size, static_cast<double>(rowSteps) * size);
+					std::optional<BorderStrip>& strip = strips[static_cast<size_t>((rowSteps + 1) * 3 + columnSteps + 1)];
+					if (!strip) {
+						strip.emplace(BorderStrip{.shift = shift, .candidates = SpatialIndex{}});
+					}
 
-					// Files a spot of the neighbour's, in its metres, when it is in the neighbour's square, where the
+					// Files a spot of the neighbour's, in its frame, when it is in the neighbour's square, where the
 					// neighbour places it, and within reach of this chunk's
 					auto file = [&](glm::dvec2 inNeighbor, uint32_t number) {
-						if (inNeighbor.x < 0.0 || inNeighbor.y < 0.0 || inNeighbor.x >= size || inNeighbor.y >= size) {
+						const std::optional<ChunkOffset> offset = ChunkOffset::fromMeters(inNeighbor);
+						if (!offset) {
 							return;
 						}
-						const glm::dvec2 here = inNeighbor + shift;
+						const glm::dvec2 here = offset->meters() + shift;
 						const double	 outsideX = std::max({0.0 - here.x, 0.0, here.x - size});
 						const double	 outsideY = std::max({0.0 - here.y, 0.0, here.y - size});
 						if (outsideX * outsideX + outsideY * outsideY > static_cast<double>(reach) * reach) {
@@ -427,9 +441,9 @@ namespace assets {
 						}
 						PlacedEntity candidate;
 						candidate.defName = defName;
-						candidate.point = world::WorldPoint(*neighbor, inNeighbor);
+						candidate.offset = *offset;
 						candidate.candidate = number;
-						border.insert(candidate);
+						strip->candidates.insert(candidate);
 					};
 
 					const BaseSpan columns = baseSpan(columnSteps, stride, margin);
@@ -464,17 +478,22 @@ namespace assets {
 				}
 			}
 		}
+		for (std::optional<BorderStrip>& strip : strips) {
+			if (strip && strip->candidates.size() > 0) {
+				border.push_back(std::move(*strip));
+			}
+		}
 		return border;
 	}
 
 	void PlacementExecutor::placeEntityType(
-		const std::string&			 defName,
-		const ChunkPlacementContext& context,
-		uint64_t					 chunkSeed,
-		SpatialIndex&				 chunkIndex,
-		const SpatialIndex&			 border,
-		CrownRadii&					 crowns,
-		std::vector<PlacedEntity>&	 outEntities
+		const std::string&				defName,
+		const ChunkPlacementContext&	context,
+		uint64_t						chunkSeed,
+		SpatialIndex&					chunkIndex,
+		const std::vector<BorderStrip>& border,
+		CrownRadii&						crowns,
+		std::vector<PlacedEntity>&		outEntities
 	) const {
 		const auto* def = m_registry.getDefinition(defName);
 		if (def == nullptr) {
@@ -509,12 +528,12 @@ namespace assets {
 		const glm::dvec2 origin = world::sheetMeters({context.coord});
 		const glm::vec2	 originMeters(origin);
 		auto			 generationMeters = [&origin](glm::dvec2 inChunk) { return glm::vec2(origin + inChunk); };
-		auto			 pointAt = [&context](glm::dvec2 inChunk) { return world::WorldPoint(context.coord, inChunk); };
 
-		// Stamp a candidate's traits and template from its point (drawing nothing), so spacing can read its crown
+		// Stamp a candidate's traits and template from where it stands (drawing nothing), so spacing can read its crown
 		// before anything else is drawn for it.
-		auto resolve = [&](PlacedEntity& entity, glm::dvec2 inChunk) -> const ResolvedTemplate& {
-			entity.traits = placedTreeTraits(*def, context.grid, entity.point, generationMeters(inChunk), context.worldSeed);
+		auto resolve = [&](PlacedEntity& entity) -> const ResolvedTemplate& {
+			const glm::dvec2 inChunk = entity.offset.meters();
+			entity.traits = placedTreeTraits(*def, context.grid, context.coord, inChunk, generationMeters(inChunk), context.worldSeed);
 			ResolvedTemplate& tmpl = templates[classFirstSlot[entity.traits.ageClass] + entity.traits.variant];
 			if (!tmpl.resolved) {
 				tmpl.id = registry.templateId(defName, entity.traits);
@@ -540,7 +559,8 @@ namespace assets {
 			}
 			const float r = found->second;
 			const float k = def->placement.crownSpacing * tighten;
-			for (const PlacedEntity* other : chunkIndex.queryRadius(candidate.point, k * (r + crowns.largest))) {
+			const glm::dvec2 at = candidate.offset.meters();
+			for (const PlacedEntity* other : chunkIndex.queryRadius(at, k * (r + crowns.largest))) {
 				const auto otherCrown = crowns.byTemplate.find(other->templateId);
 				if (otherCrown == crowns.byTemplate.end() || otherCrown->second <= 0.0F) {
 					continue;
@@ -548,7 +568,7 @@ namespace assets {
 				const float		small = std::min(r, otherCrown->second);
 				const float		large = std::max(r, otherCrown->second);
 				const float		need = k * (r + otherCrown->second) * (0.5F + 0.5F * small / large);
-				const glm::vec2 d = world::offset(candidate.point, other->point);
+				const glm::vec2 d(other->offset.meters() - at);
 				if (d.x * d.x + d.y * d.y < need * need) {
 					return true;
 				}
@@ -578,14 +598,17 @@ namespace assets {
 
 		// Relationships multiply the spawn chance (entity-placement-system.md): an unmet requirement makes it 0, a
 		// nearby target of an affinity or an avoidance scales it by the strength or penalty. They read what the chunk
-		// has placed so far and the neighbours' candidates in the border strip.
+		// has placed so far and the neighbours' candidates in the border strip, all in frames: the chunk's own, and
+		// each neighbour's, a whole number of chunks from it.
 		const std::vector<ResolvedRelationship> relationships = resolveRelationships(*def);
 		const float								boost = mostBoost(relationships);
-		auto modifierAt = [&](world::WorldPoint point) {
+		auto modifierAt = [&](glm::dvec2 inChunk) {
 			float modifier = 1.0F;
 			for (const ResolvedRelationship& relationship : relationships) {
-				const bool nearby = chunkIndex.hasNearbyGroup(point, relationship.distance, relationship.targets) ||
-									border.hasNearbyGroup(point, relationship.distance, relationship.targets);
+				const bool nearby = chunkIndex.hasNearbyGroup(inChunk, relationship.distance, relationship.targets) ||
+									std::ranges::any_of(border, [&](const BorderStrip& strip) {
+										return strip.candidates.hasNearbyGroup(inChunk - strip.shift, relationship.distance, relationship.targets);
+									});
 				if (relationship.kind == RelationshipKind::Requires) {
 					if (!nearby) {
 						return 0.0F;
@@ -602,11 +625,14 @@ namespace assets {
 			sheetGrove.emplace(context.grid, context.worldSeed);
 		}
 
-		// An instance belongs to this chunk only inside its square (beyond it, to the
-		// neighbor), and never stands in water.
-		const auto size = static_cast<double>(world::kChunkSize);
-		auto	   isPlaceable = [&](glm::dvec2 inChunk) {
-			  return inChunk.x >= 0.0 && inChunk.y >= 0.0 && inChunk.x < size && inChunk.y < size && !context.isWater(pointAt(inChunk));
+		// An instance belongs to this chunk only inside its square (beyond it, to the neighbor), where it is stored to
+		// the micrometre, and never stands in water.
+		auto placeable = [&](glm::dvec2 inChunk) -> std::optional<ChunkOffset> {
+			const std::optional<ChunkOffset> offset = ChunkOffset::fromMeters(inChunk);
+			if (!offset || context.isWater(offset->meters())) {
+				return std::nullopt;
+			}
+			return offset;
 		};
 
 		// Spawn-point stride: one jittered tile per samplePitch-sized block. At the default 4 a
@@ -627,7 +653,7 @@ namespace assets {
 				}
 
 				// Skip water tiles - entities should not spawn in water
-				if (context.isWater(pointAt({localX + 0.5, localY + 0.5}))) {
+				if (context.isWater({localX + 0.5, localY + 0.5})) {
 					continue;
 				}
 
@@ -648,7 +674,7 @@ namespace assets {
 							if (checkX >= 0 && checkX < world::kChunkSize && checkY >= 0 && checkY < world::kChunkSize) {
 								const glm::vec2 center{originMeters.x + static_cast<float>(checkX) + 0.5F, originMeters.y + static_cast<float>(checkY) + 0.5F};
 								const world::Surface surface =
-									context.isWater(pointAt({checkX + 0.5, checkY + 0.5})) ? world::Surface::Water : context.landSurface(center);
+									context.isWater({checkX + 0.5, checkY + 0.5}) ? world::Surface::Water : context.landSurface(center);
 								if (world::surfaceToString(surface) == bp->nearTileType) {
 									foundNearby = true;
 								}
@@ -676,27 +702,27 @@ namespace assets {
 				switch (bp->distribution) {
 					case Distribution::Clumped: {
 						// The clump's relationships are read at its centre, so its own members never thin it
-						if (chance >= sampleChance.chance * modifierAt(pointAt(spot))) {
+						if (chance >= sampleChance.chance * modifierAt(spot)) {
 							break;
 						}
 						const Clump clump = clumpOf(sample, *bp);
 						for (int32_t member = 0; member < clump.size; ++member) {
 							const uint32_t	 number = sample.number | static_cast<uint32_t>(member);
 							const uint64_t	 memberKey = draws::candidateKey(chunkSeed, defKey, number);
-							const glm::dvec2 inChunk = memberSpot(memberKey, spot, clump.radius);
-							if (!isPlaceable(inChunk)) {
+							const std::optional<ChunkOffset> offset = placeable(memberSpot(memberKey, spot, clump.radius));
+							if (!offset) {
 								continue;
 							}
 							PlacedEntity entity;
 							entity.defName = defName;
-							entity.point = pointAt(inChunk);
+							entity.offset = *offset;
 							entity.candidate = number;
 							// A member stands only where a requirement holds
-							if (modifierAt(entity.point) <= 0.0F) {
+							if (modifierAt(offset->meters()) <= 0.0F) {
 								continue;
 							}
 							drawLook(entity, memberKey);
-							record(entity, resolve(entity, inChunk));
+							record(entity, resolve(entity));
 						}
 						break;
 					}
@@ -705,7 +731,8 @@ namespace assets {
 						// Poisson-style spacing: a single candidate per sampled tile,
 						// rejected if another of the same type already sits within
 						// minDistance.
-						if (!isPlaceable(spot)) {
+						const std::optional<ChunkOffset> offset = placeable(spot);
+						if (!offset) {
 							break;
 						}
 
@@ -718,16 +745,16 @@ namespace assets {
 						const float effMinDist = bp->spacing.minDistance * tighten;
 						PlacedEntity entity;
 						entity.defName = defName;
-						entity.point = pointAt(spot);
+						entity.offset = *offset;
 						entity.candidate = sample.number;
-						if (effMinDist > 0.0F && chunkIndex.hasNearby(entity.point, effMinDist, defName)) {
+						if (effMinDist > 0.0F && chunkIndex.hasNearby(offset->meters(), effMinDist, defName)) {
 							break;
 						}
-						const ResolvedTemplate& tmpl = resolve(entity, spot);
+						const ResolvedTemplate& tmpl = resolve(entity);
 						if (crowded(entity, tighten)) {
 							break;
 						}
-						if (chance >= sampleChance.chance * modifierAt(entity.point)) {
+						if (chance >= sampleChance.chance * modifierAt(offset->meters())) {
 							break;
 						}
 						drawLook(entity, sample.key);
@@ -738,18 +765,19 @@ namespace assets {
 					case Distribution::Uniform:
 					default: {
 						// Single entity at random position within tile
-						if (!isPlaceable(spot)) {
+						const std::optional<ChunkOffset> offset = placeable(spot);
+						if (!offset) {
 							break;
 						}
 						PlacedEntity entity;
 						entity.defName = defName;
-						entity.point = pointAt(spot);
+						entity.offset = *offset;
 						entity.candidate = sample.number;
-						if (chance >= sampleChance.chance * modifierAt(entity.point)) {
+						if (chance >= sampleChance.chance * modifierAt(offset->meters())) {
 							break;
 						}
 						drawLook(entity, sample.key);
-						record(entity, resolve(entity, spot));
+						record(entity, resolve(entity));
 						break;
 					}
 				}
@@ -758,7 +786,7 @@ namespace assets {
 	}
 
 	const SpatialIndex* PlacementExecutor::getChunkIndex(world::ChunkCoordinate coord) const {
-		auto it = m_chunkIndices.find(filedChunk(coord));
+		auto it = m_chunkIndices.find(filedChunk(m_grid, coord));
 		if (it != m_chunkIndices.end()) {
 			return &it->second;
 		}
@@ -767,9 +795,12 @@ namespace assets {
 
 	std::vector<PlacementExecutor::PlacedHit> PlacementExecutor::placedNear(world::WorldPoint center, float radius) const {
 		std::vector<PlacedHit> hits;
-		for (const world::ChunkCoordinate& chunk : world::WorldGrid::active().chunksNear(center, radius)) {
+		if (!m_grid) {
+			return hits;
+		}
+		for (const world::ChunkCoordinate& chunk : m_grid->chunksNear(center, radius)) {
 			if (const SpatialIndex* index = getChunkIndex(chunk)) {
-				for (const PlacedEntity* entity : index->queryRadius(center, radius)) {
+				for (const PlacedEntity* entity : index->queryRadius(metersInChunk(*m_grid, chunk, center), radius)) {
 					hits.push_back({chunk, entity});
 				}
 			}
@@ -779,9 +810,12 @@ namespace assets {
 
 	std::vector<PlacementExecutor::PlacedHit> PlacementExecutor::placedIn(world::WorldPoint low, glm::vec2 size) const {
 		std::vector<PlacedHit> hits;
-		for (const world::ChunkCoordinate& chunk : world::WorldGrid::active().chunksCovering(low, size)) {
+		if (!m_grid) {
+			return hits;
+		}
+		for (const world::ChunkCoordinate& chunk : m_grid->chunksCovering(low, size)) {
 			if (const SpatialIndex* index = getChunkIndex(chunk)) {
-				for (const PlacedEntity* entity : index->queryBox(low, size)) {
+				for (const PlacedEntity* entity : index->queryBox(metersInChunk(*m_grid, chunk, low), size)) {
 					hits.push_back({chunk, entity});
 				}
 			}
@@ -790,13 +824,13 @@ namespace assets {
 	}
 
 	void PlacementExecutor::unloadChunk(world::ChunkCoordinate coord) {
-		const world::ChunkCoordinate filed = filedChunk(coord);
+		const world::ChunkCoordinate filed = filedChunk(m_grid, coord);
 		m_chunkIndices.erase(filed);
 		m_staticRemovals.erase(filed);
 	}
 
 	const PlacementExecutor::StaticRemovals* PlacementExecutor::staticRemovals(world::ChunkCoordinate coord) const {
-		const auto it = m_staticRemovals.find(filedChunk(coord));
+		const auto it = m_staticRemovals.find(filedChunk(m_grid, coord));
 		return it != m_staticRemovals.end() ? &it->second : nullptr;
 	}
 
@@ -815,8 +849,8 @@ namespace assets {
 		// Create local spatial index (not stored in m_chunkIndices yet)
 		result.spatialIndex.clear();
 
-		const uint64_t	   chunkSeed = draws::chunkSeed(context.grid, context.coord, context.worldSeed);
-		const SpatialIndex border = borderCandidates(context);
+		const uint64_t				   chunkSeed = draws::chunkSeed(context.grid, context.coord, context.worldSeed);
+		const std::vector<BorderStrip> border = borderCandidates(context);
 
 		// Process entity types in dependency order
 		CrownRadii crowns;
@@ -836,7 +870,7 @@ namespace assets {
 		RemovedEntityKeys removed;
 		{
 			const std::lock_guard lock(removedEntitiesMutex);
-			const auto			  found = removedEntities.find(filedChunk(result.coord));
+			const auto			  found = removedEntities.find(filedChunk(result.grid, result.coord));
 			if (found == removedEntities.end()) {
 				return;
 			}
@@ -877,13 +911,17 @@ namespace assets {
 					// Kept only by an entity with no pool yet: one whose chunk is placed again keeps what harvesting left it
 					const uint64_t key = draws::candidateKey(chunkSeed, draws::nameKey(entity.defName), entity.candidate);
 					const uint32_t rolled = draws::wholeBetween(drawn(key, Draw::ResourcePool), harv.totalResourceMin, harv.totalResourceMax);
-					m_resourceCounts.try_emplace(makeEntityStateKey(entity.point, entity.defName), rolled);
+					m_resourceCounts.try_emplace(makeEntityStateKey(entity.point(result.coord), entity.defName), rolled);
 				}
 			}
 		}
 
+		assert((!m_grid || (m_grid->wraps() == result.grid.wraps() && m_grid->columnsAround() == result.grid.columnsAround())) &&
+			   "every chunk an executor holds is placed on one sheet");
+		m_grid = result.grid;
+
 		// A new index arrives with a bake of its own, so what is drawn of the chunk starts level with it.
-		const world::ChunkCoordinate filed = filedChunk(result.coord);
+		const world::ChunkCoordinate filed = filedChunk(m_grid, result.coord);
 		m_chunkIndices[filed] = std::move(result.spatialIndex);
 		m_staticRemovals.erase(filed);
 	}
@@ -892,6 +930,7 @@ namespace assets {
 		m_dependencyGraph.clear();
 		m_spawnOrder.clear();
 		m_chunkIndices.clear();
+		m_grid.reset();
 		m_staticRemovals.clear();
 		m_regrowthReadyAt.clear();
 		m_regrowthSweepSize = kMinRegrowthSweepSize;
@@ -908,32 +947,40 @@ namespace assets {
 	}
 
 	PlacementExecutor::EntityStateKey PlacementExecutor::makeEntityStateKey(world::WorldPoint point, uint32_t defNameId) {
-		return EntityStateKey{world::WorldGrid::active().cell(point, kEntityStateCellSize), defNameId};
+		constexpr uint32_t kCellMicrometers = 100'000;
+		constexpr uint32_t kCellsPerSide = ChunkOffset::kChunkMicrometers / kCellMicrometers;
+		const ChunkOffset  offset = ChunkOffset::of(point);
+		return EntityStateKey{
+			.chunk = point.chunk(),
+			.cellInChunk = (offset.yMicrometers() / kCellMicrometers) * kCellsPerSide + offset.xMicrometers() / kCellMicrometers,
+			.defNameId = defNameId,
+		};
 	}
 
 	bool PlacementExecutor::removeEntity(world::ChunkCoordinate coord, world::WorldPoint point, const std::string& defName) {
-		const world::ChunkCoordinate filed = filedChunk(coord);
+		const world::ChunkCoordinate filed = filedChunk(m_grid, coord);
 		auto						 it = m_chunkIndices.find(filed);
 		if (it == m_chunkIndices.end()) {
 			LOG_WARNING(Engine, "PlacementExecutor::removeEntity: Chunk (%d, %d) not found", coord.column(), coord.row());
 			return false;
 		}
 
-		const PlacedEntity* found = it->second.find(point, defName);
+		const PlacedEntity* found = it->second.find(metersInChunk(*m_grid, filed, point), defName);
 		if (found == nullptr) {
 			return false;
 		}
 		// The log records the stored point: the match allows 1 mm of slack, and the entry is
 		// how the nav mesh finds the entity's ring.
-		const world::WorldPoint stored = found->point;
+		const glm::dvec2		storedInChunk = found->offset.meters();
+		const world::WorldPoint stored = found->point(filed);
 		const uint32_t			candidate = found->candidate;
 		if (!found->isTallOccluder) {
 			const AssetDefinition* def = m_registry.getDefinition(defName);
 			StaticRemovals&		   removals = m_staticRemovals[filed];
 			SubRegionCounts&	   counts = def != nullptr && def->role == AssetRole::Groundcover ? removals.groundcover : removals.baked;
-			++counts[static_cast<size_t>(subChunkIndexOf(filed, stored))];
+			++counts[static_cast<size_t>(subChunkIndexOf(storedInChunk))];
 		}
-		it->second.remove(stored, defName);
+		it->second.remove(storedInChunk, defName);
 		forgetEntityState(stored, defName);
 		{
 			const std::lock_guard lock(removedEntitiesMutex);

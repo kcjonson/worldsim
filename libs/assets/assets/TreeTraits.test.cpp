@@ -101,11 +101,15 @@ namespace assets {
 		const world::WorldGrid::Scope scope(sheet);
 		const AssetDefinition		 def = agedTree();
 
-		const world::WorldPoint westOfSeam(world::ChunkCoordinate{world::Sheet::Main, -1, 0}, {511.95, 3.0});
-		const world::WorldPoint eastOfSeam(world::ChunkCoordinate{world::Sheet::Main, 0, 0}, {0.05, 3.0});
-		EXPECT_EQ(traitCell(sheet, westOfSeam), (TraitCell{.x = 256 * 5120 - 1, .y = 30}));
-		EXPECT_EQ(traitCell(sheet, eastOfSeam), (TraitCell{.x = 0, .y = 30}));
-		EXPECT_EQ(traitCell(sheet, world::WorldPoint(world::ChunkCoordinate{world::Sheet::Main, 255, 0}, {511.95, 3.0})), traitCell(sheet, westOfSeam));
+		const world::ChunkCoordinate westOfSeam{world::Sheet::Main, -1, 0};
+		EXPECT_EQ(traitCell(sheet, westOfSeam, {511.95, 3.0}), (TraitCell{.x = 256 * 5120 - 1, .y = 30}));
+		EXPECT_EQ(traitCell(sheet, {world::Sheet::Main, 0, 0}, {0.05, 3.0}), (TraitCell{.x = 0, .y = 30}));
+		EXPECT_EQ(traitCell(sheet, {world::Sheet::Main, 255, 0}, {511.95, 3.0}), traitCell(sheet, westOfSeam, {511.95, 3.0}));
+		{
+			// The sheet named is the one read: a grid that doesn't wrap, active, changes nothing
+			const world::WorldGrid::Scope unwrapped(world::WorldGrid::landingLaid());
+			EXPECT_EQ(traitCell(sheet, westOfSeam, {511.95, 3.0}), (TraitCell{.x = 256 * 5120 - 1, .y = 30}));
+		}
 
 		std::mt19937						   rng(7);
 		std::uniform_int_distribution<int32_t> column(0, 255);
@@ -114,8 +118,9 @@ namespace assets {
 		std::array<int, 3>					   ages{};
 		constexpr int						   kTrees = 10000;
 		for (int i = 0; i < kTrees; ++i) {
-			const world::WorldPoint point(world::ChunkCoordinate{world::Sheet::Main, column(rng), row(rng)}, {inside(rng), inside(rng)});
-			const TreeTraits		traits = computeTreeTraits(def, sheet, point, kSeed);
+			const world::ChunkCoordinate chunk{world::Sheet::Main, column(rng), row(rng)};
+			const glm::dvec2			 inChunk{inside(rng), inside(rng)};
+			const TreeTraits			 traits = computeTreeTraits(def, sheet, chunk, inChunk, kSeed);
 			ASSERT_LT(traits.ageClass, 3);
 			ASSERT_LT(traits.variant, def.ageClasses[traits.ageClass].variants);
 			++ages[traits.ageClass];

@@ -1848,7 +1848,7 @@ namespace {
 			};
 			std::vector<Victim> victims;
 			for (const assets::PlacementExecutor::PlacedHit& hit : m_placementExecutor->placedNear(center, radius)) {
-				victims.push_back({hit.chunk, hit.entity->defName, hit.entity->point});
+				victims.push_back({hit.chunk, hit.entity->defName, hit.entity->point(hit.chunk)});
 			}
 			size_t								 removed = 0;
 			std::vector<world::ChunkCoordinate> touched;

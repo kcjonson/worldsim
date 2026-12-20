@@ -328,7 +328,7 @@ namespace {
 				r.coord								 = t.coord;
 				assets::PlacedEntity e;
 				e.defName			= kObstacleDef;
-				e.point			   = kLanding + t.position;
+				e.offset			= assets::ChunkOffset::of(kLanding + t.position);
 				e.traits.ageClass	= t.ageClass;
 				r.spatialIndex.insert(e);
 			}
@@ -1635,7 +1635,7 @@ namespace {
 						c.ring	   = r;
 						c.entities = static_cast<int>(result.entities.size());
 						for (const assets::PlacedEntity& e : result.entities) {
-							c.obstacles += nav::placedObstacleRing(e, registry).has_value() ? 1 : 0;
+							c.obstacles += nav::placedObstacleRing(result.coord, e, registry).has_value() ? 1 : 0;
 						}
 						int waterSamples = 0;
 						for (int j = 0; j < 256; ++j) {

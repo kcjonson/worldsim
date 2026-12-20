@@ -12,7 +12,8 @@
 // that overlap are counted once. Trees of a def with age classes are also counted
 // per age class, from PlacedEntity::traits.
 
-#include "assets/placement/SpatialIndex.h" // PlacedEntity
+#include "assets/placement/PlacementExecutor.h" // PlacedHit
+#include "assets/placement/SpatialIndex.h"		// PlacedEntity
 
 #include <polygon/Polygon.h> // geometry::Ring
 
@@ -141,7 +142,7 @@ namespace assets {
 	[[nodiscard]] FloraMeasurement measureFlora(
 		const FloraRect&									   rect,
 		const std::vector<FloraRect>&						   loadedAreas,
-		const std::vector<const PlacedEntity*>&				   entities,
+		const std::vector<PlacementExecutor::PlacedHit>&	   entities,
 		const std::unordered_map<std::string, FloraDefTraits>& traits,
 		const CrownLookup&									   crowns
 	);
@@ -154,7 +155,7 @@ namespace assets {
 		const std::string&									   ageClass,
 		const std::string&									   defName,
 		size_t											   limit,
-		const std::vector<const PlacedEntity*>&				   entities,
+		const std::vector<PlacementExecutor::PlacedHit>&	   entities,
 		const std::unordered_map<std::string, FloraDefTraits>& traits
 	);
 
