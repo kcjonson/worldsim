@@ -99,7 +99,7 @@ namespace ecs::test {
   <chain id="haul_from_container"><do action="carry_goods"/></chain>
   <chain id="place_packaged"><do action="carry_goods"/></chain>
   <chain id="deconstruct"><do action="carry_goods"/></chain>
-  <chain id="clear_site"><do action="carry_goods"/></chain>
+  <chain id="cut_marked"><do action="carry_goods"/></chain>
 </orders>)";
 
 		constexpr const char* kActions = R"(<actions>

@@ -73,9 +73,9 @@ namespace queries {
 				case assets::CandidateSource::Item:
 				case assets::CandidateSource::Yields:
 				case assets::CandidateSource::Pile:
-				case assets::CandidateSource::GoalBlockers:
-				case assets::CandidateSource::GoalMarked:
 					return describes::kThing;
+				case assets::CandidateSource::GoalMarked:
+					return describes::kThing | describes::kMover;
 				case assets::CandidateSource::StorageContainer:
 					return describes::kStorageContainer;
 				case assets::CandidateSource::PlaceHere:

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Hunting a creature. See /docs/technical/colony-orders.md (Animals and hunting). -->
+<actions>
+  <!-- Work through the creature's huntable durability at the Hunting skill's rate, holding it still; the kill leaves its
+       yield where it fell. Short enough to be uninterruptable. -->
+  <action id="hunt" label="Hunt" motion="work" on="huntable" workFrom="durability" skill="Hunting" hands="free" interruptable="false"
+          holds="target">
+    <kill/>
+  </action>
+</actions>

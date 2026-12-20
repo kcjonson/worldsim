@@ -223,6 +223,25 @@ namespace asset_manager {
 	// One framed thumbnail, or six in a 2x3 grid under Randomize; the collider over the first. A ground
 	// tile, procedural or SVG, puts the first variant, tiled 3x3, to the left of the grid.
 	void AssetDetailView::preview(sitka::Ref<sitka::Component> column) {
+		// A def that draws its own marks shows each beside its normal look, one at a time.
+		const std::vector<std::string>& marks = assets::AssetRegistry::Get().getDefinition(defName)->marks;
+		if (!marks.empty()) {
+			std::vector<std::string> options{"Unmarked"};
+			options.insert(options.end(), marks.begin(), marks.end());
+			const auto picked = std::ranges::find(marks, markPick);
+			column.addChild<sitka::SegmentedControl>({
+				.id = "am_mark",
+				.layout = kHug,
+				.options = options,
+				.selected = picked == marks.end() ? 0 : 1 + static_cast<int>(picked - marks.begin()),
+				.controlSize = sitka::ControlSize::Sm,
+				.onChange =
+					[this, options](int index) {
+						markPick = index == 0 ? std::string() : options[static_cast<std::size_t>(index)];
+						applyVariantSeeds();
+					},
+			});
+		}
 		const auto cell = [this](sitka::Ref<sitka::Component> parent, int index) {
 			sitka::Ref<sitka::Rectangle> frame =
 				parent.addChild<sitka::Rectangle>({.layout = {.padding = 8.0F, .flexGrow = 1.0F}, .style = sitka::styles::inset});
@@ -741,9 +760,12 @@ namespace asset_manager {
 	}
 
 	void AssetDetailView::applyVariantSeeds() {
+		const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(defName);
+		const std::string			   mark = def != nullptr && def->drawsMark(markPick) ? markPick : std::string();
 		for (int i = 0; i < kVariants; ++i) {
 			if (AssetThumbnail* thumb = variants[static_cast<std::size_t>(i)].get()) {
 				thumb->setAsset(defName, procedural || ground ? variantBase + static_cast<uint32_t>(i) : 42U);
+				thumb->setMark(mark);
 			}
 		}
 		if (AssetThumbnail* thumb = tiling.get()) {

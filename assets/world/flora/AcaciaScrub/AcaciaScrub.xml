@@ -5,6 +5,7 @@
   <AssetDef>
     <defName>Flora_AcaciaScrub</defName>
     <label>Acacia Scrub</label>
+    <noun one="bush" other="bushes"/>
     <assetType>simple</assetType>
     <svgPath>acacia_scrub.svg</svgPath>
     <worldHeight>1.0</worldHeight>

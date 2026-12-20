@@ -5,6 +5,7 @@
   <AssetDef>
     <defName>RiverCobble</defName>
     <label>River Cobble</label>
+    <noun one="cobble" other="cobbles"/>
     <assetType>simple</assetType>
     <svgPath>river_cobble.svg</svgPath>
     <worldHeight>0.2</worldHeight>

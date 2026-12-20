@@ -2,6 +2,7 @@
 // Handles XML parsing with pugixml and asset generation.
 
 #include "assets/AssetRegistry.h"
+#include "assets/AssetMarks.h"
 #include "assets/ConfigNumber.h"
 #include "assets/DetailLevels.h"
 #include "assets/GroundSvg.h"
@@ -82,6 +83,9 @@ namespace assets {
 			}
 			if (def.capabilities.sittable.has_value()) {
 				mask |= static_cast<uint16_t>(1U << static_cast<uint8_t>(CapabilityType::Sittable));
+			}
+			if (def.capabilities.huntable.has_value()) {
+				mask |= static_cast<uint16_t>(1U << static_cast<uint8_t>(CapabilityType::Huntable));
 			}
 			return mask;
 		}
@@ -759,6 +763,68 @@ namespace assets {
 		return std::nullopt;
 	}
 
+	void AssetRegistry::checkMarks(AssetDefinition& def) {
+		// Only a placed simple or procedural thing swaps its template for a mark. A ground tile, groundcover, an animated
+		// asset, and a parts item draw their art some other way, so a mark group there would be drawn always.
+		const char* drawsNoMarks = def.role == AssetRole::Ground		? "a ground tile"
+								   : def.role == AssetRole::Groundcover ? "groundcover"
+								   : !def.motionPath.empty()			? "an animated asset"
+								   : def.parts != nullptr				? "a parts item"
+																		: nullptr;
+		if (drawsNoMarks != nullptr && !def.marks.empty()) {
+			m_validationReport.add(
+				Severity::Error, def.defName, "generator", std::string("<marks> on ") + drawsNoMarks + ", which draws no marks: remove it", ""
+			);
+			def.marks.clear();
+		}
+		for (const std::string& svgPath : def.svgPaths) {
+			const std::string resolved = def.resolvePath(svgPath).string();
+			SvgMarks		  marks = svgMarks(resolved);
+			if (drawsNoMarks != nullptr) {
+				for (const std::string& kind : marks.kinds) {
+					m_validationReport.add(
+						Severity::Warning,
+						def.defName,
+						"svgPath",
+						std::string("a mark-") + kind + " group on " + drawsNoMarks + ", which draws no marks, so it is drawn always: remove it",
+						resolved
+					);
+				}
+				continue;
+			}
+			if (def.assetType != AssetType::Simple) {
+				continue;
+			}
+			for (std::string& kind : marks.kinds) {
+				if (!def.drawsMark(kind)) {
+					def.marks.push_back(std::move(kind));
+				}
+			}
+			for (const std::string& stray : marks.strayIds) {
+				m_validationReport.add(
+					Severity::Warning,
+					def.defName,
+					"svgPath",
+					"an element inside a mark group has an id of its own, so it is drawn unmarked too: drop the id",
+					stray
+				);
+			}
+		}
+		if (m_markKinds.has_value()) {
+			for (const std::string& kind : def.marks) {
+				if (std::ranges::find(*m_markKinds, kind) == m_markKinds->end()) {
+					m_validationReport.add(
+						Severity::Warning,
+						def.defName,
+						"marks",
+						"it draws a mark \"" + kind + "\" that names no kind in assets/config/orders/marks.xml, so it is never drawn",
+						""
+					);
+				}
+			}
+		}
+	}
+
 	void AssetRegistry::setSharedScriptsPath(const std::filesystem::path& path) {
 		m_sharedScriptsPath = path;
 		LOG_DEBUG(Engine, "Set shared scripts path: %s", path.string().c_str());
@@ -904,6 +970,9 @@ namespace assets {
 			if (def.label.empty()) {
 				def.label = def.defName;
 			}
+			if (const pugi::xml_node noun = defNode.child("noun")) {
+				def.noun = {.one = noun.attribute("one").value(), .other = noun.attribute("other").value()};
+			}
 
 			// Asset type and render/placement category
 			def.assetType = parseAssetType(defNode.child_value("assetType"));
@@ -914,6 +983,16 @@ namespace assets {
 			if (genNode) {
 				def.generatorName = genNode.child_value("name");
 				def.scriptPath = genNode.child_value("scriptPath");
+				// The kinds of mark the generator draws when its `mark` global names one: "chop", or "chop, harvest".
+				std::string_view marks = genNode.child_value("marks");
+				while (!marks.empty()) {
+					const size_t		   end = marks.find_first_of(", \t\r\n");
+					const std::string_view kind = marks.substr(0, end);
+					if (!kind.empty() && !def.drawsMark(kind)) {
+						def.marks.emplace_back(kind);
+					}
+					marks = end == std::string_view::npos ? std::string_view{} : marks.substr(end + 1);
+				}
 
 				// Parse generator parameters
 				pugi::xml_node paramsNode = genNode.child("params");
@@ -1291,6 +1370,20 @@ namespace assets {
 					}
 				}
 
+				// Huntable capability (a creature a hunt kills)
+				if (const pugi::xml_node huntableNode = capabilitiesNode.child(capabilityName(CapabilityType::Huntable))) {
+					const std::string yieldName = huntableNode.attribute("yield").as_string("");
+					if (yieldName.empty()) {
+						LOG_WARNING(
+							Engine, "AssetDef '%s' has <huntable> without valid 'yield' attribute; skipping capability", def.defName.c_str()
+						);
+					} else {
+						def.capabilities.huntable = HuntableCapability{
+							.yieldDefName = yieldName, .durability = huntableNode.attribute("durability").as_float(40.0F)
+						};
+					}
+				}
+
 				// Storage capability (containers)
 				pugi::xml_node storageNode = capabilitiesNode.child(capabilityName(CapabilityType::Storage));
 				if (storageNode) {
@@ -1474,6 +1567,7 @@ namespace assets {
 				continue;
 			}
 			AssetDefinition& def = it->second;
+			checkMarks(def);
 			if (def.assetType != AssetType::Simple || def.svgPaths.empty() || def.role == AssetRole::Ground) {
 				continue;
 			}
@@ -1771,7 +1865,7 @@ namespace assets {
 
 	size_t AssetRegistry::TemplateKeyHash::operator()(const TemplateKey& key) const {
 		const size_t traits = (static_cast<size_t>(key.traits.ageClass) << 16U) | key.traits.variant;
-		return std::hash<std::string>{}(key.defName) ^ (traits * 0x9E3779B97F4A7C15ULL);
+		return (std::hash<std::string>{}(key.defName) ^ (traits * 0x9E3779B97F4A7C15ULL)) * 31U + std::hash<std::string>{}(key.mark);
 	}
 
 	std::optional<TreeTraits> AssetRegistry::templateTraits(const AssetDefinition& def, TreeTraits traits) {
@@ -1811,7 +1905,7 @@ namespace assets {
 		return {};
 	}
 
-	AssetRegistry::BuiltTemplate AssetRegistry::buildTemplate(const AssetDefinition& def, TreeTraits traits, uint8_t level) {
+	AssetRegistry::BuiltTemplate AssetRegistry::buildTemplate(const AssetDefinition& def, TreeTraits traits, uint8_t level, std::string_view mark) {
 		BuiltTemplate			  out;
 		cedar::TessellatedMesh mesh;
 
@@ -1860,9 +1954,12 @@ namespace assets {
 			LOG_INFO(Engine, "SVG '%s': worldHeight=%.2f, scaleFactor=%.4f", def.defName.c_str(), def.worldHeight, frame.scaleFactor);
 
 			// Tessellate each shape (baking solid/gradient per-vertex colors) in SVG space, then
-			// move the whole mesh into the def's pivot frame.
+			// move the whole mesh into the def's pivot frame. A mark group is drawn only in the template of its mark.
 			for (const auto& shape : shapes) {
-				cedar::appendShapeMesh(shape, mesh);
+				const std::string_view shapeMark = markKindOfId(shape.id);
+				if (shapeMark.empty() || shapeMark == mark) {
+					cedar::appendShapeMesh(shape, mesh);
+				}
 			}
 			for (auto& v : mesh.vertices) {
 				const glm::vec2 local = frame.toPivotMeters({v.x, v.y});
@@ -1877,7 +1974,7 @@ namespace assets {
 		} else {
 			GeneratedAsset asset;
 			std::string scriptError;
-			if (!generateAsset(def.defName, generationSeed(def, traits), asset, traits, &scriptError, level)) {
+			if (!generateAsset(def.defName, generationSeed(def, traits), asset, traits, &scriptError, level, mark)) {
 				out.error = "Failed to generate " + describeTemplate(def, traits, level) + (scriptError.empty() ? "" : ": " + scriptError);
 				LOG_ERROR(Engine, "%s", out.error.c_str());
 				return out;
@@ -1906,7 +2003,7 @@ namespace assets {
 		return out;
 	}
 
-	uint32_t AssetRegistry::insertTemplate(const AssetDefinition& def, TreeTraits traits, BuiltTemplate built) {
+	uint32_t AssetRegistry::insertTemplate(const AssetDefinition& def, TreeTraits traits, std::string_view mark, BuiltTemplate built) {
 		const bool groundcover = def.role == AssetRole::Groundcover;
 		const bool isMature	   = traits == templateTraits(def, matureTraits(def));
 		const bool defTall =
@@ -1920,7 +2017,7 @@ namespace assets {
 		uint32_t id = 0;
 		{
 			std::lock_guard<std::mutex> lock(templateCacheMutex);
-			auto [it, inserted] = m_templateIds.try_emplace(TemplateKey{def.defName, traits}, 0U);
+			auto [it, inserted] = m_templateIds.try_emplace(TemplateKey{def.defName, traits, std::string(mark)}, 0U);
 			if (!inserted) {
 				return it->second;
 			}
@@ -1928,6 +2025,7 @@ namespace assets {
 				TemplateEntry{
 					.def = &def,
 					.traits = traits,
+					.mark = std::string(mark),
 					.mesh = built.mesh.has_value() ? std::make_unique<const cedar::TessellatedMesh>(std::move(*built.mesh)) : nullptr,
 					.defTall = defTall,
 				}
@@ -1941,7 +2039,7 @@ namespace assets {
 		return id;
 	}
 
-	uint32_t AssetRegistry::templateId(const std::string& defName, TreeTraits traits) {
+	uint32_t AssetRegistry::templateId(const std::string& defName, TreeTraits traits, std::string_view mark) {
 		const AssetDefinition* def = getDefinition(defName);
 		if (def == nullptr) {
 			LOG_ERROR(Engine, "Definition not found: %s", defName.c_str());
@@ -1954,20 +2052,29 @@ namespace assets {
 			);
 			return 0;
 		}
+		const std::string drawnMark = def->drawsMark(mark) ? std::string(mark) : std::string();
 		{
 			std::lock_guard<std::mutex> lock(templateCacheMutex);
-			auto						it = m_templateIds.find(TemplateKey{defName, *key});
+			auto						it = m_templateIds.find(TemplateKey{defName, *key, drawnMark});
 			if (it != m_templateIds.end()) {
 				return it->second;
 			}
 		}
-		BuiltTemplate built = buildTemplate(*def, *key, referenceDetailLevel(def->detailLevels));
+		BuiltTemplate built = buildTemplate(*def, *key, referenceDetailLevel(def->detailLevels), drawnMark);
 		// A template the build refused (a parts item's turn-0 view past the limit) is filed with no mesh, so it is built,
 		// and this logged, once a load; what draws it draws nothing.
 		if (!built.mesh.has_value() && !built.error.empty()) {
 			LOG_ERROR(Engine, "%s", built.error.c_str());
 		}
-		return insertTemplate(*def, *key, std::move(built));
+		return insertTemplate(*def, *key, drawnMark, std::move(built));
+	}
+
+	std::string AssetRegistry::templateMark(uint32_t templateId) const {
+		std::lock_guard<std::mutex> lock(templateCacheMutex);
+		if (templateId == 0 || templateId > m_templates.size()) {
+			return {};
+		}
+		return m_templates[templateId - 1]->mark;
 	}
 
 	std::span<const float> AssetRegistry::detailLevels(uint32_t templateId) const {
@@ -1981,6 +2088,7 @@ namespace assets {
 	AssetRegistry::BuiltTemplate AssetRegistry::buildTemplateLevel(uint32_t templateId, uint8_t level) {
 		const AssetDefinition* def = nullptr;
 		TreeTraits			   traits;
+		std::string			   mark;
 		{
 			std::lock_guard<std::mutex> lock(templateCacheMutex);
 			if (templateId == 0 || templateId > m_templates.size()) {
@@ -1988,11 +2096,12 @@ namespace assets {
 			}
 			def = m_templates[templateId - 1]->def;
 			traits = m_templates[templateId - 1]->traits;
+			mark = m_templates[templateId - 1]->mark;
 		}
 		if (level >= std::max<size_t>(def->detailLevels.size(), 1)) {
 			return {.error = def->defName + " has no detail level " + std::to_string(level)};
 		}
-		return buildTemplate(*def, traits, level);
+		return buildTemplate(*def, traits, level, mark);
 	}
 
 	const cedar::TessellatedMesh* AssetRegistry::getTemplate(uint32_t templateId) const {
@@ -2145,7 +2254,7 @@ namespace assets {
 		// The parts reach is worked out again from nothing, so a height ratio turned up and back down gives the cull margin back.
 		float reach = 0.0F;
 		for (const PartsTemplate& parts : partsTemplates) {
-			BuiltTemplate built = buildTemplate(*parts.def, parts.traits, referenceDetailLevel(parts.def->detailLevels));
+			BuiltTemplate built = buildTemplate(*parts.def, parts.traits, referenceDetailLevel(parts.def->detailLevels), {});
 			if (!built.mesh.has_value() && !built.error.empty()) {
 				LOG_ERROR(Engine, "%s", built.error.c_str());
 			}
@@ -2256,7 +2365,7 @@ namespace assets {
 		foundation::TaskPool pool;
 		pool.parallelFor(0, jobs.size(), 1, [&](size_t first, size_t last) {
 			for (size_t i = first; i < last; ++i) {
-				jobs[i].built = buildTemplate(*jobs[i].def, jobs[i].traits, referenceDetailLevel(jobs[i].def->detailLevels));
+				jobs[i].built = buildTemplate(*jobs[i].def, jobs[i].traits, referenceDetailLevel(jobs[i].def->detailLevels), {});
 			}
 		});
 		for (Job& job : jobs) {
@@ -2266,7 +2375,7 @@ namespace assets {
 			if (job.traits.variant == 0 && job.built.collision.has_value() && !job.def->collisionFor(job.traits.ageClass).blocks()) {
 				job.def->setCollision(job.traits.ageClass, *job.built.collision);
 			}
-			insertTemplate(*job.def, job.traits, std::move(job.built));
+			insertTemplate(*job.def, job.traits, {}, std::move(job.built));
 		}
 		admitCollisionShapes(names);
 		LOG_INFO(
@@ -2285,22 +2394,24 @@ namespace assets {
 			std::string defName;
 			TreeTraits	traits;
 			int			rank = 0; // the order among the defs' templates: the mature class, then the oldest first
+			std::string mark;	  // a marked template (AssetMarks.h), built after every unmarked one
 		};
 		std::vector<Job> jobs;
 		for (const uint32_t id : firstTemplateIds) {
 			if (id != 0 && !hasSilhouette(id)) {
-				jobs.push_back({.templateId = id, .defName = {}, .traits = {}, .rank = 0});
+				jobs.push_back({.templateId = id, .defName = {}, .traits = {}, .rank = 0, .mark = {}});
 			}
 		}
-		const auto built = [this](const std::string& name, TreeTraits traits) {
+		const auto built = [this](const std::string& name, TreeTraits traits, const std::string& mark) {
 			uint32_t id = 0;
 			{
 				std::lock_guard<std::mutex> lock(templateCacheMutex);
-				const auto					found = m_templateIds.find(TemplateKey{name, traits});
+				const auto					found = m_templateIds.find(TemplateKey{name, traits, mark});
 				id = found != m_templateIds.end() ? found->second : 0;
 			}
 			return id != 0 && hasSilhouette(id);
 		};
+		constexpr int	 kMarkedRank = 1000;
 		std::vector<Job> rest;
 		for (const auto& [name, def] : definitions) {
 			if (def.assetType != AssetType::Procedural || def.role == AssetRole::Groundcover || !def.capabilities.hasAny()) {
@@ -2309,8 +2420,8 @@ namespace assets {
 			if (def.ageClasses.empty()) {
 				for (uint16_t variant = 0; variant < std::max<uint32_t>(def.variantCount, 1U); ++variant) {
 					const TreeTraits traits{.ageClass = 0, .variant = variant};
-					if (!built(name, traits)) {
-						rest.push_back({.templateId = 0, .defName = name, .traits = traits, .rank = 0});
+					if (!built(name, traits, {})) {
+						rest.push_back({.templateId = 0, .defName = name, .traits = traits, .rank = 0, .mark = {}});
 					}
 				}
 				continue;
@@ -2320,8 +2431,15 @@ namespace assets {
 				const int rank = ageClass == mature ? 0 : 1 + static_cast<int>(def.ageClasses.size() - ageClass);
 				for (uint16_t variant = 0; variant < def.ageClasses[ageClass].variants; ++variant) {
 					const TreeTraits traits{.ageClass = static_cast<uint8_t>(ageClass), .variant = variant};
-					if (!built(name, traits)) {
-						rest.push_back({.templateId = 0, .defName = name, .traits = traits, .rank = rank});
+					if (!built(name, traits, {})) {
+						rest.push_back({.templateId = 0, .defName = name, .traits = traits, .rank = rank, .mark = {}});
+					}
+					// The marked templates a def draws, so a first mark builds no Lua on the game thread. Ranked after
+					// every unmarked one: off the load, and behind the silhouettes a click is likelier to want.
+					for (const std::string& kind : def.marks) {
+						if (!built(name, traits, kind)) {
+							rest.push_back({.templateId = 0, .defName = name, .traits = traits, .rank = kMarkedRank + rank, .mark = kind});
+						}
 					}
 				}
 			}
@@ -2335,7 +2453,10 @@ namespace assets {
 			if (left.defName != right.defName) {
 				return left.defName < right.defName;
 			}
-			return left.traits.ageClass != right.traits.ageClass ? left.traits.ageClass < right.traits.ageClass : left.traits.variant < right.traits.variant;
+			if (left.traits != right.traits) {
+				return left.traits.ageClass != right.traits.ageClass ? left.traits.ageClass < right.traits.ageClass : left.traits.variant < right.traits.variant;
+			}
+			return left.mark < right.mark;
 		});
 		jobs.insert(jobs.end(), std::make_move_iterator(rest.begin()), std::make_move_iterator(rest.end()));
 		if (jobs.empty()) {
@@ -2366,7 +2487,7 @@ namespace assets {
 		auto prewarm = std::make_unique<SilhouettePrewarm>(
 			jobs.size(),
 			[this, jobs, ids, hold](size_t job, const std::stop_token& stop) -> std::optional<AssetSilhouette> {
-				const uint32_t id = jobs[job].templateId != 0 ? jobs[job].templateId : templateId(jobs[job].defName, jobs[job].traits);
+				const uint32_t id = jobs[job].templateId != 0 ? jobs[job].templateId : templateId(jobs[job].defName, jobs[job].traits, jobs[job].mark);
 				(*ids)[job] = id;
 				if (hold) {
 					hold(stop); // tests hold a build here, its template built and its silhouette not yet
@@ -2829,7 +2950,13 @@ namespace assets {
 	}
 
 	bool AssetRegistry::generateAsset(
-		const std::string& defName, uint32_t seed, GeneratedAsset& outAsset, TreeTraits traits, std::string* error, std::optional<uint8_t> level
+		const std::string&	   defName,
+		uint32_t			   seed,
+		GeneratedAsset&		   outAsset,
+		TreeTraits			   traits,
+		std::string*		   error,
+		std::optional<uint8_t> level,
+		std::string_view	   mark
 	) {
 		const AssetDefinition* def = getDefinition(defName);
 		if (def == nullptr) {
@@ -2863,6 +2990,9 @@ namespace assets {
 				return false;
 			}
 			ctx.detailPxPerMeter = def->detailLevels[built];
+		}
+		if (!mark.empty()) {
+			ctx.mark = std::string(mark);
 		}
 		outAsset.clear();
 
@@ -2900,7 +3030,7 @@ namespace assets {
 		return generator->generate(ctx, def->params, outAsset);
 	}
 
-	bool AssetRegistry::buildPaths(const std::string& defName, uint32_t seed, TessellatedPaths& outPaths, float maxPixelsPerMeter) {
+	bool AssetRegistry::buildPaths(const std::string& defName, uint32_t seed, TessellatedPaths& outPaths, float maxPixelsPerMeter, std::string_view mark) {
 		outPaths = {};
 		const AssetDefinition* def = getDefinition(defName);
 		if (def == nullptr) {
@@ -2913,7 +3043,7 @@ namespace assets {
 		GeneratedAsset asset;
 		const bool drawn = def->role == AssetRole::Ground && def->assetType == AssetType::Simple
 							   ? readGroundSvgVariant(*def, seed, asset)
-							   : generateAsset(defName, seed, asset, {}, nullptr, level);
+							   : generateAsset(defName, seed, asset, {}, nullptr, level, def->drawsMark(mark) ? mark : std::string_view{});
 		if (!drawn) {
 			return false;
 		}
@@ -2928,7 +3058,7 @@ namespace assets {
 	}
 
 	bool AssetRegistry::buildMeshes(
-		const std::string& defName, uint32_t seed, std::vector<cedar::TessellatedMesh>& outMeshes, float pixelsPerMeter
+		const std::string& defName, uint32_t seed, std::vector<cedar::TessellatedMesh>& outMeshes, float pixelsPerMeter, std::string_view mark
 	) {
 		outMeshes.clear();
 
@@ -2963,7 +3093,7 @@ namespace assets {
 
 		// A simple asset other than a ground tile, or a parts item, is one drawing; reuse the cached, normalized template.
 		if (def->assetType != AssetType::Procedural && def->role != AssetRole::Ground) {
-			const cedar::TessellatedMesh* tmpl = getTemplate(defName, TreeTraits{});
+			const cedar::TessellatedMesh* tmpl = getTemplate(templateId(defName, TreeTraits{}, mark));
 			if (tmpl == nullptr || tmpl->vertices.empty()) {
 				return false;
 			}
@@ -2973,7 +3103,7 @@ namespace assets {
 
 		// Procedural assets and ground tiles: this seed's form fresh (uncached), tessellated.
 		TessellatedPaths paths;
-		return buildPaths(defName, seed, paths, pixelsPerMeter) && paths.meshesAt(pixelsPerMeter, outMeshes);
+		return buildPaths(defName, seed, paths, pixelsPerMeter, mark) && paths.meshesAt(pixelsPerMeter, outMeshes);
 	}
 
 	bool AssetRegistry::buildMesh(const std::string& defName, uint32_t seed, cedar::TessellatedMesh& outMesh, float pixelsPerMeter) {

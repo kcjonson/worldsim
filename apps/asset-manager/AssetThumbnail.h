@@ -64,6 +64,8 @@ namespace asset_manager {
 		void setAsset(std::string defName, uint32_t seed = 42U);
 		// The clip an animated preview plays, by name. A cutout asset that lacks it plays its first, a figure stands.
 		void setClip(std::string name);
+		// The kind of mark the asset is drawn with (AssetMarks.h); empty draws it unmarked.
+		void setMark(std::string kind);
 
 		// Drop all cached meshes (call after an asset reload so thumbnails rebuild).
 		static void clearCache();
@@ -97,6 +99,7 @@ namespace asset_manager {
 
 		std::string							 defName;
 		std::string							 clipName = "walk";
+		std::string							 markKind;
 		uint32_t							 seed;
 		bool								 animated;
 		bool								 collider;

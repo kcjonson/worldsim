@@ -416,7 +416,7 @@ namespace {
 		const std::filesystem::path	   path = temporary.path() / "memory.xml";
 		{
 			std::ofstream file(path);
-			file << "<Memory><RecentSighting gameMinutes=\"" << gameMinutes << "\"/></Memory>";
+			file << "<Memory><RecentSighting gameMinutes=\"" << gameMinutes << "\"/><InSight gameMinutes=\"1\"/></Memory>";
 		}
 		assets::MemoryConfig config;
 		EXPECT_TRUE(config.loadFromFile(path.parent_path(), path.filename()));

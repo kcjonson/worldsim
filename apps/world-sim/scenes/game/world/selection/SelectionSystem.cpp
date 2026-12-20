@@ -1,5 +1,6 @@
 #include "SelectionSystem.h"
 #include "SelectionPick.h"
+#include "WorldEntityResolve.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
@@ -377,6 +378,43 @@ SelectionSystem::SelectionSystem(const Args& args)
 	, constructionWorld(args.constructionWorld)
 	, callbacks(args.callbacks) {}
 
+std::vector<const assets::PlacedEntity*> SelectionSystem::placedUnder(world::WorldPoint point) const {
+	// Broad-phase every placed entity out to the farthest any template reaches from its origin (a large canopy can sit
+	// far from its trunk anchor, or straddle a chunk edge), never under the centroid fallback radius; the precise
+	// silhouette test then filters the false positives.
+	std::vector<const assets::PlacedEntity*> hits;
+	if (placementExecutor == nullptr) {
+		return hits;
+	}
+	const world::Frame				   clickFrame = world::Frame::at(point);
+	const glm::vec2					   worldPos = clickFrame.meters(point);
+	const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(*ecsWorld);
+	auto&							   assetRegistry = assets::AssetRegistry::Get();
+	const float						   queryRadius = std::max(assetRegistry.maxReachMeters(), kSelectionRadius);
+	for (const assets::PlacementExecutor::PlacedHit& hit : placementExecutor->placedNear(point, queryRadius)) {
+		const assets::PlacedEntity* placedEntity = hit.entity;
+		// Only entities with capabilities (not grass/decorative)
+		const auto* def = assetRegistry.getDefinition(placedEntity->defName);
+		if (def == nullptr || !def->capabilities.hasAny()) {
+			continue;
+		}
+		if (visibility != nullptr && !visibility->isSeen(placedEntity->point)) {
+			continue;
+		}
+		if (!placedUnderClick(*placedEntity, clickFrame, worldPos, kSelectionRadius)) {
+			continue;
+		}
+		hits.push_back(placedEntity);
+	}
+
+	// stable_sort so entities with equal anchorY keep a deterministic order (matches WorldDepthSort's stability): the
+	// candidate-key vector stays identical across same-spot clicks, so click-cycling advances instead of resetting.
+	std::stable_sort(hits.begin(), hits.end(), [&clickFrame](const assets::PlacedEntity* a, const assets::PlacedEntity* b) {
+		return clickFrame.meters(a->point).y + a->anchorRise > clickFrame.meters(b->point).y + b->anchorRise; // largest anchorY = frontmost
+	});
+	return hits;
+}
+
 std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point) {
 	// The hit tests run in metres of a frame at the click; construction is asked at the point, exactly.
 	const world::Frame		 clickFrame = world::Frame::at(point);
@@ -632,43 +670,10 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		}
 	}
 
-	// Priority 2: Check world entities (static placed assets). Broad-phase every placed entity
-	// out to the farthest any template reaches from its origin (a large canopy can sit far from
-	// its trunk anchor, or straddle a chunk edge), never under the centroid fallback radius;
-	// the precise silhouette test
-	// then filters the false positives. Every containing entity
-	// is pushed as its own candidate, ordered topmost-first (largest anchorY draws
-	// frontmost) so a same-spot click cycles front to back through the stack.
-	if (placementExecutor != nullptr) {
-		auto&		assetRegistry = assets::AssetRegistry::Get();
-		const float queryRadius = std::max(assetRegistry.maxReachMeters(), kSelectionRadius);
-
-		std::vector<const assets::PlacedEntity*> hits;
-		for (const assets::PlacementExecutor::PlacedHit& hit : placementExecutor->placedNear(point, queryRadius)) {
-			const assets::PlacedEntity* placedEntity = hit.entity;
-			// Only select entities with capabilities (not grass/decorative)
-			const auto* def = assetRegistry.getDefinition(placedEntity->defName);
-			if (def == nullptr || !def->capabilities.hasAny()) {
-				continue;
-			}
-			if (visibility != nullptr && !visibility->isSeen(placedEntity->point)) {
-				continue;
-			}
-			if (!placedUnderClick(*placedEntity, clickFrame, worldPos, kSelectionRadius)) {
-				continue;
-			}
-			hits.push_back(placedEntity);
-		}
-
-		// stable_sort so entities with equal anchorY keep a deterministic order (matches
-		// WorldDepthSort's stability): the candidate-key vector stays identical across
-		// same-spot clicks, so click-cycling advances instead of resetting.
-		std::stable_sort(hits.begin(), hits.end(), [&clickFrame](const assets::PlacedEntity* a, const assets::PlacedEntity* b) {
-			return clickFrame.meters(a->point).y + a->anchorRise > clickFrame.meters(b->point).y + b->anchorRise; // largest anchorY = frontmost
-		});
-		for (const auto* placedEntity : hits) {
-			candidates.emplace_back(WorldEntitySelection{placedEntity->defName, placedEntity->point});
-		}
+	// Priority 2: Check world entities (static placed assets). Every one under the click is pushed as its own
+	// candidate, frontmost first, so a same-spot click cycles front to back through the stack.
+	for (const assets::PlacedEntity* placedEntity : placedUnder(point)) {
+		candidates.emplace_back(WorldEntitySelection{placedEntity->defName, placedEntity->point});
 	}
 
 	// Priority 2.3: Openings (doors/windows). An opening sits IN the wall it cuts,
@@ -997,7 +1002,7 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 	// entity resolves to nullptr -> invalid outline (draws nothing).
 	if (const auto* worldSel = std::get_if<WorldEntitySelection>(&selection)) {
 		world::ChunkCoordinate		indexedIn;
-		const assets::PlacedEntity* pe = resolveWorldEntity(*worldSel, &indexedIn);
+		const assets::PlacedEntity* pe = placementExecutor != nullptr ? resolveWorldEntity(*placementExecutor, *worldSel, &indexedIn) : nullptr;
 		if (pe == nullptr) {
 			return outline;
 		}
@@ -1160,25 +1165,6 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 		outline.widthPx = kOutlineWidthPx;
 	}
 	return outline;
-}
-
-const assets::PlacedEntity* SelectionSystem::resolveWorldEntity(const WorldEntitySelection& sel, world::ChunkCoordinate* indexedIn) const {
-	if (placementExecutor == nullptr) {
-		return nullptr;
-	}
-	// The stored point is an exact copy of the placed entity's; a millimeter of slop is kept for a
-	// neighbour placed again. Match on defName too so a same-spot stack of different assets never cross-resolves.
-	constexpr float kMatchTolMeters = 0.001F;
-	for (const assets::PlacementExecutor::PlacedHit& hit : placementExecutor->placedNear(sel.point, kMatchTolMeters)) {
-		if (hit.entity->defName != sel.defName) {
-			continue;
-		}
-		if (indexedIn != nullptr) {
-			*indexedIn = hit.chunk;
-		}
-		return hit.entity;
-	}
-	return nullptr;
 }
 
 } // namespace world_sim

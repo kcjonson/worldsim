@@ -42,6 +42,7 @@
 
 #include "CommittedGeometryCache.h"
 #include "DrawingFeedback.h"
+#include "scenes/game/world/RectangleGesture.h"
 
 #include <construction/ConstructionValidator.h>
 #include <construction/ConstructionWorld.h>
@@ -333,7 +334,7 @@ namespace world_sim {
 		/// the press and commits nothing; a first corner, the press's own included, waits for
 		/// a later click.
 		void cancelPress();
-		[[nodiscard]] bool hasPendingPress() const { return rectanglePress_.has_value(); }
+		[[nodiscard]] bool hasPendingPress() const { return rectangleGesture_.pending(); }
 
 		/// Esc: cancel the in-progress shape (foundation) or finish the chain (wall,
 		/// committing the segments). When nothing is in progress, exits the tool.
@@ -1103,7 +1104,7 @@ namespace world_sim {
 		// placed the first corner.
 		std::vector<cedar::Vec2>  rectangleCorners_;
 		std::string					   rectangleLabel_;
-		std::optional<cedar::Vec2> rectanglePress_;
+		RectangleGesture				rectangleGesture_;
 		bool							rectanglePressPlacedCorner_ = false;
 		// What placed the snapped corner (lastSnap_ holds the point), and the memo's copies of
 		// it and of the rectangle, built once for each snap the memo holds.

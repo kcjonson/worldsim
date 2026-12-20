@@ -121,6 +121,13 @@ public:
         return View<Components...>(registry);
     }
 
+    /// How many entities hold a T.
+    template <typename T>
+    [[nodiscard]] std::size_t count() const {
+        const auto* pool = registry.getPool<T>();
+        return pool != nullptr ? pool->size() : 0U;
+    }
+
     /// Visit each entity holding a T with it, read only and in pool order, until `visit` returns false. What a reader
     /// holding the world const (a condition's term) iterates with.
     template <typename T, typename Visit>

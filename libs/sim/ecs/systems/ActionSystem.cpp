@@ -28,6 +28,7 @@ namespace ecs {
 		const float scaledDt = deltaTime * world->getSystem<TimeSystem>().gameTimeScale();
 		forgetGoneWalls();
 		builderStands.clear();
+		held.clear();
 
 		// Process all colonists with the required components.
 		//
@@ -53,6 +54,9 @@ namespace ecs {
 					 .memory = memory,
 					 .inventory = inventory}
 				);
+				if (action.isActive() && action.heldTarget != kInvalidEntity) {
+					held.push_back({.holder = entity, .target = action.heldTarget});
+				}
 				continue;
 			}
 
@@ -63,12 +67,24 @@ namespace ecs {
 			}
 		}
 
+		removeKilled();
+
 		for (const ActionEvent& event : m_reportedActions) {
 			for (const ActionObserver& observer : m_actionObservers) {
 				observer(event);
 			}
 		}
 		m_reportedActions.clear();
+	}
+
+	bool ActionSystem::isHeld(EntityID creature) const {
+		return std::ranges::any_of(held, [&](const HeldTarget& hold) {
+			if (hold.target != creature) {
+				return false;
+			}
+			const Action* action = world->isAlive(hold.holder) ? world->getComponent<Action>(hold.holder) : nullptr;
+			return action != nullptr && action->isActive() && action->heldTarget == creature;
+		});
 	}
 
 	void ActionSystem::actionStarted(EntityID entity, Task& task, Action& action, const Memory& memory) {
@@ -209,8 +225,8 @@ namespace ecs {
 				if (took && episode != nullptr && episode->takenItem != 0 && episode->takenItem == action.context.consumedDefNameId) {
 					episode->ateTaken = true;
 				}
-			} else if (const auto* take = std::get_if<TakeRow>(&row)) {
-				took = applyTake(*take, action, actor.position, actor.inventory, actor.memory);
+			} else if (std::holds_alternative<TakeRow>(row)) {
+				took = applyTake(action, actor.position, actor.inventory, actor.memory);
 			} else if (std::holds_alternative<PutRow>(row)) {
 				took = applyPut(action, actor.position, actor.inventory);
 			} else if (const auto* work = std::get_if<WorkRow>(&row)) {
@@ -221,6 +237,8 @@ namespace ecs {
 				took = applySpawn(*spawn, action.startPosition, actor.inventory);
 			} else if (std::holds_alternative<InstallRow>(row)) {
 				took = applyInstall(action, actor.inventory);
+			} else if (std::holds_alternative<KillRow>(row)) {
+				took = applyKill(action);
 			}
 			if (!took) {
 				return false;

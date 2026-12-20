@@ -366,6 +366,40 @@ TEST(PlacementExecutorTests, RegrowthOutlivesAChunkUnload) {
 	EXPECT_FALSE(executor.regrowthReadyAt(bush, defId(registry, "BerryBush"), 60.0).has_value());
 }
 
+// What is kept against the placed entities (a mark badge's top) looks again whenever an index changes: a chunk
+// stored, an entity taken out, a chunk unloaded, everything cleared.
+TEST(PlacementExecutorTests, TheIndexRevisionMovesWithEveryIndexChange) {
+	auto& registry = AssetRegistry::Get();
+	registry.clear();
+	PlacementExecutor executor(registry);
+
+	const world::WorldPoint bush = at(10.0F, 20.0F);
+	uint64_t				revision = executor.indexRevision();
+	const auto				moved = [&]() {
+		 const bool changed = executor.indexRevision() != revision;
+		 revision = executor.indexRevision();
+		 return changed;
+	};
+
+	AsyncChunkPlacementResult chunk;
+	chunk.coord = bush.chunk();
+	chunk.spatialIndex.insert({"BerryBush", bush});
+	executor.storeChunkResult(std::move(chunk));
+	EXPECT_TRUE(moved()) << "a chunk stored";
+
+	EXPECT_TRUE(executor.removeEntity(bush.chunk(), bush, "BerryBush"));
+	EXPECT_TRUE(moved()) << "an entity removed";
+	EXPECT_FALSE(executor.removeEntity(bush.chunk(), bush, "BerryBush"));
+	EXPECT_FALSE(moved()) << "a remove that found nothing";
+
+	executor.unloadChunk(bush.chunk());
+	EXPECT_TRUE(moved()) << "a chunk unloaded";
+
+	executor.clear();
+	EXPECT_TRUE(moved()) << "everything cleared";
+	EXPECT_EQ(executor.getChunkIndex(bush.chunk()), nullptr);
+}
+
 // Lapsed entries nobody looks up again are swept as the map grows, so it can't grow without bound.
 TEST(PlacementExecutorTests, LapsedRegrowthIsSweptAsTheMapGrows) {
 	auto& registry = AssetRegistry::Get();
@@ -663,7 +697,7 @@ TEST(PlacementExecutorTests, RemovingABakedStaticCallsForItsSubRegionToBeBakedAg
 	chunk.spatialIndex.insert({"TestGrass", tuft});
 	chunk.spatialIndex.insert(oak);
 	executor.storeChunkResult(std::move(chunk));
-	EXPECT_EQ(executor.staticRemovals(coord), nullptr) << "a chunk as stored is level with its bake";
+	EXPECT_EQ(executor.staticEdits(coord), nullptr) << "a chunk as stored is level with its bake";
 
 	cedar::TessellatedMesh triangle;
 	triangle.vertices = {{0.0F, 0.0F}, {1.0F, 0.0F}, {0.0F, 1.0F}};
@@ -675,18 +709,18 @@ TEST(PlacementExecutorTests, RemovingABakedStaticCallsForItsSubRegionToBeBakedAg
 	EXPECT_EQ(bakeSubChunkEntities(*executor.getChunkIndex(coord), coord, bushRegion, lookup).floraMesh.entityCount, 3U);
 
 	ASSERT_TRUE(executor.removeEntity(coord, tree, "Oak"));
-	EXPECT_EQ(executor.staticRemovals(coord), nullptr) << "a felled tree was never in the bake";
+	EXPECT_EQ(executor.staticEdits(coord), nullptr) << "a felled tree was never in the bake";
 
 	ASSERT_TRUE(executor.removeEntity(coord, bush, "BerryBush"));
-	const PlacementExecutor::StaticRemovals* removals = executor.staticRemovals(coord);
-	ASSERT_NE(removals, nullptr);
+	const PlacementExecutor::StaticEdits* edits = executor.staticEdits(coord);
+	ASSERT_NE(edits, nullptr);
 	for (int region = 0; region < kSubChunkCount; ++region) {
-		EXPECT_EQ(removals->baked[static_cast<size_t>(region)], region == bushRegion ? 1U : 0U) << "sub-region " << region;
+		EXPECT_EQ(edits->baked[static_cast<size_t>(region)], region == bushRegion ? 1U : 0U) << "sub-region " << region;
 	}
 
 	ASSERT_TRUE(executor.removeEntity(coord, tuft, "TestGrass"));
-	EXPECT_EQ(removals->groundcover[static_cast<size_t>(bushRegion)], 1U);
-	EXPECT_EQ(removals->baked[static_cast<size_t>(bushRegion)], 1U) << "a tuft is not in the bake";
+	EXPECT_EQ(edits->groundcover[static_cast<size_t>(bushRegion)], 1U);
+	EXPECT_EQ(edits->baked[static_cast<size_t>(bushRegion)], 1U) << "a tuft is not in the bake";
 
 	const BakedSubChunkCPUData rebaked = bakeSubChunkEntities(*executor.getChunkIndex(coord), coord, bushRegion, lookup);
 	EXPECT_EQ(rebaked.floraMesh.entityCount, 1U) << "only the neighbour is left to draw";
@@ -695,7 +729,7 @@ TEST(PlacementExecutorTests, RemovingABakedStaticCallsForItsSubRegionToBeBakedAg
 	EXPECT_FLOAT_EQ(rebaked.floraMesh.vertices[0].position.y, 20.0F);
 
 	executor.unloadChunk(coord);
-	EXPECT_EQ(executor.staticRemovals(coord), nullptr) << "a reloaded chunk starts level with its new bake";
+	EXPECT_EQ(executor.staticEdits(coord), nullptr) << "a reloaded chunk starts level with its new bake";
 }
 
 // ============================================================================

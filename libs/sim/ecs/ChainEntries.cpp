@@ -34,18 +34,6 @@ namespace ecs {
 			return chainLabel(chain) + " step " + std::to_string(step + 1) + " <" + kStepElements[chain.steps[step].step.index()] + ">";
 		}
 
-		/// The action, any member of a group, takes with `clears`: it clears its source rather than lifting it.
-		[[nodiscard]] bool clearsItsTarget(const assets::EntryLibrary& library, assets::EntryHandle<assets::ActionEntry> action) {
-			const assets::ActionEntry& entry = library.actions[action.index];
-			if (entry.group) {
-				return std::ranges::any_of(entry.members, [&](const auto& member) { return clearsItsTarget(library, member.handle); });
-			}
-			return std::ranges::any_of(entry.effects, [](const assets::EffectRow& row) {
-				const auto* take = std::get_if<assets::TakeEffect>(&row);
-				return take != nullptr && take->clears;
-			});
-		}
-
 		/// The action, or a member of the group, makes a station's job (`<craft>`).
 		[[nodiscard]] bool craftsAtItsTarget(const assets::EntryLibrary& library, assets::EntryHandle<assets::ActionEntry> action) {
 			const assets::ActionEntry& entry = library.actions[action.index];
@@ -100,7 +88,7 @@ namespace ecs {
 			return fits;
 		}
 
-		enum class TargetData : uint8_t { None, Take, Put, Work, Craft, Install };
+		enum class TargetData : uint8_t { None, Take, Put, Work, Craft, Install, Kill };
 
 		[[nodiscard]] uint8_t dataBit(TargetData data) {
 			return static_cast<uint8_t>(1U << static_cast<unsigned>(data));
@@ -120,6 +108,8 @@ namespace ecs {
 					needed |= dataBit(TargetData::Craft);
 				} else if (std::holds_alternative<InstallRow>(row)) {
 					needed |= dataBit(TargetData::Install);
+				} else if (std::holds_alternative<KillRow>(row)) {
+					needed |= dataBit(TargetData::Kill);
 				} else if (const auto* restore = std::get_if<RestoreRow>(&row); restore != nullptr && restore->onTarget) {
 					needed |= dataBit(TargetData::None);
 				}
@@ -214,7 +204,8 @@ namespace ecs {
 					(needed & ~dataBit(TargetData::None)) != takeAndInstall) {
 					errors.push_back(
 						where + " performs \"" + entry.id +
-						"\", whose rows act on two kinds of target (a take, a put, a work, a craft, an install); one step has one target"
+						"\", whose rows act on two kinds of target (a take, a put, a work, a craft, an install, a kill); one step has one "
+						"target"
 					);
 				}
 				if ((needed & dataBit(TargetData::Take)) != 0 && (inbound || inFlight)) {
@@ -329,13 +320,6 @@ namespace ecs {
 		// the option names would be offered, started, and ended at every decision.
 		for (const assets::WorkEntry& work : library.work) {
 			const std::optional<ActingStep> acting = actingStepOf(library, work.chain.handle);
-			// A site clear brings nothing toward a need, so it is never a leg of a gathering.
-			if (work.gathers && acting.has_value() && clearsItsTarget(library, acting->action)) {
-				load.errors.push_back(
-					work.file + ": <work id=\"" + std::string(shortOf(work.id)) + "\"> has gathers=\"true\" but its take clears its source (\"" +
-					library.actions[acting->action.index].id + "\"), which brings nothing toward a need"
-				);
-			}
 			// A craft's waiting texts are read only by a craft, and a craft reads its station from a craft goal alone.
 			const bool		  crafts = acting.has_value() && craftsAtItsTarget(library, acting->action);
 			const std::string label = work.file + ": <work id=\"" + std::string(shortOf(work.id)) + "\">";

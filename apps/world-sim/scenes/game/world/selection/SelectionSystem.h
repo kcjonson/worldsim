@@ -110,6 +110,10 @@ class SelectionSystem {
 	[[nodiscard]] const Selection& current() const { return selection; }
 	[[nodiscard]] bool hasSelection() const { return world_sim::hasSelection(selection); }
 
+	/// The placed things a click at `point` lands on, by their silhouettes, frontmost first: those with a
+	/// capability, where the player has seen. Selection picks from them, and so does an order tool's click.
+	[[nodiscard]] std::vector<const assets::PlacedEntity*> placedUnder(world::WorldPoint point) const;
+
   private:
 	/// Stable identity for a candidate: (variant type index, entity/structure id).
 	/// Used to detect "the same stack is under the cursor" between clicks so repeated
@@ -121,13 +125,6 @@ class SelectionSystem {
 	/// appends each level's best hit instead of returning on the first. Re-gathered
 	/// every click; never caches entity pointers across clicks.
 	[[nodiscard]] std::vector<Selection> gatherCandidates(world::WorldPoint point);
-
-	/// Re-resolve the live PlacedEntity a WorldEntitySelection refers to (it carries no
-	/// id): scan the selection's chunk + its 8 neighbors for a matching defName at
-	/// (approximately) the stored position. Returns nullptr when the entity is gone
-	/// (felled / chunk unloaded).
-	/// `indexedIn`, when given, is set to the chunk whose index holds it.
-	[[nodiscard]] const assets::PlacedEntity* resolveWorldEntity(const WorldEntitySelection& sel, world::ChunkCoordinate* indexedIn = nullptr) const;
 
 	ecs::World*								 ecsWorld = nullptr;
 	world::WorldCamera*				 camera = nullptr;

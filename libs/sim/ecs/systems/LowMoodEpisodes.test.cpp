@@ -2306,7 +2306,8 @@ namespace ecs::test {
 	}
 
 	// A burst's walk follows a target who has moved since the last: Rin walks off during the second burst, his third
-	// walk heads to where she stands, and the burst lands there.
+	// walk heads to where she stands, and the burst lands there. No vision runs here, so this also holds that a fellow
+	// colonist is followed where she stands, not where he last saw her (ActionSystem::sightedAt).
 	TEST_F(LowMoodTest, ABurstFollowsATargetWhoMovedAndLandsWhereSheStands) {
 		useEpisodes(1.0F);
 		load({ranter("3")});

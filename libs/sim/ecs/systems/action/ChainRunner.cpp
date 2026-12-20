@@ -42,6 +42,7 @@
 #include "../VisionSystem.h"
 
 #include <assets/AssetRegistry.h>
+#include <assets/MemoryConfig.h>
 #include <assets/PriorityConfig.h>
 #include <queries/Facts.h>
 
@@ -480,6 +481,25 @@ namespace ecs {
 		return world::distanceMeters(actor.position, follows ? at->point : target.position) <= apart + kActionReachMeters;
 	}
 
+	std::optional<world::WorldPoint> ActionSystem::sightedAt(const ChainActor& actor, EntityID creature) const {
+		const auto* live = world->isAlive(creature) ? world->getComponent<Location>(creature) : nullptr;
+		if (live == nullptr) {
+			return std::nullopt;
+		}
+		// A fellow colonist is where he stands, as a `<from kind>` row finds him: the colony keeps track of its own.
+		const auto sighting = actor.memory.knownDynamicEntities.find(creature);
+		if (isColonyMember(*world, creature) || sighting == actor.memory.knownDynamicEntities.end() || inSight(actor.memory, creature)) {
+			return live->point;
+		}
+		return sighting->second.lastKnownPosition;
+	}
+
+	bool ActionSystem::inSight(const Memory& memory, EntityID creature) const {
+		const auto	 sighting = memory.knownDynamicEntities.find(creature);
+		const double window = assets::MemoryConfig::Get().inSightGameMinutes() * kSimulationSecondsPerGameMinute;
+		return sighting != memory.knownDynamicEntities.end() && sighting->second.lastSeenAt >= clockSeconds() - window;
+	}
+
 	bool ActionSystem::claimForGo(const ChainActor& actor, const ChainTarget& target) {
 		const assets::DoStep* next = doStepAfterGo(actor.task);
 		return next == nullptr || next->claims == 0 || takeStepClaims(actor, *next, target);
@@ -553,13 +573,12 @@ namespace ecs {
 					endChain(actor, "its go step found no target");
 					return ChainRun::Failed;
 				}
-				// A walk to a creature sets off toward where it stands, not where it was drawn or last walked to (a burst's walk
-				// after its target has moved); one that does not follow ends beside that spot.
-				if (const auto* at = target.kind() == ChainTarget::Kind::Mover && world->isAlive(target.entity())
-										 ? world->getComponent<Location>(target.entity())
-										 : nullptr) {
-					target.goal = target.goal + world::offsetExact(target.position, at->point);
-					target.position = at->point;
+				// A walk to a creature sets off toward where it stands as he sees it, not where it was drawn or last walked to (a
+				// burst's walk after its target has moved); one that does not follow ends beside that spot.
+				if (const std::optional<world::WorldPoint> at =
+						target.kind() == ChainTarget::Kind::Mover ? sightedAt(actor, target.entity()) : std::nullopt) {
+					target.goal = target.goal + world::offsetExact(target.position, *at);
+					target.position = *at;
 				}
 				nameEpisodeTarget(actor, progress.stepTarget, target);
 				progress.stepTarget = target;
@@ -812,8 +831,7 @@ namespace ecs {
 					 (live == nullptr || world::distanceMeters(live->point, task.chain.targetAtStepStart) > kSameSpotMeters)) ||
 					(target.kind() == ChainTarget::Kind::Mover && live == nullptr);
 				const auto*		memo = world->getComponent<SourceReachMemo>(actor.entity);
-				const PlaceKey* place = placeKeyOf(target.identity);
-				const PlaceKey	verdictKey = place != nullptr ? *place : placeKey(target.position, 0);
+				const PlaceKey	verdictKey = verdictKeyOf(target.identity, target.position);
 				const bool		picked = go->query.has_value();
 				const char*		why = gone ? "the target it walked to is gone"
 									  : picked && memo != nullptr && memo->hasVerdict(verdictKey) ? "no known way to the target it walked to"
@@ -825,12 +843,13 @@ namespace ecs {
 				if (why == nullptr && !checkBurstWalk(actor, *go)) {
 					return;
 				}
-				// A creature target is followed, walking on toward where it stands, unless its walk ends where it stood.
-				if (go->follow && target.kind() == ChainTarget::Kind::Mover && world->isAlive(target.entity())) {
-					if (const auto* at = world->getComponent<Location>(target.entity());
-						at != nullptr && world::distanceMeters(at->point, target.position) > kSameSpotMeters) {
-						target.goal = target.goal + world::offsetExact(target.position, at->point);
-						target.position = at->point;
+				// A creature target is followed, walking on toward where it stands while he can see it, else to where he last
+				// saw it, unless its walk ends where it stood.
+				if (go->follow && target.kind() == ChainTarget::Kind::Mover) {
+					if (const std::optional<world::WorldPoint> at = sightedAt(actor, target.entity());
+						at.has_value() && world::distanceMeters(*at, target.position) > kSameSpotMeters) {
+						target.goal = target.goal + world::offsetExact(target.position, *at);
+						target.position = *at;
 						headToTarget(actor.entity, task, target);
 					}
 				}

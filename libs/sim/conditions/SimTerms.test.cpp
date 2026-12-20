@@ -335,7 +335,7 @@ TEST(SimTermsData, CurrentTaskMatchesARunningChainByItsIdAndAGroupListingIt) {
 	const assets::ConditionConfigLoad load = loadWithMod(R"(<TaskGroup name="pastime">craft_at_station human/wash</TaskGroup>)");
 	ASSERT_TRUE(load.errors.empty()) << load.errors.front();
 	// The work chains are the shipped `work`, `harvest`, and `haul` groups'.
-	const std::vector<std::string> chainIds{"human/drink",		"human/wash",	  "place_packaged",		 "build",	 "deconstruct", "clear_site",
+	const std::vector<std::string> chainIds{"human/drink",		"human/wash",	  "place_packaged",		 "build",	 "deconstruct", "cut_marked",
 											"cut_and_carry_in", "haul_from_pile", "haul_from_container", "carry_in", "craft_at_station"};
 	ConditionVocabulary			   vocabulary;
 	ASSERT_TRUE(buildSimVocabulary(vocabulary, load.config, ecs::testing::shippedTraits(), {.chainIds = chainIds, .needIds = ecs::testing::shippedEntries().needIds}).empty());

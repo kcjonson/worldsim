@@ -13,6 +13,8 @@
 #include <ecs/ThoughtTypes.h>
 #include <ecs/components/Attributes.h>
 #include <queries/Facts.h>
+#include <theme/Icons.h>
+#include <theme/Theme.h>
 #include <cedar/utils/Log.h>
 
 #include <algorithm>
@@ -26,6 +28,19 @@ namespace world_sim {
 		/// The creature every colonist is: its folder's name, and its definition's.
 		constexpr const char* kHuman = "Human";
 	} // namespace
+
+	std::vector<std::string> markKindErrors(const assets::EntryLibrary& entries) {
+		std::vector<std::string> errors;
+		for (const assets::MarkEntry& kind : entries.marks) {
+			if (std::ranges::none_of(::theme::iconAtlas().names, [&](const sitka::IconName& icon) { return icon.name == kind.icon; })) {
+				errors.push_back(std::format("[orders] mark {}: no icon named \"{}\" in the icon set", kind.id, kind.icon));
+			}
+			if (!::theme::colorNamed(kind.colour).has_value()) {
+				errors.push_back(std::format("[orders] mark {}: no theme colour named \"{}\"", kind.id, kind.colour));
+			}
+		}
+		return errors;
+	}
 
 	GameConfigLoad loadGameConfig(const std::filesystem::path& configRoot, const std::filesystem::path& creaturesRoot) {
 		GameConfigLoad load;
@@ -113,8 +128,25 @@ namespace world_sim {
 								)
 							);
 						}
+						// The order tools count what they mark by it.
+						if (def->noun.empty()) {
+							load.errors.push_back(std::format("[assets] {}: a harvestable needs a <noun one other>", name));
+						}
+					}
+					// A hunt leaves its yield where the creature fell, as an item storage hauls.
+					if (def->capabilities.huntable.has_value()) {
+						const assets::AssetDefinition* yield = definitions.getDefinition(def->capabilities.huntable->yieldDefName);
+						if (yield == nullptr || !yield->itemProperties.has_value()) {
+							load.errors.push_back(
+								std::format(
+									"[assets] {}: its huntable yield \"{}\" is no item", name, def->capabilities.huntable->yieldDefName
+								)
+							);
+						}
 					}
 				}
+				std::vector<std::string> markErrors = markKindErrors(load.entries);
+				load.errors.insert(load.errors.end(), markErrors.begin(), markErrors.end());
 				// Every colonist's needs are built from the human's.
 				std::vector<std::string> needErrors = load.needLevels.load(load.entries, kHuman);
 				load.errors.insert(load.errors.end(), needErrors.begin(), needErrors.end());

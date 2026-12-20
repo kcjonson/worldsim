@@ -26,6 +26,7 @@ struct GenerationContext {
 	std::optional<std::string> ageClass;	// The age class's name; unset for a def without <ageClasses>
 	std::optional<float> periodMeters;		// A ground def's <period>, the tile a variant covers; unset for other roles
 	std::optional<float> detailPxPerMeter;	// The screen density of the <detailLevels> level being built; unset without levels
+	std::optional<std::string> mark;		// The kind of mark it is drawn with (AssetMarks.h); unset when unmarked
 };
 
 /// A single path (filled polygon) in a generated asset

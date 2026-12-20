@@ -185,8 +185,9 @@ namespace world_sim {
 		// without one, as issueOrder does. Refused for an entity that does not exist or is no colony member, one under direct
 		// control, an order the library lacks, and an order given on a thing.
 		DevRefusal devOrder(const app::DevRequest& cmd);
-		// mark?kind=chop&at=x,y marks the nearest thing of that kind within 2 m; box=x0,y0;x1,y1 marks every one in the
-		// box instead. clear=1 takes marks off the same way (kind optional), or every mark with neither at nor box.
+		// mark?kind=chop&at=x,y marks the nearest thing of that kind within 2 m (a wild animal where it stands now, for
+		// hunt); box=x0,y0;x1,y1 marks every one in the box instead. clear=1 takes marks off the same way (kind
+		// optional), or every mark with neither at nor box.
 		DevRefusal devMark(const app::DevRequest& cmd);
 		void devComplete(const app::DevRequest& cmd);
 		// work?id=<wall entity>&done=<share>: sets the work done on a wall to that share of its total, from 0 to under

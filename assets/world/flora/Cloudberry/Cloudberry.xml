@@ -5,6 +5,7 @@
   <AssetDef>
     <defName>Flora_Cloudberry</defName>
     <label>Cloudberry</label>
+    <noun one="bush" other="bushes"/>
     <assetType>simple</assetType>
     <svgPath>cloudberry.svg</svgPath>
     <worldHeight>0.2</worldHeight>

@@ -3363,7 +3363,7 @@ TEST_F(DrawingRectangleTest, EscDropsTheFirstCornerAndASecondEscExits) {
 	EXPECT_TRUE(drawing->world().foundations().empty());
 }
 
-// A right release reaches cancel(), as Esc does (drawingPointerAction). Mid-drag it drops the
+// A right release reaches cancel(), as Esc does (toolPointerAction). Mid-drag it drops the
 // corner the press placed, and the left release that ends the drag commits nothing.
 TEST_F(DrawingRectangleTest, CancelMidDragDropsTheCornerAndTheReleaseCommitsNothing) {
 	press({2.0F, 1.0F});

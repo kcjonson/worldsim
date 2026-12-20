@@ -144,6 +144,16 @@ public:
 	[[nodiscard]] int priority() const override { return 350; }
 	[[nodiscard]] const char* name() const override { return "Action"; }
 
+	/// A creature an action holds still, and the creature doing the action.
+	struct HeldTarget {
+		EntityID holder = kInvalidEntity;
+		EntityID target = kInvalidEntity;
+	};
+
+	/// Whether `creature` is held still by an action still running (`holds="target"`): among those this system last
+	/// ran, one whose holder still runs it.
+	[[nodiscard]] bool isHeld(EntityID creature) const;
+
 	/// Set callback for item crafted notifications
 	/// Called with the recipe's label when a colonist finishes crafting something, and whether it
 	/// came out crated (furniture, which waits for the player to place it)
@@ -313,7 +323,7 @@ private:
 	/// kSameSpotMeters, so a leg that arrives this way is at its source or target.
 	static constexpr float kActionReachMeters = 0.4F;
 
-	/// How far outside a footprint a clear's surplus drops: past the edge by about a pile's width.
+		/// How far outside a region's footprint a clear's surplus drops: past the edge by about a pile's width.
 	static constexpr float kClearDropMargin = 0.5F;
 
 	/// The values every action this system starts takes from its entry.
@@ -464,6 +474,13 @@ private:
 	/// reaches the other's own spot.
 	[[nodiscard]] bool besideCreature(const ChainActor& actor, const ChainTarget& target, bool follows) const;
 
+	/// Where the walker places the creature he walks to: a colony member, or one in his sight (or he holds no sighting
+	/// of), where it stands; else where he last saw it. None once it no longer exists.
+	[[nodiscard]] std::optional<world::WorldPoint> sightedAt(const ChainActor& actor, EntityID creature) const;
+
+	/// He saw `creature` within the memory config's in-sight window (assets::MemoryConfig::inSightGameMinutes).
+	[[nodiscard]] bool inSight(const Memory& memory, EntityID creature) const;
+
 	/// The `do` step after the current `go`, which acts on what it walks to; null when the next step is anything else.
 	[[nodiscard]] const assets::DoStep* doStepAfterGo(const struct Task& task) const;
 
@@ -504,6 +521,9 @@ private:
 	/// station holds nothing to make.
 	DoStart buildCraft(const ChainTarget& target, Action& started);
 	bool	buildInstall(const ChainActor& actor, const ChainTarget& target, Action& started);
+	/// `<kill>`: Started on a huntable creature still about and beside the creature, timed from its huntable's durability;
+	/// Ended on one gone or no huntable, Refused while it is out of reach.
+	DoStart buildKill(const ChainActor& actor, const ChainTarget& target, Action& started);
 
 	/// Units of `item` the creature carries toward the chain's root: all it holds of anything but food and tools, of
 	/// those only what its claims carry; all it holds when the chain has no root.
@@ -647,26 +667,16 @@ private:
 	bool refuseWithoutTarget(const struct Action& action, const char* element);
 
 	/// `<take>`: take from the action's target into hands or pack. A harvestable, a loose pile, or a storage container (a
-	/// TakeSource): pool-withdraw vs single-shot, source removal or cooldown, the row's `clears` removing the source
-	/// whatever it is. A packaged item (a PackagedThing): lifted into both hands once they are cleared.
-	/// `colonistPosition` is where a tool stowed to free the hands is put away or dropped from. False when nothing came
-	/// off the source and no clear removed it, or the package is gone, placed, or carried.
-	bool applyTake(
-		const TakeRow&		 row,
-		const struct Action& action,
-		world::WorldPoint	 colonistPosition,
-		struct Inventory&	 inventory,
-		struct Memory&		 memory
-	);
+		/// TakeSource): pool-withdraw vs single-shot, source removal or cooldown, or for a region's mark (TakeSource::clears)
+		/// removal whatever it is. A packaged item (a PackagedThing): lifted into both hands once they are cleared.
+		/// `colonistPosition` is where a tool stowed to free the hands is put away or dropped from. False when nothing came
+		/// off the source and no clear removed it, or the package is gone, placed, or carried.
+		bool applyTake(const struct Action& action, world::WorldPoint colonistPosition, struct Inventory& inventory, struct Memory& memory);
 
-	/// Take from a harvestable, a loose pile, or a storage container, `clears` removing the source whatever it is.
-	bool takeFromSource(
-		bool				 clears,
-		const struct Action& action,
-		world::WorldPoint	 colonistPosition,
-		struct Inventory&	 inventory,
-		struct Memory&		 memory
-	);
+		/// Take from a harvestable, a loose pile, or a storage container, a clear (TakeSource::clears) removing the source
+		/// whatever it is.
+		bool
+		takeFromSource(const struct Action& action, world::WorldPoint colonistPosition, struct Inventory& inventory, struct Memory& memory);
 
 	/// Lift the packaged item into both hands, cleared first.
 	bool liftPackaged(const struct Action& action, struct Inventory& inventory);
@@ -694,6 +704,14 @@ private:
 	/// `<install>`: put the packaged item the creature carries down at its placement target and unpackage it. False
 	/// when the package is gone or already placed.
 	bool applyInstall(const struct Action& action, struct Inventory& inventory);
+
+	/// `<kill>`: the hunted creature dies, its huntable's yield is dropped where it stands, and its mark is done. False when
+	/// the creature is gone.
+	bool applyKill(const struct Action& action);
+
+	/// Destroy the creatures killed this update, once no view of this update iterates them, and forget them in every
+	/// memory.
+	void removeKilled();
 
 	/// A craft the `<craft>` service may start: the craft at the station (the recipe's repeated input lines summed) and
 	/// the job's work amount.
@@ -788,6 +806,10 @@ private:
 
 	std::vector<ActionObserver> m_actionObservers;
 	std::vector<ActionEvent>	m_reportedActions;
+	/// The creatures a `<kill>` killed this update, destroyed as it ends.
+	std::vector<EntityID> killed;
+	/// Each creature an action holds still (`holds="target"`), with the creature doing it, as this system last ran them.
+	std::vector<HeldTarget> held;
 
 	/// Callback for item crafted notifications
 	ItemCraftedCallback m_onItemCrafted = nullptr;

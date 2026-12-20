@@ -73,8 +73,8 @@ namespace assets::entry_loading {
 			return consume;
 		}
 		if (element == "take") {
-			attributesOnly(node, {"clears"}, label);
-			return TakeEffect{.clears = boolean(node, "clears", label).value_or(false)};
+			attributesOnly(node, {}, label);
+			return TakeEffect{};
 		}
 		if (element == "work") {
 			attributesOnly(node, {"rate", "direction"}, label);
@@ -106,6 +106,9 @@ namespace assets::entry_loading {
 		if (element == "craft") {
 			return CraftEffect{};
 		}
+		if (element == "kill") {
+			return KillEffect{};
+		}
 		return InstallEffect{};
 	}
 
@@ -113,7 +116,22 @@ namespace assets::entry_loading {
 		const std::string shortId = declaredId(node, "action");
 		const std::string label = entryLabel("action", shortId);
 		attributesOnly(
-			node, {"id", "label", "seconds", "workFrom", "skill", "hands", "interruptable", "pays", "curve", "asleep", "motion", "on", "script"}, label
+			node,
+			{"id",
+			 "label",
+			 "seconds",
+			 "workFrom",
+			 "skill",
+			 "hands",
+			 "interruptable",
+			 "pays",
+			 "curve",
+			 "asleep",
+			 "holds",
+			 "motion",
+			 "on",
+			 "script"},
+			label
 		);
 		reserveScript(node, label);
 		ActionEntry entry{.id = fullId(shortId), .file = source, .label = node.attribute("label").value()};
@@ -123,8 +141,8 @@ namespace assets::entry_loading {
 			if (effectNode.type() != pugi::node_element) {
 				continue;
 			}
-			static constexpr std::array<std::string_view, 9> kEffects = {
-				"restore", "consume", "take", "put", "work", "craft", "spawn", "install", "damage"
+			static constexpr std::array<std::string_view, 10> kEffects = {
+				"restore", "consume", "take", "put", "work", "craft", "spawn", "install", "damage", "kill"
 			};
 			if (!indexIn(kEffects, effectNode.name())) {
 				failAt(label + ": unknown element <" + std::string(effectNode.name()) + ">");
@@ -225,6 +243,8 @@ namespace assets::entry_loading {
 			}
 		}
 		entry.asleep = boolean(node, "asleep", label).value_or(false);
+		static constexpr std::array<std::string_view, 1> kHolds = {"target"};
+		entry.holdsTarget = choice(node, "holds", label, kHolds, false).has_value();
 		entry.motion = node.attribute("motion").value();
 		if (!node.attribute("motion").empty() && !isIdPart(entry.motion)) {
 			refuse(label, node, "motion", std::string(kIdPartRule));

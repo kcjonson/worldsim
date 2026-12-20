@@ -109,6 +109,7 @@ namespace ecs {
 		bool works = false;
 		bool crafts = false;
 		bool installs = false;
+		bool kills = false;
 		bool bySleepQuality = false;
 		bool onTarget = false;
 		bool consumes = false;
@@ -118,6 +119,7 @@ namespace ecs {
 			works = works || std::holds_alternative<WorkRow>(row);
 			crafts = crafts || std::holds_alternative<CraftRow>(row);
 			installs = installs || std::holds_alternative<InstallRow>(row);
+			kills = kills || std::holds_alternative<KillRow>(row);
 			consumes = consumes || std::holds_alternative<ConsumeRow>(row);
 			if (const auto* restore = std::get_if<RestoreRow>(&row)) {
 				bySleepQuality = bySleepQuality || restore->bySleepQuality;
@@ -169,6 +171,14 @@ namespace ecs {
 			}
 		} else if (installs) {
 			built = buildInstall(actor, target, started);
+		} else if (kills) {
+			const DoStart kill = buildKill(actor, target, started);
+			if (kill != DoStart::Started) {
+				return kill;
+			}
+		}
+		if (values.holdsTarget && target.kind() == ChainTarget::Kind::Mover) {
+			started.heldTarget = target.entity();
 		}
 		if (!built) {
 			return DoStart::Refused;
@@ -354,16 +364,14 @@ namespace ecs {
 			collection.quantity = yield;
 			collection.destroySource = harvestable.destructive;
 			collection.regrowthTime = harvestable.regrowthTime;
-			// What he can't carry drops where he stands to work the source, or for a site clear just outside its footprint.
+			// What he can't carry drops where he stands to work the source. A cut for a region's mark clears the thing, and
+			// what he can't carry of it drops just outside the region's footprint.
 			collection.dropAt = actor.position;
-			const bool clears = std::ranges::any_of(started.values->effects, [](const EffectRow& row) {
-				const auto* take = std::get_if<TakeRow>(&row);
-				return take != nullptr && take->clears;
-			});
-			// The clear goal the chain works for carries the footprint; it is a child of the site's root.
-			const GoalTask* goal = clears ? GoalTaskRegistry::Get().getGoal(progress.goal.goalId) : nullptr;
-			if (goal != nullptr && goal->clearFootprint.has_value()) {
-				collection.dropAt = goal->clearFootprint->nearestOutside(known->position, kClearDropMargin);
+			const GoalTask* goal = GoalTaskRegistry::Get().getGoal(progress.goal.goalId);
+			if (goal != nullptr && goal->marked.has_value() && goal->marked->key == MarkTarget{*target.thing()} &&
+				goal->marked->region.has_value()) {
+				collection.clears = true;
+				collection.dropAt = goal->marked->region->nearestOutside(known->position, kClearDropMargin);
 			}
 			if (started.values->duration == assets::ActionDuration::FromDurability) {
 				started.duration = harvestable.durability;

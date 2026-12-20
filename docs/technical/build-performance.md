@@ -38,7 +38,7 @@ Local before/after timings: see Results below.
    `vcpkg.json`, root `CMakeLists.txt`, which also pins the salal tag that supplies
    foundation), plus a nightly backstop run.
 4. **Parallel and sharded ctest.** `ctest -j` across the per-lib test exes; the heavy bucket
-   split into 4 gtest shards (`GTEST_TOTAL_SHARDS`/`GTEST_SHARD_INDEX`) so one slow exe stops
+   split into 12 gtest shards (`GTEST_TOTAL_SHARDS`/`GTEST_SHARD_INDEX`) so one slow exe stops
    serializing the run.
 
 ## Decisions
@@ -53,7 +53,7 @@ Local before/after timings: see Results below.
   MSVC environment). Required because the VS generator ignores compiler launchers. MSVC object
   caching also requires embedded debug info: `-DCMAKE_POLICY_DEFAULT_CMP0141=NEW
   -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded` (that's `/Z7`).
-- **Heavy bucket sharded, not suite-split:** 4 ctest entries per platform running gtest shards.
+- **Heavy bucket sharded, not suite-split:** 12 ctest entries per platform running gtest shards.
   Shards balance automatically by test index; a per-suite list would be dominated by
   PlateSimHeavy + TerrainStageHeavy and need maintenance. Shard count is one number in
   `libs/worldgen/CMakeLists.txt`. Note the speedup is sublinear: pipeline-based heavy tests
@@ -212,7 +212,13 @@ Warm-gate breakdown: the fast-test phase (~5 min) is now the biggest CI chunk â€
 side by side) plus the PROCESSORS-serialized worldgen-tests/planet-view-tests dominate it. When
 sim-tests outgrew its 1200 s timeout on the Windows runner (2026-12) it was sharded the same way
 the heavy bucket is, into four entries (`sim-tests-0` to `sim-tests-3`, `SIM_TESTS_SHARDS` in
-`libs/sim/CMakeLists.txt`); the next exe to outgrow its timeout gets the same treatment.
+`libs/sim/CMakeLists.txt`). After a runner about 2x slow timed out world-view-tests and
+geometry-tests (2026-12), those were sharded too, geometry-tests into six entries
+(`geometry-tests-0` to `geometry-tests-5`; in three, round-robin put its three slowest tests
+in one shard) and world-view-tests into two (`world-view-tests-0`,
+`world-view-tests-1`), and the heavy bucket went from four shards to twelve. Each TIMEOUT is
+at least 2.5x its slowest shard on a 2x-slow Windows runner, with the figures in the comment
+beside it; the next exe to outgrow its timeout gets the same treatment.
 
 ## Related
 

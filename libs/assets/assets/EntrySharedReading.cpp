@@ -70,7 +70,7 @@ namespace assets::entry_loading {
 		optional(node, "deliveringCard", entry.deliveringCard, label);
 		for (const pugi::xml_node row : node.children("text")) {
 			const std::string where = label + " <text>";
-			attributesOnly(row, {"root", "label", "noRoom"}, where);
+			attributesOnly(row, {"root", "label", "noRoom", "category"}, where);
 			childrenOnly(row, {}, where);
 			const std::optional<std::size_t> root = choice(row, "root", where, kWorkRootNames, true);
 			if (!root) {
@@ -83,6 +83,9 @@ namespace assets::entry_loading {
 			}
 			optional(row, "label", text.label, where);
 			optional(row, "noRoom", text.noRoom, where);
+			if (!row.attribute("category").empty()) {
+				text.category = reference<CategoryEntry>(row, "category", where);
+			}
 			entry.rootTexts.push_back(std::move(text));
 		}
 		optional(node, "skill", entry.skill, label);
@@ -224,9 +227,7 @@ namespace assets::entry_loading {
 		childrenOnly(node, {}, label);
 		MarkEntry entry{.id = shortId, .file = source, .label = required(node, "label", label)};
 		entry.icon = required(node, "icon", label);
-		if (!node.attribute("colour").empty()) {
-			entry.colour = required(node, "colour", label);
-		}
+		entry.colour = required(node, "colour", label);
 		const std::string on = required(node, "on", label);
 		if (const std::optional<CapabilityType> named = capabilityFromName(on)) {
 			entry.on = *named;

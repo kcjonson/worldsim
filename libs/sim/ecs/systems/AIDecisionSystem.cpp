@@ -128,12 +128,10 @@ namespace ecs {
 		/// The verdict key of what a task is heading for.
 		[[nodiscard]] PlaceKey verdictKeyOf(const Task& task) {
 			if (task.chain.active()) {
-				// As a query reads its candidates' verdicts: a thing's memory key, a storage container's world key, else the point.
+				// As a query reads its candidates' verdicts: a thing's memory key, a storage container's world key, a creature's
+				// own key, else the point.
 				const ChainTarget& target = task.chain.stepTarget;
-				const PlaceKey*	   place = placeKeyOf(target.identity);
-				return verdictKey(
-					place != nullptr ? std::optional(*place) : std::nullopt, target.resolved() ? target.position : task.workTarget()
-				);
+				return ecs::verdictKeyOf(target.identity, target.resolved() ? target.position : task.workTarget());
 			}
 			return verdictKey(std::nullopt, task.workTarget());
 		}
@@ -411,11 +409,13 @@ namespace ecs {
 			evaluator->forgetGoals([&goals](uint64_t goal) { return goals.getGoal(goal) == nullptr; });
 		}
 
+		// Work on a goal moved under another root follows it first, claims and all.
 		// A suspended record holds goods the colonist may since have eaten, used, or dropped, or toward a
 		// goal that is gone or wants no more of them; true it up before this update's index is built from
 		// it. Only colonists interrupted by a need hold one. Then cargo whose claims ended since the last
 		// update, here or as an action finished, is settled before anyone decides.
 		for (auto [entity, task, inventory] : world->view<Task, Inventory>()) {
+			followMovedRoots(task);
 			refreshSuspended(*world, m_needs, m_registry, inventory, task);
 			setDownAbandonedCargo(entity, task, inventory);
 		}
@@ -471,20 +471,10 @@ namespace ecs {
 						}
 						task.clear();
 					} else if (world->hasComponent<WildAnimal>(entity)) {
-						// An animal has no home to go back to: it drops what it was doing, stands, and decides again where it
-						// stands at its interval, not every tick while the ground round it stays unwalkable.
-						if (auto* np = world->getComponent<NavPath>(entity)) {
-							np->valid = false;
-						}
-						movementTarget.active = false;
-						m_claims.retire(task.instanceId);
-						dropRoute(task);
-						if (auto* stale = world->getComponent<Action>(entity)) {
-							stale->clear();
-						}
-						task.clear();
-						task.decideAtInterval = true;
-						task.timeSinceEvaluation = 0.0F;
+						// An animal has no home to go back to: it drops what it was doing and stands (standStill), deciding
+						// again where it stands only at its wild re-evaluation interval while the ground round it stays
+						// unwalkable.
+						standStill(entity, task, movementTarget);
 					} else if (m_colonyOrigin.has_value()) {
 						// Last-resort guarantee: the mesh has NO walkable face anywhere in range
 						// (nearestPathablePoint found nothing -- a degenerate or all-blocked local
@@ -506,6 +496,12 @@ namespace ecs {
 						task.clear();
 					}
 				}
+			}
+
+			// A creature another's action holds (a hunter's kill) stands, starting nothing, until that action is over.
+			if (actionSystem != nullptr && actionSystem->isHeld(entity)) {
+				standStill(entity, task, movementTarget);
+				continue;
 			}
 
 			// Get optional Action component (may be nullptr if entity doesn't have one)
@@ -654,25 +650,27 @@ namespace ecs {
 				// one. One whose route failed is a fresh pick, as is one whose item has nowhere to stand, an order's
 				// whose order he no longer holds (a new order ends the old one's claim on him), an episode's whose episode
 				// ended by its own <ends>, work its guards
-				// would refuse on the structure it acts on (a site ordered demolished), and a clear whose blocker
-				// stands off its site, or whose site is gone, work whose root goal is gone, and a task whose target a higher rung
+				// would refuse on the structure it acts on (a site ordered demolished), work whose root goal is gone, work
+				// that stops when withdrawn whose own goal is gone (a site's mark let go), and a task whose target a higher rung
 				// bumped it from: no work is left to hold it to.
 				// A human who left the colony drops the colony work he was doing, as an interruption drops it: no hold
 				// keeps it and no action, however uninterruptable, finishes it.
 				const bool leftColonyWork = !isColonyMember(*world, entity) && isColonyWork(task);
 				const bool rootGone = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.rootGoalId != 0 &&
 									  GoalTaskRegistry::Get().getGoal(task.chain.goal.rootGoalId) == nullptr;
-				// Work whose entry stops when withdrawn ends at once with its root goal, an uninterruptable action included: the
-				// player took the job back (colony-orders.md, Cancel).
-				const bool withdrawn = rootGone && task.chain.work.valid() && library != nullptr &&
+				// Work whose entry stops when withdrawn ends at once with its goal or its root goal, an uninterruptable action
+				// included: the player took the job back, or the region let its mark go (colony-orders.md, Cancel).
+				const bool goalGone = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.goalId != 0 &&
+									  GoalTaskRegistry::Get().getGoal(task.chain.goal.goalId) == nullptr;
+				const bool withdrawn = (rootGone || goalGone) && task.chain.work.valid() && library != nullptr &&
 									   task.chain.work.index < library->work.size() && library->work[task.chain.work.index].stopsWhenWithdrawn;
 				// A craft no option of this decision names holds nothing: its next decision picks freely, on any rung.
 				const bool crafts = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.work.valid() &&
 									task.chain.work.index < workChains.size() && workChains[task.chain.work.index].crafts;
 				const bool unofferedChainHolds =
-					!leftColonyWork && !rootGone && !crafts && task.bumpedBy == kInvalidEntity && task.chain.active() &&
+					!leftColonyWork && !rootGone && !withdrawn && !crafts && task.bumpedBy == kInvalidEntity && task.chain.active() &&
 					task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
-					!runsAnOrderOrEpisodeNotHeld(entity, task) && !placementWithdrawn(*world, task, installsWork(task)) && !workRefused(task) && !blockerGone(task) &&
+					!runsAnOrderOrEpisodeNotHeld(entity, task) && !placementWithdrawn(*world, task, installsWork(task)) && !workRefused(task) &&
 					std::none_of(chainOffers.begin(), chainOffers.end(), [&task](const ChainOffer& offer) { return chainMatches(offer, task); }) &&
 					(selected == nullptr || selected->tier > currentTier);
 				if (unofferedChainHolds) {
@@ -924,6 +922,21 @@ namespace ecs {
 		m_claims.append(entity, task);
 	}
 
+	void AIDecisionSystem::standStill(EntityID entity, Task& task, MovementTarget& movementTarget) {
+		if (auto* navPath = world->getComponent<NavPath>(entity)) {
+			navPath->valid = false;
+		}
+		movementTarget.active = false;
+		m_claims.retire(task.instanceId);
+		dropRoute(task);
+		if (auto* stale = world->getComponent<Action>(entity)) {
+			stale->clear();
+		}
+		task.clear();
+		task.decideAtInterval = true;
+		task.timeSinceEvaluation = 0.0F;
+	}
+
 	bool AIDecisionSystem::shouldReEvaluate(const Task& task, const NeedsComponent& needs, bool movementTargetActive, bool wild) {
 		const float interval = wild ? kWildReEvalInterval : kReEvalInterval;
 		// Always re-evaluate if no active task, at the interval when a start refused or he holds with no option; a need
@@ -1022,6 +1035,11 @@ namespace ecs {
 		if (haveMesh) {
 			sourceReach.keep({.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, m_tick);
 		}
+		// A creature that has walked out of the place there was no way to may be reached again.
+		sourceReach.forgetMovedCreatures([this](EntityID creature) -> std::optional<world::WorldPoint> {
+			const auto* at = world->isAlive(creature) ? world->getComponent<Location>(creature) : nullptr;
+			return at != nullptr ? std::optional(at->point) : std::nullopt;
+		});
 		const geometry::nav::ComponentLabel hisLabel =
 			haveMesh ? m_navSystem->componentAt(position) : geometry::nav::kNoComponent;
 		// Where a route to a target ends when he is connected to it (routeEndAt) is asked once a decision and kept in
@@ -1434,7 +1452,12 @@ namespace ecs {
 		if (verdict) {
 			const SourceReachMemo::Key now{.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory.beliefVersion};
 			if (task.sourceChoices.empty()) {
-				memo->recordVerdict(verdictKeyOf(task), now, m_tick);
+				const PlaceKey key = verdictKeyOf(task);
+				if (const EntityID creature = creatureOfVerdictKey(key); creature != kInvalidEntity) {
+					memo->recordCreatureVerdict(creature, task.chain.stepTarget.position, now, m_tick);
+				} else {
+					memo->recordVerdict(key, now, m_tick);
+				}
 			}
 			for (const SourceChoice& choice : task.sourceChoices) {
 				memo->recordVerdict(verdictKey(choice.sourceKey, choice.target), now, m_tick);

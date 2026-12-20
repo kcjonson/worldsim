@@ -8,6 +8,7 @@
   <AssetDef>
     <defName>Flora_Yucca</defName>
     <label>Yucca</label>
+    <noun one="yucca" other="yuccas"/>
     <assetType>simple</assetType>
     <svgPath>yucca.svg</svgPath>
     <worldHeight>0.9</worldHeight>

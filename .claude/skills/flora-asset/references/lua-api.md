@@ -9,6 +9,7 @@ Each variant runs the script once with a fresh seed. The script builds geometry 
 Pre-set globals:
 - `seed` — integer world/asset seed.
 - `variantIndex` — integer, 0..variantCount-1.
+- `mark` — the kind of colony-order mark the thing is drawn with (`"chop"`), or nil unmarked; only a kind the def lists in `<generator><marks>` is ever set. Draw the mark last and from no random stream (`lib.marks.chopSign` draws the chop sign), so the marked plant is the same plant. Don't name a local `mark`.
 - `math.random` is already seeded with `seed + variantIndex` before the script runs. Do NOT call `math.randomseed` yourself. Just use `math.random()` for variation; same variant index always reproduces the same asset.
 
 Available stdlib: `base`, `math`, `string`, `table`. Removed (sandbox): `os`, `io`, `loadfile`, `dofile`, `debug`, `package`, `require`.

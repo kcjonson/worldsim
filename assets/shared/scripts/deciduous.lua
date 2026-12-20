@@ -481,7 +481,7 @@ reachOut(root)
 -- A mesh is cut for one screen density, detailPxPerMeter (the camera's 8 px/m times its zoom), which the
 -- engine sets to the def's <detailLevels> level being built; the game draws it from there up to the next
 -- level's. Everything it draws is sized to what that density shows:
--- a mark (a leaf, or leaves merged into one) is about kMarkPx pixels long and never finer than
+-- a speck (a leaf, or leaves merged into one) is about kSpeckPx pixels long and never finer than
 -- kFinestLeaf, and wood under kWoodPx pixels wide is left out. The structure (skeleton, clumps, light)
 -- is the same at every density; only how finely it is cut changes.
 
@@ -489,22 +489,22 @@ if detailPxPerMeter == nil then
 	error("deciduous.lua cuts its mesh for a screen density: give the def <detailLevels>")
 end
 local ppm = max(0.5, detailPxPerMeter)
--- kMarkPx is the 2.7 px the crown was cut at before trees grew 2.25x, grown with them, so below the
+-- kSpeckPx is the 2.7 px the crown was cut at before trees grew 2.25x, grown with them, so below the
 -- finest leaf a tree is that tree at its new size. kFinestLeaf grew less (from 0.053 m): it is as fine
 -- as the oldest oak's finest mesh can be and stay under 65,535 vertices (uint16 indices).
-local kMarkPx, kWoodPx = 6, 0.6
+local kSpeckPx, kWoodPx = 6, 0.6
 local kFinestLeaf, kCoarsestLeaf = 0.09, 0.25
-local mark = max(kFinestLeaf, kMarkPx / ppm)
--- Leaves stop growing at kCoarsestLeaf (the mark at 24 px/m), past which they would overrun their
--- sprays; coarser marks are that layout's leaves merged, so every coarse level shows one layout and
+local speck = max(kFinestLeaf, kSpeckPx / ppm)
+-- Leaves stop growing at kCoarsestLeaf (the speck at 24 px/m), past which they would overrun their
+-- sprays; coarser specks are that layout's leaves merged, so every coarse level shows one layout and
 -- keeps its outline and tone.
-local leafLen = min(mark, kCoarsestLeaf)
-local mergeReach = max(0, mark - leafLen) * 0.5
+local leafLen = min(speck, kCoarsestLeaf)
+local mergeReach = max(0, speck - leafLen) * 0.5
 
 -- ---- foliage -------------------------------------------------------------------------------------
 -- Leaves hang in sprays along the outer shoots, the last foliageDepth meters before each tip. Each
 -- shoot carries sprays by its length (sprayDensity a meter for a leafSize leaf, more for a smaller
--- one), each spray a few leaf marks fanned outward from its clump. Spray density falls as the leaf
+-- one), each spray a few leaf specks fanned outward from its clump. Spray density falls as the leaf
 -- grows so the crown covers the same, and a larger leaf reaches back inward from where the finest
 -- would end, so the outline stays put: the leaf size sets how finely the crown is cut, not how full
 -- or how wide it is. A spray belongs to its shoot and draws from that shoot's stream, so as the tree
@@ -737,18 +737,18 @@ do
 	end
 end
 
--- ---- marks -------------------------------------------------------------------------------------
--- What the foliage draws: every leaf that shows, or, where a mark is coarser than a leaf, leaves merged.
--- Taken in drawing order, a leaf joins the nearest mark on its side of the wood whose first leaf lies
--- within mergeReach of it on screen, or starts one. A merged mark is the outline of its leaves (their
+-- ---- specks -------------------------------------------------------------------------------------
+-- What the foliage draws: every leaf that shows, or, where a speck is coarser than a leaf, leaves merged.
+-- Taken in drawing order, a leaf joins the nearest speck on its side of the wood whose first leaf lies
+-- within mergeReach of it on screen, or starts one. A merged speck is the outline of its leaves (their
 -- reach from its first leaf in kSides directions) in the mean colour of those that show, drawn at their
 -- mean depth: the same silhouette and tone as its leaves, as finely as the density can show.
 
-local marks = {}
+local specks = {}
 if mergeReach == 0 then
 	for _, l in ipairs(leaves) do
 		if not l.hidden then
-			marks[#marks + 1] = l
+			specks[#specks + 1] = l
 		end
 	end
 else
@@ -803,7 +803,7 @@ else
 	for _, m in ipairs(merged) do
 		if m.count == 1 then
 			if not m.first.hidden then
-				marks[#marks + 1] = m.first
+				specks[#specks + 1] = m.first
 			end
 		elseif m.shown > 0 then
 			local xs, ys = {}, {}
@@ -812,21 +812,21 @@ else
 				xs[k], ys[k] = m.x + dirX[k] * r, m.y + dirY[k] * r
 			end
 			local s = 1 / m.shown
-			marks[#marks + 1] = {
+			specks[#specks + 1] = {
 				back = m.back, key = m.key / m.count, polygon = shape.polygon(xs, ys),
 				color = color.toSrgb({ m.lin[1] * s, m.lin[2] * s, m.lin[3] * s }),
 			}
 		end
 	end
-	table.sort(marks, function(a, b)
+	table.sort(specks, function(a, b)
 		return a.key < b.key
 	end)
 end
 
 -- ---- drawing -----------------------------------------------------------------------------------
 
-local function drawMarks(back)
-	for _, m in ipairs(marks) do
+local function drawSpecks(back)
+	for _, m in ipairs(specks) do
 		if m.back == back then
 			if m.polygon then
 				shape.emit(m.polygon, m.color)
@@ -844,7 +844,7 @@ if trunkWidth * 1.4 * ppm >= 1 then
 end
 
 -- 2. the leaves on the far side of their shoots
-drawMarks(true)
+drawSpecks(true)
 
 -- 3. the wood: one bark-coloured shape traced around the skeleton. Each axis follows a shoot out
 -- through its strongest child, drawn as a strip that tapers by the pipe rule (about twice real, so it
@@ -889,6 +889,7 @@ local function strip(px, py, pw)
 	end
 	shape.emit(shape.stripPart(left, right, 1, count), barkTone)
 end
+local trunkX, trunkY = {}, {} -- the trunk axis as drawn, foot first, for the mark below
 do
 	local flare = smooth(0.3, 1, age)
 	local queue = { { base = root, child = stem } }
@@ -921,6 +922,9 @@ do
 		end
 		if not n then
 			pw[#pw] = pw[#pw] * 0.4 -- a shoot ends in a point, not a cut; one left out for its width ends where it was
+		end
+		if trunk then
+			trunkX, trunkY = px, py
 		end
 		strip(px, py, pw)
 	end
@@ -985,4 +989,45 @@ do
 end
 
 -- 4. the leaves on the near side of their shoots, dark and deep first, lit last
-drawMarks(false)
+drawSpecks(false)
+
+-- 5. the mark: a "cut" sign for a tree marked to be felled (the def's <marks>chop</marks>), nailed to the bare
+-- trunk the game shows, halfway between the root flare and the crown's lower edge. Drawn last and from no random
+-- stream, so the marked tree is the same tree.
+if mark == "chop" then
+	-- the trunk's x at screen height y (negative is up), along its axis as drawn
+	local function trunkAt(y)
+		if #trunkX == 0 then
+			return 0 -- no trunk drawn: the foot
+		end
+		for i = 2, #trunkY do
+			if trunkY[i] <= y then
+				local t = (y - trunkY[i - 1]) / min(-1e-6, trunkY[i] - trunkY[i - 1])
+				return trunkX[i - 1] + (trunkX[i] - trunkX[i - 1]) * t
+			end
+		end
+		return trunkX[#trunkX]
+	end
+	local w = max(0.3, trunkWidth * 1.3)
+	-- The crown's lower edge over the trunk: the lowest point of any leaf that shows across it (a merged speck
+	-- reaches mergeReach further).
+	local _, topY = project(stem)
+	local edge = topY
+	for _, l in ipairs(leaves) do
+		if not l.hidden then
+			local tipX, tipY = l.x + l.dx * l.len, l.y + l.dy * l.len
+			local lowY = max(l.y, tipY) + mergeReach
+			local axis = trunkAt(lowY)
+			if lowY > edge and min(l.x, tipX) - mergeReach < axis + w * 0.5 and max(l.x, tipX) + mergeReach > axis - w * 0.5 then
+				edge = lowY
+			end
+		end
+	end
+	-- Between the flare (about a trunk width up) and the edge; where the crown hangs low the sign shrinks to the bare
+	-- trunk left, and where none is left it sits just under the crown.
+	local flareTop = -trunkWidth * 0.9
+	local bare = flareTop - min(edge, flareTop)
+	w = max(0.18, min(w, bare * 1.6))
+	local cy = bare > 0 and flareTop - bare * 0.5 or edge * 0.5
+	lib.marks.chopSign(trunkAt(cy), cy, w, shadowTone)
+end

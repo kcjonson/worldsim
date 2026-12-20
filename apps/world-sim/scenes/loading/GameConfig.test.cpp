@@ -256,11 +256,13 @@ TEST_F(GameConfigNamesTest, ASleepableThingNoBetterThanTheGroundFailsTheLoad) {
 	);
 }
 
-// A harvestable names the kind of mark that takes it (colony-orders.md): one naming none, or a kind marks.xml lacks,
-// fails the load.
-TEST_F(GameConfigNamesTest, AHarvestableNamingNoMarkKindFailsTheLoad) {
+// A harvestable names the kind of mark that takes it (colony-orders.md) and the noun the order tools count it by: one
+// naming no kind, or a kind marks.xml lacks, or with no noun, fails the load.
+TEST_F(GameConfigNamesTest, AHarvestableNamingNoMarkKindOrNoNounFailsTheLoad) {
+	const assets::Noun		rocks{.one = "rock", .other = "rocks"};
 	assets::AssetDefinition rock;
 	rock.defName = "Test_Rock";
+	rock.noun = rocks;
 	rock.capabilities.harvestable = assets::HarvestableCapability{.orderKind = "mine"};
 	assets::AssetRegistry::Get().registerTestDefinition(std::move(rock));
 	const world_sim::GameConfigLoad named = loadAll();
@@ -268,21 +270,49 @@ TEST_F(GameConfigNamesTest, AHarvestableNamingNoMarkKindFailsTheLoad) {
 
 	assets::AssetDefinition unnamed;
 	unnamed.defName = "Test_Bush";
+	unnamed.noun = rocks;
 	unnamed.capabilities.harvestable = assets::HarvestableCapability{};
 	assets::AssetRegistry::Get().registerTestDefinition(std::move(unnamed));
 	assets::AssetDefinition unknown;
 	unknown.defName = "Test_Stump";
+	unknown.noun = rocks;
 	unknown.capabilities.harvestable = assets::HarvestableCapability{.orderKind = "dig"};
 	assets::AssetRegistry::Get().registerTestDefinition(std::move(unknown));
+	assets::AssetDefinition uncounted;
+	uncounted.defName = "Test_Boulder";
+	uncounted.capabilities.harvestable = assets::HarvestableCapability{.orderKind = "mine"};
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(uncounted));
 	std::vector<std::string> errors = loadAll().errors;
 	std::ranges::sort(errors);
 	EXPECT_EQ(
 		errors,
 		(std::vector<std::string>{
+			"[assets] Test_Boulder: a harvestable needs a <noun one other>",
 			"[assets] Test_Bush: its harvestable order \"\" names no mark kind that takes harvestables",
 			"[assets] Test_Stump: its harvestable order \"dig\" names no mark kind that takes harvestables",
 		})
 	);
+}
+
+// A hunt leaves its yield as an item (colony-orders.md, Animals and hunting): a huntable whose yield is no item fails the
+// load.
+TEST_F(GameConfigNamesTest, AHuntableWhoseYieldIsNoItemFailsTheLoad) {
+	assets::AssetDefinition carcass;
+	carcass.defName = "Test_Carcass";
+	carcass.itemProperties = assets::ItemProperties{};
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(carcass));
+	assets::AssetDefinition deer;
+	deer.defName = "Test_Deer";
+	deer.capabilities.huntable = assets::HuntableCapability{.yieldDefName = "Test_Carcass"};
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(deer));
+	const world_sim::GameConfigLoad named = loadAll();
+	EXPECT_TRUE(named.errors.empty()) << ::testing::PrintToString(named.errors);
+
+	assets::AssetDefinition stag;
+	stag.defName = "Test_Stag";
+	stag.capabilities.huntable = assets::HuntableCapability{.yieldDefName = "Test_Antler"};
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(stag));
+	EXPECT_EQ(loadAll().errors, std::vector<std::string>{"[assets] Test_Stag: its huntable yield \"Test_Antler\" is no item"});
 }
 
 TEST_F(GameConfigNamesTest, AThoughtSourceNamingNoActionEntryFailsTheLoad) {
@@ -295,4 +325,24 @@ TEST_F(GameConfigNamesTest, AThoughtSourceNamingNoActionEntryFailsTheLoad) {
 </thoughts>)";
 	const world_sim::GameConfigLoad stray = loadAll();
 	EXPECT_EQ(stray.errors, std::vector<std::string>{"[thoughts] stray.xml: thought 'stray' source 1: no action is called 'human/eats'"});
+}
+
+// A mark kind's badge draws its icon from the icon set in a theme colour: a name either lacks is one error, and no
+// colour at all is one too.
+TEST(MarkKindErrorsTest, AKindsIconAndColourMustBeTheThemes) {
+	assets::EntryLibrary entries;
+	entries.marks.push_back({.id = "chop", .label = "Chop", .icon = "axe", .colour = "mark-chop"});
+	EXPECT_TRUE(world_sim::markKindErrors(entries).empty()) << ::testing::PrintToString(world_sim::markKindErrors(entries));
+
+	entries.marks.push_back({.id = "dig", .label = "Dig", .icon = "shovel", .colour = "mark-mine"});
+	entries.marks.push_back({.id = "fish", .label = "Fish", .icon = "hand", .colour = "mark-fish"});
+	entries.marks.push_back({.id = "pick", .label = "Pick", .icon = "hand", .colour = ""});
+	EXPECT_EQ(
+		world_sim::markKindErrors(entries),
+		(std::vector<std::string>{
+			"[orders] mark dig: no icon named \"shovel\" in the icon set",
+			"[orders] mark fish: no theme colour named \"mark-fish\"",
+			"[orders] mark pick: no theme colour named \"\"",
+		})
+	);
 }

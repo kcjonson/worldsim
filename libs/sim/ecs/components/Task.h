@@ -164,6 +164,8 @@ struct SuspendedWork {
 	uint64_t		  instanceId = 0;
 	uint64_t		  claimSeq = 0;
 	uint64_t		  rootGoalId = 0;
+	/// The goal the work served, so the record follows it if it moves under another root.
+	uint64_t		  goalId = 0;
 	uint32_t		  itemDefNameId = 0;
 	BasicClaimList<2> claims;
 };

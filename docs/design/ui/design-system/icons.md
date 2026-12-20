@@ -1,6 +1,6 @@
 # Icons
 
-The Salvage line-icon set, 51 glyphs. The path data is canonical in [icons.json](./icons.json) (generated from the prototype's `Icon.tsx` by `scripts/extract-icons.mjs`); this doc previews them. These glyphs only ever existed as inline JSX, so icons.json is where they live now.
+The Salvage line-icon set, 55 glyphs. The path data is canonical in [icons.json](./icons.json) (generated from the prototype's `Icon.tsx` by `scripts/extract-icons.mjs`); this doc previews them. These glyphs only ever existed as inline JSX, so icons.json is where they live now.
 
 ![Salvage icon set](./icons-preview.svg)
 
@@ -23,6 +23,7 @@ Grouped by use. Names are the keys in icons.json.
 - People: `user`, `users`
 - Needs: `heart`, `food`, `water`, `energy`, `rest`
 - Work / items: `hammer`, `box`, `rocket`, `bolt`
+- Orders (the mark badges): `axe`, `hand`, `pick`, `bow`
 - Apparel: `shirt`, `pants`, `boot`
 
 ## Related

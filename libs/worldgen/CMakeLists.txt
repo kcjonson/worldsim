@@ -105,24 +105,26 @@ if(BUILD_TESTING)
 
         # The heavy bucket runs as gtest shards so `ctest -j -L heavy` spreads it
         # across cores (one entry serialized ~16 min Linux / ~27 min Windows on CI).
-        # gtest distributes filtered tests round-robin by index, so the dominant
-        # suites (PlateSimHeavy, TerrainStageHeavy: 13 tests each) split evenly with
-        # no suite list to maintain.
+        # gtest distributes filtered tests round-robin by index, with no suite list to
+        # maintain.
         #
         # TIMEOUT is per shard, and it is the only hang guard: the test helpers
         # (PlanetGenerator.test.h) wait for a run to end with no deadline of their
         # own, since a fixed per-run deadline failed slow runners as null worlds.
-        # Calibration (2026-11-06, Windows Debug, ctest -j4): shards take 511-694 s
-        # on a typical windows-latest runner and 792-1077 s on a slow one (~1.5x).
-        # 2400 s is over 2x the slowest shard seen. If shard times grow, remeasure
-        # and keep TIMEOUT at least 2x the slow-runner worst case.
-        set(WORLDGEN_HEAVY_SHARDS 4)
-        math(EXPR _heavy_last_shard "${WORLDGEN_HEAVY_SHARDS} - 1")
-        foreach(shard RANGE ${_heavy_last_shard})
+        # Calibration (2026-12-19, Windows Debug, ctest -j4): in four shards the 49
+        # tests took 1022-1063 s a shard over the last four runs. Those tests, dealt
+        # into twelve as gtest deals them, give a slowest shard of 516 s (median 509);
+        # the slowest single test, TerrainStageHeavy's cliff check, takes 351 s. A
+        # 2x-slow runner puts the slowest shard at 1017 s, and 2600 s is 2.5x that.
+        # If shard times grow, remeasure and keep TIMEOUT at least 2.5x the slowest
+        # shard on a 2x-slow runner.
+        set(WORLDGEN_HEAVY_SHARDS 12)
+        math(EXPR worldgenHeavyLastShard "${WORLDGEN_HEAVY_SHARDS} - 1")
+        foreach(shard RANGE ${worldgenHeavyLastShard})
             worldsim_add_test(worldgen-tests-heavy-${shard} worldgen-tests --gtest_filter=*Heavy.*)
             set_tests_properties(worldgen-tests-heavy-${shard} PROPERTIES
                 LABELS "heavy"
-                TIMEOUT 2400
+                TIMEOUT 2600
                 ENVIRONMENT "GTEST_TOTAL_SHARDS=${WORLDGEN_HEAVY_SHARDS};GTEST_SHARD_INDEX=${shard}")
         endforeach()
     endif()

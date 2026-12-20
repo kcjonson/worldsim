@@ -25,11 +25,11 @@ namespace {
 	}
 
 	PointerAction press(MouseButton button, PointerTarget target, std::optional<ToolKind> tool) {
-		return world_sim::drawingPointerAction(PointerInput::Press, button, target, true, tool, false);
+		return world_sim::toolPointerAction(PointerInput::Press, button, target, true, world_sim::toolPointer(tool), false);
 	}
 
 	PointerAction release(MouseButton button, PointerTarget target, std::optional<ToolKind> tool) {
-		return world_sim::drawingPointerAction(PointerInput::Release, button, target, true, tool, false);
+		return world_sim::toolPointerAction(PointerInput::Release, button, target, true, world_sim::toolPointer(tool), false);
 	}
 
 } // namespace
@@ -91,14 +91,14 @@ TEST(WorldPointer, ReleasesGoToTheToolOnOrPassOn) {
 // interface or was lost with the focus, so the press is cancelled.
 TEST(WorldPointer, AFrameWithTheButtonUpCancelsAPendingPress) {
 	EXPECT_EQ(
-		world_sim::drawingPointerAction(
-			PointerInput::LeftButtonUpThisFrame, MouseButton::Left, PointerTarget::Interface, true, ToolKind::FoundationRectangle, true
+		world_sim::toolPointerAction(
+			PointerInput::LeftButtonUpThisFrame, MouseButton::Left, PointerTarget::Interface, true, world_sim::ToolPointer::Gesture, true
 		),
 		PointerAction::CancelPress
 	);
 	EXPECT_EQ(
-		world_sim::drawingPointerAction(
-			PointerInput::LeftButtonUpThisFrame, MouseButton::Left, PointerTarget::World, true, ToolKind::FoundationRectangle, false
+		world_sim::toolPointerAction(
+			PointerInput::LeftButtonUpThisFrame, MouseButton::Left, PointerTarget::World, true, world_sim::ToolPointer::Gesture, false
 		),
 		PointerAction::Ignore
 	);
@@ -129,7 +129,7 @@ TEST(WorldPointer, TheToolFollowsThePointerInTheFocusedWindow) {
 // away from the tool is ignored; a right release still ends the tool's shape.
 TEST(WorldPointer, AReleaseOffTheWorldOrAwayFromTheToolPlacesNothing) {
 	const auto action = [](PointerInput input, MouseButton button, PointerTarget target, bool withTool, ToolKind tool) {
-		return world_sim::drawingPointerAction(input, button, target, withTool, tool, false);
+		return world_sim::toolPointerAction(input, button, target, withTool, world_sim::toolPointer(tool), false);
 	};
 	for (const ToolKind tool : {ToolKind::Foundation, ToolKind::FoundationModify, ToolKind::Wall, ToolKind::Opening}) {
 		EXPECT_EQ(action(PointerInput::Release, MouseButton::Left, PointerTarget::Interface, true, tool), PointerAction::Ignore);
@@ -148,7 +148,7 @@ TEST(WorldPointer, WithNoDrawingToolAReleaseAwayFromTheToolPassesOn) {
 	for (const PointerTarget target : {PointerTarget::World, PointerTarget::Interface, PointerTarget::OutsideWindow}) {
 		for (const MouseButton button : {MouseButton::Left, MouseButton::Right}) {
 			EXPECT_EQ(
-				world_sim::drawingPointerAction(PointerInput::Release, button, target, false, std::nullopt, false), PointerAction::PassOn
+				world_sim::toolPointerAction(PointerInput::Release, button, target, false, std::nullopt, false), PointerAction::PassOn
 			);
 		}
 	}
@@ -167,8 +167,8 @@ namespace {
 			if (event == Event::PointerUp) {
 				const bool withTool =
 					world_sim::pointerWithTool(PointerTarget::World, presence.pointerInWindow, presence.windowFocused, false);
-				actions.push_back(world_sim::drawingPointerAction(
-					PointerInput::Release, MouseButton::Left, PointerTarget::World, withTool, ToolKind::Wall, false
+				actions.push_back(world_sim::toolPointerAction(
+					PointerInput::Release, MouseButton::Left, PointerTarget::World, withTool, world_sim::ToolPointer::Clicks, false
 				));
 			}
 		}

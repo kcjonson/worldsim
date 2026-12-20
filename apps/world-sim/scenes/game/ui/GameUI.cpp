@@ -83,6 +83,7 @@ namespace world_sim {
 		});
 		gameplayBar = dock.addChild<GameplayBar>({
 			.id = "gameplay_bar",
+			.onOrderSelected = args.onOrderSelected,
 			.onProductionSelected = args.onProductionSelected,
 			.onStructureSelected = args.onStructureSelected,
 			.onRoomsToggle = args.onRoomsToggle,
@@ -136,6 +137,7 @@ namespace world_sim {
 			.onDemolishWallSegment = args.onDemolishWallSegment,
 			.onDemolishOpening = args.onDemolishOpening,
 			.onCancelRemoval = args.onCancelRemoval,
+			.markOrders = args.markOrders,
 		});
 
 		// The right: the minimap, the resources and the global task list, restacking as they grow.
@@ -331,6 +333,19 @@ namespace world_sim {
 
 	bool GameUI::isBuildMenuVisible() const {
 		return buildMenu.get()->isVisible();
+	}
+
+	void GameUI::showOrders(const std::vector<assets::MarkEntry>& kinds) {
+		std::vector<std::pair<std::string, std::string>> items;
+		items.reserve(kinds.size());
+		for (const assets::MarkEntry& kind : kinds) {
+			// The order tools find placed things only, so a kind on creatures (Hunt) is left out until they find animals
+			// (WOR-1485).
+			if (kind.on == assets::CapabilityType::Harvestable) {
+				items.emplace_back(kind.id, kind.label);
+			}
+		}
+		gameplayBar.get()->setOrderItems(items);
 	}
 
 	void GameUI::showCatalogue(

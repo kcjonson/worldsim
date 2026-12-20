@@ -413,27 +413,35 @@ TEST_F(WorkConfigTest, LoadWorkConfig_MissingFolderReportsError) {
 }
 
 TEST_F(WorkConfigTest, ConfigValidator_MemoryWindowMustBeAPositiveNumber) {
+	const auto memoryWith = [](const std::string& recent, const std::string& inSight) {
+		return "<Memory><RecentSighting gameMinutes=\"" + recent + "\"/><InSight gameMinutes=\"" + inSight + "\"/></Memory>";
+	};
 	for (const char* window : {"30", "0.5", "+30"}) {
 		MemoryConfig config;
-		ASSERT_TRUE(
-			loadTemp(config, writeTempFile(std::string("<Memory><RecentSighting gameMinutes=\"") + window + "\"/></Memory>", ".xml"))
-		);
+		ASSERT_TRUE(loadTemp(config, writeTempFile(memoryWith(window, "0.5"), ".xml")));
 		ConfigValidator::clearErrors();
 		EXPECT_TRUE(ConfigValidator::validateMemory(config)) << window;
 	}
 
 	for (const char* window : {"0", "-5"}) {
 		MemoryConfig config;
-		ASSERT_TRUE(
-			loadTemp(config, writeTempFile(std::string("<Memory><RecentSighting gameMinutes=\"") + window + "\"/></Memory>", ".xml"))
-		);
+		ASSERT_TRUE(loadTemp(config, writeTempFile(memoryWith(window, "0.5"), ".xml")));
 		ConfigValidator::clearErrors();
 		EXPECT_FALSE(ConfigValidator::validateMemory(config)) << window;
 		EXPECT_EQ(ConfigValidator::getErrorCount(), 1);
 	}
 
+	// In sight now is a sighting recent enough to be company too.
+	for (const char* inSight : {"0", "-1", "31"}) {
+		MemoryConfig config;
+		ASSERT_TRUE(loadTemp(config, writeTempFile(memoryWith("30", inSight), ".xml")));
+		ConfigValidator::clearErrors();
+		EXPECT_FALSE(ConfigValidator::validateMemory(config)) << inSight;
+		EXPECT_EQ(ConfigValidator::getErrorCount(), 1);
+	}
+
 	const auto problemFor = [this](const std::string& sighting) {
-		const std::string path = writeTempFile("<Memory>" + sighting + "</Memory>", ".xml");
+		const std::string path = writeTempFile("<Memory>" + sighting + "<InSight gameMinutes=\"1\"/></Memory>", ".xml");
 		MemoryConfig	  config;
 		EXPECT_FALSE(loadTemp(config, path)) << sighting;
 		EXPECT_FALSE(config.loaded());
@@ -445,6 +453,22 @@ TEST_F(WorkConfigTest, ConfigValidator_MemoryWindowMustBeAPositiveNumber) {
 		EXPECT_EQ(
 			problemFor(std::string("<RecentSighting gameMinutes=\"") + window + "\"/>"),
 			std::string(": <RecentSighting> gameMinutes must be a number, got \"") + window + "\""
+		);
+	}
+
+	const auto inSightProblemFor = [this](const std::string& inSight) {
+		const std::string path = writeTempFile("<Memory><RecentSighting gameMinutes=\"30\"/>" + inSight + "</Memory>", ".xml");
+		MemoryConfig	  config;
+		EXPECT_FALSE(loadTemp(config, path)) << inSight;
+		EXPECT_FALSE(config.loaded());
+		return config.problems().size() == 1 ? config.problems().front().substr(fileNameOf(path).size()) : std::string("several problems");
+	};
+	EXPECT_EQ(inSightProblemFor(""), ": <InSight> gameMinutes is missing");
+	EXPECT_EQ(inSightProblemFor("<InSight/>"), ": <InSight> gameMinutes is missing");
+	for (const char* window : {"abc", "1abc", "", "nan"}) {
+		EXPECT_EQ(
+			inSightProblemFor(std::string("<InSight gameMinutes=\"") + window + "\"/>"),
+			std::string(": <InSight> gameMinutes must be a number, got \"") + window + "\""
 		);
 	}
 }
