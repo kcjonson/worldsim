@@ -493,9 +493,13 @@ namespace ecs {
 	void ConstructionSystem::gatherSpawnedHarvestables() {
 		// A spawned plant neither moves nor changes kind, so the list stands until an entity with an Appearance is added or
 		// any entity is destroyed.
-		if (!m_watchingDestroys) {
+		// The observer lives in the World that owns this system, which has no way to remove a system and destroys its
+		// systems before its observers, so it never outlives the system it calls. A system put in another World watches
+		// that one.
+		if (m_watchedWorld != world) {
 			world->addDestroyObserver([this](EntityID) { m_spawnedStale = true; });
-			m_watchingDestroys = true;
+			m_watchedWorld = world;
+			m_spawnedStale = true;
 		}
 		const std::size_t appearances = world->count<Appearance>();
 		if (!m_spawnedStale && appearances == m_appearanceCount) {

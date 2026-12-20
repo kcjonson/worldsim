@@ -2,6 +2,7 @@
 
 #include "LandingPoints.test.h"
 #include "systems/FootprintRectangle.test.h"
+#include "systems/MarkSystem.h"
 
 #include <gtest/gtest.h>
 
@@ -163,6 +164,42 @@ namespace ecs::test {
 		registry.dropRegion(kLowSite);
 		EXPECT_EQ(registry.regionMarkCount(kLowSite), 0U);
 		EXPECT_TRUE(registry.empty());
+	}
+
+	// A harvest that removes the thing completes its mark for every owner. One that leaves it standing to regrow completes
+	// only the player's: a region's mark stays, the same goal, until the thing is cleared.
+	TEST_F(MarkRegistryTest, AHarvestSettlesARegionsMarkOnlyWhenItRemovesTheThing) {
+		MarkSystem		system;
+		MarkRegistry&	marks = system.registry();
+		const glm::vec2 playerOnly{2.0F, 2.0F};
+		const glm::vec2 shared{4.0F, 4.0F};
+		const PlaceKey	playerKey = placeKey(kLanding + playerOnly, kBush);
+		const PlaceKey	sharedKey = placeKey(kLanding + shared, kBush);
+		const uint64_t	root = buildRoot();
+		const auto		markBoth = [&] {
+			marks.mark(kHarvest, kBush, kLanding + playerOnly, 0.0);
+			marks.mark(kHarvest, kBush, kLanding + shared, 0.0);
+			marks.keepRegion(region(kLowSite, root), bushesAt({shared}), 0.0);
+		};
+
+		markBoth();
+		const uint64_t sharedGoal = marks.find(sharedKey)->goalId;
+		system.harvested(playerKey, false);
+		EXPECT_EQ(marks.find(playerKey), nullptr) << "a regrowth harvest completes the player's own mark";
+		system.harvested(sharedKey, false);
+		ASSERT_NE(marks.find(sharedKey), nullptr) << "a regrowth harvest leaves the region's mark";
+		EXPECT_FALSE(marks.find(sharedKey)->byPlayer) << "the player's ask is done";
+		EXPECT_EQ(marks.find(sharedKey)->goalId, sharedGoal);
+		EXPECT_EQ(marks.regionMarkCount(kLowSite), 1U);
+
+		marks.clear();
+		markBoth();
+		system.harvested(playerKey, true);
+		EXPECT_EQ(marks.find(playerKey), nullptr);
+		system.harvested(sharedKey, true);
+		EXPECT_EQ(marks.find(sharedKey), nullptr) << "removed: done for every owner";
+		EXPECT_EQ(marks.regionMarkCount(kLowSite), 0U);
+		marks.clear();
 	}
 
 } // namespace ecs::test

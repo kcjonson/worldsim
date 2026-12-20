@@ -302,6 +302,13 @@ namespace ecs {
 		if (it == goals.end() || it->second.parentGoalId == parent) {
 			return;
 		}
+#ifndef NDEBUG
+		for (std::optional<uint64_t> above = parent; above.has_value();) {
+			assert(*above != goalId && "a goal is never moved under itself or its own child");
+			const auto next = goals.find(*above);
+			above = next != goals.end() ? next->second.parentGoalId : std::nullopt;
+		}
+#endif
 		removeFromIndices(it->second);
 		it->second.parentGoalId = parent;
 		addToIndices(it->second);

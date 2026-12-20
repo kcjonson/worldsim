@@ -421,7 +421,7 @@ namespace ecs {
 		std::vector<SpawnedHarvestable> m_spawnedHarvestables;
 		std::size_t						m_appearanceCount = 0;
 		bool							m_spawnedStale = true;
-		bool							m_watchingDestroys = false;
+		const World*					m_watchedWorld = nullptr;
 		bool							m_warnedNoMarks = false;
 
 		/// Footprints of foundations that entered construction this pass, bared by bareSites

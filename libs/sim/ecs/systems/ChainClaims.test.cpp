@@ -8,6 +8,7 @@
 #include "../ColonyMembership.h"
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
+#include "../MarkRegistry.h"
 #include "../ShippedConfig.test.h"
 #include "../StorageChanges.h"
 #include "../World.h"
@@ -33,6 +34,7 @@
 #include "../components/Traits.h"
 #include "../components/Transform.h"
 #include "../components/WorkQueue.h"
+#include "FootprintRectangle.test.h"
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
 #include "BuildGoalSystem.h"
@@ -6402,6 +6404,52 @@ namespace ecs::test {
 		}
 		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 5U);
 		EXPECT_LE(nav->routeStats().requests - asked, 10U) << "routes asked for food he cannot stand beside";
+	}
+
+	// Work on a mark carrying cargo follows the mark's goal as a region joins it and then lets it go: the chain, its
+	// suspended record, and their InFlight claims move to the new root each time, so the cargo stays theirs and the root
+	// left behind counts none of it.
+	TEST_F(ChainClaimsTest, CargoOnAMarkFollowsItsGoalAsARegionJoinsAndLeaves) {
+		MarkRegistry		  marks;
+		const world::WorldPoint at = kLanding + glm::vec2{2.0F, 2.0F};
+		const uint64_t		  markGoal = marks.mark({0}, woodId, at, 0.0).goalId;
+		GoalTask			  build;
+		build.type = GoalType::Build;
+		build.owner = GoalOwner::ConstructionGoalSystem;
+		const uint64_t umbrella = GoalTaskRegistry::Get().createGoal(std::move(build));
+
+		Task task;
+		task.instanceId = 5;
+		task.chain.depth = 1;
+		task.chain.entryKind = ChainEntryKind::Work;
+		task.chain.goal.goalId = markGoal;
+		task.chain.goal.rootGoalId = markGoal;
+		task.chain.goal.item = woodId;
+		ASSERT_TRUE(task.claims.push(Claim::inbound(9, woodId, 2)));
+		ASSERT_TRUE(task.claims.push(Claim::inFlight(markGoal, woodId, 2)));
+		task.suspended = SuspendedWork{.instanceId = 3, .claimSeq = 3, .rootGoalId = markGoal, .goalId = markGoal, .itemDefNameId = woodId};
+		ASSERT_TRUE(task.suspended->claims.push(Claim::inbound(9, woodId, 1)));
+		ASSERT_TRUE(task.suspended->claims.push(Claim::inFlight(markGoal, woodId, 1)));
+		ASSERT_EQ(claimedCargo(task, markGoal, woodId), 3U);
+
+		const MarkRegion site{.owner = 77, .rootGoalId = umbrella, .footprint = rectangleFootprint({0.0F, 0.0F}, {5.0F, 5.0F})};
+		const std::vector<RegionThing> standing{{.kind = {0}, .defNameId = woodId, .position = at}};
+		marks.keepRegion(site, standing, 1.0);
+		followMovedRoots(task);
+		EXPECT_EQ(task.chain.goal.goalId, markGoal) << "the same goal";
+		EXPECT_EQ(task.chain.goal.rootGoalId, umbrella);
+		EXPECT_EQ(task.suspended->rootGoalId, umbrella);
+		EXPECT_EQ(claimedCargo(task, umbrella, woodId), 3U) << "the cargo is the work's under its new root";
+		EXPECT_EQ(claimedCargo(task, markGoal, woodId), 0U) << "no phantom in flight toward the old root";
+		EXPECT_EQ(taskCargo(task), 2U);
+
+		marks.keepRegion(site, {}, 2.0);
+		followMovedRoots(task);
+		EXPECT_EQ(task.chain.goal.rootGoalId, markGoal);
+		EXPECT_EQ(task.suspended->rootGoalId, markGoal);
+		EXPECT_EQ(claimedCargo(task, markGoal, woodId), 3U);
+		EXPECT_EQ(claimedCargo(task, umbrella, woodId), 0U);
+		marks.clear();
 	}
 
 } // namespace ecs::test

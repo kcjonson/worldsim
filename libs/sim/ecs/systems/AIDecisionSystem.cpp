@@ -411,11 +411,13 @@ namespace ecs {
 			evaluator->forgetGoals([&goals](uint64_t goal) { return goals.getGoal(goal) == nullptr; });
 		}
 
+		// Work on a goal moved under another root follows it first, claims and all.
 		// A suspended record holds goods the colonist may since have eaten, used, or dropped, or toward a
 		// goal that is gone or wants no more of them; true it up before this update's index is built from
 		// it. Only colonists interrupted by a need hold one. Then cargo whose claims ended since the last
 		// update, here or as an action finished, is settled before anyone decides.
 		for (auto [entity, task, inventory] : world->view<Task, Inventory>()) {
+			followMovedRoots(task);
 			refreshSuspended(*world, m_needs, m_registry, inventory, task);
 			setDownAbandonedCargo(entity, task, inventory);
 		}
@@ -637,14 +639,6 @@ namespace ecs {
 				settleUnstartedEpisode(entity, *trace);
 				uint8_t		newTier = (selected != nullptr) ? selected->tier : m_rungs.idle;
 				float		newScore = (selected != nullptr) ? selected->score : 0.0F;
-
-				// A goal moved under another root keeps the work on it (a mark a region joined or let go, MarkRegistry::placeGoal).
-				if (task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.goalId != 0) {
-					const GoalTask* root = GoalTaskRegistry::Get().getGoal(GoalTaskRegistry::Get().rootOf(task.chain.goal.goalId));
-					if (root != nullptr && !root->parentGoalId.has_value()) {
-						task.chain.goal.rootGoalId = root->id;
-					}
-				}
 
 				// Check if the new task is actually different from current task
 				bool isSameTask = false;
