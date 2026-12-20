@@ -1,8 +1,10 @@
 #pragma once
 
-// The colony's marks: the things the player has asked to be chopped, harvested, mined, or hunted, each by the thing it is
-// on: a placed thing by its place key, a creature by its entity. Each mark is a Marked goal in GoalTaskRegistry, made with the mark and
-// removed with it, so the work is offered the way any goal's is. See /docs/technical/colony-orders.md (The mark store).
+// The colony's marks: the things to be chopped, harvested, mined, or hunted, each by the thing it is on: a placed thing by
+// its place key, a creature by its entity. The player marks things, and a region (a foundation blueprint) marks the placed
+// things that stand on the ground it clears.
+// Each mark is a Marked goal in GoalTaskRegistry, made with the mark and removed with it, so the work is offered the way
+// any goal's is. See /docs/technical/colony-orders.md (The mark store, Region marks).
 
 #include "EntityID.h"
 #include "GoalTaskRegistry.h"
@@ -15,14 +17,16 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <set>
+#include <span>
 #include <unordered_map>
 #include <variant>
+#include <vector>
 
 namespace ecs {
 
-	/// Who placed a mark. The player is the only owner so far; a region (a blueprint, later a field) owns the marks it
-	/// clears its ground with.
-	enum class MarkOwner : uint8_t { Player };
+	/// Who a mark's goal and work answer to: a region while any owns it, else the player.
+	enum class MarkOwner : uint8_t { Player, Region };
 
 	/// Why a mark is not being worked, for its badge's hover; None while some colonist can take it.
 	enum class MarkWait : uint8_t {
@@ -42,24 +46,69 @@ namespace ecs {
 		uint32_t							   defNameId = 0;
 		assets::EntryHandle<assets::MarkEntry> kind;
 		/// When it was placed, on the simulation clock.
-		double	  placedAt = 0.0;
-		MarkOwner owner = MarkOwner::Player;
-		uint64_t  goalId = 0;
-		MarkWait  wait = MarkWait::None;
-		/// Whether its wait has been read at least once since it was placed; MarkSystem reads a new mark's at once, the rest on its cadence.
+		double placedAt = 0.0;
+		/// The player marked it.
+		bool byPlayer = false;
+		/// The regions that mark it, by their entity, lowest first. The first one's root goal is its goal's parent.
+		std::vector<EntityID> regions;
+		uint64_t			  goalId = 0;
+		MarkWait			  wait = MarkWait::None;
+		/// Whether its wait has been read at least once since it was placed; MarkSystem reads a new mark's at once, the rest on its
+		/// cadence.
 		bool waitRead = false;
+
+		[[nodiscard]] MarkOwner owner() const { return regions.empty() ? MarkOwner::Player : MarkOwner::Region; }
 
 		/// The creature it is on; none for a placed thing.
 		[[nodiscard]] const MoverKey* creature() const { return std::get_if<MoverKey>(&target); }
 	};
 
+	/// A region that clears its ground through marks: a foundation blueprint, by its entity. Its marks' goals are children
+	/// of its root goal, so their work falls under the region's row, and what their cuts can't carry off drops outside its
+	/// footprint.
+	struct MarkRegion {
+		EntityID		owner = kInvalidEntity;
+		uint64_t		rootGoalId = 0;
+		FootprintBounds footprint;
+	};
+
+	/// A thing on a region's ground, as the region's scan found it.
+	struct RegionThing {
+		assets::EntryHandle<assets::MarkEntry> kind;
+		uint32_t							   defNameId = 0;
+		world::WorldPoint					   position;
+	};
+
 	class MarkRegistry {
 	  public:
-		/// Mark the thing of `defNameId` at `position` with `kind`. A mark of the same kind already on it stays as it is (its
-		/// goal and the work on it with it); one of another kind is replaced, its goal with it.
+		/// The player marks the thing of `defNameId` at `position` with `kind`. A mark of the same kind already on it stays
+		/// as it is (its goal and the work on it with it); one of another kind is replaced, its goal with it. A thing a
+		/// region marks keeps the region's kind and goal, and is the player's too.
 		const Mark& mark(assets::EntryHandle<assets::MarkEntry> kind, uint32_t defNameId, world::WorldPoint position, double now);
 
-		/// Mark the creature `creature` (of `defNameId`, standing at `position`) with `kind`, as mark() marks a thing.
+		/// Take the player's mark off `target`; false when it had none. A region's mark on it stays: only reshaping or
+		/// removing the region takes that off.
+		bool unmark(const MarkTarget& target);
+
+		/// Take every player's mark off, as unmark does each; how many there were.
+		std::size_t unmarkAll();
+
+		/// The work on `target` is done, or the thing is gone: its mark goes, whoever owns it, its goal with it.
+		bool settle(const MarkTarget& target);
+
+		/// Match the marks `region` owns to `things`, what stands on its ground now: each is marked for it, and each it
+		/// marked that is no longer listed is let go. A thing the player marked keeps his kind. Its marks' goals follow its
+		/// root goal and footprint when either moved.
+		void keepRegion(const MarkRegion& region, std::span<const RegionThing> things, double now);
+
+		/// Let go every mark `owner`'s region holds, and forget the region.
+		void dropRegion(EntityID owner);
+
+		/// How many things `owner`'s region marks.
+		[[nodiscard]] std::size_t regionMarkCount(EntityID owner) const;
+
+		/// The player marks the creature `creature` (of `defNameId`, standing at `position`) with `kind`, as mark() marks a
+		/// thing. No region marks a creature.
 		const Mark& markCreature(
 			assets::EntryHandle<assets::MarkEntry> kind,
 			EntityID							   creature,
@@ -67,9 +116,6 @@ namespace ecs {
 			world::WorldPoint					   position,
 			double								   now
 		);
-
-		/// Take the mark off `target`, and its goal out of the registry; false when it had none.
-		bool unmark(const MarkTarget& target);
 
 		[[nodiscard]] const Mark* find(const MarkTarget& target) const;
 		[[nodiscard]] bool		  marked(const MarkTarget& target) const { return find(target) != nullptr; }
@@ -99,6 +145,12 @@ namespace ecs {
 		void forget(const MarkTarget& target);
 
 	  private:
+		struct RegionMarks {
+			MarkRegion		   region;
+			std::set<PlaceKey> things;
+		};
+
+		/// The player marks `target`, as mark() and markCreature() say.
 		const Mark& place(
 			assets::EntryHandle<assets::MarkEntry> kind,
 			const MarkTarget&					   target,
@@ -106,11 +158,17 @@ namespace ecs {
 			world::WorldPoint					   position,
 			double								   now
 		);
-
 		/// Take the mark `found` out; its goal too when `withGoal`.
 		void erase(std::map<MarkTarget, Mark>::iterator found, bool withGoal);
+		/// Give `mark` the goal its owners call for: a child of its first region's root, or a goal of its own for the
+		/// player's alone. A goal of the right kind keeps its id, moved under the right parent and given the region's
+		/// footprint only where they changed; one of another kind is replaced.
+		void placeGoal(Mark& mark);
+		/// Take `owner` off the mark on `target`, and the mark out when nobody owns it any more.
+		void releaseRegion(EntityID owner, const PlaceKey& target);
 
 		std::map<MarkTarget, Mark>			   marks;
+		std::map<EntityID, RegionMarks>		   regions;
 		std::unordered_map<uint32_t, uint32_t> byDefinition;
 		uint64_t							   changes = 0;
 	};

@@ -409,11 +409,13 @@ namespace ecs {
 			evaluator->forgetGoals([&goals](uint64_t goal) { return goals.getGoal(goal) == nullptr; });
 		}
 
+		// Work on a goal moved under another root follows it first, claims and all.
 		// A suspended record holds goods the colonist may since have eaten, used, or dropped, or toward a
 		// goal that is gone or wants no more of them; true it up before this update's index is built from
 		// it. Only colonists interrupted by a need hold one. Then cargo whose claims ended since the last
 		// update, here or as an action finished, is settled before anyone decides.
 		for (auto [entity, task, inventory] : world->view<Task, Inventory>()) {
+			followMovedRoots(task);
 			refreshSuspended(*world, m_needs, m_registry, inventory, task);
 			setDownAbandonedCargo(entity, task, inventory);
 		}
@@ -648,25 +650,27 @@ namespace ecs {
 				// one. One whose route failed is a fresh pick, as is one whose item has nowhere to stand, an order's
 				// whose order he no longer holds (a new order ends the old one's claim on him), an episode's whose episode
 				// ended by its own <ends>, work its guards
-				// would refuse on the structure it acts on (a site ordered demolished), and a clear whose blocker
-				// stands off its site, or whose site is gone, work whose root goal is gone, and a task whose target a higher rung
+				// would refuse on the structure it acts on (a site ordered demolished), work whose root goal is gone, work
+				// that stops when withdrawn whose own goal is gone (a site's mark let go), and a task whose target a higher rung
 				// bumped it from: no work is left to hold it to.
 				// A human who left the colony drops the colony work he was doing, as an interruption drops it: no hold
 				// keeps it and no action, however uninterruptable, finishes it.
 				const bool leftColonyWork = !isColonyMember(*world, entity) && isColonyWork(task);
 				const bool rootGone = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.rootGoalId != 0 &&
 									  GoalTaskRegistry::Get().getGoal(task.chain.goal.rootGoalId) == nullptr;
-				// Work whose entry stops when withdrawn ends at once with its root goal, an uninterruptable action included: the
-				// player took the job back (colony-orders.md, Cancel).
-				const bool withdrawn = rootGone && task.chain.work.valid() && library != nullptr &&
+				// Work whose entry stops when withdrawn ends at once with its goal or its root goal, an uninterruptable action
+				// included: the player took the job back, or the region let its mark go (colony-orders.md, Cancel).
+				const bool goalGone = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.goalId != 0 &&
+									  GoalTaskRegistry::Get().getGoal(task.chain.goal.goalId) == nullptr;
+				const bool withdrawn = (rootGone || goalGone) && task.chain.work.valid() && library != nullptr &&
 									   task.chain.work.index < library->work.size() && library->work[task.chain.work.index].stopsWhenWithdrawn;
 				// A craft no option of this decision names holds nothing: its next decision picks freely, on any rung.
 				const bool crafts = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.work.valid() &&
 									task.chain.work.index < workChains.size() && workChains[task.chain.work.index].crafts;
 				const bool unofferedChainHolds =
-					!leftColonyWork && !rootGone && !crafts && task.bumpedBy == kInvalidEntity && task.chain.active() &&
+					!leftColonyWork && !rootGone && !withdrawn && !crafts && task.bumpedBy == kInvalidEntity && task.chain.active() &&
 					task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
-					!runsAnOrderOrEpisodeNotHeld(entity, task) && !placementWithdrawn(*world, task, installsWork(task)) && !workRefused(task) && !blockerGone(task) &&
+					!runsAnOrderOrEpisodeNotHeld(entity, task) && !placementWithdrawn(*world, task, installsWork(task)) && !workRefused(task) &&
 					std::none_of(chainOffers.begin(), chainOffers.end(), [&task](const ChainOffer& offer) { return chainMatches(offer, task); }) &&
 					(selected == nullptr || selected->tier > currentTier);
 				if (unofferedChainHolds) {

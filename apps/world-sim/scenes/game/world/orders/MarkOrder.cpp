@@ -23,7 +23,7 @@ namespace world_sim {
 		if (mark == nullptr) {
 			return MarkButton{.label = entries.marks[kind.index].label};
 		}
-		if (mark->owner != ecs::MarkOwner::Player || !mark->kind.valid()) {
+		if (mark->owner() != ecs::MarkOwner::Player || !mark->kind.valid()) {
 			return std::nullopt;
 		}
 		std::string lowered = entries.marks[mark->kind.index].label;
@@ -37,7 +37,7 @@ namespace world_sim {
 		if (mark == nullptr) {
 			return MarkPress::Mark;
 		}
-		return mark->owner == ecs::MarkOwner::Player ? MarkPress::Unmark : MarkPress::Leave;
+		return mark->owner() == ecs::MarkOwner::Player ? MarkPress::Unmark : MarkPress::Leave;
 	}
 
 	namespace {

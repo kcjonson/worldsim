@@ -119,8 +119,8 @@ namespace ecs {
 				}
 				return resolved;
 			}
-			if (const auto* take = std::get_if<assets::TakeEffect>(&row)) {
-				return TakeRow{.clears = take->clears};
+			if (std::holds_alternative<assets::TakeEffect>(row)) {
+				return TakeRow{};
 			}
 			if (std::holds_alternative<assets::PutEffect>(row)) {
 				return PutRow{};

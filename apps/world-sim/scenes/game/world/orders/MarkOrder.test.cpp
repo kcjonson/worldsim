@@ -20,8 +20,8 @@ namespace world_sim {
 			return ecs::testing::shippedEntries();
 		}
 
-		// MarkOwner has the player alone so far; a region's owner is any other.
-		constexpr auto kRegion = static_cast<ecs::MarkOwner>(1);
+		// A region's mark: one a foundation blueprint holds.
+		constexpr ecs::EntityID kSite = 5;
 
 		class MarkOrderTest : public ::testing::Test {
 		  protected:
@@ -78,15 +78,15 @@ namespace world_sim {
 		EXPECT_EQ(marked->label, "Cancel mine");
 		EXPECT_TRUE(marked->cancels);
 
-		const ecs::Mark regions{.kind = chop, .owner = kRegion};
+		const ecs::Mark regions{.kind = chop, .byPlayer = true, .regions = {kSite}};
 		EXPECT_FALSE(markButton(entries(), chop, &regions).has_value());
 	}
 
 	TEST(MarkOrder, APressMarksTakesThePlayersOffAndLeavesARegions) {
 		EXPECT_EQ(markPress(nullptr), MarkPress::Mark);
-		const ecs::Mark players{.owner = ecs::MarkOwner::Player};
+		const ecs::Mark players{.byPlayer = true};
 		EXPECT_EQ(markPress(&players), MarkPress::Unmark);
-		const ecs::Mark regions{.owner = kRegion};
+		const ecs::Mark regions{.regions = {kSite}};
 		EXPECT_EQ(markPress(&regions), MarkPress::Leave);
 	}
 
@@ -98,7 +98,7 @@ namespace world_sim {
 		toggleMarkOn(args(), marks, 12.0);
 		const ecs::Mark* placed = marks.find(ecs::placeKey(treeAt, assets::AssetRegistry::Get().getDefNameId(kTree)));
 		ASSERT_NE(placed, nullptr);
-		EXPECT_EQ(placed->owner, ecs::MarkOwner::Player);
+		EXPECT_EQ(placed->owner(), ecs::MarkOwner::Player);
 		EXPECT_DOUBLE_EQ(placed->placedAt, 12.0);
 		EXPECT_EQ(markButtonFor(args(), marks)->label, "Cancel chop");
 

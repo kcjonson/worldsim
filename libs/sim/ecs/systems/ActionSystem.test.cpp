@@ -3728,7 +3728,7 @@ TEST_F(ActionSystemHarvestLocateTest, VanishedTargetIdClearsActionWithoutGrabbin
 // =============================================================================
 // Construction clear harvest
 // =============================================================================
-// The site clear chain for a construction Clear goal, of a regrowing bush (a berry bush inside a foundation footprint),
+	// The marked cut for a foundation's mark (a region's mark) on a regrowing bush inside its footprint,
 // beside the shipped cut chain on the same bush for a goal's materials.
 class ClearHarvestTest : public ::testing::Test {
   protected:
@@ -3806,9 +3806,8 @@ class ClearHarvestTest : public ::testing::Test {
 		world.reset();
 	}
 
-	/// A colonist standing at the bush, clearing it for the site's clear goal on the shipped site clear chain, as
-	/// ConstructionSystem::emitClearGoals emits the goal (child of the umbrella Build goal) and the decision's clear
-	/// option starts the chain.
+		/// A colonist standing at the bush, cutting it for the site's mark on the shipped marked cut, as the site's region
+		/// marks it (a child of the umbrella Build goal) and the decision's marked option starts the chain.
 	EntityID createClearingColonist(const char* sourceDefName = "Flora_TestBerryBush") {
 		auto& goals = GoalTaskRegistry::Get();
 
@@ -3820,31 +3819,31 @@ class ClearHarvestTest : public ::testing::Test {
 		umbrella.status = GoalStatus::Blocked;
 		umbrellaGoalId = goals.createGoal(std::move(umbrella));
 
-		// Shaped as ConstructionSystem::emitClearGoals emits it: a footprint, no item.
-		GoalTask clear;
-		clear.type = GoalType::Clear;
-		clear.owner = GoalOwner::ConstructionGoalSystem;
-		clear.destinationEntity = site;
-		clear.clearFootprint = rectangleFootprint(bushPos - glm::vec2{2.0F, 2.0F}, bushPos + glm::vec2{2.0F, 2.0F});
-		clear.destinationPosition = kLanding + (world::offset(kLanding, clear.clearFootprint->interiorPoint()));
-		clear.parentGoalId = umbrellaGoalId;
-		clear.status = GoalStatus::Available;
-		clearGoalId = goals.createGoal(std::move(clear));
+			// Shaped as MarkRegistry places a region's mark: the region's footprint, a destination inside it.
+			const FootprintBounds footprint = rectangleFootprint(bushPos - glm::vec2{2.0F, 2.0F}, bushPos + glm::vec2{2.0F, 2.0F});
+			GoalTask			  mark;
+			mark.type = GoalType::Marked;
+			mark.owner = GoalOwner::MarkRegistry;
+			mark.destinationPosition = kLanding + (world::offset(kLanding, footprint.interiorPoint()));
+			mark.marked = MarkedThing{.key = std::get<PlaceKey>(bushTarget(sourceDefName).identity), .region = footprint};
+			mark.parentGoalId = umbrellaGoalId;
+			mark.status = GoalStatus::Available;
+			clearGoalId = goals.createGoal(std::move(mark));
 		return addClearer(sourceDefName);
 	}
 
-	/// Another colonist standing at the bush, clearing it for the site's clear goal.
+		/// Another colonist standing at the bush, cutting it for the site's mark.
 	EntityID addClearer(const char* sourceDefName = "Flora_TestBerryBush") {
 		wireShippedChains();
 		const EntityID entity = addColonist(sourceDefName);
 		world->addComponent<Task>(entity, Task{});
 		EXPECT_EQ(
 			ecs::testing::startChainAt(
-				*world, ecs::testing::shippedEntries(), entity, "clear_site", 0,
+				*world, ecs::testing::shippedEntries(), entity, "cut_marked", 0,
 				{.source = bushTarget(sourceDefName),
 				 .goal = {.goalId = clearGoalId, .rootGoalId = umbrellaGoalId},
 				 .entryKind = ChainEntryKind::Work,
-				 .work = ecs::testing::shippedEntries().findWork("clear_site")}
+					 .work = ecs::testing::shippedEntries().findWork("harvest_marked")}
 			),
 			ChainRun::Running
 		);
@@ -3986,7 +3985,7 @@ TEST_F(ClearHarvestTest, ClearHarvestOfRegrowingBushRemovesItOnce) {
 	EXPECT_EQ(dropCalls, 0) << "a one-hand yield that fits drops nothing";
 	const uint32_t bushId = assets::AssetRegistry::Get().getDefNameId("Flora_TestBerryBush");
 	EXPECT_FALSE(world->getComponent<Memory>(colonist)->knowsWorldEntity(kLanding + bushPos, bushId)) << "the harvester forgets it";
-	EXPECT_NE(GoalTaskRegistry::Get().getGoal(clearGoalId), nullptr) << "the clear goal stands until the footprint is clear";
+		EXPECT_NE(GoalTaskRegistry::Get().getGoal(clearGoalId), nullptr) << "the mark stands until the region's scan lets it go";
 	EXPECT_TRUE(GoalTaskRegistry::Get().getGoalsOfType(GoalType::Haul).empty()) << "a clear spawns no Haul";
 }
 

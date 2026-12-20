@@ -71,7 +71,7 @@ namespace ecs {
 		}
 		killed.push_back(killing->creature);
 		if (auto* marks = world->tryGetSystem<MarkSystem>()) {
-			marks->completed(MoverKey{killing->creature});
+			marks->killed(MoverKey{killing->creature});
 		}
 		LOG_INFO(
 			Engine,

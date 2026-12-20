@@ -127,7 +127,6 @@ namespace assets {
 		PlaceAround,
 		GoalDestination,
 		GoalSpots,
-		GoalBlockers,
 		GoalMarked
 	};
 
@@ -207,9 +206,7 @@ namespace assets {
 		std::optional<NeedId> need;
 	};
 
-	struct TakeEffect {
-		bool clears = false;
-	};
+	struct TakeEffect {};
 
 	struct PutEffect {};
 
@@ -535,7 +532,7 @@ namespace assets {
 		bool		canDisable = true;
 	};
 
-	enum class WorkGoal : uint8_t { Haul, Harvest, Clear, Craft, Build, Deconstruct, PlacePackaged, Marked, Care, Root };
+	enum class WorkGoal : uint8_t { Haul, Harvest, Craft, Build, Deconstruct, PlacePackaged, Marked, Care, Root };
 
 	/// The kind of root goal a work option serves, which a `<text root>` row names: a build site, a crafting station, or
 	/// a storage container.
@@ -546,11 +543,13 @@ namespace assets {
 	/// item the goal wants. Any other `{...}` in a work or idle text is a load error.
 	inline constexpr std::array<std::string_view, 3> kWorkTextPlaceholders = {"{}", "{source}", "{item}"};
 
-	/// A `<text root>` row: the option's text for goals whose root is of its kind. Each one left out reads as the entry's.
+	/// A `<text root>` row: the option's text for goals whose root is of its kind, and the category its work falls under
+	/// there (work-priorities.md, Rows: the row comes from what the work serves). Each one left out reads as the entry's.
 	struct WorkRootText {
-		WorkRoot	root = WorkRoot::Build;
-		std::string label;
-		std::string noRoom;
+		WorkRoot									 root = WorkRoot::Build;
+		std::string									 label;
+		std::string									 noRoom;
+		std::optional<EntryReference<CategoryEntry>> category;
 	};
 
 	/// A kind of mark the player puts on a thing (assets/config/orders/marks.xml): the capability it takes, how its badge
@@ -607,8 +606,8 @@ namespace assets {
 		std::string deliveringCard;
 		/// Its option rises within its rung with its goal's age (`ages`, true when left out).
 		bool ages = true;
-		/// Its uninterruptable action stops once its root goal is gone (`stopsWhenWithdrawn`, false when left out): the
-		/// player took the job back. Left out, work under way finishes as any uninterruptable action does.
+		/// Its uninterruptable action stops once its own goal or its root goal is gone (`stopsWhenWithdrawn`, false when left
+		/// out): the job was taken back. Left out, work under way finishes as any uninterruptable action does.
 		bool stopsWhenWithdrawn = false;
 		/// The skill its option scores with, as the sim names it; left out, the skill of the first action its chain performs.
 		std::string skill;

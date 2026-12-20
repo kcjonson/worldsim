@@ -73,8 +73,8 @@ namespace assets::entry_loading {
 			return consume;
 		}
 		if (element == "take") {
-			attributesOnly(node, {"clears"}, label);
-			return TakeEffect{.clears = boolean(node, "clears", label).value_or(false)};
+			attributesOnly(node, {}, label);
+			return TakeEffect{};
 		}
 		if (element == "work") {
 			attributesOnly(node, {"rate", "direction"}, label);

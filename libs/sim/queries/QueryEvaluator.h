@@ -90,10 +90,10 @@ namespace queries {
 		const world::PointRing* outline = nullptr;
 		/// The sides of a wall its builders may stand on, when it has no builder spots.
 		std::span<const construction::WallStand> wallStands;
-		/// The footprint a site clear's goal removes what stands on (ecs::FootprintBounds::blockedBy); none for any other goal.
-		const ecs::FootprintBounds* footprint = nullptr;
 		/// The thing or creature a Marked goal works (`<from goal="marked"/>`); none for any other goal.
 		std::optional<ecs::MarkTarget> marked;
+		/// A region owns the mark: its cut removes the thing whatever it gives, so it is never passed over for regrowing.
+		bool markedClears = false;
 		/// The goal, or its root, is ecs::GoalStatus::NowhereToStand: its destination is no candidate.
 		bool nowhereToStand = false;
 	};
@@ -277,8 +277,8 @@ namespace queries {
 		/// The first `<from>` row that names it, by its position among the query's rows.
 		uint16_t sourceRow = 0;
 		bool	 fallback = false;
-		/// Found by a `<from goal="blockers"/>` row: removed whatever it would give, so never passed over for regrowing.
-		bool blocker = false;
+		/// The thing a region's mark clears: removed whatever it would give, so never passed over for regrowing.
+		bool cleared = false;
 		/// 0 when every prefer row keeps it, 1 when one would exclude it.
 		uint8_t	 preferClass = 0;
 		uint32_t defNameId = 0;
@@ -645,7 +645,6 @@ namespace queries {
 		// Scratch, reused by every evaluation.
 		std::vector<Seed>			seeds;
 		std::vector<SeedStep>		seedSteps;
-		std::vector<ThingStep>		thingSteps;
 		CandidateMemo				memo;
 		std::vector<DrawnPoints>	drawn; // the first `drawnUsed` are this decision's
 		std::size_t					drawnUsed = 0;

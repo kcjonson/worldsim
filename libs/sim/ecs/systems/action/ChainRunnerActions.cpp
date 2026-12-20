@@ -364,16 +364,14 @@ namespace ecs {
 			collection.quantity = yield;
 			collection.destroySource = harvestable.destructive;
 			collection.regrowthTime = harvestable.regrowthTime;
-			// What he can't carry drops where he stands to work the source, or for a site clear just outside its footprint.
+			// What he can't carry drops where he stands to work the source. A cut for a region's mark clears the thing, and
+			// what he can't carry of it drops just outside the region's footprint.
 			collection.dropAt = actor.position;
-			const bool clears = std::ranges::any_of(started.values->effects, [](const EffectRow& row) {
-				const auto* take = std::get_if<TakeRow>(&row);
-				return take != nullptr && take->clears;
-			});
-			// The clear goal the chain works for carries the footprint; it is a child of the site's root.
-			const GoalTask* goal = clears ? GoalTaskRegistry::Get().getGoal(progress.goal.goalId) : nullptr;
-			if (goal != nullptr && goal->clearFootprint.has_value()) {
-				collection.dropAt = goal->clearFootprint->nearestOutside(known->position, kClearDropMargin);
+			const GoalTask* goal = GoalTaskRegistry::Get().getGoal(progress.goal.goalId);
+			if (goal != nullptr && goal->marked.has_value() && goal->marked->key == MarkTarget{*target.thing()} &&
+				goal->marked->region.has_value()) {
+				collection.clears = true;
+				collection.dropAt = goal->marked->region->nearestOutside(known->position, kClearDropMargin);
 			}
 			if (started.values->duration == assets::ActionDuration::FromDurability) {
 				started.duration = harvestable.durability;
