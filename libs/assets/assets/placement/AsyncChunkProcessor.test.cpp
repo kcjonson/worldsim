@@ -303,10 +303,13 @@ TEST_F(AsyncChunkProcessorTests, CancelledPlacementNeverPublishes) {
 	// One worker, held by a job that waits on the test, so the placement stays queued until it is cancelled
 	world::ChunkJobs   jobs(1);
 	std::promise<void> release;
-	auto			   held = jobs.submit<int>(world::ChunkJobPriority::View, [gate = release.get_future().share()]() {
+	std::promise<void> started;
+	auto			   held = jobs.submit<int>(world::ChunkJobPriority::View, [gate = release.get_future().share(), &started]() {
+		  started.set_value();
 		  gate.wait();
 		  return 0;
 	});
+	started.get_future().wait();
 	{
 		AsyncChunkProcessor processor(jobs, *executor, processedChunks);
 		processor.launchTask(chunk, world::ChunkJobPriority::View);
