@@ -169,13 +169,24 @@ namespace assets {
 		return true;
 	}
 
-	bool SpatialIndex::setTemplateId(glm::dvec2 metersInChunk, const std::string& defName, uint32_t templateId) {
-		const PlacedEntity* found = find(metersInChunk, defName);
+	const PlacedEntity* SpatialIndex::at(ChunkOffset offset, const std::string& defName) const {
+		const auto cellIt = m_cells.find(*cellOf(offset.meters()));
+		if (cellIt == m_cells.end()) {
+			return nullptr;
+		}
+		const auto it = std::ranges::find_if(cellIt->second, [&](const PlacedEntity& entity) {
+			return entity.offset == offset && entity.defName == defName;
+		});
+		return it != cellIt->second.end() ? &*it : nullptr;
+	}
+
+	bool SpatialIndex::setTemplateId(ChunkOffset offset, const std::string& defName, uint32_t templateId) {
+		const PlacedEntity* found = at(offset, defName);
 		if (found == nullptr) {
 			return false;
 		}
 		if (found->templateId != templateId) {
-			auto& entities = m_cells.find(*cellOf(found->offset.meters()))->second;
+			auto& entities = m_cells.find(*cellOf(offset.meters()))->second;
 			entities[static_cast<size_t>(found - entities.data())].templateId = templateId;
 			m_version.value = nextVersion();
 		}

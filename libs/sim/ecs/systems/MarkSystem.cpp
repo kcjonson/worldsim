@@ -14,7 +14,6 @@
 #include <assets/Entries.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <cedar/utils/Log.h>
-#include <world/coordinates/WorldGrid.h>
 
 #include <utility>
 

@@ -886,7 +886,7 @@ namespace assets {
 				continue;
 			}
 			entity.templateId = registry.templateId(entity.defName, entity.traits, marked->second);
-			result.spatialIndex.setTemplateId(entity.offset.meters(), entity.defName, entity.templateId);
+			result.spatialIndex.setTemplateId(entity.offset, entity.defName, entity.templateId);
 			result.markedEntities.emplace_back(entity.offset, entity.defName);
 		}
 	}
@@ -896,7 +896,7 @@ namespace assets {
 		if (indexIt == m_chunkIndices.end()) {
 			return;
 		}
-		const PlacedEntity* entity = indexIt->second.find(offset.meters(), defName);
+		const PlacedEntity* entity = indexIt->second.at(offset, defName);
 		if (entity == nullptr) {
 			return;
 		}
@@ -907,7 +907,7 @@ namespace assets {
 		if (!entity->isTallOccluder) {
 			++m_staticEdits[chunk].baked[static_cast<size_t>(subChunkIndexOf(entity->offset.meters()))];
 		}
-		indexIt->second.setTemplateId(offset.meters(), defName, templateId);
+		indexIt->second.setTemplateId(offset, defName, templateId);
 		++m_indexRevision;
 	}
 
