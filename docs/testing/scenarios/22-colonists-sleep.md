@@ -57,7 +57,7 @@ point `(x, y)`; read that, not the arrow or the `(tier N, score N)` part before 
 
 ### Sleeping Spot and Straw Bed
 
-Fresh launch. Note Bob's position as `BX, BY`, and pick spots with `/api/dev/ground` that read `buildableNow` true.
+Fresh launch. Note Bob's position as `BX, BY`, and pick spots with `/api/dev/ground` that read `buildableNow` true and `/api/dev/flora?rect=<x0>,<y0>,<x1>,<y1>` that reads `"trees":0` over the item and a metre round it: a trunk refuses a spawn with "Not buildable ground" on ground the first call reads buildable. Where the spot steps 27 to 30 name is refused, use the nearest one that is not, in all four.
 
 The setup runs hours of game time at speed 3 (the bed is 50 game minutes of work), so before each sleep from step 44 on, set the sleeper's Hunger, Thirst, Bladder, Digestion, and Hygiene to 100: a need that goes critical partway through the night takes him up, and these steps check where he sleeps and what it pays.
 

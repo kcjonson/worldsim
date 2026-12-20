@@ -26,7 +26,9 @@ Thirst 25, Hunger 25, Energy 20, and Bladder 20: below them a need puts work dow
 
 ## Setup
 
-1. Find a spot CX,CY 3 to 5 m from Bob where `/api/dev/ground?pts=<CX>,<CY>` reads `buildableNow` true,
+1. Find a spot CX,CY 3 to 5 m from Bob where `/api/dev/ground?pts=<CX>,<CY>` reads `buildableNow` true
+   and `/api/dev/flora?rect=<CX-1>,<CY-1>,<CX+1>,<CY+1>` reads `"trees":0` (a trunk refuses the spawn with
+   "Not buildable ground" on ground the first call reads buildable),
    then `/api/dev/spawn?def=CraftingArea&at=<CX>,<CY>&n=1&scatter=0`.
 2. `/api/dev/give?material=SmallStone&n=2&where=loose&at=<CX>,<CY>`, and the same for `Stick` (`n=1`)
    and `PlantFiber` (`n=1`): the axe's inputs, in piles by the patch.

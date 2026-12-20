@@ -53,13 +53,16 @@ namespace {
 	// square share the empty-rings terrain hash. The hashes date from when placement read its placed
 	// neighbours ((4, 1) after (3, 1) and (5, 0)); it reads only its own chunk now, and they held.
 	// (5, 0) re-recorded when points came in: tufts millimetres off the x axis round to the nanometre.
+	// Every count and entity hash re-recorded when the Human facing defs went and the garments came: placement's spawn
+	// order follows the registry's unordered containers, so the set of defs loaded moves what is placed. Water and
+	// terrain held. Record from this suite run alone in its process (ctest's assets-quickstart-chunks).
 	const std::vector<PinnedChunk> kPinned = {
-		{{world::Sheet::Main, 0, 0}, "the landing, by its river", 26420, 0xcfac898700590f02ULL, 0xc051b1f59dc1fcd6ULL, 0xa0406dda17af4ab9ULL},
-		{{world::Sheet::Main, 2, 2}, "a wide reach of the river", 42402, 0x05dcf23bed87743dULL, 0xbf50d315b9c6c7fdULL, 0x06d1af4856ef9a2bULL},
-		{{world::Sheet::Main, 3, 1}, "a river meeting a pond in forest", 75556, 0x0bdefc2dbd901d44ULL, 0xc3254ecdad4662bcULL, 0x81d23fd7003c2305ULL},
-		{{world::Sheet::Main, 5, 0}, "ponds in grassland", 147653, 0xee451f64399cc211ULL, 0x073cb928be2cee15ULL, 0x81d23fd7003c2305ULL},
-		{{world::Sheet::Main, -2, -2}, "dense forest, dry", 23472, 0xaff5a70a1a357398ULL, 0x88201fb960ff6465ULL, 0x81d23fd7003c2305ULL},
-		{{world::Sheet::Main, 4, 1}, "a pond's rim", 146726, 0xde180f447899bfd6ULL, 0x8734dd1cfba9f8daULL, 0x70ef0cce5a767f5eULL},
+		{{world::Sheet::Main, 0, 0}, "the landing, by its river", 26928, 0xf158525327672a7aULL, 0xc051b1f59dc1fcd6ULL, 0xa0406dda17af4ab9ULL},
+		{{world::Sheet::Main, 2, 2}, "a wide reach of the river", 42466, 0x7a83df56e8932c5aULL, 0xbf50d315b9c6c7fdULL, 0x06d1af4856ef9a2bULL},
+		{{world::Sheet::Main, 3, 1}, "a river meeting a pond in forest", 73578, 0x2d5ab5a011a7521cULL, 0xc3254ecdad4662bcULL, 0x81d23fd7003c2305ULL},
+		{{world::Sheet::Main, 5, 0}, "ponds in grassland", 146385, 0xb4ea84c9e0283c9cULL, 0x073cb928be2cee15ULL, 0x81d23fd7003c2305ULL},
+		{{world::Sheet::Main, -2, -2}, "dense forest, dry", 23695, 0x487668f58f246157ULL, 0x88201fb960ff6465ULL, 0x81d23fd7003c2305ULL},
+		{{world::Sheet::Main, 4, 1}, "a pond's rim", 145226, 0x9e2069ae1f3514f9ULL, 0x8734dd1cfba9f8daULL, 0x70ef0cce5a767f5eULL},
 	};
 
 	struct Hasher {
