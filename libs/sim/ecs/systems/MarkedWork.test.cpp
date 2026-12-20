@@ -303,7 +303,7 @@ namespace ecs::test {
 		EXPECT_EQ(goal->owner, GoalOwner::MarkRegistry);
 		ASSERT_TRUE(goal->marked.has_value());
 		EXPECT_EQ(goal->marked->key, keyOf(tree));
-		EXPECT_EQ(placed.owner, MarkOwner::Player);
+		EXPECT_EQ(placed.owner(), MarkOwner::Player);
 		EXPECT_TRUE(marks->registry().marked(keyOf(tree)));
 
 		const uint64_t version = marks->registry().version();

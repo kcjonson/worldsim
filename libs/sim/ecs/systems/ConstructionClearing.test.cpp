@@ -1,6 +1,7 @@
-// Foundation footprint clearing, end to end: ConstructionSystem emits the clear goal from the real
-// footprint and placement index, AIDecisionSystem picks the work, ActionSystem harvests and removes
-// the blocker from the index. Movement is skipped: a colonist arrives the moment it takes a task.
+// Foundation footprint clearing, end to end: ConstructionSystem scans the real footprint and placement index and the site
+// marks what stands on it (MarkRegistry, its region's marks), AIDecisionSystem picks the marked work, ActionSystem cuts and
+// removes the thing from the index. Movement is skipped: a colonist arrives the moment it takes a task.
+
 
 #include "AIDecisionSystem.h"
 #include <construction/ConstructionPoints.test.h>
@@ -8,6 +9,7 @@
 #include "ActionSystem.h"
 #include "ChainWiring.test.h"
 #include "ConstructionSystem.h"
+#include "MarkSystem.h"
 #include "TimeSystem.h"
 
 #include "../ColonyMembership.h"
@@ -113,6 +115,7 @@ namespace ecs::test {
 				cap.amountMax = 20;
 				cap.durability = 10.0F;
 				cap.destructive = true;
+				cap.orderKind = "chop";
 				tree.capabilities.harvestable = cap;
 				registry.registerTestDefinition(std::move(tree));
 
@@ -140,10 +143,13 @@ namespace ecs::test {
 				bushCap.durability = 30.0F;
 				bushCap.destructive = false;
 				bushCap.regrowthTime = 60.0F;
+				bushCap.orderKind = "harvest";
 				bush.capabilities.harvestable = bushCap;
 				registry.registerTestDefinition(std::move(bush));
 
 				world = std::make_unique<World>();
+				marks = &world->registerSystem<MarkSystem>();
+				marks->setPlacementData(&executor);
 				world->registerSystem<AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), kTestRngSeed);
 				world->registerSystem<TimeSystem>(testPlanetClock());
 				auto& action = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
@@ -175,7 +181,7 @@ namespace ecs::test {
 				bp.workTotal = 50.0F;
 				world->addComponent<StructureBlueprint>(site, std::move(bp));
 
-				// The site clear and the build are the shipped work entries'.
+				// The marked cut and the build are the shipped work entries'.
 				chains = ecs::testing::WiredChains::of(
 					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 				);
@@ -326,19 +332,48 @@ namespace ecs::test {
 
 			StructureBlueprint::BuildPhase phase() { return world->getComponent<StructureBlueprint>(site)->phase; }
 
-			/// He runs the shipped site clear chain.
+			/// He runs the shipped marked cut.
 			bool clearing(EntityID colonist) {
-				return ecs::testing::isRunning(ecs::testing::shippedEntries(), *world->getComponent<Task>(colonist), "clear_site");
+				return ecs::testing::isRunning(ecs::testing::shippedEntries(), *world->getComponent<Task>(colonist), "cut_marked");
+			}
+
+			[[nodiscard]] static PlaceKey keyOf(glm::vec2 at, const char* defName = kTree) {
+				return placeKey(kLanding + at, assets::AssetRegistry::Get().getDefNameId(defName));
+			}
+
+			/// The site's mark on the thing at `at`, or none.
+			[[nodiscard]] const Mark* siteMark(glm::vec2 at, const char* defName = kTree) const {
+				const Mark* mark = marks->registry().find(keyOf(at, defName));
+				return mark != nullptr && std::ranges::find(mark->regions, site) != mark->regions.end() ? mark : nullptr;
+			}
+
+			[[nodiscard]] static bool isSiteMarkGoal(const GoalTask* goal) {
+				return goal != nullptr && goal->type == GoalType::Marked && goal->parentGoalId.has_value();
+			}
+
+			/// The site's marks' goals standing now.
+			[[nodiscard]] static std::size_t siteMarkGoals() {
+				return static_cast<std::size_t>(
+					std::ranges::count_if(GoalTaskRegistry::Get().getGoalsOfType(GoalType::Marked), isSiteMarkGoal)
+				);
+			}
+
+			/// The options of his last decision that stand for one of the site's marks.
+			std::vector<const EvaluatedOption*> clearOptions(EntityID colonist) {
+				std::vector<const EvaluatedOption*> found;
+				for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(colonist)->options) {
+					if (option.chainGoalId != 0 && isSiteMarkGoal(GoalTaskRegistry::Get().getGoal(option.chainGoalId))) {
+						found.push_back(&option);
+					}
+				}
+				return found;
 			}
 
 			/// The rows of his last decision that stand for a clear, as the task list words them, sorted.
 			std::vector<std::string> clearRows(EntityID colonist) {
 				std::vector<std::string> rows;
-				for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(colonist)->options) {
-					const GoalTask* goal = option.chainGoalId != 0 ? GoalTaskRegistry::Get().getGoal(option.chainGoalId) : nullptr;
-					if (goal != nullptr && goal->type == GoalType::Clear) {
-						rows.push_back(describeOption(*world, option));
-					}
+				for (const EvaluatedOption* option : clearOptions(colonist)) {
+					rows.push_back(describeOption(*world, *option));
 				}
 				std::ranges::sort(rows);
 				return rows;
@@ -348,6 +383,7 @@ namespace ecs::test {
 			ecs::testing::WiredChains			   chains;
 			std::unique_ptr<World>				   world;
 			ConstructionSystem*					   construction = nullptr;
+			MarkSystem*								   marks = nullptr;
 			construction::ConstructionWorld		   topology;
 			assets::PlacementExecutor			   executor{assets::AssetRegistry::Get()};
 			std::unordered_set<world::ChunkCoordinate> processed;
@@ -398,7 +434,7 @@ namespace ecs::test {
 	// site leaves Clearing, so nothing built on the foundation, a wall along that edge included, stands in it. The trunk
 	// is its collider as the nav mesh cuts it, a 0.4 m square padded to 0.5 m, turned as the tree is. One whose padded
 	// trunk, pad and all, stops 2 cm short of the edge is left, though a disc round its farthest corner would reach over it, and the
-	// clear goal a colonist serves names exactly the trees the gate waits on.
+	// site marks exactly the trees the gate waits on.
 	TEST_F(FootprintClearingTest, ATrunkOverTheEdgeIsClearedAndOneClearOfItIsLeft) {
 		giveTreesTrunks();
 		const glm::vec2 overTheEdge{8.1F, 4.0F};
@@ -410,15 +446,11 @@ namespace ecs::test {
 		);
 		createColonist({9.0F, 3.0F}, {overTheEdge, clearOfTheEdge, turnedOverIt, padOverIt});
 
-		ASSERT_TRUE(runUntil([] { return !GoalTaskRegistry::Get().getGoalsOfType(GoalType::Clear).empty(); }));
-		const GoalTask* clear = GoalTaskRegistry::Get().getGoalsOfType(GoalType::Clear).front();
-		auto&			registry = assets::AssetRegistry::Get();
-		const uint32_t	tree = registry.getDefNameId(kTree);
-		EXPECT_TRUE(clear->clearFootprint->blockedBy(registry, tree, kLanding + overTheEdge));
-		EXPECT_TRUE(clear->clearFootprint->blockedBy(registry, tree, kLanding + turnedOverIt));
-		EXPECT_TRUE(clear->clearFootprint->blockedBy(registry, tree, kLanding + padOverIt)) << "the mesh holds the pad, so it is on the site";
-		EXPECT_FALSE(clear->clearFootprint->blockedBy(registry, tree, kLanding + clearOfTheEdge))
-			<< "the goal offers no tree the gate does not wait on";
+		ASSERT_TRUE(runUntil([&] { return siteMarkGoals() > 0; }));
+		EXPECT_NE(siteMark(overTheEdge), nullptr);
+		EXPECT_NE(siteMark(turnedOverIt), nullptr);
+		EXPECT_NE(siteMark(padOverIt), nullptr) << "the mesh holds the pad, so it is on the site";
+		EXPECT_EQ(siteMark(clearOfTheEdge), nullptr) << "the site marks no tree the gate does not wait on";
 
 		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }))
 			<< "the trunks over the edge are cleared";
@@ -459,40 +491,40 @@ namespace ecs::test {
 		EXPECT_TRUE(treeStands(clearOfTheEdge, kRock));
 	}
 
-	// The clear goal names no single blocker: when one blocker goes some other way (a craft Harvest
-	// fells it), the goal is served by the next one.
-	TEST_F(FootprintClearingTest, ClearGoalOutlivesABlockerRemovedElsewhere) {
+	// A thing on the site that goes some other way (a craft Harvest fells it) takes its mark with it at the next scan, and
+	// the site's other marks are served as before.
+	TEST_F(FootprintClearingTest, AMarkOnAThingRemovedElsewhereGoesAndTheRestAreServed) {
 		const std::vector<glm::vec2> trees{{2.0F, 2.0F}, {6.0F, 6.0F}};
 		plantTrees(trees);
 		auto colonist = createColonist({1.0F, 1.0F}, {});
 
-		ASSERT_TRUE(runUntil([] { return !GoalTaskRegistry::Get().getGoalsOfType(GoalType::Clear).empty(); }))
-			<< "precondition: the blocked site emits its clear goal";
+		ASSERT_TRUE(runUntil([&] { return siteMarkGoals() == 2U; })) << "precondition: the site marks both trees";
 
 		// The first tree goes some other way; the colonist only ever learns about the second.
 		executor.removeEntity((kLanding + glm::vec2(trees[0].x, trees[0].y)).chunk(), kLanding + trees[0], kTree);
 		remember(*world->getComponent<Memory>(colonist), trees[1]);
 
+		EXPECT_TRUE(runUntil([&] { return siteMark(trees[0]) == nullptr; }, 120)) << "the next scan lets the gone tree's mark go";
 		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }))
-			<< "the remaining blocker serves the standing clear goal";
+			<< "the remaining tree's mark is served";
 		EXPECT_FALSE(treeStands(trees[1]));
 	}
 
-	// The first blocker in the index is one the colonist has never seen. A blocker he does know, in the
-	// same footprint, must not hide behind it: he clears that one (discovery gating still holds for the first).
-	TEST_F(FootprintClearingTest, KnownBlockerIsClearedWhileAnUnknownOneStands) {
+	// The first tree in the index is one the colonist has never seen. A tree he does know, in the same footprint, must
+	// not hide behind it: he clears that one (discovery gating still holds for the first).
+	TEST_F(FootprintClearingTest, AKnownMarkIsClearedWhileAnUnknownOneStands) {
 		const std::vector<glm::vec2> trees{{2.0F, 2.0F}, {6.0F, 6.0F}};
 		plantTrees(trees);
 		createColonist({1.0F, 1.0F}, {trees[1]});
 
-		EXPECT_TRUE(runUntil([&] { return !treeStands(trees[1]); })) << "the known blocker is cleared";
-		EXPECT_TRUE(treeStands(trees[0])) << "the unknown blocker is left for when someone sees it";
+		EXPECT_TRUE(runUntil([&] { return !treeStands(trees[1]); })) << "the known tree is cleared";
+		EXPECT_TRUE(treeStands(trees[0])) << "the unknown tree is left for when someone sees it";
 		EXPECT_EQ(phase(), StructureBlueprint::BuildPhase::Clearing);
 	}
 
 	// A spawned tree's body is read turned and scaled as the nav mesh reads it: 0.45 m outside the edge, square on and
 	// at scale 1 its padded trunk stops 0.2 m short, but turned 45 degrees at scale 1.5 its corner reaches over, so it
-	// holds the site and the clear goal names it; the plain one beside it does not.
+	// holds the site and the site marks it; the plain one beside it does not.
 	TEST_F(FootprintClearingTest, ASpawnedTrunkTurnedAndScaledOverTheEdgeHoldsTheSite) {
 		giveTreesTrunks();
 		auto&					registry = assets::AssetRegistry::Get();
@@ -513,19 +545,15 @@ namespace ecs::test {
 		spawnTree(turnedAndScaled, 0.785398F, 1.5F);
 		spawnTree(plain, 0.0F, 1.0F);
 
-		ASSERT_TRUE(runUntil([] { return !GoalTaskRegistry::Get().getGoalsOfType(GoalType::Clear).empty(); }))
-			<< "the turned, scaled trunk holds the site";
-		const GoalTask* clear = GoalTaskRegistry::Get().getGoalsOfType(GoalType::Clear).front();
-		const uint32_t	tree = registry.getDefNameId(kTree);
-		EXPECT_TRUE(clear->clearFootprint->blockedBy(registry, tree, kLanding + turnedAndScaled));
-		EXPECT_FALSE(clear->clearFootprint->blockedBy(registry, tree, kLanding + plain));
+		ASSERT_TRUE(runUntil([&] { return siteMarkGoals() > 0; })) << "the turned, scaled trunk holds the site";
+		EXPECT_NE(siteMark(turnedAndScaled), nullptr);
+		EXPECT_EQ(siteMark(plain), nullptr);
 		EXPECT_EQ(phase(), StructureBlueprint::BuildPhase::Clearing);
 	}
 
-	// A runtime-spawned bush (an ECS entity, not in the placement index) is a blocker a colonist can
-	// remember and clear: it holds the site in Clearing exactly as placed flora does until his clear
-	// takes it, through the same take-source the game wires.
-	TEST_F(FootprintClearingTest, SpawnedBlockerIsClearedLikePlacedFlora) {
+	// A runtime-spawned bush (an ECS entity, not in the placement index) is marked like placed flora and holds the site in
+	// Clearing until his cut takes it, through the same take-source the game wires.
+	TEST_F(FootprintClearingTest, ASpawnedBushIsMarkedAndClearedLikePlacedFlora) {
 		const glm::vec2 at{6.0F, 6.0F};
 		placeBareChunk(at);
 		const EntityID	bush = world->createEntity();
@@ -535,8 +563,8 @@ namespace ecs::test {
 		remember(*world->getComponent<Memory>(colonist), at, kBush);
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 5); // fed: he takes the bush only to clear it
 
-		ASSERT_TRUE(runUntil([] { return !GoalTaskRegistry::Get().getGoalsOfType(GoalType::Clear).empty(); }))
-			<< "the spawned bush blocks the footprint and the site offers its clear goal";
+		ASSERT_TRUE(runUntil([&] { return siteMark(at, kBush) != nullptr; }))
+			<< "the spawned bush blocks the footprint and the site marks it";
 		EXPECT_EQ(phase(), StructureBlueprint::BuildPhase::Clearing);
 
 		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }))
@@ -560,8 +588,7 @@ namespace ecs::test {
 		EXPECT_EQ(mostHauls, 0U) << "the cut is its own deposit leg; no Haul goal is raised for it";
 	}
 
-
-	// Two colonists clear different blockers in one footprint. The tree falls while the other
+	// Two colonists clear different things in one footprint. The tree falls while the other
 	// colonist is still on his way to the bush; that must not end his clear (same task, same goal).
 	// Reaching the bush only after the tree fell, the harvest he starts on that clear removes the bush
 	// rather than leaving it to regrow, and the site leaves Clearing.
@@ -576,7 +603,9 @@ namespace ecs::test {
 
 		ASSERT_TRUE(runUntil([&] { return !treeStands(tree); }, 3000, stripper)) << "precondition: the tree is felled first";
 		auto* task = world->getComponent<Task>(stripper);
-		const auto clearing = [&] { return ecs::testing::isRunning(ecs::testing::shippedEntries(), *task, "clear_site"); };
+		const auto clearing = [&] {
+			return ecs::testing::isRunning(ecs::testing::shippedEntries(), *task, "cut_marked");
+		};
 		ASSERT_TRUE(clearing()) << "precondition: he is on his way to the bush";
 		const uint64_t goalId = task->chain.goal.goalId;
 
@@ -596,7 +625,7 @@ namespace ecs::test {
 		bool harvested = false;
 		bool sameClear = true;
 		ASSERT_TRUE(runUntil([&] {
-			const bool harvesting = ecs::testing::isPerforming(*world->getComponent<Action>(stripper), "clear");
+			const bool harvesting = ecs::testing::isPerforming(*world->getComponent<Action>(stripper), "harvest");
 			sameClear = sameClear && (harvested || harvesting || task->chain.goal.goalId == goalId);
 			harvested = harvested || harvesting;
 			return harvested && !harvesting;
@@ -626,28 +655,100 @@ namespace ecs::test {
 		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }, 300));
 	}
 
-	// Past Clearing the footprint is not rescanned each pass, but it is checked once more as the materials
-	// complete: a tree placed under it after the site left Clearing sends it back to Clearing instead of
-	// into UnderConstruction.
-	TEST_F(FootprintClearingTest, BlockerFoundEnteringConstructionReturnsTheSiteToClearing) {
+	// A site waiting for its materials keeps its ground clear: a tree that turns up on it is marked at the next scan and
+	// holds the material goals, without the site going back to Clearing. The site enters construction once it is cut.
+	TEST_F(FootprintClearingTest, AThingArrivingWhileAwaitingMaterialsIsMarkedAndHoldsTheMaterials) {
+		placeBareChunk({4.0F, 4.0F});
+		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }, 300));
+		const uint64_t umbrella = GoalTaskRegistry::Get().getGoalByDestination(site)->id;
+		const auto	   materialStatuses = [&] {
+			std::vector<GoalStatus> statuses;
+			for (const GoalTask* child : GoalTaskRegistry::Get().getChildGoals(umbrella)) {
+				if (child->type == GoalType::Harvest) {
+					statuses.push_back(child->status);
+				}
+			}
+			return statuses;
+		};
+		ASSERT_EQ(materialStatuses(), std::vector<GoalStatus>{GoalStatus::Available}) << "precondition: the Wood is wanted";
+
+		const glm::vec2 late{3.0F, 3.0F};
+		plantTrees({late}); // the chunk's flora, placed late
+		ASSERT_TRUE(runUntil([&] { return siteMark(late) != nullptr; }, 60)) << "marked at the next scan";
+		EXPECT_EQ(phase(), StructureBlueprint::BuildPhase::AwaitingMaterials) << "not back to Clearing";
+		EXPECT_EQ(materialStatuses(), std::vector<GoalStatus>{GoalStatus::Blocked}) << "the materials wait while it stands";
+
+		world->getComponent<StructureBlueprint>(site)->delivered = {{"Wood", 10}};
+		runUntil([] { return false; }, 120);
+		EXPECT_EQ(phase(), StructureBlueprint::BuildPhase::AwaitingMaterials) << "never entered UnderConstruction over the tree";
+
+		createColonist({1.0F, 1.0F}, {late});
+		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::UnderConstruction; })) << "cut, and building starts";
+		EXPECT_FALSE(treeStands(late));
+		EXPECT_EQ(marks->registry().regionMarkCount(site), 0U);
+	}
+
+	// A plant spawned on a site waiting for its materials is marked like placed flora, and the materials wait on it.
+	TEST_F(FootprintClearingTest, APlantSpawnedWhileAwaitingMaterialsIsMarked) {
 		placeBareChunk({4.0F, 4.0F});
 		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }, 300));
 
-		plantTrees({{3.0F, 3.0F}}); // the chunk's flora, placed late
-		runUntil([] { return false; }, 120);
-		EXPECT_EQ(phase(), StructureBlueprint::BuildPhase::AwaitingMaterials) << "no rescan while awaiting materials";
+		const glm::vec2 at{5.0F, 5.0F};
+		const EntityID	bush = world->createEntity();
+		ecs::setPosition(*world, bush, kLanding + at);
+		world->addComponent<Appearance>(bush, Appearance{kBush});
+		ASSERT_TRUE(runUntil([&] { return siteMark(at, kBush) != nullptr; }, 60)) << "marked at the next scan";
+		EXPECT_EQ(siteMark(at, kBush)->kind, ecs::testing::shippedEntries().findMark("harvest")) << "the kind its harvestable names";
 
-		world->getComponent<StructureBlueprint>(site)->delivered = {{"Wood", 10}};
-		bool built = false;
-		runUntil(
-			[&] {
-				built = built || phase() == StructureBlueprint::BuildPhase::UnderConstruction;
-				return phase() == StructureBlueprint::BuildPhase::Clearing;
-			},
-			300
+		auto colonist = createColonist({1.0F, 1.0F}, {});
+		remember(*world->getComponent<Memory>(colonist), at, kBush);
+		world->getComponent<Inventory>(colonist)->addItem("Berry", 5); // fed: he takes the bush only to clear it
+		EXPECT_TRUE(runUntil([&] { return !world->isAlive(bush); })) << "cleared";
+		EXPECT_EQ(phase(), StructureBlueprint::BuildPhase::AwaitingMaterials);
+	}
+
+	// The site owns its marks: each is a mark of the site's region, its goal a child of the site's root, so the work falls
+	// under the build's row (Construction, worded as the build root's) and takes no mark bonus. The player can neither
+	// take one off nor clear them all; marking one himself adds his own and leaves the site's.
+	TEST_F(FootprintClearingTest, TheSiteOwnsItsMarksAndTheirWorkIsTheBuildsRow) {
+		const glm::vec2 tree{2.0F, 2.0F};
+		plantTrees({tree});
+		const EntityID colonist = createColonist({1.0F, 1.0F}, {tree});
+
+		ASSERT_TRUE(runUntil([&] { return clearing(colonist); }, 60, colonist));
+		const Mark* mark = siteMark(tree);
+		ASSERT_NE(mark, nullptr);
+		EXPECT_EQ(mark->owner(), MarkOwner::Region);
+		EXPECT_FALSE(mark->byPlayer);
+		const GoalTask* goal = GoalTaskRegistry::Get().getGoal(mark->goalId);
+		ASSERT_NE(goal, nullptr);
+		EXPECT_EQ(goal->parentGoalId, std::optional<uint64_t>(GoalTaskRegistry::Get().getGoalByDestination(site)->id))
+			<< "under the site's root";
+		ASSERT_TRUE(goal->marked.has_value() && goal->marked->region.has_value());
+
+		const std::vector<const EvaluatedOption*> options = clearOptions(colonist);
+		ASSERT_EQ(options.size(), 1U);
+		EXPECT_EQ(options.front()->category, ecs::testing::shippedEntries().findCategory("construction")) << "the build's row";
+		EXPECT_EQ(options.front()->markBonus, 0) << "a region's mark takes no bonus";
+		EXPECT_EQ(describeOption(*world, *options.front()), "Clearing Clear Test Tree from build site");
+
+		MarkRegistry& registry = marks->registry();
+		EXPECT_FALSE(registry.unmark(keyOf(tree))) << "the player has no mark there to take off";
+		EXPECT_EQ(registry.unmarkAll(), 0U);
+		EXPECT_NE(siteMark(tree), nullptr) << "the site's mark stands";
+		registry.mark(
+			ecs::testing::shippedEntries().findMark("chop"), assets::AssetRegistry::Get().getDefNameId(kTree), kLanding + tree, 0.0
 		);
-		EXPECT_FALSE(built) << "never entered UnderConstruction over the tree";
-		EXPECT_EQ(phase(), StructureBlueprint::BuildPhase::Clearing);
+		ASSERT_NE(siteMark(tree), nullptr);
+		EXPECT_TRUE(siteMark(tree)->byPlayer);
+		EXPECT_EQ(siteMark(tree)->goalId, goal->id) << "his mark joins the site's, which keeps its goal";
+		*world->getComponent<Task>(colonist) = Task{};
+		world->getComponent<DecisionTrace>(colonist)->options.clear();
+		ASSERT_TRUE(runUntil([&] { return !clearOptions(colonist).empty(); }, 10, colonist));
+		EXPECT_EQ(clearOptions(colonist).front()->markBonus, 0) << "his mark on the site's takes no bonus either";
+		EXPECT_TRUE(registry.unmark(keyOf(tree)));
+		ASSERT_NE(siteMark(tree), nullptr) << "taking his own off leaves the site's";
+		EXPECT_FALSE(siteMark(tree)->byPlayer);
 	}
 
 	// What a clear can't carry drops just outside the footprint, not on the ground the site will stand on.
@@ -929,9 +1030,9 @@ namespace ecs::test {
 		EXPECT_EQ(listedAt(), to);
 	}
 
-	// The blockers rank by the whole trip, to the tree and on to the site, so the one by the site's middle goes before one
-	// nearer the colonist at its corner.
-	TEST_F(FootprintClearingTest, TheBlockerNearestTheWholeTripIsClearedFirst) {
+	// The site's marks rank by the whole trip, to the tree and on to the site, so the one by the site's middle goes before
+	// one nearer the colonist at its corner.
+	TEST_F(FootprintClearingTest, TheMarkNearestTheWholeTripIsClearedFirst) {
 		const glm::vec2 corner{0.5F, 0.5F};
 		const glm::vec2 middle{3.5F, 4.0F};
 		plantTrees({corner, middle});
@@ -942,8 +1043,8 @@ namespace ecs::test {
 		EXPECT_TRUE(treeStands(corner));
 	}
 
-	// The cut a clear makes needs the tool its tree names: without it the colonist is offered no clear of it, and no row
-	// stands for the clear; with it he clears the tree.
+	// The cut a site's mark asks for needs the tool its tree names: without it the colonist is offered no clear of it, and
+	// no row stands for the clear; with it he clears the tree.
 	TEST_F(FootprintClearingTest, AClearNeedsTheToolItsTreeNames) {
 		auto&					registry = assets::AssetRegistry::Get();
 		assets::AssetDefinition axe;
@@ -966,16 +1067,15 @@ namespace ecs::test {
 		EXPECT_TRUE(treeStands(tree)) << "cut without an axe";
 		const auto& options = world->getComponent<DecisionTrace>(colonist)->options;
 		EXPECT_TRUE(std::ranges::none_of(options, [](const EvaluatedOption& option) {
-			return option.chainGoalId != 0 &&
-				   GoalTaskRegistry::Get().getGoal(option.chainGoalId)->type == GoalType::Clear;
+			return option.chainGoalId != 0 && isSiteMarkGoal(GoalTaskRegistry::Get().getGoal(option.chainGoalId));
 		})) << "a row stands for a clear he cannot make";
 
 		world->getComponent<Inventory>(colonist)->addItem("Axe_ClearTest", 1);
 		EXPECT_TRUE(runUntil([&] { return !treeStands(tree); })) << "the axe in his pack lets him clear it";
 	}
 
-	// The clear reads as the tree it cuts in the decision, the task, and the task list's action line, and the card as a
-	// harvest's.
+	// The clear reads as the tree it cuts in the decision, the task, and the task list's action line, and the card as its
+	// mark's kind's.
 	TEST_F(FootprintClearingTest, AClearReadsAsTheTreeItCuts) {
 		const glm::vec2 tree{2.0F, 2.0F};
 		plantTrees({tree});
@@ -987,18 +1087,18 @@ namespace ecs::test {
 		EXPECT_EQ(world->getComponent<Action>(colonist)->values->label, "Harvest");
 		const std::string* card = world->getSystem<AIDecisionSystem>().workCardOf(task);
 		ASSERT_NE(card, nullptr);
-		EXPECT_EQ(*card, "Harvesting");
+		EXPECT_EQ(*card, "Chopping") << "the card of the kind its tree is marked with";
 	}
 
 	// A tree another colonist clears ahead of the one offered is shown as its own Reserved row, naming him.
-	TEST_F(FootprintClearingTest, ABlockerAnotherClearsAheadOfTheOneOfferedIsShownReserved) {
+	TEST_F(FootprintClearingTest, ATreeAnotherClearsAheadOfTheOneOfferedIsShownReserved) {
 		const glm::vec2 nearTree{2.0F, 2.0F};
 		const glm::vec2 farTree{6.0F, 6.0F};
 		plantTrees({nearTree, farTree});
 		const EntityID first = createColonist({1.0F, 1.0F}, {nearTree});
 		const EntityID second = createColonist({1.0F, 1.0F}, {nearTree, farTree});
 
-		// Both decide in the update the site's clear goal is first offered, the first ahead of the second.
+		// Both decide in the update the site's marks are first offered, the first ahead of the second.
 		ASSERT_TRUE(runUntil([&] { return clearing(first); }));
 		EXPECT_EQ(
 			clearRows(second),
@@ -1008,8 +1108,8 @@ namespace ecs::test {
 		EXPECT_EQ(world::offset(kLanding, world->getComponent<Task>(second)->chain.source.position), farTree);
 	}
 
-	// Every blocker he knows held by others reads as the clear's one row, Reserved, naming the holder.
-	TEST_F(FootprintClearingTest, EveryBlockerHeldByAnotherReadsAsTheClearReserved) {
+	// The one tree he knows, held by another, reads as its mark's one row, Reserved, naming the holder.
+	TEST_F(FootprintClearingTest, ATreeHeldByAnotherReadsAsItsMarkReserved) {
 		const glm::vec2 tree{2.0F, 2.0F};
 		plantTrees({tree});
 		const EntityID first = createColonist({1.0F, 1.0F}, {tree});
@@ -1020,9 +1120,9 @@ namespace ecs::test {
 		EXPECT_FALSE(clearing(second));
 	}
 
-	// A clearer on his way to a tree the site's outline was cut back from lets the clear go at his next decision: nothing
-	// is left to clear there. A tree he does not know holds what is left of the site in Clearing, so no other work of its
-	// rung takes him from the walk.
+	// A clearer on his way to a tree the site's outline was cut back from lets the clear go: the next scan lets the tree's
+	// mark go, and work that stops when withdrawn ends with its goal. A tree he does not know holds what is left of the site
+	// in Clearing.
 	TEST_F(FootprintClearingTest, AClearerLetsGoATreeTheSiteNoLongerStandsOn) {
 		const glm::vec2 tree{6.0F, 4.0F};
 		plantTrees({tree, {2.0F, 4.0F}});
@@ -1031,6 +1131,7 @@ namespace ecs::test {
 
 		reshapeSite({{0, 0}, {4000, 0}, {4000, 8000}, {0, 8000}});
 		EXPECT_TRUE(runUntil([&] { return !clearing(colonist); }, 120, colonist)) << "kept walking to a tree off the site";
+		EXPECT_EQ(siteMark(tree), nullptr);
 		EXPECT_TRUE(treeStands(tree));
 	}
 
@@ -1046,7 +1147,7 @@ namespace ecs::test {
 		EXPECT_TRUE(runUntil([&] { return !clearing(colonist); }, 120, colonist)) << "kept walking to a tree he forgot";
 	}
 
-	// A site cancelled while he walks to its tree takes its clear goal with it, and he lets the clear go.
+	// A site cancelled while he walks to its tree takes its marks with it, and he lets the clear go.
 	TEST_F(FootprintClearingTest, AClearerLetsGoASiteCancelledOnHisWay) {
 		const glm::vec2 tree{6.0F, 4.0F};
 		plantTrees({tree});
@@ -1055,12 +1156,14 @@ namespace ecs::test {
 
 		construction->cancelBlueprint(site);
 		EXPECT_TRUE(runUntil([&] { return !clearing(colonist); }, 120, colonist)) << "kept walking to a cancelled site";
-		EXPECT_TRUE(GoalTaskRegistry::Get().getGoalsOfType(GoalType::Clear).empty());
+		EXPECT_EQ(marks->registry().regionMarkCount(site), 0U);
+		EXPECT_EQ(siteMark(tree), nullptr) << "the region going away drops its marks";
+		EXPECT_EQ(siteMarkGoals(), 0U);
 		EXPECT_TRUE(treeStands(tree));
 	}
 
 	// An order to demolish a site nothing was built on yet removes it (ConstructionSystem::decideDeconstruct, with no work
-	// to undo), and with it the clear goal.
+	// to undo), and with it its marks.
 	TEST_F(FootprintClearingTest, AClearerLetsGoASiteOrderedDemolishedOnHisWay) {
 		const glm::vec2 tree{6.0F, 4.0F};
 		plantTrees({tree});
@@ -1069,7 +1172,8 @@ namespace ecs::test {
 
 		world->getComponent<StructureBlueprint>(site)->demolishing = true;
 		EXPECT_TRUE(runUntil([&] { return !clearing(colonist); }, 120, colonist)) << "kept walking to a site ordered demolished";
-		EXPECT_TRUE(GoalTaskRegistry::Get().getGoalsOfType(GoalType::Clear).empty());
+		EXPECT_TRUE(marks->registry().empty());
+		EXPECT_TRUE(GoalTaskRegistry::Get().getGoalsOfType(GoalType::Marked).empty());
 		EXPECT_TRUE(treeStands(tree));
 	}
 
@@ -1103,7 +1207,7 @@ namespace ecs::test {
 		ASSERT_TRUE(runUntil(delivering, 60, colonist)) << "precondition: he sets out with the armful";
 
 		remember(*world->getComponent<Memory>(colonist), tree);
-		ASSERT_TRUE(runUntil([] { return !GoalTaskRegistry::Get().getGoalsOfType(GoalType::Clear).empty(); }, 60, colonist));
+		ASSERT_TRUE(runUntil([&] { return siteMarkGoals() > 0; }, 60, colonist));
 		bool kept = true;
 		runUntil(
 			[&] {

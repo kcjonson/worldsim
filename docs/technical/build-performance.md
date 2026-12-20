@@ -213,8 +213,9 @@ side by side) plus the PROCESSORS-serialized worldgen-tests/planet-view-tests do
 sim-tests outgrew its 1200 s timeout on the Windows runner (2026-12) it was sharded the same way
 the heavy bucket is, into four entries (`sim-tests-0` to `sim-tests-3`, `SIM_TESTS_SHARDS` in
 `libs/sim/CMakeLists.txt`). After a runner about 2x slow timed out world-view-tests and
-geometry-tests (2026-12), those were sharded too, geometry-tests into three entries
-(`geometry-tests-0` to `geometry-tests-2`) and world-view-tests into two (`world-view-tests-0`,
+geometry-tests (2026-12), those were sharded too, geometry-tests into six entries
+(`geometry-tests-0` to `geometry-tests-5`; in three, round-robin put its three slowest tests
+in one shard) and world-view-tests into two (`world-view-tests-0`,
 `world-view-tests-1`), and the heavy bucket went from four shards to twelve. Each TIMEOUT is
 at least 2.5x its slowest shard on a 2x-slow Windows runner, with the figures in the comment
 beside it; the next exe to outgrow its timeout gets the same treatment.

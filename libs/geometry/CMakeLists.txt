@@ -68,18 +68,20 @@ if(BUILD_TESTING)
         #
         # TIMEOUT is per shard, and it is the only hang guard.
         # Calibration (2026-12-19, Debug, Windows CI, ctest -j4): unsharded, 829-1358 s over
-        # five runs (median 1108), and a 1500 s timeout on a runner about 2x slow. Those runs'
-        # tests, dealt as gtest deals them, give median shards 378, 237, 485 s (slowest seen
-        # 658); shard 2 draws MeshComponents' 279 s flood test. A 2x-slow runner puts the
-        # slowest at 970 s, and 2500 s is 2.6x that.
+        # five runs (median 1108), and a 1500 s timeout on a runner about 2x slow. In three
+        # shards, round-robin put the three slowest tests in one, which took 956 s; six split
+        # them. The six runs' tests (the five above, and a sharded one on a runner about 1.4x
+        # slow), dealt into six as gtest deals them, give a slowest shard of 265-434 s (median
+        # 354) and 529 s on the 1.4x runner; shard 2 draws MeshComponents' 279 s flood test.
+        # A 2x-slow runner puts it at 756 s, and 1900 s is 2.5x that.
         # If shard times grow, remeasure and keep TIMEOUT at least 2.5x the slowest shard on a
         # 2x-slow runner.
-        set(GEOMETRY_TESTS_SHARDS 3)
+        set(GEOMETRY_TESTS_SHARDS 6)
         math(EXPR geometryTestsLastShard "${GEOMETRY_TESTS_SHARDS} - 1")
         foreach(shard RANGE ${geometryTestsLastShard})
             worldsim_add_test(geometry-tests-${shard} geometry-tests)
             set_tests_properties(geometry-tests-${shard} PROPERTIES
-                TIMEOUT 2500
+                TIMEOUT 1900
                 ENVIRONMENT "GTEST_TOTAL_SHARDS=${GEOMETRY_TESTS_SHARDS};GTEST_SHARD_INDEX=${shard}")
         endforeach()
     endif()

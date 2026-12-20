@@ -1,7 +1,7 @@
 # Scenario 03: Build wood foundation over trees
 
 **Status:** ready  
-**Last verified:** 2026-12-14, regression pass over the finished behavior migration (WOR-1406). 2026-12-04, steps 1, 3, 5 and 7 on the site clear chain with two colonists each given an axe, on a 4 m x 4 m footprint at the landing (-31, -27) to (-27, -23) over four oaks (each took his own, the second with his arms full of the first's wood) and on three 2 m sites over one tree each (one colonist cut it, the other wandered); step 1's task list text and card read in the game, with Bob selected and the task list open. 2026-12-04, steps 1, 3, 5 and 7 with four colonists on a 4 m x 5 m footprint at the landing (-24, -24) to (-20, -19), each given an axe, half its Wood given to the site and the rest cut and carried in, built by three of them at once. 2026-12-04, steps 10 and 11 on a foundation made built with `/api/dev/foundation?built=1` in place of step 8's (Demolish pressed on its panel; the Tasks row and its share read from `/api/ui/tree`, the dossier's Known work list not looked at). 2026-11-30, steps 12 to 16 by injected input at the default zoom 3 with every helper on (the 0.5 m step: `snap.point` (44, 7), `4 m x 3 m`). Steps 1 to 11 rely on the 2026-11-20 run at (18, 7) to (21, 10) and X=26, Y=1.5, which did not see step 4 (the cleared trees' logs covered all 18 Wood), step 2 with a generated bush, or step 8's packaged storage container; steps 17 to 61 rely on the earlier 2026-11-20 run (44 and 53 are person-only and were not run).
+**Last verified:** 2026-12-19, steps 1 and 4 on site marks (WOR-1476): a 3 m foundation at (-16, -32) over two spawned bushes, both marked for the site, `mark?clear=1` leaving them, cleared by Bob and the site on to construction; a 4 m foundation at (-22, -38) over an oak and two bushes, cleared, then a bush spawned in it while `AwaitingMaterials`, marked at once, the Wood held at 29 of 32 until Bob cleared it, and building started after. 2026-12-14, regression pass over the finished behavior migration (WOR-1406). 2026-12-04, steps 1, 3, 5 and 7 on the site clear chain with two colonists each given an axe, on a 4 m x 4 m footprint at the landing (-31, -27) to (-27, -23) over four oaks (each took his own, the second with his arms full of the first's wood) and on three 2 m sites over one tree each (one colonist cut it, the other wandered); step 1's task list text and card read in the game, with Bob selected and the task list open. 2026-12-04, steps 1, 3, 5 and 7 with four colonists on a 4 m x 5 m footprint at the landing (-24, -24) to (-20, -19), each given an axe, half its Wood given to the site and the rest cut and carried in, built by three of them at once. 2026-12-04, steps 10 and 11 on a foundation made built with `/api/dev/foundation?built=1` in place of step 8's (Demolish pressed on its panel; the Tasks row and its share read from `/api/ui/tree`, the dossier's Known work list not looked at). 2026-11-30, steps 12 to 16 by injected input at the default zoom 3 with every helper on (the 0.5 m step: `snap.point` (44, 7), `4 m x 3 m`). Steps 1 to 11 rely on the 2026-11-20 run at (18, 7) to (21, 10) and X=26, Y=1.5, which did not see step 4 (the cleared trees' logs covered all 18 Wood), step 2 with a generated bush, or step 8's packaged storage container; steps 17 to 61 rely on the earlier 2026-11-20 run (44 and 53 are person-only and were not run).
 
 Verifies the full foundation construction lifecycle: a colonist clears on-footprint trees, chops
 for materials, and builds a `Wood` foundation to completion, unaided, without freezing.
@@ -58,15 +58,18 @@ curl.exe "http://127.0.0.1:<PORT>/api/dev/time?speed=3"
 
 ## Steps
 
-1. Poll construction until the phase moves through `Clearing`. Bob should fell any trees on the
-   footprint; they disappear (one action each). With Bob selected and the task list open (T), it reads
+1. Poll construction until the phase moves through `Clearing`. The site marks each tree and bush on its footprint
+   (`?what=marks` lists one mark each, `"player":false` and the foundation's entity in `"regions"`), and Bob fells the
+   trees; they disappear (one action each). With Bob selected and the task list open (T), it reads
    "Selected: Clearing Oak Tree from build site" (the tree's own label), the action line "Harvest (N%)", and his card
-   "Harvesting":
+   "Chopping" (a bush's reads "Harvesting"). `mark?clear=1` answers `"count":0` and leaves the site's marks listed:
 
 ```
 curl.exe "http://127.0.0.1:<PORT>/api/state?what=construction"
 # -> foundations[0].phase == "Clearing"  (initial)
-# -> wait until phase != "Clearing"
+curl.exe "http://127.0.0.1:<PORT>/api/state?what=marks"
+# -> one mark per tree and bush on the footprint, "player":false, "regions":[<the foundation's entity>]
+# -> wait until phase != "Clearing"; ?what=marks is then empty
 ```
 
 2. The berry bush on the footprint is cleared too: it disappears after one harvest (it doesn't
@@ -89,6 +92,10 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=construction"
 ```
 
 4. Watch a fell during `AwaitingMaterials` that leaves a heap of logs at the stump: Bob's next trip is to that heap, not to another tree, and he carries it to the site (`delivered.Wood` rises) before he cuts again.
+
+   While it is still `AwaitingMaterials`, `spawn?def=Flora_BerryBush&at=<a point on the footprint>`: within a second
+   `?what=marks` lists the bush with the foundation in its `"regions"`, the phase stays `AwaitingMaterials`, a colonist
+   cuts it ("Clearing Berry Bush from build site"), and the bush is gone before the phase moves on.
 
 5. Phase moves to `UnderConstruction` once materials are delivered. Bob builds:
 

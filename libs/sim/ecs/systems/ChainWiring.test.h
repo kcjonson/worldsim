@@ -5,6 +5,7 @@
 
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
+#include "MarkSystem.h"
 
 #include "../ActionEntries.h"
 #include "../ChainEntries.h"
@@ -83,6 +84,9 @@ namespace ecs::testing {
 		}
 		if (ai != nullptr) {
 			ai->setChains(library, *wired.evaluator, *wired.rowConditions);
+		}
+		if (auto* marks = world.tryGetSystem<MarkSystem>()) {
+			marks->setEntries(&library);
 		}
 	}
 
