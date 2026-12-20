@@ -709,7 +709,7 @@ namespace ecs {
 		// radius/visible gate before ever touching the index.
 		std::vector<StaleCandidate>& stale = m_staleScratch;
 		stale.clear();
-		if (m_placementExecutor != nullptr && m_processedChunks != nullptr) {
+		if (m_placementExecutor != nullptr && m_placedChunks != nullptr) {
 			for (const auto& [key, known] : memory.knownWorldEntities) {
 				// Shore points are terrain, not placement entities -- never reconcile.
 				if (known.defNameId == m_shoreDefNameId) {
@@ -733,8 +733,8 @@ namespace ecs {
 				}
 
 				const world::ChunkCoordinate coord = known.position.chunk();
-				if (m_processedChunks->find(coord) == m_processedChunks->end()) {
-					continue; // chunk not placement-processed -> can't verify -> keep
+				if (m_placedChunks->find(coord) == m_placedChunks->end()) {
+					continue; // chunk not placed -> can't verify -> keep
 				}
 				const auto* chunkIndex = m_placementExecutor->getChunkIndex(coord);
 				if (chunkIndex == nullptr) {
@@ -752,7 +752,7 @@ namespace ecs {
 		}
 
 		// The chunks within sight, worked out once a look for pass 1 and pass 3.
-		const bool readsPlaced = m_placementExecutor != nullptr && m_processedChunks != nullptr;
+		const bool readsPlaced = m_placementExecutor != nullptr && m_placedChunks != nullptr;
 		const bool readsShore  = m_chunkManager != nullptr && m_shoreDefNameId != 0;
 		std::vector<world::ChunkCoordinate>& chunksInSight = chunksInSightScratch;
 		chunksInSight.clear();
@@ -763,8 +763,8 @@ namespace ecs {
 		// Pass 1: placed entities from world generation (needs placement data wired).
 		if (readsPlaced) {
 			for (const world::ChunkCoordinate coord : chunksInSight) {
-				// Only query processed chunks for placed entities
-				if (m_processedChunks->find(coord) == m_processedChunks->end()) {
+				// Only query placed chunks for placed entities
+				if (m_placedChunks->find(coord) == m_placedChunks->end()) {
 					continue;
 				}
 
@@ -863,7 +863,7 @@ namespace ecs {
 		if (readsShore) {
 			for (const world::ChunkCoordinate coord : chunksInSight) {
 				const auto* chunk = m_chunkManager->getChunk(coord);
-				if (chunk == nullptr || !chunk->isReady()) {
+				if (chunk == nullptr) {
 					continue;
 				}
 

@@ -116,7 +116,6 @@ TEST_F(ChunkManagerTest, LoadedChunksHaveCorrectCoordinate) {
 
 	const Chunk* chunk = manager->getChunk(ChunkCoordinate(Sheet::Main, 0, 0));
 	ASSERT_NE(chunk, nullptr);
-	EXPECT_TRUE(chunk->isReady());
 	EXPECT_EQ(chunk->coordinate().column(), 0);
 	EXPECT_EQ(chunk->coordinate().row(), 0);
 }
@@ -585,6 +584,116 @@ TEST_F(ChunkManagerTest, JobMadeChunkMatchesOneMadeInPlace) {
 	for (size_t i = 0; i < fromJob->terrainPolygons().rings.size(); ++i) {
 		EXPECT_EQ(fromJob->terrainPolygons().rings[i].ring, inPlace->terrainPolygons().rings[i].ring);
 	}
+}
+
+// ============================================================================
+// Ready states and chunk changes
+// ============================================================================
+
+// A chunk's ground is ready once it is generated and it is placed once marked; each step, a rebuild of its ground, and
+// its unloading reach a reader's change list once and in order, and the unloading ends both states.
+TEST_F(ChunkManagerTest, ReadyStatesAndTheirChanges) {
+	const ChunkCoordinate home(Sheet::Main, 0, 0);
+	manager->setLoadRadius(0);
+	manager->setUnloadRadius(0);
+	const std::shared_ptr<ChunkChanges> reader = manager->subscribe();
+	EXPECT_TRUE(reader->take().empty());
+
+	manager->update(at(256.0F, 256.0F));
+	EXPECT_FALSE(manager->groundReady(home)) << "still generating";
+	EXPECT_TRUE(reader->take().empty());
+	manager->finishPendingGeneration();
+	EXPECT_TRUE(manager->groundReady(home));
+	EXPECT_FALSE(manager->placed(home));
+	EXPECT_EQ(reader->take(), (std::vector<ChunkChange>{{home, ChunkChangeKind::GroundReady}}));
+
+	manager->markPlaced(home);
+	manager->markPlaced(home);
+	manager->markPlaced(ChunkCoordinate(Sheet::Main, 5, 5));
+	EXPECT_TRUE(manager->placed(home));
+	EXPECT_FALSE(manager->placed(ChunkCoordinate(Sheet::Main, 5, 5))) << "a chunk with no ground is never placed";
+	EXPECT_EQ(reader->take(), (std::vector<ChunkChange>{{home, ChunkChangeKind::Placed}}));
+
+	const std::shared_ptr<const Chunk> before = manager->sharedChunk(home);
+	const uint32_t					   version = before->terrainPolygons().version;
+	const uint32_t					   renderVersion = before->renderDataVersion();
+	manager->rebuildGround(home);
+	EXPECT_NE(manager->getChunk(home), before.get()) << "a new chunk, so a job reading the old one reads it whole";
+	EXPECT_EQ(before->terrainPolygons().version, version);
+	EXPECT_EQ(manager->getChunk(home)->terrainPolygons().version, version + 1);
+	EXPECT_EQ(manager->getChunk(home)->renderDataVersion(), renderVersion + 1);
+	EXPECT_FALSE(manager->placed(home)) << "the rebuilt ground's entities are not handed over yet";
+	EXPECT_EQ(reader->take(), (std::vector<ChunkChange>{{home, ChunkChangeKind::GroundRebuilt}}));
+	manager->markPlaced(home);
+	EXPECT_EQ(reader->take(), (std::vector<ChunkChange>{{home, ChunkChangeKind::Placed}}));
+
+	manager->update(at(5000.0F, 256.0F));
+	EXPECT_FALSE(manager->groundReady(home));
+	EXPECT_FALSE(manager->placed(home));
+	EXPECT_TRUE(manager->placedChunks().empty());
+	EXPECT_EQ(reader->take(), (std::vector<ChunkChange>{{home, ChunkChangeKind::Unloaded}}));
+}
+
+// Chunks that come ready or unload in one pass are reported in chunk order, not the order the hash map holds them in,
+// so every reader (placement, and the launch and bake order that follow from it) sees the same order on every compiler.
+TEST_F(ChunkManagerTest, ChangesOfOnePassComeInChunkOrder) {
+	const std::shared_ptr<ChunkChanges> reader = manager->subscribe();
+	manager->setLoadRadius(4);
+	manager->setUnloadRadius(4);
+	manager->update(at(256.0F, 256.0F));
+	manager->finishPendingGeneration();
+
+	std::vector<ChunkCoordinate> inChunkOrder;
+	for (const Chunk* chunk : manager->getLoadedChunks()) {
+		inChunkOrder.push_back(chunk->coordinate());
+	}
+	ASSERT_EQ(inChunkOrder.size(), 81U);
+	const auto coordinatesOf = [](const std::vector<ChunkChange>& changes, ChunkChangeKind kind) {
+		std::vector<ChunkCoordinate> coordinates;
+		for (const ChunkChange& change : changes) {
+			if (change.kind == kind) {
+				coordinates.push_back(change.coordinate);
+			}
+		}
+		return coordinates;
+	};
+	EXPECT_EQ(coordinatesOf(reader->take(), ChunkChangeKind::GroundReady), inChunkOrder);
+
+	manager->update(at(50000.0F, 256.0F));
+	EXPECT_EQ(coordinatesOf(reader->take(), ChunkChangeKind::Unloaded), inChunkOrder);
+}
+
+// A reader that subscribes late starts with the chunks as they stand, ground first and then placed, each in chunk order;
+// a reader that lets its list go is no longer filled, and the others still are.
+TEST_F(ChunkManagerTest, NewReaderStartsWithTheChunksAsTheyStand) {
+	manager->setLoadRadius(1);
+	manager->update(at(256.0F, 256.0F));
+	manager->finishPendingGeneration();
+	const ChunkCoordinate east(Sheet::Main, 1, 0);
+	const ChunkCoordinate south(Sheet::Main, 0, -1);
+	manager->markPlaced(east);
+	manager->markPlaced(south);
+
+	std::shared_ptr<ChunkChanges> dropped = manager->subscribe();
+	const std::shared_ptr<ChunkChanges> reader = manager->subscribe();
+	const std::vector<ChunkChange> changes = reader->take();
+	ASSERT_EQ(changes.size(), 11U);
+	std::vector<ChunkCoordinate> ground;
+	for (size_t i = 0; i < 9; ++i) {
+		EXPECT_EQ(changes[i].kind, ChunkChangeKind::GroundReady);
+		ground.push_back(changes[i].coordinate);
+	}
+	const std::vector<const Chunk*> loaded = manager->getLoadedChunks();
+	ASSERT_EQ(loaded.size(), ground.size());
+	for (size_t i = 0; i < loaded.size(); ++i) {
+		EXPECT_EQ(ground[i], loaded[i]->coordinate()) << "in the order getLoadedChunks sorts by";
+	}
+	EXPECT_EQ(changes[9], (ChunkChange{south, ChunkChangeKind::Placed}));
+	EXPECT_EQ(changes[10], (ChunkChange{east, ChunkChangeKind::Placed}));
+
+	dropped.reset();
+	manager->markPlaced(ChunkCoordinate(Sheet::Main, 0, 0));
+	EXPECT_EQ(reader->take(), (std::vector<ChunkChange>{{ChunkCoordinate(Sheet::Main, 0, 0), ChunkChangeKind::Placed}}));
 }
 
 // ============================================================================

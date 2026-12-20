@@ -29,7 +29,7 @@ class GroundcoverRenderer {
 
 	/// Evict cached chunk instance buckets not recently visible (mirrors the baked LRU) so the
 	/// per-chunk InstanceData cache does not grow unbounded over a long pan/play session.
-	void evictLRU(const std::unordered_set<world::ChunkCoordinate>& processedChunks);
+	void evictLRU(const std::unordered_set<world::ChunkCoordinate>& placedChunks);
 
 	/// Bytes the chunk's instance buckets hold on the CPU (world/chunk/ChunkMemory.h's rules); 0 while none are built.
 	[[nodiscard]] size_t chunkBytes(const world::ChunkCoordinate& chunk) const;

@@ -1454,7 +1454,8 @@ The loader refuses, besides the rules above:
   a row's `when`. A need below seek none of whose rows applies offers nothing, and the decision's trace lists
   it as having no row that applies. A need at or above seek is listed as satisfied and asks no query.
 - A work entry is offered for each available goal of its type, in goal id order; a `root` entry for each
-  available goal with no parent. Work whose chain names an inbound claim (it brings goods to its goal) is offered for a
+  available goal with no parent. Work on marks of a kind is offered for the marks nearest the creature, as far out as
+  one could still be the pick ([colony-orders.md, Offering and ranking](colony-orders.md#offering-and-ranking)). Work whose chain names an inbound claim (it brings goods to its goal) is offered for a
   root goal waiting on its materials too: what it brings is what the goal waits for. A child goal waiting is worked for
   by nothing, and nothing is offered for a goal whose root has nowhere to stand. Its items are the goal's accepted items, else the item its goal yields; an
   item its root has no available need for offers nothing. Its planned amount starts at the root's available
@@ -3469,6 +3470,7 @@ Made in building the work entries' texts, so the gathering's and the pull's rows
 - 2026-12-13: Food preference built (WOR-1086): `human/food_to_eat` weighs diet, distance at -0.1, liking, recent meals, quality, freshness, maker, and meal time, with the gourmand scale, as signed off; only `quality` is answered, so on quality alone Good stew is worth 10 m more walk than Normal berries (the owner's sign-off); a weighed fact nothing answers is left out of the search's bound (the builder's).
 - 2026-12-19: The site clear runs on marks (WOR-1476): `clear_site`, its `clear` action, `<take clears>`, `<from goal="blockers"/>`, and the clear goal are gone; a foundation marks what stands on its footprint, the marked entries cut it under the build's row, and a cut for a region's mark removes its source and drops what can't be carried off the footprint. Marked work whose own goal goes stops when withdrawn.
 - 2026-12-14: A need's nearest-of route request races only the sources as good as the pick apart from distance, so a nearer, worse source can't win on its shorter walk; a better one it can't reach takes a verdict and the next decision takes the next best (the owner's choice of three, WOR-1086).
+- 2026-12-20: Work on marks of a kind is offered for the marks nearest the creature, read from a per-kind index of the marks' places, as far out as one could still outrank the best option found; the pick is the one offering every mark would make (WOR-1492).
 
 Choices made in writing this document, not put to the owner:
 

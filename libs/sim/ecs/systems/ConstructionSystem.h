@@ -139,9 +139,9 @@ namespace ecs {
 		/// data used to detect footprint blockers. Called once from GameScene after both
 		/// the ConstructionWorld and PlacementExecutor exist.
 		void setConstructionWorld(construction::ConstructionWorld* constructionWorld) { m_constructionWorld = constructionWorld; }
-		void setPlacementData(assets::PlacementExecutor* placementExecutor, const std::unordered_set<world::ChunkCoordinate>* processedChunks) {
+		void setPlacementData(assets::PlacementExecutor* placementExecutor, const std::unordered_set<world::ChunkCoordinate>* placedChunks) {
 			m_placementExecutor = placementExecutor;
-			m_processedChunks = processedChunks;
+			m_placedChunks = placedChunks;
 		}
 
 		/// Debug: count of blueprints the system is actively driving this tick.
@@ -378,7 +378,7 @@ namespace ecs {
 
 		construction::ConstructionWorld*				  m_constructionWorld = nullptr;
 		assets::PlacementExecutor*						  m_placementExecutor = nullptr;
-		const std::unordered_set<world::ChunkCoordinate>* m_processedChunks = nullptr;
+		const std::unordered_set<world::ChunkCoordinate>* m_placedChunks = nullptr;
 
 		// DEV/TEST: instant-build flag and the completion callback it (and
 		// forceCompleteBlueprint) fire. Off / null in normal play.

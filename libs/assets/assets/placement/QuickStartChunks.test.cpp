@@ -39,7 +39,6 @@
 #include <filesystem>
 #include <memory>
 #include <string>
-#include <unordered_set>
 #include <vector>
 
 namespace {
@@ -275,8 +274,7 @@ TEST_F(QuickStartChunks, PlaceWhatTheyPlacedBefore) {
 	const std::unique_ptr<world::ChunkManager> chunks = chunkManager();
 	assets::PlacementExecutor				   executor(assets::AssetRegistry::Get());
 	executor.initialize();
-	std::unordered_set<world::ChunkCoordinate> processed;
-	assets::AsyncChunkProcessor				   processor(chunks->jobs(), executor, processed);
+	assets::AsyncChunkProcessor				   processor(*chunks, executor);
 	const world::GeneratedWorldSampler		   sampler(planet, world::WorldGrid::active());
 	const world::WorldPoint					   landingCorner(world::WorldGrid::active(), landingChunk, glm::dvec2(0.0));
 
@@ -286,7 +284,7 @@ TEST_F(QuickStartChunks, PlaceWhatTheyPlacedBefore) {
 		chunks->finishPendingGeneration();
 		const world::Chunk* chunk = chunks->getChunk(coord);
 		ASSERT_NE(chunk, nullptr);
-		processor.update(*chunks);
+		processor.update();
 		ASSERT_TRUE(processor.isProcessing(coord));
 		processor.waitAll();
 		const assets::SpatialIndex* index = executor.getChunkIndex(coord);

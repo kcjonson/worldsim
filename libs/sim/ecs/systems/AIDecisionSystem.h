@@ -300,6 +300,7 @@ affinityOf(const World& world, EntityID entity, std::span<const assets::Affinity
 
 namespace test {
 class AIDecisionSystemTest;
+struct MarkPruning;
 }
 
 	/// A refused chain's first target (AIDecisionSystem::chainRefusals): its identity, with a storage container's item, so a
@@ -315,6 +316,8 @@ class AIDecisionSystem : public ISystem {
 	// Tests drive the private chain-interruption handler directly to assert the real
 	// belt -> backpack -> drop ordering, not a stand-in for it.
 	friend class test::AIDecisionSystemTest;
+	// A test offers every mark as a decision offers one, to check offerMarkedWork against it.
+	friend struct test::MarkPruning;
 
 public:
 	/// `registry` and `recipeRegistry` must outlive the system.
@@ -983,6 +986,18 @@ private:
 	/// episode he no longer holds (ended by its own `<ends>`): no hold keeps it.
 	[[nodiscard]] bool runsAnOrderOrEpisodeNotHeld(EntityID colonist, const Task& task) const;
 
+	/// Offer work entry `workIndex` for `goal`, once for each item it is offered for (collectWorkItems), while the goal is
+	/// offered: available, or a root waiting on its materials for work that brings goods to it or crafts, its root
+	/// somewhere to stand, and a mark of the kind the work names.
+	void offerWorkFor(const ChainDecision& decision, std::size_t workIndex, const GoalTask& goal, struct DecisionTrace& trace);
+
+	/// Offer work entry `workIndex`, whose goals are marks, for the marks nearest the colonist that he could take, as far
+	/// out as a mark could still be the one selected (GoalTaskRegistry::forEachMarkedPlaceNearestFirst).
+	void offerMarkedWork(const ChainDecision& decision, std::size_t workIndex, struct DecisionTrace& trace);
+	/// The most an option of marked work `workIndex` on a placed thing `meters` from him scores, his skill bonus `skill`:
+	/// for `goal`, or with `goal` null, for any mark of the work's kind.
+	[[nodiscard]] float markScoreCeiling(std::size_t workIndex, float skill, float meters, const GoalTask* goal) const;
+
 	/// Offer work entry `workIndex` for `goal` (whose root is `root`) and `item`; nothing when the root wants none of it.
 	void offerWork(
 		const ChainDecision& decision, std::size_t workIndex, const GoalTask& goal, const GoalTask& root, uint32_t item, struct DecisionTrace& trace
@@ -1141,6 +1156,8 @@ private:
 	std::vector<uint64_t> goalOrder;
 	/// The items a work entry is offered for toward one goal (collectWorkItems); reused across goals.
 	std::vector<uint32_t> workItems;
+	/// Whether he holds the tool to cut each kind of thing marked, as offerMarkedWork learns it; reused across work entries.
+	std::vector<std::pair<uint32_t, bool>> cuttableDefinitions;
 	/// Into workItems, the items work is offered for toward `goal`: for a carry-in (`carriesIn`), each item he carries;
 	/// else each item it names once, and toward a storage container with a category rule, each item of the category he
 	/// remembers (a pickup).

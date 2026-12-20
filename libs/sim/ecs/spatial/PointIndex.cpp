@@ -1,0 +1,105 @@
+#include "PointIndex.h"
+
+#include "../EntityPosition.h"
+
+#include <algorithm>
+#include <limits>
+
+namespace ecs {
+
+	namespace {
+
+		/// The heap's order: the nearest on top, the lower id between equals.
+		template <typename Found> bool fartherThan(const Found& first, const Found& second) {
+			return first.meters != second.meters ? first.meters > second.meters : first.id > second.id;
+		}
+
+	} // namespace
+
+	PointIndex::PointIndex(world::CellSize newCellSize)
+		: cellSize(newCellSize) {}
+
+	void PointIndex::insert(uint64_t id, world::WorldPoint point) {
+		cells[world::WorldGrid::active().cell(point, cellSize)].push_back({.id = id, .point = point});
+		++count;
+	}
+
+	void PointIndex::erase(uint64_t id, world::WorldPoint point) {
+		const auto cell = cells.find(world::WorldGrid::active().cell(point, cellSize));
+		if (cell == cells.end()) {
+			return;
+		}
+		std::vector<Entry>& entries = cell->second;
+		const auto			found = std::ranges::find(entries, id, &Entry::id);
+		if (found == entries.end()) {
+			return;
+		}
+		*found = entries.back();
+		entries.pop_back();
+		--count;
+		if (entries.empty()) {
+			cells.erase(cell);
+		}
+	}
+
+	void PointIndex::clear() {
+		cells.clear();
+		count = 0;
+	}
+
+	void PointIndex::nearestFirst(world::WorldPoint from, const std::function<bool(uint64_t id, float meters)>& visit) const {
+		if (count == 0) {
+			return;
+		}
+		const world::WorldGrid& grid = world::WorldGrid::active();
+		const float				cellMeters = static_cast<float>(static_cast<double>(cellSize.nanometers()) * 1e-9);
+		const double			reachMeters = static_cast<double>(grid.frameReachNanometers()) * 1e-9;
+		const auto				farther = fartherThan<Found>;
+		readCells.clear();
+		heap.clear();
+		const auto take = [&](const world::WorldCell& cell, const std::vector<Entry>& entries) {
+			readCells.insert(cell);
+			for (const Entry& entry : entries) {
+				heap.push_back({.meters = metersApart(from, entry.point), .id = entry.id});
+				std::ranges::push_heap(heap, farther);
+			}
+		};
+		float radius = cellMeters;
+		while (true) {
+			std::vector<world::WorldCell> ring;
+			if (static_cast<double>(radius) <= reachMeters) {
+				ring = grid.cellsNear(from, radius, cellSize);
+			}
+			const bool allRead = ring.empty() || ring.size() >= cells.size();
+			if (allRead) {
+				for (const auto& [cell, entries] : cells) {
+					if (!readCells.contains(cell)) {
+						take(cell, entries);
+					}
+				}
+			} else {
+				for (const world::WorldCell& cell : ring) {
+					if (const auto found = cells.find(cell); found != cells.end() && !readCells.contains(cell)) {
+						take(cell, found->second);
+					}
+				}
+			}
+			// The ring holds every cell the circle touches, so every point nearer than its radius is read; the margin is the
+			// float a distance is measured in.
+			const float covered = allRead ? std::numeric_limits<float>::infinity() : radius - (0.001F + radius * 1e-6F);
+			while (!heap.empty() && heap.front().meters <= covered) {
+				std::ranges::pop_heap(heap, farther);
+				const Found next = heap.back();
+				heap.pop_back();
+				if (!visit(next.id, next.meters)) {
+					return;
+				}
+			}
+			if (allRead) {
+				return;
+			}
+			radius *= 2.0F;
+		}
+	}
+
+} // namespace ecs

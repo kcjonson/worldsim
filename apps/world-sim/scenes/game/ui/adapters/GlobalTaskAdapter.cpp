@@ -27,7 +27,6 @@ namespace world_sim::adapters {
 		uint8_t goalTypePriority(ecs::GoalType type) {
 			switch (type) {
 				case ecs::GoalType::Harvest:
-				case ecs::GoalType::Marked:
 					return 1;
 				case ecs::GoalType::Craft:
 					return 2;
@@ -39,6 +38,8 @@ namespace world_sim::adapters {
 					return 5;
 				case ecs::GoalType::Deconstruct:
 					return 6;
+				case ecs::GoalType::Marked:
+					break; // marks never list here (goalsForDisplay)
 			}
 			return 255;
 		}
@@ -47,7 +48,6 @@ namespace world_sim::adapters {
 		std::string goalTypePrefix(ecs::GoalType type) {
 			switch (type) {
 				case ecs::GoalType::Harvest:
-				case ecs::GoalType::Marked:
 					return "Cut";
 				case ecs::GoalType::Haul:
 					return "Haul";
@@ -59,6 +59,8 @@ namespace world_sim::adapters {
 					return "Place";
 				case ecs::GoalType::Deconstruct:
 					return "Deconstruct";
+				case ecs::GoalType::Marked:
+					break; // marks never list here (goalsForDisplay)
 			}
 			return "";
 		}
@@ -243,7 +245,8 @@ namespace world_sim::adapters {
 		/// shows its build step, not just its material children; a structure being torn down shows its
 		/// Deconstruct goal while it has work left to tear down. A storage container keeps its umbrella while it has rules
 		/// and is left out until some colonist is offered work toward it. With `knownTo`, only the goals
-		/// that colonist works or its last decision offered work toward.
+		/// that colonist works or its last decision offered work toward. A mark's goal is never a row: a decision offers only the
+		/// marks that could be its pick (AIDecisionSystem::offerMarkedWork), so the offers say nothing of the rest of them.
 		std::vector<GlobalTaskDisplayData>
 		goalsForDisplay(ecs::World& world, ecs::ClaimIndex& claims, world::WorldPoint referencePosition, std::optional<ecs::EntityID> knownTo) {
 			auto&							   registry = ecs::GoalTaskRegistry::Get();

@@ -42,15 +42,15 @@ class EntityRenderer {
 	EntityRenderer(EntityRenderer&&) = delete;
 	EntityRenderer& operator=(EntityRenderer&&) = delete;
 
-	/// Render entities from processed chunks plus additional dynamic entities
+	/// Render entities from placed chunks plus additional dynamic entities
 	/// @param executor PlacementExecutor containing entity data
-	/// @param processedChunks Set of chunk coordinates that have been processed
+	/// @param placedChunks The chunk manager's placed chunks (ChunkManager::placedChunks)
 	/// @param dynamicEntities Additional entities to render (e.g., from ECS)
 	/// @param dynamicOrigin The chunk the dynamic entities' positions are measured from
 	/// @param drawBound What the frame can show, in the render frame; every path culls to it as to the view
 	/// @param frame The render frame (world-coordinates.md section 7)
 	void render(const assets::PlacementExecutor& executor,
-				const std::unordered_set<world::ChunkCoordinate>& processedChunks,
+				const std::unordered_set<world::ChunkCoordinate>& placedChunks,
 				const std::vector<assets::EntitySprite>& dynamicEntities,
 				world::ChunkCoordinate dynamicOrigin,
 				const assets::DrawBound& drawBound,

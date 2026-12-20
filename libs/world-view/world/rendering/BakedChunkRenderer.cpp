@@ -221,7 +221,7 @@ namespace worldview {
 		float currentAlpha = 1.0F;
 
 		// Draw visible sub-chunks from each cached chunk
-		for (const auto& coord : ctx.processedChunks) {
+		for (const auto& coord : ctx.placedChunks) {
 			auto cacheIt = m_bakedChunkCache.find(coord);
 			if (cacheIt == m_bakedChunkCache.end()) {
 				continue; // Not cached yet - will be built next frame
@@ -287,7 +287,7 @@ namespace worldview {
 		}
 	}
 
-	void BakedChunkRenderer::evictLRU(const std::unordered_set<world::ChunkCoordinate>& processedChunks) {
+	void BakedChunkRenderer::evictLRU(const std::unordered_set<world::ChunkCoordinate>& placedChunks) {
 		// Keep recently-used chunks cached even when not visible, to avoid re-uploading
 		// when panning back and forth. Only evict oldest when cache exceeds threshold.
 		if (m_bakedChunkCache.size() > kMaxCachedChunks) {
@@ -296,7 +296,7 @@ namespace worldview {
 			chunksByAge.reserve(m_bakedChunkCache.size());
 			for (const auto& [coord, cache] : m_bakedChunkCache) {
 				// Don't evict currently visible chunks
-				if (processedChunks.find(coord) == processedChunks.end()) {
+				if (placedChunks.find(coord) == placedChunks.end()) {
 					chunksByAge.emplace_back(coord, cache.lastAccessFrame);
 				}
 			}
