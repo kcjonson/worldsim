@@ -2634,7 +2634,7 @@ namespace world_sim {
 			++colonists;
 		}
 		out << "{\"colonists\":" << colonists << ",\"foundations\":" << m_ctx.drawing->world().foundations().size()
-			<< ",\"chunks\":" << m_ctx.chunks->loadedChunkCount() << "}";
+			<< ",\"chunks\":" << m_ctx.chunks->loadedChunkCount() << ",\"heldChunks\":" << heldChunkCount(*m_ctx.chunks) << "}";
 	}
 
 } // namespace world_sim

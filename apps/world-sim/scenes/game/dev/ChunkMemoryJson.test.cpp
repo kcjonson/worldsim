@@ -73,6 +73,34 @@ TEST_F(ChunkMemoryJsonTest, ListsEveryLoadedChunk) {
 	EXPECT_EQ(parsed.at("processHeapBytes").get<uint64_t>(), 600'000U);
 }
 
+TEST_F(ChunkMemoryJsonTest, CountsAChunkTwoKindsHoldOnceInTheHeldTotal) {
+	const std::vector<world::ChunkCoordinate> origin{{world::Sheet::Main, 0, 0}};
+	manager->hold(world::HoldKind::Building, origin);
+	manager->hold(world::HoldKind::Mover, origin);
+	const auto parsed = nlohmann::json::parse(world_sim::chunkMemoryJson(world_sim::chunkMemoryReport({.chunks = manager.get()}), {}));
+	size_t	   originCpu = 0;
+	size_t	   allCpu = 0;
+	for (const auto& chunk : parsed.at("chunks")) {
+		allCpu += chunk.at("cpu").get<size_t>();
+		if (chunk.at("chunk").get<std::string>() == "chunk:main,0,0") {
+			originCpu = chunk.at("cpu").get<size_t>();
+		}
+	}
+	ASSERT_GT(originCpu, 0U);
+	const auto& totals = parsed.at("totals");
+	EXPECT_EQ(totals.at("held").at("chunks").get<size_t>(), 1U) << "the camera's view holds are not things";
+	EXPECT_EQ(totals.at("held").at("cpu").get<size_t>(), originCpu);
+	const auto& byKind = totals.at("heldByKind");
+	EXPECT_EQ(byKind.at("building").at("chunks").get<size_t>(), 1U);
+	EXPECT_EQ(byKind.at("building").at("cpu").get<size_t>(), originCpu);
+	EXPECT_EQ(byKind.at("mover").at("chunks").get<size_t>(), 1U);
+	EXPECT_EQ(byKind.at("mover").at("cpu").get<size_t>(), originCpu);
+	EXPECT_EQ(byKind.at("furniture").at("chunks").get<size_t>(), 0U);
+	EXPECT_EQ(byKind.at("view").at("chunks").get<size_t>(), 9U);
+	EXPECT_EQ(byKind.at("view").at("cpu").get<size_t>(), allCpu);
+	EXPECT_EQ(world_sim::heldChunkCount(*manager), 1U);
+}
+
 TEST_F(ChunkMemoryJsonTest, AddsWhatDrawingHoldsAndTotalsIt) {
 	const world::ChunkCoordinate drawnChunk{world::Sheet::Main, 0, 0};
 	const auto					 report = world_sim::chunkMemoryReport({
