@@ -5456,7 +5456,7 @@ namespace ecs::test {
 				ChainsTest::SetUp();
 				nav = &world->registerSystem<NavigationSystem>();
 				nav->setChunkManager(ecs::testing::openLandChunks());
-				nav->setPlacementData(&placement.executor, &placement.processed);
+				nav->setPlacementData(&placement.executor);
 				nav->setConstructionWorld(&construction);
 				ai->setNavigationSystem(nav);
 			}

@@ -35,10 +35,6 @@
 
 namespace worldview {
 
-/// The chunks (WorldGrid::chunksCovering) the frame's view meets, edges included, row by row, so the same view picks
-/// the same chunks relative to the camera at any distance.
-[[nodiscard]] std::vector<world::ChunkCoordinate> chunksInView(const assets::RenderFrame& frame);
-
 /// What the tile pass hands the GPU for one chunk.
 struct ChunkDraw {
 	glm::vec2			  origin{0.0F, 0.0F};		  // u_chunkOrigin: the chunk's corner in the render frame

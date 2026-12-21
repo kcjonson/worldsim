@@ -2,6 +2,7 @@
 #include <construction/ConstructionPoints.test.h>
 
 #include "NavigationSystem.h"
+#include "OpenLand.test.h"
 #include "TimeSystem.h"
 
 #include "../World.h"
@@ -37,7 +38,6 @@
 
 #include <memory>
 #include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 #include <glm/vec2.hpp>
@@ -180,13 +180,9 @@ namespace {
 	}
 
 	// A minimal pass-1 placement setup: a PlacementExecutor holding one index per chunk with a placed
-	// `kTargetDefName` entity at each of `positions`, plus the placed-chunks set VisionSystem gates on.
-	// Built without world-gen by stuffing a SpatialIndex into the executor via storeChunkResult
-	// (synthetic def => no resource init).
-	void placeTargets(
-		PlacementExecutor&					 executor,
-		std::unordered_set<ChunkCoordinate>& outPlacedChunks,
-		const std::vector<glm::vec2>&		 positions) {
+	// `kTargetDefName` entity at each of `positions`. Built without world-gen by stuffing a SpatialIndex into the
+	// executor via storeChunkResult (synthetic def => no resource init).
+	void placeTargets(PlacementExecutor& executor, const std::vector<glm::vec2>& positions) {
 		std::unordered_map<ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 		for (const glm::vec2 at : positions) {
 			const ChunkCoordinate coord = (kLanding + glm::vec2(at.x, at.y)).chunk();
@@ -198,7 +194,6 @@ namespace {
 		}
 		for (auto& [coord, result] : byChunk) {
 			executor.storeChunkResult(std::move(result));
-			outPlacedChunks.insert(coord);
 		}
 	}
 
@@ -1072,15 +1067,15 @@ TEST_F(VisionSystemTest, RememberSegmentReturnsTrueOnce) {
 TEST_F(VisionSystemTest, RemovedEntityInViewIsForgotten) {
 	AssetRegistry&						reg = AssetRegistry::Get();
 	PlacementExecutor					executor(reg);
-	std::unordered_set<ChunkCoordinate> placedChunks;
 
 	const glm::vec2 targetPos{3.0F, 0.0F};
-	placeTargets(executor, placedChunks, {targetPos});
+	placeTargets(executor, {targetPos});
 
 	World		  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
-	sys.setPlacementData(&executor, &placedChunks);
+	sys.setChunkManager(ecs::testing::openLandChunks());
+	sys.setPlacementData(&executor);
 
 	EntityID observer = spawnObserver(world, {0.0F, 0.0F});
 
@@ -1100,15 +1095,15 @@ TEST_F(VisionSystemTest, RemovedEntityInViewIsForgotten) {
 TEST_F(VisionSystemTest, PresentEntityInViewIsKept) {
 	AssetRegistry&						reg = AssetRegistry::Get();
 	PlacementExecutor					executor(reg);
-	std::unordered_set<ChunkCoordinate> placedChunks;
 
 	const glm::vec2 targetPos{3.0F, 0.0F};
-	placeTargets(executor, placedChunks, {targetPos});
+	placeTargets(executor, {targetPos});
 
 	World		  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
-	sys.setPlacementData(&executor, &placedChunks);
+	sys.setChunkManager(ecs::testing::openLandChunks());
+	sys.setPlacementData(&executor);
 
 	EntityID observer = spawnObserver(world, {0.0F, 0.0F});
 
@@ -1132,16 +1127,16 @@ TEST_F(VisionSystemTest, RemovedButOccludedEntityIsKept) {
 
 	AssetRegistry&						reg = AssetRegistry::Get();
 	PlacementExecutor					executor(reg);
-	std::unordered_set<ChunkCoordinate> placedChunks;
 
 	// Target east of the wall, directly behind it from the observer's view.
 	const glm::vec2 targetPos{2.5F, 1.5F};
-	placeTargets(executor, placedChunks, {targetPos});
+	placeTargets(executor, {targetPos});
 
 	World		  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
-	sys.setPlacementData(&executor, &placedChunks);
+	sys.setChunkManager(ecs::testing::openLandChunks());
+	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
 
 	EntityID observer = spawnObserver(world, {0.5F, 1.5F}); // west of wall
@@ -1168,16 +1163,16 @@ TEST_F(VisionSystemTest, RemovedButOccludedEntityIsKept) {
 TEST_F(VisionSystemTest, RemovedButOutOfRadiusEntityIsKept) {
 	AssetRegistry&						reg = AssetRegistry::Get();
 	PlacementExecutor					executor(reg);
-	std::unordered_set<ChunkCoordinate> placedChunks;
 
 	// Well beyond the default 30m sight radius.
 	const glm::vec2 targetPos{100.0F, 0.0F};
-	placeTargets(executor, placedChunks, {targetPos});
+	placeTargets(executor, {targetPos});
 
 	World		  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
-	sys.setPlacementData(&executor, &placedChunks);
+	sys.setChunkManager(ecs::testing::openLandChunks());
+	sys.setPlacementData(&executor);
 
 	EntityID observer = spawnObserver(world, {0.0F, 0.0F});
 	Memory*	 mem = world.getComponent<Memory>(observer);
@@ -1199,7 +1194,6 @@ TEST_F(VisionSystemTest, RemovedButOutOfRadiusEntityIsKept) {
 TEST_F(VisionSystemTest, ShoreNeverReconciled) {
 	AssetRegistry&						reg = AssetRegistry::Get();
 	PlacementExecutor					executor(reg);
-	std::unordered_set<ChunkCoordinate> placedChunks;
 	// Store an EMPTY placement index for chunk (0,0) so reconciliation's index path is
 	// genuinely live (getChunkIndex returns non-null). A placement entity here would
 	// be forgotten; the shore entry must survive via the shore exemption, not
@@ -1208,13 +1202,13 @@ TEST_F(VisionSystemTest, ShoreNeverReconciled) {
 		assets::AsyncChunkPlacementResult emptyChunk{.grid = world::WorldGrid::active()};
 		emptyChunk.coord = ChunkCoordinate{world::Sheet::Main, 0, 0};
 		executor.storeChunkResult(std::move(emptyChunk));
-		placedChunks.insert(ChunkCoordinate{world::Sheet::Main, 0, 0});
 	}
 
 	World		  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
-	sys.setPlacementData(&executor, &placedChunks);
+	sys.setChunkManager(ecs::testing::openLandChunks());
+	sys.setPlacementData(&executor);
 
 	EntityID observer = spawnObserver(world, {0.0F, 0.0F});
 
@@ -1239,14 +1233,14 @@ TEST_F(VisionSystemTest, ShoreNeverReconciled) {
 TEST_F(VisionSystemTest, EcsEntitiesInViewAreKeptWithoutChurn) {
 	AssetRegistry&						reg = AssetRegistry::Get();
 	PlacementExecutor					executor(reg);
-	std::unordered_set<ChunkCoordinate> placedChunks;
 	const glm::vec2						placedPos{6.0F, 6.0F};
-	placeTargets(executor, placedChunks, {placedPos}); // a live index for the chunk the pile and storage container stand in
+	placeTargets(executor, {placedPos}); // a live index for the chunk the pile and storage container stand in
 
 	World		  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
-	sys.setPlacementData(&executor, &placedChunks);
+	sys.setChunkManager(ecs::testing::openLandChunks());
+	sys.setPlacementData(&executor);
 
 	const glm::vec2 pilePos{3.0F, 1.0F};
 	const glm::vec2 containerPos{1.0F, 3.0F};
@@ -1280,13 +1274,13 @@ TEST_F(VisionSystemTest, EcsEntitiesInViewAreKeptWithoutChurn) {
 TEST_F(VisionSystemTest, CratedItemIsNotRememberedAndRecratingForgetsIt) {
 	AssetRegistry&						reg = AssetRegistry::Get();
 	PlacementExecutor					executor(reg);
-	std::unordered_set<ChunkCoordinate> placedChunks;
-	placeTargets(executor, placedChunks, {{6.0F, 6.0F}}); // a live index for the chunk the item stands in
+	placeTargets(executor, {{6.0F, 6.0F}}); // a live index for the chunk the item stands in
 
 	World		  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
-	sys.setPlacementData(&executor, &placedChunks);
+	sys.setChunkManager(ecs::testing::openLandChunks());
+	sys.setPlacementData(&executor);
 
 	const glm::vec2 itemPos{3.0F, 1.0F};
 	const EntityID	item = spawnTarget(world, itemPos);
@@ -1362,13 +1356,13 @@ TEST_F(VisionSystemTest, LandingCrewKnowsTheLandingArea) {
 	const glm::vec2						cleared = drop + glm::vec2{2.0F, 0.0F};
 	AssetRegistry&						reg = AssetRegistry::Get();
 	PlacementExecutor					executor(reg);
-	std::unordered_set<ChunkCoordinate> placedChunks;
-	placeTargets(executor, placedChunks, {nearPlaced, farPlaced, cleared});
+	placeTargets(executor, {nearPlaced, farPlaced, cleared});
 
 	World		  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
-	sys.setPlacementData(&executor, &placedChunks);
+	sys.setChunkManager(ecs::testing::openLandChunks());
+	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
 	const glm::vec2 nearEcs = drop + glm::vec2{0.0F, 100.0F};
 	const glm::vec2 farEcs = drop + glm::vec2{0.0F, -160.0F};
@@ -1394,13 +1388,13 @@ TEST_F(VisionSystemTest, LaterColonistDoesNotKnowTheLandingArea) {
 	const glm::vec2						nearPlaced = drop + glm::vec2{100.0F, 0.0F};
 	const glm::vec2						inSight = drop + glm::vec2{10.0F, 0.0F};
 	PlacementExecutor					executor(AssetRegistry::Get());
-	std::unordered_set<ChunkCoordinate> placedChunks;
-	placeTargets(executor, placedChunks, {nearPlaced, inSight});
+	placeTargets(executor, {nearPlaced, inSight});
 
 	World		  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
-	sys.setPlacementData(&executor, &placedChunks);
+	sys.setChunkManager(ecs::testing::openLandChunks());
+	sys.setPlacementData(&executor);
 	const EntityID member = spawnObserver(world, drop);
 	sys.rememberArea(member, kLanding + drop, NavigationSystem::kLandingSightMeters);
 	tick(sys);

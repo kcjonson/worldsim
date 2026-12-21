@@ -11,6 +11,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -35,6 +36,9 @@ namespace {
 
 TEST_F(ChunkMemoryJsonTest, ListsEveryLoadedChunk) {
 	ASSERT_EQ(manager->loadedChunkCount(), 9U);
+	const std::vector<world::ChunkCoordinate> origin{{world::Sheet::Main, 0, 0}};
+	manager->hold(world::HoldKind::Mover, origin);
+	manager->hold(world::HoldKind::Mover, origin);
 	const world_sim::ChunkMemoryReport report = world_sim::chunkMemoryReport({.chunks = manager.get()});
 	const std::string				   json = world_sim::chunkMemoryJson(report, {.privateBytes = 1'000'000, .heapBytes = 600'000});
 	ASSERT_TRUE(nlohmann::json::accept(json)) << json;
@@ -52,12 +56,19 @@ TEST_F(ChunkMemoryJsonTest, ListsEveryLoadedChunk) {
 		EXPECT_FALSE(chunk.at("placed").get<bool>());
 		EXPECT_EQ(chunk.at("ground").at("tiles").get<size_t>(), size_t{262'144} * sizeof(world::TileData));
 		EXPECT_EQ(chunk.at("cpu").get<size_t>(), chunk.at("ground").at("total").get<size_t>());
+		const bool atOrigin = chunk.at("chunk").get<std::string>() == "chunk:main,0,0";
+		EXPECT_EQ(chunk.at("holds").at("mover").get<uint32_t>(), atOrigin ? 2U : 0U);
+		EXPECT_EQ(chunk.at("holds").at("view").get<uint32_t>(), 1U) << "every chunk is the camera's";
+		EXPECT_EQ(chunk.at("holds").at("building").get<uint32_t>(), 0U);
 	}
 	EXPECT_EQ(parsed.at("chunks").size(), 9U);
 	EXPECT_EQ(listed, loaded);
 	EXPECT_EQ(parsed.at("totals").at("chunks").get<size_t>(), 9U);
 	EXPECT_EQ(parsed.at("totals").at("ready").get<size_t>(), 9U);
 	EXPECT_EQ(parsed.at("totals").at("unloadedRecords").get<size_t>(), 0U);
+	EXPECT_EQ(parsed.at("totals").at("holds").at("mover").get<uint64_t>(), 2U);
+	EXPECT_EQ(parsed.at("totals").at("holds").at("view").get<uint64_t>(), 9U);
+	EXPECT_EQ(parsed.at("totals").at("holds").at("site").get<uint64_t>(), 0U);
 	EXPECT_EQ(parsed.at("processPrivateBytes").get<uint64_t>(), 1'000'000U);
 	EXPECT_EQ(parsed.at("processHeapBytes").get<uint64_t>(), 600'000U);
 }

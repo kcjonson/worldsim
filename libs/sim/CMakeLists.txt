@@ -45,6 +45,7 @@ add_library(sim
     ecs/ColonistRules.cpp
     ecs/ColonyMembership.cpp
     ecs/CreaturePose.cpp
+    ecs/ChunkHolds.cpp
     ecs/EntityPosition.cpp
     ecs/FoodServices.cpp
     ecs/GoalTaskRegistry.cpp

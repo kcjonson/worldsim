@@ -14,6 +14,7 @@ namespace ecs {
 		} else {
 			world.addComponent<Location>(entity, Location{point});
 		}
+		world.chunkHolds().moved(entity, point);
 	}
 
 } // namespace ecs

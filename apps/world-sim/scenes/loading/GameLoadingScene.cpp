@@ -449,7 +449,7 @@ namespace {
 			// ChunkManager::update() starts loads for the grid around the camera
 			// and integrates finished generation workers each call. No movers exist
 			// yet; the camera sits on the spawn, so the colony's chunk loads here.
-			worldState->chunkManager->update(worldState->camera->center(), {});
+			worldState->chunkManager->update(worldState->camera->center());
 
 			// The chunks whose generation has finished
 			chunksLoaded = static_cast<int>(worldState->chunkManager->generatedChunkCount());
@@ -474,7 +474,7 @@ namespace {
 		/// Phase 3: Place entities asynchronously for responsive UI
 		void placeEntities() {
 			// Chunks that finished generating after phase 2 still need placement
-			worldState->chunkManager->update(worldState->camera->center(), {});
+			worldState->chunkManager->update(worldState->camera->center());
 			chunksProcessed += static_cast<int>(asyncProcessor->update());
 
 			// Upload worker-baked entity meshes so gameplay starts pre-baked

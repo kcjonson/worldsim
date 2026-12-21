@@ -1,5 +1,7 @@
 #pragma once
 
+#include "PlacedNothing.test.h"
+
 #include <ecs/LandingPoints.test.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/SyntheticWorldSampler.h>
@@ -17,6 +19,7 @@ namespace ecs::testing {
 			manager->setUnloadRadius(4);
 			manager->update(ecs::test::kLanding);
 			manager->finishPendingGeneration();
+			placeEveryChunk(*manager);
 			return manager;
 		}();
 		return chunks.get();

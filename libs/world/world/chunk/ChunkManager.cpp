@@ -6,10 +6,11 @@
 #include <worldgen/sampling/LandingSite.h>
 
 #include <algorithm>
+#include <cassert>
 #include <chrono>
 #include <cmath>
 #include <exception>
-#include <optional>
+#include <iterator>
 #include <utility>
 
 namespace world {
@@ -17,7 +18,7 @@ namespace world {
 	// No landing anchor lies in the last worldgen::kJoinLineMarginRows rows before a join line
 	// (docs/technical/world-coordinates.md 2.4), so nothing a landing loads reaches past it. The drop is at most
 	// kSpawnSearchRadiusMeters from the anchor; from it the camera loads kLandingLoadRadius chunks round the drop's and
-	// each colonist holds kMinAnchorKeepRangeMeters round itself (above a default sight's), so both must stay inside
+	// each colonist holds out to kMoverFarFloorMeters round itself (above a default sight's), so both must stay inside
 	// the margin from an anchor at its row's north edge.
 	static_assert(
 		worldgen::kSpawnSearchRadiusMeters + static_cast<double>(ChunkManager::kLandingLoadRadius * kChunkSize) <=
@@ -25,46 +26,11 @@ namespace world {
 		"the camera's load round the drop stays clear of the join line"
 	);
 	static_assert(
-		worldgen::kSpawnSearchRadiusMeters + static_cast<double>(ChunkManager::kMinAnchorKeepRangeMeters) <=
-			worldgen::kJoinLineMarginRows * kChunkSize,
+		worldgen::kSpawnSearchRadiusMeters + static_cast<double>(kMoverFarFloorMeters) <= worldgen::kJoinLineMarginRows * kChunkSize,
 		"a colonist's hold round the drop stays clear of the join line"
 	);
 
 	namespace {
-
-		/// A block of chunks around a centre chunk, in steps from it, inclusive; empty when a first step is past its last.
-		struct ChunkSpan {
-			ChunkCoordinate center;
-			int32_t			firstColumnStep = 0;
-			int32_t			firstRowStep = 0;
-			int32_t			lastColumnStep = -1;
-			int32_t			lastRowStep = -1;
-
-			bool operator==(const ChunkSpan&) const = default;
-		};
-
-		/// The chunks whose square overlaps the open square of half-side `range` around
-		/// `point`. Open, so an anchor exactly `range` from a border doesn't reach across it
-		/// and a keep range of half a chunk holds at most two chunks per axis.
-		ChunkSpan chunksWithin(WorldPoint point, float range) {
-			const glm::dvec2 inChunk = point.metersInChunk();
-			const auto		 reach = static_cast<double>(range);
-			const auto		 chunkMeters = static_cast<double>(kChunkWorldSize);
-			auto			 first = [&](double at) { return static_cast<int32_t>(std::floor((at - reach) / chunkMeters)); };
-			auto			 last = [&](double at) { return static_cast<int32_t>(std::ceil((at + reach) / chunkMeters)) - 1; };
-			return {point.chunk(), first(inChunk.x), first(inChunk.y), last(inChunk.x), last(inChunk.y)};
-		}
-
-		/// The span's chunks through the grid, which wraps the column and leaves out a chunk past the sheet's edge.
-		void appendSpan(const WorldGrid& grid, const ChunkSpan& span, std::vector<ChunkCoordinate>& out) {
-			for (int32_t row = span.firstRowStep; row <= span.lastRowStep; ++row) {
-				for (int32_t column = span.firstColumnStep; column <= span.lastColumnStep; ++column) {
-					if (const std::optional<ChunkCoordinate> chunk = grid.neighbor(span.center, column, row)) {
-						out.push_back(*chunk);
-					}
-				}
-			}
-		}
 
 		bool coordLess(const ChunkCoordinate& a, const ChunkCoordinate& b) {
 			if (a.sheet() != b.sheet()) {
@@ -73,9 +39,47 @@ namespace world {
 			return a.row() != b.row() ? a.row() < b.row() : a.column() < b.column();
 		}
 
-		void sortUnique(std::vector<ChunkCoordinate>& coords) {
-			std::sort(coords.begin(), coords.end(), coordLess);
-			coords.erase(std::unique(coords.begin(), coords.end()), coords.end());
+		/// The chunks a view centred on `center` touches, edges included, and `margin` more on each side.
+		ChunkSpan viewSpanOf(WorldPoint center, glm::dvec2 viewSizeMeters, int32_t margin) {
+			const glm::dvec2 inChunk = center.metersInChunk();
+			const glm::dvec2 half = viewSizeMeters * 0.5;
+			const auto		 chunkMeters = static_cast<double>(kChunkWorldSize);
+			auto			 step = [&](double at) { return static_cast<int32_t>(std::floor(at / chunkMeters)); };
+			return {
+				center.chunk(),
+				step(inChunk.x - half.x) - margin,
+				step(inChunk.y - half.y) - margin,
+				step(inChunk.x + half.x) + margin,
+				step(inChunk.y + half.y) + margin
+			};
+		}
+
+		/// The span grown by `steps` chunks on each side.
+		ChunkSpan grown(ChunkSpan span, int32_t steps) {
+			span.firstColumnStep -= steps;
+			span.firstRowStep -= steps;
+			span.lastColumnStep += steps;
+			span.lastRowStep += steps;
+			return span;
+		}
+
+		/// Whether the span has the chunk: its steps from the span's centre, the column counted the short way round on a
+		/// sheet that wraps, as WorldGrid::chebyshevDistance counts it.
+		bool spanHas(const WorldGrid& grid, const ChunkSpan& span, ChunkCoordinate chunk) {
+			if (chunk.sheet() != span.center.sheet()) {
+				return false;
+			}
+			int64_t columnSteps = static_cast<int64_t>(chunk.column()) - span.center.column();
+			if (chunk.sheet() == Sheet::Main) {
+				const int64_t columns = grid.columnsAround();
+				columnSteps = ((columnSteps % columns) + columns) % columns;
+				if (columnSteps > columns / 2) {
+					columnSteps -= columns;
+				}
+			}
+			const int64_t rowSteps = static_cast<int64_t>(chunk.row()) - span.center.row();
+			return columnSteps >= span.firstColumnStep && columnSteps <= span.lastColumnStep && rowSteps >= span.firstRowStep &&
+				   rowSteps <= span.lastRowStep;
 		}
 
 	} // namespace
@@ -85,52 +89,118 @@ namespace world {
 		  canopyCover(canopyCover),
 		  jobQueue(std::make_unique<ChunkJobs>(workerCount)) {}
 
-	void ChunkManager::update(WorldPoint cameraCenter, std::span<const ChunkAnchor> anchors) {
+	void ChunkManager::update(WorldPoint cameraCenter, glm::dvec2 viewSizeMeters) {
+		startDueRetries(false);
 		pollGeneratedChunks();
-
-		const WorldGrid& grid = WorldGrid::active();
-		cameraChunk = cameraCenter.chunk();
-		std::vector<ChunkCoordinate> cameraChunks;
-		appendSpan(grid, {cameraChunk, -cameraLoadRadius, -cameraLoadRadius, cameraLoadRadius, cameraLoadRadius}, cameraChunks);
-		for (const ChunkCoordinate& coord : cameraChunks) {
-			if (!isLoaded(coord) && (!cameraLoads || cameraLoads(coord))) {
-				loadChunk(coord, ChunkJobPriority::View);
-			}
-		}
-
-		gatherAnchorChunks(grid, anchors);
-		for (const ChunkCoordinate& coord : anchorLoadChunks) {
-			if (!isLoaded(coord)) {
-				loadChunk(coord, ChunkJobPriority::Hold);
-			}
-		}
-
-		unloadUnheldChunks();
+		moveViewHold(cameraCenter, viewSizeMeters);
 	}
 
-	void ChunkManager::gatherAnchorChunks(const WorldGrid& grid, std::span<const ChunkAnchor> anchors) {
-		anchorLoadChunks.clear();
-		anchorKeepChunks.clear();
-
-		// Movers cluster, so consecutive anchors mostly cover the same chunks; skipping
-		// a repeat of the previous span keeps the sort below at the size of the
-		// distinct chunks rather than the anchor count.
-		ChunkSpan lastLoad;
-		ChunkSpan lastKeep;
-		for (const ChunkAnchor& anchor : anchors) {
-			const ChunkSpan load = chunksWithin(anchor.position, anchorLoadRange(anchor.rangeMeters));
-			if (load != lastLoad) {
-				appendSpan(grid, load, anchorLoadChunks);
-				lastLoad = load;
+	void ChunkManager::moveViewHold(WorldPoint center, glm::dvec2 viewSizeMeters) {
+		assert(cameraUnloadRadius >= cameraLoadRadius && "an unload radius under the load radius gives back the square's own edge");
+		const WorldGrid& grid = WorldGrid::active();
+		const ChunkSpan	 span = viewSpanOf(center, viewSizeMeters, cameraLoadRadius);
+		bool			 viewChanged = false;
+		if (viewSquareStale || span != viewSpan) {
+			viewSquareStale = false;
+			viewSpan = span;
+			cameraChunk = center.chunk();
+			viewSquare.clear();
+			appendSpan(grid, span, viewSquare);
+			const ChunkSpan				 kept = grown(span, cameraUnloadRadius - cameraLoadRadius);
+			std::vector<ChunkCoordinate> trailing;
+			std::erase_if(viewHeld, [&](const ChunkCoordinate& coordinate) {
+				if (spanHas(grid, kept, coordinate)) {
+					return false;
+				}
+				trailing.push_back(coordinate);
+				return true;
+			});
+			releaseChunks(HoldKind::View, trailing);
+			viewWaiting.clear();
+			std::copy_if(viewSquare.begin(), viewSquare.end(), std::back_inserter(viewWaiting), [this](const ChunkCoordinate& coordinate) {
+				return !heldBy(coordinate, HoldKind::View);
+			});
+			viewChanged = true;
+		}
+		// A chunk of the square that can't show yet is asked again each frame: seen ground only grows.
+		std::vector<ChunkCoordinate> arriving;
+		std::erase_if(viewWaiting, [&](const ChunkCoordinate& coordinate) {
+			if (cameraLoads && !cameraLoads(coordinate)) {
+				return false;
 			}
-			const ChunkSpan keep = chunksWithin(anchor.position, anchorKeepRange(anchor.rangeMeters));
-			if (keep != lastKeep) {
-				appendSpan(grid, keep, anchorKeepChunks);
-				lastKeep = keep;
+			arriving.push_back(coordinate);
+			return true;
+		});
+		if (!arriving.empty()) {
+			holdChunks(HoldKind::View, arriving);
+			viewHeld.insert(viewHeld.end(), arriving.begin(), arriving.end());
+			viewChanged = true;
+		}
+		if (viewChanged) {
+			inView.clear();
+			std::copy_if(viewSquare.begin(), viewSquare.end(), std::back_inserter(inView), [this](const ChunkCoordinate& coordinate) {
+				return heldBy(coordinate, HoldKind::View);
+			});
+		}
+	}
+
+	void ChunkManager::hold(HoldKind kind, std::span<const ChunkCoordinate> coordinates) {
+		assert(kind != HoldKind::View && "the View hold is the camera's own");
+		holdChunks(kind, coordinates);
+	}
+
+	void ChunkManager::release(HoldKind kind, std::span<const ChunkCoordinate> coordinates) {
+		assert(kind != HoldKind::View && "the View hold is the camera's own");
+		releaseChunks(kind, coordinates);
+	}
+
+	void ChunkManager::holdChunks(HoldKind kind, std::span<const ChunkCoordinate> coordinates) {
+		const auto slot = static_cast<size_t>(kind);
+		for (const ChunkCoordinate& coordinate : coordinates) {
+			HoldRecord& record = holdRecords[coordinate];
+			++record.counts[slot];
+			if (record.total++ == 0 && !isLoaded(coordinate)) {
+				loadChunk(coordinate, kind == HoldKind::View ? ChunkJobPriority::View : priorityOf(coordinate));
 			}
 		}
-		sortUnique(anchorLoadChunks);
-		sortUnique(anchorKeepChunks);
+	}
+
+	void ChunkManager::releaseChunks(HoldKind kind, std::span<const ChunkCoordinate> coordinates) {
+		const auto					 slot = static_cast<size_t>(kind);
+		std::vector<ChunkCoordinate> unloaded;
+		for (const ChunkCoordinate& coordinate : coordinates) {
+			const auto found = holdRecords.find(coordinate);
+			assert(found != holdRecords.end() && found->second.counts[slot] > 0 && "a hold given back that was never taken");
+			if (found == holdRecords.end() || found->second.counts[slot] == 0) {
+				continue;
+			}
+			--found->second.counts[slot];
+			if (--found->second.total == 0) {
+				holdRecords.erase(found);
+				unload(coordinate, unloaded);
+			}
+		}
+		reportInOrder(unloaded, ChunkChangeKind::Unloaded);
+	}
+
+	uint32_t ChunkManager::holdCount(ChunkCoordinate coordinate, HoldKind kind) const {
+		const auto found = holdRecords.find(coordinate);
+		return found != holdRecords.end() ? found->second.counts[static_cast<size_t>(kind)] : 0;
+	}
+
+	void ChunkManager::unload(ChunkCoordinate coordinate, std::vector<ChunkCoordinate>& unloaded) {
+		generationRetries.erase(coordinate);
+		if (chunks.erase(coordinate) > 0) {
+			LOG_DEBUG(Engine, "Unloaded chunk (%d, %d)", coordinate.column(), coordinate.row());
+			placedChunkSet.erase(coordinate);
+			unloaded.push_back(coordinate);
+			return;
+		}
+		// A job not started never runs; one running finishes into a chunk nobody keeps.
+		if (const auto found = generating.find(coordinate); found != generating.end()) {
+			jobQueue->cancel(found->second.job);
+			generating.erase(found);
+		}
 	}
 
 	const Chunk* ChunkManager::getChunk(ChunkCoordinate coord) const {
@@ -222,10 +292,10 @@ namespace world {
 	}
 
 	ChunkJobPriority ChunkManager::priorityOf(ChunkCoordinate coord) const {
-		return WorldGrid::active().chebyshevDistance(coord, cameraChunk) <= cameraLoadRadius ? ChunkJobPriority::View : ChunkJobPriority::Hold;
+		return spanHas(WorldGrid::active(), viewSpan, coord) ? ChunkJobPriority::View : ChunkJobPriority::Hold;
 	}
 
-	void ChunkManager::loadChunk(ChunkCoordinate coord, ChunkJobPriority priority) {
+	void ChunkManager::loadChunk(ChunkCoordinate coord, ChunkJobPriority priority, int32_t attempt) {
 		// Sampling, the chunk's 2.5 MB of arrays, and its 262k tiles are all made on a worker: tens of ms a chunk
 		// that used to hitch the frame when scrolling crossed a chunk row.
 		const IWorldSampler*	 source = sampler.get();
@@ -241,7 +311,8 @@ namespace world {
 						return chunk;
 					}
 				),
-				std::chrono::steady_clock::now()
+				std::chrono::steady_clock::now(),
+				attempt
 			}
 		);
 		LOG_DEBUG(Engine, "Loading chunk (%d, %d)", coord.column(), coord.row());
@@ -261,6 +332,7 @@ namespace world {
 				chunks.emplace(coord, generation.job.take());
 			} catch (const std::exception& failure) {
 				LOG_ERROR(Engine, "Chunk (%d, %d) failed to generate: %s", coord.column(), coord.row(), failure.what());
+				retryGeneration(coord, generation.attempts);
 				continue;
 			}
 			ready.push_back(coord);
@@ -275,41 +347,40 @@ namespace world {
 		reportInOrder(ready, ChunkChangeKind::GroundReady);
 	}
 
+	void ChunkManager::retryGeneration(ChunkCoordinate coord, int32_t attemptsMade) {
+		assert(holdRecords.contains(coord) && "a chunk nothing holds is not generating");
+		if (attemptsMade >= kGenerationAttempts) {
+			LOG_ERROR(Engine, "Chunk (%d, %d) gave up after %d attempts; it stays unloaded while it is held", coord.column(), coord.row(), attemptsMade);
+			return;
+		}
+		// 30 frames after the first failure, 60 after the second: a sampler that keeps throwing never fills the queue.
+		constexpr int32_t kFirstWaitFrames = 30;
+		generationRetries[coord] = {attemptsMade, kFirstWaitFrames << (attemptsMade - 1)};
+	}
+
+	void ChunkManager::startDueRetries(bool now) {
+		std::vector<std::pair<ChunkCoordinate, int32_t>> due;
+		for (auto it = generationRetries.begin(); it != generationRetries.end();) {
+			if (!now && --it->second.framesLeft > 0) {
+				++it;
+				continue;
+			}
+			due.emplace_back(it->first, it->second.attempts);
+			it = generationRetries.erase(it);
+		}
+		std::sort(due.begin(), due.end(), [](const auto& a, const auto& b) { return coordLess(a.first, b.first); });
+		for (const auto& [coord, attemptsMade] : due) {
+			loadChunk(coord, priorityOf(coord), attemptsMade + 1);
+		}
+	}
+
 	void ChunkManager::finishPendingGeneration() {
-		for (auto& [coord, generation] : generating) {
-			generation.job.wait();
-		}
-		pollGeneratedChunks();
-	}
-
-	bool ChunkManager::held(const WorldGrid& grid, ChunkCoordinate coord) const {
-		return grid.chebyshevDistance(coord, cameraChunk) <= cameraUnloadRadius ||
-			   std::binary_search(anchorKeepChunks.begin(), anchorKeepChunks.end(), coord, coordLess);
-	}
-
-	void ChunkManager::unloadUnheldChunks() {
-		const WorldGrid&			 grid = WorldGrid::active();
-		std::vector<ChunkCoordinate> unloaded;
-		for (auto it = chunks.begin(); it != chunks.end();) {
-			if (held(grid, it->first)) {
-				++it;
-				continue;
+		while (!generating.empty() || !generationRetries.empty()) {
+			startDueRetries(true);
+			for (auto& [coord, generation] : generating) {
+				generation.job.wait();
 			}
-			const ChunkCoordinate coord = it->first;
-			LOG_DEBUG(Engine, "Unloaded chunk (%d, %d)", coord.column(), coord.row());
-			it = chunks.erase(it);
-			placedChunkSet.erase(coord);
-			unloaded.push_back(coord);
-		}
-		reportInOrder(unloaded, ChunkChangeKind::Unloaded);
-		// A job not started never runs; one running finishes into a chunk nobody keeps.
-		for (auto it = generating.begin(); it != generating.end();) {
-			if (held(grid, it->first)) {
-				++it;
-				continue;
-			}
-			jobQueue->cancel(it->second.job);
-			it = generating.erase(it);
+			pollGeneratedChunks();
 		}
 	}
 

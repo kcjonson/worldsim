@@ -80,6 +80,7 @@ namespace {
 			manager->setUnloadRadius(4);
 			manager->update(ecs::test::pointFromLanding(glm::vec2(0.0F, 0.0F)));
 			manager->finishPendingGeneration();
+			ecs::placeEveryChunk(*manager);
 			return manager;
 		}();
 		return chunks.get();
@@ -94,7 +95,7 @@ namespace {
 			navigation = &seen.world.registerSystem<ecs::NavigationSystem>();
 			seen.world.registerSystem<ecs::PlacedItemSystem>();
 			navigation->setChunkManager(landChunks());
-			navigation->setPlacementData(&emptyPlacement.executor, &emptyPlacement.processed);
+			navigation->setPlacementData(&emptyPlacement.executor);
 			const ecs::EntityID mesher = seen.world.createEntity();
 			ecs::setPosition(seen.world, mesher, ecs::test::pointFromLanding(glm::vec2{0.0F, 0.0F}));
 			seen.world.addComponent<ecs::AgentRadius>(mesher, ecs::AgentRadius{});

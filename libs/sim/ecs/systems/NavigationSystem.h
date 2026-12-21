@@ -13,7 +13,7 @@
 // kLimitRetakeStepMm from where it last took one, or when its R changes; a limit the meshed ground
 // already holds is skipped. The landing adds one limit of kLandingSightMeters round the drop. A
 // limit goes in once every chunk its footprint query box meets is ready, has its placement, and is
-// held by a mover's anchor (a queued limit with a chunk no mover holds is dropped); before its
+// held by a mover (ChunkManager::heldBy, HoldKind::Mover; a queued limit with a chunk no mover holds is dropped); before its
 // ground, or with it, go its chunks' water and every placed obstacle whose footprint meets it, so
 // ground is never ahead of what stands on it. The mesh is never rebuilt, and nothing leaves it
 // except what leaves the world (a placed obstacle removed, a wall or door taken down, water
@@ -163,13 +163,11 @@ class NavigationSystem : public ISystem {
 	// loaded defs (nav::placedObstacleReachMeters). A limit's obstacles are found by position in its
 	// box grown by this, so none is missed.
 	[[nodiscard]] static float footprintReachMeters();
-	// Append the anchors: every mover (Location + AgentRadius) with the reach of its limit's
-	// obstacle query (the limit's circumradius for its range R, its sight distance -- Memory::sightRadius,
-	// kDefaultSightRadius without Memory -- plus kSightBufferMeters, and footprintReachMeters()), and
-	// kLimitRetakeStepMm, since his newest limit was taken up to that far from where he stands. The
-	// scene hands them to ChunkManager::update, which keeps their chunks loaded, so every chunk a
-	// mover's newest limit needs is held: past anchorLoadRange's floor once R passes about 114 m.
-	void appendAnchors(std::vector<world::ChunkAnchor>& out) const;
+	// The range a mover of range R holds chunks by (ChunkHolds::holdAsMover): the reach of its limit's obstacle query
+	// (the limit's circumradius for R and footprintReachMeters()) and kLimitRetakeStepMm, since his newest limit was
+	// taken up to that far from where he stands. So every chunk a mover's newest limit needs is held: past the near
+	// range's floor once R passes about 114 m.
+	[[nodiscard]] static float holdRangeMeters(float rangeMeters);
 
 	// The farthest point along `from` -> `to` that `mover` may walk to with what he sees (his sight
 	// distance round him) still inside the last limit of his in the mesh: `to` when all of it is,
@@ -180,10 +178,10 @@ class NavigationSystem : public ISystem {
 	// Movement takes each stride through it.
 	[[nodiscard]] world::WorldPoint stepWithinSight(EntityID mover, world::WorldPoint from, world::WorldPoint to) const;
 
-	// Detail comes from `executor`'s chunk indices, and only for chunks in `placed` (the chunk manager's placed
-	// chunks, ChunkManager::placedChunks; null reads none as placed). Removals the executor made before
-	// this call are discarded. Required once a chunk manager is set.
-	void setPlacementData(assets::PlacementExecutor* executor, const std::unordered_set<world::ChunkCoordinate>* placed);
+	// Detail comes from `executor`'s chunk indices, and only for chunks the chunk manager has placed
+	// (ChunkManager::placed). Removals the executor made before this call are discarded. Required once a chunk manager
+	// is set.
+	void setPlacementData(assets::PlacementExecutor* executor);
 
 	// Walls are diffed against this world from the next update on.
 	void setConstructionWorld(const construction::ConstructionWorld* world);
@@ -649,22 +647,20 @@ class NavigationSystem : public ISystem {
 
 	// A mover's range R: its sight distance plus kSightBufferMeters.
 	[[nodiscard]] float meshingRange(EntityID mover) const;
-	// The chunks the anchors hold this tick (within each one's load range).
-	void				collectAnchors();
 	// Queues a limit for every mover that is new, has moved kLimitRetakeStepMm, or changed its R
 	// since it last took one, unless the meshed ground holds it (then it is his served limit at
 	// once), and marks the movers whose newest limit is urgent: two distance compares a mover
-	// otherwise.
+	// otherwise. A mover that is new or changed its R registers its chunk holds (holdRangeMeters); one that is
+	// no longer a mover gives them back.
 	void trackMovers();
 	[[nodiscard]] MeshLimit makeLimit(EntityID mover, world::WorldPoint centre, float rangeMeters) const;
 	// The limit is in the mesh: its mover's served limit, unless he has a newer one there.
 	static void noteServed(MoverDisc& disc, const MeshLimit& limit);
 	void		noteServed(const MeshLimit& limit);
-	[[nodiscard]] bool anchorHolds(world::ChunkCoordinate coord) const;
 	// Every chunk the limit's query box meets is loaded and ready and has its placement, and, for
-	// a mover's limit, an anchor holds it.
+	// a mover's limit, a mover holds it.
 	[[nodiscard]] bool limitServable(const MeshLimit& limit) const;
-	// Some chunk the mover's limit needs is held by no anchor: it can never go in.
+	// Some chunk the mover's limit needs is held by no mover: it can never go in.
 	[[nodiscard]] bool limitStranded(const MeshLimit& limit) const;
 	// `pointMm` is inside a limit on its way in: the landing's, one queued and not stranded, or one
 	// whose ground is gathered and not yet handed to the patch worker. Off meshed ground, that is
@@ -740,7 +736,6 @@ class NavigationSystem : public ISystem {
 	world::ChunkManager*							  chunkManager		= nullptr;
 	std::shared_ptr<world::ChunkChanges>			  chunkChanges;
 	assets::PlacementExecutor*						  placement			= nullptr;
-	const std::unordered_set<world::ChunkCoordinate>* placedChunks		= nullptr;
 	const construction::ConstructionWorld*			  constructionWorld = nullptr;
 
 	geometry::nav::PatchableMesh detailMesh;
@@ -821,7 +816,6 @@ class NavigationSystem : public ISystem {
 	std::unique_ptr<Worker> routeWorker;
 
 	mutable std::uint64_t routeGeneration = 0;
-	std::set<world::ChunkCoordinate, ChunkLess> anchorChunks;
 
 
 	mutable NavQueryStats navStats;
