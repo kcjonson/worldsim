@@ -6,6 +6,7 @@
 // There is one figure, cut for each of its def's <detailLevels>: a node of its data is drawn at a level when its
 // `lod` is at or below the level's density (FigureDef.h), and how finely a level is cut is the def's <tessellation>.
 
+#include "assets/AssetDefinition.h"
 #include "assets/ViewConfig.h"
 #include "assets/figure/FigureBody.h"
 #include "assets/figure/FigureDef.h"
@@ -33,6 +34,9 @@ namespace assets {
 		/// Clockwise seen from above, 0 facing the viewer (down the screen).
 		float	   turnRadians = 0.0F;
 		FigurePins pins;
+		/// The cloth of what a lying figure rests on, drawn over it from the foot to `upTo` of its spine (section
+		/// 4.12); null for none, and not read for a clip that does not lie.
+		const UseCover* cover = nullptr;
 		/// The face; null for the clip's own, or `content` when the clip forces none.
 		const ExpressionDef* expression = nullptr;
 		/// An index into the figure's detailLevels (detailLevelFor).
@@ -49,6 +53,9 @@ namespace assets {
 		/// The convex polygons whose union is the figure's outline, rims included, in the mesh's frame, cut at the
 		/// reference level (referenceDetailLevel) whatever level the mesh is. Empty unless asked for.
 		std::vector<std::vector<glm::vec2>> outlineHulls;
+		/// The mesh paints outside the outline hulls: a cover's cloth lying flat round the figure. An outline drawn
+		/// behind such a mesh would be hidden by it.
+		bool paintsPastOutline = false;
 		/// The top of the head and its hair on the screen, in the mesh's frame: where a marker above the head stands.
 		glm::vec2 crown{0.0F};
 		/// The largest ground y of the drawn joints, from the origin: the point of a lying figure nearest the viewer,

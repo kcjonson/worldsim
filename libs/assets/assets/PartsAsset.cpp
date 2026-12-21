@@ -39,6 +39,9 @@ namespace assets {
 		// rounded to the millimetre, so the union and the overlap test round there too.
 		constexpr double kMillimetresPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
 		constexpr float	 kPi = std::numbers::pi_v<float>;
+		// A <cover> that writes neither is drawn to the chest, its hem a band this wide.
+		constexpr float kCoverUpTo = 0.62F;
+		constexpr float kCoverHemWidthMeters = 0.04F;
 
 		std::string formatted(const char* format, auto... values) {
 			std::array<char, 256> buffer{};
@@ -1281,6 +1284,29 @@ namespace assets {
 			}
 			pose.on = usePose.attribute("on").as_string();
 			pose.hands = usePose.attribute("hands").as_string();
+			for (const pugi::xml_node child : usePose.children()) {
+				if (child.type() == pugi::node_element && std::string_view(child.name()) != "cover") {
+					reader.error("<usePose>", "<usePose> holds <" + std::string(child.name()) + ">, which is not read; it holds <cover>");
+					known = false;
+				}
+			}
+			if (const pugi::xml_node cover = usePose.child("cover")) {
+				for (const pugi::xml_attribute attribute : cover.attributes()) {
+					const std::string_view name = attribute.name();
+					if (name != "color" && name != "hemColor" && name != "hemWidth" && name != "hemLod" && name != "upTo" && name != "hang") {
+						reader.error("<usePose>", "<cover> " + std::string(name) + " is not read; it takes color, hemColor, hemWidth, hemLod, upTo, and hang");
+						known = false;
+					}
+				}
+				pose.cover = AuthoredUseCover{
+					.color = cover.attribute("color").as_string(),
+					.hemColor = cover.attribute("hemColor").as_string(),
+					.hemWidthMeters = reader.number(cover, "hemWidth", "<cover>", kCoverHemWidthMeters),
+					.hemLod = reader.number(cover, "hemLod", "<cover>", 0.0F),
+					.upTo = reader.number(cover, "upTo", "<cover>", kCoverUpTo),
+					.hangMeters = reader.number(cover, "hang", "<cover>", 0.0F),
+				};
+			}
 			if (pose.motion.empty()) {
 				reader.error("<usePose>", "<usePose> needs motion, the clip a creature using the item plays");
 			} else if (known) {
@@ -1861,9 +1887,11 @@ namespace assets {
 			if (written.facingDegrees.has_value()) {
 				pose.facingRadians = glm::radians(*written.facingDegrees);
 			}
+			std::optional<size_t> restPlacement;
 			if (!written.on.empty()) {
-				if (const std::optional<size_t> placement = placedOnce(written.on, "on")) {
-					pose.restTopMeters = asset.parts[asset.placements[*placement].part].topMeters;
+				restPlacement = placedOnce(written.on, "on");
+				if (restPlacement.has_value()) {
+					pose.restTopMeters = asset.parts[asset.placements[*restPlacement].part].topMeters;
 				}
 			}
 			if (!written.hands.empty()) {
@@ -1871,6 +1899,39 @@ namespace assets {
 					pose.hands = UsePose::HandSurface{
 						.topMeters = asset.parts[asset.placements[*placement].part].topMeters, .outline = asset.placedFootprints[*placement]
 					};
+				}
+			}
+			if (written.cover.has_value()) {
+				const std::optional<cedar::Color> color = parseRgbHexColor(written.cover->color);
+				const std::optional<cedar::Color> hemColor = written.cover->hemColor.empty() ? color : parseRgbHexColor(written.cover->hemColor);
+				if (written.on.empty() || !written.point.has_value() || !written.facingDegrees.has_value()) {
+					error("usePose", "<cover> lies over a creature on a part, so its <usePose> needs on, x and y, and facing");
+					found = false;
+				} else if (!color.has_value() || !hemColor.has_value()) {
+					error("usePose", "<cover> needs a color, and its hemColor when written, as #RRGGBB");
+					found = false;
+				} else if (written.cover->upTo < 0.0F || written.cover->upTo > 1.0F || written.cover->hangMeters < 0.0F ||
+						   written.cover->hemWidthMeters < 0.0F || written.cover->hemLod < 0.0F) {
+					error("usePose", "<cover> upTo is 0 (the hips) to 1 (the base of the neck), and its hang, hemWidth, and hemLod are 0 or more");
+					found = false;
+				} else if (restPlacement.has_value()) {
+					UseCover cover{
+						.color = *color,
+						.hemColor = *hemColor,
+						.hemWidthMeters = written.cover->hemWidthMeters,
+						.hemLod = written.cover->hemLod,
+						.upTo = written.cover->upTo,
+						.hangMeters = written.cover->hangMeters,
+						.outline = convexHull(asset.placedFootprints[*restPlacement]),
+					};
+					// From the item's frame to the lying creature's own, before its turn.
+					const float cosine = std::cos(-*pose.facingRadians);
+					const float sine = std::sin(-*pose.facingRadians);
+					for (glm::vec2& point : cover.outline) {
+						const glm::vec2 fromHead = point - *written.point;
+						point = {fromHead.x * cosine - fromHead.y * sine, fromHead.x * sine + fromHead.y * cosine};
+					}
+					pose.cover = std::move(cover);
 				}
 			}
 			if (found) {

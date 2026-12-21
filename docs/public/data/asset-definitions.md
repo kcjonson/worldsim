@@ -364,7 +364,7 @@ Both hold shape children: `<around distanceMeters>`, `<circle x y radius>`, `<re
 
 #### usePose
 
-A creature running an action on the item plays a clip, in place of the one its action plays, and may be put at a point of the item, turned with it, rested on one of its parts, and given a part to lay its hands on. Only a parts def has one. An attribute not listed here is a load error.
+A creature running an action on the item plays a clip, in place of the one its action plays, and may be put at a point of the item, turned with it, rested on one of its parts, given a part to lay its hands on, and covered by a cloth while it lies there. Only a parts def has one. An attribute not listed here is a load error, and so is a child other than `<cover>`.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
@@ -375,13 +375,31 @@ A creature running an action on the item plays a clip, in place of the one its a
 | on | string | - | - | a part's name | no | The part whose top the creature rests on (a bed's mattress). Left out, the ground. The part is placed exactly once. |
 | hands | string | - | - | a part's name | no | The part whose top its hands rest on (a worktop), for a clip with `hands="pinned"`. Each hand goes 0.03 m above the top, 0.15 m either side of the creature's middle, and 0.46 m ahead of it or 0.05 m short of the part's far edge, whichever is nearer. The part is placed exactly once. |
 
-`facing`, `on`, and `hands` are read for a [figure](figures.md); a cutout creature takes the clip and the point only. `x` and `y` move where the creature is drawn, not where it walks to, so they suit a pose that leaves the ground (lying in a bed). To choose where a standing creature works, shape the use area: it stands at the point of the area nearest where it came from, 0.3 m in from the area's edge, so an area 0.7 m wide holds it within 0.05 m of the area's middle. The three use poses the game ships:
+##### cover
+
+A `<cover>` child spreads a cloth over a creature lying on the item: a bed's blanket. It is drawn only while someone lies there, from the foot of the part `on` names up to the sleeper's chest, lifted over the body, with the head and shoulders out. The item's own drawings do not change, so paint the cloth folded or put away on the part for when the item is empty, where the spread cloth will lie over it. An item with no `<cover>` covers nobody. It needs the pose's `on`, `x` and `y`, and `facing`.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| color | color | - | - | `#RRGGBB` | yes | The cloth. |
+| hemColor | color | - | color | `#RRGGBB` | no | The band along its upper edge. |
+| hemWidth | number | metres | 0.04 | 0 or more | no | Width of that band. 0 draws none. |
+| hemLod | number | pixels a metre | 0 | 0 or more | no | The band is drawn when the camera shows this many pixels a metre or more, as a `data-lod` group is. |
+| upTo | number | - | 0.62 | 0 to 1 | no | How far up the sleeper's spine it is drawn: 0 the hips, 1 the base of the neck. 0.62 is the chest. |
+| hang | number | metres | 0 | 0 or more | no | How far it hangs down the sides of the part. The height of the part's sides covers them. |
+
+The cloth covers the whole footprint of the `on` part from its foot to the sleeper's chest (the footprint's convex hull, for one that is not convex).
+
+`facing`, `on`, `hands`, and `<cover>` are read for a [figure](figures.md); a cutout creature takes the clip and the point only. `x` and `y` move where the creature is drawn, not where it walks to, so they suit a pose that leaves the ground (lying in a bed). To choose where a standing creature works, shape the use area: it stands at the point of the area nearest where it came from, 0.3 m in from the area's edge, so an area 0.7 m wide holds it within 0.05 m of the area's middle. The three use poses the game ships:
 
 ```xml
-<!-- Straw Bed: lying on the mattress, head 0.18 m in from the head end, which is the bed's -x end. -->
-<usePose motion="sleep" x="-0.72" y="0" facing="-90" on="mattress"/>
+<!-- Straw Bed: lying on the mattress, head 0.18 m in from the head end, which is the bed's -x end, under a
+     wool blanket that hangs down the mattress's 0.14 m sides. -->
+<usePose motion="sleep" x="-0.72" y="0" facing="-90" on="mattress">
+  <cover color="#6B7A56" hemColor="#8A9670" hemWidth="0.05" hemLod="24" upTo="0.62" hang="0.14"/>
+</usePose>
 
-<!-- Sleeping Spot: the same on the ground. -->
+<!-- Sleeping Spot: on the ground, with no cover. -->
 <usePose motion="sleep" x="-0.6" y="0" facing="-90"/>
 
 <!-- Workbench: standing where he walked to, facing it, hands on the worktop. Its use area is one colonist wide

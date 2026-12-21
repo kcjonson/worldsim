@@ -749,8 +749,10 @@ One-hand items (a tool, a berry) are not drawn in this design.
 `<usePose>` on a parts item stays the element that says how a creature uses the item. It changes from a sprite placement to pins, and reads heights from the item's own parts so no number is written twice.
 
 ```xml
-<!-- Straw Bed: he lies on the mattress with his head 0.18 m in from its head end. -->
-<usePose motion="sleep" x="-0.72" y="0" facing="-90" on="mattress"/>
+<!-- Straw Bed: he lies on the mattress with his head 0.18 m in from its head end, under its blanket. -->
+<usePose motion="sleep" x="-0.72" y="0" facing="-90" on="mattress">
+  <cover color="#6B7A56" hemColor="#8A9670" hemWidth="0.05" hemLod="24" upTo="0.62" hang="0.14"/>
+</usePose>
 
 <!-- Sleeping Spot: on the ground. -->
 <usePose motion="sleep" x="-0.6" y="0" facing="-90"/>
@@ -770,6 +772,17 @@ One-hand items (a tool, a berry) are not drawn in this design.
 | `on` | A part of this item. The figure rests on that part's top: a seated root sits at `top + thighTop + 0.03`, a lying root at `top + backDepth + 0.012`. Left out, the ground |
 | `hands` | A part of this item. Each hand's target is on that part's top, 0.03 m above it, 0.15 m either side of the figure's middle, and as far ahead as 0.46 m or the part's far edge less 0.05 m, whichever is nearer |
 
+`<cover>`, a child of `<usePose>`, is the cloth of the part the figure lies on, drawn spread over him while he lies there (5.16). A bed that writes none covers nobody; the Sleeping Spot writes none.
+
+| Attribute | Meaning |
+|---|---|
+| `color` | The cloth, `#RRGGBB` |
+| `hemColor`, `hemWidth`, `hemLod` | The band along its upper edge: its colour (the cloth's when left out), its width in metres (0.04), and the density from which it is drawn (a level-of-detail tag, 5.13) |
+| `upTo` | How far up his spine it is drawn: 0 the hips, 1 the base of the neck. 0.62, his chest, when left out |
+| `hang` | How far it hangs down the sides of the part, in metres. 0 when left out |
+
+It takes its extent from the part `on` names: the hull of that part's footprint, from its foot to the line across the sleeper at `upTo`. So `<cover>` needs `on`, `x` and `y`, and `facing`, and one without them is a load error, as is a colour that does not read, an `upTo` outside 0 to 1, or an attribute or child it does not take. The loader hands it on as `assets::UseCover`, its outline already in the sleeper's own frame (measured from his head, his front along +y, before his turn), so the mesh build needs nothing else of the item.
+
 Validation: `on` and `hands` name a part the item places exactly once, and an attribute `<usePose>` does not read is a load error. That a `seated` or `lying` clip has `x` and `y` is not checked: an item's def does not know which figure will use it, so it cannot read the clip.
 
 A standing pose with no `x` and `y` is placed by the item's use area: the sim walks him to the point of the area's standing ground nearest where he came from (`standPointIn`), and the standing ground is the area less 0.3 m, the largest colonist's radius, all round. The Workbench's use area is 0.7 m square at the middle of its front (x -0.35 to 0.35, y 0.37 to 1.07), so he stands within 0.05 m of (0, 0.72) from wherever he walks up and at every turn of the bench, and no draw-time move is needed; its clearance stays the whole strip. `x` and `y` on a standing pose would draw him away from where the sim has him.
@@ -783,8 +796,8 @@ struct CreaturePose {
     std::string_view motion;
     std::optional<world::WorldPoint> point;       // the pin point on the ground
     std::optional<float> turnRadians;             // drawn at this turn, not its heading
-    struct RestsOn { uint32_t defNameId; world::WorldPoint position; float turnRadians; float topMeters; };
-    std::optional<RestsOn> restsOn;               // the item, and the top of the part it rests on
+    struct RestsOn { uint32_t defNameId; world::WorldPoint position; float turnRadians; float topMeters; const assets::UseCover* cover; };
+    std::optional<RestsOn> restsOn;               // the item, the top of the part it rests on, and that part's cover
     std::optional<float> handSurfaceMeters;       // the top of the part the hands rest on
     float handForwardMeters;                      // how far ahead of him the hands go on it
 };
@@ -829,7 +842,7 @@ Each frame, per figure, `DynamicEntityRenderSystem` gathers:
 - **Body and outfit** from `ecs::Body` and `ecs::Worn`.
 - **Detail level** from the camera's density.
 
-These make the figure key (`worldview::FigureKey`): (figure, clip, phase step, turn step, pins, level). Body, outfit, and posture join it in the stages that give a colonist his own; until then every colonist is the def's base body in its first outfit. A mesh is built only for a key no figure has stood at (5.14).
+These make the figure key (`worldview::FigureKey`): (figure, clip, phase step, turn step, pins, level), and for a figure lying on an item the item's cover and his turn as it is, not a step of one: the mattress under him is drawn at exactly the bed's turn, and a cover cut at the nearest step would lie askew on it by up to 0.13 m at its foot. Body, outfit, and posture join it in the stages that give a colonist his own; until then every colonist is the def's base body in its first outfit. A mesh is built only for a key no figure has stood at (5.14).
 
 The steps are as coarse as the level's density lets them be, so a far level has few meshes to build and keep: phase in `clamp(bit_ceil(density * 2 / 3), 8, 64)` steps a cycle and turn in `clamp(bit_ceil(density * 4 / 3), 16, 128)` steps a turn (`figurePhaseSteps`, `figureTurnSteps`). That is 8 and 16 at 4 and 8 px/m, 16 and 32 at 24, 32 and 64 at 48, and 64 and 128 at 96, where this section first had 64 and 256 at every level. A foot's swing moves about two pixels a step at the level's own density and a shoulder's arc under one; the eased turn moves nine degrees a frame at 60 frames a second, so a finer turn step is never seen in a turn. At 24 px/m the whole walk is 512 meshes. A clip that holds one pose (every drive's `amp` is 0: `stand`) has one phase step.
 
@@ -954,6 +967,7 @@ Parts are drawn back to front in an order found per build. Each part has **proxi
 **Explicit rules.**
 
 - The head is after the neck, always: the neck's part ends inside the head, so no pose puts it over the face. Judged by their spheres, a sleeper with his head up the screen had his neck drawn across his chin. An order part names what it follows (`OrderPart::after`), which is how the rules below are to be written too.
+- A cover (5.16) is after every part but the neck and the head, and the head is after it.
 - A hair fall, when the figure's back is toward the viewer (`front . viewRay < 0`): after the torso, neck, and hang. Otherwise the trunk, neck, and both arms' parts are after it.
 - A carried item, with the arm parts taken out of the whole-arm rule:
   - Facing the viewer: the item after both forearms and the torso; each hand after the item, the torso, and its forearm; each forearm after the torso and its upper arm.
@@ -970,7 +984,7 @@ The Y-sorted stream stays as it is: one float key, painter order.
 - **A free figure** (standing, walking, working) is one record keyed at its origin's ground `y`, the point under the hips. The old key was the rest sprite's feet; the origin does not move with the walk cycle, so a walker's order against a nearby trunk does not flicker.
 - **A standing figure beside a low solid** (walking past a bed's end, standing against a carcass) is keyed just after it. The solids are the depth strips of placed parts items with height, each from its northern edge (`DepthStrip::backLocalY`) to its key, and the things drawn from one sprite about the middle of their ground that a colonist can stand in, each over the lower half of its sprite: loose piles, and any still thing with no footprint (a berry bush set down in the world). Such a sprite is keyed at its lower edge, so without the rule a colonist picking a bush from its side is drawn under it though he stands nearer the viewer than its middle. A thing with a footprint (a tree, a rock) is keyed at the footprint's lower edge and is not one of these solids: its sprite reaches far past its foot, and a figure passing its trunk would switch sides of the whole canopy as his arms swung over the trunk's columns. A creature is not one either; two movers order by their keys. When the figure's origin `y` lies between a solid's northern edge and its key, and the figure's mesh reaches into the solid's columns (`FigureMesh::minX`, `maxX`), his key is the next float after the solid's (`assets::figureKeyBeside` over the frame's `GroundSpan`s, applied by `FigureDrawing::orderBeside` once every entity is recorded). He stands on the ground the solid's key would otherwise put in front of him, so an arm or a foot over its columns is not cut off by it. A figure whose origin is north of the solid keeps his own key and is covered by it; one south of its key already draws after it.
 - **A lying figure** on the ground is keyed at the largest ground `y` of its joints.
-- **A figure resting on an item** (a bed) is keyed just after the item's front-most depth strip, at any turn: of two solids one above the other, the higher is nearer the viewer. This is the rule from the `kj/pose-height` branch (`restingDrawKey`), kept.
+- **A figure resting on an item** (a bed) is keyed just after the item's front-most depth strip, at any turn: of two solids one above the other, the higher is nearer the viewer. This is the rule from the `kj/pose-height` branch (`restingDrawKey`), kept. A bed's cover is part of his mesh (5.16), so it is drawn at that key with him, after the whole bed.
 - **A figure seated in an item** cannot be one record: at most turns part of the chair is behind him and part in front. He is cut into **slices**. The item's strips are already in key order. Each strip is given proxies from the item's parts that fall in it (a grid of spheres 0.2 m apart over each part's footprint and height, radius `clamp(0.6 * spacing, 0.02, 0.14)`). Walking the figure's ordered parts, a part's slice is the last strip it tests nearer than (5.8, steps 2 to 5), and never earlier than the slice of the part before it, so the figure's own order holds. Each slice is one record keyed just after its strip. A seated figure's shins and feet take the same side of the chair's legs as they take of its seat.
 - **Two figures** order by their keys, whole. Limbs of two people standing chest to chest can cross wrongly; that is accepted.
 - **Walls and trees** are in the same stream and need nothing new.
@@ -989,6 +1003,7 @@ The mesh build also returns the figure's **outline hulls** when asked (`FigureMe
 
 - **Hit test.** A click hits the figure when it is inside any outline hull (`FigureDrawing::covers`), so his head high above his feet and a raised arm are him and the ground beside his legs is not. The colonist loop pre-culls by distance to his origin, and of several the nearest wins, as before. A figure no frame has drawn has no shape and is not clicked.
 - **Outline.** The union of the hulls (`assets::silhouetteOfShapes`, the one-pass union a parts item's outline uses), made when the selected figure's key is first asked for and kept with the shape, so a selected walker's cycle is unioned once a step. It is one piece at the figure's own depth key with `behindOwner` true: the figure covers the inner half of the line. Pieces a slice come with the seated figure (stage 4).
+- **Under a cover** (5.16) his shape is his head, his shoulders, and the cloth lifted over him. The cloth lying flat on the mattress beside him is in his mesh but not in his shape: a click on it reaches the bed. That flat cloth would hide a line drawn behind him, so the mesh says so (`FigureMesh::paintsPastOutline`) and his outline is drawn over him, not behind.
 - The per-template silhouette path stays for everything that is not a figure. `SelectionSystem` tells a figure by its template's def, as the mover stream does.
 
 ### 5.12 Markers above the head
@@ -1092,6 +1107,33 @@ The plan, under the repo's perf rules ([testing README](../../testing/README.md)
 2. A unit bench beside `AssetLoad.bench.cpp` times one build of the base human in the Settler outfit at each level, walking. This number does not need an idle machine to be useful as a ratio between levels.
 3. One capture pair, `main` against the branch, on the `town` view at zooms 3 and 8 with `--no-scroll`, only when `node scripts/machine-load.mjs` reads `idle` or `mostly-idle` before and after. The verdict comes from `node scripts/perf.mjs compare`.
 4. The PR's `Perf:` line says what was measured under which verdict. Worse under load is written as "worse under load, unconfirmed" and left to the nightly batch.
+
+### 5.16 A cover over a sleeper
+
+A colonist asleep in the Straw Bed lies under its blanket, drawn up to his chest. On the Sleeping Spot or the bare ground he has none. Whether a bed covers its sleeper is the bed's data (`<cover>` in its `<usePose>`, 4.12); no code names a bed.
+
+**Where it is drawn.** The cover is part of the sleeper's mesh, built by `buildFigureMesh` from `FigureMeshArgs::cover`. The other route was a part the bed shows only while someone lies in it, in a record keyed after him. That needs an occupied state in item views, whose meshes are keyed by def, turn, and level alone, a second record a bed, and art for the cloth's rise that could not follow the body under it. In his mesh the cloth is lofted from his own joints, takes the rim and tones his parts take, and rides the figure key and its cache: a sleeper holds one pose, so his covered mesh is built once when he lies down and copied each frame after. The bed's own drawing does not change. Its blanket stays painted, folded, on the last 0.63 m of the mattress top and sides; the spread cloth reaches from the mattress's foot past that fold and hangs to the mattress's bottom edge, so it paints over all of it and one blanket shows. Empty, the bed is as it was.
+
+**When.** A lying clip with a cover in its pose. Getting in and getting up are the change of clip, so no frame has him both over and under it.
+
+**The cut.** The line across him at `upTo` of his spine (hips 0, base of the neck 1), square to the spine on the ground. Everything on the feet's side of it is under the cloth.
+
+**The cloth**, in the order it is drawn:
+
+1. **The sheet**: the cover's outline (the hull of the footprint of the part he lies on), turned with him and cut at the line, flat at the part's top. Its edges but the cut are stroked in the part outline, centred, as the mattress's own are.
+2. **The sides**: where an edge of the sheet other than the cut faces the viewer, a quad from the top down by `hang`, toned by `faceTone` and outlined.
+3. **The tents**: the cloth lifted over him. Each part past the cut is lofted again over the stretch past it, standing 0.012 m off what he wears there. The rings of the torso and arms make one tent and the rings of the legs another, each the convex hull on the screen of its rings and of where the cloth comes down beside them: at each ring, out from the part by 0.4 of its height above the mattress, and no nearer the mattress's edge than 0.03 m. Both tents' rims are drawn before either's fill, so they read as one cloth. A tent is filled in the cover's colour times the figure's `shade` and then, where the torso takes two tones, its lit copy over it: the hull drawn in to 0.8 about its box and shifted up and left, as a part's lit ring is (5.7).
+4. **The hem**: a band `hemWidth` wide along the cut on the cloth's side, in `hemColor`, from a level of `hemLod`. Across the sheet it is flat; over him it follows the upper side of the section the cut makes through the tents.
+
+A part wholly past the cut is not drawn: the tent stands in its place. One that crosses it (the torso, an upper arm) is drawn whole and the cloth covers its far end.
+
+**The opening.** With his head toward the viewer the hem's arch is seen from its open side: under it is his chest, not cloth. The arch's hull on the screen is then cut out of the sheet and the tents, so the body drawn before them shows through. Facing away, the same region is the back of the cloth and nothing is cut.
+
+**Order.** The cover is one entry in the part order (5.8), after every part but the neck and head, and the head is after it.
+
+**Level of detail** is by tags on the one asset: the hem by its `hemLod`, the tents' rim and lit tone by the torso's `rimLod` and `toneLod`, the rings by the level's tessellation. The shipped blanket is flat green cloth at 4 and 8 px/m and gains its rim, lit tone, and hem at 24.
+
+**Not built.** The cloth takes no folds or weave lines, and a raised knee lifts the legs' tent as a whole. A covered sleeper's backpack (section 9) is still under him.
 
 ## 6. Animals
 
@@ -1208,7 +1250,6 @@ These are open work, each to be fixed or accepted in the stage named.
 | The shin's drawn length varies up to 16% through the walk (the reach rule shortens a swinging shin: 0.308 to 0.368 m on the base human) | 1 |
 | A planted foot drifts 3 to 5 cm a step | 1 |
 | The walk was watched in stage 1 as strips of stills only (no leg pops seen); foot drift and shin length were not measured in the game | 2 |
-| A sleeper lies on top of the blanket: a bed's `on` part lifts him to the mattress top and he is drawn over the whole bed. Ordering alone cannot fix it. The Straw Bed's blanket is paint on the mattress's top drawing, folded over the last 0.63 m at the foot, so drawn over him it would hide his shins and feet and leave him bare from the knees up. A blanket over a sleeper needs art for it spread (to the chest, with the rise of the body under it), a part or drawing the bed shows only while someone lies in it, and a record for it keyed after the figure, where a bed's strips are all keyed before him | a look decision first, then 3 |
 | A pose change (stand to walk, walk to work) is instant | not planned; a short blend of channel values is the fix if it reads badly |
 
 ## 10. Open questions

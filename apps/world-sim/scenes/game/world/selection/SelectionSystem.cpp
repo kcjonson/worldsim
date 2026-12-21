@@ -1166,7 +1166,8 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 			return outline;
 		} else if (isFigureTemplate(templateId)) {
 			// A skeleton figure: the outline of his shape at his pose, limbs and all, at the depth key his record has,
-			// behind him so his own parts cover the inner half of the line standing or walking.
+			// behind him so his own parts cover the inner half of the line standing or walking. Under a bed's cover the
+			// cloth lying flat round him is in his mesh and would hide the line, so there it is drawn over him.
 			worldview::FigureDrawing* const						  figures = renderSystem != nullptr ? &renderSystem->figureDrawing() : nullptr;
 			const std::optional<worldview::FigureDrawing::Placed> placed = figures != nullptr ? figures->placed(entityId) : std::nullopt;
 			const assets::AssetSilhouette*						  shape = placed.has_value() ? figures->outlineOf(entityId) : nullptr;
@@ -1175,7 +1176,7 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 			}
 			appendWorldRings(shape->rings, assets::InstanceTransform(placed->position, 0.0F, 1.0F), worldRings);
 			anchorY = placed->anchorY;
-			outline.behindOwner = true;
+			outline.behindOwner = !placed->paintsPastOutline;
 		} else {
 			// Non-packaged dynamic entity: the facing sprite's silhouette at its position, at the depth key
 			// DynamicEntityRenderSystem draws it by, where and how its pose puts it (turned to lie in a bed). The

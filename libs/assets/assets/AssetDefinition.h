@@ -24,6 +24,8 @@
 #include "Quality.h"
 #include "placement/PlacementTypes.h"
 
+#include <cedar/graphics/Color.h>
+
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
@@ -376,6 +378,22 @@ namespace assets {
 	struct FigureDef;
 	struct GarmentDef;
 
+	/// <cover> in a <usePose>: the cloth on the part a creature lies on, drawn spread over it while it lies there
+	/// (skeleton-figures.md, section 4.12).
+	struct UseCover {
+		cedar::Color color;
+		cedar::Color hemColor;
+		float		 hemWidthMeters = 0.0F;
+		float		 hemLod = 0.0F; ///< the hem's band is drawn at a level of this density or more
+		/// How far up the spine it is drawn: 0 the hips, 1 the base of the neck.
+		float upTo = 0.0F;
+		/// How far it hangs down the sides of the part it lies on.
+		float hangMeters = 0.0F;
+		/// The hull of that part's footprint as placed, measured from where the head lies, with the creature's front
+		/// along +y: its own frame before its turn.
+		std::vector<glm::vec2> outline;
+	};
+
 	/// <usePose>: how a creature running an action on a placed item is drawn (skeleton-figures.md, section 4.12).
 	/// Lengths are metres in the item's frame, the frame its use areas are written in.
 	struct UsePose {
@@ -392,6 +410,8 @@ namespace assets {
 			std::vector<glm::vec2> outline;
 		};
 		std::optional<HandSurface> hands;
+		/// The cloth drawn over it while it lies there (<cover>); it needs `on`, a point, and a facing.
+		std::optional<UseCover> cover;
 	};
 
 	/// Distribution pattern for asset placement

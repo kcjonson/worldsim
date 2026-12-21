@@ -14,6 +14,10 @@
 #include <optional>
 #include <string_view>
 
+namespace assets {
+	struct UseCover;
+}
+
 namespace ecs {
 
 	class World;
@@ -33,6 +37,8 @@ namespace ecs {
 			world::WorldPoint position;
 			float			  turnRadians = 0.0F;
 			float			  topMeters = 0.0F;
+			/// The cloth of that part, drawn over it while it lies there; null for none. The item's definition holds it.
+			const assets::UseCover* cover = nullptr;
 		};
 		std::optional<RestsOn> restsOn;
 		/// The top of the part its hands rest on, metres above the ground.

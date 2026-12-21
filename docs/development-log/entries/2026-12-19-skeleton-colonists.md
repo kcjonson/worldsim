@@ -100,7 +100,7 @@ The cutout system itself stays, because the red deer still uses it: a `simple` d
 
 ### Known gaps at the end of stage 1
 
-From the design's status line and defect table: the selection outline and click test for a figure, the low-mood marker's place above his head, and the asset manager's figure preview are the stage's last package. A sleeper in a bed lies on top of the blanket. Lying with his head away from the viewer, the neck is drawn over the chin. A pose change is instant. The walk was judged from stills, not in motion.
+From the design's status line and defect table: the selection outline and click test for a figure, the low-mood marker's place above his head, and the asset manager's figure preview are the stage's last package. A sleeper in a bed lay on top of the blanket; since 2026-12-20 the Straw Bed's `<usePose>` holds a `<cover>` and he lies under it, the cloth lofted over him in his own mesh (the design's section 5.16). Lying with his head away from the viewer, the neck is drawn over the chin. A pose change is instant. The walk was judged from stills, not in motion.
 
 ## Related Documentation
 

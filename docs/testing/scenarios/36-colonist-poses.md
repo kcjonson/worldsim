@@ -1,7 +1,7 @@
 # Scenario 36: Colonist poses
 
 **Status:** ready  
-**Last verified:** 2026-12-20, steps 1 to 11, 13 to 29, 31 to 33, and 35 to 38 on RelWithDebInfo by dev verbs and injected input, the look read from screenshots, after Quick Start moved to the planet's main sheet and outlines took a one pixel least width; steps 12 and 30 not judged (frames a tenth of a second apart are too few to follow one foot or catch a flicker)
+**Last verified:** 2026-12-20, steps 1 to 11, 13 to 29, 31 to 33, and 35 to 38 on RelWithDebInfo by dev verbs and injected input, the look read from screenshots, after Quick Start moved to the planet's main sheet and outlines took a one pixel least width; steps 12 and 30 not judged (frames a tenth of a second apart are too few to follow one foot or catch a flicker). Steps 21 to 25 again on 2026-12-20 for the blanket, at bed turns 0, 90, 135, 180, and 270 and zooms 3, 6, and 15
 
 A colonist is one skeleton figure, drawn doing what he is doing at any turn: he stands, walks any heading,
 works at a bush and at a bench, and sleeps on the ground and in a bed. Spec:
@@ -65,9 +65,9 @@ Steps 1 to 4 are the asset manager (`asset-manager --background`, port 8070).
 
 21. On open ground, set his Energy to 3 (`need=Energy&value=3`): within a few seconds `action` is `human/sleep` and he lies on his back where he stood, eyes closed, one knee raised.
 22. Set Energy to 100, run `/api/dev/time?speed=3` until he wakes, then `speed=1`: he stands again.
-23. Spawn a `StrawBed` at `turn=0`, teleport him beside its front (`/api/dev/teleport?colonist=<id>&to=<x>,<y>`), and set Energy to 3: he lies along the mattress, raised onto it, head at the pillow end, feet at the blanket end, eyes closed.
-24. Click his chest: he is selected, and the yellow line runs round him as he lies, not round a standing shape and not round the bed.
-25. Wake him as in step 22 and repeat step 23 with three more beds, each 10 m from the last, at `turn=90`, `turn=135`, and `turn=250`: each time he lies along the bed he was put beside, turned with it, head at the pillow end. At `turn=90` his head is up the screen, and his chin and mouth show over his neck.
+23. Spawn a `StrawBed` at `turn=0`, teleport him beside its front (`/api/dev/teleport?colonist=<id>&to=<x>,<y>`), and set Energy to 3: he lies along the mattress, raised onto it, head at the pillow end, eyes closed, under the green blanket: it is spread from the foot of the mattress to his chest and hangs down the mattress's side, with a lighter band along its upper edge. His head, neck, shoulders, and the pillow show; his arms and legs do not, and the cloth rises over them with a dark rim round the rise. The folded blanket at the foot is not seen as well. Look at zooms 3, 6, and 15: nothing of him pokes through, and the cloth sits square on the mattress.
+24. Click the blanket where it rises over his legs: he is selected, and the yellow line runs round his head, his shoulders, and the raised cloth, not round a standing shape and not round the bed. Click the flat blanket at a foot corner of the mattress: the bed is selected, not him.
+25. Wake him as in step 22 and repeat step 23 with three more beds, each 10 m from the last, at `turn=90`, `turn=135`, and `turn=250`: each time he lies along the bed he was put beside, turned with it, head at the pillow end, under the blanket, which lies square on the mattress at every turn. At `turn=90` his head is up the screen, and his chin and mouth show over his neck. At `turn=270` his head is toward you and his chest shows under the blanket's edge. Each bed he has left shows its blanket folded at the foot again, as an empty bed does. `/api/state?what=uprights` reads `figures.meshesRebuilt` 0 while he sleeps. A colonist asleep on a `SleepingSpot` (spawn it with no bed free, he takes a free bed first) has no blanket, as on bare ground in step 21.
 
 ### Marker
 

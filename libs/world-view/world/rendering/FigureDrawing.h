@@ -48,11 +48,18 @@ namespace worldview {
 		int32_t					 restTopMillimeters = 0;
 		int32_t					 handSurfaceMillimeters = kNoHandSurface;
 		int32_t					 handForwardMillimeters = 0;
+		/// Lying on an item: its turn as it is, since what it lies on is drawn at exactly that turn, and `turnStep` is 0.
+		std::optional<float> restTurnRadians;
+		/// The cloth of that item drawn over it; null for none.
+		const assets::UseCover* cover = nullptr;
 		uint8_t					 level = 0;
 
 		static constexpr int32_t kNoHandSurface = INT32_MIN;
 		bool					 operator==(const FigureKey&) const = default;
 	};
+
+	/// The turn the mesh of `key` is built at.
+	[[nodiscard]] float figureTurn(const FigureKey& key);
 
 	struct FigureKeyHash {
 		[[nodiscard]] size_t operator()(const FigureKey& key) const;
@@ -110,6 +117,7 @@ namespace worldview {
 			glm::vec2		  position{0.0F}; ///< the same in metres from the frame's origin, as its record has it
 			float			  anchorY = 0.0F; ///< its record's depth key
 			glm::vec2		  crown{0.0F};	  ///< the top of its head and hair, in view metres from its origin
+			bool			  paintsPastOutline = false; ///< its mesh would hide an outline drawn behind it (FigureMesh)
 		};
 		/// None for an entity the last frame drew no figure for.
 		[[nodiscard]] std::optional<Placed> placed(ecs::EntityID entity) const;

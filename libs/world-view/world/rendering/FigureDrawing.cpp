@@ -72,7 +72,7 @@ namespace worldview {
 				.outfit = look.outfit,
 				.clip = *key.clip,
 				.phase = static_cast<float>(key.phaseStep) / static_cast<float>(figurePhaseSteps(density)),
-				.turnRadians = static_cast<float>(key.turnStep) * kFullTurn / static_cast<float>(figureTurnSteps(density)),
+				.turnRadians = figureTurn(key),
 				.pins =
 					{
 						.restTop = static_cast<float>(key.restTopMillimeters) / 1000.0F,
@@ -81,6 +81,7 @@ namespace worldview {
 										   : std::optional<float>(static_cast<float>(key.handSurfaceMillimeters) / 1000.0F),
 						.handForward = static_cast<float>(key.handForwardMillimeters) / 1000.0F,
 					},
+				.cover = key.cover,
 				.level = key.level,
 				.view = assets::GameViewConfig::Get().config(),
 			};
@@ -105,6 +106,12 @@ namespace worldview {
 		return steps(kTurnStepsPerDensity, levelPixelsPerMeter, kLeastTurnSteps, kMostTurnSteps);
 	}
 
+	float figureTurn(const FigureKey& key) {
+		return key.restTurnRadians.value_or(
+			static_cast<float>(key.turnStep) * kFullTurn / static_cast<float>(figureTurnSteps(key.figure->detailLevels[key.level]))
+		);
+	}
+
 	size_t FigureKeyHash::operator()(const FigureKey& key) const {
 		size_t	   hash = std::hash<const void*>{}(key.figure);
 		const auto mix = [&hash](size_t value) { hash ^= value + 0x9E3779B97F4A7C15ULL + (hash << 6) + (hash >> 2); };
@@ -113,6 +120,8 @@ namespace worldview {
 		mix(static_cast<size_t>(static_cast<uint32_t>(key.restTopMillimeters)));
 		mix(static_cast<size_t>(static_cast<uint32_t>(key.handSurfaceMillimeters)));
 		mix(static_cast<size_t>(static_cast<uint32_t>(key.handForwardMillimeters)));
+		mix(std::hash<float>{}(key.restTurnRadians.value_or(-1.0F)));
+		mix(std::hash<const void*>{}(key.cover));
 		return hash;
 	}
 
@@ -218,14 +227,17 @@ namespace worldview {
 		const uint8_t level = assets::detailLevelFor(figure.detailLevels, frame.pixelsPerMeter);
 		const float	  density = figure.detailLevels[level];
 		const bool	  pinned = clip->hands == assets::ClipHands::Pinned && pose.handSurfaceMeters.has_value();
+		const bool	  resting = clip->lying && pose.restsOn.has_value();
 		const FigureKey key{
 			.figure = &figure,
 			.clip = clip,
 			.phaseStep = holdsOnePose(*clip) ? uint16_t{0} : stepOf(animation.phase, figurePhaseSteps(density)),
-			.turnStep = stepOf(*animation.turnRadians / kFullTurn, figureTurnSteps(density)),
-			.restTopMillimeters = clip->lying && pose.restsOn.has_value() ? millimeters(pose.restsOn->topMeters) : 0,
+			.turnStep = resting ? uint16_t{0} : stepOf(*animation.turnRadians / kFullTurn, figureTurnSteps(density)),
+			.restTopMillimeters = resting ? millimeters(pose.restsOn->topMeters) : 0,
 			.handSurfaceMillimeters = pinned ? millimeters(*pose.handSurfaceMeters) : FigureKey::kNoHandSurface,
 			.handForwardMillimeters = pinned ? millimeters(pose.handForwardMeters) : 0,
+			.restTurnRadians = resting ? std::optional<float>(ecs::easedTurn(wantedTurn, wantedTurn, 0.0F)) : std::nullopt,
+			.cover = resting ? pose.restsOn->cover : nullptr,
 			.level = level,
 		};
 
@@ -282,7 +294,7 @@ namespace worldview {
 		mine.position = mine.ground;
 		if (lying && !mine.atPosePoint) {
 			// The mesh of a lying figure is about its head; asleep where he stood, his hips stay where he stood.
-			const float turn = static_cast<float>(drawn.turnStep) * kFullTurn / static_cast<float>(figureTurnSteps(drawn.figure->detailLevels[drawn.level]));
+			const float turn = figureTurn(drawn);
 			mine.position -= glm::vec2{-std::sin(turn), std::cos(turn)} * mine.look->lyingLength;
 		}
 		mine.anchorY = mine.restingKey.value_or(assets::figureAnchorY(mine.position.y, lying, mine.mesh->frontGroundY));
@@ -347,7 +359,13 @@ namespace worldview {
 			return std::nullopt;
 		}
 		const Held& mine = found->second;
-		return Placed{.origin = frame.origin + mine.position, .position = mine.position, .anchorY = mine.anchorY, .crown = mine.mesh->crown};
+		return Placed{
+			.origin = frame.origin + mine.position,
+			.position = mine.position,
+			.anchorY = mine.anchorY,
+			.crown = mine.mesh->crown,
+			.paintsPastOutline = mine.mesh->paintsPastOutline,
+		};
 	}
 
 	FigureDrawing::Shape* FigureDrawing::shapeOf(ecs::EntityID entity) {

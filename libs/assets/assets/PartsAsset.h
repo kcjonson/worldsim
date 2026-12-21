@@ -94,6 +94,16 @@ namespace assets {
 		std::vector<AuthoredAreaShape> shapes;
 	};
 
+	/// <cover> in a <usePose>, as written.
+	struct AuthoredUseCover {
+		std::string color;
+		std::string hemColor;
+		float		hemWidthMeters = 0.0F;
+		float		hemLod = 0.0F;
+		float		upTo = 0.0F;
+		float		hangMeters = 0.0F;
+	};
+
 	/// <usePose> as written: `on` and `hands` name parts, empty for none.
 	struct AuthoredUsePose {
 		std::string				 motion;
@@ -101,6 +111,7 @@ namespace assets {
 		std::optional<float>	 facingDegrees;
 		std::string				 on;
 		std::string				 hands;
+		std::optional<AuthoredUseCover> cover;
 	};
 
 	struct PartsAuthored {

@@ -100,7 +100,11 @@ namespace ecs {
 		}
 		if (use.restTopMeters.has_value()) {
 			pose.restsOn = CreaturePose::RestsOn{
-				.defNameId = defNameId, .position = item->position, .turnRadians = item->turnRadians, .topMeters = *use.restTopMeters
+				.defNameId = defNameId,
+				.position = item->position,
+				.turnRadians = item->turnRadians,
+				.topMeters = *use.restTopMeters,
+				.cover = use.cover.has_value() ? &*use.cover : nullptr,
 			};
 		}
 		if (use.hands.has_value()) {

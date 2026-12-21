@@ -54,7 +54,14 @@ namespace {
 		void SetUp() override {
 			registerItem(kChair, assets::UsePose{.motion = "sit", .point = glm::vec2{0.0F, 0.25F}, .facingRadians = 0.0F});
 			registerItem(
-				kBed, assets::UsePose{.motion = "sleep", .point = glm::vec2{0.5F, 0.0F}, .facingRadians = -kQuarterTurn, .restTopMeters = 0.36F}
+				kBed,
+				assets::UsePose{
+					.motion = "sleep",
+					.point = glm::vec2{0.5F, 0.0F},
+					.facingRadians = -kQuarterTurn,
+					.restTopMeters = 0.36F,
+					.cover = assets::UseCover{.upTo = 0.62F},
+				}
 			);
 			registerItem(kBench, std::nullopt);
 			// A worktop 0.6 m deep behind the use area, its top at 0.85 m.
@@ -216,7 +223,7 @@ TEST_F(CreaturePoseTest, AChairSeatsHimFacingItsFront) {
 	EXPECT_FLOAT_EQ(*turned.turnRadians, kQuarterTurn) << "the item's turn faces its front";
 }
 
-// A bed lays him at its point on the top of its mattress, turned as it is.
+// A bed lays him at its point on the top of its mattress, turned as it is, under the cover its definition gives.
 TEST_F(CreaturePoseTest, ABedTurnsHimWithItAndRestsHimOnItsMattress) {
 	walkedTo(kBed, {5.0F, 5.0F}, kQuarterTurn);
 	doing(working, TaskState::Arrived);
@@ -233,4 +240,6 @@ TEST_F(CreaturePoseTest, ABedTurnsHimWithItAndRestsHimOnItsMattress) {
 	EXPECT_NEAR(metersFromSheetZero(lying.restsOn->position).y, 5.0F, 1e-4F);
 	EXPECT_FLOAT_EQ(lying.restsOn->turnRadians, kQuarterTurn);
 	EXPECT_FLOAT_EQ(lying.restsOn->topMeters, 0.36F);
+	const assets::AssetDefinition* bed = assets::AssetRegistry::Get().getDefinition(kBed);
+	EXPECT_EQ(lying.restsOn->cover, &*bed->usePose->cover);
 }

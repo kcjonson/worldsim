@@ -7,6 +7,7 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/ViewConfig.h>
+#include <ecs/ColliderEntityIndex.h>
 #include <ecs/EntityPosition.h>
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/World.h>
@@ -16,6 +17,7 @@
 #include <ecs/components/Movement.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Transform.h>
+#include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/systems/TimeSystem.h>
 
 #include <gtest/gtest.h>
@@ -28,6 +30,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <string>
 #include <numbers>
 
@@ -96,6 +99,25 @@ namespace {
 		ecs::EntityID						  colonist = ecs::kInvalidEntity;
 		ecs::ActionValues					  sleeping{.asleep = true, .motion = "sleep"};
 	};
+
+} // namespace
+
+namespace {
+
+// The placed item index filled from the entities each frame, as the navigation system's walk fills it in the game:
+// with no navigation system PlacedItemSystem empties it.
+class InstalledItems : public ecs::ISystem {
+  public:
+	void update(float /*deltaTime*/) override {
+		static_cast<void>(obstacles.refresh(*world, assets::AssetRegistry::Get()));
+		world->getSystem<ecs::PlacedItemSystem>().items().refresh(obstacles, *world, assets::AssetRegistry::Get());
+	}
+	[[nodiscard]] int		  priority() const override { return 53; }
+	[[nodiscard]] const char* name() const override { return "InstalledItems"; }
+
+  private:
+	ecs::ColliderEntityIndex obstacles;
+};
 
 } // namespace
 
@@ -358,6 +380,68 @@ TEST_F(FigureDrawingTest, ASleeperOnTheGroundLiesWhereHeStoodAndIsKeyedAtHisNear
 	EXPECT_NEAR(lying.position.x, standing.position.x - (body.value("spine") + body.value("neck")), 1e-4F) << "his head behind his hips";
 	EXPECT_NEAR(lying.position.y, standing.position.y, 1e-4F);
 	EXPECT_GT(lying.anchorY, lying.position.y) << "some joint lies nearer the viewer than his head";
+}
+
+// Asleep in a Straw Bed he is drawn under its blanket, at the bed's own turn and after the bed, from one mesh built
+// when he lies down and held while he sleeps; standing again, the blanket is not on him.
+TEST_F(FigureDrawingTest, ASleeperInABedIsUnderItsCoverAndBuildsOnce) {
+	const float				turn = 250.0F * kPi / 180.0F; // no step of a turn at any level
+	const world::WorldPoint at = kLanding + glm::vec2{10.0F, 0.0F};
+	const ecs::EntityID		bed = world.createEntity();
+	ecs::setPosition(world, bed, at);
+	world.addComponent<ecs::Rotation>(bed, ecs::Rotation{turn});
+	world.addComponent<ecs::Appearance>(bed, ecs::Appearance{"StrawBed", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+	world.registerSystem<ecs::PlacedItemSystem>();
+	world.registerSystem<InstalledItems>();
+
+	const assets::AssetDefinition* strawBed = assets::AssetRegistry::Get().getDefinition("StrawBed");
+	ASSERT_TRUE(strawBed != nullptr && strawBed->usePose.has_value() && strawBed->usePose->cover.has_value());
+	const cedar::Color blanket = strawBed->usePose->cover->color;
+	const auto		   wearsIt = [&](const assets::EntitySprite& sprite) {
+		return std::ranges::any_of(sprite.figureMesh->colors, [&](const cedar::Color& color) {
+			return std::abs(color.r - blanket.r) < 1.0e-4F && std::abs(color.g - blanket.g) < 1.0e-4F && std::abs(color.b - blanket.b) < 1.0e-4F;
+		});
+	};
+	EXPECT_FALSE(wearsIt(frame()));
+
+	ecs::setPosition(world, colonist, at + glm::vec2{0.0F, 0.8F});
+	asleepWhereHeStands();
+	ecs::ChainTarget& target = world.getComponent<ecs::Task>(colonist)->chain.stepTarget;
+	const uint32_t	  defNameId = assets::AssetRegistry::Get().getDefNameId("StrawBed");
+	target.identity = ecs::placeKey(at, defNameId);
+	target.defNameId = defNameId;
+	target.position = at;
+
+	const assets::EntitySprite lying = frame();
+	EXPECT_TRUE(wearsIt(lying));
+	EXPECT_NEAR(*animation().turnRadians, std::remainder(turn - kPi / 2.0F, 2.0F * kPi), 1e-5F);
+	float bedFront = std::numeric_limits<float>::lowest();
+	for (const assets::EntitySprite& sprite : render.getRenderData()) {
+		if (sprite.itemLayout != nullptr) {
+			bedFront = std::max(bedFront, sprite.anchorY);
+		}
+	}
+	EXPECT_EQ(lying.anchorY, std::nextafter(bedFront, bedFront + 1.0F)) << "he and the blanket over him are drawn after the whole bed";
+	// The cloth is the mattress's own rectangle at the bed's turn, not at a step of a turn: its foot corners are where
+	// the mattress's are, 1.69 m from his head and 0.41 m either side.
+	const glm::vec2 alongBed{std::cos(turn), std::sin(turn)};
+	const glm::vec2 acrossBed{-std::sin(turn), std::cos(turn)};
+	const float		heightRatio = assets::GameViewConfig::Get().config().heightRatio;
+	for (const float side : {-0.41F, 0.41F}) {
+		const glm::vec2 corner = alongBed * 1.69F + acrossBed * side - glm::vec2{0.0F, 0.36F * heightRatio};
+		float			nearest = std::numeric_limits<float>::max();
+		for (const auto& vertex : lying.figureMesh->vertices) {
+			nearest = std::min(nearest, glm::distance(glm::vec2{vertex.x, vertex.y}, corner));
+		}
+		EXPECT_LT(nearest, 0.03F) << "a corner of the cloth at the mattress's foot";
+	}
+	for (int later = 0; later < 3; ++later) {
+		EXPECT_TRUE(wearsIt(frame()));
+		EXPECT_EQ(render.figureCounters().meshesRebuilt, 0U) << "held while he sleeps";
+	}
+
+	world.getComponent<ecs::Task>(colonist)->state = ecs::TaskState::Pending;
+	EXPECT_FALSE(wearsIt(frame())) << "up again, he is out of it";
 }
 
 // Beside a bed, between its back and front edges with an arm over its end, he is drawn after it and is found at

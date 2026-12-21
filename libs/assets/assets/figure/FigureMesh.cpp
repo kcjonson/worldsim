@@ -2,6 +2,7 @@
 
 #include "assets/ConvexFill.h"
 #include "assets/DetailLevels.h"
+#include "assets/FaceTone.h"
 #include "assets/PartsAsset.h"
 #include "assets/StrokeBands.h"
 #include "assets/ViewProjection.h"
@@ -47,6 +48,18 @@ namespace assets {
 		// A rim's corner that turns more than 60 degrees (the cosine of the turn under this) is rounded, not mitred, so
 		// a sharp end does not grow a spike.
 		constexpr float kRoundCornerCosine = 0.5F;
+		// A cover's cloth stands this far off what the figure wears, and falls from the body to what he lies on over
+		// this share of the body's height there.
+		constexpr float kClothStandOff = 0.012F;
+		constexpr float kClothFall = 0.4F;
+		// Where it comes down beside him it stays this far inside the edge of what he lies on.
+		constexpr float kClothEdgeInset = 0.03F;
+		// A cover's edge is on the cut when it is this near it.
+		constexpr float kOnCutMeters = 1.0e-4F;
+		// A side of what he lies on is seen when its outward normal has more than this down the screen.
+		constexpr float kSideSeen = 0.02F;
+		// The opening under a hem reaches this far back past the cut, so no sliver of cloth is left along it.
+		constexpr float kOpeningPastCut = 0.05F;
 
 		float smoothStep(float low, float high, float value) {
 			const float share = std::clamp((value - low) / (high - low), 0.0F, 1.0F);
@@ -224,6 +237,19 @@ namespace assets {
 			std::vector<Chunk> chunks; ///< in painting order
 			const BodyPartDef* def = nullptr;
 			bool			   drawn = false;
+			bool			   upperBody = false; ///< the torso or a part of an arm
+			bool			   covered = false;	  ///< wholly under a cover, which is drawn in its place
+		};
+
+		/// The cloth of what a lying figure rests on, spread over him (section 4.12).
+		struct Cloth {
+			Ring			  sheet;	  ///< flat on what he lies on, from its foot to the cut across his chest
+			std::vector<Ring> sides;	  ///< where it hangs down the sides the viewer sees
+			std::vector<float> sideTones;
+			Ring			  edge;		  ///< the sheet's outline less the cut, an open line
+			std::vector<Ring> tents;	  ///< the cloth lifted over his trunk and arms, and over his legs
+			std::vector<Ring> hem;		  ///< the band along the cut's edge, over him and across the sheet
+			Ring			  opening;	  ///< where the viewer sees in under the hem; empty when it faces away
 		};
 
 		/// A joint where two parts of one colour meet with no rim between them.
@@ -251,6 +277,7 @@ namespace assets {
 			glm::vec2		  crown{0.0F, std::numeric_limits<float>::max()};
 			float			  frontGroundY = std::numeric_limits<float>::lowest();
 			int				  loops = 0;
+			bool			  paintsPastOutline = false;
 
 		  private:
 			[[nodiscard]] bool	draws(float lod) const { return drawnAt(lod, pixelsPerMeter); }
@@ -268,6 +295,10 @@ namespace assets {
 			}
 
 			void				  cutPart(Part& part, const DressedBone& dressed);
+			[[nodiscard]] std::vector<Segment> segmentsOf(const LoftGeometry& geometry) const;
+			void				  spreadCover(const FigurePose& pose, std::span<const DressedBone> dressed, size_t neckIndex);
+			[[nodiscard]] std::vector<Ring> clothPieces(Ring shape) const;
+			void				  drawCover();
 			[[nodiscard]] Chunk*  chunkAt(Part& part, glm::vec3 point) const;
 			void				  drawPart(size_t index);
 			void				  drawDecals(const Part& part, const Chunk& chunk);
@@ -284,6 +315,7 @@ namespace assets {
 			std::vector<std::vector<SectionKey>> keys; ///< by bone, the keys this level keeps
 			std::vector<Part>	  parts;
 			std::vector<Seam>	  seams;
+			std::optional<Cloth>  cloth;
 			/// How far a rim reaches past its shape: as far as the outline round a placed part or a wall does, and no less
 			/// than the view's least line width where the level holds it.
 			float				  rimWidth = 0.0F;
@@ -297,47 +329,292 @@ namespace assets {
 			}
 		}
 
+		std::vector<Segment> Builder::segmentsOf(const LoftGeometry& geometry) const {
+			std::vector<Ring> rings;
+			std::vector<Ring> lit;
+			rings.reserve(geometry.rings.size());
+			lit.reserve(geometry.rings.size());
+			for (const std::vector<glm::vec3>& ring : geometry.rings) {
+				Ring& screen = rings.emplace_back();
+				screen.reserve(ring.size());
+				for (const glm::vec3 point : ring) {
+					screen.push_back(project(point));
+				}
+				const Box		box = boxOf(screen);
+				const glm::vec2 centre = (box.low + box.high) / 2.0F;
+				const glm::vec2 half = (box.high - box.low) / 2.0F;
+				Ring&			pulled = lit.emplace_back();
+				pulled.reserve(screen.size());
+				for (const glm::vec2 point : screen) {
+					pulled.push_back(centre + (point - centre) * kLitShrink - kLitShift * half);
+				}
+			}
+			const auto hullOfBoth = [](const Ring& first, const Ring& second) {
+				Ring both;
+				both.reserve(first.size() + second.size());
+				both.insert(both.end(), first.begin(), first.end());
+				both.insert(both.end(), second.begin(), second.end());
+				return convexHull(std::move(both));
+			};
+			std::vector<Segment> segments;
+			segments.reserve(rings.size());
+			for (size_t ring = 0; ring + 1 < rings.size(); ++ring) {
+				Segment& segment = segments.emplace_back();
+				segment.hull = hullOfBoth(rings[ring], rings[ring + 1]);
+				segment.lit = hullOfBoth(lit[ring], lit[ring + 1]);
+				segment.hullBox = boxOf(segment.hull);
+				segment.centre = (geometry.centres[ring] + geometry.centres[ring + 1]) / 2.0F;
+			}
+			return segments;
+		}
+
+		void Builder::spreadCover(const FigurePose& pose, std::span<const DressedBone> dressed, size_t neckIndex) {
+			const UseCover& cover = *args.cover;
+			const glm::vec3 hips = pose.joints[kRootJoint];
+			const glm::vec3 neck = pose.joints[kSpineTopJoint];
+			const glm::vec2 spine = glm::vec2(hips - neck);
+			if (glm::length(spine) < kOnCutMeters) {
+				return;
+			}
+			// The cut is the line across him at `upTo` of his spine; the cloth lies on the side his feet are.
+			const glm::vec2 toFeet = glm::normalize(spine);
+			const glm::vec2 acrossBed{-toFeet.y, toFeet.x};
+			const glm::vec2 cut = glm::vec2(glm::mix(hips, neck, cover.upTo));
+			const float		top = args.pins.restTop;
+			const auto		past = [&](glm::vec2 point) { return glm::dot(point - cut, toFeet); };
+			const auto		along = [&](glm::vec2 point) { return glm::dot(point - cut, acrossBed); };
+			const auto		onGround = [&](float at, float height) { return glm::vec3{cut + acrossBed * at, height}; };
+
+			Cloth		spread;
+			const float cosine = std::cos(args.turnRadians);
+			const float sine = std::sin(args.turnRadians);
+			Ring		footprint;
+			for (const glm::vec2 point : cover.outline) {
+				footprint.push_back({point.x * cosine - point.y * sine, point.x * sine + point.y * cosine});
+			}
+			const Ring ground = clipToLine(footprint, cut, cut + acrossBed, -1.0F);
+			if (ground.size() < 3) {
+				return;
+			}
+			const float turnSign = signedArea(ground) >= 0.0F ? 1.0F : -1.0F;
+			size_t		afterCut = 0;
+			bool		hasCut = false;
+			for (size_t point = 0; point < ground.size(); ++point) {
+				const glm::vec2 from = ground[point];
+				const glm::vec2 to = ground[(point + 1) % ground.size()];
+				spread.sheet.push_back(project({from, top}));
+				if (std::abs(past(from)) < kOnCutMeters && std::abs(past(to)) < kOnCutMeters) {
+					afterCut = (point + 1) % ground.size();
+					hasCut = true;
+					continue;
+				}
+				const glm::vec2 edge = to - from;
+				const glm::vec2 outward = glm::vec2{edge.y, -edge.x} * (turnSign / std::max(glm::length(edge), kOnCutMeters));
+				if (cover.hangMeters > 0.0F && outward.y > kSideSeen) {
+					spread.sides.push_back({project({from, top}), project({to, top}), project({to, top - cover.hangMeters}), project({from, top - cover.hangMeters})});
+					spread.sideTones.push_back(faceTone(outward, view));
+				}
+			}
+			for (size_t point = 0; point < ground.size(); ++point) {
+				spread.edge.push_back(spread.sheet[(afterCut + point) % ground.size()]);
+			}
+			if (!hasCut) {
+				spread.edge.push_back(spread.edge.front());
+			}
+
+			float low = std::numeric_limits<float>::max();
+			float high = std::numeric_limits<float>::lowest();
+			for (const glm::vec2 point : ground) {
+				low = std::min(low, along(point));
+				high = std::max(high, along(point));
+			}
+
+			// The cloth over each part past the cut, and the section of them all on the cut, which the hem follows.
+			Ring							   trunk;
+			Ring							   legs;
+			std::vector<glm::vec2>			   section; ///< how far along the cut, and how high
+			const auto						   liftOver = [&](Ring& tent, const std::vector<glm::vec3>& ring, glm::vec3 centre, bool onCut) {
+				  float half = 0.0F;
+				  for (const glm::vec3 point : ring) {
+					  half = std::max(half, std::abs(along(glm::vec2(point)) - along(glm::vec2(centre))));
+					  if (onCut) {
+						  section.emplace_back(along(glm::vec2(point)), point.z);
+					  }
+				  }
+				  // The cloth falls from the part to what he lies on, a little way out from it.
+				  const float reach = half + kClothFall * std::max(centre.z - top, 0.0F);
+				  for (const float side : {-1.0F, 1.0F}) {
+					  const float at = std::clamp(along(glm::vec2(centre)) + side * reach, low + kClothEdgeInset, high - kClothEdgeInset);
+					  tent.push_back(project({glm::vec2(centre) + acrossBed * (at - along(glm::vec2(centre))), top}));
+					  if (onCut) {
+						  section.emplace_back(at, top);
+					  }
+				  }
+			};
+			for (size_t index = 0; index < parts.size(); ++index) {
+				Part& part = parts[index];
+				if (index == neckIndex) {
+					continue;
+				}
+				const float startPast = past(glm::vec2(part.spec.start));
+				const float endPast = past(glm::vec2(part.spec.start + part.spec.along * part.spec.length));
+				if (startPast <= 0.0F && endPast <= 0.0F) {
+					continue;
+				}
+				float from = 0.0F;
+				float to = 1.0F;
+				if (startPast < 0.0F) {
+					from = startPast / (startPast - endPast);
+				} else if (endPast < 0.0F) {
+					to = startPast / (startPast - endPast);
+				} else {
+					part.covered = true;
+				}
+				float worn = 0.0F;
+				for (const PartLayer& layer : dressed[part.bone].layers) {
+					worn = std::max({worn, layer.standOff.start, layer.standOff.end});
+				}
+				const float		   off = worn + kClothStandOff;
+				const LoftGeometry geometry = loftGeometry(part.spec, from, to, {.from = from, .to = to, .start = off, .end = off}, detail);
+				Ring&			   tent = part.upperBody ? trunk : legs;
+				for (size_t ring = 0; ring < geometry.rings.size(); ++ring) {
+					const bool onCut = (from > 0.0F && ring == 0) || (to < 1.0F && ring + 1 == geometry.rings.size());
+					liftOver(tent, geometry.rings[ring], geometry.centres[ring], onCut);
+					if (!onCut) {
+						for (const glm::vec3 point : geometry.rings[ring]) {
+							tent.push_back(project(point));
+						}
+					}
+				}
+			}
+
+			// The hem: across the sheet to the cloth's foot beside him, over him by the upper side of the section, and on
+			// across the sheet, a band from the cut onto the cloth.
+			std::ranges::sort(section, [](glm::vec2 first, glm::vec2 second) { return first.x < second.x || (first.x == second.x && first.y < second.y); });
+			std::vector<glm::vec2> over;
+			for (const glm::vec2 point : section) {
+				while (over.size() >= 2) {
+					const glm::vec2 before = over[over.size() - 2];
+					const glm::vec2 last = over.back();
+					if ((last.x - before.x) * (point.y - before.y) - (last.y - before.y) * (point.x - before.x) < 0.0F) {
+						break;
+					}
+					over.pop_back();
+				}
+				over.push_back(point);
+			}
+			if (hasCut) {
+				low = std::min(along(ground[afterCut]), along(ground[(afterCut + ground.size() - 1) % ground.size()]));
+				high = std::max(along(ground[afterCut]), along(ground[(afterCut + ground.size() - 1) % ground.size()]));
+			}
+			Ring arch;
+			for (const glm::vec2 point : over) {
+				arch.push_back(project(onGround(point.x, point.y)));
+				trunk.push_back(arch.back());
+			}
+			// With his head toward the viewer the hem's arch is open to him: what is under it is the figure, not cloth.
+			if (toFeet.y < 0.0F && arch.size() >= 3) {
+				arch.push_back(project(onGround(over.front().x, top) - glm::vec3{toFeet * kOpeningPastCut, 0.0F}));
+				arch.push_back(project(onGround(over.back().x, top) - glm::vec3{toFeet * kOpeningPastCut, 0.0F}));
+				spread.opening = convexHull(std::move(arch));
+			}
+			if (hasCut && (over.empty() || low < over.front().x)) {
+				over.insert(over.begin(), {low, top});
+			}
+			if (hasCut && (over.size() < 2 || high > over.back().x)) {
+				over.emplace_back(high, top);
+			}
+			const glm::vec3 band{toFeet * cover.hemWidthMeters, 0.0F};
+			for (size_t point = 0; point + 1 < over.size(); ++point) {
+				const glm::vec3 from = onGround(over[point].x, over[point].y);
+				const glm::vec3 to = onGround(over[point + 1].x, over[point + 1].y);
+				spread.hem.push_back({project(from), project(to), project(to + band), project(from + band)});
+			}
+			for (Ring* tent : {&trunk, &legs}) {
+				if (tent->size() >= 3) {
+					spread.tents.push_back(convexHull(std::move(*tent)));
+				}
+			}
+			cloth = std::move(spread);
+		}
+
+		std::vector<Ring> Builder::clothPieces(Ring shape) const {
+			if (cloth->opening.size() < 3) {
+				return {std::move(shape)};
+			}
+			return convexDifference(std::move(shape), cloth->opening);
+		}
+
+		void Builder::drawCover() {
+			const UseCover&	   cover = *args.cover;
+			const BodyPartDef& torso = *parts.front().def;
+			const bool		   rimmed = draws(torso.rimLod);
+			const cedar::Color rimColor = view.outlineColor;
+
+			paintsPastOutline = true;
+			for (const Ring& piece : clothPieces(cloth->sheet)) {
+				appendConvexFill(piece, cover.color, work);
+			}
+			for (size_t side = 0; side < cloth->sides.size(); ++side) {
+				appendConvexFill(cloth->sides[side], shaded(cover.color, cloth->sideTones[side]), work);
+			}
+			if (rimmed) {
+				// Centred on its edge, as the outline of the part it lies on is.
+				stroke(cloth->edge, rimColor, view.outlineWidthMeters, false);
+				for (const Ring& side : cloth->sides) {
+					stroke(side, rimColor, view.outlineWidthMeters, true);
+				}
+			}
+
+			// Every tent's rim before any tent's fill, so they read as one cloth.
+			std::vector<Ring> pieces;
+			for (const Ring& tent : cloth->tents) {
+				for (Ring& piece : clothPieces(tent)) {
+					pieces.push_back(std::move(piece));
+				}
+			}
+			std::vector<Ring> rims;
+			for (const Ring& piece : pieces) {
+				rims.push_back(grown(piece, rimWidth));
+				if (rimmed) {
+					appendConvexFill(rims.back(), rimColor, work);
+				}
+			}
+			const bool twoTone = draws(torso.toneLod);
+			for (const Ring& piece : pieces) {
+				appendConvexFill(piece, twoTone ? shaded(cover.color, args.figure.shade) : cover.color, work);
+			}
+			if (twoTone) {
+				// A tent's lit tone is the tent drawn in to its middle and up and left, as a part's lit ring is.
+				for (const Ring& tent : cloth->tents) {
+					const Box		box = boxOf(tent);
+					const glm::vec2 centre = (box.low + box.high) / 2.0F;
+					const glm::vec2 half = (box.high - box.low) / 2.0F;
+					Ring			lit;
+					lit.reserve(tent.size());
+					for (const glm::vec2 point : tent) {
+						lit.push_back(centre + (point - centre) * kLitShrink - kLitShift * half);
+					}
+					for (const Ring& piece : clothPieces(clipConvex(std::move(lit), tent))) {
+						appendConvexFill(piece, cover.color, work);
+					}
+				}
+			}
+			if (cover.hemWidthMeters > 0.0F && draws(cover.hemLod)) {
+				for (const Ring& band : cloth->hem) {
+					appendConvexFill(band, cover.hemColor, work);
+				}
+			}
+			hulls.insert(hulls.end(), std::make_move_iterator(rims.begin()), std::make_move_iterator(rims.end()));
+		}
+
 		void Builder::cutPart(Part& part, const DressedBone& dressed) {
 			for (const PartStretch& stretch : dressed.stretches) {
 				Chunk& chunk = part.chunks.emplace_back();
 				chunk.layer = &dressed.layers[stretch.layer];
 				chunk.from = stretch.from;
 				chunk.to = stretch.to;
-				const LoftGeometry geometry = loftGeometry(part.spec, stretch.from, stretch.to, chunk.layer->standOff, detail);
-				std::vector<Ring>  rings;
-				std::vector<Ring>  lit;
-				rings.reserve(geometry.rings.size());
-				lit.reserve(geometry.rings.size());
-				for (const std::vector<glm::vec3>& ring : geometry.rings) {
-					Ring& screen = rings.emplace_back();
-					screen.reserve(ring.size());
-					for (const glm::vec3 point : ring) {
-						screen.push_back(project(point));
-					}
-					const Box		box = boxOf(screen);
-					const glm::vec2 centre = (box.low + box.high) / 2.0F;
-					const glm::vec2 half = (box.high - box.low) / 2.0F;
-					Ring&			pulled = lit.emplace_back();
-					pulled.reserve(screen.size());
-					for (const glm::vec2 point : screen) {
-						pulled.push_back(centre + (point - centre) * kLitShrink - kLitShift * half);
-					}
-				}
-				const auto hullOfBoth = [](const Ring& first, const Ring& second) {
-					Ring both;
-					both.reserve(first.size() + second.size());
-					both.insert(both.end(), first.begin(), first.end());
-					both.insert(both.end(), second.begin(), second.end());
-					return convexHull(std::move(both));
-				};
-				chunk.segments.reserve(rings.size());
-				for (size_t ring = 0; ring + 1 < rings.size(); ++ring) {
-					Segment& segment = chunk.segments.emplace_back();
-					segment.hull = hullOfBoth(rings[ring], rings[ring + 1]);
-					segment.lit = hullOfBoth(lit[ring], lit[ring + 1]);
-					segment.hullBox = boxOf(segment.hull);
-					segment.centre = (geometry.centres[ring] + geometry.centres[ring + 1]) / 2.0F;
-				}
+				chunk.segments = segmentsOf(loftGeometry(part.spec, stretch.from, stretch.to, chunk.layer->standOff, detail));
 			}
 			// Nearer stretches cover farther ones: along the bone when it points toward the viewer, else against it.
 			if (glm::dot(part.spec.along, ray) < 0.0F) {
@@ -710,6 +987,7 @@ namespace assets {
 			const int		trunkGroup = 0;
 			{
 				OrderPart& torso = addPart(SkeletonDef::kSpineBone, hips - spineUp * skeleton.spineBelow, neck, true);
+				parts.back().upperBody = true;
 				torso.group = trunkGroup;
 				torso.torso = true;
 				torso.trunk = true;
@@ -738,6 +1016,7 @@ namespace assets {
 						OrderPart&	 proxies = addPart(
 							  SkeletonDef::limbBone(limb, bone), pose.joints[limbJoint(limb, side, bone)], pose.joints[limbJoint(limb, side, bone + 1)], false
 						  );
+						parts.back().upperBody = arm;
 						proxies.group = 1 + static_cast<int>(limb * 2 + side);
 						proxies.arm = arm;
 						proxies.trunk = !arm && bone == 0;
@@ -762,12 +1041,29 @@ namespace assets {
 			// The neck's top is inside the head, so the head is over it at any pose: judged by their spheres, a sleeper with
 			// his head up the screen had his neck drawn over his chin.
 			order.push_back({.proxies = {{pose.joints[kHeadJoint], 0.13F * body.headScale}}, .after = {neckIndex}});
+			if (args.cover != nullptr && args.clip.lying) {
+				spreadCover(pose, dressed, neckIndex);
+			}
+			const size_t coverIndex = order.size();
+			if (cloth.has_value()) {
+				// A cover is over every part it reaches, and the head, which it stops short of, is over it.
+				OrderPart& over = order.emplace_back();
+				over.proxies = {{glm::mix(hips, neck, args.cover->upTo), body.value("shoulderOffset")}, {hips, body.value("hipHalf")}};
+				for (size_t index = 0; index < headIndex; ++index) {
+					if (index != neckIndex) {
+						over.after.push_back(index);
+					}
+				}
+				order[headIndex].after.push_back(coverIndex);
+			}
 			const PartOrder sorted = orderParts(order, view);
 			loops = sorted.loops;
 			for (const size_t index : sorted.order) {
 				if (index == headIndex) {
 					drawHead(pose);
-				} else {
+				} else if (index == coverIndex) {
+					drawCover();
+				} else if (!parts[index].covered) {
 					drawPart(index);
 				}
 			}
@@ -800,6 +1096,7 @@ namespace assets {
 			result.maxX = std::max(result.maxX, vertex.x);
 		}
 		result.orderLoops = builder.loops;
+		result.paintsPastOutline = builder.paintsPastOutline;
 		if (args.outlineHulls) {
 			const uint8_t reference = referenceDetailLevel(args.figure.detailLevels);
 			if (reference == args.level) {
