@@ -17,6 +17,7 @@
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/StorageConfiguration.h>
+#include <ecs/ChunkHolding.h>
 #include <ecs/EntityPosition.h>
 #include <ecs/PointText.h>
 #include <ecs/components/Transform.h>
@@ -508,7 +509,7 @@ namespace world_sim {
 	PlacementSystem::spawnCrate(const std::string& defName, world::WorldPoint station, const std::vector<ecs::GroundOccupant>& occupants) {
 		const world::WorldPoint spot = crateSetDownSpot(station, occupants);
 		const ecs::EntityID		entity = spawnEntity(defName, spot, 0);
-		ecsWorld->addComponent<ecs::Packaged>(entity, ecs::Packaged{});
+		ecs::package(*ecsWorld, entity, ecs::Packaged{});
 		LOG_INFO(Game, "Crated '%s' at %s, awaiting placement", defName.c_str(), ecs::pointText(spot).c_str());
 		return entity;
 	}
@@ -828,6 +829,10 @@ namespace world_sim {
 			);
 		} else {
 			LOG_INFO(Game, "Spawned '%s' at %s", defName.c_str(), ecs::pointText(point).c_str());
+		}
+		// Furniture of every kind holds the chunks under it, a station or a storage container or a plain piece.
+		if (assetDef != nullptr && assetDef->parts != nullptr) {
+			ecs::holdAsItem(*ecsWorld, entity);
 		}
 
 		// Harvestables with a resource pool need that pool seeded, as a placed chunk seeds its own from the chunk's

@@ -7,6 +7,7 @@
 #include "../GoalTaskRegistry.h"
 #include "../PointText.h"
 #include "../StorageChanges.h"
+#include "../ChunkHolding.h"
 #include "../EntityPosition.h"
 #include <construction/StructureFrame.h>
 #include "../components/Location.h"
@@ -61,6 +62,8 @@ namespace ecs {
 			return world::WorldGrid::active().chunksCovering(site.frame.point(site.lowest) + (-widening), size);
 		}
 	} // namespace
+
+	float siteScanReachMeters() { return nav::placedObstacleReachMeters(assets::AssetRegistry::Get()); }
 
 	ConstructionDecision decideConstructionPhase(const StructureBlueprint& blueprint, bool footprintClear, bool materialsComplete) {
 		ConstructionDecision decision;
@@ -278,7 +281,7 @@ namespace ecs {
 			world::WorldPoint point;
 		};
 		const auto&			  assetRegistry = assets::AssetRegistry::Get();
-		const float			  reach = nav::placedObstacleReachMeters(assetRegistry);
+		const float			  reach = siteScanReachMeters();
 		std::vector<Standing> standing;
 		for (const FootprintBounds& site : m_sitesEnteringConstruction) {
 			const SiteBox box = siteBoxOf(site, reach);
@@ -509,8 +512,7 @@ namespace ecs {
 			return scan;
 		}
 
-		// Widened by the farthest any collider's outline reaches: a trunk standing outside may have its foot on the site.
-		const float reach = nav::placedObstacleReachMeters(assetRegistry);
+		const float reach = siteScanReachMeters();
 		const SiteBox box = siteBoxOf(bounds, reach);
 		for (const world::ChunkCoordinate& coord : chunksUnder(bounds, reach)) {
 			// A chunk whose flora isn't placed yet may hold a blocker: not known clear, so the site waits.
@@ -1027,6 +1029,7 @@ namespace ecs {
 		// Finish the work and flip the phase exactly as the last Build tick would.
 		blueprint.workDone = blueprint.workTotal;
 		blueprint.phase = StructureBlueprint::BuildPhase::Complete;
+		holdAsBuilt(*world, entity);
 
 		// Retire every goal this blueprint owns (umbrella + children) so no Build goal lingers.
 		resetBlueprintGoals(entity);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ChunkHolding.h"
 #include "ChunkHolds.h"
 #include "ISystem.h"
 #include "Registry.h"
@@ -9,6 +10,7 @@
 #include <cassert>
 #include <chrono>
 #include <functional>
+#include <type_traits>
 #include <memory>
 #include <typeindex>
 #include <unordered_map>
@@ -104,9 +106,13 @@ public:
         return registry.hasComponent<T>(entity);
     }
 
-    /// Remove a component from an entity
+    /// Remove a component from an entity. Removing a ChunkHolder gives its chunks back, as destroying the entity does;
+    /// the check is made when the type is compiled, so removing any other component costs nothing more.
     template <typename T>
     void removeComponent(EntityID entity) {
+        if constexpr (std::is_same_v<T, ChunkHolder>) {
+            holdRegistry.release(entity);
+        }
         registry.removeComponent<T>(entity);
     }
 
@@ -228,7 +234,7 @@ public:
             system->endTick();
         }
         // Debug only: a holder whose chunks don't match its position was moved by a write that skipped setPosition.
-        assert(holdRegistry.strayHolders(*this).empty() && "a chunk holder moved without setPosition");
+        assert(holdRegistry.strayHolders(*this).empty() && "a chunk holder moved without setPosition, or its ChunkHolder was written without setChunkHolder");
     }
 
     /// Get timing information from last update (for profiling)
