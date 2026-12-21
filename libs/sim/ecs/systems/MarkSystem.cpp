@@ -7,6 +7,7 @@
 #include "../World.h"
 #include "../WorldSource.h"
 #include "../components/Inventory.h"
+#include "../components/Location.h"
 #include "../components/Memory.h"
 #include "../components/SourceReachMemo.h"
 
@@ -15,6 +16,8 @@
 #include <assets/placement/PlacementExecutor.h>
 #include <cedar/utils/Log.h>
 
+#include <algorithm>
+#include <optional>
 #include <utility>
 
 namespace ecs {
@@ -63,23 +66,111 @@ namespace ecs {
 		marks.settle(creature);
 	}
 
-	bool MarkSystem::targetGone(const Mark& mark) const {
+	bool MarkSystem::targetGone(const Mark& mark) {
+		++readCount.targets;
 		if (const MoverKey* creature = mark.creature()) {
 			return !world->isAlive(creature->entity);
 		}
 		if (placementExecutor == nullptr) {
 			return false;
 		}
+		const PlaceKey&				 thing = std::get<PlaceKey>(mark.target);
 		const world::ChunkCoordinate coord = mark.position.chunk();
-		const assets::SpatialIndex*  index = placementExecutor->getChunkIndex(coord);
+		const assets::SpatialIndex*	 index = placementExecutor->getChunkIndex(coord);
 		if (index == nullptr) {
 			return false;
 		}
-		return !index->contains(
-				   assets::metersInChunk(placementExecutor->placedGrid(), coord, mark.position),
-				   assets::AssetRegistry::Get().getDefName(mark.defNameId)
-			   ) &&
-			   !spawned.holds(std::get<PlaceKey>(mark.target));
+		if (index->contains(
+				assets::metersInChunk(placementExecutor->placedGrid(), coord, mark.position),
+				assets::AssetRegistry::Get().getDefName(mark.defNameId)
+			)) {
+			heldBySpawned.erase(thing);
+			return false;
+		}
+		if (spawned.holds(thing)) {
+			heldBySpawned.insert(thing);
+			return false;
+		}
+		heldBySpawned.erase(thing);
+		return true;
+	}
+
+	uint64_t MarkSystem::indexVersionOf(world::ChunkCoordinate chunk) const {
+		const assets::SpatialIndex* index = placementExecutor->getChunkIndex(chunk);
+		return index != nullptr ? index->version() : 0;
+	}
+
+	void MarkSystem::addCreatureMarks(std::vector<MarkTarget>& targets) const {
+		// Creatures' marks follow every placed thing's in the map.
+		for (auto found = marks.all().lower_bound(MarkTarget{MoverKey{}}); found != marks.all().end(); ++found) {
+			targets.push_back(found->first);
+		}
+	}
+
+	void MarkSystem::settleGone(const std::vector<MarkTarget>& unread) {
+		std::vector<MarkTarget> gone;
+		const auto				check = [&](const MarkTarget& target) {
+			 const Mark* mark = marks.find(target);
+			 if (mark == nullptr) {
+				 if (const auto* thing = std::get_if<PlaceKey>(&target)) {
+					 heldBySpawned.erase(*thing);
+				 }
+				 return;
+			 }
+			 if (mark->owner() == MarkOwner::Player && targetGone(*mark)) {
+				 gone.push_back(target);
+			 }
+		};
+
+		// A placement index wired or swapped says nothing of what was checked against another.
+		bool indexSwapped = false;
+		if (indexCheckedWith != placementExecutor) {
+			indexCheckedWith = placementExecutor;
+			chunkVersions.clear();
+			indexSwapped = true;
+		}
+		for (const MarkTarget& target : unread) {
+			const Mark* mark = marks.find(target);
+			if (mark != nullptr && placementExecutor != nullptr && !mark->creature()) {
+				// Checked against the index as it is now, so its chunk is looked at again only once that index changes.
+				chunkVersions.try_emplace(mark->position.chunk(), indexVersionOf(mark->position.chunk()));
+			}
+			check(target);
+		}
+		if (placementExecutor != nullptr && (indexSwapped || placementExecutor->indexRevision() != indexRevisionSeen)) {
+			indexRevisionSeen = placementExecutor->indexRevision();
+			const auto& byChunk = marks.placedByChunk();
+			std::erase_if(chunkVersions, [&](const auto& entry) { return !byChunk.contains(entry.first); });
+			for (const auto& [chunk, things] : byChunk) {
+				const uint64_t version = indexVersionOf(chunk);
+				const auto [seen, added] = chunkVersions.try_emplace(chunk, version);
+				if (!added && seen->second == version) {
+					continue;
+				}
+				seen->second = version;
+				for (const PlaceKey& thing : things) {
+					check(thing);
+				}
+			}
+		}
+		if (spawned.version() != spawnedVersionSeen) {
+			spawnedVersionSeen = spawned.version();
+			const std::vector<PlaceKey> held(heldBySpawned.begin(), heldBySpawned.end());
+			for (const PlaceKey& thing : held) {
+				check(thing);
+			}
+		}
+		if (const uint64_t locations = world->revisionOf<Location>(); locations != locationsSeen) {
+			locationsSeen = locations;
+			std::vector<MarkTarget> creatures;
+			addCreatureMarks(creatures);
+			for (const MarkTarget& creature : creatures) {
+				check(creature);
+			}
+		}
+		for (const MarkTarget& target : gone) {
+			marks.settle(target);
+		}
 	}
 
 	const SpawnedHarvestables& MarkSystem::spawnedHarvestables() {
@@ -87,26 +178,34 @@ namespace ecs {
 		return spawned;
 	}
 
-	void MarkSystem::gatherColony(Colony& colony) const {
+	std::vector<MarkSystem::Member> MarkSystem::gatherColony() const {
+		std::vector<Member> colony;
 		for (auto [entity, memory, inventory] : world->view<Memory, Inventory>()) {
 			if (isColonyMember(*world, entity)) {
-				colony.members.push_back(
-					{.memory = &memory, .inventory = &inventory, .reach = world->getComponent<SourceReachMemo>(entity)}
+				colony.push_back(
+					{.entity = entity, .memory = &memory, .inventory = &inventory, .reach = world->getComponent<SourceReachMemo>(entity)}
 				);
 			}
 		}
+		return colony;
+	}
+
+	bool MarkSystem::colonyHolds(const std::vector<Member>& colony, const std::string& tool) const {
+		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		return std::ranges::any_of(colony, [&](const Member& member) { return inventoryHoldsToolType(*member.inventory, registry, tool); });
 	}
 
 	// Each wait is the decision's own gate, asked of the colony as a whole: the tool gate (holdsToolToCut's toolToCut),
 	// regrowth (worldSourceRegrowingUntil), and the reach verdict (SourceReachMemo::hasVerdict). A creature waits to be
 	// seen and for a way to it, its verdict under its own key (creatureVerdictKey); no tool hunts it yet, and it regrows
 	// nothing.
-	MarkWait MarkSystem::waitOf(const Mark& mark, Colony& colony, double now) const {
+	MarkWait MarkSystem::waitOf(const Mark& mark, const std::vector<Member>& colony, double now) {
+		++readCount.waits;
 		if (const MoverKey* creature = mark.creature()) {
 			const PlaceKey verdict = creatureVerdictKey(creature->entity);
 			bool		   seen = false;
 			bool		   wayKnown = false;
-			for (const Colony::Member& member : colony.members) {
+			for (const Member& member : colony) {
 				if (member.memory->knowsDynamicEntity(creature->entity)) {
 					seen = true;
 					wayKnown = wayKnown || member.reach == nullptr || !member.reach->hasVerdict(verdict);
@@ -118,7 +217,7 @@ namespace ecs {
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		bool						 known = false;
 		bool						 wayKnown = false;
-		for (const Colony::Member& member : colony.members) {
+		for (const Member& member : colony) {
 			if (member.memory->getWorldEntity(target) == nullptr) {
 				continue;
 			}
@@ -130,41 +229,125 @@ namespace ecs {
 		}
 		const std::string& tool = toolToCut(registry.getDefinitionById(mark.defNameId));
 		if (!tool.empty()) {
-			auto [held, asked] = colony.toolHeld.try_emplace(tool, false);
+			auto [held, asked] = toolsHeld.try_emplace(tool, false);
 			if (asked) {
-				for (const Colony::Member& member : colony.members) {
-					if (inventoryHoldsToolType(*member.inventory, registry, tool)) {
-						held->second = true;
-						break;
-					}
-				}
+				held->second = colonyHolds(colony, tool);
 			}
 			if (!held->second) {
 				return MarkWait::NeedsTool;
 			}
 		}
-		// A region's cut removes the thing whether it is ripe or not.
-		if (mark.owner() == MarkOwner::Player && placementExecutor != nullptr && placementExecutor->regrowthEntryCount() > 0 &&
-			worldSourceRegrowingUntil(*placementExecutor, mark.defNameId, mark.position, now).has_value()) {
-			return MarkWait::NotRipe;
+		// A region's cut removes the thing whether it is ripe or not. A regrowth starts only through a harvest, which takes
+		// the player's mark off (harvested), so a mark's ripening is read when it is placed and again when it runs out.
+		if (mark.owner() == MarkOwner::Player && placementExecutor != nullptr && placementExecutor->regrowthEntryCount() > 0) {
+			if (const std::optional<double> ripe = worldSourceRegrowingUntil(*placementExecutor, mark.defNameId, mark.position, now)) {
+				ripening.emplace(*ripe, mark.target);
+				return MarkWait::NotRipe;
+			}
 		}
 		return wayKnown ? MarkWait::None : MarkWait::Unreachable;
 	}
 
-	void MarkSystem::readWaits(bool unreadOnly) {
-		Colony										 colony;
-		bool										 gathered = false;
-		const double								 now = simulationSeconds(*world);
+	void MarkSystem::readWaits(const std::vector<MarkTarget>& unread) {
+		const std::vector<Member> colony = gatherColony();
+		const double			  now = simulationSeconds(*world);
+		std::vector<MarkTarget>	  toRead = unread;
+
+		bool readAll = waitsReadWith != placementExecutor || colony.size() != membersSeen.size();
+		waitsReadWith = placementExecutor;
+		for (std::size_t index = 0; !readAll && index < colony.size(); ++index) {
+			readAll = colony[index].entity != membersSeen[index].entity || (colony[index].reach != nullptr) != membersSeen[index].hasReach;
+		}
+		const auto addVerdict = [&](const PlaceKey& key) {
+			const EntityID	 creature = creatureOfVerdictKey(key);
+			const MarkTarget target = creature != kInvalidEntity ? MarkTarget{MoverKey{creature}} : MarkTarget{key};
+			if (marks.marked(target)) {
+				toRead.push_back(target);
+			}
+		};
+		if (readAll) {
+			membersSeen.clear();
+			for (const Member& member : colony) {
+				MemberSeen& seen = membersSeen.emplace_back(MemberSeen{.entity = member.entity, .hasReach = member.reach != nullptr});
+				seen.memoryVersion = member.memory->worldEntityVersion;
+				seen.sightingsVersion = member.memory->dynamicEntityVersion;
+				if (member.reach != nullptr) {
+					seen.verdictsVersion = member.reach->verdictsChanged();
+					member.reach->forEachVerdict([&](const PlaceKey& key) { seen.verdicts.push_back(key); });
+				}
+			}
+		} else {
+			bool creaturesAdded = false;
+			for (std::size_t index = 0; index < colony.size(); ++index) {
+				const Member& member = colony[index];
+				MemberSeen&	  seen = membersSeen[index];
+				if (member.memory->worldEntityVersion != seen.memoryVersion) {
+					readAll = readAll || !member.memory->forEachWorldEntityChangeSince(seen.memoryVersion, [&](const PlaceKey& key) {
+						if (marks.marked(key)) {
+							toRead.push_back(key);
+						}
+					});
+					seen.memoryVersion = member.memory->worldEntityVersion;
+				}
+				if (member.memory->dynamicEntityVersion != seen.sightingsVersion) {
+					seen.sightingsVersion = member.memory->dynamicEntityVersion;
+					if (!creaturesAdded) {
+						addCreatureMarks(toRead);
+						creaturesAdded = true;
+					}
+				}
+				if (member.reach != nullptr && member.reach->verdictsChanged() != seen.verdictsVersion) {
+					seen.verdictsVersion = member.reach->verdictsChanged();
+					// A verdict found or forgotten reads the mark it names.
+					for (const PlaceKey& key : seen.verdicts) {
+						addVerdict(key);
+					}
+					seen.verdicts.clear();
+					member.reach->forEachVerdict([&](const PlaceKey& key) {
+						seen.verdicts.push_back(key);
+						addVerdict(key);
+					});
+				}
+			}
+		}
+
+		// A tool the colony took up or put down reads every mark whose cut names it.
+		std::vector<std::string> toolsChanged;
+		for (auto& [tool, held] : toolsHeld) {
+			if (const bool holds = colonyHolds(colony, tool); holds != held) {
+				held = holds;
+				toolsChanged.push_back(tool);
+			}
+		}
+		if (!toolsChanged.empty() && !readAll) {
+			const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+			for (const auto& [target, mark] : marks.all()) {
+				const std::string& tool = toolToCut(registry.getDefinitionById(mark.defNameId));
+				if (!tool.empty() && std::ranges::find(toolsChanged, tool) != toolsChanged.end()) {
+					toRead.push_back(target);
+				}
+			}
+		}
+
+		while (!ripening.empty() && ripening.begin()->first <= now) {
+			toRead.push_back(ripening.begin()->second);
+			ripening.erase(ripening.begin());
+		}
+
 		std::vector<std::pair<MarkTarget, MarkWait>> waits;
-		for (const auto& [target, mark] : marks.all()) {
-			if (unreadOnly && mark.waitRead) {
-				continue;
+		if (readAll) {
+			for (const auto& [target, mark] : marks.all()) {
+				waits.emplace_back(target, waitOf(mark, colony, now));
 			}
-			if (!gathered) {
-				gatherColony(colony);
-				gathered = true;
+		} else {
+			std::ranges::sort(toRead);
+			const auto [last, end] = std::ranges::unique(toRead);
+			toRead.erase(last, end);
+			for (const MarkTarget& target : toRead) {
+				if (const Mark* mark = marks.find(target)) {
+					waits.emplace_back(target, waitOf(*mark, colony, now));
+				}
 			}
-			waits.emplace_back(target, waitOf(mark, colony, now));
 		}
 		for (const auto& [target, wait] : waits) {
 			marks.setWait(target, wait);
@@ -173,39 +356,24 @@ namespace ecs {
 
 	void MarkSystem::update(float /*deltaTime*/) {
 		drawMarks();
+		// A mark's goal taken out from under it (the goal registry cleared for a new game: goal ids start over then, so
+		// the goal under its id must be its own) forgets the mark.
+		marks.forgetOrphans();
 		if (marks.empty()) {
+			// Nothing to keep against: the next mark is read from scratch.
+			(void)marks.takeUnread();
+			chunkVersions.clear();
+			heldBySpawned.clear();
+			membersSeen.clear();
+			ripening.clear();
 			return;
 		}
 		// A player's mark goes with its thing (a region's own scan keeps its marks to what stands on its ground, things
-		// spawned outside the placement index included), and any mark with its goal when the goal registry was cleared under
-		// it (a new game): goal ids start over then, so the goal under its id must be its own.
-		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
+		// spawned outside the placement index included).
 		spawned.refresh(*world, assets::AssetRegistry::Get());
-		std::vector<MarkTarget> gone;
-		std::vector<MarkTarget> orphaned;
-		for (const auto& [target, mark] : marks.all()) {
-			const GoalTask* goal = goals.getGoal(mark.goalId);
-			if (goal == nullptr || !goal->marked.has_value() || goal->marked->key != target) {
-				orphaned.push_back(target);
-			} else if (mark.owner() == MarkOwner::Player && targetGone(mark)) {
-				gone.push_back(target);
-			}
-		}
-		for (const MarkTarget& target : orphaned) {
-			marks.forget(target);
-		}
-		for (const MarkTarget& target : gone) {
-			marks.settle(target);
-		}
-		const uint64_t version = marks.version();
-		if (++frames >= kWaitInterval) {
-			frames = 0;
-			waitsReadAt = version;
-			readWaits(false);
-		} else if (version != waitsReadAt) {
-			waitsReadAt = version;
-			readWaits(true);
-		}
+		const std::vector<MarkTarget> unread = marks.takeUnread();
+		settleGone(unread);
+		readWaits(unread);
 	}
 
 } // namespace ecs

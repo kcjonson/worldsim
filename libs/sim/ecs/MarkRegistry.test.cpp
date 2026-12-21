@@ -62,6 +62,7 @@ namespace ecs::test {
 		const uint64_t	goalId = registry.mark(kChop, kBush, kLanding + at, 0.0).goalId;
 		registry.setWait(placeKey(kLanding + at, kBush), MarkWait::NotRipe);
 		const uint64_t root = buildRoot();
+		EXPECT_EQ(registry.takeUnread(), std::vector<MarkTarget>{placeKey(kLanding + at, kBush)}) << "a new mark is read at once";
 
 		registry.keepRegion(region(kLowSite, root), bushesAt({at}), 1.0);
 
@@ -71,7 +72,7 @@ namespace ecs::test {
 		EXPECT_TRUE(mark->byPlayer);
 		EXPECT_EQ(mark->owner(), MarkOwner::Region);
 		EXPECT_EQ(mark->goalId, goalId) << "re-parented in place";
-		EXPECT_FALSE(mark->waitRead) << "its wait is read again";
+		EXPECT_EQ(registry.takeUnread(), std::vector<MarkTarget>{placeKey(kLanding + at, kBush)}) << "its wait is read again";
 		const GoalTask* goal = goalOf(mark);
 		ASSERT_NE(goal, nullptr);
 		EXPECT_EQ(goal->parentGoalId, std::optional(root));

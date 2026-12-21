@@ -12,6 +12,7 @@
 #include "TargetIdentity.h"
 
 #include <assets/Entries.h>
+#include <world/chunk/ChunkCoordinate.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <cstddef>
@@ -55,9 +56,6 @@ namespace ecs {
 		std::vector<EntityID> regions;
 		uint64_t			  goalId = 0;
 		MarkWait			  wait = MarkWait::None;
-		/// Whether its wait has been read at least once since it was placed; MarkSystem reads a new mark's at once, the rest on its
-		/// cadence.
-		bool waitRead = false;
 
 		[[nodiscard]] MarkOwner owner() const { return regions.empty() ? MarkOwner::Player : MarkOwner::Region; }
 
@@ -122,7 +120,7 @@ namespace ecs {
 		[[nodiscard]] const Mark* find(const MarkTarget& target) const;
 		[[nodiscard]] bool		  marked(const MarkTarget& target) const { return find(target) != nullptr; }
 
-		/// Record why the mark on `target` waits, and that it was read; its goal is Available while nothing stops the work (or only the way
+		/// Record why the mark on `target` waits; its goal is Available while nothing stops the work (or only the way
 		/// there, which each colonist finds for himself), Blocked while the thing is regrowing or wants a tool no one has,
 		/// and NoSource while no one knows it.
 		void setWait(const MarkTarget& target, MarkWait wait);
@@ -149,6 +147,20 @@ namespace ecs {
 
 		/// The marks placed and taken off since the last call, oldest first, for what draws them (MarkSystem::drawMarks).
 		[[nodiscard]] std::vector<Change> takeChanges() { return std::exchange(drawChanges, {}); }
+
+		/// The marks placed, or whose owners changed, since the last call, oldest first (one may come twice, or be gone
+		/// since): MarkSystem reads their waits, and whether a player's thing still stands, at once.
+		[[nodiscard]] std::vector<MarkTarget> takeUnread() { return std::exchange(unread, {}); }
+
+		/// The marked placed things of each chunk they stand in, whoever owns them, so what is kept against a chunk's index
+		/// visits only the marks of a chunk whose index changed.
+		[[nodiscard]] const std::unordered_map<world::ChunkCoordinate, std::set<PlaceKey>>& placedByChunk() const { return byChunk; }
+
+		/// Forget each mark whose goal is gone, or whose goal id names another goal now, looking only when the goal
+		/// registry removed a goal since the last call: at every mark after it was cleared (goal ids start over then),
+		/// otherwise at the marks of a region whose root goal is gone (a site's goals removed with their children). The
+		/// player's own marks' goals have no parent and only this registry removes them, so nothing else orphans them.
+		void forgetOrphans();
 
 		/// Take every mark off, and their goals out of the registry.
 		void clear();
@@ -179,11 +191,19 @@ namespace ecs {
 		/// Take `owner` off the mark on `target`, and the mark out when nobody owns it any more.
 		void releaseRegion(EntityID owner, const PlaceKey& target);
 
-		std::map<MarkTarget, Mark>			   marks;
-		std::map<EntityID, RegionMarks>		   regions;
-		std::unordered_map<uint32_t, uint32_t> byDefinition;
-		uint64_t							   changes = 0;
-		std::vector<Change>					   drawChanges;
+		/// `target` is to be read: placed, or its owners changed.
+		void touch(const MarkTarget& target) { unread.push_back(target); }
+
+		std::map<MarkTarget, Mark>									   marks;
+		std::map<EntityID, RegionMarks>								   regions;
+		std::unordered_map<uint32_t, uint32_t>						   byDefinition;
+		std::unordered_map<world::ChunkCoordinate, std::set<PlaceKey>> byChunk;
+		uint64_t													   changes = 0;
+		std::vector<Change>											   drawChanges;
+		std::vector<MarkTarget>										   unread;
+		/// The goal registry's removals and clears when forgetOrphans last looked.
+		uint64_t goalRemovalsSeen = 0;
+		uint64_t goalClearsSeen = 0;
 	};
 
 } // namespace ecs

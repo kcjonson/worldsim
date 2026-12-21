@@ -2,17 +2,24 @@
 
 // MarkSystem - keeps the colony's marks (MarkRegistry) true to the world: a player's mark goes with the thing it is on (a
 // region's goes when the region's own scan no longer finds it), and each mark's wait (no one knows it, no one has the
-// tool, it regrows, no way to it) is read again as the colony changes. A harvest that lands on a marked thing completes
-// its mark, whoever owns it (ActionSystem calls harvested()), and so does a kill of a marked creature (killed()).
+// tool, it regrows, no way to it) is read again when something it reads changes. A harvest that lands on a marked thing
+// completes its mark, whoever owns it (ActionSystem calls harvested()), and so does a kill of a marked creature (killed()).
+// Nothing is read per mark while nothing changes: each check is keyed to what can change its answer, and reads only the
+// marks that change could reach.
 // See /docs/technical/colony-orders.md (The mark store, Offering and ranking).
 
+#include "../EntityID.h"
 #include "../ISystem.h"
 #include "../MarkRegistry.h"
 #include "../SpawnedThings.h"
 
+#include <world/chunk/ChunkCoordinate.h>
+
 #include <cstdint>
+#include <set>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace assets {
@@ -64,38 +71,76 @@ namespace ecs {
 		/// badges find them by, as this system does.
 		[[nodiscard]] const SpawnedHarvestables& spawnedHarvestables();
 
+		/// How many marks have had their wait read, and their thing looked for, so far: a frame in which nothing changed
+		/// adds to neither, however many marks there are.
+		struct Reads {
+			uint64_t waits = 0;
+			uint64_t targets = 0;
+		};
+		[[nodiscard]] const Reads& reads() const { return readCount; }
+
 	  private:
-		/// What one reading of the waits asks of the colony, gathered once for every mark it reads.
-		struct Colony {
-			struct Member {
-				const Memory*		   memory = nullptr;
-				const Inventory*	   inventory = nullptr;
-				const SourceReachMemo* reach = nullptr;
-			};
-			std::vector<Member> members;
-			/// Whether some member holds each tool type asked so far.
-			std::unordered_map<std::string, bool> toolHeld;
+		/// A colonist as the waits read him.
+		struct Member {
+			EntityID			   entity = kInvalidEntity;
+			const Memory*		   memory = nullptr;
+			const Inventory*	   inventory = nullptr;
+			const SourceReachMemo* reach = nullptr;
+		};
+
+		/// What the waits were last read against for one colonist, so a change of his is read on just the marks it reaches.
+		struct MemberSeen {
+			EntityID			  entity = kInvalidEntity;
+			bool				  hasReach = false;
+			uint64_t			  memoryVersion = 0;	// Memory::worldEntityVersion
+			uint64_t			  sightingsVersion = 0; // Memory::dynamicEntityVersion
+			uint64_t			  verdictsVersion = 0;	// SourceReachMemo::verdictsChanged
+			std::vector<PlaceKey> verdicts;
 		};
 
 		/// The thing is neither in its chunk's index nor a spawned harvestable (felled, cleared, removed), or the creature no
-		/// longer exists. A chunk not placed says nothing.
-		[[nodiscard]] bool	   targetGone(const Mark& mark) const;
-		void				   gatherColony(Colony& colony) const;
-		[[nodiscard]] MarkWait waitOf(const Mark& mark, Colony& colony, double now) const;
-		/// Read the waits of every mark, or with `unreadOnly` of the marks placed since the last reading.
-		void readWaits(bool unreadOnly);
+		/// longer exists. A chunk not placed says nothing. Notes a thing only the spawned list holds, to be looked for again
+		/// when that list changes.
+		[[nodiscard]] bool targetGone(const Mark& mark);
+		/// Settle each player's mark whose thing is gone, looking at the marks in `unread`, those of a chunk whose index
+		/// changed, those on a spawned thing when the spawned list changed, and those on creatures when one may have died.
+		void settleGone(const std::vector<MarkTarget>& unread);
+		/// The version of the index of `chunk`; 0 while none is stored.
+		[[nodiscard]] uint64_t indexVersionOf(world::ChunkCoordinate chunk) const;
+
+		[[nodiscard]] std::vector<Member> gatherColony() const;
+		[[nodiscard]] bool				  colonyHolds(const std::vector<Member>& colony, const std::string& tool) const;
+		[[nodiscard]] MarkWait			  waitOf(const Mark& mark, const std::vector<Member>& colony, double now);
+		/// Read the waits of the marks in `unread`, and of those a change since the last reading reaches: in a colonist's
+		/// memory, sightings, or route verdicts, in the tools the colony holds, a regrowth running out, or the colonists
+		/// themselves (every mark then).
+		void readWaits(const std::vector<MarkTarget>& unread);
+		/// Append the target of each creature mark to `targets`.
+		void addCreatureMarks(std::vector<MarkTarget>& targets) const;
 
 		MarkRegistry				marks;
 		SpawnedHarvestables			spawned;
 		assets::PlacementExecutor*	placementExecutor = nullptr;
 		const assets::EntryLibrary* entries = nullptr;
 		bool						warnedNoEntries = false;
-		uint32_t					frames = 0;
-		/// The registry's version when the waits were last read: a mark placed since has its wait read at once.
-		uint64_t waitsReadAt = 0;
+		Reads						readCount;
 
-		/// The waits read the colonists' memories and packs, so they are read every this many updates.
-		static constexpr uint32_t kWaitInterval = 30;
+		/// What the gone checks were last made against: the placement index, each marked chunk's index version, the spawned
+		/// list, and the Location pool (an entity destroyed takes its Location with it).
+		const assets::PlacementExecutor*					 indexCheckedWith = nullptr;
+		uint64_t											 indexRevisionSeen = 0;
+		std::unordered_map<world::ChunkCoordinate, uint64_t> chunkVersions;
+		uint64_t											 spawnedVersionSeen = 0;
+		uint64_t											 locationsSeen = 0;
+		/// The marked things only the spawned list holds.
+		std::set<PlaceKey> heldBySpawned;
+
+		/// What the waits were last read against: the colonists, the tools the colony holds (of each tool type a wait has
+		/// asked), each not-ripe mark by when it ripens, and the placement index.
+		std::vector<MemberSeen>					membersSeen;
+		std::unordered_map<std::string, bool>	toolsHeld;
+		std::set<std::pair<double, MarkTarget>> ripening;
+		const assets::PlacementExecutor*		waitsReadWith = nullptr;
 	};
 
 } // namespace ecs

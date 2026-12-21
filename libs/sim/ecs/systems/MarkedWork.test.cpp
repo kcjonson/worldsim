@@ -911,9 +911,9 @@ namespace ecs::test {
 		EXPECT_FALSE(marks->registry().marked(keyOf(tree)));
 	}
 
-	// A mark no colonist can take waits for what it lacks: the tool its cut names, which an axe in a pack ends, and the
-	// regrowth of a plant harvested before.
-	TEST_F(MarkedWorkTest, AMarkWaitsForTheToolItsCutNamesAndForRegrowth) {
+	// A mark no colonist can take waits for the tool its cut names: an axe in a pack ends the wait the update it is put
+	// there, and one taken out starts it again, as does a colonist joining with one and leaving.
+	TEST_F(MarkedWorkTest, AMarkWaitsForTheToolItsCutNames) {
 		const glm::vec2 tree{6.0F, 0.0F};
 		plantTrees({tree}, kAxeTree);
 		const EntityID colonist = createColonist({0.0F, 0.0F}, {tree}, kAxeTree);
@@ -923,20 +923,168 @@ namespace ecs::test {
 		EXPECT_EQ(goalStatusOf(markOn(tree, kAxeTree)), GoalStatus::Blocked);
 
 		world->getComponent<Inventory>(colonist)->addItem("TestAxe", 1);
-		ASSERT_TRUE(runUntil([&] { return markOn(tree, kAxeTree).wait == MarkWait::None; }, 31, colonist));
+		world->update(0.016F);
+		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::None);
 		EXPECT_EQ(goalStatusOf(markOn(tree, kAxeTree)), GoalStatus::Available);
+
+		world->getComponent<Inventory>(colonist)->removeItem("TestAxe", 1);
+		world->update(0.016F);
+		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::NeedsTool);
+
+		const EntityID second = createColonist({0.0F, 2.0F}, {}, kAxeTree);
+		world->getComponent<Inventory>(second)->addItem("TestAxe", 1);
+		world->update(0.016F);
+		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::None) << "a colonist joined with an axe";
+		world->destroyEntity(second);
+		world->update(0.016F);
+		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::NeedsTool) << "he left with it";
 	}
 
+	// A mark on a regrowing plant waits to ripen, and reads ripe the update its regrowth runs out, read nowhere between.
 	TEST_F(MarkedWorkTest, AMarkOnARegrowingPlantWaitsToRipen) {
 		const glm::vec2 bush{6.0F, 0.0F};
 		plantTrees({bush}, kBush);
 		createColonist({0.0F, 0.0F}, {bush}, kBush);
 		const uint32_t bushId = assets::AssetRegistry::Get().getDefNameId(kBush);
-		executor.startRegrowth(kLanding + bush, bushId, simulationSeconds(*world), 600.0);
+		const double   ripe = simulationSeconds(*world) + 2.0;
+		executor.startRegrowth(kLanding + bush, bushId, simulationSeconds(*world), 2.0);
 		markTree(bush, "harvest", kBush);
 		world->update(0.016F);
 		EXPECT_EQ(markOn(bush, kBush).wait, MarkWait::NotRipe);
 		EXPECT_EQ(goalStatusOf(markOn(bush, kBush)), GoalStatus::Blocked);
+
+		const uint64_t waitsRead = marks->reads().waits;
+		int			   frames = 0;
+		while (simulationSeconds(*world) < ripe && frames < 100000) {
+			world->update(0.016F);
+			++frames;
+			ASSERT_EQ(markOn(bush, kBush).wait, simulationSeconds(*world) < ripe ? MarkWait::NotRipe : MarkWait::None);
+		}
+		ASSERT_GE(simulationSeconds(*world), ripe);
+		EXPECT_EQ(marks->reads().waits, waitsRead + 1) << "read once, when it ripened";
+	}
+
+	// The mark system reads no mark while nothing changes, however many there are: neither its wait nor its thing.
+	TEST_F(MarkedWorkTest, MarksAreNotReadWhileNothingChanges) {
+		std::vector<glm::vec2> trees;
+		for (int index = 0; index < 200; ++index) {
+			trees.emplace_back(4.0F + static_cast<float>(index % 20), 4.0F + static_cast<float>(index / 20));
+		}
+		plantTrees(trees, kAxeTree);
+		createColonist({0.0F, 0.0F}, trees, kAxeTree);
+		for (const glm::vec2& tree : trees) {
+			markTree(tree, "chop", kAxeTree);
+		}
+		world->update(0.016F);
+		ASSERT_EQ(markOn(trees.front(), kAxeTree).wait, MarkWait::NeedsTool);
+		world->update(0.016F);
+		const MarkSystem::Reads before = marks->reads();
+		for (int frame = 0; frame < 60; ++frame) {
+			world->update(0.016F);
+		}
+		EXPECT_EQ(marks->reads().waits, before.waits);
+		EXPECT_EQ(marks->reads().targets, before.targets);
+	}
+
+	// A colonist learning a marked thing, or forgetting it, reads that mark's wait the same update and no other; his
+	// memory cleared reads every one.
+	TEST_F(MarkedWorkTest, AColonistLearningOrForgettingAThingReadsItsMark) {
+		const glm::vec2 tree{6.0F, 0.0F};
+		const glm::vec2 other{8.0F, 0.0F};
+		plantTrees({tree, other});
+		const EntityID colonist = createColonist({0.0F, 0.0F}, {});
+		markTree(tree);
+		markTree(other);
+		world->update(0.016F);
+		ASSERT_EQ(markOn(tree).wait, MarkWait::Unseen);
+
+		auto&		   registry = assets::AssetRegistry::Get();
+		const uint32_t id = registry.getDefNameId(kTree);
+		Memory&		   memory = *world->getComponent<Memory>(colonist);
+		uint64_t	   waitsRead = marks->reads().waits;
+		memory.rememberWorldEntity(kLanding + tree, id, registry.getCapabilityMask(id));
+		world->update(0.016F);
+		EXPECT_EQ(markOn(tree).wait, MarkWait::None);
+		EXPECT_EQ(markOn(other).wait, MarkWait::Unseen);
+		EXPECT_EQ(marks->reads().waits, waitsRead + 1) << "only the mark on what he learned";
+
+		memory.forgetWorldEntity(kLanding + tree, id);
+		world->update(0.016F);
+		EXPECT_EQ(markOn(tree).wait, MarkWait::Unseen);
+
+		memory.rememberWorldEntity(kLanding + other, id, registry.getCapabilityMask(id));
+		world->update(0.016F);
+		ASSERT_EQ(markOn(other).wait, MarkWait::None);
+		waitsRead = marks->reads().waits;
+		memory.clear();
+		world->update(0.016F);
+		EXPECT_EQ(markOn(other).wait, MarkWait::Unseen);
+		EXPECT_EQ(marks->reads().waits, waitsRead + 2) << "a cleared memory reads every mark";
+	}
+
+	// A colonist first seeing a marked creature reads its mark the update he sees it.
+	TEST_F(MarkedWorkTest, AColonistSeeingAMarkedDeerReadsItsMark) {
+		const EntityID colonist = createColonist({0.0F, 0.0F}, {});
+		const EntityID deer = spawnDeer({6.0F, 0.0F});
+		markDeer(deer);
+		world->update(0.016F);
+		ASSERT_EQ(marks->registry().find(MoverKey{deer})->wait, MarkWait::Unseen);
+		world->getComponent<Memory>(colonist)->rememberDynamicEntity(
+			deer, assets::AssetRegistry::Get().getDefNameId(kDeer), kLanding + glm::vec2(6.0F, 0.0F), simulationSeconds(*world)
+		);
+		world->update(0.016F);
+		EXPECT_EQ(marks->registry().find(MoverKey{deer})->wait, MarkWait::None);
+	}
+
+	// A route verdict found on a marked thing reads it unreachable the update it is recorded, and forgotten, ready again.
+	TEST_F(MarkedWorkTest, ARouteVerdictOnAMarkedThingReadsItsMark) {
+		const glm::vec2 tree{6.0F, 0.0F};
+		plantTrees({tree});
+		const EntityID colonist = createColonist({0.0F, 0.0F}, {tree});
+		markTree(tree);
+		world->update(0.016F);
+		ASSERT_EQ(markOn(tree).wait, MarkWait::None);
+
+		SourceReachMemo& reach = *world->getComponent<SourceReachMemo>(colonist);
+		Memory&			 memory = *world->getComponent<Memory>(colonist);
+		reach.recordVerdict(keyOf(tree), {.beliefVersion = memory.beliefVersion}, 0);
+		world->update(0.016F);
+		EXPECT_EQ(markOn(tree).wait, MarkWait::Unreachable);
+
+		reach.keep({.beliefVersion = memory.beliefVersion + 1}, 0);
+		world->update(0.016F);
+		EXPECT_EQ(markOn(tree).wait, MarkWait::None);
+	}
+
+	// A thing taken out of one chunk's index has its mark dropped that update, looking only at the marks of that chunk.
+	TEST_F(MarkedWorkTest, AThingGoneLooksOnlyAtItsOwnChunksMarks) {
+		std::vector<glm::vec2> near;
+		std::vector<glm::vec2> far;
+		for (int index = 0; index < 5; ++index) {
+			near.emplace_back(4.0F + static_cast<float>(index), 0.0F);
+		}
+		for (int index = 0; index < 50; ++index) {
+			far.emplace_back(600.0F + static_cast<float>(index), 0.0F);
+		}
+		ASSERT_NE((kLanding + near.front()).chunk(), (kLanding + far.front()).chunk());
+		plantTrees(near);
+		plantTrees(far);
+		for (const glm::vec2& tree : near) {
+			markTree(tree);
+		}
+		for (const glm::vec2& tree : far) {
+			markTree(tree);
+		}
+		world->update(0.016F);
+		world->update(0.016F);
+		const uint64_t checked = marks->reads().targets;
+
+		executor.removeEntity((kLanding + near.front()).chunk(), kLanding + near.front(), kTree);
+		world->update(0.016F);
+		EXPECT_FALSE(marks->registry().marked(keyOf(near.front())));
+		world->update(0.016F);
+		EXPECT_LE(marks->reads().targets - checked, 2 * near.size()) << "the far chunk's marks were looked at";
+		EXPECT_EQ(marks->registry().size(), near.size() + far.size() - 1);
 	}
 
 	// A chunk that unloads says nothing of what stands in it: the mark on a thing there stays, its goal with it, and is

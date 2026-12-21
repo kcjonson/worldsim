@@ -122,6 +122,14 @@ namespace ecs {
 
 		[[nodiscard]] std::size_t verdictCount() const { return verdicts.size(); }
 
+		/// Visit the target of every verdict held as of the last keep, in target order.
+		template <typename Visit>
+		void forEachVerdict(Visit&& visit) const {
+			for (const Verdict& verdict : verdicts) {
+				visit(verdict.target);
+			}
+		}
+
 		/// How many times a need's next nearest-of round is doubled, kept by the query its first `go` asks: each round of
 		/// a need that found no known way names twice the last (kNearestOfCount, then 2x, then 4x, kWidestRound), so the
 		/// next sources are reached whether or not the verdicts on the nearer ones still hold. A round that is routed

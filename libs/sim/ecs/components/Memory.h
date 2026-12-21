@@ -155,6 +155,34 @@ namespace ecs {
 		/// tell by one compare that the set of remembered sources hasn't changed since it last looked.
 		std::uint64_t worldEntityVersion = 0;
 
+		/// How many changes of worldEntityVersion the change log names.
+		static constexpr size_t kWorldEntityChangeLogSize = 1024;
+
+		/// The keys of the latest changes, change n (worldEntityVersion before it) at n % kWorldEntityChangeLogSize, sized
+		/// on the first change; written only as worldEntityVersion moves. Public, as the rest is, so Memory stays an
+		/// aggregate.
+		std::vector<PlaceKey> worldEntityChangeLog;
+		/// The first change the log names: the change after the last clear.
+		std::uint64_t worldEntityLogFrom = 0;
+
+		/// Visit the key of each world entity remembered for the first time or forgotten since worldEntityVersion read
+		/// `seen`, oldest first (a key may come more than once). False, visiting nothing, when the log no longer reaches
+		/// back that far (more changes than it holds, or the memory was cleared): the reader looks at everything again.
+		template <typename Visit>
+		bool forEachWorldEntityChangeSince(std::uint64_t seen, Visit&& visit) const {
+			if (seen < worldEntityLogFrom || worldEntityVersion - seen > kWorldEntityChangeLogSize) {
+				return false;
+			}
+			for (std::uint64_t change = seen; change < worldEntityVersion; ++change) {
+				visit(worldEntityChangeLog[change % kWorldEntityChangeLogSize]);
+			}
+			return true;
+		}
+
+		/// Moves whenever a mover is remembered for the first time or forgotten (a new sighting of one already known
+		/// doesn't move it), so a reader of knowsDynamicEntity knows by one compare that no answer changed.
+		std::uint64_t dynamicEntityVersion = 0;
+
 		/// Moves whenever any Memory remembers a storage container (a world entity with the Storage capability) for the
 		/// first time or forgets one, or is cleared. One count for every Memory, so the storage container list tells by one
 		/// compare that no member's memory of storage containers has changed; a change in another world's memory costs it
@@ -316,7 +344,7 @@ namespace ecs {
 					definitionsWithCapability[cap].push_back(defNameId);
 				}
 			}
-			++worldEntityVersion;
+			logWorldEntityChange(key);
 			if ((capabilityMask & kStorageBit) != 0) {
 				storageChanged();
 			}
@@ -353,6 +381,7 @@ namespace ecs {
 				knownDynamicEntities.erase(oldest);
 			}
 			knownDynamicEntities.emplace(entityId, sighting);
+			++dynamicEntityVersion;
 		}
 
 		/// Hand `visit` each remembered mover of kind `defNameId` last seen within `windowGameMinutes` before
@@ -370,7 +399,11 @@ namespace ecs {
 		}
 
 		/// Forget a mover: it is dead, or he looked where he last saw it and it was gone.
-		void forgetDynamicEntity(EntityID entityId) { knownDynamicEntities.erase(entityId); }
+		void forgetDynamicEntity(EntityID entityId) {
+			if (knownDynamicEntities.erase(entityId) > 0) {
+				++dynamicEntityVersion;
+			}
+		}
 
 		/// Forget a world entity (e.g., when it's destroyed or proven stale)
 		void forgetWorldEntity(world::WorldPoint position, uint32_t defNameId) { removeEntity(placeKey(position, defNameId)); }
@@ -379,8 +412,10 @@ namespace ecs {
 		void clear() {
 			knownWorldEntities.clear();
 			++worldEntityVersion;
+			worldEntityLogFrom = worldEntityVersion;
 			storageChanged();
 			knownDynamicEntities.clear();
+			++dynamicEntityVersion;
 			for (auto& index : capabilityIndex) {
 				index.clear();
 			}
@@ -522,6 +557,14 @@ namespace ecs {
 		inline static std::atomic<std::uint64_t> storageChangeCount{0};
 		static void storageChanged() { storageChangeCount.fetch_add(1, std::memory_order_relaxed); }
 
+		void logWorldEntityChange(PlaceKey key) {
+			if (worldEntityChangeLog.empty()) {
+				worldEntityChangeLog.resize(kWorldEntityChangeLogSize);
+			}
+			worldEntityChangeLog[worldEntityVersion % kWorldEntityChangeLogSize] = key;
+			++worldEntityVersion;
+		}
+
 		/// Detach node `idx` from the linked order (slot stays allocated).
 		void lruUnlink(uint32_t idx) {
 			LruNode& n = lru.nodes[idx];
@@ -643,7 +686,7 @@ namespace ecs {
 					storageChanged();
 				}
 				knownWorldEntities.erase(found);
-				++worldEntityVersion;
+				logWorldEntityChange(key);
 			}
 
 			// Remove from LRU tracking (recycle the node slot)
