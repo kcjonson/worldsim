@@ -30,8 +30,9 @@ namespace world {
 /// Manages chunk loading and caching by counted holds. Each holder takes chunks with hold() and gives them back with
 /// release(), and a chunk keeps a count per kind of holder. A chunk loads when its first hold arrives and unloads when
 /// its last goes, decided there and then: a chunk still generating is cancelled if its job has not started, and dropped
-/// if it has, the job finishing into a chunk nobody keeps. The camera is the View kind: it holds the chunks within
-/// loadRadius() of its own that can show, and keeps them until they are past unloadRadius().
+/// if it has, the job finishing into a chunk nobody keeps. The camera is the View kind: it holds the chunks its view
+/// touches and loadRadius() more on each side, those that can show, and keeps them until they are more than
+/// unloadRadius() chunks past the view.
 ///
 /// A loaded chunk is ready in two steps, and a reader asks for the one it needs: its ground is ready once it is
 /// generated (groundReady), and it is placed once its placed entities are handed over (placed). Both end when it
@@ -55,16 +56,18 @@ class ChunkManager {
 	ChunkManager(const ChunkManager&) = delete;
 	ChunkManager& operator=(const ChunkManager&) = delete;
 
-	// Movable by construction only: assigning over a manager would free its sampler while its workers run
-	ChunkManager(ChunkManager&&) = default;
+	// Not movable: a world's hold registry keeps a pointer to its manager
+	ChunkManager(ChunkManager&&) = delete;
 	ChunkManager& operator=(ChunkManager&&) = delete;
 
 	~ChunkManager() = default;
 
-	/// Hand out the chunks whose generation finished, move the camera's View hold, and hand out the views built. Runs
-	/// every frame and costs the camera's square, not the chunks held: the View hold gives back its trail only when the
-	/// camera's chunk changes.
-	void update(WorldPoint cameraCenter);
+	/// Hand out the chunks whose generation finished, try again a failed one whose wait is over, move the camera's
+	/// View hold to the view centred on `cameraCenter`, `viewSizeMeters` wide and high (none, the camera's chunk
+	/// alone), and hand out the views built. Runs every frame and costs the view's square, not the chunks held: the
+	/// View hold lays its square and gives back its trail only when the square moves, with the camera's chunk, its
+	/// zoom, or the window's size.
+	void update(WorldPoint cameraCenter, glm::dvec2 viewSizeMeters = glm::dvec2(0.0));
 
 	/// Take a hold of `kind` on each chunk, loading a chunk whose first hold this is. A chunk's record exists from its
 	/// first hold, before its ground. Not for View, which is the camera's own.
@@ -85,12 +88,14 @@ class ChunkManager {
 	/// The number of chunks anything holds, loaded or not yet.
 	[[nodiscard]] size_t heldChunkCount() const { return holdRecords.size(); }
 
-	/// What is in view: the chunks of the camera's load square that its View hold has, row by row. The one answer for
-	/// everything that asks what the camera loads or draws.
+	/// What is in view: the chunks of the camera's square (every chunk its view touches, and loadRadius() more on
+	/// each side) that its View hold has, row by row. The one answer for everything that asks what the camera loads or
+	/// draws: the ground pass draws these.
 	[[nodiscard]] const std::vector<ChunkCoordinate>& viewChunks() const { return inView; }
 
-	/// Block until every chunk still generating is generated, and every view the View hold's chunks wait for is built.
-	/// For tests and loading flows; gameplay uses incremental polling in update().
+	/// Block until every chunk still generating is generated, a failed one tried again at once until it is made or
+	/// its last attempt fails, and every view the View hold's chunks wait for is built. For tests and loading flows;
+	/// gameplay uses incremental polling in update().
 	void finishPendingGeneration();
 
 	/// How many views have been built and handed to their chunks since the manager was made.
@@ -152,10 +157,11 @@ class ChunkManager {
 	/// The queue every chunk job runs on: generation here, placement beside it.
 	[[nodiscard]] ChunkJobs& jobs() { return *jobQueue; }
 
-	/// A chunk's job priority: View inside the camera's load square, Hold outside it.
+	/// A chunk's job priority: View inside the camera's square, Hold outside it.
 	[[nodiscard]] ChunkJobPriority priorityOf(ChunkCoordinate coord) const;
 
-	/// Camera radii, in chunks (Chebyshev); a change applies at the next update.
+	/// Camera radii, in chunks past the view on each side; a change applies at the next update, which asserts the unload
+	/// radius is at least the load radius, or the square's own edge would be given back and taken again every frame.
 	void setLoadRadius(int32_t radius) {
 		cameraLoadRadius = radius;
 		viewSquareStale = true;
@@ -167,7 +173,7 @@ class ChunkManager {
 	[[nodiscard]] int32_t loadRadius() const { return cameraLoadRadius; }
 	[[nodiscard]] int32_t unloadRadius() const { return cameraUnloadRadius; }
 
-	/// Which chunks within the camera's load radius the View hold takes; unset, all of them. The game takes only those
+	/// Which chunks of the camera's square the View hold takes; unset, all of them. The game takes only those
 	/// that can show (player-visibility.md 3.9). Other holders load theirs regardless, and a chunk the View hold has is
 	/// kept until it leaves the trail.
 	void setCameraLoads(std::function<bool(ChunkCoordinate)> loads) { cameraLoads = std::move(loads); }
@@ -178,11 +184,23 @@ class ChunkManager {
 	std::unordered_map<ChunkCoordinate, std::shared_ptr<Chunk>> chunks;
 	ChunkCoordinate												cameraChunk;
 
-	// Default 2 chunks in each direction = 5x5 grid
+	// Chunks past the view on each side: 2 with no view size is a 5x5 square
 	int32_t cameraLoadRadius = 2;
 
 	// Larger than the load radius so a camera pacing a chunk border doesn't thrash
 	int32_t cameraUnloadRadius = 4;
+
+	/// A generation that threw, waiting to be tried again: the attempts made so far, and the frames left to wait.
+	struct GenerationRetry {
+		int32_t attempts = 0;
+		int32_t framesLeft = 0;
+	};
+
+	/// How many times a held chunk's generation is tried before the manager gives up on it.
+	static constexpr int32_t kGenerationAttempts = 3;
+
+	/// Held chunks whose generation threw, each waiting for its next attempt; a chunk past its last is not here.
+	std::unordered_map<ChunkCoordinate, GenerationRetry> generationRetries;
 
 	std::function<bool(ChunkCoordinate)> cameraLoads;
 
@@ -195,22 +213,25 @@ class ChunkManager {
 	/// Every held chunk's record, loaded or not yet; a chunk without one is not loaded.
 	std::unordered_map<ChunkCoordinate, HoldRecord> holdRecords;
 
-	/// The camera's load square, row by row, as of the last update that laid it.
+	/// The camera's square as a span round its chunk, and its chunks row by row, as of the last update that laid it.
+	ChunkSpan					 viewSpan;
 	std::vector<ChunkCoordinate> viewSquare;
 	/// Every chunk the View hold has: the square's chunks that could show, and the trail they leave.
 	std::vector<ChunkCoordinate> viewHeld;
 	/// The square's chunks the View hold has (viewChunks).
 	std::vector<ChunkCoordinate> inView;
-	/// The square's chunks the View hold lacks, asked of the filter again each frame; empty once all are taken, so a
-	/// still camera's update walks nothing.
+	/// The square's chunks the View hold lacks, asked of the filter again each frame; a still camera's update walks
+	/// only these, the edge chunks the filter refused.
 	std::vector<ChunkCoordinate> viewWaiting;
-	/// Set until the first update, and when a radius changes, so the next update lays the square and the trail again.
+	/// Set until the first update, and when a radius changes, so the next update lays the square and the trail again
+	/// even if the span is the same.
 	bool viewSquareStale = true;
 
 	/// A chunk being sampled and generated: the job makes the chunk.
 	struct Generation {
 		ChunkJob<std::shared_ptr<Chunk>>	  job;
 		std::chrono::steady_clock::time_point requested;
+		int32_t								  attempts = 1; // this one included
 	};
 
 	/// Chunks loaded and not yet generated; each moves to `chunks` when its job is done.
@@ -242,15 +263,23 @@ class ChunkManager {
 	/// Last, so it is destroyed first: its workers are joined before the sampler they read goes.
 	std::unique_ptr<ChunkJobs> jobQueue;
 
-	/// Queue a single chunk's sampling and generation
-	void loadChunk(ChunkCoordinate coord, ChunkJobPriority priority);
+	/// Queue a single chunk's sampling and generation, its `attempt`th
+	void loadChunk(ChunkCoordinate coord, ChunkJobPriority priority, int32_t attempt = 1);
 
-	/// Hand out the chunks whose generation finished; a job that threw is logged and its chunk dropped
+	/// Hand out the chunks whose generation finished; a job that threw is logged and tried again (retryGeneration)
 	void pollGeneratedChunks();
 
-	/// Move the View hold with the camera: lay its square and give back its trail when the camera's chunk changed, take
-	/// the square's chunks that can show, and list what is in view.
-	void moveViewHold(ChunkCoordinate center);
+	/// Queue a held chunk whose generation threw for another attempt after a wait that doubles with each, or give up on
+	/// it after the last: it stays held and unloaded, logged, until every hold goes, and a hold after that tries
+	/// afresh. Readers waiting on its ground wait that long.
+	void retryGeneration(ChunkCoordinate coord, int32_t attemptsMade);
+
+	/// Count down the waiting retries and queue those whose wait is over; with `now` set, every one at once.
+	void startDueRetries(bool now);
+
+	/// Move the View hold with the camera: lay its square and give back its trail when the square moved, take the
+	/// square's chunks that can show, and list what is in view.
+	void moveViewHold(WorldPoint center, glm::dvec2 viewSizeMeters);
 
 	/// Queue a generated chunk's view, replacing one queued for it already; a chunk still generating is left for its
 	/// GroundReady.
