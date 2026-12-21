@@ -98,7 +98,7 @@ TEST_F(ChunkMemoryJsonTest, CountsAChunkTwoKindsHoldOnceInTheHeldTotal) {
 	EXPECT_EQ(byKind.at("furniture").at("chunks").get<size_t>(), 0U);
 	EXPECT_EQ(byKind.at("view").at("chunks").get<size_t>(), 9U);
 	EXPECT_EQ(byKind.at("view").at("cpu").get<size_t>(), allCpu);
-	EXPECT_EQ(world_sim::heldChunkCount(*manager), 1U);
+	EXPECT_EQ(world_sim::thingHeldChunkCount(*manager), 1U);
 }
 
 TEST_F(ChunkMemoryJsonTest, AddsWhatDrawingHoldsAndTotalsIt) {
