@@ -1,7 +1,8 @@
 # Scenario 38: Held places
 
 **Status:** ready  
-**Last verified:** 2026-12-21, steps 1 to 4, 6, and 8 to 24 pass (RelWithDebInfo); 5 read from the loaded count only, and 7's look not rechecked
+**Last verified:** 2026-12-21, steps 1 to 4, 6, and 8 to 24 pass (RelWithDebInfo); 5 read from the loaded
+count only, and 7's look not rechecked
 
 A chunk loads while anything holds it and unloads when nothing does: a storage container keeps its chunk however far
 the colonists and the camera go, a colonist takes the chunks round him and gives them back once he's past his far
