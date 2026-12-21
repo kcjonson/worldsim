@@ -1055,17 +1055,17 @@ A list whose length is not the number of detail levels is a load error, as is a 
 
 The top level is the approved look. The lower rows are this design's and are judged on a labelled sheet in stage 1, at each level's own zoom. Two things differ from the first draft of this section: the hair cover is drawn at every level in coarse columns (a head "in the cover colour when seen from behind" would have been a second way to draw hair), and the torso keeps its hip and shoulder keys at the lowest levels, without which it is a straight tube from crotch to neck.
 
-**Measured** on the base human in the Settler outfit, walking (`FigureMesh.bench.cpp`, RelWithDebInfo; the counts are the frame mid-stride facing the viewer, the time is the mean over the cycle and 24 turns). The machine read `busy` for every run after the first, and run to run the times moved by a third, so they are good as ratios and not as a baseline.
+**Measured** on the base human in the Settler outfit, walking (`FigureMesh.bench.cpp`, RelWithDebInfo; the counts are the frame mid-stride facing the viewer). Build times are not recorded here: the bench prints them, and they were only ever read on a busy machine.
 
-| Level (px/m) | Triangles | Vertices | One build, as first built | One build, now |
-|---|---|---|---|---|
-| 4 | 142 | 202 | 0.11 ms | 0.09 to 0.13 ms |
-| 8 | 152 (was 230) | 220 | 0.11 ms | 0.09 to 0.13 ms |
-| 24 | 1,515 (was 2,483) | 2,246 | 0.8 ms | 0.44 to 0.49 ms |
-| 48 | 7,768 | 9,907 | 2.8 to 3.1 ms | 1.2 to 1.8 ms |
-| 96 | 10,428 | 12,801 | 3.5 to 4.2 ms | 1.6 to 2.0 ms |
+| Level (px/m) | Triangles | Vertices |
+|---|---|---|
+| 4 | 142 | 202 |
+| 8 | 152 (was 230) | 220 |
+| 24 | 1,515 (was 2,483) | 2,246 |
+| 48 | 7,768 | 9,907 |
+| 96 | 10,428 | 12,801 |
 
-Where the first build's time went, at 24 px/m: seams 485 us of 890, cutting parts to their visible stretches 181, the head 72, rims 46, fills 39. A seam clipped every segment of its neighbour against a disc and against each of this part's hulls, and each clip allocated a ring. Now a segment whose box is clear of the disc or the hull is skipped, the clips write into two buffers kept for the build, and a seam under a mask skips the rims; the triangles are the same, and the build at 24 px/m went from about 0.85 ms to 0.49 ms. The rest of the fall at 8 and 24 is data: no rim at 8, and at 24 a limb part lofts from its end keys alone and is drawn in one tone, which took 970 triangles off the figure. At 24 px/m the triangles are 495 of rim, 437 of seam, 568 of fill, 575 of lit tone, and 388 of head before that change.
+Where the first build's time went, at 24 px/m: over half to seams, a fifth to cutting parts to their visible stretches, and the rest to the head, rims, and fills in that order. A seam clipped every segment of its neighbour against a disc and against each of this part's hulls, and each clip allocated a ring. Now a segment whose box is clear of the disc or the hull is skipped, the clips write into two buffers kept for the build, and a seam under a mask skips the rims; the triangles are the same, and the build at 24 px/m took a little over half the time it had. The rest of the fall at 8 and 24 is data: no rim at 8, and at 24 a limb part lofts from its end keys alone and is drawn in one tone, which took 970 triangles off the figure. At 24 px/m the triangles are 495 of rim, 437 of seam, 568 of fill, 575 of lit tone, and 388 of head before that change.
 
 These are above this section's first estimates at the fine levels (3,500 at 48, 7,000 at 96). Every hull is drawn three times (rim, shade, lit) as the estimate assumed, but there are more hulls than the approved look's 377: a station between keys doubles a part's segments at 48 and up, and each seam redraws its neighbour's segments. The largest mesh any shipped key reaches is 14,003 vertices (working, at 96 px/m; a covered sleeper is under 6,600 there, since the parts under the cloth are not drawn), well inside the 65,535 one mesh can index.
 
@@ -1079,7 +1079,7 @@ These are above this section's first estimates at the fine levels (3,500 at 48, 
 | figure key (5.1) | the mesh in view metres, the crown, the slices | the key changes, or the view config |
 | figure key, when a click or the selection asks | the outline hulls and their union (5.11) | the key changes |
 
-Meshes are kept by figure key in one table shared by every figure (`FigureDrawing`), so two colonists of one body at one pose, turn step, and level draw one mesh, and a walker's cycle is built once and then read: the per-body cache of walk meshes this section first held back is what the table is, since a 0.5 ms build a walker a frame did not fit the budget. It is filled as keys are first drawn by a figure in view, one mesh a frame past a figure's first (5.15). A colonist standing, working at a held pose, sitting, or sleeping costs a copy of his mesh to the screen each frame and nothing else.
+Meshes are kept by figure key in one table shared by every figure (`FigureDrawing`), so two colonists of one body at one pose, turn step, and level draw one mesh, and a walker's cycle is built once and then read: the per-body cache of walk meshes this section first held back is what the table is, since a build a walker a frame did not fit the budget. It is filled as keys are first drawn by a figure in view, one mesh a frame past a figure's first (5.15). A colonist standing, working at a held pose, sitting, or sleeping costs a copy of his mesh to the screen each frame and nothing else.
 
 The table is bounded by size, not by count: past 128 MiB (`FigureDrawing::kCacheBytes`) the meshes least lately drawn are let go until it is three quarters full. A mesh at 24 px/m is about 60 KiB and a level's whole walk there is 512 meshes (5.1's steps), so the default zoom's walk fits several times over; a mesh at 96 px/m is about 370 KiB. Everything is dropped when the registry reloads, and every mesh and shape when another view config starts running (a reload of `view.xml` moves `GameViewConfig::revision`): a mesh is built under the height ratio and the outline, so one kept across the change would draw the old view beside items that follow the new one. Garments are part of the figure's mesh, so they follow with it. Body and outfit are not in the key while there is one body and one outfit a figure def; they join it with 4.8's variety.
 
