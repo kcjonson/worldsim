@@ -1159,9 +1159,9 @@ It writes with `cloth`. Points are `{x=, y=, z=}`, and a call with a key it does
 
 ## 6. Animals
 
-The red deer does not move to a skeleton in the first stages. It keeps its four SVG facings and its two motion files, drawn through the cutout path, until its own stage.
+Animals are not skeleton figures. The skeleton is for people, who carry, sit, dress, and differ from one another; an animal does none of that, so the red deer keeps its four SVG facings and its two motion files, drawn through the cutout path, and so does the fauna that follows it.
 
-Why this is not a second way to do one thing: `figure` and `simple` are two asset types, as `parts` and `simple` are, and the renderer picks by the def's type, never by a flag or a fallback. No asset is drawn both ways. The human's cutout art and clips are deleted outright in stage 1; the cutout code stays only because a shipped asset of another type still uses it, and it is deleted in the stage that moves the last one.
+Why this is not a second way to do one thing: `figure` and `simple` are two asset types, as `parts` and `simple` are, and the renderer picks by the def's type, never by a flag or a fallback. No asset is drawn both ways. The human's cutout art and clips are deleted outright in stage 1; the cutout code stays as the way animals are drawn.
 
 What the skeleton needs for a quadruped, none of it new machinery: a spine that lies along the ground (a `rootPitch` of its own, or a `<spine axis="forward">`), four limbs mounted at its two ends, a head on a neck bone that pitches up, sections for a barrel and legs, a `walk` clip with four phase offsets where `alternate` gives two, and no face cheats (`lift` and `tip` 0). The length rule in 4.3 is the two-legged one; a quadruped's `<Body>` states its bone lengths directly as shares of shoulder height. This is the reason the skeleton is spine, head, and limbs in data and not a human in code.
 
@@ -1252,10 +1252,6 @@ Change `clips.xml` (`carry`), `FigurePose.cpp` (hands holding), `FigureOrder.cpp
 
 Create `apps/asset-manager/FigurePreview.cpp/.h` (a turn slider, the clip and posture pickers, body sliders, an outfit picker, a skeleton overlay showing true against drawn joints, and the figure stats). Change `AssetDetailView.cpp`. Scenario 06 gains the figure steps. Needs stages 2 and 3 for its body and outfit controls.
 
-### Stage 9: animals
-
-Move the red deer to a skeleton (section 6), then delete the cutout system (section 1). Its own design pass comes first: a deer's sections and gait were not part of the approved look.
-
 ## 9. Known defects carried from the approved look
 
 These are open work, each to be fixed or accepted in the stage named.
@@ -1279,7 +1275,7 @@ These are open work, each to be fixed or accepted in the stage named.
 1. **Colonists walk at 2 metres a second, and the approved walk takes small steps** (about 0.6 m for two steps on the base person). At that speed the legs would cycle more than three times a second. Should the steps get bigger, or the colonists slower? Recommended: bigger steps (roughly double the leg swing, about two cycles a second), looked at in motion before stage 1 merges; walking speed stays.
 2. **The Wooden Chair's seat is 0.26 m off the ground**, about shin height on these people, so a sitter's knees are up and his feet tuck under. The approved look sat on a 0.45 m seat, where short people's feet hung in the air. Recommended: raise the chair's seat to about 0.34 m, the height where the base person's feet rest flat.
 3. **At the normal zoom a colonist is about 20 pixels tall**, a quarter of the size the look was approved at. Faces cannot show at that size; they appear as the player zooms in. Is that acceptable, with mood read from stance at the normal zoom? Recommended: yes, and no change to the zoom range.
-4. **The deer stays hand-drawn** for now, so two ways of animating creatures exist until its own stage. Recommended: accept, and do the deer after sitting and outfits, since animals were not part of the approved look.
+4. **The deer stays hand-drawn**, and so does every animal: people are skeleton figures and animals are cutouts (section 6). Decided 2026-12-21.
 5. **Should the crew-picking screen and the colonist panels show the person** (today they show a disc with initials)? If yes, a person's body is decided when the crew is picked, not when they land. Recommended: yes, as a head-and-shoulders picture, after hair styles are in.
 6. **Which moods get which stance?** Recommended: content when mood is fine, tired when low or very low, hurt when collapsing, upset during a low-mood episode. The joyful stance (arms up) waits until the game has a moment of joy to show it at.
 7. **Two hair styles (the bob and the crest) and beards seen at an angle did not look right.** Hold them back until fixed, or ship them? Recommended: hold them back; five styles carry identity well enough.
