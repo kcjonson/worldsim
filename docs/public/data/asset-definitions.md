@@ -377,7 +377,16 @@ A creature running an action on the item plays a clip, in place of the one its a
 
 ##### cover
 
-A `<cover>` child spreads a cloth over a creature lying on the item: a bed's blanket. It is drawn only while someone lies there, from the foot of the part `on` names up to the sleeper's chest, lifted over the body, with the head and shoulders out. The item's own drawings do not change, so paint the cloth folded or put away on the part for when the item is empty, where the spread cloth will lie over it. An item with no `<cover>` covers nobody. It needs the pose's `on`, `x` and `y`, and `facing`.
+A `<cover>` child spreads a cloth over a creature lying on the item: a bed's blanket. It is drawn only while someone lies there. The item's own drawings do not change, so paint the cloth folded or put away on the part for when the item is empty, where the spread cloth will lie over it. An item with no `<cover>` covers nobody. It needs the pose's `on`, `x` and `y`, and `facing`.
+
+The cloth is made by a Lua script, so its shape is yours to change: edit the script, point `script` at your own, or patch the attributes it reads.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| script | path | - | - | - | yes | The Lua script that spreads the cloth, beside the XML or under `@shared/`. |
+| (any other) | string | - | - | - | no | Handed to the script as written. The script says which it reads, and refuses the rest. |
+
+The game's script is `@shared/blanket.lua`. It reads:
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
@@ -385,10 +394,55 @@ A `<cover>` child spreads a cloth over a creature lying on the item: a bed's bla
 | hemColor | color | - | color | `#RRGGBB` | no | The band along its upper edge. |
 | hemWidth | number | metres | 0.04 | 0 or more | no | Width of that band. 0 draws none. |
 | hemLod | number | pixels a metre | 0 | 0 or more | no | The band is drawn when the camera shows this many pixels a metre or more, as a `data-lod` group is. |
-| upTo | number | - | 0.62 | 0 to 1 | no | How far up the sleeper's spine it is drawn: 0 the hips, 1 the base of the neck. 0.62 is the chest. |
+| upTo | number | - | 0.62 | 0 to 1 | no | How far up the sleeper's spine it is drawn: 0 the hips, 1 the base of the neck. 0.62 is the chest. Each sleeper's is a little lower or higher. |
 | hang | number | metres | 0 | 0 or more | no | How far it hangs down the sides of the part. The height of the part's sides covers them. |
+| foldLod | number | pixels a metre | 24 | 0 or more | no | Its crease lines are drawn from this many pixels a metre. |
 
-The cloth covers the whole footprint of the `on` part from its foot to the sleeper's chest (the footprint's convex hull, for one that is not convex).
+**Writing a cover script.** It runs once each time a creature lies down, not every frame, and what it writes is kept and drawn at every zoom and every turn of the item. Everything is in metres in the sleeper's own frame: the origin on the ground under the middle of the head, x across the sleeper, +y toward the feet, +z up. The shared library (`lib.num`, `lib.random`, `lib.color`) is loaded.
+
+| Global | Description |
+|---|---|
+| sleeper.hips, sleeper.neck, sleeper.head | Joints, each `{x, y, z}`. |
+| sleeper.parts | The body's parts as dressed. Each has `bone`, `neck`, `from`, `to`, `limb` and `side` for a limb's, and `sections`: cross-sections `{x, y, z, radius, top}`. |
+| surface.top, surface.outline | The top of the `on` part, and its footprint as `{x, y}` points (its convex hull, for one that is not convex). |
+| params | The other attributes of `<cover>`, as strings. `getFloat(name, default)` and `getString(name, default)` read them. |
+| seed | A number that is the same for one sleeper through one sleep and differs between sleepers, beds, and nights. `math.random` is seeded with it, so random draws give each sleeper their own cloth without it changing from frame to frame. |
+
+| Call | Description |
+|---|---|
+| cloth:flat{points, color, facing, tone, lod} | A flat convex piece. With `facing`, drawn only when that direction is toward the viewer; `tone="face"` shades it by the direction, as the side of a block. |
+| cloth:loft{rings, color, lod} | A solid through cross-sections, rimmed and shaded as a body part is. |
+| cloth:outline{points, closed, facing} | A line in the outline everything has. |
+| cloth:line{points, color, width, closed, lod} | A line of its own colour and width in metres. |
+| cloth:cut{points, facing} | A hole through everything written before it, when `facing` is toward the viewer. |
+| cloth:hide(i) | `sleeper.parts[i]` is not drawn: the cloth is in its place. |
+
+Points are `{x=, y=, z=}`; colours come from `Color.rgba(r, g, b, a)`; `lod` is pixels a metre. A script error, or a key a call does not take, is a load error against the item, and its sleepers then lie uncovered.
+
+A whole cover, a flat sheet over the lower half of the part in the `<cover>`'s colour:
+
+```lua
+local low, high = { x = 1e9, y = 1e9 }, { x = -1e9, y = -1e9 }
+for _, corner in ipairs(surface.outline) do
+	low.x, low.y = math.min(low.x, corner.x), math.min(low.y, corner.y)
+	high.x, high.y = math.max(high.x, corner.x), math.max(high.y, corner.y)
+end
+local middle = sleeper.hips.y + (math.random() - 0.5) * 0.2 -- each sleeper's a little different
+local top = surface.top + 0.25                               -- clear of the body
+local color = lib.color.hex("color", "#6B7A56")
+cloth:flat({
+	points = {
+		{ x = low.x, y = middle, z = top }, { x = high.x, y = middle, z = top },
+		{ x = high.x, y = high.y, z = top }, { x = low.x, y = high.y, z = top },
+	},
+	color = Color.rgba(color[1], color[2], color[3], 1),
+})
+for number, part in ipairs(sleeper.parts) do
+	if part.limb and part.from.y > middle and part.to.y > middle then
+		cloth:hide(number)
+	end
+end
+```
 
 `facing`, `on`, `hands`, and `<cover>` are read for a [figure](figures.md); a cutout creature takes the clip and the point only. `x` and `y` move where the creature is drawn, not where it walks to, so they suit a pose that leaves the ground (lying in a bed). To choose where a standing creature works, shape the use area: it stands at the point of the area nearest where it came from, 0.3 m in from the area's edge, so an area 0.7 m wide holds it within 0.05 m of the area's middle. The three use poses the game ships:
 
@@ -396,7 +450,7 @@ The cloth covers the whole footprint of the `on` part from its foot to the sleep
 <!-- Straw Bed: lying on the mattress, head 0.18 m in from the head end, which is the bed's -x end, under a
      wool blanket that hangs down the mattress's 0.14 m sides. -->
 <usePose motion="sleep" x="-0.72" y="0" facing="-90" on="mattress">
-  <cover color="#6B7A56" hemColor="#8A9670" hemWidth="0.05" hemLod="24" upTo="0.62" hang="0.14"/>
+  <cover script="@shared/blanket.lua" color="#6B7A56" hemColor="#8A9670" hemWidth="0.05" hemLod="24" upTo="0.62" hang="0.14"/>
 </usePose>
 
 <!-- Sleeping Spot: on the ground, with no cover. -->

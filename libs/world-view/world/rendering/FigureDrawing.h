@@ -5,6 +5,10 @@
 // key lately. A figure holds its mesh for as long as its key stays; figures at the same key share one. Builds are
 // capped a frame: a figure whose new mesh is not built yet keeps drawing the one it holds. What reads a figure as
 // drawn (a click, the selection outline, a marker over its head) asks here, sections 5.11 and 5.12.
+//
+// A cover's cloth (section 5.16) is its script's answer for one figure lying down once. The script runs when the
+// first mesh that needs the cloth is built, which is the frame he lies down, and the cloth is kept here: a mesh
+// at another detail level, and his shape for a click, are cut from the kept cloth and never run the script.
 
 #include <assets/AssetDefinition.h>
 #include <assets/figure/FigureBody.h>
@@ -50,8 +54,9 @@ namespace worldview {
 		int32_t					 handForwardMillimeters = 0;
 		/// Lying on an item: its turn as it is, since what it lies on is drawn at exactly that turn, and `turnStep` is 0.
 		std::optional<float> restTurnRadians;
-		/// The cloth of that item drawn over it; null for none.
+		/// The cover of that item spread over it, and the seed its cloth is spread by; null and 0 for none.
 		const assets::UseCover* cover = nullptr;
+		uint32_t				coverSeed = 0;
 		uint8_t					 level = 0;
 
 		static constexpr int32_t kNoHandSurface = INT32_MIN;
@@ -75,6 +80,11 @@ namespace worldview {
 			uint32_t orderLoops = 0;		///< part-order loops in the meshes this frame's figures drew
 			uint32_t cachedMeshes = 0;		///< meshes held
 			size_t	 cachedBytes = 0;
+			uint32_t coverScriptRuns = 0;		  ///< cover scripts run this frame
+			uint32_t coverScriptMicroseconds = 0; ///< spent in them, which buildMicroseconds leaves out
+			uint32_t cachedCloths = 0;			  ///< cloths held
+			uint64_t meshBuildsTotal = 0;		  ///< meshes built since the game began
+			uint64_t coverScriptRunsTotal = 0;	  ///< cover scripts run since the game began
 		};
 
 		/// One frame's inputs: the seconds it advances clips and turns by (the frame's, at the player's speed), where
@@ -162,6 +172,22 @@ namespace worldview {
 			float									  anchorY = 0.0F;
 			bool									  standing = false; ///< keyed at its origin: not lying, resting on nothing
 		};
+		/// What one cloth is spread from: a cover, the figure under it and how it lies, and the seed.
+		struct ClothKey {
+			const assets::UseCover*	 cover = nullptr;
+			const assets::FigureDef* figure = nullptr;
+			const assets::ClipDef*	 clip = nullptr;
+			int32_t					 restTopMillimeters = 0;
+			uint32_t				 seed = 0;
+			bool					 operator==(const ClothKey&) const = default;
+		};
+		struct ClothKeyHash {
+			[[nodiscard]] size_t operator()(const ClothKey& key) const;
+		};
+		struct Spread {
+			std::unique_ptr<const assets::CoverCloth> cloth; ///< null when its script failed
+			uint64_t								  usedFrame = 0;
+		};
 		struct Shape {
 			std::vector<std::vector<glm::vec2>>	   hulls;
 			std::optional<assets::AssetSilhouette> outline; ///< the hulls' union, once asked for
@@ -171,6 +197,9 @@ namespace worldview {
 		[[nodiscard]] const Look*								lookOf(const assets::AssetDefinition& def);
 		[[nodiscard]] std::shared_ptr<const assets::FigureMesh> built(const FigureKey& key, const Look& look);
 		[[nodiscard]] Shape*									shapeOf(ecs::EntityID entity);
+		/// The cloth `key`'s cover spreads over its figure: the kept one, or its script run now and kept. Null for a
+		/// key with no cover and for a script that failed (logged once a cover).
+		[[nodiscard]] const assets::CoverCloth* clothOf(const FigureKey& key, const Look& look);
 		/// Where the mesh `mine` draws goes and its depth key, from the key that mesh was built at.
 		void place(Held& mine) const;
 
@@ -179,12 +208,16 @@ namespace worldview {
 		uint64_t													 registryGeneration = 0;
 		uint64_t													 viewRevision = 0;
 		Counters													 frameCounters;
+		uint64_t													 meshBuilds = 0;
+		uint64_t													 coverScriptRuns = 0;
 		std::unordered_map<const assets::FigureDef*, Look>			 looks;
 		std::unordered_map<FigureKey, Cached, FigureKeyHash>		 cache;
 		size_t														 cacheBytes = 0;
 		std::unordered_map<ecs::EntityID, Held>						 held;
 		std::unordered_map<FigureKey, Shape, FigureKeyHash>			 shapes;
+		std::unordered_map<ClothKey, Spread, ClothKeyHash>			 cloths;
 		std::vector<const assets::FigureDef*>						 refused; ///< defs whose mesh failed, each logged once
+		std::vector<const assets::UseCover*>						 failedCovers; ///< covers whose script failed, each logged once
 	};
 
 } // namespace worldview

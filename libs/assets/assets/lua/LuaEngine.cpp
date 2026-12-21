@@ -395,6 +395,47 @@ namespace assets {
 		const GeneratorParams&	 params,
 		GeneratedAsset&			 outAsset
 	) {
+		// Seeded from the seed alone: it is already distinct per variant (AssetRegistry::generationSeed).
+		const bool ran = executeScript(scriptPath, ctx.seed, params, [&](sol::state& lua) {
+			lua["variantIndex"] = ctx.variantIndex;
+			if (ctx.ageClass.has_value()) {
+				lua["ageClass"] = *ctx.ageClass;
+			} else {
+				lua["ageClass"] = sol::lua_nil;
+			}
+			if (ctx.periodMeters.has_value()) {
+				lua["period"] = *ctx.periodMeters;
+			} else {
+				lua["period"] = sol::lua_nil;
+			}
+			if (ctx.detailPxPerMeter.has_value()) {
+				lua["detailPxPerMeter"] = *ctx.detailPxPerMeter;
+			} else {
+				lua["detailPxPerMeter"] = sol::lua_nil;
+			}
+			if (ctx.mark.has_value()) {
+				lua["mark"] = *ctx.mark;
+			} else {
+				lua["mark"] = sol::lua_nil;
+			}
+			outAsset.clear();
+			lua["asset"] = &outAsset;
+		});
+		if (!ran) {
+			return false;
+		}
+		// Not necessarily an error: a script might intentionally produce nothing.
+		if (outAsset.paths.empty()) {
+			m_lastError = "Script produced no paths";
+			LOG_WARNING(Engine, "%s: %s", scriptPath.c_str(), m_lastError.c_str());
+		}
+		LOG_DEBUG(Engine, "Script executed successfully: %s (%zu paths)", scriptPath.c_str(), outAsset.paths.size());
+		return true;
+	}
+
+	bool LuaEngine::executeScript(
+		const std::string& scriptPath, uint32_t seed, const GeneratorParams& params, const std::function<void(sol::state&)>& bind
+	) {
 		if (!m_initialized) {
 			m_lastError = "Lua engine not initialized";
 			LOG_ERROR(Engine, "%s", m_lastError.c_str());
@@ -414,35 +455,11 @@ namespace assets {
 			buffer << file.rdbuf();
 			std::string script = buffer.str();
 
-			// Set up the context for this execution
-			(*m_lua)["seed"] = ctx.seed;
-			(*m_lua)["variantIndex"] = ctx.variantIndex;
-			if (ctx.ageClass.has_value()) {
-				(*m_lua)["ageClass"] = *ctx.ageClass;
-			} else {
-				(*m_lua)["ageClass"] = sol::lua_nil;
-			}
-			if (ctx.periodMeters.has_value()) {
-				(*m_lua)["period"] = *ctx.periodMeters;
-			} else {
-				(*m_lua)["period"] = sol::lua_nil;
-			}
-			if (ctx.detailPxPerMeter.has_value()) {
-				(*m_lua)["detailPxPerMeter"] = *ctx.detailPxPerMeter;
-			} else {
-				(*m_lua)["detailPxPerMeter"] = sol::lua_nil;
-			}
-			if (ctx.mark.has_value()) {
-				(*m_lua)["mark"] = *ctx.mark;
-			} else {
-				(*m_lua)["mark"] = sol::lua_nil;
-			}
-
-			// Seed from the seed alone: it is already distinct per variant (AssetRegistry::generationSeed).
-			seedRandom(*m_lua, ctx.seed);
+			(*m_lua)["seed"] = seed;
+			seedRandom(*m_lua, seed);
 
 			// Create helper functions to access params
-			// NOTE: These lambdas capture `params` and `outAsset` by reference. This is safe
+			// NOTE: These lambdas, and what `bind` binds, capture by reference. This is safe
 			// because scripts execute synchronously within this function call. If the execution
 			// model changes to async/deferred, these captures would need to be reconsidered.
 			(*m_lua)["getFloat"] = [&params](const std::string& key, float defaultVal) {
@@ -461,16 +478,14 @@ namespace assets {
 				return std::make_tuple(min, max);
 			};
 
-			// Clear and expose the output asset
-			outAsset.clear();
-			(*m_lua)["asset"] = &outAsset;
+			bind(*m_lua);
 
 			if (!runPrelude()) {
 				return false;
 			}
 
 			// Execute the script
-			auto result = m_lua->script(script, [](lua_State*, sol::protected_function_result pfr) { return pfr; });
+			auto result = m_lua->script(script, [](lua_State*, sol::protected_function_result pfr) { return pfr; }, "@" + scriptPath);
 
 			if (!result.valid()) {
 				sol::error err = result;
@@ -479,14 +494,6 @@ namespace assets {
 				return false;
 			}
 
-			// Verify the script produced some output
-			if (outAsset.paths.empty()) {
-				m_lastError = "Script produced no paths";
-				LOG_WARNING(Engine, "%s: %s", scriptPath.c_str(), m_lastError.c_str());
-				// Not necessarily an error - script might intentionally produce nothing
-			}
-
-			LOG_DEBUG(Engine, "Script executed successfully: %s (%zu paths)", scriptPath.c_str(), outAsset.paths.size());
 			return true;
 
 		} catch (const sol::error& e) {

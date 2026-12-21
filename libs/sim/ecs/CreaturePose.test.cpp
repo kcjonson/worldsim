@@ -60,7 +60,7 @@ namespace {
 					.point = glm::vec2{0.5F, 0.0F},
 					.facingRadians = -kQuarterTurn,
 					.restTopMeters = 0.36F,
-					.cover = assets::UseCover{.upTo = 0.62F},
+					.cover = assets::UseCover{},
 				}
 			);
 			registerItem(kBench, std::nullopt);

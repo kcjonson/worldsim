@@ -751,7 +751,7 @@ One-hand items (a tool, a berry) are not drawn in this design.
 ```xml
 <!-- Straw Bed: he lies on the mattress with his head 0.18 m in from its head end, under its blanket. -->
 <usePose motion="sleep" x="-0.72" y="0" facing="-90" on="mattress">
-  <cover color="#6B7A56" hemColor="#8A9670" hemWidth="0.05" hemLod="24" upTo="0.62" hang="0.14"/>
+  <cover script="@shared/blanket.lua" color="#6B7A56" hemColor="#8A9670" hemWidth="0.05" hemLod="24" upTo="0.62" hang="0.14"/>
 </usePose>
 
 <!-- Sleeping Spot: on the ground. -->
@@ -776,12 +776,12 @@ One-hand items (a tool, a berry) are not drawn in this design.
 
 | Attribute | Meaning |
 |---|---|
-| `color` | The cloth, `#RRGGBB` |
-| `hemColor`, `hemWidth`, `hemLod` | The band along its upper edge: its colour (the cloth's when left out), its width in metres (0.04), and the density from which it is drawn (a level-of-detail tag, 5.13) |
-| `upTo` | How far up his spine it is drawn: 0 the hips, 1 the base of the neck. 0.62, his chest, when left out |
-| `hang` | How far it hangs down the sides of the part, in metres. 0 when left out |
+| `script` | The Lua script that spreads the cloth: a path beside the item's XML, or `@shared/` for the shared scripts folder, as a generator's `scriptPath` is |
+| any other | Handed to the script as written. What each means is the script's to say, and the script refuses one it does not read |
 
-It takes its extent from the part `on` names: the hull of that part's footprint, from its foot to the line across the sleeper at `upTo`. So `<cover>` needs `on`, `x` and `y`, and `facing`, and one without them is a load error, as is a colour that does not read, an `upTo` outside 0 to 1, or an attribute or child it does not take. The loader hands it on as `assets::UseCover`, its outline already in the sleeper's own frame (measured from his head, his front along +y, before his turn), so the mesh build needs nothing else of the item.
+The shipped script is `assets/shared/scripts/blanket.lua`, and the attributes it reads are its own: `color`, `hemColor`, `hemWidth`, `hemLod`, `upTo` (how far up his spine, hips 0 to the base of the neck 1), `hang`, and `foldLod`. The loader reads none of them.
+
+It takes its extent from the part `on` names: the hull of that part's footprint. So `<cover>` needs `on`, `x` and `y`, and `facing`, and one without them is a load error, as is one with no `script` or with a child. A script that is not on disk is an error against the item, and the item then has no cover. The loader hands it on as `assets::UseCover`: the script's path, the prelude folder, the attributes, and the outline already in the sleeper's own frame (measured from his head, his feet along +y, before his turn). After every def has loaded, each cover's script is run once over every figure that has the pose's clip as a lying one (`AssetRegistry::checkCovers`), and a failure is an error against the item with the script's own message, so the asset manager shows it on the bed.
 
 Validation: `on` and `hands` name a part the item places exactly once, and an attribute `<usePose>` does not read is a load error. That a `seated` or `lying` clip has `x` and `y` is not checked: an item's def does not know which figure will use it, so it cannot read the clip.
 
@@ -842,7 +842,7 @@ Each frame, per figure, `DynamicEntityRenderSystem` gathers:
 - **Body and outfit** from `ecs::Body` and `ecs::Worn`.
 - **Detail level** from the camera's density.
 
-These make the figure key (`worldview::FigureKey`): (figure, clip, phase step, turn step, pins, level), and for a figure lying on an item the item's cover and his turn as it is, not a step of one: the mattress under him is drawn at exactly the bed's turn, and a cover cut at the nearest step would lie askew on it by up to 0.13 m at its foot. Body, outfit, and posture join it in the stages that give a colonist his own; until then every colonist is the def's base body in its first outfit. A mesh is built only for a key no figure has stood at (5.14).
+These make the figure key (`worldview::FigureKey`): (figure, clip, phase step, turn step, pins, level), and for a figure lying on an item the item's cover, the seed of this time he lay down (5.16), and his turn as it is, not a step of one: the mattress under him is drawn at exactly the bed's turn, and a cover turned to the nearest step would lie askew on it by up to 0.13 m at its foot. Body, outfit, and posture join it in the stages that give a colonist his own; until then every colonist is the def's base body in its first outfit. A mesh is built only for a key no figure has stood at (5.14).
 
 The steps are as coarse as the level's density lets them be, so a far level has few meshes to build and keep: phase in `clamp(bit_ceil(density * 2 / 3), 8, 64)` steps a cycle and turn in `clamp(bit_ceil(density * 4 / 3), 16, 128)` steps a turn (`figurePhaseSteps`, `figureTurnSteps`). That is 8 and 16 at 4 and 8 px/m, 16 and 32 at 24, 32 and 64 at 48, and 64 and 128 at 96, where this section first had 64 and 256 at every level. A foot's swing moves about two pixels a step at the level's own density and a shoulder's arc under one; the eased turn moves nine degrees a frame at 60 frames a second, so a finer turn step is never seen in a turn. At 24 px/m the whole walk is 512 meshes. A clip that holds one pose (every drive's `amp` is 0: `stand`) has one phase step.
 
@@ -1110,30 +1110,48 @@ The plan, under the repo's perf rules ([testing README](../../testing/README.md)
 
 ### 5.16 A cover over a sleeper
 
-A colonist asleep in the Straw Bed lies under its blanket, drawn up to his chest. On the Sleeping Spot or the bare ground he has none. Whether a bed covers its sleeper is the bed's data (`<cover>` in its `<usePose>`, 4.12); no code names a bed.
+A colonist asleep in the Straw Bed lies under its blanket, drawn up to his chest. On the Sleeping Spot or the bare ground he has none. Whether a bed covers its sleeper, and what the cloth looks like, is the bed's data: `<cover>` in its `<usePose>` names a Lua script (4.12). No code names a bed, and no C++ knows what a blanket is: where it is pulled up to, that it hangs, that it has a hem, and how it rises over him are all the script's.
 
-**Where it is drawn.** The cover is part of the sleeper's mesh, built by `buildFigureMesh` from `FigureMeshArgs::cover`. The other route was a part the bed shows only while someone lies in it, in a record keyed after him. That needs an occupied state in item views, whose meshes are keyed by def, turn, and level alone, a second record a bed, and art for the cloth's rise that could not follow the body under it. In his mesh the cloth is lofted from his own joints, takes the rim and tones his parts take, and rides the figure key and its cache: a sleeper holds one pose, so his covered mesh is built once when he lies down and copied each frame after. The bed's own drawing does not change. Its blanket stays painted, folded, on the last 0.63 m of the mattress top and sides; the spread cloth reaches from the mattress's foot past that fold and hangs to the mattress's bottom edge, so it paints over all of it and one blanket shows. Empty, the bed is as it was.
+**Where it is drawn.** The cover is part of the sleeper's mesh, built by `buildFigureMesh` from `FigureMeshArgs::cloth`. The other route was a part the bed shows only while someone lies in it, in a record keyed after him. That needs an occupied state in item views, whose meshes are keyed by def, turn, and level alone, a second record a bed, and art for the cloth's rise that could not follow the body under it. In his mesh the cloth follows his own joints, takes the rim and tones his parts take, and rides the figure key and its cache. The bed's own drawing does not change. Its blanket stays painted, folded, on the last 0.63 m of the mattress top and sides; the spread cloth paints over all of it and one blanket shows. Empty, the bed is as it was.
 
-**When.** A lying clip with a cover in its pose. Getting in and getting up are the change of clip, so no frame has him both over and under it.
+**The script's world.** It runs in the sandboxed Lua host generators and parts scripts use, with the same prelude (`lib.num`, `lib.random`, `lib.color`, ...), and reads these globals, all in metres in the sleeper's own frame before his turn: the origin on the ground under the middle of his head, x across him, +y toward his feet, +z up.
 
-**The cut.** The line across him at `upTo` of his spine (hips 0, base of the neck 1), square to the spine on the ground. Everything on the feet's side of it is under the cloth.
+| Global | What it is |
+|---|---|
+| `sleeper.hips`, `.neck`, `.head` | Joints, each `{x, y, z}` |
+| `sleeper.parts[i]` | A part of him as it is dressed, in the order the mesh builds them (torso, neck, then each limb's three bones): `bone`, `neck`, `from` and `to` (the ends of its bone), `limb` and `side` for a limb's, and `sections`, each `{x, y, z, radius, top}`: a cross-section's centre, how far it reaches from that centre on the ground, and its highest point |
+| `surface.top`, `surface.outline` | The top of the part he lies on, and the hull of its footprint as `{x, y}` points |
+| `params` | The `<cover>`'s other attributes, as strings; `getFloat` and `getString` read them with a default |
+| `seed` | This sleeper's, this time (below). `math.random` is seeded with it |
 
-**The cloth**, in the order it is drawn:
+It writes with `cloth`. Points are `{x=, y=, z=}`, and a call with a key it does not take is an error.
 
-1. **The sheet**: the cover's outline (the hull of the footprint of the part he lies on), turned with him and cut at the line, flat at the part's top. Its edges but the cut are stroked in the part outline, centred, as the mattress's own are.
-2. **The sides**: where an edge of the sheet other than the cut faces the viewer, a quad from the top down by `hang`, toned by `faceTone` and outlined.
-3. **The tents**: the cloth lifted over him. Each part past the cut is lofted again over the stretch past it, standing 0.012 m off what he wears there. The rings of the torso and arms make one tent and the rings of the legs another, each the convex hull on the screen of its rings and of where the cloth comes down beside them: at each ring, out from the part by 0.4 of its height above the mattress, and no nearer the mattress's edge than 0.03 m. Both tents' rims are drawn before either's fill, so they read as one cloth. A tent is filled in the cover's colour times the figure's `shade` and then, where the torso takes two tones, its lit copy over it: the hull drawn in to 0.8 about its box and shifted up and left, as a part's lit ring is (5.7).
-4. **The hem**: a band `hemWidth` wide along the cut on the cloth's side, in `hemColor`, from a level of `hemLod`. Across the sheet it is flat; over him it follows the upper side of the section the cut makes through the tents.
+| Call | What is drawn |
+|---|---|
+| `cloth:flat{points, color, facing, tone, lod}` | A flat convex piece. With `facing` (a direction) only when that side is toward the viewer; `tone="face"` shades it by that direction as a block's side is |
+| `cloth:loft{rings, color, lod}` | A solid through cross-sections, drawn by the rule a body part is: rim, shaded fill, lit copy, by the torso's `rimLod` and `toneLod`. Lofts written one after another are one solid on the screen |
+| `cloth:outline{points, closed, facing}` | A line in the part outline's colour and width, at the levels a rim is drawn |
+| `cloth:line{points, color, width, closed, lod}` | A line of its own colour and width |
+| `cloth:cut{points, facing}` | A hole: its hull on the screen is taken out of everything written before it, when `facing` is toward the viewer |
+| `cloth:hide(i)` | Part `i` of `sleeper.parts` is not drawn |
 
-A part wholly past the cut is not drawn: the tent stands in its place. One that crosses it (the torso, an upper arm) is drawn whole and the cloth covers its far end.
+`lod` is pixels a metre, as everywhere (5.13). The script is not told the detail level or the turn: what it writes is one cloth for every level and every turn, and C++ turns it with him, drops what faces away, projects it, and leaves out what a level's tags leave out.
 
-**The opening.** With his head toward the viewer the hem's arch is seen from its open side: under it is his chest, not cloth. The arch's hull on the screen is then cut out of the sheet and the tents, so the body drawn before them shows through. Facing away, the same region is the back of the cloth and nothing is cut.
+**What C++ does**, none of it about blankets: poses and dresses the sleeper to make `sleeper` (`assets::coverSleeper`), runs the script (`assets::spreadCover`), and in the mesh build turns and projects the shapes, applies the part outline and two-tone rules where a shape asks for them, takes the cuts, orders the cover against his parts, and adds the lofts' rims to his shape for clicks and the selection line.
+
+**When the script runs.** Once each time a figure lies down on a covered item, at the first frame that draws him lying: the cloth is not in the cache, so `FigureDrawing::clothOf` runs the script and keeps what it wrote (`assets::CoverCloth`). Every mesh of him under that cover is cut from the kept cloth: the mesh for the level he is seen at, another level's after a zoom, and his shape for a click. So a zoom builds one mesh and runs no script, and a sleeping crowd runs none and builds none. The kept cloth is keyed by (cover, figure, clip, the top he lies on, seed). It is dropped when the asset registry reloads, and 600 frames after no drawn figure wears it; a view config reload clears the meshes and keeps the cloths, since a cloth does not depend on the view. `/api/state?what=uprights` reports `figures.coverScriptRuns` and `coverScriptMicroseconds` for the frame and `coverScriptRunsTotal` and `meshBuildsTotal` since the game began.
+
+**The seed** is a hash of the sleeper's entity, the item's place, and how many times he has lain down (`AnimationState::timesLain`, counted where his clip changes to a lying one). It is the same every frame of one sleep and for every cache rebuild within it, differs between two sleepers and two beds, and differs the next night. A script that draws no random numbers gives every sleeper the same cloth.
+
+**Cost.** One run of `blanket.lua`, with the sleeper posed for it and a fresh Lua state (a script cannot leave anything behind for the next), is about 11 ms; a covered sleeper's mesh is 0.24 to 1.2 ms by level (`assets-benchmarks`, `spreadABlanket` and `buildACoveredSleeper`, RelWithDebInfo). Both are paid the frame he lies down, which the one-build-a-frame cap already lets through.
+
+**A script that fails** (a Lua error, a key or attribute it does not take, a point that is not a number) is reported at load against the item (4.12). In the game the failure is logged once, and that sleeper lies in the bed with no cover.
 
 **Order.** The cover is one entry in the part order (5.8), after every part but the neck and head, and the head is after it.
 
-**Level of detail** is by tags on the one asset: the hem by its `hemLod`, the tents' rim and lit tone by the torso's `rimLod` and `toneLod`, the rings by the level's tessellation. The shipped blanket is flat green cloth at 4 and 8 px/m and gains its rim, lit tone, and hem at 24.
+**The shipped blanket** (`blanket.lua`) pulls the cloth up to `upTo` of his spine, 0.10 lower to 0.05 higher by the seed, with its top edge up to 7 degrees off square. It writes the sheet flat on the mattress, the sides hanging down by `hang`, one loft over him whose cross-sections are his parts' sections with the cloth falling away from each at a slope the seed picks for each side, a cut facing his head so his chest shows under the top edge from that side, the hem band from `hemLod`, and one or two crease lines from `foldLod`. Parts wholly under it are hidden. It is flat green cloth at 4 and 8 px/m and gains its rim, lit tone, hem, and creases at 24.
 
-**Not built.** The cloth takes no folds or weave lines, and a raised knee lifts the legs' tent as a whole. A covered sleeper's backpack (section 9) is still under him.
+**Not built.** The cloth does not move as he breathes. A covered sleeper's backpack (section 9) is still under him.
 
 ## 6. Animals
 

@@ -22,6 +22,7 @@ add_library(assets
     assets/SilhouettePrewarm.cpp
     assets/ViewConfig.cpp
     assets/figure/FigureBody.cpp
+    assets/figure/FigureCover.cpp
     assets/figure/FigureHead.cpp
     assets/figure/FigureLoader.cpp
     assets/figure/FigureLoft.cpp
@@ -58,6 +59,7 @@ add_library(assets
     assets/RecipeRegistry.cpp
     assets/ThoughtConfig.cpp
     assets/WorkConfig.cpp
+    assets/lua/CoverScript.cpp
     assets/lua/LuaEngine.cpp
     assets/lua/LuaGenerator.cpp
     assets/lua/PartsScript.cpp

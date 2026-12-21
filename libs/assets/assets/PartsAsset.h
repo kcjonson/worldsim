@@ -94,14 +94,10 @@ namespace assets {
 		std::vector<AuthoredAreaShape> shapes;
 	};
 
-	/// <cover> in a <usePose>, as written.
+	/// <cover> in a <usePose>, as written: its script, and every other attribute, which are the script's to read.
 	struct AuthoredUseCover {
-		std::string color;
-		std::string hemColor;
-		float		hemWidthMeters = 0.0F;
-		float		hemLod = 0.0F;
-		float		upTo = 0.0F;
-		float		hangMeters = 0.0F;
+		std::string										 script;
+		std::vector<std::pair<std::string, std::string>> params;
 	};
 
 	/// <usePose> as written: `on` and `hands` name parts, empty for none.

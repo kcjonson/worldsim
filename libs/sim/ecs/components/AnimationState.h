@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <numbers>
 #include <optional>
 #include <string>
@@ -17,6 +18,9 @@ namespace ecs {
 		/// The turn a figure is drawn at (CreaturePose::turnRadians' meaning), eased toward its heading so a change
 		/// of path does not snap; unset until it is first drawn.
 		std::optional<float> turnRadians;
+		/// How many times it has lain down: with who it is and where it lies, what a cover over it is spread by, so
+		/// the cloth lies one way for as long as it stays there and another way the next time.
+		uint32_t timesLain = 0;
 	};
 
 	/// `current` moved toward `target` the short way round by no more than `maxStepRadians`, wrapped to (-pi, pi].

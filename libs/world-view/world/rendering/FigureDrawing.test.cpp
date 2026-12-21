@@ -51,6 +51,7 @@ namespace {
 			ASSERT_TRUE(assets::GameViewConfig::Get().loadFromFile(repo / "config", assets::kViewConfigFile));
 			assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 			registry.clear();
+			registry.setSharedScriptsPath(repo / "shared" / "scripts");
 			registry.loadDefinitionsFromFolder(temporary.path().string(), assets::AssetChecks::Authoring);
 			human = registry.getDefinition("Human");
 			ASSERT_TRUE(human != nullptr && human->figure != nullptr);
@@ -382,9 +383,11 @@ TEST_F(FigureDrawingTest, ASleeperOnTheGroundLiesWhereHeStoodAndIsKeyedAtHisNear
 	EXPECT_GT(lying.anchorY, lying.position.y) << "some joint lies nearer the viewer than his head";
 }
 
-// Asleep in a Straw Bed he is drawn under its blanket, at the bed's own turn and after the bed, from one mesh built
-// when he lies down and held while he sleeps; standing again, the blanket is not on him.
-TEST_F(FigureDrawingTest, ASleeperInABedIsUnderItsCoverAndBuildsOnce) {
+// Asleep in a Straw Bed he is drawn under its blanket, at the bed's own turn and after the bed. Its script runs once,
+// the frame he lies down; the mesh is held while he sleeps, and a mesh at another zoom and his shape for a click are
+// cut from the cloth that run gave. Standing again, the blanket is not on him, and the next time he lies down it is
+// spread afresh.
+TEST_F(FigureDrawingTest, ASleeperInABedIsUnderItsCoverAndItsScriptRunsOnce) {
 	const float				turn = 250.0F * kPi / 180.0F; // no step of a turn at any level
 	const world::WorldPoint at = kLanding + glm::vec2{10.0F, 0.0F};
 	const ecs::EntityID		bed = world.createEntity();
@@ -396,7 +399,10 @@ TEST_F(FigureDrawingTest, ASleeperInABedIsUnderItsCoverAndBuildsOnce) {
 
 	const assets::AssetDefinition* strawBed = assets::AssetRegistry::Get().getDefinition("StrawBed");
 	ASSERT_TRUE(strawBed != nullptr && strawBed->usePose.has_value() && strawBed->usePose->cover.has_value());
-	const cedar::Color blanket = strawBed->usePose->cover->color;
+	for (const assets::ValidationIssue& issue : assets::AssetRegistry::Get().getValidationReport().issues) {
+		EXPECT_NE(issue.defName, "StrawBed") << issue.message;
+	}
+	const cedar::Color blanket = *assets::parseRgbHexColor(strawBed->usePose->cover->params.getString("color"));
 	const auto		   wearsIt = [&](const assets::EntitySprite& sprite) {
 		return std::ranges::any_of(sprite.figureMesh->colors, [&](const cedar::Color& color) {
 			return std::abs(color.r - blanket.r) < 1.0e-4F && std::abs(color.g - blanket.g) < 1.0e-4F && std::abs(color.b - blanket.b) < 1.0e-4F;
@@ -412,8 +418,10 @@ TEST_F(FigureDrawingTest, ASleeperInABedIsUnderItsCoverAndBuildsOnce) {
 	target.defNameId = defNameId;
 	target.position = at;
 
+	render.setScreenDensity(24.0F);
 	const assets::EntitySprite lying = frame();
 	EXPECT_TRUE(wearsIt(lying));
+	EXPECT_EQ(render.figureCounters().coverScriptRuns, 1U);
 	EXPECT_NEAR(*animation().turnRadians, std::remainder(turn - kPi / 2.0F, 2.0F * kPi), 1e-5F);
 	float bedFront = std::numeric_limits<float>::lowest();
 	for (const assets::EntitySprite& sprite : render.getRenderData()) {
@@ -438,10 +446,23 @@ TEST_F(FigureDrawingTest, ASleeperInABedIsUnderItsCoverAndBuildsOnce) {
 	for (int later = 0; later < 3; ++later) {
 		EXPECT_TRUE(wearsIt(frame()));
 		EXPECT_EQ(render.figureCounters().meshesRebuilt, 0U) << "held while he sleeps";
+		EXPECT_EQ(render.figureCounters().coverScriptRuns, 0U);
 	}
+
+	render.setScreenDensity(96.0F);
+	EXPECT_TRUE(wearsIt(frame()));
+	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U) << "a finer mesh for a closer camera";
+	EXPECT_EQ(render.figureCounters().coverScriptRuns, 0U) << "cut from the cloth he lay down under";
+	static_cast<void>(render.figureDrawing().covers(colonist, at));
+	EXPECT_EQ(render.figureCounters().coverScriptRuns, 0U) << "and so is his shape";
 
 	world.getComponent<ecs::Task>(colonist)->state = ecs::TaskState::Pending;
 	EXPECT_FALSE(wearsIt(frame())) << "up again, he is out of it";
+	EXPECT_EQ(render.figureCounters().coverScriptRuns, 0U);
+
+	world.getComponent<ecs::Task>(colonist)->state = ecs::TaskState::Arrived;
+	EXPECT_TRUE(wearsIt(frame()));
+	EXPECT_EQ(render.figureCounters().coverScriptRuns, 1U) << "another night, spread again";
 }
 
 // Beside a bed, between its back and front edges with an arm over its end, he is drawn after it and is found at

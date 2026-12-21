@@ -84,4 +84,22 @@ namespace assets {
 		const FigureDef& figure, const FigureBody& body, const ClipDef& clip, const FigureChannels& channels, const FigurePins& pins, float turnRadians
 	);
 
+	/// A bone's part between two drawn joints.
+	struct FigurePartSpan {
+		size_t				  bone = 0;
+		glm::vec3			  start{0.0F};
+		glm::vec3			  end{0.0F};
+		bool				  trunk = false; ///< the torso or the neck
+		std::optional<size_t> limb;			 ///< unset for the torso and the neck
+		size_t				  side = kLeftSide;
+		size_t				  limbBone = 0; ///< which of the limb's three
+	};
+
+	inline constexpr size_t kTorsoPart = 0;
+	inline constexpr size_t kNeckPart = 1;
+
+	/// The parts of a posed figure in the order they are numbered: the torso, the neck, then each side's limbs, a
+	/// limb's three bones in order.
+	[[nodiscard]] std::vector<FigurePartSpan> figurePartSpans(const SkeletonDef& skeleton, const FigurePose& pose);
+
 } // namespace assets

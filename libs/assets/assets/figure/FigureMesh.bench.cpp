@@ -1,12 +1,17 @@
 // One build of the base human's mesh in the Settler outfit, walking, at each of the figure's detail levels
-// (skeleton-figures.md, section 5.15). The triangle and vertex counts are reported beside the time.
+// (skeleton-figures.md, section 5.15). The triangle and vertex counts are reported beside the time. Then a sleeper
+// under the Straw Bed's blanket: one run of the cover's script, which is once each time he lies down, and one build of
+// his mesh over the cloth it gave, which is once a detail level (section 5.16).
 
 #include "assets/figure/Figure.test.h"
+#include "assets/figure/FigureCover.h"
 #include "assets/figure/FigureMesh.h"
 
 #include <benchmark/benchmark.h>
+#include <test-support/TempFolder.h>
 
 #include <cstdint>
+#include <filesystem>
 
 namespace {
 
@@ -43,6 +48,73 @@ namespace {
 		state.counters["vertices"] = static_cast<double>(counted.mesh.vertices.size());
 	}
 
+	[[nodiscard]] assets::UseCover blanket() {
+		const std::filesystem::path scripts = test_support::repoRoot() / "assets" / "shared" / "scripts";
+		assets::UseCover			cover{
+					   .scriptPath = "@shared/blanket.lua",
+					   .script = scripts / "blanket.lua",
+					   .preludeDir = scripts / "lib",
+					   .outline = {{-0.41F, -0.18F}, {0.41F, -0.18F}, {0.41F, 1.69F}, {-0.41F, 1.69F}},
+		   };
+		cover.params.setString("color", "#6B7A56");
+		cover.params.setString("hemColor", "#8A9670");
+		cover.params.setString("hemWidth", "0.05");
+		cover.params.setString("hemLod", "24");
+		cover.params.setString("upTo", "0.62");
+		cover.params.setString("hang", "0.14");
+		return cover;
+	}
+
+	void spreadABlanket(benchmark::State& state) {
+		const assets::HumanFigure human = assets::loadHumanFigure();
+		if (human.figure == nullptr) {
+			state.SkipWithError("the human figure did not load");
+			return;
+		}
+		const assets::UseCover cover = blanket();
+		uint32_t			   seed = 0;
+		size_t				   shapes = 0;
+		for (auto pass : state) {
+			const assets::CoverSleeper sleeper = assets::coverSleeper(*human.figure, human.body, human.settler, *human.figure->clip("sleep"), {.restTop = 0.36F});
+			const assets::CoverSpread  spread = assets::spreadCover(cover, sleeper, ++seed);
+			shapes = spread.cloth.shapes.size();
+			benchmark::DoNotOptimize(shapes);
+		}
+		state.counters["shapes"] = static_cast<double>(shapes);
+	}
+
+	void buildACoveredSleeper(benchmark::State& state) {
+		const assets::HumanFigure human = assets::loadHumanFigure();
+		const auto				  level = static_cast<uint8_t>(state.range(0));
+		if (human.figure == nullptr || level >= human.figure->detailLevels.size()) {
+			state.SkipWithError("the human figure did not load, or has no such level");
+			return;
+		}
+		const assets::CoverSleeper sleeper = assets::coverSleeper(*human.figure, human.body, human.settler, *human.figure->clip("sleep"), {.restTop = 0.36F});
+		const assets::CoverSpread  spread = assets::spreadCover(blanket(), sleeper, 1);
+		size_t					   triangles = 0;
+		int						   step = 0;
+		for (auto pass : state) {
+			const assets::FigureMesh built = assets::buildFigureMesh({
+				.figure = *human.figure,
+				.body = human.body,
+				.outfit = human.settler,
+				.clip = *human.figure->clip("sleep"),
+				.turnRadians = static_cast<float>(step++ % 24) * 0.2618F,
+				.pins = {.restTop = 0.36F},
+				.cloth = &spread.cloth,
+				.level = level,
+				.view = human.view,
+			});
+			triangles = built.mesh.indices.size() / 3;
+			benchmark::DoNotOptimize(built.mesh.vertices.data());
+		}
+		state.counters["pxPerMeter"] = human.figure->detailLevels[level];
+		state.counters["triangles"] = static_cast<double>(triangles);
+	}
+
 } // namespace
 
 BENCHMARK(buildWalkingSettler)->DenseRange(0, 4)->Unit(benchmark::kMicrosecond);
+BENCHMARK(spreadABlanket)->Unit(benchmark::kMicrosecond);
+BENCHMARK(buildACoveredSleeper)->DenseRange(0, 4)->Unit(benchmark::kMicrosecond);

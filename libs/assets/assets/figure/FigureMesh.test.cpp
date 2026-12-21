@@ -8,12 +8,15 @@
 #include "assets/PartsAsset.h"
 #include "assets/ViewProjection.h"
 #include "assets/figure/Figure.test.h"
+#include "assets/figure/FigureCover.h"
 #include "assets/figure/FigurePose.h"
 
 #include <gtest/gtest.h>
+#include <test-support/TempFolder.h>
 
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 #include <limits>
 #include <numbers>
 
@@ -51,6 +54,41 @@ namespace {
 			return std::ranges::any_of(built.mesh.colors, [&](const cedar::Color& vertex) {
 				return std::abs(vertex.r - color.r) < 1.0e-4F && std::abs(vertex.g - color.g) < 1.0e-4F && std::abs(vertex.b - color.b) < 1.0e-4F;
 			});
+		}
+
+		/// The Straw Bed's cover as its def gives it: the shipped blanket script over a mattress 0.82 m wide whose
+		/// foot is 1.69 m from his head.
+		[[nodiscard]] static UseCover blanketCover() {
+			const std::filesystem::path scripts = test_support::repoRoot() / "assets" / "shared" / "scripts";
+			UseCover					cover{
+							   .scriptPath = "@shared/blanket.lua",
+							   .script = scripts / "blanket.lua",
+							   .preludeDir = scripts / "lib",
+							   .outline = {{-0.41F, -0.18F}, {0.41F, -0.18F}, {0.41F, 1.69F}, {-0.41F, 1.69F}},
+			   };
+			cover.params.setString("color", "#6B7A56");
+			cover.params.setString("hemColor", "#8A9670");
+			cover.params.setString("hemWidth", "0.05");
+			cover.params.setString("hemLod", "24");
+			cover.params.setString("upTo", "0.62");
+			cover.params.setString("hang", "0.14");
+			return cover;
+		}
+
+		[[nodiscard]] static CoverSleeper asleep() {
+			return coverSleeper(*human->figure, human->body, human->settler, *human->figure->clip("sleep"), {.restTop = 0.36F});
+		}
+
+		/// Every point a cloth's shapes hold, in order.
+		[[nodiscard]] static std::vector<glm::vec3> pointsOf(const CoverCloth& cloth) {
+			std::vector<glm::vec3> points;
+			for (const CoverShape& shape : cloth.shapes) {
+				points.insert(points.end(), shape.points.begin(), shape.points.end());
+				for (const std::vector<glm::vec3>& ring : shape.rings) {
+					points.insert(points.end(), ring.begin(), ring.end());
+				}
+			}
+			return points;
 		}
 
 		static HumanFigure* human;
@@ -210,20 +248,14 @@ TEST_F(FigureMeshTest, TheBareBodyDrawsNoGarment) {
 	EXPECT_TRUE(hasColor(bare, "#E3AB7C"));
 }
 
-// A bed's cover is part of the sleeper's mesh: its cloth over his legs and arms, which are not drawn under it, his
-// head and shirt out of it, one clean order at every turn, and nothing of it on a sleeper whose bed has none or on a
-// figure that does not lie.
+// A bed's cover is its script's cloth drawn in the sleeper's mesh: over his legs and arms, which are not drawn under
+// it, his head and shirt out of it, one clean order at every turn and for every sleeper's seed, and nothing of it on a
+// sleeper whose bed has none or on a figure that does not lie.
 TEST_F(FigureMeshTest, ACoverIsDrawnOverASleeperFromTheFootToHisChest) {
-	const UseCover blanket{
-		.color = *parseRgbHexColor("#6B7A56"),
-		.hemColor = *parseRgbHexColor("#8A9670"),
-		.hemWidthMeters = 0.05F,
-		.hemLod = 24.0F,
-		.upTo = 0.62F,
-		.hangMeters = 0.14F,
-		.outline = {{-0.41F, -0.18F}, {0.41F, -0.18F}, {0.41F, 1.69F}, {-0.41F, 1.69F}},
-	};
-	const auto sleeper = [&](const char* clip, const UseCover* cover, float turnDegrees, float density, bool outlineHulls = false) {
+	const UseCover	   cover = blanketCover();
+	const cedar::Color blanket = *parseRgbHexColor("#6B7A56");
+	const cedar::Color hem = *parseRgbHexColor("#8A9670");
+	const auto		   sleeper = [&](const char* clip, const CoverCloth* cloth, float turnDegrees, float density, bool outlineHulls = false) {
 		return buildFigureMesh({
 			.figure = *human->figure,
 			.body = human->body,
@@ -231,7 +263,7 @@ TEST_F(FigureMeshTest, ACoverIsDrawnOverASleeperFromTheFootToHisChest) {
 			.clip = *human->figure->clip(clip),
 			.turnRadians = turnDegrees * std::numbers::pi_v<float> / 180.0F,
 			.pins = {.restTop = 0.36F},
-			.cover = cover,
+			.cloth = cloth,
 			.level = detailLevelFor(human->figure->detailLevels, density),
 			.outlineHulls = outlineHulls,
 			.view = human->view,
@@ -240,38 +272,44 @@ TEST_F(FigureMeshTest, ACoverIsDrawnOverASleeperFromTheFootToHisChest) {
 	const cedar::Color shoes = human->settler[2].colors[0];
 	const cedar::Color shirt = human->settler[0].colors[0];
 	ASSERT_TRUE(hasColor(sleeper("sleep", nullptr, 0.0F, 96.0F), shoes));
-	for (const float density : human->figure->detailLevels) {
-		for (int turn = 0; turn < 24; ++turn) {
-			const float		 degrees = static_cast<float>(turn) * 15.0F;
-			const FigureMesh covered = sleeper("sleep", &blanket, degrees, density);
-			ASSERT_TRUE(covered.error.empty());
-			EXPECT_EQ(covered.orderLoops, 0) << "turn " << degrees << " at " << density;
-			EXPECT_TRUE(hasColor(covered, blanket.color)) << "turn " << degrees << " at " << density;
-			EXPECT_FALSE(hasColor(covered, shoes)) << "his feet are under it, turn " << degrees << " at " << density;
-			EXPECT_TRUE(hasColor(covered, shirt)) << "his chest is out of it, turn " << degrees << " at " << density;
-			EXPECT_EQ(hasColor(covered, blanket.hemColor), density >= blanket.hemLod) << "the hem's band by its tag, at " << density;
-			// His hair is painted after the last of the cloth: the head is over the cover.
-			const cedar::Color hair = human->body.parameters.hairColor;
-			size_t			   lastCloth = 0;
-			size_t			   lastHair = 0;
-			for (size_t vertex = 0; vertex < covered.mesh.colors.size(); ++vertex) {
-				const cedar::Color& color = covered.mesh.colors[vertex];
-				const auto			is = [&](cedar::Color other) {
-					 return std::abs(color.r - other.r) < 1.0e-4F && std::abs(color.g - other.g) < 1.0e-4F && std::abs(color.b - other.b) < 1.0e-4F;
-				};
-				lastCloth = is(blanket.color) ? vertex : lastCloth;
-				lastHair = is(hair) ? vertex : lastHair;
+	for (const uint32_t seed : {1U, 2U, 3U}) {
+		const CoverSpread spread = spreadCover(cover, asleep(), seed);
+		ASSERT_TRUE(spread.error.empty()) << spread.error;
+		for (const float density : human->figure->detailLevels) {
+			for (int turn = 0; turn < 24; ++turn) {
+				const float		  degrees = static_cast<float>(turn) * 15.0F;
+				const std::string where = "seed " + std::to_string(seed) + ", turn " + std::to_string(degrees) + " at " + std::to_string(density);
+				const FigureMesh  covered = sleeper("sleep", &spread.cloth, degrees, density);
+				ASSERT_TRUE(covered.error.empty());
+				EXPECT_EQ(covered.orderLoops, 0) << where;
+				EXPECT_TRUE(hasColor(covered, blanket)) << where;
+				EXPECT_FALSE(hasColor(covered, shoes)) << "his feet are under it, " << where;
+				EXPECT_TRUE(hasColor(covered, shirt)) << "his chest is out of it, " << where;
+				EXPECT_EQ(hasColor(covered, hem), density >= 24.0F) << "the hem's band by its lod, " << where;
+				// His hair is painted after the last of the cloth: the head is over the cover.
+				const cedar::Color hair = human->body.parameters.hairColor;
+				size_t			   lastCloth = 0;
+				size_t			   lastHair = 0;
+				for (size_t vertex = 0; vertex < covered.mesh.colors.size(); ++vertex) {
+					const cedar::Color& color = covered.mesh.colors[vertex];
+					const auto			is = [&](cedar::Color other) {
+						 return std::abs(color.r - other.r) < 1.0e-4F && std::abs(color.g - other.g) < 1.0e-4F && std::abs(color.b - other.b) < 1.0e-4F;
+					};
+					lastCloth = is(blanket) ? vertex : lastCloth;
+					lastHair = is(hair) ? vertex : lastHair;
+				}
+				EXPECT_GT(lastHair, lastCloth) << where;
 			}
-			EXPECT_GT(lastHair, lastCloth) << "turn " << degrees << " at " << density;
 		}
 	}
-	EXPECT_FALSE(hasColor(sleeper("sleep", nullptr, 0.0F, 96.0F), blanket.color));
-	EXPECT_FALSE(hasColor(sleeper("stand", &blanket, 0.0F, 96.0F), blanket.color)) << "a cover is over a lying figure only";
+	const CoverSpread spread = spreadCover(cover, asleep(), 1);
+	EXPECT_FALSE(hasColor(sleeper("sleep", nullptr, 0.0F, 96.0F), blanket));
+	EXPECT_FALSE(hasColor(sleeper("stand", &spread.cloth, 0.0F, 96.0F), blanket)) << "a cover is over a lying figure only";
 
 	// The outline is his head and shoulders and the cloth lifted over him, not the cloth lying flat on the mattress,
 	// which the mesh says it paints past:
 	// at a quarter turn he lies across the screen, and the mattress's near edge is 0.41 m down it from his middle.
-	const FigureMesh outlined = sleeper("sleep", &blanket, 90.0F, 24.0F, true);
+	const FigureMesh outlined = sleeper("sleep", &spread.cloth, 90.0F, 24.0F, true);
 	ASSERT_FALSE(outlined.outlineHulls.empty());
 	EXPECT_TRUE(outlined.paintsPastOutline);
 	EXPECT_FALSE(sleeper("sleep", nullptr, 90.0F, 24.0F).paintsPastOutline);
@@ -292,6 +330,38 @@ TEST_F(FigureMeshTest, ACoverIsDrawnOverASleeperFromTheFootToHisChest) {
 	EXPECT_GT(meshNear, nearEdge) << "and its near edge, and hangs down it";
 	EXPECT_LT(hullsLeft, -1.2F) << "his outline has the cloth lifted over his legs";
 	EXPECT_LT(hullsNear, meshNear - 0.03F) << "and not the cloth lying flat beside him and hanging down the side";
+}
+
+// The script's draws follow from its seed: one sleeper's cloth is the same however often it is spread, and another's
+// is pulled up differently. A script that fails gives its error and no cloth.
+TEST_F(FigureMeshTest, ACoversClothIsOneShapeASeedAndAnotherForAnotherSeed) {
+	const UseCover	   cover = blanketCover();
+	const CoverSleeper sleeper = asleep();
+	const CoverSpread  first = spreadCover(cover, sleeper, 7);
+	const CoverSpread  again = spreadCover(cover, sleeper, 7);
+	const CoverSpread  other = spreadCover(cover, sleeper, 8);
+	ASSERT_TRUE(first.error.empty()) << first.error;
+	ASSERT_TRUE(other.error.empty()) << other.error;
+	ASSERT_FALSE(first.cloth.shapes.empty());
+	EXPECT_EQ(pointsOf(first.cloth), pointsOf(again.cloth));
+	EXPECT_EQ(first.cloth.hides, again.cloth.hides);
+	EXPECT_NE(pointsOf(first.cloth), pointsOf(other.cloth));
+
+	// The frame the script is told of: his feet are along +y from his head, and he lies on the mattress's top.
+	EXPECT_GT(sleeper.hips.y, sleeper.neck.y + 0.3F);
+	EXPECT_NEAR(sleeper.head.x, 0.0F, 1e-3F);
+	EXPECT_GT(sleeper.hips.z, 0.36F);
+
+	const test_support::TempFolder temporary{"cover-script"};
+	UseCover					   broken = cover;
+	broken.script = temporary.path() / "broken.lua";
+	std::ofstream(broken.script) << "cloth:flat({ points = {}, colour = 1 })";
+	const CoverSpread failed = spreadCover(broken, sleeper, 7);
+	EXPECT_NE(failed.error.find("unknown key 'colour' in cloth:flat"), std::string::npos) << failed.error;
+	EXPECT_TRUE(failed.cloth.shapes.empty());
+	UseCover misspelt = cover;
+	misspelt.params.setString("hemWidht", "0.05");
+	EXPECT_NE(spreadCover(misspelt, sleeper, 7).error.find("hemWidht is not read by blanket.lua"), std::string::npos);
 }
 
 // The neck's top is inside the head, so the head is drawn over it however he lies: with his head up the screen (a bed

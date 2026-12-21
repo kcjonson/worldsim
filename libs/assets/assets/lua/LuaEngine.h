@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -66,6 +67,13 @@ class LuaEngine {
 		const GenerationContext& ctx,
 		const GeneratorParams& params,
 		GeneratedAsset& outAsset
+	);
+
+	/// Runs a script file after the prelude, with `seed` (the global, and math.random's) and `params` (getFloat,
+	/// getString, getInt, getFloatRange) bound as every asset script has them, and whatever `bind` adds to the
+	/// state first. False with getLastError set when the file, a prelude file, or the script fails.
+	bool executeScript(
+		const std::string& scriptPath, uint32_t seed, const GeneratorParams& params, const std::function<void(sol::state&)>& bind
 	);
 
 	/// Check if the engine is initialized

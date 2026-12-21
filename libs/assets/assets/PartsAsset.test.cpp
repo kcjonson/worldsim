@@ -554,19 +554,18 @@ TEST_F(PartsAssetTest, AUsePoseIsReadAndASittableComfort) {
 	EXPECT_TRUE(hasIssue("Rock", "<usePose> is for a parts def"));
 }
 
-// A <cover> in a <usePose> is read with its colours, hem, reach, and hang, and takes the footprint of the part he lies
-// on measured from his head in his own frame; one whose pose has no part, point, or facing, or with a colour or
-// attribute it cannot read, is refused with its pose.
+// A <cover> in a <usePose> names its script, in the item's folder, and hands it every other attribute as written; it
+// takes the footprint of the part he lies on measured from his head in his own frame. One whose pose has no part,
+// point, or facing, or that names no script, is refused with its pose; one whose script is not there covers nobody.
 TEST_F(PartsAssetTest, AUsePosesCoverIsReadInTheSleepersFrame) {
 	const std::string body = "<parts>" + block("mattress", -1.0F, -0.4F, 1.0F, 0.4F, 0, 0.3F) + "</parts><placements>" + place("mattress") + "</placements>";
 	const std::string lying = "<usePose motion=\"sleep\" x=\"-0.7\" y=\"0\" facing=\"-90\" on=\"mattress\">";
-	writeDef("Covered", body + lying + "<cover color=\"#6B7A56\" hemColor=\"#8A9670\" hemWidth=\"0.05\" hemLod=\"24\" upTo=\"0.5\" hang=\"0.1\"/></usePose>");
-	writeDef("Plain", body + lying + "<cover color=\"#6B7A56\"/></usePose>");
+	folder.write("Covered/spread.lua", "");
+	writeDef("Covered", body + lying + "<cover script=\"spread.lua\" color=\"#6B7A56\" upTo=\"0.5\" anythingElse=\"its script's\"/></usePose>");
 	writeDef("Bare", body + lying + "</usePose>");
-	writeDef("OnTheGround", body + "<usePose motion=\"sleep\" x=\"-0.7\" y=\"0\" facing=\"-90\"><cover color=\"#6B7A56\"/></usePose>");
-	writeDef("NoColor", body + lying + "<cover hang=\"0.1\"/></usePose>");
-	writeDef("Folded", body + lying + "<cover color=\"#6B7A56\" folded=\"true\"/></usePose>");
-	writeDef("PastTheNeck", body + lying + "<cover color=\"#6B7A56\" upTo=\"1.4\"/></usePose>");
+	writeDef("OnTheGround", body + "<usePose motion=\"sleep\" x=\"-0.7\" y=\"0\" facing=\"-90\"><cover script=\"spread.lua\"/></usePose>");
+	writeDef("NoScript", body + lying + "<cover color=\"#6B7A56\"/></usePose>");
+	writeDef("ScriptNotThere", body + lying + "<cover script=\"spread.lua\"/></usePose>");
 	writeDef("Pillow", body + lying + "<pillow/></usePose>");
 
 	const AssetDefinition* covered = load("Covered");
@@ -574,12 +573,12 @@ TEST_F(PartsAssetTest, AUsePosesCoverIsReadInTheSleepersFrame) {
 	EXPECT_TRUE(issues("Covered").empty()) << ::testing::PrintToString(issues("Covered"));
 	ASSERT_TRUE(covered->usePose.has_value() && covered->usePose->cover.has_value());
 	const UseCover& cover = *covered->usePose->cover;
-	EXPECT_NEAR(cover.color.g, 122.0F / 255.0F, 1e-4F);
-	EXPECT_NEAR(cover.hemColor.g, 150.0F / 255.0F, 1e-4F);
-	EXPECT_FLOAT_EQ(cover.hemWidthMeters, 0.05F);
-	EXPECT_FLOAT_EQ(cover.hemLod, 24.0F);
-	EXPECT_FLOAT_EQ(cover.upTo, 0.5F);
-	EXPECT_FLOAT_EQ(cover.hangMeters, 0.1F);
+	EXPECT_EQ(cover.scriptPath, "spread.lua");
+	EXPECT_EQ(cover.script, folder.root / "Covered" / "spread.lua");
+	EXPECT_EQ(cover.params.getString("color"), "#6B7A56");
+	EXPECT_FLOAT_EQ(cover.params.getFloat("upTo"), 0.5F);
+	EXPECT_EQ(cover.params.getString("anythingElse"), "its script's") << "what an attribute means is the script's to say";
+	EXPECT_FALSE(cover.params.has("script"));
 	// His head is 0.3 m in from the head end and he faces a quarter turn back from the item's front, so the foot end,
 	// 1.7 m along the item's +x from his head, is 1.7 m along his own +y (lying, his feet are the way he faces), and the
 	// mattress is 0.4 m either side of him.
@@ -596,25 +595,17 @@ TEST_F(PartsAssetTest, AUsePosesCoverIsReadInTheSleepersFrame) {
 	EXPECT_NEAR(high.y, 1.7F, 1e-4F);
 
 	const AssetRegistry&   registry = AssetRegistry::Get();
-	const AssetDefinition* plain = registry.getDefinition("Plain");
-	ASSERT_TRUE(plain != nullptr && plain->usePose.has_value() && plain->usePose->cover.has_value());
-	EXPECT_TRUE(issues("Plain").empty()) << ::testing::PrintToString(issues("Plain"));
-	EXPECT_FLOAT_EQ(plain->usePose->cover->upTo, 0.62F) << "to the chest";
-	EXPECT_FLOAT_EQ(plain->usePose->cover->hangMeters, 0.0F);
-	EXPECT_FLOAT_EQ(plain->usePose->cover->hemColor.g, plain->usePose->cover->color.g) << "a hem of the cloth's own colour";
-
 	const AssetDefinition* bare = registry.getDefinition("Bare");
 	ASSERT_TRUE(bare != nullptr && bare->usePose.has_value());
 	EXPECT_FALSE(bare->usePose->cover.has_value());
 
 	EXPECT_TRUE(hasIssue("OnTheGround", "<cover> lies over a creature on a part"));
 	EXPECT_FALSE(registry.getDefinition("OnTheGround")->usePose.has_value());
-	EXPECT_TRUE(hasIssue("NoColor", "<cover> needs a color"));
-	EXPECT_FALSE(registry.getDefinition("NoColor")->usePose.has_value());
-	EXPECT_TRUE(hasIssue("Folded", "<cover> folded is not read"));
-	EXPECT_FALSE(registry.getDefinition("Folded")->usePose.has_value());
-	EXPECT_TRUE(hasIssue("PastTheNeck", "<cover> upTo is 0 (the hips) to 1"));
-	EXPECT_FALSE(registry.getDefinition("PastTheNeck")->usePose.has_value());
+	EXPECT_TRUE(hasIssue("NoScript", "<cover> needs script"));
+	EXPECT_FALSE(registry.getDefinition("NoScript")->usePose.has_value());
+	EXPECT_TRUE(hasIssue("ScriptNotThere", "the <cover>'s script does not exist"));
+	ASSERT_TRUE(registry.getDefinition("ScriptNotThere")->usePose.has_value()) << "he still lies in it";
+	EXPECT_FALSE(registry.getDefinition("ScriptNotThere")->usePose->cover.has_value());
 	EXPECT_TRUE(hasIssue("Pillow", "<usePose> holds <pillow>"));
 	EXPECT_FALSE(registry.getDefinition("Pillow")->usePose.has_value());
 }

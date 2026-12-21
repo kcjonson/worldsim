@@ -763,7 +763,12 @@ namespace {
 												",\"emitMicroseconds\":" + std::to_string(levels.figureEmitMicroseconds) +
 												",\"orderLoops\":" + std::to_string(figures.orderLoops) +
 												",\"cachedMeshes\":" + std::to_string(figures.cachedMeshes) +
-												",\"cachedBytes\":" + std::to_string(figures.cachedBytes) + "}";
+												",\"cachedBytes\":" + std::to_string(figures.cachedBytes) +
+												",\"coverScriptRuns\":" + std::to_string(figures.coverScriptRuns) +
+												",\"coverScriptMicroseconds\":" + std::to_string(figures.coverScriptMicroseconds) +
+												",\"cachedCloths\":" + std::to_string(figures.cachedCloths) +
+												",\"meshBuildsTotal\":" + std::to_string(figures.meshBuildsTotal) +
+												",\"coverScriptRunsTotal\":" + std::to_string(figures.coverScriptRunsTotal) + "}";
 				return "{\"uprightDrawCalls\":" + std::to_string(m_entityRenderer->lastUprightDrawCallCount()) +
 					   ",\"uprightTriangles\":" + std::to_string(m_entityRenderer->lastUprightTriangleCount()) +
 					   ",\"uprightOverlapSplits\":" + std::to_string(m_entityRenderer->lastUprightOverlapSplits()) +

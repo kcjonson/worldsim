@@ -64,10 +64,11 @@
     <clearance>
       <rect minX="-1.0" minY="0.45" maxX="1.0" maxY="1.15"/>
     </clearance>
-    <!-- He lies on the mattress along the bed, his head 0.18 m in from its head end, under the blanket: it is
-         spread from the foot to his chest while he lies there, and hangs down the mattress's sides. -->
+    <!-- He lies on the mattress along the bed, his head 0.18 m in from its head end, under the blanket: the
+         script spreads it from the foot to his chest while he lies there and hangs it down the mattress's
+         sides, and reads the rest of the cover's attributes. -->
     <usePose motion="sleep" x="-0.72" y="0" facing="-90" on="mattress">
-      <cover color="#6B7A56" hemColor="#8A9670" hemWidth="0.05" hemLod="24" upTo="0.62" hang="0.14"/>
+      <cover script="@shared/blanket.lua" color="#6B7A56" hemColor="#8A9670" hemWidth="0.05" hemLod="24" upTo="0.62" hang="0.14"/>
     </usePose>
   </AssetDef>
 </AssetDefinitions>

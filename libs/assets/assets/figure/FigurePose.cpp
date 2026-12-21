@@ -283,4 +283,33 @@ namespace assets {
 		return pose;
 	}
 
+	std::vector<FigurePartSpan> figurePartSpans(const SkeletonDef& skeleton, const FigurePose& pose) {
+		const glm::vec3 hips = pose.joints[kRootJoint];
+		const glm::vec3 neck = pose.joints[kSpineTopJoint];
+		std::vector<FigurePartSpan> spans;
+		spans.reserve(2 + skeleton.limbs.size() * 6);
+		spans.push_back({.bone = SkeletonDef::kSpineBone, .start = hips - glm::normalize(neck - hips) * skeleton.spineBelow, .end = neck, .trunk = true});
+		spans.push_back({
+			.bone = SkeletonDef::kNeckBone,
+			.start = neck,
+			.end = glm::mix(neck, pose.joints[kHeadJoint], skeleton.neckPartTo),
+			.trunk = true,
+		});
+		for (const size_t side : {kLeftSide, kRightSide}) {
+			for (size_t limb = 0; limb < skeleton.limbs.size(); ++limb) {
+				for (size_t bone = 0; bone < 3; ++bone) {
+					spans.push_back({
+						.bone = SkeletonDef::limbBone(limb, bone),
+						.start = pose.joints[limbJoint(limb, side, bone)],
+						.end = pose.joints[limbJoint(limb, side, bone + 1)],
+						.limb = limb,
+						.side = side,
+						.limbBone = bone,
+					});
+				}
+			}
+		}
+		return spans;
+	}
+
 } // namespace assets

@@ -6,6 +6,7 @@
 #include <assets/DetailLevels.h>
 #include <assets/ViewConfig.h>
 #include <assets/placement/WorldDepthSort.h>
+#include <ecs/PlaceKey.h>
 #include <ecs/World.h>
 #include <ecs/components/AnimationState.h>
 #include <ecs/components/Location.h>
@@ -13,6 +14,7 @@
 #include <ecs/components/Transform.h>
 #include <cedar/utils/Log.h>
 #include <core/Vec2i64.h>
+#include <random/HashNoise.h>
 
 #include <glm/geometric.hpp>
 
@@ -43,6 +45,8 @@ namespace worldview {
 		// Shapes kept before those nothing asked for since the frame before are let go: a selected walker's cycle at the
 		// default zoom is 16 of them a heading.
 		constexpr size_t kShapesKept = 256;
+		// A cloth no sleeper has lain under for this many frames is let go.
+		constexpr uint64_t kClothIdleFrames = 600;
 
 		uint16_t steps(float perDensity, float pixelsPerMeter, uint32_t least, uint32_t most) {
 			const auto wanted = static_cast<uint32_t>(std::ceil(std::max(perDensity * pixelsPerMeter, 1.0F)));
@@ -64,7 +68,7 @@ namespace worldview {
 		}
 
 		/// What a key's mesh is built from, at the key's own steps.
-		assets::FigureMeshArgs meshArgs(const FigureKey& key, const assets::FigureLook& look) {
+		assets::FigureMeshArgs meshArgs(const FigureKey& key, const assets::FigureLook& look, const assets::CoverCloth* cloth) {
 			const float density = key.figure->detailLevels[key.level];
 			return {
 				.figure = *key.figure,
@@ -81,7 +85,7 @@ namespace worldview {
 										   : std::optional<float>(static_cast<float>(key.handSurfaceMillimeters) / 1000.0F),
 						.handForward = static_cast<float>(key.handForwardMillimeters) / 1000.0F,
 					},
-				.cover = key.cover,
+				.cloth = cloth,
 				.level = key.level,
 				.view = assets::GameViewConfig::Get().config(),
 			};
@@ -122,13 +126,24 @@ namespace worldview {
 		mix(static_cast<size_t>(static_cast<uint32_t>(key.handForwardMillimeters)));
 		mix(std::hash<float>{}(key.restTurnRadians.value_or(-1.0F)));
 		mix(std::hash<const void*>{}(key.cover));
+		mix(key.coverSeed);
+		return hash;
+	}
+
+	size_t FigureDrawing::ClothKeyHash::operator()(const ClothKey& key) const {
+		size_t	   hash = std::hash<const void*>{}(key.cover);
+		const auto mix = [&hash](size_t value) { hash ^= value + 0x9E3779B97F4A7C15ULL + (hash << 6) + (hash >> 2); };
+		mix(std::hash<const void*>{}(key.figure));
+		mix(std::hash<const void*>{}(key.clip));
+		mix(static_cast<size_t>(static_cast<uint32_t>(key.restTopMillimeters)));
+		mix(key.seed);
 		return hash;
 	}
 
 	void FigureDrawing::beginFrame(const Frame& newFrame) {
 		frame = newFrame;
 		++frameIndex;
-		frameCounters = {};
+		frameCounters = {.meshBuildsTotal = meshBuilds, .coverScriptRunsTotal = coverScriptRuns};
 		// A cleared registry frees its figure defs, and a new def may stand where an old one did. A mesh is built under
 		// the view config (the height ratio, the outline), so a change of it leaves every mesh and shape stale.
 		const uint64_t generation = assets::AssetRegistry::Get().generation();
@@ -136,6 +151,10 @@ namespace worldview {
 		if (generation != registryGeneration) {
 			looks.clear();
 			refused.clear();
+			// A reload may have changed a cover's script or its attributes. A view config changes how a cloth is
+			// drawn, not its shapes, so the cloths outlive that.
+			cloths.clear();
+			failedCovers.clear();
 		}
 		if (generation != registryGeneration || revision != viewRevision) {
 			registryGeneration = generation;
@@ -160,12 +179,45 @@ namespace worldview {
 		return &looks.emplace(def.figure.get(), std::move(look)).first->second;
 	}
 
+	const assets::CoverCloth* FigureDrawing::clothOf(const FigureKey& key, const Look& look) {
+		if (key.cover == nullptr) {
+			return nullptr;
+		}
+		const ClothKey clothKey{
+			.cover = key.cover, .figure = key.figure, .clip = key.clip, .restTopMillimeters = key.restTopMillimeters, .seed = key.coverSeed
+		};
+		auto found = cloths.find(clothKey);
+		if (found == cloths.end()) {
+			const auto					began = std::chrono::steady_clock::now();
+			const assets::CoverSleeper	sleeper = assets::coverSleeper(
+				 *key.figure, look.drawn.body, look.drawn.outfit, *key.clip, {.restTop = static_cast<float>(key.restTopMillimeters) / 1000.0F}
+			 );
+			assets::CoverSpread spread = assets::spreadCover(*key.cover, sleeper, key.coverSeed);
+			frameCounters.coverScriptMicroseconds +=
+				static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count());
+			++frameCounters.coverScriptRuns;
+			frameCounters.coverScriptRunsTotal = ++coverScriptRuns;
+			Spread kept;
+			if (spread.error.empty()) {
+				kept.cloth = std::make_unique<const assets::CoverCloth>(std::move(spread.cloth));
+			} else if (std::ranges::find(failedCovers, key.cover) == failedCovers.end()) {
+				failedCovers.push_back(key.cover);
+				LOG_ERROR(Engine, "A cover's script failed, so its sleeper has no cover: %s", spread.error.c_str());
+			}
+			found = cloths.emplace(clothKey, std::move(kept)).first;
+		}
+		found->second.usedFrame = frameIndex;
+		return found->second.cloth.get();
+	}
+
 	std::shared_ptr<const assets::FigureMesh> FigureDrawing::built(const FigureKey& key, const Look& look) {
-		const auto began = std::chrono::steady_clock::now();
-		auto	   mesh = std::make_shared<assets::FigureMesh>(assets::buildFigureMesh(meshArgs(key, look.drawn)));
+		const assets::CoverCloth* cloth = clothOf(key, look);
+		const auto				  began = std::chrono::steady_clock::now();
+		auto					  mesh = std::make_shared<assets::FigureMesh>(assets::buildFigureMesh(meshArgs(key, look.drawn, cloth)));
 		frameCounters.buildMicroseconds +=
 			static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count());
 		++frameCounters.meshesRebuilt;
+		frameCounters.meshBuildsTotal = ++meshBuilds;
 		if (!mesh->error.empty()) {
 			if (std::ranges::find(refused, key.figure) == refused.end()) {
 				refused.push_back(key.figure);
@@ -210,6 +262,7 @@ namespace worldview {
 		if (changedClip) {
 			animation.clip = clip->name;
 			animation.phase = 0.0F;
+			animation.timesLain += clip->lying ? 1 : 0;
 		}
 		animation.phase += clip->period > 0.0F	 ? frame.seconds / clip->period
 						   : look->legLength > 0.0F ? speed * frame.seconds / (clip->stride * look->legLength)
@@ -228,6 +281,17 @@ namespace worldview {
 		const float	  density = figure.detailLevels[level];
 		const bool	  pinned = clip->hands == assets::ClipHands::Pinned && pose.handSurfaceMeters.has_value();
 		const bool	  resting = clip->lying && pose.restsOn.has_value();
+		const assets::UseCover* cover = resting ? pose.restsOn->cover : nullptr;
+		// Who he is, where he lies, and which time this is: the same every frame he lies there, and whenever his
+		// cloth is spread again, and not the next sleeper's or his own the next night.
+		uint32_t coverSeed = 0;
+		if (cover != nullptr) {
+			const ecs::PlaceKey place = ecs::placeKey(pose.restsOn->position, pose.restsOn->defNameId);
+			coverSeed = foundation::hash3(
+				static_cast<int32_t>(static_cast<uint32_t>(entity)), static_cast<int32_t>(static_cast<uint32_t>(place.column)),
+				static_cast<int32_t>(static_cast<uint32_t>(place.row)), 0x5EEDC10FU + animation.timesLain * 0x9E3779B9U
+			);
+		}
 		const FigureKey key{
 			.figure = &figure,
 			.clip = clip,
@@ -237,9 +301,19 @@ namespace worldview {
 			.handSurfaceMillimeters = pinned ? millimeters(*pose.handSurfaceMeters) : FigureKey::kNoHandSurface,
 			.handForwardMillimeters = pinned ? millimeters(pose.handForwardMeters) : 0,
 			.restTurnRadians = resting ? std::optional<float>(ecs::easedTurn(wantedTurn, wantedTurn, 0.0F)) : std::nullopt,
-			.cover = resting ? pose.restsOn->cover : nullptr,
+			.cover = cover,
+			.coverSeed = coverSeed,
 			.level = level,
 		};
+
+		if (cover != nullptr) {
+			const auto kept = cloths.find(
+				{.cover = cover, .figure = &figure, .clip = clip, .restTopMillimeters = key.restTopMillimeters, .seed = coverSeed}
+			);
+			if (kept != cloths.end()) {
+				kept->second.usedFrame = frameIndex;
+			}
+		}
 
 		Held& mine = held[entity];
 		mine.frame = frameIndex;
@@ -381,7 +455,7 @@ namespace worldview {
 				return nullptr;
 			}
 			// The hulls are the reference level's whatever is drawn, so that level is built and nothing else.
-			assets::FigureMeshArgs args = meshArgs(key, look->second.drawn);
+			assets::FigureMeshArgs args = meshArgs(key, look->second.drawn, clothOf(key, look->second));
 			args.level = assets::referenceDetailLevel(key.figure->detailLevels);
 			args.outlineHulls = true;
 			found = shapes.emplace(key, Shape{.hulls = assets::buildFigureMesh(args).outlineHulls}).first;
@@ -454,6 +528,8 @@ namespace worldview {
 		if (shapes.size() > kShapesKept) {
 			std::erase_if(shapes, [this](const auto& entry) { return entry.second.usedFrame + 1 < frameIndex; });
 		}
+		std::erase_if(cloths, [this](const auto& entry) { return entry.second.usedFrame + kClothIdleFrames < frameIndex; });
+		frameCounters.cachedCloths = static_cast<uint32_t>(cloths.size());
 		frameCounters.cachedMeshes = static_cast<uint32_t>(cache.size());
 		frameCounters.cachedBytes = cacheBytes;
 	}
