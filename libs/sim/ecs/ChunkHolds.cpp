@@ -1,21 +1,10 @@
 #include "ChunkHolds.h"
 
-#include "PlacedItemIndex.h"
 #include "World.h"
-#include "components/Appearance.h"
 #include "components/Location.h"
-#include "components/Packaged.h"
-#include "components/Structure.h"
-#include "components/StructureBlueprint.h"
-#include "components/Transform.h"
-
-#include <assets/AssetDefinition.h>
-#include <assets/AssetRegistry.h>
 
 #include <world/chunk/ChunkManager.h>
 #include <world/coordinates/WorldGrid.h>
-
-#include <glm/common.hpp>
 
 #include <algorithm>
 #include <cassert>
@@ -255,70 +244,6 @@ namespace ecs {
 			return true;
 		});
 		return stray;
-	}
-
-	void setChunkHolder(World& world, EntityID entity, ChunkHolder holder) {
-		const Location* location = world.getComponent<Location>(entity);
-		assert(location != nullptr && "a chunk holder stands somewhere: setPosition first");
-		const world::WorldPoint at = location->point;
-		if (ChunkHolder* held = world.getComponent<ChunkHolder>(entity)) {
-			*held = holder;
-		} else {
-			world.addComponent<ChunkHolder>(entity, holder);
-		}
-		world.chunkHolds().holdFootprint(entity, holder.kind, at, holder.footprint);
-	}
-
-	Footprint footprintAround(world::WorldPoint position, std::span<const world::WorldPoint> outline, float marginMeters) {
-		Footprint footprint;
-		for (const world::WorldPoint& point : outline) {
-			const glm::vec2 offset = world::offset(position, point);
-			footprint.lower = glm::min(footprint.lower, offset);
-			footprint.upper = glm::max(footprint.upper, offset);
-		}
-		footprint.lower -= glm::vec2(marginMeters);
-		footprint.upper += glm::vec2(marginMeters);
-		return footprint;
-	}
-
-	world::HoldKind structureHoldKind(const World& world, EntityID entity) {
-		const Structure*		  structure = world.getComponent<Structure>(entity);
-		const StructureBlueprint* blueprint = world.getComponent<StructureBlueprint>(entity);
-		const bool				  removalOrder = structure != nullptr && structure->kind == StructureKind::FloorRemoval;
-		const bool				  unbuilt = blueprint != nullptr && blueprint->phase != StructureBlueprint::BuildPhase::Complete;
-		return removalOrder || unbuilt ? world::HoldKind::Site : world::HoldKind::Building;
-	}
-
-	void holdAsStructure(World& world, EntityID entity, std::span<const world::WorldPoint> outline, float marginMeters) {
-		assert(world.hasComponent<Structure>(entity) && "holdAsStructure on an entity with no Structure");
-		const world::WorldPoint position = world.getComponent<Location>(entity)->point;
-		setChunkHolder(world, entity, {.kind = structureHoldKind(world, entity), .footprint = footprintAround(position, outline, marginMeters)});
-	}
-
-	void holdAsBuilt(World& world, EntityID entity) {
-		if (const ChunkHolder* holder = world.getComponent<ChunkHolder>(entity)) {
-			setChunkHolder(world, entity, {.kind = structureHoldKind(world, entity), .footprint = holder->footprint});
-		}
-	}
-
-	void holdAsItem(World& world, EntityID entity) {
-		const Appearance*			   appearance = world.getComponent<Appearance>(entity);
-		const assets::AssetDefinition* def = appearance != nullptr ? assets::AssetRegistry::Get().getDefinition(appearance->defName) : nullptr;
-		const Rotation*				   rotation = world.getComponent<Rotation>(entity);
-		Footprint					   footprint;
-		if (def != nullptr) {
-			const ItemOutlines placed = placedOutlines(itemOutlines(*def), glm::vec2(0.0F), rotation != nullptr ? rotation->radians : 0.0F);
-			for (const std::vector<std::vector<glm::vec2>>* rings : {&placed.collider, &placed.reserved, &placed.flat}) {
-				for (const std::vector<glm::vec2>& ring : *rings) {
-					for (const glm::vec2 point : ring) {
-						footprint.lower = glm::min(footprint.lower, point);
-						footprint.upper = glm::max(footprint.upper, point);
-					}
-				}
-			}
-		}
-		const world::HoldKind kind = world.hasComponent<Packaged>(entity) ? world::HoldKind::Crate : world::HoldKind::Furniture;
-		setChunkHolder(world, entity, {.kind = kind, .footprint = footprint});
 	}
 
 } // namespace ecs

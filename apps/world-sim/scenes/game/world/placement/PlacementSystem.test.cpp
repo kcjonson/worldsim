@@ -43,6 +43,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
@@ -276,8 +277,6 @@ TEST_F(PlacementFordTest, ShippedBoxReachingIntoTheFordIsRefusedAndOnTheBankIsAc
 	EXPECT_TRUE(placement->footprintBuildableNow("StorageBox", pointFromLanding({10.0F, bank + 0.5F}), 0));
 }
 
-// A storage container's rules start as the categories its definition lists, set up or still in its crate: the
-// shipped Shelf takes an axe and neither wood nor berries, the shipped Storage Box wood and berries and no axe.
 // A storage container set up 3 km from every mover, as the dev spawn sets one up, holds its chunk: the chunk generates
 // with nothing else near and stays once the camera has been over it and left.
 TEST_F(PlacementFordTest, AFarStorageContainerHoldsItsChunkWithNoMoverNear) {
@@ -307,6 +306,19 @@ TEST_F(PlacementFordTest, AFarStorageContainerHoldsItsChunkWithNoMoverNear) {
 	seen.world.chunkHolds().attach(nullptr);
 }
 
+// A plain piece of furniture, neither a station nor a storage container, holds the chunks under it as Furniture.
+TEST_F(PlacementFordTest, PlainFurnitureHoldsItsChunk) {
+	const world::WorldPoint at = pointFromLanding({10.0F, kCreekY - 8.0F});
+	const ecs::EntityID		box = placement->spawnEntity(kBox, at, 0);
+	const ecs::ChunkHolder* holder = seen.world.getComponent<ecs::ChunkHolder>(box);
+	EXPECT_TRUE(holder != nullptr && holder->kind == world::HoldKind::Furniture);
+	const std::span<const world::ChunkCoordinate> held = seen.world.chunkHolds().chunksOf(box);
+	EXPECT_NE(std::ranges::find(held, at.chunk()), held.end());
+	EXPECT_TRUE(seen.world.chunkHolds().strayHolders(seen.world).empty());
+}
+
+// A storage container's rules start as the categories its definition lists, set up or still in its crate: the
+// shipped Shelf takes an axe and neither wood nor berries, the shipped Storage Box wood and berries and no axe.
 TEST_F(PlacementFordTest, AShippedStorageContainerStartsWithTheCategoriesItsDefinitionLists) {
 	ASSERT_TRUE(assets::loadTestViewConfig()) << "a parts def is read under the view config";
 	auto&						registry = assets::AssetRegistry::Get();

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ChunkHolding.h"
 #include "ChunkHolds.h"
 #include "ISystem.h"
 #include "Registry.h"
@@ -9,6 +10,7 @@
 #include <cassert>
 #include <chrono>
 #include <functional>
+#include <type_traits>
 #include <memory>
 #include <typeindex>
 #include <unordered_map>
@@ -35,10 +37,7 @@ namespace ecs {
 /// Provides entity management and system scheduling.
 class World {
 public:
-    /// A ChunkHolder removed gives its chunks back, as destroying its entity does.
-    World() {
-        addRemovalObserver<ChunkHolder>([](World& world, EntityID entity) { world.chunkHolds().release(entity); });
-    }
+    World() = default;
     ~World() = default;
 
     // Non-copyable, movable
@@ -107,23 +106,14 @@ public:
         return registry.hasComponent<T>(entity);
     }
 
-    /// Remove a component from an entity; each removal observer of T hears of it first, when the entity has one.
+    /// Remove a component from an entity. Removing a ChunkHolder gives its chunks back, as destroying the entity does;
+    /// the check is made when the type is compiled, so removing any other component costs nothing more.
     template <typename T>
     void removeComponent(EntityID entity) {
-        if (registry.hasComponent<T>(entity)) {
-            if (const auto observers = removalObservers.find(std::type_index(typeid(T))); observers != removalObservers.end()) {
-                for (const auto& observer : observers->second) {
-                    observer(*this, entity);
-                }
-            }
+        if constexpr (std::is_same_v<T, ChunkHolder>) {
+            holdRegistry.release(entity);
         }
         registry.removeComponent<T>(entity);
-    }
-
-    /// Hear of every T removed from an entity, just before it goes; not of an entity destroyed with it.
-    template <typename T>
-    void addRemovalObserver(std::function<void(World&, EntityID)> observer) {
-        removalObservers[std::type_index(typeid(T))].push_back(std::move(observer));
     }
 
     /// Moves whenever a T is added to, replaced on, or removed from any entity, a destroyed entity's included; a write
@@ -244,7 +234,7 @@ public:
             system->endTick();
         }
         // Debug only: a holder whose chunks don't match its position was moved by a write that skipped setPosition.
-        assert(holdRegistry.strayHolders(*this).empty() && "a chunk holder moved without setPosition");
+        assert(holdRegistry.strayHolders(*this).empty() && "a chunk holder moved without setPosition, or its ChunkHolder was written without setChunkHolder");
     }
 
     /// Get timing information from last update (for profiling)
@@ -283,7 +273,6 @@ private:
     Registry registry;
     ChunkHolds holdRegistry;
     std::vector<std::function<void(EntityID)>> destroyObservers;
-    std::unordered_map<std::type_index, std::vector<std::function<void(World&, EntityID)>>> removalObservers;
     std::vector<std::unique_ptr<ISystem>> systems;
     std::unordered_map<std::type_index, ISystem*> systemMap;
     std::vector<SystemTiming> systemTimings;

@@ -2,6 +2,7 @@
 #include <construction/ConstructionPoints.test.h>
 
 #include "../World.h"
+#include "../components/ChunkHolder.h"
 #include "../components/Room.h"
 
 #include <construction/ConstructionWorld.h>
@@ -111,6 +112,26 @@ TEST(RoomDetectionSystem, ClosedLoopFormsOneRoomAndFiresCallbackOnce) {
 	ASSERT_NE(room, nullptr);
 	EXPECT_NEAR(room->area, 12.0f, 1e-3f);
 	EXPECT_EQ(room->name, "Room 1");
+}
+
+// A room holds the chunks under its floor as a Building.
+TEST(RoomDetectionSystem, ARoomHoldsTheChunksUnderIt) {
+	World			  world;
+	ConstructionWorld cw;
+	auto&			  sys = world.registerSystem<RoomDetectionSystem>();
+	sys.setConstructionWorld(&cw);
+	buildClosedLoop(cw);
+	sys.update(0.0f);
+	ASSERT_EQ(sys.rooms().size(), 1u);
+
+	const EntityID		room = sys.rooms()[0].entity;
+	const ChunkHolder* holder = world.getComponent<ChunkHolder>(room);
+	ASSERT_NE(holder, nullptr);
+	EXPECT_EQ(holder->kind, world::HoldKind::Building);
+	EXPECT_NEAR(holder->footprint.upper.x - holder->footprint.lower.x, 4.0f, 1e-3f);
+	EXPECT_NEAR(holder->footprint.upper.y - holder->footprint.lower.y, 3.0f, 1e-3f);
+	EXPECT_FALSE(world.chunkHolds().chunksOf(room).empty());
+	EXPECT_TRUE(world.chunkHolds().strayHolders(world).empty());
 }
 
 TEST(RoomDetectionSystem, SplittingARoomKeepsIdentityForTheRepContainingHalf) {

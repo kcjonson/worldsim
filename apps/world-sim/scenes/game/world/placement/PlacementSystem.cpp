@@ -17,7 +17,7 @@
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/StorageConfiguration.h>
-#include <ecs/ChunkHolds.h>
+#include <ecs/ChunkHolding.h>
 #include <ecs/EntityPosition.h>
 #include <ecs/PointText.h>
 #include <ecs/components/Transform.h>
@@ -509,8 +509,7 @@ namespace world_sim {
 	PlacementSystem::spawnCrate(const std::string& defName, world::WorldPoint station, const std::vector<ecs::GroundOccupant>& occupants) {
 		const world::WorldPoint spot = crateSetDownSpot(station, occupants);
 		const ecs::EntityID		entity = spawnEntity(defName, spot, 0);
-		ecsWorld->addComponent<ecs::Packaged>(entity, ecs::Packaged{});
-		ecs::holdAsItem(*ecsWorld, entity);
+		ecs::package(*ecsWorld, entity, ecs::Packaged{});
 		LOG_INFO(Game, "Crated '%s' at %s, awaiting placement", defName.c_str(), ecs::pointText(spot).c_str());
 		return entity;
 	}
@@ -809,7 +808,6 @@ namespace world_sim {
 			// delivered materials), and the Craft action consumes them from here.
 			ecsWorld->addComponent<ecs::WorkQueue>(entity, ecs::WorkQueue{});
 			ecsWorld->addComponent<ecs::Inventory>(entity, ecs::Inventory::createForStorage());
-			ecs::holdAsItem(*ecsWorld, entity);
 			LOG_INFO(Game, "Spawned station '%s' at %s with WorkQueue and material store", defName.c_str(), ecs::pointText(point).c_str());
 		} else if (assetDef != nullptr && assetDef->capabilities.storage.has_value()) {
 			// Storage container - add Inventory configured from StorageCapability
@@ -820,7 +818,6 @@ namespace world_sim {
 
 			const ecs::StorageConfiguration config = ecs::StorageConfiguration::createDefault(storageCap);
 			ecsWorld->addComponent<ecs::StorageConfiguration>(entity, config);
-			ecs::holdAsItem(*ecsWorld, entity);
 
 			LOG_INFO(
 				Game,
@@ -832,6 +829,10 @@ namespace world_sim {
 			);
 		} else {
 			LOG_INFO(Game, "Spawned '%s' at %s", defName.c_str(), ecs::pointText(point).c_str());
+		}
+		// Furniture of every kind holds the chunks under it, a station or a storage container or a plain piece.
+		if (assetDef != nullptr && assetDef->parts != nullptr) {
+			ecs::holdAsItem(*ecsWorld, entity);
 		}
 
 		// Harvestables with a resource pool need that pool seeded, as a placed chunk seeds its own from the chunk's

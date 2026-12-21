@@ -66,8 +66,7 @@
 #include <ecs/components/StructureHealth.h>
 #include <ecs/components/Traits.h>
 #include <ecs/components/Task.h>
-#include <ecs/components/Task.h>
-#include <ecs/ChunkHolds.h>
+#include <ecs/ChunkHolding.h>
 #include <ecs/EntityPosition.h>
 #include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldGrid.h>
@@ -989,16 +988,13 @@ namespace world_sim {
 		const ecs::EntityID crate = m_ctx.placement->spawnEntity(def, at, 0);
 		const glm::vec2 atMeters(devMetersFromLanding(at));
 		if (targetSpot.has_value()) {
-			m_ctx.world->addComponent<ecs::Packaged>(
-				crate, ecs::Packaged{.targetPosition = targetSpot, .targetRotation = assets::turnRadiansFromQuanta(turn)}
-			);
+			ecs::package(*m_ctx.world, crate, ecs::Packaged{.targetPosition = targetSpot, .targetRotation = assets::turnRadiansFromQuanta(turn)});
 			const glm::vec2 targetLanding(devMetersFromLanding(*targetSpot));
 			LOG_INFO(Game, "[DevAPI] package: '%s' at (%.1f, %.1f), target (%.1f, %.1f)", def.c_str(), atMeters.x, atMeters.y, targetLanding.x, targetLanding.y);
 		} else {
-			m_ctx.world->addComponent<ecs::Packaged>(crate, ecs::Packaged{});
+			ecs::package(*m_ctx.world, crate, ecs::Packaged{});
 			LOG_INFO(Game, "[DevAPI] package: '%s' at (%.1f, %.1f), waiting to be placed", def.c_str(), atMeters.x, atMeters.y);
 		}
-		ecs::holdAsItem(*m_ctx.world, crate);
 		return {.okFields = ",\"entity\":" + std::to_string(static_cast<unsigned long long>(crate))};
 	}
 

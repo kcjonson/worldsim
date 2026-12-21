@@ -3,7 +3,7 @@
 // The things that hold chunks, and the chunks each holds (docs/technical/world-coordinates.md section 9). One
 // registry, the world's: a holder takes its chunks from the chunk manager when it registers and as it moves, through
 // setPosition, and gives them back when it goes, so nothing sweeps the holders to rebuild a list. A mover holds by its
-// ranges; anything else by its ChunkHolder, the chunks its footprint box covers.
+// ranges; anything else by its ChunkHolder, the chunks its footprint box covers (ChunkHolding.h writes it).
 
 #include "EntityID.h"
 #include "components/ChunkHolder.h"
@@ -44,7 +44,8 @@ namespace ecs {
 		void holdAsMover(EntityID entity, world::WorldPoint at, float rangeMeters);
 
 		/// Register `entity`, at `at`, as holding the chunks `footprint` covers there under `kind`, or move its hold to
-		/// them; a new kind gives every chunk back under the old one first. setChunkHolder's; nothing else calls it.
+		/// them; a new kind takes every chunk under itself before the old kind gives them back, so none unloads between.
+		/// setChunkHolder's; nothing else calls it.
 		void holdFootprint(EntityID entity, world::HoldKind kind, world::WorldPoint at, const Footprint& footprint);
 
 		/// setPosition's hook: a holder that moved takes and gives back its chunks. A mover's write that leaves its
@@ -94,25 +95,5 @@ namespace ecs {
 		std::vector<Holder>	  holders;
 		world::ChunkManager*  manager = nullptr;
 	};
-
-	/// The one write of a ChunkHolder: sets the component and moves the entity's hold to the chunks its footprint covers
-	/// round its Location, which it must have. setPosition moves the hold after; a reshape or a turn calls this again.
-	void setChunkHolder(World& world, EntityID entity, ChunkHolder holder);
-
-	/// The box round `position` holding it and every point of `outline`, widened by `marginMeters` each side.
-	[[nodiscard]] Footprint footprintAround(world::WorldPoint position, std::span<const world::WorldPoint> outline, float marginMeters);
-
-	/// A structure's kind of hold: Site for a removal order or a blueprint not yet built, Building otherwise.
-	[[nodiscard]] world::HoldKind structureHoldKind(const World& world, EntityID entity);
-
-	/// Hold the chunks under a structure's outline, as structureHoldKind's kind; it must have its Structure.
-	void holdAsStructure(World& world, EntityID entity, std::span<const world::WorldPoint> outline, float marginMeters);
-
-	/// A finished blueprint's site becomes a Building, its footprint kept.
-	void holdAsBuilt(World& world, EntityID entity);
-
-	/// Hold the chunks under an item's body at its turn, as a Crate while it is Packaged and as Furniture once installed.
-	/// Called again whenever either changes.
-	void holdAsItem(World& world, EntityID entity);
 
 } // namespace ecs

@@ -15,7 +15,7 @@
 #include <ecs/components/Structure.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/StructureHealth.h>
-#include <ecs/ChunkHolds.h>
+#include <ecs/ChunkHolding.h>
 #include <ecs/EntityPosition.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/ConstructionSystem.h>
@@ -72,15 +72,6 @@ namespace world_sim {
 			const geometry::Vec2d mm = geometry::interiorPoint(frame.millimeters(ring));
 			const double		  mmPerM = static_cast<double>(geometry::kMillimetersPerMeter);
 			return frame.point(glm::dvec2{mm.x / mmPerM, mm.y / mmPerM});
-		}
-
-		// A structure's Location and the chunks it holds, written together: an edit can move its outline across a
-		// chunk border while its Location stays in its chunk.
-		void placeSite(
-			ecs::World& world, ecs::EntityID entity, world::WorldPoint position, std::span<const world::WorldPoint> outline, float marginMeters
-		) {
-			ecs::setPosition(world, entity, position);
-			ecs::holdAsStructure(world, entity, outline, marginMeters);
 		}
 
 		// Area-driven foundation sizing, the one formula for spawn and in-place
@@ -1192,7 +1183,7 @@ namespace world_sim {
 		}
 		blueprint.workTotal = sizing.workTotal;
 		ecsWorld_->addComponent<ecs::StructureBlueprint>(entity, std::move(blueprint));
-		placeSite(*ecsWorld_, entity, sitePosition(foundation->ring), foundation->ring, 0.0F);
+		ecs::placeStructure(*ecsWorld_, entity, sitePosition(foundation->ring), foundation->ring, ecs::siteScanReachMeters());
 
 		// HP scales with area; full HP is only meaningful once built but the
 		// component exists from creation (architecture: avoid a later migration).
@@ -1251,7 +1242,7 @@ namespace world_sim {
 			*health = ecs::StructureHealth{sizing.maxHp, sizing.maxHp};
 		}
 		if (ecsWorld_->hasComponent<ecs::Location>(foundation->entity)) {
-			placeSite(*ecsWorld_, foundation->entity, sitePosition(foundation->ring), foundation->ring, 0.0F);
+			ecs::placeStructure(*ecsWorld_, foundation->entity, sitePosition(foundation->ring), foundation->ring, ecs::siteScanReachMeters());
 		}
 
 		constructionSystem.followReshapedFoundation(foundation->entity);
@@ -1332,7 +1323,7 @@ namespace world_sim {
 		const ecs::EntityID	   entity = ecsWorld_->createEntity();
 		ecsWorld_->addComponent<ecs::Structure>(entity, ecs::Structure{ecs::StructureKind::FloorRemoval, removalId});
 		ecsWorld_->addComponent<ecs::StructureBlueprint>(entity, std::move(order));
-		placeSite(*ecsWorld_, entity, sitePosition(removal->piece), removal->piece, 0.0F);
+		ecs::placeStructure(*ecsWorld_, entity, sitePosition(removal->piece), removal->piece, 0.0F);
 		constructionWorld_.setRemovalEntity(removalId, entity);
 		return entity;
 	}
@@ -1383,7 +1374,7 @@ namespace world_sim {
 				*health = ecs::StructureHealth{sizing.maxHp * share, sizing.maxHp};
 			}
 			if (ecsWorld_->hasComponent<ecs::Location>(target->entity)) {
-				placeSite(*ecsWorld_, target->entity, sitePosition(target->ring), target->ring, 0.0F);
+				ecs::placeStructure(*ecsWorld_, target->entity, sitePosition(target->ring), target->ring, ecs::siteScanReachMeters());
 			}
 		}
 		LOG_INFO(
@@ -1753,7 +1744,7 @@ namespace world_sim {
 			}
 			if (ecsWorld_->hasComponent<ecs::Location>(targetEntity)) {
 				const world::PointRing& merged = constructionWorld_.get(targetId)->ring;
-				placeSite(*ecsWorld_, targetEntity, sitePosition(merged), merged, 0.0F);
+				ecs::placeStructure(*ecsWorld_, targetEntity, sitePosition(merged), merged, ecs::siteScanReachMeters());
 			}
 		}
 
@@ -2774,7 +2765,7 @@ namespace world_sim {
 		const float maxHp = areaEquivalent * hpRate;
 		ecsWorld_->addComponent<ecs::StructureHealth>(entity, ecs::StructureHealth{maxHp, maxHp});
 		const std::array<world::WorldPoint, 2> ends{vert0->point, vert1->point};
-		placeSite(*ecsWorld_, entity, midpoint, ends, thicknessMeters * 0.5F);
+		ecs::placeStructure(*ecsWorld_, entity, midpoint, ends, thicknessMeters * 0.5F);
 
 		constructionWorld_.setSegmentEntity(segmentId, entity);
 
@@ -3162,7 +3153,7 @@ namespace world_sim {
 		const float maxHp = material != nullptr ? material->hp : 1.0F;
 		ecsWorld_->addComponent<ecs::StructureHealth>(entity, ecs::StructureHealth{maxHp, maxHp});
 		const std::array<world::WorldPoint, 1> centerPoint{at.point(center)};
-		placeSite(*ecsWorld_, entity, centerPoint.front(), centerPoint, type->widthMeters * 0.5F);
+		ecs::placeStructure(*ecsWorld_, entity, centerPoint.front(), centerPoint, type->widthMeters * 0.5F);
 
 		constructionWorld_.setOpeningEntity(openingId, entity);
 

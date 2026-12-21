@@ -1,7 +1,7 @@
 #include "../ActionSystem.h"
 
 #include "../../ChainEntries.h"
-#include "../../ChunkHolds.h"
+#include "../../ChunkHolding.h"
 #include "../../EntityPosition.h"
 #include "../../World.h"
 #include "../../components/Action.h"
