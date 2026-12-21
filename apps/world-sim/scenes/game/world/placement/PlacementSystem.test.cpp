@@ -296,7 +296,8 @@ TEST_F(PlacementFordTest, AFarStorageContainerHoldsItsChunkWithNoMoverNear) {
 	chunks.update(away);
 	chunks.finishPendingGeneration();
 	chunks.update(away);
-	EXPECT_EQ(seen.world.getComponent<ecs::ChunkHolder>(box)->kind, world::HoldKind::Furniture);
+	const ecs::ChunkHolder* holder = seen.world.getComponent<ecs::ChunkHolder>(box);
+	EXPECT_TRUE(holder != nullptr && holder->kind == world::HoldKind::Furniture);
 	EXPECT_TRUE(chunks.heldBy(at.chunk(), world::HoldKind::Furniture));
 	EXPECT_TRUE(chunks.groundReady(at.chunk()));
 
