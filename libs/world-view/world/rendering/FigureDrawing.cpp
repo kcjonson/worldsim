@@ -45,8 +45,10 @@ namespace worldview {
 		// Shapes kept before those nothing asked for since the frame before are let go: a selected walker's cycle at the
 		// default zoom is 16 of them a heading.
 		constexpr size_t kShapesKept = 256;
-		// A cloth no sleeper has lain under for this many frames is let go.
-		constexpr uint64_t kClothIdleFrames = 600;
+		// Cloths kept before the least lately worn are let go. A cloth is a few dozen shapes, and one let go while its
+		// sleeper still lies off the screen costs a run of its script when the camera comes back to him, so the bound
+		// is by count, far above a colony's beds, and not by time.
+		constexpr size_t kClothsKept = 512;
 
 		uint16_t steps(float perDensity, float pixelsPerMeter, uint32_t least, uint32_t most) {
 			const auto wanted = static_cast<uint32_t>(std::ceil(std::max(perDensity * pixelsPerMeter, 1.0F)));
@@ -528,7 +530,17 @@ namespace worldview {
 		if (shapes.size() > kShapesKept) {
 			std::erase_if(shapes, [this](const auto& entry) { return entry.second.usedFrame + 1 < frameIndex; });
 		}
-		std::erase_if(cloths, [this](const auto& entry) { return entry.second.usedFrame + kClothIdleFrames < frameIndex; });
+		if (cloths.size() > kClothsKept) {
+			std::vector<std::pair<uint64_t, ClothKey>> worn;
+			worn.reserve(cloths.size());
+			for (const auto& [key, spread] : cloths) {
+				worn.emplace_back(spread.usedFrame, key);
+			}
+			std::ranges::sort(worn, [](const auto& first, const auto& second) { return first.first < second.first; });
+			for (size_t oldest = 0; cloths.size() > kClothsKept - kClothsKept / kTrimDivisor; ++oldest) {
+				cloths.erase(worn[oldest].second);
+			}
+		}
 		frameCounters.cachedCloths = static_cast<uint32_t>(cloths.size());
 		frameCounters.cachedMeshes = static_cast<uint32_t>(cache.size());
 		frameCounters.cachedBytes = cacheBytes;
