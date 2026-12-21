@@ -539,25 +539,46 @@ TEST_F(ChunkManagerTest, UnloadedChunksJobsNeverRunOrPublish) {
 	EXPECT_EQ(manager->getChunk(record->sampled.front()), nullptr) << "the running job's chunk was dropped, not handed out";
 }
 
-// A chunk made by a job is the chunk made on the calling thread from the same sample: tiles, render tiles, ground
-// macro, and terrain rings, to the bit.
+// A chunk made by jobs is the chunk made on the calling thread from the same sample: tiles, render tiles, and terrain
+// rings, to the bit. Its view, built by its own job once the camera arrives long after its ground was generated, is the
+// view built on the spot from a chunk just generated: macro and distance field to the bit, at the same version.
 TEST_F(ChunkManagerTest, JobMadeChunkMatchesOneMadeInPlace) {
 	grove::CanopyCover cover;
 	cover.byBiome.fill(0.5F);
 	manager = std::make_unique<ChunkManager>(std::make_unique<MockWorldSampler>(kTestSeed), cover);
 	manager->setLoadRadius(0);
+	manager->setUnloadRadius(0);
 	const ChunkCoordinate coord(Sheet::Main, 3, -2);
+	const std::vector	  held{coord};
+	manager->hold(HoldKind::Building, held);
+	manager->update(at(-100000.0, -100000.0));
+	manager->finishPendingGeneration();
+	ASSERT_NE(manager->getChunk(coord), nullptr);
+	EXPECT_EQ(manager->getChunk(coord)->view(), nullptr);
 	manager->update(WorldPoint(WorldGrid::active(), coord, glm::dvec2(256.0)));
 	manager->finishPendingGeneration();
 	const Chunk* fromJob = manager->getChunk(coord);
 	ASSERT_NE(fromJob, nullptr);
+	ASSERT_NE(fromJob->view(), nullptr);
 
 	const MockWorldSampler sampler(kTestSeed);
 	auto inPlace = std::make_unique<Chunk>(coord, sampler.sampleChunk(coord), sampler.getWorldSeed(), WorldGrid::active(), cover);
 	inPlace->generate();
+	const ChunkView atGeneration = inPlace->buildView();
 
 	EXPECT_EQ(std::memcmp(fromJob->renderData(), inPlace->renderData(), sizeof(TileRenderData) * kRenderTilesSide * kRenderTilesSide), 0);
-	EXPECT_EQ(std::memcmp(fromJob->groundMacro(), inPlace->groundMacro(), kGroundMacroBytes), 0);
+	const ChunkView& late = *fromJob->view();
+	ASSERT_EQ(late.groundMacro.size(), kGroundMacroBytes);
+	EXPECT_EQ(late.groundMacro, atGeneration.groundMacro);
+	EXPECT_EQ(late.groundVersion, atGeneration.groundVersion);
+	const TerrainDistanceField& field = late.distanceField;
+	EXPECT_EQ(field.version, atGeneration.distanceField.version);
+	EXPECT_EQ(field.version, fromJob->terrainPolygons().version);
+	EXPECT_EQ(field.tileMap, atGeneration.distanceField.tileMap);
+	EXPECT_EQ(field.nearTexels, atGeneration.distanceField.nearTexels);
+	EXPECT_EQ(field.farTexels, atGeneration.distanceField.farTexels);
+	EXPECT_EQ(field.shoreProfile, atGeneration.distanceField.shoreProfile);
+	EXPECT_EQ(field.channelFrame, atGeneration.distanceField.channelFrame);
 	bool tilesMatch = true;
 	for (uint16_t y = 0; y < kChunkSize && tilesMatch; ++y) {
 		for (uint16_t x = 0; x < kChunkSize && tilesMatch; ++x) {
@@ -586,7 +607,7 @@ TEST_F(ChunkManagerTest, ReadyStatesAndTheirChanges) {
 
 	manager->update(at(256.0F, 256.0F));
 	EXPECT_FALSE(manager->groundReady(home)) << "still generating";
-	EXPECT_TRUE(reader->take().empty());
+	EXPECT_EQ(reader->take(), (std::vector<ChunkChange>{{home, ChunkChangeKind::ViewEntered}}));
 	manager->finishPendingGeneration();
 	EXPECT_TRUE(manager->groundReady(home));
 	EXPECT_FALSE(manager->placed(home));
@@ -601,14 +622,18 @@ TEST_F(ChunkManagerTest, ReadyStatesAndTheirChanges) {
 
 	const std::shared_ptr<const Chunk> before = manager->sharedChunk(home);
 	const uint32_t					   version = before->terrainPolygons().version;
-	const uint32_t					   renderVersion = before->renderDataVersion();
+	const uint32_t					   groundVersion = before->groundVersion();
 	manager->rebuildGround(home);
 	EXPECT_NE(manager->getChunk(home), before.get()) << "a new chunk, so a job reading the old one reads it whole";
 	EXPECT_EQ(before->terrainPolygons().version, version);
 	EXPECT_EQ(manager->getChunk(home)->terrainPolygons().version, version + 1);
-	EXPECT_EQ(manager->getChunk(home)->renderDataVersion(), renderVersion + 1);
+	EXPECT_EQ(manager->getChunk(home)->groundVersion(), groundVersion + 1);
 	EXPECT_FALSE(manager->placed(home)) << "the rebuilt ground's entities are not handed over yet";
 	EXPECT_EQ(reader->take(), (std::vector<ChunkChange>{{home, ChunkChangeKind::GroundRebuilt}}));
+	manager->finishPendingGeneration();
+	ASSERT_NE(manager->getChunk(home)->view(), nullptr) << "in view, so the rebuilt ground's view is built again";
+	EXPECT_EQ(manager->getChunk(home)->viewVersion(), groundVersion + 1);
+	EXPECT_EQ(manager->getChunk(home)->view()->distanceField.version, version + 1);
 	manager->markPlaced(home);
 	EXPECT_EQ(reader->take(), (std::vector<ChunkChange>{{home, ChunkChangeKind::Placed}}));
 
@@ -616,7 +641,11 @@ TEST_F(ChunkManagerTest, ReadyStatesAndTheirChanges) {
 	EXPECT_FALSE(manager->groundReady(home));
 	EXPECT_FALSE(manager->placed(home));
 	EXPECT_TRUE(manager->placedChunks().empty());
-	EXPECT_EQ(reader->take(), (std::vector<ChunkChange>{{home, ChunkChangeKind::Unloaded}}));
+	const ChunkCoordinate arrived = at(5000.0F, 256.0F).chunk();
+	EXPECT_EQ(
+		reader->take(),
+		(std::vector<ChunkChange>{{home, ChunkChangeKind::ViewLeft}, {home, ChunkChangeKind::Unloaded}, {arrived, ChunkChangeKind::ViewEntered}})
+	);
 }
 
 // Chunks that come ready or unload in one pass are reported in chunk order, not the order the hash map holds them in,
@@ -648,8 +677,8 @@ TEST_F(ChunkManagerTest, ChangesOfOnePassComeInChunkOrder) {
 	EXPECT_EQ(coordinatesOf(reader->take(), ChunkChangeKind::Unloaded), inChunkOrder);
 }
 
-// A reader that subscribes late starts with the chunks as they stand, ground first and then placed, each in chunk order;
-// a reader that lets its list go is no longer filled, and the others still are.
+// A reader that subscribes late starts with the chunks as they stand, ground first, then placed, then in view, each in
+// chunk order; a reader that lets its list go is no longer filled, and the others still are.
 TEST_F(ChunkManagerTest, NewReaderStartsWithTheChunksAsTheyStand) {
 	manager->setLoadRadius(1);
 	manager->update(at(256.0F, 256.0F));
@@ -662,7 +691,7 @@ TEST_F(ChunkManagerTest, NewReaderStartsWithTheChunksAsTheyStand) {
 	std::shared_ptr<ChunkChanges> dropped = manager->subscribe();
 	const std::shared_ptr<ChunkChanges> reader = manager->subscribe();
 	const std::vector<ChunkChange> changes = reader->take();
-	ASSERT_EQ(changes.size(), 11U);
+	ASSERT_EQ(changes.size(), 20U);
 	std::vector<ChunkCoordinate> ground;
 	for (size_t i = 0; i < 9; ++i) {
 		EXPECT_EQ(changes[i].kind, ChunkChangeKind::GroundReady);
@@ -675,10 +704,175 @@ TEST_F(ChunkManagerTest, NewReaderStartsWithTheChunksAsTheyStand) {
 	}
 	EXPECT_EQ(changes[9], (ChunkChange{south, ChunkChangeKind::Placed}));
 	EXPECT_EQ(changes[10], (ChunkChange{east, ChunkChangeKind::Placed}));
+	for (size_t i = 0; i < 9; ++i) {
+		EXPECT_EQ(changes[11 + i], (ChunkChange{ground[i], ChunkChangeKind::ViewEntered}));
+	}
 
 	dropped.reset();
 	manager->markPlaced(ChunkCoordinate(Sheet::Main, 0, 0));
 	EXPECT_EQ(reader->take(), (std::vector<ChunkChange>{{ChunkCoordinate(Sheet::Main, 0, 0), ChunkChangeKind::Placed}}));
+}
+
+// ============================================================================
+// The view: what only drawing reads
+// ============================================================================
+
+// A chunk held for the simulation and never in view has no macro and no distance field: they cost nothing in the
+// chunk's memory, and generating its ground made neither.
+TEST_F(ChunkManagerHoldTest, AHeldChunkNeverInViewHasNoView) {
+	manager->hold(HoldKind::Building, origin);
+	manager->finishPendingGeneration();
+	const Chunk* chunk = manager->getChunk(origin[0]);
+	ASSERT_NE(chunk, nullptr);
+	EXPECT_EQ(chunk->view(), nullptr);
+	EXPECT_EQ(chunk->viewVersion(), 0U);
+	const ChunkMemory memory = chunk->memoryBytes();
+	EXPECT_EQ(memory.groundMacro, 0U);
+	EXPECT_EQ(memory.distanceField, 0U);
+	EXPECT_GT(memory.renderTiles, 0U) << "the render tiles stay with the hold: movement and placement read them";
+	EXPECT_EQ(manager->viewsBuilt(), 1U) << "only the camera's own chunk";
+}
+
+// A chunk's view is built once when it comes into view, kept while the camera's trail holds it however the camera moves
+// inside it, and dropped when it leaves the trail, though something else still holds the chunk.
+TEST_F(ChunkManagerTest, AViewIsBuiltOnceOnEnteringAndDroppedOnLeavingTheTrail) {
+	manager->setLoadRadius(0);
+	manager->setUnloadRadius(1);
+	const ChunkCoordinate home(Sheet::Main, 0, 0);
+	const ChunkCoordinate east(Sheet::Main, 1, 0);
+	const std::vector	  held{home};
+	manager->hold(HoldKind::Building, held);
+	manager->finishPendingGeneration();
+	ASSERT_NE(manager->getChunk(home), nullptr);
+	EXPECT_EQ(manager->getChunk(home)->view(), nullptr) << "held, not yet in view";
+	const std::shared_ptr<ChunkChanges> reader = manager->subscribe();
+	(void)reader->take();
+
+	manager->update(at(256.0F, 256.0F));
+	EXPECT_EQ(manager->getChunk(home)->view(), nullptr) << "its job is queued, not run on the calling thread";
+	manager->finishPendingGeneration();
+	ASSERT_NE(manager->getChunk(home)->view(), nullptr);
+	EXPECT_EQ(manager->viewsBuilt(), 1U);
+	EXPECT_GT(manager->getChunk(home)->memoryBytes().groundMacro, 0U);
+	EXPECT_EQ(reader->take(), (std::vector<ChunkChange>{{home, ChunkChangeKind::ViewEntered}}));
+
+	for (int frame = 0; frame < 3; ++frame) {
+		manager->update(at(256.0F, 256.0F));
+		manager->finishPendingGeneration();
+	}
+	manager->update(at(768.0F, 256.0F)); // east: home is in the trail
+	manager->finishPendingGeneration();
+	manager->update(at(256.0F, 256.0F)); // and back
+	manager->finishPendingGeneration();
+	EXPECT_EQ(manager->viewsBuilt(), 2U) << "home's once and east's once";
+	ASSERT_NE(manager->getChunk(home)->view(), nullptr);
+	EXPECT_EQ(reader->take(), (std::vector<ChunkChange>{{east, ChunkChangeKind::ViewEntered}, {east, ChunkChangeKind::GroundReady}}));
+
+	manager->update(at(2304.0F, 256.0F)); // chunk (4, 0): home and east are past the trail
+	manager->finishPendingGeneration();
+	ASSERT_NE(manager->getChunk(home), nullptr) << "the building still holds it";
+	EXPECT_EQ(manager->getChunk(home)->view(), nullptr);
+	EXPECT_EQ(manager->getChunk(home)->memoryBytes().groundMacro, 0U);
+	EXPECT_EQ(manager->getChunk(home)->memoryBytes().distanceField, 0U);
+	EXPECT_FALSE(manager->isLoaded(east));
+	const ChunkCoordinate far(Sheet::Main, 4, 0);
+	EXPECT_EQ(
+		reader->take(),
+		(std::vector<ChunkChange>{
+			{home, ChunkChangeKind::ViewLeft},
+			{east, ChunkChangeKind::ViewLeft},
+			{east, ChunkChangeKind::Unloaded},
+			{far, ChunkChangeKind::ViewEntered},
+			{far, ChunkChangeKind::GroundReady}
+		})
+	);
+	EXPECT_EQ(manager->viewsBuilt(), 3U);
+}
+
+namespace {
+
+	/// Holds a manager's one worker until opened, so jobs queued meanwhile wait in the queue.
+	class WorkerGate {
+	  public:
+		explicit WorkerGate(ChunkJobs& jobs) {
+			std::shared_future<void> opened = open.get_future().share();
+			job = jobs.submit<int>(ChunkJobPriority::View, [opened, this]() {
+				started.set_value();
+				opened.wait();
+				return 0;
+			});
+			started.get_future().wait();
+		}
+		WorkerGate(const WorkerGate&) = delete;
+		WorkerGate& operator=(const WorkerGate&) = delete;
+		~WorkerGate() {
+			release();
+			job.wait();
+		}
+		void release() {
+			if (!released) {
+				released = true;
+				open.set_value();
+			}
+		}
+
+	  private:
+		std::promise<void> open;
+		std::promise<void> started;
+		ChunkJob<int>	   job;
+		bool			   released = false;
+	};
+
+} // namespace
+
+// A view job still queued when its chunk leaves the trail never runs, and the chunk is left with no view.
+TEST_F(ChunkManagerTest, AViewJobQueuedWhenItsChunkLeavesTheTrailNeverRuns) {
+	manager = std::make_unique<ChunkManager>(std::make_unique<MockWorldSampler>(kTestSeed), grove::CanopyCover{}, 1);
+	manager->setLoadRadius(0);
+	manager->setUnloadRadius(0);
+	const ChunkCoordinate home(Sheet::Main, 0, 0);
+	const std::vector	  held{home};
+	manager->hold(HoldKind::Building, held);
+	manager->update(at(-100000.0, -100000.0));
+	manager->finishPendingGeneration();
+	const uint64_t builtBefore = manager->viewsBuilt();
+	{
+		WorkerGate gate(manager->jobs());
+		manager->update(at(256.0F, 256.0F));
+		EXPECT_EQ(manager->jobs().queuedCount(), 1U) << "home's view job, waiting";
+		manager->update(at(-100000.0, -100000.0));
+		EXPECT_EQ(manager->jobs().queuedCount(), 1U) << "home's was cancelled; the far chunk's generation waits";
+	}
+	manager->finishPendingGeneration();
+	EXPECT_EQ(manager->getChunk(home)->view(), nullptr);
+	EXPECT_EQ(manager->getChunk(home)->memoryBytes().groundMacro, 0U);
+	EXPECT_EQ(manager->viewsBuilt(), builtBefore + 1) << "only the far chunk's";
+}
+
+// A chunk whose ground is rebuilt while its view job waits gets the view of the rebuilt ground, built once; the old
+// job never runs.
+TEST_F(ChunkManagerTest, ARebuildWhileTheViewJobWaitsBuildsTheRebuiltGroundsView) {
+	manager = std::make_unique<ChunkManager>(std::make_unique<MockWorldSampler>(kTestSeed), grove::CanopyCover{}, 1);
+	manager->setLoadRadius(0);
+	manager->setUnloadRadius(0);
+	const ChunkCoordinate home(Sheet::Main, 0, 0);
+	const std::vector	  held{home};
+	manager->hold(HoldKind::Building, held);
+	manager->update(at(-100000.0, -100000.0));
+	manager->finishPendingGeneration();
+	const uint64_t builtBefore = manager->viewsBuilt();
+	{
+		WorkerGate gate(manager->jobs());
+		manager->update(at(256.0F, 256.0F));
+		manager->rebuildGround(home);
+		EXPECT_EQ(manager->jobs().queuedCount(), 1U) << "the old chunk's view job was cancelled, the rebuilt one's queued";
+	}
+	manager->finishPendingGeneration();
+	const Chunk* chunk = manager->getChunk(home);
+	ASSERT_NE(chunk->view(), nullptr);
+	EXPECT_EQ(chunk->viewVersion(), chunk->groundVersion());
+	EXPECT_EQ(chunk->view()->distanceField.version, chunk->terrainPolygons().version);
+	EXPECT_EQ(manager->viewsBuilt(), builtBefore + 1);
 }
 
 // ============================================================================

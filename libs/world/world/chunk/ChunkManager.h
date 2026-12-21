@@ -38,6 +38,9 @@ namespace world {
 /// generated (groundReady), and it is placed once its placed entities are handed over (placed). Both end when it
 /// unloads. Every change is reported to each reader's change list (subscribe), so nothing walks the loaded chunks to
 /// find what changed.
+///
+/// A chunk the View hold has gets its view (Chunk::view: the ground macro and the distance field, which only drawing
+/// reads) built on a chunk job once its ground is ready, and loses it when the View hold gives it back.
 class ChunkManager {
   public:
 	/// The camera's load radius while a landing loads, in chunks round the drop's.
@@ -59,10 +62,11 @@ class ChunkManager {
 
 	~ChunkManager() = default;
 
-	/// Hand out the chunks whose generation finished, try again a failed one whose wait is over, and move the camera's
+	/// Hand out the chunks whose generation finished, try again a failed one whose wait is over, move the camera's
 	/// View hold to the view centred on `cameraCenter`, `viewSizeMeters` wide and high (none, the camera's chunk
-	/// alone). Runs every frame and costs the view's square, not the chunks held: the View hold lays its square and
-	/// gives back its trail only when the square moves, with the camera's chunk, its zoom, or the window's size.
+	/// alone), and hand out the views built. Runs every frame and costs the view's square, not the chunks held: the
+	/// View hold lays its square and gives back its trail only when the square moves, with the camera's chunk, its
+	/// zoom, or the window's size.
 	void update(WorldPoint cameraCenter, glm::dvec2 viewSizeMeters = glm::dvec2(0.0));
 
 	/// Take a hold of `kind` on each chunk, loading a chunk whose first hold this is. A chunk's record exists from its
@@ -90,8 +94,16 @@ class ChunkManager {
 	[[nodiscard]] const std::vector<ChunkCoordinate>& viewChunks() const { return inView; }
 
 	/// Block until every chunk still generating is generated, a failed one tried again at once until it is made or
-	/// its last attempt fails. For tests and loading flows; gameplay uses incremental polling in update().
+	/// its last attempt fails, and every view the View hold's chunks wait for is built. For tests and loading flows;
+	/// gameplay uses incremental polling in update().
 	void finishPendingGeneration();
+
+	/// Whether a view is being built or waiting to be tried again. A loading flow waits for none, so the first frame
+	/// draws every chunk in view whose ground is ready.
+	[[nodiscard]] bool viewsBuilding() const { return !viewBuilds.empty() || !viewRetries.empty(); }
+
+	/// How many views have been built and handed to their chunks since the manager was made.
+	[[nodiscard]] uint64_t viewsBuilt() const { return builtViewCount; }
 
 	/// A generated chunk by coordinate (nullptr if it is not loaded or still generating)
 	[[nodiscard]] const Chunk* getChunk(ChunkCoordinate coord) const;
@@ -117,13 +129,15 @@ class ChunkManager {
 
 	/// Build a generated chunk's ground again, on the calling thread, as a new chunk that replaces it with its versions
 	/// bumped; a placement job still reading the old one reads it whole. The chunk is no longer placed, and readers hear
-	/// GroundRebuilt. The one way a loaded chunk's ground changes; nothing in play rebuilds ground yet.
+	/// GroundRebuilt. A chunk in view keeps drawing its old view until the rebuilt one lands. The one way a loaded
+	/// chunk's ground changes; nothing in play rebuilds ground yet.
 	/// It samples and generates on the main thread, against section 9: its first caller in play must route it through ChunkJobs.
 	void rebuildGround(ChunkCoordinate coord);
 
-	/// A new reader's change list. It starts with the chunks as they stand, GroundReady for each generated chunk and
-	/// then Placed for each placed one, both in chunk order, and from then on gets every change as it happens. The
-	/// reader owns the list; the manager stops adding to it once the reader lets it go.
+	/// A new reader's change list. It starts with the chunks as they stand, GroundReady for each generated chunk, then
+	/// Placed for each placed one, then ViewEntered for each the View hold has, each in chunk order, and from then on
+	/// gets every change as it happens. The reader owns the list; the manager stops adding to it once the reader lets it
+	/// go.
 	[[nodiscard]] std::shared_ptr<ChunkChanges> subscribe();
 
 	/// The generated chunks, sorted by (sheet, row, column) so every caller sees one
@@ -228,6 +242,22 @@ class ChunkManager {
 	/// Chunks loaded and not yet generated; each moves to `chunks` when its job is done.
 	std::unordered_map<ChunkCoordinate, Generation> generating;
 
+	/// A chunk's view being built from the chunk the job reads, which must still be the one loaded when it is done.
+	struct ViewBuild {
+		ChunkJob<std::shared_ptr<const ChunkView>> job;
+		std::shared_ptr<Chunk>					   chunk;
+		int32_t									   attempts = 1; // this one included
+	};
+
+	/// The views being built, one for each chunk the View hold has whose ground is ready and whose view isn't yet.
+	std::unordered_map<ChunkCoordinate, ViewBuild> viewBuilds;
+	/// Chunks in view whose view build threw, each waiting for its next attempt, on generation's schedule.
+	std::unordered_map<ChunkCoordinate, GenerationRetry> viewRetries;
+	/// Where each loaded chunk's first generation job sorted, so its view job sorts beside it, not behind every
+	/// generation queued since.
+	std::unordered_map<ChunkCoordinate, ChunkJobs::Clock::time_point> groundOrder;
+	uint64_t									   builtViewCount = 0;
+
 	/// The generated chunks whose placed entities are handed over.
 	std::unordered_set<ChunkCoordinate> placedChunkSet;
 
@@ -261,6 +291,19 @@ class ChunkManager {
 	/// Move the View hold with the camera: lay its square and give back its trail when the square moved, take the
 	/// square's chunks that can show, and list what is in view.
 	void moveViewHold(WorldPoint center, glm::dvec2 viewSizeMeters);
+
+	/// Queue a generated chunk's view, its `attempt`th, replacing one queued for it already; a chunk still generating is
+	/// left for its GroundReady.
+	void buildView(ChunkCoordinate coordinate, int32_t attempt = 1);
+
+	/// Count down the view builds waiting to be tried again and queue those due; with `now` set, every one at once.
+	void startDueViewRetries(bool now);
+
+	/// Cancel a chunk's view build and drop the view it has.
+	void dropView(ChunkCoordinate coordinate);
+
+	/// Hand each built view to its chunk.
+	void pollViewBuilds();
 
 	void holdChunks(HoldKind kind, std::span<const ChunkCoordinate> coordinates);
 	void releaseChunks(HoldKind kind, std::span<const ChunkCoordinate> coordinates);

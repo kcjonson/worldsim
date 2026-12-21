@@ -1348,7 +1348,7 @@ namespace {
 			m_entityRenderer->setSelectionOutline(m_selectionSystem->buildEntityOutline());
 			// Marks placed since the last frame, paused or not, drawn by the things that draw their own.
 			ecsWorld->getSystem<ecs::MarkSystem>().drawMarks();
-			m_entityRenderer->render(dynamicEntities, renderSystem.renderDataOrigin(), frameBound, renderFrame);
+			m_entityRenderer->render(m_renderer->placedChunksDrawn(), dynamicEntities, renderSystem.renderDataOrigin(), frameBound, renderFrame);
 			float entityMs = elapsedMs(entityStart, Clock::now());
 			if (!m_silhouettesRequested) {
 				m_silhouettesRequested = true;
@@ -1532,7 +1532,7 @@ namespace {
 
 		std::string exportState() const override {
 			std::ostringstream oss;
-			oss << R"({"scene":"game","chunks":)" << m_chunkManager->loadedChunkCount() << "}";
+			oss << R"({"scene":"game","chunks":)" << m_chunkManager->loadedChunkCount() << R"(,"chunksDrawn":)" << (m_renderer ? m_renderer->lastChunkCount() : 0) << R"(,"chunksAwaitingView":)" << (m_renderer ? m_renderer->lastAwaitingViewCount() : 0) << "}";
 			return oss.str();
 		}
 

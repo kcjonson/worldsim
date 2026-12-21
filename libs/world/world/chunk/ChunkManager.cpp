@@ -93,6 +93,8 @@ namespace world {
 		startDueRetries(false);
 		pollGeneratedChunks();
 		moveViewHold(cameraCenter, viewSizeMeters);
+		startDueViewRetries(false);
+		pollViewBuilds();
 	}
 
 	void ChunkManager::moveViewHold(WorldPoint center, glm::dvec2 viewSizeMeters) {
@@ -115,6 +117,10 @@ namespace world {
 				trailing.push_back(coordinate);
 				return true;
 			});
+			reportInOrder(trailing, ChunkChangeKind::ViewLeft);
+			for (const ChunkCoordinate& coordinate : trailing) {
+				dropView(coordinate);
+			}
 			releaseChunks(HoldKind::View, trailing);
 			viewWaiting.clear();
 			std::copy_if(viewSquare.begin(), viewSquare.end(), std::back_inserter(viewWaiting), [this](const ChunkCoordinate& coordinate) {
@@ -133,6 +139,10 @@ namespace world {
 		});
 		if (!arriving.empty()) {
 			holdChunks(HoldKind::View, arriving);
+			reportInOrder(arriving, ChunkChangeKind::ViewEntered);
+			for (const ChunkCoordinate& coordinate : arriving) {
+				buildView(coordinate);
+			}
 			viewHeld.insert(viewHeld.end(), arriving.begin(), arriving.end());
 			viewChanged = true;
 		}
@@ -190,6 +200,7 @@ namespace world {
 
 	void ChunkManager::unload(ChunkCoordinate coordinate, std::vector<ChunkCoordinate>& unloaded) {
 		generationRetries.erase(coordinate);
+		groundOrder.erase(coordinate);
 		if (chunks.erase(coordinate) > 0) {
 			LOG_DEBUG(Engine, "Unloaded chunk (%d, %d)", coordinate.column(), coordinate.row());
 			placedChunkSet.erase(coordinate);
@@ -230,6 +241,9 @@ namespace world {
 		found->second = std::move(rebuilt);
 		placedChunkSet.erase(coord);
 		report(coord, ChunkChangeKind::GroundRebuilt);
+		if (heldBy(coord, HoldKind::View)) {
+			buildView(coord);
+		}
 	}
 
 	std::shared_ptr<ChunkChanges> ChunkManager::subscribe() {
@@ -240,13 +254,18 @@ namespace world {
 			generated.push_back(coord);
 		}
 		std::vector<ChunkCoordinate> handedOver(placedChunkSet.begin(), placedChunkSet.end());
+		std::vector<ChunkCoordinate> viewed(viewHeld);
 		std::sort(generated.begin(), generated.end(), coordLess);
 		std::sort(handedOver.begin(), handedOver.end(), coordLess);
+		std::sort(viewed.begin(), viewed.end(), coordLess);
 		for (const ChunkCoordinate& coord : generated) {
 			reader->changes.push_back({coord, ChunkChangeKind::GroundReady});
 		}
 		for (const ChunkCoordinate& coord : handedOver) {
 			reader->changes.push_back({coord, ChunkChangeKind::Placed});
+		}
+		for (const ChunkCoordinate& coord : viewed) {
+			reader->changes.push_back({coord, ChunkChangeKind::ViewEntered});
 		}
 		std::erase_if(readers, [](const std::weak_ptr<ChunkChanges>& earlier) { return earlier.expired(); });
 		readers.push_back(reader);
@@ -300,7 +319,7 @@ namespace world {
 		// that used to hitch the frame when scrolling crossed a chunk row.
 		const IWorldSampler*	 source = sampler.get();
 		const grove::CanopyCover cover = canopyCover;
-		generating.emplace(
+		const auto queued = generating.emplace(
 			coord,
 			Generation{
 				jobQueue->submit<std::shared_ptr<Chunk>>(
@@ -314,7 +333,8 @@ namespace world {
 				std::chrono::steady_clock::now(),
 				attempt
 			}
-		);
+		).first;
+		groundOrder.try_emplace(coord, queued->second.job.order());
 		LOG_DEBUG(Engine, "Loading chunk (%d, %d)", coord.column(), coord.row());
 	}
 
@@ -345,6 +365,81 @@ namespace world {
 			);
 		}
 		reportInOrder(ready, ChunkChangeKind::GroundReady);
+		for (const ChunkCoordinate& coord : ready) {
+			if (heldBy(coord, HoldKind::View)) {
+				buildView(coord);
+			}
+		}
+	}
+
+	void ChunkManager::buildView(ChunkCoordinate coordinate, int32_t attempt) {
+		const auto found = chunks.find(coordinate);
+		if (found == chunks.end()) {
+			return;
+		}
+		viewRetries.erase(coordinate);
+		if (const auto queued = viewBuilds.find(coordinate); queued != viewBuilds.end()) {
+			jobQueue->cancel(queued->second.job);
+			viewBuilds.erase(queued);
+		}
+		const std::shared_ptr<const Chunk>						source = found->second;
+		std::function<std::shared_ptr<const ChunkView>()>		work = [source]() { return std::make_shared<const ChunkView>(source->buildView()); };
+		const auto												ordered = groundOrder.find(coordinate);
+		ChunkJob<std::shared_ptr<const ChunkView>>				job = ordered != groundOrder.end()
+																	  ? jobQueue->submitAt(ordered->second, std::move(work))
+																	  : jobQueue->submit(ChunkJobPriority::View, std::move(work));
+		viewBuilds.emplace(coordinate, ViewBuild{std::move(job), found->second, attempt});
+	}
+
+	void ChunkManager::dropView(ChunkCoordinate coordinate) {
+		viewRetries.erase(coordinate);
+		if (const auto queued = viewBuilds.find(coordinate); queued != viewBuilds.end()) {
+			jobQueue->cancel(queued->second.job);
+			viewBuilds.erase(queued);
+		}
+		if (const auto found = chunks.find(coordinate); found != chunks.end()) {
+			found->second->dropView();
+		}
+	}
+
+	void ChunkManager::pollViewBuilds() {
+		for (auto it = viewBuilds.begin(); it != viewBuilds.end();) {
+			if (!it->second.job.done()) {
+				++it;
+				continue;
+			}
+			const ChunkCoordinate coord = it->first;
+			ViewBuild			  build = std::move(it->second);
+			it = viewBuilds.erase(it);
+			try {
+				build.chunk->setView(build.job.take());
+				++builtViewCount;
+			} catch (const std::exception& failure) {
+				LOG_ERROR(
+					Engine, "Chunk (%d, %d) failed to build its view (attempt %d): %s", coord.column(), coord.row(), build.attempts, failure.what()
+				);
+				if (build.attempts < kGenerationAttempts) {
+					constexpr int32_t kFirstWaitFrames = 30;
+					viewRetries[coord] = {build.attempts, kFirstWaitFrames << (build.attempts - 1)};
+				}
+			}
+		}
+	}
+
+	void ChunkManager::startDueViewRetries(bool now) {
+		std::vector<std::pair<ChunkCoordinate, int32_t>> due;
+		for (auto it = viewRetries.begin(); it != viewRetries.end();) {
+			if (!now && --it->second.framesLeft > 0) {
+				++it;
+				continue;
+			}
+			due.emplace_back(it->first, it->second.attempts);
+			it = viewRetries.erase(it);
+		}
+		std::sort(due.begin(), due.end(), [](const auto& a, const auto& b) { return coordLess(a.first, b.first); });
+		for (const auto& [coord, attemptsMade] : due) {
+			buildView(coord, attemptsMade + 1);
+		}
 	}
 
 	void ChunkManager::retryGeneration(ChunkCoordinate coord, int32_t attemptsMade) {
@@ -381,6 +476,13 @@ namespace world {
 				generation.job.wait();
 			}
 			pollGeneratedChunks();
+		}
+		while (!viewBuilds.empty() || !viewRetries.empty()) {
+			startDueViewRetries(true);
+			for (auto& [coord, build] : viewBuilds) {
+				build.job.wait();
+			}
+			pollViewBuilds();
 		}
 	}
 

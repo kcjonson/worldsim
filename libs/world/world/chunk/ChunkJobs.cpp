@@ -42,10 +42,13 @@ namespace world {
 		return queue.size();
 	}
 
-	void ChunkJobs::enqueue(const std::shared_ptr<detail::ChunkJobState>& state, ChunkJobPriority priority) {
+	ChunkJobs::Clock::time_point ChunkJobs::orderFor(ChunkJobPriority priority) const {
 		// Ordered by when the job joined, a view job's moved earlier by the head start: the front is the job whose wait,
 		// with its head start, is longest.
-		const Clock::time_point order = now() - (priority == ChunkJobPriority::View ? viewHeadStart : Clock::duration::zero());
+		return now() - (priority == ChunkJobPriority::View ? viewHeadStart : Clock::duration::zero());
+	}
+
+	void ChunkJobs::enqueue(const std::shared_ptr<detail::ChunkJobState>& state, Clock::time_point order) {
 		{
 			const std::lock_guard lock(mutex);
 			state->order = order;
