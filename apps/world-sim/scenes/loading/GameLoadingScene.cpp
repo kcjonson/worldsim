@@ -490,7 +490,7 @@ namespace {
 
 			// Check if all tasks are complete (every loaded chunk placed and
 			// nothing in flight; chunks still generating haven't launched yet)
-			if (!asyncProcessor->hasPending() && worldState->chunkManager->placedChunks().size() >= worldState->chunkManager->loadedChunkCount()) {
+			if (!asyncProcessor->hasPending() && worldState->chunkManager->placedChunks().size() >= worldState->chunkManager->loadedChunkCount() && !worldState->chunkManager->viewsBuilding()) {
 				LOG_INFO(Game, "placeEntities: All %d chunks completed!", chunksProcessed);
 				phase = LoadingPhase::Complete;
 				progress = 1.0F;

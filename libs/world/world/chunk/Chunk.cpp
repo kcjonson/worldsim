@@ -80,10 +80,9 @@ namespace world {
 		}
 		const double tilesMs = stageMs();
 
-		// Terrain polygon rings from the raw tiles plus the apron (D4, D11 order),
-		// then their distance field (D10): before post-processing, so these tiles
-		// match what a neighbor's apron computes for them. The apron lives on to
-		// fill the render tiles' apron below.
+		// Terrain polygon rings from the raw tiles plus the apron (D4, D11 order):
+		// before post-processing, so these tiles match what a neighbor's apron
+		// computes for them. The apron lives on to fill the render tiles' apron below.
 		const ApronField	apron = ApronField::build(neighborhood, raster);
 		const ExtendedTiles extended(*this, apron);
 		const double		apronMs = stageMs();
@@ -112,10 +111,9 @@ namespace world {
 				ponds,
 				grid
 			);
-			polygonsMs = stageMs();
 			setTerrainPolygons(std::move(polygons));
+			polygonsMs = stageMs();
 		}
-		const double bakeMs = stageMs();
 
 		// Final surfaces, point-bar sand then mud by distance to water (D11, D12).
 		// The shore points came with the polygons.
@@ -125,38 +123,56 @@ namespace world {
 
 		computeRenderData(extended, terrain);
 		const double renderMs = stageMs();
-		{
-			// Each macro texel's biome is its tile's, the one placement reads there; the last row and
-			// column are the neighbors' first, whose own chunks pick the same.
-			const int64_t	   originX = static_cast<int64_t>(m_coord.column()) * kChunkSize;
-			const int64_t	   originY = static_cast<int64_t>(m_coord.row()) * kChunkSize;
-			std::vector<float> cover(static_cast<size_t>(kGroundMacroSide) * kGroundMacroSide);
-			for (int32_t j = 0; j < kGroundMacroSide; ++j) {
-				for (int32_t i = 0; i < kGroundMacroSide; ++i) {
-					const Biome biome = neighborhood.tileBiomeAt(originX + i * kGroundMacroMetersPerTexel, originY + j * kGroundMacroMetersPerTexel).primary;
-					cover[static_cast<size_t>(j) * kGroundMacroSide + static_cast<size_t>(i)] = m_canopyCover.at(biome);
-				}
-			}
-			fillGroundMacro(grid, m_coord, m_worldSeed, cover, m_groundMacro);
-		}
-		const double macroMs = stageMs();
 		// Permanent worker-thread generation cost by stage. DEBUG: dev-tools log server.
 		LOG_DEBUG(
 			World,
-			"[ChunkGen] (%d, %d) %.1f ms: tiles %.1f, apron %.1f, polygons %.1f, bake %.1f, surfaces %.1f, render tiles %.1f, macro %.1f",
+			"[ChunkGen] (%d, %d) %.1f ms: tiles %.1f, apron %.1f, polygons %.1f, surfaces %.1f, render tiles %.1f",
 			m_coord.column(),
 			m_coord.row(),
 			std::chrono::duration<double, std::milli>(stageEnd - start).count(),
 			tilesMs,
 			apronMs,
 			polygonsMs,
-			bakeMs,
 			surfacesMs,
-			renderMs,
-			macroMs
+			renderMs
 		);
 
-		m_renderDataVersion.fetch_add(1, std::memory_order_release);
+		++groundVersionNumber;
+	}
+
+	ChunkView Chunk::buildView() const {
+		using Clock = std::chrono::steady_clock;
+		const auto start = Clock::now();
+		ChunkView  view;
+		view.groundVersion = groundVersionNumber;
+		view.distanceField = TerrainDistanceField::bake(*m_terrainPolygons);
+		const auto baked = Clock::now();
+
+		// Each macro texel's biome is its tile's, the one placement reads there; the last row and column are the
+		// neighbors' first, whose own chunks pick the same.
+		ChunkNeighborhood  neighborhood(m_coord, m_biomeData, m_worldSeed, grid);
+		const int64_t	   originX = static_cast<int64_t>(m_coord.column()) * kChunkSize;
+		const int64_t	   originY = static_cast<int64_t>(m_coord.row()) * kChunkSize;
+		std::vector<float> cover(static_cast<size_t>(kGroundMacroSide) * kGroundMacroSide);
+		for (int32_t j = 0; j < kGroundMacroSide; ++j) {
+			for (int32_t i = 0; i < kGroundMacroSide; ++i) {
+				const Biome biome = neighborhood.tileBiomeAt(originX + i * kGroundMacroMetersPerTexel, originY + j * kGroundMacroMetersPerTexel).primary;
+				cover[static_cast<size_t>(j) * kGroundMacroSide + static_cast<size_t>(i)] = m_canopyCover.at(biome);
+			}
+		}
+		view.groundMacro.resize(kGroundMacroBytes);
+		fillGroundMacro(grid, m_coord, m_worldSeed, cover, view.groundMacro);
+		// Permanent worker-thread view cost. DEBUG: dev-tools log server.
+		LOG_DEBUG(
+			World,
+			"[ChunkView] (%d, %d) %.1f ms: distance field %.1f, macro %.1f",
+			m_coord.column(),
+			m_coord.row(),
+			std::chrono::duration<double, std::milli>(Clock::now() - start).count(),
+			std::chrono::duration<double, std::milli>(baked - start).count(),
+			std::chrono::duration<double, std::milli>(Clock::now() - baked).count()
+		);
+		return view;
 	}
 
 	void Chunk::computeRenderData(const ExtendedTiles& extended, const TerrainPolygonQuery& terrain) {
@@ -287,12 +303,12 @@ namespace world {
 		ChunkTerrainPolygons start;
 		start.version = earlier.m_terrainPolygons->version;
 		m_terrainPolygons = std::make_shared<const ChunkTerrainPolygons>(std::move(start));
-		m_renderDataVersion.store(earlier.renderDataVersion(), std::memory_order_release);
+		groundVersionNumber = earlier.groundVersionNumber;
+		viewData = earlier.viewData;
 	}
 
 	void Chunk::setTerrainPolygons(ChunkTerrainPolygons built) {
 		built.version = m_terrainPolygons->version + 1;
-		m_terrainDistanceField = TerrainDistanceField::bake(built);
 		m_terrainPolygons = std::make_shared<const ChunkTerrainPolygons>(std::move(built));
 	}
 
@@ -308,11 +324,13 @@ namespace world {
 		ChunkMemory memory;
 		memory.tiles = sizeof(m_tiles);
 		memory.renderTiles = sizeof(m_renderData);
-		memory.groundMacro = sizeof(m_groundMacro);
-		memory.distanceField = m_terrainDistanceField.heapBytes();
+		if (viewData != nullptr) {
+			memory.groundMacro = vectorBytes(viewData->groundMacro);
+			memory.distanceField = sizeof(ChunkView) - sizeof(viewData->groundMacro) + viewData->distanceField.heapBytes();
+		}
 		memory.terrainPolygons = sizeof(ChunkTerrainPolygons) + m_terrainPolygons->heapBytes();
 		memory.hydrology = sizeof(m_biomeData) + vectorBytes(m_biomeData.riverSegments) + vectorBytes(m_biomeData.pondBlobs);
-		memory.other = sizeof(Chunk) - memory.tiles - memory.renderTiles - memory.groundMacro - sizeof(m_biomeData);
+		memory.other = sizeof(Chunk) - memory.tiles - memory.renderTiles - sizeof(m_biomeData);
 		return memory;
 	}
 
