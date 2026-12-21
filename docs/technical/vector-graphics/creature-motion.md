@@ -7,7 +7,7 @@ How a creature drawn from SVGs moves. It is cutout animation: the drawing's name
 
 The red deer is the one creature drawn this way. A colonist is not: he is a skeleton figure, a def of type `figure` with clips of his own in `Human/clips.xml`. For people, read [Skeleton figures](../rendering/skeleton-figures.md) (the design) and [Figures](../../public/data/figures.md) (the data). The renderer picks by the def's type: a `figure` def goes to the skeleton path and a `simple` def with a `<motion>` comes here. No asset is drawn both ways, and nothing here is a fallback for a figure.
 
-Animals stay on this system: people are skeleton figures (`docs/technical/rendering/skeleton-figures.md`, section 6) and animals are cutouts.
+The red deer stays on this system for now; how animals are drawn in the end is undecided (`docs/technical/rendering/skeleton-figures.md`, section 6).
 
 ## The pieces
 

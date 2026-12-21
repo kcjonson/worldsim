@@ -123,4 +123,4 @@ The design's later stages. Stages 2 to 8 each depend only on stage 1 unless note
 - Stage 6, moods as posture: content, tired, upset, and hurt stances with matching faces.
 - Stage 7, carrying: an item held in both arms drawn against the chest.
 - Stage 8, the asset manager's figure preview: turn, clip, body, and outfit controls. Needs stages 2 and 3.
-- Animals stay on the cutout system (decided 2026-12-21): the skeleton is for people, and the stage that would have moved the red deer is dropped.
+- Animals: undecided. The red deer stays on the cutout system for now, and the stage that would have moved it to a skeleton is no longer planned.
