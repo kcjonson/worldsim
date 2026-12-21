@@ -891,35 +891,34 @@ TEST(TerrainDistanceFieldTest, IdenticalAcrossThreadCounts) {
 	}
 	const std::vector<TerrainPolygonBuilder::Pond> ponds  = {{512.4, 400.2, 14.0F, 0.9F, 2.3F, 200}};
 	const std::vector<ChunkCoordinate>			   coords = {{Sheet::Main, 0, 0}, {Sheet::Main, 1, 0}, {Sheet::Main, 0, 1}, {Sheet::Main, 1, 1}};
-	auto										   generate = [&rivers, &ponds](ChunkCoordinate c) {
+	auto										   baked = [&rivers, &ponds](ChunkCoordinate c) {
 		ChunkSampleResult sample = makeUniformChunkSampleResult(BiomeWeights::single(Biome::TemperateGrassland), 10.0F);
 		sample.riverSegments	 = rivers;
 		sample.pondBlobs		 = ponds;
 		auto chunk				 = std::make_unique<Chunk>(c, std::move(sample), kWorldSeed, world::WorldGrid::active());
 		chunk->generate();
-		chunk->setView(std::make_shared<const ChunkView>(chunk->buildView()));
-		return chunk;
+		return chunk->buildView().distanceField;
 	};
 
-	std::vector<std::unique_ptr<Chunk>> serial;
+	std::vector<Field> serial;
 	for (const ChunkCoordinate& c : coords) {
-		serial.push_back(generate(c));
+		serial.push_back(baked(c));
 	}
-	std::vector<std::future<std::unique_ptr<Chunk>>> futures;
+	std::vector<std::future<Field>> futures;
 	for (auto it = coords.rbegin(); it != coords.rend(); ++it) {
 		const ChunkCoordinate c = *it;
-		futures.push_back(std::async(std::launch::async, [&generate, c] { return generate(c); }));
+		futures.push_back(std::async(std::launch::async, [&baked, c] { return baked(c); }));
 	}
-	std::vector<std::unique_ptr<Chunk>> concurrent(coords.size());
+	std::vector<Field> concurrent(coords.size());
 	for (size_t i = 0; i < futures.size(); ++i) {
 		concurrent[coords.size() - 1 - i] = futures[i].get();
 	}
 
 	int withWater = 0;
 	for (size_t i = 0; i < coords.size(); ++i) {
-		const Field& a = serial[i]->view()->distanceField;
-		EXPECT_TRUE(sameField(a, concurrent[i]->view()->distanceField)) << "chunk " << i;
-		EXPECT_EQ(a.version, serial[i]->terrainPolygons().version);
+		const Field& a = serial[i];
+		EXPECT_TRUE(sameField(a, concurrent[i])) << "chunk " << i;
+		EXPECT_EQ(a.version, 1U) << "the rings' version, first build";
 		withWater += a.nearTileCount() > 0 && !a.channelFrame.empty() ? 1 : 0;
 	}
 	EXPECT_GE(withWater, 2);

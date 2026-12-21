@@ -152,41 +152,56 @@ TEST(ChunkRendererTest, AViewAstrideTheSeamDrawsTheChunksEitherSide) {
 	EXPECT_EQ(frame.origin(expected.front()), glm::vec2(-world::kChunkWorldSize, 0.0F));
 }
 
-// A chunk in view whose ground is ready and whose view hasn't arrived is left out of the tile pass, not drawn without
-// its macro or water, and drawn once the view lands.
-TEST(ChunkRendererTest, AChunkInViewWaitsForItsViewBeforeItDraws) {
+// A placed chunk held out of view comes into view. Until its view lands the ground pass leaves it out, and so the entity
+// pass, which draws only the placed chunks the ground pass drew, draws nothing on it: no tree over ground not drawn. A
+// chunk whose textures on the GPU are still current draws at once, view or not. Once the view lands it draws.
+TEST(ChunkRendererTest, NoEntityDrawsOnAChunkTheGroundPassLeftOut) {
 	const world::WorldGrid::Scope grid{world::test::earthSheet()};
 	world::ChunkManager			  manager(std::make_unique<world::MockWorldSampler>(12345), world::grove::CanopyCover{}, 1);
 	manager.setLoadRadius(0);
-	const world::WorldPoint camera = world::WorldPoint{} + glm::dvec2(256.0, 256.0);
+	manager.setUnloadRadius(0);
+	const world::WorldPoint		 camera = world::WorldPoint{} + glm::dvec2(256.0, 256.0);
 	const world::ChunkCoordinate home = camera.chunk();
-	manager.update(camera);
-	// The one worker runs the ground's job, then this gate, and then the view's job, queued when the ground lands.
-	std::promise<void>		 open;
-	const std::shared_future<void> opened = open.get_future().share();
-	world::ChunkJob<int>	 gate = manager.jobs().submit<int>(world::ChunkJobPriority::View, [opened]() {
-		opened.wait();
-		return 0;
-	});
-	const auto until = [&manager, camera](const std::function<bool()>& done) {
-		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
-		while (!done() && std::chrono::steady_clock::now() < deadline) {
-			std::this_thread::sleep_for(std::chrono::milliseconds(1));
-			manager.update(camera);
-		}
-	};
-	until([&manager, home]() { return manager.groundReady(home); });
-	ASSERT_TRUE(manager.groundReady(home));
+	const std::vector			 held{home};
+	manager.hold(world::HoldKind::Building, held);
+	manager.update(world::WorldPoint{} + glm::dvec2(-100000.0, -100000.0));
+	manager.finishPendingGeneration();
+	manager.markPlaced(home);
+	ASSERT_TRUE(manager.placed(home));
 
-	const worldview::ChunksToDraw waiting = worldview::chunksToDraw(manager);
+	// The one worker is held by this gate, so the view job queued when the camera arrives waits.
+	std::promise<void>			   open;
+	const std::shared_future<void> opened = open.get_future().share();
+	std::promise<void>			   started;
+	world::ChunkJob<int>		   gate = manager.jobs().submit<int>(world::ChunkJobPriority::View, [opened, &started]() {
+		  started.set_value();
+		  opened.wait();
+		  return 0;
+	  });
+	started.get_future().wait();
+	manager.update(camera);
+	ASSERT_EQ(manager.viewChunks(), held);
+
+	const auto					  noTextures = [](const world::Chunk&) { return false; };
+	const worldview::ChunksToDraw waiting = worldview::chunksToDraw(manager, noTextures);
 	EXPECT_TRUE(waiting.ready.empty()) << "drawn before its view arrived";
+	EXPECT_TRUE(waiting.placedReady.empty()) << "its entities would stand over ground not drawn";
 	EXPECT_EQ(waiting.awaitingView, 1U);
 
+	const worldview::ChunksToDraw cached = worldview::chunksToDraw(manager, [](const world::Chunk&) { return true; });
+	ASSERT_EQ(cached.ready.size(), 1U) << "textures still current on the GPU draw at once";
+	EXPECT_TRUE(cached.placedReady.contains(home));
+
 	open.set_value();
-	until([&manager, home]() { return manager.getChunk(home)->view() != nullptr; });
-	const worldview::ChunksToDraw drawn = worldview::chunksToDraw(manager);
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+	while (manager.getChunk(home)->view() == nullptr && std::chrono::steady_clock::now() < deadline) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		manager.update(camera);
+	}
+	const worldview::ChunksToDraw drawn = worldview::chunksToDraw(manager, noTextures);
 	ASSERT_EQ(drawn.ready.size(), 1U);
 	EXPECT_EQ(drawn.ready.front(), manager.getChunk(home));
+	EXPECT_TRUE(drawn.placedReady.contains(home));
 	EXPECT_EQ(drawn.awaitingView, 0U);
 	gate.wait();
 }

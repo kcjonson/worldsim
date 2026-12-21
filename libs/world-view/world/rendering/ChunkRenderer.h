@@ -27,7 +27,9 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include <glm/vec2.hpp>
@@ -49,13 +51,15 @@ struct ChunkDraw {
 	const assets::RenderFrame& frame, world::ChunkCoordinate chunk, const assets::DrawBound& drawBound, int framebufferWidth, int framebufferHeight
 );
 
-/// The chunks of viewChunks() the tile pass draws: those whose ground and view are both ready, in view order. A chunk in
-/// view whose view hasn't arrived is left out, not drawn without its macro or water, and drawn the frame it arrives.
+/// The chunks of viewChunks() the tile pass draws, in view order: those whose ground is ready and whose view has arrived
+/// or whose textures on the GPU are still current (`texturesCurrent`), so a chunk coming back into view draws at once.
+/// A chunk in view with neither is left out, not drawn without its macro or water, and drawn the frame its view lands.
 struct ChunksToDraw {
-	std::vector<const world::Chunk*> ready;
-	uint32_t						 awaitingView = 0; ///< generated chunks in view left out for want of their view
+	std::vector<const world::Chunk*>			 ready;
+	std::unordered_set<world::ChunkCoordinate> placedReady;	 ///< the placed chunks of `ready`: what the entity pass may draw
+	uint32_t									 awaitingView = 0; ///< generated chunks in view left out for want of their view
 };
-[[nodiscard]] ChunksToDraw chunksToDraw(const world::ChunkManager& chunkManager);
+[[nodiscard]] ChunksToDraw chunksToDraw(const world::ChunkManager& chunkManager, const std::function<bool(const world::Chunk&)>& texturesCurrent);
 
 /// Renders chunks as colored ground tiles via tile-data textures, with water on top.
 class ChunkRenderer {
@@ -85,6 +89,10 @@ class ChunkRenderer {
 
 	/// Chunks in view the last frame left out because their view hadn't arrived (pop-in, for profiling)
 	[[nodiscard]] uint32_t lastAwaitingViewCount() const { return lastAwaitingView; }
+
+	/// The placed chunks the last frame's ground pass could draw. The entity pass draws only these, so no entity stands
+	/// over ground not drawn yet.
+	[[nodiscard]] const std::unordered_set<world::ChunkCoordinate>& placedChunksDrawn() const { return drawnPlaced; }
 
 	/// GPU bytes held by the cache: render tiles with the macro textures, and distance-field textures.
 	[[nodiscard]] size_t cachedTileBytes() const;
@@ -139,8 +147,12 @@ class ChunkRenderer {
 	/// Lazily create shader, unit quad, and default textures (requires GL context)
 	bool initGL();
 
-	/// Get (uploading/refreshing if needed) the textures for a chunk and its view
-	ChunkTextures& ensureTextures(const world::Chunk& chunk, const world::ChunkView& view);
+	/// Get (uploading/refreshing if needed) the textures for a chunk and its view; with no view, the cached ones, which
+	/// texturesCurrent found current.
+	ChunkTextures& ensureTextures(const world::Chunk& chunk, const world::ChunkView* view);
+
+	/// Whether the chunk's textures on the GPU are those its ground and a view of it would upload.
+	[[nodiscard]] bool texturesCurrent(const world::Chunk& chunk) const;
 
 	/// True when a stale re-upload of `bytes` fits this frame; counts it if so.
 	bool takeStaleBudget(size_t bytes);
@@ -179,6 +191,7 @@ class ChunkRenderer {
 	uint32_t lastTiles = 0;
 	uint32_t lastChunks = 0;
 	uint32_t lastAwaitingView = 0;
+	std::unordered_set<world::ChunkCoordinate> drawnPlaced;
 	uint64_t frameCounter = 0;
 	size_t staleBytesThisFrame = 0;
 	std::chrono::steady_clock::time_point startTime = std::chrono::steady_clock::now();

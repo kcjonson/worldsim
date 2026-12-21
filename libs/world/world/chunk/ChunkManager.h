@@ -98,6 +98,10 @@ class ChunkManager {
 	/// gameplay uses incremental polling in update().
 	void finishPendingGeneration();
 
+	/// Whether a view is being built or waiting to be tried again. A loading flow waits for none, so the first frame
+	/// draws every chunk in view whose ground is ready.
+	[[nodiscard]] bool viewsBuilding() const { return !viewBuilds.empty() || !viewRetries.empty(); }
+
 	/// How many views have been built and handed to their chunks since the manager was made.
 	[[nodiscard]] uint64_t viewsBuilt() const { return builtViewCount; }
 
@@ -125,7 +129,8 @@ class ChunkManager {
 
 	/// Build a generated chunk's ground again, on the calling thread, as a new chunk that replaces it with its versions
 	/// bumped; a placement job still reading the old one reads it whole. The chunk is no longer placed, and readers hear
-	/// GroundRebuilt. The one way a loaded chunk's ground changes; nothing in play rebuilds ground yet.
+	/// GroundRebuilt. A chunk in view keeps drawing its old view until the rebuilt one lands. The one way a loaded
+	/// chunk's ground changes; nothing in play rebuilds ground yet.
 	/// It samples and generates on the main thread, against section 9: its first caller in play must route it through ChunkJobs.
 	void rebuildGround(ChunkCoordinate coord);
 
@@ -241,10 +246,16 @@ class ChunkManager {
 	struct ViewBuild {
 		ChunkJob<std::shared_ptr<const ChunkView>> job;
 		std::shared_ptr<Chunk>					   chunk;
+		int32_t									   attempts = 1; // this one included
 	};
 
 	/// The views being built, one for each chunk the View hold has whose ground is ready and whose view isn't yet.
 	std::unordered_map<ChunkCoordinate, ViewBuild> viewBuilds;
+	/// Chunks in view whose view build threw, each waiting for its next attempt, on generation's schedule.
+	std::unordered_map<ChunkCoordinate, GenerationRetry> viewRetries;
+	/// Where each loaded chunk's first generation job sorted, so its view job sorts beside it, not behind every
+	/// generation queued since.
+	std::unordered_map<ChunkCoordinate, ChunkJobs::Clock::time_point> groundOrder;
 	uint64_t									   builtViewCount = 0;
 
 	/// The generated chunks whose placed entities are handed over.
@@ -281,9 +292,12 @@ class ChunkManager {
 	/// square's chunks that can show, and list what is in view.
 	void moveViewHold(WorldPoint center, glm::dvec2 viewSizeMeters);
 
-	/// Queue a generated chunk's view, replacing one queued for it already; a chunk still generating is left for its
-	/// GroundReady.
-	void buildView(ChunkCoordinate coordinate);
+	/// Queue a generated chunk's view, its `attempt`th, replacing one queued for it already; a chunk still generating is
+	/// left for its GroundReady.
+	void buildView(ChunkCoordinate coordinate, int32_t attempt = 1);
+
+	/// Count down the view builds waiting to be tried again and queue those due; with `now` set, every one at once.
+	void startDueViewRetries(bool now);
 
 	/// Cancel a chunk's view build and drop the view it has.
 	void dropView(ChunkCoordinate coordinate);

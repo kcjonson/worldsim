@@ -789,6 +789,92 @@ TEST_F(ChunkManagerTest, AViewIsBuiltOnceOnEnteringAndDroppedOnLeavingTheTrail) 
 	EXPECT_EQ(manager->viewsBuilt(), 3U);
 }
 
+namespace {
+
+	/// Holds a manager's one worker until opened, so jobs queued meanwhile wait in the queue.
+	class WorkerGate {
+	  public:
+		explicit WorkerGate(ChunkJobs& jobs) {
+			std::shared_future<void> opened = open.get_future().share();
+			job = jobs.submit<int>(ChunkJobPriority::View, [opened, this]() {
+				started.set_value();
+				opened.wait();
+				return 0;
+			});
+			started.get_future().wait();
+		}
+		WorkerGate(const WorkerGate&) = delete;
+		WorkerGate& operator=(const WorkerGate&) = delete;
+		~WorkerGate() {
+			release();
+			job.wait();
+		}
+		void release() {
+			if (!released) {
+				released = true;
+				open.set_value();
+			}
+		}
+
+	  private:
+		std::promise<void> open;
+		std::promise<void> started;
+		ChunkJob<int>	   job;
+		bool			   released = false;
+	};
+
+} // namespace
+
+// A view job still queued when its chunk leaves the trail never runs, and the chunk is left with no view.
+TEST_F(ChunkManagerTest, AViewJobQueuedWhenItsChunkLeavesTheTrailNeverRuns) {
+	manager = std::make_unique<ChunkManager>(std::make_unique<MockWorldSampler>(kTestSeed), grove::CanopyCover{}, 1);
+	manager->setLoadRadius(0);
+	manager->setUnloadRadius(0);
+	const ChunkCoordinate home(Sheet::Main, 0, 0);
+	const std::vector	  held{home};
+	manager->hold(HoldKind::Building, held);
+	manager->update(at(-100000.0, -100000.0));
+	manager->finishPendingGeneration();
+	const uint64_t builtBefore = manager->viewsBuilt();
+	{
+		WorkerGate gate(manager->jobs());
+		manager->update(at(256.0F, 256.0F));
+		EXPECT_EQ(manager->jobs().queuedCount(), 1U) << "home's view job, waiting";
+		manager->update(at(-100000.0, -100000.0));
+		EXPECT_EQ(manager->jobs().queuedCount(), 1U) << "home's was cancelled; the far chunk's generation waits";
+	}
+	manager->finishPendingGeneration();
+	EXPECT_EQ(manager->getChunk(home)->view(), nullptr);
+	EXPECT_EQ(manager->getChunk(home)->memoryBytes().groundMacro, 0U);
+	EXPECT_EQ(manager->viewsBuilt(), builtBefore + 1) << "only the far chunk's";
+}
+
+// A chunk whose ground is rebuilt while its view job waits gets the view of the rebuilt ground, built once; the old
+// job never runs.
+TEST_F(ChunkManagerTest, ARebuildWhileTheViewJobWaitsBuildsTheRebuiltGroundsView) {
+	manager = std::make_unique<ChunkManager>(std::make_unique<MockWorldSampler>(kTestSeed), grove::CanopyCover{}, 1);
+	manager->setLoadRadius(0);
+	manager->setUnloadRadius(0);
+	const ChunkCoordinate home(Sheet::Main, 0, 0);
+	const std::vector	  held{home};
+	manager->hold(HoldKind::Building, held);
+	manager->update(at(-100000.0, -100000.0));
+	manager->finishPendingGeneration();
+	const uint64_t builtBefore = manager->viewsBuilt();
+	{
+		WorkerGate gate(manager->jobs());
+		manager->update(at(256.0F, 256.0F));
+		manager->rebuildGround(home);
+		EXPECT_EQ(manager->jobs().queuedCount(), 1U) << "the old chunk's view job was cancelled, the rebuilt one's queued";
+	}
+	manager->finishPendingGeneration();
+	const Chunk* chunk = manager->getChunk(home);
+	ASSERT_NE(chunk->view(), nullptr);
+	EXPECT_EQ(chunk->viewVersion(), chunk->groundVersion());
+	EXPECT_EQ(chunk->view()->distanceField.version, chunk->terrainPolygons().version);
+	EXPECT_EQ(manager->viewsBuilt(), builtBefore + 1);
+}
+
 // ============================================================================
 // Edge Cases
 // ============================================================================

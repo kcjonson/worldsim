@@ -97,7 +97,7 @@ struct ChunkTerrainPolygons {
     TerrainEdgeIndex                edgeIndex;     // `rings` in 16 m lattice cells, for TerrainPolygonQuery (D3)
     std::vector<geometry::Vec2i64>  shorePoints;   // inside the chunk square only (D11), landing mm until step 14
     ExtendedTileBits                barTiles;      // one bit per tile of the EXTENDED region: point-bar Sand (D12)
-    uint32_t                        version;       // bumped with the rings, read like renderDataVersion
+    uint32_t                        version;       // bumped with the rings, read like Chunk::groundVersion
 };
 }
 ```
@@ -106,7 +106,7 @@ struct ChunkTerrainPolygons {
 render apron (D16) reads the same bars the owning chunk paints (D11's border rule).
 
 `Chunk` owns one `ChunkTerrainPolygons`, built in `Chunk::generate()` on the worker thread
-(D4), exposed as `terrainPolygons()`, versioned like `m_renderDataVersion`. The builder computes
+(D4), exposed as `terrainPolygons()`, versioned like the ground (`groundVersion()`). The builder computes
 in the chunk's own frame, millimetres from its south-west corner ([World
 coordinates](../world-coordinates.md) sections 5 and 8), from river segments and ponds moved into
 that frame; the distance field (D10) is baked from its output and the chunk keeps the set as built.
@@ -1089,11 +1089,13 @@ Chunk::generate()                                   worker thread
   computeTile ×(512 + 2·kApronTiles)²   (apron tiles discarded after the build)
   TerrainPolygonBuilder::build  ← D5 field, D6 warp+march, D8 ponds, D7 channels; rings + navRings,
                                   barTiles (D12), edgeIndex, shorePoints (D11)
-  TerrainDistanceField::bake    ← rings, thalwegs → terrainSdf, shoreProfile, channelFrame (10.1)
   TilePostProcessor::process    ← finalSurface per tile: bar Sand, then mud by
                                   TerrainPolygonQuery::distanceToWaterMm (D11)
   render data                   ← render tiles, the apron's tiles through finalSurface (D16)
-  m_terrainPolygons.version++, m_renderDataVersion++
+  m_terrainPolygons.version++, groundVersion++
+Chunk::buildView()                                  chunk job, while the chunk is in view
+  TerrainDistanceField::bake    ← rings, thalwegs → terrainSdf, shoreProfile, channelFrame (10.1)
+  ground macro
         │
         ├── NavInputBuilder::buildInput      navRings → NavInputPolygon (D9)
         ├── ChunkRenderer                    uploads the textures; tile.frag paints (D10, D16)

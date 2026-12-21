@@ -229,18 +229,21 @@ namespace worldview {
 		return ChunkDraw{.origin = origin, .cameraPosition = frame.cameraPosition(), .scissor = scissor, .shown = *shown};
 	}
 
-	ChunksToDraw chunksToDraw(const world::ChunkManager& chunkManager) {
+	ChunksToDraw chunksToDraw(const world::ChunkManager& chunkManager, const std::function<bool(const world::Chunk&)>& texturesCurrent) {
 		ChunksToDraw draw;
 		for (const world::ChunkCoordinate coord : chunkManager.viewChunks()) {
 			const world::Chunk* chunk = chunkManager.getChunk(coord);
 			if (chunk == nullptr) {
 				continue;
 			}
-			if (chunk->view() == nullptr) {
+			if (chunk->view() == nullptr && !texturesCurrent(*chunk)) {
 				++draw.awaitingView;
 				continue;
 			}
 			draw.ready.push_back(chunk);
+			if (chunkManager.placed(coord)) {
+				draw.placedReady.insert(coord);
+			}
 		}
 		return draw;
 	}
@@ -445,9 +448,22 @@ namespace worldview {
 		return bytes;
 	}
 
-	ChunkRenderer::ChunkTextures& ChunkRenderer::ensureTextures(const world::Chunk& chunk, const world::ChunkView& view) {
+	bool ChunkRenderer::texturesCurrent(const world::Chunk& chunk) const {
+		const auto cached = textureCache.find(chunk.coordinate());
+		if (cached == textureCache.end()) {
+			return false;
+		}
+		const ChunkTextures& entry = cached->second;
+		return entry.tileData.isValid() && entry.groundVersion == chunk.groundVersion() && entry.groundMacro.isValid() &&
+			   entry.viewVersion == chunk.groundVersion() && entry.waterUploaded && entry.waterVersion == chunk.terrainPolygons().version;
+	}
+
+	ChunkRenderer::ChunkTextures& ChunkRenderer::ensureTextures(const world::Chunk& chunk, const world::ChunkView* view) {
 		ChunkTextures& entry = textureCache[chunk.coordinate()];
 		entry.lastAccessFrame = frameCounter;
+		if (view == nullptr) {
+			return entry;
+		}
 
 		// Render tile rows are 2 * 518 = 1036 bytes and macro rows 4 * 257 = 1028, so the
 		// default 4-byte unpack alignment holds for both.
@@ -467,16 +483,16 @@ namespace worldview {
 		if (!entry.groundMacro.isValid()) {
 			glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + kUnitGroundMacro));
 			entry.groundMacro =
-				makeTexture(world::kGroundMacroSide, world::kGroundMacroSide, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, view.groundMacro.data(), GL_LINEAR);
-			entry.viewVersion = view.groundVersion;
-		} else if (entry.viewVersion != view.groundVersion && takeStaleBudget(world::kGroundMacroBytes)) {
+				makeTexture(world::kGroundMacroSide, world::kGroundMacroSide, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, view->groundMacro.data(), GL_LINEAR);
+			entry.viewVersion = view->groundVersion;
+		} else if (entry.viewVersion != view->groundVersion && takeStaleBudget(world::kGroundMacroBytes)) {
 			glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + kUnitGroundMacro));
 			entry.groundMacro.bind();
-			glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, world::kGroundMacroSide, world::kGroundMacroSide, GL_RGBA, GL_UNSIGNED_BYTE, view.groundMacro.data());
-			entry.viewVersion = view.groundVersion;
+			glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, world::kGroundMacroSide, world::kGroundMacroSide, GL_RGBA, GL_UNSIGNED_BYTE, view->groundMacro.data());
+			entry.viewVersion = view->groundVersion;
 		}
 
-		const world::TerrainDistanceField& field = view.distanceField;
+		const world::TerrainDistanceField& field = view->distanceField;
 		if (!entry.waterUploaded || entry.waterVersion != field.version) {
 			const size_t bytes = field.nearBytes() + field.farBytes() + field.shoreProfileBytes() + field.channelFrameBytes();
 			if (!entry.waterUploaded || takeStaleBudget(bytes)) {
@@ -685,14 +701,16 @@ namespace worldview {
 		frameCounter++;
 
 		// The chunks in view, each cut to the frame by chunkDraw below.
-		const ChunksToDraw					   drawable = chunksToDraw(chunkManager);
+		ChunksToDraw drawable = chunksToDraw(chunkManager, [this](const world::Chunk& chunk) { return texturesCurrent(chunk); });
 		const std::vector<const world::Chunk*>& visibleChunks = drawable.ready;
 		lastAwaitingView = drawable.awaitingView;
+		drawnPlaced = std::move(drawable.placedReady);
 		if (visibleChunks.empty()) {
 			return;
 		}
 
 		if (!initGL()) {
+			drawnPlaced.clear();
 			return;
 		}
 		if (!groundTiles->ready()) {
@@ -700,6 +718,7 @@ namespace worldview {
 				loggedUnreadyGround = true;
 				LOG_ERROR(Renderer, "ChunkRenderer: the ground tiles aren't baked; nothing to paint the ground with");
 			}
+			drawnPlaced.clear();
 			return;
 		}
 
@@ -756,7 +775,7 @@ namespace worldview {
 			const assets::VisibleBounds& shown = draw->shown;
 			glScissor(draw->scissor.x, framebufferHeight - draw->scissor.w, draw->scissor.z - draw->scissor.x, draw->scissor.w - draw->scissor.y);
 
-			const ChunkTextures& entry = ensureTextures(*chunk, *chunk->view());
+			const ChunkTextures& entry = ensureTextures(*chunk, chunk->view());
 			bindUnit(kUnitTileData, entry.tileData.handle());
 			bindUnit(kUnitGroundMacro, entry.groundMacro.handle());
 			bindWater(entry);

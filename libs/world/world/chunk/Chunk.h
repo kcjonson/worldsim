@@ -164,7 +164,7 @@ class Chunk {
 	void generate();
 
 	/// Start this chunk's versions where `earlier`'s stand, so a chunk built to replace it reads as changed once it
-	/// generates. Call before generate().
+	/// generates, and keep `earlier`'s view until its own is built. Call before generate().
 	void continueVersions(const Chunk& earlier);
 
 	/// Get the chunk's grid coordinate

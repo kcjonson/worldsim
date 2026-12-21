@@ -304,6 +304,7 @@ namespace world {
 		start.version = earlier.m_terrainPolygons->version;
 		m_terrainPolygons = std::make_shared<const ChunkTerrainPolygons>(std::move(start));
 		groundVersionNumber = earlier.groundVersionNumber;
+		viewData = earlier.viewData;
 	}
 
 	void Chunk::setTerrainPolygons(ChunkTerrainPolygons built) {
