@@ -67,6 +67,7 @@
 #include <ecs/components/Traits.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Task.h>
+#include <ecs/ChunkHolds.h>
 #include <ecs/EntityPosition.h>
 #include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldGrid.h>
@@ -997,6 +998,7 @@ namespace world_sim {
 			m_ctx.world->addComponent<ecs::Packaged>(crate, ecs::Packaged{});
 			LOG_INFO(Game, "[DevAPI] package: '%s' at (%.1f, %.1f), waiting to be placed", def.c_str(), atMeters.x, atMeters.y);
 		}
+		ecs::holdAsItem(*m_ctx.world, crate);
 		return {.okFields = ",\"entity\":" + std::to_string(static_cast<unsigned long long>(crate))};
 	}
 

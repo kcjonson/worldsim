@@ -2,7 +2,14 @@
 
 #include "EntityPosition.h"
 #include "World.h"
+#include "components/Appearance.h"
 #include "components/Location.h"
+#include "components/Packaged.h"
+#include "components/Transform.h"
+
+#include <assets/AssetDefinition.h>
+#include <assets/AssetRegistry.h>
+#include <assets/PartsAsset.h>
 
 #include <ecs/LandingPoints.test.h>
 #include <world/chunk/ChunkManager.h>
@@ -11,6 +18,7 @@
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <numbers>
 #include <vector>
 
 namespace ecs {
@@ -145,6 +153,109 @@ namespace ecs {
 		EXPECT_FALSE(chunks->held(kOrigin));
 		EXPECT_FALSE(world->chunkHolds().holds(mover));
 		frame();
+	}
+
+	// A crate carried 2 km and set down: it holds where it lies, so its old chunk goes once the carrier's far range is
+	// past it, and the chunk it is set down in is held.
+	TEST_F(ChunkHoldsTest, ACrateCarriedFarAndSetDownHoldsWhereItLies) {
+		const EntityID crate = world->createEntity();
+		setPosition(*world, crate, fromLanding(256.0F, 256.0F));
+		world->addComponent<Packaged>(crate, Packaged{});
+		holdAsItem(*world, crate);
+		const EntityID carrier = addMover({256.0F, 256.0F});
+		frame();
+		ASSERT_TRUE(chunks->heldBy(kOrigin, world::HoldKind::Crate));
+
+		// Carried, the crate's Location stays where it was lifted until it is set down.
+		world->getComponent<Packaged>(crate)->beingCarried = true;
+		setPosition(*world, carrier, fromLanding(2256.0F, 256.0F));
+		frame();
+		EXPECT_TRUE(chunks->isLoaded(kOrigin)) << "the crate's Location is still there";
+
+		setPosition(*world, crate, fromLanding(2256.0F, 256.0F));
+		frame();
+		const world::ChunkCoordinate setDown = fromLanding(2256.0F, 256.0F).chunk();
+		EXPECT_FALSE(chunks->held(kOrigin));
+		EXPECT_FALSE(chunks->isLoaded(kOrigin));
+		EXPECT_TRUE(chunks->heldBy(setDown, world::HoldKind::Crate));
+		EXPECT_TRUE(chunks->groundReady(setDown));
+		EXPECT_TRUE(world->chunkHolds().strayHolders(*world).empty());
+	}
+
+	// Removing the holding component without destroying its entity gives the hold back.
+	TEST_F(ChunkHoldsTest, RemovingTheChunkHolderReleasesItsChunks) {
+		const EntityID box = world->createEntity();
+		setPosition(*world, box, fromLanding(256.0F, 256.0F));
+		setChunkHolder(*world, box, {.kind = world::HoldKind::Furniture, .footprint = {.lower = {-1.0F, -1.0F}, .upper = {1.0F, 1.0F}}});
+		frame();
+		ASSERT_TRUE(chunks->heldBy(kOrigin, world::HoldKind::Furniture));
+
+		world->removeComponent<ChunkHolder>(box);
+		EXPECT_TRUE(world->isAlive(box));
+		EXPECT_FALSE(world->chunkHolds().holds(box));
+		EXPECT_FALSE(chunks->held(kOrigin));
+		EXPECT_TRUE(world->chunkHolds().strayHolders(*world).empty());
+		frame();
+	}
+
+	// A ChunkHolder written past setChunkHolder holds nothing new; the end-of-tick check names it.
+	TEST_F(ChunkHoldsTest, AFootprintWrittenPastSetChunkHolderIsCaught) {
+		const EntityID box = world->createEntity();
+		setPosition(*world, box, fromLanding(256.0F, 256.0F));
+		setChunkHolder(*world, box, {.kind = world::HoldKind::Furniture});
+		EXPECT_TRUE(world->chunkHolds().strayHolders(*world).empty());
+		world->getComponent<ChunkHolder>(box)->footprint.upper = {300.0F, 0.0F};
+		EXPECT_EQ(world->chunkHolds().strayHolders(*world), std::vector{box});
+
+		const EntityID unregistered = world->createEntity();
+		setPosition(*world, unregistered, fromLanding(256.0F, 256.0F));
+		world->addComponent<ChunkHolder>(unregistered, ChunkHolder{});
+		EXPECT_EQ(world->chunkHolds().strayHolders(*world), (std::vector{box, unregistered}));
+		frame();
+	}
+
+	namespace {
+
+		constexpr const char* kBench = "Test_LongBench";
+
+		// A parts item 20 m long east to west and half a metre deep.
+		void registerLongBench() {
+			assets::AssetDefinition bench;
+			bench.defName = kBench;
+			bench.assetType = assets::AssetType::Parts;
+			bench.parts = std::make_shared<const assets::PartsAsset>(assets::PartsAsset{.bodyTopMeters = 0.8F});
+			bench.partsColliders.push_back(
+				{.type = assets::CollisionShapeType::Polygon, .pointsMeters = {{-10.0F, -0.25F}, {10.0F, -0.25F}, {10.0F, 0.25F}, {-10.0F, 0.25F}}}
+			);
+			assets::AssetRegistry::Get().registerTestDefinition(bench);
+		}
+
+	} // namespace
+
+	// Furniture turned so its body reaches across a border holds the chunk past it; a crate holds as a Crate until it
+	// is installed, then as Furniture.
+	TEST_F(ChunkHoldsTest, FurnitureTurnedAcrossABorderHoldsTheChunkPastIt) {
+		registerLongBench();
+		const world::ChunkCoordinate north{world::Sheet::Main, 0, 1};
+		const EntityID				 bench = world->createEntity();
+		setPosition(*world, bench, fromLanding(256.0F, 505.0F)); // 7 m short of (0, 1)
+		world->addComponent<Rotation>(bench, Rotation{0.0F});
+		world->addComponent<Appearance>(bench, Appearance{kBench});
+		world->addComponent<Packaged>(bench, Packaged{});
+		holdAsItem(*world, bench);
+		EXPECT_TRUE(chunks->heldBy(kOrigin, world::HoldKind::Crate));
+		EXPECT_FALSE(chunks->held(north)) << "lying east to west, it stays south of the border";
+
+		// Installed where it lies, turned a quarter: the install's write.
+		world->getComponent<Rotation>(bench)->radians = std::numbers::pi_v<float> * 0.5F;
+		world->removeComponent<Packaged>(bench);
+		holdAsItem(*world, bench);
+		EXPECT_TRUE(chunks->heldBy(north, world::HoldKind::Furniture)) << "north to south, it reaches 3 m past the border";
+		EXPECT_TRUE(chunks->heldBy(kOrigin, world::HoldKind::Furniture));
+		EXPECT_FALSE(chunks->heldBy(kOrigin, world::HoldKind::Crate));
+		EXPECT_TRUE(world->chunkHolds().strayHolders(*world).empty());
+		frame();
+		assets::AssetRegistry::Get().clearDefinitions();
 	}
 
 } // namespace ecs

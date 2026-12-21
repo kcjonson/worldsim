@@ -7,6 +7,7 @@
 #include "../GoalTaskRegistry.h"
 #include "../PointText.h"
 #include "../StorageChanges.h"
+#include "../ChunkHolds.h"
 #include "../EntityPosition.h"
 #include <construction/StructureFrame.h>
 #include "../components/Location.h"
@@ -1026,6 +1027,7 @@ namespace ecs {
 		// Finish the work and flip the phase exactly as the last Build tick would.
 		blueprint.workDone = blueprint.workTotal;
 		blueprint.phase = StructureBlueprint::BuildPhase::Complete;
+		holdAsBuilt(*world, entity);
 
 		// Retire every goal this blueprint owns (umbrella + children) so no Build goal lingers.
 		resetBlueprintGoals(entity);

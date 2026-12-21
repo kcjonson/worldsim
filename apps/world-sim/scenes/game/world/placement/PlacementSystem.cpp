@@ -17,6 +17,7 @@
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/StorageConfiguration.h>
+#include <ecs/ChunkHolds.h>
 #include <ecs/EntityPosition.h>
 #include <ecs/PointText.h>
 #include <ecs/components/Transform.h>
@@ -509,6 +510,7 @@ namespace world_sim {
 		const world::WorldPoint spot = crateSetDownSpot(station, occupants);
 		const ecs::EntityID		entity = spawnEntity(defName, spot, 0);
 		ecsWorld->addComponent<ecs::Packaged>(entity, ecs::Packaged{});
+		ecs::holdAsItem(*ecsWorld, entity);
 		LOG_INFO(Game, "Crated '%s' at %s, awaiting placement", defName.c_str(), ecs::pointText(spot).c_str());
 		return entity;
 	}
@@ -807,6 +809,7 @@ namespace world_sim {
 			// delivered materials), and the Craft action consumes them from here.
 			ecsWorld->addComponent<ecs::WorkQueue>(entity, ecs::WorkQueue{});
 			ecsWorld->addComponent<ecs::Inventory>(entity, ecs::Inventory::createForStorage());
+			ecs::holdAsItem(*ecsWorld, entity);
 			LOG_INFO(Game, "Spawned station '%s' at %s with WorkQueue and material store", defName.c_str(), ecs::pointText(point).c_str());
 		} else if (assetDef != nullptr && assetDef->capabilities.storage.has_value()) {
 			// Storage container - add Inventory configured from StorageCapability
@@ -817,6 +820,7 @@ namespace world_sim {
 
 			const ecs::StorageConfiguration config = ecs::StorageConfiguration::createDefault(storageCap);
 			ecsWorld->addComponent<ecs::StorageConfiguration>(entity, config);
+			ecs::holdAsItem(*ecsWorld, entity);
 
 			LOG_INFO(
 				Game,

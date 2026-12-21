@@ -8,6 +8,7 @@
 #include "scenes/game/world/WorldPointer.h"
 #include "UserSettings.h"
 
+#include <ecs/ChunkHolds.h>
 #include <ecs/EntityPosition.h>
 #include <world/coordinates/WorldPoint.h>
 #include <ecs/components/Location.h>
@@ -1653,6 +1654,36 @@ TEST_F(DrawingCloseTest, AChainMustAttachAtTwoPoints) {
 	place({{8.0F, 2.0F}});
 	EXPECT_EQ(drawing->status().pointCount, 3);
 	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, 1e-3F);
+}
+
+// A blueprint grown across a chunk border holds the chunk it now reaches, though its Location stays where it was: the
+// reshape lays its footprint again, not only its position.
+TEST_F(DrawingCloseTest, ABlueprintGrownAcrossAChunkBorderHoldsTheNewChunk) {
+	drawing->activateFoundationTool();
+	for (const glm::vec2 corner : {glm::vec2{-12.0F, 2.0F}, glm::vec2{-4.0F, 2.0F}, glm::vec2{-4.0F, 10.0F}, glm::vec2{-12.0F, 10.0F}}) {
+		click(corner);
+	}
+	click({-12.0F, 2.0F});
+	ASSERT_EQ(drawing->world().foundations().size(), 1U) << lastToast();
+	const construction::FoundationId target = drawing->world().foundations().front().id;
+	const ecs::EntityID				 site = drawing->world().get(target)->entity;
+	const world::ChunkCoordinate	 west = ecs::test::fromLanding(-4.0F, 4.0F).chunk();
+	const world::ChunkCoordinate	 east = ecs::test::fromLanding(2.0F, 4.0F).chunk();
+	ASSERT_NE(west, east);
+	const auto holds = [&](world::ChunkCoordinate chunk) {
+		const std::span<const world::ChunkCoordinate> held = seen.world.chunkHolds().chunksOf(site);
+		return std::ranges::find(held, chunk) != held.end();
+	};
+	ASSERT_EQ(seen.world.getComponent<ecs::ChunkHolder>(site)->kind, world::HoldKind::Site);
+	EXPECT_TRUE(holds(west));
+	EXPECT_FALSE(holds(east));
+
+	const auto outcome = drawing->applyModify(target, pointsFromLanding({{-4.0F, 4.0F}, {2.0F, 4.0F}, {2.0F, 8.0F}, {-4.0F, 8.0F}}), false);
+	ASSERT_TRUE(outcome.ok) << outcome.reason;
+	ASSERT_EQ(seen.world.getComponent<ecs::Location>(site)->point.chunk(), west) << "its Location stays west of the border";
+	EXPECT_TRUE(holds(east)) << "the grown part's chunk";
+	EXPECT_TRUE(holds(west));
+	EXPECT_TRUE(seen.world.chunkHolds().strayHolders(seen.world).empty());
 }
 
 TEST_F(DrawingCloseTest, ACutFromABlueprintReshapesIt) {

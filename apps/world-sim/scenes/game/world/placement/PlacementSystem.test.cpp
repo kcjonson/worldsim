@@ -30,6 +30,7 @@
 #include <ecs/systems/UseRoom.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/SyntheticWorldSampler.h>
+#include <ecs/components/ChunkHolder.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 #include <world/rendering/PackagedLayout.h>
 
@@ -277,6 +278,34 @@ TEST_F(PlacementFordTest, ShippedBoxReachingIntoTheFordIsRefusedAndOnTheBankIsAc
 
 // A storage container's rules start as the categories its definition lists, set up or still in its crate: the
 // shipped Shelf takes an axe and neither wood nor berries, the shipped Storage Box wood and berries and no axe.
+// A storage container set up 3 km from every mover, as the dev spawn sets one up, holds its chunk: the chunk generates
+// with nothing else near and stays once the camera has been over it and left.
+TEST_F(PlacementFordTest, AFarStorageContainerHoldsItsChunkWithNoMoverNear) {
+	ASSERT_TRUE(assets::loadTestViewConfig()) << "a parts def is read under the view config";
+	const std::filesystem::path xml = test_support::repoRoot() / "assets" / "world" / "storage" / "StorageBox" / "StorageBox.xml";
+	ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(xml.string(), assets::AssetChecks::Game));
+	world::ChunkManager		chunks(std::make_unique<world::SyntheticWorldSampler>(7, world::SyntheticMap{}));
+	const world::WorldPoint away = ecs::test::pointFromLanding(glm::vec2{-100000.0F, -100000.0F});
+	chunks.setLoadRadius(0);
+	chunks.setUnloadRadius(0);
+	chunks.update(away);
+	seen.world.chunkHolds().attach(&chunks);
+
+	const world::WorldPoint at = ecs::test::pointFromLanding(glm::vec2{3000.0F, 3000.0F});
+	const ecs::EntityID		box = placement->spawnEntity("StorageBox", at, 0);
+	chunks.update(away);
+	chunks.finishPendingGeneration();
+	chunks.update(away);
+	EXPECT_EQ(seen.world.getComponent<ecs::ChunkHolder>(box)->kind, world::HoldKind::Furniture);
+	EXPECT_TRUE(chunks.heldBy(at.chunk(), world::HoldKind::Furniture));
+	EXPECT_TRUE(chunks.groundReady(at.chunk()));
+
+	chunks.update(at);
+	chunks.update(away);
+	EXPECT_TRUE(chunks.groundReady(at.chunk())) << "the camera gone, the storage container keeps it";
+	seen.world.chunkHolds().attach(nullptr);
+}
+
 TEST_F(PlacementFordTest, AShippedStorageContainerStartsWithTheCategoriesItsDefinitionLists) {
 	ASSERT_TRUE(assets::loadTestViewConfig()) << "a parts def is read under the view config";
 	auto&						registry = assets::AssetRegistry::Get();

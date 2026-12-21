@@ -5,6 +5,7 @@
 #include "../../StorageChanges.h"
 #include "../../PointText.h"
 #include "../../StoreOrDrop.h"
+#include "../../ChunkHolds.h"
 #include "../../EntityPosition.h"
 #include "../../World.h"
 #include "../../components/Action.h"
@@ -270,6 +271,10 @@ namespace ecs {
 			);
 		}
 		world->removeComponent<Packaged>(packagedEntity);
+		// Installed at its turn: Furniture now, over the chunks its body covers there.
+		if (world->hasComponent<Location>(packagedEntity)) {
+			holdAsItem(*world, packagedEntity);
+		}
 		return true;
 	}
 
