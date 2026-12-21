@@ -27,17 +27,15 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
 
 namespace worldview {
-
-/// The chunks (WorldGrid::chunksCovering) the frame's view meets, edges included, row by row, so the same view picks
-/// the same chunks relative to the camera at any distance.
-[[nodiscard]] std::vector<world::ChunkCoordinate> chunksInView(const assets::RenderFrame& frame);
 
 /// What the tile pass hands the GPU for one chunk.
 struct ChunkDraw {
@@ -52,6 +50,16 @@ struct ChunkDraw {
 [[nodiscard]] std::optional<ChunkDraw> chunkDraw(
 	const assets::RenderFrame& frame, world::ChunkCoordinate chunk, const assets::DrawBound& drawBound, int framebufferWidth, int framebufferHeight
 );
+
+/// The chunks of viewChunks() the tile pass draws, in view order: those whose ground is ready and whose view has arrived
+/// or whose textures on the GPU are still current (`texturesCurrent`), so a chunk coming back into view draws at once.
+/// A chunk in view with neither is left out, not drawn without its macro or water, and drawn the frame its view lands.
+struct ChunksToDraw {
+	std::vector<const world::Chunk*>			 ready;
+	std::unordered_set<world::ChunkCoordinate> placedReady;	 ///< the placed chunks of `ready`: what the entity pass may draw
+	uint32_t									 awaitingView = 0; ///< generated chunks in view left out for want of their view
+};
+[[nodiscard]] ChunksToDraw chunksToDraw(const world::ChunkManager& chunkManager, const std::function<bool(const world::Chunk&)>& texturesCurrent);
 
 /// Renders chunks as colored ground tiles via tile-data textures, with water on top.
 class ChunkRenderer {
@@ -79,6 +87,13 @@ class ChunkRenderer {
 	/// Get number of chunks rendered in last frame (for profiling)
 	[[nodiscard]] uint32_t lastChunkCount() const { return lastChunks; }
 
+	/// Chunks in view the last frame left out because their view hadn't arrived (pop-in, for profiling)
+	[[nodiscard]] uint32_t lastAwaitingViewCount() const { return lastAwaitingView; }
+
+	/// The placed chunks the last frame's ground pass could draw. The entity pass draws only these, so no entity stands
+	/// over ground not drawn yet.
+	[[nodiscard]] const std::unordered_set<world::ChunkCoordinate>& placedChunksDrawn() const { return drawnPlaced; }
+
 	/// GPU bytes held by the cache: render tiles with the macro textures, and distance-field textures.
 	[[nodiscard]] size_t cachedTileBytes() const;
 	[[nodiscard]] size_t cachedWaterBytes() const;
@@ -93,13 +108,14 @@ class ChunkRenderer {
 	[[nodiscard]] ChunkTextureBytes chunkTextureBytes(world::ChunkCoordinate chunk) const;
 
   private:
-	/// A chunk's GPU textures: the tile data (keyed by renderDataVersion) and the
-	/// distance field (keyed by terrainPolygons().version). A chunk with no water
-	/// in reach holds no distance-field textures and draws the no-water path.
+	/// A chunk's GPU textures: the tile data (keyed by the chunk's groundVersion), the macro (keyed by its viewVersion),
+	/// and the distance field (keyed by the field's version, its rings'). A chunk with no water in reach holds no
+	/// distance-field textures and draws the no-water path.
 	struct ChunkTextures {
 		cedar::GLTexture tileData;
-		cedar::GLTexture groundMacro; ///< 257x257 RGBA8, same version as tileData
-		uint32_t tileVersion = 0;
+		uint32_t groundVersion = 0;
+		cedar::GLTexture groundMacro; ///< 257x257 RGBA8
+		uint32_t viewVersion = 0;
 
 		cedar::GLTexture sdfTileMap; ///< 32x32 R16UI atlas cell per 16 m tile; invalid when no near tiles
 		cedar::GLTexture sdfNear;	///< near tiles in an atlas, nearColumns cells per row
@@ -131,8 +147,12 @@ class ChunkRenderer {
 	/// Lazily create shader, unit quad, and default textures (requires GL context)
 	bool initGL();
 
-	/// Get (uploading/refreshing if needed) the textures for a chunk
-	ChunkTextures& ensureTextures(const world::Chunk& chunk);
+	/// Get (uploading/refreshing if needed) the textures for a chunk and its view; with no view, the cached ones, which
+	/// texturesCurrent found current.
+	ChunkTextures& ensureTextures(const world::Chunk& chunk, const world::ChunkView* view);
+
+	/// Whether the chunk's textures on the GPU are those its ground and a view of it would upload.
+	[[nodiscard]] bool texturesCurrent(const world::Chunk& chunk) const;
 
 	/// True when a stale re-upload of `bytes` fits this frame; counts it if so.
 	bool takeStaleBudget(size_t bytes);
@@ -170,6 +190,8 @@ class ChunkRenderer {
 	bool loggedUnreadyGround = false;
 	uint32_t lastTiles = 0;
 	uint32_t lastChunks = 0;
+	uint32_t lastAwaitingView = 0;
+	std::unordered_set<world::ChunkCoordinate> drawnPlaced;
 	uint64_t frameCounter = 0;
 	size_t staleBytesThisFrame = 0;
 	std::chrono::steady_clock::time_point startTime = std::chrono::steady_clock::now();

@@ -1010,6 +1010,7 @@ namespace {
 			manager->setUnloadRadius(4);
 			manager->update(pointFromLanding(glm::vec2(0.0F, 0.0F)));
 			manager->finishPendingGeneration();
+			ecs::placeEveryChunk(*manager);
 			return manager;
 		}();
 		return chunks.get();

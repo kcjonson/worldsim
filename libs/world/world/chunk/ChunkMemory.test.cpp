@@ -1,4 +1,5 @@
-// Chunk::memoryBytes counts what a chunk holds: the fixed arrays at their size, and the water a river brings on top.
+// Chunk::memoryBytes counts what a chunk holds: the fixed arrays at their size, its view while it has one, and the water
+// a river brings on top.
 
 #include "world/chunk/Chunk.h"
 #include "world/chunk/ChunkMemory.h"
@@ -15,7 +16,7 @@ namespace {
 
 	constexpr uint64_t kSeed = 4242;
 
-	// A grassland chunk at the sheet's zero, with a river across it east to west when `river` is set.
+	// A grassland chunk at the sheet's zero, in view, with a river across it east to west when `river` is set.
 	std::unique_ptr<Chunk> grassland(bool river) {
 		ChunkSampleResult sample = makeUniformChunkSampleResult(BiomeWeights::single(Biome::TemperateGrassland), 200.0F);
 		if (river) {
@@ -23,6 +24,7 @@ namespace {
 		}
 		auto chunk = std::make_unique<Chunk>(ChunkCoordinate{Sheet::Main, 0, 0}, std::move(sample), kSeed, WorldGrid::active());
 		chunk->generate();
+		chunk->setView(std::make_shared<const ChunkView>(chunk->buildView()));
 		return chunk;
 	}
 
@@ -35,6 +37,16 @@ TEST(ChunkMemory, FixedArraysAreCountedAtTheirSize) {
 	EXPECT_EQ(memory.groundMacro, kGroundMacroBytes);
 	EXPECT_EQ(memory.total(), memory.tiles + memory.renderTiles + memory.groundMacro + memory.distanceField + memory.terrainPolygons +
 								  memory.hydrology + memory.other);
+}
+
+TEST(ChunkMemory, AChunkWithoutItsViewHoldsNoMacroOrDistanceField) {
+	const std::unique_ptr<Chunk> chunk = grassland(true);
+	const ChunkMemory			 inView = chunk->memoryBytes();
+	chunk->dropView();
+	const ChunkMemory held = chunk->memoryBytes();
+	EXPECT_EQ(held.groundMacro, 0U);
+	EXPECT_EQ(held.distanceField, 0U);
+	EXPECT_EQ(held.total(), inView.total() - inView.groundMacro - inView.distanceField);
 }
 
 TEST(ChunkMemory, ARiverAddsItsWater) {

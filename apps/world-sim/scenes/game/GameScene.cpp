@@ -204,8 +204,8 @@ namespace {
 			wildAnimals = loadedState->wildAnimals;
 			LOG_INFO(Game, "Loaded world: %zu chunks, %zu placed", m_chunkManager->loadedChunkCount(), m_chunkManager->placedChunks().size());
 			m_visibilityCover = std::make_unique<worldview::VisibilityCoverRenderer>();
-			// The camera loads only chunks that can show; the rest would be drawn under the cover's opaque fill.
-			// Every mover's anchor still loads what it needs (player-visibility.md 3.9).
+			// The camera's View hold takes only chunks that can show; the rest would be drawn under the cover's opaque
+			// fill. Every mover's hold still loads what it needs (player-visibility.md 3.9).
 			m_chunkManager->setCameraLoads([this](world::ChunkCoordinate coord) {
 				return ecsWorld == nullptr || worldview::cameraLoadsChunk(*ecsWorld, *m_camera, kPixelsPerMeter, coord);
 			});
@@ -1235,10 +1235,12 @@ namespace {
 
 			m_camera->update(dt);
 
-			// Every mover holds the chunks within its own range, so panning away never unloads them.
-			anchors.clear();
-			ecsWorld->getSystem<ecs::NavigationSystem>().appendAnchors(anchors);
-			m_chunkManager->update(m_camera->center(), anchors);
+			// The camera's View hold follows it, over all the window shows at this zoom; every mover holds its own chunks
+			// as it moves (ecs::ChunkHolds), so panning away never unloads them.
+			int viewportWidth = 0;
+			int viewportHeight = 0;
+			cedar::Primitives::getLogicalViewport(viewportWidth, viewportHeight);
+			m_chunkManager->update(m_camera->center(), m_camera->visibleArea(viewportWidth, viewportHeight, kPixelsPerMeter).sizeMeters);
 
 			// Place newly loaded chunks' entities and drop the placement data of unloaded ones
 			processNewChunks();
@@ -1366,7 +1368,7 @@ namespace {
 			// Marks placed since the last frame, paused or not, drawn by the things that draw their own.
 			ecsWorld->getSystem<ecs::MarkSystem>().drawMarks();
 			m_entityRenderer->render(
-				*m_placementExecutor, m_chunkManager->placedChunks(), dynamicEntities, renderSystem.renderDataOrigin(), frameBound, renderFrame
+				*m_placementExecutor, m_renderer->placedChunksDrawn(), dynamicEntities, renderSystem.renderDataOrigin(), frameBound, renderFrame
 			);
 			float entityMs = elapsedMs(entityStart, Clock::now());
 			if (!m_silhouettesRequested) {
@@ -1551,7 +1553,7 @@ namespace {
 
 		std::string exportState() const override {
 			std::ostringstream oss;
-			oss << R"({"scene":"game","chunks":)" << m_chunkManager->loadedChunkCount() << "}";
+			oss << R"({"scene":"game","chunks":)" << m_chunkManager->loadedChunkCount() << R"(,"chunksDrawn":)" << (m_renderer ? m_renderer->lastChunkCount() : 0) << R"(,"chunksAwaitingView":)" << (m_renderer ? m_renderer->lastAwaitingViewCount() : 0) << "}";
 			return oss.str();
 		}
 
@@ -1707,7 +1709,7 @@ namespace {
 
 			// Wire up VisionSystem with placement data for entity queries
 			auto& visionSystem = ecsWorld->getSystem<ecs::VisionSystem>();
-			visionSystem.setPlacementData(m_placementExecutor.get(), &m_chunkManager->placedChunks());
+			visionSystem.setPlacementData(m_placementExecutor.get());
 			visionSystem.setChunkManager(m_chunkManager.get());
 
 			// Wire up "Aha!" notification callback for recipe discoveries
@@ -1723,6 +1725,8 @@ namespace {
 			// ConstructionWorld pointer is wired after DrawingSystem is created, back in
 			// initialize(), exactly like ConstructionSystem. The mesh follows the movers;
 			// the camera has no say in it.
+			// The world's holders hold their chunks here, whichever systems the world runs.
+			ecsWorld->chunkHolds().attach(m_chunkManager.get());
 			auto& navSystem = ecsWorld->getSystem<ecs::NavigationSystem>();
 			navSystem.setChunkManager(m_chunkManager.get());
 
@@ -1732,7 +1736,7 @@ namespace {
 				*m_chunkManager, assets::groundSpeedModifiers(assetRegistry), assets::TerrainConfig::Get().wadingSpeedModifier()
 			);
 			ecsWorld->getSystem<ecs::MovementSystem>().setTerrainSpeeds(m_terrainSpeeds.get());
-			navSystem.setPlacementData(m_placementExecutor.get(), &m_chunkManager->placedChunks());
+			navSystem.setPlacementData(m_placementExecutor.get());
 
 			// Tier-3 placed-obstacle safety net gathers placed colliders locally each frame.
 			auto& placedObstacleCollisionSystem = ecsWorld->getSystem<ecs::PlacedObstacleCollisionSystem>();
@@ -1752,7 +1756,7 @@ namespace {
 			// ConstructionWorld pointer and completion callbacks are wired after DrawingSystem
 			// (which owns the ConstructionWorld) is created, back in initialize().
 			auto& constructionSystem = ecsWorld->getSystem<ecs::ConstructionSystem>();
-			constructionSystem.setPlacementData(m_placementExecutor.get(), &m_chunkManager->placedChunks());
+			constructionSystem.setPlacementData(m_placementExecutor.get(), m_chunkManager.get());
 			ecsWorld->getSystem<ecs::MarkSystem>().setPlacementData(m_placementExecutor.get());
 
 			// An item a colonist can no longer use, told once as it becomes blocked.
@@ -2761,8 +2765,6 @@ namespace {
 		std::unique_ptr<world::ChunkManager>		 m_chunkManager;
 		std::unique_ptr<world::TerrainSpeeds>		 m_terrainSpeeds; // reads m_chunkManager, so declared after it
 		std::unique_ptr<world::WorldCamera>			 m_camera;
-		// The movers handed to the chunk manager each frame; a member so the frame reuses its storage.
-		std::vector<world::ChunkAnchor> anchors;
 		std::vector<ecs::PlayerVisibilitySystem::SeenBox> seenBoxes;
 		// The mood episode markers, which keep when each burst was first drawn so its flash lasts in real time.
 		world_sim::EpisodeMarkers episodeMarkers;

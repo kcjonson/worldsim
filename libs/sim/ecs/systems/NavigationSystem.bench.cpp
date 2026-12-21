@@ -101,7 +101,6 @@
 #include <tuple>
 #include <type_traits>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -301,6 +300,7 @@ namespace {
 			chunks->setUnloadRadius(3);
 			chunks->update(fromLanding(768.0F, 768.0F));
 			chunks->finishPendingGeneration();
+			ecs::placeEveryChunk(*chunks);
 
 			const int cells = static_cast<int>((kWorldMaxM - kWorldMinM) / layout.spacingM);
 			for (int j = 0; j < cells; ++j) {
@@ -319,8 +319,8 @@ namespace {
 			}
 		}
 
-		// A placement holding every obstacle, each chunk marked processed.
-		std::unique_ptr<assets::PlacementExecutor> place(std::unordered_set<world::ChunkCoordinate>& processed) const {
+		// A placement holding every obstacle.
+		std::unique_ptr<assets::PlacementExecutor> place() const {
 			auto placement = std::make_unique<assets::PlacementExecutor>(assets::AssetRegistry::Get());
 			std::unordered_map<world::ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 			for (const Obstacle& t : obstacles) {
@@ -332,7 +332,6 @@ namespace {
 				r.spatialIndex.insert(e);
 			}
 			for (auto& [coord, result] : byChunk) {
-				processed.insert(coord);
 				placement->storeChunkResult(std::move(result));
 			}
 			return placement;
@@ -381,7 +380,6 @@ namespace {
 
 	// One NavigationSystem over the shared chunks, with a placement of its own.
 	struct Rig {
-		std::unordered_set<world::ChunkCoordinate> processed;
 		std::unique_ptr<assets::PlacementExecutor> placement;
 		construction::ConstructionWorld			   construction;
 		ecs::World								   world;
@@ -390,11 +388,11 @@ namespace {
 		std::chrono::microseconds				   gap;
 
 		explicit Rig(std::int64_t gapMs, world::ChunkManager* chunks = obstacleField().chunks.get())
-			: placement(obstacleField().place(processed)),
+			: placement(obstacleField().place()),
 			  nav(world.registerSystem<ecs::NavigationSystem>()),
 			  gap(std::chrono::microseconds(gapMs * 1000)) {
 			nav.setChunkManager(chunks);
-			nav.setPlacementData(placement.get(), &processed);
+			nav.setPlacementData(placement.get());
 			nav.setConstructionWorld(&construction);
 		}
 
@@ -408,9 +406,8 @@ namespace {
 				hi = {world::Sheet::Main, std::max(hi.column(), chunk->coordinate().column()), std::max(hi.row(), chunk->coordinate().row())};
 			}
 			placement = std::make_unique<assets::PlacementExecutor>(assets::AssetRegistry::Get());
-			processed.clear();
-			ecs::placeNothingElsewhere(*placement, &processed, lo, hi);
-			nav.setPlacementData(placement.get(), &processed);
+			ecs::placeNothingElsewhere(*placement, lo, hi);
+			nav.setPlacementData(placement.get());
 		}
 
 		// A mover meshes the disc of its sight distance plus the buffer around it.
@@ -1069,6 +1066,7 @@ namespace {
 		chunks.setUnloadRadius(radius + 2);
 		chunks.update(fromLanding(768.0F, 768.0F));
 		chunks.finishPendingGeneration();
+		ecs::placeEveryChunk(chunks);
 		for (auto _ : state) {
 			Rig rig(state.range(1), &chunks);
 			rig.placeNothing(chunks);
@@ -1096,6 +1094,7 @@ namespace {
 		chunks.setUnloadRadius(4);
 		chunks.update(at);
 		chunks.finishPendingGeneration();
+		ecs::placeEveryChunk(chunks);
 		std::size_t waterRings = 0;
 		std::size_t waterVerts = 0;
 		for (const world::Chunk* chunk : chunks.getLoadedChunks()) {
@@ -1600,6 +1599,7 @@ namespace {
 			chunks.setUnloadRadius(4);
 			chunks.update(landing->drop);
 			chunks.finishPendingGeneration();
+			ecs::placeEveryChunk(chunks);
 			const world::ChunkCoordinate home = landing->drop.chunk();
 
 			struct Counted {

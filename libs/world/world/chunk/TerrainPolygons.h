@@ -174,7 +174,7 @@ struct ChunkTerrainPolygons {
 	TerrainEdgeIndex edgeIndex;
 	std::vector<geometry::Vec2i64> shorePoints;
 	ExtendedTileBits barTiles;
-	uint32_t version = 0; ///< bumped with the rings, read like Chunk::renderDataVersion
+	uint32_t version = 0; ///< bumped with the rings, read like Chunk::groundVersion
 
 	/// Bytes the set holds on the heap, by ChunkMemory.h's rules, not counting the set itself.
 	[[nodiscard]] size_t heapBytes() const {

@@ -973,11 +973,14 @@ namespace ecs {
 	void NavigationSystem::setChunkManager(world::ChunkManager* manager) {
 		chunkManager = manager;
 		chunkChanges = manager != nullptr ? manager->subscribe() : nullptr;
+		// The movers' holds go to the manager nav asks heldBy of.
+		if (world != nullptr) {
+			world->chunkHolds().attach(manager);
+		}
 	}
 
-	void NavigationSystem::setPlacementData(assets::PlacementExecutor* executor, const std::unordered_set<world::ChunkCoordinate>* placed) {
-		placement	 = executor;
-		placedChunks = placed;
+	void NavigationSystem::setPlacementData(assets::PlacementExecutor* executor) {
+		placement = executor;
 		if (executor != nullptr) {
 			static_cast<void>(executor->takeRemovals());
 		}
@@ -992,23 +995,9 @@ namespace ecs {
 		return nav::placedObstacleReachMeters(assets::AssetRegistry::Get());
 	}
 
-	void NavigationSystem::appendAnchors(std::vector<world::ChunkAnchor>& out) const {
-		// Null only in headless tests with no colonists.
-		if (world == nullptr) {
-			return;
-		}
-		for (auto [entity, location, agent] : world->view<Location, AgentRadius>()) {
-			(void)agent;
-			// A wild animal holds no ground: each newly loaded chunk places herds, so animals holding theirs would load the
-			// world chunk by chunk. It is meshed only where another mover's anchor holds the ground.
-			if (world->hasComponent<WildAnimal>(entity)) {
-				continue;
-			}
-			const float circumradius = static_cast<float>(gnav::limitCircumradius(radiusMm(meshingRange(entity)))) /
-									   static_cast<float>(geometry::kMillimetersPerMeter);
-			out.push_back({location.point,
-						   circumradius + footprintReachMeters() + static_cast<float>(kLimitRetakeStepMm) / static_cast<float>(geometry::kMillimetersPerMeter)});
-		}
+	float NavigationSystem::holdRangeMeters(float rangeMeters) {
+		const float circumradius = static_cast<float>(gnav::limitCircumradius(radiusMm(rangeMeters))) / static_cast<float>(geometry::kMillimetersPerMeter);
+		return circumradius + footprintReachMeters() + static_cast<float>(kLimitRetakeStepMm) / static_cast<float>(geometry::kMillimetersPerMeter);
 	}
 
 	// Read as offsets from the served limit's centre.
@@ -1077,20 +1066,6 @@ namespace ecs {
 		}
 	} // namespace
 
-	void NavigationSystem::collectAnchors() {
-		std::vector<world::ChunkAnchor> held;
-		appendAnchors(held);
-		anchorChunks.clear();
-		for (const world::ChunkAnchor& anchor : held) {
-			const auto				reach = static_cast<std::int64_t>(std::ceil(world::ChunkManager::anchorLoadRange(anchor.rangeMeters) * 1000.0F));
-			const geometry::Vec2i64 middle = nav::sheetMillimeters(anchor.position);
-			everyChunkIn(nav::SheetBox{middle - geometry::Vec2i64{reach, reach}, {2 * reach, 2 * reach}}, [this](world::ChunkCoordinate chunk) {
-				anchorChunks.insert(chunk);
-				return true;
-			});
-		}
-	}
-
 	void NavigationSystem::trackMovers() {
 		if (world == nullptr) {
 			return;
@@ -1111,7 +1086,9 @@ namespace ecs {
 		};
 		for (auto [entity, location, agent] : world->view<Location, AgentRadius>()) {
 			(void)agent;
-			// A wild animal brings no ground of its own in: it walks only where the others' limits hold (stepWithinSight).
+			// A wild animal brings no ground of its own in and holds none: each newly loaded chunk places herds, so
+			// animals holding theirs would load the world chunk by chunk. It walks only where the others' limits hold
+			// (stepWithinSight).
 			if (world->hasComponent<WildAnimal>(entity)) {
 				continue;
 			}
@@ -1122,7 +1099,11 @@ namespace ecs {
 			disc.seen					   = moverPass;
 			disc.sightMm				   = radiusMm(range - kSightBufferMeters);
 			const geometry::Vec2i64 moved  = offsetMm(disc.at, hereMm);
-			if (fresh || reaches(moved, kLimitRetakeStepMm) || disc.rangeMeters != range) {
+			const bool				ranged = fresh || disc.rangeMeters != range;
+			if (ranged) {
+				world->chunkHolds().holdAsMover(entity, location.point, holdRangeMeters(range));
+			}
+			if (ranged || reaches(moved, kLimitRetakeStepMm)) {
 				disc.at			 = location.point;
 				disc.rangeMeters = range;
 				MeshLimit limit	 = makeLimit(entity, location.point, range);
@@ -1140,7 +1121,13 @@ namespace ecs {
 				disc.urgent = reaches(fromServed, margin);
 			}
 		}
-		std::erase_if(moverDiscs, [this](const auto& entry) { return entry.second.seen != moverPass; });
+		std::erase_if(moverDiscs, [this](const auto& entry) {
+			if (entry.second.seen == moverPass) {
+				return false;
+			}
+			world->chunkHolds().release(entry.first);
+			return true;
+		});
 	}
 
 	void NavigationSystem::noteServed(MoverDisc& disc, const MeshLimit& limit) {
@@ -1167,19 +1154,15 @@ namespace ecs {
 		return limit;
 	}
 
-	bool NavigationSystem::anchorHolds(world::ChunkCoordinate coord) const {
-		return anchorChunks.contains(coord);
-	}
-
 	bool NavigationSystem::limitServable(const MeshLimit& limit) const {
 		return everyChunkIn(limit.query, [this, &limit](world::ChunkCoordinate coord) {
-			return chunkManager->groundReady(coord) && placementReady(coord) && (limit.mover == kInvalidEntity || anchorHolds(coord));
+			return chunkManager->groundReady(coord) && placementReady(coord) && (limit.mover == kInvalidEntity || chunkManager->heldBy(coord, world::HoldKind::Mover));
 		});
 	}
 
 	bool NavigationSystem::limitStranded(const MeshLimit& limit) const {
 		return limit.mover != kInvalidEntity &&
-			   !everyChunkIn(limit.query, [this](world::ChunkCoordinate coord) { return anchorHolds(coord); });
+			   !everyChunkIn(limit.query, [this](world::ChunkCoordinate coord) { return chunkManager->heldBy(coord, world::HoldKind::Mover); });
 	}
 
 	bool NavigationSystem::groundComing(geometry::Vec2i64 pointMm) const {
@@ -1337,7 +1320,6 @@ namespace ecs {
 
 	void NavigationSystem::gather(std::size_t addBudget, std::size_t removeBudget, std::size_t limitBudget, bool holdLimits) {
 		assert(placement != nullptr);
-		collectAnchors();
 		trackMovers();
 		queueRemovedDetail();
 		std::vector<ColliderEntityIndex::Entry> colliderEntitiesAdded = queueChangedColliderEntities();
@@ -1669,7 +1651,7 @@ namespace ecs {
 	// --- Detail ---------------------------------------------------------------------
 
 	bool NavigationSystem::placementReady(world::ChunkCoordinate coord) const {
-		return placedChunks != nullptr && placedChunks->contains(coord) && placement->getChunkIndex(coord) != nullptr;
+		return chunkManager->placed(coord) && placement->getChunkIndex(coord) != nullptr;
 	}
 
 	std::int64_t NavigationSystem::clockMs() const {
@@ -2316,7 +2298,6 @@ namespace ecs {
 		// it. The searches below reach 2 x reachM + ringRadiusMeters + clearanceMeters from the drop,
 		// well inside it.
 		settle();
-		collectAnchors();
 		gatherWalls();
 		landingLimit = makeLimit(kInvalidEntity, drop, kLandingSightMeters);
 		gatherLimits(kUnlimited, 0, false);

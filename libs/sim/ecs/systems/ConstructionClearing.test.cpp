@@ -46,16 +46,18 @@
 #include <core/Vec2i64.h>
 #include <predicates/Predicates.h>
 #include <world/chunk/ChunkCoordinate.h>
+#include <world/chunk/ChunkManager.h>
+#include <world/chunk/SyntheticWorldSampler.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <optional>
 #include <string>
-#include <unordered_set>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/LandingPoints.test.h>
@@ -168,7 +170,7 @@ namespace ecs::test {
 				});
 				construction = &world->registerSystem<ConstructionSystem>();
 				construction->setConstructionWorld(&topology);
-				construction->setPlacementData(&executor, &processed);
+				construction->setPlacementData(&executor, &chunks);
 
 				// An 8 m square foundation blueprint, CCW in integer mm.
 				geometry::Ring					   ring{{0, 0}, {8000, 0}, {8000, 8000}, {0, 8000}};
@@ -217,7 +219,7 @@ namespace ecs::test {
 				result.coord = coord;
 				result.spatialIndex = std::move(index);
 				executor.storeChunkResult(std::move(result));
-				processed.insert(coord);
+				markChunkPlaced(coord);
 			}
 
 			/// Give the test tree a trunk (a 0.4 m square collider), and register a rock with the same collider that is
@@ -245,10 +247,18 @@ namespace ecs::test {
 				result.coord = fromLanding(1.0F, 1.0F).chunk();
 				result.spatialIndex = std::move(index);
 				executor.storeChunkResult(std::move(result));
-				processed.insert(fromLanding(1.0F, 1.0F).chunk());
+				markChunkPlaced(fromLanding(1.0F, 1.0F).chunk());
 				for (const glm::vec2 neighbour : {glm::vec2{-1.0F, -1.0F}, glm::vec2{-1.0F, 1.0F}, glm::vec2{1.0F, -1.0F}}) {
 					placeBareChunk(neighbour);
 				}
+			}
+
+			/// The chunk's ground generated and its placement handed over, as the game marks a chunk once it places it.
+			void markChunkPlaced(world::ChunkCoordinate coord) {
+				const std::array<world::ChunkCoordinate, 1> one{coord};
+				chunks.hold(world::HoldKind::Mover, one);
+				chunks.finishPendingGeneration();
+				chunks.markPlaced(coord);
 			}
 
 			static assets::PlacedEntity placed(const char* defName, glm::vec2 position, float rotation = 0.0F) {
@@ -263,7 +273,7 @@ namespace ecs::test {
 			void placeBareChunk(glm::vec2 at) {
 				assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
 				result.coord = (kLanding + glm::vec2(at.x, at.y)).chunk();
-				processed.insert(result.coord);
+				markChunkPlaced(result.coord);
 				executor.storeChunkResult(std::move(result));
 			}
 
@@ -380,6 +390,9 @@ namespace ecs::test {
 				return rows;
 			}
 
+			/// What the construction system asks whether a chunk is placed; the camera is never moved, so only the chunks
+			/// the test marks placed load.
+			world::ChunkManager chunks{std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{})};
 			/// The shipped chains, wired into the decision and the actions; kept past the world.
 			ecs::testing::WiredChains			   chains;
 			std::unique_ptr<World>				   world;
@@ -387,7 +400,6 @@ namespace ecs::test {
 			MarkSystem*								   marks = nullptr;
 			construction::ConstructionWorld		   topology;
 			assets::PlacementExecutor			   executor{assets::AssetRegistry::Get()};
-			std::unordered_set<world::ChunkCoordinate> processed;
 			EntityID							   site = kInvalidEntity;
 			std::vector<EntityID>				   pendingRemoval;
 			int									   piles = 0;
@@ -850,7 +862,7 @@ namespace ecs::test {
 		chunk.spatialIndex.insert({.defName = "Berry", .offset = assets::ChunkOffset::of(kLanding + berry)});
 		chunk.spatialIndex.insert({.defName = kGrass, .offset = assets::ChunkOffset::of(kLanding + outside)});
 		executor.storeChunkResult(std::move(chunk));
-		processed.insert(coord);
+		markChunkPlaced(coord);
 		world->getComponent<StructureBlueprint>(site)->delivered = {{"Wood", 10}};
 
 		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::UnderConstruction; }, 300)) << "grass does not block the site";
@@ -921,7 +933,7 @@ namespace ecs::test {
 		chunk.spatialIndex.insert({.defName = "Berry", .offset = assets::ChunkOffset::of(kLanding + floorStone)});
 		chunk.spatialIndex.insert({.defName = "Berry", .offset = assets::ChunkOffset::of(kLanding + notchStone)});
 		executor.storeChunkResult(std::move(chunk));
-		processed.insert(coord);
+		markChunkPlaced(coord);
 
 		const auto pileAt = [&](glm::vec2 at) {
 			const EntityID pile = world->createEntity();

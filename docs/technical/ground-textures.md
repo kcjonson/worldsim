@@ -280,7 +280,7 @@ A chunk's generation worker builds its render tiles (`Chunk::computeRenderData`,
 - R, the paint surface: the tile's final surface, or for a Water tile its bed, the surface of the nearest land tile within 3 tiles (Sand when there is none).
 - G, the edge byte: the edge surface in the low nibble (the highest surface within 2 tiles, whose warp amplitudes the tile takes), the interior bit, 0x80, set when every tile within 3 is one surface, and the near-interior bit, 0x40, set when every tile within 2 is.
 
-Apron tiles come from the chunk's own apron, post-processed the way the neighbor post-processes its own tiles (D11), so both sides of a border read the same tiles and draw the same field. `ChunkRenderer` keeps an LRU cache of 32 chunks' textures and re-uploads a chunk's when its `renderDataVersion` changes. Render tiles cost 524 KB a chunk; the RGBA32UI tile data they replaced, with neighbor ids and edge masks, was 4 MB. The macro texture joins them with the same key.
+Apron tiles come from the chunk's own apron, post-processed the way the neighbor post-processes its own tiles (D11), so both sides of a border read the same tiles and draw the same field. `ChunkRenderer` keeps an LRU cache of 32 chunks' textures and re-uploads a chunk's render tiles when its `groundVersion` changes. Render tiles cost 524 KB a chunk; the RGBA32UI tile data they replaced, with neighbor ids and edge masks, was 4 MB. The macro texture is the chunk's view, with the distance field (world-coordinates.md section 9): built on a chunk job when the chunk comes into view, dropped when it leaves the camera's trail, and keyed by `viewVersion`, the ground version it was built from. A chunk in view whose view hasn't arrived is skipped that frame.
 
 ## The land field
 

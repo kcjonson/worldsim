@@ -80,7 +80,6 @@
 #include <optional>
 #include <string>
 #include <tuple>
-#include <unordered_set>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -168,7 +167,6 @@ namespace ecs {
 
 			// The boulder and the tree, filed in their chunks; every other chunk round the scenario placed empty.
 			assets::PlacementExecutor				   executor(registry);
-			std::unordered_set<world::ChunkCoordinate> processed;
 			{
 				std::vector<assets::AsyncChunkPlacementResult> results;
 				for (const auto& [defName, where] : {std::pair{kBoulderDefName, kBoulder}, std::pair{kTreeDefName, kTree}}) {
@@ -182,12 +180,11 @@ namespace ecs {
 					found->spatialIndex.insert({.defName = defName, .offset = assets::ChunkOffset::of(placed)});
 				}
 				for (assets::AsyncChunkPlacementResult& result : results) {
-					processed.insert(result.coord);
 					executor.storeChunkResult(std::move(result));
 				}
 			}
 			placeNothingElsewhere(
-				executor, &processed, {world::Sheet::Main, originChunk.column() - 3, originChunk.row() - 3},
+				executor, {world::Sheet::Main, originChunk.column() - 3, originChunk.row() - 3},
 				{world::Sheet::Main, originChunk.column() + 3, originChunk.row() + 3}
 			);
 			world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(7, world::SyntheticMap{}));
@@ -195,6 +192,7 @@ namespace ecs {
 			chunks.setUnloadRadius(3);
 			chunks.update(origin);
 			chunks.finishPendingGeneration();
+			placeEveryChunk(chunks);
 
 			// A built wall north to south, its door not built yet.
 			construction::ConstructionWorld			construction;
@@ -219,11 +217,11 @@ namespace ecs {
 			world.registerSystem<PhysicsSystem>();
 			world.registerSystem<WallCollisionSystem>().setConstructionWorld(&construction);
 			nav.setChunkManager(&chunks);
-			nav.setPlacementData(&executor, &processed);
+			nav.setPlacementData(&executor);
 			nav.setConstructionWorld(&construction);
 			decisions.setNavigationSystem(&nav);
 			vision.setUpdateInterval(1);
-			vision.setPlacementData(&executor, &processed);
+			vision.setPlacementData(&executor);
 			vision.setChunkManager(&chunks);
 			vision.setConstructionWorld(&construction);
 			visibility.setConstructionWorld(&construction);

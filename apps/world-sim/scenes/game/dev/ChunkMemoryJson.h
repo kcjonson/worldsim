@@ -1,15 +1,17 @@
 #pragma once
 
-// The JSON of `/api/state?what=chunks`: every loaded chunk with what it holds in bytes by part, the totals, and the
-// process's private bytes beside them, read on demand (world-coordinates.md section 9, what a hold costs). Bytes follow
+// The JSON of `/api/state?what=chunks`: every loaded chunk with its holds by kind and what it holds in bytes by part,
+// the totals, and the process's private bytes beside them, read on demand (world-coordinates.md section 9, what a hold costs). Bytes follow
 // world/chunk/ChunkMemory.h's rules.
 
 #include "scenes/game/dev/ChunkDrawMemory.h"
 
 #include <assets/placement/PlacementExecutor.h>
 #include <world/chunk/ChunkCoordinate.h>
+#include <world/chunk/ChunkHold.h>
 #include <world/chunk/ChunkMemory.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -31,6 +33,7 @@ namespace world_sim {
 		bool								  ready = false;
 		bool								  placed = false;
 		size_t								  placedEntities = 0;
+		std::array<uint64_t, world::kHoldKindCount> holds{}; ///< its holds of each kind, by HoldKind
 		world::ChunkMemory					  ground;
 		assets::PlacementExecutor::PlacedChunkMemory placement;
 		ChunkDrawMemory						  drawing;
