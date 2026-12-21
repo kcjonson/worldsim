@@ -1,7 +1,7 @@
 #pragma once
 
 // The JSON of `/api/state?what=chunks`: every loaded chunk with its holds by kind and what it holds in bytes by part,
-// the totals, and the process's private bytes beside them, read on demand (world-coordinates.md section 9, what a hold costs). Bytes follow
+// the totals (with the chunks things hold and their bytes, overall and by kind), and the process's private bytes beside them, read on demand (world-coordinates.md section 9, what a hold costs). Bytes follow
 // world/chunk/ChunkMemory.h's rules.
 
 #include "scenes/game/dev/ChunkDrawMemory.h"
@@ -32,6 +32,7 @@ namespace world_sim {
 		std::string							  biome; ///< the primary biome at its middle; empty until it is ready
 		bool								  ready = false;
 		bool								  placed = false;
+		bool								  held = false; ///< a thing holds it (heldByThing)
 		size_t								  placedEntities = 0;
 		std::array<uint64_t, world::kHoldKindCount> holds{}; ///< its holds of each kind, by HoldKind
 		world::ChunkMemory					  ground;
@@ -41,6 +42,12 @@ namespace world_sim {
 		/// Bytes in the process's own memory: everything but what is on the GPU.
 		[[nodiscard]] size_t cpu() const { return ground.total() + placement.total() + drawing.cpu(); }
 	};
+
+	/// Whether a thing holds the chunk: a hold of any kind but the camera's View.
+	[[nodiscard]] bool heldByThing(const world::ChunkManager& chunks, world::ChunkCoordinate chunk);
+
+	/// The loaded chunks a thing holds, the summary view's figure.
+	[[nodiscard]] size_t heldChunkCount(const world::ChunkManager& chunks);
 
 	struct ChunkMemorySources {
 		const world::ChunkManager*		 chunks = nullptr;
