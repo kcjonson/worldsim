@@ -23,6 +23,24 @@
 
 namespace world_sim {
 
+	bool heldByThing(const world::ChunkManager& chunks, world::ChunkCoordinate chunk) {
+		for (size_t kind = 0; kind < world::kHoldKindCount; ++kind) {
+			const auto holdKind = static_cast<world::HoldKind>(kind);
+			if (holdKind != world::HoldKind::View && chunks.heldBy(chunk, holdKind)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	size_t heldChunkCount(const world::ChunkManager& chunks) {
+		size_t count = 0;
+		for (const world::Chunk* chunk : chunks.getLoadedChunks()) {
+			count += heldByThing(chunks, chunk->coordinate()) ? 1 : 0;
+		}
+		return count;
+	}
+
 	ChunkMemoryReport chunkMemoryReport(const ChunkMemorySources& sources) {
 		ChunkMemoryReport report;
 		for (const world::Chunk* chunk : sources.chunks->getLoadedChunks()) {
@@ -33,6 +51,7 @@ namespace world_sim {
 			for (size_t kind = 0; kind < world::kHoldKindCount; ++kind) {
 				row.holds[kind] = sources.chunks->holdCount(row.chunk, static_cast<world::HoldKind>(kind));
 			}
+			row.held = heldByThing(*sources.chunks, row.chunk);
 			row.biome = world::biomeToString(chunk->primaryBiome());
 			row.ground = chunk->memoryBytes();
 			if (sources.placement != nullptr) {
@@ -68,6 +87,16 @@ namespace world_sim {
 			out << "}";
 		}
 
+		/// Chunks and their bytes in the process's memory.
+		struct HeldTotal {
+			size_t chunks = 0;
+			size_t cpu = 0;
+		};
+
+		void writeHeldTotal(std::ostringstream& out, const HeldTotal& total) {
+			out << "{\"chunks\":" << total.chunks << ",\"cpu\":" << total.cpu << "}";
+		}
+
 		void writeOptional(std::ostringstream& out, std::optional<uint64_t> value) {
 			if (value) {
 				out << *value;
@@ -91,6 +120,8 @@ namespace world_sim {
 		size_t			   cpu = 0;
 		size_t			   gpu = 0;
 		std::array<uint64_t, world::kHoldKindCount> holds{};
+		HeldTotal										held;
+		std::array<HeldTotal, world::kHoldKindCount>	heldByKind{};
 		out << "{\"chunks\":[";
 		for (size_t i = 0; i < rows.size(); ++i) {
 			const ChunkMemoryRow& row = rows[i];
@@ -118,13 +149,28 @@ namespace world_sim {
 			gpu += row.drawing.gpu();
 			for (size_t kind = 0; kind < holds.size(); ++kind) {
 				holds[kind] += row.holds[kind];
+				if (row.holds[kind] > 0) {
+					++heldByKind[kind].chunks;
+					heldByKind[kind].cpu += row.cpu();
+				}
+			}
+			if (row.held) {
+				++held.chunks;
+				held.cpu += row.cpu();
 			}
 		}
 		out << "],\"totals\":{\"chunks\":" << rows.size() << ",\"ready\":" << ready << ",\"placed\":" << placed << ",\"drawn\":" << drawn
 			<< ",\"ground\":" << ground << ",\"placement\":" << placement << ",\"defNames\":" << defNames << ",\"drawingCpu\":" << drawingCpu
 			<< ",\"cpu\":" << cpu << ",\"gpu\":" << gpu << ",\"unloadedRecords\":" << report.unloadedRecords << ",";
 		writeHolds(out, holds);
-		out << "},\"processPrivateBytes\":";
+		out << ",\"held\":";
+		writeHeldTotal(out, held);
+		out << ",\"heldByKind\":{";
+		for (size_t kind = 0; kind < heldByKind.size(); ++kind) {
+			out << (kind == 0 ? "" : ",") << '"' << kHoldKindNames[kind] << "\":";
+			writeHeldTotal(out, heldByKind[kind]);
+		}
+		out << "}},\"processPrivateBytes\":";
 		writeOptional(out, process.privateBytes);
 		out << ",\"processHeapBytes\":";
 		writeOptional(out, process.heapBytes);
