@@ -1048,7 +1048,7 @@ namespace assets {
 			   "every chunk an executor holds is placed on one sheet");
 		m_grid = result.grid;
 
-		// A new index arrives with a bake of its own, so what is drawn of the chunk starts level with it.
+		// A new index is baked afresh when its chunk is in view, so its edit counts start level with it.
 		m_chunkIndices[result.coord] = std::move(result.spatialIndex);
 		m_staticEdits.erase(result.coord);
 		++m_indexRevision;

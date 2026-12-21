@@ -23,7 +23,7 @@ namespace assets {
 /// Read-only per-frame render inputs shared by all entity render paths.
 struct RenderContext {
 	const assets::PlacementExecutor&		   executor;
-	// The chunks in view (ChunkManager::viewChunks), row by row: the only chunks a frame walks.
+	// The placed chunks in view (ChunkManager::viewChunks), row by row: the only chunks a frame walks.
 	std::span<const world::ChunkCoordinate>	   viewChunks;
 	const std::vector<assets::EntitySprite>*   dynamicEntities; // may be null
 	const RenderFrame&						   frame;

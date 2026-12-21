@@ -158,6 +158,15 @@ namespace assets {
 		/// Every entity in the index, cell by cell. Valid until the index changes.
 		[[nodiscard]] std::vector<const PlacedEntity*> all() const;
 
+		/// Calls `visit` with each entity in the index, cell by cell, allocating nothing.
+		template <typename Visit> void forEach(Visit&& visit) const {
+			for (const auto& [cell, entities] : m_cells) {
+				for (const PlacedEntity& entity : entities) {
+					visit(entity);
+				}
+			}
+		}
+
 		/// Get all entities in the index for rendering/iteration
 		/// @returns Vector of all entities (copies for safe iteration)
 		[[nodiscard]] std::vector<PlacedEntity> allEntities() const;

@@ -477,7 +477,7 @@ namespace {
 			worldState->chunkManager->update(worldState->camera->center());
 			chunksProcessed += static_cast<int>(asyncProcessor->update());
 
-			// Bake the landing's view as its chunks are placed, and upload it, so gameplay starts baked
+			// Bake and upload the landing square's chunks as they are placed, so the first frame of play draws them
 			const bool viewBaked = worldState->entityRenderer->bakeView();
 
 			// Entity placement covers 65-100%

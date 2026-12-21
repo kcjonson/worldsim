@@ -41,11 +41,18 @@ namespace worldview {
 		const assets::RenderFrame&				 frame
 	) {
 		followView();
+		// The chunks in view that are placed: one whose ground was rebuilt keeps its old index until it is placed again,
+		// and draws nothing of it meanwhile.
+		placedInView.clear();
+		for (const world::ChunkCoordinate& coord : chunks.viewChunks()) {
+			if (chunks.placed(coord)) {
+				placedInView.push_back(coord);
+			}
+		}
 		// The per-frame inputs, frozen into one context shared by every render path.
-		const std::vector<world::ChunkCoordinate>& viewChunks = chunks.viewChunks();
-		const assets::RenderContext				 ctx{
+		const assets::RenderContext ctx{
 			.executor = executor,
-			.viewChunks = viewChunks,
+			.viewChunks = placedInView,
 			.dynamicEntities = &dynamicEntities,
 			.frame = frame,
 			.drawBound = drawBound,
@@ -58,7 +65,7 @@ namespace worldview {
 		// Integrate baked meshes: budgeted upload of worker-baked chunks (capped bytes per frame), then a re-bake of the
 		// sub-regions in view a baked static was removed from or marked in.
 		baked.processPendingUploads();
-		for (const world::ChunkCoordinate& coord : viewChunks) {
+		for (const world::ChunkCoordinate& coord : placedInView) {
 			++stats.chunksWalked;
 			baked.rebakeEditedSubChunks(executor, coord);
 		}

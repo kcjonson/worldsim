@@ -1,8 +1,9 @@
 #pragma once
 
 // ViewBakes - What drawing a placed chunk holds follows the camera's view (docs/technical/world-coordinates.md section 9).
-// A placed chunk's short statics are baked as a chunk job when it enters the view, or when it is placed while in the
-// view's trail, and what its drawing holds goes when it leaves the trail. A chunk no camera draws is never baked.
+// A placed chunk's short statics are baked as a chunk job when it enters the view, or when it is placed again while in
+// view, and what its drawing holds goes when it leaves the trail. A chunk no camera draws is never baked. A bake that
+// throws is tried again, as a chunk's generation is: 30 frames later, then 60, and given up after the third failure.
 
 #include "assets/placement/BakedEntityMesh.h"
 #include "assets/placement/PlacementExecutor.h"
@@ -37,8 +38,8 @@ namespace worldview {
 		std::vector<ViewBake> baked;
 	};
 
-	/// The template a static bakes from, from the asset registry; null for groundcover, which is instanced. Safe on a chunk
-	/// worker.
+	/// The template a static bakes from, from the asset registry; null for groundcover, which is instanced (the sub-region
+	/// rebake reads the whole index, so the lookup keeps that rule). Safe on a chunk worker.
 	[[nodiscard]] assets::TemplateLookup registryTemplates();
 
 	class ViewBakes {
@@ -57,20 +58,20 @@ namespace worldview {
 		/// Costs the changes and the jobs in flight, and the trail when the view moved; never the placed chunks.
 		[[nodiscard]] ViewDrawingChanges update();
 
-		/// Blocks until every bake queued is done; its results go out with the next update.
-		void waitAll();
+		/// Blocks until every bake queued is done; its results go out with the next update. A bake waiting to be tried again
+		/// is not queued yet.
+		void waitAll() const;
 
 		/// Whether the chunk entered the view and has not left its trail since, so its drawing is kept.
 		[[nodiscard]] bool drawn(world::ChunkCoordinate coordinate) const { return drawnChunks.contains(coordinate); }
-		[[nodiscard]] size_t drawnCount() const { return drawnChunks.size(); }
 
-		/// Bakes queued or running.
-		[[nodiscard]] size_t jobCount() const { return pending.size(); }
+		/// Bakes queued or running, and those waiting to be tried again.
+		[[nodiscard]] size_t jobCount() const;
 
 		/// Every bake queued since this began, a chunk counted again each time it is baked again.
 		[[nodiscard]] uint64_t bakesQueued() const { return queuedTotal; }
 
-		/// Whether every placed chunk in view has had its bake handed out.
+		/// Whether every placed chunk in view has had its bake handed out, or been given up on.
 		[[nodiscard]] bool viewBaked() const;
 
 	  private:
@@ -90,6 +91,9 @@ namespace worldview {
 		void followView(ViewDrawingChanges& out);
 		void queueBake(world::ChunkCoordinate coordinate);
 		void cancelBake(world::ChunkCoordinate coordinate);
+		void bakeFailed(world::ChunkCoordinate coordinate, const char* reason);
+		void followRetries();
+		[[nodiscard]] bool inView(world::ChunkCoordinate coordinate) const;
 		/// Whether a bake takes the static: tall occluders draw live, and groundcover is instanced.
 		[[nodiscard]] bool baked(const assets::PlacedEntity& entity);
 
@@ -105,6 +109,17 @@ namespace worldview {
 		/// In the order queued.
 		std::vector<std::pair<world::ChunkCoordinate, world::ChunkJob<ViewBake>>> pending;
 		uint64_t																 queuedTotal = 0;
+
+		/// A bake that threw, waiting to be tried again: the attempts made so far, and the frames left to wait.
+		struct BakeRetry {
+			int32_t attempts = 0;
+			int32_t framesLeft = 0;
+		};
+		/// How many times a chunk's bake is tried before it is given up on.
+		static constexpr int32_t kBakeAttempts = 3;
+		/// Chunks whose bake threw, waiting (frames left) or queued again (none left); an entry goes when the bake is handed
+		/// out, given up on, or the chunk dropped.
+		std::unordered_map<world::ChunkCoordinate, BakeRetry> retries;
 
 		/// Whether each template id is groundcover's, as the asset registry's generation had them.
 		enum class TemplateKind : uint8_t { Unknown, Baked, Groundcover };

@@ -21,11 +21,12 @@
 #include <GL/glew.h>
 #include <gtest/gtest.h>
 
-#include <chrono>
+#include <atomic>
 #include <cstdint>
+#include <future>
 #include <memory>
+#include <stdexcept>
 #include <string>
-#include <thread>
 #include <vector>
 
 namespace {
@@ -78,6 +79,15 @@ namespace {
 	constexpr int kHeldColumns = 20;
 
 	const world::ChunkCoordinate kHome{world::Sheet::Main, 0, 0};
+	const world::ChunkCoordinate kAway{world::Sheet::Main, 6, 0};
+
+	/// Holds a bake on its worker until released, the way the ChunkJobs tests hold a job, so a test acts while it runs.
+	struct BakeGate {
+		std::promise<void>		 started;
+		std::promise<void>		 release;
+		std::shared_future<void> released = release.get_future().share();
+		std::atomic<bool>		 signalled{false};
+	};
 
 	world::WorldPoint inChunk(world::ChunkCoordinate chunk, glm::dvec2 meters) {
 		return world::WorldPoint(chunk, meters);
@@ -107,7 +117,7 @@ namespace {
 			executor = std::make_unique<assets::PlacementExecutor>(registry);
 			executor->initialize();
 			renderer = std::make_unique<worldview::EntityRenderer>(*chunks, *executor, [this](const assets::PlacedEntity& entity) {
-				return entity.defName == "TestBush" ? &triangle : nullptr;
+				return bushTemplate(entity);
 			});
 			camera.setCenter(inChunk(kHome, {10.0, 10.0}));
 			moveCamera(kHome);
@@ -122,6 +132,48 @@ namespace {
 			assets::AssetRegistry::Get().clear();
 		}
 
+		/// The bush's template, on the bake's worker: held there while a gate is set, and throwing while throws are left.
+		const cedar::TessellatedMesh* bushTemplate(const assets::PlacedEntity& entity) {
+			if (entity.templateId != 1) {
+				return nullptr;
+			}
+			if (BakeGate* held = gate.load(); held != nullptr) {
+				if (!held->signalled.exchange(true)) {
+					held->started.set_value();
+				}
+				held->released.wait();
+			}
+			int left = throwsLeft.load();
+			while (left > 0 && !throwsLeft.compare_exchange_weak(left, left - 1)) {
+			}
+			if (left > 0) {
+				throw std::runtime_error("test bake failure");
+			}
+			return &triangle;
+		}
+
+		/// Moves the View hold to `chunk` without waiting for any ground, so a test can move it while a bake holds a worker.
+		void pointCamera(world::ChunkCoordinate chunk) {
+			camera.setCenter(inChunk(chunk, {10.0, 10.0}));
+			chunks->update(camera.center());
+		}
+
+		/// Queues the view's bakes by bringing the camera back from past the trail, and holds them on their workers.
+		void holdHomeBake(BakeGate& held) {
+			moveCamera(kAway);
+			frame();
+			moveCamera(kHome);
+			placeView();
+			gate = &held;
+			frame();
+			held.started.get_future().wait();
+		}
+
+		void releaseBake(BakeGate& held) {
+			gate = nullptr;
+			held.release.set_value();
+		}
+
 		/// The camera to `chunk`, with its ground generated.
 		void moveCamera(world::ChunkCoordinate chunk) {
 			camera.setCenter(inChunk(chunk, {10.0, 10.0}));
@@ -132,10 +184,10 @@ namespace {
 
 		/// Places a chunk as the placement processor does: its entities handed to the executor, then marked placed.
 		/// Each has kBushes bushes, a tuft of grass, and a tree.
-		void place(world::ChunkCoordinate chunk) {
+		void place(world::ChunkCoordinate chunk, int bushes = kBushes) {
 			assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
 			result.coord = chunk;
-			for (int bush = 0; bush < kBushes; ++bush) {
+			for (int bush = 0; bush < bushes; ++bush) {
 				result.spatialIndex.insert(entity("TestBush", inChunk(chunk, bushAt(bush).metersInChunk()), 1));
 			}
 			result.spatialIndex.insert(entity("TestGrass", inChunk(chunk, {300.0, 300.0}), 0));
@@ -167,15 +219,16 @@ namespace {
 			renderer->render(noSprites, kHome, assets::DrawBound::everywhere(), renderFrame);
 		}
 
-		/// Frames until every placed chunk in view is baked and uploaded.
+		/// Frames until every placed chunk in view is baked and uploaded, waiting on each frame's bakes rather than the
+		/// clock. Bounded by the frames a bake that keeps throwing takes to be given up on.
 		void settle() {
-			for (int waited = 0; waited < 20000; ++waited) {
+			for (int frames = 0; frames < 200; ++frames) {
 				frame();
 				if (renderer->viewBakes().jobCount() == 0 && renderer->viewBakes().viewBaked()) {
 					frame(); // the last bake's upload
 					return;
 				}
-				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+				renderer->viewBakes().waitAll();
 			}
 			ADD_FAILURE() << "the view's bakes never arrived";
 		}
@@ -217,6 +270,8 @@ namespace {
 		std::unique_ptr<worldview::EntityRenderer> renderer;
 		world::WorldCamera						   camera;
 		const std::vector<assets::EntitySprite>	   noSprites;
+		std::atomic<BakeGate*>					   gate{nullptr};
+		std::atomic<int>						   throwsLeft{0};
 	};
 
 } // namespace
@@ -252,16 +307,16 @@ TEST_F(EntityRendererTest, LeavingTheTrailDropsWhatTheChunkHeld) {
 	EXPECT_TRUE(chunks->placed(kHome));
 	EXPECT_TRUE(holdsNothing(kHome));
 
-	// Back and straight away again: its bake is queued, then dropped with the chunk.
-	moveCamera(kHome);
-	frame();
-	moveCamera({world::Sheet::Main, 6, 0});
+	// Back, and away again while its bake runs: the bake finishes into a handle nobody holds.
+	BakeGate held;
+	holdHomeBake(held);
+	pointCamera(kAway);
 	frame();
 	EXPECT_EQ(renderer->viewBakes().jobCount(), 0U);
-	for (int frames = 0; frames < 50; ++frames) {
-		frame();
-		std::this_thread::sleep_for(std::chrono::milliseconds(1));
-	}
+	releaseBake(held);
+	chunks->finishPendingGeneration();
+	chunks->update(camera.center());
+	frame();
 	EXPECT_TRUE(holdsNothing(kHome));
 }
 
@@ -289,11 +344,68 @@ TEST_F(EntityRendererTest, AStaticRemovedOutOfViewDrawsRemovedOnReturn) {
 	settle();
 	EXPECT_EQ(renderer->chunkBytes(kHome).bakedGpu, (kBushes - 2) * kBushBytes) << "its sub-region baked again";
 
-	moveCamera({world::Sheet::Main, 6, 0});
-	frame();
-	moveCamera(kHome);
-	frame();
+	BakeGate held;
+	holdHomeBake(held);
 	removeBush(2);
+	releaseBake(held);
 	settle();
 	EXPECT_EQ(renderer->chunkBytes(kHome).bakedGpu, (kBushes - 3) * kBushBytes) << "removed while its bake was on its way";
+}
+
+// A chunk whose ground is rebuilt while its bake runs draws nothing of the old placement, and is baked afresh when it is
+// placed again; placed again while the bake runs, it draws the new placement, not the old.
+TEST_F(EntityRendererTest, AChunkRebuiltOrPlacedAgainWhileItsBakeRunsDrawsTheNewPlacement) {
+	{
+		BakeGate held;
+		holdHomeBake(held);
+		chunks->rebuildGround(kHome);
+		frame();
+		releaseBake(held);
+		settle();
+		EXPECT_EQ(renderer->chunkBytes(kHome).bakedGpu, 0U) << "rebuilt while its bake ran";
+		EXPECT_EQ(renderer->chunkBytes(kHome).groundcover, 0U);
+		place(kHome);
+		settle();
+		EXPECT_EQ(renderer->chunkBytes(kHome).bakedGpu, kBushes * kBushBytes) << "placed again after";
+	}
+	{
+		BakeGate held;
+		holdHomeBake(held);
+		chunks->rebuildGround(kHome);
+		place(kHome, 2);
+		frame();
+		releaseBake(held);
+		settle();
+		EXPECT_EQ(renderer->chunkBytes(kHome).bakedGpu, 2 * kBushBytes) << "placed again while its bake ran";
+	}
+}
+
+// A bake that throws is tried again and arrives; one that always throws is given up on, and the view counts as baked so
+// the loading scene's hand-over goes ahead.
+TEST_F(EntityRendererTest, AFailedBakeIsTriedAgainThenGivenUp) {
+	moveCamera(kAway);
+	frame();
+	throwsLeft = 1;
+	moveCamera(kHome);
+	placeView();
+	settle();
+	EXPECT_EQ(throwsLeft.load(), 0);
+	for (const world::ChunkCoordinate& chunk : chunks->viewChunks()) {
+		EXPECT_EQ(renderer->chunkBytes(chunk).bakedGpu, kBushes * kBushBytes) << chunk.column() << "," << chunk.row();
+	}
+
+	moveCamera(kAway);
+	frame();
+	throwsLeft = 1'000'000;
+	moveCamera(kHome);
+	placeView();
+	bool viewBaked = false;
+	for (int frames = 0; frames < 200 && !viewBaked; ++frames) {
+		viewBaked = renderer->bakeView();
+		renderer->viewBakes().waitAll();
+	}
+	throwsLeft = 0;
+	EXPECT_TRUE(viewBaked) << "the loading gate waits for ever on a bake that always throws";
+	EXPECT_EQ(renderer->chunkBytes(kHome).bakedGpu, 0U);
+	EXPECT_EQ(renderer->viewBakes().jobCount(), 0U);
 }

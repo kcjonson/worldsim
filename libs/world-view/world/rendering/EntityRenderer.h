@@ -133,6 +133,8 @@ class EntityRenderer {
 	uint32_t m_lastUprightOverlapSplits = 0;
 	uint32_t m_lastItemDrawCallCount = 0;
 	uint32_t lastWalked = 0;
+	/// The frame's chunks to draw, kept to reuse its storage.
+	std::vector<world::ChunkCoordinate> placedInView;
 
 	world::ChunkManager&			 chunks;
 	const assets::PlacementExecutor& executor;

@@ -1,11 +1,10 @@
 #pragma once
 
 // CPU-side bake of placed entities into world-space sub-chunk vertex arrays.
-// Runs on worker threads (as a continuation of async chunk placement) or on the
-// render thread (re-bake of an evicted chunk, or of one sub-region a short static
-// was removed from); GL upload lives in BakedChunkRenderer. Touches no GL state.
+// Runs as a chunk job when a placed chunk enters the view (worldview::ViewBakes), or on the
+// render thread for the re-bake of one sub-region a short static was removed from or marked in;
+// GL upload lives in BakedChunkRenderer. Touches no GL state.
 
-#include "assets/AssetRegistry.h"
 #include "assets/placement/FloraRouting.h"
 #include "assets/placement/SpatialIndex.h"
 #include "assets/placement/SubChunkGrid.h"
@@ -58,15 +57,6 @@ struct BakedChunkCPUData {
 	std::array<BakedSubChunkCPUData, kSubChunkCount> subChunks;
 	uint32_t										 totalEntityCount = 0;
 };
-
-/// True if `defName` is a groundcover asset. Groundcover is skipped by the baked
-/// path (it renders via the instanced GroundcoverRenderer), so the bake-time
-/// template lookups in both BakedChunkRenderer and AsyncChunkProcessor return
-/// null for it. Shared so that skip rule lives in one place.
-[[nodiscard]] inline bool isGroundcoverDef(const std::string& defName) {
-	const auto* def = assets::AssetRegistry::Get().getDefinition(defName);
-	return def != nullptr && def->role == assets::AssetRole::Groundcover;
-}
 
 /// Resolves a placed entity to the template mesh it draws (its templateId), or null to
 /// leave it out of the bake. Must be safe to call from the thread running the bake.
