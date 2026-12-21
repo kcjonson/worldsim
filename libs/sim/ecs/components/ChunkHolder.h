@@ -10,10 +10,12 @@
 
 namespace ecs {
 
-	/// A box round an entity's Location, in metres east and north of it.
+	/// A box round an entity's Location, in metres east and north of it, holding the chunks it covers widened by
+	/// `marginMeters` each side. The margin is kept apart so a built foundation can drop its site's scan reach.
 	struct Footprint {
 		glm::vec2 lower{0.0F, 0.0F};
 		glm::vec2 upper{0.0F, 0.0F};
+		float	  marginMeters = 0.0F;
 
 		bool operator==(const Footprint&) const = default;
 	};

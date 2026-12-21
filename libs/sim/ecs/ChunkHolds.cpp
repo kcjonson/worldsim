@@ -19,7 +19,9 @@ namespace ecs {
 		}
 
 		std::vector<world::ChunkCoordinate> coveredBy(world::WorldPoint at, const Footprint& footprint) {
-			return world::WorldGrid::active().chunksCovering(at + glm::dvec2(footprint.lower), glm::dvec2(footprint.upper - footprint.lower));
+			const glm::dvec2 low = glm::dvec2(footprint.lower) - glm::dvec2(footprint.marginMeters);
+			const glm::dvec2 size = glm::dvec2(footprint.upper - footprint.lower) + glm::dvec2(2.0 * footprint.marginMeters);
+			return world::WorldGrid::active().chunksCovering(at + low, size);
 		}
 
 		bool sameChunks(const std::vector<world::ChunkCoordinate>& held, const std::vector<world::ChunkCoordinate>& wanted) {

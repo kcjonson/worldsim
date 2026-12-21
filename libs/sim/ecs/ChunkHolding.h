@@ -22,7 +22,7 @@ namespace ecs {
 	/// (setPosition). A reshape, a kind swap, or a turn writes it again; a plain move is setPosition alone.
 	void setChunkHolder(World& world, EntityID entity, world::WorldPoint at, ChunkHolder holder);
 
-	/// The box round `position` holding it and every point of `outline`, widened by `marginMeters` each side.
+	/// The box round `position` holding it and every point of `outline`, its margin `marginMeters`.
 	[[nodiscard]] Footprint footprintAround(world::WorldPoint position, std::span<const world::WorldPoint> outline, float marginMeters);
 
 	/// A structure's kind of hold: Site for a removal order or a blueprint not yet built, Building otherwise.
@@ -32,7 +32,7 @@ namespace ecs {
 	/// kind; it must have its Structure.
 	void placeStructure(World& world, EntityID entity, world::WorldPoint at, std::span<const world::WorldPoint> outline, float marginMeters);
 
-	/// A finished blueprint's site becomes a Building, its footprint kept.
+	/// A finished blueprint's site becomes a Building, its footprint kept; a foundation's drops its scan reach.
 	void holdAsBuilt(World& world, EntityID entity);
 
 	/// Hold the chunks under an item's body at its turn where it stands: a Crate while Packaged, Furniture otherwise.

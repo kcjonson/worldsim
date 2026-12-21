@@ -67,8 +67,7 @@ namespace ecs {
 			footprint.lower = glm::min(footprint.lower, offset);
 			footprint.upper = glm::max(footprint.upper, offset);
 		}
-		footprint.lower -= glm::vec2(marginMeters);
-		footprint.upper += glm::vec2(marginMeters);
+		footprint.marginMeters = marginMeters;
 		return footprint;
 	}
 
@@ -87,7 +86,13 @@ namespace ecs {
 
 	void holdAsBuilt(World& world, EntityID entity) {
 		if (const ChunkHolder* holder = world.getComponent<ChunkHolder>(entity)) {
-			setChunkHolder(world, entity, locationOf(world, entity), {.kind = structureHoldKind(world, entity), .footprint = holder->footprint});
+			Footprint		 footprint = holder->footprint;
+			const Structure* structure = world.getComponent<Structure>(entity);
+			// A built foundation never scans for blockers, so it holds only the chunks under its outline.
+			if (structure != nullptr && structure->kind == StructureKind::Foundation) {
+				footprint.marginMeters = 0.0F;
+			}
+			setChunkHolder(world, entity, locationOf(world, entity), {.kind = structureHoldKind(world, entity), .footprint = footprint});
 		}
 	}
 

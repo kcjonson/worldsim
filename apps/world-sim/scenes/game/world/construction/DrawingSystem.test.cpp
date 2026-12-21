@@ -10,6 +10,7 @@
 
 #include <ecs/ChunkHolds.h>
 #include <ecs/EntityPosition.h>
+#include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
 #include <ecs/components/Location.h>
 #include <assets/AssetRegistry.h>
@@ -1697,8 +1698,8 @@ namespace {
 } // namespace
 
 // A foundation site 2 m short of a chunk border, where a trunk 4 m across could stand over the border with its foot on
-// the site: the site's scan reads the chunk past the border, so the site holds it too.
-TEST_F(DrawingCloseTest, ASiteHoldsTheChunksItsScanReads) {
+// the site: the site's scan reads the chunk past the border, so the site holds it too, until it is built.
+TEST_F(DrawingCloseTest, ASiteHoldsTheChunksItsScanReadsAndOnlyItsOutlineOnceBuilt) {
 	assets::AssetDefinition trunk;
 	trunk.defName = "Test_DrawingWideTrunk";
 	trunk.setCollisionAllClasses({.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {2.0F, 2.0F}});
@@ -1716,6 +1717,20 @@ TEST_F(DrawingCloseTest, ASiteHoldsTheChunksItsScanReads) {
 	ASSERT_NE(ecs::test::fromLanding(-2.0F, 4.0F).chunk(), east);
 	EXPECT_EQ(seen.world.getComponent<ecs::ChunkHolder>(site)->kind, world::HoldKind::Site);
 	EXPECT_TRUE(holdsChunk(seen.world, site, east)) << "the scan band crosses the border";
+
+	// Built, it never scans again: it holds only the chunks under its plain outline.
+	seen.world.getSystem<ecs::ConstructionSystem>().setFreeBuild(true);
+	for (int frame = 0; frame < 30; ++frame) {
+		seen.world.update(0.016F);
+	}
+	ASSERT_EQ(seen.world.getComponent<ecs::StructureBlueprint>(site)->phase, ecs::StructureBlueprint::BuildPhase::Complete);
+	EXPECT_EQ(seen.world.getComponent<ecs::ChunkHolder>(site)->kind, world::HoldKind::Building);
+	const std::vector<world::ChunkCoordinate> underOutline =
+		world::WorldGrid::active().chunksCovering(ecs::test::fromLanding(-12.0F, 2.0F), glm::dvec2{10.0, 8.0});
+	const std::span<const world::ChunkCoordinate> held = seen.world.chunkHolds().chunksOf(site);
+	EXPECT_EQ(std::vector<world::ChunkCoordinate>(held.begin(), held.end()), underOutline);
+	EXPECT_FALSE(holdsChunk(seen.world, site, east)) << "built, the neighbour past the border is given back";
+	EXPECT_TRUE(seen.world.chunkHolds().strayHolders(seen.world).empty());
 	assets::AssetRegistry::Get().clearDefinitions();
 }
 
