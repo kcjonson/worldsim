@@ -766,6 +766,7 @@ namespace {
 												",\"cachedBytes\":" + std::to_string(figures.cachedBytes) +
 												",\"coverScriptRuns\":" + std::to_string(figures.coverScriptRuns) +
 												",\"coverScriptMicroseconds\":" + std::to_string(figures.coverScriptMicroseconds) +
+												",\"coverRunsDeferred\":" + std::to_string(figures.coverRunsDeferred) +
 												",\"cachedCloths\":" + std::to_string(figures.cachedCloths) +
 												",\"meshBuildsTotal\":" + std::to_string(figures.meshBuildsTotal) +
 												",\"coverScriptRunsTotal\":" + std::to_string(figures.coverScriptRunsTotal) + "}";

@@ -140,7 +140,12 @@ for number, part in ipairs(sleeper.parts) do
 			local p, q = part.sections[i], part.sections[i + 1]
 			local pa, ps = toEdge(p.x, p.y)
 			local qa, qs = toEdge(q.x, q.y)
-			beams[#beams + 1] = { pa, ps, p.radius, p.top - top + STAND_OFF, qa, qs, q.radius, q.top - top + STAND_OFF }
+			local widest = max(p.radius, q.radius)
+			beams[#beams + 1] = {
+				pa, ps, p.radius, p.top - top + STAND_OFF, qa, qs, q.radius, q.top - top + STAND_OFF,
+				-- the box nothing of it reaches out of, so a point outside is not measured against it
+				min(pa, qa) - widest, max(pa, qa) + widest, min(ps, qs) - widest, max(ps, qs) + widest,
+			}
 			reach = max(reach, ps + p.radius, qs + q.radius)
 		end
 	end
@@ -150,14 +155,16 @@ local function bodyAt(a, s)
 	local height = 0
 	for i = 1, #beams do
 		local b = beams[i]
-		local da, ds = b[5] - b[1], b[6] - b[2]
-		local length2 = da * da + ds * ds
-		local t = length2 > 0 and clamp(((a - b[1]) * da + (s - b[2]) * ds) / length2, 0, 1) or 0
-		local ua, us = a - (b[1] + da * t), s - (b[2] + ds * t)
-		local radius = b[3] + (b[7] - b[3]) * t
-		local d2 = ua * ua + us * us
-		if d2 < radius * radius then
-			height = max(height, (b[4] + (b[8] - b[4]) * t) * sqrt(1 - d2 / (radius * radius)))
+		if a > b[9] and a < b[10] and s > b[11] and s < b[12] then
+			local da, ds = b[5] - b[1], b[6] - b[2]
+			local length2 = da * da + ds * ds
+			local t = length2 > 0 and clamp(((a - b[1]) * da + (s - b[2]) * ds) / length2, 0, 1) or 0
+			local ua, us = a - (b[1] + da * t), s - (b[2] + ds * t)
+			local radius = b[3] + (b[7] - b[3]) * t
+			local d2 = ua * ua + us * us
+			if d2 < radius * radius then
+				height = max(height, (b[4] + (b[8] - b[4]) * t) * sqrt(1 - d2 / (radius * radius)))
+			end
 		end
 	end
 	return height
@@ -185,24 +192,40 @@ end
 
 -- A cloth does not follow the body down: from every high point it falls away at a slope, further on the
 -- looser side.
-local highest = 0
+--    Only where he is does anything hold the cloth up, so each cross-section keeps the points of him
+--    it holds and its highest; one too far along him for even its highest to reach is passed over whole.
+local lifts = {}
 for i = 1, #grid do
+	local row = grid[i]
+	local lift = { s = row.s, highest = 0 }
 	for j = 0, ACROSS do
-		highest = max(highest, grid[i].body[j])
+		if row.body[j] > 0 then
+			lift[#lift + 1] = row.a[j]
+			lift[#lift + 1] = row.body[j]
+			lift.highest = max(lift.highest, row.body[j])
+		end
+	end
+	if #lift > 0 then
+		lifts[#lifts + 1] = lift
 	end
 end
-local farthest = highest * max(fallLeft, fallRight)
+local widestFall = max(fallLeft, fallRight)
 local function clothAt(a, s)
 	local height = 0
-	for i = 1, #grid do
-		local row = grid[i]
-		local ds = s - row.s
-		for j = 0, (abs(ds) < farthest) and ACROSS or -1 do
-			local body = row.body[j]
-			if body > height then
-				local da = a - row.a[j]
-				local fall = da > 0 and fallLeft or fallRight
-				height = max(height, body - sqrt(da * da + ds * ds) / fall)
+	for i = 1, #lifts do
+		local lift = lifts[i]
+		local ds = s - lift.s
+		if abs(ds) < (lift.highest - height) * widestFall then
+			local ds2 = ds * ds
+			for k = 1, #lift, 2 do
+				local body = lift[k + 1]
+				if body > height then
+					local da = a - lift[k]
+					local reached = body - sqrt(da * da + ds2) / (da > 0 and fallLeft or fallRight)
+					if reached > height then
+						height = reached
+					end
+				end
 			end
 		end
 	end

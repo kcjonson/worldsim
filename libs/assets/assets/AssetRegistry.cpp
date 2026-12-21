@@ -841,6 +841,7 @@ namespace assets {
 		std::ranges::sort(figures, {}, &AssetDefinition::defName);
 		for (const AssetDefinition* def : covered) {
 			const UsePose& pose = *def->usePose;
+			CoverScript	   script(*pose.cover);
 			for (const AssetDefinition* creature : figures) {
 				const ClipDef*					clip = creature->figure->clip(pose.motion);
 				const std::optional<FigureLook> look = clip != nullptr && clip->lying ? figureLook(*creature, *this) : std::nullopt;
@@ -848,7 +849,7 @@ namespace assets {
 					continue;
 				}
 				const CoverSleeper sleeper = coverSleeper(*look->figure, look->body, look->outfit, *clip, {.restTop = pose.restTopMeters.value_or(0.0F)});
-				if (const CoverSpread spread = spreadCover(*pose.cover, sleeper, 0); !spread.error.empty()) {
+				if (const CoverSpread spread = script.spread(sleeper, 0); !spread.error.empty()) {
 					m_validationReport.add(
 						Severity::Error, def->defName, "cover", "its <cover>'s script fails over " + creature->defName + ": " + spread.error,
 						pose.cover->scriptPath

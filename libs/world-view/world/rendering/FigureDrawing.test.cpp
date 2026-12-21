@@ -32,6 +32,7 @@
 #include <iterator>
 #include <limits>
 #include <string>
+#include <vector>
 #include <numbers>
 
 namespace {
@@ -463,6 +464,85 @@ TEST_F(FigureDrawingTest, ASleeperInABedIsUnderItsCoverAndItsScriptRunsOnce) {
 	world.getComponent<ecs::Task>(colonist)->state = ecs::TaskState::Arrived;
 	EXPECT_TRUE(wearsIt(frame()));
 	EXPECT_EQ(render.figureCounters().coverScriptRuns, 1U) << "another night, spread again";
+}
+
+// Five lie down in five beds in one frame, and a sixth a frame later. One cover script runs a frame, for whoever has
+// waited longest: the five are covered one a frame and the sixth after them. A sleeper whose cloth is not spread yet
+// is drawn lying with no cover, and once covered stays so. A reloaded registry readies the scripts again, so every
+// cloth is spread afresh, still one a frame.
+TEST_F(FigureDrawingTest, CoverScriptsRunOneAFrameForWhoeverHasWaitedLongest) {
+	world.registerSystem<ecs::PlacedItemSystem>();
+	world.registerSystem<InstalledItems>();
+	int		   beds = 0;
+	const auto toBed = [&](ecs::EntityID sleeper) {
+		const world::WorldPoint at = kLanding + glm::vec2{10.0F + 4.0F * static_cast<float>(beds++), 0.0F};
+		const ecs::EntityID		bed = world.createEntity();
+		ecs::setPosition(world, bed, at);
+		world.addComponent<ecs::Rotation>(bed, ecs::Rotation{0.0F});
+		world.addComponent<ecs::Appearance>(bed, ecs::Appearance{"StrawBed", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		ecs::setPosition(world, sleeper, at + glm::vec2{0.0F, 0.8F});
+		world.addComponent<ecs::Action>(sleeper, ecs::Action{});
+		world.addComponent<ecs::Task>(sleeper, ecs::Task{});
+		world.getComponent<ecs::Action>(sleeper)->values = &sleeping;
+		world.getComponent<ecs::Task>(sleeper)->state = ecs::TaskState::Arrived;
+		ecs::ChainTarget& target = world.getComponent<ecs::Task>(sleeper)->chain.stepTarget;
+		const uint32_t	  defNameId = assets::AssetRegistry::Get().getDefNameId("StrawBed");
+		target.identity = ecs::placeKey(at, defNameId);
+		target.defNameId = defNameId;
+		target.position = at;
+	};
+	// A covered sleeper's mesh paints the cloth lying flat beside him, past his outline.
+	const auto covered = [&](ecs::EntityID sleeper) {
+		const auto placed = render.figureDrawing().placed(sleeper);
+		return placed.has_value() && placed->paintsPastOutline;
+	};
+	std::vector<ecs::EntityID> five;
+	for (int index = 0; index < 5; ++index) {
+		five.push_back(add({0.0F, 0.0F}));
+		toBed(five.back());
+	}
+	const auto coveredOfFive = [&] { return std::ranges::count_if(five, covered); };
+	render.setScreenDensity(24.0F);
+
+	frame();
+	EXPECT_EQ(render.figureCounters().coverScriptRuns, 1U);
+	EXPECT_EQ(render.figureCounters().coverRunsDeferred, 4U);
+	EXPECT_EQ(coveredOfFive(), 1);
+	for (const ecs::EntityID sleeper : five) {
+		EXPECT_TRUE(render.figureDrawing().placed(sleeper).has_value()) << "one still waiting is drawn, lying with no cover";
+		EXPECT_EQ(world.getComponent<ecs::AnimationState>(sleeper)->clip, "sleep");
+	}
+	toBed(colonist);
+	for (int frames = 2; frames <= 5; ++frames) {
+		frame();
+		EXPECT_EQ(render.figureCounters().coverScriptRuns, 1U) << "frame " << frames;
+		EXPECT_EQ(render.figureCounters().coverRunsDeferred, static_cast<uint32_t>(6 - frames)) << "frame " << frames;
+		EXPECT_EQ(coveredOfFive(), frames) << "frame " << frames;
+		EXPECT_FALSE(covered(colonist)) << "the last to lie down is the last covered, frame " << frames;
+	}
+	frame();
+	EXPECT_EQ(render.figureCounters().coverScriptRuns, 1U);
+	EXPECT_EQ(render.figureCounters().coverRunsDeferred, 0U);
+	EXPECT_TRUE(covered(colonist));
+	for (int later = 0; later < 3; ++later) {
+		frame();
+		EXPECT_EQ(render.figureCounters().coverScriptRuns, 0U);
+		EXPECT_EQ(render.figureCounters().meshesRebuilt, 0U);
+		EXPECT_EQ(coveredOfFive(), 5) << "covered, he stays covered";
+		EXPECT_TRUE(covered(colonist));
+	}
+
+	// The registry loaded again: every def is new, so the kept scripts and cloths are let go.
+	assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+	registry.clear();
+	registry.loadDefinitionsFromFolder(temporary.path().string(), assets::AssetChecks::Authoring);
+	for (int frames = 1; frames <= 6; ++frames) {
+		frame();
+		EXPECT_EQ(render.figureCounters().coverScriptRuns, 1U) << "after the reload, frame " << frames;
+		EXPECT_EQ(coveredOfFive() + (covered(colonist) ? 1 : 0), frames) << "after the reload, frame " << frames;
+	}
+	frame();
+	EXPECT_EQ(render.figureCounters().coverScriptRuns, 0U);
 }
 
 // Beside a bed, between its back and front edges with an arm over its end, he is drawn after it and is found at

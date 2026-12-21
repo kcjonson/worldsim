@@ -76,6 +76,16 @@ class LuaEngine {
 		const std::string& scriptPath, uint32_t seed, const GeneratorParams& params, const std::function<void(sol::state&)>& bind
 	);
 
+	/// Binds getFloat, getString, getInt, and getFloatRange over `params`, which must outlive every script run
+	/// after this: the functions read it when a script calls them.
+	void bindParams(const GeneratorParams& params);
+
+	/// Runs the prelude files in the state; false (getLastError set, logged) at the first that fails.
+	bool runPrelude();
+
+	/// The state, for a script kind that keeps one between runs (a cover's). Only after initialize.
+	[[nodiscard]] sol::state& state() { return *m_lua; }
+
 	/// Check if the engine is initialized
 	bool isInitialized() const { return m_initialized; }
 
@@ -92,9 +102,6 @@ class LuaEngine {
   private:
 	/// Register all API bindings (Vec2, Color, Path, Asset)
 	void registerBindings();
-
-	/// Run the prelude files in the state; false (m_lastError set, logged) at the first that fails
-	bool runPrelude();
 
 	std::unique_ptr<sol::state> m_lua;
 	std::filesystem::path m_preludeDir;

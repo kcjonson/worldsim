@@ -6,9 +6,10 @@
 // capped a frame: a figure whose new mesh is not built yet keeps drawing the one it holds. What reads a figure as
 // drawn (a click, the selection outline, a marker over its head) asks here, sections 5.11 and 5.12.
 //
-// A cover's cloth (section 5.16) is its script's answer for one figure lying down once. The script runs when the
-// first mesh that needs the cloth is built, which is the frame he lies down, and the cloth is kept here: a mesh
-// at another detail level, and his shape for a click, are cut from the kept cloth and never run the script.
+// A cover's cloth (section 5.16) is its script's answer for one figure lying down once, kept here: a mesh at another
+// detail level, and his shape for a click, are cut from the kept cloth and never run the script. A frame runs one
+// cover script at most, for whoever has waited longest; a sleeper whose cloth is not spread yet is drawn lying
+// without it. Each cover's script is readied once and kept until the asset registry reloads.
 
 #include <assets/AssetDefinition.h>
 #include <assets/figure/FigureBody.h>
@@ -82,6 +83,7 @@ namespace worldview {
 			size_t	 cachedBytes = 0;
 			uint32_t coverScriptRuns = 0;		  ///< cover scripts run this frame
 			uint32_t coverScriptMicroseconds = 0; ///< spent in them, which buildMicroseconds leaves out
+			uint32_t coverRunsDeferred = 0;		  ///< sleepers drawn without their cover, its script's run put off
 			uint32_t cachedCloths = 0;			  ///< cloths held
 			uint64_t meshBuildsTotal = 0;		  ///< meshes built since the game began
 			uint64_t coverScriptRunsTotal = 0;	  ///< cover scripts run since the game began
@@ -146,6 +148,10 @@ namespace worldview {
 		/// about half the millisecond fifty figures have (section 5.15).
 		static constexpr uint32_t kBuildsPerFrame = 1;
 
+		/// The cover scripts a frame runs. A run of the shipped blanket's is a few milliseconds, so a dormitory lying
+		/// down together is covered a sleeper a frame.
+		static constexpr uint32_t kCoverRunsPerFrame = 1;
+
 	  private:
 		/// A figure def's body and outfit, resolved once.
 		struct Look {
@@ -188,6 +194,11 @@ namespace worldview {
 			std::unique_ptr<const assets::CoverCloth> cloth; ///< null when its script failed
 			uint64_t								  usedFrame = 0;
 		};
+		/// A sleeper whose cover's script has not run yet.
+		struct CoverWait {
+			uint64_t since = 0; ///< the frame he first needed it
+			uint64_t asked = 0; ///< the last frame he was drawn needing it
+		};
 		struct Shape {
 			std::vector<std::vector<glm::vec2>>	   hulls;
 			std::optional<assets::AssetSilhouette> outline; ///< the hulls' union, once asked for
@@ -197,9 +208,12 @@ namespace worldview {
 		[[nodiscard]] const Look*								lookOf(const assets::AssetDefinition& def);
 		[[nodiscard]] std::shared_ptr<const assets::FigureMesh> built(const FigureKey& key, const Look& look);
 		[[nodiscard]] Shape*									shapeOf(ecs::EntityID entity);
-		/// The cloth `key`'s cover spreads over its figure: the kept one, or its script run now and kept. Null for a
-		/// key with no cover and for a script that failed (logged once a cover).
-		[[nodiscard]] const assets::CoverCloth* clothOf(const FigureKey& key, const Look& look);
+		/// The kept cloth `key`'s cover spread over its figure. Null for a key with no cover and for a script that
+		/// failed (logged once a cover).
+		[[nodiscard]] const assets::CoverCloth* clothOf(const FigureKey& key);
+		/// Whether the cloth at `key` is spread: kept already, or its script run now, which a frame does once and
+		/// for the sleeper who has waited longest. False leaves him waiting.
+		[[nodiscard]] bool clothReady(const ClothKey& key, const Look& look);
 		/// Where the mesh `mine` draws goes and its depth key, from the key that mesh was built at.
 		void place(Held& mine) const;
 
@@ -216,6 +230,8 @@ namespace worldview {
 		std::unordered_map<ecs::EntityID, Held>						 held;
 		std::unordered_map<FigureKey, Shape, FigureKeyHash>			 shapes;
 		std::unordered_map<ClothKey, Spread, ClothKeyHash>			 cloths;
+		std::unordered_map<ClothKey, CoverWait, ClothKeyHash>		 coverWaits;
+		std::unordered_map<const assets::UseCover*, assets::CoverScript> coverScripts; ///< each cover's, readied at its first run
 		std::vector<const assets::FigureDef*>						 refused; ///< defs whose mesh failed, each logged once
 		std::vector<const assets::UseCover*>						 failedCovers; ///< covers whose script failed, each logged once
 	};

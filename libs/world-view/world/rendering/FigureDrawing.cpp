@@ -156,6 +156,8 @@ namespace worldview {
 			// A reload may have changed a cover's script or its attributes. A view config changes how a cloth is
 			// drawn, not its shapes, so the cloths outlive that.
 			cloths.clear();
+			coverWaits.clear();
+			coverScripts.clear();
 			failedCovers.clear();
 		}
 		if (generation != registryGeneration || revision != viewRevision) {
@@ -181,39 +183,61 @@ namespace worldview {
 		return &looks.emplace(def.figure.get(), std::move(look)).first->second;
 	}
 
-	const assets::CoverCloth* FigureDrawing::clothOf(const FigureKey& key, const Look& look) {
+	const assets::CoverCloth* FigureDrawing::clothOf(const FigureKey& key) {
 		if (key.cover == nullptr) {
 			return nullptr;
 		}
-		const ClothKey clothKey{
-			.cover = key.cover, .figure = key.figure, .clip = key.clip, .restTopMillimeters = key.restTopMillimeters, .seed = key.coverSeed
-		};
-		auto found = cloths.find(clothKey);
+		const auto found = cloths.find(
+			{.cover = key.cover, .figure = key.figure, .clip = key.clip, .restTopMillimeters = key.restTopMillimeters, .seed = key.coverSeed}
+		);
 		if (found == cloths.end()) {
-			const auto					began = std::chrono::steady_clock::now();
-			const assets::CoverSleeper	sleeper = assets::coverSleeper(
-				 *key.figure, look.drawn.body, look.drawn.outfit, *key.clip, {.restTop = static_cast<float>(key.restTopMillimeters) / 1000.0F}
-			 );
-			assets::CoverSpread spread = assets::spreadCover(*key.cover, sleeper, key.coverSeed);
-			frameCounters.coverScriptMicroseconds +=
-				static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count());
-			++frameCounters.coverScriptRuns;
-			frameCounters.coverScriptRunsTotal = ++coverScriptRuns;
-			Spread kept;
-			if (spread.error.empty()) {
-				kept.cloth = std::make_unique<const assets::CoverCloth>(std::move(spread.cloth));
-			} else if (std::ranges::find(failedCovers, key.cover) == failedCovers.end()) {
-				failedCovers.push_back(key.cover);
-				LOG_ERROR(Engine, "A cover's script failed, so its sleeper has no cover: %s", spread.error.c_str());
-			}
-			found = cloths.emplace(clothKey, std::move(kept)).first;
+			return nullptr;
 		}
 		found->second.usedFrame = frameIndex;
 		return found->second.cloth.get();
 	}
 
+	bool FigureDrawing::clothReady(const ClothKey& key, const Look& look) {
+		if (const auto found = cloths.find(key); found != cloths.end()) {
+			found->second.usedFrame = frameIndex;
+			return true;
+		}
+		CoverWait& mine = coverWaits.try_emplace(key, CoverWait{.since = frameIndex}).first->second;
+		mine.asked = frameIndex;
+		// The frame's run goes to whoever has waited longest of those still waiting: drawn this frame, or last frame
+		// and not reached yet in this one. Of two that began together, the lower seed, so the order is not the map's.
+		const bool first = frameCounters.coverScriptRuns < kCoverRunsPerFrame && std::ranges::none_of(coverWaits, [&](const auto& entry) {
+			const CoverWait& other = entry.second;
+			return &other != &mine && other.asked + 1 >= frameIndex && (other.since < mine.since || (other.since == mine.since && entry.first.seed < key.seed));
+		});
+		if (!first) {
+			++frameCounters.coverRunsDeferred;
+			return false;
+		}
+		const auto					began = std::chrono::steady_clock::now();
+		const assets::CoverSleeper	sleeper = assets::coverSleeper(
+			 *key.figure, look.drawn.body, look.drawn.outfit, *key.clip, {.restTop = static_cast<float>(key.restTopMillimeters) / 1000.0F}
+		 );
+		assets::CoverScript& script = coverScripts.try_emplace(key.cover, *key.cover).first->second;
+		assets::CoverSpread	 spread = script.spread(sleeper, key.seed);
+		frameCounters.coverScriptMicroseconds +=
+			static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count());
+		++frameCounters.coverScriptRuns;
+		frameCounters.coverScriptRunsTotal = ++coverScriptRuns;
+		Spread kept{.cloth = nullptr, .usedFrame = frameIndex};
+		if (spread.error.empty()) {
+			kept.cloth = std::make_unique<const assets::CoverCloth>(std::move(spread.cloth));
+		} else if (std::ranges::find(failedCovers, key.cover) == failedCovers.end()) {
+			failedCovers.push_back(key.cover);
+			LOG_ERROR(Engine, "A cover's script failed, so its sleeper has no cover: %s", spread.error.c_str());
+		}
+		coverWaits.erase(key);
+		cloths.emplace(key, std::move(kept));
+		return true;
+	}
+
 	std::shared_ptr<const assets::FigureMesh> FigureDrawing::built(const FigureKey& key, const Look& look) {
-		const assets::CoverCloth* cloth = clothOf(key, look);
+		const assets::CoverCloth* cloth = clothOf(key);
 		const auto				  began = std::chrono::steady_clock::now();
 		auto					  mesh = std::make_shared<assets::FigureMesh>(assets::buildFigureMesh(meshArgs(key, look.drawn, cloth)));
 		frameCounters.buildMicroseconds +=
@@ -283,6 +307,7 @@ namespace worldview {
 		const float	  density = figure.detailLevels[level];
 		const bool	  pinned = clip->hands == assets::ClipHands::Pinned && pose.handSurfaceMeters.has_value();
 		const bool	  resting = clip->lying && pose.restsOn.has_value();
+		const int32_t restTopMillimeters = resting ? millimeters(pose.restsOn->topMeters) : 0;
 		const assets::UseCover* cover = resting ? pose.restsOn->cover : nullptr;
 		// Who he is, where he lies, and which time this is: the same every frame he lies there, and whenever his
 		// cloth is spread again, and not the next sleeper's or his own the next night.
@@ -293,13 +318,18 @@ namespace worldview {
 				static_cast<int32_t>(static_cast<uint32_t>(entity)), static_cast<int32_t>(static_cast<uint32_t>(place.column)),
 				static_cast<int32_t>(static_cast<uint32_t>(place.row)), 0x5EEDC10FU + animation.timesLain * 0x9E3779B9U
 			);
+			// Until his cloth is spread he is keyed, and so drawn, as a sleeper with no cover.
+			if (!clothReady({.cover = cover, .figure = &figure, .clip = clip, .restTopMillimeters = restTopMillimeters, .seed = coverSeed}, *look)) {
+				cover = nullptr;
+				coverSeed = 0;
+			}
 		}
 		const FigureKey key{
 			.figure = &figure,
 			.clip = clip,
 			.phaseStep = holdsOnePose(*clip) ? uint16_t{0} : stepOf(animation.phase, figurePhaseSteps(density)),
 			.turnStep = resting ? uint16_t{0} : stepOf(*animation.turnRadians / kFullTurn, figureTurnSteps(density)),
-			.restTopMillimeters = resting ? millimeters(pose.restsOn->topMeters) : 0,
+			.restTopMillimeters = restTopMillimeters,
 			.handSurfaceMillimeters = pinned ? millimeters(*pose.handSurfaceMeters) : FigureKey::kNoHandSurface,
 			.handForwardMillimeters = pinned ? millimeters(pose.handForwardMeters) : 0,
 			.restTurnRadians = resting ? std::optional<float>(ecs::easedTurn(wantedTurn, wantedTurn, 0.0F)) : std::nullopt,
@@ -307,15 +337,6 @@ namespace worldview {
 			.coverSeed = coverSeed,
 			.level = level,
 		};
-
-		if (cover != nullptr) {
-			const auto kept = cloths.find(
-				{.cover = cover, .figure = &figure, .clip = clip, .restTopMillimeters = key.restTopMillimeters, .seed = coverSeed}
-			);
-			if (kept != cloths.end()) {
-				kept->second.usedFrame = frameIndex;
-			}
-		}
 
 		Held& mine = held[entity];
 		mine.frame = frameIndex;
@@ -457,7 +478,7 @@ namespace worldview {
 				return nullptr;
 			}
 			// The hulls are the reference level's whatever is drawn, so that level is built and nothing else.
-			assets::FigureMeshArgs args = meshArgs(key, look->second.drawn, clothOf(key, look->second));
+			assets::FigureMeshArgs args = meshArgs(key, look->second.drawn, clothOf(key));
 			args.level = assets::referenceDetailLevel(key.figure->detailLevels);
 			args.outlineHulls = true;
 			found = shapes.emplace(key, Shape{.hulls = assets::buildFigureMesh(args).outlineHulls}).first;
@@ -508,6 +529,7 @@ namespace worldview {
 
 	void FigureDrawing::endFrame() {
 		std::erase_if(held, [this](const auto& entry) { return entry.second.frame != frameIndex; });
+		std::erase_if(coverWaits, [this](const auto& entry) { return entry.second.asked + 1 < frameIndex; });
 		if (cacheBytes > kCacheBytes) {
 			// The least lately drawn go first, down to under the bound by a margin; what a figure holds stays its own.
 			std::vector<std::pair<uint64_t, FigureKey>> idle;

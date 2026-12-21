@@ -15,7 +15,9 @@
 #include <test-support/TempFolder.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <numbers>
@@ -273,7 +275,7 @@ TEST_F(FigureMeshTest, ACoverIsDrawnOverASleeperFromTheFootToHisChest) {
 	const cedar::Color shirt = human->settler[0].colors[0];
 	ASSERT_TRUE(hasColor(sleeper("sleep", nullptr, 0.0F, 96.0F), shoes));
 	for (const uint32_t seed : {1U, 2U, 3U}) {
-		const CoverSpread spread = spreadCover(cover, asleep(), seed);
+		const CoverSpread spread = CoverScript(cover).spread(asleep(), seed);
 		ASSERT_TRUE(spread.error.empty()) << spread.error;
 		for (const float density : human->figure->detailLevels) {
 			for (int turn = 0; turn < 24; ++turn) {
@@ -302,7 +304,7 @@ TEST_F(FigureMeshTest, ACoverIsDrawnOverASleeperFromTheFootToHisChest) {
 			}
 		}
 	}
-	const CoverSpread spread = spreadCover(cover, asleep(), 1);
+	const CoverSpread spread = CoverScript(cover).spread(asleep(), 1);
 	EXPECT_FALSE(hasColor(sleeper("sleep", nullptr, 0.0F, 96.0F), blanket));
 	EXPECT_FALSE(hasColor(sleeper("stand", &spread.cloth, 0.0F, 96.0F), blanket)) << "a cover is over a lying figure only";
 
@@ -333,35 +335,91 @@ TEST_F(FigureMeshTest, ACoverIsDrawnOverASleeperFromTheFootToHisChest) {
 }
 
 // The script's draws follow from its seed: one sleeper's cloth is the same however often it is spread, and another's
-// is pulled up differently. A script that fails gives its error and no cloth.
+// is pulled up differently. One kept script serves every run, and a run leaves nothing for the next: a cloth is the
+// same whatever was spread before it, and a script cannot keep a global or change a library. A script that fails
+// gives its error and no cloth, and a script saved again is read again at the next run.
 TEST_F(FigureMeshTest, ACoversClothIsOneShapeASeedAndAnotherForAnotherSeed) {
 	const UseCover	   cover = blanketCover();
 	const CoverSleeper sleeper = asleep();
-	const CoverSpread  first = spreadCover(cover, sleeper, 7);
-	const CoverSpread  again = spreadCover(cover, sleeper, 7);
-	const CoverSpread  other = spreadCover(cover, sleeper, 8);
+	CoverScript		   script(cover);
+	const CoverSpread  first = script.spread(sleeper, 7);
+	const CoverSpread  other = script.spread(sleeper, 8);
+	const CoverSpread  again = script.spread(sleeper, 7);
 	ASSERT_TRUE(first.error.empty()) << first.error;
 	ASSERT_TRUE(other.error.empty()) << other.error;
 	ASSERT_FALSE(first.cloth.shapes.empty());
 	EXPECT_EQ(pointsOf(first.cloth), pointsOf(again.cloth));
 	EXPECT_EQ(first.cloth.hides, again.cloth.hides);
 	EXPECT_NE(pointsOf(first.cloth), pointsOf(other.cloth));
+	EXPECT_EQ(pointsOf(CoverScript(cover).spread(sleeper, 7).cloth), pointsOf(first.cloth)) << "a script readied afresh gives the same";
 
 	// The frame the script is told of: his feet are along +y from his head, and he lies on the mattress's top.
 	EXPECT_GT(sleeper.hips.y, sleeper.neck.y + 0.3F);
 	EXPECT_NEAR(sleeper.head.x, 0.0F, 1e-3F);
 	EXPECT_GT(sleeper.hips.z, 0.36F);
 
+	// A script that tries every way to keep something: each run its sheet is as high as what it finds kept.
 	const test_support::TempFolder temporary{"cover-script"};
-	UseCover					   broken = cover;
+	UseCover					   keeper = cover;
+	keeper.script = temporary.path() / "keeper.lua";
+	std::ofstream(keeper.script) << R"lua(
+local found = (kept or 0) + (_G.kept or 0) + (lib.kept or 0) + (lib.num.kept or 0) + (math.kept or 0)
+	+ (sleeper.kept or 0) + (params.kept or 0) + (cloth.kept or 0) + (string.kept or 0) + (math.pi ~= math.pi * 1 and 1 or 0)
+local refused = 0
+for _, attempt in ipairs({
+	function() lib.kept = 1 end,
+	function() lib.num.kept = 1 end,
+	function() lib.num.clamp = function() return 0 end end,
+	function() math.kept = 1 end,
+	function() math.pi = 3 end,
+	function() string.kept = 1 end,
+	function() getmetatable("").__index.kept = 1 end,
+	function() setmetatable(lib, {}) end,
+	function() load("kept = 1")() end,
+}) do
+	if not pcall(attempt) then
+		refused = refused + 1
+	end
+end
+kept = 1
+_G.kept = 1
+sleeper.kept, params.kept, cloth.kept = 1, 1, 1
+rawset(lib, "kept", 1)
+local height = found + refused + math.random()
+cloth:flat({ points = { { x = 0, y = 0, z = height }, { x = 1, y = 0, z = height }, { x = 0, y = 1, z = height } }, color = Color.rgba(1, 1, 1, 1) })
+)lua";
+	CoverScript		  keeping(keeper);
+	const CoverSpread one = keeping.spread(sleeper, 3);
+	const CoverSpread two = keeping.spread(sleeper, 3);
+	ASSERT_TRUE(one.error.empty()) << one.error;
+	ASSERT_EQ(one.cloth.shapes.size(), 1U);
+	EXPECT_EQ(pointsOf(one.cloth), pointsOf(two.cloth)) << "nothing the first run set reached the second";
+	EXPECT_GE(one.cloth.shapes[0].points[0].z, 9.0F) << "each write to what every run shares was refused";
+	EXPECT_LT(one.cloth.shapes[0].points[0].z, 10.0F) << "and the first run found nothing kept";
+
+	UseCover broken = cover;
 	broken.script = temporary.path() / "broken.lua";
 	std::ofstream(broken.script) << "cloth:flat({ points = {}, colour = 1 })";
-	const CoverSpread failed = spreadCover(broken, sleeper, 7);
+	CoverScript		  breaking(broken);
+	const CoverSpread failed = breaking.spread(sleeper, 7);
 	EXPECT_NE(failed.error.find("unknown key 'colour' in cloth:flat"), std::string::npos) << failed.error;
 	EXPECT_TRUE(failed.cloth.shapes.empty());
+	// Saved again, with a time of its own whatever the file system's clock steps by.
+	const auto save = [&](const char* source, int minutes) {
+		std::ofstream(broken.script) << source;
+		std::filesystem::last_write_time(broken.script, std::filesystem::last_write_time(broken.script) + std::chrono::minutes(minutes));
+	};
+	save("cloth:hide(1)", 1);
+	const CoverSpread mended = breaking.spread(sleeper, 7);
+	EXPECT_TRUE(mended.error.empty()) << mended.error;
+	EXPECT_EQ(mended.cloth.hides.size(), 1U) << "the kept script reads the file as it is now";
+	save("cloth:flat({", 2);
+	EXPECT_FALSE(breaking.spread(sleeper, 7).error.empty()) << "a file that does not compile";
+	save("cloth:hide(2)", 3);
+	EXPECT_EQ(breaking.spread(sleeper, 7).cloth.hides, std::vector<size_t>{1}) << "and mended, it runs again";
 	UseCover misspelt = cover;
 	misspelt.params.setString("hemWidht", "0.05");
-	EXPECT_NE(spreadCover(misspelt, sleeper, 7).error.find("hemWidht is not read by blanket.lua"), std::string::npos);
+	EXPECT_NE(CoverScript(misspelt).spread(sleeper, 7).error.find("hemWidht is not read by blanket.lua"), std::string::npos);
 }
 
 // The neck's top is inside the head, so the head is drawn over it however he lies: with his head up the screen (a bed

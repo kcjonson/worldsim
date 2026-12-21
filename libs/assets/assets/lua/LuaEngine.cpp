@@ -433,6 +433,25 @@ namespace assets {
 		return true;
 	}
 
+	void LuaEngine::bindParams(const GeneratorParams& params) {
+		// These capture by reference: a script runs inside the call that bound them, or its owner keeps the params.
+		(*m_lua)["getFloat"] = [&params](const std::string& key, float defaultVal) {
+			return params.getFloat(key.c_str(), defaultVal);
+		};
+		(*m_lua)["getString"] = [&params](const std::string& key, const std::string& defaultVal) {
+			return params.getString(key.c_str(), defaultVal);
+		};
+		(*m_lua)["getInt"] = [&params](const std::string& key, int32_t defaultVal) {
+			return params.getInt(key.c_str(), defaultVal);
+		};
+		(*m_lua)["getFloatRange"] = [&params](const std::string& key, float defaultMin, float defaultMax) {
+			float min = 0;
+			float max = 0;
+			params.getFloatRange(key.c_str(), min, max, defaultMin, defaultMax);
+			return std::make_tuple(min, max);
+		};
+	}
+
 	bool LuaEngine::executeScript(
 		const std::string& scriptPath, uint32_t seed, const GeneratorParams& params, const std::function<void(sol::state&)>& bind
 	) {
@@ -458,25 +477,7 @@ namespace assets {
 			(*m_lua)["seed"] = seed;
 			seedRandom(*m_lua, seed);
 
-			// Create helper functions to access params
-			// NOTE: These lambdas, and what `bind` binds, capture by reference. This is safe
-			// because scripts execute synchronously within this function call. If the execution
-			// model changes to async/deferred, these captures would need to be reconsidered.
-			(*m_lua)["getFloat"] = [&params](const std::string& key, float defaultVal) {
-				return params.getFloat(key.c_str(), defaultVal);
-			};
-			(*m_lua)["getString"] = [&params](const std::string& key, const std::string& defaultVal) {
-				return params.getString(key.c_str(), defaultVal);
-			};
-			(*m_lua)["getInt"] = [&params](const std::string& key, int32_t defaultVal) {
-				return params.getInt(key.c_str(), defaultVal);
-			};
-			(*m_lua)["getFloatRange"] = [&params](const std::string& key, float defaultMin, float defaultMax) {
-				float min = 0;
-				float max = 0;
-				params.getFloatRange(key.c_str(), min, max, defaultMin, defaultMax);
-				return std::make_tuple(min, max);
-			};
+			bindParams(params);
 
 			bind(*m_lua);
 

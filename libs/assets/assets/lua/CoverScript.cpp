@@ -1,7 +1,10 @@
 // A <cover>'s script (skeleton-figures.md, section 5.16): runs once for a figure lying on the item and writes the
-// cloth over it. It is an asset script like any generator: the prelude runs first, `seed` and math.random are seeded,
+// cloth over it. It is an asset script like any generator: the prelude is loaded, `seed` and math.random are seeded,
 // and getFloat / getString read the <cover>'s attributes, which are also the table `params` so a script can refuse
-// one it does not know. It reads two more tables, in metres in the sleeper's frame (FigureCover.h):
+// one it does not know. Unlike a generator's, its state is kept between runs with the script compiled (read again only when the file is
+// saved), and each run
+// has globals of its own (kEnvironment below), so what one sleeper's run sets is gone before the next.
+// It reads two more tables, in metres in the sleeper's frame (FigureCover.h):
 //   sleeper = { hips = {x, y, z}, neck = {..}, head = {..},
 //               parts = { { bone = "thigh", limb = "leg", side = "left", neck = false, from = {..}, to = {..},
 //                           sections = { { x = .., y = .., z = .., radius = .., top = .. }, .. } }, .. } }
@@ -19,7 +22,12 @@
 #include "assets/lua/LuaEngine.h"
 #include "assets/lua/LuaTables.h"
 
+#include <cedar/utils/Log.h>
+
 #include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 
@@ -51,10 +59,90 @@ namespace assets {
 			return point;
 		}
 
+		// Makes one run's globals. The script's own globals are fields of a table made for the run. What the state
+		// holds for every run (the libraries, math, string, the game's types) is read through views that refuse a
+		// write, made afresh each run, so a script can neither change a library for the next run nor keep anything
+		// in one. `load` would run code against the state's real globals, and collectgarbage is the host's.
+		constexpr const char* kEnvironment = R"lua(
+local clothMethods = ...
+local globals, type, next, error, tostring, setmetatable, getmetatable, rawset = _G, type, next, error, tostring, setmetatable, getmetatable, rawset
+getmetatable("").__metatable = false
+local clothMeta = { __index = clothMethods, __metatable = false }
+local withheld = { load = true, collectgarbage = true }
+return function(inputs)
+	local views = {}
+	local function view(original)
+		local made = views[original]
+		if not made then
+			made = setmetatable({}, {
+				__index = function(_, key)
+					local value = original[key]
+					if type(value) == "table" then
+						return view(value)
+					end
+					return value
+				end,
+				__newindex = function(_, key)
+					error("a cover script cannot set '" .. tostring(key) .. "' on what the game and its libraries define", 2)
+				end,
+				__pairs = function()
+					return function(_, key)
+						local following, value = next(original, key)
+						if type(value) == "table" then
+							value = view(value)
+						end
+						return following, value
+					end
+				end,
+				__len = function()
+					return #original
+				end,
+				__call = function(_, ...)
+					return original(...)
+				end,
+				__metatable = false,
+			})
+			views[original] = made
+		end
+		return made
+	end
+	inputs.cloth = setmetatable({}, clothMeta)
+	inputs._G = inputs
+	inputs.getmetatable = function(value)
+		if type(value) == "table" then
+			return getmetatable(value)
+		end
+	end
+	return setmetatable(inputs, {
+		__index = function(environment, key)
+			if withheld[key] then
+				return nil
+			end
+			local value = globals[key]
+			if type(value) == "table" then
+				value = view(value)
+			end
+			if value ~= nil then
+				rawset(environment, key, value)
+			end
+			return value
+		end,
+		__metatable = false,
+	})
+end
+)lua";
+
+		/// When the file at `path` was last written; the earliest time there is for one that cannot be read.
+		std::filesystem::file_time_type writtenAt(const std::filesystem::path& path) {
+			std::error_code						  failed;
+			const std::filesystem::file_time_type written = std::filesystem::last_write_time(path, failed);
+			return failed ? std::filesystem::file_time_type::min() : written;
+		}
+
 		struct Writer {
-			CoverCloth& cloth;
-			size_t		partCount = 0;
-			size_t		points = 0;
+			CoverCloth cloth;
+			size_t	   partCount = 0;
+			size_t	   points = 0;
 
 			std::vector<glm::vec3> pointsOf(const sol::table& table, const char* key, const char* what, size_t least) {
 				const sol::optional<sol::table> list = table[key];
@@ -109,7 +197,14 @@ namespace assets {
 			}
 		};
 
-		void bind(sol::state& lua, const UseCover& cover, const CoverSleeper& sleeper, Writer& writer) {
+		/// One run's inputs: the tables a script reads, made afresh so a script that writes to one changes its own run's.
+		sol::table inputsOf(
+			sol::state&					  lua,
+			const std::vector<glm::vec2>& surface,
+			const GeneratorParams&		  given,
+			const CoverSleeper&			  sleeper,
+			uint32_t					  seed
+		) {
 			sol::table parts = lua.create_table();
 			for (const CoverPart& part : sleeper.parts) {
 				sol::table sections = lua.create_table();
@@ -127,23 +222,38 @@ namespace assets {
 				}
 				parts.add(entry);
 			}
-			lua["sleeper"] = lua.create_table_with(
-				"hips", tableOf(lua, sleeper.hips), "neck", tableOf(lua, sleeper.neck), "head", tableOf(lua, sleeper.head), "parts", parts
-			);
-
 			sol::table outline = lua.create_table();
-			for (const glm::vec2 point : cover.outline) {
+			for (const glm::vec2 point : surface) {
 				outline.add(lua.create_table_with("x", point.x, "y", point.y));
 			}
-			lua["surface"] = lua.create_table_with("top", sleeper.restTop, "outline", outline);
-
 			sol::table params = lua.create_table();
-			for (const auto& [name, value] : cover.params.sorted()) {
+			for (const auto& [name, value] : given.sorted()) {
 				params[name] = value;
 			}
-			lua["params"] = params;
+			return lua.create_table_with(
+				"seed",
+				seed,
+				"sleeper",
+				lua.create_table_with(
+					"hips",
+					tableOf(lua, sleeper.hips),
+					"neck",
+					tableOf(lua, sleeper.neck),
+					"head",
+					tableOf(lua, sleeper.head),
+					"parts",
+					parts
+				),
+				"surface",
+				lua.create_table_with("top", sleeper.restTop, "outline", outline),
+				"params",
+				params
+			);
+		}
 
-			sol::table cloth = lua.create_named_table("cloth");
+		/// The functions of `cloth`. Each writes through `writer`, which points at the run's while a script runs.
+		sol::table clothMethods(sol::state& lua, Writer& writer) {
+			sol::table cloth = lua.create_table();
 			cloth.set_function("flat", [&writer](const sol::table&, const sol::table& table) {
 				onlyKeys(table, {"points", "color", "facing", "tone", "lod"}, "cloth:flat");
 				CoverShape shape{.kind = CoverShapeKind::Flat};
@@ -163,7 +273,7 @@ namespace assets {
 			});
 			cloth.set_function("loft", [&writer](const sol::table&, const sol::table& table) {
 				onlyKeys(table, {"rings", "color", "lod"}, "cloth:loft");
-				CoverShape shape{.kind = CoverShapeKind::Loft};
+				CoverShape						shape{.kind = CoverShapeKind::Loft};
 				const sol::optional<sol::table> rings = table["rings"];
 				if (!rings.has_value() || rings->size() < 2) {
 					throw std::runtime_error("cloth:loft needs rings, two or more");
@@ -213,23 +323,100 @@ namespace assets {
 				}
 				writer.cloth.hides.push_back(static_cast<size_t>(part) - 1);
 			});
+			return cloth;
 		}
 
 	} // namespace
 
-	CoverSpread spreadCover(const UseCover& cover, const CoverSleeper& sleeper, uint32_t seed) {
+	struct CoverScript::Kept {
+		LuaEngine						engine;
+		UseCover						cover;
+		std::filesystem::file_time_type written; ///< the file's time when it was read
+		Writer							writer;
+		sol::protected_function			script;		 ///< the compiled file
+		sol::protected_function			environment; ///< kEnvironment's function: a run's inputs to its globals
+		std::string						error;		 ///< why it cannot run: the prelude's failure, or the file's
+
+		explicit Kept(const UseCover& from)
+			: cover(from) {
+			const std::string path = cover.script.string();
+			if (!engine.initialize(cover.preludeDir)) {
+				error = engine.getLastError();
+				return;
+			}
+			engine.bindParams(cover.params);
+			if (!engine.runPrelude()) {
+				error = engine.getLastError();
+				return;
+			}
+			written = writtenAt(cover.script);
+			std::ifstream file(cover.script);
+			if (!file.is_open()) {
+				error = "Failed to open script: " + path;
+				LOG_ERROR(Engine, "%s", error.c_str());
+				return;
+			}
+			std::stringstream source;
+			source << file.rdbuf();
+			sol::state&		 lua = engine.state();
+			sol::load_result compiled = lua.load(source.str(), "@" + path);
+			if (!compiled.valid()) {
+				const sol::error failure = compiled;
+				error = std::string("Script execution failed: ") + failure.what();
+				LOG_ERROR(Engine, "%s", error.c_str());
+				return;
+			}
+			script = compiled.get<sol::protected_function>();
+			const sol::protected_function made = lua.load(kEnvironment, "=cover environment").get<sol::protected_function>();
+			environment = made(clothMethods(lua, writer)).get<sol::protected_function>();
+		}
+	};
+
+	CoverScript::CoverScript(const UseCover& cover)
+		: kept(std::make_unique<Kept>(cover)) {}
+
+	CoverScript::~CoverScript() = default;
+	CoverScript::CoverScript(CoverScript&&) noexcept = default;
+	CoverScript& CoverScript::operator=(CoverScript&&) noexcept = default;
+
+	CoverSpread CoverScript::spread(const CoverSleeper& sleeper, uint32_t seed) {
+		// A script saved since it was read is readied again, so an edit shows the next time someone lies down.
+		if (writtenAt(kept->cover.script) != kept->written) {
+			kept = std::make_unique<Kept>(UseCover{kept->cover});
+		}
 		CoverSpread spread;
-		// A state of its own a run: nothing one sleeper's script leaves behind reaches the next.
-		LuaEngine engine;
-		if (!engine.initialize(cover.preludeDir)) {
-			spread.error = engine.getLastError();
+		if (!kept->error.empty()) {
+			spread.error = kept->error;
 			return spread;
 		}
-		Writer writer{.cloth = spread.cloth, .partCount = sleeper.parts.size()};
-		if (!engine.executeScript(cover.script.string(), seed, cover.params, [&](sol::state& lua) { bind(lua, cover, sleeper, writer); })) {
-			spread.cloth = {};
-			spread.error = engine.getLastError();
+		sol::state& lua = kept->engine.state();
+		kept->writer = Writer{.cloth = {}, .partCount = sleeper.parts.size()};
+		// The libraries read the seed as the state's own global; math.random's draws follow from it alone.
+		lua["seed"] = seed;
+		LuaEngine::seedRandom(lua, seed);
+		try {
+			const sol::table globals = kept->environment(inputsOf(lua, kept->cover.outline, kept->cover.params, sleeper, seed));
+			// A compiled file's one upvalue is its globals.
+			kept->script.push();
+			globals.push();
+			if (lua_setupvalue(lua.lua_state(), -2, 1) == nullptr) {
+				lua_pop(lua.lua_state(), 1);
+			}
+			lua_pop(lua.lua_state(), 1);
+			const sol::protected_function_result result = kept->script();
+			if (!result.valid()) {
+				const sol::error failure = result;
+				spread.error = std::string("Script execution failed: ") + failure.what();
+			}
+		} catch (const std::exception& failure) {
+			spread.error = std::string("Script execution failed: ") + failure.what();
 		}
+		if (spread.error.empty()) {
+			spread.cloth = std::move(kept->writer.cloth);
+		} else {
+			LOG_ERROR(Engine, "%s", spread.error.c_str());
+		}
+		kept->writer = {};
 		return spread;
 	}
 

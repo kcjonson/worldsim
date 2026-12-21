@@ -19,6 +19,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -88,7 +89,26 @@ namespace assets {
 		std::string error; ///< why there is none: the script's error, or what it wrote that cannot be drawn
 	};
 
-	/// Runs `cover`'s script for `sleeper`. Every draw of math.random follows from `seed`, so one seed gives one cloth.
-	[[nodiscard]] CoverSpread spreadCover(const UseCover& cover, const CoverSleeper& sleeper, uint32_t seed);
+	/// One cover's script, ready to run: its Lua state made, the prelude loaded, and the script compiled, once, when
+	/// this is made. Each `spread` is then one call of the compiled script. A spread after the script file was saved
+	/// readies it again first; an edit to a prelude library is seen by a script made after it (the asset registry's
+	/// reload).
+	class CoverScript {
+	  public:
+		explicit CoverScript(const UseCover& cover);
+		~CoverScript();
+		CoverScript(CoverScript&&) noexcept;
+		CoverScript& operator=(CoverScript&&) noexcept;
+		CoverScript(const CoverScript&) = delete;
+		CoverScript& operator=(const CoverScript&) = delete;
+
+		/// The cloth for `sleeper`. Every draw of math.random follows from `seed`, and a run leaves nothing behind
+		/// for the next: one seed and one sleeper give one cloth, whatever ran before.
+		[[nodiscard]] CoverSpread spread(const CoverSleeper& sleeper, uint32_t seed);
+
+	  private:
+		struct Kept;
+		std::unique_ptr<Kept> kept;
+	};
 
 } // namespace assets
