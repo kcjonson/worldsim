@@ -31,6 +31,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <world/chunk/ChunkCoordinate.h>
+#include <world/chunk/ChunkManager.h>
 #include <world/coordinates/WorldGrid.h>
 
 #include <cedar/utils/Log.h>
@@ -505,7 +506,7 @@ namespace ecs {
 			check(spawned.defNameId, spawned.point, spawned.placed);
 		}
 
-		if (m_placementExecutor == nullptr || m_placedChunks == nullptr) {
+		if (m_placementExecutor == nullptr || chunkManager == nullptr) {
 			return scan;
 		}
 
@@ -514,7 +515,7 @@ namespace ecs {
 		const SiteBox box = siteBoxOf(bounds, reach);
 		for (const world::ChunkCoordinate& coord : chunksUnder(bounds, reach)) {
 			// A chunk whose flora isn't placed yet may hold a blocker: not known clear, so the site waits.
-			const auto* chunkIndex = m_placedChunks->contains(coord) ? m_placementExecutor->getChunkIndex(coord) : nullptr;
+			const auto* chunkIndex = chunkManager->placed(coord) ? m_placementExecutor->getChunkIndex(coord) : nullptr;
 			if (chunkIndex == nullptr) {
 				scan.unplacedChunk = true;
 				continue;

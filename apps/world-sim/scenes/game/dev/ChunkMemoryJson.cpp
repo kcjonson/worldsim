@@ -30,6 +30,9 @@ namespace world_sim {
 			row.chunk = chunk->coordinate();
 			row.ready = sources.chunks->groundReady(row.chunk);
 			row.placed = sources.chunks->placed(row.chunk);
+			for (size_t kind = 0; kind < world::kHoldKindCount; ++kind) {
+				row.holds[kind] = sources.chunks->holdCount(row.chunk, static_cast<world::HoldKind>(kind));
+			}
 			row.biome = world::biomeToString(chunk->primaryBiome());
 			row.ground = chunk->memoryBytes();
 			if (sources.placement != nullptr) {
@@ -55,6 +58,16 @@ namespace world_sim {
 
 	namespace {
 
+		constexpr std::array<const char*, world::kHoldKindCount> kHoldKindNames = {"mover", "building", "furniture", "crate", "site", "view"};
+
+		void writeHolds(std::ostringstream& out, const std::array<uint64_t, world::kHoldKindCount>& holds) {
+			out << "\"holds\":{";
+			for (size_t kind = 0; kind < holds.size(); ++kind) {
+				out << (kind == 0 ? "" : ",") << '"' << kHoldKindNames[kind] << "\":" << holds[kind];
+			}
+			out << "}";
+		}
+
 		void writeOptional(std::ostringstream& out, std::optional<uint64_t> value) {
 			if (value) {
 				out << *value;
@@ -77,6 +90,7 @@ namespace world_sim {
 		size_t			   drawingCpu = 0;
 		size_t			   cpu = 0;
 		size_t			   gpu = 0;
+		std::array<uint64_t, world::kHoldKindCount> holds{};
 		out << "{\"chunks\":[";
 		for (size_t i = 0; i < rows.size(); ++i) {
 			const ChunkMemoryRow& row = rows[i];
@@ -84,8 +98,9 @@ namespace world_sim {
 			const assets::SpatialIndex::Memory& index = row.placement.index;
 			out << (i == 0 ? "" : ",") << "{\"chunk\":\"" << devChunkText(row.chunk) << "\",\"biome\":\"" << jsonEscape(row.biome)
 				<< "\",\"ready\":" << (row.ready ? "true" : "false") << ",\"placed\":" << (row.placed ? "true" : "false")
-				<< ",\"drawn\":" << (row.drawing.drawn ? "true" : "false") << ",\"entities\":" << row.placedEntities
-				<< ",\"ground\":{\"tiles\":" << part.tiles << ",\"renderTiles\":" << part.renderTiles << ",\"groundMacro\":" << part.groundMacro
+				<< ",\"drawn\":" << (row.drawing.drawn ? "true" : "false") << ",\"entities\":" << row.placedEntities << ",";
+			writeHolds(out, row.holds);
+			out << ",\"ground\":{\"tiles\":" << part.tiles << ",\"renderTiles\":" << part.renderTiles << ",\"groundMacro\":" << part.groundMacro
 				<< ",\"distanceField\":" << part.distanceField << ",\"terrainPolygons\":" << part.terrainPolygons << ",\"hydrology\":" << part.hydrology
 				<< ",\"other\":" << part.other << ",\"total\":" << part.total() << "},\"placement\":{\"cells\":" << index.cells
 				<< ",\"entities\":" << index.entities << ",\"defNames\":" << index.defNames << ",\"records\":" << row.placement.records
@@ -101,10 +116,15 @@ namespace world_sim {
 			drawingCpu += row.drawing.cpu();
 			cpu += row.cpu();
 			gpu += row.drawing.gpu();
+			for (size_t kind = 0; kind < holds.size(); ++kind) {
+				holds[kind] += row.holds[kind];
+			}
 		}
 		out << "],\"totals\":{\"chunks\":" << rows.size() << ",\"ready\":" << ready << ",\"placed\":" << placed << ",\"drawn\":" << drawn
 			<< ",\"ground\":" << ground << ",\"placement\":" << placement << ",\"defNames\":" << defNames << ",\"drawingCpu\":" << drawingCpu
-			<< ",\"cpu\":" << cpu << ",\"gpu\":" << gpu << ",\"unloadedRecords\":" << report.unloadedRecords << "},\"processPrivateBytes\":";
+			<< ",\"cpu\":" << cpu << ",\"gpu\":" << gpu << ",\"unloadedRecords\":" << report.unloadedRecords << ",";
+		writeHolds(out, holds);
+		out << "},\"processPrivateBytes\":";
 		writeOptional(out, process.privateBytes);
 		out << ",\"processHeapBytes\":";
 		writeOptional(out, process.heapBytes);

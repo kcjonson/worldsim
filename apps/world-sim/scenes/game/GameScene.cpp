@@ -1218,9 +1218,12 @@ namespace {
 
 			m_camera->update(dt);
 
-			// The camera's View hold follows it; every mover holds its own chunks as it moves (ecs::ChunkHolds), so
-			// panning away never unloads them.
-			m_chunkManager->update(m_camera->center());
+			// The camera's View hold follows it, over all the window shows at this zoom; every mover holds its own chunks
+			// as it moves (ecs::ChunkHolds), so panning away never unloads them.
+			int viewportWidth = 0;
+			int viewportHeight = 0;
+			cedar::Primitives::getLogicalViewport(viewportWidth, viewportHeight);
+			m_chunkManager->update(m_camera->center(), m_camera->visibleArea(viewportWidth, viewportHeight, kPixelsPerMeter).sizeMeters);
 
 			// Place newly loaded chunks' entities and drop the placement data of unloaded ones
 			processNewChunks();
@@ -1703,6 +1706,8 @@ namespace {
 			// ConstructionWorld pointer is wired after DrawingSystem is created, back in
 			// initialize(), exactly like ConstructionSystem. The mesh follows the movers;
 			// the camera has no say in it.
+			// The world's holders hold their chunks here, whichever systems the world runs.
+			ecsWorld->chunkHolds().attach(m_chunkManager.get());
 			auto& navSystem = ecsWorld->getSystem<ecs::NavigationSystem>();
 			navSystem.setChunkManager(m_chunkManager.get());
 
@@ -1732,7 +1737,7 @@ namespace {
 			// ConstructionWorld pointer and completion callbacks are wired after DrawingSystem
 			// (which owns the ConstructionWorld) is created, back in initialize().
 			auto& constructionSystem = ecsWorld->getSystem<ecs::ConstructionSystem>();
-			constructionSystem.setPlacementData(m_placementExecutor.get(), &m_chunkManager->placedChunks());
+			constructionSystem.setPlacementData(m_placementExecutor.get(), m_chunkManager.get());
 			ecsWorld->getSystem<ecs::MarkSystem>().setPlacementData(m_placementExecutor.get());
 
 			// An item a colonist can no longer use, told once as it becomes blocked.
