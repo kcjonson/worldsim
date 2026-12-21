@@ -144,7 +144,7 @@ namespace {
 			chunk->generate();
 			benchmark::DoNotOptimize(chunk.get());
 		}
-		const world::TerrainDistanceField& sdf = chunk->terrainDistanceField();
+		const world::TerrainDistanceField sdf = chunk->buildView().distanceField;
 		const size_t sdfBytes = sdf.nearBytes() + sdf.farBytes() + sdf.shoreProfileBytes() + sdf.channelFrameBytes();
 		const size_t polyBytes = polygonBytes(chunk->terrainPolygons());
 		state.counters["fixedKB"] = static_cast<double>(sizeof(world::Chunk)) / 1024.0;

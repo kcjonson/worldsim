@@ -349,7 +349,7 @@ single thing both the mesh and the picture derive from.
 Consequence for the module layout: the contour/ribbon extraction must live somewhere both
 `libs/world/world/chunk` (post-processing, vision inputs) and `libs/sim/nav` can depend on
 without a cycle, and the renderer reads its output from the chunk rather than recomputing.
-The polygon set is chunk state, versioned like `m_renderDataVersion`, rebuilt when tiles or
+The polygon set is chunk state, versioned like the chunk's ground version (`Chunk::groundVersion`), rebuilt when tiles or
 river segments change.
 
 ## Answering the original question directly

@@ -1,6 +1,7 @@
 // The tile pass's translation gate (world-coordinates.md sections 7 and 13): the same view at whole-chunk shifts, near
 // the landing and thousands of kilometres out, hands each chunk the camera's View hold has in view
 // (ChunkManager::viewChunks, what the renderer draws) the same draw: its origin, the camera, and its scissor box, or none.
+// And a chunk in view is drawn only once its view has arrived.
 
 #include "world/rendering/ChunkRenderer.h"
 
@@ -10,6 +11,7 @@
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/IWorldSampler.h>
+#include <world/chunk/MockWorldSampler.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
 #include <world/coordinates/WorldPointTestSupport.h>
@@ -17,10 +19,14 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <chrono>
 #include <cstdint>
+#include <functional>
+#include <future>
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -144,4 +150,58 @@ TEST(ChunkRendererTest, AViewAstrideTheSeamDrawsTheChunksEitherSide) {
 	const std::vector<world::ChunkCoordinate> expected{{world::Sheet::Main, last, 0}, {world::Sheet::Main, 0, 0}};
 	EXPECT_EQ(drawn, expected);
 	EXPECT_EQ(frame.origin(expected.front()), glm::vec2(-world::kChunkWorldSize, 0.0F));
+}
+
+// A placed chunk held out of view comes into view. Until its view lands the ground pass leaves it out, and so the entity
+// pass, which draws only the placed chunks the ground pass drew, draws nothing on it: no tree over ground not drawn. A
+// chunk whose textures on the GPU are still current draws at once, view or not. Once the view lands it draws.
+TEST(ChunkRendererTest, NoEntityDrawsOnAChunkTheGroundPassLeftOut) {
+	const world::WorldGrid::Scope grid{world::test::earthSheet()};
+	world::ChunkManager			  manager(std::make_unique<world::MockWorldSampler>(12345), world::grove::CanopyCover{}, 1);
+	manager.setLoadRadius(0);
+	manager.setUnloadRadius(0);
+	const world::WorldPoint		 camera = world::WorldPoint{} + glm::dvec2(256.0, 256.0);
+	const world::ChunkCoordinate home = camera.chunk();
+	const std::vector			 held{home};
+	manager.hold(world::HoldKind::Building, held);
+	manager.update(world::WorldPoint{} + glm::dvec2(-100000.0, -100000.0));
+	manager.finishPendingGeneration();
+	manager.markPlaced(home);
+	ASSERT_TRUE(manager.placed(home));
+
+	// The one worker is held by this gate, so the view job queued when the camera arrives waits.
+	std::promise<void>			   open;
+	const std::shared_future<void> opened = open.get_future().share();
+	std::promise<void>			   started;
+	world::ChunkJob<int>		   gate = manager.jobs().submit<int>(world::ChunkJobPriority::View, [opened, &started]() {
+		  started.set_value();
+		  opened.wait();
+		  return 0;
+	  });
+	started.get_future().wait();
+	manager.update(camera);
+	ASSERT_EQ(manager.viewChunks(), held);
+
+	const auto					  noTextures = [](const world::Chunk&) { return false; };
+	const worldview::ChunksToDraw waiting = worldview::chunksToDraw(manager, noTextures);
+	EXPECT_TRUE(waiting.ready.empty()) << "drawn before its view arrived";
+	EXPECT_TRUE(waiting.placedReady.empty()) << "its entities would stand over ground not drawn";
+	EXPECT_EQ(waiting.awaitingView, 1U);
+
+	const worldview::ChunksToDraw cached = worldview::chunksToDraw(manager, [](const world::Chunk&) { return true; });
+	ASSERT_EQ(cached.ready.size(), 1U) << "textures still current on the GPU draw at once";
+	EXPECT_TRUE(cached.placedReady.contains(home));
+
+	open.set_value();
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+	while (manager.getChunk(home)->view() == nullptr && std::chrono::steady_clock::now() < deadline) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		manager.update(camera);
+	}
+	const worldview::ChunksToDraw drawn = worldview::chunksToDraw(manager, noTextures);
+	ASSERT_EQ(drawn.ready.size(), 1U);
+	EXPECT_EQ(drawn.ready.front(), manager.getChunk(home));
+	EXPECT_TRUE(drawn.placedReady.contains(home));
+	EXPECT_EQ(drawn.awaitingView, 0U);
+	gate.wait();
 }

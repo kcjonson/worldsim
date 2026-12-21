@@ -13,9 +13,16 @@ namespace world {
 /// What happened to a chunk.
 enum class ChunkChangeKind : uint8_t {
 	GroundReady,   ///< Generated: getChunk hands it out from now on.
-	GroundRebuilt, ///< Its ground was built again in place (ChunkManager::rebuildGround), its polygon version bumped.
+	GroundRebuilt, ///< Its ground was built again in place (ChunkManager::rebuildGround), its polygon version bumped. A chunk
+				   ///< in view gets its view built again; a drawing cache rebuilds what it holds for it.
 	Placed,		   ///< Its placed entities were handed over (ChunkManager::markPlaced).
 	Unloaded,	   ///< A generated chunk unloaded, placed or not; its ground and its placed state went with it.
+	/// The camera's View hold took it: it joined viewChunks(), and stays in view or in the camera's trail until ViewLeft.
+	/// Its ground may not be ready yet. A drawing cache builds a chunk's draw data from here and keeps it until ViewLeft.
+	ViewEntered,
+	/// The View hold gave it back: it left the camera's trail, and drawing caches drop what they built for it. Comes before
+	/// the chunk's Unloaded when nothing else holds it.
+	ViewLeft,
 };
 
 struct ChunkChange {

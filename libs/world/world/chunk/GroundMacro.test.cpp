@@ -142,22 +142,22 @@ namespace world {
 		auto				   generated = [&](ChunkCoordinate coord) {
 			  auto chunk = std::make_unique<Chunk>(coord, sampler.sampleChunk(coord), sampler.getWorldSeed(), test::earthSheet(), cover);
 			  chunk->generate();
-			  return chunk;
+			  return chunk->buildView().groundMacro;
 		};
-		const auto	  self = generated({Sheet::Main, 0, 0});
-		const auto	  east = generated({Sheet::Main, 1, 0});
-		const auto	  south = generated({Sheet::Main, 0, 1});
-		const int32_t last = kGroundMacroSide - 1;
+		const std::vector<uint8_t> self = generated({Sheet::Main, 0, 0});
+		const std::vector<uint8_t> east = generated({Sheet::Main, 1, 0});
+		const std::vector<uint8_t> south = generated({Sheet::Main, 0, 1});
+		const int32_t			   last = kGroundMacroSide - 1;
 		for (int32_t k = 0; k < kGroundMacroSide; ++k) {
-			EXPECT_EQ(texel(self->groundMacro(), last, k)[3], texel(east->groundMacro(), 0, k)[3]) << "row " << k;
-			EXPECT_EQ(texel(self->groundMacro(), k, last)[3], texel(south->groundMacro(), k, 0)[3]) << "column " << k;
+			EXPECT_EQ(texel(self.data(), last, k)[3], texel(east.data(), 0, k)[3]) << "row " << k;
+			EXPECT_EQ(texel(self.data(), k, last)[3], texel(south.data(), k, 0)[3]) << "column " << k;
 		}
 
 		size_t open = 0;
 		size_t floor = 0;
 		for (size_t t = 3; t < kGroundMacroBytes; t += 4) {
-			open += self->groundMacro()[t] == 0 ? 1 : 0;
-			floor += self->groundMacro()[t] >= 128 ? 1 : 0;
+			open += self[t] == 0 ? 1 : 0;
+			floor += self[t] >= 128 ? 1 : 0;
 		}
 		EXPECT_GT(open, kGroundMacroBytes / 4 / 20);
 		EXPECT_GT(floor, kGroundMacroBytes / 4 / 20);
