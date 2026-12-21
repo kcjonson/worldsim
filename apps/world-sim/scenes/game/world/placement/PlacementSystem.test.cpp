@@ -30,6 +30,7 @@
 #include <ecs/systems/UseRoom.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/SyntheticWorldSampler.h>
+#include <ecs/components/ChunkHolder.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 #include <world/rendering/PackagedLayout.h>
 
@@ -42,6 +43,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
@@ -273,6 +275,46 @@ TEST_F(PlacementFordTest, ShippedBoxReachingIntoTheFordIsRefusedAndOnTheBankIsAc
 	const float bank = kCreekY + kCreekHalfWidthMeters;
 	EXPECT_FALSE(placement->footprintBuildableNow("StorageBox", pointFromLanding({10.0F, bank + 0.15F}), 0));
 	EXPECT_TRUE(placement->footprintBuildableNow("StorageBox", pointFromLanding({10.0F, bank + 0.5F}), 0));
+}
+
+// A storage container set up 3 km from every mover, as the dev spawn sets one up, holds its chunk: the chunk generates
+// with nothing else near and stays once the camera has been over it and left.
+TEST_F(PlacementFordTest, AFarStorageContainerHoldsItsChunkWithNoMoverNear) {
+	ASSERT_TRUE(assets::loadTestViewConfig()) << "a parts def is read under the view config";
+	const std::filesystem::path xml = test_support::repoRoot() / "assets" / "world" / "storage" / "StorageBox" / "StorageBox.xml";
+	ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(xml.string(), assets::AssetChecks::Game));
+	world::ChunkManager		chunks(std::make_unique<world::SyntheticWorldSampler>(7, world::SyntheticMap{}));
+	const world::WorldPoint away = ecs::test::pointFromLanding(glm::vec2{-100000.0F, -100000.0F});
+	chunks.setLoadRadius(0);
+	chunks.setUnloadRadius(0);
+	chunks.update(away);
+	seen.world.chunkHolds().attach(&chunks);
+
+	const world::WorldPoint at = ecs::test::pointFromLanding(glm::vec2{3000.0F, 3000.0F});
+	const ecs::EntityID		box = placement->spawnEntity("StorageBox", at, 0);
+	chunks.update(away);
+	chunks.finishPendingGeneration();
+	chunks.update(away);
+	const ecs::ChunkHolder* holder = seen.world.getComponent<ecs::ChunkHolder>(box);
+	EXPECT_TRUE(holder != nullptr && holder->kind == world::HoldKind::Furniture);
+	EXPECT_TRUE(chunks.heldBy(at.chunk(), world::HoldKind::Furniture));
+	EXPECT_TRUE(chunks.groundReady(at.chunk()));
+
+	chunks.update(at);
+	chunks.update(away);
+	EXPECT_TRUE(chunks.groundReady(at.chunk())) << "the camera gone, the storage container keeps it";
+	seen.world.chunkHolds().attach(nullptr);
+}
+
+// A plain piece of furniture, neither a station nor a storage container, holds the chunks under it as Furniture.
+TEST_F(PlacementFordTest, PlainFurnitureHoldsItsChunk) {
+	const world::WorldPoint at = pointFromLanding({10.0F, kCreekY - 8.0F});
+	const ecs::EntityID		box = placement->spawnEntity(kBox, at, 0);
+	const ecs::ChunkHolder* holder = seen.world.getComponent<ecs::ChunkHolder>(box);
+	EXPECT_TRUE(holder != nullptr && holder->kind == world::HoldKind::Furniture);
+	const std::span<const world::ChunkCoordinate> held = seen.world.chunkHolds().chunksOf(box);
+	EXPECT_NE(std::ranges::find(held, at.chunk()), held.end());
+	EXPECT_TRUE(seen.world.chunkHolds().strayHolders(seen.world).empty());
 }
 
 // A storage container's rules start as the categories its definition lists, set up or still in its crate: the

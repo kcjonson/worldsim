@@ -8,7 +8,9 @@
 #include "scenes/game/world/WorldPointer.h"
 #include "UserSettings.h"
 
+#include <ecs/ChunkHolds.h>
 #include <ecs/EntityPosition.h>
+#include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
 #include <ecs/components/Location.h>
 #include <assets/AssetRegistry.h>
@@ -1653,6 +1655,113 @@ TEST_F(DrawingCloseTest, AChainMustAttachAtTwoPoints) {
 	place({{8.0F, 2.0F}});
 	EXPECT_EQ(drawing->status().pointCount, 3);
 	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, 1e-3F);
+}
+
+// A blueprint grown across a chunk border holds the chunk it now reaches, though its Location stays where it was: the
+// reshape lays its footprint again, not only its position.
+TEST_F(DrawingCloseTest, ABlueprintGrownAcrossAChunkBorderHoldsTheNewChunk) {
+	drawing->activateFoundationTool();
+	for (const glm::vec2 corner : {glm::vec2{-12.0F, 2.0F}, glm::vec2{-4.0F, 2.0F}, glm::vec2{-4.0F, 10.0F}, glm::vec2{-12.0F, 10.0F}}) {
+		click(corner);
+	}
+	click({-12.0F, 2.0F});
+	ASSERT_EQ(drawing->world().foundations().size(), 1U) << lastToast();
+	const construction::FoundationId target = drawing->world().foundations().front().id;
+	const ecs::EntityID				 site = drawing->world().get(target)->entity;
+	const world::ChunkCoordinate	 west = ecs::test::fromLanding(-4.0F, 4.0F).chunk();
+	const world::ChunkCoordinate	 east = ecs::test::fromLanding(2.0F, 4.0F).chunk();
+	ASSERT_NE(west, east);
+	const auto holds = [&](world::ChunkCoordinate chunk) {
+		const std::span<const world::ChunkCoordinate> held = seen.world.chunkHolds().chunksOf(site);
+		return std::ranges::find(held, chunk) != held.end();
+	};
+	ASSERT_EQ(seen.world.getComponent<ecs::ChunkHolder>(site)->kind, world::HoldKind::Site);
+	EXPECT_TRUE(holds(west));
+	EXPECT_FALSE(holds(east));
+
+	const auto outcome = drawing->applyModify(target, pointsFromLanding({{-4.0F, 4.0F}, {2.0F, 4.0F}, {2.0F, 8.0F}, {-4.0F, 8.0F}}), false);
+	ASSERT_TRUE(outcome.ok) << outcome.reason;
+	ASSERT_EQ(seen.world.getComponent<ecs::Location>(site)->point.chunk(), west) << "its Location stays west of the border";
+	EXPECT_TRUE(holds(east)) << "the grown part's chunk";
+	EXPECT_TRUE(holds(west));
+	EXPECT_TRUE(seen.world.chunkHolds().strayHolders(seen.world).empty());
+}
+
+namespace {
+
+	// Whether `entity`'s hold takes in `chunk`.
+	bool holdsChunk(const ecs::World& world, ecs::EntityID entity, world::ChunkCoordinate chunk) {
+		const std::span<const world::ChunkCoordinate> held = world.chunkHolds().chunksOf(entity);
+		return std::ranges::find(held, chunk) != held.end();
+	}
+
+} // namespace
+
+// A foundation site 2 m short of a chunk border, where a trunk 4 m across could stand over the border with its foot on
+// the site: the site's scan reads the chunk past the border, so the site holds it too, until it is built.
+TEST_F(DrawingCloseTest, ASiteHoldsTheChunksItsScanReadsAndOnlyItsOutlineOnceBuilt) {
+	assets::AssetDefinition trunk;
+	trunk.defName = "Test_DrawingWideTrunk";
+	trunk.setCollisionAllClasses({.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {2.0F, 2.0F}});
+	assets::AssetRegistry::Get().registerTestDefinition(trunk);
+	ASSERT_GT(ecs::siteScanReachMeters(), 2.0F);
+
+	drawing->activateFoundationTool();
+	for (const glm::vec2 corner : {glm::vec2{-12.0F, 2.0F}, glm::vec2{-2.0F, 2.0F}, glm::vec2{-2.0F, 10.0F}, glm::vec2{-12.0F, 10.0F}}) {
+		click(corner);
+	}
+	click({-12.0F, 2.0F});
+	ASSERT_EQ(drawing->world().foundations().size(), 1U) << lastToast();
+	const ecs::EntityID			 site = drawing->world().foundations().front().entity;
+	const world::ChunkCoordinate east = ecs::test::fromLanding(2.0F, 4.0F).chunk();
+	ASSERT_NE(ecs::test::fromLanding(-2.0F, 4.0F).chunk(), east);
+	EXPECT_EQ(seen.world.getComponent<ecs::ChunkHolder>(site)->kind, world::HoldKind::Site);
+	EXPECT_TRUE(holdsChunk(seen.world, site, east)) << "the scan band crosses the border";
+
+	// Built, it never scans again: it holds only the chunks under its plain outline.
+	seen.world.getSystem<ecs::ConstructionSystem>().setFreeBuild(true);
+	for (int frame = 0; frame < 30; ++frame) {
+		seen.world.update(0.016F);
+	}
+	ASSERT_EQ(seen.world.getComponent<ecs::StructureBlueprint>(site)->phase, ecs::StructureBlueprint::BuildPhase::Complete);
+	EXPECT_EQ(seen.world.getComponent<ecs::ChunkHolder>(site)->kind, world::HoldKind::Building);
+	const std::vector<world::ChunkCoordinate> underOutline =
+		world::WorldGrid::active().chunksCovering(ecs::test::fromLanding(-12.0F, 2.0F), glm::dvec2{10.0, 8.0});
+	const std::span<const world::ChunkCoordinate> held = seen.world.chunkHolds().chunksOf(site);
+	EXPECT_EQ(std::vector<world::ChunkCoordinate>(held.begin(), held.end()), underOutline);
+	EXPECT_FALSE(holdsChunk(seen.world, site, east)) << "built, the neighbour past the border is given back";
+	EXPECT_TRUE(seen.world.chunkHolds().strayHolders(seen.world).empty());
+	assets::AssetRegistry::Get().clearDefinitions();
+}
+
+// A wall across a chunk border holds the chunks on both sides; built, its site's hold becomes a Building's.
+TEST_F(DrawingCloseTest, AWallAcrossABorderHoldsBothChunksAndIsABuildingOnceBuilt) {
+	const construction::FoundationId host = builtFloor({{-10.0F, -10.0F}, {10.0F, -10.0F}, {10.0F, 10.0F}, {-10.0F, 10.0F}});
+	ASSERT_GT(drawing->devCommitWalls(pointsFromLanding({{-6.0F, 0.0F}, {6.0F, 0.0F}}), "Wood", "Standard", host, false).committed, 0);
+	ASSERT_EQ(drawing->world().segments().size(), 1U);
+	const ecs::EntityID			 wall = drawing->world().segments().front().entity;
+	const world::ChunkCoordinate west = ecs::test::fromLanding(-6.0F, 0.0F).chunk();
+	const world::ChunkCoordinate east = ecs::test::fromLanding(6.0F, 0.0F).chunk();
+	ASSERT_NE(west, east);
+	const ecs::ChunkHolder* holder = seen.world.getComponent<ecs::ChunkHolder>(wall);
+	ASSERT_NE(holder, nullptr);
+	EXPECT_EQ(holder->kind, world::HoldKind::Site);
+	EXPECT_TRUE(holdsChunk(seen.world, wall, west));
+	EXPECT_TRUE(holdsChunk(seen.world, wall, east));
+	const ecs::Footprint laid = holder->footprint;
+
+	// Free build completes every blueprint on the system's next pass, one in every 30 frames.
+	seen.world.getSystem<ecs::ConstructionSystem>().setFreeBuild(true);
+	for (int frame = 0; frame < 30; ++frame) {
+		seen.world.update(0.016F);
+	}
+	ASSERT_EQ(seen.world.getComponent<ecs::StructureBlueprint>(wall)->phase, ecs::StructureBlueprint::BuildPhase::Complete);
+	holder = seen.world.getComponent<ecs::ChunkHolder>(wall);
+	EXPECT_EQ(holder->kind, world::HoldKind::Building);
+	EXPECT_EQ(holder->footprint, laid);
+	EXPECT_TRUE(holdsChunk(seen.world, wall, west));
+	EXPECT_TRUE(holdsChunk(seen.world, wall, east));
+	EXPECT_TRUE(seen.world.chunkHolds().strayHolders(seen.world).empty());
 }
 
 TEST_F(DrawingCloseTest, ACutFromABlueprintReshapesIt) {

@@ -2153,7 +2153,7 @@ namespace {
 			}
 
 			// Re-package in place: nullopt target = awaiting the player's spot pick. Inventory stays put.
-			ecsWorld->addComponent<ecs::Packaged>(furnitureSel->entityId, ecs::Packaged{std::nullopt, false});
+			ecs::package(*ecsWorld, furnitureSel->entityId, ecs::Packaged{std::nullopt, false});
 
 			// Reuse the exact relocation pipeline a packaged item's [Place] button uses.
 			orderTool.leave();

@@ -126,6 +126,11 @@ namespace ecs {
 	[[nodiscard]] ConstructionDecision
 	decideConstructionPhase(const StructureBlueprint& blueprint, bool footprintClear, bool materialsComplete);
 
+	/// How far past a foundation site's ring its scan for blockers reads: the farthest any placed collider reaches, so a
+	/// trunk standing outside with its foot on the site is found. A site holds its chunks out to it, so no chunk its scan
+	/// reads unloads under it.
+	[[nodiscard]] float siteScanReachMeters();
+
 	/// ConstructionSystem - foundation lifecycle goal source (see file header).
 	class ConstructionSystem : public ISystem {
 	  public:

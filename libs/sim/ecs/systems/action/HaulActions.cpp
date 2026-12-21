@@ -5,6 +5,7 @@
 #include "../../StorageChanges.h"
 #include "../../PointText.h"
 #include "../../StoreOrDrop.h"
+#include "../../ChunkHolding.h"
 #include "../../EntityPosition.h"
 #include "../../World.h"
 #include "../../components/Action.h"
@@ -257,19 +258,13 @@ namespace ecs {
 		}
 		// Position and turn both come from the task's copy of the target, so a crate re-targeted since is installed
 		// at one target, never half of each.
-		if (auto* rotation = world->getComponent<Rotation>(packagedEntity); rotation != nullptr && installed.targetRotation.has_value()) {
-			rotation->radians = *installed.targetRotation;
-		}
-		if (world->hasComponent<Location>(packagedEntity)) {
-			setPosition(*world, packagedEntity, installed.targetPosition);
-			LOG_INFO(
-				Engine,
-				"[Action] Placed entity %llu at %s",
-				static_cast<unsigned long long>(installed.packagedEntityId),
-				pointText(installed.targetPosition).c_str()
-			);
-		}
-		world->removeComponent<Packaged>(packagedEntity);
+		install(*world, packagedEntity, installed.targetPosition, installed.targetRotation);
+		LOG_INFO(
+			Engine,
+			"[Action] Placed entity %llu at %s",
+			static_cast<unsigned long long>(installed.packagedEntityId),
+			pointText(installed.targetPosition).c_str()
+		);
 		return true;
 	}
 
