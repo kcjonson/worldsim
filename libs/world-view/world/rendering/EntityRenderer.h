@@ -1,9 +1,10 @@
 #pragma once
 
 // EntityRenderer - Renders placed entities on top of chunk tiles.
-// Uses view frustum culling for efficiency.
+// Uses view frustum culling for efficiency, and draws only the chunks in view (ChunkManager::viewChunks):
+// what drawing a chunk holds is built when it enters the view and dropped when it leaves the trail (ViewBakes).
 //
-// This class is a thin orchestrator: it owns shared state (the frame counter
+// This class is a thin orchestrator: it owns shared state (the view's bakes
 // and the per-frame metrics) and delegates each render path to a
 // dedicated sub-renderer.
 
@@ -13,11 +14,13 @@
 #include "assets/placement/RenderContext.h"
 #include "assets/placement/WorldDepthSort.h"
 #include "world/chunk/ChunkCoordinate.h"
+#include "world/chunk/ChunkManager.h"
 #include "world/rendering/BakedChunkRenderer.h"
 #include "world/rendering/FloorViews.h"
 #include "world/rendering/GroundcoverRenderer.h"
 #include "world/rendering/InstancedEntityRenderer.h"
 #include "world/rendering/RenderStats.h"
+#include "world/rendering/ViewBakes.h"
 #include "world/rendering/SelectionOutline.h"
 #include "world/rendering/WallViews.h"
 
@@ -31,7 +34,8 @@ namespace worldview {
 /// Groups entities by asset type and batches them for efficient rendering.
 class EntityRenderer {
   public:
-	EntityRenderer();
+	/// Draws what `executor` places in `chunks`' view. `templates` is what a bake job draws a static with.
+	EntityRenderer(world::ChunkManager& chunks, const assets::PlacementExecutor& executor, assets::TemplateLookup templates = registryTemplates());
 
 	/// Destructor - releases GPU resources
 	~EntityRenderer();
@@ -42,15 +46,15 @@ class EntityRenderer {
 	EntityRenderer(EntityRenderer&&) = delete;
 	EntityRenderer& operator=(EntityRenderer&&) = delete;
 
-	/// Render entities from placed chunks plus additional dynamic entities
-	/// @param executor PlacementExecutor containing entity data
-	/// @param placedChunks The chunk manager's placed chunks (ChunkManager::placedChunks)
+	/// Follow the view (ViewBakes), then render the entities placed in the chunks in view that the ground pass drew, plus
+	/// additional dynamic entities
+	/// @param groundDrawn The placed chunks the frame's ground pass drew (ChunkRenderer::placedChunksDrawn): no entity
+	/// stands over ground not drawn
 	/// @param dynamicEntities Additional entities to render (e.g., from ECS)
 	/// @param dynamicOrigin The chunk the dynamic entities' positions are measured from
 	/// @param drawBound What the frame can show, in the render frame; every path culls to it as to the view
 	/// @param frame The render frame (world-coordinates.md section 7)
-	void render(const assets::PlacementExecutor& executor,
-				const std::unordered_set<world::ChunkCoordinate>& placedChunks,
+	void render(const std::unordered_set<world::ChunkCoordinate>& groundDrawn,
 				const std::vector<assets::EntitySprite>& dynamicEntities,
 				world::ChunkCoordinate dynamicOrigin,
 				const assets::DrawBound& drawBound,
@@ -69,6 +73,8 @@ class EntityRenderer {
 	[[nodiscard]] uint32_t lastUprightTriangleCount() const { return m_lastUprightTriangleCount; }
 	[[nodiscard]] uint32_t lastUprightOverlapSplits() const { return m_lastUprightOverlapSplits; }
 	[[nodiscard]] uint32_t lastItemDrawCallCount() const { return m_lastItemDrawCallCount; }
+	/// The chunks last frame's walks visited (RenderStats::chunksWalked)
+	[[nodiscard]] uint32_t lastChunksWalked() const { return lastWalked; }
 	/// The detail levels last frame's upright stream drew, and the level requests still pending
 	[[nodiscard]] const InstancedEntityRenderer::LevelStats& lastUprightLevels() const { return instancedDynamic.levelStats(); }
 
@@ -85,14 +91,12 @@ class EntityRenderer {
 	/// The renderer of the upright stream, whose item view cache the placement ghost draws from.
 	[[nodiscard]] InstancedEntityRenderer& itemViews() { return instancedDynamic; }
 
-	/// Upload a CPU-baked chunk mesh (from a worker thread bake) to the GPU.
-	/// Call on the render thread; replaces any existing baked data for the chunk.
-	void uploadBakedChunk(const world::ChunkCoordinate& coord, assets::BakedChunkCPUData&& cpuData);
+	/// For a loading scene, once a frame: follow the view and upload every bake that has arrived, unbudgeted. True once
+	/// every placed chunk in view is baked and uploaded.
+	[[nodiscard]] bool bakeView();
 
-	/// Queue a CPU-baked chunk mesh for budgeted upload (a few sub-chunks per
-	/// frame, processed inside render). Avoids multi-ms frame spikes when
-	/// several chunk bakes complete at once while scrolling.
-	void queueBakedChunk(const world::ChunkCoordinate& coord, assets::BakedChunkCPUData&& cpuData);
+	/// The view's bakes, for the tests and the dev views.
+	[[nodiscard]] const ViewBakes& viewBakes() const { return bakes; }
 
 	/// Follows the world, the work done on its walls (read from `entities`), the look, and the running configs with
 	/// the wall views, before the committed pass, which draws flat every graph whose view could not be built
@@ -122,6 +126,10 @@ class EntityRenderer {
 	void setSelectionOutline(SelectionOutline o) { instancedDynamic.setSelectionOutline(std::move(o)); }
 
   private:
+	/// Takes the view's changes since the last call: drops what the chunks that left hold, and queues the bakes that
+	/// arrived for upload.
+	void followView();
+
 	uint32_t m_lastEntityCount = 0;
 	uint32_t m_lastDrawCallCount = 0;
 	uint32_t m_lastTriangleCount = 0;
@@ -129,7 +137,13 @@ class EntityRenderer {
 	uint32_t m_lastUprightTriangleCount = 0;
 	uint32_t m_lastUprightOverlapSplits = 0;
 	uint32_t m_lastItemDrawCallCount = 0;
-	uint64_t frameCounter = 0;  // Incremented each render call (for LRU tracking)
+	uint32_t lastWalked = 0;
+	/// The frame's chunks to draw, kept to reuse its storage.
+	std::vector<world::ChunkCoordinate> placedInView;
+
+	world::ChunkManager&			 chunks;
+	const assets::PlacementExecutor& executor;
+	ViewBakes						 bakes;
 
 	// --- Path sub-renderers (owned by value) ---
 	BakedChunkRenderer		 baked;

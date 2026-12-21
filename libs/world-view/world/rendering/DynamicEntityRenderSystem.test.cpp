@@ -30,7 +30,6 @@
 
 #include <array>
 #include <cstdint>
-#include <unordered_set>
 #include <vector>
 #include <memory>
 #include <span>
@@ -41,6 +40,8 @@
 #include <cedar/backend/NullBackend.h>
 #include <cedar/primitives/Primitives.h>
 #include <world/camera/WorldCamera.h>
+#include <world/chunk/ChunkManager.h>
+#include <world/chunk/SyntheticWorldSampler.h>
 
 namespace {
 
@@ -475,14 +476,12 @@ TEST_F(DynamicEntityTranslationTest, TheSameThingsHandCedarTheSameDrawsAtAnyWhol
 
 		// The outline's keys are its owner's in the stream, bit for bit.
 		const assets::PlacementExecutor					 executor(assets::AssetRegistry::Get());
-		const std::unordered_set<world::ChunkCoordinate> placedChunks;
 		const assets::DrawBound							 bound = assets::DrawBound::everywhere();
 		const assets::RenderContext						 context{
 									 .executor = executor,
-									 .placedChunks = placedChunks,
+									 .viewChunks = {},
 									 .dynamicEntities = &records,
 									 .frame = frame,
-									 .frameCounter = 1,
 									 .drawBound = bound,
 									 .dynamicOrigin = frame.origin(render.renderDataOrigin()),
 		 };
@@ -500,10 +499,11 @@ TEST_F(DynamicEntityTranslationTest, TheSameThingsHandCedarTheSameDrawsAtAnyWhol
 		}
 
 		// What the renderer hands cedar.
-		worldview::EntityRenderer renderer;
+		world::ChunkManager		  chunks(std::make_unique<world::SyntheticWorldSampler>(1, world::SyntheticMap{}));
+		worldview::EntityRenderer renderer(chunks, executor);
 		renderer.setSelectionOutline(outline);
 		backend->clearRecord();
-		renderer.render(executor, placedChunks, records, render.renderDataOrigin(), bound, frame);
+		renderer.render(chunks.placedChunks(), records, render.renderDataOrigin(), bound, frame);
 		cedar::Primitives::flush();
 		std::vector<HandedToCedar> handed;
 		for (const cedar::backend::NullBackend::RecordedDraw& draw : backend->draws()) {

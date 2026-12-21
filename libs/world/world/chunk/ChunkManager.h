@@ -46,6 +46,12 @@ class ChunkManager {
 	/// The camera's load radius while a landing loads, in chunks round the drop's.
 	static constexpr int32_t kLandingLoadRadius = 1;
 
+	/// A chunk's work that throws (its generation, its view, a drawing's bake) is tried this many times in all, waiting
+	/// retryWaitFrames(attempts made) before each new try: 30 frames after the first failure, 60 after the second, so
+	/// work that keeps throwing never fills the queue.
+	static constexpr int32_t kRetryAttempts = 3;
+	[[nodiscard]] static constexpr int32_t retryWaitFrames(int32_t attemptsMade) { return 30 << (attemptsMade - 1); }
+
 	/// Create a chunk manager with the given world sampler; its chunks lay the forest floor by
 	/// `canopyCover` (none by default). Chunk work runs on `workerCount` workers.
 	explicit ChunkManager(
@@ -200,9 +206,6 @@ class ChunkManager {
 		int32_t attempts = 0;
 		int32_t framesLeft = 0;
 	};
-
-	/// How many times a held chunk's generation is tried before the manager gives up on it.
-	static constexpr int32_t kGenerationAttempts = 3;
 
 	/// Held chunks whose generation threw, each waiting for its next attempt; a chunk past its last is not here.
 	std::unordered_map<ChunkCoordinate, GenerationRetry> generationRetries;

@@ -418,9 +418,8 @@ namespace world {
 				LOG_ERROR(
 					Engine, "Chunk (%d, %d) failed to build its view (attempt %d): %s", coord.column(), coord.row(), build.attempts, failure.what()
 				);
-				if (build.attempts < kGenerationAttempts) {
-					constexpr int32_t kFirstWaitFrames = 30;
-					viewRetries[coord] = {build.attempts, kFirstWaitFrames << (build.attempts - 1)};
+				if (build.attempts < kRetryAttempts) {
+					viewRetries[coord] = {build.attempts, retryWaitFrames(build.attempts)};
 				}
 			}
 		}
@@ -444,13 +443,11 @@ namespace world {
 
 	void ChunkManager::retryGeneration(ChunkCoordinate coord, int32_t attemptsMade) {
 		assert(holdRecords.contains(coord) && "a chunk nothing holds is not generating");
-		if (attemptsMade >= kGenerationAttempts) {
+		if (attemptsMade >= kRetryAttempts) {
 			LOG_ERROR(Engine, "Chunk (%d, %d) gave up after %d attempts; it stays unloaded while it is held", coord.column(), coord.row(), attemptsMade);
 			return;
 		}
-		// 30 frames after the first failure, 60 after the second: a sampler that keeps throwing never fills the queue.
-		constexpr int32_t kFirstWaitFrames = 30;
-		generationRetries[coord] = {attemptsMade, kFirstWaitFrames << (attemptsMade - 1)};
+		generationRetries[coord] = {attemptsMade, retryWaitFrames(attemptsMade)};
 	}
 
 	void ChunkManager::startDueRetries(bool now) {

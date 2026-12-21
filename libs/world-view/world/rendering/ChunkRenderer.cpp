@@ -248,8 +248,9 @@ namespace worldview {
 		return draw;
 	}
 
-	ChunkRenderer::ChunkRenderer(const GroundTileBank& tiles)
-		: groundTiles(&tiles) {}
+	ChunkRenderer::ChunkRenderer(const GroundTileBank& tiles, world::ChunkManager& chunkManager)
+		: groundTiles(&tiles),
+		  changes(chunkManager.subscribe()) {}
 
 	bool ChunkRenderer::initGL() {
 		if (glInitAttempted) {
@@ -460,7 +461,7 @@ namespace worldview {
 
 	ChunkRenderer::ChunkTextures& ChunkRenderer::ensureTextures(const world::Chunk& chunk, const world::ChunkView* view) {
 		ChunkTextures& entry = textureCache[chunk.coordinate()];
-		entry.lastAccessFrame = frameCounter;
+		entry.drawnFrame = frameCounter;
 		if (view == nullptr) {
 			return entry;
 		}
@@ -544,7 +545,7 @@ namespace worldview {
 		return {
 			.tiles = cached->second.tileData.isValid() ? kChunkTileBytes : 0,
 			.water = cached->second.waterBytes,
-			.drawnLastFrame = cached->second.lastAccessFrame == frameCounter
+			.drawnLastFrame = cached->second.drawnFrame == frameCounter
 		};
 	}
 
@@ -564,23 +565,19 @@ namespace worldview {
 		return total;
 	}
 
-	void ChunkRenderer::evictStaleTextures() {
-		if (textureCache.size() <= kMaxCachedTextures) {
-			return;
-		}
-
-		std::vector<std::pair<world::ChunkCoordinate, uint64_t>> byAge;
-		byAge.reserve(textureCache.size());
-		for (const auto& [coord, entry] : textureCache) {
-			if (entry.lastAccessFrame != frameCounter) { // never evict chunks drawn this frame
-				byAge.emplace_back(coord, entry.lastAccessFrame);
+	void ChunkRenderer::followChanges() {
+		for (const world::ChunkChange& change : changes->take()) {
+			switch (change.kind) {
+				case world::ChunkChangeKind::ViewLeft:
+				case world::ChunkChangeKind::Unloaded:
+					textureCache.erase(change.coordinate);
+					break;
+				case world::ChunkChangeKind::GroundReady:
+				case world::ChunkChangeKind::GroundRebuilt: // its textures are keyed by its versions and refresh themselves
+				case world::ChunkChangeKind::Placed:
+				case world::ChunkChangeKind::ViewEntered:
+					break;
 			}
-		}
-		std::sort(byAge.begin(), byAge.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
-
-		size_t toEvict = std::min(byAge.size(), kEvictionBatchSize);
-		for (size_t i = 0; i < toEvict; ++i) {
-			textureCache.erase(byAge[i].first);
 		}
 	}
 
@@ -690,15 +687,14 @@ namespace worldview {
 		glUniform1f(loc.groundBlendGainK, groundBlendGainK(groundLook.blendGain, screenPixelsPerMeter));
 	}
 
-	void ChunkRenderer::render(
-		const world::ChunkManager& chunkManager, const assets::DrawBound& drawBound, const assets::RenderFrame& frame
-	) {
+	void ChunkRenderer::render(const world::ChunkManager& chunkManager, const assets::DrawBound& drawBound, const assets::RenderFrame& frame) {
 		const int viewportWidth = frame.viewportWidth();
 		const int viewportHeight = frame.viewportHeight();
 		lastTiles = 0;
 		lastChunks = 0;
 		staleBytesThisFrame = 0;
 		frameCounter++;
+		followChanges();
 
 		// The chunks in view, each cut to the frame by chunkDraw below.
 		ChunksToDraw drawable = chunksToDraw(chunkManager, [this](const world::Chunk& chunk) { return texturesCurrent(chunk); });
@@ -808,8 +804,6 @@ namespace worldview {
 
 		cedar::GLVertexArray::unbind();
 		glActiveTexture(GL_TEXTURE0);
-
-		evictStaleTextures();
 	}
 
 } // namespace worldview
