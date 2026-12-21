@@ -2,7 +2,7 @@
 
 ## Summary
 
-An asset definition (AssetDef) describes one thing that exists in the world: a plant, a rock, an item a colonist carries, a ground surface, a placed station. It names the asset, says how its shape is made (an SVG file, a Lua generator, or upright parts), and adds optional rendering, capability, collision, and placement settings.
+An asset definition (AssetDef) describes one thing that exists in the world: a plant, a rock, an item a colonist carries, a ground surface, a placed station. It names the asset, says how its shape is made (an SVG file, a Lua generator, upright parts, or a skeleton), and adds optional rendering, capability, collision, and placement settings.
 
 ## Where the files live
 
@@ -44,7 +44,15 @@ How the shape is made.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
-| (text) | enum | - | procedural | simple, procedural, parts | no | simple uses SVG files, procedural runs a Lua generator, parts builds a placed item from upright parts. Any other text, or no element, reads as procedural. |
+| (text) | enum | - | procedural | simple, procedural, parts, figure, garment | no | One of the types below. Any other text, or no element, reads as procedural. |
+
+| Type | Shape | Reference |
+|---|---|---|
+| simple | SVG files. | `svgPath`, below |
+| procedural | A Lua generator. | `generator`, below |
+| parts | A placed item built from upright parts. | [Parts elements](#parts-elements) |
+| figure | A creature drawn from a skeleton: joints in metres, posed by clips, wrapped in lofted body parts, and dressed in garments. The colonist is one. | [Figures](figures.md) |
+| garment | One thing a figure wears, as pieces on its bones. | [Garments](garments.md) |
 
 ### role
 
@@ -76,7 +84,7 @@ Source SVG for a simple asset. Repeatable; each element adds one file.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
-| (text) | path | - | - | - | no | Animation clips file (root element `<Motion>`): the walk, work, and sleep clips of a creature drawn from named SVG parts. Format: `docs/technical/vector-graphics/creature-motion.md`. |
+| (text) | path | - | - | - | no | Animation clips file (root element `<Motion>`): the walk, work, and sleep clips of a creature drawn from named SVG parts. Format: `docs/technical/vector-graphics/creature-motion.md`. A figure does not use one; its clips are in its own clips file ([Figures](figures.md#clips-file)). |
 
 ### worldHeight
 
@@ -270,7 +278,7 @@ Age stages of a tree. Replaces variantCount; a def with both drops the block. Ea
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
-| (text) | number list | pixels per metre | - | 1 to 8 numbers above 0, strictly ascending | no | Comma-separated screen densities a mesh is cut for. Read only for a procedural or parts asset; on a simple asset the element is dropped. |
+| (text) | number list | pixels per metre | - | 1 to 8 numbers above 0, strictly ascending | no | Comma-separated screen densities a mesh is cut for. Read only for a procedural, parts, or figure asset; on a simple asset the element is dropped. A figure must have one, and it must list 24 ([Figures](figures.md#detaillevels)). A parts asset's dark outline is at least one screen pixel wide at each listed density of 24 or more, so list 24 and 48 for its outline to match a wall's at every zoom; with no list it has one view and its outline thins as the camera pulls back. |
 
 ### Ground elements
 
@@ -313,6 +321,10 @@ Width plus the absolute offset is at most 1.5 m.
 | amplitude | number | - | 0 | 0 to 1 | no | Strength of the tint; 0 turns it off. |
 | wavelengths | number list | metres | 96,24 | two numbers above 0 | no | Coarse and fine noise wavelengths. |
 
+### Figure and garment elements
+
+A figure def has `<figure>`, `<detailLevels>`, and `<outfit>` elements, and names five data files in its folder; a garment def has a `<garment>`. A `<figure>` or `<garment>` on a def of another type is a load error. Full reference: [Figures](figures.md) and [Garments](garments.md).
+
 ### Parts elements
 
 Read only when assetType is parts. A parts def builds a placed item (a station, storage, or furniture) from upright parts. It may not have `svgPath`, `worldHeight`, `variantCount`, `placement`, `collision`, or `generator`; its size, art, and collider come from its parts. Lengths are metres. A craftable, storage, or Furniture def must be a parts def.
@@ -352,14 +364,104 @@ Both hold shape children: `<around distanceMeters>`, `<circle x y radius>`, `<re
 
 #### usePose
 
-A creature running an action on the item is drawn at a point of the item, playing a motion clip, in place of where it stands and what its action plays. Only a parts def has one.
+A creature running an action on the item plays a clip, in place of the one its action plays, and may be put at a point of the item, turned with it, rested on one of its parts, given a part to lay its hands on, and covered by a cloth while it lies there. Only a parts def has one. An attribute not listed here is a load error, and so is a child other than `<cover>`.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
-| motion | string | - | - | a motion clip's name | yes | Clip the creature plays (`sleep`). |
-| x | number | metres | 0 | - | no | Where it is drawn, in the item's frame, turning with the item as its use areas do. |
-| y | number | metres | 0 | - | no | As x. |
-| turns | bool | - | false | true, false | no | `true` (a bed): the creature is turned with the item and drawn facing down. `false`: it stays upright and faces the item's front, its +y side, to the nearest of the four directions. |
+| motion | string | - | - | a clip's name | yes | Clip the creature plays (`sleep`, `workAtSurface`): a clip of a figure's [clips file](figures.md#clips-file), or of a cutout creature's motion file. |
+| x | number | metres | - | - | no | Where it is drawn, in the item's frame, turning with the item as its use areas do: where the head lies for a lying clip, else where it stands. With neither x nor y, it stays where it walked to; with one, the other is 0. |
+| y | number | metres | - | - | no | As x. |
+| facing | number | degrees | - | - | no | Added to the item's turn to give the creature's. 0 faces the way the item's front (+y) faces; 180 looks at the item from its front. A lying creature's head points away from where it faces. Left out, it turns toward the item. |
+| on | string | - | - | a part's name | no | The part whose top the creature rests on (a bed's mattress). Left out, the ground. The part is placed exactly once. |
+| hands | string | - | - | a part's name | no | The part whose top its hands rest on (a worktop), for a clip with `hands="pinned"`. Each hand goes 0.03 m above the top, 0.15 m either side of the creature's middle, and 0.46 m ahead of it or 0.05 m short of the part's far edge, whichever is nearer. The part is placed exactly once. |
+
+##### cover
+
+A `<cover>` child spreads a cloth over a creature lying on the item: a bed's blanket. It is drawn only while someone lies there. The item's own drawings do not change, so paint the cloth folded or put away on the part for when the item is empty, where the spread cloth will lie over it. An item with no `<cover>` covers nobody. It needs the pose's `on`, `x` and `y`, and `facing`. A `<usePose>` holds one `<cover>` at most, and a `<cover>` holds no child.
+
+The cloth is made by a Lua script, so its shape is yours to change: edit the script, point `script` at your own, or patch the attributes it reads.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| script | path | - | - | - | yes | The Lua script that spreads the cloth, beside the XML or under `@shared/`. |
+| (any other) | string | - | - | - | no | Handed to the script as written. The script says which it reads, and refuses the rest. |
+
+The game's script is `@shared/blanket.lua`. It reads:
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| color | color | - | - | `#RRGGBB` | yes | The cloth. |
+| hemColor | color | - | color | `#RRGGBB` | no | The band along its upper edge. |
+| hemWidth | number | metres | 0.04 | 0 or more | no | Width of that band. 0 draws none. |
+| hemLod | number | pixels a metre | 0 | 0 or more | no | The band is drawn when the camera shows this many pixels a metre or more, as a `data-lod` group is. |
+| upTo | number | - | 0.62 | 0 to 1 | no | How far up the sleeper's spine it is drawn: 0 the hips, 1 the base of the neck. 0.62 is the chest. Each sleeper's is a little lower or higher. |
+| hang | number | metres | 0 | 0 or more | no | How far it hangs down the sides of the part. The height of the part's sides covers them. |
+| foldLod | number | pixels a metre | 24 | 0 or more | no | Its crease lines are drawn from this many pixels a metre. |
+
+**Writing a cover script.** It runs once each time a creature lies down, not every frame, and what it writes is kept and drawn at every zoom and every turn of the item. Everything is in metres in the sleeper's own frame: the origin on the ground under the middle of the head, x across the sleeper, +y toward the feet, +z up. The shared library (`lib.num`, `lib.random`, `lib.color`) is loaded.
+
+| Global | Description |
+|---|---|
+| sleeper.hips, sleeper.neck, sleeper.head | Joints, each `{x, y, z}`. |
+| sleeper.parts | The body's parts as dressed. Each has `bone`, `neck`, `from`, `to`, `limb` and `side` for a limb's, and `sections`: cross-sections `{x, y, z, radius, top}`. |
+| surface.top, surface.outline | The top of the `on` part, and its footprint as `{x, y}` points (its convex hull, for one that is not convex). |
+| params | The other attributes of `<cover>`, as strings. `getFloat(name, default)` and `getString(name, default)` read them. |
+| seed | A number that is the same for one sleeper through one sleep and differs between sleepers, beds, and nights. `math.random` is seeded with it, so random draws give each sleeper their own cloth without it changing from frame to frame. |
+
+| Call | Description |
+|---|---|
+| cloth:flat{points, color, facing, tone, lod} | A flat convex piece. With `facing`, drawn only when that direction is toward the viewer; `tone="face"` shades it by the direction, as the side of a block. |
+| cloth:loft{rings, color, lod} | A solid through cross-sections, rimmed and shaded as a body part is. |
+| cloth:outline{points, closed, facing} | A line in the outline everything has. |
+| cloth:line{points, color, width, closed, lod} | A line of its own colour and width in metres. |
+| cloth:cut{points, facing} | A hole through everything written before it, when `facing` is toward the viewer. |
+| cloth:hide(i) | `sleeper.parts[i]` is not drawn: the cloth is in its place. |
+
+Points are `{x=, y=, z=}`; colours come from `Color.rgba(r, g, b, a)`; `lod` is pixels a metre. A script error, or a key a call does not take, is a load error against the item, and its sleepers then lie uncovered.
+
+A run is on its own: a global the script sets is gone before the next run, the libraries cannot be written to, and `setmetatable` refuses a metatable with `__gc` or `__close`. A run also has a budget of 20,000,000 Lua instructions and 64 MiB of memory, about fifty times what the game's blanket uses. A script that runs past either (a loop that never ends) stops with a script error, reported like any other.
+
+A whole cover, a flat sheet over the lower half of the part in the `<cover>`'s colour:
+
+```lua
+local low, high = { x = 1e9, y = 1e9 }, { x = -1e9, y = -1e9 }
+for _, corner in ipairs(surface.outline) do
+	low.x, low.y = math.min(low.x, corner.x), math.min(low.y, corner.y)
+	high.x, high.y = math.max(high.x, corner.x), math.max(high.y, corner.y)
+end
+local middle = sleeper.hips.y + (math.random() - 0.5) * 0.2 -- each sleeper's a little different
+local top = surface.top + 0.25                               -- clear of the body
+local color = lib.color.hex("color", "#6B7A56")
+cloth:flat({
+	points = {
+		{ x = low.x, y = middle, z = top }, { x = high.x, y = middle, z = top },
+		{ x = high.x, y = high.y, z = top }, { x = low.x, y = high.y, z = top },
+	},
+	color = Color.rgba(color[1], color[2], color[3], 1),
+})
+for number, part in ipairs(sleeper.parts) do
+	if part.limb and part.from.y > middle and part.to.y > middle then
+		cloth:hide(number)
+	end
+end
+```
+
+`facing`, `on`, `hands`, and `<cover>` are read for a [figure](figures.md); a cutout creature takes the clip and the point only. `x` and `y` move where the creature is drawn, not where it walks to, so they suit a pose that leaves the ground (lying in a bed). To choose where a standing creature works, shape the use area: it stands at the point of the area nearest where it came from, 0.3 m in from the area's edge, so an area 0.7 m wide holds it within 0.05 m of the area's middle. The three use poses the game ships:
+
+```xml
+<!-- Straw Bed: lying on the mattress, head 0.18 m in from the head end, which is the bed's -x end, under a
+     wool blanket that hangs down the mattress's 0.14 m sides. -->
+<usePose motion="sleep" x="-0.72" y="0" facing="-90" on="mattress">
+  <cover script="@shared/blanket.lua" color="#6B7A56" hemColor="#8A9670" hemWidth="0.05" hemLod="24" upTo="0.62" hang="0.14"/>
+</usePose>
+
+<!-- Sleeping Spot: on the ground, with no cover. -->
+<usePose motion="sleep" x="-0.6" y="0" facing="-90"/>
+
+<!-- Workbench: standing where he walked to, facing it, hands on the worktop. Its use area is one colonist wide
+     at the middle of its front, so that is where he stands. -->
+<usePose motion="workAtSurface" facing="180" hands="worktop"/>
+```
 
 ## Examples
 

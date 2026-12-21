@@ -10,6 +10,7 @@
 #include <cedar/vector/ArtBuild.h>
 
 #include <glm/common.hpp>
+#include <glm/trigonometric.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
@@ -1263,15 +1264,55 @@ namespace assets {
 		}
 
 		if (const pugi::xml_node usePose = defNode.child("usePose")) {
-			const std::string	   motion = usePose.attribute("motion").as_string();
-			const std::string_view turns = usePose.attribute("turns").as_string("false");
-			const glm::vec2		   point{reader.number(usePose, "x", "<usePose>", 0.0F), reader.number(usePose, "y", "<usePose>", 0.0F)};
-			if (motion.empty()) {
+			AuthoredUsePose pose{.motion = usePose.attribute("motion").as_string()};
+			bool			known = true;
+			for (const pugi::xml_attribute attribute : usePose.attributes()) {
+				const std::string_view name = attribute.name();
+				if (name != "motion" && name != "x" && name != "y" && name != "facing" && name != "on" && name != "hands") {
+					reader.error("<usePose>", "<usePose> " + std::string(name) + " is not read; it takes motion, x, y, facing, on, and hands");
+					known = false;
+				}
+			}
+			if (usePose.attribute("x") || usePose.attribute("y")) {
+				pose.point = glm::vec2{reader.number(usePose, "x", "<usePose>", 0.0F), reader.number(usePose, "y", "<usePose>", 0.0F)};
+			}
+			if (usePose.attribute("facing")) {
+				pose.facingDegrees = reader.number(usePose, "facing", "<usePose>", 0.0F);
+			}
+			pose.on = usePose.attribute("on").as_string();
+			pose.hands = usePose.attribute("hands").as_string();
+			for (const pugi::xml_node child : usePose.children()) {
+				if (child.type() == pugi::node_element && std::string_view(child.name()) != "cover") {
+					reader.error("<usePose>", "<usePose> holds <" + std::string(child.name()) + ">, which is not read; it holds <cover>");
+					known = false;
+				}
+			}
+			const auto covers = usePose.children("cover");
+			if (std::distance(covers.begin(), covers.end()) > 1) {
+				reader.error("<usePose>", "<usePose> holds more than one <cover>");
+				known = false;
+			}
+			if (const pugi::xml_node cover = usePose.child("cover")) {
+				for (const pugi::xml_node child : cover.children()) {
+					if (child.type() == pugi::node_element) {
+						reader.error("<usePose>", "<cover> holds <" + std::string(child.name()) + ">, which is not read; it holds nothing");
+						known = false;
+					}
+				}
+				AuthoredUseCover written;
+				for (const pugi::xml_attribute attribute : cover.attributes()) {
+					if (std::string_view(attribute.name()) == "script") {
+						written.script = attribute.as_string();
+					} else {
+						written.params.emplace_back(attribute.name(), attribute.as_string());
+					}
+				}
+				pose.cover = std::move(written);
+			}
+			if (pose.motion.empty()) {
 				reader.error("<usePose>", "<usePose> needs motion, the clip a creature using the item plays");
-			} else if (turns != "true" && turns != "false") {
-				reader.error("<usePose>", "<usePose> turns=\"" + std::string(turns) + "\" is not true or false");
-			} else {
-				authored.usePose = UsePose{.motion = motion, .point = point, .turns = turns == "true"};
+			} else if (known) {
+				authored.usePose = std::move(pose);
 			}
 		}
 
@@ -1819,6 +1860,74 @@ namespace assets {
 		}
 		if (pendingClearance.has_value()) {
 			asset.clearance = {.name = {}, .polygons = unionInMeters(pendingClearance->groups), .shapes = pendingClearance->shapes};
+		}
+		if (authored.usePose.has_value()) {
+			// A part named by `on` or `hands`, placed exactly once: its placement's number.
+			bool	   found = true;
+			const auto placedOnce = [&](const std::string& name, const char* attribute) -> std::optional<size_t> {
+				std::optional<size_t> placement;
+				size_t				  count = 0;
+				for (size_t i = 0; i < asset.placements.size(); ++i) {
+					if (asset.parts[asset.placements[i].part].name == name) {
+						placement = i;
+						++count;
+					}
+				}
+				if (count != 1) {
+					error(
+						"usePose",
+						std::string("<usePose> ") + attribute + "=" + inQuotes(name) + " names a part the item places " +
+							(count == 0 ? "nowhere" : "more than once") + "; it names a part placed exactly once"
+					);
+					found = false;
+					return std::nullopt;
+				}
+				return placement;
+			};
+			const AuthoredUsePose& written = *authored.usePose;
+			UsePose				   pose{.motion = written.motion, .point = written.point};
+			if (written.facingDegrees.has_value()) {
+				pose.facingRadians = glm::radians(*written.facingDegrees);
+			}
+			std::optional<size_t> restPlacement;
+			if (!written.on.empty()) {
+				restPlacement = placedOnce(written.on, "on");
+				if (restPlacement.has_value()) {
+					pose.restTopMeters = asset.parts[asset.placements[*restPlacement].part].topMeters;
+				}
+			}
+			if (!written.hands.empty()) {
+				if (const std::optional<size_t> placement = placedOnce(written.hands, "hands")) {
+					pose.hands = UsePose::HandSurface{
+						.topMeters = asset.parts[asset.placements[*placement].part].topMeters, .outline = asset.placedFootprints[*placement]
+					};
+				}
+			}
+			if (written.cover.has_value()) {
+				if (written.on.empty() || !written.point.has_value() || !written.facingDegrees.has_value()) {
+					error("usePose", "<cover> lies over a creature on a part, so its <usePose> needs on, x and y, and facing");
+					found = false;
+				} else if (written.cover->script.empty()) {
+					error("usePose", "<cover> needs script, the Lua script that spreads it");
+					found = false;
+				} else if (restPlacement.has_value()) {
+					UseCover cover{.scriptPath = written.cover->script, .outline = convexHull(asset.placedFootprints[*restPlacement])};
+					for (const auto& [name, value] : written.cover->params) {
+						cover.params.setString(name.c_str(), value);
+					}
+					// From the item's frame to the lying creature's own, before its turn.
+					const float cosine = std::cos(-*pose.facingRadians);
+					const float sine = std::sin(-*pose.facingRadians);
+					for (glm::vec2& point : cover.outline) {
+						const glm::vec2 fromHead = point - *written.point;
+						point = {fromHead.x * cosine - fromHead.y * sine, fromHead.x * sine + fromHead.y * cosine};
+					}
+					pose.cover = std::move(cover);
+				}
+			}
+			if (found) {
+				resolved.usePose = std::move(pose);
+			}
 		}
 		return resolved;
 	}

@@ -65,6 +65,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 #### December 2026
 
 - [2026-12-21 - World coordinates migration, steps 1 to 18: world points, the planet's main sheet, and holds](./entries/2026-12-21-world-coordinates-migration.md)
+- [2026-12-19 - Skeleton colonists, stage 1: a colonist drawn from a skeleton, and the old art removed](./entries/2026-12-19-skeleton-colonists.md)
 - [2026-12-19 - Colony orders, the build: marks, badges, order tools, region clears, and hunting](./entries/2026-12-19-colony-orders-build.md)
 - [2026-12-19 - Colony orders spec](./entries/2026-12-19-colony-orders-spec.md)
 - [2026-12-13 - Behavior data migration: everything a colonist does on purpose is data](./entries/2026-12-13-behavior-data-migration.md)
@@ -169,7 +170,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 ## Quick Stats
 
-- **Total Entries:** 135 (entry files; the Major Milestones list below highlights notable ones)
+- **Total Entries:** 136 (entry files; the Major Milestones list below highlights notable ones)
 - **Latest Entry:** 2026-12-19
 - **Major Milestones:**
   - Colony orders: mark things to chop, harvest, mine, and hunt, with badges, asset-drawn marks, order tools, and region clears (2026-12-19)

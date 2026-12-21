@@ -12,6 +12,8 @@
     <assetType>parts</assetType>
     <category>Furniture</category>
     <handsRequired>2</handsRequired>
+    <!-- Screen densities its views are built for: 24 and 48 hold its outline at a pixel as walls do. -->
+    <detailLevels>8, 24, 48</detailLevels>
 
     <capabilities>
       <storage>

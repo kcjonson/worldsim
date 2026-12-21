@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The human's body (skeleton-figures.md, sections 4.3 and 4.4): how every person is restyled, the base person,
+     and each bone's part as cross-sections. A `lod` is a screen density in pixels a metre, as an SVG's data-lod:
+     the key, rim, or lit tone is drawn only at a detail level of at least that density. -->
+<Body>
+  <proportions referenceHeight="1.7"
+               thighLength="0.79" shinLength="0.88" armLength="0.868"
+               limbThickness="1.084" trunkDepth="1.06"
+               shoulderWidth="1.048" hipWidth="1.036"
+               headSize="1.25" reach="0.8"/>
+
+  <base height="1.72" legs="0.515" shoulders="0.205" hips="0.168" girth="0.3" muscle="0.45" chest="0.3" head="1.0"
+        skin="#E3AB7C" hairStyle="Bun" hairColor="#6B3D22" beard="none"/>
+
+  <head rimLod="24" toneLod="24"/>
+
+  <width name="chestHalf" from="shoulderOffset" times="0.84" girth="0.015"/>
+  <width name="waist" between="hipHalf chestHalf" low="0.8" high="1.1" by="girth"/>
+
+  <!-- at: 0 is the part's bottom (0.10 m below the hips), 1 the neck base. spine places a key at that share of
+       the spine. -->
+  <part bone="torso" exponent="2.35" roundStart="true" rimLod="24" toneLod="24">
+    <key at="0"       width="hipHalf*0.62"          depth="0.075" depthGirth="0.03"  depthScale="trunk"/>
+    <key spine="0"    width="hipHalf" widthGirth="0.02" depth="0.103" depthGirth="0.045" depthScale="trunk"
+                      forward="-0.008" forwardGirth="-0.012"/>
+    <key spine="0.38" width="waist"                 depth="0.086" depthGirth="0.095" depthScale="trunk"
+                      forward="0.012" forwardGirth="0.065" lod="24"/>
+    <key spine="0.68" width="chestHalf"             depth="0.102" depthMuscle="0.028" depthGirth="0.03" depthChest="0.012" depthScale="trunk"
+                      forward="0.008" forwardChest="0.05" forwardGirth="0.015" lod="24"/>
+    <key spine="0.9"  width="shoulderOffset-0.012"  depth="0.082" depthMuscle="0.02" depthGirth="0.015" depthScale="trunk"/>
+    <key at="1"       width="0.075" widthMuscle="0.01" depth="0.062" depthMuscle="0.01"/>
+  </part>
+
+  <part bone="neck" exponent="2" rimLod="24" toneLod="24">
+    <key at="0" radius="0.05" radiusMuscle="0.008" radiusGirth="0.01" scale="limb"/>
+    <key at="1" radius="0.05" radiusMuscle="0.008" radiusGirth="0.01" scale="limb"/>
+  </part>
+
+  <radius name="thighTop" value="0.078" girth="0.032" muscle="0.008" scale="limb"/>
+  <radius name="knee"     value="0.053" girth="0.012" muscle="0.004" scale="limb"/>
+  <radius name="ankle"    value="0.039" girth="0.005" scale="limb"/>
+  <radius name="armTop"   value="0.049" muscle="0.015" girth="0.013" scale="limb"/>
+  <radius name="elbow"    value="0.041" muscle="0.006" girth="0.006" scale="limb"/>
+  <radius name="wrist"    value="0.031" girth="0.003" scale="limb"/>
+
+  <part bone="thigh" exponent="2" roundStart="true" roundEnd="true" rimLod="24" toneLod="48">
+    <key at="0"   width="thighTop" depth="thighTop*1.06"/>
+    <key at="0.5" width="mix(thighTop,knee,0.45)" depth="mix(thighTop,knee,0.4)" lod="48"/>
+    <key at="1"   width="knee" depth="knee*1.05"/>
+  </part>
+  <part bone="shin" exponent="2" roundStart="true" roundEnd="true" rimLod="24" toneLod="48">
+    <key at="0"   width="knee" depth="knee*1.05"/>
+    <key at="0.3" width="knee+0.004" widthMuscle="0.008" depth="knee+0.008" depthMuscle="0.01" forward="-0.012" lod="48"/>
+    <key at="1"   width="ankle" depth="ankle*1.08"/>
+  </part>
+  <part bone="foot" exponent="2" roundStart="true" roundEnd="true" rimLod="24" toneLod="48">
+    <key at="0"   width="0.044" depth="0.046" scale="limb"/>
+    <key at="0.6" width="0.047" depth="0.036" scale="limb" lod="48"/>
+    <key at="1"   width="0.040" depth="0.030" scale="limb"/>
+  </part>
+  <part bone="upperArm" exponent="2" roundStart="true" roundEnd="true" rimLod="24" toneLod="48">
+    <key at="0"    width="armTop" depth="armTop*1.05"/>
+    <key at="0.45" width="mix(armTop,elbow,0.35)" widthMuscle="0.006" depth="mix(armTop,elbow,0.35)" depthMuscle="0.008" lod="48"/>
+    <key at="1"    width="elbow" depth="elbow"/>
+  </part>
+  <part bone="forearm" exponent="2" roundStart="true" roundEnd="true" rimLod="24" toneLod="48">
+    <key at="0"    width="elbow" depth="elbow"/>
+    <key at="0.28" width="elbow+0.003" widthMuscle="0.006" depth="elbow+0.004" depthMuscle="0.006" lod="48"/>
+    <key at="1"    width="wrist" depth="wrist*1.1"/>
+  </part>
+  <part bone="hand" exponent="2" roundStart="true" roundEnd="true" rimLod="24" toneLod="48">
+    <key at="0"   width="0.024" depth="0.030" scale="limb"/>
+    <key at="0.5" width="0.026" depth="0.042" scale="limb" lod="48"/>
+    <key at="1"   width="0.020" depth="0.032" scale="limb"/>
+  </part>
+
+  <depth name="backDepth" value="0.110" girth="0.030" muscle="0.02" scale="trunk"/>
+</Body>

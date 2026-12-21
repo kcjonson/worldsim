@@ -2,6 +2,7 @@
 #include <construction/ConstructionPoints.test.h>
 #include "scenes/game/world/selection/SelectionPick.h"
 
+#include "scenes/game/world/HumanFigureFixture.test.h"
 #include "scenes/game/world/PlayerVisibilityFixture.test.h"
 
 #include "world/rendering/DynamicEntityRenderSystem.h"
@@ -556,6 +557,74 @@ TEST_F(SelectionAnimatedOutlineTest, AnEntityWithNoMotionHasItsOutlineOverIt) {
 	ASSERT_EQ(outline.pieces.size(), 1U);
 	EXPECT_EQ(outline.pieces.front().anchorY, drawn.front().anchorY);
 	EXPECT_FALSE(outline.behindOwner);
+}
+
+// A skeleton figure has no template silhouette: he is clicked and outlined on the shape his pose draws
+// (skeleton-figures.md, section 5.11), which the render system holds.
+namespace {
+
+	class SelectionFigureTest : public ::testing::Test {
+	  protected:
+		void SetUp() override {
+			ASSERT_TRUE(human.loaded);
+			selection = std::make_unique<world_sim::SelectionSystem>(world_sim::SelectionSystem::Args{
+				.world = &seen.world, .camera = &seen.camera, .placementExecutor = nullptr, .constructionWorld = &construction, .callbacks = {}
+			});
+			colonist = seen.addColonist(kStands, 5.0F);
+			world_sim::testing::drawAsHuman(seen.world, colonist);
+			seen.world.update(0.016F);
+		}
+
+		[[nodiscard]] bool clickSelectsHim(glm::vec2 meters) {
+			selection->clearSelection();
+			const glm::vec2 screen = seen.screenOf(meters);
+			selection->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight);
+			const auto* picked = std::get_if<world_sim::ColonistSelection>(&selection->current());
+			return picked != nullptr && picked->entityId == colonist;
+		}
+
+		static constexpr glm::vec2					kStands{3.0F, 4.37F};
+		world_sim::testing::HumanFigureAssets		human;
+		world_sim::testing::SeenWorld				seen;
+		worldview::DynamicEntityRenderSystem&		render = seen.world.registerSystem<worldview::DynamicEntityRenderSystem>();
+		construction::ConstructionWorld				construction;
+		std::unique_ptr<world_sim::SelectionSystem> selection;
+		ecs::EntityID								colonist = ecs::kInvalidEntity;
+	};
+
+} // namespace
+
+TEST_F(SelectionFigureTest, AFigureIsClickedOnHisDrawnShape) {
+	EXPECT_TRUE(clickSelectsHim(kStands + glm::vec2{0.0F, -0.62F})) << "his head, high above his feet";
+	EXPECT_TRUE(clickSelectsHim(kStands + glm::vec2{0.0F, -0.3F})) << "his chest";
+	EXPECT_FALSE(clickSelectsHim(kStands + glm::vec2{0.3F, 0.0F})) << "the ground beside his legs";
+	EXPECT_FALSE(clickSelectsHim(kStands + glm::vec2{0.0F, -1.0F})) << "the air over his head";
+}
+
+TEST_F(SelectionFigureTest, AFiguresOutlineIsHisShapeAtHisKeyAndBehindHim) {
+	selection->setSelection(world_sim::ColonistSelection{colonist});
+	const std::vector<assets::EntitySprite>& drawn = render.getRenderData();
+	ASSERT_EQ(drawn.size(), 1U);
+
+	const worldview::SelectionOutline outline = selection->buildEntityOutline();
+	ASSERT_TRUE(outline.valid);
+	ASSERT_EQ(outline.pieces.size(), 1U);
+	EXPECT_EQ(outline.pieces.front().anchorY, drawn.front().anchorY) << "bit for bit, so the ring sits behind him";
+	EXPECT_TRUE(outline.behindOwner);
+	ASSERT_EQ(outline.pieces.front().lines.size(), 1U) << "one body, one ring";
+	glm::vec2 low{1.0e9F};
+	glm::vec2 high{-1.0e9F};
+	for (const cedar::Vec2& point : outline.pieces.front().lines.front()) {
+		low = glm::min(low, glm::vec2{point.x, point.y});
+		high = glm::max(high, glm::vec2{point.x, point.y});
+	}
+	const glm::vec2 feet = drawn.front().position;
+	EXPECT_LT(low.y, feet.y - 0.6F) << "over his head";
+	EXPECT_GT(low.y, feet.y - 0.9F);
+	EXPECT_GT(high.y, feet.y) << "under his feet";
+	EXPECT_LT(high.y, feet.y + 0.2F);
+	EXPECT_GT(low.x, feet.x - 0.45F);
+	EXPECT_LT(high.x, feet.x + 0.45F);
 }
 
 // The candidates' order is total, so which wins never depends on the order the loop meets them: the larger anchor,

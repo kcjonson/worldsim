@@ -1,0 +1,545 @@
+// A figure's mesh: its part order over the walk, its size at every detail level, what each level's lod tags keep,
+// and the outline and crown the game reads from it.
+
+#include "assets/figure/FigureMesh.h"
+
+#include "assets/ConvexFill.h"
+#include "assets/DetailLevels.h"
+#include "assets/PartsAsset.h"
+#include "assets/ViewProjection.h"
+#include "assets/figure/Figure.test.h"
+#include "assets/figure/FigureCover.h"
+#include "assets/figure/FigurePose.h"
+
+#include <gtest/gtest.h>
+#include <test-support/TempFolder.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <limits>
+#include <numbers>
+
+using namespace assets;
+
+namespace {
+
+	class FigureMeshTest : public ::testing::Test {
+	  protected:
+		static void SetUpTestSuite() { human = new HumanFigure(loadHumanFigure()); }
+		static void TearDownTestSuite() {
+			delete human;
+			human = nullptr;
+		}
+		void SetUp() override { ASSERT_NE(human->figure, nullptr); }
+
+		[[nodiscard]] static FigureMesh build(const char* clip, float phase, float turnDegrees, float density, bool outlineHulls = false) {
+			return buildFigureMesh({
+				.figure = *human->figure,
+				.body = human->body,
+				.outfit = human->settler,
+				.clip = *human->figure->clip(clip),
+				.phase = phase,
+				.turnRadians = turnDegrees * std::numbers::pi_v<float> / 180.0F,
+				.pins = {.handSurface = 0.9F},
+				.level = detailLevelFor(human->figure->detailLevels, density),
+				.outlineHulls = outlineHulls,
+				.view = human->view,
+			});
+		}
+
+		[[nodiscard]] static bool hasColor(const FigureMesh& built, const char* hex) { return hasColor(built, *parseRgbHexColor(hex)); }
+
+		[[nodiscard]] static bool hasColor(const FigureMesh& built, cedar::Color color) {
+			return std::ranges::any_of(built.mesh.colors, [&](const cedar::Color& vertex) {
+				return std::abs(vertex.r - color.r) < 1.0e-4F && std::abs(vertex.g - color.g) < 1.0e-4F && std::abs(vertex.b - color.b) < 1.0e-4F;
+			});
+		}
+
+		/// The Straw Bed's cover as its def gives it: the shipped blanket script over a mattress 0.82 m wide whose
+		/// foot is 1.69 m from his head.
+		[[nodiscard]] static UseCover blanketCover() {
+			const std::filesystem::path scripts = test_support::repoRoot() / "assets" / "shared" / "scripts";
+			UseCover					cover{
+							   .scriptPath = "@shared/blanket.lua",
+							   .script = scripts / "blanket.lua",
+							   .preludeDir = scripts / "lib",
+							   .outline = {{-0.41F, -0.18F}, {0.41F, -0.18F}, {0.41F, 1.69F}, {-0.41F, 1.69F}},
+			   };
+			cover.params.setString("color", "#6B7A56");
+			cover.params.setString("hemColor", "#8A9670");
+			cover.params.setString("hemWidth", "0.05");
+			cover.params.setString("hemLod", "24");
+			cover.params.setString("upTo", "0.62");
+			cover.params.setString("hang", "0.14");
+			return cover;
+		}
+
+		[[nodiscard]] static CoverSleeper asleep() {
+			return coverSleeper(*human->figure, human->body, human->settler, *human->figure->clip("sleep"), {.restTop = 0.36F});
+		}
+
+		/// Every point a cloth's shapes hold, in order.
+		[[nodiscard]] static std::vector<glm::vec3> pointsOf(const CoverCloth& cloth) {
+			std::vector<glm::vec3> points;
+			for (const CoverShape& shape : cloth.shapes) {
+				points.insert(points.end(), shape.points.begin(), shape.points.end());
+				for (const std::vector<glm::vec3>& ring : shape.rings) {
+					points.insert(points.end(), ring.begin(), ring.end());
+				}
+			}
+			return points;
+		}
+
+		static HumanFigure* human;
+		size_t				count = 0; ///< what a test's helper last counted
+	};
+
+	HumanFigure* FigureMeshTest::human = nullptr;
+
+} // namespace
+
+TEST_F(FigureMeshTest, NoOrderLoopOverTheWalkAtAnyTurn) {
+	int loops = 0;
+	for (int turn = 0; turn < 24; ++turn) {
+		for (int frame = 0; frame < 64; ++frame) {
+			// The order does not depend on the level, so the cheapest one is built.
+			loops += build("walk", static_cast<float>(frame) / 64.0F, static_cast<float>(turn) * 15.0F, 4.0F).orderLoops;
+		}
+	}
+	EXPECT_EQ(loops, 0);
+	for (const char* clip : {"stand", "work", "workAtSurface"}) {
+		for (int turn = 0; turn < 24; ++turn) {
+			EXPECT_EQ(build(clip, 0.3F, static_cast<float>(turn) * 15.0F, 4.0F).orderLoops, 0) << clip << " at " << turn * 15;
+		}
+	}
+}
+
+TEST_F(FigureMeshTest, EveryLevelFitsOneMeshAndGrowsWithItsDensity) {
+	size_t previous = 0;
+	for (const float density : human->figure->detailLevels) {
+		for (const char* clip : {"stand", "walk", "workAtSurface", "sleep"}) {
+			for (const float turn : {0.0F, 65.0F, 180.0F, 290.0F}) {
+				const FigureMesh built = build(clip, 0.25F, turn, density);
+				EXPECT_TRUE(built.error.empty()) << built.error;
+				EXPECT_GT(built.mesh.vertices.size(), 0U);
+				EXPECT_LT(built.mesh.vertices.size(), 65535U);
+				EXPECT_EQ(built.mesh.colors.size(), built.mesh.vertices.size());
+				EXPECT_EQ(built.mesh.indices.size() % 3, 0U);
+			}
+		}
+		const size_t triangles = build("walk", 0.25F, 0.0F, density).mesh.indices.size() / 3;
+		EXPECT_GT(triangles, previous) << density;
+		previous = triangles;
+	}
+	EXPECT_FALSE(buildFigureMesh({
+		.figure = *human->figure, .body = human->body, .outfit = {}, .clip = *human->figure->clip("stand"), .level = 7, .view = human->view
+	}).error.empty());
+}
+
+// A node is drawn from the level its lod names: absent at the level below, present at it.
+TEST_F(FigureMeshTest, ANodeAppearsAtTheLevelItsLodNames) {
+	// The iris (lod 24), the shirt's button line in its trim colour (48), and the belt's buckle (48).
+	EXPECT_FALSE(hasColor(build("stand", 0.0F, 0.0F, 8.0F), "#2B1A12"));
+	EXPECT_TRUE(hasColor(build("stand", 0.0F, 0.0F, 24.0F), "#2B1A12"));
+	EXPECT_FALSE(hasColor(build("stand", 0.0F, 0.0F, 24.0F), "#7D3A24"));
+	EXPECT_TRUE(hasColor(build("stand", 0.0F, 0.0F, 48.0F), "#7D3A24"));
+	EXPECT_FALSE(hasColor(build("stand", 0.0F, 0.0F, 24.0F), "#C9A44A"));
+	EXPECT_TRUE(hasColor(build("stand", 0.0F, 0.0F, 48.0F), "#C9A44A"));
+	// The belt is a piece with a lod of its own (24), and no part has a rim below 24, where its least width on the
+	// screen would be most of the figure.
+	EXPECT_FALSE(hasColor(build("stand", 0.0F, 180.0F, 8.0F), "#2B2119"));
+	EXPECT_TRUE(hasColor(build("stand", 0.0F, 180.0F, 24.0F), "#2B2119"));
+	// The rim is the view's part outline, the colour round a placed part and a wall.
+	EXPECT_FALSE(hasColor(build("stand", 0.0F, 0.0F, 8.0F), human->view.outlineColor));
+	EXPECT_TRUE(hasColor(build("stand", 0.0F, 0.0F, 24.0F), human->view.outlineColor));
+	// Every level wears the whole outfit and has its hair.
+	for (const float density : human->figure->detailLevels) {
+		const FigureMesh built = build("stand", 0.0F, 0.0F, density);
+		EXPECT_TRUE(hasColor(built, "#C8623F")) << density;
+		EXPECT_TRUE(hasColor(built, "#465068")) << density;
+		EXPECT_TRUE(hasColor(built, "#5B4130")) << density;
+		EXPECT_TRUE(hasColor(built, "#6B3D22")) << density;
+	}
+}
+
+// Section 5.7: a rim reaches past its part by the view config's one line rule: a pixel at the 24 and 48 levels, where
+// half the part outline is less, and that half at the 96 level, where it is more. A view that holds lines only from 48
+// leaves the 24 level's rim as written.
+TEST_F(FigureMeshTest, ARimReachesAPixelWhereTheViewHoldsALine) {
+	// How far the rim's leftmost vertex lies past the leftmost vertex of anything else: the reach of the rim round
+	// the arm, or a little more where the hull's corner is mitred there.
+	const auto reach = [](const FigureMesh& built, const ViewConfig& view) {
+		float rim = 1.0e9F;
+		float fill = 1.0e9F;
+		for (size_t vertex = 0; vertex < built.mesh.vertices.size(); ++vertex) {
+			const cedar::Color& color = built.mesh.colors[vertex];
+			const bool			rimmed = color.r == view.outlineColor.r && color.g == view.outlineColor.g && color.b == view.outlineColor.b;
+			(rimmed ? rim : fill) = std::min(rimmed ? rim : fill, built.mesh.vertices[vertex].x);
+		}
+		return fill - rim;
+	};
+	const auto within = [](float value, float least) { return value >= least - 1.0e-4F && value <= least * 1.2F; };
+	EXPECT_TRUE(within(reach(build("stand", 0.0F, 0.0F, 24.0F), human->view), 1.0F / 24.0F)) << reach(build("stand", 0.0F, 0.0F, 24.0F), human->view);
+	EXPECT_TRUE(within(reach(build("stand", 0.0F, 0.0F, 48.0F), human->view), 1.0F / 48.0F)) << reach(build("stand", 0.0F, 0.0F, 48.0F), human->view);
+	EXPECT_TRUE(within(reach(build("stand", 0.0F, 0.0F, 96.0F), human->view), human->view.outlineHalfWidthMeters()))
+		<< reach(build("stand", 0.0F, 0.0F, 96.0F), human->view);
+
+	ViewConfig heldCloser = human->view;
+	heldCloser.outlineHeldFromPixelsPerMeter = 48.0F;
+	const FigureMesh written = buildFigureMesh({
+		.figure = *human->figure,
+		.body = human->body,
+		.outfit = human->settler,
+		.clip = *human->figure->clip("stand"),
+		.pins = {.handSurface = 0.9F},
+		.level = detailLevelFor(human->figure->detailLevels, 24.0F),
+		.view = heldCloser,
+	});
+	EXPECT_TRUE(within(reach(written, heldCloser), heldCloser.outlineHalfWidthMeters())) << reach(written, heldCloser);
+}
+
+TEST_F(FigureMeshTest, OutlineHullsAreTheReferenceLevelsWhateverIsDrawn) {
+	const FigureMesh coarse = build("walk", 0.25F, 30.0F, 4.0F, true);
+	const FigureMesh reference = build("walk", 0.25F, 30.0F, 24.0F, true);
+	const FigureMesh fine = build("walk", 0.25F, 30.0F, 96.0F, true);
+	ASSERT_FALSE(reference.outlineHulls.empty());
+	EXPECT_EQ(coarse.outlineHulls, reference.outlineHulls);
+	EXPECT_EQ(fine.outlineHulls, reference.outlineHulls);
+	EXPECT_TRUE(build("walk", 0.25F, 30.0F, 24.0F).outlineHulls.empty());
+
+	// The hulls cover the mesh: no vertex lies far outside their box.
+	glm::vec2 low{1.0e9F};
+	glm::vec2 high{-1.0e9F};
+	for (const std::vector<glm::vec2>& hull : reference.outlineHulls) {
+		for (const glm::vec2 point : hull) {
+			low = glm::min(low, point);
+			high = glm::max(high, point);
+		}
+	}
+	for (const glm::vec2 vertex : fine.mesh.vertices) {
+		EXPECT_GT(vertex.x, low.x - 0.02F);
+		EXPECT_LT(vertex.x, high.x + 0.02F);
+		EXPECT_GT(vertex.y, low.y - 0.02F);
+		EXPECT_LT(vertex.y, high.y + 0.02F);
+	}
+}
+
+TEST_F(FigureMeshTest, CrownIsTheTopOfTheHeadOnTheScreen) {
+	const FigureMesh standing = build("stand", 0.0F, 0.0F, 96.0F);
+	float			 top = 1.0e9F;
+	for (const glm::vec2 vertex : standing.mesh.vertices) {
+		top = std::min(top, vertex.y);
+	}
+	// Above it there is only the rim. The base human's 1.72 m is 0.6 m up the screen, and the back of the head and
+	// the bun on it reach further.
+	EXPECT_NEAR(standing.crown.y, top, 0.02F);
+	EXPECT_LT(standing.crown.y, -1.72F * human->view.heightRatio);
+	EXPECT_GT(standing.crown.y, -1.72F * human->view.heightRatio - 0.25F);
+	// Lying, the head is at the origin, so the crown is near it.
+	EXPECT_LT(std::abs(build("sleep", 0.0F, 65.0F, 96.0F).crown.y), 0.35F);
+}
+
+TEST_F(FigureMeshTest, TheBareBodyDrawsNoGarment) {
+	const FigureMesh bare = buildFigureMesh({
+		.figure = *human->figure, .body = human->body, .outfit = {}, .clip = *human->figure->clip("stand"), .level = 4, .view = human->view
+	});
+	EXPECT_TRUE(bare.error.empty());
+	EXPECT_FALSE(hasColor(bare, "#C8623F"));
+	EXPECT_TRUE(hasColor(bare, "#E3AB7C"));
+}
+
+// A bed's cover is its script's cloth drawn in the sleeper's mesh: over his legs and arms, which are not drawn under
+// it, his head and shirt out of it, one clean order at every turn and for every sleeper's seed, and nothing of it on a
+// sleeper whose bed has none or on a figure that does not lie.
+TEST_F(FigureMeshTest, ACoverIsDrawnOverASleeperFromTheFootToHisChest) {
+	const UseCover	   cover = blanketCover();
+	const cedar::Color blanket = *parseRgbHexColor("#6B7A56");
+	const cedar::Color hem = *parseRgbHexColor("#8A9670");
+	const auto		   sleeper = [&](const char* clip, const CoverCloth* cloth, float turnDegrees, float density, bool outlineHulls = false) {
+		return buildFigureMesh({
+			.figure = *human->figure,
+			.body = human->body,
+			.outfit = human->settler,
+			.clip = *human->figure->clip(clip),
+			.turnRadians = turnDegrees * std::numbers::pi_v<float> / 180.0F,
+			.pins = {.restTop = 0.36F},
+			.cloth = cloth,
+			.level = detailLevelFor(human->figure->detailLevels, density),
+			.outlineHulls = outlineHulls,
+			.view = human->view,
+		});
+	};
+	const cedar::Color shoes = human->settler[2].colors[0];
+	const cedar::Color shirt = human->settler[0].colors[0];
+	ASSERT_TRUE(hasColor(sleeper("sleep", nullptr, 0.0F, 96.0F), shoes));
+	for (const uint32_t seed : {1U, 2U, 3U}) {
+		const CoverSpread spread = CoverScript(cover).spread(asleep(), seed);
+		ASSERT_TRUE(spread.error.empty()) << spread.error;
+		for (const float density : human->figure->detailLevels) {
+			for (int turn = 0; turn < 24; ++turn) {
+				const float		  degrees = static_cast<float>(turn) * 15.0F;
+				const std::string where = "seed " + std::to_string(seed) + ", turn " + std::to_string(degrees) + " at " + std::to_string(density);
+				const FigureMesh  covered = sleeper("sleep", &spread.cloth, degrees, density);
+				ASSERT_TRUE(covered.error.empty());
+				EXPECT_EQ(covered.orderLoops, 0) << where;
+				EXPECT_TRUE(hasColor(covered, blanket)) << where;
+				EXPECT_FALSE(hasColor(covered, shoes)) << "his feet are under it, " << where;
+				EXPECT_TRUE(hasColor(covered, shirt)) << "his chest is out of it, " << where;
+				EXPECT_EQ(hasColor(covered, hem), density >= 24.0F) << "the hem's band by its lod, " << where;
+				// His hair is painted after the last of the cloth: the head is over the cover.
+				const cedar::Color hair = human->body.parameters.hairColor;
+				size_t			   lastCloth = 0;
+				size_t			   lastHair = 0;
+				for (size_t vertex = 0; vertex < covered.mesh.colors.size(); ++vertex) {
+					const cedar::Color& color = covered.mesh.colors[vertex];
+					const auto			is = [&](cedar::Color other) {
+						 return std::abs(color.r - other.r) < 1.0e-4F && std::abs(color.g - other.g) < 1.0e-4F && std::abs(color.b - other.b) < 1.0e-4F;
+					};
+					lastCloth = is(blanket) ? vertex : lastCloth;
+					lastHair = is(hair) ? vertex : lastHair;
+				}
+				EXPECT_GT(lastHair, lastCloth) << where;
+			}
+		}
+	}
+	const CoverSpread spread = CoverScript(cover).spread(asleep(), 1);
+	EXPECT_FALSE(hasColor(sleeper("sleep", nullptr, 0.0F, 96.0F), blanket));
+	EXPECT_FALSE(hasColor(sleeper("stand", &spread.cloth, 0.0F, 96.0F), blanket)) << "a cover is over a lying figure only";
+
+	// The outline is his head and shoulders and the cloth lifted over him, not the cloth lying flat on the mattress,
+	// which the mesh says it paints past:
+	// at a quarter turn he lies across the screen, and the mattress's near edge is 0.41 m down it from his middle.
+	const FigureMesh outlined = sleeper("sleep", &spread.cloth, 90.0F, 24.0F, true);
+	ASSERT_FALSE(outlined.outlineHulls.empty());
+	EXPECT_TRUE(outlined.paintsPastOutline);
+	EXPECT_FALSE(sleeper("sleep", nullptr, 90.0F, 24.0F).paintsPastOutline);
+	const float nearEdge = 0.41F - 0.36F * human->view.heightRatio;
+	float		hullsLeft = 0.0F;
+	float		hullsNear = std::numeric_limits<float>::lowest();
+	for (const std::vector<glm::vec2>& hull : outlined.outlineHulls) {
+		for (const glm::vec2 point : hull) {
+			hullsLeft = std::min(hullsLeft, point.x);
+			hullsNear = std::max(hullsNear, point.y);
+		}
+	}
+	float meshNear = std::numeric_limits<float>::lowest();
+	for (const auto& vertex : outlined.mesh.vertices) {
+		meshNear = std::max(meshNear, vertex.y);
+	}
+	EXPECT_LT(outlined.minX, -1.68F) << "the cloth reaches the mattress's foot";
+	EXPECT_GT(meshNear, nearEdge) << "and its near edge, and hangs down it";
+	EXPECT_LT(hullsLeft, -1.2F) << "his outline has the cloth lifted over his legs";
+	EXPECT_LT(hullsNear, meshNear - 0.03F) << "and not the cloth lying flat beside him and hanging down the side";
+}
+
+// The script's draws follow from its seed: one sleeper's cloth is the same however often it is spread, and another's
+// is pulled up differently. One kept script serves every run, and a run leaves nothing for the next: a cloth is the
+// same whatever was spread before it, and a script cannot keep a global or change a library. A script that fails
+// gives its error and no cloth, and a script saved again is read again at the next run.
+TEST_F(FigureMeshTest, ACoversClothIsOneShapeASeedAndAnotherForAnotherSeed) {
+	const UseCover	   cover = blanketCover();
+	const CoverSleeper sleeper = asleep();
+	CoverScript		   script(cover);
+	const CoverSpread  first = script.spread(sleeper, 7);
+	const CoverSpread  other = script.spread(sleeper, 8);
+	const CoverSpread  again = script.spread(sleeper, 7);
+	ASSERT_TRUE(first.error.empty()) << first.error;
+	ASSERT_TRUE(other.error.empty()) << other.error;
+	ASSERT_FALSE(first.cloth.shapes.empty());
+	EXPECT_EQ(pointsOf(first.cloth), pointsOf(again.cloth));
+	EXPECT_EQ(first.cloth.hides, again.cloth.hides);
+	EXPECT_NE(pointsOf(first.cloth), pointsOf(other.cloth));
+	EXPECT_EQ(pointsOf(CoverScript(cover).spread(sleeper, 7).cloth), pointsOf(first.cloth)) << "a script readied afresh gives the same";
+
+	// The frame the script is told of: his feet are along +y from his head, and he lies on the mattress's top.
+	EXPECT_GT(sleeper.hips.y, sleeper.neck.y + 0.3F);
+	EXPECT_NEAR(sleeper.head.x, 0.0F, 1e-3F);
+	EXPECT_GT(sleeper.hips.z, 0.36F);
+
+	// A script that tries every way to keep something: each run its sheet is as high as what it finds kept.
+	const test_support::TempFolder temporary{"cover-script"};
+	UseCover					   keeper = cover;
+	keeper.script = temporary.path() / "keeper.lua";
+	std::ofstream(keeper.script) << R"lua(
+local found = (kept or 0) + (_G.kept or 0) + (lib.kept or 0) + (lib.num.kept or 0) + (math.kept or 0)
+	+ (sleeper.kept or 0) + (params.kept or 0) + (cloth.kept or 0) + (string.kept or 0) + (math.pi ~= math.pi * 1 and 1 or 0)
+local refused = 0
+for _, attempt in ipairs({
+	function() lib.kept = 1 end,
+	function() lib.num.kept = 1 end,
+	function() lib.num.clamp = function() return 0 end end,
+	function() math.kept = 1 end,
+	function() math.pi = 3 end,
+	function() string.kept = 1 end,
+	function() getmetatable("").__index.kept = 1 end,
+	function() setmetatable(lib, {}) end,
+	function() load("kept = 1")() end,
+	function() setmetatable({}, { __gc = function() cloth:hide(1) end }) end,
+	function() setmetatable({}, { __close = function() cloth:hide(1) end }) end,
+}) do
+	if not pcall(attempt) then
+		refused = refused + 1
+	end
+end
+kept = 1
+_G.kept = 1
+sleeper.kept, params.kept, cloth.kept = 1, 1, 1
+rawset(lib, "kept", 1)
+local height = found + refused + math.random()
+cloth:flat({ points = { { x = 0, y = 0, z = height }, { x = 1, y = 0, z = height }, { x = 0, y = 1, z = height } }, color = Color.rgba(1, 1, 1, 1) })
+)lua";
+	CoverScript		  keeping(keeper);
+	const CoverSpread one = keeping.spread(sleeper, 3);
+	const CoverSpread two = keeping.spread(sleeper, 3);
+	ASSERT_TRUE(one.error.empty()) << one.error;
+	ASSERT_EQ(one.cloth.shapes.size(), 1U);
+	EXPECT_EQ(pointsOf(one.cloth), pointsOf(two.cloth)) << "nothing the first run set reached the second";
+	EXPECT_GE(one.cloth.shapes[0].points[0].z, 11.0F) << "each write to what every run shares was refused, and each finalizer";
+	EXPECT_LT(one.cloth.shapes[0].points[0].z, 12.0F) << "and the first run found nothing kept";
+
+	UseCover broken = cover;
+	broken.script = temporary.path() / "broken.lua";
+	std::ofstream(broken.script) << "cloth:flat({ points = {}, colour = 1 })";
+	CoverScript		  breaking(broken);
+	const CoverSpread failed = breaking.spread(sleeper, 7);
+	EXPECT_NE(failed.error.find("unknown key 'colour' in cloth:flat"), std::string::npos) << failed.error;
+	EXPECT_TRUE(failed.cloth.shapes.empty());
+	// Saved again, with a time of its own whatever the file system's clock steps by.
+	const auto save = [&](const char* source, int minutes) {
+		std::ofstream(broken.script) << source;
+		std::filesystem::last_write_time(broken.script, std::filesystem::last_write_time(broken.script) + std::chrono::minutes(minutes));
+	};
+	save("cloth:hide(1)", 1);
+	const CoverSpread mended = breaking.spread(sleeper, 7);
+	EXPECT_TRUE(mended.error.empty()) << mended.error;
+	EXPECT_EQ(mended.cloth.hides.size(), 1U) << "the kept script reads the file as it is now";
+	save("cloth:flat({", 2);
+	EXPECT_FALSE(breaking.spread(sleeper, 7).error.empty()) << "a file that does not compile";
+	save("cloth:hide(2)", 3);
+	EXPECT_EQ(breaking.spread(sleeper, 7).cloth.hides, std::vector<size_t>{1}) << "and mended, it runs again";
+	UseCover misspelt = cover;
+	misspelt.params.setString("hemWidht", "0.05");
+	EXPECT_NE(CoverScript(misspelt).spread(sleeper, 7).error.find("hemWidht is not read by blanket.lua"), std::string::npos);
+}
+
+// A run has a budget of instructions and of memory. A script that loops, catching the error or not, and one that
+// holds more and more, each ends in a script error and no cloth, and the kept script runs the next file as ever.
+TEST_F(FigureMeshTest, ACoverScriptPastItsBudgetIsAnErrorAndNoCloth) {
+	const test_support::TempFolder temporary{"cover-budget"};
+	UseCover					   cover = blanketCover();
+	cover.script = temporary.path() / "runaway.lua";
+	int		   saves = 0;
+	const auto save = [&](const char* source) {
+		std::ofstream(cover.script) << source;
+		std::filesystem::last_write_time(cover.script, std::filesystem::last_write_time(cover.script) + std::chrono::minutes(++saves));
+	};
+	save("cloth:hide(1) while true do end");
+	CoverScript		   script(cover);
+	const CoverSleeper sleeper = asleep();
+	const CoverSpread  looped = script.spread(sleeper, 1);
+	EXPECT_NE(looped.error.find("ran past its budget"), std::string::npos) << looped.error;
+	EXPECT_TRUE(looped.cloth.shapes.empty());
+	EXPECT_TRUE(looped.cloth.hides.empty()) << "what it wrote before it ran away is not kept";
+
+	save("while true do pcall(function() while true do end end) end");
+	EXPECT_NE(script.spread(sleeper, 1).error.find("ran past its budget"), std::string::npos) << "catching the error does not buy another budget";
+
+	save("local held = {} for index = 1, 100000 do held[index] = string.rep('x', 1024 * 1024) .. index end");
+	const CoverSpread hoarded = script.spread(sleeper, 1);
+	EXPECT_NE(hoarded.error.find("held more than its budget"), std::string::npos) << hoarded.error;
+
+	save("cloth:hide(2)");
+	EXPECT_EQ(script.spread(sleeper, 1).cloth.hides, std::vector<size_t>{1}) << "the state runs on after a run that was ended";
+	EXPECT_TRUE(CoverScript(blanketCover()).spread(sleeper, 1).error.empty()) << "the shipped blanket is far inside it";
+}
+
+// A lump smaller than the pixel and a half its lit tone is shifted by is still drawn: the shift is held to a share of
+// the lump, and a lit tone that misses it leaves it all in its shaded one.
+TEST_F(FigureMeshTest, ALumpTooSmallForItsTonesShiftIsStillDrawn) {
+	const auto hairVertices = [&](float radius, float lod) {
+		FigureDef figure = *human->figure;
+		ASSERT_FALSE(figure.hair.styles.empty());
+		ASSERT_FALSE(figure.hair.styles[0].masses.empty());
+		figure.hair.styles[0].masses[0].radii = glm::vec3{radius};
+		figure.hair.styles[0].masses[0].lod = lod;
+		const FigureMesh built = buildFigureMesh({
+			.figure = figure,
+			.body = human->body,
+			.outfit = human->settler,
+			.clip = *figure.clip("stand"),
+			.turnRadians = std::numbers::pi_v<float>,
+			.level = detailLevelFor(figure.detailLevels, 24.0F),
+			.view = human->view,
+		});
+		const cedar::Color hair = human->body.parameters.hairColor;
+		const cedar::Color shadedHair = shaded(hair, figure.shade);
+		count = 0;
+		for (const cedar::Color& color : built.mesh.colors) {
+			const auto is = [&](cedar::Color other) {
+				return std::abs(color.r - other.r) < 1.0e-4F && std::abs(color.g - other.g) < 1.0e-4F && std::abs(color.b - other.b) < 1.0e-4F;
+			};
+			count += is(hair) || is(shadedHair) ? 1 : 0;
+		}
+	};
+	// A bun 3 cm across at 24 px/m, where its tone's shift is 6 cm; and the same head with the bun not drawn.
+	hairVertices(0.015F, 24.0F);
+	const size_t withBun = count;
+	hairVertices(0.015F, 1000.0F);
+	EXPECT_GT(withBun, count);
+}
+
+// The neck's top is inside the head, so the head is drawn over it however he lies: with his head up the screen (a bed
+// at turn 90) the neck's skin was painted across his chin. At a point of the neck under his chin, his mouth is painted
+// after the last skin laid there.
+TEST_F(FigureMeshTest, ASleepersNeckIsNeverOverHisFace) {
+	const cedar::Color mouth = human->figure->face.mouthColor;
+	const cedar::Color skin = human->body.parameters.skin;
+	const cedar::Color shadedSkin = shaded(skin, human->figure->shade);
+	const auto		   same = [](const cedar::Color& first, const cedar::Color& second) {
+		return std::abs(first.r - second.r) < 1.0e-4F && std::abs(first.g - second.g) < 1.0e-4F && std::abs(first.b - second.b) < 1.0e-4F;
+	};
+	const ClipDef& sleep = *human->figure->clip("sleep");
+	for (int turn = 0; turn < 24; ++turn) {
+		const float		 turnRadians = static_cast<float>(turn) * 15.0F * std::numbers::pi_v<float> / 180.0F;
+		const FigurePose pose = poseFigure(*human->figure, human->body, sleep, evaluateClip(*human->figure, sleep, 0.0F, human->body.girth), {}, turnRadians);
+		const glm::vec2	 underChin = projectToView(glm::mix(pose.joints[kHeadJoint], pose.joints[kSpineTopJoint], 0.6F), human->view);
+		const FigureMesh sleeper = buildFigureMesh({
+			.figure = *human->figure,
+			.body = human->body,
+			.outfit = human->settler,
+			.clip = sleep,
+			.turnRadians = turnRadians,
+			.level = detailLevelFor(human->figure->detailLevels, 96.0F),
+			.view = human->view,
+		});
+		const cedar::TessellatedMesh& mesh = sleeper.mesh;
+		size_t						  lastSkin = 0;
+		size_t						  firstMouth = mesh.indices.size();
+		for (size_t triangle = 0; triangle * 3 + 2 < mesh.indices.size(); ++triangle) {
+			const uint16_t*	   corners = &mesh.indices[triangle * 3];
+			const cedar::Color color = mesh.colors[corners[0]];
+			if (same(color, mouth)) {
+				firstMouth = std::min(firstMouth, triangle);
+			}
+			if (!same(color, skin) && !same(color, shadedSkin)) {
+				continue;
+			}
+			const auto side = [&](size_t from, size_t to) {
+				const glm::vec2 start{mesh.vertices[corners[from]].x, mesh.vertices[corners[from]].y};
+				const glm::vec2 end{mesh.vertices[corners[to]].x, mesh.vertices[corners[to]].y};
+				return (end.x - start.x) * (underChin.y - start.y) - (end.y - start.y) * (underChin.x - start.x);
+			};
+			const float first = side(0, 1);
+			const float second = side(1, 2);
+			const float third = side(2, 0);
+			if ((first >= 0.0F && second >= 0.0F && third >= 0.0F) || (first <= 0.0F && second <= 0.0F && third <= 0.0F)) {
+				lastSkin = triangle;
+			}
+		}
+		ASSERT_LT(firstMouth, mesh.indices.size()) << "a mouth at turn " << turn * 15;
+		EXPECT_LT(lastSkin, firstMouth) << "the neck over the face at turn " << turn * 15;
+	}
+}

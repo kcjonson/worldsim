@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The human's poses and cycles (skeleton-figures.md, section 4.9). A drive sets one channel:
+     offset + amp * fn(freq * phase + phase offset) + perGirth * girth, angles in degrees. A clip has a period in
+     seconds, or a stride in leg lengths (thigh plus shin) a cycle so its legs keep pace with the ground. -->
+<Clips>
+  <clip name="stand" period="4">
+    <drive channel="lean" offset="2"/>
+    <drive channel="leg.out" offset="4"/>
+    <drive channel="arm.swing" offset="4"/>
+    <drive channel="arm.bend" offset="10"/>
+    <drive channel="arm.out" offset="9" perGirth="9"/>
+  </clip>
+
+  <!-- The thigh swings as a triangle wave, so a planted foot moves back at one speed and stays where the ground
+       is; the knee folds only while its foot is in the air. -->
+  <clip name="walk" stride="1.454">
+    <drive channel="lean" offset="4"/>
+    <drive channel="leg.swing" side="alternate" offset="2" fn="triangle" amp="25"/>
+    <drive channel="leg.bend"  side="alternate" offset="5" fn="halfsine" power="1.2" amp="62" phase="0.25"/>
+    <drive channel="leg.out" offset="3"/>
+    <drive channel="arm.swing" side="alternate" fn="sine" amp="-24"/>
+    <drive channel="arm.bend"  side="alternate" offset="18" fn="halfsine" amp="14" phase="0.5"/>
+    <drive channel="arm.out" offset="8" perGirth="9"/>
+  </clip>
+
+  <!-- Working at something with no surface for the hands: a tree, a bush, a wall being built. -->
+  <clip name="work" period="0.85">
+    <drive channel="lean" offset="5"/>
+    <drive channel="headPitch" offset="10"/>
+    <drive channel="leg.swing" side="left" offset="6"/>
+    <drive channel="leg.bend" side="left" offset="4"/>
+    <drive channel="leg.swing" side="right" offset="-6"/>
+    <drive channel="leg.bend" side="right" offset="6"/>
+    <drive channel="leg.out" offset="6"/>
+    <drive channel="arm.swing" side="right" offset="40" fn="sine" amp="22"/>
+    <drive channel="arm.bend"  side="right" offset="62" fn="sine" amp="18" phase="0.25"/>
+    <drive channel="arm.swing" side="left" offset="12"/>
+    <drive channel="arm.bend" side="left" offset="30"/>
+    <drive channel="arm.out" offset="8" perGirth="9"/>
+  </clip>
+
+  <!-- Hands on a surface (a workbench top): the arms are solved to it, and the clip gives the rest. -->
+  <clip name="workAtSurface" period="0.85" hands="pinned">
+    <drive channel="lean" offset="5"/>
+    <drive channel="headPitch" offset="10"/>
+    <drive channel="leg.swing" side="left" offset="6"/>
+    <drive channel="leg.bend" side="left" offset="4"/>
+    <drive channel="leg.swing" side="right" offset="-6"/>
+    <drive channel="leg.bend" side="right" offset="6"/>
+    <drive channel="leg.out" offset="6"/>
+  </clip>
+
+  <!-- Lying on the back, placed by the head. -->
+  <clip name="sleep" period="4.5" lying="true" expression="asleep">
+    <drive channel="rootPitch" offset="90"/>
+    <drive channel="headPitch" offset="14"/>
+    <drive channel="leg.out" side="left" offset="9"/>
+    <drive channel="leg.swing" side="right" offset="40"/>
+    <drive channel="leg.bend" side="right" offset="80"/>
+    <drive channel="leg.out" side="right" offset="6"/>
+    <drive channel="arm.swing" offset="2"/>
+    <drive channel="arm.bend" offset="8"/>
+    <drive channel="arm.out" offset="16" perGirth="6"/>
+  </clip>
+</Clips>

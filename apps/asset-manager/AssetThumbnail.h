@@ -12,6 +12,10 @@
 // or the update after it changes, and each frame draws that picture: a ground tile is hundreds of
 // thousands of triangles, and a ground def's detail shows it fifteen times. Only an animated preview of
 // an asset whose motion clip drives a part draws its meshes every frame.
+//
+// A skeleton figure's still picture is the figure standing, facing the viewer, in its first outfit, and a
+// garment's is the garment on the figure it fits (AssetRegistry::buildMeshes). A figure's animated preview
+// plays the picked clip from the figure's own meshes, a step of the cycle each, built as the sweep reaches them.
 
 #include <cedar/graphics/Rect.h>
 #include <cedar/resources/RenderTarget.h>
@@ -39,6 +43,7 @@ namespace assets {
 namespace asset_manager {
 
 	struct ThumbnailMesh; // one asset's meshes at one size and seed, as the cache keeps them (AssetThumbnail.cpp)
+	struct FigureCycle;	  // a figure def's picked clip, a mesh a step of its cycle (AssetThumbnail.cpp)
 
 	class AssetThumbnail : public sitka::Component {
 	  public:
@@ -57,7 +62,7 @@ namespace asset_manager {
 		explicit AssetThumbnail(const Args& args);
 
 		void setAsset(std::string defName, uint32_t seed = 42U);
-		// The motion clip an animated preview plays, by name; one the asset lacks plays its walk.
+		// The clip an animated preview plays, by name. A cutout asset that lacks it plays its first, a figure stands.
 		void setClip(std::string name);
 		// The kind of mark the asset is drawn with (AssetMarks.h); empty draws it unmarked.
 		void setMark(std::string kind);
@@ -79,6 +84,10 @@ namespace asset_manager {
 		// The clip this preview poses each frame (the picked one, else walk, else the first), so it can't be drawn once; null for
 		// still art, a tree row, or a clip that drives nothing.
 		[[nodiscard]] const assets::MotionClip* motionClip() const;
+		// A figure def's animated preview: the picked clip's cycle, made when the clip or the assets change. Null for
+		// anything else.
+		[[nodiscard]] FigureCycle* figureCycle();
+		void					   drawFigure(FigureCycle& cycle);
 		// Draws the picture again when the mesh changed and the art is still.
 		void			   refreshPicture();
 		void			   drawMeshes(const std::unordered_map<std::string, assets::PartTransform>& xforms, float fade, int32_t key);
@@ -100,6 +109,7 @@ namespace asset_manager {
 		bool								 pictureStale = true;
 		int									 repeat = 1;						   // tiles, once the asset turns out to be a ground tile
 		std::shared_ptr<const ThumbnailMesh> mesh;								   // shared with the cache, which may drop it first
+		std::shared_ptr<FigureCycle>		 cycle;
 		cedar::Rect					 sourceBounds{0.0F, 0.0F, 0.0F, 0.0F}; // framed region of the current asset
 		cedar::Rect					 targetRect{0.0F, 0.0F, 0.0F, 0.0F};   // the fit's target: this box, or one tile of it
 		std::optional<cedar::Rect>		 clip;								   // a ground tile's square in targetRect

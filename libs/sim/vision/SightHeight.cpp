@@ -2,6 +2,7 @@
 
 #include <assets/AssetDefinition.h>
 #include <assets/PartsAsset.h>
+#include <assets/figure/FigureDef.h>
 
 #include <cmath>
 
@@ -15,6 +16,10 @@ namespace vision {
 				return std::llround(static_cast<double>(def.parts != nullptr ? def.parts->bodyTopMeters : 0.0F) * 1000.0);
 			case assets::AssetType::Procedural:
 				return std::nullopt;
+			case assets::AssetType::Figure:
+				return std::llround(static_cast<double>(def.figure != nullptr ? def.figure->body.base.height : 0.0F) * 1000.0);
+			case assets::AssetType::Garment:
+				return 0;
 		}
 		return std::nullopt;
 	}

@@ -1,13 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Human Asset Definition - Directional sprites for 4-way movement -->
+<!-- Human: a skeleton figure, posed and drawn from the data files beside this one. -->
 <AssetDefinitions>
-  <!-- Base human -->
   <AssetDef>
     <defName>Human</defName>
-    <assetType>simple</assetType>
-    <svgPath>human.svg</svgPath>
-    <motion>biped.motion.xml</motion>
-    <worldHeight>1.0</worldHeight>
+    <assetType>figure</assetType>
+    <!-- The skeleton figure (docs/technical/rendering/skeleton-figures.md): its data files beside this one, the
+         screen densities its mesh is cut for, and how finely at each (one number a density). -->
+    <figure skeleton="skeleton.xml" body="body.xml" clips="clips.xml" face="face.xml" hair="hair.xml" shade="0.76">
+      <tessellation ringPoints="6 6 8 12 16" roundEndRings="0 0 1 2 2" midStations="0 0 0 1 1"
+                    lumpPoints="8 10 16 24 30" coverColumns="8 12 24 40 60" coverRows="1 1 2 3 3"/>
+    </figure>
+    <detailLevels>4, 8, 24, 48, 96</detailLevels>
+    <outfit name="Settler">
+      <wear garment="Shirt"/>
+      <wear garment="Trousers"/>
+      <wear garment="Shoes"/>
+    </outfit>
     <!-- The creature: its behaviors and mood costs, read by the creature loader, not the asset registry. A
          behavior brings its needs (assets/config/behaviors). A <moodCost> is the most mood a need takes off, at
          its worst (a penalty of 1 on the curve in mood.xml beside this file); 0 leaves it out of mood. walkSpeed is
@@ -44,38 +52,5 @@
       <moodCost need="recreation" cost="15"/>
       <moodCost need="temperature" cost="60"/>
     </creature>
-  </AssetDef>
-
-  <!-- Directional variants -->
-  <AssetDef>
-    <defName>Human_up</defName>
-    <assetType>simple</assetType>
-    <svgPath>human_up.svg</svgPath>
-    <motion>biped.motion.xml</motion>
-    <worldHeight>1.0</worldHeight>
-  </AssetDef>
-
-  <AssetDef>
-    <defName>Human_down</defName>
-    <assetType>simple</assetType>
-    <svgPath>human_down.svg</svgPath>
-    <motion>biped.motion.xml</motion>
-    <worldHeight>1.0</worldHeight>
-  </AssetDef>
-
-  <AssetDef>
-    <defName>Human_left</defName>
-    <assetType>simple</assetType>
-    <svgPath>human_left.svg</svgPath>
-    <motion>biped.motion.xml</motion>
-    <worldHeight>1.0</worldHeight>
-  </AssetDef>
-
-  <AssetDef>
-    <defName>Human_right</defName>
-    <assetType>simple</assetType>
-    <svgPath>human_right.svg</svgPath>
-    <motion>biped.motion.xml</motion>
-    <worldHeight>1.0</worldHeight>
   </AssetDef>
 </AssetDefinitions>

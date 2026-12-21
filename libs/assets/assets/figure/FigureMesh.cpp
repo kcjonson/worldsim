@@ -1,0 +1,1015 @@
+#include "assets/figure/FigureMesh.h"
+
+#include "assets/ConvexFill.h"
+#include "assets/DetailLevels.h"
+#include "assets/FaceTone.h"
+#include "assets/PartsAsset.h"
+#include "assets/StrokeBands.h"
+#include "assets/ViewProjection.h"
+#include "assets/figure/FigureHead.h"
+#include "assets/figure/FigureOrder.h"
+
+#include <glm/geometric.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <numbers>
+#include <optional>
+
+namespace assets {
+
+	namespace {
+
+		using Ring = std::vector<glm::vec2>;
+
+		// A decal sits this far off its layer, is seen where its normal has more than this along the view ray, and may
+		// run this far past its stretch's ends.
+		constexpr float kDecalLift = 0.002F;
+		constexpr float kDecalSeen = 0.03F;
+		constexpr float kDecalOverrun = 0.012F;
+		constexpr float kPatchSeenShare = 0.6F;
+		constexpr float kPatchRimWidth = 0.008F;
+		// A lit ring is its ring shrunk to this about its screen box's centre and shifted up and left by these shares of
+		// the box's half-size.
+		constexpr float		kLitShrink = 0.8F;
+		constexpr glm::vec2 kLitShift{0.17F, 0.16F};
+		// A lump's lit tone and the head's shadow crescent, as shares of the outline's smaller dimension.
+		constexpr float		kLumpLitShift = 0.14F;
+		constexpr float		kCrescentShift = 0.17F;
+		// The most a tone is shifted off its outline, as a share of the outline's smaller side: a shift is held to a
+		// pixel and a half so it shows, and on a lump smaller than that it would leave the lump one tone or none.
+		constexpr float kMostToneShift = 0.4F;
+		constexpr glm::vec2 kCrescentShare{0.75F, 0.6F};
+		const cedar::Color	kCrescentColor{0.102F, 0.059F, 0.031F, 0.2F};
+		// A lump's rim is a stroke this many rim widths wide, centred on its outline.
+		constexpr float kLumpRimWidths = 1.5F;
+		// A seam redraws the neighbour's segments within this many seam radii of the joint; a masked one inside a disc
+		// of this many sides.
+		constexpr float kSeamReach = 1.6F;
+		constexpr int	kSeamDiscSides = 16;
+		// A rim's corner that turns more than 60 degrees (the cosine of the turn under this) is rounded, not mitred, so
+		// a sharp end does not grow a spike.
+		constexpr float kRoundCornerCosine = 0.5F;
+		// A cover's shape with a facing is seen when that has more than this along the view ray.
+		constexpr float kFacingSeen = 0.02F;
+
+		float smoothStep(float low, float high, float value) {
+			const float share = std::clamp((value - low) / (high - low), 0.0F, 1.0F);
+			return share * share * (3.0F - 2.0F * share);
+		}
+
+		float signedArea(std::span<const glm::vec2> ring) {
+			float area = 0.0F;
+			for (size_t i = 0; i < ring.size(); ++i) {
+				const glm::vec2 current = ring[i];
+				const glm::vec2 next = ring[(i + 1) % ring.size()];
+				area += current.x * next.y - next.x * current.y;
+			}
+			return area / 2.0F;
+		}
+
+		/// The part of `ring` on the side of the line through `from` and `to` that `keepSign` names (positive: its left),
+		/// into `out`.
+		void clipToLine(const Ring& ring, glm::vec2 from, glm::vec2 to, float keepSign, Ring& out) {
+			out.clear();
+			const glm::vec2 edge = to - from;
+			const auto		side = [&](glm::vec2 point) { return keepSign * (edge.x * (point.y - from.y) - edge.y * (point.x - from.x)); };
+			for (size_t i = 0; i < ring.size(); ++i) {
+				const glm::vec2 current = ring[i];
+				const glm::vec2 next = ring[(i + 1) % ring.size()];
+				const float		currentSide = side(current);
+				const float		nextSide = side(next);
+				if (currentSide >= 0.0F) {
+					out.push_back(current);
+				}
+				if ((currentSide >= 0.0F) != (nextSide >= 0.0F)) {
+					out.push_back(current + (next - current) * (currentSide / (currentSide - nextSide)));
+				}
+			}
+		}
+
+		Ring clipToLine(const Ring& ring, glm::vec2 from, glm::vec2 to, float keepSign) {
+			Ring out;
+			clipToLine(ring, from, to, keepSign, out);
+			return out;
+		}
+
+		/// The part of the convex `subject` inside the convex `clip`.
+		Ring clipConvex(Ring subject, const Ring& clip) {
+			const float sign = signedArea(clip) >= 0.0F ? 1.0F : -1.0F;
+			Ring		spare;
+			spare.reserve(subject.size() + clip.size());
+			for (size_t i = 0; i < clip.size() && subject.size() >= 3; ++i) {
+				clipToLine(subject, clip[i], clip[(i + 1) % clip.size()], sign, spare);
+				subject.swap(spare);
+			}
+			return subject.size() >= 3 ? subject : Ring{};
+		}
+
+		struct Box {
+			glm::vec2 low{std::numeric_limits<float>::max()};
+			glm::vec2 high{std::numeric_limits<float>::lowest()};
+
+			[[nodiscard]] bool apartFrom(const Box& other) const {
+				return low.x > other.high.x || high.x < other.low.x || low.y > other.high.y || high.y < other.low.y;
+			}
+		};
+
+		Box boxOf(std::span<const glm::vec2> ring) {
+			Box box;
+			for (const glm::vec2 point : ring) {
+				box.low = glm::min(box.low, point);
+				box.high = glm::max(box.high, point);
+			}
+			return box;
+		}
+
+		/// The convex `subject` less the convex `hole`, as convex pieces that do not overlap: all of it for a hole
+		/// that is no polygon.
+		std::vector<Ring> convexDifference(Ring subject, const Ring& hole) {
+			std::vector<Ring> pieces;
+			if (hole.size() < 3) {
+				if (subject.size() >= 3) {
+					pieces.push_back(std::move(subject));
+				}
+				return pieces;
+			}
+			const float		  sign = signedArea(hole) >= 0.0F ? 1.0F : -1.0F;
+			for (size_t i = 0; i < hole.size() && subject.size() >= 3; ++i) {
+				const glm::vec2 from = hole[i];
+				const glm::vec2 to = hole[(i + 1) % hole.size()];
+				Ring			outside = clipToLine(subject, from, to, -sign);
+				if (outside.size() >= 3 && std::abs(signedArea(outside)) > 1.0e-9F) {
+					pieces.push_back(std::move(outside));
+				}
+				subject = clipToLine(subject, from, to, sign);
+			}
+			return pieces;
+		}
+
+		/// A convex ring grown outward by `distance`, its corners mitred and its sharp ones rounded.
+		Ring grown(const Ring& ring, float distance) {
+			const size_t count = ring.size();
+			if (count < 3) {
+				return ring;
+			}
+			const float sign = signedArea(ring) >= 0.0F ? 1.0F : -1.0F;
+			const auto	outward = [&](size_t index) {
+				 const glm::vec2 edge = ring[(index + 1) % count] - ring[index];
+				 const float	 length = glm::length(edge);
+				 return length > 0.0F ? glm::vec2{edge.y, -edge.x} * (sign / length) : glm::vec2{0.0F};
+			};
+			Ring out;
+			out.reserve(count);
+			for (size_t i = 0; i < count; ++i) {
+				const glm::vec2 before = outward((i + count - 1) % count);
+				const glm::vec2 after = outward(i);
+				const glm::vec2 sum = before + after;
+				if (glm::dot(before, after) >= kRoundCornerCosine) {
+					out.push_back(ring[i] + sum * (2.0F / glm::dot(sum, sum) * distance));
+					continue;
+				}
+				out.push_back(ring[i] + before * distance);
+				if (glm::dot(sum, sum) > 1.0e-12F) {
+					out.push_back(ring[i] + glm::normalize(sum) * distance);
+				}
+				out.push_back(ring[i] + after * distance);
+			}
+			return out;
+		}
+
+		/// A shape that is star-shaped about the mean of its points, as a fan from there.
+		void appendStarFill(std::span<const glm::vec2> ring, cedar::Color color, TriangleWork& out) {
+			if (ring.size() < 3) {
+				return;
+			}
+			glm::vec2 middle{0.0F};
+			for (const glm::vec2 point : ring) {
+				middle += point;
+			}
+			const uint32_t centre = out.add(middle / static_cast<float>(ring.size()), color);
+			const uint32_t first = out.add(ring[0], color);
+			uint32_t	   previous = first;
+			for (size_t i = 1; i < ring.size(); ++i) {
+				const uint32_t current = out.add(ring[i], color);
+				out.indices.insert(out.indices.end(), {centre, previous, current});
+				previous = current;
+			}
+			out.indices.insert(out.indices.end(), {centre, previous, first});
+		}
+
+		/// How far a tone of `outline` is shifted off it: `share` of its smaller side, a pixel and a half at least, and
+		/// never past kMostToneShift of that side.
+		float toneShift(const Ring& outline, float share, float pixelsPerMeter) {
+			const Box		box = boxOf(outline);
+			const glm::vec2 size = box.high - box.low;
+			const float		smaller = std::min(size.x, size.y);
+			return std::min(std::max(1.5F / pixelsPerMeter, smaller * share), smaller * kMostToneShift);
+		}
+
+		Ring shifted(const Ring& ring, glm::vec2 by) {
+			Ring out = ring;
+			for (glm::vec2& point : out) {
+				point += by;
+			}
+			return out;
+		}
+
+		bool sameColor(cedar::Color first, cedar::Color second) {
+			return first.r == second.r && first.g == second.g && first.b == second.b;
+		}
+
+		/// Two neighbouring rings of a stretch on the screen.
+		struct Segment {
+			Ring	  hull;
+			Ring	  lit;
+			Box		  hullBox;
+			glm::vec3 centre{0.0F};
+		};
+
+		struct Chunk {
+			const PartLayer*	 layer = nullptr;
+			float				 from = 0.0F;
+			float				 to = 1.0F;
+			std::vector<Segment> segments;
+		};
+
+		struct Part {
+			size_t			   bone = 0;
+			LoftSpec		   spec;
+			std::vector<Chunk> chunks; ///< in painting order
+			const BodyPartDef* def = nullptr;
+			bool			   drawn = false;
+			bool			   hidden = false; ///< a cover says it is not drawn under it
+		};
+
+		/// A joint where two parts of one colour meet with no rim between them.
+		struct Seam {
+			size_t	  first = 0;
+			size_t	  second = 0;
+			glm::vec3 point{0.0F};
+			float	  radius = 0.0F;
+			bool	  masked = false;
+		};
+
+		class Builder {
+		  public:
+			Builder(const FigureMeshArgs& newArgs, uint8_t newLevel)
+				: args(newArgs),
+				  view(newArgs.view),
+				  pixelsPerMeter(newArgs.figure.detailLevels[newLevel]),
+				  level(newLevel),
+				  ray(viewRay(newArgs.view)) {}
+
+			void build();
+
+			TriangleWork	  work;
+			std::vector<Ring> hulls;
+			glm::vec2		  crown{0.0F, std::numeric_limits<float>::max()};
+			float			  frontGroundY = std::numeric_limits<float>::lowest();
+			int				  loops = 0;
+			bool			  paintsPastOutline = false;
+
+		  private:
+			[[nodiscard]] bool	draws(float lod) const { return drawnAt(lod, pixelsPerMeter); }
+			[[nodiscard]] float lineWidth(float width) const { return view.lineWidthMeters(width, pixelsPerMeter); }
+			[[nodiscard]] glm::vec2 project(glm::vec3 point) const { return projectToView(point, view); }
+
+			void stroke(std::span<const glm::vec2> points, cedar::Color color, float width, bool closed) {
+				cedar::TessellatedMesh band;
+				if (closed) {
+					appendClosedStroke(points, color, lineWidth(width), band);
+				} else {
+					appendOpenStroke(points, color, lineWidth(width), 0.0F, band);
+				}
+				work.append(band);
+			}
+
+			void				  cutPart(Part& part, const DressedBone& dressed);
+			[[nodiscard]] std::vector<Segment> segmentsOf(const LoftGeometry& geometry) const;
+			[[nodiscard]] glm::vec3 turned(glm::vec3 point) const;
+			[[nodiscard]] bool	  seen(const CoverShape& shape) const;
+			[[nodiscard]] Ring	  onScreen(std::span<const glm::vec3> points) const;
+			void				  drawCover();
+			[[nodiscard]] Chunk*  chunkAt(Part& part, glm::vec3 point) const;
+			void				  drawPart(size_t index);
+			void				  drawDecals(const Part& part, const Chunk& chunk);
+			void				  drawHead(const FigurePose& pose);
+			void				  drawLump(const Ring& outline, const HeadLump& lump, float opacity, bool rimmed);
+			void				  noteOutline(const Ring& outline);
+
+			const FigureMeshArgs& args;
+			const ViewConfig&	  view;
+			float				  pixelsPerMeter;
+			uint8_t				  level;
+			glm::vec3			  ray;
+			LoftDetail			  detail;
+			std::vector<std::vector<SectionKey>> keys; ///< by bone, the keys this level keeps
+			std::vector<Part>	  parts;
+			std::vector<Seam>	  seams;
+			/// How far a rim reaches past its shape: as far as the outline round a placed part or a wall does, and no less
+			/// than the view's least line width where the level holds it.
+			float				  rimWidth = 0.0F;
+		};
+
+		void Builder::noteOutline(const Ring& outline) {
+			for (const glm::vec2 point : outline) {
+				if (point.y < crown.y) {
+					crown = point;
+				}
+			}
+		}
+
+		std::vector<Segment> Builder::segmentsOf(const LoftGeometry& geometry) const {
+			std::vector<Ring> rings;
+			std::vector<Ring> lit;
+			rings.reserve(geometry.rings.size());
+			lit.reserve(geometry.rings.size());
+			for (const std::vector<glm::vec3>& ring : geometry.rings) {
+				Ring& screen = rings.emplace_back();
+				screen.reserve(ring.size());
+				for (const glm::vec3 point : ring) {
+					screen.push_back(project(point));
+				}
+				const Box		box = boxOf(screen);
+				const glm::vec2 centre = (box.low + box.high) / 2.0F;
+				const glm::vec2 half = (box.high - box.low) / 2.0F;
+				Ring&			pulled = lit.emplace_back();
+				pulled.reserve(screen.size());
+				for (const glm::vec2 point : screen) {
+					pulled.push_back(centre + (point - centre) * kLitShrink - kLitShift * half);
+				}
+			}
+			const auto hullOfBoth = [](const Ring& first, const Ring& second) {
+				Ring both;
+				both.reserve(first.size() + second.size());
+				both.insert(both.end(), first.begin(), first.end());
+				both.insert(both.end(), second.begin(), second.end());
+				return convexHull(std::move(both));
+			};
+			std::vector<Segment> segments;
+			segments.reserve(rings.size());
+			for (size_t ring = 0; ring + 1 < rings.size(); ++ring) {
+				Segment& segment = segments.emplace_back();
+				segment.hull = hullOfBoth(rings[ring], rings[ring + 1]);
+				segment.lit = hullOfBoth(lit[ring], lit[ring + 1]);
+				segment.hullBox = boxOf(segment.hull);
+				segment.centre = (geometry.centres[ring] + geometry.centres[ring + 1]) / 2.0F;
+			}
+			return segments;
+		}
+
+		glm::vec3 Builder::turned(glm::vec3 point) const {
+			const float cosine = std::cos(args.turnRadians);
+			const float sine = std::sin(args.turnRadians);
+			return {point.x * cosine - point.y * sine, point.x * sine + point.y * cosine, point.z};
+		}
+
+		bool Builder::seen(const CoverShape& shape) const {
+			return !shape.facing.has_value() || glm::dot(turned(*shape.facing), ray) > kFacingSeen;
+		}
+
+		Ring Builder::onScreen(std::span<const glm::vec3> points) const {
+			Ring ring;
+			ring.reserve(points.size());
+			for (const glm::vec3 point : points) {
+				ring.push_back(project(turned(point)));
+			}
+			return ring;
+		}
+
+		/// A cover's shapes in the order its script wrote them (section 5.16), each by the rule its kind names.
+		void Builder::drawCover() {
+			const std::vector<CoverShape>& shapes = args.cloth->shapes;
+			const BodyPartDef&			   torso = *parts[kTorsoPart].def;
+			const bool					   rimmed = draws(torso.rimLod);
+			const bool					   twoTone = draws(torso.toneLod);
+			const cedar::Color			   rimColor = view.outlineColor;
+
+			// The holes still to come, which a shape is drawn less.
+			std::vector<std::pair<size_t, Ring>> holes;
+			for (size_t index = 0; index < shapes.size(); ++index) {
+				if (shapes[index].kind == CoverShapeKind::Cut && seen(shapes[index])) {
+					holes.emplace_back(index, convexHull(onScreen(shapes[index].points)));
+				}
+			}
+			const auto less = [&](Ring shape, size_t index) {
+				std::vector<Ring> pieces;
+				pieces.push_back(std::move(shape));
+				for (const auto& [at, hole] : holes) {
+					if (at < index || hole.size() < 3) {
+						continue;
+					}
+					std::vector<Ring> left;
+					for (Ring& piece : pieces) {
+						if (boxOf(piece).apartFrom(boxOf(hole))) {
+							left.push_back(std::move(piece));
+							continue;
+						}
+						for (Ring& part : convexDifference(std::move(piece), hole)) {
+							left.push_back(std::move(part));
+						}
+					}
+					pieces = std::move(left);
+				}
+				return pieces;
+			};
+
+			for (size_t index = 0; index < shapes.size(); ++index) {
+				const CoverShape& shape = shapes[index];
+				if (!draws(shape.lod) || !seen(shape)) {
+					continue;
+				}
+				switch (shape.kind) {
+					case CoverShapeKind::Flat: {
+						const cedar::Color color = shape.faceToned ? shaded(shape.color, faceTone(glm::vec2(turned(*shape.facing)), view)) : shape.color;
+						for (const Ring& piece : less(onScreen(shape.points), index)) {
+							appendConvexFill(piece, color, work);
+						}
+						paintsPastOutline = true;
+						break;
+					}
+					case CoverShapeKind::Outline:
+						if (rimmed) {
+							stroke(onScreen(shape.points), rimColor, view.outlineWidthMeters, shape.closed);
+						}
+						break;
+					case CoverShapeKind::Line:
+						stroke(onScreen(shape.points), shape.color, shape.widthMeters, shape.closed);
+						break;
+					case CoverShapeKind::Cut:
+						break;
+					case CoverShapeKind::Loft: {
+						// Lofts written one after another are one solid: every rim before any fill, as a part's stretches are.
+						size_t end = index;
+						while (end < shapes.size() && shapes[end].kind == CoverShapeKind::Loft) {
+							++end;
+						}
+						struct Piece {
+							std::vector<Ring> shade;
+							std::vector<Ring> lit;
+							cedar::Color	  color;
+						};
+						std::vector<Piece> pieces;
+						std::vector<Ring>  rims;
+						for (size_t loft = index; loft < end; ++loft) {
+							if (!draws(shapes[loft].lod)) {
+								continue;
+							}
+							LoftGeometry geometry;
+							for (const std::vector<glm::vec3>& ring : shapes[loft].rings) {
+								glm::vec3				centre{0.0F};
+								std::vector<glm::vec3>& placed = geometry.rings.emplace_back();
+								for (const glm::vec3 point : ring) {
+									placed.push_back(turned(point));
+									centre += placed.back();
+								}
+								geometry.centres.push_back(centre / static_cast<float>(ring.size()));
+							}
+							for (Segment& segment : segmentsOf(geometry)) {
+								Piece& piece = pieces.emplace_back();
+								piece.color = shapes[loft].color;
+								piece.shade = less(std::move(segment.hull), loft);
+								piece.lit = less(std::move(segment.lit), loft);
+								for (const Ring& part : piece.shade) {
+									rims.push_back(grown(part, rimWidth));
+								}
+							}
+						}
+						if (rimmed) {
+							for (const Ring& rim : rims) {
+								appendConvexFill(rim, rimColor, work);
+							}
+						}
+						for (const Piece& piece : pieces) {
+							for (const Ring& part : piece.shade) {
+								appendConvexFill(part, twoTone ? shaded(piece.color, args.figure.shade) : piece.color, work);
+							}
+						}
+						if (twoTone) {
+							for (const Piece& piece : pieces) {
+								for (const Ring& part : piece.lit) {
+									appendConvexFill(part, piece.color, work);
+								}
+							}
+						}
+						hulls.insert(hulls.end(), std::make_move_iterator(rims.begin()), std::make_move_iterator(rims.end()));
+						index = end - 1;
+						break;
+					}
+				}
+			}
+		}
+
+		void Builder::cutPart(Part& part, const DressedBone& dressed) {
+			for (const PartStretch& stretch : dressed.stretches) {
+				Chunk& chunk = part.chunks.emplace_back();
+				chunk.layer = &dressed.layers[stretch.layer];
+				chunk.from = stretch.from;
+				chunk.to = stretch.to;
+				chunk.segments = segmentsOf(loftGeometry(part.spec, stretch.from, stretch.to, chunk.layer->standOff, detail));
+			}
+			// Nearer stretches cover farther ones: along the bone when it points toward the viewer, else against it.
+			if (glm::dot(part.spec.along, ray) < 0.0F) {
+				std::ranges::reverse(part.chunks);
+			}
+		}
+
+		Chunk* Builder::chunkAt(Part& part, glm::vec3 point) const {
+			Chunk* best = nullptr;
+			float  gap = std::numeric_limits<float>::max();
+			for (Chunk& chunk : part.chunks) {
+				for (const Segment& segment : chunk.segments) {
+					const float distance = glm::distance(segment.centre, point);
+					if (distance < gap) {
+						gap = distance;
+						best = &chunk;
+					}
+				}
+			}
+			return best;
+		}
+
+		void Builder::drawDecals(const Part& part, const Chunk& chunk) {
+			if (chunk.layer->piece == nullptr) {
+				return;
+			}
+			for (const GarmentDecalDef& decal : chunk.layer->piece->decals) {
+				if (!draws(decal.lod)) {
+					continue;
+				}
+				const cedar::Color color = decal.colorSource == DecalColorSource::Skin	  ? args.body.parameters.skin
+										   : decal.colorSource == DecalColorSource::Fixed ? decal.fixedColor
+																						  : chunk.layer->worn->colors[decal.garmentColor];
+				std::vector<glm::vec2> places = decal.points;
+				if (decal.kind == DecalKind::Ring) {
+					for (int step = 0; step <= 24; ++step) {
+						places.emplace_back(decal.ringAt, 15.0F * static_cast<float>(step));
+					}
+				}
+				Ring			  points;
+				std::vector<bool> seen;
+				size_t			  seenCount = 0;
+				for (const glm::vec2 place : places) {
+					const SurfacePoint found = surfaceAt(part.spec, chunk.layer->standOff, place.x, place.y, kDecalLift);
+					points.push_back(project(found.point));
+					seen.push_back(glm::dot(found.normal, ray) > kDecalSeen && place.x >= chunk.from - kDecalOverrun && place.x <= chunk.to + kDecalOverrun);
+					seenCount += seen.back() ? 1 : 0;
+				}
+				if (decal.kind == DecalKind::Patch) {
+					if (static_cast<float>(seenCount) >= static_cast<float>(points.size()) * kPatchSeenShare) {
+						appendStarFill(points, color, work);
+						if (decal.rim) {
+							stroke(points, view.outlineColor, kPatchRimWidth, true);
+						}
+					}
+					continue;
+				}
+				Ring run;
+				for (size_t point = 0; point <= points.size(); ++point) {
+					if (point < points.size() && seen[point]) {
+						run.push_back(points[point]);
+						continue;
+					}
+					if (run.size() > 1) {
+						stroke(run, color, decal.width, false);
+					}
+					run.clear();
+				}
+			}
+		}
+
+		void Builder::drawPart(size_t index) {
+			Part&			   part = parts[index];
+			const float		   shade = args.figure.shade;
+			const bool		   twoTone = draws(part.def->toneLod);
+			const bool		   rimmed = draws(part.def->rimLod);
+			const cedar::Color rimColor = view.outlineColor;
+
+			for (Chunk& chunk : part.chunks) {
+				const cedar::Color color = chunk.layer->color;
+				std::vector<Ring>  rims;
+				for (const Segment& segment : chunk.segments) {
+					rims.push_back(grown(segment.hull, rimWidth));
+				}
+				if (rimmed) {
+					for (const Ring& rim : rims) {
+						appendConvexFill(rim, rimColor, work);
+					}
+				}
+
+				// A neighbour of the same colour that is already drawn is painted again over this part's rim near the
+				// joint, so the joint shows no line.
+				std::vector<const Segment*> patches;
+				for (const Seam& seam : seams) {
+					if (seam.first != index && seam.second != index) {
+						continue;
+					}
+					Part& other = parts[seam.first == index ? seam.second : seam.first];
+					if (!other.drawn || !rimmed || chunkAt(part, seam.point) != &chunk) {
+						continue;
+					}
+					const Chunk* theirs = chunkAt(other, seam.point);
+					if (theirs == nullptr || !sameColor(theirs->layer->color, color)) {
+						continue;
+					}
+					if (!seam.masked) {
+						for (const Segment& segment : theirs->segments) {
+							if (glm::distance(segment.centre, seam.point) < seam.radius * kSeamReach) {
+								patches.push_back(&segment);
+							}
+						}
+						continue;
+					}
+					// At a shoulder or hip the repaint is held inside a disc round the joint and inside this part's own
+					// rim, so it can only replace this part's rim.
+					const glm::vec2 centre = project(seam.point);
+					Ring			disc;
+					for (int side = 0; side < kSeamDiscSides; ++side) {
+						const float angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(side) / static_cast<float>(kSeamDiscSides);
+						disc.push_back(centre + glm::vec2{std::cos(angle), std::sin(angle)} * seam.radius);
+					}
+					// Nearly every rim and every segment of theirs is clear of the disc, which its box says without a clip.
+					const Box		  discBox{.low = centre - seam.radius, .high = centre + seam.radius};
+					std::vector<Ring> regions;
+					std::vector<Box>  regionBoxes;
+					for (const Ring& rim : rims) {
+						if (boxOf(rim).apartFrom(discBox)) {
+							continue;
+						}
+						if (Ring region = clipConvex(disc, rim); !region.empty()) {
+							regionBoxes.push_back(boxOf(region));
+							regions.push_back(std::move(region));
+						}
+					}
+					const bool theirTone = draws(other.def->toneLod);
+					for (const bool lit : {false, true}) {
+						if (lit && !theirTone) {
+							continue;
+						}
+						for (size_t region = 0; region < regions.size(); ++region) {
+							for (const Segment& segment : theirs->segments) {
+								// The lit ring lies inside its hull, so the hull's box clears both.
+								if (glm::distance(project(segment.centre), centre) > seam.radius * 3.0F || segment.hullBox.apartFrom(regionBoxes[region])) {
+									continue;
+								}
+								appendConvexFill(
+									clipConvex(lit ? segment.lit : segment.hull, regions[region]), lit || !theirTone ? color : shaded(color, shade), work
+								);
+							}
+						}
+					}
+				}
+
+				// The patches with this part's own fills, tone by tone, as one shape of one colour.
+				for (const Segment& segment : chunk.segments) {
+					patches.push_back(&segment);
+				}
+				for (const Segment* segment : patches) {
+					appendConvexFill(segment->hull, twoTone ? shaded(color, shade) : color, work);
+				}
+				if (twoTone) {
+					for (const Segment* segment : patches) {
+						appendConvexFill(segment->lit, color, work);
+					}
+				}
+				drawDecals(part, chunk);
+				hulls.insert(hulls.end(), std::make_move_iterator(rims.begin()), std::make_move_iterator(rims.end()));
+			}
+			part.drawn = true;
+		}
+
+		void Builder::drawLump(const Ring& outline, const HeadLump& lump, float opacity, bool rimmed) {
+			cedar::Color color = lump.color;
+			color.a = opacity;
+			const bool twoTone = !lump.flat && draws(args.figure.body.headToneLod);
+			if (!twoTone) {
+				appendConvexFill(outline, color, work);
+			} else {
+				const float off = toneShift(outline, kLumpLitShift, pixelsPerMeter);
+				const Ring	lit = clipConvex(shifted(outline, {-off, -0.8F * off}), outline);
+				// The shaded tone only where the lit one is not, so a lump fading in blends once.
+				for (const Ring& piece : convexDifference(outline, lit)) {
+					appendConvexFill(piece, shaded(color, args.figure.shade), work);
+				}
+				appendConvexFill(lit, color, work);
+			}
+			if (rimmed && draws(args.figure.body.headRimLod)) {
+				cedar::Color rimColor = view.outlineColor;
+				rimColor.a = opacity;
+				stroke(outline, rimColor, kLumpRimWidths * view.outlineHalfWidthMeters(), true);
+			}
+		}
+
+		void Builder::drawHead(const FigurePose& pose) {
+			const FigureDef&	 figure = args.figure;
+			const ExpressionDef* expression = args.expression;
+			if (expression == nullptr) {
+				expression = figure.face.expression(args.clip.expression.empty() ? "content" : args.clip.expression);
+			}
+			const FigureHead head = describeHead({
+				.figure = figure,
+				.body = args.body,
+				.expression = *expression,
+				.strength = pose.strength,
+				.away = pose.away,
+				.headAxes = pose.headAxes,
+				.outlineColor = view.outlineColor,
+				.pixelsPerMeter = pixelsPerMeter,
+				.coverColumns = figure.tessellation.coverColumns[level],
+				.coverRows = figure.tessellation.coverRows[level],
+			});
+			const int		lumpPoints = figure.tessellation.lumpPoints[level];
+			const Ellipsoid volume{.centre = pose.joints[kHeadJoint], .radii = head.radii, .axes = pose.headAxes};
+			const glm::vec3 normal = seenNormal(volume, view);
+
+			struct PlacedLump {
+				const HeadLump* lump = nullptr;
+				Ring			outline;
+				float			show = 0.0F;
+			};
+			std::vector<PlacedLump> lumps;
+			for (const HeadLump& lump : head.lumps) {
+				const Ellipsoid lumpVolume{.centre = surfacePoint(volume, lump.direction), .radii = lump.radii, .axes = pose.headAxes};
+				lumps.push_back({
+					.lump = &lump,
+					.outline = outlineOf(lumpVolume, lumpPoints, view),
+					.show = smoothStep(lump.showFrom, lump.showFrom + 0.2F, glm::dot(glm::normalize(lump.direction), normal)),
+				});
+				noteOutline(lumps.back().outline);
+				hulls.push_back(lumps.back().outline);
+			}
+			// Lumps behind the head, the head, then lumps in front, fading in as they come round: nothing pops.
+			for (const PlacedLump& placed : lumps) {
+				if (placed.show < 1.0F) {
+					drawLump(placed.outline, *placed.lump, 1.0F, true);
+				}
+			}
+
+			const Ring outline = outlineOf(volume, lumpPoints, view);
+			noteOutline(outline);
+			hulls.push_back(grown(outline, rimWidth));
+			appendConvexFill(outline, head.skin, work);
+			const auto place = [&](glm::vec3 direction) {
+				// A point facing away is slid to the seen edge, so paint never leaves the outline.
+				const float along = glm::dot(direction, normal);
+				return project(surfacePoint(volume, along < 0.0F ? glm::normalize(direction - normal * along) : direction));
+			};
+			const auto awayAll = [&](std::span<const glm::vec3> directions) {
+				return std::ranges::all_of(directions, [&](glm::vec3 direction) { return glm::dot(direction, normal) < 0.0F; });
+			};
+			for (const HeadPaint& paint : head.paint) {
+				switch (paint.kind) {
+					case HeadPaintKind::Fill: {
+						if (paint.directions.size() < 3 || awayAll(paint.directions)) {
+							break;
+						}
+						Ring shape;
+						for (const glm::vec3 direction : paint.directions) {
+							shape.push_back(place(direction));
+						}
+						appendStarFill(shape, paint.color, work);
+						break;
+					}
+					case HeadPaintKind::Quads:
+						for (size_t quad = 0; quad + 3 < paint.directions.size(); quad += 4) {
+							const std::span<const glm::vec3> corners(&paint.directions[quad], 4);
+							// By the quad's middle: a coarse quad with a corner or two round the back would be slid across the
+							// whole head.
+							if (glm::dot(corners[0] + corners[1] + corners[2] + corners[3], normal) < 0.0F) {
+								continue;
+							}
+							const std::array<glm::vec2, 4> shape = {place(corners[0]), place(corners[1]), place(corners[2]), place(corners[3])};
+							appendConvexFill(shape, paint.color, work);
+						}
+						break;
+					case HeadPaintKind::Line: {
+						Ring run;
+						for (size_t point = 0; point <= paint.directions.size(); ++point) {
+							if (point < paint.directions.size() && glm::dot(paint.directions[point], normal) >= 0.0F) {
+								run.push_back(project(surfacePoint(volume, paint.directions[point])));
+								continue;
+							}
+							if (run.size() > 1) {
+								stroke(run, paint.color, paint.width, false);
+							}
+							run.clear();
+						}
+						break;
+					}
+				}
+			}
+			if (draws(figure.body.headToneLod)) {
+				const float off = toneShift(outline, kCrescentShift, pixelsPerMeter);
+				for (const Ring& piece : convexDifference(outline, shifted(outline, -kCrescentShare * off))) {
+					appendConvexFill(piece, kCrescentColor, work);
+				}
+			}
+			if (draws(figure.body.headRimLod)) {
+				stroke(outline, view.outlineColor, kLumpRimWidths * view.outlineHalfWidthMeters(), true);
+			}
+			for (const PlacedLump& placed : lumps) {
+				if (placed.show > 0.0F) {
+					drawLump(placed.outline, *placed.lump, placed.show, placed.lump->rimmed);
+				}
+			}
+		}
+
+		void Builder::build() {
+			const FigureDef&   figure = args.figure;
+			const FigureBody&  body = args.body;
+			const SkeletonDef& skeleton = figure.skeleton;
+			detail = {
+				.ringPoints = figure.tessellation.ringPoints[level],
+				.roundEndRings = figure.tessellation.roundEndRings[level],
+				.midStations = figure.tessellation.midStations[level],
+			};
+			rimWidth = lineWidth(view.outlineHalfWidthMeters());
+
+			const float			 phase = args.phase - std::floor(args.phase);
+			const FigureChannels channels = evaluateClip(figure, args.clip, phase, body.girth);
+			const FigurePose	 pose = poseFigure(figure, body, args.clip, channels, args.pins, args.turnRadians);
+			const std::vector<DressedBone> dressed = dressFigure(figure, args.outfit, body.parameters.skin, pixelsPerMeter);
+			for (const glm::vec3 joint : pose.joints) {
+				frontGroundY = std::max(frontGroundY, joint.y);
+			}
+
+			keys.assign(skeleton.boneCount(), {});
+			for (size_t bone = 0; bone < keys.size(); ++bone) {
+				for (const SectionKey& key : body.sections[bone]) {
+					if (draws(key.lod)) {
+						keys[bone].push_back(key);
+					}
+				}
+			}
+			const auto partDef = [&](size_t bone) -> const BodyPartDef* {
+				for (const BodyPartDef& part : figure.body.parts) {
+					if (skeleton.boneIndex(part.bone) == bone) {
+						return &part;
+					}
+				}
+				return nullptr;
+			};
+
+			std::vector<OrderPart> order;
+			const auto			   addPart = [&](size_t bone, glm::vec3 start, glm::vec3 end, bool trunk) -> OrderPart& {
+				Part& part = parts.emplace_back();
+				part.bone = bone;
+				part.def = partDef(bone);
+				part.spec = makeLoftSpec(start, end, pose.across, pose.front, trunk);
+				part.spec.keys = keys[bone];
+				part.spec.exponent = part.def->exponent;
+				part.spec.roundStart = part.def->roundStart;
+				part.spec.roundEnd = part.def->roundEnd;
+				// Three spheres stand for a part: its ends and its middle.
+				const SectionKey& first = body.sections[bone].front();
+				const SectionKey& last = body.sections[bone].back();
+				const float		  startRadius = (first.width + first.depth) / 2.0F;
+				const float		  endRadius = (last.width + last.depth) / 2.0F;
+				OrderPart&		  proxies = order.emplace_back();
+				proxies.proxies = {{start, startRadius}, {(start + end) / 2.0F, (startRadius + endRadius) / 2.0F}, {end, endRadius}};
+				return proxies;
+			};
+
+			const glm::vec3 hips = pose.joints[kRootJoint];
+			const glm::vec3 neck = pose.joints[kSpineTopJoint];
+			const glm::vec3 spineUp = glm::normalize(neck - hips);
+			const float		spineLength = glm::distance(neck, hips);
+			const int		trunkGroup = 0;
+			const std::vector<FigurePartSpan> spans = figurePartSpans(skeleton, pose);
+			for (size_t index = 0; index < spans.size(); ++index) {
+				const FigurePartSpan& span = spans[index];
+				OrderPart&			  proxies = addPart(span.bone, span.start, span.end, span.trunk);
+				if (index == kTorsoPart) {
+					proxies.group = trunkGroup;
+					proxies.torso = true;
+					proxies.trunk = true;
+					// The torso is wider than its bone: spheres across the chest, one at the belly, two at the hips.
+					const auto onSpine = [&](float share, float across, float forward) {
+						return hips + spineUp * (share * spineLength) + pose.across * across + pose.front * forward;
+					};
+					const float shoulder = body.value("shoulderOffset");
+					const float hip = body.value("hipHalf");
+					proxies.proxies.clear();
+					for (const float side : {-0.5F, 0.0F, 0.5F}) {
+						proxies.proxies.push_back({onSpine(0.66F, side * shoulder, 0.0F), 0.12F + 0.03F * body.girth});
+					}
+					proxies.proxies.push_back({onSpine(0.3F, 0.0F, 0.03F * body.girth), 0.13F + 0.05F * body.girth});
+					for (const float side : {-0.4F, 0.4F}) {
+						proxies.proxies.push_back({onSpine(0.0F, side * hip, 0.0F), 0.12F});
+					}
+				}
+				if (!span.limb.has_value()) {
+					continue;
+				}
+				const size_t limb = *span.limb;
+				const bool	 arm = skeleton.limbs[limb].mount == skeleton.spineTopJoint;
+				proxies.group = 1 + static_cast<int>(limb * 2 + span.side);
+				proxies.arm = arm;
+				proxies.trunk = !arm && span.limbBone == 0;
+				if (draws(skeleton.limbs[limb].bones[span.limbBone].seamLod)) {
+					seams.push_back({
+						.first = span.limbBone == 0 ? kTorsoPart : index - 1,
+						.second = index,
+						.point = span.start,
+						.radius = body.seamRadii[span.bone],
+						.masked = span.limbBone == 0,
+					});
+				}
+			}
+			for (Part& part : parts) {
+				cutPart(part, dressed[part.bone]);
+			}
+
+			const size_t headIndex = order.size();
+			// The neck's top is inside the head, so the head is over it at any pose: judged by their spheres, a sleeper with
+			// his head up the screen had his neck drawn over his chin.
+			order.push_back({.proxies = {{pose.joints[kHeadJoint], 0.13F * body.headScale}}, .after = {kNeckPart}});
+			const size_t coverIndex = order.size();
+			if (args.cloth != nullptr && args.clip.lying && !args.cloth->shapes.empty()) {
+				// A cover is over every part but the neck, and the head is over it. Against the neck it stands as its
+				// shapes' middles do.
+				OrderPart& over = order.emplace_back();
+				for (const CoverShape& shape : args.cloth->shapes) {
+					std::vector<glm::vec3> points = shape.points;
+					for (const std::vector<glm::vec3>& ring : shape.rings) {
+						points.insert(points.end(), ring.begin(), ring.end());
+					}
+					glm::vec3 middle{0.0F};
+					for (const glm::vec3 point : points) {
+						middle += turned(point) / static_cast<float>(points.size());
+					}
+					float reach = 0.0F;
+					for (const glm::vec3 point : points) {
+						reach = std::max(reach, glm::distance(turned(point), middle));
+					}
+					over.proxies.push_back({middle, reach / 2.0F});
+				}
+				for (size_t index = 0; index < headIndex; ++index) {
+					if (index != kNeckPart) {
+						over.after.push_back(index);
+					}
+				}
+				order[headIndex].after.push_back(coverIndex);
+				for (const size_t hidden : args.cloth->hides) {
+					if (hidden < parts.size()) {
+						parts[hidden].hidden = true;
+					}
+				}
+			}
+			const PartOrder sorted = orderParts(order, view);
+			loops = sorted.loops;
+			for (const size_t index : sorted.order) {
+				if (index == headIndex) {
+					drawHead(pose);
+				} else if (index == coverIndex) {
+					drawCover();
+				} else if (!parts[index].hidden) {
+					drawPart(index);
+				}
+			}
+		}
+
+	} // namespace
+
+	FigureMesh buildFigureMesh(const FigureMeshArgs& args) {
+		FigureMesh result;
+		if (args.level >= args.figure.detailLevels.size()) {
+			result.error = "the figure has no detail level " + std::to_string(args.level);
+			return result;
+		}
+		Builder builder(args, args.level);
+		builder.build();
+		if (builder.work.positions.size() > std::numeric_limits<uint16_t>::max()) {
+			result.error = "the figure's mesh has " + std::to_string(builder.work.positions.size()) + " vertices, past the 65,535 one mesh holds";
+			return result;
+		}
+		result.mesh.vertices = std::move(builder.work.positions);
+		result.mesh.colors = std::move(builder.work.colors);
+		result.mesh.indices.reserve(builder.work.indices.size());
+		for (const uint32_t index : builder.work.indices) {
+			result.mesh.indices.push_back(static_cast<uint16_t>(index));
+		}
+		result.crown = builder.crown;
+		result.frontGroundY = builder.frontGroundY;
+		for (const auto& vertex : result.mesh.vertices) {
+			result.minX = std::min(result.minX, vertex.x);
+			result.maxX = std::max(result.maxX, vertex.x);
+		}
+		result.orderLoops = builder.loops;
+		result.paintsPastOutline = builder.paintsPastOutline;
+		if (args.outlineHulls) {
+			const uint8_t reference = referenceDetailLevel(args.figure.detailLevels);
+			if (reference == args.level) {
+				result.outlineHulls = std::move(builder.hulls);
+			} else {
+				Builder outline(args, reference);
+				outline.build();
+				result.outlineHulls = std::move(outline.hulls);
+			}
+		}
+		return result;
+	}
+
+} // namespace assets

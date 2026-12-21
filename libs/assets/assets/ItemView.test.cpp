@@ -777,6 +777,36 @@ TEST_F(ItemViewTest, OutlinesKeepTheirWidthAcrossASkewedEdge) {
 	}
 }
 
+// Section 6.5: both outlines take their width from the view config's one rule at the view's level. Under the levels
+// that hold a line they are as wide as written, at the 24 level a pixel there, and at the 48 level as written again,
+// where that is over a pixel. The reach every level's strips are cut round is the widest level's.
+TEST_F(ItemViewTest, AnOutlineIsHeldAtAPixelAtTheLevelsThatHoldALine) {
+	writeDef(
+		"HeldBox", "<detailLevels>8, 24, 48</detailLevels><parts>" + block("box", -0.5F, -0.3F, 0.5F, 0.3F, 0.2F, 0.8F) + "</parts><placements>" +
+					   place("box") + "</placements>"
+	);
+	const AssetDefinition* def = load("HeldBox");
+	ASSERT_NE(def, nullptr);
+	const ViewConfig& config = viewConfig();
+	const double	  degrees = 20.0;
+	const std::optional<VisibleFace> front = findFace(visibleFaces(*def->parts, radiansOf(degrees), config), 0, 2);
+	ASSERT_TRUE(front.has_value());
+	const glm::vec2 bottom{0.0F, -0.2F * config.heightRatio};
+	const glm::vec2 top{0.0F, -0.8F * config.heightRatio};
+	const float		pixel = 1.0F / 24.0F;
+	const std::array<std::array<float, 2>, 3> widths = {{{0.03F, 0.025F}, {pixel, pixel}, {0.03F, 0.025F}}};
+	for (uint8_t level = 0; level < 3; ++level) {
+		const ItemView view = checkedView(*def, quantaOf(degrees), level, config);
+		ASSERT_TRUE(view.error.empty()) << view.error;
+		EXPECT_NEAR(bandThickness(view.mesh, config.outlineColor, front->left + bottom, front->right + bottom, 0.05F), widths[level][0], 3.0e-4F)
+			<< "level " << int(level) << ", the part outline";
+		EXPECT_NEAR(bandThickness(view.mesh, config.outlineTopColor, front->left + top, front->right + top, 0.05F), widths[level][1], 3.0e-4F)
+			<< "level " << int(level) << ", the top outline";
+		EXPECT_FLOAT_EQ(view.reachMeters, itemReachMeters(*def, config));
+	}
+	EXPECT_FLOAT_EQ(config.outlineReachMeters(def->detailLevels), pixel * 0.5F);
+}
+
 TEST_F(ItemViewTest, FaceArtNeverLeavesItsParallelogram) {
 	// A stroke twice as wide as the face, running past the top and bottom of the viewBox.
 	folder.write("Spill/front.svg", bareSvg(0.3F, 0.5F, "<path d=\"M 15 -20 L 15 70\" stroke=\"#FF0000\" stroke-width=\"60\" fill=\"none\"/>"));
@@ -1168,7 +1198,7 @@ TEST_F(ItemViewTest, TheLayoutAgreesWithEveryLevelsViewWhoseStripsAreContiguousA
 		ASSERT_NE(defs.back(), nullptr) << name;
 	}
 	for (const AssetDefinition* def : defs) {
-		const float reach = itemReachMeters(*def->parts, viewConfig());
+		const float reach = itemReachMeters(*def, viewConfig());
 		for (const double degrees : {0.0, 35.0, 135.0, 271.0}) {
 			const StripLayout layout = stripLayout(*def, quantaOf(degrees), viewConfig());
 			expectAscending(layout.strips);
@@ -1861,8 +1891,9 @@ TEST_F(ItemViewTest, TheTemplateIsTheTurnZeroViewJoined) {
 	ASSERT_NE(silhouette, nullptr);
 	EXPECT_TRUE(silhouette->valid);
 	EXPECT_EQ(silhouette->rings, buildItemSilhouette(*def, 0, viewConfig()).silhouette.rings) << "the template selects as the item at turn 0";
-	EXPECT_GE(registry.maxReachMeters(), itemReachMeters(*def->parts, viewConfig()) - 1.0e-6F) << "the cull reach covers every turn";
-	EXPECT_NEAR(itemReachMeters(*def->parts, viewConfig()), std::hypot(1.5F, 0.5F) + 0.8F * 0.35F + 0.015F, 1.0e-4F);
+	EXPECT_GE(registry.maxReachMeters(), itemReachMeters(*def, viewConfig()) - 1.0e-6F) << "the cull reach covers every turn";
+	// The outline reaches half its width at the widest of the bench's levels: the 24 level's pixel.
+	EXPECT_NEAR(itemReachMeters(*def, viewConfig()), std::hypot(1.5F, 0.5F) + 0.8F * 0.35F + 0.5F / 24.0F, 1.0e-4F);
 	// Its levels are the view's levels.
 	const AssetRegistry::BuiltTemplate finest = registry.buildTemplateLevel(id, 2);
 	ASSERT_TRUE(finest.mesh.has_value()) << finest.error;

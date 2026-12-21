@@ -69,6 +69,7 @@ namespace assets {
 			.strip = sprite.strip,
 			.layoutGeneration = sprite.layoutGeneration,
 			.partTransforms = animated ? sprite.partTransforms : nullptr,
+			.figureMesh = sprite.figureMesh,
 		};
 	}
 

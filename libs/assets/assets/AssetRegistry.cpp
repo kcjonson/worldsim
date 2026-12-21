@@ -12,6 +12,9 @@
 #include "assets/SvgPathNodes.h"
 #include "assets/TreeDefSchema.h"
 #include "assets/VariantSeed.h"
+#include "assets/figure/FigureLoader.h"
+#include "assets/figure/FigureLook.h"
+#include "assets/figure/FigureMesh.h"
 #include "assets/lua/LuaGenerator.h"
 #include "assets/placement/FloraRouting.h"
 
@@ -822,6 +825,40 @@ namespace assets {
 		}
 	}
 
+	void AssetRegistry::checkCovers() {
+		// In name order, so the report reads the same whatever order the defs loaded in.
+		std::vector<const AssetDefinition*> covered;
+		std::vector<const AssetDefinition*> figures;
+		for (const auto& [name, def] : definitions) {
+			if (def.usePose.has_value() && def.usePose->cover.has_value()) {
+				covered.push_back(&def);
+			}
+			if (def.figure != nullptr) {
+				figures.push_back(&def);
+			}
+		}
+		std::ranges::sort(covered, {}, &AssetDefinition::defName);
+		std::ranges::sort(figures, {}, &AssetDefinition::defName);
+		for (const AssetDefinition* def : covered) {
+			const UsePose& pose = *def->usePose;
+			CoverScript	   script(*pose.cover);
+			for (const AssetDefinition* creature : figures) {
+				const ClipDef*					clip = creature->figure->clip(pose.motion);
+				const std::optional<FigureLook> look = clip != nullptr && clip->lying ? figureLook(*creature, *this) : std::nullopt;
+				if (!look.has_value()) {
+					continue;
+				}
+				const CoverSleeper sleeper = coverSleeper(*look->figure, look->body, look->outfit, *clip, {.restTop = pose.restTopMeters.value_or(0.0F)});
+				if (const CoverSpread spread = script.spread(sleeper, 0); !spread.error.empty()) {
+					m_validationReport.add(
+						Severity::Error, def->defName, "cover", "its <cover>'s script fails over " + creature->defName + ": " + spread.error,
+						pose.cover->scriptPath
+					);
+				}
+			}
+		}
+	}
+
 	void AssetRegistry::setSharedScriptsPath(const std::filesystem::path& path) {
 		m_sharedScriptsPath = path;
 		LOG_DEBUG(Engine, "Set shared scripts path: %s", path.string().c_str());
@@ -860,7 +897,17 @@ namespace assets {
 		ResolvedParts resolved = resolveParts(authored, folder, def.defName, loadConfig, m_validationReport);
 		def.parts = std::make_shared<const PartsAsset>(std::move(resolved.asset));
 		def.partsColliders = std::move(resolved.colliders);
-		def.usePose = std::move(authored.usePose);
+		def.usePose = std::move(resolved.usePose);
+		if (def.usePose.has_value() && def.usePose->cover.has_value()) {
+			UseCover& cover = *def.usePose->cover;
+			cover.script = resolveScript(cover.scriptPath, folder);
+			cover.preludeDir = preludeDir();
+			std::error_code ignored;
+			if (cover.script.empty() || !std::filesystem::is_regular_file(cover.script, ignored)) {
+				m_validationReport.add(Severity::Error, def.defName, "cover", "the <cover>'s script does not exist", cover.scriptPath);
+				def.usePose->cover.reset();
+			}
+		}
 		// A placed item stands at its authored size.
 		def.placement.scale = {.min = 1.0F, .max = 1.0F};
 
@@ -1500,6 +1547,21 @@ namespace assets {
 				}
 			}
 
+			if (def.assetType == AssetType::Garment) {
+				def.garment = loadGarment(defNode, def.defName, m_validationReport);
+			} else if (defNode.child("garment")) {
+				m_validationReport.add(Severity::Error, def.defName, "garment", "<garment> is for a garment def (<assetType>garment</assetType>)");
+			}
+			if (def.assetType == AssetType::Figure) {
+				if (defNode.child("figure")) {
+					def.figure = loadFigure(defNode, baseFolder, def.defName, m_validationReport);
+				} else {
+					m_validationReport.add(Severity::Error, def.defName, "figure", "a figure def (<assetType>figure</assetType>) has a <figure>");
+				}
+			} else if (defNode.child("figure")) {
+				m_validationReport.add(Severity::Error, def.defName, "figure", "<figure> is for a figure def (<assetType>figure</assetType>)");
+			}
+
 			// Store base folder for relative path resolution
 			def.baseFolder = baseFolder;
 
@@ -1667,6 +1729,9 @@ namespace assets {
 
 		// Build string interning index for memory-efficient storage
 		buildDefNameIndex();
+
+		checkFigureReferences(definitions, m_validationReport);
+		checkCovers();
 
 		// Validate on load so the game (at launch) and the Asset Manager share one
 		// report, after what loading itself found (a collision polygon the nav mesh can't take).
@@ -1905,6 +1970,16 @@ namespace assets {
 			out.mesh = std::move(view.mesh);
 			return out;
 		}
+		// A figure's mesh is one a pose (figure/FigureMesh.h): its template has no mesh and only names its def, which
+		// is how the mover stream tells a figure with the one lookup it always made.
+		if (def.assetType == AssetType::Figure) {
+			return out;
+		}
+		// A garment is drawn on a figure.
+		if (def.assetType == AssetType::Garment) {
+			out.error = def.defName + " is a garment, which has no template";
+			return out;
+		}
 		if (def.assetType == AssetType::Simple) {
 			if (def.svgPaths.empty()) {
 				LOG_ERROR(Engine, "Simple asset %s has no svgPath", def.defName.c_str());
@@ -1982,7 +2057,7 @@ namespace assets {
 			isMature ? routesTall(built.mesh.has_value() ? meshHeight(*built.mesh) : 0.0F, groundcover) : isTallDef(def.defName);
 		const float levelMargin = def.detailLevels.empty() ? 1.0F : kLevelReachMargin;
 		// A parts item's reach covers every turn, not just the template's turn 0 (rotatable-placed-items 6.9).
-		const float reach = def.parts != nullptr  ? itemReachMeters(*def.parts, GameViewConfig::Get().config())
+		const float reach = def.parts != nullptr  ? itemReachMeters(def, GameViewConfig::Get().config())
 							: built.mesh.has_value() ? meshReach(*built.mesh) * def.placement.scale.max * levelMargin
 													 : 0.0F;
 
@@ -2231,7 +2306,7 @@ namespace assets {
 				LOG_ERROR(Engine, "%s", built.error.c_str());
 			}
 			if (parts.def->role != AssetRole::Groundcover) {
-				reach = std::max(reach, itemReachMeters(*parts.def->parts, config));
+				reach = std::max(reach, itemReachMeters(*parts.def, config));
 			}
 			std::lock_guard<std::mutex> lock(templateCacheMutex);
 			std::unique_ptr<const cedar::TessellatedMesh>& mesh = m_templates[parts.id - 1]->mesh;
@@ -2906,15 +2981,20 @@ namespace assets {
 	}
 
 	std::filesystem::path AssetRegistry::resolveScriptPath(const AssetDefinition& def) const {
+		return resolveScript(def.scriptPath, def.baseFolder);
+	}
+
+	std::filesystem::path AssetRegistry::resolveScript(const std::string& written, const std::filesystem::path& folder) const {
 		const std::string kSharedPrefix = "@shared/";
-		if (def.scriptPath.compare(0, kSharedPrefix.size(), kSharedPrefix) != 0) {
-			return def.resolvePath(def.scriptPath);
+		if (written.compare(0, kSharedPrefix.size(), kSharedPrefix) != 0) {
+			const std::filesystem::path script(written);
+			return written.empty() || script.is_absolute() ? script : folder / script;
 		}
 		if (m_sharedScriptsPath.empty()) {
-			LOG_ERROR(Engine, "Shared scripts path not configured, but @shared/ prefix used in: %s", def.scriptPath.c_str());
+			LOG_ERROR(Engine, "Shared scripts path not configured, but @shared/ prefix used in: %s", written.c_str());
 			return {};
 		}
-		return m_sharedScriptsPath / def.scriptPath.substr(kSharedPrefix.size());
+		return m_sharedScriptsPath / written.substr(kSharedPrefix.size());
 	}
 
 	std::filesystem::path AssetRegistry::preludeDir() const {
@@ -3038,6 +3118,29 @@ namespace assets {
 		if (def == nullptr) {
 			LOG_ERROR(Engine, "buildMeshes: definition not found: %s", defName.c_str());
 			return false;
+		}
+
+		// A figure has a mesh a pose and no template: it stands facing the viewer in its first outfit, and a garment is
+		// shown on the figure it fits.
+		if (def->assetType == AssetType::Figure || def->assetType == AssetType::Garment) {
+			const std::optional<FigureLook> look = figureLook(*def, *this);
+			const ClipDef*					stand = look.has_value() ? look->figure->clip("stand") : nullptr;
+			if (stand == nullptr) {
+				return false;
+			}
+			FigureMesh standing = buildFigureMesh({
+				.figure = *look->figure,
+				.body = look->body,
+				.outfit = look->outfit,
+				.clip = *stand,
+				.level = detailLevelFor(look->figure->detailLevels, pixelsPerMeter),
+				.view = GameViewConfig::Get().config(),
+			});
+			if (!standing.error.empty() || standing.mesh.vertices.empty()) {
+				return false;
+			}
+			outMeshes.push_back(std::move(standing.mesh));
+			return true;
 		}
 
 		// A simple asset other than a ground tile, or a parts item, is one drawing; reuse the cached, normalized template.

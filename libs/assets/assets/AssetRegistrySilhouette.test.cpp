@@ -186,10 +186,10 @@ TEST(AssetRegistrySilhouette, OutlineHoldsWhatIsDrawnAndTheHitRegionHoldsTheOutl
 		{"Flora_TreeOak", AssetRegistry::matureTraits(*oak)},
 		{"Flora_TreePine", {}},
 		{"PlantFiber", {}},
-		{"Human_down", {}},
-		{"Human_up", {}},
-		{"Human_left", {}},
-		{"Human_right", {}},
+		{"RedDeer_down", {}},
+		{"RedDeer_up", {}},
+		{"RedDeer_left", {}},
+		{"RedDeer_right", {}},
 	};
 	for (const auto& [name, traits] : templates) {
 		const cedar::TessellatedMesh* mesh = reg.getTemplate(name, traits);

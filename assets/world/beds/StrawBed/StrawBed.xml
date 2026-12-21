@@ -15,7 +15,7 @@
     <assetType>parts</assetType>
     <category>Furniture</category>
     <handsRequired>2</handsRequired>
-    <detailLevels>8, 24, 60</detailLevels>
+    <detailLevels>8, 24, 48, 60</detailLevels>
 
     <capabilities>
       <sleepable quality="70"/>
@@ -64,7 +64,11 @@
     <clearance>
       <rect minX="-1.0" minY="0.45" maxX="1.0" maxY="1.15"/>
     </clearance>
-    <!-- He lies on the middle of the mattress, head at the headboard. -->
-    <usePose motion="sleep" x="-0.26" y="0" turns="true"/>
+    <!-- He lies on the mattress along the bed, his head 0.18 m in from its head end, under the blanket: the
+         script spreads it from the foot to his chest while he lies there and hangs it down the mattress's
+         sides, and reads the rest of the cover's attributes. -->
+    <usePose motion="sleep" x="-0.72" y="0" facing="-90" on="mattress">
+      <cover script="@shared/blanket.lua" color="#6B7A56" hemColor="#8A9670" hemWidth="0.05" hemLod="24" upTo="0.62" hang="0.14"/>
+    </usePose>
   </AssetDef>
 </AssetDefinitions>

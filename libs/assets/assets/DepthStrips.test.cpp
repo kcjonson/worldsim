@@ -97,6 +97,9 @@ namespace {
 			const StripCut cut = cutDepthStrips(loops, stripConfig());
 			ASSERT_EQ(cut.strips.size(), 4U);
 			EXPECT_EQ(anchorsOf(cut), (std::vector<float>{0.2F, 3.0F, 3.0F, 3.0F}));
+			EXPECT_FLOAT_EQ(cut.strips[0].backLocalY, 0.0F) << "the north wall's northern edge";
+			EXPECT_FLOAT_EQ(cut.strips[1].backLocalY, 0.0F) << "the west wall runs the room's depth";
+			EXPECT_FLOAT_EQ(cut.strips[2].backLocalY, 2.8F) << "the south wall's";
 			EXPECT_TRUE(std::isinf(cut.strips[1].bandMinX)) << "the west wall first of the three";
 			EXPECT_FLOAT_EQ(cut.strips[2].bandMinX, 0.2F);
 			EXPECT_FLOAT_EQ(cut.strips[2].bandMaxX, 3.8F);
@@ -225,9 +228,9 @@ namespace {
 			for (const Ring& ring : {badY, badX}) {
 				expectNoCut(cutDepthStrips(std::vector<Ring>{box(2.0F, 0.0F, 3.0F, 1.0F), ring}, stripConfig()));
 				const std::vector<StripOccupant> standing{{.ring = box(0.2F, 0.2F, 0.8F, 0.8F), .liftMeters = 0.5F, .id = 0}};
-				expectNoCut(cutDepthStrips(std::vector<Ring>{ring}, standing, stripConfig()));
+				expectNoCut(cutDepthStrips(std::vector<Ring>{ring}, standing, stripConfig().outlineHalfWidthMeters(), stripConfig()));
 				const std::vector<StripOccupant> broken{{.ring = ring, .liftMeters = 0.5F, .id = 0}};
-				expectNoCut(cutDepthStrips(std::vector<Ring>{box(0.0F, 0.0F, 1.0F, 1.0F)}, broken, stripConfig()));
+				expectNoCut(cutDepthStrips(std::vector<Ring>{box(0.0F, 0.0F, 1.0F, 1.0F)}, broken, stripConfig().outlineHalfWidthMeters(), stripConfig()));
 			}
 		}
 	}

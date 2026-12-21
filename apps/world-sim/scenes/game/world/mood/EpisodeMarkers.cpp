@@ -4,6 +4,7 @@
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/LowMood.h>
+#include <world/rendering/DynamicEntityRenderSystem.h>
 #include <world/rendering/PosedSprite.h>
 
 #include <cedar/primitives/Primitives.h>
@@ -26,17 +27,21 @@ namespace world_sim {
 
 	std::vector<EpisodeMarker> episodeMarkers(ecs::World& world, worldview::TemplateBoundsCache& boxes) {
 		std::vector<EpisodeMarker> markers;
+		auto* const				   render = world.tryGetSystem<worldview::DynamicEntityRenderSystem>();
+		worldview::FigureDrawing*  figures = render != nullptr ? &render->figureDrawing() : nullptr;
 		for (auto [entity, episode, location] : world.view<ecs::LowMoodEpisode, ecs::Location>()) {
 			if (!ecs::isColonyMember(world, entity)) {
 				continue;
 			}
-			// The figure is drawn where its pose puts it (his position, or a mattress he lies on).
-			const auto* appearance = world.getComponent<ecs::Appearance>(entity);
-			markers.push_back(
-				{.colonist = entity,
-				 .headTop = appearance != nullptr ? worldview::spriteTop(world, entity, *appearance, location.point, boxes) : location.point,
-				 .burstBeganAt = episode.burstBeganAt}
-			);
+			// A skeleton figure the last frame drew: the crown of his head at his pose, standing or lying. Anything else is a
+			// cutout sprite, drawn where its pose puts it.
+			world::WorldPoint headTop = location.point;
+			if (const std::optional<worldview::FigureDrawing::Placed> placed = figures != nullptr ? figures->placed(entity) : std::nullopt) {
+				headTop = placed->origin + placed->crown;
+			} else if (const auto* appearance = world.getComponent<ecs::Appearance>(entity)) {
+				headTop = worldview::spriteTop(world, entity, *appearance, location.point, boxes);
+			}
+			markers.push_back({.colonist = entity, .headTop = headTop, .burstBeganAt = episode.burstBeganAt});
 		}
 		return markers;
 	}

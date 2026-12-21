@@ -64,6 +64,9 @@ class InstancedEntityRenderer {
 		uint32_t		 pendingRequests = 0; // levels wanted and not yet uploaded
 		uint32_t		 residentLevels = 0;  // non-reference level meshes on the GPU
 		size_t			 residentBytes = 0;   // and their vertex, index, and instance buffer bytes
+		uint32_t		 figuresDrawn = 0;	  // skeleton figures in the stream
+		uint32_t		 figureTriangles = 0; // and their meshes' triangles
+		uint32_t		 figureVertices = 0;  // and vertices, each copied into the frame's triangles
 		uint32_t		 residentViews = 0;	  // parts item views on the GPU
 		size_t			 residentViewBytes = 0; // and their vertex, index, and instance buffer bytes
 	};
@@ -355,6 +358,9 @@ class InstancedEntityRenderer {
 		glm::vec2 origin, const assets::RenderFrame& frame,
 		uint32_t& animVertexBase
 	);
+
+	/// Append a skeleton figure's mesh, mapped to the screen about its position, to the CPU batch (anim*).
+	void emitFigure(const assets::Upright& upright, glm::vec2 origin, const assets::RenderFrame& frame, uint32_t& animVertexBase);
 };
 
 }  // namespace worldview

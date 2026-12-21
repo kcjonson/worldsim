@@ -188,3 +188,16 @@ TEST_F(CreatureConfigFilesTest, TwoFaultsAreTwoErrors) {
 		})
 	);
 }
+
+TEST_F(CreatureConfigFilesTest, FilesTheFigureNamesAreSkipped) {
+	write(
+		"Cow.xml",
+		"<AssetDefinitions><AssetDef><defName>Cow</defName>"
+		"<figure skeleton=\"skeleton.xml\" body=\"body.xml\" clips=\"clips.xml\" face=\"face.xml\" hair=\"hair.xml\"/></AssetDef></AssetDefinitions>"
+	);
+	for (const char* file : {"skeleton.xml", "body.xml", "clips.xml", "face.xml", "hair.xml"}) {
+		write(file, "<Anything/>");
+	}
+	// The motion file is no longer named, so it is the one unknown root left.
+	EXPECT_NE(onlyError().find("walk.motion.xml"), std::string::npos);
+}

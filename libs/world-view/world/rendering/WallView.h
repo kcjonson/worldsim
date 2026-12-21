@@ -84,7 +84,7 @@ namespace worldview {
 		std::vector<WallOpeningLook> openings;
 		assets::OpeningStyle		 openingStyle;
 		/// The line a blueprint wall's wireframe and an unbuilt opening are drawn in (section 7.8): its colour with its
-		/// opacity, and its width in screen pixels, held at walls strokeMinimumPixels.
+		/// opacity, and its width in screen pixels, held at partOutline minimumPixels.
 		cedar::Color blueprintLineColor;
 		float		 blueprintLineWidthPixels = 1.0F;
 		/// The shape's strip cut (wallStripCut), shared with every level's build.

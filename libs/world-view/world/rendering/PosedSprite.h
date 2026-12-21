@@ -1,8 +1,8 @@
 #pragma once
 
-// How a creature's facing sprite is drawn for its pose (ecs::creaturePose), for what must agree with
+// How a cutout creature's facing sprite is drawn for its pose (ecs::creaturePose), for what must agree with
 // DynamicEntityRenderSystem about a creature that is not walking: the click hit-test, the selection outline, and a
-// marker over its head.
+// marker over its head. A skeleton figure has no facing sprite (FigureDrawing draws it).
 
 #include <assets/AssetRegistry.h>
 #include <assets/MotionDef.h>
@@ -27,7 +27,7 @@
 namespace worldview {
 
 	struct PosedSprite {
-		/// The def it draws: the base name plus its facing's suffix, the pose's facing first.
+		/// The def it draws: the base name plus its facing's suffix.
 		std::string defName;
 		ecs::CreaturePose pose;
 		/// The def's motion, null for none.
@@ -37,11 +37,11 @@ namespace worldview {
 
 		/// A point of the template drawn with the sprite at `position`.
 		[[nodiscard]] glm::vec2 toWorld(glm::vec2 position, float scale, glm::vec2 local) const {
-			return assets::InstanceTransform(position, pose.rotation, scale).toWorld(body.apply(local));
+			return assets::InstanceTransform(position, 0.0F, scale).toWorld(body.apply(local));
 		}
 		/// The point of the template drawn at `drawn`, with the sprite at `position`.
 		[[nodiscard]] glm::vec2 toLocal(glm::vec2 position, float scale, glm::vec2 drawn) const {
-			return glm::inverse(body.linear) * (assets::InstanceTransform(position, pose.rotation, scale).toLocal(drawn) - body.translate);
+			return glm::inverse(body.linear) * (assets::InstanceTransform(position, 0.0F, scale).toLocal(drawn) - body.translate);
 		}
 	};
 
@@ -49,7 +49,7 @@ namespace worldview {
 		PosedSprite		 sprite{.defName = baseDefName, .pose = ecs::creaturePose(world, entity)};
 		std::string_view side;
 		if (const auto* facing = world.getComponent<ecs::FacingDirection>(entity)) {
-			side = ecs::directionSuffix(sprite.pose.facing.value_or(facing->direction));
+			side = ecs::directionSuffix(facing->direction);
 			sprite.defName += side;
 		}
 		sprite.motion = assets::AssetRegistry::Get().getMotion(sprite.defName);

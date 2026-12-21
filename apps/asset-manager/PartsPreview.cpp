@@ -15,8 +15,6 @@
 namespace asset_manager {
 
 	namespace {
-		// Room round the farthest thing drawn, so nothing touches the box's edge.
-		constexpr float kFitMargin = 1.06F;
 		// A preview at least this wide gives a refused view's note in full; a sheet cell gives a short one, smaller.
 		constexpr float kFullNoteWidth = 240.0F;
 		constexpr float kCellNoteScale = 0.75F;
@@ -36,7 +34,7 @@ namespace asset_manager {
 		if (def.parts == nullptr) {
 			return 1.0F;
 		}
-		float radius = assets::itemReachMeters(*def.parts, assets::GameViewConfig::Get().config());
+		float radius = assets::itemReachMeters(def, assets::GameViewConfig::Get().config());
 		const auto reach = [&radius](const std::vector<assets::AreaPolygon>& polygons) {
 			for (const assets::AreaPolygon& polygon : polygons) {
 				for (const glm::vec2& point : polygon.outer) {

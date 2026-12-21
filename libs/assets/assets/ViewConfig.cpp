@@ -33,6 +33,31 @@ namespace assets {
 		return std::max(outlineWidthMeters, outlineTopWidthMeters) * 0.5F;
 	}
 
+	float ViewConfig::lineMinimumMeters(float pixelsPerMeter) const {
+		return outlineMinimumPixels / pixelsPerMeter;
+	}
+
+	float ViewConfig::heldWidthMeters(float widthMeters, float pixelsPerMeter) const {
+		return std::max(widthMeters, lineMinimumMeters(pixelsPerMeter));
+	}
+
+	bool ViewConfig::holdsLines(float pixelsPerMeter) const {
+		return pixelsPerMeter >= outlineHeldFromPixelsPerMeter;
+	}
+
+	float ViewConfig::lineWidthMeters(float widthMeters, float pixelsPerMeter) const {
+		return holdsLines(pixelsPerMeter) ? heldWidthMeters(widthMeters, pixelsPerMeter) : widthMeters;
+	}
+
+	float ViewConfig::outlineReachMeters(std::span<const float> detailLevels) const {
+		const float written = std::max(outlineWidthMeters, outlineTopWidthMeters);
+		float		widest = written;
+		for (const float level : detailLevels) {
+			widest = std::max(widest, lineWidthMeters(written, level));
+		}
+		return widest * 0.5F;
+	}
+
 	ViewConfigRead readViewConfig(const std::filesystem::path& configRoot, const std::filesystem::path& file) {
 		ViewConfigRead		 out;
 		const std::string	 source = file.generic_string();
@@ -112,6 +137,8 @@ namespace assets {
 		read.outlineTopColor = color("partOutline", "topColor");
 		read.outlineTopWidthMeters = attribute("partOutline", "topWidthMeters", 0.0F, false, 0.5F, "above 0 and at most 0.5");
 		read.outlineTopColor.a = attribute("partOutline", "topOpacity", 0.0F, true, 1.0F, "from 0 to 1");
+		read.outlineMinimumPixels = attribute("partOutline", "minimumPixels", 1.0F, true, 16.0F, "from 1 to 16");
+		read.outlineHeldFromPixelsPerMeter = attribute("partOutline", "heldFromPixelsPerMeter", 0.0F, true, 1000.0F, "from 0 to 1000");
 		read.aspectToleranceRelative = attribute("drawings", "aspectTolerance", 0.0F, false, 0.5F, "above 0 and at most 0.5");
 		read.curveToleranceMeters = attribute("drawings", "curveToleranceMeters", 0.0F, false, 0.1F, "above 0 and at most 0.1");
 		read.overflowMeters = attribute("drawings", "overflowMeters", 0.0F, true, 1.0F, "from 0 to 1");
@@ -129,11 +156,9 @@ namespace assets {
 		walls.heightStepMeters = attribute("walls", "heightStepMeters", 0.01F, true, 1.0F, "from 0.01 to 1");
 		walls.faceMinimumPixels = attribute("walls", "faceMinimumPixels", 1.0F, true, 16.0F, "from 1 to 16");
 		walls.capMinimumPixels = attribute("walls", "capMinimumPixels", 1.0F, true, 16.0F, "from 1 to 16");
-		walls.strokeMinimumPixels = attribute("walls", "strokeMinimumPixels", 1.0F, true, 16.0F, "from 1 to 16");
 		walls.notchMinimumPixels = attribute("walls", "notchMinimumPixels", 1.0F, true, 16.0F, "from 1 to 16");
 		walls.lineOutlineMix = attribute("walls", "lineOutlineMix", 0.0F, true, 1.0F, "from 0 to 1");
 		walls.strokeWallFraction = attribute("walls", "strokeWallFraction", 0.0F, false, 0.5F, "above 0 and at most 0.5");
-		walls.strokeThinBelowPixelsPerMeter = attribute("walls", "strokeThinBelowPixelsPerMeter", 0.0F, true, 1000.0F, "from 0 to 1000");
 		{
 			const pugi::xml_node			  element = root.child("walls");
 			std::optional<std::vector<float>> levels = parseDetailLevels(element.attribute("detailLevels").as_string());
@@ -154,11 +179,11 @@ namespace assets {
 		}
 		walls.highlightLighten = attribute("wallHighlight", "lighten", 0.0F, true, 1.0F, "from 0 to 1");
 
-		// A joint held at the stroke minimum takes at most half a board.
-		constexpr const char* kBoardMinimumRule = "at least twice walls strokeMinimumPixels and at most 32";
+		// A joint held at the line minimum takes at most half a board.
+		constexpr const char* kBoardMinimumRule = "at least twice partOutline minimumPixels and at most 32";
 		read.floors.boardMinimumPixels = attribute("floors", "boardMinimumPixels", 0.0F, false, 32.0F, kBoardMinimumRule);
-		if (!std::isnan(read.floors.boardMinimumPixels) && !std::isnan(walls.strokeMinimumPixels) &&
-			read.floors.boardMinimumPixels < 2.0F * walls.strokeMinimumPixels) {
+		if (!std::isnan(read.floors.boardMinimumPixels) && !std::isnan(read.outlineMinimumPixels) &&
+			read.floors.boardMinimumPixels < 2.0F * read.outlineMinimumPixels) {
 			const pugi::xml_node element = root.child("floors");
 			reader.refuseAttribute(ConfigReader::describe(element, "floors"), element, "boardMinimumPixels", kBoardMinimumRule);
 		}
@@ -191,11 +216,9 @@ namespace assets {
 			 "heightStepMeters",
 			 "faceMinimumPixels",
 			 "capMinimumPixels",
-			 "strokeMinimumPixels",
 			 "notchMinimumPixels",
 			 "lineOutlineMix",
 			 "strokeWallFraction",
-			 "strokeThinBelowPixelsPerMeter",
 			 "detailLevels"},
 			"<walls>",
 			source,
@@ -210,7 +233,9 @@ namespace assets {
 		for (const pugi::xml_node anchor : faceTone.children("anchor")) {
 			onlyAttributes(anchor, {"bearingDegrees", "tone"}, "<faceTone> <anchor>", source, out.problems);
 		}
-		onlyAttributes(root.child("partOutline"), {"color", "widthMeters", "topColor", "topWidthMeters", "topOpacity"}, "<partOutline>", source, out.problems);
+		onlyAttributes(root.child("partOutline"), {"color", "widthMeters", "topColor", "topWidthMeters", "topOpacity", "minimumPixels", "heldFromPixelsPerMeter"},
+			"<partOutline>", source, out.problems
+		);
 		onlyAttributes(
 			root.child("drawings"), {"aspectTolerance", "curveToleranceMeters", "overflowMeters", "faceDetailMinWidthMeters"}, "<drawings>", source,
 			out.problems
@@ -246,13 +271,16 @@ namespace assets {
 			found.push_back({.key = "faceTone anchor"});
 		}
 		rgb("partOutline color", &ViewConfig::outlineColor);
-		// The outline's half width is where depth strip bands start and end (section 6.7).
+		// The outline's reach is where depth strip bands start and end (section 6.7), and the least and where it holds
+		// widen it.
 		number("partOutline widthMeters", &ViewConfig::outlineWidthMeters, kCutsStrips);
 		rgb("partOutline topColor", &ViewConfig::outlineTopColor);
 		number("partOutline topWidthMeters", &ViewConfig::outlineTopWidthMeters, kCutsStrips);
 		if (from.outlineTopColor.a != to.outlineTopColor.a) {
 			found.push_back({.key = "partOutline topOpacity"});
 		}
+		number("partOutline minimumPixels", &ViewConfig::outlineMinimumPixels, kCutsStrips);
+		number("partOutline heldFromPixelsPerMeter", &ViewConfig::outlineHeldFromPixelsPerMeter, kCutsStrips);
 		// Drawings are flattened and checked against these as their definitions load (section 6.1).
 		number("drawings aspectTolerance", &ViewConfig::aspectToleranceRelative, kActsAtLoad);
 		number("drawings curveToleranceMeters", &ViewConfig::curveToleranceMeters, kActsAtLoad);
@@ -271,11 +299,9 @@ namespace assets {
 		wall("walls heightStepMeters", &WallViewConfig::heightStepMeters);
 		wall("walls faceMinimumPixels", &WallViewConfig::faceMinimumPixels);
 		wall("walls capMinimumPixels", &WallViewConfig::capMinimumPixels);
-		wall("walls strokeMinimumPixels", &WallViewConfig::strokeMinimumPixels);
 		wall("walls notchMinimumPixels", &WallViewConfig::notchMinimumPixels);
 		wall("walls lineOutlineMix", &WallViewConfig::lineOutlineMix);
 		wall("walls strokeWallFraction", &WallViewConfig::strokeWallFraction);
-		wall("walls strokeThinBelowPixelsPerMeter", &WallViewConfig::strokeThinBelowPixelsPerMeter);
 		if (from.walls.detailLevels != to.walls.detailLevels) {
 			found.push_back({.key = "walls detailLevels"});
 		}

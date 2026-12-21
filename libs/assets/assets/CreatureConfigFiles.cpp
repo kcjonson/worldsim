@@ -1,5 +1,7 @@
 #include "assets/CreatureConfigFiles.h"
 
+#include "assets/figure/FigureLoader.h"
+
 #include <pugixml.hpp>
 
 #include <algorithm>
@@ -130,6 +132,9 @@ namespace assets {
 			const std::string motion = assetDef.child_value("motion");
 			if (!motion.empty()) {
 				helpers.insert((base / motion).lexically_normal());
+			}
+			for (const std::string& file : figureFileNames(assetDef)) {
+				helpers.insert((base / file).lexically_normal());
 			}
 		}
 		std::erase_if(files, [&helpers](const std::filesystem::path& file) { return helpers.contains(file); });

@@ -393,7 +393,7 @@ namespace {
 		EXPECT_EQ(areaOfAnythingElse(zoomedOut, {lineColor(floorColor)}), 0.0F);
 	}
 
-	// Sections 17.7 and 17.8 under `walls strokeThinBelowPixelsPerMeter`, 24. A 9 by 7 m floor, 32 m round.
+	// Sections 17.7 and 17.8 under `partOutline heldFromPixelsPerMeter`, 24. A 9 by 7 m floor, 32 m round.
 	// - At the 8 level, which draws no face, its edge is one line a pixel wide (0.125 m) in the floor's colour
 	//   lineOutlineMix of the way to the outline's, and nothing is drawn in the outline's colour.
 	// - At the 16 level the south face, held at a pixel (63 mm), is that line colour, lighter than its 0.56 tone, and

@@ -16,7 +16,7 @@
     <assetType>parts</assetType>
     <category>Furniture</category>
     <handsRequired>2</handsRequired>
-    <detailLevels>8, 24, 60</detailLevels>
+    <detailLevels>8, 24, 48, 60</detailLevels>
 
     <parts>
       <part name="leg">

@@ -168,7 +168,8 @@ namespace assets {
 
 	std::vector<float> readDetailLevels(const pugi::xml_node& defNode, std::vector<TreeDefIssue>& issues) {
 		const pugi::xml_node node = defNode.child("detailLevels");
-		if (!node) {
+		// A figure has no template: its levels are its figure's own (figure/FigureLoader.h reads the element).
+		if (!node || defNode.child("figure")) {
 			return {};
 		}
 		const std::string text = node.text().as_string();

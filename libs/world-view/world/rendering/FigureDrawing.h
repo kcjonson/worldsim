@@ -1,0 +1,261 @@
+#pragma once
+
+// The skeleton figures of one frame (docs/technical/rendering/skeleton-figures.md, sections 5.1, 5.9, and 5.14): what
+// each is doing is read from the sim into a figure key, and its mesh is built only when no figure has stood at that
+// key lately. A figure holds its mesh for as long as its key stays; figures at the same key share one. Builds are
+// capped a frame: a figure whose new mesh is not built yet keeps drawing the one it holds. Only figures the camera
+// shows are built for: one out of view keeps what it holds, and has a mesh built the frame it comes into view with
+// none. What reads a figure as drawn (a click, the selection outline, a marker over its head) asks here, sections
+// 5.11 and 5.12.
+//
+// A cover's cloth (section 5.16) is its script's answer for one figure lying down once, kept here: a mesh at another
+// detail level, and his shape for a click, are cut from the kept cloth and never run the script. A frame runs one
+// cover script at most, for whoever has waited longest; a sleeper whose cloth is not spread yet is drawn lying
+// without it. Each cover's script is readied once and kept until the asset registry reloads.
+
+#include <assets/AssetDefinition.h>
+#include <assets/figure/FigureBody.h>
+#include <assets/figure/FigureDef.h>
+#include <assets/MeshSilhouette.h>
+#include <assets/figure/FigureLook.h>
+#include <assets/figure/FigureMesh.h>
+#include <assets/figure/FigurePose.h>
+#include <assets/placement/EntitySprite.h>
+#include <assets/placement/WorldDepthSort.h>
+#include <ecs/CreaturePose.h>
+#include <ecs/EntityID.h>
+#include <world/coordinates/WorldPoint.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <span>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+namespace ecs {
+	class World;
+}
+
+namespace worldview {
+
+	/// A clip's cycle and a full turn are cut into steps, and a figure is drawn at the nearest: 64 and 256 where a
+	/// step shows, fewer at a coarser level, where a step would move nothing on the screen by a pixel.
+	[[nodiscard]] uint16_t figurePhaseSteps(float levelPixelsPerMeter);
+	[[nodiscard]] uint16_t figureTurnSteps(float levelPixelsPerMeter);
+
+	/// Everything a figure's mesh is built from. Two figures with one key draw one mesh. The body and the outfit are
+	/// the figure def's own until colonists have theirs, so the def stands for both.
+	struct FigureKey {
+		const assets::FigureDef* figure = nullptr;
+		const assets::ClipDef*	 clip = nullptr;
+		uint16_t				 phaseStep = 0; ///< 0 for a clip that holds one pose
+		uint16_t				 turnStep = 0;
+		int32_t					 restTopMillimeters = 0;
+		int32_t					 handSurfaceMillimeters = kNoHandSurface;
+		int32_t					 handForwardMillimeters = 0;
+		/// Lying on an item: its turn as it is, since what it lies on is drawn at exactly that turn, and `turnStep` is 0.
+		std::optional<float> restTurnRadians;
+		/// The cover of that item spread over it, and the seed its cloth is spread by; null and 0 for none.
+		const assets::UseCover* cover = nullptr;
+		uint32_t				coverSeed = 0;
+		uint8_t					 level = 0;
+
+		static constexpr int32_t kNoHandSurface = INT32_MIN;
+		bool					 operator==(const FigureKey&) const = default;
+	};
+
+	/// The turn the mesh of `key` is built at.
+	[[nodiscard]] float figureTurn(const FigureKey& key);
+
+	struct FigureKeyHash {
+		[[nodiscard]] size_t operator()(const FigureKey& key) const;
+	};
+
+	class FigureDrawing {
+	  public:
+		/// What the last frame's figures cost, for /api/state?what=uprights.
+		struct Counters {
+			uint32_t meshesRebuilt = 0;		///< meshes built this frame
+			uint32_t meshesDeferred = 0;	///< figures drawn with the mesh they held, their own not built yet
+			uint32_t buildMicroseconds = 0; ///< spent building them
+			uint32_t orderLoops = 0;		///< part-order loops in the meshes this frame's figures drew
+			uint32_t cachedMeshes = 0;		///< meshes held
+			size_t	 cachedBytes = 0;
+			uint32_t coverScriptRuns = 0;		  ///< cover scripts run this frame
+			uint32_t coverScriptMicroseconds = 0; ///< spent in them, which buildMicroseconds leaves out
+			uint32_t coverRunsDeferred = 0;		  ///< sleepers drawn without their cover, its script's run put off
+			uint32_t cachedCloths = 0;			  ///< cloths held
+			uint64_t meshBuildsTotal = 0;		  ///< meshes built since the game began
+			uint64_t coverScriptRunsTotal = 0;	  ///< cover scripts run since the game began
+		};
+
+		/// One frame's inputs: the seconds it advances clips and turns by (the frame's, at the player's speed), where
+		/// positions are measured from, the camera's density, and the ground the camera shows in metres from the
+		/// origin, which is everywhere until a caller says.
+		struct Frame {
+			float			  seconds = 0.0F;
+			world::WorldPoint origin;
+			float			  pixelsPerMeter = 0.0F;
+			glm::vec2		  visibleLow{std::numeric_limits<float>::lowest()};
+			glm::vec2		  visibleHigh{std::numeric_limits<float>::max()};
+		};
+
+		/// A figure's record of this frame: `record` is its place in the frame's records.
+		struct Drawn {
+			ecs::EntityID entity = 0;
+			size_t		  record = 0;
+		};
+
+		/// Starts a frame: the counters reset, everything is dropped when the asset registry was cleared, and every mesh
+		/// and shape when another view config started running (GameViewConfig::revision).
+		void beginFrame(const Frame& frame);
+
+		/// The stream record of `entity`, a creature whose def is the figure def `def`, doing what `pose` says: its
+		/// clip advanced and its turn eased in its AnimationState, its mesh found in the table. A figure in view that
+		/// holds no mesh, or that lies down or gets up, has a missing one built here; any other in view waits for
+		/// buildWaiting with the mesh it holds, or the next step of its cycle either way when the table has that. A
+		/// figure out of view (its origin further from the visible ground than its own height and a half) is built
+		/// nothing: it keeps the mesh it holds. None for a figure with no mesh: out of view and never built, or one
+		/// whose mesh cannot be built (logged once a def, and not tried again until the table is cleared).
+		[[nodiscard]] std::optional<assets::EntitySprite>
+		record(ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, const ecs::CreaturePose& pose);
+
+		/// Once every figure of the frame is recorded: builds kBuildsPerFrame of the meshes figures in view wait for,
+		/// less what record built, the longest wait first, so no figure is left behind by the others.
+		void buildWaiting();
+
+		/// Finishes the frame's records, after buildWaiting: the mesh each figure draws and where, and its key, and
+		/// what `placed` answers for it. A standing figure is keyed after the low solids it stands beside
+		/// (assets::figureKeyBeside), their spans in the records' metres; a figure lying down or resting on an item
+		/// keeps the key it has. Figures left at one key (two beside one bed, one beside it and one asleep on it) are
+		/// then keyed a float apart: whoever rests on the item first, then by their origins from north to south.
+		void finish(std::span<const Drawn> figures, std::span<assets::EntitySprite> records, std::span<const assets::GroundSpan> spans);
+
+		/// Ends a frame: figures not drawn in it let go of their meshes, and the meshes held shrink to the bound.
+		void endFrame();
+
+		[[nodiscard]] const Counters& counters() const { return frameCounters; }
+
+		/// A figure where the last frame drew it.
+		struct Placed {
+			world::WorldPoint origin;	  ///< its mesh's origin on the ground
+			glm::vec2		  position{0.0F}; ///< the same in metres from the frame's origin, as its record has it
+			float			  anchorY = 0.0F; ///< its record's depth key
+			glm::vec2		  crown{0.0F};	  ///< the top of its head and hair, in view metres from its origin
+			bool			  paintsPastOutline = false; ///< its mesh would hide an outline drawn behind it (FigureMesh)
+		};
+		/// None for an entity the last frame drew no figure for.
+		[[nodiscard]] std::optional<Placed> placed(ecs::EntityID entity) const;
+
+		/// The shape of `entity` as the last frame drew it (FigureMesh::outlineHulls), in view metres from its origin:
+		/// whether a point of the world is on it (inside one of the convex polygons), and their union in millimetres,
+		/// which the selection outline is. False and null for an entity the last frame drew no figure for. A shape costs a build of its own, so it is built
+		/// when first asked for at a key and kept while it is asked for.
+		[[nodiscard]] bool							 covers(ecs::EntityID entity, world::WorldPoint point);
+		[[nodiscard]] const assets::AssetSilhouette* outlineOf(ecs::EntityID entity);
+
+		/// The most the held meshes may take before the least lately drawn are let go.
+		static constexpr size_t kCacheBytes = size_t{128} * 1024 * 1024;
+
+		/// The meshes a frame builds for figures that hold one to draw meanwhile. A build at the default zoom is
+		/// about half the millisecond fifty figures have (section 5.15).
+		static constexpr uint32_t kBuildsPerFrame = 1;
+
+		/// The cover scripts a frame runs. A run of the shipped blanket's is a few milliseconds, so a dormitory lying
+		/// down together is covered a sleeper a frame.
+		static constexpr uint32_t kCoverRunsPerFrame = 1;
+
+	  private:
+		/// A figure def's body and outfit, resolved once.
+		struct Look {
+			assets::FigureLook drawn;
+			float			   legLength = 0.0F;
+			float			   lyingLength = 0.0F; ///< head's centre to the hips, lying
+			float			   reach = 0.0F;	   ///< how far from the visible ground its origin may be and it still be in view
+		};
+		struct Cached {
+			std::shared_ptr<const assets::FigureMesh> mesh;
+			size_t									  bytes = 0;
+			uint64_t								  usedFrame = 0;
+		};
+		struct Held {
+			FigureKey								  key; ///< the key of the mesh it draws, which is not its pose's while it waits
+			std::shared_ptr<const assets::FigureMesh> mesh;
+			uint64_t								  frame = 0;
+			FigureKey								  wanted;			///< its pose's key, while it waits
+			uint64_t								  waitingSince = 0; ///< the frame its build was first put off; 0 when it draws its own
+			const Look*								  look = nullptr;
+			glm::vec2								  ground{0.0F};		///< where its pose or its Location puts it
+			bool									  atPosePoint = false;
+			std::optional<float>					  restingKey;
+			glm::vec2								  position{0.0F};
+			float									  anchorY = 0.0F;
+			bool									  standing = false; ///< keyed at its origin: not lying, resting on nothing
+			bool									  inView = false;
+		};
+		/// What one cloth is spread from: a cover, the figure under it and how it lies, and the seed.
+		struct ClothKey {
+			const assets::UseCover*	 cover = nullptr;
+			const assets::FigureDef* figure = nullptr;
+			const assets::ClipDef*	 clip = nullptr;
+			int32_t					 restTopMillimeters = 0;
+			uint32_t				 seed = 0;
+			bool					 operator==(const ClothKey&) const = default;
+		};
+		struct ClothKeyHash {
+			[[nodiscard]] size_t operator()(const ClothKey& key) const;
+		};
+		struct Spread {
+			std::unique_ptr<const assets::CoverCloth> cloth; ///< null when its script failed
+			uint64_t								  usedFrame = 0;
+		};
+		/// A sleeper whose cover's script has not run yet.
+		struct CoverWait {
+			uint64_t since = 0; ///< the frame he first needed it
+			uint64_t asked = 0; ///< the last frame he was drawn needing it
+		};
+		struct Shape {
+			std::vector<std::vector<glm::vec2>>	   hulls;
+			std::optional<assets::AssetSilhouette> outline; ///< the hulls' union, once asked for
+			uint64_t							   usedFrame = 0;
+		};
+
+		[[nodiscard]] const Look*								lookOf(const assets::AssetDefinition& def);
+		/// Null, and remembered so, when the mesh cannot be built.
+		[[nodiscard]] std::shared_ptr<const assets::FigureMesh> built(const FigureKey& key, const Look& look);
+		[[nodiscard]] Shape*									shapeOf(ecs::EntityID entity);
+		/// The kept cloth `key`'s cover spread over its figure. Null for a key with no cover and for a script that
+		/// failed (logged once a cover).
+		[[nodiscard]] const assets::CoverCloth* clothOf(const FigureKey& key);
+		/// Whether the cloth at `key` is spread: kept already, or its script run now, which a frame does once and
+		/// for the sleeper who has waited longest. False leaves him waiting.
+		[[nodiscard]] bool clothReady(const ClothKey& key, const Look& look);
+		/// Where the mesh `mine` draws goes and its depth key, from the key that mesh was built at.
+		void place(Held& mine) const;
+
+		Frame														 frame;
+		uint64_t													 frameIndex = 0;
+		uint64_t													 registryGeneration = 0;
+		uint64_t													 viewRevision = 0;
+		Counters													 frameCounters;
+		uint64_t													 meshBuilds = 0;
+		uint64_t													 coverScriptRuns = 0;
+		std::unordered_map<const assets::FigureDef*, Look>			 looks;
+		std::unordered_map<FigureKey, Cached, FigureKeyHash>		 cache;
+		/// What could not be built, at any step of its cycle and any turn, so none of it is tried again.
+		std::unordered_set<FigureKey, FigureKeyHash> failed;
+		size_t														 cacheBytes = 0;
+		std::unordered_map<ecs::EntityID, Held>						 held;
+		std::unordered_map<FigureKey, Shape, FigureKeyHash>			 shapes;
+		std::unordered_map<ClothKey, Spread, ClothKeyHash>			 cloths;
+		std::unordered_map<ClothKey, CoverWait, ClothKeyHash>		 coverWaits;
+		std::unordered_map<const assets::UseCover*, assets::CoverScript> coverScripts; ///< each cover's, readied at its first run
+		std::vector<const assets::FigureDef*>						 refused; ///< defs whose mesh failed, each logged once
+		std::vector<const assets::UseCover*>						 failedCovers; ///< covers whose script failed, each logged once
+	};
+
+} // namespace worldview

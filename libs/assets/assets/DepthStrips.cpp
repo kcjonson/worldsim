@@ -46,6 +46,7 @@ namespace assets {
 			StripInterval						  lastInterval;
 			float								  leastAnchor = 0.0F;
 			float								  greatestAnchor = 0.0F;
+			float								  greatestBack = -kInfinity;
 			float								  minY = kInfinity;
 			float								  maxY = -kInfinity;
 			std::map<size_t, std::vector<size_t>> bandsByOccupant;
@@ -278,8 +279,7 @@ namespace assets {
 		}
 
 		/// Each occupant meets a band in one convex piece, which lies in one interval. By band, in the occupants' order.
-		std::vector<std::vector<Cell>> cellsOf(std::span<const StripOccupant> occupants, const std::vector<StripBand>& bands, const ViewConfig& config) {
-			const float					   pad = config.outlineHalfWidthMeters();
+		std::vector<std::vector<Cell>> cellsOf(std::span<const StripOccupant> occupants, const std::vector<StripBand>& bands, float pad) {
 			std::vector<std::vector<Cell>> cells(bands.size());
 			for (size_t occupant = 0; occupant < occupants.size(); ++occupant) {
 				const std::vector<glm::vec2>& ring = occupants[occupant].ring;
@@ -375,6 +375,8 @@ namespace assets {
 						intervalRun[index] = runs.size() - 1;
 						currentRuns.push_back(runs.size() - 1);
 					}
+					Run& mine = runs[intervalRun[index]];
+					mine.greatestBack = std::max({mine.greatestBack, interval.north.yAt(bands[band].minX), interval.north.yAt(bands[band].maxX)});
 				}
 				if (cells != nullptr) {
 					for (const Cell& cell : (*cells)[band]) {
@@ -402,13 +404,13 @@ namespace assets {
 		/// Each run as a strip. An occupant's consecutive bands in it are one piece, cut at the band edges; the first and
 		/// last band take everything beyond the collider.
 		std::vector<DepthStrip> stripsOf(
-			const std::vector<Run>& runs, const std::vector<StripBand>& bands, std::span<const StripOccupant> occupants, const ViewConfig& config
+			const std::vector<Run>& runs, const std::vector<StripBand>& bands, std::span<const StripOccupant> occupants, float pad
 		) {
-			const float				pad = config.outlineHalfWidthMeters();
 			std::vector<DepthStrip> strips;
 			for (const Run& run : runs) {
 				DepthStrip strip;
 				strip.anchorLocalY = run.greatestAnchor;
+				strip.backLocalY = run.greatestBack;
 				strip.minX = bands[run.firstBand].minX - (run.firstBand == 0 ? pad : 0.0F);
 				strip.maxX = bands[run.lastBand].maxX + (run.lastBand + 1 == bands.size() ? pad : 0.0F);
 				strip.minY = run.minY;
@@ -453,7 +455,11 @@ namespace assets {
 			return std::all_of(ring.begin(), ring.end(), [](glm::vec2 point) { return std::isfinite(point.x) && std::isfinite(point.y); });
 		}
 
-		StripCut cut(std::span<const std::vector<glm::vec2>> colliderRings, const std::span<const StripOccupant>* occupants, const ViewConfig& config) {
+		/// `outlineReachMeters` is how far an occupant's outline reaches past its ring; a collider with no occupants has none.
+		StripCut cut(
+			std::span<const std::vector<glm::vec2>> colliderRings, const std::span<const StripOccupant>* occupants, float outlineReachMeters,
+			const ViewConfig& config
+		) {
 			StripCut out;
 			// A coordinate that is not finite has no band to be in and no order among the edges, so there is no cut.
 			if (!std::all_of(colliderRings.begin(), colliderRings.end(), everyPointFinite) ||
@@ -468,13 +474,13 @@ namespace assets {
 			// A solid with no occupants is a wall's footprint, and the two sides of a gap in one stand at heights of
 			// their own: joined into one strip, the taller side behind would paint over the lower one in front. So only
 			// a placed item's sides join across a gap narrower than its outline.
-			out.bands = bandsOf(edges, std::move(vertexX), occupants != nullptr ? config.outlineHalfWidthMeters() : 0.0F, config);
+			out.bands = bandsOf(edges, std::move(vertexX), outlineReachMeters, config);
 			std::vector<DepthStrip> strips;
 			if (occupants != nullptr) {
-				const std::vector<std::vector<Cell>> cells = cellsOf(*occupants, out.bands, config);
-				strips = stripsOf(runsOf(out.bands, &cells, config), out.bands, *occupants, config);
+				const std::vector<std::vector<Cell>> cells = cellsOf(*occupants, out.bands, outlineReachMeters);
+				strips = stripsOf(runsOf(out.bands, &cells, config), out.bands, *occupants, outlineReachMeters);
 			} else {
-				strips = stripsOf(runsOf(out.bands, nullptr, config), out.bands, {}, config);
+				strips = stripsOf(runsOf(out.bands, nullptr, config), out.bands, {}, outlineReachMeters);
 			}
 
 			// Ascending anchor, ties left to right; the intervals follow their strips.
@@ -503,13 +509,14 @@ namespace assets {
 	} // namespace
 
 	StripCut cutDepthStrips(std::span<const std::vector<glm::vec2>> colliderRings, const ViewConfig& config) {
-		return cut(colliderRings, nullptr, config);
+		return cut(colliderRings, nullptr, 0.0F, config);
 	}
 
 	StripCut cutDepthStrips(
-		std::span<const std::vector<glm::vec2>> colliderRings, std::span<const StripOccupant> occupants, const ViewConfig& config
+		std::span<const std::vector<glm::vec2>> colliderRings, std::span<const StripOccupant> occupants, float outlineReachMeters,
+		const ViewConfig& config
 	) {
-		return cut(colliderRings, &occupants, config);
+		return cut(colliderRings, &occupants, outlineReachMeters, config);
 	}
 
 } // namespace assets

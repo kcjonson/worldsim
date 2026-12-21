@@ -334,6 +334,13 @@ namespace assets {
 		/// folder set (logged).
 		[[nodiscard]] std::filesystem::path resolveScriptPath(const AssetDefinition& def) const;
 
+		/// The same for a script path as a def of `folder` writes it.
+		[[nodiscard]] std::filesystem::path resolveScript(const std::string& written, const std::filesystem::path& folder) const;
+
+		/// Spreads every <cover> once over every figure that can lie under it, so a script that fails is an error
+		/// against its item at load and not a sleeper with no cover in a game.
+		void checkCovers();
+
 		/// The folder of Lua files that run before every generator: lib/ in the shared scripts folder.
 		/// Empty when no shared scripts folder is set.
 		[[nodiscard]] std::filesystem::path preludeDir() const;

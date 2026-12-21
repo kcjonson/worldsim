@@ -29,6 +29,8 @@ namespace worldview {
 void DynamicEntityRenderSystem::update(float deltaTime) {
     renderData.clear();
     partTransformStore.clear();
+    groundSpans.clear();
+    figureRecords.clear();
 
     auto& assetRegistry = assets::AssetRegistry::Get();
     // Last frame's records are gone, so the layouts no item asked for then can go too; every installed item asks for
@@ -41,6 +43,13 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
     const float timeScale = world->getSystem<ecs::TimeSystem>().speedScale();
 
     const world::WorldPoint originPoint(origin, glm::dvec2(0.0));
+    figures.beginFrame({
+        .seconds = deltaTime * timeScale,
+        .origin = originPoint,
+        .pixelsPerMeter = screenPixelsPerMeter,
+        .visibleLow = visibleLow,
+        .visibleHigh = visibleHigh,
+    });
 
     // Collect all entities with position and appearance
     for (auto [entity, location, rot, appearance] :
@@ -48,7 +57,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         if (!ecs::moverShows(*world, entity, location.point, visibility)) {
             continue;
         }
-        // What it is doing may put it somewhere, turn it, or face it (a bed).
+        // What it is doing may put it somewhere and turn it (a bed).
         const ecs::CreaturePose pose = ecs::creaturePose(*world, entity);
         const glm::vec2 position = world::offset(originPoint, pose.point.value_or(location.point));
 
@@ -91,7 +100,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         std::string defName = appearance.defName;
         std::string_view side;
         if (auto* facing = world->getComponent<ecs::FacingDirection>(entity)) {
-            side = ecs::directionSuffix(pose.facing.value_or(facing->direction));
+            side = ecs::directionSuffix(facing->direction);
             defName += side;
         }
 
@@ -102,6 +111,14 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         // item's collider, its turn carried by the strip layout (rotatable-placed-items 8). Told by the
         // template's def, read with its mesh under the one lock that lookup always took.
         const assets::AssetRegistry::TemplateRecord templateRecord = assetRegistry.templateRecord(placed.templateId);
+        // A skeleton figure: its mesh at its pose, one record.
+        if (templateRecord.def != nullptr && templateRecord.def->figure != nullptr) {
+            if (std::optional<assets::EntitySprite> figure = figures.record(*world, entity, *templateRecord.def, pose)) {
+                figureRecords.push_back({entity, renderData.size()});
+                renderData.push_back(std::move(*figure));
+            }
+            continue;
+        }
         if (templateRecord.def != nullptr && templateRecord.def->parts != nullptr) {
             pushItemStrips(placed.templateId, appearance, position, assets::turnQuantaFromRadians(rot.radians));
             continue;
@@ -121,16 +138,35 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
                 worldview::pileItem(assetRegistry.getDefinition(appearance.defName)), stack->quantity
             );
             for (std::size_t i = 0; i < pile.count; ++i) {
-                renderData.push_back(pile.sprites[i]);
+                const assets::EntitySprite& sprite = pile.sprites[i];
+                // A pile lies flat and its sprite is drawn about the middle of its ground: the lower half is what a
+                // colonist walking through it stands in.
+                groundSpans.push_back({
+                    .minX = sprite.position.x + bounds.x * sprite.scale,
+                    .maxX = sprite.position.x + (bounds.x + bounds.width) * sprite.scale,
+                    .backY = sprite.position.y + (bounds.y + 0.5F * bounds.height) * sprite.scale,
+                    .frontKey = sprite.anchorY,
+                });
+                renderData.push_back(sprite);
             }
             continue;
         }
 
         placed.position = position;
-        placed.rotation = pose.rotation;  // a bed's turn; otherwise FacingDirection picks the sprite
         placed.scale = appearance.scale;
         placed.colorTint = appearance.colorTint;
         placed.anchorY = worldview::dynamicDrawKey(assetRegistry, defName, templateRecord, placed.traits.ageClass, placed.position.y, placed.scale);
+        // A thing with no footprint that does not move (a bush) stands in ground a colonist can stand in too, as a
+        // pile does: its sprite is keyed at its lower edge, and its lower half is the ground a figure beside it is in.
+        if (templateRecord.def != nullptr && templateRecord.def->collisionFor(placed.traits.ageClass).type == assets::CollisionShapeType::None &&
+            world->getComponent<ecs::AgentRadius>(entity) == nullptr) {
+            groundSpans.push_back({
+                .minX = placed.position.x + bounds.x * placed.scale,
+                .maxX = placed.position.x + (bounds.x + bounds.width) * placed.scale,
+                .backY = placed.position.y + (bounds.y + 0.5F * bounds.height) * placed.scale,
+                .frontKey = placed.anchorY,
+            });
+        }
 
         // Motion: the walk clip while it moves, else the clip of what it is doing, else the rest pose on the
         // fast instanced path. The clip's cycle runs at the player's speed, by metres walked or by seconds.
@@ -175,6 +211,11 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
 
         renderData.push_back(std::move(placed));
     }
+    // Every figure is in, so the frame's build goes to the one in view that has waited longest, and every item and
+    // pile is in, so a figure standing beside one can be keyed after it (skeleton-figures 5.9, 5.15).
+    figures.buildWaiting();
+    figures.finish(figureRecords, renderData, groundSpans);
+    figures.endFrame();
 }
 
 void DynamicEntityRenderSystem::pushItemStrips(uint32_t templateId, const ecs::Appearance& appearance, glm::vec2 position, uint32_t turnQuanta) {
@@ -195,7 +236,16 @@ void DynamicEntityRenderSystem::pushItemStrips(uint32_t templateId, const ecs::A
         placed.templateId = templateId;
         placed.position = position;
         placed.colorTint = appearance.colorTint;
-        placed.anchorY = assets::computeAnchorY(position.y, layout->layout.strips[strip].anchorLocalY, 1.0F);
+        const assets::ItemStrip& cut = layout->layout.strips[strip];
+        placed.anchorY = assets::computeAnchorY(position.y, cut.anchorLocalY, 1.0F);
+        if (!cut.flat) {
+            groundSpans.push_back({
+                .minX = position.x + cut.minX,
+                .maxX = position.x + cut.maxX,
+                .backY = position.y + cut.backLocalY,
+                .frontKey = placed.anchorY,
+            });
+        }
         placed.itemLayout = layout;
         placed.strip = strip;
         placed.layoutGeneration = generation;

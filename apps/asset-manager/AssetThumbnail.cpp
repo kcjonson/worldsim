@@ -1,15 +1,21 @@
 #include "AssetThumbnail.h"
 
+#include "PartsPreview.h"
+
 #include <cedar/CoordinateSystem/CoordinateSystem.h>
 #include <assets/AssetRegistry.h>
 #include <assets/AssetRenderer.h>
 #include <assets/MotionEval.h>
+#include <assets/ViewConfig.h>
+#include <assets/figure/FigureLook.h>
+#include <assets/figure/FigureMesh.h>
 #include <cedar/graphics/Color.h>
 #include <cedar/math/Types.h>
 #include <cedar/primitives/Primitives.h>
 #include <theme/Tokens.h>
 #include <sitka/Context.h>
 #include <cedar/utils/Log.h>
+#include <cedar/vector/MeshBounds.h>
 #include <world/rendering/ScreenStateGuard.h>
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -35,7 +41,20 @@ namespace asset_manager {
 		std::optional<cedar::Rect>		   clip;
 	};
 
+	// The frames are built as the sweep first reaches them: a whole cycle at once would stall the pane.
+	struct FigureCycle {
+		std::string										   clipName;
+		assets::FigureLook								   look;
+		const assets::ClipDef*							   clip = nullptr;
+		std::vector<std::optional<cedar::TessellatedMesh>> frames;
+		cedar::Rect										   bounds{0.0F, 0.0F, 0.0F, 0.0F}; // of the whole cycle, so the figure does not swim in its box
+	};
+
 	namespace {
+
+		// A figure's cycle is drawn in this many steps, and its box is measured over this many of them.
+		constexpr size_t kFigureCycleSteps = 32;
+		constexpr size_t kFigureBoundsSteps = 8;
 
 		// What the cache may hold before it drops the least recently fetched meshes. A thumbnail drawing one
 		// keeps it alive through its own reference.
@@ -87,13 +106,30 @@ namespace asset_manager {
 			}
 		}
 
-		// Wall-clock phase [0,1) for the preview sweep: a timed clip at its own period, a clip paced by
-		// travel at ~0.8 cycles a second, which reads as a relaxed walk.
-		float sweepPhase(const assets::MotionClip& clip) {
+		// Wall-clock phase [0,1) for the preview sweep: a timed clip at its own period (seconds, 0 for none), a clip
+		// paced by travel at ~0.8 cycles a second, which reads as a relaxed walk.
+		float sweepPhase(float period) {
 			static const auto start = std::chrono::steady_clock::now();
 			const float		  secs = std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
-			const float		  p = clip.timed() ? secs / clip.period : secs * 0.8F;
+			const float		  p = period > 0.0F ? secs / period : secs * 0.8F;
 			return p - std::floor(p);
+		}
+
+		const cedar::TessellatedMesh& figureFrame(FigureCycle& cycle, size_t step) {
+			std::optional<cedar::TessellatedMesh>& frame = cycle.frames[step];
+			if (!frame.has_value()) {
+				// Standing where a preview has no item to pin him to, facing the viewer, at the figure's finest level.
+				frame = assets::buildFigureMesh({
+					.figure = *cycle.look.figure,
+					.body = cycle.look.body,
+					.outfit = cycle.look.outfit,
+					.clip = *cycle.clip,
+					.phase = static_cast<float>(step) / static_cast<float>(cycle.frames.size()),
+					.level = static_cast<uint8_t>(cycle.look.figure->detailLevels.size() - 1),
+					.view = assets::GameViewConfig::Get().config(),
+				}).mesh;
+			}
+			return *frame;
 		}
 
 		// Draw one mesh, its parts posed by `xforms` (meter space) in the preview space that `src`
@@ -185,6 +221,77 @@ namespace asset_manager {
 		clipName = std::move(name);
 	}
 
+	FigureCycle* AssetThumbnail::figureCycle() {
+		if (!animated) {
+			return nullptr;
+		}
+		if (cycle != nullptr && cycle->clipName == clipName) {
+			return cycle.get();
+		}
+		cycle.reset();
+		const assets::AssetRegistry&   registry = assets::AssetRegistry::Get();
+		const assets::AssetDefinition* def = registry.getDefinition(defName);
+		if (def == nullptr || def->figure == nullptr) {
+			return nullptr;
+		}
+		const assets::ClipDef* picked = def->figure->clip(clipName);
+		if (picked == nullptr) {
+			picked = def->figure->clip("stand"); // every figure has one
+		}
+		cycle = std::make_shared<FigureCycle>(FigureCycle{.clipName = clipName, .look = *assets::figureLook(*def, registry), .clip = picked});
+		const bool held = std::ranges::all_of(picked->drives, [](const assets::ClipDrive& drive) { return drive.amp == 0.0F; });
+		cycle->frames.resize(held ? 1 : kFigureCycleSteps);
+		for (size_t step = 0; step < cycle->frames.size(); step += std::max<size_t>(1, cycle->frames.size() / kFigureBoundsSteps)) {
+			const cedar::Rect box = cedar::computeBounds(figureFrame(*cycle, step));
+			if (cycle->bounds.width <= 0.0F) {
+				cycle->bounds = box;
+				continue;
+			}
+			const float left = std::min(cycle->bounds.x, box.x);
+			const float top = std::min(cycle->bounds.y, box.y);
+			const float right = std::max(cycle->bounds.x + cycle->bounds.width, box.x + box.width);
+			const float bottom = std::max(cycle->bounds.y + cycle->bounds.height, box.y + box.height);
+			cycle->bounds = {left, top, right - left, bottom - top};
+		}
+		const float roomX = cycle->bounds.width * (kFitMargin - 1.0F) * 0.5F;
+		const float roomY = cycle->bounds.height * (kFitMargin - 1.0F) * 0.5F;
+		cycle->bounds = {cycle->bounds.x - roomX, cycle->bounds.y - roomY, cycle->bounds.width * kFitMargin, cycle->bounds.height * kFitMargin};
+		return cycle.get();
+	}
+
+	void AssetThumbnail::drawFigure(FigureCycle& drawn) {
+		// The collider overlay places itself by the same fit.
+		sourceBounds = drawn.bounds;
+		if (sourceBounds.width <= 0.0F || sourceBounds.height <= 0.0F) {
+			return;
+		}
+		const size_t step = static_cast<size_t>(sweepPhase(drawn.clip->period) * static_cast<float>(drawn.frames.size())) % drawn.frames.size();
+		const cedar::TessellatedMesh& frame = figureFrame(drawn, step);
+		if (frame.indices.empty()) {
+			return;
+		}
+		thread_local std::vector<cedar::Vec2>  placed;
+		thread_local std::vector<cedar::Color> faded;
+		placed.clear();
+		placed.reserve(frame.vertices.size());
+		for (const cedar::Vec2& vertex : frame.vertices) {
+			placed.push_back(meshToLocal({vertex.x, vertex.y}));
+		}
+		faded.assign(frame.colors.begin(), frame.colors.end());
+		for (cedar::Color& color : faded) {
+			color.a *= opacity();
+		}
+		cedar::Primitives::drawTriangles({
+			.vertices = placed.data(),
+			.indices = frame.indices.data(),
+			.vertexCount = placed.size(),
+			.indexCount = frame.indices.size(),
+			.color = cedar::Color(0.7F, 0.7F, 0.7F, opacity()),
+			.colors = faded.data(),
+			.key = drawKey(),
+		});
+	}
+
 	void AssetThumbnail::setMark(std::string kind) {
 		if (kind != markKind) {
 			markKind = std::move(kind);
@@ -265,7 +372,7 @@ namespace asset_manager {
 		if (motion == nullptr || motion->clips.empty()) {
 			return nullptr;
 		}
-		// A facing sprite's def is named for its side ("Human_left"), which is the side its clips are written for.
+		// A facing sprite's def is named for its side ("RedDeer_left"), which is the side its clips are written for.
 		const std::size_t		  side = defName.rfind('_');
 		const std::string_view	  variant = side == std::string::npos ? std::string_view{} : std::string_view(defName).substr(side);
 		const assets::MotionClip* picked = motion->findClip(clipName, variant);
@@ -293,12 +400,15 @@ namespace asset_manager {
 	void AssetThumbnail::render() {
 		if (ensureMesh()) {
 			pictureStale = true;
+			cycle.reset();
 		}
-		if (mesh != nullptr && !mesh->meshes.empty()) {
+		if (FigureCycle* figure = figureCycle()) {
+			drawFigure(*figure);
+		} else if (mesh != nullptr && !mesh->meshes.empty()) {
 			if (const assets::MotionClip* motion = motionClip()) {
 				// Sweep the clip's phase over time, posing the part vertex ranges in the fitted preview space.
 				std::unordered_map<std::string, assets::PartTransform> xforms;
-				assets::evaluateClip(*motion, sweepPhase(*motion), xforms);
+				assets::evaluateClip(*motion, sweepPhase(motion->timed() ? motion->period : 0.0F), xforms);
 				drawMeshes(xforms, opacity(), drawKey());
 			} else {
 				if (pictureStale) {
@@ -319,8 +429,9 @@ namespace asset_manager {
 	void AssetThumbnail::refreshPicture() {
 		if (ensureMesh()) {
 			pictureStale = true;
+			cycle.reset();
 		}
-		if (!pictureStale || mesh == nullptr || mesh->meshes.empty() || motionClip() != nullptr) {
+		if (!pictureStale || mesh == nullptr || mesh->meshes.empty() || motionClip() != nullptr || figureCycle() != nullptr) {
 			return;
 		}
 		pictureStale = false;

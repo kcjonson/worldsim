@@ -601,6 +601,28 @@ namespace worldview {
 		animVertexBase += static_cast<uint32_t>(animVerts.size());
 	}
 
+	void InstancedEntityRenderer::emitFigure(const assets::Upright& upright, glm::vec2 origin, const assets::RenderFrame& frame, uint32_t& animVertexBase) {
+		const cedar::TessellatedMesh& mesh = *upright.figureMesh;
+		// The screen is the frame scaled and shifted, so the mesh goes there from where its origin lands.
+		const cedar::Vec2 anchor = frame.toScreen(upright.position + origin);
+		const float		  scale = frame.scale();
+		const size_t	  firstVertex = animVertices.size();
+		animVertices.resize(firstVertex + mesh.vertices.size());
+		cedar::Vec2*	  vertexOut = animVertices.data() + firstVertex;
+		for (const cedar::Vec2& vertex : mesh.vertices) {
+			*vertexOut++ = cedar::Vec2{anchor.x + vertex.x * scale, anchor.y + vertex.y * scale};
+		}
+		animColors.insert(animColors.end(), mesh.colors.begin(), mesh.colors.end());
+		const size_t firstIndex = animIndices.size();
+		animIndices.resize(firstIndex + mesh.indices.size());
+		uint16_t*	   indexOut = animIndices.data() + firstIndex;
+		const uint16_t base = static_cast<uint16_t>(animVertexBase);
+		for (const uint16_t index : mesh.indices) {
+			*indexOut++ = static_cast<uint16_t>(base + index);
+		}
+		animVertexBase += static_cast<uint32_t>(mesh.vertices.size());
+	}
+
 	void InstancedEntityRenderer::settleLevel(uint32_t templateId, TemplateLevels& levels, LevelStats& levelStats) {
 		levels.frame = frameIndex;
 		const uint8_t wanted = assets::detailLevelFor(levels.densities, levelStats.screenPixelsPerMeter);
@@ -963,6 +985,21 @@ namespace worldview {
 				}
 				runs[runIndex].instances.emplace_back(position, 0.0F, 1.0F, upright.colorTint);
 				stats.entities++;
+				continue;
+			}
+
+			// A skeleton figure: its own mesh at its pose, on the CPU triangle path at its sorted position.
+			if (upright.figureMesh != nullptr) {
+				injectOutline(item.anchorY, std::nullopt, false);
+				flushRuns(); // draw the open runs behind this figure
+				if (animVertexBase + static_cast<uint32_t>(upright.figureMesh->vertices.size()) > 65535U) {
+					flushAnim();
+				}
+				emitFigure(upright, item.origin, frame, animVertexBase);
+				stats.entities++;
+				++levelStats.figuresDrawn;
+				levelStats.figureTriangles += static_cast<uint32_t>(upright.figureMesh->indices.size() / 3);
+				levelStats.figureVertices += static_cast<uint32_t>(upright.figureMesh->vertices.size());
 				continue;
 			}
 

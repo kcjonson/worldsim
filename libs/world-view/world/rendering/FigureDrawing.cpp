@@ -1,0 +1,645 @@
+#include "FigureDrawing.h"
+
+#include "world/rendering/TemplateBounds.h"
+
+#include <assets/AssetRegistry.h>
+#include <assets/DetailLevels.h>
+#include <assets/ViewConfig.h>
+#include <assets/placement/WorldDepthSort.h>
+#include <ecs/PlaceKey.h>
+#include <ecs/World.h>
+#include <ecs/components/AnimationState.h>
+#include <ecs/components/Location.h>
+#include <ecs/components/Movement.h>
+#include <ecs/components/Transform.h>
+#include <cedar/utils/Log.h>
+#include <core/Vec2i64.h>
+#include <random/HashNoise.h>
+
+#include <glm/geometric.hpp>
+
+#include <algorithm>
+#include <bit>
+#include <chrono>
+#include <cmath>
+#include <limits>
+#include <numbers>
+
+namespace worldview {
+
+	namespace {
+
+		constexpr float kMovingSpeed = 0.05F; // m/s; slower is standing
+		constexpr float kTurnRadiansPerSecond = 540.0F * std::numbers::pi_v<float> / 180.0F;
+		constexpr float kFullTurn = 2.0F * std::numbers::pi_v<float>;
+		// Steps a pixel a metre of the level's density. A foot's swing moves two pixels a step at the level's own
+		// density and a shoulder's arc under one; a turn is eased nine degrees a frame, so a finer turn step is never
+		// seen in one. Few enough that a level's whole walk (every phase at every turn) is kept at the default zoom.
+		constexpr float	   kPhaseStepsPerDensity = 2.0F / 3.0F;
+		constexpr float	   kTurnStepsPerDensity = 4.0F / 3.0F;
+		constexpr uint32_t kLeastPhaseSteps = 8;
+		constexpr uint32_t kMostPhaseSteps = 64;
+		constexpr uint32_t kLeastTurnSteps = 16;
+		constexpr uint32_t kMostTurnSteps = 128;
+		// Trimming lets go of this share of the bound, so a full cache is not trimmed every frame.
+		constexpr size_t kTrimDivisor = 4;
+		// Shapes kept before the least lately asked for are let go: a selected walker's cycle at the default zoom is
+		// 16 of them a heading.
+		constexpr size_t kShapesKept = 256;
+		// A figure is in view while its origin is within this many of its heights of the ground the camera shows:
+		// lying, a figure and the cloth over it reach a height from its origin, and standing it rises less up the screen.
+		constexpr float kReachHeights = 1.5F;
+		// Cloths kept before the least lately worn are let go. A cloth is a few dozen shapes, and one let go while its
+		// sleeper still lies off the screen costs a run of its script when the camera comes back to him, so the bound
+		// is by count, far above a colony's beds, and not by time.
+		constexpr size_t kClothsKept = 512;
+
+		uint16_t steps(float perDensity, float pixelsPerMeter, uint32_t least, uint32_t most) {
+			const auto wanted = static_cast<uint32_t>(std::ceil(std::max(perDensity * pixelsPerMeter, 1.0F)));
+			return static_cast<uint16_t>(std::clamp(std::bit_ceil(wanted), least, most));
+		}
+
+		/// The nearest of `count` steps round a cycle to `share` of it.
+		uint16_t stepOf(float share, uint16_t count) {
+			const float wrapped = share - std::floor(share);
+			return static_cast<uint16_t>(static_cast<uint32_t>(std::lround(wrapped * static_cast<float>(count))) % count);
+		}
+
+		int32_t millimeters(float meters) {
+			return static_cast<int32_t>(std::lround(meters * 1000.0F));
+		}
+
+		bool holdsOnePose(const assets::ClipDef& clip) {
+			return std::ranges::all_of(clip.drives, [](const assets::ClipDrive& drive) { return drive.amp == 0.0F; });
+		}
+
+		/// What a key's mesh is built from, at the key's own steps.
+		assets::FigureMeshArgs meshArgs(const FigureKey& key, const assets::FigureLook& look, const assets::CoverCloth* cloth) {
+			const float density = key.figure->detailLevels[key.level];
+			return {
+				.figure = *key.figure,
+				.body = look.body,
+				.outfit = look.outfit,
+				.clip = *key.clip,
+				.phase = static_cast<float>(key.phaseStep) / static_cast<float>(figurePhaseSteps(density)),
+				.turnRadians = figureTurn(key),
+				.pins =
+					{
+						.restTop = static_cast<float>(key.restTopMillimeters) / 1000.0F,
+						.handSurface = key.handSurfaceMillimeters == FigureKey::kNoHandSurface
+										   ? std::nullopt
+										   : std::optional<float>(static_cast<float>(key.handSurfaceMillimeters) / 1000.0F),
+						.handForward = static_cast<float>(key.handForwardMillimeters) / 1000.0F,
+					},
+				.cloth = cloth,
+				.level = key.level,
+				.view = assets::GameViewConfig::Get().config(),
+			};
+		}
+
+		size_t bytesOf(const assets::FigureMesh& mesh) {
+			size_t bytes = sizeof(assets::FigureMesh) + mesh.mesh.vertices.capacity() * sizeof(mesh.mesh.vertices[0]) +
+						   mesh.mesh.colors.capacity() * sizeof(mesh.mesh.colors[0]) + mesh.mesh.indices.capacity() * sizeof(mesh.mesh.indices[0]);
+			for (const std::vector<glm::vec2>& hull : mesh.outlineHulls) {
+				bytes += hull.capacity() * sizeof(glm::vec2);
+			}
+			return bytes;
+		}
+
+		/// The key every step and turn of `key`'s cycle fails under when one does.
+		FigureKey failureOf(FigureKey key) {
+			key.phaseStep = 0;
+			key.turnStep = 0;
+			key.restTurnRadians.reset();
+			return key;
+		}
+
+		/// Lets the least lately used of `kept` go once it holds more than `most`, down to under it by a margin.
+		template <typename Map>
+		void trimLeastUsed(Map& kept, size_t most) {
+			if (kept.size() <= most) {
+				return;
+			}
+			std::vector<std::pair<uint64_t, typename Map::key_type>> byUse;
+			byUse.reserve(kept.size());
+			for (const auto& [key, entry] : kept) {
+				byUse.emplace_back(entry.usedFrame, key);
+			}
+			std::ranges::sort(byUse, [](const auto& first, const auto& second) { return first.first < second.first; });
+			for (size_t oldest = 0; kept.size() > most - most / kTrimDivisor; ++oldest) {
+				kept.erase(byUse[oldest].second);
+			}
+		}
+
+	} // namespace
+
+	uint16_t figurePhaseSteps(float levelPixelsPerMeter) {
+		return steps(kPhaseStepsPerDensity, levelPixelsPerMeter, kLeastPhaseSteps, kMostPhaseSteps);
+	}
+
+	uint16_t figureTurnSteps(float levelPixelsPerMeter) {
+		return steps(kTurnStepsPerDensity, levelPixelsPerMeter, kLeastTurnSteps, kMostTurnSteps);
+	}
+
+	float figureTurn(const FigureKey& key) {
+		return key.restTurnRadians.value_or(
+			static_cast<float>(key.turnStep) * kFullTurn / static_cast<float>(figureTurnSteps(key.figure->detailLevels[key.level]))
+		);
+	}
+
+	size_t FigureKeyHash::operator()(const FigureKey& key) const {
+		size_t	   hash = std::hash<const void*>{}(key.figure);
+		const auto mix = [&hash](size_t value) { hash ^= value + 0x9E3779B97F4A7C15ULL + (hash << 6) + (hash >> 2); };
+		mix(std::hash<const void*>{}(key.clip));
+		mix((static_cast<size_t>(key.phaseStep) << 24) | (static_cast<size_t>(key.turnStep) << 8) | key.level);
+		mix(static_cast<size_t>(static_cast<uint32_t>(key.restTopMillimeters)));
+		mix(static_cast<size_t>(static_cast<uint32_t>(key.handSurfaceMillimeters)));
+		mix(static_cast<size_t>(static_cast<uint32_t>(key.handForwardMillimeters)));
+		mix(std::hash<float>{}(key.restTurnRadians.value_or(-1.0F)));
+		mix(std::hash<const void*>{}(key.cover));
+		mix(key.coverSeed);
+		return hash;
+	}
+
+	size_t FigureDrawing::ClothKeyHash::operator()(const ClothKey& key) const {
+		size_t	   hash = std::hash<const void*>{}(key.cover);
+		const auto mix = [&hash](size_t value) { hash ^= value + 0x9E3779B97F4A7C15ULL + (hash << 6) + (hash >> 2); };
+		mix(std::hash<const void*>{}(key.figure));
+		mix(std::hash<const void*>{}(key.clip));
+		mix(static_cast<size_t>(static_cast<uint32_t>(key.restTopMillimeters)));
+		mix(key.seed);
+		return hash;
+	}
+
+	void FigureDrawing::beginFrame(const Frame& newFrame) {
+		frame = newFrame;
+		++frameIndex;
+		frameCounters = {.meshBuildsTotal = meshBuilds, .coverScriptRunsTotal = coverScriptRuns};
+		// A cleared registry frees its figure defs, and a new def may stand where an old one did. A mesh is built under
+		// the view config (the height ratio, the outline), so a change of it leaves every mesh and shape stale.
+		const uint64_t generation = assets::AssetRegistry::Get().generation();
+		const uint64_t revision = assets::GameViewConfig::Get().revision();
+		if (generation != registryGeneration) {
+			looks.clear();
+			refused.clear();
+			// A reload may have changed a cover's script or its attributes. A view config changes how a cloth is
+			// drawn, not its shapes, so the cloths outlive that.
+			cloths.clear();
+			coverWaits.clear();
+			coverScripts.clear();
+			failedCovers.clear();
+		}
+		if (generation != registryGeneration || revision != viewRevision) {
+			registryGeneration = generation;
+			viewRevision = revision;
+			cache.clear();
+			failed.clear();
+			held.clear();
+			shapes.clear();
+			cacheBytes = 0;
+		}
+	}
+
+	const FigureDrawing::Look* FigureDrawing::lookOf(const assets::AssetDefinition& def) {
+		if (const auto found = looks.find(def.figure.get()); found != looks.end()) {
+			return &found->second;
+		}
+		const assets::FigureDef& figure = *def.figure;
+		Look					 look{.drawn = *assets::figureLook(def, assets::AssetRegistry::Get())};
+		if (!figure.skeleton.limbs.empty()) {
+			look.legLength = look.drawn.body.boneLengths[assets::SkeletonDef::limbBone(0, 0)] + look.drawn.body.boneLengths[assets::SkeletonDef::limbBone(0, 1)];
+		}
+		look.lyingLength = look.drawn.body.boneLengths[assets::SkeletonDef::kSpineBone] + look.drawn.body.boneLengths[assets::SkeletonDef::kNeckBone];
+		look.reach = kReachHeights * look.drawn.body.parameters.height;
+		return &looks.emplace(def.figure.get(), std::move(look)).first->second;
+	}
+
+	const assets::CoverCloth* FigureDrawing::clothOf(const FigureKey& key) {
+		if (key.cover == nullptr) {
+			return nullptr;
+		}
+		const auto found = cloths.find(
+			{.cover = key.cover, .figure = key.figure, .clip = key.clip, .restTopMillimeters = key.restTopMillimeters, .seed = key.coverSeed}
+		);
+		if (found == cloths.end()) {
+			return nullptr;
+		}
+		found->second.usedFrame = frameIndex;
+		return found->second.cloth.get();
+	}
+
+	bool FigureDrawing::clothReady(const ClothKey& key, const Look& look) {
+		if (const auto found = cloths.find(key); found != cloths.end()) {
+			found->second.usedFrame = frameIndex;
+			return true;
+		}
+		CoverWait& mine = coverWaits.try_emplace(key, CoverWait{.since = frameIndex}).first->second;
+		mine.asked = frameIndex;
+		// The frame's run goes to whoever has waited longest of those still waiting: drawn this frame, or last frame
+		// and not reached yet in this one. Of two that began together, the lower seed, so the order is not the map's.
+		const bool first = frameCounters.coverScriptRuns < kCoverRunsPerFrame && std::ranges::none_of(coverWaits, [&](const auto& entry) {
+			const CoverWait& other = entry.second;
+			return &other != &mine && other.asked + 1 >= frameIndex && (other.since < mine.since || (other.since == mine.since && entry.first.seed < key.seed));
+		});
+		if (!first) {
+			++frameCounters.coverRunsDeferred;
+			return false;
+		}
+		const auto					began = std::chrono::steady_clock::now();
+		const assets::CoverSleeper	sleeper = assets::coverSleeper(
+			 *key.figure, look.drawn.body, look.drawn.outfit, *key.clip, {.restTop = static_cast<float>(key.restTopMillimeters) / 1000.0F}
+		 );
+		assets::CoverScript& script = coverScripts.try_emplace(key.cover, *key.cover).first->second;
+		assets::CoverSpread	 spread = script.spread(sleeper, key.seed);
+		frameCounters.coverScriptMicroseconds +=
+			static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count());
+		++frameCounters.coverScriptRuns;
+		frameCounters.coverScriptRunsTotal = ++coverScriptRuns;
+		Spread kept{.cloth = nullptr, .usedFrame = frameIndex};
+		if (spread.error.empty()) {
+			kept.cloth = std::make_unique<const assets::CoverCloth>(std::move(spread.cloth));
+		} else if (std::ranges::find(failedCovers, key.cover) == failedCovers.end()) {
+			failedCovers.push_back(key.cover);
+			LOG_ERROR(Engine, "A cover's script failed, so its sleeper has no cover: %s", spread.error.c_str());
+		}
+		coverWaits.erase(key);
+		cloths.emplace(key, std::move(kept));
+		return true;
+	}
+
+	std::shared_ptr<const assets::FigureMesh> FigureDrawing::built(const FigureKey& key, const Look& look) {
+		const assets::CoverCloth* cloth = clothOf(key);
+		const auto				  began = std::chrono::steady_clock::now();
+		auto					  mesh = std::make_shared<assets::FigureMesh>(assets::buildFigureMesh(meshArgs(key, look.drawn, cloth)));
+		frameCounters.buildMicroseconds +=
+			static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count());
+		if (!mesh->error.empty()) {
+			// Not a mesh built, so it takes none of the frame's builds from the figures waiting.
+			failed.insert(failureOf(key));
+			if (std::ranges::find(refused, key.figure) == refused.end()) {
+				refused.push_back(key.figure);
+				LOG_ERROR(Engine, "A figure's mesh was not built: %s", mesh->error.c_str());
+			}
+			return nullptr;
+		}
+		++frameCounters.meshesRebuilt;
+		frameCounters.meshBuildsTotal = ++meshBuilds;
+		mesh->mesh.vertices.shrink_to_fit();
+		mesh->mesh.colors.shrink_to_fit();
+		mesh->mesh.indices.shrink_to_fit();
+		const size_t bytes = bytesOf(*mesh);
+		if (cache.try_emplace(key, Cached{.mesh = mesh, .bytes = bytes, .usedFrame = frameIndex}).second) {
+			cacheBytes += bytes;
+		}
+		return mesh;
+	}
+
+	std::optional<assets::EntitySprite>
+	FigureDrawing::record(ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, const ecs::CreaturePose& pose) {
+		const auto* location = world.getComponent<ecs::Location>(entity);
+		const Look* look = def.figure != nullptr ? lookOf(def) : nullptr;
+		if (look == nullptr || location == nullptr) {
+			return std::nullopt;
+		}
+		const assets::FigureDef& figure = *look->drawn.figure;
+
+		// The clip: the walk while it moves, else the clip of what it is doing, else standing (section 5.1).
+		float speed = 0.0F;
+		if (const auto* velocity = world.getComponent<ecs::Velocity>(entity)) {
+			speed = glm::length(velocity->value);
+		}
+		const assets::ClipDef* clip = speed > kMovingSpeed ? figure.clip("walk") : !pose.motion.empty() ? figure.clip(pose.motion) : nullptr;
+		if (clip == nullptr) {
+			clip = figure.clip("stand");
+		}
+
+		// The phase and the eased turn live on the entity; one without the component stands still at its heading.
+		ecs::AnimationState	 unkept;
+		auto*				 kept = world.getComponent<ecs::AnimationState>(entity);
+		ecs::AnimationState& animation = kept != nullptr ? *kept : unkept;
+		const bool			 changedClip = animation.clip != clip->name;
+		const assets::ClipDef* before = changedClip ? figure.clip(animation.clip) : clip;
+		// Lying down or getting up is not a turn on the spot: it takes its turn at once.
+		const bool laidOrRose = before == nullptr || before->lying != clip->lying;
+		if (changedClip) {
+			animation.clip = clip->name;
+			animation.phase = 0.0F;
+			animation.timesLain += clip->lying && laidOrRose ? 1 : 0;
+		}
+		animation.phase += clip->period > 0.0F	 ? frame.seconds / clip->period
+						   : look->legLength > 0.0F ? speed * frame.seconds / (clip->stride * look->legLength)
+													: 0.0F;
+		animation.phase -= std::floor(animation.phase);
+
+		const auto* rotation = world.getComponent<ecs::Rotation>(entity);
+		const float wantedTurn = pose.turnRadians.value_or((rotation != nullptr ? rotation->radians : 0.0F) - std::numbers::pi_v<float> / 2.0F);
+		animation.turnRadians = animation.turnRadians.has_value() && !laidOrRose
+									? ecs::easedTurn(*animation.turnRadians, wantedTurn, kTurnRadiansPerSecond * frame.seconds)
+									: ecs::easedTurn(wantedTurn, wantedTurn, 0.0F);
+
+		const uint8_t level = assets::detailLevelFor(figure.detailLevels, frame.pixelsPerMeter);
+		const float	  density = figure.detailLevels[level];
+		const bool	  pinned = clip->hands == assets::ClipHands::Pinned && pose.handSurfaceMeters.has_value();
+		const bool	  resting = clip->lying && pose.restsOn.has_value();
+		const int32_t restTopMillimeters = resting ? millimeters(pose.restsOn->topMeters) : 0;
+		const assets::UseCover* cover = resting ? pose.restsOn->cover : nullptr;
+		// Who he is, where he lies, and which time this is: the same every frame he lies there, and whenever his
+		// cloth is spread again, and not the next sleeper's or his own the next night.
+		uint32_t coverSeed = 0;
+		if (cover != nullptr) {
+			const ecs::PlaceKey place = ecs::placeKey(pose.restsOn->position, pose.restsOn->defNameId);
+			coverSeed = foundation::hash3(
+				static_cast<int32_t>(static_cast<uint32_t>(entity)), static_cast<int32_t>(static_cast<uint32_t>(place.column)),
+				static_cast<int32_t>(static_cast<uint32_t>(place.row)), 0x5EEDC10FU + animation.timesLain * 0x9E3779B9U
+			);
+			// Until his cloth is spread he is keyed, and so drawn, as a sleeper with no cover.
+			if (!clothReady({.cover = cover, .figure = &figure, .clip = clip, .restTopMillimeters = restTopMillimeters, .seed = coverSeed}, *look)) {
+				cover = nullptr;
+				coverSeed = 0;
+			}
+		}
+		const FigureKey key{
+			.figure = &figure,
+			.clip = clip,
+			.phaseStep = holdsOnePose(*clip) ? uint16_t{0} : stepOf(animation.phase, figurePhaseSteps(density)),
+			.turnStep = resting ? uint16_t{0} : stepOf(*animation.turnRadians / kFullTurn, figureTurnSteps(density)),
+			.restTopMillimeters = restTopMillimeters,
+			.handSurfaceMillimeters = pinned ? millimeters(*pose.handSurfaceMeters) : FigureKey::kNoHandSurface,
+			.handForwardMillimeters = pinned ? millimeters(pose.handForwardMeters) : 0,
+			.restTurnRadians = resting ? std::optional<float>(ecs::easedTurn(wantedTurn, wantedTurn, 0.0F)) : std::nullopt,
+			.cover = cover,
+			.coverSeed = coverSeed,
+			.level = level,
+		};
+
+		Held& mine = held[entity];
+		mine.frame = frameIndex;
+		mine.look = look;
+		mine.ground = world::offset(frame.origin, pose.point.value_or(location->point));
+		mine.atPosePoint = pose.point.has_value();
+		mine.restingKey = restingDrawKey(pose, frame.origin);
+		mine.inView = mine.ground.x + look->reach >= frame.visibleLow.x && mine.ground.x - look->reach <= frame.visibleHigh.x &&
+					  mine.ground.y + look->reach >= frame.visibleLow.y && mine.ground.y - look->reach <= frame.visibleHigh.y;
+		// A mesh a figure out of view draws is not marked used, so the table can let it go.
+		const auto take = [&](const FigureKey& at, Cached& cached) {
+			if (mine.inView) {
+				cached.usedFrame = frameIndex;
+			}
+			mine.mesh = cached.mesh;
+			mine.key = at;
+		};
+		if (const auto found = cache.find(key); found != cache.end()) {
+			take(key, found->second);
+			mine.waitingSince = 0;
+		} else if (!mine.inView || (mine.mesh != nullptr && mine.key == key) || failed.contains(failureOf(key))) {
+			// Out of view, or holding its own mesh though the table let it go, or wanting one that cannot be built:
+			// it keeps what it holds.
+			mine.waitingSince = 0;
+		} else if (mine.mesh == nullptr || mine.key.clip->lying != clip->lying) {
+			// Nothing to draw meanwhile, or a mesh that stands where this one lies: built whatever the frame has built.
+			mine.mesh = built(key, *look);
+			mine.key = key;
+			mine.waitingSince = 0;
+		} else {
+			mine.wanted = key;
+			if (mine.waitingSince == 0) {
+				mine.waitingSince = frameIndex;
+			}
+			// A step of the cycle either side of his is nearer his pose than the mesh he holds.
+			if (const uint16_t phases = figurePhaseSteps(density); !holdsOnePose(*clip)) {
+				for (const uint16_t step : {static_cast<uint16_t>((key.phaseStep + 1) % phases), static_cast<uint16_t>((key.phaseStep + phases - 1) % phases)}) {
+					FigureKey beside = key;
+					beside.phaseStep = step;
+					if (const auto found = cache.find(beside); found != cache.end()) {
+						take(beside, found->second);
+						break;
+					}
+				}
+			}
+		}
+		if (mine.mesh == nullptr) {
+			return std::nullopt;
+		}
+		place(mine);
+		assets::EntitySprite placed;
+		placed.position = mine.position;
+		placed.anchorY = mine.anchorY;
+		placed.figureMesh = &mine.mesh->mesh;
+		return placed;
+	}
+
+	void FigureDrawing::place(Held& mine) const {
+		const FigureKey& drawn = mine.key;
+		const bool		 lying = drawn.clip->lying;
+		mine.position = mine.ground;
+		if (lying && !mine.atPosePoint) {
+			// The mesh of a lying figure is about its head; asleep where he stood, his hips stay where he stood.
+			const float turn = figureTurn(drawn);
+			mine.position -= glm::vec2{-std::sin(turn), std::cos(turn)} * mine.look->lyingLength;
+		}
+		mine.anchorY = mine.restingKey.value_or(assets::figureAnchorY(mine.position.y, lying, mine.mesh->frontGroundY));
+		mine.standing = !lying && !mine.restingKey.has_value();
+	}
+
+	void FigureDrawing::buildWaiting() {
+		const auto waits = [this](const Held& mine) { return mine.frame == frameIndex && mine.waitingSince != 0; };
+		while (frameCounters.meshesRebuilt < kBuildsPerFrame) {
+			Held* longest = nullptr;
+			for (auto& [entity, mine] : held) {
+				if (waits(mine) && (longest == nullptr || mine.waitingSince < longest->waitingSince)) {
+					longest = &mine;
+				}
+			}
+			if (longest == nullptr) {
+				break;
+			}
+			// A mesh that cannot be built is tried once: whoever else waits for it stops waiting unbuilt.
+			std::shared_ptr<const assets::FigureMesh> mesh =
+				failed.contains(failureOf(longest->wanted)) ? nullptr : built(longest->wanted, *longest->look);
+			longest->waitingSince = 0;
+			if (mesh == nullptr) {
+				continue;
+			}
+			// Every figure waiting at that key has it now.
+			for (auto& [entity, mine] : held) {
+				if ((&mine == longest || waits(mine)) && mine.wanted == longest->wanted) {
+					mine.mesh = mesh;
+					mine.key = mine.wanted;
+					mine.waitingSince = 0;
+					place(mine);
+				}
+			}
+		}
+		for (auto& [entity, mine] : held) {
+			if (waits(mine)) {
+				++frameCounters.meshesDeferred;
+				if (const auto kept = cache.find(mine.key); kept != cache.end()) {
+					kept->second.usedFrame = frameIndex;
+				}
+			}
+		}
+	}
+
+	void FigureDrawing::finish(std::span<const Drawn> figures, std::span<assets::EntitySprite> records, std::span<const assets::GroundSpan> spans) {
+		// Figures keyed off their own origins, after an item: these can be left at one key.
+		struct AfterAnItem {
+			Held*		  figure = nullptr;
+			ecs::EntityID entity = 0;
+		};
+		std::vector<AfterAnItem> afterItems;
+		for (const Drawn& drawn : figures) {
+			const auto found = held.find(drawn.entity);
+			if (found == held.end() || found->second.mesh == nullptr) {
+				continue;
+			}
+			Held& mine = found->second;
+			frameCounters.orderLoops += static_cast<uint32_t>(mine.mesh->orderLoops);
+			if (mine.standing) {
+				mine.anchorY = assets::figureKeyBeside(mine.position.y, mine.position.x + mine.mesh->minX, mine.position.x + mine.mesh->maxX, spans);
+			}
+			if (mine.restingKey.has_value() || (mine.standing && mine.anchorY != mine.position.y)) {
+				afterItems.push_back({&mine, drawn.entity});
+			}
+		}
+		// The stream's sort keeps equal keys in the order the entities came, which is no order of depth. Whoever
+		// rests on the item is under whoever stands by it, and of those the one further south is in front.
+		std::ranges::sort(afterItems, [](const AfterAnItem& first, const AfterAnItem& second) {
+			const Held& one = *first.figure;
+			const Held& other = *second.figure;
+			if (one.anchorY != other.anchorY) {
+				return one.anchorY < other.anchorY;
+			}
+			if (one.standing != other.standing) {
+				return other.standing;
+			}
+			if (one.position.y != other.position.y) {
+				return one.position.y < other.position.y;
+			}
+			return first.entity < second.entity;
+		});
+		float last = std::numeric_limits<float>::lowest();
+		for (const AfterAnItem& after : afterItems) {
+			if (after.figure->anchorY <= last) {
+				after.figure->anchorY = std::nextafter(last, std::numeric_limits<float>::infinity());
+			}
+			last = after.figure->anchorY;
+		}
+		for (const Drawn& drawn : figures) {
+			const auto found = held.find(drawn.entity);
+			if (found == held.end() || found->second.mesh == nullptr) {
+				continue;
+			}
+			assets::EntitySprite& record = records[drawn.record];
+			record.position = found->second.position;
+			record.anchorY = found->second.anchorY;
+			record.figureMesh = &found->second.mesh->mesh;
+		}
+	}
+
+	std::optional<FigureDrawing::Placed> FigureDrawing::placed(ecs::EntityID entity) const {
+		const auto found = held.find(entity);
+		if (found == held.end() || found->second.mesh == nullptr) {
+			return std::nullopt;
+		}
+		const Held& mine = found->second;
+		return Placed{
+			.origin = frame.origin + mine.position,
+			.position = mine.position,
+			.anchorY = mine.anchorY,
+			.crown = mine.mesh->crown,
+			.paintsPastOutline = mine.mesh->paintsPastOutline,
+		};
+	}
+
+	FigureDrawing::Shape* FigureDrawing::shapeOf(ecs::EntityID entity) {
+		const auto mine = held.find(entity);
+		if (mine == held.end() || mine->second.mesh == nullptr) {
+			return nullptr;
+		}
+		const FigureKey& key = mine->second.key;
+		auto			 found = shapes.find(key);
+		if (found == shapes.end()) {
+			const auto look = looks.find(key.figure);
+			if (look == looks.end()) {
+				return nullptr;
+			}
+			// The hulls are the reference level's whatever is drawn, so that level is built and nothing else.
+			assets::FigureMeshArgs args = meshArgs(key, look->second.drawn, clothOf(key));
+			args.level = assets::referenceDetailLevel(key.figure->detailLevels);
+			args.outlineHulls = true;
+			found = shapes.emplace(key, Shape{.hulls = assets::buildFigureMesh(args).outlineHulls}).first;
+		}
+		found->second.usedFrame = frameIndex;
+		return &found->second;
+	}
+
+	bool FigureDrawing::covers(ecs::EntityID entity, world::WorldPoint point) {
+		const Shape* shape = shapeOf(entity);
+		if (shape == nullptr) {
+			return false;
+		}
+		const glm::vec2 local = world::offset(frame.origin, point) - held.find(entity)->second.position;
+		return std::ranges::any_of(shape->hulls, [local](const std::vector<glm::vec2>& hull) {
+			bool left = false;
+			bool right = false;
+			for (size_t index = 0; index < hull.size(); ++index) {
+				const glm::vec2 edge = hull[(index + 1) % hull.size()] - hull[index];
+				const glm::vec2 toPoint = local - hull[index];
+				const float		side = edge.x * toPoint.y - edge.y * toPoint.x;
+				left = left || side > 0.0F;
+				right = right || side < 0.0F;
+			}
+			return hull.size() >= 3 && !(left && right);
+		});
+	}
+
+	const assets::AssetSilhouette* FigureDrawing::outlineOf(ecs::EntityID entity) {
+		Shape* shape = shapeOf(entity);
+		if (shape == nullptr) {
+			return nullptr;
+		}
+		if (!shape->outline.has_value()) {
+			std::vector<geometry::Ring> rings;
+			rings.reserve(shape->hulls.size());
+			for (const std::vector<glm::vec2>& hull : shape->hulls) {
+				geometry::Ring& ring = rings.emplace_back();
+				ring.reserve(hull.size());
+				for (const glm::vec2 point : hull) {
+					ring.push_back(geometry::quantize({point.x, point.y}));
+				}
+			}
+			shape->outline = assets::silhouetteOfShapes(std::move(rings));
+		}
+		return &*shape->outline;
+	}
+
+	void FigureDrawing::endFrame() {
+		std::erase_if(held, [this](const auto& entry) { return entry.second.frame != frameIndex; });
+		std::erase_if(coverWaits, [this](const auto& entry) { return entry.second.asked + 1 < frameIndex; });
+		if (cacheBytes > kCacheBytes) {
+			// The least lately drawn go first, down to under the bound by a margin; what a figure holds stays its own.
+			std::vector<std::pair<uint64_t, FigureKey>> idle;
+			for (const auto& [key, cached] : cache) {
+				if (cached.usedFrame != frameIndex) {
+					idle.emplace_back(cached.usedFrame, key);
+				}
+			}
+			std::ranges::sort(idle, [](const auto& first, const auto& second) { return first.first < second.first; });
+			const size_t target = kCacheBytes - kCacheBytes / kTrimDivisor;
+			for (const auto& [usedFrame, key] : idle) {
+				if (cacheBytes <= target) {
+					break;
+				}
+				const auto found = cache.find(key);
+				cacheBytes -= found->second.bytes;
+				cache.erase(found);
+			}
+		}
+		trimLeastUsed(shapes, kShapesKept);
+		trimLeastUsed(cloths, kClothsKept);
+		frameCounters.cachedCloths = static_cast<uint32_t>(cloths.size());
+		frameCounters.cachedMeshes = static_cast<uint32_t>(cache.size());
+		frameCounters.cachedBytes = cacheBytes;
+	}
+
+} // namespace worldview

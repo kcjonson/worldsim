@@ -1,0 +1,89 @@
+#pragma once
+
+// A figure's head (docs/technical/rendering/skeleton-figures.md, sections 4.5, 4.6, and 5.6): one ellipsoid, the face
+// and hair painted on its surface, and the lumps hung on it, all as functions of how far the head faces the viewer.
+
+#include "assets/ViewConfig.h"
+#include "assets/figure/FigureBody.h"
+#include "assets/figure/FigureDef.h"
+
+#include <cedar/graphics/Color.h>
+
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
+
+#include <array>
+#include <vector>
+
+namespace assets {
+
+	/// An ellipsoid in the world: its centre, its radii along its axes, and the axes (unit, square to each other).
+	struct Ellipsoid {
+		glm::vec3				 centre{0.0F};
+		glm::vec3				 radii{0.0F};
+		std::array<glm::vec3, 3> axes{};
+	};
+
+	/// The viewer's direction in the ellipsoid's own unit-sphere frame: a surface direction `q` is seen when
+	/// `dot(q, seenNormal) >= 0`.
+	[[nodiscard]] glm::vec3 seenNormal(const Ellipsoid& volume, const ViewConfig& view);
+
+	/// The point of the surface in direction `direction` (a unit vector on the axes; longer reaches beyond it).
+	[[nodiscard]] glm::vec3 surfacePoint(const Ellipsoid& volume, glm::vec3 direction);
+
+	/// The ellipsoid's outline on the screen, `count` points, in view metres.
+	[[nodiscard]] std::vector<glm::vec2> outlineOf(const Ellipsoid& volume, int count, const ViewConfig& view);
+
+	/// A direction on a head: bearing from its front toward its left, and elevation above its equator, in degrees.
+	[[nodiscard]] glm::vec3 headDirection(float bearingDegrees, float elevationDegrees);
+
+	enum class HeadPaintKind : uint8_t {
+		Fill,  ///< one closed shape, star-shaped about its middle
+		Line,  ///< a stroke, cut into the runs that are seen
+		Quads, ///< four directions a quad
+	};
+
+	/// One thing painted on the head's surface, as directions on it.
+	struct HeadPaint {
+		HeadPaintKind		   kind = HeadPaintKind::Fill;
+		std::vector<glm::vec3> directions;
+		cedar::Color		   color;
+		float				   width = 0.0F; ///< a line's, metres
+	};
+
+	/// An ellipsoid hung on the head: an ear, the nose, a mass of hair.
+	struct HeadLump {
+		glm::vec3	 direction{0.0F}; ///< where on the head, times its reach
+		glm::vec3	 radii{0.0F};
+		cedar::Color color;
+		float		 showFrom = 0.0F; ///< it fades in front of the head from this much of facing the viewer, over 0.2
+		bool		 rimmed = true;
+		bool		 flat = false; ///< one tone
+	};
+
+	struct FigureHead {
+		glm::vec3			   radii{0.0F};
+		cedar::Color		   skin;
+		std::vector<HeadPaint> paint; ///< in painting order
+		std::vector<HeadLump>  lumps;
+	};
+
+	struct HeadArgs {
+		const FigureDef&	 figure;
+		const FigureBody&	 body;
+		const ExpressionDef& expression;
+		float				 strength = 0.0F; ///< FigurePose's
+		float				 away = 0.0F;
+		std::array<glm::vec3, 3> headAxes{}; ///< FigurePose's, for the hair's shine, which stays where the light is
+		cedar::Color		 outlineColor; ///< the view's part outline colour: the lashes, lid lines, and a helmet's edge
+		float				 pixelsPerMeter = 0.0F; ///< the detail level's density: what its lod tags are read against
+		int					 coverColumns = 60;
+		int					 coverRows = 3;
+	};
+
+	[[nodiscard]] FigureHead describeHead(const HeadArgs& args);
+
+	/// A colour's brightness, 0 to 255, as the face's rules read it.
+	[[nodiscard]] float luminance(cedar::Color color);
+
+} // namespace assets

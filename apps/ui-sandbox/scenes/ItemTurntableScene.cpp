@@ -271,7 +271,7 @@ namespace {
 				definition = nullptr;
 				return;
 			}
-			fitRadiusMeters = assets::itemReachMeters(*definition->parts, viewConfig);
+			fitRadiusMeters = assets::itemReachMeters(*definition, viewConfig);
 			auto reach = [this](const std::vector<assets::AreaPolygon>& polygons) {
 				for (const assets::AreaPolygon& polygon : polygons) {
 					for (const glm::vec2& point : polygon.outer) {

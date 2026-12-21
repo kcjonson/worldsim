@@ -1,0 +1,251 @@
+// Loading a figure's files and a garment: the shipped human reads clean, and each fault is one named problem.
+
+#include "assets/figure/FigureLoader.h"
+
+#include "assets/AssetDefinition.h"
+#include "assets/AssetRegistry.h"
+#include "assets/figure/Figure.test.h"
+
+#include <gtest/gtest.h>
+#include <test-support/TempFolder.h>
+
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <unordered_map>
+
+using namespace assets;
+
+namespace {
+
+	class FigureLoaderTest : public ::testing::Test {
+	  protected:
+		void SetUp() override {
+			std::filesystem::copy(test_support::repoRoot() / "assets" / "world" / "creatures" / "Human", folder);
+		}
+
+		/// Replaces the one `from` in `file` with `to`.
+		void edit(const char* file, const std::string& from, const std::string& to) const {
+			std::stringstream text;
+			text << std::ifstream(folder / file, std::ios::binary).rdbuf();
+			std::string		  body = text.str();
+			const size_t	  at = body.find(from);
+			ASSERT_NE(at, std::string::npos) << from;
+			ASSERT_EQ(body.find(from, at + 1), std::string::npos) << from;
+			body.replace(at, from.size(), to);
+			std::ofstream(folder / file, std::ios::binary) << body;
+		}
+
+		[[nodiscard]] std::shared_ptr<const FigureDef> load() {
+			document.load_file((folder / "Human.xml").string().c_str());
+			return loadFigure(document.child("AssetDefinitions").child("AssetDef"), folder, "Human", report);
+		}
+
+		/// Loads, expecting no figure and a problem that says `text`.
+		void expectProblem(const std::string& text) {
+			EXPECT_EQ(load(), nullptr);
+			bool found = false;
+			std::string all;
+			for (const ValidationIssue& issue : report.issues) {
+				found = found || issue.message.find(text) != std::string::npos;
+				all += issue.message + "\n";
+			}
+			EXPECT_TRUE(found) << "no problem says \"" << text << "\":\n" << all;
+		}
+
+		static std::shared_ptr<const GarmentDef> garment(const std::string& body, ValidationReport& report) {
+			pugi::xml_document document;
+			document.load_string(("<AssetDef><defName>Vest</defName><assetType>garment</assetType>" + body + "</AssetDef>").c_str());
+			return loadGarment(document.child("AssetDef"), "Vest", report);
+		}
+
+		test_support::TempFolder temporary{"figure-loader"};
+		std::filesystem::path	 folder = temporary.path() / "Human";
+		pugi::xml_document		 document;
+		ValidationReport		 report;
+	};
+
+} // namespace
+
+TEST_F(FigureLoaderTest, ShippedHumanAndItsOutfitLoadClean) {
+	const HumanFigure human = loadHumanFigure();
+	for (const ValidationIssue& issue : human.report.issues) {
+		ADD_FAILURE() << issue.field << ": " << issue.message << " (" << issue.context << ")";
+	}
+	ASSERT_NE(human.figure, nullptr);
+	const FigureDef& figure = *human.figure;
+	EXPECT_EQ(figure.detailLevels, (std::vector<float>{4.0F, 8.0F, 24.0F, 48.0F, 96.0F}));
+	EXPECT_EQ(figure.tessellation.ringPoints, (std::vector<int>{6, 6, 8, 12, 16}));
+	EXPECT_EQ(figure.skeleton.limbs.size(), 2U);
+	EXPECT_EQ(figure.skeleton.boneCount(), 8U);
+	EXPECT_EQ(figure.skeleton.boneIndex("forearm"), SkeletonDef::limbBone(1, 1));
+	EXPECT_EQ(figure.body.parts.size(), 8U);
+	for (const char* clip : {"stand", "walk", "work", "workAtSurface", "sleep"}) {
+		EXPECT_NE(figure.clip(clip), nullptr) << clip;
+	}
+	EXPECT_GT(figure.clip("walk")->stride, 0.0F);
+	EXPECT_TRUE(figure.clip("sleep")->lying);
+	EXPECT_EQ(figure.clip("workAtSurface")->hands, ClipHands::Pinned);
+	EXPECT_NE(figure.face.expression("asleep"), nullptr);
+	EXPECT_FLOAT_EQ(figure.face.featureLod[static_cast<size_t>(FaceFeature::Iris)], 24.0F);
+	ASSERT_NE(figure.hair.style("Bun"), nullptr);
+	EXPECT_FLOAT_EQ(figure.hair.style("Bun")->marksLod, 96.0F);
+	ASSERT_EQ(human.settler.size(), 3U);
+	// A decal's lod is the larger of its own and its piece's.
+	const GarmentPieceDef& belt = human.garments[1]->pieces.back();
+	EXPECT_FLOAT_EQ(belt.lod, 24.0F);
+	EXPECT_FLOAT_EQ(belt.decals.front().lod, 48.0F);
+	EXPECT_EQ(belt.decals.front().colorSource, DecalColorSource::Fixed);
+	EXPECT_EQ(figureFileNames(document.child("none")).size(), 0U);
+}
+
+TEST_F(FigureLoaderTest, ATessellationListMatchesTheDetailLevels) {
+	edit("Human.xml", "ringPoints=\"6 6 8 12 16\"", "ringPoints=\"6 8 12 16\"");
+	expectProblem("'ringPoints' is one whole number a detail level (5)");
+}
+
+TEST_F(FigureLoaderTest, AFigureNeedsItsDetailLevelsWithTheReferenceDensity) {
+	edit("Human.xml", "<detailLevels>4, 8, 24, 48, 96</detailLevels>", "<detailLevels>4, 8, 20, 48, 96</detailLevels>");
+	expectProblem("lists the reference density, 24");
+}
+
+TEST_F(FigureLoaderTest, ALodIsADensityOfZeroOrMore) {
+	edit("face.xml", "<feature name=\"iris\" lod=\"24\"/>", "<feature name=\"iris\" lod=\"-1\"/>");
+	expectProblem("'lod' is a number of pixels a metre, 0 or more");
+}
+
+TEST_F(FigureLoaderTest, APartsEndKeysAreAtEveryLevel) {
+	edit("body.xml", "<key at=\"1\"   width=\"ankle\" depth=\"ankle*1.08\"/>", "<key at=\"1\" width=\"ankle\" depth=\"ankle*1.08\" lod=\"24\"/>");
+	expectProblem("its first and last keys have no 'lod'");
+}
+
+TEST_F(FigureLoaderTest, AClipsChannelIsOneTheSkeletonHas) {
+	edit("clips.xml", "<drive channel=\"leg.out\" offset=\"4\"/>", "<drive channel=\"tail.out\" offset=\"4\"/>");
+	expectProblem("'tail.out' is no channel of the skeleton");
+}
+
+TEST_F(FigureLoaderTest, ASectionNamesOnlyWhatIsNamedBeforeIt) {
+	edit("body.xml", "width=\"waist\"", "width=\"girdle\"");
+	expectProblem("names 'girdle', which is no body length and no value named before it");
+}
+
+TEST_F(FigureLoaderTest, EveryBoneHasAPart) {
+	edit("body.xml", "<part bone=\"hand\"", "<part bone=\"paw\"");
+	expectProblem("the bone 'hand' has no <part>");
+}
+
+TEST_F(FigureLoaderTest, AClipsExpressionIsOneOfTheFace) {
+	edit("clips.xml", "expression=\"asleep\"", "expression=\"dozing\"");
+	expectProblem("'dozing' is no expression of the face");
+}
+
+TEST_F(FigureLoaderTest, AnUnknownElementOrMissingFileIsAProblem) {
+	edit("hair.xml", "<shine lod=\"48\"/>", "<fall length=\"0.36\"/>");
+	expectProblem("has an unknown element <fall>");
+	report = {};
+	std::filesystem::remove(folder / "face.xml");
+	expectProblem("not readable XML");
+}
+
+TEST_F(FigureLoaderTest, AGarmentsPiecesAndColours) {
+	const char* good = "<garment fits=\"Human\"><color name=\"main\" value=\"#112233\"/>"
+					   "<piece bone=\"torso\" from=\"0.2\" to=\"0.9\" standOff=\"0.01 0.02\" lod=\"8\"><ring color=\"skin\" width=\"0.01\" at=\"0.5\"/></piece></garment>";
+	const std::shared_ptr<const GarmentDef> vest = garment(good, report);
+	ASSERT_NE(vest, nullptr);
+	EXPECT_FLOAT_EQ(vest->pieces[0].standOffEnd, 0.02F);
+	EXPECT_FLOAT_EQ(vest->pieces[0].decals[0].lod, 8.0F);
+	EXPECT_EQ(vest->pieces[0].decals[0].colorSource, DecalColorSource::Skin);
+
+	EXPECT_EQ(garment("<garment fits=\"Human\"><color name=\"trim\" value=\"#112233\"/><piece bone=\"torso\" from=\"0\" to=\"1\" standOff=\"0.01\"/></garment>", report), nullptr);
+	EXPECT_EQ(garment("<garment fits=\"Human\"><color name=\"main\" value=\"#112233\"/><piece bone=\"torso\" from=\"0.5\" to=\"0.2\" standOff=\"0.01\"/></garment>", report), nullptr);
+	EXPECT_EQ(garment("<garment fits=\"Human\"><color name=\"main\" value=\"#112233\"/><hang from=\"hips\"/></garment>", report), nullptr);
+	EXPECT_EQ(garment("", report), nullptr);
+}
+
+TEST_F(FigureLoaderTest, GarmentsAndOutfitsResolveAcrossDefs) {
+	std::unordered_map<std::string, AssetDefinition> definitions;
+	definitions["Human"].defName = "Human";
+	definitions["Human"].figure = load();
+	ASSERT_NE(definitions["Human"].figure, nullptr);
+	const char* piece = "<color name=\"main\" value=\"#112233\"/><piece bone=\"wing\" from=\"0\" to=\"1\" standOff=\"0.01\"/></garment>";
+	definitions["Shirt"].defName = "Shirt";
+	definitions["Shirt"].garment = garment(std::string("<garment fits=\"Human\">") + piece, report);
+	definitions["Trousers"].defName = "Trousers";
+	definitions["Trousers"].garment = garment(std::string("<garment fits=\"Cow\">") + piece, report);
+	ASSERT_TRUE(report.issues.empty());
+
+	checkFigureReferences(definitions, report);
+	std::string all;
+	for (const ValidationIssue& issue : report.issues) {
+		all += issue.defName + ": " + issue.message + "\n";
+	}
+	EXPECT_NE(all.find("Shirt: <piece bone=\"wing\">: Human's skeleton has no such bone"), std::string::npos) << all;
+	EXPECT_NE(all.find("Trousers: it fits 'Cow', which is no figure def"), std::string::npos) << all;
+	EXPECT_NE(all.find("Human: <outfit name=\"Settler\">: Trousers fits Cow, not this figure"), std::string::npos) << all;
+	EXPECT_NE(all.find("Human: <outfit name=\"Settler\">: 'Shoes' is no garment def"), std::string::npos) << all;
+}
+
+// Through the registry the shipped Human is a figure def with its figure and no template, and a <figure> on a def of
+// another type is refused.
+TEST_F(FigureLoaderTest, OnlyAFigureDefCarriesAFigure) {
+	std::filesystem::copy(test_support::repoRoot() / "assets" / "world" / "garments", temporary.path() / "garments", std::filesystem::copy_options::recursive);
+	AssetRegistry& registry = AssetRegistry::Get();
+	registry.clear();
+	registry.loadDefinitionsFromFolder(temporary.path().string(), AssetChecks::Authoring);
+	const AssetDefinition* human = registry.getDefinition("Human");
+	ASSERT_NE(human, nullptr);
+	EXPECT_EQ(human->assetType, AssetType::Figure);
+	EXPECT_NE(human->figure, nullptr);
+	for (const ValidationIssue& issue : registry.getValidationReport().issues) {
+		if (issue.severity == Severity::Error) {
+			ADD_FAILURE() << issue.defName << " " << issue.field << ": " << issue.message;
+		}
+	}
+	EXPECT_EQ(registry.getDefinition("Human_down"), nullptr) << "no facing defs";
+
+	edit("Human.xml", "<assetType>figure</assetType>", "<assetType>procedural</assetType>");
+	registry.clear();
+	registry.loadDefinitionsFromFolder(temporary.path().string(), AssetChecks::Authoring);
+	human = registry.getDefinition("Human");
+	ASSERT_NE(human, nullptr);
+	EXPECT_EQ(human->figure, nullptr);
+	bool refused = false;
+	for (const ValidationIssue& issue : registry.getValidationReport().issues) {
+		refused = refused || (issue.defName == "Human" && issue.message.find("<figure> is for a figure def") != std::string::npos);
+	}
+	EXPECT_TRUE(refused);
+	registry.clear();
+}
+
+// A size of zero would divide by nothing in the body or the head, so each is a problem at load.
+TEST_F(FigureLoaderTest, ProportionsAndAHairMasssSizesAreAboveZero) {
+	edit("body.xml", "trunkDepth=\"1.06\"", "trunkDepth=\"0\"");
+	expectProblem("<proportions>: 'trunkDepth' is above 0");
+	report = {};
+	edit("body.xml", "trunkDepth=\"0\"", "trunkDepth=\"1.06\"");
+	edit("hair.xml", "radii=\"0.058 0.058 0.058\"", "radii=\"0.058 0 0.058\"");
+	expectProblem("a <mass>'s three radii are above 0");
+	report = {};
+	edit("hair.xml", "radii=\"0.058 0 0.058\"", "radii=\"0.058 0.058 0.058\"");
+	edit("hair.xml", "reach=\"1.1\"", "reach=\"0\"");
+	expectProblem("a <mass>'s 'reach' is above 0");
+}
+
+// A key written by 'at' among the spine's keys is ordered against them where the body puts them: the spine's 0.38
+// key is 0.47 of the way up the part on the base body's spine (0.44 were the spine a metre), so a key at 0.45 comes
+// before it and not after it.
+TEST_F(FigureLoaderTest, ASpineKeysOrderIsWhereTheBodyPutsIt) {
+	const std::string between = "<key at=\"0.45\" width=\"waist\" depth=\"0.09\" lod=\"24\"/>";
+	edit("body.xml", "<key spine=\"0.38\"", between + "<key spine=\"0.38\"");
+	EXPECT_NE(load(), nullptr);
+	EXPECT_TRUE(report.issues.empty());
+	edit("body.xml", between, "");
+	edit("body.xml", "<key spine=\"0.68\"", between + "<key spine=\"0.68\"");
+	expectProblem("its keys run from 0 to 1 in ascending order");
+}
+
+TEST_F(FigureLoaderTest, ALyingClipNeedsTheBodysBackDepth) {
+	edit("body.xml", "<depth name=\"backDepth\"", "<depth name=\"spineDepth\"");
+	expectProblem("the body names a value 'backDepth'");
+}

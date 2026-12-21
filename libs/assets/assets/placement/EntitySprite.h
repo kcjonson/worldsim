@@ -14,6 +14,10 @@
 #include <string>
 #include <vector>
 
+namespace cedar {
+	struct TessellatedMesh;
+}
+
 namespace assets {
 
 	struct ItemLayout;
@@ -44,6 +48,11 @@ namespace assets {
 		const ItemLayout* itemLayout = nullptr;
 		uint32_t		  strip = 0;
 		uint64_t		  layoutGeneration = 0;
+
+		// A skeleton figure's mesh at its pose, in view metres about `position` (skeleton-figures 5.9), drawn as it is:
+		// no template, rotation, scale, or tint. Owned by the producer (worldview::FigureDrawing) until its next frame.
+		// Null for everything else.
+		const cedar::TessellatedMesh* figureMesh = nullptr;
 
 		// Age class and mesh variant.
 		TreeTraits traits{};

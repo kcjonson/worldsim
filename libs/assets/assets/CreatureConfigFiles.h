@@ -27,7 +27,7 @@ namespace assets {
 
 	/// Every file ending in `.xml` at the top level of `folder` but the primary definition (`<Name>/<Name>.xml`,
 	/// matched to the folder's name exactly, as the asset registry matches it) and the files the primary names in
-	/// a <motion> element; any other file is ignored. Structural faults are errors naming the file relative to
+	/// a <motion> element or a <figure>'s attributes; any other file is ignored. Structural faults are errors naming the file relative to
 	/// `folder`: a file that is not readable XML or whose root is none of the six (a <Motion> or
 	/// <AssetDefinitions> root says why it is out of place), a subfolder, a second <Mood> or <Memory> file, and a
 	/// filesystem fault. A missing or unreadable primary is the one error, since the helper files cannot be told

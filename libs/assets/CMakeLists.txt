@@ -21,6 +21,15 @@ add_library(assets
     assets/MeshSilhouette.cpp
     assets/SilhouettePrewarm.cpp
     assets/ViewConfig.cpp
+    assets/figure/FigureBody.cpp
+    assets/figure/FigureCover.cpp
+    assets/figure/FigureHead.cpp
+    assets/figure/FigureLoader.cpp
+    assets/figure/FigureLoft.cpp
+    assets/figure/FigureLook.cpp
+    assets/figure/FigureMesh.cpp
+    assets/figure/FigureOrder.cpp
+    assets/figure/FigurePose.cpp
     assets/GroundTint.cpp
     assets/GroundTransition.cpp
     assets/TessellatedPaths.cpp
@@ -50,6 +59,7 @@ add_library(assets
     assets/RecipeRegistry.cpp
     assets/ThoughtConfig.cpp
     assets/WorkConfig.cpp
+    assets/lua/CoverScript.cpp
     assets/lua/LuaEngine.cpp
     assets/lua/LuaGenerator.cpp
     assets/lua/PartsScript.cpp

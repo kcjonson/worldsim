@@ -9,9 +9,11 @@
 #include "assets/ItemView.h"
 #include "assets/PointTurn.h"
 #include "assets/TurnQuanta.h"
+#include "assets/UseAreaRoom.h"
 #include "assets/ViewConfig.h"
 
 #include <glm/geometric.hpp>
+#include <glm/trigonometric.hpp>
 #include <pugixml.hpp>
 
 #include <gtest/gtest.h>
@@ -477,12 +479,19 @@ TEST_F(PartsAssetTest, Rule11AreaShapesAreValidAndEveryUseAreaHasRoom) {
 	EXPECT_TRUE(hasIssue("Outline", "has no filled shape")) << "strokes are guides, not area";
 }
 
-// <usePose> is read with its motion, point, and turn; one with no motion or a bad turns is refused, and so is one on a
-// def that is not parts. A sittable's comfort reads as a quality does.
+// <usePose> is read with its motion, point, and facing, and the tops of the parts `on` and `hands` name; one with no
+// motion, an attribute it does not take, or a part the item does not place exactly once is refused, and so is one on
+// a def that is not parts. A sittable's comfort reads as a quality does.
 TEST_F(PartsAssetTest, AUsePoseIsReadAndASittableComfort) {
 	const std::string body = "<parts>" + block("box", -0.5F, -0.5F, 0.5F, 0.5F, 0, 1) + "</parts><placements>" + place("box") + "</placements>";
 	writeDef("Chair", "<capabilities><sittable comfort=\"60\"/></capabilities>" + body + "<usePose motion=\"sit\" x=\"0.1\" y=\"0.05\"/>");
-	writeDef("Bed", body + "<usePose motion=\"sleep\" x=\"0.2\" turns=\"true\"/>");
+	writeDef("Bed", body + "<usePose motion=\"sleep\" x=\"0.2\" facing=\"-90\" on=\"box\"/>");
+	writeDef("Bench", body + "<usePose motion=\"workAtSurface\" hands=\"box\"/>");
+	writeDef("NoSuchPart", body + "<usePose motion=\"sleep\" on=\"mattress\"/>");
+	writeDef(
+		"PlacedTwice", "<parts>" + block("leg", -0.1F, -0.1F, 0.1F, 0.1F, 0, 1) + "</parts><placements>" + place("leg") + place("leg", 1.0F) +
+						   "</placements><usePose motion=\"work\" hands=\"leg\"/>"
+	);
 	writeDef("Bare", "<capabilities><sittable/></capabilities>" + body);
 	writeDef("NoMotion", body + "<usePose x=\"0\"/>");
 	writeDef("BadTurns", "<capabilities><sittable comfort=\"140\"/></capabilities>" + body + "<usePose motion=\"sit\" turns=\"maybe\"/>");
@@ -496,9 +505,12 @@ TEST_F(PartsAssetTest, AUsePoseIsReadAndASittableComfort) {
 	EXPECT_TRUE(issues("Chair").empty()) << ::testing::PrintToString(issues("Chair"));
 	ASSERT_TRUE(chair->usePose.has_value());
 	EXPECT_EQ(chair->usePose->motion, "sit");
-	EXPECT_FLOAT_EQ(chair->usePose->point.x, 0.1F);
-	EXPECT_FLOAT_EQ(chair->usePose->point.y, 0.05F);
-	EXPECT_FALSE(chair->usePose->turns);
+	ASSERT_TRUE(chair->usePose->point.has_value());
+	EXPECT_FLOAT_EQ(chair->usePose->point->x, 0.1F);
+	EXPECT_FLOAT_EQ(chair->usePose->point->y, 0.05F);
+	EXPECT_FALSE(chair->usePose->facingRadians.has_value());
+	EXPECT_FALSE(chair->usePose->restTopMeters.has_value()) << "on the ground";
+	EXPECT_FALSE(chair->usePose->hands.has_value());
 	ASSERT_TRUE(chair->capabilities.sittable.has_value());
 	EXPECT_TRUE(chair->capabilities.has(CapabilityType::Sittable));
 	EXPECT_FLOAT_EQ(chair->capabilities.sitComfort(), 0.6F);
@@ -507,9 +519,25 @@ TEST_F(PartsAssetTest, AUsePoseIsReadAndASittableComfort) {
 
 	const AssetDefinition* bed = registry.getDefinition("Bed");
 	ASSERT_TRUE(bed != nullptr && bed->usePose.has_value());
-	EXPECT_TRUE(bed->usePose->turns);
-	EXPECT_FLOAT_EQ(bed->usePose->point.x, 0.2F);
-	EXPECT_FLOAT_EQ(bed->usePose->point.y, 0.0F);
+	ASSERT_TRUE(bed->usePose->facingRadians.has_value());
+	EXPECT_FLOAT_EQ(*bed->usePose->facingRadians, glm::radians(-90.0F));
+	ASSERT_TRUE(bed->usePose->point.has_value());
+	EXPECT_FLOAT_EQ(bed->usePose->point->x, 0.2F);
+	EXPECT_FLOAT_EQ(bed->usePose->point->y, 0.0F);
+	ASSERT_TRUE(bed->usePose->restTopMeters.has_value());
+	EXPECT_FLOAT_EQ(*bed->usePose->restTopMeters, 1.0F) << "the top of the part it lies on";
+
+	const AssetDefinition* bench = registry.getDefinition("Bench");
+	ASSERT_TRUE(bench != nullptr && bench->usePose.has_value());
+	EXPECT_FALSE(bench->usePose->point.has_value()) << "he stays where he walked to";
+	ASSERT_TRUE(bench->usePose->hands.has_value());
+	EXPECT_FLOAT_EQ(bench->usePose->hands->topMeters, 1.0F);
+	EXPECT_EQ(bench->usePose->hands->outline.size(), 4U);
+
+	EXPECT_TRUE(hasIssue("NoSuchPart", "on='mattress' names a part the item places nowhere"));
+	EXPECT_FALSE(registry.getDefinition("NoSuchPart")->usePose.has_value());
+	EXPECT_TRUE(hasIssue("PlacedTwice", "hands='leg' names a part the item places more than once"));
+	EXPECT_FALSE(registry.getDefinition("PlacedTwice")->usePose.has_value());
 	EXPECT_FLOAT_EQ(bed->capabilities.sitComfort(), 0.0F);
 
 	const AssetDefinition* bare = registry.getDefinition("Bare");
@@ -519,10 +547,75 @@ TEST_F(PartsAssetTest, AUsePoseIsReadAndASittableComfort) {
 
 	EXPECT_TRUE(hasIssue("NoMotion", "<usePose> needs motion"));
 	EXPECT_FALSE(registry.getDefinition("NoMotion")->usePose.has_value());
-	EXPECT_TRUE(hasIssue("BadTurns", "turns=\"maybe\" is not true or false"));
+	EXPECT_TRUE(hasIssue("BadTurns", "<usePose> turns is not read"));
+	EXPECT_FALSE(registry.getDefinition("BadTurns")->usePose.has_value());
 	EXPECT_TRUE(hasIssue("BadTurns", "<sittable> comfort must be a number from 0 to 100"));
 	EXPECT_FALSE(registry.getDefinition("BadTurns")->capabilities.sittable.has_value());
 	EXPECT_TRUE(hasIssue("Rock", "<usePose> is for a parts def"));
+}
+
+// A <cover> in a <usePose> names its script, in the item's folder, and hands it every other attribute as written; it
+// takes the footprint of the part he lies on measured from his head in his own frame. One whose pose has no part,
+// point, or facing, or that names no script, is refused with its pose; one whose script is not there covers nobody.
+TEST_F(PartsAssetTest, AUsePosesCoverIsReadInTheSleepersFrame) {
+	const std::string body = "<parts>" + block("mattress", -1.0F, -0.4F, 1.0F, 0.4F, 0, 0.3F) + "</parts><placements>" + place("mattress") + "</placements>";
+	const std::string lying = "<usePose motion=\"sleep\" x=\"-0.7\" y=\"0\" facing=\"-90\" on=\"mattress\">";
+	folder.write("Covered/spread.lua", "");
+	writeDef("Covered", body + lying + "<cover script=\"spread.lua\" color=\"#6B7A56\" upTo=\"0.5\" anythingElse=\"its script's\"/></usePose>");
+	writeDef("Bare", body + lying + "</usePose>");
+	writeDef("OnTheGround", body + "<usePose motion=\"sleep\" x=\"-0.7\" y=\"0\" facing=\"-90\"><cover script=\"spread.lua\"/></usePose>");
+	writeDef("NoScript", body + lying + "<cover color=\"#6B7A56\"/></usePose>");
+	writeDef("ScriptNotThere", body + lying + "<cover script=\"spread.lua\"/></usePose>");
+	writeDef("Pillow", body + lying + "<pillow/></usePose>");
+	folder.write("Quilted/spread.lua", "");
+	writeDef("Quilted", body + lying + "<cover script=\"spread.lua\"><patch/></cover></usePose>");
+	folder.write("TwoCovers/spread.lua", "");
+	writeDef("TwoCovers", body + lying + "<cover script=\"spread.lua\"/><cover script=\"spread.lua\"/></usePose>");
+
+	const AssetDefinition* covered = load("Covered");
+	ASSERT_NE(covered, nullptr);
+	EXPECT_TRUE(issues("Covered").empty()) << ::testing::PrintToString(issues("Covered"));
+	ASSERT_TRUE(covered->usePose.has_value() && covered->usePose->cover.has_value());
+	const UseCover& cover = *covered->usePose->cover;
+	EXPECT_EQ(cover.scriptPath, "spread.lua");
+	EXPECT_EQ(cover.script, folder.root / "Covered" / "spread.lua");
+	EXPECT_EQ(cover.params.getString("color"), "#6B7A56");
+	EXPECT_FLOAT_EQ(cover.params.getFloat("upTo"), 0.5F);
+	EXPECT_EQ(cover.params.getString("anythingElse"), "its script's") << "what an attribute means is the script's to say";
+	EXPECT_FALSE(cover.params.has("script"));
+	// His head is 0.3 m in from the head end and he faces a quarter turn back from the item's front, so the foot end,
+	// 1.7 m along the item's +x from his head, is 1.7 m along his own +y (lying, his feet are the way he faces), and the
+	// mattress is 0.4 m either side of him.
+	ASSERT_EQ(cover.outline.size(), 4U);
+	glm::vec2 low{1.0e9F};
+	glm::vec2 high{-1.0e9F};
+	for (const glm::vec2 point : cover.outline) {
+		low = glm::min(low, point);
+		high = glm::max(high, point);
+	}
+	EXPECT_NEAR(low.x, -0.4F, 1e-4F);
+	EXPECT_NEAR(high.x, 0.4F, 1e-4F);
+	EXPECT_NEAR(low.y, -0.3F, 1e-4F);
+	EXPECT_NEAR(high.y, 1.7F, 1e-4F);
+
+	const AssetRegistry&   registry = AssetRegistry::Get();
+	const AssetDefinition* bare = registry.getDefinition("Bare");
+	ASSERT_TRUE(bare != nullptr && bare->usePose.has_value());
+	EXPECT_FALSE(bare->usePose->cover.has_value());
+
+	EXPECT_TRUE(hasIssue("OnTheGround", "<cover> lies over a creature on a part"));
+	EXPECT_FALSE(registry.getDefinition("OnTheGround")->usePose.has_value());
+	EXPECT_TRUE(hasIssue("NoScript", "<cover> needs script"));
+	EXPECT_FALSE(registry.getDefinition("NoScript")->usePose.has_value());
+	EXPECT_TRUE(hasIssue("ScriptNotThere", "the <cover>'s script does not exist"));
+	ASSERT_TRUE(registry.getDefinition("ScriptNotThere")->usePose.has_value()) << "he still lies in it";
+	EXPECT_FALSE(registry.getDefinition("ScriptNotThere")->usePose->cover.has_value());
+	EXPECT_TRUE(hasIssue("Pillow", "<usePose> holds <pillow>"));
+	EXPECT_FALSE(registry.getDefinition("Pillow")->usePose.has_value());
+	EXPECT_TRUE(hasIssue("Quilted", "<cover> holds <patch>"));
+	EXPECT_FALSE(registry.getDefinition("Quilted")->usePose.has_value());
+	EXPECT_TRUE(hasIssue("TwoCovers", "<usePose> holds more than one <cover>"));
+	EXPECT_FALSE(registry.getDefinition("TwoCovers")->usePose.has_value());
 }
 
 TEST_F(PartsAssetTest, AnXmlRectAndADrawingOfItGiveTheSameArea) {
@@ -1115,6 +1208,28 @@ TEST_F(PartsAssetTest, EveryShippedPartsDefPassesRule12) {
 	EXPECT_EQ(report.errorCount(), 0) << ::testing::PrintToString(issues("Workbench"));
 	EXPECT_EQ(report.warningCount(), 0) << ::testing::PrintToString(issues("Workbench", Severity::Warning));
 	EXPECT_NE(registry.getDefinition("Workbench"), nullptr);
+}
+
+// A crafter stands where he walked to in the use area, so the shipped Workbench's holds him at the middle of its front:
+// the ground one colonist's centre may stand on is within a hand of that point, wherever he comes from.
+TEST_F(PartsAssetTest, TheShippedWorkbenchsUseAreaHoldsACrafterAtTheMiddleOfItsFront) {
+	ASSERT_TRUE(loadShippedViewConfig());
+	AssetRegistry& registry = AssetRegistry::Get();
+	registry.clearDefinitions();
+	const std::filesystem::path bench = shippedConfigFolder().parent_path() / "world" / "stations" / "Workbench";
+	ASSERT_GT(registry.loadDefinitionsFromFolder(bench.string(), AssetChecks::Authoring), 0U);
+	const AssetDefinition* def = registry.getDefinition("Workbench");
+	ASSERT_TRUE(def != nullptr && def->parts != nullptr);
+	ASSERT_EQ(def->parts->useAreas.size(), 1U);
+	const StandingRegion standing = erodedArea(def->parts->useAreas[0].polygons, kLargestColonistRadiusMeters);
+	ASSERT_FALSE(standing.empty());
+	constexpr double kMicrometresPerMeter = 1e6;
+	for (const geometry::RegionPolygon& piece : standing.pieces) {
+		for (const geometry::Vec2i64& point : piece.outer) {
+			EXPECT_LE(std::abs(static_cast<double>(point.x) / kMicrometresPerMeter), 0.1);
+			EXPECT_NEAR(static_cast<double>(point.y) / kMicrometresPerMeter, 0.72, 0.1) << "his radius clear of the worktop's edge at 0.35";
+		}
+	}
 }
 
 // ─── Malformed numbers (rule 13) ────────────────────────────────────────────────────────────────────────

@@ -81,12 +81,11 @@ namespace {
 	}
 
 	// The defName the dynamic render path resolves for an entity: its base Appearance
-	// defName plus the facing suffix when it carries a FacingDirection, the facing its pose gives it
-	// (lying in a bed) first. Uses the shared ecs::directionSuffix so the
+	// defName plus the facing suffix when it carries a FacingDirection. Uses the shared ecs::directionSuffix so the
 	// hit-test/outline pick the exact template the entity draws.
 	std::string dynamicRenderDefName(ecs::World* world, ecs::EntityID entity, const std::string& baseDefName) {
 		if (const auto* facing = world->getComponent<ecs::FacingDirection>(entity)) {
-			return baseDefName + ecs::directionSuffix(ecs::creaturePose(*world, entity).facing.value_or(facing->direction));
+			return baseDefName + ecs::directionSuffix(facing->direction);
 		}
 		return baseDefName;
 	}
@@ -103,7 +102,7 @@ namespace {
 		return false;
 	}
 
-	// True if the click is under a creature's sprite as its pose draws it (laid down in a bed), `drawnAt` its drawn
+	// True if the click is under a cutout creature's sprite as its pose draws it, `drawnAt` its drawn
 	// position. No cached silhouette: true, deferring to the caller's pre-cull.
 	bool posedUnderClick(const worldview::PosedSprite& posed, const ecs::Appearance& appearance, glm::vec2 drawnAt, glm::vec2 worldPos) {
 		auto&		registry = assets::AssetRegistry::Get();
@@ -150,6 +149,17 @@ namespace {
 	// The template a dynamic entity draws, as DynamicEntityRenderSystem resolves it.
 	uint32_t dynamicRenderTemplate(ecs::World* world, ecs::EntityID entity, const ecs::Appearance& appearance) {
 		return assets::AssetRegistry::Get().templateId(dynamicRenderDefName(world, entity, appearance.defName), appearance.traits);
+	}
+
+	// A skeleton figure has no template mesh: it is clicked and outlined as FigureDrawing last drew it.
+	bool isFigureTemplate(uint32_t templateId) {
+		const assets::AssetDefinition* def = assets::AssetRegistry::Get().templateRecord(templateId).def;
+		return def != nullptr && def->figure != nullptr;
+	}
+
+	worldview::FigureDrawing* figureDrawingOf(ecs::World* world) {
+		auto* const render = world->tryGetSystem<worldview::DynamicEntityRenderSystem>();
+		return render != nullptr ? &render->figureDrawing() : nullptr;
 	}
 
 	bool isPartsTemplate(uint32_t templateId) {
@@ -210,7 +220,7 @@ namespace {
 				nearestDistance = distance;
 				nearest = strip;
 			}
-			if (distance <= config.outlineHalfWidthMeters()) {
+			if (distance <= config.outlineReachMeters(def->detailLevels)) {
 				const float anchor = assets::computeAnchorY(position.y, layout->layout.strips[strip].anchorLocalY, 1.0F);
 				front = front.has_value() ? std::max(*front, anchor) : anchor;
 			}
@@ -491,16 +501,31 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		  return visibility == nullptr || ecs::isColonyMember(*ecsWorld, entity) || visibility->isSeen(position);
 	};
 
-	// Priority 1: Check ECS colonists first (dynamic, moving entities). Pre-cull to kSelectionRadius of where
-	// he is drawn (his pose's point, on a mattress), then a precise silhouette hit; nearest containing colonist wins
-	// (single-select). The pre-cull bound only shrinks on an accepted hit, so a closer
-	// silhouette-miss never blocks a farther silhouette-hit.
+	// Priority 1: colonists first. A skeleton figure is clicked on the shape the last frame drew; a colony member drawn
+	// as a cutout sprite on its silhouette where its pose draws it. Both are pre-culled to kSelectionRadius of where
+	// they are drawn, and the nearest hit wins (single-select). The bound only shrinks on an accepted hit, so a closer
+	// miss never blocks a farther hit.
 	float		  closestColonistDist = kSelectionRadius;
 	ecs::EntityID closestColonist = 0;
 
+	worldview::FigureDrawing* const figures = figureDrawingOf(ecsWorld);
 	for (auto [entity, location, member] : ecsWorld->view<ecs::Location, ecs::ColonyMember>()) {
 		// A colonist without an Appearance has no template to test; accept on the pre-cull.
 		const auto* appearance = ecsWorld->getComponent<ecs::Appearance>(entity);
+		if (appearance != nullptr && isFigureTemplate(dynamicRenderTemplate(ecsWorld, entity, *appearance))) {
+			// A skeleton figure: the click is on his drawn shape, a raised arm or his head high above his feet included,
+			// and the ground beside his legs is not him. One the last frame did not draw has no shape to click.
+			const std::optional<worldview::FigureDrawing::Placed> placed = figures != nullptr ? figures->placed(entity) : std::nullopt;
+			if (!placed.has_value()) {
+				continue;
+			}
+			const float distance = glm::length(clickFrame.meters(placed->origin) - worldPos);
+			if (distance < closestColonistDist && figures->covers(entity, point)) {
+				closestColonistDist = distance;
+				closestColonist = entity;
+			}
+			continue;
+		}
 		const worldview::PosedSprite posed = appearance != nullptr ? worldview::posedSprite(*ecsWorld, entity, appearance->defName) : worldview::PosedSprite{};
 		const glm::vec2 drawnAt = clickFrame.meters(posed.pose.point.value_or(location.point));
 		float dx = drawnAt.x - worldPos.x;
@@ -1012,7 +1037,7 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 	auto& assetRegistry = assets::AssetRegistry::Get();
 	// An ECS entity's outline is measured from the chunk DynamicEntityRenderSystem measures it from, read from its
 	// Location as that does, so its depth keys equal the renderer's bit for bit.
-	const auto* const			 renderSystem = ecsWorld->tryGetSystem<worldview::DynamicEntityRenderSystem>();
+	auto* const					 renderSystem = ecsWorld->tryGetSystem<worldview::DynamicEntityRenderSystem>();
 	const world::ChunkCoordinate renderOrigin = renderSystem != nullptr ? renderSystem->renderDataOrigin() : world::ChunkCoordinate{};
 	const auto					 drawnPosition = [&](ecs::EntityID entity) -> std::optional<glm::vec2> {
 		const auto* location = ecsWorld->getComponent<ecs::Location>(entity);
@@ -1139,11 +1164,23 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 			outline.rgba = {1.0F, 0.85F, 0.0F, 0.9F};
 			outline.widthPx = kOutlineWidthPx;
 			return outline;
+		} else if (isFigureTemplate(templateId)) {
+			// A skeleton figure: the outline of his shape at his pose, limbs and all, at the depth key his record has,
+			// behind him so his own parts cover the inner half of the line standing or walking. Under a bed's cover the
+			// cloth lying flat round him is in his mesh and would hide the line, so there it is drawn over him.
+			worldview::FigureDrawing* const						  figures = renderSystem != nullptr ? &renderSystem->figureDrawing() : nullptr;
+			const std::optional<worldview::FigureDrawing::Placed> placed = figures != nullptr ? figures->placed(entityId) : std::nullopt;
+			const assets::AssetSilhouette*						  shape = placed.has_value() ? figures->outlineOf(entityId) : nullptr;
+			if (shape == nullptr || !shape->valid) {
+				return outline;
+			}
+			appendWorldRings(shape->rings, assets::InstanceTransform(placed->position, 0.0F, 1.0F), worldRings);
+			anchorY = placed->anchorY;
+			outline.behindOwner = !placed->paintsPastOutline;
 		} else {
-			// Non-packaged dynamic entity: the facing sprite's silhouette at its position, at the depth key
-			// DynamicEntityRenderSystem draws it by, where and how its pose puts it (turned to lie in a bed). The
-			// silhouette is the rest pose, so a sprite with a motion (a walking colonist) has its outline behind it,
-			// where the swinging limbs draw over the line.
+			// A cutout creature or a loose thing: the facing sprite's silhouette where its pose puts it, at the depth
+			// key DynamicEntityRenderSystem draws it by. The silhouette is the rest pose, so a sprite with a motion (an
+			// animal walking) has its outline behind it, where the swinging limbs draw over the line.
 			const auto* sil = assetRegistry.getSilhouette(templateId);
 			if (sil == nullptr || !sil->valid) {
 				return outline;

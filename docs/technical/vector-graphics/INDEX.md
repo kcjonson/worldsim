@@ -30,7 +30,7 @@ See [architecture.md](./architecture.md) for complete system design.
 ### System Design
 - **[architecture.md](./architecture.md)** - Master architecture document: four-tier system, data flow, integration points
 - **[animation-system.md](./animation-system.md)** - Spline-based animation, deformation strategies, interaction design
-- **[creature-motion.md](./creature-motion.md)** - Cutout animation for creatures: motion files, clips, drives, and which clip plays
+- **[creature-motion.md](./creature-motion.md)** - Cutout animation for the red deer: motion files, clips, drives, and which clip plays. Colonists are skeleton figures ([skeleton-figures.md](../rendering/skeleton-figures.md))
 - **[animation-performance.md](./animation-performance.md)** - GPU instancing optimization (Phase 2 complete)
 - **[collision-shapes.md](./collision-shapes.md)** - Dual representation: render geometry vs collision shapes
 - **[lod-system.md](./lod-system.md)** - Level of detail strategies for zoom-based rendering
