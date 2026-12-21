@@ -23,17 +23,22 @@
 
 namespace world_sim {
 
-	bool heldByThing(const world::ChunkManager& chunks, world::ChunkCoordinate chunk) {
-		for (size_t kind = 0; kind < world::kHoldKindCount; ++kind) {
-			const auto holdKind = static_cast<world::HoldKind>(kind);
-			if (holdKind != world::HoldKind::View && chunks.heldBy(chunk, holdKind)) {
-				return true;
-			}
-		}
-		return false;
-	}
+	namespace {
 
-	size_t heldChunkCount(const world::ChunkManager& chunks) {
+		/// Whether a thing holds the chunk: a hold of any kind but the camera's View.
+		bool heldByThing(const world::ChunkManager& chunks, world::ChunkCoordinate chunk) {
+			for (size_t kind = 0; kind < world::kHoldKindCount; ++kind) {
+				const auto holdKind = static_cast<world::HoldKind>(kind);
+				if (holdKind != world::HoldKind::View && chunks.heldBy(chunk, holdKind)) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+	} // namespace
+
+	size_t thingHeldChunkCount(const world::ChunkManager& chunks) {
 		size_t count = 0;
 		for (const world::Chunk* chunk : chunks.getLoadedChunks()) {
 			count += heldByThing(chunks, chunk->coordinate()) ? 1 : 0;
