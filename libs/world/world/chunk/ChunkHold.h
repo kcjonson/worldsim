@@ -7,7 +7,6 @@
 #include "world/coordinates/WorldPoint.h"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -20,6 +19,7 @@ class WorldGrid;
 enum class HoldKind : uint8_t { Mover, Building, Furniture, Crate, Site, View };
 
 inline constexpr std::size_t kHoldKindCount = 6;
+static_assert(kHoldKindCount == static_cast<std::size_t>(HoldKind::View) + 1, "one count per kind, View last");
 
 /// A mover takes a chunk inside its near range and gives it back outside its far range, so a mover pacing a border
 /// regenerates nothing. The floors keep the placement data read for remembered targets: no mover holds less.

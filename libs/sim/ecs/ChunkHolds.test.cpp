@@ -82,7 +82,8 @@ namespace ecs {
 		EXPECT_EQ(eastLoads, 1);
 	}
 
-	// Two movers in one chunk: the chunk stays while one is left, and goes when the last leaves past its far range.
+	// Two movers in one chunk: the chunk stays while one is left, and unloads there and then when the last goes, no
+	// longer placed, and its readers hear it.
 	TEST_F(ChunkHoldsTest, AChunkStaysWhileOneOfItsMoversIsLeft) {
 		const EntityID stays = addMover({256.0F, 256.0F});
 		const EntityID leaves = addMover({250.0F, 250.0F});
@@ -95,8 +96,13 @@ namespace ecs {
 		EXPECT_EQ(chunks->holdCount(kOrigin, world::HoldKind::Mover), 1U);
 		EXPECT_EQ(chunks->getChunk(kOrigin), chunk) << "the mover left behind keeps it";
 
+		chunks->markPlaced(kOrigin);
+		const std::shared_ptr<world::ChunkChanges> changes = chunks->subscribe();
+		(void)changes->take();
 		world->destroyEntity(stays);
 		EXPECT_FALSE(chunks->isLoaded(kOrigin)) << "the last mover gone, nothing holds it";
+		EXPECT_FALSE(chunks->placed(kOrigin));
+		EXPECT_EQ(changes->take(), (std::vector<world::ChunkChange>{{kOrigin, world::ChunkChangeKind::Unloaded}}));
 	}
 
 	// A colonist holds up to four chunks: the ones round a corner it stands near, kept out to its far range.
@@ -107,11 +113,16 @@ namespace ecs {
 		EXPECT_EQ(world->chunkHolds().chunksOf(colonist).size(), 4U);
 		setPosition(*world, colonist, fromLanding(256.0F, 256.0F));
 		EXPECT_EQ(world->chunkHolds().chunksOf(colonist).size(), 1U);
-		frame();
 	}
 
-	// A mover that sees farther than a colonist (R = 250 m) takes chunks out to R and keeps them out to 2R.
+	// A mover's ranges are its own: a colonist's are the floors, and one that sees farther (R = 250 m) takes chunks out
+	// to R and keeps them out to 2R.
 	TEST_F(ChunkHoldsTest, ALongSightedMoverHoldsOutToItsRange) {
+		EXPECT_EQ(world::moverNearRange(kColonistRange), world::kMoverNearFloorMeters);
+		EXPECT_EQ(world::moverFarRange(kColonistRange), world::kMoverFarFloorMeters);
+		EXPECT_EQ(world::moverNearRange(250.0F), 250.0F);
+		EXPECT_EQ(world::moverFarRange(250.0F), 500.0F);
+
 		const EntityID mover = addMover({300.0F, 256.0F}, 250.0F); // 212 m short of (1, 0)
 		EXPECT_TRUE(chunks->heldBy(kEast, world::HoldKind::Mover));
 		EXPECT_FALSE(chunks->heldBy({world::Sheet::Main, -1, 0}, world::HoldKind::Mover)) << "300 m from the west border";
@@ -119,7 +130,6 @@ namespace ecs {
 		EXPECT_TRUE(chunks->heldBy(kEast, world::HoldKind::Mover));
 		setPosition(*world, mover, fromLanding(5.0F, 256.0F)); // 507 m: past 2R
 		EXPECT_FALSE(chunks->heldBy(kEast, world::HoldKind::Mover));
-		frame();
 	}
 
 	// A position written past setPosition leaves the holder's chunks behind; the end-of-tick check names it.
@@ -128,10 +138,11 @@ namespace ecs {
 		EXPECT_TRUE(world->chunkHolds().strayHolders(*world).empty());
 		world->getComponent<Location>(mover)->point = fromLanding(5000.0F, 256.0F);
 		EXPECT_EQ(world->chunkHolds().strayHolders(*world), std::vector{mover});
+		// No generation left running on a worker when the death test forks.
+		chunks->finishPendingGeneration();
 		EXPECT_DEBUG_DEATH(world->update(0.016F), "a chunk holder moved without setPosition");
 		setPosition(*world, mover, fromLanding(5000.0F, 256.0F));
 		EXPECT_TRUE(world->chunkHolds().strayHolders(*world).empty());
-		frame();
 	}
 
 	// Holds taken before the world has a manager go to it when it attaches, and back when it detaches.
@@ -144,7 +155,6 @@ namespace ecs {
 		world->chunkHolds().release(mover);
 		EXPECT_FALSE(chunks->held(kOrigin));
 		EXPECT_FALSE(world->chunkHolds().holds(mover));
-		frame();
 	}
 
 } // namespace ecs

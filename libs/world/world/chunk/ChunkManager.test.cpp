@@ -1,6 +1,7 @@
 #include "ChunkManager.h"
 #include "MockWorldSampler.h"
 
+#include "world/camera/WorldCamera.h"
 #include "world/coordinates/WorldGrid.h"
 #include "world/coordinates/WorldPointTestSupport.h"
 
@@ -9,12 +10,15 @@
 #include <glm/vec2.hpp>
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <future>
 #include <initializer_list>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -70,13 +74,6 @@ TEST_F(ChunkManagerTest, DefaultLoadRadius) {
 
 TEST_F(ChunkManagerTest, DefaultUnloadRadius) {
 	EXPECT_EQ(manager->unloadRadius(), 4);
-}
-
-TEST(ChunkHold, MoverRangesFollowTheMoversOwnRange) {
-	EXPECT_EQ(moverNearRange(kColonistRange), 128.0F);
-	EXPECT_EQ(moverFarRange(kColonistRange), 256.0F);
-	EXPECT_EQ(moverNearRange(300.0F), 300.0F);
-	EXPECT_EQ(moverFarRange(300.0F), 600.0F);
 }
 
 // ============================================================================
@@ -393,20 +390,6 @@ TEST_F(ChunkManagerHoldTest, AChunkGivenBackWhileGeneratingIsDropped) {
 	for (const ChunkChange& change : changes->take()) {
 		EXPECT_NE(change.coordinate, origin[0]) << "a dropped chunk is never reported";
 	}
-}
-
-// The last hold on a generated chunk unloads it there and then, and its readers hear it.
-TEST_F(ChunkManagerHoldTest, TheLastHoldGoingUnloadsTheChunk) {
-	manager->hold(HoldKind::Mover, origin);
-	manager->finishPendingGeneration();
-	manager->markPlaced(origin[0]);
-	const std::shared_ptr<ChunkChanges> changes = manager->subscribe();
-	(void)changes->take();
-
-	manager->release(HoldKind::Mover, origin);
-	EXPECT_FALSE(manager->groundReady(origin[0]));
-	EXPECT_FALSE(manager->placed(origin[0]));
-	EXPECT_EQ(changes->take(), (std::vector<ChunkChange>{{origin[0], ChunkChangeKind::Unloaded}}));
 }
 
 // A thousand holds in one chunk cost one chunk.
@@ -765,4 +748,114 @@ TEST_F(ChunkManagerTest, CameraLoadsOnlyWhatItsFilterAllows) {
 	eastAllowed = false;
 	manager->update(at(256.0F, 256.0F));
 	EXPECT_TRUE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 1, 0))) << "loaded, so kept while the camera holds it";
+}
+
+// ============================================================================
+// The camera's view and failed generation
+// ============================================================================
+
+namespace {
+
+	/// The mock world, except that sampling `failing` throws its first `failures` times.
+	class FailingSampler final : public IWorldSampler {
+	  public:
+		FailingSampler(uint64_t seed, ChunkCoordinate failing, int failures)
+			: IWorldSampler(WorldGrid::active()),
+			  inner(seed),
+			  failing(failing),
+			  failuresLeft(failures) {}
+
+		[[nodiscard]] ChunkSampleResult sampleChunk(ChunkCoordinate coord) const override {
+			if (coord == failing) {
+				++attempts;
+				if (failuresLeft.fetch_sub(1) > 0) {
+					throw std::runtime_error("the sampler failed");
+				}
+			}
+			return inner.sampleChunk(coord);
+		}
+
+		[[nodiscard]] uint64_t getWorldSeed() const override { return inner.getWorldSeed(); }
+
+		mutable std::atomic<int> attempts{0};
+
+	  private:
+		MockWorldSampler		 inner;
+		ChunkCoordinate			 failing;
+		mutable std::atomic<int> failuresLeft;
+	};
+
+	/// A sampler that makes no ground: every generation throws at once.
+	class NoGroundSampler final : public IWorldSampler {
+	  public:
+		NoGroundSampler() : IWorldSampler(WorldGrid::active()) {}
+		[[nodiscard]] ChunkSampleResult sampleChunk(ChunkCoordinate /*coord*/) const override { throw std::runtime_error("no ground"); }
+		[[nodiscard]] uint64_t getWorldSeed() const override { return 0; }
+	};
+
+} // namespace
+
+// At the widest zoom in a 3840 by 2160 window the screen spans far past the camera's 3x3 square: every chunk on it is
+// in view, and the square follows the zoom and the window's size, not only the camera's chunk.
+TEST_F(ChunkManagerTest, EveryChunkOnAWideScreenIsInView) {
+	// Every generation fails at once: only which chunks the View hold has is read here, not their ground.
+	manager = std::make_unique<ChunkManager>(std::make_unique<NoGroundSampler>(), grove::CanopyCover{}, 1);
+	manager->setLoadRadius(1);
+	manager->setUnloadRadius(2);
+	WorldCamera camera;
+	camera.setCenter(at(256.0, 256.0));
+	manager->update(camera.center());
+	EXPECT_EQ(manager->viewChunks().size(), 9U) << "no view size: the camera's chunk and one round it";
+
+	constexpr int	kWidth = 3840;
+	constexpr int	kHeight = 2160;
+	constexpr float kPixelsPerMeter = 8.0F;
+	camera.setZoom(kZoomLevels.front());
+	const VisibleArea screen = camera.visibleArea(kWidth, kHeight, kPixelsPerMeter);
+	manager->update(camera.center(), screen.sizeMeters);
+	const std::vector<ChunkCoordinate>& inView = manager->viewChunks();
+	const std::vector<ChunkCoordinate>	shown = WorldGrid::active().chunksCovering(screen.low, screen.sizeMeters);
+	ASSERT_GT(shown.size(), 9U) << "the screen shows more than the 3x3 square";
+	for (const ChunkCoordinate& chunk : shown) {
+		EXPECT_NE(std::find(inView.begin(), inView.end(), chunk), inView.end()) << "chunk " << chunk.column() << ", " << chunk.row() << " is on the screen";
+	}
+}
+
+// A held chunk whose generation throws is tried again after a wait, and made; one that keeps throwing is given up after
+// the last attempt and stays held, unloaded.
+TEST_F(ChunkManagerTest, AFailedGenerationIsTriedAgain) {
+	const ChunkCoordinate				   failing(Sheet::Main, 0, 0);
+	const std::array<ChunkCoordinate, 1> one{failing};
+	auto								   once = std::make_unique<FailingSampler>(kTestSeed, failing, 1);
+	const FailingSampler&				   sampled = *once;
+	manager = std::make_unique<ChunkManager>(std::move(once), grove::CanopyCover{}, 1);
+	manager->setLoadRadius(0);
+	manager->setUnloadRadius(0);
+	manager->update(at(-100000.0, -100000.0));
+	manager->finishPendingGeneration();
+
+	manager->hold(HoldKind::Mover, one);
+	while (manager->isLoaded(failing)) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		manager->update(at(-100000.0, -100000.0));
+	}
+	EXPECT_EQ(sampled.attempts.load(), 1);
+	EXPECT_TRUE(manager->held(failing));
+	int frames = 1;
+	for (; frames < 1000 && !manager->isLoaded(failing); ++frames) {
+		manager->update(at(-100000.0, -100000.0));
+	}
+	EXPECT_GT(frames, 2) << "it waits some frames before trying again, never a busy loop";
+	manager->finishPendingGeneration();
+	EXPECT_TRUE(manager->groundReady(failing));
+	EXPECT_EQ(sampled.attempts.load(), 2);
+
+	auto				  always = std::make_unique<FailingSampler>(kTestSeed, failing, 1000);
+	const FailingSampler& refused = *always;
+	manager = std::make_unique<ChunkManager>(std::move(always), grove::CanopyCover{}, 1);
+	manager->hold(HoldKind::Mover, one);
+	manager->finishPendingGeneration();
+	EXPECT_EQ(refused.attempts.load(), 3) << "three attempts, then given up";
+	EXPECT_TRUE(manager->held(failing));
+	EXPECT_FALSE(manager->isLoaded(failing));
 }

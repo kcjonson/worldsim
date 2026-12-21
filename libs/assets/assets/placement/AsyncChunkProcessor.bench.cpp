@@ -6,7 +6,7 @@
 //    and the herd reader draining its own list, as GameScene::processNewChunks does. Both read changes only, so the
 //    time is flat in the loaded count.
 //  - WithManagerUpdate: the same after ChunkManager::update, which walks no loaded chunk: a still camera's View hold
-//    has nothing to take or give back, so this is flat in the loaded count too.
+//    lays no square and gives nothing back, so this is flat in the loaded count too.
 
 #include "assets/AssetRegistry.h"
 #include "assets/placement/AsyncChunkProcessor.h"
