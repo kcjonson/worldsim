@@ -258,7 +258,7 @@ namespace asset_manager {
 			// A skeleton figure's clips are its own, one name each: there are no sides.
 			const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(defName);
 			const bool					   figure = def != nullptr && def->figure != nullptr;
-			std::string&				   clipPick = figure ? figureClipPick : this->clipPick;
+			std::string&				   shownClip = figure ? figureClipPick : clipPick;
 			std::vector<std::string>	   clips;
 			if (figure) {
 				for (const assets::ClipDef& clip : def->figure->clips) {
@@ -273,7 +273,7 @@ namespace asset_manager {
 				}
 			}
 			if (clips.size() > 1) {
-				const auto picked = std::ranges::find(clips, clipPick);
+				const auto picked = std::ranges::find(clips, shownClip);
 				column.addChild<sitka::SegmentedControl>({
 					.id = "am_motion_clip",
 					.layout = kHug,
@@ -282,17 +282,17 @@ namespace asset_manager {
 					.controlSize = sitka::ControlSize::Sm,
 					.onChange =
 						[this, clips, figure](int index) {
-							std::string& clipPick = figure ? figureClipPick : this->clipPick;
-							clipPick = clips[static_cast<std::size_t>(index)];
+							std::string& shownClip = figure ? figureClipPick : clipPick;
+							shownClip = clips[static_cast<std::size_t>(index)];
 							if (AssetThumbnail* thumb = variants[0].get()) {
-								thumb->setClip(clipPick);
+								thumb->setClip(shownClip);
 							}
 						},
 				});
 			}
 			cell(column, 0);
 			if (AssetThumbnail* thumb = variants[0].get()) {
-				thumb->setClip(clips.empty() || std::ranges::find(clips, clipPick) != clips.end() ? clipPick : clips.front());
+				thumb->setClip(clips.empty() || std::ranges::find(clips, shownClip) != clips.end() ? shownClip : clips.front());
 			}
 		} else {
 			column.addChild<sitka::Button>({.layout = kHug, .label = "Randomize", .controlSize = sitka::ControlSize::Sm, .onPress = [this] {

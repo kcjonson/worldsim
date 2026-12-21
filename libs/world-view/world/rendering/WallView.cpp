@@ -720,7 +720,7 @@ namespace worldview {
 
 		/// The width of a blueprint's line in metres at the build's level: held at the line minimum (section 7.8).
 		float blueprintLineWidthMeters(const WallBuild& build) {
-			return std::max(build.blueprintLineWidthPixels, build.config.outlineMinimumPixels) / build.pixelsPerMeter;
+			return build.config.heldWidthMeters(build.blueprintLineWidthPixels / build.pixelsPerMeter, build.pixelsPerMeter);
 		}
 
 		/// The blueprint's line along `points` on the screen (section 7.8), closed back to its first point or not.

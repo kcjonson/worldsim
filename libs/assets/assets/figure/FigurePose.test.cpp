@@ -10,7 +10,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 #include <numbers>
 #include <vector>
 
@@ -172,14 +171,9 @@ TEST_F(FigurePoseTest, WalkKeepsAPlantedFootStill) {
 	}
 	const float legLength = human->body.value("thigh") + human->body.value("shin");
 	const float written = human->figure->clip("walk")->stride * legLength;
-	std::printf(
-		"walk: stride %.3f m measured, %.3f m written (%.3f leg lengths of %.4f m), %.2f cycles a second at 2 m/s, planted %.0f%% of the cycle, "
-		"planted-toe drift %.4f m, drawn shin %.4f to %.4f m (true %.4f)\n",
-		static_cast<double>(stride), static_cast<double>(written), static_cast<double>(stride / legLength), static_cast<double>(legLength),
-		static_cast<double>(2.0F / written), static_cast<double>(100.0F * count / static_cast<float>(frames)), static_cast<double>(high - low),
-		static_cast<double>(shortest), static_cast<double>(longest), static_cast<double>(human->body.value("shin"))
-	);
-	EXPECT_NEAR(written, stride, 0.02F * stride);
+	EXPECT_NEAR(written, stride, 0.02F * stride)
+		<< "the stride written is " << stride / legLength << " leg lengths of " << legLength << " m as measured, his foot planted "
+		<< 100.0F * count / static_cast<float>(frames) << "% of the cycle";
 	EXPECT_NEAR(2.0F / written, 2.0F, 0.15F) << "the legs cycle about twice a second at the human's 2 m/s";
 	EXPECT_LT(high - low, 0.03F);
 	// Drawn bones change length under the reach rule; the shin stays within a fifth of its true length.

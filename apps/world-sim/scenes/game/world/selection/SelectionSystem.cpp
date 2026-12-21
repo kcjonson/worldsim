@@ -102,7 +102,7 @@ namespace {
 		return false;
 	}
 
-	// True if the click is under a creature's sprite as its pose draws it (laid down in a bed), `drawnAt` its drawn
+	// True if the click is under a cutout creature's sprite as its pose draws it, `drawnAt` its drawn
 	// position. No cached silhouette: true, deferring to the caller's pre-cull.
 	bool posedUnderClick(const worldview::PosedSprite& posed, const ecs::Appearance& appearance, glm::vec2 drawnAt, glm::vec2 worldPos) {
 		auto&		registry = assets::AssetRegistry::Get();
@@ -501,10 +501,10 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		  return visibility == nullptr || ecs::isColonyMember(*ecsWorld, entity) || visibility->isSeen(position);
 	};
 
-	// Priority 1: Check ECS colonists first (dynamic, moving entities). Pre-cull to kSelectionRadius of where
-	// he is drawn (his pose's point, on a mattress), then a precise silhouette hit; nearest containing colonist wins
-	// (single-select). The pre-cull bound only shrinks on an accepted hit, so a closer
-	// silhouette-miss never blocks a farther silhouette-hit.
+	// Priority 1: colonists first. A skeleton figure is clicked on the shape the last frame drew; a colony member drawn
+	// as a cutout sprite on its silhouette where its pose draws it. Both are pre-culled to kSelectionRadius of where
+	// they are drawn, and the nearest hit wins (single-select). The bound only shrinks on an accepted hit, so a closer
+	// miss never blocks a farther hit.
 	float		  closestColonistDist = kSelectionRadius;
 	ecs::EntityID closestColonist = 0;
 
@@ -1178,10 +1178,9 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 			anchorY = placed->anchorY;
 			outline.behindOwner = !placed->paintsPastOutline;
 		} else {
-			// Non-packaged dynamic entity: the facing sprite's silhouette at its position, at the depth key
-			// DynamicEntityRenderSystem draws it by, where and how its pose puts it (turned to lie in a bed). The
-			// silhouette is the rest pose, so a sprite with a motion (a walking colonist) has its outline behind it,
-			// where the swinging limbs draw over the line.
+			// A cutout creature or a loose thing: the facing sprite's silhouette where its pose puts it, at the depth
+			// key DynamicEntityRenderSystem draws it by. The silhouette is the rest pose, so a sprite with a motion (an
+			// animal walking) has its outline behind it, where the swinging limbs draw over the line.
 			const auto* sil = assetRegistry.getSilhouette(templateId);
 			if (sil == nullptr || !sil->valid) {
 				return outline;

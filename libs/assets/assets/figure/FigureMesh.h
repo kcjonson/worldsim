@@ -71,8 +71,7 @@ namespace assets {
 		std::string error;
 	};
 
-	/// A figure seated in an item will be cut into slices of this mesh, one an index range (section 5.9); they will
-	/// be returned beside `mesh`.
+	/// The mesh of the figure `args` describe, or the error that says why there is none.
 	[[nodiscard]] FigureMesh buildFigureMesh(const FigureMeshArgs& args);
 
 } // namespace assets
