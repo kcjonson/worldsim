@@ -1,6 +1,7 @@
 #include "../ActionSystem.h"
 
 #include "../../ChainEntries.h"
+#include "../../ChunkHolding.h"
 #include "../../EntityPosition.h"
 #include "../../World.h"
 #include "../../components/Action.h"
@@ -167,6 +168,7 @@ namespace ecs {
 				const bool	isWall = structure != nullptr && structure->kind == StructureKind::Wall;
 				if (!isWall || (deltaTime > 0.0F && clearWallToComplete(blueprintEntity))) {
 					blueprint->phase = StructureBlueprint::BuildPhase::Complete;
+					holdAsBuilt(*world, blueprintEntity);
 					action.state = ActionState::Complete;
 					forgetWall(blueprintEntity);
 					return true;

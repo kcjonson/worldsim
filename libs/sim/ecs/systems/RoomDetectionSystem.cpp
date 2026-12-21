@@ -1,5 +1,6 @@
 #include "RoomDetectionSystem.h"
 
+#include "../ChunkHolding.h"
 #include "../EntityPosition.h"
 #include "../World.h"
 #include "../components/Location.h"
@@ -160,7 +161,7 @@ namespace ecs {
 					room->boundingSegmentIds = face.boundingSegmentIds;
 				}
 				if (world->hasComponent<Location>(rec.entity)) {
-					setPosition(*world, rec.entity, rec.rep);
+					placeStructure(*world, rec.entity, rec.rep, rec.frame.ring(rec.ring), 0.0F);
 				}
 
 				next.push_back(std::move(rec));
@@ -178,9 +179,9 @@ namespace ecs {
 			rec.areaDoubled = face.areaDoubled;
 			rec.entity = world->createEntity();
 
-			setPosition(*world, rec.entity, rec.rep);
 			world->addComponent<Structure>(rec.entity, Structure{StructureKind::Room, rec.roomId});
 			world->addComponent<Room>(rec.entity, Room{rec.roomId, face.area, face.boundingSegmentIds, rec.name});
+			placeStructure(*world, rec.entity, rec.rep, rec.frame.ring(rec.ring), 0.0F);
 
 			// Capture the entity before moving rec into the vector (avoids copying the
 			// record's ring/name on every newly formed room).
