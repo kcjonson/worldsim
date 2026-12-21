@@ -74,9 +74,11 @@ namespace worldview {
 		[[nodiscard]] bool viewBaked() const;
 
 	  private:
-		/// The view as the chunk manager last laid it: it moves only when one of these does.
+		/// The view as the chunk manager last laid it, row by row: its square moves with the camera's chunk, zoom and window,
+		/// and a chunk only joins it inside a square that stays, so its ends and its size change whenever it does.
 		struct ViewShape {
-			world::ChunkCoordinate center;
+			world::ChunkCoordinate first;
+			world::ChunkCoordinate last;
 			size_t				   chunkCount = 0;
 			int32_t				   loadRadius = 0;
 			int32_t				   unloadRadius = 0;

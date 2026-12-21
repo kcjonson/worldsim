@@ -76,7 +76,13 @@ namespace worldview {
 
 	void ViewBakes::followView(ViewDrawingChanges& out) {
 		const std::vector<world::ChunkCoordinate>& inView = chunks.viewChunks();
-		const ViewShape shape{.center = chunks.centerChunk(), .chunkCount = inView.size(), .loadRadius = chunks.loadRadius(), .unloadRadius = chunks.unloadRadius()};
+		const ViewShape shape{
+			.first = inView.empty() ? world::ChunkCoordinate{} : inView.front(),
+			.last = inView.empty() ? world::ChunkCoordinate{} : inView.back(),
+			.chunkCount = inView.size(),
+			.loadRadius = chunks.loadRadius(),
+			.unloadRadius = chunks.unloadRadius()
+		};
 		if (lastView == shape) {
 			return;
 		}
