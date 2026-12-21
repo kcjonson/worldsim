@@ -66,7 +66,7 @@ class InstancedEntityRenderer {
 		size_t			 residentBytes = 0;   // and their vertex, index, and instance buffer bytes
 		uint32_t		 figuresDrawn = 0;	  // skeleton figures in the stream
 		uint32_t		 figureTriangles = 0; // and their meshes' triangles
-		uint32_t		 figureEmitMicroseconds = 0; // copying those meshes into the frame's triangles
+		uint32_t		 figureVertices = 0;  // and vertices, each copied into the frame's triangles
 		uint32_t		 residentViews = 0;	  // parts item views on the GPU
 		size_t			 residentViewBytes = 0; // and their vertex, index, and instance buffer bytes
 	};

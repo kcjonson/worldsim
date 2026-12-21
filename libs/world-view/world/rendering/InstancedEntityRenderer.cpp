@@ -8,7 +8,6 @@
 #include <cedar/vector/Types.h>
 
 #include <algorithm>
-#include <chrono>
 #include <cassert>
 #include <cmath>
 #include <limits>
@@ -718,7 +717,6 @@ namespace worldview {
 		// has handed out, and every slot the walk can draw is below this bound.
 		const uint32_t		   slotBound = (assets::AssetRegistry::Get().templateCount() + 1) * static_cast<uint32_t>(assets::kMaxDetailLevels);
 		LevelStats			   levelStats{.screenPixelsPerMeter = scale};
-		std::chrono::steady_clock::duration figureEmitTime{};
 		const cedar::Vec2 screenOffset = frame.toScreen({0.0F, 0.0F});
 		// The strips' planner mesh ids go on from the template slots, and stripUprights bounds them: a layout numbers
 		// its every strip at its first strip in the stream, where a whole item of it is (the gather keeps or culls an
@@ -997,12 +995,11 @@ namespace worldview {
 				if (animVertexBase + static_cast<uint32_t>(upright.figureMesh->vertices.size()) > 65535U) {
 					flushAnim();
 				}
-				const auto emitStart = std::chrono::steady_clock::now();
 				emitFigure(upright, item.origin, frame, animVertexBase);
-				figureEmitTime += std::chrono::steady_clock::now() - emitStart;
 				stats.entities++;
 				++levelStats.figuresDrawn;
 				levelStats.figureTriangles += static_cast<uint32_t>(upright.figureMesh->indices.size() / 3);
+				levelStats.figureVertices += static_cast<uint32_t>(upright.figureMesh->vertices.size());
 				continue;
 			}
 
@@ -1075,8 +1072,6 @@ namespace worldview {
 
 		flushRuns();
 		flushAnim();
-		levelStats.figureEmitMicroseconds =
-			static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(figureEmitTime).count());
 		stats.uprightOverlapSplits += planner.splits();
 		const size_t firstLeft = outlineCursor.drawnSoFar();
 		if (const size_t left = outlineCursor.remaining(); left > 0) {

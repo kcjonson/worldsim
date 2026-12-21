@@ -3,8 +3,10 @@
 // The skeleton figures of one frame (docs/technical/rendering/skeleton-figures.md, sections 5.1, 5.9, and 5.14): what
 // each is doing is read from the sim into a figure key, and its mesh is built only when no figure has stood at that
 // key lately. A figure holds its mesh for as long as its key stays; figures at the same key share one. Builds are
-// capped a frame: a figure whose new mesh is not built yet keeps drawing the one it holds. What reads a figure as
-// drawn (a click, the selection outline, a marker over its head) asks here, sections 5.11 and 5.12.
+// capped a frame: a figure whose new mesh is not built yet keeps drawing the one it holds. Only figures the camera
+// shows are built for: one out of view keeps what it holds, and has a mesh built the frame it comes into view with
+// none. What reads a figure as drawn (a click, the selection outline, a marker over its head) asks here, sections
+// 5.11 and 5.12.
 //
 // A cover's cloth (section 5.16) is its script's answer for one figure lying down once, kept here: a mesh at another
 // detail level, and his shape for a click, are cut from the kept cloth and never run the script. A frame runs one
@@ -26,10 +28,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace ecs {
@@ -90,11 +94,20 @@ namespace worldview {
 		};
 
 		/// One frame's inputs: the seconds it advances clips and turns by (the frame's, at the player's speed), where
-		/// positions are measured from, and the camera's density.
+		/// positions are measured from, the camera's density, and the ground the camera shows in metres from the
+		/// origin, which is everywhere until a caller says.
 		struct Frame {
 			float			  seconds = 0.0F;
 			world::WorldPoint origin;
 			float			  pixelsPerMeter = 0.0F;
+			glm::vec2		  visibleLow{std::numeric_limits<float>::lowest()};
+			glm::vec2		  visibleHigh{std::numeric_limits<float>::max()};
+		};
+
+		/// A figure's record of this frame: `record` is its place in the frame's records.
+		struct Drawn {
+			ecs::EntityID entity = 0;
+			size_t		  record = 0;
 		};
 
 		/// Starts a frame: the counters reset, everything is dropped when the asset registry was cleared, and every mesh
@@ -102,21 +115,25 @@ namespace worldview {
 		void beginFrame(const Frame& frame);
 
 		/// The stream record of `entity`, a creature whose def is the figure def `def`, doing what `pose` says: its
-		/// clip advanced and its turn eased in its AnimationState, its mesh found in the table. A figure that holds no
-		/// mesh, or that lies down or gets up, has a missing one built here; any other waits for buildWaiting with
-		/// the mesh it holds, or the next step of its cycle either way when the table has that. None when the mesh
-		/// cannot be built (logged once a def).
+		/// clip advanced and its turn eased in its AnimationState, its mesh found in the table. A figure in view that
+		/// holds no mesh, or that lies down or gets up, has a missing one built here; any other in view waits for
+		/// buildWaiting with the mesh it holds, or the next step of its cycle either way when the table has that. A
+		/// figure out of view (its origin further from the visible ground than its own height and a half) is built
+		/// nothing: it keeps the mesh it holds. None for a figure with no mesh: out of view and never built, or one
+		/// whose mesh cannot be built (logged once a def, and not tried again until the table is cleared).
 		[[nodiscard]] std::optional<assets::EntitySprite>
 		record(ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, const ecs::CreaturePose& pose);
 
-		/// Once every figure of the frame is recorded: builds kBuildsPerFrame of the meshes figures wait for, less what
-		/// record built, the longest wait first, so no figure is left behind by the others.
+		/// Once every figure of the frame is recorded: builds kBuildsPerFrame of the meshes figures in view wait for,
+		/// less what record built, the longest wait first, so no figure is left behind by the others.
 		void buildWaiting();
 
-		/// Finishes `entity`'s record of this frame, after buildWaiting: the mesh it draws and where, and its key, and
-		/// what `placed` answers for it, after the low solids it stands beside (assets::figureKeyBeside), their spans in
-		/// the record's metres. A figure lying down or resting on an item keeps the key it has.
-		void finish(ecs::EntityID entity, assets::EntitySprite& record, std::span<const assets::GroundSpan> spans);
+		/// Finishes the frame's records, after buildWaiting: the mesh each figure draws and where, and its key, and
+		/// what `placed` answers for it. A standing figure is keyed after the low solids it stands beside
+		/// (assets::figureKeyBeside), their spans in the records' metres; a figure lying down or resting on an item
+		/// keeps the key it has. Figures left at one key (two beside one bed, one beside it and one asleep on it) are
+		/// then keyed a float apart: whoever rests on the item first, then by their origins from north to south.
+		void finish(std::span<const Drawn> figures, std::span<assets::EntitySprite> records, std::span<const assets::GroundSpan> spans);
 
 		/// Ends a frame: figures not drawn in it let go of their meshes, and the meshes held shrink to the bound.
 		void endFrame();
@@ -158,6 +175,7 @@ namespace worldview {
 			assets::FigureLook drawn;
 			float			   legLength = 0.0F;
 			float			   lyingLength = 0.0F; ///< head's centre to the hips, lying
+			float			   reach = 0.0F;	   ///< how far from the visible ground its origin may be and it still be in view
 		};
 		struct Cached {
 			std::shared_ptr<const assets::FigureMesh> mesh;
@@ -177,6 +195,7 @@ namespace worldview {
 			glm::vec2								  position{0.0F};
 			float									  anchorY = 0.0F;
 			bool									  standing = false; ///< keyed at its origin: not lying, resting on nothing
+			bool									  inView = false;
 		};
 		/// What one cloth is spread from: a cover, the figure under it and how it lies, and the seed.
 		struct ClothKey {
@@ -206,6 +225,7 @@ namespace worldview {
 		};
 
 		[[nodiscard]] const Look*								lookOf(const assets::AssetDefinition& def);
+		/// Null, and remembered so, when the mesh cannot be built.
 		[[nodiscard]] std::shared_ptr<const assets::FigureMesh> built(const FigureKey& key, const Look& look);
 		[[nodiscard]] Shape*									shapeOf(ecs::EntityID entity);
 		/// The kept cloth `key`'s cover spread over its figure. Null for a key with no cover and for a script that
@@ -226,6 +246,8 @@ namespace worldview {
 		uint64_t													 coverScriptRuns = 0;
 		std::unordered_map<const assets::FigureDef*, Look>			 looks;
 		std::unordered_map<FigureKey, Cached, FigureKeyHash>		 cache;
+		/// What could not be built, at any step of its cycle and any turn, so none of it is tried again.
+		std::unordered_set<FigureKey, FigureKeyHash> failed;
 		size_t														 cacheBytes = 0;
 		std::unordered_map<ecs::EntityID, Held>						 held;
 		std::unordered_map<FigureKey, Shape, FigureKeyHash>			 shapes;

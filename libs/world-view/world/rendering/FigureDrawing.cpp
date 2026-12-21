@@ -22,6 +22,7 @@
 #include <bit>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <numbers>
 
 namespace worldview {
@@ -42,9 +43,12 @@ namespace worldview {
 		constexpr uint32_t kMostTurnSteps = 128;
 		// Trimming lets go of this share of the bound, so a full cache is not trimmed every frame.
 		constexpr size_t kTrimDivisor = 4;
-		// Shapes kept before those nothing asked for since the frame before are let go: a selected walker's cycle at the
-		// default zoom is 16 of them a heading.
+		// Shapes kept before the least lately asked for are let go: a selected walker's cycle at the default zoom is
+		// 16 of them a heading.
 		constexpr size_t kShapesKept = 256;
+		// A figure is in view while its origin is within this many of its heights of the ground the camera shows:
+		// lying, a figure and the cloth over it reach a height from its origin, and standing it rises less up the screen.
+		constexpr float kReachHeights = 1.5F;
 		// Cloths kept before the least lately worn are let go. A cloth is a few dozen shapes, and one let go while its
 		// sleeper still lies off the screen costs a run of its script when the camera comes back to him, so the bound
 		// is by count, far above a colony's beds, and not by time.
@@ -100,6 +104,31 @@ namespace worldview {
 				bytes += hull.capacity() * sizeof(glm::vec2);
 			}
 			return bytes;
+		}
+
+		/// The key every step and turn of `key`'s cycle fails under when one does.
+		FigureKey failureOf(FigureKey key) {
+			key.phaseStep = 0;
+			key.turnStep = 0;
+			key.restTurnRadians.reset();
+			return key;
+		}
+
+		/// Lets the least lately used of `kept` go once it holds more than `most`, down to under it by a margin.
+		template <typename Map>
+		void trimLeastUsed(Map& kept, size_t most) {
+			if (kept.size() <= most) {
+				return;
+			}
+			std::vector<std::pair<uint64_t, typename Map::key_type>> byUse;
+			byUse.reserve(kept.size());
+			for (const auto& [key, entry] : kept) {
+				byUse.emplace_back(entry.usedFrame, key);
+			}
+			std::ranges::sort(byUse, [](const auto& first, const auto& second) { return first.first < second.first; });
+			for (size_t oldest = 0; kept.size() > most - most / kTrimDivisor; ++oldest) {
+				kept.erase(byUse[oldest].second);
+			}
 		}
 
 	} // namespace
@@ -164,6 +193,7 @@ namespace worldview {
 			registryGeneration = generation;
 			viewRevision = revision;
 			cache.clear();
+			failed.clear();
 			held.clear();
 			shapes.clear();
 			cacheBytes = 0;
@@ -180,6 +210,7 @@ namespace worldview {
 			look.legLength = look.drawn.body.boneLengths[assets::SkeletonDef::limbBone(0, 0)] + look.drawn.body.boneLengths[assets::SkeletonDef::limbBone(0, 1)];
 		}
 		look.lyingLength = look.drawn.body.boneLengths[assets::SkeletonDef::kSpineBone] + look.drawn.body.boneLengths[assets::SkeletonDef::kNeckBone];
+		look.reach = kReachHeights * look.drawn.body.parameters.height;
 		return &looks.emplace(def.figure.get(), std::move(look)).first->second;
 	}
 
@@ -242,21 +273,24 @@ namespace worldview {
 		auto					  mesh = std::make_shared<assets::FigureMesh>(assets::buildFigureMesh(meshArgs(key, look.drawn, cloth)));
 		frameCounters.buildMicroseconds +=
 			static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count());
-		++frameCounters.meshesRebuilt;
-		frameCounters.meshBuildsTotal = ++meshBuilds;
 		if (!mesh->error.empty()) {
+			// Not a mesh built, so it takes none of the frame's builds from the figures waiting.
+			failed.insert(failureOf(key));
 			if (std::ranges::find(refused, key.figure) == refused.end()) {
 				refused.push_back(key.figure);
 				LOG_ERROR(Engine, "A figure's mesh was not built: %s", mesh->error.c_str());
 			}
 			return nullptr;
 		}
+		++frameCounters.meshesRebuilt;
+		frameCounters.meshBuildsTotal = ++meshBuilds;
 		mesh->mesh.vertices.shrink_to_fit();
 		mesh->mesh.colors.shrink_to_fit();
 		mesh->mesh.indices.shrink_to_fit();
 		const size_t bytes = bytesOf(*mesh);
-		cacheBytes += bytes;
-		cache.emplace(key, Cached{.mesh = mesh, .bytes = bytes, .usedFrame = frameIndex});
+		if (cache.try_emplace(key, Cached{.mesh = mesh, .bytes = bytes, .usedFrame = frameIndex}).second) {
+			cacheBytes += bytes;
+		}
 		return mesh;
 	}
 
@@ -285,10 +319,12 @@ namespace worldview {
 		ecs::AnimationState& animation = kept != nullptr ? *kept : unkept;
 		const bool			 changedClip = animation.clip != clip->name;
 		const assets::ClipDef* before = changedClip ? figure.clip(animation.clip) : clip;
+		// Lying down or getting up is not a turn on the spot: it takes its turn at once.
+		const bool laidOrRose = before == nullptr || before->lying != clip->lying;
 		if (changedClip) {
 			animation.clip = clip->name;
 			animation.phase = 0.0F;
-			animation.timesLain += clip->lying ? 1 : 0;
+			animation.timesLain += clip->lying && laidOrRose ? 1 : 0;
 		}
 		animation.phase += clip->period > 0.0F	 ? frame.seconds / clip->period
 						   : look->legLength > 0.0F ? speed * frame.seconds / (clip->stride * look->legLength)
@@ -297,8 +333,6 @@ namespace worldview {
 
 		const auto* rotation = world.getComponent<ecs::Rotation>(entity);
 		const float wantedTurn = pose.turnRadians.value_or((rotation != nullptr ? rotation->radians : 0.0F) - std::numbers::pi_v<float> / 2.0F);
-		// Lying down or getting up is not a turn on the spot: it takes its turn at once.
-		const bool laidOrRose = before == nullptr || before->lying != clip->lying;
 		animation.turnRadians = animation.turnRadians.has_value() && !laidOrRose
 									? ecs::easedTurn(*animation.turnRadians, wantedTurn, kTurnRadiansPerSecond * frame.seconds)
 									: ecs::easedTurn(wantedTurn, wantedTurn, 0.0F);
@@ -344,13 +378,22 @@ namespace worldview {
 		mine.ground = world::offset(frame.origin, pose.point.value_or(location->point));
 		mine.atPosePoint = pose.point.has_value();
 		mine.restingKey = restingDrawKey(pose, frame.origin);
+		mine.inView = mine.ground.x + look->reach >= frame.visibleLow.x && mine.ground.x - look->reach <= frame.visibleHigh.x &&
+					  mine.ground.y + look->reach >= frame.visibleLow.y && mine.ground.y - look->reach <= frame.visibleHigh.y;
+		// A mesh a figure out of view draws is not marked used, so the table can let it go.
 		const auto take = [&](const FigureKey& at, Cached& cached) {
-			cached.usedFrame = frameIndex;
+			if (mine.inView) {
+				cached.usedFrame = frameIndex;
+			}
 			mine.mesh = cached.mesh;
 			mine.key = at;
 		};
 		if (const auto found = cache.find(key); found != cache.end()) {
 			take(key, found->second);
+			mine.waitingSince = 0;
+		} else if (!mine.inView || (mine.mesh != nullptr && mine.key == key) || failed.contains(failureOf(key))) {
+			// Out of view, or holding its own mesh though the table let it go, or wanting one that cannot be built:
+			// it keeps what it holds.
 			mine.waitingSince = 0;
 		} else if (mine.mesh == nullptr || mine.key.clip->lying != clip->lying) {
 			// Nothing to draw meanwhile, or a mesh that stands where this one lies: built whatever the frame has built.
@@ -410,7 +453,9 @@ namespace worldview {
 			if (longest == nullptr) {
 				break;
 			}
-			std::shared_ptr<const assets::FigureMesh> mesh = built(longest->wanted, *longest->look);
+			// A mesh that cannot be built is tried once: whoever else waits for it stops waiting unbuilt.
+			std::shared_ptr<const assets::FigureMesh> mesh =
+				failed.contains(failureOf(longest->wanted)) ? nullptr : built(longest->wanted, *longest->look);
 			longest->waitingSince = 0;
 			if (mesh == nullptr) {
 				continue;
@@ -435,19 +480,60 @@ namespace worldview {
 		}
 	}
 
-	void FigureDrawing::finish(ecs::EntityID entity, assets::EntitySprite& record, std::span<const assets::GroundSpan> spans) {
-		const auto found = held.find(entity);
-		if (found == held.end() || found->second.mesh == nullptr) {
-			return;
+	void FigureDrawing::finish(std::span<const Drawn> figures, std::span<assets::EntitySprite> records, std::span<const assets::GroundSpan> spans) {
+		// Figures keyed off their own origins, after an item: these can be left at one key.
+		struct AfterAnItem {
+			Held*		  figure = nullptr;
+			ecs::EntityID entity = 0;
+		};
+		std::vector<AfterAnItem> afterItems;
+		for (const Drawn& drawn : figures) {
+			const auto found = held.find(drawn.entity);
+			if (found == held.end() || found->second.mesh == nullptr) {
+				continue;
+			}
+			Held& mine = found->second;
+			frameCounters.orderLoops += static_cast<uint32_t>(mine.mesh->orderLoops);
+			if (mine.standing) {
+				mine.anchorY = assets::figureKeyBeside(mine.position.y, mine.position.x + mine.mesh->minX, mine.position.x + mine.mesh->maxX, spans);
+			}
+			if (mine.restingKey.has_value() || (mine.standing && mine.anchorY != mine.position.y)) {
+				afterItems.push_back({&mine, drawn.entity});
+			}
 		}
-		Held& mine = found->second;
-		frameCounters.orderLoops += static_cast<uint32_t>(mine.mesh->orderLoops);
-		if (mine.standing) {
-			mine.anchorY = assets::figureKeyBeside(mine.position.y, mine.position.x + mine.mesh->minX, mine.position.x + mine.mesh->maxX, spans);
+		// The stream's sort keeps equal keys in the order the entities came, which is no order of depth. Whoever
+		// rests on the item is under whoever stands by it, and of those the one further south is in front.
+		std::ranges::sort(afterItems, [](const AfterAnItem& first, const AfterAnItem& second) {
+			const Held& one = *first.figure;
+			const Held& other = *second.figure;
+			if (one.anchorY != other.anchorY) {
+				return one.anchorY < other.anchorY;
+			}
+			if (one.standing != other.standing) {
+				return other.standing;
+			}
+			if (one.position.y != other.position.y) {
+				return one.position.y < other.position.y;
+			}
+			return first.entity < second.entity;
+		});
+		float last = std::numeric_limits<float>::lowest();
+		for (const AfterAnItem& after : afterItems) {
+			if (after.figure->anchorY <= last) {
+				after.figure->anchorY = std::nextafter(last, std::numeric_limits<float>::infinity());
+			}
+			last = after.figure->anchorY;
 		}
-		record.position = mine.position;
-		record.anchorY = mine.anchorY;
-		record.figureMesh = &mine.mesh->mesh;
+		for (const Drawn& drawn : figures) {
+			const auto found = held.find(drawn.entity);
+			if (found == held.end() || found->second.mesh == nullptr) {
+				continue;
+			}
+			assets::EntitySprite& record = records[drawn.record];
+			record.position = found->second.position;
+			record.anchorY = found->second.anchorY;
+			record.figureMesh = &found->second.mesh->mesh;
+		}
 	}
 
 	std::optional<FigureDrawing::Placed> FigureDrawing::placed(ecs::EntityID entity) const {
@@ -549,20 +635,8 @@ namespace worldview {
 				cache.erase(found);
 			}
 		}
-		if (shapes.size() > kShapesKept) {
-			std::erase_if(shapes, [this](const auto& entry) { return entry.second.usedFrame + 1 < frameIndex; });
-		}
-		if (cloths.size() > kClothsKept) {
-			std::vector<std::pair<uint64_t, ClothKey>> worn;
-			worn.reserve(cloths.size());
-			for (const auto& [key, spread] : cloths) {
-				worn.emplace_back(spread.usedFrame, key);
-			}
-			std::ranges::sort(worn, [](const auto& first, const auto& second) { return first.first < second.first; });
-			for (size_t oldest = 0; cloths.size() > kClothsKept - kClothsKept / kTrimDivisor; ++oldest) {
-				cloths.erase(worn[oldest].second);
-			}
-		}
+		trimLeastUsed(shapes, kShapesKept);
+		trimLeastUsed(cloths, kClothsKept);
 		frameCounters.cachedCloths = static_cast<uint32_t>(cloths.size());
 		frameCounters.cachedMeshes = static_cast<uint32_t>(cache.size());
 		frameCounters.cachedBytes = cacheBytes;

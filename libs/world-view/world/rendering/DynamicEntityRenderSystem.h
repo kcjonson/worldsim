@@ -8,6 +8,7 @@
 #include <world/chunk/ChunkCoordinate.h>
 
 #include <deque>
+#include <limits>
 #include <vector>
 
 namespace worldview {
@@ -37,6 +38,13 @@ public:
     /// game sets it before the update, as it sets the origin.
     void setScreenDensity(float pixelsPerMeter) { screenPixelsPerMeter = pixelsPerMeter; }
 
+    /// The ground the camera shows, in metres from the origin's corner: skeleton figures off it are built no mesh.
+    /// Everywhere until the game sets it, before the update, as it sets the origin.
+    void setVisibleGround(glm::vec2 low, glm::vec2 high) {
+        visibleLow = low;
+        visibleHigh = high;
+    }
+
     /// What the last update's skeleton figures cost (/api/state?what=uprights).
     [[nodiscard]] const FigureDrawing::Counters& figureCounters() const { return figures.counters(); }
     /// The last update's skeleton figures as drawn, for a click, the selection outline, and a marker over a head.
@@ -50,14 +58,11 @@ private:
     std::vector<assets::EntitySprite> renderData;
     world::ChunkCoordinate            origin;
     float                             screenPixelsPerMeter = assets::kReferencePixelsPerMeter;
+    glm::vec2                         visibleLow{std::numeric_limits<float>::lowest()};
+    glm::vec2                         visibleHigh{std::numeric_limits<float>::max()};
     FigureDrawing                     figures;
 
-    /// A figure's record in renderData, to key once every item is in.
-    struct FigureRecord {
-        ecs::EntityID entity = 0;
-        std::size_t   record = 0;
-    };
-    std::vector<FigureRecord>       figureRecords;
+    std::vector<FigureDrawing::Drawn> figureRecords; // the figures' records, to key once every item is in
     std::vector<assets::GroundSpan> groundSpans; // this frame's item strips, pile sprites, and still sprites with no footprint
 
     // Per-frame backing store for animated entities' per-part transforms. A deque so push_back

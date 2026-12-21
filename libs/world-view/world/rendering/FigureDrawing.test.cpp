@@ -84,6 +84,42 @@ namespace {
 			return none;
 		}
 
+		/// Replaces the one `from` in a file of the temporary assets with `to`, and loads the registry again.
+		void rewrite(const char* file, const std::string& from, const std::string& to) {
+			const std::filesystem::path path = temporary.path() / file;
+			std::string					text;
+			{
+				std::ifstream in(path, std::ios::binary);
+				text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+			}
+			const size_t at = text.find(from);
+			ASSERT_NE(at, std::string::npos) << from;
+			text.replace(at, from.size(), to);
+			{
+				std::ofstream out(path, std::ios::binary | std::ios::trunc);
+				out << text;
+			}
+			assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+			registry.clear();
+			registry.loadDefinitionsFromFolder(temporary.path().string(), assets::AssetChecks::Authoring);
+			human = registry.getDefinition("Human");
+			ASSERT_TRUE(human != nullptr && human->figure != nullptr);
+		}
+
+		/// Puts `sleeper` to bed in a Straw Bed at `at`, which the world's PlacedItemSystem must know.
+		void asleepInABedAt(ecs::EntityID sleeper, world::WorldPoint at) {
+			ecs::setPosition(world, sleeper, at + glm::vec2{0.0F, 0.8F});
+			world.addComponent<ecs::Action>(sleeper, ecs::Action{});
+			world.addComponent<ecs::Task>(sleeper, ecs::Task{});
+			world.getComponent<ecs::Action>(sleeper)->values = &sleeping;
+			world.getComponent<ecs::Task>(sleeper)->state = ecs::TaskState::Arrived;
+			ecs::ChainTarget& target = world.getComponent<ecs::Task>(sleeper)->chain.stepTarget;
+			const uint32_t	  defNameId = assets::AssetRegistry::Get().getDefNameId("StrawBed");
+			target.identity = ecs::placeKey(at, defNameId);
+			target.defNameId = defNameId;
+			target.position = at;
+		}
+
 		[[nodiscard]] ecs::AnimationState& animation() { return *world.getComponent<ecs::AnimationState>(colonist); }
 		void walking(glm::vec2 velocity) { world.getComponent<ecs::Velocity>(colonist)->value = velocity; }
 		void asleepWhereHeStands() {
@@ -192,24 +228,7 @@ TEST_F(FigureDrawingTest, AnOutfitsColourOverrideIsDrawn) {
 	};
 	EXPECT_TRUE(drawnIn(frame(), "#C8623F")) << "the Shirt's own main colour";
 
-	const std::filesystem::path file = temporary.path() / "Human" / "Human.xml";
-	std::string					text;
-	{
-		std::ifstream in(file, std::ios::binary);
-		text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-	}
-	const std::string plain = "<wear garment=\"Shirt\"/>";
-	const size_t	  at = text.find(plain);
-	ASSERT_NE(at, std::string::npos);
-	text.replace(at, plain.size(), "<wear garment=\"Shirt\"><color name=\"main\" value=\"#3F6A8C\"/></wear>");
-	{
-		std::ofstream out(file, std::ios::binary | std::ios::trunc);
-		out << text;
-	}
-	assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-	registry.clear();
-	registry.loadDefinitionsFromFolder(temporary.path().string(), assets::AssetChecks::Authoring);
-	ASSERT_NE(registry.getDefinition("Human"), nullptr);
+	rewrite("Human/Human.xml", "<wear garment=\"Shirt\"/>", "<wear garment=\"Shirt\"><color name=\"main\" value=\"#3F6A8C\"/></wear>");
 	const assets::EntitySprite& worn = frame();
 	EXPECT_TRUE(drawnIn(worn, "#3F6A8C"));
 	EXPECT_FALSE(drawnIn(worn, "#C8623F"));
@@ -370,7 +389,8 @@ TEST_F(FigureDrawingTest, ACloserCameraDrawsAFinerMesh) {
 }
 
 // Asleep on the ground where he stood: he lies down at once, his hips where he stood, keyed at the point of him
-// nearest the viewer.
+// nearest the viewer. He has lain down once, and still once when one lying clip gives way to another; getting up and
+// lying down again is twice.
 TEST_F(FigureDrawingTest, ASleeperOnTheGroundLiesWhereHeStoodAndIsKeyedAtHisNearestPoint) {
 	const assets::EntitySprite standing = frame();
 	world.getComponent<ecs::Rotation>(colonist)->radians = 0.0F; // heading +x: a turn of a quarter back
@@ -382,6 +402,114 @@ TEST_F(FigureDrawingTest, ASleeperOnTheGroundLiesWhereHeStoodAndIsKeyedAtHisNear
 	EXPECT_NEAR(lying.position.x, standing.position.x - (body.value("spine") + body.value("neck")), 1e-4F) << "his head behind his hips";
 	EXPECT_NEAR(lying.position.y, standing.position.y, 1e-4F);
 	EXPECT_GT(lying.anchorY, lying.position.y) << "some joint lies nearer the viewer than his head";
+	EXPECT_EQ(animation().timesLain, 1U);
+
+	const std::string sleep = "<clip name=\"sleep\" period=\"4.5\" lying=\"true\" expression=\"asleep\">";
+	rewrite("Human/clips.xml", sleep, "<clip name=\"doze\" period=\"4.5\" lying=\"true\"><drive channel=\"rootPitch\" offset=\"90\"/></clip>" + sleep);
+	sleeping.motion = "doze";
+	(void)frame();
+	EXPECT_EQ(animation().clip, "doze");
+	EXPECT_EQ(animation().timesLain, 1U) << "he did not get up between them";
+	world.getComponent<ecs::Task>(colonist)->state = ecs::TaskState::Pending;
+	(void)frame();
+	world.getComponent<ecs::Task>(colonist)->state = ecs::TaskState::Arrived;
+	(void)frame();
+	EXPECT_EQ(animation().timesLain, 2U);
+}
+
+// Only a figure the camera shows is built for. One out of view keeps the mesh it holds, or none, takes no build from
+// those in view, and still walks its cycle; the frame it comes into view with no mesh, one is built.
+TEST_F(FigureDrawingTest, OnlyFiguresInViewAreBuiltFor) {
+	const ecs::EntityID far = add({60.0F, 0.0F});
+	world.getComponent<ecs::Rotation>(far)->radians = kPi; // a key of his own
+	world.getComponent<ecs::Velocity>(far)->value = {0.0F, 1.0F};
+	worldview::FigureDrawing& figures = render.figureDrawing();
+	render.setVisibleGround({-5.0F, -5.0F}, {5.0F, 5.0F});
+	world.update(kFrameSeconds);
+	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U);
+	EXPECT_EQ(render.getRenderData().size(), 1U);
+	EXPECT_FALSE(figures.placed(far).has_value());
+	EXPECT_EQ(world.getComponent<ecs::AnimationState>(far)->clip, "walk");
+	EXPECT_GT(world.getComponent<ecs::AnimationState>(far)->phase, 0.0F) << "his cycle runs unseen";
+	world.getComponent<ecs::Velocity>(far)->value = {0.0F, 0.0F};
+
+	// The camera goes to him: built that frame, whatever else it built.
+	render.setVisibleGround({55.0F, -5.0F}, {65.0F, 5.0F});
+	world.update(kFrameSeconds);
+	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U);
+	ASSERT_TRUE(figures.placed(far).has_value());
+	ASSERT_EQ(render.getRenderData().size(), 2U) << "the one left behind keeps his mesh";
+	const auto meshOf = [&](bool farOne) {
+		for (const assets::EntitySprite& sprite : render.getRenderData()) {
+			if ((sprite.position.x > 30.0F) == farOne) {
+				return sprite.figureMesh;
+			}
+		}
+		return static_cast<const cedar::TessellatedMesh*>(nullptr);
+	};
+	const cedar::TessellatedMesh* farCoarse = meshOf(true);
+	const cedar::TessellatedMesh* nearCoarse = meshOf(false);
+
+	// Back to the first, closer: his finer mesh is the frame's build, and the far one neither waits nor is built.
+	render.setVisibleGround({-5.0F, -5.0F}, {5.0F, 5.0F});
+	render.setScreenDensity(96.0F);
+	world.update(kFrameSeconds);
+	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U);
+	EXPECT_EQ(render.figureCounters().meshesDeferred, 0U);
+	EXPECT_NE(meshOf(false), nearCoarse);
+	EXPECT_EQ(meshOf(true), farCoarse);
+	world.update(kFrameSeconds);
+	EXPECT_EQ(render.figureCounters().meshesRebuilt, 0U);
+	EXPECT_EQ(meshOf(true), farCoarse);
+
+	// Both in view: now he waits, and the frame's build is his.
+	render.setVisibleGround({-5.0F, -5.0F}, {65.0F, 5.0F});
+	world.update(kFrameSeconds);
+	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U);
+	EXPECT_NE(meshOf(true), farCoarse);
+}
+
+// A mesh past what one mesh holds cannot be built. It is tried once: the figure keeps the mesh he held, the try takes
+// no build from a figure waiting beside him, and no later frame tries again.
+TEST_F(FigureDrawingTest, AMeshThatCannotBeBuiltIsTriedOnceAndTakesNoBuildFromAnother) {
+	// The finest level cut as fine as a figure may ask: standing is past 65,535 vertices, lying is not.
+	rewrite("Human/Human.xml", "ringPoints=\"6 6 8 12 16\" roundEndRings=\"0 0 1 2 2\" midStations=\"0 0 0 1 1\"",
+			"ringPoints=\"6 6 8 12 32\" roundEndRings=\"0 0 1 2 4\" midStations=\"0 0 0 1 4\"");
+	rewrite("Human/Human.xml", "lumpPoints=\"8 10 16 24 30\"", "lumpPoints=\"8 10 16 24 48\"");
+	const ecs::EntityID stander = add({3.0F, 0.0F});
+	asleepWhereHeStands();
+	world.update(kFrameSeconds);
+	ASSERT_EQ(render.getRenderData().size(), 2U);
+	const auto meshOf = [&](ecs::EntityID entity) {
+		const glm::vec2 position = render.figureDrawing().placed(entity)->position;
+		for (const assets::EntitySprite& sprite : render.getRenderData()) {
+			if (sprite.figureMesh != nullptr && sprite.position == position) {
+				return sprite.figureMesh;
+			}
+		}
+		return static_cast<const cedar::TessellatedMesh*>(nullptr);
+	};
+	const cedar::TessellatedMesh* standing = meshOf(stander);
+	const cedar::TessellatedMesh* lying = meshOf(colonist);
+	ASSERT_TRUE(standing != nullptr && lying != nullptr && standing != lying);
+	const uint64_t builtBefore = render.figureCounters().meshBuildsTotal;
+
+	render.setScreenDensity(96.0F);
+	world.update(kFrameSeconds);
+	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U) << "the sleeper's, whichever of the two was tried first";
+	ASSERT_EQ(render.getRenderData().size(), 2U);
+	EXPECT_EQ(meshOf(stander), standing) << "he keeps the mesh he held";
+	EXPECT_NE(meshOf(colonist), lying);
+	world.update(kFrameSeconds);
+	EXPECT_EQ(render.figureCounters().meshesDeferred, 0U) << "tried by now, he waits no longer";
+	for (int later = 0; later < 3; ++later) {
+		world.update(kFrameSeconds);
+		EXPECT_EQ(render.figureCounters().meshesRebuilt, 0U);
+		EXPECT_EQ(render.figureCounters().buildMicroseconds, 0U) << "not tried again";
+		EXPECT_EQ(render.figureCounters().meshesDeferred, 0U);
+		EXPECT_EQ(meshOf(stander), standing);
+	}
+	EXPECT_EQ(render.figureCounters().meshBuildsTotal, builtBefore + 1);
 }
 
 // Asleep in a Straw Bed he is drawn under its blanket, at the bed's own turn and after the bed. Its script runs once,
@@ -411,13 +539,7 @@ TEST_F(FigureDrawingTest, ASleeperInABedIsUnderItsCoverAndItsScriptRunsOnce) {
 	};
 	EXPECT_FALSE(wearsIt(frame()));
 
-	ecs::setPosition(world, colonist, at + glm::vec2{0.0F, 0.8F});
-	asleepWhereHeStands();
-	ecs::ChainTarget& target = world.getComponent<ecs::Task>(colonist)->chain.stepTarget;
-	const uint32_t	  defNameId = assets::AssetRegistry::Get().getDefNameId("StrawBed");
-	target.identity = ecs::placeKey(at, defNameId);
-	target.defNameId = defNameId;
-	target.position = at;
+	asleepInABedAt(colonist, at);
 
 	render.setScreenDensity(24.0F);
 	const assets::EntitySprite lying = frame();
@@ -480,16 +602,7 @@ TEST_F(FigureDrawingTest, CoverScriptsRunOneAFrameForWhoeverHasWaitedLongest) {
 		ecs::setPosition(world, bed, at);
 		world.addComponent<ecs::Rotation>(bed, ecs::Rotation{0.0F});
 		world.addComponent<ecs::Appearance>(bed, ecs::Appearance{"StrawBed", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
-		ecs::setPosition(world, sleeper, at + glm::vec2{0.0F, 0.8F});
-		world.addComponent<ecs::Action>(sleeper, ecs::Action{});
-		world.addComponent<ecs::Task>(sleeper, ecs::Task{});
-		world.getComponent<ecs::Action>(sleeper)->values = &sleeping;
-		world.getComponent<ecs::Task>(sleeper)->state = ecs::TaskState::Arrived;
-		ecs::ChainTarget& target = world.getComponent<ecs::Task>(sleeper)->chain.stepTarget;
-		const uint32_t	  defNameId = assets::AssetRegistry::Get().getDefNameId("StrawBed");
-		target.identity = ecs::placeKey(at, defNameId);
-		target.defNameId = defNameId;
-		target.position = at;
+		asleepInABedAt(sleeper, at);
 	};
 	// A covered sleeper's mesh paints the cloth lying flat beside him, past his outline.
 	const auto covered = [&](ecs::EntityID sleeper) {
@@ -575,6 +688,46 @@ TEST_F(FigureDrawingTest, AStandingFigureBesideAnItemIsKeyedAfterIt) {
 		afterBed += sprite.figureMesh != nullptr && sprite.anchorY == std::nextafter(bedFront, 1.0F) ? 1 : 0;
 	}
 	EXPECT_EQ(afterBed, 1U) << "his record carries the key";
+}
+
+// Everyone keyed after one bed is drawn in order of depth, not in the order the entities came: the sleeper in it, then
+// whoever stands beside it further north, then whoever stands further south, each a float after the last and each
+// found at the key its record carries, which is where a selection outline behind it is drawn.
+TEST_F(FigureDrawingTest, FiguresKeyedAfterOneItemAreOrderedNorthToSouthOverItsSleeper) {
+	const world::WorldPoint at = kLanding + glm::vec2{10.0F, 0.0F};
+	const ecs::EntityID		bed = world.createEntity();
+	ecs::setPosition(world, bed, at);
+	world.addComponent<ecs::Rotation>(bed, ecs::Rotation{0.0F});
+	world.addComponent<ecs::Appearance>(bed, ecs::Appearance{"StrawBed", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+	world.registerSystem<ecs::PlacedItemSystem>();
+	world.registerSystem<InstalledItems>();
+	// The southern one first, so the entities' order is the wrong one.
+	const ecs::EntityID south = add({11.3F, 0.3F});
+	const ecs::EntityID north = add({11.3F, -0.2F});
+	asleepInABedAt(colonist, at);
+	world.update(kFrameSeconds);
+	world.update(kFrameSeconds);
+
+	float bedFront = std::numeric_limits<float>::lowest();
+	for (const assets::EntitySprite& sprite : render.getRenderData()) {
+		if (sprite.itemLayout != nullptr) {
+			bedFront = std::max(bedFront, sprite.anchorY);
+		}
+	}
+	const float				  infinity = std::numeric_limits<float>::infinity();
+	worldview::FigureDrawing& figures = render.figureDrawing();
+	const float				  sleeperKey = figures.placed(colonist)->anchorY;
+	const float				  northKey = figures.placed(north)->anchorY;
+	const float				  southKey = figures.placed(south)->anchorY;
+	EXPECT_EQ(sleeperKey, std::nextafter(bedFront, infinity));
+	EXPECT_EQ(northKey, std::nextafter(sleeperKey, infinity));
+	EXPECT_EQ(southKey, std::nextafter(northKey, infinity));
+	for (const float key : {sleeperKey, northKey, southKey}) {
+		const auto carried = std::ranges::count_if(render.getRenderData(), [key](const assets::EntitySprite& sprite) {
+			return sprite.figureMesh != nullptr && sprite.anchorY == key;
+		});
+		EXPECT_EQ(carried, 1) << "one record at each key";
+	}
 }
 
 // A bush has no footprint and is keyed at its sprite's lower edge, so a colonist picking from its side would be drawn

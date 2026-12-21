@@ -43,7 +43,13 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
     const float timeScale = world->getSystem<ecs::TimeSystem>().speedScale();
 
     const world::WorldPoint originPoint(origin, glm::dvec2(0.0));
-    figures.beginFrame({.seconds = deltaTime * timeScale, .origin = originPoint, .pixelsPerMeter = screenPixelsPerMeter});
+    figures.beginFrame({
+        .seconds = deltaTime * timeScale,
+        .origin = originPoint,
+        .pixelsPerMeter = screenPixelsPerMeter,
+        .visibleLow = visibleLow,
+        .visibleHigh = visibleHigh,
+    });
 
     // Collect all entities with position and appearance
     for (auto [entity, location, rot, appearance] :
@@ -205,12 +211,10 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
 
         renderData.push_back(std::move(placed));
     }
-    // Every figure is in, so the frame's build goes to the one that has waited longest, and every item and pile is in,
-    // so a figure standing beside one can be keyed after it (skeleton-figures 5.9, 5.15).
+    // Every figure is in, so the frame's build goes to the one in view that has waited longest, and every item and
+    // pile is in, so a figure standing beside one can be keyed after it (skeleton-figures 5.9, 5.15).
     figures.buildWaiting();
-    for (const FigureRecord& figure : figureRecords) {
-        figures.finish(figure.entity, renderData[figure.record], groundSpans);
-    }
+    figures.finish(figureRecords, renderData, groundSpans);
     figures.endFrame();
 }
 

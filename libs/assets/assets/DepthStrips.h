@@ -66,9 +66,10 @@ namespace assets {
 		/// The largest plan y of its interval's northern edge within its bands: what stands south of it and north of the
 		/// anchor, in the strip's x range, stands beside the solid and not behind or in front of it.
 		float backLocalY = 0.0F;
-		/// Its box relative to the pivot: with occupants, the screen box that holds their triangles in it at every
-		/// level; without, the plan box of its intervals with the first and last band widened by the outline's half
-		/// width.
+		/// Its box relative to the pivot. In x, its bands, the cut's first and last widened by the outline's half width,
+		/// and out to an occupant's outline where that reaches into a band beside it that holds no collider. In y, with
+		/// occupants the screen range that holds their triangles in it at every level; without, the plan range of its
+		/// intervals.
 		float minX = 0.0F;
 		float maxX = 0.0F;
 		float minY = 0.0F;

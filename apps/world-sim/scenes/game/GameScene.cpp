@@ -760,7 +760,7 @@ namespace {
 												",\"meshesDeferred\":" + std::to_string(figures.meshesDeferred) +
 												",\"triangles\":" + std::to_string(levels.figureTriangles) +
 												",\"buildMicroseconds\":" + std::to_string(figures.buildMicroseconds) +
-												",\"emitMicroseconds\":" + std::to_string(levels.figureEmitMicroseconds) +
+												",\"vertices\":" + std::to_string(levels.figureVertices) +
 												",\"orderLoops\":" + std::to_string(figures.orderLoops) +
 												",\"cachedMeshes\":" + std::to_string(figures.cachedMeshes) +
 												",\"cachedBytes\":" + std::to_string(figures.cachedBytes) +
@@ -1251,6 +1251,11 @@ namespace {
 			auto& dynamicEntityRender = ecsWorld->getSystem<worldview::DynamicEntityRenderSystem>();
 			dynamicEntityRender.setOrigin(m_camera->currentChunk());
 			dynamicEntityRender.setScreenDensity(m_camera->zoom() * kPixelsPerMeter);
+			{
+				const world::VisibleArea shown = m_camera->visibleArea(viewportWidth, viewportHeight, kPixelsPerMeter);
+				const glm::vec2			 low = world::offset(world::WorldPoint(m_camera->currentChunk(), glm::dvec2(0.0)), shown.low);
+				dynamicEntityRender.setVisibleGround(low, low + glm::vec2(shown.sizeMeters));
+			}
 			ecsWorld->update(dt);
 
 			// A selected pile drains away as colonists haul from it; when it's gone, the
