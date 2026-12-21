@@ -40,7 +40,6 @@
 #include <string>
 #include <string_view>
 #include <thread>
-#include <unordered_set>
 #include <vector>
 
 namespace {
@@ -112,15 +111,13 @@ namespace {
 			camera.setCenter(kLanding + glm::vec2(6.0F, 0.0F));
 			camera.setZoom(zoom);
 			const assets::PlacementExecutor				executor(assets::AssetRegistry::Get());
-			const std::unordered_set<world::ChunkCoordinate> placedChunks;
 			const assets::DrawBound						bound = assets::DrawBound::everywhere();
 			const assets::RenderFrame					frame(camera, kViewportWidth, kViewportHeight, kPixelsPerMeter);
 			const assets::RenderContext					context{
 								.executor = executor,
-								.placedChunks = placedChunks,
+								.viewChunks = {},
 								.dynamicEntities = &records,
 								.frame = frame,
-								.frameCounter = 0,
 								.drawBound = bound,
 								.dynamicOrigin = frame.meters(kLanding),
 			};
@@ -551,15 +548,13 @@ namespace {
 			camera.setCenter(kLanding + glm::vec2(at.x, at.y));
 			camera.setZoom(kReferenceDensity / kPixelsPerMeter);
 			const assets::PlacementExecutor					 executor(assets::AssetRegistry::Get());
-			const std::unordered_set<world::ChunkCoordinate> placedChunks;
 			const assets::DrawBound							 bound = assets::DrawBound::everywhere();
 			const assets::RenderFrame						 frame(camera, kStreamViewportWidth, kStreamViewportHeight, kPixelsPerMeter);
 			const assets::RenderContext						 context{
 									 .executor = executor,
-									 .placedChunks = placedChunks,
+									 .viewChunks = {},
 									 .dynamicEntities = &records,
 									 .frame = frame,
-									 .frameCounter = 0,
 									 .drawBound = bound,
 									 .dynamicOrigin = frame.meters(kLanding),
 			 };

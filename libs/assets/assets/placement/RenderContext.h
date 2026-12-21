@@ -15,7 +15,7 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <unordered_set>
+#include <span>
 #include <vector>
 
 namespace assets {
@@ -23,10 +23,10 @@ namespace assets {
 /// Read-only per-frame render inputs shared by all entity render paths.
 struct RenderContext {
 	const assets::PlacementExecutor&		   executor;
-	const std::unordered_set<world::ChunkCoordinate>& placedChunks;
+	// The placed chunks in view (ChunkManager::viewChunks), row by row: the only chunks a frame walks.
+	std::span<const world::ChunkCoordinate>	   viewChunks;
 	const std::vector<assets::EntitySprite>*   dynamicEntities; // may be null
 	const RenderFrame&						   frame;
-	uint64_t								   frameCounter = 0;
 	// What the frame can show, in the render frame: every path culls against it as it culls against the view.
 	const DrawBound&						   drawBound;
 	// Where the dynamic entities' positions are measured from, in the render frame.

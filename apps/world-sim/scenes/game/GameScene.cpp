@@ -1348,9 +1348,7 @@ namespace {
 			m_entityRenderer->setSelectionOutline(m_selectionSystem->buildEntityOutline());
 			// Marks placed since the last frame, paused or not, drawn by the things that draw their own.
 			ecsWorld->getSystem<ecs::MarkSystem>().drawMarks();
-			m_entityRenderer->render(
-				*m_placementExecutor, m_renderer->placedChunksDrawn(), dynamicEntities, renderSystem.renderDataOrigin(), frameBound, renderFrame
-			);
+			m_entityRenderer->render(m_renderer->placedChunksDrawn(), dynamicEntities, renderSystem.renderDataOrigin(), frameBound, renderFrame);
 			float entityMs = elapsedMs(entityStart, Clock::now());
 			if (!m_silhouettesRequested) {
 				m_silhouettesRequested = true;
@@ -1523,13 +1521,14 @@ namespace {
 			herdChunks = {};
 			herdChanges.reset();
 			entries = {};
+			// The drawing cancels its bakes with the chunk manager's jobs, so it goes first
+			m_visibilityCover.reset();
+			m_entityRenderer.reset();
+			m_renderer.reset();
 			m_placementExecutor.reset();
 			m_terrainSpeeds.reset();
 			m_chunkManager.reset();
 			m_camera.reset();
-			m_visibilityCover.reset();
-			m_entityRenderer.reset();
-			m_renderer.reset();
 		}
 
 		std::string exportState() const override {
@@ -2065,12 +2064,6 @@ namespace {
 		void processNewChunks() {
 			m_asyncProcessor->update();
 			placeHerds();
-
-			// Queue worker-baked entity meshes for budgeted GPU upload (the bake
-			// itself ran on the placement worker)
-			for (auto& [coord, bake] : m_asyncProcessor->takeReadyBakes()) {
-				m_entityRenderer->queueBakedChunk(coord, std::move(bake));
-			}
 		}
 
 		/// The loaded ground as herd placement asks about it: a point of a chunk not loaded is no biome and no footing.

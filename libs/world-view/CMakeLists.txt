@@ -17,8 +17,8 @@ add_library(world-view
     world/rendering/RunPlanner.cpp
     world/rendering/ScreenStateGuard.cpp
     world/rendering/SelectionOutline.cpp
-    world/rendering/TemplateMeshCache.cpp
     world/rendering/TileNoiseLattices.cpp
+    world/rendering/ViewBakes.cpp
     world/rendering/CoverPieces.cpp
     world/rendering/DrawnShadows.cpp
     world/rendering/SeenFeather.cpp

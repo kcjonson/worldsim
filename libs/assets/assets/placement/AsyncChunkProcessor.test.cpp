@@ -43,8 +43,7 @@ namespace {
 
 	// Spaced like a tree stand, so both uses of the seed in placement show up: the
 	// per-chunk RNG and the grove field that thins the stand into glades. Marked
-	// groundcover so the worker's bake skips it; nothing generates a template for this
-	// def, and the bake would log an error for every instance it looked up. Each one
+	// groundcover, which needs no template, and nothing generates one for this def. Each one
 	// holds a resource pool of several harvests, so one can be left partly harvested.
 	AssetDefinition makeStandDef() {
 		AssetDefinition def;
@@ -304,7 +303,7 @@ TEST_F(AsyncChunkProcessorTests, HarvestedPoolsKeepTheirCountsWhenTheirChunkRelo
 	EXPECT_EQ(poolsOf(atLoad), pools);
 }
 
-// A placement cancelled before its job starts never reaches the executor: no index, not placed, no bake, and the
+// A placement cancelled before its job starts never reaches the executor: no index, not placed, and the
 // processor's destructor neither waits on it nor publishes it.
 TEST_F(AsyncChunkProcessorTests, CancelledPlacementNeverPublishes) {
 	const std::shared_ptr<const world::Chunk> chunk = quickstartChunk();
@@ -332,7 +331,6 @@ TEST_F(AsyncChunkProcessorTests, CancelledPlacementNeverPublishes) {
 		held.wait();
 		processor.waitAll();
 		EXPECT_EQ(processor.pollCompleted(), 0U);
-		EXPECT_TRUE(processor.takeReadyBakes().empty());
 	}
 	EXPECT_EQ(executor->getChunkIndex(chunk->coordinate()), nullptr);
 	EXPECT_TRUE(chunks->placedChunks().empty());
@@ -386,8 +384,6 @@ TEST_F(AsyncChunkProcessorTests, FinishedPlacementOfAnUnloadedChunkIsNeverPublis
 	ASSERT_FALSE(chunks->isLoaded(home));
 	processor.update();
 	EXPECT_FALSE(processor.isProcessing(home));
-	const auto bakes = processor.takeReadyBakes();
-	EXPECT_TRUE(std::none_of(bakes.begin(), bakes.end(), [&home](const auto& bake) { return bake.first == home; }));
 
 	processor.waitAll();
 	EXPECT_EQ(executor->getChunkIndex(home), nullptr);

@@ -15,7 +15,6 @@
 
 #include <cstdint>
 #include <random>
-#include <unordered_set>
 #include <vector>
 
 namespace {
@@ -33,7 +32,7 @@ namespace {
 
 	struct Scene {
 		assets::PlacementExecutor				   executor{assets::AssetRegistry::Get()};
-		std::unordered_set<world::ChunkCoordinate> placedChunks;
+		std::vector<world::ChunkCoordinate>		   viewChunks;
 		std::vector<assets::EntitySprite>		   actors;
 		world::WorldCamera						   camera;
 	};
@@ -60,7 +59,7 @@ namespace {
 				result.coord = {world::Sheet::Main, cx - (kChunksPerSide / 2), cy - (kChunksPerSide / 2)};
 				result.spatialIndex = std::move(index);
 				scene.executor.storeChunkResult(std::move(result));
-				scene.placedChunks.insert({world::Sheet::Main, cx - (kChunksPerSide / 2), cy - (kChunksPerSide / 2)});
+				scene.viewChunks.push_back({world::Sheet::Main, cx - (kChunksPerSide / 2), cy - (kChunksPerSide / 2)});
 			}
 		}
 		scene.actors.resize(kActors);
@@ -80,7 +79,7 @@ static void BM_WorldDepthGather_SteadyView(benchmark::State& state) {
 	const assets::RenderFrame ctxFrame(scene.camera, 1920, 1080, 16.0F);
 	const glm::vec2				   landing = ctxFrame.meters(world::WorldPoint{}); // the actors are measured from the landing
 	const assets::DrawBound ctxBound = everywhere.shifted(landing.x, landing.y);
-	const assets::RenderContext		   ctx{scene.executor, scene.placedChunks, &scene.actors, ctxFrame, 1, ctxBound, landing};
+	const assets::RenderContext		   ctx{scene.executor, scene.viewChunks, &scene.actors, ctxFrame, ctxBound, landing};
 	assets::WorldDepthGather		   gather;
 	std::vector<assets::DepthSortItem> items;
 	gather.gather(ctx, {}, items); // builds each chunk's sorted statics once, as the first frame over a view does

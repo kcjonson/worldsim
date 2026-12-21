@@ -428,14 +428,14 @@ namespace {
 			worldState->camera->setPanSpeed(200.0F);
 			worldState->camera->setCenter(world_sim::landingDropPoint(worldState->landingPoint, spawn));
 
-			// Create renderers
-			worldState->renderer = std::make_unique<worldview::ChunkRenderer>(world_sim::groundTiles());
-			worldState->entityRenderer = std::make_unique<worldview::EntityRenderer>();
-
 			// Initialize placement executor
 			auto& assetRegistry = assets::AssetRegistry::Get();
 			worldState->placementExecutor = std::make_unique<assets::PlacementExecutor>(assetRegistry);
 			worldState->placementExecutor->initialize();
+
+			// Create renderers
+			worldState->renderer = std::make_unique<worldview::ChunkRenderer>(world_sim::groundTiles(), *worldState->chunkManager);
+			worldState->entityRenderer = std::make_unique<worldview::EntityRenderer>(*worldState->chunkManager, *worldState->placementExecutor);
 
 			LOG_INFO(Game, "PlacementExecutor initialized with %zu entity types", worldState->placementExecutor->getSpawnOrder().size());
 
@@ -477,10 +477,8 @@ namespace {
 			worldState->chunkManager->update(worldState->camera->center());
 			chunksProcessed += static_cast<int>(asyncProcessor->update());
 
-			// Upload worker-baked entity meshes so gameplay starts pre-baked
-			for (auto& [coord, bake] : asyncProcessor->takeReadyBakes()) {
-				worldState->entityRenderer->uploadBakedChunk(coord, std::move(bake));
-			}
+			// Bake and upload the landing square's chunks as they are placed, so the first frame of play draws them
+			const bool viewBaked = worldState->entityRenderer->bakeView();
 
 			// Entity placement covers 65-100%
 			progress = 0.65F + 0.35F * (static_cast<float>(chunksProcessed) / static_cast<float>(kTargetChunks));
@@ -488,9 +486,10 @@ namespace {
 
 			updateStatusText("Placing entities...");
 
-			// Check if all tasks are complete (every loaded chunk placed and
+			// Check if all tasks are complete (every loaded chunk placed, the view baked, and
 			// nothing in flight; chunks still generating haven't launched yet)
-			if (!asyncProcessor->hasPending() && worldState->chunkManager->placedChunks().size() >= worldState->chunkManager->loadedChunkCount() && !worldState->chunkManager->viewsBuilding()) {
+			if (!asyncProcessor->hasPending() && worldState->chunkManager->placedChunks().size() >= worldState->chunkManager->loadedChunkCount() &&
+				!worldState->chunkManager->viewsBuilding() && viewBaked) {
 				LOG_INFO(Game, "placeEntities: All %d chunks completed!", chunksProcessed);
 				phase = LoadingPhase::Complete;
 				progress = 1.0F;

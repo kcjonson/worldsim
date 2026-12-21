@@ -182,7 +182,7 @@ namespace assets {
 
 	// The gather keeps each chunk's statics sorted between frames, culls the stretch the view's rows
 	// reach, and merges them; its stream must be the one a stable sort of every chunk's query, in
-	// (y, x) chunk order, then the dynamic entities, gives, ties between chunks and with actors
+	// the view's order, then the dynamic entities, gives, ties between chunks and with actors
 	// included, and must follow an edit, a chunk unloading and reloading, and the camera moving.
 	TEST(WorldDepthSort, GatherMatchesOneStableSortAcrossChunksAndEdits) {
 		PlacementExecutor executor(AssetRegistry::Get());
@@ -342,7 +342,10 @@ namespace assets {
 		const auto gatherFrame = [&]() {
 			const RenderFrame	frame(camera, 800, 600, 16.0F);
 			const DrawBound		bound = everywhere.shifted(landingIn(frame).x, landingIn(frame).y);
-			const RenderContext ctx{executor, placedChunks, &actors, frame, 1, bound, landingIn(frame)};
+			// The chunks in view, row by row as the chunk manager lists them
+			std::vector<world::ChunkCoordinate> viewChunks(placedChunks.begin(), placedChunks.end());
+			std::sort(viewChunks.begin(), viewChunks.end(), [](const auto& a, const auto& b) { return a.row() != b.row() ? a.row() < b.row() : a.column() < b.column(); });
+			const RenderContext ctx{executor, viewChunks, &actors, frame, bound, landingIn(frame)};
 			gather.gather(ctx, {}, out);
 		};
 		gatherFrame();
@@ -413,7 +416,7 @@ namespace assets {
 		result.coord = {world::Sheet::Main, 0, 0};
 		result.spatialIndex = std::move(index);
 		executor.storeChunkResult(std::move(result));
-		const std::unordered_set<world::ChunkCoordinate> placedChunks{{world::Sheet::Main, 0, 0}};
+		const std::vector<world::ChunkCoordinate> viewChunks{{world::Sheet::Main, 0, 0}};
 
 		std::vector<EntitySprite> actors(2);
 		actors[0].position = {3.0F, 2.0F};
@@ -435,7 +438,7 @@ namespace assets {
 		const DrawBound		everywhere = DrawBound::everywhere();
 		const RenderFrame ctxFrame(camera, 8000, 6000, 16.0F);
 		const DrawBound ctxBound = everywhere.shifted(landingIn(ctxFrame).x, landingIn(ctxFrame).y);
-		const RenderContext ctx{executor, placedChunks, &actors, ctxFrame, 1, ctxBound, landingIn(ctxFrame)};
+		const RenderContext ctx{executor, viewChunks, &actors, ctxFrame, ctxBound, landingIn(ctxFrame)};
 		WorldDepthGather	gather;
 		std::vector<DepthSortItem> out;
 		gather.gather(ctx, stretches, out);
@@ -469,7 +472,7 @@ namespace assets {
 		result.coord = {world::Sheet::Main, 0, 0};
 		result.spatialIndex = std::move(index);
 		executor.storeChunkResult(std::move(result));
-		const std::unordered_set<world::ChunkCoordinate> placedChunks{{world::Sheet::Main, 0, 0}};
+		const std::vector<world::ChunkCoordinate> viewChunks{{world::Sheet::Main, 0, 0}};
 
 		std::vector<EntitySprite> actors(2);
 		actors[0].position = {3.0F, 3.0F};
@@ -484,7 +487,7 @@ namespace assets {
 		seen.add({0.0F, 5.0F, 0.0F, 5.0F});
 		const RenderFrame ctxFrame(camera, 8000, 6000, 16.0F);
 		const DrawBound ctxBound = seen.shifted(landingIn(ctxFrame).x, landingIn(ctxFrame).y);
-		const RenderContext ctx{executor, placedChunks, &actors, ctxFrame, 1, ctxBound, landingIn(ctxFrame)};
+		const RenderContext ctx{executor, viewChunks, &actors, ctxFrame, ctxBound, landingIn(ctxFrame)};
 		WorldDepthGather	gather;
 		std::vector<DepthSortItem> out;
 		gather.gather(ctx, {}, out);
@@ -501,7 +504,7 @@ namespace assets {
 		near.add({20.0F - reach + 0.01F, 30.0F, 0.0F, 5.0F});
 		const RenderFrame nearCtxFrame(camera, 8000, 6000, 16.0F);
 		const DrawBound nearCtxBound = near.shifted(landingIn(nearCtxFrame).x, landingIn(nearCtxFrame).y);
-		const RenderContext nearCtx{executor, placedChunks, &actors, nearCtxFrame, 1, nearCtxBound, landingIn(nearCtxFrame)};
+		const RenderContext nearCtx{executor, viewChunks, &actors, nearCtxFrame, nearCtxBound, landingIn(nearCtxFrame)};
 		gather.gather(nearCtx, {}, out);
 		ASSERT_EQ(out.size(), 1U);
 		EXPECT_EQ(out.front().upright->position, glm::vec2(20.0F, 2.0F));
@@ -510,14 +513,14 @@ namespace assets {
 		const DrawBound		everywhere = DrawBound::everywhere();
 		const RenderFrame wholeCtxFrame(camera, 8000, 6000, 16.0F);
 		const DrawBound wholeCtxBound = everywhere.shifted(landingIn(wholeCtxFrame).x, landingIn(wholeCtxFrame).y);
-		const RenderContext wholeCtx{executor, placedChunks, &actors, wholeCtxFrame, 1, wholeCtxBound, landingIn(wholeCtxFrame)};
+		const RenderContext wholeCtx{executor, viewChunks, &actors, wholeCtxFrame, wholeCtxBound, landingIn(wholeCtxFrame)};
 		gather.gather(wholeCtx, {}, out);
 		EXPECT_EQ(out.size(), 5U);
 
 		const DrawBound		nothing;
 		const RenderFrame emptyCtxFrame(camera, 8000, 6000, 16.0F);
 		const DrawBound emptyCtxBound = nothing.shifted(landingIn(emptyCtxFrame).x, landingIn(emptyCtxFrame).y);
-		const RenderContext emptyCtx{executor, placedChunks, &actors, emptyCtxFrame, 1, emptyCtxBound, landingIn(emptyCtxFrame)};
+		const RenderContext emptyCtx{executor, viewChunks, &actors, emptyCtxFrame, emptyCtxBound, landingIn(emptyCtxFrame)};
 		gather.gather(emptyCtx, {}, out);
 		EXPECT_TRUE(out.empty());
 	}
@@ -560,10 +563,10 @@ namespace assets {
 
 			uint32_t gathered() {
 				PlacementExecutor								executor(AssetRegistry::Get());
-				const std::unordered_set<world::ChunkCoordinate> placedChunks;
+				const std::vector<world::ChunkCoordinate> viewChunks;
 				const RenderFrame ctxFrame(camera, 800, 600, 16.0F);
 				const DrawBound ctxBound = DrawBound::everywhere().shifted(landingIn(ctxFrame).x, landingIn(ctxFrame).y);
-				const RenderContext ctx{executor, placedChunks, &actors, ctxFrame, 1, ctxBound, landingIn(ctxFrame)};
+				const RenderContext ctx{executor, viewChunks, &actors, ctxFrame, ctxBound, landingIn(ctxFrame)};
 				std::vector<DepthSortItem> out;
 				gather.gather(ctx, {}, out);
 				EXPECT_EQ(gather.stripUprightCount(), out.size()) << "every upright here is a strip";

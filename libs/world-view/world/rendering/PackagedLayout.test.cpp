@@ -12,7 +12,6 @@
 
 #include <filesystem>
 #include <string>
-#include <unordered_set>
 #include <vector>
 
 using namespace worldview;
@@ -89,12 +88,11 @@ TEST(PackagedLayout, LayersStayOrderedThroughDepthSort) {
 		dynamics[i].templateId = static_cast<uint32_t>(i + 1);
 	}
 	const assets::PlacementExecutor					executor(assets::AssetRegistry::Get());
-	const std::unordered_set<world::ChunkCoordinate> noChunks;
 	const world::WorldCamera						camera;
 	const assets::DrawBound							everywhere = assets::DrawBound::everywhere();
 	const assets::RenderFrame ctxFrame(camera, 800, 600, 16.0F);
 	const assets::DrawBound ctxBound = everywhere.shifted(ctxFrame.meters(kLanding).x, ctxFrame.meters(kLanding).y);
-	const assets::RenderContext						ctx{executor, noChunks, &dynamics, ctxFrame, 1, ctxBound, ctxFrame.meters(kLanding)};
+	const assets::RenderContext						ctx{executor, {}, &dynamics, ctxFrame, ctxBound, ctxFrame.meters(kLanding)};
 	assets::WorldDepthGather						gather;
 	std::vector<assets::DepthSortItem>				items;
 	gather.gather(ctx, {}, items);
