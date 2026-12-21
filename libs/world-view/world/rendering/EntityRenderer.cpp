@@ -35,17 +35,18 @@ namespace worldview {
 	}
 
 	void EntityRenderer::render(
+		const std::unordered_set<world::ChunkCoordinate>& groundDrawn,
 		const std::vector<assets::EntitySprite>& dynamicEntities,
 		world::ChunkCoordinate					 dynamicOrigin,
 		const assets::DrawBound&				 drawBound,
 		const assets::RenderFrame&				 frame
 	) {
 		followView();
-		// The chunks in view that are placed: one whose ground was rebuilt keeps its old index until it is placed again,
-		// and draws nothing of it meanwhile.
+		// The placed chunks in view the ground pass drew: one whose ground was rebuilt keeps its old index until it is
+		// placed again, and one whose ground isn't drawn yet would stand its entities over nothing.
 		placedInView.clear();
 		for (const world::ChunkCoordinate& coord : chunks.viewChunks()) {
-			if (chunks.placed(coord)) {
+			if (groundDrawn.contains(coord)) {
 				placedInView.push_back(coord);
 			}
 		}

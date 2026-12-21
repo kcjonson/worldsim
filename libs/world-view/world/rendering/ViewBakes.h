@@ -1,8 +1,9 @@
 #pragma once
 
 // ViewBakes - What drawing a placed chunk holds follows the camera's view (docs/technical/world-coordinates.md section 9).
-// A placed chunk's short statics are baked as a chunk job when it enters the view, or when it is placed again while in
-// view, and what its drawing holds goes when it leaves the trail. A chunk no camera draws is never baked. A bake that
+// It follows the chunk manager's changes: a placed chunk's short statics are baked as a chunk job once the View hold has
+// taken it (ViewEntered) and it is in view, again when it is placed again, and what its drawing holds goes when the hold
+// gives it back past the trail (ViewLeft). A chunk no camera draws is never baked. A bake that
 // throws is tried again, as a chunk's generation is: 30 frames later, then 60, and given up after the third failure.
 
 #include "assets/placement/BakedEntityMesh.h"
@@ -15,8 +16,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <optional>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -54,15 +55,15 @@ namespace worldview {
 		/// A bake job reads only what it was given, so one left queued or running needs nothing kept for it.
 		~ViewBakes() = default;
 
-		/// Follows the chunk manager's changes and its view since the last call, then hands out the bakes that finished.
-		/// Costs the changes and the jobs in flight, and the trail when the view moved; never the placed chunks.
+		/// Follows the chunk manager's changes since the last call, then hands out the bakes that finished. Costs the
+		/// changes, the jobs in flight, and the chunks waiting for a bake; never the placed chunks or the trail.
 		[[nodiscard]] ViewDrawingChanges update();
 
 		/// Blocks until every bake queued is done; its results go out with the next update. A bake waiting to be tried again
 		/// is not queued yet.
 		void waitAll() const;
 
-		/// Whether the chunk entered the view and has not left its trail since, so its drawing is kept.
+		/// Whether the View hold has the chunk, in view or in its trail, so its drawing is kept.
 		[[nodiscard]] bool drawn(world::ChunkCoordinate coordinate) const { return drawnChunks.contains(coordinate); }
 
 		/// Bakes queued or running, and those waiting to be tried again.
@@ -75,21 +76,14 @@ namespace worldview {
 		[[nodiscard]] bool viewBaked() const;
 
 	  private:
-		/// The view as the chunk manager last laid it, row by row: its square moves with the camera's chunk, zoom and window,
-		/// and a chunk only joins it inside a square that stays, so its ends and its size change whenever it does.
-		struct ViewShape {
-			world::ChunkCoordinate first;
-			world::ChunkCoordinate last;
-			size_t				   chunkCount = 0;
-			int32_t				   loadRadius = 0;
-			int32_t				   unloadRadius = 0;
-
-			bool operator==(const ViewShape&) const = default;
-		};
+		/// Where a held chunk's bake stands since it entered the View hold or was last placed.
+		enum class BakeState : uint8_t { Unbaked, Queued, Baked };
 
 		void followChanges(ViewDrawingChanges& out);
-		void followView(ViewDrawingChanges& out);
+		/// Queues the bake of each unbaked chunk that is placed and in view, past any wait for a retry.
+		void queueWaiting();
 		void queueBake(world::ChunkCoordinate coordinate);
+		void markUnbaked(world::ChunkCoordinate coordinate);
 		void cancelBake(world::ChunkCoordinate coordinate);
 		void bakeFailed(world::ChunkCoordinate coordinate, const char* reason);
 		void followRetries();
@@ -101,10 +95,12 @@ namespace worldview {
 		const assets::PlacementExecutor&	 executor;
 		assets::TemplateLookup				 templates;
 		std::shared_ptr<world::ChunkChanges> changes;
-		std::optional<ViewShape>			 lastView;
 
-		/// The chunks drawn, each with whether its bake has been handed out since it entered or was last placed.
-		std::unordered_map<world::ChunkCoordinate, bool> drawnChunks;
+		/// Every chunk the View hold has, with its bake's state.
+		std::unordered_map<world::ChunkCoordinate, BakeState> drawnChunks;
+		/// The chunks of drawnChunks still Unbaked: not placed yet, in the trail since they were placed again, or waiting
+		/// for a retry. Usually empty, so the frame walks nothing.
+		std::unordered_set<world::ChunkCoordinate> unbaked;
 
 		/// In the order queued.
 		std::vector<std::pair<world::ChunkCoordinate, world::ChunkJob<ViewBake>>> pending;

@@ -1,15 +1,21 @@
 // What the entity renderer holds for a chunk follows the camera's view (world-coordinates.md section 9): a placed chunk
 // is baked when it enters the view and dropped when it leaves the trail, a chunk held but never in view holds nothing,
-// and the frame's walks cost the view whatever is held. Needs a GL context for the baked meshes' buffers; skips on a
+// and the frame's walks cost the view whatever is held. The ground's textures follow the same hold: kept through the
+// trail, released past it. Needs a GL context for the baked meshes' buffers; skips on a
 // headless box, like the other GL tests.
 
 #include "world/rendering/EntityRenderer.h"
+
+#include "world/rendering/ChunkRenderer.h"
+#include "world/rendering/GroundTileBank.h"
 
 #include "BaseShader.h"
 #include "world/rendering/GlTest.test.h"
 
 #include <assets/AssetRegistry.h>
+#include <assets/placement/DrawBound.h>
 #include <assets/placement/PlacementExecutor.h>
+#include <assets/placement/RenderFrame.h>
 #include <assets/placement/SpatialIndex.h>
 #include <cedar/backend/gl/GLBackend.h>
 #include <cedar/primitives/Primitives.h>
@@ -27,6 +33,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace {
@@ -216,7 +223,8 @@ namespace {
 
 		void frame() {
 			const assets::RenderFrame renderFrame(camera, 800, 600, 16.0F);
-			renderer->render(noSprites, kHome, assets::DrawBound::everywhere(), renderFrame);
+			// The ground pass draws every placed chunk here, so the entity pass is limited only by the view.
+			renderer->render(chunks->placedChunks(), noSprites, kHome, assets::DrawBound::everywhere(), renderFrame);
 		}
 
 		/// Frames until every placed chunk in view is baked and uploaded, waiting on each frame's bakes rather than the
@@ -408,4 +416,101 @@ TEST_F(EntityRendererTest, AFailedBakeIsTriedAgainThenGivenUp) {
 	EXPECT_TRUE(viewBaked) << "the loading gate waits for ever on a bake that always throws";
 	EXPECT_EQ(renderer->chunkBytes(kHome).bakedGpu, 0U);
 	EXPECT_EQ(renderer->viewBakes().jobCount(), 0U);
+}
+
+// The View hold's chunks are what a cameraLoads filter lets it take, so a pan along an explored edge can swap a chunk at
+// one side for one at the other between the same first and last chunk, at the same count: the new chunk is baked, and the
+// old one drops what it held when it leaves the trail.
+TEST_F(EntityRendererTest, APanThatSwapsEdgeChunksAtTheSameEndsBakesTheNewAndDropsTheOld) {
+	const world::ChunkCoordinate here{world::Sheet::Main, 10, 10};
+	const world::ChunkCoordinate first{world::Sheet::Main, 10, 9};
+	const world::ChunkCoordinate west{world::Sheet::Main, 9, 10};
+	const world::ChunkCoordinate east{world::Sheet::Main, 12, 10};
+	const world::ChunkCoordinate last{world::Sheet::Main, 11, 11};
+	const std::unordered_set<world::ChunkCoordinate> explored{first, west, east, last};
+	chunks->setCameraLoads([explored](world::ChunkCoordinate chunk) { return explored.contains(chunk); });
+	moveCamera(here);
+	placeView();
+	settle();
+	ASSERT_EQ(chunks->viewChunks(), (std::vector{first, west, last}));
+	EXPECT_EQ(renderer->chunkBytes(west).bakedGpu, kBushes * kBushBytes);
+
+	moveCamera({world::Sheet::Main, 11, 10});
+	placeView();
+	settle();
+	ASSERT_EQ(chunks->viewChunks(), (std::vector{first, east, last})) << "the same ends and count";
+	EXPECT_EQ(renderer->chunkBytes(east).bakedGpu, kBushes * kBushBytes) << "the chunk the pan brought in was not baked";
+
+	moveCamera({world::Sheet::Main, 14, 10});
+	frame();
+	EXPECT_FALSE(chunks->heldBy(west, world::HoldKind::View));
+	EXPECT_TRUE(holdsNothing(west)) << "past the trail";
+}
+
+// At zoom 0.25 in a large window (the game's 3072 by 1728 at twice the size) about forty chunks are in view. Panning two
+// chunks every way round the start draws more chunks than a fixed cache of 32 holds: every chunk drawn keeps its textures while the trail has it, so the start's draw the first
+// frame the camera is back. A chunk past the trail has its textures released.
+TEST(ChunkRendererTrailTest, GroundTexturesAreKeptThroughTheTrailAndReleasedPastIt) {
+	GlFixture gl;
+	SKIP_OR_FAIL_WITHOUT_GL(gl);
+	worldview::GroundTileBank bank({});
+	while (bank.bakeNext()) {
+	}
+	worldview::ChunkRenderer renderer(bank);
+	world::ChunkManager		 manager(std::make_unique<world::SyntheticWorldSampler>(kSeed, world::SyntheticMap{}));
+	manager.setLoadRadius(1);
+	manager.setUnloadRadius(2);
+	constexpr int	kWidth = 6144;
+	constexpr int	kHeight = 3456;
+	constexpr float kPixelsPerMeter = 8.0F; // the game's, at zoom 1
+	world::WorldCamera camera;
+	camera.setZoom(0.25F);
+	const auto showAt = [&](int column, int row) {
+		camera.setCenter(world::WorldPoint({world::Sheet::Main, column, row}, {world::kChunkWorldSize / 2.0, world::kChunkWorldSize / 2.0}));
+		const glm::dvec2 viewSize = camera.visibleArea(kWidth, kHeight, kPixelsPerMeter).sizeMeters;
+		manager.update(camera.center(), viewSize);
+		manager.finishPendingGeneration();
+		manager.update(camera.center(), viewSize);
+		renderer.render(manager, assets::DrawBound::everywhere(), assets::RenderFrame(camera, kWidth, kHeight, kPixelsPerMeter));
+	};
+	const auto textured = [&](world::ChunkCoordinate chunk) { return renderer.chunkTextureBytes(chunk).tiles > 0; };
+
+	showAt(20, 20);
+	ASSERT_GE(manager.viewChunks().size(), 30U);
+	std::vector<world::ChunkCoordinate> drawnHome;
+	for (const world::ChunkCoordinate& chunk : manager.viewChunks()) {
+		if (renderer.chunkTextureBytes(chunk).drawnLastFrame) {
+			drawnHome.push_back(chunk);
+		}
+	}
+	ASSERT_FALSE(drawnHome.empty());
+
+	for (int row = 18; row <= 22; ++row) {
+		for (int step = 0; step <= 4; ++step) {
+			showAt(row % 2 == 0 ? 18 + step : 22 - step, row);
+		}
+	}
+	for (const world::ChunkCoordinate& chunk : drawnHome) {
+		ASSERT_TRUE(manager.heldBy(chunk, world::HoldKind::View));
+		EXPECT_TRUE(textured(chunk)) << "chunk " << chunk.column() << "," << chunk.row() << " lost its textures in the trail";
+	}
+
+	showAt(20, 20);
+	size_t kept = 0;
+	for (int row = 10; row <= 30; ++row) {
+		for (int column = 10; column <= 30; ++column) {
+			kept += textured({world::Sheet::Main, column, row}) ? 1 : 0;
+		}
+	}
+	EXPECT_GT(kept, 32U) << "the trail keeps every chunk it drew";
+	EXPECT_EQ(renderer.lastAwaitingViewCount(), 0U);
+	for (const world::ChunkCoordinate& chunk : drawnHome) {
+		EXPECT_TRUE(renderer.chunkTextureBytes(chunk).drawnLastFrame) << "chunk " << chunk.column() << "," << chunk.row();
+	}
+
+	showAt(40, 20);
+	for (const world::ChunkCoordinate& chunk : drawnHome) {
+		EXPECT_FALSE(manager.heldBy(chunk, world::HoldKind::View));
+		EXPECT_FALSE(textured(chunk)) << "past the trail";
+	}
 }

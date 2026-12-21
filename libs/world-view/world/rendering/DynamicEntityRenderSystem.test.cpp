@@ -503,7 +503,7 @@ TEST_F(DynamicEntityTranslationTest, TheSameThingsHandCedarTheSameDrawsAtAnyWhol
 		worldview::EntityRenderer renderer(chunks, executor);
 		renderer.setSelectionOutline(outline);
 		backend->clearRecord();
-		renderer.render(records, render.renderDataOrigin(), bound, frame);
+		renderer.render(chunks.placedChunks(), records, render.renderDataOrigin(), bound, frame);
 		cedar::Primitives::flush();
 		std::vector<HandedToCedar> handed;
 		for (const cedar::backend::NullBackend::RecordedDraw& draw : backend->draws()) {

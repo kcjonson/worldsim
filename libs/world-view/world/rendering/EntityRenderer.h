@@ -25,6 +25,7 @@
 #include "world/rendering/WallViews.h"
 
 #include <cstdint>
+#include <unordered_set>
 #include <vector>
 
 namespace worldview {
@@ -45,12 +46,16 @@ class EntityRenderer {
 	EntityRenderer(EntityRenderer&&) = delete;
 	EntityRenderer& operator=(EntityRenderer&&) = delete;
 
-	/// Follow the view (ViewBakes), then render the entities placed in the chunks in view plus additional dynamic entities
+	/// Follow the view (ViewBakes), then render the entities placed in the chunks in view that the ground pass drew, plus
+	/// additional dynamic entities
+	/// @param groundDrawn The placed chunks the frame's ground pass drew (ChunkRenderer::placedChunksDrawn): no entity
+	/// stands over ground not drawn
 	/// @param dynamicEntities Additional entities to render (e.g., from ECS)
 	/// @param dynamicOrigin The chunk the dynamic entities' positions are measured from
 	/// @param drawBound What the frame can show, in the render frame; every path culls to it as to the view
 	/// @param frame The render frame (world-coordinates.md section 7)
-	void render(const std::vector<assets::EntitySprite>& dynamicEntities,
+	void render(const std::unordered_set<world::ChunkCoordinate>& groundDrawn,
+				const std::vector<assets::EntitySprite>& dynamicEntities,
 				world::ChunkCoordinate dynamicOrigin,
 				const assets::DrawBound& drawBound,
 				const assets::RenderFrame& frame);

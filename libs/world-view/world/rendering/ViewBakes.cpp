@@ -1,7 +1,6 @@
 #include "ViewBakes.h"
 
 #include "assets/AssetRegistry.h"
-#include "world/chunk/ChunkHold.h"
 
 #include <algorithm>
 #include <cassert>
@@ -27,8 +26,8 @@ namespace worldview {
 	ViewDrawingChanges ViewBakes::update() {
 		ViewDrawingChanges out;
 		followChanges(out);
-		followView(out);
 		followRetries();
+		queueWaiting();
 		for (auto it = pending.begin(); it != pending.end();) {
 			if (!it->second.done()) {
 				++it;
@@ -45,7 +44,7 @@ namespace worldview {
 				continue;
 			}
 			retries.erase(coordinate);
-			drawnChunks.at(coordinate) = true;
+			drawnChunks.at(coordinate) = BakeState::Baked;
 			out.baked.push_back(std::move(*bake));
 		}
 		return out;
@@ -53,29 +52,28 @@ namespace worldview {
 
 	void ViewBakes::followChanges(ViewDrawingChanges& out) {
 		for (const world::ChunkChange& change : changes->take()) {
-			const auto drawnChunk = drawnChunks.find(change.coordinate);
-			if (drawnChunk == drawnChunks.end() || change.kind == world::ChunkChangeKind::GroundReady) {
-				continue;
-			}
-			cancelBake(change.coordinate);
-			out.dropped.push_back(change.coordinate);
 			switch (change.kind) {
-				case world::ChunkChangeKind::Placed:
-				case world::ChunkChangeKind::GroundRebuilt:
-					// What was drawn came from the placement before. A chunk only in the trail is forgotten, to be baked when
-					// it enters the view again.
-					if (!inView(change.coordinate)) {
-						drawnChunks.erase(drawnChunk);
-						break;
-					}
-					drawnChunk->second = false;
-					if (change.kind == world::ChunkChangeKind::Placed) {
-						queueBake(change.coordinate);
+				case world::ChunkChangeKind::ViewEntered:
+					if (drawnChunks.try_emplace(change.coordinate, BakeState::Unbaked).second) {
+						unbaked.insert(change.coordinate);
 					}
 					break;
+				case world::ChunkChangeKind::ViewLeft:
 				case world::ChunkChangeKind::Unloaded:
-					// The camera's last update gave the chunk back: it left the trail before followView saw it go.
-					drawnChunks.erase(drawnChunk);
+					if (drawnChunks.erase(change.coordinate) > 0) {
+						cancelBake(change.coordinate);
+						unbaked.erase(change.coordinate);
+						out.dropped.push_back(change.coordinate);
+					}
+					break;
+				case world::ChunkChangeKind::Placed:
+				case world::ChunkChangeKind::GroundRebuilt:
+					// What was drawn came from the placement before; the new one is baked once it is placed and in view.
+					if (drawnChunks.contains(change.coordinate)) {
+						cancelBake(change.coordinate);
+						markUnbaked(change.coordinate);
+						out.dropped.push_back(change.coordinate);
+					}
 					break;
 				case world::ChunkChangeKind::GroundReady:
 					break;
@@ -83,21 +81,29 @@ namespace worldview {
 		}
 	}
 
+	void ViewBakes::queueWaiting() {
+		for (auto chunk = unbaked.begin(); chunk != unbaked.end();) {
+			const world::ChunkCoordinate coordinate = *chunk;
+			const auto retry = retries.find(coordinate);
+			if ((retry != retries.end() && retry->second.framesLeft > 0) || !chunks.placed(coordinate) || !inView(coordinate)) {
+				++chunk;
+				continue;
+			}
+			chunk = unbaked.erase(chunk);
+			queueBake(coordinate);
+		}
+	}
+
+	void ViewBakes::markUnbaked(world::ChunkCoordinate coordinate) {
+		drawnChunks.at(coordinate) = BakeState::Unbaked;
+		unbaked.insert(coordinate);
+	}
+
 	void ViewBakes::followRetries() {
-		for (auto retry = retries.begin(); retry != retries.end();) {
-			if (retry->second.framesLeft == 0 || --retry->second.framesLeft > 0) {
-				++retry;
-				continue;
+		for (auto& [coordinate, retry] : retries) {
+			if (retry.framesLeft > 0) {
+				--retry.framesLeft;
 			}
-			const world::ChunkCoordinate coordinate = retry->first;
-			if (inView(coordinate) && chunks.placed(coordinate)) {
-				queueBake(coordinate);
-				++retry;
-				continue;
-			}
-			// Gone to the trail while it waited: it is baked afresh when it enters the view again.
-			drawnChunks.erase(coordinate);
-			retry = retries.erase(retry);
 		}
 	}
 
@@ -108,10 +114,11 @@ namespace worldview {
 			LOG_ERROR(Engine, "Baking chunk (%d, %d) failed %d times, giving up; it draws without its short statics: %s", coordinate.column(), coordinate.row(), retry.attempts, reason);
 			retries.erase(coordinate);
 			// Counted as baked, so the loading scene's hand-over doesn't wait on it.
-			drawnChunks.at(coordinate) = true;
+			drawnChunks.at(coordinate) = BakeState::Baked;
 			return;
 		}
 		retry.framesLeft = retry.attempts == 1 ? 30 : 60;
+		markUnbaked(coordinate);
 		LOG_ERROR(Engine, "Baking chunk (%d, %d) failed, trying again in %d frames: %s", coordinate.column(), coordinate.row(), retry.framesLeft, reason);
 	}
 
@@ -121,35 +128,6 @@ namespace worldview {
 
 	size_t ViewBakes::jobCount() const {
 		return pending.size() + static_cast<size_t>(std::ranges::count_if(retries, [](const auto& retry) { return retry.second.framesLeft > 0; }));
-	}
-
-	void ViewBakes::followView(ViewDrawingChanges& out) {
-		const std::vector<world::ChunkCoordinate>& inView = chunks.viewChunks();
-		const ViewShape shape{
-			.first = inView.empty() ? world::ChunkCoordinate{} : inView.front(),
-			.last = inView.empty() ? world::ChunkCoordinate{} : inView.back(),
-			.chunkCount = inView.size(),
-			.loadRadius = chunks.loadRadius(),
-			.unloadRadius = chunks.unloadRadius()
-		};
-		if (lastView == shape) {
-			return;
-		}
-		lastView = shape;
-		for (auto drawnChunk = drawnChunks.begin(); drawnChunk != drawnChunks.end();) {
-			if (chunks.heldBy(drawnChunk->first, world::HoldKind::View)) {
-				++drawnChunk;
-				continue;
-			}
-			cancelBake(drawnChunk->first);
-			out.dropped.push_back(drawnChunk->first);
-			drawnChunk = drawnChunks.erase(drawnChunk);
-		}
-		for (const world::ChunkCoordinate& coordinate : inView) {
-			if (drawnChunks.try_emplace(coordinate, false).second && chunks.placed(coordinate)) {
-				queueBake(coordinate);
-			}
-		}
 	}
 
 	void ViewBakes::queueBake(world::ChunkCoordinate coordinate) {
@@ -187,6 +165,7 @@ namespace worldview {
 				}
 			)
 		);
+		drawnChunks.at(coordinate) = BakeState::Queued;
 		++queuedTotal;
 	}
 
@@ -233,7 +212,7 @@ namespace worldview {
 				return true;
 			}
 			const auto drawnChunk = drawnChunks.find(coordinate);
-			return drawnChunk != drawnChunks.end() && drawnChunk->second;
+			return drawnChunk != drawnChunks.end() && drawnChunk->second == BakeState::Baked;
 		});
 	}
 
