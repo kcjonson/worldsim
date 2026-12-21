@@ -36,7 +36,7 @@ Parts are convex fills in painter order, each with a dark rim and two tones. The
 
 There is one figure and no simpler copy of it for far zooms. The def's `<detailLevels>` (4, 8, 24, 48, 96 pixels a metre) names the densities it is built at, and each authored node carries a tag (`lod`, `rimLod`, `toneLod`, `seamLod`) with the meaning an SVG's `data-lod` already has: the node is drawn at a level whose density is at or above it. Section keys, rims, lit tones, seams, face features, hair parts, garment pieces, and decals are all tagged in the XML. Tessellation counts are six lists in the def, one number a level. The code holds no table of what drops where.
 
-Two things changed from the first draft once it was drawn small: the hair cover is drawn at every level in coarse columns, and there are no rims below 24, because a rim is never thinner than 0.75 of a pixel and on a figure 7 pixels tall that left him mostly black.
+Two things changed from the first draft once it was drawn small: the hair cover is drawn at every level in coarse columns, and there are no rims below 24, because a rim is never thinner than one pixel (the line rule every outline shares, below) and on a figure 7 pixels tall that left him mostly black.
 
 ### What was built
 
@@ -69,25 +69,34 @@ The approved walk took small steps, about 0.6 m a cycle, which at 2 m/s would cy
 
 A mesh is built only for a key no figure has stood at. Steps are as coarse as the level allows: at 24 pixels a metre, 16 phase steps and 32 turn steps, so a whole walk is 512 meshes. The table is bounded at 128 MiB, letting go of the meshes least lately drawn; a mesh at 24 pixels a metre is about 60 KiB. A colonist standing, holding a work pose, or sleeping costs a copy of his mesh to the screen each frame and nothing else.
 
-One build of the base human, walking, in the Settler outfit (RelWithDebInfo, the machine busy for most runs, so these are ratios and not a baseline):
+One mesh of the base human, walking, in the Settler outfit:
 
-| Level (px/m) | Triangles | One build |
-|---|---|---|
-| 4 | 142 | 0.09 to 0.13 ms |
-| 8 | 152 | 0.09 to 0.13 ms |
-| 24 | 1,515 | 0.44 to 0.49 ms |
-| 48 | 7,768 | 1.2 to 1.8 ms |
-| 96 | 10,428 | 1.6 to 2.0 ms |
+| Level (px/m) | Triangles |
+|---|---|
+| 4 | 142 |
+| 8 | 152 |
+| 24 | 1,515 |
+| 48 | 7,768 |
+| 96 | 10,428 |
 
-Read from the game's counters at the default zoom, colonists wandering, the machine busy:
+At the default zoom 3 figures are 4,700 triangles a frame, 15 are 23,000, and 50 are 77,000. The largest mesh any shipped key reaches is 14,003 vertices, against the 65,535 one mesh can index.
 
-| Figures | Triangles | Copy to the screen | Builds, table warm |
-|---|---|---|---|
-| 3 | 4,700 | 0.04 ms | 0 |
-| 15 | 23,000 | 0.21 ms | 0.07 to 0.10 ms a frame |
-| 50 | 77,000 | 0.68 ms | 0.01 to 0.13 ms a frame, 0.5 to 1.0 ms in the worst frame |
+The budget the design sets is fifty figures at the default zoom inside 1 ms of CPU. No time is written here, since none was taken on an idle machine. The rules that hold the cost down:
 
-The budget the design sets is fifty figures at the default zoom inside 1 ms of CPU. Fifty are inside it on the mean and outside it in a frame that builds two meshes or more; builds a frame are not capped. The seam code was the first build's largest cost (485 of 890 microseconds at 24 pixels a metre) and was cut by skipping segments clear of the seam and reusing two buffers. The counters are under `figures` in `/api/state?what=uprights`.
+- A frame builds one mesh. A figure whose new mesh is put off draws the one he holds, or the step of his cycle either side, so he misses a step and never blinks. The build goes to whoever has waited longest. A figure with no mesh, and one lying down or getting up, are built for at once.
+- Only a figure in view is built for, and only one in view marks a mesh as used. One out of view still runs its clip and its turn.
+- A mesh that cannot be built is tried once and remembered until the table is cleared, and takes no build from a figure waiting.
+- The seam code was the first build's largest cost and was cut by skipping segments clear of the seam and reusing two buffers.
+
+The counters are under `figures` in `/api/state?what=uprights`.
+
+### Since the first build
+
+- **The readers.** The selection outline and the click test read the figure as drawn (`FigureDrawing::covers`, `outlineOf`), the low-mood marker stands above his crown, and the asset manager plays a figure's clips in its detail pane.
+- **The Workbench stance.** Its use area is 0.7 m square at the middle of its front, where it was a strip the bench's width, so he stands at the middle with both hands on the top whichever side he walked up from.
+- **Beside a low solid.** A figure standing in a bed's or a bush's ground is keyed the next float after it (`assets::figureKeyBeside`), so a colonist picking a bush from its side is no longer drawn under it. Figures keyed after one item are then ordered north to south, over whoever sleeps on it.
+- **One line rule.** Outlines everywhere (items, walls, figures, the selection line) take their least width from `ViewConfig`: never under one pixel.
+- **The blanket.** A bed's `<usePose>` holds a `<cover>` naming a Lua script (`assets/shared/scripts/blanket.lua`), and no C++ shapes the cloth. The script runs once each time a colonist lies down, with a seed of his own, and what it writes is kept and cut into every mesh of him after; a frame runs one script at most. A cover's Lua state is made once and kept, each run in an environment of its own, inside a budget of instructions and memory (the design's section 5.16).
 
 ### Deleted
 
@@ -100,7 +109,7 @@ The cutout system itself stays, because the red deer still uses it: a `simple` d
 
 ### Known gaps at the end of stage 1
 
-From the design's status line and defect table: the selection outline and click test for a figure, the low-mood marker's place above his head, and the asset manager's figure preview are the stage's last package. A sleeper in a bed lay on top of the blanket; since 2026-12-20 the Straw Bed's `<usePose>` holds a `<cover>` and he lies under it, the cloth drawn in his own mesh; since 2026-12-21 the cloth is spread by a Lua script the `<cover>` names (`assets/shared/scripts/blanket.lua`), run once each time he lies down with a seed of his own, and no C++ shapes it (the design's section 5.16). Lying with his head away from the viewer, the neck is drawn over the chin. A pose change is instant. The walk was judged from stills, not in motion.
+From the design's defect table: lying with his head away from the viewer, the neck is drawn over the chin. A pose change is instant. The walk was judged from stills, not in motion.
 
 ## Related Documentation
 

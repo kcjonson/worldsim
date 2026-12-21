@@ -377,7 +377,7 @@ A creature running an action on the item plays a clip, in place of the one its a
 
 ##### cover
 
-A `<cover>` child spreads a cloth over a creature lying on the item: a bed's blanket. It is drawn only while someone lies there. The item's own drawings do not change, so paint the cloth folded or put away on the part for when the item is empty, where the spread cloth will lie over it. An item with no `<cover>` covers nobody. It needs the pose's `on`, `x` and `y`, and `facing`.
+A `<cover>` child spreads a cloth over a creature lying on the item: a bed's blanket. It is drawn only while someone lies there. The item's own drawings do not change, so paint the cloth folded or put away on the part for when the item is empty, where the spread cloth will lie over it. An item with no `<cover>` covers nobody. It needs the pose's `on`, `x` and `y`, and `facing`. A `<usePose>` holds one `<cover>` at most, and a `<cover>` holds no child.
 
 The cloth is made by a Lua script, so its shape is yours to change: edit the script, point `script` at your own, or patch the attributes it reads.
 
@@ -418,6 +418,8 @@ The game's script is `@shared/blanket.lua`. It reads:
 | cloth:hide(i) | `sleeper.parts[i]` is not drawn: the cloth is in its place. |
 
 Points are `{x=, y=, z=}`; colours come from `Color.rgba(r, g, b, a)`; `lod` is pixels a metre. A script error, or a key a call does not take, is a load error against the item, and its sleepers then lie uncovered.
+
+A run is on its own: a global the script sets is gone before the next run, the libraries cannot be written to, and `setmetatable` refuses a metatable with `__gc` or `__close`. A run also has a budget of 20,000,000 Lua instructions and 64 MiB of memory, about fifty times what the game's blanket uses. A script that runs past either (a loop that never ends) stops with a script error, reported like any other.
 
 A whole cover, a flat sheet over the lower half of the part in the `<cover>`'s colour:
 

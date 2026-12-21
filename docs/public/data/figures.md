@@ -442,7 +442,7 @@ Hair is paint on the skull above a lower edge, plus lumps hung on the head.
     <at bearing="85" low="11"/>
     <at bearing="180" low="-26"/>
   </edge>
-  <style name="Bun" label="Hair in a bun" ears="true">
+  <style name="Bun" label="Hair in a Bun" ears="true">
     <cover edge="back"/>
     <shadow lod="48"/>
     <edgeLine lod="48"/>
@@ -546,6 +546,8 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `<part bone="%s">: a key has 'radius', or 'width' and 'depth'` | A key with both, neither, or one of the pair. |
 | `<part bone="%s">: only the spine's part places a key by 'spine'` | `spine` on another part's key. |
 | `%s names '%s', which is no body length and no value named before it` | A value uses a name not yet written. |
+| `<proportions>: '%s' is above 0` | A proportion of 0 or less. |
+| `%s: a <mass>'s three radii are above 0`, `... 'reach' is above 0` | A hair mass with no size, or at no distance. |
 | `%s has one of 'value', 'from', and 'between'` | A named value with none or several. |
 | `a clip is lying, so the body names a value 'backDepth'` | A lying clip and no `backDepth`. |
 | `<base>: '%s' is no hair style` | The base body's style is not in the hair file. |

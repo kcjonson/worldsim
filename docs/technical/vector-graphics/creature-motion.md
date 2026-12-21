@@ -1,7 +1,7 @@
 # Creature motion
 
 Created: 2026-12-19
-Status: Implemented. Used by the red deer only, and removed when it moves to a skeleton.
+Status: Implemented. Used by the red deer only. How animals are drawn in the end is undecided ([skeleton figures](../rendering/skeleton-figures.md), section 6); until it is, this is how.
 
 How a creature drawn from SVGs moves. It is cutout animation: the drawing's named parts are moved whole from their rest position by clips written as data. There are no bones, no per-vertex bending, and no scripting.
 
