@@ -1521,13 +1521,14 @@ namespace {
 			herdChunks = {};
 			herdChanges.reset();
 			entries = {};
+			// The drawing cancels its bakes with the chunk manager's jobs, so it goes first
+			m_visibilityCover.reset();
+			m_entityRenderer.reset();
+			m_renderer.reset();
 			m_placementExecutor.reset();
 			m_terrainSpeeds.reset();
 			m_chunkManager.reset();
 			m_camera.reset();
-			m_visibilityCover.reset();
-			m_entityRenderer.reset();
-			m_renderer.reset();
 		}
 
 		std::string exportState() const override {

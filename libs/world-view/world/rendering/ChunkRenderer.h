@@ -68,7 +68,8 @@ class ChunkRenderer {
   public:
 	/// @param pixelsPerMeter Scale factor for world-to-screen conversion
 	/// @param groundTiles The baked ground tiles, ready before the first render; outlives the renderer
-	explicit ChunkRenderer(const GroundTileBank& groundTiles);
+	/// @param chunkManager The chunks it draws; its changes release a chunk's textures
+	ChunkRenderer(const GroundTileBank& groundTiles, world::ChunkManager& chunkManager);
 
 	// Non-copyable, non-movable (owns GPU resources)
 	ChunkRenderer(const ChunkRenderer&) = delete;
@@ -80,10 +81,10 @@ class ChunkRenderer {
 	/// Render visible chunks. A chunk's textures are kept while the camera's View hold has it, in view or in its trail,
 	/// and released when the hold gives it back (ChunkChangeKind::ViewLeft), so a chunk coming back from the trail draws
 	/// at once.
-	/// @param chunkManager Chunk manager with loaded chunks; the first render subscribes to its changes
+	/// @param chunkManager The chunk manager the renderer was made with
 	/// @param drawBound What the frame can show, in the render frame: each chunk shades only the box of it the bound holds
 	/// @param frame The render frame (world-coordinates.md section 7): the camera, the view, and each chunk's origin
-	void render(world::ChunkManager& chunkManager, const assets::DrawBound& drawBound, const assets::RenderFrame& frame);
+	void render(const world::ChunkManager& chunkManager, const assets::DrawBound& drawBound, const assets::RenderFrame& frame);
 
 	/// Get number of tiles shaded in last frame (for profiling)
 	[[nodiscard]] uint32_t lastTileCount() const { return lastTiles; }
@@ -166,7 +167,7 @@ class ChunkRenderer {
 	void bindWater(const ChunkTextures& entry) const;
 
 	/// Releases the textures of the chunks the View hold gave back since the last frame.
-	void followChanges(world::ChunkManager& chunkManager);
+	void followChanges();
 
 	/// Set every tunable uniform from the Tunables registry (once per frame).
 	void applyTunables() const;

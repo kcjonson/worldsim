@@ -166,6 +166,10 @@ namespace {
 		}
 
 		/// Queues the view's bakes by bringing the camera back from past the trail, and holds them on their workers.
+		/// A gate the fixture keeps until the chunk manager's workers are gone, so a cancelled bake still returning from
+		/// its wait never reads a gate that has gone.
+		BakeGate& newGate() { return *gates.emplace_back(std::make_unique<BakeGate>()); }
+
 		void holdHomeBake(BakeGate& held) {
 			moveCamera(kAway);
 			frame();
@@ -278,6 +282,7 @@ namespace {
 		std::unique_ptr<worldview::EntityRenderer> renderer;
 		world::WorldCamera						   camera;
 		const std::vector<assets::EntitySprite>	   noSprites;
+		std::vector<std::unique_ptr<BakeGate>>	   gates;
 		std::atomic<BakeGate*>					   gate{nullptr};
 		std::atomic<int>						   throwsLeft{0};
 	};
@@ -316,7 +321,7 @@ TEST_F(EntityRendererTest, LeavingTheTrailDropsWhatTheChunkHeld) {
 	EXPECT_TRUE(holdsNothing(kHome));
 
 	// Back, and away again while its bake runs: the bake finishes into a handle nobody holds.
-	BakeGate held;
+	BakeGate& held = newGate();
 	holdHomeBake(held);
 	pointCamera(kAway);
 	frame();
@@ -352,7 +357,7 @@ TEST_F(EntityRendererTest, AStaticRemovedOutOfViewDrawsRemovedOnReturn) {
 	settle();
 	EXPECT_EQ(renderer->chunkBytes(kHome).bakedGpu, (kBushes - 2) * kBushBytes) << "its sub-region baked again";
 
-	BakeGate held;
+	BakeGate& held = newGate();
 	holdHomeBake(held);
 	removeBush(2);
 	releaseBake(held);
@@ -364,7 +369,7 @@ TEST_F(EntityRendererTest, AStaticRemovedOutOfViewDrawsRemovedOnReturn) {
 // placed again; placed again while the bake runs, it draws the new placement, not the old.
 TEST_F(EntityRendererTest, AChunkRebuiltOrPlacedAgainWhileItsBakeRunsDrawsTheNewPlacement) {
 	{
-		BakeGate held;
+		BakeGate& held = newGate();
 		holdHomeBake(held);
 		chunks->rebuildGround(kHome);
 		frame();
@@ -377,7 +382,7 @@ TEST_F(EntityRendererTest, AChunkRebuiltOrPlacedAgainWhileItsBakeRunsDrawsTheNew
 		EXPECT_EQ(renderer->chunkBytes(kHome).bakedGpu, kBushes * kBushBytes) << "placed again after";
 	}
 	{
-		BakeGate held;
+		BakeGate& held = newGate();
 		holdHomeBake(held);
 		chunks->rebuildGround(kHome);
 		place(kHome, 2);
@@ -456,8 +461,8 @@ TEST(ChunkRendererTrailTest, GroundTexturesAreKeptThroughTheTrailAndReleasedPast
 	worldview::GroundTileBank bank({});
 	while (bank.bakeNext()) {
 	}
-	worldview::ChunkRenderer renderer(bank);
 	world::ChunkManager		 manager(std::make_unique<world::SyntheticWorldSampler>(kSeed, world::SyntheticMap{}));
+	worldview::ChunkRenderer renderer(bank, manager);
 	manager.setLoadRadius(1);
 	manager.setUnloadRadius(2);
 	constexpr int	kWidth = 6144;

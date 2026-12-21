@@ -10,10 +10,17 @@
 
 namespace worldview {
 
+	namespace {
+		/// Groundcover is instanced by GroundcoverRenderer, never baked.
+		bool instanced(const assets::AssetDefinition* def) {
+			return def != nullptr && def->role == assets::AssetRole::Groundcover;
+		}
+	} // namespace
+
 	assets::TemplateLookup registryTemplates() {
 		return [](const assets::PlacedEntity& entity) -> const cedar::TessellatedMesh* {
 			const assets::AssetRegistry::TemplateRecord record = assets::AssetRegistry::Get().templateRecord(entity.templateId);
-			return record.def != nullptr && record.def->role == assets::AssetRole::Groundcover ? nullptr : record.mesh;
+			return instanced(record.def) ? nullptr : record.mesh;
 		};
 	}
 
@@ -22,6 +29,12 @@ namespace worldview {
 		  executor(executor),
 		  templates(std::move(templates)),
 		  changes(chunks.subscribe()) {}
+
+	ViewBakes::~ViewBakes() {
+		for (auto& [coordinate, job] : pending) {
+			static_cast<void>(chunks.jobs().cancel(job));
+		}
+	}
 
 	ViewDrawingChanges ViewBakes::update() {
 		ViewDrawingChanges out;
@@ -82,15 +95,24 @@ namespace worldview {
 	}
 
 	void ViewBakes::queueWaiting() {
-		for (auto chunk = unbaked.begin(); chunk != unbaked.end();) {
-			const world::ChunkCoordinate coordinate = *chunk;
-			const auto retry = retries.find(coordinate);
-			if ((retry != retries.end() && retry->second.framesLeft > 0) || !chunks.placed(coordinate) || !inView(coordinate)) {
-				++chunk;
+		if (unbaked.empty()) {
+			return;
+		}
+		int32_t snapshotsLeft = kSnapshotsPerFrame;
+		for (const world::ChunkCoordinate& coordinate : chunks.viewChunks()) {
+			if (snapshotsLeft == 0) {
+				return;
+			}
+			if (!unbaked.contains(coordinate) || !chunks.placed(coordinate)) {
 				continue;
 			}
-			chunk = unbaked.erase(chunk);
+			const auto retry = retries.find(coordinate);
+			if (retry != retries.end() && retry->second.framesLeft > 0) {
+				continue;
+			}
+			unbaked.erase(coordinate);
 			queueBake(coordinate);
+			--snapshotsLeft;
 		}
 	}
 
@@ -110,20 +132,16 @@ namespace worldview {
 	void ViewBakes::bakeFailed(world::ChunkCoordinate coordinate, const char* reason) {
 		BakeRetry& retry = retries[coordinate];
 		++retry.attempts;
-		if (retry.attempts >= kBakeAttempts) {
+		if (retry.attempts >= world::ChunkManager::kRetryAttempts) {
 			LOG_ERROR(Engine, "Baking chunk (%d, %d) failed %d times, giving up; it draws without its short statics: %s", coordinate.column(), coordinate.row(), retry.attempts, reason);
 			retries.erase(coordinate);
 			// Counted as baked, so the loading scene's hand-over doesn't wait on it.
 			drawnChunks.at(coordinate) = BakeState::Baked;
 			return;
 		}
-		retry.framesLeft = retry.attempts == 1 ? 30 : 60;
+		retry.framesLeft = world::ChunkManager::retryWaitFrames(retry.attempts);
 		markUnbaked(coordinate);
 		LOG_ERROR(Engine, "Baking chunk (%d, %d) failed, trying again in %d frames: %s", coordinate.column(), coordinate.row(), retry.framesLeft, reason);
-	}
-
-	bool ViewBakes::inView(world::ChunkCoordinate coordinate) const {
-		return std::ranges::find(chunks.viewChunks(), coordinate) != chunks.viewChunks().end();
 	}
 
 	size_t ViewBakes::jobCount() const {
@@ -133,14 +151,11 @@ namespace worldview {
 	void ViewBakes::queueBake(world::ChunkCoordinate coordinate) {
 		const assets::SpatialIndex* index = executor.getChunkIndex(coordinate);
 		assert(index != nullptr && "a placed chunk has its placement index");
-		if (index == nullptr) {
-			return;
-		}
 		// The index changes on this thread, so the job takes a copy of what it bakes.
 		// Only what the bake reads, so a grass tuft costs a test and a static no copy of its name.
 		std::vector<assets::PlacedEntity> statics;
 		index->forEach([&](const assets::PlacedEntity& entity) {
-			if (!baked(entity)) {
+			if (!bakesStatic(entity)) {
 				return;
 			}
 			assets::PlacedEntity& copy = statics.emplace_back();
@@ -180,7 +195,7 @@ namespace worldview {
 		pending.erase(found);
 	}
 
-	bool ViewBakes::baked(const assets::PlacedEntity& entity) {
+	bool ViewBakes::bakesStatic(const assets::PlacedEntity& entity) {
 		if (entity.isTallOccluder || entity.templateId == 0) {
 			return false;
 		}
@@ -194,8 +209,7 @@ namespace worldview {
 		}
 		TemplateKind& kind = templateKinds[entity.templateId];
 		if (kind == TemplateKind::Unknown) {
-			const assets::AssetDefinition* def = registry.templateRecord(entity.templateId).def;
-			kind = def != nullptr && def->role == assets::AssetRole::Groundcover ? TemplateKind::Groundcover : TemplateKind::Baked;
+			kind = instanced(registry.templateRecord(entity.templateId).def) ? TemplateKind::Groundcover : TemplateKind::Baked;
 		}
 		return kind == TemplateKind::Baked;
 	}

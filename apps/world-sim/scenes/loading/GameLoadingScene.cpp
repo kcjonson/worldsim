@@ -434,7 +434,7 @@ namespace {
 			worldState->placementExecutor->initialize();
 
 			// Create renderers
-			worldState->renderer = std::make_unique<worldview::ChunkRenderer>(world_sim::groundTiles());
+			worldState->renderer = std::make_unique<worldview::ChunkRenderer>(world_sim::groundTiles(), *worldState->chunkManager);
 			worldState->entityRenderer = std::make_unique<worldview::EntityRenderer>(*worldState->chunkManager, *worldState->placementExecutor);
 
 			LOG_INFO(Game, "PlacementExecutor initialized with %zu entity types", worldState->placementExecutor->getSpawnOrder().size());

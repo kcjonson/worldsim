@@ -248,8 +248,9 @@ namespace worldview {
 		return draw;
 	}
 
-	ChunkRenderer::ChunkRenderer(const GroundTileBank& tiles)
-		: groundTiles(&tiles) {}
+	ChunkRenderer::ChunkRenderer(const GroundTileBank& tiles, world::ChunkManager& chunkManager)
+		: groundTiles(&tiles),
+		  changes(chunkManager.subscribe()) {}
 
 	bool ChunkRenderer::initGL() {
 		if (glInitAttempted) {
@@ -564,10 +565,7 @@ namespace worldview {
 		return total;
 	}
 
-	void ChunkRenderer::followChanges(world::ChunkManager& chunkManager) {
-		if (changes == nullptr) {
-			changes = chunkManager.subscribe();
-		}
+	void ChunkRenderer::followChanges() {
 		for (const world::ChunkChange& change : changes->take()) {
 			switch (change.kind) {
 				case world::ChunkChangeKind::ViewLeft:
@@ -689,14 +687,14 @@ namespace worldview {
 		glUniform1f(loc.groundBlendGainK, groundBlendGainK(groundLook.blendGain, screenPixelsPerMeter));
 	}
 
-	void ChunkRenderer::render(world::ChunkManager& chunkManager, const assets::DrawBound& drawBound, const assets::RenderFrame& frame) {
+	void ChunkRenderer::render(const world::ChunkManager& chunkManager, const assets::DrawBound& drawBound, const assets::RenderFrame& frame) {
 		const int viewportWidth = frame.viewportWidth();
 		const int viewportHeight = frame.viewportHeight();
 		lastTiles = 0;
 		lastChunks = 0;
 		staleBytesThisFrame = 0;
 		frameCounter++;
-		followChanges(chunkManager);
+		followChanges();
 
 		// The chunks in view, each cut to the frame by chunkDraw below.
 		ChunksToDraw drawable = chunksToDraw(chunkManager, [this](const world::Chunk& chunk) { return texturesCurrent(chunk); });

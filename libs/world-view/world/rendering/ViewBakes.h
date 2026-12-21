@@ -4,7 +4,7 @@
 // It follows the chunk manager's changes: a placed chunk's short statics are baked as a chunk job once the View hold has
 // taken it (ViewEntered) and it is in view, again when it is placed again, and what its drawing holds goes when the hold
 // gives it back past the trail (ViewLeft). A chunk no camera draws is never baked. A bake that
-// throws is tried again, as a chunk's generation is: 30 frames later, then 60, and given up after the third failure.
+// throws is tried again on the chunk manager's schedule (ChunkManager::kRetryAttempts), then given up on.
 
 #include "assets/placement/BakedEntityMesh.h"
 #include "assets/placement/PlacementExecutor.h"
@@ -52,8 +52,9 @@ namespace worldview {
 		ViewBakes& operator=(const ViewBakes&) = delete;
 		ViewBakes(ViewBakes&&) = delete;
 		ViewBakes& operator=(ViewBakes&&) = delete;
-		/// A bake job reads only what it was given, so one left queued or running needs nothing kept for it.
-		~ViewBakes() = default;
+		/// Cancels the bakes still queued; one already running reads only what it was given and finishes into a handle
+		/// nobody holds.
+		~ViewBakes();
 
 		/// Follows the chunk manager's changes since the last call, then hands out the bakes that finished. Costs the
 		/// changes, the jobs in flight, and the chunks waiting for a bake; never the placed chunks or the trail.
@@ -87,9 +88,8 @@ namespace worldview {
 		void cancelBake(world::ChunkCoordinate coordinate);
 		void bakeFailed(world::ChunkCoordinate coordinate, const char* reason);
 		void followRetries();
-		[[nodiscard]] bool inView(world::ChunkCoordinate coordinate) const;
 		/// Whether a bake takes the static: tall occluders draw live, and groundcover is instanced.
-		[[nodiscard]] bool baked(const assets::PlacedEntity& entity);
+		[[nodiscard]] bool bakesStatic(const assets::PlacedEntity& entity);
 
 		world::ChunkManager&				 chunks;
 		const assets::PlacementExecutor&	 executor;
@@ -99,7 +99,7 @@ namespace worldview {
 		/// Every chunk the View hold has, with its bake's state.
 		std::unordered_map<world::ChunkCoordinate, BakeState> drawnChunks;
 		/// The chunks of drawnChunks still Unbaked: not placed yet, in the trail since they were placed again, or waiting
-		/// for a retry. Usually empty, so the frame walks nothing.
+		/// for a retry. Usually empty, so the frame walks nothing; otherwise the view is walked in its order.
 		std::unordered_set<world::ChunkCoordinate> unbaked;
 
 		/// In the order queued.
@@ -111,11 +111,13 @@ namespace worldview {
 			int32_t attempts = 0;
 			int32_t framesLeft = 0;
 		};
-		/// How many times a chunk's bake is tried before it is given up on.
-		static constexpr int32_t kBakeAttempts = 3;
 		/// Chunks whose bake threw, waiting (frames left) or queued again (none left); an entry goes when the bake is handed
 		/// out, given up on, or the chunk dropped.
 		std::unordered_map<world::ChunkCoordinate, BakeRetry> retries;
+
+		/// A snapshot walks the chunk's whole index on the main thread, about 4 ms for a grassland chunk, so a frame takes
+		/// one and the rest of the view waits its turn in view order.
+		static constexpr int32_t kSnapshotsPerFrame = 1;
 
 		/// Whether each template id is groundcover's, as the asset registry's generation had them.
 		enum class TemplateKind : uint8_t { Unknown, Baked, Groundcover };
