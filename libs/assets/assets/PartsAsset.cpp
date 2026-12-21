@@ -1287,7 +1287,18 @@ namespace assets {
 					known = false;
 				}
 			}
+			const auto covers = usePose.children("cover");
+			if (std::distance(covers.begin(), covers.end()) > 1) {
+				reader.error("<usePose>", "<usePose> holds more than one <cover>");
+				known = false;
+			}
 			if (const pugi::xml_node cover = usePose.child("cover")) {
+				for (const pugi::xml_node child : cover.children()) {
+					if (child.type() == pugi::node_element) {
+						reader.error("<usePose>", "<cover> holds <" + std::string(child.name()) + ">, which is not read; it holds nothing");
+						known = false;
+					}
+				}
 				AuthoredUseCover written;
 				for (const pugi::xml_attribute attribute : cover.attributes()) {
 					if (std::string_view(attribute.name()) == "script") {

@@ -94,6 +94,7 @@ namespace {
 		}
 
 		static HumanFigure* human;
+		size_t				count = 0; ///< what a test's helper last counted
 	};
 
 	HumanFigure* FigureMeshTest::human = nullptr;
@@ -376,6 +377,8 @@ for _, attempt in ipairs({
 	function() getmetatable("").__index.kept = 1 end,
 	function() setmetatable(lib, {}) end,
 	function() load("kept = 1")() end,
+	function() setmetatable({}, { __gc = function() cloth:hide(1) end }) end,
+	function() setmetatable({}, { __close = function() cloth:hide(1) end }) end,
 }) do
 	if not pcall(attempt) then
 		refused = refused + 1
@@ -394,8 +397,8 @@ cloth:flat({ points = { { x = 0, y = 0, z = height }, { x = 1, y = 0, z = height
 	ASSERT_TRUE(one.error.empty()) << one.error;
 	ASSERT_EQ(one.cloth.shapes.size(), 1U);
 	EXPECT_EQ(pointsOf(one.cloth), pointsOf(two.cloth)) << "nothing the first run set reached the second";
-	EXPECT_GE(one.cloth.shapes[0].points[0].z, 9.0F) << "each write to what every run shares was refused";
-	EXPECT_LT(one.cloth.shapes[0].points[0].z, 10.0F) << "and the first run found nothing kept";
+	EXPECT_GE(one.cloth.shapes[0].points[0].z, 11.0F) << "each write to what every run shares was refused, and each finalizer";
+	EXPECT_LT(one.cloth.shapes[0].points[0].z, 12.0F) << "and the first run found nothing kept";
 
 	UseCover broken = cover;
 	broken.script = temporary.path() / "broken.lua";
@@ -420,6 +423,72 @@ cloth:flat({ points = { { x = 0, y = 0, z = height }, { x = 1, y = 0, z = height
 	UseCover misspelt = cover;
 	misspelt.params.setString("hemWidht", "0.05");
 	EXPECT_NE(CoverScript(misspelt).spread(sleeper, 7).error.find("hemWidht is not read by blanket.lua"), std::string::npos);
+}
+
+// A run has a budget of instructions and of memory. A script that loops, catching the error or not, and one that
+// holds more and more, each ends in a script error and no cloth, and the kept script runs the next file as ever.
+TEST_F(FigureMeshTest, ACoverScriptPastItsBudgetIsAnErrorAndNoCloth) {
+	const test_support::TempFolder temporary{"cover-budget"};
+	UseCover					   cover = blanketCover();
+	cover.script = temporary.path() / "runaway.lua";
+	int		   saves = 0;
+	const auto save = [&](const char* source) {
+		std::ofstream(cover.script) << source;
+		std::filesystem::last_write_time(cover.script, std::filesystem::last_write_time(cover.script) + std::chrono::minutes(++saves));
+	};
+	save("cloth:hide(1) while true do end");
+	CoverScript		   script(cover);
+	const CoverSleeper sleeper = asleep();
+	const CoverSpread  looped = script.spread(sleeper, 1);
+	EXPECT_NE(looped.error.find("ran past its budget"), std::string::npos) << looped.error;
+	EXPECT_TRUE(looped.cloth.shapes.empty());
+	EXPECT_TRUE(looped.cloth.hides.empty()) << "what it wrote before it ran away is not kept";
+
+	save("while true do pcall(function() while true do end end) end");
+	EXPECT_NE(script.spread(sleeper, 1).error.find("ran past its budget"), std::string::npos) << "catching the error does not buy another budget";
+
+	save("local held = {} for index = 1, 100000 do held[index] = string.rep('x', 1024 * 1024) .. index end");
+	const CoverSpread hoarded = script.spread(sleeper, 1);
+	EXPECT_NE(hoarded.error.find("held more than its budget"), std::string::npos) << hoarded.error;
+
+	save("cloth:hide(2)");
+	EXPECT_EQ(script.spread(sleeper, 1).cloth.hides, std::vector<size_t>{1}) << "the state runs on after a run that was ended";
+	EXPECT_TRUE(CoverScript(blanketCover()).spread(sleeper, 1).error.empty()) << "the shipped blanket is far inside it";
+}
+
+// A lump smaller than the pixel and a half its lit tone is shifted by is still drawn: the shift is held to a share of
+// the lump, and a lit tone that misses it leaves it all in its shaded one.
+TEST_F(FigureMeshTest, ALumpTooSmallForItsTonesShiftIsStillDrawn) {
+	const auto hairVertices = [&](float radius, float lod) {
+		FigureDef figure = *human->figure;
+		ASSERT_FALSE(figure.hair.styles.empty());
+		ASSERT_FALSE(figure.hair.styles[0].masses.empty());
+		figure.hair.styles[0].masses[0].radii = glm::vec3{radius};
+		figure.hair.styles[0].masses[0].lod = lod;
+		const FigureMesh built = buildFigureMesh({
+			.figure = figure,
+			.body = human->body,
+			.outfit = human->settler,
+			.clip = *figure.clip("stand"),
+			.turnRadians = std::numbers::pi_v<float>,
+			.level = detailLevelFor(figure.detailLevels, 24.0F),
+			.view = human->view,
+		});
+		const cedar::Color hair = human->body.parameters.hairColor;
+		const cedar::Color shadedHair = shaded(hair, figure.shade);
+		count = 0;
+		for (const cedar::Color& color : built.mesh.colors) {
+			const auto is = [&](cedar::Color other) {
+				return std::abs(color.r - other.r) < 1.0e-4F && std::abs(color.g - other.g) < 1.0e-4F && std::abs(color.b - other.b) < 1.0e-4F;
+			};
+			count += is(hair) || is(shadedHair) ? 1 : 0;
+		}
+	};
+	// A bun 3 cm across at 24 px/m, where its tone's shift is 6 cm; and the same head with the bun not drawn.
+	hairVertices(0.015F, 24.0F);
+	const size_t withBun = count;
+	hairVertices(0.015F, 1000.0F);
+	EXPECT_GT(withBun, count);
 }
 
 // The neck's top is inside the head, so the head is drawn over it however he lies: with his head up the screen (a bed

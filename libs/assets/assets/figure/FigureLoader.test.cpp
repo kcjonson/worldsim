@@ -218,6 +218,33 @@ TEST_F(FigureLoaderTest, OnlyAFigureDefCarriesAFigure) {
 	registry.clear();
 }
 
+// A size of zero would divide by nothing in the body or the head, so each is a problem at load.
+TEST_F(FigureLoaderTest, ProportionsAndAHairMasssSizesAreAboveZero) {
+	edit("body.xml", "trunkDepth=\"1.06\"", "trunkDepth=\"0\"");
+	expectProblem("<proportions>: 'trunkDepth' is above 0");
+	report = {};
+	edit("body.xml", "trunkDepth=\"0\"", "trunkDepth=\"1.06\"");
+	edit("hair.xml", "radii=\"0.058 0.058 0.058\"", "radii=\"0.058 0 0.058\"");
+	expectProblem("a <mass>'s three radii are above 0");
+	report = {};
+	edit("hair.xml", "radii=\"0.058 0 0.058\"", "radii=\"0.058 0.058 0.058\"");
+	edit("hair.xml", "reach=\"1.1\"", "reach=\"0\"");
+	expectProblem("a <mass>'s 'reach' is above 0");
+}
+
+// A key written by 'at' among the spine's keys is ordered against them where the body puts them: the spine's 0.38
+// key is 0.47 of the way up the part on the base body's spine (0.44 were the spine a metre), so a key at 0.45 comes
+// before it and not after it.
+TEST_F(FigureLoaderTest, ASpineKeysOrderIsWhereTheBodyPutsIt) {
+	const std::string between = "<key at=\"0.45\" width=\"waist\" depth=\"0.09\" lod=\"24\"/>";
+	edit("body.xml", "<key spine=\"0.38\"", between + "<key spine=\"0.38\"");
+	EXPECT_NE(load(), nullptr);
+	EXPECT_TRUE(report.issues.empty());
+	edit("body.xml", between, "");
+	edit("body.xml", "<key spine=\"0.68\"", between + "<key spine=\"0.68\"");
+	expectProblem("its keys run from 0 to 1 in ascending order");
+}
+
 TEST_F(FigureLoaderTest, ALyingClipNeedsTheBodysBackDepth) {
 	edit("body.xml", "<depth name=\"backDepth\"", "<depth name=\"spineDepth\"");
 	expectProblem("the body names a value 'backDepth'");

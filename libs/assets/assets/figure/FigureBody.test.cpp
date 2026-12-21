@@ -28,7 +28,6 @@ TEST(FigureBody, BaseHumanLengths) {
 	EXPECT_NEAR(body.value("hipHalf"), 0.1740F, near);
 	EXPECT_NEAR(body.value("hipOffset"), 0.0975F, near);
 	EXPECT_NEAR(body.value("backDepth"), 0.1357F, near);
-	EXPECT_NEAR(body.value("hipDepth"), 0.1235F, near);
 	EXPECT_NEAR(body.headRadii.x, 0.156F, 5.0e-4F);
 	EXPECT_NEAR(body.headRadii.y, 0.175F, 5.0e-4F);
 	EXPECT_NEAR(body.headRadii.z, 0.169F, 5.0e-4F);

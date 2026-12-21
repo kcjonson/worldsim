@@ -5,6 +5,7 @@
 #include "assets/ConfigXml.h"
 #include "assets/DetailLevels.h"
 #include "assets/PartsAsset.h"
+#include "assets/figure/FigureBody.h"
 
 #include <algorithm>
 #include <cctype>
@@ -510,8 +511,19 @@ namespace assets {
 				.headSize = number(proportions, "headSize", std::nullopt, problems),
 				.reach = number(proportions, "reach", std::nullopt, problems),
 			};
-			if (proportions && !(body.proportions.referenceHeight > 0.0F)) {
-				problems.add("<proportions>: 'referenceHeight' is above 0");
+			if (proportions) {
+				const BodyProportions& read = body.proportions;
+				const std::pair<const char*, float> written[] = {
+					{"referenceHeight", read.referenceHeight}, {"thighLength", read.thighLength},	  {"shinLength", read.shinLength},
+					{"armLength", read.armLength},			   {"limbThickness", read.limbThickness}, {"trunkDepth", read.trunkDepth},
+					{"shoulderWidth", read.shoulderWidth},	   {"hipWidth", read.hipWidth},			  {"headSize", read.headSize},
+					{"reach", read.reach},
+				};
+				for (const auto& [name, value] : written) {
+					if (!(value > 0.0F)) {
+						problems.add(std::string("<proportions>: '") + name + "' is above 0");
+					}
+				}
 			}
 
 			if (const pugi::xml_node base = root.child("base")) {
@@ -801,10 +813,17 @@ namespace assets {
 				for (const pugi::xml_node massNode : node.children("mass")) {
 					checkAttributes(massNode, {"bearing", "elevation", "reach", "radii", "lod"}, problems);
 					const std::vector<float> radii = numbers(massNode, "radii", 3, problems);
+					const float				 reach = number(massNode, "reach", 1.0F, problems);
+					if (!(radii[0] > 0.0F && radii[1] > 0.0F && radii[2] > 0.0F)) {
+						problems.add(describe(node) + ": a <mass>'s three radii are above 0");
+					}
+					if (!(reach > 0.0F)) {
+						problems.add(describe(node) + ": a <mass>'s 'reach' is above 0");
+					}
 					style.masses.push_back({
 						.bearing = number(massNode, "bearing", std::nullopt, problems),
 						.elevation = number(massNode, "elevation", std::nullopt, problems),
-						.reach = number(massNode, "reach", 1.0F, problems),
+						.reach = reach,
 						.radii = {radii[0], radii[1], radii[2]},
 						.lod = lodTag(massNode, "lod", problems),
 					});
@@ -827,6 +846,8 @@ namespace assets {
 
 			problems.field = "body";
 			std::vector<bool> hasPart(skeleton.boneCount(), false);
+			// A spine key is placed by the spine's length, the base body's here as in the body every figure draws.
+			const float spine = resolveBody(figure, figure.body.base).value(skeleton.spineLength);
 			for (const BodyPartDef& part : figure.body.parts) {
 				const std::optional<size_t> bone = skeleton.boneIndex(part.bone);
 				const std::string			where = "<part bone=\"" + part.bone + "\">";
@@ -843,8 +864,7 @@ namespace assets {
 					if (key.spineShare.has_value() && *bone != SkeletonDef::kSpineBone) {
 						problems.add(where + ": only the spine's part places a key by 'spine'");
 					}
-					// A spine key's place depends on the body; its order is checked as the share it is written as.
-					const float at = key.spineShare.has_value() ? (skeleton.spineBelow + *key.spineShare) / (skeleton.spineBelow + 1.0F) : key.at;
+					const float at = key.spineShare.has_value() ? (skeleton.spineBelow + *key.spineShare * spine) / (skeleton.spineBelow + spine) : key.at;
 					if (at < 0.0F || at > 1.0F || at <= previous) {
 						problems.add(where + ": its keys run from 0 to 1 in ascending order");
 					}

@@ -74,6 +74,5 @@
     <key at="1"   width="0.020" depth="0.032" scale="limb"/>
   </part>
 
-  <depth name="hipDepth"  value="0.103" girth="0.045" scale="trunk"/>
   <depth name="backDepth" value="0.110" girth="0.030" muscle="0.02" scale="trunk"/>
 </Body>

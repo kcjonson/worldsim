@@ -567,6 +567,10 @@ TEST_F(PartsAssetTest, AUsePosesCoverIsReadInTheSleepersFrame) {
 	writeDef("NoScript", body + lying + "<cover color=\"#6B7A56\"/></usePose>");
 	writeDef("ScriptNotThere", body + lying + "<cover script=\"spread.lua\"/></usePose>");
 	writeDef("Pillow", body + lying + "<pillow/></usePose>");
+	folder.write("Quilted/spread.lua", "");
+	writeDef("Quilted", body + lying + "<cover script=\"spread.lua\"><patch/></cover></usePose>");
+	folder.write("TwoCovers/spread.lua", "");
+	writeDef("TwoCovers", body + lying + "<cover script=\"spread.lua\"/><cover script=\"spread.lua\"/></usePose>");
 
 	const AssetDefinition* covered = load("Covered");
 	ASSERT_NE(covered, nullptr);
@@ -608,6 +612,10 @@ TEST_F(PartsAssetTest, AUsePosesCoverIsReadInTheSleepersFrame) {
 	EXPECT_FALSE(registry.getDefinition("ScriptNotThere")->usePose->cover.has_value());
 	EXPECT_TRUE(hasIssue("Pillow", "<usePose> holds <pillow>"));
 	EXPECT_FALSE(registry.getDefinition("Pillow")->usePose.has_value());
+	EXPECT_TRUE(hasIssue("Quilted", "<cover> holds <patch>"));
+	EXPECT_FALSE(registry.getDefinition("Quilted")->usePose.has_value());
+	EXPECT_TRUE(hasIssue("TwoCovers", "<usePose> holds more than one <cover>"));
+	EXPECT_FALSE(registry.getDefinition("TwoCovers")->usePose.has_value());
 }
 
 TEST_F(PartsAssetTest, AnXmlRectAndADrawingOfItGiveTheSameArea) {

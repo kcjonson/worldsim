@@ -13,7 +13,7 @@
     <at bearing="180" low="-26"/>
   </edge>
 
-  <style name="Bun" label="Hair in a bun" ears="true">
+  <style name="Bun" label="Hair in a Bun" ears="true">
     <cover edge="back"/>
     <shadow lod="48"/>
     <edgeLine lod="48"/>

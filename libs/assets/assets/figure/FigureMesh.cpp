@@ -37,6 +37,9 @@ namespace assets {
 		// A lump's lit tone and the head's shadow crescent, as shares of the outline's smaller dimension.
 		constexpr float		kLumpLitShift = 0.14F;
 		constexpr float		kCrescentShift = 0.17F;
+		// The most a tone is shifted off its outline, as a share of the outline's smaller side: a shift is held to a
+		// pixel and a half so it shows, and on a lump smaller than that it would leave the lump one tone or none.
+		constexpr float kMostToneShift = 0.4F;
 		constexpr glm::vec2 kCrescentShare{0.75F, 0.6F};
 		const cedar::Color	kCrescentColor{0.102F, 0.059F, 0.031F, 0.2F};
 		// A lump's rim is a stroke this many rim widths wide, centred on its outline.
@@ -122,9 +125,16 @@ namespace assets {
 			return box;
 		}
 
-		/// The convex `subject` less the convex `hole`, as convex pieces that do not overlap.
+		/// The convex `subject` less the convex `hole`, as convex pieces that do not overlap: all of it for a hole
+		/// that is no polygon.
 		std::vector<Ring> convexDifference(Ring subject, const Ring& hole) {
 			std::vector<Ring> pieces;
+			if (hole.size() < 3) {
+				if (subject.size() >= 3) {
+					pieces.push_back(std::move(subject));
+				}
+				return pieces;
+			}
 			const float		  sign = signedArea(hole) >= 0.0F ? 1.0F : -1.0F;
 			for (size_t i = 0; i < hole.size() && subject.size() >= 3; ++i) {
 				const glm::vec2 from = hole[i];
@@ -189,9 +199,13 @@ namespace assets {
 			out.indices.insert(out.indices.end(), {centre, previous, first});
 		}
 
-		glm::vec2 smallerSide(const Ring& ring) {
-			const Box box = boxOf(ring);
-			return box.high - box.low;
+		/// How far a tone of `outline` is shifted off it: `share` of its smaller side, a pixel and a half at least, and
+		/// never past kMostToneShift of that side.
+		float toneShift(const Ring& outline, float share, float pixelsPerMeter) {
+			const Box		box = boxOf(outline);
+			const glm::vec2 size = box.high - box.low;
+			const float		smaller = std::min(size.x, size.y);
+			return std::min(std::max(1.5F / pixelsPerMeter, smaller * share), smaller * kMostToneShift);
 		}
 
 		Ring shifted(const Ring& ring, glm::vec2 by) {
@@ -673,9 +687,8 @@ namespace assets {
 			if (!twoTone) {
 				appendConvexFill(outline, color, work);
 			} else {
-				const glm::vec2 size = smallerSide(outline);
-				const float		off = std::max(1.5F / pixelsPerMeter, std::min(size.x, size.y) * kLumpLitShift);
-				const Ring		lit = clipConvex(shifted(outline, {-off, -0.8F * off}), outline);
+				const float off = toneShift(outline, kLumpLitShift, pixelsPerMeter);
+				const Ring	lit = clipConvex(shifted(outline, {-off, -0.8F * off}), outline);
 				// The shaded tone only where the lit one is not, so a lump fading in blends once.
 				for (const Ring& piece : convexDifference(outline, lit)) {
 					appendConvexFill(piece, shaded(color, args.figure.shade), work);
@@ -788,8 +801,7 @@ namespace assets {
 				}
 			}
 			if (draws(figure.body.headToneLod)) {
-				const glm::vec2 size = smallerSide(outline);
-				const float		off = std::max(1.5F / pixelsPerMeter, std::min(size.x, size.y) * kCrescentShift);
+				const float off = toneShift(outline, kCrescentShift, pixelsPerMeter);
 				for (const Ring& piece : convexDifference(outline, shifted(outline, -kCrescentShare * off))) {
 					appendConvexFill(piece, kCrescentColor, work);
 				}

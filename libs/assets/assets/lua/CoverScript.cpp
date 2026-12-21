@@ -4,6 +4,8 @@
 // one it does not know. Unlike a generator's, its state is kept between runs with the script compiled (read again only when the file is
 // saved), and each run
 // has globals of its own (kEnvironment below), so what one sleeper's run sets is gone before the next.
+// A run has a budget: kRunInstructions of the Lua machine and kRunBytes of memory over what the state held when it
+// began. Past either the run ends in a script error like any other.
 // It reads two more tables, in metres in the sleeper's frame (FigureCover.h):
 //   sleeper = { hips = {x, y, z}, neck = {..}, head = {..},
 //               parts = { { bone = "thigh", limb = "leg", side = "left", neck = false, from = {..}, to = {..},
@@ -24,9 +26,11 @@
 
 #include <cedar/utils/Log.h>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -41,6 +45,39 @@ namespace assets {
 
 		// A script that writes more than this has run away; a figure's whole mesh holds 65,535 vertices.
 		constexpr size_t kMostPoints = 8192;
+
+		// One run's budget. The shipped blanket's run over the settler is about 415,000 instructions and 200 KiB, so a
+		// script fifty times its work still fits, and one that loops is ended.
+		constexpr int	 kRunInstructions = 20'000'000;
+		constexpr size_t kRunBytes = size_t{64} * 1024 * 1024;
+
+		// The count hook of a run: reached once, when the budget is spent. From then every instruction raises, so a
+		// script that catches the error in a pcall and loops on is ended at its next instruction outside one.
+		void pastBudget(lua_State* state, lua_Debug* /*record*/) {
+			lua_sethook(state, &pastBudget, LUA_MASKCOUNT, 1);
+			luaL_error(state, "the script ran past its budget of %d instructions a run", kRunInstructions);
+		}
+
+		/// A kept state's memory: what it holds, and the most it may. The state's own allocator does the work.
+		struct Memory {
+			lua_Alloc inner = nullptr;
+			void*	  innerData = nullptr;
+			size_t	  held = 0;
+			size_t	  most = std::numeric_limits<size_t>::max();
+		};
+
+		void* boundedAllocate(void* data, void* block, size_t oldSize, size_t newSize) {
+			Memory&		 memory = *static_cast<Memory*>(data);
+			const size_t before = block != nullptr ? oldSize : 0; // for a new block Lua passes its kind there
+			if (newSize > before && newSize - before > memory.most - std::min(memory.held, memory.most)) {
+				return nullptr;
+			}
+			void* moved = memory.inner(memory.innerData, block, oldSize, newSize);
+			if (moved != nullptr || newSize == 0) {
+				memory.held = memory.held - before + newSize;
+			}
+			return moved;
+		}
 
 		sol::table tableOf(sol::state& lua, glm::vec3 point) {
 			return lua.create_table_with("x", point.x, "y", point.y, "z", point.z);
@@ -62,10 +99,11 @@ namespace assets {
 		// Makes one run's globals. The script's own globals are fields of a table made for the run. What the state
 		// holds for every run (the libraries, math, string, the game's types) is read through views that refuse a
 		// write, made afresh each run, so a script can neither change a library for the next run nor keep anything
-		// in one. `load` would run code against the state's real globals, and collectgarbage is the host's.
+		// in one. `load` would run code against the state's real globals, and collectgarbage is the host's. A __gc or
+		// __close metamethod would run after the run that set it, in another sleeper's, so setmetatable refuses both.
 		constexpr const char* kEnvironment = R"lua(
 local clothMethods = ...
-local globals, type, next, error, tostring, setmetatable, getmetatable, rawset = _G, type, next, error, tostring, setmetatable, getmetatable, rawset
+local globals, type, next, error, tostring, setmetatable, getmetatable, rawset, rawget = _G, type, next, error, tostring, setmetatable, getmetatable, rawset, rawget
 getmetatable("").__metatable = false
 local clothMeta = { __index = clothMethods, __metatable = false }
 local withheld = { load = true, collectgarbage = true }
@@ -112,6 +150,12 @@ return function(inputs)
 		if type(value) == "table" then
 			return getmetatable(value)
 		end
+	end
+	inputs.setmetatable = function(value, meta)
+		if type(meta) == "table" and (rawget(meta, "__gc") ~= nil or rawget(meta, "__close") ~= nil) then
+			error("a cover script cannot set __gc or __close on a table", 2)
+		end
+		return setmetatable(value, meta)
 	end
 	return setmetatable(inputs, {
 		__index = function(environment, key)
@@ -329,27 +373,34 @@ end
 	} // namespace
 
 	struct CoverScript::Kept {
-		LuaEngine						engine;
 		UseCover						cover;
 		std::filesystem::file_time_type written; ///< the file's time when it was read
 		Writer							writer;
-		sol::protected_function			script;		 ///< the compiled file
-		sol::protected_function			environment; ///< kEnvironment's function: a run's inputs to its globals
-		std::string						error;		 ///< why it cannot run: the prelude's failure, or the file's
+		Memory							memory;
+		std::string						error; ///< why it cannot run: the prelude's failure, or the file's
+		// The state closes before anything above goes, since closing it runs what finalizers it holds, and after the
+		// two functions below, which live in it.
+		LuaEngine				engine;
+		sol::protected_function script;		 ///< the compiled file
+		sol::protected_function environment; ///< kEnvironment's function: a run's inputs to its globals
 
 		explicit Kept(const UseCover& from)
-			: cover(from) {
+			: cover(from),
+			  written(writtenAt(from.script)) {
 			const std::string path = cover.script.string();
 			if (!engine.initialize(cover.preludeDir)) {
 				error = engine.getLastError();
 				return;
 			}
+			lua_State* state = engine.state().lua_state();
+			memory.inner = lua_getallocf(state, &memory.innerData);
+			memory.held = static_cast<size_t>(lua_gc(state, LUA_GCCOUNT)) * 1024 + static_cast<size_t>(lua_gc(state, LUA_GCCOUNTB));
+			lua_setallocf(state, &boundedAllocate, &memory);
 			engine.bindParams(cover.params);
 			if (!engine.runPrelude()) {
 				error = engine.getLastError();
 				return;
 			}
-			written = writtenAt(cover.script);
 			std::ifstream file(cover.script);
 			if (!file.is_open()) {
 				error = "Failed to open script: " + path;
@@ -394,6 +445,8 @@ end
 		// The libraries read the seed as the state's own global; math.random's draws follow from it alone.
 		lua["seed"] = seed;
 		LuaEngine::seedRandom(lua, seed);
+		kept->memory.most = kept->memory.held + kRunBytes;
+		lua_sethook(lua.lua_state(), &pastBudget, LUA_MASKCOUNT, kRunInstructions);
 		try {
 			const sol::table globals = kept->environment(inputsOf(lua, kept->cover.outline, kept->cover.params, sleeper, seed));
 			// A compiled file's one upvalue is its globals.
@@ -404,13 +457,18 @@ end
 			}
 			lua_pop(lua.lua_state(), 1);
 			const sol::protected_function_result result = kept->script();
-			if (!result.valid()) {
+			if (result.status() == sol::call_status::memory) {
+				spread.error = "Script execution failed: the script held more than its budget of " + std::to_string(kRunBytes / (1024 * 1024)) +
+							   " MiB a run";
+			} else if (!result.valid()) {
 				const sol::error failure = result;
 				spread.error = std::string("Script execution failed: ") + failure.what();
 			}
 		} catch (const std::exception& failure) {
 			spread.error = std::string("Script execution failed: ") + failure.what();
 		}
+		lua_sethook(lua.lua_state(), nullptr, 0, 0);
+		kept->memory.most = std::numeric_limits<size_t>::max();
 		if (spread.error.empty()) {
 			spread.cloth = std::move(kept->writer.cloth);
 		} else {

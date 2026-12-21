@@ -11,7 +11,7 @@
 -- Params (attributes of <cover>): color, hemColor (color), hemWidth (0.04 m), hemLod (0), upTo (0.62: how
 -- far up his spine it is drawn, 0 the hips, 1 the base of the neck), hang (0 m), foldLod (24).
 
-local rand, sqrt, min, max, abs, tan, rad = math.random, math.sqrt, math.min, math.max, math.abs, math.tan, math.rad
+local random, sqrt, min, max, abs, tan, rad = math.random, math.sqrt, math.min, math.max, math.abs, math.tan, math.rad
 local clamp, uniform = lib.num.clamp, lib.random.uniform
 
 local known = { color = true, hemColor = true, hemWidth = true, hemLod = true, upTo = true, hang = true, foldLod = true }
@@ -31,8 +31,8 @@ local function colorParam(name, default)
 	end
 	return lib.color.parseHex(text)
 end
-local function rgba(c)
-	return Color.rgba(c[1], c[2], c[3], 1)
+local function rgba(channels)
+	return Color.rgba(channels[1], channels[2], channels[3], 1)
 end
 
 local base = colorParam("color", "")
@@ -46,6 +46,7 @@ if upToParam < 0 or upToParam > 1 or hang < 0 or hemWidth < 0 or hemLod < 0 or f
 	error("<cover> upTo is 0 (the hips) to 1 (the base of the neck), and its hang, hemWidth, hemLod, and foldLod are 0 or more")
 end
 
+
 -- How this sleeper lies under it -----------------------------------------------------------------
 
 -- Pulled up a little more or less, its top edge not quite square to him, and tucked closer on one side.
@@ -58,46 +59,46 @@ local STAND_OFF = 0.012 -- the cloth's thickness over what he wears
 local EDGE_INSET = 0.03 -- where it rises it stays this far inside the mattress's edge
 local STATIONS = 16 -- cross-sections from the top edge toward the foot
 local ACROSS = 20 -- steps across each
-local EPS = 0.004
+local LEAST_RISE = 0.004
 
 local top = surface.top
 local hips, neck = sleeper.hips, sleeper.neck
 
 -- The top edge is the line across him at upTo of his spine, turned by the skew. Everything is worked out
--- in (a, s): a across him from that point, s how far past the edge toward his feet.
-local fx, fy = hips.x - neck.x, hips.y - neck.y
-local spine = sqrt(fx * fx + fy * fy)
+-- in (across, past): across him from that point, and how far past the edge toward his feet.
+local feetX, feetY = hips.x - neck.x, hips.y - neck.y
+local spine = sqrt(feetX * feetX + feetY * feetY)
 if spine < 1e-4 then
 	return
 end
-fx, fy = fx / spine, fy / spine
-local ax, ay = -fy, fx
-local cx, cy = hips.x + (neck.x - hips.x) * upTo, hips.y + (neck.y - hips.y) * upTo
+feetX, feetY = feetX / spine, feetY / spine
+local acrossX, acrossY = -feetY, feetX
+local edgeX, edgeY = hips.x + (neck.x - hips.x) * upTo, hips.y + (neck.y - hips.y) * upTo
 
 local function toEdge(x, y)
-	local dx, dy = x - cx, y - cy
-	local a = dx * ax + dy * ay
-	return a, dx * fx + dy * fy - skew * a
+	local offsetX, offsetY = x - edgeX, y - edgeY
+	local across = offsetX * acrossX + offsetY * acrossY
+	return across, offsetX * feetX + offsetY * feetY - skew * across
 end
-local function point(a, s, z)
-	local t = s + skew * a
-	return { x = cx + ax * a + fx * t, y = cy + ay * a + fy * t, z = z }
+local function point(across, past, z)
+	local along = past + skew * across
+	return { x = edgeX + acrossX * across + feetX * along, y = edgeY + acrossY * across + feetY * along, z = z }
 end
 
--- The sheet: the mattress's outline past the edge, as {a, s} corners.
+-- The sheet: the mattress's outline past the edge, as {across, past} corners.
 local sheet = {}
 do
 	local outline = surface.outline
 	for i = 1, #outline do
-		local p, q = outline[i], outline[i % #outline + 1]
-		local pa, ps = toEdge(p.x, p.y)
-		local qa, qs = toEdge(q.x, q.y)
-		if ps >= 0 then
-			sheet[#sheet + 1] = { pa, ps }
+		local corner, following = outline[i], outline[i % #outline + 1]
+		local cornerAcross, cornerPast = toEdge(corner.x, corner.y)
+		local followingAcross, followingPast = toEdge(following.x, following.y)
+		if cornerPast >= 0 then
+			sheet[#sheet + 1] = { cornerAcross, cornerPast }
 		end
-		if (ps >= 0) ~= (qs >= 0) then
-			local t = ps / (ps - qs)
-			sheet[#sheet + 1] = { pa + (qa - pa) * t, 0 }
+		if (cornerPast >= 0) ~= (followingPast >= 0) then
+			local share = cornerPast / (cornerPast - followingPast)
+			sheet[#sheet + 1] = { cornerAcross + (followingAcross - cornerAcross) * share, 0 }
 		end
 	end
 end
@@ -105,22 +106,22 @@ if #sheet < 3 then
 	return
 end
 
--- Where the sheet's two sides are at s, or nil past its foot.
-local function sides(s)
-	local lo, hi
+-- Where the sheet's two sides are at `past`, or nil past its foot.
+local function sides(past)
+	local low, high
 	for i = 1, #sheet do
-		local p, q = sheet[i], sheet[i % #sheet + 1]
-		local a
-		if abs(p[2] - s) < 1e-6 then
-			a = p[1]
-		elseif (p[2] - s) * (q[2] - s) < 0 then
-			a = p[1] + (q[1] - p[1]) * (s - p[2]) / (q[2] - p[2])
+		local corner, following = sheet[i], sheet[i % #sheet + 1]
+		local across
+		if abs(corner[2] - past) < 1e-6 then
+			across = corner[1]
+		elseif (corner[2] - past) * (following[2] - past) < 0 then
+			across = corner[1] + (following[1] - corner[1]) * (past - corner[2]) / (following[2] - corner[2])
 		end
-		if a then
-			lo, hi = min(lo or a, a), max(hi or a, a)
+		if across then
+			low, high = min(low or across, across), max(high or across, across)
 		end
 	end
-	return lo, hi
+	return low, high
 end
 
 -- His body under it -------------------------------------------------------------------------------
@@ -137,33 +138,35 @@ for number, part in ipairs(sleeper.parts) do
 			cloth:hide(number) -- wholly under the blanket: the cloth is drawn in its place
 		end
 		for i = 1, #part.sections - 1 do
-			local p, q = part.sections[i], part.sections[i + 1]
-			local pa, ps = toEdge(p.x, p.y)
-			local qa, qs = toEdge(q.x, q.y)
-			local widest = max(p.radius, q.radius)
+			local start, finish = part.sections[i], part.sections[i + 1]
+			local startAcross, startPast = toEdge(start.x, start.y)
+			local finishAcross, finishPast = toEdge(finish.x, finish.y)
+			local widest = max(start.radius, finish.radius)
 			beams[#beams + 1] = {
-				pa, ps, p.radius, p.top - top + STAND_OFF, qa, qs, q.radius, q.top - top + STAND_OFF,
+				startAcross, startPast, start.radius, start.top - top + STAND_OFF,
+				finishAcross, finishPast, finish.radius, finish.top - top + STAND_OFF,
 				-- the box nothing of it reaches out of, so a point outside is not measured against it
-				min(pa, qa) - widest, max(pa, qa) + widest, min(ps, qs) - widest, max(ps, qs) + widest,
+				min(startAcross, finishAcross) - widest, max(startAcross, finishAcross) + widest,
+				min(startPast, finishPast) - widest, max(startPast, finishPast) + widest,
 			}
-			reach = max(reach, ps + p.radius, qs + q.radius)
+			reach = max(reach, startPast + start.radius, finishPast + finish.radius)
 		end
 	end
 end
 
-local function bodyAt(a, s)
+local function bodyAt(across, past)
 	local height = 0
 	for i = 1, #beams do
-		local b = beams[i]
-		if a > b[9] and a < b[10] and s > b[11] and s < b[12] then
-			local da, ds = b[5] - b[1], b[6] - b[2]
-			local length2 = da * da + ds * ds
-			local t = length2 > 0 and clamp(((a - b[1]) * da + (s - b[2]) * ds) / length2, 0, 1) or 0
-			local ua, us = a - (b[1] + da * t), s - (b[2] + ds * t)
-			local radius = b[3] + (b[7] - b[3]) * t
-			local d2 = ua * ua + us * us
-			if d2 < radius * radius then
-				height = max(height, (b[4] + (b[8] - b[4]) * t) * sqrt(1 - d2 / (radius * radius)))
+		local beam = beams[i]
+		if across > beam[9] and across < beam[10] and past > beam[11] and past < beam[12] then
+			local runAcross, runPast = beam[5] - beam[1], beam[6] - beam[2]
+			local lengthSquared = runAcross * runAcross + runPast * runPast
+			local share = lengthSquared > 0 and clamp(((across - beam[1]) * runAcross + (past - beam[2]) * runPast) / lengthSquared, 0, 1) or 0
+			local offAcross, offPast = across - (beam[1] + runAcross * share), past - (beam[2] + runPast * share)
+			local radius = beam[3] + (beam[7] - beam[3]) * share
+			local distanceSquared = offAcross * offAcross + offPast * offPast
+			if distanceSquared < radius * radius then
+				height = max(height, (beam[4] + (beam[8] - beam[4]) * share) * sqrt(1 - distanceSquared / (radius * radius)))
 			end
 		end
 	end
@@ -178,13 +181,13 @@ end
 local last = min(foot, reach + 0.3)
 local grid = {}
 for i = 0, STATIONS do
-	local s = last * i / STATIONS
-	local lo, hi = sides(s)
-	if lo and hi - lo > 2 * EDGE_INSET then
-		local row = { s = s, lo = lo + EDGE_INSET, hi = hi - EDGE_INSET, a = {}, body = {}, cloth = {} }
+	local past = last * i / STATIONS
+	local low, high = sides(past)
+	if low and high - low > 2 * EDGE_INSET then
+		local row = { past = past, low = low + EDGE_INSET, high = high - EDGE_INSET, across = {}, body = {}, cloth = {} }
 		for j = 0, ACROSS do
-			row.a[j] = row.lo + (row.hi - row.lo) * j / ACROSS
-			row.body[j] = bodyAt(row.a[j], s)
+			row.across[j] = row.low + (row.high - row.low) * j / ACROSS
+			row.body[j] = bodyAt(row.across[j], past)
 		end
 		grid[#grid + 1] = row
 	end
@@ -197,10 +200,10 @@ end
 local lifts = {}
 for i = 1, #grid do
 	local row = grid[i]
-	local lift = { s = row.s, highest = 0 }
+	local lift = { past = row.past, highest = 0 }
 	for j = 0, ACROSS do
 		if row.body[j] > 0 then
-			lift[#lift + 1] = row.a[j]
+			lift[#lift + 1] = row.across[j]
 			lift[#lift + 1] = row.body[j]
 			lift.highest = max(lift.highest, row.body[j])
 		end
@@ -210,18 +213,18 @@ for i = 1, #grid do
 	end
 end
 local widestFall = max(fallLeft, fallRight)
-local function clothAt(a, s)
+local function clothAt(across, past)
 	local height = 0
 	for i = 1, #lifts do
 		local lift = lifts[i]
-		local ds = s - lift.s
-		if abs(ds) < (lift.highest - height) * widestFall then
-			local ds2 = ds * ds
+		local pastGap = past - lift.past
+		if abs(pastGap) < (lift.highest - height) * widestFall then
+			local pastGapSquared = pastGap * pastGap
 			for k = 1, #lift, 2 do
 				local body = lift[k + 1]
 				if body > height then
-					local da = a - lift[k]
-					local reached = body - sqrt(da * da + ds2) / (da > 0 and fallLeft or fallRight)
+					local acrossGap = across - lift[k]
+					local reached = body - sqrt(acrossGap * acrossGap + pastGapSquared) / (acrossGap > 0 and fallLeft or fallRight)
 					if reached > height then
 						height = reached
 					end
@@ -234,7 +237,7 @@ end
 for i = 1, #grid do
 	local row = grid[i]
 	for j = 0, ACROSS do
-		row.cloth[j] = clothAt(row.a[j], row.s)
+		row.cloth[j] = clothAt(row.across[j], row.past)
 	end
 end
 
@@ -242,7 +245,7 @@ end
 local function arch(row)
 	local first, lastUp
 	for j = 0, ACROSS do
-		if row.cloth[j] > EPS then
+		if row.cloth[j] > LEAST_RISE then
 			first, lastUp = first or j, j
 		end
 	end
@@ -252,16 +255,16 @@ local function arch(row)
 	local ring = {}
 	local function landing(up, down)
 		if down < 0 or down > ACROSS then
-			return row.a[up]
+			return row.across[up]
 		end
-		local t = row.cloth[up] / (row.cloth[up] - row.cloth[down])
-		return row.a[up] + (row.a[down] - row.a[up]) * t
+		local share = row.cloth[up] / (row.cloth[up] - row.cloth[down])
+		return row.across[up] + (row.across[down] - row.across[up]) * share
 	end
-	ring[#ring + 1] = { a = landing(first, first - 1), z = 0 }
+	ring[#ring + 1] = { across = landing(first, first - 1), z = 0 }
 	for j = first, lastUp do
-		ring[#ring + 1] = { a = row.a[j], z = row.cloth[j] }
+		ring[#ring + 1] = { across = row.across[j], z = row.cloth[j] }
 	end
-	ring[#ring + 1] = { a = landing(lastUp, lastUp + 1), z = 0 }
+	ring[#ring + 1] = { across = landing(lastUp, lastUp + 1), z = 0 }
 	return ring
 end
 
@@ -289,18 +292,23 @@ cloth:outline({ points = edge, closed = topEdgeAt == nil })
 if hang > 0 then
 	local area = 0
 	for i = 1, #flat do
-		local p, q = flat[i], flat[i % #flat + 1]
-		area = area + p.x * q.y - q.x * p.y
+		local corner, following = flat[i], flat[i % #flat + 1]
+		area = area + corner.x * following.y - following.x * corner.y
 	end
 	local turn = area >= 0 and 1 or -1
 	for i = 1, #flat do
 		if i ~= topEdgeAt then
-			local p, q = flat[i], flat[i % #flat + 1]
-			local ex, ey = q.x - p.x, q.y - p.y
-			local length = sqrt(ex * ex + ey * ey)
+			local corner, following = flat[i], flat[i % #flat + 1]
+			local sideX, sideY = following.x - corner.x, following.y - corner.y
+			local length = sqrt(sideX * sideX + sideY * sideY)
 			if length > 1e-4 then
-				local out = { x = ey * turn / length, y = -ex * turn / length, z = 0 }
-				local quad = { p, q, { x = q.x, y = q.y, z = top - hang }, { x = p.x, y = p.y, z = top - hang } }
+				local out = { x = sideY * turn / length, y = -sideX * turn / length, z = 0 }
+				local quad = {
+					corner,
+					following,
+					{ x = following.x, y = following.y, z = top - hang },
+					{ x = corner.x, y = corner.y, z = top - hang },
+				}
 				cloth:flat({ points = quad, color = clothColor, facing = out, tone = "face" })
 				cloth:outline({ points = quad, closed = true, facing = out })
 			end
@@ -315,30 +323,30 @@ local arches, firstArch = {}, nil
 for i = 1, #grid do
 	local ring = arch(grid[i])
 	if ring then
-		arches[#arches + 1] = { s = grid[i].s, ring = ring, lo = ring[1].a, hi = ring[#ring].a }
+		arches[#arches + 1] = { past = grid[i].past, ring = ring, low = ring[1].across, high = ring[#ring].across }
 	elseif #arches > 0 then
 		break
 	end
 end
 for _ = 1, 2 do
-	local lo, hi = {}, {}
+	local low, high = {}, {}
 	for i = 1, #arches do
 		local before, after = arches[max(i - 1, 1)], arches[min(i + 1, #arches)]
-		lo[i] = (before.lo + 2 * arches[i].lo + after.lo) / 4
-		hi[i] = (before.hi + 2 * arches[i].hi + after.hi) / 4
+		low[i] = (before.low + 2 * arches[i].low + after.low) / 4
+		high[i] = (before.high + 2 * arches[i].high + after.high) / 4
 	end
 	for i = 1, #arches do
-		arches[i].lo, arches[i].hi = lo[i], hi[i]
+		arches[i].low, arches[i].high = low[i], high[i]
 	end
 end
 for i = 1, #arches do
 	local ring = arches[i].ring
-	local from, span = ring[1].a, ring[#ring].a - ring[1].a
+	local from, span = ring[1].across, ring[#ring].across - ring[1].across
 	for k = 1, #ring do
-		ring[k].a = arches[i].lo + (arches[i].hi - arches[i].lo) * (span > 0 and (ring[k].a - from) / span or 0.5)
+		ring[k].across = arches[i].low + (arches[i].high - arches[i].low) * (span > 0 and (ring[k].across - from) / span or 0.5)
 	end
 end
-if #arches > 0 and arches[1].s == 0 then
+if #arches > 0 and arches[1].past == 0 then
 	firstArch = arches[1].ring
 end
 if #arches >= 2 then
@@ -346,17 +354,17 @@ if #arches >= 2 then
 	for i = 1, #arches do
 		local points = {}
 		for k = 1, #arches[i].ring do
-			points[k] = point(arches[i].ring[k].a, arches[i].s, top + arches[i].ring[k].z)
+			points[k] = point(arches[i].ring[k].across, arches[i].past, top + arches[i].ring[k].z)
 		end
 		rings[i] = points
 	end
 	local tip = arches[#arches]
-	local middle = (tip.lo + tip.hi) / 2
+	local middle = (tip.low + tip.high) / 2
 	for step, shrink in ipairs({ 0.94, 0.8, 0.55 }) do
-		local s = min(tip.s + 0.02 * step, foot)
+		local past = min(tip.past + 0.02 * step, foot)
 		local points = {}
 		for k = 1, #tip.ring do
-			points[k] = point(middle + (tip.ring[k].a - middle) * shrink, s, top + tip.ring[k].z * shrink)
+			points[k] = point(middle + (tip.ring[k].across - middle) * shrink, past, top + tip.ring[k].z * shrink)
 		end
 		rings[#rings + 1] = points
 	end
@@ -368,32 +376,37 @@ end
 if firstArch then
 	local hole = {}
 	for k = 1, #firstArch do
-		hole[#hole + 1] = point(firstArch[k].a, 0, top + firstArch[k].z)
+		hole[#hole + 1] = point(firstArch[k].across, 0, top + firstArch[k].z)
 	end
-	hole[#hole + 1] = point(firstArch[1].a, -0.05, top)
-	hole[#hole + 1] = point(firstArch[#firstArch].a, -0.05, top)
-	cloth:cut({ points = hole, facing = { x = -fx, y = -fy, z = 0 } })
+	hole[#hole + 1] = point(firstArch[1].across, -0.05, top)
+	hole[#hole + 1] = point(firstArch[#firstArch].across, -0.05, top)
+	cloth:cut({ points = hole, facing = { x = -feetX, y = -feetY, z = 0 } })
 end
 
 -- 5. The band along the top edge, flat across the sheet and over him where the cloth rises, and the top
 --    edge's own line.
-local lo, hi = sides(0)
-if lo then
-	local along = { { a = lo, z = 0 } }
+local low, high = sides(0)
+if low then
+	local along = { { across = low, z = 0 } }
 	for k = 1, #(firstArch or {}) do
 		along[#along + 1] = firstArch[k]
 	end
-	along[#along + 1] = { a = hi, z = 0 }
+	along[#along + 1] = { across = high, z = 0 }
 	local line = {}
 	for k = 1, #along do
-		line[k] = point(along[k].a, 0, top + along[k].z)
+		line[k] = point(along[k].across, 0, top + along[k].z)
 	end
 	if hemWidth > 0 then
 		for k = 1, #along - 1 do
-			local p, q = along[k], along[k + 1]
-			if q.a - p.a > 1e-4 then
+			local start, finish = along[k], along[k + 1]
+			if finish.across - start.across > 1e-4 then
 				cloth:flat({
-					points = { line[k], line[k + 1], point(q.a, hemWidth, top + q.z), point(p.a, hemWidth, top + p.z) },
+					points = {
+						line[k],
+						line[k + 1],
+						point(finish.across, hemWidth, top + finish.z),
+						point(start.across, hemWidth, top + start.z),
+					},
 					color = hemColor,
 					lod = hemLod,
 				})
@@ -405,23 +418,23 @@ end
 
 -- 6. A crease or two, running from beside him out toward the mattress's edge and the foot.
 local creaseColor = rgba(lib.color.shade(base, 0.72))
-local creases = 1 + (rand() < 0.6 and 1 or 0)
-local side = rand() < 0.5 and -1 or 1
+local creases = 1 + (random() < 0.6 and 1 or 0)
+local side = random() < 0.5 and -1 or 1
 for _ = 1, creases do
-	local s0 = last * uniform(0.25, 0.6)
-	local lo, hi = sides(s0)
-	local s1 = min(s0 + uniform(0.18, 0.4), foot - 0.05)
-	local lo1, hi1 = sides(s1)
-	if lo and lo1 then
-		local a0 = side * uniform(0.1, 0.16)
-		local a1 = side > 0 and min(hi, hi1) - uniform(0.05, 0.1) or max(lo, lo1) + uniform(0.05, 0.1)
+	local startPast = last * uniform(0.25, 0.6)
+	local low, high = sides(startPast)
+	local endPast = min(startPast + uniform(0.18, 0.4), foot - 0.05)
+	local endLow, endHigh = sides(endPast)
+	if low and endLow then
+		local startAcross = side * uniform(0.1, 0.16)
+		local endAcross = side > 0 and min(high, endHigh) - uniform(0.05, 0.1) or max(low, endLow) + uniform(0.05, 0.1)
 		local bend = uniform(-0.03, 0.03)
 		local points = {}
 		for k = 0, 4 do
-			local t = k / 4
-			local a = a0 + (a1 - a0) * t
-			local s = s0 + (s1 - s0) * t + bend * 4 * t * (1 - t)
-			points[#points + 1] = point(a, s, top + clothAt(a, s) + 0.002)
+			local share = k / 4
+			local across = startAcross + (endAcross - startAcross) * share
+			local past = startPast + (endPast - startPast) * share + bend * 4 * share * (1 - share)
+			points[#points + 1] = point(across, past, top + clothAt(across, past) + 0.002)
 		end
 		cloth:line({ points = points, color = creaseColor, width = 0.012, lod = foldLod })
 	end
