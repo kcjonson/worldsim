@@ -1133,8 +1133,7 @@ namespace assets {
 			builder.hulls = std::move(cut.hulls);
 			result.slices = std::move(cut.slices);
 			result.hullSlices = std::move(cut.hullSlices);
-		}
-		if (builder.work.positions.size() > std::numeric_limits<uint16_t>::max()) {
+		} else if (builder.work.positions.size() > std::numeric_limits<uint16_t>::max()) {
 			result.error = "the figure's mesh has " + std::to_string(builder.work.positions.size()) + " vertices, past the 65,535 one mesh holds";
 			return result;
 		}
@@ -1161,13 +1160,21 @@ namespace assets {
 				outline.build();
 				result.outlineHulls = std::move(outline.hulls);
 				if (sliced) {
-					// The reference level's hulls, each in the slice of this level's mesh that is keyed as its own is.
+					// The reference level's hulls, each in the slice of this level's mesh that is keyed as its own is. A
+					// part this level leaves out may be alone at its place: its hull goes with the last slice this
+					// level draws no later than there, or with the first.
 					SlicedFigure cut = sliceFigure(outline.work, result.outlineHulls, outline.pieces, *args.seat, args.view);
 					result.outlineHulls = std::move(cut.hulls);
 					result.hullSlices.clear();
 					for (const uint32_t slice : cut.hullSlices) {
-						const auto same = std::ranges::find_if(result.slices, [&](const FigureSlice& mine) { return mine.sameKey(cut.slices[slice]); });
-						result.hullSlices.push_back(static_cast<uint32_t>(same != result.slices.end() ? same - result.slices.begin() : 0));
+						uint32_t mine = 0;
+						for (uint32_t drawn = 0; drawn < result.slices.size() && result.slices[drawn].notAfter(cut.slices[slice]); ++drawn) {
+							mine = drawn;
+							if (result.slices[drawn].sameKey(cut.slices[slice])) {
+								break;
+							}
+						}
+						result.hullSlices.push_back(mine);
 					}
 				}
 			}

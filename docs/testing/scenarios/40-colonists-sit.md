@@ -49,10 +49,12 @@ Step 1 is the asset manager (`asset-manager --background`, port 8070).
 ### Selected
 
 11. Zoom 15. Select a sitter at 0 (`/api/dev/select?colonist=<id>`): the yellow line runs round his whole shape with no gap. Select the one at 180: the line runs round his head, shoulders, and arms, and stops where the chair's rail covers him; no yellow is drawn over the rail or the posts.
-12. Click a sitter's head: he is selected. Click the rail in front of a sitter who faces away: the chair is selected, not he.
+12. Click a sitter's head: he is selected. Click the rail in front of a sitter who faces away: the chair is selected, not he. Click his back just above the rail: he is selected.
 
 ### Getting up
 
 13. `speed=1` with one hungry colonist and one chair, a screenshot as often as they come: he walks to the chair, is seated on it facing its front in the next frame he is seen, eats, then stands in front of it and walks off. In no frame is he drawn whole over the chair's back while it is toward you, or under its seat.
 14. A Traveller has his pack again once he stands.
-15. Exit the game.
+15. With the clock stopped and a sitter at turn 0, spawn a colonist a quarter metre to the side of the chair's middle and 0.28 m before it (`/api/dev/colonist?at=<x+0.22>,<y+0.28>`), between the chair's front and the sitter's feet, and another 0.7 m before it: the first is drawn over the chair and under the sitter, the second over the sitter's feet.
+16. With six sitters in view set the camera's zoom to 4 and back to 15: all six are drawn at both zooms and in every screenshot between, and `/api/state?what=uprights` shows `meshesRebuilt` at 1 or 0.
+17. Exit the game.

@@ -35,10 +35,13 @@ namespace assets {
 			if (!(std::abs(x) <= kReach && std::abs(y) <= kReach)) {
 				return std::nullopt;
 			}
-			// A mesh has under 65,536 vertices (buildFigureMesh), so its colours never outrun a 16-bit place.
 			const cedar::Color& color = mesh.mesh.colors[index];
 			const auto [place, added] = places.try_emplace({color.r, color.g, color.b, color.a}, static_cast<uint16_t>(packed.palette.size()));
 			if (added) {
+				// A colour's place is 16 bits.
+				if (packed.palette.size() > std::numeric_limits<uint16_t>::max()) {
+					return std::nullopt;
+				}
 				packed.palette.push_back(color);
 			}
 			packed.vertices.push_back({.x = static_cast<int16_t>(x), .y = static_cast<int16_t>(y), .color = place->second});

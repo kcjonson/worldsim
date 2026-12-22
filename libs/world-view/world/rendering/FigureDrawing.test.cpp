@@ -6,6 +6,8 @@
 #include "DynamicEntityRenderSystem.h"
 
 #include <assets/AssetRegistry.h>
+#include <assets/ItemView.h>
+#include <assets/TurnQuanta.h>
 #include <assets/ViewConfig.h>
 #include <ecs/ColliderEntityIndex.h>
 #include <ecs/EntityPosition.h>
@@ -51,6 +53,7 @@ namespace {
 			std::filesystem::copy(repo / "world" / "creatures" / "Human", temporary.path() / "Human");
 			std::filesystem::copy(repo / "world" / "garments", temporary.path() / "garments", std::filesystem::copy_options::recursive);
 			std::filesystem::copy(repo / "world" / "beds" / "StrawBed", temporary.path() / "StrawBed");
+			std::filesystem::copy(repo / "world" / "furniture" / "Chair", temporary.path() / "Chair");
 			std::filesystem::copy(repo / "world" / "flora" / "BerryBush", temporary.path() / "BerryBush");
 			ASSERT_TRUE(assets::GameViewConfig::Get().loadFromFile(repo / "config", assets::kViewConfigFile));
 			assets::AssetRegistry& registry = assets::AssetRegistry::Get();
@@ -123,6 +126,37 @@ namespace {
 			target.position = at;
 		}
 
+		/// Puts a Wooden Chair at `at`, turned `turnRadians`, and seats `sitter` in it. The world's PlacedItemSystem
+		/// must know the chair.
+		ecs::EntityID seatedInAChairAt(ecs::EntityID sitter, world::WorldPoint at, float turnRadians) {
+			const ecs::EntityID chair = world.createEntity();
+			ecs::setPosition(world, chair, at);
+			world.addComponent<ecs::Rotation>(chair, ecs::Rotation{turnRadians});
+			world.addComponent<ecs::Appearance>(chair, ecs::Appearance{"Chair", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			ecs::setPosition(world, sitter, at + glm::vec2{-0.7F * std::sin(turnRadians), 0.7F * std::cos(turnRadians)});
+			world.addComponent<ecs::Action>(sitter, ecs::Action{});
+			world.addComponent<ecs::Task>(sitter, ecs::Task{});
+			world.getComponent<ecs::Action>(sitter)->values = &eating;
+			world.getComponent<ecs::Task>(sitter)->state = ecs::TaskState::Arrived;
+			ecs::ChainTarget& target = world.getComponent<ecs::Task>(sitter)->chain.stepTarget;
+			const uint32_t	  defNameId = assets::AssetRegistry::Get().getDefNameId("Chair");
+			target.identity = ecs::placeKey(at, defNameId);
+			target.defNameId = defNameId;
+			target.position = at;
+			return chair;
+		}
+
+		/// The depth keys of the records the last frame drew a figure at `ground` with, in stream order.
+		[[nodiscard]] std::vector<float> figureKeysAt(glm::vec2 ground) {
+			std::vector<float> keys;
+			for (const assets::EntitySprite& sprite : render.getRenderData()) {
+				if (sprite.figureMesh != nullptr && glm::distance(sprite.position, ground) < 0.2F) {
+					keys.push_back(sprite.anchorY);
+				}
+			}
+			return keys;
+		}
+
 		[[nodiscard]] ecs::AnimationState& animation() { return *world.getComponent<ecs::AnimationState>(colonist); }
 		void walking(glm::vec2 velocity) { world.getComponent<ecs::Velocity>(colonist)->value = velocity; }
 		void asleepWhereHeStands() {
@@ -139,6 +173,7 @@ namespace {
 		worldview::DynamicEntityRenderSystem& render = world.registerSystem<worldview::DynamicEntityRenderSystem>();
 		ecs::EntityID						  colonist = ecs::kInvalidEntity;
 		ecs::ActionValues					  sleeping{.asleep = true, .motion = "sleep"};
+		ecs::ActionValues					  eating{.motion = "eat"};
 	};
 
 } // namespace
@@ -830,4 +865,158 @@ TEST_F(FigureDrawingTest, AStandingFigureBesideABushIsKeyedAfterItFromItsMiddleF
 	EXPECT_EQ(figures.placed(nearer)->anchorY, std::nextafter(bushKey, 1.0F));
 	EXPECT_EQ(figures.placed(further)->anchorY, figures.placed(further)->position.y);
 	EXPECT_EQ(figures.placed(clear)->anchorY, figures.placed(clear)->position.y);
+}
+
+// Seated in a chair he is a record a slice, each at a key of its own among the chair's strips (section 5.9). The keys
+// are his mesh's own: with the camera gone, him up again and the chair taken away, he is still found where he was drawn.
+TEST_F(FigureDrawingTest, ASitterIsARecordASliceAndOutlivesHisChair) {
+	world.registerSystem<ecs::PlacedItemSystem>();
+	world.registerSystem<InstalledItems>();
+	render.setVisibleGround({-5.0F, -5.0F}, {25.0F, 5.0F});
+	const world::WorldPoint at = kLanding + glm::vec2{10.0F, 0.0F};
+	const ecs::EntityID		chair = seatedInAChairAt(colonist, at, 2.6F);
+	world.update(kFrameSeconds);
+	EXPECT_EQ(animation().clip, "sit");
+	const std::vector<float> keys = figureKeysAt({10.0F - 0.06F * std::sin(2.6F), 0.06F * std::cos(2.6F)});
+	ASSERT_GT(keys.size(), 1U) << "facing away, part of him is before the chair's back and part after its seat";
+	std::vector<float> sorted = keys;
+	std::ranges::sort(sorted);
+	EXPECT_EQ(std::ranges::adjacent_find(sorted), sorted.end()) << "no two slices at one key";
+	const worldview::FigureDrawing& figures = render.figureDrawing();
+	EXPECT_EQ(figures.placed(colonist)->anchorY, sorted.back());
+
+	render.setVisibleGround({100.0F, -5.0F}, {110.0F, 5.0F});
+	world.getComponent<ecs::Task>(colonist)->state = ecs::TaskState::Pending;
+	world.destroyEntity(chair);
+	for (int later = 0; later < 3; ++later) {
+		world.update(kFrameSeconds);
+		ASSERT_TRUE(figures.placed(colonist).has_value());
+		EXPECT_EQ(figures.placed(colonist)->anchorY, sorted.back()) << "out of view he keeps the mesh he sat in, and its keys";
+	}
+}
+
+// A sitter who holds a mesh cut for his seat waits his turn for another detail level, as a stander does: one build a
+// frame. The frame he sits down his mesh is built whatever the frame has built.
+TEST_F(FigureDrawingTest, SittersWaitTheirTurnForAnotherDetailLevel) {
+	world.registerSystem<ecs::PlacedItemSystem>();
+	world.registerSystem<InstalledItems>();
+	render.setScreenDensity(24.0F);
+	std::vector<ecs::EntityID> sitters{colonist};
+	for (int more = 0; more < 3; ++more) {
+		sitters.push_back(add({0.0F, 0.0F}));
+	}
+	for (size_t index = 0; index < sitters.size(); ++index) {
+		// Each his own body, so no two share a mesh.
+		const assets::BodyParameters& base = human->figure->body.base;
+		world.addComponent<ecs::Body>(
+			sitters[index],
+			ecs::Body{.height = 1.6F + 0.08F * static_cast<float>(index), .legs = base.legs, .shoulders = base.shoulders, .hips = base.hips,
+					  .girth = base.girth, .muscle = base.muscle, .chest = base.chest, .head = base.head, .skin = 0, .hairColor = 0, .hairStyle = 0,
+					  .beard = assets::Beard::None}
+		);
+		static_cast<void>(seatedInAChairAt(sitters[index], kLanding + glm::vec2{10.0F + 3.0F * static_cast<float>(index), 0.0F}, 0.7F));
+	}
+	world.update(kFrameSeconds);
+	EXPECT_EQ(render.figureCounters().meshesRebuilt, 4U) << "sitting down is never put off";
+	render.setScreenDensity(96.0F);
+	uint32_t built = 0;
+	for (int frames = 0; frames < 4; ++frames) {
+		world.update(kFrameSeconds);
+		EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U) << "frame " << frames;
+		built += render.figureCounters().meshesRebuilt;
+		for (const ecs::EntityID sitter : sitters) {
+			EXPECT_TRUE(render.figureDrawing().placed(sitter).has_value()) << "drawn meanwhile with the mesh he holds";
+		}
+	}
+	EXPECT_EQ(built, 4U);
+	world.update(kFrameSeconds);
+	EXPECT_EQ(render.figureCounters().meshesRebuilt, 0U);
+	EXPECT_EQ(render.figureCounters().meshesDeferred, 0U);
+}
+
+// Two sitters on chairs in a row, at one y and one turn: their chairs' strips share keys, and every slice of the two
+// still has a key of its own, so one's outline is never under the other.
+TEST_F(FigureDrawingTest, SittersInARowShareNoSliceKey) {
+	world.registerSystem<ecs::PlacedItemSystem>();
+	world.registerSystem<InstalledItems>();
+	const ecs::EntityID other = add({0.0F, 0.0F});
+	static_cast<void>(seatedInAChairAt(colonist, kLanding + glm::vec2{10.0F, 0.0F}, 2.6F));
+	static_cast<void>(seatedInAChairAt(other, kLanding + glm::vec2{10.6F, 0.0F}, 2.6F));
+	world.update(kFrameSeconds);
+	std::vector<float> keys;
+	for (const assets::EntitySprite& sprite : render.getRenderData()) {
+		if (sprite.figureMesh != nullptr) {
+			keys.push_back(sprite.anchorY);
+		}
+	}
+	ASSERT_GT(keys.size(), 3U);
+	std::ranges::sort(keys);
+	EXPECT_EQ(std::ranges::adjacent_find(keys), keys.end());
+}
+
+// Facing the viewer his legs reach out before the chair. What of him is after the whole chair is keyed where his feet
+// stand, so someone standing between his feet and the chair's front is drawn before his legs and after the chair.
+TEST_F(FigureDrawingTest, ASittersLegsAreKeyedWhereTheyStand) {
+	world.registerSystem<ecs::PlacedItemSystem>();
+	world.registerSystem<InstalledItems>();
+	static_cast<void>(seatedInAChairAt(colonist, kLanding + glm::vec2{10.0F, 0.0F}, 0.0F));
+	const ecs::EntityID passer = add({10.5F, 0.3F});
+	world.update(kFrameSeconds);
+	float chairFront = std::numeric_limits<float>::lowest();
+	for (const assets::EntitySprite& sprite : render.getRenderData()) {
+		if (sprite.itemLayout != nullptr) {
+			chairFront = std::max(chairFront, sprite.anchorY);
+		}
+	}
+	const worldview::FigureDrawing& figures = render.figureDrawing();
+	const float						sitter = figures.placed(colonist)->anchorY;
+	const float						standing = figures.placed(passer)->anchorY;
+	EXPECT_GT(sitter, 0.3F) << "his feet are well before the chair's front edge";
+	EXPECT_LT(chairFront, standing);
+	EXPECT_LT(standing, sitter);
+}
+
+// A click where the chair's back is drawn over a sitter who faces away is on the chair, not on him; his head, over
+// the rail, is his.
+TEST_F(FigureDrawingTest, AClickOnTheRailOverASittersBackIsNotOnHim) {
+	world.registerSystem<ecs::PlacedItemSystem>();
+	world.registerSystem<InstalledItems>();
+	const world::WorldPoint at = kLanding + glm::vec2{10.0F, 0.0F};
+	static_cast<void>(seatedInAChairAt(colonist, at, kPi));
+	world.update(kFrameSeconds);
+	worldview::FigureDrawing& figures = render.figureDrawing();
+	const auto				  placed = figures.placed(colonist);
+	ASSERT_TRUE(placed.has_value());
+	EXPECT_TRUE(figures.covers(colonist, placed->origin + placed->crown + glm::vec2{0.0F, 0.06F})) << "his head";
+
+	assets::AssetRegistry&		   registry = assets::AssetRegistry::Get();
+	const assets::AssetDefinition* chair = registry.getDefinition("Chair");
+	const uint32_t				   quanta = assets::turnQuantaFromRadians(kPi);
+	const assets::ItemLayout*	   layout = registry.stripLayout(registry.templateId("Chair", {}), quanta);
+	const auto regions = assets::stripRegions(*chair->parts, layout->layout, assets::turnRadiansFromQuanta(quanta), assets::GameViewConfig::Get().config());
+	// The last strip is the back, nearest the viewer at this turn: nothing of him is drawn over it but his head and
+	// shoulders, which are above it on the screen.
+	int onTheBack = 0;
+	for (int column = -4; column <= 4; ++column) {
+		for (int row = 0; row < 40; ++row) {
+			const glm::vec2 local{0.05F * static_cast<float>(column), 0.2F - 0.01F * static_cast<float>(row)};
+			if (assets::distanceOutsideStrip(regions.back(), local) <= 0.0F) {
+				++onTheBack;
+				EXPECT_FALSE(figures.covers(colonist, at + local)) << local.x << ", " << local.y;
+			}
+		}
+	}
+	EXPECT_GT(onTheBack, 20);
+}
+
+// A chair whose use pose seats a creature names the part he sits on.
+TEST_F(FigureDrawingTest, ASeatWithNoPartToSitOnIsRefused) {
+	const auto refused = [] {
+		return std::ranges::any_of(assets::AssetRegistry::Get().getValidationReport().issues, [](const assets::ValidationIssue& issue) {
+			return issue.defName == "Chair" && issue.message.find("so it needs on, the part he sits on") != std::string::npos;
+		});
+	};
+	EXPECT_FALSE(refused());
+	rewrite("Chair/Chair.xml", " on=\"seat\"", "");
+	EXPECT_TRUE(refused());
 }

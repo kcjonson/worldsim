@@ -621,10 +621,9 @@ namespace worldview {
 		const size_t firstIndex = animIndices.size();
 		animIndices.resize(firstIndex + run.indexCount);
 		uint16_t* indexOut = animIndices.data() + firstIndex;
-		// A slice's indices count from the mesh's first vertex, and its own vertices are a run of them.
-		const uint32_t base = animVertexBase - run.firstVertex;
+		// A slice's indices count from its own first vertex (FigureSlice).
 		for (const uint16_t index : std::span(mesh.indices).subspan(run.firstIndex, run.indexCount)) {
-			*indexOut++ = static_cast<uint16_t>(base + index);
+			*indexOut++ = static_cast<uint16_t>(animVertexBase + index);
 		}
 		animVertexBase += run.vertexCount;
 	}

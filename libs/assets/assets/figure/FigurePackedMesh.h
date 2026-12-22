@@ -53,7 +53,7 @@ namespace assets {
 	};
 
 	/// `mesh` packed, its outline hulls left behind. None for a mesh with a vertex further from the origin than the
-	/// steps reach.
+	/// steps reach, or with more colours than a vertex's 16-bit place names.
 	[[nodiscard]] std::optional<PackedFigureMesh> packFigureMesh(const FigureMesh& mesh);
 
 } // namespace assets

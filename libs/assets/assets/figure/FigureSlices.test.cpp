@@ -9,11 +9,14 @@
 #include "assets/TurnQuanta.h"
 #include "assets/figure/Figure.test.h"
 #include "assets/figure/FigureMesh.h"
+#include "assets/figure/FigurePackedMesh.h"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <limits>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -89,7 +92,7 @@ namespace {
 			for (const FigureSlice& slice : built.slices) {
 				for (size_t triangle = slice.firstIndex; triangle + 2 < slice.firstIndex + slice.indexCount; triangle += 3) {
 					const auto corner = [&](size_t which) {
-						const cedar::Vec2 vertex = built.mesh.vertices[built.mesh.indices[triangle + which]];
+						const cedar::Vec2 vertex = built.mesh.vertices[slice.firstVertex + built.mesh.indices[triangle + which]];
 						return glm::vec2{vertex.x, vertex.y};
 					};
 					const auto side = [&](glm::vec2 from, glm::vec2 to) {
@@ -110,6 +113,65 @@ namespace {
 		/// The middle of his chest on the screen: his origin is under his root, which is a thigh's thickness over the seat.
 		[[nodiscard]] glm::vec2 chest() const {
 			return {0.0F, -human->view.heightRatio * (*chair->usePose->restTopMeters + 0.35F)};
+		}
+
+		struct Largest {
+			size_t		vertices = 0;
+			size_t		slice = 0;
+			size_t		slices = 0;
+			int			degrees = 0;
+			int			corner = 0;
+			std::string outfit;
+		};
+
+		/// The body at a corner of the ranges: bit 0 its height, 1 its legs, 2 its girth and muscle, 3 its hips.
+		[[nodiscard]] static FigureBody bodyAt(int corner) {
+			const BodyRanges& ranges = human->figure->body.ranges;
+			const auto		  end = [&](int bit, const BodyRange& range) { return (corner >> bit & 1) != 0 ? range.most() : range.least(); };
+			BodyParameters	  parameters = human->figure->body.base;
+			parameters.height = end(0, ranges.height);
+			parameters.legs = end(1, ranges.legs);
+			parameters.girth = end(2, ranges.girth);
+			parameters.muscle = end(2, ranges.muscle);
+			parameters.hips = end(3, ranges.hips);
+			return resolveBody(*human->figure, parameters);
+		}
+
+		/// The most vertices the sitter at a body corner in `outfit` has at `level` over the chair's turns `turns`,
+		/// in degrees, and the most one slice of his has. Every build succeeds.
+		[[nodiscard]] Largest largest(int corner, const std::string& outfit, uint8_t level, std::span<const int> turns) const {
+			const FigureBody			  body = bodyAt(corner);
+			const std::vector<FigureWorn> worn = human->wearing(outfit);
+			Largest						  most;
+			for (const int degrees : turns) {
+				const uint32_t	  quanta = turnQuantaFromDegrees(degrees);
+				const float		  turn = turnRadiansFromQuanta(quanta);
+				const StripLayout layout = stripLayout(*chair, quanta, human->view);
+				const FigureSeat  seat = figureSeat(*chair->parts, layout, turn, -turnedPoint(*chair->usePose->point, turn));
+				const FigureMesh  built = buildFigureMesh({
+					 .figure = *human->figure,
+					 .body = body,
+					 .outfit = worn,
+					 .clip = *human->figure->clip("sit"),
+					 .turnRadians = turn,
+					 .pins = {.restTop = *chair->usePose->restTopMeters},
+					 .seat = &seat,
+					 .level = level,
+					 .view = human->view,
+				 });
+				EXPECT_TRUE(built.error.empty()) << outfit << " corner " << corner << " at " << degrees << ": " << built.error;
+				EXPECT_TRUE(packFigureMesh(built).has_value()) << outfit << " corner " << corner << " at " << degrees;
+				for (const FigureSlice& slice : built.slices) {
+					EXPECT_LE(slice.vertexCount, kMostSliceVertices);
+					most.slice = std::max<size_t>(most.slice, slice.vertexCount);
+				}
+				most.slices = std::max(most.slices, built.slices.size());
+				if (built.mesh.vertices.size() > most.vertices) {
+					most.vertices = built.mesh.vertices.size();
+					most.degrees = degrees;
+				}
+			}
+			return most;
 		}
 
 		static HumanFigure*	   human;
@@ -151,18 +213,19 @@ TEST_F(FigureSlicesTest, ASeatedFigureAtTwentyFourTurnsIsSlicesInStripOrder) {
 			if (slice > 0) {
 				const FigureSlice& last = built.mesh.slices[slice - 1];
 				EXPECT_FALSE(mine.before);
-				EXPECT_TRUE(last.layoutStrip < mine.layoutStrip || (last.layoutStrip == mine.layoutStrip && last.before))
-					<< "slice " << slice << " at " << step * 15;
+				EXPECT_TRUE(last.notAfter(mine) && !last.sameKey(mine)) << "slice " << slice << " at " << step * 15;
+				EXPECT_FALSE(last.afterItem);
 			}
+			EXPECT_EQ(mine.anchorLocalY, built.layout.strips[mine.layoutStrip].anchorLocalY);
 			EXPECT_LT(mine.layoutStrip, built.layout.strips.size());
 			EXPECT_FALSE(built.layout.strips[mine.layoutStrip].flat);
 			// Each slice is its own run of the mesh, so a record draws it alone.
 			EXPECT_EQ(mine.firstIndex, nextIndex);
 			EXPECT_EQ(mine.firstVertex, nextVertex);
 			EXPECT_GT(mine.indexCount, 0U);
+			// Its indices count from its own first vertex.
 			for (uint32_t index = mine.firstIndex; index < mine.firstIndex + mine.indexCount; ++index) {
-				ASSERT_GE(built.mesh.mesh.indices[index], mine.firstVertex);
-				ASSERT_LT(built.mesh.mesh.indices[index], mine.firstVertex + mine.vertexCount);
+				ASSERT_LT(built.mesh.mesh.indices[index], mine.vertexCount);
 			}
 			nextIndex += mine.indexCount;
 			nextVertex += mine.vertexCount;
@@ -176,29 +239,18 @@ TEST_F(FigureSlicesTest, ASeatedFigureAtTwentyFourTurnsIsSlicesInStripOrder) {
 	}
 }
 
-// Cut, the heaviest body in the fullest outfits still fits one mesh at the finest level, at every turn.
-TEST_F(FigureSlicesTest, TheHeaviestSitterFitsOneMeshAtEveryTurn) {
-	const FigureBody heavy = human->built(1.0F, 1.0F);
-	for (const char* outfit : {"Coat", "Guard", "Jacket"}) {
-		const std::vector<FigureWorn> worn = human->wearing(outfit);
-		for (int step = 0; step < 24; ++step) {
-			const uint32_t	  quanta = turnQuantaFromDegrees(step * 15.0 + 5.0);
-			const float		  turn = turnRadiansFromQuanta(quanta);
-			const StripLayout layout = stripLayout(*chair, quanta, human->view);
-			const FigureSeat  seat = figureSeat(*chair->parts, layout, turn, -turnedPoint(*chair->usePose->point, turn));
-			const FigureMesh  built = buildFigureMesh({
-				 .figure = *human->figure,
-				 .body = heavy,
-				 .outfit = worn,
-				 .clip = *human->figure->clip("sit"),
-				 .turnRadians = turn,
-				 .pins = {.restTop = *chair->usePose->restTopMeters},
-				 .seat = &seat,
-				 .level = static_cast<uint8_t>(human->figure->detailLevels.size() - 1),
-				 .view = human->view,
-			 });
-			EXPECT_TRUE(built.error.empty()) << outfit << " at " << step * 15 + 5 << ": " << built.error;
-			EXPECT_LT(built.mesh.vertices.size(), 60000U) << outfit << " at " << step * 15 + 5;
+// No slice has more vertices than a record's indices reach, and the whole mesh packs. A sweep of every body corner in
+// every outfit at twelve turns, and of the worst of those at every degree and every level, found the most vertices on
+// a tall heavy body in the Jacket with the chair at 224 degrees: 32,197 in all, and 12,386 in one slice. The heavy
+// corners and the full outfits are here at that turn.
+TEST_F(FigureSlicesTest, TheHeaviestSittersSlicesAreWellInsideASlicesVertices) {
+	const uint8_t		   finest = static_cast<uint8_t>(human->figure->detailLevels.size() - 1);
+	const std::vector<int> turns = {224, 217, 0};
+	for (const int corner : {5, 13, 15}) {
+		for (const char* outfit : {"Jacket", "Coat", "Guard"}) {
+			const Largest here = largest(corner, outfit, finest, turns);
+			EXPECT_LT(here.slice, kMostSliceVertices / 2) << outfit << " corner " << corner;
+			EXPECT_LT(here.vertices, kMostSliceVertices) << outfit << " corner " << corner;
 		}
 	}
 }
@@ -263,4 +315,66 @@ TEST_F(FigureSlicesTest, TheOutlineIsCutAmongTheSlices) {
 	for (const glm::vec2 point : lines[0].front()) {
 		EXPECT_LE(point.x, 1.0e-5F);
 	}
+}
+
+namespace {
+
+	/// A seat of one strip in every column, its part standing at the origin.
+	FigureSeat oneStripSeat() {
+		return {.strips = {{.layoutStrip = 0,
+							.anchorLocalY = 0.0F,
+							.minX = -std::numeric_limits<float>::infinity(),
+							.maxX = std::numeric_limits<float>::infinity(),
+							.proxies = {{.point = {0.0F, 0.0F, 0.2F}, .radius = 0.1F}}}}};
+	}
+
+} // namespace
+
+// What is drawn at one place and has more vertices than a slice holds is more than one slice there, each with its own
+// vertices and indices, so no figure has a mesh too large to draw.
+TEST(FigureSlices, APlacePastASlicesVerticesIsMoreThanOneSlice) {
+	TriangleWork work;
+	for (int triangle = 0; triangle < 100; ++triangle) {
+		const float x = 0.001F * static_cast<float>(triangle);
+		for (const glm::vec2 corner : {glm::vec2{x, -0.1F}, glm::vec2{x + 0.0005F, -0.1F}, glm::vec2{x, -0.11F}}) {
+			work.indices.push_back(work.add(corner, cedar::Color::white()));
+		}
+	}
+	const std::vector<SlicePiece> pieces = {{.proxies = {{.point = {0.0F, 0.1F, 0.2F}, .radius = 0.1F}}, .firstIndex = 0, .indexCount = work.indices.size()}};
+	const SlicedFigure			  sliced = sliceFigure(work, {}, pieces, oneStripSeat(), loadHumanFigure().view, 50);
+	ASSERT_EQ(sliced.slices.size(), 7U) << "sixteen triangles a slice, 48 vertices";
+	size_t triangles = 0;
+	for (const FigureSlice& slice : sliced.slices) {
+		EXPECT_TRUE(slice.sameKey(sliced.slices.front()));
+		EXPECT_TRUE(slice.afterItem) << "nearer than the strip";
+		EXPECT_LE(slice.vertexCount, 50U);
+		for (uint32_t index = slice.firstIndex; index < slice.firstIndex + slice.indexCount; ++index) {
+			ASSERT_LT(sliced.work.indices[index], slice.vertexCount);
+		}
+		triangles += slice.indexCount / 3;
+	}
+	EXPECT_EQ(triangles, 100U);
+	EXPECT_EQ(sliced.work.positions.size(), 300U);
+}
+
+// A piece that paints nowhere (a hull with no points, a triangle with no numbers) holds nothing under it: what is
+// painted after it keeps its own place.
+TEST(FigureSlices, APieceThatPaintsNowhereRaisesNothing) {
+	TriangleWork work;
+	const float	 none = std::numeric_limits<float>::quiet_NaN();
+	for (const glm::vec2 corner : {glm::vec2{none, none}, glm::vec2{none, none}, glm::vec2{none, none}}) {
+		work.indices.push_back(work.add(corner, cedar::Color::white()));
+	}
+	for (const glm::vec2 corner : {glm::vec2{0.0F, -0.1F}, glm::vec2{0.1F, -0.1F}, glm::vec2{0.0F, -0.2F}}) {
+		work.indices.push_back(work.add(corner, cedar::Color::white()));
+	}
+	const std::vector<std::vector<glm::vec2>> hulls = {{}};
+	const std::vector<SlicePiece>			  pieces = {
+		{.proxies = {{.point = {0.0F, 0.1F, 0.2F}, .radius = 0.1F}}, .firstIndex = 0, .indexCount = 3, .firstHull = 0, .hullCount = 1},
+		{.proxies = {{.point = {0.0F, -0.1F, 0.2F}, .radius = 0.1F}}, .firstIndex = 3, .indexCount = 3},
+	};
+	const SlicedFigure sliced = sliceFigure(work, hulls, pieces, oneStripSeat(), loadHumanFigure().view);
+	ASSERT_EQ(sliced.slices.size(), 1U);
+	EXPECT_TRUE(sliced.slices.front().before) << "the piece behind the strip is drawn before it";
+	EXPECT_EQ(sliced.slices.front().indexCount, 3U);
 }

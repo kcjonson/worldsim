@@ -133,26 +133,43 @@ namespace assets {
 			}
 		};
 
-		/// What is drawn at one place among the item's strips. A part is filled in fans that run its whole width, so
-		/// many of its triangles are cut, and the vertices the cut ones share along a cut are kept once.
-		struct Bucket {
-			FigureSlice									 slice;
-			TriangleWork								 work;
-			std::unordered_map<Weld, uint32_t, WeldHash> welded;
-			std::vector<Ring>							 hulls;
-
-			uint32_t vertex(glm::vec2 position, const cedar::Color& color) {
-				const auto [place, added] = welded.try_emplace(Weld(position, color), static_cast<uint32_t>(work.positions.size()));
-				if (added) {
-					work.add(position, color);
-				}
-				return place->second;
-			}
-		};
-
 		struct Corner {
 			glm::vec2	 position;
 			cedar::Color color;
+		};
+
+		/// What is drawn at one place among the item's strips. A part is filled in fans that run its whole width, so
+		/// many of its triangles are cut, and the vertices the cut ones share along a cut are kept once. Its triangles
+		/// are in runs of no more vertices than a slice holds, each a slice of its own.
+		struct Bucket {
+			struct Run {
+				TriangleWork								 work;
+				std::unordered_map<Weld, uint32_t, WeldHash> welded;
+			};
+			FigureSlice		  slice;
+			std::vector<Run>  runs;
+			std::vector<Ring> hulls;
+
+			void fill(const std::vector<Corner>& fan, size_t mostVertices) {
+				if (runs.empty() || runs.back().work.positions.size() + fan.size() > mostVertices) {
+					runs.emplace_back();
+				}
+				Run&	   run = runs.back();
+				const auto vertex = [&run](const Corner& corner) {
+					const auto [place, added] = run.welded.try_emplace(Weld(corner.position, corner.color), static_cast<uint32_t>(run.work.positions.size()));
+					if (added) {
+						run.work.add(corner.position, corner.color);
+					}
+					return place->second;
+				};
+				const uint32_t base = vertex(fan[0]);
+				uint32_t	   previous = vertex(fan[1]);
+				for (size_t i = 2; i < fan.size(); ++i) {
+					const uint32_t current = vertex(fan[i]);
+					run.work.indices.insert(run.work.indices.end(), {base, previous, current});
+					previous = current;
+				}
+			}
 		};
 
 		/// The part of the convex `shape` on one side of the column `edge`, its colours carried along the cut.
@@ -193,6 +210,7 @@ namespace assets {
 			}
 			SeatStrip& placed = seat.strips.emplace_back();
 			placed.layoutStrip = index;
+			placed.anchorLocalY = strip.anchorLocalY;
 			placed.minX = strip.bandMinX + itemFromFigure.x;
 			placed.maxX = strip.bandMaxX + itemFromFigure.x;
 			for (const StripPiece& piece : strip.pieces) {
@@ -247,11 +265,8 @@ namespace assets {
 
 	SlicedFigure sliceFigure(
 		const TriangleWork& work, std::span<const std::vector<glm::vec2>> hulls, std::span<const SlicePiece> pieces, const FigureSeat& seat,
-		const ViewConfig& view
+		const ViewConfig& view, size_t mostSliceVertices
 	) {
-		if (seat.strips.empty()) {
-			return {.work = work, .slices = {}, .hulls = {hulls.begin(), hulls.end()}, .hullSlices = {}};
-		}
 		const std::vector<float> cuts = cutsOf(seat);
 		const size_t			 stretches = cuts.size() + 1;
 		const auto				 lowOf = [&](size_t stretch) { return stretch == 0 ? -std::numeric_limits<float>::infinity() : cuts[stretch - 1]; };
@@ -272,8 +287,12 @@ namespace assets {
 		const size_t		places = seat.strips.size() + 1;
 		std::vector<Bucket> buckets(places);
 		for (size_t place = 0; place < places; ++place) {
-			buckets[place].slice.layoutStrip = seat.strips[place == 0 ? 0 : place - 1].layoutStrip;
+			const SeatStrip& strip = seat.strips[place == 0 ? 0 : place - 1];
+			buckets[place].slice.layoutStrip = strip.layoutStrip;
+			buckets[place].slice.anchorLocalY = strip.anchorLocalY;
 			buckets[place].slice.before = place == 0;
+			buckets[place].slice.afterItem = place == places - 1;
+			buckets[place].slice.frontY = std::numeric_limits<float>::lowest();
 		}
 
 		struct Painted {
@@ -292,6 +311,10 @@ namespace assets {
 				Box all;
 				for (const glm::vec2 point : points) {
 					all.take(point);
+				}
+				// Nothing, or no number: it paints nowhere.
+				if (!(all.low.x <= all.high.x && all.low.y <= all.high.y)) {
+					return;
 				}
 				for (size_t stretch = stretchOf(cuts, all.low.x); stretch <= std::min(stretchOf(cuts, all.high.x), stretches - 1); ++stretch) {
 					boxes[stretch].take({std::max(all.low.x, lowOf(stretch)), all.low.y});
@@ -327,6 +350,9 @@ namespace assets {
 				}
 				painted[stretch].push_back({boxes[stretch], place});
 				placeIn[stretch] = place;
+				for (const OrderProxy& proxy : piece.proxies) {
+					buckets[place].slice.frontY = std::max(buckets[place].slice.frontY, proxy.point.y);
+				}
 			}
 
 			// Cut only where its place changes from one stretch to the next.
@@ -367,15 +393,13 @@ namespace assets {
 				for (size_t corner = 0; corner < 3; ++corner) {
 					shape.push_back({work.positions[work.indices[triangle + corner]], work.colors[work.indices[triangle + corner]]});
 				}
+				// A triangle with a corner that is no number paints nothing.
+				if (!std::ranges::all_of(shape, [](const Corner& corner) { return std::isfinite(corner.position.x) && std::isfinite(corner.position.y); })) {
+					continue;
+				}
 				const auto [first, last] = stretchesOf(shape);
-				cutInto(std::move(shape), first, last, [](Bucket& bucket, const std::vector<Corner>& fan) {
-					const uint32_t base = bucket.vertex(fan[0].position, fan[0].color);
-					uint32_t	   previous = bucket.vertex(fan[1].position, fan[1].color);
-					for (size_t i = 2; i < fan.size(); ++i) {
-						const uint32_t current = bucket.vertex(fan[i].position, fan[i].color);
-						bucket.work.indices.insert(bucket.work.indices.end(), {base, previous, current});
-						previous = current;
-					}
+				cutInto(std::move(shape), first, last, [mostSliceVertices](Bucket& bucket, const std::vector<Corner>& fan) {
+					bucket.fill(fan, mostSliceVertices);
 				});
 			}
 			for (size_t hull = piece.firstHull; hull < piece.firstHull + piece.hullCount; ++hull) {
@@ -398,37 +422,31 @@ namespace assets {
 
 		// A place that holds only an outline's rim, past the fill, gives it to the place drawn before it.
 		for (size_t place = places; place-- > 1;) {
-			if (buckets[place].work.indices.empty() && !buckets[place].hulls.empty()) {
+			if (buckets[place].runs.empty() && !buckets[place].hulls.empty()) {
 				std::ranges::move(buckets[place].hulls, std::back_inserter(buckets[place - 1].hulls));
 				buckets[place].hulls.clear();
 			}
 		}
 		SlicedFigure sliced;
 		for (Bucket& bucket : buckets) {
-			if (bucket.work.indices.empty()) {
-				// The first place's rim alone goes to the first slice there is.
-				for (Ring& hull : bucket.hulls) {
-					sliced.hulls.push_back(std::move(hull));
-					sliced.hullSlices.push_back(0);
-				}
-				continue;
-			}
+			// The first place's rim alone, past the fill, is of the first slice there is: the one drawn next.
 			const auto slice = static_cast<uint32_t>(sliced.slices.size());
 			for (Ring& hull : bucket.hulls) {
 				sliced.hulls.push_back(std::move(hull));
 				sliced.hullSlices.push_back(slice);
 			}
-			bucket.slice.firstVertex = static_cast<uint32_t>(sliced.work.positions.size());
-			bucket.slice.vertexCount = static_cast<uint32_t>(bucket.work.positions.size());
-			bucket.slice.firstIndex = static_cast<uint32_t>(sliced.work.indices.size());
-			bucket.slice.indexCount = static_cast<uint32_t>(bucket.work.indices.size());
-			sliced.work.positions.insert(sliced.work.positions.end(), bucket.work.positions.begin(), bucket.work.positions.end());
-			sliced.work.colors.insert(sliced.work.colors.end(), bucket.work.colors.begin(), bucket.work.colors.end());
-			for (const uint32_t index : bucket.work.indices) {
-				sliced.work.indices.push_back(bucket.slice.firstVertex + index);
+			for (Bucket::Run& run : bucket.runs) {
+				bucket.slice.firstVertex = static_cast<uint32_t>(sliced.work.positions.size());
+				bucket.slice.vertexCount = static_cast<uint32_t>(run.work.positions.size());
+				bucket.slice.firstIndex = static_cast<uint32_t>(sliced.work.indices.size());
+				bucket.slice.indexCount = static_cast<uint32_t>(run.work.indices.size());
+				sliced.work.positions.insert(sliced.work.positions.end(), run.work.positions.begin(), run.work.positions.end());
+				sliced.work.colors.insert(sliced.work.colors.end(), run.work.colors.begin(), run.work.colors.end());
+				sliced.work.indices.insert(sliced.work.indices.end(), run.work.indices.begin(), run.work.indices.end());
+				sliced.slices.push_back(bucket.slice);
 			}
-			sliced.slices.push_back(bucket.slice);
 		}
+		// A figure with no triangle has no slice, and so no outline to share out.
 		if (sliced.slices.empty()) {
 			sliced.hulls.clear();
 			sliced.hullSlices.clear();

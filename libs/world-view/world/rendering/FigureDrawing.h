@@ -10,7 +10,8 @@
 // 5.11 and 5.12.
 //
 // A figure seated in an item is a record a slice of its mesh, each keyed among the item's depth strips (section 5.9),
-// and its mesh is built the frame it sits down, never put off.
+// and its mesh is built the frame it sits down or its seat moves, never put off; at another detail level in the same
+// seat it waits its turn as a stander does.
 //
 // A cover's cloth (section 5.16) is its script's answer for one figure lying down once, kept here: a mesh at another
 // detail level, and his shape for a click, are cut from the kept cloth and never run the script. A frame runs one
@@ -154,7 +155,8 @@ namespace worldview {
 		/// (assets::figureKeyBeside), their spans in the records' metres; a figure lying down or resting on an item
 		/// keeps the key it has. Figures left at one key (two beside one bed, one beside it and one asleep on it) are
 		/// then keyed a float apart: whoever rests on the item first, then by their origins from north to south. A
-		/// seated figure's records take their slices' keys, and nobody standing by shares one.
+		/// seated figure's records take their slices' keys, each a key no other slice of any figure has, and nobody
+		/// standing by shares one.
 		void finish(std::span<const Drawn> figures, std::span<assets::EntitySprite> records, std::span<const assets::GroundSpan> spans);
 
 		/// Ends a frame: figures not drawn in it let go of their meshes, and the meshes held shrink to the bound.
@@ -174,8 +176,9 @@ namespace worldview {
 		[[nodiscard]] std::optional<Placed> placed(ecs::EntityID entity) const;
 
 		/// The shape of `entity` as the last frame drew it (FigureMesh::outlineHulls), in view metres from its origin:
-		/// whether a point of the world is on it (inside one of the convex polygons), and their union in millimetres,
-		/// which the selection outline is. False and null for an entity the last frame drew no figure for. A shape costs a build of its own, so it is built
+		/// whether a point of the world is on it (inside one of the convex polygons, and for a figure seated in an
+		/// item not where a strip of the item is drawn over him), and their union in millimetres, which the selection
+		/// outline is. False and null for an entity the last frame drew no figure for. A shape costs a build of its own, so it is built
 		/// when first asked for at a key and kept while it is asked for.
 		[[nodiscard]] bool							 covers(ecs::EntityID entity, world::WorldPoint point);
 		[[nodiscard]] const assets::AssetSilhouette* outlineOf(ecs::EntityID entity);
@@ -243,11 +246,10 @@ namespace worldview {
 			glm::vec2								  position{0.0F};
 			float									  anchorY = 0.0F;
 			bool									  standing = false; ///< keyed at its origin: not lying, resting on nothing
-			/// The item it sat in last, for its slices' keys: the item's strip layout, the registry generation that
-			/// was asked under, and the item's y in the frame's metres.
-			const assets::ItemLayout* seatLayout = nullptr;
-			uint64_t				  seatGeneration = 0;
-			float					  seatY = 0.0F;
+			/// The y of the item it sat in last, in the frame's metres, and the depth key of each slice of its mesh as
+			/// the last frame drew it (finish).
+			float			   seatY = 0.0F;
+			std::vector<float> sliceKeys;
 			bool									  inView = false;
 		};
 		/// What one cloth is spread from: a cover, the figure under it and how it lies, and the seed.
@@ -297,8 +299,12 @@ namespace worldview {
 		[[nodiscard]] bool clothReady(const ClothKey& key, const Look& look);
 		/// Where the mesh `mine` draws goes and its depth key, from the key that mesh was built at.
 		void place(Held& mine) const;
-		/// The depth key of a slice of the figure `mine` is: just before or just after its strip of the item.
-		[[nodiscard]] float sliceKey(const Held& mine, const assets::FigureSlice& slice) const;
+		/// The depth key of a slice of the figure `mine` is: just after its strip of the item, or for a slice before
+		/// or after the whole item, where its parts stand when that is further from the item than its edge.
+		[[nodiscard]] static float sliceKey(const Held& mine, const assets::FigureSlice& slice);
+		/// The key the last frame drew the slice of `mine`'s mesh at that is placed as `slice` is, which is
+		/// sliceKey's but for sitters in a row; sliceKey's for a place his mesh has no slice at.
+		[[nodiscard]] static float drawnKey(const Held& mine, const assets::FigureSlice& slice);
 
 		Frame														 frame;
 		uint64_t													 frameIndex = 0;
