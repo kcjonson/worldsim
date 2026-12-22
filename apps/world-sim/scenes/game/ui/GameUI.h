@@ -169,10 +169,16 @@ namespace world_sim {
 		[[nodiscard]] bool isStorageConfigVisible() const;
 		void			   showPauseMenu();
 		[[nodiscard]] bool isPauseMenuVisible() const;
-		void			   toggleDecisionInspector();
+		// The selected colonist's task list, over the info panel.
+		[[nodiscard]] bool isTaskListOpen() const { return taskListExpanded; }
+		void			   toggleTaskList();
+		// The collapsible Tasks and Storage panels under the minimap.
+		[[nodiscard]] bool isTasksPanelOpen() const;
+		void			   toggleTasksPanel();
+		[[nodiscard]] bool isStoragePanelOpen() const;
+		void			   toggleStoragePanel();
 
 	  private:
-		void toggleTaskList();
 		// What depends on the viewport's size: the task list's cap and the build menu's centring.
 		void			  fitViewport(cedar::Vec2 viewport);
 		[[nodiscard]] int criticalToastCount() const;

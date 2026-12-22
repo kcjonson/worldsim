@@ -318,6 +318,7 @@ spec, and the `/perf-nightly` skill runs it.
 | 39 | Colonist bodies | [scenarios/39-colonist-bodies.md](./scenarios/39-colonist-bodies.md) |
 | 40 | Colonists sit | [scenarios/40-colonists-sit.md](./scenarios/40-colonists-sit.md) |
 | 41 | Enclosed room shade | [scenarios/41-enclosed-room-shade.md](./scenarios/41-enclosed-room-shade.md) |
+| 42 | Selected things that go | [scenarios/42-selected-things-that-go.md](./scenarios/42-selected-things-that-go.md) |
 
 **Scenarios that look away from the colonists turn reveal on** (`/api/dev/reveal?on=1`), since ground no colonist has seen is black (player visibility); a launch starts with it off. Scenario 14 is the one that tests the cover itself.
 
@@ -655,7 +656,7 @@ For a scenario author. Everything goes through `/api/input`, the way a player's 
 5. Place points with `ev=click,x,y`, the pixel from the camera formulas above. A point that is buildable at the Quick Start landing is (30, 10); the Rectangle from (30, 10) to (34, 13) places there, while (0, 0) is water.
 6. Read `what=construction` to see what was committed. The drawing view does not say that a shape was committed; it shows the tool's state, not the shapes it built. Each foundation carries `pendingRemoval` (0 for none), each wall, opening, and removal with a blueprint `demolishing`, and `removals` lists each pending removal: its `target`, the part's `area` and `corners`, the `outline` it leaves, `wallsLeft` (walls on the foundation still reaching over the part), `state` ("waitingOnWalls", then "removing"), the orders it gave (`wallsOrderedDown`, `openingsOrderedDown`), and its work, whose `workDone` counts down to 0 as the floor goes and whose `teardownBegun` reads true once it has started. The foundation's `area` drops by the part only when the removal leaves the list.
 
-Keys, from `ev=keydown,<key>`, as the key guide lists them. `escape` closes an open menu, dialog or panel first (any overlay but a toast or a tooltip), reaches the tool only when none is open, and with no tool either opens the pause menu, so a stray extra `escape` leaves a dialog over the game that takes the next click:
+Keys, from `ev=keydown,<key>`, as the key guide lists them. `escape` closes an open menu, dialog or dossier first (any overlay but a toast or a tooltip) and reaches the tool only when none is open. With no tool it closes the selected colonist's task list, then releases a controlled colonist, then clears the selection, then folds the Tasks panel and the Storage panel, one thing a press, and with none of those either opens the pause menu, so a stray extra `escape` leaves a dialog over the game that takes the next click:
 
 | Key | Rectangle | Freeform and Modify | Wall | Door and Window |
 |-----|-----------|---------------------|------|-----------------|
