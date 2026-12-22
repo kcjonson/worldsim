@@ -118,7 +118,7 @@ TEST_F(FigurePoseTest, EveryBodyLeansUntilItsPinnedHandsReachTheSurface) {
 	};
 	float mostLean = 0.0F;
 	for (int corner = 0; corner < 256; ++corner) {
-		const auto		 end = [&](int bit, const BodyRange& range) { return (corner >> bit & 1) != 0 ? range.most() : range.least(); };
+		const auto		 end = [&](int bit, const BodyRange& range) { return (corner >> bit & 1) != 0 ? ranges.most(range) : ranges.least(range); };
 		BodyParameters parameters = human->figure->body.base;
 		parameters.height = end(0, ranges.height);
 		parameters.legs = end(1, ranges.legs);
@@ -165,7 +165,7 @@ TEST_F(FigurePoseTest, EveryBodySitsWithHisHipsOnTheSeatAndHisFeetOnTheGround) {
 	const FigurePins  pins{.restTop = 0.34F};
 	const BodyRanges& ranges = human->figure->body.ranges;
 	for (int corner = 0; corner < 16; ++corner) {
-		const auto	   end = [&](int bit, const BodyRange& range) { return (corner >> bit & 1) != 0 ? range.most() : range.least(); };
+		const auto	   end = [&](int bit, const BodyRange& range) { return (corner >> bit & 1) != 0 ? ranges.most(range) : ranges.least(range); };
 		BodyParameters parameters = human->figure->body.base;
 		parameters.height = end(0, ranges.height);
 		parameters.legs = end(1, ranges.legs);

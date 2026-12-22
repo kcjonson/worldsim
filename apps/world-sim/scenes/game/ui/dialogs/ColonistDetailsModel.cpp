@@ -8,6 +8,8 @@
 #include <assets/MoodConfig.h>
 #include <cassert>
 #include <format>
+#include <ecs/components/Appearance.h>
+#include <ecs/components/Body.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Location.h>
@@ -32,11 +34,27 @@
 #include <optional>
 #include <ranges>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace world_sim {
 
 	namespace {
+		/// Makes `kept` what `now` points at, none for null. True, and a copy, only when it was something else.
+		template <typename Component>
+		bool copyIfChanged(std::optional<Component>& kept, const Component* now) {
+			if (now == nullptr ? !kept.has_value() : kept == *now) {
+				return false;
+			}
+			if (now != nullptr) {
+				kept = *now;
+			} else {
+				kept.reset();
+			}
+			return true;
+		}
+
 		/// The label of the first need a need chain serves; none for any other task.
 		std::optional<std::string> servedNeedLabel(const ecs::World& world, ecs::EntityID colonist, const ecs::Task& task) {
 			const auto* needs = world.getComponent<ecs::NeedsComponent>(colonist);
@@ -84,21 +102,17 @@ namespace world_sim {
 		extractBioData(world, colonistId);
 		extractNeedsData(world, colonistId);
 		extractSocialData();
-		extractGearData(world, colonistId);
+		const bool personChanged = extractGearData(world, colonistId);
 		extractMemoryData(world, colonistId);
 		const bool tasksChanged = extractTasksData(world, colonistId, deltaTime, colonistChanged);
 
-		// Gear signature: what is worn, hands, belt, and pack contents. Catches quantity-only
+		// Gear signature: hands, belt, and pack contents. Catches quantity-only
 		// changes (a growing armful) that a stack-count diff would miss.
 		std::string gearSig;
 		auto		appendSlot = [&gearSig](const std::optional<GearItem>& item) {
 			   gearSig += item.has_value() ? item->name + ":" + std::to_string(item->quantity) : "-";
 			   gearSig += "|";
 		};
-		for (const std::string& worn : gearData.worn) {
-			gearSig += worn + "|";
-		}
-		gearSig += "/";
 		appendSlot(gearData.leftHand);
 		appendSlot(gearData.rightHand);
 		appendSlot(gearData.belt[0]);
@@ -139,7 +153,7 @@ namespace world_sim {
 		}
 
 		// Check carried gear
-		if (gearSig != prevGearSig) {
+		if (gearSig != prevGearSig || personChanged) {
 			valuesChanged = true;
 		}
 
@@ -303,18 +317,32 @@ namespace world_sim {
 		socialData.placeholder = "Relationships not yet tracked";
 	}
 
-	void ColonistDetailsModel::extractGearData(const ecs::World& world, ecs::EntityID colonistId) {
-		gearData = GearData{};
+	bool ColonistDetailsModel::extractGearData(const ecs::World& world, ecs::EntityID colonistId) {
 		const auto& registry = assets::AssetRegistry::Get();
-		if (const auto* worn = world.getComponent<ecs::Worn>(colonistId)) {
-			for (const ecs::Worn::Garment& garment : std::views::reverse(worn->garments)) {
-				gearData.worn.push_back(registry.labelOf(garment.defName));
+		// Compared where they are: the dialog refreshes every frame, whatever tab it shows.
+		gearData = GearData{.person = std::move(gearData.person), .worn = std::move(gearData.worn)};
+		GearPerson&				 person = gearData.person;
+		const auto*				 appearance = world.getComponent<ecs::Appearance>(colonistId);
+		const auto*				 worn = world.getComponent<ecs::Worn>(colonistId);
+		const std::string_view defName = appearance != nullptr ? std::string_view(appearance->defName) : std::string_view();
+		bool					 personChanged = person.defName != defName;
+		if (personChanged) {
+			person.defName = defName;
+		}
+		personChanged |= copyIfChanged(person.body, world.getComponent<ecs::Body>(colonistId));
+		if (copyIfChanged(person.worn, worn)) {
+			personChanged = true;
+			gearData.worn.clear();
+			if (worn != nullptr) {
+				for (const ecs::Worn::Garment& garment : std::views::reverse(worn->garments)) {
+					gearData.worn.push_back(registry.labelOf(garment.defName));
+				}
 			}
 		}
 
 		const auto* inventory = world.getComponent<ecs::Inventory>(colonistId);
 		if (inventory == nullptr) {
-			return;
+			return personChanged;
 		}
 
 		auto		toItem = [&](const ecs::ItemStack& stack) {
@@ -365,6 +393,7 @@ namespace world_sim {
 		for (const auto& item : gearData.items) {
 			gearData.totalKg += item.totalKg;
 		}
+		return personChanged;
 	}
 
 	void ColonistDetailsModel::extractMemoryData(const ecs::World& world, ecs::EntityID colonistId) {

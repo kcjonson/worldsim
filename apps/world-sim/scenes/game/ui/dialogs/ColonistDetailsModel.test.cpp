@@ -1,9 +1,29 @@
 // The dossier's Bio tendency rows: which readings are named, their order, and how each says how often he picked it lately.
+// And who the Gear tab's figure is, and when a change in him refreshes it.
 
 #include "ColonistDetailsModel.h"
 
+#include <assets/AssetRegistry.h>
+#include <assets/MoodConfig.h>
+#include <assets/RecipeRegistry.h>
+#include <assets/TraitRegistry.h>
+#include <ecs/ShippedConfig.test.h>
+#include <ecs/TestPlanetClock.test.h>
+#include <ecs/ThoughtTesting.test.h>
+#include <ecs/World.h>
+#include <ecs/components/Appearance.h>
+#include <ecs/components/Body.h>
+#include <ecs/components/Colonist.h>
+#include <ecs/components/Mood.h>
+#include <ecs/components/Needs.h>
+#include <ecs/components/Worn.h>
+#include <ecs/systems/AIDecisionSystem.h>
+#include <ecs/systems/ThoughtSystem.h>
+#include <ecs/systems/TimeSystem.h>
+
 #include <gtest/gtest.h>
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -47,6 +67,60 @@ namespace world_sim::test {
 		EXPECT_EQ(lines[0].name, "Vents");
 		EXPECT_EQ(lines[1].name, "Mopes") << "equal to Snipes, and before it in the readings";
 		EXPECT_EQ(lines[2].name, "Snipes");
+	}
+
+	class ColonistDetailsGearTest : public ::testing::Test {
+	  protected:
+		using UpdateType = ColonistDetailsModel::UpdateType;
+
+		void SetUp() override {
+			ASSERT_TRUE(assets::MoodConfig::Get().loadFromFile(ecs::testing::repoHuman(), "mood.xml"));
+			world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
+			world.registerSystem<ecs::ThoughtSystem>(rules.types, 7U);
+			world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 7U);
+			colonist = world.createEntity();
+			world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Ada"});
+			world.addComponent<ecs::Mood>(colonist);
+			world.addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
+			world.addComponent<ecs::Appearance>(colonist, ecs::Appearance{"Human"});
+		}
+
+		void TearDown() override { assets::MoodConfig::Get().clear(); }
+
+		UpdateType refresh() { return model.refresh(world, colonist, 0.0F); }
+
+		ecs::testing::TestThoughtTypes rules{""};
+		assets::TraitRegistry	   traits;
+		ColonistDetailsModel	   model{traits};
+		ecs::World				   world;
+		ecs::EntityID			   colonist{};
+	};
+
+	TEST_F(ColonistDetailsGearTest, ThePersonIsHisOwnBodyAndClothesAndTheDefsWithNone) {
+		EXPECT_EQ(refresh(), UpdateType::Structure);
+		EXPECT_EQ(model.gear().person, (GearPerson{.defName = "Human", .body = std::nullopt, .worn = std::nullopt}));
+
+		const ecs::Body body{.height = 1.6F, .girth = 0.8F, .skin = 2, .hairColor = 1, .hairStyle = "Bob"};
+		const ecs::Worn worn{{{.defName = "Shirt", .colors = {{0.2F, 0.4F, 0.6F, 1.0F}}}, {.defName = "LongCoat", .colors = {}}}};
+		world.addComponent<ecs::Body>(colonist, body);
+		world.addComponent<ecs::Worn>(colonist, worn);
+		EXPECT_EQ(refresh(), UpdateType::Values);
+		EXPECT_EQ(model.gear().person, (GearPerson{.defName = "Human", .body = body, .worn = worn}));
+		EXPECT_EQ(model.gear().worn, (std::vector<std::string>{"LongCoat", "Shirt"})) << "outermost first";
+	}
+
+	// The same garments in another colour read the same in the list, so only the person tells the figure to be drawn again.
+	TEST_F(ColonistDetailsGearTest, AChangeOfColourAloneRefreshesTheFigure) {
+		world.addComponent<ecs::Worn>(colonist, ecs::Worn{{{.defName = "Shirt", .colors = {{0.2F, 0.4F, 0.6F, 1.0F}}}}});
+		EXPECT_EQ(refresh(), UpdateType::Structure);
+		EXPECT_EQ(refresh(), UpdateType::None);
+
+		const cedar::Color red{0.8F, 0.1F, 0.1F, 1.0F};
+		world.getComponent<ecs::Worn>(colonist)->garments[0].colors[0] = red;
+		EXPECT_EQ(refresh(), UpdateType::Values);
+		ASSERT_TRUE(model.gear().person.worn.has_value());
+		EXPECT_FLOAT_EQ(model.gear().person.worn->garments[0].colors[0].r, red.r);
+		EXPECT_EQ(refresh(), UpdateType::None);
 	}
 
 } // namespace world_sim::test
