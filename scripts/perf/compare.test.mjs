@@ -132,7 +132,17 @@ test('a target whose every benchmark errored is inconclusive, never clean', () =
 	const broken = { benchmarks: [], errors: [{ name: 'BM_Build', message: 'mesh does not validate' }] };
 	const result = compareBenchRuns([bench(10.0), bench(10.1)], [broken, broken]);
 	assert.equal(result.verdict, 'inconclusive');
+	assert.equal(result.found, null);
 	assert.equal(result.errors.length, 1);
+	assert.match(benchToMarkdown('nav', result), /^### nav benchmarks: inconclusive \(every benchmark errored or was skipped\)\n/);
+});
+
+test('a target whose every benchmark was skipped is inconclusive too', () => {
+	const skipped = { benchmarks: [], skipped: [{ name: 'BM_Real', message: 'no planet' }] };
+	const result = compareBenchRuns([skipped, skipped], [skipped, skipped]);
+	assert.equal(result.verdict, 'inconclusive');
+	assert.equal(result.found, null);
+	assert.deepEqual(result.skipped, ['BM_Real']);
 });
 
 test('compare exits 1 and names an errored benchmark, and 0 without one', () => {

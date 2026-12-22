@@ -134,7 +134,7 @@ export function compareBenchRuns(baseRuns, tipRuns) {
 	const unjudged = [...skipped, ...errors.map((entry) => entry.name)];
 	const names = baseRuns[0].benchmarks.map((entry) => entry.name)
 		.filter((name) => !unjudged.includes(name) && runs.every((run) => run.benchmarks.some((entry) => entry.name === name)));
-	if (names.length === 0 && errors.length === 0) throw new Error('the base and tip runs share no benchmark, so there is nothing to compare');
+	if (names.length === 0 && unjudged.length === 0) throw new Error('the base and tip runs share no benchmark, so there is nothing to compare');
 	const entriesOf = (runs, name) => runs.map((run) => ({ value: run.benchmarks.find((entry) => entry.name === name).realTimeMs, void: Boolean(run.void) }));
 
 	const cells = names.map((name) => {
@@ -153,8 +153,8 @@ export function compareBenchRuns(baseRuns, tipRuns) {
 
 	const found = cells.some((cell) => cell.major) ? 'major' : cells.some((cell) => cell.regressed) ? 'regressed' : 'clean';
 	const settled = settle(found, baseRuns, tipRuns);
-	// With every benchmark errored or skipped, nothing was measured to call clean
-	if (cells.length === 0) settled.verdict = 'inconclusive';
+	// With every benchmark errored or skipped, nothing was measured: nothing was found, clean included
+	if (cells.length === 0) Object.assign(settled, { verdict: 'inconclusive', found: null, reason: 'every benchmark errored or was skipped' });
 	return { ...settled, cells, skipped, errors };
 }
 
@@ -186,8 +186,9 @@ export const worstVerdict = (verdicts) => verdicts.reduce((worst, verdict) => (k
 export const unjudgedToMarkdown = (name, reason) => `### ${name}: unjudged (${reason}; no verdict, no revert)`;
 
 function heading(name, result) {
-	const why = result.incomplete ?? `${result.tipVoid ? 'tip' : 'base'} run was loaded`;
-	return `### ${name}: ${result.verdict}${result.verdict === 'inconclusive' ? ` (found ${result.found}; ${why})` : ''}`;
+	if (result.verdict !== 'inconclusive') return `### ${name}: ${result.verdict}`;
+	const why = result.incomplete ?? result.reason ?? `${result.tipVoid ? 'tip' : 'base'} run was loaded`;
+	return `### ${name}: inconclusive (${result.found === null ? '' : `found ${result.found}; `}${why})`;
 }
 
 // One row a benchmark

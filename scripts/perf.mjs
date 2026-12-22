@@ -553,26 +553,31 @@ function failOnBenchErrors(errors) {
 const benchTargetOf = (exe) => kBenchTargets[path.basename(exe).replace(/-benchmarks(\.exe)?$/i, '')] ?? { repetitions: 1 };
 
 async function bench(options) {
-	// A session's own run: one executable it built, timed where it stands
 	if (options.filter === true) fail('--filter needs a benchmark filter, such as BM_RealChunksGround');
 	if (typeof options.filter === 'string' && typeof options.exe !== 'string') fail('--filter goes with --exe');
-	if (typeof options.exe === 'string') {
-		const exe = path.resolve(options.exe);
-		const target = benchTargetOf(options.exe);
-		// A target timed for changes under assets/ is one whose benchmarks read them
-		const refusal = exeRefusal(exe, target.paths?.some((pattern) => pattern.test('assets/')) ?? false);
-		if (refusal !== null) fail(refusal);
-		const filter = typeof options.filter === 'string' ? options.filter : target.filter;
-		const result = await runBenchmarks({ exe, planet: kSharedPlanet, repetitions: target.repetitions, filter, log: progress });
-		const stamp = new Date().toISOString().slice(0, 19).replaceAll(':', '').replace('T', '-');
-		const out = path.resolve(typeof options.out === 'string' ? options.out : path.join('perf-results', `bench-${stamp}.json`));
-		fs.mkdirSync(path.dirname(out), { recursive: true });
-		fs.writeFileSync(out, `${JSON.stringify(result, null, 1)}\n`);
-		if (result.void) progress(`the machine was loaded during this run (${result.voidReasons.join('; ')}): a worse result from it is unconfirmed, and it sets no baseline`);
-		failOnBenchErrors(result.errors);
-		return { file: out, void: result.void, voidReasons: result.voidReasons, errors: result.errors };
-	}
+	const { output, errors } = typeof options.exe === 'string' ? await benchExe(options) : await benchRefs(options);
+	failOnBenchErrors(errors);
+	return output;
+}
 
+// A session's own run: one executable it built, timed where it stands
+async function benchExe(options) {
+	const exe = path.resolve(options.exe);
+	const target = benchTargetOf(options.exe);
+	// A target timed for changes under assets/ is one whose benchmarks read them
+	const refusal = exeRefusal(exe, target.paths?.some((pattern) => pattern.test('assets/')) ?? false);
+	if (refusal !== null) fail(refusal);
+	const filter = typeof options.filter === 'string' ? options.filter : target.filter;
+	const result = await runBenchmarks({ exe, planet: kSharedPlanet, repetitions: target.repetitions, filter, log: progress });
+	const stamp = new Date().toISOString().slice(0, 19).replaceAll(':', '').replace('T', '-');
+	const out = path.resolve(typeof options.out === 'string' ? options.out : path.join('perf-results', `bench-${stamp}.json`));
+	fs.mkdirSync(path.dirname(out), { recursive: true });
+	fs.writeFileSync(out, `${JSON.stringify(result, null, 1)}\n`);
+	if (result.void) progress(`the machine was loaded during this run (${result.voidReasons.join('; ')}): a worse result from it is unconfirmed, and it sets no baseline`);
+	return { output: { file: out, void: result.void, voidReasons: result.voidReasons, errors: result.errors }, errors: result.errors };
+}
+
+async function benchRefs(options) {
 	const run = nightRun(options, 'bench');
 	if (typeof options.targets !== 'string') fail('bench needs --targets <target>[,<target>...] or --exe <path>');
 	const targets = benchTargets(options.targets);
@@ -584,13 +589,12 @@ async function bench(options) {
 		exes: await benchSnapshot(sha, run.night, run.stopAt, targets),
 		planet: readsPlanet ? await planetFor(sha, run.night, run.stopAt) : kSharedPlanet,
 	}));
-	if (result.stopped) return result;
+	if (result.stopped) return { output: result, errors: [] };
 	await takeInterleaved(run, result, {
 		built, items: targets, key: 'target', folder: 'bench',
 		take: ({ exes, planet }, target) => runBenchmarks({ exe: exes[target], planet, repetitions: kBenchTargets[target].repetitions, filter: kBenchTargets[target].filter, stopAt: run.stopAt, log: progress }),
 	});
-	failOnBenchErrors(result.taken.flatMap((entry) => (entry.file ? readJson(entry.file).errors ?? [] : [])));
-	return result;
+	return { output: result, errors: result.taken.flatMap((entry) => (entry.file ? readJson(entry.file).errors ?? [] : [])) };
 }
 
 // --- compare ---
@@ -670,7 +674,7 @@ function compare(options) {
 			result.verdict = 'inconclusive';
 			result.incomplete = incomplete;
 		}
-		const summary = { verdict: result.verdict, found: result.found, baseVoid: result.baseVoid, tipVoid: result.tipVoid, incomplete };
+		const summary = { verdict: result.verdict, found: result.found, reason: result.reason, baseVoid: result.baseVoid, tipVoid: result.tipVoid, incomplete };
 		if (kind === 'bench') {
 			markdown.push(benchToMarkdown(name, result));
 			into[name] = {

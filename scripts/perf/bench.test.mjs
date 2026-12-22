@@ -1,10 +1,11 @@
 // node --test scripts/perf/bench.test.mjs
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { benchArguments, exeRefusal, findsRootByMarker, isSnapshotExe, kRepoRootMarker, kSnapshotsFolder, readReport, repoRootAbove, runBenchmarks, snapshotRefusal, snapshotRoot, stageSnapshotRoot } from './bench.mjs';
 
 const run = (name, ms, extra = {}) => ({ name, run_name: name, run_type: 'iteration', real_time: ms, cpu_time: ms, time_unit: 'ms', iterations: 1, ...extra });
@@ -221,6 +222,51 @@ test('--exe refuses an exe outside a checkout, and an assets-reading exe built b
 		assert.match(exeRefusal(older, true), /does not hold the name .* built before benchmarks found assets/);
 		// A target that reads no assets (world, worldgen) never calls repoRoot(), and runs either way
 		assert.equal(exeRefusal(older, false), null);
+	} finally {
+		fs.rmSync(root, { recursive: true, force: true });
+	}
+});
+
+// Loaded into perf.mjs with --import: a *-benchmarks exe is not launched, its report is BENCH_TEST_ROWS
+const kFakeBenchmarkExe = `
+import childProcess from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+const spawn = childProcess.spawn;
+childProcess.spawn = (command, args, options) => {
+	if (!command.endsWith('-benchmarks.exe')) return spawn(command, args, options);
+	const report = args.find((arg) => arg.startsWith('--benchmark_out=')).slice('--benchmark_out='.length);
+	fs.writeFileSync(report, JSON.stringify({ benchmarks: JSON.parse(process.env.BENCH_TEST_ROWS) }));
+	const child = Object.assign(new EventEmitter(), { kill() {} });
+	setImmediate(() => child.emit('exit', 0));
+	return child;
+};
+syncBuiltinESMExports();
+`;
+
+test('bench exits 1 and names an errored benchmark after writing its results, and 0 without one', () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-exit-'));
+	try {
+		const preload = path.join(root, 'fake.mjs');
+		fs.writeFileSync(preload, kFakeBenchmarkExe);
+		fs.writeFileSync(path.join(root, kRepoRootMarker), '');
+		// The world target reads no assets, so its exe needs no marker name in it
+		const exe = path.join(root, 'world-benchmarks.exe');
+		fs.writeFileSync(exe, '');
+		const out = path.join(root, 'out.json');
+		const script = fileURLToPath(new URL('../perf.mjs', import.meta.url));
+		const bench = (rows) => spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, script, 'bench', '--exe', exe, '--out', out],
+			{ encoding: 'utf8', env: { ...process.env, BENCH_TEST_ROWS: JSON.stringify(rows) } });
+
+		const failed = bench([run('BM_A', 2), run('BM_Seam', 0, { error_occurred: true, error_message: 'route differs' })]);
+		assert.equal(failed.status, 1, failed.stderr);
+		assert.match(failed.stderr, /benchmarks errored: BM_Seam/);
+		assert.deepEqual(JSON.parse(failed.stdout).errors, [{ name: 'BM_Seam', message: 'route differs' }]);
+		assert.deepEqual(JSON.parse(fs.readFileSync(out, 'utf8')).benchmarks.map((entry) => entry.name), ['BM_A']);
+
+		const clean = bench([run('BM_A', 2)]);
+		assert.equal(clean.status, 0, clean.stderr);
 	} finally {
 		fs.rmSync(root, { recursive: true, force: true });
 	}
