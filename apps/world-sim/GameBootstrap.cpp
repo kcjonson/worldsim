@@ -10,7 +10,10 @@
 #include <world/rendering/GroundTileBank.h>
 #include <world/rendering/GroundTileCache.h>
 
+#include <cedar/utils/ResourcePath.h>
+
 #include <cassert>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -21,6 +24,21 @@ namespace world_sim {
 	namespace {
 		std::optional<worldview::GroundTileCache>  g_groundCache;
 		std::unique_ptr<worldview::GroundTileBank> g_groundTiles;
+
+		// An issue's context is where the file is named: a path (shown from the asset root), or the value at fault.
+		// An issue of no one asset, such as a file that doesn't parse, leads with it.
+		std::string describe(const assets::ValidationIssue& issue, const std::filesystem::path& assetRoot) {
+			std::string					context = issue.context;
+			const std::filesystem::path relative = std::filesystem::path(context).lexically_relative(assetRoot);
+			if (!relative.empty() && relative != "." && *relative.begin() != "..") {
+				context = relative.generic_string();
+			}
+			if (issue.defName.empty()) {
+				return context.empty() ? issue.message : context + ": " + issue.message;
+			}
+			const bool named = context.empty() || issue.message.find(context) != std::string::npos;
+			return issue.defName + ": " + issue.message + (named ? "" : " (" + context + ")");
+		}
 	} // namespace
 
 	void initializeResources(app::App& app, bool hasSceneArg) {
@@ -54,10 +72,11 @@ namespace world_sim {
 		const assets::ValidationReport& report = registry.getValidationReport();
 		const std::vector<std::string>& recipeProblems = assets::RecipeRegistry::Get().problems();
 		if (report.hasErrors() || !recipeProblems.empty()) {
-			GroundBakeStep failed{.done = true};
+			GroundBakeStep				failed{.done = true};
+			const std::filesystem::path assetRoot = cedar::findResourceString("assets/world");
 			for (const assets::ValidationIssue& issue : report.issues) {
 				if (issue.severity == assets::Severity::Error) {
-					failed.errors.push_back((issue.defName.empty() ? std::string("-") : issue.defName) + ": " + issue.message);
+					failed.errors.push_back(describe(issue, assetRoot));
 				}
 			}
 			for (const std::string& problem : recipeProblems) {

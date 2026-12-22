@@ -26,14 +26,14 @@ Edit only the staged copies beside the exe, the human's folder `build/apps/world
 13. `/api/ui/lint`: `"count":0`.
 14. `/api/control?action=exit`, then copy the source `config/behaviors` folder over the staged one.
 15. Write a staged `herd.xml` in the human's folder holding `<Herd/>`.
-16. Launch as in step 2, with `--scene=game` added: the asset check stops the load, the loading scene shows the "Loading failed" panel, `/api/state?what=scene` names `gameloading` with `failed` true, and `errors` holds exactly one message, `Human: [creatures] herd.xml: the root element <Herd> is not one a creature folder holds (<Mood>, <Memory>, <Traits>, <Attributes>, <creature>, <behavior>)`.
+16. Launch as in step 2, with `--scene=game` added: the asset check stops the load, the loading scene shows the "Loading failed" panel, `/api/state?what=scene` names `gameloading` with `failed` true, and `errors` holds exactly one message, `Human: [creatures] herd.xml: the root element <Herd> is not one a creature folder holds (<Mood>, <Memory>, <Traits>, <Attributes>, <creature>, <behavior>) (creatures/Human)`.
 17. `/api/control?action=exit`, then launch as in step 2: the splash shows the same "Loading failed" panel with the same one message, and `/api/state?what=scene` names `splash` with `failed` true.
 18. `/api/control?action=exit`, then delete the staged `herd.xml`.
 19. Delete the staged `memory.xml`.
 20. Launch as in step 16: the asset check passes and the config load fails; the loading scene's panel shows, and `errors` holds, exactly one message, `[creatures] creatures/Human: no file has a <Memory> root`.
 21. `/api/control?action=exit`, then copy the source `memory.xml` back to the staged folder.
 22. In the staged `mood.xml`, delete the `</Mood>` closing tag.
-23. Launch as in step 16: the asset check stops the load; the loading scene's panel shows, and `errors` holds, exactly one message, `Human: [creatures] mood.xml: not readable XML: Start-end tags mismatch`.
+23. Launch as in step 16: the asset check stops the load; the loading scene's panel shows, and `errors` holds, exactly one message, `Human: [creatures] mood.xml: not readable XML: Start-end tags mismatch (creatures/Human)`.
 24. `/api/control?action=exit`, then copy the source `mood.xml` over the staged `mood.xml`.
 25. In the staged folder `config/behaviors/human/`, write a `sample.xml` holding `<behavior id="sample"><idle chain="go"/><chain id="go"><go query="nowhere"/></chain></behavior>`, and a staged `config/actions/stray.xml` holding `<Actions/>`.
 26. Launch as in step 16: the asset check passes and the config load fails; the loading scene's panel shows, and `errors` holds, exactly one message, `[actions] stray.xml: the root element is not <actions>`. The broken reference in `sample.xml` is left out of it: references are resolved only once every file reads clean.
@@ -63,3 +63,6 @@ Edit only the staged copies beside the exe, the human's folder `build/apps/world
 50. `diff -r assets/world/creatures/Human build/apps/world-sim/RelWithDebInfo/assets/world/creatures/Human` and `diff -r assets/config build/apps/world-sim/RelWithDebInfo/assets/config` print nothing.
 51. Launch as in step 16: the game scene loads, and `/api/state?what=scene` names `game`.
 52. `/api/control?action=exit`.
+53. In the staged `assets/world/flora/OakTree/OakTree.xml` beside the exe, delete the `</AssetDefinitions>` closing tag.
+54. Launch as in step 2: the splash's "Loading failed" panel names the file from the asset root, `flora/OakTree/OakTree.xml: XML parse error: Start-end tags mismatch`, and `errors` holds exactly that.
+55. `/api/control?action=exit`, then copy the source `OakTree.xml` over the staged one.
