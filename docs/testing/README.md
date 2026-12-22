@@ -186,7 +186,7 @@ node scripts/perf.mjs compare --base <main>.json --tip <branch>.json
 
 `--view` is `river`, `coast` or `desert` (or `--x` and `--y` in world meters). These time the world with the player
 visibility cover off. `river-cover` is the river with the cover drawn, at zooms 3, 1.5 and 0.75 with no scroll.
-`town` is a scripted base of 60 walled buildings and their colonists, built by `/api/dev/test-base` about 70 m
+`town` is a scripted base of 60 walled buildings and their colonists, built by `/api/dev/test-base` about 110 m
 north-west of the landing, at zooms 0.25, 1, 3 and 8 with no scroll.
 The places are recorded for the n=4096 Quick Start planet: `coast` is the south shore of a bay 14.5 km east of the landing
 (its zoom 3 scroll runs east onto land, its zoom 0.75 scroll north over the bay, which draws as one call of open water),

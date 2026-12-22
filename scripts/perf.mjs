@@ -5,7 +5,7 @@
 //             [--no-gpu-hold] [--no-reveal] [--out file]      against a world-sim you started with --no-settings,
 //             in the game scene, with player visibility revealed unless --no-reveal (which times the cover);
 //             river-cover is the river with the cover drawn, at zooms 3, 1.5 and 0.75, no scroll;
-//             town is a scripted base of 60 walled buildings, built about 70 m north-west of the landing by
+//             town is a scripted base of 60 walled buildings, built about 110 m north-west of the landing by
 //             /api/dev/test-base, with colonists, at zooms 0.25, 1, 3 and 8, no scroll; measure and
 //             compare --night run it only when --views names it
 //   compare   --base a.json[,b.json] --tip c.json[,d.json] [--md file]
@@ -38,7 +38,7 @@ import { readMachineLoad } from './machine-load.mjs';
 import { capture, kDefaultZooms } from './perf/capture.mjs';
 import { exeRefusal, kRepoRootMarker, kSnapshotsFolder, runBenchmarks, snapshotRoot, stageSnapshotRoot } from './perf/bench.mjs';
 import { waitForGame, withTimeout } from './perf/game.mjs';
-import { bakeArgs, bakedPlanetPath, maxGridSubdivisionIn, planetChoice } from './perf/planet.mjs';
+import { bakeArgs, bakedPlanetPath, maxGridSubdivisionIn, planetChoice, removeBake, stagePlanet } from './perf/planet.mjs';
 import { baseUnjudged, benchToMarkdown, compareBenchRuns, compareRuns, coverUnjudged, isNightFile, nightFileName, normalizeCapture, toMarkdown, unjudgedToMarkdown, worstVerdict } from './perf/compare.mjs';
 
 // A view is a place plus capture options. `river-cover` is the river with the player visibility cover
@@ -75,12 +75,13 @@ const kBenchTargets = {
 	world: { paths: [/^libs\/(world|worldgen)\//], repetitions: 1 },
 	assets: { paths: [/^libs\/assets\//, /^assets\//], repetitions: 1 },
 	worldgen: { paths: [/^libs\/worldgen\//], repetitions: 1 },
-	sim: { paths: [/^libs\/(sim|geometry|world|worldgen|assets)\//, /^assets\//], repetitions: 3, filter: '-BM_SightForest' },
+	sim: { paths: [/^libs\/(sim|geometry|world|worldgen|assets)\//, /^assets\//], repetitions: 3, filter: '-BM_SightForest', readsPlanet: true },
 };
 const kIdleChecksNeeded = 2;
 const kBatchPort = 8097;
-// A launch has this long to reach the game scene; a take (launch, capture, exit) this long in all.
-// A capture's scenarios each have their own stall timeout (capture.mjs).
+// A launch has this long to reach the game scene, and the capture after it this long. Closing the game
+// is bounded on its own (the exit control's answer, then ten seconds). A capture's scenarios each have
+// their own stall timeout (capture.mjs).
 const kLaunchTimeoutMs = 180000;
 const kTakeTimeoutMs = 20 * 60000;
 const kWindows = process.platform === 'win32';
@@ -324,8 +325,9 @@ async function planetFor(sha, night, deadline) {
 	let source = '';
 	try {
 		source = git(buildTree, 'grep', '-h', 'kMaxGridSubdivision =', sha, '--', '*.h');
-	} catch {
-		// git grep exits 1 on no match
+	} catch (error) {
+		// git grep exits 1 on no match; anything else (a SHA it can't read) is a failure of its own
+		if (error.status !== 1) throw error;
 	}
 	const cap = maxGridSubdivisionIn(source);
 	if (cap === null) throw new Error(`no kMaxGridSubdivision at ${sha.slice(0, 12)}: can't tell which planet it opens`);
@@ -337,33 +339,21 @@ async function planetFor(sha, night, deadline) {
 	await buildAt(sha, night, deadline, ['worldgen-cli']);
 	const partial = `${out}.partial`;
 	fs.mkdirSync(bakedPlanetsDir, { recursive: true });
-	fs.rmSync(partial, { force: true });
+	removeBake(partial);
 	const logPath = path.join(night, `bake-${sha.slice(0, 12)}.log`);
 	const log = fs.openSync(logPath, 'a');
 	progress(`baking an n=${choice.n} planet for ${sha.slice(0, 12)}, whose cap is below the shared planet's (log: ${logPath})`);
 	try {
 		await runUntil(deadline, path.join(builtDir('apps', 'worldgen-cli'), kWindows ? 'worldgen-cli.exe' : 'worldgen-cli'), bakeArgs(choice.n, partial), { cwd: buildTree, log });
+	} catch (error) {
+		// A bake killed at the deadline, or failed, leaves its partial files (over a gigabyte at n=2048)
+		removeBake(partial);
+		throw error;
 	} finally {
 		fs.closeSync(log);
 	}
 	fs.renameSync(partial, out);
 	return out;
-}
-
-// Puts `planet` at `staged` as a hard link (no copy per SHA), replacing whatever name was there.
-// Removing the old name unlinks it only, so the file it shared never changes.
-function stagePlanet(planet, staged) {
-	fs.mkdirSync(path.dirname(staged), { recursive: true });
-	if (fs.existsSync(staged)) {
-		const [from, to] = [fs.statSync(planet), fs.statSync(staged)];
-		if (from.ino === to.ino && from.dev === to.dev) return;
-		fs.rmSync(staged);
-	}
-	try {
-		fs.linkSync(planet, staged);
-	} catch {
-		fs.copyFileSync(planet, staged);
-	}
 }
 
 // A copy of the SHA's world-sim build, with the planet it opens staged beside it. Never a bake from
@@ -580,9 +570,11 @@ async function bench(options) {
 	const targets = benchTargets(options.targets);
 	const result = { night: run.night, targets, runs: run.runs, refs: {}, taken: [], buildFailed: [], stopped: null };
 
+	// Only a target that reads a planet can make a SHA bake one; the others are handed the shared one, unread
+	const readsPlanet = targets.some((target) => kBenchTargets[target].readsPlanet);
 	const built = await buildRefs(run, result, async (sha) => ({
 		exes: await benchSnapshot(sha, run.night, run.stopAt, targets),
-		planet: await planetFor(sha, run.night, run.stopAt),
+		planet: readsPlanet ? await planetFor(sha, run.night, run.stopAt) : kSharedPlanet,
 	}));
 	if (result.stopped) return result;
 	await takeInterleaved(run, result, {

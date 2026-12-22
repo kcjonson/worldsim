@@ -59,7 +59,7 @@ export function loadVerdict({ cpuPct, gpuPct, games, builders }) {
 function gpuSample() {
 	try {
 		const query = '--query-gpu=utilization.gpu,clocks.current.graphics,clocks.max.graphics';
-		return parseGpuQuery(execFileSync('nvidia-smi', [query, '--format=csv,noheader,nounits'], { encoding: 'utf8' }));
+		return parseGpuQuery(execFileSync('nvidia-smi', [query, '--format=csv,noheader,nounits'], { encoding: 'utf8', timeout: 10000 }));
 	} catch {
 		return null;
 	}
