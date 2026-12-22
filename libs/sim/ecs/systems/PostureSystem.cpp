@@ -11,6 +11,8 @@
 #include <assets/AssetRegistry.h>
 #include <assets/MoodConfig.h>
 
+#include <string_view>
+
 namespace ecs {
 
 	PostureSystem::PostureSystem(const assets::MoodConfig& moodConfig)
@@ -32,10 +34,13 @@ namespace ecs {
 			if (posture == nullptr) {
 				posture = &world->addComponent<Posture>(entity);
 			}
-			const auto* action = world->getComponent<Action>(entity);
+			const auto*		  action = world->getComponent<Action>(entity);
+			const std::size_t band = world->getComponent<Mood>(entity)->band;
 			settlePosture(
-				*def->figure, config,
-				{.asleep = action != nullptr && action->asleep(), .episode = world->hasComponent<LowMoodEpisode>(entity), .mood = world->getComponent<Mood>(entity)->value},
+				*def->figure,
+				{.asleep = action != nullptr && action->asleep(),
+				 .episode = world->hasComponent<LowMoodEpisode>(entity),
+				 .band = band < config.bands().size() ? std::string_view(config.bands()[band].name) : std::string_view()},
 				*posture
 			);
 		}

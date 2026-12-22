@@ -53,17 +53,17 @@ namespace world_sim {
 		ecs::World world;
 	};
 
-	TEST_F(SelectionAdapterTest, ColonistMoodLabelIsTheConfiguredBand) {
+	TEST_F(SelectionAdapterTest, ColonistMoodLabelIsTheBandHeHolds) {
 		const ecs::EntityID colonist = world.createEntity();
 		world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Ada"});
-		world.addComponent<ecs::Mood>(colonist, ecs::Mood{.value = 40.0F});
+		world.addComponent<ecs::Mood>(colonist, ecs::Mood{.value = 56.0F, .band = 1});
 
 		PanelContent content = adaptColonistStatus(world, colonist);
 		ASSERT_TRUE(content.colonist.has_value());
-		EXPECT_FLOAT_EQ(content.colonist->moodValue, 40.0F);
-		EXPECT_EQ(content.colonist->moodLabel, "Low");
+		EXPECT_FLOAT_EQ(content.colonist->moodValue, 56.0F);
+		EXPECT_EQ(content.colonist->moodLabel, "Low") << "not the number's own band, Content";
 
-		world.getComponent<ecs::Mood>(colonist)->value = 11.9F;
+		world.getComponent<ecs::Mood>(colonist)->band = 3;
 		content = adaptColonistStatus(world, colonist);
 		EXPECT_EQ(content.colonist->moodLabel, "Collapsing");
 	}
@@ -79,13 +79,14 @@ namespace world_sim {
 		world.addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
 		const std::size_t hunger = *ecs::testing::shippedNeeds().slotOf("hunger");
 		world.addComponent<ecs::Mood>(
-			colonist, ecs::Mood{.value = 40.0F, .cause = {.kind = ecs::MoodCauseKind::Need, .needSlot = static_cast<uint8_t>(hunger)}}
+			colonist, ecs::Mood{.value = 40.0F, .cause = {.kind = ecs::MoodCauseKind::Need, .needSlot = static_cast<uint8_t>(hunger)}, .band = 1}
 		);
 
 		PanelContent content = adaptColonistStatus(world, colonist);
 		ASSERT_TRUE(content.colonist.has_value());
 		EXPECT_EQ(content.colonist->moodCause, "Hunger") << "Low names its cause";
 		world.getComponent<ecs::Mood>(colonist)->value = 80.0F;
+		world.getComponent<ecs::Mood>(colonist)->band = 0;
 		content = adaptColonistStatus(world, colonist);
 		EXPECT_EQ(content.colonist->moodCause, "") << "a content colonist's small worry is no cause";
 	}

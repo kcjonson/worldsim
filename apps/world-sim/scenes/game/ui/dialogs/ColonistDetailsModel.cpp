@@ -218,7 +218,7 @@ namespace world_sim {
 		const auto* mood = world.getComponent<ecs::Mood>(colonistId);
 		assert(mood != nullptr && "Every colonist is given a Mood at spawn");
 		bioData.mood = mood->value;
-		bioData.moodLabel = assets::MoodConfig::Get().bandFor(bioData.mood).name;
+		bioData.moodLabel = assets::MoodConfig::Get().bands()[mood->band].name;
 
 		const auto& decision = world.getSystem<ecs::AIDecisionSystem>();
 		bioData.tendencies = tendencyLinesOf(decision.affinitiesOf(colonistId));
@@ -302,7 +302,7 @@ namespace world_sim {
 		const auto* mood = world.getComponent<ecs::Mood>(colonistId);
 		assert(mood != nullptr && "Every colonist is given a Mood at spawn");
 		needsData.mood = mood->value;
-		needsData.moodLabel = assets::MoodConfig::Get().bandFor(needsData.mood).name;
+		needsData.moodLabel = assets::MoodConfig::Get().bands()[mood->band].name;
 		needsData.moodBreakdown = moodBreakdown(
 			world.getSystem<ecs::ThoughtSystem>().types(),
 			world.getComponent<ecs::Thoughts>(colonistId),

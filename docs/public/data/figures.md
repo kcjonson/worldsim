@@ -147,7 +147,7 @@ Which posture ([posture](#posture), in the clips file) a figure of this def hold
 |---|---|---|---|---|---|---|
 | asleep | bool | - | either | true, false | no | Whether the creature's action has it asleep. |
 | episode | bool | - | either | true, false | no | Whether it is in a low-mood episode. |
-| band | string | - | any | a mood band's name (`mood.xml`) | no | The band its mood is in. A name `mood.xml` does not have is refused when the game loads its config. A posture follows a band only once mood is 2 points past the band's edge, so a mood at an edge does not flip it. |
+| band | string | - | any | a mood band's name (`mood.xml`) | no | The band its mood is in. A name `mood.xml` does not have is refused when the game loads its config. A creature keeps its band until its mood is `<Bands edgeHold>` points (`mood.xml`, 2 as shipped) past the band's edge, so a mood at an edge does not flip its posture. |
 | posture | string | - | - | none, or a posture of the clips file | yes | The posture held. |
 
 ### Skeleton file

@@ -62,9 +62,9 @@ namespace world_sim {
 		const auto* mood = world.getComponent<ecs::Mood>(entityId);
 		assert(mood != nullptr && "Every colonist is given a Mood at spawn");
 		data.moodValue = mood->value;
-		data.moodLabel = assets::MoodConfig::Get().bandFor(data.moodValue).name;
+		data.moodLabel = assets::MoodConfig::Get().bands()[mood->band].name;
 		// A cause is named for a low state (mood.md's "Low · crowded"): a content colonist's small worry is not one.
-		const bool	low = assets::MoodConfig::Get().bandIndexFor(data.moodValue) > 0;
+		const bool	low = mood->band > 0;
 		const auto* moodNeeds = world.getComponent<ecs::NeedsComponent>(entityId);
 		if (const auto* thoughtSystem = world.tryGetSystem<ecs::ThoughtSystem>(); low && thoughtSystem != nullptr && moodNeeds != nullptr) {
 			data.moodCause = ecs::moodCauseLabel(*mood, *moodNeeds, world.getComponent<ecs::Thoughts>(entityId), thoughtSystem->types());

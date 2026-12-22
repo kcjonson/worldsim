@@ -2417,7 +2417,7 @@ namespace world_sim {
 				out << (slot > 0 ? "," : "") << "\"" << jsonEscape(needs.nameOf(slot)) << "\":" << needs.at(slot).value;
 			}
 			out << "},\"mood\":{\"value\":" << mood.value << ",\"target\":" << mood.target << ",\"band\":\""
-				<< jsonEscape(assets::MoodConfig::Get().bandFor(mood.value).name) << "\",\"cause\":";
+				<< jsonEscape(assets::MoodConfig::Get().bands()[mood.band].name) << "\",\"cause\":";
 			switch (mood.cause.kind) {
 				case ecs::MoodCauseKind::None:
 					out << "null";

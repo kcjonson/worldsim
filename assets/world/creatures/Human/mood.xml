@@ -17,8 +17,9 @@
   <!-- Names for the player; they gate nothing. A band runs from its from up to the next band's. A colony member whose
        mood drops into a band from a higher one raises its toast (none, warn, or crit; none when left out). After a
        toast, none is raised for him for quietGameHours unless he drops to a worse band than the one announced, so one
-       hovering at a band's edge is told once. -->
-  <Bands quietGameHours="6">
+       hovering at a band's edge is told once. He keeps the band he is in until his mood is edgeHold points past its
+       edge, either way, so his panel, his toasts, and his stance do not flip back and forth there. -->
+  <Bands quietGameHours="6" edgeHold="2">
     <Band name="Content" from="55"/>
     <Band name="Low" from="30"/>
     <Band name="Very low" from="12" toast="warn"/>

@@ -67,9 +67,9 @@ episodes of his own between steps; that is the game, and `what=colonists` shows 
 13. The camera is centred on him.
 14. His panel: the bar reads his percent (20 to 29) and "Very low"; under it, "Mood cause: Bottled up".
 15. `/api/dev/thought?colonist=ID&type=ate_good_meal`, then `type=talked_with_friend`, then `type=slept_in_bed`: his target reads 34.
-16. `/api/dev/time?skip=2h`: his band is Low again.
+16. `/api/dev/time?skip=3h`: his band is Low again.
 17. `/api/dev/thought?colonist=ID&type=slept_on_ground`: his target falls under 30.
-18. `/api/dev/time?skip=2h`: his band is Very low again, within six game hours of the first toast: no new toast.
+18. `/api/dev/time?skip=3h`: his band is Very low again, within six game hours of the first toast: no new toast.
 19. Spawn a colonist (`/api/dev/colonist?at=<x,y near Bob>&name=Mara`) and give her `accident_in_public` alone:
     she stays Content, and her panel shows no "Mood cause" line.
 20. Give Mara `bottled_up` 30 times and skip 10 game hours: she is below Content, and her panel reads "Mood cause: Bottled up".
@@ -221,7 +221,7 @@ The stance a mood gives is the figure's `<postures>` table (`docs/technical/rend
 129. When the episode ends his `posture` goes back to his band's.
 130. `/api/dev/mood?colonist=<id>&value=40`: `posture` is `tired`; he slumps, head hung and tilted, eyes half shut zoomed in. `value=20` (Very low): still `tired`.
 131. `value=5`, with `"episode":null`: `posture` is `hurt`; he is doubled over with his arms across his middle and his knees bent, eyes screwed shut zoomed in. It reads as an ache, not an injury.
-132. `value=70`, then `value=54`: `posture` stays `content` though his mood panel reads Low. `value=52`: `tired`. `value=56`: still `tired` though the panel reads Content. `value=58`: `content`. A mood at a band's edge does not flip his stance.
+132. `value=70`, then `value=54`: his panel reads "54% Content" and `posture` is `content`. `value=52`: "Low" and `tired`. `value=56`: still "Low" and `tired`. `value=58`: "Content" and `content`. A mood at a band's edge flips neither, and the two never disagree.
 133. With his mood at 40, order him across the foundation and watch him walk, then let him work at a Workbench and eat on a Wooden Chair: he walks hunched with his stride as ever, his hands stay on the bench, and seated his hands stay on his thighs and his feet on the ground. No limb snaps or pokes through him.
 134. Asleep (`need=energy&value=2`, speed 3 until he sleeps): `posture` is `null` and his face is the sleeping one.
 135. `/api/dev/posture?colonist=<id>&posture=joyful`: arms flung up and out, laughing; `postureForced` is true. `posture=mood` gives his stance back to his mood. `posture=limp` is a 400 naming the five.
