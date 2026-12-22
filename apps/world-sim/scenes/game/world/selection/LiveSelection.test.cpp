@@ -1,0 +1,152 @@
+#include "scenes/game/world/selection/LiveSelection.h"
+
+#include <assets/AssetRegistry.h>
+#include <assets/placement/PlacementExecutor.h>
+#include <construction/ConstructionPoints.test.h>
+#include <construction/ConstructionWorld.h>
+#include <ecs/ChunkHolding.h>
+#include <ecs/ColonyMembership.h>
+#include <ecs/EntityPosition.h>
+#include <ecs/LandingPoints.test.h>
+#include <ecs/World.h>
+#include <ecs/components/Packaged.h>
+#include <ecs/components/ResourceStack.h>
+#include <ecs/components/WildAnimal.h>
+#include <ecs/components/WorkQueue.h>
+
+#include <gtest/gtest.h>
+
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace world_sim {
+	namespace {
+
+		constexpr const char* kTree = "Test_LiveSelectionTree";
+		constexpr const char* kItem = "Test_LiveSelectionItem";
+
+		class LiveSelectionTest : public ::testing::Test {
+		  protected:
+			[[nodiscard]] Selection live(const Selection& selection) const {
+				return liveSelection(selection, {.entities = entities, .placement = placement, .construction = construction, .rooms = rooms});
+			}
+
+			/// `selection` is unchanged while its thing is there, and nothing once `remove` has taken it.
+			template <typename Remove>
+			void expectEndsWith(const Selection& selection, const Remove& remove) {
+				EXPECT_TRUE(live(selection) == selection);
+				remove();
+				EXPECT_FALSE(hasSelection(live(selection)));
+			}
+
+			ecs::EntityID addEntity() {
+				const ecs::EntityID entity = entities.createEntity();
+				ecs::setPosition(entities, entity, ecs::test::pointFromLanding({3.0F, 4.0F}));
+				return entity;
+			}
+
+			ecs::World											entities;
+			assets::PlacementExecutor							placement{assets::AssetRegistry::Get()};
+			construction::ConstructionWorld						construction;
+			std::vector<ecs::RoomDetectionSystem::RoomRecord> rooms;
+		};
+
+		TEST_F(LiveSelectionTest, AFelledTreeAndAnUnloadedOneEndTheSelection) {
+			const world::WorldPoint point = ecs::test::pointFromLanding({5.0F, 6.0F});
+			const auto				plant = [&] {
+				 assets::AsyncChunkPlacementResult result{.coord = point.chunk(), .grid = world::WorldGrid::active()};
+				 assets::PlacedEntity			   tree;
+				 tree.defName = kTree;
+				 tree.offset = assets::ChunkOffset::of(point);
+				 result.spatialIndex.insert(tree);
+				 placement.storeChunkResult(std::move(result));
+			};
+			const Selection tree = WorldEntitySelection{.defName = kTree, .point = point};
+			plant();
+			expectEndsWith(tree, [&] { ASSERT_TRUE(placement.removeEntity(point.chunk(), point, kTree)); });
+			plant();
+			expectEndsWith(tree, [&] { placement.unloadChunk(point.chunk()); });
+		}
+
+		TEST_F(LiveSelectionTest, AThingInTheWorldEndsItsSelectionWhenItIsDestroyed) {
+			const ecs::EntityID pile = addEntity();
+			entities.addComponent<ecs::ResourceStack>(pile, ecs::ResourceStack{3});
+			const ecs::EntityID deer = addEntity();
+			entities.addComponent<ecs::WildAnimal>(deer);
+			const ecs::EntityID bioPile = addEntity();
+			const ecs::EntityID shelf = addEntity();
+			const ecs::EntityID station = addEntity();
+			entities.addComponent<ecs::WorkQueue>(station);
+			const world::WorldPoint point = ecs::test::pointFromLanding({3.0F, 4.0F});
+
+			expectEndsWith(ResourcePileSelection{pile, kItem, point}, [&] { entities.destroyEntity(pile); });
+			expectEndsWith(AnimalSelection{deer}, [&] { entities.destroyEntity(deer); });
+			expectEndsWith(GroundThingSelection{bioPile, kItem, point}, [&] { entities.destroyEntity(bioPile); });
+			expectEndsWith(FurnitureSelection{shelf, kItem, point, false}, [&] { entities.destroyEntity(shelf); });
+			expectEndsWith(CraftingStationSelection{station, kItem, point}, [&] { entities.destroyEntity(station); });
+		}
+
+		TEST_F(LiveSelectionTest, AColonistWhoLeavesTheColonyIsNoLongerSelected) {
+			const ecs::EntityID colonist = addEntity();
+			ecs::joinColony(entities, colonist);
+			expectEndsWith(ColonistSelection{colonist}, [&] { ecs::leaveColony(entities, colonist); });
+		}
+
+		TEST_F(LiveSelectionTest, ADemolishedStructureEndsItsSelection) {
+			const auto foundation = construction.commitFoundation(
+				construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {10.0F, 0.0F}, {10.0F, 10.0F}, {0.0F, 10.0F}}), "Wood"
+			);
+			ASSERT_TRUE(foundation.ok());
+			const auto wall = construction.commitSegment(
+				construction::test::at({1000, 1000}), construction::test::at({9000, 1000}), "Wood", "Standard", foundation.id, construction.version()
+			);
+			ASSERT_TRUE(wall.ok());
+			const construction::OpeningId door = construction.addOpening(wall.id, 0.5F, "Door", "Wood", "Regular");
+			ASSERT_NE(door, construction::kInvalidOpening);
+
+			expectEndsWith(OpeningSelection{door}, [&] { ASSERT_TRUE(construction.removeOpening(door)); });
+			// A blueprint and what is built from it are one record.
+			ASSERT_TRUE(construction.setSegmentState(wall.id, construction::FoundationState::Built));
+			expectEndsWith(WallSegmentSelection{wall.id}, [&] { ASSERT_TRUE(construction.removeSegment(wall.id)); });
+
+			ASSERT_TRUE(construction.setState(foundation.id, construction::FoundationState::Built));
+			const auto removal = construction.commitRemoval(
+				foundation.id, construction::test::points(geometry::Ring{{5000, 0}, {10000, 0}, {10000, 5000}, {5000, 5000}}),
+				construction::test::points(geometry::Ring{{0, 0}, {5000, 0}, {5000, 5000}, {10000, 5000}, {10000, 10000}, {0, 10000}})
+			);
+			ASSERT_TRUE(removal.ok());
+			expectEndsWith(FloorRemovalSelection{removal.id}, [&] { ASSERT_TRUE(construction.removeRemoval(removal.id)); });
+			expectEndsWith(FoundationSelection{foundation.id}, [&] { ASSERT_TRUE(construction.removeFoundation(foundation.id)); });
+		}
+
+		TEST_F(LiveSelectionTest, ARoomEndsItsSelectionWithItsRecord) {
+			rooms.push_back({.roomId = 7});
+			expectEndsWith(RoomSelection{7}, [&] { rooms.clear(); });
+		}
+
+		// The entity is the same one in its crate and out of it, so the selection stays on it and reads what it is now.
+		TEST_F(LiveSelectionTest, ACrateIsFollowedIntoWhatItInstallsAs) {
+			const ecs::EntityID		shelf = addEntity();
+			const ecs::EntityID		station = addEntity();
+			const world::WorldPoint crated = ecs::test::pointFromLanding({3.0F, 4.0F});
+			const world::WorldPoint installed = ecs::test::pointFromLanding({8.0F, 4.0F});
+			entities.addComponent<ecs::WorkQueue>(station);
+			for (const ecs::EntityID item : {shelf, station}) {
+				ecs::package(entities, item, ecs::Packaged{});
+				const Selection crate = FurnitureSelection{item, kItem, crated, true};
+				EXPECT_TRUE(live(crate) == crate);
+				ecs::install(entities, item, installed, std::nullopt);
+			}
+
+			const Selection asShelf = live(FurnitureSelection{shelf, kItem, crated, true});
+			EXPECT_TRUE(asShelf == Selection(FurnitureSelection{shelf, kItem, installed, false}));
+			const Selection asStation = live(FurnitureSelection{station, kItem, crated, true});
+			EXPECT_TRUE(asStation == Selection(CraftingStationSelection{station, kItem, installed}));
+
+			ecs::package(entities, shelf, ecs::Packaged{});
+			EXPECT_TRUE(live(asShelf) == Selection(FurnitureSelection{shelf, kItem, installed, true}));
+		}
+
+	} // namespace
+} // namespace world_sim

@@ -15,6 +15,8 @@ add_library(world-view
     world/rendering/OpeningDrawing.cpp
     world/rendering/OverlapGrid.cpp
     world/rendering/RunPlanner.cpp
+    world/rendering/RoomFillCache.cpp
+    world/rendering/RoomShadeRenderer.cpp
     world/rendering/ScreenStateGuard.cpp
     world/rendering/SelectionOutline.cpp
     world/rendering/TileNoiseLattices.cpp
@@ -31,6 +33,7 @@ add_library(world-view
     world/rendering/WallViews.cpp
     world/rendering/DynamicEntityRenderSystem.cpp
     world/rendering/FigureDrawing.cpp
+    world/rendering/PackagedLayout.cpp
 )
 
 target_include_directories(world-view

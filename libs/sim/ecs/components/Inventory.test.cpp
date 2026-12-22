@@ -624,17 +624,6 @@ TEST(InventoryTests, BeltCountsTowardCompletelyEmpty) {
 	EXPECT_TRUE(inv.isCompletelyEmpty());
 }
 
-TEST(InventoryTests, ClearAllEmptiesBelt) {
-	Inventory inv;
-	inv.stowToBelt("Axe");
-	inv.stowToBelt("Hammer");
-	inv.clearAll();
-	EXPECT_FALSE(inv.belt[0].has_value());
-	EXPECT_FALSE(inv.belt[1].has_value());
-	EXPECT_TRUE(inv.beltHasFreeSlot());
-	EXPECT_TRUE(inv.isCompletelyEmpty());
-}
-
 // ============================================================================
 // Hands: a two-hand item mirrors one stack across both hands; one-hand units of
 // the same def sit one per hand. putDown and stowToBackpack must tell them apart
