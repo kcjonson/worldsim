@@ -64,10 +64,12 @@ struct PileDropPlan {
 /// least the two footprint radii plus kGroundClearanceGap, so dissimilar items never overlay.
 /// When `isGround` is given a spot must also pass it, origin included: the search runs
 /// kWalkableSearchRings rings around the origin, then as many around `fallback` (where the
-/// goods came from, when it differs from the origin), and only then lays the rest by
+/// goods came from, when it differs from the origin), then rings a quarter as far apart around the
+/// fallback (the gaps of a small room fall between the wide ones), and only then lays the rest by
 /// clearance alone, spiralling from the fallback, so a drop where no ground is known still lands.
 /// Before ring N (N >= 1) of the origin opens a new pile, same-item piles out to that ring's
 /// radius are topped up, nearest first, so repeated drops fill the overflow piles earlier drops left.
+/// A pile where `isGround` fails (across a wall, say) is never topped up.
 /// A spot where `kept` holds (ground a site will be built on) is never used, on any ring.
 ///
 /// A stackCap of 0 or UINT32_MAX means unbounded: everything lands in one pile. The spiral is laid in a frame anchored at
@@ -111,7 +113,7 @@ struct PileDropPlan {
 	// Same-item piles nearest the origin first; each is topped up at most once.
 	std::vector<std::size_t> sameDefByDistance;
 	for (std::size_t i = 0; i < nearby.size(); ++i) {
-		if (nearby[i].sameDef) {
+		if (nearby[i].sameDef && (!isGround || isGround(nearby[i].position))) {
 			sameDefByDistance.push_back(i);
 		}
 	}
@@ -143,12 +145,13 @@ struct PileDropPlan {
 	constexpr float				kRingReachEpsilon = 1e-3F; // a pile an earlier drop put on this ring still counts as on it
 	const float					step = std::max(2.0F * footprintRadius + kGroundClearanceGap, kMinStep);
 
+	constexpr float				kCloseStepShare = 0.25F;
 	constexpr uint32_t			kUnboundedRings = UINT32_MAX;
 
-	const auto spiral = [&](glm::vec2 center, uint32_t ringLimit, bool checkGround, bool topUpRings) {
+	const auto spiral = [&](glm::vec2 center, uint32_t ringLimit, float ringStep, bool checkGround, bool topUpRings) {
 		for (uint32_t ring = 0; remaining > 0 && ring < ringLimit; ++ring) {
 			const uint32_t slotsInRing = (ring == 0) ? 1U : 6U * ring;
-			const float	   radius = static_cast<float>(ring) * step;
+			const float	   radius = static_cast<float>(ring) * ringStep;
 			// Fill the partial piles earlier drops left out to this ring before opening a new one.
 			if (topUpRings && ring > 0) {
 				topUpWithin(radius + kRingReachEpsilon);
@@ -183,15 +186,16 @@ struct PileDropPlan {
 	};
 
 	if (!isGround) {
-		spiral(origin, kUnboundedRings, false, true);
+		spiral(origin, kUnboundedRings, step, false, true);
 		return plan;
 	}
-	spiral(origin, kWalkableSearchRings, true, true);
+	spiral(origin, kWalkableSearchRings, step, true, true);
 	const glm::vec2 from = fallback.has_value() ? frame.meters(*fallback) : origin;
 	if (from != origin) {
-		spiral(from, kWalkableSearchRings, true, false);
+		spiral(from, kWalkableSearchRings, step, true, false);
 	}
-	spiral(from, kUnboundedRings, false, false);
+	spiral(from, kWalkableSearchRings, step * kCloseStepShare, true, false);
+	spiral(from, kUnboundedRings, step, false, false);
 	return plan;
 }
 

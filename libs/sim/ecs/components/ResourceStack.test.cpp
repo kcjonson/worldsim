@@ -307,3 +307,22 @@ TEST(ResourcePileDropsTests, SiteBesideWallDropsOnGroundOffEverySite) {
 	EXPECT_EQ(sumQty(plan), 60U);
 	expectOnGroundOffSites(plan, isGround, onSite);
 }
+
+// Ground across a wall is refused: neither the partial pile within the merge radius nor the one on ring one is filled.
+TEST(ResourcePileDropsTests, NeverTopsUpAPileOffGround) {
+	const auto isGround = [](glm::vec2 p) { return p.x > -0.5F; };
+	const std::vector<MeterOccupant> nearby{{{-0.9F, 0.0F}, kWoodRadius, 1, true}, {{-1.2F, 0.4F}, kWoodRadius, 1, true}};
+	const auto plan = drops(40, 60, {0.0F, 0.0F}, kWoodRadius, nearby, isGround);
+	EXPECT_TRUE(plan.topUps.empty());
+	EXPECT_EQ(sumQty(plan), 60U);
+	expectOnGroundOffSites(plan, isGround, [](glm::vec2) { return false; });
+}
+
+// A 3 m room with someone asleep near one wall: the free ground beside him is between the wide rings.
+TEST(ResourcePileDropsTests, SmallRoomKeepsThePileInside) {
+	const auto inRoom = [](glm::vec2 p) { return p.x > -0.4F && p.x < 2.4F && p.y > -1.4F && p.y < 1.4F; };
+	const auto plan = drops(40, 4, {0.0F, 0.0F}, kWoodRadius, {{{0.0F, 0.0F}, 0.95F, 0, false}}, inRoom);
+	ASSERT_EQ(plan.spawns.size(), 1U);
+	EXPECT_TRUE(inRoom(plan.spawns[0].first));
+	EXPECT_GE(dist(plan.spawns[0].first, {0.0F, 0.0F}), 0.95F + kWoodRadius);
+}
