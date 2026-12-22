@@ -22,6 +22,7 @@
 // a timed pass, though a log call still formats its message.
 
 #include "OpenLand.test.h"
+#include "TimeSystem.h"
 #include "VisionSystem.h"
 
 #include "../World.h"
@@ -32,6 +33,7 @@
 #include "../components/Transform.h"
 
 #include <ecs/EntityPosition.h>
+#include <ecs/TestPlanetClock.test.h>
 #include <assets/AssetRegistry.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <assets/placement/SpatialIndex.h>
@@ -195,6 +197,7 @@ namespace {
 			const std::vector<Placed>				   placed = placeStand(density, executor);
 
 			ecs::World		   world;
+			world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 			ecs::VisionSystem& vision = world.registerSystem<ecs::VisionSystem>();
 			vision.setChunkManager(ecs::testing::openLandChunks());
 			vision.setPlacementData(&executor);
