@@ -66,6 +66,9 @@ namespace assets {
 		constexpr float kEyeLevelCoverRows = 4.0F;
 		// At eye level a mount's joint is further from the trunk's end on the screen by this much.
 		constexpr float kEyeLevelSeam = 1.2F;
+		// At eye level a thigh pointing down by more than this share of its length is under the trunk from every side,
+		// or its round top stands over a jacket's hem from behind. From above it is over the trunk or under it by turn.
+		constexpr float kEyeLevelHanging = 0.8F;
 		// Something carried (section 4.11): held at this share of the torso, its middle this share of its half-depth
 		// out from the chest, and this far over the arms it rests on.
 		constexpr float kCarriedAtChest = 0.62F;
@@ -1046,6 +1049,9 @@ namespace assets {
 				proxies.group = 1 + static_cast<int>(limb * 2 + span.side);
 				proxies.arm = arm;
 				proxies.trunk = !arm && span.limbBone == 0;
+				if (proxies.trunk && glm::normalize(span.start - span.end).z > std::lerp(kEyeLevelHanging, 2.0F, projection.steepCheats)) {
+					order[kTorsoPart].after.push_back(index);
+				}
 				if (draws(skeleton.limbs[limb].bones[span.limbBone].seamLod)) {
 					seams.push_back({
 						.first = span.limbBone == 0 ? kTorsoPart : index - 1,
