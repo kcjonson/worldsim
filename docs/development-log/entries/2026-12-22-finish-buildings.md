@@ -2,7 +2,7 @@
 
 ## Summary
 
-The epic "WOR-740, Finish buildings" is closed. A rectangular building can be drawn at any angle, its walls join cleanly at every corner a player can draw, and a closed room is a step darker than the ground outside it. The drawing tools and the room shade have entries of their own; this one covers the joins and says where the rest is.
+The epic "WOR-740, Finish buildings" is closed. A rectangular building can be drawn at any angle, its walls join cleanly, a wall whose joins couldn't be drawn is refused, and a closed room is a step darker than the ground outside it. The drawing tools and the room shade have entries of their own; this one covers the joins and says where the rest is.
 
 ## Details
 
@@ -10,17 +10,17 @@ The epic "WOR-740, Finish buildings" is closed. A rectangular building can be dr
 
 **Wall joins (WOR-742 and what it uncovered).**
 
-- Bands, junctions, and one outline a building meet at every corner (PR 395). A wall chain closes on its own first point (PR 416).
+- Bands and junctions meet under one outline per building, with no seams at the corners (PR 395). A wall chain closes on its own first point (PR 416).
 - A door keeps its margin from the drawn corner, not from the vertex under it (PR 411).
-- Two thicknesses meeting a few degrees off straight are drawn as a step, where the miter used to eat the wall (PRs 417, 419, and 420, the last two for a chain of short walls that never returned).
+- Two thicknesses meeting a few degrees off straight are drawn as a step (PR 395), short walls included (PR 417), where the miter used to get their whole connected group rejected. The retry behind that could run forever on one chain of short walls (PR 419), and is kept to joins within 20 degrees of straight (PR 420).
 - Nav resolves each connected group of walls alone, so one that can't be drawn no longer takes the junctions off every other building (PR 418).
-- A wall that would leave no room for its joins is refused as it is drawn, with a reason that names what ran out (PR 804). Before, it was taken, and the building turned to bare lines with its doors sealed: 504 of 3,000 random layouts did that, and none do now. A partition nearly opposite another, closer than the joins take, is refused too, which is the price of the rule.
+- A wall that would leave no room for its joins is refused as it is drawn, with a reason that names what ran out (PR 804). Before, it was taken, and the building turned to bare lines with its doors sealed: 504 of 3,000 random layouts drawn through the validator did that, and none of them do now. A partition nearly opposite another, closer than the joins take, is refused too, which is the price of the rule.
 
-**Blueprints (WOR-1288).** Doors and windows use the blueprint look walls and foundations have (PR 798).
+**Blueprints (WOR-1288).** Foundations, walls, doors, and windows read one shared blueprint style (PR 798). Unbuilt doors and windows were already blue wireframes by then.
 
 **Closed rooms (WOR-743).** See the entry of the same date (PR 802).
 
-Material texture left this epic early for WOR-507 (work-driven procedural construction visuals), since that replaces the wall drawing it would live in.
+Material texture left this epic early for WOR-507 (work-driven procedural construction visuals), since that will replace the wall drawing it would live in.
 
 ## Related Documentation
 
@@ -31,4 +31,4 @@ Material texture left this epic early for WOR-507 (work-driven procedural constr
 
 ## Next Steps
 
-WOR-1544: a door isn't judged again when the walls near it are removed or built in another order, which can leave its end partly in a corner. A dark room with no light in it waits for the Lighting epic (WOR-760).
+WOR-1544: removing walls can still leave joins that can't be drawn, so the building shows as bare lines (5 of 14,982 removals in PR 804's sweep; its doors now stay open). And while a building is part built, a corner can reach into a door placed against the finished shape. A dark room with no light in it waits for the Lighting epic (WOR-760).
