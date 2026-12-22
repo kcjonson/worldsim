@@ -41,7 +41,9 @@ namespace assets {
 		/// The item a seated figure sits in (section 5.9), which cuts its mesh into slices; null for none, and not read
 		/// for a clip that is not seated.
 		const FigureSeat* seat = nullptr;
-		/// The face; null for the clip's own, or `content` when the clip forces none.
+		/// The mood's stance laid over the clip (section 4.10); null for the clip alone.
+		const PostureDef* posture = nullptr;
+		/// The face; null for the clip's own, else the posture's, else `content`.
 		const ExpressionDef* expression = nullptr;
 		/// An index into the figure's detailLevels (detailLevelFor).
 		uint8_t level = 0;

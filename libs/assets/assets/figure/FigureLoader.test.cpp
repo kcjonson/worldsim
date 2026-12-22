@@ -432,3 +432,41 @@ TEST_F(FigureLoaderTest, ALyingClipNeedsTheBodysBackDepth) {
 	edit("body.xml", "<depth name=\"backDepth\"", "<depth name=\"spineDepth\"");
 	expectProblem("the body names a value 'backDepth'");
 }
+
+// The shipped postures and the table that says who holds which (section 4.10), and what a posture may not be.
+TEST_F(FigureLoaderTest, PosturesAndTheirTableAreChecked) {
+	const std::shared_ptr<const FigureDef> figure = load();
+	ASSERT_NE(figure, nullptr);
+	for (const char* posture : {"content", "tired", "upset", "hurt", "joyful"}) {
+		ASSERT_NE(figure->posture(posture), nullptr) << posture;
+		EXPECT_NE(figure->face.expression(figure->posture(posture)->expression), nullptr) << posture;
+	}
+	ASSERT_EQ(figure->postureRules.size(), 6U);
+	EXPECT_EQ(figure->postureRules[0].asleep, std::optional<bool>(true));
+	EXPECT_TRUE(figure->postureRules[0].posture.empty()) << "none is no posture";
+	EXPECT_EQ(figure->postureRules[1].episode, std::optional<bool>(true));
+	EXPECT_EQ(figure->postureRules[1].posture, "upset");
+	EXPECT_EQ(figure->postureRules[3].band, "Very low");
+	EXPECT_FALSE(figure->postureRules[3].asleep.has_value());
+	EXPECT_EQ(figure->face.expression("hurt")->eye, EyeShape::Shut);
+	EXPECT_EQ(figure->face.expression("hurt")->mouth, MouthShape::Grimace);
+
+	edit("Human.xml", "<when band=\"Collapsing\" posture=\"hurt\"/>", "<when band=\"Collapsing\" posture=\"limp\"/>");
+	expectProblem("<when posture=\"limp\"> is none, or a <posture> of the figure's clips");
+	edit("Human.xml", "posture=\"limp\"", "posture=\"hurt\"");
+	report = {};
+	edit("clips.xml", "<posture name=\"tired\" expression=\"tired\">", "<posture name=\"tired\" expression=\"weary\">");
+	expectProblem("'weary' is no expression of the face");
+	edit("clips.xml", "expression=\"weary\"", "expression=\"tired\"");
+	report = {};
+	edit("clips.xml", "<drive channel=\"headRoll\" offset=\"17\"/>", "<drive channel=\"headRoll\" offset=\"17\" fn=\"sine\" amp=\"4\"/>");
+	expectProblem("a posture is a held stance, so its drives have no 'fn'");
+	edit("clips.xml", " fn=\"sine\" amp=\"4\"", "");
+	report = {};
+	edit("clips.xml", "<drive channel=\"headRoll\" offset=\"17\"/>", "<drive channel=\"rootHeight\" offset=\"0.2\"/>");
+	expectProblem("a posture leaves the root to the clip it is laid over");
+	edit("clips.xml", "<drive channel=\"rootHeight\" offset=\"0.2\"/>", "<drive channel=\"headRoll\" offset=\"17\"/>");
+	report = {};
+	edit("face.xml", "eye=\"lidded\"", "eye=\"winking\"");
+	expectProblem("'eye' is open, closed, happy, lidded, angry, or shut (winking)");
+}

@@ -56,6 +56,17 @@
            values="#C8623F #5F8291 #B9A04A #7D5A8A #4F7A55 #B9B08F #8C3F3F #3F6A8C"/>
       <dye garment="Trousers" color="main" values="#465068 #6F6048 #4A443C #59523F"/>
     </wardrobe>
+    <!-- The stance and face a colonist's mood gives him: a <posture> of clips.xml, by the first row that matches what
+         the game knows of him. asleep is his action's, episode whether he is in a low-mood episode, and band a mood
+         band's name from mood.xml. A row with none leaves him to the clip he plays. -->
+    <postures>
+      <when asleep="true" posture="none"/>
+      <when episode="true" posture="upset"/>
+      <when band="Collapsing" posture="hurt"/>
+      <when band="Very low" posture="tired"/>
+      <when band="Low" posture="tired"/>
+      <when band="Content" posture="content"/>
+    </postures>
     <!-- The creature: its behaviors and mood costs, read by the creature loader, not the asset registry. A
          behavior brings its needs (assets/config/behaviors). A <moodCost> is the most mood a need takes off, at
          its worst (a penalty of 1 on the curve in mood.xml beside this file); 0 leaves it out of mood. walkSpeed is

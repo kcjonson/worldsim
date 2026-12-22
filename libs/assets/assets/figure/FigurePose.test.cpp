@@ -263,3 +263,98 @@ TEST_F(FigurePoseTest, WalkKeepsAPlantedFootStill) {
 	EXPECT_GT(shortest, 0.8F * human->body.value("shin"));
 	EXPECT_LE(longest, human->body.value("shin") + 1.0e-5F);
 }
+
+// A mood's stance over a clip (section 4.10): standing, every channel the posture drives is the posture's and the
+// rest the clip's; over any other clip only the lean, the head, and the shoulders are, so a walker keeps his stride;
+// a lying figure takes none of it.
+TEST_F(FigurePoseTest, APostureIsLaidOverAClip) {
+	const FigureDef&  figure = *human->figure;
+	const PostureDef& upset = *figure.posture("upset");
+	const float		  girth = human->body.girth;
+	// What a posture's drives on one channel come to: for a limb's channel, on that limb and side.
+	const auto driven = [&](const PostureDef& posture, FigureChannel channel, size_t limb = 0, size_t side = kLeftSide) {
+		float sum = 0.0F;
+		for (const ClipDrive& drive : posture.drives) {
+			const bool thisSide = drive.side == DriveSide::Both || (drive.side == DriveSide::Left) == (side == kLeftSide);
+			if (drive.channel == channel && (!isLimbChannel(channel) || (drive.limb == limb && thisSide))) {
+				sum += drive.offset + drive.perGirth * girth;
+			}
+		}
+		return sum;
+	};
+
+	const ClipDef&		 stand = *figure.clip("stand");
+	const FigureChannels standing = evaluateClip(figure, stand, 0.0F, girth);
+	const FigureChannels sulking = layPosture(figure, stand, standing, upset, girth);
+	EXPECT_FLOAT_EQ(sulking.lean, driven(upset, FigureChannel::Lean));
+	EXPECT_FLOAT_EQ(sulking.headPitch, driven(upset, FigureChannel::HeadPitch));
+	EXPECT_FLOAT_EQ(sulking.shoulderDrop, driven(upset, FigureChannel::ShoulderDrop));
+	EXPECT_NE(sulking.headPitch, standing.headPitch);
+	for (const size_t side : {kLeftSide, kRightSide}) {
+		// The posture's value, not the stand's with the posture's added to it.
+		EXPECT_FLOAT_EQ(sulking.limbs[kArm][side].bend, driven(upset, FigureChannel::LimbBend, kArm, side));
+		EXPECT_FLOAT_EQ(sulking.limbs[kArm][side].out, driven(upset, FigureChannel::LimbOut, kArm, side));
+		EXPECT_NE(sulking.limbs[kArm][side].bend, standing.limbs[kArm][side].bend);
+		EXPECT_FLOAT_EQ(sulking.limbs[kLeg][side].out, driven(upset, FigureChannel::LimbOut, kLeg, side));
+		EXPECT_FLOAT_EQ(sulking.limbs[kLeg][side].swing, standing.limbs[kLeg][side].swing) << "a channel the posture leaves is the clip's";
+	}
+	// A drive for one side leaves the other side's to the clip.
+	const PostureDef&	 easy = *figure.posture("content");
+	const FigureChannels content = layPosture(figure, stand, standing, easy, girth);
+	EXPECT_FLOAT_EQ(content.limbs[kArm][kLeftSide].swing, standing.limbs[kArm][kLeftSide].swing);
+	EXPECT_FLOAT_EQ(content.limbs[kArm][kRightSide].swing, driven(easy, FigureChannel::LimbSwing, kArm, kRightSide));
+	EXPECT_NE(content.limbs[kArm][kRightSide].swing, standing.limbs[kArm][kRightSide].swing);
+	EXPECT_FLOAT_EQ(content.lean, standing.lean);
+
+	const ClipDef&		 walk = *figure.clip("walk");
+	const FigureChannels walking = evaluateClip(figure, walk, 0.3F, girth);
+	const PostureDef&	 tired = *figure.posture("tired");
+	const FigureChannels trudging = layPosture(figure, walk, walking, tired, girth);
+	EXPECT_FLOAT_EQ(trudging.lean, driven(tired, FigureChannel::Lean));
+	EXPECT_FLOAT_EQ(trudging.headRoll, driven(tired, FigureChannel::HeadRoll));
+	EXPECT_FLOAT_EQ(trudging.shoulderForward, driven(tired, FigureChannel::ShoulderForward));
+	EXPECT_NE(trudging.headRoll, walking.headRoll);
+	for (const size_t limb : {kLeg, kArm}) {
+		for (const size_t side : {kLeftSide, kRightSide}) {
+			EXPECT_FLOAT_EQ(trudging.limbs[limb][side].swing, walking.limbs[limb][side].swing);
+			EXPECT_FLOAT_EQ(trudging.limbs[limb][side].bend, walking.limbs[limb][side].bend);
+			EXPECT_FLOAT_EQ(trudging.limbs[limb][side].out, walking.limbs[limb][side].out);
+		}
+	}
+
+	const ClipDef&		 sleep = *figure.clip("sleep");
+	const FigureChannels sleeping = evaluateClip(figure, sleep, 0.0F, girth);
+	const FigureChannels still = layPosture(figure, sleep, sleeping, upset, girth);
+	EXPECT_FLOAT_EQ(still.lean, sleeping.lean);
+	EXPECT_FLOAT_EQ(still.headPitch, sleeping.headPitch);
+}
+
+// Whatever his mood, a worker's hands are on the surface and a sitter's hips on the seat with his feet on the ground.
+TEST_F(FigurePoseTest, EveryPostureKeepsPinnedHandsAndASeat) {
+	const FigureDef& figure = *human->figure;
+	ASSERT_EQ(figure.postures.size(), 5U);
+	for (const PostureDef& posture : figure.postures) {
+		const ClipDef&	 work = *figure.clip("workAtSurface");
+		const FigurePose working = poseFigure(
+			figure, human->body, work, layPosture(figure, work, evaluateClip(figure, work, 0.0F, human->body.girth), posture, human->body.girth),
+			{.handSurface = 0.85F}, 0.0F
+		);
+		for (const size_t side : {kLeftSide, kRightSide}) {
+			const glm::vec3 wrist = working.honest[limbJoint(kArm, side, 2)];
+			const glm::vec3 resting = wrist + (working.honest[limbJoint(kArm, side, 3)] - wrist) * 0.6F;
+			EXPECT_NEAR(resting.z, 0.88F, 0.004F) << posture.name;
+			EXPECT_NEAR(resting.y, 0.46F, 0.004F) << posture.name;
+		}
+		const ClipDef&	 sit = *figure.clip("sit");
+		const FigurePose sitting = poseFigure(
+			figure, human->body, sit, layPosture(figure, sit, evaluateClip(figure, sit, 0.0F, human->body.girth), posture, human->body.girth),
+			{.restTop = 0.34F}, 0.0F
+		);
+		EXPECT_NEAR(sitting.honest[kRootJoint].z, 0.34F + human->body.value("thighTop") + 0.03F, 1.0e-4F) << posture.name;
+		for (const size_t side : {kLeftSide, kRightSide}) {
+			const glm::vec3 ankle = sitting.honest[limbJoint(kLeg, side, 2)];
+			const glm::vec3 toe = sitting.honest[limbJoint(kLeg, side, 3)];
+			EXPECT_NEAR(std::min(ankle.z, toe.z), figure.skeleton.footClearance, 0.02F) << posture.name;
+		}
+	}
+}

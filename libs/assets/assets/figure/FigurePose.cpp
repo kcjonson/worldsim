@@ -51,52 +51,111 @@ namespace assets {
 			return 0.0F;
 		}
 
+		float* bodyChannel(FigureChannels& channels, FigureChannel channel) {
+			switch (channel) {
+				case FigureChannel::Lean:
+					return &channels.lean;
+				case FigureChannel::RootForward:
+					return &channels.rootForward;
+				case FigureChannel::RootPitch:
+					return &channels.rootPitch;
+				case FigureChannel::HeadPitch:
+					return &channels.headPitch;
+				case FigureChannel::HeadRoll:
+					return &channels.headRoll;
+				case FigureChannel::HeadYaw:
+					return &channels.headYaw;
+				case FigureChannel::ShoulderDrop:
+					return &channels.shoulderDrop;
+				case FigureChannel::ShoulderForward:
+					return &channels.shoulderForward;
+				default:
+					return nullptr;
+			}
+		}
+
+		bool drivesSide(const ClipDrive& drive, size_t side) {
+			return !((drive.side == DriveSide::Left && side != kLeftSide) || (drive.side == DriveSide::Right && side != kRightSide));
+		}
+
+		void addDrive(const ClipDrive& drive, float phase, float girth, FigureChannels& channels);
+
 	} // namespace
 
 	FigureChannels evaluateClip(const FigureDef& figure, const ClipDef& clip, float phase, float girth) {
 		FigureChannels channels;
 		channels.limbs.assign(figure.skeleton.limbs.size(), {});
 		for (const ClipDrive& drive : clip.drives) {
-			const auto value = [&](bool laterHalf) {
-				return drive.offset + drive.amp * wave(drive, drive.freq * phase + drive.phase + (laterHalf ? 0.5F : 0.0F)) + drive.perGirth * girth;
-			};
-			if (!isLimbChannel(drive.channel)) {
-				const float amount = value(false);
+			addDrive(drive, phase, girth, channels);
+		}
+		return channels;
+	}
+
+	FigureChannels layPosture(const FigureDef& figure, const ClipDef& clip, FigureChannels channels, const PostureDef& posture, float girth) {
+		if (clip.lying) {
+			return channels;
+		}
+		const bool stands = &clip == figure.clip("stand");
+		const auto laid = [&](const ClipDrive& drive) { return stands || !isLimbChannel(drive.channel); };
+		// Drives on one channel add, so each channel the posture drives is emptied of the clip's value first.
+		for (const ClipDrive& drive : posture.drives) {
+			if (!laid(drive)) {
+				continue;
+			}
+			if (float* value = bodyChannel(channels, drive.channel)) {
+				*value = 0.0F;
+				continue;
+			}
+			for (const size_t side : {kLeftSide, kRightSide}) {
+				if (!drivesSide(drive, side)) {
+					continue;
+				}
+				LimbChannels& limb = channels.limbs[drive.limb][side];
 				switch (drive.channel) {
-					case FigureChannel::Lean:
-						channels.lean += amount;
+					case FigureChannel::LimbSwing:
+						limb.swing = 0.0F;
 						break;
-					case FigureChannel::RootHeight:
-						channels.rootHeight = channels.rootHeight.value_or(0.0F) + amount;
+					case FigureChannel::LimbBend:
+						limb.bend = 0.0F;
 						break;
-					case FigureChannel::RootForward:
-						channels.rootForward += amount;
+					case FigureChannel::LimbOut:
+						limb.out = 0.0F;
 						break;
-					case FigureChannel::RootPitch:
-						channels.rootPitch += amount;
+					case FigureChannel::LimbLowerOut:
+						limb.lowerOut.reset();
 						break;
-					case FigureChannel::HeadPitch:
-						channels.headPitch += amount;
-						break;
-					case FigureChannel::HeadRoll:
-						channels.headRoll += amount;
-						break;
-					case FigureChannel::HeadYaw:
-						channels.headYaw += amount;
-						break;
-					case FigureChannel::ShoulderDrop:
-						channels.shoulderDrop += amount;
-						break;
-					case FigureChannel::ShoulderForward:
-						channels.shoulderForward += amount;
+					case FigureChannel::LimbInward:
+						limb.inward = 0.0F;
 						break;
 					default:
 						break;
 				}
-				continue;
+			}
+		}
+		for (const ClipDrive& drive : posture.drives) {
+			if (laid(drive)) {
+				addDrive(drive, 0.0F, girth, channels);
+			}
+		}
+		return channels;
+	}
+
+	namespace {
+
+		void addDrive(const ClipDrive& drive, float phase, float girth, FigureChannels& channels) {
+			const auto value = [&](bool laterHalf) {
+				return drive.offset + drive.amp * wave(drive, drive.freq * phase + drive.phase + (laterHalf ? 0.5F : 0.0F)) + drive.perGirth * girth;
+			};
+			if (!isLimbChannel(drive.channel)) {
+				if (drive.channel == FigureChannel::RootHeight) {
+					channels.rootHeight = channels.rootHeight.value_or(0.0F) + value(false);
+				} else if (float* channel = bodyChannel(channels, drive.channel)) {
+					*channel += value(false);
+				}
+				return;
 			}
 			for (const size_t side : {kLeftSide, kRightSide}) {
-				if ((drive.side == DriveSide::Left && side != kLeftSide) || (drive.side == DriveSide::Right && side != kRightSide)) {
+				if (!drivesSide(drive, side)) {
 					continue;
 				}
 				const float	  amount = value(drive.side == DriveSide::Alternate && side == kRightSide);
@@ -122,10 +181,6 @@ namespace assets {
 				}
 			}
 		}
-		return channels;
-	}
-
-	namespace {
 
 		/// A seated leg (section 5.3): the clip's spread, with the foot flat on the ground under the knee from hips
 		/// `rootHeight` up. The thigh takes the slope that puts the knee a shin above the ground: down to it for a

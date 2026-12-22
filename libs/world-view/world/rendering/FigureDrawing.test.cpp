@@ -7,6 +7,7 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/ItemView.h>
+#include <assets/MoodConfig.h>
 #include <assets/TurnQuanta.h>
 #include <assets/ViewConfig.h>
 #include <ecs/ColliderEntityIndex.h>
@@ -17,6 +18,8 @@
 #include <ecs/components/AnimationState.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Body.h>
+#include <ecs/components/LowMood.h>
+#include <ecs/components/Mood.h>
 #include <ecs/components/Worn.h>
 #include <ecs/figure/WornRoll.h>
 #include <ecs/components/Movement.h>
@@ -405,6 +408,58 @@ TEST_F(FigureDrawingTest, BuildsPastTheFramesBudgetArePutOffAndTheFigureKeepsIts
 	EXPECT_EQ(render.figureCounters().meshesDeferred, 0U);
 	world.update(kFrameSeconds);
 	EXPECT_EQ(render.figureCounters().meshesRebuilt, 0U);
+}
+
+// A mood's posture is part of what a figure's mesh is built for (sections 4.10 and 5.14): a stander whose mood leaves
+// its band builds one mesh, mood hovering at the band's edge builds none, a posture he has held before is the kept
+// mesh, an episode outranks his band, and asleep he has no posture.
+TEST_F(FigureDrawingTest, AMoodChangeBuildsAStandersMeshOnce) {
+	ASSERT_TRUE(assets::MoodConfig::Get().loadFromFile(test_support::repoRoot() / "assets" / "world" / "creatures" / "Human", "mood.xml"));
+	world.addComponent<ecs::Mood>(colonist, ecs::Mood{.value = 80.0F, .target = 80.0F});
+	const auto mood = [&](float value) { world.getComponent<ecs::Mood>(colonist)->value = value; };
+
+	const assets::PackedFigureMesh* content = frame().figureMesh;
+	EXPECT_EQ(animation().posture, "content");
+	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U);
+
+	mood(40.0F);
+	const assets::PackedFigureMesh* tired = frame().figureMesh;
+	EXPECT_EQ(animation().posture, "tired");
+	EXPECT_NE(tired, content);
+	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U);
+	EXPECT_EQ(render.figureCounters().meshesDeferred, 0U) << "built the frame his mood changed";
+
+	for (const float hovering : {54.0F, 56.0F, 53.5F, 56.5F}) {
+		mood(hovering);
+		EXPECT_EQ(frame().figureMesh, tired) << hovering;
+		EXPECT_EQ(render.figureCounters().meshesRebuilt, 0U) << hovering;
+	}
+	mood(58.0F);
+	EXPECT_EQ(frame().figureMesh, content);
+	EXPECT_EQ(render.figureCounters().meshesRebuilt, 0U) << "a posture he has held is the mesh that was kept";
+	mood(54.0F);
+	EXPECT_EQ(frame().figureMesh, content);
+
+	world.addComponent<ecs::LowMoodEpisode>(colonist, ecs::LowMoodEpisode{});
+	static_cast<void>(frame());
+	EXPECT_EQ(animation().posture, "upset");
+	mood(5.0F);
+	static_cast<void>(frame());
+	EXPECT_EQ(animation().posture, "upset") << "an episode comes before his band";
+	world.removeComponent<ecs::LowMoodEpisode>(colonist);
+	static_cast<void>(frame());
+	EXPECT_EQ(animation().posture, "hurt");
+
+	animation().forcedPosture = "joyful";
+	static_cast<void>(frame());
+	EXPECT_EQ(animation().posture, "joyful");
+	animation().forcedPosture.reset();
+
+	asleepWhereHeStands();
+	static_cast<void>(frame());
+	EXPECT_EQ(animation().clip, "sleep");
+	EXPECT_TRUE(animation().posture.empty());
+	assets::MoodConfig::Get().clear();
 }
 
 // The frame's build goes to the figure that has waited longest, so a walker, who wants a new mesh every frame, does

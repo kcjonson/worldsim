@@ -73,4 +73,71 @@
     <drive channel="arm.out" perGirth="5"/>
     <drive channel="arm.inward" offset="0.6"/>
   </clip>
+
+  <!-- Moods as stances (section 4.10). A posture is laid over whatever clip plays: each channel it drives takes its
+       value in place of the clip's. Its lean, head, and shoulder drives hold over every clip, and its arm and leg
+       drives only while he stands, so a walk keeps its stride and a worker his hands. Which one a colonist holds is
+       the <postures> table in Human.xml. -->
+  <posture name="content" expression="content">
+    <drive channel="headRoll" offset="7"/>
+    <drive channel="arm.bend" side="left" offset="12"/>
+    <drive channel="arm.swing" side="right" offset="6"/>
+    <drive channel="arm.bend" side="right" offset="16"/>
+  </posture>
+  <posture name="tired" expression="tired">
+    <drive channel="lean" offset="6"/>
+    <drive channel="headPitch" offset="6"/>
+    <drive channel="headRoll" offset="17"/>
+    <drive channel="shoulderDrop" offset="0.04"/>
+    <drive channel="shoulderForward" offset="0.05"/>
+    <drive channel="leg.swing" offset="5"/>
+    <drive channel="leg.bend" offset="10"/>
+    <drive channel="leg.out" offset="2"/>
+    <drive channel="arm.swing" offset="2"/>
+    <drive channel="arm.bend" offset="3"/>
+    <drive channel="arm.out" offset="2" perGirth="9"/>
+  </posture>
+  <posture name="upset" expression="upset">
+    <drive channel="lean" offset="4"/>
+    <drive channel="headPitch" offset="4"/>
+    <drive channel="shoulderDrop" offset="-0.025"/>
+    <drive channel="leg.out" offset="10"/>
+    <drive channel="arm.swing" offset="-15"/>
+    <drive channel="arm.bend" offset="70"/>
+    <drive channel="arm.out" offset="40"/>
+    <drive channel="arm.lowerOut" offset="0"/>
+    <drive channel="arm.inward" offset="1.2"/>
+  </posture>
+  <posture name="hurt" expression="hurt">
+    <drive channel="lean" offset="10"/>
+    <drive channel="headPitch" offset="6"/>
+    <drive channel="headRoll" offset="-15"/>
+    <drive channel="shoulderDrop" offset="0.01"/>
+    <drive channel="shoulderForward" offset="0.04"/>
+    <drive channel="leg.swing" side="left" offset="14"/>
+    <drive channel="leg.bend" side="left" offset="26"/>
+    <drive channel="leg.out" side="left" offset="2"/>
+    <drive channel="leg.swing" side="right" offset="6"/>
+    <drive channel="leg.bend" side="right" offset="12"/>
+    <drive channel="leg.out" side="right" offset="7"/>
+    <drive channel="arm.swing" side="left" offset="26"/>
+    <drive channel="arm.bend" side="left" offset="82"/>
+    <drive channel="arm.out" side="left" offset="3"/>
+    <drive channel="arm.inward" side="left" offset="1.25"/>
+    <drive channel="arm.swing" side="right" offset="20"/>
+    <drive channel="arm.bend" side="right" offset="88"/>
+    <drive channel="arm.out" side="right" offset="4"/>
+    <drive channel="arm.inward" side="right" offset="1.4"/>
+    <drive channel="arm.lowerOut" offset="0"/>
+  </posture>
+  <!-- Held by nobody yet: nothing in the game says a colonist is joyful. -->
+  <posture name="joyful" expression="joyful">
+    <drive channel="lean" offset="-5"/>
+    <drive channel="headPitch" offset="-8"/>
+    <drive channel="headRoll" offset="-6"/>
+    <drive channel="leg.out" offset="9"/>
+    <drive channel="arm.swing" offset="168"/>
+    <drive channel="arm.out" offset="62"/>
+    <drive channel="arm.lowerOut" offset="70"/>
+  </posture>
 </Clips>

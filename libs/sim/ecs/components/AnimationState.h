@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <numbers>
 #include <optional>
@@ -21,6 +22,12 @@ namespace ecs {
 		/// How many times it has lain down: with who it is and where it lies, what a cover over it is spread by, so
 		/// the cloth lies one way for as long as it stays there and another way the next time.
 		uint32_t timesLain = 0;
+		/// The posture its mood gives a figure (ecs::heldPosture), by its name in the figure's clips; empty for none.
+		std::string posture;
+		/// The mood band that posture goes by, which is held at a band's edge; unset until it is first drawn.
+		std::optional<std::size_t> postureBand;
+		/// A posture it holds whatever its mood, by name, until it is unset: the dev API's.
+		std::optional<std::string> forcedPosture;
 	};
 
 	/// `current` moved toward `target` the short way round by no more than `maxStepRadians`, wrapped to (-pi, pi].

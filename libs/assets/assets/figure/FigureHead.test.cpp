@@ -366,3 +366,60 @@ TEST_F(FigureHeadTest, EveryStyleFitsOneMeshAtEveryLevel) {
 	EXPECT_LT(most, 65535U) << where;
 	std::cout << "[ hair     ] the heaviest body with a crest and a full beard: " << most << " (" << where << ")\n";
 }
+
+// Each expression of the shipped face is a face of its own at the level its features are drawn, and the mesh of a
+// figure in a posture carries that posture's face.
+TEST_F(FigureHeadTest, EveryExpressionIsAFaceOfItsOwn) {
+	const FigureBody body = person("Bun", Beard::None);
+	const auto		 painted = [&](const ExpressionDef& expression) {
+		  const FigureHead described = describeHead({
+			  .figure = *human->figure,
+			  .body = body,
+			  .expression = expression,
+			  .strength = 1.0F,
+			  .headAxes = {glm::vec3{1.0F, 0.0F, 0.0F}, glm::vec3{0.0F, 1.0F, 0.0F}, glm::vec3{0.0F, 0.0F, 1.0F}},
+			  .outlineColor = human->view.outlineColor,
+			  .pixelsPerMeter = 96.0F,
+		  });
+		  std::vector<float> numbers;
+		  for (const HeadPaint& paint : described.paint) {
+			  numbers.push_back(static_cast<float>(paint.kind));
+			  numbers.push_back(paint.width);
+			  numbers.push_back(paint.color.a);
+			  for (const glm::vec3 direction : paint.directions) {
+				  numbers.insert(numbers.end(), {direction.x, direction.y, direction.z});
+			  }
+		  }
+		  return numbers;
+	};
+	const std::vector<ExpressionDef>& expressions = human->figure->face.expressions;
+	ASSERT_EQ(expressions.size(), 6U);
+	for (size_t first = 0; first < expressions.size(); ++first) {
+		EXPECT_FALSE(painted(expressions[first]).empty());
+		for (size_t second = first + 1; second < expressions.size(); ++second) {
+			EXPECT_NE(painted(expressions[first]), painted(expressions[second])) << expressions[first].name << " and " << expressions[second].name;
+		}
+	}
+
+	const auto posed = [&](const PostureDef* posture, const char* clip) {
+		return buildFigureMesh({
+			.figure = *human->figure,
+			.body = body,
+			.outfit = human->settler,
+			.clip = *human->figure->clip(clip),
+			.posture = posture,
+			.level = detailLevelFor(human->figure->detailLevels, 96.0F),
+			.view = human->view,
+		});
+	};
+	const FigureMesh plain = posed(nullptr, "stand");
+	for (const PostureDef& posture : human->figure->postures) {
+		const FigureMesh held = posed(&posture, "stand");
+		EXPECT_TRUE(held.error.empty()) << posture.name;
+		EXPECT_EQ(held.orderLoops, 0) << posture.name;
+		EXPECT_NE(held.mesh.vertices, plain.mesh.vertices) << posture.name;
+	}
+	// The sleep clip's own face, and its pose, whatever posture he held when he lay down.
+	const FigureMesh asleep = posed(nullptr, "sleep");
+	EXPECT_EQ(posed(human->figure->posture("upset"), "sleep").mesh.vertices, asleep.mesh.vertices);
+}

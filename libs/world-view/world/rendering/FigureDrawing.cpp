@@ -12,6 +12,7 @@
 #include <ecs/World.h>
 #include <ecs/components/AnimationState.h>
 #include <ecs/figure/BodyRoll.h>
+#include <ecs/figure/MoodPosture.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/Movement.h>
 #include <ecs/components/Transform.h>
@@ -118,6 +119,7 @@ namespace worldview {
 					},
 				.cloth = cloth,
 				.seat = seat.has_value() ? &*seat : nullptr,
+				.posture = key.posture,
 				.level = key.level,
 				.view = assets::GameViewConfig::Get().config(),
 			};
@@ -197,6 +199,7 @@ namespace worldview {
 		const auto mix = [&hash](size_t value) { hash ^= value + 0x9E3779B97F4A7C15ULL + (hash << 6) + (hash >> 2); };
 		mix(key.person);
 		mix(std::hash<const void*>{}(key.clip));
+		mix(std::hash<const void*>{}(key.posture));
 		mix((static_cast<size_t>(key.phaseStep) << 24) | (static_cast<size_t>(key.turnStep) << 8) | key.level);
 		mix(static_cast<size_t>(static_cast<uint32_t>(key.restTopMillimeters)));
 		mix(static_cast<size_t>(static_cast<uint32_t>(key.handSurfaceMillimeters)));
@@ -449,6 +452,13 @@ namespace worldview {
 									? ecs::easedTurn(*animation.turnRadians, wantedTurn, kTurnRadiansPerSecond * frame.seconds)
 									: ecs::easedTurn(wantedTurn, wantedTurn, 0.0F);
 
+		// The stance of his mood is laid over a clip that stands, walks, works, or sits; lying down he has none.
+		const assets::PostureDef* posture = ecs::heldPosture(world, entity, figure, animation);
+		if (clip->lying) {
+			posture = nullptr;
+			animation.posture.clear();
+		}
+
 		const uint8_t level = assets::detailLevelFor(figure.detailLevels, frame.pixelsPerMeter);
 		const float	  density = figure.detailLevels[level];
 		const bool	  pinned = clip->hands == assets::ClipHands::Pinned && pose.handSurfaceMeters.has_value();
@@ -479,6 +489,7 @@ namespace worldview {
 			.figure = &figure,
 			.person = look->person,
 			.clip = clip,
+			.posture = posture,
 			.phaseStep = holdsOnePose(*clip) ? uint16_t{0} : stepOf(animation.phase, figurePhaseSteps(density)),
 			.turnStep = resting || seat != nullptr ? uint16_t{0} : stepOf(*animation.turnRadians / kFullTurn, figureTurnSteps(density)),
 			.restTopMillimeters = restTopMillimeters,

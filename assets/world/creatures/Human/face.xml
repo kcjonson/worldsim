@@ -12,6 +12,10 @@
   <feature name="blush" lod="96"/>
   <feature name="glint" lod="96"/>
 
-  <expression name="content" eye="open"   brow="26 25.5 18" mouth="smile" blush="0.45"/>
-  <expression name="asleep"  eye="closed" brow="25 24 17"   mouth="small" blush="0.4"/>
+  <expression name="content" eye="open"   brow="26 25.5 18" mouth="smile"   blush="0.45"/>
+  <expression name="joyful"  eye="happy"  brow="31 32 23"   mouth="open"    blush="0.75"/>
+  <expression name="tired"   eye="lidded" brow="25 21 11"   mouth="flat"    blush="0.15"/>
+  <expression name="upset"   eye="angry"  brow="10 17 22"   mouth="frown"   blush="0.3"/>
+  <expression name="hurt"    eye="shut"   brow="35 25 12"   mouth="grimace" blush="0.5"/>
+  <expression name="asleep"  eye="closed" brow="25 24 17"   mouth="small"   blush="0.4"/>
 </Face>

@@ -786,7 +786,8 @@ namespace assets {
 			const FigureDef&	 figure = args.figure;
 			const ExpressionDef* expression = args.expression;
 			if (expression == nullptr) {
-				expression = figure.face.expression(args.clip.expression.empty() ? "content" : args.clip.expression);
+				const bool postured = args.posture != nullptr && !args.clip.lying && !args.posture->expression.empty();
+				expression = figure.face.expression(!args.clip.expression.empty() ? args.clip.expression : postured ? args.posture->expression : "content");
 			}
 			const FigureHead head = describeHead({
 				.figure = figure,
@@ -933,7 +934,10 @@ namespace assets {
 			rimWidth = lineWidth(view.outlineHalfWidthMeters());
 
 			const float			 phase = args.phase - std::floor(args.phase);
-			const FigureChannels channels = evaluateClip(figure, args.clip, phase, body.girth);
+			FigureChannels		 channels = evaluateClip(figure, args.clip, phase, body.girth);
+			if (args.posture != nullptr) {
+				channels = layPosture(figure, args.clip, std::move(channels), *args.posture, body.girth);
+			}
 			const FigurePose	 pose = poseFigure(figure, body, args.clip, channels, args.pins, args.turnRadians);
 			const std::vector<DressedBone> dressed = dressFigure(figure, args.outfit, body.parameters.skin, pixelsPerMeter, args.clip.lying || args.clip.seated);
 			helmet = helmetOf(figure, args.outfit, pixelsPerMeter);

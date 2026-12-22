@@ -25,6 +25,8 @@ namespace assets {
 		// The mouth's colour on a full beard darker than this (luminance): the face's own would not show on it.
 		constexpr float		   kDarkBeard = 115.0F;
 		constexpr cedar::Color kMouthOnDarkBeard{0.788F, 0.541F, 0.471F, 1.0F};
+		// The inside of an open mouth.
+		constexpr cedar::Color kOpenMouth{0.478F, 0.184F, 0.165F, 1.0F};
 		// Hair marks: a strand runs from this share of the way to its end to that share, in this many steps.
 		constexpr float kWhorlStrandTo = 0.4F;
 		constexpr float kStrandFrom = 0.12F;
@@ -216,7 +218,8 @@ namespace assets {
 		for (const float side : {1.0F, -1.0F}) {
 			const float bearing = side * (22.0F + (features - 1.0F) * 5.0F);
 			const float elevation = 2.0F + (features - 1.0F) * 2.0F;
-			if (args.expression.eye == EyeShape::Open) {
+			const EyeShape eye = args.expression.eye;
+			if (eye == EyeShape::Open || eye == EyeShape::Lidded || eye == EyeShape::Angry) {
 				if (face.draws(FaceFeature::EyeWhite, args.pixelsPerMeter)) {
 					fill(ring(bearing, elevation, 8.0F * features, 9.0F * features, 18), face.whiteColor);
 				}
@@ -226,7 +229,23 @@ namespace assets {
 				if (face.draws(FaceFeature::Glint, args.pixelsPerMeter)) {
 					fill(ring(bearing - 2.4F * features, elevation + 3.0F * features, 1.8F * features, 2.3F * features, 8), cedar::Color::white());
 				}
-				if (face.draws(FaceFeature::Lash, args.pixelsPerMeter)) {
+				if (face.draws(FaceFeature::Lash, args.pixelsPerMeter) && eye == EyeShape::Lidded) {
+					// A lid over the upper half of the eye, its line, and a crease under the eye.
+					std::vector<glm::vec3> lid;
+					for (int step = 0; step <= 12; ++step) {
+						const float angle = glm::radians(8.0F + 164.0F * static_cast<float>(step) / 12.0F);
+						lid.push_back(at(bearing + 8.6F * features * std::cos(angle), elevation + 9.6F * features * std::sin(angle)));
+					}
+					const float corner = 8.6F * features * std::cos(glm::radians(8.0F));
+					lid.push_back(at(bearing - corner, elevation - 0.5F * features));
+					lid.push_back(at(bearing + corner, elevation - 0.5F * features));
+					fill(std::move(lid), shaded(skin, 0.9F));
+					line(through({{-8.6F, -0.5F}, {0.0F, -1.4F}, {8.6F, -0.5F}}, bearing, elevation, features), rim, 0.009F * features);
+					line(
+						{at(bearing - 6.0F, elevation - 12.0F * features), at(bearing, elevation - 13.5F * features), at(bearing + 6.0F, elevation - 12.0F * features)},
+						shaded(skin, 0.8F), 0.007F
+					);
+				} else if (face.draws(FaceFeature::Lash, args.pixelsPerMeter)) {
 					std::vector<glm::vec3> lash;
 					for (int step = 0; step <= 12; ++step) {
 						const float angle = glm::radians(15.0F * static_cast<float>(step));
@@ -235,9 +254,18 @@ namespace assets {
 					line(std::move(lash), rim, 0.008F * features);
 				}
 			} else if (face.draws(FaceFeature::Lash, args.pixelsPerMeter)) {
-				line(
-					through({{-8.0F, 1.0F}, {-5.0F, -3.0F}, {0.0F, -4.5F}, {5.0F, -3.0F}, {8.0F, 1.0F}}, bearing, elevation, features), rim, 0.011F * features
-				);
+				if (eye == EyeShape::Happy) {
+					line(
+						through({{-8.0F, -3.0F}, {-5.0F, 3.0F}, {0.0F, 6.0F}, {5.0F, 3.0F}, {8.0F, -3.0F}}, bearing, elevation, features), rim, 0.013F * features
+					);
+				} else if (eye == EyeShape::Shut) {
+					// Screwed shut: a chevron that points at the nose.
+					line(through({{8.0F * side, 6.0F}, {-5.0F * side, 0.0F}, {8.0F * side, -6.0F}}, bearing, elevation, features), rim, 0.012F * features);
+				} else {
+					line(
+						through({{-8.0F, 1.0F}, {-5.0F, -3.0F}, {0.0F, -4.5F}, {5.0F, -3.0F}, {8.0F, 1.0F}}, bearing, elevation, features), rim, 0.011F * features
+					);
+				}
 			}
 
 			if (face.draws(FaceFeature::Brow, args.pixelsPerMeter)) {
@@ -251,7 +279,7 @@ namespace assets {
 					const float browElevation = (1.0F - share) * (1.0F - share) * args.expression.brow[0] +
 												2.0F * share * (1.0F - share) * (2.0F * args.expression.brow[1] - (args.expression.brow[0] + args.expression.brow[2]) / 2.0F) +
 												share * share * args.expression.brow[2] + raise;
-					const float thickness = std::lerp(3.8F, 1.8F, share) * features;
+					const float thickness = std::lerp(eye == EyeShape::Angry ? 5.0F : 3.8F, 1.8F, share) * features;
 					top.push_back(at(browBearing, browElevation + thickness / 2.0F));
 					bottom.push_back(at(browBearing, browElevation - thickness / 2.0F));
 				}
@@ -268,14 +296,46 @@ namespace assets {
 			const bool		   onDarkBeard = beard != nullptr && person.beard == Beard::Full && luminance(beardColor) < kDarkBeard;
 			const cedar::Color mouthColor = onDarkBeard ? kMouthOnDarkBeard : dark ? cedar::Color{0.2F, 0.07F, 0.059F, 1.0F} : face.mouthColor;
 			const float		   widen = 1.0F + (features - 1.0F) * 0.4F;
-			if (args.expression.mouth == MouthShape::Smile) {
-				std::vector<glm::vec3> smile;
-				for (const glm::vec2 point : {glm::vec2{-11.0F, -24.0F}, {-6.0F, -28.0F}, {0.0F, -29.5F}, {6.0F, -28.0F}, {11.0F, -24.0F}}) {
-					smile.push_back(at(point.x * widen, point.y + 5.0F));
+			const auto		   mouth = [&](std::initializer_list<glm::vec2> points) {
+				std::vector<glm::vec3> directions;
+				for (const glm::vec2 point : points) {
+					directions.push_back(at(point.x * widen, point.y + 5.0F));
 				}
-				line(std::move(smile), mouthColor, 0.011F);
-			} else {
-				fill(ring(0.0F, -23.0F, 3.6F, 2.8F, 10), mouthColor);
+				return directions;
+			};
+			const auto closed = [](std::vector<glm::vec3> outline) {
+				outline.push_back(outline.front());
+				return outline;
+			};
+			switch (args.expression.mouth) {
+				case MouthShape::Smile:
+					line(mouth({{-11.0F, -24.0F}, {-6.0F, -28.0F}, {0.0F, -29.5F}, {6.0F, -28.0F}, {11.0F, -24.0F}}), mouthColor, 0.011F);
+					break;
+				case MouthShape::Frown:
+					line(mouth({{-10.0F, -31.0F}, {-5.0F, -27.0F}, {0.0F, -26.0F}, {5.0F, -27.0F}, {10.0F, -31.0F}}), mouthColor, 0.011F);
+					break;
+				case MouthShape::Flat:
+					line(mouth({{-6.0F, -28.0F}, {1.0F, -28.6F}, {7.0F, -27.6F}}), mouthColor, 0.011F);
+					break;
+				case MouthShape::Small:
+					fill(ring(0.0F, -23.0F, 3.6F, 2.8F, 10), mouthColor);
+					break;
+				case MouthShape::Open: {
+					const std::vector<glm::vec3> inside = mouth(
+						{{-14.0F, -21.5F}, {0.0F, -23.0F}, {14.0F, -21.5F}, {11.0F, -31.0F}, {5.0F, -37.0F}, {0.0F, -38.5F}, {-5.0F, -37.0F}, {-11.0F, -31.0F}}
+					);
+					fill(inside, kOpenMouth);
+					fill(mouth({{-10.5F, -23.0F}, {0.0F, -24.2F}, {10.5F, -23.0F}, {9.0F, -27.0F}, {-9.0F, -27.0F}}), cedar::Color::white());
+					line(closed(inside), rim, 0.006F);
+					break;
+				}
+				case MouthShape::Grimace: {
+					const std::vector<glm::vec3> teeth = mouth({{-11.0F, -24.0F}, {0.0F, -22.8F}, {11.0F, -24.0F}, {12.0F, -30.0F}, {0.0F, -32.0F}, {-12.0F, -30.0F}});
+					fill(teeth, cedar::Color::white());
+					line(closed(teeth), rim, 0.007F);
+					line(mouth({{-11.5F, -27.0F}, {0.0F, -27.6F}, {11.5F, -27.0F}}), rim, 0.005F);
+					break;
+				}
 			}
 		}
 
