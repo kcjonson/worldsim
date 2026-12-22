@@ -48,11 +48,13 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=construction"
 # -> construction.foundations[0].id  (note as FOUND_ID)
 ```
 
-Use the same four corners as the foundation. Blueprint walls as
-a closed polygon (built=0, close=1):
+A wall's whole thickness stands on its host, so its line runs half a Standard wall's 0.2 m inside each edge:
+take the foundation's corners 0.1 m in. For the precondition's 8 m x 6 m from (22, 2) to (30, 8) they are
+`22.1,2.1;29.9,2.1;29.9,7.9;22.1,7.9`; the foundation's own corners answer 400 "wall off the foundation".
+Blueprint walls as a closed polygon (built=0, close=1):
 
 ```
-curl.exe "http://127.0.0.1:<PORT>/api/dev/walls?pts=<FX0>,<FY0>;<FX1>,<FY0>;<FX1>,<FY1>;<FX0>,<FY1>&material=Wood&thickness=Standard&host=<FOUND_ID>&built=0&close=1"
+curl.exe "http://127.0.0.1:<PORT>/api/dev/walls?pts=<FX0+0.1>,<FY0+0.1>;<FX1-0.1>,<FY0+0.1>;<FX1-0.1>,<FY1-0.1>;<FX0+0.1>,<FY1-0.1>&material=Wood&thickness=Standard&host=<FOUND_ID>&built=0&close=1"
 ```
 
 Note the wall count from `?what=construction`:
