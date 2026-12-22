@@ -202,9 +202,8 @@ namespace ecs::test {
 			ASSERT_TRUE(loadShippedPriorityConfig());
 			ASSERT_TRUE(assets::MoodConfig::Get().loadFromFile(testing::repoHuman(), "mood.xml"));
 			ASSERT_TRUE(assets::MemoryConfig::Get().loadFromFile(testing::repoHuman(), "memory.xml"));
-			// The colonist kind a query draws is the Human movers who are colony members; id 0 is the registry's "none".
+			// The colonist kind a query draws is the Human movers who are colony members.
 			assets::AssetRegistry::Get().clearDefinitions();
-			assets::AssetRegistry::Get().registerSyntheticDefinition("Test_LowMood_IdZeroReservation", 0);
 			assets::AssetRegistry::Get().registerSyntheticDefinition(std::string(kHumanDefinition), 0);
 			assets::AssetDefinition berry;
 			berry.defName = "Berry";

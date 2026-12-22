@@ -411,7 +411,6 @@ namespace ecs {
 				ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
 				assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 				registry.clearDefinitions();
-				registry.registerSyntheticDefinition("Test_GateIdZeroReservation", 0);
 				const auto body = [&](const char* defName, float halfExtent) {
 					assets::AssetDefinition definition;
 					definition.defName = defName;

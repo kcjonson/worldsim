@@ -19,8 +19,7 @@ Fresh launch (Quick Start). Full launch and environment setup in [../README.md](
 
 Turn reveal on (`/api/dev/reveal?on=1`). The ground near the landing is dotted with trees, which a
 foundation clears, so stand the loops on a built foundation, 20 x 7 m
-(`/api/dev/foundation?pts=-48,-22;-28,-22;-28,-15;-48,-15&material=Wood&built=1`, no colonist needed), then wait
-two seconds, since a loop stamped the instant it is built is refused. Its inside has room for 5 x 5 m
+(`/api/dev/foundation?pts=-48,-22;-28,-22;-28,-15;-48,-15&material=Wood&built=1`, no colonist needed). Its inside has room for 5 x 5 m
 twice, 10 m or more apart: the first spot's corner is `X0,Y0` = -46,-21 and the second's `X1,Y1` = -34,-21.
 Frame the spot with `/api/control?action=camera&x=<X0+2.5>&y=<Y0+2.5>&zoom=3`. `/api/state?what=rooms`
 lists the rooms with their areas; the look is read off the toasts, the overlay, and the room panel.

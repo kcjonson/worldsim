@@ -110,11 +110,12 @@ add_library(world-sim-game STATIC
     scenes/game/dev/ConstructionStateJson.cpp
     scenes/game/dev/DevCommandHandler.cpp
     scenes/game/dev/DevJson.cpp
+    scenes/game/dev/DevParams.cpp
+    scenes/game/dev/DevWorldRefusal.cpp
     scenes/game/dev/EpisodeJson.cpp
     scenes/game/dev/RoomStateJson.cpp
     scenes/game/dev/SightJson.cpp
     scenes/game/dev/DrawingStateJson.cpp
-    scenes/game/dev/FoundationModifyCommand.cpp
     scenes/game/dev/GiveShortfall.cpp
     scenes/game/dev/GpuHold.cpp
     scenes/game/dev/GpuHoldCommand.cpp
@@ -123,7 +124,6 @@ add_library(world-sim-game STATIC
     scenes/game/dev/TestBase.cpp
     scenes/game/dev/ViewConfigCommand.cpp
     scenes/game/dev/WallViewCommand.cpp
-    scenes/game/dev/WorkCommand.cpp
     scenes/game/GameScene.cpp
     scenes/settings/SettingsScene.cpp
 )
@@ -190,9 +190,10 @@ if(BUILD_TESTING)
         scenes/game/dev/ChunkMemoryJson.test.cpp
         scenes/game/dev/ConstructionStateJson.test.cpp
         scenes/game/dev/DevJson.test.cpp
+        scenes/game/dev/DevParams.test.cpp
+        scenes/game/dev/DevWorldRefusal.test.cpp
         scenes/game/dev/DrawingStateJson.test.cpp
         scenes/game/dev/EpisodeJson.test.cpp
-        scenes/game/dev/FoundationModifyCommand.test.cpp
         scenes/game/dev/GiveShortfall.test.cpp
         scenes/game/dev/GpuHoldCommand.test.cpp
         scenes/game/dev/GroundRefusal.test.cpp
@@ -202,7 +203,6 @@ if(BUILD_TESTING)
         scenes/game/dev/TestBase.test.cpp
         scenes/game/dev/ViewConfigCommand.test.cpp
         scenes/game/dev/WallViewCommand.test.cpp
-        scenes/game/dev/WorkCommand.test.cpp
         scenes/game/GameSceneEntry.test.cpp
         scenes/game/world/MoveOrderGoal.test.cpp
         scenes/game/world/WorldPointer.test.cpp

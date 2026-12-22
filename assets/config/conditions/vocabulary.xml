@@ -132,8 +132,8 @@
   </Term>
   <Term name="colony_mood" result="Number"/>
 
-  <!-- Time, at the colonist's own place: hours since its local midnight (past 24 on a long day), and night
-       there by the sun -->
+  <!-- Time: hours since midnight on the planet's one clock (past 24 on a long day), and night by the sun
+       where the colonist is -->
   <Term name="hour" result="Number"/>
   <Term name="is_night" result="Truth"/>
 

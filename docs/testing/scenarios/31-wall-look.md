@@ -161,7 +161,7 @@ it; one taken a moment later shows the new height, and `what=walls` reads `steps
     and cut square: none bows, comes to a point, or runs past the opening's ends down the wall. Step 7's
     door in the room's east wall, at the left of the frame, is the same two lines and four ticks. At
     `zoom=12` and `zoom=20` each is the same lines on the cap, and the wall's side faces have none.
-52. `walls?pts=-36.5,-15;-35.3,-15&material=Wood&thickness=Standard&host=<the same>&built=1&close=0`: the wall
+52. `walls?pts=-37.7,-15;-36.5,-15&material=Wood&thickness=Standard&host=<the same>&built=1&close=0`: the wall
     splits at `-36.5,-15`; the door and the window are each on a new `wall` id, `Thin` and `Thick` as placed.
 53. `opening?type=Window&pt=-45,-15&built=1` (no `thickness`): its `thicknessPreset` is `Regular`.
 54. `opening?type=Window&pt=-39,-16&thickness=Huge`: a 400, "opening: unknown thickness 'Huge'".

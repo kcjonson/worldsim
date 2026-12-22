@@ -37,6 +37,8 @@ namespace world_sim {
 		constexpr float kCloseHaloWidthPx = 3.0F;
 		constexpr float kCloseHaloTickClearancePx = 6.0F; // the halo's floor: this far outside the marker's ticks
 		constexpr float kSnapRingWidthPx = 2.0F;
+		// The renderer's text scale of 1 is this font size.
+		constexpr float kRendererFontBaseSizePx = 16.0F;
 		constexpr float kCursorMinimumRadiusPx = 4.0F;
 		constexpr float kCursorOutlineWidthPx = 2.5F;
 		constexpr float kCursorTickGapPx = 5.0F;	// from the dot's edge to its tick: 11 px at the default radius
@@ -586,13 +588,100 @@ namespace world_sim {
 			}
 		};
 
-		class Planner {
+		// Where a label's plate goes on the screen: round a point, off its cursor, and inside the viewport.
+		struct LabelPlacer {
+			Look look;
+			int	 viewportWidth;
+			int	 viewportHeight;
+
+			bool insideViewport(const FeedbackBox& box) const {
+				return box.left >= 0.0F && box.top >= 0.0F && box.right <= static_cast<float>(viewportWidth) &&
+					   box.bottom <= static_cast<float>(viewportHeight);
+			}
+
+			cedar::Vec2 moveInside(cedar::Vec2 topLeft, cedar::Vec2 size) const {
+				const FeedbackBox box = plateBox(topLeft, size, look.labelPlatePaddingPx);
+				const auto		  shift = [](float low, float high, float limit) {
+					   if (high > limit) {
+						   return std::max(limit - high, -low);
+					   }
+					   return low < 0.0F ? -low : 0.0F;
+				};
+				return {
+					topLeft.x + shift(box.left, box.right, static_cast<float>(viewportWidth)),
+					topLeft.y + shift(box.top, box.bottom, static_cast<float>(viewportHeight)),
+				};
+			}
+
+			// The label's top-left when its judged box moves from `placement.judgedTopLeft` to
+			// `judgedTopLeft`: the label moves with it.
+			static cedar::Vec2 movedWith(const Placement& placement, cedar::Vec2 judgedTopLeft) {
+				return {
+					placement.topLeft.x + judgedTopLeft.x - placement.judgedTopLeft.x,
+					placement.topLeft.y + judgedTopLeft.y - placement.judgedTopLeft.y,
+				};
+			}
+
+			// The first placement whose judged plate is inside the viewport, unmoved; failing
+			// all, the first one moved just inside.
+			cedar::Vec2 firstOnScreen(std::span<const Placement> placements, cedar::Vec2 judgedSize) const {
+				for (const Placement& placement : placements) {
+					if (insideViewport(plateBox(placement.judgedTopLeft, judgedSize, look.labelPlatePaddingPx))) {
+						return placement.topLeft;
+					}
+				}
+				return movedWith(placements.front(), moveInside(placements.front().judgedTopLeft, judgedSize));
+			}
+
+			// The quarters round the snapped point an end placement can take: up right, up left,
+			// and down left, never down right, where the pointer hangs.
+			static constexpr cedar::Vec2 kUpRight{1.0F, -1.0F};
+			static constexpr cedar::Vec2 kUpLeft{-1.0F, -1.0F};
+			static constexpr cedar::Vec2 kDownLeft{-1.0F, 1.0F};
+
+			// The end placements starting up right; the size and refusal labels always take them in this order.
+			static constexpr std::array<cedar::Vec2, kEndPlacementCount> kUpRightFirst{kUpRight, kUpLeft, kDownLeft};
+
+			// The top-left of a box `size` diagonally off `anchor` in the quarter `corner` points
+			// to, anchored by its corner nearest the anchor.
+			cedar::Vec2 inQuarter(const FeedbackBox& anchor, cedar::Vec2 corner, cedar::Vec2 size) const {
+				return {
+					corner.x > 0.0F ? anchor.right + look.segmentLabelOffsetPx : anchor.left - look.segmentLabelOffsetPx - size.x,
+					corner.y < 0.0F ? anchor.top - look.segmentLabelOffsetPx - size.y : anchor.bottom + look.segmentLabelOffsetPx,
+				};
+			}
+
+			// A label `size` large in each quarter off `anchor`, up right first.
+			std::array<Placement, kEndPlacementCount> upRightFirst(const FeedbackBox& anchor, cedar::Vec2 size) const {
+				std::array<Placement, kEndPlacementCount> placements{};
+				for (std::size_t index = 0; index < kEndPlacementCount; ++index) {
+					const cedar::Vec2 topLeft = inQuarter(anchor, kUpRightFirst[index], size);
+					placements[index] = {topLeft, topLeft};
+				}
+				return placements;
+			}
+
+			FeedbackLabel
+			labelAt(std::string text, cedar::Vec2 topLeft, float sizePx, cedar::Vec2 size, cedar::Color color, FeedbackTextWeight weight) const {
+				return {
+					.text = std::move(text),
+					.position = topLeft,
+					.sizePx = sizePx,
+					.plate = plateBox(topLeft, size, look.labelPlatePaddingPx),
+					.plateCornerRadius = look.labelPlateCornerPx,
+					.color = color,
+					.weight = weight,
+				};
+			}
+		};
+
+		class Planner : private LabelPlacer {
 		  public:
 			Planner(const DrawingFeedbackInput& input, const MeasureTextSize& measure)
-				: input(input),
+				: LabelPlacer{lookAt(input.style, input.uiScale), input.viewportWidth, input.viewportHeight},
+				  input(input),
 				  style(input.style),
 				  measure(measure),
-				  look(lookAt(input.style, input.uiScale)),
 				  screenPixelsPerMeter(input.pixelsPerMeter * input.camera.zoom()),
 				  markerRadius(look.cursorRadiusPx),
 				  tickOuterRadius(markerRadius + look.cursorTickGapPx + look.cursorTickLengthPx),
@@ -669,7 +758,6 @@ namespace world_sim {
 			const DrawingFeedbackInput&					 input;
 			const assets::PreviewStyle&					 style;
 			const MeasureTextSize&						 measure;
-			const Look									 look;
 			float										 screenPixelsPerMeter;
 			float										 markerRadius;
 			float										 tickOuterRadius;
@@ -1217,45 +1305,6 @@ namespace world_sim {
 				return obstacles;
 			}
 
-			bool insideViewport(const FeedbackBox& box) const {
-				return box.left >= 0.0F && box.top >= 0.0F && box.right <= static_cast<float>(input.viewportWidth) &&
-					   box.bottom <= static_cast<float>(input.viewportHeight);
-			}
-
-			cedar::Vec2 moveInside(cedar::Vec2 topLeft, cedar::Vec2 size) const {
-				const FeedbackBox box = plateBox(topLeft, size, look.labelPlatePaddingPx);
-				const auto		  shift = [](float low, float high, float limit) {
-					   if (high > limit) {
-						   return std::max(limit - high, -low);
-					   }
-					   return low < 0.0F ? -low : 0.0F;
-				};
-				return {
-					topLeft.x + shift(box.left, box.right, static_cast<float>(input.viewportWidth)),
-					topLeft.y + shift(box.top, box.bottom, static_cast<float>(input.viewportHeight)),
-				};
-			}
-
-			// The label's top-left when its judged box moves from `placement.judgedTopLeft` to
-			// `judgedTopLeft`: the label moves with it.
-			static cedar::Vec2 movedWith(const Placement& placement, cedar::Vec2 judgedTopLeft) {
-				return {
-					placement.topLeft.x + judgedTopLeft.x - placement.judgedTopLeft.x,
-					placement.topLeft.y + judgedTopLeft.y - placement.judgedTopLeft.y,
-				};
-			}
-
-			// The first placement whose judged plate is inside the viewport, unmoved; failing
-			// all, the first one moved just inside.
-			cedar::Vec2 firstOnScreen(std::span<const Placement> placements, cedar::Vec2 judgedSize) const {
-				for (const Placement& placement : placements) {
-					if (insideViewport(plateBox(placement.judgedTopLeft, judgedSize, look.labelPlatePaddingPx))) {
-						return placement.topLeft;
-					}
-				}
-				return movedWith(placements.front(), moveInside(placements.front().judgedTopLeft, judgedSize));
-			}
-
 			// The first placement, in order, whose judged plate is inside the viewport and
 			// accepted; failing all, the first one that is accepted once its judged plate is moved
 			// just inside, the label moving with it. The check comes after the move, so a move
@@ -1278,14 +1327,33 @@ namespace world_sim {
 				return std::nullopt;
 			}
 
+			// The first placement on the screen that keeps off the refusal label; when none does, as in a
+			// screen corner, directly above its plate or below it.
+			cedar::Vec2 firstOffRefusalLabel(std::span<const Placement> placements, cedar::Vec2 judgedSize) const {
+				if (!input.keepClear) {
+					return firstOnScreen(placements, judgedSize);
+				}
+				const FeedbackBox& refusal = *input.keepClear;
+				const auto		   clear = [&](const FeedbackBox& plate) { return !overlaps(plate, refusal); };
+				if (const std::optional<cedar::Vec2> beside = firstClear(placements, judgedSize, clear)) {
+					return *beside;
+				}
+				const float		  padding = look.labelPlatePaddingPx;
+				const float		  left = refusal.left + padding;
+				const cedar::Vec2 above{left, refusal.top - judgedSize.y - 2.0F * padding};
+				const cedar::Vec2 below{left, refusal.bottom + 2.0F * padding};
+				const std::array<Placement, 2> stacked{{{above, above}, {below, below}}};
+				return firstClear(stacked, judgedSize, clear).value_or(firstOnScreen(placements, judgedSize));
+			}
+
 			// The segment label: at the segment's middle when a placement there is clear,
 			// otherwise at the snapped end. Every placement is judged at the reserved width.
-			// With no clear placement at either, it takes the first end placement that fits
-			// the screen unmoved, even over what it keeps off, and moves the first one inside
-			// only when none fits. Nothing is labeled while the length rounds to zero. A length
-			// that matches a kept common length reads " =", bold in the accent color; while Common
-			// lengths is on, the reserved box holds that matched form too, so the " =" coming or
-			// going changes neither whether the label fits a placement nor which one it takes.
+			// With no clear placement at either, it takes the first end placement that keeps off
+			// the refusal label, even over the rest of what it keeps off. Nothing is labeled while
+			// the length rounds to zero. A length that matches a kept common length reads " =", bold
+			// in the accent color; while Common lengths is on, the reserved box holds that matched
+			// form too, so the " =" coming or going changes neither whether the label fits a
+			// placement nor which one it takes.
 			void planSegmentLabel() {
 				if (input.points.empty() || !isFinite(snappedPoint)) {
 					return;
@@ -1325,7 +1393,7 @@ namespace world_sim {
 				const auto clear = [&](const FeedbackBox& plate) { return layout.clearOfObstacles(plate); };
 				addLabel(
 					layout.text,
-					firstClear(atEnd, layout.reserve, clear).value_or(firstOnScreen(atEnd, layout.reserve)),
+					firstClear(atEnd, layout.reserve, clear).value_or(firstOffRefusalLabel(atEnd, layout.reserve)),
 					look.segmentLabelPx,
 					layout.size,
 					layout.color,
@@ -1335,21 +1403,24 @@ namespace world_sim {
 
 			// The Rectangle tool's size label ("4 m x 3 m"), beside the snapped corner, where the
 			// pointer sits, as the segment label's end placements are: up right, else up left, else
-			// down left, the first whose plate fits the screen; never down right, where the pointer
-			// hangs, unless only a move inside fits it. Nothing while the two corners span no
-			// rectangle.
+			// down left, the first whose plate fits the screen and keeps off the refusal label, else
+			// stacked on that label's plate; never beside the corner down right, where the pointer hangs,
+			// unless only a move inside fits it or, in the screen's top-left corner, it is stacked below
+			// the reason. Nothing while the two corners span no rectangle.
 			void planSizeLabel() {
 				if (input.sizeLabel.empty() || !isFinite(snappedPoint)) {
 					return;
 				}
 				const cedar::Vec2 size = measure(input.sizeLabel, look.segmentLabelPx, FeedbackTextWeight::Regular);
-				const FeedbackBox	   anchor = endAnchorBox();
-				std::array<Placement, kEndPlacementCount> placements{};
-				for (std::size_t index = 0; index < kEndPlacementCount; ++index) {
-					const cedar::Vec2 topLeft = inQuarter(anchor, kUpRightFirst[index], size);
-					placements[index] = {topLeft, topLeft};
-				}
-				addLabel(input.sizeLabel, firstOnScreen(placements, size), look.segmentLabelPx, size, kSegmentLabelColor, FeedbackTextWeight::Regular);
+				const std::array<Placement, kEndPlacementCount> placements = upRightFirst(endAnchorBox(), size);
+				addLabel(
+					input.sizeLabel,
+					firstOffRefusalLabel(placements, size),
+					look.segmentLabelPx,
+					size,
+					kSegmentLabelColor,
+					FeedbackTextWeight::Regular
+				);
 			}
 
 			// Beside the segment's middle, 10 px off it on the side away from the shape, then
@@ -1380,15 +1451,6 @@ namespace world_sim {
 					return distanceToBox(tip, plate) >= look.segmentLabelCursorClearancePx && layout.clearOfObstacles(plate);
 				});
 			}
-
-			// The quarters round the snapped point an end placement can take: up right, up left,
-			// and down left, never down right, where the pointer hangs.
-			static constexpr cedar::Vec2 kUpRight{1.0F, -1.0F};
-			static constexpr cedar::Vec2 kUpLeft{-1.0F, -1.0F};
-			static constexpr cedar::Vec2 kDownLeft{-1.0F, 1.0F};
-
-			// The end placements starting up right; the size label always takes them in this order.
-			static constexpr std::array<cedar::Vec2, kEndPlacementCount> kUpRightFirst{kUpRight, kUpLeft, kDownLeft};
 
 			// For each quarter, in kUpRight, kUpLeft, kDownLeft order, the end placements to try:
 			// that quarter, then it flipped left to right, then top to bottom, then both, leaving
@@ -1447,15 +1509,6 @@ namespace world_sim {
 					placements[index] = {inQuarter(end, order[index], layout.size), inQuarter(end, order[index], layout.reserve)};
 				}
 				return placements;
-			}
-
-			// The top-left of a box `size` diagonally off `anchor` in the quarter `corner` points
-			// to, anchored by its corner nearest the anchor.
-			cedar::Vec2 inQuarter(const FeedbackBox& anchor, cedar::Vec2 corner, cedar::Vec2 size) const {
-				return {
-					corner.x > 0.0F ? anchor.right + look.segmentLabelOffsetPx : anchor.left - look.segmentLabelOffsetPx - size.x,
-					corner.y < 0.0F ? anchor.top - look.segmentLabelOffsetPx - size.y : anchor.bottom + look.segmentLabelOffsetPx,
-				};
 			}
 
 			// `normal` (the segment's, on screen) or its reverse, whichever points away from the
@@ -1600,17 +1653,8 @@ namespace world_sim {
 			void addLabel(
 				const std::string& text, cedar::Vec2 topLeft, float sizePx, cedar::Vec2 size, cedar::Color color, FeedbackTextWeight weight
 			) {
-				const FeedbackBox plate = plateBox(topLeft, size, look.labelPlatePaddingPx);
-				placedLabels.push_back(plate);
-				result.labels.push_back({
-					.text = text,
-					.position = topLeft,
-					.sizePx = sizePx,
-					.plate = plate,
-					.plateCornerRadius = look.labelPlateCornerPx,
-					.color = color,
-					.weight = weight,
-				});
+				result.labels.push_back(labelAt(text, topLeft, sizePx, size, color, weight));
+				placedLabels.push_back(result.labels.back().plate);
 			}
 
 			// Off buildable ground the dot takes the invalid color; the outline and ticks stay.
@@ -1779,6 +1823,7 @@ namespace world_sim {
 					return layers.markerId;
 				case FeedbackLayer::LabelPlate:
 				case FeedbackLayer::Label:
+				case FeedbackLayer::Refusal:
 					return layers.labelId;
 				case FeedbackLayer::Pointer:
 				case FeedbackLayer::CursorOutline:
@@ -1797,14 +1842,14 @@ namespace world_sim {
 		// The key guide's glyphs draw in a ui component, every layer at its one draw key.
 		const ToolLayers kLegendGlyphLayers{0, "key_guide_glyph", "key_guide_glyph", "key_guide_glyph", "key_guide_glyph"};
 
-		// Where a plan's draws go: the world preview's per-layer keys, or a ui component's one key, at
-		// which the plan draws in its own order. `opacity` scales every color's alpha.
+		// Where a plan's draws go: the world preview's per-layer keys, or one key (a ui component's, or the
+		// refusal label's), at which the plan draws in its own order. `opacity` scales every color's alpha.
 		struct PlanTarget {
 			ToolLayers					layers;
-			std::optional<std::int32_t> componentKey;
+			std::optional<std::int32_t> singleKey;
 			float						opacity = 1.0F;
 
-			[[nodiscard]] std::int32_t key(FeedbackLayer layer) const { return componentKey ? *componentKey : layerKey(layers, layer); }
+			[[nodiscard]] std::int32_t key(FeedbackLayer layer) const { return singleKey ? *singleKey : layerKey(layers, layer); }
 			[[nodiscard]] const char*  id(FeedbackLayer layer) const { return layerId(layers, layer); }
 			[[nodiscard]] cedar::Color color(cedar::Color value) const { return {value.r, value.g, value.b, value.a * opacity}; }
 		};
@@ -1952,6 +1997,21 @@ namespace world_sim {
 		drawPlan(planSnapFeedback(input, measureFeedbackText), {.layers = toolLayers(input.tool)});
 	}
 
+	FeedbackLabel planRefusalLabel(const RefusalLabelInput& input, const MeasureTextSize& measure) {
+		assert(input.uiScale > 0.0F && "RefusalLabelInput::uiScale must be positive");
+		const LabelPlacer placer{lookAt(input.style, input.uiScale), input.viewportWidth, input.viewportHeight};
+		const float		  sizePx = placer.look.segmentLabelPx;
+		const cedar::Vec2 size = measure(input.reason, sizePx, FeedbackTextWeight::Regular);
+		const FeedbackBox anchor{input.point.x, input.point.y, input.point.x, input.point.y};
+		return placer.labelAt(
+			input.reason, placer.firstOnScreen(placer.upRightFirst(anchor, size), size), sizePx, size, input.color, FeedbackTextWeight::Regular
+		);
+	}
+
+	void drawRefusalLabel(ToolKind tool, const FeedbackLabel& label) {
+		drawPlan({.labels = {label}}, {.layers = toolLayers(tool), .singleKey = feedbackLayerKey(tool, FeedbackLayer::Refusal)});
+	}
+
 	DrawingFeedbackPlan planLegendGlyph(LegendGlyph glyph, const assets::PreviewStyle& style, cedar::Color geometryColor) {
 		const Look				look = lookAt(style, 1.0F);
 		const cedar::Color markerColor = withOpacity(guideColor(style, GuideSource::DrawnShape), style.markerOpacity);
@@ -2016,7 +2076,7 @@ namespace world_sim {
 	}
 
 	void drawFeedbackPlan(const DrawingFeedbackPlan& plan, std::int32_t key, float opacity) {
-		drawPlan(plan, {.layers = kLegendGlyphLayers, .componentKey = key, .opacity = opacity});
+		drawPlan(plan, {.layers = kLegendGlyphLayers, .singleKey = key, .opacity = opacity});
 	}
 
 } // namespace world_sim
