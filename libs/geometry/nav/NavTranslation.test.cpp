@@ -452,9 +452,12 @@ namespace {
 
 // Searches from several starts on a small sheet, against one on the plane from each start alone to
 // each copy of each goal. A cost given is never more than the least, and nothing a walk reaches is
-// called NoPath; what lies within every start's reach is found.
+// called NoPath; what lies within every start's reach is found. The searches from each start alone
+// share the gates, the funnel, and the string-pull with the one tested, so this checks which
+// corridor and start it chooses and what it refuses, not those.
 TEST(NavTranslation, SeveralStartsAgainstBruteForceRoundASmallSheet) {
 	constexpr double kNone		= std::numeric_limits<double>::infinity();
+	constexpr double kRounding	= 1e-3;
 	int				 found		= 0;
 	int				 refused	= 0;
 	int				 unreached	= 0;
@@ -507,16 +510,15 @@ TEST(NavTranslation, SeveralStartsAgainstBruteForceRoundASmallSheet) {
 				}
 			}
 		}
-		// From one start to the nearest goal it is the plain search, which can miss the least by a little.
-		const double slack = layout.starts.size() == 1 ? 320.0 : 1e-3;
-		const auto	 check = [&](PathStop stop, double cost, double best, bool certain, double over, const std::string& what) {
+		const auto check = [&](PathStop stop, double cost, double best, bool inReach, const std::string& what) {
 			const std::string where = "seed " + std::to_string(seed) + " " + what + " least " + std::to_string(best) + " known to " + std::to_string(known);
 			if (stop == PathStop::Found) {
-				EXPECT_LE(cost, best + over) << where;
+				EXPECT_TRUE(std::isfinite(best)) << where;
+				EXPECT_LE(cost, best + kRounding) << where;
 				++found;
 			} else if (std::isfinite(best)) {
 				EXPECT_EQ(stop, PathStop::LimitReached) << where;
-				EXPECT_FALSE(certain) << where;
+				EXPECT_FALSE(inReach && best + kRounding < known) << where;
 				++refused;
 			} else {
 				++unreached;
@@ -529,11 +531,11 @@ TEST(NavTranslation, SeveralStartsAgainstBruteForceRoundASmallSheet) {
 			search.step(layout.sheet.view(), kRunToEnd);
 			if (everyGoal) {
 				for (std::size_t g = 0; g < least.size(); ++g) {
-					check(search.goalCosts()[g].stop, search.goalCosts()[g].cost, least[g], least[g] < known - 1.0, 1e-3, "goal " + std::to_string(g));
+					check(search.goalCosts()[g].stop, search.goalCosts()[g].cost, least[g], true, "goal " + std::to_string(g));
 				}
 			} else {
-				const double best	= *std::min_element(least.begin(), least.end());
-				check(search.result().stop, search.result().cost, best, within && best < known - 1.0, slack, "nearest");
+				const double best = *std::min_element(least.begin(), least.end());
+				check(search.result().stop, search.result().cost, best, within, "nearest");
 			}
 		}
 	}
