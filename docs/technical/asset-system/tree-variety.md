@@ -63,14 +63,14 @@ Variants and generation:
 Generators:
 - `conifer.lua` and `palm.lua` already follow the converged recipe (aligned rim copies, backing fill, lit caps, textured bark) with the trunk foot at the origin. `deciduous.lua` is the only tree script that does not. Both read a `growthStage` param that no def sets.
 - No branching or skeleton code exists in any generator. Useful pieces sit in the ground scripts: a tapered strip along a polyline (`stripShape`, `ground_bare.lua`), isolated random sub-streams per stage (`F.stream`, `ground_grass.lua`), a grass tuft (`upFan`), and HSV tone mixing.
-- Generators cannot share code. `require` is disabled and every generation builds a fresh Lua state, so each script carries its own copy of the same helpers.
+- Generators share code through the modules in `assets/shared/scripts/lib/`, which every script gets as `lib.*`. `require` is disabled and every generation builds a fresh Lua state.
 - Lua has no strokes, gradients, or named parts. A procedural mesh carries no `MeshPart`s; those come only from SVG shape ids.
 - `deciduous.lua` draws its trunk foot 0.4 to 1.1 m south of the origin while its collision rect sits at the origin, so today the trunk a colonist walks around is not where the trunk is drawn.
 
 Placement:
 - A grove field already shapes forests: domain-warped value noise at 105 m, a pure function of world position and seed (now `world/generation/GroveField.h`, which the forest floor reads too, R14). Its low tail thins spawn chance to 12% (glades); its high tail tightens spacing to 55% (thickets).
 - `spaced` spacing checks only the same def in the same chunk. Oak, maple, and birch would be placed with no regard for each other.
-- `<avoids>` and `<affinity>` strengths are computed and then only compared against zero, so they do nothing. Only `<requires>` has an effect.
+- `<avoids>` and `<affinity>` strengths scale spawn chance (since PR 766), and `<requires>` gates it.
 - One candidate is tried per 4 m x 4 m block per def, so a def tops out at 62.5 per 1,000 m2.
 - Scale (0.8 to 1.2) and brightness are one distribution shared by every def.
 
@@ -304,7 +304,7 @@ Density (D27). Superseded: the target of 35% cover at about 55 trees per 1,000 m
 - Consequences: maple outnumbers oak about 1.6 to 1 near the landing. Wood per 1,000 m2 roughly doubled, 818 to 1,616 (1,971 in the all-forest square), with yield per tree unchanged; the rebalance is open (R8). The vertex limit (65,535) forced the finest leaf mark from 0.053 m to 0.09 m (R13).
 - No denser forest without see-through trees (R10) first: from about 120 per 1,000 m2 only 23 to 37% of a colonist deep in a stand shows.
 - Thickets may exceed the stand cover on the grounds that they are rare, read as young growth (R1), and crowns go see-through (R10).
-- Spacing across chunk seams is an existing open bug and stays out of scope. Making `<avoids>` and `<affinity>` strengths work as documented would change every biome's placement and is filed separately.
+- Spacing across chunk seams is an existing open bug (WOR-309) and stays out of scope. `<avoids>` and `<affinity>` strengths have applied to placement since PR 766.
 - Other forest biomes have not been measured against this target. Grassland keeps its count of lone trees.
 - Collision stays the trunk foot, so colonists walk under crowns.
 - Cover and wood per area rise slowly as a colony's forest ages (R12). The numbers above are at founding.
@@ -414,7 +414,7 @@ Stub. A soft cast shadow under trees, drawn with the trees, stacking on the fore
 - Age blocks and age-driven generators for short-lived plants (bushes, grasses, annuals), where growth shows within a colony (R12), and how age meets a bush's regrowth and resource pool.
 - Rewriting the pine and palm generators on the skeleton model (pine: one whorl of limbs per year, conical then flat-topped with age; palm: a single bud and a rosette), and giving them an age block.
 - Crowns shaped by their neighbours, and open-grown versus forest-grown form.
-- Making `<avoids>` and `<affinity>` strengths take effect, and spacing across chunk seams. Both are placement bugs that predate this and change every biome.
+- Spacing across chunk seams (WOR-309), a placement bug that predates this and changes every biome. `<avoids>` and `<affinity>` strengths, out of scope here too, have applied to placement since PR 766.
 - Named parts on procedural meshes, and with them wind sway that knows trunk from crown. The Living Environment plan bends by mesh height, which needs neither.
 - Wind sway and engine blob shadows (Living Environment epic).
 - A unique mesh per tree (R3).
@@ -485,7 +485,7 @@ Median frame ms against the 8.33 ms target, at the landing forest. 8.33 is the f
 - `docs/design/main-game-ui-design.md`: the tree panel mock shows "Age: N years" in place of "Growth: Mature".
 - `.claude/skills/flora-asset/references/`: style-and-view (shadow rule, generator description, the skeleton-first recipe driven by `age`), xml-schema, lua-api.
 - `docs/technical/rendering/world-depth-sorting.md`: its non-goal "canopy fade, cut not deferred" and "no canopy-fade phase" are superseded by R10; point it here.
-- `docs/technical/entity-placement-system.md`: the cover target, group spacing, and the grove field, which it never mentions; it also still lists `spaced` as planned.
+- `docs/technical/entity-placement-system.md`: the cover target, which it never mentions, and crown spacing and the grove field, which it only names in passing.
 - `docs/technical/asset-system/lua-scripting-api.md`: it carries an unbuilt Weber and Penn branch recursion that `require`s a `branch_utils` that does not exist. Replace it with the prelude and R5's model. `README.md` in the same folder describes the unbuilt variant cache.
 - `docs/design/procedural-variation.md`: "80% to 120% height variation" and "trees rotated randomly" both disagree with this spec and the code.
 - The flora skill has more to fix than the shadow rule: `SKILL.md` calls `deciduous.lua` canonical and defines life stages as one construction scaled by `growthStage` (R5 grows them from `age`); the cheat sheet's maple is a burgundy Japanese maple and its "trunk is only a small stub" rule conflicts with a tall birch; `xml-schema.md` ships a `Flora_TreeBirch` example that contradicts R6 and uses `duration` where the parser reads `durability`; `lua-api.md` says `variantIndex` runs 0 to N-1 and omits `noise2`, `setLod`, and `setHeight`.

@@ -18,6 +18,7 @@ namespace assets {
 		PackedFigureMesh packed{
 			.indices = mesh.mesh.indices,
 			.slices = mesh.slices,
+			.carry = mesh.carry,
 			.paintsPastOutline = mesh.paintsPastOutline,
 			.crown = mesh.crown,
 			.frontGroundY = mesh.frontGroundY,

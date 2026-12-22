@@ -111,6 +111,7 @@ class EntityInfoModel {
 	};
 
 	/// Refresh model with current selection state
+	/// @param selection A live one (liveSelection): NoSelection once its thing is gone
 	/// @param constructionWorld Topology store for FoundationSelection (nullable)
 	/// @param roomDetection Room records for RoomSelection (nullable)
 	/// @return Type of update the panel should perform

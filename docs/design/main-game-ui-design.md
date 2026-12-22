@@ -1102,8 +1102,21 @@ Components need to handle:
 |-----|--------|
 | Space | Pause/Unpause |
 | 1/2/3 | Game speed |
-| Escape | Cancel action / Close panel; with nothing to close, the pause menu |
+| Escape | Take one thing back, in the order below; with nothing left, the pause menu |
 | ` | Toggle dev console |
+
+Each press of Escape does the first of these that applies:
+
+1. Close the menu, dialog, or dossier on top.
+2. End what the tool in hand is doing, or with nothing in progress leave the tool ([Drawing system, Key guide](./game-systems/world/drawing-system.md#key-guide)).
+3. Close the selected colonist's task list.
+4. Release the colonist under direct control. They stay selected.
+5. Clear the selection, which hides the Inspect Panel.
+6. Fold the Tasks panel, then on the next press the Storage panel.
+7. Open the pause menu.
+
+Tasks and Storage come last because a player leaves them open while playing: an Escape meant for the
+tool in hand or the selection must not fold one away.
 
 The HUD takes no keyboard focus: a click on a HUD button acts and leaves nothing focused, so these
 keys always reach the world, the way RimWorld and Factorio behave. Dialogs and full-screen menus keep

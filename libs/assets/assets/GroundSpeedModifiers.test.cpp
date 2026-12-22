@@ -1,10 +1,10 @@
 #include "assets/GroundSpeedModifiers.h"
 
 #include "assets/AssetRegistry.h"
+#include "assets/AssetRegistry.test.h"
 #include "assets/AssetValidator.h"
 
 #include <gtest/gtest.h>
-#include <test-support/RepoRoot.h>
 #include <test-support/TempFolder.h>
 
 #include <filesystem>
@@ -43,6 +43,7 @@ TEST(GroundSpeedModifiersTest, DuplicatesTakeTheLastNameAndMissingOrBadValuesWal
 	writeGround(temporary.path(), "Ground_Dirt", "Dirt", "nan");
 	AssetRegistry& registry = AssetRegistry::Get();
 	registry.clearDefinitions();
+	ASSERT_TRUE(loadTestViewConfig());
 	registry.loadDefinitionsFromFolder(temporary.path().string(), AssetChecks::Game);
 	// The validator reports what this test breaks on purpose and nothing else: the four bad modifiers, the
 	// Sand def the validator visits second (directory order, so either), and the four grasses no def paints.
@@ -81,9 +82,7 @@ TEST(GroundSpeedModifiersTest, DuplicatesTakeTheLastNameAndMissingOrBadValuesWal
 TEST(GroundSpeedModifiersTest, ShippedGroundsWalkAtTheirPaces) {
 	AssetRegistry& registry = AssetRegistry::Get();
 	registry.clearDefinitions();
-	registry.setSharedScriptsPath(test_support::repoRoot() / "assets" / "shared" / "scripts");
-	registry.loadDefinitionsFromFolder((test_support::repoRoot() / "assets" / "world" / "ground").string(), AssetChecks::Game);
-	EXPECT_EQ(registry.getValidationReport().errorCount(), 0);
+	ASSERT_TRUE(loadShipped(registry, "ground"));
 
 	const world::SurfaceSpeedModifiers modifiers = groundSpeedModifiers(registry);
 	EXPECT_FLOAT_EQ(modifierOf(modifiers, world::Surface::Rock), 1.05F);

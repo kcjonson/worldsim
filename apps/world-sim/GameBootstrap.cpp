@@ -9,6 +9,9 @@
 #include <world/AppIdentity.h>
 #include <world/rendering/GroundTileBank.h>
 #include <world/rendering/GroundTileCache.h>
+#include <world/rendering/PackagedLayout.h>
+
+#include <cedar/utils/ResourcePath.h>
 
 #include <cassert>
 #include <memory>
@@ -53,15 +56,28 @@ namespace world_sim {
 		}
 		const assets::ValidationReport& report = registry.getValidationReport();
 		const std::vector<std::string>& recipeProblems = assets::RecipeRegistry::Get().problems();
-		if (report.hasErrors() || !recipeProblems.empty()) {
+		// Once a registry generation: the crate checked, and every placed item's template on it made before play.
+		static uint64_t					cratedReadyAt = 0;
+		static std::vector<std::string> crateProblems;
+		if (cratedReadyAt != registry.generation()) {
+			crateProblems = worldview::readyCratedItems();
+			cratedReadyAt = registry.generation();
+		}
+		if (report.hasErrors() || !recipeProblems.empty() || !crateProblems.empty()) {
 			GroundBakeStep failed{.done = true};
+			const assets::IssueRoots roots{
+				.definitions = cedar::findResourceString("assets/world"), .sharedScripts = cedar::findResourceString("assets/shared/scripts")
+			};
 			for (const assets::ValidationIssue& issue : report.issues) {
 				if (issue.severity == assets::Severity::Error) {
-					failed.errors.push_back((issue.defName.empty() ? std::string("-") : issue.defName) + ": " + issue.message);
+					failed.errors.push_back(assets::describeIssue(issue, roots));
 				}
 			}
 			for (const std::string& problem : recipeProblems) {
 				failed.errors.push_back("[recipes] " + problem);
+			}
+			for (const std::string& problem : crateProblems) {
+				failed.errors.push_back("[crate] " + problem);
 			}
 			return failed;
 		}

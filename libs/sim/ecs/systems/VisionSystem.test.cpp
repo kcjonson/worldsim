@@ -203,13 +203,8 @@ namespace {
 		void SetUp() override {
 			ConstructionRegistry::Get().clear();
 			ASSERT_TRUE(ConstructionRegistry::Get().load(constructionConfigFolder()));
-			// ID 0 is the AssetRegistry's "invalid" sentinel. These tests don't load assets,
-			// so start from an empty index (an earlier suite can leave the shore def, which
-			// the system registers on its first tick, holding ID 0) and prime a throwaway def
-			// to claim ID 0 before the target and shore defs, guaranteeing both get non-zero.
 			auto& reg = AssetRegistry::Get();
 			reg.clearDefinitions();
-			reg.registerSyntheticDefinition("Test_Vision_IdZeroReservation", 0);
 			// A synthetic discoverable def with one capability so memory keeps it.
 			reg.registerSyntheticDefinition(
 				kTargetDefName, static_cast<uint16_t>(1u << static_cast<size_t>(CapabilityType::Edible)));

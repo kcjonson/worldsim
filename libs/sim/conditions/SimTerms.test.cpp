@@ -68,11 +68,10 @@ namespace {
 		return ecs::testing::repoHuman() / "memory.xml";
 	}
 
-	/// The mover definitions these tests see, each with a non-zero id (id 0 is the registry's "none").
+	/// The mover definitions these tests see.
 	void registerMoverDefinitions() {
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		registry.clearDefinitions();
-		registry.registerSyntheticDefinition("Test_SimTerms_IdZeroReservation", 0);
 		registry.registerSyntheticDefinition("Human", 0);
 		registry.registerSyntheticDefinition("Deer", 0);
 	}

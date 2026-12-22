@@ -278,24 +278,27 @@ TEST(GroundLuaTest, PeriodicNoise2TakesAPeriodAHairOffAWholeNumberAsThatNumber) 
 	}
 }
 
-TEST(GroundLuaTest, VerticesMustBeFinite) {
+TEST(GroundLuaTest, CoordinatesMustBeFiniteAndWithinReach) {
 	for (const char* script : {
 			 "Path():addVertex(0/0, 1)\n",
 			 "Path():addVertex(1, math.huge)\n",
 			 "Path():addVertex(-math.huge, 0)\n",
+			 "Path():addVertex(1e38, 0)\n",
+			 "asset:setCollisionRect(0/0, 1, 0, 0)\n",
+			 "asset:setCollisionRect(1, 1, 0, -math.huge)\n",
 		 }) {
 		bool		ok = true;
 		std::string error;
 		runLua(script, &ok, &error);
 		EXPECT_FALSE(ok) << script;
-		EXPECT_NE(error.find("addVertex"), std::string::npos) << error;
+		EXPECT_NE(error.find("within 1,000,000 m of 0"), std::string::npos) << error;
 	}
 
 	bool				 ok = false;
-	const GeneratedAsset fine = runLua("local p = Path()\np:addVertex(1e30, -2.5)\nasset:addPath(p)\n", &ok);
+	const GeneratedAsset fine = runLua("local p = Path()\np:addVertex(1e6, -2.5)\nasset:addPath(p)\n", &ok);
 	EXPECT_TRUE(ok);
 	ASSERT_EQ(fine.paths.size(), 1U);
-	EXPECT_EQ(fine.paths[0].vertices[0].x, 1e30F);
+	EXPECT_EQ(fine.paths[0].vertices[0].x, 1e6F);
 }
 
 TEST(GroundLuaTest, AGroundGeneratorReadsItsDefsPeriod) {

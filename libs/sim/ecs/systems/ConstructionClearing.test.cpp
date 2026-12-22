@@ -1246,7 +1246,7 @@ namespace ecs::test {
 		ecs::setPosition(*world, container, kLanding + containerAt);
 		world->addComponent<Inventory>(container, Inventory::createForStorage());
 		StorageConfiguration config;
-		config.addRule(StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium});
+		config.setRule(StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium});
 		world->addComponent<StorageConfiguration>(container, std::move(config));
 		GoalTask stock;
 		stock.type = GoalType::Haul;

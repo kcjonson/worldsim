@@ -29,6 +29,7 @@ namespace world_sim::adapters {
 			.noSource = true,
 			.nowhereToStand = true,
 			.allSourcesClaimed = true,
+			.missingTool = "Axe",
 			.distance = 80.0F,
 			.workers = "Alice",
 		};
@@ -45,6 +46,10 @@ namespace world_sim::adapters {
 		EXPECT_EQ(status(), "Working");
 		EXPECT_FALSE(taskRowText(facts).blocked);
 		facts.workers.clear();
+		EXPECT_EQ(status(), "Blocked: needs a tool");
+		EXPECT_EQ(taskRowText(facts).detail, "Axe");
+		EXPECT_TRUE(taskRowText(facts).blocked);
+		facts.missingTool.clear();
 		EXPECT_EQ(status(), "Waiting (all known sources claimed)");
 		EXPECT_TRUE(taskRowText(facts).blocked);
 		facts.allSourcesClaimed = false;

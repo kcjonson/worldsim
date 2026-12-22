@@ -15,6 +15,8 @@ add_library(world-view
     world/rendering/OpeningDrawing.cpp
     world/rendering/OverlapGrid.cpp
     world/rendering/RunPlanner.cpp
+    world/rendering/RoomFillCache.cpp
+    world/rendering/RoomShadeRenderer.cpp
     world/rendering/ScreenStateGuard.cpp
     world/rendering/SelectionOutline.cpp
     world/rendering/TileNoiseLattices.cpp
@@ -31,6 +33,7 @@ add_library(world-view
     world/rendering/WallViews.cpp
     world/rendering/DynamicEntityRenderSystem.cpp
     world/rendering/FigureDrawing.cpp
+    world/rendering/PackagedLayout.cpp
 )
 
 target_include_directories(world-view
@@ -94,6 +97,22 @@ file(GLOB_RECURSE WORLD_VIEW_SHADER_SOURCES CONFIGURE_DEPENDS
 
 set(WORLD_VIEW_SHADERS_STAMP "${CMAKE_BINARY_DIR}/shaders/.world_view_shaders_copied")
 
+# Nothing is staged until glslangValidator accepts the program (cedar_base_shader, above,
+# found it): a shader error fails the build instead of the game's start.
+set(WORLD_VIEW_SHADERS_CHECKED "${WORLD_VIEW_GENERATED_DIR}/tile-shader/checked")
+add_custom_command(
+    OUTPUT ${WORLD_VIEW_SHADERS_CHECKED}
+    COMMAND ${CMAKE_COMMAND}
+        -DGLSLANG=${CEDAR_GLSLANG_VALIDATOR}
+        -DSHADERS=${CMAKE_CURRENT_SOURCE_DIR}/world/rendering/shaders
+        -DDIR=${WORLD_VIEW_GENERATED_DIR}/tile-shader
+        -P ${CMAKE_SOURCE_DIR}/cmake/check-tile-shader.cmake
+    COMMAND ${CMAKE_COMMAND} -E touch ${WORLD_VIEW_SHADERS_CHECKED}
+    DEPENDS ${WORLD_VIEW_SHADER_SOURCES} ${CMAKE_SOURCE_DIR}/cmake/check-tile-shader.cmake "${CEDAR_GLSLANG_VALIDATOR}"
+    COMMENT "Checking the ground pass shader"
+    VERBATIM
+)
+
 add_custom_command(
     OUTPUT ${WORLD_VIEW_SHADERS_STAMP}
     COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/shaders
@@ -101,7 +120,7 @@ add_custom_command(
         ${CMAKE_CURRENT_SOURCE_DIR}/world/rendering/shaders
         ${CMAKE_BINARY_DIR}/shaders
     COMMAND ${CMAKE_COMMAND} -E touch ${WORLD_VIEW_SHADERS_STAMP}
-    DEPENDS ${WORLD_VIEW_SHADER_SOURCES}
+    DEPENDS ${WORLD_VIEW_SHADER_SOURCES} ${WORLD_VIEW_SHADERS_CHECKED}
     COMMENT "Syncing world-view shaders to build shaders directory"
     VERBATIM
 )

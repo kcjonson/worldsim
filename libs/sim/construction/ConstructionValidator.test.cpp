@@ -607,6 +607,12 @@ namespace {
 		return ConstructionValidator(defaults(), world, construction::test::landingFrame()).validateWallSegment(start, end, thickness, host);
 	}
 
+	ValidationCode spanCode(
+		const ConstructionWorld& world, geometry::Vec2i64 start, geometry::Vec2i64 end, FoundationId host, const ThicknessPreset& thickness
+	) {
+		return ConstructionValidator(defaults(), world, construction::test::landingFrame()).validateWallSpan(start, end, thickness, host).code;
+	}
+
 	// The clearance's verdict on `world` with the chain through `points` committed into it, in one owner, judged whole.
 	ClearanceVerdict judgeChain(
 		const ConstructionWorld& world, const std::vector<geometry::Vec2i64>& points, FoundationId host, const ThicknessPreset& thickness = standardWood()
@@ -848,7 +854,9 @@ TEST_F(WallVsExisting, ACutCornerAgainstAStandingWallLeavesItsEndPastTheCut) {
 
 // Ground a wall stands in is no gap, at rotations all the way round, near the origin and 20 km out, for every
 // thickness. Partitions meeting an 8 m wall from either side, the second 0.3 to 0.9 m along from the first, are taken
-// in either order; on the same side of it they leave a slot between them, and are refused.
+// in either order; on the same side of it they leave a slot between them, and are refused. The span's own rules take
+// them too. Heavy ones 0.3 m along are left out of that: their joins take exactly 0.3 m of the wall, so rounding to the
+// millimetre decides it (APartitionTooCloseToAnotherJoinSaysSo has it unrotated).
 TEST_F(WallVsExisting, PartitionsStaggeredAcrossAWallAreTakenAndOnOneSideAreNot) {
 	int judged = 0;
 	int refused = 0;
@@ -871,10 +879,17 @@ TEST_F(WallVsExisting, PartitionsStaggeredAcrossAWallAreTakenAndOnOneSideAreNot)
 					ASSERT_TRUE(above.commitSegment(construction::test::at(frame.at(3000, 3000)), construction::test::at(first), "Wood", preset, host, above.version()).ok());
 					const bool		  belowTaken = judgeChain(above, {frame.at(3000 + offset, -3000), second}, host, thickness).ok();
 					EXPECT_TRUE(belowTaken) << label() << ": below";
+					const bool roomIsExact = offset == 2.0 * static_cast<double>(thickness.halfThicknessMm);
+					if (!roomIsExact) {
+						EXPECT_EQ(spanCode(above, frame.at(3000 + offset, -3000), second, host, thickness), ValidationCode::Ok) << label() << ": below";
+					}
 					ConstructionWorld below = world;
 					ASSERT_TRUE(below.commitSegment(construction::test::at(frame.at(3000 + offset, -3000)), construction::test::at(second), "Wood", preset, host, below.version()).ok());
 					const bool aboveTaken = judgeChain(below, {frame.at(3000, 3000), first}, host, thickness).ok();
 					EXPECT_TRUE(aboveTaken) << label() << ": above, drawn second";
+					if (!roomIsExact) {
+						EXPECT_EQ(spanCode(below, frame.at(3000, 3000), first, host, thickness), ValidationCode::Ok) << label() << ": above, drawn second";
+					}
 					const bool slot = offset - 2.0 * static_cast<double>(thickness.halfThicknessMm) < 800.0;
 					const bool sameSideTaken = judgeChain(above, {frame.at(3000 + offset, 3000), second}, host, thickness).ok();
 					EXPECT_EQ(sameSideTaken, !slot) << label() << ": same side";
@@ -930,7 +945,7 @@ TEST_F(WallVsExisting, ARoomAgainstAnotherRoomsWallOffItsCornerIsTakenAndAPartit
 
 // A room split in two by a dividing wall, a partition in the west half meeting it: a partition in the east half meeting
 // it 0.3 to 0.9 m along from the first is taken, the dividing wall standing in the ground between them, at rotations
-// all the way round, for every thickness.
+// all the way round, for every thickness. The span's own rules take it too, Heavy at 0.3 m left out as above.
 TEST_F(WallVsExisting, PartitionsMeetingAPartitionFromEitherSideAreTaken) {
 	const geometry::Vec2d origin = kSweepOrigins[0];
 	int					  judged = 0;
@@ -950,6 +965,11 @@ TEST_F(WallVsExisting, PartitionsMeetingAPartitionFromEitherSideAreTaken) {
 			for (const double offset : {300.0, 600.0, 900.0}) {
 				const bool taken = judgeChain(world, {frame.at(10000, 3000 + offset), frame.at(5000, 3000 + offset)}, host, thickness).ok();
 				EXPECT_TRUE(taken) << preset << ", " << turn * kSweepTurnDegrees << " degrees, " << offset << " mm along";
+				// From inside the room: its far wall runs along the foundation's edge, half off it.
+				if (offset != 2.0 * static_cast<double>(thickness.halfThicknessMm)) {
+					EXPECT_EQ(spanCode(world, frame.at(8000, 3000 + offset), frame.at(5000, 3000 + offset), host, thickness), ValidationCode::Ok)
+						<< preset << ", " << turn * kSweepTurnDegrees << " degrees, " << offset << " mm along";
+				}
 				++judged;
 				refused += taken ? 0 : 1;
 			}
@@ -1267,6 +1287,130 @@ TEST_F(WallVsExisting, AWallAtACornerMakesTheJunctionAngleWithEveryWallThere) {
 	};
 	EXPECT_EQ(leaving(20.0), ValidationCode::AngleTooSharp);
 	EXPECT_EQ(leaving(40.0), ValidationCode::Ok);
+}
+
+// Two 0.5 m Heavy walls at 31 degrees: the corner cuts 0.54 m from each, more than there is of them. At 35 degrees, or
+// with thinner walls, there is wall left and the corner is taken. The refusal has its own reason.
+TEST_F(WallVsExisting, ACornerThatCutsAwayAWholeWallIsRefused) {
+	const auto corner = [](const std::string& preset, double degrees) {
+		ConstructionWorld  world;
+		const FoundationId host = hostFoundation(world);
+		const TurnedFrame  along({6000.0, 6000.0}, 0.0);
+		const TurnedFrame  turned({6000.0, 6000.0}, degrees);
+		EXPECT_TRUE(world.commitSegment(construction::test::at(along.at(0, 0)), construction::test::at(along.at(500, 0)), "Wood", preset, host, world.version()).ok());
+		return validateSpan(world, turned.at(0, 0), turned.at(500, 0), host, woodPreset(preset)).code;
+	};
+	EXPECT_EQ(corner("Heavy", 31.0), ValidationCode::WallTooShortToJoin);
+	EXPECT_EQ(corner("Heavy", 35.0), ValidationCode::Ok);
+	EXPECT_EQ(corner("Standard", 31.0), ValidationCode::Ok);
+	EXPECT_EQ(corner("Light", 31.0), ValidationCode::Ok);
+	EXPECT_EQ(std::string(validationReason(ValidationCode::WallTooShortToJoin)), "wall too short to join here");
+}
+
+// A Heavy wall between two 4 m Heavy walls, at 45 degrees to each: 0.6 m is less than the two corners cut from it, and
+// 0.8 m leaves some. Neither wall it joins is short, so only the new wall's own length can say so.
+TEST_F(WallVsExisting, AShortWallBetweenTwoLongOnesIsRefused) {
+	const auto between = [](std::int64_t length) {
+		ConstructionWorld		world;
+		const FoundationId		host = hostFoundation(world);
+		const geometry::Vec2i64 left{6000, 6000};
+		const geometry::Vec2i64 right{6000 + length, 6000};
+		EXPECT_TRUE(world.commitSegment(construction::test::at(left), construction::test::at({left.x + 2828, left.y + 2828}), "Wood", "Heavy", host, world.version()).ok());
+		EXPECT_TRUE(world.commitSegment(construction::test::at(right), construction::test::at({right.x - 2828, right.y - 2828}), "Wood", "Heavy", host, world.version()).ok());
+		return validateSpan(world, left, right, host, woodPreset("Heavy")).code;
+	};
+	EXPECT_EQ(between(600), ValidationCode::WallTooShortToJoin);
+	EXPECT_EQ(between(800), ValidationCode::Ok);
+}
+
+// A 3 m partition square to a wall, on the other side of it from another one: with 0.2 m between them the two joins
+// leave nothing of the Standard wall between, which is the reason given, since a longer partition would not help. Just
+// over is taken, and so it is at the numbers the design gives for Light and Heavy.
+TEST_F(WallVsExisting, APartitionTooCloseToAnotherJoinSaysSo) {
+	const auto beside = [](const std::string& preset, std::int64_t along) {
+		ConstructionWorld  world;
+		const FoundationId host = hostFoundation(world);
+		EXPECT_TRUE(world.commitSegment(construction::test::at({2000, 6000}), construction::test::at({10000, 6000}), "Wood", preset, host, world.version()).ok());
+		EXPECT_TRUE(world.commitSegment(construction::test::at({6000, 6000}), construction::test::at({6000, 9000}), "Wood", preset, host, world.version()).ok());
+		return validateSpan(world, {6000 + along, 3000}, {6000 + along, 6000}, host, woodPreset(preset)).code;
+	};
+	for (const auto& [preset, needed] : std::vector<std::pair<std::string, std::int64_t>>{{"Light", 150}, {"Standard", 200}, {"Heavy", 300}}) {
+		EXPECT_EQ(beside(preset, needed), ValidationCode::WallJoinsTooClose) << preset;
+		EXPECT_EQ(beside(preset, needed + 20), ValidationCode::Ok) << preset;
+	}
+	EXPECT_EQ(std::string(validationReason(ValidationCode::WallJoinsTooClose)), "too close to another join");
+}
+
+// A wall leaning at 45 degrees off a long wall 0.2 m from its free end leaves nothing past the join.
+TEST_F(WallVsExisting, AWallTooCloseToAFreeEndSaysSo) {
+	ConstructionWorld  world;
+	const FoundationId host = hostFoundation(world);
+	ASSERT_TRUE(world.commitSegment(construction::test::at({2000, 6000}), construction::test::at({8000, 6000}), "Wood", "Standard", host, world.version()).ok());
+	EXPECT_EQ(validateSpan(world, {7800, 6000}, {9921, 8121}, host).code, ValidationCode::WallEndTooClose);
+	EXPECT_EQ(validateSpan(world, {7000, 6000}, {9121, 8121}, host).code, ValidationCode::Ok);
+	EXPECT_EQ(std::string(validationReason(ValidationCode::WallEndTooClose)), "too close to the wall's end");
+}
+
+// A wall landing where a partition already meets a long one, 0.15 m from its free end, and leaning over that end: what ran
+// out is the end past the join. With the partition and the rest of the long wall gone, that end is a short wall by itself.
+TEST_F(WallVsExisting, AWallLeaningOverTheEndPastAnExistingJoinSaysSo) {
+	ConstructionWorld		world;
+	const FoundationId		host = hostFoundation(world);
+	const geometry::Vec2i64 join{7850, 6000};
+	ASSERT_TRUE(world.commitSegment(construction::test::at({2000, 6000}), construction::test::at({8000, 6000}), "Wood", "Standard", host, world.version()).ok());
+	ASSERT_EQ(validateSpan(world, join, {7850, 9000}, host).code, ValidationCode::Ok);
+	ASSERT_TRUE(world.commitSegment(construction::test::at(join), construction::test::at({7850, 9000}), "Wood", "Standard", host, world.version()).ok());
+	EXPECT_EQ(validateSpan(world, join, {9971, 3879}, host).code, ValidationCode::WallEndTooClose);
+
+	std::vector<SegmentId> others;
+	for (const WallSegment& wall : world.segments()) {
+		if (world.getVertex(wall.v0)->point != construction::test::at({8000, 6000}) && world.getVertex(wall.v1)->point != construction::test::at({8000, 6000})) {
+			others.push_back(wall.id);
+		}
+	}
+	ASSERT_EQ(others.size(), 2U);
+	for (const SegmentId wall : others) {
+		world.removeSegment(wall);
+	}
+	EXPECT_EQ(validateSpan(world, join, {9971, 3879}, host).code, ValidationCode::WallTooShortToJoin);
+}
+
+// The point check runs before the span's, and a door near the join is refused by it: the reason is still the joins'.
+TEST_F(WallVsExisting, NoRoomForTheJoinsIsNotBlamedOnADoorNearThem) {
+	ConstructionWorld  world;
+	const FoundationId host = hostFoundation(world);
+	const SegmentId	   wall = world.commitSegment(construction::test::at({2000, 6000}), construction::test::at({6000, 6000}), "Wood", "Standard", host, world.version()).id;
+	ASSERT_TRUE(world.commitSegment(construction::test::at({6000, 6000}), construction::test::at({6000, 9000}), "Wood", "Standard", host, world.version()).ok());
+	ASSERT_NE(world.addOpening(wall, 0.7F, "Door", "Wood", "Regular"), kInvalidOpening);
+	const ConstructionValidator validator(defaults(), world, construction::test::landingFrame());
+	EXPECT_EQ(validator.validateWallPoint({{5750, 6000}}, {7871, 3879}, standardWood(), host).code, ValidationCode::WallJoinsTooClose);
+	EXPECT_EQ(validator.validateWallPoint({{5400, 6000}}, {7521, 3879}, standardWood(), host).code, ValidationCode::WallEndsOnOpening);
+}
+
+// A wall leaning at 45 degrees off a room's wall, 0.25 m from the room's corner: the piece between the two joins has
+// nothing left, so it is refused, with no door anywhere near. Half a metre further along it is taken.
+TEST_F(WallVsExisting, AWallLeavingAShortPieceBetweenTwoJoinsIsRefused) {
+	ConstructionWorld					 world;
+	const FoundationId					 host = hostFoundation(world);
+	const std::vector<geometry::Vec2i64> room{{2000, 2000}, {6000, 2000}, {6000, 5000}, {2000, 5000}};
+	for (std::size_t index = 0; index < room.size(); ++index) {
+		ASSERT_TRUE(world.commitSegment(construction::test::at(room[index]), construction::test::at(room[(index + 1) % room.size()]), "Wood", "Standard", host, world.version()).ok());
+	}
+	EXPECT_EQ(validateSpan(world, {5750, 5000}, {6811, 6061}, host).code, ValidationCode::WallJoinsTooClose);
+	EXPECT_EQ(validateSpan(world, {5250, 5000}, {6311, 6061}, host).code, ValidationCode::Ok);
+}
+
+// A 0.65 m Light wall with a Heavy wall at 30 degrees on its far end: a Light wall joining the near end at 30 degrees
+// is judged with the Heavy one's cut, though it does not touch it.
+TEST_F(WallVsExisting, AThickWallOnTheFarEndCountsAgainstAShortWall) {
+	ConstructionWorld		world;
+	const FoundationId		host = hostFoundation(world);
+	const geometry::Vec2i64 nearEnd{5000, 6000};
+	const geometry::Vec2i64 farEnd{5650, 6000};
+	ASSERT_TRUE(world.commitSegment(construction::test::at(nearEnd), construction::test::at(farEnd), "Wood", "Light", host, world.version()).ok());
+	ASSERT_EQ(validateSpan(world, farEnd, {farEnd.x - 2598, farEnd.y + 1500}, host, woodPreset("Heavy")).code, ValidationCode::Ok);
+	ASSERT_TRUE(world.commitSegment(construction::test::at(farEnd), construction::test::at({farEnd.x - 2598, farEnd.y + 1500}), "Wood", "Heavy", host, world.version()).ok());
+	EXPECT_EQ(validateSpan(world, nearEnd, {nearEnd.x + 2598, nearEnd.y - 1500}, host, woodPreset("Light")).code, ValidationCode::WallTooShortToJoin);
 }
 
 // An existing wall ending on the new wall's interior at 20 degrees to it, from either side, is a tight corner.
@@ -2488,7 +2632,7 @@ TEST_F(FoundationModifyValidation, AChainAlongTheOutlineAddsOrRemovesNothing) {
 TEST_F(FoundationModifyValidation, TheSideTheChainRunsOnMustMatchTheMode) {
 	EXPECT_EQ(modify(kCornerCut, false).validation.code, ValidationCode::ModifyAddFromInside);
 	EXPECT_EQ(modify(kRightBump, true).validation.code, ValidationCode::ModifyCutFromOutside);
-	EXPECT_EQ(validationReason(ValidationCode::ModifyAddFromInside), "must attach to the foundation from outside");
+	EXPECT_EQ(validationReason(ValidationCode::ModifyAddFromInside), "hold Ctrl to cut");
 	EXPECT_EQ(validationReason(ValidationCode::ModifyCutFromOutside), "must attach to the foundation from inside");
 }
 

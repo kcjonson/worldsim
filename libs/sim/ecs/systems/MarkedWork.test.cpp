@@ -303,7 +303,7 @@ namespace ecs::test {
 				ecs::setPosition(*world, container, fromLanding(-4.0F, 0.0F));
 				world->addComponent<Inventory>(container, Inventory::createForStorage());
 				StorageConfiguration config;
-				config.addRule(
+				config.setRule(
 					StorageRule{
 						.defName = "Wood",
 						.category = assets::ItemCategory::RawMaterial,

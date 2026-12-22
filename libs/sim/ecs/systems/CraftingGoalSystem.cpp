@@ -1,5 +1,6 @@
 #include "CraftingGoalSystem.h"
 
+#include "ColonyHarvest.h"
 #include "GoalSystemHelpers.h"
 #include "PlacedItemSystem.h"
 
@@ -15,6 +16,7 @@
 #include <assets/RecipeRegistry.h>
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -88,6 +90,9 @@ namespace ecs {
 
 		activeGoalCount = 0;
 
+		// What the colony can cut, worked out at the first station with an input to provision.
+		std::optional<ColonyHarvest> harvest;
+
 		for (auto [entity, workQueue, location] : world->view<WorkQueue, Location>()) {
 			const world::WorldPoint position = location.point;
 			if (!isWorkingStation(*world, entity)) {
@@ -150,7 +155,10 @@ namespace ecs {
 				const bool needed = goalRegistry.remainingNeed(*world, craftId, inputId, NeedBasis::Stock) > 0;
 				allStaged = allStaged && !needed;
 				const bool stockKnown = needed && colonyKnowsStock(world, inputId);
-				const bool harvestKnown = needed && colonyKnowsHarvestableSource(world, assetRegistry, inputId);
+				if (needed && !harvest.has_value()) {
+					harvest = collectColonyHarvest(*world, assetRegistry);
+				}
+				const bool harvestKnown = needed && harvest->knows(inputId);
 				const auto keep = [&](GoalType type, bool wanted, GoalStatus own) {
 					const GoalStatus status = statusOf(own);
 					const GoalTask* child = nullptr;

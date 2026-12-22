@@ -411,17 +411,17 @@ namespace world_sim {
 				}
 			}
 		}
-		const glm::vec2 halfCrate{worldview::kCrateWidth * 0.5F, worldview::kCrateHeight * 0.5F};
+		const glm::vec2 halfGround{worldview::kPackagedGroundWidth * 0.5F, worldview::kPackagedGroundDepth * 0.5F};
 
-		const auto crateBox = [&halfCrate](glm::vec2 center) {
-			const glm::vec2 lower = center - halfCrate;
-			const glm::vec2 upper = center + halfCrate;
+		const auto groundBox = [&halfGround](glm::vec2 center) {
+			const glm::vec2 lower = center - halfGround;
+			const glm::vec2 upper = center + halfGround;
 			return std::vector<glm::vec2>{lower, {upper.x, lower.y}, upper, {lower.x, upper.y}};
 		};
-		// The crate's drawn box around a footprint center meets a construction site, a wall, or an item's reserved region (its
+		// A packaged thing's ground around a footprint center meets a construction site, a wall, or an item's reserved region (its
 		// body among it), flat footprint, or use area.
 		const auto kept = [&](glm::vec2 center) {
-			const auto meetsCrate = [crate = crateBox(center)](const std::vector<glm::vec2>& ring) {
+			const auto meetsCrate = [crate = groundBox(center)](const std::vector<glm::vec2>& ring) {
 				return construction::ringsMeet(crate, ring);
 			};
 			if (std::ranges::any_of(sites, meetsCrate) || std::ranges::any_of(walls, meetsCrate)) {
@@ -431,7 +431,7 @@ namespace world_sim {
 				return false;
 			}
 			std::vector<const ecs::PlacedItemIndex::Entry*> near;
-			items->query(frame.point(center - halfCrate), frame.point(center + halfCrate), near);
+			items->query(frame.point(center - halfGround), frame.point(center + halfGround), near);
 			return std::ranges::any_of(near, [&](const ecs::PlacedItemIndex::Entry* entry) {
 				const auto meetsCrateIn = [&](const std::vector<glm::vec2>& ring) { return meetsCrate(ringIn(frame, entry->frame, ring)); };
 				return std::ranges::any_of(entry->world.reserved, meetsCrateIn) || std::ranges::any_of(entry->world.flat, meetsCrateIn) ||
@@ -477,7 +477,7 @@ namespace world_sim {
 			return navigation != nullptr && navigation->isValidPosition(frame.point(center));
 		};
 		const auto buildable = [&](glm::vec2 center) {
-			return navigation != nullptr && navigation->isAreaBuildableNow(pointsOf(frame, construction::takenIn(crateBox(center))));
+			return navigation != nullptr && navigation->isAreaBuildableNow(pointsOf(frame, construction::takenIn(groundBox(center))));
 		};
 		const glm::vec2 center = worldview::packagedFootprintCenter(at);
 

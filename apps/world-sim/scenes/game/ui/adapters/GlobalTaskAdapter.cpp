@@ -10,6 +10,7 @@
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/WorkQueue.h>
 #include <ecs/systems/ColonyGoalWork.h>
+#include <ecs/systems/ColonyHarvest.h>
 
 #include <glm/geometric.hpp>
 #include <algorithm>
@@ -17,6 +18,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace world_sim::adapters {
@@ -179,12 +181,27 @@ namespace world_sim::adapters {
 			return {.landed = required - std::min(missing, required), .required = required};
 		}
 
+		/// The tool type a cut waits on while its root still needs more than is on its way; "" when it waits on none, or on
+		/// room to stand first.
+		std::string toolAwaited(ecs::World& world, const ecs::ColonyGoalWork& work, const ecs::ColonyHarvest& harvest, const ecs::GoalTask& goal) {
+			if (goal.type != ecs::GoalType::Harvest || goal.status == ecs::GoalStatus::NowhereToStand) {
+				return {};
+			}
+			const std::string& tool = harvest.missingToolFor(goal.yieldDefNameId);
+			if (tool.empty()) {
+				return {};
+			}
+			const auto count = work.itemCount(world, goal);
+			return count.has_value() && count->needed == 0 ? std::string{} : tool;
+		}
+
 		/// Convert goal to display data
 		GlobalTaskDisplayData goalToDisplayData(
 			ecs::World&					 world,
 			const ecs::GoalTaskRegistry& goalRegistry,
 			const ecs::ColonyGoalWork&	 work,
 			const ecs::GoalTask&		 goal,
+			std::string					 missingTool,
 			world::WorldPoint			 referencePosition
 		) {
 			GlobalTaskDisplayData data;
@@ -206,6 +223,7 @@ namespace world_sim::adapters {
 				.noSource = goal.status == ecs::GoalStatus::NoSource,
 				.nowhereToStand = goal.status == ecs::GoalStatus::NowhereToStand,
 				.allSourcesClaimed = work.allSourcesClaimed(goal.id),
+				.missingTool = std::move(missingTool),
 				.distance = data.distanceValue,
 				.workers = colonistNames(world, work.workersOf(goal)),
 			};
@@ -244,14 +262,15 @@ namespace world_sim::adapters {
 		/// Craft/PlacePackaged/Deconstruct rounding it out. Build is the umbrella (the destination holder), so a site
 		/// shows its build step, not just its material children; a structure being torn down shows its
 		/// Deconstruct goal while it has work left to tear down. A storage container keeps its umbrella while it has rules
-		/// and is left out until some colonist is offered work toward it. With `knownTo`, only the goals
-		/// that colonist works or its last decision offered work toward. A mark's goal is never a row: a decision offers only the
-		/// marks that could be its pick (AIDecisionSystem::offerMarkedWork), so the offers say nothing of the rest of them.
+		/// and is left out until some colonist is offered work toward it, and its cut until one is or it waits on a tool.
+		/// With `knownTo`, only the goals that colonist works or its last decision offered work toward. A mark's goal is
+		/// never a row: a decision offers only the marks that could be its pick (AIDecisionSystem::offerMarkedWork), so the offers say nothing of the rest of them.
 		std::vector<GlobalTaskDisplayData>
 		goalsForDisplay(ecs::World& world, ecs::ClaimIndex& claims, world::WorldPoint referencePosition, std::optional<ecs::EntityID> knownTo) {
 			auto&							   registry = ecs::GoalTaskRegistry::Get();
 			std::vector<GlobalTaskDisplayData> result;
 			const ecs::ColonyGoalWork		   work(world, claims);
+			const ecs::ColonyHarvest		   harvest = ecs::collectColonyHarvest(world, assets::AssetRegistry::Get());
 			for (ecs::GoalType type :
 				 {ecs::GoalType::Harvest,
 				  ecs::GoalType::Haul,
@@ -269,14 +288,15 @@ namespace world_sim::adapters {
 					}
 					const auto workers = work.workersOf(*goal);
 					const bool works = knownTo.has_value() && std::ranges::find(workers, *knownTo) != workers.end();
-					if (!work.hasWork(*goal)) {
+					std::string missingTool = toolAwaited(world, work, harvest, *goal);
+					if (!work.hasWork(*goal) && missingTool.empty()) {
 						continue;
 					}
 					const auto offered = work.offeredTo(goal->id);
 					if (knownTo.has_value() && !works && std::ranges::find(offered, *knownTo) == offered.end()) {
 						continue;
 					}
-					result.push_back(goalToDisplayData(world, registry, work, *goal, referencePosition));
+					result.push_back(goalToDisplayData(world, registry, work, *goal, std::move(missingTool), referencePosition));
 				}
 			}
 			return result;

@@ -1,7 +1,7 @@
 # Scenario 01: Craft axe and storage container
 
 **Status:** ready  
-**Last verified:** 2026-11-30, steps 1 to 4 and 6 to 16
+**Last verified:** 2026-11-30, steps 1 to 4, 6, 7, and 11 to 16; 2026-12-22, steps 8 to 10 as rewritten, on a Storage Box packaged by the dev `package` verb and not one crafted in steps 1 to 7
 
 Verifies the full gather-and-craft loop: a colonist harvests raw materials from nearby world
 entities (no freebies) and produces both a `Recipe_AxePrimitive` and a `StorageBox` at a
@@ -111,9 +111,9 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=placement"
 # -> items[] has an entry with def=StorageBox and no useAreas
 ```
 
-8. Keep time running for a few in-game minutes, reading `what=placement` now and then: the StorageBox keeps the same x,y and still has no `useAreas`, so Bob never sets it up. Look at it: an open wooden crate seen from the front, the Storage Box's lid showing inside it behind two pale slats across the crate's front.
-9. Click the crated storage container: one gold outline traces the crate, not separate outlines for crate and storage container, and the panel reads Storage Box, "Packaged (ready to place)", with a Place button.
-10. Click Place and click at `<CX>,<CY+4>`: a see-through Storage Box waits there, and Bob carries the crate over and sets it up. It stands on its own: a wooden chest under a lid with a clasp, no crate.
+8. Keep time running for a few in-game minutes, reading `what=placement` now and then: the StorageBox keeps the same x,y and still has no `useAreas`, so Bob never sets it up. Look at it: you can tell it is a Storage Box, the same chest with its lid and clasp it will be when set up, standing on a low plank pallet with a short post at each corner. Nothing covers it. Zoomed out to the default view it still reads as the chest.
+9. Click the crated storage container (its pallet's middle is 0.375 m north of its x,y): one gold outline traces the Storage Box on the pallet, and the panel reads Storage Box, "Packaged (ready to place)", with a Place button. A click on a corner of the pallet selects it too; a click on the floor beside the pallet does not.
+10. Click Place and click at `<CX>,<CY+4>`: a see-through Storage Box waits there, and Bob carries the crate over and sets it up. Watch the carry: the pallet and chest on the ground are gone the moment he has them, the gold outline goes with them, and there is never a second one. The Storage Box on its pallet turns with him, held before his chest, and you can tell it is the Storage Box the whole way. Walking toward you its front faces you with his head and shoulders over it; at a diagonal it shows its front and an end, turned the way he walks; from the side it is ahead of him; and walking away he is drawn over it and it shows past him. A click on the chest in his arms selects Bob. Set up, it stands on its own: a wooden chest under a lid with a clasp, no pallet.
 11. Read the ids of the storage container set up at step 10 and of the Crafting Area from `what=placement`, and `kill?colonist=<id>` each (the verb takes any entity id; its toasts read "Storage Box removed" and "Crafting Area removed"): neither is listed any more, so Bob hauls nothing back to the storage container and the next craft can only go to the new patch.
 12. Find a point on a creek or river bank as close to the water as a Crafting Area is accepted, about 2 m (`ground?pts=` reads `buildableNow` true and `toWaterM` about 2), KX,KY, and `spawn?def=CraftingArea&at=<KX>,<KY>&n=1&scatter=0`: placed. A 400 naming "Not buildable ground" means move the point a little further from the water and try again.
 13. `teleport?colonist=<BOB_ID>&to=<a point 2 m from KX,KY on the side away from the water>`: Bob stands beside the patch and can see it (tasks are discovery-gated).
