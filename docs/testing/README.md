@@ -186,8 +186,13 @@ node scripts/perf.mjs compare --base <main>.json --tip <branch>.json
 
 `--view` is `river`, `coast` or `desert` (or `--x` and `--y` in world meters). These time the world with the player
 visibility cover off. `river-cover` is the river with the cover drawn, at zooms 3, 1.5 and 0.75 with no scroll.
-`town` is a scripted base of 60 walled buildings and their colonists, built by `/api/dev/test-base` about 90 m
+`town` is a scripted base of 60 walled buildings and their colonists, built by `/api/dev/test-base` about 70 m
 north-west of the landing, at zooms 0.25, 1, 3 and 8 with no scroll.
+The places are recorded for the n=4096 Quick Start planet: `coast` is the south shore of a bay 14.5 km east of the landing
+(its zoom 3 scroll runs east onto land, its zoom 0.75 scroll north over the bay, which draws as one call of open water),
+`desert` a grass and sand edge 106 km south, and `town` sits clear of the landing river and inside the ground the colonists
+have meshed. A build from before that planet opens an n=2048 bake instead, a different world, so the same numbers there are
+a different spot, and a night whose base predates the planet compares two different places at every view.
 A `town` capture needs a fresh launch each time, since the verb refuses a second base on the same ground.
 The SHA captured must contain the verb.
 The nightly batch leaves `town` out unless a command names it: `measure --views town` and `compare --night --views town`.
