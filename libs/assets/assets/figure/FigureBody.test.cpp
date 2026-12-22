@@ -73,3 +73,30 @@ TEST(FigureBody, BaseHumanSections) {
 		}
 	}
 }
+
+// Every body the ranges can roll is one the skeleton can stand up: each bone has a length and each section a size.
+TEST(FigureBody, EveryCornerOfTheRangesIsABody) {
+	const HumanFigure human = loadHumanFigure();
+	ASSERT_NE(human.figure, nullptr);
+	const BodyRanges& ranges = human.figure->body.ranges;
+	for (unsigned corner = 0; corner < 256; ++corner) {
+		const auto end = [corner](unsigned bit, const BodyRange& range) { return (corner >> bit & 1U) != 0 ? range.most() : range.least(); };
+		BodyParameters person = human.figure->body.base;
+		person.height = end(0, ranges.height);
+		person.legs = end(1, ranges.legs);
+		person.shoulders = end(2, ranges.shoulders);
+		person.hips = end(3, ranges.hips);
+		person.girth = end(4, ranges.girth);
+		person.muscle = end(5, ranges.muscle);
+		person.chest = end(6, ranges.chest);
+		person.head = end(7, ranges.head);
+		const FigureBody body = resolveBody(*human.figure, person);
+		for (size_t bone = 0; bone < body.boneLengths.size(); ++bone) {
+			EXPECT_GT(body.boneLengths[bone], 0.05F) << "corner " << corner << " bone " << bone;
+			for (const SectionKey& key : body.sections[bone]) {
+				EXPECT_GT(key.width, 0.01F) << "corner " << corner << " bone " << bone;
+				EXPECT_GT(key.depth, 0.01F) << "corner " << corner << " bone " << bone;
+			}
+		}
+	}
+}

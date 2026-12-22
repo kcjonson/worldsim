@@ -2,7 +2,8 @@
 
 // The skeleton figures of one frame (docs/technical/rendering/skeleton-figures.md, sections 5.1, 5.9, and 5.14): what
 // each is doing is read from the sim into a figure key, and its mesh is built only when no figure has stood at that
-// key lately. A figure holds its mesh for as long as its key stays; figures at the same key share one. Builds are
+// key lately. A figure holds its mesh for as long as its key stays; figures at the same key share one, and
+// the key says whose body it is, so two people never do. Builds are
 // capped a frame: a figure whose new mesh is not built yet keeps drawing the one it holds. Only figures the camera
 // shows are built for: one out of view keeps what it holds, and has a mesh built the frame it comes into view with
 // none. What reads a figure as drawn (a click, the selection outline, a marker over its head) asks here, sections
@@ -19,11 +20,13 @@
 #include <assets/MeshSilhouette.h>
 #include <assets/figure/FigureLook.h>
 #include <assets/figure/FigureMesh.h>
+#include <assets/figure/FigurePackedMesh.h>
 #include <assets/figure/FigurePose.h>
 #include <assets/placement/EntitySprite.h>
 #include <assets/placement/WorldDepthSort.h>
 #include <ecs/CreaturePose.h>
 #include <ecs/EntityID.h>
+#include <ecs/components/Body.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <cstddef>
@@ -34,6 +37,7 @@
 #include <span>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace ecs {
@@ -42,15 +46,17 @@ namespace ecs {
 
 namespace worldview {
 
-	/// A clip's cycle and a full turn are cut into steps, and a figure is drawn at the nearest: 64 and 256 where a
+	/// A clip's cycle and a full turn are cut into steps, and a figure is drawn at the nearest: 32 and 64 where a
 	/// step shows, fewer at a coarser level, where a step would move nothing on the screen by a pixel.
 	[[nodiscard]] uint16_t figurePhaseSteps(float levelPixelsPerMeter);
 	[[nodiscard]] uint16_t figureTurnSteps(float levelPixelsPerMeter);
 
-	/// Everything a figure's mesh is built from. Two figures with one key draw one mesh. The body and the outfit are
-	/// the figure def's own until colonists have theirs, so the def stands for both.
+	/// Everything a figure's mesh is built from. Two figures with one key draw one mesh. The outfit is the figure
+	/// def's own until colonists have theirs, so the def stands for it.
 	struct FigureKey {
 		const assets::FigureDef* figure = nullptr;
+		/// Whose body: FigureDrawing numbers each distinct ecs::Body it draws, and 0 is the def's base body.
+		uint32_t body = 0;
 		const assets::ClipDef*	 clip = nullptr;
 		uint16_t				 phaseStep = 0; ///< 0 for a clip that holds one pose
 		uint16_t				 turnStep = 0;
@@ -85,6 +91,7 @@ namespace worldview {
 			uint32_t orderLoops = 0;		///< part-order loops in the meshes this frame's figures drew
 			uint32_t cachedMeshes = 0;		///< meshes held
 			size_t	 cachedBytes = 0;
+			uint32_t bodies = 0;			///< distinct bodies the frame's figures have
 			uint32_t coverScriptRuns = 0;		  ///< cover scripts run this frame
 			uint32_t coverScriptMicroseconds = 0; ///< spent in them, which buildMicroseconds leaves out
 			uint32_t coverRunsDeferred = 0;		  ///< sleepers drawn without their cover, its script's run put off
@@ -158,8 +165,9 @@ namespace worldview {
 		[[nodiscard]] bool							 covers(ecs::EntityID entity, world::WorldPoint point);
 		[[nodiscard]] const assets::AssetSilhouette* outlineOf(ecs::EntityID entity);
 
-		/// The most the held meshes may take before the least lately drawn are let go.
-		static constexpr size_t kCacheBytes = size_t{128} * 1024 * 1024;
+		/// The most the held meshes may take before the least lately drawn are let go: the whole walk at the default
+		/// zoom of some twenty bodies (section 5.14).
+		static constexpr size_t kCacheBytes = size_t{256} * 1024 * 1024;
 
 		/// The meshes a frame builds for figures that hold one to draw meanwhile. A build at the default zoom is
 		/// about half the millisecond fifty figures have (section 5.15).
@@ -170,21 +178,32 @@ namespace worldview {
 		static constexpr uint32_t kCoverRunsPerFrame = 1;
 
 	  private:
-		/// A figure def's body and outfit, resolved once.
+		/// One person of a figure def: none for the def's base body, which a figure with no ecs::Body is drawn as.
+		struct Person {
+			const assets::FigureDef* figure = nullptr;
+			std::optional<ecs::Body> body;
+			bool					 operator==(const Person&) const = default;
+		};
+		struct PersonHash {
+			[[nodiscard]] size_t operator()(const Person& person) const;
+		};
+		/// A person's body and outfit, resolved once.
 		struct Look {
 			assets::FigureLook drawn;
+			uint32_t		   body = 0;	  ///< FigureKey::body
+			uint64_t		   usedFrame = 0; ///< the last frame a figure was recorded with it
 			float			   legLength = 0.0F;
 			float			   lyingLength = 0.0F; ///< head's centre to the hips, lying
 			float			   reach = 0.0F;	   ///< how far from the visible ground its origin may be and it still be in view
 		};
 		struct Cached {
-			std::shared_ptr<const assets::FigureMesh> mesh;
+			std::shared_ptr<const assets::PackedFigureMesh> mesh;
 			size_t									  bytes = 0;
 			uint64_t								  usedFrame = 0;
 		};
 		struct Held {
 			FigureKey								  key; ///< the key of the mesh it draws, which is not its pose's while it waits
-			std::shared_ptr<const assets::FigureMesh> mesh;
+			std::shared_ptr<const assets::PackedFigureMesh> mesh;
 			uint64_t								  frame = 0;
 			FigureKey								  wanted;			///< its pose's key, while it waits
 			uint64_t								  waitingSince = 0; ///< the frame its build was first put off; 0 when it draws its own
@@ -201,6 +220,7 @@ namespace worldview {
 		struct ClothKey {
 			const assets::UseCover*	 cover = nullptr;
 			const assets::FigureDef* figure = nullptr;
+			uint32_t				 body = 0;
 			const assets::ClipDef*	 clip = nullptr;
 			int32_t					 restTopMillimeters = 0;
 			uint32_t				 seed = 0;
@@ -224,9 +244,10 @@ namespace worldview {
 			uint64_t							   usedFrame = 0;
 		};
 
-		[[nodiscard]] const Look*								lookOf(const assets::AssetDefinition& def);
+		/// The look of a figure of `def` with `body`, or with the def's base body for none.
+		[[nodiscard]] const Look* lookOf(const assets::AssetDefinition& def, const ecs::Body* body);
 		/// Null, and remembered so, when the mesh cannot be built.
-		[[nodiscard]] std::shared_ptr<const assets::FigureMesh> built(const FigureKey& key, const Look& look);
+		[[nodiscard]] std::shared_ptr<const assets::PackedFigureMesh> built(const FigureKey& key, const Look& look);
 		[[nodiscard]] Shape*									shapeOf(ecs::EntityID entity);
 		/// The kept cloth `key`'s cover spread over its figure. Null for a key with no cover and for a script that
 		/// failed (logged once a cover).
@@ -244,7 +265,8 @@ namespace worldview {
 		Counters													 frameCounters;
 		uint64_t													 meshBuilds = 0;
 		uint64_t													 coverScriptRuns = 0;
-		std::unordered_map<const assets::FigureDef*, Look>			 looks;
+		std::unordered_map<Person, Look, PersonHash>				 looks;
+		uint32_t													 bodiesNumbered = 0; ///< never reused, so no kept mesh is another person's
 		std::unordered_map<FigureKey, Cached, FigureKeyHash>		 cache;
 		/// What could not be built, at any step of its cycle and any turn, so none of it is tried again.
 		std::unordered_set<FigureKey, FigureKeyHash> failed;
@@ -254,7 +276,7 @@ namespace worldview {
 		std::unordered_map<ClothKey, Spread, ClothKeyHash>			 cloths;
 		std::unordered_map<ClothKey, CoverWait, ClothKeyHash>		 coverWaits;
 		std::unordered_map<const assets::UseCover*, assets::CoverScript> coverScripts; ///< each cover's, readied at its first run
-		std::vector<const assets::FigureDef*>						 refused; ///< defs whose mesh failed, each logged once
+		std::vector<std::pair<const assets::FigureDef*, uint32_t>>	 refused; ///< each def's bodies whose mesh failed, each logged once
 		std::vector<const assets::UseCover*>						 failedCovers; ///< covers whose script failed, each logged once
 	};
 

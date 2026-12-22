@@ -18,7 +18,7 @@ A figure is loaded whole or not at all. An element or attribute this page does n
 | File (as the Human names them) | Root element | Holds |
 |---|---|---|
 | `skeleton.xml` | `<Skeleton>` | The joints and bones. |
-| `body.xml` | `<Body>` | Proportions, the base body, and each bone's part as cross-sections. |
+| `body.xml` | `<Body>` | Proportions, the base body, the ranges and palettes a body is rolled from, and each bone's part as cross-sections. |
 | `clips.xml` | `<Clips>` | Poses and cycles. |
 | `face.xml` | `<Face>` | Face colours, the detail each feature needs, and expressions. |
 | `hair.xml` | `<Hair>` | Hair edges and styles. |
@@ -190,6 +190,18 @@ A joint is named for its side when a clip or the game needs one: `kneeLeft`, `ha
                headSize="1.25" reach="0.8"/>
   <base height="1.72" legs="0.515" shoulders="0.205" hips="0.168" girth="0.3" muscle="0.45" chest="0.3" head="1.0"
         skin="#E3AB7C" hairStyle="Bun" hairColor="#6B3D22" beard="none"/>
+  <ranges>
+    <height    from="1.52"  to="1.92"/>
+    <legs      from="0.492" to="0.542"/>
+    <shoulders from="0.172" to="0.234" muscle="0.012"/>
+    <hips      from="0.142" to="0.192" girth="0.022"/>
+    <girth     from="0"     to="1" power="1.25"/>
+    <muscle    from="0"     to="1"/>
+    <chest     from="0"     to="1" power="1.6"/>
+    <head      from="0.92"  to="1.12"/>
+  </ranges>
+  <palette name="skin" colors="#F0C8A4 #E3AB7C #C98F62 #A8703F #7C4F2D #5A3A22"/>
+  <palette name="hair" colors="#2A1F1A #4A2E1C #6B3D22 #96602C #C9A253 #A13D1F #9A9A94 #D9D6CC"/>
   <head rimLod="24" toneLod="24"/>
   <radius name="thighTop" value="0.078" girth="0.032" muscle="0.008" scale="limb"/>
   <radius name="knee"     value="0.053" girth="0.012" muscle="0.004" scale="limb"/>
@@ -222,7 +234,7 @@ The standing height holds whatever the multipliers: the spine takes up what the 
 
 #### base
 
-The body of a figure nothing has rolled one for. Today that is every figure. All twelve are required.
+The body of a figure nothing has rolled one for: the asset manager's previews, and a creature in the game with no body of its own. A colonist's is rolled (`ranges`, below). All twelve are required.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
@@ -238,6 +250,29 @@ The body of a figure nothing has rolled one for. Today that is every figure. All
 | hairStyle | string | - | - | a style in the hair file | yes | Hair style. |
 | hairColor | colour | - | - | `#RRGGBB` | yes | Hair colour. |
 | beard | enum | - | - | none, stubble, full | yes | Read and kept; no beard is drawn yet. |
+
+#### ranges
+
+What a colonist's body is rolled from when he is made. It holds one element for each of a body's eight numbers, named as `base` names them: `height`, `legs`, `shoulders`, `hips`, `girth`, `muscle`, `chest`, `head`. All eight are required. Girth and muscle are drawn first, and each other number is `from + u^power * (to - from)` for an even draw `u` from 0 to 1, plus its `girth` and `muscle` times the girth and muscle drawn.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| from | number | the number's own | - | - | yes | The least an even draw gives. |
+| to | number | the number's own | - | at least `from` | yes | The most. |
+| power | number | - | 1 | above 0 | no | Above 1 leans the draws toward `from`: the Human's girth is 1.25 and chest 1.6, so most people are lean. |
+| girth | number | per unit of girth | 0 | - | no | Added for each unit of the girth drawn. Not on `<girth>` or `<muscle>`. |
+| muscle | number | per unit of muscle | 0 | - | no | Added for each unit of the muscle drawn. Not on `<girth>` or `<muscle>`. |
+
+Height and head stay above 0 and legs between 0 and 1 over the whole of what can be drawn.
+
+#### palette
+
+The colours a roll picks from, each as likely as the next. Two are required: `name="skin"` and `name="hair"`.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| name | enum | - | - | skin, hair | yes | Which palette. |
+| colors | list of colours | - | - | 1 to 255 of `#RRGGBB`, separated by spaces | yes | The colours. A body keeps its colour's place in the list, so adding to the end leaves every body as it was. |
 
 #### head
 
@@ -547,6 +582,10 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `<part bone="%s">: only the spine's part places a key by 'spine'` | `spine` on another part's key. |
 | `%s names '%s', which is no body length and no value named before it` | A value uses a name not yet written. |
 | `<proportions>: '%s' is above 0` | A proportion of 0 or less. |
+| `<Body> has a <ranges>, what a body is rolled from`, `<ranges> has a <%s>` | The ranges, or one of the eight, missing. |
+| `%s: 'to' is at least 'from', and 'power' is above 0` | A range written backwards, or a power of 0 or less. |
+| `<ranges>: <height> and <head> stay above 0, and <legs> is a share between 0 and 1` | A range that could roll a body with no height, no head, or no trunk. |
+| `<Body> has one <palette name="%s"> of 1 to 255 colours`, `%s: a palette is skin or hair`, `%s: '%s' is not #RRGGBB` | A palette missing, written twice, empty, or of another name, or a colour that is not one. |
 | `%s: a <mass>'s three radii are above 0`, `... 'reach' is above 0` | A hair mass with no size, or at no distance. |
 | `%s has one of 'value', 'from', and 'between'` | A named value with none or several. |
 | `a clip is lying, so the body names a value 'backDepth'` | A lying clip and no `backDepth`. |
