@@ -302,10 +302,12 @@ namespace {
 		void SetUp() override {
 			PartsTest::SetUp();
 			writeDef("Box", "<parts>" + block("box", -0.6F, -0.3F, 0.6F, 0.3F, 0.0F, 0.8F) + "</parts><placements>" + place("box") + "</placements>");
-			// The crate a packaged thing is drawn as, the size of the shipped one.
+			// The crate a packaged thing stands on, the size of the shipped one: a deck and a post at each corner.
 			writeDef(
 				worldview::kCrateDefName,
-				"<parts>" + block("box", -0.45F, -0.3F, 0.45F, 0.3F, 0.0F, 0.5F) + "</parts><placements>" + place("box") + "</placements>"
+				"<parts>" + block("deck", -0.48F, -0.33F, 0.48F, 0.33F, 0.0F, 0.0F) + block("post", -0.025F, -0.025F, 0.025F, 0.025F, 0.0F, 0.2F) +
+					"</parts><placements>" + place("deck") + place("post", -0.455F, -0.305F) + place("post", 0.455F, -0.305F) +
+					place("post", 0.455F, 0.305F) + place("post", -0.455F, 0.305F) + "</placements>"
 			);
 			ASSERT_NE(load("Box"), nullptr);
 			placement = std::make_unique<assets::PlacementExecutor>(assets::AssetRegistry::Get());
@@ -441,8 +443,9 @@ TEST_F(SelectionPartsTest, ACrateDrawnInFrontOfAPlacedItemIsPicked) {
 	EXPECT_EQ(clickAt(overlap), crate);
 }
 
-// An installed station outlines as its turned item; in its crate it is crated furniture, drawn and outlined as its crate.
-TEST_F(SelectionPartsTest, APackagedStationOutlinesAsItsCrate) {
+// An installed station outlines as its turned item; packaged it is crated furniture, outlined as the item that stands
+// on its crate, at the size and the place it is drawn there, and with no outline at all while a colonist carries it.
+TEST_F(SelectionPartsTest, APackagedStationOutlinesAsTheItemOnItsCrate) {
 	const ecs::EntityID station = addBox({5.0F, 5.0F}, 35.0);
 	seen.world.addComponent<ecs::WorkQueue>(station, ecs::WorkQueue{});
 	selection->setSelection(world_sim::CraftingStationSelection{station, "Box", ecs::test::pointFromLanding({5.0F, 5.0F})});
@@ -455,8 +458,15 @@ TEST_F(SelectionPartsTest, APackagedStationOutlinesAsItsCrate) {
 	const worldview::SelectionOutline packaged = selection->buildEntityOutline();
 	ASSERT_TRUE(packaged.valid);
 	ASSERT_NE(packaged.itemLayout, nullptr);
-	EXPECT_EQ(packaged.itemLayout, assets::AssetRegistry::Get().stripLayout(worldview::packagedCrateTemplate(), worldview::kGroundCrateTurnQuanta))
-		<< "the crate's strip pieces as it stands, and not the item's at its turn";
+	const worldview::CratedItem& crated = worldview::cratedItem("Box");
+	ASSERT_NE(crated.itemTemplate, 0U);
+	EXPECT_LT(crated.scalePermille, 1000U) << "a box a metre wide is shrunk onto the crate";
+	EXPECT_EQ(packaged.itemLayout, assets::AssetRegistry::Get().stripLayout(crated.itemTemplate, worldview::kGroundCrateTurnQuanta))
+		<< "the fitted item's strip pieces as it stands on the crate, and not the installed item's at its turn";
+	EXPECT_EQ(packaged.itemPosition, worldview::cratedItemPosition(crated, worldview::packagedFootprintCenter({5.0F, 5.0F}), 0.0F));
+
+	seen.world.getComponent<ecs::Packaged>(station)->beingCarried = true;
+	EXPECT_FALSE(selection->buildEntityOutline().valid) << "in a colonist's arms it is not where its entity is";
 }
 
 // The outline of a selected colonist is keyed by the very depth key DynamicEntityRenderSystem sorts him by, and sits

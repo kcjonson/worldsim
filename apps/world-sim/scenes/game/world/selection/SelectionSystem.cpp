@@ -36,7 +36,7 @@
 #include <cedar/utils/Log.h>
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/rendering/DynamicEntityRenderSystem.h>
-#include <world/rendering/PackagedLayout.h> // the crate a packaged entity is drawn as
+#include <world/rendering/PackagedLayout.h> // a packaged entity's item on its crate
 #include <world/rendering/PileLayout.h>	   // shared loose-pile placement (no drift)
 #include <world/rendering/PosedSprite.h>
 #include <world/rendering/TemplateBounds.h>
@@ -125,8 +125,7 @@ namespace {
 	// True if the click is under a placed (static/baked) entity's rendered silhouette,
 	// placed by the same InstanceTransform the renderers draw it with.
 	// Falls back to a centroid radius test when the def has no cached silhouette so a
-	// silhouette-less asset stays selectable. Reused for world entities and for each
-	// packaged crate/item sub-entity.
+	// silhouette-less asset stays selectable. Reused for world entities and for a pile's sprites.
 	bool underClick(uint32_t templateId, const assets::InstanceTransform& drawn, glm::vec2 worldPos, float fallbackRadius) {
 		const auto* sil = assets::AssetRegistry::Get().getSilhouette(templateId);
 		if (sil == nullptr || !sil->valid) {
@@ -226,16 +225,6 @@ namespace {
 			}
 		}
 		return front.has_value() ? *front : assets::computeAnchorY(position.y, layout->layout.strips[nearest].anchorLocalY, 1.0F);
-	}
-
-	// True if the click is on the crate of a packaged item: the crate's view where DynamicEntityRenderSystem draws it.
-	bool packagedUnderClick(glm::vec2 entityPos, glm::vec2 worldPos) {
-		const assets::ItemSilhouette* crate =
-			assets::AssetRegistry::Get().itemSilhouette(worldview::packagedCrateTemplate(), worldview::kGroundCrateTurnQuanta);
-		if (crate == nullptr || !crate->silhouette.valid) {
-			return false;
-		}
-		return silhouetteRingsContain(crate->silhouette, assets::InstanceTransform(worldview::packagedFootprintCenter(entityPos), 0.0F, 1.0F), worldPos);
 	}
 
 	// The sprites a loose pile draws, laid out exactly as DynamicEntityRenderSystem lays them
@@ -542,13 +531,20 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 	}
 
 	// A candidate's SelectionPick, at the depth it draws at under the click, as the renderer sorts it: a packaged
-	// entity its crate's, a placed parts item (every station and piece of furniture) its front strip's there.
+	// entity the front strip there of its item or its crate, a placed parts item (every station and piece of furniture)
+	// its front strip's there.
 	const auto pickOf = [&](ecs::EntityID entity, const ecs::Appearance& appearance, glm::vec2 position, float distance, bool packaged) {
 		SelectionPick pick{.entity = entity, .distance = distance};
 		if (packaged) {
-			const uint32_t	crate = worldview::packagedCrateTemplate();
-			const glm::vec2 stands = worldview::packagedFootprintCenter(position);
-			pick.anchorY = isPartsTemplate(crate) ? frontAnchorAt(crate, worldview::kGroundCrateTurnQuanta, stands, worldPos) : stands.y;
+			const worldview::CratedItem& crated = worldview::cratedItem(appearance.defName);
+			const glm::vec2				 stands = worldview::packagedFootprintCenter(position);
+			pick.anchorY = frontAnchorAt(crated.crateTemplate, worldview::kGroundCrateTurnQuanta, stands, worldPos);
+			if (crated.itemTemplate != 0) {
+				pick.anchorY = std::max(
+					pick.anchorY,
+					frontAnchorAt(crated.itemTemplate, worldview::kGroundCrateTurnQuanta, worldview::cratedItemPosition(crated, stands, 0.0F), worldPos)
+				);
+			}
 			return pick;
 		}
 		const uint32_t templateId = dynamicRenderTemplate(ecsWorld, entity, appearance);
@@ -599,7 +595,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 	}
 
 	// Priority 1.6: Furniture and placed objects: every placed parts item but an installed station (storage,
-	// a table, a test box, any item in its crate). Packaged ones test the crate layers + item; placed ones test their
+	// a table, a test box, any item on its crate). Packaged ones test the item and the crate under it; placed ones test their
 	// own silhouette. The same loop picks a loose ground thing (a bio pile): a drawn, non-moving entity with no
 	// stack and no crate whose def has capabilities (the rule placed world entities use). It is a small target, so a
 	// click within kPilePickSlop of its center also hits. Centroid pre-cull first, same as the other dynamic types.
@@ -647,7 +643,9 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		}
 		const bool packaged = packaging != nullptr;
 		const bool under = packaged
-							 ? packagedUnderClick(meters, worldPos)
+							 ? worldview::cratedUnder(
+								   worldview::cratedItem(appearance.defName), worldview::packagedFootprintCenter(meters), worldview::kGroundCrateTurnQuanta, worldPos
+							   )
 							 : dynamicUnderClick(ecsWorld, entity, appearance, meters, worldPos);
 		if (!under) {
 			continue;
@@ -1041,7 +1039,7 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 	// The entity's own depth key, exactly as the renderer sorts it, so the outline injects at the depth the
 	// entity draws (a silhouette's or a unioned ring's lowest point can differ from it).
 	float anchorY = 0.0F;
-	// Composite selections (packaged furniture, piles) collect world-mm rings here to union.
+	// Composite selections (a pile's sprites) collect world-mm rings here to union.
 	std::vector<geometry::Ring> compositeMm;
 	// Everything but a parts item is one piece of closed rings.
 	std::vector<std::vector<cedar::Vec2>> worldRings;
@@ -1114,12 +1112,20 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 			return outline;
 		}
 
-		// A packaged entity, furniture or station, is outlined as its crate, which is a parts item standing on the
-		// middle of its ground.
-		const bool	   packaged = ecsWorld->getComponent<ecs::Packaged>(entityId) != nullptr;
-		const uint32_t templateId = packaged ? worldview::packagedCrateTemplate() : dynamicRenderTemplate(ecsWorld, entityId, *appearance);
+		// A packaged entity, furniture or station, is outlined as the item that stands on its crate (the crate for an
+		// item with no parts), which is a parts item at the size it is drawn there. One a colonist carries is not where
+		// its entity is and has no outline.
+		const auto* packaging = ecsWorld->getComponent<ecs::Packaged>(entityId);
+		const bool	packaged = packaging != nullptr;
+		if (packaged && packaging->beingCarried) {
+			return outline;
+		}
+		const worldview::CratedItem* crated = packaged ? &worldview::cratedItem(appearance->defName) : nullptr;
+		const uint32_t templateId = !packaged ? dynamicRenderTemplate(ecsWorld, entityId, *appearance)
+									: crated->itemTemplate != 0 ? crated->itemTemplate : crated->crateTemplate;
 		if (isPartsTemplate(templateId)) {
-			const glm::vec2 itemPosition = packaged ? worldview::packagedFootprintCenter(*position) : *position;
+			const glm::vec2 stands = packaged ? worldview::packagedFootprintCenter(*position) : *position;
+			const glm::vec2 itemPosition = packaged && crated->itemTemplate != 0 ? worldview::cratedItemPosition(*crated, stands, 0.0F) : stands;
 			// A parts item: its view's outline at its turn, a piece a depth strip, each drawn at its strip's anchor, so
 			// something sorting among the strips draws over the outline where it is in front (rotatable-placed-items 15).
 			const uint32_t				  turn = packaged ? worldview::kGroundCrateTurnQuanta : turnOf(ecsWorld, entityId);

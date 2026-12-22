@@ -54,13 +54,13 @@ namespace {
 		/// Walking with something in both arms.
 		[[nodiscard]] static FigureMesh carrying(
 			const FigureCarried* carried, float phase, float turnDegrees, const std::vector<FigureWorn>& outfit, const FigureBody* body = nullptr,
-			const PostureDef* posture = nullptr
+			const PostureDef* posture = nullptr, const char* clip = "carry"
 		) {
 			return buildFigureMesh({
 				.figure = *human->figure,
 				.body = body != nullptr ? *body : human->body,
 				.outfit = outfit,
-				.clip = *human->figure->clip("carry"),
+				.clip = *human->figure->clip(clip),
 				.phase = phase,
 				.turnRadians = turnDegrees * std::numbers::pi_v<float> / 180.0F,
 				.carried = carried,
@@ -666,41 +666,55 @@ TEST_F(FigureMeshTest, HandsAreOverACarriedThingTheyReachPastItsFarFace) {
 	EXPECT_EQ(carrying(&under, 0.5F, 90.0F, human->settler).carry->handsOver, handsUnder.carry->handsOver);
 }
 
-// Carrying a pile and a crate through the carry cycle at 24 turns, the order has no loop: in every outfit (a pack, a
-// long coat) on the base body, the lean, the heavy, and the brawny, with the Long style's fall of hair, and in the
-// tired and hurt postures.
+// Carrying has no loop in the order, walking (carry) and standing (hold), at 24 turns: with the boxes of what is
+// carried in the game (a full Wood pile, a Carcass, and the crate under its lowest and its tallest item), in every
+// outfit (a pack, a long coat) on the base body, the lean, the heavy, the brawny, and with the Long style's fall of
+// hair, and in every mood posture. The walk's phase moves with the turn, so every eighth of the cycle is met at three
+// turns, and the cases are bounded: every outfit, body and box without a posture; every posture, outfit and box on
+// the base body and with long hair; every posture, body and box in the first outfit.
 TEST_F(FigureMeshTest, NoOrderLoopCarryingInAnyOutfit) {
-	const FigureCarried pile{.halfWidth = 0.2F, .halfDepth = 0.1F, .halfHeight = 0.03F};
-	const FigureCarried crate{.halfWidth = 0.45F, .halfDepth = 0.3F, .halfHeight = 0.25F};
-	BodyParameters		longHaired = human->figure->body.base;
+	const std::vector<std::pair<const char*, FigureCarried>> boxes = {
+		{"a Wood pile", {.halfWidth = 0.624F, .halfDepth = 0.26F, .halfHeight = 0.12F}},
+		{"a Carcass", {.halfWidth = 0.7211F, .halfDepth = 0.25F, .halfHeight = 0.15F}},
+		{"a crate under a low item", {.halfWidth = 0.48F, .halfDepth = 0.33F, .halfHeight = 0.1F}},
+		{"a crate under a Shelf", {.halfWidth = 0.48F, .halfDepth = 0.33F, .halfHeight = 0.45F}},
+	};
+	BodyParameters longHaired = human->figure->body.base;
 	longHaired.hairStyle = "Long";
 	ASSERT_NE(human->figure->hair.style("Long"), nullptr);
 	const std::vector<std::pair<const char*, FigureBody>> bodies = {
 		{"base", human->body},
+		{"long hair", resolveBody(*human->figure, longHaired)},
 		{"lean", human->built(0.0F, 0.0F)},
 		{"heavy", human->built(1.0F, 0.0F)},
 		{"brawny", human->built(0.5F, 1.0F)},
-		{"long hair", resolveBody(*human->figure, longHaired)},
 	};
-	const auto loops = [&](const FigureCarried& carried, const std::vector<FigureWorn>& worn, const FigureBody& body, const PostureDef* posture) {
+	const auto loops = [&](const FigureCarried& carried, const std::vector<FigureWorn>& worn, const FigureBody& body, const PostureDef* posture, int phases) {
 		int count = 0;
 		for (int turn = 0; turn < 24; ++turn) {
-			for (int frame = 0; frame < 8; ++frame) {
-				count += carrying(&carried, static_cast<float>(frame) / 8.0F, static_cast<float>(turn) * 15.0F, worn, &body, posture).orderLoops;
+			const float degrees = static_cast<float>(turn) * 15.0F;
+			for (int phase = 0; phase < phases; ++phase) {
+				count += carrying(&carried, static_cast<float>((turn + 4 * phase) % 8) / 8.0F, degrees, worn, &body, posture).orderLoops;
 			}
+			count += carrying(&carried, 0.0F, degrees, worn, &body, posture, "hold").orderLoops;
 		}
 		return count;
 	};
+	ASSERT_GE(human->figure->postures.size(), 5U);
+	bool first = true;
 	for (const OutfitDef& outfit : human->figure->outfits) {
 		const std::vector<FigureWorn> worn = human->wearing(outfit.name);
-		for (const auto& [name, body] : bodies) {
-			EXPECT_EQ(loops(pile, worn, body, nullptr), 0) << outfit.name << ", " << name << ", a pile";
-			EXPECT_EQ(loops(crate, worn, body, nullptr), 0) << outfit.name << ", " << name << ", a crate";
+		for (const auto& [box, carried] : boxes) {
+			for (const auto& [name, body] : bodies) {
+				EXPECT_EQ(loops(carried, worn, body, nullptr, 2), 0) << outfit.name << ", " << name << ", " << box;
+			}
+			for (const PostureDef& posture : human->figure->postures) {
+				for (size_t body = 0; body < (first ? bodies.size() : 2U); ++body) {
+					EXPECT_EQ(loops(carried, worn, bodies[body].second, &posture, 1), 0)
+						<< outfit.name << ", " << bodies[body].first << ", " << posture.name << ", " << box;
+				}
+			}
 		}
-		for (const char* posture : {"tired", "hurt"}) {
-			ASSERT_NE(human->figure->posture(posture), nullptr);
-			EXPECT_EQ(loops(crate, worn, human->body, human->figure->posture(posture)), 0) << outfit.name << ", " << posture;
-			EXPECT_EQ(loops(pile, worn, bodies.back().second, human->figure->posture(posture)), 0) << outfit.name << ", long hair, " << posture;
-		}
+		first = false;
 	}
 }

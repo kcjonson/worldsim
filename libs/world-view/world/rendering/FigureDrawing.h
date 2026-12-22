@@ -15,13 +15,15 @@
 // seat it waits its turn as a stander does.
 //
 // What a figure carries in both arms (section 4.11) is not in his mesh. It is drawn from its own asset as records of
-// its own, the sprites of the crate or the pile it is on the ground, between the two runs his mesh is cut into about
+// its own, the strips of the crated item or the sprites of the pile it is on the ground, between the two runs his mesh is cut into about
 // it, all at his depth key. His key holds the box the thing fills and nothing else of it.
 //
 // A cover's cloth (section 5.16) is its script's answer for one figure lying down once, kept here: a mesh at another
 // detail level, and his shape for a click, are cut from the kept cloth and never run the script. A frame runs one
 // cover script at most, for whoever has waited longest; a sleeper whose cloth is not spread yet is drawn lying
 // without it. Each cover's script is readied once and kept until the asset registry reloads.
+
+#include "world/rendering/PackagedLayout.h"
 
 #include <assets/AssetDefinition.h>
 #include <assets/figure/FigureBody.h>
@@ -93,8 +95,6 @@ namespace worldview {
 		int32_t carriedHalfWidthMillimeters = 0;
 		int32_t carriedHalfDepthMillimeters = 0;
 		int32_t carriedHalfHeightMillimeters = 0;
-
-		[[nodiscard]] bool carries() const { return carriedHalfWidthMillimeters != 0; }
 
 		static constexpr int32_t kNoHandSurface = INT32_MIN;
 		bool					 operator==(const FigureKey&) const = default;
@@ -247,8 +247,8 @@ namespace worldview {
 			size_t									  bytes = 0;
 			uint64_t								  usedFrame = 0;
 		};
-		/// One sprite of a pile he carries: where it lies from the pile's middle before his turn, its ground key from
-		/// there, and its template's box.
+		/// One sprite of a pile he carries: where it lies from the pile's middle before his turn, how far south of
+		/// where it lies its ground key is, and its template's box.
 		struct CarriedPiece {
 			uint32_t	templateId = 0;
 			glm::vec2	offset{0.0F};
@@ -258,13 +258,19 @@ namespace worldview {
 			cedar::Rect bounds;
 		};
 		/// What one kind of carried thing is drawn from (skeleton-figures 4.11), kept across frames until the registry
-		/// reloads: its box, and a pile's sprites or, for a crate, its parts template, whose strips at his turn are
-		/// its records, and where the middle of its box is from its pivot.
+		/// reloads: its box, and a pile's sprites or, for packaged furniture, the item on its crate, whose strips at
+		/// his turn are its records (PackagedLayout.h).
 		struct CarriedLook {
 			assets::FigureCarried	  box;
-			uint32_t				  crateTemplate = 0;
-			glm::vec2				  middle{0.0F};
+			std::optional<CratedItem> crate;
 			std::vector<CarriedPiece> pieces;
+		};
+		/// A turn a carried crate was drawn at, and the frame it last was.
+		struct CrateTurn {
+			uint32_t crateTemplate = 0;
+			uint32_t itemTemplate = 0;
+			uint32_t turnQuanta = 0;
+			uint64_t frame = 0;
 		};
 		struct Held {
 			FigureKey								  key; ///< the key of the mesh it draws, which is not its pose's while it waits
@@ -297,9 +303,10 @@ namespace worldview {
 			uint32_t						   carriedQuantity = 0;
 			/// Whether his mesh is cut for it, so it is drawn between the mesh's two runs; else it is on the ground by
 			/// him. The turn it has: his while he holds it, and the last he held it at once it is down. How many
-			/// records it has this frame.
+			/// records it has this frame. One he never held in this view (he came into view lying down) has his heading.
 			bool   carriedInArms = false;
 			float  carriedTurn = 0.0F;
+			bool   carriedTurnKnown = false;
 			size_t carriedRecords = 0;
 		};
 		/// What one cloth is spread from: a cover, the figure under it and how it lies, and the seed.
@@ -348,17 +355,18 @@ namespace worldview {
 		/// for the sleeper who has waited longest. False leaves him waiting.
 		[[nodiscard]] bool clothReady(const ClothKey& key, const Look& look);
 		/// Reads what `entity` has in both arms into `mine` (4.11), from what the sim already holds: a packaged thing
-		/// he has lifted is a crate, and an armful, one two-hand good mirrored in both hands, is the pile it would be on
+		/// he has lifted is that item on its crate, and an armful, one two-hand good mirrored in both hands, is the pile it would be on
 		/// the ground. Anything else he has (in one hand, on the belt, in the pack) is not drawn.
 		void readCarried(ecs::World& world, ecs::EntityID entity, Held& mine);
-		[[nodiscard]] std::shared_ptr<const CarriedLook> crateLook();
+		[[nodiscard]] std::shared_ptr<const CarriedLook> crateLook(const std::string& itemDefName);
 		[[nodiscard]] std::shared_ptr<const CarriedLook> pileLook(const std::string& defName, uint32_t quantity);
-		/// How many records a carried thing has at a turn: a pile's sprites, or the strips of a crate's layout there.
+		/// How many records a carried thing has at a turn: a pile's sprites, or the strips of a crate's and its item's
+		/// layouts there.
 		[[nodiscard]] static size_t carriedPieces(const CarriedLook& carried, float turn);
 		/// The ground under the middle of what `mine` has: under his arms, or where it stands set down by him.
 		[[nodiscard]] static glm::vec2 carriedGround(const Held& mine);
 		/// Writes the records of what `mine` has: at his key in his arms, at its own where it stands.
-		void writeCarried(const Held& mine, std::span<assets::EntitySprite> into) const;
+		void writeCarried(const Held& mine, std::span<assets::EntitySprite> into);
 		/// Where the mesh `mine` draws goes and its depth key, from the key that mesh was built at.
 		void place(Held& mine) const;
 		/// The depth key of a slice of the figure `mine` is: just after its strip of the item, or for a slice before
@@ -383,10 +391,14 @@ namespace worldview {
 		size_t														 cacheBytes = 0;
 		std::unordered_map<ecs::EntityID, Held>						 held;
 		std::unordered_map<FigureKey, Shape, FigureKeyHash>			 shapes;
-		/// The carried things looked up since the registry loaded: a crate by its template, a pile by its template
-		/// and count. Null for one that cannot be drawn.
+		/// The carried things looked up since the registry loaded: a crated item by its template on the crate, a pile
+		/// by its template and how many sprites it is. Null for one that cannot be drawn.
 		std::unordered_map<uint64_t, std::shared_ptr<const CarriedLook>> carriedLooks;
-		bool															 carriedUnheldLogged = false;
+		/// The figure defs already logged as having no carry and hold clips.
+		std::unordered_set<std::string> carriedUnheldLogged;
+		/// The turns carried crates were drawn at lately. Their layouts are asked for each frame (endFrame), so the
+		/// registry and the renderer keep them and their views while a carrier turns back and forth through them.
+		std::vector<CrateTurn> crateTurns;
 		std::unordered_map<ClothKey, Spread, ClothKeyHash>			 cloths;
 		std::unordered_map<ClothKey, CoverWait, ClothKeyHash>		 coverWaits;
 		std::unordered_map<const assets::UseCover*, assets::CoverScript> coverScripts; ///< each cover's, readied at its first run

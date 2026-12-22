@@ -31,6 +31,7 @@ add_library(world-view
     world/rendering/WallViews.cpp
     world/rendering/DynamicEntityRenderSystem.cpp
     world/rendering/FigureDrawing.cpp
+    world/rendering/PackagedLayout.cpp
 )
 
 target_include_directories(world-view

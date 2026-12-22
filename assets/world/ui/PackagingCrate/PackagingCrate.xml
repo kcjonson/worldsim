@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Packaging Crate - the slatted crate packaged furniture waits and is carried in: a box 0.9 m wide,
-     0.6 m deep and 0.5 m tall, corner posts and three slats a side, two battens across its top. One
-     drawing for the crate on the ground and in a colonist's arms, at any turn (PackagedLayout.h). -->
+<!-- Packaging Crate - what packaged furniture waits and is carried on: a plank pallet 0.96 m wide and
+     0.66 m deep with a short post at each corner. It says the thing on it is packed and can be moved,
+     and hides none of it: the item stands on the deck between the posts, drawn from its own def at the
+     size that fits (PackagedLayout.h). One drawing on the ground and in a colonist's arms, at any turn. -->
 <AssetDefinitions>
   <AssetDef>
     <defName>PackagingCrate</defName>
@@ -10,19 +11,25 @@
     <detailLevels>8, 24, 48</detailLevels>
 
     <parts>
-      <part name="box">
-        <footprint><rect minX="-0.45" minY="-0.3" maxX="0.45" maxY="0.3"/></footprint>
-        <height bottom="0" top="0.5"/>
-        <top drawing="top.svg"/>
-        <sides color="#8B7355">
-          <face side="front back" drawing="side-long.svg"/>
-          <face side="left right" drawing="side-end.svg"/>
-        </sides>
+      <part name="deck">
+        <footprint><rect minX="-0.48" minY="-0.33" maxX="0.48" maxY="0.33"/></footprint>
+        <height bottom="0" top="0"/>
+        <top drawing="deck.svg"/>
+      </part>
+      <part name="post">
+        <footprint><rect minX="-0.025" minY="-0.025" maxX="0.025" maxY="0.025"/></footprint>
+        <height bottom="0" top="0.2"/>
+        <top color="#A08868"/>
+        <sides color="#8B7355"/>
       </part>
     </parts>
 
     <placements>
-      <place part="box"/>
+      <place part="deck"/>
+      <place part="post" x="-0.455" y="-0.305"/>
+      <place part="post" x="0.455" y="-0.305"/>
+      <place part="post" x="0.455" y="0.305"/>
+      <place part="post" x="-0.455" y="0.305"/>
     </placements>
   </AssetDef>
 </AssetDefinitions>

@@ -166,6 +166,15 @@ namespace {
 			return keys;
 		}
 
+		/// A packaged `defName` a colonist has lifted: what Inventory::carryingPackagedEntity names.
+		ecs::EntityID lifted(const char* defName) {
+			const ecs::EntityID entity = world.createEntity();
+			ecs::setPosition(world, entity, kLanding + glm::vec2{40.0F, 40.0F});
+			world.addComponent<ecs::Appearance>(entity, ecs::Appearance{defName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			world.addComponent<ecs::Packaged>(entity, ecs::Packaged{.targetPosition = std::nullopt, .beingCarried = true, .targetRotation = std::nullopt});
+			return entity;
+		}
+
 		[[nodiscard]] ecs::AnimationState& animation() { return *world.getComponent<ecs::AnimationState>(colonist); }
 		void walking(glm::vec2 velocity) { world.getComponent<ecs::Velocity>(colonist)->value = velocity; }
 		void asleepWhereHeStands() {
@@ -1133,12 +1142,12 @@ TEST_F(FigureDrawingTest, AnArmfulIsDrawnBetweenTheTwoRunsOfItsCarriersMesh) {
 	}
 }
 
-// A crate (4.11) is the one crate drawing, a parts item, at its carrier's own turn step: its strips between the two
-// runs of his mesh at his key, each with a layout asked for that frame. A click on the turned box is a click on him,
-// and a mesh cut for another thing is not what a new thing is drawn through.
-TEST_F(FigureDrawingTest, ACrateTurnsWithItsCarrierBetweenTheTwoRunsOfHisMesh) {
+// Packaged furniture (4.11) is drawn by its carrier as the item on its crate, both parts items at his own turn step:
+// their strips between the two runs of his mesh at his key, the deck first and something of the crate after the item,
+// each with a layout asked for that frame. A click on the item is a click on him, a mesh cut for another thing is not
+// what a new thing is drawn through, and another item in the crate is another drawing.
+TEST_F(FigureDrawingTest, ACratedItemTurnsWithItsCarrierBetweenTheTwoRunsOfHisMesh) {
 	assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-	const uint32_t		   crate = worldview::packagedCrateTemplate();
 	world.addComponent<ecs::Inventory>(colonist, ecs::Inventory{});
 	auto* inventory = world.getComponent<ecs::Inventory>(colonist);
 	inventory->leftHand = ecs::ItemStack{"Wood", 1};
@@ -1149,44 +1158,64 @@ TEST_F(FigureDrawingTest, ACrateTurnsWithItsCarrierBetweenTheTwoRunsOfHisMesh) {
 
 	inventory->leftHand.reset();
 	inventory->rightHand.reset();
-	inventory->carryingPackagedEntity = 77;
+	const ecs::EntityID chair = lifted("Chair");
+	inventory->carryingPackagedEntity = chair;
+	const worldview::CratedItem crated = worldview::cratedItem("Chair");
+	ASSERT_NE(crated.itemTemplate, 0U);
 	const auto facing = [&](float turnRadians) {
 		world.getComponent<ecs::Rotation>(colonist)->radians = turnRadians + kPi / 2.0F;
 		animation().turnRadians = turnRadians;
 		world.update(kFrameSeconds);
 	};
-	facing(0.0F);
-	EXPECT_EQ(render.figureCounters().meshesDeferred, 0U);
-	{
+	// The records between the two runs: the deck first, the item, and something of the crate after it.
+	const auto checkCrated = [&](const worldview::CratedItem& on, uint32_t turnQuanta) {
 		const auto& records = render.getRenderData();
-		ASSERT_GE(records.size(), 3U);
-		EXPECT_NE(records.front().figureMesh, forWood) << "a mesh cut for the wood has no place for a crate";
+		ASSERT_GE(records.size(), 5U);
 		EXPECT_EQ(records.front().figureSlice, assets::EntitySprite::kUnderCarried);
 		EXPECT_EQ(records.back().figureSlice, assets::EntitySprite::kOverCarried);
-		const assets::ItemLayout* layout = registry.stripLayout(crate, 0);
-		ASSERT_NE(layout, nullptr);
-		ASSERT_EQ(records.size(), 2 + layout->layout.strips.size());
-		for (size_t strip = 0; strip + 2 < records.size(); ++strip) {
-			const assets::EntitySprite& record = records[strip + 1];
-			EXPECT_EQ(record.templateId, crate);
-			EXPECT_EQ(record.itemLayout, layout);
-			EXPECT_EQ(record.strip, strip);
+		EXPECT_EQ(records.front().figureMesh, records.back().figureMesh);
+		const assets::ItemLayout* crateLayout = registry.stripLayout(on.crateTemplate, turnQuanta);
+		const assets::ItemLayout* itemLayout = registry.stripLayout(on.itemTemplate, turnQuanta);
+		ASSERT_TRUE(crateLayout != nullptr && itemLayout != nullptr);
+		ASSERT_EQ(records.size(), 2 + crateLayout->layout.strips.size() + itemLayout->layout.strips.size());
+		size_t ofItem = 0;
+		size_t lastItem = 0;
+		for (size_t index = 1; index + 1 < records.size(); ++index) {
+			const assets::EntitySprite& record = records[index];
+			EXPECT_EQ(record.figureMesh, nullptr);
+			EXPECT_EQ(record.anchorY, records.front().anchorY) << "at his key";
 			EXPECT_EQ(record.layoutGeneration, registry.generation());
-			EXPECT_EQ(record.anchorY, records.front().anchorY);
+			if (record.templateId == on.itemTemplate) {
+				EXPECT_EQ(record.itemLayout, itemLayout);
+				++ofItem;
+				lastItem = index;
+			} else {
+				EXPECT_EQ(record.templateId, on.crateTemplate);
+				EXPECT_EQ(record.itemLayout, crateLayout);
+			}
 		}
-		const glm::vec2 stands = records[1].position;
-		EXPECT_TRUE(render.figureDrawing().covers(colonist, kLanding + stands + glm::vec2{0.0F, -0.1F})) << "the crate is him to a click";
+		EXPECT_EQ(ofItem, itemLayout->layout.strips.size()) << "the whole item is drawn on it";
+		EXPECT_EQ(records[1].templateId, on.crateTemplate);
+		EXPECT_TRUE(crateLayout->layout.strips[records[1].strip].flat) << "the deck is under everything";
+		EXPECT_LT(lastItem + 2, records.size()) << "something of the crate is drawn over the item";
+	};
+	facing(0.0F);
+	EXPECT_EQ(render.figureCounters().meshesDeferred, 0U);
+	EXPECT_NE(render.getRenderData().front().figureMesh, forWood) << "a mesh cut for the wood has no place for a crate";
+	checkCrated(crated, 0);
+	{
+		const glm::vec2 stands = render.getRenderData()[1].position;
+		EXPECT_TRUE(render.figureDrawing().covers(colonist, kLanding + stands)) << "the thing on the crate is him to a click";
 		EXPECT_FALSE(render.figureDrawing().covers(colonist, kLanding + stands + glm::vec2{1.5F, -0.1F}));
 	}
 
-	// At 8 headings it is the layout at that heading, from the frame after his mesh at that heading is built.
+	// At 8 headings it is the layouts at that heading, from the frame after his mesh at that heading is built.
 	for (int heading = 0; heading < 8; ++heading) {
+		SCOPED_TRACE(heading);
 		const float turn = static_cast<float>(heading) * kPi / 4.0F;
 		facing(turn);
 		facing(turn);
-		const auto& records = render.getRenderData();
-		ASSERT_GE(records.size(), 3U) << heading;
-		EXPECT_EQ(records[1].itemLayout, registry.stripLayout(crate, assets::turnQuantaFromRadians(turn))) << heading;
+		checkCrated(crated, assets::turnQuantaFromRadians(turn));
 	}
 	// Through a whole turn it turns only when he does: its turns are his mesh's, and no finer.
 	const assets::PackedFigureMesh* mesh = nullptr;
@@ -1206,6 +1235,32 @@ TEST_F(FigureDrawingTest, ACrateTurnsWithItsCarrierBetweenTheTwoRunsOfHisMesh) {
 	}
 	EXPECT_GE(turns, 8);
 	EXPECT_LE(turns, 64);
+
+	// Walking a curve he comes back through headings he has just left, and no layout is worked out again: the ones in
+	// recent use are kept.
+	const auto quarterTurnAndBack = [&] {
+		for (int degree = 0; degree <= 90; ++degree) {
+			facing(static_cast<float>(degree) * kPi / 180.0F);
+		}
+		for (int degree = 90; degree >= 0; --degree) {
+			facing(static_cast<float>(degree) * kPi / 180.0F);
+		}
+	};
+	quarterTurnAndBack();
+	const uint64_t made = registry.stripLayoutsMade();
+	for (int again = 0; again < 3; ++again) {
+		quarterTurnAndBack();
+	}
+	EXPECT_EQ(registry.stripLayoutsMade(), made);
+
+	// Another item in the crate is another drawing, the frame what he carries changes.
+	const worldview::CratedItem bed = worldview::cratedItem("StrawBed");
+	ASSERT_NE(bed.itemTemplate, 0U);
+	ASSERT_NE(bed.itemTemplate, crated.itemTemplate);
+	inventory->carryingPackagedEntity = lifted("StrawBed");
+	facing(0.0F);
+	facing(0.0F);
+	checkCrated(bed, 0);
 }
 
 // Lying down with a thing still his, it stands on the ground beside him as a thing of its own: clear of his body
@@ -1216,7 +1271,7 @@ TEST_F(FigureDrawingTest, WhatALyingCarrierHasStandsBesideHimAtEveryHeading) {
 		auto* inventory = world.getComponent<ecs::Inventory>(colonist);
 		*inventory = ecs::Inventory{};
 		if (crated) {
-			inventory->carryingPackagedEntity = 77;
+			inventory->carryingPackagedEntity = lifted("Chair");
 		} else {
 			inventory->leftHand = ecs::ItemStack{"Wood", 1};
 			inventory->rightHand = ecs::ItemStack{"Wood", 1};
@@ -1248,7 +1303,10 @@ TEST_F(FigureDrawingTest, WhatALyingCarrierHasStandsBesideHimAtEveryHeading) {
 				++things;
 				low = glm::min(low, record.position);
 				high = glm::max(high, record.position);
-				EXPECT_NEAR(record.anchorY, record.position.y, 0.6F) << "keyed where it stands";
+				// A crate's deck is flat on the ground, under everything.
+				if (record.anchorY != assets::computeAnchorY(record.position.y, std::numeric_limits<float>::lowest(), 1.0F)) {
+					EXPECT_NEAR(record.anchorY, record.position.y, 0.6F) << "keyed where it stands";
+				}
 			}
 			ASSERT_NE(lying, nullptr);
 			ASSERT_GE(things, 1U);
