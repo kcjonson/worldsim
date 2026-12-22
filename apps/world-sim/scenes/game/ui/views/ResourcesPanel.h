@@ -32,6 +32,7 @@ namespace world_sim {
 		void setResources(const std::vector<adapters::ResourceRowData>& rows, std::size_t containers);
 
 		[[nodiscard]] bool isExpanded() const { return expanded; }
+		void			   toggle();
 
 		[[nodiscard]] const char* typeName() const override { return "ResourcesPanel"; }
 
@@ -39,7 +40,6 @@ namespace world_sim {
 		void onMount() override;
 
 	  private:
-		void toggle();
 		void show();
 
 		std::function<void()>				   onToggle;

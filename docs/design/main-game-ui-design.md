@@ -1107,7 +1107,7 @@ Components need to handle:
 
 Each press of Escape does the first of these that applies:
 
-1. Close the topmost menu, dialog, or panel.
+1. Close the topmost menu, dialog, or panel. The colonist's task list, the Tasks panel, and the Storage panel are the last of these, one a press in that order.
 2. End what the tool in hand is doing, or with nothing in progress leave the tool ([Drawing system, Key guide](./game-systems/world/drawing-system.md#key-guide)).
 3. Release the colonist under direct control. They stay selected.
 4. Clear the selection, which hides the Inspect Panel.

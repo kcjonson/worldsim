@@ -1577,7 +1577,7 @@ namespace {
 					setTerrainPolygonOverlayActive(!m_terrainPolygonOverlay->isActive());
 					return true;
 				case sitka::Key::T: // the per-colonist decision inspector
-					gameUI->toggleDecisionInspector();
+					gameUI->toggleTaskList();
 					return true;
 				case sitka::Key::Space:
 					timeSystem.togglePause();
@@ -1631,6 +1631,9 @@ namespace {
 				.placementActive = m_placementSystem->isActive(),
 				.colonistControlled = m_controlledColonist != 0,
 				.somethingSelected = m_selectionSystem->hasSelection(),
+				.taskListOpen = gameUI->isTaskListOpen(),
+				.tasksPanelOpen = gameUI->isTasksPanelOpen(),
+				.storagePanelOpen = gameUI->isStoragePanelOpen(),
 			})) {
 				case world_sim::EscapeAction::CloseOverlay:
 					ui().dismissOverlay(overlay->self());
@@ -1640,6 +1643,15 @@ namespace {
 					break;
 				case world_sim::EscapeAction::DrawingTool:
 					wallDoubleClick.forget();
+				case world_sim::EscapeAction::CloseTaskList:
+					gameUI->toggleTaskList();
+					break;
+				case world_sim::EscapeAction::CloseTasksPanel:
+					gameUI->toggleTasksPanel();
+					break;
+				case world_sim::EscapeAction::CloseStoragePanel:
+					gameUI->toggleStoragePanel();
+					break;
 					m_drawingSystem->cancel();
 					break;
 				case world_sim::EscapeAction::Placement:

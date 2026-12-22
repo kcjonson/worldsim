@@ -6,17 +6,23 @@
 namespace world_sim {
 
 	enum class EscapeAction {
-		CloseOverlay,	// the topmost menu, dialog or panel
-		OrderTool,		// OrderTool::escape
-		DrawingTool,	// DrawingSystem::cancel
-		Placement,		// PlacementSystem::cancel
-		ReleaseControl, // the controlled colonist goes back to his own decisions, still selected
+		CloseOverlay,	   // the topmost entry of the ui's overlay stack: a menu, a dialog, the dossier
+		CloseTaskList,	   // the selected colonist's
+		CloseTasksPanel,   // the colony's, on the right
+		CloseStoragePanel, // under the minimap
+		OrderTool,		   // OrderTool::escape
+		DrawingTool,	   // DrawingSystem::cancel
+		Placement,		   // PlacementSystem::cancel
+		ReleaseControl,	   // the controlled colonist goes back to his own decisions, still selected
 		ClearSelection,
 		OpenPauseMenu,
 	};
 
 	struct EscapeState {
 		bool overlayOpen = false;
+		bool taskListOpen = false;
+		bool tasksPanelOpen = false;
+		bool storagePanelOpen = false;
 		bool orderToolActive = false;
 		bool drawingToolActive = false;
 		bool placementActive = false;
@@ -27,6 +33,15 @@ namespace world_sim {
 	[[nodiscard]] constexpr EscapeAction escapeAction(const EscapeState& state) {
 		if (state.overlayOpen) {
 			return EscapeAction::CloseOverlay;
+		}
+		if (state.taskListOpen) {
+			return EscapeAction::CloseTaskList;
+		}
+		if (state.tasksPanelOpen) {
+			return EscapeAction::CloseTasksPanel;
+		}
+		if (state.storagePanelOpen) {
+			return EscapeAction::CloseStoragePanel;
 		}
 		if (state.orderToolActive) {
 			return EscapeAction::OrderTool;

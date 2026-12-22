@@ -10,6 +10,9 @@ using world_sim::EscapeState;
 TEST(EscapeKeyTest, EachPressTakesBackOneThingAndTheMenuComesLast) {
 	EscapeState state{
 		.overlayOpen = true,
+		.taskListOpen = true,
+		.tasksPanelOpen = true,
+		.storagePanelOpen = true,
 		.orderToolActive = true,
 		.drawingToolActive = true,
 		.placementActive = true,
@@ -18,6 +21,12 @@ TEST(EscapeKeyTest, EachPressTakesBackOneThingAndTheMenuComesLast) {
 	};
 	EXPECT_EQ(escapeAction(state), EscapeAction::CloseOverlay);
 	state.overlayOpen = false;
+	EXPECT_EQ(escapeAction(state), EscapeAction::CloseTaskList);
+	state.taskListOpen = false;
+	EXPECT_EQ(escapeAction(state), EscapeAction::CloseTasksPanel);
+	state.tasksPanelOpen = false;
+	EXPECT_EQ(escapeAction(state), EscapeAction::CloseStoragePanel);
+	state.storagePanelOpen = false;
 	EXPECT_EQ(escapeAction(state), EscapeAction::OrderTool);
 	state.orderToolActive = false;
 	EXPECT_EQ(escapeAction(state), EscapeAction::DrawingTool);
