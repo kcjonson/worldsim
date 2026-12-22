@@ -6,12 +6,16 @@
 import { execFileSync, spawn } from 'node:child_process';
 import os from 'node:os';
 import { isBuilder, kGames, processNamesAsync } from '../machine-load.mjs';
+import { withTimeout } from './game.mjs';
 
 export const kDefaultZooms = [20, 8, 3, 1.5, 0.75, 0.5, 0.25];
 export const kForeignMaxPct = 10;
 const kForeignSampleShare = 0.2; // void when more than this share of samples saw foreign load
 
 const kTestBaseTimeoutMs = 60000; // the verb commits 60 buildings and spawns their colonists in one frame
+// A scenario that takes this much longer than its samples' own spacing has stalled: a game that stops
+// answering, or a sampler that hangs, ends the capture with an error rather than holding the night
+const kScenarioStallSlackMs = 60000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function median(values) {
@@ -36,7 +40,7 @@ async function getJsonIfPresent(url) {
 // P-state and clocks, read-only; nulls where nvidia-smi isn't installed
 function gpuClocks() {
 	try {
-		const line = execFileSync('nvidia-smi', ['--query-gpu=pstate,clocks.gr,clocks.mem', '--format=csv,noheader'], { encoding: 'utf8' }).split('\n')[0];
+		const line = execFileSync('nvidia-smi', ['--query-gpu=pstate,clocks.gr,clocks.mem', '--format=csv,noheader'], { encoding: 'utf8', timeout: 10000 }).split('\n')[0];
 		const [pstate, gr, mem] = line.split(',').map((part) => part.trim());
 		return { pstate, gpuClockMHz: parseInt(gr, 10), memClockMHz: parseInt(mem, 10) };
 	} catch {
@@ -219,6 +223,7 @@ export function voidReasons(scenarios, { gpu = true } = {}) {
 export async function capture({
 	port, x, y, gamePid = null, gameImage = 'world-sim', zooms = kDefaultZooms, scroll = true,
 	settleMs = 1500, gpuHold = true, gpuHoldTarget = 0.8, reveal = true, testBase = null, log = console.log,
+	stallSlackMs = kScenarioStallSlackMs,
 }) {
 	const base = `http://127.0.0.1:${port}`;
 	const control = (query) => getJson(`${base}/api/control?action=${query}`);
@@ -229,7 +234,13 @@ export async function capture({
 	let revealVerb = false;
 	let built = null;
 
-	async function sampleScenario(name, count = 9, intervalMs = 600) {
+	// `prepare` (the camera move and settle before it) counts toward the scenario's stall timeout
+	function sampleScenario(name, { count = 9, intervalMs = 600, prepare = async () => {}, prepareMs = 0 } = {}) {
+		const stallMs = prepareMs + count * intervalMs + stallSlackMs;
+		return withTimeout(prepare().then(() => takeSamples(name, count, intervalMs)), stallMs, `${name} stalled: not done after ${Math.round(stallMs / 1000)} s`);
+	}
+
+	async function takeSamples(name, count, intervalMs) {
 		const samples = [];
 		for (let i = 0; i < count; i++) {
 			await sleep(intervalMs);
@@ -286,24 +297,36 @@ export async function capture({
 			await sleep(settleMs);
 		}
 		for (const zoom of zooms) {
-			await camera(`zoom=${zoom}`);
-			await sleep(settleMs); // chunk loads and bakes settle
-			await sampleScenario(`idle zoom=${zoom}`);
+			await sampleScenario(`idle zoom=${zoom}`, {
+				prepareMs: settleMs,
+				prepare: async () => {
+					await camera(`zoom=${zoom}`);
+					await sleep(settleMs); // chunk loads and bakes settle
+				},
+			});
 		}
 
 		if (scroll) {
 			// Scroll right at the default zoom into fresh chunks
-			await camera(`x=${x}&y=${y}&zoom=3`);
-			await sleep(1000);
-			await camera('panx=1');
-			await sampleScenario('scroll zoom=3', 25, 400);
+			await sampleScenario('scroll zoom=3', {
+				count: 25, intervalMs: 400, prepareMs: 1000,
+				prepare: async () => {
+					await camera(`x=${x}&y=${y}&zoom=3`);
+					await sleep(1000);
+					await camera('panx=1');
+				},
+			});
 			await camera('panx=0&pany=0');
 
 			// Scroll zoomed out into fresh chunks (heavy tiles)
-			await camera(`x=${x}&y=${y - 2304}&zoom=0.75`);
-			await sleep(2000);
-			await camera('pany=-1');
-			await sampleScenario('scroll zoom=0.75', 25, 400);
+			await sampleScenario('scroll zoom=0.75', {
+				count: 25, intervalMs: 400, prepareMs: 2000,
+				prepare: async () => {
+					await camera(`x=${x}&y=${y - 2304}&zoom=0.75`);
+					await sleep(2000);
+					await camera('pany=-1');
+				},
+			});
 			await camera('panx=0&pany=0');
 		}
 	} finally {
