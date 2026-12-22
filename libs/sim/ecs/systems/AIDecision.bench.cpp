@@ -459,7 +459,9 @@ namespace {
 </behavior>)";
 		std::ofstream(root / "behaviors" / "bench" / "working.xml") << R"(<behavior id="working" label="Working"/>)";
 		if (wired == BenchChains::Gathering) {
+			// The shipped work names the shipped marks, which the orders folder holds
 			std::filesystem::copy(shipped / "work", root / "work", std::filesystem::copy_options::recursive);
+			std::filesystem::copy(shipped / "orders", root / "orders", std::filesystem::copy_options::recursive);
 		} else {
 			std::ofstream(root / "work" / "bench.xml") << R"(<colonyWork>
   <category id="farming" label="Farming" order="1"/>
