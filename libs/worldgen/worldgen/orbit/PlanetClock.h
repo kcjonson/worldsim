@@ -16,8 +16,7 @@ inline constexpr double kMorningClockSeconds = 21600.0; // 06:00
 
 struct ClockStart {
     PlanetTime planetTimeOrigin;        // the orbital position at planet time 0, after the snap
-    double clockSecondsAtStart{};       // game seconds since the time zone's mean midnight at planet time 0
-    double timeZoneLongitudeDegrees{};  // the first landing site's longitude
+    double clockSecondsAtStart{};       // game seconds since mean midnight at the landing site at planet time 0
 };
 
 struct ClockReading {

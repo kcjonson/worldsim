@@ -699,15 +699,15 @@ std::vector<ValidationError> ConfigValidator::validateRendering(const RenderingC
     // The preview draws it as given, so it carries no transparency of its own.
     require(p.subtractColor.a == 1.0F, "subtractColor", p.subtractColor.a, "opaque (alpha FF)");
 
+    const BlueprintStyle& b = rendering.blueprint;
+    requireOpacity("Blueprint lineAlpha", b.lineAlpha);
+    requireWidth("Blueprint lineWidth", b.lineWidth);
+
     const FoundationStyle& f = rendering.foundation;
-    requireWidth("Foundation outlineWidthBlueprint", f.outlineWidthBlueprint);
     requireRamp("Foundation progressAlphaMin", f.progressAlphaMin, "Foundation progressAlphaMax", f.progressAlphaMax);
-    requireRamp("Foundation outlineAlphaMin", f.outlineAlphaMin, "Foundation outlineAlphaMax", f.outlineAlphaMax);
 
     const WallStyle& w = rendering.wall;
     requireWidth("Wall outlineWidthBuilt", w.outlineWidthBuilt);
-    requireWidth("Wall outlineWidthBlueprint", w.outlineWidthBlueprint);
-    requireOpacity("Wall outlineAlpha", w.outlineAlpha);
 
     const OpeningStyle& o = rendering.opening;
     requireWidth("Opening outlineWidthBuilt", o.outlineWidthBuilt);

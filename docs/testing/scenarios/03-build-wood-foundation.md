@@ -145,9 +145,9 @@ Steps 12 to 61 read `/api/state?what=drawing`; keys are named as the README's dr
 
 13. Move the pointer to (40.4, 10.3): the white snapped-point marker (a dot with four ticks) sits where the pointer is (`snap.kind` `None`, `snap.point` (40.4, 10.3)). Move it to (40, 10).
 
-14. Click: a dot marks the first corner (`rectangle.firstCorner` (40, 10)), and the strip reads "Click the opposite corner" in its usual colour, not red (`status.valid` true).
+14. Click: a light blue dot marks the first corner (`rectangle.firstCorner` (40, 10)), and the strip reads "Click the opposite corner" in its usual colour, not red (`status.valid` true).
 
-15. Move the pointer to (44.04, 6.97), about 4 m right and 3 m up: a faint fill and outline follow it, its sides rounded to 0.5 m at this zoom, labelled `4 m x 3 m` up and to the right of the marker (`snap.kind` `Rounded`, `snap.point` (44, 7), `rectangle.sizeLabel`, four `rectangle.corners`).
+15. Move the pointer to (44.04, 6.97), about 4 m right and 3 m up: a faint light blue fill and outline, not green, follow it, its sides rounded to 0.5 m at this zoom, labelled `4 m x 3 m` up and to the right of the marker (`snap.kind` `Rounded`, `snap.point` (44, 7), `rectangle.sizeLabel`, four `rectangle.corners`).
 
 16. Click: `?what=construction` lists another foundation with `"area":12`.
 
