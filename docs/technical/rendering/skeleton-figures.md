@@ -1,7 +1,7 @@
 # Skeleton figures: technical design
 
 Created: 2026-12-19
-Status: Stage 1 is built, packages A to E: the game draws colonists as skeleton figures, the old colonist art is deleted, a colonist is clicked and outlined on his drawn shape, his marker stands on his crown, and the asset manager previews a figure, its clips, and a garment. Stages 2 (a rolled body each) and 3 (garments and outfits) are built too (section 8).
+Status: Stage 1 is built, packages A to E: the game draws colonists as skeleton figures, the old colonist art is deleted, a colonist is clicked and outlined on his drawn shape, his marker stands on his crown, and the asset manager previews a figure, its clips, and a garment. Stages 2 (a rolled body each), 3 (garments and outfits), 4 (sitting on chairs), and 5 (hair styles and beards) are built too (section 8).
 
 How a colonist is defined, posed, dressed, and drawn once the hand-drawn facing views are gone. A colonist is a skeleton of joints in metres, posed by joint angles, wrapped in lofted body parts and garments, and drawn through the same view rule as furniture ([Rotatable placed items](./rotatable-placed-items.md), section 2): the ground plan is undistorted and free to turn, and a point at height `z` is drawn at `screenY = y - z * heightRatio`, with `heightRatio` 0.35 from `assets/config/rendering/view.xml`.
 
@@ -191,11 +191,11 @@ Eleven numbers and a beard describe a person. The ranges are what the generator 
 | `chest` | 0 to 1 | `u^1.6` | Chest fullness |
 | `head` | 0.92 to 1.12 | even | Head size factor |
 | `skin` | one of the skin palette | even | |
-| `hairStyle` | a hair style name | even | |
+| `hairStyle` | a hair style name | by the styles' weights, which are even as shipped | |
 | `hairColor` | one of the hair palette | even | |
 | `beard` | `none`, `stubble`, `full` | 45% bearded where the style allows, half each | |
 
-`u` is an even draw from 0 to 1. Girth and muscle are drawn first, since the shoulders and hips take a term of them; the roll (`ecs::rollBody`) draws the eight numbers, the skin, and the hair colour, ten draws but for a palette draw `drawIndex` rejects and takes again. `u^power` is cut down to a step of 1/4096 before it scales the range: `std::pow` is not rounded the same by every C library, and a step that coarse is the same from all of them where a last bit is not, and is under a fifth of a millimetre of height. Hair style and beard are not rolled until stage 5: everyone has the base body's style and no beard. The base human, used wherever a figure has no rolled body (an entity with no `ecs::Body`, the asset manager's previews):
+`u` is an even draw from 0 to 1. Girth and muscle are drawn first, since the shoulders and hips take a term of them; the roll (`ecs::rollBody`) draws the eight numbers, the skin, and the hair colour, ten draws but for a palette draw `drawIndex` rejects and takes again. `u^power` is cut down to a step of 1/4096 before it scales the range: `std::pow` is not rounded the same by every C library, and a step that coarse is the same from all of them where a last bit is not, and is under a fifth of a millimetre of height. `rollBody` leaves him the base body's style and no beard. Hair is its own roll (`ecs::rollHair`), made after his clothes are rolled and last of all his draws, so a seed's height, build, skin, hair colour, and clothes are what they were before hair was rolled: three draws whatever comes up, the style by the styles' `weight`, whether he is bearded (`<beards chance>`, 0.45), and whether that beard is full (`fullShare`, 0.5, the rest stubble). A style written `beard="false"` leaves him clean-shaven whatever was drawn. The base human, used wherever a figure has no rolled body (an entity with no `ecs::Body`, the asset manager's previews):
 
 `height 1.72, legs 0.515, shoulders 0.205, hips 0.168, girth 0.3, muscle 0.45, chest 0.3, head 1.0, skin #E3AB7C, hairStyle Bun, hairColor #6B3D22, beard none`.
 
@@ -362,48 +362,60 @@ Hair is paint on the skull above a lower edge that depends on the bearing round 
 <Hair>
   <edge name="crop">   <at bearing="0" low="44"/> <at bearing="30" low="44"/> <at bearing="60" low="34"/> <at bearing="85" low="16"/> <at bearing="100" low="6"/>  <at bearing="125" low="-12"/> <at bearing="180" low="-16"/> </edge>
   <edge name="back">   <at bearing="0" low="54"/> <at bearing="30" low="50"/> <at bearing="60" low="33"/> <at bearing="85" low="11"/> <at bearing="100" low="-2"/> <at bearing="125" low="-22"/> <at bearing="180" low="-26"/> </edge>
-  <edge name="bob">    <at bearing="0" low="30"/> <at bearing="28" low="30"/> <at bearing="45" low="8"/>  <at bearing="60" low="-30"/> <at bearing="100" low="-46"/> <at bearing="180" low="-50"/> </edge>
-  <edge name="long">   <at bearing="0" low="62"/> <at bearing="9" low="52"/>  <at bearing="26" low="30"/> <at bearing="55" low="14"/> <at bearing="75" low="-20"/> <at bearing="100" low="-40"/> <at bearing="180" low="-50"/> </edge>
+  <edge name="bob">    <at bearing="0" low="30"/> <at bearing="25" low="28"/> <at bearing="45" low="6"/>  <at bearing="62" low="-18"/> <at bearing="80" low="-38"/> <at bearing="100" low="-46"/> <at bearing="180" low="-50"/> </edge>
+  <edge name="long">   <at bearing="0" low="50"/> <at bearing="9" low="46"/>  <at bearing="26" low="30"/> <at bearing="55" low="14"/> <at bearing="75" low="-20"/> <at bearing="100" low="-40"/> <at bearing="180" low="-50"/> </edge>
   <edge name="helmet"> <at bearing="0" low="36"/> <at bearing="30" low="34"/> <at bearing="48" low="10"/> <at bearing="60" low="-30"/> <at bearing="100" low="-40"/> <at bearing="180" low="-44"/> </edge>
 
-  <style name="Bald" ears="true"/>
+  <style name="Bald" label="A bald head" ears="true"/>
   <style name="Crop" label="Cropped hair" ears="true"> <cover edge="crop" skinTint="0.72"/> </style>
   <style name="Short" label="Short parted hair" ears="true">
     <cover edge="back" partDrop="9"/> <shadow lod="48"/> <edgeLine lod="48"/> <shine lod="48"/> <marks kind="side" lod="96"/>
   </style>
-  <style name="Bun" label="Hair in a Bun" ears="true">
+  <style name="Bun" label="Hair in a Bun" ears="true" beard="false">
     <cover edge="back"/> <shadow lod="48"/> <edgeLine lod="48"/> <shine lod="48"/> <marks kind="radial" lod="96"/>
     <mass bearing="180" elevation="62" reach="1.1" radii="0.058 0.058 0.058" lod="24"/>
   </style>
-  <style name="Bob" label="A bob">
+  <style name="Bob" label="A bob" beard="false">
     <cover edge="bob"/> <shadow lod="48"/> <edgeLine lod="48"/> <shine lod="48"/> <marks kind="whorl" lod="96"/>
-    <mass bearing="180" elevation="-30" reach="0.5" radii="0.14 0.112 0.1" lod="24"/>
+    <mass bearing="180" elevation="-30" reach="0.5" radii="0.14 0.112 0.1" lod="24" blend="true"/>
   </style>
   <style name="Long" label="Long hair">
     <cover edge="long"/> <shadow lod="48"/> <edgeLine lod="48"/> <shine lod="48"/> <marks kind="centre" lod="96"/>
-    <mass bearing="180" elevation="-30" reach="0.45" radii="0.146 0.112 0.1" lod="24"/>
+    <mass bearing="180" elevation="-30" reach="0.45" radii="0.146 0.112 0.1" lod="24" blend="true"/>
     <fall length="0.36" lod="24">
       <key at="0" width="0.118" depth="0.07"/> <key at="0.5" width="0.125" depth="0.05"/> <key at="1" width="0.1" depth="0.032"/>
     </fall>
   </style>
   <style name="Crest" label="A crest of hair" ears="true">
-    <mass bearing="0"   elevation="62" reach="1.0"  radii="0.022 0.05 0.04"/>
-    <mass bearing="0"   elevation="90" reach="1.03" radii="0.024 0.06 0.045"/>
-    <mass bearing="180" elevation="58" reach="1.02" radii="0.022 0.055 0.045"/>
-    <mass bearing="180" elevation="24" reach="1.0"  radii="0.02 0.04 0.05"/>
+    <cover edge="crop" skinTint="0.3"/>
+    <mass bearing="0"   elevation="74" reach="1.0"  radii="0.024 0.04 0.04" lod="24"/>
+    <mass bearing="0"   elevation="90" reach="1.04" radii="0.026 0.06 0.045" lod="24"/>
+    <mass bearing="180" elevation="62" reach="1.03" radii="0.026 0.055 0.045" lod="24"/>
+    <mass bearing="180" elevation="36" reach="1.0"  radii="0.024 0.045 0.045" lod="24"/>
   </style>
+
+  <beards chance="0.45" fullShare="0.5">
+    <stubble halfWidth="75" top="-6" drop="52" taper="0.2" hairShare="0.4" lod="48"/>
+    <full halfWidth="75" top="-6" drop="57" taper="0.2" lod="24">
+      <mass bearing="0" elevation="-38" reach="1.05" radii="0.06 0.045 0.065" lod="24"/>
+    </full>
+  </beards>
 </Hair>
 ```
 
+The `bob` and `long` edges are not the approved look's: its bob came down the side of the head in one step, which showed as a notch at three-quarter turns, and its long style's parting sat so high on the brow that the hair read as a cap.
+
 - Each thing a style is drawn from is its own element, so each carries its own `lod` (5.13): `<cover>` (the paint above an edge), `<shadow>` (the cover's shadow on the forehead), `<edgeLine>`, `<shine>`, `<marks kind>`, each `<mass>`, and the `<fall>`. One that is not written is not drawn.
-- A style with no `<cover>` paints no cover (bald, crest), and so has no shadow, edge line, marks, or shine.
-- Stage 1 ships and reads the `back` edge and the Bun: a cover's `skinTint` and `partDrop`, a `<fall>`, and marks other than `radial` are read from stage 5.
-- `skinTint` mixes the hair colour toward the skin: `mix(skin, hairColor, 0.72)`.
-- `partDrop` lowers the edge on one side: `low(b) - 9 * sin(clamp(b, -90, 90)) * (1 - smoothstep(60, 100, |b|))`, with `b` signed.
-- A `mass` is an ellipsoid centred on the head's surface direction times `reach`, radii (across, front, up) times `headScale`, on the head's axes.
-- A `fall` is a loft from the back of the skull (`head - 0.07 * headScale` along the head's front; under a helmet `-0.10 * headScale` front and `-0.085 * headScale` up) to a point on the back: `neck + up * (neckLength - length - 0.1 * (headScale - 1)) - front * (0.72 * backDepth + stand-off under it + 0.03)`. Its key widths times `headScale`, round at the end.
+- Every style is data: a style added to the file is rolled, drawn, and taken by `/api/dev/colonist?hairStyle=` with no change of code. `weight` is a style's share of the roll (1 when not written; 0 keeps a style out of the roll and leaves it to be set by hand), and `beard="false"` keeps a rolled person with that style clean-shaven. A file holds 1 to 255 styles.
+- A style with no `<cover>` paints no cover (bald), and so has no shadow, edge line, marks, or shine.
+- `skinTint` is the share of the hair's colour in the cover, the rest the skin: `mix(skin, hairColor, 0.72)` is a head cropped close, and the crest's 0.3 the shaved sides of its head.
+- `partDrop` lowers the edge on the head's left and raises it on its right: `low(b) - 9 * sin(clamp(b, -90, 90)) * (1 - smoothstep(60, 100, |b|))`, with `b` signed. A helmet's edge takes none.
+- A `mass` is an ellipsoid centred on the head's surface direction times `reach`, radii (across, front, up) times `headScale`, on the head's axes. Masses of hair that are drawn together (both behind the head, or both in front of it) are one shape: each is rimmed, then each is filled again inside its own rim, so no rim crosses from one into the next. That is what makes the crest's four one ridge. `blend="true"` is for a mass that runs into the hair on the skull (the bob's and the long style's, behind the neck): in front of the head it has its rim only where it is outside the head's outline, so no line crosses the back of the head.
+- A `fall` is a loft from the back of the skull (`head - 0.07 * headScale` along the head's front; under a helmet `-0.10 * headScale` front and `-0.085 * headScale` up) to a point on the back: `neck + up * (neckLength - length - 0.1 * (headScale - 1)) - front * (0.72 * backDepth + stand-off under it + 0.03)`. Its key widths and depths times `headScale`, round at both ends, in the hair's colour with the head's rim and tone tags. The stand-off is what the back wears over the top fifth of the spine part.
 - `ears="false"` hides the ears (the hair covers them). A helmet hides them too.
-- A beard cannot go with `Bun` or `Bob` in the generator.
+- A helmet's cover replaces the hair's, and a mass whose elevation is above the helmet's edge at its bearing is under it and not drawn. What hangs below the edge shows: the long style's fall, which leaves the skull lower under a helmet. The bob's and the long style's masses are above the helmet's edge at the back and so are hidden, which leaves a helmeted bob with no hair showing.
+- A beard is not rolled with `Bun` or `Bob` (their `beard="false"`); the dev API can still set one.
+- `<beards>` holds the two beards (4.6) and their shares of the roll.
 
 ### 4.6 Face
 
@@ -447,7 +459,7 @@ The feature shapes are fixed in code for the first version (a face editor is not
 - **Blush**: per side an ellipse at (`40s`, -15), radii 9.5 by 6.5, 14 points, `mix(skin, blushColor, 0.9)` (0.55 on dark skin), at the expression's opacity.
 - **Nose**: a lump at (0, -7), radii (0.013, 0.019, 0.025) x head scale, skin x 0.93, no rim, one flat tone.
 - **Ears**: lumps at bearing 90 and -90, elevation -4, reach 0.97, radii (0.016, 0.026, 0.036) x head scale, skin, one flat tone.
-- **Beard**: an outline of 23 points, `(60 cos t (1 + 0.2 sin t), -12 + 52 r sin t)` for `t` from 180 to 360 degrees (`r` 1.1 full, 1.0 stubble), closed along `(b, -12 - 4 (1 - (b/60)^2))` for `b` from 60 down to -60 in steps of 12. Full: hair colour, and a lump below the chin at (0, -46), radii (0.05, 0.035, 0.04) x head scale, reach 0.97, drawn only behind the head. Stubble: `mix(skin, hairColor, 0.4)`.
+- **Beard**: a band across the jaw whose numbers are `hair.xml`'s `<beards>` (4.5). Its lower edge is `(halfWidth cos t (1 + taper sin t), top + drop sin t)` for `t` from 180 to 360 degrees in 20 steps, its upper edge at the same bearings is `top - dip (1 - (b / halfWidth)^2)`, and the band between is painted in four rows of quads on the head's surface (engine form: the approved look's one 23-point fill, star-shaped about its middle, folded over itself once the jaw turned past the head's edge, which is what was wrong with beards at three-quarter turns; quads are each cut to what is seen, as the hair's cover is). The shipped band is wider and higher than the approved look's (75 either side and from -6, where the look had 60 and -12), so that it reaches the cheek that is toward the viewer at a three-quarter turn. Full: the hair's colour, and its `<mass>` lumps under the chin, drawn behind the head at every turn. Stubble: `mix(skin, hairColor, hairShare)`, no lump.
 
 ### 4.7 Garments
 
@@ -957,14 +969,14 @@ The steep view shows crowns and hides faces. Two cheats bring the face back whil
 
 Drawing a head:
 
-1. Lumps (ears, nose, beard lump, hair masses) whose direction faces away from the viewer, behind the head.
+1. A beard's lumps, and the lumps (ears, nose, hair masses) whose direction faces away from the viewer, behind the head.
 2. The head ellipsoid's outline, filled in the skin colour. An ellipsoid's outline under this projection is an ellipse: 30 points round the great ellipse normal to the seen normal, `normalise(viewRay . axis_i / radius_i)`.
 3. Paint, in order: blush, beard, eyes, brows, mouth, the forehead shadow, the hair or helmet cover, its edge line, hair marks, shine. A filled shape's points that face away are slid to the seen edge, so paint never leaves the outline; a shape wholly facing away is dropped; a line is cut into its seen runs.
 4. A shade crescent: the outline less the outline shifted up and left by 0.17 of its smaller dimension (0.75 and 0.6 of that in `x` and `y`), `#1A0F08` at 0.2.
 5. The rim.
 6. Lumps facing the viewer, in front, fading in over a 0.2 change of the direction's dot with the seen normal (ears from 0.3), so nothing pops as the head turns.
 
-The cover is columns every 6 degrees of bearing from the lower edge to the crown in three rows at the top level (the figure's `coverColumns` and `coverRows`, 5.13), each a quad on the surface. The forehead shadow is a line 4 degrees below the edge from bearing -84 to 90, skin x 0.8, 0.02 m wide. The edge line is hair x 0.6, 0.007 m. Marks are lines in hair x 0.6, 0.006 m: `side` from the edge at bearing 30 to (140, 62) and from -45 and -10 toward (-120, 50); `radial` from the edge every 30 degrees toward (180, 70), from 0.12 to 0.62 of the way; `centre` from the edge at 0 over the crown and on to (180, 5), with two from -60 and 60; `whorl` a spiral of 0.05 to 0.25 about (180, 66) with three strands from -28, 4, and 30. Shine is an ellipse of half-angles 0.2 by 0.08 about the direction of a light at `(-0.3, -0.22, 0.93)`, hair x 1.28 at 0.75.
+The cover is columns every 6 degrees of bearing from the lower edge to the crown in three rows at the top level (the figure's `coverColumns` and `coverRows`, 5.13), each a quad on the surface. The forehead shadow is a line 4 degrees below the edge from bearing -84 to 90, skin x 0.8, 0.02 m wide. The edge line is hair x 0.6, 0.007 m. Marks are lines in hair x 0.6, 0.006 m: `side` from the edge at bearing 30 to (140, 62) and from -45 and -10 toward (-120, 50); `radial` from the edge every 30 degrees toward (180, 70), from 0.12 to 0.62 of the way; `centre` from the edge at 0 over the crown and on to (180, 5), with two from -60 and 60; `whorl` a spiral of 0.05 to 0.25 about (180, 66) with three strands from -28, 4, and 30, each from 0.12 to 0.4 of the way to it. Shine is an ellipse of half-angles 0.2 by 0.08 about the direction of a light at `(-0.3, -0.22, 0.93)`, hair x 1.28 at 0.75.
 
 ### 5.7 Tone and rims
 
@@ -1006,7 +1018,7 @@ Parts are drawn back to front in an order found per build. Each part has **proxi
 
 - The head is after the neck, always: the neck's part ends inside the head, so no pose puts it over the face. Judged by their spheres, a sleeper with his head up the screen had his neck drawn across his chin. An order part names what it follows (`OrderPart::after`), which is how the rules below are to be written too.
 - A cover (5.16) is after every part but the neck and the head, and the head is after it.
-- A hair fall, when the figure's back is toward the viewer (`front . viewRay < 0`): after the torso, neck, and hang. Otherwise the trunk, neck, and both arms' parts are after it.
+- A hair fall (`orderHairFall`), when the figure's back is toward the viewer (`front . viewRay < 0`): after the torso, neck, and hang. Otherwise the trunk, neck, and both arms' parts are after it. The head is after the fall always, whose top is inside it. A pack is left to its spheres either way: it stands further off the back than the hair does, so from behind it is over the fall. The fall is a part of three spheres like a hang.
 - A carried item, with the arm parts taken out of the whole-arm rule:
   - Facing the viewer: the item after both forearms and the torso; each hand after the item, the torso, and its forearm; each forearm after the torso and its upper arm.
   - Facing away: the item after both forearms; each hand after the item and its forearm; each upper arm after its forearm, the item, and both hands; the torso after the item, both forearms, and both hands.
@@ -1125,6 +1137,20 @@ These are above this section's first estimates at the fine levels (3,500 at 48, 
 | Jacket | 206 | 224 | 2,638 | 12,285 | 15,631 |
 | Guard | 252 | 270 | 2,351 | 9,793 | 12,537 |
 | Traveller | 228 | 246 | 2,749 | 12,039 | 15,425 |
+
+**Each shipped hair style** with a full beard on the base body in the Settler outfit, the most vertices over standing and walking at twelve turns (`FigureHead.test.cpp` prints them and holds each under 65,535):
+
+| Style | 4 px/m | 8 | 24 | 48 | 96 |
+|---|---|---|---|---|---|
+| Bald | 157 | 159 | 2,350 | 10,367 | 13,009 |
+| Crop | 189 | 207 | 2,518 | 10,791 | 13,669 |
+| Short | 189 | 207 | 2,510 | 10,896 | 13,820 |
+| Bun | 189 | 207 | 2,666 | 11,137 | 14,222 |
+| Bob | 189 | 207 | 2,409 | 10,678 | 13,576 |
+| Long | 189 | 207 | 2,520 | 11,026 | 13,998 |
+| Crest | 189 | 207 | 3,169 | 11,959 | 15,157 |
+
+The crest is the heaviest, its four masses each a lump drawn twice, and is under a quarter of the limit. Hair has no simpler copy for far zooms: at 4 and 8 px/m every style is its cover alone, and masses, the fall, and a full beard come in at 24, stubble and the lines at 48, the marks at 96, each by its own `lod`.
 
 No outfit is a quarter of the way to the limit. A layer costs little where it hides what is under it (only the outermost stretch of a bone is lofted), so the Coat, whose skirt replaces both thighs' own rims and seams, is lighter than the Settler at the fine levels, and the quilted Jacket and the Traveller's pack and straps are the heaviest.
 
@@ -1314,9 +1340,11 @@ New scenario `40-colonists-sit.md`: he eats seated at chair turns 0, 35, 150, an
 
 ### Stage 5: hair styles, beards, and the helmet's edge
 
-Change `hair.xml` (all styles), `FigureHead.cpp/.test.cpp` (masses, the fall, marks, shine, beards, `partDrop`), `BodyRoll.cpp` (hair style, colour, beard), `FigureOrder.cpp` (the hair fall's rule). The Bob and Crest styles and beards at three-quarter turns are known defects (section 9); the stage either fixes them or leaves those styles out of the generator's draw (open question 7).
+Built. `hair.xml` holds seven styles and the two beards (4.5, 4.6); `FigureHead.cpp/.h/.test.cpp` the masses, the fall, the marks, beards, `partDrop`, and each style's size at every level; `FigureMesh.cpp` draws joined and blended masses and lofts the fall as a part; `FigureOrder.cpp` has the fall's rule (5.8); `BodyRoll.cpp` rolls style and beard in `rollHair`, after the clothes, so a seed's body, skin, hair colour, and clothes did not move (4.3). `/api/dev/colonist` takes `hairStyle`, `beard`, and `turn`, and the colonists view reports the first two.
 
-Scenario 39 gains: twelve colonists from behind are told apart by hair; each style at turns 0, 60, 90, 135, 180; a helmet hides the hair it covers.
+All seven styles and both beards are in the roll. The Bob, the Crest, and beards were the approved look's known defects, and each was changed until it read at turns 0, 30, 60, 90, 135, 180, 270, and 300 at 160 px/m: the bob's edge and its mass's rim (4.5), the crest's masses and the shaved sides under it, and the beard's band (4.6).
+
+Scenario 39 gained: twelve colonists from behind are told apart by hair; each style at turns 0, 60, 90, 135, 180; the beards at 0, 30, 60, 90; a helmet hides the hair it covers; hair lying down and seated.
 
 ### Stage 6: moods as posture
 
@@ -1336,8 +1364,10 @@ These are open work, each to be fixed or accepted in the stage named.
 
 | Defect | Stage |
 |---|---|
-| The Bob and Crest hair styles do not read well | 5 |
-| Beards at three-quarter turns | 5 |
+| A dark full beard is one dark shape under the eyes at the closest zooms: no line parts it from a dark collar, and its mouth is a small light mark | not planned |
+| A helmet over a bob hides all of the hair, where a real bob would show at the nape | not planned; a mass cut at the helmet's edge is the fix |
+| Hair does not spread on a pillow or the ground: a sleeper's long hair lies under him as it hangs when he stands | not planned |
+| At the default zoom (24 px/m) a head is about 8 px across, so a style reads there by its colour and outline (a crest's ridge, a bun, long hair's fall) and not its lines | accepted, as open question 3 |
 | A sitter's pack is gone from his back and nowhere to be seen (5.16); a sleeper's too | when garments are items |
 | Someone standing beside a sitter's knees, between his feet and his chair's front, is drawn under the sitter's trunk and arms as well as his legs: all of him that is after the whole chair has one key | not planned; a slice a limb would be the fix |
 | On a lean sitter in a long coat a sliver of his trousers shows at the belt, between the coat's trunk and the skirt over his lap | not planned |
@@ -1363,6 +1393,6 @@ These are open work, each to be fixed or accepted in the stage named.
 4. **The deer stays hand-drawn** for now. Whether animals ever move to a skeleton is undecided (section 6) and no stage here plans it.
 5. **Should the crew-picking screen and the colonist panels show the person** (today they show a disc with initials)? If yes, a person's body is decided when the crew is picked, not when they land. Recommended: yes, as a head-and-shoulders picture, after hair styles are in.
 6. **Which moods get which stance?** Recommended: content when mood is fine, tired when low or very low, hurt when collapsing, upset during a low-mood episode. The joyful stance (arms up) waits until the game has a moment of joy to show it at.
-7. **Two hair styles (the bob and the crest) and beards seen at an angle did not look right.** Hold them back until fixed, or ship them? Recommended: hold them back; five styles carry identity well enough.
+7. **Two hair styles (the bob and the crest) and beards seen at an angle did not look right.** Settled in stage 5 by fixing them: all seven styles and both beards are rolled (section 8). A style is kept out of the roll by `weight="0"` in `hair.xml`, should one be judged not to read after all.
 8. **Should colonists cast a soft shadow on the ground?** Nothing in the game does today, furniture included. Recommended: not for colonists alone; decide it for furniture and colonists together, later.
 9. **Which carried things show?** Recommended: anything hauled in both arms is drawn against the chest; small things held in one hand are not drawn yet.

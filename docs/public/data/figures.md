@@ -49,7 +49,7 @@ There is one figure. Never write a simpler copy of it for far zooms: write one f
 | The head's rim and tone | `rimLod`, `toneLod` on `<head>` in the body file | The same, for the head, the ears, and the hair masses. |
 | A joint's seam | `seamLod` on the `<bone>` that starts at the joint | The rim between the two parts stays as drawn. |
 | A face feature | `lod` on `<feature>` | Not drawn. |
-| A hair style's cover, shadow, edge line, shine, marks, each mass | `lod` on each element | Not drawn. |
+| A hair style's cover, shadow, edge line, shine, marks, each mass, the fall; a beard and each of its masses | `lod` on each element | Not drawn. |
 | A garment piece | `lod` on `<piece>` | Not worn: nothing stands off it. |
 | A garment decal | `lod` on `<line>`, `<patch>`, `<ring>` | Not drawn. |
 
@@ -278,7 +278,7 @@ The body of a figure nothing has rolled one for: the asset manager's previews, a
 | skin | colour | - | - | `#RRGGBB` | yes | Skin colour. |
 | hairStyle | string | - | - | a style in the hair file | yes | Hair style. |
 | hairColor | colour | - | - | `#RRGGBB` | yes | Hair colour. |
-| beard | enum | - | - | none, stubble, full | yes | Read and kept; no beard is drawn yet. |
+| beard | enum | - | - | none, stubble, full | yes | The beard, drawn as the hair file's `<beards>` says. |
 
 #### ranges
 
@@ -498,7 +498,7 @@ The file must have one named `content`, the face of a figure nothing gives anoth
 
 ### Hair file
 
-Hair is paint on the skull above a lower edge, plus lumps hung on the head.
+Hair is paint on the skull above a lower edge, plus lumps hung on the head, plus (long hair) a fall down the back. The file also holds the two beards. Every style in the file is one a new colonist can be rolled with, so a style added here appears in the game with nothing else changed.
 
 ```xml
 <Hair>
@@ -515,6 +515,12 @@ Hair is paint on the skull above a lower edge, plus lumps hung on the head.
     <marks kind="radial" lod="96"/>
     <mass bearing="180" elevation="62" reach="1.1" radii="0.058 0.058 0.058" lod="24"/>
   </style>
+  <beards chance="0.45" fullShare="0.5">
+    <stubble halfWidth="75" top="-6" drop="52" taper="0.2" hairShare="0.4" lod="48"/>
+    <full halfWidth="75" top="-6" drop="57" taper="0.2" lod="24">
+      <mass bearing="0" elevation="-38" reach="1.05" radii="0.06 0.045 0.065" lod="24"/>
+    </full>
+  </beards>
 </Hair>
 ```
 
@@ -530,24 +536,50 @@ Children: two or more `<at bearing low>` rows in ascending bearing, the first at
 
 #### style
 
-The file has at least one.
+The file has 1 to 255.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | name | string | - | - | unique | yes | What a body's `hairStyle` names. |
 | label | string | - | name | - | no | Display name. |
 | ears | bool | - | false | true, false | no | `true` shows the ears; `false` means the hair covers them. |
+| weight | number | - | 1 | 0 or more | no | The style's share of the styles a new colonist is rolled from. 0 keeps it out of the roll. |
+| beard | bool | - | true | true, false | no | `false` keeps a rolled colonist with this style clean-shaven. |
 
 Each thing a style is drawn from is its own child element with its own `lod`. One that is not written is not drawn.
 
 | Element | Attributes | Draws |
 |---|---|---|
-| `<cover>` | edge (required, an edge name), lod | The hair colour painted on the skull above the edge. |
+| `<cover>` | edge (required, an edge name), skinTint (0 to 1, default 1), partDrop (degrees, default 0), lod | The hair colour painted on the skull above the edge. `skinTint` is the share of the hair's colour in it, the rest the skin: under 1 is hair cropped close. `partDrop` lowers the edge by that much on the head's left and raises it on its right, a side parting. |
 | `<shadow>` | lod | The cover's shadow on the forehead. Needs a cover. |
 | `<edgeLine>` | lod | A darker line along the cover's edge. Needs a cover. |
 | `<shine>` | lod | A highlight on the cover. Needs a cover. |
-| `<marks>` | kind (`radial`), lod | Strand lines running from the edge toward the crown. Needs a cover. |
-| `<mass>` | bearing, elevation (degrees, required), reach (default 1), radii (three numbers, required), lod | An ellipsoid of hair (a bun). Repeatable. Its centre is in the direction given from the head's centre, at `reach` times the head's surface; `radii` are across, front, and up in metres, before the body's head scale. |
+| `<marks>` | kind (`radial`, `side`, `centre`, `whorl`), lod | Strand lines: `radial` from the edge all round toward the crown, `side` a side parting, `centre` a centre parting over the crown, `whorl` a spiral at the back of the crown. Needs a cover. |
+| `<mass>` | bearing, elevation (degrees, required), reach (default 1), radii (three numbers, required), lod | An ellipsoid of hair (a bun). Repeatable. Its centre is in the direction given from the head's centre, at `reach` times the head's surface; `radii` are across, front, and up in metres, before the body's head scale. Masses that touch are drawn as one shape. `blend="true"` (default false) is for a mass that runs into the hair on the skull: no rim is drawn where it lies over the head. |
+| `<fall>` | length (metres, required), lod; two or more `<key at width depth>` children | Hair down the back: a sheet from the back of the skull to `length` below the top of the neck, lying on whatever the back wears. A key is its half-width and half-depth in metres at `at`, from 0 at the skull to 1 at its end, in ascending order. One a style at most. |
+
+A helmet hides the cover and every mass above its edge; a fall shows below it.
+
+#### beards
+
+Required, once. A new colonist whose style allows a beard has one `chance` of the time, and `fullShare` of those are full, the rest stubble.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| chance | number | share | - | 0 to 1 | yes | The share of new colonists with a beard, among styles that allow one. |
+| fullShare | number | share | - | 0 to 1 | yes | The share of beards that are full. |
+
+Children: one `<stubble>` and one `<full>`, both required. Each is a band painted across the jaw, and may hold `<mass>` elements as a style does, which hang under the chin and are drawn behind the head.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| halfWidth | number | degrees | - | above 0, at most 120 | yes | How far round the head from the chin the band reaches, either side. |
+| top | number | degrees | - | - | yes | The elevation of its upper edge at its ends. |
+| dip | number | degrees | 0 | - | no | How far the upper edge dips under the mouth. |
+| drop | number | degrees | - | above 0 | yes | How far below `top` its lower edge is at the chin. |
+| taper | number | - | 0 | 0 to under 1 | no | Narrows the band toward the chin. |
+| hairShare | number | share | 1 | 0 to 1 | no | The share of the hair's colour in it, the rest the skin: stubble is under 1. |
+| lod | number | pixels per metre | 0 | 0 or more | no | The density it is first drawn at. |
 
 ## Examples
 
@@ -634,6 +666,12 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `%s has rows of ascending bearing, the first at 0 and the last at 180` | A hair edge's rows break the rule. |
 | `%s: '%s' is no <edge> written before it` | A cover names an edge that is missing or written after the style. |
 | `%s: <%s> is drawn on a <cover>` | A shadow, edge line, shine, or marks on a style with no cover. |
+| `%s: 'weight' is 0 or more`, `%s: a <cover>'s 'skinTint' is a share of the hair's colour, 0 to 1` | A style's weight or tint out of range. |
+| `%s: a <marks> 'kind' is radial, side, centre, or whorl (%s)` | An unknown kind of marks. |
+| `%s: a <fall> has two or more <key>s of ascending 'at', the first at 0 and the last at 1`, `%s: a <fall>'s 'length' and its keys' 'width' and 'depth' are above 0` | A fall with too few keys, keys out of order, or no size. |
+| `<Hair> has 255 <style>s at most` | Too many styles. |
+| `<Hair> has a <beards>`, `<beards> has a <%s>`, `<beards>: 'chance' and 'fullShare' are shares, 0 to 1` | The beards, or one of the two, missing; or a share out of range. |
+| `%s: 'halfWidth' is above 0 and no more than 120, and 'drop' is above 0`, `%s: 'taper' is from 0 to under 1 and 'hairShare' from 0 to 1` | A beard's numbers out of range. |
 | `<outfit name="%s">: '%s' is no garment def` | A `<wear>` names something that is not a garment. |
 | `<outfit name="%s">: %s fits %s, not this figure` | The garment fits another figure. |
 | `<outfit name="%s">: %s has no colour named '%s'` | A colour override names a colour the garment lacks. |
