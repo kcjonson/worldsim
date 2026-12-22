@@ -141,10 +141,11 @@ TEST(ScriptStateTest, AScriptPastItsMemoryEndsInAnError) {
 
 // Just under its memory a run gets a whole collection for every few allocations, which no other limit counts.
 TEST(ScriptStateTest, AScriptThatKeepsItsMemoryFullEndsInAnError) {
-	ScriptState		  state;
-	const std::string full = runWithin(state, kHold + "local held = hold(126) while true do local dropped = {} end", ScriptState::kLoadInstructions);
+	ScriptState		  filled;
+	const std::string full = runWithin(filled, kHold + "local held = hold(126) while true do local dropped = {} end", ScriptState::kLoadInstructions);
 	EXPECT_NE(full.find("filled its budget of 64 MiB more than 64 times"), std::string::npos) << full;
-	EXPECT_EQ(runWithin(state, kHold + "local held = hold(90) for index = 1, 1800 do local dropped = half .. index end"), kRan)
+	ScriptState roomy;
+	EXPECT_EQ(runWithin(roomy, kHold + "local held = hold(90) for index = 1, 1800 do local dropped = half .. index end"), kRan)
 		<< "one with 45 MiB held may still allocate all it is allowed";
 }
 
