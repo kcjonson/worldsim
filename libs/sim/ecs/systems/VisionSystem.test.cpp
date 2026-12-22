@@ -226,7 +226,7 @@ namespace {
 	}
 
 	// Grassland with a pond in chunk (0, 0), centred at (48, 52) with radius 20 m (its rim
-	// sinusoids put the south shore at y = 32 and the rest 13.7..26.3 m out).
+	// sinusoids put the north shore at y = 32 and the rest 13.7..26.3 m out).
 	std::unique_ptr<world::IWorldSampler> lakeSampler() {
 		return std::make_unique<world::SyntheticWorldSampler>(
 			11u,
@@ -964,11 +964,11 @@ TEST_F(VisionSystemTest, LongWallSeenViaEdgeCrossing) {
 // T junction, the walls seen are those with an edge on or across the sight polygon.
 TEST_F(VisionSystemTest, StructurePassSkippingBackFacesSeesTheSameWalls) {
 	ConstructionWorld cw;
-	const SegmentId south = buildWall(cw, {0, 0}, {4000, 0});
+	const SegmentId north = buildWall(cw, {0, 0}, {4000, 0});
 	const SegmentId east  = buildWall(cw, {4000, 0}, {4000, 4000});
 	buildWall(cw, {4000, 4000}, {0, 4000});
 	buildWall(cw, {0, 4000}, {0, 0});
-	addBuiltOpening(cw, south, 0.5F, "Door");
+	addBuiltOpening(cw, north, 0.5F, "Door");
 	addBuiltOpening(cw, east, 0.5F, "Window");
 	buildWall(cw, {7000, 0}, {11000, 0});
 	buildWall(cw, {11000, 0}, {11000, 3000});
@@ -1312,7 +1312,7 @@ TEST_F(VisionSystemTest, ShorePointsInSightAreRemembered) {
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	VisionSystem&	sys = world.registerSystem<VisionSystem>();
 	sys.setChunkManager(&chunks);
-	const glm::vec2 eye{48.0F, 20.0F}; // 12 m south of the lake
+	const glm::vec2 eye{48.0F, 20.0F}; // 12 m north of the lake
 	const EntityID	observer = spawnObserver(world, eye);
 	tick(sys);
 

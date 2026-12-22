@@ -689,9 +689,9 @@ TEST_F(ChunkManagerTest, NewReaderStartsWithTheChunksAsTheyStand) {
 	manager->update(at(256.0F, 256.0F));
 	manager->finishPendingGeneration();
 	const ChunkCoordinate east(Sheet::Main, 1, 0);
-	const ChunkCoordinate south(Sheet::Main, 0, -1);
+	const ChunkCoordinate north(Sheet::Main, 0, -1);
 	manager->markPlaced(east);
-	manager->markPlaced(south);
+	manager->markPlaced(north);
 
 	std::shared_ptr<ChunkChanges> dropped = manager->subscribe();
 	const std::shared_ptr<ChunkChanges> reader = manager->subscribe();
@@ -707,7 +707,7 @@ TEST_F(ChunkManagerTest, NewReaderStartsWithTheChunksAsTheyStand) {
 	for (size_t i = 0; i < loaded.size(); ++i) {
 		EXPECT_EQ(ground[i], loaded[i]->coordinate()) << "in the order getLoadedChunks sorts by";
 	}
-	EXPECT_EQ(changes[9], (ChunkChange{south, ChunkChangeKind::Placed}));
+	EXPECT_EQ(changes[9], (ChunkChange{north, ChunkChangeKind::Placed}));
 	EXPECT_EQ(changes[10], (ChunkChange{east, ChunkChangeKind::Placed}));
 	for (size_t i = 0; i < 9; ++i) {
 		EXPECT_EQ(changes[11 + i], (ChunkChange{ground[i], ChunkChangeKind::ViewEntered}));
@@ -888,7 +888,7 @@ TEST_F(ChunkManagerTest, LoadAtNegativeCoordinates) {
 	manager->setLoadRadius(0);
 	manager->update(at(-256.0F, -256.0F));
 
-	// The chunk south-west of the sheet's zero, across its seam
+	// The chunk north-west of the sheet's zero, across its seam
 	EXPECT_TRUE(manager->isLoaded(WorldGrid::active().neighbor(ChunkCoordinate(Sheet::Main, 0, 0), -1, -1).value()));
 }
 

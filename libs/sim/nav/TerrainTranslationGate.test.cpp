@@ -39,7 +39,7 @@ namespace nav {
 
 		constexpr float	 kWading = 0.5F;
 		constexpr double kPondEastM = 200.0;
-		constexpr double kPondNorthM = 200.0;
+		constexpr double kPondSouthM = 200.0;
 		constexpr double kSearchMm = 3000.0;
 
 		struct Tally {
@@ -52,7 +52,7 @@ namespace nav {
 			const Vec2i64 corner = world::test::origin(chunk).millimeters();
 			// The chunk manager holds the chunk the grid names, and the synthetic sampler lays its pond in that chunk's
 			// numbering: its column times the chunk's width, the sheet's millimetres as the point stores them.
-			const world::WorldPoint				centre = world::WorldPoint(chunk, glm::dvec2(kPondEastM, kPondNorthM));
+			const world::WorldPoint				centre = world::WorldPoint(chunk, glm::dvec2(kPondEastM, kPondSouthM));
 			const Vec2i64						pondCentre = centre.millimeters();
 			const worldgen::PondNetwork2D::Pond pond{
 				.cx = static_cast<double>(pondCentre.x) / 1000.0,
@@ -77,10 +77,10 @@ namespace nav {
 			const world::TerrainSpeeds		 speeds(chunks, land, kWading);
 			const world::TerrainPolygonQuery stored(generated->terrainPolygons());
 			const world::test::TestPoints	 at{world::test::origin(chunk)};
-			for (double north = kPondNorthM - 25.0; north < kPondNorthM + 25.0; north += 0.25) {
+			for (double south = kPondSouthM - 25.0; south < kPondSouthM + 25.0; south += 0.25) {
 				for (double east = kPondEastM - 25.0; east < kPondEastM + 25.0; east += 0.25) {
 					// Off the quarter-metre grid, and under a millimetre off the lattice, as a mover stands.
-					const world::WorldPoint point = at(east + 0.1104, north - 0.0703);
+					const world::WorldPoint point = at(east + 0.1104, south - 0.0703);
 					EXPECT_EQ(point.chunk(), chunk) << label;
 					// The point's millimetres in the chunk, by integers: its sheet millimetres less the chunk's corner.
 					const Vec2i64 inChunk = point.millimeters() - corner;
@@ -89,10 +89,10 @@ namespace nav {
 					tally.water += inside ? 1 : 0;
 					tally.shore += !inside && distance < kSearchMm ? 1 : 0;
 
-					ASSERT_EQ(speeds.speedModifierAt(point) == kWading, inside) << label << " pace at " << east << ", " << north;
-					ASSERT_EQ(generated->isInsideWater(point), inside) << label << " at " << east << ", " << north;
-					ASSERT_EQ(generated->distanceToWaterMm(point, kSearchMm), distance) << label << " at " << east << ", " << north;
-					ASSERT_EQ(world::isInsideWater(stored, chunk, point), inside) << label << " veto at " << east << ", " << north;
+					ASSERT_EQ(speeds.speedModifierAt(point) == kWading, inside) << label << " pace at " << east << ", " << south;
+					ASSERT_EQ(generated->isInsideWater(point), inside) << label << " at " << east << ", " << south;
+					ASSERT_EQ(generated->distanceToWaterMm(point, kSearchMm), distance) << label << " at " << east << ", " << south;
+					ASSERT_EQ(world::isInsideWater(stored, chunk, point), inside) << label << " veto at " << east << ", " << south;
 				}
 			}
 
@@ -125,7 +125,7 @@ namespace nav {
 	TEST(TerrainTranslationGateTest, EveryReaderAnswersAsTheStoredRingsWhereverThePondLies) {
 		{
 			const world::WorldGrid::Scope grid{world::test::earthSheet()};
-			// Near the sheet's zero, just west of its seam, 3,000 km east and 1,000 km south, and just over 10,000 km east.
+			// Near the sheet's zero, just west of its seam, 3,000 km east and 1,000 km north, and just over 10,000 km east.
 			for (const world::ChunkCoordinate chunk : {world::ChunkCoordinate{world::Sheet::Main, 3, 2}, world::ChunkCoordinate{world::Sheet::Main, 55'295, 1},
 													   world::ChunkCoordinate{world::Sheet::Main, 6003, -1998}, world::ChunkCoordinate{world::Sheet::Main, 19532, 0}}) {
 				const std::string label = "Earth-sized main sheet (" + std::to_string(chunk.column()) + ", " + std::to_string(chunk.row()) + ")";

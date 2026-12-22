@@ -61,16 +61,16 @@ namespace ecs {
 		constexpr float		  kTickSeconds = 0.05F;
 		constexpr int		  kTicks = 160;
 
-		// The scenario, in metres from its origin, a chunk's south-west corner. It reaches west of that corner,
+		// The scenario, in metres from its origin, a chunk's north-west corner. It reaches west of that corner,
 		// so it lies across a chunk edge, and across the seam meridian when the origin is in column 0.
 		constexpr glm::vec2 kPasserWest{-10.0F, 0.0F};
 		constexpr glm::vec2 kPasserEast{1.0F, 0.0F};
-		constexpr float		kPassLane = 0.1F; // each heads for the other's start, this far to its north
-		constexpr glm::vec2 kWallSouth{2.0F, -3.0F};
-		constexpr glm::vec2 kWallNorth{2.0F, 3.0F};
+		constexpr float		kPassLane = 0.1F; // each heads for the other's start, this far to its south
+		constexpr glm::vec2 kWallNorth{2.0F, -3.0F};
+		constexpr glm::vec2 kWallSouth{2.0F, 3.0F};
 		const std::vector<glm::vec2> kRoundTheWall{{0.0F, 2.5F}, {2.0F, 3.25F}, {4.0F, 2.5F}}; // cuts the wall's free end
 		constexpr glm::vec2			 kTree{8.0F, 0.0F};
-		// Down onto the tree's padded box from the north, then east along a line through its top.
+		// Onto the tree's padded box from the south, then east along a line through its south side.
 		const std::vector<glm::vec2> kPastTheTree{{8.0F, 1.5F}, {8.0F, 0.4F}, {10.0F, 0.4F}};
 		// A route asked of nav straight through the tree.
 		constexpr glm::vec2 kRouteWest{5.0F, 0.0F};
@@ -150,7 +150,7 @@ namespace ecs {
 			const auto						wholeMillimeter = [&](glm::vec2 meters) { return wallFrame.point(wallFrame.millimeters(point(meters))); };
 			construction::ConstructionWorld construction;
 			const construction::SegmentCommitResult wall = construction.commitSegment(
-				wholeMillimeter(kWallSouth), wholeMillimeter(kWallNorth), "Wood", "Standard",
+				wholeMillimeter(kWallNorth), wholeMillimeter(kWallSouth), "Wood", "Standard",
 				construction::kInvalidFoundation, construction.version()
 			);
 			EXPECT_TRUE(wall.ok());
@@ -262,7 +262,7 @@ namespace ecs {
 			EXPECT_EQ(shifted.route, base.route);
 		};
 		expectSame("Earth-sized main sheet, a few chunks over", {world::Sheet::Main, 8, -2});
-		expectSame("Earth-sized main sheet, 3,000 km east and 1,000 km south", {world::Sheet::Main, 6003, -1998});
+		expectSame("Earth-sized main sheet, 3,000 km east and 1,000 km north", {world::Sheet::Main, 6003, -1998});
 		expectSame("Earth-sized main sheet, just over 10,000 km east", {world::Sheet::Main, 19532, 0});
 
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};

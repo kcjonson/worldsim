@@ -131,10 +131,10 @@ namespace {
 	}
 
 	// The chunk the given steps from the carved river's corner.
-	void runRiverBuild(benchmark::State& state, std::int32_t east, std::int32_t north) {
+	void runRiverBuild(benchmark::State& state, std::int32_t east, std::int32_t south) {
 		const world::river_test::CarvedRiverWorld world = world::river_test::makeCarvedRiverWorld();
 		const world::GeneratedWorldSampler			sampler(world.world, world::WorldGrid::active());
-		const ChunkCoordinate						coord = world.chunk(east, north);
+		const ChunkCoordinate						coord = world.chunk(east, south);
 		runGeneratedBuild(state, coord, sampler.sampleChunk(coord), sampler.getWorldSeed());
 	}
 

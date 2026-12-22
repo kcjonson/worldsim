@@ -54,17 +54,37 @@ namespace worldgen {
 		}
 	}
 
+	// Screen up is -y and screen right +x, everywhere on the sheet.
+	TEST(SheetMapping, UpTheScreenIsNorthAndRightIsEast) {
+		const SheetMapping mapping = SheetMapping::mainSheet(kEarthRadiusMeters, kEarthWidth);
+		constexpr double   kStep = 100.0;
+		for (const double lat : {-59.0, -30.0, 0.0, 30.0, 59.0}) {
+			for (const double lon : {-120.0, 0.0, 75.0}) {
+				const WorldPos2d here = mapping.toSheet({lat, lon});
+				const LatLon	 up = mapping.toLatLon(here.x, here.y - kStep);
+				const LatLon	 right = mapping.toLatLon(here.x + kStep, here.y);
+				EXPECT_GT(up.latDeg, lat) << lat << ", " << lon;
+				EXPECT_NEAR(up.lonDeg, lon, 5e-8);
+				EXPECT_GT(right.lonDeg, lon) << lat << ", " << lon;
+				EXPECT_NEAR(right.latDeg, lat, 5e-8);
+			}
+		}
+		// Row -M is the northernmost: it runs up to the northern join line.
+		EXPECT_NEAR(mapping.toLatLon(0.0, -kEarthRowsEachWay * 512.0).latDeg, 60.0, 5e-3);
+		EXPECT_NEAR(mapping.toLatLon(0.0, kEarthRowsEachWay * 512.0).latDeg, -60.0, 5e-3);
+	}
+
 	TEST(SheetMapping, MainSheetScaleAndJoinLine) {
 		const SheetMapping mapping = SheetMapping::mainSheet(kEarthRadiusMeters, kEarthWidth);
 		// Life size near 45 degrees, 0.71 at the equator, 1.41 at the join line (section 2.2).
 		EXPECT_NEAR(mapping.localScale(mapping.toSheet({44.99, 0.0}).y), 1.0, 1e-4);
 		EXPECT_NEAR(mapping.localScale(0.0), 0.7071, 1e-3);
-		const double joinLine = mapping.toSheet({60.0, 0.0}).y;
+		const double joinLine = mapping.toSheet({-60.0, 0.0}).y;
 		EXPECT_NEAR(mapping.localScale(joinLine), 1.4142, 1e-3);
 		// The rows end at the join line: M = floor(R s j / 512 m).
 		EXPECT_EQ(static_cast<int>(std::floor(joinLine / 512.0)), kEarthRowsEachWay);
 		EXPECT_EQ(mapping.rowsEachWay(), kEarthRowsEachWay);
-		EXPECT_NEAR(mapping.toSheet({-60.0, 0.0}).y, -joinLine, 1e-6);
+		EXPECT_NEAR(mapping.toSheet({60.0, 0.0}).y, -joinLine, 1e-6);
 	}
 
 	TEST(SheetMapping, WrapEastTakesTheNearWay) {
